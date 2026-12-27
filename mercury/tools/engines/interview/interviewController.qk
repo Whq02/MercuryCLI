@@ -53,7 +53,7 @@ function event(kind: interviewContracts.InterviewEventKind): interviewContracts.
 }
 
 function presentToolCall(questions: AskedQuestion[], toolUseId: string | null, mission: string | null): Presented uses files, shell, clock, random {
-  let live = interviewStore.interviewSnapshot()
+  let live = interviewStore.live()
   if (!interviewContracts.isOpen(live)) {
     let declared: string[] = []
     for (const q of questions) {
@@ -68,7 +68,7 @@ function presentToolCall(questions: AskedQuestion[], toolUseId: string | null, m
       declared.push(decisionId)
     }
     if (interviewStore.adoptDurableSessionSync(toolUseId, declared)) {
-      live = interviewStore.interviewSnapshot()
+      live = interviewStore.live()
     }
   }
   const joinable = interviewContracts.isOpen(live)
@@ -93,7 +93,7 @@ function presentToolCall(questions: AskedQuestion[], toolUseId: string | null, m
   } else {
     presented = adoptQuestions(questions)
   }
-  interviewStore.appendInterviewEvent({ ...event("questions-presented"), round: interviewStore.interviewSnapshot().round + 1, questions: presented })
+  interviewStore.appendInterviewEvent({ ...event("questions-presented"), round: interviewStore.live().round + 1, questions: presented })
   return { sessionId, questions: presented }
 }
 
@@ -130,20 +130,6 @@ function imageRefNumericId(refId: string): int | null {
   return found == null ? null : int(regex.group(found, refId, 1) ?? "")
 }
 
-function mediaOf(path: string): string {
-  const dot = path.lastIndexOf(".")
-  const ext = dot < 0 ? "png" : path.slice(dot + 1).toLowerCase()
-  switch (ext) {
-    case "jpg", "jpeg":
-      return "image/jpeg"
-    case "gif":
-      return "image/gif"
-    case "webp":
-      return "image/webp"
-  }
-  return "image/png"
-}
-
 function buildContextBlocks(state: interviewContracts.InterviewSessionState, pasteHome: string): dialog.Block[] uses files, shell, random {
   let blocks: dialog.Block[] = []
   for (const ref of state.context) {
@@ -165,8 +151,7 @@ function buildContextBlocks(state: interviewContracts.InterviewSessionState, pas
       } catch (e: files.NotFound | files.Denied) {
         continue
       }
-      const media = mediaOf(path)
-      const fitted = imageResizer.maybeResizeAndDownsampleImageBuffer(bytes, bytes.length, media.slice(6), { model: null, imagesInRequest: 0, role: "input" }) catch {
+      const fitted = pictureFit.forModel(bytes, { model: null, imagesInRequest: 0, role: "input" }) catch {
         continue
       }
       blocks.push({ kind: "image", media: `image/${fitted.mediaType}`, data: wirebase64.encodeText(fitted.buffer) })
@@ -177,6 +162,7 @@ function buildContextBlocks(state: interviewContracts.InterviewSessionState, pas
         continue
       }
       blocks.push({ kind: "text", text: `<interview-context ref="${ref.refId}" decision="${scope}">\n${body}\n</interview-context>` })
+    } else if (ref.kind == "artifact" || ref.kind == "file" || ref.kind == "selection" || ref.kind == "session-ref") {
     }
   }
   return blocks
@@ -227,14 +213,14 @@ function buildUpdatedInput(state: interviewContracts.InterviewSessionState, outc
 function submitInterview() : UpdatedInput uses files, shell, clock, random {
   const recordId = interviewStore.mintInterviewId("ir")
   interviewStore.appendInterviewEvent({ ...event("submitted"), decisionRecordId: recordId })
-  const state = interviewStore.interviewSnapshot()
-  decisionRecord.persistDecisionRecord(decisionRecord.buildDecisionRecord(state, interviewStore.interviewEvents(), recordId, clock.now()))
+  const state = interviewStore.live()
+  decisionRecord.persistDecisionRecord(decisionRecord.buildDecisionRecord(state, interviewStore.liveLog(), recordId, clock.now()))
   return buildUpdatedInput(state, { kind: "answers-submitted", decisionRecordId: recordId })
 }
 
 function requestDiscussion(questionId: string): UpdatedInput uses files, shell, clock, random {
   interviewStore.appendInterviewEvent({ ...event("discussion-opened"), questionId })
-  return buildUpdatedInput(interviewStore.interviewSnapshot(), { kind: "discussion-requested", questionId })
+  return buildUpdatedInput(interviewStore.live(), { kind: "discussion-requested", questionId })
 }
 
 function cancelInterview(preserveDraft: bool) uses files, shell, clock, random {

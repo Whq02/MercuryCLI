@@ -1,8 +1,8 @@
 const REST_MS = 60000
-const STALE_MS = 5000
 
 let shown: phoneDoorGlance.PhoneReach | null = null
 let visible = true
+let asksAnew = true
 let glanceWaiting = 0
 
 door function current(): phoneDoorGlance.PhoneReach | null {
@@ -13,8 +13,19 @@ door function onRail(inView: bool) {
   const was = visible
   visible = shown == null || inView
   if (visible && !was) {
-    rouse()
+    lookedAt()
   }
+}
+
+door function lookedAt() {
+  asksAnew = true
+  rouse()
+}
+
+door function takeAnew(): bool {
+  if (!visible || !asksAnew) return false
+  asksAnew = false
+  return true
 }
 
 door function listen(): int {
@@ -36,19 +47,19 @@ function doorMoves(folder: string, mine: int): int uses files, clock, screen {
   }
   rouse()
   while (chat.stays(mine)) {
-    const changed = files.changes(watch, STALE_MS) catch {
+    const changed = chat.folderChanges(mine, watch) catch {
       return 0
     }
     if (changed.length > 0) {
       rouse()
     }
   }
-  files.unwatch(watch) catch {}
+  files.unwatch(watch)
   return 0
 }
 
 door function watchDoor(folder: string, mine: int) uses files, shell, clock, screen {
-  jobs.kept(spawn doorMoves(folders.exists(folder) ? folder : paths.dirname(gitRoot.style(), folder), mine))
+  jobs.kept(spawn doorMoves(folders.exists(folder) ? folder : paths.dirname(filesPath.style(), folder), mine))
 }
 
 door function wanted(): bool {
@@ -64,9 +75,10 @@ door function paint(next: phoneDoorGlance.PhoneReach | null): bool {
 
 failure Unchanged {}
 
-function readPhoneGlance(): phoneDoorGlance.PhoneGlance | null uses files, shell, network, clock fails Unchanged {
+function readPhoneGlance(anew: bool): phoneDoorGlance.PhoneGlance | null uses files, shell, network, clock fails Unchanged {
   let request = keeper.doorAsk("act")
   request.set("name", jsonvalue.text("serve-glance"))
+  if (anew) request.set("params", jsonvalue.map({ anew: { kind: "bool", bool: true } }))
   const answer = keeper.ask(request, 3000)
   if (!answer.ok) {
     if (["EUNKNOWN", "ENOTSUP", "EREFUSED"].includes(answer.code)) return null
@@ -98,13 +110,14 @@ function following(mine: int): int uses files, shell, network, clock, screen {
   while (chat.stays(mine)) {
     const stamp = source(path)
     const now = clock.now()
-    if (stamp != last || (wanted() && now >= due)) {
+    const anew = takeAnew() || stamp != last
+    if (anew || (wanted() && now >= due)) {
       last = stamp
       due = now + phoneDoorGlance.PHONE_GLANCE_MS
       if (stamp == "" || !record.agreedOn(folder)) {
         if (paint(null)) chat.repaint(now)
       } else if (wanted()) {
-        const reading = catch readPhoneGlance()
+        const reading = catch readPhoneGlance(anew)
         const after = clock.now()
         if (reading.ok && chat.stays(mine) && wanted() && source(path) == stamp) {
           const seen = reading.value
@@ -127,6 +140,7 @@ function following(mine: int): int uses files, shell, network, clock, screen {
 door function followPhoneGlance() uses files, shell, network, clock, screen {
   shown = null
   visible = true
+  asksAnew = true
   rouse()
   jobs.kept(spawn following(chat.visit()))
 }

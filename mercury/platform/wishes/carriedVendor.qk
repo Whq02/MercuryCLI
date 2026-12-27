@@ -1,0 +1,194 @@
+const FILES = [
+  "vendor/bash/windows/msys2.zip",
+  "vendor/bash/{target}/.vendor-manifest.json",
+  "vendor/bash/{target}/COPYING",
+  "vendor/bash/{target}/LICENSE.musl",
+  "vendor/bash/{target}/SOURCE",
+  "vendor/bash/{target}/bash.zst",
+  "vendor/brotli/context.bin",
+  "vendor/brotli/dictionary.bin",
+  "vendor/brotli/transforms.bin",
+  "vendor/changelog/changelog.md.zst",
+  "vendor/documents/document-libs.tar.gz",
+  "vendor/documents/pdfjs-6.4.299.tar.gz",
+  "vendor/host/llamacpp-engine.json",
+  "vendor/host/recipes.json",
+  "vendor/host/weights.json",
+  "vendor/json-query/dist/build/jq.wasm",
+  "vendor/native/{target}/.vendor-manifest.json",
+  "vendor/native/{target}/addons.tgz",
+  "vendor/ocr/{target}/ocr",
+  "vendor/python-licences/LICENSE.bdb.txt",
+  "vendor/python-licences/LICENSE.bzip2.txt",
+  "vendor/python-licences/LICENSE.expat.txt",
+  "vendor/python-licences/LICENSE.libedit.txt",
+  "vendor/python-licences/LICENSE.libffi.txt",
+  "vendor/python-licences/LICENSE.liblzma.txt",
+  "vendor/python-licences/LICENSE.libuuid.txt",
+  "vendor/python-licences/LICENSE.mpdecimal.txt",
+  "vendor/python-licences/LICENSE.ncurses.txt",
+  "vendor/python-licences/LICENSE.openssl-3.txt",
+  "vendor/python-licences/LICENSE.sqlite.txt",
+  "vendor/python-licences/LICENSE.zlib-ng.txt",
+  "vendor/python-licences/LICENSE.zlib.txt",
+  "vendor/python-licences/LICENSE.zstd.txt",
+  "vendor/treesitter/tree-sitter-astro.wasm.zst",
+  "vendor/treesitter/tree-sitter-bash.wasm.zst",
+  "vendor/treesitter/tree-sitter-c-sharp.wasm.zst",
+  "vendor/treesitter/tree-sitter-c.wasm.zst",
+  "vendor/treesitter/tree-sitter-clojure.wasm.zst",
+  "vendor/treesitter/tree-sitter-cmake.wasm.zst",
+  "vendor/treesitter/tree-sitter-containerfile.wasm.zst",
+  "vendor/treesitter/tree-sitter-cpp.wasm.zst",
+  "vendor/treesitter/tree-sitter-css.wasm.zst",
+  "vendor/treesitter/tree-sitter-dart.wasm.zst",
+  "vendor/treesitter/tree-sitter-diff.wasm.zst",
+  "vendor/treesitter/tree-sitter-elisp.wasm.zst",
+  "vendor/treesitter/tree-sitter-elixir.wasm.zst",
+  "vendor/treesitter/tree-sitter-erlang.wasm.zst",
+  "vendor/treesitter/tree-sitter-fortran.wasm.zst",
+  "vendor/treesitter/tree-sitter-go.wasm.zst",
+  "vendor/treesitter/tree-sitter-graphql.wasm.zst",
+  "vendor/treesitter/tree-sitter-haskell.wasm.zst",
+  "vendor/treesitter/tree-sitter-hcl.wasm.zst",
+  "vendor/treesitter/tree-sitter-html.wasm.zst",
+  "vendor/treesitter/tree-sitter-ini.wasm.zst",
+  "vendor/treesitter/tree-sitter-java.wasm.zst",
+  "vendor/treesitter/tree-sitter-javascript.wasm.zst",
+  "vendor/treesitter/tree-sitter-json.wasm.zst",
+  "vendor/treesitter/tree-sitter-julia.wasm.zst",
+  "vendor/treesitter/tree-sitter-just.wasm.zst",
+  "vendor/treesitter/tree-sitter-kotlin.wasm.zst",
+  "vendor/treesitter/tree-sitter-lua.wasm.zst",
+  "vendor/treesitter/tree-sitter-make.wasm.zst",
+  "vendor/treesitter/tree-sitter-markdown.wasm.zst",
+  "vendor/treesitter/tree-sitter-nix.wasm.zst",
+  "vendor/treesitter/tree-sitter-objc.wasm.zst",
+  "vendor/treesitter/tree-sitter-ocaml.wasm.zst",
+  "vendor/treesitter/tree-sitter-odin.wasm.zst",
+  "vendor/treesitter/tree-sitter-php.wasm.zst",
+  "vendor/treesitter/tree-sitter-powershell.wasm.zst",
+  "vendor/treesitter/tree-sitter-protobuf.wasm.zst",
+  "vendor/treesitter/tree-sitter-python.wasm.zst",
+  "vendor/treesitter/tree-sitter-r.wasm.zst",
+  "vendor/treesitter/tree-sitter-regex.wasm.zst",
+  "vendor/treesitter/tree-sitter-ruby.wasm.zst",
+  "vendor/treesitter/tree-sitter-rust.wasm.zst",
+  "vendor/treesitter/tree-sitter-scala.wasm.zst",
+  "vendor/treesitter/tree-sitter-solidity.wasm.zst",
+  "vendor/treesitter/tree-sitter-sql.wasm.zst",
+  "vendor/treesitter/tree-sitter-starlark.wasm.zst",
+  "vendor/treesitter/tree-sitter-svelte.wasm.zst",
+  "vendor/treesitter/tree-sitter-swift.wasm.zst",
+  "vendor/treesitter/tree-sitter-systemverilog.wasm.zst",
+  "vendor/treesitter/tree-sitter-tlaplus.wasm.zst",
+  "vendor/treesitter/tree-sitter-toml.wasm.zst",
+  "vendor/treesitter/tree-sitter-tsx.wasm.zst",
+  "vendor/treesitter/tree-sitter-typescript.wasm.zst",
+  "vendor/treesitter/tree-sitter-vue.wasm.zst",
+  "vendor/treesitter/tree-sitter-xml.wasm.zst",
+  "vendor/treesitter/tree-sitter-yaml.wasm.zst",
+  "vendor/treesitter/tree-sitter-zig.wasm.zst",
+  "vendor/treesitter/tree-sitter.wasm",
+  "vendor/vscode/mercury-vscode.vsix",
+  "vendor/zoneinfo/zones.zst"
+]
+
+function text(name: string): string | null {
+  switch (name) {
+    case "vendor/bash/windows/msys2.zip": return carried("vendor/bash/windows/msys2.zip", "windows-x86-64 windows-arm64")
+    case "vendor/bash/{target}/.vendor-manifest.json": return carried("vendor/bash/{target}/.vendor-manifest.json", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64 windows-x86-64 windows-arm64")
+    case "vendor/bash/{target}/COPYING": return carried("vendor/bash/{target}/COPYING", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64")
+    case "vendor/bash/{target}/LICENSE.musl": return carried("vendor/bash/{target}/LICENSE.musl", "linux-x86-64 linux-arm64")
+    case "vendor/bash/{target}/SOURCE": return carried("vendor/bash/{target}/SOURCE", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64")
+    case "vendor/bash/{target}/bash.zst": return carried("vendor/bash/{target}/bash.zst", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64")
+    case "vendor/brotli/context.bin": return carried("vendor/brotli/context.bin")
+    case "vendor/brotli/dictionary.bin": return carried("vendor/brotli/dictionary.bin")
+    case "vendor/brotli/transforms.bin": return carried("vendor/brotli/transforms.bin")
+    case "vendor/changelog/changelog.md.zst": return carried("vendor/changelog/changelog.md.zst")
+    case "vendor/documents/document-libs.tar.gz": return carried("vendor/documents/document-libs.tar.gz")
+    case "vendor/documents/pdfjs-6.4.299.tar.gz": return carried("vendor/documents/pdfjs-6.4.299.tar.gz")
+    case "vendor/host/llamacpp-engine.json": return carried("vendor/host/llamacpp-engine.json")
+    case "vendor/host/recipes.json": return carried("vendor/host/recipes.json")
+    case "vendor/host/weights.json": return carried("vendor/host/weights.json")
+    case "vendor/json-query/dist/build/jq.wasm": return carried("vendor/json-query/dist/build/jq.wasm")
+    case "vendor/native/{target}/.vendor-manifest.json": return carried("vendor/native/{target}/.vendor-manifest.json", "macos-arm64 macos-x86-64 linux-arm64 linux-x86-64 windows-arm64 windows-x86-64")
+    case "vendor/native/{target}/addons.tgz": return carried("vendor/native/{target}/addons.tgz", "macos-arm64 macos-x86-64 linux-arm64 linux-x86-64 windows-arm64 windows-x86-64")
+    case "vendor/ocr/{target}/ocr": return carried("vendor/ocr/{target}/ocr", "macos-arm64 macos-x86-64 windows-arm64 windows-x86-64")
+    case "vendor/python-licences/LICENSE.bdb.txt": return carried("vendor/python-licences/LICENSE.bdb.txt")
+    case "vendor/python-licences/LICENSE.bzip2.txt": return carried("vendor/python-licences/LICENSE.bzip2.txt")
+    case "vendor/python-licences/LICENSE.expat.txt": return carried("vendor/python-licences/LICENSE.expat.txt")
+    case "vendor/python-licences/LICENSE.libedit.txt": return carried("vendor/python-licences/LICENSE.libedit.txt")
+    case "vendor/python-licences/LICENSE.libffi.txt": return carried("vendor/python-licences/LICENSE.libffi.txt")
+    case "vendor/python-licences/LICENSE.liblzma.txt": return carried("vendor/python-licences/LICENSE.liblzma.txt")
+    case "vendor/python-licences/LICENSE.libuuid.txt": return carried("vendor/python-licences/LICENSE.libuuid.txt")
+    case "vendor/python-licences/LICENSE.mpdecimal.txt": return carried("vendor/python-licences/LICENSE.mpdecimal.txt")
+    case "vendor/python-licences/LICENSE.ncurses.txt": return carried("vendor/python-licences/LICENSE.ncurses.txt")
+    case "vendor/python-licences/LICENSE.openssl-3.txt": return carried("vendor/python-licences/LICENSE.openssl-3.txt")
+    case "vendor/python-licences/LICENSE.sqlite.txt": return carried("vendor/python-licences/LICENSE.sqlite.txt")
+    case "vendor/python-licences/LICENSE.zlib-ng.txt": return carried("vendor/python-licences/LICENSE.zlib-ng.txt")
+    case "vendor/python-licences/LICENSE.zlib.txt": return carried("vendor/python-licences/LICENSE.zlib.txt")
+    case "vendor/python-licences/LICENSE.zstd.txt": return carried("vendor/python-licences/LICENSE.zstd.txt")
+    case "vendor/treesitter/tree-sitter-astro.wasm.zst": return carried("vendor/treesitter/tree-sitter-astro.wasm.zst")
+    case "vendor/treesitter/tree-sitter-bash.wasm.zst": return carried("vendor/treesitter/tree-sitter-bash.wasm.zst")
+    case "vendor/treesitter/tree-sitter-c-sharp.wasm.zst": return carried("vendor/treesitter/tree-sitter-c-sharp.wasm.zst")
+    case "vendor/treesitter/tree-sitter-c.wasm.zst": return carried("vendor/treesitter/tree-sitter-c.wasm.zst")
+    case "vendor/treesitter/tree-sitter-clojure.wasm.zst": return carried("vendor/treesitter/tree-sitter-clojure.wasm.zst")
+    case "vendor/treesitter/tree-sitter-cmake.wasm.zst": return carried("vendor/treesitter/tree-sitter-cmake.wasm.zst")
+    case "vendor/treesitter/tree-sitter-containerfile.wasm.zst": return carried("vendor/treesitter/tree-sitter-containerfile.wasm.zst")
+    case "vendor/treesitter/tree-sitter-cpp.wasm.zst": return carried("vendor/treesitter/tree-sitter-cpp.wasm.zst")
+    case "vendor/treesitter/tree-sitter-css.wasm.zst": return carried("vendor/treesitter/tree-sitter-css.wasm.zst")
+    case "vendor/treesitter/tree-sitter-dart.wasm.zst": return carried("vendor/treesitter/tree-sitter-dart.wasm.zst")
+    case "vendor/treesitter/tree-sitter-diff.wasm.zst": return carried("vendor/treesitter/tree-sitter-diff.wasm.zst")
+    case "vendor/treesitter/tree-sitter-elisp.wasm.zst": return carried("vendor/treesitter/tree-sitter-elisp.wasm.zst")
+    case "vendor/treesitter/tree-sitter-elixir.wasm.zst": return carried("vendor/treesitter/tree-sitter-elixir.wasm.zst")
+    case "vendor/treesitter/tree-sitter-erlang.wasm.zst": return carried("vendor/treesitter/tree-sitter-erlang.wasm.zst")
+    case "vendor/treesitter/tree-sitter-fortran.wasm.zst": return carried("vendor/treesitter/tree-sitter-fortran.wasm.zst")
+    case "vendor/treesitter/tree-sitter-go.wasm.zst": return carried("vendor/treesitter/tree-sitter-go.wasm.zst")
+    case "vendor/treesitter/tree-sitter-graphql.wasm.zst": return carried("vendor/treesitter/tree-sitter-graphql.wasm.zst")
+    case "vendor/treesitter/tree-sitter-haskell.wasm.zst": return carried("vendor/treesitter/tree-sitter-haskell.wasm.zst")
+    case "vendor/treesitter/tree-sitter-hcl.wasm.zst": return carried("vendor/treesitter/tree-sitter-hcl.wasm.zst")
+    case "vendor/treesitter/tree-sitter-html.wasm.zst": return carried("vendor/treesitter/tree-sitter-html.wasm.zst")
+    case "vendor/treesitter/tree-sitter-ini.wasm.zst": return carried("vendor/treesitter/tree-sitter-ini.wasm.zst")
+    case "vendor/treesitter/tree-sitter-java.wasm.zst": return carried("vendor/treesitter/tree-sitter-java.wasm.zst")
+    case "vendor/treesitter/tree-sitter-javascript.wasm.zst": return carried("vendor/treesitter/tree-sitter-javascript.wasm.zst")
+    case "vendor/treesitter/tree-sitter-json.wasm.zst": return carried("vendor/treesitter/tree-sitter-json.wasm.zst")
+    case "vendor/treesitter/tree-sitter-julia.wasm.zst": return carried("vendor/treesitter/tree-sitter-julia.wasm.zst")
+    case "vendor/treesitter/tree-sitter-just.wasm.zst": return carried("vendor/treesitter/tree-sitter-just.wasm.zst")
+    case "vendor/treesitter/tree-sitter-kotlin.wasm.zst": return carried("vendor/treesitter/tree-sitter-kotlin.wasm.zst")
+    case "vendor/treesitter/tree-sitter-lua.wasm.zst": return carried("vendor/treesitter/tree-sitter-lua.wasm.zst")
+    case "vendor/treesitter/tree-sitter-make.wasm.zst": return carried("vendor/treesitter/tree-sitter-make.wasm.zst")
+    case "vendor/treesitter/tree-sitter-markdown.wasm.zst": return carried("vendor/treesitter/tree-sitter-markdown.wasm.zst")
+    case "vendor/treesitter/tree-sitter-nix.wasm.zst": return carried("vendor/treesitter/tree-sitter-nix.wasm.zst")
+    case "vendor/treesitter/tree-sitter-objc.wasm.zst": return carried("vendor/treesitter/tree-sitter-objc.wasm.zst")
+    case "vendor/treesitter/tree-sitter-ocaml.wasm.zst": return carried("vendor/treesitter/tree-sitter-ocaml.wasm.zst")
+    case "vendor/treesitter/tree-sitter-odin.wasm.zst": return carried("vendor/treesitter/tree-sitter-odin.wasm.zst")
+    case "vendor/treesitter/tree-sitter-php.wasm.zst": return carried("vendor/treesitter/tree-sitter-php.wasm.zst")
+    case "vendor/treesitter/tree-sitter-powershell.wasm.zst": return carried("vendor/treesitter/tree-sitter-powershell.wasm.zst")
+    case "vendor/treesitter/tree-sitter-protobuf.wasm.zst": return carried("vendor/treesitter/tree-sitter-protobuf.wasm.zst")
+    case "vendor/treesitter/tree-sitter-python.wasm.zst": return carried("vendor/treesitter/tree-sitter-python.wasm.zst")
+    case "vendor/treesitter/tree-sitter-r.wasm.zst": return carried("vendor/treesitter/tree-sitter-r.wasm.zst")
+    case "vendor/treesitter/tree-sitter-regex.wasm.zst": return carried("vendor/treesitter/tree-sitter-regex.wasm.zst")
+    case "vendor/treesitter/tree-sitter-ruby.wasm.zst": return carried("vendor/treesitter/tree-sitter-ruby.wasm.zst")
+    case "vendor/treesitter/tree-sitter-rust.wasm.zst": return carried("vendor/treesitter/tree-sitter-rust.wasm.zst")
+    case "vendor/treesitter/tree-sitter-scala.wasm.zst": return carried("vendor/treesitter/tree-sitter-scala.wasm.zst")
+    case "vendor/treesitter/tree-sitter-solidity.wasm.zst": return carried("vendor/treesitter/tree-sitter-solidity.wasm.zst")
+    case "vendor/treesitter/tree-sitter-sql.wasm.zst": return carried("vendor/treesitter/tree-sitter-sql.wasm.zst")
+    case "vendor/treesitter/tree-sitter-starlark.wasm.zst": return carried("vendor/treesitter/tree-sitter-starlark.wasm.zst")
+    case "vendor/treesitter/tree-sitter-svelte.wasm.zst": return carried("vendor/treesitter/tree-sitter-svelte.wasm.zst")
+    case "vendor/treesitter/tree-sitter-swift.wasm.zst": return carried("vendor/treesitter/tree-sitter-swift.wasm.zst")
+    case "vendor/treesitter/tree-sitter-systemverilog.wasm.zst": return carried("vendor/treesitter/tree-sitter-systemverilog.wasm.zst")
+    case "vendor/treesitter/tree-sitter-tlaplus.wasm.zst": return carried("vendor/treesitter/tree-sitter-tlaplus.wasm.zst")
+    case "vendor/treesitter/tree-sitter-toml.wasm.zst": return carried("vendor/treesitter/tree-sitter-toml.wasm.zst")
+    case "vendor/treesitter/tree-sitter-tsx.wasm.zst": return carried("vendor/treesitter/tree-sitter-tsx.wasm.zst")
+    case "vendor/treesitter/tree-sitter-typescript.wasm.zst": return carried("vendor/treesitter/tree-sitter-typescript.wasm.zst")
+    case "vendor/treesitter/tree-sitter-vue.wasm.zst": return carried("vendor/treesitter/tree-sitter-vue.wasm.zst")
+    case "vendor/treesitter/tree-sitter-xml.wasm.zst": return carried("vendor/treesitter/tree-sitter-xml.wasm.zst")
+    case "vendor/treesitter/tree-sitter-yaml.wasm.zst": return carried("vendor/treesitter/tree-sitter-yaml.wasm.zst")
+    case "vendor/treesitter/tree-sitter-zig.wasm.zst": return carried("vendor/treesitter/tree-sitter-zig.wasm.zst")
+    case "vendor/treesitter/tree-sitter.wasm": return carried("vendor/treesitter/tree-sitter.wasm")
+    case "vendor/vscode/mercury-vscode.vsix": return carried("vendor/vscode/mercury-vscode.vsix")
+    case "vendor/zoneinfo/zones.zst": return carried("vendor/zoneinfo/zones.zst")
+    default: return null
+  }
+}

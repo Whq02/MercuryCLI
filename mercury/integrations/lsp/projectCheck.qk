@@ -1,0 +1,131 @@
+const TELLING = ["catalogue:gopls", "catalogue:rust-analyzer"]
+const STEP_MS = 1000
+const QUICK_MS = 700
+const END_MS = 5000
+const END_MOST_MS = 10000
+const NAMES_KEPT = 256
+const RUST_LATE_MS = 40
+const TOLD_MS = 1000
+const PARTIAL_MOST_MS = 15000
+
+type Asked = { seat: string, at: clock.Awake, waited: bool, over: clock.Awake | null }
+
+type Check = { open: string[], began: clock.Awake | null, asked: Asked[], took: int | null, written: bool, whole: bool }
+
+function blank(): Check {
+  return { open: [], began: null, asked: [], took: null, written: false, whole: false }
+}
+
+function tells(s: lspServerManager.Server): bool {
+  return TELLING.includes(lspTypes.kindOf(s.name, s.config))
+}
+
+function ended(check: Check, now: clock.Awake, late: int): Check {
+  const began = check.began ?? now
+  const covers = (each: Asked) => each.over == null && each.at <= began
+  const newest = check.asked.findLast(covers)
+  const asked = check.asked.map(each => covers(each) ? { ...each, over: now + late } : each)
+  return { ...check, asked, took: newest == null ? check.took : now - newest.at, whole: check.whole || !check.written }
+}
+
+function progressed(mut w: lspServerManager.World, i: int, token: string, kind: string, title: string) uses clock {
+  if (!tells(w.servers[i])) {
+    return
+  }
+  let check = w.servers[i].check
+  if (kind == "begin" && (token.toLowerCase().includes("flycheck") || title.startsWith("diagnosing "))) {
+    check.open = [...check.open.filter(each => each != token), token]
+    check.began = clock.awake()
+  } else if (kind == "end" && check.open.includes(token)) {
+    check.open = check.open.filter(each => each != token)
+    check = check.open.length == 0 ? ended(check, clock.awake(), w.servers[i].rust ? RUST_LATE_MS : 0) : check
+  }
+  w.servers[i].check = check
+}
+
+function asked(mut w: lspServerManager.World, path: string, seat: string, at: clock.Awake) uses files, shell {
+  for (const i of lspServerManager.getServersForFile(w, path)) {
+    if (tells(w.servers[i]) && w.servers[i].state == "running") {
+      w.servers[i].check.asked = [...w.servers[i].check.asked.filter(each => each.seat != seat), { seat, at, waited: false, over: null }]
+      w.servers[i].check.written = true
+    }
+  }
+}
+
+function askedBy(w: lspServerManager.World, serverName: string): string uses clock {
+  const i = lspServerManager.find(w, serverName)
+  const now = clock.awake()
+  return i < 0 ? "" : w.servers[i].check.asked.findLast(each => each.over == null || now - each.over < TOLD_MS)?.seat ?? ""
+}
+
+function owes(s: lspServerManager.Server, seat: string, last: bool, now: clock.Awake): bool {
+  return s.state == "running" && !s.channel.ended && s.check.asked.some(each => each.seat == seat && (last || !each.waited) && (each.over == null || now < each.over))
+}
+
+function owed(w: lspServerManager.World, seat: string, last: bool): bool uses clock {
+  const now = clock.awake()
+  return w.servers.some(s => owes(s, seat, last, now))
+}
+
+function partial(w: lspServerManager.World, serverName: string, seat: string): bool uses clock {
+  const i = lspServerManager.find(w, serverName)
+  const now = clock.awake()
+  return i >= 0 && w.servers[i].state == "running" && w.servers[i].check.asked.some(each => each.seat == seat && (each.over == null || now < each.over) && now - each.at < PARTIAL_MOST_MS)
+}
+
+function room(s: lspServerManager.Server, at: clock.Awake, last: bool, now: clock.Awake): int {
+  const took = s.check.took
+  if (last) {
+    return took == null ? END_MS : min(max(at + took + STEP_MS - now, STEP_MS), END_MOST_MS)
+  }
+  return took != null && took > QUICK_MS || s.rust && !s.quiescent ? 0 : max(at + STEP_MS - now, 0)
+}
+
+function roomFor(w: lspServerManager.World, seat: string, last: bool): int uses clock {
+  const now = clock.awake()
+  let most = 0
+  for (const s of w.servers) {
+    const mine = owes(s, seat, last, now) ? s.check.asked.find(each => each.seat == seat) : null
+    if (mine == null) {
+      continue
+    }
+    most = max(most, room(s, mine.at, last, now))
+  }
+  return most
+}
+
+function waited(mut w: lspServerManager.World, seat: string, last: bool) {
+  for (let i = 0; i < w.servers.length; i += 1) {
+    const asked = w.servers[i].check.asked
+    w.servers[i].check.asked = last ? asked.filter(each => each.seat != seat) : asked.map(each => each.seat == seat ? { ...each, waited: true } : each)
+  }
+}
+
+function changed(mut w: lspServerManager.World, path: string, names: string[]) uses files, shell {
+  for (const i of lspServerManager.getServersForFile(w, path)) {
+    w.servers[i].changedNames = [...w.servers[i].changedNames.filter(name => !names.includes(name)), ...names].slice(-NAMES_KEPT)
+  }
+}
+
+function speaksOf(text: string, names: string[]): bool {
+  return names.some(name => symbolPlace.wordAt(text, name, 0) >= 0)
+}
+
+function made(w: lspServerManager.World, serverName: string, file: diagnosticTracking.DiagnosticFile): bool uses files {
+  const i = lspServerManager.find(w, serverName)
+  if (i < 0 || w.servers[i].check.whole) {
+    return i >= 0
+  }
+  const names = w.servers[i].changedNames
+  const heavy = file.diagnostics.filter(d => d.severity == "Error" || d.severity == "Warning")
+  if (names.length == 0 || heavy.length == 0) {
+    return false
+  }
+  if (heavy.some(d => speaksOf(d.message, names))) {
+    return true
+  }
+  const lines = files.read(file.uri).split("\n") catch {
+    return false
+  }
+  return heavy.some(d => d.range.start.line < lines.length && speaksOf(lines[d.range.start.line], names))
+}

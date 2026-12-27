@@ -5,7 +5,6 @@ function resolveHealth(ref: resourceContracts.ParsedRef): resourceContracts.Reso
     return resourceContracts.missing("absent", prompts.RESOURCE_HEALTH_FORMS)
   }
   if (ref.id == "box") {
-    boxLock.refreshBoxReading()
     const reading = boxLock.boxReading()
     const lockWords = reading.lock == null ? (reading.lockNote ?? "no box lock directory is named") : `${reading.lock.dir}: ${boxLock.boxLockStateWords(reading.lock)}`
     const load = boxLock.boxLoadWords(reading.cores, reading.loadPerCore, reading.memory)

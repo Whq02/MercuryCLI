@@ -2,42 +2,27 @@ function redactUrl(url: string): string {
   if (url.length >= 5 && url.slice(0, 5).toLowerCase() == "data:") {
     const comma = url.indexOf(",")
     if (comma != -1 && comma < url.length - 1) {
-      return `${url.slice(0, comma + 1)}\u{2026} [${utf16Length(url) - utf16Length(url.slice(0, comma + 1))} chars]`
+      return `${url.slice(0, comma + 1)}\u{2026} [${utf8.count(url) - utf8.count(url.slice(0, comma + 1))} chars]`
     }
   }
   const q = url.indexOf("?")
   return q == -1 ? url : `${url.slice(0, q)}?\u{2026}`
 }
 
-function utf16Length(text: string): int {
-  let n = 0
-  for (const piece of text) {
-    n += piece.length == 4 ? 2 : 1
-  }
-  return n
-}
-
 function capture(mut w: sessionShapes.World, h: int, p: int, kind: string, text: string) uses clock {
-  const length = utf16Length(text)
-  const bounded = length > sessionShapes.CONSOLE_ENTRY_CAP ? `${slice16(text, sessionShapes.CONSOLE_ENTRY_CAP)}\u{2026} [+${length - sessionShapes.CONSOLE_ENTRY_CAP} chars]` : text
+  const length = utf8.count(text)
+  const bounded = length > sessionShapes.CONSOLE_ENTRY_CAP ? `${utf8.slice(text, 0, sessionShapes.CONSOLE_ENTRY_CAP)}\u{2026} [+${length - sessionShapes.CONSOLE_ENTRY_CAP} chars]` : text
   w.holds[h].pages[p].wiring.consoleRing.push({ at: clock.now(), kind, text: bounded })
+  w.holds[h].pages[p].wiring.consoleCount += 1
   if (w.holds[h].pages[p].wiring.consoleRing.length > sessionShapes.CONSOLE_RING_CAP) {
     w.holds[h].pages[p].wiring.consoleRing = w.holds[h].pages[p].wiring.consoleRing.slice(1)
   }
 }
 
-function slice16(text: string, units: int): string {
-  let n = 0
-  let at = 0
-  for (const piece of text) {
-    const size = piece.length == 4 ? 2 : 1
-    if (n + size > units) {
-      return text.slice(0, at)
-    }
-    n += size
-    at += piece.length
-  }
-  return text
+function capturedAfter(wired: sessionShapes.Wiring, count: int): sessionShapes.ConsoleEntry[] {
+  const fresh = wired.consoleCount - count
+  const ring = wired.consoleRing
+  return fresh <= 0 ? [] : ring.slice(fresh < ring.length ? ring.length - fresh : 0)
 }
 
 function tabOf(w: sessionShapes.World, h: int, target: string): int
@@ -70,26 +55,29 @@ function event(mut w: sessionShapes.World, h: int, method: string, session: stri
     return
   }
   if (method == "Target.detachedFromTarget") {
-    births.childDetached(w, h, p, cdp.text(params, "sessionId"))
+    births.childDetached(w, h, p, wirecore.text(params, "sessionId"))
     return
   }
   const target = w.holds[h].pages[p].target
   const main = cdpPage.mainFrame(w, h, p)
-  const navigated = method == "Page.frameNavigated" && cdp.text(cdp.field(params, "frame"), "parentId") == "" || method == "Page.navigatedWithinDocument" && cdp.text(params, "frameId") == main
-  if (method == "Network.requestWillBeSent" && cdp.field(params, "redirectResponse") != null) {
+  const navigated = method == "Page.frameNavigated" && wirecore.text(wirecore.at(params, "frame"), "parentId") == "" || method == "Page.navigatedWithinDocument" && wirecore.text(params, "frameId") == main
+  if (method == "Network.requestWillBeSent" && wirecore.at(params, "redirectResponse") != null) {
     redirected(w, h, p, params)
   }
   let failed: sessionShapes.Request | null = null
   if (method == "Network.loadingFailed") {
-    failed = requestOf(w, h, p, cdp.text(params, "requestId"))
+    failed = requestOf(w, h, p, wirecore.text(params, "requestId"))
   }
   let finished: sessionShapes.Request | null = null
   if (method == "Network.loadingFinished") {
-    finished = requestOf(w, h, p, cdp.text(params, "requestId"))
+    finished = requestOf(w, h, p, wirecore.text(params, "requestId"))
   }
   cdpPage.applyEvent(w, h, p, method, session, params)
   if (method == "Page.fileChooserOpened") {
     w.holds[h].pages[p].chooser = params
+  }
+  if (method == "Input.dragIntercepted") {
+    w.holds[h].pages[p].dragged = wirecore.at(params, "data")
   }
   browserEmulation.challenged(w, h, p, method, params)
   listenProtocol(w, h, p, method, params)
@@ -121,7 +109,7 @@ function requestOf(w: sessionShapes.World, h: int, p: int, id: string): sessionS
 }
 
 function redirected(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses files, network, shell, clock, random, secrets {
-  const before = requestOf(w, h, p, cdp.text(params, "requestId"))
+  const before = requestOf(w, h, p, wirecore.text(params, "requestId"))
   if (before == null) {
     return
   }
@@ -130,10 +118,10 @@ function redirected(mut w: sessionShapes.World, h: int, p: int, params: json.Val
   if (t < 0 || w.holds[h].pages[p].birth != null) {
     return
   }
-  const response = cdp.field(params, "redirectResponse")
+  const response = wirecore.at(params, "redirectResponse")
   const status = cdp.whole(response, "status")
   if (status >= 400) {
-    capture(w, h, p, "net", prompts.browserNetStatus(before.method, redactUrl(cdp.text(response, "url")), status, resourceType(before.type)))
+    capture(w, h, p, "net", prompts.browserNetStatus(before.method, redactUrl(wirecore.text(response, "url")), status, resourceType(before.type)))
   }
   if (isMainNavigation(w, h, p, before)) {
     settleNav(w, h, p)
@@ -171,13 +159,13 @@ function browserEvent(mut w: sessionShapes.World, h: int, method: string, params
       births.pageAttached(w, h, params)
     }
     case "Target.detachedFromTarget": {
-      births.pageDetached(w, h, cdp.text(params, "sessionId"))
+      births.pageDetached(w, h, wirecore.text(params, "sessionId"))
     }
     case "Target.targetDestroyed": {
-      pageClosed(w, h, cdp.text(params, "targetId"))
+      pageClosed(w, h, wirecore.text(params, "targetId"))
     }
     case "Target.targetCrashed": {
-      const p = cdpPage.pageAt(w, h, cdp.text(params, "targetId"))
+      const p = cdpPage.pageAt(w, h, wirecore.text(params, "targetId"))
       if (p >= 0) {
         crashed(w, h, p)
       }
@@ -241,13 +229,13 @@ function answered(mut w: sessionShapes.World, h: int, id: int, response: json.Va
       }
       switch (wait.kind) {
         case "tree":
-          births.frameTree(w, h, p, cdp.field(cdp.field(response, "result"), "frameTree"), wait.session)
+          births.frameTree(w, h, p, wirecore.at(wirecore.at(response, "result"), "frameTree"), wait.session)
         case "console":
           consoleValue(w, h, p, id, response)
         case "grant": {
-          const error = cdp.field(response, "error")
+          const error = wirecore.at(response, "error")
           if (error != null) {
-            browserEmulation.grantRefused(w, h, p, wait.session, cdp.text(error, "message"))
+            browserEmulation.grantRefused(w, h, p, wait.session, wirecore.text(error, "message"))
           }
         }
       }
@@ -267,14 +255,14 @@ function disconnected(mut w: sessionShapes.World, h: int) uses files, network, s
 }
 
 function listenProtocol(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value) uses clock {
-  if (method == "Network.responseReceived" && cdp.text(params, "type") == "Document") {
-    const response = cdp.field(params, "response")
-    docResponse(w, h, p, redactUrl(cdp.text(response, "url")), cdpPage.header(cdp.field(response, "headers"), "content-type"))
-  } else if (method == "Network.loadingFailed" && cdp.text(params, "blockedReason") != "") {
-    const request = requestOf(w, h, p, cdp.text(params, "requestId"))
+  if (method == "Network.responseReceived" && wirecore.text(params, "type") == "Document") {
+    const response = wirecore.at(params, "response")
+    docResponse(w, h, p, redactUrl(wirecore.text(response, "url")), cdpPage.header(wirecore.at(response, "headers"), "content-type"))
+  } else if (method == "Network.loadingFailed" && wirecore.text(params, "blockedReason") != "") {
+    const request = requestOf(w, h, p, wirecore.text(params, "requestId"))
     if (request != null) {
       const url = request.url.split("?")[0]
-      const reason = cdp.text(params, "blockedReason")
+      const reason = wirecore.text(params, "blockedReason")
       let kept: sessionShapes.PolicyBlock[] = []
       for (const b of w.holds[h].pages[p].wiring.policyBlocks) {
         if (b.url != url) {
@@ -317,10 +305,10 @@ function listenPage(mut w: sessionShapes.World, h: int, p: int, t: int, method: 
   }
   switch (method) {
     case "Page.windowOpen": {
-      w.holds[h].pages[p].opening = cdp.text(params, "url")
+      w.holds[h].pages[p].opening = wirecore.text(params, "url")
     }
     case "Network.requestWillBeSent": {
-      const request = requestOf(w, h, p, cdp.text(params, "requestId"))
+      const request = requestOf(w, h, p, wirecore.text(params, "requestId"))
       if (request != null) {
         if (isMainNavigation(w, h, p, request)) {
           w.holds[h].pages[p].wiring.navWatch.pendingUrl = redactUrl(request.url)
@@ -340,45 +328,75 @@ function listenPage(mut w: sessionShapes.World, h: int, p: int, t: int, method: 
     }
     case "Network.loadingFailed": {
       if (failed != null) {
-        requestFailed(w, h, p, failed, cdp.text(params, "errorText"))
+        requestFailed(w, h, p, failed, wirecore.text(params, "errorText"))
       }
     }
     case "Network.responseReceived": {
-      const request = requestOf(w, h, p, cdp.text(params, "requestId"))
-      const response = cdp.field(params, "response")
+      const request = requestOf(w, h, p, wirecore.text(params, "requestId"))
+      const response = wirecore.at(params, "response")
       if (request != null) {
         if (isMainNavigation(w, h, p, request)) {
-          docResponse(w, h, p, redactUrl(cdp.text(response, "url")), cdpPage.header(cdp.field(response, "headers"), "content-type"))
+          docResponse(w, h, p, redactUrl(wirecore.text(response, "url")), cdpPage.header(wirecore.at(response, "headers"), "content-type"))
         }
         const status = cdp.whole(response, "status")
         if (status >= 400) {
-          capture(w, h, p, "net", prompts.browserNetStatus(request.method, redactUrl(cdp.text(response, "url")), status, resourceType(request.type)))
+          capture(w, h, p, "net", prompts.browserNetStatus(request.method, redactUrl(wirecore.text(response, "url")), status, resourceType(request.type)))
         }
       }
     }
     case "Runtime.consoleAPICalled": {
-      consoleCalled(w, h, p, params)
+      consoleCalled(w, h, p, session, params)
     }
     case "Log.entryAdded": {
-      const entry = cdp.field(params, "entry")
-      if (cdp.text(entry, "source") != "worker" && cdp.number(entry, "timestamp") >= w.holds[h].pages[p].wiring.since) {
-        const url = cdp.text(entry, "url")
-        const level = cdp.text(entry, "level")
-        said(w, h, p, level == "warning" ? "warn" : level, `${cdp.text(entry, "text")}${url == "" ? "" : ` @ ${redactUrl(url)}:${cdp.whole(entry, "lineNumber")}`}`, w.holds[h].pages[p].shown)
+      const entry = wirecore.at(params, "entry")
+      if (wirecore.text(entry, "source") != "worker" && cdp.number(entry, "timestamp") >= w.holds[h].pages[p].wiring.since) {
+        const url = wirecore.text(entry, "url")
+        const level = wirecore.text(entry, "level")
+        said(w, h, p, level == "warning" ? "warn" : level, `${wirecore.text(entry, "text")}${url == "" ? "" : ` @ ${redactUrl(url)}:${cdp.whole(entry, "lineNumber")}`}`, w.holds[h].pages[p].shown)
       }
     }
     case "Runtime.exceptionThrown": {
-      capture(w, h, p, "pageerror", pageError(cdp.field(params, "exceptionDetails")))
+      capture(w, h, p, "pageerror", pageError(wirecore.at(params, "exceptionDetails")))
+      releaseLogged(w, h, session)
     }
     case "Page.javascriptDialogOpening": {
-      const kind = cdp.text(params, "type")
-      capture(w, h, p, "dialog", prompts.browserDialogCaptured(kind, cdp.text(params, "message")))
-      cdp.post(w, h, session, "Page.handleJavaScriptDialog", `{"accept":${kind == "beforeunload"}}`)
+      const kind = wirecore.text(params, "type")
+      const message = wirecore.text(params, "message")
+      const t = tabOf(w, h, w.holds[h].pages[p].target)
+      const own = t >= 0 && w.tabs[t].acting > 0
+      if (w.holds[h].attached != null && !own) {
+        w.holds[h].pages[p].asks = { text: `${kind}("${message}")`, session }
+        if (w.call.needs == w.holds[h].pages[p].target) {
+          dismissLeft(w, h, p)
+        } else {
+          capture(w, h, p, "dialog", prompts.browserDialogLeft(kind, message))
+        }
+      } else {
+        const asked = own && w.tabs[t].accepts
+        const given = asked && kind == "prompt" ? w.tabs[t].answerText ?? wirecore.text(params, "defaultPrompt") : null
+        const again = own && !asked && (kind == "confirm" || kind == "prompt") && sessionShapes.DIALOG_ACTS.includes(w.tabs[t].actOp)
+        capture(w, h, p, "dialog", `${prompts.browserDialogCaptured(kind, message, asked, given)}${again ? `. ${browserActionResultWords.DIALOG_AGAIN}` : ""}`)
+        cdp.post(w, h, session, "Page.handleJavaScriptDialog", `{"accept":${asked || kind == "beforeunload"}${given == null ? "" : `,"promptText":${wirecore.quote(given)}`}}`)
+      }
+    }
+    case "Page.javascriptDialogClosed": {
+      w.holds[h].pages[p].asks = null
     }
     case "Inspector.targetCrashed": {
       crashed(w, h, p)
     }
   }
+}
+
+function dismissLeft(mut w: sessionShapes.World, h: int, p: int) uses clock, network, random, secrets {
+  const asks = w.holds[h].pages[p].asks
+  if (asks == null) {
+    return
+  }
+  w.holds[h].pages[p].asks = null
+  w.call.dismissed.push(asks.text)
+  capture(w, h, p, "dialog", prompts.browserDialogDismissed(asks.text))
+  cdp.post(w, h, asks.session, "Page.handleJavaScriptDialog", "{\"accept\":false}")
 }
 
 function framenavigated(mut w: sessionShapes.World, h: int, p: int, t: int) uses clock, network, random, secrets {
@@ -412,7 +430,7 @@ function requestFailed(mut w: sessionShapes.World, h: int, p: int, request: sess
     if (errorText == "net::ERR_ABORTED") {
       w.holds[h].pages[p].wiring.navWatch.abortedAt = clock.awake()
     } else {
-      w.holds[h].pages[p].wiring.navFailure = { url: redactUrl(request.url), errorText, at: clock.awake() }
+      w.holds[h].pages[p].wiring.navFailure = { url: redactUrl(request.url), errorText }
     }
     settleNav(w, h, p)
   } else if (request.navigation) {
@@ -433,18 +451,24 @@ function said(mut w: sessionShapes.World, h: int, p: int, kind: string, text: st
   }
 }
 
-function consoleCalled(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses clock, network, random, secrets {
-  const called = cdp.text(params, "type")
+function releaseLogged(mut w: sessionShapes.World, h: int, session: string) uses network, random, secrets
+  requires h >= 0 && h < w.holds.length
+{
+  cdp.post(w, h, session, "Runtime.releaseObjectGroup", `{"objectGroup":"console"}`)
+}
+
+function consoleCalled(mut w: sessionShapes.World, h: int, p: int, session: string, params: json.Value) uses clock, network, random, secrets {
+  const called = wirecore.text(params, "type")
   const kind = called == "warning" ? "warn" : called
   const args = cdp.list(params, "args")
-  const frames = cdp.list(cdp.field(params, "stackTrace"), "callFrames")
+  const frames = cdp.list(wirecore.at(params, "stackTrace"), "callFrames")
   let where = ""
-  if (frames.length > 0 && cdp.text(frames[0], "url") != "") {
-    where = ` @ ${redactUrl(cdp.text(frames[0], "url"))}:${cdp.whole(frames[0], "lineNumber")}`
+  if (frames.length > 0 && wirecore.text(frames[0], "url") != "") {
+    where = ` @ ${redactUrl(wirecore.text(frames[0], "url"))}:${cdp.whole(frames[0], "lineNumber")}`
   }
   let tokens: string[] = []
   for (const arg of args) {
-    tokens.push(cdp.text(arg, "objectId") != "" ? referenceText(arg) : primitiveText(arg))
+    tokens.push(wirecore.text(arg, "objectId") != "" ? referenceText(arg) : primitiveText(arg))
   }
   const text = tokens.join(" ")
   const shown = w.holds[h].pages[p].shown
@@ -456,7 +480,7 @@ function consoleCalled(mut w: sessionShapes.World, h: int, p: int, params: json.
   let asked: int[] = []
   let unserializable = false
   for (const arg of args) {
-    const object = cdp.text(arg, "objectId")
+    const object = wirecore.text(arg, "objectId")
     if (object == "") {
       const rendered = primitiveJson(arg)
       if (rendered == null) {
@@ -467,12 +491,14 @@ function consoleCalled(mut w: sessionShapes.World, h: int, p: int, params: json.
       }
       asked.push(-1)
     } else {
-      const session = w.holds[h].pages[p].session
-      const id = cdp.post(w, h, session, "Runtime.callFunctionOn", `{"functionDeclaration":"function () { return this; }","objectId":${cdp.quote(object)},"returnByValue":true,"awaitPromise":true}`)
+      const id = cdp.post(w, h, session, "Runtime.callFunctionOn", `{"functionDeclaration":"function () { return this; }","objectId":${wirecore.quote(object)},"returnByValue":true,"awaitPromise":true}`)
       waitFor(w, h, id, "console", w.holds[h].pages[p].target, session)
       parts.push("")
       asked.push(id)
     }
+  }
+  if (asked.some(id => id != -1)) {
+    releaseLogged(w, h, session)
   }
   if (unserializable) {
     said(w, h, p, kind, `${text}${where}`, shown)
@@ -490,10 +516,10 @@ function consoleValue(mut w: sessionShapes.World, h: int, p: int, id: int, respo
     const asked = w.holds[h].pages[p].consoleWaits[i].asked
     for (let k = 0; k < asked.length; k += 1) {
       if (asked[k] == id) {
-        const result = cdp.field(cdp.field(response, "result"), "result")
-        const failed = cdp.field(response, "error") != null || cdp.field(cdp.field(response, "result"), "exceptionDetails") != null
+        const result = wirecore.at(wirecore.at(response, "result"), "result")
+        const failed = wirecore.at(response, "error") != null || wirecore.at(wirecore.at(response, "result"), "exceptionDetails") != null
         const held = result != null && result.kind == "map" && result.map.has("value")
-        const value = cdp.field(result, "value")
+        const value = wirecore.at(result, "value")
         w.holds[h].pages[p].consoleWaits[i].parts[k] = failed || !held ? "<unserializable>" : value != null && value.kind == "string" ? value.string : json.stringify(value)
         w.holds[h].pages[p].consoleWaits[i].asked[k] = -1
       }
@@ -524,14 +550,14 @@ function finishConsole(mut w: sessionShapes.World, h: int, p: int) uses clock
 }
 
 function primitiveText(arg: json.Value): string {
-  const unserializable = cdp.text(arg, "unserializableValue")
+  const unserializable = wirecore.text(arg, "unserializableValue")
   if (unserializable != "") {
-    if (cdp.text(arg, "type") == "bigint" && unserializable.endsWith("n")) {
+    if (wirecore.text(arg, "type") == "bigint" && unserializable.endsWith("n")) {
       return unserializable.slice(0, unserializable.length - 1)
     }
     return unserializable == "-0" ? "0" : unserializable
   }
-  const value = cdp.field(arg, "value")
+  const value = wirecore.at(arg, "value")
   if (value == null) {
     return ""
   }
@@ -542,16 +568,16 @@ function primitiveText(arg: json.Value): string {
 }
 
 function primitiveJson(arg: json.Value): string | null {
-  const unserializable = cdp.text(arg, "unserializableValue")
+  const unserializable = wirecore.text(arg, "unserializableValue")
   if (unserializable != "") {
-    if (cdp.text(arg, "type") == "bigint") {
+    if (wirecore.text(arg, "type") == "bigint") {
       return null
     }
     return unserializable == "-0" ? "0" : "null"
   }
-  const value = cdp.field(arg, "value")
+  const value = wirecore.at(arg, "value")
   if (value == null) {
-    return cdp.text(arg, "type") == "undefined" ? "<unserializable>" : "null"
+    return wirecore.text(arg, "type") == "undefined" ? "<unserializable>" : "null"
   }
   if (value.kind == "string") {
     return value.string
@@ -560,30 +586,30 @@ function primitiveJson(arg: json.Value): string | null {
 }
 
 function referenceText(arg: json.Value): string {
-  const description = cdp.text(arg, "description")
-  const subtype = cdp.text(arg, "subtype")
+  const description = wirecore.text(arg, "description")
+  const subtype = wirecore.text(arg, "subtype")
   if (subtype == "error" && description != "") {
     const newline = description.indexOf("\n")
     return newline == -1 ? description : description.slice(0, newline)
   }
-  return `[${subtype != "" ? subtype : cdp.text(arg, "type")} ${cdp.text(arg, "className")}]`
+  return `[${subtype != "" ? subtype : wirecore.text(arg, "type")} ${wirecore.text(arg, "className")}]`
 }
 
 function pageError(details: json.Value): string {
-  const exception = cdp.field(details, "exception")
+  const exception = wirecore.at(details, "exception")
   if (exception == null) {
-    return withStack(cdp.text(details, "text"), details)
+    return withStack(wirecore.text(details, "text"), details)
   }
-  if ((cdp.text(exception, "type") != "object" || cdp.text(exception, "subtype") != "error") && cdp.text(exception, "objectId") == "") {
+  if ((wirecore.text(exception, "type") != "object" || wirecore.text(exception, "subtype") != "error") && wirecore.text(exception, "objectId") == "") {
     return primitiveText(exception)
   }
-  const frames = cdp.list(cdp.field(details, "stackTrace"), "callFrames")
-  let lines = cdp.text(exception, "description").split("\n    at ")
+  const frames = cdp.list(wirecore.at(details, "stackTrace"), "callFrames")
+  let lines = wirecore.text(exception, "description").split("\n    at ")
   const size = frames.length < lines.length - 1 ? frames.length : lines.length - 1
   if (size > 0) {
     lines = lines.slice(0, lines.length - size)
   }
-  const name = cdp.text(exception, "className")
+  const name = wirecore.text(exception, "className")
   let message = lines.join("\n")
   if (name != "" && message.startsWith(`${name}: `)) {
     message = message.slice(name.length + 2)
@@ -594,9 +620,9 @@ function pageError(details: json.Value): string {
 function withStack(message: string, details: json.Value): string {
   const header = message.split("\n")
   let stack: string[] = header.slice(1)
-  for (const frame of cdp.list(cdp.field(details, "stackTrace"), "callFrames")) {
-    const name = cdp.text(frame, "functionName")
-    stack.push(`at ${name == "" ? "<anonymous>" : name} (${cdp.text(frame, "url")}:${cdp.whole(frame, "lineNumber") + 1}:${cdp.whole(frame, "columnNumber") + 1})`)
+  for (const frame of cdp.list(wirecore.at(details, "stackTrace"), "callFrames")) {
+    const name = wirecore.text(frame, "functionName")
+    stack.push(`at ${name == "" ? "<anonymous>" : name} (${wirecore.text(frame, "url")}:${cdp.whole(frame, "lineNumber") + 1}:${cdp.whole(frame, "columnNumber") + 1})`)
   }
   let shown: string[] = []
   for (const line of stack.slice(0, 3)) {
@@ -613,7 +639,7 @@ function forgetClicked(mut w: sessionShapes.World, t: int) {
 
 function tabSession(mut w: sessionShapes.World, h: int, tab: string, target: string): int {
   w.pages += 1
-  w.tabs.push({ tab, serial: w.pages, persist: false, openedBy: null, crashed: false, acting: 0, actOp: "", touched: false, left: false, hold: w.holds[h].id, target, cursor: { x: 160.0, y: 120.0 }, clicked: null })
+  w.tabs.push({ tab, serial: w.pages, persist: false, crashed: false, acting: 0, actOp: "", accepts: false, answerText: null, touched: false, left: false, hold: w.holds[h].id, target, cursor: { x: 160.0, y: 120.0 }, matched: { visible: 0, passed: false }, clicked: null, woken: null })
   return w.tabs.length - 1
 }
 
@@ -621,7 +647,7 @@ function popupTabName(mut w: sessionShapes.World): string {
   while (true) {
     w.popups += 1
     const name = w.popups == 1 ? "popup" : `popup-${w.popups}`
-    if (owners.activeSession(w, name) < 0) {
+    if (owners.activeSession(w, name) < 0 && !w.resting.some(each => each.tab == name)) {
       return name
     }
   }
@@ -629,8 +655,8 @@ function popupTabName(mut w: sessionShapes.World): string {
 }
 
 function downloadNotice(mut w: sessionShapes.World, h: int, p: int, params: json.Value): sessionShapes.DownloadNotice uses clock {
-  const url = redactUrl(cdp.text(params, "url"))
-  const notice: sessionShapes.DownloadNotice = { guid: cdp.text(params, "guid"), url, filename: cdp.text(params, "suggestedFilename"), bytes: -1, type: docType(w, h, p, url), at: clock.awake(), done: false, transfer: "" }
+  const url = redactUrl(wirecore.text(params, "url"))
+  const notice: sessionShapes.DownloadNotice = { guid: wirecore.text(params, "guid"), url, filename: wirecore.text(params, "suggestedFilename"), bytes: -1, type: docType(w, h, p, url), done: false, transfer: "" }
   w.holds[h].pages[p].wiring.downloads.count += 1
   w.holds[h].pages[p].wiring.downloads.last = notice
   return notice
@@ -642,7 +668,7 @@ function listenDownloads(mut w: sessionShapes.World, h: int, p: int, method: str
     capture(w, h, p, "download", prompts.browserDownloadDenied(notice.filename, notice.url))
   } else if (method == "Browser.downloadProgress") {
     const last = w.holds[h].pages[p].wiring.downloads.last
-    if (last == null || last.guid != cdp.text(params, "guid")) {
+    if (last == null || last.guid != wirecore.text(params, "guid")) {
       return
     }
     let notice = last
@@ -653,7 +679,7 @@ function listenDownloads(mut w: sessionShapes.World, h: int, p: int, method: str
     if (notice.type == null) {
       notice.type = docType(w, h, p, notice.url)
     }
-    if (cdp.text(params, "state") != "inProgress") {
+    if (wirecore.text(params, "state") != "inProgress") {
       notice.done = true
     }
     w.holds[h].pages[p].wiring.downloads.last = notice
@@ -661,8 +687,8 @@ function listenDownloads(mut w: sessionShapes.World, h: int, p: int, method: str
 }
 
 function downloadBegan(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random, secrets {
-  const frame = cdp.text(params, "frameId")
-  const guid = cdp.text(params, "guid")
+  const frame = wirecore.text(params, "frameId")
+  const guid = wirecore.text(params, "guid")
   let tab = -1
   for (let t = 0; t < w.tabs.length; t += 1) {
     if (w.tabs[t].hold == w.holds[h].id && !w.tabs[t].left) {
@@ -688,8 +714,8 @@ function downloadBegan(mut w: sessionShapes.World, h: int, params: json.Value) u
   const downloads = w.holds[h].downloads
   if (actor < 0 || page < 0 || downloads == null || !(inAct || touched)) {
     w.holds[h].unwanted.push(guid)
-    cdp.post(w, h, "", "Browser.cancelDownload", `{"guid":${cdp.quote(guid)}}`)
-    const words = prompts.browserDownloadNotSaved(cdp.text(params, "suggestedFilename"), redactUrl(cdp.text(params, "url")))
+    cdp.post(w, h, "", "Browser.cancelDownload", `{"guid":${wirecore.quote(guid)}}`)
+    const words = prompts.browserDownloadNotSaved(wirecore.text(params, "suggestedFilename"), redactUrl(wirecore.text(params, "url")))
     if (page >= 0) {
       capture(w, h, page, "download", words)
       w.holds[h].pages[page].wiring.downloads.late.push({ transfer: "", words })
@@ -708,8 +734,8 @@ function downloadBegan(mut w: sessionShapes.World, h: int, params: json.Value) u
 }
 
 function downloadMoved(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random, secrets {
-  const guid = cdp.text(params, "guid")
-  const state = cdp.text(params, "state")
+  const guid = wirecore.text(params, "guid")
+  const state = wirecore.text(params, "state")
   const downloads = w.holds[h].downloads
   if (w.holds[h].unwanted.includes(guid) && state != "inProgress" && downloads != null) {
     let kept: string[] = []

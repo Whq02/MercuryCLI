@@ -66,7 +66,7 @@ function crewColumns(zone: localtime.Zone, t: mercuryTokens.Tokens): NavigablePa
       default: return ""
     }
   }
-  return [{ key: "time", header: "time", width: 5, align: "left", cell: time }, { key: "agent", header: "agent", width: 18, align: "left", cell: agent }, { key: "body", header: "message", width: null, align: "left", cell: body }]
+  return [{ header: "time", width: 5, align: "left", cell: time }, { header: "agent", width: 18, align: "left", cell: agent }, { header: "message", width: null, align: "left", cell: body }]
 }
 
 function savedColumns(t: mercuryTokens.Tokens): NavigablePanes.ColumnDef<Row>[] {
@@ -82,7 +82,7 @@ function savedColumns(t: mercuryTokens.Tokens): NavigablePanes.ColumnDef<Row>[] 
       default: return ""
     }
   }
-  return [{ key: "n", header: "#", width: 3, align: "right", cell: n }, { key: "body", header: "saved prompt", width: null, align: "left", cell: body }]
+  return [{ header: "#", width: 3, align: "right", cell: n }, { header: "saved prompt", width: null, align: "left", cell: body }]
 }
 
 function promptColumns(zone: localtime.Zone, t: mercuryTokens.Tokens): NavigablePanes.ColumnDef<Row>[] {
@@ -104,7 +104,7 @@ function promptColumns(zone: localtime.Zone, t: mercuryTokens.Tokens): Navigable
       default: return ""
     }
   }
-  return [{ key: "time", header: "time", width: 6, align: "left", cell: time }, { key: "mode", header: "mode", width: 5, align: "left", cell: mode }, { key: "body", header: "prompt", width: null, align: "left", cell: body }]
+  return [{ header: "time", width: 6, align: "left", cell: time }, { header: "mode", width: 5, align: "left", cell: mode }, { header: "prompt", width: null, align: "left", cell: body }]
 }
 
 function panelColumnsOf(section: SectionId, zone: localtime.Zone, t: mercuryTokens.Tokens): NavigablePanes.ColumnDef<Row>[] {
@@ -166,9 +166,9 @@ function renderDetail(f: Facts, row: Row, width: int, t: mercuryTokens.Tokens): 
 function sideInfo(f: Facts, row: Row, width: int, t: mercuryTokens.Tokens): string[] {
   let out = widgetsComponents.KeyValueGrid(factsOf(f, row), 10, width, t)
   for (const b of bodyOf(row)) {
-    const long = b.text.length > SIDE_BODY_CHARS
-    out.push("", color.paint(glyphs.truncateToWidth(b.title, width), t.textMuted), ...wrap.lines(color.paint(long ? `${b.text.slice(0, SIDE_BODY_CHARS)}\u{2026}` : b.text, t.textPrimary), max(1, width)))
-    if (long) {
+    const shown = utf8.clip(b.text, SIDE_BODY_CHARS)
+    out.push("", color.paint(glyphs.truncateToWidth(b.title, width), t.textMuted), ...wrap.lines(color.paint(shown, t.textPrimary), max(1, width)))
+    if (shown != b.text) {
       out.push(color.paint("\u{21b5} shows the whole text", t.textMuted))
     }
   }

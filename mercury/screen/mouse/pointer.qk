@@ -1,7 +1,6 @@
 const MULTI_CLICK_WINDOW_MS = 500
 const MULTI_CLICK_TOLERANCE_CELLS = 1
 const REFOCUS_CLICK_WINDOW_MS = 200
-const LONE_ESCAPE_MOUSE_WINDOW_MS = 500
 const POINTER_SHAPE_RESET = "\x1b]22;\x07"
 const AUTOSCROLL_STEP_ROWS = 2
 const AUTOSCROLL_TICK_MS = 50
@@ -9,7 +8,7 @@ const AUTOSCROLL_MAX_TICKS = 200
 
 type Gesture = { name: string, kind: "press" | "drag" | "release", row: int, column: int, clicks: int }
 
-type Hold = { item: int, line: int, scroll: int, height: int, last: int }
+type Hold = { item: int, line: int, over: bool, height: int, last: int, top: bool }
 
 type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int, row: int, column: int, drifted: int, ticks: int, hold: Hold | null, gesture: string, focused: bool, refocused: int }
 
@@ -102,16 +101,6 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     p.pressed = ""
   }
   return out
-}
-
-function torn(pending: string, moused: int, fed: int, inCrewView: bool): bool {
-  if (pending.startsWith("\x1b[<")) {
-    return true
-  }
-  if (moused == 0 || (pending != "\x1b" && pending != "\x1b[")) {
-    return false
-  }
-  return inCrewView || fed - moused < LONE_ESCAPE_MOUSE_WINDOW_MS
 }
 
 function pointerShapeSeq(shape: string): string {
@@ -243,8 +232,6 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       CrewView.clicked(state, parseInt(rest) ?? -1)
     case "config":
       Config.clicked(state, rest)
-    case "jev":
-      Jev.clicked(state, rest)
     case "files":
       MercuryFilesMenu.clicked(state, rest)
     case "samples":

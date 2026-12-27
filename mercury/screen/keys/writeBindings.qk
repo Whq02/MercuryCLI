@@ -13,13 +13,6 @@ function serialize(docs: string, blocks: json.Value[]): string {
   return `${exportCommand.indented(json.stringify({ kind: "map", map: top }))}\n`
 }
 
-function actionValue(action: string | null): json.Value {
-  if (action == null) {
-    return null
-  }
-  return action
-}
-
 function applyBindingEdit(existing: string | null, edit: BindingEdit): Applied {
   let blocks: json.Value[] = []
   let docs = DOCS_LINE
@@ -55,7 +48,7 @@ function applyBindingEdit(existing: string | null, edit: BindingEdit): Applied {
         if (had != null && had.kind == "map") {
           bindings = had.map
         }
-        bindings.set(edit.chord, actionValue(edit.action))
+        bindings.set(edit.chord, jsonvalue.textOrNull(edit.action))
         whole.set("bindings", { kind: "map", map: bindings })
         out.push({ kind: "map", map: whole })
         continue
@@ -65,7 +58,7 @@ function applyBindingEdit(existing: string | null, edit: BindingEdit): Applied {
   }
   if (!found) {
     let bindings: Map<string, json.Value> = new Map()
-    bindings.set(edit.chord, actionValue(edit.action))
+    bindings.set(edit.chord, jsonvalue.textOrNull(edit.action))
     let added: Map<string, json.Value> = new Map()
     added.set("context", edit.context)
     added.set("bindings", { kind: "map", map: bindings })
@@ -74,44 +67,18 @@ function applyBindingEdit(existing: string | null, edit: BindingEdit): Applied {
   return { ok: true, content: serialize(docs, out), error: "" }
 }
 
-function parentOf(path: string): string {
-  const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
-  return cut > 0 ? path.slice(0, cut) : path
-}
-
-function writeUserBinding(edit: BindingEdit): Written uses files, shell {
+function writeUserBinding(edit: BindingEdit): Written uses files, shell, clock {
   const path = loadUserBindings.getKeybindingsPath()
   if (path == null) {
     return { ok: false, path: "", error: "could not read keybindings.json: no home folder is set" }
   }
-  let existing: string | null = null
-  try {
-    existing = files.read(path)
-  } catch (e: files.Denied) {
-    return { ok: false, path, error: `could not read ${path}` }
-  } catch (e: files.NotFound) {
+  let error = ""
+  durablePublish.changed(path, existing => {
+    const next = applyBindingEdit(existing, edit)
+    error = next.error
+    return next.ok ? next.content : null
+  }, {}) catch (e) {
+    error = `could not ${e.phase == "read" ? "read" : "write"} ${path}`
   }
-  const next = applyBindingEdit(existing, edit)
-  if (!next.ok) {
-    return { ok: false, path, error: next.error }
-  }
-  if (!written(path, next.content)) {
-    return { ok: false, path, error: `could not write ${path}` }
-  }
-  return { ok: true, path, error: "" }
-}
-
-function written(path: string, text: string): bool uses files {
-  try {
-    files.write(path, text)
-    return true
-  } catch {
-  }
-  try {
-    files.mkdir(parentOf(path))
-    files.write(path, text)
-    return true
-  } catch {
-  }
-  return false
+  return { ok: error == "", path, error }
 }

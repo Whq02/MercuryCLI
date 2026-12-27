@@ -8,6 +8,12 @@ function opRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: str
     return opsTypes.paired(ideLspText.lspRenameBadName(json.stringify(newName)), 0, 0, "failed", "invalid newName")
   }
   opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
+  const claimant = lspServerManager.getServerForFile(w, env.absolutePath)
+  if (claimant >= 0 && w.servers[claimant].state == "running" && !serverStatus.capabilityOn(w.servers[claimant].capabilities, "rename")) {
+    let unable = opsTypes.paired(ideLspText.lspRenameFailed(prompts.lspFormatClaimantLacks(w.servers[claimant].name, "rename")), 0, 0, "failed", "no capable owner")
+    unable.applied = 0
+    return unable
+  }
   const uri = hostPaths.documentUri(env.absolutePath)
   const params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${env.line - 1},"character":${env.character - 1}},"newName":${json.stringify(newName)}}`
   let prepared = opsPrepare.prepareApply(w, env, opsPrepare.managerRequest("textDocument/rename", params), false, "")

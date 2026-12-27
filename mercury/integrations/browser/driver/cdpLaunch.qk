@@ -1,8 +1,25 @@
 failure LaunchFailed { message: string }
 
-type Launched = { child: int, wire: cdpSocket.Wire, tempDir: string, logFile: string }
+type Sandbox = "own" | "ours" | "none"
+
+type Launched = { child: int, wire: cdpSocket.Wire, tempDir: string, logFile: string, sandbox: Sandbox }
 
 const LAUNCH_TIMEOUT = 30000
+
+const NONE_USABLE = "No usable sandbox"
+const NONE_FOR_ROOT = "without --no-sandbox is not supported"
+const PROBE_MS = 5000
+const SOCKET_ROOT_MOST = 16
+
+let found: { executable: string, sandbox: Sandbox } = { executable: "", sandbox: "own" }
+
+door function sandboxOf(executable: string): Sandbox {
+  return found.executable == executable ? found.sandbox : "own"
+}
+
+door function sandboxIs(executable: string, sandbox: Sandbox) {
+  found = { executable, sandbox }
+}
 
 const DEFAULT_ARGS = [
   "--allow-pre-commit-input",
@@ -33,7 +50,12 @@ const DEFAULT_ARGS = [
   "--use-mock-keychain"
 ]
 
+const PASSWORD_LOOKED_AT = "\"os_password_last_changed\":\"9223372036854775807\""
+
+const PASSWORD_LOOK = regex.compile("\"os_password_last_changed\":\"\\d*\"", "")
+
 const DISABLED_FEATURES = ["Translate", "AcceptCHFrame", "MediaRouter", "OptimizationHints", "WebUIReloadButton", "WebUIOmniboxPopup", "WebUIOmniboxAimPopup", "ProcessPerSiteUpToMainFrameThreshold", "IsolateSandboxedIframes"]
+const HEADLESS_SPARES = ["SpareRendererForSitePerProcess", "PartitionAllocLargeEmptySlotSpanRing", "PartitionAllocLargeThreadCacheSize"]
 
 function features(args: string[], flag: string): string[] {
   let out: string[] = []
@@ -63,7 +85,8 @@ function argumentsFor(args: string[], ignored: string[], userDataDir: string | n
     enabled.push(name)
   }
   let disabled: string[] = []
-  for (const name of DISABLED_FEATURES.concat(userDisabled)) {
+  const defaults = headless ? DISABLED_FEATURES.concat(HEADLESS_SPARES) : DISABLED_FEATURES
+  for (const name of defaults.concat(userDisabled)) {
     if (!enabled.includes(name)) {
       disabled.push(name)
     }
@@ -76,6 +99,7 @@ function argumentsFor(args: string[], ignored: string[], userDataDir: string | n
   all.push(`--enable-features=${enabled.join(",")}`)
   if (userDataDir != null) {
     all.push(`--user-data-dir=${userDataDir}`)
+    all.push("--restore-last-session")
   }
   if (headless) {
     all.push("--headless=new")
@@ -104,10 +128,6 @@ function argumentsFor(args: string[], ignored: string[], userDataDir: string | n
   return kept
 }
 
-function shellQuote(text: string): string {
-  return `'${text.split("'").join("'\\''")}'`
-}
-
 function windowsQuote(text: string): string {
   return `"${text.split("\"").join("\\\"")}"`
 }
@@ -132,42 +152,86 @@ function suffix(): string uses random {
   return out
 }
 
-function launch(executable: string, args: string[], ignored: string[], userDataDir: string | null, headless: bool): Launched uses files, network, shell, clock, random, secrets fails LaunchFailed {
-  const root = tempRoot()
+function oursStands(): bool uses shell {
+  try {
+    return shell.run(":", { timeout: PROBE_MS, env: shell.environ(), confine: true, writes: [] }).code == 0
+  } catch (e: shell.NotStarted | shell.TimedOut) {
+    return false
+  }
+}
+
+function launch(executable: string, args: string[], ignored: string[], userDataDir: string | null, downloads: string, headless: bool, limitMs: int): Launched uses files, network, shell, clock, random, secrets fails LaunchFailed {
+  const known = sandboxOf(executable)
+  if (known != "own" || files.system() != "linux") {
+    return started(executable, args, ignored, userDataDir, downloads, headless, limitMs, known)
+  }
+  return started(executable, args, ignored, userDataDir, downloads, headless, limitMs, "own") catch (e: LaunchFailed) {
+    if (e.message.includes(browserLibraries.LIBRARY_FAULT) && browserLibraries.bring(executable)) {
+      return launch(executable, args, ignored, userDataDir, downloads, headless, limitMs)
+    }
+    const forRoot = e.message.includes(NONE_FOR_ROOT)
+    const next: Sandbox = !forRoot && !e.message.includes(NONE_USABLE) ? "own" : oursStands() ? "ours" : forRoot ? "none" : "own"
+    if (next == "own") {
+      fail e
+    }
+    sandboxIs(executable, next)
+    return started(executable, args, ignored, userDataDir, downloads, headless, limitMs, next)
+  }
+}
+
+function started(executable: string, args: string[], ignored: string[], userDataDir: string | null, downloads: string, headless: bool, limitMs: int, sandbox: Sandbox): Launched uses files, network, shell, clock, random, secrets fails LaunchFailed {
+  const ours = sandbox == "ours"
+  const given = tempRoot()
+  const root = ours && given.length > SOCKET_ROOT_MOST ? "/tmp" : given
   const windows = files.system() == "windows"
   const separator = windows ? "\\" : "/"
   let tempDir = ""
-  let dataDir = userDataDir
-  if (dataDir == null) {
+  let dataDir = userDataDir ?? ""
+  if (dataDir == "" || ours) {
     tempDir = `${root}${separator}${owners.TEMP_PROFILE_PREFIX}${suffix()}`
     try {
       files.mkdir(tempDir)
     } catch (e: files.NotFound | files.Denied) {
       fail LaunchFailed { message: prompts.browserProfileUnmade(tempDir) }
     }
-    dataDir = tempDir
+    dataDir = dataDir == "" ? tempDir : dataDir
   }
   const portFile = `${dataDir}${separator}DevToolsActivePort`
   try {
     files.remove(portFile)
   } catch (e: files.NotFound | files.Denied) {
   }
-  const logFile = `${root}${separator}quicksilver_chrome_log-${suffix()}`
+  if (windows) {
+    withoutPasswordLook(`${dataDir}\\Local State`)
+  }
+  const logFile = `${ours ? tempDir : root}${separator}quicksilver_chrome_log-${suffix()}`
   let full = argumentsFor(args, ignored, userDataDir, headless)
   full.push("--remote-debugging-port=0")
+  if (sandbox != "own") {
+    full.push("--no-sandbox")
+  }
   if (userDataDir == null) {
     full.push(`--user-data-dir=${tempDir}`)
   }
   let quoted: string[] = []
   for (const arg of full) {
-    quoted.push(windows ? windowsQuote(arg) : shellQuote(arg))
+    quoted.push(windows ? windowsQuote(arg) : shellQuoting.posixSingleQuote(arg))
   }
-  const command = windows ? `${windowsQuote(executable)} ${quoted.join(" ")} >NUL 2>${windowsQuote(logFile)}` : `exec ${shellQuote(executable)} ${quoted.join(" ")} >/dev/null 2>${shellQuote(logFile)}`
+  const command = windows ? `${windowsQuote(executable)} ${quoted.join(" ")} >NUL 2>${windowsQuote(logFile)}` : `exec ${shellQuoting.posixSingleQuote(executable)} ${quoted.join(" ")} >/dev/null 2>${shellQuoting.posixSingleQuote(logFile)}`
+  let env = browserLibraries.given(executable, subprocessEnv.subprocessEnv("person", true))
+  if (ours) {
+    env.set("TMPDIR", tempDir)
+    env.set("CHROME_CONFIG_HOME", tempDir)
+  }
   let child = -1
   try {
-    child = shell.start(command, { env: shell.environ() })
+    if (ours) {
+      child = shell.start(command, { env, confine: true, writes: downloads == "" ? [tempDir, dataDir] : [tempDir, dataDir, downloads] })
+    } else {
+      child = shell.start(command, { env })
+    }
   } catch (e: shell.NotStarted) {
-    folders.remove(tempDir) catch {}
+    cleared(tempDir, logFile)
     fail LaunchFailed { message: prompts.browserNotStarted(executable, e.code) }
   }
   const began = clock.awake()
@@ -186,37 +250,96 @@ function launch(executable: string, args: string[], ignored: string[], userDataD
     const done = shell.wait(child, 1)
     if (done != null) {
       const said = logOf(logFile)
-      folders.remove(tempDir) catch {}
-      removeQuietly(logFile)
+      cleared(tempDir, logFile)
       fail LaunchFailed { message: prompts.browserLaunchFailed(executable, said) }
     }
-    if (clock.awake() - began > LAUNCH_TIMEOUT) {
+    if (clock.awake() - began > limitMs) {
       shell.stop(child)
-      folders.remove(tempDir) catch {}
-      removeQuietly(logFile)
-      fail LaunchFailed { message: prompts.browserLaunchTimeout(LAUNCH_TIMEOUT) }
+      cleared(tempDir, logFile)
+      fail LaunchFailed { message: prompts.browserLaunchTimeout(limitMs) }
     }
     clock.sleep(20)
   }
   const lines = port.split("\n")
   const number = parseInt(lines[0].trim())
-  const wire = cdpSocket.open(number ?? 0, lines[1].trim(), LAUNCH_TIMEOUT)
+  const wire = cdpSocket.open(number ?? 0, lines[1].trim(), limitMs)
   if (!wire.open) {
     shell.stop(child)
-    folders.remove(tempDir) catch {}
-    removeQuietly(logFile)
+    cleared(tempDir, logFile)
     fail LaunchFailed { message: wire.error }
   }
-  return { child, wire, tempDir, logFile }
+  return { child, wire, tempDir, logFile, sandbox }
+}
+
+function exited(child: int): bool uses shell {
+  if (child < 0) {
+    return true
+  }
+  try {
+    return shell.wait(child, 1) != null
+  } catch (e: shell.Closed) {
+    return true
+  }
+}
+
+function finish(mut wire: cdpSocket.Wire, child: int): owners.CloseOutcome uses network, shell, clock, random, secrets {
+  const began = clock.awake()
+  const asked = wire.open && !exited(child)
+  if (asked) {
+    cdpSocket.send(wire, `{"id":0,"method":"Browser.close","params":{}}`)
+    while (wire.open && clock.awake() - began < sessionShapes.BROWSER_CLOSE_BOUND_MS) {
+      cdpSocket.poll(wire, clock.awake() + 50)
+    }
+  }
+  let outcome: owners.CloseOutcome = wire.open ? "killed" : asked ? "closed" : "gone"
+  while (outcome != "killed" && !exited(child)) {
+    if (clock.awake() - began >= sessionShapes.BROWSER_FINISH_BOUND_MS) {
+      outcome = "unfinished"
+      break
+    }
+    clock.sleep(20)
+  }
+  if (child >= 0) {
+    shell.stop(child)
+  }
+  cdpSocket.gone(wire)
+  return outcome
+}
+
+function withoutPasswordLook(state: string) uses files {
+  files.update(state, held => lookedAt(held ?? "{}")) catch {}
+}
+
+function lookedAt(state: string): string {
+  let text = state
+  const look = regex.find(PASSWORD_LOOK, text, 0)
+  const head = "\"password_manager\":{"
+  const at = text.indexOf(head)
+  if (look != null) {
+    text = `${text.slice(0, look.start)}${PASSWORD_LOOKED_AT}${text.slice(look.end)}`
+  } else if (at >= 0) {
+    const from = at + head.length
+    text = `${text.slice(0, from)}${PASSWORD_LOOKED_AT}${text[from] == "}" ? "" : ","}${text.slice(from)}`
+  } else if (text.startsWith("{")) {
+    text = `{${head}"os_password_blank":false,${PASSWORD_LOOKED_AT}}${text.slice(1).trimStart() == "}" ? "" : ","}${text.slice(1)}`
+  }
+  return text
 }
 
 function logOf(path: string): string uses files {
   try {
     const size = files.stat(path).size
-    return files.part(path, max(0, size - 4000), 4000)
+    return size <= 4000 ? files.part(path, 0, 4000) : `${files.part(path, 0, 2000)}\n\u{2026}\n${files.part(path, size - 2000, 2000)}`
   } catch (e: files.NotFound | files.Denied) {
     return ""
   }
+}
+
+function cleared(tempDir: string, logFile: string) uses files {
+  if (tempDir != "") {
+    folders.remove(tempDir) catch {}
+  }
+  removeQuietly(logFile)
 }
 
 function removeQuietly(path: string) uses files {

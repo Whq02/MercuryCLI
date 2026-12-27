@@ -2,22 +2,13 @@ const DONE = "Logged out of all your accounts."
 
 const SHUTDOWN_DELAY_MS = 200
 
-door function heldRefreshToken(): string | null uses secrets, files, shell {
-  return secureStorage.get(oauthLifecycle.REFRESH) catch {
-    return null
-  }
-}
-
-door function signOutEveryEngineCredential(): string[] uses files, shell, clock, random, screen, secrets {
+function signOutEveryEngineCredential(): string[] uses files, shell, network, clock, random, screen, secrets {
   let refused: string[] = []
   modelRegistry.buildProviderSnapshot()
   for (const group of accountSlots.deriveFamilySlotGroups()) {
     for (const slot of group.slots) {
       if ((slot.signedIn || slot.expired == true) && !slot.envPinned) {
-        const signIn = accountSlotsCompat.signInOfSlot(slot.id)
-        const removal = slot.removal
-        const store = removal.kind == "compat-stored-key" ? removal.store : slot.kind == "api-key" ? route.login(slot.family) ?? slot.family : slot.family
-        const outcome = signIn != null ? accountSlotsCompat.forgetSlotSignIn(signIn) : signin.forgot(store, slot.kind)
+        const outcome = accountSlotsRemoval.executeSlotRemoval(slot)
         if (!outcome.mutated && !refused.includes(outcome.note)) {
           refused.push(outcome.note)
         }
@@ -25,24 +16,27 @@ door function signOutEveryEngineCredential(): string[] uses files, shell, clock,
     }
   }
   for (const row of route.logins()) {
-    try {
-      if (secureStorage.get(row[0]) != null) {
-        secureStorage.remove(row[0])
-      }
-    } catch {
+    if (!forgottenKey(row[0])) {
       refused.push(`Could not sign out: the saved ${modelaccess.loginName(row[0])} sign-in could not be removed`)
     }
   }
   return refused
 }
 
+door function forgottenKey(name: string): bool uses files, shell, secrets, clock {
+  try {
+    if (secureStorage.get(name) != null) {
+      secureStorage.remove(name)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 function performLogout(clearOnboarding: bool): string[] uses files, shell, network, secrets, clock, random, screen {
   theirStore.cancelManagedKey()
   anthropicLimits.resetLimitsForCredentialSwitch()
-  const refreshToken = heldRefreshToken()
-  if (refreshToken != null) {
-    oauthClient.revokeOAuthToken(refreshToken, null)
-  }
   const refused = signOutEveryEngineCredential()
   const dir = scopeScan.sessionHome()
   accountIdentity.clearScopeIdentitySnapshot(dir)

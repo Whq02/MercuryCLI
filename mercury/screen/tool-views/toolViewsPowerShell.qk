@@ -8,7 +8,7 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
 
 function renderToolResultMessage(theme: themeTheme.Theme, output: json.Value, verbose: bool, width: int): string[] {
   const faint = (text: string) => ThemedText.dimColor(color.paint(text, mercuryPalette.FAINT))
-  if (toolResultSummary.truthy(output, "isImage")) {
+  if (wirecore.isTrue(output, "isImage")) {
     return [faint("[image data detected and sent to Mercury]")]
   }
   const stdout = wirecore.text(output, "stdout")
@@ -26,7 +26,7 @@ function renderToolResultMessage(theme: themeTheme.Theme, output: json.Value, ve
   if (wirecore.text(output, "backgroundTaskId") != "") {
     return MessageResponse.MessageResponse(faint("Running in the background"), width, 1)
   }
-  if (toolResultSummary.truthy(output, "interrupted")) {
+  if (wirecore.isTrue(output, "interrupted")) {
     return MessageResponse.MessageResponse(faint("Interrupted"), width, 1)
   }
   const note = wirecore.text(output, "returnCodeInterpretation")

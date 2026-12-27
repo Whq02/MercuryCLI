@@ -65,7 +65,7 @@ function later<T>(a: T | null, b: T | null, at: (x: T) => int): T | null {
 }
 
 function daemonPublishHealth(): durablePublish.DurablePublishHealth | null uses files, shell, network, clock {
-  if (controlSocket.readDaemonState() == null) {
+  if (daemonHome.readDaemonState() == null) {
     return null
   }
   const reply = controlSocket.daemonControlRpc(controlSocket.request("status"), { timeoutMs: 2000 })

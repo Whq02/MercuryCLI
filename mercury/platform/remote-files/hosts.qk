@@ -10,22 +10,18 @@ function sshSystemConfigPath(): string uses files, shell {
   return files.system() == "windows" ? `${shell.env("PROGRAMDATA") ?? "C:\\ProgramData"}\\ssh\\ssh_config` : "/etc/ssh/ssh_config"
 }
 
-function blank(c: string): bool {
-  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\x0b" || c == "\x0c"
-}
-
 function wordsOf(text: string): string[] {
   let words: string[] = []
   let at = 0
   while (at < text.length) {
-    while (at < text.length && blank(text[at])) {
+    while (at < text.length && strings.space(text[at])) {
       at += 1
     }
     if (at >= text.length || text[at] == "#") {
       break
     }
     let word = ""
-    while (at < text.length && !blank(text[at])) {
+    while (at < text.length && !strings.space(text[at])) {
       if (text[at] != "\"") {
         word += text[at]
         at += 1
@@ -129,7 +125,7 @@ function remoteHostNames(mayRead: ((file: string) => bool uses files, shell, ran
       for (const raw of text.split("\n")) {
         const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
         let at = 0
-        while (at < line.length && blank(line[at])) {
+        while (at < line.length && strings.space(line[at])) {
           at += 1
         }
         let end = at
@@ -140,12 +136,12 @@ function remoteHostNames(mayRead: ((file: string) => bool uses files, shell, ran
           continue
         }
         let rest = end
-        while (rest < line.length && blank(line[rest])) {
+        while (rest < line.length && strings.space(line[rest])) {
           rest += 1
         }
         if (rest < line.length && line[rest] == "=") {
           rest += 1
-          while (rest < line.length && blank(line[rest])) {
+          while (rest < line.length && strings.space(line[rest])) {
             rest += 1
           }
         } else if (rest == end && end < line.length) {

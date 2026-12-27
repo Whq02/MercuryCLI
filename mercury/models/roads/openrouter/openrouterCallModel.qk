@@ -22,16 +22,6 @@ function openrouterImages(id: string): bool {
   return row == null || (row.inputModalities ?? []).includes("image")
 }
 
-function untagged(id: string): string {
-  const open = id.lastIndexOf("[")
-  if (open < 0 || !id.endsWith("]")) {
-    return id
-  }
-  const tag = id.slice(open + 1, id.length - 1).toLowerCase()
-  const counted = tag.endsWith("m") && tag.length > 1 && tag.slice(0, tag.length - 1).split("").every(c => c >= "0" && c <= "9")
-  return counted || tag == "served" ? id.slice(0, open) : id
-}
-
 function openrouterWireId(id: string): string {
   return id.trim()
 }
@@ -51,7 +41,7 @@ function openrouterAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot |
   }
   const segments = asked.split("/")
   const devendored = segments.length >= 3 ? segments.slice(1).join("/") : null
-  for (const candidate of [untagged(asked) != asked ? untagged(asked) : null, devendored, devendored == null ? null : untagged(devendored)]) {
+  for (const candidate of [liveModelName.stripContextTag(asked) != asked ? liveModelName.stripContextTag(asked) : null, devendored, devendored == null ? null : liveModelName.stripContextTag(devendored)]) {
     if (candidate == null || candidate == asked) {
       continue
     }

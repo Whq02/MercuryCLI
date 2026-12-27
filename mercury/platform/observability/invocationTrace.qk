@@ -1,4 +1,4 @@
-type TraceFlushFailure = { at: int, message: string }
+type TraceFlushFailure = { message: string }
 
 type TraceFlushHealth = { pending: int, streak: int, dropped: int, lastFailure: TraceFlushFailure | null, lastWriteOkAt: int | null }
 
@@ -20,6 +20,8 @@ const TRACE_FLUSH_ESCALATION_STREAK = 3
 
 const TRACE_PENDING_CAP = 2000
 
+const TRACE_GATHER_MS = 5000
+
 let pendingLines: string[] = []
 
 let droppedLines = 0
@@ -32,14 +34,31 @@ let lastWriteOkAt: int | null = null
 
 let appendsSinceCheck = 0
 
+let writing = false
+
+let endsWritten = false
+
 door function getTraceFlushHealth(): TraceFlushHealth {
   return { pending: pendingLines.length, streak: flushFailureStreak, dropped: droppedLines, lastFailure: lastFlushFailure, lastWriteOkAt }
 }
 
-door function takePending(line: string): string[] {
+door function queueLine(line: string) uses files, shell, clock, random, screen {
   pendingLines.push(line)
+  if (!endsWritten) {
+    endsWritten = true
+    cleanupRegistry.registerCleanup(() => {
+      written(false)
+    })
+  }
+  if (writing) return
+  writing = true
+  jobs.kept(spawn written(true))
+}
+
+door function takePending(): string[] {
   const snapshot = pendingLines
   pendingLines = []
+  writing = snapshot.length > 0
   return snapshot
 }
 
@@ -55,21 +74,22 @@ door function flushed(count: int, now: int): bool {
   return true
 }
 
-door function flushRefused(snapshot: string[], message: string, now: int): int {
+door function flushRefused(snapshot: string[], message: string): int {
   pendingLines = snapshot.concat(pendingLines)
   if (pendingLines.length > TRACE_PENDING_CAP) {
     const overflow = pendingLines.length - TRACE_PENDING_CAP
     pendingLines = pendingLines.slice(overflow, pendingLines.length)
     droppedLines += overflow
   }
+  writing = false
   flushFailureStreak += 1
-  lastFlushFailure = { at: now, message }
+  lastFlushFailure = { message }
   return flushFailureStreak
 }
 
 function isInvocationTraceEnabled(): bool uses shell {
   const flag = flagRegistry.flagEnv("MERCURY_TRACE")
-  if (envUtils.isEnvDefinedFalsy(flag)) {
+  if (flagOff.flagReadsOff(flag)) {
     return false
   }
   return envUtils.isEnvTruthy(flag) || derived.isMercurySubstrateProfileOn()
@@ -98,22 +118,29 @@ function maybeTrimTrace(path: string) uses files, shell, clock, random {
   }
 }
 
-function writeTraceLine(line: string) uses files, shell, clock, random, screen {
-  const snapshot = takePending(line)
+function written(gathers: bool): int uses files, shell, clock, random, screen {
   const path = getInvocationTracePath()
-  try {
-    files.writeNew(path, "", 0o600) catch {
-      files.Exists => {}
+  while (true) {
+    if (gathers) {
+      clock.sleep(TRACE_GATHER_MS)
     }
-    files.append(path, snapshot.join(""))
-  } catch (error) {
-    const streak = flushRefused(snapshot, `${error}`, clock.now())
-    debugLog.logForDebugging(`Failed to write invocation trace (streak ${streak}, ${getTraceFlushHealth().pending} pending): ${error}`, streak >= TRACE_FLUSH_ESCALATION_STREAK ? "error" : "debug")
-    return
+    const snapshot = takePending()
+    if (snapshot.length == 0) return 0
+    try {
+      files.writeNew(path, "", 0o600) catch {
+        files.Exists => {}
+      }
+      files.append(path, snapshot.join(""))
+    } catch (error) {
+      const streak = flushRefused(snapshot, `${error}`)
+      debugLog.logForDebugging(`Failed to write invocation trace (streak ${streak}, ${getTraceFlushHealth().pending} pending): ${error}`, streak >= TRACE_FLUSH_ESCALATION_STREAK ? "error" : "debug")
+      return 1
+    }
+    if (flushed(snapshot.length, clock.now())) {
+      maybeTrimTrace(path)
+    }
   }
-  if (flushed(snapshot.length, clock.now())) {
-    maybeTrimTrace(path)
-  }
+  return 0
 }
 
 function emitInvocationTrace(descriptor: manifest.CapabilityDescriptor, outcome: TraceOutcome) uses files, shell, clock, random, screen {
@@ -137,7 +164,7 @@ function emitInvocationTrace(descriptor: manifest.CapabilityDescriptor, outcome:
   if (ok != null) {
     trace.set("ok", { kind: "bool", bool: ok })
   }
-  writeTraceLine(`${json.stringify({ kind: "map", map: trace })}\n`)
+  queueLine(`${json.stringify({ kind: "map", map: trace })}\n`)
 }
 
 function emitFoldTrace(event: FoldEvent, counts: FoldCounts) uses files, shell, clock, random, screen {
@@ -160,5 +187,5 @@ function emitFoldTrace(event: FoldEvent, counts: FoldCounts) uses files, shell, 
   if (after != null) {
     rec.set("messagesAfter", { kind: "int", int: Math.max(0, after) })
   }
-  writeTraceLine(`${json.stringify({ kind: "map", map: rec })}\n`)
+  queueLine(`${json.stringify({ kind: "map", map: rec })}\n`)
 }

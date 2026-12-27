@@ -3,11 +3,14 @@ const REAP = "reap"
 const COVERS = "covers "
 const WROTE = "wrote "
 const SYNC_WAIT_MS = 10000
+const LANDED_MS = 800
 const WRITE_PULL_MS = 5000
 const COMMAND_WAIT_MS = 60000
 const TOOL_WAIT_MS = 150000
 const LANDED = "landed "
 const REPORTS = "reports "
+const LAST = "last "
+const LAST_WAIT_MS = 20000
 const PUBLISHED = "published "
 const PENDING = "pending"
 const RELOAD = "reload"
@@ -15,49 +18,69 @@ const FACTS = "facts"
 const INIT = "init"
 const STATUS = "status"
 const RESTART = "restart"
+const RESUME = "resume"
 const WARM = "warm "
+const AHEAD = "ahead "
+const READ = "read "
 const RESYNC_REPORT_WAIT_MS = 1500
+const PROJECT_WAIT_MS = 10000
+const LAST_PULL_MS = 3500
+const SILENT_MOST = 2
+const COLD_KEPT = 8
 
 type Landed = { writes: afterWrite.Write[], closes: string[], seat: string }
 
 type Settled = { syncs: afterWrite.Sync[], covered: bool[] }
 
+type Expected = { path: string, text: string }
+
 type Wrote = { path: string, before: string | null, after: string, seat: string }
-const IDLE_STEP_MS = 40
 
 let reportsDue = false
 
-let pendingWrites: Wrote[] = []
+let sleeping = false
 
-door function keepPending(wrote: Wrote) {
-  const was = pendingWrites.find(each => each.path == wrote.path)
-  pendingWrites = [...pendingWrites.filter(each => each.path != wrote.path), was == null ? wrote : { ...wrote, before: was.before }]
+door function slept() {
+  sleeping = true
 }
 
-door function takePending(): Wrote[] {
-  const all = pendingWrites
-  pendingWrites = []
+door function comesBack() {
+  if (sleeping) {
+    sleeping = false
+    rpcMail.post(ACTOR, "", RESUME)
+  }
+}
+
+let unheard: string[] = []
+
+let coldPaths: string[] = []
+
+door function keepCold(path: string) {
+  coldPaths = [...coldPaths.filter(each => each != path), path].slice(-COLD_KEPT)
+}
+
+door function takeCold(): string[] {
+  const all = coldPaths
+  coldPaths = []
   return all
 }
 
-door function pendingPaths(): string[] {
-  return pendingWrites.map(each => each.path)
+door function hearsLater(seat: string, later: bool) {
+  unheard = [...unheard.filter(each => each != seat), ...(later ? [seat] : [])]
 }
 
-function replayPending(mut w: lspServerManager.World) uses files, shell, network, clock {
-  if (lspServerInstance.layingOut() || pendingPaths().length == 0) {
+door function owesFaults(seat: string): bool {
+  return unheard.includes(seat)
+}
+
+function warmedLater(mut w: lspServerManager.World) uses files, shell, network, clock {
+  if (lspServerInstance.layingOut()) {
     return
   }
-  for (const wrote of takePending()) {
-    w.seat = wrote.seat
-    primed(w, wrote.path, wrote.before)
-    try {
-      lspServerManager.changeAndSaveFile(w, wrote.path, wrote.after)
-    } catch (e: lspServerManager.LspError) {
-    }
+  for (const path of takeCold()) {
+    warmed(w, path, false)
   }
 }
-
 
 door function reportsNoted(due: bool) {
   reportsDue = due
@@ -67,77 +90,103 @@ door function reportsAwaited(): bool {
   return reportsDue
 }
 
+let states = ""
+let moves = 0
+
+door function statesNoted(next: string) {
+  if (next == states) {
+    return
+  }
+  states = next
+  moves += 1
+}
+
+door function statesMoved(ticket: int = 0): int {
+  jobs.heeds(ticket)
+  return moves
+}
+
 door function summon() uses files, network, clock, shell, screen, random {
-  rpcMail.enlist(ACTOR, jobs.kept(spawn run()))
+  if (rpcMail.claim(ACTOR)) {
+    rpcMail.enlist(ACTOR, jobs.kept(spawn run()))
+  }
 }
 
 function step(mut w: lspServerManager.World) uses files, shell, network, clock {
   if (!w.servers.some(s => s.state == "starting" || s.state == "running" || s.state == "stopping")) {
     const ticket = rpcMail.watch(ACTOR)
-    if (ticket != 0) clock.wait(ticket, clock.NO_DEADLINE)
+    if (ticket != 0) clock.wait(ticket, tsNative.due(w) ?? clock.NO_DEADLINE)
+    tsNative.rested(w)
     return
   }
-  const deadline = clock.awake() + IDLE_STEP_MS
-  let live: string[] = []
-  for (const s of w.servers) {
-    if (s.state == "running" && !s.channel.ended) live.push(s.name)
+  if (brokenElsewhere.advanced(w, null)) {
+    return
   }
-  const settled = w.servers.every(s => s.state != "starting" && s.state != "stopping") && w.servers.every(s => s.state != "running" || s.channel.fd < 0)
+  const ticket = rpcMail.watch(ACTOR)
   let busy = false
-  for (const name of live) {
+  for (const name of live(w)) {
     const i = lspServerManager.find(w, name)
     if (i >= 0) {
       publishedDiagnostics.sendDue(w, i)
-      if (lspClient.pump(w, i, settled ? 0 : 1)) busy = true
+      if (lspClient.pump(w, i, 0)) busy = true
     }
   }
-  const left = settled ? untilDue(w) : deadline - clock.awake()
-  if (!busy && left > 0) {
-    const ticket = rpcMail.watch(ACTOR)
-    if (ticket != 0) clock.wait(ticket, left)
+  const left = untilDue(w)
+  if (!busy && left > 0 && ticket != 0) {
+    clock.wait(ticket, left)
   }
   serverPulse.tended(w)
-  lspServerInstance.idle(w)
+  lspServerInstance.kept(w)
+}
+
+function live(w: lspServerManager.World): string[] {
+  return w.servers.filter(s => (s.state == "running" || s.state == "starting") && !s.channel.ended).map(s => s.name)
 }
 
 function untilDue(w: lspServerManager.World): int uses clock {
   const now = clock.awake()
-  let soonest = clock.NO_DEADLINE
+  let soonest = math.min(coldWrites.due(w), math.min(tsNative.due(w) ?? clock.NO_DEADLINE, brokenElsewhere.due(w) ?? clock.NO_DEADLINE))
   for (const s of w.servers) {
     for (const due of s.publications.values()) {
       soonest = math.min(soonest, math.max(1, due - now))
     }
     if (s.state == "running") soonest = math.min(soonest, serverPulse.due(s, now) ?? soonest)
-    if (s.state == "running" && s.config.idleTimeoutMs > 0) {
-      soonest = math.min(soonest, math.max(1, (s.lastActivityAt ?? now) + s.config.idleTimeoutMs - now))
-    }
+    if (s.state == "running") soonest = math.min(soonest, lspServerInstance.due(w, s, now))
+    if (s.state == "starting") soonest = math.min(soonest, lspServerInstance.untilGreeted(s, now))
   }
   return soonest
 }
 
-function listened(mut w: lspServerManager.World) uses files, shell, network, clock {
-  let live: string[] = []
-  for (const s of w.servers) {
-    if (s.state == "running" && !s.channel.ended) live.push(s.name)
-  }
-  if (live.length == 0) {
+function listened(mut w: lspServerManager.World, waitingFor: string[] = []) uses files, shell, network, clock {
+  const names = live(w)
+  if (names.length == 0) {
     clock.sleep(lspClient.STEP_MS)
     return
   }
-  for (const name of live) {
+  const specific = names.some(name => waitingFor.includes(name))
+  const slice = math.max(1, lspClient.STEP_MS / names.length)
+  for (const name of names) {
     const i = lspServerManager.find(w, name)
     if (i >= 0) {
       publishedDiagnostics.sendDue(w, i)
-      lspClient.pump(w, i, math.max(1, lspClient.STEP_MS / live.length))
+      lspClient.pump(w, i, specific && !waitingFor.includes(name) ? 0 : slice)
     }
   }
-  lspServerInstance.idle(w)
+  coldWrites.advanced(w)
+  lspServerInstance.kept(w)
+}
+
+function stopPassed(owner: string) {
+  if (!crew.halted(owner == "main" ? "" : owner)) {
+    rpcMail.unhalt(ACTOR, owner)
+  }
 }
 
 function run(): int uses files, network, clock, shell, screen, random {
   let w = lspServerManager.world(filesCwd.getCwd(""))
   while (true) {
-    reportsNoted(w.documents.size > 0 || w.awaiting.size > 0 || w.pending.length > 0)
+    reportsNoted(w.documents.size > 0 || w.awaiting.size > 0 || w.pending.length > 0 || w.cold.length > 0)
+    statesNoted(w.servers.map(s => `${s.name} ${s.state} ${s.lastError}`).join("\n"))
     const letter = rpcMail.take(ACTOR)
     if (letter != null && letter.body == REAP) {
       lspServerManager.shutdown(w)
@@ -145,13 +194,19 @@ function run(): int uses files, network, clock, shell, screen, random {
     } else if (letter != null && letter.body.startsWith(COVERS)) {
       rpcMail.answer(letter.serial, parseCheck.coveredByLsp(w, letter.body.slice(COVERS.length)) ? "true" : "false")
     } else if (letter != null && letter.body.startsWith(LANDED)) {
+      stopPassed(letter.owner)
+      w.restsSince = null
       w.callerWaits = clock.awake() + SYNC_WAIT_MS
       rpcMail.answer(letter.serial, json.stringify(settled(w, letter.owner, letter.body.slice(LANDED.length))))
       w.callerWaits = null
-    } else if (letter != null && letter.body.startsWith(REPORTS)) {
-      w.callerWaits = clock.awake() + SYNC_WAIT_MS
-      rpcMail.answer(letter.serial, json.stringify(delivered(w, letter.body.slice(REPORTS.length))))
+    } else if (letter != null && (letter.body.startsWith(REPORTS) || letter.body.startsWith(LAST))) {
+      const last = letter.body.startsWith(LAST)
+      const seat = letter.body.slice(last ? LAST.length : REPORTS.length)
+      stopPassed(letter.owner)
+      w.callerWaits = clock.awake() + (last ? LAST_WAIT_MS : SYNC_WAIT_MS)
+      rpcMail.answer(letter.serial, json.stringify(delivered(w, seat, last)))
       w.callerWaits = null
+      w.restsSince = last && seat == "" ? clock.awake() : null
     } else if (letter != null && letter.body.startsWith(PUBLISHED)) {
       rpcMail.answer(letter.serial, json.stringify(lspDiagnosticRegistry.publishedReportsFor(w, letter.body.slice(PUBLISHED.length))))
     } else if (letter != null && letter.body == RELOAD) {
@@ -172,17 +227,35 @@ function run(): int uses files, network, clock, shell, screen, random {
       rpcMail.answer(letter.serial, json.stringify(lspFacts.processLspFacts(w)))
     } else if (letter != null && letter.body == PENDING) {
       rpcMail.answer(letter.serial, String(w.pending.length))
+    } else if (letter != null && letter.body == RESUME) {
+      lspServerInstance.resumeRecent(w)
     } else if (letter != null && letter.body.startsWith(WARM)) {
-      warmed(w, letter.body.slice(WARM.length))
+      w.restsSince = null
+      warmed(w, letter.body.slice(WARM.length), false)
+    } else if (letter != null && letter.body.startsWith(AHEAD)) {
+      w.restsSince = null
+      ready(w, letter.body.slice(AHEAD.length))
+    } else if (letter != null && letter.body.startsWith(READ)) {
+      w.restsSince = null
+      warmed(w, letter.body.slice(READ.length), true)
     } else if (letter != null && letter.body.startsWith(WROTE)) {
+      stopPassed(letter.owner)
+      w.restsSince = null
       w.callerWaits = clock.awake() + SYNC_WAIT_MS
       rpcMail.answer(letter.serial, synced(w, letter.owner, letter.body.slice(WROTE.length)) ? "true" : "false")
       w.callerWaits = null
     } else if (letter != null) {
-      rpcMail.unhalt(ACTOR, letter.owner)
+      stopPassed(letter.owner)
+      w.restsSince = null
+      brokenElsewhere.yielded(w)
+      w.owner = letter.owner
+      w.patient = true
+      coldWrites.settled(w)
       rpcMail.answer(letter.serial, lspCall.serve(w, letter.owner, letter.body))
+      w.patient = false
     } else {
-      replayPending(w)
+      warmedLater(w)
+      coldWrites.advanced(w)
       step(w)
     }
   }
@@ -196,35 +269,48 @@ function initialized(mut w: lspServerManager.World) uses files, shell {
   }
 }
 
-door function warm(path: string) uses files, network, clock, shell, screen, random {
-  rpcMail.post(ACTOR, "", `${WARM}${path}`)
-  if (!rpcMail.alive(ACTOR)) {
-    summon()
-  }
+door function warm(path: string, read: bool) uses files, network, clock, shell, screen, random {
+  rpcMail.post(ACTOR, "", `${read ? READ : WARM}${path}`)
+  summon()
 }
 
-function warmed(mut w: lspServerManager.World, path: string) uses files, shell, network, clock {
+door function ahead(path: string) uses files, network, clock, shell, screen, random {
+  const file: Expected = { path, text: files.read(path) } catch {
+    return
+  }
+  rpcMail.post(ACTOR, "", `${AHEAD}${json.stringify(file)}`)
+  summon()
+}
+
+function ready(mut w: lspServerManager.World, body: string) uses files, shell, network, clock {
+  const { path, text } = json.parse<Expected>(body) catch {
+    return
+  }
+  warmed(w, path, false)
+  primed(w, path, text)
+}
+
+function warmed(mut w: lspServerManager.World, path: string, read: bool) uses files, shell, network, clock {
   initialized(w)
   const i = lspServerManager.getServerForFile(w, path)
-  if (i < 0 || w.servers[i].state != "stopped") {
+  if (i < 0) return
+  if (w.servers[i].state != "stopped") {
+    if (w.servers[i].warm != null) w.servers[i].lastActivityAt = clock.awake()
     return
   }
-  const missing = lspServerInstance.missingPacks(w.servers[i].config)
-  if (missing.length > 0) {
-    lspServerInstance.layOutBehind(missing)
+  if (lspServerInstance.waitsFor(w.servers[i].name, w.servers[i].config, w.cwd) != "") {
+    keepCold(path)
     return
   }
-  try {
-    lspServerManager.ensureServerStarted(w, path)
-  } catch (e: lspServerManager.LspError) {
+  if (read && w.servers[i].config.source == "mercury-builtin") {
+    return
   }
+  lspServerInstance.start(w, i, false) catch (e: lspServerManager.LspError) {}
 }
 
 door function request() uses files, network, clock, shell, screen, random {
   rpcMail.post(ACTOR, "", INIT)
-  if (!rpcMail.alive(ACTOR)) {
-    summon()
-  }
+  summon()
 }
 
 function commanded(verb: string, target: string): string uses files, network, clock, shell, screen, random {
@@ -235,9 +321,7 @@ function commanded(verb: string, target: string): string uses files, network, cl
 
 function ask(owner: string, body: string, seat: string, within: int): string uses files, network, clock, shell, screen, random fails rpcMail.Fell {
   const serial = rpcMail.post(ACTOR, owner, body)
-  if (!rpcMail.alive(ACTOR)) {
-    summon()
-  }
+  summon()
   return rpcMail.wait(ACTOR, owner, serial, seat, clock.awake() + within)
 }
 
@@ -270,32 +354,73 @@ function pulled(mut w: lspServerManager.World, written: string[]): string[] uses
   return asked
 }
 
-function delivered(mut w: lspServerManager.World, seat: string): lspDiagnosticRegistry.Delivery[] uses files, shell, network, clock {
+function answers(s: lspServerManager.Server): bool uses clock {
+  return s.state == "running" && s.pulse == null && !s.rust && s.silent < SILENT_MOST && !lspServerInstance.loading(s)
+}
+
+function unread(mut w: lspServerManager.World, path: string): bool uses files, shell, clock {
+  return lspServerManager.getServersForFile(w, path).some(i => w.servers[i].state == "running" && lspServerInstance.loading(w.servers[i]))
+}
+
+function checked(mut w: lspServerManager.World, seat: string, last: bool) uses files, shell, network, clock {
+  const until = clock.awake() + projectCheck.roomFor(w, seat, last)
+  while (projectCheck.owed(w, seat, last) && clock.awake() < until && !crew.halted(seat)) {
+    listened(w)
+  }
+  projectCheck.waited(w, seat, last)
+}
+
+function projectsRead(mut w: lspServerManager.World, seat: string, last: bool) uses files, shell, network, clock {
+  const until = clock.awake() + (last ? PROJECT_WAIT_MS : RESYNC_REPORT_WAIT_MS)
+  coldWrites.advanced(w)
+  while (clock.awake() < until && !crew.halted(seat)) {
+    const reads = last && lspDiagnosticRegistry.writesAwaitingReport(w, seat).some(path => lspServerManager.isFileOpen(w, path) && unread(w, path))
+    if (!reads && !coldWrites.awaited(w, seat, last)) {
+      return
+    }
+    listened(w)
+  }
+}
+
+function delivered(mut w: lspServerManager.World, seat: string, last: bool): lspDiagnosticRegistry.Delivery[] uses files, shell, network, clock {
+  projectsRead(w, seat, last)
   const resynced = lspServerManager.revalidateOpenDocuments(w).resynced
   const armed = lspDiagnosticRegistry.writesAwaitingReport(w, seat)
-  const written = armed.filter(path => lspServerManager.isFileOpen(w, path))
-  const behind = pendingPaths().map(path => hostPaths.documentPath(path))
-  lspDiagnosticRegistry.settleWritesAwaitingReport(w, seat, armed.filter(path => !written.includes(path) && !behind.includes(hostPaths.documentPath(path))))
+  const open = armed.filter(path => lspServerManager.isFileOpen(w, path))
+  lspDiagnosticRegistry.settleWritesAwaitingReport(w, seat, armed.filter(path => !open.includes(path) && !coldWrites.has(w, path)))
+  const written = open.filter(path => !unread(w, path))
   for (let i = 0; i < w.servers.length; i += 1) serverPulse.noticed(w, i)
   const asked = pulled(w, written)
   const pushed = written.filter(path => !asked.includes(path)).map(path => hostPaths.documentPath(path))
-  const pulling = publishedDiagnostics.pullNow(w, [...written, ...resynced], asked).filter(i => w.servers[i].pulse == null)
+  const pulling = publishedDiagnostics.pullNow(w, [...written, ...resynced], asked).filter(i => answers(w.servers[i]))
+  brokenElsewhere.swept(w, seat)
   let waiting: Map<string, int> = new Map()
+  let waitingFor = pulling.map(i => w.servers[i].name)
   for (const path of resynced.map(each => hostPaths.documentPath(each)).concat(pushed)) {
-    if (lspServerManager.getServersForFile(w, path).some(i => w.servers[i].state == "running" && w.servers[i].pulse == null)) waiting.set(path, lspDiagnosticRegistry.newestReportOf(w, path))
+    const reporters = lspServerManager.getServersForFile(w, path).filter(i => answers(w.servers[i]))
+    if (reporters.length == 0) continue
+    waitingFor.push(...reporters.map(i => w.servers[i].name))
+    waiting.set(path, lspDiagnosticRegistry.newestReportOf(w, path))
   }
-  const deadline = clock.awake() + RESYNC_REPORT_WAIT_MS
-  while ((waiting.size > 0 || publishedDiagnostics.pulling(w, pulling)) && clock.awake() < deadline) {
-    listened(w)
+  const reportsBy = clock.awake() + RESYNC_REPORT_WAIT_MS
+  const pullsBy = last ? reportsBy + LAST_PULL_MS : reportsBy
+  while (waiting.size > 0 && clock.awake() < reportsBy || publishedDiagnostics.pulling(w, pulling) && clock.awake() < pullsBy) {
+    listened(w, waitingFor)
     for (const [path, before] of waiting) {
       if (lspDiagnosticRegistry.newestReportOf(w, path) != before && !(pushed.includes(path) && lspDiagnosticRegistry.writesAwaitingReport(w, seat).includes(path))) {
         waiting.delete(path)
       }
     }
   }
+  const behindTime = [...pulling.filter(i => publishedDiagnostics.pulling(w, [i])), ...waiting.keys().flatMap(path => lspServerManager.getServersForFile(w, path))]
+  publishedDiagnostics.unanswered(w, behindTime.filter((i, k) => behindTime.indexOf(i) == k && answers(w.servers[i])))
+  checked(w, seat, last)
   lspDiagnosticRegistry.settleWritesAwaitingReport(w, seat, written)
-  const silent: lspDiagnosticRegistry.Delivery[] = serverPulse.silentFor(w, written).map(serverName => ({ serverName, files: [], silent: true }))
-  return [...lspDiagnosticRegistry.checkForLSPDiagnostics(w, seat), ...silent]
+  brokenElsewhere.looked(w, seat, last)
+  coldWrites.passed(w, seat, last)
+  hearsLater(seat, coldWrites.owes(w, seat))
+  const silent: lspDiagnosticRegistry.Delivery[] = serverPulse.silentFor(w, written).map(serverName => ({ serverName, files: [], left: { files: 0, diagnostics: 0 }, silent: true }))
+  return [...lspDiagnosticRegistry.checkForLSPDiagnostics(w, seat, last), ...silent]
 }
 
 function primed(mut w: lspServerManager.World, path: string, before: string | null) uses files, shell, network, clock {
@@ -310,11 +435,11 @@ function primed(mut w: lspServerManager.World, path: string, before: string | nu
   const uri = hostPaths.documentUri(path)
   for (const i of lspServerManager.getServersForFile(w, path)) {
     const s = w.servers[i]
-    if (s.state != "running" || s.confined || s.pulse != null || !publishedDiagnostics.pullPublishes(s) && !s.config.dynamicPull) {
+    if (!coldWrites.tellsBefore(s) || coldWrites.holds(w, s.name, uri)) {
       continue
     }
     w.servers[i].publications.delete(uri)
-    const answer = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`) catch (e: lspServerManager.LspError) {
+    const answer = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`, WRITE_PULL_MS) catch (e: lspServerManager.LspError) {
       continue
     }
     if (wirecore.text(answer, "kind") == "full") {
@@ -336,14 +461,20 @@ function synced(mut w: lspServerManager.World, owner: string, body: string): boo
   primed(w, wrote.path, wrote.before)
   lspDiagnosticRegistry.snapshotDiagnosticsBeforeWrite(w, wrote.path, wrote.before, wrote.after, lspServerManager.getDocumentVersion(w, wrote.path), wrote.seat)
   lspDiagnosticRegistry.clearDeliveredDiagnosticsForFile(w, wrote.path)
-  try {
-    lspServerManager.changeAndSaveFile(w, wrote.path, wrote.after)
-  } catch (e: lspServerManager.LspError) {
-    if (lspServerInstance.layingOut()) {
-      keepPending(wrote)
-    }
+  brokenElsewhere.noted(w, wrote.path, wrote.before, wrote.after, wrote.seat)
+  const at = clock.awake()
+  lspServerManager.changeAndSaveFile(w, wrote.path, wrote.after) catch (e: lspServerManager.LspError) {}
+  projectCheck.asked(w, wrote.path, wrote.seat, at)
+  return covered(w, wrote.path, wrote.seat)
+}
+
+function covered(mut w: lspServerManager.World, path: string, seat: string): bool uses files, shell, network, clock {
+  coldWrites.writtenBy(w, path, seat)
+  if (coldWrites.owes(w, seat)) {
+    hearsLater(seat, true)
+    reportsNoted(true)
   }
-  return parseCheck.coveredByLsp(w, wrote.path)
+  return parseCheck.coveredByLsp(w, path) || coldWrites.has(w, path)
 }
 
 function settled(mut w: lspServerManager.World, owner: string, body: string): Settled uses files, shell, network, clock {
@@ -363,12 +494,43 @@ function settled(mut w: lspServerManager.World, owner: string, body: string): Se
     } catch (e: lspServerManager.LspError) {
     }
   }
+  const until = clock.awake() + LANDED_MS
+  let unopened: string[] = []
   for (const write of landed.writes) {
+    const late = clock.awake() > until && !coldWrites.has(w, write.absolutePath) || coldWrites.full(w, write.absolutePath)
+    if (late && write.before != null && !lspServerManager.isFileOpen(w, write.absolutePath)) {
+      unopened.push(write.absolutePath)
+      projectCheck.asked(w, write.absolutePath, landed.seat, clock.awake())
+      out.syncs.push({ ok: true, reason: "" })
+      out.covered.push(covered(w, write.absolutePath, landed.seat))
+      continue
+    }
     primed(w, write.absolutePath, write.before)
+    brokenElsewhere.noted(w, write.absolutePath, write.before, write.newText, landed.seat)
+    const at = clock.awake()
     out.syncs = out.syncs.concat(afterWrite.syncServersAfterWrites(w, [write], landed.seat))
-    out.covered.push(parseCheck.coveredByLsp(w, write.absolutePath))
+    projectCheck.asked(w, write.absolutePath, landed.seat, at)
+    out.covered.push(covered(w, write.absolutePath, landed.seat))
   }
+  changedOnDisk(w, unopened)
   return out
+}
+
+function changedOnDisk(mut w: lspServerManager.World, paths: string[]) uses files, shell, network, clock {
+  let events: Map<int, string[]> = new Map()
+  for (const path of paths) {
+    for (const i of lspServerManager.getServersForFile(w, path)) {
+      events.set(i, [...(events.get(i) ?? []), `{"uri":${json.stringify(hostPaths.documentUri(path))},"type":2}`])
+    }
+  }
+  for (const [i, changes] of events) {
+    if (w.servers[i].state != "running") {
+      continue
+    }
+    lspServerInstance.sendNotification(w, i, "workspace/didChangeWatchedFiles", `{"changes":[${changes.join(",")}]}`) catch (e: lspServerManager.LspError) {
+      continue
+    }
+  }
 }
 
 function landed(writes: afterWrite.Write[], closes: string[], seat: string): Settled uses files, network, clock, shell, screen, random {
@@ -402,11 +564,12 @@ function wrote(path: string, before: string | null, after: string, seat: string)
   return reply == "true"
 }
 
-function diagnostics(seat: string): lspDiagnosticRegistry.Delivery[] uses files, shell, network, clock, random {
+function diagnostics(seat: string, last: bool): lspDiagnosticRegistry.Delivery[] uses files, shell, network, clock, random {
   if (!rpcMail.alive(ACTOR) || !reportsAwaited()) {
     return []
   }
-  const reply = rpcMail.wait(ACTOR, seat == "" ? "main" : seat, rpcMail.post(ACTOR, seat == "" ? "main" : seat, `${REPORTS}${seat}`), seat, clock.awake() + SYNC_WAIT_MS) catch {
+  const owner = seat == "" ? "main" : seat
+  const reply = rpcMail.wait(ACTOR, owner, rpcMail.post(ACTOR, owner, `${last ? LAST : REPORTS}${seat}`), seat, clock.awake() + (last ? LAST_WAIT_MS : SYNC_WAIT_MS)) catch {
     return []
   }
   return json.parse<lspDiagnosticRegistry.Delivery[]>(reply) catch {
@@ -424,16 +587,6 @@ function published(path: string, seat: string): lspDiagnosticRegistry.PublishedR
   return json.parse<lspDiagnosticRegistry.PublishedRow[]>(reply) catch {
     return []
   }
-}
-
-function covers(path: string, seat: string): bool uses files, shell, network, clock, random {
-  if (!rpcMail.alive(ACTOR)) {
-    return false
-  }
-  const reply = rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", `${COVERS}${path}`), seat, clock.awake() + SYNC_WAIT_MS) catch {
-    return false
-  }
-  return reply == "true"
 }
 
 function reap() uses files, shell, network, clock, random {
@@ -465,14 +618,5 @@ function facts(): lspFacts.Facts uses files, shell, network, clock, random {
   }
   return json.parse<lspFacts.Facts>(reply) catch {
     return idle
-  }
-}
-
-function reload() uses files, shell, network, clock, random {
-  if (rpcMail.alive(ACTOR)) {
-    try {
-      rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", RELOAD), "", clock.awake() + SYNC_WAIT_MS)
-    } catch {
-    }
   }
 }

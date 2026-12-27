@@ -1,0 +1,83 @@
+const REGISTERS = "dynamic_agent_client"
+const RESOURCE = "https://api.openai.com/v1"
+const PLAN_SCOPE = "chatgpt.tokens.use.direct"
+const SCOPE = `openid profile email offline_access resource.invoke ${PLAN_SCOPE}`
+const CALLBACK_PATH = "/auth/callback"
+const ID_TOKEN_SKEW_MS = 300000
+const REVOKE_TIMEOUT_MS = 5000
+
+type Attempt = { clientId: string, subject: string, redirect: string, nonce: string, verifier: string, url: string }
+
+function hostId(): string uses files, shell, random {
+  const kept = openaiAccounts.readAuthFile().hostId
+  if (kept != null) return kept
+  const made = `urn:uuid:${uuid.formatted(random.bytes(16))}`
+  openaiAccounts.changeAuthFile(file => ({ ...file, hostId: file.hostId ?? made }))
+  return openaiAccounts.readAuthFile().hostId ?? made
+}
+
+function claimOf(token: string, name: string): string {
+  return wirecore.text(crypto.jwtClaims(token), name)
+}
+
+function attempt(port: int, state: string): Attempt uses files, shell, random, secrets {
+  const ended = openaiAccounts.endedDirect()
+  const verifier = crypto.generateCodeVerifier()
+  const nonce = crypto.generateState()
+  const redirect = `http://127.0.0.1:${port}${CALLBACK_PATH}`
+  let pairs = ended == null ? [["client_id", REGISTERS], ["agent_name_hint", "Mercury"]] : [["client_id", ended.clientId]]
+  if (ended != null && ended.idToken != "") {
+    pairs.push(["id_token_hint", ended.idToken])
+    const email = claimOf(ended.idToken, "email")
+    if (email != "") pairs.push(["login_hint", email])
+  }
+  pairs.push(["ext_agent_host_id", hostId()], ["response_type", "code"], ["redirect_uri", redirect], ["scope", SCOPE], ["resource", RESOURCE], ["state", state], ["nonce", nonce], ["code_challenge_method", "S256"], ["code_challenge", crypto.generateCodeChallenge(verifier)])
+  return { clientId: ended?.clientId ?? "", subject: ended == null ? "" : claimOf(ended.idToken, "sub"), redirect, nonce, verifier, url: `${openaiAccounts.openaiIssuerBase()}/api/accounts/authorize?${percent.query(pairs)}` }
+}
+
+function exchanged(asked: Attempt, code: string, issued: string): openaiAccounts.Exchanged uses files, network, shell, clock {
+  const clientId = asked.clientId != "" ? asked.clientId : issued
+  if (clientId == "" || (issued != "" && issued != clientId)) {
+    return openaiAccounts.unexchanged(clientId == "" ? "OpenAI sent no client id for Mercury" : "OpenAI answered for a different client")
+  }
+  const answer = openaiAccounts.postTokenEndpoint(openaiAccounts.DIRECT, percent.query([["grant_type", "authorization_code"], ["client_id", clientId], ["code", code], ["code_verifier", asked.verifier], ["redirect_uri", asked.redirect], ["resource", RESOURCE]]), "", "", openaiAccounts.LOGIN_EXCHANGE_TIMEOUT_MS)
+  const tokens = answer.tokens
+  if (tokens == null) return answer
+  if (!answer.scope.split(" ").includes(PLAN_SCOPE)) {
+    return openaiAccounts.unexchanged("ChatGPT did not let Mercury use your plan. Sign in again and allow it, or use an API key")
+  }
+  const now = clock.now()
+  const amiss = amissIn(tokens.idToken, clientId, asked, webdate.parse(answer.headers.get("date"), now) ?? now)
+  return amiss == "" ? { ...answer, tokens: { ...tokens, clientId, accountId: clientId } } : openaiAccounts.unexchanged(`OpenAI's ID token did not check out (${amiss})`)
+}
+
+function amissIn(idToken: string, clientId: string, asked: Attempt, now: int): string uses network, shell {
+  const claims = crypto.jwtClaims(idToken)
+  const subject = wirecore.text(claims, "sub")
+  if (claims == null) return "unreadable"
+  if (wirecore.text(claims, "iss") != openaiAccounts.openaiIssuerBase()) return "issuer"
+  if (wirecore.text(claims, "aud") != clientId && !wirecore.list(claims, "aud").some(each => each != null && each.kind == "string" && each.string == clientId)) return "audience"
+  if (wirecore.number(claims, "exp") * 1000 + ID_TOKEN_SKEW_MS < now) return "expired"
+  if (wirecore.text(claims, "nonce") != asked.nonce) return "nonce"
+  if (subject == "" || (asked.subject != "" && subject != asked.subject)) return "account"
+  return signedBy(idToken) ? "" : "signature"
+}
+
+function signedBy(idToken: string): bool uses network, shell {
+  const parts = idToken.split(".")
+  const head = parts.length == 3 ? wirebase64.fromUrl(parts[0]) : null
+  const signature = parts.length == 3 ? wirebase64.fromUrl(parts[2]) : null
+  if (head == null || signature == null) return false
+  const header = wirecore.parse(String.fromCharCode(...head))
+  if (wirecore.text(header, "alg") != "RS256") return false
+  const keys = fetchDeadline.fetchWithProviderDeadline("openai", openaiAccounts.LOGIN_EXCHANGE_TIMEOUT_MS, "GET", `${openaiAccounts.openaiIssuerBase()}/.well-known/jwks.json`, { accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  const key = wirecore.list(wirecore.parse(keys.body), "keys").find(each => wirecore.text(each, "kid") == wirecore.text(header, "kid"))
+  const modulus = wirebase64.fromUrl(wirecore.text(key, "n"))
+  const exponent = wirebase64.fromUrl(wirecore.text(key, "e"))
+  return modulus != null && exponent != null && rsapkcs.verify(256, modulus, exponent, shash256.digestText(`${parts[0]}.${parts[1]}`), signature)
+}
+
+function revoke(clientId: string, refreshToken: string): bool uses network, shell {
+  const form = percent.query([["token", refreshToken], ["token_type_hint", "refresh_token"], ["client_id", clientId]])
+  return fetchDeadline.exchange("openai", REVOKE_TIMEOUT_MS, `${openaiAccounts.openaiIssuerBase()}/api/accounts/oauth/revoke`, { "content-type": "application/x-www-form-urlencoded", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, form).status == 200
+}

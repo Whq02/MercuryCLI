@@ -8,11 +8,14 @@ function qwenUsageView(spend: providerUsage.ProviderSessionSpend): providerUsage
   }
   const base = qwenAccounts.qwenSettledBase()
   const plan = qwenAccounts.qwenPlanLabelOf(base)
-  if (plan != null && plan.kind == "QwenCloud Token Plan") {
-    return { provider: "qwen", sourceKind: "api-key", label: "QwenCloud Token Plan usage", identity: "", shape: "api-spend", windows: [], pools: [], spend, tier: plan.kind, credits: { state: "unreported", reason: `the plan states its quota in the QwenCloud console (${providerPages.QWENCLOUD}) alone`, compact: "console only" }, absence: `The key is bound to ${plan.endpoint}: the QwenCloud Token Plan states its quota on ${providerPages.QWENCLOUD} (Token Plan); no endpoint answers it to this client \u{2014} the session ledger counts this key's tokens.` }
+  if (base != null && plan != null && plan.kind == "Token Plan") {
+    const studio = plan.console == qwenAccounts.MODEL_STUDIO
+    const name = studio ? "Token Plan" : `${plan.console} Token Plan`
+    const page = studio ? providerPages.MODEL_STUDIO_CONSOLE : qwenAccounts.qwenConsolePage(plan.console)
+    return { provider: "qwen", sourceKind: "api-key", label: `${name} usage`, identity: "", shape: "api-spend", windows: [], pools: [], spend, tier: name, credits: { state: "unreported", reason: `the plan states its quota in the ${plan.console} console (${page}) alone`, compact: "console only" }, absence: `The key is bound to ${qwenAccounts.qwenEndpointLabelOf(base)}: the ${name} states its quota on ${page} (Token Plan); no endpoint answers it to this client \u{2014} the session ledger counts this key's tokens.` }
   }
-  if (plan != null) {
-    return { provider: "qwen", sourceKind: "api-key", label: "Coding Plan usage", identity: "", shape: "api-spend", windows: [], pools: [], spend, tier: plan.kind, credits: { state: "unreported", reason: "the plan counts model calls, not tokens, and states them in the console's Coding Plan page alone", compact: "console only" }, absence: `The key is bound to ${plan.endpoint}: the Coding Plan counts model calls against its 5-hour, weekly and monthly quotas and states them on the console's Coding Plan page; no endpoint answers them to this client \u{2014} the session ledger counts this key's tokens.` }
+  if (base != null && plan != null) {
+    return { provider: "qwen", sourceKind: "api-key", label: "Coding Plan usage", identity: "", shape: "api-spend", windows: [], pools: [], spend, tier: plan.kind, credits: { state: "unreported", reason: "the plan counts model calls, not tokens, and states them in the console's Coding Plan page alone", compact: "console only" }, absence: `The key is bound to ${qwenAccounts.qwenEndpointLabelOf(base)}: the Coding Plan counts model calls against its 5-hour, weekly and monthly quotas and states them on the console's Coding Plan page; no endpoint answers them to this client \u{2014} the session ledger counts this key's tokens.` }
   }
   const endpoint = base == null ? null : qwenAccounts.qwenEndpointLabelOf(base)
   const page = qwenAccounts.qwenConsolePage(qwenAccounts.qwenConsoleOfBase(base))

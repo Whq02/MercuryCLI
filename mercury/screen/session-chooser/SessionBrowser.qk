@@ -8,10 +8,14 @@ const CHILD_MARKER = "  \u{25b8} "
 
 type Group = { listing: transcriptEntries.SessionListing, children: transcriptEntries.SessionListing[] }
 
-type Row = { id: string, label: string, description: string, listing: transcriptEntries.SessionListing, depth: int, hasChildren: bool, expanded: bool, parentId: string | null }
+type Row = { id: string, label: string, description: string, listing: transcriptEntries.SessionListing, hasChildren: bool, expanded: bool, parentId: string | null }
 
 type Browser = {
   logs: transcriptEntries.SessionListing[],
+  heard: transcriptEntries.SessionListing[],
+  heardFor: string,
+  heardLines: Map<string, string>,
+  listens: bool,
   maxHeight: int,
   showAllProjects: bool,
   canToggleAllProjects: bool,
@@ -41,10 +45,14 @@ function stay(): Outcome {
 }
 
 function start(logs: transcriptEntries.SessionListing[], maxHeight: int, showAllProjects: bool, canToggleAllProjects: bool, initialQuery: string): Browser uses files, shell {
-  const cwd = processState.getOriginalCwd()
+  const cwd = filesCwd.getOriginalCwd()
   const branch = git.getBranch(cwd)
   return {
     logs,
+    heard: [],
+    heardFor: "",
+    heardLines: new Map(),
+    listens: false,
     maxHeight,
     showAllProjects,
     canToggleAllProjects,
@@ -69,21 +77,7 @@ function start(logs: transcriptEntries.SessionListing[], maxHeight: int, showAll
 }
 
 function displayTitle(log: transcriptEntries.SessionListing): string {
-  return collapseWhitespace(errorLog.getListingDisplayTitle(log, "(no prompt)"))
-}
-
-function collapseWhitespace(text: string): string {
-  let out = ""
-  let gap = false
-  for (const c of text.trim().split("")) {
-    if (c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\u{b}") {
-      gap = true
-      continue
-    }
-    out += gap && out != "" ? ` ${c}` : c
-    gap = false
-  }
-  return out
+  return strings.collapseWhitespace(errorLog.getListingDisplayTitle(log, "(no prompt)"))
 }
 
 function prDescriptor(log: transcriptEntries.SessionListing): string {
@@ -113,8 +107,9 @@ function describeListing(log: transcriptEntries.SessionListing, withProjectPath:
   return withProjectPath && place != "" ? `${base}${itemGap.GAP}${place}` : base
 }
 
-function describeListingFitted(log: transcriptEntries.SessionListing, withProjectPath: bool, width: int, nowMs: int): string {
-  return glyphs.truncateToWidth(describeListing(log, withProjectPath, nowMs), max(MIN_LABEL_WIDTH, width))
+function describeListingFitted(log: transcriptEntries.SessionListing, withProjectPath: bool, width: int, nowMs: int, heard: string = ""): string {
+  const base = describeListing(log, withProjectPath, nowMs)
+  return glyphs.truncateToWidth(heard == "" ? base : `${base}${itemGap.GAP}${heard}`, max(MIN_LABEL_WIDTH, width))
 }
 
 function keptByFilters(b: Browser, log: transcriptEntries.SessionListing): bool uses shell, files {
@@ -129,7 +124,7 @@ function keptByFilters(b: Browser, log: transcriptEntries.SessionListing): bool 
     return false
   }
   const place = log.projectPath
-  if (b.multipleWorktrees && !b.allWorktrees && place != null && place != processState.getOriginalCwd()) {
+  if (b.multipleWorktrees && !b.allWorktrees && place != null && place != filesCwd.getOriginalCwd()) {
     return false
   }
   return true
@@ -139,7 +134,7 @@ function matchesQuery(log: transcriptEntries.SessionListing, needle: string): bo
   if (needle == "") {
     return true
   }
-  return displayTitle(log).toLowerCase().includes(needle) || (log.gitBranch ?? "").toLowerCase().includes(needle) || (log.tag ?? "").toLowerCase().includes(needle) || prDescriptor(log).toLowerCase().includes(needle) || (sessionIdentifier.isSessionIdPrefix(needle) && (log.sessionId ?? "").toLowerCase().startsWith(needle))
+  return [displayTitle(log), log.gitBranch ?? "", log.tag ?? "", prDescriptor(log)].some(text => letterFold.fold(text).includes(needle)) || (sessionIdentifier.isSessionIdPrefix(needle) && (log.sessionId ?? "").toLowerCase().startsWith(needle))
 }
 
 function groupListings(logs: transcriptEntries.SessionListing[], renaming: bool): Group[] {
@@ -176,8 +171,13 @@ function groupListings(logs: transcriptEntries.SessionListing[], renaming: bool)
 }
 
 function grouped(b: Browser): Group[] uses shell, files {
-  const needle = b.query.text.trim().toLowerCase()
-  return groupListings(b.logs.filter(log => keptByFilters(b, log) && matchesQuery(log, needle)), b.renaming)
+  const needle = letterFold.fold(b.query.text.trim())
+  const named = b.logs.filter(log => keptByFilters(b, log) && matchesQuery(log, needle))
+  const groups = groupListings(named, b.renaming)
+  if (b.heardFor == "" || !needle.startsWith(b.heardFor)) {
+    return groups
+  }
+  return groups.concat(groupListings(b.heard.filter(log => keptByFilters(b, log) && !named.some(each => each.fullPath == log.fullPath)), b.renaming))
 }
 
 function tagTabsOf(logs: transcriptEntries.SessionListing[]): string[] {
@@ -229,10 +229,10 @@ function rowsOf(b: Browser, groups: Group[], columns: int, nowMs: int): Row[] {
     const hasChildren = g.children.length > 0
     const expanded = hasChildren && (forceExpanded(b) || b.expanded.includes(id))
     const base = rowLabel(g.listing, hasChildren ? "header" : "flat", g.children.length, labelWidth)
-    out.push({ id, label: hasChildren ? `${expanded ? EXPANDED_MARKER : COLLAPSED_MARKER}${base}` : base, description: describeListingFitted(g.listing, b.showAllProjects, labelWidth, nowMs), listing: g.listing, depth: 0, hasChildren, expanded, parentId: null })
+    out.push({ id, label: hasChildren ? `${expanded ? EXPANDED_MARKER : COLLAPSED_MARKER}${base}` : base, description: describeListingFitted(g.listing, b.showAllProjects, labelWidth, nowMs, b.heardLines.get(g.listing.fullPath) ?? ""), listing: g.listing, hasChildren, expanded, parentId: null })
     if (expanded) {
       for (const child of g.children) {
-        out.push({ id: `${child.sessionId ?? ""}:${child.value}`, label: `${CHILD_MARKER}${rowLabel(child, "child", 0, labelWidth)}`, description: `    ${describeListingFitted(child, b.showAllProjects, max(MIN_LABEL_WIDTH, labelWidth - 4), nowMs)}`, listing: child, depth: 1, hasChildren: false, expanded: false, parentId: id })
+        out.push({ id: `${child.sessionId ?? ""}:${child.value}`, label: `${CHILD_MARKER}${rowLabel(child, "child", 0, labelWidth)}`, description: `    ${describeListingFitted(child, b.showAllProjects, max(MIN_LABEL_WIDTH, labelWidth - 4), nowMs)}`, listing: child, hasChildren: false, expanded: false, parentId: id })
       }
     }
   }
@@ -263,9 +263,9 @@ function focusedRow(b: Browser, rows: Row[]): Row | null {
   return rows.find(r => r.id == b.focusedId)
 }
 
-function hints(b: Browser): string[] {
+function hints(b: Browser, shown: int): string[] {
   if (b.searchMode) {
-    return ["\u{21b5} to list", b.query.text != "" ? "esc clear" : "esc back", "ctrl+n exit search"]
+    return [b.query.text != "" && shown == 1 ? "\u{21b5} resume" : "\u{21b5} to list", b.query.text != "" ? "esc clear" : "esc back", "ctrl+n exit search"]
   }
   let out = ["\u{2191}\u{2193} select", "pgup/pgdn page", "\u{21b5} resume", "/ search"]
   if (b.canToggleAllProjects) {
@@ -532,6 +532,7 @@ function press(mut b: Browser, key: keys.Key, columns: int, nowMs: int): Outcome
   const rows = rowsOf(b, groups, columns, nowMs)
   settle(b, rows)
   if (b.searchMode) {
+    if (key.name == "enter" && b.query.text != "" && rows.length == 1) return { kind: "select", listing: rows[0].listing, title: "" }
     searchKeys(b, key)
     return stay()
   }

@@ -4,8 +4,6 @@ const FRONT_BYTES = 67108864
 
 const ARCHIVE_BYTES = 1073741824
 
-const DEADLINE_MS = 900000
-
 const TAR_BLOCK = 512
 
 const PROGRAM = "mercury/mercury"
@@ -13,9 +11,8 @@ const PROGRAM = "mercury/mercury"
 const MANIFEST = "mercury/manifest.json"
 
 function addressOf(target: string): string | null uses shell {
-  const slug = channelTransport.channelRepoSlug()
   const version = product.MERCURY_VERSION
-  return slug == null ? null : `${channelTransport.channelWebBaseUrl()}/${slug}/releases/download/${version}/${releaseTarget.releaseArchiveFor(target, version)}`
+  return channelTransport.releaseFile(version, releaseTarget.releaseArchiveFor(target, version))
 }
 
 function frontOf(archive: string): Front | null {
@@ -73,7 +70,7 @@ function fetched(target: string, address: string, out: string): string uses file
     let front: Front | null = null
     let most = FRONT_BYTES
     while (front == null) {
-      const got = network.resume({ method: "GET", url: address, headers: channelTransport.anonymousHeaders("application/octet-stream") }, archive, DEADLINE_MS, most, null, "deferred")
+      const got = network.resume({ method: "GET", url: address, headers: channelTransport.anonymousHeaders("application/octet-stream") }, archive, most, null, "deferred")
       if (got.status != 200 && got.status != 206) {
         return unfetched(target, `${address} answered HTTP ${got.status}`)
       }

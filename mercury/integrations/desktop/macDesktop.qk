@@ -6,15 +6,35 @@ type MacKeycode = { code: int, shifted: bool }
 
 type Unique = { window: int, selected: int }
 
-type MacWindow = { windowId: string | null, bounds: desktopDriver.DesktopBounds | null, title: string | null }
+type MacWindow = { windowId: string | null, bounds: desktopDriver.DesktopBounds | null, title: string | null, tab?: string | null, owner?: string | null, focus?: desktopDriver.DesktopFocus | null }
+
+type TabStrip = { window: string, group: int, at: int }
+
+type Struck = { hit: int, x: float, y: float }
+
+type Around = { frames: desktopDriver.DesktopBounds[], page: bool }
+
+type Below = { pid: int, element: int }
+
+type Aim = { pid: int, window: int, hit: int, x: float, y: float, flags: int, at: desktopDriver.DesktopPoint, key: int, owner: int, keys: int, asks?: bool, shared?: bool, brief?: bool, grips?: bool }
+
+type Primed = { pid: int, window: int }
+
+type Sent = { pid: int, events: int }
+
+type Above = { window: int, bounds: desktopDriver.DesktopBounds }
+
+type Listed = { window: int, bounds: desktopDriver.DesktopBounds, pid: int, layer: int, alpha: float }
 
 failure MacFault { note: string }
 
 const CORE_FOUNDATION = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
 const CORE_GRAPHICS = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
 const APPLICATION_SERVICES = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+const ACCELERATE = "/System/Library/Frameworks/Accelerate.framework/Accelerate"
 const APP_KIT = "/System/Library/Frameworks/AppKit.framework/AppKit"
 const OBJC = "/usr/lib/libobjc.A.dylib"
+const SKYLIGHT = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
 const LIB_SYSTEM = "/usr/lib/libSystem.B.dylib"
 
 const STRING_ENCODING_UTF8 = 0x08000100
@@ -25,6 +45,9 @@ const AX_VALUE_SIZE = 2
 const AX_VALUE_RANGE = 4
 const AX_VALUE_ERROR = 5
 const AX_CANNOT_COMPLETE = -25204
+const NOT_FOUND = 9223372036854775807
+const AX_API_DISABLED = -25211
+const NOT_ALLOWED = "macOS does not let the terminal application control"
 const AX_ATTRIBUTE_UNSUPPORTED = -25205
 const AX_NO_VALUE = -25212
 const WINDOW_LIST_OPTION_ON_SCREEN_ONLY = 1
@@ -36,26 +59,151 @@ const BITMAP_ALPHA_MASK = 0x1f
 const ALPHA_PREMULTIPLIED_LAST = 1
 const ALPHA_LAST = 3
 const ALPHA_NONE_SKIP_LAST = 5
+const COLOR_MODEL_RGB = 1
 const ACTIVATION_POLICY_REGULAR = 0
 const TREE_MESSAGING_TIMEOUT_S = 1.0
 const TREE_BUDGET_MS = 6000
+const TREE_BUDGET_MOST_MS = 20000
+const HIT_CLIMB = 8
+const BOX_VALUES = ["0", "1", "2"]
+const VIEW_ROWS = 50
+const DESCENT_LEVELS = 64
+const DESCENT_SEARCH = 24
+const DESCENT_LINEAR = 400
+const MENU_LAYER = 101
+const KEYLESS_ACTS = ["scroll", "mouseUp"]
+const POINTED_ACTS = ["click", "drag", "scroll", "mouseDown", "mouseUp"]
+const POINTER_READER = "/libvclplug_osxlo.dylib"
+const GECKO_LIBRARY = "/XUL"
+const BUILT_MS = 2000
+const BUILT_POLL_MS = 50
+const NAMES_MS = 500
+const UNKNOWN_KIND = "AXUnknown"
+const FRONT_KEYS = "/libawt_lwawt.dylib"
+const PANEL_SERVICE = "/com.apple.appkit.xpc.openAndSavePanelService"
+const PROC_MAPPED_FILES = 22
+const MAPPED_BYTES = 1272
+const MAPPED_ADDRESS = 80
+const MAPPED_LENGTH = 88
+const MAPPED_PATH = 248
+const PRESSED_ROLES = ["AXButton", "AXCheckBox", "AXRadioButton"]
+const PRESSES = ["AXPress", "AXPick", ""]
+const NOT_PRESSED = "the element did not take the press"
+const NO_ITEM = "no item of this list has that name. Its items:"
+const SHUT_LIST = "this list does not open behind the user's window. Use fill with the name of an item"
+const DRAG_LAYER = 500
+const EVENT_SOURCE_HID = 1
+const EVENT_LEFT_DOWN = 1
+const RUNNING_NAMES = 12
+const COLUMN_ROLE = "AXColumn"
+const WINDOW_ROLES = ["AXWindow", "AXSheet", "AXDrawer", "AXPopover"]
+const MENU_CLOSE_MS = 400
+const LIST_BUTTON = "AXPopUpButton"
+const MENU_BUTTONS = [LIST_BUTTON, "AXMenuButton"]
+const DATE_ROLE = "AXDateTimeArea"
+const STEPPER_ROLE = "AXIncrementor"
+const NUMBER_ROLES = ["AXSlider", STEPPER_ROLE]
+const MOVED_MS = 150
+const KEY_MOVED_MS = 1000
+const OBEYS_MS = 2000
+const SHOWN_PARTS = 10000.0
+const WHOLE_MOST = 1e15
+const PARTED_MOST = 1e14
+const FOCUS_WAIT_MS = 1000
+const DATE_ROLES = [DATE_ROLE, "AXDateField", "AXTimeField"]
+const COMMAND_ROLE = "AXMenuItem"
+const WEB_PAGE = "AXWebArea"
+const PAGE_CLIMB = 80
+const HOLDER_CLIMB = 4
+const PAGE_VIEW = "BrowserView"
+const DATE_DAY = 0xe0
+const DATE_SECOND = 0x0e
+const DAY_SHAPE = "yyyy-MM-dd"
+const HOUR_SHAPE = "HH:mm"
+const DATE_SHAPES = [`${DAY_SHAPE} ${HOUR_SHAPE}`, DAY_SHAPE, HOUR_SHAPE]
+const LETTERS_WAIT_MS = 1400
+const LETTER_MOVED_MS = 500
+const LETTERS_POLL_MS = 10
+const CLIP_CLIMB = 24
+const DRAWN_CHILDREN = 8
+const ATTACHED_ROLES = ["AXSheet", "AXDrawer", "AXPopover"]
+const ATTACHED_DEPTH = 4
+const OVERLAY_LAYER = 20
+const SHOWN_SIDE = 2.0
 const TREE_VALUE_CHARS = 300
 const PROC_PIDTBSDINFO = 3
 const PROC_BSDINFO_SIZE = 136
 const PROC_BSDINFO_PPID = 16
 const TTY_PATH = regex.compile("^[A-Za-z0-9/_]+$", "")
 
+const TAB_SEARCH_DEPTH = 8
+const TAB_SEARCH_NODES = 48
+const TAB_ABSENT_NS = 2000000000
+const TAB_STRIPS = 8
+const TAB_HOLDERS = ["AXWindow", "AXGroup", "AXToolbar", "AXSplitGroup", "AXLayoutArea"]
+const SYSTEM_BUNDLES = "/System/Library/"
 const TREE_DEPTH_REACH = 128
 const TREE_LIMIT_REACH = 12000
 const SCROLL_ACTION = "AXScrollToVisible"
 const EVENT_SOURCE_HID_SYSTEM_STATE = 1
+const EVENT_SOURCE_PRIVATE = -1
+const EVENT_KEY_DOWN = 10
+const EVENT_FLAGS_CHANGED = 12
+const EVENT_SCROLL_WHEEL = 22
+const EVENT_TARGET_PID = 40
+const EVENT_WINDOW_FIELDS = [51, 91, 92]
+const RECORD_BYTES = 0xf8
+const RECORD_APPLICATION = 0x0d
+const RECORD_ACTIVATED = 1
+const RECORD_DEACTIVATED = 2
+const TWIN_EDGE_PT = 120.0
+const PRIME_WAIT_MS = 400
+const PRIME_LONGEST_MS = 4000
+const PRIME_PROMPT_MS = 100
+const PRIME_ANSWERS = 40
+const PSN_BYTES = 8
+const FRONT_BY_PERSON = 512
+const PRIME_POLL_MS = 5
+const FRONT_WATCH_MS = 3000
+const CHOSEN_MS = 500
+const LIST_MS = 1500
+const LIST_STEPS = 20
+const LIST_READ_MS = 4000
+const MANY_LINES = "AXTextArea"
+const WINDOW_TAG_BITS = 64
+const EVENTS_PASS = 0x200
+const DOCUMENT_WINDOW = 0x1
+const FLASH_MS = 1000
+const FLASH_TOLD_MS = 10000
+const CMD_SHIFT = 1
+const CMD_ALT = 2
+const CMD_CONTROL = 4
+const LINE_TAKEN_MS = 1000
+const LINE_LATE_MS = 3000
+const LINE_LOOK_MS = 40
+const LINE_REST_MS = 300
+const WINDOW_ELEMENTS = 8
+const WINDOW_TOKENS = 600
+const WINDOW_TOKEN_BUDGET_NS = 60000000
+const WINDOW_SUBROLES = ["AXStandardWindow", "AXDialog", "AXSystemDialog", "AXFloatingWindow"]
+const WINDOW_LIST_OPTION_INCLUDING_WINDOW = 8
+const WINDOW_IMAGE_BOUNDS_IGNORE_FRAMING = 1
+const WINDOW_IMAGE_BEST_RESOLUTION = 8
+const WINDOW_IMAGE_NOMINAL_RESOLUTION = 16
+const INTERPOLATION_LOW = 2
+const INTERPOLATION_HIGH = 3
+const BYTE_ORDER_MASK = 0x7000
+const BYTE_ORDER_32_LITTLE = 0x2000
+const GREEN = 1
+const RAISE_WAIT_MS = 1500
+const ACTIVE_WAIT_MS = 400
+const RAISE_POLL_MS = 20
+const KEY_WINDOW_SIDE = 40.0
 const HID_EVENT_TAP = 0
 const MOUSE_EVENT_CLICK_STATE = 1
 const SCROLL_EVENT_UNIT_LINE = 1
 const EVENT_MOUSE_MOVED = 5
 const FLAG_NON_COALESCED = 0x100
-const KEYBOARD_EVENT_MAKER = 76
-const KEYBOARD_EVENT_MAKER_APPKIT = 0xfd
 const FLAG_SHIFT = 0x20000
 const FLAG_CONTROL = 0x40000
 const FLAG_ALTERNATE = 0x80000
@@ -79,6 +227,7 @@ const KEY_LEFT = 0x7b
 const KEY_RIGHT = 0x7c
 const KEY_DOWN = 0x7d
 const KEY_UP = 0x7e
+const SLIDER_KEYS: Map<string, int> = new Map([["right", KEY_RIGHT], ["left", KEY_LEFT], ["up", KEY_UP], ["down", KEY_DOWN]])
 const FUNCTION_KEYS = [0x7a, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6d, 0x67, 0x6f]
 const ANSI_PLAIN = "asdfhgzxcvbqweryt123465=97-80]ou[iplj'k;\\,/nm.`"
 const ANSI_PLAIN_CODES = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x32]
@@ -167,6 +316,40 @@ door function desktopSessionPresent(): bool uses shell fails system.Missing {
   return hasSession
 }
 
+door function cloned(from: string, to: string): bool uses shell fails system.Missing {
+  const source = cString(from)
+  const target = cString(to)
+  const status = system.call(symbol(LIB_SYSTEM, "clonefile"), "ppp>i", [source, target, 0])
+  system.release(source)
+  system.release(target)
+  return status == 0
+}
+
+door function sessionSays(session: int, key: string): bool | null uses shell fails system.Missing {
+  const value = dictionaryValue(session, key)
+  if (value == 0) {
+    return null
+  }
+  if (typeOf(value) == system.call(cf("CFBooleanGetTypeID"), ">p", [])) {
+    return system.call(cf("CFBooleanGetValue"), "p>b", [value]) != 0
+  }
+  return (numberInt(value) ?? 0) != 0
+}
+
+door function dark(): string uses shell fails system.Missing {
+  const session = system.call(cg("CGSessionCopyCurrentDictionary"), ">p", [])
+  if (session == 0) {
+    return "no_screen"
+  }
+  const locked = sessionSays(session, "CGSSessionScreenIsLocked") == true || sessionSays(session, "kCGSSessionOnConsoleKey") == false
+  release(session)
+  if (locked) {
+    return "locked"
+  }
+  const main = system.call(cg("CGMainDisplayID"), ">u", [])
+  return main == 0 || system.call(cg("CGDisplayIsAsleep"), "p>u", [main]) != 0 ? "no_screen" : ""
+}
+
 door function gateAllowed(gate: nativeHost.Gate): bool uses shell fails system.Missing {
   return desktopSessionPresent() && (gate == "session" || (gate == "input" && trusted()))
 }
@@ -195,10 +378,10 @@ door function permissions(request: bool): desktopDriver.DesktopPermissions uses 
     reasons.push("no window server session (a login without a desktop, such as ssh)")
   }
   if (!screen) {
-    reasons.push("Screen Recording is not granted to the responsible process (the terminal application that started Mercury; a process under a scheduler daemon or an ssh login has no terminal to be granted through)")
+    reasons.push("the permission to record the screen is not granted to the responsible process (the terminal application that started Mercury; a process under a scheduler daemon or an ssh login has no terminal to be granted through)")
   }
   if (!input) {
-    reasons.push("Accessibility is not granted to the responsible process (the terminal application that started Mercury)")
+    reasons.push("the permission to control applications is not granted to the responsible process (the terminal application that started Mercury)")
   }
   return { session: hasSession ? "desktop" : "no-display", screenCapture: screen ? "granted" : "denied", input: input ? "granted" : "denied", reason: reasons.length == 0 ? null : reasons.join("; ") }
 }
@@ -299,20 +482,32 @@ door function imageOf(image: int): png.Pixels32 uses shell fails system.Missing 
   return read
 }
 
-door function capture(display: desktopDriver.DesktopDisplay): png.Pixels32 uses shell fails system.Missing | MacFault {
-  const image = system.call(cg("CGDisplayCreateImage"), "p>p", [displayId(display)])
+door function sizedImage(image: int, width: int, height: int): png.Pixels32 uses shell fails system.Missing | MacFault {
+  if (width <= 0 || height <= 0) {
+    return imageOf(image)
+  }
+  const bytes = drawn(image, width, height)
+  system.call(cg("CGImageRelease"), "p>v", [image])
+  if (bytes == "") {
+    fail MacFault { note: "the display picture could not be drawn" }
+  }
+  return { width, height, bytes, stride: width * 4, red: 0, green: 1, blue: 2 }
+}
+
+door function capture(display: desktopDriver.DesktopDisplay, width: int, height: int): png.Pixels32 uses shell fails system.Missing | MacFault {
+  const image = macCamera.picture(cg("CGDisplayCreateImage"), "p>p", [displayId(display)], [])
   if (image == 0) {
     fail MacFault { note: `no display ${display.index} image could be created` }
   }
-  return imageOf(image)
+  return sizedImage(image, width, height)
 }
 
-door function captureRegion(display: desktopDriver.DesktopDisplay, bounds: desktopDriver.DesktopBounds): png.Pixels32 uses shell fails system.Missing | MacFault {
-  const image = system.call(cg("CGDisplayCreateImageForRect"), "p4>p", [displayId(display)], [bounds.x - display.originX, bounds.y - display.originY, bounds.width, bounds.height])
+door function captureRegion(display: desktopDriver.DesktopDisplay, bounds: desktopDriver.DesktopBounds, width: int, height: int): png.Pixels32 uses shell fails system.Missing | MacFault {
+  const image = macCamera.picture(cg("CGDisplayCreateImageForRect"), "p4>p", [displayId(display)], [bounds.x - display.originX, bounds.y - display.originY, bounds.width, bounds.height])
   if (image == 0) {
     fail MacFault { note: "the capture region has no image" }
   }
-  return imageOf(image)
+  return sizedImage(image, width, height)
 }
 
 door function cursor(): desktopDriver.DesktopPoint uses shell fails system.Missing | MacFault {
@@ -436,6 +631,14 @@ door function axAttribute(element: int, name: string): int uses shell fails syst
   return status == 0 ? value : 0
 }
 
+function shownNumber(number: float): string | null {
+  if (!Number.isFinite(number)) {
+    return null
+  }
+  const size = Math.abs(number)
+  return Math.floor(number) == number && size < WHOLE_MOST ? `${Math.trunc(number)}` : size < PARTED_MOST ? `${Math.round(number * SHOWN_PARTS) / SHOWN_PARTS}` : `${number}`
+}
+
 door function axText(value: int): string | null uses shell fails system.Missing {
   if (value == 0) {
     return null
@@ -447,10 +650,7 @@ door function axText(value: int): string | null uses shell fails system.Missing 
   }
   if (kind == system.call(cf("CFNumberGetTypeID"), ">p", [])) {
     const number = numberFloat(value)
-    if (number == null) {
-      return null
-    }
-    return Math.floor(number) == number && Math.abs(number) < 1e15 ? `${Math.trunc(number)}` : `${number}`
+    return number == null ? null : shownNumber(number)
   }
   if (kind == system.call(cf("CFBooleanGetTypeID"), ">p", [])) {
     return system.call(cf("CFBooleanGetValue"), "p>b", [value]) != 0 ? "true" : "false"
@@ -463,6 +663,71 @@ door function axString(element: int, name: string): string | null uses shell fai
   const text = axText(value)
   release(value)
   return text
+}
+
+door function dateShape(element: int): string uses shell fails system.Missing {
+  const held = axAttribute(element, "AXDateTimeComponents")
+  const parts = held == 0 ? 0 : numberInt(held) ?? 0
+  release(held)
+  const day = (parts & DATE_DAY) == DATE_DAY ? DAY_SHAPE : (parts & DATE_DAY) != 0 ? "yyyy-MM" : ""
+  const hour = (parts & DATE_SECOND) == DATE_SECOND ? "HH:mm:ss" : (parts & DATE_SECOND) != 0 ? HOUR_SHAPE : ""
+  return day == "" && hour == "" ? `${DAY_SHAPE} ${HOUR_SHAPE}` : day == "" ? hour : hour == "" ? day : `${day} ${hour}`
+}
+
+door function dateFormat(shape: string): int uses shell fails system.Missing {
+  const made = system.call(cf("CFDateFormatterCreate"), "pppp>p", [0, 0, 0, 0])
+  if (made != 0) {
+    const words = cfString(shape)
+    system.call(cf("CFDateFormatterSetFormat"), "pp>v", [made, words])
+    release(words)
+  }
+  return made
+}
+
+door function dateWords(element: int, shape: string, shift: float = 0.0): string | null uses shell fails system.Missing {
+  const value = axAttribute(element, "AXValue")
+  const format = value == 0 || typeOf(value) != system.call(cf("CFDateGetTypeID"), ">p", []) ? 0 : dateFormat(shape)
+  const words = format == 0 ? 0 : system.call(cf("CFDateFormatterCreateStringWithAbsoluteTime"), "ppd>p", [0, format], [system.reals(cf("CFDateGetAbsoluteTime"), "p>d", [value], [])[0] + shift])
+  const text = words == 0 ? null : textOfString(words)
+  release(words)
+  release(format)
+  release(value)
+  return text
+}
+
+door function dateIn(text: string, shape: string): int uses shell fails system.Missing {
+  const format = dateFormat(shape)
+  const words = cfString(text)
+  const date = format == 0 ? 0 : system.call(cf("CFDateFormatterCreateDateFromString"), "pppp>p", [0, format, words, 0])
+  release(words)
+  release(format)
+  return date
+}
+
+door function datePut(element: int, text: string): nativeHost.ValueRead uses shell, clock fails system.Missing | MacFault {
+  const given = text.trim()
+  const shape = DATE_SHAPES.find(each => each.length == given.length) ?? ""
+  const day = shape.startsWith(DAY_SHAPE) ? given.slice(0, DAY_SHAPE.length) : dateWords(element, DAY_SHAPE) ?? ""
+  const hour = shape.endsWith(HOUR_SHAPE) ? given.slice(given.length - HOUR_SHAPE.length) : dateWords(element, HOUR_SHAPE) ?? ""
+  const whole = `${DAY_SHAPE} ${HOUR_SHAPE}`
+  const date = shape == "" ? 0 : dateIn(`${day} ${hour}`, whole)
+  const key = cfString("AXValue")
+  const status = date == 0 ? AX_CANNOT_COMPLETE : system.call(ax("AXUIElementSetAttributeValue"), "ppp>i", [element, key, date])
+  release(key)
+  release(date)
+  if (status != 0) {
+    return { set: false, value: dateWords(element, dateShape(element)), reason: nativeHost.VALUE_UNSUPPORTED }
+  }
+  const end = clock.awake() + LETTERS_WAIT_MS
+  let held = dateWords(element, shape)
+  while (held != null && held != given && clock.awake() < end) {
+    clock.sleep(LETTERS_POLL_MS)
+    held = dateWords(element, shape)
+  }
+  if (held != null && held != given) {
+    fail MacFault { note: `the date field holds ${held}` }
+  }
+  return { set: true, value: held == null ? null : text, reason: null }
 }
 
 door function axFrame(element: int): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
@@ -488,7 +753,9 @@ door function frameFromValues(position: int, size: int): desktopDriver.DesktopBo
     const x = system.real(out, 8)
     const y = system.real(out + 8, 8)
     if (system.call(ax("AXValueGetValue"), "ppp>b", [size, AX_VALUE_SIZE, out]) != 0) {
-      frame = { x, y, width: system.real(out, 8), height: system.real(out + 8, 8) }
+      const width = system.real(out, 8)
+      const height = system.real(out + 8, 8)
+      frame = [x, y, width, height].every(side => Number.isFinite(side)) ? { x, y, width, height } : null
     }
   }
   system.release(out)
@@ -506,6 +773,35 @@ door function axWindowNumber(window: int): int | null uses shell fails system.Mi
   return status == 0 && number != 0 ? number : null
 }
 
+door function orderedIn(window: int): bool uses shell {
+  const out = system.memory(8)
+  system.setWord(out, 8, 1)
+  try {
+    system.call(sky("SLSWindowIsOrderedIn"), "ppp>i", [system.call(sky("SLSMainConnectionID"), ">u", []), window, out])
+    return system.word(out, 1) != 0
+  } catch (e: system.Missing) {
+    return true
+  } finally {
+    system.release(out)
+  }
+}
+
+function surrounds(outer: desktopDriver.DesktopBounds, inner: desktopDriver.DesktopBounds): bool {
+  const edge = inner.x - outer.x
+  return edge > 0.0 && edge <= TWIN_EDGE_PT && inner.y - outer.y == edge && outer.width - inner.width == 2.0 * edge && outer.height - inner.height == 2.0 * edge
+}
+
+door function drawnNumber(window: int): int | null uses shell fails system.Missing {
+  const number = axWindowNumber(window)
+  if (number == null || orderedIn(number)) {
+    return number
+  }
+  const frame = axFrame(window)
+  const pid = processOf(number)
+  const twin = frame == null ? null : listed().find(each => each.pid == pid && surrounds(each.bounds, frame))
+  return twin == null ? number : twin.window
+}
+
 door function trusted(): bool uses shell fails system.Missing {
   return system.call(ax("AXIsProcessTrusted"), ">b", []) != 0
 }
@@ -518,6 +814,146 @@ door function applicationElement(pid: int, timeout: float): int uses shell fails
   return app
 }
 
+let tabStrips: TabStrip[] = []
+
+door function tabStripHeld(window: string): TabStrip | null {
+  for (const strip of tabStrips) {
+    if (strip.window == window) {
+      return strip
+    }
+  }
+  return null
+}
+
+door function keepTabStrip(window: string, group: int): int {
+  const at = clock.ticks()
+  for (let i = 0; i < tabStrips.length; i += 1) {
+    if (tabStrips[i].window == window) {
+      const before = tabStrips[i].group
+      tabStrips[i] = { window, group, at }
+      return before == group ? 0 : before
+    }
+  }
+  let dropped = 0
+  if (tabStrips.length >= TAB_STRIPS) {
+    dropped = tabStrips[0].group
+    tabStrips = tabStrips.slice(1)
+  }
+  tabStrips.push({ window, group, at })
+  return dropped
+}
+
+door function tabGroupOf(window: int): int uses shell fails system.Missing {
+  let level: int[] = [retain(window)]
+  let visited = 0
+  let found = 0
+  for (let depth = 0; depth <= TAB_SEARCH_DEPTH && level.length > 0; depth += 1) {
+    let next: int[] = []
+    for (const element of level) {
+      if (found == 0 && visited < TAB_SEARCH_NODES) {
+        visited += 1
+        const role = axString(element, "AXRole")
+        if (role == "AXTabGroup") {
+          found = retain(element)
+        } else if (role != null && depth < TAB_SEARCH_DEPTH && TAB_HOLDERS.includes(role)) {
+          for (const child of childrenRead(element).list) {
+            next.push(child)
+          }
+        }
+      }
+      release(element)
+    }
+    level = next
+  }
+  for (const element of level) {
+    release(element)
+  }
+  return found
+}
+
+door function identityOf(element: int): string uses shell fails system.Missing {
+  return `${system.call(cf("CFHash"), "p>p", [element])}`
+}
+
+door function selectedTab(group: int): string | null uses shell fails system.Missing {
+  const value = axAttribute(group, "AXValue")
+  if (value != 0 && typeOf(value) == system.call(ax("AXUIElementGetTypeID"), ">p", [])) {
+    const identity = identityOf(value)
+    release(value)
+    return identity
+  }
+  release(value)
+  let identity: string | null = null
+  for (const tab of childrenRead(group).list) {
+    if (identity == null) {
+      const selected = axString(tab, "AXValue")
+      if (selected == "1" || selected == "true") {
+        identity = identityOf(tab)
+      }
+    }
+    release(tab)
+  }
+  return identity
+}
+
+door function tabOf(window: int, key: string): string | null uses shell fails system.Missing {
+  const held = tabStripHeld(key)
+  if (held != null) {
+    if (held.group == 0) {
+      if (clock.ticks() - held.at < TAB_ABSENT_NS) {
+        return null
+      }
+    } else {
+      const tab = selectedTab(held.group)
+      if (tab != null) {
+        return tab
+      }
+    }
+  }
+  const group = tabGroupOf(window)
+  release(keepTabStrip(key, group))
+  return group == 0 ? null : selectedTab(group)
+}
+
+door function ownerOf(window: int): string | null uses shell fails system.Missing {
+  const parent = axAttribute(window, "AXParent")
+  const number = parent == 0 ? null : axWindowNumber(parent)
+  release(parent)
+  return number == null ? null : `${number}`
+}
+
+door function focusOf(app: int): desktopDriver.DesktopFocus | null uses shell fails system.Missing {
+  const element = axAttribute(app, "AXFocusedUIElement")
+  if (element == 0) {
+    return null
+  }
+  const made = treeElement(element, 0, 0)
+  const text = nativeHost.takesText(made.role) && !made.role.includes("Secure") ? axString(element, "AXValue") : null
+  release(element)
+  return text == null || text.length > nativeHost.FOCUS_TEXT_CHARS ? { role: made.role, title: made.title } : { role: made.role, title: made.title, text }
+}
+
+door function windowElementFacts(pid: int, window: int): MacWindow uses shell fails system.Missing {
+  const values = readAttributes(window, "window")
+  const title = values == 0 ? axString(window, "AXTitle") : axText(elementAt(values, 0))
+  const privateId = axWindowNumber(window)
+  const geometry = values == 0 ? axFrame(window) : frameFromValues(elementAt(values, 1), elementAt(values, 2)) ?? axFrame(window)
+  release(values)
+  const tab = privateId == null ? null : tabOf(window, `${pid}:${privateId}`)
+  const exact = privateId == null ? null : windowFacts(pid, privateId, null)
+  if (exact != null && exact.windowId != null && (geometry == null || exact.bounds == geometry)) {
+    return { ...exact, title, tab, owner: ownerOf(window) }
+  }
+  const shown: MacWindow = geometry == null ? { windowId: null, bounds: null, title: null } : windowFacts(pid, null, geometry)
+  if (exact != null && exact.windowId != null) {
+    if (shown.windowId != null && shown.windowId != exact.windowId) {
+      return { windowId: null, bounds: null, title }
+    }
+    return { ...exact, title, tab }
+  }
+  return { ...shown, title, tab }
+}
+
 door function focusedWindowFacts(pid: int, budgetMs: int): MacWindow uses shell fails system.Missing {
   if (!trusted()) {
     return { windowId: null, bounds: null, title: null }
@@ -528,28 +964,17 @@ door function focusedWindowFacts(pid: int, budgetMs: int): MacWindow uses shell 
     return { windowId: null, bounds: null, title: null }
   }
   const focused = axAttribute(app, "AXFocusedWindow")
-  release(app)
   if (focused == 0) {
+    release(app)
     return { windowId: null, bounds: null, title: null }
   }
-  const values = readAttributes(focused, "window")
-  const title = values == 0 ? axString(focused, "AXTitle") : axText(elementAt(values, 0))
-  const privateId = axWindowNumber(focused)
-  const geometry = values == 0 ? axFrame(focused) : frameFromValues(elementAt(values, 1), elementAt(values, 2)) ?? axFrame(focused)
-  release(values)
+  const focus = focusOf(app)
+  release(app)
+  const owner = axString(focused, "AXRole") == "AXSheet" ? axAttribute(focused, "AXParent") : 0
+  const facts = windowElementFacts(pid, owner == 0 ? focused : owner)
+  release(owner)
   release(focused)
-  const exact = privateId == null ? null : windowFacts(pid, privateId, null)
-  if (exact != null && exact.windowId != null && (geometry == null || exact.bounds == geometry)) {
-    return { ...exact, title }
-  }
-  const shown: MacWindow = geometry == null ? { windowId: null, bounds: null, title: null } : windowFacts(pid, null, geometry)
-  if (exact != null && exact.windowId != null) {
-    if (shown.windowId != null && shown.windowId != exact.windowId) {
-      return { windowId: null, bounds: null, title }
-    }
-    return { ...exact, title }
-  }
-  return { ...shown, title }
+  return { ...facts, focus }
 }
 
 door function activeApplication(workspace: int): int uses shell fails system.Missing {
@@ -580,25 +1005,11 @@ door function frontmostApplication(budgetMs: int): nativeHost.HostApp uses shell
     fail MacFault { note: "the frontmost application has no bundle identifier" }
   }
   const window = focusedWindowFacts(facts.pid, budgetMs)
-  return { identity: facts.identity, name: facts.name == "" ? null : facts.name, pid: facts.pid, title: window.title, bounds: window.bounds, windowId: window.windowId, tty: null, bundlePath: facts.bundlePath == "" ? null : facts.bundlePath }
-}
-
-function clipped(text: string, cap: int): string {
-  let count = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const byte = text.charCodeAt(i)
-    if (byte < 128 || byte >= 192) {
-      if (count == cap) {
-        return `${text.slice(0, i)}\u{2026}`
-      }
-      count += 1
-    }
-  }
-  return text
+  return { identity: facts.identity, name: facts.name == "" ? null : facts.name, pid: facts.pid, title: window.title, bounds: window.bounds, windowId: window.windowId, tty: null, bundlePath: facts.bundlePath == "" ? null : facts.bundlePath, tab: window.tab, owner: window.owner, system: facts.policy != ACTIVATION_POLICY_REGULAR && facts.bundlePath.startsWith(SYSTEM_BUNDLES), focus: window.focus }
 }
 
 cache(64) let attributeLists: Map<string, int> = new Map()
-const ELEMENT_ATTRIBUTES = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize"]
+const ELEMENT_ATTRIBUTES = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize", "AXEnabled"]
 const NODE_ATTRIBUTES = [...ELEMENT_ATTRIBUTES, "AXChildren"]
 const WINDOW_ATTRIBUTES = ["AXTitle", "AXPosition", "AXSize"]
 const FOCUS_ATTRIBUTES = ["AXRole", "AXFocusedUIElement", "AXFocusedWindow"]
@@ -640,6 +1051,8 @@ door function elementAt(values: int, index: int): int uses shell fails system.Mi
 }
 
 type Children = { list: int[], unanswered: bool }
+
+type MenuPart = { element: int, way: int[] }
 const NO_CHILDREN: Children = { list: [], unanswered: false }
 
 door function retainedFocus(app: int, values: int, index: int): int uses shell fails system.Missing {
@@ -661,24 +1074,41 @@ door function treeNode(element: int, depth: int, focused: int, descend: bool): {
   if (values != 0) {
     const role = axText(elementAt(values, 0))
     if (role != null) {
-      const made = describeElement(element, depth, focused, role, axText(elementAt(values, 1)), axText(elementAt(values, 2)) ?? axText(elementAt(values, 3)), axText(elementAt(values, 4)), frameFromValues(elementAt(values, 5), elementAt(values, 6)))
-      const children = descend ? nodeChildren(element, elementAt(values, 7)) : NO_CHILDREN
+      const made = describeElement(element, depth, focused, role, axText(elementAt(values, 1)), axText(elementAt(values, 2)) ?? axText(elementAt(values, 3)), axText(elementAt(values, 4)), frameFromValues(elementAt(values, 5), elementAt(values, 6)), axText(elementAt(values, 7)))
+      const children = descend ? nodeChildren(element, elementAt(values, 8)) : NO_CHILDREN
       release(values)
       return { made, children }
     }
     release(values)
   }
-  const made = describeElement(element, depth, focused, axString(element, "AXRole") ?? "AXUnknown", axString(element, "AXSubrole"), axString(element, "AXTitle") ?? axString(element, "AXDescription"), axString(element, "AXValue"), axFrame(element))
+  const made = describeElement(element, depth, focused, axString(element, "AXRole") ?? "AXUnknown", axString(element, "AXSubrole"), axString(element, "AXTitle") ?? axString(element, "AXDescription"), axString(element, "AXValue"), axFrame(element), axString(element, "AXEnabled"))
   return { made, children: descend ? childrenRead(element) : NO_CHILDREN }
 }
 
-door function describeElement(element: int, depth: int, focused: int, role: string, subrole: string | null, titled: string | null, valued: string | null, frame: desktopDriver.DesktopBounds | null): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
-  if (subrole != null) {
+door function describeElement(element: int, depth: int, focused: int, role: string, subrole: string | null, titled: string | null, valued: string | null, frame: desktopDriver.DesktopBounds | null, enabled: string | null): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
+  if (role == DATE_ROLE) {
+    valued = macDates.held(element, dateShape(element))
+  } else if (DATE_ROLES.includes(role)) {
+    valued = macDates.toldBy(element) ?? valued
+  }
+  if (role == "AXGroup" && subrole == UNKNOWN_KIND && titled != null && macDates.holdsParts(element)) {
+    role = "AXDateField"
+  } else if (subrole != null) {
     role = `${role} (${subrole})`
   }
-  let made: desktopDriver.DesktopTreeElement = { depth, role, title: titled == null ? null : clipped(titled, TREE_VALUE_CHARS), value: valued == null ? null : clipped(valued, TREE_VALUE_CHARS), frame }
+  let made: desktopDriver.DesktopTreeElement = { depth, role, title: titled == null ? null : toolViewsBrowser.clip(titled, TREE_VALUE_CHARS), value: valued == null ? null : toolViewsBrowser.clip(valued, TREE_VALUE_CHARS), frame }
   if (focused != 0) {
     made.focused = system.call(cf("CFEqual"), "pp>b", [element, focused]) != 0
+  }
+  if (enabled == "false") {
+    made.disabled = true
+  }
+  if (fieldLabels.isNameless(made)) {
+    const by = axAttribute(element, "AXTitleUIElement")
+    const beside = by == 0 ? "" : axString(by, "AXValue") ?? axString(by, "AXTitle") ?? ""
+    release(by)
+    const words = beside.trim() == "" && nativeHost.takesText(role) ? axString(element, "AXPlaceholderValue") ?? "" : beside
+    made.label = words.trim() == "" ? null : toolViewsBrowser.clip(fieldLabels.bare(words), TREE_VALUE_CHARS)
   }
   return made
 }
@@ -732,6 +1162,10 @@ door function retainedChildren(children: int): Children uses shell fails system.
   return { list, unanswered: false }
 }
 
+door function repeats(role: string, above: string, children: int[]): bool uses shell fails system.Missing {
+  return role.startsWith(COLUMN_ROLE) || (role.startsWith("AXGroup") && above.startsWith("AXTable") && children.length > 0 && axString(children[0], "AXRole") == "AXCell")
+}
+
 door function childrenStand(element: int): bool uses shell fails system.Missing {
   const key = cfString("AXChildren")
   const out = system.memory(8)
@@ -744,10 +1178,6 @@ door function childrenStand(element: int): bool uses shell fails system.Missing 
 
 door function sameRef(a: int, b: int): bool uses shell fails system.Missing {
   return a != 0 && b != 0 && system.call(cf("CFEqual"), "pp>b", [a, b]) != 0
-}
-
-function refusedTree(reason: string): nativeHost.HostTree {
-  return { elements: [], focused: null, truncated: false, reason, scope: null, webContent: null, webAccessibility: null, webSurface: null, windowId: null }
 }
 
 function treeChildOrder(windowFlags: bool[], menuFlags: bool[], windowOnly: bool): int[] {
@@ -764,19 +1194,56 @@ function treeChildOrder(windowFlags: bool[], menuFlags: bool[], windowOnly: bool
   })
 }
 
-door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: string, requestWeb: bool): nativeHost.HostTree uses shell, clock fails system.Missing {
+type Shown = { list: int[], total: int }
+
+door function valueCount(element: int, name: string): int uses shell fails system.Missing {
+  const key = cfString(name)
+  const out = system.memory(8)
+  const status = system.call(ax("AXUIElementGetAttributeValueCount"), "ppp>i", [element, key, out])
+  const count = system.word(out, 8)
+  system.release(out)
+  release(key)
+  return status == 0 ? count : 0
+}
+
+door function shownRows(element: int, role: string): Shown | null uses shell fails system.Missing {
+  const table = role.startsWith("AXTable") || role.startsWith("AXOutline")
+  if (!table && !role.startsWith("AXList")) {
+    return null
+  }
+  const total = valueCount(element, table ? "AXRows" : "AXChildren")
+  const shown = total > VIEW_ROWS ? axAttribute(element, table ? "AXVisibleRows" : "AXVisibleChildren") : 0
+  if (shown == 0) {
+    return null
+  }
+  let list = retainedChildren(shown).list
+  release(shown)
+  if (list.length == 0 || list.length >= total) {
+    for (const row of list) {
+      release(row)
+    }
+    return null
+  }
+  const header = table ? axAttribute(element, "AXHeader") : 0
+  if (header != 0) {
+    list = [header, ...list]
+  }
+  return { list, total }
+}
+
+door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: string, requestWeb: bool, target: int = 0, under: desktopDriver.DesktopTreeElement | null = null, view: bool = false, sight: bool = false): nativeHost.HostTree uses shell, clock fails system.Missing {
   if (!trusted()) {
-    return refusedTree("Accessibility is not granted to the responsible process (the terminal application that started Mercury)")
+    return nativeHost.refusedTree("the permission to control applications is not granted to the responsible process (the terminal application that started Mercury)")
   }
   const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
   if (app == 0) {
-    return refusedTree("the application has no accessibility element")
+    return nativeHost.refusedTree("the application has no accessibility element")
   }
   const context = requestWeb ? 0 : readAttributes(app, "focus")
   if ((context == 0 || axText(elementAt(context, 0)) == null) && axString(app, "AXRole") == null) {
     release(context)
     release(app)
-    return refusedTree("the application answered no accessibility element (no such process, or it is not responding)")
+    return nativeHost.refusedTree(nativeHost.NOT_ANSWERED)
   }
   let requested = false
   if (requestWeb) {
@@ -786,31 +1253,51 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
       requested = system.call(ax("AXUIElementSetAttributeValue"), "ppp>i", [app, key, yes]) == 0 || requested
       release(key)
     }
+    macSight.keepPageAsked(clock.awake())
   }
   const focused = retainedFocus(app, context, 1)
-  const window = retainedFocus(app, context, 2)
+  const window = target > 0 ? elementOfWindow(pid, target) : retainedFocus(app, context, 2)
   release(context)
   if (scope == "window" && window == 0) {
     release(focused)
     release(app)
-    return refusedTree("the focused window is unavailable \u{2014} use scope:app to read the application's tree or take a screenshot")
+    return nativeHost.refusedTree(target > 0 ? nativeHost.WINDOW_GONE : "the focused window is unavailable \u{2014} use scope:app to read the application's tree or take a screenshot")
   }
   const started = clock.awake()
   let elements: desktopDriver.DesktopTreeElement[] = []
   let truncated = false
   let reason: string | null = null
   let focusedElement: desktopDriver.DesktopTreeElement | null = null
+  let areas: int[] = []
+  let blank = false
+  let panel = false
   let stack: int[] = [app]
   let depths: int[] = [0]
+  const base = under == null ? 0 : under.depth
+  if (under != null && base > 0) {
+    const found = uniqueElement(pid, under, started, target) catch (e: MacFault) {
+      release(focused)
+      release(window)
+      release(app)
+      return nativeHost.refusedTree(e.note)
+    }
+    release(found.window)
+    release(app)
+    stack = [found.selected]
+    depths = [base]
+  }
+  const deepest = base + maxDepth
+  let path: Map<int, string> = new Map()
+  const budget = min(TREE_BUDGET_MOST_MS, max(TREE_BUDGET_MS, maxCount * 2))
   while (stack.length > 0) {
     const element = stack.pop() ?? 0
     const depth = depths.pop() ?? 0
     const overCount = elements.length >= maxCount
-    const overTime = clock.awake() - started > TREE_BUDGET_MS
+    const overTime = clock.awake() - started > budget
     if (overCount || overTime) {
       truncated = true
       if (overTime) {
-        reason = `the walk stopped after ${TREE_BUDGET_MS} ms`
+        reason = `the walk stopped after ${budget} ms`
       }
       release(element)
       for (const rest of stack) {
@@ -820,17 +1307,36 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
       depths = []
       break
     }
-    const node = treeNode(element, depth, focused, depth < maxDepth)
+    const node = treeNode(element, depth, focused, depth < deepest)
+    path[depth] = node.made.role
+    const again = repeats(node.made.role, path[depth - 1] ?? "", node.children.list)
     elements.push(node.made)
     if (node.made.focused == true) {
       focusedElement = { ...node.made, depth: 0 }
     }
-    if (depth < maxDepth) {
+    if (target > 0 && areas.length < macSight.PAGE_AREAS && node.made.role.startsWith("AXWebArea")) {
+      areas.push(retain(element))
+    }
+    panel = panel || (sight && scope == "window" && node.made.depth == 2 && filledBy(element, pid))
+    blank = blank || (node.children.list.length == 0 && node.made.role == "AXGroup" && depth < deepest && (axString(element, "AXIdentifier") ?? "").startsWith(PAGE_VIEW))
+    if (again) {
+      for (const cell of node.children.list) {
+        release(cell)
+      }
+    } else if (depth < deepest) {
       const read = node.children
       let children = read.list
       if (read.unanswered) {
         truncated = true
         reason = reason ?? desktopDriver.TREE_UNANSWERED_REASON
+      }
+      const fewer = view && depth > 0 ? shownRows(element, node.made.role) : null
+      if (fewer != null) {
+        for (const child of children) {
+          release(child)
+        }
+        children = fewer.list
+        elements[elements.length - 1].rows = fewer.total
       }
       if (depth == 0) {
         if (window != 0 && !children.some(child => sameRef(child, window))) {
@@ -867,17 +1373,21 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
   const number = scope == "window" && window != 0 ? axWindowNumber(window) : null
   release(focused)
   release(window)
-  const web = elements.some(element => element.role.startsWith("AXWebArea")) ? "available" : requested ? "pending" : truncated ? null : "absent"
-  return { elements, focused: focusedElement, truncated, reason, scope, webContent: web, webAccessibility: requested, webSurface: null, windowId: number == null ? null : `${number}` }
+  if (areas.length > 0) {
+    macSight.notePage(target)
+    macSight.keepAreas(target, areas)
+  }
+  const web = elements.some(element => element.role.startsWith("AXWebArea")) ? "available" : !panel && (requested || blank) ? "pending" : truncated ? null : "absent"
+  return { elements, focused: focusedElement, truncated, reason, scope, webContent: web, webAccessibility: requested, webSurface: null, windowId: number == null ? null : `${number}`, seen: sight && target > 0 ? macSight.drawable(target) : null, panel }
 }
 
 door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell, clock fails system.Missing {
   if (!trusted()) {
-    return refusedTree("Accessibility is not granted")
+    return nativeHost.refusedTree("the permission to control applications is not granted")
   }
   const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
   if (app == 0) {
-    return refusedTree("the application has no accessibility element")
+    return nativeHost.refusedTree("the application has no accessibility element")
   }
   const context = readAttributes(app, "focus")
   const window = retainedFocus(app, context, 2)
@@ -886,7 +1396,7 @@ door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell
   release(app)
   if (window == 0) {
     release(focused)
-    return refusedTree("the focused window is unavailable")
+    return nativeHost.refusedTree("the focused window is unavailable")
   }
   const started = clock.awake()
   const root = treeNode(window, 0, focused, true)
@@ -956,7 +1466,7 @@ door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell
 
 door function focusedText(pid: int): desktopDriver.DesktopFocusedText | null uses shell fails system.Missing | MacFault {
   if (!trusted()) {
-    fail MacFault { note: "Accessibility is not granted" }
+    fail MacFault { note: "the permission to control applications is not granted" }
   }
   const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
   if (app == 0) {
@@ -1117,7 +1627,214 @@ door function terminalWindowApplication(identity: string, tty: string, front: in
   fail MacFault { note: "the tty's window is not owned by the terminal application" }
 }
 
+let aim: Aim | null = null
+let primed: Primed | null = null
+let ownSource = 0
+let sent: Sent = { pid: 0, events: 0 }
+let sentImage = 0
+
+door function heldSource(): int {
+  return ownSource
+}
+
+door function keepSource(source: int) {
+  ownSource = source
+}
+
+
+door function aimedAt(): Aim | null {
+  return aim
+}
+
+door function countSent(pid: int) {
+  sent = { pid, events: sent.pid == pid ? sent.events + 1 : 1 }
+}
+
+door function takeSent(pid: int): int {
+  const events = sent.pid == pid ? sent.events : 0
+  sent = { pid, events: 0 }
+  return events
+}
+
+door function takeAim(next: Aim | null) {
+  aim = next
+}
+
+function movedAim(by: desktopDriver.DesktopPoint) {
+  const held = aimedAt()
+  if (held == null) {
+    return
+  }
+  takeAim({ ...held, x: held.x + by.x, y: held.y + by.y })
+}
+
+let menuActed: clock.Awake | null = null
+
+door function menuActedAt(): clock.Awake | null {
+  return menuActed
+}
+
+type Stood = { pid: int, windows: int[], at: clock.Awake }
+
+const STOOD_KEPT = 200
+
+let stood: Stood | null = null
+
+door function stoodNow(): Stood | null {
+  return stood
+}
+
+door function keepStood(now: Stood) {
+  stood = now
+}
+
+function stands(pid: int, window: int) uses shell, clock fails system.Missing {
+  const held = stoodNow()
+  const windows = held != null && held.pid == pid ? held.windows : listed().filter(each => each.pid == pid).map(each => each.window)
+  keepStood({ pid, windows: windows.includes(window) ? windows : [window, ...windows].slice(0, STOOD_KEPT), at: clock.awake() })
+}
+
+function cameUp(pid: int, window: int): bool uses shell, clock fails system.Missing {
+  const held = stoodNow()
+  if (held == null || held.pid != pid || held.windows.includes(window)) {
+    return false
+  }
+  return frontmostPid() != pid || !cameSince(held.at)
+}
+
+door function keepMenuActed(at: clock.Awake) {
+  menuActed = at
+}
+
+let keyed = 0
+let person = 0
+let acted: clock.Awake | null = null
+
+door function personNow(): int {
+  return person
+}
+
+door function keepPerson(pid: int) {
+  person = pid
+}
+
+door function actedAt(): clock.Awake | null {
+  return acted
+}
+
+door function keepActed(at: clock.Awake) {
+  acted = at
+}
+
+door function keyedWindow(): int {
+  return keyed
+}
+
+door function keepKeyed(window: int) {
+  keyed = window
+}
+
+door function primedNow(): Primed | null {
+  return primed
+}
+
+door function keepPrimed(next: Primed | null) {
+  primed = next
+}
+
+door function sky(name: string): int uses shell fails system.Missing {
+  return symbol(SKYLIGHT, name)
+}
+
+door function processRoad(): bool uses shell {
+  for (const name of ["SLEventPostToPid", "SLEventSetIntegerValueField", "CGEventSetWindowLocation", "SLPSPostEventRecordTo", "SLSGetWindowOwner", "SLSGetConnectionPSN", "SLSConnectionGetPID", "SLSMainConnectionID"]) {
+    sky(name) catch (e: system.Missing) {
+      return false
+    }
+  }
+  return true
+}
+
+door function sendTo(to: Aim, event: int) uses shell, clock fails system.Missing {
+  if (to.key != 0) {
+    keyFirst(to.pid, to.key)
+  }
+  const kind = system.call(cg("CGEventGetType"), "p>u", [event])
+  const typed = kind >= EVENT_KEY_DOWN && kind <= EVENT_FLAGS_CHANGED
+  const taker = !typed ? to.owner : to.keys != 0 ? to.keys : keyboardOf(to)
+  if (to.key != 0 || (typed && to.keys == 0)) {
+    takeAim({ ...to, key: 0, keys: typed ? taker : to.keys })
+  }
+  if (!typed) {
+    if (kind == EVENT_SCROLL_WHEEL) {
+      system.call(cg("CGEventSetLocation"), "p2>v", [event], [to.at.x, to.at.y])
+    }
+    const at = system.reals(cg("CGEventGetLocation"), "p>2", [event], [])
+    const stamp = sky("SLEventSetIntegerValueField")
+    system.call(stamp, "ppp>v", [event, EVENT_TARGET_PID, taker])
+    for (const field of EVENT_WINDOW_FIELDS) {
+      system.call(stamp, "ppp>v", [event, field, to.hit])
+    }
+    system.call(sky("CGEventSetWindowLocation"), "p2>v", [event], [at[0] - to.x, at[1] - to.y])
+    system.call(cg("CGEventSetFlags"), "pp>v", [event, to.flags])
+  }
+  system.call(sky("SLEventPostToPid"), "pp>v", [taker, event])
+  countSent(to.pid)
+}
+
+door function keyboardOf(to: Aim): int uses shell fails system.Missing {
+  const app = applicationElement(to.pid, TREE_MESSAGING_TIMEOUT_S)
+  const focused = app == 0 ? 0 : axAttribute(app, "AXFocusedUIElement")
+  const number = focused == 0 ? 0 : axWindowNumber(focused) ?? 0
+  const holder = focused == 0 || number != 0 ? 0 : holderOf(focused)
+  release(focused)
+  release(app)
+  if (number == 0) {
+    return holder != 0 && holder != to.pid && hasWindow(holder) ? holder : to.pid
+  }
+  if (number == to.window) {
+    return to.owner
+  }
+  const owner = processOf(number)
+  return owner == 0 ? to.pid : owner
+}
+
+door function holderOf(element: int): int uses shell fails system.Missing {
+  const read = symbol(APPLICATION_SERVICES, "_AXUIElementGetActualPid") catch {
+    return 0
+  }
+  const out = system.memory(4)
+  const pid = system.call(read, "pp>i", [element, out]) == 0 ? system.word(out, 4) : 0
+  system.release(out)
+  return pid
+}
+
+door function filledBy(element: int, pid: int): bool uses shell fails system.Missing {
+  const holder = holderOf(element)
+  return holder != 0 && holder != pid && hasWindow(holder)
+}
+
+door function hasWindow(pid: int): bool uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const window = app == 0 ? 0 : axAttribute(app, "AXFocusedWindow")
+  const number = window == 0 ? 0 : axWindowNumber(window) ?? 0
+  release(window)
+  release(app)
+  return number != 0 && processOf(number) == pid
+}
+
 door function eventSource(): int uses shell fails system.Missing | MacFault {
+  if (aimedAt() != null) {
+    let own = heldSource()
+    if (own == 0) {
+      own = system.call(cg("CGEventSourceCreate"), "p>p", [EVENT_SOURCE_PRIVATE])
+      keepSource(own)
+    }
+    if (own == 0) {
+      fail MacFault { note: "no event source" }
+    }
+    return retain(own)
+  }
   const source = system.call(cg("CGEventSourceCreate"), "p>p", [EVENT_SOURCE_HID_SYSTEM_STATE])
   if (source == 0) {
     fail MacFault { note: "no event source" }
@@ -1129,15 +1846,20 @@ door function eventSource(): int uses shell fails system.Missing | MacFault {
   return source
 }
 
-door function post(event: int) uses shell fails system.Missing | MacFault {
+door function post(event: int) uses shell, clock fails system.Missing | MacFault {
   if (event == 0) {
     fail MacFault { note: "the event could not be created" }
   }
-  system.call(cg("CGEventPost"), "pp>v", [HID_EVENT_TAP, event])
+  const to = aimedAt()
+  if (to == null) {
+    system.call(cg("CGEventPost"), "pp>v", [HID_EVENT_TAP, event])
+  } else {
+    sendTo(to, event)
+  }
   release(event)
 }
 
-door function postFrom(source: int, event: int) uses shell fails system.Missing | MacFault {
+door function postFrom(source: int, event: int) uses shell, clock fails system.Missing | MacFault {
   post(event) catch (e: MacFault) {
     release(source)
     fail MacFault { note: e.note }
@@ -1145,7 +1867,28 @@ door function postFrom(source: int, event: int) uses shell fails system.Missing 
   release(source)
 }
 
-door function mouseEvent(kind: int, at: desktopDriver.DesktopPoint, button: int, clicks: int) uses shell fails system.Missing | MacFault {
+door function movePointer(at: desktopDriver.DesktopPoint) uses shell fails system.Missing {
+  system.call(cg("CGWarpMouseCursorPosition"), "2>i", [], [at.x, at.y])
+  system.call(cg("CGAssociateMouseAndMouseCursorPosition"), "p>i", [1])
+}
+
+door function holdsButton(): bool uses shell fails system.Missing {
+  for (const button of [0, 1, 2]) {
+    if (system.call(cg("CGEventSourceButtonState"), "pp>b", [EVENT_SOURCE_HID, button]) != 0) {
+      return true
+    }
+  }
+  return false
+}
+
+door function mouseEvent(kind: int, at: desktopDriver.DesktopPoint, button: int, clicks: int) uses shell, clock fails system.Missing | MacFault {
+  const to = aimedAt()
+  if (to != null) {
+    takeAim({ ...to, at })
+    if (to.asks == true) {
+      macLoan.lend(to.pid, at)
+    }
+  }
   const source = eventSource()
   const event = system.call(cg("CGEventCreateMouseEvent"), "pp2p>p", [source, kind, button], [at.x, at.y])
   if (event != 0 && clicks > 0) {
@@ -1172,21 +1915,55 @@ function dragEvent(button: desktopDriver.DesktopButton): int {
   return button == "left" ? 6 : button == "right" ? 7 : 27
 }
 
-door function mouseMove(at: desktopDriver.DesktopPoint) uses shell fails system.Missing | MacFault {
+door function mouseMove(at: desktopDriver.DesktopPoint) uses shell, clock fails system.Missing | MacFault {
   mouseEvent(EVENT_MOUSE_MOVED, at, 0, 0)
 }
 
-door function mouseDrag(button: desktopDriver.DesktopButton, at: desktopDriver.DesktopPoint) uses shell fails system.Missing | MacFault {
+door function mouseDrag(button: desktopDriver.DesktopButton, at: desktopDriver.DesktopPoint) uses shell, clock fails system.Missing | MacFault {
   mouseEvent(dragEvent(button), at, buttonNumber(button), 0)
 }
 
-door function mouseButton(button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint, count: int) uses shell fails system.Missing | MacFault {
+door function mouseButton(button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint, count: int) uses shell, clock fails system.Missing | MacFault {
+  const grips = aimedAt()?.grips == true
+  if (grips && !down) {
+    macGrip.letGo()
+  }
   mouseEvent(buttonEvent(button, down), at, buttonNumber(button), count)
+  if (grips && down) {
+    macGrip.hold(buttonNumber(button))
+  }
 }
 
-door function scroll(deltaX: int, deltaY: int) uses shell fails system.Missing | MacFault {
+door function wheel(deltaX: int, deltaY: int) uses shell, clock fails system.Missing | MacFault {
   const source = eventSource()
   postFrom(source, system.call(cg("CGEventCreateScrollWheelEvent2"), "pppppp>p", [source, SCROLL_EVENT_UNIT_LINE, 2, -deltaY, -deltaX, 0]))
+}
+
+function scroll(deltaX: int, deltaY: int) uses shell, clock fails system.Missing | MacFault {
+  for (const { x, y } of desktopWheel.turnsOf(deltaX, deltaY)) {
+    wheel(x, y)
+    clock.sleep(desktopWheel.GAP_MS)
+  }
+}
+
+function click(at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses shell, clock fails system.Missing | MacFault {
+  const to = aimedAt()
+  if (button == "left" && opensMenu(at)) {
+    return
+  }
+  if (to != null && to.asks == true && button == "left" && count == 1 && to.flags == flagsOf([])) {
+    if (tookClick(to.pid, to.window, at)) {
+      return
+    }
+    if (to.shared == true) {
+      fail MacFault { note: NOT_PRESSED }
+    }
+  }
+  mouseMove(at)
+  for (let n = 1; n <= count; n += 1) {
+    mouseButton(button, true, at, n)
+    mouseButton(button, false, at, n)
+  }
 }
 
 function flagsOf(active: desktopDriver.DesktopModifier[]): int {
@@ -1254,9 +2031,13 @@ function keycode(key: string): MacKeycode fails MacFault {
   return found
 }
 
-door function setUnicode(event: int, point: int) uses shell fails system.Missing {
-  const units = point > 0xffff ? [0xd800 + ((point - 0x10000) >> 10), 0xdc00 + ((point - 0x10000) & 0x3ff)] : [point]
-  const at = system.memory(4)
+door function setUnicode(event: int, letters: string) uses shell fails system.Missing {
+  let units: int[] = []
+  for (const letter of nativeHost.characters(letters)) {
+    const point = letter.codePointAt(0)
+    units = point > 0xffff ? [...units, 0xd800 + ((point - 0x10000) >> 10), 0xdc00 + ((point - 0x10000) & 0x3ff)] : [...units, point]
+  }
+  const at = system.memory(units.length * 2)
   for (let i = 0; i < units.length; i += 1) {
     system.setWord(at + i * 2, 2, units[i])
   }
@@ -1264,7 +2045,7 @@ door function setUnicode(event: int, point: int) uses shell fails system.Missing
   system.release(at)
 }
 
-door function key(name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses shell fails system.Missing | MacFault {
+door function key(name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses shell, clock fails system.Missing | MacFault {
   const found = keycode(name)
   let flags = flagsOf(active)
   if (shifted || found.shifted) {
@@ -1279,14 +2060,14 @@ door function key(name: string, down: bool, shifted: bool, active: desktopDriver
   if ((flags & FLAG_CHORD_MASK) == 0) {
     const character = desktopKeys.character(name, shifted)
     if (character != null) {
-      setUnicode(event, character.charCodeAt(0))
+      setUnicode(event, character)
     }
   }
   system.call(cg("CGEventSetFlags"), "pp>v", [event, flags])
   postFrom(source, event)
 }
 
-door function tapCode(source: int, code: int) uses shell fails system.Missing | MacFault {
+door function tapCode(source: int, code: int) uses shell, clock fails system.Missing | MacFault {
   for (const down of [true, false]) {
     const event = system.call(cg("CGEventCreateKeyboardEvent"), "ppp>p", [source, code, down ? 1 : 0])
     if (event != 0) {
@@ -1296,22 +2077,22 @@ door function tapCode(source: int, code: int) uses shell fails system.Missing | 
   }
 }
 
-door function typeUnicode(source: int, character: string) uses shell fails system.Missing | MacFault {
-  const point = character.codePointAt(0)
+door function typeUnicode(source: int, letters: string) uses shell, clock fails system.Missing | MacFault {
   for (const down of [true, false]) {
-    const event = system.call(cg("CGEventCreateKeyboardEvent"), "ppp>p", [source, character == " " ? KEY_SPACE : 0, down ? 1 : 0])
+    const event = system.call(cg("CGEventCreateKeyboardEvent"), "ppp>p", [source, letters.startsWith(" ") ? KEY_SPACE : 0, down ? 1 : 0])
     if (event != 0) {
-      if (character == " ") {
-        system.call(cg("CGEventSetIntegerValueField"), "ppp>v", [event, KEYBOARD_EVENT_MAKER, KEYBOARD_EVENT_MAKER_APPKIT])
-      }
-      setUnicode(event, point)
+      setUnicode(event, letters)
       system.call(cg("CGEventSetFlags"), "pp>v", [event, FLAG_NON_COALESCED])
     }
     post(event)
   }
 }
 
-door function typeChar(character: string) uses shell fails system.Missing | MacFault {
+door function typeChar(character: string) uses shell, clock fails system.Missing | MacFault {
+  if (macLoan.LINE_ENDS.includes(character)) {
+    macLoan.lettersShown()
+  }
+  macLoan.addLetters(character)
   const source = eventSource()
   try {
     if (character == "\n" || character == "\r") {
@@ -1353,6 +2134,7 @@ door function findApplication(wanted: string): nativeHost.HostApp uses shell fai
   }
   const lowered = wanted.toLowerCase()
   let found: nativeHost.HostApp[] = []
+  let running: string[] = []
   const count = send(apps, "count")
   for (let index = 0; index < count; index += 1) {
     const app = sendWith(apps, "objectAtIndex:", index)
@@ -1360,16 +2142,26 @@ door function findApplication(wanted: string): nativeHost.HostApp uses shell fai
       continue
     }
     const facts = appFacts(app)
-    if (facts.policy != ACTIVATION_POLICY_REGULAR || facts.identity == "") {
+    if (facts.identity == "") {
+      continue
+    }
+    if (facts.policy != ACTIVATION_POLICY_REGULAR) {
       continue
     }
     if (facts.identity.toLowerCase() == lowered || (facts.name != "" && facts.name.toLowerCase() == lowered)) {
       found.push({ identity: facts.identity, name: facts.name == "" ? null : facts.name, pid: facts.pid, title: null, bounds: null, windowId: null, tty: null, bundlePath: null })
+    } else if (facts.name != "") {
+      running.push(facts.name)
     }
   }
   poolPop(pool)
-  if (found.length == 1) {
-    return found[0]
+  if (found.length > 0 && found.every(app => app.identity == found[0].identity)) {
+    const front = found.length == 1 ? null : listed().find(each => found.some(app => app.pid == each.pid))
+    return found.find(app => front != null && app.pid == front.pid) ?? found[0]
+  }
+  if (found.length == 0) {
+    const near = running.filter(name => name.toLowerCase().includes(lowered) || lowered.includes(name.toLowerCase()))
+    fail MacFault { note: `${nativeHost.NONE_RUNNING} ${wanted} \u{2014} running: ${(near.length > 0 ? near : running.slice(0, RUNNING_NAMES)).join(", ")}` }
   }
   fail MacFault { note: `${found.length} running applications named ${wanted} \u{2014} use a unique application name or bundle id` }
 }
@@ -1394,6 +2186,241 @@ door function activateApplication(pid: int, identity: string) uses shell fails s
   poolPop(pool)
   if (!activated) {
     fail MacFault { note: "the application did not accept focus" }
+  }
+}
+
+door function belongs(held: int, window: int): bool uses shell fails system.Missing {
+  if (held == 0 || isWindow(held, window)) {
+    return true
+  }
+  let above = axAttribute(held, "AXParent")
+  while (above != 0 && !isWindow(above, window) && axString(above, "AXRole") == "AXSheet") {
+    const next = axAttribute(above, "AXParent")
+    release(above)
+    above = next
+  }
+  const within = isWindow(above, window)
+  release(above)
+  return within
+}
+
+door function keyedTo(pid: int, window: int): bool uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const held = app == 0 ? 0 : axAttribute(app, "AXFocusedWindow")
+  const reached = belongs(held, window)
+  release(held)
+  release(app)
+  return reached
+}
+
+door function typesInto(pid: int, window: int): bool uses shell fails system.Missing {
+  if (!keyedTo(pid, window)) {
+    return false
+  }
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const focused = app == 0 ? 0 : axAttribute(app, "AXFocusedUIElement")
+  const held = focused == 0 ? 0 : axAttribute(focused, "AXWindow")
+  const within = belongs(held, window)
+  release(held)
+  release(focused)
+  release(app)
+  return within
+}
+
+door function focusedElement(pid: int): int uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const element = app == 0 ? 0 : axAttribute(app, "AXFocusedUIElement")
+  release(app)
+  return element
+}
+
+door function wordsInFocus(pid: int): string uses shell fails system.Missing {
+  const element = focusedElement(pid)
+  const text = element == 0 ? null : axString(element, "AXValue")
+  release(element)
+  return text ?? ""
+}
+
+door function caretIn(element: int): int | null uses shell fails system.Missing {
+  const range = element == 0 ? 0 : axAttribute(element, "AXSelectedTextRange")
+  const out = system.memory(16)
+  const at = range != 0 && system.call(ax("AXValueGetValue"), "ppp>b", [range, AX_VALUE_RANGE, out]) != 0 ? system.word(out, 8) : NOT_FOUND
+  system.release(out)
+  release(range)
+  return at == NOT_FOUND ? null : at
+}
+
+door function caretOf(pid: int): int | null uses shell fails system.Missing {
+  const element = focusedElement(pid)
+  const at = caretIn(element)
+  release(element)
+  return at
+}
+
+door function lineLeft(pid: int, line: string): string | null uses shell, clock fails system.Missing {
+  const wanted = line.trim().toLowerCase()
+  const end = clock.awake() + LINE_TAKEN_MS
+  let held: string | null = ""
+  while (held != null && clock.awake() < end) {
+    const field = focusedElement(pid)
+    held = field != 0 && nativeHost.takesText(axString(field, "AXRole") ?? "") ? axString(field, "AXValue") : ""
+    release(field)
+    if (held != null && held.toLowerCase().includes(wanted)) {
+      return null
+    }
+    clock.sleep(LINE_LOOK_MS)
+  }
+  return held != null && wanted.endsWith(held.trim().toLowerCase()) ? held : null
+}
+
+function oneLine(pid: int, field: int): bool uses shell, clock fails system.Missing {
+  const role = field == 0 ? "" : axString(field, "AXRole") ?? ""
+  return nativeHost.takesText(role) && role != MANY_LINES && !holdsLibrary(pid, POINTER_READER)
+}
+
+door function typeLine(pid: int, key: string): bool uses shell, clock fails system.Missing | MacFault {
+  const from = focusedElement(pid)
+  const at = caretIn(from)
+  const typed = oneLine(pid, from)
+  typeChar(key)
+  const since = clock.awake()
+  let taken = !typed
+  let other = false
+  let moved: clock.Awake | null = null
+  while (!taken && clock.awake() - since < (other ? LINE_TAKEN_MS : LINE_LATE_MS)) {
+    clock.sleep(LINE_LOOK_MS)
+    const now = focusedElement(pid)
+    other = now != 0 && !sameRef(now, from)
+    const caret = other ? null : caretIn(now)
+    moved = caret == null || caret == at ? null : moved ?? clock.awake()
+    taken = other ? nativeHost.takesText(axString(now, "AXRole") ?? "") : moved != null && (axString(now, "AXValue") == "" || clock.awake() - moved >= LINE_TAKEN_MS)
+    release(now)
+    if (other && taken) {
+      clock.sleep(LINE_REST_MS)
+    }
+  }
+  release(from)
+  return typed
+}
+
+door function focusedWindow(pid: int): int uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const held = app == 0 ? 0 : axAttribute(app, "AXFocusedWindow")
+  const number = held == 0 ? 0 : axWindowNumber(held) ?? 0
+  release(held)
+  release(app)
+  return number
+}
+
+function unaimed() uses files, shell, clock {
+  macSight.roomed()
+  try {
+    macLoan.back()
+    const to = aimedAt()
+    if (to != null && to.brief == true && menusOf(to.pid).length == 0) {
+      unprime()
+    }
+  } catch (e: system.Missing) {
+    return
+  }
+}
+
+function cameSince(acted: clock.Awake): bool uses shell, clock fails system.Missing {
+  return handsSince(acted, [EVENT_LEFT_DOWN, EVENT_FLAGS_CHANGED])
+}
+
+door function handsSince(since: clock.Awake, kinds: int[]): bool uses shell, clock fails system.Missing {
+  const ago = 0.0 + (clock.awake() - since)
+  for (const kind of kinds) {
+    if (system.reals(cg("CGEventSourceSecondsSinceLastEventType"), "pp>d", [EVENT_SOURCE_HID, kind], [])[0] * 1000.0 < ago) {
+      return true
+    }
+  }
+  return false
+}
+
+type Flash = { pid: int, window: int, title: string, at: clock.Awake }
+
+let flash: Flash | null = null
+
+door function flashHeld(): Flash | null {
+  return flash
+}
+
+door function keepFlash(next: Flash | null) {
+  flash = next
+}
+
+function noteFlash(pid: int) uses shell, clock fails system.Missing {
+  const stood = stoodNow()
+  for (const each of listed()) {
+    const tags = stood == null || stood.pid != pid || each.pid != pid || each.layer != 0 || stood.windows.includes(each.window) ? null : tagsOf(each.window)
+    const title = tags == null || (tags & DOCUMENT_WINDOW) != 0 ? "" : windowOwner(each.window).title ?? ""
+    if (title != "") {
+      keepFlash({ pid, window: each.window, title, at: clock.awake() })
+      return
+    }
+  }
+}
+
+function flashedNow(pid: int): desktopDriver.DesktopFlash | null uses shell, clock fails system.Missing {
+  const held = flashHeld()
+  if (held == null || held.pid != pid) {
+    return null
+  }
+  const age = clock.awake() - held.at
+  const stands = listed().some(each => each.window == held.window)
+  if (age > FLASH_TOLD_MS || (stands && age > FLASH_MS)) {
+    keepFlash(null)
+  }
+  return stands || age > FLASH_TOLD_MS ? null : { window: `${held.window}`, title: held.title }
+}
+
+function frontBack(pid: int) uses files, shell, clock fails system.Missing {
+  macLoan.late(pid)
+  const front = frontmostPid() ?? 0
+  const theirs = personNow()
+  const acted = actedAt()
+  if (front != pid || theirs == 0 || theirs == pid || acted == null) {
+    keepPerson(front)
+    return
+  }
+  if (cameSince(acted)) {
+    keepPerson(front)
+    return
+  }
+  noteFlash(pid)
+  fronted(theirs, pid)
+}
+
+function frontWatched(asked: bool): bool uses files, shell, clock {
+  const primed = primedNow()
+  const acted = actedAt()
+  if (asked || primed == null || acted == null || clock.awake() - acted >= FRONT_WATCH_MS) {
+    return false
+  }
+  try {
+    frontBack(primed.pid)
+    macSight.awaitAsk(macSight.LOOK_MS)
+  } catch (e: system.Missing) {
+    return false
+  }
+  return true
+}
+
+function watched(asked: bool): bool uses files, shell, clock {
+  const shifted = macSight.watched(asked)
+  return frontWatched(asked) || shifted
+}
+
+door function fronted(theirs: int, pid: int) uses shell, clock fails system.Missing {
+  const psn = system.memory(PSN_BYTES)
+  const known = system.call(symbol(APPLICATION_SERVICES, "GetProcessForPID"), "pp>i", [theirs, psn]) == 0
+  const asked = known && system.call(sky("_SLPSSetFrontProcessWithOptions"), "ppp>i", [psn, 0, FRONT_BY_PERSON]) == 0
+  system.release(psn)
+  const end = clock.awake() + PRIME_WAIT_MS
+  while (asked && frontmostPid() == pid && clock.awake() < end) {
+    clock.sleep(PRIME_POLL_MS)
   }
 }
 
@@ -1425,21 +2452,314 @@ function matchingElement(candidate: desktopDriver.DesktopTreeElement, wanted: de
   return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
 }
 
-door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement, started: clock.Awake): Unique uses shell, clock fails system.Missing | MacFault {
-  if (!trusted()) {
-    fail MacFault { note: "Accessibility is not granted" }
+function holds(frame: desktopDriver.DesktopBounds | null, x: float, y: float): bool {
+  return frame != null && x >= frame.x && y >= frame.y && x < frame.x + frame.width && y < frame.y + frame.height
+}
+
+door function childHolding(children: int[], x: float, y: float): int uses shell fails system.Missing {
+  if (children.length > DESCENT_SEARCH) {
+    const kind = axString(children[children.length / 2], "AXRole")
+    let low = 0
+    let high = children.length - 1
+    while (low < high && axString(children[low], "AXRole") != kind) {
+      low += 1
+    }
+    while (high > low && axString(children[high], "AXRole") != kind) {
+      high -= 1
+    }
+    const first = low
+    const last = high
+    while (low <= high) {
+      const mid = (low + high) / 2
+      const frame = axFrame(children[mid])
+      if (frame == null) {
+        break
+      }
+      if (holds(frame, x, y)) {
+        return mid
+      }
+      if (y < frame.y || (y < frame.y + frame.height && x < frame.x)) {
+        high = mid - 1
+      } else {
+        low = mid + 1
+      }
+    }
+    for (let i = 0; i < children.length; i += 1) {
+      if ((i < first || i > last) && holds(axFrame(children[i]), x, y)) {
+        return i
+      }
+    }
+    if (children.length > DESCENT_LINEAR) {
+      return -1
+    }
   }
-  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
-  if (app == 0) {
-    fail MacFault { note: "the application has no accessibility element" }
+  for (let i = children.length - 1; i >= 0; i -= 1) {
+    if (holds(axFrame(children[i]), x, y)) {
+      return i
+    }
   }
-  const window = axAttribute(app, "AXFocusedWindow")
+  return -1
+}
+
+door function descendedFrom(node: int, wanted: desktopDriver.DesktopTreeElement, x: float, y: float, level: int): int uses shell fails system.Missing {
+  if (matchingElement(treeElement(node, wanted.depth, 0), wanted)) {
+    return retain(node)
+  }
+  if (level >= DESCENT_LEVELS) {
+    return 0
+  }
+  const children = childrenRead(node).list
+  let found = 0
+  if (children.length > DESCENT_SEARCH) {
+    const pick = childHolding(children, x, y)
+    found = pick < 0 ? 0 : descendedFrom(children[pick], wanted, x, y, level + 1)
+  }
+  for (let i = children.length - 1; found == 0 && i >= 0 && children.length <= DESCENT_SEARCH; i -= 1) {
+    const within = axFrame(children[i])
+    if (within == null) {
+      continue
+    }
+    const beside = x >= within.x && x < within.x + within.width || y >= within.y && y < within.y + within.height
+    if (!holds(within, x, y) && !(beside && axString(children[i], "AXRole") == "AXScrollArea")) {
+      continue
+    }
+    found = descendedFrom(children[i], wanted, x, y, level + 1)
+  }
+  for (const child of children) {
+    release(child)
+  }
+  return found
+}
+
+door function descended(window: int, wanted: desktopDriver.DesktopTreeElement): int uses shell fails system.Missing {
+  const frame = wanted.frame
+  if (frame == null) {
+    return 0
+  }
+  return descendedFrom(window, wanted, frame.x + frame.width / 2.0, frame.y + frame.height / 2.0, 0)
+}
+
+door function boxAt(pid: int, target: int, wanted: desktopDriver.DesktopTreeElement, at: desktopDriver.DesktopPoint, limitMs: int): string | null uses shell, clock fails system.Missing {
+  const limit = limitMs / 1000.0
+  const app = applicationElement(pid, limit)
+  const out = system.memory(8)
+  const answered = app != 0 && system.call(ax("AXUIElementCopyElementAtPosition"), "pffp>i", [app, out], [at.x, at.y]) == 0
+  let element = answered ? system.word(out, 8) : 0
+  system.release(out)
   release(app)
+  if (!answered) {
+    return nativeHost.BOX_SILENT
+  }
+  let box = 0
+  for (let step = 0; element != 0 && box == 0 && step < HIT_CLIMB; step += 1) {
+    system.call(ax("AXUIElementSetMessagingTimeout"), "pf>i", [element], [limit])
+    const seen = treeElement(element, wanted.depth, 0)
+    if (seen.role == wanted.role && seen.title == wanted.title) {
+      box = element
+    } else {
+      const parent = axAttribute(element, "AXParent")
+      release(element)
+      element = parent
+    }
+  }
+  if (box == 0) {
+    release(element)
+    const window = elementOfWindow(pid, target)
+    box = window == 0 ? 0 : descended(window, wanted)
+    release(window)
+  }
+  const value = box == 0 ? null : axString(box, "AXValue")
+  release(box)
+  return value != null && BOX_VALUES.includes(value) ? value : null
+}
+
+door function hitElement(pid: int, wanted: desktopDriver.DesktopTreeElement, target: int): Unique | null uses shell fails system.Missing {
+  const frame = wanted.frame
+  if (frame == null) {
+    return null
+  }
+  let element = hitAt(pid, { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 })
+  let found: Unique | null = null
+  for (let step = 0; element != 0 && found == null && step < HIT_CLIMB; step += 1) {
+    if (matchingElement(treeElement(element, wanted.depth, 0), wanted)) {
+      const window = axAttribute(element, "AXWindow")
+      if (window == 0) {
+        found = { window: retain(element), selected: retain(element) }
+      } else if (target == 0 || isWindow(window, target)) {
+        found = { window, selected: retain(element) }
+      } else {
+        release(window)
+      }
+      break
+    }
+    const parent = axAttribute(element, "AXParent")
+    release(element)
+    element = parent
+  }
+  release(element)
+  return found
+}
+
+door function menuBar(pid: int): int uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const bar = app == 0 ? 0 : axAttribute(app, "AXMenuBar")
+  release(app)
+  return bar
+}
+
+function inOrder(a: int[], b: int[]): int {
+  for (let i = 0; i < min(a.length, b.length); i += 1) {
+    if (a[i] != b[i]) {
+      return a[i] - b[i]
+    }
+  }
+  return a.length - b.length
+}
+
+door function menuTree(pid: int, most: int, path: string[]): nativeHost.HostTree uses shell, clock fails system.Missing {
+  const bar = trusted() ? menuBar(pid) : 0
+  if (bar == 0) {
+    return nativeHost.refusedTree("the application has no menu bar")
+  }
+  const started = clock.awake()
+  const name = path.length == 2 ? path[1] : ""
+  let elements: desktopDriver.DesktopTreeElement[] = []
+  let truncated = false
+  let found = false
+  let level: MenuPart[] = [{ element: bar, way: [] }]
+  while (level.length > 0) {
+    let below: MenuPart[] = []
+    for (const { element, way } of level) {
+      truncated = truncated || elements.length >= most || clock.awake() - started > TREE_BUDGET_MOST_MS
+      if (truncated) {
+        release(element)
+        continue
+      }
+      const node = treeNode(element, way.length + 1, 0, true)
+      release(element)
+      let row = node.made
+      row.way = way
+      const title = computerMenus.plain(row.title ?? "")
+      const inPath = way.length != 1 || path.length < 2 || title == path[0]
+      const children = node.children.list
+      for (let i = 0; i < children.length; i += 1) {
+        if (inPath && (way.length > 0 || i > 0)) {
+          below.push({ element: children[i], way: [...way, i] })
+        } else {
+          release(children[i])
+        }
+      }
+      if (!inPath) {
+        continue
+      }
+      truncated = node.children.unanswered
+      if (row.role.startsWith(COMMAND_ROLE)) {
+        row.command = true
+        found = found || (name != "" && title == name && children.length == 0)
+      }
+      elements.push(row)
+    }
+    if (found) {
+      for (const { element, way } of below) {
+        elements.push({ depth: way.length + 1, role: "AXMenu", title: null, value: null, frame: null, way })
+        release(element)
+      }
+      below = []
+    }
+    level = below
+  }
+  const rows = elements.sort((a, b) => inOrder(a.way ?? [], b.way ?? []))
+  return { elements: rows, focused: null, truncated, reason: null, scope: "menus", webContent: null, webAccessibility: null, webSurface: null, windowId: null }
+}
+
+door function commandElement(pid: int, wanted: desktopDriver.DesktopTreeElement): Unique uses shell fails system.Missing | MacFault {
+  const bar = menuBar(pid)
+  const way = wanted.way ?? []
+  let element = bar == 0 ? 0 : retain(bar)
+  for (let step = 0; step < way.length && element != 0; step += 1) {
+    const children = childrenRead(element).list
+    release(element)
+    element = 0
+    const last = step == way.length - 1
+    for (let i = -1; element == 0 && i < (last ? children.length : 0); i += 1) {
+      const child = children.at(i < 0 ? way[step] : i) ?? 0
+      if (child != 0 && (!last || matchingElement(treeElement(child, 0, 0), wanted))) {
+        element = retain(child)
+      }
+    }
+    for (const child of children) {
+      release(child)
+    }
+  }
+  if (element == 0) {
+    release(bar)
+    fail MacFault { note: nativeHost.ELEMENT_NOT_UNIQUE }
+  }
+  return { window: bar, selected: element }
+}
+
+door function commandOfKey(pid: int, key: string, modifiers: int): int uses shell fails system.Missing {
+  const bar = menuBar(pid)
+  let parts = bar == 0 ? [] : childrenRead(bar).list
+  let selected = 0
+  for (let at = 0; at < parts.length; at += 1) {
+    const element = parts[at]
+    if (at > 0 && selected == 0 && (axString(element, "AXMenuItemCmdChar") ?? "").toUpperCase() == key && axNumber(element, "AXMenuItemCmdModifiers") == 0.0 + modifiers) {
+      selected = retain(element)
+    }
+    if (at > 0 && selected == 0) {
+      parts.push(...childrenRead(element).list)
+    }
+    release(element)
+  }
+  release(bar)
+  return selected
+}
+
+door function shortcutPressed(pid: int, key: string, modifiers: string[]): bool uses shell, clock fails system.Missing {
+  const owed = macLoan.loanNow()
+  if (owed == null || !owed.open || owed.pid != pid || owed.caret != null || key.length != 1 || !modifiers.includes("super")) {
+    return false
+  }
+  const bits = (modifiers.includes("shift") ? CMD_SHIFT : 0) | (modifiers.includes("alt") ? CMD_ALT : 0) | (modifiers.includes("control") ? CMD_CONTROL : 0)
+  const item = commandOfKey(pid, key.toUpperCase(), bits)
+  const pressed = item != 0 && axString(item, "AXEnabled") == "true" && [0, AX_CANNOT_COMPLETE].includes(performed(item, "AXPress"))
+  release(item)
+  return pressed
+}
+
+door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement, started: clock.Awake, target: int = 0): Unique uses shell, clock fails system.Missing | MacFault {
+  if (!trusted()) {
+    fail MacFault { note: "the permission to control applications is not granted" }
+  }
+  if (wanted.command == true) {
+    return commandElement(pid, wanted)
+  }
+  const hit = hitElement(pid, wanted, target)
+  if (hit != null) {
+    return hit
+  }
+  let window = 0
+  if (target > 0) {
+    window = elementOfWindow(pid, target)
+  } else {
+    const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+    if (app == 0) {
+      fail MacFault { note: "the application has no accessibility element" }
+    }
+    window = axAttribute(app, "AXFocusedWindow")
+    release(app)
+  }
   if (window == 0) {
-    fail MacFault { note: "the focused window is unavailable" }
+    fail MacFault { note: target > 0 ? nativeHost.WINDOW_GONE : "the focused window is unavailable" }
+  }
+  const reached = descended(window, wanted)
+  if (reached != 0) {
+    return { window, selected: reached }
   }
   let stack = [retain(window)]
   let depths = [1]
+  let path: Map<int, string> = new Map()
   let matches: int[] = []
   let count = 0
   let complete = true
@@ -1452,17 +2772,24 @@ door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement, 
       break
     }
     count += 1
-    if (matchingElement(treeElement(element, depth, 0), wanted)) {
+    const made = treeElement(element, depth, 0)
+    if (matchingElement(made, wanted)) {
       matches.push(retain(element))
     }
+    path[depth] = made.role
     if (depth < TREE_DEPTH_REACH) {
       const read = childrenRead(element)
       if (read.unanswered) {
         complete = false
       }
+      const again = repeats(made.role, path[depth - 1] ?? "", read.list)
       for (let i = read.list.length - 1; i >= 0; i -= 1) {
-        stack.push(read.list[i])
-        depths.push(depth + 1)
+        if (again) {
+          release(read.list[i])
+        } else {
+          stack.push(read.list[i])
+          depths.push(depth + 1)
+        }
       }
     } else if (childrenStand(element)) {
       complete = false
@@ -1505,9 +2832,9 @@ door function elementLine(element: int): string uses shell fails system.Missing 
   return label ?? value ?? ""
 }
 
-door function readElement(pid: int, wanted: desktopDriver.DesktopTreeElement): nativeHost.ElementText uses shell, clock fails system.Missing | MacFault {
+door function readElement(pid: int, target: int, wanted: desktopDriver.DesktopTreeElement): nativeHost.ElementText uses shell, clock fails system.Missing | MacFault {
   const started = clock.awake()
-  const found = uniqueElement(pid, wanted, started)
+  const found = uniqueElement(pid, wanted, started, target)
   release(found.window)
   const selected = found.selected
   const role = wanted.role
@@ -1528,13 +2855,13 @@ door function readElement(pid: int, wanted: desktopDriver.DesktopTreeElement): n
     while (pending.length > 0) {
       const element = pending.pop() ?? 0
       const depth = depths.pop() ?? 0
-      if (rows >= TREE_LIMIT_REACH || clock.awake() - started > TREE_BUDGET_MS || nativeHost.charCount(text) > nativeHost.ELEMENT_TEXT_CHARS) {
+      if (rows >= TREE_LIMIT_REACH || clock.awake() - started > TREE_BUDGET_MS || strings.characters(text) > nativeHost.ELEMENT_TEXT_CHARS) {
         truncated = true
         release(element)
         break
       }
       rows += 1
-      if (!(axString(element, "AXSubrole") ?? "").includes("Secure")) {
+      if (!(axString(element, "AXSubrole") ?? "").includes("Secure") && !(axString(element, "AXRole") ?? "").startsWith(COLUMN_ROLE)) {
         const line = elementLine(element)
         if (line.trim() != "") {
           if (text != "") {
@@ -1559,7 +2886,7 @@ door function readElement(pid: int, wanted: desktopDriver.DesktopTreeElement): n
     }
   }
   release(selected)
-  if (nativeHost.charCount(text) > nativeHost.ELEMENT_TEXT_CHARS) {
+  if (strings.characters(text) > nativeHost.ELEMENT_TEXT_CHARS) {
     truncated = true
     text = nativeHost.firstChars(text, nativeHost.ELEMENT_TEXT_CHARS)
   }
@@ -1572,22 +2899,54 @@ door function actionsOf(element: int): string[] uses shell fails system.Missing 
   const status = system.call(ax("AXUIElementCopyActionNames"), "pp>i", [element, out])
   const names = system.word(out, 8)
   system.release(out)
+  return status != 0 ? [] : textsIn(names)
+}
+
+door function textsIn(names: int): string[] uses shell fails system.Missing {
   let list: string[] = []
-  if (status != 0 || names == 0) {
+  if (names == 0) {
     return list
   }
   if (typeOf(names) == system.call(cf("CFArrayGetTypeID"), ">p", [])) {
     const count = system.call(cf("CFArrayGetCount"), "p>p", [names])
     for (let i = 0; i < count; i += 1) {
-      const name = axText(system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [names, i]))
-      if (name == null) {
-        continue
+      const name = system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [names, i])
+      if (name != 0) {
+        list.push(textOfString(name))
       }
-      list.push(name)
     }
   }
   release(names)
   return list
+}
+
+type Named = { editor: codeKeys.Editor | null, names: bool }
+
+door function namedAt(pid: int, climb: int): Named uses shell fails system.Missing {
+  let current = focusedElement(pid)
+  let read: Named = { editor: null, names: false }
+  for (let step = 0; current != 0 && read.editor != "code" && step < climb; step += 1) {
+    const role = axString(current, "AXRole") ?? ""
+    const rich = step == 0 && nativeHost.takesText(role) && childrenStand(current)
+    const names = textsIn(axAttribute(current, "AXDOMClassList"))
+    read = { editor: codeKeys.editorOf(names.join(" "), rich) ?? read.editor, names: read.names || names.length > 0 }
+    const parent = read.editor == "code" || role == WEB_PAGE ? 0 : axAttribute(current, "AXParent")
+    release(current)
+    current = parent
+  }
+  release(current)
+  return read
+}
+
+function editorAt(pid: int, climb: int): codeKeys.Editor | null uses shell, clock fails system.Missing {
+  const end = clock.awake() + NAMES_MS
+  let read = namedAt(pid, climb)
+  while (!read.names && isGecko(pid) && !namesAsked(pid) && clock.awake() < end) {
+    clock.sleep(BUILT_POLL_MS)
+    read = namedAt(pid, climb)
+  }
+  keepAsked(pid)
+  return read.editor
 }
 
 door function settledFrame(element: int, before: desktopDriver.DesktopBounds | null): desktopDriver.DesktopBounds | null uses shell, clock fails system.Missing {
@@ -1653,8 +3012,8 @@ door function pidUnder(x: float, y: float): int | null uses shell fails system.M
   return read == 0 ? pid : null
 }
 
-door function wheelIntoView(pid: int, window: int, element: int, started: clock.Awake): nativeHost.ScrollRead uses shell, clock fails system.Missing {
-  const viewport = axFrame(window)
+door function wheelIntoView(pid: int, window: int, element: int, started: clock.Awake, room: desktopDriver.DesktopBounds | null = null): nativeHost.ScrollRead uses shell, clock fails system.Missing {
+  const viewport = room ?? axFrame(window)
   if (viewport == null) {
     return { scrolled: false, road: null, frame: axFrame(element), reason: `${nativeHost.WHEEL_FAILED}: the window's frame is unavailable` }
   }
@@ -1674,7 +3033,7 @@ door function wheelIntoView(pid: int, window: int, element: int, started: clock.
     }
     const x = Math.min(Math.max(current.x + current.width / 2.0, viewport.x + 2.0), viewport.x + viewport.width - 2.0)
     const y = viewport.y + viewport.height / 2.0
-    const owner = pidUnder(x, y)
+    const owner = aimedAt() == null ? pidUnder(x, y) : pid
     if (owner != null && owner != pid) {
       return { scrolled: false, road: null, frame, reason: nativeHost.coveredWords(x, y) }
     }
@@ -1690,12 +3049,12 @@ door function wheelIntoView(pid: int, window: int, element: int, started: clock.
   return { scrolled: false, road: null, frame, reason: nativeHost.WHEEL_FAILED }
 }
 
-door function scrollToVisible(pid: int, wanted: desktopDriver.DesktopTreeElement, wheel: bool): nativeHost.ScrollRead uses shell, clock fails system.Missing | MacFault {
-  if (frontmostPid() != pid) {
+door function scrollToVisible(pid: int, target: int, wanted: desktopDriver.DesktopTreeElement, wheel: bool): nativeHost.ScrollRead uses shell, clock fails system.Missing | MacFault {
+  if (target == 0 && frontmostPid() != pid) {
     fail MacFault { note: nativeHost.NOT_IN_FRONT }
   }
   const started = clock.awake()
-  const found = uniqueElement(pid, wanted, started)
+  const found = uniqueElement(pid, wanted, started, target)
   const selected = found.selected
   let answer: nativeHost.ScrollRead = { scrolled: false, road: null, frame: null, reason: null }
   if (actionsOf(selected).includes(SCROLL_ACTION)) {
@@ -1727,10 +3086,21 @@ door function holdsFocus(pid: int, element: int): bool uses shell fails system.M
   return held
 }
 
+door function keyLent(pid: int) uses shell, clock fails system.Missing {
+  const to = aimedAt()
+  if (to == null || to.key == 0) {
+    return
+  }
+  macLoan.keyTo(pid, to.key)
+  macLoan.readOut(pid)
+  takeAim({ ...to, key: 0 })
+}
+
 door function takeFocus(pid: int, element: int): bool uses shell, clock fails system.Missing {
   if (holdsFocus(pid, element)) {
     return true
   }
+  keyLent(pid)
   const key = cfString("AXFocused")
   const status = system.call(ax("AXUIElementSetAttributeValue"), "ppp>i", [element, key, system.word(cf("kCFBooleanTrue"), 8)])
   release(key)
@@ -1742,13 +3112,280 @@ door function takeFocus(pid: int, element: int): bool uses shell, clock fails sy
   return held
 }
 
-door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text: string): nativeHost.ValueRead uses shell, clock fails system.Missing | MacFault {
-  if (frontmostPid() != pid) {
+function sameItem(held: string | null, text: string): bool {
+  return held != null && held.trim().toLowerCase() == text.trim().toLowerCase()
+}
+
+door function itemHeld(element: int): string | null uses shell fails system.Missing {
+  let text: string | null = null
+  for (const child of childrenRead(element).list) {
+    text = text ?? (axString(child, "AXRole") == MANY_LINES ? axString(child, "AXValue") : null)
+    release(child)
+  }
+  return text ?? axString(element, "AXValue")
+}
+
+function itemOnce(element: int, ready: (held: string) => bool, waitMs: int): string uses shell, clock fails system.Missing {
+  const end = clock.awake() + waitMs
+  let held = itemHeld(element) ?? ""
+  while (!ready(held) && clock.awake() < end) {
+    clock.sleep(LETTERS_POLL_MS)
+    held = itemHeld(element) ?? ""
+  }
+  return held
+}
+
+door function chosenByLetters(pid: int, element: int, text: string): nativeHost.ValueRead uses shell, clock fails system.Missing | MacFault {
+  const letters = nativeHost.characters(text.trim())
+  if (letters.length == 0 || !takeFocus(pid, element)) {
+    return { set: false, value: itemHeld(element), reason: nativeHost.VALUE_UNSUPPORTED }
+  }
+  let held = itemHeld(element) ?? ""
+  if (!letters.includes(" ")) {
+    for (const letter of letters) {
+      typeChar(letter)
+    }
+    held = itemOnce(element, now => sameItem(now, text), LETTERS_WAIT_MS)
+  }
+  let seen: string[] = []
+  while (!sameItem(held, text) && !seen.includes(held)) {
+    const was = held
+    seen.push(was)
+    typeChar(letters[0])
+    held = itemOnce(element, now => now != was, LETTER_MOVED_MS)
+  }
+  return sameItem(held, text) ? { set: true, value: held, reason: null } : { set: false, value: held, reason: nativeHost.VALUE_UNSUPPORTED }
+}
+
+door function listOver(pid: int, before: int[]): bool uses shell fails system.Missing {
+  return listed().some(each => each.pid == pid && each.layer == 0 && !before.includes(each.window))
+}
+
+door function listAwaited(pid: int, before: int[], open: bool): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + LIST_MS
+  while (listOver(pid, before) != open && clock.awake() < end) {
+    clock.sleep(LETTERS_POLL_MS)
+  }
+  return listOver(pid, before) == open
+}
+
+door function takenFromList(pid: int, element: int, word: string | null, down: int): string | null uses shell, clock fails system.Missing | MacFault {
+  const before = listed().filter(each => each.pid == pid).map(each => each.window)
+  if (performed(element, "AXShowMenu") != 0 || !listAwaited(pid, before, true)) {
+    return null
+  }
+  for (const letter of nativeHost.characters(word ?? "")) {
+    typeChar(letter)
+  }
+  const source = eventSource()
+  if (word == null) {
+    tapCode(source, KEY_HOME)
+  }
+  for (let step = 0; step < down; step += 1) {
+    tapCode(source, KEY_DOWN)
+  }
+  if (listOver(pid, before)) {
+    tapCode(source, KEY_RETURN)
+  }
+  release(source)
+  return listAwaited(pid, before, false) ? itemOnce(element, held => held != "", LETTERS_WAIT_MS) : null
+}
+
+function steppedTo(pid: int, element: int, text: string): string | null uses shell, clock fails system.Missing | MacFault {
+  const word = text.trim().split(" ")[0]
+  let seen: string[] = []
+  while (seen.length < LIST_STEPS) {
+    const held = takenFromList(pid, element, word, seen.length)
+    if (held == null || sameItem(held, text) || seen.includes(held) || !held.toLowerCase().startsWith(word.toLowerCase())) {
+      return held
+    }
+    seen.push(held)
+  }
+  return itemHeld(element)
+}
+
+function itemsFromTop(pid: int, element: int, text: string): string[] uses shell, clock fails system.Missing | MacFault {
+  const end = clock.awake() + LIST_READ_MS
+  let items: string[] = []
+  while (items.length < LIST_STEPS && clock.awake() < end) {
+    const held = takenFromList(pid, element, null, items.length)
+    if (held == null || items.includes(held)) {
+      break
+    }
+    items.push(held)
+    if (sameItem(held, text)) {
+      break
+    }
+  }
+  return items
+}
+
+function chosenInList(pid: int, element: int, text: string): nativeHost.ValueRead uses shell, clock fails system.Missing | MacFault {
+  const was = itemHeld(element) ?? ""
+  if (text.trim() != "" && sameItem(steppedTo(pid, element, text), text)) {
+    return { set: true, value: itemHeld(element), reason: null }
+  }
+  const items = itemsFromTop(pid, element, text)
+  const begun = items.filter(each => sameItem(each, text) || each.toLowerCase().startsWith(text.trim().toLowerCase()))
+  const wanted = items.findIndex(each => sameItem(each, text) || (begun.length == 1 && items.length < LIST_STEPS && each == begun[0]))
+  if (wanted >= 0) {
+    return { set: true, value: takenFromList(pid, element, null, wanted), reason: null }
+  }
+  const back = items.findIndex(each => sameItem(each, was))
+  if (back >= 0) {
+    takenFromList(pid, element, null, back)
+  } else if (was != "") {
+    steppedTo(pid, element, was)
+  }
+  return { set: false, value: items.map(each => json.stringify(each)).join(", "), reason: nativeHost.VALUE_UNSUPPORTED }
+}
+
+door function axNumber(element: int, name: string): float | null uses shell fails system.Missing {
+  const value = axAttribute(element, name)
+  const number = value == 0 || typeOf(value) != system.call(cf("CFNumberGetTypeID"), ">p", []) ? null : numberFloat(value)
+  release(value)
+  return number
+}
+
+function moved(element: int, from: float | null, ms: int): float | null uses shell, clock fails system.Missing {
+  const end = clock.awake() + ms
+  let now = axNumber(element, "AXValue")
+  while (now == from && clock.awake() < end) {
+    clock.sleep(1)
+    now = axNumber(element, "AXValue")
+  }
+  return now
+}
+
+function awaitsFocus(pid: int, element: int): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + FOCUS_WAIT_MS
+  while (!takeFocus(pid, element)) {
+    if (clock.awake() >= end) {
+      return false
+    }
+  }
+  return true
+}
+
+door function pressed(code: int) uses shell, clock fails system.Missing | MacFault {
+  const source = eventSource()
+  tapCode(source, code)
+  release(source)
+}
+
+function nudged(element: int, from: float, up: bool, keys: bool): float uses shell, clock fails system.Missing | MacFault {
+  if (keys) {
+    pressed(up ? KEY_UP : KEY_DOWN)
+  } else {
+    performed(element, up ? "AXIncrement" : "AXDecrement")
+  }
+  return moved(element, from, keys ? KEY_MOVED_MS : MOVED_MS) ?? from
+}
+
+function neared(element: int, from: float, goal: float, keys: bool): float uses shell, clock fails system.Missing | MacFault {
+  let held = from
+  let nearer = held != goal
+  while (nearer) {
+    const up = goal > held
+    const next = nudged(element, held, up, keys)
+    nearer = Math.abs(goal - next) < Math.abs(goal - held)
+    held = nearer || next == held ? next : nudged(element, next, !up, keys)
+    nearer = nearer && held != goal
+  }
+  return held
+}
+
+function told(element: int, goal: float) uses files, shell, network, clock fails system.Missing {
+  const read = (): float => {
+    return axNumber(element, "AXValue") ?? goal catch { return goal }
+  }
+  const press = (key: string): bool => {
+    pressed(SLIDER_KEYS.get(key) ?? KEY_UP) catch { return false }
+    return true
+  }
+  if (!sliderKeys.told(read, press, goal, axNumber(element, "AXMinValue") ?? goal - 1.0)) {
+    setReal(element, "AXValue", goal)
+    sliderKeys.comes(read, now => now == goal, MOVED_MS)
+  }
+}
+
+function slidOn(pid: int, element: int, goal: float, last: bool): float | null uses files, shell, network, clock fails system.Missing | MacFault {
+  const from = axNumber(element, "AXValue")
+  if (from == null || from == goal) {
+    return from
+  }
+  setReal(element, "AXValue", goal)
+  const near = neared(element, moved(element, from, MOVED_MS) ?? from, goal, false)
+  if (near == goal && axString(element, "AXDOMIdentifier") != null && awaitsFocus(pid, element)) {
+    told(element, goal)
+  }
+  const now = near == goal ? axNumber(element, "AXValue") ?? near : near
+  const held = now != goal && (now != from || last) && awaitsFocus(pid, element) ? neared(element, now, goal, true) : now
+  return held == from ? null : held
+}
+
+function slid(pid: int, target: int, wanted: desktopDriver.DesktopTreeElement, goal: float): float | null uses files, shell, network, clock fails system.Missing | MacFault {
+  const end = clock.awake() + OBEYS_MS
+  let held: float | null = null
+  let last = false
+  while (held == null && !last) {
+    last = clock.awake() >= end
+    const found = uniqueElement(pid, wanted, clock.awake(), target)
+    release(found.window)
+    held = slidOn(pid, found.selected, goal, last)
+    release(found.selected)
+  }
+  return held
+}
+
+door function setValue(pid: int, target: int, wanted: desktopDriver.DesktopTreeElement, text: string): nativeHost.ValueRead uses files, shell, network, clock fails system.Missing | MacFault {
+  if (target == 0 && frontmostPid() != pid) {
     fail MacFault { note: nativeHost.NOT_IN_FRONT }
   }
-  const found = uniqueElement(pid, wanted, clock.awake())
+  const parted = [...DATE_ROLES, "AXGroup"].some(role => wanted.role.startsWith(role)) ? macDates.put(pid, target, wanted, text) : null
+  if (parted != null) {
+    return parted
+  }
+  const found = uniqueElement(pid, wanted, clock.awake(), target)
+  const view = axFrame(found.window)
   release(found.window)
   const selected = found.selected
+  if (MENU_BUTTONS.some(role => wanted.role.startsWith(role))) {
+    const held = itemHeld(selected)
+    const frame = axFrame(selected)
+    const unseen = pressOf(selected) == null && shutList(pid, LIST_BUTTON)
+    let read: nativeHost.ValueRead = { set: sameItem(held, text), value: held, reason: null }
+    if (!read.set && unseen) {
+      read = chosenInList(pid, selected, text)
+    } else if (!read.set && frame != null && (macSight.menuWouldCover(target, frame) || (view != null && layerOver(pid, selected, nativeHost.centreOf(frame), view, 1) != null))) {
+      read = chosenByLetters(pid, selected, text)
+    }
+    release(selected)
+    if (unseen && !read.set) {
+      fail MacFault { note: `${NO_ITEM} ${read.value ?? ""}` }
+    }
+    return read
+  }
+  if (wanted.role.startsWith(DATE_ROLE)) {
+    const read = datePut(selected, text)
+    release(selected)
+    return read
+  }
+  if (wanted.role.startsWith(STEPPER_ROLE) && isGecko(pid)) {
+    const held = currentValue(selected, false)
+    release(selected)
+    return { set: false, value: held, reason: nativeHost.VALUE_UNSUPPORTED }
+  }
+  const number = NUMBER_ROLES.some(role => wanted.role.startsWith(role)) ? parseFloat(text) : null
+  const stands = number == null ? null : slid(pid, target, wanted, number)
+  if (stands != null) {
+    release(selected)
+    const shown = stands == number ? text : shownNumber(stands) ?? text
+    if (shown != text && wanted.role.startsWith(STEPPER_ROLE)) {
+      fail MacFault { note: `the nearest number that the control takes is ${shown}` }
+    }
+    return { set: true, value: shown, reason: null }
+  }
   const secure = wanted.role.includes("Secure") || (axString(selected, "AXSubrole") ?? "").includes("Secure")
   const key = cfString("AXValue")
   const settable = system.memory(1)
@@ -1778,4 +3415,1540 @@ door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text:
   const held = settledValue(selected, text)
   release(selected)
   return held == text ? { set: true, value: held, reason: null } : { set: false, value: held, reason: nativeHost.VALUE_UNSUPPORTED }
+}
+
+type WindowElement = { key: string, element: int }
+
+let windowElements: WindowElement[] = []
+
+door function windowElementHeld(key: string): int {
+  for (const held of windowElements) {
+    if (held.key == key) {
+      return held.element
+    }
+  }
+  return 0
+}
+
+door function keepWindowElement(key: string, element: int): int {
+  for (let i = 0; i < windowElements.length; i += 1) {
+    if (windowElements[i].key == key) {
+      const before = windowElements[i].element
+      windowElements[i] = { key, element }
+      return before == element ? 0 : before
+    }
+  }
+  let dropped = 0
+  if (windowElements.length >= WINDOW_ELEMENTS) {
+    dropped = windowElements[0].element
+    windowElements = windowElements.slice(1)
+  }
+  windowElements.push({ key, element })
+  return dropped
+}
+
+door function isWindow(element: int, window: int): bool uses shell fails system.Missing {
+  return element != 0 && (axWindowNumber(element) == window || drawnNumber(element) == window)
+}
+
+door function remoteElement(pid: int, index: int): int uses shell fails system.Missing {
+  const create = symbol(APPLICATION_SERVICES, "_AXUIElementCreateWithRemoteToken") catch {
+    return 0
+  }
+  const token = system.memory(20)
+  system.setWord(token, 4, pid)
+  system.setWord(token + 8, 4, 0x636f636f)
+  system.setWord(token + 12, 8, index)
+  const data = system.call(cf("CFDataCreate"), "ppp>p", [0, token, 20])
+  system.release(token)
+  const element = data == 0 ? 0 : system.call(create, "p>p", [data])
+  release(data)
+  return element
+}
+
+door function findWindowElement(pid: int, window: int): int uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  if (app == 0) {
+    return 0
+  }
+  for (const name of ["AXFocusedWindow", "AXMainWindow"]) {
+    const candidate = axAttribute(app, name)
+    if (isWindow(candidate, window)) {
+      release(app)
+      return candidate
+    }
+    release(candidate)
+  }
+  const windows = axAttribute(app, "AXWindows")
+  release(app)
+  let found = 0
+  if (windows != 0) {
+    for (const candidate of retainedChildren(windows).list) {
+      if (found == 0 && isWindow(candidate, window)) {
+        found = candidate
+      } else {
+        release(candidate)
+      }
+    }
+    release(windows)
+  }
+  const started = clock.ticks()
+  for (let index = 0; found == 0 && index < WINDOW_TOKENS && clock.ticks() - started < WINDOW_TOKEN_BUDGET_NS; index += 1) {
+    const candidate = remoteElement(pid, index)
+    if (candidate == 0) {
+      continue
+    }
+    system.call(ax("AXUIElementSetMessagingTimeout"), "pf>i", [candidate], [0.1])
+    const subrole = axString(candidate, "AXSubrole")
+    if (subrole != null && WINDOW_SUBROLES.includes(subrole) && isWindow(candidate, window)) {
+      found = candidate
+    } else {
+      release(candidate)
+    }
+  }
+  return found
+}
+
+door function elementOfWindow(pid: int, window: int): int uses shell, clock fails system.Missing {
+  const key = `${pid}:${window}`
+  const held = windowElementHeld(key)
+  if (held != 0 && isWindow(held, window)) {
+    return retain(held)
+  }
+  let found = findWindowElement(pid, window)
+  if (found == 0 && windowOwner(window).pid == pid && processRoad() && prime(pid, window)) {
+    found = findWindowElement(pid, window)
+  }
+  if (found != 0) {
+    release(keepWindowElement(key, retain(found)))
+  }
+  return found
+}
+
+door function connectionOf(window: int): int uses shell fails system.Missing {
+  const owner = system.memory(4)
+  const status = system.call(sky("SLSGetWindowOwner"), "ppp>i", [system.call(sky("SLSMainConnectionID"), ">u", []), window, owner])
+  const connection = system.word(owner, 4)
+  system.release(owner)
+  return status == 0 ? connection : 0
+}
+
+door function raiseFront(pid: int) uses shell, clock fails system.Missing {
+  const front = frontmostPid() ?? 0
+  const window = front == 0 || front == pid ? 0 : focusedWindow(front)
+  const element = window == 0 ? 0 : elementOfWindow(front, window)
+  if (element != 0) {
+    performed(element, "AXRaise")
+  }
+  release(element)
+}
+
+door function processOf(window: int): int uses shell fails system.Missing {
+  const connection = connectionOf(window)
+  if (connection == 0) {
+    return 0
+  }
+  const out = system.memory(4)
+  const status = system.call(sky("SLSConnectionGetPID"), "pp>i", [connection, out])
+  const pid = system.word(out, 4)
+  system.release(out)
+  return status == 0 ? pid : 0
+}
+
+door function psnOf(window: int): int uses shell fails system.Missing {
+  const connection = connectionOf(window)
+  if (connection == 0) {
+    return 0
+  }
+  const psn = system.memory(8)
+  if (system.call(sky("SLSGetConnectionPSN"), "pp>i", [connection, psn]) != 0) {
+    system.release(psn)
+    return 0
+  }
+  return psn
+}
+
+door function postRecord(psn: int, window: int, kind: int, mark: int): bool uses shell fails system.Missing {
+  const record = system.memory(RECORD_BYTES)
+  system.setWord(record + 0x04, 1, RECORD_BYTES)
+  system.setWord(record + 0x08, 1, kind)
+  system.setWord(record + 0x3c, 4, window)
+  if (kind == RECORD_APPLICATION) {
+    system.setWord(record + 0x8a, 1, mark)
+  } else {
+    system.setWord(record + 0x3a, 1, 0x10)
+    system.setWord(record + 0x20, 8, -1)
+    system.setWord(record + 0x28, 8, -1)
+  }
+  const status = system.call(sky("SLPSPostEventRecordTo"), "pp>i", [psn, record])
+  system.release(record)
+  return status == 0
+}
+
+door function awaited(app: int): bool uses shell, clock fails system.Missing {
+  const from = clock.awake()
+  let answers = 0
+  let asked = from
+  while (axString(app, "AXFrontmost") != "true") {
+    const now = clock.awake()
+    answers += now - asked < PRIME_PROMPT_MS ? 1 : 0
+    if (now - from >= PRIME_LONGEST_MS || (now - from >= PRIME_WAIT_MS && answers >= PRIME_ANSWERS)) {
+      return false
+    }
+    clock.sleep(PRIME_POLL_MS)
+    asked = clock.awake()
+  }
+  return true
+}
+
+door function keyFirst(pid: int, window: int) uses shell, clock fails system.Missing {
+  keepKeyed(window)
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const held = app == 0 ? 0 : axAttribute(app, "AXFocusedWindow")
+  const parent = held == 0 || isWindow(held, window) ? 0 : axAttribute(held, "AXParent")
+  const attached = isWindow(parent, window)
+  const elsewhere = held != 0 && !attached && !isWindow(held, window)
+  release(parent)
+  release(held)
+  release(app)
+  const own = elsewhere ? elementOfWindow(pid, window) : 0
+  if (own != 0) {
+    const main = cfString("AXMain")
+    system.call(ax("AXUIElementSetAttributeValue"), "ppp>i", [own, main, system.word(cf("kCFBooleanTrue"), 8)])
+    release(main)
+    release(own)
+  }
+  const psn = attached ? 0 : psnOf(window)
+  if (psn != 0) {
+    postRecord(psn, window, 1, 0)
+    postRecord(psn, window, 2, 0)
+    system.release(psn)
+    countSent(pid)
+    countSent(pid)
+  }
+}
+
+door function unprime() uses shell fails system.Missing {
+  const before = primedNow()
+  if (before == null) {
+    return
+  }
+  keepPrimed(null)
+  keepKeyed(0)
+  if (frontmostPid() == before.pid) {
+    return
+  }
+  const psn = psnOf(before.window)
+  if (psn != 0) {
+    postRecord(psn, before.window, RECORD_APPLICATION, RECORD_DEACTIVATED)
+    system.release(psn)
+  }
+}
+
+door function prime(pid: int, window: int): bool uses shell, clock fails system.Missing {
+  const before = primedNow()
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  if (app == 0) {
+    return false
+  }
+  const active = axString(app, "AXFrontmost") == "true"
+  if (active && before != null && before.pid == pid && before.window == window) {
+    release(app)
+    return true
+  }
+  if (before != null && before.pid != pid) {
+    unprime()
+  }
+  if (active && frontmostPid() != pid) {
+    keepPrimed({ pid, window })
+  }
+  let reached = active
+  const psn = active ? 0 : psnOf(window)
+  if (psn != 0) {
+    keepPrimed({ pid, window })
+    reached = postRecord(psn, window, RECORD_APPLICATION, RECORD_ACTIVATED) && awaited(app)
+    system.release(psn)
+  }
+  const focused = active && frontmostPid() == pid ? axAttribute(app, "AXFocusedWindow") : 0
+  keepKeyed(isWindow(focused, window) ? window : 0)
+  release(focused)
+  release(app)
+  return reached
+}
+
+door function performed(element: int, name: string): int uses shell fails system.Missing {
+  const action = cfString(name)
+  const status = system.call(ax("AXUIElementPerformAction"), "pp>i", [element, action])
+  release(action)
+  return status
+}
+
+door function pressOf(element: int): string | null uses shell fails system.Missing {
+  const names = actionsOf(element)
+  return PRESSES.find(name => names.includes(name))
+}
+
+door function holdsMenu(element: int): bool uses shell fails system.Missing {
+  let holding = false
+  for (const child of childrenRead(element).list) {
+    holding = holding || axString(child, "AXRole") == "AXMenu"
+    release(child)
+  }
+  return holding
+}
+
+door function opensMenu(at: desktopDriver.DesktopPoint): bool uses shell, clock fails system.Missing {
+  const to = aimedAt()
+  const item = to == null || !menusOf(to.pid).some(shown => shown.window == to.window) ? 0 : hitAt(to.pid, at)
+  const opens = item != 0 && axString(item, "AXRole") == "AXMenuItem" && holdsMenu(item) && performed(item, "AXPress") == 0
+  release(item)
+  if (opens) {
+    keepMenuActed(clock.awake())
+  }
+  return opens
+}
+
+door function takerAt(node: int, at: desktopDriver.DesktopPoint, level: int = 0): int uses shell fails system.Missing {
+  const role = axString(node, "AXRole") ?? ""
+  if (PRESSED_ROLES.includes(role) || role == LIST_BUTTON) {
+    return retain(node)
+  }
+  const children = level < DESCENT_LEVELS ? childrenRead(node).list : []
+  let found = 0
+  if (role == "AXTable" || children.length > DESCENT_SEARCH) {
+    const pick = childHolding(children, at.x, at.y)
+    const cell = pick >= 0 && role == "AXTable" && axString(children[pick], "AXRole") == "AXTextField" && !childrenStand(children[pick])
+    found = pick < 0 ? 0 : cell ? retain(children[pick]) : takerAt(children[pick], at, level + 1)
+  } else {
+    for (let i = children.length - 1; found == 0 && i >= 0; i -= 1) {
+      const within = axFrame(children[i])
+      const hollow = within != null && within.width <= 0.0 && within.height <= 0.0
+      const reaches = hollow || holds(within, at.x, at.y) || axString(children[i], "AXRole") == "AXRadioGroup"
+      found = reaches ? takerAt(children[i], at, level + 1) : 0
+    }
+  }
+  for (const child of children) {
+    release(child)
+  }
+  return found
+}
+
+door function takerIn(pid: int, window: int, at: desktopDriver.DesktopPoint): int uses shell, clock fails system.Missing {
+  const holder = elementOfWindow(pid, window)
+  const taker = holder == 0 ? 0 : takerAt(holder, at)
+  release(holder)
+  return taker
+}
+
+door function tookClick(pid: int, window: int, at: desktopDriver.DesktopPoint): bool uses shell, clock fails system.Missing | MacFault {
+  const taker = takerIn(pid, window, at)
+  if (taker == 0) {
+    return false
+  }
+  const role = axString(taker, "AXRole") ?? ""
+  if (role == LIST_BUTTON) {
+    const shut = pressOf(taker) == null && shutList(pid, role)
+    release(taker)
+    if (shut) {
+      fail MacFault { note: SHUT_LIST }
+    }
+    return false
+  }
+  macLoan.readOut(pid)
+  const presses = PRESSED_ROLES.includes(role)
+  system.call(ax("AXUIElementSetMessagingTimeout"), "pf>i", [taker], [TREE_MESSAGING_TIMEOUT_S])
+  const action = presses ? pressOf(taker) : null
+  const took = action != null ? [0, AX_CANNOT_COMPLETE].includes(performed(taker, action)) : !presses && takeFocus(pid, taker)
+  release(taker)
+  return took
+}
+
+function shutList(pid: int, role: string): bool uses shell, clock fails system.Missing {
+  return role.startsWith(LIST_BUTTON) && frontmostPid() != pid && holdsLibrary(pid, POINTER_READER)
+}
+
+door function chosen(entry: int): bool uses shell, clock fails system.Missing {
+  const list = axAttribute(entry, "AXParent")
+  if (list == 0) {
+    return false
+  }
+  const key = cfString("AXSelectedChildren")
+  const out = system.memory(8)
+  system.setWord(out, 8, 0)
+  const takes = system.call(ax("AXUIElementIsAttributeSettable"), "ppp>i", [list, key, out]) == 0 && system.word(out, 1) != 0
+  system.setWord(out, 8, entry)
+  const entries = takes ? system.call(cf("CFArrayCreate"), "pppp>p", [0, out, 1, cf("kCFTypeArrayCallBacks")]) : 0
+  const set = entries != 0 && system.call(ax("AXUIElementSetAttributeValue"), "ppp>i", [list, key, entries]) == 0
+  release(entries)
+  system.release(out)
+  release(key)
+  release(list)
+  const end = clock.awake() + CHOSEN_MS
+  while (set && axString(entry, "AXSelected") != "true" && clock.awake() < end) {
+    clock.sleep(PRIME_POLL_MS)
+  }
+  return set && axString(entry, "AXSelected") == "true"
+}
+
+door function commandReady(pid: int, item: int): bool uses shell, clock fails system.Missing {
+  keyLent(pid)
+  const end = clock.awake() + nativeHost.READY_MS
+  while (axString(item, "AXEnabled") != "true" && clock.awake() < end) {
+    clock.sleep(PRIME_POLL_MS)
+  }
+  return axString(item, "AXEnabled") == "true"
+}
+
+door function press(pid: int, window: int, wanted: desktopDriver.DesktopTreeElement): desktopDriver.DesktopPoint | null uses shell, clock fails system.Missing | MacFault {
+  const found = uniqueElement(pid, wanted, clock.awake(), window)
+  let centre: desktopDriver.DesktopPoint | null = null
+  let status = 0
+  if (wanted.command == true && !commandReady(pid, found.selected)) {
+    release(found.window)
+    release(found.selected)
+    fail MacFault { note: nativeHost.DISABLED }
+  }
+  const action = pressOf(found.selected)
+  if (action == null && shutList(pid, wanted.role)) {
+    release(found.window)
+    release(found.selected)
+    fail MacFault { note: SHUT_LIST }
+  }
+  if (MENU_BUTTONS.includes(wanted.role) && holdsMenu(found.selected)) {
+    status = 0
+  } else if (action != null && (action != "" || PRESSED_ROLES.some(role => wanted.role.startsWith(role)))) {
+    status = performed(found.selected, action)
+  } else if (!wanted.role.startsWith("AXMenuItem") || !chosen(found.selected)) {
+    const frame = axFrame(found.selected)
+    centre = frame == null ? null : { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 }
+    status = frame == null ? AX_CANNOT_COMPLETE : 0
+  }
+  release(found.window)
+  release(found.selected)
+  if (status != 0) {
+    fail MacFault { note: NOT_PRESSED }
+  }
+  if (wanted.role == "AXMenuItem") {
+    keepMenuActed(clock.awake())
+  }
+  return centre
+}
+
+function overlap(a: desktopDriver.DesktopBounds, b: desktopDriver.DesktopBounds | null): desktopDriver.DesktopBounds | null {
+  if (b == null) {
+    return a
+  }
+  const left = max(a.x, b.x)
+  const top = max(a.y, b.y)
+  const right = min(a.x + a.width, b.x + b.width)
+  const bottom = min(a.y + a.height, b.y + b.height)
+  return right - left < SHOWN_SIDE || bottom - top < SHOWN_SIDE ? null : { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+door function shownPart(element: int): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
+  let part = axFrame(element)
+  let current = retain(element)
+  for (let step = 0; part != null && current != 0 && step < CLIP_CLIMB; step += 1) {
+    const parent = axAttribute(current, "AXParent")
+    release(current)
+    current = parent
+    const role = parent == 0 ? null : axString(parent, "AXRole")
+    if (role == "AXScrollArea" || WINDOW_ROLES.includes(role ?? "")) {
+      part = overlap(part, axFrame(parent))
+    }
+    if (WINDOW_ROLES.includes(role ?? "")) {
+      break
+    }
+  }
+  release(current)
+  return part
+}
+
+door function setReal(element: int, name: string, value: float): bool uses shell fails system.Missing {
+  const held = system.memory(8)
+  system.setReal(held, 8, value)
+  const number = system.call(cf("CFNumberCreate"), "ppp>p", [0, NUMBER_FLOAT64, held])
+  system.release(held)
+  const key = cfString(name)
+  const status = number == 0 ? AX_CANNOT_COMPLETE : system.call(ax("AXUIElementSetAttributeValue"), "ppp>i", [element, key, number])
+  release(key)
+  release(number)
+  return status == 0
+}
+
+function slidByBar(bar: int, element: int, frame: desktopDriver.DesktopBounds, view: desktopDriver.DesktopBounds): bool uses shell, clock fails system.Missing {
+  const from = axNumber(bar, "AXValue")
+  if (from == null) {
+    return false
+  }
+  const end = from < 0.5 ? 1.0 : 0.0
+  const there = setReal(bar, "AXValue", end) ? settledFrame(element, frame) : null
+  if (there == null || there.y == frame.y) {
+    setReal(bar, "AXValue", from)
+    return false
+  }
+  const middle = view.y + view.height / 2.0 - frame.height / 2.0
+  const value = min(1.0, max(0.0, from + (middle - frame.y) * (end - from) / (there.y - frame.y)))
+  return value == end || (setReal(bar, "AXValue", value) && settledFrame(element, there) != null)
+}
+
+door function slidIntoView(window: int, element: int, wanted: desktopDriver.DesktopTreeElement): int uses shell, clock fails system.Missing {
+  const frame = axFrame(element)
+  let inner = retain(element)
+  let area = axAttribute(element, "AXParent")
+  for (let climb = 0; area != 0 && climb < CLIP_CLIMB && axString(area, "AXRole") != "AXScrollArea"; climb += 1) {
+    const parent = axAttribute(area, "AXParent")
+    release(inner)
+    inner = area
+    area = parent
+  }
+  const view = area == 0 ? null : axFrame(area)
+  const whole = axFrame(inner)
+  const bar = area == 0 ? 0 : axAttribute(area, "AXVerticalScrollBar")
+  let reached = 0
+  if (frame != null && view != null && bar != 0 && (whole == null || whole.height <= view.height) && slidByBar(bar, element, frame, view)) {
+    reached = retain(element)
+  }
+  if (frame != null && view != null && whole != null && bar != 0 && whole.height > view.height) {
+    const value = (frame.y + frame.height / 2.0 - whole.y - view.height / 2.0) / (whole.height - view.height)
+    const now = setReal(bar, "AXValue", min(1.0, max(0.0, value))) ? settledFrame(inner, whole) : null
+    reached = now == null ? 0 : descended(window, { ...wanted, frame: { x: frame.x, y: frame.y + now.y - whole.y, width: frame.width, height: frame.height } })
+  }
+  release(bar)
+  release(inner)
+  release(area)
+  return reached
+}
+
+let below: Below | null = null
+
+door function broughtIn(element: int): bool uses shell, clock fails system.Missing {
+  const before = axFrame(element)
+  const action = cfString(SCROLL_ACTION)
+  const moved = system.call(ax("AXUIElementPerformAction"), "pp>i", [element, action]) == 0
+  if (moved) {
+    settledFrame(element, before)
+  }
+  release(action)
+  return moved
+}
+
+door function boxAbove(element: int): int uses shell fails system.Missing {
+  let current = axAttribute(element, "AXParent")
+  while (current != 0 && nativeHost.sizeless(axFrame(current))) {
+    const parent = axAttribute(current, "AXParent")
+    release(current)
+    current = parent
+  }
+  return current
+}
+
+door function heldPoint(pid: int, element: int): desktopPlatform.Pointed uses shell, clock fails system.Missing | MacFault {
+  const holder = boxAbove(element)
+  const scrolled = holder != 0 && shownPart(holder) == null && broughtIn(holder)
+  const part = holder == 0 ? null : shownPart(holder)
+  release(holder)
+  if (part == null) {
+    release(element)
+    fail MacFault { note: nativeHost.NOT_IN_VIEW }
+  }
+  keepBelow({ pid, element })
+  return { at: nativeHost.centreOf(part), scrolled, covered: true }
+}
+
+door function pointOf(pid: int, target: int, wanted: desktopDriver.DesktopTreeElement, whole: bool = true): desktopPlatform.Pointed uses shell, clock fails system.Missing | MacFault {
+  const started = clock.awake()
+  const found = uniqueElement(pid, wanted, started, target)
+  let selected = found.selected
+  let scrolled = nativeHost.takesText(wanted.role) && nativeHost.sizeless(axFrame(selected)) && broughtIn(selected)
+  if (nativeHost.takesText(wanted.role) && nativeHost.sizeless(axFrame(selected))) {
+    release(found.window)
+    return heldPoint(pid, selected)
+  }
+  let part = shownPart(selected)
+  const view = axFrame(found.window)
+  const cut = whole && part != null && view != null && desktopCover.barely(part, axFrame(selected), view)
+  if ((part == null || cut) && actionsOf(selected).includes(SCROLL_ACTION)) {
+    scrolled = broughtIn(selected) || scrolled
+    part = shownPart(selected)
+  }
+  if (part == null && cut) {
+    release(selected)
+    release(found.window)
+    return { ...pointOf(pid, target, wanted, false), scrolled: true }
+  }
+  if (part == null) {
+    const slid = slidIntoView(found.window, selected, wanted)
+    if (slid != 0) {
+      release(selected)
+      selected = slid
+      scrolled = true
+    }
+    part = shownPart(selected)
+  }
+  if (part == null) {
+    scrolled = wheelIntoView(pid, found.window, selected, started).scrolled || scrolled
+    part = shownPart(selected)
+  }
+  if (part == null) {
+    const redrawn = scrolled && axFrame(selected) == null
+    if (!redrawn && nativeHost.takesText(wanted.role)) {
+      release(found.window)
+      return heldPoint(pid, selected)
+    }
+    release(selected)
+    release(found.window)
+    fail MacFault { note: redrawn ? nativeHost.ELEMENT_NOT_UNIQUE : nativeHost.NOT_IN_VIEW }
+  }
+  let layer = view == null ? null : layerOver(pid, selected, nativeHost.centreOf(part), view, scrolled ? desktopCover.MOVED_TURNS : 1)
+  const room = view == null || layer == null ? null : desktopCover.besides(layer, view)
+  if (view != null && room != null && wheelIntoView(pid, found.window, selected, clock.awake(), room).scrolled) {
+    scrolled = true
+    part = shownPart(selected) ?? part
+    layer = layerOver(pid, selected, nativeHost.centreOf(part), view, desktopCover.MOVED_TURNS)
+  }
+  release(found.window)
+  keepBelow(layer != null ? { pid, element: selected } : null)
+  if (layer == null) {
+    release(selected)
+  }
+  return { at: nativeHost.centreOf(part), scrolled, covered: layer != null }
+}
+
+door function framesUp(element: int): Around uses shell fails system.Missing {
+  let frames: desktopDriver.DesktopBounds[] = []
+  let current = retain(element)
+  while (current != 0 && frames.length < PAGE_CLIMB) {
+    const frame = axFrame(current)
+    if (frame != null) {
+      frames.push(frame)
+    }
+    const page = axString(current, "AXRole") == WEB_PAGE
+    const parent = page ? 0 : axAttribute(current, "AXParent")
+    release(current)
+    if (page) {
+      return { frames, page }
+    }
+    current = parent
+  }
+  release(current)
+  return { frames, page: false }
+}
+
+door function layerOver(pid: int, element: int, at: desktopDriver.DesktopPoint, view: desktopDriver.DesktopBounds, turns: int): desktopDriver.DesktopBounds | null uses shell, clock fails system.Missing {
+  const own = framesUp(element)
+  if (!own.page) {
+    return null
+  }
+  release(hitAt(pid, at))
+  let layer: desktopDriver.DesktopBounds | null = null
+  for (let turn = 0; turn < turns; turn += 1) {
+    clock.sleep(desktopCover.HIT_REST_MS)
+    const hit = hitAt(pid, at)
+    layer = hit == 0 ? null : desktopCover.layerOver(own.frames, framesUp(hit).frames, view)
+    release(hit)
+  }
+  return layer
+}
+
+door function belowNow(): Below | null {
+  return below
+}
+
+door function keepBelow(next: Below | null) uses shell fails system.Missing {
+  release(below?.element ?? 0)
+  below = next
+}
+
+door function pressTaken(element: int): bool uses shell fails system.Missing {
+  let current = retain(element)
+  let taken = false
+  for (let step = 0; current != 0 && !taken && step < HOLDER_CLIMB; step += 1) {
+    taken = actionsOf(current).includes("AXPress") && performed(current, "AXPress") == 0
+    const parent = taken || axString(current, "AXRole") == WEB_PAGE ? 0 : axAttribute(current, "AXParent")
+    release(current)
+    current = parent
+  }
+  release(current)
+  return taken
+}
+
+door function reach(role: string): bool uses shell, clock fails system.Missing {
+  const known = belowNow()
+  if (known == null) {
+    return false
+  }
+  return nativeHost.takesText(role) ? takeFocus(known.pid, known.element) : pressTaken(known.element)
+}
+
+door function drawnElsewhere(pid: int, element: int, at: desktopDriver.DesktopPoint): Above | null uses shell fails system.Missing {
+  const own = axWindowNumber(element) ?? 0
+  const count = own == 0 ? 0 : valueCount(element, "AXChildren")
+  if (count == 0 || count > DRAWN_CHILDREN) {
+    return null
+  }
+  let found: Above | null = null
+  for (const child of childrenRead(element).list) {
+    const frame = found == null ? axFrame(child) : null
+    const number = holds(frame, at.x, at.y) ? axWindowNumber(child) ?? 0 : own
+    const theirs = number == own ? 0 : number == 0 ? holderOf(child) : processOf(number)
+    if (frame != null && theirs != 0 && theirs != pid) {
+      found = number == 0 ? windowLike(theirs, own) : { window: number, bounds: placeOf(number) ?? frame }
+    }
+    release(child)
+  }
+  return found == null ? null : ownPart(pid, found.bounds, at) ?? found
+}
+
+door function windowLike(pid: int, window: int): Above | null uses shell fails system.Missing {
+  const bounds = placeOf(window)
+  const twin = bounds == null ? null : listed(true).find(each => each.pid == pid && each.layer == 0 && each.bounds == bounds)
+  return twin == null ? null : { window: twin.window, bounds: twin.bounds }
+}
+
+door function placeOf(window: int): desktopDriver.DesktopBounds | null uses shell {
+  const out = system.memory(32)
+  const status = system.call(sky("SLSGetWindowBounds"), "ppp>i", [system.call(sky("SLSMainConnectionID"), ">u", []), window, out]) catch { -1 }
+  const bounds: desktopDriver.DesktopBounds = { x: system.real(out, 8), y: system.real(out + 8, 8), width: system.real(out + 16, 8), height: system.real(out + 24, 8) }
+  system.release(out)
+  return status == 0 && bounds.width > 0.0 ? bounds : null
+}
+
+door function ownPart(pid: int, panel: desktopDriver.DesktopBounds, at: desktopDriver.DesktopPoint): Above | null uses shell fails system.Missing {
+  const element = hitAt(pid, at)
+  const own = element != 0 && (axWindowNumber(element) ?? 0) == 0 && holderOf(element) == pid
+  release(element)
+  const part = own ? listed(true).find(each => each.pid == pid && each.layer == 0 && each.bounds.height < panel.height && holds(panel, each.bounds.x, each.bounds.y) && holds(each.bounds, at.x, at.y)) : null
+  return part == null ? null : { window: part.window, bounds: part.bounds }
+}
+
+door function hostedAt(pid: int, target: int, at: desktopDriver.DesktopPoint): Above | null uses shell fails system.Missing {
+  const element = hitAt(pid, at)
+  const found = element != 0 && isWindow(element, target) ? drawnElsewhere(pid, element, at) : null
+  release(element)
+  return found
+}
+
+door function attachedAt(pid: int, target: int, at: desktopDriver.DesktopPoint): Above | null uses shell, clock fails system.Missing {
+  let holder = elementOfWindow(pid, target)
+  let found: Above | null = holder == 0 ? null : drawnElsewhere(pid, holder, at) ?? hostedAt(pid, target, at)
+  for (let depth = 0; holder != 0 && depth < ATTACHED_DEPTH; depth += 1) {
+    let inner = 0
+    for (const child of childrenRead(holder).list) {
+      if (inner == 0 && ATTACHED_ROLES.includes(axString(child, "AXRole") ?? "") && holds(axFrame(child), at.x, at.y)) {
+        inner = child
+      } else {
+        release(child)
+      }
+    }
+    release(holder)
+    holder = inner
+    const number = inner == 0 ? 0 : axWindowNumber(inner) ?? 0
+    const frame = number == 0 || number == target ? null : axFrame(inner)
+    if (frame == null) {
+      continue
+    }
+    found = drawnElsewhere(pid, inner, at) ?? { window: number, bounds: frame }
+  }
+  release(holder)
+  return found ?? floatingAt(pid, target, at)
+}
+
+door function tagsOf(window: int): int | null uses shell {
+  const out = system.memory(8)
+  system.setWord(out, 8, 0)
+  const status = system.call(sky("SLSGetWindowTags"), "pppp>i", [system.call(sky("SLSMainConnectionID"), ">u", []), window, out, WINDOW_TAG_BITS]) catch { -1 }
+  const tags = system.word(out, 8)
+  system.release(out)
+  return status == 0 ? tags : null
+}
+
+function letsThrough(window: int): bool uses shell {
+  const tags = tagsOf(window)
+  return tags == null || (tags & EVENTS_PASS) != 0
+}
+
+door function floats(pid: int, window: int): bool uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const windows = app == 0 ? 0 : axAttribute(app, "AXWindows")
+  release(app)
+  const list = windows == 0 ? [] : retainedChildren(windows).list
+  const own = list.some(each => isWindow(each, window))
+  for (const each of list) {
+    release(each)
+  }
+  release(windows)
+  return list.length > 0 && !own
+}
+
+door function floatingAt(pid: int, target: int, at: desktopDriver.DesktopPoint): Above | null uses shell fails system.Missing {
+  for (const each of listed()) {
+    if (each.window == target) {
+      return null
+    }
+    if (each.pid == pid && each.layer == 0 && holds(each.bounds, at.x, at.y) && !letsThrough(each.window) && floats(pid, each.window)) {
+      return { window: each.window, bounds: each.bounds }
+    }
+  }
+  return null
+}
+
+door function listed(hidden: bool = false): Listed[] uses shell fails system.Missing {
+  let found: Listed[] = []
+  const list = system.call(cg("CGWindowListCopyWindowInfo"), "pp>p", [(hidden ? 0 : WINDOW_LIST_OPTION_ON_SCREEN_ONLY) | WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS, 0])
+  if (list == 0) {
+    return found
+  }
+  const count = system.call(cf("CFArrayGetCount"), "p>p", [list])
+  for (let i = 0; i < count; i += 1) {
+    const dict = system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [list, i])
+    const bounds = dict == 0 ? null : rectFromDictionary(dictionaryValue(dict, "kCGWindowBounds"))
+    const window = dict == 0 ? 0 : numberInt(dictionaryValue(dict, "kCGWindowNumber")) ?? 0
+    if (bounds == null || window == 0) {
+      continue
+    }
+    found.push({ window, bounds, pid: numberInt(dictionaryValue(dict, "kCGWindowOwnerPID")) ?? 0, layer: numberInt(dictionaryValue(dict, "kCGWindowLayer")) ?? 0, alpha: numberFloat(dictionaryValue(dict, "kCGWindowAlpha")) ?? 1.0 })
+  }
+  release(list)
+  return found
+}
+
+function menusOf(pid: int): Listed[] uses shell fails system.Missing {
+  return listed().filter(each => each.pid == pid && each.layer == MENU_LAYER)
+}
+
+function carries(pid: int, waitMs: int): bool uses shell {
+  try {
+    if (waitMs > 0) {
+      answered(pid, (0.0 + waitMs) / 1000.0)
+    }
+    return listed().some(each => each.pid == pid && each.layer == DRAG_LAYER)
+  } catch (e: system.Missing) {
+    return false
+  }
+}
+
+door function windowAt(at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  const point = system.memory(16)
+  system.setReal(point, 8, at.x)
+  system.setReal(point + 8, 8, at.y)
+  const inside = system.memory(16)
+  const found = system.memory(8)
+  const status = system.call(sky("SLSFindWindowAndOwner"), "pppppppp>i", [system.call(sky("SLSMainConnectionID"), ">u", []), 0, 1, 0, point, inside, found, found + 4])
+  const window = system.word(found, 4)
+  system.release(point)
+  system.release(inside)
+  system.release(found)
+  return status == 0 ? window : 0
+}
+
+door function under(at: desktopDriver.DesktopPoint): nativeHost.HostApp | null uses shell fails system.Missing | MacFault {
+  const window = windowAt(at)
+  if (window == 0) {
+    return null
+  }
+  const owner = windowOwner(window)
+  if (owner.pid == 0) {
+    return null
+  }
+  const title = owner.title ?? null
+  const focus = trusted() ? elementUnder(owner.pid, at) : null
+  const pool = poolPush()
+  const runningClass = classNamed("NSRunningApplication")
+  const app = runningClass == 0 ? 0 : system.call(objc("objc_msgSend"), "ppp>p", [runningClass, selector("runningApplicationWithProcessIdentifier:"), owner.pid])
+  if (app == 0) {
+    poolPop(pool)
+    return { identity: "", name: null, pid: owner.pid, title, bounds: owner.bounds, windowId: `${window}`, tty: null, bundlePath: null, system: true, focus }
+  }
+  const facts = appFacts(app)
+  poolPop(pool)
+  return { identity: facts.identity, name: facts.name == "" ? null : facts.name, pid: owner.pid, title, bounds: owner.bounds, windowId: `${window}`, tty: null, bundlePath: facts.bundlePath == "" ? null : facts.bundlePath, system: facts.policy != ACTIVATION_POLICY_REGULAR && facts.bundlePath.startsWith(SYSTEM_BUNDLES), focus }
+}
+
+door function hitAt(pid: int, at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  if (app == 0) {
+    return 0
+  }
+  const out = system.memory(8)
+  const status = system.call(ax("AXUIElementCopyElementAtPosition"), "pffp>i", [app, out], [at.x, at.y])
+  const element = status == 0 ? system.word(out, 8) : 0
+  system.release(out)
+  release(app)
+  return element
+}
+
+door function elementUnder(pid: int, at: desktopDriver.DesktopPoint): desktopDriver.DesktopFocus | null uses shell fails system.Missing {
+  const element = hitAt(pid, at)
+  if (element == 0) {
+    return null
+  }
+  const made = treeElement(element, 0, 0)
+  release(element)
+  return { role: made.role, title: made.title ?? made.value }
+}
+
+door function raise(element: int) uses shell fails system.Missing {
+  const action = cfString("AXRaise")
+  system.call(ax("AXUIElementPerformAction"), "pp>i", [element, action])
+  release(action)
+}
+
+door function windowOwner(window: int): desktopPlatform.Owned uses shell fails system.Missing {
+  const list = system.call(cg("CGWindowListCopyWindowInfo"), "pp>p", [WINDOW_LIST_INCLUDE_WINDOW, window])
+  let found: desktopPlatform.Owned = { pid: 0, bounds: null }
+  if (list == 0) {
+    return found
+  }
+  const count = system.call(cf("CFArrayGetCount"), "p>p", [list])
+  for (let i = 0; i < count; i += 1) {
+    const dict = system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [list, i])
+    if (dict != 0 && numberInt(dictionaryValue(dict, "kCGWindowNumber")) == window) {
+      const name = dictionaryValue(dict, "kCGWindowName")
+      found = { pid: numberInt(dictionaryValue(dict, "kCGWindowOwnerPID")) ?? 0, bounds: rectFromDictionary(dictionaryValue(dict, "kCGWindowBounds")), title: name == 0 ? null : textOfString(name) }
+    }
+  }
+  release(list)
+  return found
+}
+
+door function keyWindow(pid: int, silent: bool = false): int uses shell fails system.Missing {
+  const app = trusted() && !silent ? applicationElement(pid, TREE_MESSAGING_TIMEOUT_S) : 0
+  let number = 0
+  let helper = 0
+  for (const name of ["AXFocusedWindow", "AXMainWindow"]) {
+    if (app != 0 && number == 0) {
+      const element = axAttribute(app, name)
+      number = element == 0 || axString(element, "AXRole") == "AXSheet" ? 0 : drawnNumber(element) ?? 0
+      if (number != 0 && helper == 0 && axString(element, "AXSubrole") == "AXUnknown" && axString(element, "AXTitle") == null) {
+        helper = number
+        number = 0
+      }
+      release(element)
+    }
+  }
+  release(app)
+  if (number != 0 || helper != 0) {
+    return number != 0 ? number : helper
+  }
+  const list = system.call(cg("CGWindowListCopyWindowInfo"), "pp>p", [WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS, 0])
+  if (list == 0) {
+    return 0
+  }
+  const count = system.call(cf("CFArrayGetCount"), "p>p", [list])
+  for (let i = 0; number == 0 && i < count; i += 1) {
+    const dict = system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [list, i])
+    if (dict == 0 || numberInt(dictionaryValue(dict, "kCGWindowOwnerPID")) != pid || (numberInt(dictionaryValue(dict, "kCGWindowLayer")) ?? 0) != 0) {
+      continue
+    }
+    const bounds = rectFromDictionary(dictionaryValue(dict, "kCGWindowBounds"))
+    const name = dictionaryValue(dict, "kCGWindowName")
+    if (bounds == null || !(bounds.width >= KEY_WINDOW_SIDE) || !(bounds.height >= KEY_WINDOW_SIDE) || name == 0 || textOfString(name) == "") {
+      continue
+    }
+    number = numberInt(dictionaryValue(dict, "kCGWindowNumber")) ?? 0
+  }
+  release(list)
+  return number
+}
+let named = { pid: 0, window: 0 }
+
+door function namedWindow(pid: int): int uses shell fails system.Missing {
+  return named.pid == pid && windowOwner(named.window).pid == pid ? named.window : 0
+}
+
+door function keepNamed(pid: int, window: int) {
+  named = { pid, window }
+}
+
+door function windowApplication(pid: int, asked: int): nativeHost.HostApp uses files, shell, clock fails system.Missing | MacFault {
+  const silent = trusted() && answered(pid) == AX_CANNOT_COMPLETE
+  const known = silent && asked <= 0 ? namedWindow(pid) : 0
+  const window = asked > 0 ? asked : known > 0 ? known : keyWindow(pid, silent)
+  const owner = windowOwner(window)
+  if (window == 0 || owner.pid != pid) {
+    fail MacFault { note: nativeHost.WINDOW_GONE }
+  }
+  const pool = poolPush()
+  const runningClass = classNamed("NSRunningApplication")
+  const app = runningClass == 0 ? 0 : system.call(objc("objc_msgSend"), "ppp>p", [runningClass, selector("runningApplicationWithProcessIdentifier:"), pid])
+  if (app == 0) {
+    poolPop(pool)
+    fail MacFault { note: "the application is no longer running" }
+  }
+  const facts = appFacts(app)
+  poolPop(pool)
+  let made: nativeHost.HostApp = { identity: facts.identity, name: facts.name == "" ? null : facts.name, pid, title: null, bounds: owner.bounds, windowId: `${window}`, tty: null, bundlePath: facts.bundlePath == "" ? null : facts.bundlePath, system: facts.policy != ACTIVATION_POLICY_REGULAR && facts.bundlePath.startsWith(SYSTEM_BUNDLES) }
+  if (!trusted()) {
+    return made
+  }
+  if (silent) {
+    made.title = owner.title
+    made.opened = asked <= 0 && cameUp(pid, window)
+    return made
+  }
+  const element = elementOfWindow(pid, window)
+  if (element != 0) {
+    keepNamed(pid, window)
+    made.title = axString(element, "AXTitle")
+    made.tab = tabOf(element, `${pid}:${window}`)
+    made.owner = ownerOf(element)
+    made.opened = asked <= 0 && cameUp(pid, window)
+    made.flashed = asked <= 0 ? flashedNow(pid) : null
+    if (webEngine.bundleWebEngine(facts.bundlePath) == true || macSight.holdsPage(window)) {
+      made.seen = macSight.show(pid, window, element)
+      made.bounds = windowOwner(window).bounds
+    }
+    release(element)
+  }
+  const root = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  if (root != 0) {
+    made.focus = focusOf(root)
+    release(root)
+  }
+  return made
+}
+
+door function ownWindows(pid: int): int[] uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const windows = app == 0 ? 0 : axAttribute(app, "AXWindows")
+  release(app)
+  let numbers: int[] = []
+  if (windows == 0) {
+    return numbers
+  }
+  for (const candidate of retainedChildren(windows).list) {
+    numbers.push(axWindowNumber(candidate) ?? 0)
+    release(candidate)
+  }
+  release(windows)
+  return numbers
+}
+
+function spread(window: int, bounds: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds uses shell fails system.Missing {
+  let room = bounds
+  for (const each of standingOver(window, bounds).filter(each => each.layer == 0 && each.alpha > 0.0)) {
+    const left = min(room.x, each.bounds.x)
+    const top = min(room.y, each.bounds.y)
+    room = { x: left, y: top, width: max(room.x + room.width, each.bounds.x + each.bounds.width) - left, height: max(room.y + room.height, each.bounds.y + each.bounds.height) - top }
+  }
+  return room
+}
+
+door function standingOver(window: int, bounds: desktopDriver.DesktopBounds): Listed[] uses shell fails system.Missing {
+  const list = listed()
+  const at = list.findIndex(each => each.window == window)
+  if (at < 0) {
+    return []
+  }
+  const pid = list[at].pid
+  const over = list.slice(0, at).filter(each => each.pid == pid && overlap(bounds, each.bounds) != null)
+  if (over.length == 0) {
+    return over
+  }
+  const own = ownWindows(pid)
+  return over.filter(each => !own.includes(each.window))
+}
+
+door function windowImage(window: int, bounds: desktopDriver.DesktopBounds, resolution: int): int uses shell fails system.Missing {
+  const options = WINDOW_IMAGE_BOUNDS_IGNORE_FRAMING | resolution
+  const over = standingOver(window, bounds)
+  if (over.length == 0) {
+    const nowhere: float = 1.0 / 0.0
+    return macCamera.picture(cg("CGWindowListCreateImage"), "4ppp>p", [WINDOW_LIST_OPTION_INCLUDING_WINDOW, window, options], [nowhere, nowhere, 0.0, 0.0])
+  }
+  const held = system.memory(8 * (over.length + 1))
+  for (let i = 0; i < over.length; i += 1) {
+    system.setWord(held + 8 * i, 8, over[i].window)
+  }
+  system.setWord(held + 8 * over.length, 8, window)
+  const array = system.call(cf("CFArrayCreate"), "pppp>p", [0, held, over.length + 1, 0])
+  system.release(held)
+  const image = array == 0 ? 0 : macCamera.picture(cg("CGWindowListCreateImageFromArray"), "4pp>p", [array, options], [bounds.x, bounds.y, bounds.width, bounds.height])
+  release(array)
+  return image
+}
+
+door function drawn(image: int, width: int, height: int): string uses shell fails system.Missing {
+  const device = system.call(cg("CGColorSpaceCreateDeviceRGB"), ">p", [])
+  const own = system.call(cg("CGImageGetColorSpace"), "p>p", [image])
+  const data = system.memory(width * height * 4)
+  let context = own != 0 && system.call(cg("CGColorSpaceGetModel"), "p>i", [own]) == COLOR_MODEL_RGB ? system.call(cg("CGBitmapContextCreate"), "ppppppp>p", [data, width, height, 8, width * 4, own, ALPHA_NONE_SKIP_LAST]) : 0
+  if (context == 0) {
+    context = system.call(cg("CGBitmapContextCreate"), "ppppppp>p", [data, width, height, 8, width * 4, device, ALPHA_NONE_SKIP_LAST])
+  }
+  let bytes = ""
+  if (context != 0) {
+    system.call(cg("CGContextSetInterpolationQuality"), "pp>v", [context, INTERPOLATION_HIGH])
+    system.call(cg("CGContextDrawImage"), "p4p>v", [context, image], [0.0, 0.0, 0.0 + width, 0.0 + height])
+    bytes = system.read(data, width * height * 4)
+    system.call(cg("CGContextRelease"), "p>v", [context])
+  }
+  system.call(cg("CGColorSpaceRelease"), "p>v", [device])
+  system.release(data)
+  return bytes
+}
+
+door function captureWindow(window: int, bounds: desktopDriver.DesktopBounds, part: desktopDriver.DesktopBounds | null, width: int, height: int): png.Pixels32 uses shell fails system.Missing | MacFault {
+  const whole = windowImage(window, bounds, WINDOW_IMAGE_BEST_RESOLUTION)
+  if (whole == 0) {
+    fail MacFault { note: "the window has no picture" }
+  }
+  const wide: float = system.call(cg("CGImageGetWidth"), "p>p", [whole])
+  const scale = bounds.width > 0.0 ? wide / bounds.width : 1.0
+  let image = whole
+  if (part != null) {
+    image = system.call(cg("CGImageCreateWithImageInRect"), "p4>p", [whole], [(part.x - bounds.x) * scale, (part.y - bounds.y) * scale, part.width * scale, part.height * scale])
+    system.call(cg("CGImageRelease"), "p>v", [whole])
+    if (image == 0) {
+      fail MacFault { note: "the part is outside the window" }
+    }
+  }
+  if (width <= 0 || height <= 0) {
+    return imageOf(image)
+  }
+  const bytes = drawn(image, width, height)
+  const done = part == null ? keepSentImage(image) : image
+  if (done != 0) {
+    system.call(cg("CGImageRelease"), "p>v", [done])
+  }
+  if (bytes == "") {
+    fail MacFault { note: "the window picture could not be drawn" }
+  }
+  return { width, height, bytes, stride: width * 4, red: 0, green: 1, blue: 2 }
+}
+
+door function keepSentImage(next: int): int {
+  const last = sentImage
+  sentImage = next
+  return last
+}
+
+door function plane(window: int, bounds: desktopDriver.DesktopBounds, of: desktopSpot.PlaneOf): desktopSpot.Gray | null uses shell fails system.Missing | MacFault {
+  const width = max(1, Math.round(bounds.width))
+  const height = max(1, Math.round(bounds.height))
+  const image = of == "sent" ? keepSentImage(0) : windowImage(window, bounds, of == "now" ? WINDOW_IMAGE_NOMINAL_RESOLUTION : WINDOW_IMAGE_BEST_RESOLUTION)
+  if (image == 0) {
+    fail MacFault { note: "the window has no picture" }
+  }
+  const wide = system.call(cg("CGImageGetWidth"), "p>p", [image])
+  const own = of == "now" && wide == width && system.call(cg("CGImageGetHeight"), "p>p", [image]) == height && system.call(cg("CGImageGetBitsPerPixel"), "p>p", [image]) == 32 && (system.call(cg("CGImageGetBitmapInfo"), "p>u", [image]) & BYTE_ORDER_MASK) == BYTE_ORDER_32_LITTLE
+  const bytes = own ? ownGreen(image, width, height) : of == "between" && wide < width * 2 ? "" : drawnGreen(image, width, height, of == "between" ? 0.5 : 0.0)
+  system.call(cg("CGImageRelease"), "p>v", [image])
+  return bytes == "" ? null : { width, height, bytes }
+}
+
+door function ownGreen(image: int, width: int, height: int): string uses shell fails system.Missing {
+  const data = system.call(cg("CGDataProviderCopyData"), "p>p", [system.call(cg("CGImageGetDataProvider"), "p>p", [image])])
+  const bytes = data == 0 ? "" : greenOf(system.call(cf("CFDataGetBytePtr"), "p>p", [data]), width, height, system.call(cg("CGImageGetBytesPerRow"), "p>p", [image]))
+  release(data)
+  return bytes
+}
+
+door function drawnGreen(image: int, width: int, height: int, lower: float): string uses shell fails system.Missing {
+  const space = system.call(cg("CGColorSpaceCreateDeviceRGB"), ">p", [])
+  const data = system.memory(width * height * 4)
+  const context = system.call(cg("CGBitmapContextCreate"), "ppppppp>p", [data, width, height, 8, width * 4, system.call(cg("CGImageGetColorSpace"), "p>p", [image]), ALPHA_NONE_SKIP_LAST])
+  const on = context != 0 ? context : system.call(cg("CGBitmapContextCreate"), "ppppppp>p", [data, width, height, 8, width * 4, space, ALPHA_NONE_SKIP_LAST])
+  let bytes = ""
+  if (on != 0) {
+    system.call(cg("CGContextSetInterpolationQuality"), "pp>v", [on, INTERPOLATION_LOW])
+    system.call(cg("CGContextDrawImage"), "p4p>v", [on, image], [0.0, lower, 0.0 + width, 0.0 + height])
+    bytes = greenOf(data, width, height, width * 4)
+    system.call(cg("CGContextRelease"), "p>v", [on])
+  }
+  system.call(cg("CGColorSpaceRelease"), "p>v", [space])
+  system.release(data)
+  return bytes
+}
+
+door function greenOf(pixels: int, width: int, height: int, stride: int): string uses shell fails system.Missing {
+  const out = system.memory(width * height)
+  const buffers = system.memory(64)
+  const words = [pixels, height, width, stride, out, height, width, width]
+  for (let i = 0; i < words.length; i += 1) {
+    system.setWord(buffers + i * 8, 8, words[i])
+  }
+  const taken = system.call(symbol(ACCELERATE, "vImageExtractChannel_ARGB8888"), "pppp>p", [buffers, buffers + 32, GREEN, 0]) == 0
+  const bytes = taken ? system.read(out, width * height) : ""
+  system.release(buffers)
+  system.release(out)
+  return bytes
+}
+
+door function pooled(): int uses shell {
+  return poolPush() catch (e: system.Missing) {
+    return 0
+  }
+}
+
+door function drained(pool: int) uses shell {
+  if (pool == 0) {
+    return
+  }
+  poolPop(pool) catch (e: system.Missing) {
+    return
+  }
+}
+
+function guarded<T>(run: () => T uses files, shell, network, clock fails system.Missing | MacFault): T uses files, shell, network, clock fails desktopPlatform.Fault {
+  const pool = pooled()
+  try {
+    return run()
+  } catch (e: MacFault) {
+    fail desktopPlatform.Fault { note: e.note }
+  } catch (e: system.Missing) {
+    fail desktopPlatform.Fault { note: `${nativeHost.MISSING_CALL}: ${e}` }
+  } finally {
+    drained(pool)
+  }
+}
+
+function done(run: () => void uses files, shell, clock fails system.Missing | MacFault) uses files, shell, clock fails desktopPlatform.Fault {
+  const pool = pooled()
+  try {
+    run()
+  } catch (e: MacFault) {
+    fail desktopPlatform.Fault { note: e.note }
+  } catch (e: system.Missing) {
+    fail desktopPlatform.Fault { note: `${nativeHost.MISSING_CALL}: ${e}` }
+  } finally {
+    drained(pool)
+  }
+}
+
+function permissionsRead(request: bool): desktopDriver.DesktopPermissions uses shell {
+  const read = permissions(request) catch (e: system.Missing) {
+    return { session: "unknown", screenCapture: "unknown", input: "unknown", reason: `${nativeHost.MISSING_CALL}: ${e}` }
+  }
+  return read
+}
+
+function gateReady(gate: nativeHost.Gate): bool uses shell {
+  if (gate == "capture") {
+    return false
+  }
+  return gateAllowed(gate) catch (e: system.Missing) {
+    return false
+  }
+}
+
+function builds(tree: nativeHost.HostTree): bool {
+  return tree.elements.some(element => {
+    const frame = element.frame
+    return element.title != null && frame != null && frame.x == 0.0 && frame.y == 0.0 && frame.width == 0.0 && frame.height == 0.0
+  })
+}
+
+function builtTree(read: () => nativeHost.HostTree uses shell, clock fails system.Missing): nativeHost.HostTree uses shell, clock fails system.Missing {
+  const end = clock.awake() + BUILT_MS
+  let tree = read()
+  while (builds(tree) && clock.awake() < end) {
+    clock.sleep(BUILT_POLL_MS)
+    tree = read()
+  }
+  return tree
+}
+
+function treeRead(ask: nativeHost.HostAsk): nativeHost.HostTree uses shell, clock {
+  const pool = pooled()
+  const window = ask.sight == true && !ask.observation ? ask.window ?? 0 : 0
+  const read = (): nativeHost.HostTree => ask.scope == "menus" ? menuTree(ask.pid, ask.count, ask.names ?? []) : ask.observation ? accessibilityObservation(ask.pid) : accessibilityTree(ask.pid, ask.depth, ask.count, ask.scope, ask.web, ask.window ?? 0, ask.element, ask.rows == "view", ask.sight == true)
+  try {
+    const page = window > 0 ? macSight.wake(window) : "drawn"
+    const tree = !ask.observation && isNewGecko(ask.pid) ? builtTree(read) : read()
+    return page == "unknown" && macSight.wake(window) == "asked" ? read() : tree
+  } catch (e: system.Missing) {
+    return nativeHost.refusedTree(`${nativeHost.MISSING_CALL}: ${e}`)
+  } finally {
+    drained(pool)
+  }
+}
+
+cache(64) let geckos: Map<int, bool> = new Map()
+cache(64) let askedNames: Map<int, bool> = new Map()
+
+door function namesAsked(pid: int): bool {
+  return askedNames.has(pid)
+}
+
+door function keepAsked(pid: int) {
+  askedNames.set(pid, true)
+}
+
+door function heldGecko(pid: int): bool | null {
+  return geckos.get(pid)
+}
+
+door function keepGecko(pid: int, gecko: bool) {
+  geckos.set(pid, gecko)
+}
+
+function isGecko(pid: int): bool uses shell fails system.Missing {
+  const known = heldGecko(pid)
+  if (known != null) {
+    return known
+  }
+  const gecko = holdsLibrary(pid, GECKO_LIBRARY)
+  keepGecko(pid, gecko)
+  return gecko
+}
+
+function isNewGecko(pid: int): bool uses shell fails system.Missing {
+  return heldGecko(pid) == null && isGecko(pid)
+}
+
+door function holdsLibrary(pid: int, name: string): bool uses shell fails system.Missing {
+  const info = system.memory(MAPPED_BYTES)
+  let at = 0
+  let held = false
+  while (!held && system.call(symbol(LIB_SYSTEM, "proc_pidinfo"), "ppppp>i", [pid, PROC_MAPPED_FILES, at, info, MAPPED_BYTES]) == MAPPED_BYTES) {
+    held = system.text(info + MAPPED_PATH).endsWith(name)
+    at = system.word(info + MAPPED_ADDRESS, 8) + system.word(info + MAPPED_LENGTH, 8)
+  }
+  system.release(info)
+  return held
+}
+
+door function heardKeys(pid: int): bool uses shell fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const focused = app == 0 ? 0 : axAttribute(app, "AXFocusedUIElement")
+  release(focused)
+  release(app)
+  return focused != 0
+}
+
+door function takesKeys(pid: int, window: int) uses shell, clock fails system.Missing {
+  if (!holdsLibrary(pid, FRONT_KEYS) || heardKeys(pid)) {
+    return
+  }
+  keyFirst(pid, window)
+  const end = clock.awake() + PRIME_WAIT_MS
+  while (!heardKeys(pid) && clock.awake() < end) {
+    clock.sleep(PRIME_POLL_MS)
+  }
+}
+
+function sharesPlace(pid: int, window: int, places: desktopDriver.DesktopPoint[]): bool uses shell fails system.Missing {
+  const others = listed().filter(each => each.pid == pid && each.layer == 0 && each.window != window)
+  return places.some(place => others.some(each => holds(each.bounds, place.x, place.y)))
+}
+
+door function takesClick(ask: nativeHost.HostAsk, window: int, held: desktopDriver.DesktopModifier[], at: desktopDriver.DesktopPoint): bool uses shell, clock fails system.Missing {
+  if (ask.method != "click" || ask.button != "left" || ask.clicks != 1 || held.length > 0) {
+    return false
+  }
+  const taker = takerIn(ask.pid, window, at)
+  release(taker)
+  return taker != 0
+}
+
+door function struck(pid: int, window: int, bounds: desktopDriver.DesktopBounds): Struck uses shell, clock fails system.Missing {
+  const element = elementOfWindow(pid, window)
+  const hit = element == 0 ? window : axWindowNumber(element) ?? window
+  const frame = hit == window ? bounds : axFrame(element) ?? bounds
+  release(element)
+  return { hit, x: frame.x, y: frame.y }
+}
+
+door function showsPages(pid: int, window: int): bool uses files, shell, clock fails system.Missing | MacFault {
+  return macSight.holdsPage(window) || webEngine.bundleWebEngine(windowApplication(pid, window).bundlePath ?? "") == true
+}
+
+door function aimWindow(ask: nativeHost.HostAsk, bounds: desktopDriver.DesktopBounds, held: desktopDriver.DesktopModifier[], at: desktopDriver.DesktopPoint): bool uses files, shell, clock fails system.Missing | MacFault {
+  const method = ask.method
+  const pid = ask.pid
+  const window = ask.window ?? 0
+  if (!processRoad() || method == "mouseMove") {
+    return false
+  }
+  const brief = frontmostPid() != pid && holdsLibrary(pid, FRONT_KEYS)
+  if (brief && nativeHost.KEY_METHODS.includes(method)) {
+    unprime()
+    return false
+  }
+  if (!prime(pid, window)) {
+    if (answered(pid) == AX_API_DISABLED) {
+      fail MacFault { note: `${NOT_ALLOWED} ${windowApplication(pid, window).name ?? "that application"}` }
+    }
+    return false
+  }
+  stands(pid, window)
+  let menus = menusOf(pid)
+  const acted = menuActedAt()
+  while (menus.length > 0 && acted != null && clock.awake() - acted < MENU_CLOSE_MS) {
+    clock.sleep(PRIME_POLL_MS)
+    menus = menusOf(pid)
+  }
+  if (menus.length > 0) {
+    keepMenuActed(clock.awake())
+  }
+  const asks = menus.length == 0 && POINTED_ACTS.includes(method) && holdsLibrary(pid, POINTER_READER)
+  const shared = asks && method != "scroll" && sharesPlace(pid, window, [ask.from ?? at, at])
+  if (shared && !takesClick(ask, window, held, at)) {
+    return false
+  }
+  keepActed(clock.awake())
+  const keyless = KEYLESS_ACTS.includes(method)
+  if (!keyless && menus.length == 0) {
+    if (frontmostPid() == pid) {
+      macLoan.borrow(pid, window)
+    } else if (keyedWindow() == window && !keyedTo(pid, window)) {
+      keepKeyed(0)
+    }
+  }
+  const menu = menus.find(shown => holds(shown.bounds, at.x, at.y))
+  const attached = menu == null ? attachedAt(pid, window, at) : null
+  const key = keyless || keyedWindow() == window || menus.length > 0 ? 0 : window
+  if (menu != null) {
+    takeAim({ pid, window: menu.window, hit: menu.window, x: menu.bounds.x, y: menu.bounds.y, flags: flagsOf(held), at, key: 0, owner: pid, keys: 0 })
+  } else if (attached != null) {
+    const theirs = processOf(attached.window)
+    takeAim({ pid, window: attached.window, hit: attached.window, x: attached.bounds.x, y: attached.bounds.y, flags: flagsOf(held), at, key: theirs == 0 || theirs == pid || (holdsLibrary(theirs, PANEL_SERVICE) && keyedTo(pid, window)) ? 0 : key, owner: theirs == 0 ? pid : theirs, keys: 0 })
+  } else {
+    takeAim({ pid, window, ...struck(pid, window, bounds), flags: flagsOf(held), at, key, owner: pid, keys: 0, asks, shared, brief, grips: method == "drag" && !asks && showsPages(pid, window) })
+  }
+  return true
+}
+
+door function answered(pid: int, timeout: float = 1.0): int uses shell fails system.Missing {
+  const app = applicationElement(pid, timeout)
+  if (app == 0) {
+    return AX_CANNOT_COMPLETE
+  }
+  const key = cfString("AXRole")
+  const out = system.memory(8)
+  system.setWord(out, 8, 0)
+  const status = system.call(ax("AXUIElementCopyAttributeValue"), "ppp>i", [app, key, out])
+  release(system.word(out, 8))
+  system.release(out)
+  release(key)
+  release(app)
+  return status
+}
+
+door function awaitsActive(pid: int) uses shell, clock fails system.Missing {
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const end = clock.awake() + ACTIVE_WAIT_MS
+  while (app != 0 && axString(app, "AXFrontmost") != "true" && clock.awake() < end) {
+    clock.sleep(RAISE_POLL_MS)
+  }
+  release(app)
+}
+
+door function raiseWindow(pid: int, window: int): bool uses files, shell, clock fails system.Missing | MacFault {
+  const element = elementOfWindow(pid, window)
+  if (element == 0) {
+    const status = answered(pid)
+    if (status == AX_API_DISABLED) {
+      fail MacFault { note: `${NOT_ALLOWED} ${windowApplication(pid, window).name ?? "that application"}` }
+    }
+    if (status != 0) {
+      fail MacFault { note: `the application did not answer accessibility (status ${status})` }
+    }
+    return false
+  }
+  activateApplication(pid, windowApplication(pid, window).identity)
+  raise(element)
+  release(element)
+  const end = clock.awake() + RAISE_WAIT_MS
+  while (clock.awake() < end) {
+    const front = frontmostApplication(nativeHost.ownerTimeout())
+    if (front.pid == pid && front.windowId == `${window}`) {
+      takesKeys(pid, window)
+      awaitsActive(pid)
+      return true
+    }
+    clock.sleep(RAISE_POLL_MS)
+  }
+  return false
+}
+
+door function scrollAt(at: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) uses shell, clock fails system.Missing | MacFault {
+  mouseMove(at)
+  scroll(deltaX, deltaY)
+}
+
+door function passive(pid: int, window: int) uses shell fails system.Missing {
+  if (primedNow() != null || frontmostPid() == pid) {
+    return
+  }
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  const believes = app != 0 && axString(app, "AXFrontmost") == "true"
+  release(app)
+  const psn = believes ? psnOf(window) : 0
+  if (psn != 0) {
+    postRecord(psn, window, RECORD_APPLICATION, RECORD_DEACTIVATED)
+    system.release(psn)
+  }
+}
+
+function rested() uses files, shell, clock fails system.Missing | MacFault {
+  macLoan.ends()
+  takeAim(null)
+  unprime()
+  macSight.rested()
+  macGrip.letGo()
+}
+
+function platform(): desktopPlatform.Platform {
+  return {
+    proven: true,
+    permissions: permissionsRead,
+    prepare: () => done(() => macCamera.warms()),
+    waits: ms => done(() => macCamera.waits(ms)),
+    gateReady,
+    displays: () => guarded(() => displays()),
+    capture: (display, region, width, height) => guarded(() => region == null ? capture(display, width, height) : captureRegion(display, region, width, height)),
+    frontmost: () => guarded(() => frontmostApplication(nativeHost.ownerTimeout())),
+    window: (pid, window) => guarded(() => windowApplication(pid, window)),
+    owner: window => guarded(() => windowOwner(window)),
+    spread: (window, bounds) => guarded(() => spread(window, bounds)),
+    picture: (window, bounds, part, width, height) => guarded(() => captureWindow(window, bounds, part, width, height)),
+    plane: (window, bounds, of) => guarded(() => plane(window, bounds, of)),
+    ownTerminal: (identity, tty, front) => guarded(() => identity != "" && tty != "" ? terminalWindowApplication(identity, tty, front) : ownTerminalApplication(shell.env("TERM_PROGRAM") ?? "")),
+    tree: treeRead,
+    cursor: () => guarded(() => cursor()),
+    move: at => done(() => mouseMove(at)),
+    button: (button, down, at, count) => done(() => mouseButton(button, down, at, count)),
+    click: (at, button, count) => done(() => click(at, button, count)),
+    drag: (button, at) => done(() => mouseDrag(button, at)),
+    carries: (pid, waitMs) => carries(pid, waitMs),
+    room: (pid, window, at) => guarded(() => macSight.room(pid, window, at)),
+    scroll: (at, deltaX, deltaY) => done(() => scrollAt(at, deltaX, deltaY)),
+    key: (name, down, shifted, active) => done(() => key(name, down, shifted, active)),
+    typeChar: character => done(() => typeChar(character)),
+    typeLine: (pid, key) => guarded(() => typeLine(pid, key)),
+    lineLeft: (pid, line) => guarded(() => lineLeft(pid, line)),
+    caret: pid => guarded(() => caretOf(pid)),
+    editor: (pid, _window, _spot, climb) => guarded(() => editorAt(pid, climb)),
+    shortcut: (pid, key, modifiers) => guarded(() => shortcutPressed(pid, key, modifiers)),
+    box: (pid, window, element, at, limitMs) => guarded(() => boxAt(pid, window, element, at, limitMs)),
+    under: at => guarded(() => under(at)),
+    frontBack: pid => done(() => frontBack(pid)),
+    keyed: (pid, window) => guarded(() => keyedTo(pid, window)),
+    keysBrought: (pid, window) => guarded(() => macKeys.brought(pid, window)),
+    lend: (_pid, _window, _keys) => nativeHost.ROAD_PROCESS,
+    wanted: () => macLoan.wanted(),
+    watch: asked => watched(asked),
+    unheard: window => macSight.unheard(window),
+    drawn: window => macSight.drawn(window),
+    aim: (ask, bounds, held, at) => guarded(() => aimWindow(ask, bounds, held, at)),
+    unaim: unaimed,
+    raise: (pid, window) => guarded(() => raiseWindow(pid, window)),
+    rest: () => done(() => rested()),
+    press: (pid, window, element) => guarded(() => press(pid, window, element)),
+    point: (pid, window, element) => guarded(() => pointOf(pid, window, element)),
+    scrollToVisible: (pid, window, element, wheel) => guarded(() => scrollToVisible(pid, window, element, wheel)),
+    reach: element => guarded(() => reach(element.role)),
+    setValue: (pid, window, element, text) => guarded(() => setValue(pid, window, element, text)),
+    readElement: (pid, window, element) => guarded(() => readElement(pid, window, element)),
+    focusedText: pid => guarded(() => focusedText(pid)),
+    passive: (pid, window) => done(() => passive(pid, window)),
+    readClipboard: () => guarded(() => readClipboard()),
+    findApplication: name => guarded(() => macPrograms.running(name)),
+    installed: name => guarded(() => macPrograms.installed(name)),
+    start: name => guarded(() => macPrograms.start(name)),
+    forward: (pid, window) => guarded(() => raiseWindow(pid, window)),
+  }
 }

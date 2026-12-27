@@ -38,7 +38,7 @@ function sourceUsage(state: AppStateStore.AppState): providerUsage.ActiveSourceU
   if (read == null || read.provider != provider) {
     return providerUsage.absent(provider)
   }
-  return { ...identified(read, state.usageFamilies), spend: providerUsageSpend.spendForRoute(provider) }
+  return { ...identified(read, state.usageFamilies), spend: providerUsageSpend.spendForRoute(provider, state.arriving) }
 }
 
 function otherWindowUsages(state: AppStateStore.AppState, primary: string): providerUsage.ActiveSourceUsage[] {
@@ -51,10 +51,6 @@ function otherWindowUsages(state: AppStateStore.AppState, primary: string): prov
   return others
 }
 
-function certSnapshot(now: int): cockpitTypes.Snapshot<healthCertCore.CertChip> {
-  return healthCertSnapshot.healthCertSnapshot(now)
-}
-
 function caret(selected: bool, tok: mercuryTokens.Tokens): string {
   return color.paint(selected ? `${glyphs.GLYPH.prompt} ` : "  ", tok.accent)
 }
@@ -63,10 +59,14 @@ function healthBody(verdict: healthCertCore.CertVerdict | null, age: string, sta
   if (verdict == null) {
     return color.paint(`${glyphs.GLYPH.read} no cert /health`, tok.textMuted)
   }
+  if (stale) {
+    const mark = verdict == "certified" ? glyphs.GLYPH.check : verdict == "caution" ? glyphs.GLYPH.warn : glyphs.GLYPH.failed
+    return color.paint(`health ${mark} ${verdict} ${age} stale`, tok.textMuted)
+  }
   const shown = verdict == "certified"
     ? color.paint(`${glyphs.GLYPH.check} certified`, tok.success)
     : verdict == "caution" ? color.paint(`${glyphs.GLYPH.warn} caution`, tok.warning) : color.paint(`${glyphs.GLYPH.failed} fault`, tok.failure)
-  return color.paint("health ", tok.textMuted) + shown + color.paint(` ${age}${stale ? " stale" : ""}`, stale ? tok.warning : tok.textMuted)
+  return color.paint("health ", tok.textMuted) + shown + color.paint(` ${age}`, tok.textMuted)
 }
 
 function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, selected: bool, state: AppStateStore.AppState, tok: mercuryTokens.Tokens): string {
@@ -97,19 +97,23 @@ type VitalsPaint = { model: helmVitalsModel.VitalsModel, width: int, height: int
 
 let priorFrame: { paint: VitalsPaint, drawn: HelmLanesRail.Drawn } | null = null
 
+door function glowLeft(now: int): int {
+  return max(0, glow.at + LiveGlyphs.VALUE_GLOW_MS - now)
+}
+
 door function reusable(paint: VitalsPaint, now: int): HelmLanesRail.Drawn | null {
   const previous = priorFrame
-  if (previous == null || previous.paint != paint || now - glow.at < LiveGlyphs.VALUE_GLOW_MS) return null
+  if (previous == null || previous.paint != paint || glowLeft(now) > 0) return null
   return previous.drawn
 }
 
 door function keepFrame(paint: VitalsPaint, drawn: HelmLanesRail.Drawn, now: int) {
-  priorFrame = now - glow.at < LiveGlyphs.VALUE_GLOW_MS ? null : { paint, drawn }
+  priorFrame = glowLeft(now) > 0 ? null : { paint, drawn }
 }
 
 function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLanesRail.Drawn uses files, shell {
   const tok = useMercuryTokens.tokens()
-  const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
+  const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model, chatBook.before(state.book).fill)
   const usage = sourceUsage(state)
   const forecast = ctx.window > 0
   const now = lastClockTick(state.now, min(30s, usageFreshness.USAGE_POLL_TTL_MS))
@@ -125,7 +129,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
     ctx,
     ctxTurns: forecast ? ctxForecast.estimateTurnsToFold(ctx.usedPct, ctx.compactAtPct, state.vitals.forecast) : null,
     ctxGrowth: forecast ? ctxForecast.ctxGrowthHistory(state.vitals.forecast) : [],
-    cert: certSnapshot(state.now),
+    cert: healthCertSnapshot.healthCertSnapshot(state.now),
     zone: state.zone,
     now,
     readNow: state.now,
@@ -160,7 +164,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
       out.push(color.paint(line, tok.textMuted))
     }
   }
-  const result: HelmLanesRail.Drawn = { rows: compositor.block(out, width, height), published: model.rows }
+  const result: HelmLanesRail.Drawn = { rows: compositor.block(out, width, height), published: model.rows, moves: glowLeft(state.now) > 0 ? "pulse" : "still" }
   keepFrame(paint, result, state.now)
   return result
 }

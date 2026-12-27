@@ -5,7 +5,7 @@ function modelSupportsToolReference(model: string): bool uses files, shell {
 }
 
 function haikuTakesToolReferences(model: string): bool uses files, shell {
-  const canonical = modelNames.getCanonicalName(model)
+  const canonical = modelNames.getCanonicalName(model.slice(model.lastIndexOf("/") + 1))
   return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes(firstPartyIds.CLAUDE_HAIKU_4_5.value)
 }
 
@@ -20,23 +20,40 @@ function isToolSearchEnabled(model: string, pool: tool.Tool[], form: string): bo
   return isToolSearchToolAvailable(pool.map(t => t.name))
 }
 
-function extractDiscoveredToolNames(history: dialog.Turn[]): string[] {
-  let discovered: string[] = []
-  for (const turn of history) {
-    if (turn.role != "user") {
-      continue
-    }
-    for (const part of turn.parts) {
-      if (part.kind == "result") {
-        for (const name of part.references ?? []) {
-          if (!discovered.includes(name)) {
-            discovered.push(name)
-          }
-        }
-      }
+function referencesIn(turn: dialog.Turn): string[] {
+  let named: string[] = []
+  for (const part of turn.role == "user" ? turn.parts : []) {
+    if (part.kind == "result") {
+      named.push(...(part.references ?? []))
     }
   }
-  return discovered
+  return named
+}
+
+function extractDiscoveredToolNames(history: dialog.Turn[]): string[] {
+  return stepMemory.names("discovered tools", history, referencesIn)
+}
+
+function serverPrefix(name: string): string {
+  const end = name.startsWith("mcp__") ? name.indexOf("__", 5) : -1
+  return end < 0 ? "" : name.slice(0, end + 2)
+}
+
+function byServer(lines: string[]): string[] {
+  let out: string[] = []
+  let servers: Map<string, string[]> = new Map()
+  for (const line of lines) {
+    const prefix = serverPrefix(line)
+    if (prefix == "") {
+      out.push(line)
+    } else {
+      servers.set(prefix, [...servers.get(prefix) ?? [], line.slice(prefix.length)])
+    }
+  }
+  for (const [prefix, names] of servers) {
+    out.push(names.length == 1 ? `${prefix}${names[0]}` : `${prefix}{${names.sorted().join(",")}}`)
+  }
+  return out.sorted()
 }
 
 function getDeferredToolsDelta(offered: dialog.Tool[], history: dialog.Turn[], model: string, announced: string[], unattended: bool, seat: string): DeferredToolsDelta | null uses shell {
@@ -69,5 +86,5 @@ function getDeferredToolsDelta(offered: dialog.Tool[], history: dialog.Turn[], m
   if (addedNames.length == 0 && removedNames.length == 0) {
     return null
   }
-  return { addedNames: addedNames.sorted(), addedLines: addedLines.sorted(), removedNames: removedNames.sorted() }
+  return { addedNames: addedNames.sorted(), addedLines: byServer(addedLines), removedNames: removedNames.sorted() }
 }

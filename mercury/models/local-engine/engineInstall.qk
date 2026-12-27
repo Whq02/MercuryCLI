@@ -1,6 +1,6 @@
-type LlamaCppInstallPlan = { kind: "fetch", entry: string, archive: string, commands: string[], replaces?: string } | { kind: "needs-llamacpp", needs: string }
+type LlamaCppInstallPlan = { kind: "fetch", entry: string, commands: string[], replaces?: string } | { kind: "needs-llamacpp", needs: string }
 
-type InstallOutcome = { ok: bool, step: string, line: string }
+type InstallOutcome = { ok: bool, line: string }
 
 function llamaCppInstallWords(): string {
   return `llama.cpp release ${localEngineIdentity.LLAMACPP_RELEASE.build}${itemGap.GAP}checksum verified`
@@ -10,7 +10,7 @@ function llamaCppInstallPlan(engine: localEngine.LocalEngine): LlamaCppInstallPl
   if (engine.llamacpp.found) {
     return null
   }
-  const platform = localEngineIdentity.nodePlatform()
+  const platform = hostPaths.nodePlatform()
   const asset = localEngineLlama.pickLlamaRelease()
   if (asset == null) {
     return { kind: "needs-llamacpp", needs: `a llama-server on PATH, or in ${localEngineLlama.llamaRuntimeBin()}${itemGap.GAP}then /model again` }
@@ -28,8 +28,7 @@ function llamaCppInstallPlan(engine: localEngine.LocalEngine): LlamaCppInstallPl
   let plan: LlamaCppInstallPlan = {
     kind: "fetch",
     entry: engine.entry,
-    archive: asset.name,
-    commands: [`${localEngine.engineCommandWords()} install`, `fetches ${releaseFiles.map(file => file.name).join(" and ")} (${megabytes} MB) from github.com/ggml-org/llama.cpp${itemGap.GAP}sha256 ${releaseFiles.map(file => `${file.sha256.slice(0, 12)}\u{2026}`).join(" and ")}${itemGap.GAP}into ${hostPaths.localAppDataDisplayPath(localEngineIdentity.LLAMACPP_RUNTIME_BIN, localEngineIdentity.LLAMACPP_RUNTIME_BIN_WIN32, platform)}`]
+    commands: [`${localEngine.engineCommandWords()} install`, `fetches ${releaseFiles.map(file => file.name).join(" and ")} (${megabytes} MB) from github.com/ggml-org/llama.cpp${itemGap.GAP}sha256 ${releaseFiles.map(file => `${utf8.clip(file.sha256, 13)}`).join(" and ")}${itemGap.GAP}into ${hostPaths.localAppDataDisplayPath(localEngineIdentity.LLAMACPP_RUNTIME_BIN, localEngineIdentity.LLAMACPP_RUNTIME_BIN_WIN32, platform)}`]
   }
   if (there != null && keep != null) {
     plan.replaces = `${localEngineLlama.llamaRefusalWords([there])}${itemGap.GAP}\u{21b5} replaces it${itemGap.GAP}its llama-server alone is kept, as ${paths.basename(filesPath.style(), keep.kept)}`
@@ -39,14 +38,14 @@ function llamaCppInstallPlan(engine: localEngine.LocalEngine): LlamaCppInstallPl
 
 function installLlamaCpp(plan: LlamaCppInstallPlan, onLine: (line: string) => void uses clock, screen, stopped: (() => bool) | null): InstallOutcome uses files, shell, clock, screen {
   if (plan.kind != "fetch") {
-    return { ok: false, step: "install", line: plan.needs }
+    return { ok: false, line: plan.needs }
   }
   const command = localEngine.engineCommand(plan.entry)
   let child = -1
   try {
     child = shell.start([command.command, ...command.args, "install"], { env: subprocessEnv.subprocessEnv("own", false) })
   } catch (e: shell.NotStarted) {
-    return { ok: false, step: command.command, line: `${e}` }
+    return { ok: false, line: `${e}` }
   }
   let last = ""
   let carry = ""
@@ -80,7 +79,7 @@ function installLlamaCpp(plan: LlamaCppInstallPlan, onLine: (line: string) => vo
     }
   }
   if (code == 0 && shell.signal(child) == null) {
-    return { ok: true, step: "", line: "" }
+    return { ok: true, line: "" }
   }
-  return { ok: false, step: `${localEngine.engineCommandWords()} install`, line: last == "" ? `exit ${shell.signal(child) == null ? `${code}` : "signal"}` : last }
+  return { ok: false, line: last == "" ? `exit ${shell.signal(child) == null ? `${code}` : "signal"}` : last.replace(`${localEngineIdentity.ENGINE_SPEAKER}: `, "") }
 }

@@ -1,0 +1,78 @@
+type Entry = { id: string, name: string, programs: string[], optioned: bool }
+
+const SUFFIX = ".desktop"
+const SYSTEM_DATA = "/usr/local/share:/usr/share"
+
+cache(64) let found: Map<int, Entry | null> = new Map()
+
+door function heldOf(pid: int): Entry | null {
+  return found.get(pid) ?? null
+}
+
+door function holds(pid: int): bool {
+  return found.has(pid)
+}
+
+door function keep(pid: int, entry: Entry | null) {
+  found.set(pid, entry)
+}
+
+function folders(): string[] uses shell {
+  const home = shell.env("XDG_DATA_HOME") ?? `${shell.env("HOME") ?? ""}/.local/share`
+  const shared = shell.env("XDG_DATA_DIRS") ?? SYSTEM_DATA
+  return [home, ...shared.split(":")].filter(folder => folder != "").map(folder => `${folder}/applications`)
+}
+
+function read(path: string, id: string): Entry | null uses files {
+  const text = files.read(path) catch {
+    return null
+  }
+  let name = ""
+  let programs: string[] = []
+  let optioned = false
+  for (const line of text.split("\n")) {
+    if (line.startsWith("[") && line != "[Desktop Entry]") {
+      break
+    }
+    if (line.startsWith("Name=") && name == "") {
+      name = line.slice(5)
+    } else if (line.startsWith("Exec=") || line.startsWith("TryExec=")) {
+      const words = line.slice(line.indexOf("=") + 1).split(" ")
+      optioned = optioned || words.some(word => word.startsWith("-"))
+      programs.push(...words.filter(word => word != "" && !word.includes("=") && !word.startsWith("-") && !word.startsWith("%")).map(filesPath.afterSlash))
+    }
+  }
+  return name == "" ? null : { id, name, programs, optioned }
+}
+
+function of(app: string, pid: int): Entry | null uses files, shell {
+  if (holds(pid)) {
+    return heldOf(pid)
+  }
+  const names = [app, filesPath.afterSlash(shell.program(pid)), filesPath.afterSlash(shell.arguments(pid)?.at(0) ?? "")].filter(name => name != "")
+  let near: Entry | null = null
+  for (const folder of folders()) {
+    const listed = files.list(folder) catch {
+      continue
+    }
+    for (const file of listed) {
+      if (!file.name.endsWith(SUFFIX)) {
+        continue
+      }
+      const id = file.name.slice(0, file.name.length - SUFFIX.length)
+      const entry = read(`${folder}/${file.name}`, id)
+      if (entry == null) {
+        continue
+      }
+      if (names.includes(id)) {
+        keep(pid, entry)
+        return entry
+      }
+      if (entry.programs.some(program => names.includes(program)) && (near == null || (near.optioned && !entry.optioned))) {
+        near = entry
+      }
+    }
+  }
+  keep(pid, near)
+  return near
+}

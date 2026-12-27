@@ -40,6 +40,10 @@ type Board = {
   railLastIdx: int,
   filtering: bool,
   filter: lineDraft.LineDraft,
+  search: saidInChats.Search,
+  chats: transcriptEntries.SessionListing[],
+  heardIn: transcriptEntries.SessionListing[],
+  heard: contracts.ConcourseRowV1[],
   liveDraft: lineDraft.LineDraft,
   liveUndo: lineDraft.DraftUndo,
   boardScroll: int | null,
@@ -131,7 +135,7 @@ door function watchStores(stores: string[]) uses files, shell, screen, clock, ra
     return
   }
   for (const w of storeWatches) {
-    files.unwatch(w.watch) catch {}
+    files.unwatch(w.watch)
   }
   storeWatches = []
   storeWatchKey = key
@@ -174,7 +178,7 @@ function storesWatches(stores: string[]): StoreWatch[] uses files, shell, screen
 door function storesOpened(key: string, opened: StoreWatch[]) uses files, clock {
   if (key != storeWatchKey) {
     for (const w of opened) {
-      files.unwatch(w.watch) catch {}
+      files.unwatch(w.watch)
     }
     return
   }
@@ -216,7 +220,7 @@ door function storesWatched(): bool {
 
 door function unwatchStores() uses files {
   for (const w of storeWatches) {
-    files.unwatch(w.watch) catch {}
+    files.unwatch(w.watch)
   }
   storeWatches = []
   storeWatchKey = ""
@@ -290,18 +294,43 @@ function stopRow(mut b: Board, sessionId: string) uses files, shell, network, cl
 }
 
 function boardGroups(b: Board): contracts.GroupV1[] {
-  const q = b.filter.text.trim().toLowerCase()
+  const q = letterFold.fold(b.filter.text.trim())
   if (q.length == 0) {
     return b.snapshot.groups
   }
+  const said = saidInChats.holds(b.search, q) ? b.search.paths : []
+  let older = said.length == 0 ? [] : b.heard
   let out: contracts.GroupV1[] = []
   for (const g of b.snapshot.groups) {
-    const rows = g.rows.filter(r => r.title.toLowerCase().includes(q) || r.projectLabel.toLowerCase().includes(q))
+    let rows = g.rows.filter(r => letterFold.fold(r.title).includes(q) || letterFold.fold(r.projectLabel).includes(q) || said.some(path => path.endsWith(`${r.sessionId}.jsonl`)))
+    if (g.id == "parked") {
+      rows.push(...older)
+      older = []
+    }
     if (rows.length > 0) {
       out.push({ id: g.id, label: g.label, rows })
     }
   }
+  if (older.length > 0) {
+    out.push({ id: "parked", label: "parked", rows: older })
+  }
   return out
+}
+
+function searched(mut b: Board, now: int): bool uses files, shell, clock {
+  let search = b.search
+  if (search.q == "" && b.filter.text.trim() != "") {
+    b.chats = saidRows.chatsHere()
+  }
+  const chats = b.chats
+  const sought = saidInChats.seek(search, b.filter.text, () => chats.map(log => ({ path: log.fullPath, title: "" })))
+  const heard = saidInChats.hears(search)
+  b.search = search
+  if (sought || heard) {
+    b.heardIn = saidInChats.listingsOf(chats, search.paths, b.heardIn, now)
+    b.heard = saidRows.rowsFor(b.heardIn, sessionRowsOf(b.snapshot.groups), now)
+  }
+  return sought || heard
 }
 
 function sessionRowsOf(groups: contracts.GroupV1[]): contracts.ConcourseRowV1[] {
@@ -315,7 +344,7 @@ function sessionRowsOf(groups: contracts.GroupV1[]): contracts.ConcourseRowV1[] 
 }
 
 function newSessionLineNow(b: Board, rows: contracts.ConcourseRowV1[]): bool uses screen {
-  return ConcourseLayout.newSessionLineShown(!b.reduced && !compactNow(screen.columns(), screen.rows()), rows.length, b.filter.text)
+  return ConcourseLayout.newSessionLineShown(!b.reduced && !useLayoutTier.compactNow(screen.columns(), screen.rows()), rows.length, b.filter.text)
 }
 
 function settleSelection(mut b: Board, rows: contracts.ConcourseRowV1[]) uses screen {
@@ -381,7 +410,7 @@ function liveComposerGate(b: Board, sel: contracts.ConcourseRowV1 | null): strin
     return `stopped \u{2014} nothing listens; ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} archives it`
   }
   if (sel.state == "needs-you" || b.snapshot.needsYou.some(o => o.sessionId == sel.sessionId)) {
-    return `needs you${itemGap.GAP}\u{21b5}\u{21b5} to answer`
+    return `needs you${itemGap.GAP}\u{21b5} to answer`
   }
   return ""
 }
@@ -390,10 +419,11 @@ function closeStaged(b: Board, sessionId: string | null, now: int): bool {
   return sessionId != null && b.closeStageId == sessionId && now - b.closeStageAt < controlManifest.CLOSE_CHORD_STAGE_WINDOW_MS
 }
 
-function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCellWidth: int): RowLine | null uses files, shell, clock {
+function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, listInner: int): RowLine | null uses files, shell, clock {
   if (sel == null) {
     return null
   }
+  const nowCellWidth = rowLine.rowNowCellWidth(listInner)
   if (b.chordPending) {
     const hint = controlManifest.closeChordHintOf(controlManifest.closeChordRungOf(controlManifest.boardSelectionClassOf(sel), closeStaged(b, sel.sessionId, clock.now())), sel.newborn == true)
     if (hint != null) {
@@ -419,6 +449,10 @@ function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCe
   const refusal = sel.nowLabel ?? ""
   if (refusal.startsWith(concourseSnapshot.PARK_REFUSED_NOW_LEAD) && wrap.width(refusal) > nowCellWidth) {
     return { glyph: "\u{2715}", words: refusal, tone: "failure" }
+  }
+  const noNowCell = rowLine.listColumns(listInner).nowWidth == 0
+  if ((refusal.startsWith(concourseSnapshot.NOT_AT_REST_NOW_LEAD) || refusal.startsWith(concourseSnapshot.WAITS_NOW_LEAD)) && (noNowCell || wrap.width(refusal) > nowCellWidth)) {
+    return { glyph: glyphs.STATE.held, words: refusal, tone: "warning" }
   }
   const chip = liveTiles.useWorkChip(sel.sessionId, sel.workspaceDir != null && sel.state != "parked", clock.now())
   if (chip != null) {
@@ -472,7 +506,7 @@ function rowLineWidths(b: Board, groups: contracts.GroupV1[], rows: contracts.Co
   }
   const bare = ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, draftRowsFor(b), 0, b.region, noticeRows(b))
   const pane = bare.profile == "wide" ? ConcourseLayout.bandRows(bare.rightCols) : bare.interior
-  return [max(16, pane - rowLine.ROW_LINE_INSET), rowLine.rowNowCellWidth(bare.constrained ? bare.interior : pane - 4)]
+  return [max(16, pane - rowLine.ROW_LINE_INSET), bare.constrained ? bare.interior : pane - 4]
 }
 
 function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): ConcourseLayout.Geometry uses screen, files, shell, clock {
@@ -505,7 +539,7 @@ function appStateOf(b: Board, now: int): AppStateStore.AppState {
 function splitGeoNow(): splitView.SplitGeometry | null uses files, shell, screen {
   const cols = screen.columns()
   const rows = screen.rows()
-  return !surfaceRoute.chatOnlyBoot() && splitView.splitActiveAt(cols, rows, compactNow(cols, rows)) ? splitView.splitGeometryAt(cols, splitView.splitViewRatio()) : null
+  return !surfaceRoute.chatOnlyBoot() && splitView.splitActiveAt(cols, rows, useLayoutTier.compactNow(cols, rows)) ? splitView.splitGeometryAt(cols, splitView.splitViewRatio()) : null
 }
 
 function boardCols(): int uses files, shell, screen {
@@ -528,7 +562,7 @@ function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: co
   const anySessions = rows.length > 0 || b.snapshot.counts.live > 0
   if (!anySessions) {
     let art: string[] = []
-    if (!compactNow(screen.columns(), screen.rows()) && paneRows >= 8 && paneWidth >= 20) {
+    if (!useLayoutTier.compactNow(screen.columns(), screen.rows()) && paneRows >= 8 && paneWidth >= 20) {
       const accent = sessionAccentState.getSessionAccent()
       const def = { ...critterData.critterDefForKey(accent.key), hue: accent.accent, hueDeep: accent.accentDeep }
       const ground = oasisBg.terminalGround()
@@ -572,7 +606,7 @@ function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: co
   }
   const fold = SessionMirror.readFold(sel.sessionId, workspace, b.fold)
   b.fold = fold
-  const drawn = mirrorOf(b, sel, workspace, fold, paneRows, paneWidth, b.region == "live", b.hover == "mirror-enter", b.controlNotes.get("board:open"), b.mirrorScroll, b.mirrorScroll > 0 ? max(0, fold.history.length - b.mirrorSeen) : 0, now, t, bare)
+  const drawn = mirrorOf(b, sel, workspace, fold, paneRows, paneWidth, b.region == "live", b.hover == "mirror-enter", b.controlNotes.get("board:open"), b.mirrorScroll, b.mirrorScroll > 0 ? max(0, SessionMirror.standing(fold) - b.mirrorSeen) : 0, now, t, bare)
   b.mirrorScroll = drawn.scroll
   return drawn
 }
@@ -595,8 +629,6 @@ function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fo
     facts.push(f)
   }
   const mirror: SessionMirror.Mirror = {
-    sessionId: sel.sessionId,
-    workspaceId: workspace,
     title: sel.title,
     titleFacts: facts.filter(f => f.length > 0),
     accent: sessionAccentState.getSessionAccent().accent,
@@ -692,7 +724,7 @@ function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, source: Mirror
   if (sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) && older != null) {
     return olderPeekRows(older, rows, width, now, t)
   }
-  const line = selectedRowLineOf(b, sel, rowLine.rowNowCellWidth(max(16, width + 7) - 4))
+  const line = selectedRowLineOf(b, sel, max(16, width + 7) - 4)
   if (!b.rowPeekOpen) {
     if (line == null) {
       return []
@@ -761,13 +793,12 @@ function liveComposerRows(b: Board, sel: contracts.ConcourseRowV1 | null, geo: C
   } else if (note == null) {
     note = { tone: "muted", text: gate }
   }
-  const keysHint = b.liveDraft.text.length == 0 ? `\u{21b5}\u{21b5} enter session${itemGap.GAP}tab panes` : ConcourseStrips.composerSendKeysHint(contracts.sessionDraftQueues(sel), b.newlineShift)
+  const keysHint = b.liveDraft.text.length == 0 ? `\u{21b5} enter session${itemGap.GAP}tab panes` : ConcourseStrips.composerSendKeysHint(contracts.sessionDraftQueues(sel), b.newlineShift)
   const composer: ConcourseStrips.Composer = {
     width: geo.constrained ? geo.interior : width,
     bandRows: geo.constrained ? geo.liveComposerRows : max(1, geo.liveComposerRows - 3),
     focused: b.region == "live",
     draft: b.liveDraft,
-    pending: false,
     note,
     restHint,
     contextLine,
@@ -783,10 +814,6 @@ function liveComposerRows(b: Board, sel: contracts.ConcourseRowV1 | null, geo: C
 
 function doorContext(b: Board): string {
   return `${b.boardSel ?? ""}\n${b.region}`
-}
-
-function compactNow(cols: int, termRows: int): bool {
-  return useLayoutTier.layoutChromeLive(useLayoutTier.latched(useLayoutTier.start(), cols, termRows)).isCompact
 }
 
 function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int, termRows: int, now: int, t: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] uses files, shell, clock, random, screen {
@@ -808,16 +835,15 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
   } else if (!door && gate != "" && b.markedIds.length < 2) {
     note = { tone: "muted", text: gate }
   }
-  const composer: ConcourseStrips.Composer = { width: max(0, geo.live.inner - 2), bandRows: geo.composerBand, focused: b.region == "live", draft: b.liveDraft, pending: false, note: null, restHint: door ? compactBoard.COMPACT_DOOR_REST_HINT : gate == "" && sel != null ? `message ${sel.title}` : "", contextLine: null, composerNote: null, keysHint: "", minimal: false, foot: false, termRows, caretOn: ((now / 530) % 2) == 0 }
+  const composer: ConcourseStrips.Composer = { width: max(0, geo.live.inner - 2), bandRows: geo.composerBand, focused: b.region == "live", draft: b.liveDraft, note: null, restHint: door ? compactBoard.COMPACT_DOOR_REST_HINT : gate == "" && sel != null ? `message ${sel.title}` : "", contextLine: null, composerNote: null, keysHint: "", minimal: false, foot: false, termRows, caretOn: ((now / 530) % 2) == 0 }
   const doorShown = b.doorNoteAt > 0 && now - b.doorNoteAt < compactBoard.COMPACT_DOOR_NOTE_MS && b.doorCtx == doorContext(b)
   const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: b.reduced, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: (b.region != "live" || b.liveDraft.text.length == 0) && rowControlRefusal(b, sel) == "", note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: !b.reduced, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value.rows : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, b.system, t, theme) : [] }
   return CompactConcourse.CompactConcourse(view, t)
 }
 
-function showImage(image: string) uses screen, clock {
-  if (image != "") {
-    drawPace.write(image)
-  }
+function showImage(image: string, frame: compositor.Frame | null) uses screen, clock {
+  if (image == "" || frame == null) return
+  drawPace.write(image, frame.width, frame.height)
 }
 
 function paint(mut b: Board, now: int) uses files, shell, screen, clock, random {
@@ -830,7 +856,8 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
   if (collapse.collapsed) {
     b.note = { tone: "warning", text: collapse.line }
   }
-  showImage(boardImage(b, now))
+  const image = boardImage(b, now)
+  showImage(image, b.previous?.frame ?? null)
 }
 
 function boardImage(mut b: Board, now: int): string uses files, shell, screen, clock, random {
@@ -848,7 +875,7 @@ function boardImage(mut b: Board, now: int): string uses files, shell, screen, c
   const groups = boardGroups(b)
   const rows = sessionRowsOf(groups)
   settleSelection(b, rows)
-  if (compactNow(screen.columns(), termRows)) {
+  if (useLayoutTier.compactNow(screen.columns(), termRows)) {
     let lines = paintCompact(b, rows, cols, termRows, now, t, theme)
     while (lines.length < termRows) {
       lines.push("")
@@ -950,7 +977,7 @@ function settleSessionPick(mut b: Board, s: SessionPicker.SessionPick, target: R
   b.sessionPick = null
   b.rowPick = null
   if (held.pick.signInAsked) {
-    signInPicker.armSignInPickerReturn({ kind: "session", sessionId: target.sessionId, title: target.title })
+    signInPicker.armSignInPickerReturn({ kind: "session", sessionId: target.sessionId })
     b.landing = { kind: "logins", record: "", dir: held.pick.signIn ?? "" }
     return
   }
@@ -1014,7 +1041,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): Modals
     out = raise(out, ask, centred(ask, min(70, max(44, cols - 8)), termRows / 2 - 5, cols, termRows), owner == "trust-ask")
   }
   const offer = GitOfferCard.deriveGitOffer(b.snapshot)
-  if (offer != null && owner == "git-offer" && !compactNow(screen.columns(), termRows)) {
+  if (offer != null && owner == "git-offer" && !useLayoutTier.compactNow(screen.columns(), termRows)) {
     const rows = sessionRowsOf(boardGroups(b))
     const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
     const card = GitOfferCard.GitOfferCard(offer, b.gitPrompt, geo.interior, t)
@@ -1022,7 +1049,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): Modals
     out = raise(out, card, PopupGutter.popupGeometry(host, geo.interior, card.length, geo.mainBand.to - GitOfferCard.gitOfferCardRows(offer.folder, geo.interior, offer.folderHeld), true), true)
   }
   const picker = b.defaultPick
-  if (picker != null && !compactNow(screen.columns(), termRows)) {
+  if (picker != null && !useLayoutTier.compactNow(screen.columns(), termRows)) {
     const rows = sessionRowsOf(boardGroups(b))
     const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
     const host = defaultPickerHost(geo, cols)
@@ -1031,7 +1058,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): Modals
     out = raise(out, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true), owner == "model-default")
   }
   const sessionPick = b.sessionPick
-  if (sessionPick != null && !compactNow(screen.columns(), termRows)) {
+  if (sessionPick != null && !useLayoutTier.compactNow(screen.columns(), termRows)) {
     const rows = sessionRowsOf(boardGroups(b))
     const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
     const host = defaultPickerHost(geo, cols)
@@ -1058,7 +1085,7 @@ function assemble(mut b: Board, drawn: string[], cols: int, termRows: int, now: 
   let lines = modal.lines
   const split = splitGeoNow()
   let width = cols
-  if (split != null && !compactNow(screen.columns(), termRows)) {
+  if (split != null && !useLayoutTier.compactNow(screen.columns(), termRows)) {
     const t = useMercuryTokens.tokens()
     const pane = splitPaneRows(b, split.chatCols, termRows, now, t)
     const divider = color.paint("\u{2502}", b.region == "chat" ? t.info : t.borderSubtle)
@@ -1083,7 +1110,7 @@ function boardBytes(mut b: Board, width: int, height: int, eraseOnShrink: bool):
   const frame = compositor.frame(source, width, height, -1, 0, b.ground, b.depth, b.previous)
   const before = b.previous?.frame ?? compositor.start()
   const shrunk = eraseOnShrink && before.width != 0 && (frame.width < before.width || frame.height < before.height)
-  const changed = (shrunk ? "\x1b[2J" : "") + terminalBidiFrame.drawn(before, frame)
+  const changed = terminalBidiFrame.drawn(before, frame, shrunk ? "\x1b[2J" : "")
   b.previous = { source, frame, ground: b.ground, depth: b.depth, joiner: wrap.joinerCells() }
   return changed
 }
@@ -1156,6 +1183,9 @@ function newSession(mut b: Board, now: int) uses files, shell, network, clock, r
     return
   }
   if (focusedConnector.landingInFlight()) {
+    if (chatBirthWaits(b)) {
+      birthTaken(b, now)
+    }
     return
   }
   noteControl(b, "board:new-session", { state: "pending", reason: "starting a session\u{2026}" })
@@ -1176,7 +1206,18 @@ function birthLanded(mut b: Board, launched: launchControls.Launched, split: boo
   }
 }
 
+function chatBirthWaits(b: Board): bool uses files, shell, screen {
+  return b.chatPresent && !splitFrameStands() && bornSession.firstBirthPending()
+}
+
 function seatWaitLanded(mut b: Board, now: int) uses files, shell, network, clock, random, screen, secrets {
+  if (chatBirthWaits(b)) {
+    return
+  }
+  birthTaken(b, now)
+}
+
+function birthTaken(mut b: Board, now: int) uses files, shell, network, clock, random, screen, secrets {
   const born = bornSession.seatWaitLanded()
   if (born == null) {
     return
@@ -1288,7 +1329,7 @@ function openPrune(mut b: Board, open: OlderList, now: int) uses files, shell, c
     listed.push({ sessionId: e.sessionId, fullPath: e.transcriptPath, fileSize: st.size, modified: st.modified / 1000000 })
   }
   const label = open.all ? "the full history (every project, cleared included)" : "this project's listed chats"
-  b.prune = { stage: "card", offer: transcriptPruneDoor.buildPruneOffer(listed, label, retentionSweep.retentionWindowDays(), focusedConnector.conversationIdHere(), queries.boardHomedSessionIds(), now), yes: false }
+  b.prune = { stage: "card", offer: transcriptPruneDoor.buildPruneOffer(listed, label, retentionSweep.retentionWindowDays(), focusedConnector.conversationIdHere(), queries.runningSessionIds(), now), yes: false }
 }
 
 function pruneKeys(mut b: Board, stage: PruneCard.Stage, key: keys.Key, now: int) uses files, shell, clock, random, screen, secrets {
@@ -1309,7 +1350,7 @@ function pruneKeys(mut b: Board, stage: PruneCard.Stage, key: keys.Key, now: int
   rebuild(b, clock.now())
 }
 
-function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, pointer: bool, now: int) uses files, shell, screen, network, clock, random, secrets {
+function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
   const row = rows.find(r => r.sessionId == sessionId)
   if (sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
     const open = b.olderList
@@ -1330,6 +1371,7 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
       return
     }
     b.olderList = null
+    Chat.showOpening(pick.transcriptPath)
     openRecord(b, pick.transcriptPath, open.all ? "" : sessionId.slice(concourseSnapshot.OLDER_CHATS_ROW_PREFIX.length))
     return
   }
@@ -1348,10 +1390,6 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
     return
   }
   const parked = row != null && row.state == "parked"
-  if (!b.reduced && !parked && !pointer && b.armed != sessionId) {
-    b.armed = sessionId
-    return
-  }
   b.armed = null
   if (row != null && parked) {
     const record = row.transcriptPath
@@ -1386,7 +1424,7 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
 }
 
 function compactSteerOrEnter(mut b: Board, rows: contracts.ConcourseRowV1[], sel: contracts.ConcourseRowV1, now: int) uses files, shell, screen, network, clock, random, secrets {
-  enterSession(b, rows, sel.sessionId, false, now)
+  enterSession(b, rows, sel.sessionId, now)
 }
 
 function escape(mut b: Board) {
@@ -1418,7 +1456,7 @@ function escape(mut b: Board) {
 }
 
 function regionsInOrder(b: Board): string[] uses files, shell, screen {
-  let ring = b.reduced || compactNow(screen.columns(), screen.rows()) ? ["list", "live"] : ["live", "list"]
+  let ring = b.reduced || useLayoutTier.compactNow(screen.columns(), screen.rows()) ? ["list", "live"] : ["live", "list"]
   if (b.snapshot.needsYou.length > 0) {
     ring.push("rail")
   }
@@ -1524,7 +1562,7 @@ function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: 
 
 function sendTo(mut b: Board, sessionId: string, text: string): contracts.ControlNote uses files, shell, network, clock, random {
   const minted = b.redirectIds.get(sessionId)
-  const id = minted != null && minted[0] == text ? minted[1] : `concourse-redirect-${obligations.hex(random.bytes(16))}`
+  const id = minted != null && minted[0] == text ? minted[1] : `concourse-redirect-${numerals.hex(random.bytes(16))}`
   b.redirectIds.set(sessionId, [text, id])
   const note = rowControls.redirectSession(sessionId, text, id)
   if (note.state != "failed") {
@@ -1600,7 +1638,7 @@ function modalOwner(b: Board): string {
 }
 
 function openGroundPicker(mut b: Board, now: int) uses files, shell, clock {
-  b.groundRows = GroundPicker.groundRows(processState.getOriginalCwd(), now)
+  b.groundRows = GroundPicker.groundRows(filesCwd.getOriginalCwd(), now)
   const current = filesCwd.getCwd("")
   b.groundSel = 0
   for (let i = 0; i < b.groundRows.length; i += 1) {
@@ -1638,10 +1676,10 @@ function answerTrustAsk(mut b: Board, trusted: bool, now: int) uses files, shell
     return
   }
   if (!trusted) {
-    b.note = { tone: "muted", text: `kept on ${filesPath.nameOf(processState.getOriginalCwd())} \u{2014} ${filesPath.nameOf(dir)} stays untrusted` }
+    b.note = { tone: "muted", text: `kept on ${filesPath.nameOf(filesCwd.getOriginalCwd())} \u{2014} ${filesPath.nameOf(dir)} stays untrusted` }
     return
   }
-  trust.setPathTrusted(dir)
+  trust.trustFolder(dir)
   applyGround(b, dir, now)
 }
 
@@ -1889,7 +1927,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
       return true
     }
     if (sel != null && b.armed == sel.sessionId) {
-      enterSession(b, rows, sel.sessionId, false, now)
+      enterSession(b, rows, sel.sessionId, now)
       return true
     }
     b.rowPeekOpen = !b.rowPeekOpen
@@ -1945,7 +1983,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     return true
   }
   if (plainText(key, "s")) {
-    if (!compactNow(screen.columns(), screen.rows())) {
+    if (!useLayoutTier.compactNow(screen.columns(), screen.rows())) {
       const out = splitView.toggleSplitView(screen.columns(), screen.rows())
       b.note = out.ok ? null : { tone: "muted", text: out.reason }
     }
@@ -1957,7 +1995,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
   }
   if (plainText(key, "m")) {
     if (rows.length == 0 || (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows))) {
-      if (!b.reduced && !b.filtering && b.filter.text.trim().length == 0 && b.snapshot.newSession.door != null && !compactNow(screen.columns(), screen.rows())) {
+      if (!b.reduced && !b.filtering && b.filter.text.trim().length == 0 && b.snapshot.newSession.door != null && !useLayoutTier.compactNow(screen.columns(), screen.rows())) {
         b.defaultPick = DefaultPicker.open(defaultPickerSlot(b, boardCols(), screen.rows()))
         return true
       }
@@ -1972,7 +2010,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
       noteControl(b, `board:row-control:${b.boardSel ?? "none"}`, { state: "refused", reason: refusal != "" ? refusal : "no session to switch" })
     } else if (b.snapshot.newSession.modelOptions.length == 0) {
       noteControl(b, `board:row-control:${b.boardSel ?? "none"}`, { state: "refused", reason: "no dispatchable models \u{2014} /logins connects a family" })
-    } else if (!compactNow(screen.columns(), screen.rows())) {
+    } else if (!useLayoutTier.compactNow(screen.columns(), screen.rows())) {
       openSessionPick(b, sel)
     }
     return true
@@ -1996,7 +2034,7 @@ function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     b.helpOpen = true
     return
   }
-  const compact = compactNow(screen.columns(), screen.rows())
+  const compact = useLayoutTier.compactNow(screen.columns(), screen.rows())
   if (compact && (plainText(key, "x") || plainText(key, "p")) && b.liveDraft.text.length == 0) {
     rowControl(b, sel, key.text, now)
     return
@@ -2019,7 +2057,7 @@ function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
   if (key.name == "enter") {
     if (b.liveDraft.text.trim().length == 0) {
       if (sel != null) {
-        enterSession(b, rows, sel.sessionId, false, now)
+        enterSession(b, rows, sel.sessionId, now)
       }
       return
     }
@@ -2054,7 +2092,7 @@ function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
       return
     }
     if (sel != null && b.armed == sel.sessionId) {
-      enterSession(b, rows, sel.sessionId, false, now)
+      enterSession(b, rows, sel.sessionId, now)
       return
     }
     b.rowPeekOpen = !b.rowPeekOpen
@@ -2082,7 +2120,7 @@ function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
 function drainQueuedStack(dispatchId: string, sessionId: string, now: int) uses files, shell, network, clock {
   for (const entry of concourseSnapshot.readConcourseQueuedStack(dispatchId)) {
     const reply = controlSocket.daemonControlRpc({ op: "concourseDispatch", clientMessageId: entry.clientMessageId, prompt: entry.text, workspaceDir: "", targetSessionId: sessionId, by: "operator" }, { timeoutMs: 15000 })
-    if (reply.ok || rowControls.field(reply, "refusal") == "edited-replay") {
+    if (reply.ok || jsonvalue.textOf(reply.fields.get("refusal")) == "edited-replay") {
       concourseSnapshot.removeConcourseQueuedStackEntry(dispatchId, entry.clientMessageId, now)
     } else {
       break
@@ -2093,7 +2131,7 @@ function drainQueuedStack(dispatchId: string, sessionId: string, now: int) uses 
 function openQueuedRoom(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
   const row = rows.find(r => r.sessionId == sessionId)
   const dispatchId = sessionId.slice(9)
-  const left = SessionWaitingRoom.SessionWaitingRoom(dispatchId, row?.title ?? "queued session", row?.projectLabel ?? "", b.system, b.newlineShift, b.motion)
+  const left = SessionWaitingRoom.SessionWaitingRoom(dispatchId, row?.title ?? "queued session", row?.projectLabel ?? "", b.system, b.newlineShift)
   b.previous = null
   b.reader = keys.start(PASTE)
   if (left.quit) {
@@ -2108,7 +2146,7 @@ function openQueuedRoom(mut b: Board, rows: contracts.ConcourseRowV1[], sessionI
   drainQueuedStack(dispatchId, admitted, clock.now())
   b.peek = admitted
   rebuild(b, clock.now())
-  enterSession(b, sessionRowsOf(boardGroups(b)), admitted, true, now)
+  enterSession(b, sessionRowsOf(boardGroups(b)), admitted, now)
 }
 
 function openObligation(mut b: Board, rows: contracts.ConcourseRowV1[], obligationId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
@@ -2121,7 +2159,7 @@ function openObligation(mut b: Board, rows: contracts.ConcourseRowV1[], obligati
     openQueuedRoom(b, rows, row.sessionId, now)
     return
   }
-  enterSession(b, rows, row.sessionId, true, now)
+  enterSession(b, rows, row.sessionId, now)
 }
 
 function takeObligationDoor(mut b: Board, rows: contracts.ConcourseRowV1[], o: contracts.NeedsYouRowV1, now: int) uses files, shell, screen, network, clock, random, secrets {
@@ -2130,7 +2168,7 @@ function takeObligationDoor(mut b: Board, rows: contracts.ConcourseRowV1[], o: c
     if (trust.isPathTrusted(home.dir)) {
       applyGround(b, home.dir, now)
     } else {
-      b.note = { tone: "muted", text: `kept on ${filesPath.nameOf(processState.getOriginalCwd())} \u{2014} ${home.name} stays untrusted ${keyHintLabel.keyHintLabel("(\u{2303}g trusts it)", b.system)}${itemGap.GAP}opening the chat anyway` }
+      b.note = { tone: "muted", text: `kept on ${filesPath.nameOf(filesCwd.getOriginalCwd())} \u{2014} ${home.name} stays untrusted ${keyHintLabel.keyHintLabel("(\u{2303}g trusts it)", b.system)}${itemGap.GAP}opening the chat anyway` }
     }
   }
   openObligation(b, rows, o.obligationId, now)
@@ -2224,7 +2262,7 @@ function wheel(mut b: Board, m: keys.Mouse, rows: contracts.ConcourseRowV1[]) us
   if (y > geo.mirrorBand.from && y < geo.mirrorBand.to && x >= 3 && x <= liveTo) {
     const fold = b.fold
     if (dir < 0 && b.mirrorScroll == 0 && fold != null) {
-      b.mirrorSeen = fold.history.length
+      b.mirrorSeen = SessionMirror.standing(fold)
     }
     b.mirrorScroll = max(0, b.mirrorScroll - dir * composerFloor.WHEEL_ROWS_PER_NOTCH)
   }
@@ -2235,7 +2273,7 @@ function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[],
     const id = action.slice(4)
     b.region = "list"
     if (b.boardSel == id) {
-      enterSession(b, rows, id, true, now)
+      enterSession(b, rows, id, now)
     } else {
       selectSession(b, id)
     }
@@ -2246,7 +2284,7 @@ function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[],
     const at = int(action.slice(6)) ?? 0
     if (open != null) {
       if (open.at == at) {
-        enterSession(b, rows, b.boardSel ?? "", true, now)
+        enterSession(b, rows, b.boardSel ?? "", now)
       } else {
         b.olderList = { ...open, at }
       }
@@ -2273,7 +2311,7 @@ function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[],
     "new" | "new-tab" => newSession(b, now),
     "focus-list" => b.region = "list",
     "ground" => openGroundPicker(b, now),
-    "mirror-enter" => enterSession(b, rows, b.boardSel ?? "", true, now),
+    "mirror-enter" => enterSession(b, rows, b.boardSel ?? "", now),
     "mirror-newest" => b.mirrorScroll = 0,
     "split:chat:new-session" => newSession(b, now),
     "retry" => rebuild(b, now),
@@ -2420,20 +2458,28 @@ door function takeEntry(): Entry {
 
 function carriedRegion(carried: concourseCapsule.ConcourseCapsuleV2 | null): string uses screen {
   const region = concourseCapsule.migrateCapsuleRegion(carried?.region)
-  if (compactNow(screen.columns(), screen.rows())) {
+  if (useLayoutTier.compactNow(screen.columns(), screen.rows())) {
     return region == "live" ? "live" : "list"
   }
   return region ?? "list"
 }
 
 door function putPreview(version: int, ready: Preview) {
-  if (version == previewVersion) {
+  if (version != previewVersion) return
+  const fold = ready.board.fold
+  const selected = ready.board.boardSel
+  if (fold != null && selected != null && selected != ready.board.hostSessionId && !daemonConnector.hasSeat(selected) && daemonTranscript.oversized(fold.history)) {
+    Messages.leaveView(fold.book, fold.history)
+    daemonTranscript.forget(fold.record)
+    recordMap.leavePages(fold.record)
+    previewReady = { ...ready, board: { ...ready.board, fold: null } }
+  } else {
     previewReady = ready
   }
 }
 
 function prefetch(version: int, host: string, chatPresent: bool, last: BoardVisit | null): int uses files, shell, clock, random, screen, secrets {
-  const project = processState.getOriginalCwd()
+  const project = filesCwd.getOriginalCwd()
   const stamp = stampOf()
   const theme = useMercuryTokens.themeName()
   const snapshot = concourseSnapshot.buildConcourseSnapshot(host, host, localtime.load(), files.system(), clock.now())
@@ -2443,15 +2489,15 @@ function prefetch(version: int, host: string, chatPresent: bool, last: BoardVisi
   return 0
 }
 
-door function prepare(host: string, chatPresent: bool = true) uses files, shell, clock, random, screen, secrets {
+door function prepare(host: string, chatPresent: bool = true): int uses files, shell, clock, random, screen, secrets {
   previewVersion += 1
   previewReady = null
-  jobs.kept(spawn prefetch(previewVersion, host, chatPresent, lastVisit))
+  return jobs.kept(spawn prefetch(previewVersion, host, chatPresent, lastVisit))
 }
 
 function matches(ready: Preview, host: string, chatPresent: bool): bool uses files, shell, screen {
   const frame = ready.board.previous
-  return frame != null && ready.image != "" && ready.board.hostSessionId == host && ready.board.chatPresent == chatPresent && ready.project == processState.getOriginalCwd() && !splitView.splitViewOn() && frame.frame.width == screen.columns() && frame.frame.height == screen.rows() && frame.depth == colorize.paintDepth(colorize.depth()) && frame.joiner == wrap.joinerCells() && ready.theme == useMercuryTokens.themeName() && ready.board.registryChanges == workerModels.heldRegistryChanges() && ready.stamp == stampOf()
+  return frame != null && ready.image != "" && ready.board.hostSessionId == host && ready.board.chatPresent == chatPresent && ready.project == filesCwd.getOriginalCwd() && !splitView.splitViewOn() && frame.frame.width == screen.columns() && frame.frame.height == screen.rows() && frame.depth == colorize.paintDepth(colorize.depth()) && frame.joiner == wrap.joinerCells() && ready.theme == useMercuryTokens.themeName() && ready.board.registryChanges == workerModels.heldRegistryChanges() && ready.stamp == stampOf()
 }
 
 function heldSnapshot(last: BoardVisit | null, hostSessionId: string): contracts.ConcourseSnapshotV1 | null {
@@ -2484,6 +2530,10 @@ function start(now: int, hostSessionId: string, last: BoardVisit | null, snapsho
     railLastIdx: 0,
     filtering: carried?.filtering ?? false,
     filter: carried?.filter ?? { text: "", caret: 0 },
+    search: saidInChats.IDLE,
+    chats: [],
+    heardIn: [],
+    heard: [],
     liveDraft: { text: "", caret: 0 },
     liveUndo: lineDraft.newDraftUndo(),
     boardScroll: carried?.boardScroll,
@@ -2570,8 +2620,8 @@ function reopenedPicker(mut b: Board) uses files, shell, network, clock, random,
   openSessionPick(b, row)
 }
 
-function warm(chatPresent: bool) uses files, shell, clock, random, screen, secrets {
-  prepare(processState.getSessionId(), chatPresent)
+function warm(chatPresent: bool): int uses files, shell, clock, random, screen, secrets {
+  return prepare(processState.getSessionId(), chatPresent)
 }
 
 function motionOnly(mut b: Board, events: keys.Key[]): bool uses files, shell, screen, clock {
@@ -2598,13 +2648,20 @@ function motionOnly(mut b: Board, events: keys.Key[]): bool uses files, shell, s
     return false
   }
   b.hover = next
-  showImage(boardBytes(b, previous.frame.width, previous.frame.height, false))
+  showImage(boardBytes(b, previous.frame.width, previous.frame.height, false), previous.frame)
   return true
+}
+
+door function leaveHomeScan(token: int) {
+  jobs.cancel(token)
+  const job: Job<BootSplashScreen.Home> | null = jobs.taken(token)
+  if (job == null) return
+  jobs.kept(job)
 }
 
 door function scanForHome(cwd: string, host: string, now: int, previous: int = 0): int uses files, shell, secrets, clock, random, screen {
   if (previous != 0) {
-    jobs.cancel(previous)
+    leaveHomeScan(previous)
   }
   return jobs.kept(spawn BootSplashScreen.readHome(cwd, host, now))
 }
@@ -2614,7 +2671,7 @@ door function homeIfReady(token: int, returning: bool): BootSplashScreen.Home | 
     return null
   }
   if (!returning || !jobs.ended(token)) {
-    jobs.cancel(token)
+    leaveHomeScan(token)
     return null
   }
   const job: Job<BootSplashScreen.Home> | null = jobs.taken(token)
@@ -2628,13 +2685,13 @@ door function homeIfReady(token: int, returning: bool): BootSplashScreen.Home | 
   return null
 }
 
-function boardKeys(wait: int): string | null uses files, screen, clock {
+function boardKeys(wait: int, shown: compositor.Frame | null): string | null uses files, screen, clock {
   if (wait <= TICK || (!liveTiles.visible() && !storesWatched())) return screen.keys(wait)
   const until = clock.awake() + wait
   let left = wait
   while (left > TICK) {
     const bytes = screen.keys(TICK)
-    if (bytes != "" || liveTiles.changed() || storesMoved(clock.now())) return bytes
+    if (bytes != "" || (shown != null && screen.resized(shown.width, shown.height)) || liveTiles.changed() || storesMoved(clock.now())) return bytes
     left = until - clock.awake()
   }
   return screen.keys(max(0, left))
@@ -2646,6 +2703,9 @@ door function assemblyBegun(host: string, now: int): int uses files, shell, cloc
 
 door function assemblyLeft(token: int) {
   jobs.cancel(token)
+  const job: Job<contracts.ConcourseSnapshotV1> | null = jobs.taken(token)
+  if (job == null) return
+  jobs.kept(job)
 }
 
 door function assemblyRead(token: int): contracts.ConcourseSnapshotV1 | null uses files, shell, clock, random, screen, secrets {
@@ -2685,10 +2745,10 @@ function assembled(host: string, chatPresent: bool): contracts.ConcourseSnapshot
     const height = screen.rows()
     if (clock.now() - began >= ASSEMBLING_AFTER_MS && width > 0 && height > 0) {
       const next = compositor.frame(Assembling.ConcourseAssemblingShell(chatPresent, width, height, t), width, height, -1, 0, ground, depth)
-      showImage(terminalBidiFrame.drawn(previous, next))
+      showImage(terminalBidiFrame.drawn(previous, next), next)
       previous = next
     }
-    const bytes = drawPace.heard(screen.keys(drawPace.listening(HELD))).bytes
+    const bytes = drawPace.heard(screen.keys(drawPace.listening(reader.pending != "" ? keys.hold(reader) : HELD), token)).bytes
     if (bytes == null) {
       assemblyLeft(token)
       return null
@@ -2697,7 +2757,7 @@ function assembled(host: string, chatPresent: bool): contracts.ConcourseSnapshot
     if (bytes != "") {
       found = keys.feed(reader, bytes)
       fed = clock.now()
-    } else if (clock.now() - fed >= HELD) {
+    } else if (clock.now() - fed >= keys.hold(reader)) {
       found = keyCarry.expire(reader)
     }
   }
@@ -2720,7 +2780,7 @@ function ConcourseScreen(chatPresent: bool, refused: string = ""): Landing uses 
   reopenedPicker(b)
   if (hit != null && b.defaultPick == null && b.sessionPick == null) {
     liveTiles.beginFrame()
-    showImage(hit.image)
+    showImage(hit.image, hit.board.previous?.frame ?? null)
   } else {
     b.previous = null
     if (b.builtAt != 0) {
@@ -2729,25 +2789,24 @@ function ConcourseScreen(chatPresent: bool, refused: string = ""): Landing uses 
     paint(b, clock.now())
   }
   const root = chatPresent && focusedConnector.hasFocusedSession() && !splitFrameStands() ? Chat.prepareRoot() : null
-  const homeDir = processState.getOriginalCwd()
+  const homeDir = filesCwd.getOriginalCwd()
+  let opening = 0
   let homeScan = chatPresent ? scanForHome(homeDir, b.hostSessionId, clock.now()) : 0
-  let warming = ""
   while (b.landing == null) {
-    const selected = selectedRow(b, sessionRowsOf(boardGroups(b)))
+    const shownRows = sessionRowsOf(boardGroups(b))
+    const selected = selectedRow(b, shownRows)
     const unfolded = b.olderList
     const warm = unfolded != null && unfolded.at < unfolded.entries.length ? unfolded.entries[unfolded.at].transcriptPath : selected?.transcriptPath ?? ""
-    if (warm != warming) {
-      warming = warm
-      Chat.warmOpening(warm, selected?.workspaceDir ?? "", selected?.modelId ?? "", selected?.effortLabel ?? "")
-    }
+    const started = Chat.warmOpening(warm, selected?.workspaceDir ?? "", selected?.modelId ?? "", selected?.effortLabel ?? "", selected?.state ?? "")
+    if (started > 0) opening = started
     const now = clock.now()
     const ahead = keyCarry.take()
-    const settled = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || pickerReads(b) || olderHistory.busy() || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
+    const settled = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" ? keys.hold(b.reader) : b.reading != 0 || saidInChats.wants(b.search, b.filter.text) || pickerReads(b) || olderHistory.busy() || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : shownRows.some(row => row.state == "working") ? motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6) : TICK * 6
     storesMoved(now)
     const moved = storeMoveWait(now)
     const wait = moved < 0 ? settled : min(settled, moved)
     ownedDaemon.pokeChanges()
-    const heard = drawPace.heard(boardKeys(drawPace.listening(wait)))
+    const heard = drawPace.heard(boardKeys(drawPace.listening(wait), b.previous?.frame ?? null))
     if (heard.own) {
       continue
     }
@@ -2764,7 +2823,7 @@ function ConcourseScreen(chatPresent: bool, refused: string = ""): Landing uses 
     if (bytes != "") {
       found = keys.feed(reader, bytes)
       b.fed = clock.now()
-    } else if (clock.now() - b.fed >= HELD) {
+    } else if (clock.now() - b.fed >= keys.hold(reader)) {
       found = keyCarry.expire(reader)
       if (reader.pending != "" || reader.pasting) b.fed = clock.now()
     }
@@ -2801,6 +2860,9 @@ function ConcourseScreen(chatPresent: bool, refused: string = ""): Landing uses 
     }
     settleControlNotes(b, after)
     historyLanded(b, after)
+    if (found.length == 0) {
+      searched(b, after)
+    }
     if (b.reading != 0 && b.builtAt != 0 && found.length == 0) {
       const read = takeRead(b.reading)
       if (read != null) {
@@ -2841,9 +2903,13 @@ function ConcourseScreen(chatPresent: bool, refused: string = ""): Landing uses 
     }
   }
   unwatchStores()
+  let search = b.search
+  saidInChats.ended(search)
+  b.search = search
   keepCapsule(b)
   const ending = b.landing ?? { kind: "quit", record: "", dir: "" }
-  const home = homeIfReady(homeScan, ending.kind == "face" && homeDir == processState.getOriginalCwd() && b.hostSessionId == processState.getSessionId())
+  if (ending.kind != "open") Chat.dismissOpening(opening)
+  const home = homeIfReady(homeScan, ending.kind == "face" && homeDir == filesCwd.getOriginalCwd() && b.hostSessionId == processState.getSessionId())
   if (home != null) {
     return { ...ending, home }
   }

@@ -10,14 +10,6 @@ const VERSION = 0x0304
 const PROTOCOL = "http/1.1"
 const RETRY = "\xcf\x21\xad\x74\xe5\x9a\x61\x11\xbe\x1d\x8c\x02\x1e\x65\xb8\x91\xc2\xa2\x11\x16\x7a\xbb\x8c\x5e\x07\x9e\x09\xe2\xc8\xa8\x33\x9c"
 
-function octets(data: int[]): bool {
-  let bits = 0
-  for (const b of data) {
-    bits = bits | b
-  }
-  return bits >> 8 == 0
-}
-
 function number(data: int[], at: int, width: int): int {
   let value = 0
   for (let i = 0; i < width; i += 1) {
@@ -94,7 +86,7 @@ function suites(): int[] {
 }
 
 function signatures(): int[] {
-  return [0x0403, 0x0503, 0x0804, 0x0805]
+  return [0x0403, 0x0503, 0x0804, 0x0805, 0x0806, 0x0603, 0x0807]
 }
 
 function protocols(protocol: string): int[] {
@@ -113,16 +105,16 @@ function hello(name: string, randomBytes: int[], shares: int[], cookie: int[], p
   }
   const n = shares.length
   const offers = [
-    ...entry(0, vector(2, [0, ...vector(2, text(name))])),
+    ...(certnames.address(name) == null ? entry(0, vector(2, [0, ...vector(2, text(name))])) : []),
     ...entry(10, vector(2, pairs(groups()))),
     ...entry(11, [1, 0]),
-    ...entry(13, vector(2, pairs([...signatures(), 0x0401, 0x0501]))),
+    ...entry(13, vector(2, pairs([...signatures(), 0x0401, 0x0501, 0x0601]))),
     ...entry(16, protocols(protocol)),
     ...entry(23, []),
     ...entry(0xff01, [0]),
     ...entry(43, vector(1, pairs([VERSION, LEGACY]))),
     ...cookies,
-    ...entry(50, vector(2, pairs([...signatures(), 0x0401, 0x0501]))),
+    ...entry(50, vector(2, pairs([...signatures(), 0x0401, 0x0501, 0x0601]))),
     0, 51, ((n + 2) >> 8) & 255, (n + 2) & 255, (n >> 8) & 255, n & 255, ...shares
   ]
   if (offers.length > 65535) {
@@ -134,31 +126,31 @@ function hello(name: string, randomBytes: int[], shares: int[], cookie: int[], p
 }
 
 function client(host: string, randomBytes: int[], hybridShare: int[], xShare: int[], protocol: string): int[] | null {
-  const name = certnames.host(host)
+  const name = certnames.peer(host)
   if (name == null) {
     return null
   }
   if (randomBytes.length != 32 || hybridShare.length != offer(HYBRID) || xShare.length != offer(X25519) ||
-      !octets(randomBytes) || !octets(hybridShare) || !octets(xShare)) {
+      !tlsrecord.octets(randomBytes) || !tlsrecord.octets(hybridShare) || !tlsrecord.octets(xShare)) {
     return null
   }
   return hello(name, randomBytes, [...entry(HYBRID, hybridShare), ...entry(X25519, xShare)], [], protocol)
 }
 
 function second(host: string, randomBytes: int[], pShare: int[], cookie: int[], protocol: string): int[] | null {
-  const name = certnames.host(host)
+  const name = certnames.peer(host)
   if (name == null) {
     return null
   }
-  if (randomBytes.length != 32 || pShare.length != offer(P256) || !octets(randomBytes) || !octets(pShare) ||
-      !octets(cookie) || pShare[0] != 4) {
+  if (randomBytes.length != 32 || pShare.length != offer(P256) || !tlsrecord.octets(randomBytes) || !tlsrecord.octets(pShare) ||
+      !tlsrecord.octets(cookie) || pShare[0] != 4) {
     return null
   }
   return hello(name, randomBytes, entry(P256, pShare), cookie, protocol)
 }
 
 function framed(message: int[]): bool {
-  return message.length >= 44 && octets(message) && message[0] == 2 && number(message, 1, 3) == message.length - 4 &&
+  return message.length >= 44 && tlsrecord.octets(message) && message[0] == 2 && number(message, 1, 3) == message.length - 4 &&
     number(message, 4, 2) == LEGACY && message[38] == 0 && member(suites(), number(message, 39, 2)) && message[41] == 0 &&
     number(message, 42, 2) == message.length - 44
 }
@@ -268,7 +260,7 @@ function chose(message: int[], protocol: string): bool {
 }
 
 function extensions(message: int[], protocol: string): bool {
-  if (message.length < 6 || !octets(message) || message[0] != 8 || number(message, 1, 3) != message.length - 4 ||
+  if (message.length < 6 || !tlsrecord.octets(message) || message[0] != 8 || number(message, 1, 3) != message.length - 4 ||
       number(message, 4, 2) != message.length - 6) {
     return false
   }
@@ -320,7 +312,7 @@ function hash12(suite: int): int {
 }
 
 function server12(message: int[], protocol: string): Server12 | null {
-  if (message.length < 42 || number(message, 4, 2) != LEGACY || message[38] > 32 || !octets(message)) {
+  if (message.length < 42 || number(message, 4, 2) != LEGACY || message[38] > 32 || !tlsrecord.octets(message)) {
     return null
   }
   if (same(message, 6, 38, text(RETRY)) || same(message, 30, 38, text("DOWNGRD\x01")) || same(message, 30, 38, text("DOWNGRD\x00"))) {

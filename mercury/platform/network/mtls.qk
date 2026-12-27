@@ -1,4 +1,4 @@
-type MTLSConfig = { cert?: string, key?: string, passphrase?: string }
+type MTLSConfig = { cert?: string, key?: string }
 
 type MTLSVariable = "MERCURY_CLIENT_CERT" | "MERCURY_CLIENT_KEY"
 
@@ -64,9 +64,6 @@ function load(): Loaded uses files, shell, clock, random, screen {
   }
   if (key.content != null) {
     config.key = key.content
-  }
-  if (passphrase != "") {
-    config.passphrase = passphrase
   }
   return { config, errors }
 }

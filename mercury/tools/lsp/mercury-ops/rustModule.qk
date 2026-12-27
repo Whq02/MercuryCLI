@@ -81,10 +81,6 @@ type Owner = { path: Segment[], visibility: string }
 
 type Mover = { env: opsTypes.OpEnv, sourcePath: string, texts: Map<string, string>, modules: Map<string, ModulePath>, locations: Map<int, json.Value>, decided: Map<string, bool> }
 
-function refuse(message: string): lspServerManager.LspError {
-  return lspServerManager.failure(message)
-}
-
 function local(path: string[]): Scope {
   return { pub: false, path }
 }
@@ -94,11 +90,6 @@ function lastNewline(text: string, at: int): int {
     return text.startsWith("\n") ? 0 : -1
   }
   return text.lastIndexOf("\n", at)
-}
-
-function lineEnd(text: string, offset: int): int {
-  const next = text.indexOf("\n", offset)
-  return next < 0 ? text.length : next + 1
 }
 
 function indentAt(text: string, offset: int): string {
@@ -148,7 +139,7 @@ function parentOf(t: treesitter.Tree, i: int): int {
 }
 
 function namedKids(t: treesitter.Tree, i: int): int[] {
-  return i < 0 ? [] : workspaceSyntax.namedKids(t, i)
+  return i < 0 ? [] : grammarParser.namedKids(t, i)
 }
 
 function named(t: treesitter.Tree, i: int): int[] {
@@ -356,15 +347,15 @@ function absolute(path: string, module: string[], locals: string[]): string {
 
 function cut(text: string, start: int, end: int, pending: Edit[]): Edit {
   const from = lastNewline(text, start - 1) + 1
-  if (text.slice(from, start).trim() != "" || text.slice(end, lineEnd(text, end)).trim() != "") {
+  if (text.slice(from, start).trim() != "" || text.slice(end, patch.lineEnd(text, end)).trim() != "") {
     return { start, end, text: "" }
   }
-  let to = lineEnd(text, end)
+  let to = patch.lineEnd(text, end)
   const before = from == 0 ? "" : text.slice(lastNewline(text, from - 2) + 1, from)
-  const after = text.slice(to, lineEnd(text, to))
+  const after = text.slice(to, patch.lineEnd(text, to))
   if (before.trim() == "" && after.trim() == "") {
     if (to < text.length) {
-      to = lineEnd(text, to)
+      to = patch.lineEnd(text, to)
     } else if (from > 0 && !pending.some(edit => edit.end == from)) {
       return { start: from - before.length, end: to, text: "" }
     }
@@ -374,7 +365,7 @@ function cut(text: string, start: int, end: int, pending: Edit[]): Edit {
 
 function insertion(text: string, at: int, indent: string, lines: string[]): Edit {
   const previous = text.slice(lastNewline(text, at - 2) + 1, at)
-  const next = text.slice(at, lineEnd(text, at))
+  const next = text.slice(at, patch.lineEnd(text, at))
   const open = at == 0 || previous.trim() == "" || previous.trimEnd().endsWith("{")
   const close = at == text.length || next.trim() == "" || next.trim().startsWith("}")
   const body = lines.map(line => line.split("\n").map(part => `${indent}${part}\n`).join("")).join("\n")
@@ -510,7 +501,7 @@ function usesOf(t: treesitter.Tree, text: string, body: int): [int, int][] {
   let out: [int, int][] = []
   for (const child of namedKids(t, body)) {
     if (t.nodes[child].type == "use_declaration") {
-      out.push([t.nodes[child].start, lineEnd(text, t.nodes[child].end)])
+      out.push([t.nodes[child].start, patch.lineEnd(text, t.nodes[child].end)])
     }
   }
   return out
@@ -535,7 +526,7 @@ function walkPlaces(t: treesitter.Tree, text: string, node: int, mut found: Map<
           glob = true
         }
       }
-      found.set(t.nodes[child].start, { uses: usesOf(t, text, body), start: lineEnd(text, t.nodes[body].start), indent: first >= 0 ? indentAt(text, t.nodes[first].start) : `${indentAt(text, t.nodes[child].start)}    `, parent: outer < 0 ? -1 : t.nodes[outer].start, glob })
+      found.set(t.nodes[child].start, { uses: usesOf(t, text, body), start: patch.lineEnd(text, t.nodes[body].start), indent: first >= 0 ? indentAt(text, t.nodes[first].start) : `${indentAt(text, t.nodes[child].start)}    `, parent: outer < 0 ? -1 : t.nodes[outer].start, glob })
     }
     walkPlaces(t, text, child, found)
   }
@@ -551,7 +542,7 @@ function places(t: treesitter.Tree, text: string): Map<int, Place> {
       break
     }
   }
-  found.set(-1, { uses: usesOf(t, text, 0), start: leading >= 0 ? lineEnd(text, t.nodes[leading].end) : 0, indent: "", parent: -1, glob: false })
+  found.set(-1, { uses: usesOf(t, text, 0), start: leading >= 0 ? patch.lineEnd(text, t.nodes[leading].end) : 0, indent: "", parent: -1, glob: false })
   walkPlaces(t, text, 0, found)
   return found
 }
@@ -676,7 +667,7 @@ function macroMentions(t: treesitter.Tree, name: string, references: int[]): Men
 
 function rustFiles(dir: string, mut found: string[]) uses files fails lspServerManager.LspError {
   const entries = files.list(dir) catch {
-    fail refuse(`EACCES: permission denied, scandir '${dir}'`)
+    fail lspServerManager.failure(`EACCES: permission denied, scandir '${dir}'`)
   }
   for (const entry of entries) {
     const path = paths.join(filesPath.style(), dir, entry.name)
@@ -835,7 +826,7 @@ function readItem(t: treesitter.Tree, text: string, offset: int): Item fails lsp
   }
   const nameNode = node >= 0 && ITEMS.includes(t.nodes[node].type) ? nameOf(t, node) : -1
   if (node < 0 || nameNode < 0) {
-    fail refuse(prompts.RUST_MOVE_POINT_AT)
+    fail lspServerManager.failure(prompts.RUST_MOVE_POINT_AT)
   }
   let start = t.nodes[node].start
   for (let i = top.indexOf(node) - 1; i >= 0; i -= 1) {
@@ -873,7 +864,7 @@ function readItem(t: treesitter.Tree, text: string, offset: int): Item fails lsp
 
 function parse(text: string): treesitter.Tree uses files, shell, network, clock fails lspServerManager.LspError {
   return refactorSyntax.parsed("rust", text) catch (e: refactorSyntax.SyntaxRefused) {
-    fail refuse(e.message)
+    fail lspServerManager.failure(e.message)
   }
 }
 
@@ -898,15 +889,15 @@ function readFile(file: string): string uses files fails lspServerManager.LspErr
   try {
     return files.read(file)
   } catch (e: files.NotFound) {
-    fail refuse(`ENOENT: no such file or directory, open '${file}'`)
+    fail lspServerManager.failure(`ENOENT: no such file or directory, open '${file}'`)
   } catch {
-    fail refuse(`EACCES: permission denied, open '${file}'`)
+    fail lspServerManager.failure(`EACCES: permission denied, open '${file}'`)
   }
 }
 
 function textOf(mut m: Mover, file: string): string uses files, shell, random fails lspServerManager.LspError {
   if (!readable(m, file)) {
-    fail refuse(prompts.rustMoveMustRead(show(m, file)))
+    fail lspServerManager.failure(prompts.rustMoveMustRead(show(m, file)))
   }
   const known = m.texts.get(file)
   if (known != null) {
@@ -978,7 +969,7 @@ function moduleOf(mut w: lspServerManager.World, mut m: Mover, file: string): Mo
   while (true) {
     const parents = links(request(w, current, "experimental/parentModule", `{"textDocument":${textDocument(current)},"position":{"line":0,"character":0}}`))
     if (parents.length > 1) {
-      fail refuse(prompts.rustMoveManyParents(show(m, current)))
+      fail lspServerManager.failure(prompts.rustMoveManyParents(show(m, current)))
     }
     const declaring = fileOf(parents[0] ?? null)
     if (!declaring.endsWith(".rs")) {
@@ -993,6 +984,31 @@ function moduleOf(mut w: lspServerManager.World, mut m: Mover, file: string): Mo
     current = declaring
   }
   return { root: current, path }
+}
+
+function declaringFile(target: string, root: string): string uses files {
+  const style = filesPath.style()
+  const folder = paths.dirname(style, target)
+  const candidates = [root, paths.join(style, folder, "mod.rs"), `${folder}.rs`]
+  return candidates.find((file, k) => (k > 0 || paths.dirname(style, file) == folder) && folders.exists(file)) ?? ""
+}
+
+function besideVisibility(from: ModulePath, home: string): string {
+  const own = from.path[from.path.length - 1]
+  return own != null && own.file == home ? own.visibility : "pub(crate)"
+}
+
+function declaration(text: string, line: string): Edit uses files, shell, network, clock fails lspServerManager.LspError {
+  const tree = parse(text)
+  const items = tree.nodes[0].children.filter(i => tree.nodes[i].named)
+  const modules = items.filter(i => tree.nodes[i].type == "mod_item" && !tree.nodes[i].children.some(child => tree.nodes[child].type == "declaration_list"))
+  if (modules.length > 0) {
+    const at = patch.lineEnd(text, tree.nodes[modules[modules.length - 1]].end)
+    return { start: at, end: at, text: text[at - 1] == "\n" ? `${line}\n` : `\n${line}` }
+  }
+  const first = items.find(i => tree.nodes[i].type != "inner_attribute_item" && !nodeText(tree, i).startsWith("//!"))
+  const at = first == null ? text.length : tree.nodes[first].start
+  return { start: at, end: at, text: `${line}\n\n` }
 }
 
 function resolveUse(mut w: lspServerManager.World, mut m: Mover, at: int): json.Value uses files, shell, network, clock, random fails lspServerManager.LspError {
@@ -1084,38 +1100,44 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
     fresh = true
   }
   let to: ModulePath = from
+  let home = ""
   if (fresh) {
     const own = stem(sourcePath)
     const folder = ["lib", "main", "mod"].includes(own) ? paths.dirname(style, sourcePath) : paths.join(style, paths.dirname(style, sourcePath), own)
     const name = stem(target)
-    if (target != paths.join(style, folder, `${name}.rs`) || !regex.test(IDENTIFIER, name) || name == "_") {
-      fail refuse(prompts.rustMoveNoSuchModule(show(m, target), show(m, paths.join(style, folder, "helpers.rs"))))
+    home = target == paths.join(style, folder, `${name}.rs`) ? "" : declaringFile(target, from.root)
+    if (target != paths.join(style, folder, `${name}.rs`) && home == "" || !target.endsWith(".rs") || !regex.test(IDENTIFIER, name) || name == "_") {
+      fail lspServerManager.failure(prompts.rustMoveNoSuchModule(show(m, target), show(m, paths.join(style, folder, "helpers.rs"))))
     }
     if (!identifierSpelling(name)) {
-      fail refuse(prompts.RUST_MOVE_KEYWORD)
+      fail lspServerManager.failure(prompts.RUST_MOVE_KEYWORD)
     }
-    if (name == item.name || item.items.has(name)) {
-      fail refuse(prompts.rustMoveNameTaken(item.name, show(m, sourcePath)))
+    if (home == "" && (name == item.name || item.items.has(name))) {
+      fail lspServerManager.failure(prompts.rustMoveNameTaken(item.name, show(m, sourcePath)))
     }
-    to = { root: from.root, path: from.path.concat([{ name, visibility: item.visibility.text, file: "", at: -1 }]) }
+    const parent = home == "" ? from : moduleOf(w, m, home)
+    if (parent.root != from.root) {
+      fail lspServerManager.failure(prompts.rustMoveOtherCrate(show(m, target), show(m, sourcePath)))
+    }
+    to = { root: from.root, path: parent.path.concat([{ name, visibility: home == "" ? item.visibility.text : besideVisibility(from, home), file: "", at: -1 }]) }
   } else {
     textOf(m, target)
     to = moduleOf(w, m, target)
     if (to.root != from.root) {
-      fail refuse(prompts.rustMoveOtherCrate(show(m, target), show(m, sourcePath)))
+      fail lspServerManager.failure(prompts.rustMoveOtherCrate(show(m, target), show(m, sourcePath)))
     }
   }
   const t = names(to.path)
   const tPath = pathOf(t)
   const declaredScope = scopeOf(item.visibility.text, a)
   if (declaredScope == null) {
-    fail refuse(prompts.rustMoveVisibility(item.visibility.text))
+    fail lspServerManager.failure(prompts.rustMoveVisibility(item.visibility.text))
   }
   const scope = declaredScope
   const seen = reach(from.path)
   const visible = scope.pub ? seen : seen.pub || scope.path.length > seen.path.length ? scope : seen
   if (!covers(reach(to.path), visible)) {
-    fail refuse(prompts.rustMoveUnreachable(item.name, tPath))
+    fail lspServerManager.failure(prompts.rustMoveUnreachable(item.name, tPath))
   }
   const references = links(request(w, sourcePath, "textDocument/references", `{"textDocument":${textDocument(sourcePath)},"position":${positionJson(positionAt(source, item.nameAt))},"context":{"includeDeclaration":false}}`))
   let byFile: Map<string, int[]> = new Map()
@@ -1150,7 +1172,7 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
       continue
     }
     const tree = refactorSyntax.parsed("rust", current) catch {
-      fail refuse(prompts.rustMoveUnconfirmedSyntax(show(m, file), item.name))
+      fail lspServerManager.failure(prompts.rustMoveUnconfirmedSyntax(show(m, file), item.name))
     }
     const mentions = macroMentions(tree, item.name, byFile.get(file) ?? [])
     for (const at of mentions.calls) {
@@ -1169,7 +1191,7 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
       const window = current.slice(math.max(0, at - 400), at)
       const found = regex.find(CRATE_PATH, window, 0)
       if (found == null) {
-        fail refuse(prompts.rustMoveMacroBody(show(m, file), positionAt(current, at).line + 1, item.name, a.map(word => `${word}::`).join("")))
+        fail lspServerManager.failure(prompts.rustMoveMacroBody(show(m, file), positionAt(current, at).line + 1, item.name, a.map(word => `${word}::`).join("")))
       }
       const head = regex.group(found, window, 1) ?? ""
       const middle = regex.group(found, window, 2) ?? ""
@@ -1177,17 +1199,17 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
         continue
       }
       if (file == sourcePath && inItem(at)) {
-        fail refuse(prompts.rustMoveMacroNamesItself(item.name))
+        fail lspServerManager.failure(prompts.rustMoveMacroNamesItself(item.name))
       }
       carried.push({ file, edit: { start: at - (found.end - found.start) + head.length, end: at, text: `${t.map(word => `::${word}`).join("")}::` } })
     }
   }
   if (unreadable.length > 0) {
     unreadable.sort()
-    fail refuse(prompts.rustMoveUnreadable(item.name, unreadable.slice(0, 3).join(", "), unreadable.length - 3))
+    fail lspServerManager.failure(prompts.rustMoveUnreadable(item.name, unreadable.slice(0, 3).join(", "), unreadable.length - 3))
   }
   if (unexpanded.length > 0) {
-    fail refuse(prompts.rustMoveUnexpanded(unexpanded.join(", "), item.name))
+    fail lspServerManager.failure(prompts.rustMoveUnexpanded(unexpanded.join(", "), item.name))
   }
   let publicPath = scope.pub && seen.pub
   for (let depth = a.length - 1; depth >= 0; depth -= 1) {
@@ -1229,7 +1251,7 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
       }
       const there = names(moduleOf(w, m, file).path).concat(route.chain)
       if (covers(scope, local(there))) {
-        fail refuse(prompts.rustMoveGlobReexport(show(m, file), positionAt(current, end).line + 1, pathOf(a), item.name))
+        fail lspServerManager.failure(prompts.rustMoveGlobReexport(show(m, file), positionAt(current, end).line + 1, pathOf(a), item.name))
       }
     }
   }
@@ -1252,7 +1274,7 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
     for (const reference of found.references) {
       const own = file == sourcePath && inItem(reference.at)
       if (own && reference.use != null) {
-        fail refuse(prompts.rustMoveImportsItself(item.name))
+        fail lspServerManager.failure(prompts.rustMoveImportsItself(item.name))
       }
       const qualifier = reference.qualifier
       if (reference.inert || qualifier == null) {
@@ -1286,7 +1308,7 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
         }
         const home = file == target && reference.scope == -1 && use.binds
         if (home && ![item.name, `${item.name} as ${item.name}`].includes(compact(use.tail))) {
-          fail refuse(prompts.rustMoveTargetImports(show(m, target), use.tail, pathOf(a)))
+          fail lspServerManager.failure(prompts.rustMoveTargetImports(show(m, target), use.tail, pathOf(a)))
         }
         if (!home) {
           want(imports, file, reference.scope, `${use.attributes}${use.visibility != "" ? `${use.visibility} ` : ""}use ${head}::${use.tail};`)
@@ -1309,7 +1331,7 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
         rootOf.set(file, moduleOf(w, m, file).root)
       }
       if (rootOf.get(file) != from.root) {
-        fail refuse(prompts.rustMoveForeignGlob(show(m, file), item.name))
+        fail lspServerManager.failure(prompts.rustMoveForeignGlob(show(m, file), item.name))
       }
       want(imports, file, reference.scope, file == sourcePath && reference.scope == -1 && reexport != "" ? reexport : `use ${tPath}::${item.name};`)
     }
@@ -1318,7 +1340,7 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
     want(imports, sourcePath, -1, reexport)
   }
   if (external.length > 0 && (!reach(to.path).pub || !scope.pub)) {
-    fail refuse(prompts.rustMoveNotPublic(external.map(file => show(m, file)).join(", "), item.name, tPath))
+    fail lspServerManager.failure(prompts.rustMoveNotPublic(external.map(file => show(m, file)).join(", "), item.name, tPath))
   }
   let hidden: string[] = []
   for (const run of item.relative) {
@@ -1326,7 +1348,7 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
       continue
     }
     if (run.ups > a.length) {
-      fail refuse(prompts.rustMoveSuperAboveRoot(item.name))
+      fail lspServerManager.failure(prompts.rustMoveSuperAboveRoot(item.name))
     }
     const depth = a.length - run.ups
     const parent = a.slice(0, depth)
@@ -1442,10 +1464,10 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
     }
   }
   if (hidden.length > 0) {
-    fail refuse(prompts.rustMoveHidden(item.name, hidden.join(", "), tPath, hidden.length > 1))
+    fail lspServerManager.failure(prompts.rustMoveHidden(item.name, hidden.join(", "), tPath, hidden.length > 1))
   }
   if (needs.length > 0 && !covers(reach(from.path), local(t))) {
-    fail refuse(prompts.rustMoveCannotName(tPath, pathOf(a), item.name))
+    fail lspServerManager.failure(prompts.rustMoveCannotName(tPath, pathOf(a), item.name))
   }
   let unused: Map<string, Binding[]> = new Map()
   let generated = 0
@@ -1550,9 +1572,12 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
     }
   }
   if (conflicts.length > 0) {
-    fail refuse(prompts.rustMoveConflicts(show(m, target), conflicts.join(", "), conflicts.length > 1))
+    fail lspServerManager.failure(prompts.rustMoveConflicts(show(m, target), conflicts.join(", "), conflicts.length > 1))
   }
-  addEdits(edits, sourcePath, [fresh ? { start: item.start, end: item.end, text: `${item.visibility.text != "" ? `${item.visibility.text} ` : ""}mod ${t[t.length - 1]};` } : cut(source, item.start, item.end, edits.get(sourcePath) ?? [])])
+  if (home != "") {
+    addEdits(edits, home, [declaration(textOf(m, home), `${besideVisibility(from, home) != "" ? `${besideVisibility(from, home)} ` : ""}mod ${t[t.length - 1]};`)])
+  }
+  addEdits(edits, sourcePath, [fresh && home == "" ? { start: item.start, end: item.end, text: `${item.visibility.text != "" ? `${item.visibility.text} ` : ""}mod ${t[t.length - 1]};` } : cut(source, item.start, item.end, edits.get(sourcePath) ?? [])])
   for (const [file, byScope] of imports) {
     const current = textOf(m, file)
     const placesOf = surveys.get(file)?.places ?? new Map()
@@ -1593,6 +1618,6 @@ function rustMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, destinatio
     answer = `{"changes":{${changes.join(",")}},"documentChanges":[{"kind":"create","uri":${uri}},{"textDocument":{"uri":${uri},"version":null},"edits":[${created}]}]}`
   }
   return json.parse(answer) catch (e) {
-    fail refuse(`${e}`)
+    fail lspServerManager.failure(`${e}`)
   }
 }

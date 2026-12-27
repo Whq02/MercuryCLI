@@ -1,0 +1,103 @@
+const APPLICATION = ".app"
+const PUNCTUATION = regex.compile("[^\\p{L}\\p{N}]", "gu")
+
+function folders(): string[] uses shell {
+  const home = shell.env("HOME") ?? ""
+  return ["/Applications", `${home}/Applications`, "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities"]
+}
+
+function plain(name: string): string {
+  return regex.replace(PUNCTUATION, name.toLowerCase(), "")
+}
+
+door function shownName(path: string): string uses shell fails system.Missing {
+  const text = macDesktop.cfString(path)
+  const manager = macDesktop.send(macDesktop.classNamed("NSFileManager"), "defaultManager")
+  const shown = macDesktop.nsText(macDesktop.sendWith(manager, "displayNameAtPath:", text))
+  macDesktop.release(text)
+  return shown ?? ""
+}
+
+function near(wanted: string): string | null uses files, shell fails system.Missing {
+  const words = ` ${wanted.toLowerCase()} `
+  let same: string[] = []
+  let found: string[] = []
+  for (const folder of folders()) {
+    const entries = files.list(folder) catch { continue }
+    for (const file of entries.map(each => each.name).filter(each => each.endsWith(APPLICATION))) {
+      const path = `${folder}/${file}`
+      const names = [file.slice(0, file.length - APPLICATION.length), shownName(path)]
+      if (names.some(name => plain(name) == plain(wanted))) {
+        same.push(path)
+      } else if (names.some(name => ` ${name.toLowerCase()} `.includes(words))) {
+        found.push(path)
+      }
+    }
+  }
+  return same.length > 0 ? same[0] : found.length == 1 ? found[0] : null
+}
+
+door function known(wanted: string): string | null uses shell fails system.Missing | macDesktop.MacFault {
+  const workspace = macDesktop.workspaceOf()
+  const text = macDesktop.cfString(wanted)
+  const path = macDesktop.nsText(macDesktop.sendWith(workspace, "fullPathForApplication:", text))
+  const url = path != null ? 0 : macDesktop.sendWith(workspace, "URLForApplicationWithBundleIdentifier:", text)
+  const place = url == 0 ? path : macDesktop.nsText(macDesktop.send(url, "path"))
+  macDesktop.release(text)
+  return place
+}
+
+door function identityAt(path: string): string | null uses shell fails system.Missing {
+  const text = macDesktop.cfString(path)
+  const bundle = macDesktop.sendWith(macDesktop.classNamed("NSBundle"), "bundleWithPath:", text)
+  const identity = bundle == 0 ? null : macDesktop.nsText(macDesktop.send(bundle, "bundleIdentifier"))
+  macDesktop.release(text)
+  return identity
+}
+
+function installed(wanted: string): nativeHost.HostApp | null uses files, shell fails system.Missing | macDesktop.MacFault {
+  if (wanted.trim() == "") {
+    return null
+  }
+  const pool = macDesktop.poolPush()
+  const path = known(wanted) ?? near(wanted)
+  const identity = path == null ? null : identityAt(path)
+  macDesktop.poolPop(pool)
+  if (path == null || identity == null) {
+    return null
+  }
+  const name = path.slice(path.lastIndexOf("/") + 1)
+  return { identity, name: name.endsWith(APPLICATION) ? name.slice(0, name.length - APPLICATION.length) : name, pid: null, title: null, bounds: null, windowId: null, tty: null, bundlePath: path }
+}
+
+function running(wanted: string): nativeHost.HostApp uses files, shell fails system.Missing | macDesktop.MacFault {
+  return macDesktop.findApplication(wanted) catch (e: macDesktop.MacFault) {
+    const held = e.note.includes(nativeHost.NONE_RUNNING) ? installed(wanted) : null
+    if (held == null || held.identity.toLowerCase() == wanted.toLowerCase()) {
+      fail e
+    }
+    return macDesktop.findApplication(held.identity) catch (_other: macDesktop.MacFault) { fail e }
+  }
+}
+
+function runningPid(identity: string): int uses files, shell fails system.Missing {
+  const found = macDesktop.findApplication(identity) catch (_e: macDesktop.MacFault) {
+    return 0
+  }
+  return found.pid ?? 0
+}
+
+function start(wanted: string): nativeHost.HostApp | null uses files, shell, clock fails system.Missing | macDesktop.MacFault {
+  const found = installed(wanted)
+  if (found == null) {
+    return null
+  }
+  const before = runningPid(found.identity)
+  const done = shell.run(shellQuote.quote(["/usr/bin/open", "-g", "-a", found.bundlePath ?? ""]), { timeout: 10000, env: shell.environ() }) catch {
+    return null
+  }
+  if (before != 0 && done.code == 0) {
+    macSight.keptUnder(before)
+  }
+  return done.code == 0 ? found : null
+}

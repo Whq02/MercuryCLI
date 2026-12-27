@@ -6,7 +6,12 @@ function assistantError(target: route.Target, fault: dialog.Fault): string {
   if (fault.code != null && compatChatCallModel.onLane(target)) {
     return compatFaults.compatFaultToTypedError(fault)
   }
-  return fault.kind == "auth" && fault.status != null ? "authentication_failed" : "unknown"
+  return fault.kind == "auth" && (fault.status != null || target.family != "local") ? "authentication_failed" : "unknown"
+}
+
+function accountRefused(target: route.Target, fault: dialog.Fault): bool {
+  const typed = assistantError(target, fault)
+  return typed == "authentication_failed" || typed == "billing_error" || (fault.kind == "auth" && fault.status == null)
 }
 
 function noModelToRun(message: string): string uses files, shell, secrets {
@@ -18,17 +23,21 @@ function noModelToRun(message: string): string uses files, shell, secrets {
   return `no model to run: Mercury could not read a model list (${names}). Try again, or name a model with --model`
 }
 
-function modelFailure(target: route.Target, fault: dialog.Fault, typed: string): json.Value uses files, shell, secrets {
+function modelFailure(target: route.Target, fault: dialog.Fault, typed: string, nowMs: int, lead: bool): json.Value uses files, shell, secrets, screen, clock, random {
   let message = fault.message == "" ? "The model call failed" : fault.message
   if (message == apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE || message == chooseAModel.CHOOSE_A_MODEL_DOOR) {
     message = processState.getIsSessionOneShotHeadless() ? noModelToRun(message) : `${message}, ${localAccounts.localRoadBesideSignIn()}`
+  }
+  const limitedMs = typed == "rate_limit" ? recoveryBudget.limitWaitMs(fault, nowMs) : null
+  if (lead && runtimePosture.isUnattendedRun() && (limitedMs != null || accountRefused(target, fault))) {
+    message = [message, ...(limitedMs == null ? [] : planResets.atRunLimit(providerUsage.usageForProvider(target.family, target.model).resets ?? [], nowMs)), ...runSlots.offers(target.family, target.model)].join("\n")
   }
   const wire = fault.wire
   let detail: string[] = []
   if (target.wire == "anthropic" && wire != null && wire != "") {
     detail.push(errorLog.withoutStackFrames(`Error: ${wire}`))
   }
-  return project.outcomeError(message, vocabulary.errorClassOf(typed), detail)
+  return project.outcomeError(message, vocabulary.errorClassOf(typed), detail, limitedMs == null ? null : (nowMs + limitedMs) / 1000)
 }
 
 function reportFailure(current: crew.Crew, message: string, error: json.Value) uses screen {

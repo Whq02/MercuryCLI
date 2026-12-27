@@ -57,25 +57,8 @@ type HostRecord = {
   retuning?: hostTune.HostRetune
 }
 
-function idFits(id: string): bool {
-  if (id == "") {
-    return false
-  }
-  for (let i = 0; i < id.length; i += 1) {
-    const c = id[i]
-    if (!((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" || c == "-")) {
-      return false
-    }
-  }
-  return true
-}
-
 function hostHome(): string uses files, shell {
   return settings.home() ?? "."
-}
-
-function joined(base: string, part: string): string uses files {
-  return paths.join(filesPath.style(), base, part)
 }
 
 function ensureDirectory(dir: string): string uses files {
@@ -88,22 +71,22 @@ function ensureDirectory(dir: string): string uses files {
 
 function hostDirectory(): string uses files, shell {
   ensureDirectory(hostHome())
-  return ensureDirectory(joined(hostHome(), "host"))
+  return ensureDirectory(filesPath.join(hostHome(), "host"))
 }
 
 function podsDirectory(): string uses files, shell {
-  return joined(joined(hostHome(), "host"), "pods")
+  return filesPath.join(filesPath.join(hostHome(), "host"), "pods")
 }
 
 function podKeysDirectory(): string uses files, shell {
-  return ensureDirectory(joined(hostDirectory(), "pod-keys"))
+  return ensureDirectory(filesPath.join(hostDirectory(), "pod-keys"))
 }
 
 function podKnownHostsFile(id: string): string uses files, shell fails HostFailed {
-  if (!idFits(id)) {
+  if (!strings.idShaped(id)) {
     fail HostFailed { message: "Invalid host record id" }
   }
-  return joined(podKeysDirectory(), `${id}.known_hosts`)
+  return filesPath.join(podKeysDirectory(), `${id}.known_hosts`)
 }
 
 function removeQuietly(path: string) uses files {
@@ -114,15 +97,15 @@ function removeQuietly(path: string) uses files {
 }
 
 function forgetPodKnownHosts(id: string, pinnedHostsFile: string | null) uses files, shell {
-  const dir = joined(joined(hostHome(), "host"), "pod-keys")
-  if (idFits(id)) {
-    removeQuietly(joined(dir, `${id}.known_hosts`))
+  const dir = filesPath.join(filesPath.join(hostHome(), "host"), "pod-keys")
+  if (strings.idShaped(id)) {
+    removeQuietly(filesPath.join(dir, `${id}.known_hosts`))
     const names = files.list(dir) catch {
       return
     }
     for (const entry of names) {
       if (entry.name.startsWith(`${id}-`) && entry.name.endsWith(".known_hosts")) {
-        removeQuietly(joined(dir, entry.name))
+        removeQuietly(filesPath.join(dir, entry.name))
       }
     }
   }
@@ -133,10 +116,10 @@ function forgetPodKnownHosts(id: string, pinnedHostsFile: string | null) uses fi
 }
 
 function recordPath(id: string): string uses files, shell fails HostFailed {
-  if (!idFits(id)) {
+  if (!strings.idShaped(id)) {
     fail HostFailed { message: "Invalid host record id" }
   }
-  return joined(podsDirectory(), `${id}.json`)
+  return filesPath.join(podsDirectory(), `${id}.json`)
 }
 
 function parsed(text: string): HostRecord | null {
@@ -155,6 +138,16 @@ function readHostRecord(id: string): HostRecord | null uses files, shell fails H
   return parsed(text)
 }
 
+function rentalSignIn(id: string | null): refreshTurn.Road | null uses files, shell {
+  if (id == null || id == "") {
+    return null
+  }
+  const record = readHostRecord(id) catch {
+    return null
+  }
+  return record?.vendor == "huggingface" && record?.huggingfaceCredential?.source == "stored" ? huggingfaceAccounts.RENEWAL : null
+}
+
 function writeHostRecord(record: HostRecord) uses files, shell, clock, random fails HostFailed  {
   hostDirectory()
   ensureDirectory(podsDirectory())
@@ -167,17 +160,24 @@ function writeHostRecord(record: HostRecord) uses files, shell, clock, random fa
   }
 }
 
-function patchHostRecord(id: string, patch: (record: HostRecord) => HostRecord): HostRecord | null uses files, shell, clock, random fails HostFailed  {
-  const record = readHostRecord(id)
-  if (record == null) {
-    return null
+function patchHostRecord(id: string, patch: (record: HostRecord) => HostRecord): HostRecord | null uses files, shell, clock fails HostFailed  {
+  const path = recordPath(id)
+  let next: HostRecord | null = null
+  durablePublish.changed(path, text => {
+    const held = text == null ? null : parsed(text)
+    const made = held == null ? null : patch(held)
+    next = made
+    return made == null ? null : `${json.stringify(made)}\n`
+  }, { mode: 0o600 }) catch (e) {
+    if (e.phase == "read") {
+      return null
+    }
+    fail HostFailed { message: `The host record ${id} could not be written.` }
   }
-  const next = patch(record)
-  writeHostRecord(next)
   return next
 }
 
-function removeHostRecord(id: string) uses files, shell, secrets fails HostFailed {
+function removeHostRecord(id: string) uses files, shell, secrets, clock fails HostFailed {
   const record = readHostRecord(id)
   removeQuietly(recordPath(id))
   forgetPodKnownHosts(id, record?.target?.pinnedHostsFile)
@@ -198,7 +198,7 @@ function hostRecords(): HostRecord[] uses files, shell fails HostFailed {
     if (!entry.name.endsWith(".json")) {
       continue
     }
-    const text = files.read(joined(dir, entry.name)) catch {
+    const text = files.read(filesPath.join(dir, entry.name)) catch {
       continue
     }
     const record = parsed(text)
@@ -208,21 +208,4 @@ function hostRecords(): HostRecord[] uses files, shell fails HostFailed {
     out.push(record)
   }
   return out
-}
-
-function hostRecordsSnapshot(): string uses files, shell {
-  const dir = podsDirectory()
-  const names = files.list(dir) catch {
-    return ""
-  }
-  let parts: string[] = []
-  for (const entry of names) {
-    if (entry.name.endsWith(".json")) {
-      const text = files.read(joined(dir, entry.name)) catch {
-        continue
-      }
-      parts.push(`${entry.name}\u{0}${text}`)
-    }
-  }
-  return parts.join("\u{0}")
 }

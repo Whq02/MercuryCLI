@@ -22,6 +22,8 @@ const SUBPACKAGES: resultText.Pair = { today: "{runner} is declared in more than
 
 const SUBDIRECTORY: resultText.Pair = { today: "{root} declares its manifests one level down — {list} — pass framework: to pick one, or run from the package", text: "The manifests for {root} are one level below it: {list}. Select one with `framework:`, or run from the package." }
 
+const BESIDE: resultText.Pair = { today: "\nNOTE: not in this call: the tests of {list} — pass framework, or path for another folder", text: "\nNOTE: This call does not include the tests of {list}.\nTo run them, set `framework` to their runner. For a different folder, set `path`." }
+
 const MISSING_PROFILE: resultText.Pair = { today: "no {runner} test profile in {root}'s manifests{note}{here}{under}", text: "No {runner} test profile in the manifests for {root}{note}{here}{under}" }
 
 const AMBIGUOUS: resultText.Pair = { today: "{root} declares multiple test runners: {options} — pass framework: to pick one", text: "Test runners for {root}: {options}. Select one with `framework:`." }
@@ -70,7 +72,7 @@ const TERMINATED: resultText.Pair = { today: "debuggee terminated before any sto
 
 const RUNNING: resultText.Pair = { today: "still running (no stop within 20s) — inspect with the Debug tool", text: "The test still runs (no stop within 20s). Inspect with Debug." }
 
-const CONTINUE: resultText.Pair = { today: "continue with the Debug tool (op:\"stack\"/\"scopes\"/\"variables\"/\"continue\"; finish with op:\"disconnect\", session \"{session}\")", text: "Continue with Debug (`op:\"stack\"/\"scopes\"/\"variables\"/\"continue\"`). Finish with `op:\"disconnect\"`, session \"{session}\"." }
+const CONTINUE: resultText.Pair = { today: "continue with the Debug tool (op:\"stack\"/\"scopes\"/\"variables\"/\"continue\"; finish with op:\"disconnect\", session \"{session}\")", text: "Continue with Debug and `session: \"{session}\"`." }
 
 const DEBUG: resultText.Pair = { today: "debugging {node} ({framework}) in Debug session '{session}': ", text: "Debug session '{session}' for {node} ({framework}): " }
 

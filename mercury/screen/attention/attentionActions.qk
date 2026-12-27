@@ -1,19 +1,15 @@
-type DispatchIntent = { intentId: string, kind: "prompt" | "board-dispatch", value: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent> | null }
+type DispatchIntent = { value: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent> | null }
 
-type DispatchReceipt = { kind: "dispatch-accepted", intentId: string, route: "session" | "agent" } | { kind: "dispatch-unavailable", intentId: string, reason: string }
-
-function mintIntentId(): string uses random {
-  return `di-${numerals.hex(random.bytes(6))}`
-}
+type DispatchReceipt = { kind: "dispatch-accepted" } | { kind: "dispatch-unavailable", reason: string }
 
 function submitDispatch(intent: DispatchIntent, now: int): DispatchReceipt uses files, shell, network, clock, random, screen, secrets {
   if (intent.value.text.trim() == "") {
-    return { kind: "dispatch-unavailable", intentId: intent.intentId, reason: "empty dispatch" }
+    return { kind: "dispatch-unavailable", reason: "empty dispatch" }
   }
   const pasted = intent.pastedContents
   const receipt = focusedConnector.sendWords(intent.value, pasted == null ? {} : { pastedContents: pasted }, now)
   if (receipt.state == "refused") {
-    return { kind: "dispatch-unavailable", intentId: intent.intentId, reason: receipt.detail }
+    return { kind: "dispatch-unavailable", reason: receipt.detail }
   }
-  return { kind: "dispatch-accepted", intentId: intent.intentId, route: "session" }
+  return { kind: "dispatch-accepted" }
 }

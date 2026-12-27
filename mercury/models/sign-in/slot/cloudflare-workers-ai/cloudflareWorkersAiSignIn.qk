@@ -2,7 +2,7 @@ const WORKERS_AI_PAGE = "https://dash.cloudflare.com/?to=/:account/ai/workers-ai
 const TOKEN_NAMES = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_AUTH_TOKEN"]
 
 function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
-  slotRun.open(run, WORKERS_AI_PAGE, "")
+  slotRun.openBeside(run, WORKERS_AI_PAGE)
   slotRun.say("On the Workers AI page, Use REST API makes a token and shows the Account ID.")
   const accessToken = slotRun.ask(run, { name: "token", label: "Cloudflare API token", hint: "Use REST API \u{203a} Create a Workers AI API Token", secret: "masked" }).trim()
   const account = cloudflareAiGatewaySignIn.askedAccount(run)

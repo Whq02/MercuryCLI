@@ -1,0 +1,188 @@
+const QUIET_MS = 1500
+const STEPS = 75
+const BREAKS_MS = 4000
+const CHAT_HOLDS = ["mode", "model", "effort", "continue", "resume", "title", "draft", "stepsTo"]
+
+type Going = { session: string, folder: string }
+
+let next: Going | null = null
+let note = ""
+let came = ""
+let stays = false
+let tookBack = false
+
+door function under(given: Map<string, string[]>) {
+  note = commandLine.text(given, "stepsTo") ?? ""
+  came = note == "" ? "" : commandLine.text(given, "resume") ?? ""
+  stays = [...given.keys()].some(key => !CHAT_HOLDS.includes(key))
+  tookBack = commandLine.on(given, "stays")
+}
+
+door function toldOnce(): string uses files, shell {
+  const version = tookBack ? handover.deployedRuntime()?.version ?? "" : ""
+  tookBack = false
+  return version == "" ? "" : `Mercury v${version} did not start in this window. This is Mercury v${product.MERCURY_VERSION}.`
+}
+
+door function staysAsStarted(): bool {
+  return stays
+}
+
+door function wentOn(session: string): bool {
+  return came != "" && came == session
+}
+
+door function going(): bool {
+  return next != null
+}
+
+door function goes(to: Going) {
+  next = to
+}
+
+door function taken(): Going | null {
+  const to = next
+  next = null
+  return to
+}
+
+door function noted(): string {
+  return note
+}
+
+door function follow(): int uses files, shell, clock, random, screen, secrets {
+  return jobs.kept(spawn following(chat.visit()))
+}
+
+function following(mine: int): int uses files, shell, clock, random, screen, secrets {
+  const watch = files.watch(installLayout.resolveLayoutRoots().versionsDir, false) catch { return 0 }
+  while (chat.stays(mine)) {
+    const command = wishes.takesTheMove() ?? selfUpdate.takesTheMove()
+    if (command != null) {
+      movesChats(command)
+    }
+    chat.folderChanges(mine, watch) catch { return 0 }
+  }
+  files.unwatch(watch)
+  return 0
+}
+
+function movesChats(command: int) uses files, shell, clock, random, screen, secrets {
+  const folder = `${settings.home() ?? ""}/daemon`
+  const env = envStamps.scrubSessionEnvStamps(hostEnv.hostEnv("own")).env
+  try {
+    shell.detach(headlessRun.startAs(shell.program()).concat(["wish", "follow", `${command}`]), { cwd: folder, append: `${folder}/daemon.log`, env, secrets: true })
+  } catch (e: shell.NotStarted | wishes.Refused) {
+    debugLog.logForDebugging("the open chats stay in the Mercury before the change", "debug")
+  }
+}
+
+function engineTree(): string | null {
+  const verdict = handshake.lastDaemonHandshake()
+  return verdict != null && verdict.heal == "reopen" ? verdict.daemon?.buildTree : null
+}
+
+function due(): Going | null uses files, shell {
+  const tree = engineTree()
+  if (files.system() == "windows" || tree == null || staysAsStarted() || !focusedConnector.hasFocusedSession() || !takesTheWindow()) {
+    return null
+  }
+  const session = focusedConnector.focusedSessionId()
+  if (!planeBoot.sameBuildTree(seatProjections.readSessionFacts(session, null)?.buildTree, tree)) {
+    return null
+  }
+  const folder = folderOf(session)
+  return folder == null ? null : { session, folder }
+}
+
+function takesTheWindow(): bool uses files, shell {
+  const deployed = handover.deployedRuntime()
+  const program = deployed?.script ?? ""
+  return semver.gt(deployed?.version ?? "", product.MERCURY_VERSION) || wishes.changed(program) || wishes.changed(wishes.running()) && wishes.withoutThem(program)
+}
+
+function folderOf(session: string): string | null uses files, shell {
+  const record = sessionListings.findSessionRecord(session)
+  if (record == null) {
+    return null
+  }
+  const store = paths.dirname(filesPath.style(), record)
+  const folder = store == transcriptsPaths.activeProjectDir() ? filesCwd.getCwd("") : resumeMiss.projectFolderOf(store)
+  if (folder == null) {
+    return null
+  }
+  try {
+    return files.realpath(folder) == files.realpath(daemonConnector.workspace(session).originalCwd) ? folder : null
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function draftStands(now: int): bool uses files {
+  const draft = chat.draftNow(now)
+  if (draft == null) {
+    return false
+  }
+  promptDraft.writePage(promptDraft.owner(), draft)
+  const kept = promptDraft.readDraftSync(promptDraft.owner())
+  if (kept == null) {
+    return promptDraft.isEmptyDraft(draft)
+  }
+  return kept.text == draft.text && kept.pastedContents.size == draft.pastedContents.size && kept.missingPastes.length == draft.missingPastes.length
+}
+
+function stepped(now: int): bool uses files, shell {
+  const to = due()
+  if (to == null || chat.quietFor(now) < QUIET_MS || !draftStands(now)) {
+    return false
+  }
+  goes(to)
+  chat.steps()
+  return true
+}
+
+function over(code: int): int uses files, shell, screen, network, clock, random, secrets {
+  const to = taken()
+  if (to == null) {
+    return code
+  }
+  if (noted() == "") {
+    const ended = waits(to)
+    if (ended != 0) {
+      windowLeaves.tellDaemonTheWindowLeaves()
+    }
+    return ended
+  }
+  files.write(noted(), json.stringify(to)) catch { return code }
+  return STEPS
+}
+
+function waits(first: Going): int uses files, shell, screen, clock, random, secrets {
+  const path = paths.join(filesPath.style(), settings.home() ?? "", `window-${shell.self()}.txt`)
+  let to = first
+  let broke = false
+  let back = false
+  while (true) {
+    const program = back ? shell.program() : handover.deployedRuntime()?.script ?? shell.program()
+    const began = clock.awake()
+    const words = headlessRun.startAs(program).concat(back ? ["--resume", to.session, "--stays"] : ["--resume", to.session, "--steps-to", path])
+    const ran = shell.run(words, { inherit: true, cwd: to.folder, env: shell.environ(), secrets: true }) catch { return 1 }
+    if (ran.code == STEPS) {
+      to = json.parse(files.read(path)) catch { return 1 }
+      files.remove(path) catch (e: files.NotFound | files.Denied) { debugLog.logForDebugging(`the note of a window stays: ${e.path}`, "debug") }
+      continue
+    }
+    if (ran.code != 0) {
+      screen.write(shutdownRestoration.cleanupTerminalModes())
+    }
+    if (ran.code == 0 || broke || clock.awake() - began > BREAKS_MS) {
+      return ran.code
+    }
+    broke = true
+    if (wishes.changed(program)) {
+      wishes.setAside() catch { return ran.code }
+    } else {
+      back = true
+    }
+  }
+}

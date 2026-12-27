@@ -1,6 +1,5 @@
 const ENGINE_DISPATCH_MODELS = ["gpt", "glm", "kimi", "deepseek", "grok", "muse", "compat", "huggingface", "local", "gemini", "openrouter", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
-const SIGN_IN_DOORS = ["openai", "zai", "moonshot", "deepseek", "xai", "meta", "huggingface", "gemini", "openrouter", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
-const ENGINE_ID_SHAPES = "gpt-*, glm-*, kimi-*, deepseek-*, grok-*, muse-spark-*, gemini-*, google/*, mistral-*, minimax-*, command-*, qwen3*, qwen-*, compat/*, huggingface/*, local/*, openrouter/*, nous/*, together/*"
+const ENGINE_ID_SHAPES = "gpt-*, glm-*, kimi-*, deepseek-*, grok-*, muse-*, gemini-*, google/*, mistral-*, minimax-*, command-*, qwen*, compat/*, huggingface/*, local/*, openrouter/*, nous/*, together/*"
 const SIGNED_OUT = regex.compile("^no-(api-key|credential|account):", "")
 
 function routeOfClass(word: string): string {
@@ -28,7 +27,7 @@ function engineProviderOf(modelParam: string): string | null uses files, shell {
 
 function providerUnavailableRefusal(provider: string, reason: string | null): string {
   const why = reason ?? "unknown"
-  if (SIGN_IN_DOORS.includes(provider) && regex.test(SIGNED_OUT, why)) {
+  if (provider != "anthropic" && modelRegistry.SIGN_IN_FAMILIES.includes(provider) && regex.test(SIGNED_OUT, why)) {
     return `Engine provider ${provider} is unavailable (${why}) \u{2014} the operator is not signed in to ${routeLaw.providerDisplayName(provider)}; /logins ${provider} connects it. mercury://models lists the providers that are signed in; never switch to another provider on your own.`
   }
   if (provider == "local") {

@@ -70,7 +70,7 @@ function askedAccount(run: slotSignIn.Run): string uses clock, screen, files, sh
 }
 
 function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
-  slotRun.open(run, AI_GATEWAY_PAGE, "")
+  slotRun.openBeside(run, AI_GATEWAY_PAGE)
   slotRun.say("Third-party models spend the credits this page shows. The token needs Workers AI Read: Use REST API on the Workers AI page makes one and shows the Account ID.")
   const accessToken = slotRun.ask(run, { name: "token", label: "Cloudflare API token", hint: "with Workers AI Read", secret: "masked" }).trim()
   const account = askedAccount(run)

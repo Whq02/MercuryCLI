@@ -1,0 +1,22 @@
+function named(id: string): bool {
+  return id.toLowerCase().includes("claude-")
+}
+
+function opened(sent: slotSignIn.Sent, field: string): string {
+  const named = `{"model":${json.stringify(sent.model)}`
+  return sent.body.startsWith(named) ? `{${field}${sent.body.slice(named.length)}` : sent.body
+}
+
+function efforts(id: string): string[] {
+  return modelEffort.effortVocabularyFor(anthropicfamily.homeLane(modelNames.firstPartyNameToCanonical(id))).vocabulary
+}
+
+function rowOf(id: string, takes: string, priced: int): slotSignIn.SignInModel uses files, shell {
+  const known = modelNames.firstPartyNameToCanonical(id)
+  const efforts = efforts(id)
+  const row: slotSignIn.SignInModel = { id, images: true, efforts: efforts.length > 0 ? efforts : null, dialect: "messages", takes, priced }
+  const limits = factsCapabilities.modelLimits(known) catch {
+    return row
+  }
+  return { ...row, contextWindow: limits.window, maxOutputTokens: limits.output.upperLimit }
+}

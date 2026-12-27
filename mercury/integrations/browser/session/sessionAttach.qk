@@ -118,7 +118,7 @@ function browserSocket(endpoint: AttachEndpoint): Found uses network {
   const version = json.parse(parts.join("")) catch {
     return { socket: "", failure: browserActionText.attachNoSocket(endpoint.address) }
   }
-  const named = cdp.field(version, "webSocketDebuggerUrl")
+  const named = wirecore.at(version, "webSocketDebuggerUrl")
   if (named == null || named.kind != "string") {
     return { socket: "", failure: browserActionText.attachNoSocket(endpoint.address) }
   }
@@ -181,22 +181,22 @@ function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoi
     holdId = id
     w.holds.push({
       id, wire, seq: 1, child: -1, connected: true, gone: false, attached: { endpoint: endpoint.address, product: "", opened: [], adopted: 0, opensBehind: files.system() == "macos" },
-      resolution: { state: "ok", source: "attached", family: "", label: endpoint.address, executablePath: "", buildId: "" }, sandboxDowngraded: false, profileOrigin: null, profileDir: null,
-      tempDir: "", logFile: "", headless: false, proxy: -1, networkRefusal: { count: 0, last: null },
+      resolution: { source: "attached", label: endpoint.address, executablePath: "", buildId: "" }, sandboxDowngraded: false, profileOrigin: null, profileDir: null,
+      tempDir: "", logFile: "", headless: false, proxy: -1,
       baseline: { identity: null, languages: hostLang.languages, timeZone: localtime.load().name, locale: null, headers: null, touch: false }, pages: [], front: "", watched: false,
-      birthsAsked: false, downloads: null, arriving: [], unwanted: [], launchArrivals: null, creating: 0, product: "", userAgent: "", waits: [], frameTrees: [], claiming: [],
-      grantHolders: [], rememberedAuth: []
+      birthsAsked: false, downloads: null, arriving: [], unwanted: [], launchArrivals: null, creating: 0, product: "", userAgent: "", waits: [], claiming: [],
+      grantHolders: [], rememberedAuth: [], comesBack: false
     })
     let h = w.holds.length - 1
     cdp.call(w, h, "", "Target.setDiscoverTargets", `{"discover":true}`)
     const version = cdp.call(w, h, "", "Browser.getVersion", "{}")
     h = cdp.hold(w, id)
     let a = w.holds[h].attached ?? { endpoint: endpoint.address, product: "", opened: [], adopted: 0, opensBehind: false }
-    a.product = cdp.text(version, "product")
+    a.product = wirecore.text(version, "product")
     w.holds[h].attached = a
     const targets = cdp.call(w, h, "", "Target.getTargets", "{}")
     for (const info of cdp.list(targets, "targetInfos")) {
-      if (cdp.text(info, "type") == "page") {
+      if (wirecore.text(info, "type") == "page") {
         attachPage(w, cdp.hold(w, id), info)
       }
     }
@@ -214,6 +214,10 @@ function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoi
       owners.armIdleLease(w)
       return refusedAttach(browserActionText.attachNoTab(endpoint.address))
     }
+    if (w.resting.length > 0) {
+      w.resting = []
+      owners.sessionOver(w, false)
+    }
     w.goneAt = null
     w.launching = false
     owners.armIdleLease(w)
@@ -230,14 +234,14 @@ function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoi
 }
 
 function attachPage(mut w: sessionShapes.World, h: int, info: json.Value) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
-  const target = cdp.text(info, "targetId")
+  const target = wirecore.text(info, "targetId")
   if (cdpPage.pageAt(w, h, target) >= 0) {
     return
   }
   const session = sessionLaunch.attachClaimed(w, h, target)
   const baseline = w.holds[h].baseline
   const kit: sessionShapes.PageKit = { session, identity: null, languages: baseline.languages, timeZone: baseline.timeZone, presented: null, born: null, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
-  const p = births.newPage(w, h, target, session, cdp.text(info, "url"), kit, null)
+  const p = births.newPage(w, h, target, session, wirecore.text(info, "url"), kit, null)
   births.armAttached(w, h, p)
 }
 
@@ -251,7 +255,7 @@ function refreshAttachedTabs(mut w: sessionShapes.World) uses files, network, sh
   }
 }
 
-function adoptPages(mut w: sessionShapes.World, h: int): int uses files, network, shell, clock, random, secrets {
+function adoptPages(mut w: sessionShapes.World, h: int): int {
   let adopted = 0
   for (let p = 0; p < w.holds[h].pages.length; p += 1) {
     const birth = w.holds[h].pages[p].birth
@@ -266,14 +270,7 @@ function adoptPages(mut w: sessionShapes.World, h: int): int uses files, network
   return adopted
 }
 
-function armAttachedPage(mut w: sessionShapes.World, h: int, p: int) uses network, random, secrets
-  requires h >= 0 && h < w.holds.length
-  requires p >= 0 && p < w.holds[h].pages.length
-{
-  cdp.post(w, h, w.holds[h].pages[p].session, "Network.enable", "{}")
-}
-
-function adoptAttachedPage(mut w: sessionShapes.World, h: int, p: int): int uses network, random, secrets
+function adoptAttachedPage(mut w: sessionShapes.World, h: int, p: int): int
   requires h >= 0 && h < w.holds.length
   requires p >= 0 && p < w.holds[h].pages.length
 {
@@ -292,7 +289,6 @@ function adoptAttachedPage(mut w: sessionShapes.World, h: int, p: int): int uses
   w.holds[h].attached = a
   const t = wiring.tabSession(w, h, name, target)
   owners.forgetEnded(w, name)
-  armAttachedPage(w, h, p)
   return t
 }
 
@@ -315,7 +311,6 @@ function adoptPopup(mut w: sessionShapes.World, h: int, p: int, t: int) uses fil
     keptName = w.tabs[kept].tab
   }
   w.holds[h].pages[opener].wiring.popups.count += 1
-  w.holds[h].pages[opener].wiring.popups.last = shown
   w.holds[h].pages[opener].wiring.popups.log.push({ url: shown, tab: keptName })
   if (w.holds[h].pages[opener].wiring.popups.log.length > sessionShapes.POPUP_NOTES_KEPT) {
     w.holds[h].pages[opener].wiring.popups.log = w.holds[h].pages[opener].wiring.popups.log.slice(1)

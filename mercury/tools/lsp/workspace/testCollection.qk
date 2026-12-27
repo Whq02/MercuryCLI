@@ -57,12 +57,8 @@ type Loaded = { text: string | null }
 
 type Collection = { known: Set<string>, texts: Map<string, Loaded>, declared: Map<int, Collecting[]>, homes: Map<int, Collecting[]> }
 
-function posix(path: string): string uses files {
-  return files.system() == "windows" ? path.split("\\").join("/") : path
-}
-
 function testFile(path: string): bool uses files {
-  return regex.test(TEST_FILE, posix(path))
+  return regex.test(TEST_FILE, filesPath.posixSeparators(path))
 }
 
 function globs(patterns: string[]): Matcher {
@@ -105,12 +101,8 @@ function anyTest(regexes: regex.Regex[], text: string): bool {
   return false
 }
 
-function tail(word: string): string {
-  return word.slice(math.max(word.lastIndexOf("/"), word.lastIndexOf("\\")) + 1)
-}
-
 function runnerAt(words: string[], index: int): string {
-  const name = regex.replace(JS_SUFFIX, tail(words[index]), "")
+  const name = regex.replace(JS_SUFFIX, filesPath.lastName(words[index]), "")
   if (name == "jest" || name == "vitest") {
     return name
   }
@@ -122,7 +114,7 @@ function runnerAt(words: string[], index: int): string {
 
 function led(words: string[], index: int): bool {
   const word = words[index]
-  return regex.test(ASSIGNMENT, word) || word.startsWith("-") || LAUNCHERS.includes(tail(word)) || index > 0 && words[index - 1].startsWith("-")
+  return regex.test(ASSIGNMENT, word) || word.startsWith("-") || LAUNCHERS.includes(filesPath.lastName(word)) || index > 0 && words[index - 1].startsWith("-")
 }
 
 function scriptCalls(line: string): Call[] {
@@ -229,7 +221,7 @@ function visitSettings(tree: treesitter.Tree, i: int, parent: string | null, key
   let key = parent
   const scoped = parent == within
   const node = tree.nodes[i]
-  const kids = workspaceSyntax.namedKids(tree, i)
+  const kids = grammarParser.namedKids(tree, i)
   if (scoped && node.type == "object") {
     for (const child of kids) {
       if (tree.nodes[child].type == "spread_element") {
@@ -237,27 +229,27 @@ function visitSettings(tree: treesitter.Tree, i: int, parent: string | null, key
       }
     }
   }
-  if (scoped && node.type == "shorthand_property_identifier" && keys.includes(workspaceSyntax.nodeText(tree, i))) {
+  if (scoped && node.type == "shorthand_property_identifier" && keys.includes(grammarParser.nodeText(tree, i))) {
     settings.opaque = true
   }
   if (node.type == "pair") {
     const name = kids[0] ?? -1
     const value = kids.length > 0 ? kids[kids.length - 1] : -1
-    key = name < 0 ? null : importReach.quoted(tree, name) ?? workspaceSyntax.nodeText(tree, name)
+    key = name < 0 ? null : importReach.quoted(tree, name) ?? grammarParser.nodeText(tree, name)
     if (within != null && parent == null && key == within && (value < 0 || tree.nodes[value].type != "object")) {
       settings.opaque = true
     }
     if (scoped && value >= 0 && key != null && key != "" && keys.includes(key)) {
       let items: int[] = [value]
       if (tree.nodes[value].type == "array") {
-        items = workspaceSyntax.namedKids(tree, value).filter(item => tree.nodes[item].type != "comment")
+        items = grammarParser.namedKids(tree, value).filter(item => tree.nodes[item].type != "comment")
       }
       let words: string[] = []
       let missing = false
       for (const item of items) {
         if (tree.nodes[item].type == "spread_element") {
-          const inner = workspaceSyntax.namedKids(tree, item)
-          const given = spreadFor(inner.length > 0 ? workspaceSyntax.nodeText(tree, inner[0]) : "", jest)
+          const inner = grammarParser.namedKids(tree, item)
+          const given = spreadFor(inner.length > 0 ? grammarParser.nodeText(tree, inner[0]) : "", jest)
           if (given == null) {
             missing = true
           } else {
@@ -284,7 +276,7 @@ function visitSettings(tree: treesitter.Tree, i: int, parent: string | null, key
   }
 }
 
-function literalSettings(file: string, text: string, keys: string[], jest: bool, within: string | null): Settings uses files, shell, network, clock {
+function literalSettings(file: string, text: string, keys: string[], jest: bool, within: string | null): Settings uses clock {
   const tree = workspaceSyntax.tree(grammarFacility.languageForFile(file), text)
   let settings: Settings = { values: new Map(), opaque: tree == null }
   if (tree != null) {
@@ -348,7 +340,7 @@ function first(mut c: Collection, mut scope: workspaceScope.ReadScope, dir: stri
   return null
 }
 
-function configured(mut c: Collection, mut scope: workspaceScope.ReadScope, file: string | null, keys: string[], jest: bool, within: string | null): Settings uses files, shell, random, network, clock {
+function configured(mut c: Collection, mut scope: workspaceScope.ReadScope, file: string | null, keys: string[], jest: bool, within: string | null): Settings uses files, shell, random, clock {
   const text = file == null ? null : load(c, scope, file)
   if (file == null || text == null) {
     return { values: new Map(), opaque: file != null }
@@ -362,7 +354,7 @@ function configured(mut c: Collection, mut scope: workspaceScope.ReadScope, file
   return objectSettings(data, keys)
 }
 
-function jestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, cwd: string, args: string[], inline: Map<string, json.Value>): Collecting uses files, shell, random, network, clock {
+function jestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, cwd: string, args: string[], inline: Map<string, json.Value>): Collecting uses files, shell, random, clock {
   const style = filesPath.style()
   const flags = options(args, JEST_VALUED).flags
   let named: Flag | null = null
@@ -379,7 +371,7 @@ function jestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: work
   const settings = file != null ? configured(c, scope, file, JEST_KEYS, true, null) : objectSettings(inline, JEST_KEYS)
   const opaque = settings.opaque || settings.values.has("projects")
   const home = rooted != null ? paths.join(style, cwd, rooted.value) : paths.join(style, file != null ? paths.dirname(style, file) : cwd, (settings.values.get("rootDir") ?? [])[0] ?? ".")
-  const homeKey = posix(home)
+  const homeKey = filesPath.posixSeparators(home)
   const placed = (words: string[]): string[] => words.map(word => word.split("<rootDir>").join(homeKey))
   const roots = placed(settings.values.get("roots") ?? ["<rootDir>"]).map(root => paths.join(style, home, root))
   const rule: Rule = { kind: "jest", roots, regexes: patterns(placed(settings.values.get("testRegex") ?? [])), matches: globs(placed(settings.values.get("testMatch") ?? JEST_MATCH)), ignored: patterns(placed(settings.values.get("testPathIgnorePatterns") ?? JEST_IGNORED)) }
@@ -388,7 +380,7 @@ function jestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: work
   return { run: { framework: "jest", cwd, flags: words, main: named == null && rooted == null }, rule, named: "", note }
 }
 
-function vitestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, cwd: string, args: string[]): Collecting uses files, shell, random, network, clock {
+function vitestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, cwd: string, args: string[]): Collecting uses files, shell, random, clock {
   const style = filesPath.style()
   const kept = options(args, VITEST_VALUED).flags.filter(flag => VITEST_VALUED.includes(flag.name))
   function value(names: string[]): string | null {
@@ -429,7 +421,7 @@ function nodeRun(cwd: string, args: string[]): Collecting uses files {
   return { run: { framework: "node-test", cwd, flags: words, main: true }, rule: { kind: "node", cwd, named }, named: given.rest.join("\n"), note: "" }
 }
 
-function nodeRuns(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random, network, clock {
+function nodeRuns(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random, clock {
   const dir = graph.units[unit].dir
   const manifestFile = paths.join(filesPath.style(), dir, "package.json")
   const text = c.known.has(manifestFile) ? load(c, scope, manifestFile) : null
@@ -482,7 +474,7 @@ function nodeRuns(mut c: Collection, graph: workspaceGraph.Graph, mut scope: wor
   return runs
 }
 
-function pytestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting uses files, shell, random, network, clock {
+function pytestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting uses files, shell, random, clock {
   const dir = graph.units[unit].dir
   let words: string | null = null
   for (const [name, section] of PYTEST_CONFIGS) {
@@ -520,7 +512,7 @@ function pytestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: wo
   return { run: { framework: "pytest", cwd: dir, flags: [], main: true }, rule: { kind: "pytest", matches }, named: "", note: "" }
 }
 
-function own(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random, network, clock {
+function own(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random, clock {
   const known = c.declared.get(unit)
   if (known != null) {
     return known
@@ -531,12 +523,13 @@ function own(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspac
     runs = nodeRuns(c, graph, scope, unit)
   } else if (kind == "python") {
     runs = [pytestRun(c, graph, scope, unit)]
+  } else if (kind == "cargo" || kind == "go" || kind == "cmake") {
   }
   c.declared.set(unit, runs)
   return runs
 }
 
-function home(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random, network, clock {
+function home(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random, clock {
   if (unit < 0) {
     return []
   }
@@ -558,7 +551,7 @@ function collects(rule: Rule, path: string): bool uses files {
   const style = filesPath.style()
   switch (rule.kind) {
     case "jest": {
-      const name = posix(path)
+      const name = filesPath.posixSeparators(path)
       let rooted = false
       for (const root of rule.roots) {
         if (workspaceFiles.inside(root, path)) {
@@ -596,7 +589,7 @@ function collects(rule: Rule, path: string): bool uses files {
   return false
 }
 
-function runsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): TestRun[] | null uses files, shell, random, network, clock {
+function runsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): TestRun[] | null uses files, shell, random, clock {
   const kind = workspaceGraph.family(file)
   const found = kind == "node" || kind == "python" ? home(c, graph, scope, workspaceGraph.firstOwner(graph, file)) : []
   if (found.length == 0) {
@@ -611,7 +604,7 @@ function runsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: works
   return out.length > 0 ? out : null
 }
 
-function mainOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): TestRun | null uses files, shell, random, network, clock {
+function mainOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): TestRun | null uses files, shell, random, clock {
   for (const row of home(c, graph, scope, unit)) {
     if (row.run.main) {
       return row.run
@@ -620,7 +613,7 @@ function mainOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: works
   return null
 }
 
-function gapsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, units: int[]): string[] uses files, shell, random, network, clock {
+function gapsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, units: int[]): string[] uses files, shell, random, clock {
   let notes: string[] = []
   for (const unit of units) {
     for (const row of home(c, graph, scope, unit)) {

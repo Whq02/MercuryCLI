@@ -13,7 +13,7 @@ function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resour
     const all = journeyRunner.listJourneys(owner)
     let children: resourceContracts.ResourceChild[] = []
     for (const j of all) {
-      children.push({ ref: `mercury://journey/${j.id}`, title: j.id, summary: `[${j.state}] ${j.objective.slice(0, 60)} \u{2014} ${passed(j)}/${j.steps.length} passed` })
+      children.push({ ref: `mercury://journey/${j.id}`, title: j.id, summary: `[${j.state}] ${utf8.slice(j.objective, 0, 60)} \u{2014} ${passed(j)}/${j.steps.length} passed` })
     }
     return resourceContracts.found({ ref: "mercury://journey", kind: "journey", title: "journeys", summary: `${all.length} recorded this conversation`, mutable: true, children })
   }
@@ -50,5 +50,5 @@ function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resour
   structured.set("cleanup", wirecore.parse(json.stringify(j.cleanup)))
   structured.set("executionRef", j.executionRef)
   structured.set("evidenceRefs", wirecore.parse(json.stringify(j.evidenceRefs)))
-  return resourceContracts.found({ ref: `mercury://journey/${j.id}`, kind: "journey", title: `${j.id} [${j.state}]`, summary: `${j.objective.slice(0, 80)} \u{2014} ${passed(j)}/${j.steps.length} step(s) passed`, mutable: j.state == "running", structured: { kind: "map", map: structured } })
+  return resourceContracts.found({ ref: `mercury://journey/${j.id}`, kind: "journey", title: `${j.id} [${j.state}]`, summary: `${utf8.slice(j.objective, 0, 80)} \u{2014} ${passed(j)}/${j.steps.length} step(s) passed`, mutable: j.state == "running", structured: { kind: "map", map: structured } })
 }

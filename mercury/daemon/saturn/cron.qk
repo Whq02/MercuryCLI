@@ -17,32 +17,10 @@ const FIELD_RANGES: FieldRange[] = [
 const MINUTE_MS = 60000
 const HOUR_MS = 3600000
 
-const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
 const UNEVEN_STEP = regex.compile("^(?:\\*/(\\d+)\\s+\\*|\\d+\\s+\\*/(\\d+))\\s+\\*\\s+\\*\\s+\\*$", "")
-
-function parseIntStrict(text: string): int | null {
-  if (text.length == 0) {
-    return null
-  }
-  let value = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const digit = text.charCodeAt(i) - 48
-    if (digit < 0 || digit > 9) {
-      return null
-    }
-    if (value < 100000000000000) {
-      value = value * 10 + digit
-    }
-  }
-  return value
-}
-
-function blank(c: int): bool {
-  return c == 32 || (c >= 9 && c <= 13)
-}
 
 function words(text: string): string[] {
   const t = text.trim()
@@ -50,9 +28,9 @@ function words(text: string): string[] {
   let start = 0
   let i = 0
   while (i < t.length) {
-    if (blank(t.charCodeAt(i))) {
+    if (asciiKinds.blank(t.charCodeAt(i))) {
       out.push(t.slice(start, i))
-      while (i < t.length && blank(t.charCodeAt(i))) {
+      while (i < t.length && asciiKinds.blank(t.charCodeAt(i))) {
         i += 1
       }
       start = i
@@ -85,7 +63,7 @@ function expandField(field: string, range: FieldRange): int[] | null {
     const slash = item.indexOf("/")
     let step = 1
     if (slash != -1) {
-      const parsedStep = parseIntStrict(item.slice(slash + 1))
+      const parsedStep = numerals.whole(item.slice(slash + 1))
       if (parsedStep == null || parsedStep <= 0) {
         return null
       }
@@ -101,8 +79,8 @@ function expandField(field: string, range: FieldRange): int[] | null {
       if (dashParts.length != 2) {
         return null
       }
-      const start = parseIntStrict(dashParts[0])
-      const end = parseIntStrict(dashParts[1])
+      const start = numerals.whole(dashParts[0])
+      const end = numerals.whole(dashParts[1])
       if (start == null || end == null || start < range.min || end > range.max || start > end) {
         return null
       }
@@ -113,7 +91,7 @@ function expandField(field: string, range: FieldRange): int[] | null {
       if (slash != -1) {
         return null
       }
-      const n = parseIntStrict(base)
+      const n = numerals.whole(base)
       if (n == null || n < range.min || n > range.max) {
         return null
       }
@@ -260,7 +238,7 @@ function unevenStepWords(cron: string): string | null {
   }
   const minuteStep = regex.group(match, text, 1)
   const minutes = minuteStep != null
-  const step = parseIntStrict(minuteStep ?? regex.group(match, text, 2) ?? "") ?? 0
+  const step = numerals.whole(minuteStep ?? regex.group(match, text, 2) ?? "") ?? 0
   if (step == 0 || (minutes ? 60 : 24) % step == 0) {
     return null
   }
@@ -296,23 +274,23 @@ function cronToHuman(cron: string): string {
     return "Every minute"
   }
   if (minPart.startsWith("*/") && hourPart == "*" && restDaily) {
-    const step = parseIntStrict(minPart.slice(2))
+    const step = numerals.whole(minPart.slice(2))
     if (step != null && step > 0) {
       return step == 1 ? "Every minute" : `Every ${step} minutes`
     }
   }
-  const fixedMin = parseIntStrict(minPart)
+  const fixedMin = numerals.whole(minPart)
   if (fixedMin != null && hourPart == "*" && restDaily) {
     return fixedMin == 0 ? "Every hour" : `Every hour at :${numerals.two(fixedMin)}`
   }
   if (fixedMin != null && hourPart.startsWith("*/") && restDaily) {
-    const step = parseIntStrict(hourPart.slice(2))
+    const step = numerals.whole(hourPart.slice(2))
     if (step != null && step > 0) {
       const base = step == 1 ? "Every hour" : `Every ${step} hours`
       return fixedMin == 0 ? base : `${base} at :${numerals.two(fixedMin)}`
     }
   }
-  const fixedHour = parseIntStrict(hourPart)
+  const fixedHour = numerals.whole(hourPart)
   if (fixedMin != null && fixedHour != null) {
     const time = formatTime12(fixedHour, fixedMin)
     if (restDaily) {
@@ -322,16 +300,16 @@ function cronToHuman(cron: string): string {
       if (dowPart == "1-5") {
         return `Weekdays at ${time}`
       }
-      const singleDow = parseIntStrict(dowPart)
+      const singleDow = numerals.whole(dowPart)
       if (singleDow != null && singleDow <= 7) {
         return `Every ${WEEKDAY_NAMES[singleDow % 7]} at ${time}`
       }
     }
     if (domPart != "*" && monthPart != "*" && dowPart == "*") {
-      const fixedDom = parseIntStrict(domPart)
-      const fixedMonth = parseIntStrict(monthPart)
+      const fixedDom = numerals.whole(domPart)
+      const fixedMonth = numerals.whole(monthPart)
       if (fixedDom != null && fixedMonth != null && fixedMonth >= 1 && fixedMonth <= 12) {
-        return `${time} on ${fixedDom} ${MONTH_NAMES[fixedMonth - 1]}`
+        return `${time} on ${fixedDom} ${textFormat.MONTH_NAMES[fixedMonth - 1]}`
       }
     }
   }

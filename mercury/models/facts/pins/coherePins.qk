@@ -1,5 +1,4 @@
-const COHERE_OBSERVED_AT = "2026-12-09"
-const COHERE_EFFORTS = ["none", "high"]
+const PROVIDER = "cohere/"
 const COHERE_PREFIXES = ["command-", "north-", "c4ai-aya-", "tiny-aya-"]
 const COHERE_OTHER_LINES = ["embed", "rerank", "classify"]
 
@@ -12,46 +11,53 @@ type CohereDisplayPin = {
   outputMax: int,
   costInPerMtok?: float,
   costOutPerMtok?: float,
-  tools: bool,
+  tools?: bool,
+  nativeChatOnly?: bool,
   images: bool,
   reasoning: bool,
   efforts: string[]
 }
 
 const COHERE_DISPLAY_PINS: CohereDisplayPin[] = [
-  { observedAt: "2026-12-09", tools: true, images: true, reasoning: true, efforts: ["none", "high"], id: "command-a-plus-05-2026", displayName: "Command A+", contextWindow: 128_000, outputMax: 64_000 },
-  { observedAt: "2026-12-09", tools: true, images: false, reasoning: true, efforts: ["none", "high"], id: "north-mini-code-1.0", displayName: "North Mini Code 1.0", source: "https://docs.cohere.com/docs/models", contextWindow: 256_000, outputMax: 64_000 },
-  { observedAt: "2026-12-09", tools: true, images: false, reasoning: true, efforts: ["none", "high"], id: "command-a-reasoning-08-2025", displayName: "Command A Reasoning", contextWindow: 256_000, outputMax: 32_000 },
-  { observedAt: "2026-12-09", tools: true, images: false, reasoning: false, efforts: [], id: "command-a-03-2025", displayName: "Command A", contextWindow: 256_000, outputMax: 8000, costInPerMtok: 2.5, costOutPerMtok: 10 },
-  { observedAt: "2026-12-09", tools: true, images: true, reasoning: false, efforts: [], id: "command-a-vision-07-2025", displayName: "Command A Vision", contextWindow: 128_000, outputMax: 8000 },
-  { observedAt: "2026-12-09", tools: true, images: false, reasoning: false, efforts: [], id: "command-r-plus-08-2024", displayName: "Command R+", contextWindow: 128_000, outputMax: 4000, costInPerMtok: 2.5, costOutPerMtok: 10 },
-  { observedAt: "2026-12-09", tools: true, images: false, reasoning: false, efforts: [], id: "command-r-08-2024", displayName: "Command R", contextWindow: 128_000, outputMax: 4000, costInPerMtok: 0.15, costOutPerMtok: 0.6 },
-  { observedAt: "2026-12-09", tools: true, images: false, reasoning: false, efforts: [], id: "command-r7b-12-2024", displayName: "Command R7B", contextWindow: 128_000, outputMax: 4000 },
+  { observedAt: "2026-12-26", source: "https://docs.cohere.com/docs/command-a-plus", tools: true, images: true, reasoning: true, efforts: ["none", "high"], id: "command-a-plus-05-2026", displayName: "Command A+", contextWindow: 128_000, outputMax: 64_000, costInPerMtok: 0, costOutPerMtok: 0 },
+  { observedAt: "2026-12-26", source: "https://docs.cohere.com/docs/north-mini-code-1.0", tools: true, images: false, reasoning: true, efforts: ["none", "high"], id: "north-mini-code-1.0", displayName: "North Mini Code 1.0", contextWindow: 256_000, outputMax: 64_000, costInPerMtok: 0, costOutPerMtok: 0 },
+  { observedAt: "2026-12-26", source: "https://docs.cohere.com/docs/command-a-reasoning", tools: true, images: false, reasoning: true, efforts: ["none", "high"], id: "command-a-reasoning-08-2025", displayName: "Command A Reasoning", contextWindow: 256_000, outputMax: 32_000, costInPerMtok: 0, costOutPerMtok: 0 },
+  { observedAt: "2026-12-26", source: "https://docs.cohere.com/docs/command-a", tools: true, images: false, reasoning: false, efforts: [], id: "command-a-03-2025", displayName: "Command A", contextWindow: 256_000, outputMax: 8000, costInPerMtok: 2.5, costOutPerMtok: 10 },
+  { observedAt: "2026-12-26", source: "https://docs.cohere.com/docs/command-a-vision", nativeChatOnly: true, images: true, reasoning: false, efforts: [], id: "command-a-vision-07-2025", displayName: "Command A Vision", contextWindow: 128_000, outputMax: 8000, costInPerMtok: 0, costOutPerMtok: 0 },
+  { observedAt: "2026-12-26", source: "https://docs.cohere.com/docs/command-r-plus", tools: true, images: false, reasoning: false, efforts: [], id: "command-r-plus-08-2024", displayName: "Command R+", contextWindow: 128_000, outputMax: 4000, costInPerMtok: 2.5, costOutPerMtok: 10 },
+  { observedAt: "2026-12-26", source: "https://docs.cohere.com/docs/command-r", tools: true, images: false, reasoning: false, efforts: [], id: "command-r-08-2024", displayName: "Command R", contextWindow: 128_000, outputMax: 4000, costInPerMtok: 0.15, costOutPerMtok: 0.6 },
+  { observedAt: "2026-12-26", source: "https://docs.cohere.com/docs/command-r7b", tools: true, images: false, reasoning: false, efforts: [], id: "command-r7b-12-2024", displayName: "Command R7B", contextWindow: 128_000, outputMax: 4000, costInPerMtok: 0.0375, costOutPerMtok: 0.15 },
   { observedAt: "2026-12-09", tools: true, images: false, reasoning: false, efforts: [], id: "c4ai-aya-expanse-32b", displayName: "Aya Expanse 32B", contextWindow: 128_000, outputMax: 4000, costInPerMtok: 0.5, costOutPerMtok: 1.5 },
+  { observedAt: "2026-12-26", images: true, reasoning: false, efforts: [], id: "c4ai-aya-vision-32b", displayName: "Aya Vision 32B", source: "https://docs.cohere.com/docs/models", contextWindow: 16_000, outputMax: 4000 },
   { observedAt: "2026-12-09", tools: false, images: false, reasoning: false, efforts: [], id: "tiny-aya-global", displayName: "Tiny Aya Global", source: "https://docs.cohere.com/docs/tiny-aya", contextWindow: 8000, outputMax: 8000 },
   { observedAt: "2026-12-09", tools: false, images: false, reasoning: false, efforts: [], id: "tiny-aya-earth", displayName: "Tiny Aya Earth", source: "https://docs.cohere.com/docs/tiny-aya", contextWindow: 8000, outputMax: 8000 },
   { observedAt: "2026-12-09", tools: false, images: false, reasoning: false, efforts: [], id: "tiny-aya-fire", displayName: "Tiny Aya Fire", source: "https://docs.cohere.com/docs/tiny-aya", contextWindow: 8000, outputMax: 8000 },
   { observedAt: "2026-12-09", tools: false, images: false, reasoning: false, efforts: [], id: "tiny-aya-water", displayName: "Tiny Aya Water", source: "https://docs.cohere.com/docs/tiny-aya", contextWindow: 8000, outputMax: 8000 },
-  { observedAt: "2026-12-09", tools: false, images: false, reasoning: false, efforts: [], id: "command-a-translate-08-2025", displayName: "Command A Translate", source: "https://docs.cohere.com/docs/models", contextWindow: 8000, outputMax: 8000 },
-  { observedAt: "2026-12-09", tools: false, images: false, reasoning: false, efforts: [], id: "north-small-translate-1.0", displayName: "North Small Translate", source: "https://docs.cohere.com/docs/models", contextWindow: 16_000, outputMax: 16_000 }
+  { observedAt: "2026-12-26", source: "https://docs.cohere.com/docs/command-a-translate", tools: false, images: false, reasoning: false, efforts: [], id: "command-a-translate-08-2025", displayName: "Command A Translate", contextWindow: 8000, outputMax: 8000, costInPerMtok: 0, costOutPerMtok: 0 },
+  { observedAt: "2026-12-26", source: "https://docs.cohere.com/docs/north-small-translate-1.0", tools: false, images: false, reasoning: false, efforts: [], id: "north-small-translate-1.0", displayName: "North Small Translate", contextWindow: 16_000, outputMax: 16_000, costInPerMtok: 0, costOutPerMtok: 0 }
 ]
 
 function isCohereModelId(model: string): bool {
   const id = model.trim().toLowerCase()
-  return id == "cohere" || COHERE_PREFIXES.some(prefix => id.startsWith(prefix))
+  return id == "cohere" || id.startsWith(PROVIDER) || COHERE_PREFIXES.some(prefix => id.startsWith(prefix))
+}
+
+function selector(id: string): string {
+  return COHERE_PREFIXES.some(prefix => id.toLowerCase().startsWith(prefix)) ? id : `${PROVIDER}${id}`
+}
+
+function wireId(model: string): string {
+  const id = model.trim()
+  return id.toLowerCase().startsWith(PROVIDER) ? id.slice(PROVIDER.length) : id
 }
 
 function isCohereChatModelId(model: string): bool {
   const id = model.trim().toLowerCase()
-  return COHERE_PREFIXES.some(prefix => id.startsWith(prefix)) && !routeLaw.names(id, COHERE_OTHER_LINES)
-}
-
-function bareId(id: string): string {
-  return builtInModelTable.stripContextAnnotations(id.trim().toLowerCase())
+  return id != "" && !manifest.nameMatchesAny(id, COHERE_OTHER_LINES)
 }
 
 function cohereDisplayPin(id: string): CohereDisplayPin | null {
-  const bare = bareId(id)
+  const bare = builtInModelTable.bareId(wireId(id))
   return COHERE_DISPLAY_PINS.find(pin => pin.id == bare)
 }
 

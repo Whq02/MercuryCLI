@@ -16,7 +16,7 @@ function validateInput(given: json.Value, _use: tool.Use): tool.Validation uses 
   return ""
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const id = given != null && given.kind == "map" ? deleteCall.idOf(given.map) : ""
   const note = deleteCall.cronDeleteCall(id)
   let out: Map<string, json.Value> = new Map()

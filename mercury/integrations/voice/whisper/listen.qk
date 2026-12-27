@@ -2,16 +2,10 @@ const FLAG = "--transcribe-pcm"
 const DISCARD = "x\n"
 const DISCARDED = "{\"discarded\":true}\n"
 
-let meters: Map<string, int> = new Map()
+cache(64) let meters: Map<string, int> = new Map()
 
 door function note(name: string, elapsed: int) {
   meters.set(name, (meters.get(name) ?? 0) + elapsed)
-}
-
-door function times(): Map<string, int> {
-  const r = meters
-  meters = new Map()
-  return r
 }
 
 function release(model: tensor.Model, state: speechnet.State, plan: acoustic.Plan) uses files, shell {
@@ -89,11 +83,14 @@ door function recognize(model: tensor.Model, state: speechnet.State, plan: acous
       size = 0
       prepared = null
       nextWindow = second
+      metalDecoder.rest()
+      metalEncoder.rest()
       screen.write(DISCARDED)
       continue
     }
     if (piece == null) { break }
     if (piece == "") { continue }
+    if (size == 0) { metalEncoder.wake(model) }
     chunks.push(piece)
     size += piece.length
     if (framed && size >= nextWindow && nextWindow <= model.frames * 2 * 160 * 2) {
@@ -125,6 +122,8 @@ function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
       return 1
     }
     tensor.settle(model)
+    metalDecoder.rest()
+    metalEncoder.rest()
   }
   for (;;) {
     const start = clock.awake()
@@ -145,6 +144,8 @@ function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
       tensor.settle(model)
     }
     if (!framed) { break }
+    metalDecoder.rest()
+    metalEncoder.rest()
   }
   release(model, state, plan)
   return 0

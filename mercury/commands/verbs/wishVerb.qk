@@ -1,0 +1,151 @@
+const GROUP: subcommands.Group = {
+  name: "wish",
+  words: "Change Mercury itself. Mercury changes its own source, builds itself and keeps the change through each update",
+  options: [],
+  subs: [
+    { name: "list", args: "", words: "Show your wishes", options: [], run: listAction },
+    { name: "open", args: "", words: "Lay out the source of this Mercury. This prints the folder", options: [{ flags: "--clean", words: "Remove changes that are not in use" }], run: openAction },
+    { name: "on", args: "<words...>", words: "Build Mercury from the changed source and use it. The words say what is different", options: [], run: onAction },
+    { name: "off", args: "<number...>", words: "Take a wish back. `all` takes back each one", options: [], run: offAction },
+    { name: "carry", args: "", words: "Build your wishes into this version", options: [], hidden: true, run: carryAction },
+    { name: "follow", args: "<process>", words: "Move the open chats when that process ends", options: [], hidden: true, run: followAction },
+    { name: "read", args: "<record...>", words: "Read chats as the screen does", options: [], hidden: true, run: readAction },
+  ],
+  run: listAction,
+}
+
+const CARRY_MS = 1800000
+
+function refused(why: string): int uses screen {
+  screen.error(why)
+  return 1
+}
+
+function wishLine(wish: wishes.Wish): string {
+  return `${wish.id}. ${wish.words}${wish.waits == "" ? "" : `\n   waits: ${wish.waits.split("\n").join("\n   ")}`}`
+}
+
+function listAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen {
+  const known = wishes.kept() catch (e: wishes.Refused) {
+    return refused(e.why)
+  }
+  screen.print(known.wishes.length == 0 ? "no wishes" : known.wishes.map(wish => wishLine(wish)).join("\n"))
+  if (known.wishes.some(wish => wish.waits == "") && !wishes.inUse()) {
+    screen.print(`not in the Mercury that is on: \`${product.binaryName()} wish carry\` builds them into it`)
+  }
+  return 0
+}
+
+function openAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, clock {
+  try {
+    screen.print(wishes.lay())
+    if (commandLine.on(given, "clean")) {
+      wishes.clean()
+    }
+    const left = wishes.unfinished()
+    if (left.length > 0) {
+      screen.print(wishes.leftOpen(left))
+    }
+  } catch (e: wishes.Refused) {
+    return refused(e.why)
+  }
+  return 0
+}
+
+function onAction(operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const put = wishes.on(operands.join(" "), update.inAChat()) catch (e: wishes.Refused) {
+    return refused(e.why)
+  }
+  screen.print(`${wishLine(put.wish)}\n  on after ${put.ms / 1000} s: ${wishes.counted(put.wish.changes)} changed\n  ${wishes.powers(put.wish.changes)}`)
+  comesAlong()
+  return 0
+}
+
+function offAction(operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    const all = operands.length == 1 && operands[0] == "all"
+    const ids = all ? wishes.kept().wishes.map(wish => wish.id) : operands.map(word => parseInt(word) ?? 0)
+    const version = wishes.off(ids)
+    screen.print(installLayout.isWished(version) ? `taken back: ${operands.join(", ")}` : `taken back: ${operands.join(", ")}\n  Mercury is ${version} again`)
+  } catch (e: wishes.Refused) {
+    return refused(e.why)
+  }
+  comesAlong()
+  return 0
+}
+
+function comesAlong() uses files, shell, screen, network, clock, random, secrets {
+  if (!update.inAChat()) {
+    update.runningComesAlong()
+    return
+  }
+  if (files.system() == "windows") {
+    screen.print("  this window stays as it is: tell the user to close it and open Mercury again")
+    return
+  }
+  try {
+    wishes.moves(shell.self())
+    screen.print("  your window moves each open chat to it after its current step")
+  } catch (e: wishes.Refused) {
+    screen.print("  the open chats stay in the Mercury before it until you close and open them")
+  }
+}
+
+function followAction(operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  ownerWatch.awaitEnd(parseInt(operands.at(0) ?? "") ?? 0)
+  update.runningComesAlong()
+  return 0
+}
+
+function carryAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, clock, random {
+  const carried = wishes.carry() catch (e: wishes.Refused) {
+    return refused(e.why)
+  }
+  screen.print(carriedWords(carried))
+  return 0
+}
+
+function readAction(operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  for (const record of operands) {
+    const told = wishTrial.told(record)
+    screen.print(`${told.turns} turns, ${told.letters} letters, ${told.rows > 0 ? "drawn" : "NOTHING DRAWN"}`)
+  }
+  return 0
+}
+
+function carriedWords(carried: wishes.Carried): string {
+  const stand = carried.stand.length
+  const wait = carried.wait.map(wish => `\n  this one waits, tell Mercury to make it again: ${wish.words}`).join("")
+  return `${stand} of ${stand + carried.wait.length} wishes came along${wait}`
+}
+
+function startsBefore(argv: string[]): int | null uses files, shell, screen, clock, random, secrets {
+  if (!wishes.changed(wishes.running())) {
+    return null
+  }
+  if (!wishes.neverStarts()) {
+    wishes.begins()
+    return null
+  }
+  const program = wishes.setAside() catch { return null }
+  if (files.system() == "windows") {
+    screen.error("The changed Mercury did not start. Open Mercury again: it starts without your wishes.")
+    return 1
+  }
+  screen.error(wishes.BROKE)
+  const ran = shell.run(headlessRun.startAs(program).concat(argv), { inherit: true, env: shell.environ(), secrets: true }) catch { return null }
+  return ran.code
+}
+
+function followed(program: string): string uses files, shell {
+  const known = wishes.kept() catch {
+    return ""
+  }
+  if (known.wishes.length == 0) {
+    return ""
+  }
+  const ran = shell.run([program, "wish", "carry"], { env: shell.environ(), timeout: CARRY_MS }) catch {
+    return "\n  your wishes did not come along: the build did not end"
+  }
+  return `\n  ${(ran.code == 0 ? ran.stdout : `your wishes did not come along: ${ran.stderr}`).trim()}`
+}

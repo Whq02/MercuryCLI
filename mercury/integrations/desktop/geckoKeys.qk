@@ -1,0 +1,147 @@
+type Kind = "letter" | "delete" | "key"
+
+type Way = { from: atspiDesktop.Caret | null, kind: Kind, codes: int[], at: clock.Awake }
+
+type Told = { ref: atspiItems.Ref, moves: bool }
+
+type Tapped = { code: int, moves: bool }
+
+type Program = { pid: int, gecko: bool }
+
+const FOCUS_MS = 250
+const NEW_FIELD_MS = 100
+const SURE_FIELD_MS = 1000
+const BLIND_FIELD_MS = 40
+const POLL_MS = 1
+
+let way: Way | null = null
+let told: Told | null = null
+let tapped: Tapped | null = null
+let program: Program | null = null
+
+door function programNow(): Program | null {
+  return program
+}
+
+door function keepProgram(next: Program) {
+  program = next
+}
+
+function runs(pid: int): bool uses files {
+  const held = programNow()
+  if (held != null && held.pid == pid) {
+    return held.gecko
+  }
+  const loaded = files.read(`/proc/${pid}/maps`) catch { return false }
+  const gecko = loaded.includes("/libxul.so")
+  keepProgram({ pid, gecko })
+  return gecko
+}
+
+function focuses(pid: int): int uses files {
+  return runs(pid) ? FOCUS_MS : 0
+}
+
+door function wayTaken(): Way | null {
+  const held = way
+  way = null
+  return held
+}
+
+door function begun(next: Way) {
+  way = next
+}
+
+door function joined(code: int, at: clock.Awake): bool {
+  if (way == null || way.kind != "letter" || way.codes.includes(code)) {
+    return false
+  }
+  way.codes.push(code)
+  way.at = at
+  return true
+}
+
+door function toldNow(): Told | null {
+  return told
+}
+
+door function keepTold(next: Told) {
+  told = next
+}
+
+door function tappedNow(): Tapped | null {
+  return tapped
+}
+
+door function keepTapped(next: Tapped) {
+  tapped = next
+}
+
+function caretNow(field: atspiDesktop.Field): atspiDesktop.Caret | null uses shell, clock {
+  return atspiDesktop.caretOf(field) catch (e: system.Missing) { return null }
+}
+
+function silent(field: atspiDesktop.Field, waitMs: int = 0): bool uses shell, clock {
+  const items = field.items
+  if (items == null) {
+    return false
+  }
+  return atspiItems.owes(items.bus, items.line, waitMs) catch (e: system.Missing) { return true }
+}
+
+function pressed(field: atspiDesktop.Field, code: int, kind: Kind) uses shell, clock {
+  if (kind == "letter" && joined(code, clock.awake())) {
+    return
+  }
+  const from = landed(field) ?? caretNow(field)
+  begun({ from, kind, codes: [code], at: clock.awake() })
+}
+
+function patience(sent: Way, from: atspiDesktop.Caret): int {
+  const field = toldNow()
+  const key = tappedNow()
+  const moves = sent.kind == "letter" ? (field == null || field.ref != from.ref ? null : field.moves) : key == null || key.code != sent.codes[0] ? null : key.moves
+  return moves == null ? NEW_FIELD_MS : moves ? SURE_FIELD_MS : BLIND_FIELD_MS
+}
+
+function landed(field: atspiDesktop.Field): atspiDesktop.Caret | null uses shell, clock {
+  const sent = wayTaken()
+  if (sent == null) {
+    return null
+  }
+  const from = sent.from
+  if (from == null) {
+    clock.sleep(max(0, BLIND_FIELD_MS - (clock.awake() - sent.at)))
+    return null
+  }
+  let wait = patience(sent, from)
+  let seen = from
+  let since = sent.at
+  while (clock.awake() - since < wait) {
+    clock.sleep(POLL_MS)
+    const now = caretNow(field)
+    if (silent(field)) {
+      return null
+    }
+    if (now == null || (now.ref == seen.ref && (now.at == null || now.at == seen.at) && (sent.kind != "delete" || now.count == seen.count))) {
+      continue
+    }
+    if (sent.kind != "letter") {
+      keepTapped({ code: sent.codes[0], moves: true })
+      return now
+    }
+    keepTold({ ref: now.ref, moves: true })
+    if (now.at == (from.at ?? 0) + sent.codes.length) {
+      return now
+    }
+    seen = now
+    since = clock.awake()
+    wait = NEW_FIELD_MS
+  }
+  if (sent.kind != "letter") {
+    keepTapped({ code: sent.codes[0], moves: false })
+  } else if (seen == from) {
+    keepTold({ ref: from.ref, moves: false })
+  }
+  return null
+}

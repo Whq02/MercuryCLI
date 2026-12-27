@@ -1,5 +1,3 @@
-type StatusNoticeType = "warning" | "info"
-
 type StatusNoticeContext = { memoryFiles: instructionContracts.InstructionSourceEntry[], model: string }
 
 type NoticePiece = { text: string, tone: "warning" | "bold" | "dim" | "plain" }
@@ -7,10 +5,8 @@ type NoticePiece = { text: string, tone: "warning" | "bold" | "dim" | "plain" }
 type NoticeLine = { pieces: NoticePiece[], indent: int, middle: bool }
 
 type StatusNoticeDefinition = {
-  id: string,
-  type: StatusNoticeType,
-  isActive: (context: StatusNoticeContext) => bool uses files, shell, secrets fails files.Denied,
-  render: (context: StatusNoticeContext) => NoticeLine[] uses files, shell, secrets fails files.Denied
+  isActive: (context: StatusNoticeContext) => bool uses files, shell, secrets, clock, random fails files.Denied,
+  render: (context: StatusNoticeContext) => NoticeLine[] uses files, shell, secrets, clock, random fails files.Denied
 }
 
 type PinnedOverLimit = { pinned: int, used: int, limit: int }
@@ -27,7 +23,7 @@ const GAP: NoticeLine = { pieces: [], indent: 0, middle: false }
 
 function shortenInstructionFilePath(filePath: string): string uses files, shell {
   const cwd = filesCwd.getCwd("")
-  return filePath.startsWith(cwd) ? paths.relative(gitRoot.style(), cwd, filePath) ?? filePath : filePath
+  return filePath.startsWith(cwd) ? paths.relative(filesPath.style(), cwd, filePath) ?? filePath : filePath
 }
 
 function describeTokenSource(source: string): string uses files, shell, secrets {
@@ -39,8 +35,6 @@ function largeInstructionFiles(context: StatusNoticeContext): instructionContrac
 }
 
 const largeInstructionFilesNotice: StatusNoticeDefinition = {
-  id: "large-memory-files",
-  type: "warning",
   isActive: (context: StatusNoticeContext) => largeInstructionFiles(context).length > 0,
   render: (context: StatusNoticeContext) => largeInstructionFiles(context).map(file => ({
     pieces: [
@@ -55,8 +49,6 @@ const largeInstructionFilesNotice: StatusNoticeDefinition = {
 }
 
 const claudeAiExternalTokenNotice: StatusNoticeDefinition = {
-  id: "claude-ai-external-token",
-  type: "warning",
   isActive: (_context: StatusNoticeContext) => {
     if (!credentialsAuth.isClaudeAISubscriber()) {
       return false
@@ -68,8 +60,6 @@ const claudeAiExternalTokenNotice: StatusNoticeDefinition = {
 }
 
 const apiKeyConflictNotice: StatusNoticeDefinition = {
-  id: "api-key-conflict",
-  type: "warning",
   isActive: (_context: StatusNoticeContext) => {
     if (credentialsAuth.managedKey() == null) {
       return false
@@ -81,8 +71,6 @@ const apiKeyConflictNotice: StatusNoticeDefinition = {
 }
 
 const bothAuthMethodsNotice: StatusNoticeDefinition = {
-  id: "both-auth-methods",
-  type: "warning",
   isActive: (_context: StatusNoticeContext) => {
     const tokenSource = credentialsAuth.getAuthTokenSource()
     const apiKeySource = credentialsAuth.getAnthropicApiKeyWithSource(false).source
@@ -130,8 +118,6 @@ function pinnedOverLimitLine(status: PinnedOverLimit): string {
 }
 
 const pinnedOverLimitNotice: StatusNoticeDefinition = {
-  id: "pinned-over-limit",
-  type: "info",
   isActive: (_context: StatusNoticeContext) => pinnedOverLimit() != null,
   render: (_context: StatusNoticeContext) => {
     const status = pinnedOverLimit()
@@ -142,8 +128,13 @@ const pinnedOverLimitNotice: StatusNoticeDefinition = {
   }
 }
 
-const DEFINITIONS: StatusNoticeDefinition[] = [largeInstructionFilesNotice, pinnedOverLimitNotice, claudeAiExternalTokenNotice, apiKeyConflictNotice, bothAuthMethodsNotice]
+const movedMemoryNotice: StatusNoticeDefinition = {
+  isActive: (_context: StatusNoticeContext) => !bornSession.firstBirthPending() && mnemeMoved.untoldMoveLines().length > 0,
+  render: (_context: StatusNoticeContext) => mnemeMoved.untoldMoveLines().map(text => line([{ text: `${glyphs.GLYPH.info} ${text}`, tone: "dim" }]))
+}
 
-function getActiveNotices(context: StatusNoticeContext): StatusNoticeDefinition[] uses files, shell, secrets fails files.Denied {
+const DEFINITIONS: StatusNoticeDefinition[] = [largeInstructionFilesNotice, movedMemoryNotice, pinnedOverLimitNotice, claudeAiExternalTokenNotice, apiKeyConflictNotice, bothAuthMethodsNotice]
+
+function getActiveNotices(context: StatusNoticeContext): StatusNoticeDefinition[] uses files, shell, secrets, clock, random fails files.Denied {
   return DEFINITIONS.filter(notice => notice.isActive(context))
 }

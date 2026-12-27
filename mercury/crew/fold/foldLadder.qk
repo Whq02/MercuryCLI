@@ -13,7 +13,7 @@ type Older = { stood: foldStore.OlderCopies, differing: foldGit.TreeChange[] }
 type Sides = { ours: string, theirs: string, stood: foldStore.OlderCopies, contributes: foldGit.TreeChange[] }
 
 function foldSubject(laneId: string, name: string | null, target: string): string {
-  const named = name == null ? "" : regex.replace(BLANKS, name, " ").trim().slice(0, NAME_CHARS)
+  const named = name == null ? "" : utf8.slice(regex.replace(BLANKS, name, " ").trim(), 0, NAME_CHARS)
   return `Fold lane ${laneId}${named != "" && named != laneId ? ` (${named})` : ""} into ${target}`
 }
 

@@ -102,7 +102,7 @@ function block(entry: string): string uses files, shell {
   if (current.includes(entry.trim())) {
     return ""
   }
-  return settings.updateSettingsForSource("userSettings", settings.patchAt(["extensions", "blocked"], listOf([...current, entry.trim()])))
+  return settings.updateSettingsForSource("userSettings", settings.patchAt(["extensions", "blocked"], jsonvalue.texts([...current, entry.trim()])))
 }
 
 function unblock(entry: string): string uses files, shell {
@@ -114,13 +114,5 @@ function unblock(entry: string): string uses files, shell {
   if (next.length == current.length) {
     return ""
   }
-  return settings.updateSettingsForSource("userSettings", settings.patchAt(["extensions", "blocked"], listOf(next)))
-}
-
-function listOf(words: string[]): json.Value {
-  let list: json.Value[] = []
-  for (const word of words) {
-    list.push(word)
-  }
-  return { kind: "list", list }
+  return settings.updateSettingsForSource("userSettings", settings.patchAt(["extensions", "blocked"], jsonvalue.texts(next)))
 }

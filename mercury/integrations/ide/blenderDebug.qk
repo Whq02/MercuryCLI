@@ -3,7 +3,7 @@ type Recipe = { port: int, debugpySource: "bundled" | "pip", expr: string, steps
 const DEFAULT_PORT = 5678
 
 function listenExpr(port: int, vendorRoot: string | null): string {
-  const pathArm = vendorRoot != null ? `import sys; sys.path.insert(0, ${blenderProtocol.quoted(vendorRoot)}); ` : ""
+  const pathArm = vendorRoot != null ? `import sys; sys.path.insert(0, ${json.stringify(vendorRoot)}); ` : ""
   return `${pathArm}import debugpy; debugpy.listen(('127.0.0.1', ${port})); print('debugpy: listening on 127.0.0.1:${port}')`
 }
 

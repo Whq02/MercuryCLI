@@ -107,10 +107,8 @@ function toolDiffsOf(name: string, input: json.Value): json.Value[] uses files {
 }
 
 function boundedToolText(value: string): string {
-  if (value.length <= TOOL_OUTPUT_WIRE_LIMIT) {
-    return value
-  }
-  return `${value.slice(0, TOOL_OUTPUT_WIRE_LIMIT)}\n… (${value.length - TOOL_OUTPUT_WIRE_LIMIT} more characters not shown)`
+  const more = utf8.count(value) - TOOL_OUTPUT_WIRE_LIMIT
+  return more > 0 ? `${utf8.slice(value, 0, TOOL_OUTPUT_WIRE_LIMIT)}\n… (${more} more characters not shown)` : value
 }
 
 function toolOutputContentOf(output: string): json.Value {
@@ -155,7 +153,7 @@ function stopReasonOf(outcome: string, detail: childSession.TurnEndDetail | null
   return { stopReason: "", error: `the session turn failed${status}${reasons}` }
 }
 
-type McpCarry = { json: string, names: string[], skipped: string[] }
+type McpCarry = { json: string, skipped: string[] }
 
 function pairs(raw: json.Value): Map<string, json.Value> {
   let out: Map<string, json.Value> = new Map()
@@ -225,7 +223,7 @@ function acpMcpServersToConfig(servers: json.Value): McpCarry | null {
   }
   let doc: Map<string, json.Value> = new Map()
   doc.set("mcpServers", { kind: "map", map: mcpServers })
-  return { json: json.stringify({ kind: "map", map: doc }), names, skipped }
+  return { json: json.stringify({ kind: "map", map: doc }), skipped }
 }
 
 function usageWireOf(lastRoundTrip: json.Value, model: string): Map<string, json.Value> uses files, shell {

@@ -1,0 +1,139 @@
+type Part = { key: string, text: string }
+
+type Change = { key: string, above: string, before: string, after: string }
+
+type Merged = { text: string, clashes: string[] }
+
+const HEADS = ["function", "type", "const", "let", "failure", "error"]
+
+function parts(text: string): Part[] {
+  let out: Part[] = []
+  let count: Map<string, int> = new Map()
+  for (const line of difference.lines(text)) {
+    const head = headOf(line)
+    if (head == "" && out.length > 0) {
+      out[out.length - 1].text += line
+      continue
+    }
+    const seen = (count.get(head) ?? 0) + 1
+    count.set(head, seen)
+    out.push({ key: seen == 1 ? head : `${head} #${seen}`, text: line })
+  }
+  return out
+}
+
+function headOf(line: string): string {
+  if (line.startsWith(" ") || line.startsWith("}") || line.trim() == "") {
+    return ""
+  }
+  const words = line.split(" ")
+  const at = words.findIndex(word => HEADS.includes(word))
+  if (at < 0 || at + 1 >= words.length || words.slice(0, at).some(word => word.startsWith("}") || word.startsWith("\""))) {
+    return ""
+  }
+  return `${words[at]} ${nameIn(words[at + 1])}`
+}
+
+function nameIn(word: string): string {
+  let end = 0
+  while (end < word.length && letter(word.charCodeAt(end))) {
+    end += 1
+  }
+  return word.slice(0, end)
+}
+
+function letter(c: int): bool {
+  return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95 || c == 36
+}
+
+function textAt(list: Part[], key: string): string {
+  for (const part of list) {
+    if (part.key == key) {
+      return part.text
+    }
+  }
+  return ""
+}
+
+function changes(before: string, after: string): Change[] {
+  const old = parts(before)
+  const now = parts(after)
+  let out: Change[] = []
+  for (const part of old) {
+    if (textAt(now, part.key) == "") {
+      out.push({ key: part.key, above: "", before: part.text, after: "" })
+    }
+  }
+  let above = ""
+  for (const part of now) {
+    const was = textAt(old, part.key)
+    if (was != part.text) {
+      out.push({ key: part.key, above, before: was, after: part.text })
+    }
+    above = part.key
+  }
+  return out
+}
+
+function lines(before: string, mine: string, now: string): string | null {
+  const base = difference.lines(before)
+  const ours = difference.lines(mine)
+  const theirs = difference.lines(now)
+  const left = difference.changes(base, ours)
+  const right = difference.changes(base, theirs)
+  let out: string[] = []
+  let at = 0
+  let i = 0
+  let k = 0
+  while (i < left.length || k < right.length) {
+    if (i < left.length && k < right.length && left[i].before <= right[k].before + right[k].removed && right[k].before <= left[i].before + left[i].removed) {
+      const one = ours.slice(left[i].after, left[i].after + left[i].added)
+      const other = theirs.slice(right[k].after, right[k].after + right[k].added)
+      if (left[i].before != right[k].before || left[i].removed != right[k].removed || one.join("") != other.join("")) {
+        return null
+      }
+      k += 1
+    }
+    const first = k >= right.length || i < left.length && left[i].before < right[k].before
+    const change = first ? left[i] : right[k]
+    const from = first ? ours : theirs
+    out.push(...base.slice(at, change.before), ...from.slice(change.after, change.after + change.added))
+    at = change.before + change.removed
+    if (first) {
+      i += 1
+    } else {
+      k += 1
+    }
+  }
+  return [...out, ...base.slice(at, base.length)].join("")
+}
+
+function applied(text: string, changes: Change[]): Merged {
+  let out = text == "" ? [] : parts(text)
+  let clashes: string[] = []
+  for (const change of changes) {
+    const at = out.findIndex(part => part.key == change.key)
+    const now = at < 0 ? "" : out[at].text
+    if (now == change.after) {
+      continue
+    }
+    if (now == change.before && at >= 0) {
+      out[at].text = change.after
+      continue
+    }
+    if (now == "" && change.before == "") {
+      const found = out.findIndex(part => part.key == change.above)
+      const place = found < 0 ? out.length : found + 1
+      const gap = place > 0 && !out[place - 1].text.endsWith("\n\n") ? "\n" : ""
+      out = [...out.slice(0, place), { key: change.key, text: gap + change.after }, ...out.slice(place, out.length)]
+      continue
+    }
+    const both = now == "" || change.before == "" || change.after == "" ? null : lines(change.before, change.after, now)
+    if (both == null) {
+      clashes.push(change.key)
+      continue
+    }
+    out[at].text = both
+  }
+  return { text: out.map(part => part.text).join(""), clashes }
+}

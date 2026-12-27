@@ -1,15 +1,10 @@
-type OpenaiWindowFact = { source: string, resetsAtMs: int, observedAtMs: int, state?: string }
+type OpenaiWindowFact = { source: string, resetsAtMs: int, observedAtMs: int, state?: string, limit?: string }
 
 door function activeSource(): string | null uses secrets, files, shell {
   if (openaiAccounts.subscribed()) {
     return "chatgpt-subscription"
   }
   return compatRoadAccounts.keyed("openai") ? "api-key" : null
-}
-
-function activeOpenaiWindow(now: int): openaiLimitState.OpenaiLimitWindow uses secrets, files, shell {
-  const source = activeSource()
-  return source == null ? { state: "clear" } : openaiLimitState.openaiLimitWindow(source, now)
 }
 
 function openaiWindowFact(now: int): OpenaiWindowFact | null uses secrets, files, shell {
@@ -19,7 +14,7 @@ function openaiWindowFact(now: int): OpenaiWindowFact | null uses secrets, files
   }
   const window = openaiLimitState.openaiLimitWindow(source, now)
   if (window.state == "limited") {
-    return { source, resetsAtMs: window.resetsAtMs, observedAtMs: window.observedAtMs }
+    return { source, resetsAtMs: window.resetsAtMs, observedAtMs: window.observedAtMs, limit: window.limit }
   }
   const wall = openaiLimitState.openaiObservedWall(source)
   return wall == null ? null : { source, resetsAtMs: wall.resetsAtMs, observedAtMs: wall.observedAtMs, state: "clear" }

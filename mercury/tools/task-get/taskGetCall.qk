@@ -36,8 +36,8 @@ function taskGetCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     task.set("subject", jsonvalue.text(found.subject))
     task.set("description", jsonvalue.text(found.description))
     task.set("status", jsonvalue.text(found.status))
-    task.set("blocks", tasks.wordList(found.blocks))
-    task.set("blockedBy", tasks.wordList(found.blockedBy))
+    task.set("blocks", jsonvalue.texts(found.blocks))
+    task.set("blockedBy", jsonvalue.texts(found.blockedBy))
     out.set("task", { kind: "map", map: task })
   }
   const words = taskText(found)

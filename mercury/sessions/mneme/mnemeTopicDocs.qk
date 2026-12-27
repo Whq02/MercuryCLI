@@ -2,7 +2,9 @@ type MnemeEntry = { text: string, seq: int, time: string, source: string, supers
 
 type MnemeSection = { heading: string, entries: MnemeEntry[] }
 
-type MnemeTopicDoc = { id: string, slug: string, summary: string, tokenCount: int, created: string, updated: string, updateLog: string[], sections: MnemeSection[], history: MnemeEntry[] }
+type Loose = { text: string, heading: string, history: bool }
+
+type MnemeTopicDoc = { id: string, slug: string, summary: string, tokenCount: int, created: string, updated: string, more: string[], updateLog: string[], sections: MnemeSection[], history: MnemeEntry[], loose: Loose[] }
 
 const MAX_DOC_TOKENS = 5000
 
@@ -10,20 +12,22 @@ const MIN_DOC_TOKENS = 1000
 
 const HISTORY_HEADING = "history"
 
+const HEAD_KEYS = ["id", "summary", "token_count", "created", "updated"]
+
 const ARCHIVE_PREFIX = "archive-"
 
 const SIG_RE = regex.compile("\\s*<seq=(\\d+), time=([^,>]+), source=([^,>]*?)(?:, supersedes=([0-9,\\-]+))?>\\s*(?:\\[superseded-by (\\d+)\\])?\\s*$", "")
 
-function utf16Length(text: string): int {
-  let n = 0
-  for (const c of text) {
-    n += c.codePointAt(0) >= 0x10000 ? 2 : 1
-  }
-  return n
-}
+const CUT_SIG = regex.compile("\\s*<seq=(\\d+)\\b(?:, time=([^,<>]+))?[^<>]*>?\\s*(?:\\[superseded-by (\\d+)\\])?\\s*$", "")
+
+const WORD = regex.compile("[\\p{L}\\p{N}]", "u")
+
+const LINE_END = "\u{2424}"
+
+const LINE_END_TYPED = "\u{241b}\u{2424}"
 
 function estimateTokens(text: string): int {
-  return (utf16Length(text) + 3) / 4
+  return (utf8.count(text) + 3) / 4
 }
 
 function tokenSet(body: string): string[] {
@@ -91,7 +95,7 @@ function expandSeqRange(spec: string): int[] {
     const dash = piece.indexOf("-")
     const lowText = dash < 0 ? piece : piece.slice(0, dash)
     const highText = dash < 0 ? piece : piece.slice(dash + 1)
-    if (!digits(lowText) || !digits(highText)) {
+    if (!strings.digits(lowText) || !strings.digits(highText)) {
       continue
     }
     const lo = Number(lowText)
@@ -101,10 +105,6 @@ function expandSeqRange(spec: string): int[] {
     }
   }
   return out
-}
-
-function digits(text: string): bool {
-  return text != "" && text.split("").every(c => c >= "0" && c <= "9")
 }
 
 function docFileName(slug: string): string {
@@ -123,52 +123,74 @@ function fileNameFor(doc: MnemeTopicDoc): string {
   return isArchiveDoc(doc) ? archiveFileName(doc.slug) : docFileName(doc.slug)
 }
 
+function onOneLine(text: string): string {
+  return text.split(LINE_END).join(LINE_END_TYPED).split("\n").join(LINE_END)
+}
+
+function withLines(line: string): string {
+  return line.split(LINE_END_TYPED).map(part => part.split(LINE_END).join("\n")).join(LINE_END)
+}
+
+function hung(text: string): string {
+  return text.split("\n").map((line, i) => i == 0 || line == "" ? line : `  ${line}`).join("\n")
+}
+
 function serializeSignature(e: MnemeEntry): string {
   const supersedes = e.supersedes ?? ""
   const by = e.supersededBy
   return `<seq=${e.seq}, time=${e.time}, source=${e.source}${supersedes == "" ? "" : `, supersedes=${supersedes}`}>${by == null ? "" : ` [superseded-by ${by}]`}`
 }
 
-function parseEntryLine(line: string): MnemeEntry | null {
-  if (!line.startsWith("-")) {
-    return null
-  }
-  let at = 1
-  while (at < line.length && (line[at] == " " || line[at] == "\t")) {
-    at += 1
-  }
-  if (at == 1) {
-    return null
-  }
-  const body = line.slice(at)
-  const m = regex.find(SIG_RE, body, 0)
+function shownEntry(e: MnemeEntry): string {
+  return `- ${hung(e.text)} ${serializeSignature(e)}`
+}
+
+function bulleted(line: string): string | null {
+  const body = line.startsWith("-") ? line.slice(1).trimStart() : line
+  return line.startsWith("-") && body.length < line.length - 1 ? body : null
+}
+
+function signed(body: string): MnemeEntry | null {
+  const whole = regex.find(SIG_RE, body, 0)
+  const m = whole ?? regex.find(CUT_SIG, body, 0)
   if (m == null) {
     return null
   }
-  const supersedes = regex.group(m, body, 4) ?? ""
-  const by = regex.group(m, body, 5)
-  let entry: MnemeEntry = { text: body.slice(0, m.start).trim(), seq: Number(regex.group(m, body, 1) ?? "0"), time: (regex.group(m, body, 2) ?? "").trim(), source: (regex.group(m, body, 3) ?? "").trim() }
+  let entry: MnemeEntry = { text: withLines(body.slice(0, m.start).trim()), seq: Number(regex.group(m, body, 1) ?? "0"), time: (regex.group(m, body, 2) ?? "").trim(), source: whole == null ? "" : (regex.group(m, body, 3) ?? "").trim() }
+  const supersedes = whole == null ? "" : regex.group(m, body, 4) ?? ""
+  const by = regex.group(m, body, whole == null ? 3 : 5) ?? ""
   if (supersedes != "") {
     entry.supersedes = supersedes
   }
-  if (by != null && by != "") {
+  if (by != "") {
     entry.supersededBy = Number(by)
   }
   return entry
 }
 
-function heading(line: string): string | null {
-  if (!line.startsWith("##")) {
-    return null
+function parseEntryLine(line: string): MnemeEntry | null {
+  const body = bulleted(line)
+  return body == null ? null : signed(body)
+}
+
+function typedText(lines: string[]): string {
+  let out: string[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    out.push(i == 0 ? bulleted(lines[0]) ?? lines[0] : lines[i].startsWith("  ") ? lines[i].slice(2) : lines[i])
   }
-  let at = 2
-  while (at < line.length && (line[at] == " " || line[at] == "\t")) {
+  return out.join("\n").trim()
+}
+
+function heading(line: string): string | null {
+  let at = 0
+  while (at < line.length && line[at] == "#") {
     at += 1
   }
-  if (at == 2 || at >= line.length) {
+  if (at == 0 || at >= line.length || (line[at] != " " && line[at] != "\t")) {
     return null
   }
-  return line.slice(at).trim()
+  const words = line.slice(at).trim()
+  return words == "" ? null : words
 }
 
 function parseTopicDoc(given: string): MnemeTopicDoc | null {
@@ -186,6 +208,7 @@ function parseTopicDoc(given: string): MnemeTopicDoc | null {
     after += 1
   }
   let meta: Map<string, string> = new Map()
+  let more: string[] = []
   let updateLog: string[] = []
   let inLog = false
   for (const line of front.split("\n")) {
@@ -199,8 +222,10 @@ function parseTopicDoc(given: string): MnemeTopicDoc | null {
     }
     inLog = false
     const colon = line.indexOf(":")
-    if (colon > 0 && line.slice(0, colon).split("").every(c => (c >= "a" && c <= "z") || c == "_")) {
+    if (colon > 0 && HEAD_KEYS.includes(line.slice(0, colon))) {
       meta.set(line.slice(0, colon), line.slice(colon + 1).trim())
+    } else if (line.trim() != "") {
+      more.push(line)
     }
   }
   const id = meta.get("id") ?? ""
@@ -210,20 +235,39 @@ function parseTopicDoc(given: string): MnemeTopicDoc | null {
   }
   let sections: MnemeSection[] = []
   let history: MnemeEntry[] = []
+  let loose: Loose[] = []
   let inHistory = false
+  let open: string[] = []
+  const shut = () => {
+    const text = typedText(open)
+    if (regex.test(WORD, text)) {
+      loose.push({ text, heading: sections.length == 0 ? "" : sections[sections.length - 1].heading, history: inHistory })
+    }
+    open = []
+  }
   for (const line of raw.slice(after).split("\n")) {
     const h = heading(line)
     if (h != null) {
+      shut()
       inHistory = h.toLowerCase() == HISTORY_HEADING
       if (!inHistory) {
         sections.push({ heading: h, entries: [] })
       }
       continue
     }
-    const entry = parseEntryLine(line)
+    const starts = bulleted(line) != null
+    const tail = starts || line.trim() == "" ? null : signed(line)
+    if (starts || (tail != null && open.length == 0) || (open.length > 0 && open[open.length - 1].trim() == "" && line.trim() != "" && !line.startsWith(" "))) {
+      shut()
+    }
+    const entry = starts ? parseEntryLine(line) : tail == null ? null : { ...tail, text: open.length == 0 ? tail.text : typedText([...open, tail.text]) }
     if (entry == null) {
+      if (open.length > 0 || line.trim() != "") {
+        open.push(line)
+      }
       continue
     }
+    open = []
     if (inHistory) {
       history.push(entry)
     } else if (sections.length > 0) {
@@ -232,26 +276,27 @@ function parseTopicDoc(given: string): MnemeTopicDoc | null {
       sections.push({ heading: "notes", entries: [entry] })
     }
   }
+  shut()
   const tokens = int(meta.get("token_count") ?? "0") ?? 0
-  return { id, slug: id.slice(prefix.length), summary: meta.get("summary") ?? "", tokenCount: tokens, created: meta.get("created") ?? "", updated: meta.get("updated") ?? "", updateLog, sections, history }
+  return { id, slug: id.slice(prefix.length), summary: meta.get("summary") ?? "", tokenCount: tokens, created: meta.get("created") ?? "", updated: meta.get("updated") ?? "", more, updateLog, sections, history, loose }
 }
 
 function computeDocTokens(doc: MnemeTopicDoc): int {
-  let chars = utf16Length(doc.summary)
+  let chars = utf8.count(doc.summary)
   for (const s of doc.sections) {
-    chars += utf16Length(s.heading)
+    chars += utf8.count(s.heading)
     for (const e of s.entries) {
-      chars += utf16Length(e.text) + 40
+      chars += utf8.count(e.text) + 40
     }
   }
   for (const e of doc.history) {
-    chars += utf16Length(e.text) + 40
+    chars += utf8.count(e.text) + 40
   }
   return (chars + 3) / 4
 }
 
-function serializeTopicDoc(doc: MnemeTopicDoc): string {
-  let lines: string[] = ["---", `id: ${doc.id}`, `summary: ${doc.summary.split("\n").join(" ")}`, `token_count: ${computeDocTokens(doc)}`, `created: ${doc.created}`, `updated: ${doc.updated}`, "update_log:"]
+function serializeTopicDoc(doc: MnemeTopicDoc): string from mnemeStore {
+  let lines: string[] = ["---", `id: ${doc.id}`, `summary: ${doc.summary.split("\n").join(" ")}`, `token_count: ${computeDocTokens(doc)}`, `created: ${doc.created}`, `updated: ${doc.updated}`, ...doc.more, "update_log:"]
   for (const l of doc.updateLog) {
     lines.push(`- ${l.split("\n").join(" ")}`)
   }
@@ -259,14 +304,14 @@ function serializeTopicDoc(doc: MnemeTopicDoc): string {
   for (const s of doc.sections) {
     lines.push(`## ${s.heading}`, "")
     for (const e of s.entries) {
-      lines.push(`- ${e.text} ${serializeSignature(e)}`)
+      lines.push(`- ${onOneLine(e.text)} ${serializeSignature(e)}`)
     }
     lines.push("")
   }
   if (doc.history.length > 0) {
     lines.push(`## ${HISTORY_HEADING}`, "")
     for (const e of doc.history) {
-      lines.push(`- ${e.text} ${serializeSignature(e)}`)
+      lines.push(`- ${onOneLine(e.text)} ${serializeSignature(e)}`)
     }
     lines.push("")
   }
@@ -291,35 +336,20 @@ function liveCount(doc: MnemeTopicDoc): int {
   return n
 }
 
-function applyRevision(mut doc: MnemeTopicDoc, entry: MnemeEntry, targetHeading: string): int[] {
-  const targets = expandSeqRange(entry.supersedes ?? "")
-  let superseded: int[] = []
-  if (targets.length > 0) {
-    for (let i = 0; i < doc.sections.length; i += 1) {
-      let keep: MnemeEntry[] = []
-      for (const e of doc.sections[i].entries) {
-        if (targets.includes(e.seq)) {
-          doc.history.push({ ...e, supersededBy: entry.seq })
-          superseded.push(e.seq)
-        } else {
-          keep.push(e)
-        }
-      }
-      doc.sections[i].entries = keep
+function placed(doc: MnemeTopicDoc, entry: MnemeEntry, heading: string): MnemeTopicDoc {
+  let out = doc
+  for (let i = 0; i < out.sections.length; i += 1) {
+    if (out.sections[i].heading == heading) {
+      out.sections[i].entries.push(entry)
+      return out
     }
   }
-  for (let i = 0; i < doc.sections.length; i += 1) {
-    if (doc.sections[i].heading == targetHeading) {
-      doc.sections[i].entries.push(entry)
-      return superseded
-    }
-  }
-  doc.sections.push({ heading: targetHeading, entries: [entry] })
-  return superseded
+  out.sections.push({ heading, entries: [entry] })
+  return out
 }
 
 function emptyDoc(slug: string, summary: string, nowIso: string): MnemeTopicDoc {
-  return { id: `topic-${slug}`, slug, summary, tokenCount: 0, created: nowIso, updated: nowIso, updateLog: [], sections: [], history: [] }
+  return { id: `topic-${slug}`, slug, summary, tokenCount: 0, created: nowIso, updated: nowIso, more: [], updateLog: [], sections: [], history: [], loose: [] }
 }
 
 function emptyArchiveDoc(slug: string, summary: string, nowIso: string): MnemeTopicDoc {
@@ -336,9 +366,10 @@ function splitDoc(doc: MnemeTopicDoc, nowIso: string, taken: string[]): MnemeTop
   const total = computeDocTokens(doc)
   let a = emptyDoc(doc.slug, doc.summary, doc.created)
   a.updated = nowIso
+  a.more = doc.more
   a.updateLog = doc.updateLog.slice()
   const dash = doc.slug.lastIndexOf("-")
-  const parent = dash > 0 && digits(doc.slug.slice(dash + 1)) ? doc.slug.slice(0, dash) : ""
+  const parent = dash > 0 && strings.digits(doc.slug.slice(dash + 1)) ? doc.slug.slice(0, dash) : ""
   const base = parent != "" && taken.includes(parent) ? parent : doc.slug
   let n = 2
   let bSlug = `${base}-${n}`
@@ -426,6 +457,7 @@ function mergeDocs(mut into: MnemeTopicDoc, small: MnemeTopicDoc, nowIso: string
     }
   }
   into.history = into.history.concat(small.history)
+  into.more = into.more.concat(small.more.filter(line => !into.more.includes(line)))
   into.updated = nowIso
   into.updateLog.push(`${nowIso} merged ${small.id} (${small.sections.length} section(s))`)
 }

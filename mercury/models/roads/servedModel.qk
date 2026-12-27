@@ -9,6 +9,7 @@ const TOLD_CEILING = 64
 const ASKED = "asked "
 const ANSWERED = ", answered "
 const BLOCKED = " blocked this turn"
+const PICKS = " picks another model"
 
 type Departure = { asked: string, served: string, blocked: bool, words: string }
 
@@ -52,7 +53,7 @@ function named(id: string): string {
 
 function line(d: Departure, key: string): string {
   const asked = named(d.asked)
-  const out = key == "" ? "" : `${itemGap.GAP}${key} picks another model`
+  const out = key == "" ? "" : `${itemGap.GAP}${key}${PICKS}`
   if (d.blocked) {
     return `${asked}${BLOCKED}${d.words == "" ? "" : `: ${d.words}`}${out}`
   }
@@ -65,6 +66,10 @@ function says(text: string): bool {
 
 function blocks(text: string): bool {
   return text.includes(BLOCKED)
+}
+
+function withoutKey(text: string): string {
+  return blocks(text) && text.endsWith(PICKS) ? text.slice(0, text.lastIndexOf(itemGap.GAP)) : text
 }
 
 door function firstTold(seat: string, d: Departure): bool {

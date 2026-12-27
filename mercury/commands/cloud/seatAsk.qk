@@ -48,20 +48,6 @@ function clipOneLine(text: string, maxChars: int): string {
   return chars.length <= maxChars ? flat : `${chars.slice(0, maxChars - 1).join("")}\u{2026}`
 }
 
-function cardLine(text: string, maxChars: int): string {
-  let parts: string[] = []
-  let left = maxChars
-  for (const part of text.split(itemGap.GAP)) {
-    if (left <= 0) {
-      break
-    }
-    const kept = clipOneLine(part, left)
-    parts.push(kept)
-    left -= kept.length + itemGap.GAP.length
-  }
-  return parts.join(itemGap.GAP)
-}
-
 function sanitizeCloudSeatCardPlan(raw: json.Value): CloudSeatCardPlan | null {
   if (!(raw is CloudSeatCardPlan)) {
     return null

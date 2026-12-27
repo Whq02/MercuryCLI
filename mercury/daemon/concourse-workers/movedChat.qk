@@ -1,0 +1,191 @@
+type Waiting = { id?: string, text: string, sentAt: int }
+
+type Moved = { size: int, turn: bool, agents: string[], seenAt?: Map<string, int>, waiting?: Waiting[], leases?: leaseDb.ProjectLease[], ended?: string[] }
+
+type SentOn = { id: string, at: int }
+
+const SAME_NOTICE_MS = 30000
+const TASK_NOTICE = "<task-notification>"
+const LAST_WITHOUT_THE_QUEUE = "2.0.2-checkpoint.7"
+const LAST_WITHOUT_THE_MOVE = "2.0.2-checkpoint.14"
+const SENT_ON_LATELY_MS = 5000
+const SENT_ON_LANDS_MS = 150
+const STAYS_GONE_MS = 2000
+const KEPT_MOST_MS = 20000
+const KEPT_UNTIL_IT_LEFT = ["session-retiring", "session-restarting"]
+
+function pathOf(record: string): string {
+  return `${record}.moved.json`
+}
+
+function sentOnPathOf(record: string): string {
+  return `${record}.sent-on`
+}
+
+function sentOn(record: string, id: string) uses files, clock {
+  const said: SentOn = { id, at: clock.now() }
+  files.append(sentOnPathOf(record), `${json.stringify(said)}\n`) catch {
+    return
+  }
+}
+
+function sentOnLately(record: string, now: int): SentOn[] uses files {
+  let lately: SentOn[] = []
+  try {
+    for (const line of files.lines(sentOnPathOf(record))) {
+      const said = json.parse<SentOn>(line) catch {
+        continue
+      }
+      if (now - said.at < SENT_ON_LATELY_MS) {
+        lately.push(said)
+      }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return []
+  }
+  return lately
+}
+
+function tookALine(record: string, now: int): bool uses files {
+  return sentOnLately(record, now).some(said => said.id != "")
+}
+
+function landed(sent: concourseDispatch.ConcourseDispatchRecordV1 | null): bool {
+  if (sent == null) {
+    return false
+  }
+  const held = sent.heldReason
+  return sent.deliveredAt != null || sent.state == "failed" || held != null && !KEPT_UNTIL_IT_LEFT.includes(held)
+}
+
+function inFlight(record: string, now: int): bool uses files, shell {
+  const lately = sentOnLately(record, now)
+  if (lately.length == 0) {
+    return false
+  }
+  const sent = concourseDispatch.readConcourseDispatches()
+  return lately.some(said => said.id == "" ? now - said.at < SENT_ON_LANDS_MS : !landed(sent.get(said.id)))
+}
+
+function startsAgain(sessionId: string, record: string, leftAt: int, now: int): bool uses files, shell {
+  const kept = concourseDispatch.readConcourseDispatches().values().some(sent => sent.sessionId == sessionId && sent.deliveredAt == null && KEPT_UNTIL_IT_LEFT.includes(sent.heldReason ?? "") && now - sent.acceptedAt < KEPT_MOST_MS)
+  return kept || now < leftAt + STAYS_GONE_MS && inFlight(record, now)
+}
+
+function waitsNow(record: string): Waiting[] uses files, shell {
+  return seatProjections.readSessionFacts(paths.basename(filesPath.style(), record).split(".")[0], null)?.pendingNotices ?? []
+}
+
+function same(one: Waiting, other: Waiting): bool {
+  return one.text == other.text && math.abs(one.sentAt - other.sentAt) < SAME_NOTICE_MS
+}
+
+function leave(record: string, turn: bool, agents: string[], seenAt: Map<string, int>, leases: leaseDb.ProjectLease[], ended: string[]): bool uses files, shell, clock {
+  const stands = files.stat(record) catch {
+    return false
+  }
+  const before = noted(record) catch (e: files.Denied) {
+    return false
+  }
+  const held = before?.waiting ?? []
+  const waiting = held.concat(waitsNow(record).filter(one => !held.some(each => same(each, one))))
+  const moved: Moved = { size: before?.size ?? stands.size, turn: turn || before?.turn == true, agents, seenAt, waiting, leases, ended }
+  files.write(pathOf(record), json.stringify(moved)) catch {
+    return false
+  }
+  return true
+}
+
+function readsTheQueue(version: string): bool {
+  return olderRecords.after(version, LAST_WITHOUT_THE_QUEUE)
+}
+
+function readsTheMove(version: string): bool {
+  return olderRecords.after(version, LAST_WITHOUT_THE_MOVE)
+}
+
+function leftTo(rec: concourseRecord.ConcourseWorkerRecordV1, version: string) uses files, shell, clock, random, screen {
+  const record = revive.concourseTranscriptPath(rec)
+  if (record == null || readsTheQueue(version)) {
+    return
+  }
+  const timestamp = dates.iso(clock.now())
+  const waiting = queueRow.open(queueRow.rowsOf(record)).filter(row => row.mode == "task-notification" && row.id != "" && queueRow.crewEnd(queueRow.said(row).text) == null)
+  const closed = waiting.map(row => transcriptsWriter.queueNote({ operation: "remove", timestamp, sessionId: rec.sessionId, commandUuid: row.id, mode: "task-notification", reason: "lost" }))
+  if (closed.length > 0) {
+    transcriptsWriter.kept(record, closed.join("\n"))
+  }
+}
+
+function forget(record: string) uses files, shell, clock, random, screen {
+  for (const path of [pathOf(record), sentOnPathOf(record)]) {
+    try {
+      files.remove(path)
+    } catch (e: files.NotFound) {
+      continue
+    } catch (e: files.Denied) {
+      debugLog.logForDebugging(`[session-runner] ${path} could not be removed: ${e.code}`, "warn")
+    }
+  }
+}
+
+function of(record: string): Moved | null uses files, clock {
+  return noted(record) catch (e: files.Denied) {
+    return null
+  }
+}
+
+function noted(record: string): Moved | null uses files, clock fails files.Denied {
+  const text = files.read(pathOf(record)) catch (e: files.NotFound) {
+    return null
+  }
+  const moved = json.parse<Moved>(text) catch {
+    return null
+  }
+  if (wentOnSince(record, moved.size)) {
+    return null
+  }
+  return { ...moved, turn: moved.turn || resumeSnapshot.lastStart(record) >= moved.size }
+}
+
+function wentOnSince(record: string, from: int): bool uses files, clock {
+  try {
+    let rows = recordLines.over(record, from, recordLines.finished(record))
+    for (let row = recordLines.next(rows); row != null; row = recordLines.next(rows)) {
+      const kind = transcriptDecode.head(row.text).kind
+      if (kind == "output" || kind == "input" && stoppedByThePerson(row.text)) {
+        return true
+      }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+  return false
+}
+
+function stoppedByThePerson(line: string): bool {
+  const said = wirecore.at(wirecore.at(wirecore.parse(line), "payload"), "content")
+  return said != null && said.kind == "string" && turnCut.turnCutOfText(said.string)?.kind == "operator"
+}
+
+function unheard(record: string, moved: Moved): Waiting[] uses files, clock {
+  let left = (moved.waiting ?? []).filter(one => !one.text.startsWith(TASK_NOTICE))
+  if (left.length == 0) {
+    return left
+  }
+  try {
+    let rows = recordLines.over(record, max(0, resumeSnapshot.lastStart(record, moved.size)), recordLines.finished(record))
+    for (let row = recordLines.next(rows); row != null; row = recordLines.next(rows)) {
+      if (transcriptDecode.head(row.text).kind != "attachment") {
+        continue
+      }
+      const line = wirecore.parse(row.text)
+      const sentAt = dates.parse(wirecore.text(line, "occurredAt")) catch { continue }
+      const heard: Waiting = { text: wirecore.text(wirecore.at(wirecore.at(line, "payload"), "fields"), "prompt"), sentAt }
+      left = left.filter(one => !same(one, heard))
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return left
+  }
+  return left
+}

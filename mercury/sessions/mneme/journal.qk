@@ -31,7 +31,7 @@ function journalPath(projectKey: string): string | null uses files, shell {
   if (records == null) {
     return null
   }
-  const style = gitRoot.style()
+  const style = filesPath.style()
   return paths.join(style, paths.join(style, records, "journal"), JOURNAL_FILE)
 }
 
@@ -43,12 +43,13 @@ function serializeJournalEntry(entry: JournalEntry): string {
   return `## ${entry.at}\n\n${shieldMarks(entry.text.trim())}\n\n`
 }
 
-function parseJournal(raw: string): JournalEntry[] {
+function entriesIn(path: string): JournalEntry[] uses files fails files.NotFound | files.Denied {
   let out: JournalEntry[] = []
   let at = ""
   let lines: string[] = []
   let open = false
-  for (const line of raw.split("\r\n").join("\n").split("\n")) {
+  for (const raw of files.lines(path)) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
     const mark = regex.find(ENTRY_MARK, line, 0)
     if (mark != null) {
       if (open) {
@@ -84,18 +85,16 @@ function readJournal(projectKey: string | null): JournalEntry[] uses files, shel
   if (path == null) {
     return []
   }
-  let raw = ""
+  let entries: JournalEntry[] = []
   try {
-    raw = files.read(path)
+    entries = entriesIn(path)
   } catch (e: files.NotFound) {
-    mnemeUnread.clearMnemeUnread(path)
-    return []
   } catch (e: files.Denied) {
     mnemeUnread.recordMnemeUnread(path, mnemeUnread.deniedWords(path))
     return []
   }
   mnemeUnread.clearMnemeUnread(path)
-  return parseJournal(raw)
+  return entries
 }
 
 function lastJournalEntry(projectKey: string | null): JournalEntry | null uses files, shell {
@@ -109,7 +108,7 @@ function appendJournalEntry(projectKey: string, text: string): JournalEntry | nu
     return null
   }
   const entry: JournalEntry = { at: dates.format(clock.now()) ?? "", text: body }
-  ledger.ensured(paths.dirname(gitRoot.style(), path))
+  ledger.ensured(paths.dirname(filesPath.style(), path))
   files.append(path, serializeJournalEntry(entry))
   return entry
 }

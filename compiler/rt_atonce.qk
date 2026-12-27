@@ -1,0 +1,101 @@
+const DISKS = 8
+const OWED = 8
+const DOUBT = 16
+const RUN = 24
+const ROW = 32
+const SETS = 256
+const WAYS = 4
+const MARKS = DISKS * ROW
+const BYTES = MARKS + SETS * WAYS * 8
+const MIX = 6364136223846793005
+
+function key(call: int, path: text): int {
+  let at = path + layout.TEXT
+  const end = at + load(path + layout.LENGTH)
+  let value = (call ^ (end - at)) * MIX
+  while (at + 8 <= end) {
+    value = (value ^ load(at)) * MIX
+    value = value ^ (value >> 32)
+    at += 8
+  }
+  if (at < end) {
+    value = (value ^ (load(at) & ((1 << ((end - at) * 8)) - 1))) * MIX
+    value = value ^ (value >> 32)
+  }
+  return value * MIX & -16 | 8
+}
+
+function disk(h: block, path: text): int {
+  const size = load(path + layout.LENGTH)
+  const name = rt_heap.scratch(h, size + 8)
+  rt_bytes.copy(name + 1, path + layout.TEXT, size + 1)
+  store8(name, 46)
+  let found = rt_os.disk(h, name + 1)
+  let end = size
+  while (found == -2 && end > 0) {
+    while (end > 0 && load8(name + end) != 47 && load8(name + end) != 92) { end -= 1 }
+    if (end > 1) { end -= 1 }
+    store8(name + 1 + end, 0)
+    found = rt_os.disk(h, end == 0 ? name : name + 1)
+    if (end == 1 && load8(name + 1) == 47) { end = 0 }
+  }
+  return found
+}
+
+function find(table: block, key: int): slot {
+  let at = table + MARKS + (key >> 32 & (SETS - 1)) * WAYS * 8
+  const end = at + WAYS * 8
+  while (at < end) {
+    if (((load(at) ^ key) & -8) == 0) { return at }
+    at += 8
+  }
+  return 0
+}
+
+function awake(table: block, mark: slot, most: int): bool {
+  const row = table + (load(mark) & 7) * ROW
+  return load(row + OWED) == 0 && rt_segment.tick() - load(row) < most
+}
+
+function weigh(table: block, mark: slot, from: int, most: int) {
+  const row = table + (load(mark) & 7) * ROW
+  const now = rt_segment.tick()
+  if (now - from > most) {
+    const doubt = load(row + DOUBT) * 2
+    store(row + DOUBT, doubt < 4 ? 4 : doubt > 256 ? 256 : doubt)
+    store(row + OWED, load(row + DOUBT))
+    store(row + RUN, 0)
+    store(mark, 0)
+    return
+  }
+  store(row, now)
+  store(row + RUN, load(row + RUN) + 1)
+  if (load(row + RUN) == 64) {
+    store(row + RUN, 0)
+    store(row + DOUBT, load(row + DOUBT) / 2)
+  }
+}
+
+function forget(table: block, key: int) {
+  const mark = find(table, key)
+  if (mark != 0) { store(mark, 0) }
+}
+
+function learn(table: block, key: int, disk: int) {
+  const row = disk * MIX >> 32 & 7
+  const owed = load(table + row * ROW + OWED)
+  store(table + row * ROW, rt_segment.tick())
+  store(table + row * ROW + OWED, owed > 0 ? owed - 1 : 0)
+  const known = find(table, key)
+  if (known != 0) {
+    store(known, key | row)
+    return
+  }
+  const set = table + MARKS + (key >> 32 & (SETS - 1)) * WAYS * 8
+  let at = set + (WAYS - 1) * 8
+  while (at > set) {
+    store(at, load(at - 8))
+    at -= 8
+  }
+  store(set, key | row)
+}

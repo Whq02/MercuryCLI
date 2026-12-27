@@ -24,12 +24,10 @@ function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscr
     return { refusal: "", target: { ...target, variant: "" }, request: { ...request, effort: "" }, note: qualification.note }
   }
   const profile = openaiCatalogue.resolveGptReasoningProfile(request.effort, candidate.live)
-  const retired = screenshotRetention.retireOlderScreenshots(request.history, resolveOwner.processOwnerForLane(request.seat ?? null), null)
-  const history = retired.firstEdited == -1 ? retired.turns : thinkingBinding.stripThinkingFromIndex(retired.turns, retired.firstEdited)
   return {
     refusal: "",
     target: { ...target, model: qualification.modelId, variant: images.imagesSupportedForLiveModel(candidate.live) ? "" : "noimage" },
-    request: { ...request, history, model: qualification.modelId, effort: profile.wireEffort ?? "", effortAsked: request.effort },
-    note: ""
+    request: { ...request, model: qualification.modelId, effort: profile.wireEffort ?? "", effortAsked: request.effort },
+    note: qualification.note
   }
 }

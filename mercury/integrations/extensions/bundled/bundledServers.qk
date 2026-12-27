@@ -1,0 +1,11 @@
+function serves(mark: string): bool {
+  return mark == blenderServer.SERVER_MARK || mark == jevServer.SERVER_MARK
+}
+
+function serve(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  return given[0] == jevServer.SERVER_MARK ? jevServer.serve() : blenderServer.serve(given.slice(1))
+}
+
+function manifest(mark: string): string {
+  return mark == jevServer.SERVER_MARK ? jevTool.MANIFEST : ""
+}

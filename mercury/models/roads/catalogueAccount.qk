@@ -1,0 +1,68 @@
+const READ_AGAIN_MS = 30000
+
+let seen: Map<string, string> = new Map()
+let readAs = ""
+let readAt: clock.Mark | null = null
+
+door function stale(stamp: string): bool {
+  const last = readAt
+  if (stamp == readAs && last != null && clock.mark() - last < READ_AGAIN_MS) {
+    return false
+  }
+  readAs = stamp
+  readAt = clock.mark()
+  return true
+}
+
+door function movedSince(marks: Map<string, string>): string[] {
+  let moved: string[] = []
+  for (const [family, mark] of marks) {
+    const was = seen.get(family)
+    if (was == null || was == mark) {
+      continue
+    }
+    moved.push(family)
+  }
+  seen = marks
+  return moved
+}
+
+function dropLists(family: string) {
+  if (family == "anthropic") {
+    anthropicCatalogue.forget()
+  } else if (family == "openai") {
+    openaiCatalogue.forget()
+  } else if (family == "devin") {
+    devinCatalogue.forget()
+  } else if (family == "openrouter") {
+    openrouterCatalogue.forget()
+  } else if (family == "qwen") {
+    qwenCatalogue.forget()
+  } else if (compatChatCallModel.road(family) != null) {
+    compatRoadCatalogue.forgetLane(family)
+  }
+}
+
+function dropMoved() {
+  for (const family of movedSince(accountSlots.marks())) {
+    dropLists(family)
+  }
+}
+
+function read() uses files, shell, secrets {
+  stale(`${signInLedger.signInLedgerEpoch()}:${signInLedger.ledgerStamp()}`)
+  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.accountEmail())
+  dropMoved()
+}
+
+function settle() uses files, shell, secrets {
+  if (stale(`${signInLedger.signInLedgerEpoch()}:${signInLedger.ledgerStamp()}`)) {
+    accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.accountEmail())
+  }
+  dropMoved()
+}
+
+function moved(family: string, mark: string): bool uses files, shell, secrets {
+  settle()
+  return accountSlots.accountMark(family) != mark
+}

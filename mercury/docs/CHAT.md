@@ -23,9 +23,9 @@ To close Mercury, press `ctrl+c` two times in the empty composer, or type `/exit
 | Send the prompt | `Enter` |
 | Start a new line | `shift+enter`, or `ctrl+j`, or `\` and then `Enter` |
 | Get an earlier prompt | `↑`. `↓` goes back to your draft. |
-| Search your earlier prompts | `ctrl+r`, then a part of the prompt. `ctrl+r` again shows the next match. |
+| Search your earlier prompts | `ctrl+r`, then a part of the prompt. `fix` also finds `Fix`. `ctrl+r` again shows the next match. |
 | Clear the composer | `esc` two times. `↑` gets the text back. |
-| Undo an edit in the composer | `ctrl+_`. `ctrl+x ctrl+r` does the edit again. |
+| Undo a change in the composer | `ctrl+_`. `ctrl+x ctrl+r` does the change again. |
 | Keep the draft for later | `ctrl+s`. Mercury puts it back after your next prompt. |
 | Write in your own editor | `ctrl+x ctrl+e`. Save the file. Then close the editor. |
 
@@ -40,37 +40,44 @@ Mercury keeps the draft of each chat, also when you close it. A chat without a m
 ## Add a file, a picture or a long text
 
 - **A file:** type `@` and a part of its name. Select the file. Then press `tab`. The agent gets the content with your prompt.
+- **A path that you type yourself:** if it has a space, put it in quotation marks, for example `@"My Files/plan.md"`.
+- **A file, if you started Mercury in your home folder:** type `@` and a part of its name, or its path, for example `@Documents/`. Mercury reads the folders there only after you type `@`. It does not search the folder `Library` on macOS or `AppData` on Windows.
+- **A resource of an MCP server:** type `@` and a part of its name or of its address, for example `@docs:`. Select the resource. Then press `tab`. The agent gets the content with your prompt.
 - **A picture:** copy it. Then press `ctrl+v`. On Windows, press `alt+v`. The composer shows `[Image #1]`. Write your question after it.
-- **A picture in a file:** paste its path, or drag the file onto the terminal.
+- **A picture in a file:** paste its path, or move the file onto the terminal with the mouse.
 - **A long text:** paste it. Three or more lines become `[Pasted text #1 +39 lines]`. The agent gets the full text.
 
 `Backspace` removes a picture or a pasted text as one piece.
 
 A file that is larger than 256 KB is not sent with `@`. The row says `Dropped`, the name and the reason. Ask the agent to read the part that you need.
 
-On Linux, Mercury needs `xclip` or `wl-paste` to get a picture from the clipboard. Over SSH, Mercury cannot see the clipboard of your computer. Put the picture on the remote machine. Then paste its path.
+A resource is not sent with `@` if it is larger than 100,000 characters, or if the server does not give it in 10 seconds. The row says `Dropped`, the name and the reason.
+
+Over SSH, Mercury cannot see the clipboard of your computer. Put the picture on the remote machine. Then paste its path.
 
 ## Copy the answer
 
 Type `/copy`, or press `ctrl+x y`. Mercury copies the full text of the last answer. `/copy 2` copies the answer before it. `/copy code` copies the last code block.
 
-You can also drag the mouse over the text. Mercury copies it when you release the button. To copy one word, click it two times.
+You can also hold the mouse button and move the mouse over the text. Mercury copies it when you release the button. To copy one word, click it two times.
 
 If you want the text selection of your terminal, type `/mouse off`. Mercury then gets no clicks and no wheel. `/mouse on` turns them on again.
 
-If nothing pastes, allow clipboard access in the settings of your terminal. On Linux, you can also install `wl-copy`, `xclip` or `xsel`.
+If nothing pastes, allow clipboard access in the settings of your terminal.
 
 `/export` copies the whole conversation or saves it in a file, also the part before a compaction. `/export notes.txt` writes text and `/export notes.json` writes JSON. Mercury replaces the keys and tokens that it finds with `[redacted]`.
 
 ## Write while the agent works
 
-Type your next prompt and press `Enter`. It waits below the last row with the label `queued`. The agent reads it when the current command ends, in the same turn.
+Type your next prompt and press `Enter`. If a shell command of the agent is in operation, the agent reads your prompt immediately and the command continues in the background. If not, the prompt waits below the last row with the label `queued`. The agent reads it at its next step, in the same turn.
 
 - To take it back, press `↑` in the empty composer.
-- To send it now, press `ctrl+s` two times. The current command continues in the background.
+- To send it now, press `ctrl+s` two times.
 - If you press `esc`, the turn stops and your queued prompts start the next turn.
 
 A command that only shows something, for example `/context`, runs immediately. `/compact` waits. A new `/model` or `/effort` applies after the current turn.
+
+`/btw` with a question asks the model a side question while the agent works. Mercury shows the answer in a box above the conversation, and the answer does not go into the conversation. `/btw` alone shows the last answer again.
 
 ## Run a shell command yourself
 
@@ -92,7 +99,7 @@ When the agent needs your permission, a card shows the exact command or edit. Th
 - `Enter` gives the answer of the selected row.
 - `tab` adds your words to the answer, for example what the agent must do instead.
 - `ctrl+e` shows an explanation of the command.
-- In Default, the card for an edit also has `Yes, switch to Flow`. Later edits then show no card.
+- In Default, the card for a change to a file also has `Yes, switch to Flow`. Later changes then show no card.
 - `y` and `n` are not answers. Words that you type below the card stay in the composer as your next prompt.
 
 Mercury writes the answer `2` as a rule in `.mercury/settings.local.json` of the project. `/permissions` shows the rules.
@@ -129,14 +136,16 @@ To make the summary yourself, for example between two tasks, type `/compact`. Yo
 
 After a summary the model does not have the exact older words. Your files do not change. `ctrl+o` shows the summary and the part that stayed. The older part stays in a file on your disk. To find something in it, ask the agent to search the transcript of this chat.
 
-Put a fact that must stay in `/rules`. Mercury sends your rules with every request.
+The first message of the chat stays word for word after each summary, to a maximum of 8,000 bytes. If it is longer, its first 8,000 bytes stay.
+
+Put a fact that must stay in `/rules`. Mercury sends your rules with every request. A rule that you add or change in `/rules` stays until you delete it. For each summary, the model also lists the rules from your messages. Mercury keeps a rule from this list only if it is in one of your messages word for word. If a later list does not have that rule, Mercury removes it.
 
 For a new task, type `/clear`. It starts an empty chat in the same folder. The old chat stays in the [Session Manager](SESSIONS.md).
 
 ## Undo what the agent did
 
 1. Press `esc` two times in the empty composer, or type `/rewind`.
-2. The list shows your prompts and the files that changed after each one. Select the prompt where you want to go back.
+2. Mercury shows your prompts and the files that changed after each one. Select the prompt where you want to go back.
 3. Press `Enter`. Then select what to restore.
 
 | Choice | Effect |
@@ -145,17 +154,24 @@ For a new task, type `/clear`. It starts an empty chat in the same folder. The o
 | `Restore conversation only` | Only the chat goes back. |
 | `Restore code only` | Only the files go back. |
 | `Restore` and a file name | Only this file goes back. |
-| `Create a branch session from here` | Mercury makes a new chat from that point. This chat does not change. |
+| `Create a branch session from here` | Mercury makes a new chat from that prompt. This chat does not change. |
 | `Rerun from here on a new branch` | Mercury makes and opens a new chat, with the prompt in the composer. |
 | `Summarise from here…` | Mercury replaces the prompt and all that follows it with a summary. |
 
-`Undo the rewind` in the same list puts the files back. It is there until your next prompt.
+`Undo the rewind` in the same list puts the files and the chat back. It is there until your next prompt, also after you close the chat and open it again.
+
+To take back only your last prompt, press `ctrl+x u` or type `/undo`. The files and the chat go back, and the prompt is in the composer again.
+
+In a git repository, the files that a shell command changed, made or deleted also go back.
+
+Your own changes stay. When you and the agent changed the same file, only the lines of the agent go back.
 
 Rewind cannot restore these:
 
-- **Changes of a shell command.** The list says `1 shell command ran — changes it made are not put back`.
-- **A file that you edited after the agent.** Mercury names it: `Not restored — notes.txt changed outside this session since its last edit`. No file changes.
-- **The chat before the last compaction.** If Mercury made the summary while the agent worked on a prompt, that prompt stays in the list. Its choice `Restore code` puts the files back. The chat does not change.
+- **Changes of a shell command that git does not show.** These are changes outside the git repository, in files that git ignores and in files of more than 2 MB. The changes of a command in the background also stay, and the files of a different branch. If Mercury did not see all the changes of a command, it says `1 shell command ran — changes it made are not put back`.
+- **Lines that you and the agent changed.** The file stays as it is, and Mercury gives you its name: `notes.txt changed outside this session since its last edit: it stays as it is`. The same occurs when you deleted or moved the file.
+- **A change that you possibly made.** Mercury cannot always find who changed a file while a command ran. This change stays: `notes.txt also changed while a command ran, by the command or by you: it stays as it is`.
+- **The chat before the last compaction.** If Mercury made the summary while the agent worked on a prompt, Mercury still shows that prompt. Its choice `Restore code` puts the files back. The chat does not change.
 
 For these, use git.
 
@@ -199,7 +215,7 @@ Press `?` in the empty composer, or type `/keys`, to see every key. To find an a
 
 | Key | Effect |
 | --- | --- |
-| `esc` | Stop the turn. Close a card or a list. |
+| `esc` | Stop the turn. Close a card or a window. |
 | `ctrl+c` | Stop the turn, clear the composer, or close Mercury. |
 | `shift+tab` | Change the permission mode. |
 | `alt+p` | Choose a model. On macOS, `opt+p`. |
@@ -207,14 +223,15 @@ Press `?` in the empty composer, or type `/keys`, to see every key. To find an a
 | `ctrl+o` | Open or close the transcript. |
 | `ctrl+r` | Search your earlier prompts. |
 | `ctrl+x y` | Copy the last answer. |
+| `ctrl+x u` | Take back your last prompt and its changes. |
 | `ctrl+x k` | Open `/workbench`. |
 | `ctrl+x f` | Find a file and put its path in the prompt. |
-| `ctrl+x g` | Search words in the files and put the match in the prompt. |
-| `ctrl+l` | Repair the screen after a display error. |
+| `ctrl+x g` | Search words in the files and put the file and the line in the prompt. |
+| `ctrl+l` | Repair the screen when its text is not correct. |
 | `ctrl+a`, `ctrl+e` | Go to the first or the last character of the line. |
 | `ctrl+w`, `ctrl+u`, `ctrl+k` | Delete the word before, all before, or all after the cursor. `ctrl+y` puts it back. |
 
-`ctrl+x y` is two keys. Press `ctrl+x` and release it. Then press `y`.
+`ctrl+x y` is two keys. Press `ctrl+x`. Release it. Then press `y`.
 
 ## Change a key
 

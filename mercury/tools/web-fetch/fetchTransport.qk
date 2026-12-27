@@ -3,6 +3,7 @@ const ROBOTS_TTL_MS = 900000
 const ROBOTS_MAX = 128
 const PAGE_MAX_BYTES = 10485760
 const ROBOTS_MAX_BYTES = 524288
+const HOME_CODES = ["EAI_AGAIN", "ENETUNREACH", "ENETDOWN", "EADDRNOTAVAIL"]
 
 type Fetched = {
   redirect: bool,
@@ -72,14 +73,14 @@ function looksLikePage(text: string): bool {
   const head = text.slice(start, start + 16).toLowerCase()
   if (head.startsWith("<html")) {
     const after = start + 5 < text.length ? text.charCodeAt(start + 5) : 32
-    return !extractHtml.wordByte(after)
+    return !asciiKinds.word(after)
   }
   if (!head.startsWith("<!doctype")) {
     return false
   }
   let at = start + 9
   let spaced = false
-  while (at < text.length && jsSpace.ascii(text.charCodeAt(at))) {
+  while (at < text.length && asciiKinds.blank(text.charCodeAt(at))) {
     at += 1
     spaced = true
   }
@@ -141,18 +142,19 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
     fail fetchErrors.FetchRefused { code: 508, message: fetchResultText.webFetchTooManyRedirects(readerDecision(url)) }
   }
   const key = hostKey(url)
-  const left = fetchPacing.remaining(key)
+  const own = privateHost.thisComputer(url.hostname)
+  const left = own ? 0 : fetchPacing.remaining(key)
   if (left > 0) {
     fail fetchErrors.FetchRefused { code: 429, message: cooling(url, left) }
   }
-  if (!robots && url.pathname != "/robots.txt") {
+  if (!own && !robots && url.pathname != "/robots.txt" && !permissionMode.modeBypassesPermissions(permissionDoor.toolPermissionContext().mode)) {
     checkRobots(url, until)
   }
-  const wait = fetchPacing.turn(key, 0)
+  const wait = own ? 0 : fetchPacing.turn(key, 0)
   if (wait > 0) {
     fail fetchErrors.FetchRefused { code: 429, message: cooling(url, wait) }
   }
-  const addresses = privateHost.metadataSafeAddresses(url.hostname)
+  const addresses = own ? privateHost.ownAddresses(url.hostname) : privateHost.metadataSafeAddresses(url.hostname)
   const href = webUrl.href(url)
   const timeoutMs = until == 0 ? 60000 : until - clock.now()
   if (timeoutMs <= 0) {
@@ -160,9 +162,13 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
   }
   let response: network.Response = { status: 0, headers: new Map(), body: "" }
   let cause = ""
+  let home = false
   try {
-    response = network.request({ method: "GET", url: href, headers: { Accept: robots ? "text/plain" : "text/markdown, text/html, */*", "User-Agent": webUserAgent.webUserAgent() }, timeoutMs }, addresses)
-    if (response.body.length > (robots ? ROBOTS_MAX_BYTES : PAGE_MAX_BYTES)) {
+    response = network.request({ method: "GET", url: href, headers: { Accept: robots ? "text/plain" : "text/markdown, text/html, */*", "User-Agent": webUserAgent.webUserAgent() }, wholeMs: timeoutMs, mostBytes: robots ? ROBOTS_MAX_BYTES : PAGE_MAX_BYTES }, addresses)
+    if (!robots && response.body.length > PAGE_MAX_BYTES) {
+      fail fetchErrors.FetchRefused { code: response.status, message: fetchResultText.webFetchTooLarge(PAGE_MAX_BYTES / 1048576) }
+    }
+    if (robots && response.body.length > ROBOTS_MAX_BYTES) {
       cause = "network failure (ERR_BAD_RESPONSE)"
     }
   } catch (e: network.TimedOut) {
@@ -176,12 +182,22 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
     cause = fetchErrors.networkFailureClass(fetchErrors.reasonCode(e.reason))
   } catch (e: network.Unreachable) {
     cause = fetchErrors.networkFailureClass(e.code)
+    home = HOME_CODES.includes(e.code)
+  }
+  if (home) {
+    fail fetchErrors.FetchRefused { code: 0, message: fetchResultText.webFetchNotReached(robots, cause) }
+  }
+  if (cause != "" && own) {
+    fail fetchErrors.FetchRefused { code: 0, message: webResultText.raw(cause) }
   }
   if (cause != "") {
-    const delay = fetchPacing.refuse(key, "")
+    const delay = fetchPacing.unanswered(key)
     fail fetchErrors.FetchRefused { code: 0, message: fetchResultText.webFetchCouldNotFetch(robots, cause, readerDecision(url), seconds(delay)) }
   }
   const status = response.status
+  if (own && !REDIRECT_STATUSES.includes(status)) {
+    return { redirect: false, url: href, status, statusText: metadataProxy.statusPhrase(status), headers: response.headers, body: response.body, originalUrl: "", redirectUrl: "" }
+  }
   if (status == 403 && header(response.headers, "x-proxy-error") == "blocked-by-allowlist") {
     fail Egress { message: fetchErrors.egress(url.hostname) }
   }

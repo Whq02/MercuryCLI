@@ -2,8 +2,22 @@ const API_KEY = "anthropic"
 const BROWSER_SECRET = "browser-secret-"
 const HELD_PREFIXES = ["claude-subscription", "mcp-oauth"]
 const EXTENSION_SECRETS = "extensionsecrets"
+const LOCK = ".sign-in-store.lock"
+const LOCK_PATIENCE_MS = 30000
+const LOCK_POLL_MS = 20
+const BEHIND = ".keychain-behind.json"
+const SIGHT_TTL_NS = 30000000000
 
 type Place = { service: string, field: string }
+
+type Changes = Map<string, string | null>
+
+type Sight = { copied: bool, at: int }
+
+type Owed = { stands: (held: string | null) => bool, next: (held: string | null) => Changes, changes: Changes }
+
+let owed: Map<string, Owed> = new Map()
+cache(256) let sights: Map<string, Sight> = new Map()
 
 function keychainPlace(name: string): Place | null uses files, shell {
   if (!authPortable.keychainReachable()) {
@@ -21,11 +35,96 @@ function keychainPlace(name: string): Place | null uses files, shell {
   return null
 }
 
-function keychainHeld(name: string): string | null uses files, shell, secrets {
-  const place = keychainPlace(name)
-  if (place == null) {
-    return null
+function inHome(name: string): string uses files, shell {
+  return paths.join(filesPath.style(), envUtils.getAuthConfigHomeDir(), name)
+}
+
+function lockPath(): string uses files, shell {
+  return inHome(LOCK)
+}
+
+function lastWrite(): string uses files, shell {
+  return files.read(lockPath()) catch {
+    return ""
   }
+}
+
+door function writeMark(): string {
+  return `${clock.ticks()}`.padStart(20, "0")
+}
+
+function noteWrite(): bool uses files, shell {
+  files.writeAt(lockPath(), 0, writeMark()) catch {
+    return false
+  }
+  return true
+}
+
+function locked(): int | null uses files, shell, clock {
+  const until = clock.awake() + LOCK_PATIENCE_MS
+  while (true) {
+    try {
+      return files.lock(lockPath())
+    } catch (e: files.Locked) {
+      if (clock.awake() >= until) {
+        return null
+      }
+      clock.sleep(LOCK_POLL_MS)
+    } catch (e: files.NotFound | files.Denied) {
+      return null
+    }
+  }
+}
+
+function unlocked(lock: int | null) uses files {
+  if (lock == null) {
+    return
+  }
+  files.unlock(lock)
+}
+
+function behind(): Map<string, string> uses files, shell fails secrets.Denied {
+  try {
+    return json.parse<Map<string, string>>(files.read(inHome(BEHIND)))
+  } catch (e: files.NotFound) {
+    return new Map()
+  } catch (e: files.Denied | json.BadJson | json.Mismatch) {
+    fail secrets.Denied { name: BEHIND }
+  }
+}
+
+function noteBehind(names: Map<string, string>) uses files, shell fails secrets.Denied {
+  try {
+    if (names.size == 0) {
+      files.remove(inHome(BEHIND))
+    } else {
+      files.write(inHome(BEHIND), json.stringify(names))
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    if (names.size > 0 || e.kind != "NotFound") {
+      fail secrets.Denied { name: BEHIND }
+    }
+  }
+}
+
+door function copied(name: string): bool uses secrets {
+  const now = clock.ticks()
+  const last = sights.get(name)
+  if (last != null && now - last.at < SIGHT_TTL_NS) {
+    return last.copied
+  }
+  const found = secrets.marked(name) catch {
+    return false
+  }
+  sights.set(name, { copied: found, at: now })
+  return found
+}
+
+function standing(name: string): string uses secrets, files, shell fails secrets.Denied {
+  return behind().get(name) ?? (copied(name) ? "copy" : "")
+}
+
+function keychainHeld(name: string, place: Place): string | null uses files, shell, secrets fails macOsKeychainStorage.Unread {
   if (place.field != "") {
     return macOsKeychainStorage.read()?.get(place.field) ?? null
   }
@@ -36,71 +135,246 @@ function keychainHeld(name: string): string | null uses files, shell, secrets {
   return value
 }
 
-door function get(name: string): string | null uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
-  return keychainHeld(name) ?? secrets.get(name)
+door function owedIn(name: string): Changes {
+  for (const each of owed.values()) {
+    if (each.changes.has(name)) {
+      return each.changes
+    }
+  }
+  return new Map()
 }
 
-door function set(name: string, value: string) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+door function owe(name: string, due: Owed) {
+  const before = owed.get(name)
+  owed.set(name, before == null ? due : { ...due, stands: before.stands })
+}
+
+door function owing(): string[] {
+  return [...owed.keys()]
+}
+
+door function owedFor(name: string): Owed | null {
+  return owed.get(name)
+}
+
+door function settled(names: string[]) {
+  for (const name of names) {
+    owed.delete(name)
+  }
+}
+
+door function get(name: string): string | null uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  const mine = owedIn(name)
+  return mine.has(name) ? mine.get(name) : stored(name)
+}
+
+door function stored(name: string): string | null uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
   const place = keychainPlace(name)
   if (place == null) {
-    secrets.set(name, value)
-    return
+    return secrets.get(name)
   }
-  secrets.guard(name, value)
-  if (place.field == "") {
-    macOsKeychainStorage.deleteKeychainService(place.service)
-    if (macOsKeychainStorage.writeKeychainService(place.service, value)) {
-      secrets.remove(name)
-      return
-    }
-    secrets.set(name, value)
-    return
-  }
-  const previouslyHeld = macOsKeychainStorage.read()
-  let next: Map<string, string> = new Map()
-  if (previouslyHeld != null) {
-    for (const [key, held] of previouslyHeld) {
-      next.set(key, held)
+  const state = standing(name)
+  if (state != "") {
+    const copy = state == "gone" ? null : secrets.get(name)
+    bringHome(name)
+    if (copy != null || state == "gone") {
+      return copy
     }
   }
-  next.set(place.field, value)
-  if (macOsKeychainStorage.update(next)) {
-    secrets.remove(name)
-    return
+  return keychainHeld(name, place) catch {
+    fail secrets.Denied { name }
   }
-  if (previouslyHeld == null) {
-    secrets.set(name, value)
-    return
-  }
-  for (const [key, held] of next) {
-    secrets.set(key, held)
-  }
-  macOsKeychainStorage.delete()
 }
 
-door function remove(name: string) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
-  const place = keychainPlace(name)
-  if (place != null && place.field == "") {
-    macOsKeychainStorage.deleteKeychainService(place.service)
-  } else if (place != null) {
-    const current = macOsKeychainStorage.read()
-    if (current != null && current.has(place.field)) {
-      let kept: Map<string, string> = new Map()
-      for (const [key, held] of current) {
-        if (key != place.field) {
-          kept.set(key, held)
-        }
-      }
-      if (kept.size == 0) {
-        macOsKeychainStorage.delete()
-      } else {
-        macOsKeychainStorage.update(kept)
-      }
+door function bringHome(name: string) uses secrets, files, shell {
+  if (macOsKeychainStorage.resting() != "") {
+    return
+  }
+  const lock = files.lock(lockPath()) catch {
+    return
+  }
+  try {
+    let waiting = behind()
+    if (!waiting.has(name) && secrets.marked(name)) {
+      waiting.set(name, "copy")
+    }
+    put(new Map(), waiting)
+    lookedFor(name)
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    return
+  } finally {
+    files.unlock(lock)
+  }
+}
+
+door function lookedFor(name: string) {
+  sights.delete(name)
+}
+
+door function keep(name: string, value: string | null) uses secrets fails secrets.Exposed | secrets.Denied {
+  if (value == null) {
+    secrets.remove(name)
+  } else {
+    secrets.set(name, value)
+  }
+}
+
+function stateOf(value: string | null): string {
+  return value == null ? "gone" : "copy"
+}
+
+function untaken(changes: Changes): string[] uses files, shell, secrets {
+  let shared: Changes = new Map()
+  let left: string[] = []
+  for (const [name, value] of changes) {
+    const place = keychainPlace(name)
+    if (place == null) {
+      continue
+    }
+    if (place.field != "") {
+      shared.set(name, value)
+    } else if (!macOsKeychainStorage.deleteKeychainService(place.service) || (value != null && !macOsKeychainStorage.writeKeychainService(place.service, value))) {
+      left.push(name)
     }
   }
-  secrets.remove(name)
+  return shared.size == 0 || macOsKeychainStorage.change(shared) ? left : [...left, ...shared.keys()]
+}
+
+door function put(changes: Changes, waiting: Map<string, string>) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  let all: Changes = new Map()
+  let left = waiting
+  for (const [name, value] of changes) {
+    if (keychainPlace(name) == null) {
+      keep(name, value)
+      continue
+    }
+    if (value != null) {
+      secrets.guard(name, value)
+    }
+    all.set(name, value)
+    if (waiting.has(name)) {
+      left.set(name, stateOf(value))
+    }
+  }
+  if (all.size == 0 && waiting.size == 0) {
+    return
+  }
+  if (waiting.size > 0) {
+    noteBehind(left)
+  }
+  for (const name of waiting.keys()) {
+    if (all.has(name)) {
+      keep(name, all.get(name))
+      continue
+    }
+    const copy = left.get(name) == "gone" ? null : secrets.get(name)
+    if (copy != null || left.get(name) == "gone") {
+      all.set(name, copy)
+    } else {
+      left.delete(name)
+    }
+  }
+  const refused = untaken(all)
+  for (const [name, value] of all) {
+    if (!refused.includes(name)) {
+      left.delete(name)
+    } else if (!left.has(name)) {
+      if (value != null) {
+        secrets.set(name, value)
+      }
+      left.set(name, stateOf(value))
+    }
+  }
+  if (refused.length > 0 || waiting.size > 0) {
+    noteBehind(left)
+  }
+  for (const name of all.keys()) {
+    if (left.get(name) != "copy") {
+      secrets.remove(name)
+    }
+  }
+}
+
+function change(changes: Changes) uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied {
+  const lock = locked()
+  try {
+    put(changes, behind())
+    settled([...changes.keys()])
+  } finally {
+    unlocked(lock)
+  }
+}
+
+function set(name: string, value: string) uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied {
+  let one: Changes = new Map()
+  one.set(name, value)
+  change(one)
+}
+
+function remove(name: string) uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied {
+  let one: Changes = new Map()
+  one.set(name, null)
+  change(one)
+}
+
+function rewrite(name: string, next: (held: string | null) => string | null) uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied {
+  const lock = locked()
+  try {
+    macOsKeychainStorage.lookAgain()
+    const held = get(name)
+    const value = next(held)
+    if (value == held) {
+      return
+    }
+    let one: Changes = new Map()
+    one.set(name, value)
+    put(one, behind())
+    settled([name])
+  } finally {
+    unlocked(lock)
+  }
+}
+
+function replace(name: string, stands: (held: string | null) => bool, next: (held: string | null) => Changes): bool uses secrets, files, shell, clock {
+  const lock = locked()
+  let changes = next(null)
+  try {
+    macOsKeychainStorage.lookAgain()
+    const held = get(name)
+    if (!stands(held)) {
+      return false
+    }
+    changes = next(held)
+    put(changes, behind())
+    settled([name])
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    owe(name, { stands, next, changes })
+  } finally {
+    unlocked(lock)
+  }
+  return true
+}
+
+function pay(): bool uses secrets, files, shell, clock {
+  for (const name of owing()) {
+    const lock = locked()
+    try {
+      macOsKeychainStorage.lookAgain()
+      const due = owedFor(name)
+      const held = stored(name)
+      if (due != null && due.stands(held)) {
+        put(due.next(held), behind())
+      }
+      settled([name])
+    } catch (e: secrets.Exposed | secrets.Denied) {
+      return false
+    } finally {
+      unlocked(lock)
+    }
+  }
+  return true
 }
 
 door function marked(name: string): bool uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
-  return keychainHeld(name) != null || secrets.marked(name)
+  return keychainPlace(name) == null && !owedIn(name).has(name) ? secrets.marked(name) : get(name) != null
 }

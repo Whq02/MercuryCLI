@@ -1,3 +1,6 @@
+const AUTO_WINDOW = 410000
+const LEAST_PRICE_STEP = 200000
+const SMALL_STEP_ROOM = 28000
 const MIN_AUTO_FOLD_WINDOW = 100000
 const MAX_AUTO_FOLD_WINDOW = 1000000
 const WARNING_THRESHOLD_BUFFER_TOKENS = 20000
@@ -14,13 +17,14 @@ const SUMMARY_RESERVE_MAX_WINDOW_DIVISOR = 4
 const WARNING_MIN_CEILING_NUMERATOR = 4
 const WARNING_MIN_CEILING_DENOMINATOR = 5
 
-type AutoFoldWindowSource = "settings" | "auto" | "experiment" | "model-default"
+type AutoFoldWindowSource = "settings" | "auto"
 
 type TokenWarningLevel = "ok" | "warn" | "compact" | "blocked"
 
 type Seated = {
   model: string,
   modelMax: int,
+  autoWindow: int,
   fullWindow: int,
   upperLimit: int,
   autoCompactWindow: int | null,
@@ -30,7 +34,7 @@ type Seated = {
   autoCompactFlag: bool
 }
 
-type Resolved = { window: int, configured: int, source: AutoFoldWindowSource }
+type Resolved = { window: int, source: AutoFoldWindowSource }
 
 type Limits = { summaryReserve: int, turnReserve: int, manualReserve: int, effective: int, blockingLimit: int, foldLine: int }
 
@@ -43,9 +47,11 @@ type Warning = { level: TokenWarningLevel, pctLeft: int }
 function seated(model: string): Seated uses files, shell {
   const config = globalConfig.getGlobalConfig()
   const limits = factsCapabilities.modelLimits(model)
+  const modelMax = factsCapabilities.getModelInputCeiling(model, limits.window)
   return {
     model,
-    modelMax: factsCapabilities.getModelInputCeiling(model, limits.window),
+    modelMax,
+    autoWindow: autoWindowOf(modelMax, modelCost.priceStepOf(model)),
     fullWindow: limits.window,
     upperLimit: limits.output.upperLimit,
     autoCompactWindow: config.autoCompactWindow,
@@ -56,8 +62,13 @@ function seated(model: string): Seated uses files, shell {
   }
 }
 
+function autoWindowOf(modelMax: int, priceStep: int | null): int {
+  const cheaper = priceStep == null ? AUTO_WINDOW : priceStep < LEAST_PRICE_STEP ? priceStep + SMALL_STEP_ROOM : priceStep
+  return min(modelMax, min(AUTO_WINDOW, cheaper))
+}
+
 function ofWindow(window: int): Seated {
-  return { model: "", modelMax: window, fullWindow: window, upperLimit: SUMMARY_OUTPUT_RESERVE_TOKENS, autoCompactWindow: null, compactTailTokens: null, autoCompactEnabled: true, compactFlag: true, autoCompactFlag: true }
+  return { model: "", modelMax: window, autoWindow: window, fullWindow: window, upperLimit: SUMMARY_OUTPUT_RESERVE_TOKENS, autoCompactWindow: null, compactTailTokens: null, autoCompactEnabled: true, compactFlag: true, autoCompactFlag: true }
 }
 
 function modelMaxWindow(s: Seated): int {
@@ -72,10 +83,13 @@ function resolveAutoFoldWindow(s: Seated, settingsWindow: int | null): Resolved 
   const modelMax = modelMaxWindow(s)
   const fromSettings = settingsWindow ?? s.autoCompactWindow ?? 0
   if (fromSettings > 0) {
-    const configured = min(max(fromSettings, MIN_AUTO_FOLD_WINDOW), MAX_AUTO_FOLD_WINDOW)
-    return { window: min(configured, modelMax), configured, source: "settings" }
+    return { window: min(min(max(fromSettings, MIN_AUTO_FOLD_WINDOW), MAX_AUTO_FOLD_WINDOW), modelMax), source: "settings" }
   }
-  return { window: modelMax, configured: modelMax, source: "auto" }
+  return { window: isAutoFoldEnabled(s) ? s.autoWindow : modelMax, source: "auto" }
+}
+
+function selectedByMercury(s: Seated): bool {
+  return resolveAutoFoldWindow(s, null).source == "auto"
 }
 
 function chosenWindow(s: Seated): int {
@@ -96,7 +110,7 @@ function foldTailBudgetAt(window: int, setting: int): int {
 }
 
 function getFoldTailTokenBudget(s: Seated, settingsTail: int | null): int {
-  return foldTailBudgetAt(chosenWindow(s), resolveFoldTailSetting(s, settingsTail))
+  return foldTailBudgetAt(selectedByMercury(s) ? modelMaxWindow(s) : chosenWindow(s), resolveFoldTailSetting(s, settingsTail))
 }
 
 function foldWindowLimits(s: Seated, window: int, fixedTokens: int): Limits {
@@ -110,10 +124,6 @@ function foldWindowLimits(s: Seated, window: int, fixedTokens: int): Limits {
   const fixedFloor = max(0, fixedTokens) + (blockingLimit + 3) / 4
   const foldLine = max(1, max(blockingLimit - turnReserve, fixedFloor))
   return { summaryReserve, turnReserve, manualReserve, effective, blockingLimit, foldLine }
-}
-
-function getSummaryReserveTokens(s: Seated): int {
-  return foldWindowLimits(s, chosenWindow(s), 0).summaryReserve
 }
 
 function getEffectiveContextWindowSize(s: Seated, settingsWindow: int | null): int {
@@ -177,7 +187,7 @@ function chosenBelowModel(s: Seated): bool {
 }
 
 function windowHolding(s: Seated, tokens: int): Holding {
-  const own = chosenBelowModel(s) && tokens >= getBlockingLimit(s, null)
+  const own = chosenBelowModel(s) && (selectedByMercury(s) || tokens >= getBlockingLimit(s, null))
   const window = own ? modelMaxWindow(s) : chosenWindow(s)
   const limits = foldWindowLimits(s, window, 0)
   return { window, effective: limits.effective, blockingLimit: limits.blockingLimit, own }

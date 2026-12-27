@@ -1,6 +1,6 @@
 type VerifyDepth = "fast" | "deep"
 
-type SignatureVerdict = { state: "signed", keyId: string, keyLabel: string, version: string, target: string, signing: json.Value, sha256: string } | { state: "unsigned" } | { state: "unrecognized-key", keyId: string } | { state: "tampered", note: string } | { state: "malformed", note: string }
+type SignatureVerdict = { state: "signed", keyId: string, keyLabel: string, version: string, target: string, signing: json.Value, sha256: string } | { state: "unsigned" } | { state: "unrecognized-key", keyId: string } | { state: "tampered", note: string } | { state: "malformed", note: string } | { state: "other-system", target: string, here: string }
 
 type SignatureCheckRow = { status: healthCertCore.HealthStatus, evidence: string, fix?: string }
 
@@ -37,7 +37,7 @@ function chunkSetFault(dir: string, primary: string): string uses files {
       manifest.push(`${name}\n${files.digest(member)}\n`)
     }
     const actual = hash.sha256Hex(manifest.join(""))
-    return actual == wanted ? "" : `the ${names.length} chunk file(s) beside ${primary} are not the set it was built with (it names ${wanted.slice(0, 12)}\u{2026}, they hash to ${actual.slice(0, 12)}\u{2026})`
+    return actual == wanted ? "" : `the ${names.length} chunk file(s) beside ${primary} are not the set it was built with (it names ${utf8.clip(wanted, 13)}, they hash to ${utf8.clip(actual, 13)})`
   } catch (e: files.NotFound | files.Denied) {
     return `the chunk files beside ${primary} could not be checked: ${e.path} could not be read`
   }
@@ -63,7 +63,7 @@ function verifyPayload(dir: string, launcher: string): SignatureVerdict uses fil
   try {
     manifest = json.parse(text)
   } catch {
-    return { state: "malformed", note: `manifest.json unreadable: ${(jsonfault.message(text) ?? "").slice(0, 120)}` }
+    return { state: "malformed", note: `manifest.json unreadable: ${utf8.slice((jsonfault.message(text) ?? ""), 0, 120)}` }
   }
   const signing = wirecore.at(manifest, "signing")
   if (signing == null) {
@@ -71,6 +71,9 @@ function verifyPayload(dir: string, launcher: string): SignatureVerdict uses fil
   }
   const version = wirecore.text(manifest, "version")
   const target = wirecore.text(manifest, "target")
+  if (launcher != "" && version == product.MERCURY_VERSION && target != files.target() && releaseTarget.isReleaseTarget(target)) {
+    return { state: "other-system", target, here: files.target() }
+  }
   if (launcher != "" && (version != product.MERCURY_VERSION || target != files.target())) {
     return { state: "tampered", note: `the release manifest names ${version} for ${target}, not ${product.MERCURY_VERSION} for ${files.target()}` }
   }
@@ -81,7 +84,7 @@ function verifyPayload(dir: string, launcher: string): SignatureVerdict uses fil
   }
   const signed = wirecore.text(manifest, "sha256")
   if (signed != actual) {
-    return { state: "tampered", note: `primary bundle bytes differ from the signed sha256 (signed ${signed.slice(0, 12)}\u{2026}, actual ${actual.slice(0, 12)}\u{2026})` }
+    return { state: "tampered", note: `primary bundle bytes differ from the signed sha256 (signed ${utf8.clip(signed, 13)}, actual ${utf8.clip(actual, 13)})` }
   }
   const fault = chunkSetFault(dir, primary)
   if (fault != "") {
@@ -103,7 +106,8 @@ function describeSignatureVerdict(verdict: SignatureVerdict): string {
     { state: "unsigned" } => "unsigned \u{2014} the payload manifest carries no signing block; provenance is unattested",
     { state: "unrecognized-key", keyId } => `signature valid but key ${keyId} is NOT in this build's trusted roster \u{2014} provenance unattested`,
     { state: "tampered", note } => `TAMPERED \u{2014} ${note}`,
-    { state: "malformed", note } => `signing block malformed \u{2014} ${note}`
+    { state: "malformed", note } => `signing block malformed \u{2014} ${note}`,
+    { state: "other-system", target, here } => `this archive is for ${target}, and this computer is ${here}`
   }
 }
 
@@ -125,7 +129,8 @@ function artifactSignatureCheck(provenance: installProvenance.InstallProvenanceV
     "unsigned" => { status: "warn", evidence, fix: `Run \`${product.binaryName()} update\`, or download a signed release${releasesAt("from")}.` },
     "unrecognized-key" => { status: "warn", evidence, fix: `a trusted payload is signed by the Mercury release key compiled into this build (the roster in mercury/platform/update-channel/signingTrust.qk); one signed by another key is unattested \u{2014} re-download${releasesAt("from")}` },
     "tampered" => { status: "fail", evidence, fix: "re-download or reinstall the release archive \u{2014} the payload does not match what was signed" },
-    "malformed" => { status: "fail", evidence, fix: "the signing block is undecodable \u{2014} re-download the release archive and report it if this repeats" }
+    "malformed" => { status: "fail", evidence, fix: "the signing block is undecodable \u{2014} re-download the release archive and report it if this repeats" },
+    "other-system" => { status: "fail", evidence, fix: `download the archive for this computer${releasesAt("from")}` }
   }
 }
 

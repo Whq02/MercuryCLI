@@ -5,18 +5,13 @@ type CatalogueEntry = { name: string, version: string, description: string, path
 
 type Catalogue = { name: string, description: string | null, extensions: CatalogueEntry[] }
 
-type SourceRootRead = { status: "catalogue" | "single" | "none" | "invalid", catalogue: Catalogue | null, errors: string[], warnings: string[], path: string, reason: string }
-
-function optionalText(record: Map<string, json.Value>, key: string): string | null {
-  const value = record.get(key)
-  return value != null && value.kind == "string" ? value.string : null
-}
+type SourceRootRead = { status: "catalogue" | "single" | "none" | "invalid", catalogue: Catalogue | null, errors: string[], warnings: string[], reason: string }
 
 function parseCatalogueValue(raw: json.Value, strict: bool): SourceRootRead {
   let warnings: string[] = []
   let errors: string[] = []
   if (raw == null || raw.kind != "map") {
-    return { status: "invalid", catalogue: null, errors: ["catalogue must be a JSON object"], warnings, path: "", reason: "" }
+    return { status: "invalid", catalogue: null, errors: ["catalogue must be a JSON object"], warnings, reason: "" }
   }
   const record = raw.map
   for (const key of record.keys()) {
@@ -47,7 +42,7 @@ function parseCatalogueValue(raw: json.Value, strict: bool): SourceRootRead {
       } else {
         extensionManifest.strictKeys(errors, path, raw.map, ENTRY_KEYS)
         const entryName = extensionManifest.stringField(errors, path, raw.map, "name", false, 0)
-        if (entryName != null && !regex.test(extensionManifest.NAME_PATTERN, entryName)) {
+        if (entryName != null && !extensionManifest.isOffered(entryName)) {
           extensionManifest.issue(errors, `${path}.name`, `name: ${extensionManifest.NAME_RULE}`)
         }
         const version = extensionManifest.stringField(errors, path, raw.map, "version", false, 1)
@@ -55,13 +50,13 @@ function parseCatalogueValue(raw: json.Value, strict: bool): SourceRootRead {
         for (const key of ["path", "git", "ref"]) {
           extensionManifest.stringField(errors, path, raw.map, key, true, 0)
         }
-        entries.push({ name: entryName ?? "", version: version ?? "", description: description ?? "", path: optionalText(raw.map, "path"), git: optionalText(raw.map, "git"), ref: optionalText(raw.map, "ref") })
+        entries.push({ name: entryName ?? "", version: version ?? "", description: description ?? "", path: jsonvalue.textOf(raw.map.get("path")), git: jsonvalue.textOf(raw.map.get("git")), ref: jsonvalue.textOf(raw.map.get("ref")) })
       }
       index += 1
     }
   }
   if (errors.length > 0) {
-    return { status: "invalid", catalogue: null, errors, warnings, path: "", reason: "" }
+    return { status: "invalid", catalogue: null, errors, warnings, reason: "" }
   }
   const label = name ?? ""
   if (extensionManifest.isReservedLabel(label)) {
@@ -89,9 +84,9 @@ function parseCatalogueValue(raw: json.Value, strict: bool): SourceRootRead {
     index += 1
   }
   if (errors.length > 0) {
-    return { status: "invalid", catalogue: null, errors, warnings, path: "", reason: "" }
+    return { status: "invalid", catalogue: null, errors, warnings, reason: "" }
   }
-  return { status: "catalogue", catalogue: { name: label, description: optionalText(record, "description"), extensions: entries }, errors, warnings, path: "", reason: "" }
+  return { status: "catalogue", catalogue: { name: label, description: jsonvalue.textOf(record.get("description")), extensions: entries }, errors, warnings, reason: "" }
 }
 
 function readSourceRoot(root: string, strict: bool): SourceRootRead uses files {
@@ -99,16 +94,16 @@ function readSourceRoot(root: string, strict: bool): SourceRootRead uses files {
   const read = catch files.read(cataloguePath)
   const present = catch files.stat(cataloguePath)
   if (present.ok && !read.ok) {
-    return { status: "invalid", catalogue: null, errors: [`catalogue unreadable: EACCES: permission denied, open '${cataloguePath}'`], warnings: [], path: cataloguePath, reason: "" }
+    return { status: "invalid", catalogue: null, errors: [`catalogue unreadable: EACCES: permission denied, open '${cataloguePath}'`], warnings: [], reason: "" }
   }
   if (read.ok) {
     const raw = json.parse(read.value) catch (e) {
-      return { status: "invalid", catalogue: null, errors: [`catalogue is not JSON: Unexpected token at position ${e.at}`], warnings: [], path: cataloguePath, reason: "" }
+      return { status: "invalid", catalogue: null, errors: [`catalogue is not JSON: Unexpected token at position ${e.at}`], warnings: [], reason: "" }
     }
     const parsed = parseCatalogueValue(raw, strict)
     const catalogue = parsed.catalogue
     if (catalogue == null) {
-      return { ...parsed, path: cataloguePath }
+      return { ...parsed }
     }
     let escapes: string[] = []
     let index = 0
@@ -120,31 +115,24 @@ function readSourceRoot(root: string, strict: bool): SourceRootRead uses files {
       index += 1
     }
     if (escapes.length > 0) {
-      return { status: "invalid", catalogue: null, errors: escapes, warnings: parsed.warnings, path: cataloguePath, reason: "" }
+      return { status: "invalid", catalogue: null, errors: escapes, warnings: parsed.warnings, reason: "" }
     }
-    return { ...parsed, path: cataloguePath }
+    return { ...parsed }
   }
   const manifest = extensionManifest.readManifest(root, strict)
   if (manifest.status == "ok") {
     const m = manifest.manifest
-    const name = extensionManifest.textOf(m, "name")
-    const description = extensionManifest.textOf(m, "description")
-    return { status: "single", catalogue: { name, description, extensions: [{ name, version: extensionManifest.textOf(m, "version"), description, path: ".", git: null, ref: null }] }, errors: [], warnings: manifest.warnings, path: manifest.path, reason: "" }
+    const name = wirecore.text(m, "name")
+    const description = wirecore.text(m, "description")
+    return { status: "single", catalogue: { name, description, extensions: [{ name, version: wirecore.text(m, "version"), description, path: ".", git: null, ref: null }] }, errors: [], warnings: manifest.warnings, reason: "" }
   }
   if (manifest.status == "invalid") {
-    return { status: "invalid", catalogue: null, errors: manifest.errors, warnings: manifest.warnings, path: manifest.path, reason: "" }
+    return { status: "invalid", catalogue: null, errors: manifest.errors, warnings: manifest.warnings, reason: "" }
   }
-  return { status: "none", catalogue: null, errors: [], warnings: [], path: "", reason: `no ${extensionPaths.CATALOGUE_FILE} or mercury-extension.json at the root` }
+  return { status: "none", catalogue: null, errors: [], warnings: [], reason: `no ${extensionPaths.CATALOGUE_FILE}, ${extensionPaths.MANIFEST_FILE} or ${pluginFormat.PLUGIN_FILE} at the root` }
 }
 
 function entryDirectory(root: string, entry: CatalogueEntry): string | null uses files {
   const path = entry.path
   return path == null ? null : extensionManifest.resolveInsideRoot(root, path)
-}
-
-function textValue(value: string | null): json.Value {
-  if (value == null) {
-    return null
-  }
-  return { kind: "string", string: value }
 }

@@ -21,13 +21,19 @@ type WindowsAdapterProbe = { state: LocalGpuState, name: string, totalBytes: int
 type Card = { name: string, totalBytes: int, freeBytes?: int }
 
 const MIB = 1048576
-const GIB = 1073741824
 const METAL_WORKING_SET_SCRIPT = "ObjC.import('Metal'); var d = $.MTLCreateSystemDefaultDevice(); d ? String(d.recommendedMaxWorkingSetSize) + ' ' + d.name.js : ''"
-const ADAPTER_RAM_CEILING = 4293918720
+const IID_DXGI_FACTORY1 = "770aae78-f26f-4dba-a829-253c83d1b387"
+const FACTORY_ENUM_ADAPTERS1 = 12
+const ADAPTER_GET_DESC1 = 10
+const ADAPTER_DESC_BYTES = 312
+const ADAPTER_NAME_UNITS = 128
+const ADAPTER_MEMORY_AT = 272
+const ADAPTER_FLAGS_AT = 304
+const ADAPTER_FLAG_SOFTWARE = 2
 const LOCAL_FIT_CPU_SHARE = 0.7
 const LOCAL_FIT_METAL_TARGET_BYTES = 1073741824
-const LOCAL_FIT_EXTERNAL_MARGIN_BYTES = 536870912
-const LOCAL_FIT_CPU_RUNTIME_BYTES = 2147483648
+const LOCAL_FIT_RUNTIME_MARGIN_BYTES = 536870912
+const LOCAL_FIT_SPLIT_RUNTIME_BYTES = 2147483648
 const LOCAL_FIT_CONTEXT_ALLOWANCE_BYTES = 367001600
 const VRAM_TOTAL = regex.compile("VRAM Total Memory", "i")
 
@@ -109,21 +115,28 @@ function parseRocmVramBytes(text: string | null): Card | null {
   return total > 0 ? { name: "AMD GPU", totalBytes: total } : null
 }
 
-function probeWindowsAdapters(): WindowsAdapterProbe uses files, shell, clock {
-  const inspected = hostSsh.inspectBoxMachine(null, "windows")
-    if (!inspected.ok) {
-    return { state: "unreadable", name: "", totalBytes: 0 }
+door function probeWindowsAdapters(): WindowsAdapterProbe uses shell {
+  const unread: WindowsAdapterProbe = { state: "unreadable", name: "", totalBytes: 0 }
+  const make = windowNative.symbol("dxgi.dll", "CreateDXGIFactory1") catch {
+    return unread
   }
-  const box = hostBoxes.boxFacts({ name: "this-computer", kind: "this-computer" }, inspected.text, clock.now())
-  let best: WindowsAdapterProbe = { state: "none", name: "", totalBytes: 0 }
-  for (const gpu of box.gpus) {
-    const bytes = Math.round(gpu.memory * GIB)
-    if (!gpu.name.toLowerCase().includes("nvidia") && bytes >= ADAPTER_RAM_CEILING) {
-      return { state: "unreadable", name: "", totalBytes: 0 }
+  const id = winDesktop.guid(IID_DXGI_FACTORY1)
+  const out = system.memory(8)
+  const about = system.memory(ADAPTER_DESC_BYTES)
+  const factory = system.call(make, "pp>i", [id, out]) == 0 ? system.word(out, 8) : 0
+  let best: WindowsAdapterProbe = factory == 0 ? unread : { state: "none", name: "", totalBytes: 0 }
+  for (let at = 0; factory != 0 && system.call(winDesktop.method(factory, FACTORY_ENUM_ADAPTERS1), "ppp>i", [factory, at, out]) == 0; at += 1) {
+    const adapter = system.word(out, 8)
+    const told = system.call(winDesktop.method(adapter, ADAPTER_GET_DESC1), "pp>i", [adapter, about]) == 0
+    winDesktop.comRelease(adapter)
+    const totalBytes = system.word(about + ADAPTER_MEMORY_AT, 8)
+    if (told && (system.word(about + ADAPTER_FLAGS_AT, 4) & ADAPTER_FLAG_SOFTWARE) == 0 && totalBytes > best.totalBytes) {
+      best = { state: "present", name: windowNative.unicode(about, ADAPTER_NAME_UNITS), totalBytes }
     }
-    if (bytes > best.totalBytes) {
-      best = { state: "present", name: gpu.name, totalBytes: bytes }
-    }
+  }
+  winDesktop.comRelease(factory)
+  for (const each of [id, out, about]) {
+    system.release(each)
   }
   return best
 }
@@ -157,8 +170,8 @@ function machineOf(input: MachineInput, platform: string, ramBytes: int, chip: s
 }
 
 function localMachineFrom(input: MachineInput): LocalMachine uses files, shell {
-  const platform = input.platform ?? localEngineIdentity.nodePlatform()
-  const ramBytes = input.ramBytes ?? availableMemory.totalmem()
+  const platform = input.platform ?? hostPaths.nodePlatform()
+  const ramBytes = input.ramBytes ?? shell.machine().memory
   const chip = input.chip ?? localEngineIdentity.cpuModelWords() ?? (platform == "darwin" ? "this Mac" : "this machine")
   return machineOf(input, platform, ramBytes, chip)
 }
@@ -167,13 +180,16 @@ function sizedMachine(ramBytes: int, ramUsableBytes: int): LocalMachine {
   return machineOf({ ramBytes, ramUsableBytes, gpuState: "none" }, "", ramBytes, "")
 }
 
-function probe(file: string, args: string[]): string | null uses files, shell {
-  return availableMemory.runProbeOutput([file, ...args])
+function probe(file: string, args: string[]): string | null uses shell {
+  const answer = shell.run([file, ...args], { timeout: 4000, env: shell.environ() }) catch {
+    return null
+  }
+  return answer.code == 0 ? answer.stdout : null
 }
 
-function readLocalMachineHardware(llamaGpu: LlamaGpu | null): LocalMachine uses files, shell, clock {
-  const platform = localEngineIdentity.nodePlatform()
-  const ramBytes = availableMemory.totalmem()
+function readLocalMachineHardware(llamaGpu: LlamaGpu | null): LocalMachine uses files, shell {
+  const platform = hostPaths.nodePlatform()
+  const ramBytes = shell.machine().memory
   const ramUsableBytes = usableShare(ramBytes)
   if (llamaGpu != null) {
     return machineOf({ ramUsableBytes, gpuState: "present", given: { backend: llamaGpu.backend, name: llamaGpu.name, totalBytes: llamaGpu.totalBytes, usableBytes: llamaGpu.usableBytes, freeBytes: llamaGpu.freeBytes, source: "llama.cpp" } }, platform, ramBytes, llamaGpu.name)

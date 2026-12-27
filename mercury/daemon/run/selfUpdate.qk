@@ -1,0 +1,86 @@
+const UPDATE = " update"
+const SAID = regex.compile("\\b(?:mercury|quicksilver)[\\w.-]*['\"]?\\s+update\\b", "i")
+const READS = ["--check", "--status", "--help", "-h"]
+const NOTE = "update-moves.txt"
+const TAKEN_WITHIN_MS = 3000
+const LOOKS_MS = 50
+const AGREED_MS = 1800000
+const FOREBEARS_MOST = 10
+
+let agreedIn = ""
+let agreedAt = 0
+
+door function agreed(session: string, now: int) {
+  agreedIn = session
+  agreedAt = now
+}
+
+door function agreedHere(session: string, now: int): bool {
+  return agreedIn == session && now - agreedAt < AGREED_MS
+}
+
+function named(command: string): bool {
+  return command.endsWith(UPDATE) && flowLaw.isOwn(command.slice(0, command.length - UPDATE.length))
+}
+
+function said(command: string): bool {
+  return regex.test(SAID, command) || command.includes(`${product.binaryName()}${UPDATE}`)
+}
+
+function standing(): bool uses files, shell {
+  return permissionsLoader.getPermissionRulesForSource("userSettings").some(rule => rule.ruleBehavior == "allow" && rule.ruleValue.toolName == "Bash" && named(rule.ruleValue.ruleContent ?? ""))
+}
+
+function standingYes(): permissions.PermissionUpdate[] {
+  return [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: `${product.binaryName()}${UPDATE}` }], behavior: "allow", destination: "userSettings" }]
+}
+
+function offersIt(suggestions: permissions.PermissionUpdate[]): bool {
+  const only = suggestions.at(0)
+  return suggestions.length == 1 && only != null && only.type == "addRules" && only.destination == "userSettings" && only.rules.length == 1 && named(only.rules[0].ruleContent ?? "")
+}
+
+function asks(args: string[]): bool uses files, shell {
+  return files.system() != "windows" && hostedCaller.parseWorkerParentPid() != null && !args.some(arg => READS.includes(arg)) && !standing()
+}
+
+function note(): string uses files, shell {
+  return paths.join(filesPath.style(), installLayout.resolveLayoutRoots().versionsDir, NOTE)
+}
+
+function asksTheWindow(): bool uses files, shell, clock {
+  const path = note()
+  files.write(path, `${shell.self()}`) catch { return false }
+  const until = clock.awake() + TAKEN_WITHIN_MS
+  while (clock.awake() < until) {
+    clock.sleep(LOOKS_MS)
+    if (!folders.exists(path)) {
+      return true
+    }
+  }
+  files.remove(path) catch { return true }
+  return false
+}
+
+function takesTheMove(): int | null uses files, shell, clock {
+  const path = note()
+  const held = files.read(path) catch { return null }
+  const command = parseInt(held.trim())
+  if (command == null || !standing() && !agreedFor(command)) {
+    return null
+  }
+  const mine = `${path}.${shell.self()}`
+  files.rename(path, mine) catch { return null }
+  files.remove(mine) catch { return null }
+  agreed("", 0)
+  return command
+}
+
+function agreedFor(command: int): bool uses files, shell, clock {
+  const session = focusedConnector.focusedSessionId()
+  const runner = concourseStore.readSessionWorkers().values().find(rec => rec.sessionId == session && rec.endedAt == null)?.pid
+  if (runner == null || !processLiveness.getAncestorPids(command, FOREBEARS_MOST).includes(runner)) {
+    return false
+  }
+  return agreedHere(session, clock.now()) || daemonConnector.permissionMode(session) == "sovereign"
+}

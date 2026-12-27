@@ -7,7 +7,7 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
   const program = wirecore.text(input, "program")
   if (op == "launch" && program != "") {
     parts.push(program)
-    const args = strings(wirecore.list(input, "args"))
+    const args = jsonvalue.stringsOf(wirecore.list(input, "args"))
     if (verbose && args.length > 0) {
       parts.push(args.join(" "))
     }
@@ -28,15 +28,15 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
     }
     parts.push(`${file}:${lines.join(",")}`)
   }
-  if (op == "functionBreakpoints" && wirecore.at(input, "functions") != null) {
-    parts.push(strings(wirecore.list(input, "functions")).join(","))
+  if (op == "functionBreakpoints") {
+    parts.push(marks(input, "functions").map(b => b != null && b.kind == "string" ? b.string : wirecore.text(b, "name")).join(","))
   }
-  if (op == "dataBreakpoints" && wirecore.at(input, "dataBreakpoints") != null) {
-    const named = wirecore.list(input, "dataBreakpoints").map(b => wirecore.text(b, "name") + (wirecore.text(b, "accessType") != "" ? `:${wirecore.text(b, "accessType")}` : ""))
+  if (op == "dataBreakpoints") {
+    const named = marks(input, "dataBreakpoints").map(b => wirecore.text(b, "name") + (wirecore.text(b, "accessType") != "" ? `:${wirecore.text(b, "accessType")}` : ""))
     parts.push(named.length > 0 ? named.join(",") : "(clear)")
   }
-  if (op == "instructionBreakpoints" && wirecore.at(input, "instructionBreakpoints") != null) {
-    const named = wirecore.list(input, "instructionBreakpoints").map(b => wirecore.text(b, "instructionReference") + (wirecore.number(b, "offset") > 0 ? `+${wirecore.number(b, "offset")}` : ""))
+  if (op == "instructionBreakpoints") {
+    const named = marks(input, "instructionBreakpoints").map(b => wirecore.text(b, "instructionReference") + (wirecore.number(b, "offset") > 0 ? `+${wirecore.number(b, "offset")}` : ""))
     parts.push(named.length > 0 ? named.join(",") : "(clear)")
   }
   const reference = wirecore.text(input, "memoryReference")
@@ -54,15 +54,8 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
   return wrap.plain(parts.join(" "))
 }
 
-function strings(values: json.Value[]): string[] {
-  let out: string[] = []
-  for (const value of values) {
-    if (value == null || value.kind != "string") {
-      continue
-    }
-    out.push(value.string)
-  }
-  return out
+function marks(input: json.Value, before: string): json.Value[] {
+  return wirecore.list(input, wirecore.at(input, "breakpoints") != null ? "breakpoints" : before)
 }
 
 function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, verbose: bool, width: int): string[] {

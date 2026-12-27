@@ -32,7 +32,7 @@ door function wide(text: string): int uses shell {
   const address = system.memory(2 * (text.length + 1))
   let out = address
   for (let i = 0; i < text.length;) {
-    const c = text.codePointAt(i) ?? 0xfffd
+    const c = text.codePointAt(i)
     if (c > 0xffff) {
       system.setWord(out, 2, 0xd800 + ((c - 0x10000) >> 10))
       out += 2
@@ -95,4 +95,38 @@ door function registryText(root: "machine" | "user", key: string, name: string):
     system.release(at)
   }
   return text
+}
+
+const NUMBER_AS_WRITTEN = 0x10000010
+
+door function registryNumber(root: "machine" | "user", key: string, name: string): int | null uses shell {
+  const read = symbol("advapi32.dll", "RegGetValueW") catch {
+    return null
+  }
+  const path = wide(key)
+  const value = wide(name)
+  const size = system.memory(4)
+  const buffer = system.memory(4)
+  system.setWord(size, 4, 4)
+  const code = system.call(read, "ppppppp>i", [REGISTRY_ROOTS[root], path, value, NUMBER_AS_WRITTEN, 0, buffer, size])
+  const number: int | null = code == 0 ? system.word(buffer, 4) : null
+  for (const at of [path, value, size, buffer]) {
+    system.release(at)
+  }
+  return number
+}
+
+const LONGEST_ACCOUNT = 257
+
+door function accountName(): string uses shell {
+  const read = symbol("advapi32.dll", "GetUserNameW") catch {
+    return ""
+  }
+  const size = system.memory(4)
+  const buffer = system.memory(LONGEST_ACCOUNT * 2)
+  system.setWord(size, 4, LONGEST_ACCOUNT)
+  const name = system.call(read, "pp>i", [buffer, size]) != 0 ? unicode(buffer, LONGEST_ACCOUNT) : ""
+  system.release(size)
+  system.release(buffer)
+  return name
 }

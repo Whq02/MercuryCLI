@@ -1,32 +1,25 @@
-type AgentCliSignature = { id: string, displayName: string, pattern: regex.Regex, sessionEnvVars: string[], tokenFdEnvVar: string | null }
+type AgentCliSignature = { displayName: string, pattern: regex.Regex }
 
-type HarnessTool = { id: string, displayName: string }
+type HarnessTool = { displayName: string }
 
-type HarnessHomeArtifact = { rel: string, artifactClass: "daemon-log" | "daemon-roster" | "daemon-record", verdict: "ours" | "ours-stale" | "foreign", tool: HarnessTool | null, evidence: string }
+type HarnessHomeArtifact = { rel: string, verdict: "ours" | "ours-stale" | "foreign", tool: HarnessTool | null, evidence: string }
 
-type HarnessHomeReport = { artifacts: HarnessHomeArtifact[], foreign: HarnessHomeArtifact[], oursStale: HarnessHomeArtifact[] }
+type HarnessHomeReport = { foreign: HarnessHomeArtifact[], oursStale: HarnessHomeArtifact[] }
 
 const CLAUDE_CODE_SESSION_ENV_VARS = ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_SUBSCRIPTION_TYPE", "CLAUDE_CODE_RATE_LIMIT_TIER"]
-
-const CLAUDE_CODE_TOKEN_FD_ENV_VAR = "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"
 
 const CODEX_SESSION_ENV_VARS = ["CODEX_API_KEY", "CODEX_ACCESS_TOKEN"]
 
 const AGENT_CLI_SESSION_ENV_VARS = [...CLAUDE_CODE_SESSION_ENV_VARS, ...CODEX_SESSION_ENV_VARS]
 
-const AGENT_CLI_TOKEN_FD_ENV_VARS = [CLAUDE_CODE_TOKEN_FD_ENV_VAR]
-
 const KNOWN_AGENT_CLIS: AgentCliSignature[] = [
   {
-    id: "claude-code",
     displayName: "Claude Code",
     pattern: regex.compile("@anthropic-ai/claude-code|\\bclaude[-_ ]code\\b", "i"),
-    sessionEnvVars: CLAUDE_CODE_SESSION_ENV_VARS,
-    tokenFdEnvVar: CLAUDE_CODE_TOKEN_FD_ENV_VAR,
   },
-  { id: "claude-agent-sdk", displayName: "Claude Agent SDK", pattern: regex.compile("@anthropic-ai/claude-agent-sdk", "i"), sessionEnvVars: [], tokenFdEnvVar: null },
-  { id: "codex-cli", displayName: "Codex CLI", pattern: regex.compile("@openai/codex|\\bcodex-cli\\b", "i"), sessionEnvVars: CODEX_SESSION_ENV_VARS, tokenFdEnvVar: null },
-  { id: "gemini-cli", displayName: "Gemini CLI", pattern: regex.compile("@google/gemini-cli|\\bgemini-cli\\b", "i"), sessionEnvVars: [], tokenFdEnvVar: null },
+  { displayName: "Claude Agent SDK", pattern: regex.compile("@anthropic-ai/claude-agent-sdk", "i") },
+  { displayName: "Codex CLI", pattern: regex.compile("@openai/codex|\\bcodex-cli\\b", "i") },
+  { displayName: "Gemini CLI", pattern: regex.compile("@google/gemini-cli|\\bgemini-cli\\b", "i") },
 ]
 
 const MERCURY_HOME_WRITER_FINGERPRINT = regex.compile("mercury|hermes[-_]daemon", "i")
@@ -44,7 +37,7 @@ const EVIDENCE_LINE_CAP = 160
 function recognizeAgentCli(text: string): HarnessTool | null {
   for (const tool of KNOWN_AGENT_CLIS) {
     if (regex.test(tool.pattern, text)) {
-      return { id: tool.id, displayName: tool.displayName }
+      return { displayName: tool.displayName }
     }
   }
   return null
@@ -60,7 +53,7 @@ function harnessArtifactPath(home: string, rel: string): string uses files {
 
 function truncateLine(line: string): string {
   const trimmed = line.trim()
-  return utf8.count(trimmed) > EVIDENCE_LINE_CAP ? `${utf8.slice(trimmed, 0, EVIDENCE_LINE_CAP)}\u{2026}` : trimmed
+  return utf8.clip(trimmed, EVIDENCE_LINE_CAP)
 }
 
 function classifyLog(rel: string, raw: string): HarnessHomeArtifact | null {
@@ -73,12 +66,12 @@ function classifyLog(rel: string, raw: string): HarnessHomeArtifact | null {
     if (tool == null) {
       continue
     }
-    return { rel, artifactClass: "daemon-log", verdict: "foreign", tool, evidence: `${rel}: ${tool.displayName} daemon lines served this home \u{2014} "${truncateLine(line)}"` }
+    return { rel, verdict: "foreign", tool, evidence: `${rel}: ${tool.displayName} daemon lines served this home \u{2014} "${truncateLine(line)}"` }
   }
   if (regex.test(MERCURY_HOME_WRITER_FINGERPRINT, raw) || regex.test(MERCURY_LEGACY_LOG_GRAMMAR, raw)) {
-    return { rel, artifactClass: "daemon-log", verdict: "ours", tool: null, evidence: `${rel}: Mercury fingerprint present` }
+    return { rel, verdict: "ours", tool: null, evidence: `${rel}: Mercury fingerprint present` }
   }
-  return { rel, artifactClass: "daemon-log", verdict: "foreign", tool: null, evidence: `${rel}: an unrecognized tool's daemon served this home \u{2014} no Mercury fingerprint in ${lines.length} line(s); first: "${truncateLine(lines[0])}"` }
+  return { rel, verdict: "foreign", tool: null, evidence: `${rel}: an unrecognized tool's daemon served this home \u{2014} no Mercury fingerprint in ${lines.length} line(s); first: "${truncateLine(lines[0])}"` }
 }
 
 function classifyRoster(rel: string, raw: string, expectedVersion: string | null, foreignLogTool: HarnessTool | null): HarnessHomeArtifact | null {
@@ -92,13 +85,13 @@ function classifyRoster(rel: string, raw: string, expectedVersion: string | null
   if (workers == null || workers.kind != "map") {
     const tool = recognizeAgentCli(raw)
     if (tool != null) {
-      return { rel, artifactClass: "daemon-roster", verdict: "foreign", tool, evidence: `${rel}: ${tool.displayName} record grammar (no Mercury roster shape)` }
+      return { rel, verdict: "foreign", tool, evidence: `${rel}: ${tool.displayName} record grammar (no Mercury roster shape)` }
     }
     if (regex.test(MERCURY_HOME_WRITER_FINGERPRINT, raw)) {
       return null
     }
     const keys = [...parsed.map.keys()].slice(0, 5).join(", ")
-    return { rel, artifactClass: "daemon-roster", verdict: "foreign", tool: null, evidence: `${rel}: not Mercury's roster grammar \u{2014} top-level keys: ${keys != "" ? keys : "(none)"}` }
+    return { rel, verdict: "foreign", tool: null, evidence: `${rel}: not Mercury's roster grammar \u{2014} top-level keys: ${keys != "" ? keys : "(none)"}` }
   }
   let alien: string[] = []
   for (const worker of workers.map.values()) {
@@ -109,12 +102,12 @@ function classifyRoster(rel: string, raw: string, expectedVersion: string | null
     alien.push(version.string)
   }
   if (alien.length == 0) {
-    return { rel, artifactClass: "daemon-roster", verdict: "ours", tool: null, evidence: `${rel}: worker rows from this build` }
+    return { rel, verdict: "ours", tool: null, evidence: `${rel}: worker rows from this build` }
   }
   if (foreignLogTool != null) {
-    return { rel, artifactClass: "daemon-roster", verdict: "foreign", tool: foreignLogTool, evidence: `${rel}: ${alien.length} worker row(s) from another runtime (${alien[0]}) beside ${foreignLogTool.displayName} daemon lines` }
+    return { rel, verdict: "foreign", tool: foreignLogTool, evidence: `${rel}: ${alien.length} worker row(s) from another runtime (${alien[0]}) beside ${foreignLogTool.displayName} daemon lines` }
   }
-  return { rel, artifactClass: "daemon-roster", verdict: "ours-stale", tool: null, evidence: `${rel}: ${alien.length} worker row(s) recorded by a different Mercury build (${alien[0]}) \u{2014} version variance, not foreignness` }
+  return { rel, verdict: "ours-stale", tool: null, evidence: `${rel}: ${alien.length} worker row(s) recorded by a different Mercury build (${alien[0]}) \u{2014} version variance, not foreignness` }
 }
 
 function isMercuryDaemonRecord(record: json.Value): bool {
@@ -144,22 +137,16 @@ function classifyDaemonRecord(rel: string, raw: string): HarnessHomeArtifact | n
   const named = parsed.map.get("controlSock")
   const sock = named != null && named.kind == "string" ? named.string : ""
   if (regex.test(MERCURY_HOME_WRITER_FINGERPRINT, sock) || regex.test(MERCURY_HOME_WRITER_FINGERPRINT, raw) || isMercuryDaemonRecord(parsed)) {
-    return { rel, artifactClass: "daemon-record", verdict: "ours", tool: null, evidence: `${rel}: Mercury control-plane record` }
+    return { rel, verdict: "ours", tool: null, evidence: `${rel}: Mercury control-plane record` }
   }
   const tool = recognizeAgentCli(raw)
-  return { rel, artifactClass: "daemon-record", verdict: "foreign", tool, evidence: `${rel}: ${tool != null ? `${tool.displayName} daemon record` : "an unrecognized tool's daemon record"} \u{2014} controlSock ${sock != "" ? sock : "(absent)"}` }
-}
-
-function readOptionalUtf8(path: string): string | null uses files {
-  return files.read(path) catch {
-    return null
-  }
+  return { rel, verdict: "foreign", tool, evidence: `${rel}: ${tool != null ? `${tool.displayName} daemon record` : "an unrecognized tool's daemon record"} \u{2014} controlSock ${sock != "" ? sock : "(absent)"}` }
 }
 
 function classifyHarnessHome(home: string, expectedVersion: string | null): HarnessHomeReport uses files {
   let artifacts: HarnessHomeArtifact[] = []
   for (const rel of HARNESS_LOG_RELS) {
-    const raw = readOptionalUtf8(harnessArtifactPath(home, rel))
+    const raw = quietly.read(harnessArtifactPath(home, rel))
     if (raw == null) {
       continue
     }
@@ -170,19 +157,19 @@ function classifyHarnessHome(home: string, expectedVersion: string | null): Harn
     artifacts.push(verdict)
   }
   const foreignLog = artifacts.find(artifact => artifact.verdict == "foreign")
-  const rosterRaw = readOptionalUtf8(harnessArtifactPath(home, HARNESS_ROSTER_REL))
+  const rosterRaw = quietly.read(harnessArtifactPath(home, HARNESS_ROSTER_REL))
   if (rosterRaw != null) {
     const verdict = classifyRoster(HARNESS_ROSTER_REL, rosterRaw, expectedVersion, foreignLog?.tool ?? null)
     if (verdict != null) {
       artifacts.push(verdict)
     }
   }
-  const recordRaw = readOptionalUtf8(harnessArtifactPath(home, HARNESS_DAEMON_RECORD_REL))
+  const recordRaw = quietly.read(harnessArtifactPath(home, HARNESS_DAEMON_RECORD_REL))
   if (recordRaw != null) {
     const verdict = classifyDaemonRecord(HARNESS_DAEMON_RECORD_REL, recordRaw)
     if (verdict != null) {
       artifacts.push(verdict)
     }
   }
-  return { artifacts, foreign: artifacts.filter(artifact => artifact.verdict == "foreign"), oursStale: artifacts.filter(artifact => artifact.verdict == "ours-stale") }
+  return { foreign: artifacts.filter(artifact => artifact.verdict == "foreign"), oursStale: artifacts.filter(artifact => artifact.verdict == "ours-stale") }
 }

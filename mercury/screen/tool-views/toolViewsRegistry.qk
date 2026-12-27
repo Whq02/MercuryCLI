@@ -1,15 +1,3 @@
-function parsed(text: string): json.Value {
-  const given = json.parse(text) catch {
-    return null
-  }
-  return given
-}
-
-function field(input: json.Value, key: string): string {
-  const value = input[key]
-  return value != null && value.kind == "string" ? value.string : ""
-}
-
 function userFacingName(name: string, input: json.Value): string {
   if (name.startsWith("mcp__") && focusedConnector.hasFocusedSession()) return toolNameDisplay.displayToolName(name)
   return toolMeta.userFacingName(name, input)
@@ -26,7 +14,7 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
     case "PowerShell":
       return toolViewsPowerShell.renderToolUseMessage(input, verbose)
     case "Bash": {
-      const command = wrap.plain(field(input, "command"))
+      const command = wrap.plain(wirecore.text(input, "command"))
       return verbose ? command : commandDisplay.oneLineCommandDisplay(command)
     }
     case "TaskStop":
@@ -34,7 +22,7 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
     case "Read":
       return toolViewsRead.renderToolUseMessage(input, verbose)
     case "Write", "Edit": {
-      const path = field(input, "file_path")
+      const path = wirecore.text(input, "file_path")
       return path == "" ? "" : FilePathLink.FilePathLink(path, wrap.plain(verbose ? path : FilePathLink.getDisplayPath(path)))
     }
     case "Crewmate":
@@ -46,7 +34,7 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
     case "Monitor":
       return toolViewsMonitor.renderToolUseMessage(input, verbose)
     case "Skill":
-      return wrap.plain(field(input, "skill"))
+      return wrap.plain(wirecore.text(input, "skill"))
     case "Service":
       return toolViewsService.renderToolUseMessage(input)
     case "Debug":
@@ -64,7 +52,7 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
     case "StructuredOutput":
       return toolViewsStructuredOutput.renderToolUseMessage(input)
     case "CrewBoard":
-      return field(input, "op") == "" ? null : wrap.plain(field(input, "op"))
+      return wirecore.text(input, "op") == "" ? null : wrap.plain(wirecore.text(input, "op"))
     case "ResumeCrewmate", "AskUserQuestion":
       return null
     case "Sleep":
@@ -74,11 +62,11 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
     case "CronCreate":
       return toolViewsCron.renderCreateToolUseMessage(input)
     case "CronDelete":
-      return wrap.plain(field(input, "id"))
+      return wrap.plain(wirecore.text(input, "id"))
     case "CronList":
       return ""
     case "ListMcpResources":
-      return field(input, "server") == "" ? "all" : wrap.plain(field(input, "server"))
+      return wirecore.text(input, "server") == "" ? "all" : wrap.plain(wirecore.text(input, "server"))
     case "ReadMcpResource":
       return toolViewsMcpResources.renderReadToolUseMessage(input)
     case "Launch", "Journey", "Test", "Git", "Transaction", "Structure":
@@ -91,19 +79,11 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return toolViewsEval.renderToolUseMessage(input, verbose)
     case "Computer":
       return toolViewsComputer.renderToolUseMessage(input)
-    case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
+    case "Checkpoint", "Rewind", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
       return toolViewsSmall.renderToolUseMessage(name, input)
   }
   const mcp = toolViewsMcp.mcpNameOf(name)
   return toolViewsMcp.renderToolUseMessage(mcp ?? { server: "", tool: "" }, input)
-}
-
-function lineCount(text: string): int {
-  if (text == "") {
-    return 0
-  }
-  const lines = text.split("\n")
-  return lines[lines.length - 1] == "" ? lines.length - 1 : lines.length
 }
 
 type SettledHead = { verb: string, count: int, words: string, note: string }
@@ -111,7 +91,7 @@ type SettledHead = { verb: string, count: int, words: string, note: string }
 function settledToolUseHead(name: string, input: json.Value, output: json.Value): SettledHead | null {
   switch (name) {
     case "Edit":
-      return wirecore.at(output, "noChange") != null ? null : updatedHead(field(input, "old_string") == "" ? "Created" : "Updated", output)
+      return wirecore.at(output, "noChange") != null ? null : updatedHead(wirecore.text(input, "old_string") == "" ? "Created" : "Updated", output)
     case "Write": {
       const kind = wirecore.text(output, "type")
       if (kind == "update") {
@@ -120,7 +100,7 @@ function settledToolUseHead(name: string, input: json.Value, output: json.Value)
       if (kind != "create") {
         return null
       }
-      const n = toolViewsWrite.countActualLines(wirecore.text(output, "content"))
+      const n = cutOutput.lineCountOf(wirecore.text(output, "content"))
       return { verb: "Wrote", count: n, words: `${n == 1 ? "line" : "lines"} to`, note: checkpointNote(output) }
     }
   }
@@ -138,7 +118,7 @@ function checkpointNote(output: json.Value): string {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "Retain", "Recall", "Reflect", "Correct", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval", "Computer", "Blender":
+    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "Retain", "Recall", "Reflect", "Correct", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval", "Computer", "Blender":
       return true
   }
   return false
@@ -216,7 +196,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return output == null ? [] : toolViewsComputer.renderToolResultMessage(tok, output, verbose)
     case "AskUserQuestion":
       return toolViewsAskUserQuestion.renderToolResultMessage(output, width)
-    case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
+    case "Checkpoint", "Rewind", "AskAdvisor", "ContextLeft", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
       return toolViewsSmall.renderToolResultMessage(tok, theme, name, output, verbose, width)
   }
   return []
@@ -275,7 +255,7 @@ function isResultTruncated(name: string, output: json.Value, text: string): bool
     case "Glob":
       return toolViewsGlob.isResultTruncated(output)
     case "Write":
-      return wirecore.text(output, "type") == "create" && toolViewsWrite.countActualLines(wirecore.text(output, "content")) > toolViewsWrite.MAX_LINES_TO_RENDER
+      return wirecore.text(output, "type") == "create" && cutOutput.lineCountOf(wirecore.text(output, "content")) > toolViewsWrite.MAX_LINES_TO_RENDER
     case "AstSearch":
       return wirecore.number(output, "matchCount") > 0 && wirecore.text(output, "text") != ""
     case "Eval":
@@ -283,4 +263,3 @@ function isResultTruncated(name: string, output: json.Value, text: string): bool
   }
   return false
 }
-

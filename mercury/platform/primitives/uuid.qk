@@ -4,15 +4,6 @@ function validateUuid(maybeUuid: string): string | null {
   return regex.test(UUID_REGEX, maybeUuid) ? maybeUuid : null
 }
 
-function createAgentId(label: string | null): string uses random {
-  let hex = ""
-  for (const byte of random.bytes(8)) {
-    hex += "0123456789abcdef"[byte >> 4]
-    hex += "0123456789abcdef"[byte & 15]
-  }
-  return label != null ? `a${label}-${hex}` : `a${hex}`
-}
-
 function formatted(bytes: int[]): string {
   const digits = "0123456789abcdef"
   let out = ""

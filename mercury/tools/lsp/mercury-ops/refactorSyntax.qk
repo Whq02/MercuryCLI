@@ -2,24 +2,13 @@ const NAMED_KINDS = ["identifier", "field_identifier", "type_identifier"]
 
 failure SyntaxRefused { message: string }
 
-let syntaxEngine: grammarFacility.LoadedEngine | null = null
-
-door function parsed(language: string, text: string): treesitter.Tree uses files, shell, network, clock fails SyntaxRefused {
+function parsed(language: string, text: string): treesitter.Tree uses clock fails SyntaxRefused {
   const grammar = grammarFacility.languageByName(language)
   if (grammar == null) {
     fail SyntaxRefused { message: prompts.syntaxNoGrammar(language) }
   }
   try {
-    if (syntaxEngine == null) {
-      syntaxEngine = grammarFacility.loadGrammarEngine()
-    }
-    const engine = syntaxEngine
-    if (engine == null) {
-      fail SyntaxRefused { message: prompts.syntaxNoGrammar(language) }
-    }
-    let held = engine
-    const made = grammarFacility.parsePolyglot(held, grammar, text, false)
-    syntaxEngine = held
+    const made = grammarFacility.parsePolyglot(grammar, text, false)
     if (made.parseErrors.length > 0) {
       fail SyntaxRefused { message: prompts.syntaxUnconfirmed(language, made.parseErrors.join("; ")) }
     }

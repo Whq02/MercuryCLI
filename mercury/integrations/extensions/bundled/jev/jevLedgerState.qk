@@ -1,0 +1,31 @@
+type JevWireRecord = { kind: jevContract.JevWireFailureKind, status?: int, detail: string, retryAfterMs?: int, at: int }
+
+type LedgerState = {
+  spendUsd: float,
+  attempts: int,
+  attemptTimes: int[],
+  subagentAttemptTimes: int[],
+  subagentAttempts: Map<string, int>,
+  lastWire: JevWireRecord | null,
+  holdUntil: int,
+  refusals: int,
+  lastRefusalAt: int,
+  notices: string[],
+  keyMark: string
+}
+
+growing(official.subagentAttempts) with crewmates let official: LedgerState = { spendUsd: 0.0, attempts: 0, attemptTimes: [], subagentAttemptTimes: [], subagentAttempts: new Map(), lastWire: null, holdUntil: 0, refusals: 0, lastRefusalAt: 0, notices: [], keyMark: "" }
+
+growing(openrouter.subagentAttempts) with crewmates let openrouter: LedgerState = { spendUsd: 0.0, attempts: 0, attemptTimes: [], subagentAttemptTimes: [], subagentAttempts: new Map(), lastWire: null, holdUntil: 0, refusals: 0, lastRefusalAt: 0, notices: [], keyMark: "" }
+
+door function stateOf(road: jevContract.JevRoad): LedgerState {
+  return road == "openrouter" ? openrouter : official
+}
+
+door function keepState(road: jevContract.JevRoad, state: LedgerState) {
+  if (road == "openrouter") {
+    openrouter = state
+  } else {
+    official = state
+  }
+}

@@ -1,3 +1,7 @@
+type Reading = { path: string, state: fileStateCache.FileState }
+
+type Started = { token: int, read: Reading | null }
+
 type EarlyRound = {
   open: bool,
   offered: dialog.Tool[],
@@ -6,28 +10,28 @@ type EarlyRound = {
   model: string,
   history: dialog.Turn[],
   claims: toolBatching.BatchClaim[],
-  started: Map<string, int>,
+  started: Map<string, Started>,
 }
 
 let rounds: Map<string, EarlyRound> = new Map()
 
-door function closeRound(seat: string) {
-  const held = rounds.get(seat)
-  if (held != null) {
-    for (const token of held.started.values()) {
-      jobs.cancel(token)
-    }
+door function releaseUnused(held: EarlyRound | null) {
+  if (held == null) return
+  for (const started of held.started.values()) {
+    jobs.cancel(started.token)
+    const job: Job<dialog.Part> | null = jobs.taken(started.token)
+    if (job == null) continue
+    jobs.kept(job)
   }
+}
+
+door function closeRound(seat: string) {
+  releaseUnused(rounds.get(seat))
   rounds.delete(seat)
 }
 
 door function openRound(seat: string, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, history: dialog.Turn[]) {
-  const held = rounds.get(seat)
-  if (held != null) {
-    for (const token of held.started.values()) {
-      jobs.cancel(token)
-    }
-  }
+  releaseUnused(rounds.get(seat))
   rounds.set(seat, { open: true, offered, allowed, target, model, history, claims: [], started: new Map() })
 }
 
@@ -48,7 +52,7 @@ door function offer(seat: string, part: dialog.Part, claim: toolBatching.BatchCl
   round.claims.push(claim)
   if (starts) {
     const job = spawn toolExecution.invoke(part, round.offered, round.allowed, round.target, round.model, seat, round.history, true)
-    round.started.set(part.id, jobs.kept(job))
+    round.started.set(part.id, { token: jobs.kept(job), read: null })
   }
   rounds.set(seat, round)
 }
@@ -58,23 +62,28 @@ door function wasStarted(seat: string, id: string): bool {
   return held != null && held.started.has(id)
 }
 
-door function takenToken(seat: string, id: string): int | null {
+door function holdRead(seat: string, id: string, path: string, state: fileStateCache.FileState): bool {
   const held = rounds.get(seat)
-  if (held == null) {
-    return null
-  }
-  const token = held.started.get(id)
-  if (token == null) {
-    return null
-  }
-  let round = held
-  round.started.delete(id)
-  rounds.set(seat, round)
-  return token
+  if (held == null) return false
+  const started = held.started.get(id)
+  if (started == null) return false
+  held.started.set(id, { ...started, read: { path, state } })
+  rounds.set(seat, held)
+  return true
+}
+
+door function takeStart(seat: string, id: string): Started | null {
+  const held = rounds.get(seat)
+  if (held == null) return null
+  const started = held.started.get(id)
+  if (started == null) return null
+  held.started.delete(id)
+  rounds.set(seat, held)
+  return started
 }
 
 door function landed(token: int): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
-  const job: Job<dialog.Part fails Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted> | null = jobs.taken(token)
+  const job: Job<dialog.Part fails files.Changed | Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted> | null = jobs.taken(token)
   if (job == null) {
     return null
   }
@@ -83,12 +92,31 @@ door function landed(token: int): dialog.Part | null uses files, shell, screen, 
   }
 }
 
-function take(seat: string, id: string): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
-  const token = takenToken(seat, id)
-  return token == null ? null : landed(token)
+function take(seat: string, part: dialog.Part): dialog.Part | null uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
+  const started = takeStart(seat, part.id)
+  if (started == null) return null
+  const answer = landed(started.token) ?? dialog.result(part.id, prompts.interrupted(part.name), true)
+  const read = started.read
+  if (read != null && answer.kind == "result" && !answer.failed) {
+    fileStateCache.set(seat, read.path, read.state)
+  }
+  return answer
+}
+
+door function beginsAnew(seat: string) {
+  const held = rounds.get(seat)
+  if (held == null) return
+  releaseUnused(held)
+  rounds.set(seat, { ...held, claims: [], started: new Map() })
 }
 
 function offerCall(seat: string, event: dialog.Event, usage: dialog.Usage | null) uses files, shell, screen, network, clock, random, secrets {
+  if (event.kind == "retry") {
+    beginsAnew(seat)
+    return
+  }
   if (event.kind != "call_stop" || event.id == "" || worktreeReadiness.waiting(seat)) {
     return
   }

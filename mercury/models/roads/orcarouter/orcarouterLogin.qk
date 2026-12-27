@@ -120,13 +120,8 @@ function asked(url: string, body: string | null): Asked uses shell, network {
 }
 
 function positive(value: json.Value): float | null {
-  const stated = catalogueBody.amount(value)
+  const stated = jsonvalue.floatOf(value)
   return stated == null || Number.isNaN(stated) || stated <= 0.0 ? null : stated
-}
-
-function filled(body: json.Value, key: string): string {
-  const value = wirecore.at(body, key)
-  return value != null && value.kind == "string" ? value.string : ""
 }
 
 function startOrcarouterDevice(now: int): Started uses shell, network {
@@ -154,8 +149,8 @@ function startOrcarouterDevice(now: int): Started uses shell, network {
     return { start: null, issuer: "", error: `OrcaRouter sign-in could not start (HTTP ${result.status})` }
   }
   const body = result.body
-  const deviceCode = filled(body, "device_code")
-  const userCode = filled(body, "user_code")
+  const deviceCode = wirecore.text(body, "device_code")
+  const userCode = wirecore.text(body, "user_code")
   const expiresIn = positive(wirecore.at(body, "expires_in"))
   const interval = positive(wirecore.at(body, "interval"))
   if (deviceCode == "" || userCode == "" || expiresIn == null || interval == null) {
@@ -211,7 +206,7 @@ door function runOrcarouterDeviceLogin(): int uses files, screen, shell, network
       intervalMs *= 2
       continue
     }
-    const said = filled(result.body, "error")
+    const said = wirecore.text(result.body, "error")
     if (result.status == 400 && said == "authorization_pending") {
       SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
       continue
@@ -227,8 +222,8 @@ door function runOrcarouterDeviceLogin(): int uses files, screen, shell, network
     if (result.status != 200) {
       return SignInFlow.landed(failWords(`OrcaRouter sign-in ${said == "access_denied" ? "was declined" : said == "expired_token" ? "code expired" : "was refused"}`), false)
     }
-    const key = filled(result.body, "key")
-    if (!key.startsWith("sk-orca-") || filled(result.body, "scope") != "api") {
+    const key = wirecore.text(result.body, "key")
+    if (!key.startsWith("sk-orca-") || wirecore.text(result.body, "scope") != "api") {
       return SignInFlow.landed(failWords("OrcaRouter sign-in returned no inference key"), false)
     }
     SignInFlow.waited("finishing", start.userCode, address, start.expiresAtMs, "")

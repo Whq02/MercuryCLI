@@ -6,12 +6,11 @@ type LoginFilesAbsence = { why: string, change: string }
 
 type ShellRow = { status: "ok" | "warn", evidence: string, fix: string }
 
-type ShellWord = { model: string | null, user: string | null }
-
 failure NoShell { message: string }
 
 const SHELL_FALLBACK_DIRECTORIES = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
 const START_PROBE_TIMEOUT_MS = 5000
+const SETTLED_GLANCE_MS = 5
 const VERSION_ANSWER_LIMIT = 1024 * 1024
 
 const NO_SHELL_MESSAGE = "No shell found. Mercury runs commands in the bash it ships, then in the system bash, and neither starts here; reinstall Mercury or install bash, then restart Mercury."
@@ -19,38 +18,37 @@ const NO_SHELL_MESSAGE = "No shell found. Mercury runs commands in the bash it s
 const NO_WINDOWS_SHELL_MESSAGE = "No shell found. On Windows Mercury runs commands in a bash 5: one that is installed (Git for Windows ships one), else the bash Mercury ships, and neither starts here; install Git for Windows, set MERCURY_GIT_BASH_PATH to a bash.exe, or reinstall Mercury, then restart Mercury."
 
 const VERSION_ASKED = "printf %s \"$BASH_VERSION\""
+const SHELL_TEMP_ASKED = "echo; cd /tmp && pwd -W || true"
 
 const WINDOWS_SHELL_SENTENCE = "use Unix shell syntax, not Windows (for example /dev/null rather than NUL, and forward slashes in paths)"
 
 const LAST_ROAD_FIX = "Reinstall Mercury to restore the bash it ships, or install bash 5 so that it is on PATH, then restart Mercury."
 
-const NO_SHELL_FOR_THE_MODEL = "Bash cannot run in this session: no shell starts on this machine, and no shell tool is offered."
-
 const BASH_GLOB_PREAMBLE = "shopt -u extglob 2>/dev/null || true"
 
 const PIPELINE_STATUS_ARRAY = "${PIPESTATUS[@]}"
 
-const SNAPSHOT_KEEPS_ALIASES = "echo \"shopt -s expand_aliases\" >> \"$SNAPSHOT_FILE\""
-
-const SNAPSHOT_READS_FUNCTIONS = "echo \"{ shopt -s extglob\" >> \"$SNAPSHOT_FILE\""
-
-const SNAPSHOT_OPTIONS = [
-  "shopt -p | head -n 1000 >> \"$SNAPSHOT_FILE\"",
-  "set -o | awk '$2 == \"on\" { print \"set -o \" $1 }' | head -n 1000 >> \"$SNAPSHOT_FILE\"",
-  SNAPSHOT_KEEPS_ALIASES
-]
-
 let settled: ShellRecord | null = null
 let noneStarts = false
+let settling: int | null = null
 ring(256) let passedOver: string[] = []
 cache(256) let whyNoAnswer: Map<string, string> = new Map()
 let loginFilesAbsence: LoginFilesAbsence | null = null
 let loginExportsAbsence: LoginFilesAbsence | null = null
 ring(256) let toldOfLoginFiles: string[] = []
-let shellWordTold = false
 
 door function settledSystemShell(): ShellRecord | null {
   return settled
+}
+
+door function settleBeside() uses files, shell, clock {
+  if (settling == null || jobs.ended(settling)) {
+    settling = jobs.kept(spawn settleNow())
+  }
+}
+
+door function settles(): bool {
+  return settling != null && !jobs.ended(settling)
 }
 
 door function settle(record: ShellRecord | null) {
@@ -102,18 +100,6 @@ door function toldOnce(reader: string): bool {
   return true
 }
 
-door function wordOnce(): bool {
-  if (shellWordTold) {
-    return false
-  }
-  shellWordTold = true
-  return true
-}
-
-function quoted(word: string): string {
-  return `'${word.split("'").join("'\\''")}'`
-}
-
 function questionEnvironment(): Map<string, string> uses files, shell {
   let env = subprocessEnv.subprocessEnv("own", false)
   for (const key of env.keys()) {
@@ -126,7 +112,7 @@ function questionEnvironment(): Map<string, string> uses files, shell {
 }
 
 function startedBashVersion(path: string): string | null uses files, shell {
-  const asked = shell.run([path, "--norc", "--noprofile", "-c", VERSION_ASKED], { timeout: START_PROBE_TIMEOUT_MS, env: questionEnvironment() }) catch {
+  const asked = shell.run([path, "--norc", "--noprofile", "-c", files.system() == "windows" ? `${VERSION_ASKED}; ${SHELL_TEMP_ASKED}` : VERSION_ASKED], { timeout: START_PROBE_TIMEOUT_MS, env: questionEnvironment() }) catch {
     TimedOut => {
       noAnswer(path, `it gave no answer within ${START_PROBE_TIMEOUT_MS / 1000} s`)
       return null
@@ -140,8 +126,10 @@ function startedBashVersion(path: string): string | null uses files, shell {
     noAnswer(path, "it printed more than 1 MiB")
     return null
   }
-  const version = asked.stdout.trim()
+  const said = asked.stdout.split("\n")
+  const version = said[0].trim()
   if (asked.code == 0 && versionShaped(version)) {
+    hostPaths.keepShellTemp(said.at(1) ?? "")
     return version
   }
   noAnswer(path, asked.code == 0 ? "it printed no bash version" : asked.code > 128 ? "it was ended by a signal" : `it ended with exit ${asked.code}`)
@@ -159,13 +147,9 @@ function versionShaped(version: string): bool {
   return i + 1 < version.length && version[i + 1] >= "0" && version[i + 1] <= "9"
 }
 
-function baseName(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1)
-}
-
 function zshNamedBeforeBash(shells: (string | null)[]): string | null uses files {
   for (const shell of shells) {
-    const name = baseName(shell ?? "")
+    const name = filesPath.afterSlash(shell ?? "")
     if (name == "bash") {
       return null
     }
@@ -181,7 +165,7 @@ function systemBashCandidates(): string[] uses files, shell {
   const shellVar = shell.env("SHELL") ?? ""
   const located = which.whichSync("bash", "window")
   let candidates: string[] = []
-  for (const candidate of [baseName(shellVar) == "bash" ? shellVar : "", located ?? "", ...SHELL_FALLBACK_DIRECTORIES.map(directory => `${directory}/bash`)]) {
+  for (const candidate of [filesPath.afterSlash(shellVar) == "bash" ? shellVar : "", located ?? "", ...SHELL_FALLBACK_DIRECTORIES.map(directory => `${directory}/bash`)]) {
     if (candidate != "" && !candidates.includes(candidate)) {
       candidates.push(candidate)
     }
@@ -220,7 +204,7 @@ function windowsSystemRecord(): ShellRecord uses files, shell, clock fails NoShe
     pinned: candidates.pinned,
     installed: candidates.installed,
     shipped: () => {
-      const shipped = windowsShellRoad.shippedWindowsBash()
+      const shipped = shippedBashOnDisk()
       return shipped == null ? { path: null, absent: shippedBashNote() } : { path: shipped.path, absent: "" }
     },
     start: path => startedBashVersion(path),
@@ -246,24 +230,27 @@ function shippedBashOnDisk(): windowsShellRoad.ShippedBash | null uses files, sh
   return pack.state == "ok" && manifest != null ? { path: pack.binaryPath, programsDir: bashPack.bashPackProgramsDir(pack.dir, manifest) } : null
 }
 
-function shellRecord(): ShellRecord uses files, shell, clock fails NoShell {
-  const had = settledSystemShell()
-  if (had != null) {
-    return had
-  }
-  if (noSystemShellStarts()) {
-    fail NoShell { message: NO_SHELL_MESSAGE }
-  }
-  const record = (windowsShellRoad.windowsShellRoadActive() ? windowsSystemRecord() : posixSystemRecord()) catch (e: NoShell) {
+function settleNow(): int uses files, shell, clock {
+  const record = (files.system() == "windows" ? windowsSystemRecord() : posixSystemRecord()) catch (e: NoShell) {
     settle(null)
-    fail e
+    return 1
   }
   settle(record)
-  return record
+  return 0
 }
 
-function shellRecordNow(): ShellRecord | null {
-  return settledSystemShell()
+function shellRecord(): ShellRecord uses files, shell, clock fails NoShell {
+  if (settledSystemShell() == null && !noSystemShellStarts()) {
+    settleBeside()
+    while (settles()) {
+      clock.sleep(SETTLED_GLANCE_MS)
+    }
+  }
+  const settled = settledSystemShell()
+  if (settled == null) {
+    fail NoShell { message: files.system() == "windows" ? NO_WINDOWS_SHELL_MESSAGE : NO_SHELL_MESSAGE }
+  }
+  return settled
 }
 
 function shellRecordIfAny(): ShellRecord | null uses files, shell, clock {
@@ -271,10 +258,6 @@ function shellRecordIfAny(): ShellRecord | null uses files, shell, clock {
     return null
   }
   return record
-}
-
-function completionDialect(): string | null uses files, shell {
-  return windowsShellRoad.bashToolAvailable() ? "bash" : null
 }
 
 function profileShellWords(record: ShellRecord | null): string {
@@ -311,7 +294,7 @@ function describeShellRecord(record: ShellRecord): string uses files, shell {
 }
 
 function shellRoadWordsNow(): string uses files, shell {
-  const record = shellRecordNow()
+  const record = settledSystemShell()
   return record == null ? "bash — the bash Mercury ships, else the system's bash; which one is settled when the first command needs a shell" : describeShellRecord(record)
 }
 
@@ -342,32 +325,11 @@ function passedNow(): string {
   return lines.length > 0 ? ` — passed over: ${lines.join("; ")}` : ""
 }
 
-function shellWordForTheUser(served: bool): string | null {
-  if (!served) {
-    return `No shell starts on this machine, so this session has no shell tool${passedNow()}. ${LAST_ROAD_FIX}`
-  }
-  return null
-}
-
-function shellWordOwed(): ShellWord uses files, shell, clock {
-  const served = shellRecordIfAny() != null
-  const word = shellWordForTheUser(served)
-  let user: string | null = null
-  if (word != null && wordOnce()) {
-    user = word
-  }
-  let model: string | null = null
-  if (!served) {
-    model = NO_SHELL_FOR_THE_MODEL
-  }
-  return { model, user }
-}
-
 function shellRowOf(record: ShellRecord | null, absent: LoginFilesAbsence | null): ShellRow uses files, shell {
   const pack = bashPack.resolveBashPackDir()
   const skipped = pack.state == "ok" ? "" : pack.note
   const fix = skipped == "" ? "" : `The bash pack is skipped in this install: ${skipped}`
-  if (windowsShellRoad.windowsShellRoadActive()) {
+  if (files.system() == "windows") {
     const passed = passedNow()
     const road = windowsShellRoad.describeWindowsShellRoad()
     if (road.absent) {
@@ -406,7 +368,7 @@ function shellRow(): ShellRow uses files, shell, clock, random {
 }
 
 function shellRowNow(): ShellRow uses files, shell {
-  const record = shellRecordNow()
+  const record = settledSystemShell()
   if (record != null || noSystemShellStarts()) {
     return shellRowOf(record, loginFilesNotCarried())
   }
@@ -415,7 +377,3 @@ function shellRowNow(): ShellRow uses files, shell {
 }
 
 const SNAPSHOT_PROFILE = { kind: "bash", file: ".bashrc" }
-
-function argv0FunctionBody(argv0Name: string, quotedBinary: string, prepend: string): string {
-  return `  if [ "\${BASHPID:-$$}" != "$$" ]; then\n    exec -a ${argv0Name} ${quotedBinary} ${prepend}"$@"\n  else\n    ( exec -a ${argv0Name} ${quotedBinary} ${prepend}"$@" )\n  fi`
-}

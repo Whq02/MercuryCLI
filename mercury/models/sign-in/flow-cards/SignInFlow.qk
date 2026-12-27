@@ -26,7 +26,7 @@ const ZAI_CANCELLED = "GLM (Z.AI) key entry cancelled \u{2014} nothing stored."
 type Flow = {
   level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string, next: string,
   lines: string[], offered: string, receipt: string, field: string, refusedKey: string, line: string, pending: string, note: string,
-  cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, accounts: Map<string, AccountView>, armed: string, armedAt: int, regionLine: string, regionHeld: string, wait: RunWait
+  cancel: bool, running: bool, away: bool, status: int, changed: string, page: string, opened: string, accounts: Map<string, AccountView>, armed: string, armedAt: int, regionLine: string, regionHeld: string, wait: RunWait
 }
 
 type Asked = { cancel: bool, line: string }
@@ -35,7 +35,7 @@ type AccountView = { detail: string[], heading: string, refused: bool, slots: ac
 
 type KeyText = { title: string | null, short: string, lines: string[] }
 
-type CopySaid = { text: string, what: string, copied: bool, copyNote: string, at: int }
+type CopySaid = { text: string, copied: bool, copyNote: string, at: int }
 
 type CopyAsk = { text: string, what: string, again: bool }
 
@@ -154,7 +154,7 @@ door function legged(name: string, rows: string[][]) {
 let flow: Flow = {
   level: "idle", name: "", id: "", filter: "", searching: false, cursor: 0, offset: 0, leg: 0, way: "", next: "",
   lines: [], offered: "", receipt: "", field: "", refusedKey: "", line: "", pending: "", note: "",
-  cancel: false, running: false, status: -1, changed: "", page: "", opened: "", accounts: new Map(), armed: "", armedAt: 0, regionLine: "", regionHeld: "", wait: { phase: "starting", code: "", url: "", expiresAt: 0, note: "" }
+  cancel: false, running: false, away: false, status: -1, changed: "", page: "", opened: "", accounts: new Map(), armed: "", armedAt: 0, regionLine: "", regionHeld: "", wait: { phase: "starting", code: "", url: "", expiresAt: 0, note: "" }
 }
 
 function noWait(): RunWait {
@@ -260,8 +260,12 @@ door function opened(focus: string, accounts: Map<string, AccountView>, regionLi
   flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", accounts, armed: "", regionLine, regionHeld }
 }
 
-door function hostRun(id: string, name: string, way: string) {
-  flow = { ...flow, id, name, way, running: true, cancel: false, lines: [], offered: "", receipt: "", status: -1, line: "", next: "", changed: "", wait: noWait() }
+door function hostRun(id: string, name: string, way: string, away: bool = false) {
+  flow = { ...flow, id, name, way, running: true, away, cancel: false, lines: [], offered: "", receipt: "", status: -1, line: "", next: "", changed: "", wait: noWait() }
+}
+
+door function browserAway(): bool {
+  return flow.running && flow.away
 }
 
 door function waited(phase: string, code: string, url: string, expiresAt: int, note: string) {
@@ -332,7 +336,7 @@ door function offered(): string {
   return flow.offered
 }
 
-let copySaid: CopySaid = { text: "", what: "URL", copied: false, copyNote: "", at: 0 }
+let copySaid: CopySaid = { text: "", copied: false, copyNote: "", at: 0 }
 let mouseLent = false
 
 door function copyAsk(): CopyAsk {
@@ -341,7 +345,7 @@ door function copyAsk(): CopyAsk {
 }
 
 door function copied(text: string, what: string, said: signInCopy.SignInCopySaid, now: int): bool {
-  copySaid = { text, what, copied: said.copied, copyNote: said.copyNote ?? "", at: now }
+  copySaid = { text, copied: said.copied, copyNote: said.copyNote ?? "", at: now }
   const lend = said.copyNote != null && what == "code" && !mouseLent
   mouseLent = mouseLent || lend
   return lend
@@ -583,8 +587,30 @@ door function shot(): Shot {
   }
 }
 
+function picksOf(f: Flow, step: string, card: compatCardWords.HostCardState | null, add: string): int {
+  switch (f.level) {
+    case "idle":
+      return shownRows(f.filter).length
+    case "legs":
+      return armsOf(f.name).length
+    case "account":
+      return choices(f.accounts.get(f.name)).length
+    case "region":
+      return 2
+    case "endpoint":
+      return step == "key" ? 0 : 2
+    case "host":
+      return hostPicksOf(card).length
+    case "add":
+      return add == "confirm" ? 2 : 0
+    case "slot":
+      return slotCard.running() ? slotCard.current().asking?.choices.length ?? 0 : 0
+  }
+  return 0
+}
+
 door function pointed(index: int): bool {
-  const rows = flow.level == "idle" ? shownRows(flow.filter).length : flow.level == "legs" ? armsOf(flow.name).length : flow.level == "region" ? 2 : flow.level == "account" ? choices(flow.accounts.get(flow.name)).length : flow.level == "endpoint" && endpointStep != "key" ? 2 : flow.level == "host" ? hostPicksOf(hostCard).length : 0
+  const rows = picksOf(flow, endpointStep, hostCard, adding.step)
   if (index < 0 || index >= rows) {
     return false
   }
@@ -697,6 +723,18 @@ function endpointPress(f: Flow, step: string, key: keys.Key, typed: string, eras
   return { ...still, flow: { ...f, leg: stepped(f.leg, rows.length, key, rows.length) } }
 }
 
+door function standOnKeyOrPlan() {
+  const held = flow.accounts.get(flow.name)?.slots.find(slot => slot.active)
+  const at = held?.kind == "api-key" ? armsOf(flow.name).findIndex(arm => arm[1].endsWith("key")) : 0
+  flow = { ...flow, leg: max(0, at) }
+}
+
+function renewing(now: int) {
+  entered(now)
+  entered(now)
+  standOnKeyOrPlan()
+}
+
 function clicked(index: int, now: int): string {
   return pointed(index) ? pressed(ENTER, 1, 0, false, now).run ?? "" : ""
 }
@@ -709,7 +747,11 @@ function clickable(row: string, index: int): string {
   return click.zone(row, `run ${PICK_LINE} ${index}`)
 }
 
-door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, now: int): settingsPopup.Pressed {
+door function pressed(given: keys.Key, capacity: int, header: int, compact: bool, now: int): settingsPopup.Pressed {
+  const ordinal = given.name == "text" && !given.ctrl && !given.alt && given.text.length == 1 && flow.level != "idle" ? parseInt(given.text) ?? 0 : 0
+  const picks = ordinal > 0 && ordinal <= picksOf(flow, endpointStep, hostCard, adding.step)
+  if (picks) flow = { ...flow, leg: ordinal - 1, armed: ordinal - 1 == flow.leg ? flow.armed : "" }
+  const key = picks ? ENTER : given
   const typed = (key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste" ? key.text.split("\n")[0] : ""
   const erase = key.name == "backspace" || key.name == "delete"
   const home = armsOf(flow.name).length > 0 ? "legs" : "idle"
@@ -874,7 +916,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
         flow = { ...flow, level: "region", leg: moonshotAccounts.KIMI_REGIONS.indexOf(flow.regionHeld) < 0 ? 0 : moonshotAccounts.KIMI_REGIONS.indexOf(flow.regionHeld), note: "" }
         return { position: 0 }
       }
-      flow = { ...flow, level: "card", pending: way == "device" || way == "headless" ? way : "browser", lines: [], status: -1, field: "", note: "" }
+      flow = { ...flow, level: "card", pending: way == "device" || way == "headless" ? way : "browser", way: flow.name == "openai" ? way : flow.way, lines: [], status: -1, field: "", note: "" }
       return { position: 0, run: START_LINE }
     }
     flow = { ...flow, leg: stepped(flow.leg, arms.length, key, arms.length), note: "" }
@@ -1147,7 +1189,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
   if (flow.way != "browser" && flow.way != "headless") {
     return { position: 0 }
   }
-  if (flow.field == "" && typed == "d" && flow.id == "openai") {
+  if (flow.field == "" && typed == "d" && offersCode(flow.id, flow.lines)) {
     flow = { ...flow, cancel: true, next: "device" }
     return { position: 0 }
   }
@@ -1503,6 +1545,10 @@ function slotCardRows(mut rows: string[], geometry: settingsPopup.SettingsPopupG
       rows.push(row)
     }
   }
+}
+
+function offersCode(id: string, lines: string[]): bool {
+  return id == "openai" && lines.at(0) != openaiLogin.OPENAI_DIRECT_TITLE
 }
 
 function openaiShown(view: Shot, compact: bool, deviceHint: string): string[] {
@@ -1947,7 +1993,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
   }
   const device = view.way == "device"
   copyRows(rows, view.offered, inner - 2 * cardPad.length, cardPad, now, device && (view.id == "xai" || view.id == "nous" || view.id == "orcarouter"), geometry.compact && device && (view.id == "moonshot" || view.id == "huggingface" || view.id == "xai" || view.id == "nous" || view.id == "meta"), tok)
-  const hint = view.way == "browser" || view.way == "headless" ? `c copies the URL${view.id == "openai" ? `${itemGap.GAP}d device code (headless)` : ""}${itemGap.GAP}ESC cancels.` : coded ? `c copies the URL${itemGap.GAP}ESC cancels.` : spaced ? `c copies the URL${itemGap.GAP}esc cancels` : view.way == "device" && (view.id != "openai" || view.offered != "") ? `Waiting for approval\u{2026} c copies the code${itemGap.GAP}ESC stops watching.` : ""
+  const hint = view.way == "browser" || view.way == "headless" ? `c copies the URL${offersCode(view.id, view.lines) ? `${itemGap.GAP}d device code (headless)` : ""}${itemGap.GAP}ESC cancels.` : coded ? `c copies the URL${itemGap.GAP}ESC cancels.` : spaced ? `c copies the URL${itemGap.GAP}esc cancels` : view.way == "device" && (view.id != "openai" || view.offered != "") ? `Waiting for approval\u{2026} c copies the code${itemGap.GAP}ESC stops watching.` : ""
   if (hint != "") {
     rows.push(cardPad + color.paint(hint, tok.textMuted))
   }

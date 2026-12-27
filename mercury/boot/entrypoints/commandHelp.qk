@@ -1,14 +1,3 @@
-function width(text: string): int {
-  let count = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    if (c < 128 || c >= 192) {
-      count += 1
-    }
-  }
-  return count
-}
-
 function spaces(count: int): string {
   let made = ""
   for (let i = 0; i < count; i += 1) {
@@ -42,13 +31,13 @@ function boxWrap(words: string, room: int): string[] {
       if (i == word) {
         break
       }
-      if (start == 0 || used + width(raw.slice(start, i)) <= room) {
+      if (start == 0 || used + strings.characters(raw.slice(start, i)) <= room) {
         line += raw.slice(start, i)
-        used += width(raw.slice(start, i))
+        used += strings.characters(raw.slice(start, i))
       } else {
         lines.push(line)
         line = raw.slice(word, i)
-        used = width(line)
+        used = strings.characters(line)
       }
     }
     lines.push(line)
@@ -66,7 +55,7 @@ function item(term: string, widest: int, words: string, helpWidth: int): string 
   }
   const room = helpWidth - widest - 4
   const lines = room < 40 ? words.split("\n").join("\n  ") : boxWrap(words, room).join(`\n${spaces(widest + 4)}`)
-  return `  ${term}${spaces(widest - width(term) + 2)}${lines}`
+  return `  ${term}${spaces(widest - strings.characters(term) + 2)}${lines}`
 }
 
 function described(option: commandLine.Option): string {
@@ -108,8 +97,8 @@ function page(p: commandLine.Page, wide: int): string {
   const commands = p.commands.sorted((a, b) => nameOf(a.term).localeCompare(nameOf(b.term)))
   let widest = 0
   for (const each of p.arguments.map(each => each[0]).concat(options.map(each => each.flags)).concat(commands.map(each => each.term))) {
-    if (width(each) > widest) {
-      widest = width(each)
+    if (strings.characters(each) > widest) {
+      widest = strings.characters(each)
     }
   }
   let out = [`Usage: ${p.usage}`]

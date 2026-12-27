@@ -1,8 +1,21 @@
 const CREWMATE_WINDOW_RESUME_NOTE = "The usage window reset and you were resumed by yourself after it paused you. Continue from where your transcript ends — the work before the pause stands; do not redo it."
 const CREW_ACCOUNT_RESUME_NOTE = "The operator signed in on another account and you were resumed by yourself after a usage limit paused you. Continue from where your transcript ends — the work before the pause stands; do not redo it."
+const CREW_SIGN_IN_RESUME_NOTE = "The operator signed in again and you were resumed by yourself after your sign-in ended. Continue from where your transcript ends — the work before the pause stands; do not redo it."
+const LEAD_RESUME_NOTE = "The provider answers again, and Mercury continues this chat by itself. Your last turn ended because the provider refused it or gave no answer. Read what came before this message and act on it now."
+const LEAD_STOPPED = "Mercury does not continue this turn by itself. Your next prompt continues it."
+const WAIT_TURN = "lead-wait"
+const SIGN_IN_ENDED = "sign-in ended"
+const OVERLOADED = "provider overloaded"
+const OUT_OF_CREDIT = "out of credit"
+const UNREACHABLE = "provider unreachable"
 const RESUME_AFTER_CUT_FLOOR_MS = 1000
+const PAUSED = " paused \u{2014} "
+const WORK_KEPT = "its work so far is kept and rides below"
+const WITH_SIGN_IN = "resumes by itself when you sign in"
 
-type Pause = { why: string, words: string, resumesAtMs?: int, retried?: bool, clockWords?: string, status?: int }
+type Standing = { description: string, since: int, pause: Pause }
+
+type Pause = { why: string, words: string, resumesAtMs?: int, retried?: bool, clockWords?: string, status?: int, credential?: string, oneFamily?: bool, otherProvider?: bool }
 
 function windowPauseResumeDelayMs(at: int, now: int): int {
   return max(RESUME_AFTER_CUT_FLOOR_MS, at - now + RESUME_AFTER_CUT_FLOOR_MS)
@@ -24,39 +37,113 @@ function pauseCountdownWords(ms: int): string {
   return minutes % 60 > 0 ? `${minutes / 60}h${minutes % 60}m` : `${minutes / 60}h`
 }
 
+function probed(p: Pause): bool {
+  return p.resumesAtMs == null && p.retried != true && (p.why == OVERLOADED || (p.why != SIGN_IN_ENDED && !runtimePosture.isUnattendedRun()))
+}
+
+function noAnswer(p: Pause): bool {
+  return p.why == OVERLOADED || p.why == UNREACHABLE
+}
+
 function pauseResumeWords(p: Pause, now: int): string {
   if (p.retried == true) {
     return "retried once by itself and was refused again — a message resumes it"
   }
+  if (p.why == SIGN_IN_ENDED) {
+    return WITH_SIGN_IN
+  }
   if (p.resumesAtMs == null) {
-    return p.why == "provider overloaded" ? "resumes by itself when the provider answers" : "no reset stated — a message resumes it"
+    return probed(p) ? `resumes by itself when ${p.why == OUT_OF_CREDIT ? "the account has credit again" : "the provider answers"}` : "no reset stated — a message resumes it"
   }
   const left = p.resumesAtMs - now
   return left <= 0 ? "resuming now" : `retries by itself at ${p.clockWords ?? ""} (in ${pauseCountdownWords(left)})`
 }
 
-function pauseStatusWords(p: Pause, now: int): string {
-  const resume = pauseResumeWords(p, now)
-  return p.why == "provider overloaded" ? `paused — ${p.why}${itemGap.GAP}${resume}` : `paused — ${p.words}${itemGap.GAP}${resume}${itemGap.GAP}r retries now`
+function leadPauseWords(p: Pause, now: int): string {
+  const at = p.resumesAtMs
+  const when_ = at != null ? `at ${p.clockWords ?? ""} (in ${pauseCountdownWords(at - now)})` : p.why == SIGN_IN_ENDED ? "when you sign in" : p.why == OUT_OF_CREDIT ? "when the account has credit again" : "when the provider answers"
+  return `Mercury continues this turn by itself ${when_}. Your next prompt continues it now.`
 }
 
-function pauseOf(fault: dialog.Fault, model: string, now: int): Pause | null uses files, shell {
+function noticeWords(description: string, p: Pause, now: int): string {
+  return `Crewmate "${description}"${PAUSED}${p.words}; ${pauseResumeWords(p, now)} \u{2014} ${WORK_KEPT}; ${resumeRoadWords(p)}`
+}
+
+function toldIn(notice: string): { cause: string, signIn: bool } {
+  const from = notice.indexOf(PAUSED)
+  const to = notice.indexOf(WORK_KEPT)
+  const said = from < 0 || to < 0 ? "" : notice.slice(from + PAUSED.length, to)
+  return { cause: said.slice(0, max(0, said.lastIndexOf("; "))), signIn: said.includes(`; ${WITH_SIGN_IN}`) }
+}
+
+function resumeRoadWords(p: Pause): string {
+  return p.otherProvider == true ? prompts.RESUME_ON_LEAD_PROVIDER : p.why == "usage limit" && p.oneFamily == true ? prompts.RESUME_ON_OTHER_FAMILY : prompts.RESUME_DOOR
+}
+
+function standstillWords(standing: Standing[], now: int): string uses files, shell {
+  let since = now
+  let reasons: string[] = []
+  for (const each of standing) {
+    since = min(since, each.since)
+    const at = each.pause.resumesAtMs
+    const ends = at == null ? "" : ` ${each.pause.clockWords ?? ""} (in ${pauseCountdownWords(at - now)})`
+    const reason = each.pause.why == SIGN_IN_ENDED ? "the sign-in ended" : each.pause.why == OUT_OF_CREDIT ? "the account is out of credit" : each.pause.why == "usage limit" ? `a usage limit that opens at${ends}` : `a wait of the provider that ends at${ends}`
+    if (!reasons.includes(reason)) {
+      reasons.push(reason)
+    }
+  }
+  const names = standing.map(each => `"${each.description}"`).join(", ")
+  const signIn = standing.every(each => each.pause.why == SIGN_IN_ENDED)
+  const elsewhere = standing.find(each => each.pause.oneFamily == true || each.pause.otherProvider == true)
+  const road = elsewhere == null ? "" : ` \u{2014} ${resumeRoadWords(elsewhere.pause)}`
+  const one = standing.length == 1
+  return `No crewmate works now. ${one ? "1 crewmate stands" : `${standing.length} crewmates stand`} still since ${pauseClockWords(since)} (${names}): ${reasons.join("; ")}. ${one ? "It" : "Each"} keeps its work and goes on by itself when ${signIn ? "the operator signs in again" : "that ends or when the operator signs in on another account"}${road}`
+}
+
+function limitsOneFamily(fault: dialog.Fault, now: int): bool {
+  const headers = fault.headers
+  const claim = headers == null ? null : anthropicLimits.computeNewLimitsFromHeaders(headers, now).claim
+  return claim != null && anthropicLimits.WEEKLY_POOL_CLAIMS.includes(claim)
+}
+
+function pauseStatusWords(p: Pause, now: int): string {
+  const resume = pauseResumeWords(p, now)
+  const key = probed(p) || runtimePosture.isUnattendedRun() ? "" : `${itemGap.GAP}r retries now`
+  return `paused — ${noAnswer(p) ? p.why : p.words}${itemGap.GAP}${resume}${key}`
+}
+
+function spentCredit(fault: dialog.Fault): bool {
+  return fault.kind == "billing" || fault.status == 402 || fault.error == "billing_error"
+}
+
+function withoutPrefix(words: string): string {
+  return apiErrorPrefix.startsWithApiErrorPrefix(words) ? words.slice(apiErrorPrefix.API_ERROR_MESSAGE_PREFIX.length + 2) : words
+}
+
+function pauseOf(fault: dialog.Fault, model: string, now: int, spent: bool = false): Pause | null uses files, shell {
   const asked = recoveryBudget.providerAskedWaitMs(fault, now) ?? fault.retryMs
+  if (asked <= 0 && spentCredit(fault)) {
+    return { why: OUT_OF_CREDIT, words: withoutPrefix(fault.message.trim()), status: fault.status }
+  }
   const rate = fault.error == "rate_limit" || fault.kind == "rate_limit" || fault.status == 429
   const overloaded = fault.kind == "overloaded" || fault.status == 529 || busyRetry.isBusyRefusal(fault) || fault.busy != null || crewmateOverload.isOverloadAnswerText(fault.message)
-  if (asked <= 0 && overloaded) {
+  if (asked <= 0 && overloaded && !spent) {
     const status = fault.status ?? (fault.kind == "overloaded" ? 529 : null)
-    return { why: "provider overloaded", words: crewmateOverload.overloadPauseWords(model, status), status }
+    return { why: OVERLOADED, words: crewmateOverload.overloadedWords(model, status), status }
+  }
+  if (!rate && asked <= 0 && !runtimePosture.isUnattendedRun() && (overloaded || crewmateOverload.unreachable(fault))) {
+    return { why: UNREACHABLE, words: crewmateOverload.unreachableWords(model, fault), status: fault.status }
   }
   if (!rate && asked <= 0) {
     return null
   }
   const until = recoveryBudget.stampProviderWait(asked, now)
-  const words = fault.message.trim() != "" ? fault.message.trim() : `the provider refused ${engineModel.getMarketingNameForModel(model) ?? model}'s request`
-  return { why: rate ? "usage limit" : "provider busy", words, resumesAtMs: until, clockWords: until == null ? null : pauseClockWords(until), status: fault.status }
+  const said = fault.message.trim()
+  const words = said != "" ? (planLimit.isLimitRow(said) ? said.split("\n")[0] : said) : `the provider refused ${engineModel.getMarketingNameForModel(model) ?? model}'s request`
+  return { why: rate ? "usage limit" : "provider busy", words, resumesAtMs: until, clockWords: until == null ? null : pauseClockWords(until), status: fault.status, oneFamily: rate && limitsOneFamily(fault, now) ? true : null }
 }
 
 function pauseLineWords(pause: Pause, now: int): string {
-  const cause = pause.why == "provider overloaded" ? pause.words + "; " : ""
-  return pauseStatusWords(pause, now) + "; " + cause + "a message resumes it now (/model first runs it on another model); the crew view stops it"
+  const cause = !probed(pause) ? "" : `${noAnswer(pause) ? `${pause.words} — ` : ""}${crewmateOverload.probeWords(pause.why)}; `
+  return pauseStatusWords(pause, now) + "; " + cause + (runtimePosture.isUnattendedRun() ? "a message resumes it now. The run does not wait for it" : "a message resumes it now (/model first runs it on another model); the crew view stops it")
 }

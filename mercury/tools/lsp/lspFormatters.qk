@@ -14,16 +14,8 @@ function symbolKindName(kind: json.Value): string {
   return "Unknown"
 }
 
-function uriToPath(uri: string): string {
-  let path = uri.startsWith("file://") ? uri.slice(7) : uri
-  const decoded = hostPaths.percentDecoded(path)
-  if (decoded != null) {
-    path = decoded
-  }
-  if (path.length >= 3 && path[0] == "/" && path[2] == ":" && (path[1] >= "A" && path[1] <= "Z" || path[1] >= "a" && path[1] <= "z")) {
-    path = path.slice(1)
-  }
-  return path
+function uriToPath(uri: string): string uses files {
+  return hostPaths.fileURLToPath(uri) ?? uri
 }
 
 function displayPath(absolutePath: string, cwd: string): string uses files {
@@ -118,7 +110,7 @@ function boundWorkspaceSymbols(symbols: json.Value[], limit: int): Shown {
 
 type SourceLocation = { index: int, line: int }
 
-function readLocationSourceLines(locations: json.Value[]): Map<int, string> uses files, shell {
+function readLocationSourceLines(locations: json.Value[]): Map<int, string> uses files, shell, random {
   let snippets: Map<int, string> = new Map()
   let groups: Map<string, SourceLocation[]> = new Map()
   let taken = 0
@@ -146,8 +138,9 @@ function readLocationSourceLines(locations: json.Value[]): Map<int, string> uses
   }
   for (const [filePath, group] of groups) {
     try {
-      const info = files.stat(filePath)
-      if (info.kind != "file" || info.size > SNIPPET_MAX_FILE_BYTES) continue
+      const file = judgedReads.allowed(filePath)
+      if (file == null || file.stat.kind != "file" || file.stat.size > SNIPPET_MAX_FILE_BYTES) continue
+      const info = file.stat
       let first = group[0].line
       let last = first
       for (const loc of group) {
@@ -155,12 +148,12 @@ function readLocationSourceLines(locations: json.Value[]): Map<int, string> uses
         last = math.max(last, loc.line)
       }
       if (first > info.size) continue
-      const read = readFileInRange.readFileInRange(filePath, first, math.min(last, info.size) - first + 1, SNIPPET_MAX_FILE_BYTES)
+      const read = readFileInRange.readFileInRange(file, first, math.min(last, info.size) - first + 1, SNIPPET_MAX_FILE_BYTES)
       const lines = read.content.split("\n")
       for (const loc of group) {
         const offset = loc.line - first
         if (offset >= lines.length) continue
-        const text = utf16Slice(lines[offset].trim(), SNIPPET_MAX_CHARS)
+        const text = lines[offset].trimEnd()
         if (text != "") snippets.set(loc.index, text)
       }
     } catch (e: FileError | readFileInRange.FileTooLarge | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
@@ -170,8 +163,8 @@ function readLocationSourceLines(locations: json.Value[]): Map<int, string> uses
   return snippets
 }
 
-function utf16Slice(text: string, units: int): string {
-  return text.slice(0, workspaceEditApply.unitsToBytes(text, 0, text.length, units))
+function snippetOf(line: string): string {
+  return utf8.slice(line.trim(), 0, SNIPPET_MAX_CHARS)
 }
 
 function formatGoToDefinitionResult(locations: json.Value[], cwd: string, snippets: Map<int, string>): ideResult.Note uses files {
@@ -181,13 +174,13 @@ function formatGoToDefinitionResult(locations: json.Value[], cwd: string, snippe
   }
   if (valid.length == 1) {
     const i = valid[0]
-    const snippet = snippets.get(i) ?? ""
-    return ideResult.verbatim(`${prompts.lspDefinedIn(formatLocation(locations[i], cwd))}${snippet != "" ? `\n    ${snippet}` : ""}`)
+    const snippet = snippetOf(snippets.get(i) ?? "")
+    return { today: `${prompts.lspDefinedIn(formatLocation(locations[i], cwd))}${snippet != "" ? `\n    ${snippet}` : ""}`, text: modelPlaces(locations, valid, cwd, snippets) }
   }
   let lines = [prompts.lspFoundDefinitions(valid.length)]
   for (const i of valid.slice(0, MAX_DISPLAY_ENTRIES)) {
     lines.push(`  ${formatLocation(locations[i], cwd)}`)
-    const snippet = snippets.get(i) ?? ""
+    const snippet = snippetOf(snippets.get(i) ?? "")
     if (snippet != "") {
       lines.push(`    ${snippet}`)
     }
@@ -195,7 +188,18 @@ function formatGoToDefinitionResult(locations: json.Value[], cwd: string, snippe
   if (valid.length > MAX_DISPLAY_ENTRIES) {
     lines.push(prompts.lspMoreDefinitions(valid.length - MAX_DISPLAY_ENTRIES))
   }
-  return ideResult.verbatim(lines.join("\n"))
+  return { today: lines.join("\n"), text: modelPlaces(locations, valid, cwd, snippets) }
+}
+
+function modelPlaces(locations: json.Value[], valid: int[], cwd: string, snippets: Map<int, string>): string uses files {
+  const shown = valid.slice(0, MAX_DISPLAY_ENTRIES).map(i => lspRows.placeOf(locations[i], placeName(locations[i], cwd), snippets.get(i) ?? ""))
+  const more = valid.length - shown.length
+  return more > 0 ? `${lspRows.placed(shown)}\n${prompts.lspMorePlaces(more)}` : lspRows.placed(shown)
+}
+
+function placeName(location: json.Value, cwd: string): string uses files {
+  const uri = locationUri(location)
+  return uri == "" ? prompts.LSP_UNKNOWN_LOCATION : displayPath(uriToPath(uri), cwd)
 }
 
 function formatFindReferencesResult(locations: json.Value[], cwd: string, snippets: Map<int, string>): ideResult.Note uses files {
@@ -205,8 +209,8 @@ function formatFindReferencesResult(locations: json.Value[], cwd: string, snippe
   }
   if (valid.length == 1) {
     const i = valid[0]
-    const snippet = snippets.get(i) ?? ""
-    return ideResult.verbatim(`${prompts.LSP_FOUND_ONE_REFERENCE}\n  ${formatLocation(locations[i], cwd)}${snippet != "" ? `\n    ${snippet}` : ""}`)
+    const snippet = snippetOf(snippets.get(i) ?? "")
+    return { today: `${prompts.LSP_FOUND_ONE_REFERENCE}\n  ${formatLocation(locations[i], cwd)}${snippet != "" ? `\n    ${snippet}` : ""}`, text: modelPlaces(locations, valid, cwd, snippets) }
   }
   let uniqueFiles: string[] = []
   for (const i of valid) {
@@ -231,7 +235,7 @@ function formatFindReferencesResult(locations: json.Value[], cwd: string, snippe
     for (const i of grouped.get(file) ?? []) {
       const range = wirecore.at(locations[i], "range")
       lines.push(`  ${prompts.lspReferenceLine(startLine(range) + 1, startCharacter(range) + 1)}`)
-      const snippet = snippets.get(i) ?? ""
+      const snippet = snippetOf(snippets.get(i) ?? "")
       if (snippet != "") {
         lines.push(`    ${snippet}`)
       }
@@ -240,7 +244,8 @@ function formatFindReferencesResult(locations: json.Value[], cwd: string, snippe
   if (valid.length > MAX_DISPLAY_ENTRIES) {
     lines.push(prompts.lspMoreReferences(valid.length - MAX_DISPLAY_ENTRIES))
   }
-  return ideResult.verbatim(lines.join("\n"))
+  const shown = order.flatMap(file => grouped.get(file) ?? [])
+  return { today: lines.join("\n"), text: modelPlaces(locations, [...shown, ...valid.slice(shown.length)], cwd, snippets) }
 }
 
 function markedText(item: json.Value): string {
@@ -274,9 +279,9 @@ function formatHoverResult(result: json.Value): ideResult.Note {
   }
   const range = wirecore.at(result, "range")
   if (range != null) {
-    return ideResult.verbatim(prompts.lspHoverAt(startLine(range) + 1, startCharacter(range) + 1, text))
+    return { today: prompts.lspHoverAt(startLine(range) + 1, startCharacter(range) + 1, text), text: lspRows.hovered(text) }
   }
-  return ideResult.verbatim(text)
+  return { today: text, text: lspRows.hovered(text) }
 }
 
 function appendTree(nodes: json.Value[], depth: int, mut lines: string[]) {
@@ -305,7 +310,7 @@ function formatDocumentSymbolResult(result: json.Value[] | null, cwd: string): i
   }
   let lines = [prompts.LSP_DOCUMENT_SYMBOLS_HEAD]
   appendTree(result, 1, lines)
-  return ideResult.verbatim(lines.join("\n"))
+  return { today: lines.join("\n"), text: lspRows.symbols(result) }
 }
 
 function formatWorkspaceSymbolResult(result: json.Value[], cwd: string): ideResult.Note uses files {
@@ -328,16 +333,22 @@ function formatWorkspaceSymbolResult(result: json.Value[], cwd: string): ideResu
     grouped.set(file, [...(grouped.get(file) ?? []), sym])
   }
   let lines = [prompts.lspFoundSymbols(valid.length)]
+  let rows: string[] = []
   for (const file of order) {
     lines.push("")
     lines.push(`${file}:`)
+    rows.push(file)
     for (const sym of grouped.get(file) ?? []) {
       const container = wirecore.text(sym, "containerName")
+      const name = wirecore.text(sym, "name")
+      const kind = symbolKindName(wirecore.at(sym, "kind"))
+      const held = container != "" ? ` in ${container}` : ""
       const line = startLine(wirecore.at(wirecore.at(sym, "location"), "range")) + 1
-      lines.push(`  ${prompts.lspSymbolRow(wirecore.text(sym, "name"), symbolKindName(wirecore.at(sym, "kind")), container != "" ? ` in ${container}` : "", line)}`)
+      lines.push(`  ${prompts.lspSymbolRow(name, kind, held, line)}`)
+      rows.push(`${kind.toLowerCase()} ${name} ${line}${held}`)
     }
   }
-  return ideResult.verbatim(lines.join("\n"))
+  return { today: lines.join("\n"), text: rows.join("\n") }
 }
 
 function formatCallList(calls: json.Value[], emptyMessage: ideResult.Note, singular: string, plural: string, rangePrefix: string, cwd: string): ideResult.Note uses files {
@@ -366,9 +377,11 @@ function formatCallList(calls: json.Value[], emptyMessage: ideResult.Note, singu
     grouped.set(file, [...(grouped.get(file) ?? []), i])
   }
   let lines = [prompts.lspFoundCalls(items.length, items.length == 1 ? singular : plural)]
+  let rows: string[] = []
   for (const file of order) {
     lines.push("")
     lines.push(`${file}:`)
+    rows.push(file)
     for (const i of grouped.get(file) ?? []) {
       const item = items[i]
       const selection = wirecore.at(item, "selectionRange")
@@ -380,11 +393,14 @@ function formatCallList(calls: json.Value[], emptyMessage: ideResult.Note, singu
           sites.push(`${startLine(r) + 1}:${startCharacter(r) + 1}`)
         }
       }
+      const name = wirecore.text(item, "name")
+      const kind = symbolKindName(wirecore.at(item, "kind"))
       const callSites = sites.length > 0 ? ` (${rangePrefix} ${sites.join(", ")})` : ""
-      lines.push(`  ${prompts.lspSymbolRow(wirecore.text(item, "name"), symbolKindName(wirecore.at(item, "kind")), "", line)}${callSites}`)
+      lines.push(`  ${prompts.lspSymbolRow(name, kind, "", line)}${callSites}`)
+      rows.push(`${kind.toLowerCase()} ${name} ${line}${sites.length > 0 ? `: ${rangePrefix} ${sites.join(", ")}` : ""}`)
     }
   }
-  return ideResult.verbatim(lines.join("\n"))
+  return { today: lines.join("\n"), text: rows.join("\n") }
 }
 
 function formatIncomingCallsResult(calls: json.Value[], cwd: string): ideResult.Note uses files {

@@ -10,7 +10,7 @@ function modelSwitchedWords(previous: string, applied: string): string {
   return `model switched to ${label} for this session${cross}`
 }
 
-function SystemTextMessage(tok: mercuryTokens.Tokens, note: SystemNote, level: "info" | "warning" | "error" | "suggestion", content: string, width: int): string[] {
+function SystemTextMessage(tok: mercuryTokens.Tokens, note: SystemNote, level: "info" | "warning" | "error" | "suggestion" | "recovery", content: string, width: int): string[] {
   const dim = useMercuryTokens.theme().inactive
   if (note.subtype == "away_summary") {
     const recap = note.recap
@@ -19,7 +19,7 @@ function SystemTextMessage(tok: mercuryTokens.Tokens, note: SystemNote, level: "
   if (note.subtype == "model_transition") {
     return wrap.flowed(color.paint(modelSwitchedWords(note.previous, note.applied), dim), width)
   }
-  return wrap.flowed(level == "warning" ? color.paint(content, tok.warning) : content, width)
+  return wrap.flowed(level == "warning" ? color.paint(content, tok.warning) : level == "recovery" ? color.paint(content, dim) : content, width)
 }
 
 function recoveryRow(line: string, detail: string, verbose: bool, width: int): string[] {

@@ -1,12 +1,12 @@
 const ZERO: float = 0
 const ONE: float = 1
-type RecordEntry = { id: string, seq: int, kind: "rule" | "fact" | "pending", asked: bool, text: string }
+type RecordEntry = { id: string, seq: int, kind: "rule" | "fact" | "pending", text: string }
 
-type ContradictionCandidate = { entry: RecordEntry, overlap: float, flip: string }
+type ContradictionCandidate = { entry: RecordEntry, overlap: float }
 
 type Analysed = { stems: string[], negatedClauses: string[][], negated: string[], sides: mnemePolarity.Side[], valueWords: string[], labelWords: int, scoped: bool }
 
-type Found = { overlap: float, flip: string }
+type Found = { overlap: float }
 
 type Pair = { fresh: Analysed, old: Analysed, share: float }
 
@@ -116,7 +116,7 @@ function slotFlip(left: string[], right: string[]): string | null {
   }
   const oldValue = left[changed]
   const newValue = right[changed]
-  if (mnemeText.isNumberWord(oldValue) && mnemeText.isNumberWord(newValue)) {
+  if (strings.digits(oldValue) && strings.digits(newValue)) {
     return (int(oldValue) ?? -1) == (int(newValue) ?? -2) ? null : NUMBER_FLIP
   }
   const article = left[changed - 1] == "the" || left[changed - 1] == "a" || left[changed - 1] == "an"
@@ -216,7 +216,7 @@ function contradictionBetween(candidateText: string, existingText: string): Foun
       continue
     }
     if (best == null || overlap > best.overlap) {
-      best = { overlap, flip }
+      best = { overlap }
     }
   }
   return best
@@ -229,12 +229,12 @@ function recordEntries(dir: string): RecordEntry[] uses files {
     for (const section of doc.sections) {
       for (const entry of section.entries) {
         const pin = pins.find(p => p.seq == entry.seq)
-        out.push({ id: `seq:${entry.seq}`, seq: entry.seq, kind: pin != null ? "rule" : "fact", asked: pin != null && (pin.asked ?? false), text: entry.text })
+        out.push({ id: `seq:${entry.seq}`, seq: entry.seq, kind: pin != null ? "rule" : "fact", text: entry.text })
       }
     }
   }
   for (const row of mnemeBuffer.pendingRows(dir)) {
-    out.push({ id: `pending:${row.ts}`, seq: -1, kind: (row.pin ?? false) ? "rule" : "pending", asked: row.asked ?? false, text: row.text })
+    out.push({ id: `pending:${row.ts}`, seq: -1, kind: (row.pin ?? false) ? "rule" : "pending", text: row.text })
   }
   return out
 }
@@ -250,7 +250,7 @@ function contradictionCandidates(text: string, dirs: string[], exclude: string[]
       if (found == null) {
         continue
       }
-      out.push({ entry, overlap: found.overlap, flip: found.flip })
+      out.push({ entry, overlap: found.overlap })
     }
   }
   out.sort((a, b) => a.overlap > b.overlap ? -1 : a.overlap < b.overlap ? 1 : 0)

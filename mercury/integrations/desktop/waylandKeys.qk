@@ -1,0 +1,144 @@
+type Layout = { name: string, letters: Map<int, int> }
+
+type Piece = { text: string, plain: bool }
+
+const XKB = "libxkbcommon.so.0"
+const SEAT = "wl_seat"
+const GET_KEYBOARD = 1
+const KEYMAP = 0
+const NO_INCLUDES = 1
+const TEXT_V1 = 1
+const LEVELS = 3
+const LAST_KEYCODE = 255
+
+let kept: Layout[] = []
+
+door function known(): Layout[] {
+  return kept
+}
+
+door function keep(layouts: Layout[]) {
+  kept = layouts
+}
+
+door function xkb(name: string, shape: string, args: int[]): int uses shell fails system.Missing {
+  return system.call(windowNative.symbol(XKB, `xkb_${name}`), shape, args)
+}
+
+door function read(file: int, size: int): string uses shell fails system.Missing {
+  const block = system.memory(size)
+  let at = 0
+  while (at < size) {
+    const got = waylandWire.c("pread", "pppp>p", [file, block + at, size - at, at])
+    if (got <= 0) {
+      break
+    }
+    at += got
+  }
+  const text = system.read(block, at)
+  system.release(block)
+  waylandWire.c("close", "p>i", [file])
+  return text
+}
+
+function keymap(): string uses shell fails waylandWire.WireFault | system.Missing {
+  let wire = waylandWire.connect()
+  try {
+    const registry = wire.last + 1
+    const seat = waylandWire.globals(wire).get(SEAT)
+    if (seat == null) {
+      return ""
+    }
+    const place = waylandWire.bound(wire, registry, SEAT, seat, 1)
+    const keyboard = waylandWire.fresh(wire)
+    let size = 0
+    waylandWire.send(wire, place, GET_KEYBOARD, waylandWire.word(keyboard))
+    waylandWire.settled(wire, event => {
+      if (event.object == keyboard && event.opcode == KEYMAP) {
+        size = byteWords.u32(event.body, 4)
+      }
+    })
+    const file = wire.files.shift()
+    return file == null ? "" : read(file, size)
+  } finally {
+    waylandWire.close(wire)
+  }
+}
+
+door function layoutsOf(text: string): Layout[] uses shell fails system.Missing {
+  const words = windowNative.bytes(text)
+  const context = xkb("context_new", "p>p", [NO_INCLUDES])
+  const map = xkb("keymap_new_from_string", "pppp>p", [context, words, TEXT_V1, 0])
+  system.release(words)
+  let out: Layout[] = []
+  if (map == 0) {
+    xkb("context_unref", "p>v", [context])
+    return out
+  }
+  const found = system.memory(8)
+  const first = xkb("keymap_min_keycode", "p>u", [map])
+  const last = min(xkb("keymap_max_keycode", "p>u", [map]), LAST_KEYCODE)
+  const count = xkb("keymap_num_layouts", "p>u", [map])
+  for (let layout = 0; layout < count; layout += 1) {
+    const title = xkb("keymap_layout_get_name", "pp>p", [map, layout])
+    let letters: Map<int, int> = new Map([[10, x11Desktop.KEYSYM_RETURN], [13, x11Desktop.KEYSYM_RETURN], [9, x11Desktop.KEYSYM_TAB]])
+    for (let key = first; key <= last; key += 1) {
+      for (let level = 0; level < LEVELS; level += 1) {
+        if (xkb("keymap_key_get_syms_by_level", "ppppp>i", [map, key, layout, level, found]) == 1) {
+          const keysym = system.word(system.word(found, 8), 4)
+          const letter = xkb("keysym_to_utf32", "p>u", [keysym])
+          if (letter >= 32 && !letters.has(letter)) {
+            letters.set(letter, keysym)
+          }
+        }
+      }
+    }
+    out.push({ name: title == 0 ? "" : system.text(title), letters })
+  }
+  system.release(found)
+  xkb("keymap_unref", "p>v", [map])
+  xkb("context_unref", "p>v", [context])
+  return out
+}
+
+function on(layout: string): Map<int, int> uses shell {
+  if (known().length == 0) {
+    const read = layoutsOf(keymap()) catch { [] }
+    keep(read)
+  }
+  const layouts = known()
+  const named = layouts.find(each => each.name == layout) ?? layouts.at(0)
+  if (named == null) {
+    return new Map()
+  }
+  return named.name == layout ? named.letters : new Map([...named.letters].filter(([letter, keysym]) => layouts.every(each => each.letters.get(letter) == keysym)))
+}
+
+function pieces(words: string, letters: Map<int, int>): Piece[] {
+  let out: Piece[] = []
+  let run: string[] = []
+  const put = (text: string[], plain: bool) => {
+    const last = out.length - 1
+    if (plain && last >= 0 && out[last].plain) {
+      out[last].text += text.join("")
+    } else if (text.length > 0) {
+      out.push({ text: text.join(""), plain })
+    }
+  }
+  const has = (letter: string) => letters.size == 0 || letters.has(letter.codePointAt(0))
+  for (const letter of nativeHost.characters(words)) {
+    if (!["\n", "\r", "\t"].includes(letter)) {
+      run.push(letter)
+      continue
+    }
+    put(run, run.every(has))
+    put([letter], true)
+    run = []
+  }
+  put(run, run.every(has))
+  return out
+}
+
+function keysymOf(letter: string, letters: Map<int, int>): int {
+  return letters.get(letter.codePointAt(0)) ?? x11Desktop.keysymOfText(letter)
+}

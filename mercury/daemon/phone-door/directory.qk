@@ -1,71 +1,187 @@
 const LOOKS_AFTER_MS = 250
+const LOOKS_APART_MS = 500
+const LOOKS_APART_AT_ONCE_MS = 100
 const LOOKS_ANYWAY_EVERY_MS = 10000
+const LOOKS_AT_WORK_EVERY_MS = 3000
+const END_IS_FRESH_MS = 5000
+const SOON_MS = 1500
+const NEW_CHAT_MS = 60000
 const SUMMARY_CHARS = 80
 const TITLE_CHARS = 48
 const PROJECT_CONFIG_FOLDER = ".mercury"
+const MATE = "~"
 
 type Profile = { id: int, name: string, home: string, own: bool, daemonDir: string }
 
-type Place = { transcript: string, workspace: string, daemonDir: string }
+type Place = { transcript: string, workspace: string, runsIn: string, daemonDir: string }
 
 type Placed = { profile: int, session: string, transcript: string, daemonDir: string }
 
-type Listed = { chat: string, session: string, record: concourseRecord.ConcourseWorkerRecordV1, face: string, facts: seatProjections.SessionFactsV1 | null, asksRead: seatProjections.SessionAsksV1 | null, asksKey: string, asks: chatLog.LiveAsk[], place: Place }
+type Listed = { chat: string, session: string, record: concourseRecord.ConcourseWorkerRecordV1, face: string, facts: seatProjections.SessionFactsV1 | null, factsKey: string, asksRead: seatProjections.SessionAsksV1 | null, asksKey: string, asks: chatLog.LiveAsk[], title: string, titleKey: string, place: Place, own: bool }
 
-type Committed = { changed: bool, frame: json.Value, left: string[], asks: Listed[], fresh: chatLog.LiveAsk[], finished: string[] }
+type Ended = { at: int, his: bool }
+
+type Owed = { at: int, end: int }
+
+type Efforts = { levels: string[], current: string }
+
+type Older = { stamp: string, records: concourseRecord.ConcourseWorkerRecordV1[] }
+
+type Committed = { changed: bool, left: string[], asks: Listed[], fresh: chatLog.LiveAsk[], finished: string[] }
+
+type Seen = { directory: json.Value, stamps: wireChanges.Stamps }
+
+type News = { rev: int, was: int, change: json.Value }
 
 let running = false
 let attendedNow = false
+let atWork = false
 let primed = false
 let mutes = false
-let body = ""
+let held: json.Value = null
+let seen: Map<string, Seen> = new Map()
 let rev = 0
 let revsThrough = 0
 let soon: clock.Mark | null = null
 let sent: Map<string, Listed> = new Map()
 let seenAsks: string[] = []
+let told: Map<string, int> = new Map()
+let owed: Map<string, Owed> = new Map()
 let lastLook: clock.Mark | null = null
-let asksWatched: Map<string, int> = new Map()
-let asksUnwatched = false
+let followed: string[] = []
+let unfollowed = false
+let listsSeen = 0
+let olderHeld: Map<string, Older> = new Map()
+cache(32) let openings: Map<string, string> = new Map()
+
+door function clearListing() {
+  held = null
+  seen = new Map()
+  sent = new Map()
+  seenAsks = []
+  told = new Map()
+  owed = new Map()
+  olderHeld = new Map()
+}
 
 door function started(floor: int, through: int) {
+  clearListing()
   running = true
   attendedNow = false
+  atWork = false
   primed = false
   mutes = false
-  body = ""
   rev = floor
   revsThrough = through
   soon = clock.mark()
-  sent = new Map()
-  seenAsks = []
 }
 
-door function stop() uses files {
+door function stop() {
   running = false
   attendedNow = false
   soon = null
-  for (const watch of asksWatched.values()) {
-    files.unwatch(watch)
-  }
-  asksWatched = new Map()
-  asksUnwatched = false
+  followed = []
+  unfollowed = false
+  clearListing()
 }
 
-door function frame(): json.Value {
-  const parsed = json.parse(body) catch {
-    return { kind: "map", map: { kind: jsonvalue.text("directory"), directory: { kind: "map", map: { rev: jsonvalue.number(rev), profiles: { kind: "list", list: [] } } } } }
+door function heldOlder(dir: string): Older | null {
+  return olderHeld.get(dir)
+}
+
+door function holdOlder(dir: string, older: Older) {
+  olderHeld.set(dir, older)
+}
+
+function mutedIn(directory: json.Value, ids: string[]): json.Value {
+  if (ids.length == 0 || directory == null || directory.kind != "map") {
+    return directory
   }
+  let profiles: json.Value[] = []
+  for (const profile of wirecore.list(directory, "profiles")) {
+    let folders: json.Value[] = []
+    for (const folder of wirecore.list(profile, "folders")) {
+      let chats: json.Value[] = []
+      for (const chat of wirecore.list(folder, "chats")) {
+        chats.push(ids.includes(wirecore.text(chat, "id")) ? withField(chat, "muted", { kind: "bool", bool: true }) : chat)
+      }
+      folders.push(withField(folder, "chats", { kind: "list", list: chats }))
+    }
+    profiles.push(withField(profile, "folders", { kind: "list", list: folders }))
+  }
+  return withField(directory, "profiles", { kind: "list", list: profiles })
+}
+
+function withField(record: json.Value, key: string, value: json.Value): json.Value {
+  if (record == null || record.kind != "map") {
+    return record
+  }
+  let m = record.map
+  m.set(key, value)
+  return { kind: "map", map: m }
+}
+
+door function whole(ids: string[]): json.Value {
   let m: Map<string, json.Value> = new Map()
   m.set("rev", jsonvalue.number(rev))
-  if (parsed != null && parsed.kind == "map") {
-    for (const [key, value] of parsed.map) m.set(key, value)
+  const directory = mutedIn(held, ids)
+  if (directory != null && directory.kind == "map") {
+    for (const [key, value] of directory.map) m.set(key, value)
   }
-  return { kind: "map", map: { kind: jsonvalue.text("directory"), directory: { kind: "map", map: m } } }
+  return { kind: "map", map: m }
+}
+
+door function newsFor(phone: string, ids: string[], holds: int): News | null {
+  const own = seen.get(phone)
+  if (own == null) {
+    const directory = mutedIn(held, ids)
+    seen.set(phone, { directory, stamps: wireChanges.fresh(rev) })
+    return { rev, was: 0, change: { kind: "list", list: [directory] } }
+  }
+  if (own.stamps.last <= holds) {
+    return null
+  }
+  return { rev, was: own.stamps.whole > holds ? 0 : holds, change: wireChanges.since(own.stamps, own.directory, holds) }
 }
 
 door function place(chat: string): Place | null {
   return sent.get(chat)?.place ?? null
+}
+
+door function signsInWith(chat: string): string {
+  const lead = sent.get(chat.split(MATE)[0])
+  if (lead == null) {
+    return ""
+  }
+  const mate = chat.slice(lead.chat.length + MATE.length)
+  const model = mate == "" ? runsOf(lead).model : (lead.facts?.work ?? []).find(row => row.kind == "agent" && row.id == mate)?.model ?? ""
+  return signInRoads.loginOf(engineModel.parseUserSpecifiedModel(model))
+}
+
+door function waitsForSignInSince(chat: string): int | null {
+  const lead = sent.get(chat.split(MATE)[0])
+  const id = chat.slice(chat.indexOf(MATE) + 1)
+  const mate = lead == null || lead.chat == chat ? null : (lead.facts?.work ?? []).find(row => row.kind == "agent" && row.id == id)
+  return mate?.pause?.why == crewmatePause.SIGN_IN_ENDED && mate?.pause?.retried != true ? mate?.endTime ?? 0 : null
+}
+
+door function watched(chat: string): Place | null {
+  const lead = sent.get(chat.split(MATE)[0])
+  const id = chat.slice(chat.indexOf(MATE) + 1)
+  if (lead == null || lead.chat == chat) {
+    return lead?.place
+  }
+  const mate = (lead.facts?.work ?? []).find(row => row.kind == "agent" && row.id == id)
+  return mate == null ? null : { ...lead.place, transcript: crewmateTranscriptReader.crewmateTranscriptFileIn(lead.place.transcript, mate.seatName ?? mate.name), daemonDir: "" }
+}
+
+door function holds(chat: string, ticket: int): bool {
+  jobs.heeds(ticket)
+  return sent.has(chat)
+}
+
+door function noticeTitle(chat: string): string {
+  return sent.get(chat)?.title ?? ""
 }
 
 door function noticePath(chat: string): string {
@@ -87,16 +203,104 @@ door function workspaceOf(folder: string): { profile: int, workspace: string } |
   return null
 }
 
+function dueBy(stands: clock.Mark | null, last: clock.Mark | null, now: clock.Mark, after: int, apart: int): clock.Mark {
+  const at = last != null && last + apart > now + after ? last + apart : now + after
+  if (stands != null && stands <= at) {
+    return stands
+  }
+  doorClock.within(at - now)
+  return at
+}
+
+function shortly(stands: clock.Mark | null, last: clock.Mark | null, now: clock.Mark): clock.Mark {
+  return dueBy(stands, last, now, LOOKS_AFTER_MS, LOOKS_APART_MS)
+}
+
+function atOnce(stands: clock.Mark | null, last: clock.Mark | null, now: clock.Mark): clock.Mark {
+  return dueBy(stands, last, now, 0, LOOKS_APART_AT_ONCE_MS)
+}
+
 door function chatChanged() {
-  if (attendedNow && soon == null) {
-    soon = clock.mark() + LOOKS_AFTER_MS
+  if (attendedNow) {
+    soon = shortly(soon, lastLook, clock.mark())
+  }
+}
+
+function sameStanding(one: seatProjections.SessionFactsV1 | null, other: seatProjections.SessionFactsV1): bool {
+  if (one == null) {
+    return false
+  }
+  const was = one.work ?? []
+  const now = other.work ?? []
+  if (one.busy != other.busy || one.permissionMode != other.permissionMode || one.model.effective != other.model.effective || one.pendingModel != other.pendingModel || was.length != now.length) {
+    return false
+  }
+  for (let i = 0; i < now.length; i += 1) {
+    if (was[i].id != now[i].id || was[i].status != now[i].status) return false
+  }
+  return true
+}
+
+door function looked(ids: string[]): phoneReadings.Looked[] {
+  let out: phoneReadings.Looked[] = []
+  for (const id of ids) {
+    const chat = sent.get(id.split(MATE)[0])
+    if (chat == null) {
+      continue
+    }
+    const runs = runsOf(chat)
+    let models = [runs.model]
+    if (runs.next != null) models.push(wirecore.text(runs.next, "model"))
+    for (const row of chat.facts?.work ?? []) {
+      if (row.kind != "agent" || row.status != "running" || row.model == null) {
+        continue
+      }
+      models.push(row.model)
+    }
+    for (const model of models) {
+      const family = modelTransition.providerFamilyOfSetting(model)
+      if (!out.some(one => one.chat == chat.chat && one.family == family)) out.push({ profile: chatWatch.chatNameOf(chat.chat)?.profile ?? 0, own: chat.own, daemonDir: chat.place.daemonDir, chat: chat.chat, family, model })
+    }
+  }
+  return out
+}
+
+door function numbersMoved() {
+  if (attendedNow) {
+    soon = atOnce(soon, lastLook, clock.mark())
+  }
+}
+
+door function factsHeard(session: string, facts: seatProjections.SessionFactsV1, numbers: bool) {
+  const listed = sent.values().find(one => one.own && one.session == session)
+  if (!attendedNow || (!numbers && sameStanding(listed?.facts ?? null, facts))) {
+    return
+  }
+  soon = listed == null || listed.facts?.busy == facts.busy ? shortly(soon, lastLook, clock.mark()) : atOnce(soon, lastLook, clock.mark())
+}
+
+door function chatBegun(session: string, words: string) {
+  const opening = words.startsWith("/") ? null : olderChats.briefOf(words, TITLE_CHARS)
+  if (opening != null) openings.set(session, opening)
+  if (running) {
+    soon = atOnce(soon, lastLook, clock.mark())
+  }
+}
+
+door function openingOf(session: string): string | null {
+  return openings.get(session)
+}
+
+door function asksMoved() {
+  if (running) {
+    soon = atOnce(soon, lastLook, clock.mark())
   }
 }
 
 door function mutesChanged() {
   mutes = true
   if (running) {
-    soon = clock.mark() + LOOKS_AFTER_MS
+    soon = atOnce(soon, lastLook, clock.mark())
   }
 }
 
@@ -110,68 +314,102 @@ door function attended(phones: int) {
   }
   if (!attendedNow) {
     attendedNow = true
-    soon = clock.mark() + LOOKS_AFTER_MS
+    soon = atOnce(soon, lastLook, clock.mark())
   }
 }
 
-door function due(): bool {
+door function isAttended(): bool {
+  return attendedNow
+}
+
+door function heardLists(epoch: int) {
+  if (epoch == listsSeen) {
+    return
+  }
+  listsSeen = epoch
+  if (running) {
+    soon = shortly(soon, lastLook, clock.mark())
+  }
+}
+
+door function turnEnded() {
+  if (running) {
+    soon = atOnce(soon, lastLook, clock.mark())
+  }
+}
+
+door function due(wanted: bool): bool {
   if (!running) {
     return false
   }
   const now = clock.mark()
-  const asked = soon
-  if (asked != null && now >= asked) {
-    soon = null
-    lastLook = now
-    return true
-  }
   const last = lastLook
-  if ((attendedNow || asksUnwatched) && (last == null || now - last >= LOOKS_ANYWAY_EVERY_MS)) {
-    lastLook = now
-    return true
+  const every = attendedNow && atWork ? LOOKS_AT_WORK_EVERY_MS : LOOKS_ANYWAY_EVERY_MS
+  const anyway = attendedNow || unfollowed || wanted ? last == null ? now : last + every : null
+  const asked = soon
+  const next = asked == null || (anyway != null && anyway < asked) ? anyway : asked
+  if (next == null) {
+    return false
   }
-  return false
+  if (next > now) {
+    doorClock.within(next - now)
+    return false
+  }
+  soon = null
+  return true
 }
 
-door function keepWatches(family: Profile[]) uses files, shell, clock, random, screen {
-  let gone: string[] = []
-  for (const [dir, watch] of asksWatched) {
-    if (!family.some(profile => profile.daemonDir == dir)) {
-      files.unwatch(watch)
-      gone.push(dir)
-    }
-  }
-  for (const dir of gone) {
-    asksWatched.delete(dir)
-  }
-  asksUnwatched = false
+door function lookEnded() {
+  lastLook = clock.mark()
+}
+
+door function keepFollowing(family: Profile[]) uses files, shell, clock, random, screen {
+  let next: string[] = []
+  unfollowed = false
   for (const profile of family) {
-    if (!asksWatched.has(profile.daemonDir)) {
-      const watch = asksWatchOf(profile)
-      if (watch == null) {
-        asksUnwatched = true
-      } else {
-        asksWatched.set(profile.daemonDir, watch)
-      }
+    if (profile.own) continue
+    const folder = seatProjections.sessionAsksDir(profile.daemonDir)
+    if (followed.includes(folder)) {
+      next.push(folder)
+    } else if (folders.exists(folder)) {
+      next.push(folder)
+      jobs.kept(spawn following(folder))
+    } else {
+      unfollowed = true
     }
   }
+  followed = next
 }
 
-door function heardAsks() uses files {
-  let lost: string[] = []
-  for (const [dir, watch] of asksWatched) {
+door function follows(folder: string, ticket: int): bool {
+  jobs.heeds(ticket)
+  return followed.includes(folder)
+}
+
+door function lost(folder: string) {
+  followed = followed.filter(one => one != folder)
+  unfollowed = true
+}
+
+function following(folder: string): int uses files, shell, clock, random, screen {
+  const watch = files.watch(folder, false) catch {
+    debugLog.logForDebugging(`[phone-door] ${folder} could not be watched, so a new ask there is seen only at the next look`, "warn")
+    lost(folder)
+    return 0
+  }
+  while (true) {
+    const ticket = jobs.signal()
+    files.wakes(ticket, watch)
+    if (!follows(folder, ticket)) break
     const heard = files.changes(watch, 0) catch {
-      lost.push(dir)
-      continue
+      lost(folder)
+      break
     }
-    if (heard.length > 0 && running && soon == null) {
-      soon = clock.mark() + LOOKS_AFTER_MS
-    }
+    if (heard.length > 0) asksMoved()
+    clock.wait(ticket, clock.NO_DEADLINE)
   }
-  for (const dir of lost) {
-    asksWatched.delete(dir)
-    asksUnwatched = true
-  }
+  files.unwatch(watch)
+  return 0
 }
 
 door function sentNow(): Map<string, Listed> {
@@ -186,15 +424,55 @@ door function reserved(through: int) {
   revsThrough = max(revsThrough, through)
 }
 
-door function commit(built: string, next: Map<string, Listed>, now: int): Committed {
+function works(chat: Listed): bool {
+  return chat.facts?.busy == true && chat.record.parkedAt == null && chat.record.stoppedAt == null
+}
+
+door function worksOrWaits(): bool {
+  return sent.values().some(chat => works(chat) || chat.asks.length > 0)
+}
+
+function endOf(chat: Listed, now: int): Ended | null {
+  const last = chatWatch.finished(chat.chat)
+  if (last == null || last.id == "") {
+    return null
+  }
+  if (last.begun.includes(last.id)) {
+    return { at: last.at, his: last.says }
+  }
+  const running = (chat.facts?.work ?? []).filter(row => row.kind == "agent" && row.status == "running").flatMap(row => chatWatch.turnsOfCall(chat.chat, row.toolUseId ?? ""))
+  return { at: last.at, his: now - last.at < END_IS_FRESH_MS && last.begun.some(turn => !running.includes(turn)) }
+}
+
+function tells(known: int, owes: Owed | null, ended: Ended | null, settled: bool, resting: bool, now: int): "now" | "later" | "no" {
+  if (ended == null) {
+    return settled ? "now" : "no"
+  }
+  const soon = now - ended.at < SOON_MS
+  const waited = owes != null && (now - owes.at < SOON_MS ? soon : resting && owes.end == ended.at)
+  if (ended.at > known && (ended.his || settled && soon || waited)) {
+    return "now"
+  }
+  return settled ? "later" : "no"
+}
+
+door function commit(built: json.Value, muted: Map<string, string[]>, next: Map<string, Listed>, ends: Map<string, Ended | null>, now: int): Committed {
   const before = sent
-  const changed = built != body || !primed || mutes
+  atWork = [...next.values()].some(works)
+  const changed = built != held || !primed || mutes
   const nextRev = max(now, rev + 1)
-  let out: Committed = { changed: false, frame: null, left: [], asks: [], fresh: [], finished: [] }
+  let out: Committed = { changed: false, left: [], asks: [], fresh: [], finished: [] }
   if (changed && nextRev <= revsThrough) {
     mutes = false
-    body = built
+    held = built
     rev = nextRev
+    for (const phone of seen.keys()) {
+      let own = seen.get(phone) ?? { directory: null, stamps: wireChanges.fresh(rev) }
+      const directory = mutedIn(built, muted.get(phone) ?? [])
+      if (own.directory != directory) wireChanges.restamp(own.stamps, own.directory, directory, rev)
+      own.directory = directory
+      seen.set(phone, own)
+    }
     sent = next
     out.changed = true
     for (const id of before.keys()) {
@@ -205,8 +483,15 @@ door function commit(built: string, next: Map<string, Listed>, now: int): Commit
   }
   for (const [id, chat] of next) {
     const prior = before.get(id) ?? null
-    const settled = chat.record.lastTurnSettledAt ?? 0
-    if (primed && prior != null && settled > (prior.record.lastTurnSettledAt ?? 0)) {
+    const settled = primed && prior != null && (chat.record.lastTurnSettledAt ?? 0) > (prior.record.lastTurnSettledAt ?? 0)
+    const ended = ends.get(id) ?? null
+    const known = told.get(id)
+    if (known == null) told.set(id, primed ? now - NEW_CHAT_MS : now)
+    const says = known == null ? "no" : tells(known, owed.get(id), ended, settled, !works(chat), now)
+    if (says == "later") owed.set(id, { at: now, end: ended?.at ?? 0 })
+    if (says == "now") {
+      told.set(id, ended?.at ?? now)
+      owed.delete(id)
       out.finished.push(id)
     }
     if (prior?.asksKey != chat.asksKey) {
@@ -224,22 +509,22 @@ door function commit(built: string, next: Map<string, Listed>, now: int): Commit
 }
 
 function folderIdOf(profile: int, workspace: string): string {
-  return `${profile}.${numerals.hex(shash256.digest(workspace.bytes())).slice(0, 12)}`
+  return `${profile}.${numerals.hex(shash256.digestText(workspace)).slice(0, 12)}`
 }
 
 function folderNameOf(workspace: string): string uses files {
-  const name = paths.basename(gitRoot.style(), workspace)
-  return name == PROJECT_CONFIG_FOLDER ? paths.basename(gitRoot.style(), paths.dirname(gitRoot.style(), workspace)) : name
+  const name = paths.basename(filesPath.style(), workspace)
+  return name == PROJECT_CONFIG_FOLDER ? paths.basename(filesPath.style(), paths.dirname(filesPath.style(), workspace)) : name
 }
 
 function clipped(text: string): string {
-  return text.length > SUMMARY_CHARS ? `${text.slice(0, SUMMARY_CHARS)}\u{2026}` : text
+  return utf8.clip(text, SUMMARY_CHARS)
 }
 
 function served(): Profile[] uses files, shell {
   let served: Profile[] = []
   for (const member of profiles.familyHomes()) {
-    if (!member.offTheList) served.push({ id: member.id, name: member.name, home: member.home, own: member.own, daemonDir: record.joined(member.home, "daemon") })
+    if (!member.offTheList) served.push({ id: member.id, name: member.name, home: member.home, own: member.own, daemonDir: filesPath.join(member.home, "daemon") })
   }
   return served
 }
@@ -252,6 +537,23 @@ function workersOf(profile: Profile): Map<string, concourseRecord.ConcourseWorke
   if (profile.own) return concourseStore.readSessionWorkers()
   const snapshot = concourseStore.readSessionWorkersSnapshotIn(profile.daemonDir)
   return snapshot.state == "known" ? snapshot.workers : new Map()
+}
+
+function olderOf(profile: Profile): concourseRecord.ConcourseWorkerRecordV1[] uses files {
+  const stamp = olderRecords.stamp(profile.daemonDir)
+  const held = heldOlder(profile.daemonDir)
+  if (held != null && held.stamp == stamp) {
+    return held.records
+  }
+  const records = stamp == "" ? [] : olderRecords.all(profile.daemonDir)
+  holdOlder(profile.daemonDir, { stamp, records })
+  return records
+}
+
+function withOlder(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>, profile: Profile): concourseRecord.ConcourseWorkerRecordV1[] uses files {
+  const records = workers.values()
+  const standing = new Set(records.filter(rec => rec.endedAt == null).map(rec => rec.sessionId))
+  return [...records, ...olderOf(profile).filter(rec => !standing.has(rec.sessionId))]
 }
 
 function deityOf(face: string | null): string | null {
@@ -271,8 +573,8 @@ function leastUsed(taken: string[]): string {
   return least
 }
 
-function listedOf(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>): concourseRecord.ConcourseWorkerRecordV1[] {
-  let out = workers.values().filter(rec => rec.endedAt == null && !(rec.parkedAt != null && rec.parkReason == concourseRecord.ARCHIVE_REASON))
+function listedOf(records: concourseRecord.ConcourseWorkerRecordV1[]): concourseRecord.ConcourseWorkerRecordV1[] {
+  let out = records.filter(rec => rec.endedAt == null && !(rec.parkedAt != null && rec.parkReason == concourseRecord.ARCHIVE_REASON))
   out.sort((one, other) => one.spawnedAt != other.spawnedAt ? one.spawnedAt - other.spawnedAt : one.sessionId < other.sessionId ? -1 : one.sessionId > other.sessionId ? 1 : 0)
   return out
 }
@@ -301,7 +603,7 @@ function faced(listed: concourseRecord.ConcourseWorkerRecordV1[]): [concourseRec
 }
 
 function facedRecords(profile: Profile, previous: json.Value): [concourseRecord.ConcourseWorkerRecordV1, string][] uses files, shell, clock, screen {
-  let listed = listedOf(workersOf(profile))
+  let listed = listedOf(withOlder(workersOf(profile), profile))
   if (!profile.own) {
     for (let i = 0; i < listed.length; i += 1) {
       const rec = listed[i]
@@ -321,43 +623,53 @@ function facedRecords(profile: Profile, previous: json.Value): [concourseRecord.
   try {
     const kept = concourseStore.updateConcourseWorkers(workers => {
       let next = workers
-      for (const [rec, face] of faced(listedOf(workers))) {
-        next.set(rec.runnerId, { ...rec, phoneFace: face })
+      let older: concourseRecord.ConcourseWorkerRecordV1[] = []
+      for (const [rec, face] of faced(listedOf(withOlder(workers, profile)))) {
+        if (workers.get(rec.runnerId)?.sessionId == rec.sessionId) {
+          next.set(rec.runnerId, { ...rec, phoneFace: face })
+        } else if (rec.phoneFace != face) {
+          older.push({ ...rec, phoneFace: face })
+        }
       }
+      olderRecords.keep(profile.daemonDir, older)
       return next
     })
-    return faced(listedOf(kept))
+    return faced(listedOf(withOlder(kept, profile)))
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     return seen
   }
 }
 
-function asksWatchOf(profile: Profile): int | null uses files, shell, clock, random, screen {
-  const folder = seatProjections.sessionAsksDir(profile.daemonDir)
-  if (profile.own ? !daemonHome.ensureDirInDaemonHome("the phone’s door", folder) : !folders.exists(folder)) {
-    return null
-  }
-  return files.watch(folder, false) catch {
-    debugLog.logForDebugging(`[phone-door] ${folder} could not be watched, so a new ask there is seen only at the next look`, "warn")
-    return null
-  }
-}
-
-function asksKeyOf(sessionId: string, daemonDir: string): string uses files, shell {
-  const found = chatLog.statOf(seatProjections.sessionAsksPath(sessionId, daemonDir))
+function keyOf(path: string): string uses files {
+  const found = chatLog.statOf(path)
   return found == null ? "absent" : `${found.mtime}:${found.size}:${found.ino}`
 }
 
+function titleKeyOf(rec: concourseRecord.ConcourseWorkerRecordV1, store: string, transcript: string): string uses files {
+  return `${keyOf(transcript)} ${keyOf(missionCard.missionCardPath(rec.sessionId, store))} ${openingOf(rec.sessionId) == null ? "" : "begun"} ${rec.title ?? ""}`
+}
+
 function listedChats(profile: Profile, previous: json.Value): Listed[] uses files, shell, clock, screen {
+  const before = sentNow()
+  let stores: Map<string, string> = new Map()
   let chats: Listed[] = []
   for (const [rec, face] of facedRecords(profile, previous)) {
     const chat = `${profile.id}.${rec.sessionId}`
-    const asksRead = seatProjections.readSessionAsks(rec.sessionId, profile.daemonDir)
+    const was = before.get(chat)
+    const asksKey = keyOf(seatProjections.sessionAsksPath(rec.sessionId, profile.daemonDir))
+    const asksRead = was != null && was.asksKey == asksKey ? was.asksRead : seatProjections.readSessionAsks(rec.sessionId, profile.daemonDir)
     let asks: chatLog.LiveAsk[] = []
     for (const ask of asksRead?.asks ?? []) {
-      asks.push(chatLog.liveAskOf(chat, ask))
+      asks.push(chatLog.liveAskOf(chat, { ...ask, cwd: ask.cwd ?? rec.workspaceId }))
     }
-    chats.push({ chat, session: rec.sessionId, record: rec, face, facts: seatProjections.readSessionFacts(rec.sessionId, profile.daemonDir), asksRead, asksKey: asksKeyOf(rec.sessionId, profile.daemonDir), asks, place: { transcript: workerTranscript.workerTranscriptPathIn(profile.home, rec.sessionId, rec.workspaceId), workspace: rec.workspaceId, daemonDir: profile.daemonDir } })
+    const factsKey = `${keyOf(seatProjections.sessionFactsPath(rec.sessionId, profile.daemonDir))} ${keyOf(seatProjections.sessionLivePath(rec.sessionId, profile.daemonDir))}`
+    const facts = was != null && was.factsKey == factsKey ? was.facts : seatProjections.readSessionFacts(rec.sessionId, profile.daemonDir)
+    const store = stores.get(rec.workspaceId) ?? sessionStoragePortable.projectDirIn(profile.home, rec.workspaceId)
+    stores.set(rec.workspaceId, store)
+    const transcript = paths.join(filesPath.style(), store, `${rec.sessionId}.jsonl`)
+    const titleKey = titleKeyOf(rec, store, transcript)
+    const title = was != null && was.titleKey == titleKey ? was.title : titleFrom(rec, transcript)
+    chats.push({ chat, session: rec.sessionId, record: rec, face, facts, factsKey, asksRead, asksKey, asks, title, titleKey, place: { transcript, workspace: rec.workspaceId, runsIn: rec.worktreePath ?? rec.workspaceId, daemonDir: profile.daemonDir }, own: profile.own })
   }
   return chats
 }
@@ -375,17 +687,52 @@ function waitingOf(ask: chatLog.LiveAsk): json.Value {
   return { kind: "map", map: { kind: jsonvalue.text("question"), summary: jsonvalue.text(clipped(question != null && question.kind == "string" ? question.string : "Has a question")) } }
 }
 
-function activityOf(chat: Listed): json.Value {
+function waitUntil(at: int): json.Value {
+  return jsonvalue.map({ kind: jsonvalue.text("time"), until: jsonvalue.text(dates.iso(at)) })
+}
+
+function waitFor(kind: "sign_in" | "provider"): json.Value {
+  return jsonvalue.map({ kind: jsonvalue.text(kind) })
+}
+
+function waitsOf(rec: concourseRecord.ConcourseWorkerRecordV1): json.Value {
+  const waits = rec.activity?.waits
+  const at = rec.promisedAt ?? waits?.at
+  if (at != null) {
+    return waitUntil(at)
+  }
+  return rec.promisedOnAccount == true || waits?.account == true ? waitFor("sign_in") : waits == null ? null : waitFor("provider")
+}
+
+function pauseWait(pause: crewmatePause.Pause | null): json.Value {
+  if (pause == null || pause.retried == true) {
+    return null
+  }
+  if (pause.why == crewmatePause.SIGN_IN_ENDED) {
+    return waitFor("sign_in")
+  }
+  const at = pause.resumesAtMs
+  return at != null ? waitUntil(at) : crewmatePause.probed(pause) ? waitFor("provider") : null
+}
+
+function turnOf(ended: chatKnown.Ending | null): json.Value {
+  return ended == null ? null : jsonvalue.map({ status: jsonvalue.text(ended.status), error: ended.error == null ? null : jsonvalue.text(ended.error) })
+}
+
+function activityOf(chat: Listed, log: chatLog.Facts | null): json.Value {
   const rec = chat.record
   const facts = chat.facts
   if (chat.asks.length > 0) {
     const ask = chat.asks[0]
-    return { kind: "map", map: { state: jsonvalue.text("needs_you"), since: jsonvalue.text(ask.since), waiting: waitingOf(ask), ask: jsonvalue.text(ask.id), expires: ask.expires == null ? null : jsonvalue.text(ask.expires ?? ""), request: ask.request } }
+    return { kind: "map", map: { state: jsonvalue.text("needs_you"), since: jsonvalue.text(ask.since), waiting: waitingOf(ask), ask: jsonvalue.text(ask.id), expires: ask.expires == null ? null : jsonvalue.text(ask.expires), request: ask.request } }
   }
-  if (facts != null && facts.busy && rec.parkedAt == null && rec.stoppedAt == null) {
-    return { kind: "map", map: { state: jsonvalue.text("working"), since: jsonvalue.text(dates.iso(facts.turnStartedAt ?? facts.turnOpenedAt ?? facts.atMs)), doing: jsonvalue.text(rec.activity?.description ?? "working") } }
+  if (facts != null && works(chat)) {
+    return { kind: "map", map: { state: jsonvalue.text("working"), since: jsonvalue.text(dates.iso(facts.turnStartedAt ?? facts.turnOpenedAt ?? facts.atMs)), doing: jsonvalue.text(log?.doing ?? rec.activity?.description ?? "working") } }
   }
-  return { kind: "map", map: { state: jsonvalue.text("idle"), since: jsonvalue.text(dates.iso(rec.lastTurnSettledAt ?? rec.parkedAt ?? rec.stoppedAt ?? rec.lastLiveAt)), turn: null } }
+  let idle: Map<string, json.Value> = { state: jsonvalue.text("idle"), since: jsonvalue.text(dates.iso(rec.lastTurnSettledAt ?? rec.parkedAt ?? rec.stoppedAt ?? rec.lastLiveAt)), turn: turnOf(log?.ended ?? null) }
+  const waits = waitsOf(rec)
+  if (waits != null) idle.set("waits", waits)
+  return jsonvalue.map(idle)
 }
 
 function chatTitleOf(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files, shell {
@@ -393,14 +740,15 @@ function chatTitleOf(rec: concourseRecord.ConcourseWorkerRecordV1): string uses 
 }
 
 function titleFrom(rec: concourseRecord.ConcourseWorkerRecordV1, transcript: string): string uses files, shell {
-  return sessionNaming.sessionTitleOf(rec.title ?? null, rec.workspaceId, olderChats.transcriptBriefLabel(transcript, TITLE_CHARS, false))
+  const title = sessionNaming.sessionTitleOf(rec.title ?? null, rec.workspaceId, olderChats.transcriptBriefLabel(transcript, TITLE_CHARS, false) ?? openingOf(rec.sessionId))
+  return title == sessionNaming.newSessionTitle(rec.workspaceId) ? title.replaceAll(itemGap.GAP, ", ") : title
 }
 
 function apiAmounts(rows: crewBilling.Source[]): json.Value {
   let amounts: json.Value[] = []
   for (const row of rows) {
     if (!row.sentOn.startsWith("key:") || row.provider == "" || row.unpricedTurns > 0 || row.costUSD < 0.0) continue
-    amounts.push({ kind: "map", map: { provider: jsonvalue.text(row.provider), usd: sessionCost.amount(row.costUSD) } })
+    amounts.push({ kind: "map", map: { provider: jsonvalue.text(routeLaw.providerDisplayName(row.provider)), usd: sessionCost.amount(row.costUSD) } })
   }
   return { kind: "list", list: amounts }
 }
@@ -417,33 +765,56 @@ function leadSpend(facts: seatProjections.SessionFactsV1 | null): crewBilling.So
   return sources
 }
 
-function agentEffort(mut out: Map<string, json.Value>, model: string, rec: concourseRecord.ConcourseWorkerRecordV1) uses files, shell {
+function effortsOf(model: string, effort: string): Efforts {
   const target = callModelRouter.declaredRouteOf(model)
-  if (target == null) return
-  const levels = modelEffort.selectableEffortLevels(target)
-  if (levels.length == 0) return
-  const current = modelEffort.getDisplayedEffortLevel(target, rec.pendingEffort ?? rec.effort ?? "")
-  out.set("effort", jsonvalue.text(current))
-  out.set("efforts", { kind: "list", list: levels.map(level => jsonvalue.text(level)) })
+  const levels = target == null ? [] : modelEffort.selectableEffortLevels(target)
+  return { levels, current: target == null || levels.length == 0 ? "" : modelEffort.getDisplayedEffortLevel(target, effort) }
 }
 
-function crewOf(facts: seatProjections.SessionFactsV1 | null, offered: logins.Offered): json.Value[] uses files, shell, secrets {
+function rowOf(offered: logins.Offered, family: string, account: string | null): json.Value {
+  const rows = offered.logins.filter(each => wirecore.text(each, "id") == family)
+  return rows.find(each => account != null && wirecore.text(each, "account_id") == account) ?? rows.at(0)
+}
+
+function doingOf(row: connectorTypes.WorkRowV1, now: int): string {
+  const pause = row.pause
+  if (pause != null) {
+    const words = crewmatePause.noAnswer(pause) ? pause.why : awaySignIn.plain(pause.words)
+    return `paused: ${words.endsWith(".") ? words.slice(0, words.length - 1) : words}, ${crewmatePause.pauseResumeWords(pause, now)}`.replaceAll(" \u{2014} ", ", ")
+  }
+  const doing = row.activity ?? row.description ?? ""
+  const wait = row.phase
+  if (doing != crew.THINKING || wait == null) {
+    return doing
+  }
+  switch (wait.phase) {
+    case "reasoning":
+      return doing
+    case "streaming":
+      return "writing"
+    case "retry":
+      return `retrying${wait.attempt == null ? "" : `, attempt ${recoveryBudget.counted(wait.attempt, wait.of ?? null)}`}: ${wait.reason ?? "a provider fault"}`
+  }
+  return "waiting for the model"
+}
+
+function crewOf(facts: seatProjections.SessionFactsV1 | null, offered: logins.Offered, now: int): json.Value[] uses files, shell, secrets {
   let crew: json.Value[] = []
   for (const row of facts?.work ?? []) {
     if (row.kind != "agent") continue
-    const status = row.status == "running" ? "running" : row.status == "completed" ? "completed" : row.status == "failed" ? "failed" : "stopped"
+    const status = row.status == "running" ? "running" : row.status == "completed" ? "completed" : row.status == "failed" && row.pause == null ? "failed" : "stopped"
     const model = row.model ?? null
     const sentOn = row.sentOn ?? null
-    const family = sentOn == null || model == null ? null : routeLaw.declaredRouteOf(model)
-    const account = family == null || sentOn == null ? null : accounts.accountSentOn(offered.accounts, family, sentOn, row.startTime ?? null)
-    const served = account == null ? null : offered.logins.find(each => wirecore.text(each, "id") == family && wirecore.text(each, "account_id") == account)
-    const binding = served == null || model == null ? null : phoneUsage.bindingOf(served, model)
+    const family = model == null ? null : routeLaw.declaredRouteOf(model)
+    const login = family == null ? null : rowOf(offered, family, sentOn == null ? null : accounts.accountSentOn(offered.accounts, family, sentOn, row.startTime))
+    const account = wirecore.text(login, "account_id")
+    const binding = login == null || model == null ? null : phoneUsage.bindingOf(login, model, now)
     let m: Map<string, json.Value> = new Map()
     m.set("id", jsonvalue.text(row.id))
-    m.set("name", jsonvalue.text(row.name))
-    m.set("model", jsonvalue.text(model ?? ""))
+    m.set("name", jsonvalue.text(row.seatName ?? row.name))
+    m.set("model", jsonvalue.text(family == null ? model ?? "" : offeredModels.rowIn(offered.logins, family, model ?? "")))
     if (family != null) m.set("login", jsonvalue.text(family))
-    if (account != null) m.set("account_id", jsonvalue.text(account))
+    if (account != "") m.set("account_id", jsonvalue.text(account))
     if (binding != null) m.set("binding", jsonvalue.text(binding))
     const contextTokens = row.contextTokens ?? -1
     const contextWindow = row.contextWindow ?? -1
@@ -457,7 +828,9 @@ function crewOf(facts: seatProjections.SessionFactsV1 | null, offered: logins.Of
     const tokens = row.totalTokens ?? -1
     if (tokens >= 0) m.set("tokens", jsonvalue.number(tokens))
     m.set("status", jsonvalue.text(status))
-    m.set("doing", jsonvalue.text(row.activity ?? row.description ?? ""))
+    m.set("doing", jsonvalue.text(doingOf(row, now)))
+    const waits = pauseWait(row.pause)
+    if (waits != null) m.set("waits", waits)
     crew.push({ kind: "map", map: m })
   }
   return crew
@@ -470,53 +843,77 @@ function runsOf(chat: Listed): { model: string, login: string, next: json.Value 
   return { model, login: modelTransition.providerFamilyOfSetting(model), next }
 }
 
-function chatOf(chat: Listed, offered: logins.Offered): json.Value uses files, shell, secrets {
+function servicesOf(chats: Listed[]): Map<string, serviceContracts.ServiceRecord[]> uses files, shell, clock {
+  let out: Map<string, serviceContracts.ServiceRecord[]> = new Map()
+  for (const chat of chats) {
+    if (!chat.own || out.has(chat.place.runsIn)) {
+      continue
+    }
+    out.set(chat.place.runsIn, serviceRows.read(chat.place.runsIn))
+  }
+  return out
+}
+
+function chatOf(chat: Listed, offered: logins.Offered, services: serviceContracts.ServiceRecord[], mut efforts: Map<string, Efforts>, now: int): json.Value uses files, shell, secrets {
   const facts = chat.facts
   const runs = runsOf(chat)
-  const account = accounts.accountThatSent(offered.accounts, facts?.usage.modelSpend ?? [], runs.login)
-  const served = account == null ? null : offered.logins.find(each => wirecore.text(each, "id") == runs.login && wirecore.text(each, "account_id") == account)
-  const binding = served == null ? null : phoneUsage.bindingOf(served, runs.model)
+  const sender = accounts.accountThatSent(offered.accounts, facts?.usage.modelSpend ?? [], runs.login)
+  const login = rowOf(offered, runs.login, sender)
+  const account = wirecore.text(login, "account_id")
+  const binding = login == null ? null : phoneUsage.bindingOf(login, runs.model, now)
   const context = facts?.usage.context ?? null
   const used = context?.usedTokens ?? null
   const log = chatWatch.facts(chat.chat)
   let m: Map<string, json.Value> = new Map()
   m.set("id", jsonvalue.text(chat.chat))
-  m.set("title", jsonvalue.text(titleFrom(chat.record, chat.place.transcript)))
+  m.set("title", jsonvalue.text(chat.title))
   m.set("face", jsonvalue.text(chat.face))
   const recorded = chat.record.permissionMode
   const stated = facts?.permissionMode ?? null
   const mode: string = stated != null ? stated : recorded != null ? recorded : "default"
   m.set("mode", jsonvalue.text(mode))
-  m.set("model", jsonvalue.text(runs.model))
+  beside.put(m, chat.record, facts, services.filter(service => service.ownerSessionId == chat.session).map(service => serviceRows.rowOf(service)), chat.own)
+  m.set("model", jsonvalue.text(offeredModels.rowIn(offered.logins, runs.login, runs.model)))
   m.set("login", jsonvalue.text(runs.login))
-  if (account != null) m.set("account_id", jsonvalue.text(account))
+  if (account != "") m.set("account_id", jsonvalue.text(account))
   if (binding != null) m.set("binding", jsonvalue.text(binding))
-  m.set("next", runs.next)
+  const next = runs.next
+  m.set("next", next == null ? null : { kind: "map", map: { model: jsonvalue.text(offeredModels.rowIn(offered.logins, wirecore.text(next, "login"), wirecore.text(next, "model"))), login: jsonvalue.text(wirecore.text(next, "login")) } })
   m.set("context", context == null || used == null ? null : { kind: "map", map: { used: jsonvalue.number(max(0, used)), window: jsonvalue.number(max(0, context?.window ?? 0)) } })
-  agentEffort(m, runs.model, chat.record)
+  const model = next == null ? runs.model : wirecore.text(next, "model")
+  const effort = chat.record.pendingEffort ?? chat.record.effort ?? modelEffort.BIRTH_EFFORT
+  const has = efforts.get(`${effort} ${model}`) ?? effortsOf(model, effort)
+  efforts.set(`${effort} ${model}`, has)
+  if (has.levels.length > 0) {
+    m.set("effort", jsonvalue.text(has.current))
+    m.set("efforts", { kind: "list", list: has.levels.map(level => jsonvalue.text(level)) })
+  }
   const spend = leadSpend(facts)
   m.set("api_spend", apiAmounts(spend))
-  const single = spend.length == 1 && spend[0].unpricedTurns == 0 && spend[0].provider == runs.login && served != null && wirecore.text(served, "billing") == "metered"
+  const single = spend.length == 1 && spend[0].unpricedTurns == 0 && spend[0].provider == runs.login && sender != null && sender == account && wirecore.text(login, "billing") == "metered"
   m.set("spent_usd", single ? sessionCost.amount(spend[0].costUSD) : null)
   if (single) m.set("main_spent_usd", sessionCost.amount(spend[0].costUSD))
-  m.set("activity", activityOf(chat))
-  m.set("last", log?.last ?? null)
+  const activity = activityOf(chat, log)
+  m.set("activity", activity)
+  m.set("last", chatShown.lastLine(log?.last ?? null, !["working", "needs_you"].includes(wirecore.text(activity, "state"))))
   m.set("head", jsonvalue.number(log?.head ?? 0))
   m.set("unread", jsonvalue.number(log?.unread ?? 0))
-  m.set("crew", { kind: "list", list: crewOf(facts, offered) })
+  m.set("crew", { kind: "list", list: crewOf(facts, offered, now) })
   return { kind: "map", map: m }
 }
 
-function directoryOf(profile: Profile, chats: Listed[], now: int): json.Value uses files, screen, shell, clock, random, secrets {
+function directoryOf(profile: Profile, homes: string[], chats: Listed[], now: int): json.Value uses files, screen, shell, network, clock, random, secrets {
   let runs: logins.Runs[] = []
   for (const chat of chats) {
     const run = runsOf(chat)
     runs.push({ model: run.model, login: run.login, next: run.next })
   }
-  const offered = logins.offeredFor(profile, runs, now)
+  const offered = logins.offeredFor(profile, runs, isAttended(), now)
+  const services = servicesOf(chats)
+  let efforts: Map<string, Efforts> = new Map()
   let folders: Map<string, json.Value[]> = new Map()
   for (const chat of chats) {
-    folders.set(chat.record.workspaceId, (folders.get(chat.record.workspaceId) ?? []).concat([chatOf(chat, offered)]))
+    folders.set(chat.record.workspaceId, (folders.get(chat.record.workspaceId) ?? []).concat([chatOf(chat, offered, services.get(chat.place.runsIn) ?? [], efforts, now)]))
   }
   let folderRows: json.Value[] = []
   for (const [workspace, held] of folders) {
@@ -527,18 +924,24 @@ function directoryOf(profile: Profile, chats: Listed[], now: int): json.Value us
   p.set("name", jsonvalue.text(profile.name))
   p.set("logins", { kind: "list", list: offered.logins })
   p.set("folders", { kind: "list", list: folderRows })
+  p.set("places", knownPlaces.rows(profile, homes, folders.keys(), isAttended(), now))
+  const schedules = beside.ownSchedules(profile.daemonDir)
+  if (schedules.length > 0) {
+    p.set("schedules", { kind: "list", list: schedules })
+  }
   return { kind: "map", map: p }
 }
 
 function settle(now: int) uses files, shell, screen, network, clock, random, secrets {
   let chats: Listed[] = []
-  let rows: json.Value[] = []
+  let groups: Listed[][] = []
   let placed: Placed[] = []
-  const path = record.joined(record.joined(door.folderOf(), "chat"), "faces.json")
+  const path = filesPath.join(filesPath.join(door.folderOf(), "chat"), "faces.json")
   const previous = profiles.storedJson(path)
   let faces: Map<string, json.Value> = new Map()
   const family = served()
-  keepWatches(family)
+  const homes = family.map(profile => profile.home)
+  keepFollowing(family)
   for (const profile of family) {
     const group = listedChats(profile, previous)
     for (const chat of group) {
@@ -546,12 +949,12 @@ function settle(now: int) uses files, shell, screen, network, clock, random, sec
       placed.push({ profile: profile.id, session: chat.session, transcript: chat.place.transcript, daemonDir: chat.place.daemonDir })
       chats.push(chat)
     }
-    rows.push(directoryOf(profile, group, now))
+    groups.push(group)
   }
   if (faces.size > 0 || previous != null) {
     const text = json.stringify({ kind: "map", map: faces })
     if (text != json.stringify(previous)) {
-      fileStore.publishAtomicSync(path, text, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+      durablePublish.changed(path, _ => text, { mode: 0o600 }) catch (e) {
         debugLog.logForDebugging(`[phone-door] the faces of other profiles’ chats could not be kept in ${path}: ${e.message}`, "warn")
       }
     }
@@ -559,7 +962,8 @@ function settle(now: int) uses files, shell, screen, network, clock, random, sec
   chatWatch.listed(placed)
   let next: Map<string, Listed> = new Map()
   for (const chat of chats) next.set(chat.chat, chat)
-  const built = json.stringify(sound.soundDirectory({ kind: "map", map: { profiles: { kind: "list", list: rows } } }))
+  const rows = family.map((profile, at) => directoryOf(profile, homes, groups[at], now))
+  const built = sound.soundDirectory({ kind: "map", map: { profiles: { kind: "list", list: rows } } })
   const revs = revsNow()
   if (max(now, revs.rev + 1) > revs.through || revs.through - max(now, revs.rev + 1) < record.REVS_RESERVED_AHEAD / 2) {
     const through = record.reserveUnderLock(door.folderOf(), max(now, revs.rev))
@@ -567,9 +971,11 @@ function settle(now: int) uses files, shell, screen, network, clock, random, sec
       reserved(through)
     }
   }
-  const out = commit(built, next, now)
+  let ends: Map<string, Ended | null> = new Map()
+  for (const chat of chats) ends.set(chat.chat, endOf(chat, now))
+  const out = commit(built, notices.muted(), next, ends, now)
   if (out.changed) {
-    machine.tellEveryPhone(frame())
+    machine.tellWhole()
     for (const chat of out.left) {
       chatWatch.left(chat)
     }
@@ -580,19 +986,24 @@ function settle(now: int) uses files, shell, screen, network, clock, random, sec
   for (const id of out.finished) {
     notices.onReply(id)
   }
+  if (out.finished.length > 0) {
+    logins.forget()
+    chatChanged()
+  }
   for (const ask of out.fresh) {
     notices.onAsk(ask)
   }
 }
 
-function look(now: int) uses files, shell, screen, network, clock, random, secrets {
-  settle(now)
-}
-
-function beat(now: int) uses files, shell, screen, network, clock, random, secrets {
-  heardAsks()
-  if (due()) {
-    look(now)
+function beat(now: int, lists: int) uses files, shell, screen, network, clock, random, secrets {
+  heardLists(lists)
+  if (logins.signInsMoved()) {
+    phoneReadings.forget()
+    chatChanged()
+  }
+  if (due(notices.wanted())) {
+    settle(now)
+    lookEnded()
   }
 }
 

@@ -76,7 +76,7 @@ function runInTerminal(mut w: dapClient.World, i: int, m: json.Value) uses files
   }
   const cwd = filesPath.expandPath(cwdGiven != null && cwdGiven.kind == "string" ? cwdGiven : ".", w.sessions[i].cwd)
   const line = command(words, cwd, changes)
-  const check = bashPermissions.bashToolHasPermission({ kind: "map", map: { command: { kind: "string", string: line } } }, permissionDoor.toolPermissionContext(), w.owner == "main" ? "" : w.owner)
+  const check = fsOperations.inOneDecision(() => bashPermissions.bashToolHasPermission({ kind: "map", map: { command: { kind: "string", string: line } } }, permissionDoor.toolPermissionContext(), w.owner == "main" ? "" : w.owner))
   if (check.behavior == "deny") {
     refuse(w, i, m, check.message)
     return
@@ -115,7 +115,7 @@ function pump(mut w: dapClient.World, i: int) uses shell {
         const parts = (term.partial + got.stdout + got.stderr).split("\n")
         term.partial = parts[parts.length - 1]
         if (term.partial.length > dapClient.PARTIAL_OUTPUT_KEEP_BYTES) {
-          term.partial = term.partial.slice(term.partial.length - dapClient.PARTIAL_OUTPUT_KEEP_BYTES)
+          term.partial = term.partial.slice(utf8.start(term.partial, term.partial.length - dapClient.PARTIAL_OUTPUT_KEEP_BYTES))
         }
         for (let n = 0; n < parts.length - 1; n += 1) {
           lines.push(parts[n].trimEnd())
@@ -130,23 +130,21 @@ function pump(mut w: dapClient.World, i: int) uses shell {
         lines.push(term.partial)
       }
       shell.stop(term.child)
-      w.sessions[i].ended += 1
     } else {
       kept.push(term)
     }
   }
   w.sessions[i].terminals = kept
   for (const line of lines) {
-    dapClient.pushOutput(w, i, `[debuggee] ${line.slice(0, dapClient.RING_LINE_MAX_CHARS)}`)
+    dapClient.pushOutput(w, i, `[debuggee] ${utf8.slice(line, 0, dapClient.RING_LINE_MAX_CHARS)}`)
   }
 }
 
 function reap(mut w: dapClient.World, i: int) uses shell {
   for (const t of w.sessions[i].terminals) {
     shell.stop(t.child)
-    w.sessions[i].ended += 1
     if (t.partial != "") {
-      dapClient.pushOutput(w, i, `[debuggee] ${t.partial.slice(0, dapClient.RING_LINE_MAX_CHARS)}`)
+      dapClient.pushOutput(w, i, `[debuggee] ${utf8.slice(t.partial, 0, dapClient.RING_LINE_MAX_CHARS)}`)
     }
   }
   w.sessions[i].terminals = []

@@ -42,6 +42,16 @@ door function open(options: window.Options): window.X11 uses shell fails system.
   return { platform: "linux", handle, server, gc, visual, colormap, depth, composited, display: { x: 0.0, y: 0.0, width, height, scale: 1.0, unit: 1.0, primaryHeight: height } }
 }
 
+door function screenNow(pane: window.X11): window.Display uses shell fails system.Missing {
+  const root = system.call(x("XDefaultRootWindow"), "p>p", [pane.server])
+  const out = system.memory(32)
+  const known = system.call(x("XGetGeometry"), "ppppppppp>i", [pane.server, root, out, out + 8, out + 12, out + 16, out + 20, out + 24, out + 28]) != 0
+  const width = system.word(out + 16, 4)
+  const height = system.word(out + 20, 4)
+  system.release(out)
+  return known ? { ...pane.display, width, height, primaryHeight: height } : pane.display
+}
+
 door function show(pane: window.X11, frame: canvas.Frame, left: float, top: float) uses shell fails system.Missing {
   const server = pane.server
   const image = system.call(x("XCreateImage"), "pppppppppp>p", [server, pane.visual, pane.depth, 2, 0, frame.pixels, frame.width, frame.height, 32, frame.width * 4])
@@ -55,13 +65,23 @@ door function show(pane: window.X11, frame: canvas.Frame, left: float, top: floa
   system.call(x("XFlush"), "p>i", [server])
 }
 
-door function wait(pane: window.X11, ms: int) uses shell fails system.Missing {
-  const event = system.memory(192)
-  if (ms > 0 && system.call(x("XPending"), "p>i", [pane.server]) == 0) {
-    system.setWord(event, 4, system.call(x("XConnectionNumber"), "p>i", [pane.server]))
-    system.setWord(event + 4, 2, 1)
-    system.call(windowNative.symbol("libc.so.6", "poll"), "ppp>i", [event, 1, ms])
+door function rests(server: int, ms: int, bell: int) uses shell fails system.Missing {
+  if (ms <= 0 || system.call(x("XPending"), "p>i", [server]) != 0) {
+    return
   }
+  const lines = system.memory(64)
+  system.setWord(lines, 4, system.call(x("XConnectionNumber"), "p>i", [server]))
+  system.setWord(lines + 4, 2, 1)
+  system.setWord(lines + 8, 4, bell)
+  system.setWord(lines + 12, 2, 1)
+  system.call(windowNative.symbol("libc.so.6", "poll"), "ppp>i", [lines, bell == 0 ? 1 : 2, ms])
+  while (bell != 0 && system.call(windowNative.symbol("libc.so.6", "recv"), "pppp>p", [bell, lines + 16, 48, 0x40]) > 0) {}
+  system.release(lines)
+}
+
+door function wait(pane: window.X11, ms: int, bell: int = 0) uses shell fails system.Missing {
+  rests(pane.server, ms, bell)
+  const event = system.memory(192)
   while (system.call(x("XPending"), "p>i", [pane.server]) > 0) {
     system.call(x("XNextEvent"), "pp>i", [pane.server, event])
   }

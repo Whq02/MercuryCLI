@@ -1,0 +1,53 @@
+const LSOF = "/usr/sbin/lsof"
+const SOCKET_TABLES = ["/proc/net/tcp", "/proc/net/tcp6"]
+const STATE_LISTEN = "0A"
+
+function onDarwin(pids: int[]): bool uses files, shell {
+  return peerProcess.ran(LSOF, ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-Fp"]).said.startsWith("p")
+}
+
+function onLinux(pids: int[]): bool uses files {
+  let sockets: string[] = []
+  for (const path of SOCKET_TABLES) {
+    const table = files.read(path) catch {
+      continue
+    }
+    for (const line of table.split("\n")) {
+      const fields = line.trim().split(" ").filter(field => field != "")
+      if (fields.length > 9 && fields[3] == STATE_LISTEN) {
+        sockets.push(`socket:[${fields[9]}]`)
+      }
+    }
+  }
+  for (const pid of pids) {
+    const held = files.list(`/proc/${pid}/fd`) catch {
+      continue
+    }
+    for (const descriptor of held) {
+      const link = files.readlink(`/proc/${pid}/fd/${descriptor.name}`) catch {
+        continue
+      }
+      if (sockets.includes(link)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function onWindows(pids: int[]): bool uses shell {
+  for (const shape of [tcpTable.V4, tcpTable.V6]) {
+    if (tcpTable.onWindows(shape).rows.some(row => row.state == tcpTable.LISTEN && pids.includes(row.pid))) {
+      return true
+    }
+  }
+  return false
+}
+
+function any(pids: int[]): bool uses files, shell {
+  if (pids.length == 0) {
+    return false
+  }
+  const system = files.system()
+  return system == "windows" ? onWindows(pids) : system == "linux" ? onLinux(pids) : onDarwin(pids)
+}

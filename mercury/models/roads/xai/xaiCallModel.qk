@@ -14,7 +14,7 @@ function buildXaiExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value
   if (output != null) {
     extras.set("max_completion_tokens", output)
   }
-  extras.set("prompt_cache_key", cacheDomain.mintConversationCacheKey(args.conversationKey))
+  extras.set("prompt_cache_key", args.headKey)
   return extras
 }
 
@@ -37,19 +37,18 @@ function xaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
   if (lastError.includes("refused the credential")) {
     return { refusal: `${lastError} \u{2014} /logins xai replaces the key.`, kind: "auth", model }
   }
-  if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("xai", snapshot, model) == null) {
-    return compatChatCallModel.unlisted(model)
-  }
-  return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("xAI", model, snapshot, true, "provider") }
+  const unlisted = snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("xai", snapshot, model) == null
+  const responses = xaiAccounts.onXaiHost()
+  return { refusal: "", kind: "", model, unlisted, path: responses ? xaiAccounts.XAI_RESPONSES_PATH : null, wire: responses ? "responses" : null, notes: compatChatCallModel.namedNote("xAI", model, snapshot, true, "provider") }
 }
 
-function xaiListRoad(now: int): compatRoadCatalogue.ListRoad | null uses clock, files, shell, network, secrets {
+function xaiListRoad(): compatRoadCatalogue.ListRoad | null uses clock, files, shell, network, secrets, random, screen {
   if (!xaiOauth.subscribed()) {
     return null
   }
-  xaiOauth.currentTokens(now)
+  refreshTurn.fresh(xaiOauth.RENEWAL)
   const headers = xaiOauth.signed() catch {
     return null
   }
-  return { url: `${xaiAccounts.xaiGrokProxyBase()}/models`, headers }
+  return { url: `${xaiAccounts.xaiGrokProxyBase()}/models`, headers, renewal: xaiOauth.RENEWAL }
 }

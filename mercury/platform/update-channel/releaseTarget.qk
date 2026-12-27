@@ -25,6 +25,10 @@ function releaseArchiveFor(target: string, version: string): string {
   return `mercury-v${version}-${todayTarget(target)}${target.startsWith("windows-") ? ".zip" : ".tar.gz"}`
 }
 
+function toolsArchiveFor(target: string, version: string): string {
+  return `mercury-v${version}-${todayTarget(target)}-tools.tar`
+}
+
 function launcherIn(target: string): string {
   return target.startsWith("windows-") ? "mercury/mercury.exe" : "mercury/mercury"
 }

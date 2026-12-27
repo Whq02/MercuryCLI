@@ -1,4 +1,4 @@
-type ExternalProjectionSpec = { id: string, kind: execution.ExecutionKind, label: string, lifecycle: execution.ExecutionLifecycle, cwd?: string, startedBy?: string, metadata?: json.Value }
+type ExternalProjectionSpec = { id: string, kind: execution.ExecutionKind, label: string, lifecycle: execution.ExecutionLifecycle, cwd?: string, metadata?: json.Value }
 
 type ProjectionOptions = { outcome?: execution.ExecutionOutcome, externalIdentity?: execution.ExecutionExternalIdentity, outputRef?: string }
 
@@ -12,7 +12,7 @@ function projectExternalState(owner: string, spec: ExternalProjectionSpec, targe
         return
       }
       const initial: execution.ExecutionState = REGISTERABLE.includes(target) ? target : "running"
-      executionPlane.registerExecution({ owner, id: spec.id, kind: spec.kind, label: spec.label, lifecycle: spec.lifecycle, cwd: spec.cwd, startedBy: spec.startedBy, metadata: spec.metadata, externalIdentity: opts.externalIdentity, outputRef: opts.outputRef, initialState: initial })
+      executionPlane.registerExecution({ owner, id: spec.id, kind: spec.kind, label: spec.label, lifecycle: spec.lifecycle, cwd: spec.cwd, metadata: spec.metadata, externalIdentity: opts.externalIdentity, outputRef: opts.outputRef, initialState: initial })
       if (target != initial) {
         executionPlane.transitionExecution(owner, spec.id, target, {})
       }

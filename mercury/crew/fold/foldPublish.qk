@@ -6,10 +6,6 @@ const NAMED_ENTRY = regex.compile("(?:Entry|file) '([^']+)'", "")
 
 type PublishOutcome = { kind: "landed" } | { kind: "moved" } | { kind: "refused", reason: foldContracts.FoldReason, paths: string[], words: string }
 
-function join(base: string, tail: string): string uses files {
-  return paths.join(gitRoot.style(), base, tail)
-}
-
 function present(path: string): bool uses files fails foldContracts.Stopped {
   try {
     files.lstat(path)
@@ -51,7 +47,7 @@ function digestOf(path: string): string uses files fails foldContracts.Stopped {
 
 function operationUnderWay(gitDir: string): string | null uses files fails foldContracts.Stopped {
   for (const operation of OPERATIONS) {
-    if (present(join(gitDir, operation[0]))) {
+    if (present(filesPath.join(gitDir, operation[0]))) {
       return operation[1]
     }
   }
@@ -60,12 +56,12 @@ function operationUnderWay(gitDir: string): string | null uses files fails foldC
 
 function rebasedElsewhere(commonDir: string, target: string): bool uses files fails foldContracts.Stopped {
   let gitDirs = [commonDir]
-  for (const name of namesIn(join(commonDir, "worktrees"))) {
-    gitDirs.push(join(join(commonDir, "worktrees"), name))
+  for (const name of namesIn(filesPath.join(commonDir, "worktrees"))) {
+    gitDirs.push(filesPath.join(filesPath.join(commonDir, "worktrees"), name))
   }
   for (const gitDir of gitDirs) {
     for (const folder of ["rebase-merge", "rebase-apply"]) {
-      if (textOf(join(join(gitDir, folder), "head-name")).trim() == `refs/heads/${target}`) {
+      if (textOf(filesPath.join(filesPath.join(gitDir, folder), "head-name")).trim() == `refs/heads/${target}`) {
         return true
       }
     }
@@ -153,7 +149,7 @@ function statOf(path: string): files.Stat | null uses files {
 function spelledOnDisk(checkout: string, path: string): string uses files {
   let parts: string[] = []
   for (const part of path.split("/")) {
-    const folder = parts.length == 0 ? checkout : join(checkout, parts.join("/"))
+    const folder = parts.length == 0 ? checkout : filesPath.join(checkout, parts.join("/"))
     let names: string[] = []
     try {
       names = files.list(folder).map(entry => entry.name)
@@ -161,10 +157,10 @@ function spelledOnDisk(checkout: string, path: string): string uses files {
     }
     let spelled = part
     if (!names.includes(part)) {
-      const asked = statOf(join(folder, part))
+      const asked = statOf(filesPath.join(folder, part))
       for (const name of names) {
         if (name.toLowerCase() == part.toLowerCase()) {
-          const seen = statOf(join(folder, name))
+          const seen = statOf(filesPath.join(folder, name))
           if (asked != null && seen != null && seen.inode == asked.inode && seen.device == asked.device) {
             spelled = name
           }
@@ -177,7 +173,7 @@ function spelledOnDisk(checkout: string, path: string): string uses files {
 }
 
 function standingIn(checkout: string, path: string, leaving: string[]): string | null uses files fails foldContracts.Stopped {
-  const here = kindAt(join(checkout, path))
+  const here = kindAt(filesPath.join(checkout, path))
   if (here != "absent") {
     const spelled = spelledOnDisk(checkout, path)
     if (here == "folder") {
@@ -187,7 +183,7 @@ function standingIn(checkout: string, path: string, leaving: string[]): string |
   }
   let parent = paths.dirname("posix", path)
   while (parent != "." && parent != "/") {
-    const kind = kindAt(join(checkout, parent))
+    const kind = kindAt(filesPath.join(checkout, parent))
     if (kind == "folder") {
       return null
     }
@@ -256,7 +252,7 @@ function undoneWith(repository: string, publish: foldStore.PublishFacts, targetH
   }
   let restored: string[] = []
   for (const change of written) {
-    if (change.status != "A" && (change.status != "D" || !present(join(publish.checkout, change.path)))) {
+    if (change.status != "A" && (change.status != "D" || !present(filesPath.join(publish.checkout, change.path)))) {
       restored.push(change.path)
     }
   }
@@ -285,7 +281,22 @@ function firstSaid(stderr: string, otherwise: string): string {
   return first == "" ? otherwise : first
 }
 
-function syncCheckout(mut run: foldQueue.Run, found: foldStore.PublishFacts, gitDir: string, target: string, targetHead: string, candidate: string): PublishOutcome uses files, shell, clock, random, screen fails foldContracts.Stopped {
+function moduleSources(run: foldQueue.Run): string[] uses files fails foldContracts.Stopped {
+  let lanes = [run.record.request.worktreePath]
+  const batch = run.record.batch
+  if (batch != null) {
+    for (const link of batch.links.slice(1, batch.landing)) {
+      const lane = foldStore.one(run.store, link.seq)
+      if (lane == null) {
+        continue
+      }
+      lanes.push(lane.record.request.worktreePath)
+    }
+  }
+  return lanes
+}
+
+function syncCheckout(mut run: foldQueue.Run, found: foldStore.PublishFacts, gitDir: string, target: string, targetHead: string, candidate: string, changes: foldGit.TreeChange[]): PublishOutcome uses files, shell, clock, random, screen fails foldContracts.Stopped {
   let publish = found
   const repository = run.record.repository
   const underWay = operationUnderWay(gitDir)
@@ -300,7 +311,7 @@ function syncCheckout(mut run: foldQueue.Run, found: foldStore.PublishFacts, git
     releasePublish(publish)
     return { kind: "moved" }
   }
-  const overlap = overlapping(publish.checkout, foldGit.changesBetween(repository, targetHead, candidate))
+  const overlap = overlapping(publish.checkout, changes)
   if (overlap.length > 0) {
     return refuse(publish, "target_overlap", overlap, `Uncommitted work in ${publish.checkout} overlaps the fold`)
   }
@@ -340,9 +351,19 @@ function publishCandidate(mut run: foldQueue.Run, target: string, targetHead: st
   }
   const checkout = foldGit.checkoutOfBranch(repository, target)
   const facts = checkout == null ? null : foldGit.worktreeFacts(checkout)
+  const changes = foldGit.changesBetween(repository, targetHead, candidate)
+  const modules = changes.filter(change => change.newMode == foldGit.GITLINK_MODE)
+  if (modules.length > 0) {
+    const lanes = moduleSources(run)
+    for (const change of modules) {
+      if (!worktreeModules.carry(facts?.root ?? repository, facts?.gitDir ?? run.record.commonDir, lanes, change.path, change.newBlob)) {
+        return { kind: "refused", reason: "lane_unreadable", paths: [change.path], words: `Git cannot copy the commit of the \`submodule\` ${change.path}` }
+      }
+    }
+  }
   if (facts == null) {
     foldQueue.step(run, "fold-cas", {})
     return foldGit.moveRef(repository, `refs/heads/${target}`, candidate, targetHead, `mercury fold: land lane ${run.record.laneId}`) ? { kind: "landed" } : { kind: "moved" }
   }
-  return syncCheckout(run, foldOwnRecord.publishPathsOf(facts.root, facts.indexPath, uuid.randomUUID()), facts.gitDir, target, targetHead, candidate)
+  return syncCheckout(run, foldOwnRecord.publishPathsOf(facts.root, facts.indexPath, uuid.randomUUID()), facts.gitDir, target, targetHead, candidate, changes)
 }

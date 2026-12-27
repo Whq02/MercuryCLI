@@ -1,5 +1,5 @@
 # Mercury eval kernel runner (generated; do not edit in place)
-import ast, base64, io, json, os, queue, signal, sys, threading, types
+import ast, base64, io, json, os, queue, re, signal, sys, threading, types
 
 
 _PROTOCOL_PORT = [None]
@@ -22,7 +22,9 @@ _PROTO_LOCK = threading.Lock()
 _TOKEN = [None]
 _CWD = [None]
 _KERNEL_HOMES = []
+_KERNEL_STORES = []
 _CURRENT_CELL = [None]
+_REFUSAL = [""]
 _INTERRUPT_CELL = [None]
 _EXEC_COUNT = [0]
 _BRIDGE_SEQ = [0]
@@ -34,63 +36,121 @@ os.dup2(_NO_INPUT, sys.stdin.fileno())
 os.close(_NO_INPUT)
 
 
-def _check_floor_path(raw_path, writing=False):
-    if not _CURRENT_CELL[0] or not isinstance(raw_path, (str, bytes, os.PathLike)):
-        return
+_ANY_STORE = re.compile(r"(?:^|/)(?:\.|appdata/local/)quicksilver(?:[0-9]+|-[a-z0-9][a-z0-9_-]*)?/secrets(?:/|$)")
+_SECRET_NAME = re.compile(r"(?:\.credentials\.json|\.provider-secrets\.json)(?:\.corrupt\.[^/]+)?|[^/]+-auth\.json|browser-secrets\.json")
+_SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "pwsh", "powershell")
+_TEXT_TAKERS = ("git", "gh", "echo", "printf")
+_SHELL_BREAKS = re.compile(r"[\s'\"();|&<>=]+")
+_SYSTEM_FILES = ("/etc/sudoers", "/etc/passwd", "/etc/shadow")
+_SYSTEM_FOLDERS = ("/etc/sudoers.d", "/etc/systemd", "/library/keychains")
+_HOME_FILES = (".netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials")
+_HOME_FOLDERS = (".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config/gh", ".config/gcloud", "library/keychains", ".local/share/keyrings")
+
+
+def _forms(*paths):
+    out = []
+    for path in paths:
+        if not path:
+            continue
+        spelled = os.path.expandvars(os.path.expanduser(str(path)))
+        for form in (os.path.abspath(spelled), os.path.realpath(spelled)):
+            form = form.replace("\\", "/").rstrip("/").lower()
+            if form not in out:
+                out.append(form)
+    return out
+
+
+def _within(form, folder):
+    return form == folder or form.startswith(folder + "/")
+
+
+def _held_secret(path):
+    for form in _forms(path):
+        parent, name = os.path.split(form)
+        if _ANY_STORE.search(form) or any(_within(form, store) for store in _KERNEL_STORES):
+            return form
+        if parent in _KERNEL_HOMES and _SECRET_NAME.fullmatch(name):
+            return form
+    return None
+
+
+def _plain_path(raw):
+    if not isinstance(raw, (str, bytes, os.PathLike)):
+        return ""
     try:
-        p = os.fsdecode(raw_path)
+        return os.fsdecode(raw).strip()
     except Exception:
+        return ""
+
+
+def _deny(words):
+    _REFUSAL[0] = _REFUSAL[0] or words
+    raise PermissionError(words)
+
+
+def _refuse_secret(raw):
+    path = _plain_path(raw)
+    held = _held_secret(path) if path else None
+    if held:
+        _deny(f"Reading or writing {path} is refused: {held} holds Mercury's own credentials.")
+
+
+def _refuse_write(raw):
+    _refuse_secret(raw)
+    path = _plain_path(raw)
+    if not path:
         return
-    if not p or not isinstance(p, str):
-        return
-    p = p.strip()
-    cands = []
-    for base in (os.path.abspath(p), os.path.realpath(p)):
-        n = base.replace("\\", "/").rstrip("/").lower()
-        if n not in cands:
-            cands.append(n)
-    dot_home = "." + "mercury"
-    homes = []
-    for h in (*_KERNEL_HOMES, os.environ.get("MERCURY_CONFIG_DIR"), os.environ.get("MERCURY_HOME"), os.path.expanduser("~/" + dot_home)):
-        if h:
-            for form in (str(h), os.path.realpath(h)):
-                nf = form.replace("\\", "/").rstrip("/").lower()
-                if nf not in homes:
-                    homes.append(nf)
-    u_homes = []
-    for h in (os.environ.get("HOME"), os.environ.get("USERPROFILE"), os.path.expanduser("~")):
-        if h:
-            for form in (str(h), os.path.realpath(h)):
-                nf = form.replace("\\", "/").rstrip("/").lower()
-                if nf not in u_homes:
-                    u_homes.append(nf)
-    for c in cands:
-        parent, name = os.path.dirname(c), os.path.basename(c)
-        if parent in homes or parent.endswith("/" + dot_home):
-            if name in (".credentials.json", ".provider-secrets.json", "browser-secrets.json") or name.endswith("-auth.json") or name.startswith(".credentials.json.corrupt.") or name.startswith(".provider-secrets.json.corrupt."):
-                raise PermissionError(f"Reading or writing {p} is refused: {c} holds Mercury's own credentials.")
-        if writing:
-            if any(c == h + "/runtime" or c.startswith(h + "/runtime/") for h in homes):
-                raise PermissionError(f"Writing {p} is refused: {c} is part of Mercury's running runtime.")
-            sys_c = "/etc" + c[len("/private/etc"):] if c == "/private/etc" or c.startswith("/private/etc/") else c
-            if sys_c in ("/etc/sudoers", "/etc/passwd", "/etc/shadow") or any(sys_c == b or sys_c.startswith(b + "/") for b in ("/etc/sudoers.d", "/etc/systemd", "/library/keychains")):
-                raise PermissionError(f"Writing {p} is refused: {c} is a protected system or credential path.")
-            for uh in u_homes:
-                if any(c == f"{uh}/{f}" for f in (".netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials")) or any(c == f"{uh}/{d}" or c.startswith(f"{uh}/{d}/") for d in (".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config/gh", ".config/gcloud", "library/keychains", ".local/share/keyrings")):
-                    raise PermissionError(f"Writing {p} is refused: {c} is a protected system or credential path.")
+    homes = _forms(os.environ.get("HOME"), os.environ.get("USERPROFILE"), "~")
+    for form in _forms(path):
+        if any(_within(form, home + "/runtime") for home in _KERNEL_HOMES):
+            _deny(f"Writing {path} is refused: {form} is part of Mercury's running runtime.")
+        system = form[len("/private"):] if form.startswith("/private/etc") else form
+        if system in _SYSTEM_FILES or any(_within(system, folder) for folder in _SYSTEM_FOLDERS) or any(form == f"{home}/{name}" for home in homes for name in _HOME_FILES) or any(_within(form, f"{home}/{folder}") for home in homes for folder in _HOME_FOLDERS):
+            _deny(f"Writing {path} is refused: {form} is a protected system or credential path.")
+
+
+def _refuse_command(program, words, cwd=None):
+    whole = isinstance(words, (str, bytes))
+    words = [_plain_path(word) for word in ([words] if whole else words or [])]
+    name = re.sub(r"\.exe$", "", os.path.basename(_plain_path(program) or (words[0] if words else "")).lower())
+    shell = whole or name in _SHELLS
+    if cwd is not None:
+        _refuse_secret(cwd)
+    for word in words:
+        if name in _TEXT_TAKERS and _SHELL_BREAKS.search(word):
+            continue
+        for piece in _SHELL_BREAKS.split(word) if shell else (word, word.partition("=")[2], word.partition("@")[2]):
+            if "/" in piece or "\\" in piece:
+                _refuse_secret(piece)
+
+
+def _writes(mode, flags):
+    return any(ch in mode for ch in "wax+") if isinstance(mode, str) else bool((flags or 0) & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC))
 
 
 def _audit_hook(event, args):
-    if not _CURRENT_CELL[0]:
-        return
-    if event == "open" and len(args) >= 2:
-        mode = str(args[1] or "r")
-        _check_floor_path(args[0], any(ch in mode for ch in "wax+"))
-    elif event in ("os.remove", "os.unlink", "os.rmdir", "os.truncate", "os.chmod") and len(args) >= 1:
-        _check_floor_path(args[0], True)
-    elif event in ("os.rename", "os.replace") and len(args) >= 2:
-        _check_floor_path(args[0], True)
-        _check_floor_path(args[1], True)
+    if event == "open":
+        (_refuse_write if _writes(args[1], args[2]) else _refuse_secret)(args[0])
+    elif event in ("os.listdir", "os.scandir"):
+        _refuse_secret("." if args[0] is None else args[0])
+    elif event in ("os.chdir", "sqlite3.connect"):
+        _refuse_secret(args[0])
+    elif event == "os.link":
+        _refuse_secret(args[0])
+        _refuse_write(args[1])
+    elif event in ("os.remove", "os.unlink", "os.rmdir", "os.truncate", "os.chmod", "os.mkdir"):
+        _refuse_write(args[0])
+    elif event in ("os.rename", "os.replace"):
+        _refuse_write(args[0])
+        _refuse_write(args[1])
+    elif event == "subprocess.Popen":
+        _refuse_command(args[0], args[1], args[2])
+    elif event == "os.system":
+        _refuse_command(None, args[0])
+    elif event in ("os.exec", "os.posix_spawn"):
+        _refuse_command(args[0], args[1])
+    elif event == "os.spawn":
+        _refuse_command(args[1], args[2])
 
 
 sys.addaudithook(_audit_hook)
@@ -163,7 +223,8 @@ def _take_line(raw):
     if t == "hello":
         _TOKEN[0] = msg.get("token")
         _CWD[0] = msg.get("cwd")
-        _KERNEL_HOMES[:] = msg.get("homes", [])
+        _KERNEL_HOMES[:] = _forms(*msg.get("homes", []), "~/." + "mercury")
+        _KERNEL_STORES[:] = _forms(*msg.get("stores", []))
         _QUEUE.put(msg)
     elif t == "exec":
         _QUEUE.put(msg)
@@ -425,6 +486,8 @@ def _run_cell(cell_id, code):
     _emit({"t": "started", "id": cell_id})
     status = "ok"
     cancelled = False
+    told = ""
+    _REFUSAL[0] = ""
     names_before = set(_NS.keys())
     try:
         if hasattr(signal, "SIGINT"):
@@ -460,15 +523,18 @@ def _run_cell(cell_id, code):
     except BaseException as e:
         _ignore_sigint()
         status = "error"
+        told = _safe_format_exc()
         survived = sorted(k for k in _NS.keys() if k not in names_before and not k.startswith("_"))
         _emit({
             "t": "error", "id": cell_id, "name": type(e).__name__,
-            "value": _safe_str(e)[:2000], "traceback": _safe_format_exc()[:8000],
+            "value": _safe_str(e)[:2000], "traceback": told[:8000],
             "survived": survived,
         })
     finally:
         _ignore_sigint()
         try:
+            if _REFUSAL[0] not in told:
+                print(_REFUSAL[0], file=sys.stderr)
             sys.stdout.flush()
             sys.stderr.flush()
         except BaseException:

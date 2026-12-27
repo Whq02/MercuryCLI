@@ -1,0 +1,61 @@
+const SEARCH_HINTS: Map<string, string> = {
+  JevEval: "Get a second opinion from Jev on hypotheses, decisions and proposals.",
+  Launch: "List project launch profiles. Use an id to debug, run, test or build a profile.",
+  Monitor: "Watch a command, log or process. Get a notification for each new line.",
+  Service: "Manage long project processes, their readiness, logs and input.",
+  ChangeSet: "Preview one atomic refactor with hunk anchors in multiple files. Apply it after review.",
+  Crewmate: "Give an independent agent a task with a specified scope. Get its report.",
+  CrewBoard: "Read shared crew messages. Post messages. Only the lead assigns teams.",
+  Checkpoint: "Mark the conversation state before an exploration, for a later Rewind.",
+  Rewind: "Restore the checkpoint context with a report.",
+  Retain: "Keep requested facts and standing rules in project memory.",
+  Recall: "Search project memory with stable ids and sources.",
+  Correct: "Replace, change or retract one project memory record by id.",
+  Reflect: "Use memory to give an answer with citations.",
+  RecordConvention: "Save a user project convention in MERCURY.md or its specified guide for future use.",
+  Document: "Local documents: create, convert, merge, split or examine. Format citations.",
+  Transaction: "Show changes and checks on record or finish the task.",
+  Computer: "Examine desktop applications. Operate their mouse and keyboard.",
+  Journey: "Check local applications in sequence. Get evidence for each step.",
+  Structure: "Query JavaScript and TypeScript syntax. Preview structural edits."
+}
+const SCRATCHPAD_USE = "this crewmate's own place for temporary files (helper scripts, intermediate results, captures); use it instead of a system temp directory or the project tree. It lies outside the project, so nothing in it reaches git status, and it is swept when the session ends."
+const NOTHING_SAVED = "nothing saved yet."
+const WRITTEN_WHEN = " Memory is written only when the user asks for something to be remembered;"
+const SEARCHED = " Recall searches the pages once there are any."
+
+function searchHint(name: string): string | null {
+  return name.startsWith("mcp__") ? "" : SEARCH_HINTS.get(name)
+}
+
+function memoryWords(segment: string): string uses files, shell {
+  if (segment != prompts.EMPTY_MEMORY_PAGE && segment != prompts.EMPTY_MEMORY_PAGE.split(prompts.MEMORY_EMPTY_PAGE_WRITE_WORDS).join("")) {
+    return segment
+  }
+  const written = segment == prompts.EMPTY_MEMORY_PAGE ? WRITTEN_WHEN : ""
+  return `# Memory\nWhat Mercury remembers about this project lives in topic pages under ${mnemePaths.libraryDirs()[0]}: ${NOTHING_SAVED}${written}${SEARCHED}`
+}
+
+function contractWords(name: string): string {
+  const contract = crew.contractOf(name)
+  if (contract.source != "built-in") {
+    return structuredResult.contractLine(contract)
+  }
+  const stakes = contract.mode == "strict" ? prompts.STRUCTURED_STRICT_STAKES : ""
+  return `When the work is done, write your report, then call ${StructuredOutputTool.TOOL.name} once as your last step: say whether you finished, summarise in one paragraph, and list the findings, what is unresolved, the checks you ran and the next step${stakes}. The caller reads the report as prose and the call as data.`
+}
+
+function crewmatePrompt(agentId: string, name: string, model: string, toolNames: string[], context: string[][]): string[] uses files, shell, clock, random, screen {
+  const sections = crewmateDoctrine.buildCrewmateMercurySections(toolNames).map(memoryWords)
+  let told = defaultSystemPrompt.enhanceSystemPromptWithEnvDetails(workGuards.asTold(), sections, model, toolNames, agentId)
+  const scratchpadLine = `${prompts.SCRATCHPAD_LINE_HEAD}${scratchpad.ensureScratchpadDir(agentId)} \u{2014} ${SCRATCHPAD_USE}`
+  if (localPromptProfile.localPromptProfileApplies(model)) {
+    told.push(scratchpadLine)
+  } else {
+    const last = told.length - 1
+    told[last] = `${told[last].split("\nPlatform: ").join(`\n${scratchpadLine}\nPlatform: `)}\n\n${defaultSystemPrompt.modelCurrencySection()}`
+  }
+  const contract = crew.agentNamed(name)?.fork == true ? [] : [contractWords(name)]
+  const briefed = [...told, ...crewmateDoctrine.reviewLines(name), ...contract, crewmateDoctrine.boardBriefAtLaunch(agentId, name, model), ...crewmateDoctrine.codeModeLines(toolNames)]
+  return defaultSystemPrompt.withSystemContext(workGuards.earlier(context), briefed, context, model)
+}

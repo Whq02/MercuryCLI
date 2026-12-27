@@ -1,12 +1,14 @@
 const LIVE_CHARS_PER_TOKEN = 4
 
+const NOTHING_YET_MS = 1000
+
 const READING_PHASE_WORD = "reading the prompt"
 
 const LOADING_PHASE_WORD = "loading the model"
 
 const RETRY_PHASE_WORD = "retrying"
 
-type LiveCounterWords = { count: string, clock: string, phase: string, promise: string }
+type LiveCounterWords = { count: string, clock: string, promise: string }
 
 function formatDuration(ms: int): string {
   if (ms <= 0) {
@@ -44,21 +46,8 @@ function compact(n: int, unit: int): string {
   return tenths % 10 == 0 ? `${tenths / 10}` : `${tenths / 10}.${tenths % 10}`
 }
 
-function liveCounterPhaseOf(mode: streamToScreen.SpinnerMode): string {
-  if (mode == "thinking") {
-    return "thinking"
-  }
-  if (mode == "responding") {
-    return "writing"
-  }
-  if (mode == "tool-use" || mode == "tool-input") {
-    return "working"
-  }
-  return "waiting"
-}
-
 function retryWords(attempt: int, total: int): string {
-  return `${RETRY_PHASE_WORD} ${attempt} of ${total}`
+  return `${RETRY_PHASE_WORD} ${recoveryBudget.counted(attempt, total)}`
 }
 
 function liveCounterWords(l: streamToScreen.Live, now: int): LiveCounterWords {
@@ -67,18 +56,12 @@ function liveCounterWords(l: streamToScreen.Live, now: int): LiveCounterWords {
   const wire = l.outputTokens
   const exact = wire > 0 && wire >= estimate
   const total = exact ? wire : estimate
-  let count = ""
-  if (total > 0) {
-    count = `\u{2193} ${exact ? "" : "~"}${formatTokens(total)}`
-  } else if (l.first == 0) {
-    count = "\u{2193} 0"
-  }
+  const count = total > 0 ? `\u{2193} ${exact ? "" : "~"}${formatTokens(total)}` : now - l.began >= NOTHING_YET_MS ? "\u{2193} 0" : ""
   const retry = l.retry
   if (retry != null) {
-    return { count, clock: formatDuration(max(0, now - l.began)), phase: RETRY_PHASE_WORD, promise: retryWords(retry.attempt, retry.total) }
+    return { count, clock: formatDuration(max(0, now - l.began)), promise: retryWords(retry.attempt, retry.total) }
   }
-  const waiting = liveCounterPhaseOf(l.mode) == "waiting" || (l.mode == "thinking" && l.first == 0 && total == 0)
-  return { count, clock: formatDuration(max(0, now - l.began)), phase: waiting ? "waiting for the first token" : liveCounterPhaseOf(l.mode), promise: "" }
+  return { count, clock: formatDuration(max(0, now - l.began)), promise: "" }
 }
 
 function liveCounterLine(words: LiveCounterWords, budget: int, otps: int): string {

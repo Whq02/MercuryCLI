@@ -1,7 +1,11 @@
+const NOW_CHARS = 1000
+
 type CreateOutput = {
   submitted: bool, humanSchedule: string, recurring: bool, note: resultText.Pair, title: string | null, state: string,
-  id: string, cron: string | null, nextFireMs: int, nextFireLocal: string, nextFireUtc: string, timeZone: string, warnings: resultText.Pair[]
+  id: string, cron: string | null, nextFireMs: int, nextFireLocal: string, nextFireUtc: string, timeZone: string, warnings: resultText.Pair[], watch: Watched | null
 }
+
+type Watched = { command: string, printed: string }
 
 function scheduleRefusal(detail: string): resultText.Pair {
   const marker = detail.indexOf("no-credential:")
@@ -58,6 +62,10 @@ function createResultText(output: CreateOutput, now: int): resultText.Pair {
   const cadence = output.humanSchedule == expr ? `cron "${expr}"` : `${output.humanSchedule} (cron "${expr}")`
   const first = output.recurring ? cronResult.cronScheduledRecurring(output.id, named, cadence, output.timeZone, instant) : cronResult.cronScheduledOnce(output.id, named, instant)
   let lines = [first, output.note]
+  const watch = output.watch
+  if (watch != null) {
+    lines.push(watch.printed == "" ? resultText.format(cronResultWords.WATCHED_SILENT, [["command", watch.command]]) : resultText.format(cronResultWords.WATCHED, [["command", watch.command], ["output", utf8.slice(watch.printed, 0, NOW_CHARS)]]))
+  }
   for (const w of output.warnings) {
     lines.push(w)
   }

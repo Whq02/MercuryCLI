@@ -4,7 +4,7 @@ const CEILING = 4194304
 const SGLANG_MODEL_INFO_PATH = "/model_info"
 const SGLANG_LEGACY_MODEL_INFO_PATH = "/get_model_info"
 
-type Caps = { images?: bool, tools?: bool, reasoning?: bool }
+type Caps = { images?: bool, maxImages?: int, maxImageBytes?: int, imageFormats?: string[], tools?: bool, reasoning?: bool, dialect?: string, takes?: string, priced?: int }
 
 const NONE: Caps = { images: null, tools: null, reasoning: null }
 
@@ -65,10 +65,6 @@ function compatServerBase(address: string): string fails compatEndpoints.CompatS
   return at.path == "" || at.path == "/" ? `${base}/v1` : base
 }
 
-function rootOf(base: string): string {
-  return base.endsWith("/v1") ? base.slice(0, base.length - 3) : base
-}
-
 function llamacppPropsPath(model: string | null): string {
   return model == null ? "/props" : `/props?model=${percent.encode(model)}`
 }
@@ -119,7 +115,7 @@ function selfHosted(endpoint: compatEndpoints.CompatEndpoint, dialect: string, m
   const base = compatServerBase(endpoint.baseUrl) catch {
     return null
   }
-  const root = rootOf(base)
+  const root = localDiscovery.serverRoot(base)
   const slot = dialect == "llamacpp" ? pinned : null
   const path = slot != null ? "/slots?model=" + percent.encode(model) : dialect == "ollama" ? "/" : dialect == "lmstudio" ? "/v1/models" : "/health"
   const server = "the " + (dialect == "sglang" ? "SGLang" : localCatalogue.serverName(dialect) ?? "self-hosted") + " server at " + root
@@ -138,27 +134,27 @@ function unanswered(plan: ServerRead, code: string, error: string, timedOut: boo
   const read = plan.slot == null ? "GET " + plan.path : "GET /slots"
   const cause = reconnectLadder.outageWordsOf(code)
   if (timedOut || cause == "connect timed out") {
-    return { state: "unknown", answered: false, words: plan.server + " did not answer " + read + ` within ${SLOT_PROBE_MS / 1000} s` }
+    return { state: "unknown", words: plan.server + " did not answer " + read + ` within ${SLOT_PROBE_MS / 1000} s` }
   }
   if (cause != null) {
-    return { state: "dead", answered: false, words: plan.server + " could not be reached for " + read + " (" + cause + ")" }
+    return { state: "dead", words: plan.server + " could not be reached for " + read + " (" + cause + ")" }
   }
   if (transportEvidence.isStaleSocketCode(code)) {
-    return { state: "dead", answered: false, words: plan.server + " reset the connection twice for " + read + " (" + code + ")" }
+    return { state: "dead", words: plan.server + " reset the connection twice for " + read + " (" + code + ")" }
   }
-  return { state: "unknown", answered: false, words: plan.server + " could not be read with " + read + " (" + error + ")" }
+  return { state: "unknown", words: plan.server + " could not be read with " + read + " (" + error + ")" }
 }
 
 function readSelfHostedLiveness(plan: ServerRead, status: int, slots: json.Value): driver.LivenessReading {
   const pinned = plan.slot
   if (pinned == null) {
-    return { state: "alive", answered: true, words: plan.server + " answers GET " + plan.path + ` (HTTP ${status}): the process is up, though it does not say whether it is working on this request` }
+    return { state: "alive", words: plan.server + " answers GET " + plan.path + ` (HTTP ${status}): the process is up, though it does not say whether it is working on this request` }
   }
   if (slots == null) {
-    return { state: "unknown", answered: true, words: plan.server + ` does not report slots (GET /slots answered HTTP ${status}), so this silence runs to the idle budget` }
+    return { state: "unknown", words: plan.server + ` does not report slots (GET /slots answered HTTP ${status}), so this silence runs to the idle budget` }
   }
   if (slots.kind != "list" || slots.list.length == 0) {
-    return { state: "unknown", answered: true, words: plan.server + " answered GET /slots without a slot list, so this silence runs to the idle budget" }
+    return { state: "unknown", words: plan.server + " answered GET /slots without a slot list, so this silence runs to the idle budget" }
   }
   const slot = pinned % slots.list.length
   for (const row of slots.list) {
@@ -168,9 +164,9 @@ function readSelfHostedLiveness(plan: ServerRead, status: int, slots: json.Value
     }
     const processing = wirecore.at(row, "is_processing")
     const words = plan.server + ` reports slot ${slot}`
-    return processing != null && processing.kind == "bool" && processing.bool ? { state: "working", answered: true, words: words + " processing" } : { state: "dead", answered: true, words: words + " idle: nothing on the server is working on this request" }
+    return processing != null && processing.kind == "bool" && processing.bool ? { state: "working", words: words + " processing" } : { state: "dead", words: words + " idle: nothing on the server is working on this request" }
   }
-  return { state: "unknown", answered: true, words: plan.server + ` lists no slot ${slot}, so this silence runs to the idle budget` }
+  return { state: "unknown", words: plan.server + ` lists no slot ${slot}, so this silence runs to the idle budget` }
 }
 
 function rememberProjector(base: string, body: json.Value, model: string | null): bool | null {
@@ -254,7 +250,7 @@ function resolveLlamacppTotalSlots(endpoint: compatEndpoints.CompatEndpoint, key
     return cached
   }
   rememberProjector(base, null, model)
-  const got = ask(endpoint, key, `${rootOf(base)}${llamacppPropsPath(model)}`, null, SLOT_PROBE_MS)
+  const got = ask(endpoint, key, `${localDiscovery.serverRoot(base)}${llamacppPropsPath(model)}`, null, SLOT_PROBE_MS)
   if (got.body == null || got.body.kind != "map") {
     return null
   }
@@ -284,16 +280,11 @@ function levelOf(value: json.Value): string {
   return ""
 }
 
-function boolAt(value: json.Value, field: string): bool | null {
-  const found = wirecore.at(value, field)
-  return found != null && found.kind == "bool" ? found.bool : null
-}
-
 function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: string | null, detect: bool): Reading uses shell, network fails ProbeFailed {
   const base = compatServerBase(endpoint.baseUrl) catch (e: compatEndpoints.CompatSettingsError) {
     fail ProbeFailed { message: e.message, status: 0 }
   }
-  const root = rootOf(base)
+  const root = localDiscovery.serverRoot(base)
   const listed = ask(endpoint, key, `${base}/models`, null, PROBE_MS)
   const redacted = (text: string) => key == null ? text : text.split(key).join("[redacted]")
   if (listed.error != "") {
@@ -339,7 +330,7 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
     const effortOption = wirecore.list(row, "reasoning_options").find(item => wirecore.text(item, "type") == "effort")
     const levels = wirecore.at(row, "supported_reasoning_levels") ?? wirecore.at(row, "reasoning_efforts") ?? wirecore.at(reasoning, "supported_efforts") ?? wirecore.at(effortOption, "values") ?? wirecore.at(capabilitiesOfModel, "reasoningEffortOptions") ?? wirecore.at(metadata, "supported_reasoning_levels")
     const defaultLevel = wirecore.at(row, "default_reasoning_level") ?? wirecore.at(reasoning, "default_effort") ?? wirecore.at(capabilitiesOfModel, "defaultReasoningEffort") ?? wirecore.at(metadata, "default_reasoning_level")
-    const unlisted = (options != null && options.kind == "list" && effortOption == null) || boolAt(capabilitiesOfModel, "supportsReasoningEffort") == false
+    const unlisted = (options != null && options.kind == "list" && effortOption == null) || wirecore.boolOrNull(capabilitiesOfModel, "supportsReasoningEffort") == false
     const values: json.Value[] | null = levels != null && levels.kind == "list" ? levels.list : unlisted ? [] : defaultLevel != null && defaultLevel.kind == "string" ? [defaultLevel] : null
     if (values == null) {
       continue
@@ -375,7 +366,7 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
         contextWindows.set(id, tokens)
       }
       let facts = capabilities.get(id) ?? NONE
-      const images = boolAt(sglang, "has_image_understanding")
+      const images = wirecore.boolOrNull(sglang, "has_image_understanding")
       if (images != null) {
         facts.images = images
       }
@@ -401,10 +392,10 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
     const fill = (id: string, props: json.Value) => {
       const visionOf = wirecore.at(wirecore.at(props, "modalities"), "vision")
       const caps = wirecore.at(props, "chat_template_caps")
-      const supportsTools = boolAt(caps, "supports_tools")
-      const supportsCalls = boolAt(caps, "supports_tool_calls")
+      const supportsTools = wirecore.boolOrNull(caps, "supports_tools")
+      const supportsCalls = wirecore.boolOrNull(caps, "supports_tool_calls")
       const tools: bool | null = supportsTools == false || supportsCalls == false ? false : supportsTools == true && supportsCalls == true ? true : null
-      const reasoning: bool | null = boolAt(caps, "supports_preserve_reasoning") == true || boolAt(caps, "supports_reasoning_effort") == true ? true : null
+      const reasoning: bool | null = wirecore.boolOrNull(caps, "supports_preserve_reasoning") == true || wirecore.boolOrNull(caps, "supports_reasoning_effort") == true ? true : null
       if ((visionOf != null && visionOf.kind == "bool") || tools != null || reasoning != null) {
         let facts = capabilities.get(id) ?? NONE
         if (visionOf != null && visionOf.kind == "bool") {

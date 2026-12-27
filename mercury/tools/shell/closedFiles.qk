@@ -1,0 +1,110 @@
+const MOST_LEFT_OUT = 40
+const SEARCHES = ["grep", "rg"]
+const NEEDS_NO_QUOTES = regex.compile("^[\\w.+,=:@/-]+\$", "")
+const SPELLS_MORE = regex.compile("[^\\w. @+,=:~-]", "")
+
+type LineWithout = { line: string, names: string[] }
+
+type Search = { at: int, ends: bool, program: string, closed: bashPathValidation.Closed, here: bashPathValidation.Closed }
+
+function wordsFor(program: string, folders: string[], files: string[]): string {
+  const words = program == "rg"
+    ? folders.concat(files).flatMap(name => ["-g", `!${name}`])
+    : [...folders.map(name => `--exclude-dir=${name}`), ...files.map(name => `--exclude=${name}`)]
+  return words.map(word => regex.test(NEEDS_NO_QUOTES, word) ? word : shellQuoting.posixSingleQuote(word)).join(" ")
+}
+
+function startedIn(argv: string[]): string[] {
+  const peeled = argv.length == 0 || SEARCHES.includes(denyRuleReach.programNamed(argv[0])) ? null : denyRuleReach.peelOnce(denyRuleReach.programNamed(argv[0]), argv.slice(1).map(word => word))
+  const inner = peeled != null && peeled.kind == "rest" ? denyRuleReach.literalArgv(peeled.words) : null
+  return inner == null || inner.length == 0 || inner.length >= argv.length ? argv : startedIn(inner)
+}
+
+function searchedBy(view: commandViews.View, seat: string): string[] | null uses files, shell {
+  const argv = denyRuleReach.literalArgv(view.argv)
+  const own = argv == null ? [] : startedIn(argv)
+  const program = own.length == 0 ? "" : denyRuleReach.programNamed(own[0])
+  return SEARCHES.includes(program) && bashPathValidation.recursiveReader(program, own.slice(1), seat) ? [program, ...own.slice(1)] : null
+}
+
+function searchesOf(command: string, cwd: string, seat: string, context: permissions.ToolPermissionContext): Search[] uses files, shell, random {
+  const root = parser.preparedCommandRoot(command) ?? sequence.parseValidCommandRoot(command)
+  if (root == null) {
+    return []
+  }
+  const known = denyRuleReach.wordsKnown(root, command, cwd, false, true)
+  const views = commandViews.commandViews(root, cwd, known, (_name, _words) => commandViews.UNKNOWN, (folder, target) => denyRuleReach.resolvedIn(folder, target)).views
+  const shift = commandSpans.placeIn(command, root) - root.startIndex
+  let searches: Search[] = []
+  for (const span of commandSpans.commandSpans(root, false)) {
+    const own = views.filter(view => view.at == span.start)
+    let closed: bashPathValidation.Closed = { files: new Set(), folders: new Set(), asked: new Set(), open: new Set() }
+    let here: bashPathValidation.Closed = { files: new Set(), folders: new Set(), asked: new Set(), open: new Set() }
+    let programs: Set<string> = new Set()
+    for (const view of own) {
+      const search = searchedBy(view, seat)
+      if (search == null) {
+        programs.add("")
+        continue
+      }
+      programs.add(search[0])
+      bashPathValidation.closedToSearch(search[0], search.slice(1), view.cwds, context, seat, true, here)
+      bashPathValidation.closedToSearch(search[0], search.slice(1), [...new Set([cwd, ...view.cwds])], context, seat, false, closed)
+    }
+    if (programs.size != 1 || programs.has("")) {
+      continue
+    }
+    const ends = span.node.children.find(child => child.text == "--")
+    searches.push({ at: shift + (ends == null ? span.end : ends.startIndex), ends: ends != null, program: [...programs][0], closed, here })
+  }
+  return searches
+}
+
+function lineWithout(command: string, searches: Search[], askedToo: bool): LineWithout | null {
+  let line = command
+  let names: Set<string> = new Set()
+  for (const search of searches.sorted((a, b) => b.at - a.at)) {
+    const closed = search.closed
+    const folders = [...closed.folders]
+    const files = askedToo ? [...closed.files, ...closed.asked] : [...closed.files]
+    const all = folders.concat(files)
+    if (all.length == 0) {
+      continue
+    }
+    if (all.length > MOST_LEFT_OUT || all.some(name => regex.test(SPELLS_MORE, name) || (!name.startsWith(".") && closed.open.has(name)))) {
+      return null
+    }
+    const words = wordsFor(search.program, folders, files)
+    line = line.slice(0, search.at) + (search.ends ? `${words} ` : ` ${words}`) + line.slice(search.at)
+    for (const name of [...search.here.folders].map(name => `${name}/`).concat([...search.here.files], askedToo ? [...search.here.asked] : [])) {
+      names.add(name)
+    }
+  }
+  return line == command ? null : { line, names: [...names] }
+}
+
+function leavesOut(given: json.Value, use: tool.Use): tool.LeftOut | null uses files, shell, clock, random, screen {
+  const command = wirecore.text(given, "command")
+  if (given == null || given.kind != "map" || !SEARCHES.some(program => command.includes(program))) {
+    return null
+  }
+  const fields = given.map
+  const context = crewmatePermissionPosture.withAllowedCommandRules(skillTurn.permissionContext(use.seat), use.granted ?? [])
+  const cwd = shellExec.resolveShellCwd(fields.has("cwd") ? wirecore.text(given, "cwd") : null, use.seat)
+  const searches = searchesOf(command, cwd, use.seat, context)
+  const ruled = lineWithout(command, searches, false)
+  const all = lineWithout(command, searches, true)
+  const withLine: (line: string) => json.Value = line => ({ kind: "map", map: new Map([...fields, ["command", line]]) })
+  const judged: (line: string) => string uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied = line => bashPermissions.bashToolHasPermission(withLine(line), context, use.seat).behavior
+  const first = ruled?.line ?? command
+  const decided = ruled == null && all == null ? "allow" : judged(first)
+  const taken = decided == "allow" ? ruled : all != null && all.line != first && judged(all.line) == "allow" ? all : decided == "deny" ? null : ruled
+  if (taken == null || commandRules(context).some(rule => bashPermissions.reaches(rule, { command, cwd }, use.seat) && !bashPermissions.reaches(rule, { command: taken.line, cwd }, use.seat))) {
+    return null
+  }
+  return { input: withLine(taken.line), line: taken.line, names: taken.names }
+}
+
+function commandRules(context: permissions.ToolPermissionContext): string[] {
+  return [...rules.getRuleByContentsForToolName(context, BashTool.TOOL.name, "deny").keys(), ...rules.getRuleByContentsForToolName(context, BashTool.TOOL.name, "ask").keys()]
+}

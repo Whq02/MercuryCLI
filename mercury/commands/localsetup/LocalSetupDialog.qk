@@ -9,7 +9,6 @@ const LOCAL_SETUP_WILL_RUN = "will run"
 const LOCAL_SETUP_RUNNING = "running\u{2026}"
 const LOCAL_SETUP_STOPPED_HERE = `not run${itemGap.GAP}stopped here`
 const LOCAL_SETUP_STEP_COUNT = 6
-const STEP_ORDER = ["1", "2", "2b", "3", "4", "4b", "5", "6"]
 const LETTERED = ["2b", "4b"]
 const CELL_INDENT = "  "
 const ROW_INDENT = "    "
@@ -18,7 +17,7 @@ const ASK_STEP_MS = 50
 const ORDER = "localsetup:"
 const ESC_CLOSES = regex.compile(`${itemGap.GAP}esc closes$`, "")
 
-type ChoiceRow = { tag: string, words: string, on?: string, current?: bool }
+type ChoiceRow = { tag: string, words: string }
 
 type Ask = { step: string, found: string, willRun: string, title?: string, needsSudo: bool, keys?: string, rows?: ChoiceRow[], input?: string }
 
@@ -143,12 +142,12 @@ function inferredSummary(state: DialogState, stopped: bool): Summary {
     stopped,
     done: state.steps.filter(step => step.phase == "ran").map(step => step.step),
     skipped: state.steps.filter(step => step.phase == "skipped").map(step => step.step),
-    notDone: [...state.steps.filter(step => !isDone(step)).map(step => step.step), ...STEP_ORDER.filter(step => !seen.includes(step) && !LETTERED.includes(step))]
+    notDone: [...state.steps.filter(step => !isDone(step)).map(step => step.step), ...setupRoad.ORDER.filter(step => !seen.includes(step) && !LETTERED.includes(step))]
   }
 }
 
 function isChoice(step: StepState | null): bool {
-  return step != null && step.rows != null && (step.rows ?? []).length > 0
+  return step != null && step.rows != null && step.rows.length > 0
 }
 
 function moveCursor(rows: ChoiceRow[], cursor: int | null, delta: int): int | null {
@@ -166,10 +165,7 @@ function askOf(plan: setupTypes.SetupStepPlan): Ask {
   const rows = plan.rows
   if (rows != null) {
     ask.rows = rows.map(row => {
-      let shown: ChoiceRow = { tag: row.tag, words: row.words, on: row.on }
-      if (row.current == true) {
-        shown.current = true
-      }
+      let shown: ChoiceRow = { tag: row.tag, words: row.words }
       return shown
     })
   }
@@ -272,12 +268,6 @@ door function endedNow() {
     dialog.ended = true
     dialog.summary = inferredSummary(dialog, dialog.stopRequested)
   }
-}
-
-door function failedWith(words: string) {
-  dialog.ended = true
-  dialog.error = words
-  dialog.summary = dialog.summary ?? inferredSummary(dialog, false)
 }
 
 door function waitFor() {
@@ -389,7 +379,7 @@ function inLabelOrder(labels: string[]): string[] {
       unique.push(label)
     }
   }
-  unique.sort((a, b) => STEP_ORDER.indexOf(a) - STEP_ORDER.indexOf(b))
+  unique.sort((a, b) => setupRoad.ORDER.findIndex(step => step == a) - setupRoad.ORDER.findIndex(step => step == b))
   return unique
 }
 
@@ -423,7 +413,7 @@ function emit(event: setupTypes.SetupEvent) uses clock, screen, files, shell {
   if (event.type == "step" && plan != null) {
     asked(askOf(plan))
   } else if (event.type == "progress" && event.label != null) {
-    const label: string = event.label ?? "1"
+    const label: string = event.label
     progressed(label, event.line ?? "")
   } else if (event.type == "result" && result != null) {
     resulted(result.label, result.outcome, resultWords(result))
@@ -443,15 +433,11 @@ function switchModel(model: string): setupTypes.SessionSwitch uses clock, screen
     }
     pace.beat(ASK_STEP_MS, "the local setup step the user is waiting on")
   }
-  return { settled: "unavailable", settledBy: "none", saved: "" }
-}
-
-function quitting(): bool {
-  return stopRequested()
+  return { settled: "unavailable", saved: "" }
 }
 
 function running() uses files, shell, network, clock, random, screen, secrets {
-  setupRoad.runSetupRoad({ ask, emit, stopped: quitting, switchModel })
+  setupRoad.runSetupRoad({ ask, emit, stopped: stopRequested, switchModel })
   endedNow()
   chat.repaint(clock.now())
 }
@@ -459,7 +445,7 @@ function running() uses files, shell, network, clock, random, screen, secrets {
 function outcomeRow(step: StepState): Row {
   return match (step.phase) {
     "ran" => { text: `\u{2713} ${step.result ?? "done"}`, tone: "success", bold: false, choice: -1 },
-    "skipped" => { text: `\u{2013} skipped${step.result != null ? `${itemGap.GAP}${step.result ?? ""}` : ""}`, tone: "muted", bold: false, choice: -1 },
+    "skipped" => { text: `\u{2013} skipped${step.result != null ? `${itemGap.GAP}${step.result}` : ""}`, tone: "muted", bold: false, choice: -1 },
     "failed" => { text: `\u{2717} failed${itemGap.GAP}${step.result ?? ""}`, tone: "warning", bold: false, choice: -1 },
     "stopped" => { text: `\u{2013} ${step.result ?? LOCAL_SETUP_STOPPED_HERE}`, tone: "warning", bold: false, choice: -1 },
     "running" => { text: step.progress ?? LOCAL_SETUP_RUNNING, tone: "info", bold: false, choice: -1 },

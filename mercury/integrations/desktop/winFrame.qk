@@ -1,0 +1,188 @@
+const WM_SYSCOMMAND = 0x0112
+const SC_MINIMIZE = 0xf020
+const SC_MAXIMIZE = 0xf030
+const SC_CLOSE = 0xf060
+const SC_KEYMENU = 0xf100
+const SC_RESTORE = 0xf120
+const SYSTEM_MENU_KEY = 0x20
+const HIT_CLIENT = 1
+const HIT_CAPTION = 2
+const HIT_SYSTEM_MENU = 3
+const HIT_MENU_BAR = 5
+const HIT_ACROSS = 6
+const HIT_UPRIGHT = 7
+const HIT_MINIMIZE = 8
+const HIT_MAXIMIZE = 9
+const HIT_LEFT = 10
+const HIT_CORNER = 17
+const HIT_CLOSE = 20
+const WS_CHILD = 0x40000000
+const WS_MAXIMIZEBOX = 0x00010000
+const WS_MINIMIZEBOX = 0x00020000
+const WS_SYSMENU = 0x00080000
+const CAPTION_BUTTONS = 5
+const MENUS_DEEP = 6
+const SWP_SHIFT = 0x4014
+const OBJECT_UPRIGHT = 0xfffffffb
+const OBJECT_ACROSS = 0xfffffffa
+const SCROLL_BAR_BYTES = 60
+const SB_LINE_BACK = 0
+const SB_LINE_ON = 1
+const SB_PAGE_BACK = 2
+const SB_PAGE_ON = 3
+const SB_ENDS = 8
+const SIDES = [[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 0, 1], [1, 0, 0, 1], [0, 0, 1, 1]]
+
+type Shift = { window: int, sides: int[], at: desktopDriver.DesktopPoint, bounds: desktopDriver.DesktopBounds }
+
+let shift: Shift | null = null
+
+door function shiftNow(): Shift | null {
+  return shift
+}
+
+door function keepShift(next: Shift | null) {
+  shift = next
+}
+
+door function styleOf(window: int): int uses shell fails system.Missing {
+  return system.call(winBackground.user("GetWindowLongPtrW"), "pp>p", [window, winBackground.GWL_STYLE])
+}
+
+door function frameOf(window: int): int uses shell fails system.Missing {
+  let frame = window
+  while ((styleOf(frame) & (WS_CHILD | WS_SYSMENU)) == WS_CHILD) {
+    frame = system.call(winBackground.user("GetAncestor"), "pp>p", [frame, winBackground.GA_PARENT])
+  }
+  return frame
+}
+
+door function isLarge(window: int): bool uses shell fails system.Missing {
+  return system.call(winBackground.user("IsZoomed"), "p>i", [window]) != 0
+}
+
+door function partAt(window: int, at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  const hit = winBackground.hitAt(window, at)
+  const frame = hit <= HIT_CLIENT ? window : frameOf(window)
+  const bounds = hit <= HIT_CLIENT || (styleOf(frame) & WS_SYSMENU) == 0 ? null : winDesktop.windowBounds(frame)
+  if (bounds == null) {
+    return hit
+  }
+  const out = system.memory(16)
+  const told = system.call(winDesktop.fn(winDesktop.DWMAPI, "DwmGetWindowAttribute"), "pppp>i", [frame, CAPTION_BUTTONS, out, 16]) == 0
+  const [left, top, right, bottom] = [0, 4, 8, 12].map(word => 0.0 + winDesktop.signed32(system.word(out + word, 4)))
+  system.release(out)
+  const x = at.x - bounds.x - (bounds.width - winBackground.ownSize(frame).width)
+  const y = at.y - bounds.y
+  if (!told || right <= left || x < left || x >= right || y < top || y >= bottom) {
+    return hit
+  }
+  return (styleOf(frame) & (WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) == 0 ? HIT_CLOSE : [HIT_MINIMIZE, HIT_MAXIMIZE, HIT_CLOSE][Math.trunc((x - left) * 3.0 / (right - left))]
+}
+
+function ownPart(hit: int): bool {
+  return hit > HIT_CLIENT
+}
+
+function shifts(hit: int): bool {
+  return hit == HIT_CAPTION || (hit >= HIT_LEFT && hit <= HIT_CORNER)
+}
+
+door function commandOf(window: int, hit: int, count: int): int uses shell fails system.Missing {
+  if (hit == HIT_MAXIMIZE || (hit == HIT_CAPTION && count == 2 && (styleOf(window) & WS_MAXIMIZEBOX) != 0)) {
+    return isLarge(window) ? SC_RESTORE : SC_MAXIMIZE
+  }
+  return hit == HIT_CLOSE ? SC_CLOSE : hit == HIT_MINIMIZE ? SC_MINIMIZE : 0
+}
+
+function said(code: int, wide: int, long: int, down: int[] = []): winBackground.Message {
+  return { code, wide, long, down }
+}
+
+door function menusShut(window: int) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  for (let turn = 0; turn < MENUS_DEEP && winBackground.seatOf(winBackground.threadOf(window)).menu; turn += 1) {
+    winBackground.delivered(window, [said(winBackground.WM_KEYDOWN, winDesktop.VK_ESCAPE, 1), said(winBackground.WM_KEYUP, winDesktop.VK_ESCAPE, 0xc0000001)], false)
+  }
+}
+
+door function menuOpened(window: int, key: int, clicks: winBackground.Message[]) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  winBackground.wake(window)
+  menusShut(window)
+  winBackground.delivered(window, [said(WM_SYSCOMMAND, SC_KEYMENU, key), ...clicks], false)
+}
+
+door function barScrolled(window: int, upright: bool, at: desktopDriver.DesktopPoint, count: int) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const info = system.memory(SCROLL_BAR_BYTES)
+  system.setWord(info, 4, SCROLL_BAR_BYTES)
+  const told = system.call(winBackground.user("GetScrollBarInfo"), "ppp>i", [window, upright ? OBJECT_UPRIGHT : OBJECT_ACROSS, info]) != 0
+  const [left, top, right, bottom, button, thumbStart, thumbEnd] = [4, 8, 12, 16, 20, 24, 28].map(word => winDesktop.signed32(system.word(info + word, 4)))
+  system.release(info)
+  if (!told) {
+    return
+  }
+  const place = Math.round(upright ? at.y : at.x) - (upright ? top : left)
+  const length = upright ? bottom - top : right - left
+  if (place >= thumbStart && place < thumbEnd) {
+    return
+  }
+  const part = place < button ? SB_LINE_BACK : place < thumbStart ? SB_PAGE_BACK : place >= length - button ? SB_LINE_ON : SB_PAGE_ON
+  const code = upright ? winFields.WM_VSCROLL : winFields.WM_HSCROLL
+  winBackground.delivered(window, [...winRows.span(0, count).map(_ => said(code, part, 0)), said(code, SB_ENDS, 0)], false)
+}
+
+door function pressed(window: int, hit: int, at: desktopDriver.DesktopPoint, which: desktopDriver.DesktopButton, count: int): bool uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const place = winBackground.placed({ window, x: Math.round(at.x), y: Math.round(at.y) })
+  const frame = frameOf(window)
+  const command = which == "left" ? commandOf(frame, hit, count) : 0
+  if (command != 0) {
+    const above = winBackground.neighbour(frame)
+    winBackground.delivered(frame, [said(WM_SYSCOMMAND, command, place)], false)
+    if (winBackground.standing(above) && winBackground.neighbour(frame) != above) {
+      system.call(winBackground.user("SetWindowPos"), "ppppppp>i", [frame, above, 0, 0, 0, 0, winBackground.SWP_IN_PLACE])
+    }
+  } else if (hit == HIT_SYSTEM_MENU || (hit == HIT_CAPTION && which == "right")) {
+    menuOpened(frame, SYSTEM_MENU_KEY, [])
+  } else if (which != "left") {
+    return false
+  } else if (hit == HIT_MENU_BAR) {
+    menuOpened(window, 0, [said(winBackground.WM_MOUSEMOVE, 0, place), said(winBackground.buttonMessage("left", true, false), winBackground.MK_LBUTTON, place, [winBackground.VK_LBUTTON]), said(winBackground.buttonMessage("left", false, false), 0, place)])
+  } else if (hit == HIT_UPRIGHT || hit == HIT_ACROSS) {
+    barScrolled(window, hit == HIT_UPRIGHT, at, count)
+  } else {
+    return false
+  }
+  return true
+}
+
+door function grabbed(part: int, hit: int, at: desktopDriver.DesktopPoint): bool uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const window = frameOf(part)
+  const large = hit == HIT_CAPTION && isLarge(window) ? winDesktop.windowBounds(window) : null
+  if (large != null) {
+    winBackground.delivered(window, [said(WM_SYSCOMMAND, SC_RESTORE, 0)], false)
+  }
+  const bounds = winDesktop.windowBounds(window)
+  if (bounds == null || !shifts(hit)) {
+    return false
+  }
+  const stands = large == null ? bounds : { ...bounds, x: at.x - bounds.width * (at.x - large.x) / large.width, y: large.y }
+  keepShift({ window, sides: hit == HIT_CAPTION ? [1, 1, 1, 1] : SIDES[hit - HIT_LEFT], at, bounds: stands })
+  return true
+}
+
+door function shiftedTo(at: desktopDriver.DesktopPoint): bool uses shell fails system.Missing {
+  const held = shiftNow()
+  if (held == null) {
+    return false
+  }
+  const across = at.x - held.at.x
+  const down = at.y - held.at.y
+  const bounds = held.bounds
+  const left = bounds.x + across * held.sides[0]
+  const top = bounds.y + down * held.sides[1]
+  const right = bounds.x + bounds.width + across * held.sides[2]
+  const bottom = bounds.y + bounds.height + down * held.sides[3]
+  const parent = (styleOf(held.window) & WS_CHILD) == 0 ? 0 : system.call(winBackground.user("GetAncestor"), "pp>p", [held.window, winBackground.GA_PARENT])
+  const spot: winBackground.Spot = parent == 0 ? { window: held.window, x: Math.round(left), y: Math.round(top) } : winBackground.inside(parent, { x: left, y: top })
+  system.call(winBackground.user("SetWindowPos"), "ppppppp>i", [held.window, 0, spot.x, spot.y, max(1, Math.round(right - left)), max(1, Math.round(bottom - top)), SWP_SHIFT])
+  return true
+}

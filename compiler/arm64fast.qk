@@ -168,12 +168,11 @@ function viewRead(mut a: schema.Code, mut s: arm64.Stack) {
   const i = arm64.value(a, s, index, 0)
   const r = arm64.dest(a, s, i, i)
   const code = site(VREAD, s.homes[s.view], i, scale(size) | (s.vk << 2), r, arm64.busy(s) & arm64.POOL)
-  note(a, s, code)
+  const slow = later(a, s, code)
   arm64.word(a, 0xeb00001f | (arm64.preserved(s.vk + 2) << 16) | (i << 5))
-  arm64.word(a, 0x54000062)
+  arm64.fixup(a, assembly.BRANCH19, slow, 0x54000002)
   arm64.word(a, (size == 1 ? 0x38606800 : size == 2 ? 0x78606800 : size == 4 ? 0xb8606800 : 0xf8606800) | (i << 16) | (arm64.preserved(s.vk + 1) << 5) | r)
-  arm64.word(a, 0x14000002)
-  arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
+  assembly.place(a, slow + 1)
   arm64.hold(s, arm64.VALUE | (r << 4))
 }
 
@@ -187,12 +186,11 @@ function viewPoke(mut a: schema.Code, mut s: arm64.Stack) {
   const v = arm64.operand(a, s, item, arm64.mask(index))
   const i = arm64.value(a, s, index, v == 31 ? 0 : 1 << v)
   const code = site(VPOKE, s.homes[s.view], i, scale(size) | (s.vk << 2), v, arm64.busy(s) & arm64.POOL)
-  note(a, s, code)
+  const slow = later(a, s, code)
   arm64.word(a, 0xeb00001f | (arm64.preserved(s.vk + 2) << 16) | (i << 5))
-  arm64.word(a, 0x54000062)
+  arm64.fixup(a, assembly.BRANCH19, slow, 0x54000002)
   arm64.word(a, (size == 1 ? 0x38206800 : size == 2 ? 0x78206800 : size == 4 ? 0xb8206800 : 0xf8206800) | (i << 16) | (arm64.preserved(s.vk + 1) << 5) | v)
-  arm64.word(a, 0x14000002)
-  arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
+  assembly.place(a, slow + 1)
   arm64.hold(s, arm64.NUMBER)
 }
 
@@ -364,6 +362,15 @@ function note(mut a: schema.Code, mut s: arm64.Stack, code: int): int {
   return spot
 }
 
+function later(mut a: schema.Code, mut s: arm64.Stack, code: int): int {
+  arm64.linked(a, s, 0)
+  const slow = assembly.fresh(a, 2)
+  s.sites.push(code)
+  s.marks.push(a.rows.length)
+  s.spots.push(slow)
+  return slow
+}
+
 function field(mut a: schema.Code, op: int, at: int, r: int) {
   arm64.word(a, op | ((at >> 3) << 10) | (r << 5))
 }
@@ -383,6 +390,11 @@ function trampolines(mut a: schema.Code, s: arm64.Stack, mut codes: int[]) {
       assembly.place(a, s.spots[k])
       dwarf.again(a, s.marks[k])
       arm64.fixup(a, assembly.BRANCH26, shared(a, code), a.frame == 0 ? 0x14000000 : 0x94000000)
+    } else if ((code & KIND) == VREAD || (code & KIND) == VPOKE) {
+      assembly.place(a, s.spots[k])
+      dwarf.again(a, s.marks[k])
+      arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
+      arm64.fixup(a, assembly.BRANCH26, s.spots[k] + 1, 0x14000000)
     }
     codes.push(code)
   }

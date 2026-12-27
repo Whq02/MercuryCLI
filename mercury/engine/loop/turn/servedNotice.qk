@@ -1,31 +1,41 @@
 const WRITE_BACK_WARNING = "Mercury 2.0 kept your new Claude sign-in but could not update the 1.1 Keychain entry."
 
-function attended(): bool {
-  return !processState.getIsNonInteractiveSession() || runnerRows.sessionId() != ""
-}
-
-function told(mut request: dialog.Request, session: chat.Session, line: string) uses files, shell, screen, clock {
+function told(mut request: dialog.Request, session: chat.Session, line: string, leftOut?: string[]) uses files, shell, screen, clock, random {
   const lead = session.crew.name == crew.LEAD
-  noToolReply.noted(request, session, "warning", line)
-  if (lead && !attended()) {
+  noToolReply.noted(request, session, "warning", line, leftOut)
+  if (lead && !runtimePosture.canAnswerAsks()) {
     chat.noticed("warning", line)
   }
   if (!lead) {
     chat.crewed(crew.worked(session.crew.name, line, false, clock.now(), null))
-    crew.notify(systemNotice.report(`${session.crew.name}: ${line}`), clock.now())
+    commandQueue.takes({ value: systemNotice.report(`${session.crew.name}: ${line}`), ride: "quiet", priority: "next" }, clock.now())
   }
 }
 
-function noted(target: route.Target, mut request: dialog.Request, session: chat.Session, reply: dialog.Reply) uses files, shell, screen, clock {
-  for (const line of refusedTools.takeUntold(request.seat ?? "")) {
-    told(request, session, line)
+function saidLeftOut(history: dialog.Turn[]): bool {
+  return history.some(turn => turn.parts.some(part => part.kind == "text" && part.level == "suggestion" && part.text.startsWith(thinkingBinding.LEFT_OUT)))
+}
+
+function noted(target: route.Target, mut request: dialog.Request, session: chat.Session, reply: dialog.Reply) uses files, shell, screen, clock, random {
+  const seat = request.seat ?? ""
+  const changes = refusedTools.takeUntold(seat)
+  for (const change of changes) {
+    told(request, session, change.line, change.leftOut)
+  }
+  const leftOut = thinkingBinding.takeLeftOut(seat)
+  if (leftOut != null && runtimePosture.canAnswerAsks() && changes.length == 0 && !sentNames.rewritten(request.history) && !saidLeftOut(request.history) && thinkingBinding.firstReceipt(`left out ${seat}`)) {
+    noToolReply.noted(request, session, "suggestion", leftOut)
   }
   if (oauthLifecycle.takeWriteBackNotice()) {
     told(request, session, WRITE_BACK_WARNING)
+  }
+  const payer = seat == "" ? setAside.takeUntold() : ""
+  if (payer != "") {
+    told(request, session, payer)
   }
   const departed = servedModel.departure(target, reply)
   if (departed == null || departed.blocked || !servedModel.firstTold(session.crew.name, departed)) {
     return
   }
-  told(request, session, servedModel.line(departed, session.crew.name == crew.LEAD && attended() ? servedModel.way() : ""))
+  told(request, session, servedModel.line(departed, session.crew.name == crew.LEAD && runtimePosture.canAnswerAsks() ? servedModel.way() : ""))
 }

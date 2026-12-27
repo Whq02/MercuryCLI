@@ -28,8 +28,7 @@ const LAND = 144
 const FAULTS = 152
 const READING = 160
 const ALL = 168
-const POOL = 176
-const SIGNALS = POOL + rt_heap.SHELVES
+const SIGNALS = 176
 const NEXT_SIGNAL = SIGNALS + 8
 const SYNC_ENTRY = NEXT_SIGNAL + 8
 const WORDS = SYNC_ENTRY + 8
@@ -49,6 +48,43 @@ const FAULT_RUN = FAULT_LAST + 8
 const HEARD = FAULT_RUN + 8
 const UNSEEN = HEARD + 8
 const UNSEEN_KEPT = UNSEEN + 8
+const CODES = UNSEEN_KEPT + 8
+const HOLDERS = CODES + 8
+const MET = HOLDERS + 8
+const HEEDS = MET + 8
+const ASKS = HEEDS + 8
+const MORE = ASKS + 8
+const SENDS = MORE + 8
+const HOLDING = SENDS + 8
+const WAITS = HOLDING + 8
+const OUTER = WAITS + 8
+const CROSSED = OUTER + 8
+const HANDS = CROSSED + 8
+const SPARE = HANDS + 8
+const OUT = SPARE + 8
+const HOT = OUT + 8
+const BACKLOG = HOT + 8
+const LAID_BY = BACKLOG + 16
+const BUSY = LAID_BY + 16
+const CHANGING = BUSY + 8
+const ATONCE = CHANGING + 8
+const MARK_KEY = ATONCE + 8
+const ANSWER = MARK_KEY + 8
+const ANSWERED = ANSWER + 8
+const MAIL = ANSWERED + 8
+const BENEATH = MAIL + 8
+const MADE = BENEATH + 8
+const ALARM = MADE + 8
+const NEAR = ALARM + 16
+const SYNCS = NEAR + 8
+const LINES = SYNCS + 8
+const SLEPT = LINES + 8
+const FALLEN = SLEPT + 8
+const SPOILT = FALLEN + 8
+const DOZE = ALARM + 128
+const RANG = DOZE + 8
+const INLINE_FRAME = RANG + 8
+const INLINE_SIZE = 128
 const RESCUE_BYTES = 0x4000
 const INSIDE = 0x100000000
 
@@ -89,7 +125,36 @@ const TICKET = 216
 const ORIGIN = 224
 const TURNS = 232
 const BIRTH = 240
-const TASK = 248
+const DOOMED = 248
+const ASLEEP = 256
+const BESIDE = 264
+const HOLDS = 264
+const LEVELS = 7
+const MOST_BENEATH = 32
+const STILL_MS = 50
+const NAMES = 0
+const REACH = 3
+const ALTERS = 6
+const PAIRS = 1024
+const MIX = 6364136223846793005
+const COMING = 328
+const HEARS = 336
+const UNDER = 344
+const ASKING = 352
+const NUMBER = 360
+const GUARD = 368
+const LEAVING = 376
+const TASK = 384
+
+const HEAR_SOURCE = 8
+const HEAR_NATIVE = 16
+const HEAR_BYTES = 24
+
+const HEED_NEXT = 0
+const HEED_TICKET = 8
+const HEED_TASK = 16
+const HEED_INSIDE = 24
+const HEED_BYTES = 32
 
 const KIND = 0
 const HANDLE = 8
@@ -99,9 +164,11 @@ const FIRST = 32
 const SECOND = 40
 const NOTED = 48
 const FENCE = 56
-const WORKER = 24
+const OVER = 0
+const BEHIND = 8
+const ERRAND = 16
+const HAND = 24
 const DESCRIPTOR = 32
-const WAKE = 40
 const OUTCOME = 48
 const NOTE_PATH = 56
 const LINE_TEXT = 64
@@ -110,25 +177,62 @@ const PRIVATE_HEAP = 80
 const FILE_INPUT = 88
 const SINK = 96
 const FILE_MODE = 104
-const FENCE_BYTES = 112
+const HAND_THREAD = 24
+const HAND_BELL = 32
+const HAND_WORK = 48
+const HAND_NEXT = 56
+const HAND_BORN = 64
+const HAND_STATE = 88
+const HAND_NEAR = 96
+const HAND_HOT = 104
+const HAND_SINCE = 112
+const HAND_ERRAND = 120
+const HAND_FRONT = 128
+const HAND_CALLS = 256
+const HAND_BYTES = 384
+const DOZING = 0x100000000
+const MOST_HANDS = 64
+const MOST_ALIKE = 56
+const READS = 1
+const CHANGES = 2
+const LINE_MS = 20
+const EVERY = 0x7fffffff
+const RESTING = 16
+const LINGER = 1000
+const AMPLE = 0x100000
 const WRITE_LENGTH = 104
 const WRITE_NEXT = 112
 const WRITE_RECORD = 120
 const WRITE_HANDLE = 128
-const WRITE_BYTES = 136
+const WRITE_SIZE = 136
+const WRITE_BYTES = 144
+const FRAME_MISSED = 1
 const PRINT = 10
 const READ_HANDLE = 96
 const READ_NEXT = 104
-const READ_SCRATCH = 112
 const READ_STOP = 176
 const READ_FROM = 184
 const READ_MOST = 192
-const READ_BYTES = 200
+const READ_KEY = 200
+const READ_DISK = 208
+const READ_BYTES = 216
+const SHORT_NOTE = 65536
 const CONNECT_INPUT = -1
 const SYNC_INPUT = -2
 const RESOLVE_INPUT = -3
 const PARTS_INPUT = -4
 const WATCH_INPUT = -5
+const SEND_INPUT = -6
+const SENTRY_INPUT = -7
+const CARRY_INPUT = -8
+const SEND_LANE = 136
+const SEND_END = 144
+const SEND_SENT = 152
+const SEND_STOP = 160
+const SEND_BYTES = 168
+const SEVERED = -9
+const LANE_CUT = 16
+const LANE_SHARED = 24
 const PARTS_TASKS = READ_BYTES
 const PARTS_COUNT = PARTS_TASKS + 8
 const PARTS_EACH = PARTS_COUNT + 8
@@ -142,6 +246,10 @@ const PARTS_SIEVE = PARTS_GUARD + 8
 const PARTS_BUFFER = PARTS_SIEVE + 8
 const PARTS_HANDLE = PARTS_BUFFER + 8
 const PARTS_BYTES = PARTS_HANDLE + 8
+const CARRY_CALL = READ_BYTES
+const CARRY_FIRST = CARRY_CALL + 8
+const CARRY_SECOND = CARRY_FIRST + 8
+const CARRY_BYTES = CARRY_SECOND + 8
 const CONNECT_HOST = READ_BYTES
 const CONNECT_PORT = CONNECT_HOST + 8
 const CONNECT_LIMIT = CONNECT_PORT + 8
@@ -149,12 +257,16 @@ const CONNECT_END = CONNECT_LIMIT + 8
 const CONNECT_SLOT = CONNECT_END + 8
 const CONNECT_BYTES = CONNECT_SLOT + 8
 const FAULTED = -0x46415554
+const ENDING = 10000
 const FAULT_WORDS = PRIVATE_HEAP
 const WORK = 9
-const SCRATCH = 64
+const SPREAD = 14
+const MAILED = 15
 const FILE_WAIT = -2
-const FILE_NEXT = 128
-const RECORD = 136
+const NOTHING = -0x4000000000000000
+const FILE_NEXT = 64
+const AGE = 72
+const RECORD = 80
 
 const SOCKET = 1
 const TIMER = 2
@@ -166,8 +278,12 @@ const TAPE = 6
 const LATE = 7
 const CUT = 8
 const SLICE = 10
+const LOOK_MS = 250
+const FEED = 11
+const SEND = 13
 const NEVER = 0x7fffffffffffffff
 const RATING = 16
+const AWAKE = 60000
 const FELL = 2
 
 const PC = 8
@@ -189,22 +305,14 @@ function queue(pair: block, task: block): int {
 
 function frame(h: block, code: number, words: number, parent: int): int {
   const bytes = layout.JOB_FRAME + words * 8
-  const depth = (parent == 0 ? 0 : load(parent - 16)) + bytes
+  const depth = (parent == 0 ? 0 : load(parent - 8)) + bytes
   if (depth > layout.STACK_BYTES) {
     return rt_fault.raise(h, literal("stack overflow"))
   }
-  const total = bytes + 8
-  const capacity = total <= rt_heap.SMALL ? total : rt_heap.rounded(total)
-  const slot = capacity <= rt_heap.SMALL ? capacity : rt_heap.slot(capacity)
-  const pool = load(h + STATE) + POOL + slot
-  let f = load(pool)
-  if (f == 0) {
-    f = rt_heap.alloc(h, capacity - 8) + 16
-    store(f - 8, slot)
-  } else {
-    store(pool, load(f))
-  }
-  store(f - 16, depth)
+  const state = load(h + STATE)
+  const local = state + INLINE_FRAME
+  const f = (bytes <= INLINE_SIZE && parent == 0 && load(state + ROOT) != 0 && load(local) == 0 ? local : rt_heap.spare(h, bytes)) + 8
+  store(f - 8, depth)
   store(f, code)
   store(f + PC, 0)
   store(f + PARENT, parent)
@@ -212,11 +320,17 @@ function frame(h: block, code: number, words: number, parent: int): int {
   return f
 }
 
-function recycle(state: block, f: slot): int {
-  const pool = state + POOL + load(f - 8)
-  store(f, load(pool))
-  store(pool, f)
-  return 0
+function frameSize(f: block): number {
+  const parent = load(f + PARENT)
+  return load(f - 8) - (parent == 0 ? 0 : load(parent - 8)) - layout.JOB_FRAME
+}
+
+function recycle(h: block, f: block) {
+  if (f - 8 == load(h + STATE) + INLINE_FRAME) {
+    store(f - 8, 0)
+  } else {
+    rt_heap.file(h, f - 8)
+  }
 }
 
 function push(f: block, value: int): int {
@@ -243,6 +357,25 @@ function handles(h: block): int {
 function scoped(h: block): bool {
   const state = load(h + STATE)
   return state != 0 && load(h + JOURNAL) != 0 && load(load(state + CURRENT) + KEPT) == 0
+}
+
+function recorded(task: block): bool {
+  return load(load(task + GROUP)) != 0 && load(task + KEPT) == 0
+}
+
+function tabled(h: block, task: block): int {
+  return recorded(task) ? load(task + GROUP) + (load(task + ATOMIC) == 0 ? 24 : 32) : h + 80
+}
+
+function numbered(task: block, fd: handle): int {
+  return recorded(task) && load(task + ATOMIC) != 0 ? fd - INSIDE : fd
+}
+
+function sever(h: block, task: block, fd: handle) {
+  const native = rt_handles.vacate(tabled(h, task), numbered(task, fd))
+  if (native >= 0) {
+    rt_network.shut(native)
+  }
 }
 
 function group(h: block, owner: block): int {
@@ -279,14 +412,20 @@ function create(h: block, f: int, g: block, inner: int, gives: int): int {
   store(task + PROMPT, 0)
   store(task + PARK, 0)
   store(task + KEPT, 0)
+  store(task + DOOMED, 0)
+  store(task + UNDER, 0)
+  store(task + ASKING, 0)
   store(task + HARD, 0)
   store(task + HELD, 0)
+  store(task + ASLEEP, 0)
   store(task + AWAITS, 0)
   store(task + ALLOW, 0)
   store(task + ORIGIN, 0)
   store(task + TICKET, 0)
   store(task + TURNS, 0)
   store(task + BIRTH, 0)
+  store(task + GUARD, 0)
+  store(task + LEAVING, 0)
   const first = load(state + ALL)
   store(task + AHEAD, first)
   store(task + ABACK, 0)
@@ -295,6 +434,9 @@ function create(h: block, f: int, g: block, inner: int, gives: int): int {
   }
   store(state + ALL, task)
   store(task + OWNER, rt_share.gain(load(state + CURRENT)))
+  const made = load(state + MADE) + 1
+  store(state + MADE, made)
+  store(task + NUMBER, made)
   if (inner == 0) {
     const serial = load(g + SERIAL) + 1
     store(g + SERIAL, serial)
@@ -323,13 +465,21 @@ function begin(h: block, args: list, program: int, code: number, words: number, 
   if (simulate || first != 0 && rt_text.alike(first, literal("--record")) != 0) {
     input = rt_journal.begin(h, args, program, simulate)
   }
-  const state = rt_heap.alloc(h, UNSEEN_KEPT + 8)
+  const state = rt_heap.alloc(h, INLINE_FRAME + INLINE_SIZE)
+  store(state + ASKS, 0)
+  store(state + SENDS, 0)
+  store(state + WAITS, 0)
+  store(state + OUTER, 0)
   store(state + SIMULATION, simulate ? 1 : 0)
+  store(state + LINES, 0)
+  store(state + FALLEN, 0)
+  store(state + SPOILT, 0)
   store(state + SINCE, rt_segment.tick())
   store(state + BEGUN, rt_os.steady(h))
   store(h + STATE, state)
   store(state + SIGNALS, rt_map.make(h, 0, 0))
   store(state + NEXT_SIGNAL, 0)
+  store(state + MADE, 0)
   store(state + PROGRAM, program)
   store(state + SHAPES, shapes)
   const f = frame(h, code, words, 0)
@@ -351,7 +501,7 @@ function enqueue(state: block, task: block, foreground: bool): int {
   return 0
 }
 
-function again(h: block, f: block, pc: int): int {
+function again(h: block, f: block, coming: int, pc: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   const at = pc & 0xffffffff
@@ -364,6 +514,15 @@ function again(h: block, f: block, pc: int): int {
   }
   if (parked(task)) {
     const record = load(task + PARK)
+    if (load(record + KIND) == FEED && fed(record) || load(record + KIND) == SEND && check(h, record, 0, 0)) {
+      return ready(state, task)
+    }
+    if (load(state + HOLD) != 0 && load(task + ASLEEP) == 0) {
+      store(task + ASLEEP, 1)
+      store(task + BESIDE, load(state + HOLDERS))
+      store(state + HOLDERS, task)
+    }
+    store(state + HOLD, 0)
     const journal = load(h + JOURNAL)
     if (journal != 0 && load(record + NOTED) != 0 && load(journal + rt_journal.USED) != 0) {
       store(record + NOTED, load(record + NOTED) | rt_journal.BUFFERED)
@@ -373,6 +532,7 @@ function again(h: block, f: block, pc: int): int {
     store(list, task)
     return 0
   }
+  store(task + COMING, coming > 0 ? coming : 0)
   return ready(state, task)
 }
 
@@ -394,7 +554,7 @@ function enter(h: block, f: int, code: number, count: number, words: number, pc:
   const child = frame(h, code, words, f)
   arguments(f, child, count)
   store(load(load(h + STATE) + CURRENT) + FRAME, child)
-  return again(h, f, pc)
+  return again(h, f, 0, pc)
 }
 
 function call(h: block, f: int, word: int, count: number, pc: int): int {
@@ -412,7 +572,7 @@ function launch(h: block, f: int, code: number, count: number, words: number, gi
     store(task + BIRTH, born(h, child, code, count, words, gives, heaps))
   }
   push(f, task)
-  return again(h, f, pc)
+  return again(h, f, task, pc)
 }
 
 function own(h: block, task: block, child: int, count: number, heaps: int): int {
@@ -465,7 +625,15 @@ function named(h: block, f: int, code: number, count: number, words: number, giv
   rt_heap.free(h, flag)
   rt_heap.free(h, argv)
   rt_heap.free(h, key)
-  return again(h, f, pc)
+  return again(h, f, task, pc)
+}
+
+function coded(h: block, places: text, holding: text, crossed: text): int {
+  store(load(h + STATE) + CROSSED, crossed)
+  store(load(h + STATE) + MET, rt_heap.alloc(h, PAIRS * 8))
+  store(load(h + STATE) + CODES, places)
+  store(load(h + STATE) + HOLDING, holding)
+  return 0
 }
 
 function observed(task: block): int {
@@ -486,8 +654,10 @@ function deliver(h: block, state: block, task: block, source: block): int {
   if (load(source + FAULT) != 0) {
     store(task + ORIGIN, load(source + ORIGIN))
   }
-  push(f, planned(h, state, task, rt_share.gain(load(source + FAULT))))
+  const failure = planned(h, state, task, rt_share.gain(load(source + FAULT)))
+  push(f, failure)
   push(f, load(source + VALUE))
+  store(task + COMING, failure)
   return queue(state, task)
 }
 
@@ -664,6 +834,9 @@ function settle(h: block, state: block, task: block, value: int): int {
   const owner = load(task + OWNER)
   store(task + OWNER, 0)
   rt_share.lose(h, owner)
+  if (task == load(state + CURRENT) && task != load(state + ROOT)) {
+    store(state + CURRENT, 0)
+  }
   if (load(task + FAULT) != 0 && load(task + SEEN) == 0 && task != load(state + ROOT)) {
     store(task + LOST, load(state + FAILED))
     store(state + FAILED, task)
@@ -701,14 +874,18 @@ function forgotten(h: block, state: block) {
 }
 
 function complete(h: block, f: int, value: int): int {
-  return leave(h, f, 0, value)
+  return leave(h, f, 0, value, 0)
+}
+
+function handed(h: block, f: int, value: int): int {
+  return leave(h, f, 0, value, value)
 }
 
 function raise(h: block, f: int, failure: int): int {
-  return leave(h, f, failure, 0)
+  return leave(h, f, failure, 0, failure)
 }
 
-function leave(h: block, f: block, failure: int, value: int): int {
+function leave(h: block, f: block, failure: int, value: int, coming: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   const top = load(task + TURNS)
@@ -727,7 +904,7 @@ function leave(h: block, f: block, failure: int, value: int): int {
     unheld(h, top)
   }
   const parent = load(f + PARENT)
-  recycle(state, f)
+  recycle(h, f)
   if (parent == 0) {
     store(task + FAULT, failure)
     return settle(h, state, task, value)
@@ -735,32 +912,44 @@ function leave(h: block, f: block, failure: int, value: int): int {
   store(task + FRAME, parent)
   push(parent, failure)
   push(parent, value)
+  store(task + COMING, coming)
   return ready(state, task)
+}
+
+function takeUp(state: block, task: block) {
+  if (load(task + ATOMIC) == 0) {
+    const g = load(task + GROUP)
+    store(g + WENT, load(g + WENT) + 1)
+  }
+  store(state + CURRENT, task)
+  store(state + HOLD, load(task + HELD))
+  store(task + COMING, 0)
 }
 
 function next(h: block): int {
   const state = load(h + STATE)
-  if (load(state + DROPPED_INPUTS) != 0) { finishDropped(h, state) }
+  if (load(state + FALLEN) != 0) { cleared(h, state) }
   if (load(state + TAPED) != 0 && load(state + OPEN) == 0) {
     recall(h, state)
   }
-  if (load(state + PARKED) != 0 && load(state + HOLD) == 0 && looked(h, state)) {
-    rouse(h, state)
-  }
-  let task = pick(state)
+  let task = foremost(h, state)
   while (task == 0 && (load(state + HOLD) == 0 && idle(h, state) != 0 || broke(h, state))) {
     task = pick(state)
   }
   if (task == 0) {
     return 0
   }
-  store(state + CURRENT, task)
-  const g = load(task + GROUP)
-  if (load(task + ATOMIC) == 0) {
-    store(g + WENT, load(g + WENT) + 1)
-  }
-  attend(h, load(g))
+  takeUp(state, task)
+  attend(h, load(load(task + GROUP)))
   return load(task + FRAME)
+}
+
+function foremost(h: block, state: block): block {
+  if (load(state + DROPPED_INPUTS) != 0) { finishDropped(h, state) }
+  if (load(state + PARKED) != 0 && load(state + HOLD) == 0 && looked(h, state)) {
+    rouse(h, state)
+  }
+  return pick(state)
 }
 
 function broke(h: block, state: block): bool {
@@ -800,14 +989,21 @@ function unqueue(pair: block, task: block): int {
     before = at
     at = load(at + NEXT)
   }
-  if (at != 0) {
-    const rest = load(task + NEXT)
-    store(before == 0 ? pair + HEAD : before + NEXT, rest)
-    if (rest == 0) {
-      store(pair + TAIL, before)
-    }
+  if (at == 0) {
+    return 0
   }
-  return 0
+  const rest = load(task + NEXT)
+  store(before == 0 ? pair + HEAD : before + NEXT, rest)
+  if (rest == 0) {
+    store(pair + TAIL, before)
+  }
+  return 1
+}
+
+function among(cell: block, task: block): bool {
+  let at = load(cell)
+  while (at != 0 && at != task) { at = load(at + NEXT) }
+  return at != 0
 }
 
 function unlist(cell: block, task: block): int {
@@ -815,10 +1011,11 @@ function unlist(cell: block, task: block): int {
   while (load(at) != 0 && load(at) != task) {
     at = load(at) + NEXT
   }
-  if (load(at) == task) {
-    store(at, load(task + NEXT))
+  if (load(at) != task) {
+    return 0
   }
-  return 0
+  store(at, load(task + NEXT))
+  return 1
 }
 
 function recall(h: block, state: block): int {
@@ -851,6 +1048,7 @@ function recall(h: block, state: block): int {
       store(record + KIND, INPUT)
       store(record + HANDLE, 0)
       store(record + END, NEVER)
+      store(record + AGE, 0)
       store(record + NOTED, load(record + CALL))
       store(before == 0 ? state + TAPED : before + NEXT, rest)
       store(task + NEXT, 0)
@@ -876,6 +1074,7 @@ function recall(h: block, state: block): int {
 }
 
 function attend(h: block, journal: int) {
+  if (load(h + rt_heap.CREW) != 0) rt_arena.cool(h, 0)
   if (load(h + rt_heap.HANDOFF) != 0) rt_heap.trimIdle(h)
   if (load(h + JOURNAL) != journal) {
     rt_journal.spilled(h)
@@ -892,6 +1091,10 @@ function ended(state: block): bool {
   return load(state + ASIDE) != 0 && load(load(state + ROOT) + FRAME) == 0
 }
 
+function barred(state: block, task: block): bool {
+  return load(state + OPEN) != 0 && load(task + ATOMIC) == 0 && !apart(task) || ended(state) && apart(task)
+}
+
 function pick(state: block): int {
   const open = load(state + OPEN)
   const aside = load(state + ASIDE) != 0
@@ -899,11 +1102,11 @@ function pick(state: block): int {
   const over = ended(state)
   let before = 0
   let task = load(state + HEAD)
-  while (task != 0 && (open != 0 && load(task + ATOMIC) == 0 && !apart(task) || over && apart(task))) {
+  while (task != 0 && barred(state, task)) {
     before = task
     task = load(task + NEXT)
   }
-  if (aside && task != 0 && apart(task)) {
+  if (aside && task != 0 && apart(task) && load(state + HOLD) == 0) {
     let ahead = before
     let at = task
     while (at != 0 && at != root) {
@@ -956,11 +1159,11 @@ function reader(state: block): int {
 
 function batched(record: block): bool {
   const kind = load(record + KIND)
-  return (kind == SOCKET || kind == WORK) && load(record + HANDLE) > 0
+  return kind == SOCKET && load(record + HANDLE) > 0
 }
 
 function pollGroup(h: block, first: int, count: number): int {
-  const group = rt_heap.alloc(h, count * 8 + 16)
+  const group = rt_heap.alloc(h, count * 8)
   let used = 0
   let task = first
   while (task != 0) {
@@ -1008,8 +1211,74 @@ function rouse(h: block, state: block): int {
   return dispatchReady(h, state, first, group, false)
 }
 
+function called(h: block, state: block) {
+  if (load(state + ASKS) != 0 && rt_os.arrived(h, rt_os.asking(h), 0) != 0) { summoned(h, state) }
+  let task = load(state + MORE) == 0 ? 0 : load(state + PARKED)
+  while (task != 0) {
+    let each = beside(task)
+    while (each != 0) {
+      const native = load(each + HEAR_NATIVE)
+      if (native < 0 ? rt_os.alive(h, 0 - native) == 0 : rt_os.arrived(h, native, 0) != 0) { rt_clock.wake(h, load(task + TICKET)) }
+      each = load(each)
+    }
+    task = load(task + NEXT)
+  }
+}
+
+function beside(task: block): int {
+  const record = load(task + PARK)
+  const kind = load(record + KIND)
+  if ((load(record + CALL) & layout.OPERATION) != 104 || kind != SOCKET && kind != TIMER) {
+    return 0
+  }
+  return kind == TIMER ? load(task + HEARS) : load(load(task + HEARS))
+}
+
+function listening(task: block, native: int): bool {
+  const record = load(task + PARK)
+  if (record == 0 || load(record + KIND) != SOCKET) {
+    return false
+  }
+  let found = load(record + HANDLE) == native
+  let each = beside(task)
+  while (each != 0 && !found) {
+    found = load(each + HEAR_NATIVE) == native
+    each = load(each)
+  }
+  return found
+}
+
+function summons(state: block): bool {
+  return load(state + ASKS) + load(state + MORE) != 0
+}
+
+function summoned(h: block, state: block) {
+  let task = load(state + ALL)
+  while (task != 0) {
+    if (load(task + ASKING) != 0) { rt_clock.wake(h, load(task + TICKET)) }
+    task = load(task + AHEAD)
+  }
+}
+
+function hearing(state: block, task: block, now: int) {
+  store(state + ASKS, load(state + ASKS) + now - load(task + ASKING))
+  store(task + ASKING, now)
+}
+
+function waitEnd(h: block, record: block): int {
+  if (load(record + KIND) == INPUT && (load(record + CALL) & layout.OPERATION) == 56) {
+    const pair = load(record + SECOND)
+    if (pair != 0 && rt_handles.endedJob(h, load(pair), 0) != 0) return 0
+  }
+  return load(record + END)
+}
+
 function dispatchReady(h: block, state: block, first: int, group: block, quiet: bool): int {
+  if (!quiet) { called(h, state) }
   let woke = 0
+  let doomed = false
+  let oldest = 0
+  let newest = 0
   let before = 0
   let task = load(state + PARKED)
   const observed = rt_os.steady(h)
@@ -1018,19 +1287,20 @@ function dispatchReady(h: block, state: block, first: int, group: block, quiet: 
     const rest = load(task + NEXT)
     const record = load(task + PARK)
     const key = load(record + KIND) == INPUT && !reads(task)
-    const pressed = !quiet && key && rt_screen.inputReady(h, record + SCRATCH, load(record + HANDLE), 0)
+    const pressed = !quiet && key && rt_screen.inputReady(h, load(record + HANDLE), 0)
+    const due = observed >= waitEnd(h, record)
     let ready = false
     if (quiet) {
-      ready = observed >= load(record + END) && (load(record + KIND) == TIMER || key || !reads(task) || task == first)
+      ready = due && (load(record + KIND) == TIMER || key || !reads(task) || task == first)
     } else if (group != 0 && batched(record)) {
-      ready = load(group + index * 8) != 0 || observed >= load(record + END)
+      ready = load(group + index * 8) != 0 || due
       index += 1
     } else if (load(record + KIND) == TIMER) {
-      ready = observed >= load(record + END)
+      ready = due
     } else {
-      ready = pressed || (key ? observed >= load(record + END) : (!reads(task) || task == first) && check(h, record, 0, observed))
+      ready = pressed || (key ? due : (!reads(task) || task == first) && check(h, record, 0, observed))
     }
-    if (ready) {
+    if (ready && load(task + DOOMED) == 0) {
       if (before == 0) {
         store(state + PARKED, rest)
       } else {
@@ -1039,25 +1309,54 @@ function dispatchReady(h: block, state: block, first: int, group: block, quiet: 
       if (task == first) {
         store(state + READING, task)
       }
-      enqueue(state, task, pressed)
+      if (pressed || load(task + ATOMIC) != 0 || load(state + HOLD) != 0) {
+        enqueue(state, task, true)
+      } else {
+        store(task + NEXT, oldest)
+        oldest = task
+        if (newest == 0) { newest = task }
+      }
       woke += 1
     } else {
+      doomed = doomed || ready
       before = task
     }
     task = rest
   }
   if (group != 0) { rt_heap.free(h, group) }
-  return woke
+  if (oldest != 0) {
+    store(load(state + TAIL) == 0 ? state + HEAD : load(state + TAIL) + NEXT, oldest)
+    store(state + TAIL, newest)
+  }
+  return doomed ? woke + expired(h, state) : woke
+}
+
+function expired(h: block, state: block): int {
+  let count = 0
+  let task = load(state + PARKED)
+  while (task != 0) {
+    if (load(task + DOOMED) != 0 && check(h, load(task + PARK), 0, 0)) {
+      unlist(state + PARKED, task)
+      expire(h, state, task)
+      count += 1
+      task = load(state + PARKED)
+    } else {
+      task = load(task + NEXT)
+    }
+  }
+  kick(h, state)
+  return count
 }
 
 function waitTogether(h: block, state: block, count: number, grouped: number, over: bool, wait: number): int {
-  const cells = rt_heap.alloc(h, count * 16 + 16)
+  const cells = rt_heap.alloc(h, count * 24 + load(state + MORE) * 8 + 16)
   let used = grouped
   let index = 0
   let heard = true
+  let looks = false
   let task = load(state + PARKED)
   while (task != 0) {
-    if (!over || !apart(task)) {
+    if (!over || !apart(task) || lingers(load(task + PARK))) {
       const record = load(task + PARK)
       const kind = load(record + KIND)
       const handle = load(record + HANDLE)
@@ -1065,10 +1364,10 @@ function waitTogether(h: block, state: block, count: number, grouped: number, ov
       if (!over && batched(record)) {
         store(cells + index * 8, rt_os.waitEntry(handle, false))
         index += 1
-      } else if (kind == SOCKET || kind == INPUT || ((kind == WORK || kind == PRINT) && handle >= 0)) {
+      } else if (kind == SOCKET || kind == INPUT) {
         store(cells + used * 8, rt_os.waitEntry(handle, false))
         used += 1
-        if (kind == INPUT && rt_screen.buffered(h)) {
+        if (kind == INPUT && (reads(task) ? rt_screen.whole(rt_screen.state(h)) : rt_screen.buffered(h))) {
           heard = false
         } else if (kind == INPUT && !reads(task) && rt_screen.framed(h)) {
           const source = rt_screen.resizes(h)
@@ -1079,16 +1378,22 @@ function waitTogether(h: block, state: block, count: number, grouped: number, ov
             used += 1
           }
         }
-      } else if (kind == PROCESS || kind == OUTPUT) {
+      } else if (kind == PROCESS || kind == OUTPUT || kind == FEED) {
         if (handle < 0 || (kind == OUTPUT && rt_heldprocess.waiting(handle))) {
           return rt_heap.freed(h, cells, 0)
         }
         const process = load(handle)
         const out = load(process)
         const err = load(process + 8)
-        const exit = out < 0 && err < 0 ? rt_os.exitEntry(h, process) : -1
+        const exit = kind == FEED ? rt_os.roomEntry(process) : out < 0 && err < 0 ? rt_os.exitEntry(h, process) : -1
         if (exit >= 0) {
           store(cells + used * 8, exit)
+          used += 1
+        } else if (kind == FEED) {
+          heard = false
+        }
+        if (kind != FEED && rt_heldprocess.waits(handle)) {
+          store(cells + used * 8, rt_os.roomEntry(process))
           used += 1
         }
         if (out >= 0) {
@@ -1100,42 +1405,146 @@ function waitTogether(h: block, state: block, count: number, grouped: number, ov
           used += 1
         }
         if (used == before) { heard = false }
-      } else if (kind != TIMER && !(kind == WORK && handle == FILE_WAIT)) {
+      } else if (kind != TIMER && handle < 0 && handle != FILE_WAIT) {
         heard = false
+      }
+      let each = beside(task)
+      while (each != 0) {
+        if (load(each + HEAR_NATIVE) < 0) {
+          looks = true
+        } else {
+          store(cells + used * 8, rt_os.waitEntry(load(each + HEAR_NATIVE), false))
+          used += 1
+        }
+        each = load(each)
       }
     }
     task = load(task + NEXT)
   }
-  const limit = heard || wait < SLICE ? wait : SLICE
-  let quiet = heard
+  if (rings(state)) {
+    store(cells + used * 8, rt_os.waitEntry(load(state + ALARM), false))
+    used += 1
+  }
+  if (load(state + ASKS) != 0) {
+    store(cells + used * 8, rt_os.waitEntry(rt_os.asking(h), false))
+    used += 1
+  }
+  const dozed = dozes(state)
+  const most = looks && wait > LOOK_MS ? LOOK_MS : wait
+  const limit = !dozed ? 0 : heard || most < SLICE ? most : SLICE
+  let quiet = heard && dozed && !looks
   if (used == 0) {
     rt_os.pause(h, limit)
   } else if (grouped > 0) {
-    if (rt_os.readyGroup(h, cells, grouped, used, limit)) { return cells }
+    const some = rt_os.readyGroup(h, cells, grouped, used, limit)
+    if (some) {
+      woken(state, dozed)
+      return cells
+    }
     quiet = false
   } else {
-    quiet = heard && rt_os.waitMany(h, cells, used, limit) == 0
+    quiet = rt_os.waitMany(h, cells, used, limit) == 0 && quiet
   }
+  woken(state, dozed)
   store(state + QUIETED, quiet ? 1 : 0)
   return rt_heap.freed(h, cells, 0)
+}
+
+function lingers(record: block): bool {
+  const call = record == 0 ? 0 : load(record + CALL) & layout.OPERATION
+  return record != 0 && load(record + KIND) == WORK && load(record + HANDLE) != FILE_WAIT && (load(record + HANDLE) < 0 || !standing(load(record + HANDLE))) && (publishes(call) || changes(call))
+}
+
+function shed(h: block, state: block) {
+  let each = load(state + ALL)
+  while (each != 0) {
+    const rest = load(each + AHEAD)
+    const record = load(each + PARK)
+    const kept = load(each + FRAME) != 0 && apart(each)
+    if (kept && load(each + HELD) != 0) {
+      lift(h, state, each)
+    }
+    if (kept && record != 0) {
+      const kind = load(record + KIND)
+      const operation = load(record + CALL) & layout.OPERATION
+      let gone = kind == SEND || kind == PRINT || kind == INPUT && operation == LINE
+      if (load(state + READING) == each) {
+        store(state + READING, 0)
+      }
+      if (kind == SEND) {
+        dropSend(h, record)
+      } else if (kind == PRINT) {
+        dropWrite(h, record)
+      } else if (kind == WORK && gets(operation)) {
+        cancelRead(h, state, record)
+        gone = true
+      } else if (lingers(record) && (load(record + HANDLE) < 0 || over(load(record + HANDLE)))) {
+        if (load(each + DOOMED) != 0) {
+          unlist(state + PARKED, each)
+          expire(h, state, each)
+        } else {
+          finishChange(h, record)
+          gone = true
+        }
+      }
+      if (gone) {
+        store(record + KIND, 0)
+        unlist(state + PARKED, each)
+      }
+    }
+    each = rest
+  }
+}
+
+function attentive(h: block, state: block, wait: number): number {
+  const now = rt_os.steady(h)
+  const last = load(state + LINES)
+  const rest = rt_network.LOOKS_MS - (now - last) / 1000000
+  if (last != 0 && rest > 0) { return wait > rt_network.LOOKS_MS ? rest : wait }
+  const asleep = rt_os.running(h) - now
+  const slept = last != 0 && asleep - load(state + SLEPT) > rt_network.LOOKS_MS * 1000000
+  store(state + LINES, now)
+  let far = rt_network.HOME
+  let task = load(state + PARKED)
+  while (task != 0) {
+    const record = load(task + PARK)
+    if (batched(record)) { far |= rt_network.line(load(record + HANDLE), slept) }
+    let each = beside(task)
+    while (each != 0) {
+      if (load(each + HEAR_NATIVE) >= 0) { far |= rt_network.line(load(each + HEAR_NATIVE), slept) }
+      each = load(each)
+    }
+    task = load(task + NEXT)
+  }
+  if (last == 0 || (far & rt_network.ADRIFT) == 0) { store(state + SLEPT, asleep) }
+  return far != rt_network.HOME && wait > rt_network.LOOKS_MS ? rt_network.LOOKS_MS : wait
 }
 
 function idle(h: block, state: block): int {
   const over = ended(state)
   while (true) {
+    if (over) {
+      shed(h, state)
+    }
+    const landed = kick(h, state)
     let soonest = 0
     let count = 0
     let chosen = 0
     let grouped = 0
     let first = 0
+    let behind = 0
     let task = load(state + PARKED)
     while (task != 0) {
+      if (over && apart(task) && lingers(load(task + PARK))) {
+        behind += 1
+      }
       if (!over || !apart(task)) {
         const record = load(task + PARK)
         if (reads(task)) { first = task }
         if (!over && batched(record)) { grouped += 1 }
-        if (count == 0 || load(record + END) < soonest) {
-          soonest = load(record + END)
+        const end = waitEnd(h, record)
+        if (count == 0 || end < soonest) {
+          soonest = end
         }
         if (chosen == 0 || load(chosen + KIND) == TIMER) {
           chosen = record
@@ -1148,27 +1557,35 @@ function idle(h: block, state: block): int {
       return 0
     }
     const left = rt_clock.remaining(h, soonest)
-    let wait = left < 0 ? 0 : left < layout.NO_DEADLINE ? left : layout.NO_DEADLINE
+    let wait = landed || left < 0 ? 0 : left < layout.NO_DEADLINE ? left : layout.NO_DEADLINE
+    if (wait > 0 && near(state)) { wait = 0 }
+    if (wait > 0 && grouped > 0) { wait = attentive(h, state, wait) }
+    const line = eldest(state)
+    if (line != 0 && wait > LINE_MS) { wait = LINE_MS }
     if (wait > 0) {
       rt_arena.dismiss(h)
       rt_ospath.releaseIdle(h)
-      if (rt_heap.trimIdle(h) != 0) { wait = 0 }
+      wait = lingering(h, state, rt_heap.trimIdle(h) != 0 ? 0 : rt_heap.within(h, wait))
       if (load(h + layout.CENSUS) != rt_segment.OFF) { rt_segment.tally(h) }
     }
     let group = 0
     store(state + QUIETED, 0)
     const timed = wait > 0 && load(h + layout.SEGMENTS) > rt_segment.OFF
     if (timed) { rt_segment.waiting(h) }
-    if (count == 1 && grouped == 0) {
+    const from = rt_segment.tick()
+    if (count == 1 && grouped == 0 && behind == 0 && !summons(state)) {
       check(h, chosen, wait, 0)
     } else if (wait > 0) {
-      group = waitTogether(h, state, count, grouped, over, wait)
+      group = waitTogether(h, state, count + behind, grouped, over, wait)
     }
+    if (wait > 0) { store(state + HOT, load(state + OUT) != 0 && rt_segment.tick() - from < soon(state) ? 1 : 0) }
     if (timed) { rt_segment.woken(h) }
+    if (load(state + QUIETED) == 0) { noted(state) }
     const woke = group != 0 ? dispatchReady(h, state, load(state + READING) == 0 ? first : 0, group, false) : load(state + QUIETED) != 0 ? dispatchReady(h, state, 0, 0, true) : rouse(h, state)
     if (woke != 0) {
       return 1
     }
+    if (line != 0 && wait > 0 && eldest(state) == line) { caught(h, state, 1) }
   }
   return 0
 }
@@ -1177,27 +1594,38 @@ function check(h: block, record: block, wait: number, now: int): bool {
   const kind = load(record + KIND)
   const handle = load(record + HANDLE)
   if (kind == PRINT) {
-    const data = load(record + FENCE)
-    const state = load(h + STATE)
-    const queue = state + (load(data + SINK) == 1 ? STDOUT : STDERR)
-    if (load(queue) != data && load(load(queue) + WRITE_RECORD) != 0) { return false }
-    return written(h, state, queue, record + SCRATCH, wait)
+    return printed(h, load(h + STATE), record, wait)
+  }
+  if (kind == SPREAD) {
+    return spreadOver(h, record, wait)
+  }
+  if (kind == SEND) {
+    const end = load(record + END)
+    return sendReady(h, load(h + STATE), record, wait) || end != NEVER && (now == 0 ? rt_os.steady(h) : now) >= end
   }
   if (kind == WORK) {
     if (handle == FILE_WAIT) { return false }
-    if (handle < 0 || rt_os.arrived(h, record + SCRATCH, handle, wait) != 0) { return true }
+    if (handle < 0 || overBy(h, handle, wait)) { return true }
     const deadline = load(record + END)
     return deadline != NEVER && (now == 0 ? rt_os.steady(h) : now) >= deadline
   }
+  if (kind == FEED) {
+    if (!fed(record)) {
+      rt_heldprocess.feed(h, handle, wait)
+    }
+    return fed(record)
+  }
   let ready = false
   if (kind == INPUT) {
-    ready = (load(record + CALL) & layout.OPERATION) == LINE ? rt_screen.held(rt_screen.state(h)) || rt_os.arrived(h, record + SCRATCH, handle, wait) != 0 : rt_screen.inputReady(h, record + SCRATCH, handle, wait)
+    ready = (load(record + CALL) & layout.OPERATION) == LINE ? rt_screen.lined(h, handle, wait) : rt_screen.inputReady(h, handle, wait)
   } else if (kind == SOCKET) {
-    ready = rt_os.arrived(h, record + SCRATCH, handle, wait) != 0
+    ready = rt_os.arrived(h, handle, wait) != 0
   } else if (kind == PROCESS) {
     ready = handle < 0 || rt_heldprocess.progress(h, handle, wait) != 0
   } else if (kind == OUTPUT) {
     ready = rt_heldprocess.readable(h, handle, wait)
+  } else if (kind == MAILED) {
+    ready = mailedBy(h, handle, wait)
   } else if (wait > 0) {
     rt_os.pause(h, wait)
   }
@@ -1213,8 +1641,17 @@ function flush(data: block): int {
   const heap = load(data + PRIVATE_HEAP)
   const path = load(data + NOTE_PATH)
   const text = load(data + LINE_TEXT)
-  store(data + OUTCOME, rt_door.perform(heap, load(data + FILE_MODE), path, text))
+  store(data + OUTCOME, rt_files.give(heap, load(data + FILE_MODE), path, text))
   return 0
+}
+
+function timed(data: block, path: text, from: int, content: bool) {
+  const hand = load(data + HAND)
+  const heap = load(data + PRIVATE_HEAP)
+  if (hand != 0 && load(data + READ_KEY) != 0 && rt_segment.tick() - from < load(load(hand + HAND_STATE) + QUANTUM) && (!content || rt_files.light(heap, path, load(data + OUTCOME)))) {
+    const local = load(data + FILE_INPUT) == CARRY_INPUT && load(data + CARRY_CALL) == 22
+    store(data + READ_DISK, local ? rt_os.netVolume(heap, path) : rt_atonce.disk(heap, path))
+  }
 }
 
 function work(data: block): int {
@@ -1231,35 +1668,109 @@ function work(data: block): int {
   } else if (path == CONNECT_INPUT) {
     const heap = load(data + PRIVATE_HEAP)
     const deadline = load(data + READ_STOP) == 0 ? load(data + CONNECT_END) : 0
-    const socket = rt_network.connectBy(heap, load(data + CONNECT_HOST), load(data + CONNECT_PORT), load(data + CONNECT_LIMIT), deadline, load(data + CONNECT_SLOT))
+    const slot = rt_network.lentDial(heap, load(data + CONNECT_SLOT))
+    const socket = rt_network.connectBy(heap, load(data + CONNECT_HOST), load(data + CONNECT_PORT), load(data + CONNECT_LIMIT), deadline, slot)
     if (socket >= 0 && load(data + READ_STOP) != 0) {
       rt_os.netClose(socket)
       store(data + OUTCOME, -4)
     } else {
       store(data + OUTCOME, socket)
     }
+  } else if (path == CARRY_INPUT) {
+    const from = rt_segment.tick()
+    const pending = load(data + READ_FROM)
+    if (pending == 0) {
+      store(data + OUTCOME, rt_door.filed(load(data + PRIVATE_HEAP), load(data + CARRY_CALL), load(data + CARRY_FIRST), load(data + CARRY_SECOND)))
+    } else {
+      const limit = load(load(data + CARRY_SECOND))
+      const bound = limit < rt_network.LONGEST ? limit : rt_network.LONGEST
+      store(data + OUTCOME, rt_os.netFinish(load(data + PRIVATE_HEAP), pending - 1, bound, bound))
+    }
+    timed(data, load(data + CARRY_FIRST), from, false)
   } else if (path == PARTS_INPUT) {
     rt_files.share(data)
+  } else if (path == SEND_INPUT) {
+    conveyed(data)
+  } else if (path == SENTRY_INPUT) {
+    rt_os.sentry(load(data + NOTE_PATH))
   } else if (path == 0 && load(data + SINK) != 0) {
     sent(data)
   } else if (path == 0) {
+    const from = rt_segment.tick()
     flush(data)
+    timed(data, load(data + NOTE_PATH), from, false)
   } else {
     const heap = load(data + PRIVATE_HEAP)
+    const from = rt_segment.tick()
     const most = load(data + READ_MOST)
-    const text = most < 0 ? rt_files.readUntil(heap, path, data + READ_STOP) : rt_files.partUntil(heap, path, load(data + READ_FROM), most, data + READ_STOP)
-    rt_heap.drained(heap, text)
-    store(data + OUTCOME, text)
+    store(data + OUTCOME, most < 0 ? rt_files.readUntil(heap, path, data + READ_STOP) : rt_files.partUntil(heap, path, load(data + READ_FROM), most, data + READ_STOP))
+    timed(data, path, from, true)
   }
   return 0
 }
 
+function conveyed(data: block) {
+  store(data + OUTCOME, rt_network.deliver(load(data + PRIVATE_HEAP), load(data + SINK), data + SEND_BYTES, load(data + WRITE_LENGTH), load(data + SEND_SENT), load(data + SEND_END), data + SEND_STOP, data + SEND_SENT))
+}
+
 function sent(data: block) {
+  const expected = load(data + WRITE_SIZE)
+  if (expected != 0) {
+    const current = rt_os.window(load(data + PRIVATE_HEAP)) & 0xffffffff
+    if (current != 0 && current != expected) {
+      store(data + OUTCOME, FRAME_MISSED)
+      return
+    }
+  }
   store(data + OUTCOME, rt_stream.send(load(data + SINK), data + WRITE_BYTES, load(data + WRITE_LENGTH)))
 }
 
-function flushWorker(data: block): int {
+function serve(hand: block): int {
+  let data = load(hand + HAND_WORK)
+  while (data != 0) {
+    contained(data)
+    if (load(data + OUTCOME) != FAULTED) {
+      rt_heap.drained(load(hand + PRIVATE_HEAP), 0)
+      rt_ospath.releaseIdle(load(hand + PRIVATE_HEAP))
+    }
+    told(load(hand + HAND_STATE), data)
+    listen(hand)
+    data = load(hand + HAND_WORK)
+  }
+  return 0
+}
+
+function told(state: block, data: block) {
+  rt_arena.place(data + OVER, 1)
+  rung(state)
+}
+
+function rung(state: block) {
+  if (rt_arena.claim(state + DOZE, 1) == -DOZING) {
+    store(state + RANG, rt_segment.tick())
+    rt_os.wake(state + ALARM)
+  }
+}
+
+function listen(hand: block) {
+  const from = rt_segment.tick()
+  const near = load(hand + HAND_NEAR)
+  if (load(hand + HAND_HOT) != 0) {
+    while (load(hand + HAND_CALLS) == 0 && rt_segment.tick() - from < near) {}
+  }
+  if (rt_arena.claim(hand + HAND_CALLS, -1) == 0) {
+    while (load(hand + HAND_CALLS) < 0) { rt_os.listen(hand) }
+  }
+  store(hand + HAND_HOT, rt_segment.tick() - from < near ? 1 : 0)
+}
+
+function ring(hand: block) {
+  if (rt_arena.claim(hand + HAND_CALLS, 1) < 0) { rt_os.ring(hand) }
+}
+
+function contained(data: block) {
   const heap = load(data + PRIVATE_HEAP)
+  const room = load(data + FILE_INPUT) == WATCH_INPUT && load(data + HAND) != 0 ? rt_os.guarded(heap) : 0
   const landing = stackBytes(104)
   if (rt_fault.arm(landing) == 0) {
     store(heap + layout.WORKER, landing)
@@ -1268,24 +1779,284 @@ function flushWorker(data: block): int {
   } else {
     store(data + OUTCOME, FAULTED)
   }
-  return rt_os.notifySync(data)
+  rt_os.unguarded(room)
+  rt_os.reaped(data)
 }
 
-function startWorker(h: block, state: block, data: block, workerHeap: int): int {
-  store(data + PRIVATE_HEAP, workerHeap)
-  const handle = rt_os.startSync(h, data, load(state + SYNC_ENTRY))
-  if (handle < 0) {
-    store(data + WAKE, -1)
-    flushWorker(data)
+function startWorker(h: block, state: block, data: block, errand: int): block {
+  store(data + OVER, 0)
+  store(data + ERRAND, errand)
+  store(data + HAND, 0)
+  store(state + OUT, load(state + OUT) + 1)
+  const line = lineOf(state, errand)
+  if (errand == 0 || load(line) == 0 && allowed(state, errand)) {
+    engage(h, state, data)
+    return data
   }
-  return handle
+  store(data + BEHIND, 0)
+  store(load(line) == 0 ? line : load(line + 8) + BEHIND, data)
+  store(line + 8, data)
+  caught(h, state, 0)
+  return data
 }
 
-function finishWorker(h: block, data: block, handle: int): int {
-  if (handle >= 0) { rt_os.finishSync(h, data, handle) }
+function lineOf(state: block, errand: int): block {
+  return state + (errand == CHANGES ? LAID_BY : BACKLOG)
+}
+
+function eldest(state: block): block {
+  return load(state + BACKLOG) != 0 ? load(state + BACKLOG) : load(state + LAID_BY)
+}
+
+function allowed(state: block, errand: int): bool {
+  const changing = load(state + CHANGING)
+  return load(state + BUSY) < MOST_HANDS && (errand == CHANGES ? changing : load(state + BUSY) - changing) < MOST_ALIKE
+}
+
+function engage(h: block, state: block, data: block) {
+  if (hired(h, state, data, load(data + ERRAND)) == 0) {
+    contained(data)
+    told(state, data)
+  }
+}
+
+function unstarted(state: block, data: block) {
+  const line = lineOf(state, load(data + ERRAND))
+  let before = 0
+  let link = line
+  while (load(link) != data) {
+    before = load(link)
+    link = before + BEHIND
+  }
+  store(link, load(data + BEHIND))
+  if (load(line + 8) == data) { store(line + 8, before) }
+}
+
+function standing(data: block): bool {
+  return load(data + HAND) == 0 && !over(data)
+}
+
+function cutRead(state: block, data: block) {
+  if (standing(data)) {
+    unstarted(state, data)
+    store(data + OVER, 1)
+  } else {
+    rt_ospath.stopRead(data)
+  }
+}
+
+function caught(h: block, state: block, hurried: int) {
+  let left = hurried
+  for (let errand = READS; errand <= CHANGES; errand += 1) {
+    const line = lineOf(state, errand)
+    while (load(line) != 0 && (left > 0 || allowed(state, errand))) {
+      const data = load(line)
+      unstarted(state, data)
+      engage(h, state, data)
+      left -= 1
+    }
+  }
+}
+
+function hired(h: block, state: block, data: block, errand: int): block {
+  while (load(state + HANDS) != 0) {
+    const kept = rested(state)
+    if (rt_ospath.agrees(h, load(kept + PRIVATE_HEAP))) {
+      assign(state, kept, data, errand)
+      fronted(h, kept)
+      ring(kept)
+      return kept
+    }
+    dismiss(h, kept)
+  }
+  const heap = rt_arena.begin(h)
+  store(heap + layout.COUNTED, 1)
+  const hand = rt_heap.alloc(h, HAND_BYTES)
+  store(hand + PRIVATE_HEAP, heap)
+  store(hand + HAND_BORN, load(heap + layout.HELD))
+  store(hand + HAND_STATE, state)
+  store(hand + HAND_FRONT, 0)
+  assign(state, hand, data, errand)
+  if (!alarmed(h, state) || !rt_os.startHand(h, hand, load(state + SYNC_ENTRY))) {
+    store(data + HAND, 0)
+    counted(state, errand, -1)
+    return rt_heap.freed(h, hand, 0)
+  }
+  fronted(h, hand)
+  return hand
+}
+
+function fronted(h: block, hand: block) {
+  if (load(hand + HAND_FRONT) != 0 || !rt_screen.taken(h)) { return }
+  store(hand + HAND_FRONT, 1)
+  rt_os.inFront(h, load(hand + HAND_THREAD))
+}
+
+function alarmed(h: block, state: block): bool {
+  return load(state + ALARM) != 0 || rt_os.startAlarm(h, state + ALARM)
+}
+
+function mailed(h: block, state: block): bool {
+  if (!alarmed(h, state)) { return false }
+  store(state + MAIL, load(state + MAIL) + 1)
+  return true
+}
+
+function unmailed(state: block, box: block) {
+  store(state + MAIL, load(state + MAIL) - 1)
+  let task = load(state + PARKED)
+  while (task != 0) {
+    const record = load(task + PARK)
+    if (load(record + KIND) == MAILED && load(record + HANDLE) == box) { store(record + END, 0) }
+    task = load(task + NEXT)
+  }
+}
+
+function counted(state: block, errand: int, by: int) {
+  if (errand != 0) { store(state + BUSY, load(state + BUSY) + by) }
+  if (errand == CHANGES) { store(state + CHANGING, load(state + CHANGING) + by) }
+}
+
+function assign(state: block, hand: block, data: block, errand: int) {
+  counted(state, errand, 1)
+  store(hand + HAND_ERRAND, errand)
+  store(hand + HAND_NEAR, soon(state))
+  store(data + HAND, hand)
+  store(data + PRIVATE_HEAP, load(hand + PRIVATE_HEAP))
+  store(hand + HAND_WORK, data)
+}
+
+function rested(state: block): block {
+  const hand = load(state + HANDS)
+  store(state + HANDS, load(hand + HAND_NEXT))
+  store(state + SPARE, load(state + SPARE) - 1)
+  return hand
+}
+
+function release(h: block, data: block, heap: block) {
+  const state = load(h + STATE)
+  const hand = load(data + HAND)
+  if (hand != 0) { counted(state, load(hand + HAND_ERRAND), -1) }
+  if (hand == 0) {
+    if (heap != 0) { rt_arena.discard(heap) }
+  } else if (load(data + OUTCOME) == FAULTED || load(state + SPARE) == RESTING || load(heap + layout.HELD) > load(hand + HAND_BORN) + AMPLE) {
+    dismiss(h, hand)
+  } else {
+    store(hand + HAND_NEXT, load(state + HANDS))
+    store(state + HANDS, hand)
+    store(state + SPARE, load(state + SPARE) + 1)
+    store(hand + HAND_SINCE, rt_segment.tick())
+  }
+}
+
+function dismiss(h: block, hand: block) {
+  const heap = load(hand + PRIVATE_HEAP)
+  store(hand + HAND_WORK, 0)
+  ring(hand)
+  rt_os.endHand(h, hand)
+  rt_heap.free(h, hand)
+  rt_arena.discard(heap)
+}
+
+function met(h: block, data: block) {
+  const state = load(h + STATE)
+  if (standing(data)) { cutRead(state, data) }
+  while (!overBy(h, data, layout.NO_DEADLINE)) {}
+  store(state + OUT, load(state + OUT) - 1)
+}
+
+function over(data: block): bool {
+  return rt_arena.claim(data + OVER, 0) != 0
+}
+
+function overBy(h: block, data: block, wait: number): bool {
+  const state = load(h + STATE)
+  if (wait > 0) {
+    const before = noted(state)
+    if (!over(data)) { napped(h, state, wait) }
+    if (before != 0) { rt_arena.claim(state + DOZE, before) }
+  }
+  return over(data)
+}
+
+function mailedBy(h: block, box: block, wait: number): bool {
+  const state = load(h + STATE)
+  if (wait > 0) {
+    const before = noted(state)
+    if (rt_epoch.empty(box)) { napped(h, state, wait) }
+    if (before != 0) { rt_arena.claim(state + DOZE, before) }
+  }
+  return !rt_epoch.empty(box)
+}
+
+function napped(h: block, state: block, wait: number) {
+  const dozed = dozes(state)
+  if (dozed) { rt_os.arrived(h, load(state + ALARM), wait) }
+  woken(state, dozed)
+}
+
+function noted(state: block): int {
+  const count = load(state + DOZE)
+  if (count != 0) { rt_arena.claim(state + DOZE, -count) }
+  return count
+}
+
+function dozes(state: block): bool {
+  return !rings(state) || rt_arena.claim(state + DOZE, -DOZING) == 0
+}
+
+function rings(state: block): bool {
+  return load(state + OUT) != 0 || load(state + MAIL) != 0
+}
+
+function woken(state: block, dozed: bool) {
+  if (rings(state) && rt_arena.claim(state + DOZE, DOZING) > -DOZING && dozed) {
+    rt_os.quieted(state + ALARM)
+    store(state + NEAR, (load(state + NEAR) + 2 * (rt_segment.tick() - load(state + RANG))) / 2)
+  }
+}
+
+function soon(state: block): int {
+  const quantum = load(state + QUANTUM)
+  const wakes = load(state + NEAR)
+  return wakes < quantum / 20 ? quantum / 20 : wakes > quantum / 4 ? quantum / 4 : wakes
+}
+
+function near(state: block): bool {
+  if (load(state + HOT) != 0 && load(state + OUT) != 0) {
+    const from = rt_segment.tick()
+    const most = soon(state)
+    while (load(state + DOZE) == 0 && rt_segment.tick() - from < most) {}
+  }
+  return load(state + DOZE) != 0
+}
+
+function lingering(h: block, state: block, wait: number): number {
+  if (wait == 0 || load(state + HANDS) == 0) { return wait }
+  const quantum = load(state + QUANTUM)
+  const now = rt_segment.tick()
+  let left = wait
+  let link = state + HANDS
+  while (load(link) != 0) {
+    const hand = load(link)
+    const spent = quantum == 0 ? 0 : (now - load(hand + HAND_SINCE)) / quantum
+    if (spent < LINGER) {
+      left = wait <= rt_heap.SOON || wait < LINGER - spent ? wait : LINGER - spent
+      link = hand + HAND_NEXT
+    } else {
+      store(link, load(hand + HAND_NEXT))
+      store(state + SPARE, load(state + SPARE) - 1)
+      dismiss(h, hand)
+    }
+  }
+  return left
+}
+
+function finishWorker(h: block, data: block, handle: int) {
   const heap = load(data + PRIVATE_HEAP)
+  if (handle >= 0) { met(h, data) }
   store(data + FAULT_WORDS, faultOf(h, data))
-  return rt_arena.discard(heap)
+  release(h, data, heap)
 }
 
 function faultOf(h: block, data: block): int {
@@ -1307,7 +2078,58 @@ function fallen(h: block, words: int, result: int, deliver: bool): int {
 }
 
 function publishes(call: int): bool {
-  return call == 2 || call == 16 || call == 50 || call == 108 || call == 109
+  return call == 2 || call == 16 || call == 26 || call == 50 || call == 108 || call == 109 || call == 118
+}
+
+function changes(call: int): bool {
+  switch (call) {
+    case 3, 17, 18, 19, 23, 41, 52, 53, 77, 78, 79, 83, 86, 88, 89, 100, 101, 114, 119, 121:
+      return true
+  }
+  return false
+}
+
+function carried(call: int): bool {
+  switch (call) {
+    case 14, 22, 40, 42, 51, 59, 61, 73, 74, 75, 76, 90, 102, 103:
+      return true
+  }
+  return changes(call)
+}
+
+function texts(call: int): bool {
+  switch (call) {
+    case 14, 40, 42, 51, 59, 61, 73, 74, 75, 76, 79, 102, 103:
+      return true
+  }
+  return false
+}
+
+function alone(state: block): bool {
+  return load(state + HEAD) == 0 && load(state + PARKED) == 0 && load(state + TAPED) == 0
+}
+
+function carry(h: block, state: block, operation: int, a: int, b: int): bool {
+  return carriedFrom(h, state, operation, a, b, 0)
+}
+
+function carriedFrom(h: block, state: block, operation: int, a: int, b: int, pending: int): bool {
+  const data = rt_heap.alloc(h, CARRY_BYTES)
+  store(data + READ_FROM, pending)
+  store(data + FILE_INPUT, CARRY_INPUT)
+  store(data + CARRY_CALL, operation & layout.OPERATION)
+  store(data + CARRY_FIRST, a)
+  store(data + CARRY_SECOND, b)
+  asks(state, data)
+  return works(h, state, operation, a, b, data)
+}
+
+function works(h: block, state: block, operation: int, a: int, b: int, data: block): bool {
+  const handle = startWorker(h, state, data, changes(operation & layout.OPERATION) ? CHANGES : READS)
+  store(data + READ_HANDLE, handle)
+  park(h, state, WORK, handle, layout.NO_DEADLINE, operation, a, b)
+  store(load(load(state + CURRENT) + PARK) + FENCE, data)
+  return true
 }
 
 function gets(call: int): bool {
@@ -1324,9 +2146,9 @@ function fileLink(first: int, path: text): int {
 
 function startDisk(h: block, state: block, record: block): int {
   const data = load(record + FENCE)
-  const reading = gets(load(record + CALL) & layout.OPERATION)
-  const handle = startWorker(h, state, data, reading ? load(data + PRIVATE_HEAP) : rt_arena.begin(h))
-  if (reading) {
+  const reads = gets(load(record + CALL) & layout.OPERATION)
+  const handle = startWorker(h, state, data, reads ? READS : CHANGES)
+  if (reads) {
     store(data + READ_HANDLE, handle)
   }
   store(record + HANDLE, handle < 0 ? -1 : handle)
@@ -1346,6 +2168,56 @@ function parkDisk(h: block, state: block, operation: int, path: text, text: int,
   return true
 }
 
+function unlinkOnly(state: block, record: block) {
+  if (load(record + FILE_NEXT) == -1) {
+    return
+  }
+  let link = state + FILES
+  while (load(link) != record) {
+    link = load(link) + FILE_NEXT
+  }
+  store(link, load(record + FILE_NEXT))
+  store(record + FILE_NEXT, -1)
+}
+
+function kick(h: block, state: block): bool {
+  if (load(state + DROPPED_INPUTS) != 0) { finishDropped(h, state) }
+  caught(h, state, 0)
+  let landed = false
+  let link = state + FILES
+  while (load(link) != 0) {
+    const record = load(link)
+    const handle = load(record + HANDLE)
+    if (load(fileLink(state + FILES, load(record + FIRST))) != record) {
+      link = record + FILE_NEXT
+    } else if (handle == FILE_WAIT) {
+      startDisk(h, state, record)
+      link = record + FILE_NEXT
+    } else if (handle < 0 || over(handle)) {
+      landDisk(h, state, link)
+      landed = true
+    } else {
+      link = record + FILE_NEXT
+    }
+  }
+  return landed
+}
+
+function landDisk(h: block, state: block, link: slot) {
+  const record = load(link)
+  const data = load(record + FENCE)
+  const handle = load(record + HANDLE)
+  if (gets(load(record + CALL) & layout.OPERATION)) {
+    if (handle >= 0) { met(h, data) }
+    store(data + READ_HANDLE, -1)
+  } else {
+    finishWorker(h, data, handle)
+    if (load(data + LOST_INTENT) != 0) { rt_journal.unwritten() }
+  }
+  store(record + HANDLE, -1)
+  unlinkDisk(h, state, link)
+}
+
 function unlinkDisk(h: block, state: int, link: slot): int {
   const record = load(link)
   store(link, load(record + FILE_NEXT))
@@ -1362,17 +2234,11 @@ function finishDisk(h: block, state: int, path: text, through: block): int {
   let link = fileLink(state + FILES, path)
   while (load(link) != 0) {
     const record = load(link)
-    const data = load(record + FENCE)
-    const handle = load(record + HANDLE)
-    if (gets(load(record + CALL) & layout.OPERATION)) {
-      if (handle >= 0) { rt_os.finishSync(h, data, handle) }
-      store(data + READ_HANDLE, -1)
-    } else {
-      finishWorker(h, data, handle)
-      if (load(data + LOST_INTENT) != 0) { rt_journal.unwritten() }
+    if (load(record + HANDLE) == FILE_WAIT) {
+      startDisk(h, state, record)
     }
-    store(record + HANDLE, -1)
-    unlinkDisk(h, state, link)
+    caught(h, state, EVERY)
+    landDisk(h, state, link)
     if (record == through) { return 0 }
     link = fileLink(link, path)
   }
@@ -1384,7 +2250,7 @@ function cancelRead(h: block, state: int, record: block): int {
   if (load(record + FILE_NEXT) != -1) {
     let link = state + FILES
     while (load(link) != record) { link = load(link) + FILE_NEXT }
-    if (load(record + HANDLE) >= 0) { rt_ospath.stopRead(h, load(data + READ_HANDLE), data + READ_STOP) }
+    if (load(record + HANDLE) >= 0) { cutRead(state, data) }
     unlinkDisk(h, state, link)
   }
   return dropInput(state, record)
@@ -1399,7 +2265,7 @@ function dropInput(state: block, record: block): int {
 }
 
 function publish(h: block, state: int, operation: int, path: text, line: int): bool {
-  const data = rt_heap.alloc(h, FENCE_BYTES)
+  const data = rt_heap.alloc(h, READ_BYTES)
   store(data + FILE_INPUT, 0)
   const journal = load(h + JOURNAL)
   const owed = journal != 0 && load(journal + rt_journal.OWED) != 0
@@ -1409,44 +2275,67 @@ function publish(h: block, state: int, operation: int, path: text, line: int): b
   store(data + LINE_TEXT, line)
   store(data + LOST_INTENT, 0)
   store(data + FILE_MODE, operation & layout.OPERATION)
+  asks(state, data)
   return parkDisk(h, state, operation, path, line, data)
+}
+
+function finishCarried(h: block, record: block, deliver: bool): int {
+  const data = load(record + FENCE)
+  store(record + FENCE, 0)
+  return finishInput(h, data, deliver)
+}
+
+function finishChange(h: block, record: block) {
+  if (publishes(load(record + CALL) & layout.OPERATION)) {
+    finishPublish(h, record, false)
+  } else {
+    finishCarried(h, record, false)
+  }
 }
 
 function finishPublish(h: block, record: block, deliver: bool): int {
   const data = load(record + FENCE)
   finishDisk(h, load(h + STATE), load(record + FIRST), record)
   store(record + FENCE, 0)
+  if (load(data + READ_KEY) != 0) { timedBy(h, load(data + READ_KEY), load(data + READ_DISK)) }
   const words = load(data + FAULT_WORDS)
-  return fallen(h, words, rt_heap.freed(h, data, load(data + OUTCOME)), deliver)
+  const got = rt_fileops.stood(h, load(data + FILE_MODE), load(record + FIRST), load(data + OUTCOME))
+  return fallen(h, words, rt_heap.freed(h, data, got), deliver)
 }
 
 function startWrite(h: block, state: block, data: block): int {
-  store(data + PRIVATE_HEAP, rt_arena.begin(h))
-  const handle = rt_os.startSync(h, data, load(state + SYNC_ENTRY))
-  if (handle < 0) {
-    sent(data)
-  }
+  const handle = startWorker(h, state, data, 0)
   store(data + WRITE_HANDLE, handle)
   store(load(data + WRITE_RECORD) + HANDLE, handle)
   return 0
 }
 
-function writeStream(h: block, state: block, operation: int, text: text): bool {
+function writeStream(h: block, state: block, operation: int, text: text, dimensions: block): bool {
   const call = operation & layout.OPERATION
   const bare = call == 15 || call == 111
   const fd = call == 5 || call == 111 ? 2 : 1
   const queue = state + (fd == 1 ? STDOUT : STDERR)
   const task = load(state + CURRENT)
-  if (load(queue) == 0 && task == load(state + ROOT) && load(state + HEAD) == 0 && load(state + PARKED) == 0) { return false }
+  if (load(queue) == 0 && alone(state)) { return false }
   const size = load(text + layout.LENGTH)
-  const length = bare ? size : size + 1
+  if (dimensions != 0 && rt_screen.otherSize(h, load(dimensions), load(dimensions + 8))) {
+    readyAnswer(state, 0)
+    return false
+  }
+  const sent = call == 15 && load(queue) == 0 ? rt_screen.offer(h, text + layout.TEXT, size) : 0
+  if (sent > 0 && sent == size) {
+    readyAnswer(state, dimensions == 0 ? 0 : 1)
+    return false
+  }
+  const length = bare ? size - sent : size + 1
   const data = rt_heap.alloc(h, WRITE_BYTES + length)
   store(data + SINK, fd)
   store(data + WRITE_LENGTH, length)
-  rt_bytes.copy(data + WRITE_BYTES, text + layout.TEXT, size)
+  store(data + WRITE_SIZE, dimensions == 0 || sent != 0 ? 0 : (load(dimensions) << 16) | load(dimensions + 8))
+  rt_bytes.copy(data + WRITE_BYTES, text + layout.TEXT + sent, size - sent)
   if (!bare) { store8(data + WRITE_BYTES + size, 10) }
   if (call == 111) { rt_os.controls(2) }
-  park(h, state, PRINT, -1, layout.NO_DEADLINE, operation, text, 0)
+  park(h, state, PRINT, -1, layout.NO_DEADLINE, operation, text, dimensions)
   const record = load(task + PARK)
   store(data + WRITE_RECORD, record)
   store(record + FENCE, data)
@@ -1461,14 +2350,10 @@ function writeStream(h: block, state: block, operation: int, text: text): bool {
   return true
 }
 
-function finishWrite(h: block, state: int, queue: block, deliver: bool): int {
+function landWrite(h: block, state: int, queue: block) {
   const data = load(queue)
-  const handle = load(data + WRITE_HANDLE)
-  finishWorker(h, data, handle)
-  const words = load(data + FAULT_WORDS)
-  const result = load(data + OUTCOME)
+  finishWorker(h, data, load(data + WRITE_HANDLE))
   let next = load(data + WRITE_NEXT)
-  rt_heap.free(h, data)
   while (next != 0 && load(next + WRITE_RECORD) == 0) {
     const skip = next
     next = load(next + WRITE_NEXT)
@@ -1480,18 +2365,295 @@ function finishWrite(h: block, state: int, queue: block, deliver: bool): int {
   } else {
     startWrite(h, state, next)
   }
-  return fallen(h, words, result, deliver)
+  store(data + WRITE_NEXT, -1)
+  const record = load(data + WRITE_RECORD)
+  if (record != 0) {
+    store(record + HANDLE, -1)
+  } else {
+    rt_heap.free(h, fallen(h, load(data + FAULT_WORDS), data, false))
+  }
 }
 
-function written(h: block, state: int, queue: int, scratch: slot, wait: number): bool {
-  const data = load(queue)
-  const handle = load(data + WRITE_HANDLE)
-  if (handle >= 0 && rt_os.arrived(h, scratch, handle, wait) == 0) { return false }
-  if (load(data + WRITE_RECORD) == 0) {
-    finishWrite(h, state, queue, false)
-    return false
+function startSpread(h: block, state: block, operation: int, paths: text, ask: int): bool {
+  const most = (operation & layout.OPERATION) == 115 ? rt_files.LISTING : rt_heap.unbox(rt_list.get(ask, 1))
+  if (ask != 0 && most < 0) { return false }
+  const sheet = rt_files.sheet(h, paths, most, ask == 0 ? 0 : rt_list.get(ask, 0))
+  const slots = load(sheet + rt_files.SLOTS)
+  const width = rt_files.split(h, sheet)
+  for (let j = 0; j < width; j += 1) {
+    const data = slots + j * PARTS_BYTES
+    store(data + PARTS_HANDLE, startWorker(h, state, data, READS))
+  }
+  park(h, state, SPREAD, load(slots + PARTS_HANDLE), layout.NO_DEADLINE, operation, paths, ask)
+  store(load(load(state + CURRENT) + PARK) + FENCE, sheet)
+  return true
+}
+
+function spreadOver(h: block, record: block, wait: number): bool {
+  const sheet = load(record + FENCE)
+  let left = wait
+  while (load(sheet + rt_files.NEXT) < load(sheet + rt_files.WIDTH)) {
+    const data = load(sheet + rt_files.SLOTS) + load(sheet + rt_files.NEXT) * PARTS_BYTES
+    const hand = load(data + PARTS_HANDLE)
+    store(record + HANDLE, hand)
+    if (hand >= 0) {
+      if (!overBy(h, hand, left)) { return false }
+      met(h, data)
+    }
+    store(sheet + rt_files.NEXT, load(sheet + rt_files.NEXT) + 1)
+    left = 0
   }
   return true
+}
+
+function printed(h: block, state: int, record: block, wait: number): bool {
+  const data = load(record + FENCE)
+  let left = wait
+  while (data != 0 && load(data + WRITE_NEXT) != -1) {
+    const queue = state + (load(data + SINK) == 1 ? STDOUT : STDERR)
+    const handle = load(load(queue) + WRITE_HANDLE)
+    store(record + HANDLE, handle)
+    if (handle >= 0 && !overBy(h, handle, left)) {
+      return false
+    }
+    landWrite(h, state, queue)
+    left = 0
+  }
+  return true
+}
+
+function dropWrite(h: block, record: block) {
+  const data = load(record + FENCE)
+  store(record + FENCE, 0)
+  if (load(data + WRITE_NEXT) != -1) {
+    store(data + WRITE_RECORD, 0)
+  } else {
+    rt_heap.free(h, fallen(h, load(data + FAULT_WORDS), data, false))
+  }
+}
+
+function lane(h: block, state: block, native: int): int {
+  const lanes = load(state + SENDS)
+  return lanes == 0 ? 0 : rt_lookup.get(h, lanes, native, 0)
+}
+
+function startSend(h: block, state: block, operation: int, fd: handle, ask: list): bool {
+  const native = rt_network.connection(h, fd)
+  const limit = rt_heap.unbox(rt_list.get(ask, 1))
+  const task = load(state + CURRENT)
+  let queue = native < 0 ? 0 : lane(h, state, native)
+  if (native < 0 || limit < 1 || !rt_os.netLanes(native)) {
+    return false
+  }
+  if (queue == 0 && task == load(state + ROOT) && load(state + HEAD) == 0 && load(state + PARKED) == 0) {
+    return false
+  }
+  const size = load(rt_list.get(ask, 0) + layout.LENGTH)
+  const data = rt_heap.alloc(h, SEND_BYTES + size)
+  rt_network.pack(ask, data + SEND_BYTES)
+  store(data + FILE_INPUT, SEND_INPUT)
+  store(data + PRIVATE_HEAP, 0)
+  store(data + OUTCOME, SEVERED)
+  store(data + SINK, native)
+  store(data + WRITE_LENGTH, size)
+  store(data + WRITE_NEXT, 0)
+  store(data + WRITE_HANDLE, -1)
+  store(data + SEND_END, rt_network.limited(h, limit))
+  store(data + SEND_SENT, 0)
+  store(data + SEND_STOP, 0)
+  park(h, state, SEND, -1, limit < layout.NO_DEADLINE ? limit : layout.NO_DEADLINE, operation, fd, ask)
+  const record = load(task + PARK)
+  store(data + WRITE_RECORD, record)
+  store(record + FENCE, data)
+  if (queue != 0 && load(queue) != 0) {
+    store(queue + LANE_SHARED, 1)
+    store(data + SEND_LANE, queue)
+    store(load(queue + 8) + WRITE_NEXT, data)
+    store(queue + 8, data)
+    return true
+  }
+  if (load(state + SENDS) == 0) {
+    store(state + SENDS, rt_map.make(h, 0, 0))
+  }
+  if (queue == 0) {
+    queue = rt_heap.alloc(h, 32)
+    store(queue + LANE_CUT, 0)
+    rt_map.set(h, load(state + SENDS), native, queue)
+  }
+  store(queue, data)
+  store(queue + 8, data)
+  store(queue + LANE_SHARED, listened(state, task, native) ? 1 : 0)
+  store(data + SEND_LANE, queue)
+  beginSend(h, state, data)
+  return true
+}
+
+function listened(state: block, but: block, native: int): bool {
+  let task = load(state + PARKED)
+  let queued = false
+  while (task != 0 || !queued) {
+    if (task == 0) {
+      queued = true
+      task = load(state + HEAD)
+    } else {
+      if (task != but && listening(task, native)) {
+        return true
+      }
+      task = load(task + NEXT)
+    }
+  }
+  return false
+}
+
+function joined(h: block, state: block, native: int): bool {
+  const queue = lane(h, state, native)
+  if (queue != 0) {
+    store(queue + LANE_SHARED, 1)
+  }
+  return true
+}
+
+function beginSend(h: block, state: block, data: block) {
+  const size = load(data + WRITE_LENGTH)
+  const record = load(data + WRITE_RECORD)
+  const done = load(load(data + SEND_LANE) + LANE_CUT) != 0 ? SEVERED : rt_network.offered(h, load(data + SINK), data + SEND_BYTES, size, data + SEND_SENT)
+  let handle = -1
+  if (done < 0 || done == size) {
+    store(data + OUTCOME, done)
+  } else {
+    handle = startWorker(h, state, data, 0)
+  }
+  store(data + WRITE_HANDLE, handle)
+  if (record != 0) {
+    store(record + HANDLE, handle)
+  }
+}
+
+function landSend(h: block, data: block) {
+  if (load(data + PRIVATE_HEAP) != 0) {
+    finishWorker(h, data, load(data + WRITE_HANDLE))
+  }
+  if (load(data + OUTCOME) < 0 && load(data + SEND_SENT) > 0) {
+    store(load(data + SEND_LANE) + LANE_CUT, 1)
+  }
+  store(data + WRITE_HANDLE, -1)
+  store(data + SEND_LANE, 0)
+  const record = load(data + WRITE_RECORD)
+  if (record != 0) {
+    store(record + HANDLE, -1)
+  } else {
+    rt_heap.free(h, fallen(h, load(data + FAULT_WORDS), data, false))
+  }
+}
+
+function advanceSend(h: block, state: block, queue: block) {
+  const data = load(queue)
+  let next = load(data + WRITE_NEXT)
+  const native = load(data + SINK)
+  landSend(h, data)
+  while (next != 0 && load(next + WRITE_RECORD) == 0) {
+    const skip = next
+    next = load(next + WRITE_NEXT)
+    rt_heap.free(h, skip)
+  }
+  store(queue, next)
+  if (next != 0) {
+    beginSend(h, state, next)
+  } else if (load(queue + LANE_CUT) != 0) {
+    store(queue + 8, 0)
+  } else {
+    rt_map.erase(h, load(state + SENDS), native)
+    rt_heap.free(h, queue)
+  }
+}
+
+function sendReady(h: block, state: block, record: block, wait: number): bool {
+  const data = load(record + FENCE)
+  let left = wait
+  while (data != 0 && load(data + SEND_LANE) != 0) {
+    const queue = load(data + SEND_LANE)
+    const handle = load(load(queue) + WRITE_HANDLE)
+    store(record + HANDLE, handle)
+    if (handle >= 0 && !overBy(h, handle, left)) {
+      return false
+    }
+    advanceSend(h, state, queue)
+    left = 0
+  }
+  return true
+}
+
+function unwait(h: block, native: int): int {
+  const state = load(h + STATE)
+  let task = state == 0 ? 0 : load(state + PARKED)
+  while (task != 0) {
+    const record = load(task + PARK)
+    if (listening(task, native) && (load(record + CALL) & layout.OPERATION) != 96) {
+      store(record + END, 0)
+    }
+    task = load(task + NEXT)
+  }
+  return 0
+}
+
+function unwatched(h: block, native: int) {
+  const state = load(h + STATE)
+  let task = state == 0 ? 0 : load(state + PARKED)
+  while (task != 0) {
+    if (watches(h, task, native)) {
+      store(load(task + PARK) + END, 0)
+    }
+    task = load(task + NEXT)
+  }
+}
+
+function watches(h: block, task: block, native: int): bool {
+  const record = load(task + PARK)
+  const operation = load(record + CALL) & layout.OPERATION
+  if (load(record + KIND) != SOCKET || operation != 96 && operation != 104) {
+    return false
+  }
+  if (operation == 96) {
+    return rt_handles.at(tabled(h, task), numbered(task, load(record + FIRST))) == native
+  }
+  let each = load(task + HEARS)
+  let found = false
+  while (each != 0 && !found) {
+    const source = load(each + HEAR_SOURCE)
+    found = source < 0 && rt_handles.at(tabled(h, task), numbered(task, 0 - source)) == native
+    each = load(each)
+  }
+  return found
+}
+
+function dropSend(h: block, record: block) {
+  const data = load(record + FENCE)
+  store(record + FENCE, 0)
+  if (load(data + SEND_LANE) != 0) {
+    store(data + WRITE_RECORD, 0)
+  } else {
+    rt_heap.free(h, fallen(h, load(data + FAULT_WORDS), data, false))
+  }
+}
+
+function sendsCut(h: block, native: int): int {
+  const state = load(h + STATE)
+  const queue = state == 0 ? 0 : lane(h, state, native)
+  if (queue == 0) {
+    return 0
+  }
+  let data = load(queue)
+  if (data != 0) {
+    store(data + SEND_STOP, 1)
+    rt_os.netHalt(native)
+  }
+  while (data != 0) {
+    const next = load(data + WRITE_NEXT)
+    landSend(h, data)
+    data = next
+  }
+  rt_map.erase(h, load(state + SENDS), native)
+  return rt_heap.freed(h, queue, 0)
 }
 
 function startNetwork(h: block, state: block, operation: int, host: text, pair: block): bool {
@@ -1501,17 +2663,14 @@ function startNetwork(h: block, state: block, operation: int, host: text, pair: 
   const limit = lookup ? rt_network.LOOKUP_MS : rt_network.openLimit(host, port, load(pair + 8))
   if (limit < 0) return false
   const deadline = rt_clock.deadline(h, limit)
-  const heap = rt_arena.begin(h)
-  store(heap + layout.COUNTED, 1)
-  const data = rt_heap.alloc(heap, CONNECT_BYTES)
+  const data = rt_heap.alloc(h, CONNECT_BYTES)
   store(data + FILE_INPUT, lookup ? RESOLVE_INPUT : CONNECT_INPUT)
-  store(data + CONNECT_HOST, rt_text.from(heap, host + layout.TEXT, load(host + layout.LENGTH)))
+  store(data + CONNECT_HOST, rt_text.from(h, host + layout.TEXT, load(host + layout.LENGTH)))
   store(data + CONNECT_PORT, port)
   store(data + CONNECT_LIMIT, limit)
   store(data + CONNECT_END, deadline)
-  const slot = lookup ? 0 : rt_network.moveDial(h, heap, host, port)
-  store(data + CONNECT_SLOT, slot)
-  const handle = startWorker(h, state, data, heap)
+  store(data + CONNECT_SLOT, lookup ? 0 : rt_network.takeDial(h, host, port))
+  const handle = startWorker(h, state, data, 0)
   store(data + READ_HANDLE, handle)
   park(h, state, WORK, handle < 0 ? -1 : handle, layout.NO_DEADLINE, operation, host, pair)
   const record = load(load(state + CURRENT) + PARK)
@@ -1521,11 +2680,11 @@ function startNetwork(h: block, state: block, operation: int, host: text, pair: 
 }
 
 function syncFile(h: block, state: block, operation: int, path: text): bool {
-  const heap = rt_arena.begin(h)
-  const data = rt_heap.alloc(heap, READ_BYTES)
+  const data = rt_heap.alloc(h, READ_BYTES)
   store(data + FILE_INPUT, SYNC_INPUT)
-  store(data + NOTE_PATH, rt_text.from(heap, path + layout.TEXT, load(path + layout.LENGTH)))
-  const handle = startWorker(h, state, data, heap)
+  store(state + SYNCS, load(state + SYNCS) + 1)
+  store(data + NOTE_PATH, rt_text.from(h, path + layout.TEXT, load(path + layout.LENGTH)))
+  const handle = startWorker(h, state, data, CHANGES)
   store(data + READ_HANDLE, handle)
   park(h, state, WORK, handle < 0 ? -1 : handle, layout.NO_DEADLINE, operation, path, 0)
   store(load(load(state + CURRENT) + PARK) + FENCE, data)
@@ -1533,69 +2692,189 @@ function syncFile(h: block, state: block, operation: int, path: text): bool {
 }
 
 function startWatch(h: block, state: block, operation: int, path: text, recursive: int, pair: int): bool {
+  if (load(h + layout.CENSUS) != rt_segment.OFF) rt_segment.tally(h)
   const made = rt_fileops.watchMade(h, path, recursive)
-  if (made < 0) { return false }
-  const heap = rt_arena.begin(h)
-  const data = rt_heap.alloc(heap, READ_BYTES)
+  if (made < 0 || !rt_os.watchWaits(made)) {
+    readyAnswer(state, rt_door.completed(h, operation, rt_fileops.watchHere(h, made, recursive)))
+    return false
+  }
+  const data = rt_heap.alloc(h, READ_BYTES)
   store(data + FILE_INPUT, WATCH_INPUT)
   store(data + NOTE_PATH, made)
   store(data + LINE_TEXT, recursive)
-  const handle = startWorker(h, state, data, heap)
+  const handle = startWorker(h, state, data, 0)
   store(data + READ_HANDLE, handle)
   park(h, state, WORK, handle < 0 ? -1 : handle, layout.NO_DEADLINE, operation, path, pair)
   store(load(load(state + CURRENT) + PARK) + FENCE, data)
   return true
 }
 
-function readFile(h: block, state: int, operation: int, path: text, from: int, most: int): bool {
-  const heap = rt_arena.begin(h)
-  store(heap + layout.COUNTED, 1)
-  const data = rt_heap.alloc(heap, READ_BYTES)
-  store(data + FILE_INPUT, rt_text.from(heap, path + layout.TEXT, load(path + layout.LENGTH)))
-  store(data + PRIVATE_HEAP, heap)
+function readFile(h: block, state: int, operation: int, path: text, pair: block): bool {
+  const data = rt_heap.alloc(h, READ_BYTES)
+  store(data + FILE_INPUT, rt_text.from(h, path + layout.TEXT, load(path + layout.LENGTH)))
   store(data + READ_HANDLE, -1)
-  store(data + READ_FROM, from)
-  store(data + READ_MOST, most)
-  return parkDisk(h, state, operation, path, 0, data)
+  store(data + READ_FROM, pair == 0 ? 0 : load(pair))
+  store(data + READ_MOST, pair == 0 ? -1 : load(pair + 8))
+  asks(state, data)
+  if (!onlyAddedTo(state, path)) {
+    return parkDisk(h, state, operation, path, pair, data)
+  }
+  works(h, state, operation, path, pair, data)
+  store(load(load(state + CURRENT) + PARK) + FILE_NEXT, -1)
+  return true
+}
+
+function onlyAddedTo(state: block, path: text): bool {
+  let link = fileLink(state + FILES, path)
+  if (load(link) == 0) { return false }
+  while (load(link) != 0) {
+    const call = load(load(link) + CALL) & layout.OPERATION
+    if (call != 16 && call != 50 && call != 108 && !gets(call)) { return false }
+    link = fileLink(load(link) + FILE_NEXT, path)
+  }
+  return true
+}
+
+function asks(state: block, data: block) {
+  store(data + READ_KEY, load(state + MARK_KEY))
+  store(state + MARK_KEY, 0)
+}
+
+function marked(state: block, operation: int, path: text): slot {
+  const table = load(state + ATONCE)
+  const key = rt_atonce.key(operation & layout.OPERATION, path)
+  const mark = table == 0 || load(state + SIMULATION) != 0 ? 0 : rt_atonce.find(table, key)
+  store(state + MARK_KEY, key)
+  return mark != 0 && rt_atonce.awake(table, mark, AWAKE * load(state + QUANTUM)) ? mark : 0
+}
+
+function here(h: block, state: block, operation: int, a: int, b: int): bool {
+  const mark = marked(state, operation, a)
+  if (mark == 0) {
+    return false
+  }
+  const from = rt_segment.tick()
+  return answered(state, mark, from, rt_door.perform(h, operation & layout.OPERATION, a, b))
+}
+
+function reachLocal(h: block, state: block, operation: int, path: text, pair: int): bool {
+  const mark = marked(state, operation, path)
+  if (mark == 0) return carry(h, state, operation, path, pair)
+  const from = rt_segment.tick()
+  const pending = stackBytes(8)
+  store(pending, 0)
+  const fd = rt_network.beginReach(h, path, 0, load(pair), pending)
+  if (answered(state, mark, from, fd < 0 ? fd : rt_handles.open(h, fd))) return false
+  return carriedFrom(h, state, operation, path, pair, load(pending))
+}
+
+function readHere(h: block, state: block, operation: int, path: text, at: int, most: int): bool {
+  const mark = load(fileLink(state + FILES, path)) == 0 ? marked(state, operation, path) : 0
+  if (mark == 0) {
+    return false
+  }
+  const from = rt_segment.tick()
+  return answered(state, mark, from, rt_heap.drained(h, rt_files.near(h, path, at, most)))
+}
+
+function partHere(h: block, state: block, operation: int, place: text, pair: int): bool {
+  const mark = marked(state, operation, place)
+  if (mark == 0) {
+    return false
+  }
+  const from = rt_segment.tick()
+  return answered(state, mark, from, rt_heap.drained(h, rt_files.partAt(h, place, load(pair), load(pair + 8), true)))
+}
+
+function noteHere(h: block, state: block, operation: int, path: text, line: text): bool {
+  if ((operation & layout.OPERATION) != 108 || load(line + layout.LENGTH) > SHORT_NOTE || load(state + SYNCS) != 0 || load(fileLink(state + FILES, path)) != 0) {
+    return false
+  }
+  const journal = load(h + JOURNAL)
+  const mark = journal != 0 && load(journal + rt_journal.OWED) != 0 ? 0 : marked(state, operation, path)
+  if (mark == 0) {
+    return false
+  }
+  const from = rt_segment.tick()
+  return answered(state, mark, from, rt_heap.drained(h, rt_files.lineHere(h, path, line)))
+}
+
+function answered(state: block, mark: slot, from: int, got: int): bool {
+  if (got == rt_files.AWAY) {
+    store(mark, 0)
+    return false
+  }
+  rt_atonce.weigh(load(state + ATONCE), mark, from, load(state + QUANTUM))
+  store(state + MARK_KEY, 0)
+  readyAnswer(state, got)
+  return true
+}
+
+function readyAnswer(state: block, got: int) {
+  store(state + ANSWER, got)
+  store(state + ANSWERED, 1)
+}
+
+function made(h: block, call: int, a: int, b: int): int {
+  const state = load(h + STATE)
+  if (state == 0 || load(state + ANSWERED) == 0) {
+    return rt_door.perform(h, call, a, b)
+  }
+  store(state + ANSWERED, 0)
+  return load(state + ANSWER)
+}
+
+function timedBy(h: block, key: int, disk: int) {
+  const state = load(h + STATE)
+  if (disk <= 0) {
+    if (load(state + ATONCE) != 0) { rt_atonce.forget(load(state + ATONCE), key) }
+    return
+  }
+  if (load(state + ATONCE) == 0) {
+    store(state + ATONCE, rt_heap.alloc(h, rt_atonce.BYTES))
+  }
+  rt_atonce.learn(load(state + ATONCE), key, disk)
 }
 
 function finishInput(h: block, data: block, deliver: bool): int {
   const handle = load(data + READ_HANDLE)
-  if (handle >= 0) { rt_os.finishSync(h, data, handle) }
+  if (handle >= 0) { met(h, data) }
   const words = deliver ? faultOf(h, data) : 0
   return fallen(h, words, delivered(h, data, deliver), deliver)
 }
 
 function delivered(h: block, data: block, deliver: bool): int {
   const heap = load(data + PRIVATE_HEAP)
-  if (load(data + FILE_INPUT) == SYNC_INPUT) {
-    const result = load(data + OUTCOME)
-    rt_heap.free(heap, load(data + NOTE_PATH))
-    rt_arena.discard(heap)
-    return result
-  }
-  if (load(data + FILE_INPUT) == WATCH_INPUT) {
-    const made = load(data + NOTE_PATH)
-    const recursive = load(data + LINE_TEXT)
-    const live = load(data + OUTCOME) == 1
-    rt_arena.discard(heap)
-    return deliver ? rt_fileops.watchReady(h, made, recursive, live) : rt_os.watchClose(h, made)
-  }
-  if (load(data + FILE_INPUT) == CONNECT_INPUT) {
-    const socket = load(data + OUTCOME)
-    rt_heap.free(heap, load(data + CONNECT_HOST))
-    rt_arena.discard(heap)
-    if (socket < 0) return socket
-    if (!deliver) return rt_os.netClose(socket)
-    return rt_handles.open(h, socket)
-  }
-  const text = load(data + OUTCOME)
-  const result = !deliver || text <= 0 ? text : rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH))
-  if (text > 0) { rt_heap.free(heap, text) }
   const input = load(data + FILE_INPUT)
-  rt_heap.free(heap, input == RESOLVE_INPUT ? load(data + CONNECT_HOST) : input)
-  rt_arena.discard(heap)
-  return deliver ? result : 0
+  const got = load(data + OUTCOME)
+  let result = got
+  if ((input == CARRY_INPUT || input > 0) && load(data + READ_KEY) != 0) { timedBy(h, load(data + READ_KEY), load(data + READ_DISK)) }
+  if (input == SYNC_INPUT) {
+    const state = load(h + STATE)
+    store(state + SYNCS, load(state + SYNCS) - 1)
+    rt_heap.free(h, load(data + NOTE_PATH))
+  } else if (input == WATCH_INPUT) {
+    const made = load(data + NOTE_PATH)
+    result = deliver ? rt_fileops.watchReady(h, made, load(data + LINE_TEXT), got == 1) : rt_os.watchClose(h, made)
+  } else if (input == CARRY_INPUT) {
+    const call = load(data + CARRY_CALL)
+    if (got > 0 && texts(call)) {
+      result = deliver ? rt_text.from(h, got + layout.TEXT, load(got + layout.LENGTH)) : 0
+      rt_heap.free(heap, got)
+    } else if (got >= 0 && call == 22) {
+      result = deliver ? rt_handles.open(h, got) : rt_os.netClose(got)
+    }
+  } else if (input == CONNECT_INPUT) {
+    rt_heap.free(h, load(data + CONNECT_HOST))
+    if (load(data + CONNECT_SLOT) != 0) { rt_heap.free(h, load(data + CONNECT_SLOT)) }
+    result = got < 0 ? got : deliver ? rt_handles.open(h, got) : rt_os.netClose(got)
+  } else {
+    result = !deliver || got <= 0 ? got : rt_text.from(h, got + layout.TEXT, load(got + layout.LENGTH))
+    if (got > 0) { rt_heap.free(heap, got) }
+    rt_heap.free(h, input == RESOLVE_INPUT ? load(data + CONNECT_HOST) : input)
+  }
+  release(h, data, heap)
+  return rt_heap.freed(h, data, deliver ? result : 0)
 }
 
 function finishDropped(h: block, state: int): int {
@@ -1603,7 +2882,7 @@ function finishDropped(h: block, state: int): int {
   while (load(link) != 0) {
     const data = load(link)
     const handle = load(data + READ_HANDLE)
-    if (handle < 0 || rt_os.arrived(h, data + READ_SCRATCH, handle, 0) != 0) {
+    if (handle < 0 || over(handle)) {
       store(link, load(data + READ_NEXT))
       finishInput(h, data, false)
     } else {
@@ -1615,32 +2894,58 @@ function finishDropped(h: block, state: int): int {
 
 function parks(h: block, operation: int, a: int, b: int): bool {
   const state = load(h + STATE)
-  if (state == 0 || load(state + HOLD) != 0 || load(state + CURRENT) == 0) {
+  if (state == 0 || load(state + CURRENT) == 0) {
     return false
   }
   switch (operation & layout.OPERATION) {
     case 4, 5, 15, 111:
-      return writeStream(h, state, operation, a)
+      return writeStream(h, state, operation, a, b)
     case 1:
-      return readFile(h, state, operation, a, 0, -1)
+      return !alone(state) && !readHere(h, state, operation, a, 0, -1) && readFile(h, state, operation, a, 0)
     case 60:
-      return rt_fileops.plain(a) && rt_ospath.stands(h, a) && readFile(h, state, operation, a, load(b), load(b + 8))
-    case 2, 16, 50, 108, 109:
-      return publish(h, state, operation, a, b)
+      return !alone(state) && load(b + 8) >= 0 && !readHere(h, state, operation, a, load(b), load(b + 8)) && readFile(h, state, operation, a, b)
+    case 2, 16, 26, 50, 108, 109, 118:
+      return !alone(state) && !noteHere(h, state, operation, a, b) && publish(h, state, operation, a, b)
+    case 14, 59, 73, 74, 75, 90, 102:
+      return !alone(state) && !here(h, state, operation, a, b) && carry(h, state, operation, a, b)
+    case 61:
+      return !alone(state) && !partHere(h, state, operation, a, b) && carry(h, state, operation, a, b)
+    case 22:
+      return !alone(state) && reachLocal(h, state, operation, a, b)
+    case 3, 17, 18, 19, 23, 40, 41, 42, 51, 52, 53, 76, 77, 78, 79, 83, 86, 88, 89, 100, 101, 103, 114, 119, 121:
+      return !alone(state) && carry(h, state, operation, a, b)
+    case 110, 115:
+      return startSpread(h, state, operation, a, b)
+    case 120: {
+      const box = rt_epoch.boxed(h, a)
+      return load(b) > 0 && rt_epoch.empty(box) && park(h, state, MAILED, box, load(b), operation, a, b)
+    }
     case 80:
-      return syncFile(h, state, operation, a)
+      return !alone(state) && syncFile(h, state, operation, a)
     case 95:
-      return rt_os.watchWaits() && startWatch(h, state, operation, a, load(b), b)
+      return startWatch(h, state, operation, a, load(b), b)
     case 106:
-      return rt_os.watchWaits() && startWatch(h, state, operation, a, rt_fileops.ENTRY_WATCH, b)
+      return startWatch(h, state, operation, a, rt_fileops.ENTRY_WATCH, b)
     case 7, 105:
       return startNetwork(h, state, operation, a, b)
-    case 9: {
+    case 8:
+      return startSend(h, state, operation, a, b)
+    case 9, 107: {
       const native = rt_network.connection(h, a)
-      return native >= 0 && load(b + 8) > 0 && park(h, state, SOCKET, native, load(b + 8), operation, a, b)
+      return native >= 0 && load(b + 8) > 0 && park(h, state, SOCKET, native, load(b + 8), operation, a, b) && joined(h, state, native)
     }
-    case 104:
-      return load(b) > 0 && a > 0 && load(load(state + CURRENT) + TICKET) == a && park(h, state, TIMER, -1, load(b), operation, a, b)
+    case 104: {
+      const task = load(state + CURRENT)
+      if (load(b) <= 0 || a <= 0 || load(task + TICKET) != a) {
+        return false
+      }
+      const first = load(task + HEARS)
+      if (first != 0 && !tapped(h, state, first)) {
+        return false
+      }
+      const native = first == 0 ? -1 : load(first + HEAR_NATIVE)
+      return park(h, state, native < 0 ? TIMER : SOCKET, native, load(b), operation, a, b)
+    }
     case 12:
       return a >= 0 && park(h, state, TIMER, -1, a, operation, a, b)
     case 45: {
@@ -1655,14 +2960,18 @@ function parks(h: block, operation: int, a: int, b: int): bool {
       return load(b) > 0 && park(h, state, PROCESS, rt_heldprocess.launch(h, a, load(b + 16), load(b + 8)), load(b), operation, a, b)
     case 38: {
       const child = rt_heldprocess.held(h, a)
-      return child >= 0 && load(b) > 0 && rt_heldprocess.hush(load(child)) == 0 && park(h, state, PROCESS, child, load(b), operation, a, b)
+      return child >= 0 && load(b) > 0 && rt_heldprocess.hush(child) == 0 && park(h, state, PROCESS, child, load(b), operation, a, b)
+    }
+    case 36: {
+      const child = rt_heldprocess.held(h, a)
+      return child >= 0 && feed(h, state, child, operation, a, b)
     }
     case 37: {
       const child = rt_heldprocess.held(h, a)
       return child >= 0 && load(b) > 0 && park(h, state, OUTPUT, child, load(b), operation, a, b)
     }
     case LINE:
-      return (queued(state) || !rt_screen.held(rt_screen.state(h))) && park(h, state, INPUT, 0, layout.NO_DEADLINE, operation, a, b)
+      return (queued(state) || !rt_screen.whole(rt_screen.state(h))) && park(h, state, INPUT, 0, layout.NO_DEADLINE, operation, a, b)
     case 56:
       return a > 0 && !rt_screen.buffered(h) && park(h, state, INPUT, 0, a, operation, a, b)
   }
@@ -1682,8 +2991,12 @@ function park(h: block, state: block, kind: number, handle: int, limit: number, 
   store(record + CALL, operation)
   store(record + FIRST, a)
   store(record + SECOND, b)
-  if ((kind == SOCKET || kind == INPUT || kind == OUTPUT) && !(reads(task) && queued(state)) && check(h, record, 0, 0)) {
+  const age = load(state + WAITS) + 1
+  store(state + WAITS, age)
+  store(record + AGE, age)
+  if ((kind == SOCKET || kind == INPUT || kind == OUTPUT) && !(reads(task) && queued(state)) && check(h, record, 0, 0) && !behind(state, record)) {
     store(record + KIND, 0)
+    store(record + SECOND, 0)
     return false
   }
   if (borrowsChild(kind, operation)) rt_heldprocess.borrow(handle)
@@ -1691,7 +3004,17 @@ function park(h: block, state: block, kind: number, handle: int, limit: number, 
 }
 
 function borrowsChild(kind: number, operation: int): bool {
-  return kind == OUTPUT || (kind == PROCESS && (operation & layout.OPERATION) == 38)
+  return kind == OUTPUT || kind == FEED || (kind == PROCESS && (operation & layout.OPERATION) == 38)
+}
+
+function feed(h: block, state: block, child: block, operation: int, id: handle, text: text): bool {
+  park(h, state, FEED, child, layout.NO_DEADLINE, operation, id, text)
+  store(load(load(state + CURRENT) + PARK) + FENCE, rt_heldprocess.lined(h, child, text))
+  return true
+}
+
+function fed(record: block): bool {
+  return rt_heldprocess.sent(load(record + FENCE))
 }
 
 function queued(state: block): bool {
@@ -1709,7 +3032,10 @@ function settled(h: block, value: int): int fails Interrupted {
   const record = load(task + PARK)
   const kind = load(record + KIND)
   const noted = load(record + NOTED)
-  if (borrowsChild(kind, load(record + CALL))) rt_heldprocess.release(h, load(record + HANDLE), 0)
+  if ((kind == OUTPUT || kind == PROCESS || reads(task)) && !check(h, record, 0, 0)) {
+    return waitsOn(h, state, task, timed)
+  }
+  if (kind != FEED && borrowsChild(kind, load(record + CALL))) rt_heldprocess.release(h, load(record + HANDLE), 0)
   store(record + KIND, 0)
   store(record + NOTED, 0)
   if (load(state + READING) == task) {
@@ -1726,6 +3052,11 @@ function settled(h: block, value: int): int fails Interrupted {
     }
   } else {
     result = resumed(h, record)
+    if (result == NOTHING) {
+      store(record + KIND, kind)
+      store(record + NOTED, noted)
+      return waitsOn(h, state, task, timed)
+    }
     if (noted != 0 && load(h + JOURNAL) != 0 && load(task + ATOMIC) == 0) {
       if (result == 0 && (noted & layout.ENDS) != 0) {
         rt_journal.ended(h, load(task + ID), load(load(task + GROUP) + WENT), noted)
@@ -1734,6 +3065,7 @@ function settled(h: block, value: int): int fails Interrupted {
       }
     }
   }
+  dropAsk(h, record)
   if (timed) { rt_segment.opened(h, true) }
   const pending = load(state + PENDING)
   if (pending != 0) {
@@ -1745,6 +3077,12 @@ function settled(h: block, value: int): int fails Interrupted {
   return result
 }
 
+function dropAsk(h: block, record: block) {
+  store(record + KIND, 0)
+  rt_door.spent(h, load(record + CALL), load(record + SECOND), 0)
+  store(record + SECOND, 0)
+}
+
 function unwanted(h: block, result: int, word: int): int {
   if ((word & layout.SCALAR) == 0 && result > 0) {
     rt_share.lose(h, result)
@@ -1752,52 +3090,145 @@ function unwanted(h: block, result: int, word: int): int {
   return 0
 }
 
+function behind(state: block, record: block): bool {
+  const kind = load(record + KIND)
+  return (kind == SOCKET || kind == OUTPUT) && (shares(state, load(state + HEAD), record) || shares(state, load(state + PARKED), record))
+}
+
+function shares(state: block, from: int, record: block): bool {
+  let task = from
+  while (task != 0) {
+    const other = load(task + PARK)
+    if (other != 0 && load(other + KIND) == load(record + KIND) && load(other + HANDLE) == load(record + HANDLE) && !barred(state, task)) {
+      return true
+    }
+    task = load(task + NEXT)
+  }
+  return false
+}
+
+function waitsOn(h: block, state: block, task: block, timed: bool): int {
+  if (timed) { rt_segment.opened(h, true) }
+  const g = load(task + GROUP)
+  if (load(g) != 0 && load(task + ATOMIC) == 0) {
+    store(g + WENT, load(g + WENT) - 1)
+  }
+  store(state + HOLD, 0)
+  if (load(state + READING) == task) {
+    store(state + READING, 0)
+  }
+  const age = load(load(task + PARK) + AGE)
+  let link = state + PARKED
+  while (load(link) != 0 && load(load(load(link) + PARK) + AGE) > age) {
+    link = load(link) + NEXT
+  }
+  store(task + NEXT, load(link))
+  store(link, task)
+  return rt_fault.land(load(state + LAND), 1)
+}
+
 function resumed(h: block, record: block): int {
-  const word = load(record + CALL)
-  const operation = word & layout.OPERATION
+  const operation = load(record + CALL) & layout.OPERATION
   const a = load(record + FIRST)
   const b = load(record + SECOND)
   const left = load(record + END) == NEVER ? layout.NO_DEADLINE : rt_clock.remaining(h, load(record + END))
-  const limit = left > 0 ? left : 0
+  if (carried(operation)) {
+    return finishCarried(h, record, true)
+  }
   switch (operation) {
-    case 4, 5, 15, 111: {
-      const fd = load(load(record + FENCE) + SINK)
-      const state = load(h + STATE)
+    case 110, 115: {
+      const sheet = load(record + FENCE)
       store(record + FENCE, 0)
-      const sent = finishWrite(h, state, state + (fd == 1 ? STDOUT : STDERR), true)
-      return rt_door.spent(h, word, b, rt_stream.written(fd, sent))
+      return rt_files.bundled(h, sheet)
+    }
+    case 4, 5, 15, 111: {
+      const data = load(record + FENCE)
+      const fd = load(data + SINK)
+      const state = load(h + STATE)
+      while (load(data + WRITE_NEXT) != -1) {
+        landWrite(h, state, state + (fd == 1 ? STDOUT : STDERR))
+      }
+      const words = load(data + FAULT_WORDS)
+      const sent = load(data + OUTCOME)
+      store(record + FENCE, 0)
+      rt_heap.free(h, data)
+      if (sent == FRAME_MISSED) return rt_screen.missed(h)
+      const status = fallen(h, words, sent, true)
+      return status == 0 && b != 0 ? 1 : rt_stream.written(fd, status)
     }
     case 1, 60: {
       finishDisk(h, load(h + STATE), load(record + FIRST), record)
       const data = load(record + FENCE)
       store(record + FENCE, 0)
-      return rt_door.spent(h, word, b, finishInput(h, data, true))
+      return finishInput(h, data, true)
     }
-    case 2, 16, 50, 108, 109:
-      return rt_door.spent(h, word, b, finishPublish(h, record, true))
+    case 2, 16, 26, 50, 108, 109, 118:
+      return finishPublish(h, record, true)
     case 7, 80, 95, 105, 106: {
       const data = load(record + FENCE)
       const handle = load(record + HANDLE)
-      if (left <= 0 && handle >= 0 && rt_os.arrived(h, record + SCRATCH, handle, 0) == 0) {
+      if (left <= 0 && handle >= 0 && !over(handle)) {
         store(data + READ_STOP, 1)
         dropInput(load(h + STATE), record)
-        return rt_door.spent(h, word, b, -110)
+        return -110
       }
       store(record + FENCE, 0)
-      return rt_door.spent(h, word, b, finishInput(h, data, true))
+      return finishInput(h, data, true)
     }
-    case 9:
-      store(b + 8, limit)
+    case 8: {
+      const data = load(record + FENCE)
+      if (load(data + SEND_LANE) != 0) {
+        dropSend(h, record)
+        return left <= 0 ? -110 : SEVERED
+      }
+      const words = load(data + FAULT_WORDS)
+      const sent = load(data + OUTCOME)
+      store(record + FENCE, 0)
+      rt_heap.free(h, data)
+      return fallen(h, words, sent, true)
+    }
+    case 9, 107: {
+      store(b + 8, 0)
+      const got = rt_door.perform(h, operation, a, b)
+      return got == -110 && left > 0 ? NOTHING : got
+    }
+    case 120: {
+      const box = load(record + HANDLE)
+      return left > 0 && rt_epoch.empty(box) ? NOTHING : rt_epoch.taken(h, box)
+    }
+    case 45: {
+      const got = rt_network.accept(h, a, 0, load(b))
+      return got == -110 && left > 0 ? NOTHING : got
+    }
+    case 96: {
+      store(b, 0)
+      let got = rt_door.perform(h, operation, a, b)
+      if (left > 0 && got > 0 && load(got + layout.LENGTH) == 0) {
+        rt_heap.free(h, got)
+        if (rt_fileops.watching(h, a) >= 0) {
+          return NOTHING
+        }
+        got = rt_door.perform(h, operation, a, b)
+      }
+      return got
+    }
     case 12:
-      return rt_door.spent(h, word, b, 0)
+      return 0
+    case 36: {
+      const child = load(record + HANDLE)
+      const sent = rt_heldprocess.unlined(h, child, load(record + FENCE))
+      store(record + FENCE, 0)
+      rt_heldprocess.release(h, child, 0)
+      return sent
+    }
     case 13, 48:
-      return rt_door.spent(h, word, b, rt_heldprocess.conclude(h, load(record + HANDLE), limit, operation == 48))
-    case 37, 38, 45, 96:
-      store(b, limit)
+      return rt_heldprocess.conclude(h, load(record + HANDLE), left > 0 ? 0 : -1, operation == 48)
+    case 37, 38:
+      store(b, 0)
     case 56:
-      return rt_door.spent(h, word, b, rt_door.perform(h, operation, limit, b))
+      return rt_door.perform(h, operation, 0, b)
   }
-  return rt_door.spent(h, word, b, rt_door.perform(h, operation, a, b))
+  return rt_door.perform(h, operation, a, b)
 }
 
 function stepper(h: block, address: int, sync: int): int {
@@ -1815,7 +3246,7 @@ function slice(h: block, ms: number): int {
   rt_journal.spilled(h)
   if (load(h + STATE) == 0) {
     rt_arena.dismiss(h)
-    return rt_heap.trimIdle(h) != 0 ? 0 : ms
+    return rt_heap.trimIdle(h) != 0 ? 0 : rt_heap.within(h, ms)
   }
   if (!aside(h)) {
     return ms
@@ -1831,7 +3262,7 @@ function step(h: block): int {
   let before = 0
   let state = 0
   while (task == 0) {
-    if (!aside(h)) {
+    if (!aside(h) || ended(load(h + STATE))) {
       return 0
     }
     state = load(h + STATE)
@@ -1857,6 +3288,15 @@ function step(h: block): int {
   }
   const current = load(state + CURRENT)
   const journal = load(h + JOURNAL)
+  through(h, state, task)
+  store(state + CURRENT, current)
+  store(state + HOLD, load(current + HELD))
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.yielded(h) }
+  attend(h, journal)
+  return 1
+}
+
+function through(h: block, state: block, task: block) {
   turn(h, state, task)
   while (load(state + HOLD) != 0 && load(state + HEAD) != 0) {
     const held = load(state + HEAD)
@@ -1866,17 +3306,18 @@ function step(h: block): int {
     }
     turn(h, state, held)
   }
-  store(state + CURRENT, current)
-  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.yielded(h) }
-  attend(h, journal)
-  return 1
 }
 
 function turn(h: block, state: block, task: block): int {
   if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.resumed(h, task) }
-  store(state + CURRENT, task)
+  takeUp(state, task)
   attend(h, load(load(task + GROUP)))
   const outer = load(state + LAND)
+  const native = load(h + layout.NATIVE)
+  const within = load(h + layout.WITHIN)
+  const beneath = load(state + OUTER)
+  store(state + OUTER, native)
+  store(h + layout.WITHIN, 0)
   const buf = rt_heap.alloc(h, 104)
   let result = 0
   if (rt_fault.arm(buf) == 0) {
@@ -1884,6 +3325,9 @@ function turn(h: block, state: block, task: block): int {
     result = invoke(load(state + STEPPER), load(task + FRAME))
   }
   store(state + LAND, outer)
+  store(state + OUTER, beneath)
+  store(h + layout.NATIVE, native)
+  store(h + layout.WITHIN, within)
   rt_heap.free(h, buf)
   return result
 }
@@ -1901,8 +3345,8 @@ function landing(h: block): int {
   return buf
 }
 
-function rescue(h: block, state: block) {
-  rt_arena.unwind(h)
+function rescue(h: block, state: block, level: block) {
+  rt_arena.unwind(h, level)
   const spare = load(state + RESCUE)
   if (spare != 0 && load(h + layout.LIMIT) - load(h + layout.NEXT) < RESCUE_BYTES) {
     store(state + RESCUE, 0)
@@ -1916,25 +3360,248 @@ function faulted(h: block, state: block, what: text, at: text): int {
 }
 
 function fell(h: block, state: block, task: block, what: text, at: text): int {
-  const failure = rt_record.make(h, load(state + FAULTS))
-  store(failure + layout.SHARED, 0)
-  store(failure + layout.FIELDS, what)
-  store(failure + layout.FIELDS + 8, at)
-  drop(state, task, failure)
+  const failure = faultRecord(h, load(state + FAULTS), what, at)
+  drop(h, state, task, failure)
   released(h, state, task, failure)
   return settle(h, state, task, 0)
 }
 
+function faultRecord(h: block, shape: int, what: text, at: text): record {
+  const made = rt_record.make(h, shape)
+  store(made + layout.SHARED, 0)
+  store(made + layout.FIELDS, what)
+  store(made + layout.FIELDS + 8, at)
+  return made
+}
+
+function guard(h: block, f: int, registers: block, pc: int): int {
+  const task = load(load(h + STATE) + CURRENT)
+  const landing = registers - rt_fault.REGISTERS
+  store(landing + rt_fault.PRIOR, load(task + GUARD))
+  store(landing + rt_fault.HOME, f)
+  store(landing + rt_fault.RESUME, pc & (rt_fault.CATCHES - 1))
+  store(landing + rt_fault.DEPTH, opened(h) | (pc & rt_fault.CATCHES))
+  store(task + GUARD, landing)
+  return 0
+}
+
+function unguard(h: block, landing: block): int {
+  store(load(load(h + STATE) + CURRENT) + GUARD, load(landing + rt_fault.PRIOR))
+  return 0
+}
+
+function leaving(h: block): bool {
+  const state = load(h + STATE)
+  const task = state == 0 ? 0 : load(state + CURRENT)
+  return task != 0 && load(task + LEAVING) != 0
+}
+
+function lastly(task: block): block {
+  let landing = load(task + GUARD)
+  while (landing != 0 && (load(landing + rt_fault.DEPTH) & rt_fault.CATCHES) != 0) {
+    landing = load(landing + rt_fault.PRIOR)
+  }
+  return landing
+}
+
+function guarding(state: block): block {
+  const task = load(state + CURRENT)
+  if (load(task + LEAVING) != 0) {
+    return lastly(task)
+  }
+  const landing = load(task + GUARD)
+  if (landing == 0 || !turnable(state, task)) {
+    return landing
+  }
+  const last = load(bottom(task))
+  let f = load(task + FRAME)
+  while (f != load(landing + rt_fault.HOME)) {
+    if (f == last) {
+      return 0
+    }
+    f = load(f + PARENT)
+  }
+  return landing
+}
+
+function leaves(h: block, state: block, task: block): int {
+  store(task + DOOMED, 0)
+  store(task + LEAVING, 1)
+  store(task + SEEN, 1)
+  const landing = lastly(task)
+  if (landing == 0) {
+    return fell(h, state, task, literal("cancelled"), literal(""))
+  }
+  rt_share.clear(h, task + COMING)
+  return guarded(h, state, task, landing, literal("cancelled"), literal(""))
+}
+
+function guarded(h: block, state: block, task: block, landing: block, what: text, at: text): int {
+  const home = load(landing + rt_fault.HOME)
+  lowered(h, state, task, load(landing + rt_fault.DEPTH), what, at)
+  const ran = task == load(state + CURRENT) ? load(task + FRAME) : 0
+  let f = load(task + FRAME)
+  while (f != home) {
+    const parent = load(f + PARENT)
+    const mark = load(task + TURNS)
+    if (mark != 0 && load(mark) == f) {
+      store(task + TURNS, load(mark + 16))
+      unheld(h, mark)
+    }
+    left(h, state, f, f == ran)
+    f = parent
+  }
+  store(landing + rt_fault.WHAT, what)
+  store(landing + rt_fault.PLACE, at)
+  store(task + GUARD, load(landing + rt_fault.PRIOR))
+  store(task + FRAME, home)
+  store(home + PC, load(landing + rt_fault.RESUME))
+  return ready(state, task)
+}
+
+function opened(h: block): int {
+  const state = load(h + STATE)
+  const task = state == 0 ? 0 : load(state + CURRENT)
+  return task == 0 ? 0 : load(task + HELD) | (load(state + OPEN) == task ? INSIDE : 0)
+}
+
+function lowered(h: block, state: block, task: block, before: int, what: text, at: text) {
+  if (load(state + OPEN) == task && (before & INSIDE) == 0) {
+    forsaken(h, state, task, what, at)
+  }
+  const depth = before & (INSIDE - 1)
+  sunk(h, state, task, depth)
+  if (task == load(state + CURRENT)) { store(state + HOLD, depth) }
+  if (depth == 0) { lift(h, state, task) }
+}
+
+function forsaken(h: block, state: block, task: block, what: text, at: text) {
+  const failure = faultRecord(h, load(state + FAULTS), rt_share.gain(what), rt_share.gain(at))
+  released(h, state, task, failure)
+  rt_share.lose(h, failure)
+}
+
+function sunk(h: block, state: block, task: block, depth: int) {
+  for (let each = load(task + HELD); each > depth; each -= 1) { changed(h, state, task, level(task, each)) }
+  store(task + HELD, depth)
+}
+
+function doom(h: block, state: block, task: block) {
+  store(task + DOOMED, 1)
+  lift(h, state, task)
+}
+
+function lift(h: block, state: block, task: block) {
+  sunk(h, state, task, 0)
+  if (load(task + ASLEEP) == 0) {
+    return
+  }
+  store(task + ASLEEP, 0)
+  let link = state + HOLDERS
+  while (load(link) != task) {
+    link = load(link) + BESIDE
+  }
+  store(link, load(task + BESIDE))
+}
+
+function expire(h: block, state: block, task: block) {
+  quit(h, state, load(task + PARK))
+  leaves(h, state, task)
+}
+
+function filed(record: block): bool {
+  const operation = load(record + CALL) & layout.OPERATION
+  return load(record + KIND) == WORK && (gets(operation) || publishes(operation))
+}
+
+function forsake(h: block, state: block, task: block, record: block) {
+  const kind = load(record + KIND)
+  const operation = load(record + CALL) & layout.OPERATION
+  if (kind == SEND) {
+    const data = load(record + FENCE)
+    const queue = load(data + SEND_LANE)
+    const shared = queue != 0 ? load(queue + LANE_SHARED) != 0 : listened(state, task, load(data + SINK))
+    dropSend(h, record)
+    if (!shared) {
+      sever(h, task, load(record + FIRST))
+    }
+  } else if (kind == PRINT) {
+    dropWrite(h, record)
+  } else if (kind == SPREAD) {
+    forgo(h, record)
+  } else if (kind == WORK) {
+    store(load(record + FENCE) + READ_STOP, 1)
+    dropInput(state, record)
+  } else if (kind == SOCKET && operation == 96) {
+    rt_fileops.left(rt_handles.at(tabled(h, task), numbered(task, load(record + FIRST))))
+  } else if (kind == SOCKET && operation != 104) {
+    sever(h, task, load(record + FIRST))
+  } else if (kind == SOCKET) {
+    let each = load(task + HEARS)
+    while (each != 0) {
+      const source = load(each + HEAR_SOURCE)
+      if (source > 0) { sever(h, task, source) }
+      each = load(each)
+    }
+  } else if (borrowsChild(kind, load(record + CALL))) {
+    if (kind == FEED) {
+      rt_heldprocess.unlined(h, load(record + HANDLE), load(record + FENCE))
+      store(record + FENCE, 0)
+    }
+    rt_heldprocess.release(h, load(record + HANDLE), 0)
+  } else if (kind == PROCESS && (operation == 13 || operation == 48)) {
+    rt_heldprocess.end(h, load(record + HANDLE))
+  }
+  dropAsk(h, record)
+}
+
+function quit(h: block, state: block, record: block) {
+  const data = load(record + FENCE)
+  const call = load(record + CALL) & layout.OPERATION
+  if (load(record + KIND) == SPREAD) {
+    forgo(h, record)
+  } else if (carried(call)) {
+    finishCarried(h, record, false)
+  } else if (gets(call)) {
+    if (load(record + HANDLE) >= 0) { cutRead(state, data) }
+    unlinkOnly(state, record)
+    dropInput(state, record)
+  } else {
+    let words = 0
+    if (load(record + HANDLE) != FILE_WAIT && load(record + FILE_NEXT) != -1) {
+      finishWorker(h, data, load(record + HANDLE))
+      words = load(data + FAULT_WORDS)
+    }
+    unlinkOnly(state, record)
+    store(record + FENCE, 0)
+    rt_heap.free(h, fallen(h, words, data, false))
+  }
+  dropAsk(h, record)
+}
+
+function forgo(h: block, record: block) {
+  rt_files.unread(h, load(record + FENCE))
+  store(record + FENCE, 0)
+}
+
 function released(h: block, state: block, task: block, failure: record) {
-  store(state + HOLD, load(state + HOLD) - load(task + HELD))
-  store(task + HELD, 0)
+  if (load(task + HELD) != 0) {
+    lift(h, state, task)
+    if (task == load(state + CURRENT)) {
+      store(state + HOLD, 0)
+    }
+  }
   if (load(state + OPEN) == task) {
-    store(task + ATOMIC, 0)
-    store(state + OPEN, 0)
     let inner = load(state + ALL)
     while (inner != 0) {
       const rest = load(inner + AHEAD)
-      if (load(inner + ATOMIC) != 0) {
+      if (inner != task && load(inner + ATOMIC) != 0 && parked(inner) && load(load(inner + PARK) + HANDLE) != FILE_WAIT && writing(h, load(inner + PARK))) {
+        const g = group(h, inner)
+        move(state, inner, g, 0)
+        unpin(h, inner, g)
+        store(inner + KEPT, 1)
+        doom(h, state, inner)
+      } else if (inner != task && load(inner + ATOMIC) != 0) {
         const awaited = load(inner + AWAITS)
         if (awaited != 0) {
           unqueue(awaited + WAITING, inner)
@@ -1943,7 +3610,13 @@ function released(h: block, state: block, task: block, failure: record) {
         unqueue(state, inner)
         unlist(state + PARKED, inner)
         store(inner + SEEN, 1)
-        drop(state, inner, rt_share.gain(failure))
+        const record = load(inner + PARK)
+        if (record != 0 && filed(record)) {
+          quit(h, state, record)
+        } else if (record != 0) {
+          forsake(h, state, inner, record)
+        }
+        drop(h, state, inner, rt_share.gain(failure))
         settle(h, state, inner, 0)
       }
       inner = rest
@@ -1953,7 +3626,9 @@ function released(h: block, state: block, task: block, failure: record) {
     const packet = rt_codec.bytes(h, data)
     rt_journal.conclude(h, packet, load(task + HARD) != 0 ? rt_journal.WRITE : rt_journal.KEEP)
     rt_heap.free(h, packet)
-    rt_handles.closeFrom(h, load(task + OPENED))
+    rt_handles.closeFrom(h, tabled(h, task), load(task + OPENED))
+    store(task + ATOMIC, 0)
+    store(state + OPEN, 0)
   }
 }
 
@@ -1986,7 +3661,7 @@ function bottom(task: block): block {
 function held(h: block, task: block, f: block, pc: int, birth: block, path: int, line: int, allowed: int) {
   let top = load(task + TURNS)
   if (top == 0 || load(top) != f) {
-    const fresh = rt_heap.alloc(h, 56)
+    const fresh = rt_heap.alloc(h, 64)
     store(fresh, f)
     store(fresh + 16, top)
     store(fresh + 24, 0)
@@ -2001,6 +3676,7 @@ function held(h: block, task: block, f: block, pc: int, birth: block, path: int,
   store(top + 32, path)
   store(top + 40, line)
   store(top + 48, allowed)
+  store(top + 56, load(task + GUARD))
 }
 
 function unheld(h: block, top: block) {
@@ -2081,19 +3757,15 @@ function turned(h: block, what: text, at: text): int {
     store(task + TURNS, load(top + 16))
     unheld(h, top)
   }
-  let f = load(task + FRAME)
+  const ran = load(task + FRAME)
+  let f = ran
   while (f != load(base)) {
     const parent = load(f + PARENT)
-    recycle(state, f)
+    left(h, state, f, f == ran)
     f = parent
   }
   if (load(state + OPEN) == task) {
-    const failure = rt_record.make(h, load(state + FAULTS))
-    store(failure + layout.SHARED, 0)
-    store(failure + layout.FIELDS, rt_share.gain(what))
-    store(failure + layout.FIELDS + 8, rt_share.gain(at))
-    released(h, state, task, failure)
-    rt_share.lose(h, failure)
+    forsaken(h, state, task, what, at)
   } else {
     released(h, state, task, 0)
   }
@@ -2103,10 +3775,10 @@ function turned(h: block, what: text, at: text): int {
 function rejoined(h: block, state: block, task: block, mark: text): int {
   const top = load(task + TURNS)
   const f = load(top)
-  const parent = load(f + PARENT)
-  const words = (load(f - 16) - (parent == 0 ? 0 : load(parent - 16)) - layout.JOB_FRAME) / 8
+  const words = frameSize(f) / 8
   store(task + FRAME, f)
   store(f + STACK, f + LOCALS + words * 8)
+  store(task + GUARD, load(top + 56))
   rt_screen.inject(h, mark)
   const birth = load(top + 24)
   if (birth != 0) {
@@ -2129,7 +3801,7 @@ function faultMark(h: block, what: text, at: text): text {
 
 function cancel(h: block, task: block): int {
   const state = load(h + STATE)
-  if (state == 0 || load(task + FRAME) == 0 || load(task + KEPT) == 0) {
+  if (state == 0 || load(task + FRAME) == 0 || load(task + KEPT) == 0 || load(task + LEAVING) != 0) {
     return 0
   }
   const g = load(task + GROUP)
@@ -2139,58 +3811,92 @@ function cancel(h: block, task: block): int {
   let each = load(state + ALL)
   while (each != 0) {
     const rest = load(each + AHEAD)
-    if (load(each + GROUP) == g && load(each + FRAME) != 0) {
+    if (load(each + GROUP) == g && load(each + FRAME) != 0 && load(each + LEAVING) == 0) {
       const record = load(each + PARK)
-      if (record != 0) {
-        if (load(record + KIND) == PRINT) {
-          store(load(record + FENCE) + WRITE_RECORD, 0)
-          store(record + FENCE, 0)
-        } else if (load(record + KIND) == WORK) {
-          const operation = load(record + CALL) & layout.OPERATION
-          if (gets(operation)) {
-            cancelRead(h, state, record)
-          } else if (operation == 7 || operation == 80 || operation == 95 || operation == 105 || operation == 106) {
-            store(load(record + FENCE) + READ_STOP, 1)
-            dropInput(state, record)
-          } else {
-            finishPublish(h, record, false)
-          }
-        } else if (load(record + KIND) == SOCKET) {
-          rt_handles.shut(h + 80, load(record + HANDLE))
-        } else if (borrowsChild(load(record + KIND), load(record + CALL))) {
-          rt_heldprocess.release(h, load(record + HANDLE), 0)
-        } else if (load(record + KIND) == PROCESS) {
-          const operation = load(record + CALL) & layout.OPERATION
-          if (operation == 13 || operation == 48) {
-            rt_heldprocess.end(h, load(record + HANDLE))
-          }
+      if (load(each + UNDER) != 0) {
+        store(each + DOOMED, 1)
+      } else if (record != 0 && writing(h, record)) {
+        store(each + DOOMED, 1)
+        if (lastly(each) == 0) { lift(h, state, each) }
+      } else {
+        if (record != 0 && filed(record) && gets(load(record + CALL) & layout.OPERATION)) {
+          cancelRead(h, state, record)
+          dropAsk(h, record)
+        } else if (record != 0 && filed(record)) {
+          finishPublish(h, record, false)
+          dropAsk(h, record)
+        } else if (record != 0) {
+          forsake(h, state, each, record)
         }
-        store(record + KIND, 0)
+        const awaited = load(each + AWAITS)
+        if (awaited != 0) {
+          unqueue(awaited + WAITING, each)
+          store(each + AWAITS, 0)
+        }
+        unqueue(state, each)
+        unlist(state + PARKED, each)
+        leaves(h, state, each)
       }
-      const awaited = load(each + AWAITS)
-      if (awaited != 0) {
-        unqueue(awaited + WAITING, each)
-        store(each + AWAITS, 0)
-      }
-      unqueue(state, each)
-      unlist(state + PARKED, each)
-      store(each + SEEN, 1)
-      fell(h, state, each, literal("cancelled"), literal(""))
     }
     each = rest
   }
   return 1
 }
 
-function drop(state: block, task: block, failure: record): int {
-  let f = load(task + FRAME)
+function writing(h: block, record: block): bool {
+  const kind = load(record + KIND)
+  const call = load(record + CALL) & layout.OPERATION
+  const handle = load(record + HANDLE)
+  const ours = kind == SPREAD || kind == WORK && (carried(call) || publishes(call) && load(record + FILE_NEXT) != -1)
+  return ours && (handle == FILE_WAIT || handle >= 0 && !(kind == SPREAD ? spreadOver(h, record, 0) : over(handle)))
+}
+
+function drop(h: block, state: block, task: block, failure: record): int {
+  const ran = load(task + FRAME)
+  let f = ran
   while (f != 0) {
     const parent = load(f + PARENT)
-    recycle(state, f)
+    left(h, state, f, f == ran && task == load(state + CURRENT))
     f = parent
   }
+  rt_share.clear(h, task + COMING)
   store(task + FAULT, failure)
   return 0
+}
+
+function left(h: block, state: block, f: block, ran: bool) {
+  if (ran || load(f + PC) == 0 || load(state + SPOILT) != 0) {
+    recycle(h, f)
+  } else if (load(h + layout.FAULTING) == 0) {
+    letGo(h, state, f)
+    recycle(h, f)
+  } else {
+    store(f + PARENT, load(state + FALLEN))
+    store(state + FALLEN, f)
+  }
+}
+
+function cleared(h: block, state: block) {
+  const landing = stackBytes(152)
+  while (load(state + FALLEN) != 0) {
+    const f = load(state + FALLEN)
+    store(state + FALLEN, load(f + PARENT))
+    rt_fault.opened(h, landing)
+    if (rt_fault.arm(landing + rt_fault.REGISTERS) == 0) {
+      letGo(h, state, f)
+      rt_fault.closed(h, landing)
+    }
+    recycle(h, f)
+  }
+}
+
+function letGo(h: block, state: block, f: block) {
+  const table = load(state + HOLDING) + layout.TEXT
+  let at = table + rt_census.digits(table + load(f) * 4, 4)
+  for (let left = rt_census.digits(at, 3); left > 0; left -= 1) {
+    at += 3
+    rt_share.lose(h, load(f + LOCALS + rt_census.digits(at, 3) * 8))
+  }
 }
 function plan(h: block, prompt: int): int {
   const state = load(h + STATE)
@@ -2211,14 +3917,295 @@ function inside(h: block): int {
   return scoped(h) && load(load(load(h + STATE) + CURRENT) + ATOMIC) != 0 ? INSIDE : 0
 }
 
-function hold(h: block, delta: int): int {
+function hold(h: block, delta: int, inside: int): int {
   const state = load(h + STATE)
   if (state != 0) {
     const task = load(state + CURRENT)
-    store(state + HOLD, load(state + HOLD) + delta)
-    store(task + HELD, load(task + HELD) + delta)
+    const depth = load(task + HELD) + delta
+    if (delta > 0) {
+      if (load(state + HOLDERS) != 0 && holder(state, task, inside) != 0) {
+        clear(h, state, task, inside)
+      }
+      if (depth <= LEVELS) { store(task + HOLDS + 8 * depth, inside) }
+    }
+    store(state + HOLD, depth)
+    store(task + HELD, depth)
+    if (depth == 0 && load(task + ASLEEP) != 0) {
+      lift(h, state, task)
+    }
+    if (delta < 0 && inside != 0) { changed(h, state, task, inside) }
   }
   return 0
+}
+
+function clear(h: block, state: block, task: block, inside: int) {
+  const journal = load(h + JOURNAL)
+  const beneath = load(state + BENEATH)
+  const free = lone(h, state, task)
+  const until = !free ? NEVER : rt_os.steady(h) + (beneath == 0 ? STILL_MS * 1000000 : 0)
+  store(state + BENEATH, beneath + (free ? 1 : MOST_BENEATH))
+  store(task + UNDER, 1)
+  let stuck = false
+  let owner = holder(state, task, inside)
+  while (owner != 0 && !stuck && load(task + DOOMED) == 0 && !(ended(state) && apart(task))) {
+    if (ended(state) && apart(owner)) {
+      lift(h, state, owner)
+    } else {
+      stuck = !(free && rt_os.steady(h) >= until && others(h, state, owner)) && !driven(h, state, owner, until)
+    }
+    owner = holder(state, task, inside)
+  }
+  store(state + BENEATH, beneath)
+  store(task + UNDER, 0)
+  store(state + CURRENT, task)
+  store(state + HOLD, load(task + HELD))
+  attend(h, journal)
+  if (stuck) {
+    rt_fault.raise(h, literal("job deadlock: this door function names door memory, and the job inside a door function of that memory can never go on"))
+  } else if (load(task + DOOMED) != 0) {
+    store(task + DOOMED, 0)
+    store(task + LEAVING, 1)
+    store(task + SEEN, 1)
+    rt_fault.throwing(h, literal("cancelled"), literal(""))
+  } else if (owner != 0) {
+    store(task + SEEN, 1)
+    rt_fault.cut(h, state)
+  }
+}
+
+function lone(h: block, state: block, task: block): bool {
+  return load(task + HELD) == 0 && load(state + BENEATH) < MOST_BENEATH && load(state + OPEN) == 0 && load(state + SIMULATION) == 0 && load(load(load(state + ROOT) + GROUP)) == 0 && load(load(task + GROUP)) == 0
+}
+
+function driven(h: block, state: block, owner: block, until: int): bool {
+  store(state + HOLD, load(owner + HELD))
+  if (among(state + PARKED, owner)) {
+    const record = load(owner + PARK)
+    if (filed(record)) { finishDisk(h, state, load(record + FIRST), record) }
+    caught(h, state, EVERY)
+    while (!check(h, record, sooner(h, sooner(h, summons(state) ? SLICE : layout.NO_DEADLINE, load(record + END)), until), 0)) {
+      if (until != NEVER && rt_os.steady(h) >= until) { return true }
+      called(h, state)
+      caught(h, state, EVERY)
+    }
+    unlist(state + PARKED, owner)
+    if (reads(owner) && load(state + READING) == 0) {
+      store(state + READING, owner)
+    }
+  } else if (unqueue(state, owner) == 0) {
+    return false
+  }
+  turn(h, state, owner)
+  return true
+}
+
+function sooner(h: block, wait: number, until: int): number {
+  const left = until == NEVER ? wait : rt_clock.remaining(h, until)
+  return left < 0 ? 0 : left < wait ? left : wait
+}
+
+function others(h: block, state: block, owner: block): bool {
+  store(state + HOLD, 0)
+  let task = unqueue(state, owner) != 0 ? owner : foremost(h, state)
+  while (task == 0 && idle(h, state) != 0) {
+    task = pick(state)
+  }
+  if (task != 0) { through(h, state, task) }
+  return task != 0
+}
+
+function holder(state: block, task: block, inside: int): int {
+  const outermost = load(task + HELD) == 0 ? inside : level(task, 1)
+  let wanted = 0
+  let wants = false
+  let each = load(state + HOLDERS)
+  while (each != 0) {
+    if (each != task) {
+      for (let depth = 1; depth <= load(each + HELD); depth += 1) {
+        if (meet(state, inside, NAMES, level(each, depth), NAMES)) {
+          return each
+        }
+        if (wanted == 0 && meet(state, outermost, REACH, level(each, depth), NAMES)) { wanted = each }
+      }
+      wants = wants || meet(state, inside, NAMES, level(each, 1), REACH)
+      for (let depth = 1; depth <= load(task + HELD); depth += 1) {
+        wants = wants || meet(state, level(task, depth), NAMES, level(each, 1), REACH)
+      }
+    }
+    each = load(each + BESIDE)
+  }
+  return wants ? wanted : 0
+}
+
+function level(task: block, depth: int): int {
+  return depth > LEVELS ? 0 : load(task + HOLDS + 8 * depth)
+}
+
+function meet(state: block, left: int, leftList: int, right: int, rightList: int): bool {
+  if (left == 0 || right == 0) {
+    return true
+  }
+  const pair = (left + leftList) << 32 | (right + rightList) << 1
+  const at = load(state + MET) + (pair * MIX >> 32 & (PAIRS - 1)) * 8
+  const kept = load(at)
+  if ((kept & -2) == pair) {
+    return (kept & 1) != 0
+  }
+  const answer = meets(state, left, leftList, right, rightList)
+  store(at, answer ? pair | 1 : pair)
+  return answer
+}
+
+function meets(state: block, left: int, leftList: int, right: int, rightList: int): bool {
+  const table = load(state + CROSSED) + layout.TEXT - 1
+  const lefts = rt_census.digits(table + left + leftList, 3)
+  const rights = rt_census.digits(table + right + rightList, 3)
+  const first = items(table + left, leftList)
+  const second = items(table + right, rightList)
+  for (let i = 0; i < lefts; i += 1) {
+    const memory = rt_census.digits(first + 3 * i, 3)
+    for (let k = 0; k < rights; k += 1) {
+      if (memory == rt_census.digits(second + 3 * k, 3)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function items(row: block, list: int): block {
+  return row + 9 + (list == ALTERS ? 3 * rt_census.digits(row + REACH, 3) : 0)
+}
+
+function self(h: block): int {
+  const state = load(h + STATE)
+  const task = state == 0 ? 0 : load(state + CURRENT)
+  return task == 0 ? 0 : load(task + NUMBER)
+}
+
+function heeds(h: block, ticket: int): int {
+  const state = load(h + STATE)
+  const task = state == 0 || ticket <= 0 ? 0 : rt_lookup.get(h, load(state + SIGNALS), ticket, 0)
+  if (task == 0 || load(task + TICKET) != ticket) {
+    return 0
+  }
+  const current = load(state + CURRENT)
+  const heed = rt_heap.alloc(h, HEED_BYTES)
+  store(heed + HEED_NEXT, load(state + HEEDS))
+  store(heed + HEED_TICKET, ticket)
+  store(heed + HEED_TASK, task)
+  store(heed + HEED_INSIDE, level(current, load(current + HELD)))
+  store(state + HEEDS, heed)
+  return 1
+}
+
+function changed(h: block, state: block, task: block, inside: int) {
+  let link = state + HEEDS
+  while (load(link) != 0) {
+    const heed = load(link)
+    if (load(heed + HEED_TASK) != task && meet(state, load(heed + HEED_INSIDE), NAMES, inside, ALTERS)) {
+      const ticket = load(heed + HEED_TICKET)
+      store(link, load(heed + HEED_NEXT))
+      rt_heap.free(h, heed)
+      rt_clock.wake(h, ticket)
+    } else {
+      link = heed + HEED_NEXT
+    }
+  }
+}
+
+function unheeded(h: block, state: block, ticket: int) {
+  let link = state + HEEDS
+  while (load(link) != 0) {
+    const heed = load(link)
+    if (load(heed + HEED_TICKET) == ticket) {
+      store(link, load(heed + HEED_NEXT))
+      rt_heap.free(h, heed)
+    } else {
+      link = heed + HEED_NEXT
+    }
+  }
+}
+
+function hears(h: block, ticket: int, fd: handle): int {
+  return rt_network.source(h, fd) < 0 ? 0 : listens(h, ticket, fd, 0)
+}
+
+function follows(h: block, ticket: int, watch: handle): int {
+  return rt_fileops.watched(h, watch) ? listens(h, ticket, 0 - watch, 0) : 0
+}
+
+function outlives(h: block, ticket: int, pid: handle): int {
+  if (!owns(h, ticket)) {
+    return 0
+  }
+  const native = rt_os.follow(pid)
+  return native < 0 && rt_os.alive(h, pid) == 0 ? 0 : listens(h, ticket, 0, native < 0 ? 0 - pid : native)
+}
+
+function owns(h: block, ticket: int): bool {
+  const state = load(h + STATE)
+  const task = state == 0 ? 0 : load(state + CURRENT)
+  return task != 0 && ticket > 0 && load(task + TICKET) == ticket
+}
+
+function listens(h: block, ticket: int, source: int, native: int): int {
+  if (!owns(h, ticket)) {
+    return 0
+  }
+  const state = load(h + STATE)
+  const task = load(state + CURRENT)
+  const first = load(task + HEARS)
+  let each = first
+  while (each != 0) {
+    if (source != 0 && load(each + HEAR_SOURCE) == source) {
+      return 1
+    }
+    each = load(each)
+  }
+  const added = rt_heap.alloc(h, HEAR_BYTES)
+  store(added, first)
+  store(added + HEAR_SOURCE, source)
+  store(added + HEAR_NATIVE, native)
+  store(task + HEARS, added)
+  store(state + MORE, load(state + MORE) + further(added))
+  return 1
+}
+
+function further(each: block): int {
+  return load(each) != 0 || load(each + HEAR_SOURCE) == 0 && load(each + HEAR_NATIVE) < 0 ? 1 : 0
+}
+
+function tapped(h: block, state: block, first: int): bool {
+  let each = first
+  while (each != 0) {
+    const source = load(each + HEAR_SOURCE)
+    if (source != 0) {
+      const native = source < 0 ? rt_fileops.watching(h, 0 - source) : rt_network.source(h, source)
+      if (native < 0) {
+        return false
+      }
+      if (source > 0) { joined(h, state, native) }
+      store(each + HEAR_NATIVE, native)
+    }
+    each = load(each)
+  }
+  return true
+}
+
+function unheard(h: block, state: block, task: block) {
+  let each = load(task + HEARS)
+  store(task + HEARS, 0)
+  while (each != 0) {
+    const source = load(each + HEAR_SOURCE)
+    if (source < 0) {
+      rt_fileops.left(rt_handles.at(tabled(h, task), numbered(task, 0 - source)))
+    } else if (source == 0 && load(each + HEAR_NATIVE) >= 0) {
+      rt_os.unfollow(load(each + HEAR_NATIVE))
+    }
+    store(state + MORE, load(state + MORE) - further(each))
+    each = rt_heap.freed(h, each, load(each))
+  }
 }
 
 function door(h: block, operation: int, a: int, b: int): int fails Interrupted {
@@ -2235,24 +4222,23 @@ function door(h: block, operation: int, a: int, b: int): int fails Interrupted {
 function crossing(h: block, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
   const op = operation & layout.OPERATION
-  if (state != 0 && load(state + HOLD) != 0 && (gets(op) || publishes(op))) { finishDisk(h, state, a, 0) }
   if ((operation & layout.OPERATION) == 104 && state != 0) { rt_clock.adopt(h, state, a) }
   if ((operation & layout.PRIVATE) != 0 || active(h) == 0) {
     if (state != 0 && load(state + SIMULATION) != 0) return rt_simulation.unrecorded(h, operation & layout.OPERATION)
     if ((operation & layout.QUIET) == 0 && inside(h) != 0) {
-      if (!publishes(op) || load(state + HOLD) != 0) { rt_journal.settled(h) }
+      if (!publishes(op) || alone(state)) { rt_journal.settled(h) }
       store(load(state + CURRENT) + HARD, 1)
       if (load(state + OPEN) != 0) {
         store(load(state + OPEN) + HARD, 1)
       }
     }
-    return parks(h, operation, a, b) ? 0 : rt_door.spent(h, operation, b, rt_door.perform(h, operation & layout.OPERATION, a, b))
+    return parks(h, operation, a, b) ? 0 : rt_door.spent(h, operation, b, made(h, operation & layout.OPERATION, a, b))
   }
   const task = load(state + CURRENT)
   const call = operation & layout.OPERATION
   let result = 0
-  const deferPublish = publishes(call) && load(state + HOLD) == 0
-  if (deferPublish || call == 80 || call == 1 || call == 4 || call == 5 || call == 15 || call == 111 || call == 7 || call == 105 || call == 9 || call == 12 || call == 104 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == 96 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
+  const deferPublish = publishes(call) && !alone(state)
+  if (deferPublish || carried(call) || call == 110 || call == 115 || call == 120 || call == 80 || call == 1 || call == 4 || call == 5 || call == 15 || call == 111 || call == 7 || call == 105 || call == 9 || call == 107 || call == 12 || call == 104 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == 96 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
     const found = rt_journal.ask(h, load(task + ID), operation, a, b, deferPublish)
     if (found > 0) {
       if (call == 104) { rt_clock.consume(h, a) }
@@ -2263,6 +4249,7 @@ function crossing(h: block, operation: int, a: int, b: int): int fails Interrupt
       }
       store(load(task + PARK) + KIND, TAPE)
       store(load(task + PARK) + CALL, operation)
+      store(load(task + PARK) + SECOND, 0)
       if (call == 104) { store(load(task + PARK) + FIRST, a) }
       return rt_door.spent(h, operation, b, 0)
     } else if (found == 0) {
@@ -2273,7 +4260,7 @@ function crossing(h: block, operation: int, a: int, b: int): int fails Interrupt
         rt_journal.spilled(h)
         return 0
       } else {
-        result = rt_journal.answer(h, rt_door.perform(h, call, a, b), operation)
+        result = rt_journal.answer(h, made(h, call, a, b), operation)
       }
     }
   } else {
@@ -2333,9 +4320,33 @@ function report(lost: Interrupted): int uses screen {
   return 70
 }
 
+function begun(state: block): int {
+  let task = load(state + PARKED)
+  while (task != 0 && (!lingers(load(task + PARK)) || load(load(task + PARK) + HANDLE) < 0)) {
+    task = load(task + NEXT)
+  }
+  return task == 0 ? 0 : load(task + PARK)
+}
+
+function landed(h: block, state: block) {
+  const end = rt_clock.deadline(h, ENDING)
+  let left = ENDING
+  caught(h, state, EVERY)
+  let record = begun(state)
+  while (record != 0 && left > 0) {
+    if (overBy(h, load(record + HANDLE), left)) {
+      finishChange(h, record)
+      store(record + KIND, 0)
+      record = begun(state)
+    }
+    left = rt_clock.remaining(h, end)
+  }
+}
+
 function finish(h: block): int uses screen {
   const state = load(h + STATE)
   const root = load(state + ROOT)
+  landed(h, state)
   store(h + STATE, 0)
   if (load(state + LIVE) != load(state + ASIDE)) {
     screen.error("job deadlock")
@@ -2471,7 +4482,7 @@ function seal(h: block, value: int, heap: int, failed: int): int {
   const packet = rt_codec.bytes(h, data)
   rt_journal.conclude(h, packet, load(task + HARD) != 0 ? rt_journal.WRITE : rt_journal.KEEP)
   rt_heap.free(h, packet)
-  rt_handles.closeFrom(h, load(task + OPENED))
+  rt_handles.closeFrom(h, tabled(h, task), load(task + OPENED))
   store(task + ATOMIC, 0)
   store(state + OPEN, 0)
   return value

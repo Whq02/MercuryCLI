@@ -1,0 +1,135 @@
+const RESTS_AFTER_MS = 1800000
+const AWAKE_BEFORE_A_RUN_MS = 3600000
+const STAY_READY = 3
+const WAKES_AHEAD_MS = sweep.RECONCILE_TICK_MS * 3 / 2
+const TELLS_WITHIN_MS = 30000
+
+let looks = false
+
+door function lookEnds() {
+  looks = false
+}
+
+function runsSoon(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell, clock {
+  const next = saturn.saturnSoonestFireMs(rec)
+  return next != null && next - clock.now() < AWAKE_BEFORE_A_RUN_MS
+}
+
+function idleHere(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell, clock {
+  if (!roster.holdsSession(rec.sessionId) || rec.pausedAt != null || rec.attachRequestedAt != null || concourseRecord.isNewbornRecord(rec)) {
+    return false
+  }
+  return park.retirementRefusal(rec) == null && !concourseWindowHold.isShown(rec) && concourseWindowHold.nothingWaits(rec) && !runsSoon(rec)
+}
+
+function idleSince(rec: concourseRecord.ConcourseWorkerRecordV1): int {
+  return max(hold.leftAt(rec) ?? 0, rec.lastTurnSettledAt ?? 0)
+}
+
+function restsNow(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell, clock {
+  const since = idleSince(rec)
+  return since > 0 && (since == hold.leftAt(rec) || !concourseWindowHold.heldByThePhone(rec)) && idleHere(rec)
+}
+
+function idleFirst(before: int): concourseRecord.ConcourseWorkerRecordV1[] uses files, shell, clock {
+  return concourseStore.readSessionWorkers().values().filter(rec => idleSince(rec) < before && restsNow(rec)).sorted((a, b) => idleSince(a) - idleSince(b))
+}
+
+function rested(rec: concourseRecord.ConcourseWorkerRecordV1, why: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const parked = park.retireConcourseSession(rec.sessionId, concourseRecord.REST, null, "rest").outcome == "parked"
+  if (parked) {
+    const since = idleSince(rec)
+    daemonLogStamp.say(`[daemon] ${rec.runnerId} rests (${why}): no window shows its chat and nothing works in it${since == 0 ? "" : `, for ${deadline.formatLimit(clock.now() - since)}`}`)
+  }
+  return parked
+}
+
+function restOne(): bool uses files, shell, screen, network, clock, random, secrets {
+  return idleFirst(clock.now()).some(rec => rested(rec, "every seat is taken"))
+}
+
+function woken(rec: concourseRecord.ConcourseWorkerRecordV1, why: string): bool uses files, shell, screen, network, clock, random, secrets {
+  try {
+    const out = wake(rec)
+    if (out.outcome == "refused") {
+      daemonLogStamp.say(`[daemon] ${rec.runnerId} was not woken (${why}): ${out.detail != "" ? out.detail : out.reason}`)
+      return false
+    }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${rec.runnerId} was not woken (${why}): ${e.words}`)
+    return false
+  }
+  daemonLogStamp.say(`[daemon] ${rec.runnerId} wakes: ${why}`)
+  return true
+}
+
+function wakeable(rec: concourseRecord.ConcourseWorkerRecordV1): bool {
+  return rec.endedAt == null && rec.stoppedAt == null && rec.attachedAt == null && concourseRecord.atRest(rec)
+}
+
+function keepPromises(by: int) uses files, shell, screen, network, clock, random, secrets {
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    const at = rec.promisedAt
+    if (!wakeable(rec) || at == null || at > by) {
+      continue
+    }
+    woken(rec, "the wait of a crewmate for its provider ends")
+  }
+}
+
+function told(short: string): int uses files, shell, screen, network, clock, random, secrets {
+  const until = clock.mark() + TELLS_WITHIN_MS
+  while (clock.mark() < until) {
+    if (roster.door(short) && !runnerConnection.closed(short) && seatState.hasSeat(short) && seatState.seatOf(short).lastAnswer != "") {
+      runnerConnection.notify(short, sessionVerbs.runnerName("credentialsChanged"), { kind: "map", map: new Map() })
+      return 0
+    }
+    clock.sleep(100)
+  }
+  daemonLogStamp.say(`[daemon] ${short} was not told of the changed account: its runner did not answer in ${TELLS_WITHIN_MS / 1000} s`)
+  return 0
+}
+
+door function tellLater(short: string) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn told(short))
+}
+
+function accountMoved() uses files, shell, screen, network, clock, random, secrets {
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (wakeable(rec) && rec.promisedOnAccount == true && woken(rec, "the account changed and a crewmate waits for it")) {
+      tellLater(rec.runnerId)
+    }
+  }
+}
+
+function restLongLeft(): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    if (planeRecords.supersededByLivePlaneOwnerSync() != null) {
+      return concourseStore.readSessionWorkers().values().filter(rec => idleHere(rec) && rested(rec, "another daemon serves this home now")).length
+    }
+    const idle = idleFirst(clock.now())
+    const older = idle.slice(0, max(0, idle.length - (owner.isHereForARun() ? 0 : STAY_READY)))
+    const longIdle = idle.slice(older.length).filter(rec => idleSince(rec) < clock.now() - RESTS_AFTER_MS)
+    const rests = older.concat(longIdle).filter(rec => rested(rec, "idle")).length
+    keepPromises(clock.now() + WAKES_AHEAD_MS)
+    bringChats.startsAgain(settings.home() ?? "")
+    return rests
+  } finally {
+    lookEnds()
+  }
+}
+
+door function beat() uses files, shell, screen, network, clock, random, secrets {
+  if (!looks) {
+    looks = true
+    jobs.kept(spawn restLongLeft())
+  }
+}
+
+function wake(rec: concourseRecord.ConcourseWorkerRecordV1): revive.ConcourseReviveOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const out = revive.reviveConcourseWorker(rec.sessionId, "auto-revive", revive.plainRevive(false))
+  if (out.outcome == "applied") {
+    seatRows.onSeatSpawned(rec.runnerId)
+  }
+  return out
+}

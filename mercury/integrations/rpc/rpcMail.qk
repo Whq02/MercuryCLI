@@ -6,7 +6,7 @@ let letters: Letter[] = []
 let replies: Map<int, string> = new Map()
 let idle: Map<string, int> = new Map()
 let waiting: Map<int, int> = new Map()
-let actors: Map<string, int> = new Map()
+let actors: Map<string, int | null> = new Map()
 let halts: string[] = []
 let serials = 0
 
@@ -80,12 +80,30 @@ door function collect(serial: int): string | null {
   return body
 }
 
+door function claim(actor: string): bool {
+  if (actors.has(actor)) {
+    return false
+  }
+  actors.set(actor, null)
+  return true
+}
+
 door function enlist(actor: string, token: int) {
   actors.set(actor, token)
 }
 
 door function alive(actor: string): bool {
   return actors.has(actor)
+}
+
+door function retire(actor: string, owner: string): bool {
+  const token = actors.get(actor)
+  if (token == null || letters.some(letter => letter.actor == actor)) return false
+  actors.delete(actor)
+  idle.delete(actor)
+  unhalt(actor, owner)
+  jobs.release(token)
+  return true
 }
 
 door function ended(actor: string): int {

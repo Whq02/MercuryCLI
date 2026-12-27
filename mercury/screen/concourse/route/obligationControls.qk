@@ -24,5 +24,5 @@ function answerPermission(requestId: string, allow: bool, obligationId: string):
   if (!reply.ok) {
     return { state: "failed", reason: "the daemon was unreachable", next: "answer again from the rail" }
   }
-  return rowControls.field(reply, "outcome") == "applied" ? { state: "applied", reason: allow ? "allowed" : "denied" } : { state: "refused", reason: rowControls.field(reply, "detail") ?? "the ask was already answered" }
+  return jsonvalue.textOf(reply.fields.get("outcome")) == "applied" ? { state: "applied", reason: allow ? "allowed" : "denied" } : { state: "refused", reason: jsonvalue.textOf(reply.fields.get("detail")) ?? "the ask was already answered" }
 }

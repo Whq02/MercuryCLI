@@ -1,0 +1,195 @@
+type Told = { text: string, union: bool }
+
+const UNTOLD = "\"(?:additionalProperties\":false|format\":\"uri\"|maximum\":9007199254740991|exclusiveMinimum\":0|minimum\":(?:0|1|-9007199254740991)|(?:minLength|maxLength|minItems)\":\\d+)"
+const UNTOLD_FIRST = regex.compile(`\\{${UNTOLD},`, "")
+const UNTOLD_LATER = regex.compile(`,${UNTOLD}(?=[,}])`, "")
+
+const SPELT = ["properties", "required", "additionalProperties", "propertyNames", "items", "anyOf", "oneOf", "description"]
+
+cache(128) let compacted: Map<string, string> = new Map()
+
+function lean(schema: string): string {
+  return regex.replace(UNTOLD_LATER, regex.replace(UNTOLD_FIRST, schema, "{"), "")
+}
+
+door function kept(schema: string): string | null {
+  return compacted.get(schema)
+}
+
+door function keep(schema: string, made: string) {
+  compacted.set(schema, made)
+}
+
+function compact(schema: string): string {
+  const known = kept(schema)
+  if (known != null) {
+    return known
+  }
+  const made = lean(spelled(schema))
+  keep(schema, made)
+  return made
+}
+
+function spelled(schema: string): string {
+  const root = wirecore.parse(schema)
+  const properties = wirecore.at(root, "properties")
+  if (root == null || root.kind != "map" || properties == null || properties.kind != "map") {
+    return schema
+  }
+  let fields: Map<string, json.Value> = new Map()
+  let nested = false
+  for (const [name, field] of properties.map) {
+    const deep = holdsObject(field)
+    nested = nested || deep
+    fields.set(name, deep ? spelledField(field) : field)
+  }
+  if (!nested) {
+    return schema
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of root.map) {
+    out.set(key, key == "properties" ? { kind: "map", map: fields } : value)
+  }
+  return json.stringify({ kind: "map", map: out })
+}
+
+function forms(v: json.Value): json.Value[] {
+  return [...wirecore.list(v, "anyOf"), ...wirecore.list(v, "oneOf")]
+}
+
+function holdsObject(v: json.Value): bool {
+  if (v == null || v.kind != "map") {
+    return false
+  }
+  return wirecore.isKind(v.map.get("properties"), "map") || wirecore.isKind(v.map.get("additionalProperties"), "map") || holdsObject(v.map.get("items")) || forms(v).some(holdsObject)
+}
+
+function outer(v: json.Value): json.Value {
+  return { kind: "map", map: new Map([["type", wirecore.at(v, "type") ?? jsonvalue.text("object")]]) }
+}
+
+function spelledField(field: json.Value): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  if (field != null && field.kind == "map") {
+    for (const [key, value] of field.map) {
+      if (!SPELT.includes(key)) {
+        out.set(key, value)
+      }
+    }
+  }
+  const items = wirecore.at(field, "items")
+  const either = forms(field)
+  if (items != null) {
+    out.set("items", outer(items))
+  }
+  if (either.length > 0) {
+    out.set("anyOf", { kind: "list", list: either.map(outer) })
+  }
+  const words = wirecore.text(field, "description")
+  const type = items == null ? typeOf(field).text : `Each: ${typeOf(items).text}`
+  out.set("description", jsonvalue.text(words == "" ? type : `${words} ${type}`))
+  return { kind: "map", map: out }
+}
+
+function typeOf(v: json.Value): Told {
+  const fixed = wirecore.at(v, "const")
+  if (fixed != null) {
+    return { text: literal(fixed), union: false }
+  }
+  const choices = wirecore.list(v, "enum")
+  if (choices.length > 0) {
+    return { text: choices.map(literal).join("|"), union: choices.length > 1 }
+  }
+  const either = forms(v)
+  if (either.length > 0) {
+    return unionOf(either)
+  }
+  const several = wirecore.list(v, "type")
+  if (several.length > 0) {
+    return { text: several.map(each => each != null && each.kind == "string" ? each.string : "").join("|"), union: several.length > 1 }
+  }
+  const type = wirecore.text(v, "type")
+  if (type == "array") {
+    const inner = typeOf(wirecore.at(v, "items"))
+    return { text: `${inner.union ? `(${inner.text})` : inner.text}[]${sized(v)}`, union: false }
+  }
+  if (type == "object") {
+    return { text: objectOf(v), union: false }
+  }
+  return { text: `${type == "" ? "any" : type == "integer" ? "int" : type}${bounded(v)}`, union: false }
+}
+
+function whole(v: json.Value, key: string): int | null {
+  const bound = wirecore.at(v, key)
+  return bound != null && bound.kind == "int" && bound.int != 9007199254740991 ? bound.int : null
+}
+
+function bounded(v: json.Value): string {
+  const most = whole(v, "maximum")
+  if (most == null) {
+    return ""
+  }
+  const above = whole(v, "exclusiveMinimum")
+  const least = whole(v, "minimum") ?? (above == null ? null : above + 1)
+  return least == null ? ` <=${most}` : ` ${least}-${most}`
+}
+
+function sized(v: json.Value): string {
+  const most = whole(v, "maxItems")
+  const least = whole(v, "minItems") ?? 0
+  return most == null ? "" : least > 1 ? ` (${least}-${most} items)` : ` (<=${most} items)`
+}
+
+function literal(v: json.Value): string {
+  return v != null && v.kind == "string" ? `'${v.string}'` : json.stringify(v)
+}
+
+function namesNeeded(v: json.Value): string[] {
+  return wirecore.list(v, "required").map(each => each != null && each.kind == "string" ? each.string : "")
+}
+
+function objectOf(v: json.Value, without: string[] = []): string {
+  const properties = wirecore.at(v, "properties")
+  if (properties == null || properties.kind != "map") {
+    const any = wirecore.at(v, "additionalProperties")
+    return any != null && any.kind == "map" ? `{[key]:${typeOf(any).text}}` : "object"
+  }
+  const needed = namesNeeded(v)
+  let fields: string[] = []
+  for (const [name, field] of properties.map) {
+    if (!without.includes(name)) {
+      fields.push(fieldOf(name, field, needed.includes(name)))
+    }
+  }
+  return `{${fields.join(", ")}}`
+}
+
+function fieldOf(name: string, field: json.Value, needed: bool): string {
+  const words = wirecore.text(field, "description")
+  return `${name}${needed ? "" : "?"}:${typeOf(field).text}${words == "" ? "" : ` (${words.endsWith(".") ? words.slice(0, words.length - 1) : words})`}`
+}
+
+function sharedIn(either: json.Value[]): string[] {
+  const first = wirecore.at(either[0], "properties")
+  let shared: string[] = []
+  if (first == null || first.kind != "map" || either.length == 1) {
+    return shared
+  }
+  const needed = either.map(namesNeeded)
+  for (const [name, field] of first.map) {
+    if (either.every(form => wirecore.at(wirecore.at(form, "properties"), name) == field) && needed.every(names => names.includes(name) == needed[0].includes(name))) {
+      shared.push(name)
+    }
+  }
+  return shared
+}
+
+function unionOf(either: json.Value[]): Told {
+  const shared = sharedIn(either)
+  if (shared.length == 0) {
+    return { text: either.map(form => typeOf(form).text).join(" | "), union: either.length > 1 }
+  }
+  const needed = namesNeeded(either[0])
+  const common = shared.map(name => fieldOf(name, wirecore.at(wirecore.at(either[0], "properties"), name), needed.includes(name)))
+  return { text: `{${common.join(", ")}} & (${either.map(form => objectOf(form, shared)).join(" | ")})`, union: true }
+}

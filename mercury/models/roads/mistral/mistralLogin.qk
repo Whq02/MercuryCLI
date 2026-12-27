@@ -1,7 +1,3 @@
-function safe(message: string, key: string): string {
-  return message.split(key).join("[redacted]")
-}
-
 function storeMistralApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
   const key = typed.trim()
   if (key == "") {
@@ -12,7 +8,7 @@ function storeMistralApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
   if ((listed.status == 401 || listed.status == 403) && listed.models.length == 0) {
     return { ok: false, stored: false, receipt: `Mistral refused this key (HTTP ${listed.status}) \u{2014} nothing stored; create an API key at ${providerPages.MISTRAL_KEYS} and paste again.` }
   } else if (listed.models.length == 0 && listed.error != "") {
-    note = `UNVERIFIED \u{2014} the model list could not confirm the key (${safe(listed.error, key)})`
+    note = `UNVERIFIED \u{2014} the model list could not confirm the key (${strings.redacted(listed.error, key)})`
   } else {
     note = `${listed.models.length} chat ${listed.models.length == 1 ? "model" : "models"} listed`
     const who = mistralUsageState.fetchMistralIdentity(key)
@@ -31,7 +27,7 @@ function storeMistralApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
   }
   const trouble = signin.kept("mistral", key)
   if (trouble != "") {
-    return { ok: false, stored: false, receipt: `Could not store the key: ${safe(trouble, key)}` }
+    return { ok: false, stored: false, receipt: `Could not store the key: ${strings.redacted(trouble, key)}` }
   }
   const ambient = compatRoadAccounts.envKey("mistral")
   const shadow = ambient != null ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
@@ -49,10 +45,10 @@ function storeMistralAdminKeyLogin(typed: string): compatRoadLogin.Stored uses f
   }
   const trouble = signin.kept(mistralAccounts.MISTRAL_ADMIN_SECRET, key)
   if (trouble != "") {
-    return { ok: false, stored: false, receipt: `Could not store the Admin API key: ${safe(trouble, key)}` }
+    return { ok: false, stored: false, receipt: `Could not store the Admin API key: ${strings.redacted(trouble, key)}` }
   }
   if (probe.state == "failed") {
-    return { ok: true, stored: true, receipt: `Mistral Admin API key stored (auth-scoped, mode 600)${itemGap.GAP}UNVERIFIED \u{2014} ${safe(mistralUsageState.mistralUsageFailureWords(probe.failure), key)}.` }
+    return { ok: true, stored: true, receipt: `Mistral Admin API key stored (auth-scoped, mode 600)${itemGap.GAP}UNVERIFIED \u{2014} ${strings.redacted(mistralUsageState.mistralUsageFailureWords(probe.failure), key)}.` }
   }
   const limits = probe.limits
   const spent = limits.totalUsage ?? limits.usage

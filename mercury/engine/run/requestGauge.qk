@@ -1,10 +1,6 @@
 type RequestGaugeView = {
   key: string,
   epoch: int,
-  digest: string,
-  sourceDigest: string,
-  rebase: bool,
-  rawTokens: int,
   fixed: dialog.RequestGaugeFixed,
   density: dialog.RequestGaugeDensity,
   tokens: int,
@@ -22,11 +18,13 @@ type Anchored = { index: int, anchor: dialog.RequestGaugeAnchor }
 type Lead = { turns: int, mid: shash256.Mid, digest: string, weight: roughTokenEstimation.MessageWeight }
 
 const DIGESTS_HELD = 16
+const ROWS_VERSION = 3
 
 type Held = { owner: string, digested: dialog.Turn[], checkpoints: Lead[] }
 
 let bindings: Map<string, Binding> = new Map()
 let lineages: Map<string, Held> = new Map()
+let lineagesFirst: Map<string, Held> = new Map()
 
 door function endTurn(key: string) {
   bindings.delete(key)
@@ -38,25 +36,11 @@ function lineage(turns: dialog.Turn[]): string {
   }
   const first = turns[0]
   const words = first.parts.length == 0 ? "" : dialog.textOf(first.parts[first.parts.length - 1])
-  return `${first.at ?? 0}\u{0}${first.parts.length}\u{0}${words.length}\u{0}${words.slice(0, 96)}`
+  return `${first.at ?? 0}\u{0}${first.parts.length}\u{0}${words.length}\u{0}${utf8.slice(words, 0, 96)}`
 }
 
 function freshDensity(): dialog.RequestGaugeDensity {
   return { ratio: 1.0, samples: 0, residuals: [] }
-}
-
-function sha(textIn: string): string {
-  return hexOf(hash.sha256Digest(textIn))
-}
-
-function hexOf(digest: int[]): string {
-  const hex = "0123456789abcdef"
-  let out = ""
-  for (const byte of digest) {
-    out += hex[byte >> 4]
-    out += hex[byte & 15]
-  }
-  return out
 }
 
 function calibrated(weight: roughTokenEstimation.MessageWeight, ratio: float): int {
@@ -66,30 +50,6 @@ function calibrated(weight: roughTokenEstimation.MessageWeight, ratio: float): i
 
 function weightedEstimate(turns: dialog.Turn[], ratio: float): int {
   return calibrated(roughTokenEstimation.messageWeight(turns), ratio)
-}
-
-function estimateRequestGauge(turns: dialog.Turn[], fixed: dialog.RequestGaugeFixed, density: dialog.RequestGaugeDensity): int {
-  return fixed.tokens + weightedEstimate(turns, density.ratio)
-}
-
-cache(4) let fixedGauges: Map<string, dialog.RequestGaugeFixed> = new Map()
-
-door function fixedGaugeKnown(material: string): dialog.RequestGaugeFixed | null {
-  return fixedGauges.get(material)
-}
-
-door function keepFixedGauge(material: string, fixed: dialog.RequestGaugeFixed) {
-  fixedGauges.set(material, fixed)
-}
-
-function requestGaugeFixed(material: string): dialog.RequestGaugeFixed {
-  const known = fixedGaugeKnown(material)
-  if (known != null) {
-    return known
-  }
-  const fixed = { digest: sha(material), tokens: roughTokenEstimation.estimateContentTokens(material) }
-  keepFixedGauge(material, fixed)
-  return fixed
 }
 
 function partJson(part: dialog.Part): string {
@@ -112,8 +72,10 @@ function partJson(part: dialog.Part): string {
 }
 
 function matches(held: dialog.Turn[], turns: dialog.Turn[], from: int, through: int): bool {
-  for (let at = through - 1; at >= from; at -= 1) {
-    if ((held[at].role == "assistant") != (turns[at].role == "assistant") || held[at].parts != turns[at].parts) {
+  for (let at = from; at < through; at += 1) {
+    const was = held[at]
+    const now = turns[at]
+    if (was.parts != now.parts || (was.role != now.role && (was.role == "assistant") != (now.role == "assistant"))) {
       return false
     }
   }
@@ -125,6 +87,7 @@ door function heldLead(turns: dialog.Turn[]): Lead | null {
   if (held == null) {
     return null
   }
+  const same = turns.sameUntil(held.digested)
   let below = turns.length + 1
   while (true) {
     let longest: Lead | null = null
@@ -133,7 +96,7 @@ door function heldLead(turns: dialog.Turn[]): Lead | null {
         longest = lead
       }
     }
-    if (longest == null || matches(held.digested, turns, 0, longest.turns)) {
+    if (longest == null || matches(held.digested, turns, same, longest.turns)) {
       return longest
     }
     below = longest.turns
@@ -145,11 +108,15 @@ door function holdDigest(turns: dialog.Turn[], from: int, head: Lead, seat: stri
   const held = lineages.get(key)
   let digested = held == null ? turns : held.digested
   let checkpoints = held == null ? [] : held.checkpoints
-  if (turns.length >= digested.length || !matches(digested, turns, from, turns.length)) {
+  if (turns.length >= digested.length || !matches(digested, turns, max(from, turns.sameUntil(digested)), turns.length)) {
     digested = turns
     checkpoints = checkpoints.filter(lead => lead.turns <= from)
   }
-  lineages.set(key, { owner: seat ?? held?.owner ?? "", digested, checkpoints: [head, ...checkpoints.slice(0, DIGESTS_HELD - 1)] })
+  const now: Held = { owner: seat ?? held?.owner ?? "", digested, checkpoints: [head, ...checkpoints.slice(0, DIGESTS_HELD - 1)] }
+  lineages.set(key, now)
+  if (now.owner == "" && !lineagesFirst.has(key)) {
+    lineagesFirst.set(key, now)
+  }
 }
 
 door function keepOnly(seat: string, turns: dialog.Turn[], view: dialog.Turn[]) {
@@ -164,10 +131,24 @@ door function keepOnly(seat: string, turns: dialog.Turn[], view: dialog.Turn[]) 
 
 door function released(seat: string) {
   for (const key of lineages.keys()) {
-    if (lineages.get(key)?.owner == seat) {
+    if (lineages.get(key)?.owner != seat) {
+      continue
+    }
+    const first = lineagesFirst.get(key)
+    if (seat != "") {
       lineages.delete(key)
+    } else if (first != null) {
+      lineages.set(key, first)
     }
   }
+  if (seat == "") {
+    lineagesFirst = new Map()
+  }
+}
+
+door function forgotten() {
+  lineages = new Map()
+  lineagesFirst = new Map()
 }
 
 function measureLead(turns: dialog.Turn[], kept: bool = true, seat: string | null = null): Lead {
@@ -178,9 +159,9 @@ function measureLead(turns: dialog.Turn[], kept: bool = true, seat: string | nul
   const start = lead == null ? 0 : lead.turns
   let mid = lead == null ? shash256.fresh() : lead.mid
   for (let at = start; at < turns.length; at += 1) {
-    mid = hash.sha256Absorb(mid, turnFeed(turns[at]))
+    mid = shash256.absorbText(mid, turnFeed(turns[at]))
   }
-  const digest = hexOf(shash256.finish(mid))
+  const digest = numerals.hex(shash256.finish(mid))
   const head: Lead = { turns: turns.length, mid, digest, weight: roughTokenEstimation.extendedWeight(turns, start, lead?.weight ?? null) }
   if (kept) {
     holdDigest(turns, start, head, seat)
@@ -189,21 +170,66 @@ function measureLead(turns: dialog.Turn[], kept: bool = true, seat: string | nul
 }
 
 function turnFeed(turn: dialog.Turn): string {
-  let parts: string[] = []
-  for (const part of turn.parts) {
-    parts.push(partJson(part))
+  const own = turn.role == "assistant" ? turn.row : null
+  if (own != null) {
+    return `assistant\u{0}${own}\u{1}`
   }
-  return `${turn.role == "assistant" ? "assistant" : "user"}\u{0}[${parts.join(",")}]\u{1}`
+  const role = turn.role == "assistant" ? "assistant" : "user"
+  let rows: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "text" && (part.attachment == "operator_rules" || part.virtual == true)) {
+      continue
+    }
+    const row = (turn.role == "assistant" ? null : dialog.rowOf(part)) ?? partJson(part)
+    if (rows.length == 0 || rows[rows.length - 1] != row) {
+      rows.push(row)
+    }
+  }
+  return rows.map(row => `${role}\u{0}${row}\u{1}`).join("")
 }
 
 function anchorOf(value: json.Value): dialog.RequestGaugeAnchor | null {
-  if (value == null || value.kind != "map") {
+  const all = jsonvalue.fieldsOf(value)
+  const fixed = jsonvalue.fieldsOf(all?.get("fixed") ?? null)
+  const density = jsonvalue.fieldsOf(all?.get("density") ?? null)
+  const sample = jsonvalue.fieldsOf(all?.get("sample") ?? null)
+  if (all == null || fixed == null || density == null || sample == null) {
     return null
   }
-  const anchor: dialog.RequestGaugeAnchor = json.parse(json.stringify(value)) catch (e: json.BadJson | json.Mismatch) {
+  const version = jsonvalue.intOf(all.get("version"))
+  const key = jsonvalue.textOf(all.get("key"))
+  const epoch = jsonvalue.intOf(all.get("epoch"))
+  const digest = jsonvalue.textOf(all.get("digest"))
+  const rawTokens = jsonvalue.intOf(all.get("rawTokens"))
+  const fixedDigest = jsonvalue.textOf(fixed.get("digest"))
+  const tokens = jsonvalue.intOf(fixed.get("tokens"))
+  const ratio = jsonvalue.floatOf(density.get("ratio"))
+  const samples = jsonvalue.intOf(density.get("samples"))
+  const listed = density.get("residuals")
+  const eligible = sample.get("eligible")
+  const denominator = jsonvalue.intOf(sample.get("denominator"))
+  const measured = jsonvalue.intOf(sample.get("measured"))
+  const reason = jsonvalue.textOf(sample.get("reason"))
+  if (version == null || key == null || epoch == null || digest == null || rawTokens == null || fixedDigest == null || tokens == null || ratio == null || samples == null || listed == null || listed.kind != "list" || eligible == null || eligible.kind != "bool" || denominator == null || measured == null || reason == null) {
     return null
   }
-  return anchor
+  let residuals: int[] = []
+  for (const each of listed.list) {
+    if (each == null || each.kind != "int") {
+      return null
+    }
+    residuals.push(each)
+  }
+  return {
+    version,
+    key,
+    epoch,
+    digest,
+    rawTokens,
+    fixed: { digest: fixedDigest, tokens },
+    density: { ratio, samples, residuals },
+    sample: { eligible: eligible.bool, denominator, measured, reason }
+  }
 }
 
 function lastAnchor(turns: dialog.Turn[], key: string): Anchored | null {
@@ -213,7 +239,7 @@ function lastAnchor(turns: dialog.Turn[], key: string): Anchored | null {
     if (turn.role != "assistant" || (turn.stop ?? "") == "" || anchor == null) {
       continue
     }
-    if (anchor.version != 1 || key != "" && anchor.key != key || anchor.density.ratio <= 0.0) {
+    if (anchor.version < 1 || anchor.version > ROWS_VERSION || key != "" && anchor.key != key || anchor.density.ratio <= 0.0) {
       return null
     }
     return { index, anchor }
@@ -255,26 +281,21 @@ function requestGaugeView(given: dialog.Turn[], whole: Lead, key: string, epoch:
   const density = previous == null ? freshDensity() : previous.anchor.density
   const measured = turns.length == given.length ? whole : measureLead(turns, kept, seat)
   const weight = measured.weight
-  const rawTokens = weight.raw
-  const digest = measured.digest
-  const base: RequestGaugeView = { key, epoch, digest, sourceDigest: "", rebase, rawTokens, fixed, density, tokens: fixed.tokens + calibrated(weight, density.ratio), source: "estimate", transition: previous == null ? "cold" : "rebased", tailTokens: 0, tailCalibratable: false, anchorTokens: 0 }
+  const base: RequestGaugeView = { key, epoch, fixed, density, tokens: fixed.tokens + calibrated(weight, density.ratio), source: "estimate", transition: previous == null ? "cold" : "rebased", tailTokens: 0, tailCalibratable: false, anchorTokens: 0 }
   if (rebase) {
     return { ...base, transition: "rebased" }
   }
-  if (previous == null) {
+  const before = previous == null ? null : measureLead(turns.slice(0, previous.index), kept, seat)
+  if (previous == null || before == null || previous.anchor.epoch != epoch || previous.anchor.version != ROWS_VERSION || before.digest != previous.anchor.digest) {
     const unstamped = messageContextFill.messageContextFillFor(turns, modelOfKey(key))
     return unstamped.source == "usage" ? { ...base, tokens: unstamped.tokens, source: "usage" } : base
-  }
-  const prefixDigest = measureLead(turns.slice(0, previous.index), kept, seat).digest
-  if (previous.anchor.epoch != epoch || prefixDigest != previous.anchor.digest && prefixDigest != previous.anchor.sourceDigest) {
-    return base
   }
   const tail = turns.slice(previous.index + 1)
   const tailWeight = roughTokenEstimation.messageWeight(tail)
   const tailTokens = tailWeight.raw
   const usage = turns[previous.index].usage
   const anchorTokens = usage == null ? 0 : dialog.inputTokens(usage) + max(0, usage.output)
-  const tailCalibratable = previous.anchor.fixed.digest == fixed.digest && tailTokens >= 1000 && !tailWeight.hasMedia
+  const tailCalibratable = previous.anchor.fixed.digest == fixed.digest && tailTokens >= 1000 && !tailWeight.hasMedia && before.weight.raw == previous.anchor.rawTokens
   const fixedDelta = fixed.tokens - previous.anchor.fixed.tokens
   return { ...base, tokens: max(0, anchorTokens + fixedDelta + calibrated(tailWeight, density.ratio)), source: "usage", transition: "continued", tailTokens, tailCalibratable, anchorTokens }
 }
@@ -325,7 +346,7 @@ function learnRequestGauge(density: dialog.RequestGaugeDensity, denominator: int
   return { ratio, samples: density.samples + 1, residuals: [...kept, residual] }
 }
 
-function settleRequestGauge(view: RequestGaugeView, reply: dialog.Reply): dialog.RequestGaugeAnchor | null {
+function settleRequestGauge(view: RequestGaugeView, reply: dialog.Reply, standing: dialog.Turn[], seat: string): dialog.RequestGaugeAnchor | null {
   if (reply.stop == "" || reply.fault != null) {
     return null
   }
@@ -337,5 +358,6 @@ function settleRequestGauge(view: RequestGaugeView, reply: dialog.Reply): dialog
   const eligible = view.transition == "continued" && view.tailCalibratable && residual > 0
   const density = eligible ? learnRequestGauge(view.density, view.tailTokens, residual) : view.density
   const reason = eligible ? "matched-request-tail" : view.transition != "continued" ? view.transition : "insufficient-tail-evidence"
-  return { version: 1, key: view.key, epoch: view.epoch, digest: view.digest, sourceDigest: view.sourceDigest, rawTokens: view.rawTokens, fixed: view.fixed, density, sample: { eligible, denominator: view.tailTokens, measured: residual, reason } }
+  const before = measureLead(systemMessages.getMessagesAfterFoldBoundary(standing), true, seat)
+  return { version: ROWS_VERSION, key: view.key, epoch: view.epoch, digest: before.digest, rawTokens: before.weight.raw, fixed: view.fixed, density, sample: { eligible, denominator: view.tailTokens, measured: residual, reason } }
 }

@@ -4,7 +4,7 @@ type FrontierEligibilityCode = "eligible-env-pin" | "eligible-allowlist" | "elig
 
 type FrontierCandidateVerdict = { id: string, family: string, rank: int, eligible: bool, code: FrontierEligibilityCode }
 
-type FrontierOperatorDecision = { setting: string, source: "frontier" | "fallback", winner: FrontierCandidateVerdict | null, candidates: FrontierCandidateVerdict[], code: string }
+type FrontierOperatorDecision = { setting: string, source: "frontier" | "fallback", candidates: FrontierCandidateVerdict[], code: string }
 
 type FrontierFacts = {
   fableEnvPin: bool,
@@ -60,14 +60,14 @@ function settingForWinner(f: FrontierFacts, winner: FrontierCandidateVerdict): s
 function evaluateFrontierDecision(facts: FrontierFacts): FrontierOperatorDecision {
   const candidate = evaluateFableCandidate(facts)
   if (candidate.eligible) {
-    return { setting: settingForWinner(facts, candidate), source: "frontier", winner: candidate, candidates: [candidate], code: candidate.code }
+    return { setting: settingForWinner(facts, candidate), source: "frontier", candidates: [candidate], code: candidate.code }
   }
-  return { setting: facts.opusFallbackSetting, source: "fallback", winner: null, candidates: [candidate], code: candidate.code }
+  return { setting: facts.opusFallbackSetting, source: "fallback", candidates: [candidate], code: candidate.code }
 }
 
 function gatherFrontierFacts(): FrontierFacts uses files, shell, secrets {
   const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_FABLE_MODEL")
-  const fableId = engineModel.getDefaultFableModel()
+  const fableId = modelNames.getDefaultFableModel()
   return {
     fableEnvPin: pin != null && pin != "",
     fableId,
@@ -79,7 +79,7 @@ function gatherFrontierFacts(): FrontierFacts uses files, shell, secrets {
     maxSubscriber: accountSlots.claudePlan() == "max",
     rateLimitTier: oauthLifecycle.rateLimitTier(),
     oneMDisabled: factsCapabilities.is1mContextDisabled(),
-    opusFallbackSetting: engineModel.getDefaultOpusModel()
+    opusFallbackSetting: modelNames.getDefaultOpusModel()
   }
 }
 

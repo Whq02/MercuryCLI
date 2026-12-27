@@ -4,10 +4,9 @@ type Header = { v: int }
 function send(event: companionWire.FromBar) uses screen {
   const v = companionWire.COMPANION_WIRE_VERSION
   switch (event.type) {
-    case "ready": screen.print(json.stringify({ v, type: event.type, input: event.input, x: event.x, y: event.y }))
     case "send": screen.print(json.stringify({ v, type: event.type, id: event.id, text: event.text }))
     case "rest": screen.print(json.stringify({ v, type: event.type, edge: event.rest.edge, fraction: event.rest.fraction }))
-    case "off", "stop", "invalidated": screen.print(json.stringify({ v, type: event.type }))
+    case "ready", "off", "stop", "invalidated": screen.print(json.stringify({ v, type: event.type }))
   }
 }
 
@@ -19,21 +18,51 @@ function receive(): companionWire.ToBar | null uses screen {
   return json.parse<companionWire.ToBar>(line) catch { return null }
 }
 
-type Feedback = { hidden: bool, exposure: pilotX11.Exposure | null, point: pilotSignal.View | null, serial: int, monitor: pilotMonitor.Monitor | null, linux: pilotX11.Watch | null, origin: canvas.Point | null, way: pilotSignal.Point | null, shut: bool }
+type Feedback = { hidden: bool, exposure: pilotX11.Exposure | null, point: pilotSignal.View | null, serial: int, at: canvas.Point | null, told: int, monitor: pilotMonitor.Monitor | null, mac: pilotMac.Watch | null, win: pilotWin.Watch | null, linux: pilotX11.Watch | null, bell: int, origin: canvas.Point | null, way: pilotSignal.Point | null, shut: bool }
 
 const WAY_NS = 1000000000
+const REST_MS = 2000
+const CAMERA_POLL_MS = 8
 
-function avoid(mut state: Feedback, mut scene: pilotUi.Scene, now: float) uses shell, clock {
-  const view = state.point
-  if (view == null || !scene.active) {
+function stands(pane: window.Pane, mut scene: pilotUi.Scene, at: canvas.Point | null): window.Pane uses files, shell fails system.Missing {
+  const display = window.displayAt(pane, at) catch { return pane }
+  if (display == scene.display) {
+    return pane
+  }
+  scene.press = null
+  pilotUi.settle(scene, display)
+  return window.placed(pane, display)
+}
+
+function follows(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scene, at: canvas.Point): window.Pane uses files, shell fails system.Missing {
+  state.at = at
+  return scene.press == null ? stands(pane, scene, at) : pane
+}
+
+function told(state: Feedback): int uses shell {
+  return state.linux?.told ?? pilotMonitor.told(state.monitor)
+}
+
+function hears(pane: window.Pane) uses files, shell fails system.Missing {
+  if (pane.platform != "macos") {
     return
   }
-  const point = pilotSignal.read(view, state.serial)
+  let event = window.next(pane)
+  while (event != null) {
+    event = window.next(pane)
+  }
+}
+
+function avoid(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scene, now: float): window.Pane uses files, shell, clock fails system.Missing {
+  const view = state.point
+  const point = view == null || !scene.active ? null : pilotSignal.read(view, state.serial)
   if (point == null) {
-    return
+    return pane
   }
   state.serial = point.serial
+  const there = follows(pane, state, scene, { x: point.x, y: point.y })
   pilotUi.request(scene, { type: "avoid", x: point.x, y: point.y }, now)
+  return there
 }
 
 function reach(pane: window.Pane, mut state: Feedback, scene: pilotUi.Scene, moved: bool) uses shell, clock fails system.Missing {
@@ -75,37 +104,92 @@ function capture(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scen
   return camera
 }
 
-function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback, pointFile: string) uses files, shell, screen, clock fails system.Missing {
-  const d = pane.display
-  let scene = pilotUi.begin(pane, hello.edge, hello.fraction, hello.shortcut ?? null, access)
-  const x = d.x + Math.round((scene.x.value + 220.0) * d.unit)
-  const y = d.y + Math.round((scene.y.value + 22.0) * d.unit)
+function clicks(pane: window.Pane, mut scene: pilotUi.Scene, origin: canvas.Point | null) uses files, shell, clock fails system.Missing {
+  let event = window.next(pane)
+  while (event != null) {
+    if (event.kind == "pointer" && event.button <= 1 && origin != null && !(pane.platform == "macos" && pilotMac.posted())) {
+      const d = pane.display
+      pilotUi.pointer(scene, event.action, d.x + (origin.x + event.x) * d.unit, d.y + (origin.y + event.y) * d.unit, pilotInput.now())
+      if (scene.press?.target == "stop") { pilotSignal.requestStop() }
+    }
+    event = window.next(pane)
+  }
+}
+
+function listens(mut state: Feedback): bool uses files, shell, clock fails system.Missing {
+  const mac = state.mac
+  if (mac != null) {
+    return pilotMac.listen(mac)
+  }
+  if (files.system() == "windows") {
+    state.win = pilotWin.listen()
+    return state.win != null
+  }
+  return state.linux != null
+}
+
+function resting(state: Feedback, due: float | null): int uses clock {
+  if (state.hidden) {
+    return CAMERA_POLL_MS
+  }
+  let left = due == null ? REST_MS : Math.min(REST_MS, Math.max(0, Math.ceil((due - pilotInput.now()) * 1000.0)))
+  const way = state.way
+  if (state.shut && way != null) {
+    left = Math.min(left, Math.max(0, (WAY_NS - (clock.ticks() - way.serial)) / 1000000 + 1))
+  }
+  return left
+}
+
+function live(made: window.Pane, hello: Hello, access: bool, mut state: Feedback, pointFile: string) uses files, shell, screen, clock fails system.Missing {
+  let pane = made
+  let scene = pilotUi.begin(pane, { edge: hello.edge, fraction: hello.fraction }, (state.linux?.ear ?? 0) != 0 ? "none" : hello.shortcut ?? null, access)
   let shown = false
-  send({ type: "ready", input: access, x, y })
+  let due: float | null = null
   pilotInput.start()
-  let due: float | null = 0.0
-  const displayGeneration = windowWin.displayGeneration()
   while (true) {
-    const monitor = state.monitor
-    if (monitor != null && pilotMonitor.changed(monitor) || pane.platform == "windows" && displayGeneration != windowWin.displayGeneration()) { send({ type: "invalidated" }); return }
+    const displays = told(state)
+    if (displays != state.told) {
+      state.told = displays
+      pane = stands(pane, scene, state.at)
+    }
     for (const event of scene.events) { send(event) }
     scene.events = []
-    const now = pilotInput.now()
+    if (access && !scene.access) { send({ type: "invalidated" }); return }
     while (screen.ready()) {
       const frame = receive()
-      if (frame == null || !pilotUi.request(scene, frame, now)) { return }
+      if (frame == null) { return }
+      if (frame.type == "avoid") { pane = follows(pane, state, scene, { x: frame.x, y: frame.y }) }
+      if (!pilotUi.request(scene, frame, pilotInput.now())) { return }
       if (frame.type == "held") {
         const previous = state.point
         if (previous != null) { pilotSignal.attached(previous, false) }
         pilotSignal.close(previous)
         state.hidden = false
-        state.point = frame.active ? pilotSignal.open(pointFile, false) : null
-        const following = state.point
-        if (following != null && shown) { pilotSignal.attached(following, true) }
+        state.point = null
+        if (frame.active && !shown) {
+          if (access && !listens(state)) { send({ type: "invalidated" }); return }
+          pilotInput.start()
+        }
       }
     }
+    if (!shown && !scene.active) {
+      if (scene.changed) {
+        scene.changed = false
+        let ahead = { ...scene, active: true }
+        canvas.drop(pilotPaint.draw(pane, ahead, 0.0).frame)
+      }
+      window.wait(pane, REST_MS, state.bell)
+      hears(pane)
+      continue
+    }
+    if (scene.active && state.point == null) {
+      state.point = pilotSignal.open(pointFile, false)
+      const following = state.point
+      if (following != null && shown) { pilotSignal.attached(following, true) }
+    }
     const hidden = capture(pane, state, scene)
-    if (!hidden) { avoid(state, scene, now) }
+    const now = pilotInput.now()
+    if (!hidden) { pane = avoid(pane, state, scene, now) }
     let moved = false
     if (!hidden && (scene.changed || due != null && now >= due)) {
       scene.changed = false
@@ -117,6 +201,7 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
           shown = true
           const first = state.point
           if (first != null) { pilotSignal.attached(first, true) }
+          send({ type: "ready" })
         }
         if (pane.platform == "linux") state.exposure = pilotX11.exposure(pane, scene, p)
       } catch (e: system.Missing) {
@@ -128,48 +213,52 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
       canvas.drop(p.frame)
     }
     reach(pane, state, scene, moved)
-    const wait = hidden || due == null ? 8 : Math.min(8, Math.max(0, Math.ceil((due - pilotInput.now()) * 1000.0)))
+    const wait = resting(state, due)
     pilotSignal.watch(state.point)
     const linux = state.linux
     if (pane.platform == "linux" && linux != null) {
       let watch: pilotX11.Watch = linux
-      const valid = pilotX11.wait(pane, watch, scene, wait)
+      pilotX11.wait(pane, watch, scene, wait, state.bell)
       state.linux = watch
-      if (!valid) { send({ type: "invalidated" }); return }
     } else {
       pilotInput.hold(scene)
-      window.wait(pane, wait)
+      window.wait(pane, wait, state.bell)
       const next = pilotInput.take()
       if (next == null) { return }
       scene = next
+      if (access) { hears(pane) } else { clicks(pane, scene, state.origin) }
     }
     pilotSignal.watch(null)
   }
 }
 
 function run(hello: Hello, pointFile: string) uses files, shell, screen, clock fails system.Missing {
-  const pane = window.open({ private: true, work: hello.work ?? null })
-  if (pane.display.width < 472.0 || pane.display.height < 440.0) {
-    window.close(pane)
-    fail system.Missing { name: "the work area is too small for the bar" }
-  }
-  const monitor = pane.platform == "macos" ? pilotMonitor.mac() : null
-  let state: Feedback = { hidden: false, exposure: null, point: pilotSignal.open(pointFile, false), serial: 0, monitor, linux: null, origin: null, way: null, shut: false }
-  let mac: pilotMac.Watch | null = null
-  let win: pilotWin.Watch | null = null
-  if (pane.platform == "macos") { mac = pilotMac.attach() catch { null } }
-  if (pane.platform == "windows") { win = pilotWin.attach() catch { null } }
-  if (pane.platform == "linux") { state.linux = pilotX11.attach(pane) catch { null } }
+  const os = files.system()
+  let state: Feedback = { hidden: false, exposure: null, point: null, serial: 0, at: hello.work ?? null, told: 0, monitor: null, mac: null, win: null, linux: null, bell: pilotBell.hang(), origin: null, way: null, shut: false }
+  if (os == "macos") { state.mac = pilotMac.attach() catch { null } }
+  const hooks = os == "windows" ? pilotWin.attach() : false catch { false }
+  const watched = state.mac != null || hooks
+  const pane = window.open({ private: true, input: !watched && os != "linux", work: hello.work ?? null })
   let failure: system.Missing | null = null
-  try {
-    live(pane, hello, mac != null || win != null || state.linux != null, state, pointFile)
-  } catch (e: system.Missing) {
-    failure = e
+  if (pane.display.width < 472.0 || pane.display.height < 440.0) {
+    failure = system.Missing { name: "the work area is too small for the bar" }
+  } else {
+    if (os == "macos") { state.monitor = pilotMonitor.mac() }
+    if (pane.platform == "linux") { state.linux = pilotX11.attach(pane) catch { null } }
+    state.told = told(state)
+    try {
+      live(pane, hello, watched || state.linux != null, state, pointFile)
+    } catch (e: system.Missing) {
+      failure = e
+    }
   }
   pilotSignal.watch(null)
   pilotInput.hold(null)
+  const monitor = state.monitor
   if (monitor != null) { pilotMonitor.end(monitor) }
+  const mac = state.mac
   if (mac != null) { pilotMac.detach(mac) }
+  const win = state.win
   if (win != null) { pilotWin.detach(win) }
   const linux = state.linux
   if (pane.platform == "linux" && linux != null) { pilotX11.detach(pane.server, linux) }

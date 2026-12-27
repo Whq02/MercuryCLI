@@ -2,10 +2,10 @@ type Write = { absolutePath: string, newText: string, before: string | null }
 
 type Sync = { ok: bool, reason: string }
 
-type Stabilization = { state: string, errors: int, warnings: int, total: int, reason: string, waitedMs: int }
+type Stabilization = { state: string, errors: int, warnings: int }
 
 function stabilization(state: string): Stabilization {
-  return { state, errors: 0, warnings: 0, total: 0, reason: "", waitedMs: 0 }
+  return { state, errors: 0, warnings: 0 }
 }
 
 function attempt(mut w: lspServerManager.World, action: string, path: string, text: string): Sync uses files, shell, network, clock {
@@ -88,22 +88,18 @@ function awaitDiagnosticStabilization(mut w: lspServerManager.World, absolutePat
       }
       if (got.kind == "protocol-violation") {
         let failed = stabilization("failed")
-        failed.reason = got.detail
         return failed
       }
       if (got.kind == "unavailable") {
         let failed = stabilization("failed")
-        failed.reason = opsPull.unavailableWords(w, got.failed, absolutePath, paths.dirname(filesPath.style(), absolutePath)).what
         return failed
       }
       let done = stabilization(got.kind == "fresh" ? "fresh" : "unchanged")
       done.errors = opsShared.countErrors(got.items)
       done.warnings = opsShared.countWarnings(got.items)
-      done.total = got.items.length
       return done
     } catch (e: lspServerManager.LspError) {
       let failed = stabilization("failed")
-      failed.reason = e.message
       return failed
     }
   }
@@ -129,7 +125,6 @@ function awaitDiagnosticStabilization(mut w: lspServerManager.World, absolutePat
         seen = report.serial
         let counted = stabilization("fresh")
         for (const d of report.diagnostics) {
-          counted.total += 1
           if (d.severity == "Error") {
             counted.errors += 1
           } else if (d.severity == "Warning") {
@@ -150,7 +145,6 @@ function awaitDiagnosticStabilization(mut w: lspServerManager.World, absolutePat
         return settled
       }
       let timed = stabilization("timed-out")
-      timed.waitedMs = opsShared.STABILIZE_DEADLINE_MS
       return timed
     }
   }

@@ -1,12 +1,15 @@
+const UNCALLED_REST_MS = 60000
+
 door function watchNotices(): int uses files, shell, screen, network, clock, random, secrets {
   return jobs.kept(spawn noticing(chat.visit()))
 }
 
 function noticing(mine: int): int uses files, shell, screen, network, clock, random, secrets {
-  const settingsMoves = changeDetector.subscribe(_source => chat.noticesDue())
+  const settingsMoves = changeDetector.addListener(_source => chat.noticesDue())
   while (chat.stays(mine)) {
     const ticket = chat.listenForNotices()
     mcpClient.wakeOnClients(ticket)
+    lspActor.statesMoved(ticket)
     const now = clock.now()
     const settingsTold = useSettingsErrors.useSettingsErrors(now)
     const model = chat.readAppState(state => state.model) ?? ""
@@ -14,10 +17,11 @@ function noticing(mine: int): int uses files, shell, screen, network, clock, ran
     const deprecationTold = useModelDeprecationNotice.useModelDeprecationNotice(model, now)
     const lspTold = useLspFailureNotice.useLspFailureNotice(now)
     const mcpTold = useMcpConnectionNotices.useMcpConnectionNotices(now)
-    if (settingsTold || limitTold || deprecationTold || lspTold || mcpTold) {
+    const diskTold = useDiskFullNotice.useDiskFullNotice(now)
+    if (settingsTold || limitTold || deprecationTold || lspTold || mcpTold || diskTold) {
       chat.repaint(now)
     }
-    clock.wait(ticket, useLspFailureNotice.untilPoll(clock.now()))
+    clock.wait(ticket, UNCALLED_REST_MS)
   }
   changeDetector.unsubscribe(settingsMoves)
   return 0

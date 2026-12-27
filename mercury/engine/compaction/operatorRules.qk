@@ -1,4 +1,4 @@
-type Rule = { text: string, said: int }
+type Rule = { text: string, said: int, gathered?: bool }
 
 function normal(text: string): string {
   let words: string[] = []
@@ -15,20 +15,60 @@ function normal(text: string): string {
   return words.join(" ")
 }
 
-function ownMessages(history: dialog.Turn[]): string[] {
+function ownWords(turn: dialog.Turn): string[] {
   let said: string[] = []
-  for (const turn of history) {
-    if (turn.role != "user") {
-      continue
-    }
+  if (turn.role == "user" && operatorTurns.fromAsker(turn)) {
     for (const part of turn.parts) {
-      if (part.kind != "text" || part.text.startsWith(prompts.TURNOVER_INTRO) || part.text.startsWith(prompts.RULES_HEADING) || part.text.startsWith(prompts.INTERRUPT_MESSAGE.slice(0, prompts.INTERRUPT_MESSAGE.length - 1)) || crew.posted(part.text) || turnCut.turnCutOfText(part.text) != null) {
+      if (part.kind != "text" || part.text.startsWith(prompts.TURNOVER_INTRO) || part.text.startsWith(prompts.RULES_HEADING) || part.text.startsWith(prompts.INTERRUPT_MESSAGE.slice(0, prompts.INTERRUPT_MESSAGE.length - 1)) || crew.posted(part.text) || turnCut.turnCutOfText(part.text) != null || turnAsk.isNote(part.text)) {
         continue
       }
-      said.push(normal(part.text))
+      const sent = text.operatorWordsOf(part.text)
+      if (sent == null && (part.meta == true || part.attachment != null)) {
+        continue
+      }
+      said.push(sent ?? part.text)
     }
   }
   return said
+}
+
+function ownMessages(history: dialog.Turn[]): string[] {
+  let said: string[] = []
+  for (const turn of history) {
+    said = said.concat(ownWords(turn).map(normal))
+  }
+  return said
+}
+
+function offered(answer: string): string[] | null {
+  const from = answer.indexOf("<rules>")
+  const to = answer.indexOf("</rules>")
+  if (from < 0 || to < from) {
+    return null
+  }
+  let lines: string[] = []
+  for (const raw of answer.slice(from + 7, to).split("\n")) {
+    let line = raw.trim()
+    if (line.startsWith("- ")) {
+      line = line.slice(2).trim()
+    }
+    if (line.length >= 2 && line.startsWith("\"") && line.endsWith("\"")) {
+      line = line.slice(1, line.length - 1).trim()
+    }
+    if (line != "") {
+      lines.push(line)
+    }
+  }
+  return lines
+}
+
+function without(answer: string): string {
+  const from = answer.indexOf("<rules>")
+  const to = answer.indexOf("</rules>")
+  if (from < 0 || to < from) {
+    return answer
+  }
+  return `${answer.slice(0, from).trimEnd()}${answer.slice(to + 8)}`
 }
 
 function holding(messages: string[], line: string): int {
@@ -42,24 +82,16 @@ function holding(messages: string[], line: string): int {
 }
 
 function checked(offered: string[], previous: Rule[], history: dialog.Turn[], folded: int): Rule[] {
-  const head = ownMessages(history.slice(0, folded))
+  const head = ownMessages(history.slice(history.length > 0 && ladder.isFoldCapsule(history[0]) ? 1 : 0, folded))
   const whole = ownMessages(history)
-  let rules: Rule[] = []
-  for (const raw of offered) {
-    const line = normal(raw)
-    if (line == "" || rules.some(rule => rule.text == line)) {
+  const lines = offered.map(normal)
+  const kept = previous.filter(rule => rule.gathered != true || lines.includes(normal(rule.text)))
+  let rules: Rule[] = kept.map(rule => ({ ...rule, said: rule.said + holding(head, normal(rule.text)) }))
+  for (const line of lines) {
+    if (line == "" || rules.some(rule => normal(rule.text) == line) || holding(whole, line) == 0) {
       continue
     }
-    let before = -1
-    for (const rule of previous) {
-      if (normal(rule.text) == line) {
-        before = rule.said
-      }
-    }
-    if (before < 0 && holding(whole, line) == 0) {
-      continue
-    }
-    rules.push({ text: line, said: max(0, before) + holding(head, line) })
+    rules.push({ text: line, said: holding(head, line), gathered: true })
   }
   return rules
 }

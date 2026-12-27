@@ -79,23 +79,9 @@ function promptLabel(text: string): string {
   return clippedPrompt(flatPrompt(text))
 }
 
-function between(text: string, open: string, close: string): string | null {
-  const start = text.indexOf(open)
-  if (start < 0) {
-    return null
-  }
-  const end = text.indexOf(close, start + open.length)
-  return end < 0 ? null : text.slice(start + open.length, end)
-}
-
-function flagged(v: json.Value, key: string): bool {
-  const found = wirecore.at(v, key)
-  return found != null && found.kind == "bool" && found.bool
-}
-
 function hasAnyFlag(v: json.Value, keys: string[]): bool {
   for (const key of keys) {
-    if (flagged(v, key)) {
+    if (wirecore.isTrue(v, key)) {
       return true
     }
   }
@@ -152,7 +138,7 @@ function sessionPromptFromWindow(chunk: string, builtIn: string[]): string {
       continue
     }
     const meta = wirecore.at(payload, "meta")
-    if (flagged(meta, "hiddenFromTranscript") || flagged(meta, "isVirtual") || flagged(meta, "isCompactSummary") || wirecore.at(meta, "toolUseResult") != null) {
+    if (wirecore.isTrue(meta, "hiddenFromTranscript") || wirecore.isTrue(meta, "isVirtual") || wirecore.isTrue(meta, "isCompactSummary") || wirecore.at(meta, "toolUseResult") != null) {
       continue
     }
     for (const text of promptTexts(payload)) {
@@ -160,7 +146,7 @@ function sessionPromptFromWindow(chunk: string, builtIn: string[]): string {
         continue
       }
       const flat = flatPrompt(text)
-      const command = between(flat, "<command-name>", "</command-name>")
+      const command = strings.between(flat, "<command-name>", "</command-name>")
       if (command != null && command != "") {
         if (builtIn.includes(command.startsWith("/") ? command.slice(1) : command)) {
           continue
@@ -168,13 +154,13 @@ function sessionPromptFromWindow(chunk: string, builtIn: string[]): string {
         if (commandFallback == "") {
           commandFallback = command
         }
-        const args = (between(flat, "<command-args>", "</command-args>") ?? "").trim()
+        const args = (strings.between(flat, "<command-args>", "</command-args>") ?? "").trim()
         if (args == "") {
           continue
         }
         return `${command} ${args}`
       }
-      const shell = between(flat, "<bash-input>", "</bash-input>")
+      const shell = strings.between(flat, "<bash-input>", "</bash-input>")
       if (shell != null && shell != "") {
         return `! ${shell}`
       }
@@ -190,7 +176,7 @@ function sessionPromptFromWindow(chunk: string, builtIn: string[]): string {
 function firstField(head: string, field: string): json.Value {
   const lines = head.split("\n")
   for (let i = 0; i < lines.length && i < 80; i += 1) {
-    if (!lines[i].includes(`"${field}"`)) {
+    if (lines[i].startsWith(transcriptsWriter.ROW_ID) || !lines[i].includes(`"${field}"`)) {
       continue
     }
     const record = wirecore.parse(lines[i])

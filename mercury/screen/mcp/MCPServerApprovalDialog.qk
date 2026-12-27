@@ -17,15 +17,18 @@ function approvalProps(): Select.Props {
   return { ...Select.props(approvalOptions()), scrollMovesFocus: false }
 }
 
-function approvalCard(select: Select.State, serverName: string, columns: int): string[] {
+function approvalCard(select: Select.State, serverName: string, does: string[], warning: string, columns: int): string[] {
   const t = useMercuryTokens.tokens()
   const body = columns - 4
   let content: string[] = []
   for (const line of wrap.lines(`${color.bold(`New MCP server found in this project's ${serverConfigs.PROJECT_MCP_FILE_SPELLING}: `, t.textPrimary)}${color.paint(serverName, t.info)}`, body)) {
     content.push(line)
   }
+  for (const line of does.flatMap(said => wrap.lines(said, body))) {
+    content.push(line)
+  }
   content.push("")
-  content.push("MCP servers may execute code or access external systems.")
+  content.push(...wrap.lines(warning, body))
   content.push("")
   for (const line of Select.view(select, approvalProps(), columns, body)) {
     content.push(line)
@@ -37,18 +40,20 @@ function approvalCard(select: Select.State, serverName: string, columns: int): s
 
 function record(choice: string, serverName: string, config: mcpServerRecords.ServerConfig) uses files, shell, screen, clock, random {
   if (choice == "enable-all") {
-    mcpUtils.recordProjectMcpServerChoices([{ name: serverName, config }], [], true, "localSettings")
+    serverChoices.record([{ name: serverName, config }], [], true)
   } else if (choice == "enable") {
-    mcpUtils.recordProjectMcpServerChoices([{ name: serverName, config }], [], false, "localSettings")
+    serverChoices.record([{ name: serverName, config }], [], false)
   } else {
-    mcpUtils.recordProjectMcpServerChoices([], [serverName], false, "localSettings")
+    serverChoices.record([], [serverName], false)
   }
 }
 
 function MCPServerApprovalDialog(serverName: string, config: mcpServerRecords.ServerConfig) uses files, shell, screen, clock, random {
   let select = Select.start(approvalOptions(), 5, null, "enable")
+  const does = serverEntry.words(config)
+  const warning = serverEntry.warning([config])
   let reader = keys.start(1048576)
-  let previous = setupScreens.paintCard(approvalCard(select, serverName, screen.columns()), compositor.start())
+  let previous = setupScreens.paintCard(approvalCard(select, serverName, does, warning, screen.columns()), compositor.start())
   while (true) {
     const found = setupScreens.nextKeys(reader)
     if (found == null) {
@@ -70,6 +75,6 @@ function MCPServerApprovalDialog(serverName: string, config: mcpServerRecords.Se
         return
       }
     }
-    previous = setupScreens.paintCard(approvalCard(select, serverName, screen.columns()), previous)
+    previous = setupScreens.paintCard(approvalCard(select, serverName, does, warning, screen.columns()), previous)
   }
 }

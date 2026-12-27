@@ -1,7 +1,7 @@
 type EngineRoadAct =
   | { kind: "installing", line?: string }
-  | { kind: "pulling", percent?: int, words: string }
-  | { kind: "starting", name: string, port: int, seconds: int }
+  | { kind: "pulling", percent?: int, words: string, window?: int }
+  | { kind: "starting", port: int }
   | { kind: "refused", window: int, refusal: localEngineRefusal.EngineRefusal }
   | { kind: "tight", window: int, needBytes: int, freeBytes: int, offers: string[], holds?: int }
 
@@ -94,10 +94,10 @@ function servedOutside(records: localDiscovery.LocalModelRecord[], served: local
 }
 
 function readEngineFacts(given: localEngine.LocalEngine | null, acts: Map<string, EngineRoadAct>): EngineFacts uses files, shell, clock, random, screen {
-  const platform = localEngineIdentity.nodePlatform()
+  const platform = hostPaths.nodePlatform()
   const engine = given ?? localEngine.findLocalEngine(null)
   const served = engineServe.servedByEngine("session")
-  const free = availableMemory.readAvailableRamBytes()
+  const free = shell.machine().free
   let machine = localEngine.engineMachineOf(engine.llamacpp)
   if (free > 0) {
     let held = 0
@@ -151,8 +151,11 @@ function gb(value: int): string {
   return `${(f / 1000000000.0).toFixed(1)} GB`
 }
 
-function pullWords(bytes: int, totalBytes: int | null, pace: enginePull.PullPace): string {
+function pullWords(bytes: int, totalBytes: int | null, pace: enginePull.PullPace, away: bool): string {
   let parts = [totalBytes != null ? `${gb(bytes)} of ${gb(totalBytes)}` : gb(bytes)]
+  if (away) {
+    return [...parts, `${localEnginePull.LINE_WORDS}, trying again`].join(itemGap.GAP)
+  }
   const rate = pace.bytesPerSecond
   if (rate != null) {
     parts.push(rate < 1000000.0 ? `${Math.round(rate / 1000.0)} KB/s` : `${Math.round(rate / 1000000.0)} MB/s`)
@@ -164,10 +167,8 @@ function pullWords(bytes: int, totalBytes: int | null, pace: enginePull.PullPace
   return parts.join(itemGap.GAP)
 }
 
-function pullActOf(bytes: int, totalBytes: int | null, pace: enginePull.PullPace): EngineRoadAct {
-  const percent = enginePull.pullPercent(bytes, totalBytes)
-  const words = pullWords(bytes, totalBytes, pace)
-  return percent != null ? { kind: "pulling", percent, words } : { kind: "pulling", words }
+function pullActOf(bytes: int, totalBytes: int | null, pace: enginePull.PullPace, away: bool, window: int | null): EngineRoadAct {
+  return { kind: "pulling", percent: enginePull.pullPercent(bytes, totalBytes), words: pullWords(bytes, totalBytes, pace, away), window }
 }
 
 function holdsWords(window: int | null): string[] {
@@ -207,9 +208,9 @@ function rowActOf(act: EngineRoadAct | null, row: localEngineContracts.EngineMod
   }
   switch (act.kind) {
     case "pulling":
-      return { phase: "pulling", percent: act.percent, words: act.words }
+      return { phase: "pulling", percent: act.percent, words: act.words, window: act.window }
     case "starting":
-      return { phase: "starting", seconds: act.seconds }
+      return { phase: "starting" }
     case "refused": {
       const window = act.refusal.nextWindow ?? act.window
       const usable: float = facts.machine.usableBytes
@@ -311,10 +312,6 @@ function feedPortBusy(port: int): string {
 
 function feedExited(name: string, port: int): string {
   return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} exited${itemGap.GAP}${name} on ${servedAddress(port)}${itemGap.GAP}/model starts it again`
-}
-
-function feedPullFailed(label: string, line: string): string {
-  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} could not pull ${label}${itemGap.GAP}${line}${itemGap.GAP}/model tries again`
 }
 
 function feedTight(need: int, free: int, offers: string[], holds: int | null): string {

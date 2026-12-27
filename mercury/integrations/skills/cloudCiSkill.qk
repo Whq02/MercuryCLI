@@ -6,19 +6,21 @@ type CloudCiRuntimeSpec =
   | { kind: "image", image: string }
   | { kind: "bare-ssh" }
 
-type CloudCiLimits = { timeoutMinutes: float | null, maxSeconds: int }
+type CloudCiLimits = { timeoutMinutes: float | null, maxSeconds: int, declared: bool }
 
 type CloudCiProfile = { version: int, setup: string[], build: string[], command: string | null, shards: CloudCiShardSpec | null, runtime: CloudCiRuntimeSpec | null, env: Map<string, string>, limits: CloudCiLimits, extraChecks: string[], requirements: string[], sources: Map<string, string>, checked: string[], unknown: string[] }
 
 type CloudCiGrant = { target: string, capUsd?: float, maxNetworkUsd?: float, maxSeconds: int, maxShards: int }
 
-type ComposedCloudCi = { args: string[], shards: int, parallel: int, maxSeconds: int }
+type ComposedCloudCi = { args: string[], shards: int, maxSeconds: int }
 
 type SaveProfile = () => void uses files, shell, clock, random fails durablePublish.DurablePublishError
 
 type ProjectCiSkillResult = { status: "loaded" | "generated" | "stale", needsApproval: bool, path: string, profile: CloudCiProfile, digest: string, summary: string, skillText: string, skillTokens: int, hasCommand: bool, sourcesRead: string[], changedSources: string[], save: SaveProfile }
 
-type SavedCiProfile = { profile: CloudCiProfile, digest: string, path: string }
+type ProjectCi = { profile: CloudCiProfile, source: string | null }
+
+type SavedCiProfile = { profile: CloudCiProfile, digest: string }
 
 type ShardAxis = { shardKey: string, totalKey: string | null, total: int, indexBase: int, format: "index" | "fraction", maxParallel: int | null }
 
@@ -165,29 +167,6 @@ const PROFILE_USAGE = "Usage: mercury cloud profile [--save] [--regenerate] [--j
 
 function under(root: string, relPath: string): string uses files { return paths.normalize(filesPath.style(), `${root}/${relPath}`) }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-  } catch {
-    return false
-  }
-  return true
-}
-
-function isFile(path: string): bool uses files {
-  const stat = files.stat(path) catch {
-    return false
-  }
-  return stat.kind == "file"
-}
-
-function readOptionalText(path: string): string | null uses files {
-  const text = files.read(path) catch {
-    return null
-  }
-  return text
-}
-
 function readBytes(path: string): string uses files fails CloudCiFailed {
   if (folders.folder(path)) fail CloudCiFailed { message: "EISDIR: illegal operation on a directory, read" }
   const text = files.read(path) catch (e) {
@@ -198,55 +177,51 @@ function readBytes(path: string): string uses files fails CloudCiFailed {
 
 function sha256File(path: string): string uses files fails CloudCiFailed { return hash.sha256Hex(readBytes(path)) }
 
-function jsonText(text: string): json.Value { return { kind: "string", string: text } }
-
-function jsonTexts(items: string[]): json.Value { return { kind: "list", list: items.map(item => jsonText(item)) } }
+function jsonTexts(items: string[]): json.Value { return { kind: "list", list: items.map(item => jsonvalue.text(item)) } }
 
 function jsonTextMap(items: Map<string, string>): json.Value {
   let out: Map<string, json.Value> = new Map()
-  for (const key of Object.keys(items)) out.set(key, jsonText(items[key]))
+  for (const key of Object.keys(items)) out.set(key, jsonvalue.text(items[key]))
   return { kind: "map", map: out }
 }
 
-function jsonInt(n: int): json.Value { return { kind: "int", int: n } }
-
 function jsonNumber(n: float): json.Value {
-  if (Number.isInteger(n) && Math.abs(n) < SAFE_FLOAT) return jsonInt(Math.trunc(n))
+  if (Number.isInteger(n) && Math.abs(n) < SAFE_FLOAT) return jsonvalue.number(Math.trunc(n))
   return { kind: "decimal", literal: `${n}` }
 }
 
 function runtimeJson(runtime: CloudCiRuntimeSpec | null): json.Value {
   if (runtime == null) return null
   let out: Map<string, json.Value> = new Map()
-  out.set("kind", jsonText(runtime.kind))
+  out.set("kind", jsonvalue.text(runtime.kind))
   if (runtime.kind == "devcontainer") {
-    out.set("file", jsonText(runtime.file))
+    out.set("file", jsonvalue.text(runtime.file))
     const image = runtime.image
-    if (image != null) out.set("image", jsonText(image))
+    if (image != null) out.set("image", jsonvalue.text(image))
   } else if (runtime.kind == "dockerfile") {
-    out.set("file", jsonText(runtime.file))
+    out.set("file", jsonvalue.text(runtime.file))
     const base = runtime.baseImage
-    if (base != null) out.set("baseImage", jsonText(base))
+    if (base != null) out.set("baseImage", jsonvalue.text(base))
   } else if (runtime.kind == "image") {
-    out.set("image", jsonText(runtime.image))
+    out.set("image", jsonvalue.text(runtime.image))
   }
   return { kind: "map", map: out }
 }
 
 function profileJson(profile: CloudCiProfile): json.Value {
   let out: Map<string, json.Value> = new Map()
-  out.set("version", jsonInt(profile.version))
+  out.set("version", jsonvalue.number(profile.version))
   out.set("setup", jsonTexts(profile.setup))
   out.set("build", jsonTexts(profile.build))
   const command = profile.command
-  out.set("command", command != null ? jsonText(command) : null)
+  out.set("command", command != null ? jsonvalue.text(command) : null)
   const shards = profile.shards
   if (shards != null) {
     let spec: Map<string, json.Value> = new Map()
-    spec.set("total", jsonInt(shards.total))
+    spec.set("total", jsonvalue.number(shards.total))
     const parallel = shards.parallel
-    if (parallel != null) spec.set("parallel", jsonInt(parallel))
-    spec.set("indexBase", jsonInt(shards.indexBase))
+    if (parallel != null) spec.set("parallel", jsonvalue.number(parallel))
+    spec.set("indexBase", jsonvalue.number(shards.indexBase))
     out.set("shards", { kind: "map", map: spec })
   } else {
     out.set("shards", null)
@@ -256,7 +231,7 @@ function profileJson(profile: CloudCiProfile): json.Value {
   let limits: Map<string, json.Value> = new Map()
   const minutes = profile.limits.timeoutMinutes
   limits.set("timeoutMinutes", minutes != null ? jsonNumber(minutes) : null)
-  limits.set("maxSeconds", jsonInt(profile.limits.maxSeconds))
+  limits.set("maxSeconds", jsonvalue.number(profile.limits.maxSeconds))
   out.set("limits", { kind: "map", map: limits })
   out.set("extraChecks", jsonTexts(profile.extraChecks))
   out.set("requirements", jsonTexts(profile.requirements))
@@ -270,11 +245,6 @@ function serializeProfile(profile: CloudCiProfile): string { return `${jsonPrett
 
 function keysOf(value: json.Value): string[] { return value != null && value.kind == "map" ? Object.keys(value.map) : [] }
 
-function stringAt(value: json.Value, key: string): string | null {
-  const found = wirecore.at(value, key)
-  return found != null && found.kind == "string" ? found.string : null
-}
-
 function filled(text: string | null): string | null { return text != null && text.trim() != "" ? text.trim() : null }
 
 function jsString(value: json.Value): string {
@@ -286,8 +256,6 @@ function jsString(value: json.Value): string {
   if (value.kind == "decimal") return `${parseNumber(value.literal) ?? 0.0}`
   return "[object Object]"
 }
-
-function isNumber(value: json.Value): bool { return value != null && (value.kind == "int" || value.kind == "decimal") }
 
 function numberOf(value: json.Value): float | null {
   if (value != null && value.kind == "int") return parseNumber(`${value.int}`)
@@ -302,16 +270,6 @@ function wholeOf(value: json.Value): int | null {
 }
 
 function wholeIn(value: json.Value, low: int, high: int): int | null { return value != null && value.kind == "int" && value.int >= low && value.int <= high ? value.int : null }
-
-function stringList(value: json.Value): string[] | null {
-  if (value == null || value.kind != "list") return null
-  let out: string[] = []
-  for (const item of value.list) {
-    if (item == null || item.kind != "string") return null
-    out.push(item.string)
-  }
-  return out
-}
 
 function stringMap(value: json.Value): Map<string, string> | null {
   if (value == null || value.kind != "map") return null
@@ -329,7 +287,7 @@ function resolveRepoRoot(cwd: string): string uses files {
   const start = paths.normalize(style, cwd)
   let current = start
   while (true) {
-    if (exists(under(current, ".git"))) return current
+    if (folders.exists(under(current, ".git"))) return current
     const parent = paths.dirname(style, current)
     if (parent == current) return start
     current = parent
@@ -344,19 +302,19 @@ function findWorkflowFiles(root: string): string[] uses files {
   }
   let names: string[] = []
   for (const entry of entries) {
-    if (regex.test(YAML_FILE, entry.name) && isFile(under(dir, entry.name))) names.push(entry.name)
+    if (regex.test(YAML_FILE, entry.name) && quietly.isFile(under(dir, entry.name))) names.push(entry.name)
   }
   return names.sort().map(name => `.github/workflows/${name}`)
 }
 
 function findDevcontainerFile(root: string): string | null uses files {
   for (const rel of [".devcontainer/devcontainer.json", ".devcontainer.json"]) {
-    if (isFile(under(root, rel))) return rel
+    if (quietly.isFile(under(root, rel))) return rel
   }
   return null
 }
 
-function findDockerfile(root: string): string | null uses files { return isFile(under(root, "Dockerfile")) ? "Dockerfile" : null }
+function findDockerfile(root: string): string | null uses files { return quietly.isFile(under(root, "Dockerfile")) ? "Dockerfile" : null }
 
 function parseRunLines(script: string): string[] {
   let joined: string[] = []
@@ -590,12 +548,12 @@ function classifyStep(name: string, lines: string[], hasSeenTest: bool, stepUsed
 
 function readRunDefaults(holder: json.Value): RunDefaults {
   const run = wirecore.at(wirecore.at(holder, "defaults"), "run")
-  return { workingDirectory: filled(stringAt(run, "working-directory")), shell: filled(stringAt(run, "shell")) }
+  return { workingDirectory: filled(wirecore.textOrNull(run, "working-directory")), shell: filled(wirecore.textOrNull(run, "shell")) }
 }
 
 function wrapWorkingDirectory(lines: string[], dir: string): string[] {
   const body = lines.length == 1 ? lines[0] : lines.join(" && ")
-  return [`(cd ${shSingleQuote(dir)} && ${body})`]
+  return [`(cd ${shellQuoting.posixSingleQuote(dir)} && ${body})`]
 }
 
 function workflowTriggersCi(doc: json.Value): bool {
@@ -609,7 +567,7 @@ function workflowTriggersCi(doc: json.Value): bool {
 
 function extractContainerImage(container: json.Value): string | null {
   if (container != null && container.kind == "string") return filled(container.string)
-  return filled(stringAt(container, "image"))
+  return filled(wirecore.textOrNull(container, "image"))
 }
 
 function truthy(value: json.Value): bool {
@@ -634,12 +592,12 @@ function stepLabel(stepName: string, line: string): string { return stepName != 
 function toolRequirement(root: string, uses: string, withBlock: json.Value, mut requirements: string[], mut extraSources: Map<string, string>) uses files {
   if (regex.test(SETUP_NODE, uses)) {
     const ver = wirecore.at(withBlock, "node-version")
-    const verFile = filled(stringAt(withBlock, "node-version-file"))
-    if (ver != null && (ver.kind == "string" || isNumber(ver))) {
+    const verFile = filled(wirecore.textOrNull(withBlock, "node-version-file"))
+    if (ver != null && (ver.kind == "string" || jsonvalue.isNumber(ver))) {
       requirements.push(`node ${jsString(ver).trim()}`)
     } else if (verFile != null) {
-      const relVer = capsule.toPosixSeparators(verFile)
-      const verRaw = readOptionalText(under(root, relVer))
+      const relVer = filesPath.posixSeparators(verFile)
+      const verRaw = quietly.read(under(root, relVer))
       if (verRaw != null && verRaw.trim() != "") {
         extraSources.set(relVer, hash.sha256Hex(verRaw))
         requirements.push(`node ${verRaw.trim()} (from ${relVer})`)
@@ -665,7 +623,7 @@ function toolRequirement(root: string, uses: string, withBlock: json.Value, mut 
 }
 
 function parseJob(root: string, jobId: string, rawJob: json.Value, workflowEnv: Map<string, string>, workflowUnknown: string[], workflowDefaults: RunDefaults): ParsedJob | null uses files {
-  const jobName = stringAt(rawJob, "name") ?? jobId
+  const jobName = wirecore.textOrNull(rawJob, "name") ?? jobId
   const stepsValue = wirecore.at(rawJob, "steps")
   const rawSteps: json.Value[] = stepsValue != null && stepsValue.kind == "list" ? stepsValue.list : []
   if (rawSteps.length == 0) return null
@@ -678,7 +636,7 @@ function parseJob(root: string, jobId: string, rawJob: json.Value, workflowEnv: 
   const defaultDir = jobRun.workingDirectory ?? workflowDefaults.workingDirectory
   const defaultShell = jobRun.shell ?? workflowDefaults.shell
   let requirements: string[] = []
-  const runsOn = filled(stringAt(rawJob, "runs-on"))
+  const runsOn = filled(wirecore.textOrNull(rawJob, "runs-on"))
   if (runsOn != null) requirements.push(runsOn)
   let setup: string[] = []
   let build: string[] = []
@@ -686,20 +644,20 @@ function parseJob(root: string, jobId: string, rawJob: json.Value, workflowEnv: 
   let unnamedFallbacks: Fallback[] = []
   for (const rawStep of rawSteps) {
     if (rawStep == null || rawStep.kind != "map") continue
-    const uses = stringAt(rawStep, "uses") ?? ""
+    const uses = wirecore.textOrNull(rawStep, "uses") ?? ""
     if (uses != "") {
       const withValue = wirecore.at(rawStep, "with")
       toolRequirement(root, uses, withValue != null && withValue.kind == "map" ? withValue : null, requirements, extraSources)
     }
-    const run = stringAt(rawStep, "run")
+    const run = wirecore.textOrNull(rawStep, "run")
     if (run == null) continue
     if (extractEnvMap(wirecore.at(rawStep, "env"), axis, jobUnknown, jobEnv)) jobUsedShard = true
-    const stepName = stringAt(rawStep, "name") ?? ""
+    const stepName = wirecore.textOrNull(rawStep, "name") ?? ""
     const rawLines = parseRunLines(run)
     if (rawLines.length == 0) continue
-    const stepShell = filled(stringAt(rawStep, "shell")) ?? defaultShell
+    const stepShell = filled(wirecore.textOrNull(rawStep, "shell")) ?? defaultShell
     if (stepShell != null && !regex.test(SH_OR_BASH, stepShell)) jobUnknown.push(`Step "${stepLabel(stepName, rawLines[0])}" uses shell "${stepShell}"; cloud runners execute via sh.`)
-    const stepWorkDir = filled(stringAt(rawStep, "working-directory")) ?? defaultDir
+    const stepWorkDir = filled(wirecore.textOrNull(rawStep, "working-directory")) ?? defaultDir
     let stepUsedShard = false
     let mappedLines: string[] = []
     for (const line of rawLines) {
@@ -753,7 +711,7 @@ function parseJob(root: string, jobId: string, rawJob: json.Value, workflowEnv: 
 }
 
 function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult | null uses files {
-  const raw = readOptionalText(under(root, relPath))
+  const raw = quietly.read(under(root, relPath))
   if (raw == null) return null
   const digest = hash.sha256Hex(raw)
   const parsed = yaml.parseYaml(raw) catch (e) {
@@ -795,9 +753,9 @@ function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult |
 
 function detectPackageManager(root: string, pkg: json.Value, mut unknown: string[]): PackageManager uses files {
   for (const candidate of LOCKFILES) {
-    if (exists(under(root, candidate.file))) return { pm: candidate.pm, hasLockfile: true }
+    if (folders.exists(under(root, candidate.file))) return { pm: candidate.pm, hasLockfile: true }
   }
-  const declared = (stringAt(pkg, "packageManager") ?? "").trim()
+  const declared = (wirecore.textOrNull(pkg, "packageManager") ?? "").trim()
   const match = regex.find(DECLARED_PM, declared, 0)
   if (match != null) return { pm: regex.group(match, declared, 1) ?? "npm", hasLockfile: false }
   unknown.push("No lockfile or packageManager field found; defaulted to npm.")
@@ -812,7 +770,7 @@ function installCommandFor(pm: string, hasLockfile: bool): string {
 function packageCi(unknown: string[], read: bool, digest: string): PackageCi { return { setup: [], build: [], command: null, extraChecks: [], requirements: [], unknown, read, digest } }
 
 function parsePackageJsonCi(root: string): PackageCi uses files {
-  const raw = readOptionalText(under(root, "package.json"))
+  const raw = quietly.read(under(root, "package.json"))
   if (raw == null) return packageCi([], false, "")
   const digest = hash.sha256Hex(raw)
   const parsed = json.parse(utf8.unmarked(raw)) catch {
@@ -820,7 +778,7 @@ function parsePackageJsonCi(root: string): PackageCi uses files {
   }
   if (parsed == null || parsed.kind != "map") return packageCi([], true, digest)
   const scripts = wirecore.at(parsed, "scripts")
-  const scriptOf = (key: string): string | null => filled(stringAt(scripts, key))
+  const scriptOf = (key: string): string | null => filled(wirecore.textOrNull(scripts, key))
   const ciScript = scriptOf("ci")
   const rawTestScript = scriptOf("test")
   const testScript = rawTestScript != null && !regex.test(PLACEHOLDER_TEST_RE, rawTestScript) ? rawTestScript : null
@@ -852,7 +810,7 @@ function parsePackageJsonCi(root: string): PackageCi uses files {
     command = staticParts.join(" && ")
   }
   let requirements = [pm]
-  const nodeVer = filled(stringAt(wirecore.at(parsed, "engines"), "node"))
+  const nodeVer = filled(wirecore.textOrNull(wirecore.at(parsed, "engines"), "node"))
   if (nodeVer != null) requirements.push(`node ${nodeVer}`)
   unknown.push("No shard split declared; runs as 1 shard.")
   return { setup: [installCommandFor(pm, manager.hasLockfile)], build: buildScript != null ? [`${pm} run build`] : [], command, extraChecks, requirements, unknown, read: true, digest }
@@ -876,7 +834,7 @@ function parseDockerfileStages(content: string): DockerStages {
 }
 
 function devcontainerImage(root: string, abs: string, devcontainer: string, mut sources: Map<string, string>, mut unknown: string[]): string | null uses files fails CloudCiFailed {
-  const raw = readOptionalText(abs)
+  const raw = quietly.read(abs)
   if (raw == null) return null
   const parsed = json.parse(jsonc.withoutComments(raw)) catch {
     unknown.push(`Could not parse ${devcontainer} as JSONC.`)
@@ -886,16 +844,16 @@ function devcontainerImage(root: string, abs: string, devcontainer: string, mut 
     unknown.push(`Could not parse ${devcontainer} as JSONC.`)
     return null
   }
-  const dockerfile = filled(stringAt(wirecore.at(parsed, "build"), "dockerfile"))
+  const dockerfile = filled(wirecore.textOrNull(wirecore.at(parsed, "build"), "dockerfile"))
   if (dockerfile != null) {
     const style = filesPath.style()
     const refAbs = paths.join(style, paths.dirname(style, abs), dockerfile)
-    if (exists(refAbs)) {
-      const rel = capsule.toPosixSeparators(paths.relative(style, root, refAbs) ?? "")
+    if (folders.exists(refAbs)) {
+      const rel = filesPath.posixSeparators(paths.relative(style, root, refAbs) ?? "")
       if (rel != "" && !rel.startsWith("..") && !paths.isAbsolute(style, rel)) sources.set(rel, sha256File(refAbs))
     }
   }
-  return filled(stringAt(parsed, "image"))
+  return filled(wirecore.textOrNull(parsed, "image"))
 }
 
 function detectRepoRuntime(root: string, workflowContainerImage: string | null, hasCommand: bool, mut sources: Map<string, string>, mut unknown: string[]): CloudCiRuntimeSpec | null uses files fails CloudCiFailed {
@@ -909,7 +867,7 @@ function detectRepoRuntime(root: string, workflowContainerImage: string | null, 
   if (dockerfile != null) {
     const abs = under(root, dockerfile)
     sources.set(dockerfile, sha256File(abs))
-    const raw = readOptionalText(abs)
+    const raw = quietly.read(abs)
     const parsed = raw != null ? parseDockerfileStages(raw) : { baseImage: null, stages: 0 }
     if (parsed.stages > 1) unknown.push("Dockerfile is multi-stage; verify its final image carries the CI toolchain or set runtime.kind to bare-ssh.")
     return { kind: "dockerfile", file: dockerfile, baseImage: parsed.baseImage }
@@ -922,7 +880,7 @@ function detectRepoRuntime(root: string, workflowContainerImage: string | null, 
   return null
 }
 
-function deriveCloudCiProfile(root: string): CloudCiProfile uses files fails CloudCiFailed {
+function deriveCloudCiProfile(root: string): ProjectCi uses files fails CloudCiFailed {
   const checked = [".github/workflows/*.yml", ".github/workflows/*.yaml", "package.json", ".devcontainer/devcontainer.json", ".devcontainer.json", "Dockerfile"]
   let sources: Map<string, string> = new Map()
   let unknown: string[] = []
@@ -984,24 +942,25 @@ function deriveCloudCiProfile(root: string): CloudCiProfile uses files fails Clo
   const runtime = detectRepoRuntime(root, workflowContainerImage, command != null, sources, unknown)
   if (command == null) unknown.push("No CI workflow or test script was found; no command was invented.")
   const maxSeconds = timeoutMinutes != null ? timeoutMinutes * 60 : DEFAULT_MAX_SECONDS
-  return { version: 1, setup, build, command, shards, runtime, env, limits: { timeoutMinutes: timeoutMinutes != null ? parseNumber(`${timeoutMinutes}`) : null, maxSeconds }, extraChecks, requirements, sources, checked, unknown: [...new Set(unknown)] }
+  const profile: CloudCiProfile = { version: 1, setup, build, command, shards, runtime, env, limits: { timeoutMinutes: timeoutMinutes != null ? parseNumber(`${timeoutMinutes}`) : null, maxSeconds, declared: timeoutMinutes != null }, extraChecks, requirements, sources, checked, unknown: [...new Set(unknown)] }
+  return { profile, source: command == null ? null : best?.sourcePath ?? "package.json" }
 }
 
 function invalid(filePath: string, detail: string): CloudCiFailed { return { message: `Invalid CI profile in ${filePath}: ${detail}` } }
 
 function validateRuntime(rawRuntime: json.Value, filePath: string): CloudCiRuntimeSpec | null fails CloudCiFailed {
   if (rawRuntime == null) return null
-  const kind = stringAt(rawRuntime, "kind")
+  const kind = wirecore.textOrNull(rawRuntime, "kind")
   if (rawRuntime.kind != "map" || kind == null) fail invalid(filePath, "runtime must be null or an object with kind devcontainer, dockerfile, image, or bare-ssh.")
-  const file = stringAt(rawRuntime, "file")
-  const image = stringAt(rawRuntime, "image")
+  const file = wirecore.textOrNull(rawRuntime, "file")
+  const image = wirecore.textOrNull(rawRuntime, "image")
   if (kind == "devcontainer") {
     if (file == null || file.trim() == "") fail invalid(filePath, "runtime.file is required for devcontainer.")
     return { kind: "devcontainer", file, image }
   }
   if (kind == "dockerfile") {
     if (file == null || file.trim() == "") fail invalid(filePath, "runtime.file is required for dockerfile.")
-    return { kind: "dockerfile", file, baseImage: stringAt(rawRuntime, "baseImage") }
+    return { kind: "dockerfile", file, baseImage: wirecore.textOrNull(rawRuntime, "baseImage") }
   }
   if (kind == "image") {
     if (image == null || !regex.test(IMAGE_NAME_RE, image)) fail invalid(filePath, "runtime.image must be a valid container image name.")
@@ -1027,7 +986,7 @@ function validateShards(rawShards: json.Value, filePath: string): CloudCiShardSp
   return { total, parallel, indexBase }
 }
 
-function listOrEmpty(value: json.Value): string[] | null { return value == null ? [] : stringList(value) }
+function listOrEmpty(value: json.Value): string[] | null { return value == null ? [] : jsonvalue.onlyStrings(value) }
 
 function mapOrEmpty(value: json.Value): Map<string, string> | null { return value == null ? new Map() : stringMap(value) }
 
@@ -1039,7 +998,7 @@ function validateCloudCiProfile(raw: json.Value, filePath: string): CloudCiProfi
   const build = listOrEmpty(wirecore.at(raw, "build"))
   if (build == null) fail invalid(filePath, "build must be an array of shell command strings.")
   const rawCommand = wirecore.at(raw, "command")
-  const command = stringAt(raw, "command")
+  const command = wirecore.textOrNull(raw, "command")
   if (!keysOf(raw).includes("command") || (rawCommand != null && (command == null || command.trim() == ""))) fail invalid(filePath, "command must be null or a non-empty string.")
   const shards = validateShards(wirecore.at(raw, "shards"), filePath)
   const runtime = validateRuntime(wirecore.at(raw, "runtime"), filePath)
@@ -1062,25 +1021,25 @@ function validateCloudCiProfile(raw: json.Value, filePath: string): CloudCiProfi
   if (sources == null) fail invalid(filePath, "sources must be an object mapping relative paths to sha256 strings.")
   if (checked == null) fail invalid(filePath, "checked must be an array of strings.")
   if (unknown == null) fail invalid(filePath, "unknown must be an array of strings.")
-  return { version: 1, setup, build, command, shards, runtime, env, limits: { timeoutMinutes, maxSeconds }, extraChecks, requirements, sources, checked, unknown }
+  return { version: 1, setup, build, command, shards, runtime, env, limits: { timeoutMinutes, maxSeconds, declared: rawLimits != null }, extraChecks, requirements, sources, checked, unknown }
 }
 
 function loadSavedCiProfile(repoRoot: string): SavedCiProfile | null uses files fails CloudCiFailed {
   const root = resolveRepoRoot(repoRoot)
   const filePath = projectConfig.projectLocalPath(root, "cloud-ci.json")
-  if (!exists(filePath)) return null
+  if (!folders.exists(filePath)) return null
   const rawText = readBytes(filePath)
   const parsed = json.parse(rawText) catch {
     fail CloudCiFailed { message: `Invalid JSON in ${filePath}: ${jsonfault.message(rawText) ?? ""}. Fix ${CLOUD_CI_PROFILE_REL} or regenerate it in /cloud.` }
   }
-  return { profile: validateCloudCiProfile(parsed, filePath), digest: hash.sha256Hex(rawText), path: filePath }
+  return { profile: validateCloudCiProfile(parsed, filePath), digest: hash.sha256Hex(rawText) }
 }
 
 function detectChangedSources(root: string, saved: CloudCiProfile): string[] uses files {
   let changed: string[] = []
   const tracked = Object.keys(saved.sources)
   for (const relPath of tracked) {
-    const text = readOptionalText(under(root, relPath))
+    const text = quietly.read(under(root, relPath))
     if (text == null || hash.sha256Hex(text) != saved.sources[relPath]) changed.push(relPath)
   }
   if (saved.checked.length > 0) {
@@ -1093,7 +1052,7 @@ function detectChangedSources(root: string, saved: CloudCiProfile): string[] use
     if (devcontainer != null && !tracked.includes(devcontainer)) changed.push(devcontainer)
     const dockerfile = findDockerfile(root)
     if (dockerfile != null && !tracked.includes(dockerfile) && devcontainer == null) changed.push(dockerfile)
-    if (saved.command == null && !tracked.includes("package.json") && exists(under(root, "package.json"))) changed.push("package.json")
+    if (saved.command == null && !tracked.includes("package.json") && folders.exists(under(root, "package.json"))) changed.push("package.json")
   }
   return [...new Set(changed)].sorted()
 }
@@ -1133,7 +1092,7 @@ function shardText(profile: CloudCiProfile): string {
 function formatSummary(profile: CloudCiProfile, status: "loaded" | "generated" | "stale", changedSources: string[]): string {
   const command = profile.command
   if (command == null) return `No CI command found (checked ${checkedLabel(profile)}); edit ${CLOUD_CI_PROFILE_REL} to set one.`
-  const cmd = utf8.count(command) > 90 ? `${utf8.slice(command, 0, 89)}\u{2026}` : command
+  const cmd = utf8.clip(command, 90)
   const sourceList = Object.keys(profile.sources)
   const fromText = sourceList.length > 0 ? ` from ${sourceList.join(", ")}` : ""
   const staleText = status == "stale" && changedSources.length > 0 ? `${itemGap.GAP}updated: ${changedSources.join(", ")}` : ""
@@ -1163,21 +1122,19 @@ function finishedSkill(path: string, status: "loaded" | "generated" | "stale", p
 function prepareProjectCiSkill(cwd: string, regenerate: bool = false, save: bool = false): ProjectCiSkillResult uses files, shell, clock, random fails CloudCiFailed | durablePublish.DurablePublishError {
   const root = resolveRepoRoot(cwd)
   const filePath = projectConfig.projectLocalPath(root, "cloud-ci.json")
-  const hadExistingFile = exists(filePath)
+  const hadExistingFile = folders.exists(filePath)
   const existing = regenerate ? null : loadSavedCiProfile(root)
   const changedSources = existing != null ? detectChangedSources(root, existing.profile) : []
   if (existing != null && changedSources.length == 0) return finishedSkill(filePath, "loaded", existing.profile, existing.digest, null, changedSources, save)
-  const profile = deriveCloudCiProfile(root)
+  const profile = deriveCloudCiProfile(root).profile
   const rawText = serializeProfile(profile)
   return finishedSkill(filePath, existing != null || hadExistingFile ? "stale" : "generated", profile, hash.sha256Hex(rawText), rawText, changedSources, save)
 }
 
-function shSingleQuote(value: string): string { return `'${value.split("'").join("'\\''")}'` }
-
 function formatEnvExport(key: string, value: string): string fails CloudCiFailed {
   if (!regex.test(ENV_NAME, key)) fail CloudCiFailed { message: `Invalid environment variable name "${key}" in ${CLOUD_CI_PROFILE_REL}.` }
   if (regex.test(SHARD_REFERENCE, value)) return `export ${key}="${regex.replace(DOUBLE_QUOTED_SPECIAL, value, "\\$&")}"`
-  return `export ${key}=${shSingleQuote(value)}`
+  return `export ${key}=${shellQuoting.posixSingleQuote(value)}`
 }
 
 function parseTargetVendor(target: string): string fails CloudCiFailed {
@@ -1225,7 +1182,8 @@ function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant): Compo
   if (vendor == "modal" && capUsd != null) args.push("--cap-usd", `${capUsd}`)
   if (vendor == "vast" && maxNetworkUsd != null) args.push("--max-network-usd", `${maxNetworkUsd}`)
   args.push("--shards", `${shards}`, "--parallel", `${parallel}`, "--max-seconds", `${maxSeconds}`)
-  const runtime: CloudCiRuntimeSpec | null = computeRuntime.forcedRuntimeForVendor(vendor) != null ? null : profile.runtime
+  const selectedImage = profile.runtime?.kind == "image" && !grant.target.startsWith("modal:")
+  const runtime: CloudCiRuntimeSpec | null = selectedImage || computeRuntime.forcedRuntimeForVendor(vendor) == null ? profile.runtime : null
   if (runtime != null && runtime.kind == "image") {
     if (!regex.test(IMAGE_NAME_RE, runtime.image)) fail CloudCiFailed { message: `Invalid container image "${runtime.image}" in ${CLOUD_CI_PROFILE_REL}.` }
     args.push("--image", runtime.image)
@@ -1257,7 +1215,7 @@ function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant): Compo
   untranslated("command", command)
   if (setupLines.length > 0) args.push("--setup", [...staticEnvLines, ...setupLines].join("\n"))
   args.push("--", "sh", "-ec", [...allEnvLines, command].join("\n"))
-  return { args, shards, parallel, maxSeconds }
+  return { args, shards, maxSeconds }
 }
 
 function extractFailingTestName(line: string): string | null {
@@ -1268,7 +1226,7 @@ function extractFailingTestName(line: string): string | null {
       continue
     }
     const name = found.trim()
-    if (name != "") return utf8.count(name) > 100 ? `${utf8.slice(name, 0, 99)}\u{2026}` : name
+    if (name != "") return utf8.clip(name, 100)
   }
   return null
 }
@@ -1285,7 +1243,6 @@ function formatUsd(usd: float): string {
   return `$${usd.toFixed(2)}`
 }
 
-function clipLine(line: string, maxChars: int): string { return utf8.count(line) <= maxChars ? line : `${utf8.slice(line, 0, maxChars - 1)}\u{2026}` }
 
 function cleanLines(text: string): string[] {
   let out: string[] = []
@@ -1298,7 +1255,7 @@ function cleanLines(text: string): string[] {
 
 function tailed(buffer: string[], text: string): string[] {
   let out = buffer
-  for (const line of cleanLines(text)) out.push(clipLine(line, 160))
+  for (const line of cleanLines(text)) out.push(utf8.clip(line, 160))
   return out.length > MAX_SHARD_BUFFER_LINES ? out.slice(out.length - MAX_SHARD_BUFFER_LINES) : out
 }
 
@@ -1331,10 +1288,10 @@ function summarizeCloudCiRun(rows: json.Value[], logPath: string): string {
   let setupCode: int | null = null
   let setupWallMs = 0
   for (const row of rows) {
-    const runner = stringAt(row, "runner")
+    const runner = wirecore.textOrNull(row, "runner")
     if (runner != null && runnerId == null) runnerId = runner
-    const type = stringAt(row, "type")
-    const text = stringAt(row, "text")
+    const type = wirecore.textOrNull(row, "type")
+    const text = wirecore.textOrNull(row, "text")
     const shard = wholeIn(wirecore.at(row, "shard"), -LARGEST, LARGEST)
     if (type == "lease") {
       const price = numberOf(wirecore.at(row, "pricePerHour"))
@@ -1349,7 +1306,7 @@ function summarizeCloudCiRun(rows: json.Value[], logPath: string): string {
     } else if (type == "setup") {
       if (text != null) setupTail = tailed(setupTail, text)
     } else if (type == "setup-verdict") {
-      setupCode = isNumber(wirecore.at(row, "code")) ? wholeOf(wirecore.at(row, "code")) : 1
+      setupCode = jsonvalue.isNumber(wirecore.at(row, "code")) ? wholeOf(wirecore.at(row, "code")) : 1
       setupWallMs = wholeOf(wirecore.at(row, "wallMs")) ?? 0
     } else if (type == "log") {
       if (shard != null && text != null) {
@@ -1361,17 +1318,17 @@ function summarizeCloudCiRun(rows: json.Value[], logPath: string): string {
     } else if (type == "verdict") {
       if (shard != null) {
         let acc = shards.get(shard) ?? freshShard()
-        acc.code = isNumber(wirecore.at(row, "code")) ? wholeOf(wirecore.at(row, "code")) : 1
+        acc.code = jsonvalue.isNumber(wirecore.at(row, "code")) ? wholeOf(wirecore.at(row, "code")) : 1
         acc.wallMs = wholeOf(wirecore.at(row, "wallMs")) ?? 0
         shards.set(shard, acc)
       }
     } else if (type == "detached") {
       finishedReason = "detached"
-      const words = stringAt(row, "words")
-      if (words != null) detachedWords = clipLine(regex.replace(SPACES, strings.stripTerminalControls(words), " ").trim(), 400)
+      const words = wirecore.textOrNull(row, "words")
+      if (words != null) detachedWords = utf8.clip(regex.replace(SPACES, strings.stripTerminalControls(words), " ").trim(), 400)
     } else if (type == "finished") {
       hasFinished = true
-      finishedReason = stringAt(row, "reason") ?? finishedReason
+      finishedReason = wirecore.textOrNull(row, "reason") ?? finishedReason
       elapsedMs = wholeOf(wirecore.at(row, "elapsedMs")) ?? elapsedMs
       estimatedComputeUsd = numberOf(wirecore.at(row, "estimatedComputeUsd")) ?? estimatedComputeUsd
     }
@@ -1434,16 +1391,16 @@ function summarizeCloudCiRun(rows: json.Value[], logPath: string): string {
 
 function resultJson(result: ProjectCiSkillResult): json.Value {
   let out: Map<string, json.Value> = new Map()
-  out.set("status", jsonText(result.status))
+  out.set("status", jsonvalue.text(result.status))
   out.set("needsApproval", { kind: "bool", bool: result.needsApproval })
-  out.set("path", jsonText(result.path))
-  out.set("digest", jsonText(result.digest))
-  out.set("summary", jsonText(result.summary))
+  out.set("path", jsonvalue.text(result.path))
+  out.set("digest", jsonvalue.text(result.digest))
+  out.set("summary", jsonvalue.text(result.summary))
   out.set("hasCommand", { kind: "bool", bool: result.hasCommand })
   out.set("sourcesRead", jsonTexts(result.sourcesRead))
   out.set("changedSources", jsonTexts(result.changedSources))
-  out.set("skillText", jsonText(result.skillText))
-  out.set("skillTokens", jsonInt(result.skillTokens))
+  out.set("skillText", jsonvalue.text(result.skillText))
+  out.set("skillTokens", jsonvalue.number(result.skillTokens))
   out.set("profile", profileJson(result.profile))
   return { kind: "map", map: out }
 }

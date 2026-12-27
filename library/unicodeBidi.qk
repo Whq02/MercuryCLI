@@ -624,17 +624,8 @@ function mapped(table: string): Map<int, int> {
   let code = 0
   for (const entry of table.split(",")) {
     const cut = entry.indexOf(">")
-    code += base36(entry.slice(0, cut))
-    out.set(code, base36(entry.slice(cut + 1, entry.length)))
+    code += numerals.fromBase36(entry.slice(0, cut))
+    out.set(code, numerals.fromBase36(entry.slice(cut + 1, entry.length)))
   }
   return out
-}
-
-function base36(text: string): int {
-  let n = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    n = n * 36 + (c <= 57 ? c - 48 : c - 87)
-  }
-  return n
 }

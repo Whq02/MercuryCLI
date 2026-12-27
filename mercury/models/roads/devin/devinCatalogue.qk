@@ -169,5 +169,5 @@ function devinOutputMaxFor(model: string): int | null {
 }
 
 function devinTakesImages(model: string): bool {
-  return devinListedModel(getCachedDevinCatalogue(), model)?.images == true
+  return devinListedModel(getCachedDevinCatalogue(), model)?.images ?? true
 }

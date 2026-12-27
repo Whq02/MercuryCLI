@@ -34,17 +34,14 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   const made = worktree.createWorktreeForSession(processState.getSessionId(), named ?? plans.getPlanSlug(), null, options) catch (e: worktree.WorktreeError) {
     fail tools.Refused { why: e.message }
   }
-  files.chdir(made.worktreePath)
-  filesCwd.keep(made.worktreePath)
-  filesCwd.settle("")
-  settings.resetSettingsCache()
-  instructionFiles.clearInstructionFileCaches()
-  const message = gitResult.worktreeEntered(made.worktreePath, made.worktreeBranch ?? "", made.prepareFailure ?? "")
+  chatPlace.stands(made.worktreePath)
+  const message = gitResult.worktreeEntered(made.worktreePath, made.worktreeBranch ?? "", made.takenUp, made.prepareFailure ?? "")
   let out: Map<string, json.Value> = { worktreePath: made.worktreePath }
+  const leftOut = gitResult.newWorktreeLeavesOut(made)
   const branch = made.worktreeBranch
   if (branch != null) {
     out.set("worktreeBranch", branch)
   }
   out.set("message", message.today)
-  return { ...dialog.result(use.id, message.today, false, resultText.changed(message.today, message.text)), toolUseResult: out }
+  return { ...dialog.result(use.id, message.today, false, resultText.changed(message.today, leftOut == "" ? message.text : `${message.text} ${leftOut}`)), toolUseResult: out }
 }

@@ -1,0 +1,63 @@
+const OTHER_NAMES: Map<string, string> = new Map([
+  ["ctrl", "Control"], ["cmd", "Meta"], ["command", "Meta"], ["option", "Alt"], ["esc", "Escape"], ["return", "Enter"], ["del", "Delete"], ["ins", "Insert"],
+  ["up", "ArrowUp"], ["down", "ArrowDown"], ["left", "ArrowLeft"], ["right", "ArrowRight"], ["pgup", "PageUp"], ["pgdn", "PageDown"], ["spacebar", "Space"]
+])
+
+const HELD = ["Control", "Alt", "Meta", "Shift"]
+
+const CLIPBOARD = ["c", "x", "v"]
+
+const TEXT_KEYS = ["a", "z", ...CLIPBOARD]
+
+const EDITS: Map<string, string> = new Map([
+  ["Meta+a", "selectAll"], ["Meta+c", "copy"], ["Meta+x", "cut"], ["Meta+v", "paste"], ["Meta+z", "undo"], ["Meta+Shift+Z", "redo"],
+  ["Meta+ArrowLeft", "moveToLeftEndOfLine"], ["Meta+ArrowRight", "moveToRightEndOfLine"], ["Meta+ArrowUp", "moveToBeginningOfDocument"], ["Meta+ArrowDown", "moveToEndOfDocument"],
+  ["Alt+ArrowLeft", "moveWordLeft"], ["Alt+ArrowRight", "moveWordRight"], ["Meta+Backspace", "deleteToBeginningOfLine"], ["Alt+Backspace", "deleteWordBackward"]
+])
+
+type Press = { modifiers: string[], key: string, shown: string }
+
+function named(text: string): string {
+  if (cdpInput.known(text)) {
+    return text
+  }
+  const small = text.toLowerCase()
+  return OTHER_NAMES.get(small) ?? cdpInput.spelled(small)
+}
+
+function pressOf(input: opsSchema.Input): Press | null {
+  const given = input.key ?? ""
+  let parts = cdpInput.known(given) ? [given] : given.split("+")
+  if (given.length > 1 && given.endsWith("++")) {
+    parts = given.slice(0, given.length - 2).split("+").concat(["+"])
+  }
+  const key = named(parts[parts.length - 1])
+  const held = parts.slice(0, parts.length - 1).map(part => named(part.trim())).concat(input.modifiers ?? [])
+  if (key == "" || held.some(each => !HELD.includes(each))) {
+    return null
+  }
+  const modifiers = HELD.filter(each => held.includes(each))
+  const letter = key.length == 1 && modifiers.includes("Shift") ? cdpInput.shifted(key) : key.length == 1 && modifiers.length > 0 ? key.toLowerCase() : key
+  return { modifiers, key: letter, shown: modifiers.concat([key]).join("+") }
+}
+
+function otherSystems(press: Press): bool uses files {
+  return files.system() == "macos" && press.modifiers.length == 1 && press.modifiers[0] == "Control" && TEXT_KEYS.includes(press.key)
+}
+
+function onMac(press: Press): Press {
+  return { modifiers: ["Meta"], key: press.key, shown: `Meta+${press.key.toUpperCase()}` }
+}
+
+function writes(press: Press): bool {
+  return (press.key.length == 1 || press.key == "Space") && !press.modifiers.some(each => each != "Shift")
+}
+
+function clipboard(press: Press): bool {
+  return CLIPBOARD.includes(press.key.toLowerCase()) && (press.modifiers.includes("Control") || press.modifiers.includes("Meta"))
+}
+
+function edits(press: Press): string[] uses files {
+  const command = files.system() == "macos" ? EDITS.get(press.modifiers.concat([press.key]).join("+")) : null
+  return command == null ? [] : [command]
+}

@@ -8,11 +8,7 @@ const DARWIN_BUNDLE_CLIS: Map<string, string> = {
 }
 const WIN32_EDITOR_CANDIDATES = ["code.cmd", "code", "code.exe", "code-insiders.cmd", "cursor.cmd", "codium.cmd", "windsurf.cmd"]
 
-type EditorCandidates = { candidates: string[], execShell: bool }
-
-type BrowserFamily = { darwin: string[], win32: string[], linuxBinaries: string[] }
-
-type BrowserCandidates = { kind: "paths", candidates: string[] } | { kind: "binaries", binaries: string[] }
+type EditorCandidates = { candidates: string[] }
 
 type OllamaPlaces = { apps: string[], bins: string[] }
 
@@ -35,7 +31,7 @@ function envOf(name: string): string uses shell {
 function editorCliCandidates(): EditorCandidates uses files {
   const platform = files.system()
   if (platform == "windows") {
-    return { candidates: WIN32_EDITOR_CANDIDATES.slice(), execShell: true }
+    return { candidates: WIN32_EDITOR_CANDIDATES.slice() }
   }
   let candidates: string[] = []
   for (const cli of EDITOR_CLIS) {
@@ -44,17 +40,7 @@ function editorCliCandidates(): EditorCandidates uses files {
       candidates.push(DARWIN_BUNDLE_CLIS[cli])
     }
   }
-  return { candidates, execShell: false }
-}
-
-function browserDiscoveryCandidates(family: BrowserFamily, platform: string): BrowserCandidates {
-  if (platform == "macos") {
-    return { kind: "paths", candidates: family.darwin }
-  }
-  if (platform == "windows") {
-    return { kind: "paths", candidates: family.win32 }
-  }
-  return { kind: "binaries", binaries: family.linuxBinaries }
+  return { candidates }
 }
 
 function ollamaFixedPlaces(home: string, platform: string): OllamaPlaces {

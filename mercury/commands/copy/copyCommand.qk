@@ -1,6 +1,6 @@
 const LOOK_BACK_CAP = 20
 
-function collectReplies(history: dialog.Turn[]): string[] {
+function collectReplies(history: dialog.Turn[], whole: bool): string[] {
   let replies: string[] = []
   let open: string[] = []
   for (let i = history.length - 1; i >= 0 && replies.length < LOOK_BACK_CAP; i -= 1) {
@@ -26,7 +26,7 @@ function collectReplies(history: dialog.Turn[]): string[] {
     }
     open = [...texts, ...open]
   }
-  if (open.length > 0 && replies.length < LOOK_BACK_CAP) {
+  if (whole && open.length > 0 && replies.length < LOOK_BACK_CAP) {
     replies.push(open.join("\n\n"))
   }
   return replies
@@ -63,18 +63,10 @@ function lastFencedCodeBlock(replies: string[]): string | null {
   return null
 }
 
-function characters(text: string): int {
-  let count = 0
-  for (const _ of text) {
-    count += 1
-  }
-  return count
-}
-
 function copied(text: string, system: string): string uses files, shell, screen, clock {
   const receipt = osc.setClipboardWithReceipt(text, system)
   screen.write(receipt.sequence)
-  const n = characters(text)
+  const n = strings.characters(text)
   if (receipt.settled.length > 0) {
     return `copied${itemGap.GAP}${n} characters`
   }
@@ -85,7 +77,7 @@ function copied(text: string, system: string): string uses files, shell, screen,
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
-  const replies = collectReplies(transcriptReader.history(chatting.kept.record))
+  const replies = collectReplies(useChatSession.lately(chatting.kept.record, turns => collectReplies(turns, false).length == LOOK_BACK_CAP), true)
   const trimmed = args.trim()
   let text = ""
   if (trimmed == "code") {

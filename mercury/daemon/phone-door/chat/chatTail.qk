@@ -6,6 +6,18 @@ type LivePartial = { offset: int, row: json.Value }
 
 type Partials = { partials: LivePartial[], told: Told | null }
 
+type Wait = { words: string, until: string | null }
+
+function waitOf(tail: seatProjections.SessionTailV1 | null): Wait | null {
+  const wait = streamIdleBudget.decodeRequestWait(tail?.wait ?? null)
+  const ahead = wait == null ? null : streamIdleBudget.requestWaitAhead(wait)
+  if (ahead == null) {
+    return null
+  }
+  const until = ahead.untilMs
+  return { words: strings.capitalize(ahead.words.replaceAll(" \u{2014} ", ", ")), until: until == null ? null : dates.format(until) }
+}
+
 function liveTextOf(tail: seatProjections.SessionTailV1 | null): LiveText | null {
   if (tail == null) {
     return null
@@ -16,7 +28,7 @@ function liveTextOf(tail: seatProjections.SessionTailV1 | null): LiveText | null
   if (text == null || message == null || block == null) {
     return null
   }
-  return { message, block, text: text.slice(tail.textBlockAt ?? 0), at: dates.format(tail.atMs) ?? "", phase: tail.phase ?? null }
+  return { message, block, text: sentinel.beforeMissionMetSentinel(text.slice(tail.textBlockAt ?? 0)), at: dates.format(tail.atMs) ?? "", phase: tail.phase ?? null }
 }
 
 function stamp(session: string, live: LiveText): Map<string, json.Value> {

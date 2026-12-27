@@ -3,7 +3,7 @@ function frontText(frontmatter: Map<string, json.Value>, key: string): string | 
 }
 
 function buildSkill(ext: activeExtensions.ActiveExtension, name: string, body: string, frontmatter: Map<string, json.Value>, skill: bool, skillDir: string): loadSkillsDir.Skill uses files, shell {
-  const owner = extensionManifest.textOf(ext.manifest, "name")
+  const owner = wirecore.text(ext.manifest, "name")
   const declared = frontText(frontmatter, "description")
   const description = declared ?? markdownConfigLoader.extractDescriptionFromMarkdown(body, skill ? `A skill from the ${owner} extension` : `A command from the ${owner} extension`)
   let allowedRaw = frontmatter.get("allowed-tools")

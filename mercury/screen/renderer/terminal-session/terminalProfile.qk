@@ -28,10 +28,6 @@ function nodePlatform(system: string): string {
   return system == "windows" ? "win32" : system == "macos" ? "darwin" : system
 }
 
-function set(name: string): bool uses shell {
-  return (shell.env(name) ?? "") != ""
-}
-
 function resolveTerminalProfile(): TerminalProfileResolution uses files, shell, screen {
   const system = files.system()
   const platform = nodePlatform(system)
@@ -45,12 +41,12 @@ function resolveTerminalProfile(): TerminalProfileResolution uses files, shell, 
   const conptyEra = windows && isConptyEraBuild(release)
   const program = shell.env("TERM_PROGRAM")
   const msystem = shell.env("MSYSTEM") ?? ""
-  const fingerprints = `WT_SESSION=${set("WT_SESSION") ? "set" : "unset"} TERM_PROGRAM=${program ?? "(unset)"}${msystem != "" ? ` MSYSTEM=${msystem}` : ""}`
+  const fingerprints = `WT_SESSION=${environmentEnv.given("WT_SESSION") ? "set" : "unset"} TERM_PROGRAM=${program ?? "(unset)"}${msystem != "" ? ` MSYSTEM=${msystem}` : ""}`
   if (windows) {
     const modern = hostTerminal.isModernWindowsTerminalHost()
-    checks.push({ id: "win32-conpty-host", label: "ConPTY-era console", requirement: "required", ok: conptyEra || modern || set("ConEmuANSI") || (term ?? "") != "", evidence: `os=${release != "" ? release : "(unknown)"}${itemGap.GAP}${fingerprints}`, remediation: "Run Mercury on Windows 10 1809+ \u{2014} every console there is ConPTY-era." })
+    checks.push({ id: "win32-conpty-host", label: "ConPTY-era console", requirement: "required", ok: conptyEra || modern || environmentEnv.given("ConEmuANSI") || (term ?? "") != "", evidence: `os=${release != "" ? release : "(unknown)"}${itemGap.GAP}${fingerprints}`, remediation: "Run Mercury on Windows 10 1809+ \u{2014} every console there is ConPTY-era." })
     const sync = capabilities.syncOutputCapabilityNow()
-    const fingerprinted = set("WT_SESSION") || program == "vscode"
+    const fingerprinted = environmentEnv.given("WT_SESSION") || program == "vscode"
     const minttyLike = program == "mintty" || msystem != ""
     const firstClass = fingerprinted || (sync && !minttyLike)
     checks.push({
@@ -96,7 +92,7 @@ function plainConsole(): bool uses files, shell {
   }
   const program = shell.env("TERM_PROGRAM")
   const minttyLike = program == "mintty" || (shell.env("MSYSTEM") ?? "") != ""
-  return !(set("WT_SESSION") || program == "vscode" || (capabilities.syncOutputCapabilityNow() && !minttyLike))
+  return !(environmentEnv.given("WT_SESSION") || program == "vscode" || (capabilities.syncOutputCapabilityNow() && !minttyLike))
 }
 
 function fitTerminal() uses files, shell {

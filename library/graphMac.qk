@@ -129,15 +129,32 @@ door function read(results: int, tensor: int, ptr: int): bool uses shell {
   return true
 }
 
-door function run(g: int, queue: int, input: int, targets: int, ptr: int, dimensions: int[]): int uses shell {
+door function view(buffer: int, offset: int, dimensions: int[], kind: int): int uses shell {
+  const descriptors = cls("MPSNDArrayDescriptor")
+  const arrays = cls("MPSNDArray")
+  if (descriptors == 0 || arrays == 0 || (msg(descriptors, "respondsToSelector:", [sel("descriptorWithDataType:shape:")]) & 255) == 0 || (msg(arrays, "instancesRespondToSelector:", [sel("initWithBuffer:offset:descriptor:")]) & 255) == 0) { return 0 }
+  const descriptor = msg(descriptors, "descriptorWithDataType:shape:", [kind, shape(dimensions)])
+  const wrapped = msg(msg(arrays, "alloc", []), "initWithBuffer:offset:descriptor:", [buffer, offset, descriptor])
+  if (wrapped == 0) { return 0 }
+  const data = msg(msg(cls("MPSGraphTensorData"), "alloc", []), "initWithMPSNDArray:", [wrapped])
+  release(wrapped)
+  return data
+}
+
+door function fedWith(more: int, input: int, data: int): int uses shell {
+  const all = msg(cls("NSMutableDictionary"), "dictionaryWithDictionary:", [more])
+  command(all, "setObject:forKey:", [data, input])
+  return all
+}
+
+door function run(g: int, queue: int, input: int, targets: int, ptr: int, dimensions: int[], more: int): int uses shell {
   let size = 4
   for (const n of dimensions) { size *= n }
   const device = msg(cls("MPSGraphDevice"), "deviceWithMTLDevice:", [msg(queue, "device", [])])
   const instance = msg(cls("MPSGraphTensorData"), "alloc", [])
   const data = msg(instance, "initWithDevice:data:shape:dataType:", [device, bytes(ptr, size), shape(dimensions), TYPE])
   if (data == 0) { return 0 }
-  const feeds = msg(cls("NSDictionary"), "dictionaryWithObject:forKey:", [data, input])
-  const results = msg(g, "runWithMTLCommandQueue:feeds:targetTensors:targetOperations:", [queue, feeds, targets, 0])
+  const results = msg(g, "runWithMTLCommandQueue:feeds:targetTensors:targetOperations:", [queue, fedWith(more, input, data), targets, 0])
   release(data)
   return results
 }

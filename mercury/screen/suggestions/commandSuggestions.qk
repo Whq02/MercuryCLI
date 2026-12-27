@@ -1,4 +1,4 @@
-type CommandSuggestionItem = { id: string, commandInput: string, displayText: string, description: string, name: string, command: commands.Command, value: string }
+type CommandSuggestionItem = { displayText: string, description: string, name: string, command: commands.Command, value: string }
 
 type Ranked = { command: commands.Command, tier: int, tieBreak: int, score: float, order: int }
 
@@ -38,7 +38,7 @@ function suggestionIdentifier(command: commands.Command): string {
   return `${name}-${command.type}`
 }
 
-function toSuggestionItem(command: commands.Command, typedQuery: string, commandInput: string): CommandSuggestionItem {
+function toSuggestionItem(command: commands.Command, typedQuery: string): CommandSuggestionItem {
   const name = commands.getCommandName(command)
   let aliasSuffix = ""
   if (typedQuery != "") {
@@ -49,7 +49,7 @@ function toSuggestionItem(command: commands.Command, typedQuery: string, command
   }
   const argNames = command.argNames ?? []
   const description = commands.formatDescriptionWithSource(command) + (command.type == "prompt" && argNames.length > 0 ? ` (arguments: ${argNames.join(", ")})` : "")
-  return { id: suggestionIdentifier(command), commandInput, displayText: `/${name}${aliasSuffix}`, description, name, command, value: "" }
+  return { displayText: `/${name}${aliasSuffix}`, description, name, command, value: "" }
 }
 
 function ratio(a: int, b: int): float {
@@ -250,7 +250,7 @@ function generateCommandSuggestions(input: string, list: commands.Command[], rec
   const query = input.slice(1).toLowerCase().trim()
   const visible = list.filter(command => !command.isHidden)
   if (query == "") {
-    return emptyQueryOrder(visible, recent).map(command => toSuggestionItem(command, "", input))
+    return emptyQueryOrder(visible, recent).map(command => toSuggestionItem(command, ""))
   }
   let ranked: Ranked[] = []
   for (let i = 0; i < visible.length; i += 1) {
@@ -269,7 +269,7 @@ function generateCommandSuggestions(input: string, list: commands.Command[], rec
       found = [hiddenExact, ...found]
     }
   }
-  return found.map(command => toSuggestionItem(command, query, input))
+  return found.map(command => toSuggestionItem(command, query))
 }
 
 function isNameAnchoredSuggestion(input: string, suggestion: CommandSuggestionItem): bool {
@@ -318,13 +318,9 @@ function findSlashCommandPositions(text: string): Position[] {
   return positions
 }
 
-type MidInputSlashCommand = { token: string, startPos: int, partialCommand: string }
+type MidInputSlashCommand = { startPos: int, partialCommand: string }
 
 type BestMatch = { suffix: string, fullCommand: string }
-
-function blankByte(c: int): bool {
-  return c == 32 || (c >= 9 && c <= 13)
-}
 
 function findMidInputSlashCommand(input: string, cursorOffset: int): MidInputSlashCommand | null {
   let start = cursorOffset
@@ -335,19 +331,19 @@ function findMidInputSlashCommand(input: string, cursorOffset: int): MidInputSla
     }
     start -= 1
   }
-  if (start < 2 || input.charCodeAt(start - 1) != 47 || !blankByte(input.charCodeAt(start - 2))) {
+  if (start < 2 || input.charCodeAt(start - 1) != 47 || !asciiKinds.blank(input.charCodeAt(start - 2))) {
     return null
   }
   const slashPos = start - 1
   let end = cursorOffset
-  while (end < input.length && !blankByte(input.charCodeAt(end))) {
+  while (end < input.length && !asciiKinds.blank(input.charCodeAt(end))) {
     end += 1
   }
   const token = input.slice(slashPos, end)
   if (cursorOffset > slashPos + token.length) {
     return null
   }
-  return { token, startPos: slashPos, partialCommand: input.slice(start, cursorOffset) }
+  return { startPos: slashPos, partialCommand: input.slice(start, cursorOffset) }
 }
 
 function getBestCommandMatch(partialCommand: string, list: commands.Command[]): BestMatch | null {

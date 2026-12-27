@@ -3,9 +3,9 @@ failure NotYet { asked: string }
 type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "draining", detail: string, more?: Map<string, json.Value> }
 
 const BASE_ADVERTISED = [
-  "pause", "resume", "interrupt", "attach", "detach", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "sessionFacts", "setTitle",
+  "pause", "resume", "interrupt", "attach", "detach", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "takeBackGrant", "sessionFacts", "setTitle",
   "focus", "blur", "park", "windowLeaves", "setEffort", "setKit", "setSchedule", "stopAgent", "resumeAgent", "compactAgent", "setAgentModel", "setAgentEffort", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
-  "sendNow", "postBoard"
+  "sendNow", "postBoard", "sideQuestion"
 ]
 
 function sessionControlActions(): string[] {
@@ -63,14 +63,14 @@ function withoutHeldLines(result: ControlResult, sessionId: string): ControlResu
 
 function parked(action: string, sessionId: string, by: string, reason: string, rec: concourseRecord.ConcourseWorkerRecordV1): ControlResult uses files, shell, screen, network, clock, random, secrets {
   if (!park.parkingThisRunner(rec) && rec.pid != null && !concourseRecord.isNewbornRecord(rec) && !concourseRecord.turnInFlightOf(rec) && workerIdentity.workerPidAlive(rec) && rec.attachedAt == null) {
-    const retired = park.retireConcourseSession(sessionId, by, reason == concourseRecord.ARCHIVE_REASON ? reason : null, false)
+    const retired = park.retireConcourseSession(sessionId, by, reason == concourseRecord.ARCHIVE_REASON ? reason : null, "person")
     if (retired.outcome == "parked") {
       return { outcome: "applied", detail: `parked ${retired.runnerId}` }
     }
     if (!retired.fenced) {
       return { outcome: "refused", detail: `${retired.runnerId == "" ? rec.runnerId : retired.runnerId}: ${retired.reason}` }
     }
-    if (park.retirementFenced(rec.runnerId) || concourseStore.readSessionWorkers().get(rec.runnerId)?.parkIntent != null) {
+    if (runnerQuiescence.fenced(rec.runnerId) || concourseStore.readSessionWorkers().get(rec.runnerId)?.parkIntent != null) {
       return { outcome: "draining", detail: `${rec.runnerId} is still leaving the session` }
     }
     return concourseStore.readSessionWorkers().get(rec.runnerId)?.parkedAt != null ? { outcome: "applied", detail: `parked ${rec.runnerId}` } : { outcome: "refused", detail: `${rec.runnerId} did not park` }
@@ -134,6 +134,15 @@ function keepTitle(rec: concourseRecord.ConcourseWorkerRecordV1, title: string) 
   sessionListings.saveCustomTitle(record, title, clock.now())
 }
 
+const ITS_WINDOW_NAMES_MS = 10000
+
+function itsWindowNames(sessionId: string) uses clock {
+  const until = clock.awake() + ITS_WINDOW_NAMES_MS
+  while (windowEnvironments.toldFor(sessionId) == null && clock.awake() < until) {
+    clock.sleep(50)
+  }
+}
+
 function resumed(action: string, sessionId: string, by: string, rec: concourseRecord.ConcourseWorkerRecordV1): ControlResult uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
   const out = settle.resumeConcourseWorker(rec.runnerId)
   if (out.outcome == "refused") {
@@ -158,24 +167,27 @@ function resumed(action: string, sessionId: string, by: string, rec: concourseRe
 
 function concourseControl(action: string, sessionId: string, by: string, raw: Map<string, json.Value>): ControlResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
   if (action == sessionVerbs.daemonAction("windowLeaves")) {
-    owner.windowLeaves(by, protocol.text(raw, "showing"), protocol.flag(raw, "quit"))
+    owner.windowLeavesLater(by, jsonvalue.textAt(raw, "showing"), jsonvalue.isTrue(raw.get("quit")), jsonvalue.isTrue(raw.get("moves")))
     return { outcome: "applied", detail: "" }
   }
+  if (action == sessionVerbs.daemonAction("environmentFollows")) {
+    return { outcome: windowEnvironments.follows(sessionId) ? "applied" : "noop", detail: "" }
+  }
   if (action == sessionVerbs.daemonAction("answerCloudSeatAsk")) {
-    const requestId = protocol.text(raw, "requestId")
+    const requestId = jsonvalue.textAt(raw, "requestId")
     if (requestId == "") {
       return { outcome: "refused", detail: `${action} requires requestId` }
     }
-    const out = permissionAsks.answerCloudSeatAsk(requestId, protocol.flag(raw, "allow"), by, sessionId == "" ? null : sessionId)
+    const out = permissionAsks.answerCloudSeatAsk(requestId, jsonvalue.isTrue(raw.get("allow")), by, sessionId == "" ? null : sessionId)
     return { outcome: out.outcome, detail: out.detail ?? "" }
   }
   if (action == sessionVerbs.daemonAction("answerAsk")) {
-    const requestId = protocol.text(raw, "requestId")
+    const requestId = jsonvalue.textAt(raw, "requestId")
     if (requestId == "") {
       return { outcome: "refused", detail: `${action} requires requestId` }
     }
     const answer = raw.get("answer")
-    const out = permissionAsks.answerPermissionAsk(requestId, sessionId, protocol.flag(raw, "allow"), by, answer, folder => {
+    const out = permissionAsks.answerPermissionAsk(requestId, sessionId, jsonvalue.isTrue(raw.get("allow")), by, answer, folder => {
       const waiting = concourseDispatch.heldGitLaunchesFor(folder)
       replayLater(folder, false)
       return waiting
@@ -197,11 +209,11 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     return { outcome: "refused", detail: "unknown-session: no live worker record owns this session" }
   }
   if (action == sessionVerbs.daemonAction("windowEnvironment")) {
-    const env = windowEnvironments.parsed(raw.get("environment"))
-    if (env == null) {
+    const told = windowEnvironments.heldIn(raw)
+    if (told == null) {
       return { outcome: "refused", detail: "window-environment requires { environment: { name: value } }" }
     }
-    windowEnvironments.keep(sessionId, by, env)
+    windowEnvironments.keep(sessionId, told)
     lastGoodSettings.heard(sessionId, raw)
     sweep.windowTold(sessionId)
     windowEnvironments.handOn(rec.runnerId, sessionId)
@@ -210,17 +222,16 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   windowEnvironments.heard(sessionId, raw)
   sweep.windowTold(sessionId)
   if (action == sessionVerbs.daemonAction("typing")) {
-    admitWarm.typed(rec.runnerId)
     runnerConnection.notify(rec.runnerId, sessionVerbs.runnerName("typing"), { kind: "map", map: { session_id: jsonvalue.text(sessionId) } })
     return { outcome: "applied", detail: "" }
   }
   if (action == sessionVerbs.daemonAction("park")) {
-    const reason = protocol.text(raw, "reason")
+    const reason = jsonvalue.textAt(raw, "reason")
     const result = parked(action, sessionId, by, reason, rec)
     return reason == concourseRecord.ARCHIVE_REASON ? withoutHeldLines(result, sessionId) : result
   }
   if (action == sessionVerbs.daemonAction("setTitle")) {
-    const titled = concourseFocus.setConcourseSessionTitle(sessionId, protocol.text(raw, "title").slice(0, 200), protocol.text(raw, "titleSource") == "minted" ? "minted" : "operator")
+    const titled = concourseFocus.setConcourseSessionTitle(sessionId, utf8.slice(jsonvalue.textAt(raw, "title"), 0, 200), jsonvalue.textAt(raw, "titleSource") == "minted" ? "minted" : "operator")
     if (titled.outcome == "applied") {
       keepTitle(rec, titled.title)
     }
@@ -231,10 +242,16 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     const named = raw.get("terminalApplication")
     let terminal: concourseRecord.TerminalApplication | null = null
     if (named != null && named.kind == "map") {
-      terminal = { identity: protocol.text(named.map, "identity"), name: protocol.text(named.map, "name"), windowId: protocol.text(named.map, "windowId") == "" ? null : protocol.text(named.map, "windowId"), tty: protocol.text(named.map, "tty") == "" ? null : protocol.text(named.map, "tty") }
+      terminal = { identity: jsonvalue.textAt(named.map, "identity"), name: jsonvalue.textAt(named.map, "name"), windowId: jsonvalue.textAt(named.map, "windowId") == "" ? null : jsonvalue.textAt(named.map, "windowId"), tty: jsonvalue.textAt(named.map, "tty") == "" ? null : jsonvalue.textAt(named.map, "tty") }
     }
     const out = focusing ? concourseFocus.focusConcourseSession(sessionId, by, raw.has("terminalApplication"), terminal) : concourseFocus.blurConcourseSession(sessionId, by)
     if (out.outcome == "applied") {
+      if (focusing) {
+        seatFacts.requestSessionFacts(rec.runnerId, true)
+      }
+      if (out.cleared.length > 0) {
+        concourseRest.beat()
+      }
       const wanted = focusing && !windowEnvironments.isOf(sessionId, by)
       return { outcome: "applied", detail: `${action} ${out.runnerId}${focusing && out.cleared.length > 0 ? ` \u{2014} seat left ${out.cleared.join(", ")}` : ""}`, more: { environmentWanted: wanted } }
     }
@@ -247,9 +264,9 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     if (runnerConnection.closed(rec.runnerId)) {
       return { outcome: "refused", detail: "the interrupt did not reach the runner: its door is closed" }
     }
-    const hard = protocol.flag(raw, "hard")
-    const turnId = protocol.text(raw, "turnId").slice(0, 128)
-    const clientOpId = protocol.text(raw, "clientOpId").slice(0, 128)
+    const hard = jsonvalue.isTrue(raw.get("hard"))
+    const turnId = jsonvalue.textAt(raw, "turnId").slice(0, 128)
+    const clientOpId = jsonvalue.textAt(raw, "clientOpId").slice(0, 128)
     let params: Map<string, json.Value> = new Map()
     if (clientOpId != "") {
       params.set("op_id", { kind: "string", string: `concourse-interrupt-${clientOpId}` })
@@ -263,7 +280,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     let interrupted = false
     try {
       const cut = runnerConnection.request(rec.runnerId, sessionVerbs.runnerName("interrupt"), { kind: "map", map: params }, null)
-      interrupted = (cut != null && cut.kind == "map") && protocol.flag(cut.map, "interrupted")
+      interrupted = (cut != null && cut.kind == "map") && jsonvalue.isTrue(cut.map.get("interrupted"))
     } catch (e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
       interrupted = false
     }
@@ -286,10 +303,16 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     return { outcome: "refused", detail: out.reason }
   }
   if (action == sessionVerbs.daemonAction("pause")) {
+    if (concourseRecord.atRest(rec)) {
+      concourseRest.wake(rec)
+    }
     const out = settle.pauseConcourseWorker(rec.runnerId, by)
     return { outcome: out.outcome, detail: out.outcome == "applied" ? `${action} ${rec.runnerId}` : out.reason }
   }
   if (action == sessionVerbs.daemonAction("resume")) {
+    if ((jsonvalue.intOf(raw.get("itsWindows")) ?? 0) > 0) {
+      itsWindowNames(sessionId)
+    }
     const reopened = resumed(action, sessionId, by, rec)
     if (reopened.outcome != "refused") {
       resumeWaitingLater(rec.runnerId)
@@ -309,10 +332,10 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     if (asked == null || asked.kind != "map") {
       return { outcome: "refused", detail: "the MCP action or runner is unavailable" }
     }
-    return seated(seatVerbs.actOnSessionMcp(sessionId, protocol.text(asked.map, "name"), protocol.text(asked.map, "action")))
+    return seated(seatVerbs.actOnSessionMcp(sessionId, jsonvalue.textAt(asked.map, "name"), jsonvalue.textAt(asked.map, "action")))
   }
   if (action == sessionVerbs.daemonAction("mcpTools")) {
-    const server = protocol.text(raw, "mcpServer")
+    const server = jsonvalue.textAt(raw, "mcpServer")
     if (server == "") {
       return { outcome: "refused", detail: "the MCP server or runner is unavailable" }
     }
@@ -327,12 +350,12 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     return doored(seatKit.setSessionKitDial(sessionId, verdict.edit, kitEdit, by))
   }
   if (action == sessionVerbs.daemonAction("setModel")) {
-    const model = protocol.text(raw, "model")
+    const model = jsonvalue.textAt(raw, "model")
     if (model == "") {
       return { outcome: "refused", detail: `${action} requires model` }
     }
-    const words = protocol.text(raw, "words")
-    const replacedDefault = protocol.text(raw, "replacedDefault")
+    const words = jsonvalue.textAt(raw, "words")
+    const replacedDefault = jsonvalue.textAt(raw, "replacedDefault")
     try {
       return doored(seatModel.setSessionModel(sessionId, model, words == "" ? null : words, replacedDefault == "" ? null : replacedDefault))
     } catch (e: seatModel.NotYet) {
@@ -340,35 +363,42 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     }
   }
   if (action == sessionVerbs.daemonAction("setEffort")) {
-    const effort = protocol.text(raw, "effort").slice(0, 32)
+    const effort = jsonvalue.textAt(raw, "effort").slice(0, 32)
     if (effort == "") {
       return { outcome: "refused", detail: `${action} requires effort` }
     }
     return doored(seatEffort.setSessionEffort(sessionId, effort))
   }
   if (action == sessionVerbs.daemonAction("setPermissionMode")) {
-    const mode = protocol.text(raw, "mode").slice(0, 64)
+    const mode = jsonvalue.textAt(raw, "mode").slice(0, 64)
     if (mode == "") {
       return { outcome: "refused", detail: `${action} requires mode` }
     }
     return seated(seatVerbs.setSessionPermissionMode(sessionId, mode))
   }
+  if (action == sessionVerbs.daemonAction("takeBackGrant")) {
+    const rule = jsonvalue.textAt(raw, "rule")
+    if (rule == "") {
+      return { outcome: "refused", detail: `${action} requires rule` }
+    }
+    return seated(seatVerbs.takeBackSessionGrant(sessionId, rule))
+  }
   if (action == sessionVerbs.daemonAction("sessionFacts")) {
     return seated(seatVerbs.refreshSessionFacts(sessionId))
   }
   if (action == sessionVerbs.daemonAction("sessionRecord")) {
-    return seated(seatVerbs.readSessionRecord(sessionId, protocol.text(raw, "path").slice(0, 4096), protocol.number(raw, "from") ?? 0))
+    return seated(seatVerbs.readSessionRecord(sessionId, jsonvalue.textAt(raw, "path").slice(0, 4096), jsonvalue.intOf(raw.get("from")) ?? 0))
   }
   if (sessionVerbs.agentVerbKey(action) != "") {
-    const agentId = protocol.text(raw, "agentId").slice(0, 128)
+    const agentId = jsonvalue.textAt(raw, "agentId").slice(0, 128)
     if (agentId == "") {
       return { outcome: "refused", detail: `${action} requires agentId` }
     }
-    const note = protocol.text(raw, "note").slice(0, 4000)
+    const note = utf8.slice(jsonvalue.textAt(raw, "note"), 0, 4000)
     return seated(seatVerbs.controlSessionCrewmate(sessionId, agentId, action, note == "" ? null : note))
   }
   if (action == sessionVerbs.daemonAction("withdrawSend")) {
-    const clientMessageId = protocol.text(raw, "clientMessageId").slice(0, 128)
+    const clientMessageId = jsonvalue.textAt(raw, "clientMessageId").slice(0, 128)
     if (clientMessageId == "") {
       return { outcome: "refused", detail: `${action} requires clientMessageId` }
     }
@@ -388,8 +418,15 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     if (post == null || post.kind != "map") {
       return { outcome: "refused", detail: `${action} requires { boardPost: { clientOpId, channel, target?, text } }` }
     }
-    const target = protocol.text(post.map, "target").slice(0, 200)
-    return seated(seatVerbs.postSessionBoard(sessionId, protocol.text(post.map, "clientOpId"), protocol.text(post.map, "channel"), post.map.has("target") ? target : null, protocol.text(post.map, "text")))
+    const target = utf8.slice(jsonvalue.textAt(post.map, "target"), 0, 200)
+    return seated(seatVerbs.postSessionBoard(sessionId, jsonvalue.textAt(post.map, "clientOpId"), jsonvalue.textAt(post.map, "channel"), post.map.has("target") ? target : null, jsonvalue.textAt(post.map, "text")))
+  }
+  if (action == sessionVerbs.daemonAction("sideQuestion")) {
+    const question = jsonvalue.textAt(raw, "question")
+    if (question.trim() == "") {
+      return { outcome: "refused", detail: `${action} requires question` }
+    }
+    return seated(seatVerbs.askSessionAside(sessionId, question))
   }
   if (action == sessionVerbs.daemonAction("screenCompanion")) {
     const companion = raw.get("companion")
@@ -404,7 +441,8 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     if (paused == null || paused.kind != "bool") {
       return { outcome: "refused", detail: `${action} requires paused` }
     }
-    return seated(seatVerbs.pauseSessionGate(sessionId, paused.bool))
+    const handsOver = raw.get("handsOver")
+    return seated(seatVerbs.pauseSessionGate(sessionId, paused.bool, jsonvalue.intOf(raw.get("mover")), handsOver != null && handsOver.kind == "bool" && handsOver.bool))
   }
   if (action == sessionVerbs.daemonAction("archiveIdle")) {
     const out = archive.archiveIdleSession(rec, by)
@@ -415,7 +453,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     return out.outcome == "refused" ? { outcome: "refused", detail: out.detail == "" ? out.reason : out.detail } : { outcome: out.outcome, detail: out.runnerId }
   }
   if (action == sessionVerbs.daemonAction("detach")) {
-    const minted = protocol.number(raw, "mintedAtMs")
+    const minted = jsonvalue.intOf(raw.get("mintedAtMs"))
     const out = revive.detachRespawnConcourseSession(sessionId, minted == null ? null : Math.round(minted))
     if (out.outcome == "applied") {
       const pid = out.pid

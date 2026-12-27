@@ -28,7 +28,7 @@ function picked(s: State, listed: fileSuggestions.SuggestionItem[], index: int):
   if (index < 0 || index >= listed.length) {
     return { state: s, text: "" }
   }
-  return { state: null, text: `@${listed[index].displayText} ` }
+  return { state: null, text: `${mentions.written(listed[index].displayText)} ` }
 }
 
 function press(s: State, key: keys.Key, results: fileSuggestions.SuggestionItem[], termRows: int, cockpit: bool): Pressed {

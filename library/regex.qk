@@ -1,6 +1,6 @@
 type Match = { start: int, end: int, groups: int[] }
 
-type Regex = { names: string[], program: regexprog.Program | null, back: regexback.Program }
+type Regex = { names: string[], pattern: string, flags: string, linear: bool, back: regexback.Program }
 
 const PATIENCE = 16
 const GRACE = 4096
@@ -22,11 +22,11 @@ function compile(pattern: string, flags: string): Regex fails regexparse.BadPatt
 function built(pattern: string, flags: string): Made {
   try {
     const parsed = regexparse.parse(pattern, flags)
-    let program: regexprog.Program | null = null
-    if (regexprog.takes(parsed.root)) {
-      program = regexprog.compile(parsed.root)
+    const linear = regexprog.takes(parsed.root)
+    if (linear) {
+      regexprog.compile(parsed.root)
     }
-    return { kind: "made", regex: { names: parsed.names, program: program, back: regexback.compile(parsed.root, parsed.names) } }
+    return { kind: "made", regex: { names: parsed.names, pattern, flags, linear, back: regexback.compile(parsed.root, parsed.names) } }
   } catch (e: regexparse.BadPattern) {
     return { kind: "bad", at: e.at, reason: e.reason }
   } catch (e: regexprog.TooBig) {
@@ -49,7 +49,7 @@ function tested(re: Regex, text: string): bool {
 }
 
 function patience(re: Regex, text: string): int {
-  return re.program == null ? 0 : PATIENCE * text.length + GRACE
+  return re.linear ? PATIENCE * text.length + GRACE : 0
 }
 
 function find(re: Regex, text: string, from: int): Match | null {

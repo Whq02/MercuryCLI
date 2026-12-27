@@ -75,7 +75,7 @@ function accessorEdits(t: tsNative.Source, i: int): tsEdits.Edit[] {
   const annotation = type == 0 ? "" : `: ${tsNative.code(t, type)}`
   const suffix = t.text.slice(t.nodes[prop].end, n.end)
   const semi = tsEdits.semi(t)
-  const at = tsEdits.lineEnd(t.text, n.end)
+  const at = patch.lineEnd(t.text, n.end)
   const backing = `private ${stat}${readonly ? "readonly " : ""}${hidden}${suffix}${suffix.endsWith(";") ? "" : semi}`
   let edits = [tsEdits.replace(t, i, backing)]
   const access = `${margin}${visibility}${stat}`

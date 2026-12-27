@@ -1,15 +1,15 @@
-const TOOL: tool.Tool = { name: namesRead.READ_TOOL_NAME, description: readWords.SHORT_DESCRIPTION.today, schema: prompts.readSchema(), promptFor: prompt, call: call, validateInput: (given, use) => readCall.checkedInput(given, use.seat), isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "file_path"), checkPermissions: (given, context, seat) => readValidate.checkPermissions(given, context, seat), maxResultSizeChars: toolResultStorage.UNBOUNDED }
+const TOOL: tool.Tool = { name: namesRead.READ_TOOL_NAME, description: readWords.SHORT_DESCRIPTION.today, schema: prompts.readSchema(), parseSchema: prompts.readSchema(true), promptFor: prompt, call: call, validateInput: (given, use) => readCall.checkedInput(given, use.seat), isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "file_path"), checkPermissions: (given, context, seat) => readValidate.checkPermissions(given, context, seat), maxResultSizeChars: toolResultStorage.UNBOUNDED }
 
 function prompt(model: string): string uses files, shell {
-  return prompts.readPrompt(prompts.READ_LINE_FORMAT_INSTRUCTION, factsCapabilities.modelReceivesImageBlocks(model), readTarget.readTargetsEnabled() ? prompts.READ_TARGET_PROMPT_LINES : prompts.READ_STOCK_DIRECTORY_LINE)
+  return prompts.readPrompt(factsCapabilities.modelReceivesImageBlocks(model), readTarget.readTargetsEnabled() ? prompts.READ_TARGET_PROMPT_LINES : prompts.READ_STOCK_DIRECTORY_LINE)
 }
 
-function rawRead(given: json.Value, use: tool.Use, bytes: bool): dialog.Part uses files, shell {
+function rawRead(given: json.Value, use: tool.Use, bytes: bool): dialog.Part uses files, shell, clock, random, screen fails textLane.Failed {
   const path = filesPath.expandPath(wirecore.text(given, "file_path"), filesCwd.getCwd(use.seat))
   try {
-    const raw = files.read(path)
+    const { text: raw, stat } = judgedFile.whole(readValidate.opened(use, path, false))
     if (!bytes) {
-      fileStateCache.put(use.seat, path, fileStateCache.held(readFileInRange.wholeReadText(raw), files.stat(path).modified / 1000000, 0, null, false, false), true)
+      fileStateCache.put(use.seat, path, fileStateCache.held(readFileInRange.wholeReadText(raw), stat.modified / 1000000, 0, null, false, null), true)
     }
     const note = resultText.format(readResultWords.RAW_MARKER, [["path", path], ["bytes", `${raw.length}`]])
     const marker = note.today
@@ -17,7 +17,7 @@ function rawRead(given: json.Value, use: tool.Use, bytes: bool): dialog.Part use
     return { kind: "result", id: use.id, text: marker, modelText: note.text, failed: false, toolUseResult: data }
   } catch (e: files.NotFound | files.Denied) {
     const why = resultText.format(readResultWords.RAW_FAILED, [["path", path]])
-    return dialog.result(use.id, prompts.toolUseError(why.today), true, prompts.toolUseError(why.text))
+    return tools.refusedWith(use.id, why.today, why.text)
   }
 }
 
@@ -44,6 +44,6 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   } catch (e: readFileInRange.IsDirectory) {
     fail tools.Refused { why: prompts.isDirectoryRead(e.path) }
   } catch (e: regularFile.NotARegularFile) {
-    fail tools.Refused { why: regularFile.notAFileRefusal(e.path, e.kind) }
+    fail tools.Refused { why: prompts.notAFileRefusal(e.path, e.kind) }
   }
 }

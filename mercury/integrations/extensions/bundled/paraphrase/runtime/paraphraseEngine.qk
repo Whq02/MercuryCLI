@@ -31,9 +31,9 @@ function checkParaphraseStatus(options: ParaphraseEngineOptions, offline: bool):
   const url = options.url ?? SCRIBBR_URL
   const timeoutMs = min(options.loadTimeoutMs ?? DEFAULT_STATUS_TIMEOUT_MS, DEFAULT_STATUS_TIMEOUT_MS)
   try {
-    let response = network.request({ method: "HEAD", url, timeoutMs })
+    let response = network.request({ method: "HEAD", url, wholeMs: timeoutMs })
     if (response.status == 405) {
-      response = network.request({ method: "GET", url, timeoutMs })
+      response = network.request({ method: "GET", url, wholeMs: timeoutMs })
     }
     if (response.status == 403 || response.status == 429 || response.status >= 500) {
       return { canDrive: true, pageReachable: false, summary: paraphraseErrors.REFUSED_SENTENCE }
@@ -78,7 +78,7 @@ function isParaphraseLetter(body: string): bool {
   const head = json.parse(body) catch {
     return false
   }
-  return head != null && head.kind == "map" && cdp.text(head, "kind") == PARAPHRASE_LETTER
+  return head != null && head.kind == "map" && wirecore.text(head, "kind") == PARAPHRASE_LETTER
 }
 
 function answered(answer: ParaphraseAnswer): string {
@@ -114,7 +114,7 @@ function serveParaphrase(mut w: sessionShapes.World, body: string): string uses 
   owners.beginBrowserActivity(w)
   let answer: ParaphraseAnswer = { ok: false, text: "", sentence: paraphraseErrors.SESSION_REFUSED_SENTENCE, halted: false }
   try {
-    const ensured = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: sessionShapes.MAIN_TAB, births: false, downloads: null })
+    const ensured = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: sessionShapes.MAIN_TAB, births: false, downloads: null, comesBack: false })
     if (ensured.tab >= 0) {
       const reply = rewriteParts(w, ensured.tab, letter)
       answer = { ok: reply.ok, text: reply.text, sentence: reply.sentence, halted: false }

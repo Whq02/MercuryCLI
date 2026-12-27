@@ -30,22 +30,6 @@ function ranges(name: string): int[] {
   return regexunicode.named(name) ?? []
 }
 
-function within(set: int[], c: int): bool {
-  let lo = 0
-  let hi = set.length / 2
-  while (lo < hi) {
-    const mid = (lo + hi) / 2
-    if (c < set[mid * 2]) {
-      hi = mid
-    } else if (c > set[mid * 2 + 1]) {
-      lo = mid + 1
-    } else {
-      return true
-    }
-  }
-  return false
-}
-
 function wordClass(c: int): int {
   if (c < 128) {
     if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90)) {
@@ -89,25 +73,25 @@ function wordClass(c: int): int {
   if (c >= 0x1f1e6 && c <= 0x1f1ff) {
     return REGIONAL
   }
-  if (within(MARKS, c) || within(FORMATS, c)) {
+  if (unicodeLower.contains(MARKS, c) || unicodeLower.contains(FORMATS, c)) {
     return EXTEND
   }
-  if (within(KATAKANA_LETTERS, c)) {
+  if (unicodeLower.contains(KATAKANA_LETTERS, c)) {
     return KATAKANA
   }
-  if (within(HIRAGANA_LETTERS, c)) {
+  if (unicodeLower.contains(HIRAGANA_LETTERS, c)) {
     return HIRAGANA
   }
-  if (within(IDEOGRAPHS, c)) {
+  if (unicodeLower.contains(IDEOGRAPHS, c)) {
     return IDEOGRAPH
   }
-  if (within(DIGITS, c)) {
+  if (unicodeLower.contains(DIGITS, c)) {
     return NUMERIC
   }
-  if (within(ALPHABETIC, c)) {
+  if (unicodeLower.contains(ALPHABETIC, c)) {
     return LETTER
   }
-  return within(CONNECTORS, c) ? EXTEND_NUM_LET : OTHER
+  return unicodeLower.contains(CONNECTORS, c) ? EXTEND_NUM_LET : OTHER
 }
 
 function midLetter(k: int): bool {
@@ -284,12 +268,4 @@ function sliceTailAtGrapheme(text: string, maxUnits: int): string {
     at = before
   }
   return text.slice(at)
-}
-
-function firstGrapheme(text: string): string {
-  return text.slice(0, grapheme.next(text, 0))
-}
-
-function lastGrapheme(text: string): string {
-  return text.slice(grapheme.previous(text, text.length))
 }

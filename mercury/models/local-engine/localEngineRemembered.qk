@@ -1,4 +1,4 @@
-type RememberedFile = { version: int, ports: int[], windows: Map<string, int> }
+type RememberedFile = { ports: int[], windows: Map<string, int> }
 
 failure RememberedUnread { message: string }
 
@@ -7,7 +7,7 @@ function storePath(): string uses files, shell {
 }
 
 function emptyStore(): RememberedFile {
-  return { version: 1, ports: [], windows: new Map() }
+  return { ports: [], windows: new Map() }
 }
 
 function readStoreStrict(): RememberedFile uses files, shell fails RememberedUnread {
@@ -17,16 +17,25 @@ function readStoreStrict(): RememberedFile uses files, shell fails RememberedUnr
   } catch (e: files.NotFound) {
     return emptyStore()
   } catch (e: files.Denied) {
-    fail RememberedUnread { message: `EACCES: permission denied, open '${storePath()}'` }
+    const refused = unread(storePath())
+    fail refused
   }
+  return storeIn(raw, storePath())
+}
+
+function unread(path: string): RememberedUnread {
+  return { message: `EACCES: permission denied, open '${path}'` }
+}
+
+function storeIn(raw: string, path: string): RememberedFile fails RememberedUnread {
   let parsed: json.Value = null
   try {
     parsed = json.parse(raw)
   } catch (e: json.BadJson) {
-    fail RememberedUnread { message: jsonfault.message(raw) ?? `${storePath()} is not valid JSON` }
+    fail RememberedUnread { message: jsonfault.message(raw) ?? `${path} is not valid JSON` }
   }
   if (parsed == null || parsed.kind != "map") {
-    fail RememberedUnread { message: `${storePath()} is not a JSON object` }
+    fail RememberedUnread { message: `${path} is not a JSON object` }
   }
   let ports: int[] = []
   const listed = wirecore.at(parsed, "ports")
@@ -48,7 +57,7 @@ function readStoreStrict(): RememberedFile uses files, shell fails RememberedUnr
       windows.set(repo, window.int)
     }
   }
-  return { version: 1, ports, windows }
+  return { ports, windows }
 }
 
 function readStore(): RememberedFile uses files, shell, clock, random, screen {
@@ -62,56 +71,67 @@ function readStore(): RememberedFile uses files, shell, clock, random, screen {
 
 type StoreBody = { version: int, ports: int[], windows?: Map<string, int> }
 
-function writeStore(next: RememberedFile) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+function bodyOf(next: RememberedFile): string {
   let body: StoreBody = { version: 1, ports: next.ports }
   if (next.windows.size > 0) {
     body.windows = next.windows
   }
-  fileStore.publishAtomicSync(storePath(), `${json.stringify(body, 2)}\n`, { mode: 0o600 })
+  return `${json.stringify(body, 2)}\n`
+}
+
+function changeStore(change: (store: RememberedFile) => RememberedFile | null) uses files, shell, clock fails RememberedUnread | durablePublish.DurablePublishError {
+  const path = storePath()
+  try {
+    durablePublish.changed(path, text => {
+      const next = change(text == null ? emptyStore() : storeIn(text, path))
+      return next == null ? null : bodyOf(next)
+    }, { mode: 0o600 })
+  } catch (e: durablePublish.DurablePublishError) {
+    if (e.phase == "read") {
+      const refused = unread(path)
+      fail refused
+    }
+    fail e
+  }
 }
 
 function enginePorts(): int[] uses files, shell, clock, random, screen {
   return readStore().ports
 }
 
-function rememberEnginePort(port: int) uses files, shell, clock, random fails RememberedUnread | durablePublish.DurablePublishError {
+function rememberEnginePort(port: int) uses files, shell, clock fails RememberedUnread | durablePublish.DurablePublishError {
   if (port <= 0 || port >= 65536) {
     fail RememberedUnread { message: `a port is 1 to 65535, not ${port}` }
   }
-  let store = readStoreStrict()
-  if (store.ports.includes(port)) {
-    return
-  }
-  store.ports.push(port)
-  writeStore(store)
+  changeStore(held => {
+    let store = held
+    if (store.ports.includes(port)) {
+      return null
+    }
+    store.ports.push(port)
+    return store
+  })
 }
 
-function forgetEnginePort(port: int) uses files, shell, clock, random fails RememberedUnread | durablePublish.DurablePublishError {
-  let store = readStoreStrict()
-  if (!store.ports.includes(port)) {
-    return
-  }
-  store.ports = store.ports.filter(row => row != port)
-  writeStore(store)
+function forgetEnginePort(port: int) uses files, shell, clock fails RememberedUnread | durablePublish.DurablePublishError {
+  changeStore(store => store.ports.includes(port) ? { ...store, ports: store.ports.filter(row => row != port) } : null)
 }
 
-function rememberEngineWindow(repo: string, window: int) uses files, shell, clock, random fails RememberedUnread | durablePublish.DurablePublishError {
+function rememberEngineWindow(repo: string, window: int) uses files, shell, clock fails RememberedUnread | durablePublish.DurablePublishError {
   if (repo.trim() == "" || window <= 0) {
     return
   }
-  let store = readStoreStrict()
   const key = repo.toLowerCase()
-  if (store.windows.get(key) == window) {
-    return
-  }
-  store.windows.set(key, window)
-  writeStore(store)
+  changeStore(held => {
+    let store = held
+    if (store.windows.get(key) == window) {
+      return null
+    }
+    store.windows.set(key, window)
+    return store
+  })
 }
 
 function rememberedEngineWindow(repo: string): int | null uses files, shell, clock, random, screen {
   return readStore().windows.get(repo.toLowerCase())
-}
-
-function rememberedEngineRepos(): string[] uses files, shell, clock, random, screen {
-  return readStore().windows.keys()
 }

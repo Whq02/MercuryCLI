@@ -4,9 +4,8 @@ const NON_WORD = regex.compile("[^\\p{L}\\p{N}_]+", "gu")
 type Candidate = { index: int, url: string }
 type Excerpt = { index: int, text: string }
 
-function passage(text: string, query: string): string {
-  const limit = searchContract.MAX_SNIPPET_CHARS
-  if (searchContract.unitsOf(text) <= limit) {
+function passage(text: string, query: string, limit: int): string {
+  if (utf8.count(text) <= limit) {
     return text
   }
   let words = new Set<string>()
@@ -19,7 +18,7 @@ function passage(text: string, query: string): string {
   let start = 0
   let at = 0
   while (at < text.length) {
-    const part = searchContract.sliceUnits(text.slice(at, at + 4 * limit), limit)
+    const part = utf8.slice(text.slice(at, at + 4 * limit), 0, limit)
     const lower = part.toLowerCase()
     let score = 0
     for (const word of words) {
@@ -48,7 +47,7 @@ function passage(text: string, query: string): string {
       }
     }
   }
-  return searchContract.sliceUnits(text.slice(start), limit + 1)
+  return utf8.slice(text.slice(start), 0, limit + 1)
 }
 
 function readPage(url: string, query: string, until: int): string uses files, shell, network, clock, random {
@@ -67,7 +66,7 @@ function readPage(url: string, query: string, until: int): string uses files, sh
     return ""
   }
   if (!html) {
-    return passage(jsSpace.collapse(body), query)
+    return passage(jsSpace.collapse(body), query, searchContract.MAX_SNIPPET_CHARS)
   }
   if (pageAccess.pageAccessNotice(body) != null) {
     return ""
@@ -76,7 +75,7 @@ function readPage(url: string, query: string, until: int): string uses files, sh
   if (main.sparse) {
     return ""
   }
-  return passage(htmlText.htmlToText(main.html), query)
+  return passage(htmlText.htmlToText(main.html), query, searchContract.MAX_SNIPPET_CHARS)
 }
 
 function readHost(pages: Candidate[], query: string, until: int): Excerpt[] uses files, shell, network, clock, random {

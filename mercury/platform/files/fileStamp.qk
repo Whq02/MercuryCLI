@@ -1,0 +1,8 @@
+function of(stat: files.Stat): string {
+  return `${stat.device}:${stat.inode}:${stat.size}:${stat.modified}:${stat.changed}`
+}
+
+function at(path: string): string uses files {
+  const facts = files.stat(path) catch { return "" }
+  return of(facts)
+}

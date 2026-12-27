@@ -5,8 +5,6 @@ const PAINT_TICKS = 250000000
 
 type Parsed = { settings: json.Value, errors: validation.ValidationError[] }
 
-type SourceSettings = { source: settingSources.SettingSource, settings: json.Value }
-
 type Stamp = { path: string, seen: string }
 
 type Place = { path: string | null }
@@ -68,10 +66,6 @@ function primaryHome(): string | null uses files, shell {
   return user == "" ? null : `${user}/.quicksilver`
 }
 
-function settingsPath(): string | null uses files, shell {
-  return getSettingsFilePathForSource("userSettings")
-}
-
 function inProjectFolder(folder: string, name: string): string uses files {
   const style = filesPath.style()
   return paths.join(style, paths.join(style, folder, projectConfig.MERCURY_PROJECT_DIR), name)
@@ -85,12 +79,12 @@ function projectFileIn(folder: string, name: string): string | null uses files, 
 }
 
 function projectFile(name: string): string | null uses files, shell {
-  return projectFileIn(processState.getOriginalCwd(), name)
+  return projectFileIn(filesCwd.getOriginalCwd(), name)
 }
 
-function projectFileRead(name: string): string | null uses files, shell {
-  const found = projectConfig.resolveProjectConfigPath(processState.getOriginalCwd(), name)
-  return found == null || legacySettingsPath(found) ? projectFile(name) : found
+function projectFileRead(folder: string, name: string): string | null uses files, shell {
+  const found = projectConfig.resolveProjectConfigPath(folder, name)
+  return found == null || legacySettingsPath(found) ? projectFileIn(folder, name) : found
 }
 
 function legacySettingsPath(path: string): bool uses files, shell {
@@ -136,9 +130,9 @@ function locatedPath(source: settingSources.SettingSource): string | null uses f
       return folder == null ? null : editableSettingsPath(paths.join(filesPath.style(), folder, FILE))
     }
     case "projectSettings":
-      return projectFileRead(FILE)
+      return projectFileRead(filesCwd.getOriginalCwd(), FILE)
     case "localSettings":
-      return projectFileRead(LOCAL_FILE)
+      return projectFileRead(filesCwd.getOriginalCwd(), LOCAL_FILE)
     case "policySettings":
       return paths.join(filesPath.style(), managedPath.getManagedFilePath(), "managed-settings.json")
     case "flagSettings":
@@ -149,7 +143,7 @@ function locatedPath(source: settingSources.SettingSource): string | null uses f
 
 function getRelativeSettingsFilePathForSource(source: settingSources.EditableSettingSource): string uses files, shell {
   const absolute = getSettingsFilePathForSource(source) ?? ""
-  return paths.relative(filesPath.style(), processState.getOriginalCwd(), absolute) ?? absolute
+  return paths.relative(filesPath.style(), filesCwd.getOriginalCwd(), absolute) ?? absolute
 }
 
 function getSettingsWriteFilePathForSource(source: settingSources.SettingSource): string | null uses files, shell {
@@ -183,6 +177,7 @@ function readSettingsFileUncached(filePath: string): Parsed uses files, shell {
 }
 
 function settingsFromRead(filePath: string, raw: string): Parsed uses files, shell {
+  hiddenCharacterFindings.recordHiddenCharacters("settings", filePath, raw, null)
   const approved = projectConsent.consentedText(filePath, raw)
   if (approved == null) {
     return { settings: null, errors: [] }
@@ -200,7 +195,7 @@ function settingsFromText(filePath: string, raw: string): Parsed uses files, she
   return validation.checkSettings(parsed, filePath)
 }
 
-function parseSettingsFile(filePath: string): Parsed uses files, shell {
+function parseSettingsFile(filePath: string): Parsed uses files, shell from hooksConfigSnapshot, lastGoodSettings, warmRunner {
   const at = settle()
   const holding = heldFile(filePath)
   if (holding != null) {
@@ -221,6 +216,7 @@ function missingSettingsFile(filePath: string): Parsed uses files, shell {
     return settingsFromText(filePath, kept)
   }
   forgetLastGood(filePath)
+  hiddenCharacterFindings.forgetHiddenCharacters("settings", filePath, null)
   return { settings: null, errors: [] }
 }
 
@@ -492,6 +488,15 @@ function getSettingsForSource(source: settingSources.SettingSource): json.Value 
   return value
 }
 
+function heardFrom(source: settingSources.SettingSource, path: string, value: json.Value): json.Value uses files, shell {
+  if (!settingSources.CHECKOUT_SOURCES.includes(source)) {
+    return value
+  }
+  const said = trust.answeredHere() ? projectWords.withoutMode(value) : value
+  const his = getEnabledSettingsForSource("userSettings")
+  return source == "localSettings" ? projectWords.heardLocal(said, his, projectConsent.cameWith(path, value)) : projectWords.heard(said, his)
+}
+
 function readSettingsForSource(source: settingSources.SettingSource): json.Value uses files, shell {
   if (source == "policySettings") {
     return selectPolicySettings().settings
@@ -499,7 +504,7 @@ function readSettingsForSource(source: settingSources.SettingSource): json.Value
   const path = getSettingsFilePathForSource(source)
   let fromFile: json.Value = null
   if (path != null) {
-    fromFile = parseSettingsFile(path).settings
+    fromFile = heardFrom(source, path, parseSettingsFile(path).settings)
   }
   if (source != "flagSettings") {
     return fromFile
@@ -549,7 +554,7 @@ function enabledSources(): string uses files, shell {
 }
 
 function settle(): int uses files, shell {
-  if (!settled(`${processState.getOriginalCwd()}\u{0}${home() ?? ""}`)) {
+  if (!settled(`${filesCwd.getOriginalCwd()}\u{0}${home() ?? ""}`)) {
     restamped(freshStamps())
   }
   return readingNow()
@@ -586,7 +591,7 @@ function getSettingsWithErrors(): Parsed uses files, shell {
   let settings = emptyMap()
   let errors: validation.ValidationError[] = []
   let asked: string[] = []
-  for (const source of settingSources.getEnabledSettingSources()) {
+  for (const source of settingSources.getLaunchSettingSources()) {
     if (source == "policySettings") {
       const policy = selectPolicySettings()
       errors = errors.concat(policy.errors)
@@ -603,8 +608,8 @@ function getSettingsWithErrors(): Parsed uses files, shell {
         asked.push(key)
         errors = errors.concat(parsed.errors)
       }
-      if (hasKeys(parsed.settings)) {
-        settings = mergedInto(settings, parsed.settings)
+      if (hasKeys(parsed.settings) && !settingSources.isCheckoutSourceHeldForTrust(source)) {
+        settings = mergedInto(settings, heardFrom(source, path, parsed.settings))
       }
     }
     if (source != "flagSettings") {
@@ -621,21 +626,21 @@ function getSettingsWithErrors(): Parsed uses files, shell {
   return merged
 }
 
+function heldForTrust(path: string): bool uses files, shell {
+  return settingSources.CHECKOUT_SOURCES.some(source => getSettingsFilePathForSource(source) == path && settingSources.isCheckoutSourceHeldForTrust(source))
+}
+
 function getInitialSettings(): json.Value uses files, shell {
   return getSettingsWithErrors().settings
 }
 
-function getSettingsWithSources(): { effective: json.Value, sources: SourceSettings[] } uses files, shell {
+function getSettingsWithSources(): { effective: json.Value } uses files, shell {
   resetSettingsCache()
   const effective = getInitialSettings()
-  let sources: SourceSettings[] = []
   for (const source of settingSources.getEnabledSettingSources()) {
-    const found = getSettingsForSource(source)
-    if (hasKeys(found)) {
-      sources.push({ source, settings: found })
-    }
+    getSettingsForSource(source)
   }
-  return { effective, sources }
+  return { effective }
 }
 
 function holdsOwnKeyChain(value: json.Value, names: string[]): bool {
@@ -688,22 +693,29 @@ function rawSettingsContainsKey(key: string): bool uses files, shell {
 
 const OUTSIDE_CHECKOUT_SOURCES: settingSources.SettingSource[] = ["userSettings", "flagSettings", "policySettings"]
 
-function getApiKeyHelperFromOutsideCheckoutSources(): string | null uses files, shell {
-  let helper: string | null = null
-  for (const source of settingSources.getEnabledSettingSources()) {
-    if (!OUTSIDE_CHECKOUT_SOURCES.includes(source)) {
+function ownWord(path: string[]): json.Value uses files, shell {
+  let word: json.Value = null
+  for (const source of OUTSIDE_CHECKOUT_SOURCES) {
+    const value = getEnabledSettingsForSource(source)
+    word = value != null && value.kind == "map" ? valueAt(value.map, path) ?? word : word
+  }
+  return word
+}
+
+function projectSettingsAsWritten(folder: string): json.Value[] uses files, shell from projectLeftOut, settingsEnv, serverEntry {
+  let written: json.Value[] = []
+  for (const source of settingSources.CHECKOUT_SOURCES) {
+    const path = settingSources.isSettingSourceEnabled(source) ? checkoutFile(source, folder) : null
+    if (path == null) {
       continue
     }
-    const credentials = wirecore.at(getSettingsForSource(source), "credentials")
-    let value = wirecore.text(credentials, "keyCommand")
-    if (value == "") {
-      value = wirecore.text(wirecore.at(credentials, "keyCommands"), "anthropic")
-    }
-    if (value != "") {
-      helper = value
-    }
+    written.push((folder == "" ? parseSettingsFile(path) : readSettingsFileUncached(path)).settings)
   }
-  return helper
+  return written
+}
+
+function checkoutFile(source: settingSources.SettingSource, folder: string): string | null uses files, shell {
+  return folder == "" ? getSettingsFilePathForSource(source) : projectFileRead(folder, source == "projectSettings" ? FILE : LOCAL_FILE)
 }
 
 function hasSkipSovereignConsentPrompt(): bool uses files, shell {
@@ -754,11 +766,19 @@ function settingsWriteBase(text: string | null): Map<string, json.Value> | null 
 type SettingsWrite = { error: string, path?: string, before?: string, after?: string }
 
 function updateSettingsForSource(source: "userSettings", patch: Map<string, json.Value>): string uses files, shell {
-  return writeSettingsPatch(source, patch).error
+  return changeSettings(source, _ => patch).error
 }
 
 function updateSettingsByOperator(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): string uses files, shell, clock, random, screen {
-  const saved = writeSettingsPatch(source, patch)
+  return changeSettingsByOperator(source, _ => patch)
+}
+
+function changeSettingsByOperator(source: settingSources.EditableSettingSource, change: (held: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock, random, screen {
+  const target = source == "userSettings" ? null : getSettingsWriteFilePathForSource(source)
+  if (target != null) {
+    projectConsent.prepareOperatorWrite(target, text => nextSettings(text, target, null, change).after)
+  }
+  const saved = changeSettings(source, change)
   const path = saved.path
   const after = saved.after
   if (path != null && after != null) projectConsent.recordOperatorWrite(path, saved.before ?? null, after)
@@ -777,35 +797,14 @@ function linkTarget(path: string): string uses files {
   }
 }
 
-function written(path: string, text: string): bool uses files {
-  try {
-    files.write(path, text)
-  } catch (e: Denied | NotFound) {
-    return false
-  }
-  return true
-}
+type Change = { before: string | null, after: string | null, error: string }
 
-function writeSettingsPatch(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): SettingsWrite uses files, shell {
-  const writePath = getSettingsWriteFilePathForSource(source)
-  if (writePath == null) {
-    return { error: "Could not save settings: Mercury has no file to write them to; nothing was written." }
-  }
-  folders.make(paths.dirname(filesPath.style(), writePath)) catch {}
-  let before: string | null = null
-  try {
-    before = files.read(writePath)
-  } catch (e: NotFound) {
-    before = null
-  } catch (e: Denied) {
-    return { error: `Failed to update settings file ${writePath}: EACCES: permission denied, open '${writePath}'` }
-  }
-  let base = settingsWriteBase(before)
+function nextSettings(text: string | null, shown: string, schemaPath: string | null, change: (held: Map<string, json.Value>) => Map<string, json.Value>): Change {
+  let base = settingsWriteBase(text)
   if (base == null) {
-    return { error: `Invalid JSON in ${writePath} \u{2014} refusing to overwrite a file mid-edit` }
+    return { before: text, after: null, error: `Invalid JSON in ${shown} \u{2014} refusing to overwrite a file mid-edit` }
   }
-  applyWriteMerge(base, patch)
-  const schemaPath = source == "userSettings" ? localSchema.ensureLocalSettingsSchema() : null
+  applyWriteMerge(base, change(base))
   let stored: Map<string, json.Value> = new Map()
   if (schemaPath != null) {
     base.delete("\$schema")
@@ -814,16 +813,44 @@ function writeSettingsPatch(source: settingSources.EditableSettingSource, patch:
   for (const [key, value] of base) {
     stored.set(key, value)
   }
-  const text = `${slowOperations.jsonStringify({ kind: "map", map: stored }, 2)}\n`
+  const after = `${slowOperations.jsonStringify({ kind: "map", map: stored }, 2)}\n`
+  return { before: text, after, error: "" }
+}
+
+function changed(path: string, shown: string, schemaPath: string | null, change: (held: Map<string, json.Value>) => Map<string, json.Value>): Change uses files {
+  let made: Change = { before: null, after: null, error: `Failed to update settings file ${shown}: EACCES: permission denied, open '${shown}'` }
+  try {
+    files.update(path, text => {
+      made = nextSettings(text, shown, schemaPath, change)
+      return made.after
+    })
+  } catch (e: Denied | NotFound) {
+    return made.after == null ? made : { ...made, after: null, error: `Could not save settings: ${shown} could not be written (EACCES); nothing was written. Close what holds the file, then try again.` }
+  }
+  return made
+}
+
+function changeSettings(source: settingSources.EditableSettingSource, change: (held: Map<string, json.Value>) => Map<string, json.Value>): SettingsWrite uses files, shell {
+  const writePath = getSettingsWriteFilePathForSource(source)
+  if (writePath == null) {
+    return { error: "Could not save settings: Mercury has no file to write them to; nothing was written." }
+  }
+  folders.make(paths.dirname(filesPath.style(), writePath)) catch {}
+  const schemaPath = source == "userSettings" ? localSchema.ensureLocalSettingsSchema() : null
   const target = source == "userSettings" ? linkTarget(writePath) : writePath
-  if (!written(target, text) && (target == writePath || !written(writePath, text))) {
-    return { error: `Could not save settings: ${writePath} could not be written (EACCES); nothing was written. Close what holds the file, then try again.` }
+  let saved = changed(target, writePath, schemaPath, change)
+  if (saved.after == null && target != writePath) {
+    saved = changed(writePath, writePath, schemaPath, change)
+  }
+  const after = saved.after
+  if (after == null) {
+    return { error: saved.error }
   }
   resetSettingsCache()
-  if (source == "localSettings" && writePath == inProjectFolder(processState.getOriginalCwd(), LOCAL_FILE)) {
-    gitignore.addFileGlobRuleToGitignore(getRelativeSettingsFilePathForSource("localSettings"))
+  if (source == "localSettings" && writePath == inProjectFolder(filesCwd.getOriginalCwd(), LOCAL_FILE)) {
+    projectLocalPaths.hideOwnFiles(filesCwd.getOriginalCwd())
   }
-  return { error: "", path: writePath, before, after: text }
+  return { error: "", path: writePath, before: saved.before, after }
 }
 
 function removeSettingsFileIfEmpty(source: settingSources.EditableSettingSource) uses files, shell {
@@ -831,10 +858,7 @@ function removeSettingsFileIfEmpty(source: settingSources.EditableSettingSource)
   if (writePath == null) {
     return
   }
-  let raw = ""
-  try {
-    raw = files.read(writePath)
-  } catch {
+  const raw = files.read(writePath) catch {
     return
   }
   const parsed = json.parse(utf8.unmarked(raw)) catch {
@@ -851,9 +875,7 @@ function removeSettingsFileIfEmpty(source: settingSources.EditableSettingSource)
   if (source == "userSettings" && linkTarget(writePath) != writePath) {
     return
   }
-  try {
-    files.remove(writePath)
-  } catch {
+  files.swap(writePath, raw, null) catch {
     return
   }
   resetSettingsCache()

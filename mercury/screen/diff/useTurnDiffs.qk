@@ -2,7 +2,7 @@ const PREVIEW_MAX_CHARS = 30
 
 type TurnFile = { filePath: string, hunks: diff.StructuredPatchHunk[], isNewFile: bool, linesAdded: int, linesRemoved: int }
 
-type TurnDiff = { turnIndex: int, userPromptPreview: string, timestamp: int, files: TurnFile[], filesChanged: int, linesAdded: int, linesRemoved: int }
+type TurnDiff = { turnIndex: int, userPromptPreview: string, files: TurnFile[] }
 
 function previewPrompt(turn: dialog.Turn): string {
   let said = ""
@@ -12,7 +12,7 @@ function previewPrompt(turn: dialog.Turn): string {
     }
   }
   const collapsed = said.trim().split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "").join(" ")
-  return collapsed.length <= PREVIEW_MAX_CHARS ? collapsed : `${collapsed.slice(0, utf8.start(collapsed, PREVIEW_MAX_CHARS - 1))}\u{2026}`
+  return utf8.clip(collapsed, PREVIEW_MAX_CHARS)
 }
 
 function countHunkLines(hunks: diff.StructuredPatchHunk[]): [int, int] {
@@ -39,23 +39,18 @@ function extractFileEdit(result: json.Value): TurnFile | null {
   return hunks.length == 0 ? null : { filePath: filePath.string, hunks, isNewFile: created != null, linesAdded: 0, linesRemoved: 0 }
 }
 
-function finalized(turnIndex: int, preview: string, at: int, files: TurnFile[]): TurnDiff {
-  let added = 0
-  let removed = 0
-  for (const file of files) {
-    added += file.linesAdded
-    removed += file.linesRemoved
-  }
-  return { turnIndex, userPromptPreview: preview, timestamp: at, files, filesChanged: files.length, linesAdded: added, linesRemoved: removed }
+function finalized(turnIndex: int, preview: string, files: TurnFile[]): TurnDiff {
+  return { turnIndex, userPromptPreview: preview, files }
 }
 
-function useTurnDiffs(history: dialog.Turn[]): TurnDiff[] {
-  let done: TurnDiff[] = []
-  let counter = 0
-  let open = false
-  let preview = ""
-  let at = 0
-  let files: TurnFile[] = []
+type Diffing = { done: TurnDiff[], counter: int, open: bool, preview: string, at: int, files: TurnFile[] }
+
+function noDiffs(): Diffing {
+  return { done: [], counter: 0, open: false, preview: "", at: 0, files: [] }
+}
+
+function diffed(before: Diffing, history: dialog.Turn[]): Diffing {
+  let { done, counter, open, preview, at, files } = before
   for (const turn of history) {
     if (turn.role != "user") {
       continue
@@ -66,7 +61,7 @@ function useTurnDiffs(history: dialog.Turn[]): TurnDiff[] {
         continue
       }
       if (open && files.length > 0) {
-        done.push(finalized(counter, preview, at, files))
+        done.push(finalized(counter, preview, files))
       }
       counter += 1
       open = true
@@ -98,9 +93,14 @@ function useTurnDiffs(history: dialog.Turn[]): TurnDiff[] {
       }
     }
   }
+  return { done, counter, open, preview, at, files }
+}
+
+function turnDiffs(diffs: Diffing): TurnDiff[] {
+  const { done, counter, open, preview, files } = diffs
   let result: TurnDiff[] = []
   if (open && files.length > 0) {
-    result.push(finalized(counter, preview, at, files))
+    result.push(finalized(counter, preview, files))
   }
   for (let i = done.length - 1; i >= 0; i -= 1) {
     result.push(done[i])

@@ -1,9 +1,15 @@
 type OpenCommand = { file: string, args: string[] }
 
 const SCHEME = regex.compile("^https?://", "i")
+const WINDOWS_OPENER = "rundll32.exe"
 const CONTROL = regex.compile("[\\x00-\\x1f\\x7f]", "")
 
-function desktopOpenPathCommand(filePath: string): OpenCommand uses files {
+function desktopOpenPathCommand(filePath: string): OpenCommand uses files, shell {
+  const opener = windowsHost.program(WINDOWS_OPENER)
+  const there = opener == null ? null : windowsHost.pathThere(filePath)
+  if (opener != null && there != null) {
+    return { file: opener, args: ["url.dll,FileProtocolHandler", there] }
+  }
   const system = files.system()
   return { file: system == "windows" ? "explorer" : system == "macos" ? "open" : "xdg-open", args: [filePath] }
 }
@@ -14,8 +20,9 @@ function desktopOpenUrlCommand(url: string): OpenCommand uses files, shell {
     return { file: browserEnv, args: [url] }
   }
   const system = files.system()
-  if (system == "windows") {
-    return { file: "rundll32", args: ["url,OpenURL", url] }
+  const opener = system == "windows" ? WINDOWS_OPENER : windowsHost.program(WINDOWS_OPENER)
+  if (opener != null) {
+    return { file: opener, args: ["url,OpenURL", url] }
   }
   return { file: system == "macos" ? "open" : "xdg-open", args: [url] }
 }
@@ -44,8 +51,4 @@ function openBrowser(url: string): bool uses files, shell {
     return false
   }
   return ran(desktopOpenUrlCommand(url))
-}
-
-function tabsOpenBehindTheOneOnShow(): bool uses files {
-  return files.system() == "macos"
 }

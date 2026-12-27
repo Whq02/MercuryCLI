@@ -8,8 +8,8 @@ function statusWords(): string uses files, shell, clock, random, screen {
   if (id == null) {
     return OFF
   }
-  const row = copyeditTable.copyeditRow(id ?? "", copyeditTable.copyeditRows())
-  return row == null ? `Copyedit is on with ${id ?? ""}, which is no longer one of its engines \u{2014} /copyedit picks another.` : `Copyedit is on with ${row.label} \u{2014} /copyedit off turns it off.`
+  const row = copyeditTable.copyeditRow(id, copyeditTable.copyeditRows())
+  return row == null ? `Copyedit is on with ${id}, which is no longer one of its engines \u{2014} /copyedit picks another.` : `Copyedit is on with ${row.label} \u{2014} /copyedit off turns it off.`
 }
 
 function voiceVerb(words: string): string uses files, shell, clock {
@@ -40,7 +40,7 @@ function isSessionVerb(args: string): bool {
   return VERBS.includes(regex.split(BLANKS, args.trim())[0])
 }
 
-function runCopyeditVerb(raw: string): string uses files, shell, network, clock, random, screen {
+function runCopyeditVerb(raw: string): string uses files, shell, network, clock, random, screen, secrets {
   const parts = regex.split(BLANKS, raw.trim())
   const verb = parts.at(0) ?? ""
   const id = parts.at(1) ?? ""
@@ -68,7 +68,7 @@ function runCopyeditVerb(raw: string): string uses files, shell, network, clock,
   if (row == null) {
     return `No Copyedit engine is named ${id} \u{2014} /copyedit lists them.`
   }
-  const fit = copyeditFit.copyeditFit(row, copyeditSession.copyeditMachine())
+  const fit = copyeditFit.copyeditFit(row, copyeditFit.readCopyeditMachine())
   if (!fit.fits) {
     return fit.sentence
   }
@@ -90,7 +90,7 @@ function runCopyeditVerb(raw: string): string uses files, shell, network, clock,
   } catch (e: files.Denied) {
     return `EACCES: permission denied, '${e.path}'`
   }
-  const available = availableMemory.readAvailableRamBytes()
+  const available = shell.machine().free
   const hint = available < fit.neededBytes ? ` ${row.label} ${copyeditFit.copyeditShortWords(fit.neededBytes, available)} \u{2014} close other apps before a rewrite.` : ""
   return `${statusWords()}${hint}`
 }

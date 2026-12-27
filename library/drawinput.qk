@@ -17,11 +17,11 @@ const ERASE_BELOW = "\x1b[J"
 function layout(text: string, at: int, width: int, look: Look): Layout {
   const shown = safe(text)
   const cursor = at < 0 ? 0 : (at > shown.length ? shown.length : at)
-  let margin = larger(cells.width(safe(look.prompt), wrap.joinerCells()), cells.width(safe(look.indent), wrap.joinerCells()))
+  let margin = max(cells.width(safe(look.prompt), wrap.joinerCells()), cells.width(safe(look.indent), wrap.joinerCells()))
   if (width - margin - 1 < 1) {
     margin = 0
   }
-  const room = larger(1, width - margin - 1)
+  const room = max(1, width - margin - 1)
   let rows: Row[] = []
   let row = 0
   let column = 0
@@ -98,7 +98,7 @@ function frame(l: Layout, look: Look, previous: Frame): Frame {
     widths.push(used)
   }
   const column = l.margin + l.column
-  return { rows, widths, top, row: l.row - top, column: column < l.width ? column : larger(0, l.width - 1), width: l.width }
+  return { rows, widths, top, row: l.row - top, column: column < l.width ? column : max(0, l.width - 1), width: l.width }
 }
 
 function draw(previous: Frame, next: Frame): string {
@@ -242,8 +242,4 @@ function blanks(text: string, from: int, to: int): int {
     i += 1
   }
   return i - from
-}
-
-function larger(a: int, b: int): int {
-  return a > b ? a : b
 }

@@ -1,30 +1,116 @@
-type Whose = "window" | "own"
+type Whose = "window" | "person" | "own"
+
+const TERMINALS_OWN = regex.compile("^(?:_|SHLVL|PWD|OLDPWD|TERM|COLORTERM|COLORFGBG|COLUMNS|LINES|TTY|GPG_TTY|WINDOW|WINDOWID|STY|LaunchInstanceID|SECURITYSESSIONID|SESSIONNAME|INVOCATION_ID|JOURNAL_STREAM|SYSTEMD_EXEC_PID|DESKTOP_STARTUP_ID|FNM_MULTISHELL_PATH)$|^(?:TERM_|LC_TERMINAL|TMUX|ITERM_|KITTY_|WEZTERM_|ALACRITTY_|GHOSTTY_|KONSOLE_|GNOME_TERMINAL_|VTE_|WT_|WARP_|ZELLIJ|VSCODE_|SSH_(?:TTY|CLIENT|CONNECTION)|XDG_(?:SESSION_|VTNR|ACTIVATION_TOKEN)|ATUIN_|STARSHIP_|_?P9K_|POSH_|MCFLY_|BLE_|__MISE_|DIRENV_|XPC_|__CF|MERCURY_|QUICKSILVER_)", "")
+const STEERING = ["PATH", "VIRTUAL_ENV", "SSH_AUTH_SOCK"]
+
+type Stand = { turn: int, written: int, steering: string }
+
+type Held = { window: Map<string, string> | null, settings: Map<string, string>, project: Map<string, string> }
 
 let started: Map<string, string> = new Map()
 let window: Map<string, string> | null = null
+let settings: Map<string, string> = new Map()
+let project: Map<string, string> = new Map()
+let turns = 0
+let writtenTurns = 0
 
 door function began(env: Map<string, string>) {
   started = env
 }
 
-door function windowTaken(env: Map<string, string>) {
+door function windowTaken(env: Map<string, string>) uses files, shell {
+  if (ofWork(env) != ofWork(window ?? windowOwn())) {
+    turns += 1
+  }
   window = env
+}
+
+door function variablesTurn(): int {
+  return turns
+}
+
+door function writtenTurn(): int {
+  return writtenTurns
+}
+
+function ofWork(env: Map<string, string>): Map<string, string> uses files {
+  let out: Map<string, string> = new Map()
+  for (const name of env.keys().sorted()) {
+    if (!regex.test(TERMINALS_OWN, name)) {
+      out.set(name, name.toUpperCase() == "PATH" ? pathOfWork(env[name], env.get("FNM_MULTISHELL_PATH") ?? "") : env[name])
+    }
+  }
+  return out
+}
+
+function pathOfWork(path: string, tabsOwn: string): string uses files {
+  if (tabsOwn == "" || !path.includes(tabsOwn)) {
+    return path
+  }
+  const between = files.system() == "windows" ? ";" : ":"
+  return path.split(between).map(folder => folder.startsWith(tabsOwn) ? realFolder(folder) : folder).join(between)
+}
+
+function realFolder(folder: string): string uses files {
+  return files.realpath(folder) catch { return folder }
+}
+
+function stand(): Stand uses files, shell {
+  const work = ofWork(hostEnv("person"))
+  return { turn: variablesTurn(), written: writtenTurn(), steering: STEERING.map(name => named(work, name) ?? "").join("\n") }
+}
+
+function steersAnew(from: Stand): bool uses files, shell {
+  const now = stand()
+  return from.written != now.written || from.steering != now.steering
 }
 
 door function windowHeld(): Map<string, string> | null {
   return window
 }
 
-door function windowVar(name: string): string | null uses shell {
+door function settingsTaken(env: Map<string, string>) {
+  if (env != settings) {
+    turns += 1
+    writtenTurns += 1
+  }
+  settings = env
+}
+
+door function settingsHeld(): Map<string, string> {
+  return settings
+}
+
+door function projectTaken(env: Map<string, string>) {
+  if (env != project) {
+    turns += 1
+    writtenTurns += 1
+  }
+  project = env
+}
+
+door function projectHeld(): Map<string, string> {
+  return project
+}
+
+door function windowVar(name: string): string | null uses files, shell {
+  return named(project, name) ?? personVar(name)
+}
+
+door function personVar(name: string): string | null uses files, shell {
   const held = window
   if (held == null) {
-    return shell.env(name)
+    return shell.env(name) ?? (shell.secrets().includes(name) ? started.get(name) : null)
   }
-  const exact = held.get(name)
+  return named(settings, name) ?? named(held, name)
+}
+
+function named(env: Map<string, string>, name: string): string | null uses files {
+  const exact = env.get(name)
   if (exact != null || files.system() != "windows") {
     return exact
   }
-  for (const [key, value] of held) {
+  for (const [key, value] of env) {
     if (key.toUpperCase() == name.toUpperCase()) {
       return value
     }
@@ -44,10 +130,35 @@ door function windowOwn(): Map<string, string> uses shell {
   return env
 }
 
-function hostEnv(whose: Whose): Map<string, string> uses shell {
-  return whose == "window" ? windowHeld() ?? shell.environ() : shell.environ()
+function heldHere(): Held {
+  return { window: windowHeld(), settings: settingsHeld(), project: projectHeld() }
 }
 
-function carried(whose: Whose): bool {
-  return whose == "window" && windowHeld() != null
+function hostEnv(whose: Whose, of: Held | null = null): Map<string, string> uses shell {
+  if (whose == "own") {
+    return shell.environ()
+  }
+  const held = of ?? heldHere()
+  const window = held.window
+  const env = window == null ? shell.environ() : laidOver(window, held.settings)
+  return whose == "window" ? laidOver(env, held.project) : env
+}
+
+function laidOver(env: Map<string, string>, over: Map<string, string>): Map<string, string> {
+  let out = env
+  for (const [name, value] of over) {
+    if (files.system() == "windows") {
+      for (const key of env.keys()) {
+        if (key.toUpperCase() == name.toUpperCase()) {
+          out.delete(key)
+        }
+      }
+    }
+    out.set(name, value)
+  }
+  return out
+}
+
+function carried(whose: Whose, of: Held | null): bool {
+  return whose != "own" && (of ?? heldHere()).window != null
 }

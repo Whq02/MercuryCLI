@@ -1,18 +1,48 @@
 const PROVIDER_MANAGED_EXACT = ["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "MERCURY_OAUTH_TOKEN", "MERCURY_MODEL", "MERCURY_DEFAULT_FABLE_MODEL", "MERCURY_DEFAULT_OPUS_MODEL", "MERCURY_DEFAULT_SONNET_MODEL", "MERCURY_DEFAULT_HAIKU_MODEL", "MERCURY_PROVIDER_MANAGED_BY_HOST", "MERCURY_PROVIDER_HEADERS", "MERCURY_PROVIDER_BETAS", "MERCURY_COMPAT_BASE_URL", "MERCURY_LOCAL_BASE_URL"]
 
-const OWN_SOURCE_ENV_VARS = ["MERCURY_CONFIG_DIR", "MERCURY_HOME", "MERCURY_VERSIONS_DIR", "MERCURY_UPDATE_API_BASE_URL", "MERCURY_UPDATE_CHANNEL_REPO", "MERCURY_GEMINI_AI_PLAN_CLIENT_ID", "MERCURY_GEMINI_AI_PLAN_CLIENT_SECRET", "MERCURY_GEMINI_API_BASE", "MERCURY_GEMINI_OAUTH_AUTH_BASE", "MERCURY_GEMINI_OAUTH_TOKEN_BASE", "MERCURY_GEMINI_OAUTH_REVOKE_BASE", "MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE", "MERCURY_GOOGLE_USERINFO_BASE", "MERCURY_AGY_LAUNCH_ROOTS", "MERCURY_AGY_EXEMPT_GENERATION", "MERCURY_LOCAL_PROBE_TARGETS", "PROGRAMDATA"]
-
-const SAFE_ENV_VARS = ["MERCURY_PROVIDER_HEADERS", "MERCURY_CUSTOM_MODEL_OPTION", "MERCURY_CUSTOM_MODEL_OPTION_DESCRIPTION", "MERCURY_CUSTOM_MODEL_OPTION_NAME", "MERCURY_MODEL", "MERCURY_SHELL_TIMEOUT_MS", "MERCURY_SHELL_MAX_OUTPUT", "MERCURY_SHELL_MAX_TIMEOUT_MS", "MERCURY_API_KEY_HELPER_TTL_MS", "MERCURY_MAX_OUTPUT_TOKENS", "MERCURY_BUG_COMMAND", "MERCURY_COST_WARNINGS", "MERCURY_ERROR_REPORTING", "MERCURY_FEEDBACK_COMMAND", "MERCURY_MCP_OUTPUT_TOKENS", "MERCURY_THINKING_BUDGET", "MERCURY_MCP_TIMEOUT_MS", "MERCURY_MCP_TOOL_TIMEOUT_MS", "MERCURY_TERMINAL_TITLE"]
+const ADDRESSES = ["ANTHROPIC_BASE_URL", "DASHSCOPE_BASE_URL", "HF_ENDPOINT", "OLLAMA_HOST", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
+const HOMES = ["HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]
+const ADDRESS_NAME = regex.compile("_(BASE_URL|API_BASE|API_URL|ENDPOINT|API_HOST|HOST|HEADERS)$", "")
+const KEY_ENDING = regex.compile("(_(API|ACCESS|AUTH|ADMIN|MANAGEMENT|VIRTUAL|PORTAL|OAUTH|SECRET))*_(KEY|TOKEN|PAT)(_ID|_SECRET)?$", "")
+const ROAD_NAME = regex.compile("_PROXY$|SSL_CERT(_FILE|_DIR)?$|(^|_)CA_?(BUNDLE|CERTS?|INFO|FILE|PATH)$|^GIT_SSL_|TLS_REJECT_UNAUTHORIZED$|STRICT_SSL$|^PYTHONHTTPSVERIFY$", "")
 
 function isProviderManagedEnvVar(key: string): bool {
   const upper = key.toUpperCase()
   return PROVIDER_MANAGED_EXACT.includes(upper) || credentialEnvSpellings.childWithheldCredentialEnvVars().includes(upper)
 }
 
-function isOwnSourceEnvVar(key: string): bool {
-  return OWN_SOURCE_ENV_VARS.includes(key.toUpperCase())
+function accountNames(): string[] {
+  let names = credentialEnvSpellings.keyNames().concat(ADDRESSES)
+  for (const signIn of signInList.SIGN_INS) {
+    names.push(...(signIn.plainEnv ?? []))
+  }
+  return names
 }
 
-function isSafeEnvVar(key: string): bool {
-  return SAFE_ENV_VARS.includes(key.toUpperCase())
+function providerNames(): string[] {
+  let names: string[] = []
+  for (const key of credentialEnvSpellings.keyNames()) {
+    const name = regex.replace(KEY_ENDING, key, "")
+    if (name != "" && name != key && !names.includes(name)) {
+      names.push(name)
+    }
+  }
+  return names
+}
+
+const ACCOUNTS = accountNames()
+const PROVIDERS = providerNames()
+
+function isMercuryName(name: string): bool {
+  const upper = name.toUpperCase()
+  return upper.startsWith("MERCURY_") || upper.startsWith("QUICKSILVER_")
+}
+
+function isOperatorsAlone(name: string): bool {
+  const upper = name.toUpperCase()
+  if (isMercuryName(upper)) {
+    const spec = flagRegistry.flagSpec(upper)
+    return spec == null ? true : flagSetBy.flagSetBy(spec.env) == "operator"
+  }
+  return ACCOUNTS.includes(upper) || HOMES.includes(upper) || regex.test(ROAD_NAME, upper) || regex.test(ADDRESS_NAME, upper) && PROVIDERS.some(provider => upper.startsWith(`${provider}_`))
 }

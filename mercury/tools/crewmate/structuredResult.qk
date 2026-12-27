@@ -56,6 +56,14 @@ function stretchOf(history: dialog.Turn[]): dialog.Turn[] {
   return history
 }
 
+function postsOnly(turn: dialog.Turn): bool {
+  return sendsOn(turn) && turn.parts.every(part => part.kind == "text" && part.meta == true) && turn.parts.some(part => part.kind == "text" && crew.posted(part.text))
+}
+
+function jobOf(history: dialog.Turn[]): dialog.Turn[] {
+  return history.slice(history.findLastIndex(turn => sendsOn(turn) && !postsOnly(turn)) + 1)
+}
+
 function withoutRepairTurns(turns: dialog.Turn[]): dialog.Turn[] {
   let out: dialog.Turn[] = []
   let repairing = false
@@ -141,7 +149,7 @@ function issueWords(text: string): string {
     }
   }
   const joined = squeezed.join(" ")
-  return joined.length > 300 ? `${joined.slice(0, 300)}\u{2026}` : joined
+  return utf8.clip(joined, 300)
 }
 
 function endedOnAReply(history: dialog.Turn[]): bool {
@@ -265,10 +273,14 @@ function outcomeOf(data: json.Value): Outcome | null {
   if (data == null || data.kind != "map") {
     return null
   }
-  const parsed = json.parse<Outcome>(json.stringify(data)) catch {
-    return null
+  return {
+    outcome: wirecore.text(data, "outcome"),
+    summary: wirecore.text(data, "summary"),
+    findings: jsonvalue.strings(wirecore.at(data, "findings")),
+    unresolved: jsonvalue.strings(wirecore.at(data, "unresolved")),
+    checks: jsonvalue.strings(wirecore.at(data, "checks")),
+    recommendedNextAction: wirecore.text(data, "recommendedNextAction")
   }
-  return parsed
 }
 
 function asksToGoOn(turn: dialog.Turn): bool {
@@ -301,12 +313,34 @@ function lastReply(turns: dialog.Turn[]): string {
   return said
 }
 
+function finalReplies(turns: dialog.Turn[], completed: bool): string[] {
+  const last = turns.findLastIndex(turn => turn.role == "assistant")
+  let out: string[] = []
+  for (let i = 0; i <= last; i += 1) {
+    if (turns[i].role != "assistant") {
+      continue
+    }
+    const answers = i + 1 < turns.length ? turns[i + 1].parts : []
+    const closed = turns[i].parts.some(part => accepted(part, answers))
+    if (i < last && !closed && (calls(turns[i]) || !postsOnly(turns[i + 1]))) {
+      continue
+    }
+    const words = lastReply(turns.slice(0, i + 1))
+    const said = words == "" && closed && completed ? outcomeOf(settle(turns.slice(0, i + 2)).data)?.summary.trim() ?? "" : words
+    if (said != "") {
+      out = out.filter(earlier => !said.includes(earlier))
+      out.push(said)
+    }
+  }
+  return out
+}
+
 function reportOf(history: dialog.Turn[], completed: bool): string {
-  const turns = stretchOf(history)
+  const turns = jobOf(history)
   const own = withoutRepairTurns(turns)
-  const last = lastReply(own)
-  if (last != "") {
-    return last
+  const replies = finalReplies(own, completed)
+  if (replies.length > 0) {
+    return replies.join("\n\n")
   }
   if (completed) {
     const declared = outcomeOf(settle(history).data)

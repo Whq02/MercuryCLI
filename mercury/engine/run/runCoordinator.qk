@@ -9,11 +9,9 @@ type RunReconcileResult =
   | { state: "recoverable", reason: string }
   | { state: "reconciled", snapshot: runKernel.RunSnapshot }
   | { state: "terminal", snapshot: runKernel.RunSnapshot }
-  | { state: "unavailable", reason: string, retryable: bool }
+  | { state: "unavailable", reason: string }
 
-type Applied = { snapshot: runKernel.RunSnapshot, save: bool }
-
-growing with runOwners let runs: Map<string, runKernel.RunSnapshot> = new Map()
+let runs: Map<string, runKernel.RunSnapshot> = new Map()
 let unsaved: string[] = []
 let resumeFoldNotice: ResumeFoldNotice | null = null
 
@@ -56,6 +54,11 @@ door function getRunSnapshot(owner: string): runKernel.RunSnapshot | null {
   return runs.get(owner) ?? null
 }
 
+door function forgetOwner(owner: string) {
+  runs.delete(owner)
+  unsaved = unsaved.filter(each => each != owner)
+}
+
 door function takeUnsaved(owner: string): bool {
   const was = unsaved.includes(owner)
   unsaved = unsaved.filter(each => each != owner)
@@ -94,7 +97,7 @@ function acceptUserRequest(owner: string, objective: string, rootMessageId: stri
   const held = getRunSnapshot(owner)
   const at = clock.now()
   if (held == null || runKernel.isTerminalLifecycle(held.lifecycle)) {
-    const fresh = runKernel.emptyRunSnapshot(oauthLifecycle.uuid(random.bytes(16)), owner, objective, rootMessageId, at)
+    const fresh = runKernel.emptyRunSnapshot(uuid.formatted(random.bytes(16)), owner, objective, rootMessageId, at)
     if (applied(owner, fresh, false)) {
       save(owner, fresh)
     }
@@ -214,7 +217,7 @@ function reconcileOnResume(owner: string) : RunReconcileResult uses files, shell
   }
   return match (load) {
     { state: "none" } => { state: "none" },
-    { state: "unavailable", reason, retryable } => { state: "unavailable", reason, retryable },
+    { state: "unavailable", reason } => { state: "unavailable", reason },
     { state: "recoverable", reason } => { state: "recoverable", reason },
     { state: "loaded", snapshot } => reconciled(owner, snapshot),
   }

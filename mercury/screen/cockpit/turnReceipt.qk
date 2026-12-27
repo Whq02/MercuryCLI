@@ -205,14 +205,6 @@ function countHunkLines(hunks: json.Value[], mut c: TurnReceiptCounts) {
   }
 }
 
-function createdLineCount(content: string): int {
-  if (content == "") {
-    return 0
-  }
-  const lines = content.split("\r\n").join("\n").split("\n")
-  return lines[lines.length - 1] == "" ? lines.length - 1 : lines.length
-}
-
 function countChangeViewResult(mut c: TurnReceiptCounts, r: json.Value): bool {
   const view = wirecore.at(r, "changeView")
   const viewFiles = wirecore.at(view, "files")
@@ -269,7 +261,7 @@ function countEditResult(mut c: TurnReceiptCounts, call: dialog.Part, result: di
   c.fileEdits += 1
   const content = wirecore.at(r, "content")
   if (kind == "create" && patch.list.length == 0 && content != null && content.kind == "string") {
-    c.adds += createdLineCount(content.string)
+    c.adds += cutOutput.lineCountOf(content.string)
     return true
   }
   countHunkLines(patch.list, c)
@@ -292,12 +284,12 @@ function countDelegatedResult(mut c: TurnReceiptCounts, call: dialog.Part, resul
   const raw = wirecore.at(r, "billingSources")
   if (raw != null && raw.kind == "list") {
     for (const row of raw.list) {
-      c.delegatedCostUSD += catalogueBody.amount(wirecore.at(row, "costUSD")) ?? 0.0
+      c.delegatedCostUSD += jsonvalue.floatOf(wirecore.at(row, "costUSD")) ?? 0.0
       c.delegatedUnpriced += wirecore.number(row, "unpricedTurns")
     }
     return true
   }
-  const cost = catalogueBody.amount(wirecore.at(r, "costUSD"))
+  const cost = jsonvalue.floatOf(wirecore.at(r, "costUSD"))
   if (cost != null) {
     c.delegatedCostUSD += cost
   } else {

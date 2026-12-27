@@ -19,10 +19,19 @@ type Entry = {
   pidAt?: string
 }
 
+type Held = { inode: int, device: int, end: int, entries: Map<string, Entry> }
+
 const LEDGER_FILES_CAP = 300
+const FILES_A_LINE = 16
 const LEDGER_SCAN_BYTES = 2097152
+const READ_BYTES = 4194304
+const TRIM_FLOOR_BYTES = 262144
+const TRIM_TIMES = 4
 const HANDOFF_TEXT_CAP = 8000
 const INTERRUPTED_OUTCOME = "interrupted"
+
+cache(2) let held: Map<string, Held> = new Map()
+cache(16) let own: Set<string> = new Set()
 
 function strings(v: json.Value): string[] {
   let out: string[] = []
@@ -39,7 +48,7 @@ function strings(v: json.Value): string[] {
 }
 
 function asEntry(raw: json.Value): Entry | null {
-  const row = entryCodec.object(raw)
+  const row = jsonvalue.fieldsOf(raw)
   if (row == null) {
     return null
   }
@@ -67,7 +76,7 @@ function asEntry(raw: json.Value): Entry | null {
     if (text == null || text.kind != "string" || at == null || at.kind != "string") {
       return null
     }
-    handoff = entryCodec.yes(wirecore.at(given, "workedAfter")) ? { text, at, workedAfter: true } : { text, at }
+    handoff = jsonvalue.isTrue(wirecore.at(given, "workedAfter")) ? { text, at, workedAfter: true } : { text, at }
   }
   const ended = row.get("endedAt")
   const outcome = row.get("outcome")
@@ -91,39 +100,110 @@ function asEntry(raw: json.Value): Entry | null {
   return entry
 }
 
+door function heldAt(path: string): Held | null {
+  return held.get(path)
+}
+
+door function hold(path: string, known: Held) {
+  held.set(path, known)
+}
+
+door function holdEntry(path: string, known: Held, entry: Entry) {
+  let now = held.get(path) ?? known
+  now.entries.set(entry.sessionId, entry)
+  held.set(path, now)
+  own.add(entry.sessionId)
+}
+
+door function ownEntries(): Set<string> {
+  return own
+}
+
+function taken(mut entries: Map<string, Entry>, line: string, own: Set<string>) {
+  const parsed = json.parse(line) catch {
+    return
+  }
+  const entry = asEntry(parsed)
+  if (entry == null || own.has(entry.sessionId) && entries.has(entry.sessionId)) {
+    return
+  }
+  entries.delete(entry.sessionId)
+  entries.set(entry.sessionId, entry)
+}
+
+function known(path: string): Held uses files {
+  const facts = files.stat(path) catch {
+    const unmade = heldAt(path)
+    return unmade != null && unmade.inode == 0 ? unmade : { inode: 0, device: 0, end: 0, entries: new Map() }
+  }
+  const before = heldAt(path)
+  const same = before != null && before.inode == facts.inode && before.device == facts.device && before.end <= facts.size
+  const grown = same || before?.inode == 0 ? before : null
+  if (grown != null && grown.end == facts.size) {
+    return grown
+  }
+  let entries: Map<string, Entry> = grown == null ? new Map() : grown.entries
+  let at = grown == null ? 0 : grown.end
+  let rest = ""
+  while (at < facts.size) {
+    const piece = files.part(path, at, min(READ_BYTES, facts.size - at)) catch {
+      break
+    }
+    if (piece == "") {
+      break
+    }
+    at += piece.length
+    const text = rest + piece
+    const whole = text.lastIndexOf("\n") + 1
+    for (const line of text.slice(0, whole).split("\n")) {
+      taken(entries, line, ownEntries())
+    }
+    rest = text.slice(whole)
+  }
+  const now: Held = { inode: facts.inode, device: facts.device, end: at - rest.length, entries }
+  hold(path, now)
+  return now
+}
+
 function readLedger(path: string): Entry[] uses files {
-  const text = files.read(path) catch {
-    return []
+  return known(path).entries.values().sort((a, b) => a.ordinal - b.ordinal)
+}
+
+function entryOf(path: string, sessionId: string): Entry | null uses files {
+  return known(path).entries.get(sessionId)
+}
+
+function trimmed(path: string, sessionId: string) uses files, shell, clock, random, screen {
+  const now = known(path)
+  const text = now.entries.values().map(entry => `${json.stringify(entry)}\n`).join("")
+  if (now.end >= TRIM_FLOOR_BYTES && now.end >= text.length * TRIM_TIMES) {
+    replaced(path, now, text, `${path}.${sessionId}`)
   }
-  let order: string[] = []
-  let found: Map<string, Entry> = new Map()
-  for (const line of text.split("\n")) {
-    if (line.trim() == "") {
-      continue
-    }
-    const parsed = json.parse(line) catch {
-      continue
-    }
-    const entry = asEntry(parsed)
-    if (entry == null) {
-      continue
-    }
-    if (found.has(entry.sessionId)) {
-      order = order.filter(id => id != entry.sessionId)
-    }
-    order.push(entry.sessionId)
-    found.set(entry.sessionId, entry)
+}
+
+function forgetSessions(path: string, gone: Map<string, bool>) uses files, shell, clock, random, screen {
+  const now = known(path)
+  const kept = now.entries.values().filter(entry => !gone.has(entry.sessionId))
+  if (kept.length < now.entries.size) {
+    replaced(path, now, kept.map(entry => `${json.stringify(entry)}\n`).join(""), `${path}.kept`)
   }
-  let entries: Entry[] = []
-  for (const id of order) {
-    const entry = found.get(id)
-    if (entry == null) {
-      continue
+}
+
+function replaced(path: string, now: Held, text: string, aside: string) uses files, shell, clock, random, screen {
+  try {
+    files.remove(aside) catch {
+      files.NotFound => {}
     }
-    entries.push(entry)
+    files.writeNew(aside, text, 0o600)
+    const facts = files.stat(path)
+    if (facts.size == now.end && facts.inode == now.inode) {
+      files.rename(aside, path)
+    } else {
+      files.remove(aside)
+    }
+  } catch (e) {
+    debugLog.logForDebugging(`the lineage ledger ${path} keeps its older lines: ${e}`, "warn")
   }
-  entries.sort((a, b) => a.ordinal - b.ordinal)
-  return entries
 }
 
 function heldAfter(root: string, sessionId: string, usedAt: int, now: int): string[] uses files, shell, clock {
@@ -159,7 +239,7 @@ function heldAfter(root: string, sessionId: string, usedAt: int, now: int): stri
 }
 
 function endedBefore(entry: Entry, at: int): bool {
-  const ended = entry.endedAt == null ? null : entryPage.msOf(entry.endedAt)
+  const ended = entry.endedAt == null ? null : instants.read(entry.endedAt)
   return ended != null && ended < at
 }
 
@@ -173,7 +253,7 @@ function ledgerEntryOf(entries: Entry[], sessionId: string): Entry | null {
 }
 
 function ensured(folder: string) uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const parent = paths.dirname(style, folder)
   if (parent != folder && parent != "" && gitRoot.kindOf(parent, paths.basename(style, folder)) == "") {
     ensured(parent)
@@ -186,7 +266,7 @@ function ensured(folder: string) uses files {
 }
 
 function appendLine(path: string, entry: Entry): bool uses files {
-  ensured(paths.dirname(gitRoot.style(), path))
+  ensured(paths.dirname(filesPath.style(), path))
   const size = files.stat(path) catch {
     return writeLine(path, "", entry)
   }
@@ -208,26 +288,29 @@ function writeLine(path: string, separator: string, entry: Entry): bool uses fil
   }
 }
 
-function openEntry(path: string, sessionId: string, model: string, now: string): Entry | null uses files {
-  const entries = readLedger(path)
-  const existing = ledgerEntryOf(entries, sessionId)
-  let entry: Entry = { ordinal: entries.length + 1, sessionId, startedAt: now, endedAt: null, askedAt: null, engines: [{ model, at: now }], rulings: [], retained: [], corrected: [], files: [], outcome: null, handoff: null }
+function openEntry(path: string, sessionId: string, model: string, now: string): Entry uses files, shell, clock, random, screen {
+  trimmed(path, sessionId)
+  const standing = known(path)
+  const existing = standing.entries.get(sessionId)
+  let entry: Entry = { ordinal: standing.entries.size + 1, sessionId, startedAt: now, endedAt: null, askedAt: null, engines: [{ model, at: now }], rulings: [], retained: [], corrected: [], files: [], outcome: null, handoff: null }
   if (existing != null) {
     const same = existing.engines.length > 0 && existing.engines[existing.engines.length - 1].model == model
     entry = { ...existing, endedAt: null, outcome: null, engines: same ? existing.engines : existing.engines.concat([{ model, at: now }]) }
   }
-  return appendLine(path, entry) ? entry : null
+  holdEntry(path, standing, entry)
+  return entry
 }
 
 function updated(path: string, sessionId: string, next: Entry | null): Entry | null uses files {
   if (next == null) {
-    return ledgerEntryOf(readLedger(path), sessionId)
+    return entryOf(path, sessionId)
   }
-  return appendLine(path, next) ? next : ledgerEntryOf(readLedger(path), sessionId)
+  holdEntry(path, known(path), next)
+  return appendLine(path, next) ? next : null
 }
 
 function recordEngine(path: string, sessionId: string, model: string, now: string): Entry | null uses files {
-  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  const entry = entryOf(path, sessionId)
   if (entry == null || (entry.engines.length > 0 && entry.engines[entry.engines.length - 1].model == model)) {
     return entry
   }
@@ -235,7 +318,7 @@ function recordEngine(path: string, sessionId: string, model: string, now: strin
 }
 
 function recordRuling(path: string, sessionId: string, rulingId: string): Entry | null uses files {
-  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  const entry = entryOf(path, sessionId)
   if (entry == null || entry.rulings.includes(rulingId)) {
     return entry
   }
@@ -243,7 +326,7 @@ function recordRuling(path: string, sessionId: string, rulingId: string): Entry 
 }
 
 function recordFact(path: string, sessionId: string, factId: string, kind: "retained" | "corrected"): Entry | null uses files {
-  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  const entry = entryOf(path, sessionId)
   if (entry == null) {
     return null
   }
@@ -253,16 +336,28 @@ function recordFact(path: string, sessionId: string, factId: string, kind: "reta
   return entry.corrected.includes(factId) ? entry : updated(path, sessionId, { ...entry, corrected: entry.corrected.concat([factId]) })
 }
 
-function recordFile(path: string, sessionId: string, file: string): Entry | null uses files {
-  const entry = ledgerEntryOf(readLedger(path), sessionId)
+function recordFile(path: string, sessionId: string, file: string): bool uses files {
+  let now = known(path)
+  const entry = now.entries.get(sessionId)
   if (entry == null || entry.files.includes(file) || entry.files.length >= LEDGER_FILES_CAP) {
-    return entry
+    return false
   }
-  return updated(path, sessionId, { ...entry, files: entry.files.concat([file]) })
+  const next = { ...entry, files: entry.files.concat([file]) }
+  if (next.files.length % FILES_A_LINE == 0) {
+    updated(path, sessionId, next)
+    return false
+  }
+  now.entries.set(sessionId, next)
+  hold(path, now)
+  return true
+}
+
+function writeFiles(path: string, sessionId: string) uses files {
+  updated(path, sessionId, entryOf(path, sessionId))
 }
 
 function recordAsked(path: string, sessionId: string, now: string): Entry | null uses files {
-  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  const entry = entryOf(path, sessionId)
   if (entry == null) {
     return null
   }
@@ -287,7 +382,7 @@ function clipHandoff(text: string): string {
 }
 
 function recordHandoff(path: string, sessionId: string, text: string, now: string): Entry | null uses files {
-  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  const entry = entryOf(path, sessionId)
   if (entry == null || text.trim() == "") {
     return entry
   }
@@ -295,7 +390,7 @@ function recordHandoff(path: string, sessionId: string, text: string, now: strin
 }
 
 function closeEntry(path: string, sessionId: string, outcome: string, handoff: string, now: string): Entry | null uses files {
-  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  const entry = entryOf(path, sessionId)
   if (entry == null) {
     return null
   }

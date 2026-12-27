@@ -1,4 +1,4 @@
-type Summary = { status: "info", evidence: string }
+type Summary = { evidence: string }
 
 function isModelFromDisabledProvider(model: string | null): bool {
   if (model == null || model.trim() == "") {
@@ -35,5 +35,5 @@ function disabledProvidersHealthSummary(): Summary | null {
   if (unknown.length > 0) {
     parts.push(`unknown provider name(s) in engine.disabledProviders ignored: ${unknown.join(", ")}`)
   }
-  return { status: "info", evidence: parts.join(itemGap.GAP) }
+  return { evidence: parts.join(itemGap.GAP) }
 }

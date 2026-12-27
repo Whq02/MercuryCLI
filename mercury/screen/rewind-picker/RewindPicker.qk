@@ -1,5 +1,6 @@
 type State = {
   history: dialog.Turn[],
+  older: chatBook.Older,
   selectable: int[],
   checkpoints: connectorTypes.CheckpointFactsV1,
   mutating: string[],
@@ -39,7 +40,7 @@ function selectableUserMessagesFilter(turn: dialog.Turn): bool {
   if (first.kind == "text" && turnCut.isTurnCutText(first.text)) {
     return false
   }
-  if (!turn.parts.some(part => part.kind == "text" && part.meta != true)) {
+  if (!turn.parts.some(part => part.kind == "text" && part.meta != true && part.virtual != true)) {
     return false
   }
   let whole = ""
@@ -68,17 +69,23 @@ function selectableOf(history: dialog.Turn[], restorable: string[]): int[] {
   return selectable
 }
 
-function start(history: dialog.Turn[], checkpoints: connectorTypes.CheckpointFactsV1, mutating: string[]): State {
+function start(older: chatBook.Older, held: dialog.Turn[], checkpoints: connectorTypes.CheckpointFactsV1, mutating: string[]): State {
+  const history = older.turns.concat(held)
   const selectable = selectableOf(history, checkpoints.capture == "on" ? checkpoints.restorable : [])
   const entries = selectable.length + (checkpoints.undo != null ? 1 : 0) + 1
-  return { history, selectable, checkpoints, mutating, phase: "pick", feedback: SelectInputOption.field(""), index: max(0, entries - 1), focused: 0, optionTop: 0, busy: false, error: null, storeStats: null }
+  return { history, older, selectable, checkpoints, mutating, phase: "pick", feedback: SelectInputOption.field(""), index: max(0, entries - 1), focused: 0, optionTop: 0, busy: false, error: null, storeStats: null }
 }
 
-function withHistory(s: State, history: dialog.Turn[]): State | null {
-  if (s.busy || history.length == s.history.length && history.every((turn, i) => idOf(turn) == idOf(s.history[i]))) {
+function withHistory(s: State, book: chatBook.Book, held: dialog.Turn[]): State | null uses files, clock {
+  if (s.busy) {
     return s
   }
-  const next = { ...s, history, selectable: selectableOf(history, historyOn(s) ? s.checkpoints.restorable : []) }
+  const older = chatBook.older(book, s.older)
+  const history = older.turns.concat(held)
+  if (history.length == s.history.length && history.every((turn, i) => idOf(turn) == idOf(s.history[i]))) {
+    return { ...s, history, older }
+  }
+  const next = { ...s, history, older, selectable: selectableOf(history, historyOn(s) ? s.checkpoints.restorable : []) }
   if (next.phase == "pick") {
     return { ...next, index: min(next.index, entryCount(next) - 1) }
   }
@@ -94,7 +101,11 @@ function entryCount(s: State): int {
 }
 
 function chosen(s: State): dialog.Turn | null {
-  return s.index < s.selectable.length ? s.history[s.selectable[s.index]] : null
+  return s.index >= 0 && s.index < s.selectable.length ? s.history[s.selectable[s.index]] : null
+}
+
+function lastPoint(s: State): State {
+  return { ...s, index: s.selectable.length - 1 }
 }
 
 function idOf(turn: dialog.Turn | null): string {
@@ -102,7 +113,12 @@ function idOf(turn: dialog.Turn | null): string {
     return ""
   }
   const said = rewindPreview.promptPart(turn)
-  return ladder.isFoldCapsule(turn) && said != null ? dialog.rowOf(said) ?? "" : turn.id ?? ""
+  if (ladder.isFoldCapsule(turn) && said != null) {
+    return dialog.rowOf(said) ?? ""
+  }
+  const first = turn.parts.at(0)
+  const led = first != null && first.kind == "text" && first.virtual == true && first.meta != true && first.text == ""
+  return (led && said != null ? dialog.rowOf(said) : null) ?? turn.id ?? ""
 }
 
 function hasSavedPoint(s: State, id: string): bool {
@@ -252,15 +268,19 @@ function betweenLine(s: State, entryIndex: int): string {
   }
   const next = entryIndex + 1 < s.selectable.length ? idOf(s.history[s.selectable[entryIndex + 1]]) : null
   const between = rewindStats.statsBetween(s.history, id, next == "" ? null : next, s.mutating)
-  if (between.files.length == 0) {
-    if (between.shellCommands > 0) {
-      return between.shellCommands == 1 ? "1 shell command ran \u{2014} changes it made are not put back" : `${between.shellCommands} shell commands ran \u{2014} changes they made are not put back`
+  const ran = rewindStats.commandsAt(s.checkpoints, id)
+  const files = between.files.concat(ran?.files ?? [])
+  const left = max(0, between.shellCommands - (ran?.covered ?? 0))
+  if (files.length == 0) {
+    if (left > 0) {
+      return left == 1 ? "1 shell command ran \u{2014} changes it made are not put back" : `${left} shell commands ran \u{2014} changes they made are not put back`
     }
     return "no code changes"
   }
-  const changed = `${rewindStats.describeFiles(between.files)} +${between.insertions} -${between.deletions}`
-  if (between.shellCommands > 0) {
-    return `${changed}${itemGap.GAP}${between.shellCommands == 1 ? "1 shell command ran (not put back)" : `${between.shellCommands} shell commands ran (not put back)`}`
+  const lines = ran?.counted == false ? "" : ` +${between.insertions + (ran?.added ?? 0)} -${between.deletions + (ran?.removed ?? 0)}`
+  const changed = `${rewindStats.describeFiles(files, between.files.length + (ran?.count ?? 0))}${lines}`
+  if (left > 0) {
+    return `${changed}${itemGap.GAP}${left == 1 ? "1 shell command ran (not put back)" : `${left} shell commands ran (not put back)`}`
   }
   return changed
 }
@@ -283,7 +303,7 @@ function pickView(s: State, columns: int, t: mercuryTokens.Tokens): string[] {
     const pointer = focused ? `${glyphs.GLYPH.prompt} ` : "  "
     if (at == undoAt) {
       rows.push(focused ? color.paint(`${pointer}Undo the rewind`, t.accent) : `${pointer}Undo the rewind`)
-      rows.push(style.paint("    Restore the previous files; conversation unchanged.", dim))
+      rows.push(style.paint("    Restore what the rewind took back.", dim))
     } else if (at >= s.selectable.length) {
       rows.push((focused ? color.paint(pointer, t.accent) : pointer) + style.paint("(current prompt)", { ...dim, italic: true }))
     } else {
@@ -310,10 +330,12 @@ function codeLine(s: State, value: string, shellCommandsAfter: int): string | nu
     if (stats == null) {
       return "Asking the session what a restore would touch\u{2026}"
     }
+    const kept = stats.filesKept ?? []
+    const stays = kept.length == 0 ? "" : `${rewindStats.staysLine(rewindStats.describeFiles(kept), kept.length)}.`
     if (stats.filesChanged.length == 0) {
-      return shellCommandsAfter > 0 ? "No Edit or Write changes to restore; shell commands ran after this point and what they changed is not put back." : "The files already match this point."
+      return stays != "" ? stays : shellCommandsAfter > 0 ? "No Edit or Write changes to restore; shell commands ran after this point and what they changed is not put back." : "The files already match this point."
     }
-    return `Restores ${rewindStats.describeFiles(stats.filesChanged)} +${stats.insertions} -${stats.deletions}.`
+    return `Restores ${rewindStats.describeFiles(stats.filesChanged)} +${stats.insertions} -${stats.deletions}.${stays == "" ? "" : ` ${stays}`}`
   }
   return "The files are unchanged."
 }
@@ -345,7 +367,7 @@ function confirmView(s: State, turn: dialog.Turn, columns: int, now: int, t: mer
   for (const row of wrap.lines(options[focused].description, inner)) {
     body.push(style.paint(row, dim))
   }
-  const shellCommandsAfter = rewindStats.mutatingShellCountAfter(s.history, id, s.mutating)
+  const shellCommandsAfter = max(0, rewindStats.mutatingShellCountAfter(s.history, id, s.mutating) - rewindStats.commandsPutBackAfter(s.checkpoints, id))
   const restores = value == "both" || value == "code"
   const code = codeLine(s, value, shellCommandsAfter)
   if (code != null) {
@@ -365,7 +387,7 @@ function confirmView(s: State, turn: dialog.Turn, columns: int, now: int, t: mer
   }
   if (canRestoreCode(s)) {
     body.push("")
-    for (const row of wrap.lines("A file edited by hand since the session last touched it is refused by name \u{2014} nothing is restored until you resolve it.", inner)) {
+    for (const row of wrap.lines("Your own lines stay.", inner)) {
       body.push(style.paint(row, dim))
     }
   }

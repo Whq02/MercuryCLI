@@ -1,4 +1,6 @@
 const STILL_WORKING = "The computer is still working through earlier requests here. Try again in a moment."
+const CONTROLS = ["set_title", "send_now", "stop_work", "resume_mate", "set_schedule"]
+const SIGN_INS = ["sign_in", "sign_code"]
 const HELD_ACTS = 1024
 const HELD_WORDS = 16777216
 
@@ -11,7 +13,6 @@ let lines: Map<string, int[]> = new Map()
 let tickets = 0
 let running: Map<int, int> = new Map()
 let finished: int[] = []
-let open = false
 
 function heldPictures(): int {
   return 2 * phoneImages.PHONE_IMAGES.count * ((phoneImages.PHONE_IMAGES.bytes + 2) / 3) * 4
@@ -23,11 +24,9 @@ door function opened() {
   tickets = 0
   running = new Map()
   finished = []
-  open = true
 }
 
 door function closing(): int[] {
-  open = false
   const out = running.values()
   running = new Map()
   finished = []
@@ -86,20 +85,6 @@ door function spawnAct(ticket: int, keys: string[], weighs: Weight, from: machin
   running.set(ticket, jobs.kept(spawn act(ticket, keys, weighs, from, kind, got)))
 }
 
-door function settledTokens(): int[] {
-  let out: int[] = []
-  for (const ticket of finished) {
-    const token = running.get(ticket)
-    if (token == null) {
-      continue
-    }
-    out.push(token)
-    running.delete(ticket)
-  }
-  finished = []
-  return out
-}
-
 door function reapedAct(token: int) uses files, shell, screen, network, clock, random, secrets {
   const job: Job<int> | null = jobs.taken(token)
   if (job == null) {
@@ -112,12 +97,6 @@ door function reapedAct(token: int) uses files, shell, screen, network, clock, r
   }
 }
 
-function reap() uses files, shell, screen, network, clock, random, secrets {
-  for (const token of settledTokens()) {
-    reapedAct(token)
-  }
-}
-
 function weightOf(prompt: json.Value): Weight {
   const content = wirecore.at(prompt, "content")
   if (content != null && content.kind == "string") {
@@ -125,7 +104,7 @@ function weightOf(prompt: json.Value): Weight {
   }
   let words = 0
   let pictures = 0
-  for (const block of wireSession.blocksOf(content)) {
+  for (const block of jsonvalue.listOf(content)) {
     if (wirecore.text(block, "type") == "text") {
       words += utf8.count(wirecore.text(block, "text"))
     } else {
@@ -158,6 +137,22 @@ function act(ticket: int, keys: string[], weighs: Weight, from: machine.Conn, ki
       chatActs.setEffortAct(from, op, chat, wirecore.text(got, "effort"))
     } else if (kind == "set_model") {
       chatActs.setModelAct(from, op, chat, wirecore.text(got, "model"))
+    } else if (kind == "set_mode") {
+      chatControls.setModeAct(from, op, chat, wirecore.text(got, "mode"))
+    } else if (kind == "set_title") {
+      chatControls.setTitleAct(from, op, chat, wirecore.text(got, "title"))
+    } else if (kind == "send_now") {
+      chatControls.sendNowAct(from, op, chat)
+    } else if (kind == "stop_work") {
+      chatControls.stopWorkAct(from, op, chat, wirecore.text(got, "work"))
+    } else if (kind == "resume_mate") {
+      chatControls.resumeMateAct(from, op, chat, wirecore.text(got, "mate"))
+    } else if (kind == "set_schedule") {
+      chatControls.setScheduleAct(from, op, chat, wirecore.text(got, "schedule"), wirecore.text(got, "to"))
+    } else if (kind == "sign_in") {
+      phoneSignIn.signInAct(from, op, chat, wirecore.text(got, "way"))
+    } else if (kind == "sign_code") {
+      phoneSignIn.codeAct(from, op, wirecore.text(got, "id"), wirecore.text(got, "code"))
     }
   } catch (e: Fault) {
     debugLog.logForDebugging(`[phone-door] the act ${kind} failed: ${e.what} at ${e.at}`, "warn")
@@ -174,8 +169,11 @@ function whenFull(kind: string): json.Value {
   if (kind == "answer") {
     return { kind: "map", map: { to: str("not_answered"), words: str(STILL_WORKING) } }
   }
-  if (kind == "set_model" || kind == "set_effort") {
+  if (kind == "set_model" || kind == "set_effort" || kind == "set_mode") {
     return { kind: "map", map: { to: str("not_switched"), words: str(STILL_WORKING) } }
+  }
+  if (CONTROLS.includes(kind) || SIGN_INS.includes(kind)) {
+    return chatControls.notDone(STILL_WORKING)
   }
   return { kind: "map", map: { to: str("not_delivered"), words: str(STILL_WORKING) } }
 }
@@ -189,12 +187,19 @@ function inLine(from: machine.Conn, kind: string, got: json.Value, keys: string[
   spawnAct(ticket, keys, weighs, from, kind, got)
 }
 
+function leastOf(got: json.Value): int | null {
+  const least = wirecore.at(got, "least")
+  return least != null && least.kind == "int" ? least.int : null
+}
+
 function heard(from: machine.Conn, kind: string, got: json.Value) uses files, shell, screen, network, clock, random, secrets {
   const nothing: Weight = { words: 0, pictures: 0 }
   const chat = wirecore.text(got, "chat")
   if (kind == "watch") {
-    const least = wirecore.at(got, "least")
-    chatWatch.watch(from.id, from.device, chat, wirecore.number(got, "after"), least != null && least.kind == "int" ? least.int : null)
+    chatWatch.watch(from.id, from.device, chat, wirecore.number(got, "after"), leastOf(got))
+    phoneSignIn.tellsAgain(from, chat)
+  } else if (kind == "peek") {
+    chatWatch.peek(from.id, chat, wirecore.number(got, "after"), leastOf(got))
   } else if (kind == "earlier") {
     chatWatch.earlier(from.id, chat, wirecore.number(got, "before"), wirecore.number(got, "least"))
   } else if (kind == "unwatch") {
@@ -205,8 +210,10 @@ function heard(from: machine.Conn, kind: string, got: json.Value) uses files, sh
   } else if (kind == "say") {
     const prompt = wirecore.at(got, "prompt")
     inLine(from, kind, got, [chat, wirecore.text(prompt, "id")], weightOf(prompt))
-  } else if (kind == "withdraw" || kind == "interrupt" || kind == "answer" || kind == "archive" || kind == "set_model" || kind == "set_effort") {
+  } else if (kind == "withdraw" || kind == "interrupt" || kind == "answer" || kind == "archive" || kind == "set_model" || kind == "set_effort" || kind == "set_mode" || CONTROLS.includes(kind)) {
     inLine(from, kind, got, [chat], nothing)
+  } else if (SIGN_INS.includes(kind)) {
+    inLine(from, kind, got, ["sign-in"], nothing)
   } else if (kind == "set_mute") {
     notices.setMute(from, wirecore.text(got, "op"), chat, notices.mutedAt(got))
   } else {
@@ -227,4 +234,5 @@ function end() uses files, shell, screen, network, clock, random, secrets {
   }
   chatActs.callsEnded()
   chatWatch.end()
+  chatKnown.settle()
 }

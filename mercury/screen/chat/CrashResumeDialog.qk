@@ -33,7 +33,7 @@ function CrashResumeDialog(s: State, columns: int, rows: int, compact: bool): st
   const width = max(1, columns - 4)
   const staged = s.staged
   const component = staged.component
-  const what = `${staged.origin}${component != null && component != "" ? ` in ${component}` : ""} \u{2014} ${staged.message.slice(0, 80)}`
+  const what = `${staged.origin}${component != null && component != "" ? ` in ${component}` : ""} \u{2014} ${utf8.slice(staged.message, 0, 80)}`
   const which = `session ${staged.sessionId.slice(0, 8)}${s.where}${staged.moreCount > 0 ? `${itemGap.GAP}+${staged.moreCount} more report(s) in /health` : ""}`
   const body = [
     "",

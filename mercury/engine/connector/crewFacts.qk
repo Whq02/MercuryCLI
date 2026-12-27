@@ -30,8 +30,7 @@ type CrewmateFacts = {
   pendingAsks: int,
   unreadNotices: int,
   recent?: renderToolActivity.ToolActivity[],
-  toolUseId: string | null,
-  worktree: string | null
+  toolUseId: string | null
 }
 
 const CREW_INTERRUPTED_BY_OPERATOR_WORDS = "interrupted by the operator on its screen"
@@ -132,8 +131,7 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
     pendingAsks: seat.asks ?? 0,
     unreadNotices: seat.unread ?? 0,
     recent: seat.recent ?? [],
-    toolUseId: word(seat.toolUseId ?? ""),
-    worktree: null
+    toolUseId: word(seat.toolUseId ?? "")
   }
 }
 
@@ -144,6 +142,18 @@ function hostedSeatOf(row: connectorTypes.WorkRowV1): helmLanesModelTypes.CrewSe
 
 function hostedSeats(rows: connectorTypes.WorkRowV1[]): helmLanesModelTypes.CrewSeat[] {
   return rows.filter(row => row.kind == "agent").map(row => hostedSeatOf(row))
+}
+
+function leftSeat(seat: helmLanesModelTypes.CrewSeat, now: int): helmLanesModelTypes.CrewSeat {
+  return seat.state == "running" && seat.pause == null ? { ...seat, state: "stopped", ended: now, phase: null, wait: "" } : seat
+}
+
+function withEarlier(current: helmLanesModelTypes.CrewSeat[], earlier: helmLanesModelTypes.CrewSeat[]): helmLanesModelTypes.CrewSeat[] {
+  if (current.length < workRoster.ENDED_KEPT) {
+    return current
+  }
+  const here = new Set(current.map(seat => seat.name))
+  return current.concat(earlier.filter(seat => seat.state != "running" && !here.has(seat.name)))
 }
 
 function crewmatesOf(seats: helmLanesModelTypes.CrewSeat[]): CrewmateFacts[] {
@@ -232,14 +242,6 @@ function crewUnreadLabel(facts: CrewmateFacts): string | null {
     return null
   }
   return `${facts.unreadNotices} unread`
-}
-
-function crewToolUsesLabel(facts: CrewmateFacts): string | null {
-  const count = facts.toolUses
-  if (count == null) {
-    return null
-  }
-  return `${count} tool use${count == 1 ? "" : "s"}`
 }
 
 function crewWaitingWords(running: int): string | null {

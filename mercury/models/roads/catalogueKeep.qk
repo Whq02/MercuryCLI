@@ -15,6 +15,14 @@ function path(name: string): string | null uses files, shell {
   return home == null ? null : paths.join(filesPath.style(), paths.join(filesPath.style(), home, FOLDER), `${name}.json`)
 }
 
+function accountOf(name: string): string {
+  return accountSlots.accountMark(name.startsWith("anthropic-") ? "anthropic" : name.startsWith("openai-") ? "openai" : name)
+}
+
+function boundToAnAccount(name: string): bool {
+  return !name.startsWith("compat-")
+}
+
 function kept(name: string): string | null uses files, shell {
   const at = path(name)
   if (at == null) {
@@ -23,7 +31,13 @@ function kept(name: string): string | null uses files, shell {
   const text = files.read(at) catch {
     return null
   }
-  return text
+  if (!boundToAnAccount(name)) {
+    return text
+  }
+  const account = accountOf(name)
+  const read = wirecore.parse(text)
+  const list = wirecore.at(read, "list")
+  return account != "" && list != null && wirecore.text(read, "account") == account ? json.stringify(list) : null
 }
 
 function readByAnother(name: string, heldAtMs: int, now: int): string | null uses files, shell {
@@ -40,9 +54,18 @@ function keep(name: string, text: string) uses files, shell {
   if (at == null) {
     return
   }
+  let whole = text
+  if (boundToAnAccount(name)) {
+    const account = accountOf(name)
+    const list = wirecore.parse(text)
+    if (account == "" || list == null) {
+      return
+    }
+    whole = json.stringify({ kind: "map", map: { account: jsonvalue.text(account), list } })
+  }
   try {
     folders.make(paths.dirname(filesPath.style(), at))
-    files.write(at, text)
+    files.write(at, whole)
   } catch (e: NotFound | Denied) {
   }
 }
@@ -56,6 +79,7 @@ function drop(name: string) uses files, shell {
 }
 
 function loadKept() uses files, shell, clock, random, screen, secrets {
+  catalogueAccount.settle()
   compatRoadCatalogue.primed()
   openaiCatalogue.primed()
   anthropicCatalogue.primed()

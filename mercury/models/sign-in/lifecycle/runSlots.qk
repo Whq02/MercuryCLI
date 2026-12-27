@@ -1,0 +1,182 @@
+type Allowed = { key: bool, signIn: bool }
+
+type Slot = { kind: string, label: string, flag: string, cost: string }
+
+type Moved = { why: string, label: string }
+
+let flags: Allowed = { key: false, signIn: false }
+
+door function arm(key: bool, signIn: bool) {
+  flags = { key, signIn }
+}
+
+door function armed(): Allowed {
+  return flags
+}
+
+function allowed(): Allowed uses files, shell {
+  const given = armed()
+  const own = wirecore.at(settings.getInitialSettings(), "credentials")
+  const key = wirecore.at(own, "allowKey")
+  const signIn = wirecore.at(own, "allowSignIn")
+  return { key: given.key || (key != null && key.kind == "bool" && key.bool), signIn: given.signIn || (signIn != null && signIn.kind == "bool" && signIn.bool) }
+}
+
+function inUse(family: string, model: string): string uses files, shell, secrets {
+  return match (family) {
+    "anthropic" => oauthLifecycle.subscribed() ? "sign-in" : "api-key",
+    "openai" => openaiAccounts.subscribed() ? "sign-in" : "api-key",
+    "xai" => xaiOauth.subscribed() ? "sign-in" : "api-key",
+    "moonshot" => moonshotAccounts.subscribed() ? "sign-in" : "api-key",
+    "huggingface" => huggingfaceAccounts.subscribed() ? "sign-in" : "api-key",
+    "nous" => nousOauth.wins() ? "sign-in" : "api-key",
+    "meta" => metaAccounts.museKey() != null ? "sign-in" : "api-key",
+    "openrouter" => openrouterAccounts.mintedSends() ? "sign-in" : "api-key",
+    "devin" => devinAccounts.signInSends() ? "sign-in" : "api-key",
+    "gemini" => geminiAccounts.activeGeminiSource()?.kind ?? "",
+    "zai" => setAside.isAside("zai", "plan") ? "balance" : zaiCatalogue.zaiPlan().plan == "coding" ? "plan" : "",
+    "zen" => zenCallModel.slot(model),
+    _ => ""
+  }
+}
+
+function signInEnded(family: string): bool uses files, shell, secrets {
+  return match (family) {
+    "openai" => openaiAccounts.expired(),
+    "xai" => xaiOauth.signInEnded(),
+    "nous" => nousOauth.signInEnded(),
+    "moonshot" => moonshotAccounts.signInEnded(),
+    "huggingface" => huggingfaceAccounts.signInEnded(),
+    "openrouter" => openrouterAccounts.envKey() == null && openrouterAccounts.mintedExpired(),
+    "devin" => devinAccounts.envDevinKey() == "" && devinAccounts.readDevinSignIn()?.expiredMessage != null,
+    "gemini" => geminiAccounts.geminiOauthEnded(),
+    _ => false
+  }
+}
+
+function keyChosen(family: string): bool uses files, shell, secrets {
+  return match (family) {
+    "openai" => openaiAccounts.preferred(),
+    "xai" => xaiOauth.preferred(),
+    "nous" => nousOauth.row().keyPreferred,
+    "gemini" => geminiAccounts.readPreferredGeminiSource() == "api-key",
+    _ => false
+  }
+}
+
+function slotOf(kind: string, label: string): Slot {
+  return match (kind) {
+    "api-key" | "balance" => { kind, label, flag: "--allow-key", cost: "Each request then costs money." },
+    "oauth" => { kind, label, flag: "--allow-sign-in", cost: "That account then sends, and each request costs money." },
+    _ => { kind, label, flag: "--allow-sign-in", cost: "That account then sends and pays." }
+  }
+}
+
+function kept(family: string): Slot[] uses files, shell, secrets {
+  if (family == "gemini") {
+    return geminiAccounts.geminiSources().filter(source => source.kind != "ended-plan").map(source => slotOf(source.kind, `the ${source.label}`))
+  }
+  if (family == "zai") {
+    return [slotOf("balance", zaiCallModel.BALANCE)]
+  }
+  if (family == "zen") {
+    return [slotOf("balance", zenCallModel.BALANCE)]
+  }
+  const provider = routeLaw.providerDisplayName(family)
+  const signIn = slotOf("sign-in", `the ${provider} sign-in`)
+  const found = signin.slots(family) catch {
+    return []
+  }
+  let slots: Slot[] = []
+  const devin = family == "devin" ? devinAccounts.readDevinSignIn() : null
+  if ((devin != null && devin.expiredMessage == null) || (family == "anthropic" && oauthLifecycle.envToken() != null)) {
+    slots.push(signIn)
+  }
+  for (const slot of found) {
+    if (slot.kind == "env" || slot.kind == "api-key") {
+      slots.push(slotOf("api-key", slot.kind == "env" ? slot.label : `the saved ${provider} API key`))
+    } else if (slot.expired != true) {
+      slots.push(signIn)
+    }
+  }
+  return slots
+}
+
+function others(family: string, model: string): Slot[] uses files, shell, secrets {
+  const current = inUse(family, model)
+  return current == "" ? [] : kept(family).filter(slot => slot.kind != current && !setAside.isAside(family, slot.kind))
+}
+
+function permitted(slot: Slot, given: Allowed): bool {
+  return slot.flag == "--allow-key" ? given.key : given.signIn
+}
+
+function permits(family: string, kind: string): bool uses files, shell, secrets {
+  const slot = kept(family).find(each => each.kind == kind)
+  return slot != null && permitted(slot, allowed())
+}
+
+function labelOf(family: string, kind: string): string uses files, shell, secrets {
+  return kept(family).find(each => each.kind == kind)?.label ?? `the ${routeLaw.providerDisplayName(family)} account`
+}
+
+function moved(family: string, model: string): Moved | null uses files, shell, secrets {
+  const slot = inUse(family, model)
+  const before = setAside.last(family)
+  if (slot == "" || slot == before) {
+    return null
+  }
+  const found = kept(family)
+  const label = found.find(each => each.kind == slot)?.label
+  if (label == null) {
+    return null
+  }
+  setAside.use(family, slot)
+  const provider = routeLaw.providerDisplayName(family)
+  if (slot == "api-key" && signInEnded(family) && (before != "" || !keyChosen(family))) {
+    return { why: `${provider} refused the account in use`, label }
+  }
+  if (before == "" || setAside.isAside(family, before) || found.some(each => each.kind == before)) {
+    return null
+  }
+  return { why: `The ${provider} ${before == "api-key" ? "API key" : "sign-in"} was removed`, label }
+}
+
+function next(family: string, model: string, tried: string[], untilMs: int | null): Slot | null uses files, shell, secrets {
+  const given = allowed()
+  const found = others(family, model)
+  const at = found.findIndex(slot => permitted(slot, given) && !tried.includes(slot.kind))
+  if (at < 0) {
+    return null
+  }
+  const rest: setAside.Rest = { untilMs, signedAt: signedAt(family) }
+  for (const kind of [inUse(family, model), ...found.slice(0, at).map(slot => slot.kind)]) {
+    setAside.aside(family, kind, rest)
+  }
+  catalogueAccount.dropLists(family)
+  return found[at]
+}
+
+function signedAt(family: string): int uses files, shell {
+  return signInLedger.readSignInRecord(family)?.at ?? 0
+}
+
+function rested(family: string, nowMs: int) uses files, shell {
+  if (setAside.resting(family)) {
+    setAside.ended(family, nowMs, signedAt(family))
+  }
+}
+
+function offers(family: string, model: string): string[] uses files, shell, secrets {
+  const given = allowed()
+  const found = others(family, model)
+  let lines: string[] = []
+  for (const flag of ["--allow-sign-in", "--allow-key"]) {
+    const slot = found.find(each => each.flag == flag)
+    if (slot == null || permitted(slot, given)) {
+      continue
+    }
+    lines.push(`To continue with ${slot.label}, add ${flag}. ${slot.cost}`)
+  }
+  return lines
+}

@@ -3,14 +3,6 @@ function memberResultText(member: collapseReadSearch.Member): string {
   return result != null && result.kind == "result" ? result.text : ""
 }
 
-function isDenied(member: collapseReadSearch.Member): bool {
-  const result = member.result
-  if (result == null || result.kind != "result" || !result.failed || rejectionText.endedFromOutside(result.text)) {
-    return false
-  }
-  return rejectionText.isDenialResultText(result.text) || result.text == prompts.REFUSED || result.text == prompts.NO_TERMINAL
-}
-
 function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, verbose: bool, shellId: string | null, shellHint: string | null, width: int): string[] {
   const room = max(1, width - 2)
   const count = group.members.length
@@ -20,23 +12,26 @@ function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, gr
     if (call.kind != "call") {
       continue
     }
-    const input = toolViewsRegistry.parsed(call.text)
+    const result = member.result
+    const input = toolViewsLsp.placed(call.name, wirecore.parse(call.text), result != null && result.kind == "result" ? result.toolUseResult ?? null : null)
     const name = toolViewsRegistry.userFacingName(call.name, input)
     if (name == "") {
       continue
     }
-    const result = member.result
-    const resolved = result != null && result.kind == "result"
-    const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, ToolRowLead.stopped(result), isDenied(member)))
+    const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.stopped(result))
     const target = toolViewsRegistry.renderToolUseMessage(call.name, input, false) ?? ""
     const head = style.paint(name, { ...style.plain(), bold: true }) + (target == "" ? "" : ThemedText.dimColor(` ${target}`))
     const fits = max(1, room - wrap.width(lead))
     rows.push(`  ${lead}${wrapText.wrapped(head, fits, "truncate-middle")}`)
-    if (isDenied(member)) {
+    if (ToolRowLead.refused(result)) {
       for (const line of wrap.flowed(ThemedText.dimColor(rejectionText.denialLineOf(memberResultText(member))), max(1, room - 2))) {
         rows.push(`    ${line}`)
       }
-    } else if (result != null && result.kind == "result" && !ToolRowLead.stopped(result)) {
+    } else if (result != null && result.kind == "result" && ToolRowLead.missed(result)) {
+      for (const line of UserToolErrorMessage.UserToolErrorMessage(tok, call.name, result.text, verbose, true, max(1, room - 2))) {
+        rows.push(`    ${line}`)
+      }
+    } else if (result != null && result.kind == "result") {
       for (const line of memberResult(tok, theme, call, result, verbose, max(1, room - 2))) {
         rows.push(`    ${line}`)
       }
@@ -64,9 +59,7 @@ function memberResult(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: 
 }
 
 function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, active: bool, sentence: string, tail: string, hint: string | null, shellHint: string | null, width: int, inVirtualList: bool): string[] {
-  const anyErrored = group.members.some(member => ToolRowLead.stopped(member.result))
-  const anyDenied = group.members.some(member => isDenied(member))
-  const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(!active, anyErrored, anyDenied))
+  const lead = ToolRowLead.ToolRowLead(tok, group.members.some(member => ToolRowLead.stopped(member.result)))
   const words = `${sentence}${active ? "\u{2026}" : ""} ${CtrlOToExpand.CtrlOToExpand(inVirtualList)}${tail}`
   let rows: string[] = [lead + plate + wrap.clip(words, max(1, width - wrap.width(lead) - wrap.width(plate)), "\u{2026}")]
   const room = max(1, width - 2)
@@ -76,7 +69,7 @@ function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch
     }
   }
   for (const member of group.members) {
-    if (isDenied(member)) {
+    if (ToolRowLead.refused(member.result)) {
       const reason = rejectionText.denialLineOf(memberResultText(member))
       for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(reason), room, 0)) {
         rows.push(`  ${row}`)

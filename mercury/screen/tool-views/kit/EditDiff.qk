@@ -1,25 +1,20 @@
 const FRAME_COLUMNS = 4
 
-type LoadedDiff = { hunks: diff.StructuredPatchHunk[], firstLine: string | null }
-
-function basename(path: string): string {
-  const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
-  return cut < 0 ? path : path.slice(cut + 1)
-}
+type LoadedDiff = { hunks: diff.StructuredPatchHunk[] }
 
 function diffToolInputs(filePath: string, edits: editMatching.FileEdit[]): LoadedDiff {
   const base = edits.map(edit => edit.old_string).join("\n")
   const patched = editMatching.getPatchForEdits(filePath, base, edits) catch {
-    return { hunks: [], firstLine: null }
+    return { hunks: [] }
   }
-  return { hunks: patched.patch, firstLine: null }
+  return { hunks: patched.patch }
 }
 
 function loadDiff(filePath: string, edits: editMatching.FileEdit[]): LoadedDiff uses files, shell {
   if (edits.length == 0) {
-    return { hunks: [], firstLine: null }
+    return { hunks: [] }
   }
-  if (edits.length == 1 && edits[0].old_string.length >= readEditContext.CHUNK_SIZE) {
+  if (edits.length == 1 && edits[0].old_string.length >= readEditContext.CHUNK_SIZE || otherComputer.closed(filePath)) {
     return diffToolInputs(filePath, edits)
   }
   const context = readEditContext.forEdits(filePath, edits) catch {
@@ -33,15 +28,14 @@ function loadDiff(filePath: string, edits: editMatching.FileEdit[]): LoadedDiff 
   }
   const offset = context.lineOffset - 1
   const hunks = offset == 0 ? patched.patch : patched.patch.map(hunk => ({ ...hunk, oldStart: hunk.oldStart + offset, newStart: hunk.newStart + offset }))
-  const firstLine = offset == 0 && context.content != "" ? context.content.split("\n")[0] : null
-  return { hunks, firstLine }
+  return { hunks }
 }
 
 function EditDiff(theme: themeTheme.Theme, filePath: string, loaded: LoadedDiff, availableWidth: int, columns: int, budget: int | null): string[] {
   const framed = columns > 80
   const outerWidth = max(1, availableWidth)
   const innerWidth = max(1, framed ? outerWidth - FRAME_COLUMNS : outerWidth)
-  const name = basename(filePath)
+  const name = filesPath.lastName(filePath)
   if (loaded.hunks.length == 0) {
     return [ThemedText.dimColor(`${name}: no visible change`)]
   }

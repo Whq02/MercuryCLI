@@ -20,7 +20,7 @@ function makeGeminiAiPlanDpopKey(): GeminiAiPlanDpopKey uses random {
 }
 
 function geminiAiPlanCodeJti(code: string): string {
-  return wirebase64.url(shash256.digest(code.bytes()))
+  return wirebase64.url(shash256.digestText(code))
 }
 
 function geminiAiPlanRandomJti(): string uses random {
@@ -44,5 +44,5 @@ function signGeminiAiPlanDpopProof(key: GeminiAiPlanDpopKey, claims: GeminiAiPla
   const nonce = claims.nonce ?? ""
   const payload = `{"jti":${json.stringify(claims.jti)},"htm":"POST","htu":${json.stringify(`${target.plain ? "http" : "https"}://${target.host}${port}${path == "" ? "/" : path}`)},"iat":${claims.iat}${nonce == "" ? "" : `,"nonce":${json.stringify(nonce)}`}}`
   const input = `${segment(header)}.${segment(payload)}`
-  return `${input}.${wirebase64.url(p256sign.sign(secret, shash256.digest(input.bytes())))}`
+  return `${input}.${wirebase64.url(p256sign.sign(secret, shash256.digestText(input)))}`
 }

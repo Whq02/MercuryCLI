@@ -1,12 +1,14 @@
 let session = ""
 let entry = ""
 let kept = ""
+let gathered = false
 
-door function join(record: string, model: string, asked: bool, now: int) uses files, shell, random {
+door function join(record: string, model: string, asked: bool, now: int) uses files, shell, random, clock, screen {
   const sessionId = processState.getSessionId()
   session = ""
   entry = ""
   kept = ""
+  gathered = false
   const key = mnemePaths.mnemeProjectKey()
   if (key == null) {
     return
@@ -21,26 +23,51 @@ door function join(record: string, model: string, asked: bool, now: int) uses fi
     return
   }
   const opened = ledger.openEntry(path, sessionId, model, dates.iso(now))
-  if (opened == null) {
-    return
-  }
   session = sessionId
   kept = path
+  gathered = true
+  jobs.kept(spawn written())
   if (asked && opened.askedAt == null) {
     ledger.recordAsked(path, sessionId, dates.iso(now))
   }
-  const left = sessionReceipts.clearOriginOf(paths.dirname(gitRoot.style(), record), sessionId)
-  entry = entryPage.composeEntryPage(ledger.readLedger(path), sessionId, localtime.load(), paths.dirname(gitRoot.style(), path), mnemePaths.libraryDirs(), key, left)
+  const left = sessionReceipts.clearOriginOf(paths.dirname(filesPath.style(), record), sessionId)
+  entry = entryPage.composeEntryPage(ledger.readLedger(path), sessionId, localtime.load(), paths.dirname(filesPath.style(), path), mnemePaths.libraryDirs(), key, left)
 }
 
 door function page(): string {
   return entry
 }
 
-door function asked(_line: string, now: int) uses files {
-  if (session != "") {
-    ledger.recordAsked(kept, session, dates.iso(now))
+type Due = { path: string, session: string, gathered: bool }
+
+door function due(): Due {
+  const had = gathered
+  gathered = false
+  return { path: kept, session, gathered: had }
+}
+
+function written(): int uses files {
+  const now = due()
+  if (now.session != "" && now.gathered) {
+    ledger.writeFiles(now.path, now.session)
   }
+  return 0
+}
+
+door function asks(now: int) uses files {
+  jobs.kept(spawn asked(now))
+}
+
+function asked(now: int): int uses files {
+  const open = due()
+  if (open.session == "") {
+    return 0
+  }
+  if (open.gathered) {
+    ledger.writeFiles(open.path, open.session)
+  }
+  ledger.recordAsked(open.path, open.session, dates.iso(now))
+  return 0
 }
 
 door function close(status: int, _title: string, now: int) uses files, shell, clock {
@@ -48,9 +75,8 @@ door function close(status: int, _title: string, now: int) uses files, shell, cl
     return
   }
   const outcome = status == 130 ? ledger.INTERRUPTED_OUTCOME : "closed"
-  const closed = ledger.closeEntry(kept, session, outcome, "", dates.iso(now))
-  const handoff = closed == null ? null : closed.handoff
-  sessionClose.runSessionClosers({ projectKey: mnemePaths.mnemeProjectKey() ?? "", sessionId: session, endedAt: closed == null ? dates.iso(now) : closed.endedAt ?? dates.iso(now), outcome, transcriptPath: "", handoff: handoff == null ? null : handoff.text })
+  ledger.closeEntry(kept, session, outcome, "", dates.iso(now))
+  sessionClose.runSessionClosers({ projectKey: mnemePaths.mnemeProjectKey() ?? "", sessionId: session })
   session = ""
 }
 
@@ -80,7 +106,7 @@ door function noteGivenLine(now: int): string | null uses files, shell {
 
 function noteGivenFor(path: string, sessionId: string, now: int): string | null uses files, shell {
   const note = ledger.noteGivenBy(ledger.lastThatAsked(ledger.readLedger(path), sessionId))
-  return note == null ? null : `Started from the note the last session left, written ${entryPage.stampToday(localtime.load(), entryPage.msOf(note.at) ?? now, now)} (${handoffCommand.inThousands(handoffCommand.characters(note.text))} characters).`
+  return note == null ? null : `Started from the note the last session left, written ${entryPage.stampToday(localtime.load(), instants.read(note.at) ?? now, now)} (${numerals.grouped(strings.characters(note.text))} characters).`
 }
 
 door function noteRetained(id: string, pinned: bool) uses files {
@@ -101,7 +127,7 @@ door function noteCorrected(id: string) uses files {
 
 door function noteFileTouched(path: string) uses files {
   if (session != "") {
-    ledger.recordFile(kept, session, path)
+    gathered = ledger.recordFile(kept, session, path) || gathered
   }
 }
 

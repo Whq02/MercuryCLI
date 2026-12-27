@@ -11,7 +11,3 @@ function getNewlineInstructions(shiftEnter: bool, hasUsedBackslashReturn: bool):
   }
   return "backslash (\\) + \u{21b5} for a new line"
 }
-
-function getShortNewlineInstructions(): string uses files, shell, screen {
-  return supportsShiftEnter() ? "shift+\u{21b5} new line" : "\\ \u{21b5} new line"
-}

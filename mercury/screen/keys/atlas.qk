@@ -10,7 +10,7 @@ type Collision = { chord: string, action: string | null }
 
 type AtlasRow = { action: string | null, description: string, context: string, chord: string, origin: AtlasOrigin, state: AtlasState, shadowed: AtlasShadow[], reserved: reservedShortcuts.ReservedShortcut | null, reason: string, delivery: delivery.ChordDelivery | null, collidesWith: Collision | null }
 
-type ActionAffordance = { kind: "bound" | "disabled" | "unbound", chord: string, reason: string }
+type ActionAffordance = { kind: "bound" | "disabled" | "unbound", chord: string }
 
 type LookupOutcome = "match" | "unbound" | "none" | "chord_started" | "chord_cancelled"
 
@@ -55,7 +55,7 @@ function order(a: AtlasRow, b: AtlasRow): int {
 }
 
 function buildAtlas(bindings: keysTypes.ParsedBinding[], defaultCount: int, system: string, extendedKeys: bool): AtlasRow[] {
-  const reserved = reservedShortcuts.getReservedShortcuts(system)
+  const reserved = reservedShortcuts.reservedShortcutsFor(system)
   const platform = shortcutFormat.platformOf(system)
   let groups: Map<string, Entry[]> = new Map()
   for (let index = 0; index < bindings.length; index += 1) {
@@ -80,7 +80,7 @@ function buildAtlas(bindings: keysTypes.ParsedBinding[], defaultCount: int, syst
       shadowed.push({ action: entries[i].binding.action, context: entries[i].binding.context, origin: entries[i].index >= defaultCount ? "user" : "default" })
     }
     rows.push({ action, description: describeAction(action), context: winner.binding.context, chord: winner.chord, origin: winner.index >= defaultCount ? "user" : "default", state: action == null ? "disabled" : "bound", shadowed, reserved: reservedFor(winner.chord, reserved), reason: "", delivery: delivery.classifyChordDelivery(winner.canonical, extendedKeys), collidesWith: null })
-    if (action == null || reservedShortcuts.words(winner.canonical).length != 1) {
+    if (action == null || strings.words(winner.canonical).length != 1) {
       continue
     }
     const cls = delivery.legacyByteClass(winner.canonical)
@@ -160,8 +160,7 @@ function actionAffordance(action: string, context: string, bindings: keysTypes.P
     }
   }
   if (own == null) {
-    const meta = actionGraph.metaOf(action)
-    return { kind: "unbound", chord: "", reason: meta == null || meta.rebindOnly == "" ? "no binding in this context" : meta.rebindOnly }
+    return { kind: "unbound", chord: "" }
   }
   const chord = keysParser.chordToDisplayString(own.chord, platform)
   let winner: keysTypes.ParsedBinding | null = null
@@ -171,10 +170,9 @@ function actionAffordance(action: string, context: string, bindings: keysTypes.P
     }
   }
   if (winner != null && winner.action != action) {
-    const taken = winner.action
-    return { kind: "disabled", chord, reason: taken == null ? "your configuration unbinds this chord" : `your configuration gives ${chord} to ${taken}` }
+    return { kind: "disabled", chord }
   }
-  return { kind: "bound", chord, reason: "" }
+  return { kind: "bound", chord }
 }
 
 function describeKeystroke(key: keys.Key, platform: keysParser.DisplayPlatform): string {
@@ -209,7 +207,7 @@ function describeKeystroke(key: keys.Key, platform: keysParser.DisplayPlatform):
 }
 
 function explainResolution(key: keys.Key, contexts: string[], bindings: keysTypes.ParsedBinding[], pending: keysTypes.ParsedKeystroke[], result: keysResolver.ChordResolveResult, defaultCount: int, passesThroughToEditor: bool, system: string): LookupReport {
-  const reserved = reservedShortcuts.getReservedShortcuts(system)
+  const reserved = reservedShortcuts.reservedShortcutsFor(system)
   const platform = shortcutFormat.platformOf(system)
   const pressed = keysResolver.chordOf(key, pending)
   let candidates: AtlasShadow[] = []
@@ -251,7 +249,7 @@ function suggestFreeChords(bindings: keysTypes.ParsedBinding[], context: string,
     }
     taken.push(reservedShortcuts.normalizeKeyForComparison(keysParser.chordToString(binding.chord)))
   }
-  for (const r of reservedShortcuts.getReservedShortcuts(system)) {
+  for (const r of reservedShortcuts.reservedShortcutsFor(system)) {
     taken.push(reservedShortcuts.normalizeKeyForComparison(r.key))
   }
   let pool: string[] = []

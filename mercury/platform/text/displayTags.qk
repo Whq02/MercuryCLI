@@ -9,13 +9,13 @@ function tagNameEnd(text: string, at: int): int {
   return i
 }
 
-function blockEnd(text: string, open: int, only: string[] | null): int {
+function blockEnd(text: string, open: int, only: string[] | null, mut unended: Map<string, bool>): int {
   const nameEnd = tagNameEnd(text, open + 1)
   if (nameEnd == -1) {
     return -1
   }
   const name = text.slice(open + 1, nameEnd)
-  if (only != null && !only.includes(name)) {
+  if (unended.has(name) || only != null && !only.includes(name)) {
     return -1
   }
   const close = text.indexOf(">", nameEnd)
@@ -24,6 +24,7 @@ function blockEnd(text: string, open: int, only: string[] | null): int {
   }
   const ending = text.indexOf(`</${name}>`, close + 1)
   if (ending == -1) {
+    unended.set(name, true)
     return -1
   }
   const after = ending + name.length + 3
@@ -31,14 +32,16 @@ function blockEnd(text: string, open: int, only: string[] | null): int {
 }
 
 function withoutBlocks(text: string, only: string[] | null): string {
+  const lastClose = text.lastIndexOf(">")
+  let unended: Map<string, bool> = new Map()
   let out = ""
   let at = 0
   while (at < text.length) {
     const open = text.indexOf("<", at)
-    if (open == -1) {
+    if (open == -1 || open > lastClose) {
       break
     }
-    const end = blockEnd(text, open, only)
+    const end = blockEnd(text, open, only, unended)
     if (end == -1) {
       out += text.slice(at, open + 1)
       at = open + 1

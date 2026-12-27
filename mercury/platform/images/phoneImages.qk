@@ -24,7 +24,7 @@ type NamedBlock = { marker: int, name: string, bytes?: int }
 
 type PhoneImageLimits = { count: int, bytes: int, side: int, types: string[] }
 
-type PhoneImage = { type: string, bytes: string, width: int, height: int }
+type PhoneImage = { type: string, bytes: string }
 
 type PhoneBlock = { media_type: string, data: string }
 
@@ -48,9 +48,7 @@ function bytesKeptWhole(limits: mediaLimits.ImageLimits): int {
 function phoneImageLimits(): PhoneImageLimits {
   let bytes = 1048576
   let side = 9223372036854775807
-  const families: mediaLimits.ImageLimitFamily[] = ["anthropic", "openai", "gemini", "generic"]
-  for (const family of families) {
-    const limits = mediaLimits.imageLimitsByFamily(family)
+  for (const limits of [...mediaLimits.IMAGE_LIMITS, mediaLimits.GENERIC_IMAGE_LIMITS]) {
     bytes = min(bytes, bytesKeptWhole(limits))
     side = min(side, sideKeptWhole(limits))
   }
@@ -65,14 +63,6 @@ function typeOf(bytes: string): string | null {
     return "image/png"
   }
   return null
-}
-
-function u16(bytes: string, at: int): int {
-  return (bytes.charCodeAt(at) << 8) | bytes.charCodeAt(at + 1)
-}
-
-function u32(bytes: string, at: int): int {
-  return (bytes.charCodeAt(at) << 24) | (bytes.charCodeAt(at + 1) << 16) | (bytes.charCodeAt(at + 2) << 8) | bytes.charCodeAt(at + 3)
 }
 
 function afterScan(bytes: string, from: int): int {
@@ -110,7 +100,7 @@ function jpegForm(bytes: string): Form {
       return "broken"
     }
     const body = at + 4
-    const end = at + 2 + u16(bytes, at + 2)
+    const end = at + 2 + byteWords.u16be(bytes, at + 2)
     if (end < body || end > bytes.length) {
       return "broken"
     }
@@ -137,14 +127,14 @@ function jpegForm(bytes: string): Form {
 
 function pngForm(bytes: string): Form {
   let at = PNG_SIGNATURE.length
-  if (bytes.length < at + 12 || u32(bytes, at) != PNG_HEAD_BYTES || bytes.slice(at + 4, at + 8) != "IHDR") {
+  if (bytes.length < at + 12 || byteWords.u32be(bytes, at) != PNG_HEAD_BYTES || bytes.slice(at + 4, at + 8) != "IHDR") {
     return "broken"
   }
   let more = false
   let drawn = false
   at += 12 + PNG_HEAD_BYTES
   while (at + 12 <= bytes.length) {
-    const size = u32(bytes, at)
+    const size = byteWords.u32be(bytes, at)
     const kind = bytes.slice(at + 4, at + 8)
     const end = at + 12 + size
     if (end > bytes.length) {
@@ -208,7 +198,7 @@ function admitPhoneImages(blocks: PhoneBlock[]): Admission {
     if (form == "more") {
       return refused("unsupported", image, "carries more than the picture itself, such as camera details. The phone removes those before it sends a picture.")
     }
-    images.push({ type: kind, bytes, width: size.width, height: size.height })
+    images.push({ type: kind, bytes })
   }
   return { admitted: true, images, why: "", image: 0, words: "" }
 }

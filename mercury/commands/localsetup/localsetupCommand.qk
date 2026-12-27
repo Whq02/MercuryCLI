@@ -1,6 +1,6 @@
 type Phase =
   | { kind: "list" }
-  | { kind: "checklist", title: string }
+  | { kind: "checklist" }
   | { kind: "ollama" }
   | { kind: "input", act: "folder" | "address", field: SetupInput.Field }
 
@@ -177,7 +177,7 @@ function picked(choice: SetupList.SetupListPick) {
   match (choice.act) {
     { kind: "gguf", pick } => {
       const title = pickTitle(choice.row ?? null, pick)
-      entered({ kind: "checklist", title })
+      entered({ kind: "checklist" })
       asked({ kind: "checklist", epoch: SetupChecklist.begin(title), pick })
     },
     { kind: "ollama" } => {
@@ -310,9 +310,9 @@ function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, out
 function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
   const applied = pickerApply.applyWhereItRuns(chatting, model, clock.now())
   if (applied.refused) {
-    LocalSetupDialog.switchedTo({ settled: "refused", settledBy: applied.by, settledDetail: applied.words, saved: "" })
+    LocalSetupDialog.switchedTo({ settled: "refused", settledDetail: applied.words, saved: "" })
     return "done"
   }
-  LocalSetupDialog.switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: applied.by, saved: "" })
+  LocalSetupDialog.switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", saved: "" })
   return "done"
 }

@@ -1,18 +1,20 @@
 type Login = { accessToken: string, refreshToken?: string, expiresAtMs?: int, who?: string, fields?: Map<string, string>, secrets?: Map<string, string>, release?: string }
 
-type SignInField = { name: string, label: string, hint?: string, secret?: "masked" | "one-time-code", optional?: bool, choices?: string[][], unasked?: string }
+type SignInField = { name: string, label: string, hint?: string, secret?: "masked" | "one-time-code", optional?: bool, choices?: string[][], unasked?: string, had?: string, refused?: string }
 
-type SignInModel = { id: string, contextWindow?: int, maxOutputTokens?: int, images?: bool, efforts?: string[] }
+type SignInModel = { id: string, contextWindow?: int, maxOutputTokens?: int, images?: bool, maxImages?: int, maxImageBytes?: int, imageFormats?: string[], efforts?: string[], dialect?: "chat-completions" | "responses" | "messages", takes?: string, priced?: int }
 
 type SignInWire = { baseUrl: string, dialect: "chat-completions" | "responses", headers?: Map<string, string>, sessionAffinityHeader?: string, models: SignInModel[], liveList: bool, skip?: string[], replyCapField?: string, needsReplyCap?: bool, alwaysSend?: string, neverSend?: string[], needsReasoningBack?: string[] }
 
-type Route = { baseUrl?: string, dialect?: "chat-completions" | "responses" | "kiro" | "generatecontent" | "cursor" | "duowire", bearer?: bool }
+type Route = { baseUrl?: string, path?: string, dialect?: "chat-completions" | "responses" | "messages" | "kiro" | "generatecontent" | "cursor" | "duowire", bearer?: bool }
 
 type Shaped = { body: string, headers: Map<string, string> }
 
 type Sent = { method: string, url: string, body: string, model: string, system: string }
 
-type Run = { id: string, label: string, card: bool, fields: Map<string, string> }
+type Before = { answers: Map<string, string>, asksAll: bool, refused: string }
+
+type Run = { id: string, label: string, card: bool, fields: Map<string, string>, before?: Before }
 
 type Answer = { status: int, text: string, headers: Map<string, string> }
 
@@ -30,7 +32,7 @@ type GrantAnswer = { login: Login, body: json.Value, redirectUri: string }
 
 type RefreshGrant = { tokenUrl: string, clientId: string, scope?: string, headers?: Map<string, string>, tokenParams?: string[][], tokenBody?: "json" }
 
-failure Failed { message: string }
+failure Failed { message: string, status?: int, code?: string, retryAfter?: string, kept?: Login }
 
 failure Ended { message: string }
 

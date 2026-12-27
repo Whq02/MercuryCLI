@@ -25,10 +25,6 @@ type runModel = { current: string | null, pendingNext: string | null }
 
 type Rendered = { id: string, kind: string, status: string, latestVersion: int, comments: reviewContracts.ReviewComment[], rendered: string }
 
-function valueOf(text: string): json.Value {
-  return wirecore.parse(text)
-}
-
 function failed(details: string): acpConnection.RequestError {
   let data: Map<string, json.Value> = new Map()
   data.set("details", { kind: "string", string: details })
@@ -39,7 +35,7 @@ function workbench(): json.Value uses files, shell, clock, random, screen {
   const snap = workbenchProjection.resolveWorkbenchSnapshot(clock.now(), true)
   if (snap == null) {
     const disabled: NoWorkbench = { threads: [], lanes: [], missions: [], artifactHeads: [], unavailable: "the workbench projection is disabled" }
-    return valueOf(json.stringify(disabled))
+    return wirecore.parse(json.stringify(disabled))
   }
   const threads = [snap.root, ...snap.threads].map(t => {
     let row: WireThread = { id: t.id, kind: t.kind, title: t.title, phase: t.phase, state: t.state }
@@ -55,14 +51,14 @@ function workbench(): json.Value uses files, shell, clock, random, screen {
     return row
   })
   const answer: Workbench = { generation: snap.generation, nextAction: snap.nextAction, attention: attention.attentionWireFromSnapshot(snap), threads, lanes: snap.lanes, missions: snap.missions, artifactHeads: snap.artifactHeads, sources: snap.sources }
-  return valueOf(json.stringify(answer))
+  return wirecore.parse(json.stringify(answer))
 }
 
 function artifacts(): json.Value uses files, shell, clock {
   const src = reviewStore.listReviewArtifactHeadsSource({ root: filesCwd.getCwd("") })
   const heads = sourceState.valueOr(src, []).map(h => ({ id: h.id, kind: h.kind, title: h.title, latestVersion: h.latestVersion, status: h.status, openComments: h.openComments }))
   const answer: Artifacts = { heads, source: sourceState.healthOf(src) }
-  return valueOf(json.stringify(answer))
+  return wirecore.parse(json.stringify(answer))
 }
 
 function run(params: json.Value): json.Value uses files, shell, random {
@@ -73,7 +69,7 @@ function run(params: json.Value): json.Value uses files, shell, random {
   } else if (asked.kind == "string" && ownerKey.isOwnerKey(asked.string)) {
     owner = asked.string
   } else {
-    return valueOf(`{"error":"malformed owner key"}`)
+    return wirecore.parse(`{"error":"malformed owner key"}`)
   }
   let snap = runCoordinator.getRunSnapshot(owner)
   if (snap == null) {
@@ -81,13 +77,13 @@ function run(params: json.Value): json.Value uses files, shell, random {
     if (load.state == "loaded") {
       snap = load.snapshot
     } else if (load.state == "unavailable") {
-      return valueOf(json.stringify({ unavailable: load.reason, retryable: load.retryable }))
+      return wirecore.parse(json.stringify({ unavailable: load.reason, retryable: load.retryable }))
     }
   }
   const revision = runSidecar.runRevision(owner)
   const shown = snap
   if (shown == null) {
-    return valueOf(json.stringify({ run: null, revision }))
+    return wirecore.parse(json.stringify({ run: null, revision }))
   }
   let wire: WireRun = { runId: shown.runId, objective: shown.objective, lifecycle: shown.lifecycle, phase: shown.phase, nextAction: shown.nextAction, totalChangedPaths: shown.totalChangedPaths, verification: shown.verification.state }
   const blocker = shown.blocker
@@ -98,7 +94,7 @@ function run(params: json.Value): json.Value uses files, shell, random {
   if (model != null) {
     wire.model = { current: model.current, pendingNext: model.pendingNext }
   }
-  return valueOf(json.stringify({ revision, run: wire }))
+  return wirecore.parse(json.stringify({ revision, run: wire }))
 }
 
 function artifact(params: json.Value): json.Value uses files, shell fails acpConnection.RequestError {
@@ -131,5 +127,5 @@ function artifact(params: json.Value): json.Value uses files, shell fails acpCon
     }
   }
   const answer: Rendered = { id: state.id, kind: state.kind, status, latestVersion: state.latestVersion, comments: state.comments, rendered: lines.join("\n") }
-  return valueOf(json.stringify(answer))
+  return wirecore.parse(json.stringify(answer))
 }

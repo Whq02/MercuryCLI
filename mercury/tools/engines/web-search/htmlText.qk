@@ -97,12 +97,12 @@ function readAttribute(attributes: string, name: string): string | null {
     const before = at == 0 ? "" : lower[at - 1]
     const boundary = at == 0 || !wordChar(before)
     let j = at + wanted.length
-    while (j < attributes.length && jsSpace.ascii(attributes.charCodeAt(j))) {
+    while (j < attributes.length && asciiKinds.blank(attributes.charCodeAt(j))) {
       j += 1
     }
     if (boundary && j < attributes.length && attributes[j] == "=") {
       j += 1
-      while (j < attributes.length && jsSpace.ascii(attributes.charCodeAt(j))) {
+      while (j < attributes.length && asciiKinds.blank(attributes.charCodeAt(j))) {
         j += 1
       }
       if (j < attributes.length && (attributes[j] == "\"" || attributes[j] == "'")) {

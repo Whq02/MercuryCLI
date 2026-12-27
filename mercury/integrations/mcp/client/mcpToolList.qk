@@ -1,40 +1,91 @@
-const TOOLS_MAX_PAGES = 50
-const TOOLS_MAX_PER_SERVER = 1000
+const LIST_MAX_PAGES = 50
+const LIST_MAX_ROWS = 1000
+const WORDS = ["description", "title"]
+const VALUES = ["const", "default", "enum", "examples"]
+const NAMED = ["$defs", "definitions", "dependentSchemas", "patternProperties", "properties"]
 
 function listAllTools(name: string): json.Value[] uses files, network, shell, clock, random, secrets, screen fails mcpClient.Failed {
-  let accumulated: json.Value[] = []
-  let cursor = ""
-  let seen: string[] = []
-  for (let page = 0; page < TOOLS_MAX_PAGES; page += 1) {
-    let params: Map<string, json.Value> = new Map()
-    if (cursor != "") {
-      params.set("cursor", { kind: "string", string: cursor })
+  const tools = listed(name, "tools/list", "tools")
+  hiddenCharacterFindings.forgetHiddenCharacters("mcp", null, name)
+  for (const tool of tools) {
+    hiddenCharacterFindings.recordHiddenCharacters("mcp", `${name}/${wirecore.text(tool, "name")}`, wordsOf(tool).join("\n"), name)
+  }
+  return usable(tools)
+}
+
+function wordsOf(schema: json.Value): string[] {
+  if (schema != null && schema.kind == "list") {
+    return schema.list.flatMap(wordsOf)
+  }
+  if (schema == null || schema.kind != "map") {
+    return []
+  }
+  let words: string[] = []
+  for (const [key, value] of schema.map) {
+    if (value != null && value.kind == "string" && WORDS.includes(key)) {
+      words.push(value.string)
+    } else if (value != null && value.kind == "map" && NAMED.includes(key)) {
+      words.push(...value.map.values().flatMap(wordsOf))
+    } else if (!VALUES.includes(key)) {
+      words.push(...wordsOf(value))
     }
+  }
+  return words
+}
+
+function usable(tools: json.Value[]): json.Value[] {
+  return tools.map(readable).map(protocolClient.withoutNullToolMetadata).filter(protocolClient.wellFormedTool)
+}
+
+function readable(schema: json.Value): json.Value {
+  if (schema != null && schema.kind == "list") {
+    return { kind: "list", list: schema.list.map(readable) }
+  }
+  if (schema == null || schema.kind != "map") {
+    return schema
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of schema.map) {
+    if (value != null && value.kind == "string" && WORDS.includes(key)) {
+      out.set(key, unicodeSanitization.withoutHidden(value.string))
+    } else if (value != null && value.kind == "map" && NAMED.includes(key)) {
+      out.set(key, { kind: "map", map: byName(value.map) })
+    } else {
+      out.set(key, VALUES.includes(key) ? value : readable(value))
+    }
+  }
+  return { kind: "map", map: out }
+}
+
+function byName(schemas: Map<string, json.Value>): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  for (const [name, schema] of schemas) {
+    out.set(name, readable(schema))
+  }
+  return out
+}
+
+function listed(name: string, method: string, field: string): json.Value[] uses files, network, shell, clock, random, secrets, screen fails mcpClient.Failed {
+  let rows: json.Value[] = []
+  let seen: string[] = []
+  let params: Map<string, json.Value> = new Map()
+  for (let page = 0; page < LIST_MAX_PAGES && rows.length < LIST_MAX_ROWS; page += 1) {
     let result: json.Value = null
     try {
-      result = mcpClient.request(name, "tools/list", { kind: "map", map: params }, mcpLimits.connectTimeoutMs(), null)
+      result = mcpClient.request(name, method, { kind: "map", map: params }, mcpLimits.connectTimeoutMs(), null)
     } catch (e: mcpClient.Failed) {
       if (page == 0) {
         fail e
       }
       break
     }
-    for (const tool of wirecore.list(result, "tools")) {
-      const cleaned = protocolClient.withoutNullToolMetadata(tool)
-      if (protocolClient.wellFormedTool(cleaned)) {
-        accumulated.push(cleaned)
-      }
-    }
-    if (accumulated.length >= TOOLS_MAX_PER_SERVER) {
-      accumulated = accumulated.slice(0, TOOLS_MAX_PER_SERVER)
-      break
-    }
+    rows = rows.concat(wirecore.list(result, field))
     const next = wirecore.text(result, "nextCursor")
     if (next == "" || seen.includes(next)) {
       break
     }
     seen.push(next)
-    cursor = next
+    params.set("cursor", { kind: "string", string: next })
   }
-  return accumulated
+  return rows.slice(0, LIST_MAX_ROWS)
 }

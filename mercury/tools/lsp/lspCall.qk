@@ -4,6 +4,8 @@ const WORKSPACE_SYMBOL_MAX_LIMIT = 200
 const CHECK_IGNORE_BATCH = 50
 const CHECK_IGNORE_TIMEOUT_MS = 5000
 const EVIDENCE_MAX_CHARS = 160
+const PLACE = "place"
+const PLACE_SHOWN = ["hover", "goToImplementation", "typeDefinition", "incomingCalls", "outgoingCalls"]
 
 type Letter = { tool: string, input: json.Value, seat: string, cwd: string, id: string }
 
@@ -60,6 +62,12 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
     lspServerManager.initialize(w)
     w.initState = "success"
   }
+  if (letter.tool == PLACE) {
+    const ask = json.parse<symbolPlace.Ask>(json.stringify(letter.input)) catch {
+      return "[]"
+    }
+    return json.stringify(symbolPlace.declared(w, ask, letter.cwd))
+  }
   const input = lspSchemas.read(letter.input)
   const own = lspSchemas.scoped(letter.tool, input)
   const readOp = input.operation ?? ""
@@ -89,7 +97,10 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
   const result = output.get("result") ?? null
   const outcome = output.get("outcome") ?? null
   const said = result != null && result.kind == "string" ? result : ""
-  const answer: Answer = { result: said, modelText: ran.modelText, outcome: outcome != null && outcome.kind == "string" ? outcome : "", output, operation: effectOperation, evidence: (ran.evidence ?? said.split("\n")[0]).slice(0, EVIDENCE_MAX_CHARS), changedPaths: ran.changedPaths, unjudged: ran.unjudged, details: ran.details }
+  if (own.symbol != null && PLACE_SHOWN.includes(effectOperation) && !(outcome != null && outcome.kind == "string" && outcome == "failed")) {
+    ran.modelText = `${opsShared.displayPathFor(letter.cwd, own.filePath ?? "")}:${own.line ?? 1}:${own.character ?? 1}\n${ran.modelText ?? said}`
+  }
+  const answer: Answer = { result: said, modelText: ran.modelText, outcome: outcome != null && outcome.kind == "string" ? outcome : "", output, operation: effectOperation, evidence: utf8.slice((ran.evidence ?? said.split("\n")[0]), 0, EVIDENCE_MAX_CHARS), changedPaths: ran.changedPaths, unjudged: ran.unjudged, details: ran.details }
   return json.stringify(answer)
 }
 
@@ -132,7 +143,7 @@ function operationFailure(w: lspServerManager.World, e: lspServerManager.LspErro
 }
 
 function unclaimedFileResult(operation: string, filePath: string, absolutePath: string, cwd: string): Ran uses files, shell, network {
-  let ext = lspServerManager.extensionOf(absolutePath)
+  let ext = filesPath.extname(absolutePath)
   if (ext == "") {
     ext = paths.basename(filesPath.style(), absolutePath)
   }
@@ -153,7 +164,7 @@ function gitignoredPathSet(candidates: string[], cwd: string): string[] uses fil
     const batch = unique.slice(i, i + CHECK_IGNORE_BATCH)
     i += CHECK_IGNORE_BATCH
     try {
-      const out = shell.run([gitExe.gitExe(), ...spawnArgs.gitArgs(["check-ignore", "--", ...batch], cwd)], { cwd, timeout: CHECK_IGNORE_TIMEOUT_MS, env: plainWords.env(shell.environ(), files.system()) })
+      const out = shell.run(spawnArgs.hardGit(["check-ignore", "--", ...batch], cwd), { cwd, timeout: CHECK_IGNORE_TIMEOUT_MS, env: plainWords.env(shell.environ(), files.system()) })
       if (out.code == 0 && out.stdout != "") {
         for (const raw of out.stdout.split("\n")) {
           const line = raw.trim()
@@ -299,7 +310,7 @@ function positionParams(uri: string, input: lspSchemas.Input): string {
 }
 
 function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Ran uses files, network, clock, shell, screen, random {
-  const env: opsTypes.OpEnv = { input, operation, filePath, line: input.line ?? 1, character: input.character ?? 1, absolutePath, cwd, seat: letter.seat, allowed: true }
+  const env: opsTypes.OpEnv = { input, operation, filePath, line: input.line ?? 1, character: input.character ?? 1, absolutePath, cwd, seat: letter.seat }
   let oldName: string | null = null
   const line = input.line
   const character = input.character
@@ -400,7 +411,9 @@ function readOperation(mut w: lspServerManager.World, seat: string, input: lspSc
     } else {
       return failed(operation, ideLspText.lspOperationFailed(operation, ideLspText.lspNoBaseMapping(operation).today), filePath)
     }
-    const answer = lspServerManager.sendRequest(w, absolutePath, method, params)
+    const own = lspServerManager.getServerForFile(w, absolutePath)
+    const python = operation == "goToImplementation" && own >= 0 && lspTypes.kindOf(w.servers[own].name, w.servers[own].config) == pyrightLane.MERCURY_PYRIGHT_SERVER_NAME
+    const answer = python ? { claimed: true, value: pythonSubclasses.implementations(w, absolutePath, (input.line ?? 1) - 1, (input.character ?? 1) - 1) } : lspServerManager.sendRequest(w, absolutePath, method, params)
     if (!answer.claimed) {
       return unclaimedFileResult(operation, filePath, absolutePath, cwd)
     }

@@ -1,12 +1,12 @@
 const WEB_SIDECAR = carried("mercury/integrations/lsp/web-sidecar/sidecar.mjs")
 const WEB_SIDECAR_DIGEST = hash.sha256Hex(WEB_SIDECAR)
 
-type Entry = { script: string, reason: string }
+type Entry = { script: string }
 
 function laidOut(name: string, text: string, digest: string): Entry uses files, shell {
   const home = settings.home()
   if (home == null) {
-    return { script: "", reason: prompts.LSP_NO_SIDECAR_HOME }
+    return { script: "" }
   }
   const style = filesPath.style()
   const dir = paths.join(style, paths.join(style, paths.join(style, home, "vendor"), "sidecar"), digest.slice(0, 16))
@@ -15,15 +15,15 @@ function laidOut(name: string, text: string, digest: string): Entry uses files, 
     ""
   }
   if (held == digest) {
-    return { script, reason: "" }
+    return { script }
   }
   try {
     folders.make(dir) catch {}
     files.bufferedWrite(script, text)
   } catch (e: files.NotFound | files.Denied) {
-    return { script: "", reason: prompts.lspSidecarNotWritten(e.path) }
+    return { script: "" }
   }
-  return { script, reason: "" }
+  return { script }
 }
 
 function webSidecarEntry(): Entry uses files, shell {

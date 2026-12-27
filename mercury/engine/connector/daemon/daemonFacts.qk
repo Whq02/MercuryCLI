@@ -1,9 +1,30 @@
-type State = { facts: seatProjections.SessionFactsV1 | null, busy: bool, seedUnread: bool }
+type State = { facts: seatProjections.SessionFactsV1 | null, said: bool, saidAtMs: int, heardAtMs: int }
 
-type Taken = { prev: seatProjections.SessionFactsV1 | null, modelMoved: bool, modeMoved: bool }
+type Taken = { prev: seatProjections.SessionFactsV1 | null }
 
 function seed(facts: seatProjections.SessionFactsV1 | null): State {
-  return { facts, busy: facts?.busy ?? false, seedUnread: true }
+  return { facts, said: facts?.busy ?? false, saidAtMs: facts?.atMs ?? 0, heardAtMs: 0 }
+}
+
+function busy(s: State): bool {
+  return s.said || s.heardAtMs > s.saidAtMs
+}
+
+const BETWEEN_TURNS_MS = 250
+
+function betweenTurns(s: State, waits: bool, now: int): bool {
+  const facts = s.facts
+  return facts != null && !busy(s) && (waits || facts.queue.length > 0) && now - facts.atMs < BETWEEN_TURNS_MS
+}
+
+function heard(mut s: State, tail: seatProjections.SessionTailV1 | null) {
+  const open = tail != null && (tail.messageId != null || tail.wait != null)
+  s.heardAtMs = open ? tail?.lastEventAtMs ?? 0 : 0
+}
+
+function settled(mut s: State, now: int) {
+  s.said = false
+  s.saidAtMs = now
 }
 
 function streamIdleTimeoutMs(s: State): int | null {
@@ -24,7 +45,6 @@ function strip(mut s: State) {
 
 function seedAgain(mut s: State, facts: seatProjections.SessionFactsV1 | null) {
   s.facts = facts ?? s.facts
-  s.seedUnread = true
 }
 
 function dropRowsWithNoFile(mut s: State, fileThere: bool): bool {
@@ -41,24 +61,19 @@ function outrun(s: State, next: seatProjections.SessionFactsV1): bool {
   return facts != null && facts.daemonPid == next.daemonPid && next.atMs < facts.atMs
 }
 
-function take(mut s: State, next: seatProjections.SessionFactsV1, held: seatProjections.SessionFactsV1): Taken {
+function take(mut s: State, held: seatProjections.SessionFactsV1): Taken {
   const prev = s.facts
-  s.facts = held
-  const modelMoved = prev == null || prev.model.effective != next.model.effective || prev.model.setting != next.model.setting || prev.pendingModel != next.pendingModel || prev.effort != next.effort || prev.effortSent != next.effortSent
-  const modeMoved = prev == null || prev.permissionMode != next.permissionMode
-  return { prev, modelMoved, modeMoved }
-}
-
-function handOn(mut s: State) {
-  s.seedUnread = false
+  s.facts = prev == null || held.queueReady != false ? held : { ...held, usage: prev.usage, identity: prev.identity, skills: prev.skills, mcp: prev.mcp }
+  return { prev }
 }
 
 function followBusy(mut s: State): bool {
   const facts = s.facts
   if (facts != null) {
-    s.busy = facts.busy
+    s.said = facts.busy
+    s.saidAtMs = max(s.saidAtMs, facts.atMs)
   }
-  return s.busy
+  return busy(s)
 }
 
 function modelFacts(s: State, awaitingRunner: bool, recordModel: string | null, recordEffort: string | null, engine: string): connectorTypes.ModelFactsV1 {
@@ -71,7 +86,7 @@ function modelFacts(s: State, awaitingRunner: bool, recordModel: string | null, 
   const effort: string | null = retainedEffort ?? facts?.effort ?? recordEffort
   const queued = facts?.pendingModel
   const pending = queued == effective ? null : queued
-  let out: connectorTypes.ModelFactsV1 = { effective, effectiveSource: source, main: effective, setting, sessionPin: setting, effort, pendingSwitch: pending != null ? { setting: pending } : null }
+  let out: connectorTypes.ModelFactsV1 = { effective, effectiveSource: source, main: effective, sessionPin: setting, effort, pendingSwitch: pending != null ? { setting: pending } : null }
   if (!awaitingRunner && facts != null) {
     out.effortSent = facts.effortSent
   }
@@ -112,10 +127,6 @@ function restoreMode(mut s: State, before: seatProjections.SessionFactsV1 | null
   s.facts = before
 }
 
-function usage(s: State): connectorTypes.UsageFactsV1 {
-  return s.facts?.usage ?? noSessionConnector.ZERO_USAGE
-}
-
 function identity(s: State): connectorTypes.SeatIdentityV1 {
   return s.facts?.identity ?? noSessionConnector.NO_IDENTITY
 }
@@ -133,20 +144,8 @@ function advisorFacts(s: State): connectorTypes.AdvisorFactsV1 | null {
   return s.facts?.advisor
 }
 
-function editOutcomes(s: State): connectorTypes.EditOutcomeRowV1[] | null {
-  return s.facts?.editOutcomes
-}
-
-function lspFacts(s: State): connectorTypes.LspFactsV1 | null {
-  return s.facts?.lsp
-}
-
 function transcriptStoreFailing(s: State): string | null {
   return s.facts?.transcriptStoreFailing
-}
-
-function swarmBoard(s: State): json.Value {
-  return s.facts?.swarm
 }
 
 function workspace(s: State, cwd: string, projectRoot: string): connectorTypes.WorkspaceFactsV1 {

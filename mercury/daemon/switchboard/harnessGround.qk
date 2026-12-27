@@ -8,15 +8,20 @@ door function keepBootGround(dir: string) {
   trueBootGround = dir
 }
 
+function startGround(): string uses files, shell {
+  const first = bootGround()
+  return first == "" ? filesCwd.getOriginalCwd() : first
+}
+
 function applyHarnessGround(dir: string | null): string uses files, shell, screen {
   if (bootGround() == "") {
-    keepBootGround(processState.getOriginalCwd())
+    keepBootGround(filesCwd.getOriginalCwd())
   }
   const target = dir != null && dir.length > 0 ? dir : bootGround()
   try {
     files.chdir(target)
   } catch (e: files.NotFound | files.Denied) {
-    return processState.getOriginalCwd()
+    return filesCwd.getOriginalCwd()
   }
   filesCwd.keep(target)
   filesCwd.settle("")

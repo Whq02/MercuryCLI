@@ -1,6 +1,7 @@
+const LATER = carried("mercury/commands/update-notes/changelog.md")
 const PACKED = carried("vendor/changelog/changelog.md.zst")
 
-const CHANGELOG = unpacked()
+const CHANGELOG = LATER + "\n" + unpacked()
 
 function unpacked(): string {
   return zstd.decompress(PACKED) catch {

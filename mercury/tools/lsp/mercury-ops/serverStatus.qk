@@ -35,12 +35,12 @@ function truthy(v: json.Value): bool {
   return true
 }
 
-function serverStatusLines(w: lspServerManager.World, filePath: string, cwd: string): string[] uses files, shell, network {
+function serverStatusLines(mut w: lspServerManager.World, filePath: string, cwd: string): string[] uses files, shell, network {
   const claimant = filePath != "" ? lspServerManager.getServerForFile(w, filePath) : -1
   let lines: string[] = []
   for (let i = 0; i < w.servers.length; i += 1) {
     const s = w.servers[i]
-    let implementation = builtinServers.builtinImplementationInfo(s.name, cwd)
+    let implementation = builtinServers.builtinImplementationInfo(lspTypes.kindOf(s.name, s.config), cwd)
     if (implementation == null && s.config.source == "mercury-env") {
       implementation = { source: "operator-configured", version: "" }
     }
@@ -49,7 +49,9 @@ function serverStatusLines(w: lspServerManager.World, filePath: string, cwd: str
     if (implementation != null) {
       impl = prompts.lspStatusImpl(implementation.source, implementation.version)
     }
-    const lastError = s.lastError != "" ? prompts.lspStatusLastError(lspFormatters.utf16Slice(s.lastError, 80)) : ""
+    const lastError = s.lastError != "" ? prompts.lspStatusLastError(utf8.slice(s.lastError, 0, 80)) : ""
+    const memory = s.state == "running" && s.held > 0 ? prompts.lspStatusMemory(textFormat.formatFileSize(s.held), textFormat.formatFileSize(s.config.memoryBudget)) : ""
+    const note = s.note != "" ? prompts.lspStatusNote(s.note) : ""
     let enabled: string[] = []
     for (const name of CAPABILITY_NAMES) {
       if (capabilityOn(s.capabilities, name)) {
@@ -57,12 +59,12 @@ function serverStatusLines(w: lspServerManager.World, filePath: string, cwd: str
       }
     }
     const capabilitiesLine = s.state == "running" ? prompts.lspStatusCapabilities(enabled.join(", ")) : prompts.LSP_STATUS_NO_CAPABILITIES_YET
-    lines.push(`${prompts.lspStatusRow(s.name, s.state, s.generation, s.restartCount)}${claims}${impl}${lastError}\n${capabilitiesLine}`)
+    lines.push(`${prompts.lspStatusRow(s.name, s.state, s.generation, s.restartCount)}${claims}${impl}${memory}${note}${lastError}\n${capabilitiesLine}`)
   }
   return lines
 }
 
-function opServerStatus(w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network {
+function opServerStatus(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network {
   const filePath = env.filePath != "" ? env.absolutePath : ""
   if (w.servers.length == 0) {
     return opsTypes.paired(ideLspWords.NO_LSP_SERVERS_CONFIGURED, 0, 0, "no-change", "no servers configured")

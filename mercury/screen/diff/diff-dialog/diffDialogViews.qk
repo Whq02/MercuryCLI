@@ -41,10 +41,6 @@ function bodyBudgetOf(geometry: settingsPopup.SettingsPopupGeometry): int {
   return max(4, geometry.rowBudget - 2 - (columnsOf(geometry) >= DiffDialog.SUMMARY_SIDE_BY_SIDE_MIN_COLS ? 0 : 7))
 }
 
-function listRowsOf(geometry: settingsPopup.SettingsPopupGeometry): int {
-  return bodyBudgetOf(geometry)
-}
-
 function composerColumnsOf(geometry: settingsPopup.SettingsPopupGeometry): int {
   return max(20, columnsOf(geometry) - 14)
 }
@@ -224,7 +220,7 @@ function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, g:
       rows.push("")
     }
   } else if (model.viewMode == "list") {
-    let list = DiffFileList.DiffFileList(tok, files, now.selectedIndex, listRowsOf(geometry), listWidth, wide ? listWidth : geometry.inner)
+    let list = DiffFileList.DiffFileList(tok, files, now.selectedIndex, bodyBudgetOf(geometry), listWidth, wide ? listWidth : geometry.inner)
     while (list.length < budget) {
       list.push("")
     }

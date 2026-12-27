@@ -62,7 +62,7 @@ function stamp(): string uses clock {
 }
 
 function samplesRoot(sessionId: string): string uses files, shell fails SampleStoreFailed {
-  const home = envUtils.getMercuryHome()
+  const home = settings.home()
   if (home == null) {
     fail SampleStoreFailed { message: "samples have no home folder to be kept in" }
   }
@@ -93,7 +93,7 @@ function cleanTitle(title: string | null): string | null {
   if (title == null) {
     return null
   }
-  const clean = regex.replace(SPACES, title, " ").trim().slice(0, 120)
+  const clean = utf8.slice(regex.replace(SPACES, title, " ").trim(), 0, 120)
   return clean.length > 0 ? clean : null
 }
 
@@ -129,21 +129,12 @@ function made(dir: string) uses files fails SampleStoreFailed {
 
 function freshId(sessionId: string): string uses files, shell, random fails SampleStoreFailed {
   while (true) {
-    const id = hexOf(random.bytes(5))
+    const id = numerals.hex(random.bytes(5))
     if (!folders.folder(sampleDir(sessionId, id))) {
       return id
     }
   }
   return ""
-}
-
-function hexOf(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (const b of bytes) {
-    out += digits[(b >> 4) & 15] + digits[b & 15]
-  }
-  return out
 }
 
 function createOrAppendSample(sessionId: string, name: string, title: string | null, html: string): Appended uses files, shell, clock, random fails SampleStoreFailed {
@@ -154,11 +145,9 @@ function createOrAppendSample(sessionId: string, name: string, title: string | n
   made(samplesRoot(sessionId))
   const existing = listSamples(sessionId).filter(r => r.slug == slug).at(0)
   if (existing != null) {
-    const n = existing.latestVersion + 1
     const dir = sampleDir(sessionId, existing.id)
-    writeAtomic(paths.join(filesPath.style(), dir, `v${n}.html`), html)
-    const record: sampleContracts.SampleRecordV1 = { ...existing, title: givenTitle ?? existing.title, updatedAt: now, latestVersion: n, state: "open", versions: [...existing.versions, { n, createdAt: now }] }
-    writeRecord(dir, record)
+    const n = newVersion(dir, existing.latestVersion + 1, html)
+    const record = changeRecord(dir, sessionId, existing.id, held => ({ ...held, title: givenTitle ?? held.title, updatedAt: now, latestVersion: max(held.latestVersion, n), state: "open", versions: [...held.versions, { n, createdAt: now }].sorted((a, b) => a.n - b.n) }))
     return { record, version: n }
   }
   const id = freshId(sessionId)
@@ -168,6 +157,22 @@ function createOrAppendSample(sessionId: string, name: string, title: string | n
   const record: sampleContracts.SampleRecordV1 = { id, slug, title: givenTitle ?? cleanTitle(name) ?? slug, sessionId, createdAt: now, updatedAt: now, latestVersion: 1, state: "open", glyph: sampleContracts.SAMPLE_GLYPH_DEFAULT, versions: [{ n: 1, createdAt: now }] }
   writeRecord(dir, record)
   return { record, version: 1 }
+}
+
+function newVersion(dir: string, from: int, html: string): int uses files fails SampleStoreFailed {
+  let n = from
+  while (true) {
+    const path = paths.join(filesPath.style(), dir, `v${n}.html`)
+    try {
+      files.writeNew(path, html)
+      return n
+    } catch (e: files.Exists) {
+      n += 1
+    } catch (e: files.NotFound | files.Denied) {
+      fail SampleStoreFailed { message: `${path} could not be written` }
+    }
+  }
+  return n
 }
 
 function newestFirst(a: sampleContracts.SampleRecordV1, b: sampleContracts.SampleRecordV1): int {
@@ -233,18 +238,11 @@ function readVersion(sessionId: string, id: string, n: int): string | null uses 
   }
 }
 
-function readMarks(sessionId: string, id: string, n: int): json.Value[] uses files, shell fails SampleStoreFailed {
-  if (n < 1 || !regex.test(SAMPLE_ID_RE, id)) {
-    return []
-  }
-  let raw = ""
-  try {
-    raw = files.read(paths.join(filesPath.style(), sampleDir(sessionId, id), `marks-v${n}.json`))
-  } catch (e: files.NotFound) {
-    return []
-  } catch (e: files.Denied) {
-    fail SampleStoreFailed { message: `the marks of ${id} v${n} could not be read` }
-  }
+function marksPath(sessionId: string, id: string, n: int): string uses files, shell fails SampleStoreFailed {
+  return paths.join(filesPath.style(), sampleDir(sessionId, id), `marks-v${n}.json`)
+}
+
+function marksIn(raw: string, id: string, n: int): json.Value[] fails SampleStoreFailed {
   let parsed: json.Value = null
   try {
     parsed = json.parse(raw)
@@ -265,13 +263,18 @@ function appendMarks(sessionId: string, id: string, marks: sampleContracts.Sampl
   if (marks.version < 1 || marks.version > record.latestVersion) {
     fail SampleStoreFailed { message: `sample ${id} has no version ${marks.version}` }
   }
-  const dir = sampleDir(sessionId, id)
-  let all = readMarks(sessionId, id, marks.version)
-  all.push(valueOfText(json.stringify(marks)))
-  writeAtomic(paths.join(filesPath.style(), dir, `marks-v${marks.version}.json`), `${jsonPretty.pretty(entryCodec.list(all))}\n`)
-  const next: sampleContracts.SampleRecordV1 = { ...record, state: sampleContracts.stateAfterVerdict(record.state, marks.verdict) }
-  writeRecord(dir, next)
-  return { record: next, count: all.length }
+  const path = marksPath(sessionId, id, marks.version)
+  let count = 0
+  try {
+    files.update(path, text => {
+      const all = [...(text == null ? [] : marksIn(text, id, marks.version)), wirecore.parse(json.stringify(marks))]
+      count = all.length
+      return `${jsonPretty.pretty(jsonvalue.list(all))}\n`
+    })
+  } catch (e: files.NotFound | files.Denied) {
+    fail SampleStoreFailed { message: `${path} could not be written` }
+  }
+  return { record: changeRecord(sampleDir(sessionId, id), sessionId, id, held => ({ ...held, state: sampleContracts.stateAfterVerdict(held.state, marks.verdict) })), count }
 }
 
 function sampleUrl(id: string): string | null uses files, shell {
@@ -298,9 +301,33 @@ function fallbackPagePath(sessionId: string, record: sampleContracts.SampleRecor
 }
 
 function writeRecord(dir: string, record: sampleContracts.SampleRecordV1) uses files fails SampleStoreFailed {
-  writeAtomic(paths.join(filesPath.style(), dir, RECORD_FILE), `${jsonPretty.pretty(valueOfText(json.stringify(record)))}\n`)
+  writeAtomic(paths.join(filesPath.style(), dir, RECORD_FILE), recordText(record))
   noteSessionOf(record.id, record.sessionId)
   noteSampleChange()
+}
+
+function recordText(record: sampleContracts.SampleRecordV1): string {
+  return `${jsonPretty.pretty(wirecore.parse(json.stringify(record)))}\n`
+}
+
+function changeRecord(dir: string, sessionId: string, id: string, change: (held: sampleContracts.SampleRecordV1) => sampleContracts.SampleRecordV1): sampleContracts.SampleRecordV1 uses files fails SampleStoreFailed {
+  const path = paths.join(filesPath.style(), dir, RECORD_FILE)
+  let next: sampleContracts.SampleRecordV1 | null = null
+  files.update(path, text => {
+    const held = decodeRecord(wirecore.parse(text ?? ""), sessionId, id)
+    const made = held == null ? null : change(held)
+    next = made
+    return made == null ? null : recordText(made)
+  }) catch {
+    fail SampleStoreFailed { message: `${path} could not be written` }
+  }
+  const record = next
+  if (record == null) {
+    fail SampleStoreFailed { message: `no sample ${id} in session ${sessionId}` }
+  }
+  noteSessionOf(id, sessionId)
+  noteSampleChange()
+  return record
 }
 
 function readRecord(dir: string, sessionId: string, id: string): sampleContracts.SampleRecordV1 | null uses files {
@@ -348,13 +375,6 @@ function decodeRecord(raw: json.Value, sessionId: string, id: string): sampleCon
   }
   const glyph = wirecore.text(raw, "glyph")
   return { id, slug: slug.string, title: title.string, sessionId, createdAt: createdAt.string, updatedAt: updatedAt.string, latestVersion: latest.int, state, glyph: glyph.length > 0 ? glyph : sampleContracts.SAMPLE_GLYPH_DEFAULT, versions }
-}
-
-function valueOfText(text: string): json.Value {
-  const value = json.parse(text) catch {
-    return null
-  }
-  return value
 }
 
 function writeFallbackPage(sessionId: string, id: string): string | null uses files, shell {

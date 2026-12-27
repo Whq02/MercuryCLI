@@ -9,11 +9,10 @@ type GgufService = { cwd: string, name: string, startNeed?: localFitEvaluate.Loc
 type GgufServing = { root: string, model: string, service: GgufService }
 
 const GGUF_SERVICE = "local-gguf"
-const KINDS = ["ollama", "lmstudio", "vllm", "llamacpp", "mercury", "openai-compatible"]
 const LOOPBACK_ROOT = regex.compile("^http:\\/\\/127\\.0\\.0\\.1:\\d{1,5}$", "")
 
 function registry(): string uses files, shell {
-  return paths.join(filesPath.style(), paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", "local-setup"), "gguf-servers.json")
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), settings.home() ?? "", "local-setup"), "gguf-servers.json")
 }
 
 function loopbackRoot(root: string): bool {
@@ -93,20 +92,14 @@ function entryOf(row: json.Value): RememberedServer | null {
   return entry
 }
 
-function readForWrite(): RememberedServer[] uses files, shell, clock, random, screen fails files.Denied {
-  let raw = ""
-  try {
-    raw = files.read(registry())
-  } catch (e: files.NotFound) {
-    return []
-  }
+type Registered = { rows: RememberedServer[], fault: string }
+
+function registeredIn(raw: string): Registered {
   const rows = json.parse(raw) catch {
-    errorLog.logError(`the remembered GGUF servers ${registry()} could not be read: it is not valid JSON`)
-    return []
+    return { rows: [], fault: "it is not valid JSON" }
   }
   if ((rows == null || rows.kind != "list")) {
-    errorLog.logError(`the remembered GGUF servers ${registry()} could not be read: it is not a JSON array`)
-    return []
+    return { rows: [], fault: "it is not a JSON array" }
   }
   let kept: RememberedServer[] = []
   for (const row of rows.list) {
@@ -116,7 +109,13 @@ function readForWrite(): RememberedServer[] uses files, shell, clock, random, sc
     }
     kept.push(entry)
   }
-  return kept
+  return { rows: kept, fault: "" }
+}
+
+function told(fault: string) uses files, shell, clock, random, screen {
+  if (fault != "") {
+    errorLog.logError(`the remembered GGUF servers ${registry()} could not be read: ${fault}`)
+  }
 }
 
 function rowOf(row: RememberedServer): json.Value {
@@ -145,16 +144,29 @@ function rowOf(row: RememberedServer): json.Value {
   return { kind: "map", map: m }
 }
 
-function write(rows: RememberedServer[]) uses files, shell, clock, random fails durablePublish.DurablePublishError {
-  fileStore.publishAtomicSync(registry(), `${json.stringify({ kind: "list", list: rows.map(row => rowOf(row)) })}\n`, { mode: 0o600 })
+function changeServers(change: (rows: RememberedServer[]) => RememberedServer[]) uses files, shell, clock, random, screen fails durablePublish.DurablePublishError {
+  let fault = ""
+  durablePublish.changed(registry(), text => {
+    const held: Registered = text == null ? { rows: [], fault: "" } : registeredIn(text)
+    fault = held.fault
+    return `${json.stringify({ kind: "list", list: change(held.rows).map(row => rowOf(row)) })}\n`
+  }, { mode: 0o600 })
+  told(fault)
 }
 
 function rememberedServers(): RememberedServer[] uses files, shell, clock, random, screen {
-  const rows = readForWrite() catch (e: files.Denied) {
-    errorLog.logError(`the remembered GGUF servers ${registry()} could not be read: ${e}`)
+  let raw = ""
+  try {
+    raw = files.read(registry())
+  } catch (e: files.NotFound) {
+    return []
+  } catch (e: files.Denied) {
+    told(`${e}`)
     return []
   }
-  return rows
+  const held = registeredIn(raw)
+  told(held.fault)
+  return held.rows
 }
 
 function ggufServerRoots(): string[] uses files, shell, clock, random, screen {
@@ -211,8 +223,7 @@ function ggufHeldBytes(onCard: bool): int uses files, shell, network, clock, ran
   return held
 }
 
-function rememberGgufServer(root: string, service: GgufService | null) uses files, shell, clock, random, screen fails files.Denied, durablePublish.DurablePublishError {
-  let rows = readForWrite().filter(row => row.root != root)
+function rememberGgufServer(root: string, service: GgufService | null) uses files, shell, clock, random, screen fails durablePublish.DurablePublishError {
   let entry: RememberedServer = { root, kind: "llamacpp" }
   if (service != null) {
     entry.cwd = service.cwd
@@ -222,35 +233,25 @@ function rememberGgufServer(root: string, service: GgufService | null) uses file
       entry.startNeed = need
     }
   }
-  rows.push(entry)
-  write(rows)
+  const added = entry
+  changeServers(rows => [...rows.filter(row => row.root != root), added])
 }
 
-function forgetGgufServer(root: string) uses files, shell, clock, random, screen fails files.Denied, durablePublish.DurablePublishError {
-  write(readForWrite().filter(row => row.root != root))
+function forgetGgufServer(root: string) uses files, shell, clock, random, screen fails durablePublish.DurablePublishError {
+  changeServers(rows => rows.filter(row => row.root != root))
 }
 
-function rememberServerAddress(root: string, kind: compatWire.LocalServerKind) uses files, shell, clock, random, screen fails ServerAddressRefused, files.Denied, durablePublish.DurablePublishError {
+function rememberServerAddress(root: string, kind: compatWire.LocalServerKind) uses files, shell, clock, random, screen fails ServerAddressRefused, durablePublish.DurablePublishError {
   if (!typedRoot(root)) {
     fail ServerAddressRefused { message: "Type an address such as http://192.168.1.20:8080: http or https, a host and a port, nothing after it." }
   }
-  const before = readForWrite()
-  let rows = before.filter(row => row.root != root)
-  rows.push({ root, kind, typed: true, keyed: before.find(row => row.root == root)?.keyed })
-  write(rows)
+  changeServers(rows => [...rows.filter(row => row.root != root), { root, kind, typed: true, keyed: rows.find(row => row.root == root)?.keyed }])
 }
 
 function keyedServerRoots(): string[] uses files, shell, clock, random, screen {
   return rememberedServers().filter(row => row.keyed == true).map(row => row.root)
 }
 
-function giveServerKey(root: string) uses files, shell, clock, random, screen fails files.Denied, durablePublish.DurablePublishError {
-  let rows = readForWrite()
-  const at = rows.findIndex(row => row.root == root)
-  if (at < 0) {
-    rows.push({ root, kind: "openai-compatible", typed: true, keyed: true })
-  } else {
-    rows[at] = { ...rows[at], keyed: true }
-  }
-  write(rows)
+function giveServerKey(root: string) uses files, shell, clock, random, screen fails durablePublish.DurablePublishError {
+  changeServers(rows => rows.some(row => row.root == root) ? rows.map(row => row.root == root ? { ...row, keyed: true } : row) : [...rows, { root, kind: "openai-compatible", typed: true, keyed: true }])
 }

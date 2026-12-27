@@ -30,11 +30,16 @@ door function drop(record: string) {
 function textOf(record: string): string uses files {
   const kept = heldOf(record)
   if (kept != null) return kept.text
-  const disk = files.notesFrom(record, 0) catch {
+  let text = ""
+  try {
+    const end = recordLines.finished(record)
+    files.notesFrom(record, end)
+    text = files.part(record, 0, end)
+  } catch {
     return ""
   }
-  replace(record, disk.text)
-  return disk.text
+  replace(record, text)
+  return text
 }
 
 function append(record: string, rows: string[]) uses files {

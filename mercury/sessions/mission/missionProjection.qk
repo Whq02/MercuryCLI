@@ -1,5 +1,3 @@
-const TERMINAL_RUN = ["completed", "cancelled", "failed"]
-
 type MissionInputs = {
   workspace: string,
   runObjective: string | null,
@@ -56,7 +54,7 @@ function composeMissionView(inputs: MissionInputs): missionContracts.MissionView
     fingerprint,
     card: inputs.card,
     memory: memoryOf(inputs.memoryRefs),
-    policy: { model: inputs.model, source: "session-model" },
+    policy: { model: inputs.model },
     executions: inputs.executions.slice(0, missionContracts.MISSION_EXECUTION_CAP),
     evidence: { treeDigest: inputs.evidenceDigest, available: inputs.evidenceDigest != null },
     outcome,

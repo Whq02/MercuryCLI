@@ -2,7 +2,7 @@ type Heading = { line: int, level: int, heading: string }
 
 type Found = { ok: bool, start: int, end: int, message: string, modelMessage?: string }
 
-type SectionPlan = { ok: bool, updated: string, start: int, end: int, sectionText: string, endingChange: filesFile.EndingChange, message: string, modelMessage?: string }
+type SectionPlan = { ok: bool, updated: string, sectionText: string, endingChange: filesFile.EndingChange, message: string, modelMessage?: string }
 
 type Fence = { char: string, length: int }
 
@@ -131,10 +131,7 @@ function planAppend(content: string, given: string): string {
   if (content == "") {
     return terminated
   }
-  if (content.endsWith("\n")) {
-    return content + terminated
-  }
-  return `${content}\n${terminated.slice(0, terminated.length - 1)}`
+  return content.endsWith("\n") ? content + terminated : `${content}\n${text}`
 }
 
 function sectionHeadingOf(heading: string): string {
@@ -199,7 +196,7 @@ function planSectionEdit(content: string, heading: string, replace: string | nul
   const found = findSection(content, heading)
   const nothing: filesFile.EndingChange = { start: 0, removed: 0, added: 0 }
   if (!found.ok) {
-    return { ok: false, updated: "", start: 0, end: 0, sectionText: "", endingChange: nothing, message: found.message, modelMessage: found.modelMessage }
+    return { ok: false, updated: "", sectionText: "", endingChange: nothing, message: found.message, modelMessage: found.modelMessage }
   }
   const hadTrailingNL = content.endsWith("\n")
   const bom = content.startsWith("\u{feff}") ? "\u{feff}" : ""
@@ -207,6 +204,7 @@ function planSectionEdit(content: string, heading: string, replace: string | nul
   if (hadTrailingNL) {
     lines.pop()
   }
+  const total = lines.length
   const sectionText = lines.slice(found.start - 1, found.end).join("\n")
   const additions = bodyLines(replace ?? append ?? "")
   let change: filesFile.EndingChange = { start: found.start - 1, removed: found.end - found.start + 1, added: additions.length }
@@ -215,7 +213,7 @@ function planSectionEdit(content: string, heading: string, replace: string | nul
   } else {
     if (append == "") {
       const words = hunkResultWords.NO_APPEND
-      return { ok: false, updated: "", start: 0, end: 0, sectionText: "", endingChange: nothing, message: words.today, modelMessage: words.text }
+      return { ok: false, updated: "", sectionText: "", endingChange: nothing, message: words.today, modelMessage: words.text }
     }
     let last = found.end
     while (last > found.start && lines[last - 1].trim() == "") {
@@ -224,8 +222,9 @@ function planSectionEdit(content: string, heading: string, replace: string | nul
     change = { start: last, removed: 0, added: additions.length }
     lines = lines.slice(0, last).concat(additions, lines.slice(last))
   }
-  const updated = lines.length == 0 ? "" : lines.join("\n") + (hadTrailingNL ? "\n" : "")
-  return { ok: true, updated: bom + updated, start: found.start, end: found.end, sectionText, endingChange: change, message: "" }
+  const ended = hadTrailingNL || change.start + change.removed == total && (replace ?? append ?? "").endsWith("\n")
+  const updated = lines.length == 0 ? "" : lines.join("\n") + (ended ? "\n" : "")
+  return { ok: true, updated: bom + updated, sectionText, endingChange: change, message: "" }
 }
 
 function joined(lines: int[]): string {

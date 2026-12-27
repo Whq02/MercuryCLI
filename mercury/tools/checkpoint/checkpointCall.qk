@@ -12,7 +12,7 @@ function checkpointCall(given: json.Value, use: tool.Use): dialog.Part uses cloc
   const count = contextOnlyTool.messageUnits(history)
   out.set("message", jsonvalue.text(prompts.checkpointTaken(count)))
   out.set("goal", jsonvalue.text(goal))
-  out.set("messageCount", contextOnlyTool.whole(count))
+  out.set("messageCount", jsonvalue.number(count))
   out.set("takenAt", jsonvalue.text(dates.format(clock.now()) ?? ""))
   return contextOnlyTool.confirmed(use, out)
 }

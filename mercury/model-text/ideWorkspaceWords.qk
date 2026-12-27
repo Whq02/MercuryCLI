@@ -18,6 +18,8 @@ const checkManyCmakeBuilds: resultText.Pair = { today: "multiple CMake builds; p
 
 const checkNoCmakeBuild: resultText.Pair = { today: "{cwd}: no configured CMake build; configure with cmake -S . -B build or pass the configured directory", text: "{cwd}: no configured CMake build. Use `cmake -S . -B build` or give the configured directory" }
 
+const checkMoreProjects: resultText.Pair = { today: "{count} more projects: {dirs}. Give the directories that you need", text: "{count} more projects: {dirs}. Give the directories that you need" }
+
 const checkNoChecker: resultText.Pair = { today: "{path}: no project checker found; pass a configured project directory", text: "{path}: no project checker. Give a configured project directory" }
 
 const checkFailedSilently: resultText.Pair = { today: "  {label} failed without diagnostic output.", text: "  {label} failed without diagnostic output." }

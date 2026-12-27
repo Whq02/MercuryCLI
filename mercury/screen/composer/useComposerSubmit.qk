@@ -50,9 +50,10 @@ function sessionLine(text: string): bool {
 
 function deliverCrewmateLine(mut state: AppStateStore.AppState, targetTaskId: string, payload: string) {
   let queue = state.crewQueue
-  crewmateQueue.queueCrewmateLine(queue, targetTaskId, payload, state.now)
+  crewmateQueue.queueCrewmateLine(queue, targetTaskId, payload, useCrewmateTranscript.landedUserTexts(state.talks.get(targetTaskId) ?? []).length, state.now)
   state.crewQueue = queue
   state.crewOrders.push(`say ${targetTaskId}\n${payload}`)
+  state.messages.scroll = 0
 }
 
 function delivered(mut state: AppStateStore.AppState, targetTaskId: string, payload: string, outcome: "queued" | "resumed" | "refused", detail: string) {
@@ -104,7 +105,7 @@ function submit(mut state: AppStateStore.AppState, line: string, fromKeybinding:
       notifyCrewmate(state, receipt.text, receipt.warning, CREWMATE_COMMAND_RECEIPT_MS)
       return null
     case "agent-literal", "agent-guidance":
-      if (pastedContents.values().some(paste => paste.type == "image" && paste.content != "")) {
+      if (pastedContents.values().some(paste => paste.type == "image")) {
         notifyCrewmate(state, crewmateWords.crewmateRefusedWords(targetName, CREWMATE_IMAGE_DETAIL), true, CREWMATE_SEND_MS)
         restoreDraft(state, line)
         return null

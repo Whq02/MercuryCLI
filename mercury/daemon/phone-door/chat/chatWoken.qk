@@ -1,0 +1,124 @@
+const CREWMATE = "[Crewmate] "
+const COMMAND = "[Background] "
+const WATCH = "[Monitor]"
+const SATURN = "[Saturn]"
+const LEAD_MESSAGE = `[${crew.LEAD}] message`
+const TASK = `<${messageTags.TASK_NOTIFICATION_TAG}>`
+
+function told(who: string, text: string, bad: bool = false): json.Value {
+  let row: Map<string, json.Value> = { type: jsonvalue.text("told"), text: jsonvalue.text(text) }
+  if (who != "") row.set("who", jsonvalue.text(who))
+  if (bad) row.set("bad", { kind: "bool", bool: true })
+  return { kind: "map", map: row }
+}
+
+function crewmateEnded(piece: string, described: string, status: string, said: string): json.Value {
+  let row: Map<string, json.Value> = { type: jsonvalue.text("task"), state: jsonvalue.text("ended"), task_id: jsonvalue.text(noticeRows.tagged(piece, "task-id")), status: jsonvalue.text(status), name: jsonvalue.text(described) }
+  const callId = noticeRows.tagged(piece, "tool-use-id")
+  if (callId != "") row.set("call_id", jsonvalue.text(callId))
+  if (said != "") row.set("summary", jsonvalue.text(said))
+  return { kind: "map", map: row }
+}
+
+function paused(described: string, mate: string, notice: { cause: string, signIn: bool }): json.Value {
+  const row = told(described, `paused. ${noticeWords.plain(notice.cause)}`.trim())
+  if (!notice.signIn || row == null || row.kind != "map") {
+    return row
+  }
+  let asks = row.map
+  asks.set("mate", jsonvalue.text(mate))
+  asks.set("way", jsonvalue.text(phoneSignIn.WAY))
+  return { kind: "map", map: asks }
+}
+
+function crewmate(piece: string, described: string, status: string): json.Value {
+  switch (status) {
+    case "completed":
+      return crewmateEnded(piece, described, "completed", noticeWords.plain(noticeRows.tagged(piece, "result")))
+    case "failed":
+      return crewmateEnded(piece, described, "failed", noticeWords.plain(noticeRows.tagged(piece, "summary").split("failed: ").slice(1).join("failed: ")))
+    case "killed", "interrupted":
+      return crewmateEnded(piece, described, "stopped", "")
+    case "message":
+      return told(described, noticeWords.plain(noticeRows.tagged(piece, "message")))
+    case "paused":
+      return paused(described, noticeRows.tagged(piece, "task-id"), crewmatePause.toldIn(noticeRows.tagged(piece, "summary")))
+  }
+  return told(described, `${status}.`)
+}
+
+function command(piece: string, named: string, block: noticeRows.TaskNotice): json.Value {
+  const code = noticeRows.tagged(piece, "exit-code")
+  switch (block.outcome) {
+    case "done":
+      return told(named, "finished.")
+    case "failed":
+      return told(named, code == "" ? "failed." : `failed. Exit code ${code}.`, block.status == "failed")
+    case "stopped":
+      return told(named, "stopped.")
+  }
+  return told(named, noticeWords.oneLine(block.outcome))
+}
+
+function ofTask(piece: string): json.Value {
+  const block = noticeRows.taskNoticeBlocks(piece).at(0)
+  if (block == null) {
+    return null
+  }
+  if (block.plate == LEAD_MESSAGE) {
+    return told(crew.LEAD, noticeWords.plain(block.lines.join("\n")))
+  }
+  if (block.plate.startsWith(CREWMATE)) {
+    return crewmate(piece, block.plate.slice(CREWMATE.length), noticeRows.tagged(piece, "status"))
+  }
+  if (block.plate.startsWith(COMMAND)) {
+    return command(piece, block.plate.slice(COMMAND.length), block)
+  }
+  return block.status == "paused" ? null : told("", noticeWords.oneLine(block.plate))
+}
+
+function ofWatch(block: noticeRows.TaskNotice): json.Value {
+  return told(block.plate.slice(WATCH.length).trim(), noticeWords.oneLine(block.last != "" ? block.last : block.lines.at(-1) ?? ""))
+}
+
+function ofPost(line: crew.Line): json.Value {
+  return line.kind == crew.INTERRUPTED || line.kind == "stopped" ? told(line.from, "stopped.") : told(line.from, noticeWords.plain(crew.said(line)), line.kind == "blocker")
+}
+
+function ofOwnPost(speaker: string, tool: string, input: json.Value, receipt: string): json.Value {
+  if (tool != "CrewBoard" || wirecore.text(input, "op") != "post" || receipt.startsWith("{\"ok\":false")) {
+    return null
+  }
+  const to = wirecore.list(input, "mentions").concat(wirecore.list(input, "to")).map(one => one != null && one.kind == "string" ? one.string : "")
+  return told(speaker, noticeWords.plain(party.addressedWords(wirecore.text(input, "text"), to)), wirecore.text(input, "kind") == "blocker")
+}
+
+function byHarness(text: string): bool {
+  const said = text.trim()
+  return said.startsWith(TASK) || said.startsWith(messageTags.MONITOR_BLOCK_OPENING) || (said.startsWith("<system-reminder>") && said.endsWith("</system-reminder>"))
+}
+
+function rowsIn(text: string): json.Value[] {
+  if (!text.trimStart().startsWith(TASK) && crew.posted(text)) {
+    return crew.hearing(text, new Map()).map(ofPost)
+  }
+  const watches = noticeRows.monitorNoticeBlocks(text)
+  return watches.length > 0 ? watches.map(ofWatch) : text.split(TASK).slice(1).map(piece => ofTask(TASK + piece)).filter(row => row != null)
+}
+
+function callsOf(held: json.Value): string[] {
+  return wirecore.text(held, "prompt").split(TASK).slice(1).map(piece => noticeRows.tagged(TASK + piece, "tool-use-id")).filter(call => call != "")
+}
+
+function rowsOf(held: json.Value): json.Value[] {
+  const prompt = wirecore.text(held, "prompt")
+  const origin = wirecore.at(held, "origin")
+  const scheduled = noticeRows.saturnOriginOf(origin)
+  if (scheduled != null) {
+    return [told("Saturn", noticeRows.saturnPlate(scheduled).slice(SATURN.length).split(itemGap.GAP).filter(part => part != "").join(", "))]
+  }
+  if (noticeRows.advisorOriginOf(origin) != null) {
+    return [told("advisor", noticeWords.plain(noticeRows.advisorPromptLines(prompt).join("\n")))]
+  }
+  return wirecore.text(held, "commandMode") != "task-notification" || commandQueue.isRestartCarryText(prompt) ? [] : rowsIn(prompt)
+}

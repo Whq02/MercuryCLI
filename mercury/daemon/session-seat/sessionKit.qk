@@ -27,9 +27,7 @@ type SessionKitEditV1 = { mcp?: McpDial[], mcpKnown?: string[], skills?: SkillDi
 
 type KitEditValidation = { ok: bool, edit: SessionKitEditV1, reason: string }
 
-const KIT_MCP_NAME_PATTERN = regex.compile("^[a-zA-Z0-9_-]+$", "")
 const KIT_EXTENSION_NAME_PATTERN = regex.compile("^[a-z0-9][a-z0-9-]{0,39}$", "")
-const KIT_EXTENSION_SERVER_PATTERN = regex.compile("^ext:[a-z0-9][a-z0-9-]{0,39}:[^\\s\\x00-\\x1f\\x7f]{1,128}$", "")
 const KIT_SKILL_NAME_PATTERN = regex.compile("^[^\\s/\\\\\\x00-\\x1f\\x7f]{1,200}$", "")
 const KIT_LIST_CAP = 2000
 
@@ -39,10 +37,6 @@ const EXTENSION_GRAMMAR = "an extension name (lowercase letters, digits and hyph
 
 function kitDeltasUnreadNote(error: string): string {
   return `this repo's MCP servers could not be read (${error}) — its MCP deltas are not checked`
-}
-
-function isKitMcpName(name: string): bool {
-  return regex.test(KIT_MCP_NAME_PATTERN, name) || regex.test(KIT_EXTENSION_SERVER_PATTERN, name)
 }
 
 function isKitSkillName(name: string): bool {
@@ -55,10 +49,6 @@ function isKitExtensionName(name: string): bool {
 
 function emptyKit(): SessionKitV1 {
   return { schema: 1, mcp: [], skills: [], invocable: [] }
-}
-
-function quoted(text: string): string {
-  return json.stringify(text)
 }
 
 function validateNames(raw: json.Value, field: string, grammar: string, accept: (name: string) => bool): NamesValidation {
@@ -74,10 +64,10 @@ function validateNames(raw: json.Value, field: string, grammar: string, accept: 
       return { ok: false, names: [], reason: `${field} carries a non-string entry` }
     }
     if (!accept(entry.string)) {
-      return { ok: false, names: [], reason: `${field} name ${quoted(entry.string.slice(0, 64))} is not ${grammar}` }
+      return { ok: false, names: [], reason: `${field} name ${json.stringify(entry.string.slice(0, 64))} is not ${grammar}` }
     }
     if (names.includes(entry.string)) {
-      return { ok: false, names: [], reason: `${field} lists ${quoted(entry.string)} twice` }
+      return { ok: false, names: [], reason: `${field} lists ${json.stringify(entry.string)} twice` }
     }
     names.push(entry.string)
   }
@@ -89,7 +79,7 @@ function validateKitDeltas(raw: json.Value): DeltasValidation {
   if (raw == null || raw.kind != "map") {
     return { ok: false, deltas: empty, reason: "deltas must be an object" }
   }
-  const mcpOff = validateNames(raw.map.get("mcpOff"), "deltas.mcpOff", MCP_GRAMMAR, isKitMcpName)
+  const mcpOff = validateNames(raw.map.get("mcpOff"), "deltas.mcpOff", MCP_GRAMMAR, strings.idShaped)
   if (!mcpOff.ok) {
     return { ok: false, deltas: empty, reason: mcpOff.reason }
   }
@@ -111,10 +101,10 @@ function validateKitDeltas(raw: json.Value): DeltasValidation {
   let skillStates: Map<string, string> = new Map()
   for (const [name, state] of states.map) {
     if (!isKitSkillName(name)) {
-      return { ok: false, deltas: empty, reason: `deltas.skillStates name ${quoted(name.slice(0, 64))} is not ${SKILL_GRAMMAR}` }
+      return { ok: false, deltas: empty, reason: `deltas.skillStates name ${json.stringify(name.slice(0, 64))} is not ${SKILL_GRAMMAR}` }
     }
     if (state == null || state.kind != "string" || (state.string != "off" && state.string != "invocable")) {
-      return { ok: false, deltas: empty, reason: `deltas.skillStates[${quoted(name)}] must be 'off' or 'invocable'` }
+      return { ok: false, deltas: empty, reason: `deltas.skillStates[${json.stringify(name)}] must be 'off' or 'invocable'` }
     }
     skillStates.set(name, state.string)
   }
@@ -133,7 +123,7 @@ function validateSessionKit(raw: json.Value): KitValidation {
   if (schema == null || schema.kind != "int" || schema.int != 1) {
     return refusedKit(`kit schema ${schema == null ? "undefined" : json.stringify(schema)} is not 1`)
   }
-  const mcp = validateNames(raw.map.get("mcp"), "mcp", MCP_GRAMMAR, isKitMcpName)
+  const mcp = validateNames(raw.map.get("mcp"), "mcp", MCP_GRAMMAR, strings.idShaped)
   if (!mcp.ok) {
     return refusedKit(mcp.reason)
   }
@@ -147,12 +137,12 @@ function validateSessionKit(raw: json.Value): KitValidation {
   }
   const both = skills.names.find(name => invocable.names.includes(name))
   if (both != null) {
-    return refusedKit(`skill ${quoted(both)} is listed both ambient and invocable — a skill has one state`)
+    return refusedKit(`skill ${json.stringify(both)} is listed both ambient and invocable — a skill has one state`)
   }
   let kit: SessionKitV1 = { schema: 1, mcp: mcp.names, skills: skills.names, invocable: invocable.names }
   const knownRaw = raw.map.get("mcpKnown")
   if (raw.map.has("mcpKnown")) {
-    const known = validateNames(knownRaw, "mcpKnown", MCP_GRAMMAR, isKitMcpName)
+    const known = validateNames(knownRaw, "mcpKnown", MCP_GRAMMAR, strings.idShaped)
     if (!known.ok) {
       return refusedKit(known.reason)
     }
@@ -166,7 +156,7 @@ function validateSessionKit(raw: json.Value): KitValidation {
     }
     const contradicted = skillsOff.names.find(name => skills.names.includes(name) || invocable.names.includes(name))
     if (contradicted != null) {
-      return refusedKit(`skill ${quoted(contradicted)} is listed both off and on/invocable — a skill has one state`)
+      return refusedKit(`skill ${json.stringify(contradicted)} is listed both off and on/invocable — a skill has one state`)
     }
     if (skillsOff.names.length > 0) {
       kit.skillsOff = skillsOff.names
@@ -183,10 +173,10 @@ function validateSessionKit(raw: json.Value): KitValidation {
     let extensions: Map<string, string> = new Map()
     for (const [name, state] of extensionsRaw.map) {
       if (!isKitExtensionName(name)) {
-        return refusedKit(`extension name ${quoted(name.slice(0, 64))} is not ${EXTENSION_GRAMMAR}`)
+        return refusedKit(`extension name ${json.stringify(name.slice(0, 64))} is not ${EXTENSION_GRAMMAR}`)
       }
       if (state == null || state.kind != "string" || (state.string != "on" && state.string != "off")) {
-        return refusedKit(`extensions[${quoted(name)}] must be 'on' or 'off'`)
+        return refusedKit(`extensions[${json.stringify(name)}] must be 'on' or 'off'`)
       }
       extensions.set(name, state.string)
     }
@@ -213,23 +203,19 @@ function validateSessionKit(raw: json.Value): KitValidation {
   return { ok: true, kit, reason: "" }
 }
 
-function stringsJson(names: string[]): json.Value {
-  return { kind: "list", list: names.map(n => ({ kind: "string", string: n })) }
-}
-
 function kitJson(kit: SessionKitV1): json.Value {
   let out: Map<string, json.Value> = new Map()
   out.set("schema", { kind: "int", int: kit.schema })
-  out.set("mcp", stringsJson(kit.mcp))
-  out.set("skills", stringsJson(kit.skills))
-  out.set("invocable", stringsJson(kit.invocable))
+  out.set("mcp", jsonvalue.texts(kit.mcp))
+  out.set("skills", jsonvalue.texts(kit.skills))
+  out.set("invocable", jsonvalue.texts(kit.invocable))
   const known = kit.mcpKnown
   if (known != null) {
-    out.set("mcpKnown", stringsJson(known))
+    out.set("mcpKnown", jsonvalue.texts(known))
   }
   const off = kit.skillsOff
   if (off != null) {
-    out.set("skillsOff", stringsJson(off))
+    out.set("skillsOff", jsonvalue.texts(off))
   }
   const extensions = kit.extensions
   if (extensions != null) {
@@ -321,7 +307,7 @@ function validateSessionKitEdit(raw: json.Value): KitEditValidation {
     return refusedEdit(`kitEdit.${field} names ${v.list.length} dials (cap ${KIT_LIST_CAP})`)
   }
   if (raw.map.has("mcpKnown")) {
-    const known = validateNames(raw.map.get("mcpKnown"), "kitEdit.mcpKnown", MCP_GRAMMAR, isKitMcpName)
+    const known = validateNames(raw.map.get("mcpKnown"), "kitEdit.mcpKnown", MCP_GRAMMAR, strings.idShaped)
     if (!known.ok) {
       return refusedEdit(known.reason)
     }
@@ -337,8 +323,8 @@ function validateSessionKitEdit(raw: json.Value): KitEditValidation {
       if (name == null || name.kind != "string" || on == null || on.kind != "bool") {
         return refusedEdit("kitEdit.mcp dials are { name, on }")
       }
-      if (!isKitMcpName(name.string)) {
-        return refusedEdit(`kitEdit.mcp name ${quoted(name.string.slice(0, 64))} is not ${MCP_GRAMMAR}`)
+      if (!strings.idShaped(name.string)) {
+        return refusedEdit(`kitEdit.mcp name ${json.stringify(name.string.slice(0, 64))} is not ${MCP_GRAMMAR}`)
       }
       out.push({ name: name.string, on: on.bool })
       dials += 1
@@ -355,7 +341,7 @@ function validateSessionKitEdit(raw: json.Value): KitEditValidation {
         return refusedEdit("kitEdit.skills dials are { name, state: on|invocable|off }")
       }
       if (!isKitSkillName(name.string)) {
-        return refusedEdit(`kitEdit.skills name ${quoted(name.string.slice(0, 64))} is not ${SKILL_GRAMMAR}`)
+        return refusedEdit(`kitEdit.skills name ${json.stringify(name.string.slice(0, 64))} is not ${SKILL_GRAMMAR}`)
       }
       out.push({ name: name.string, state })
       dials += 1
@@ -372,7 +358,7 @@ function validateSessionKitEdit(raw: json.Value): KitEditValidation {
         return refusedEdit("kitEdit.extensions dials are { name, on }")
       }
       if (!isKitExtensionName(name.string)) {
-        return refusedEdit(`kitEdit.extensions name ${quoted(name.string.slice(0, 64))} is not ${EXTENSION_GRAMMAR}`)
+        return refusedEdit(`kitEdit.extensions name ${json.stringify(name.string.slice(0, 64))} is not ${EXTENSION_GRAMMAR}`)
       }
       out.push({ name: name.string, on: on.bool })
       dials += 1
@@ -386,7 +372,7 @@ function validateSessionKitEdit(raw: json.Value): KitEditValidation {
 }
 
 function materializedWholeConfigKit(mcpOff: string[]): SessionKitV1 {
-  return { schema: 1, mcp: [], skills: [], invocable: [], resolved: false, deltas: { mcpOff: mcpOff.filter(name => isKitMcpName(name)), skillStates: new Map(), extensionsOff: [], extensionsOn: [] } }
+  return { schema: 1, mcp: [], skills: [], invocable: [], resolved: false, deltas: { mcpOff: mcpOff.filter(name => strings.idShaped(name)), skillStates: new Map(), extensionsOff: [], extensionsOn: [] } }
 }
 
 function materializedKitForWorkspace(workspaceDir: string): SessionKitV1 uses files, shell, clock, random, screen {
@@ -401,7 +387,7 @@ function applyKitEdit(kit: SessionKitV1, edit: SessionKitEditV1): SessionKitV1 {
   let next = kit
   let changed = false
   const known = edit.mcpKnown
-  if (known != null && json.stringify(stringsJson(next.mcpKnown ?? [])) != json.stringify(stringsJson(known))) {
+  if (known != null && json.stringify(jsonvalue.texts(next.mcpKnown ?? [])) != json.stringify(jsonvalue.texts(known))) {
     next.mcpKnown = known
     changed = true
   }
@@ -523,5 +509,5 @@ function knownMcpNamesForWorkspace(workspaceDir: string): string[] uses files, s
 function deriveSessionKitForWorkspace(workspaceDir: string): SessionKitV1 uses files, shell {
   const deltas = kitStore.kitDeltasForWorkspace(workspaceDir)
   const known = knownMcpNamesForWorkspace(workspaceDir)
-  return { schema: 1, mcp: known.filter(name => isKitMcpName(name) && !deltas.mcpOff.includes(name)), skills: [], invocable: [], resolved: false, deltas }
+  return { schema: 1, mcp: known.filter(name => strings.idShaped(name) && !deltas.mcpOff.includes(name)), skills: [], invocable: [], resolved: false, deltas }
 }

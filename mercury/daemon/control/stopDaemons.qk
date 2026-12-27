@@ -1,13 +1,113 @@
 type DaemonsStopped = { reply: protocol.DaemonReply, stayed: string[] }
 
+type Ended = { pid: int, at: int }
+
+const GLANCE_MS = 50
+const UP_MS = 60000
+const STILL_MS = 20
+const END_WAIT_MS = 2000
+
+function shutdownAsk(): Map<string, json.Value> {
+  let ask = controlSocket.request("shutdown")
+  ask.set("reapWorkers", { kind: "bool", bool: true })
+  return ask
+}
+
+function gone(pid: int, timeoutMs: int): bool uses shell, clock {
+  const until = clock.mark() + timeoutMs
+  while (shell.alive(pid) && clock.mark() < until) {
+    clock.sleep(GLANCE_MS)
+  }
+  return !shell.alive(pid)
+}
+
+function endedPath(): string uses files, shell {
+  return `${daemonHome.daemonDir()}/daemon.ended.json`
+}
+
+function lastEnded(): Ended | null uses files, shell {
+  const text = files.read(endedPath()) catch {
+    return null
+  }
+  return json.parse<Ended>(text) catch {
+    return null
+  }
+}
+
+function itself(record: daemonHome.DaemonState): bool uses files, shell {
+  const born = processSweep.tokenBinding(record.startToken, ownerWatch.getProcessStartToken(record.pid))
+  return born == "bound" && daemonBuild.resolveScriptPath(shell.program(record.pid)) == daemonBuild.resolveScriptPath(record.script ?? "")
+}
+
+function standsStill(pid: int, forMs: int, alsoAtWork: bool): bool uses files, shell, network, clock {
+  const before = shell.usage(pid)?.worked
+  const until = clock.awake() + forMs
+  while (clock.awake() < until) {
+    const reply = controlSocket.daemonControlRpc(controlSocket.request("hello"), { timeoutMs: max(1, until - clock.awake()) })
+    if (reply.ok || reply.code != "ENOCONN" && reply.code != "ETIMEOUT") {
+      return false
+    }
+    clock.sleep(GLANCE_MS)
+  }
+  const now = shell.usage(pid)?.worked
+  return before != null && now != null && (alsoAtWork || now - before < STILL_MS)
+}
+
+function endSilent(pid: int, lastAskMs: int, stops: bool): "ended" | "gone" | "stands" uses files, shell, network, clock {
+  if (!shell.alive(pid)) {
+    return "gone"
+  }
+  const record = daemonHome.readDaemonState()
+  if (record == null || record.pid != pid || clock.now() - record.startedAt < UP_MS || !itself(record)) {
+    return "stands"
+  }
+  if (!standsStill(pid, lastAskMs, stops)) {
+    return shell.alive(pid) && daemonHome.readDaemonState()?.pid == pid ? "stands" : "gone"
+  }
+  if (!itself(record)) {
+    return "gone"
+  }
+  if (stops) {
+    controlSocket.markDaemonStoppingSync(clock.now(), pid)
+  }
+  shell.signal(pid, "KILL")
+  if (!gone(pid, END_WAIT_MS)) {
+    return "stands"
+  }
+  const ended: Ended = { pid, at: clock.now() }
+  daemonHome.publishInDaemonHome("the note of a daemon that did not answer", endedPath(), json.stringify(ended))
+  if (stops) {
+    controlSocket.clearDeadDaemonRecords()
+  }
+  return "ended"
+}
+
+function stopLockHolder(unreachable: protocol.DaemonReply, timeoutMs: int): protocol.DaemonReply uses files, shell, network, clock {
+  const until = clock.mark() + timeoutMs
+  while (clock.mark() < until) {
+    const holder = planeRecords.lockHeldByLivePidSync()
+    if (holder == null) {
+      return unreachable
+    }
+    const path = daemonHome.readDaemonState()?.pid == holder ? controlSocket.controlSockPath() : controlSocket.predecessorSockPath(holder) catch (e: controlSocket.ControlFolder) {
+      return unreachable
+    }
+    const reply = controlSocket.daemonControlRpc(shutdownAsk(), { timeoutMs, path })
+    if (reply.ok || reply.code != "ENOCONN") {
+      return reply
+    }
+    clock.sleep(GLANCE_MS)
+  }
+  return unreachable
+}
+
 function stopEveryDaemon(timeoutMs: int): DaemonsStopped uses files, shell, network, clock {
   const hello = controlSocket.daemonControlRpc(controlSocket.request("hello"), { timeoutMs: timeoutMs < 1500 ? timeoutMs : 1500 })
-  const earlier = hello.ok && protocol.text(hello.fields, "op") == "hello" ? protocol.numbers(hello.fields, "predecessorPids") : []
-  let stop = controlSocket.request("shutdown")
-  stop.set("reapWorkers", { kind: "bool", bool: true })
-  const plane = controlSocket.daemonControlRpc(stop, { timeoutMs })
+  const earlier = hello.ok && jsonvalue.textAt(hello.fields, "op") == "hello" ? protocol.numbers(hello.fields, "predecessorPids") : []
+  const asked = controlSocket.daemonControlRpc(shutdownAsk(), { timeoutMs })
+  const plane = !asked.ok && asked.code == "ENOCONN" ? stopLockHolder(asked, timeoutMs) : asked
   let stayed: string[] = []
-  let reaped = protocol.number(plane.fields, "reaped") ?? 0
+  let reaped = jsonvalue.intOf(plane.fields.get("reaped")) ?? 0
   let workers: json.Value[] = []
   const planeWorkers = plane.fields.get("workers")
   if (planeWorkers != null && planeWorkers.kind == "list") {
@@ -21,24 +121,25 @@ function stopEveryDaemon(timeoutMs: int): DaemonsStopped uses files, shell, netw
       stayed.push(`the earlier daemon (process ${pid}) did not stop: ${e.words}`)
       continue
     }
-    let again = controlSocket.request("shutdown")
-    again.set("reapWorkers", { kind: "bool", bool: true })
-    const reply = controlSocket.daemonControlRpc(again, { timeoutMs, path })
+    const reply = controlSocket.daemonControlRpc(shutdownAsk(), { timeoutMs, path })
+    if (!reply.ok && reply.code == "ENOCONN" && gone(pid, timeoutMs)) {
+      continue
+    }
     if (!reply.ok) {
       stayed.push(`the earlier daemon (process ${pid}) did not stop: ${reply.error}`)
       continue
     }
-    if (protocol.text(reply.fields, "op") != "shutdown") {
+    if (jsonvalue.textAt(reply.fields, "op") != "shutdown") {
       continue
     }
-    reaped += protocol.number(reply.fields, "reaped") ?? 0
+    reaped += jsonvalue.intOf(reply.fields.get("reaped")) ?? 0
     const theirs = reply.fields.get("workers")
     if (theirs == null || theirs.kind != "list") {
       continue
     }
     workers = workers.concat(theirs.list)
   }
-  if (!plane.ok || protocol.text(plane.fields, "op") != "shutdown") {
+  if (!plane.ok || jsonvalue.textAt(plane.fields, "op") != "shutdown") {
     return { reply: plane, stayed }
   }
   let fields = plane.fields

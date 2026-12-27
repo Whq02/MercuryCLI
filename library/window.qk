@@ -23,11 +23,27 @@ door function present(pane: Pane, frame: canvas.Frame, x: float, y: float) uses 
   }
 }
 
-door function wait(pane: Pane, ms: int) uses shell fails system.Missing {
+door function wait(pane: Pane, ms: int, bell: int = 0) uses shell fails system.Missing {
   switch (pane.platform) {
     case "macos": windowMac.wait(ms)
-    case "windows": windowWin.wait(ms)
-    case "linux": windowX11.wait(pane, ms)
+    case "windows": windowWin.wait(ms, bell)
+    case "linux": windowX11.wait(pane, ms, bell)
+  }
+}
+
+door function displayAt(pane: Pane, at: canvas.Point | null): Display uses files, shell fails system.Missing {
+  switch (pane.platform) {
+    case "macos": return windowMac.screenAt(at)
+    case "windows": return windowWin.screenAt(at)
+    case "linux": return windowX11.screenNow(pane)
+  }
+}
+
+function placed(pane: Pane, display: Display): Pane {
+  switch (pane.platform) {
+    case "macos": return { ...pane, display }
+    case "windows": return { ...pane, display }
+    case "linux": return { ...pane, display }
   }
 }
 

@@ -11,7 +11,7 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
     return `${FilePathLink.FilePathLink(path, wrap.plain(FilePathLink.getDisplayPath(path)))}@${cell}`
   }
   const mode = wirecore.text(input, "edit_mode")
-  return `${FilePathLink.FilePathLink(path, wrap.plain(path))}@${cell}, content: ${wrap.plain(wirecore.text(input, "new_source").slice(0, VERBOSE_SOURCE_PREVIEW_CHARS))}\u{2026}, cell_type: ${wrap.plain(wirecore.text(input, "cell_type"))}, edit_mode: ${mode == "" ? "replace" : wrap.plain(mode)}`
+  return `${FilePathLink.FilePathLink(path, wrap.plain(path))}@${cell}, content: ${wrap.plain(utf8.slice(wirecore.text(input, "new_source"), 0, VERBOSE_SOURCE_PREVIEW_CHARS))}\u{2026}, cell_type: ${wrap.plain(wirecore.text(input, "cell_type"))}, edit_mode: ${mode == "" ? "replace" : wrap.plain(mode)}`
 }
 
 function codeRows(value: json.Value, width: int): string[] {

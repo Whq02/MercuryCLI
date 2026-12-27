@@ -10,10 +10,6 @@ type CheckObservation = { kind: string, at: int, outcome: "ok" | "failed" | "ind
 
 type Reconciled<T> = { outstanding: T[], resolved: int }
 
-function isTestCoverage(value: json.Value): bool {
-  return value is TestCoverage
-}
-
 function containsCases(passed: string[], required: string[]): bool {
   let available: Map<string, int> = new Map()
   for (const id of passed) {

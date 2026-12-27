@@ -1,0 +1,114 @@
+const UNREAD_KEY: jevContract.JevWireFailure = { kind: "provider-down", detail: "no answer \u{2014} the key could not be read" }
+
+type Told = { text: string, wrong: bool, signIns: Map<string, json.Value> }
+
+type Flight = { row: int, job: Job<jevClient.Outcome> }
+
+function told(text: string): Told {
+  return { text, wrong: false, signIns: new Map() }
+}
+
+function unavailable(status: jevContract.JevStatus, road: jevContract.JevRoad): string {
+  return jevResult.unavailableText(status, jevLedger.takeJevNotice(status.kind, road))
+}
+
+function signInAnswers(outcomes: jevClient.Outcome[], road: jevContract.JevRoad): Map<string, json.Value> {
+  let answers: Map<string, json.Value> = new Map()
+  const told = outcomes.find(each => each.status == 401 || each.status == 403) ?? outcomes.find(each => each.status >= 200 && each.status < 300)
+  if (road == "openrouter" && told != null) {
+    answers.set("openrouter", { kind: "map", map: { status: told.status, message: told.failure?.detail ?? "" } })
+  }
+  return answers
+}
+
+function noteFailures(rows: jevResult.Row[], now: int, road: jevContract.JevRoad) uses random {
+  let noted: string[] = []
+  for (const row of rows) {
+    const failure = row.failure
+    if (failure == null || (failure.kind != "parse-failed" && noted.includes(failure.kind))) {
+      continue
+    }
+    noted.push(failure.kind)
+    jevLedger.noteJevWireFailure(failure, now, road)
+  }
+}
+
+function unanswered(rows: jevResult.Row[], after: jevContract.JevStatus, road: jevContract.JevRoad): string {
+  const failure = rows.find(row => row.failure != null)?.failure
+  if (failure == null) {
+    return unavailable(after, road)
+  }
+  const counted = jevResult.unansweredCount(rows.length)
+  if (failure.kind == "bad-request") {
+    return `${jevResult.badRequestText(failure)}${counted}`
+  }
+  if (after.kind == "ready") {
+    return `${jevResult.failureText(failure)}${counted}`
+  }
+  const parts = unavailable(after, road).split("\n")
+  return [`${parts[0]} | ${jevResult.failureEvidence(failure)}${counted}`, ...parts.slice(1)].join("\n")
+}
+
+function asked(input: jevInput.Input, meta: json.Value): Told uses files, shell, network, clock, random {
+  const settings = jevOptions.jevSettingsOf(meta)
+  if (settings.unread) {
+    return told(jevResult.failureText(UNREAD_KEY))
+  }
+  const road = settings.road
+  const seat = wirecore.text(meta, shippedServer.SEAT)
+  const agentId = seat == "" ? null : seat
+  jevLedger.noteJevKey(road, settings.key)
+  const before = jevStatus.jevStatus(settings, clock.now(), agentId)
+  if (before.kind != "ready") {
+    return told(unavailable(before, road))
+  }
+  const assembly = jevRequest.assembled(input, road, wirecore.at(meta, shippedServer.FILES)) catch (e: jevEvidence.Refused) {
+    return told(jevResult.refusedText(e.reason))
+  }
+  let rows: jevResult.Row[] = []
+  let flights: Flight[] = []
+  for (const item of assembly.items) {
+    const at = clock.now()
+    const admission = jevStatus.jevStatus(settings, at, agentId)
+    if (admission.kind == "ready") {
+      jevLedger.noteJevAttempt(at, agentId, road)
+      flights.push({ row: rows.length, job: spawn jevClient.jevSystemOne(item.state, assembly.questions, road, settings.key) })
+    }
+    rows.push({ label: item.label, response: null, requestId: null, chargeUsd: 0.0, failure: null, held: admission.kind == "ready" ? null : admission })
+  }
+  let outcomes: jevClient.Outcome[] = []
+  for (const flight of flights) {
+    let outcome = jevClient.failed({ kind: "provider-down", detail: "" })
+    try {
+      outcome = await flight.job
+    } catch (e: Fault) {
+      outcome = jevClient.failed({ kind: "provider-down", detail: `no answer \u{2014} ${e.what}` })
+    }
+    outcomes.push(outcome)
+    const response = outcome.response
+    rows[flight.row] = { ...rows[flight.row], response, requestId: outcome.requestId, failure: outcome.failure, chargeUsd: response == null ? 0.0 : jevLedger.settleJevCall(response.usage, road) }
+  }
+  const now = clock.now()
+  noteFailures(rows, now, road)
+  const after = jevStatus.jevStatus(settings, now, agentId)
+  const signIns = signInAnswers(outcomes, road)
+  if (rows.every(row => row.response == null)) {
+    return { text: unanswered(rows, after, road), wrong: false, signIns }
+  }
+  let kinds: Map<string, string> = new Map()
+  for (const question of input.questions) {
+    kinds.set(question.id, question.kind)
+  }
+  const table = jevResult.tableText(rows, assembly.order, kinds, assembly.sources)
+  return { text: after.kind == "ready" ? table : `${table}\n${unavailable(after, road)}`, wrong: false, signIns }
+}
+
+function called(given: json.Value, meta: json.Value): Told uses files, shell, network, clock, random {
+  const checked = toolErrors.checked(jevTool.NAME, jevTool.INPUT_SCHEMA, given, true)
+  if (checked.problem != "") {
+    return { text: checked.problem.slice(checked.problem.indexOf("\n") + 1), wrong: true, signIns: new Map() }
+  }
+  const input = jevInput.inputOf(checked.value)
+  const issues = jevInput.inputIssues(input)
+  return issues.length > 0 ? { text: issues.join("\n"), wrong: true, signIns: new Map() } : asked(input, meta)
+}

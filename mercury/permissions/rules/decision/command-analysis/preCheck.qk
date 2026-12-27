@@ -50,27 +50,35 @@ function maskQuotedBraces(command: string): string {
   return out
 }
 
-function blankGroupBraces(node: bashParser.TsNode, mut chars: string[]) {
+function blankGroupBraces(node: bashParser.TsNode, from: int, mut chars: string[]) {
   if (node.type == "compound_statement") {
     for (const child of node.children) {
-      if (child.type == "{" || child.type == "}") {
-        chars[child.startIndex] = " "
+      const at = child.startIndex - from
+      if ((child.type == "{" || child.type == "}") && at >= 0 && at < chars.length && chars[at] == child.type) {
+        chars[at] = " "
       }
     }
   }
   for (const child of node.children) {
-    blankGroupBraces(child, chars)
+    blankGroupBraces(child, from, chars)
   }
 }
 
+function placeOf(command: string, root: bashParser.TsNode): int {
+  if (root.text == command) {
+    return root.startIndex
+  }
+  return root.children.length == 1 && root.children[0].text == command ? root.children[0].startIndex : 0
+}
+
 function preCheckReason(command: string, root: parser.RawParse): string | null uses random {
-  const hidden = unicodeSanitization.hiddenCommandCharacterReason(command, false)
+  const hidden = unicodeSanitization.hiddenCommandCharacterReason(command, () => root.kind == "tree" ? textSpans.textSpans(root.root, placeOf(command, root.root)) : [], false)
   if (hidden != null) {
     return hidden
   }
   let withoutGroupBraces = command.split("")
   if (root.kind == "tree") {
-    blankGroupBraces(root.root, withoutGroupBraces)
+    blankGroupBraces(root.root, placeOf(command, root.root), withoutGroupBraces)
   }
   const outsideHeredocs = heredoc.extractHeredocs(withoutGroupBraces.join(""), true).processedCommand
   if (regex.test(ESCAPED_BLANK_RE, outsideHeredocs) || regex.test(MIDWORD_CONTINUATION_RE, outsideHeredocs)) {

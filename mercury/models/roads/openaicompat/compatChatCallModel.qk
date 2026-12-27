@@ -1,5 +1,15 @@
 type Admitted = { refusal: string, kind: string, target: route.Target, notes?: string[], worded?: bool }
 
+const STATED_LENGTHS = ["max_tokens", "max_completion_tokens"]
+const LEAST_LENGTH = 256
+const WHOLE_NUMBER = regex.compile("(?<![\\w.])\\d[\\d,]*(?![\\w-]|\\.\\d)", "")
+
+cache(64) let acceptedLengths: Map<string, int> = new Map()
+
+door function acceptLength(key: string, most: int) {
+  acceptedLengths.set(key, most)
+}
+
 function onLane(target: route.Target): bool {
   return target.family == "local" || target.family == "openai-compat" || target.family == "qwen" || target.family == "devin" || (target.family == "gemini" && !target.variant.startsWith("plan")) || road(target.family) != null
 }
@@ -58,7 +68,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     }
   }
   if (!credentialed(target.family)) {
-    return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id, request.model) } }
+    return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id, request.model, null) } }
   }
   const verdict = listVerdict(target.family, lane, label, id, now)
   if (verdict.refusal != "") {
@@ -69,7 +79,8 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   if (refused != "") {
     return { refusal: refused, kind: "bad_request", target }
   }
-  const admitted = { ...target, model: verdict.model, variant: flags(lane, verdict.model, request.model), path: verdict.path ?? target.path, wire: verdict.wire ?? target.wire }
+  const at = verdict.at
+  const admitted = { ...target, model: verdict.model, variant: flags(lane, verdict.model, request.model, verdict.takes), plain: at?.plain ?? target.plain, host: at?.host ?? target.host, port: at?.port ?? target.port, path: at?.path ?? verdict.path ?? target.path, wire: verdict.wire ?? target.wire }
   let notes = verdict.notes
   if (verdict.unlisted == true) {
     if (!compatRoadCatalogue.stale(target.family, now)) {
@@ -81,14 +92,21 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   }
   if (lane.nativeResponses == true && admitted.path.endsWith("/chat/completions")) {
     const plan = toolEconomy.planToolPayload(request, request.model)
+    if (plan.form == "openrouter-native" && openrouterReplay.chatSearch(admitted.model, request)) {
+      return { refusal: "", kind: "", target: { ...admitted, variant: admitted.variant + "+portable-search+provider-calls" }, notes }
+    }
     if (plan.form == "openrouter-native" || (admitted.family == "meta" && metaCallModel.hostedSearch(request, plan))) {
-      return { refusal: "", kind: "", target: { ...admitted, wire: "responses", path: admitted.path.slice(0, admitted.path.length - "/chat/completions".length) + "/responses", variant: admitted.variant == "" ? "toolsearch" : admitted.variant + "+toolsearch" }, notes }
+      return { refusal: "", kind: "", target: responsesWithSearch(admitted), notes }
     }
   }
   return { refusal: "", kind: "", target: admitted, notes }
 }
 
-type Verdict = { refusal: string, kind: string, model: string, path?: string, wire?: string, notes?: string[], unlisted?: bool }
+function responsesWithSearch(target: route.Target): route.Target {
+  return { ...target, wire: "responses", path: target.path.slice(0, target.path.length - "/chat/completions".length) + "/responses", variant: target.variant == "" ? "toolsearch" : target.variant + "+toolsearch" }
+}
+
+type Verdict = { refusal: string, kind: string, model: string, path?: string, at?: route.Origin, wire?: string, takes?: string, notes?: string[], unlisted?: bool }
 
 cache(256) let noted: Map<string, bool> = new Map()
 cache(64) let behind: Map<string, bool> = new Map()
@@ -119,7 +137,7 @@ function unlistedNote(label: string, model: string): string | null {
   return firstNote(`${label}/${model}`) ? `${label} model list does not name '${model}' \u{2014} it is sent for the provider to decide.` : null
 }
 
-function readBehind(family: string, now: int) uses files, shell, network, clock, secrets {
+function readBehind(family: string, now: int) uses files, shell, network, clock, secrets, random, screen {
   compatRoadCatalogue.readForRefusal(family, now)
   endBehind(family)
 }
@@ -129,7 +147,7 @@ function textRefusal(family: string, lane: laneRoad.LaneRoad, label: string, id:
   return lane.admit == null && textModel != null && !textModel(id) ? `${label} requires a text model qualified as ${family}/<id>; /model lists the available text models.` : ""
 }
 
-function listVerdict(family: string, lane: laneRoad.LaneRoad, label: string, id: string, now: int): Verdict uses files, shell, network, clock, secrets {
+function listVerdict(family: string, lane: laneRoad.LaneRoad, label: string, id: string, now: int): Verdict uses files, shell, network, clock, secrets, random, screen {
   const own = lane.admit
   const held = lane.readsHeld ?? false
   if (!held) {
@@ -140,7 +158,7 @@ function listVerdict(family: string, lane: laneRoad.LaneRoad, label: string, id:
   return verdict.refusal == "" ? verdict : judged(compatRoadCatalogue.readForRefusal(family, now))
 }
 
-function modelRefusal(family: string, model: string, now: int): string uses files, shell, network, clock, secrets {
+function modelRefusal(family: string, model: string, now: int): string uses files, shell, network, clock, secrets, random, screen {
   const line = route.lane(family)
   const lane = road(family)
   if (line == null || lane == null) {
@@ -182,13 +200,13 @@ function empty(snapshot: compatRoadCatalogue.Snapshot | null): bool {
   return snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length) == "empty"
 }
 
-function flags(lane: laneRoad.LaneRoad, id: string, model: string): string {
-  let words: string[] = []
+function flags(lane: laneRoad.LaneRoad, id: string, model: string, takes: string | null): string {
+  let words: string[] = takes == null ? [] : [takes]
   if (!lane.images(id) || desktopSession.imageRefusalOf(engineModel.normalizeModelStringForAPI(model)) != null) {
     words.push("noimage")
   }
   const replays = lane.replays
-  const kimi = kimiReplay.isKimiK3WireModel(id)
+  const kimi = kimiPins.isKimiK3(id)
   if ((lane.replay ?? false) || (replays != null && replays(id)) || kimi) {
     words.push("replay")
   }
@@ -212,8 +230,14 @@ function cacheDomainKeyOf(target: route.Target, request: dialog.Request): string
   return cacheDomain.mintCacheDomainKey({ providerScope: target.family, servedModel: target.model, behaviorContractDigest: behaviourContract.stableBehaviourDigest(contract), toolSchemaDigest: cacheDomain.digest(`[${tools.join(",")}]`, 16), profileId: "" })
 }
 
-function prepared(target: route.Target, given: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {
-  const request = { ...given, history: sentNames.named(refusedPictures.without(target.family, given.history)) }
+function prepared(target: route.Target, given: dialog.Request, plainTools: bool = false): dialog.Request uses files, shell, network, clock, random, screen, secrets {
+  const chatOnly = road(target.family)?.nativeChatOnly
+  const plain = chatOnly != null && chatOnly(target.model) && compatRoadAccounts.onStandardBase(target.family)
+  const request = plain ? { ...given, tools: [], toolChoiceWire: null } : given
+  return imageRequestFit.fitted(target, withinRefusals(target, laid(target, { ...request, history: sentNames.named(refusedPictures.without(target.family, pictureLabels.right(request.history))) }, plainTools)))
+}
+
+function laid(target: route.Target, request: dialog.Request, plainTools: bool): dialog.Request uses files, shell, network, clock, random, screen, secrets {
   if (target.family == "openai-compat") {
     return compatCallModel.prepared(target, request)
   }
@@ -227,7 +251,7 @@ function prepared(target: route.Target, given: dialog.Request): dialog.Request u
     return devinCallModel.prepared(target, request)
   }
   if (target.family == "gemini") {
-    return geminiCallModel.prepared(target, request)
+    return geminiCallModel.prepared(target, request, plainTools)
   }
   if (target.family == "bedrock") {
     return bedrockCallModel.prepared(target, request)
@@ -239,17 +263,33 @@ function prepared(target: route.Target, given: dialog.Request): dialog.Request u
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
   const sessionKey = resolveOwner.processOwnerForLane(request.seat == crew.LEAD ? null : request.seat ?? null)
   const conversationKey = `${sessionKey}|${target.model}`
+  const headers = lane.headers
+  const extraHeaders = headers == null ? null : headers(conversationKey, sessionKey)
+  if (target.wire == "anthropic") {
+    return { ...request, extraHeaders }
+  }
+  if (target.wire == "generatecontent" || target.wire == "interactions") {
+    const efforts = lane.efforts
+    return { ...geminiCallModel.shaped(target, request, geminiCallModel.effortIn(efforts == null ? [] : efforts(target.model), request)), extraHeaders }
+  }
   const policy = lane.policy
   const cacheDomainKey = cacheDomainKeyOf(target, request)
-  const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: policy == null ? null : policy() })
-  const headers = lane.headers
-  if (cacheFieldRetry.fieldWasRefused(cacheFieldRetry.fieldKey(processState.getSessionId(), compatRoadAccounts.chatCompletionsUrl(target.family), "prompt_cache_key"))) {
-    extras.delete("prompt_cache_key")
+  const asked = request.maxOutput > 0 ? request.maxOutput : lane.cutsUnasked == true ? factsCapabilities.getModelMaxOutputTokens(request.model).byDefault : null
+  const cacheTtl = cacheLife.chosen(target, request, request.history)
+  const firstKey = target.family == "meta" ? cacheDomainKey : cacheDomain.mintConversationCacheKey(conversationKey)
+  const headKey = request.head?.opening == headFirst.EARLIER_OPENING ? firstKey : cacheDomain.headKey(conversationKey, `${envUtils.getAuthConfigHomeDir()}\0${cacheDomainKey}`)
+  let extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: asked, conversationKey, session: processState.getSessionId(), owner, cacheDomainKey, headKey, policy: policy == null ? null : policy(), cacheTtl })
+  for (const field of STATED_LENGTHS) {
+    const most = extras.get(field)
+    if (most == null || most.kind != "int") {
+      continue
+    }
+    extras.set(field, outputFit.fitOutputTokensForRequest(most.int, request.history, request.model, outputFit.requestFixedTokens(request), 0).tokens)
   }
-  return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey, sessionKey) }
+  return { ...request, extra: json.stringify(extras), cacheTtl, renewal: cacheTtl == "" ? null : compatWire.renewalOf(extras, "max_completion_tokens"), extraHeaders }
 }
 
-function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | null uses shell, secrets, files {
+function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | null uses files, shell, secrets, clock {
   const fault = reply.fault
   const other = road(target.family)?.elsewhere
   return other == null || fault == null || reply.parts.length > 0 ? null : other(target, fault)
@@ -291,7 +331,9 @@ function observed(target: route.Target, reply: dialog.Reply, now: int, tools: di
   }
   const servedOf = lane.servedOf
   const named = servedOf == null ? null : servedOf(headers)
-  const answered = named == null ? reply : { ...reply, served: named }
+  const paid = lane.paid
+  const settled = paid == null ? reply : paid(target, reply)
+  const answered = named == null ? settled : { ...settled, served: named }
   const refault = lane.refault
   if (fault == null || refault == null) {
     return answered
@@ -299,21 +341,74 @@ function observed(target: route.Target, reply: dialog.Reply, now: int, tools: di
   return { ...answered, fault: refault(fault, headers, reply.parts.length > 0) }
 }
 
-function cacheFieldRefused(target: route.Target, sent: dialog.Request, reply: dialog.Reply): bool uses shell, random {
+function numberUnder(words: string, ceiling: int): int | null {
+  let most = 0
+  for (const each of regex.all(WHOLE_NUMBER, words)) {
+    const count = parseInt((regex.group(each, words, 0) ?? "").split(",").join("")) ?? 0
+    if (count >= LEAST_LENGTH && count < ceiling && count > most) {
+      most = count
+    }
+  }
+  return most == 0 ? null : most
+}
+
+function refusedKey(target: route.Target, field: string): string uses shell, random {
+  return cacheFieldRetry.fieldKey(processState.getSessionId(), `https://${target.host}${target.path} ${target.model}`, field)
+}
+
+door function withinRefusals(target: route.Target, request: dialog.Request): dialog.Request uses shell, random {
+  const stated = wirecore.parse(request.extra ?? "")
+  if (stated == null || stated.kind != "map") {
+    return request
+  }
+  let extras = stated.map
+  let changed = false
+  for (const field of [...extras.keys()]) {
+    const key = refusedKey(target, field)
+    const asked = extras.get(field)
+    const most = acceptedLengths.get(key)
+    if (cacheFieldRetry.fieldWasRefused(key)) {
+      extras.delete(field)
+      changed = true
+    } else if (most != null && asked != null && asked.kind == "int" && asked.int > most) {
+      extras.set(field, most)
+      changed = true
+    }
+  }
+  return changed ? { ...request, extra: json.stringify(extras) } : request
+}
+
+function fieldRefused(target: route.Target, sent: dialog.Request, reply: dialog.Reply): bool uses files, shell, screen, clock, random {
   const fault = reply.fault
-  if (road(target.family) == null || target.wire != "completions" || fault == null || reply.parts.length > 0 || !(sent.extra ?? "").includes("\"prompt_cache_key\"") || !cacheFieldRetry.fieldRefused(fault, "prompt_cache_key")) {
+  const extras = wirecore.parse(sent.extra ?? "")
+  if ((target.wire != "completions" && target.wire != "responses") || fault == null || reply.parts.length > 0 || extras == null || extras.kind != "map") {
     return false
   }
-  cacheFieldRetry.noteRefusedField(cacheFieldRetry.fieldKey(processState.getSessionId(), compatRoadAccounts.chatCompletionsUrl(target.family), "prompt_cache_key"))
+  const words = fault.said ?? fault.message
+  for (const length of STATED_LENGTHS) {
+    const asked = extras.map.get(length)
+    if (asked == null || asked.kind != "int" || !words.includes(length) || words.includes("context length")) {
+      continue
+    }
+    const most = numberUnder(words, asked.int)
+    if (most == null) {
+      continue
+    }
+    acceptLength(refusedKey(target, length), most)
+    return true
+  }
+  const field = extras.map.keys().find(each => cacheFieldRetry.fieldRefused(fault, each))
+  if (field == null) {
+    return false
+  }
+  debugLog.logForDebugging(`[compat:${target.family}] ${target.model} does not take ${field}: the request goes out again without it`, "warn")
+  cacheFieldRetry.noteRefusedField(refusedKey(target, field))
   return true
 }
 
-function settled(target: route.Target) {
+function settled(target: route.Target): string uses files, shell, secrets, clock {
   const own = road(target.family)?.settled
-  if (own == null) {
-    return
-  }
-  own(target)
+  return own == null ? "" : own(target)
 }
 
 type Remedy = { auth?: string, billing?: string }
@@ -350,29 +445,23 @@ function providerLabel(target: route.Target): string uses files, shell, secrets 
   }
 }
 
+function providerName(target: route.Target): string uses files, shell, secrets {
+  return target.family == "openai-compat" || target.family == "local" ? providerLabel(target) : routeLaw.providerDisplayName(target.family)
+}
+
 type Recovered = { attempted: bool, fresh: bool }
 
 function credentialRefused(target: route.Target, reply: dialog.Reply): bool {
   const fault = reply.fault
-  return fault != null && fault.offMachine == null && reply.parts.length == 0 && (target.family == "devin" || target.family == "moonshot" || compatRoadAccounts.commandKey(target.family) != null) && compatFaults.compatFaultToTypedError(fault) == "authentication_failed"
+  return fault != null && fault.offMachine == null && reply.parts.length == 0 && (target.family == "devin" || compatRoadAccounts.commandKey(target.family) != null) && compatFaults.compatFaultToTypedError(fault) == "authentication_failed"
 }
 
-function recoverCredential(target: route.Target, now: int): Recovered uses files, shell, network, clock, random, screen, secrets {
+function recoverCredential(target: route.Target): Recovered uses files, shell, network, clock, random, screen, secrets {
   if ((compatRoadAccounts.commandKey(target.family) != null && compatRoadAccounts.envKey(target.family) == null) || target.family == "devin" || (target.family == "gemini" && target.auth == "x-goog-api-key")) {
     if (providerKeyCommand.configuredProviderKeyCommand(target.family) == null) {
       return { attempted: false, fresh: false }
     }
     return { attempted: true, fresh: providerKeyCommand.recoverProviderKeyCommand(target.family, providerKeyCommand.heldProviderKey(target.family)) != null }
-  }
-  if (target.family == "moonshot" && !compatRoadAccounts.keyed("moonshot") && moonshotAccounts.connected()) {
-    const before = moonshotAccounts.accessToken() catch {
-      ""
-    }
-    const refused = moonshotAccounts.refresh(now)
-    const after = moonshotAccounts.accessToken() catch {
-      ""
-    }
-    return { attempted: true, fresh: refused == "" && after != "" && after != before }
   }
   return { attempted: false, fresh: false }
 }
@@ -406,7 +495,7 @@ function walled(target: route.Target, fault: dialog.Fault, label: string, door: 
   debugLog.logForDebugging(`[compat:${target.family}] credential wall (${wall}) \u{2014} the wire said: ${wireSaid}${recovery == "retried" ? "; the stored token was refreshed and the call retried once first" : recovery == "no-new-credential" ? "; a token refresh was attempted first and produced no new credential" : ""}`, "debug")
   const line = credentialWall.credentialWallLine(target.family, wall, runtimePosture.noScreen(), door == null ? null : label, door)
   if (wall == "key-limit") {
-    laneBillingState.recordLaneBillingRefusal(target.family, wireSaid, line, now)
+    laneBillingState.recordLaneBillingRefusal(target.family, wireSaid, line)
   } else {
     refusedBy(target, fault, now)
   }
@@ -427,7 +516,7 @@ function imageRefused(target: route.Target, fault: dialog.Fault, asked: dialog.R
   }
   const code = fault.code ?? ""
   const refused = said != "" ? `${code}: ${said}` : code
-  desktopSession.noteImageRefusal(engineModel.normalizeModelStringForAPI(asked.model), refused, clock.now())
+  desktopSession.noteImageRefusal(engineModel.normalizeModelStringForAPI(asked.model), refused)
   const server = compatProbe.compatImageRefusalWords(asked.model, refused)
   const message = server != null ? `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${server} \u{2014} the server refused the image: ${refused}` : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: the model on the ${label} route refused the image: ${refused} \u{2014} the next request carries it as [image]; the Computer tool refuses on this model until /model picks one that receives images`
   return { ...fault, kind: compatFaults.faultKindOf(compatFaults.compatFaultToTypedError(fault), fault), message, mediaRefusal: { blockTypes: ["image"], detail: refused } }
@@ -438,6 +527,9 @@ function unknownModel(fault: dialog.Fault): dialog.Fault {
 }
 
 function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recovery: string, asked: dialog.Request): dialog.Fault uses files, shell, clock, random, screen, secrets {
+  if (planLimit.isLimitRow(fault.message)) {
+    return fault
+  }
   if (fault.kind == "outage") {
     return apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault : { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}` }
   }
@@ -447,7 +539,7 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recov
     if (fault.status == 401 && endpoint != null && compatAccounts.firstUnboundRefusal(endpoint)) {
       return { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: Mercury kept your 1.1 key without an address. Check MERCURY_COMPAT_BASE_URL before you set MERCURY_COMPAT_API_KEY for this server.` }
     }
-    return compatWorded(target, fault, remedy, compatCallModel.label(target), own?.dialect, endpoint != null && endpoint.named ? `/logins compat/${endpoint.name}` : null, recovery, asked)
+    return compatWorded(target, fault, remedy, compatCallModel.label(target), own?.signIn == null ? own?.dialect : null, endpoint != null && endpoint.named ? `/logins compat/${endpoint.name}` : null, recovery, asked)
   }
   if (target.family == "local") {
     return compatWorded(target, fault, remedy, localCallModel.label(target), null, null, recovery, asked)

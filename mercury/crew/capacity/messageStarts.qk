@@ -2,19 +2,28 @@ type Slot = { batch: int, model: string, first: bool, ticket: int }
 
 let slots: Map<string, Slot> = new Map()
 let enrolling: Map<int, string[]> = new Map()
+let sizes: Map<int, int> = new Map()
+cache(512) let crowds: Map<string, int> = new Map()
 let serial = 0
 
-door function batch(): int {
+door function batch(size: int): int {
   serial += 1
   enrolling.set(serial, [])
+  sizes.set(serial, size)
   return serial
 }
 
 door function enrolled(batch: int) {
   enrolling.delete(batch)
+  sizes.delete(batch)
+}
+
+door function beside(seat: string): int {
+  return crowds.get(seat) ?? 1
 }
 
 door function include(batch: int, model: string, seat: string) {
+  crowds.set(seat, sizes.get(batch) ?? 1)
   const started = enrolling.get(batch)
   if (started == null || started.includes(model)) {
     return

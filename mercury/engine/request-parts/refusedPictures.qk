@@ -1,8 +1,13 @@
 const REFUSED_STATUSES = [400, 422]
-const UNREADABLE = regex.compile("\\b(?:could not|cannot|can't|unable to|failed to) (?:process|parse|decode|read|load|open|identify)\\b[^.]{0,40}\\bimage|\\bimage\\b[^.]{0,60}\\b(?:could not be|cannot be|not a valid|does not represent a valid|corrupt|damaged)|\\b(?:invalid|unsupported) image", "i")
+const UNREADABLE = regex.compile("\\b(?:could not|cannot|can't|unable to|failed to) (?:process|parse|decode|read|load|open|identify)\\b[^.]{0,40}\\bimage|\\bimage\\b[^.]{0,60}\\b(?:could not be|cannot be|not a valid|does not represent a valid|corrupt|damaged)|\\b(?:invalid|unsupported) image|\\bimage\\b[^.]{0,80}\\bappears to be\\b", "i")
+const UNREADABLE_DOCUMENT = regex.compile("\\bPDFs?\\b[^.]{0,60}\\b(?:not valid|invalid|password.protected|corrupt|damaged|could not be|cannot be)|\\b(?:could not|cannot|can't|unable to|failed to) (?:process|parse|decode|read|load|open)\\b[^.]{0,40}\\b(?:PDF|document)\\b|\\b(?:invalid|unsupported) (?:PDF|document)\\b|\\bPDF pages\\b", "i")
 const PLACE = regex.compile("\\bmessages\\.(\\d+)\\.content\\.(\\d+)", "")
+const PICTURE_PLACE = regex.compile("\\bmessages\\.\\d+\\.content\\.\\d+(?:\\.tool_result\\.content\\.(\\d+))?\\.image\\b", "")
+const LEFT_OUT_FIELD = "leftOut"
 const KEY_CHARS = 64
 const PROVIDER_WORDS_MOST = 100
+
+type Media = "image" | "document"
 
 type Refused = { turn: string, parts: dialog.Part[] }
 
@@ -20,15 +25,38 @@ door function isOut(family: string, turn: string, data: string): bool {
   return refused.has(keyOf(family, "", data)) || refused.has(keyOf(family, turn, data))
 }
 
-door function takeOut(family: string, turn: string, data: string) {
-  refused.set(keyOf(family, turn, data), true)
+door function takeOut(key: string) {
+  refused.set(key, true)
+}
+
+function receipt(keys: json.Value | null): json.Value | null {
+  if (keys == null) {
+    return null
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set(LEFT_OUT_FIELD, keys)
+  return jsonvalue.map(fields)
+}
+
+function remember(history: dialog.Turn[]) {
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      const kept = part.kind == "text" && part.level == "warning" ? wirecore.at(part.fields, LEFT_OUT_FIELD) : null
+      if (kept == null || kept.kind != "list") {
+        continue
+      }
+      for (const key of kept.list) {
+        takeOut(jsonvalue.textOf(key) ?? "")
+      }
+    }
+  }
 }
 
 function without(family: string, history: dialog.Turn[]): dialog.Turn[] {
   if (!any()) {
     return history
   }
-  return history.map(turn => ({ ...turn, parts: turn.parts.map(part => apiPlan.withoutImages(part, data => isOut(family, turn.id ?? "", data), attachmentWords.REFUSED.text)) }))
+  return history.map(turn => ({ ...turn, parts: turn.parts.map(part => part.kind == "document" ? (isOut(family, turn.id ?? "", part.data) ? dialog.text(attachmentWords.REFUSED_DOCUMENT) : part) : apiPlan.withImages(part, (picture, _at) => isOut(family, turn.id ?? "", picture.data) ? attachmentWords.REFUSED : null)) }))
 }
 
 function picturesOf(part: dialog.Part): string[] {
@@ -47,28 +75,46 @@ function picturesOf(part: dialog.Part): string[] {
   return pictures
 }
 
-function standing(family: string, turn: string, part: dialog.Part): string[] {
-  return picturesOf(part).filter(data => !isOut(family, turn, data))
+function heldIn(part: dialog.Part, media: Media): string[] {
+  return media == "image" ? picturesOf(part) : part.kind == "document" ? [part.data] : []
 }
 
-function placed(target: route.Target, request: dialog.Request, wire: string): dialog.Part | null uses files, shell {
+function standing(family: string, turn: string, part: dialog.Part, media: Media): string[] {
+  return heldIn(part, media).filter(data => !isOut(family, turn, data))
+}
+
+function holdsMedia(family: string, turns: dialog.Turn[]): bool {
+  return turns.some(turn => turn.parts.some(part => standing(family, turn.id ?? "", part, "image").length > 0 || standing(family, turn.id ?? "", part, "document").length > 0))
+}
+
+function withoutMedia(history: dialog.Turn[], from: int, until: int): dialog.Turn[] {
+  let out = history
+  for (let at = from; at < history.length; at += 1) {
+    if ((history[at].at ?? 0) <= until) {
+      out[at] = { ...history[at], parts: history[at].parts.map(part => part.kind == "document" ? dialog.text(attachmentWords.REFUSED_DOCUMENT) : apiPlan.withImages(part, (_picture, _at) => attachmentWords.REFUSED)) }
+    }
+  }
+  return out
+}
+
+function placed(target: route.Target, request: dialog.Request, wire: string, media: Media): dialog.Part | null uses files, shell {
   const found = target.wire == "anthropic" ? regex.find(PLACE, wire, 0) : null
   if (found == null) {
     return null
   }
   const message = parseInt(regex.group(found, wire, 1) ?? "") ?? -1
   const content = parseInt(regex.group(found, wire, 2) ?? "") ?? -1
-  const system = cacheAndUsage.buildTurnSystemBlocks("", request.systemPrompt, false, null)
-  const sent = headFirst.lay(system, apiPlan.requestConversationPlan(request.history)).history
+  const system = cacheAndUsage.buildTurnSystemBlocks("", request.systemPrompt, false, (request.seat ?? "") != "")
+  const sent = headFirst.lay(system, apiPlan.requestConversationPlan(request.history), (request.head ?? headFirst.headOf(request.history, "")).opening).history
   if (message < 0 || message >= sent.length || content < 0 || content >= sent[message].parts.length) {
     return null
   }
   const part = sent[message].parts[content]
-  return standing(target.family, "", part).length > 0 ? part : null
+  return standing(target.family, "", part, media).length > 0 ? part : null
 }
 
-function refusedParts(target: route.Target, request: dialog.Request, wire: string): Refused uses files, shell {
-  const part = placed(target, request, wire)
+function refusedParts(target: route.Target, request: dialog.Request, wire: string, media: Media): Refused uses files, shell {
+  const part = placed(target, request, wire, media)
   if (part != null) {
     return { turn: "", parts: [part] }
   }
@@ -76,13 +122,26 @@ function refusedParts(target: route.Target, request: dialog.Request, wire: strin
   let pictures = 0
   for (const turn of request.history) {
     const id = turn.id ?? ""
-    const holding = turn.parts.filter(part => standing(target.family, id, part).length > 0)
+    const holding = turn.parts.filter(part => standing(target.family, id, part, media).length > 0)
     if (holding.length > 0) {
       last = { turn: id, parts: holding }
-      pictures += holding.flatMap(part => standing(target.family, id, part)).length
+      pictures += holding.flatMap(part => standing(target.family, id, part, media)).length
     }
   }
   return pictures == 1 ? { ...last, turn: "" } : last
+}
+
+function pictureAt(part: dialog.Part, wire: string): string | null {
+  const found = regex.find(PICTURE_PLACE, wire, 0)
+  const at = found == null || part.kind != "result" ? null : parseInt(regex.group(found, wire, 1) ?? "")
+  if (at == null || part.kind != "result") {
+    return null
+  }
+  const block = part.blocks?.at(at)
+  if (block != null) {
+    return block.kind == "image" ? block.data : null
+  }
+  return part.images?.at(at - (part.text == "" ? 0 : 1))?.data
 }
 
 function sourceOf(history: dialog.Turn[], part: dialog.Part): string {
@@ -102,29 +161,69 @@ function sourceOf(history: dialog.Turn[], part: dialog.Part): string {
   return ""
 }
 
-function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fault): bool uses files, shell {
+function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fault): bool uses files, shell, secrets {
   if (fault.inStream != true && !REFUSED_STATUSES.includes(fault.status ?? 0)) {
     return false
   }
   const answer = fault.wire ?? fault.said ?? fault.message
   const words = apiErrorRows.extractProviderDetail(fault.status, answer)?.text ?? fault.message
-  const gone = regex.test(UNREADABLE, words) ? refusedParts(target, request, answer) : { turn: "", parts: [] }
+  const atPicture = regex.test(PICTURE_PLACE, answer) && requestImages.statedManyImageLimit(words) == null
+  const media: Media = !atPicture && regex.test(UNREADABLE_DOCUMENT, words) ? "document" : "image"
+  const gone = atPicture || media == "document" || regex.test(UNREADABLE, words) ? refusedParts(target, request, answer, media) : { turn: "", parts: [] }
   if (gone.parts.length == 0) {
     return false
   }
   let sources: string[] = []
+  let keys: string[] = []
   for (const part of gone.parts) {
-    for (const data of picturesOf(part)) {
-      takeOut(target.family, gone.turn, data)
+    const only = atPicture ? pictureAt(part, answer) : null
+    for (const data of only == null ? heldIn(part, media) : [only]) {
+      keys.push(keyOf(target.family, gone.turn, data))
     }
     const source = sourceOf(request.history, part)
     if (source != "") {
       sources.push(source)
     }
   }
-  const provider = routeLaw.providerDisplayName(target.family)
-  const several = sources.length > 1
-  const lost = several ? `one of these pictures: ${sources.join(", ")}` : sources.at(0) ?? "a picture of this chat"
-  refusedTools.tell(request.seat ?? "", `${provider} cannot read ${lost}. The chat goes on without ${several ? "them" : "it"}. ${provider} said: ${truncate.truncate(words, PROVIDER_WORDS_MOST, true)}`)
+  tell(target, request, sources, keys, media, words)
   return true
+}
+
+function tellAll(target: route.Target, request: dialog.Request, words: string) uses files, shell, secrets {
+  const provider = compatChatCallModel.providerName(target)
+  refusedTools.tell(request.seat ?? "", `${provider} cannot read a picture of this chat. The chat goes on without its pictures. ${provider} said: ${truncate.truncate(words, PROVIDER_WORDS_MOST, true)}`)
+}
+
+function leaveOut(target: route.Target, request: dialog.Request, turns: dialog.Turn[], words: string) uses files, shell, secrets {
+  let sources: string[] = []
+  let keys: string[] = []
+  let media: Media = "document"
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      const pictures = picturesOf(part)
+      const lost = pictures.length > 0 ? pictures : heldIn(part, "document")
+      if (lost.length == 0) {
+        continue
+      }
+      media = pictures.length > 0 ? "image" : media
+      for (const data of lost) {
+        keys.push(keyOf(target.family, turn.id ?? "", data))
+      }
+      const source = sourceOf(request.history, part)
+      if (source != "") {
+        sources.push(source)
+      }
+    }
+  }
+  tell(target, request, sources, keys, media, words)
+}
+
+function tell(target: route.Target, request: dialog.Request, sources: string[], keys: string[], media: Media, words: string) uses files, shell, secrets {
+  for (const key of keys) {
+    takeOut(key)
+  }
+  const provider = compatChatCallModel.providerName(target)
+  const several = sources.length > 1
+  const lost = several ? `one of these pictures: ${sources.join(", ")}` : sources.at(0) ?? (media == "image" ? "a picture of this chat" : "a document of this chat")
+  refusedTools.tell(request.seat ?? "", `${provider} cannot read ${lost}. The chat goes on without ${several ? "them" : "it"}. ${provider} said: ${truncate.truncate(words, PROVIDER_WORDS_MOST, true)}`, keys)
 }

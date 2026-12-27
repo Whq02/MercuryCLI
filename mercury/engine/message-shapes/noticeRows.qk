@@ -59,6 +59,14 @@ function tagged(text: string, name: string): string {
   return to < 0 ? "" : text.slice(from + open.length, to).trim()
 }
 
+const OWN_EXIT = regex.compile("\\(exit code (\\d+)\\)$", "")
+
+function shellStatus(status: string, summary: string): string {
+  const found = status == "failed" ? regex.find(OWN_EXIT, summary, 0) : null
+  const code = found == null ? null : parseInt(regex.group(found, summary, 1) ?? "")
+  return code != null && code < 128 ? "ended" : status
+}
+
 function taskNoticeBlocks(text: string): TaskNotice[] {
   let found: TaskNotice[] = []
   for (const piece of text.split("<task-notification>").slice(1)) {
@@ -98,7 +106,7 @@ function taskNoticeBlocks(text: string): TaskNotice[] {
     found.push({
       plate: named < 0 ? summary.split("\n")[0] : `[Background] ${summary.slice(head.length, named)}`,
       outcome: named < 0 ? "" : status == "completed" ? "done" : status == "killed" ? "stopped" : status != "" ? status : said,
-      status, lines, count: named >= 0 && result == "" ? -1 : lines.length, last: "", detail: shell ? summary.slice("Background command ".length).trim() : "", fold: shell ? noticeLines(result != "" ? result : summary) : [], folded: false
+      status: shell ? shellStatus(status, summary) : status, lines, count: named >= 0 && result == "" ? -1 : lines.length, last: "", detail: shell ? summary.slice("Background command ".length).trim() : "", fold: shell ? noticeLines(result != "" ? result : summary) : [], folded: false
     })
   }
   return found
@@ -126,7 +134,7 @@ function advisorOriginValue(origin: AdvisorOrigin): json.Value {
   fields.set("model", origin.model)
   fields.set("minutes", origin.minutes)
   fields.set("at", origin.at)
-  return entryCodec.value(fields)
+  return jsonvalue.map(fields)
 }
 
 function advisorOriginOf(origin: json.Value): AdvisorOrigin | null {
@@ -151,7 +159,7 @@ function advisorPromptLines(text: string): string[] {
   return noticeLines(body)
 }
 
-type SaturnOrigin = { kind: "saturn", fire: "wake" | "cron", firedAt: string, scheduleId?: string, title?: string, spelling?: string, reason?: string, heldSince?: string, heldWhy?: "window" | "parked" }
+type SaturnOrigin = { kind: "saturn", fire: "wake" | "cron", firedAt: string, scheduleId?: string, title?: string, spelling?: string, reason?: string, heldSince?: string, heldWhy?: "window" | "parked", watch?: string }
 
 const WAKE_SPELLING = regex.compile("^in ~(\\d+)s$", "")
 
@@ -171,6 +179,7 @@ function wakeDelayOfSpelling(spelling: string | null): int | null {
 }
 
 const WAKE_REASON = regex.compile("^\\[self-paced wake — why you woke: [^\\n]*\\]\\n*", "")
+const SELF_PACED = "self-paced wake"
 const MINUTE_WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]
 
 function saturnOriginOf(origin: json.Value): SaturnOrigin | null {
@@ -191,7 +200,7 @@ function saturnPlate(origin: SaturnOrigin): string {
   const name = (origin.title ?? "").trim()
   const id = origin.scheduleId ?? ""
   const title = name != "" ? name : id == "" ? "schedule" : `schedule ${id}`
-  let plate = wake ? `[Saturn]${itemGap.GAP}self-paced wake` : `[Saturn]${itemGap.GAP}${title}`
+  let plate = wake ? `[Saturn]${itemGap.GAP}${SELF_PACED}` : `[Saturn]${itemGap.GAP}${title}`
   const spelling = origin.spelling ?? ""
   if (spelling != "") {
     const cadence = wake ? cadenceWords(wakeDelayOfSpelling(spelling) ?? 0) : ""
@@ -204,8 +213,16 @@ function saturnPlate(origin: SaturnOrigin): string {
   return plate
 }
 
+function withoutWakeReason(prompt: string): string {
+  return regex.replace(WAKE_REASON, prompt, "")
+}
+
+function selfPaced(prompt: string): bool {
+  return regex.test(WAKE_REASON, prompt)
+}
+
 function saturnBlock(origin: SaturnOrigin, prompt: string): TaskNotice {
-  const lines = noticeLines(regex.replace(WAKE_REASON, prompt, ""))
+  const lines = noticeLines(withoutWakeReason(prompt))
   return { ...plainNotice(lines), plate: saturnPlate(origin) }
 }
 
@@ -216,11 +233,6 @@ const MONITOR_PLATE_NAME = "Monitor"
 const PLAIN_NOTICE_WORD = "notice"
 const REMINDER_OPEN = "<system-reminder>"
 const REMINDER_CLOSE = "</system-reminder>"
-
-function unquote(text: string): string {
-  const value = wirecore.parse(text)
-  return value != null && value.kind == "string" ? value.string : text
-}
 
 function isMonitorText(text: string): bool {
   return regex.test(MONITOR_OPEN, text.trimStart())
@@ -234,10 +246,10 @@ function monitorHead(rest: string): MonitorHead | null {
   if (open == null || close < 0) {
     return null
   }
-  const name = unquote(regex.group(open, rest, 2) ?? "")
+  const name = wirecore.unquoted(regex.group(open, rest, 2) ?? "")
   const lines = noticeLines(rest.slice(open.end, close))
   const given = regex.group(open, rest, 3) ?? ""
-    const block: TaskNotice = { plate: name == "" ? `[${MONITOR_PLATE_NAME}]` : `[${MONITOR_PLATE_NAME}] ${name}`, outcome: "", status: "", lines, count: given == "" ? lines.length : int(given), last: given == "" ? "" : unquote(regex.group(open, rest, 4) ?? "").split("\r").join(" ").split("\n").join(" "), detail: "", fold: [], folded: false }
+    const block: TaskNotice = { plate: name == "" ? `[${MONITOR_PLATE_NAME}]` : `[${MONITOR_PLATE_NAME}] ${name}`, outcome: "", status: "", lines, count: given == "" ? lines.length : int(given), last: given == "" ? "" : wirecore.unquoted(regex.group(open, rest, 4) ?? "").split("\r").join(" ").split("\n").join(" "), detail: "", fold: [], folded: false }
   return { block, end: close + MONITOR_CLOSE.length }
 }
 
@@ -320,7 +332,7 @@ function titleOf(detail: string): string {
 
 function foldedSummary(run: TaskNotice[], queued: bool): string {
   const done = run.filter(n => n.status == "completed").length
-  const failed = run.filter(n => n.status == "failed")
+  const failed = run.filter(n => n.status == "failed" || n.status == "ended")
   const stopped = run.filter(n => n.status == "killed")
   if (!queued && failed.length == 0 && stopped.length == 0) {
     return `${run.length} background commands completed`
@@ -340,7 +352,7 @@ function foldedSummary(run: TaskNotice[], queued: bool): string {
 }
 
 function foldedBlock(run: TaskNotice[], queued: bool): TaskNotice {
-  const status = run.some(n => n.status == "failed") ? "failed" : run.some(n => n.status == "killed") ? "killed" : "completed"
+  const status = run.some(n => n.status == "failed") ? "failed" : run.some(n => n.status == "killed") ? "killed" : run.some(n => n.status == "ended") ? "ended" : "completed"
   let lines: string[] = []
   for (const notice of run) {
     lines = lines.concat(notice.fold)
@@ -349,7 +361,7 @@ function foldedBlock(run: TaskNotice[], queued: bool): TaskNotice {
 }
 
 function isShellNotice(block: TaskNotice): bool {
-  return block.detail != "" && (block.status == "completed" || block.status == "failed" || block.status == "killed")
+  return block.detail != "" && ["completed", "failed", "killed", "ended"].includes(block.status)
 }
 
 type FoldedRun = { text: string, status: string }
@@ -371,4 +383,19 @@ function foldedSummaryRuns(summary: string): FoldedRun[] {
     }
   }
   return cut < 0 ? runs : [...runs, { text: summary.slice(cut), status: "" }]
+}
+
+function withoutReminders(text: string): string {
+  let out = ""
+  let at = 0
+  while (true) {
+    const open = text.indexOf(REMINDER_OPEN, at)
+    const close = open < 0 ? -1 : text.indexOf(REMINDER_CLOSE, open)
+    if (close < 0) {
+      return out + text.slice(at)
+    }
+    out += text.slice(at, open)
+    at = close + REMINDER_CLOSE.length
+  }
+  return out
 }

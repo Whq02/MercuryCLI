@@ -1,104 +1,158 @@
-type AtMentionedFileLines = { filename: string, lineStart: int | null, lineEnd: int | null }
+type Reading = { filename: string, lineStart: int | null, lineEnd: int | null }
 
-type ParsedMentions = { files: string[], resources: string[] }
+type Resource = { server: string, uris: string[] }
 
-function isSpace(c: string): bool {
-  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\u{b}" || c == "\u{c}"
+const LINES = regex.compile("^L([0-9]+)(?:-([0-9]+))?$", "")
+const WRITTEN_WITHOUT_BLANKS = 0xe00
+const SENTENCE_MARKS = ".,;:!?)]}'\""
+const MOST_NAMED = 500
+
+function opens(text: string, at: int): bool {
+  return text[at] == "@" && (at == 0 || jsSpace.spaceBefore(text, at) > 0 || utf8.point(text, utf8.previous(text, at)) >= WRITTEN_WITHOUT_BLANKS)
 }
 
-function isWord(c: string): bool {
-  return c >= "a" && c <= "z" || c >= "A" && c <= "Z" || c >= "0" && c <= "9" || c == "_"
+function wordEnd(text: string, from: int): int {
+  let end = from
+  while (end < text.length && jsSpace.spaceAt(text, end) == 0) {
+    end = utf8.next(text, end)
+  }
+  return end
+}
+
+function closingQuote(text: string, from: int): int {
+  const close = text.indexOf("\"", from)
+  const line = text.indexOf("\n", from)
+  return line >= 0 && close > line ? -1 : close
+}
+
+function written(path: string): string {
+  return wordEnd(path, 0) < path.length ? `@"${path}"` : `@${path}`
 }
 
 function trimNonWordEnd(word: string): string {
   let end = word.length
-  while (end > 0 && !isWord(word[end - 1])) {
+  while (end > 0 && !asciiKinds.wordText(word[end - 1])) {
     end -= 1
   }
   return word.slice(0, end)
 }
 
-function atStarts(content: string): int[] {
-  let starts: int[] = []
-  for (let i = 0; i < content.length; i += 1) {
-    if (content[i] == "@" && (i == 0 || isSpace(content[i - 1]))) {
-      starts.push(i + 1)
+function names(word: string): bool {
+  for (let i = 0; i < word.length; i += 1) {
+    if (asciiKinds.wordText(word[i]) || word.charCodeAt(i) >= 128) {
+      return true
     }
   }
-  return starts
+  return false
 }
 
-function parseMentions(content: string): ParsedMentions {
-  let quotedFiles: string[] = []
-  let words: string[] = []
-  for (const start of atStarts(content)) {
-    if (start < content.length && content[start] == "\"") {
-      const close = content.indexOf("\"", start + 1)
-      if (close > start + 1) {
-        quotedFiles.push(content.slice(start + 1, close))
-      }
-    }
-    let end = start
-    while (end < content.length && !isSpace(content[end])) {
-      end += 1
-    }
-    if (end > start) {
-      const word = trimNonWordEnd(content.slice(start, end))
-      if (word != "") {
-        words.push(word)
-      }
-    }
+function ofFolder(name: string): string {
+  return name.length > 1 && (name.endsWith("/") || name.endsWith("\\")) ? name.slice(0, name.length - 1) : name
+}
+
+function quoted(content: string, start: int): bool {
+  return content.slice(start, start + 1) == "\""
+}
+
+function spelled(content: string, start: int): string {
+  if (!quoted(content, start)) {
+    return content.slice(start, wordEnd(content, start))
   }
-  const plainFiles = words.filter(word => !word.startsWith("\""))
-  const resources = words.filter(word => word.indexOf(":") > 0 && word.indexOf(":") < word.length - 1)
-  return { files: [...new Set([...quotedFiles, ...plainFiles])], resources: [...new Set(resources)] }
+  const close = closingQuote(content, start + 1)
+  const line = content.indexOf("\n", start)
+  return content.slice(start + 1, close >= 0 ? close : line >= 0 ? line : content.length).trim()
 }
 
-function extractAtMentionedFiles(content: string): string[] {
-  return parseMentions(content).files
-}
-
-function extractMcpResourceMentions(content: string): string[] {
-  return parseMentions(content).resources
-}
-
-function digitsAt(textIn: string, at: int): int {
-  let end = at
-  while (end < textIn.length && textIn[end] >= "0" && textIn[end] <= "9") {
-    end += 1
+function namesAt(content: string, start: int): string[] {
+  const word = spelled(content, start)
+  if (!quoted(content, start)) {
+    return names(word) ? [...new Set([ofFolder(word), trimNonWordEnd(word)])].filter(name => name != "") : []
   }
-  return end
+  return word == "" ? [] : [ofFolder(word)]
 }
 
-function parseAtMentionedFileLines(mention: string): AtMentionedFileLines {
-  const hash = mention.indexOf("#")
-  if (hash == 0) {
-    return { filename: mention, lineStart: null, lineEnd: null }
+function sentenceEnd(uri: string): string {
+  let end = uri.length
+  while (end > 0 && SENTENCE_MARKS.includes(uri[end - 1])) {
+    end -= 1
   }
-  if (hash < 0) {
-    return { filename: mention, lineStart: null, lineEnd: null }
-  }
-  const filename = mention.slice(0, hash)
-  const rest = mention.slice(hash)
-  if (rest.startsWith("#L")) {
-    const startEnd = digitsAt(rest, 2)
-    if (startEnd > 2) {
-      const lineStart = int.parse(rest.slice(2, startEnd)) ?? 0
-      let lineEnd = lineStart
-      let at = startEnd
-      if (at < rest.length && rest[at] == "-") {
-        const endEnd = digitsAt(rest, at + 1)
-        if (endEnd > at + 1) {
-          lineEnd = max(lineStart, int.parse(rest.slice(at + 1, endEnd)) ?? lineStart)
-          at = endEnd
-        }
-      }
-      const tail = rest.slice(at)
-      if (tail == "" || tail.startsWith("#") && tail.indexOf("#", 1) < 0) {
-        return { filename, lineStart, lineEnd }
-      }
-      return { filename: mention, lineStart: null, lineEnd: null }
+  return uri.slice(0, end)
+}
+
+function resourceAt(content: string, start: int, servers: string[]): Resource | null {
+  const word = spelled(content, start)
+  let server = ""
+  for (const name of servers) {
+    if (name.length > server.length && word.length > name.length + 1 && word.startsWith(`${name}:`)) {
+      server = name
     }
   }
-  return rest.indexOf("#", 1) < 0 ? { filename, lineStart: null, lineEnd: null } : { filename: mention, lineStart: null, lineEnd: null }
+  if (server == "") {
+    return null
+  }
+  const uri = word.slice(server.length + 1)
+  return { server, uris: quoted(content, start) ? [uri] : [...new Set([uri, sentenceEnd(uri)])].filter(each => each != "") }
+}
+
+function mayNameResource(content: string): bool {
+  let at = content.indexOf("@")
+  while (at >= 0) {
+    if (opens(content, at) && spelled(content, at + 1).indexOf(":") > 1) {
+      return true
+    }
+    at = content.indexOf("@", at + 1)
+  }
+  return false
+}
+
+function mentionedResources(content: string, servers: string[]): Resource[] {
+  let seen: Map<string, bool> = new Map()
+  let found: Resource[] = []
+  let at = servers.length == 0 ? -1 : content.indexOf("@")
+  while (at >= 0 && found.length < MOST_NAMED) {
+    const resource = opens(content, at) ? resourceAt(content, at + 1, servers) : null
+    const key = resource == null ? "" : `${resource.server}:${resource.uris[0]}`
+    if (resource != null && !seen.has(key)) {
+      seen.set(key, true)
+      found.push(resource)
+    }
+    at = content.indexOf("@", at + 1)
+  }
+  return found
+}
+
+function readings(name: string): Reading[] {
+  let found: Reading[] = [{ filename: name, lineStart: null, lineEnd: null }]
+  let left = name
+  let lineStart: int | null = null
+  let lineEnd: int | null = null
+  while (left.lastIndexOf("#") > 0) {
+    const hash = left.lastIndexOf("#")
+    const part = left.slice(hash + 1)
+    const lines = regex.find(LINES, part, 0)
+    if (lines != null) {
+      const first = int.parse(regex.group(lines, part, 1) ?? "") ?? 0
+      lineStart = first
+      lineEnd = max(first, int.parse(regex.group(lines, part, 2) ?? "") ?? first)
+    }
+    left = left.slice(0, hash)
+    found.push({ filename: left, lineStart, lineEnd })
+  }
+  return found
+}
+
+function mentionedFiles(content: string): Reading[][] {
+  let seen: Map<string, bool> = new Map()
+  let found: Reading[][] = []
+  let at = content.indexOf("@")
+  while (at >= 0 && found.length < MOST_NAMED) {
+    const named = opens(content, at) ? namesAt(content, at + 1) : []
+    const key = named.join("\n")
+    if (named.length > 0 && !seen.has(key)) {
+      seen.set(key, true)
+      found.push(named.flatMap(readings))
+    }
+    at = content.indexOf("@", at + 1)
+  }
+  return found
 }

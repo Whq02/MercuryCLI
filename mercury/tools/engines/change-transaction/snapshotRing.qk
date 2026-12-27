@@ -1,28 +1,43 @@
-const SNAPSHOT_ENTRY_CAP = 24
+const SNAPSHOT_ENTRY_CAP = 128
 const SNAPSHOT_BYTES_CAP = 4194304
 const SNAPSHOT_PER_ENTRY_BYTES = 1048576
 
-type RingEntry = { content: string, path: string, at: int }
+type RingEntry = { path: string, given: lineAnchors.Given }
 
-let rings: Map<string, Map<string, RingEntry>> = new Map()
+cache(64) let rings: Map<string, Map<string, RingEntry>> = new Map()
 
-door function rememberAnchoredSnapshot(owner: string, anchor: string, content: string, path: string, now: int) {
-  if (content.length > SNAPSHOT_PER_ENTRY_BYTES) {
-    return
-  }
-  let entries: Map<string, RingEntry> = rings.get(owner) ?? new Map()
-  entries.delete(anchor)
-  entries.set(anchor, { content, path, at: now })
+function bytesOf(entry: RingEntry): int {
+  return entry.given.content.length + entry.given.stands.length * 8
+}
+
+door function keep(owner: string, kept: Map<string, RingEntry>) {
+  let entries = kept
   let total = 0
-  for (const e of entries.values()) {
-    total += e.content.length
+  for (const entry of entries.values()) {
+    total += bytesOf(entry)
   }
   while (entries.size > SNAPSHOT_ENTRY_CAP || total > SNAPSHOT_BYTES_CAP) {
     const oldest = entries.keys()[0]
-    total -= entries[oldest].content.length
+    total -= bytesOf(entries[oldest])
     entries.delete(oldest)
   }
+  rings.delete(owner)
   rings.set(owner, entries)
+}
+
+function remember(owner: string, path: string, content: string) {
+  rememberPart(owner, path, { content, whole: true, first: 1, above: 0, stands: [] })
+}
+
+function rememberPart(owner: string, path: string, given: lineAnchors.Given) {
+  if (given.content.length > SNAPSHOT_PER_ENTRY_BYTES) {
+    return
+  }
+  let entries = ringOf(owner) ?? new Map()
+  const name = `${path}\n${given.first}\n${lineAnchors.under(given.above, given.content)}`
+  entries.delete(name)
+  entries.set(name, { path, given })
+  keep(owner, entries)
 }
 
 door function ringOf(owner: string): Map<string, RingEntry> | null {
@@ -40,19 +55,39 @@ door function clear(owner: string) {
   rings.delete(owner)
 }
 
-door function recallAnchoredSnapshot(owner: string, anchor: string): RingEntry | null {
-  const ring = rings.get(owner)
-  if (ring == null) {
-    return null
+function givenOf(owner: string, paths: string[], content: string): lineAnchors.Given[] uses files {
+  follow(owner, paths, content)
+  const entries = ringOf(owner)?.values() ?? []
+  return entries.filter(entry => paths.includes(entry.path)).map(entry => entry.given).reverse()
+}
+
+function follow(owner: string, paths: string[], content: string) uses files {
+  for (const path of paths) {
+    const read = fileStateCache.get(owner, path)
+    if (read == null || !fileFacts.isFullReadEntry(read) || fileFacts.readStillMatches(read, content)) {
+      continue
+    }
+    carry(owner, paths, read.content, content, null)
+    return
   }
-  const entry = ring.get(anchor)
-  if (entry == null) {
-    return null
+}
+
+function wrote(owner: string, paths: string[], before: string, after: string, changes: filesFile.EndingChange[] | null) uses files {
+  follow(owner, paths, readFileInRange.wholeReadText(readFileInRange.decodeWhole(before)))
+  carry(owner, paths, before, after, changes)
+}
+
+function carry(owner: string, paths: string[], before: string, after: string, changes: filesFile.EndingChange[] | null) {
+  let entries = ringOf(owner) ?? new Map()
+  const names = entries.keys().filter(name => paths.includes(entries[name].path))
+  if (names.length == 0) {
+    return
   }
-  const parsed = snapshotAnchor.parseAnchor(anchor)
-  if (parsed == null) {
-    return null
+  const old = lineAnchors.pageOf(readFileInRange.decodeWhole(before))
+  const now = lineAnchors.pageOf(readFileInRange.decodeWhole(after))
+  const places = lineAnchors.placesAfter(old.lines, now.lines, changes)
+  for (const name of names) {
+    entries.set(name, { ...entries[name], given: lineAnchors.followed(entries[name].given, old, now, places) })
   }
-  const reminted = parsed.kind == "full" ? snapshotAnchor.mintFileAnchor(entry.content) : snapshotAnchor.mintRangeAnchor(entry.content, parsed.startLine, parsed.lineCount)
-  return reminted == anchor ? entry : null
+  keep(owner, entries)
 }

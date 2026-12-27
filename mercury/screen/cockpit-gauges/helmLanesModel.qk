@@ -13,12 +13,20 @@ type LanesModel = {
   runsLive: int
 }
 
-function blank(c: int): bool {
-  return c == 32 || (c >= 9 && c <= 13)
+function pastBlanks(text: string, from: int): int {
+  let at = from
+  while (at < text.length && asciiKinds.blank(text.charCodeAt(at))) {
+    at += 1
+  }
+  return at
 }
 
-function words(text: string): string[] {
-  return spacedWords(text).map(spaced => spaced.word)
+function pastWord(text: string, from: int): int {
+  let at = from
+  while (at < text.length && !asciiKinds.blank(text.charCodeAt(at))) {
+    at += 1
+  }
+  return at
 }
 
 function gapOf(run: string): string {
@@ -35,17 +43,13 @@ function gapOf(run: string): string {
 
 function spacedWords(text: string): Spaced[] {
   let out: Spaced[] = []
-  let start = -1
   let after = 0
-  for (let i = 0; i <= text.length; i += 1) {
-    const edge = i == text.length || blank(text.charCodeAt(i))
-    if (edge && start >= 0) {
-      out.push({ gap: gapOf(text.slice(after, start)), word: text.slice(start, i) })
-      start = -1
-      after = i
-    } else if (!edge && start < 0) {
-      start = i
-    }
+  let start = pastBlanks(text, 0)
+  while (start < text.length) {
+    const end = pastWord(text, start)
+    out.push({ gap: gapOf(text.slice(after, start)), word: text.slice(start, end) })
+    after = end
+    start = pastBlanks(text, end)
   }
   return out
 }
@@ -53,9 +57,13 @@ function spacedWords(text: string): Spaced[] {
 function wrapRailRows(text: string, width: int, maxRows: int): string[] {
   let rows: string[] = []
   let line = ""
-  for (const w of words(text)) {
+  let at = pastBlanks(text, 0)
+  while (at < text.length) {
+    const end = pastWord(text, at)
+    const w = text.slice(at, end)
+    at = pastBlanks(text, end)
     const candidate = line == "" ? w : `${line} ${w}`
-    if (glyphs.displayWidth(candidate) <= width) {
+    if (wrap.width(candidate) <= width) {
       line = candidate
       continue
     }
@@ -66,7 +74,7 @@ function wrapRailRows(text: string, width: int, maxRows: int): string[] {
         return rows
       }
     }
-    if (glyphs.displayWidth(w) <= width) {
+    if (wrap.width(w) <= width) {
       line = w
       continue
     }
@@ -88,14 +96,14 @@ function separatorWord(word: string): bool {
 }
 
 function truncatePointerLine(line: string, budget: int): string {
-  if (glyphs.displayWidth(line) <= budget) {
+  if (wrap.width(line) <= budget) {
     return line
   }
   const parts = line.split(" ")
   for (let keep = parts.length - 1; keep >= 1; keep -= 1) {
     if (!separatorWord(parts[keep - 1])) {
       const kept = parts.slice(0, keep).join(" ")
-      if (glyphs.displayWidth(kept) < budget) {
+      if (wrap.width(kept) < budget) {
         return `${kept}\u{2026}`
       }
     }
@@ -118,7 +126,7 @@ function commandParts(text: string): string[] {
 
 function fitPointerRows(text: string, width: int, maxRows: int): string[] {
   const cap = max(1, maxRows)
-  if (glyphs.displayWidth(text) <= width || cap == 1) {
+  if (wrap.width(text) <= width || cap == 1) {
     return [truncatePointerLine(text, width)]
   }
   const parts = commandParts(text)
@@ -128,7 +136,7 @@ function fitPointerRows(text: string, width: int, maxRows: int): string[] {
   let lines = [parts[0]]
   for (let i = 1; i < parts.length; i += 1) {
     const joined = `${lines[lines.length - 1]} ${parts[i]}`
-    if (glyphs.displayWidth(joined) <= width) {
+    if (wrap.width(joined) <= width) {
       lines[lines.length - 1] = joined
     } else if (lines.length < cap) {
       lines.push(`    ${parts[i]}`)
@@ -160,7 +168,7 @@ function shedPointerOf(shed: string[]): string {
   let named: string[] = []
   for (const key of shed) {
     const command = shedCommandOf(key)
-    if (!named.includes(command) && commands.isBuilt(command)) {
+    if (!named.includes(command) && commands.hasCommand(command)) {
       named.push(command)
     }
   }
@@ -187,8 +195,8 @@ const RUNS_ROWS = 4
 function runsOf(tasks: helmLanesModelTypes.RunRow[], roster: connectorTypes.WorkRowV1[]): helmLanesModelTypes.RunRow[] {
   let all: helmLanesModelTypes.RunRow[] = [...tasks]
   for (const row of roster) {
-    if (!tasks.some(t => t.id == row.id) && (row.kind == "shell" || row.kind == "monitor") && workCounts.workRowRuns(row)) {
-      all.push({ id: row.id, title: row.name, status: row.status == "pending" ? "pending" : "running", kind: row.kind == "monitor" ? "monitor" : "shell", startedAtMs: row.startTime })
+    if (!tasks.some(t => t.id == row.id) && ["shell", "monitor", "service"].includes(row.kind) && workCounts.workRowRuns(row)) {
+      all.push({ id: row.id, title: row.name, status: row.status == "pending" ? "pending" : "running", kind: row.kind == "monitor" ? "monitor" : row.kind == "service" ? "service" : "shell", startedAtMs: row.startTime })
     }
   }
   const live = all.filter(r => r.status == "running").sort((a, b) => a.startedAtMs - b.startedAtMs)
@@ -256,8 +264,6 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
   const tok = input.tok
   const boxed = !input.mergedVitals
   const rowW = boxed ? RailPanel.innerWidth(input.width) : input.width
-  const prompt = input.lastSentPrompt
-  const workbenchRows: string[] | null = prompt == null ? null : wrapRailRows(words(prompt).join(" "), max(6, rowW - 2), 2)
   const density = helmDensity.densityPlan(input.activity, input.availRows)
   const solo = soloOf(input)
   let keptIds: string[] = []
@@ -269,7 +275,7 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
   if (mainChat != null) {
     keptIds.push(mainChat)
   }
-  const crewEntries: helmLanesModelTypes.CrewEntry[] = orderCrew(crewRowsOf(input.crew), keptIds).map(row => ({ kind: "task", row }))
+  const crewEntries: helmLanesModelTypes.CrewEntry[] = orderCrew(crewRowsOf(input.crew), keptIds).map(row => ({ row }))
   const crewShown = crewEntries.slice(0, CREW_ROWS)
   const runsAll = runsOf(input.tasks, input.roster)
   const runsShown = runsAll.slice(0, RUNS_ROWS)
@@ -278,7 +284,7 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
     input, tok, accent: input.accent, nowMs: input.nowMs, keptIds, crewEntries, crewShown, crewMore: crewEntries.length - crewShown.length,
     runsShown, runsMore: runsAll.length - runsShown.length, runsLive,
     viewingChild: viewing != null, mainChatTint: themeTheme.lerpHex(tok.success, tok.surface1, 78),
-    workbenchRows, solo, mission: input.missionCondition, hintCap: helmDensity.hintBudget(density)
+    workbenchRows: input.workbenchRows, solo, mission: input.missionCondition, hintCap: helmDensity.hintBudget(density)
   }
   const built = ordered(facts)
   const chrome = boxed ? 3 : 2

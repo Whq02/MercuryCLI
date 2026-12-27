@@ -1,8 +1,10 @@
 type RequestContexts = { userContext: Map<string, string>, systemContext: Map<string, string> }
 
-type RecordOptions = { rosterOnly?: bool, fold?: bool, context?: RequestContexts }
+type Strictness = { name: string, strict: bool }
 
-type Mark = { name: string, deferred: bool, definition?: string }
+type RecordOptions = { rosterOnly?: bool, fold?: bool, context?: RequestContexts, told?: behaviourContract.Told, key?: string, strict?: Strictness }
+
+type Mark = { name: string, deferred: bool, definition?: string, strict?: bool }
 
 type Record = {
   boundKey: string,
@@ -13,7 +15,9 @@ type Record = {
   toolSteps: dialog.ToolStep[],
   sections: recordedComposition.Section[],
   systemContext: Map<string, string>,
-  userContext?: Map<string, string>
+  userContext?: Map<string, string>,
+  told?: behaviourContract.Told,
+  key: string
 }
 
 type Recorded = {
@@ -25,19 +29,23 @@ type Recorded = {
   toolSteps: dialog.ToolStep[],
   sections: recordedComposition.Section[] | null,
   systemContext: Map<string, string> | null,
-  userContext: Map<string, string> | null
+  userContext: Map<string, string> | null,
+  told: behaviourContract.Told | null,
+  key: string,
+  refused: dialog.Refused | null,
+  earlier: bool
 }
 
-type PartialContexts = { userContext?: Map<string, string>, systemContext?: Map<string, string> }
+type Emitted = { enabled: bool, model: string, roster: Mark[], toolSteps: dialog.ToolStep[], told?: behaviourContract.Told, key: string, refused?: dialog.Refused }
 
-let emittedKeys: Map<string, string> = new Map()
+cache(64) let emittedKeys: Map<string, Emitted> = new Map()
 
-door function emittedAt(key: string): string | null {
+door function emittedAt(key: string): Emitted | null {
   return emittedKeys.get(key)
 }
 
-door function emitted(key: string, signature: string) {
-  emittedKeys.set(key, signature)
+door function emitted(key: string, sent: Emitted) {
+  emittedKeys.set(key, sent)
 }
 
 door function forgetEmitted(key: string) {
@@ -87,11 +95,7 @@ function stringMap(value: json.Value): Map<string, string> | null {
   return out
 }
 
-function flag(value: json.Value): bool {
-  return value != null && value.kind == "bool" && value
-}
-
-function recordedOf(fields: json.Value): Recorded | null {
+function recordedOf(fields: json.Value): Recorded | null uses files, shell, clock {
   const boundKey = wirecore.at(fields, "boundKey")
   if (boundKey == null || boundKey.kind != "string") {
     return null
@@ -102,8 +106,8 @@ function recordedOf(fields: json.Value): Recorded | null {
     if (name == null || name.kind != "string") {
       continue
     }
-    const definition = wirecore.at(mark, "definition")
-    roster.push({ name, deferred: flag(wirecore.at(mark, "deferred")), definition: definition != null && definition.kind == "string" ? definition : null })
+    const strict = wirecore.at(mark, "strict")
+    roster.push({ name, deferred: jsonvalue.isTrue(wirecore.at(mark, "deferred")), definition: sharedTexts.definitionOf(mark), strict: strict == null ? null : jsonvalue.isTrue(strict) })
   }
   const listed = wirecore.at(fields, "sections")
   let sections: recordedComposition.Section[] | null = null
@@ -124,18 +128,36 @@ function recordedOf(fields: json.Value): Recorded | null {
   const wire = wirecore.at(fields, "rosterWire")
   return {
     boundKey,
-    rosterEnabled: flag(wirecore.at(fields, "rosterEnabled")),
+    rosterEnabled: jsonvalue.isTrue(wirecore.at(fields, "rosterEnabled")),
     rosterModel: model != null && model.kind == "string" ? model : toolEconomy.conversationKeyModel(boundKey),
     rosterWire: wire != null && wire.kind == "string" ? wire : null,
     roster,
     toolSteps: toolTimeline.recorded(fields),
     sections,
     systemContext: stringMap(wirecore.at(fields, "systemContext")),
-    userContext: stringMap(wirecore.at(fields, "userContext"))
+    userContext: stringMap(wirecore.at(fields, "userContext")),
+    told: toldOf(wirecore.at(fields, "words")),
+    key: wirecore.text(wirecore.at(fields, "head"), "key"),
+    refused: headFirst.refusedIn(wirecore.at(fields, "head")),
+    earlier: wirecore.at(fields, "head") == null
   }
 }
 
-function recordsOf(messages: dialog.Turn[]): Recorded[] {
+function toldValue(told: behaviourContract.Told): json.Value uses files, shell, clock {
+  const digest = told.shared == "" ? null : sharedTexts.kept(told.shared)
+  return jsonvalue.map(digest == null ? { shared: told.shared, session: told.session } : { digest, session: told.session })
+}
+
+function toldOf(value: json.Value): behaviourContract.Told | null uses files, shell, clock {
+  if (value == null) {
+    return null
+  }
+  const digest = wirecore.text(value, "digest")
+  const shared = digest == "" ? wirecore.text(value, "shared") : sharedTexts.textOf(digest)
+  return shared == null ? null : { shared, session: wirecore.text(value, "session") }
+}
+
+function recordsOf(messages: dialog.Turn[]): Recorded[] uses files, shell, clock {
   let out: Recorded[] = []
   for (const message of messages) {
     for (const part of message.parts) {
@@ -157,10 +179,12 @@ function buildBoundPrefixRecordData(rosterOwnerKey: string, messages: dialog.Tur
     return null
   }
   const definitions = toolSchemaCache.getConversationToolSchemas(boundKey)
-  const roster: Mark[] = latch.names.map(name => ({ name, deferred: latch.deferred.includes(name), definition: definitions.get(name) }))
+  const strict = opts.strict
+  const roster: Mark[] = latch.names.map(name => ({ name, deferred: latch.deferred.includes(name), definition: definitions.get(name), strict: strict?.name == name ? strict?.strict : null }))
+  const key = opts.key ?? ""
   if (opts.rosterOnly == true) {
     const context = opts.context
-    return { boundKey, rosterEnabled: latch.enabled, rosterModel: latch.model, rosterWire: latch.wire.form, roster, toolSteps: latch.toolSteps, sections: [], systemContext: context == null ? new Map() : context.systemContext, userContext: context?.userContext }
+    return { boundKey, rosterEnabled: latch.enabled, rosterModel: latch.model, rosterWire: latch.wire.form, roster, toolSteps: latch.toolSteps, sections: [], systemContext: context == null ? new Map() : context.systemContext, userContext: context?.userContext, told: opts.told, key }
   }
   let sections: recordedComposition.Section[] = []
   for (const entry of processState.getSystemPromptSectionCache()) {
@@ -171,64 +195,51 @@ function buildBoundPrefixRecordData(rosterOwnerKey: string, messages: dialog.Tur
     }
     sections.push({ name: entry.name, key: entry.key, value: entry.value })
   }
-  return { boundKey, rosterEnabled: latch.enabled, rosterModel: latch.model, rosterWire: latch.wire.form, roster, toolSteps: latch.toolSteps, sections, systemContext: sentSystemContext() }
+  return { boundKey, rosterEnabled: latch.enabled, rosterModel: latch.model, rosterWire: latch.wire.form, roster, toolSteps: latch.toolSteps, sections, systemContext: sentSystemContext(), told: opts.told, key }
 }
 
-function rosterSignatureOf(boundKey: string, rosterEnabled: bool, rosterModel: string, roster: Mark[], toolSteps: dialog.ToolStep[]): string {
-  let marks: string[] = []
-  for (const mark of roster) {
-    const definition = mark.definition
-    marks.push(definition == null ? json.stringify({ name: mark.name, deferred: mark.deferred }) : json.stringify({ name: mark.name, deferred: mark.deferred, definition }))
+function markValue(mark: Mark): json.Value uses files, shell, clock {
+  let out: Map<string, json.Value> = { name: mark.name, deferred: mark.deferred }
+  const definition = mark.definition
+  const digest = definition == null ? null : sharedTexts.kept(definition)
+  if (digest != null) {
+    out.set("digest", digest)
+    if (mark.name == EvalTool.TOOL.name && definition != null) {
+      const kernels = evalPrompt.kernelRecord(definition)
+      if (kernels != null) out.set("kernels", kernels)
+    }
+  } else if (definition != null) {
+    out.set("definition", definition)
   }
-  return `{"boundKey":${json.stringify(boundKey)},"rosterEnabled":${rosterEnabled},"rosterModel":${json.stringify(rosterModel)},"roster":[${marks.join(",")}],"toolSteps":${json.stringify(toolSteps)}}`
+  const strict = mark.strict
+  if (strict != null) out.set("strict", strict)
+  return jsonvalue.map(out)
 }
 
-cache(2) let signatureDigests: Map<string, string> = new Map()
-
-door function signatureDigestKnown(signature: string): string | null {
-  return signatureDigests.get(signature)
-}
-
-door function keepSignatureDigest(signature: string, digest: string) {
-  signatureDigests.set(signature, digest)
-}
-
-function signatureDigest(signature: string): string {
-  const known = signatureDigestKnown(signature)
-  if (known != null) {
-    return known
-  }
-  const digest = hash.sha1Hex(signature)
-  keepSignatureDigest(signature, digest)
-  return digest
-}
-
-function boundPrefixRecordToEmit(rosterOwnerKey: string, messages: dialog.Turn[], model: string, opts: RecordOptions): contextCapsule.Raw | null uses files, shell {
+function boundPrefixRecordToEmit(rosterOwnerKey: string, messages: dialog.Turn[], model: string, opts: RecordOptions): contextCapsule.Raw | null uses files, shell, clock {
   const data = buildBoundPrefixRecordData(rosterOwnerKey, messages, model, opts)
   if (data == null) {
     return null
   }
-  const signature = rosterSignatureOf(data.boundKey, data.rosterEnabled, data.rosterModel, data.roster, data.toolSteps)
-  const kept = signatureDigest(signature)
-  if (emittedAt(data.boundKey) == kept) {
+  const sent: Emitted = { enabled: data.rosterEnabled, model: data.rosterModel, roster: data.roster, toolSteps: data.toolSteps, told: data.told, key: data.key, refused: refusedHistory.formAt(data.boundKey) }
+  if (emittedAt(data.boundKey) == sent) {
     return null
   }
-  emitted(data.boundKey, kept)
-  let recorded: Recorded | null = null
-  for (const record of recordsOf(messages)) {
-    if (record.boundKey == data.boundKey) {
-      recorded = record
-    }
-  }
-  const recordedSections = recorded?.sections
+  emitted(data.boundKey, sent)
+  const records = recordsOf(messages).filter(record => record.boundKey == data.boundKey)
+  const recorded = records.at(-1)
+  const refused = sent.refused ?? recorded?.refused
+  const toldBefore = records.findLast(record => record.told != null)?.told
+  const recordedSections = records.findLast(record => (record.sections?.length ?? 0) > 0)?.sections ?? recorded?.sections
   const compatible = recorded != null && recordedSections != null && !recordedComposition.staticCompositionChanged(recordedSections)
   const recordedSystem = compatible ? recorded?.systemContext : null
   const sentContext = opts.rosterOnly != true && data.systemContext.size > 0 ? data.systemContext : null
   const contextStands = sentContext == null || recordedSystem == null || json.stringify(contextPairs(recordedSystem)) == json.stringify(contextPairs(sentContext))
-  if (recorded != null && compatible && rosterSignatureOf(recorded.boundKey, recorded.rosterEnabled, recorded.rosterModel, recorded.roster, recorded.toolSteps) == signature && contextStands) {
+  if (recorded != null && compatible && recorded.rosterEnabled == sent.enabled && recorded.rosterModel == sent.model && recorded.roster == sent.roster && recorded.toolSteps == sent.toolSteps && toldBefore == sent.told && recorded.key == sent.key && recorded.refused == refused && contextStands) {
     return null
   }
-  const sections = compatible && recordedSections != null ? recordedSections : data.sections
+  const told = data.told
+  const sections = compatible && (recordedSections?.length ?? 0) > 0 && toldBefore == told ? [] : data.sections
   const systemContext = sentContext ?? recordedSystem ?? data.systemContext
   const recordedUser = recordedSystem != null ? recorded?.userContext : null
   const userContext = recordedUser ?? data.userContext
@@ -237,30 +248,60 @@ function boundPrefixRecordToEmit(rosterOwnerKey: string, messages: dialog.Turn[]
   fields.set("rosterEnabled", data.rosterEnabled)
   fields.set("rosterModel", data.rosterModel)
   fields.set("rosterWire", data.rosterWire)
-  fields.set("roster", wirecore.parse(`[${data.roster.map(mark => mark.definition == null ? json.stringify({ name: mark.name, deferred: mark.deferred }) : json.stringify({ name: mark.name, deferred: mark.deferred, definition: mark.definition })).join(",")}]`))
+  fields.set("roster", jsonvalue.list(data.roster.map(markValue)))
   if (data.toolSteps.length > 0) fields.set("toolSteps", wirecore.parse(json.stringify(data.toolSteps)))
   fields.set("sections", wirecore.parse(json.stringify(sections)))
   fields.set("systemContext", wirecore.parse(json.stringify(systemContext)))
   if (userContext != null) {
     fields.set("userContext", wirecore.parse(json.stringify(userContext)))
   }
+  let head: Map<string, json.Value> = { opening: wirecore.parse(json.stringify(headFirst.headOf(messages, data.boundKey).opening)) }
+  if (data.key != "") head.set("key", data.key)
+  if (refused != null) head.set("refused", wirecore.parse(json.stringify(refused)))
+  fields.set("head", jsonvalue.map(head))
+  if (told != null && toldBefore != told) fields.set("words", toldValue(told))
   return { type: "bound_prefix", text: "", fields }
 }
 
-function recordedRequestContexts(messages: dialog.Turn[], boundKey: string): PartialContexts | null {
-  let record: Recorded | null = null
-  for (const entry of recordsOf(messages)) {
-    if (entry.boundKey == boundKey) {
-      record = entry
-    }
+function marksOf(entry: Recorded): toolEconomy.RosterMark[] {
+  let marks: toolEconomy.RosterMark[] = []
+  for (const mark of entry.roster) {
+    const definition = mark.definition
+    const parsed = definition == null ? null : wirecore.parse(definition)
+    const schema = wirecore.at(parsed, "input_schema")
+    const whole = definition != null && wirecore.text(parsed, "name") == mark.name && schema != null && schema.kind == "map"
+    marks.push(whole ? { name: mark.name, deferred: mark.deferred, definition } : { name: mark.name, deferred: mark.deferred })
   }
-  if (record == null) {
-    return null
+  return marks
+}
+
+type CrewmateHeard = { told: behaviourContract.Told | null, earlier: bool }
+
+function crewmateHeard(seat: string, history: dialog.Turn[], model: string): CrewmateHeard | null uses files, shell, random, clock {
+  const key = toolEconomy.conversationRosterKey(resolveOwner.processOwnerForLane(seat), history, model)
+  const records = recordsOf(history).filter(record => record.boundKey == key)
+  return records.length == 0 ? null : { told: records.findLast(record => record.told != null)?.told, earlier: records[records.length - 1].earlier }
+}
+
+function recallCrewmateRoster(conversation: dialog.Request) uses files, shell, random, clock {
+  const seat = conversation.seat ?? ""
+  if (seat == "") {
+    return
   }
-  const user = record.userContext
-  const system = record.systemContext
-  const out: PartialContexts = { userContext: user != null && user.size > 0 ? user : null, systemContext: system != null && system.size > 0 ? system : null }
-  return out.userContext == null && out.systemContext == null ? null : out
+  const key = toolEconomy.conversationRosterKey(resolveOwner.processOwnerForLane(seat), conversation.history, conversation.model)
+  if (toolEconomy.latchAt(key) != null || toolEconomy.armedRestoreFor(key) != null) {
+    return
+  }
+  const entry = recordsOf(conversation.history).findLast(record => record.boundKey == key)
+  if (entry == null) {
+    return
+  }
+  for (const mark of entry.roster) {
+    const strict = mark.strict
+    if (strict == null) continue
+    strictTools.recalled(mark.name, seat, strict)
+  }
+  toolEconomy.armToolRosterRestore({ key, enabled: entry.rosterEnabled, marks: marksOf(entry), model: entry.rosterModel, wire: entry.rosterWire, toolSteps: entry.toolSteps })
 }
 
 function restoreBoundPrefixFromMessages(messages: dialog.Turn[], opts: RecordOptions): string | null uses files, shell, clock, random, screen {
@@ -283,7 +324,8 @@ function restoreBoundPrefixFromMessages(messages: dialog.Turn[], opts: RecordOpt
     }
   }
   const recordedSections = record?.sections ?? []
-  const changed = recordedComposition.staticCompositionChanged(recordedSections)
+  const told = opts.rosterOnly == true || opts.fold == true ? null : records.findLast(entry => entry.boundKey == boundKey && entry.told != null)?.told
+  const changed = told == null && recordedComposition.staticCompositionChanged(recordedSections)
   if (opts.fold == true && (changed || recordedComposition.carriesRecordedWhole(recordedSections))) {
     return null
   }
@@ -299,19 +341,15 @@ function restoreBoundPrefixFromMessages(messages: dialog.Turn[], opts: RecordOpt
   }
   let marks: toolEconomy.RosterMark[] = []
   for (const entry of records) {
-    marks = []
-    for (const mark of entry.roster) {
-      const definition = mark.definition
-      const parsed = definition == null ? null : wirecore.parse(definition)
-      const schema = wirecore.at(parsed, "input_schema")
-      const whole = definition != null && wirecore.text(parsed, "name") == mark.name && schema != null && schema.kind == "map"
-      marks.push(whole ? { name: mark.name, deferred: mark.deferred, definition } : { name: mark.name, deferred: mark.deferred })
-    }
+    marks = marksOf(entry)
     toolEconomy.armToolRosterRestore({ key: entry.boundKey, enabled: entry.rosterEnabled, marks, model: entry.rosterModel, wire: entry.rosterWire, toolSteps: opts.fold == true ? [] : entry.toolSteps })
   }
-  const systemContext = changed || opts.fold == true ? null : record?.systemContext
+  const systemContext = changed || opts.fold == true ? null : records.findLast(entry => (entry.systemContext?.size ?? 0) > 0)?.systemContext ?? record?.systemContext
   if (systemContext != null) {
     requestContext.rememberSystem(filesCwd.getCwd(""), contextPairs(systemContext))
+  }
+  if (told != null) {
+    recordedComposition.hear({ model: newest.rosterModel, told, sections: recordedSections.filter((section, i) => recordedSections.findLastIndex(each => each.name == section.name) == i), context: systemContext == null ? [] : contextPairs(systemContext) })
   }
   debugLog.logForDebugging(`prefix record: the first exchange restored (${records.length} record(s), ${marks.length} roster tools in the newest, ${sections.length} sections, ${systemContext?.size ?? 0} context keys) for ${boundKey} \u{2014} the roster, sections and system context re-send as first sent`, "debug")
   return boundKey

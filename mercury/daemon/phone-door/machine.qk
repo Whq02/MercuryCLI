@@ -1,14 +1,19 @@
 const OUT_OF_TURN = 1002
 const UNREADABLE = 1003
 const NOT_THIS_PHONE = 1008
+const TOO_LARGE = 1009
 const FAILED = 1011
 const REASON_BYTES = 123
+const HIDDEN_SERVED_MS = 60000
+const WHOLE_LISTS = -1
 
-type Greeted = { device: string, life: string }
+type Reads = { waits: bool, signs: bool, sleeps: bool }
 
-type Socket = { id: int, paired: string | null, helloDevice: string | null, greeted: Greeted | null, directed: bool, ofAnotherWire: bool, outbox: string[], outBytes: int, closeCode: int, closeReason: string, drop: bool }
+type Greeted = { device: string, life: string, reads: Reads }
 
-type Conn = { id: int, device: string, life: string }
+type Socket = { id: int, paired: string | null, helloDevice: string | null, greeting: string | null, greeted: Greeted | null, directed: bool, holds: int, heardAt: clock.Mark, hiddenAt: clock.Mark | null, ofAnotherWire: bool, outbox: string[], outBytes: int, closeCode: int, closeReason: string, drop: bool, rests: int, nudged: bool }
+
+type Conn = { id: int, device: string }
 
 type Drained = { frames: string[], closeCode: int, closeReason: string, drop: bool }
 
@@ -23,14 +28,33 @@ door function opened() {
   offeredVoice = null
 }
 
-door function taken(paired: string | null, helloDevice: string | null): int {
+door function taken(paired: string | null, helloDevice: string | null, greeting: string | null): int uses clock {
   serial += 1
-  sockets.set(serial, { id: serial, paired, helloDevice, greeted: null, directed: false, ofAnotherWire: false, outbox: [], outBytes: 0, closeCode: 0, closeReason: "", drop: false })
+  sockets.set(serial, { id: serial, paired, helloDevice, greeting, greeted: null, directed: false, holds: WHOLE_LISTS, heardAt: clock.mark(), hiddenAt: null, ofAnotherWire: false, outbox: [], outBytes: 0, closeCode: 0, closeReason: "", drop: false, rests: 0, nudged: false })
   return serial
 }
 
 door function socketOf(id: int): Socket | null {
   return sockets.get(id)
+}
+
+function rouse(mut held: Socket) {
+  if (held.rests == 0) {
+    return
+  }
+  jobs.wake(held.rests)
+  held.rests = 0
+}
+
+door function nudge(id: int) {
+  const held = sockets.get(id)
+  if (held == null) {
+    return
+  }
+  let next: Socket = held
+  next.nudged = true
+  rouse(next)
+  sockets.set(id, next)
 }
 
 door function queue(id: int, text: string) {
@@ -41,6 +65,7 @@ door function queue(id: int, text: string) {
   let next: Socket = held
   next.outbox.push(text)
   next.outBytes += text.length
+  rouse(next)
   sockets.set(id, next)
 }
 
@@ -49,7 +74,11 @@ door function closeWith(id: int, code: int, reason: string) {
   if (held == null || held.closeCode != 0) {
     return
   }
-  sockets.set(id, { ...held, closeCode: code, closeReason: reason })
+  let next: Socket = held
+  next.closeCode = code
+  next.closeReason = reason
+  rouse(next)
+  sockets.set(id, next)
 }
 
 door function dropping(id: int) {
@@ -57,15 +86,21 @@ door function dropping(id: int) {
   if (held == null) {
     return
   }
-  sockets.set(id, { ...held, drop: true })
+  let next: Socket = held
+  next.drop = true
+  rouse(next)
+  sockets.set(id, next)
 }
 
-door function drained(id: int): Drained {
+door function drained(id: int, ticket: int): Drained {
   const held = sockets.get(id)
   if (held == null) {
     return { frames: [], closeCode: 0, closeReason: "", drop: true }
   }
-  sockets.set(id, { ...held, outbox: [], outBytes: 0 })
+  if (held.nudged) {
+    jobs.wake(ticket)
+  }
+  sockets.set(id, { ...held, outbox: [], outBytes: 0, rests: ticket, nudged: false })
   return { frames: held.outbox, closeCode: held.closeCode, closeReason: held.closeReason, drop: held.drop }
 }
 
@@ -73,24 +108,80 @@ door function backlog(id: int): int {
   return sockets.get(id)?.outBytes ?? 0
 }
 
-door function greetedCount(): int {
+function looksFor(socket: Socket | null): int uses clock {
+  if (socket == null || socket.greeted == null) {
+    return 0
+  }
+  const hiddenAt = socket.hiddenAt
+  return hiddenAt == null ? doorClock.LONGEST_MS : max(0, HIDDEN_SERVED_MS - (clock.mark() - hiddenAt))
+}
+
+door function seenFor(id: int): int uses clock {
+  return looksFor(sockets.get(id))
+}
+
+door function lookers(): int uses clock {
   let n = 0
   for (const socket of sockets.values()) {
-    if (socket.greeted == null) {
-      continue
-    }
-    n += 1
+    if (looksFor(socket) > 0) n += 1
   }
   return n
 }
 
-door function greet(id: int, device: string, life: string): bool {
+door function readsChanges(id: int): bool {
+  return (sockets.get(id)?.holds ?? WHOLE_LISTS) != WHOLE_LISTS
+}
+
+door function readsWaits(id: int): bool {
+  return sockets.get(id)?.greeted?.reads.waits == true
+}
+
+door function readsSignIns(id: int): bool {
+  return sockets.get(id)?.greeted?.reads.signs == true
+}
+
+door function readersOfSignIns(device: string): int[] {
+  return sockets.values().filter(socket => socket.greeted?.device == device && socket.greeted?.reads.signs == true).map(socket => socket.id)
+}
+
+door function holding(id: int, rev: int) {
+  const held = sockets.get(id)
+  if (held == null) {
+    return
+  }
+  sockets.set(id, { ...held, holds: rev })
+}
+
+door function hears(id: int) uses clock {
+  const held = sockets.get(id)
+  if (held == null) {
+    return
+  }
+  sockets.set(id, { ...held, heardAt: clock.mark() })
+}
+
+type Look = { id: int, heardAt: clock.Mark, hiddenAt: clock.Mark | null }
+
+door function looksOf(device: string, ticket: int): Look[] {
+  jobs.heeds(ticket)
+  return sockets.values().filter(socket => socket.greeted?.device == device).map(socket => ({ id: socket.id, heardAt: socket.heardAt, hiddenAt: socket.hiddenAt }))
+}
+
+door function hides(id: int, hidden: bool) uses clock {
+  const held = sockets.get(id)
+  if (held == null || (held.hiddenAt != null) == hidden) {
+    return
+  }
+  sockets.set(id, { ...held, hiddenAt: hidden ? clock.mark() : null })
+}
+
+door function greet(id: int, device: string, life: string, reads: Reads): bool {
   const held = sockets.get(id)
   if (held == null) {
     return false
   }
   const was = held.greeted
-  sockets.set(id, { ...held, greeted: { device, life } })
+  sockets.set(id, { ...held, greeted: { device, life, reads } })
   return was == null || was.device != device || was.life != life
 }
 
@@ -116,7 +207,11 @@ door function direct(id: int) {
   if (held == null) {
     return
   }
-  sockets.set(id, { ...held, directed: true })
+  let next: Socket = held
+  next.directed = true
+  next.nudged = true
+  rouse(next)
+  sockets.set(id, next)
 }
 
 door function forget(id: int): Socket | null {
@@ -151,52 +246,6 @@ function reasonOf(words: string): string {
     }
   }
   return reason
-}
-
-function forPhone(socket: Socket, out: json.Value): json.Value uses files, shell {
-  const paired = socket.paired
-  if (wirecore.text(out, "kind") != "directory" || paired == null) {
-    return out
-  }
-  const ids = notices.mutedOf(paired)
-  if (ids.length == 0) {
-    return out
-  }
-  const directory = wirecore.at(out, "directory")
-  if (directory == null || directory.kind != "map") {
-    return out
-  }
-  let profiles: json.Value[] = []
-  for (const profile of wirecore.list(directory, "profiles")) {
-    let folders: json.Value[] = []
-    for (const folder of wirecore.list(profile, "folders")) {
-      let chats: json.Value[] = []
-      for (const chat of wirecore.list(folder, "chats")) {
-        if (chat != null && chat.kind == "map" && ids.includes(wirecore.text(chat, "id"))) {
-          let m = chat.map
-          m.set("muted", { kind: "bool", bool: true })
-          chats.push({ kind: "map", map: m })
-        } else {
-          chats.push(chat)
-        }
-      }
-      if (folder == null || folder.kind != "map") {
-        continue
-      }
-      let m = folder.map
-      m.set("chats", { kind: "list", list: chats })
-      folders.push({ kind: "map", map: m })
-    }
-    if (profile == null || profile.kind != "map") {
-      continue
-    }
-    let m = profile.map
-    m.set("folders", { kind: "list", list: folders })
-    profiles.push({ kind: "map", map: m })
-  }
-  let d = directory.map
-  d.set("profiles", { kind: "list", list: profiles })
-  return jsonvalue.map({ kind: jsonvalue.text("directory"), directory: { kind: "map", map: d } })
 }
 
 function inItsOwnName(socket: Socket, out: json.Value): json.Value {
@@ -247,13 +296,46 @@ function tell(id: int, out: json.Value) uses files, shell {
   told(socket, out)
 }
 
-function tellEveryPhone(out: json.Value) uses files, shell {
+function mutedFor(socket: Socket): string[] uses files, shell {
+  const paired = socket.paired
+  return paired == null ? [] : notices.mutedOf(paired)
+}
+
+function wholeFor(socket: Socket) uses files, shell {
+  if (socket.holds != WHOLE_LISTS) {
+    nudge(socket.id)
+    return
+  }
+  told(socket, jsonvalue.map({ kind: jsonvalue.text("directory"), directory: directory.whole(mutedFor(socket)) }))
+}
+
+function tellWhole() uses files, shell {
   for (const socket of all()) {
     if (socket.greeted == null || !socket.directed) {
       continue
     }
-    told(socket, forPhone(socket, out))
+    wholeFor(socket)
   }
+}
+
+function tellAsleep(over: bool) uses files, shell {
+  const word = over ? jsonvalue.map({ kind: jsonvalue.text("asleep"), over: { kind: "bool", bool: true } }) : jsonvalue.map({ kind: jsonvalue.text("asleep") })
+  for (const socket of all()) {
+    if (socket.greeted?.reads.sleeps == true) told(socket, word)
+  }
+}
+
+function tellChanges(id: int) uses files, shell {
+  const socket = socketOf(id)
+  if (socket == null || socket.greeted == null || !socket.directed || socket.holds == WHOLE_LISTS || socket.holds == directory.revsNow().rev) {
+    return
+  }
+  const news = directory.newsFor(socket.paired ?? "", mutedFor(socket), socket.holds)
+  if (news == null) {
+    return
+  }
+  holding(id, news.rev)
+  told(socket, jsonvalue.map({ kind: jsonvalue.text("changes"), rev: jsonvalue.number(news.rev), was: jsonvalue.number(news.was), change: news.change }))
 }
 
 function directed(id: int) uses files, shell {
@@ -262,7 +344,7 @@ function directed(id: int) uses files, shell {
     return
   }
   direct(id)
-  told(socket, forPhone(socket, directory.frame()))
+  wholeFor(socket)
 }
 
 function firstDirectory() uses files, shell {
@@ -277,16 +359,15 @@ function firstDirectory() uses files, shell {
   }
 }
 
-function leave(id: int) uses files, shell, clock, random, network {
-  phoneVoice.left(id)
+function leave(id: int) uses clock {
   if (ungreet(id) == null) {
     return
   }
   chatWatch.unwatchSocket(id)
-  directory.attended(greetedCount())
+  directory.attended(lookers())
 }
 
-function drop(id: int) uses files, shell, clock, random, network {
+function drop(id: int) uses clock {
   dropping(id)
   leave(id)
 }
@@ -315,7 +396,17 @@ function features(paired: string | null): json.Value {
   let m: Map<string, json.Value> = new Map()
   m.set("archive", { kind: "bool", bool: true })
   m.set("mute", { kind: "bool", bool: paired != null })
+  m.set("work", { kind: "bool", bool: true })
+  m.set("title", { kind: "bool", bool: true })
+  m.set("now", { kind: "bool", bool: true })
   m.set("images", { kind: "map", map: { count: { kind: "int", int: phoneImages.PHONE_IMAGES.count }, bytes: { kind: "int", int: phoneImages.PHONE_IMAGES.bytes }, side: { kind: "int", int: phoneImages.PHONE_IMAGES.side }, types: { kind: "list", list: phoneImages.PHONE_IMAGES.types.map(type => jsonvalue.text(type)) } } })
+  m.set("screen", { kind: "bool", bool: true })
+  m.set("hides", { kind: "bool", bool: true })
+  m.set("shows", { kind: "bool", bool: true })
+  m.set("parts", { kind: "bool", bool: true })
+  m.set("peeks", { kind: "bool", bool: true })
+  m.set("mates", { kind: "bool", bool: true })
+  m.set("signs", { kind: "bool", bool: true })
   const voice = currentVoice()
   if (voice != null) {
     m.set("voice", voice)
@@ -329,13 +420,38 @@ function welcome(id: int, plain: bool) uses files, shell {
   m.set("kind", jsonvalue.text("welcome"))
   m.set("wire", { kind: "int", int: wireFrames.WIRE })
   m.set("epoch", jsonvalue.text(door.epoch()))
+  const app = requests.builtFile(null, "/", false)
+  if (app != null) {
+    m.set("app", jsonvalue.text(app.tag))
+  }
   if (!plain && socket != null) {
     m.set("features", features(socket.paired))
   }
   tell(id, jsonvalue.map(m))
 }
 
-function greeted(id: int, device: string, life: string) uses files, shell, clock, random, network {
+function heldBy(hello: json.Value): int {
+  if (hello == null || hello.kind != "map" || !hello.map.has("holds")) {
+    return WHOLE_LISTS
+  }
+  const holds = wirecore.at(hello, "holds")
+  return wirecore.text(holds, "epoch") == door.epoch() ? max(0, wirecore.number(holds, "rev")) : 0
+}
+
+function shownBy(hello: json.Value): json.Value {
+  const shows = wirecore.at(hello, "shows")
+  return wirecore.number(shows, "after") == 0 || wirecore.text(shows, "epoch") == door.epoch() ? shows : null
+}
+
+function letGo(id: int, life: string) uses clock {
+  for (const earlier of all()) {
+    if (earlier.id != id && earlier.greeted?.life == life) {
+      drop(earlier.id)
+    }
+  }
+}
+
+function greeted(id: int, device: string, life: string, holds: int, reads: Reads, said: bool) uses files, shell, clock {
   const socket = socketOf(id)
   if (socket == null) {
     return
@@ -346,17 +462,16 @@ function greeted(id: int, device: string, life: string) uses files, shell, clock
     return
   }
   const named = socket.paired ?? device
-  for (const earlier of all()) {
-    if (earlier.id != id && earlier.greeted?.life == life) {
-      drop(earlier.id)
-    }
-  }
+  if (said) letGo(id, life)
   const was = socket.greeted
   if (was == null || was.device != named || was.life != life) {
     leave(id)
-    greet(id, named, life)
-    directory.attended(greetedCount())
+    greet(id, named, life, reads)
+    asleepNotice.phoneCame()
   }
+  holding(id, holds)
+  hides(id, false)
+  directory.attended(lookers())
   welcome(id, false)
   if (directoryIsOut()) {
     directed(id)
@@ -367,7 +482,7 @@ function greeted(id: int, device: string, life: string) uses files, shell, clock
 function connOf(id: int): Conn | null {
   const socket = socketOf(id)
   const greetedAs = socket?.greeted ?? null
-  return socket == null || greetedAs == null ? null : { id, device: greetedAs.device, life: greetedAs.life }
+  return socket == null || greetedAs == null ? null : { id, device: greetedAs.device }
 }
 
 function receipt(id: int, op: string, receipt: json.Value) uses files, shell {
@@ -385,12 +500,19 @@ function heard(id: int, data: string) uses files, shell, screen, network, clock,
     closeWith(id, UNREADABLE, reasonOf(fault == null ? "frame: unreadable" : wireShape.faultText(fault)))
     return
   }
+  hears(id)
   const got = read.value
   const kind = wirecore.text(got, "kind")
   if (kind == "hello") {
     const wire = wirecore.at(got, "wire")
-    if (wire != null && wire.kind == "int" && wire.int == wireFrames.WIRE) {
-      greeted(id, wirecore.text(got, "device"), wirecore.text(got, "life"))
+    const inAddress = data == socket.greeting
+    if (inAddress && socket.greeted != null) {
+      letGo(id, wirecore.text(got, "life"))
+    } else if (wire != null && wire.kind == "int" && wire.int == wireFrames.WIRE) {
+      greeted(id, wirecore.text(got, "device"), wirecore.text(got, "life"), heldBy(got), { waits: wirecore.isTrue(got, "waits"), signs: wirecore.isTrue(got, "signs"), sleeps: wirecore.isTrue(got, "sleeps") }, !inAddress)
+      const conn = connOf(id)
+      const shows = shownBy(got)
+      if (conn != null && shows != null) serve(conn, "watch", shows)
     } else {
       leave(id)
       anotherWire(id)
@@ -399,7 +521,9 @@ function heard(id: int, data: string) uses files, shell, screen, network, clock,
     return
   }
   if (kind == "ping") {
+    hides(id, false)
     tell(id, jsonvalue.map({ kind: jsonvalue.text("pong"), n: wirecore.at(got, "n"), at: jsonvalue.text(dates.format(clock.now()) ?? "") }))
+    chatWatch.resume(id)
     return
   }
   const conn = connOf(id)
@@ -407,11 +531,47 @@ function heard(id: int, data: string) uses files, shell, screen, network, clock,
     closeWith(id, OUT_OF_TURN, "hello comes first")
     return
   }
+  if (kind == "hidden") {
+    hides(id, true)
+    return
+  }
+  if (kind == "part") {
+    joined(conn, got)
+    return
+  }
+  if (kind == "cancel") parts.dropped(conn.device, wirecore.text(got, "op"))
+  if (kind == "withdraw") parts.dropped(conn.device, wirecore.text(got, "id"))
+  serve(conn, kind, got)
+}
+
+function joined(conn: Conn, part: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const id = wirecore.text(part, "id")
+  const of = wirecore.number(part, "of")
+  if (of > door.FRAME_CAP_BYTES) {
+    closeWith(conn.id, TOO_LARGE, "Max payload size exceeded")
+    return
+  }
+  const from = wirecore.number(part, "at")
+  const text = wirecore.text(part, "text")
+  if (!parts.sound(from, of, text)) {
+    closeWith(conn.id, UNREADABLE, "the part is too small or goes past the end of its message")
+    return
+  }
+  const taken = parts.taken(conn.device, id, from, of, text)
+  tell(conn.id, jsonvalue.map({ kind: jsonvalue.text("parts"), id: jsonvalue.text(id), has: { kind: "int", int: taken.has } }))
+  const whole = taken.whole
+  if (whole == null) {
+    return
+  }
+  heard(conn.id, whole)
+}
+
+function serve(conn: Conn, kind: string, got: json.Value) uses files, shell, screen, network, clock, random, secrets {
   try {
     chatPart.heard(conn, kind, got)
   } catch (e: Fault) {
     debugLog.logForDebugging(`[phone-door] the handler of ${kind} failed: ${e.what} at ${e.at}`, "error")
-    closeWith(id, FAILED, reasonOf(`the door failed on ${kind}`))
+    closeWith(conn.id, FAILED, reasonOf(`the door failed on ${kind}`))
   }
 }
 
@@ -419,12 +579,14 @@ function unheard(conn: Conn, kind: string, got: json.Value) uses files, shell, c
   if (kind == "watch" || kind == "earlier") {
     tell(conn.id, jsonvalue.map({ kind: jsonvalue.text("gone"), chat: wirecore.at(got, "chat") }))
   } else if (phoneVoice.heard(conn, kind, got)) {
-  } else if (kind != "unwatch") {
+  } else if (kind != "unwatch" && kind != "peek") {
     receipt(conn.id, wirecore.text(got, "op"), jsonvalue.map({ to: jsonvalue.text("refused"), why: jsonvalue.text(kind == "start" ? "no_such_folder" : "no_such_chat") }))
   }
 }
 
-function cut(device: string) uses files, shell, clock, random, network {
+function cut(device: string) uses files, shell, clock {
+  screenWatch.end("over", device)
+  parts.forget(device)
   for (const socket of all()) {
     if (socket.paired == device || socket.greeted?.device == device) {
       drop(socket.id)
@@ -432,13 +594,13 @@ function cut(device: string) uses files, shell, clock, random, network {
   }
 }
 
-function closeAll() uses files, shell, clock, random, network {
+function closeAll() uses clock {
   for (const socket of all()) {
     drop(socket.id)
   }
 }
 
-function ended(id: int) uses files, shell, clock, random, network {
+function ended(id: int) uses clock {
   leave(id)
   forget(id)
 }

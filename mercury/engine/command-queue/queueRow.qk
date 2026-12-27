@@ -1,0 +1,239 @@
+type Ride = "turn" | "wakes" | "rides" | "quiet"
+
+type News = "gone" | "left" | "files"
+
+type Priority = "now" | "next" | "later"
+
+type Value = operatorInput.Input | systemNotice.Notice
+
+type Thing = {
+  value: Value,
+  ride: Ride,
+  priority: Priority,
+  id?: string,
+  seat?: string,
+  sentAt?: int,
+  origin?: string,
+  sender?: string,
+  sentBy?: string,
+  news?: News,
+  about?: string,
+  beside?: bool,
+  bare?: bool,
+  hidden?: bool,
+  hook?: dialog.HookRow,
+  schema?: json.Value,
+  localCommand?: bool,
+  foldsFrom?: string,
+  pastedContents?: Map<int, configSchema.PastedContent>,
+  blocks?: messageQueueTypes.QueueBlock[],
+}
+
+type How = {
+  ride: Ride,
+  priority: Priority,
+  source?: systemNotice.Source,
+  seat?: string,
+  sender?: string,
+  sentBy?: string,
+  about?: string,
+  beside?: bool,
+  bare?: bool,
+  foldsFrom?: string,
+  hook?: dialog.HookRow,
+  boardEventIds?: string[],
+  scheduled?: noticeRows.SaturnOrigin,
+  ends?: string[],
+}
+
+sealed type Kept = { id: string, at: int, thing: Thing }
+
+type Mode = "prompt" | "bash" | "task-notification"
+
+const CREW_ENDS = ["completed", "failed", "killed", "paused", "stopped"]
+
+function modeOf(value: Value): Mode {
+  return value.kind == "notice" ? "task-notification" : value.mode
+}
+
+function howOf(thing: Thing): How {
+  const value = thing.value
+  const how: How = { ride: thing.ride, priority: thing.priority, seat: thing.seat, sender: thing.sender, sentBy: thing.sentBy, about: thing.about, beside: thing.beside, bare: thing.bare, foldsFrom: thing.foldsFrom, hook: thing.hook }
+  return value.kind == "notice" ? { ...how, source: value.source, boardEventIds: value.boardEventIds, scheduled: value.scheduled, ends: value.ends } : how
+}
+
+function row(kept: Kept, operation: messageQueueTypes.QueueOperation, now: int, reason?: "lost"): string {
+  const thing = kept.thing
+  const words = operation == "enqueue" || operation == "pop" && reason == null
+  let entry: messageQueueTypes.QueueOperationMessage = { operation, timestamp: dates.iso(now), sessionId: processState.sessionIdSoFar(), commandUuid: kept.id, mode: modeOf(thing.value), sentAt: dates.iso(kept.at), origin: thing.origin, reason }
+  if (thing.hidden == true || thing.seat != null) {
+    entry.isMeta = true
+  }
+  if (words) {
+    const blocks = thing.blocks
+    if (blocks == null) entry.content = thing.value.text else entry.blocks = blocks
+  }
+  if (operation == "enqueue") {
+    entry.news = thing.news
+    entry.waits = howOf(thing)
+  }
+  return transcriptsWriter.queueNote(entry)
+}
+
+function keep(thing: Thing, now: int, inLine: (kept: Kept) => void): Kept uses files, shell, screen, clock, random {
+  const kept: Kept = { id: thing.id ?? uuid.randomUUID(), at: thing.sentAt ?? now, thing }
+  const record = runnerPorts.state().record
+  const writing = record == "" ? 0 : transcriptsWriter.begin(record, row(kept, "enqueue", now))
+  inLine(kept)
+  transcriptsWriter.stands(writing)
+  return kept
+}
+
+function unwritten(thing: Thing, id: string, now: int): Kept from commandQueue {
+  return { id, at: thing.sentAt ?? now, thing }
+}
+
+function over(things: Kept[], operation: "pop" | "remove", now: int, reason?: "lost") uses files, shell, screen, clock, random {
+  written(things.map(kept => row(kept, operation, now, reason)))
+}
+
+function written(rows: string[]) uses files, shell, screen, clock, random {
+  const record = runnerPorts.state().record
+  if (rows.length > 0 && record != "") {
+    transcriptsWriter.keep(record, rows.join("\n"))
+  }
+}
+
+function rowsOf(record: string): leanRow.Queued[] uses files, clock {
+  return resumeSnapshot.queue(record) catch { return [] }
+}
+
+function idsOf(rows: leanRow.Queued[]): string[] {
+  let seen: Set<string> = new Set()
+  for (const each of rows) {
+    if (each.id != "") {
+      seen.add(each.id)
+    }
+  }
+  return [...seen]
+}
+
+function takenIds(rows: leanRow.Queued[]): string[] {
+  return idsOf(rows.filter(each => each.operation == "remove" || each.operation == "pop" || each.operation == "dequeue"))
+}
+
+type Accepted = { kind: "started" } | { kind: "carried", index: int }
+
+function open(rows: leanRow.Queued[]): leanRow.Queued[] {
+  let pending: Map<int, leanRow.Queued> = new Map()
+  let ids: Map<string, Accepted> = new Map()
+  let head = 0
+  for (let i = 0; i < rows.length; i += 1) {
+    const each = rows[i]
+    if (each.operation == "enqueue") {
+      if (each.id != "" && ids.has(each.id)) continue
+      if (each.id != "") ids.set(each.id, { kind: "carried", index: i })
+      pending.set(i, each)
+    } else if (each.operation == "popAll") {
+      pending = new Map()
+      ids = new Map()
+      head = i + 1
+    } else if (each.operation == "remove" || each.operation == "pop" || each.operation == "dequeue") {
+      if (each.id != "") {
+        const line = ids.get(each.id)
+        if (line != null && line.kind == "carried") pending.delete(line.index)
+        if (each.mode == "prompt" || each.mode == "bash") {
+          ids.set(each.id, { kind: "started" })
+        } else {
+          ids.delete(each.id)
+        }
+      } else {
+        while (head < i && !pending.has(head)) head += 1
+        const was = pending.get(head)
+        if (was == null) continue
+        if (was.id != "") ids.delete(was.id)
+        pending.delete(head)
+      }
+    }
+  }
+  let ordered: leanRow.Queued[] = []
+  for (let i = head; i < rows.length; i += 1) {
+    const line = pending.get(i)
+    if (line == null) {
+      continue
+    }
+    ordered.push(line)
+  }
+  return ordered
+}
+
+function fieldsOf(row: leanRow.Queued): json.Value uses files {
+  const line = recordLines.range(row.path, row.at, row.end - 1) catch { return null }
+  return leanRow.queueFields(wirecore.parse(line))
+}
+
+function lineIn(fields: json.Value, mode: operatorInput.Mode): Thing | null {
+  const blocks = wirecore.at(fields, "blocks")
+  const parts = inputDoor.contentParts(blocks ?? jsonvalue.text(wirecore.text(fields, "content")))
+  const input = operatorInput.row(inputDoor.contentText(parts), mode)
+  const pictures = inputDoor.pastedImages(parts)
+  if (input.text.trim() == "" && pictures.size == 0) {
+    return null
+  }
+  return { value: input, ride: "wakes", priority: "next", localCommand: mode == "bash" || input.text.trim().startsWith("/"), pastedContents: pictures, blocks: blocks == null ? null : inputDoor.queueBlocks(parts, true) }
+}
+
+function olderNotice(fields: json.Value, origin: string): Thing {
+  const said = wirecore.text(fields, "content")
+  const news = wirecore.text(fields, "news")
+  const value = said.startsWith(messageTags.MONITOR_BLOCK_OPENING) ? systemNotice.monitor(said) : said.startsWith("<task-notification>") ? systemNotice.task(said) : origin == "outside-report" ? systemNotice.report(said) : systemNotice.reminder(said)
+  return { value, ride: news != "" || origin == "outside-report" ? "rides" : "wakes", priority: "next", news: news is News ? news : null }
+}
+
+function thingIn(fields: json.Value, mode: string, origin: string): Thing | null {
+  const how = json.parse<How>(json.stringify(wirecore.at(fields, "waits"))) catch {
+    return mode == "prompt" || mode == "bash" ? lineIn(fields, mode) : olderNotice(fields, origin)
+  }
+  const said = mode == "prompt" || mode == "bash" ? lineIn(fields, mode) : { ...olderNotice(fields, origin), value: systemNotice.again(how.source ?? "reminder", wirecore.text(fields, "content"), how.boardEventIds, how.scheduled, how.ends) }
+  return said == null ? null : { ...said, ride: how.ride, priority: how.priority, seat: how.seat, sender: how.sender, sentBy: how.sentBy, about: how.about, beside: how.beside, bare: how.bare, foldsFrom: how.foldsFrom, hook: how.hook }
+}
+
+type CrewEnd = { agentId: string, status: string }
+
+function crewEnd(said: string): CrewEnd | null {
+  const agentId = text.extractTag(said, "task-id") ?? ""
+  const status = text.extractTag(said, "status") ?? ""
+  return agentId == "" || !CREW_ENDS.includes(status) ? null : { agentId, status }
+}
+
+type Said = { text: string, at: int | null, waits: bool }
+
+function said(row: leanRow.Queued): Said uses files {
+  const fields = fieldsOf(row)
+  return { text: wirecore.text(fields, "content"), at: stampOf(fields), waits: wirecore.at(fields, "waits") != null }
+}
+
+function stampOf(fields: json.Value): int | null {
+  const stamp = wirecore.text(fields, "sentAt")
+  return instants.read(stamp == "" ? wirecore.text(fields, "timestamp") : stamp)
+}
+
+function waiting(rows: leanRow.Queued[], begun: int): Kept[] uses files, random {
+  let kept: Kept[] = []
+  for (const each of open(rows)) {
+    const fields = fieldsOf(each)
+    const his = each.mode == "prompt" || each.mode == "bash"
+    if (fields == null || wirecore.at(fields, "waits") == null && (his ? jsonvalue.isTrue(wirecore.at(fields, "isMeta")) : each.at <= begun && wirecore.text(fields, "news") == "" && crewEnd(wirecore.text(fields, "content")) == null)) {
+      continue
+    }
+    const from = wirecore.at(fields, "origin")
+    const origin = from != null && from.kind == "string" ? from.string : wirecore.text(from, "kind")
+    const thing = thingIn(fields, each.mode, origin)
+    if (thing == null) {
+      continue
+    }
+    const at = stampOf(fields) ?? 0
+    kept.push({ id: each.id == "" ? uuid.randomUUID() : each.id, at, thing: { ...thing, sentAt: at, origin: origin == "" ? null : origin, hidden: thing.seat == null && jsonvalue.isTrue(wirecore.at(fields, "isMeta")) ? true : null } })
+  }
+  return kept
+}

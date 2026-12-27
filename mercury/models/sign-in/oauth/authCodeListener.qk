@@ -3,7 +3,7 @@ const MANUAL_CODE_ERROR = anthropicLoginModel.MANUAL_CODE_ERROR
 
 type Listener = { fd: int, port: int }
 
-type Caught = { fd: int, code: string, state: string, manual: bool }
+type Caught = { fd: int, code: string, state: string, manual: bool, clientId?: string }
 
 function start(): Listener uses network, random {
   let fd = -1
@@ -28,7 +28,7 @@ function listen(port: int): Listener uses network {
 }
 
 function openBrowser(url: string): bool uses files, shell {
-  return hostBrowser.openBrowser(url)
+  return !SignInFlow.browserAway() && hostBrowser.openBrowser(url)
 }
 
 function waitForAuthorization(mut slot: signInResultSlot.Slot, listener: int, state: string, limitMs: int, provider: string, pasting: bool): Caught | null uses screen, network, clock, files, shell, random {
@@ -88,7 +88,7 @@ function waitForAuthorization(mut slot: signInResultSlot.Slot, listener: int, st
       SignInFlow.say(`${provider} refused the sign-in: ${visible(answer.word)}. Sign-in unchanged.`)
       return null
     }
-    return { fd, code: answer.code, state, manual: false }
+    return { fd, code: answer.code, state, manual: false, clientId: requestUrl.value(answer.query, "client_id") }
   }
 }
 
@@ -100,7 +100,7 @@ function parseManualAuthCode(raw: string): Caught | null {
     if (code == null || !plain(code)) {
       return null
     }
-    return { fd: -1, code: code, state: fields.get("state") ?? "", manual: true }
+    return { fd: -1, code: code, state: fields.get("state") ?? "", manual: true, clientId: fields.get("client_id") }
   }
   const halves = raw.trim().split("#")
   if (halves.length != 2 || !plain(halves[0]) || halves[1] == "") {
@@ -113,11 +113,11 @@ function asked(fd: int): string uses network {
   let got = ""
   try {
     while (got.indexOf("\r\n") < 0 && got.length < 16384) {
-      const part = network.receive(fd, 4096, 10000)
-      if (part.length == 0) {
+      const part = network.receiveText(fd, 4096, 10000)
+      if (part == "") {
         break
       }
-      got = got + String.fromCharCode(...part)
+      got += part
     }
   } catch (e: network.TimedOut | network.Closed) {
     return ""
@@ -142,8 +142,8 @@ function decoded(text: string): string {
   let i = 0
   while (i < text.length) {
     const c = text.charCodeAt(i)
-    const high = i + 2 < text.length ? hex(text.charCodeAt(i + 1)) : -1
-    const low = i + 2 < text.length ? hex(text.charCodeAt(i + 2)) : -1
+    const high = i + 2 < text.length ? percent.hexValue(text.charCodeAt(i + 1)) : -1
+    const low = i + 2 < text.length ? percent.hexValue(text.charCodeAt(i + 2)) : -1
     if (c == 37 && high >= 0 && low >= 0) {
       codes.push(high * 16 + low)
       i += 3
@@ -153,10 +153,6 @@ function decoded(text: string): string {
     }
   }
   return String.fromCharCode(...codes)
-}
-
-function hex(c: int): int {
-  return c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1
 }
 
 function plain(code: string): bool {
@@ -185,7 +181,7 @@ function answer(fd: int, status: int, text: string) uses network {
   }
   const head = status == 200 ? "200 OK" : status == 404 ? "404 Not Found" : "400 Bad Request"
   try {
-    network.send(fd, `HTTP/1.1 ${head}\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${text.length}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n${text}`.bytes(), 10000)
+    network.sendText(fd, `HTTP/1.1 ${head}\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${text.length}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n${text}`, 10000)
   } catch (e: network.TimedOut | network.Closed) {
   }
   network.close(fd)
@@ -195,17 +191,15 @@ function answerPage(fd: int, page: signInPage.SignInPageResponse) uses network {
   if (fd < 0) {
     return
   }
-  const body = page.body.bytes()
   const head = page.status == 200 ? "200 OK" : page.status == 400 ? "400 Bad Request" : page.status == 404 ? "404 Not Found" : page.status == 409 ? "409 Conflict" : page.status == 502 ? "502 Bad Gateway" : `${page.status} Status`
   let lines = [`HTTP/1.1 ${head}`]
   for (const name of page.headers.keys()) {
     lines.push(`${name}: ${page.headers.get(name) ?? ""}`)
   }
-  lines.push(`content-length: ${body.length}`)
+  lines.push(`content-length: ${page.body.length}`)
   lines.push("connection: close")
   try {
-    network.send(fd, `${lines.join("\r\n")}\r\n\r\n`.bytes(), 10000)
-    network.send(fd, body, 10000)
+    network.sendText(fd, `${lines.join("\r\n")}\r\n\r\n${page.body}`, 10000)
   } catch (e: network.TimedOut | network.Closed) {
   }
   network.close(fd)

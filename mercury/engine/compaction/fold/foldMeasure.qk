@@ -63,11 +63,6 @@ function createFoldMeter(history: dialog.Turn[], carry: dialog.Turn[], fixed: in
   return { context: fill.tokens, fixed, carry: carried, before, reading, density }
 }
 
-function contextAfterFold(context: int, before: int, after: int): int {
-  const saved = before - after
-  return saved < context ? context - saved : context * after / max(1, before)
-}
-
 function afterFold(m: FoldMeter, landed: int): int {
-  return contextAfterFold(m.reading, m.before, landed)
+  return m.reading * landed / max(1, m.before)
 }

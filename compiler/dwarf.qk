@@ -29,12 +29,24 @@ function index(mut t: schema.Tree) {
 }
 
 function mark(t: schema.Tree, mut p: schema.Piece, site: int) {
+  const line = lined(t, site)
+  if (line > 0) {
+    ilist.op(p, opcode.LINE, line, t.files[syntax.unit(t, site)].path)
+  }
+}
+
+function spelled(t: schema.Tree, site: int): string {
+  const line = lined(t, site)
+  return line > 0 ? `${t.files[syntax.unit(t, site)].path}:${line}` : t.files[syntax.unit(t, site)].path
+}
+
+function lined(t: schema.Tree, site: int): int {
   if (site < 0) {
-    return
+    return 0
   }
   const file = syntax.unit(t, site)
   if (file >= t.lines.length || t.lines[file].length == 0) {
-    return
+    return 0
   }
   const starts = t.lines[file]
   const at = (site >> 3) - t.starts[file]
@@ -48,7 +60,7 @@ function mark(t: schema.Tree, mut p: schema.Piece, site: int) {
       hi = mid
     }
   }
-  ilist.op(p, opcode.LINE, lo + 1, t.files[file].path)
+  return lo + 1
 }
 
 function row(mut a: schema.Code, p: schema.Piece, word: int) {

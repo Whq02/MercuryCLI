@@ -1,6 +1,6 @@
 type AttachedInstruction = { path: string, convention: string | null, globs: string[] | null }
 
-growing with attachedInstructions let attached: Map<string, AttachedInstruction> = new Map()
+cache(1024) let attached: Map<string, AttachedInstruction> = new Map()
 
 door function attachedInstructions(): AttachedInstruction[] {
   return attached.values()
@@ -14,6 +14,34 @@ door function attach(entry: AttachedInstruction) {
   attached.set(entry.path, entry)
 }
 
+function noted(entry: instructionContracts.InstructionSourceEntry) {
+  if (entry.offered == null) {
+    attach({ path: entry.path, convention: entry.convention, globs: entry.globs })
+  }
+}
+
+function entryIn(row: Map<string, json.Value>): instructionContracts.InstructionSourceEntry | null {
+  const fields = row.get("attachment")
+  if (wirecore.text(fields, "type") != "nested_memory") {
+    return null
+  }
+  const entry: instructionContracts.InstructionSourceEntry = json.parse(json.stringify(wirecore.at(fields, "content"))) catch { return null }
+  return entry
+}
+
+function notedRows(rows: Map<string, json.Value>[]) {
+  notedEntries(rows.flatMap(row => {
+    const entry = entryIn(row)
+    return entry == null ? [] : [entry]
+  }))
+}
+
+function notedEntries(entries: instructionContracts.InstructionSourceEntry[]) {
+  for (const entry of entries) {
+    noted(entry)
+  }
+}
+
 function offeredRulesText(pointers: string[]): string {
   return `${prompts.OFFERED_RULES_HEAD}\n${pointers.join("\n")}`
 }
@@ -24,6 +52,5 @@ function attachedInstructionText(entry: instructionContracts.InstructionSourceEn
   }
   const globs = entry.globs
   const scoped = globs != null && compositionOrder.sharedRuleFormatOf(entry.convention) != null
-  attach({ path: entry.path, convention: entry.convention, globs })
   return prompts.attachedInstruction(entry.path, scoped && globs != null ? globs.join(", ") : null, entry.content)
 }

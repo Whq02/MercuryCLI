@@ -1,0 +1,250 @@
+const TYPES: Map<string, string[]> = {
+  c: ["*.[chH]", "*.[chH].in", "*.cats"], cpp: ["*.[ChH]", "*.[ChH].in", "*.[ch]pp*", "*.[ch]xx*", "*.cc", "*.cc.in", "*.hh", "*.hh.in", "*.inl"], cs: ["*.cs"], csharp: ["*.cs"], css: ["*.css", "*.scss"], csv: ["*.csv"], dart: ["*.dart"], docker: ["*Dockerfile*"],
+  elixir: ["*.eex", "*.ex", "*.exs", "*.heex", "*.leex", "*.livemd"], go: ["*.go"], graphql: ["*.graphql", "*.graphqls"], haskell: ["*.c2hs", "*.cpphs", "*.hs", "*.hsc", "*.lhs"], html: ["*.ejs", "*.htm", "*.html"], java: ["*.java", "*.jsp", "*.jspx", "*.properties"],
+  js: ["*.cjs", "*.js", "*.jsx", "*.mjs", "*.vue"], json: ["*.json", "*.sarif", "composer.lock"], kotlin: ["*.kt", "*.kts"], less: ["*.less"], lua: ["*.lua"], markdown: ["*.markdown", "*.md", "*.md*", "*.mk*"], md: ["*.markdown", "*.md", "*.md*", "*.mk*"], nix: ["*.nix"], php: ["*.php*", "*.pht", "*.phtml"], protobuf: ["*.proto"],
+  py: ["*.py", "*.pyi"], ruby: ["*.gemspec", "*.rake", "*.rb", "*.rbw", ".irbrc", "Gemfile", "Rakefile", "config.ru"], rust: ["*.rs"], sass: ["*.sass", "*.scss"], scala: ["*.sbt", "*.scala"], sql: ["*.psql", "*.sql"], svelte: ["*.svelte", "*.svelte.ts"], swift: ["*.swift"],
+  toml: ["*.toml", "Cargo.lock"], ts: ["*.cts", "*.mts", "*.ts", "*.tsx"], txt: ["*.txt"], vue: ["*.vue"], xml: ["*.dtd", "*.rng", "*.sch", "*.xhtml", "*.xjb", "*.xml", "*.xml.dist", "*.xsd", "*.xsl", "*.xslt"], yaml: ["*.yaml", "*.yml"], zig: ["*.zig"],
+}
+const ANY = "**"
+const MOST_SPELLED = 5000
+const WILD = regex.compile("[*?[]", "")
+const SEGMENT_LITERAL = regex.compile("[.+^\${}()|\\\\\\]]", "g")
+const NUMBER_RANGE = regex.compile("^(-?\\d+)\\.\\.(-?\\d+)\$", "")
+const MATCHES_NOTHING = regex.compile("^(?!)\$", "")
+const AT_ANY_DEPTH = regex.compile("^(?:\\*\\*\\/)+(?=[^/]+\$)", "")
+
+type Pick = { globs: string[], takes: bool, folded: bool, braced: bool }
+
+type SearchNames = { picks: Pick[], types: Pick[], unmatched: bool, hidden: bool, picksFolders: bool, picksPaths: bool, without: string[] }
+
+const EVERY_NAME: SearchNames = { picks: [], types: [], unmatched: true, hidden: true, picksFolders: false, picksPaths: false, without: [] }
+
+function segmentPattern(segment: string): regex.Regex {
+  let source = ""
+  let i = 0
+  while (i < segment.length) {
+    const char = segment[i]
+    if (char == "*") {
+      source += ".*"
+    } else if (char == "?") {
+      source += "."
+    } else if (char == "[") {
+      const close = segment.indexOf("]", i + 2)
+      if (close == -1) {
+        source += "\\["
+      } else {
+        let inner = segment.slice(i + 1, close)
+        if (inner.startsWith("!")) {
+          inner = "^" + inner.slice(1)
+        }
+        source += `[${inner.split("\\").join("\\\\")}]`
+        i = close
+      }
+    } else {
+      source += regex.replace(SEGMENT_LITERAL, char, "\\\$&")
+    }
+    i += 1
+  }
+  const made = regex.built(`^${source}\$`, "")
+  return made.kind == "made" ? made.regex : MATCHES_NOTHING
+}
+
+function braceAlternatives(inner: string): string[] | null {
+  let parts: string[] = []
+  let depth = 0
+  let start = 0
+  let i = 0
+  while (i < inner.length) {
+    const char = inner[i]
+    if (char == "\\") {
+      i += 1
+    } else if (char == "{") {
+      depth += 1
+    } else if (char == "}") {
+      depth -= 1
+    } else if (char == "," && depth == 0) {
+      parts.push(inner.slice(start, i))
+      start = i + 1
+    }
+    i += 1
+  }
+  if (parts.length > 0) {
+    parts.push(inner.slice(start))
+    return parts
+  }
+  const range = regex.find(NUMBER_RANGE, inner, 0)
+  if (range == null) {
+    return null
+  }
+  const from = parseInt(inner.slice(range.groups[2], range.groups[3])) ?? 0
+  const to = parseInt(inner.slice(range.groups[4], range.groups[5])) ?? 0
+  if ((to - from > 64) || (from - to > 64)) {
+    return null
+  }
+  const step = from <= to ? 1 : -1
+  let out: string[] = []
+  let value = from
+  while (value != to + step) {
+    out.push(`${value}`)
+    value += step
+  }
+  return out
+}
+
+function spelledOut(glob: string): string[] | null {
+  const open = glob.indexOf("{")
+  const close = glob.indexOf("}", open + 1)
+  if (open == -1) {
+    return glob.includes("\\") ? null : [glob]
+  }
+  const parts = close == -1 || glob.indexOf("{", open + 1) != -1 ? null : braceAlternatives(glob.slice(open + 1, close))
+  return parts == null || glob.includes("\\") ? null : parts.map(part => glob.slice(0, open) + part + glob.slice(close + 1))
+}
+
+function fits(glob: string, name: string, takes: bool, folded: bool, braced: bool): bool {
+  const plain = regex.replace(AT_ANY_DEPTH, glob, "")
+  const last = plain.slice(plain.lastIndexOf("/") + 1)
+  const forms = plain != last && !takes ? null : (braced ? spelledOut(last) : [last])
+  if (forms == null || last == "" || last == ANY) {
+    return takes
+  }
+  return forms.some(form => regex.test(segmentPattern(folded ? form.toLowerCase() : form), folded ? name.toLowerCase() : name))
+}
+
+function lastPick(picks: Pick[], name: string, spelled: string[]): Pick | null {
+  let last: Pick | null = null
+  for (const pick of picks) {
+    if (pick.globs.some(glob => fits(glob, name, pick.takes, pick.folded, pick.braced) || (pick.takes && spelled.some(path => regex.test(segmentPattern(glob), path))))) {
+      last = pick
+    }
+  }
+  return last
+}
+
+function opens(names: SearchNames, path: string, cwd: string): bool uses files {
+  const style = filesPath.style()
+  const name = paths.basename(style, path)
+  const inside = paths.relative(style, cwd, path) ?? path
+  const pick = lastPick(names.picks, name, names.picksPaths ? [path, inside, `./${inside}`] : [])
+  if (pick != null || !names.unmatched) {
+    return pick != null && pick.takes
+  }
+  const type = lastPick(names.types, name, [])
+  if (type != null || names.types.some(one => one.takes)) {
+    return type != null && type.takes
+  }
+  return names.hidden || !name.startsWith(".")
+}
+
+function enters(names: SearchNames, folder: string): bool {
+  if (names.without.some(glob => fits(glob, folder, false, false, false))) {
+    return false
+  }
+  const pick = names.picksFolders ? lastPick(names.picks, folder, []) : null
+  return pick != null ? pick.takes : names.hidden || !folder.startsWith(".")
+}
+
+function narrows(names: SearchNames): bool {
+  return names.picks.length > 0 || names.types.length > 0
+}
+
+function grepNames(options: bashPathValidation.OptionEvent[]): SearchNames {
+  let names: SearchNames = { ...EVERY_NAME, picksPaths: true }
+  for (const option of options.filter(option => option.flag && option.values.length > 0)) {
+    const glob = option.values[0]
+    if (option.name == "--exclude-dir") {
+      names.without.push(glob)
+    } else if (option.name == "--include" || option.name == "--exclude") {
+      const takes = option.name == "--include"
+      names.unmatched = names.picks.length == 0 ? !takes : names.unmatched
+      names.picks.push({ globs: [glob], takes, folded: false, braced: false })
+    }
+  }
+  return names
+}
+
+function diffNames(options: bashPathValidation.OptionEvent[]): SearchNames {
+  let names = EVERY_NAME
+  for (const option of options.filter(option => (option.name == "-x" || option.name == "--exclude") && option.values.length > 0)) {
+    names.picks.push({ globs: [option.values[0]], takes: false, folded: false, braced: false })
+    names.without.push(option.values[0])
+  }
+  return names
+}
+
+function rgNames(options: bashPathValidation.OptionEvent[]): SearchNames {
+  let names: SearchNames = { ...EVERY_NAME, hidden: false, picksFolders: true }
+  const ownTypes = options.some(option => option.name == "--type-add" || option.name == "--type-clear")
+  let bare = 0
+  let folded: Pick[] = []
+  for (const option of options.filter(option => option.flag)) {
+    const value = option.values.length > 0 ? option.values[0] : ""
+    switch (option.name) {
+      case "-g", "--glob", "--iglob": {
+        const leaves = value.startsWith("!")
+        const pick: Pick = { globs: [leaves ? value.slice(1) : value], takes: !leaves, folded: option.name == "--iglob" || options.some(one => one.name == "--glob-case-insensitive"), braced: true }
+        names.unmatched = names.unmatched && leaves
+        if (option.name == "--iglob") {
+          folded.push(pick)
+        } else {
+          names.picks.push(pick)
+        }
+      }
+      case "-t", "--type":
+        names.types.push({ globs: ownTypes ? [ANY] : TYPES.get(value) ?? [ANY], takes: true, folded: false, braced: false })
+      case "-T", "--type-not":
+        names.types.push({ globs: ownTypes ? [] : TYPES.get(value) ?? [], takes: false, folded: false, braced: false })
+      case "-u", "--unrestricted":
+        bare += 1
+      case "-.", "--hidden", "--no-ignore-dot":
+        names.hidden = true
+      case "--no-hidden":
+        names.hidden = false
+    }
+  }
+  names.picks = names.picks.concat(folded)
+  names.hidden = names.hidden || bare > 1
+  return names
+}
+
+function entriesOf(path: string, cwd: string): files.Entry[] | null uses files, shell {
+  const full = paths.join(filesPath.style(), cwd, pathValidation.expandTilde(path))
+  if (otherComputer.closed(full)) {
+    return null
+  }
+  return files.list(full) catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function descends(entry: files.Entry, path: string, follows: bool): bool uses files {
+  return entry.kind == "folder" || (entry.kind == "link" && follows && bashPathValidation.folderReading(path))
+}
+
+function spelledAll(operands: string[], cwd: string, dotted: bool): string[] uses files, shell {
+  return operands.flatMap(operand => spelledPaths(operand, cwd, dotted) ?? [operand])
+}
+
+function spelledPaths(operand: string, cwd: string, dotted: bool): string[] | null uses files, shell {
+  const parts = (filesPath.style() == "windows" ? operand.split("\\").join("/") : operand).split("/")
+  let made: string[] = [""]
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]
+    const end = i + 1 < parts.length ? "/" : ""
+    if (!regex.test(WILD, part)) {
+      made = made.map(lead => lead + part + end)
+      continue
+    }
+    const pattern = segmentPattern(part)
+    let next: string[] = []
+    for (const lead of made) {
+      const names = (entriesOf(lead == "" ? "." : lead, cwd) ?? []).map(entry => entry.name)
+      next = next.concat(names.filter(name => regex.test(pattern, name) && (dotted || part.startsWith(".") || !name.startsWith("."))).map(name => lead + name + end))
+    }
+    made = next
+    if (made.length > MOST_SPELLED) {
+      return null
+    }
+  }
+  return made.length == 0 ? [operand] : made
+}

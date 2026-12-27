@@ -174,7 +174,7 @@ function extensionApi(input: json.Value): json.Value uses files, shell, screen, 
       shaped(request, ["version", "op", "id", "owner"])
       const id = textOf(request, "id", 1)
       const owner = textOf(request, "owner", 1)
-      return compute.getHost(matching(id, compute.validId(id), "id"), matching(owner, compute.validOwner(owner), "owner"))
+      return compute.getHost(matching(id, strings.idShaped(id), "id"), matching(owner, compute.validOwner(owner), "owner"))
     }
   }
   shaped(request, ["version", "op", "id", "owner", "patch", "notice"])
@@ -192,7 +192,7 @@ function extensionApi(input: json.Value): json.Value uses files, shell, screen, 
     noticeId = textOf(notice.map, "id", 1)
     noticeText = textOf(notice.map, "text", 1)
   }
-  return compute.updateHost(matching(id, compute.validId(id), "id"), matching(owner, compute.validOwner(owner), "owner"), patch, noticeId, noticeText)
+  return compute.updateHost(matching(id, strings.idShaped(id), "id"), matching(owner, compute.validOwner(owner), "owner"), patch, noticeId, noticeText)
 }
 
 function answer(ok: bool, key: string, value: json.Value): string uses files, screen {
@@ -208,7 +208,10 @@ function extensionApiCli(_operands: string[], given: Map<string, string[]>): int
     screen.print(answer(false, "error", "Use extension-api --json with one JSON request on stdin"))
     return 1
   }
-  const text = utf8.unmarked(runPrompt.readStdinWithPeek(-1) ?? "")
+  const text = runPrompt.readStdinWithPeek(-1) ?? "" catch (e: runPrompt.InputTooLarge) {
+    screen.print(answer(false, "error", e.message))
+    return 1
+  }
   const input = json.parse(text) catch (e: json.BadJson) {
     screen.print(answer(false, "error", jsonfault.message(text) ?? `Unexpected token in JSON at position ${e.at}`))
     return 1

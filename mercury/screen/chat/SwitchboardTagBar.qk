@@ -1,7 +1,9 @@
 const STATUS_ROW_MIN_WORDS = 24
 const STATUS_ROW_WORDS_FLOOR = 12
+const SETTLING_MS = 1000
+const STREAM_PAUSE_MS = 3000
 
-type StatusRowPlanV1 = { rest: string, right: string, folderShown: bool, branchShown: bool, fixedWidth: int }
+type StatusRowPlanV1 = { rest: string, right: string, folderShown: bool, branchShown: bool }
 
 type StatusRowFit = { columns: int, head: string, rest: string, samples: connectorTypes.SampleRowV1[], folder: string, branch: string, backHint: string }
 
@@ -50,7 +52,7 @@ function statusRowPlan(fit: StatusRowFit): StatusRowPlanV1 {
   const right = rightWords(fit, folderShown, branchShown)
   const fixedWidth = fixedWidthOf(fit, restFloor, right)
   const fitted = fit.columns - fixedWidth < STATUS_ROW_WORDS_FLOOR ? "" : fitStatusWords(fit.rest, fit.samples, fit.columns, fixedWidth)
-  return { rest: fitted, right, folderShown: folderShown && right != "", branchShown: branchShown && fit.branch != "" && right != "", fixedWidth }
+  return { rest: fitted, right, folderShown: folderShown && right != "", branchShown: branchShown && fit.branch != "" && right != "" }
 }
 
 function statusLineBudget(columns: int, fixedWidth: int): int {
@@ -82,9 +84,27 @@ function statusDuration(ms: int): string {
   return ms < 60000 ? `${ms / 1000}s` : `${ms / 60000}m`
 }
 
-function statusRowWarns(seat: AppStateStore.Seat): bool {
+function streamPause(seat: AppStateStore.Seat): int | null {
   const s = seat.status
-  return s.hardStopping || s.interrupting || s.runner != null || (seat.live.inFlight && (s.wait != null || s.stuck))
+  const quiet = s.quietMs
+  const phase = seat.live.phase
+  if (s.stuck) return quiet
+  return s.wait == null && (phase == "responding" || phase == "thinking") && quiet != null && quiet >= STREAM_PAUSE_MS ? quiet : null
+}
+
+function statusRowWarns(seat: AppStateStore.Seat, busy: bool, now: int): bool {
+  const s = seat.status
+  return s.hardStopping || s.interrupting || toldRunner(s, now) != null || (busy && (toldWait(s, now) != null || streamPause(seat) != null))
+}
+
+function toldRunner(s: seatLive.SeatStatusV1, nowMs: int): seatProjections.RunnerStateFactV1 | null {
+  const runner = s.runner
+  return runner != null && runner.state == "starting" && runner.respawns == 0 && nowMs - runner.sinceMs < SETTLING_MS ? null : runner
+}
+
+function toldWait(s: seatLive.SeatStatusV1, nowMs: int): streamIdleBudget.RequestWait | null {
+  const wait = streamIdleBudget.decodeRequestWait(s.wait)
+  return wait != null && wait.kind == "first-byte" && wait.attempt == 1 && wait.phase == null && wait.prefillMs == null && nowMs - wait.sinceMs < STREAM_PAUSE_MS ? null : wait
 }
 
 function runnerStatusWords(runner: seatProjections.RunnerStateFactV1, nowMs: int): string {
@@ -105,18 +125,20 @@ function waitingStatusWords(live: seatLive.SessionLiveV1): string {
 }
 
 function requestWaitStatusLine(wait: streamIdleBudget.RequestWait, s: seatLive.SeatStatusV1, now: int): string {
+  const age = max(0, now - wait.sinceMs)
+  if (wait.kind == "retry") {
+    return streamIdleBudget.requestWaitLine({ ...wait, delayMs: max(0, wait.delayMs - age) }, false, 0)
+  }
   if (wait.kind == "silence") {
-    return streamIdleBudget.requestWaitLine(wait, false, 0)
+    return streamIdleBudget.requestWaitLine({ ...wait, silentMs: max(age, wait.silentMs ?? 0) }, false, 0)
   }
   const quiet = s.quietMs ?? 0
-  const ownClock = wait.kind == "first-byte" && wait.checkedMs != null
-  const late = wait.kind == "first-byte" && wait.promise != true && quiet > wait.budgetMs ? " \u{2014} the budget is up; the lane reissues or aborts now" : ""
-  const age = wait.kind == "first-byte" ? now - wait.sinceMs : quiet
-  const waited = !ownClock && age >= 10000 ? `${itemGap.GAP}${statusDuration(age)} so far` : ""
+  const late = wait.promise != true && quiet > wait.budgetMs ? " \u{2014} the budget is up; the lane reissues or aborts now" : ""
+  const waited = wait.checkedMs == null && age >= 10000 ? `${itemGap.GAP}${statusDuration(age)} so far` : ""
   return `${streamIdleBudget.requestWaitLine(wait, false, quiet)}${waited}${late}`
 }
 
-function seatStatusLine(seat: AppStateStore.Seat, crew: string, now: int): string {
+function seatStatusLine(seat: AppStateStore.Seat, busy: bool, crew: string, now: int): string {
   const live = seat.live
   const s = seat.status
   if (s.hardStopping) {
@@ -125,28 +147,29 @@ function seatStatusLine(seat: AppStateStore.Seat, crew: string, now: int): strin
   if (s.interrupting) {
     return "interrupting \u{2014} the request is torn down"
   }
-  const runner = s.runner
+  const runner = toldRunner(s, now)
   if (runner != null) {
     return runnerStatusWords(runner, now)
   }
-  if (live.inFlight) {
-    const wait = streamIdleBudget.decodeRequestWait(s.wait)
+  if (busy) {
+    const wait = toldWait(s, now)
     if (wait != null) {
       return requestWaitStatusLine(wait, s, now)
     }
     if (live.phase == "waiting") {
       return waitingStatusWords(live)
     }
-    const quiet = s.quietMs
-    const watchdog = s.watchdogMs
-    if (s.stuck && quiet != null && watchdog != null) {
-      return `no stream events for ${statusDuration(quiet)} \u{2014} the session may be stuck (the watchdog aborts at ${statusDuration(watchdog)})`
+    const quiet = streamPause(seat)
+    if (quiet != null) {
+      const line = `no stream events for ${statusDuration(quiet)}`
+      const watchdog = s.watchdogMs
+      return s.stuck && watchdog != null ? `${line} \u{2014} the session may be stuck (the watchdog aborts at ${statusDuration(watchdog)})` : line
     }
   }
   if (crew != "") {
     return crew
   }
-  return live.inFlight ? "" : "ready"
+  return busy ? "" : "ready"
 }
 
 function crewClockOf(seats: helmLanesModelTypes.CrewSeat[], nowMs: int): string {
@@ -164,7 +187,7 @@ function crewClockOf(seats: helmLanesModelTypes.CrewSeat[], nowMs: int): string 
 function statusLine(facts: useComposerState.Facts): string {
   const seat = facts.seat
   if (seat != null) {
-    return seatStatusLine(seat, facts.crew, facts.now)
+    return seatStatusLine(seat, facts.busy, facts.crew, facts.now)
   }
   if (facts.busy && facts.status != "") {
     return facts.status
@@ -177,7 +200,7 @@ function statusLine(facts: useComposerState.Facts): string {
 
 function escBackHint(facts: useComposerState.Facts): string {
   const seat = facts.seat
-  const rung = seat == null ? escRung.escRungOf(facts.busy, facts.waiting, false, false) : escRung.escRungOf(seat.live.inFlight, facts.waiting, seat.status.interrupting, seat.status.hardStopping)
+  const rung = escRung.escRungOf(facts.busy, facts.waiting, seat?.status?.interrupting ?? false, seat?.status?.hardStopping ?? false)
   const hint = facts.escapeOwned ? "" : escRung.escRungHint(rung)
   const background = facts.shellRunning && rung == "in-flight" ? keyHintLabel.keyHintLabel("\u{21e7}b backgrounds", facts.system) : ""
   const sends = facts.sendNow && rung == "in-flight" ? sendNowChord.SEND_NOW_HINT : ""
@@ -218,28 +241,46 @@ function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): s
   const shownEffort = crewmate == null ? facts.effort : (crewmate.effort ?? "")
   const modelWords = modelWordsOf(facts)
   const seat = facts.seat
-  const held = seat != null && statusRowWarns(seat) ? "" : facts.receipt
+  const held = seat != null && statusRowWarns(seat, facts.busy, facts.now) ? "" : facts.receipt
   const resting = held == "" && line == "ready"
   const signedOut = resting && crewmate == null ? sessionSignIn.signedOutStatusWords(facts.signIn) : null
   const head = [signedOut != null ? [signedOut, modelWords].filter(words => words != "").join(itemGap.GAP) : resting ? restingStatusWords(modelName, shownEffort) : modelWords, motionGovernor.statusMotionWords(facts.motionState)].filter(words => words != "").join(itemGap.GAP)
   const rest = held != "" ? held : resting ? "" : line
-  const plan = statusRowPlan({ columns, head, rest, samples: facts.samples, folder: facts.folder, branch: facts.branch, backHint })
+  const fit: StatusRowFit = { columns, head, rest, samples: facts.samples, folder: facts.folder, branch: facts.branch, backHint }
+  return statusPaint({ fit, signedOut, resting, quiet: held != "" || resting, tokens: t, joiner: wrap.joinerCells() })
+}
+
+type StatusPaint = { fit: StatusRowFit, signedOut: string | null, resting: bool, quiet: bool, tokens: mercuryTokens.Tokens, joiner: int }
+
+let prior: { paint: StatusPaint, row: string } | null = null
+
+door function statusPaint(paint: StatusPaint): string {
+  if (prior != null && prior.paint == paint) return prior.row
+  const fit = paint.fit
+  const head = fit.head
+  const backHint = fit.backHint
+  const t = paint.tokens
+  const signedOut = paint.signedOut
+  const resting = paint.resting
+  const plan = statusRowPlan(fit)
   let left = signedOut != null
     ? color.paint(` ${signedOut}`, t.warning) + color.paint(head.slice(signedOut.length), t.textMuted)
     : resting
       ? color.paint(" ready", t.textInstruction) + color.paint(head.slice(5), t.textMuted)
       : color.paint(` ${head}`, t.textMuted)
   if (plan.rest != "") {
-    left += (head != "" ? color.paint(itemGap.GAP, t.textMuted) : "") + color.paint(plan.rest, held != "" || resting ? t.textMuted : t.textInstruction)
+    left += (head != "" ? color.paint(itemGap.GAP, t.textMuted) : "") + color.paint(plan.rest, paint.quiet ? t.textMuted : t.textInstruction)
   }
   let right = ""
   if (plan.right != "") {
-    right = (plan.folderShown ? color.paint(` ${facts.folder}`, t.textMuted) : "") + (plan.branchShown ? color.paint(` ${glyphs.branchChip(facts.branch)}`, t.textSecondary) : "") + " "
+    right = (plan.folderShown ? color.paint(` ${fit.folder}`, t.textMuted) : "") + (plan.branchShown ? color.paint(` ${glyphs.branchChip(fit.branch)}`, t.textSecondary) : "") + " "
   }
   if (backHint != "") {
     right += color.paint(` ${backHint} `, t.textMuted)
   }
-  const room = max(0, columns - wrap.width(right))
+  const room = max(0, fit.columns - wrap.width(right))
   const shown = wrap.clip(left, room, "\u{2026}")
-  return shown + glyphs.padTo("", room - wrap.width(shown)) + right
+  const row = shown + glyphs.padTo("", room - wrap.width(shown)) + right
+  prior = { paint, row }
+  return row
 }

@@ -40,7 +40,7 @@ type ProviderSessionSpend = { inputTokens: int, outputTokens: int, costUSD: floa
 
 type SpendApart = { signIn?: ProviderSessionSpend, keys?: ProviderSessionSpend, otherKeys?: ProviderSessionSpend, unrecorded?: ProviderSessionSpend }
 
-type UsageLimited = { resetsAtMs: int, claim?: string, windowName?: string }
+type UsageLimited = { resetsAtMs: int, claim?: string, windowName?: string, oneModel?: bool }
 
 type UsageFigureView = { key: string, label: string, value: string, observedAtMs?: int, resetsAtMs?: int, source?: usageFreshness.UsageFeed, freshForMs?: int }
 
@@ -58,6 +58,7 @@ type ActiveSourceUsage = {
   spend: ProviderSessionSpend,
   limited?: UsageLimited,
   figures?: UsageFigureView[],
+  resets?: planResets.PlanReset[],
   tier?: string,
   readerNote?: string,
   readerNoteCompact?: string,
@@ -67,7 +68,7 @@ type ActiveSourceUsage = {
 
 type UsageSlotView = { kind: string, kindLabel: string, words: string, stateNote?: string, active: bool }
 
-type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: providerIdentityLine.ProviderIdentityLine, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string, slots?: UsageSlotView[], codingPlan?: bool, accountWords?: string, modelsLine?: string, servers?: string[], probedAtMs?: int, localKey?: string, localServer?: string, rental?: hostCosts.HostRentalUsage }
+type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: providerIdentityLine.ProviderIdentityLine, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string, slots?: UsageSlotView[], codingPlan?: bool, accountWords?: string, modelsLine?: string, servers?: string[], probedAtMs?: int, localKey?: string, localServer?: string, rental?: hostCosts.HostRentalUsage, planSignedIn?: bool }
 
 const NO_ACCOUNT_WORDS = "no account"
 
@@ -134,15 +135,15 @@ function anthropicPoolWindowViews(raw: Map<string, anthropicLimits.RawWindow>): 
   let views: UsageWindowView[] = []
   for (const claim of anthropicLimits.WEEKLY_POOL_CLAIMS) {
     const pool = raw.get(claim)
-    if (pool == null || !anthropicLimits.finite(pool.utilization) || !anthropicLimits.finite(pool.resets_at)) {
+    if (pool == null || !Number.isFinite(pool.utilization) || !Number.isFinite(pool.resets_at)) {
       continue
     }
     views.push({
       key: claim,
       label: poolLabel(claim),
       state: "live",
-      usedPct: pool.utilization * 100,
-      resetsAtMs: Math.round(pool.resets_at * 1000),
+      usedPct: usagePercent.ofShare(pool.utilization),
+      resetsAtMs: anthropicLimits.resetsAtMs(pool),
       observedAtMs: pool.observedAtMs,
       source: pool.source,
       freshForMs: pool.source == null ? null : usageFreshness.usageStaleAfterMs()
@@ -253,9 +254,10 @@ function anthropicExtraUsageCarry(record: anthropicLimits.AnthropicExtraUsageRec
   return { state: "carries", display: `on extra usage${itemGap.GAP}${figure.display}`, compact: `on extra usage ${figure.compact}`, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
 }
 
-function limitBindsWords(claim: string | null, model: string): string {
+function limitBindsWords(limited: UsageLimited, model: string): string {
+  const claim = limited.claim
   if (claim == null || !anthropicLimits.WEEKLY_POOL_CLAIMS.includes(claim)) {
-    return `binds every model, ${model} among them`
+    return limited.oneModel == true ? `binds ${model}` : `binds every model, ${model} among them`
   }
   return anthropicLimits.windowClaimBindsModel(claim, model) ? `binds ${model}` : `binds the ${poolLabel(claim)} models, not ${model}`
 }
@@ -265,7 +267,7 @@ function worstLiveWindow(windows: UsageWindowView[]): UsageWindowView | null {
   let most = -1.0
   for (const w of windows) {
     const used = w.usedPct
-    if (w.state != "live" || used == null || !anthropicLimits.finite(used) || !(worst == null || used > most)) {
+    if (w.state != "live" || used == null || !Number.isFinite(used) || !(worst == null || used > most)) {
       continue
     }
     worst = w
@@ -342,14 +344,36 @@ function bindingWindowOf(view: ActiveSourceUsage, model: string): UsageBindingVi
 
 door function keyed(account: string): bool uses secrets, files, shell {
   try {
-    const name = modelaccess.variable(account)
+    const name = route.variable(account)
     return (name != null && secrets.env(name) != null) || secureStorage.get(account) != null
   } catch {
     return false
   }
 }
 
-function anthropicSubscriptionUsage(model: string): ActiveSourceUsage {
+function reachedLimits(view: ActiveSourceUsage, model: string, now: int, least: int = 100): planResets.Reached[] {
+  let reached: planResets.Reached[] = []
+  const limited = view.limited
+  const plan = view.provider == "openai" ? openaiResets.PLAN_WINDOWS : null
+  const claim = limited?.claim ?? (plan == null ? null : limited?.windowName ?? plan)
+  if (limited != null && limited.resetsAtMs > now && claim != null && claim != "overage" && anthropicLimits.windowClaimBindsModel(claim, model)) {
+    reached.push({ claim, name: `the ${limited.windowName ?? claim}`, endsAtMs: limited.resetsAtMs })
+  }
+  for (const w of view.windows.concat(view.pools)) {
+    const window = anthropicClaimOf(w)
+    if (w.state == "live" && usagePercent.whole(w.usedPct ?? 0.0) >= least && (w.resetsAtMs ?? now + 1) > now && anthropicLimits.windowClaimBindsModel(window, model)) {
+      reached.push({ claim: plan ?? window, name: `the ${rateLimitWindowName(window)}`, endsAtMs: w.resetsAtMs })
+    }
+  }
+  return reached
+}
+
+function withResets(view: ActiveSourceUsage, model: string, now: int): ActiveSourceUsage {
+  const fableUsed = view.pools.some(pool => pool.key == "seven_day_fable" && usagePercent.whole(pool.usedPct ?? 0.0) > 0)
+  return { ...view, resets: planResets.against(planResets.holds(view.provider), reachedLimits(view, model, now), fableUsed) }
+}
+
+function anthropicSubscriptionUsage(model: string, now: int): ActiveSourceUsage {
   const raw = anthropicLimits.getRawUtilization()
   const windows = anthropicWindowViews(raw)
   const pools = anthropicPoolWindowViews(raw)
@@ -370,7 +394,7 @@ function anthropicSubscriptionUsage(model: string): ActiveSourceUsage {
     readerNoteCompact: anthropicUsageState.anthropicUsageReaderNote(0, true),
     absence: windows.length == 0 && pools.length == 0 && anthropicLimits.anthropicWindowsRead() ? usageFreshness.NO_WINDOWS_STATED : null
   }
-  return { ...view, binding: bindingWindowOf(view, model) }
+  return { ...withResets(view, model, now), binding: bindingWindowOf(view, model) }
 }
 
 function keyUsage(provider: string): ActiveSourceUsage {
@@ -508,13 +532,15 @@ function openaiCreditsCarry(credits: openaiLimitState.OpenaiObservedCredits | nu
   return { state: "carries", display: `on credits${itemGap.GAP}${balance.display} left`, compact: `on credits ${balance.compact}`, source, observedAtMs: credits.observedAtMs, freshForMs }
 }
 
-function openaiSubscriptionUsage(now: int): ActiveSourceUsage uses files, shell {
+function openaiSubscriptionUsage(model: string, now: int): ActiveSourceUsage uses files, shell, secrets {
+  const direct = openaiAccounts.direct()
+  const file = openaiAccounts.readAuthFile()
+  openaiUsageState.followAccount(file.accountId ?? file.email ?? "")
   const observed = openaiLimitState.openaiObservedUsage()
   const wall = openaiLimitState.openaiLimitWindow("chatgpt-subscription", now)
   const windows = openaiWindowViews(observed)
-  const file = openaiAccounts.readAuthFile()
   const note = openaiUsageState.openaiUsageReaderNote()
-  return {
+  const view: ActiveSourceUsage = {
     provider: "openai",
     sourceKind: "subscription-oauth",
     label: "OpenAI usage",
@@ -522,14 +548,15 @@ function openaiSubscriptionUsage(now: int): ActiveSourceUsage uses files, shell 
     shape: "subscription-windows",
     windows,
     pools: [],
-    credits: openaiSubscriptionCredits(observed.credits),
-    carry: openaiCreditsCarry(observed.credits),
+    credits: direct ? null : openaiSubscriptionCredits(observed.credits),
+    carry: direct ? null : openaiCreditsCarry(observed.credits),
     spend: noSpend(),
     readerNote: note,
     readerNoteCompact: note,
-    absence: windows.length == 0 && openaiLimitState.openaiWindowsRead(observed) ? usageFreshness.NO_WINDOWS_STATED : null,
-    limited: wall.state == "limited" ? { resetsAtMs: wall.resetsAtMs } : null
+    absence: windows.length > 0 ? null : direct ? `${providerPages.CHATGPT_USAGE} shows this use and sets its limit` : openaiLimitState.openaiWindowsRead(observed) ? usageFreshness.NO_WINDOWS_STATED : null,
+    limited: wall.state == "limited" ? { resetsAtMs: wall.resetsAtMs, windowName: wall.limit, oneModel: wall.limit != null && wall.limit != openaiLimitState.WORKSPACE_LIMIT } : null
   }
+  return withResets(view, model, now)
 }
 
 door function held(name: string): bool uses secrets, files, shell {
@@ -542,10 +569,11 @@ door function held(name: string): bool uses secrets, files, shell {
 
 door function usageForProvider(provider: string, model: string): ActiveSourceUsage uses files, screen, shell, clock, random, secrets {
   if (provider == "anthropic" && oauthLifecycle.subscribed()) {
-    return anthropicSubscriptionUsage(model)
+    anthropicUsageState.followAccount()
+    return anthropicSubscriptionUsage(model, clock.now())
   }
   if (provider == "openai" && openaiAccounts.subscribed()) {
-    return openaiSubscriptionUsage(clock.now())
+    return openaiSubscriptionUsage(model, clock.now())
   }
   if (provider == "xai") {
     return xaiOauth.subscribed() ? providerUsageXai.grokSubscriptionUsage() : providerUsageXai.xaiApiUsage()
@@ -605,7 +633,7 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
     return providerUsageLocal.localUsageView(noSpend())
   }
   if (provider == "openai-compat") {
-    return providerUsageMimo.view(model) ?? providerUsageDeepseek.compatEndpointUsageView()
+    return providerUsageMimo.view(model) ?? providerUsageSlots.view(model) ?? providerUsageDeepseek.compatEndpointUsageView()
   }
   if (provider == "mistral") {
     return providerUsageMistral.mistralUsageView()
@@ -762,6 +790,7 @@ door function providerFamilyPresences(families: string[], model: string): Provid
     }
     if (id == "openai-compat" && presence.usage.sourceKind != "none") {
       presence.rental = hostCosts.hostRentalUsage(model, clock.now())
+      presence.planSignedIn = providerUsageSlots.signedIn(model)
     }
     if (id == "openrouter") {
       const group = accountSlots.familySlotGroup(id)
@@ -794,58 +823,61 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   return refreshFamilyUsage(routeLaw.declaredRouteOf(model), model, reason)
 }
 
-function refreshFamilyUsage(family: string | null, model: string, reason: anthropicUsageState.Reason): bool uses files, screen, shell, network, clock, random, secrets {
-  const paced: openaiUsageState.Reason = reason == "operator" ? "operator" : reason == "sign-in" ? "sign-in" : "open"
+function refreshFamilyUsage(family: string | null, model: string, reason: "open" | "pane" | "operator" | "sign-in" | "limit"): bool uses files, screen, shell, network, clock, random, secrets {
+  const paced: openaiUsageState.Reason = reason == "operator" || reason == "limit" ? "operator" : reason == "sign-in" ? "sign-in" : "open"
+  const every = reason != "open" && reason != "limit"
+  const asks = (name: string) => every || family == name
   const force = paced != "open"
-  const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(paced)
-  const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(paced)
+  const anthropic = asks("anthropic") && anthropicUsageState.refreshAnthropicUsage(paced)
+  const resets = every && anthropicResets.refresh(reason == "operator", clock.now())
+  const openai = asks("openai") && openaiUsageState.refreshOpenaiUsage(paced)
   const seat = reason == "pane" ? openaiCatalogue.resolveOpenaiAccount() : null
   const catalogue = seat != null && openaiCatalogue.refreshOpenaiCatalogue(seat.kind, false, clock.now())
-  const grok = (reason != "open" || family == "xai") && (xaiOauth.subscribed() ? xaiUsageState.refreshXaiSubscriptionCredits(paced) : xaiUsageState.refreshTeamUsage(force))
-  const kimi = (reason != "open" || family == "moonshot") && (moonshotAccounts.subscribed() ? moonshotUsageState.refreshKimiManagedUsage(force) : moonshotUsageState.refreshMoonshotBalance(force) != null)
-  const nous = (reason != "open" || family == "nous") && nousUsageState.refreshNousAccount(force)
-  const hub = (reason != "open" || family == "huggingface") && huggingfaceUsageState.refreshHuggingfaceAccountFacts(force)
+  const grok = asks("xai") && (xaiOauth.subscribed() ? xaiUsageState.refreshXaiSubscriptionCredits(paced) : xaiUsageState.refreshTeamUsage(force))
+  const kimi = asks("moonshot") && (moonshotAccounts.subscribed() ? moonshotUsageState.refreshKimiManagedUsage(force) : moonshotUsageState.refreshMoonshotBalance(force) != null)
+  const nous = asks("nous") && nousUsageState.refreshNousAccount(force)
+  const hub = asks("huggingface") && huggingfaceUsageState.refreshHuggingfaceAccountFacts(force)
   if (reason == "pane" && (huggingfaceAccounts.subscribed() || keyed("huggingface"))) {
     compatRoadCatalogue.readIfPending("huggingface", clock.now())
   }
-  const muse = (reason != "open" || family == "meta") && metaUsageState.refreshMetaMuseCodeUsage(reason == "operator")
-  const orca = (reason != "open" || family == "orcarouter") && orcarouterUsageState.refreshOrcarouterUsage(force)
+  const muse = asks("meta") && metaUsageState.refreshMetaMuseCodeUsage(paced == "operator")
+  const orca = asks("orcarouter") && orcarouterUsageState.refreshOrcarouterUsage(force)
   let lanes = false
-  if (reason != "open" || family == "gemini") {
-    const quota = geminiPlanQuota.refreshGeminiPlanQuota(reason, force, clock.now())
+  if (asks("gemini")) {
+    const quota = geminiPlanQuota.refreshGeminiPlanQuota(paced == "operator" ? "operator" : reason, force, clock.now())
     const tier = geminiAccounts.rereadGeminiPlanTierOnShow(force)
     lanes = quota || tier != null || lanes
   }
   if (family == "local") {
     lanes = localDiscovery.refreshLocalDiscovery(force || localAccounts.resolveLocalAccount() == null, clock.now()) || lanes
   }
-  if (reason != "open" || family == "openrouter") {
+  if (asks("openrouter")) {
     const previous = openrouterUsageState.lastAttempt()
     const credit = openrouterUsageState.refreshOpenrouterKeyUsage(force, clock.now())
     lanes = credit != null || previous != openrouterUsageState.lastAttempt() || lanes
   }
-  if (reason != "open" || family == "zai") {
+  if (asks("zai")) {
     lanes = zaiUsageState.refreshZaiQuota(force) != null || lanes
   }
-  if (reason != "open" || family == "deepseek") {
+  if (asks("deepseek")) {
     lanes = deepseekUsageState.refreshDeepseekBalance(force) != null || lanes
   }
-  if (reason != "open" || family == "mistral") {
+  if (asks("mistral")) {
     lanes = mistralUsageState.refreshMistralUsage(force, paced) != null || lanes
   }
-  if (reason != "open" || family == "zen") {
+  if (asks("zen")) {
     lanes = zenUsageState.refreshZenGoUsage(force).usage != null || lanes
   }
   if (family == "openai-compat") {
-    lanes = providerUsageMimo.refresh(model, force) || lanes
+    lanes = providerUsageMimo.refresh(model, force) || providerUsageSlots.refresh(model, force) || lanes
   }
-  if (reason != "open" || family == "minimax") {
+  if (asks("minimax")) {
     lanes = minimaxUsageState.refreshMinimaxPlanUsage(force).usage != null || lanes
   }
-  const refreshed = anthropic || openai || catalogue || grok || kimi || nous || hub || muse || orca || lanes
+  const refreshed = anthropic || resets || openai || catalogue || grok || kimi || nous || hub || muse || orca || lanes
   if (refreshed) {
     for (const provider of OBSERVED_FAMILIES) {
-      if (reason != "open" || family == provider) {
+      if (asks(provider)) {
         const view = usageForProvider(provider, model)
         if (view.sourceKind != "none") {
           usageHistory.recordUsageObservations(provider, usageObservationAccount(provider, view), [...view.windows, ...view.pools])
@@ -867,7 +899,7 @@ function recordRateHeaders(road: string, headers: Map<string, string>, answered:
     stated.set(name.toLowerCase(), headers[name])
   }
   if (road == "claude") {
-    return answered && anthropicLimits.foldUtilizationFromHeaders(stated, now)
+    return answered ? anthropicLimits.foldUtilizationFromHeaders(stated, now) : anthropicLimits.foldWindowsFromHeaders(stated, now)
   }
   return road == "chatgpt" && openaiLimitState.recordOpenaiRateHeaders(stated, now)
 }
@@ -905,7 +937,7 @@ function usageWindowReached(view: ActiveSourceUsage, now: int): string | null {
   for (const w of view.windows.concat(view.pools)) {
     const used = w.usedPct
     const resets = w.resetsAtMs
-    if (w.state != "live" || used == null || !(Math.round(used) >= 100) || !(resets == null || resets > now)) {
+    if (w.state != "live" || used == null || usagePercent.whole(used) < 100 || !(resets == null || resets > now)) {
       continue
     }
     return "full"
@@ -992,7 +1024,7 @@ function usageSummaryWords(view: ActiveSourceUsage, now: int): string uses files
   const metered = view.windows.concat(view.pools).filter(w => w.state == "live" && w.usedPct != null)
   for (const w of metered) {
     const reset = usageResetWords(zone, w.resetsAtMs, now)
-    parts.push(`${w.label} ${Math.round(w.usedPct ?? 0.0)}%${reset != null ? `${itemGap.GAP}${reset}` : ""}`)
+    parts.push(`${w.label} ${usagePercent.whole(w.usedPct ?? 0.0)}%${reset != null ? `${itemGap.GAP}${reset}` : ""}`)
   }
   const stamped = freshestUsageView(metered)
   const source = stamped != null ? usageFreshness.usageSourceWords(windowFacts(stamped), now) : null
@@ -1037,16 +1069,6 @@ function userWordStands(family: string): bool uses files, shell, secrets {
   return switchStands(family) || providerKeyCommand.configuredProviderKeyCommand(family) != null || providerSecrets.familyHoldsStoredKey(family)
 }
 
-function compatEndpointNamed(modelId: string): string | null {
-  const raw = modelId.trim()
-  if (!raw.toLowerCase().startsWith(idSpaces.COMPAT_MODEL_PREFIX)) {
-    return null
-  }
-  const inner = raw.slice(idSpaces.COMPAT_MODEL_PREFIX.length)
-  const slash = inner.indexOf("/")
-  return slash >= 1 && slash < inner.length - 1 ? inner.slice(0, slash) : null
-}
-
 function endpointCounted(modelId: string): SignOutCounted | null uses files, shell, secrets {
   const signIn = compatAccounts.compatSharedVariableSignIn(modelId)
   return signIn == null ? null : { name: credentialEnvSpellings.endpointSignOutName(signIn.id), family: "openai-compat", label: signIn.label, variable: signIn.variable, userWord: switchStands("openai-compat") }
@@ -1073,21 +1095,8 @@ function choiceSignOuts(modelId: string): int | null uses files, shell, secrets 
   return counted == null ? null : signInLedger.signOutCount(counted.name)
 }
 
-function withdrawnChoiceFamily(modelId: string, signOutsAtChoice: int | null): string | null uses files, shell, secrets {
-  const counted = signOutCounted(modelId)
-  return counted != null && signedOutSinceChoice(counted, signOutsAtChoice ?? 0) ? counted.family : null
-}
-
 function carriedSignOuts(modelId: string, signOuts: int | null): int | null uses files, shell, secrets {
   return signOutCounted(modelId) == null ? null : signOuts ?? 0
-}
-
-function recordDefaultPickOf(modelId: string) uses files, shell, clock, random, screen, secrets {
-  const counted = signOutCounted(modelId)
-  if (counted == null) {
-    return
-  }
-  signInLedger.recordDefaultPick(counted.name)
 }
 
 function withdrawnRequestFamily(modelId: string, named: processState.ModelChoice | null): string | null uses files, shell, secrets {

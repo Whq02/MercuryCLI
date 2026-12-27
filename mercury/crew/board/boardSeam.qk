@@ -1,22 +1,61 @@
 const LEAD = "main"
-
-function uuid(): string uses random {
-  const digits = "0123456789abcdef"
-  const bytes = random.bytes(16)
-  let out = ""
-  for (let i = 0; i < 16; i += 1) {
-    const b = i == 6 ? (bytes[i] & 15) | 64 : i == 8 ? (bytes[i] & 63) | 128 : bytes[i]
-    if (i == 4 || i == 6 || i == 8 || i == 10) {
-      out += "-"
-    }
-    out += digits[b >> 4]
-    out += digits[b & 15]
-  }
-  return out
-}
+const STARTED_BY_CHARS = 200
+const QUIET_MS = 30000
+const STEPS_MS = 120000
+const END_MS = 5000
+const STEPS_ROOM = 65536
+const HEAD_BYTES = 64
 
 function boardFileOf(record: string): string {
   return record == "" ? "" : `${record}.board.json`
+}
+
+function feedOf(path: string): string {
+  return `${path}.publishing`
+}
+
+function stepsOf(path: string): string[] uses files {
+  let steps: string[] = []
+  try {
+    for (const line of files.lines(feedOf(path))) {
+      steps.push(line)
+    }
+  } catch { }
+  return steps
+}
+
+function wholeStamp(path: string): string uses files {
+  const stat = files.stat(path) catch {
+    return ""
+  }
+  return `${path}:${stat.size}:${stat.modified}:${stat.inode}:`
+}
+
+type Feed = { source: string, size: int }
+
+function feedAt(path: string, base: string): Feed | null uses files {
+  const stat = files.stat(feedOf(path)) catch {
+    return null
+  }
+  return { source: `${base}${stat.device}:${stat.inode}:`, size: stat.size }
+}
+
+function stampFor(base: string, feed: Feed | null): string {
+  return feed == null ? base : `${feed.source}${feed.size}`
+}
+
+function stampOf(path: string): string uses files {
+  const whole = wholeStamp(path)
+  return whole == "" ? "" : stampFor(whole, feedAt(path, whole))
+}
+
+function stepsSince(path: string, feed: Feed, previous: string): string[] uses files {
+  const start = previous.startsWith(feed.source) ? parseInt(previous.slice(feed.source.length), 10) : null
+  if (start == null || start <= 0 || start >= feed.size) return stepsOf(path)
+  const count = feed.size - start + 1
+  const text = files.part(feedOf(path), start - 1, count) catch { "" }
+  if (text.length != count || !text.startsWith("\n") || !text.endsWith("\n")) return stepsOf(path)
+  return text.slice(1, count - 1).split("\n")
 }
 
 function boardFile(): string {
@@ -46,52 +85,57 @@ function select(view: boardStore.Selection) uses files {
   }
 }
 
-function restoreView(record: string) uses files {
+function savedView(record: string): boardStore.Chat | null uses files {
   if (record == "") {
-    return
+    return null
   }
   const text = files.read(`${record}.board-view.json`) catch {
-    return
+    return null
   }
-  const selected = json.parse<boardStore.Chat>(text) catch {
-    return
-  }
-  boardStore.restoreChat(selected)
+  const selected: boardStore.Chat | null = json.parse(text) catch { null }
+  return selected
 }
 
 function follow(record: string, previous: string, changedSession: bool): string uses files, shell {
   const path = boardFileOf(record)
-  const stat = files.stat(path) catch {
-    if (changedSession && boardStore.follow("", true)) {
-      restoreView(record)
+  const base = wholeStamp(path)
+  const view = changedSession ? savedView(record) : null
+  if (base == "") {
+    if (changedSession && boardStore.follow(path, "", true, view)) {
       chat.boarded([])
       chat.swarmLaunched(0)
     }
     return ""
   }
-  const base = `${path}:${stat.size}:${stat.modified}:${stat.inode}:`
-  const feed = `${path}.publishing`
-  const active: files.Stat | null = files.stat(feed) catch { null }
-  const stamp = active == null ? base : `${base}${active.inode}:${active.size}`
+  const feed = feedAt(path, base)
+  const stamp = stampFor(base, feed)
   if (!changedSession && stamp == previous) return stamp
-  if (changedSession || !previous.startsWith(base) || active == null) {
+  if (changedSession || !previous.startsWith(base) || feed == null) {
     const text = files.read(path) catch { return "" }
-    if (!boardStore.follow(text, changedSession)) return ""
-    if (changedSession) restoreView(record)
+    if (!boardStore.follow(path, text, changedSession, view)) return ""
   }
-  if (active != null) {
-    const text = files.notes(feed) catch { null }
-    if (text != null) boardStore.incoming(text)
+  if (feed != null) {
+    boardStore.incoming(stepsSince(path, feed, changedSession ? "" : previous))
   }
-  chat.boarded(crew.boardLines())
+  chat.boarded(boardStore.lines())
   chat.swarmLaunched(boardStore.launchedAt())
   return stamp
 }
 
+function shownOf(record: string, held: boardStore.Shown | null): boardStore.Shown | null uses files {
+  const path = boardFileOf(record)
+  const text = files.read(path) catch {
+    return null
+  }
+  const shown = boardStore.shownFrom(path, text, held ?? boardStore.shownAt(path), null)
+  return shown == null ? null : boardStore.withSteps(shown, stepsOf(path))
+}
+
 function followHeld(record: string, held: daemonConnector.HeldFile, previous: string, changedSession: bool): string uses files, shell {
+  const path = boardFileOf(record)
+  const view = changedSession ? savedView(record) : null
   if (held.generation == 0) {
-    if (changedSession && boardStore.follow("", true)) {
-      restoreView(record)
+    if (changedSession && boardStore.follow(path, "", true, view)) {
       chat.boarded([])
       chat.swarmLaunched(0)
     }
@@ -99,51 +143,156 @@ function followHeld(record: string, held: daemonConnector.HeldFile, previous: st
   }
   const stamp = `held:${held.generation}:${held.end}`
   if (!changedSession && stamp == previous) return stamp
-  if (!boardStore.follow(held.text, changedSession)) return ""
-  if (changedSession) restoreView(record)
-  chat.boarded(crew.boardLines())
+  if (!boardStore.follow(path, held.text, changedSession, view)) return ""
+  chat.boarded(boardStore.lines())
   chat.swarmLaunched(boardStore.launchedAt())
   return stamp
 }
 
-let announced = { wave: "", through: 0 }
+type Announced = { path: string, image: boardStore.Board, base: string, landed: bool, step: int, bytes: int, room: int, since: clock.Awake, at: clock.Awake }
 
-door function announce(path: string, image: boardStore.Board) uses files {
-  if (processState.isSessionPersistenceDisabled()) return
-  const feed = `${path}.publishing`
-  if (image.waveId != announced.wave) {
-    files.remove(feed) catch { }
-    announced = { wave: image.waveId, through: 0 }
-  }
-  const start = announced.through
-  if (start >= image.events.length) return
-  const delta: boardStore.Incoming = { wave: image.waveId, start, after: start == 0 ? "" : image.events[start - 1].eventId, events: image.events.slice(start) }
-  files.bufferedNote(feed, json.stringify(delta)) catch { return }
-  announced.through = image.events.length
-}
+let announced: Announced | null = null
+let quieting = false
+let endsWhole = false
 
-door function committed(path: string, image: boardStore.Board) uses files {
-  if (announced.wave == image.waveId && announced.through <= image.events.length) {
-    files.remove(`${path}.publishing`) catch { }
-    announced.through = image.events.length
-  }
-}
-
-type Publication = { path: string, image: boardStore.Board, waiting: int[] }
+type Publication = { path: string, image: boardStore.Board, base: string, waiting: int[] }
 
 let waiting: Publication[] = []
 let publishing = false
 
-door function queuePublication(path: string): int uses files {
-  const ticket = jobs.signal()
+function stands(path: string, base: string): bool uses files {
+  const head = files.part(path, 0, HEAD_BYTES) catch {
+    return false
+  }
+  return head.includes(base)
+}
+
+function based(path: string, image: boardStore.Board): Announced uses random, clock {
+  const now = clock.awake()
+  return { path, image, base: uuid.randomUUID(), landed: false, step: 0, bytes: 0, room: STEPS_ROOM, since: now, at: now }
+}
+
+function stepped(last: Announced | null, path: string, image: boardStore.Board): Announced | null uses files, clock {
+  const was = last != null && last.path == path && boardStore.follows(last.image, image) ? last : null
+  if (was == null) {
+    files.remove(feedOf(path)) catch { }
+  }
+  const line = json.stringify(boardStore.stepOf(was?.image ?? boardStore.EMPTY_BOARD, image, was?.base ?? "", (was?.step ?? 0) + 1))
+  files.bufferedNote(feedOf(path), line) catch {
+    return null
+  }
+  if (was == null || was.base == "" || was.bytes + line.length > was.room || was.landed && !stands(path, was.base)) {
+    return null
+  }
+  const now = clock.awake()
+  return { ...was, image, step: was.step + 1, bytes: was.bytes + line.length, since: was.step == 0 ? now : was.since, at: now }
+}
+
+door function queuePublication(path: string): int uses files, random, clock {
   const image = boardStore.snapshot()
-  announce(path, image)
+  if (processState.isSessionPersistenceDisabled()) {
+    return queued(path, image, "")
+  }
+  const was = announced
+  const next = stepped(was, path, image)
+  if (next != null) {
+    announced = next
+    quietLater()
+    return queued(path, image, "")
+  }
+  if (was != null && was.path != path && was.step > 0) {
+    queued(was.path, was.image, uuid.randomUUID())
+  }
+  const whole = based(path, image)
+  announced = whole
+  return queued(path, image, whole.base)
+}
+
+door function landed(path: string, base: string, bytes: int) uses files, random, clock {
+  if (announced == null || announced.path != path || announced.base != base) {
+    return
+  }
+  if (bytes < 0) {
+    announced.base = ""
+    quietLater()
+    return
+  }
+  announced.landed = true
+  announced.room = max(STEPS_ROOM, bytes / 2)
+  if (announced.step == 0) {
+    files.remove(feedOf(path)) catch { }
+  }
+}
+
+door function settle(): int uses files, random, clock {
+  const now = announced
+  if (now == null) {
+    return 0
+  }
+  const whole = based(now.path, now.image)
+  announced = whole
+  return queued(whole.path, whole.image, whole.base)
+}
+
+door function resumed(path: string, image: boardStore.Board, withSteps: bool) uses files, random, clock {
+  const whole = based(path, image)
+  announced = withSteps ? whole : { ...whole, base: "", landed: true }
+  if (withSteps) {
+    queued(path, image, whole.base)
+  }
+}
+
+door function quietIn(): int | null uses clock {
+  const now = announced
+  if (now == null || now.step == 0 && now.landed) {
+    quieting = false
+    return null
+  }
+  const at = clock.awake()
+  return max(0, min(now.at + QUIET_MS - at, now.since + STEPS_MS - at))
+}
+
+door function quietLater() uses files, random, clock {
+  if (!endsWhole) {
+    endsWhole = true
+    cleanupRegistry.registerCleanup(() => wholeAtEnd())
+  }
+  if (!quieting) {
+    quieting = true
+    jobs.kept(spawn quiet())
+  }
+}
+
+function quiet(): int uses files, random, clock {
+  while (true) {
+    const left = quietIn()
+    if (left == null) {
+      return 0
+    }
+    if (left > 0) {
+      clock.sleep(left)
+    } else {
+      clock.wait(settle(), clock.NO_DEADLINE)
+    }
+  }
+  return 0
+}
+
+function wholeAtEnd() uses files, random, clock {
+  if (quietIn() == null) {
+    return
+  }
+  clock.wait(settle(), END_MS)
+}
+
+door function queued(path: string, image: boardStore.Board, base: string): int uses files, random, clock {
+  const ticket = jobs.signal()
   const last = waiting.length - 1
-  if (last >= 0 && waiting[last].path == path) {
+  if (last >= 0 && waiting[last].path == path && waiting[last].base == "" && base == "") {
     waiting[last].image = image
     waiting[last].waiting.push(ticket)
   } else {
-    waiting.push({ path, image, waiting: [ticket] })
+    waiting.push({ path, image, base, waiting: [ticket] })
   }
   if (!publishing) {
     publishing = true
@@ -162,55 +311,75 @@ door function nextPublication(): Publication | null {
   return next
 }
 
-function publishBoards(): int uses files {
+function publishBoards(): int uses files, random, clock {
   while (true) {
     const next = nextPublication()
     if (next == null) return 0
     if (processState.isSessionPersistenceDisabled()) {
-      heldRecords.replace(next.path, json.stringify(next.image))
+      heldRecords.replace(next.path, boardPacks.written(next.image, null))
+    } else if (next.base == "") {
+      files.sync(feedOf(next.path)) catch { }
     } else {
-      try {
-        files.write(next.path, json.stringify(next.image))
-        committed(next.path, next.image)
-      } catch (e: NotFound | Denied) { }
+      const text = boardPacks.written(next.image, next.base)
+      const written = catch files.write(next.path, text)
+      landed(next.path, next.base, written.ok ? text.length : -1)
     }
     for (const ticket of next.waiting) jobs.wake(ticket)
   }
   return 0
 }
 
-function saved() uses files, clock {
+function wholeAfterADeath(record: string) uses files, random {
+  const path = boardFileOf(record)
+  const steps = stepsOf(path)
+  if (steps.length == 0) {
+    return
+  }
+  const base = uuid.randomUUID()
+  files.update(path, text => {
+    const board = text == null ? null : boardStore.joined(text, steps)
+    if (board == null || board.base != null) {
+      return null
+    }
+    const whole: boardStore.Board = { ...board, base }
+    return json.stringify(whole)
+  }) catch { }
+}
+
+function saved() uses files, random, clock {
   const path = boardFile()
   if (path == "" || boardStore.wave() == "") return
   clock.wait(queuePublication(path), clock.NO_DEADLINE)
 }
 
-function legacyReceipts(words: string, events: boardStore.Event[], mut received: Map<string, bool>) {
+function receiptsIn(words: string, mut received: Map<string, bool>) {
   if (!words.includes(boardStore.EVENT_HEAD)) {
     return
+  }
+  for (const id of boardStore.marked(words)) {
+    received.set(id, true)
   }
   for (const line of words.split("\n")) {
     if (!line.includes("\"eventId\"")) {
       continue
     }
     const envelope = wirecore.parse(line)
-    const seq = wirecore.number(envelope, "seq")
-    if (seq <= 0 || seq > events.length) {
-      continue
-    }
-    const event = events[seq - 1]
-    if (event.eventId == wirecore.text(envelope, "eventId") && words.includes(`${boardStore.EVENT_HEAD}${event.eventId}\n${boardStore.packetText(event)}`)) {
-      received.set(event.eventId, true)
+    const id = boardStore.postId(wirecore.number(envelope, "seq"))
+    if (id != "" && id == wirecore.text(envelope, "eventId") && words.includes(`${boardStore.EVENT_HEAD}${id}\n`)) {
+      received.set(id, true)
     }
   }
 }
 
-function restoreReceipts(history: dialog.Turn[]) {
-  const events = boardStore.events()
-  if (events.length == 0) {
+function restoreReceipts(agent: string, history: dialog.Turn[], through: int | null = null) {
+  const last = history.findLast(turn => turn.at != null)?.at
+  if (boardStore.standing() == 0 || last == null) {
     return
   }
   let received: Map<string, bool> = new Map()
+  for (const id of seenIds(history)) {
+    received.set(id, true)
+  }
   for (const turn of history) {
     if (turn.role != "user") {
       continue
@@ -221,32 +390,18 @@ function restoreReceipts(history: dialog.Turn[]) {
       }
       const fields = part.fields
       if (part.meta == true && part.attachment == "queued_command" && fields != null && wirecore.text(fields, "commandMode") == "task-notification") {
-        const ids = wirecore.list(fields, "boardEventIds")
-        for (const id of ids) {
-          if ((id == null || id.kind != "string")) {
-            continue
-          }
-          received.set(id.string, true)
-        }
-        if (ids.length == 0) {
-          legacyReceipts(wirecore.text(fields, "prompt"), events, received)
+        if (wirecore.list(fields, "boardEventIds").length == 0) {
+          receiptsIn(wirecore.text(fields, "prompt"), received)
         }
       } else if (part.meta != true) {
-        legacyReceipts(part.text, events, received)
+        receiptsIn(part.text, received)
       }
     }
   }
-  if (received.size > 0) {
-    boardStore.presented(LEAD, received.keys())
-  }
+  boardStore.recorded(agent, received.keys(), last - boardStore.GATHER_MS, through)
 }
 
-door function resumeFeed(path: string, image: boardStore.Board) uses files {
-  files.remove(`${path}.publishing`) catch { }
-  announced = { wave: image.waveId, through: image.events.length }
-}
-
-function kept(history: dialog.Turn[]): bool uses files {
+function kept(history: dialog.Turn[]): bool uses files, random, clock {
   const path = boardFile()
   if (path == "" || boardStore.wave() != "") {
     return false
@@ -254,20 +409,22 @@ function kept(history: dialog.Turn[]): bool uses files {
   const text = files.read(path) catch {
     return false
   }
-  const loaded = boardStore.restore(text)
+  const steps = stepsOf(path)
+  const loaded = boardStore.restore(text, steps)
   if (loaded) {
-    resumeFeed(path, boardStore.snapshot())
-    restoreReceipts(history)
-    restoreView(crew.attached())
+    resumed(path, boardStore.snapshot(), steps.length > 0)
+    restoreReceipts(LEAD, history)
+    const view = savedView(crew.attached())
+    if (view != null) boardStore.restoreChat(view)
   }
   return loaded
 }
 
 function opened() uses random {
   if (boardStore.wave() == "") {
-    boardStore.open(processState.getSessionId(), uuid())
+    boardStore.open(processState.getSessionId(), uuid.randomUUID())
   }
-  boardStore.execute(LEAD, uuid())
+  boardStore.execute(LEAD, uuid.randomUUID())
 }
 
 function activate() uses random, clock {
@@ -284,10 +441,6 @@ function principal(seat: string): boardStore.Principal {
   return seat == "" ? { agent: LEAD, name: LEAD } : { agent: crew.agentOf(seat), name: seat }
 }
 
-function wrap(text: string): string {
-  return `<system-reminder>\n${text}\n</system-reminder>`
-}
-
 function emptyPost(clientOpId: string, kind: string, text: string): boardStore.Post {
   return { clientOpId, kind, text, threadId: "", replyTo: "", corrects: "", taskId: "", about: "", mentions: [], relatedTasks: [], files: [], refs: [], lifecycle: boardStore.noLifecycle() }
 }
@@ -295,76 +448,94 @@ function emptyPost(clientOpId: string, kind: string, text: string): boardStore.P
 function post(p: boardStore.Principal, input: boardStore.Post, mirror: bool): boardStore.Receipt uses random, clock fails tools.Refused {
   opened()
   const now = clock.now()
-  const receipt = boardStore.post(p, input, uuid(), uuid(), now, dates.iso(now), mirror)
+  const receipt = boardStore.post(p, input, uuid.randomUUID(), uuid.randomUUID(), now, dates.iso(now), mirror, crew.chatSizes())
   if (receipt.ok && !receipt.replay && !mirror) {
-    crew.boardChanged()
+    if ((input.kind == "ask" || input.kind == "blocker") && boardStore.wakesLead(receipt.eventId)) {
+      crew.handOverForegroundCrewmates("lead-asked")
+    }
   }
   return receipt
 }
 
-function notice(agent: string, name: string, kind: "launched" | "joined" | "parked" | "done", text: string, event: string, result: string, wait: string = "") uses random, clock {
+function notice(agent: string, name: string, kind: "launched" | "joined" | "parked" | "done", text: string, event: string, result: string, wait: string = ""): string uses random, clock {
+  return mirrored({ agent, name }, { ...emptyPost(`lifecycle:${kind}:${uuid.randomUUID()}`, "notice", text), lifecycle: wait == "" ? { kind, event, result } : { kind, event, result, wait } })
+}
+
+function mirrored(p: boardStore.Principal, row: boardStore.Post): string uses random, clock {
   opened()
   const now = clock.now()
-  try {
-    boardStore.post({ agent, name }, { ...emptyPost(`lifecycle:${kind}:${uuid()}`, "notice", text), lifecycle: wait == "" ? { kind, event, result } : { kind, event, result, wait } }, uuid(), uuid(), now, dates.iso(now), true)
-  } catch (e: tools.Refused) {
-    return
+  const receipt = boardStore.post(p, row, uuid.randomUUID(), uuid.randomUUID(), now, dates.iso(now), true, new Map()) catch {
+    return ""
   }
-  crew.boardChanged()
+  return receipt.eventId
+}
+
+function boardPartIn(turn: dialog.Turn): bool {
+  return turn.parts.some(part => (part.kind == "call" && part.name == "CrewBoard") || (part.kind == "text" && part.attachment == "queued_command" && part.meta == true))
+}
+
+function receiptIn(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "text" && part.attachment == "queued_command" && part.meta == true && wirecore.list(part.fields ?? null, "boardEventIds").length > 0 || part.kind == "result" && (part.text.startsWith("{") || part.text.includes(boardStore.EVENT_HEAD)))
 }
 
 function seenIds(history: dialog.Turn[]): string[] {
-  let reads: string[] = []
-  for (const turn of history) {
-    for (const part of turn.parts) {
+  const related = stepMemory.where("board parts", history, boardPartIn)
+  if (related.length == 0) return []
+  const receipts = stepMemory.where("board receipts", history, receiptIn)
+  if (receipts.length == 0) return []
+  let reads: Set<string> = new Set()
+  for (const at of related) {
+    for (const part of history[at].parts) {
       if (part.kind == "call" && part.name == "CrewBoard") {
-        reads.push(part.id)
+        reads.add(part.id)
       }
     }
   }
-  let seen: string[] = []
-  for (const turn of history) {
-    for (const part of turn.parts) {
+  let seen: Set<string> = new Set()
+  for (const at of receipts) {
+    for (const part of history[at].parts) {
       if (part.kind == "text" && part.attachment == "queued_command" && part.meta == true) {
         for (const id of wirecore.list(part.fields ?? null, "boardEventIds")) {
           if ((id == null || id.kind != "string")) {
             continue
           }
-          seen.push(id.string)
+          seen.add(id.string)
         }
-      } else if (part.kind == "result" && reads.includes(part.id)) {
-        const packet = wirecore.parse(part.text)
+      } else if (part.kind == "result" && reads.has(part.id)) {
+        for (const id of boardStore.marked(part.text, seen)) seen.add(id)
+        const packet = part.text.startsWith("{") ? wirecore.parse(part.text) : null
         if (wirecore.text(packet, "packetId") != "") {
           for (const event of wirecore.list(packet, "events")) {
             const id = wirecore.text(event, "eventId")
-            if (id != "") seen.push(id)
+            if (id != "") seen.add(id)
           }
         }
       }
     }
   }
-  return seen
+  return [...seen]
 }
 
-function boundaryParts(seat: string, seen: string[] = []): systemNotice.Notice[] uses files, shell, network, clock {
+function receipts(history: dialog.Turn[], latest?: dialog.Part[]): () => string[] {
+  return () => seenIds(latest == null ? history : [...history, { role: "user", parts: latest }])
+}
+
+function boundaryParts(seat: string, readReceipts: () => string[]): systemNotice.Notice[] uses files, shell, network, clock {
   if (seat == "" && relayBoard.cloudSeat() != null) {
-    const told = relayBoard.remoteBoardBoundary(seen)
+    const told = relayBoard.remoteBoardBoundary(readReceipts())
     if (told == null) {
       return []
     }
-    relayBoard.remoteBoardAcknowledge(told.eventIds)
-    return [systemNotice.board(wrap(told.text), told.eventIds)]
-  }
-  if (boardStore.wave() == "") {
-    return []
+    return [systemNotice.board(prompts.systemReminder(told.text), told.eventIds)]
   }
   const agent = agentOf(seat)
-  const packet = boardStore.boundary(agent, seen)
+  if (!boardStore.hasBoundaryInput(agent)) return []
+  const packet = boardStore.boundary(agent, readReceipts())
   if (packet == null) {
     return []
   }
   boardStore.presented(agent, packet.eventIds)
-  return [systemNotice.board(wrap(packet.text), packet.eventIds)]
+  return [systemNotice.board(prompts.systemReminder(packet.text), packet.eventIds)]
 }
 
 function brief(agent: string, name: string, short: bool): string uses random {
@@ -392,11 +563,11 @@ function brief(agent: string, name: string, short: bool): string uses random {
       captainName = seat.name
     }
   }
-  const closing = own.captain ? prompts.boardBriefCaptain(own.team) : captainName != "" ? prompts.boardBriefCaptained(captainName) : prompts.BOARD_BRIEF_OWNER
-  return prompts.boardBrief(label(own), own.team, others.join(", "), closing, short)
+  const duty = own.captain ? prompts.boardCaptainDuty(own.team) : captainName != "" ? prompts.boardCaptainedDuty(captainName) : ""
+  return prompts.boardBrief(label(own), own.team, others.join(", "), duty, short)
 }
 
-function boardResumeRefusal(agentId: string, seat: string): string | null {
+function boardResumeRefusal(agentId: string, seat: string, whispered: bool): string | null {
   if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(seat)) {
     return crewResultWords.PAUSE_IN_FORCE.today
   }
@@ -404,38 +575,54 @@ function boardResumeRefusal(agentId: string, seat: string): string | null {
     return `Crewmate ${agentId} is running in this session \u{2014} a running crewmate reads a CrewBoard post that names it at its next tool round; a second run is never started beside it.`
   }
   const agent = crew.agentNamed(seat)
-  if (agent != null && (agent.status == "stopped" || agent.stopReason != "")) {
+  if (agent != null && !whispered && (agent.status == "stopped" || agent.stopReason != "" || agent.stoppedByUser == true)) {
     return "The crewmate is held; the lead can resume it."
   }
   return null
 }
 
+let returning = false
+
+door function crewReturns(on: bool) {
+  returning = on
+}
+
+door function crewIsBack(): bool {
+  return !returning
+}
+
 function dispatchWakes() uses files, shell, screen, network, clock, random, secrets {
-  if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT)) {
+  if (!crewIsBack() || pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT)) {
     return
   }
-  for (const wake of boardStore.wakes()) {
+  const now = clock.now()
+  for (const wake of boardStore.wakes(now)) {
+    boardStore.receiptsBefore(wake.agent)
     const seat = crew.seatOf(wake.agent)
     if (seat == "") {
-      if (boardStore.claim(wake) && boardStore.holdWake(wake, "The crewmate is not loaded in this session.", null)) {
+      if (boardStore.claim(wake, now) && boardStore.holdWake(wake, "The crewmate is not loaded in this session.", null)) {
         saved()
       }
       continue
     }
-    if (boardResumeRefusal(wake.agent, seat) != null || !boardStore.claim(wake)) {
+    const tree = crew.agentNamed(seat)?.worktreePath ?? ""
+    const folder = filesCwd.seatFolder(seat)
+    let reason = ""
+    let problem: boardStore.WakeProblem | null = null
+    if (tree != "" && !continuationNote.existingDirectory(tree, "worktree", true)) {
+      reason = `The recorded worktree is unavailable: ${tree}.`
+      problem = { kind: "worktree-missing", path: tree }
+    } else if (folder != "" && !continuationNote.existingDirectory(folder, "directory", true)) {
+      reason = `The recorded directory is unavailable: ${folder}.`
+    }
+    const waits = boardStore.awaits(wake.agent)
+    if (boardResumeRefusal(wake.agent, seat, wake.event.channel?.kind == "whisper") != null || !boardStore.claim(wake, now)) {
       continue
     }
     const agent = crew.agentNamed(seat)
     const packet = boardStore.wakePacket(wake)
-    let reason = ""
-    let problem: boardStore.WakeProblem | null = null
     if (packet == null) {
       reason = "The triggering post could not be delivered; the lead can resume this crewmate."
-    } else if (agent != null && agent.worktreePath != "" && !continuationNote.existingDirectory(agent.worktreePath, "worktree", true)) {
-      reason = `The recorded worktree is unavailable: ${agent.worktreePath}.`
-      problem = { kind: "worktree-missing", path: agent.worktreePath }
-    } else if (filesCwd.seatFolder(seat) != "" && !continuationNote.existingDirectory(filesCwd.seatFolder(seat), "directory", true)) {
-      reason = `The recorded directory is unavailable: ${filesCwd.seatFolder(seat)}.`
     }
     if (packet == null || reason != "") {
       if (boardStore.holdWake(wake, reason, problem)) {
@@ -444,43 +631,76 @@ function dispatchWakes() uses files, shell, screen, network, clock, random, secr
       debugLog.logForDebugging(`crew board: ${wake.agent} could not resume: ${reason}`, "debug")
       continue
     }
-    boardStore.presented(wake.agent, packet.eventIds)
-    crew.wake(seat, systemNotice.board(wrap(packet.text), packet.eventIds))
+    const goesOn = wake.version != 0 || waits
+    const aside = goesOn ? agent?.aside == true : wake.event.agent != LEAD && wake.event.authorRole != "owner"
+    if (!crew.taken(seat)) {
+      continue
+    }
+    crew.wake(seat, systemNotice.board(prompts.systemReminder(packet.text), packet.eventIds), prompts.boardStartedBy(wake.eventId, wake.event.authorName, utf8.clip(wake.event.post.text, STARTED_BY_CHARS)), aside)
   }
+  gather(boardStore.gatheredUntil(now))
+}
+
+let gathering = false
+
+door function gather(until: int) uses files, shell, screen, network, clock, random, secrets {
+  if (until != 0 && !gathering) {
+    gathering = true
+    jobs.kept(spawn gathered(until))
+  }
+}
+
+door function gatheringEnds() {
+  gathering = false
+}
+
+function gathered(until: int): int uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  if (until > now) {
+    clock.sleep(until - now)
+  }
+  gatheringEnds()
+  dispatchWakes()
+  return 0
+}
+
+function opensWith(agent: string, notices: systemNotice.Notice[]) {
+  for (const notice of notices) {
+    boardStore.presented(agent, notice.boardEventIds ?? [])
+  }
+}
+
+type Rest = { quiet: bool, startedBy: string, waitsFor: string }
+
+function restOf(agent: crew.Agent, completed: bool, outcome: string): Rest {
+  const wait = completed && boardStore.awaits(agent.id) ? boardStore.seats().find(seat => seat.agent == agent.id)?.wait : null
+  return { quiet: completed && (wait != null || agent.aside == true && outcome != "blocked" && outcome != "partial"), startedBy: agent.startedBy ?? "", waitsFor: wait == null ? "" : boardStore.waitWords(wait.predicate) }
 }
 
 function running(agent: string, name: string) uses random, clock {
   opened()
-  const joined = boardStore.seats().some(seat => seat.agent == agent)
-  boardStore.enroll(agent, name, uuid())
-  boardStore.execute(agent, uuid())
+  const joins = boardStore.enroll(agent, name, uuid.randomUUID())
+  boardStore.execute(agent, uuid.randomUUID())
   boardStore.running(agent)
-  if (!joined) {
+  if (joins) {
     notice(agent, name, "joined", prompts.BOARD_JOINED, "", "")
   }
 }
 
 function settled(agent: string, name: string, status: string, report: string, description: string) uses random, clock {
   opened()
-  boardStore.settle(agent, status == "stopped" ? "stopped" : status)
+  boardStore.settle(agent, status)
   const seat = boardStore.seats().find(one => one.agent == agent)
   const wait = status == "completed" ? seat?.wait : null
   const summary = `Crewmate "${description}" ${status}`
-  if (report.trim() == "" && wait == null) {
-    const now = clock.now()
-    try {
-      boardStore.post({ agent, name }, { ...emptyPost(`notice:${uuid()}`, "notice", summary), taskId: agent }, uuid(), uuid(), now, dates.iso(now), true)
-    } catch (e: tools.Refused) {
-      return
-    }
-    crew.boardChanged()
-    return
+  const row = report.trim() == "" && wait == null ? mirrored({ agent, name }, { ...emptyPost(`notice:${uuid.randomUUID()}`, "notice", summary), taskId: agent }) : notice(agent, name, "parked", report.trim() == "" ? summary : report, status, report, wait == null ? "" : boardStore.waitWords(wait.predicate))
+  if (status != "stopped" && crew.seatFacts(name)?.pause == null) {
+    boardStore.ended(agent, row)
   }
-  notice(agent, name, "parked", report.trim() == "" ? summary : report, status, report, wait == null ? "" : boardStore.waitWords(wait.predicate))
 }
 
-function leadWakeFree(): systemNotice.Notice[] {
-  if (boardStore.wave() == "" || !boardStore.leadWakeDue()) {
+function leadWakeFree(): systemNotice.Notice[] uses clock {
+  if (boardStore.wave() == "" || !boardStore.leadWakeDue(clock.now())) {
     return []
   }
   const packet = boardStore.boundary(LEAD, [])
@@ -489,16 +709,18 @@ function leadWakeFree(): systemNotice.Notice[] {
   }
   boardStore.presented(LEAD, packet.eventIds)
   crew.messagedBy(packet.from)
-  return [systemNotice.board(wrap(packet.text), packet.eventIds), systemNotice.wake(wrap(prompts.BOARD_WAKE_ADVICE))]
+  return [systemNotice.board(prompts.systemReminder(packet.text), packet.eventIds), systemNotice.wake(prompts.systemReminder(prompts.BOARD_WAKE_ADVICE))]
 }
 
 function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses files, shell, screen, network, clock, random, secrets {
   activate()
   const now = clock.now()
-  const receipt = boardStore.postOwner(input, uuid(), uuid(), now, dates.iso(now))
+  const receipt = boardStore.postOwner(input, uuid.randomUUID(), uuid.randomUUID(), now, dates.iso(now))
   if (receipt.ok && !receipt.replay) {
     saved()
-    crew.boardChanged()
+    if (boardStore.wakesLead(receipt.eventId)) {
+      crew.handOverForegroundCrewmates("message-queued")
+    }
     dispatchWakes()
   }
   return receipt

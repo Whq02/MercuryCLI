@@ -1,4 +1,8 @@
-const PRESS_REFUSED: resultText.Pair = { today: "press refused: \"{key}\" is not in the key allowlist [{keys}] — printable characters go through op:\"type\" (where credential fields refuse)", text: "press refused: \"{key}\" is not on the allowlist [{keys}]. Use op:\"type\" for printable characters, except in credential fields that refuse them." }
+const PRESS_UNKNOWN: resultText.Pair = { today: "press refused: there is no key \"{key}\". Names: Enter, Escape, Tab, Space, Backspace, Delete, Insert, Home, End, PageUp, PageDown, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, F1 to F12, or one character, alone or in a shortcut like Control+K; text goes through op:\"type\"", text: "press refused: There is no key \"{key}\". Use one character, F1 to F12, Enter, Escape, Tab, Space, Backspace, Delete, Home, End, PageUp, PageDown or ArrowUp. Write a shortcut as Control+K. Use op:\"type\" for text." }
+
+const PRESS_CLIPBOARD: resultText.Pair = { today: "press refused: {keys} works with the clipboard of the user, whose browser this is — nothing pressed", text: "press refused: {keys} uses the clipboard of the user. This is the browser of the user. Nothing pressed." }
+
+const PRESS_TEXT: resultText.Pair = { today: "press refused: {keys} would type into {desc} — nothing pressed; op:\"type\" with secretRef fills a credential field, and with frame any other field", text: "press refused: {keys} puts text into {desc}. Nothing pressed. Use op:\"type\": secretRef for a credential field, frame for other fields." }
 
 const NO_SESSION: resultText.Pair = { today: "no open session — use op:\"open\" first", text: "No open session. Use op:\"open\" first." }
 
@@ -20,6 +24,18 @@ const OP_FAILED: resultText.Pair = { today: "{op} failed: {message}", text: "{op
 
 const REFUSED_BY: resultText.Pair = { today: "{op} refused: {reason}", text: "{op} refused: {reason}" }
 
+const NEW_ROWS: resultText.Pair = { today: "\n  new on the page:\n{rows}", text: "\n  New on the page:\n{rows}" }
+
+const MORE_ROWS: resultText.Pair = { today: "\n    and {count} more rows; extract with mode:\"tree\" shows all", text: "\n    And {count} more rows. Use extract mode:\"tree\" for all." }
+
+const GONE_ROWS: resultText.Pair = { today: "\n  gone from the page: {rows}{more}", text: "\n  Gone from the page: {rows}{more}" }
+
+const ORDER_ROWS: resultText.Pair = { today: "\n  in another order now:\n{rows}", text: "\n  Different order on the page:\n{rows}" }
+
+const SAME_ROWS: resultText.Pair = { today: "\n  the tree of the page is as before", text: "\n  The tree of the page did not change." }
+
+const MOVED_ON: resultText.Pair = { today: "the page moved to {where} from {from}", text: "The page moved to {where} from {from}." }
+
 const NOTE: resultText.Pair = { today: "\n  note: {text}", text: "\n  note: {text}" }
 
 const NOTE_LINE: resultText.Pair = { today: "note: {text}", text: "note: {text}" }
@@ -33,6 +49,8 @@ const FIRST_REQUEST: resultText.Pair = { today: "tab {tab}: its first request wa
 const NO_OP: resultText.Pair = { today: "{op} failed: no such op", text: "{op} failed: Unknown op." }
 
 const EXTRACT_NAVIGATING: resultText.Pair = { today: "extract failed: the page is {navigating}", text: "extract failed: The page is {navigating}" }
+
+const GONE_COMES_BACK: resultText.Pair = { today: "{op}: the browser is gone (its process exited mid-op) — the next op on tab {tab} opens its page again", text: "{op}: The browser process ended during the operation. The next op on tab {tab} opens its page again." }
 
 const PAGE_GONE: resultText.Pair = { today: "the page is gone", text: "The page is gone." }
 
@@ -142,9 +160,23 @@ const IN_SHADOW: resultText.Pair = { today: "; it is inside the shadow root of {
 
 const NO_ELEMENT: resultText.Pair = { today: "no element for selector {selector} within the {deadline}ms deadline{absentNote}{where}{layer}", text: "No element for selector {selector} within {deadline}ms{absentNote}{where}{layer}" }
 
-const NO_ELEMENT_PLAIN: resultText.Pair = { today: "no element for selector {selector} within the {deadline}ms deadline", text: "No element for selector {selector} within {deadline}ms." }
+const CHANGED_MID_OP: resultText.Pair = { today: "{op} failed: the page changed during the act; extract shows what stands there now", text: "{op} failed: The page changed during the action. Use extract to see the page as it is now." }
+
+const REPLACED_MID_CLICK: resultText.Pair = { today: "the page replaced the element during the click; extract shows if the click had an effect", text: "The page replaced the element during the click. Use extract to examine the result." }
+
+const NODE_GONE: resultText.Pair = { today: "{selector} is gone from the page; extract with mode:\"tree\" gives new numbers", text: "{selector} is gone from the page. Use extract mode:\"tree\" again for new numbers." }
+
+const FIRST_OF_MANY: resultText.Pair = { today: "the selector has {count} visible matches; this is the first", text: "The selector has {count} visible matches. This is the first." }
+
+const FORM_RESULT: resultText.Pair = { today: "this page is the answer to a form post; a reload sends the form again", text: "This page is the result of a form. A reload sends the form again." }
+
+const FORM_AGAIN: resultText.Pair = { today: "this page is the answer to a form post; the reload sent the form again", text: "This page is the result of a form. The reload sent the form again." }
+
+const FIRST_HIDDEN: resultText.Pair = { today: "the first match of the selector is hidden; this is the first visible one", text: "The first match of the selector is hidden. This is the first visible match." }
 
 const LINK_IS: resultText.Pair = { today: "the link is {words}", text: "the link is {words}" }
+
+const DIALOG_AGAIN = "To answer yes, do the act again with dialog:\"accept\"."
 
 const DIALOG_NOTE: resultText.Pair = { today: "the page opened a dialog: {text}", text: "The page opened a dialog: {text}" }
 
@@ -190,6 +222,8 @@ const SCROLL_NAVIGATING: resultText.Pair = { today: "scroll failed: the page is 
 
 const SCROLLED_INTO: resultText.Pair = { today: "scroll: {selector} into view (scrollY {scrollY}) at {where}", text: "scroll: {selector} into view (scrollY {scrollY}) at {where}" }
 
+const SCROLLED_IN: resultText.Pair = { today: "scroll: {what} by {dy} (now at {top} of {most}) at {where}", text: "scroll: {what} by {dy} (now at {top} of {most}) at {where}" }
+
 const SCROLLED_BY: resultText.Pair = { today: "scroll: by {dy} (scrollY now {scrollY}) at {where}", text: "scroll: by {dy} (scrollY now {scrollY}) at {where}" }
 
 const SELECT_NOT_SELECT: resultText.Pair = { today: "select refused: {selector} is not a <select> element — op:\"type\" fills text fields, op:\"click\" toggles checkboxes", text: "select refused: {selector} is not a <select> element. Use op:\"type\" for text fields. Use op:\"click\" to toggle checkboxes." }
@@ -198,7 +232,27 @@ const SELECT_NO_MATCH: resultText.Pair = { today: "select: no option matched [{v
 
 const SELECTED: resultText.Pair = { today: "select {selector} (by {via}): now {chosen} at {where}", text: "select {selector} (by {via}): now {chosen} at {where}" }
 
+const DRAGGED: resultText.Pair = { today: "drag {from} to {to} at {where}", text: "drag {from} to {to} at {where}" }
+
+const DRAG_REFUSED: resultText.Pair = { today: "drag {selector} refused: {refusal} — nothing moved", text: "drag {selector} refused: {refusal} Nothing moved." }
+
+const DRAG_OUTSIDE: resultText.Pair = { today: "drag refused: ({x}, {y}) is outside the viewport — nothing moved", text: "drag refused: ({x}, {y}) is outside the viewport. Nothing moved." }
+
+const SCRIPT_VALUE: resultText.Pair = { today: "script at {where} — {length} chars\n{value}", text: "script at {where} — {length} chars\n{value}" }
+
+const SCRIPT_CUT: resultText.Pair = { today: "script at {where} — the first {cap} of {length} chars; a script that returns less shows all\n{value}", text: "script at {where}: The first {cap} of {length} characters. Return less from the script to get all.\n{value}" }
+
+const SCRIPT_THREW: resultText.Pair = { today: "script failed at {where}: {message}", text: "script failed at {where}: {message}" }
+
+const SCRIPT_LATE: resultText.Pair = { today: "script failed at {where}: no value after {deadline}ms, its promise is still open", text: "script failed at {where}: No value after {deadline} ms. The script is not complete." }
+
+const SCRIPT_STUCK: resultText.Pair = { today: "script failed at {where}: it did not end and was stopped after {deadline}ms", text: "script failed at {where}: It did not end. Mercury stopped it after {deadline} ms." }
+
+const SCRIPT_LEFT: resultText.Pair = { today: "script at {where}: the page went away before it gave a value", text: "script at {where}: The page changed before the script gave a value." }
+
 const PRESSED: resultText.Pair = { today: "press {keys} at {where}", text: "press {keys} at {where}" }
+
+const SELECT_NAVIGATED: resultText.Pair = { today: "select {selector} (by {via}): now {chosen} — navigated to {where} (from {from})", text: "select {selector} (by {via}): now {chosen}. Moved to {where} from {from}." }
 
 const PRESS_NAVIGATED: resultText.Pair = { today: "press {keys} — navigated to {where} (from {from})", text: "press {keys}: Moved to {where} from {from}." }
 
@@ -221,6 +275,10 @@ const READ_ONLY: resultText.Pair = { today: "type refused: {desc} is readOnly �
 const FILE_INPUT: resultText.Pair = { today: "type refused: {desc} is a file input — op:\"upload\" with files sets it", text: "type refused: {desc} is a file input. Use op:\"upload\" with files to set it." }
 
 const BUTTON_INPUT: resultText.Pair = { today: "type refused: {desc} is type={kind} — use op:\"click\" to operate it", text: "type refused: {desc} is type={kind}. Use op:\"click\" to operate it." }
+
+const ONE_LINE: resultText.Pair = { today: "{desc} takes one line, so the lines of the text stand in it with a space between them", text: "{desc} takes one line, so Mercury put a space between the lines of the text." }
+
+const LEFT_DIALOG: resultText.Pair = { today: "a dialog stood open for the person: {dialog}; this operation needs the page, so Mercury answered no", text: "A dialog was open for the user: {dialog}. This operation needs the page, so Mercury gave the answer no." }
 
 const NOT_TEXT_INPUT: resultText.Pair = { today: "type refused: {desc} is type={kind}, not a text-bearing input — nothing typed", text: "type refused: {desc} is type={kind}, not a text input. Nothing typed." }
 
@@ -302,6 +360,8 @@ const LATE_DOWNLOAD_NOW: resultText.Pair = { today: "the page started a download
 
 const LATE_DOWNLOAD_LATE: resultText.Pair = { today: "a download began after the last act — {words}", text: "A download started after the last action: {words}" }
 
+const ON_ITS_WAY: resultText.Pair = { today: "the page is navigating to {pending}, which has not arrived yet; op:\"waitFor\" waits for it", text: "The page started navigation to {pending}. The new page has not arrived. op:\"waitFor\" waits for it." }
+
 const NAVIGATING_WAIT: resultText.Pair = { today: "navigating to {pending}, which had not arrived when the {deadline}ms deadline passed — a page answers no read until its navigation ends (op:\"waitFor\" with a timeoutMs waits for it to land; op:\"open\" elsewhere leaves it for sure; op:\"reload\" loads {url} again, and a page that sends itself on each time it loads will do so again)", text: "loading {pending} after {deadline}ms. Reads must wait until navigation ends.\n\n Use op:\"waitFor\" with timeoutMs to wait. \n\nUse op:\"open\" elsewhere to leave. Use op:\"reload\" to reload {url}. Pages that redirect on each load will redirect again." }
 
 const NAVIGATING_REPEAT: resultText.Pair = { today: "navigating to {pending}, which had not arrived when the {deadline}ms deadline passed — a page answers no read until its navigation ends (the same call with a longer timeoutMs waits for it; op:\"open\" elsewhere leaves it for sure; op:\"reload\" loads {url} again, and a page that sends itself on each time it loads will do so again)", text: "loading {pending} after {deadline}ms. Reads must wait until navigation ends.\n\n Repeat this call with a longer timeoutMs to wait. Use op:\"open\" elsewhere to leave. Use op:\"reload\" to reload {url}. Pages that redirect on each load will redirect again." }
@@ -309,6 +369,18 @@ const NAVIGATING_REPEAT: resultText.Pair = { today: "navigating to {pending}, wh
 const LEASE_KEEP: resultText.Pair = { today: "\n  note: tab {tab} is kept past the 5-minute idle lease, until op:\"close\" or the session ends", text: "\n  note: Tab {tab} stays open after 5 idle minutes until op:\"close\" or session end." }
 
 const LEASE_RESET: resultText.Pair = { today: "\n  note: tab {tab} closes with the 5-minute idle lease again", text: "\n  note: Tab {tab} again closes after 5 idle minutes." }
+
+const WOKEN: resultText.Pair = { today: "\n  note: tab {tab} {reason} and is open again at {where}; its script state and history are new{fields}", text: "\n  note: Tab {tab} {reason}. It is open again at {where}. Its script state and history are new.{fields}" }
+
+const FIELDS_BACK: resultText.Pair = { today: "; form values put back: {count}", text: " Form values put back: {count}." }
+
+const FIELDS_LOST: resultText.Pair = { today: "; form values that are not back: {count}", text: " Form values that are not back: {count}." }
+
+const HEADERS_GONE: resultText.Pair = { today: "; its headers and credentials are not back: set them again with op:\"viewport\"", text: " Its headers and credentials are not back. Set them again with op:\"viewport\"." }
+
+const FIELDS_NEW: resultText.Pair = { today: "; its form values and session storage are new too", text: " Its form values and session data are also new." }
+
+const WAKE_FAILED: resultText.Pair = { today: "{op}: tab {tab} {reason}, and its page {url} did not open again: {why}", text: "{op}: Tab {tab} {reason}. Its page {url} did not open again: {why}" }
 
 const CENSUS: resultText.Pair = { today: "\n  page: {chars} chars of body text", text: "\n  page: {chars} characters of body text" }
 
@@ -377,6 +449,10 @@ const KEPT_DEVICE_SIZE: resultText.Pair = { today: "kept: device {device} with i
 const VIEWPORT_ANSWER_RELOAD: resultText.Pair = { today: "{viewport} at {where} (the page was reloaded: mobile or touch changed)", text: "{viewport} at {where}. Page reload after a mobile or touch change." }
 
 const VIEWPORT_ANSWER_UNCHANGED: resultText.Pair = { today: "{viewport} at {where}", text: "{viewport} at {where}" }
+
+const FIELD_SET: resultText.Pair = { today: "type: {desc} is {value} now{plus} at {where}", text: "type: {desc} is {value} now{plus} at {where}" }
+
+const FIELD_KEPT: resultText.Pair = { today: "type refused: {desc} is type={kind}: it takes {form}, not {given} \u{2014} it still holds {value}", text: "type refused: {desc} is type={kind}. It takes {form}, not {given}. It still holds {value}." }
 
 const TYPED: resultText.Pair = { today: "type: {chars} chars into {desc}{plus}{length} at {where}", text: "type: {chars} characters into {desc}{plus}{length} at {where}" }
 

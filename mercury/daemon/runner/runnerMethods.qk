@@ -1,5 +1,3 @@
-const DEFAULT_CAPABILITIES: wireMethods.Capabilities = { holds_asks: false, elicitation: false, partial_rows: false }
-
 function initializeResultOf(sessionId: string | null, fileCheckpoints: wireMethods.FileCheckpointsFact, version: string, pid: int): json.Value {
   let out: Map<string, json.Value> = new Map()
   out.set("protocol", { kind: "int", int: sessionVerbs.RUNNER_PROTOCOL })
@@ -22,21 +20,31 @@ door function noteReload() {
   reloadDue = true
 }
 
-door function takeReload(): bool {
-  const due = reloadDue
+door function reloadAsked(ticket: int): bool {
+  jobs.heeds(ticket)
+  return reloadDue
+}
+
+door function reloadTaken() {
   reloadDue = false
-  return due
+}
+
+function takeReload(ticket: int): bool {
+  if (!reloadAsked(ticket)) return false
+  reloadTaken()
+  return true
 }
 
 function credentialsChanged() uses files, shell {
   idleRefresh.cancel()
+  macOsKeychainStorage.lookAgain()
   globalConfig.readGlobalConfigAgain()
   anthropicLimits.resetLimitsForCredentialSwitch()
+  openaiUsageState.forgetOpenaiUsageRead()
   signInLedger.noteCredentialChange()
   anthropicCatalogue.forget()
   openaiCatalogue.forget()
   compatRoadCatalogue.forget()
-  crewAccountChange.noteCrewAccountChange()
 }
 
 function windowEnvironmentArrived(params: json.Value) uses files, shell, secrets {
@@ -44,9 +52,7 @@ function windowEnvironmentArrived(params: json.Value) uses files, shell, secrets
   if (env == null) {
     return
   }
-  hostEnv.windowTaken(env)
-  storedKeys.guardKeysOf(env)
-  shell.setenv("TZ", hostEnv.windowVar("TZ"))
+  windowEnvironments.taken(env)
 }
 
 function titleArrived(title: string) uses files, shell, screen, clock, random {
@@ -56,9 +62,14 @@ function titleArrived(title: string) uses files, shell, screen, clock, random {
   }
 }
 
+function typed(session: string) {
+  idleRefresh.typing(session)
+  if (session == runnerPorts.state().sessionId) resumeSnapshot.typed()
+}
+
 function bindRunnerMethods(p: int) {
   peer.onNotification(p, sessionVerbs.runnerName("credentialsChanged"), _params => credentialsChanged())
-  peer.onNotification(p, sessionVerbs.runnerName("typing"), params => idleRefresh.typing(wirecore.text(params, "session_id")))
+  peer.onNotification(p, sessionVerbs.runnerName("typing"), params => typed(wirecore.text(params, "session_id")))
   peer.onNotification(p, sessionVerbs.runnerName("setTitle"), params => titleArrived(wirecore.text(params, "title")))
   peer.onNotification(p, sessionVerbs.runnerName("extensionsChanged"), _params => noteReload())
   peer.onNotification(p, sessionVerbs.runnerName("windowEnvironment"), params => windowEnvironmentArrived(params))

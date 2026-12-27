@@ -9,11 +9,6 @@ function prependBullets(items: string[]): string[] {
   return result
 }
 
-function platformName(): string uses files {
-  const system = files.system()
-  return system == "macos" ? "darwin" : system == "windows" ? "win32" : system
-}
-
 function modelCurrencySection(): string {
   return `${prompts.MODEL_CURRENCY_NOTE} ${prompts.PROVIDER_SKILL_PRECEDENCE}`
 }
@@ -22,25 +17,14 @@ function scratchpadLineFor(agentId: string | null): string uses files, shell, ra
   return prompts.scratchpadPromptLine(scratchpad.ensureScratchpadDir(agentId), agentId == null ? "session" : "crewmate")
 }
 
-function environmentLines(agentId: string | null, withScratchpad: bool): string[] uses files, shell, clock, random {
-  let lines: string[] = []
-  if (withScratchpad) {
-    lines.push(scratchpadLineFor(agentId))
-  }
-  lines.push(`Platform: ${platformName()}`)
-  lines.push(`Shell: ${shellRecord.shellLineWords()}`)
-  lines.push(`OS Version: ${words.platformKernelLine()}`)
-  return lines
+function environmentLines(): string[] uses files, shell, clock {
+  return [`Platform: ${hostPaths.nodePlatform()}`, `Shell: ${shellRecord.shellLineWords()}`, `OS Version: ${words.platformKernelLine()}`]
 }
 
-function buildEnvBlock(modelId: string, agentId: string | null, withScratchpad: bool): string uses files, shell, random, clock {
-  const env = prompts.envBlock([`Working directory: ${filesCwd.getCwd(agentId ?? "")}`, ...environmentLines(agentId, withScratchpad)])
+function buildEnvBlock(modelId: string, agentId: string | null): string uses files, shell, random, clock {
+  const env = prompts.envBlock([`Working directory: ${filesCwd.getCwd(agentId ?? "")}`, ...environmentLines()])
   const cutoff = factsCapabilities.getModelKnowledgeCutoff(modelId)
   return cutoff == null ? env : `${env}\n\n${prompts.knowledgeCutoffLine(cutoff)}`
-}
-
-function computeEnvInfo(modelId: string, agentId: string | null): string uses files, shell, random, clock {
-  return `${buildEnvBlock(modelId, agentId, true)}\n\n${modelCurrencySection()}`
 }
 
 function computeSimpleEnvInfo(modelId: string): string uses files, shell, random, clock {
@@ -48,7 +32,7 @@ function computeSimpleEnvInfo(modelId: string): string uses files, shell, random
   if (routeLaw.declaredRouteOf(modelId) == "local" && !localPromptProfile.localPromptProfileApplies(modelId)) {
     items.push(prompts.localFilesItem(filesCwd.getOriginalCwd()))
   }
-  for (const line of environmentLines(null, false)) {
+  for (const line of environmentLines()) {
     items.push(line)
   }
   const cutoff = factsCapabilities.getModelKnowledgeCutoff(modelId)
@@ -61,7 +45,7 @@ function computeSimpleEnvInfo(modelId: string): string uses files, shell, random
 function projectEstateSection(toolNames: string[]): string {
   const record = toolNames.includes(prompts.RECORD_CONVENTION_TOOL_NAME) ? prompts.estateRecord(prompts.RECORD_CONVENTION_TOOL_NAME) : ""
   const pin = toolNames.includes(namesMemory.RETAIN_TOOL_NAME) ? prompts.estatePin(namesMemory.RETAIN_TOOL_NAME) : ""
-  const items = [prompts.ESTATE_INSTRUCTION_FILE, prompts.estateConvention(record, pin), prompts.ESTATE_HOOKS]
+  const items = [`${prompts.ESTATE_INSTRUCTION_FILE}; ${workGuards.noHandoffFile()}`, prompts.estateConvention(record, pin), prompts.ESTATE_HOOKS]
   return `# The project estate\n\n${prependBullets(items).join("\n")}`
 }
 
@@ -85,14 +69,14 @@ function shortSeat(blocks: string[]): string[] {
   return out
 }
 
-function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, enabledToolNames: string[] | null, agentId: string | null): string[] uses files, shell, random, clock {
+function enhanceSystemPromptWithEnvDetails(guards: workGuards.Guards, existing: string[], model: string, enabledToolNames: string[] | null, agentId: string | null): string[] uses files, shell, random, clock, screen {
   const filtered = existing.filter(block => block != "")
   if (localPromptProfile.localPromptProfileApplies(model)) {
     let rewritten: string[] = []
     for (const block of filtered) {
       rewritten.push(block == mercuryContract.MERCURY_CONSTITUTION ? localPromptProfile.localLaw(model) : block.startsWith("<subagent-doctrine>") ? prompts.LOCAL_CREWMATE_DOCTRINE : block)
     }
-    return [...rewritten, `Notes:\n${prependBullets(prompts.LOCAL_CREWMATE_NOTES).join("\n")}`, buildEnvBlock(model, agentId, false), scratchpadLineFor(agentId)]
+    return [...rewritten, `Notes:\n${prependBullets([...prompts.LOCAL_CREWMATE_NOTES, guards.note].filter(note => note != "")).join("\n")}`, buildEnvBlock(model, agentId)]
   }
   const short = promptTier.promptTierOf(model) == "short" && (enabledToolNames == null || enabledToolNames.includes(crewBoard.CREW_BOARD_TOOL_NAME))
   let notes: string[] = []
@@ -100,6 +84,9 @@ function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, en
     notes.push(prompts.BATCHING_INSTRUCTION)
   }
   notes.push(prompts.crewmateBashNote(bash.BASH_TOOL_NAME))
+  if (guards.note != "") {
+    notes.push(guards.note)
+  }
   if (autoFoldWindow.isAutoFoldEnabled(autoFoldWindow.seated(model))) {
     notes.push(prompts.CREWMATE_FOLD_NOTE)
   }
@@ -109,7 +96,7 @@ function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, en
     notes.push(prompts.PERIOD_NOTE)
   }
   const notesBlock = `Notes:\n${prependBullets(notes).join("\n")}`
-  return [...(short ? shortSeat(filtered) : filtered), notesBlock, computeEnvInfo(model, agentId)]
+  return [...(short ? shortSeat(filtered) : filtered), notesBlock, buildEnvBlock(model, agentId)]
 }
 
 cache(64) let localStartTasks: Map<string, string | null> = new Map()
@@ -137,11 +124,11 @@ function isFirstTurnSegment(segment: string): bool {
   return segment.startsWith(HEAD_LABEL) || segment.startsWith(`${MEMORY_HEADING}\n`) || segment.startsWith(entryKnapsack.MEMORY_AT_START_HEADING) || segment.startsWith(prompts.ENTRY_PAGE_HEADING) || segment.startsWith(prompts.SCRATCHPAD_LINE_HEAD)
 }
 
-function withSystemContext(systemPrompt: string[], context: string[][], model: string): string[] uses shell {
+function withSystemContext(guards: workGuards.Guards, systemPrompt: string[], context: string[][], model: string): string[] uses shell {
   if (recordedComposition.isWholeRecordedComposition(systemPrompt) || !localPromptProfile.localPromptProfileApplies(model)) {
-    return apiSystemAndToolSchema.appendSystemContext(systemPrompt, context)
+    return apiSystemAndToolSchema.appendSystemContext(guards, systemPrompt, context)
   }
-  return apiSystemAndToolSchema.appendSystemContext(systemPrompt.filter(segment => !isFirstTurnSegment(segment)), context.filter(pair => pair[0] != "gitStatus"))
+  return apiSystemAndToolSchema.appendSystemContext(guards, systemPrompt.filter(segment => !isFirstTurnSegment(segment)), context.filter(pair => pair[0] != "gitStatus"))
 }
 
 function localFirstTurnFacts(agentId: string | null, task: string): string[][] uses files, clock, shell, screen, random {
@@ -262,6 +249,7 @@ function scratchpadSpec(local: bool): systemPromptSections.SystemPromptSection {
 function prepareForRunner(model: string) uses files, shell, clock, random, screen {
   if (model == "" || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE")) || turnPrompt.briefs().custom != null) return
   tools.builtins()
+  interpreters.evalAvailability(filesCwd.getCwd(""))
   const local = localPromptProfile.localPromptProfileApplies(model)
   systemPromptSections.resolveSystemPromptSections([languageSpec(), memorySection(), environmentSection(model, local), contractSection(), scratchpadSpec(local)])
 }

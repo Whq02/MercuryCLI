@@ -1,7 +1,10 @@
 const GPT_SERVED_WINDOW_SUFFIX = "[served]"
 const CONVENTION_WIRE_EFFORT = "high"
 const WIRE_EFFORT_WORDS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-const CODEX_MODES = ["ultra", "persistent"]
+const ULTRA = "ultra"
+const PERSISTENT = "persistent"
+const PERSISTENT_ON_A_PLAN = "disabled"
+const BEYOND_THE_LADDER = [ULTRA, PERSISTENT]
 
 const WIRE_EFFORT_RANK: Map<string, int> = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 }
 
@@ -17,6 +20,7 @@ type PriceTier = { costInPerMtok?: float, costOutPerMtok?: float, cachedInPerMto
 
 type GptDisplayPin = {
   id: string,
+  aliases?: string[],
   displayName: string,
   released?: string,
   observedAt: string,
@@ -159,7 +163,7 @@ function nearestSupportedWireEffort(requested: string, supported: string[]): str
   if (requested != "" && supported.includes(requested)) {
     return requested
   }
-  const want = CODEX_MODES.includes(requested) ? WIRE_EFFORT_WORDS.length : wireEffortRank(requested)
+  const want = BEYOND_THE_LADDER.includes(requested) ? WIRE_EFFORT_WORDS.length : wireEffortRank(requested)
   if (want < 0) {
     return null
   }
@@ -209,7 +213,7 @@ function gptPriceTierFor(pin: GptDisplayPin, promptTokens: int | null, today: st
 }
 
 const GPT_DISPLAY_PINS: GptDisplayPin[] = [
-  { id: "gpt-6.3-astra", displayName: "GPT-6.3 Astra", released: "2026-12-11", observedAt: "2026-12-12", source: "https://developers.openai.com/api/docs/models/gpt-6.3-astra", priceSource: "https://developers.openai.com/api/docs/pricing", fastMultiplier: 2, promptCache: { instructions: "after-input", key: "accounting", source: "https://developers.openai.com/api/docs/guides/prompt-caching" }, contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 8, costOutPerMtok: 40, cachedInPerMtok: 0.4, cacheWritePerMtok: 10, supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"], inputModalities: ["text", "image", "audio"], knowledgeCutoff: "2026-05-18", longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6.3-astra", displayName: "GPT-6.3 Astra", released: "2026-12-11", observedAt: "2026-12-12", source: "https://developers.openai.com/api/docs/models/gpt-6.3-astra", priceSource: "https://developers.openai.com/api/docs/pricing", fastMultiplier: 2, promptCache: { instructions: "after-input", key: "accounting", source: "https://developers.openai.com/api/docs/guides/prompt-caching" }, contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 8, costOutPerMtok: 40, cachedInPerMtok: 0.4, cacheWritePerMtok: 10, supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", PERSISTENT], inputModalities: ["text", "image", "audio"], knowledgeCutoff: "2026-05-18", longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   { id: "gpt-6.2-sol", displayName: "GPT-6.2 Sol", observedAt: "2026-11-17", source: "https://developers.openai.com/api/docs/models/gpt-6.2-sol", contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 2, costOutPerMtok: 10, cachedInPerMtok: 0.1, cacheWritePerMtok: 2.5, supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"], defaultReasoningEffort: "medium", inputModalities: ["text", "image"], knowledgeCutoff: "2026-06-01", longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   { id: "gpt-6.2-astra", displayName: "GPT-6.2 Astra", released: "2026-11-17", observedAt: "2026-11-17", source: "https://developers.openai.com/api/docs/models/gpt-6.2-astra", contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 8, costOutPerMtok: 40, cachedInPerMtok: 0.4, cacheWritePerMtok: 10, supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"], defaultReasoningEffort: "medium", inputModalities: ["text", "image"], knowledgeCutoff: "2026-05-18", longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   {
@@ -235,11 +239,13 @@ const GPT_DISPLAY_PINS: GptDisplayPin[] = [
   { id: "gpt-6.1-terra", displayName: "GPT-6.1 Terra", observedAt: "2026-11-17", source: "https://developers.openai.com/api/docs/models/gpt-6.1-terra", contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 1, costOutPerMtok: 5, cachedInPerMtok: 0.05, cacheWritePerMtok: 1.25, supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"], defaultReasoningEffort: "medium", inputModalities: ["text", "image"], knowledgeCutoff: "2026-06-01", longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   { id: "gpt-6-sol", displayName: "GPT-6 Sol", observedAt: "2026-12-12", source: "https://developers.openai.com/api/docs/models/gpt-6-sol.md", knowledgeCutoff: "2026-04-20", contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 2, costOutPerMtok: 10, cachedInPerMtok: 0.2, cacheWritePerMtok: 2.5, supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"], defaultReasoningEffort: "medium", longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   { id: "gpt-6-luna", displayName: "GPT-6 Luna", observedAt: "2026-12-12", source: "https://developers.openai.com/api/docs/models/gpt-6-luna.md", knowledgeCutoff: "2026-05-18", contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 0.1, costOutPerMtok: 0.5, cachedInPerMtok: 0.01, cacheWritePerMtok: 0.125, supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"], defaultReasoningEffort: "medium", longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6.2-cyber", displayName: "GPT-6.2 Cyber", observedAt: "2026-12-24", source: "https://developers.openai.com/api/docs/models/gpt-6.2-cyber.md", variantKind: "specialised", contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, inputModalities: ["text"], costInPerMtok: 40, costOutPerMtok: 200, cachedInPerMtok: 2, cacheWritePerMtok: 50, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   { id: "gpt-6-cyber", displayName: "GPT-6 Cyber", observedAt: "2026-12-09", source: "https://developers.openai.com/api/docs/models/gpt-6-cyber.md", variantKind: "specialised", contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 20, costOutPerMtok: 100, cachedInPerMtok: 2, cacheWritePerMtok: 25, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   {
     id: "gpt-5.6-sol",
+    aliases: ["gpt-daybreak-blue-latest"],
     displayName: "GPT-5.6 Sol",
-    observedAt: "2026-11-18",
+    observedAt: "2026-12-26",
     source: "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
     priceSource: "https://developers.openai.com/api/docs/pricing",
     contextWindow: 1_050_000,
@@ -249,7 +255,7 @@ const GPT_DISPLAY_PINS: GptDisplayPin[] = [
     costOutPerMtok: 20,
     cachedInPerMtok: 0.4,
     cacheWritePerMtok: 5,
-    announced: { effectiveOn: "2026-12-01", costInPerMtok: 5, costOutPerMtok: 30, cacheWritePerMtok: 6.25 },
+    announced: { effectiveOn: "2026-12-01", costInPerMtok: 5, costOutPerMtok: 30, cachedInPerMtok: 0.5, cacheWritePerMtok: 6.25 },
     supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
     defaultReasoningEffort: "medium",
     knowledgeCutoff: "2026-02-16",
@@ -291,21 +297,51 @@ const GPT_DISPLAY_PINS: GptDisplayPin[] = [
     knowledgeCutoff: "2026-02-16",
     longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 }
   },
-  { id: "gpt-5.6-cyber", displayName: "GPT-5.6 Cyber", observedAt: "2026-11-18", source: "https://developers.openai.com/api/docs/models/gpt-5.6-cyber.md", priceSource: "https://developers.openai.com/api/docs/pricing", variantKind: "specialised", contextWindow: 400_000, maxInputTokens: 272_000, outputMax: 128_000, costInPerMtok: 12.5, costOutPerMtok: 75, cachedInPerMtok: 1.25, cacheWritePerMtok: 15.625 },
-  { id: "gpt-5.5", displayName: "GPT-5.5", observedAt: "2026-12-12", source: "https://developers.openai.com/api/docs/models/gpt-5.5.md", knowledgeCutoff: "2025-12-01", contextWindow: 1_050_000, outputMax: 128_000, costInPerMtok: 5, costOutPerMtok: 30, cachedInPerMtok: 0.5, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
-  { id: "gpt-5.5-pro", displayName: "GPT-5.5 Pro", observedAt: "2026-12-12", source: "https://developers.openai.com/api/docs/models/gpt-5.5-pro.md", priceSource: "https://developers.openai.com/api/docs/pricing", variantKind: "premium", knowledgeCutoff: "2025-12-01", contextWindow: 1_050_000, outputMax: 128_000, costInPerMtok: 30, costOutPerMtok: 180, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-5.6-cyber", aliases: ["gpt-daybreak-red-latest"], displayName: "GPT-5.6 Cyber", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.6-cyber.md", priceSource: "https://developers.openai.com/api/docs/pricing", variantKind: "specialised", contextWindow: 400_000, maxInputTokens: 272_000, outputMax: 128_000, costInPerMtok: 12.5, costOutPerMtok: 75, cachedInPerMtok: 1.25, cacheWritePerMtok: 15.625 },
+  { id: "gpt-5.5", aliases: ["gpt-5.5-2026-04-23"], displayName: "GPT-5.5", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.5.md", knowledgeCutoff: "2025-12-01", supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh"], defaultReasoningEffort: "medium", inputModalities: ["text", "image"], contextWindow: 1_050_000, outputMax: 128_000, costInPerMtok: 5, costOutPerMtok: 30, cachedInPerMtok: 0.5, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-5.5-pro", aliases: ["gpt-5.5-pro-2026-04-23"], displayName: "GPT-5.5 Pro", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.5-pro.md", priceSource: "https://developers.openai.com/api/docs/pricing", variantKind: "premium", knowledgeCutoff: "2025-12-01", supportedReasoningEfforts: ["medium", "high", "xhigh"], defaultReasoningEffort: "high", inputModalities: ["text", "image"], contextWindow: 1_050_000, outputMax: 128_000, costInPerMtok: 30, costOutPerMtok: 180, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   { id: "gpt-5.5-cyber-preview", displayName: "GPT-5.5 Cyber", observedAt: "2026-11-18", source: "https://developers.openai.com/api/docs/pricing", variantKind: "specialised", status: "deprecated", statusSource: "https://developers.openai.com/api/docs/deprecations", costInPerMtok: 12.5, costOutPerMtok: 75, cachedInPerMtok: 1.25 },
-  { id: "gpt-5.4", displayName: "GPT-5.4", observedAt: "2026-12-12", source: "https://developers.openai.com/api/docs/models/gpt-5.4.md", knowledgeCutoff: "2025-08-31", contextWindow: 1_050_000, outputMax: 128_000, costInPerMtok: 2.5, costOutPerMtok: 15, cachedInPerMtok: 0.25, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
-  { id: "gpt-5.4-pro", displayName: "GPT-5.4 Pro", observedAt: "2026-12-12", source: "https://developers.openai.com/api/docs/models/gpt-5.4-pro.md", variantKind: "premium", knowledgeCutoff: "2025-08-31", contextWindow: 1_050_000, outputMax: 128_000, costInPerMtok: 30, costOutPerMtok: 180, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
-  { id: "gpt-5.4-mini", displayName: "GPT-5.4 Mini", observedAt: "2026-12-12", source: "https://developers.openai.com/api/docs/models/gpt-5.4-mini.md", knowledgeCutoff: "2025-08-31", contextWindow: 400_000, maxInputTokens: 272_000, outputMax: 128_000, costInPerMtok: 0.75, costOutPerMtok: 4.5, cachedInPerMtok: 0.075 },
-  { id: "gpt-5.4-nano", displayName: "GPT-5.4 nano", observedAt: "2026-12-12", source: "https://developers.openai.com/api/docs/models/gpt-5.4-nano.md", status: "deprecated", knowledgeCutoff: "2025-08-31", contextWindow: 400_000, maxInputTokens: 272_000, outputMax: 128_000, costInPerMtok: 0.2, costOutPerMtok: 1.25, cachedInPerMtok: 0.02 },
-  { id: "gpt-5.2", displayName: "GPT-5.2", observedAt: "2026-12-09", source: "https://developers.openai.com/api/docs/models/gpt-5.2.md", contextWindow: 400_000, outputMax: 128_000, costInPerMtok: 1.75, costOutPerMtok: 14, cachedInPerMtok: 0.175, supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh"], defaultReasoningEffort: "none", inputModalities: ["text", "image"], knowledgeCutoff: "2025-08-31" },
-  { id: "gpt-5.2-pro", displayName: "GPT-5.2 Pro", observedAt: "2026-12-09", source: "https://developers.openai.com/api/docs/models/gpt-5.2-pro.md", variantKind: "premium", contextWindow: 400_000, outputMax: 128_000, costInPerMtok: 21, costOutPerMtok: 168, supportedReasoningEfforts: ["medium", "high", "xhigh"], inputModalities: ["text", "image"], knowledgeCutoff: "2025-08-31" },
+  { id: "gpt-5.4", aliases: ["gpt-5.4-2026-03-05"], displayName: "GPT-5.4", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.4.md", knowledgeCutoff: "2025-08-31", supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh"], defaultReasoningEffort: "none", inputModalities: ["text", "image"], contextWindow: 1_050_000, outputMax: 128_000, costInPerMtok: 2.5, costOutPerMtok: 15, cachedInPerMtok: 0.25, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-5.4-pro", aliases: ["gpt-5.4-pro-2026-03-05"], displayName: "GPT-5.4 Pro", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.4-pro.md", variantKind: "premium", knowledgeCutoff: "2025-08-31", supportedReasoningEfforts: ["medium", "high", "xhigh"], defaultReasoningEffort: "medium", inputModalities: ["text", "image"], contextWindow: 1_050_000, outputMax: 128_000, costInPerMtok: 30, costOutPerMtok: 180, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-5.4-mini", aliases: ["gpt-5.4-mini-2026-03-17"], displayName: "GPT-5.4 Mini", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.4-mini.md", knowledgeCutoff: "2025-08-31", supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh"], defaultReasoningEffort: "none", inputModalities: ["text", "image"], contextWindow: 400_000, maxInputTokens: 272_000, outputMax: 128_000, costInPerMtok: 0.75, costOutPerMtok: 4.5, cachedInPerMtok: 0.075 },
+  { id: "gpt-5.4-nano", aliases: ["gpt-5.4-nano-2026-03-17"], displayName: "GPT-5.4 nano", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.4-nano.md", status: "deprecated", knowledgeCutoff: "2025-08-31", supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh"], defaultReasoningEffort: "none", inputModalities: ["text", "image"], contextWindow: 400_000, maxInputTokens: 272_000, outputMax: 128_000, costInPerMtok: 0.2, costOutPerMtok: 1.25, cachedInPerMtok: 0.02 },
+  { id: "gpt-5.2", aliases: ["gpt-5.2-2025-12-11"], displayName: "GPT-5.2", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.2.md", contextWindow: 400_000, outputMax: 128_000, costInPerMtok: 1.75, costOutPerMtok: 14, cachedInPerMtok: 0.175, supportedReasoningEfforts: ["none", "low", "medium", "high", "xhigh"], defaultReasoningEffort: "none", inputModalities: ["text", "image"], knowledgeCutoff: "2025-08-31" },
+  { id: "gpt-5.2-pro", aliases: ["gpt-5.2-pro-2025-12-11"], displayName: "GPT-5.2 Pro", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.2-pro.md", variantKind: "premium", contextWindow: 400_000, outputMax: 128_000, costInPerMtok: 21, costOutPerMtok: 168, supportedReasoningEfforts: ["medium", "high", "xhigh"], inputModalities: ["text", "image"], knowledgeCutoff: "2025-08-31" },
+  { id: "gpt-5.3-codex", displayName: "GPT-5.3-Codex", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.3-codex.md", status: "deprecated", contextWindow: 400_000, maxInputTokens: 272_000, outputMax: 128_000, costInPerMtok: 1.75, costOutPerMtok: 14, cachedInPerMtok: 0.175, supportedReasoningEfforts: ["low", "medium", "high", "xhigh"], inputModalities: ["text", "image"], knowledgeCutoff: "2025-08-31" },
+  { id: "gpt-5.1", aliases: ["gpt-5.1-2025-11-13"], displayName: "GPT-5.1", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-5.1.md", status: "deprecated", contextWindow: 400_000, outputMax: 128_000, costInPerMtok: 1.25, costOutPerMtok: 10, cachedInPerMtok: 0.125, supportedReasoningEfforts: ["none", "low", "medium", "high"], defaultReasoningEffort: "none", inputModalities: ["text", "image"], knowledgeCutoff: "2024-09-30" },
+  { id: "gpt-4.1", aliases: ["gpt-4.1-2025-04-14"], displayName: "GPT-4.1", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-4.1.md", status: "deprecated", contextWindow: 1_047_576, outputMax: 32_768, costInPerMtok: 2, costOutPerMtok: 8, cachedInPerMtok: 0.5, supportedReasoningEfforts: [], inputModalities: ["text", "image"], knowledgeCutoff: "2024-06-01" },
+  { id: "gpt-4.1-mini", aliases: ["gpt-4.1-mini-2025-04-14"], displayName: "GPT-4.1 mini", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-4.1-mini.md", status: "deprecated", contextWindow: 1_047_576, outputMax: 32_768, costInPerMtok: 0.4, costOutPerMtok: 1.6, cachedInPerMtok: 0.1, supportedReasoningEfforts: [], inputModalities: ["text", "image"], knowledgeCutoff: "2024-06-01" },
+  { id: "gpt-4o", aliases: ["gpt-4o-2024-08-06"], displayName: "GPT-4o", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-4o.md", status: "deprecated", contextWindow: 128_000, outputMax: 16_384, costInPerMtok: 2.5, costOutPerMtok: 10, cachedInPerMtok: 1.25, supportedReasoningEfforts: [], inputModalities: ["text", "image"], knowledgeCutoff: "2023-10-01" },
+  { id: "gpt-4o-mini", aliases: ["gpt-4o-mini-2024-07-18"], displayName: "GPT-4o mini", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/gpt-4o-mini.md", status: "deprecated", contextWindow: 128_000, outputMax: 16_384, costInPerMtok: 0.15, costOutPerMtok: 0.6, cachedInPerMtok: 0.075, supportedReasoningEfforts: [], inputModalities: ["text", "image"], knowledgeCutoff: "2023-10-01" },
+  { id: modelIds.CHAT_LATEST.value, displayName: "Chat Latest", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/models/chat-latest.md", contextWindow: 400_000, maxInputTokens: 272_000, outputMax: 128_000, costInPerMtok: 5, costOutPerMtok: 30, cachedInPerMtok: 0.5, supportedReasoningEfforts: [], inputModalities: ["text", "image"], knowledgeCutoff: "2026-04-20" },
+  { id: "gpt-6-rosalind", displayName: "GPT-6 Rosalind", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 10, costOutPerMtok: 50, cachedInPerMtok: 1, cacheWritePerMtok: 12.5, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-rosalind-research", displayName: "GPT-Rosalind-Research", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 5, costOutPerMtok: 25, cachedInPerMtok: 0.5 },
+  { id: "gpt-rosalind-discovery", displayName: "GPT-Rosalind-Discovery", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 5, costOutPerMtok: 25, cachedInPerMtok: 0.5 },
+  { id: "gpt-6.3-astra-law", displayName: "GPT-6.3 Astra Law", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 8, costOutPerMtok: 40, cachedInPerMtok: 0.4, cacheWritePerMtok: 10, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6.2-astra-law", displayName: "GPT-6.2 Astra Law", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 8, costOutPerMtok: 40, cachedInPerMtok: 0.4, cacheWritePerMtok: 10, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6-astra-law", displayName: "GPT-6 Astra Law", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 10, costOutPerMtok: 50, cachedInPerMtok: 1, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6.3-astra-healthcare", displayName: "GPT-6.3 Astra Healthcare", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 8, costOutPerMtok: 40, cachedInPerMtok: 0.4, cacheWritePerMtok: 10, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6.2-astra-healthcare", displayName: "GPT-6.2 Astra Healthcare", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 8, costOutPerMtok: 40, cachedInPerMtok: 0.4, cacheWritePerMtok: 10, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6.2-sol-healthcare", displayName: "GPT-6.2 Sol Healthcare", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 2, costOutPerMtok: 10, cachedInPerMtok: 0.1, cacheWritePerMtok: 2.5, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6-astra-healthcare", displayName: "GPT-6 Astra Healthcare", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 10, costOutPerMtok: 50, cachedInPerMtok: 1, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6.1-sol-healthcare", displayName: "GPT-6.1 Sol Healthcare", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 2, costOutPerMtok: 10, cachedInPerMtok: 0.1, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6.1-terra-healthcare", displayName: "GPT-6.1 Terra Healthcare", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 1, costOutPerMtok: 5, cachedInPerMtok: 0.05, cacheWritePerMtok: 1.25, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: "gpt-6-luna-healthcare", displayName: "GPT-6 Luna Healthcare", observedAt: "2026-12-26", source: "https://developers.openai.com/api/docs/pricing#specialized-models", variantKind: "specialised", costInPerMtok: 0.1, costOutPerMtok: 0.5, cachedInPerMtok: 0.01, cacheWritePerMtok: 0.125, longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
 ]
 
 function gptDisplayPin(id: string): GptDisplayPin | null {
   const lower = stripGptServedWindowSuffix(id).trim().toLowerCase()
-  return GPT_DISPLAY_PINS.find(p => p.id == lower)
+  const pin = GPT_DISPLAY_PINS.find(p => p.id == lower || (p.aliases ?? []).includes(lower))
+  return pin == null || pin.id == lower ? pin : { ...pin, id: lower }
+}
+
+function gptChargesCacheWrites(id: string): bool {
+  const pin = gptDisplayPin(id)
+  if (pin != null && pin.costInPerMtok != null) {
+    return pin.cacheWritePerMtok != null
+  }
+  const identity = parseGptModelId(id)
+  return identity != null && (identity.major > 5 || (identity.major == 5 && identity.minor >= 6))
 }
 
 function gptAppendsInstructionsAfterInput(id: string): bool {

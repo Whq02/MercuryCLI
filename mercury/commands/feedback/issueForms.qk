@@ -141,7 +141,7 @@ function recentErrorsBlock(errors: RecentError[]): string {
   const kept = errors.slice(max(0, errors.length - RECENT_ERRORS_MAX))
   const rows = kept.map(e => {
     const one = regex.replace(SPACES, e.error, " ").trim()
-    const cut = utf8.count(one) > RECENT_ERROR_CHARS ? `${utf8.slice(one, 0, RECENT_ERROR_CHARS)}\u{2026}` : one
+    const cut = utf8.clip(one, RECENT_ERROR_CHARS)
     return `${e.timestamp}  ${cut}`
   })
   const omitted = errors.length - kept.length
@@ -173,7 +173,7 @@ function percentSafeCut(encoded: string, budget: int): string {
   }
   let length = 0
   for (const character of webUrl.decodeURIComponent(encoded) ?? "") {
-    const size = webUrl.encodeURIComponent(character).length
+    const size = percent.component(character).length
     if (length + size > budget) {
       break
     }
@@ -197,10 +197,10 @@ function urlLength(base: string, entries: UrlEntry[]): int {
 }
 
 function issueFormUrl(form: IssueForm, slug: string, title: string, values: Map<string, string>): string {
-  const base = `https://github.com/${slug}/issues/new?template=${webUrl.encodeURIComponent(form.template)}&title=${webUrl.encodeURIComponent(title)}`
-  let entries: UrlEntry[] = form.fields.map(field => ({ id: field.id, words: field.source == "words", encoded: webUrl.encodeURIComponent((values.get(field.id) ?? "").split("\r\n").join("\n").trim()) }))
+  const base = `https://github.com/${slug}/issues/new?template=${percent.component(form.template)}&title=${percent.component(title)}`
+  let entries: UrlEntry[] = form.fields.map(field => ({ id: field.id, words: field.source == "words", encoded: percent.component((values.get(field.id) ?? "").split("\r\n").join("\n").trim()) }))
   if (urlLength(base, entries) > ISSUE_FORM_URL_CAP) {
-    const note = webUrl.encodeURIComponent(URL_CUT_NOTE)
+    const note = percent.component(URL_CUT_NOTE)
     let order: int[] = []
     for (let i = entries.length - 1; i >= 0; i -= 1) {
       if (!entries[i].words) {

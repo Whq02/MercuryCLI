@@ -1,14 +1,17 @@
 type Group = { models: string[], variant: string }
 
 const GEMINI: fallbackPins.Observation<Group[]> = {
-  source: "src/models/roads/gemini/geminiCatalogue.ts",
-  observedAt: "2026-12-19",
+  source: "https://aistudio.google.com/docs/thinking?generate-content=true",
+  observedAt: "2026-12-26",
   value: [
+    { models: ["gemini-helium"], variant: "minimal+low+medium+high+xhigh" },
     { models: ["gemini-4-neon", "gemini-4-hydrogen"], variant: "low+medium+high+xhigh" },
     { models: ["gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-2.5-pro", "gemini-3.1-pro-preview", "gemini-3.1-pro-preview-customtools"], variant: "low+medium+high" },
     { models: ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-robotics-er-2-preview"], variant: "minimal+low+medium+high" },
     { models: ["gemini-3-pro-preview"], variant: "low+high" },
-    { models: ["gemini-2.5-flash-lite"], variant: "noeffort" }
+    { models: ["gemini-2.5-flash-lite"], variant: "none+low+medium+high" },
+    { models: ["gemini-4-hydrogen-sonar"], variant: "low" },
+    { models: ["tab_flash_lite_preview", "tab_jump_flash_lite_preview"], variant: "noeffort" }
   ]
 }
 
@@ -16,6 +19,27 @@ const GEMINI_UNLISTED: fallbackPins.Observation<string> = {
   source: "src/models/roads/gemini/geminiCatalogue.ts",
   observedAt: "2026-12-19",
   value: "minimal+low+medium+high+xhigh"
+}
+
+function geminiVariant(id: string): string {
+  return GEMINI.value.find(row => row.models.includes(id))?.variant ?? GEMINI_UNLISTED.value
+}
+
+const GEMINI_GENERATION = regex.compile("^gemini-[a-z-]*(\\d+)", "")
+
+function geminiOnInteractions(id: string): bool {
+  if (!id.startsWith("gemini-") || id.endsWith("-latest")) {
+    return false
+  }
+  const found = regex.find(GEMINI_GENERATION, id, 0)
+  return found == null || (parseInt(regex.group(found, id, 1) ?? "") ?? 0) >= 4
+}
+
+const GEMINI_ID = regex.compile("(^|/)(gemini-[a-z0-9.-]+)$", "")
+
+function geminiFourOrLater(model: string): bool {
+  const found = regex.find(GEMINI_ID, model.toLowerCase(), 0)
+  return found != null && geminiOnInteractions(regex.group(found, model.toLowerCase(), 2) ?? "")
 }
 
 const BEDROCK_VARIANT: fallbackPins.Observation<string> = {
@@ -47,12 +71,6 @@ const LEVELS_LOW_HIGH_MAX: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/openaicompat/compatEffort.ts",
   observedAt: "2026-12-19",
   value: ["low", "high", "max"]
-}
-
-const LEVELS_NONE_HIGH: fallbackPins.Observation<string[]> = {
-  source: "src/models/roads/mistral/mistralCatalogue.ts",
-  observedAt: "2026-12-19",
-  value: ["none", "high"]
 }
 
 const LEVELS_LOW_MEDIUM_HIGH: fallbackPins.Observation<string[]> = {

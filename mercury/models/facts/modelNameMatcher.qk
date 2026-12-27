@@ -53,21 +53,6 @@ function modelNameKey(text: string): string {
   return key
 }
 
-function distance(a: string, b: string): int {
-  let above: int[] = []
-  for (let j = 0; j <= b.length; j += 1) {
-    above.push(j)
-  }
-  for (let i = 1; i <= a.length; i += 1) {
-    let row = [i]
-    for (let j = 1; j <= b.length; j += 1) {
-      row.push(min(above[j] + 1, min(row[j - 1] + 1, above[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))))
-    }
-    above = row
-  }
-  return above[b.length]
-}
-
 function keysOf(entry: ModelNameEntry): string[] {
   let own = [modelNameKey(entry.id)]
   if (entry.name != "" && !entry.id.includes("/")) {
@@ -81,7 +66,7 @@ function nearestOf(key: string, entries: ModelNameEntry[]): string[] {
   for (const entry of entries) {
     let score = FAR
     for (const k of keysOf(entry)) {
-      score = min(score, k.includes(key) || key.includes(k) ? max(k.length - key.length, key.length - k.length) : distance(key, k))
+      score = min(score, k.includes(key) || key.includes(k) ? max(k.length - key.length, key.length - k.length) : strings.editDistance(key, k))
     }
     scored.push({ id: entry.id, score, at: scored.length })
   }

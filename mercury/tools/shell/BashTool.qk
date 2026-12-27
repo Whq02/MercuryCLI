@@ -1,19 +1,19 @@
-const TOOL: tool.Tool = { validateInput: validated, name: "Bash", maxResultSizeChars: 30000, shellCommandOf: commandOf, isReadOnly: (given, seat) => commandReadsOnly(given, seat), isConcurrencySafe: (given, seat) => commandReadsOnly(given, seat), checkPermissions: (given, context, seat) => bashPermissions.bashToolHasPermission(given, context, seat), description: "", schema: "", call: guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: deferredWords.BASH }
+const TOOL: tool.Tool = { validateInput: validated, name: "Bash", maxResultSizeChars: 30000, isReadOnly: (given, seat) => commandReadsOnly(given, seat), isConcurrencySafe: (given, seat) => commandReadsOnly(given, seat), checkPermissions: (given, context, seat) => bashPermissions.bashToolHasPermission(given, context, seat), leavesOut: closedFiles.leavesOut, description: "", schema: "", call: guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: deferredWords.BASH }
 
 type Input = { command: string, cwd: string | null, timeout: GrepTool.Count, description: string, run_in_background: bool, inherit_session_env: bool, max_output_chars: GrepTool.Count }
 
 type Out = {
-  stdout: string, stderr: string, interrupted: bool, code: int, isImage: bool, returnCodeInterpretation: string, noOutputExpected: bool, scrubbedSessionEnv: string[],
+  stdout: string, stderr: string, interrupted: bool, code: int, pipelineStatus: int[], isImage: bool, returnCodeInterpretation: string, noOutputExpected: bool, scrubbedSessionEnv: string[],
   backgroundTaskId: string, backgroundOutputPath: string, backgroundPid: int, backgroundLifetime: string,
-  stopOffered: bool, serviceOffered: bool, sleepOffered: bool,
+  stopOffered: bool, serviceOffered: bool,
   backgroundOutputIsTail: bool, backgroundedByUser: bool, timeoutAutoBackgroundedAfterMs: int,
   exitNote: string, timeoutClampNotice: string, outputBudgetNotice: string, outputCopyNotice: string, persistedOutputPath: string, persistedOutputSize: int,
-  sessionEnvNotice: string
+  sessionEnvNotice: string, capture: string, notSearched: string
 }
 
-function description(): string uses shell {
-  const record = shellRecord.shellRecordNow()
-  return prompts.bashDescription(outputLimits.getMaxOutputLength(), cutOutput.PERSISTED_PREVIEW_CHARS, shellRecord.profileShellWords(record), shellRecord.loginFilesNotCarried() == null)
+function description(): string uses files, shell {
+  const record = shellRecord.settledSystemShell()
+  return prompts.bashDescription(outputLimits.getMaxOutputLength(), cutOutput.PERSISTED_PREVIEW_CHARS, shellRecord.profileShellWords(record), shellRecord.loginFilesNotCarried() == null, shellTools.isPowerShellToolEnabled())
 }
 
 function validated(given: json.Value, _use: tool.Use): tool.Validation {
@@ -53,9 +53,9 @@ function read(given: json.Value): Input fails tools.Refused {
 
 function blank(): Out {
   return {
-    stdout: "", stderr: "", interrupted: false, code: 0, isImage: false, returnCodeInterpretation: "", noOutputExpected: false, scrubbedSessionEnv: [], backgroundTaskId: "", backgroundOutputPath: "", backgroundPid: 0, backgroundLifetime: "",
-    stopOffered: false, serviceOffered: false, sleepOffered: false, backgroundOutputIsTail: false, backgroundedByUser: false, timeoutAutoBackgroundedAfterMs: 0,
-    exitNote: "", timeoutClampNotice: "", outputBudgetNotice: "", outputCopyNotice: "", persistedOutputPath: "", persistedOutputSize: 0, sessionEnvNotice: ""
+    stdout: "", stderr: "", interrupted: false, code: 0, pipelineStatus: [], isImage: false, returnCodeInterpretation: "", noOutputExpected: false, scrubbedSessionEnv: [], backgroundTaskId: "", backgroundOutputPath: "", backgroundPid: 0, backgroundLifetime: "",
+    stopOffered: false, serviceOffered: false, backgroundOutputIsTail: false, backgroundedByUser: false, timeoutAutoBackgroundedAfterMs: 0,
+    exitNote: "", timeoutClampNotice: "", outputBudgetNotice: "", outputCopyNotice: "", persistedOutputPath: "", persistedOutputSize: 0, sessionEnvNotice: "", capture: "", notSearched: ""
   }
 }
 
@@ -63,12 +63,21 @@ function outValue(out: Out): json.Value {
   let o: Map<string, json.Value> = { stdout: out.stdout, stderr: out.stderr, interrupted: out.interrupted }
   if (out.backgroundTaskId == "") {
     o.set("code", out.code)
+    if (out.pipelineStatus.length > 0) {
+      o.set("pipelineStatus", { kind: "list", list: out.pipelineStatus.map(jsonvalue.number) })
+    }
     o.set("isImage", out.isImage)
     if (out.returnCodeInterpretation != "") {
       o.set("returnCodeInterpretation", out.returnCodeInterpretation)
     }
     if (out.exitNote != "") {
       o.set("exitNote", out.exitNote)
+    }
+    if (out.capture != "") {
+      o.set("capture", out.capture)
+    }
+    if (out.notSearched != "") {
+      o.set("notSearched", out.notSearched)
     }
   } else {
     o.set("backgroundTaskId", out.backgroundTaskId)
@@ -80,7 +89,6 @@ function outValue(out: Out): json.Value {
     }
     o.set("stopOffered", out.stopOffered)
     o.set("serviceOffered", out.serviceOffered)
-    o.set("sleepOffered", out.sleepOffered)
     if (out.backgroundOutputIsTail) {
       o.set("backgroundOutputIsTail", true)
     }
@@ -151,13 +159,16 @@ function isSilentCommand(command: string): bool {
   return sawReal
 }
 
-function failedValue(code: int, stderr: string, interrupted: bool, path?: string, capture?: string): json.Value {
+function failedValue(code: int, stderr: string, interrupted: bool, path?: string, capture?: string, pipelineStatus: int[] = []): json.Value {
   let out: Map<string, json.Value> = { stdout: "", stderr, code, interrupted }
   if (path != null && path != "") {
     out.set("persistedOutputPath", path)
   }
   if (capture != null) {
     out.set("capture", capture)
+  }
+  if (pipelineStatus.length > 0) {
+    out.set("pipelineStatus", { kind: "list", list: pipelineStatus.map(jsonvalue.number) })
   }
   return out
 }
@@ -171,15 +182,11 @@ function commandReadsOnly(given: json.Value, seat: string): bool uses files, she
   return readOnlyValidation.preparedBashReadsOnly(wirecore.text(given, "command"), cwd == "" ? null : cwd, seat)
 }
 
-function commandOf(given: json.Value): string | null {
-  const command = wirecore.at(given, "command")
-  return command != null && command.kind == "string" ? command.string : null
-}
-
 door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random, network, secrets {
   try {
-    return shellCall.bashCall(use.id, read(given), toolExecution.confined(), use.seat, use.offered, use.model)
+    const input = read(given)
+    return shellCall.bashCall(use.id, commandRoad.line(use, input.command, input.cwd), input, toolExecution.confined(), use.seat, use.offered, { history: use.program == null ? use.history : [], model: use.model }, use.leftOut ?? [])
   } catch (e: tools.Refused) {
-    return dialog.result(use.id, prompts.toolUseError(e.why), true, e.modelWhy == null ? null : prompts.toolUseError(e.modelWhy))
+    return tools.refusedWith(use.id, e.why, e.modelWhy)
   }
 }

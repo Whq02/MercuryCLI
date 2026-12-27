@@ -1,0 +1,25 @@
+type Reader = { stream: network.Stream, fields: events.Stream, last: string }
+
+function read(stream: network.Stream, last: string): Reader {
+  return { stream, fields: events.start("model"), last }
+}
+
+function next(mut reader: Reader): events.Event | null uses network fails network.TimedOut | network.Closed {
+  let found: events.Event[] = []
+  while (found.length == 0) {
+    const line = reader.stream.readLine()
+    if (line == null) {
+      return null
+    }
+    events.field(reader.fields, found, line, 0, line.length, false)
+    if (line == "" && reader.fields.id != "") {
+      reader.last = reader.fields.id
+    }
+  }
+  return found[0]
+}
+
+function stop(reader: Reader) uses network {
+  let lines = reader.stream.lines
+  network.stop(lines)
+}

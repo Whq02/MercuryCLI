@@ -1,6 +1,6 @@
 # Documents: PDF, Word, Excel, PowerPoint, scans and recordings
 
-<!-- answers: can Mercury read a PDF, a Word, Excel or PowerPoint file, a scan, an audio file or a database, how to search in documents, and how to make a report, a spreadsheet or slides. -->
+<!-- answers: can Mercury read a PDF, a Word, Excel or PowerPoint file, a scan, an audio file, a video or a database, how the model sees a video, how to search in documents, and how to make a report, a spreadsheet or slides. -->
 
 Mercury reads documents as text and can make new documents. You need no office program and no account for this. All of it runs on your computer. Only the text that the model reads goes to the provider of your model.
 
@@ -14,12 +14,16 @@ Write the name of the file in your prompt, for example `What does contract.pdf s
 | Word `.docx`, PowerPoint `.pptx`, Excel `.xlsx` | the text, with tables, slides and sheets |
 | EPUB, RTF | the text |
 | Jupyter notebook `.ipynb` | the cells with their output |
-| PNG, JPEG, GIF, WebP | the picture, if the model accepts images |
-| Audio and video | the words with their time. See [Voice](VOICE.md#get-the-text-of-a-recording). |
+| PNG, JPEG, GIF, WebP, BMP | the picture, if the model accepts images |
+| HEIC (the photos of an iPhone), HEIF, AVIF, TIFF | the picture, on macOS and Windows 11. On Linux and Windows 10, if the system has a loader for the type. |
+| Audio and video | the words with their time. See [Voice](VOICE.md#get-the-text-of-a-recording). For the pictures of a video, see [Look at a video](#look-at-a-video). |
 | SQLite database | the tables and their rows |
-| `.zip` and `.tar` archives | the list of files, and one file at a time |
+| `.zip` and `.tar` archives | which files they contain, and one file at a time |
 
 The model reads the text, not the layout of a page.
+
+- **Word:** the model gets the automatic number of each clause and heading. You can ask `What does clause 7.3 say?`.
+- **Excel:** the model gets the number of each row and the letter of each column. You can ask `What is in B12?`. It gets a date as `2025-01-21`. It also sees which sheets, rows and columns are hidden. It gets the comments and notes of a cell below the row of that cell, with the names and the replies.
 
 ## Search in documents
 
@@ -34,6 +38,12 @@ If a PDF page or a picture has no text in it, Mercury needs a program that finds
 - **Windows:** Mercury uses the OCR of Windows. If your language is missing, add it in `Settings`, then `Time & language`, then `Language & region`.
 
 `mercury health` has the row `OCR`. If a model accepts images, it can also read the picture itself.
+
+## Look at a video
+
+Give Mercury the name of the file, for example `What goes wrong in clip.mov?`. The model gets a maximum of eight pictures from the times when the video changes, and the time of each picture. You can also ask for one time or for a part, for example `What is on the screen in clip.mov after 1 minute and 30 seconds?`.
+
+On macOS, MP4 and MOV need no other program. For other formats and systems, install `ffmpeg`. The spoken words also need `ffmpeg`.
 
 ## Make a document
 

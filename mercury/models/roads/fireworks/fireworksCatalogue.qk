@@ -24,14 +24,10 @@ function fireworksRank(model: compatRoadCatalogue.Live): int {
 
 function fireworksRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = fireworksPins.fireworksDisplayPin(model.id)
-  return { id: fireworksPins.fireworksQualifiedId(model.id), displayName: fireworksPins.fireworksDisplayName(model.id), observedAt: pin != null ? (pin.observedAt ?? fireworksPins.FIREWORKS_OBSERVED_AT) : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
+  return { id: fireworksPins.fireworksQualifiedId(model.id), displayName: fireworksPins.fireworksDisplayName(model.id), observedAt: pin != null ? (pin.observedAt ?? fireworksPins.FIREWORKS_OBSERVED_AT) : instants.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
 function fireworksPin(id: string): compatRoadCatalogue.Pin | null {
   const pin = fireworksPins.fireworksDisplayPin(id)
   return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
-}
-
-function fireworksImages(id: string): bool {
-  return fireworksPins.vision(id)
 }

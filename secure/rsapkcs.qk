@@ -1,6 +1,6 @@
 function verify(bits: int, modulus: int[], exponent: int[], digest: int[], signature: int[]): bool {
   const h = bits / 8
-  if ((bits != 256 && bits != 384) || digest.length != h) {
+  if ((bits != 256 && bits != 384 && bits != 512) || digest.length != h) {
     return false
   }
   const m = bigfield.power(signature, exponent, modulus)

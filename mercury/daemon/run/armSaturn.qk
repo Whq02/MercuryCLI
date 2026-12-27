@@ -106,36 +106,23 @@ function birthDoors(): saturnBirth.SaturnBirthDoorsV1 {
 }
 
 function records(): concourseRecord.ConcourseWorkerRecordV1[] uses files, shell {
-  const held = concourseStore.readSessionWorkers() catch {
-    return []
-  }
+  const held = concourseStore.readSessionWorkers()
   const served = daemonRunState.planeServedByOther()
-  const superseded = served != null && ownerWatch.isProcessAlive(served.pid)
-  return held.values().filter(r => r.endedAt == null && (superseded ? roster.has(r.runnerId).alive : !handover.holds(r.runnerId)))
+  const superseded = served != null && pidAlive.pidAlive(served.pid)
+  const alone = owner.isHereForARun()
+  return held.values().filter(r => r.endedAt == null && (!alone || owner.livesOn(r)) && (superseded ? roster.has(r.runnerId).alive : !handover.holds(r.runnerId)) && !seatState.heldByAMover(r.runnerId))
 }
 
 function ports(): saturnTicker.SaturnTickerPortsV1 {
   return {
     records: () => {
-      try {
-        return records()
-      } catch {
-        return []
-      }
+      return records()
     },
     liveFacts: account => {
-      try {
-        return saturnAccount.readLiveAccountFacts(account)
-      } catch {
-        return { credentialed: false, stranded: false, expiresAt: null, refreshable: false }
-      }
+      return saturnAccount.readLiveAccountFacts(account)
     },
     deriveAccount: modelKey => {
-      try {
-        return saturnAccount.deriveScheduleAccountForModel(modelKey)
-      } catch {
-        return { kind: "no", reason: UNREACHED, code: "unreachable" }
-      }
+      return saturnAccount.deriveScheduleAccountForModel(modelKey)
     },
     deliver: d => {
       try {
@@ -145,25 +132,13 @@ function ports(): saturnTicker.SaturnTickerPortsV1 {
       }
     },
     birth: (spec, opts) => {
-      try {
-        return saturnBirth.birth(birthDoors(), spec, opts)
-      } catch {
-        return { ok: false, detail: UNREACHED }
-      }
+      return saturnBirth.birth(birthDoors(), spec, opts)
     },
     screenOpen: () => {
-      try {
-        return clientPresence.liveClients(lastBeat()).length > 0
-      } catch {
-        return false
-      }
+      return clientPresence.liveClients(lastBeat()).length > 0
     },
     rosterChanged: sessionId => {
-      try {
-        seatFacts.pushScheduleRosterForSession(sessionId)
-      } catch {
-        return
-      }
+      seatFacts.pushScheduleRosterForSession(sessionId)
     }
   }
 }

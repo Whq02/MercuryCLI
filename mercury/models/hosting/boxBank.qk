@@ -42,11 +42,11 @@ function parseBankSums(manifest: string): Map<string, string> fails BadSums {
 }
 
 function readBankText(box: hostBoxes.HostBox, path: string): string uses files, shell fails hostStore.HostFailed {
-  return boxExecution.runBoxScript(box, box.os == "windows" ? `Get-Content -LiteralPath ${boxExecution.psQuote(path)} -Raw` : `cat ${boxExecution.shQuote(path)}`, 30000, null)
+  return boxExecution.runBoxScript(box, box.os == "windows" ? `Get-Content -LiteralPath ${hostSpawn.psQuote(path)} -Raw` : `cat ${shellQuoting.posixSingleQuote(path)}`, 30000, null)
 }
 
 function hashScript(box: hostBoxes.HostBox, path: string): string {
-  return box.os == "windows" ? boxExecution.psFileHash(boxExecution.psQuote(path)) : `${box.os == "darwin" ? "shasum -a 256 " : "sha256sum "}${boxExecution.shQuote(path)}`
+  return box.os == "windows" ? boxExecution.psFileHash(hostSpawn.psQuote(path)) : `${box.os == "darwin" ? "shasum -a 256 " : "sha256sum "}${shellQuoting.posixSingleQuote(path)}`
 }
 
 function firstWord(text: string): string {

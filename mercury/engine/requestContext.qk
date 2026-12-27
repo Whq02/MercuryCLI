@@ -1,14 +1,16 @@
 const GIT_STATUS_MAX_LENGTH = 2000
 const GIT_LIMIT = 10000
+const PREPARED_GLANCE_MS = 5
 
 type Outcome = { stdout: string, code: int }
 
 let systemContexts: cwdMemo.Contexts = cwdMemo.empty()
 let userContexts: cwdMemo.Contexts = cwdMemo.empty()
+let preparing: int | null = null
 
-function gitOutcome(cwd: string, args: string[]): Outcome uses shell {
+function gitOutcome(cwd: string, args: string[]): Outcome uses files, shell {
   try {
-    const said = shell.run(["git", "-C", cwd, ...args], { timeout: GIT_LIMIT, env: shell.environ() })
+    const said = shell.run(spawnArgs.ownGit(["-C", cwd, ...args], cwd), { timeout: GIT_LIMIT, env: hostEnv.hostEnv("window") })
     return said.code == 0 ? { stdout: said.stdout.trim(), code: 0 } : { stdout: "", code: said.code }
   } catch (e: shell.TimedOut | shell.NotStarted) {
     return { stdout: "", code: -1 }
@@ -19,12 +21,12 @@ function getIsGit(seat: string = ""): bool uses files, shell {
   return gitRoot.findGitRoot(filesCwd.getCwd(seat)) != null
 }
 
-function getBranch(cwd: string): string uses shell {
+function getBranch(cwd: string): string uses files, shell {
   const branch = gitOutcome(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout
   return branch == "" ? "HEAD" : branch
 }
 
-function getDefaultBranch(cwd: string): string uses shell {
+function getDefaultBranch(cwd: string): string uses files, shell {
   const symbolic = gitOutcome(cwd, ["symbolic-ref", "refs/remotes/origin/HEAD"])
   if (symbolic.code == 0 && symbolic.stdout.startsWith("refs/remotes/origin/")) {
     return symbolic.stdout.slice(20)
@@ -64,8 +66,8 @@ function getGitStatus(seat: string = ""): string | null uses files, shell {
   let statusBody = ""
   if (status.code != 0) {
     statusBody = prompts.GIT_STATUS_NOT_READ
-  } else if (status.stdout.length > GIT_STATUS_MAX_LENGTH) {
-    statusBody = `${status.stdout.slice(0, GIT_STATUS_MAX_LENGTH)}\n${prompts.GIT_STATUS_TRUNCATED_NOTE}`
+  } else if (utf8.count(status.stdout) > GIT_STATUS_MAX_LENGTH) {
+    statusBody = `${utf8.slice(status.stdout, 0, GIT_STATUS_MAX_LENGTH)}\n${prompts.GIT_STATUS_TRUNCATED_NOTE}`
   } else {
     statusBody = status.stdout == "" ? "(clean)" : status.stdout
   }
@@ -74,6 +76,10 @@ function getGitStatus(seat: string = ""): string | null uses files, shell {
     blocks.push(`Git user: ${gitUser}`)
   }
   blocks.push(`Status:\n${statusBody}`)
+  const words = seat == "" ? baseline.readWorktreeWords(cwd, log.slice(0, max(0, log.indexOf(" ")))) : ""
+  if (words != "") {
+    blocks.push(words)
+  }
   blocks.push(`Recent commits:\n${log}`)
   return blocks.join("\n\n")
 }
@@ -84,6 +90,14 @@ door function rememberSystem(key: string, value: string[][]) {
 
 door function knownSystem(key: string): string[][] | null {
   return cwdMemo.get(systemContexts, key)
+}
+
+door function keepSystemFor(from: string, to: string) {
+  const known = cwdMemo.get(systemContexts, from)
+  if (known == null) {
+    return
+  }
+  cwdMemo.remember(systemContexts, to, known)
 }
 
 door function rememberUser(key: string, value: string[][]) {
@@ -101,29 +115,43 @@ door function clearContexts() {
 
 function prepare() uses files, shell {
   getUserContext()
-  getSystemContext()
+  readSystemContext("")
 }
 
 door function startPreparing() uses files, shell {
-  jobs.kept(spawn prepare())
+  preparing = jobs.kept(spawn prepare())
 }
 
-function getSystemContext(seat: string = ""): string[][] uses files, shell {
+door function prepares(): bool {
+  const token = preparing
+  return token != null && !jobs.ended(token)
+}
+
+function getSystemContext(seat: string = ""): string[][] uses files, shell, clock {
+  while (seat == "" && knownSystem(filesCwd.getCwd("")) == null && prepares()) {
+    clock.sleep(PREPARED_GLANCE_MS)
+  }
+  return readSystemContext(seat)
+}
+
+function readSystemContext(seat: string): string[][] uses files, shell {
   const key = filesCwd.getCwd(seat)
   const known = knownSystem(key)
-  if (known != null) {
+  if (known != null && (seat == "" || known.length > 0 || !getIsGit(seat))) {
     return known
   }
   const gitStatus = gitSettings.shouldIncludeGitInstructions() ? getGitStatus(seat) : null
-  const rules = gitStatus == null ? "" : gitRules.gitRulesText()
+  const rules = gitStatus == null ? "" : workGuards.gitRules()
   let result: string[][] = []
   if (gitStatus != null) {
     result.push(["gitStatus", gitStatus])
     if (rules != "") {
-      result.push(["gitRules", rules])
+      result.push([workGuards.RULES, rules])
     }
   }
-  rememberSystem(key, result)
+  if (known == null) {
+    rememberSystem(key, result)
+  }
   return result
 }
 
@@ -141,9 +169,8 @@ function getUserContext(): string[][] uses files, shell {
   if (known != null) {
     return known
   }
-  const instructions = loadSkillsDir.isBareMode() ? "" : instructionFiles.composeInstructionPrompt(instructionFiles.filterInjectedInstructionFiles(instructionFiles.getInstructionFiles()))
-  let result: string[][] = instructions == "" ? [] : [["instructions", instructions]]
-  result.push(["environment", prompts.isGitRepositoryLine(getIsGit())])
+  const instructions = envUtils.bareMode() ? "" : instructionFiles.composeInstructionPrompt(instructionFiles.filterInjectedInstructionFiles(instructionFiles.getInstructionFiles()))
+  const result: string[][] = instructions == "" ? [] : [["instructions", instructions]]
   rememberUser(key, result)
   return result
 }

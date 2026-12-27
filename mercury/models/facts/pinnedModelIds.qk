@@ -43,7 +43,7 @@ function applyOverrides(base: Map<string, string>): Map<string, string> uses fil
     if (key == null) {
       continue
     }
-    result.set(key ?? "", overrideId)
+    result.set(key, overrideId)
   }
   return result
 }
@@ -81,5 +81,5 @@ function getPinnedModelIds(): Map<string, string> uses files, shell {
     processState.setModelStrings({ kind: "map", map: kept })
     base = built
   }
-  return applyOverrides(base ?? builtInStrings())
+  return applyOverrides(base)
 }

@@ -13,7 +13,8 @@ type FileCheckpointFactsV1 = {
   source?: string,
   restorable: string[],
   files?: string[],
-  undo?: string
+  undo?: string,
+  commands?: fileHistory.CommandFacts[]
 }
 
 type OpenaiCatalogueFactV1 = { sourceKind: string, models: json.Value[], fetchedAtMs: int }
@@ -27,6 +28,7 @@ type SessionFactsV1 = {
   schema: int,
   sessionId: string,
   atMs: int,
+  askedAtMs?: int,
   daemonPid?: int,
   model: { effective: string, setting: string | null },
   usage: connectorTypes.UsageFactsV1,
@@ -34,14 +36,16 @@ type SessionFactsV1 = {
   skills: connectorTypes.SkillsRosterEntryV1[],
   mcp: connectorTypes.McpRosterEntryV1[],
   permissionMode?: permissionMode.PermissionMode,
+  grants?: string[],
   recordsOff?: bool,
   bootRefusal?: string,
   effortSent?: string | null,
   workspace: connectorTypes.WorkspaceFactsV1,
   queue: QueuedFactV1[],
-  pendingNotices?: { text: string, sentAt: int }[],
+  pendingNotices?: movedChat.Waiting[],
   recoveredCommandIds?: string[],
   work?: connectorTypes.WorkRowV1[],
+  waits?: crewmateLifecycle.Awaited,
   mission?: connectorTypes.MissionRowV1[],
   missionCard?: connectorTypes.MissionCardFactV1 | null,
   samples?: connectorTypes.SampleRowV1[],
@@ -94,6 +98,7 @@ type SessionAskProjectionV1 = {
   suggestions?: permissions.PermissionUpdate[],
   blockedPath?: string,
   cwd?: string,
+  commands?: string[],
   decisionReason?: string,
   decisionReasonDetail?: json.Value,
   description?: string,
@@ -114,8 +119,11 @@ type SessionAskSettlementV1 = {
   at: int,
   by?: string,
   allow?: bool,
-  message?: string
+  message?: string,
+  answers?: json.Value
 }
+
+type SessionLiveV1 = { schema: int, sessionId: string, factsAtMs: int, atMs: int, askedAtMs?: int, phases: Map<string, crewmateWait.CrewmateWaitV1> }
 
 type SessionAsksV1 = {
   schema: int,
@@ -139,6 +147,8 @@ type SessionTailV1 = {
   messageId?: string,
   textBlock?: int,
   textBlockAt?: int,
+  saidAtMs?: int,
+  thoughtAtMs?: int,
   phase?: string,
   withdrawn?: string,
   stateWord?: string,
@@ -208,7 +218,7 @@ function safeName(sessionId: string): string {
 }
 
 function daemonDirOr(dir: string | null): string uses files, shell {
-  return dir ?? controlSocket.daemonDir()
+  return dir ?? daemonHome.daemonDir()
 }
 
 function sessionFactsDir(dir: string | null): string uses files, shell {
@@ -227,6 +237,10 @@ function sessionProgressDir(dir: string | null): string uses files, shell {
   return `${daemonDirOr(dir)}/session-progress`
 }
 
+function sessionLiveDir(dir: string | null): string uses files, shell {
+  return `${daemonDirOr(dir)}/session-live`
+}
+
 function sessionFactsPath(sessionId: string, dir: string | null): string uses files, shell {
   return `${sessionFactsDir(dir)}/${safeName(sessionId)}.json`
 }
@@ -243,11 +257,30 @@ function sessionProgressPath(sessionId: string, dir: string | null): string uses
   return `${sessionProgressDir(dir)}/${safeName(sessionId)}.json`
 }
 
+function sessionLivePath(sessionId: string, dir: string | null): string uses files, shell {
+  return `${sessionLiveDir(dir)}/${safeName(sessionId)}.json`
+}
+
 function readSessionFacts(sessionId: string, dir: string | null): SessionFactsV1 | null uses files, shell {
   const text = files.read(sessionFactsPath(sessionId, dir)) catch {
     return null
   }
-  return sessionFactsOf(text)
+  const facts = sessionFactsOf(text)
+  const live = facts == null ? null : readSessionLive(sessionId, dir)
+  if (facts == null || live == null || live.factsAtMs != facts.atMs) {
+    return facts
+  }
+  return { ...facts, atMs: live.atMs, askedAtMs: live.askedAtMs, work: facts.work?.map(row => ({ ...row, phase: live.phases.get(row.id) })) }
+}
+
+function readSessionLive(sessionId: string, dir: string | null): SessionLiveV1 | null uses files, shell {
+  const text = files.read(sessionLivePath(sessionId, dir)) catch {
+    return null
+  }
+  const raw = json.parse<SessionLiveV1>(text) catch {
+    return null
+  }
+  return raw.schema == 1 ? raw : null
 }
 
 function sessionFactsOf(text: string): SessionFactsV1 | null {
@@ -291,14 +324,32 @@ function progressStarts(progress: SessionProgressV1 | null): Map<string, int> | 
   return progress?.started
 }
 
-function publish(folder: string, path: string, text: string) uses files {
-  try {
-    files.mkdir(folder)
-    files.chmod(folder, 0o700)
-  } catch (e: NotFound | Denied) {
+function stands(folder: string, path: string): bool uses files {
+  const standing = catch files.stat(path)
+  if (!standing.ok) {
+    try {
+      files.mkdir(folder)
+      files.chmod(folder, 0o700)
+    } catch (e: NotFound | Denied) {
+    }
   }
+  return standing.ok
+}
+
+function publish(folder: string, path: string, text: string) uses files {
+  const stood = stands(folder, path)
   files.bufferedWrite(path, `${text}\n`)
-  files.chmod(path, 0o600)
+  if (!stood) {
+    files.chmod(path, 0o600)
+  }
+}
+
+function show(folder: string, path: string, text: string) uses files {
+  const stood = stands(folder, path)
+  files.show(path, `${text}\n`)
+  if (!stood) {
+    files.chmod(path, 0o600)
+  }
 }
 
 function publishSessionFacts(facts: SessionFactsV1) uses files, shell {
@@ -317,22 +368,24 @@ function publishSessionProgress(progress: SessionProgressV1) uses files, shell {
   publish(sessionProgressDir(null), sessionProgressPath(progress.sessionId, null), json.stringify(progress))
 }
 
-function resetSeatProjections(dir: string | null) uses files, shell {
-  for (const folder of [sessionFactsDir(dir), sessionAsksDir(dir), sessionTailDir(dir), sessionProgressDir(dir)]) {
-    const entries = files.list(folder) catch {
+function restSeatProjections(sessionId: string, now: int) uses files, shell {
+  for (const path of [sessionTailPath(sessionId, null), sessionProgressPath(sessionId, null), sessionLivePath(sessionId, null)]) {
+    files.show(path, null) catch {
       continue
     }
-    for (const entry of entries) {
-      files.remove(`${folder}/${entry.name}`) catch {
-        continue
-      }
-    }
   }
+  const facts = readSessionFacts(sessionId, null)
+  if (facts == null) {
+    files.show(sessionFactsPath(sessionId, null), null)
+    return
+  }
+  const work = (facts.work ?? []).map(row => workCounts.workRowRuns(row) ? { ...row, status: "stopped", endTime: now } : row)
+  publishSessionFacts({ ...facts, atMs: now, busy: false, turnStartedAt: null, turnOpenedAt: null, runner: null, work })
 }
 
 function retireSeatProjections(sessionId: string) uses files, shell {
-  for (const path of [sessionFactsPath(sessionId, null), sessionAsksPath(sessionId, null), sessionTailPath(sessionId, null), sessionProgressPath(sessionId, null)]) {
-    files.remove(path) catch {
+  for (const path of [sessionFactsPath(sessionId, null), sessionAsksPath(sessionId, null), sessionTailPath(sessionId, null), sessionProgressPath(sessionId, null), sessionLivePath(sessionId, null)]) {
+    files.show(path, null) catch {
       continue
     }
   }

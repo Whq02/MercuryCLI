@@ -1,11 +1,9 @@
-const NATIVE_INSTRUCTION_FILE_NAMES = ["MERCURY.md", "MERCURY.local.md"]
-
 const NATIVE: instructionContracts.InstructionConvention = { id: "mercury-native", family: "native", fallback: false, label: "", belowHome: false, nearestOnly: false, guides: [], locals: [], ruleSources: [], instructionFileNames: ["MERCURY.md", "MERCURY.local.md"], rules: null }
 
 function join(base: string, parts: string[]): string uses files {
   let out = base
   for (const part of parts) {
-    out = paths.join(fsOperations.style(), out, part)
+    out = paths.join(filesPath.style(), out, part)
   }
   return out
 }
@@ -15,7 +13,7 @@ function under(dir: string, relative: string): string uses files {
 }
 
 function sep(): string uses files {
-  return fsOperations.style() == "windows" ? "\\" : "/"
+  return filesPath.style() == "windows" ? "\\" : "/"
 }
 
 function spelled(relative: string): string uses files {
@@ -24,7 +22,7 @@ function spelled(relative: string): string uses files {
 
 function userHomes(): string[] uses files, shell {
   let homes = [profiles.firstProfileHome()]
-  const today = envUtils.getMercuryHome()
+  const today = settings.home()
   if (today != null) {
     const stands = profiles.standingOf(today)
     const first = stands.kind == "profile" ? stands.first : today
@@ -106,7 +104,7 @@ function named(convention: instructionContracts.InstructionConvention): instruct
     if (entry == "") {
       continue
     }
-    const folder = filesPath.expandPath(entry, processState.getOriginalCwd())
+    const folder = filesPath.expandPath(entry, filesCwd.getOriginalCwd())
     if (!folders.includes(folder)) {
       folders.push(folder)
     }
@@ -149,7 +147,7 @@ function ruleAt(convention: instructionContracts.InstructionConvention, path: st
     return { owner, source: true }
   }
   const rules = convention.rules
-  if (rules == null || !rules.accepts(paths.basename(fsOperations.style(), path))) {
+  if (rules == null || !rules.accepts(paths.basename(filesPath.style(), path))) {
     return null
   }
   for (const relative of convention.ruleSources) {
@@ -166,7 +164,7 @@ function ruleAnchor(convention: instructionContracts.InstructionConvention, sour
   if (!convention.belowHome) {
     return null
   }
-  return ownerOf(convention, source) ?? paths.dirname(fsOperations.style(), source)
+  return ownerOf(convention, source) ?? paths.dirname(filesPath.style(), source)
 }
 
 function folderOf(convention: instructionContracts.InstructionConvention, filePath: string): string | null uses files {

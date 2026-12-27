@@ -1,11 +1,13 @@
+const GIT_WORD = regex.compile("(^|[^\\w.-])git(\\.exe)?\\s", "")
+
 function opening(history: dialog.Turn[]): bool {
-  return !history.some(turn => turn.role == "assistant" || systemMessages.isFoldBoundaryMessage(turn))
+  return !history.some(turn => turn.role == "assistant" || ladder.isFoldCapsule(turn))
 }
 
 function told(history: dialog.Turn[], kind: string): string[] {
   let names: string[] = []
   let present: Set<string> = new Set()
-  for (const turn of history) {
+  for (const turn of stepMemory.attached(history)) {
     for (const part of turn.parts) {
       if (part.kind != "text" || part.attachment != kind || part.fields == null) {
         continue
@@ -26,20 +28,26 @@ function told(history: dialog.Turn[], kind: string): string[] {
   return names
 }
 
-function deferredToolsBody(addedLines: string[], removedNames: string[], form: string): string {
+function offeredTold(history: dialog.Turn[]): string[] {
+  return stepMemory.attached(history).flatMap(turn => turn.parts).flatMap(part => part.kind == "text" && part.attachment == "mcp_instructions_delta" ? jsonvalue.strings(wirecore.at(part.fields, "offeredNames")) : [])
+}
+
+function deferredToolsBody(addedLines: string[], removedNames: string[], form: string, opens: bool): string {
   let parts: string[] = []
-  if (addedLines.length > 0) {
-    parts.push(`${deferralWire.deferralSearchIsServerSide(form) ? discoveryWords.SERVER_SEARCH_ANNOUNCEMENT_HEAD.text : discoveryWords.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD.text}\n${addedLines.join("\n")}`)
+  if (addedLines.length > 0 && opens && form == "gemini-native") {
+    parts.push(discoveryWords.SERVER_LISTED_TOOLS)
+  } else if (addedLines.length > 0) {
+    parts.push(`${deferralWire.deferralSearchIsServerSide(form) ? discoveryWords.SERVER_SEARCH_ANNOUNCEMENT_HEAD : discoveryWords.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD}\n${addedLines.join("\n")}`)
   }
   if (removedNames.length > 0) {
-    parts.push(`${discoveryWords.DEFERRED_TOOLS_GONE_HEAD.text}\n${removedNames.join("\n")}`)
+    parts.push(`${loadedToolWords.GONE}\n${removedNames.join("\n")}`)
   }
   return parts.join("\n\n")
 }
 
-function deferredToolsDelta(request: dialog.Request): contextCapsule.Raw[] uses files, shell, clock, random, screen {
-  const plan = toolEconomy.planToolPayloadUnseeded(request, request.model)
-  const form = plan.form == "" ? deferralWire.deferralWireFormFor(request.model).form : plan.form
+function deferredToolsDelta(request: dialog.Request, prepared?: toolEconomy.ToolPlan): contextCapsule.Raw[] uses files, shell, clock, random, screen {
+  const plan = prepared ?? toolEconomy.planToolPayloadUnseeded(request, request.model)
+  const form = plan.form == "" ? deferralWire.deferralWireFormFor(request.model, request.history).form : plan.form
   if (form == "openai-native" || form == "meta-native" || !deferralWire.supportsToolDeferral(request.model, form) || form == "block" && !toolSearch.modelSupportsToolReference(request.model)) {
     return []
   }
@@ -50,26 +58,27 @@ function deferredToolsDelta(request: dialog.Request): contextCapsule.Raw[] uses 
   if (!toolSearch.isToolSearchToolAvailable(names)) {
     return []
   }
-  const offered = plan.form == "" ? plan.tools : refusedTools.offered(request.model, request.tools)
-  const delta = toolSearch.getDeferredToolsDelta(offered, request.history, request.model, told(request.history, "deferred_tools_delta"), runtimePosture.isUnattendedRun(), request.seat ?? "")
+  const all = plan.form == "" ? plan.tools : refusedTools.offered(request.model, request.tools)
+  const offered = localPromptProfile.localSmall(request.model) ? all.filter(tool => tool.name != EvalTool.TOOL.name) : all
+  const delta = toolSearch.getDeferredToolsDelta(offered, request.history, request.model, told(request.history, "deferred_tools_delta"), runtimePosture.isUnattendedRun() || (request.seat ?? "") != "", request.seat ?? "")
   if (delta == null) {
     return []
   }
-  const body = deferredToolsBody(delta.addedLines, delta.removedNames, form)
+  const body = deferredToolsBody(delta.addedLines, delta.removedNames, form, told(request.history, "deferred_tools_delta").length == 0)
   const fields = wirecore.parse(json.stringify({ addedNames: delta.addedNames, addedLines: delta.addedLines, removedNames: delta.removedNames, body }))
   return [{ type: "deferred_tools_delta", text: attachmentText.reminder(body), fields }]
 }
 
 function mcpInstructionsDelta(history: dialog.Turn[]): contextCapsule.Raw[] {
-  const delta = mcpInstructionsDelta.getMcpInstructionsDelta(told(history, "mcp_instructions_delta"), [])
+  const delta = mcpInstructionsDelta.getMcpInstructionsDelta(told(history, "mcp_instructions_delta"), offeredTold(history), [])
   if (delta == null) {
     return []
   }
-  const rendered = attachmentText.mcpInstructionsDelta(delta.addedBlocks, delta.removedNames)
+  const rendered = attachmentText.mcpInstructionsDelta(delta.addedBlocks, delta.offeredNames, delta.removedNames)
   if (rendered == null) {
     return []
   }
-  return [{ type: "mcp_instructions_delta", text: rendered, fields: wirecore.parse(json.stringify({ addedNames: delta.addedNames, addedBlocks: delta.addedBlocks, removedNames: delta.removedNames })) }]
+  return [{ type: "mcp_instructions_delta", text: rendered, fields: wirecore.parse(json.stringify({ addedNames: delta.addedNames, addedBlocks: delta.addedBlocks, removedNames: delta.removedNames, offeredNames: delta.offeredNames })) }]
 }
 
 function skillListingAttachment(request: dialog.Request, seat: string): contextCapsule.Raw[] uses files, shell {
@@ -79,7 +88,7 @@ function skillListingAttachment(request: dialog.Request, seat: string): contextC
   const print = loadSkillsDir.directoryPrint(cwd)
   const state = capsuleState.capsuleStateFor(seat, generation)
   const refresh = state.skillPrint != null && state.skillPrint != print
-  const suppress = state.suppressNextSkills || state.sentSkillNames.length == 0 && systemMessages.getMessagesAfterFoldBoundary(request.history).some(turn => turn.parts.some(part => part.kind == "text" && part.attachment == "skill_listing"))
+  const suppress = state.suppressNextSkills || state.sentSkillNames.length == 0 && request.history.some(turn => turn.parts.some(part => part.kind == "text" && part.attachment == "skill_listing"))
   const listing = skillListing.getSkillListingAttachments(skills, state.sentSkillNames, seat, request.model, suppress && !refresh, refresh)
   if (listing == null) {
     return []
@@ -115,10 +124,24 @@ function openedAt(history: dialog.Turn[]): int uses clock {
   return history.length == 0 ? clock.now() : history[0].at ?? clock.now()
 }
 
+function usedGit(history: dialog.Turn[]): bool {
+  const reply = history.findLast(turn => turn.role == "assistant")
+  return reply != null && reply.parts.some(part => part.kind == "call" && (part.name == GitTool.TOOL.name || regex.test(GIT_WORD, wirecore.text(wirecore.parse(part.text), "command"))))
+}
+
+function repositoryContext(request: dialog.Request): string[][] uses files, shell {
+  const here = requestContext.getIsGit(request.seat ?? "")
+  const environment = [["environment", prompts.isGitRepositoryLine(here)]]
+  const waits = !here || (request.seat ?? "") != ""
+  if (!request.systemPrompt.includes(prompts.CHECK_AFTER_CHANGE) || request.systemPrompt.some(workGuards.isRules) || waits && !usedGit(request.history)) {
+    return environment
+  }
+  const rules = userContext.told(request.history, workGuards.RULES) == null ? workGuards.gitRules() : ""
+  return rules == "" ? environment : [...environment, [workGuards.RULES, rules]]
+}
+
 function firstTurnUserContext(request: dialog.Request, input: string | null, at: int): string[][] uses files, shell, clock, screen, random {
-  const seat = request.seat ?? ""
-  const kept = seat == "" ? requestContext.getUserContext() : requestContext.getUserContext().map(pair => pair[0] == "environment" ? ["environment", prompts.isGitRepositoryLine(gitRoot.findGitRoot(filesCwd.getCwd(seat)) != null)] : pair)
-  const base = [...kept, ["currentDate", prompts.currentDateLine(requestContext.localIsoDate(at))]]
+  const base = [...requestContext.getUserContext(), ...repositoryContext(request), ["currentDate", prompts.currentDateLine(requestContext.localIsoDate(at))]]
   if (!localPromptProfile.localPromptProfileApplies(request.model)) {
     return base
   }
@@ -132,8 +155,12 @@ function firstTurnUserContext(request: dialog.Request, input: string | null, at:
   return out
 }
 
-function firstTurnContext(request: dialog.Request): dialog.Part[] uses files, shell, clock, screen, random {
-  return request.history.length > 0 ? [] : userContext.getUserContextAttachment([], firstTurnUserContext(request, null, clock.now()), true)
+function firstTurnContext(request: dialog.Request): dialog.Part[] uses files, shell, clock, screen, random, secrets {
+  if (request.history.length > 0) {
+    return []
+  }
+  const lists = [...deferredToolsDelta(request), ...mcpInstructionsDelta([]), ...skillListingAttachment(request, request.seat ?? "")].map(each => storedKeys.textWithoutKeys({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields }))
+  return lists.concat(userContext.getUserContextAttachment([], firstTurnUserContext(request, null, clock.now()), true))
 }
 
 function withFirstTurnContext(request: dialog.Request): dialog.Request uses files, shell, clock, screen, random {
@@ -166,7 +193,7 @@ function dateChange(request: dialog.Request, seat: string): contextCapsule.Raw[]
 
 function modePack(history: dialog.Turn[]): contextCapsule.Raw[] {
   let active = false
-  for (const turn of history) {
+  for (const turn of stepMemory.attached(history)) {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == "mode_pack") {
         active = true
@@ -183,7 +210,7 @@ function modePack(history: dialog.Turn[]): contextCapsule.Raw[] {
 
 function mcpServersFailed(history: dialog.Turn[]): contextCapsule.Raw[] {
   let told: string[] = []
-  for (const turn of history) {
+  for (const turn of stepMemory.attached(history)) {
     for (const part of turn.parts) {
       if (part.kind != "text" || part.attachment != "mcp_servers_failed" || part.fields == null) {
         continue
@@ -202,7 +229,7 @@ function mcpServersFailed(history: dialog.Turn[]): contextCapsule.Raw[] {
       if (!told.includes(conn.name)) {
         const reason = (conn.error ?? "").trim()
         servers.push(`{"name":${json.stringify(conn.name)},"reason":${json.stringify(reason)}}`)
-        lines.push(mcpUtils.mcpServerFailedWords(conn.name, reason))
+        lines.push(mcpUtils.mcpServerFailedWords(conn.name, reason, conn.connectError))
       }
     }
   }
@@ -229,7 +256,7 @@ function mentionsSamples(input: string): bool {
     while (at >= 0) {
       const before = at == 0 ? " " : lower[at - 1]
       const after = at + word.length >= lower.length ? " " : lower[at + word.length]
-      if (!mentions.isWord(before) && !mentions.isWord(after)) {
+      if (!asciiKinds.wordText(before) && !asciiKinds.wordText(after)) {
         return true
       }
       at = lower.indexOf(word, at + 1)
@@ -242,7 +269,7 @@ function samplesRoadAttachment(input: string, history: dialog.Turn[]): contextCa
   if (!mentionsSamples(input)) {
     return []
   }
-  for (const turn of systemMessages.getMessagesAfterFoldBoundary(history)) {
+  for (const turn of history) {
     for (const part of turn.parts) {
       if (part.kind != "text" || part.attachment != "samples_road" || part.fields == null) {
         continue
@@ -295,18 +322,24 @@ function temporaryNotice(each: contextCapsule.Raw): bool {
 
 const AFTER_BOARD = ["user_context", "critical_system_reminder", "budget_usd", "usage_limit_notice", "mission_status"]
 
-function getAttachmentParts(request: dialog.Request, seat: string, input: string | null, board: dialog.Part[] = []): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
+function getAttachmentParts(whole: dialog.Request, seat: string, input: string | null, board: dialog.Part[] = []): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
+  const request: dialog.Request = { ...whole, history: checkpointRewind.projectRewoundWindows(whole.history) }
   const opens = opening(request.history)
   let context: contextCapsule.Raw[] = []
-  if (seat == "") {
-    for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input, openedAt(request.history)), opens)) {
-      if (part.kind == "text") {
-        context.push({ type: "user_context", text: part.text, fields: part.fields })
-      }
+  for (const part of userContext.getUserContextAttachment(request.history, seat == "" ? firstTurnUserContext(request, input, openedAt(request.history)) : repositoryContext(request), seat == "" && opens)) {
+    if (part.kind == "text") {
+      context.push({ type: "user_context", text: part.text, fields: part.fields })
     }
   }
-  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat, request.model)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...(input == null ? [] : notice.remoteFilesNotice(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...toolSchemaDelta.getToolSchemaDeltaAttachment(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat, route.pick(request.model)), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input), ...(opens ? reminders.getTaskReminderAttachments(request.history, request.tools) : []), ...context]
-  collected = collected.concat(toolManuals.getToolManualAttachments(request))
+  if (input != null && input.includes("@")) {
+    for (const path of pruneToolResults.readsLeavingAtRest(request.history, seat, request.model, clock.now())) {
+      fileStateCache.textLeftChat(seat, filesPath.expandPath(path, filesCwd.getCwd(seat)))
+    }
+  }
+  const plan = toolEconomy.planToolPayloadUnseeded(request, request.model)
+  const ready = toolSchemaDelta.forTask(request, plan, input)
+  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat, request.model)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...(input == null ? [] : notice.remoteFilesNotice(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request, plan), ...ready.notices, ...toolSchemaDelta.getToolSchemaDeltaAttachment(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat, false), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model, request.history), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input), ...(opens ? reminders.getTaskReminderAttachments(request.history, request.tools) : []), ...context]
+  collected = collected.concat(toolManuals.getToolManualAttachments(request, ready.names)).concat(firstLook.attachments(seat)).concat(projectFiles.getProjectFilesAttachment(request, seat)).concat(persistentTurn.getPersistentTurnAttachment(request, input != null))
   if (seat == "") {
     collected = collected.concat(budgetGuard.getMaxBudgetUsdAttachment(processState.getBudgetSpendUSD()))
     collected = collected.concat(sessionNotices.getUsageLimitNoticeAttachment(request.model, request.history))
@@ -320,18 +353,18 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
     temporary = collected.filter(temporaryNotice)
     collected = collected.filter(each => !temporaryNotice(each))
   }
-  let parts: dialog.Part[] = seat == "" ? sessionStart.takeSessionStartParts() : []
+  let parts: dialog.Part[] = seat == "" ? [...sessionStart.takeSessionStartParts(), ...useChatSession.warnedRows(projectLeftOut.untoldLines())] : []
   for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history, input)) {
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields })
   }
   for (const each of temporary) {
-    let fields = entryCodec.object(each.fields) ?? new Map()
+    let fields = jsonvalue.fieldsOf(each.fields) ?? new Map()
     fields.set("lifetime", "step")
-    parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: entryCodec.value(fields) })
+    parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: jsonvalue.map(fields) })
   }
   if (seat == "") {
     const budgetAt = parts.findIndex(part => part.kind == "text" && AFTER_BOARD.includes(part.attachment ?? "") && part.attachment != "user_context" && part.attachment != "critical_system_reminder")
-    const hooks = background.getBackgroundHookAttachments()
+    const hooks = commandQueue.takeHooks(clock.now()).map(toolHooks.contextPart)
     parts = budgetAt < 0 ? parts.concat(hooks) : [...parts.slice(0, budgetAt), ...hooks, ...parts.slice(budgetAt)]
   }
   const slot = parts.findIndex(part => part.kind == "text" && AFTER_BOARD.includes(part.attachment ?? ""))

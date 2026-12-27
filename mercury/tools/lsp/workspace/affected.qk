@@ -9,7 +9,7 @@ type TestCommand = { cwd: string, argv: string[] }
 
 type SuggestedTest = { path: string, basis: Basis, through: string[] }
 
-type Affected = { packages: string[], tests: string[], suggestions: SuggestedTest[], commands: TestCommand[], limitations: string[] }
+type Affected = { tests: string[], suggestions: SuggestedTest[], commands: TestCommand[], limitations: string[] }
 
 type Listed = { run: testCollection.TestRun, files: string[] }
 
@@ -39,7 +39,7 @@ function selectAffected(graph: workspaceGraph.Graph, changed: string[], uses: st
   const root = graph.root
   let limitations = graph.gaps.slice()
   let inputs: string[] = []
-  for (const file of importReach.unique(changed.concat(uses))) {
+  for (const file of strings.unique(changed.concat(uses))) {
     if (workspaceFiles.inside(root, file)) {
       inputs.push(file)
     }
@@ -369,5 +369,5 @@ function selectAffected(graph: workspaceGraph.Graph, changed: string[], uses: st
   if (commands.size == 0) {
     limitations.push(prompts.IMPACT_NO_NATIVE_SELECTION)
   }
-  return { packages: importReach.unique(affected.map(unit => graph.units[unit].name)).sorted(), tests: suggestions.map(test => test.path).sorted(), suggestions, commands: commands.values(), limitations: importReach.unique(limitations) }
+  return { tests: suggestions.map(test => test.path).sorted(), suggestions, commands: commands.values(), limitations: strings.unique(limitations) }
 }

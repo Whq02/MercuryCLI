@@ -1,6 +1,5 @@
 const SHELLS = ["sh", "bash", "zsh"]
 const CONNECT_DEADLINE_MS = 30000
-const QUIET_DEADLINE_MS = 60000
 const BEATS_A_QUIET_TIME = 4
 const RESOLVE_DEADLINE_MS = 10000
 const RESOLVE_FRESH_MS = 2000
@@ -119,7 +118,7 @@ function sshDestination(authority: target.RemoteAuthority): string[] {
 }
 
 function sshEnv(): Map<string, string> uses files, shell {
-  return subprocessEnv.subprocessEnv("own", true)
+  return subprocessEnv.subprocessEnv("person", true)
 }
 
 function lastWords(text: string): string {
@@ -137,10 +136,6 @@ function hex(n: int): string uses random {
     out += `${"0123456789abcdef"[byte >> 4]}${"0123456789abcdef"[byte & 15]}`
   }
   return out
-}
-
-function lastBytes(text: string, most: int): string {
-  return text.length > most ? text.slice(text.length - most) : text
 }
 
 function quietLimit(beatMs: int, quietMs: int): int {
@@ -200,8 +195,8 @@ function started(authority: target.RemoteAuthority, remoteShell: string, beatSec
       }
       return refusedWith("shell", `${host} has no POSIX shell that answers${words == "" ? "" : ` (${words})`}; a path that begins ssh:// needs sh, bash or zsh on the remote machine.`)
     }
-    out = lastBytes(out + piece.stdout, NOISE_KEPT)
-    err = lastBytes(err + piece.stderr, NOISE_KEPT)
+    out = strings.tail(out + piece.stdout, NOISE_KEPT)
+    err = strings.tail(err + piece.stderr, NOISE_KEPT)
     if (out.includes(mark) && err.includes(mark)) {
       return { live: { child, shellToken, beatMs: beatSeconds * 1000 }, refused: failed("", "", false) }
     }
@@ -265,7 +260,7 @@ function exchange(live: Live, host: string, ask: Ask, marker: string): Answer us
       const at = errText.indexOf(errEnd)
       if (at == -1) {
         if (errText.length > 2 * WORDS_KEPT) {
-          errText = errText.slice(errText.length - WORDS_KEPT)
+          errText = errText.slice(utf8.start(errText, errText.length - WORDS_KEPT))
         }
       } else {
         errText = errText.slice(0, at)

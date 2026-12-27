@@ -34,7 +34,7 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
   const owned = flags.indexOf("--own") >= 0 ? targets.owning(base) : base
   const proved = flags.indexOf("--proved") >= 0 ? targets.proving(owned) : owned
   const target = flags.indexOf("--one-system") >= 0 ? targets.alone(proved) : proved
-  const sources = args.slice(first + 1, args.length)
+  const sources = slashed(args.slice(first + 1, args.length))
   const counting = flags.indexOf("--copies") >= 0
   const carrying = flags.indexOf("--carry") >= 0
   const built = output == "--seat" ? build.seats(sources, target, runtime) : build.program(sources, new Map(), target, runtime, true, carrying, check, counting, meter)
@@ -145,4 +145,15 @@ function machineQuote(text: string): string {
     }
   }
   return out + text.slice(run, text.length) + "\""
+}
+
+function slashed(given: string[]): string[] uses files {
+  if (!files.target().startsWith("windows")) {
+    return given
+  }
+  let paths: string[] = []
+  for (const path of given) {
+    paths.push(path.split("\\").join("/"))
+  }
+  return paths
 }

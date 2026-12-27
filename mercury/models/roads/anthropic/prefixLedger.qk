@@ -8,9 +8,7 @@ const PAST_EVERY_BLOCK = 4294967296
 
 type PrefixMismatch = { part: string, path: string, before?: string, after?: string }
 
-type FixedPrefix = { previous: string | null, current: string, unchanged: bool, bytes: int }
-
-type PrefixVerdict = { mismatch: PrefixMismatch | null, lastThinkingIndex: int, compared: bool, behind: int, key: string, fixedPrefix?: FixedPrefix, wireMessageIds: (string | null)[] }
+type PrefixVerdict = { mismatch: PrefixMismatch | null, behind: int, wireMessageIds: (string | null)[] }
 
 type Section = { heading: string, at: int }
 
@@ -36,21 +34,33 @@ type PersistedPrefixLedger = { version: int, owner: string, transcript?: string,
 
 type PendingRecordWrite = { owner: string, sessionId: string }
 
+type Landed = { path: string, record: PrefixRecord, drops: json.Value, stamped: bool, tail: int }
+
+type TailLine = { from: string, kept: int, ids: int, rows: int, whole: string, messages: prefixMessages.MessageRecord[], wireMessageIds: (string | null)[], wireRows?: int[], dropped: string[] }
+
 type SentThinking = { digest: string, index: int, messageIndex: int }
 
-type Described = { owner: string, turns: dialog.Turn[], deferral: string, ends: int[], messages: prefixMessages.MessageRecord[], ids: (string | null)[], sent: string[] }
+type Absorbed = { head: string, messages: int, mid: shash256.Mid }
+
+type Note = { record: prefixMessages.MessageRecord, id: string | null }
+
+type Draft = { turns: dialog.Turn[], notes: (Note | null)[] }
+
+type Described = { owner: string, seat: string, turns: dialog.Turn[], declared: anthropic.Declared, ends: int[], messages: prefixMessages.MessageRecord[], ids: (string | null)[], absorbed: Absorbed[], whole: string }
 
 type Fixed = { system: dialog.TextBlockParam[], tools: dialog.Tool[], deferral: string, head: string, blocks: SystemBlockRecord[], entries: ToolRecord[], wire: FixedWire }
 
-const DESCRIBED_HELD = 8
+const ABSORBED_HELD = 3
 
-const FIXED_HELD = 8
+const TAIL_MOST = 64
 
 let records: Map<string, PrefixRecord> = new Map()
 let verdicts: Map<string, PrefixVerdict> = new Map()
 let sideVerdicts: Map<string, PrefixVerdict> = new Map()
 cache(64) let consultedOwners: Set<string> = new Set()
 let describedHeld: Described[] = []
+let describedFirst: Described | null = null
+let draft: Draft | null = null
 let fixedHeld: Fixed[] = []
 let persistedDrops: json.Value = null
 let pendingWrite: PendingRecordWrite | null = null
@@ -58,37 +68,77 @@ let heldForWire = false
 let queuedLand: PendingRecordWrite | null = null
 let landing = false
 let landingJob = 0
+let landedLast: Landed | null = null
 let flushRegistered = false
 
 function sectionsOf(text: string): Section[] {
   return regex.all(SECTION, text).map(m => ({ heading: (regex.group(m, text, 1) ?? "").trim(), at: m.start }))
 }
 
-function referencedToolNames(history: dialog.Turn[], deferral: string): Set<string> {
-  let names: Set<string> = new Set()
-  for (const turn of history) {
-    for (const part of turn.parts) {
-      if (part.kind == "call") {
-        names.add(part.name)
-      } else if (part.kind == "result" && deferral == "block") {
-        for (const name of part.references ?? []) {
-          names.add(name)
-        }
-      }
+function namedIn(turn: dialog.Turn, references: bool): string[] {
+  let names: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "call") {
+      names.push(part.name)
+    } else if (part.kind == "result" && references) {
+      names.push(...(part.references ?? []))
     }
   }
   return names
+}
+
+function referencedToolNames(history: dialog.Turn[], deferral: string): Set<string> {
+  const references = deferral == "block"
+  return new Set<string>(stepMemory.names(references ? "named and referenced tools" : "named tools", history, turn => namedIn(turn, references)))
 }
 
 function sameOnWire(a: dialog.Turn, b: dialog.Turn): bool {
   return a.role == b.role && a.id == b.id && a.parts == b.parts
 }
 
-door function describedTurns(owner: string, turns: dialog.Turn[], deferral: string): Described {
+function noteOf(turn: dialog.Turn, declared: anthropic.Declared): Note {
+  const message = anthropic.wireMessage(turn, declared)
+  return { record: prefixMessages.prefixMessage(message), id: message.id }
+}
+
+const DRAFT_BATCH = 128
+
+function draftBatch(turns: dialog.Turn[], from: int): (Note | null)[] {
+  let notes: (Note | null)[] = []
+  for (let at = from; at < min(turns.length, from + DRAFT_BATCH); at += 1) {
+    const turn = turns[at]
+    const live = turn.parts.some(part => part.kind == "result" && (part.references?.length ?? 0) != 0)
+    notes.push(turn.parts.length == 0 || live ? null : noteOf(turn, anthropic.UNDECLARED))
+  }
+  return notes
+}
+
+door function prepareDraft(turns: dialog.Turn[]) uses clock {
+  if (turns.length == 0 || draft != null || describedHeld.some(held => held.seat == "")) return
+  let notes: (Note | null)[] = []
+  for (let at = 0; at < turns.length; at += DRAFT_BATCH) {
+    if (at > 0) clock.sleep(0)
+    if (commandQueue.nextBegins()) break
+    const batch = arena draftBatch(turns, at)
+    notes.push(...batch)
+  }
+  if (notes.length > 0) draft = { turns, notes }
+}
+
+function absorb(from: Absorbed, messages: prefixMessages.MessageRecord[], until: int): Absorbed {
+  let texts: string[] = []
+  for (let at = from.messages; at < until; at += 1) {
+    texts.push(`${at == 0 ? "" : ","}[${json.stringify(messages[at].digest)},${json.stringify(messages[at].thinking)}]`)
+  }
+  return { head: from.head, messages: until, mid: shash256.absorbText(from.mid, texts.join("")) }
+}
+
+door function describedTurns(owner: string, seat: string, head: string, turns: dialog.Turn[], declared: anthropic.Declared, keeps: bool): Described {
   const stepped = describedHeld.findIndex(held => held.owner == owner)
   const prior = stepped < 0 ? null : describedHeld[stepped]
   let same = 0
-  if (prior != null && prior.deferral == deferral) {
+  if (prior != null && prior.declared == declared) {
+    same = turns.sameUntil(prior.turns)
     while (same < prior.turns.length && same < turns.length && sameOnWire(prior.turns[same], turns[same])) {
       same += 1
     }
@@ -98,21 +148,52 @@ door function describedTurns(owner: string, turns: dialog.Turn[], deferral: stri
   let ends: int[] = lead == null ? [] : lead.ends.slice(0, same)
   let messages: prefixMessages.MessageRecord[] = lead == null ? [] : lead.messages.slice(0, known)
   let ids: (string | null)[] = lead == null ? [] : lead.ids.slice(0, known)
-  let sent: string[] = lead == null ? [] : lead.sent.slice(0, known)
+  let placed = { ...declared, replies: turns.slice(0, same).filter(anthropic.replied).length }
+  const prepared = keeps && seat == "" ? draft : null
+  if (prepared != null) draft = null
+  const together = prepared == null ? 0 : turns.sameUntil(prepared.turns)
   for (let at = same; at < turns.length; at += 1) {
     if (turns[at].parts.length > 0) {
-      const message = anthropic.wireMessage(turns[at], deferral)
-      const record = prefixMessages.prefixMessage(message)
-      messages.push(record)
-      ids.push(message.id)
-      sent.push(`[${json.stringify(record.digest)},${json.stringify(record.thinking)}]`)
+      const knownNote = prepared != null && at < prepared.notes.length && (at < together || sameOnWire(prepared.turns[at], turns[at])) ? prepared.notes[at] : null
+      const note = knownNote ?? noteOf(turns[at], placed)
+      messages.push(note.record)
+      ids.push(note.id)
     }
+    if (anthropic.replied(turns[at])) placed.replies += 1
     ends.push(messages.length)
   }
-  const described: Described = { owner, turns, deferral, ends, messages, ids, sent }
+  let absorbed = (lead?.absorbed ?? []).filter(held => held.head == head && held.messages <= known)
+  const from = absorbed.length > 0 ? absorbed[absorbed.length - 1] : { head, messages: 0, mid: shash256.absorbText(shash256.fresh(), head) }
+  const settled = absorb(from, messages, known)
+  if (absorbed.length == 0 || known > from.messages) {
+    absorbed.push(settled)
+  }
+  const all = shash256.absorbText(absorb(settled, messages, messages.length).mid, "]}")
+  const whole = hash.hexOf(shash256.finish(all)).slice(0, 16)
+  const described: Described = { owner, seat, turns, declared, ends, messages, ids, absorbed: absorbed.slice(-ABSORBED_HELD), whole }
   const others = stepped < 0 ? describedHeld : [...describedHeld.slice(0, stepped), ...describedHeld.slice(stepped + 1)]
-  describedHeld = [described, ...others.slice(0, DESCRIBED_HELD - 1)]
+  if (keeps) {
+    describedHeld = [described, ...others].slice(0, stepMemory.lanes())
+    describedFirst = seat == "" ? describedFirst ?? described : describedFirst
+  }
   return described
+}
+
+door function released(seat: string) {
+  if (seat == "") draft = null
+  const first = describedFirst
+  if (seat != "") {
+    describedHeld = describedHeld.filter(held => held.seat != seat)
+  } else if (first != null) {
+    describedHeld = [first, ...describedHeld.filter(held => held.seat != "")]
+    describedFirst = null
+  }
+}
+
+door function forgotten() {
+  draft = null
+  describedHeld = []
+  describedFirst = null
 }
 
 door function fixedPart(system: dialog.TextBlockParam[], r: dialog.Request): Fixed {
@@ -122,13 +203,13 @@ door function fixedPart(system: dialog.TextBlockParam[], r: dialog.Request): Fix
       return held
     }
   }
-  const blocks = system.map(block => ({ digest: prefixMessages.prefixHash(`{"type":"text","text":${json.stringify(block.text)}}`), text: block.text, sections: sectionsOf(block.text) }))
+  const blocks = system.map(block => ({ digest: hash.shortDigest(`{"type":"text","text":${json.stringify(block.text)}}`), text: block.text, sections: sectionsOf(block.text) }))
   const entries = anthropic.toolEntries(r).map(tool => ({
     name: tool.name,
     deferred: tool.deferred,
-    description: prefixMessages.prefixHash(tool.description),
-    schema: prefixMessages.prefixHash(tool.schema),
-    definition: prefixMessages.prefixHash(tool.json),
+    description: hash.shortDigest(tool.description),
+    schema: hash.shortDigest(tool.schema),
+    definition: hash.shortDigest(tool.json),
     bound: !tool.deferred
   }))
   const text = anthropic.fixedJson(system, r)
@@ -141,17 +222,21 @@ door function fixedPart(system: dialog.TextBlockParam[], r: dialog.Request): Fix
     entries,
     wire: { digest: hash.sha256Hex(text), bytes: text.length }
   }
-  fixedHeld = [fixed, ...fixedHeld.slice(0, FIXED_HELD - 1)]
+  const most = stepMemory.lanes()
+  if (most > 0) {
+    fixedHeld = [fixed, ...fixedHeld].slice(0, most)
+  }
   return fixed
 }
 
-function recordOf(owner: string, key: string, system: dialog.TextBlockParam[], r: dialog.Request): PrefixRecord {
+function recordOf(owner: string, key: string, system: dialog.TextBlockParam[], r: dialog.Request, turnOwning: bool): PrefixRecord {
+  const seat = r.seat ?? ""
   const referenced = referencedToolNames(r.history, r.deferral ?? "")
   const fixed = fixedPart(system, r)
-  const described = describedTurns(owner, anthropic.normalizeAnthropicToolIds(r.history), r.deferral ?? "")
+  const described = describedTurns(owner, seat, fixed.head, anthropic.withSafeToolIds(r, r.history), anthropic.declaredBy(r), turnOwning && seatsAtWork.has(seat))
   return {
     key,
-    whole: prefixMessages.prefixHash(`${fixed.head}${described.sent.join(",")}]}`),
+    whole: described.whole,
     fixedWire: fixed.wire,
     system: fixed.blocks,
     tools: fixed.entries.map(tool => ({ ...tool, bound: !tool.deferred || referenced.has(tool.name) })),
@@ -184,14 +269,6 @@ function excerpt(text: string, at: int): string {
   return `${start > 0 ? "\u{2026}" : ""}${text.slice(start, at + 100)}${at + 100 < text.length ? "\u{2026}" : ""}`
 }
 
-function firstDiffAt(a: string, b: string): int {
-  let at = 0
-  while (at < a.length && at < b.length && a[at] == b[at]) {
-    at += 1
-  }
-  return at
-}
-
 function ordinal(index: int): string {
   return `turn ${index}`
 }
@@ -222,7 +299,7 @@ function compareSystem(previous: PrefixRecord, current: PrefixRecord): PrefixMis
     if (was.text == now.text) {
       return { part: `the system prompt (block ${b} fields)`, path: `system[${b}]` }
     }
-    const at = firstDiffAt(was.text, now.text)
+    const at = strings.sharedStart(was.text, now.text)
     const section = sectionAt(was.sections, at) ?? sectionAt(now.sections, at)
     const name = section == null ? `the system prompt (block ${b})` : `the system prompt's ${section.heading} section`
     return { part: name, path: `system[${b}].text@char ${at}`, before: excerpt(was.text, at), after: excerpt(now.text, at) }
@@ -385,6 +462,7 @@ door function forgetOwner(owner: string) {
   records.delete(owner)
   verdicts.delete(owner)
   sideVerdicts.delete(owner)
+  describedHeld = describedHeld.filter(held => held.owner != owner)
 }
 
 door function recordFor(owner: string): PrefixRecord | null {
@@ -570,30 +648,108 @@ function writeSessionRecord(take: PendingRecordWrite) uses files, shell, clock, 
   if (!ownsSessionRecord(take.owner) || processState.isSessionPersistenceDisabled()) {
     return
   }
-  const record = recordFor(take.owner)
-  if (record == null) {
-    return
-  }
   const path = prefixRecordStore.prefixLedgerPath(take.sessionId)
-  const transcript = transcriptsPaths.getTranscriptPath()
-  const body: PersistedPrefixLedger = {
-    version: 1,
-    owner: take.owner,
-    transcript: transcript != null && folders.exists(transcript) ? transcript : null,
-    build: product.MERCURY_VERSION,
-    buildTree: artifactIdentity.runningBuildTree(),
-    record,
-    drops: drops()
-  }
+  const tail = prefixRecordStore.prefixLedgerTailPath(take.sessionId)
   try {
+    const line = tailStep(take.owner, path)
+    if (line != null) {
+      if (line != "") {
+        diskFlush.note(tail, line)
+      }
+      return
+    }
+    const transcript = transcriptsPaths.getTranscriptPath()
+    const stamp = transcript != null && folders.exists(transcript) ? transcript : null
+    const whole = wholeStep(take.owner, path, stamp != null)
+    if (whole == null) {
+      return
+    }
+    const body: PersistedPrefixLedger = {
+      version: 1,
+      owner: take.owner,
+      transcript: stamp,
+      build: product.MERCURY_VERSION,
+      buildTree: artifactIdentity.runningBuildTree(),
+      record: whole.record,
+      drops: whole.drops
+    }
     folders.make(paths.dirname(filesPath.style(), path)) catch { }
     files.writeNew(path, "", 0o600) catch {
       files.Exists => {}
     }
     diskFlush.write(path, json.stringify(body))
+    files.remove(tail) catch { }
   } catch (e) {
+    forgetLanded()
     debugLog.logForDebugging(`preserved thinking: the prefix ledger's record could not be written beside the session (${e})`, "warn")
   }
+}
+
+door function tailStep(owner: string, path: string): string | null {
+  const record = records.get(owner)
+  if (record == null) {
+    return ""
+  }
+  const before = landedLast
+  if (before == null || before.path != path || !before.stamped || before.tail >= TAIL_MOST || !follows(before, record, persistedDrops)) {
+    return null
+  }
+  landedLast = { ...before, record, tail: before.tail + 1 }
+  return json.stringify(tailLine(before.record, record))
+}
+
+door function wholeStep(owner: string, path: string, stamped: bool): Landed | null {
+  const record = records.get(owner)
+  if (record == null) {
+    return null
+  }
+  const now: Landed = { path, record, drops: persistedDrops, stamped, tail: 0 }
+  landedLast = now
+  return now
+}
+
+door function forgetLanded() {
+  landedLast = null
+}
+
+function follows(before: Landed, record: PrefixRecord, state: json.Value): bool {
+  return before.record.key == record.key && before.record.fixedWire == record.fixedWire && before.record.system == record.system && before.record.tools == record.tools && before.drops == state
+}
+
+function tailLine(before: PrefixRecord, record: PrefixRecord): TailLine {
+  const kept = record.messages.sameUntil(before.messages)
+  const ids = record.wireMessageIds.sameUntil(before.wireMessageIds)
+  const now = record.wireRows
+  const rows = now == null ? 0 : now.sameUntil(before.wireRows ?? [])
+  return { from: before.whole, kept, ids, rows, whole: record.whole, messages: record.messages.slice(kept), wireMessageIds: record.wireMessageIds.slice(ids), wireRows: now == null ? null : now.slice(rows), dropped: record.dropped }
+}
+
+function replayed(stored: PrefixRecord, tail: string): PrefixRecord uses files {
+  let record = stored
+  try {
+    for (const text of files.lines(tail)) {
+      if (text == "") {
+        continue
+      }
+      const line = json.parse<TailLine>(text) catch {
+        break
+      }
+      const was = record.wireRows ?? []
+      if (line.from != record.whole || line.kept > record.messages.length || line.ids > record.wireMessageIds.length || line.rows > was.length) {
+        break
+      }
+      const rows = line.wireRows
+      record = {
+        ...record,
+        whole: line.whole,
+        messages: [...record.messages.slice(0, line.kept), ...line.messages],
+        wireMessageIds: [...record.wireMessageIds.slice(0, line.ids), ...line.wireMessageIds],
+        wireRows: rows == null ? null : [...was.slice(0, line.rows), ...rows],
+        dropped: line.dropped
+      }
+    }
+  } catch { }
+  return record
 }
 
 function requestsBehind(recorded: (string | null)[], sent: (string | null)[]): int {
@@ -629,7 +785,7 @@ function readSessionRecord(owner: string) uses files, shell, clock, random, scre
   if (parsed.version != 1 || parsed.owner != owner) {
     return
   }
-  const stored = parsed.record
+  const stored = replayed(parsed.record, prefixRecordStore.prefixLedgerTailPath(processState.getSessionId()))
   const fixedWire = stored.fixedWire
   keepRecord(owner, { ...stored, fixedWire: fixedWire != null && regex.test(FULL_DIGEST, fixedWire.digest) && fixedWire.bytes >= 0 ? fixedWire : null })
   keepDrops(parsed.drops)
@@ -650,18 +806,15 @@ function rememberDropState(owner: string, state: json.Value) uses files, shell, 
 }
 
 function judgeAndRecordPrefix(owner: string, key: string, system: dialog.TextBlockParam[], r: dialog.Request, replaceRecord: bool): PrefixVerdict uses files, shell, clock, random, screen {
-  const current = recordOf(owner, key, system, r)
+  const current = recordOf(owner, key, system, r, replaceRecord)
   readSessionRecord(owner)
   const previous = recordFor(owner)
-  const previousFixed = previous?.fixedWire?.digest ?? null
-  const currentFixed = current.fixedWire?.digest ?? ""
-  const fixedPrefix: FixedPrefix = { previous: previousFixed, current: currentFixed, unchanged: previousFixed == currentFixed, bytes: current.fixedWire?.bytes ?? 0 }
   const lastThinkingIndex = lastThinkingMessageIndex(current.messages)
   if (previous != null && previous.key == key && previous.whole == current.whole) {
     if (replaceRecord) {
       keepRecord(owner, { ...current, dropped: previous.dropped })
     }
-    return heldVerdict(owner) ?? { mismatch: null, lastThinkingIndex, compared: true, behind: 0, key, fixedPrefix, wireMessageIds: idsOnWire(current) }
+    return heldVerdict(owner) ?? { mismatch: null, behind: 0, wireMessageIds: idsOnWire(current) }
   }
   let mismatch: PrefixMismatch | null = null
   const compared = previous != null && previous.key == key
@@ -677,7 +830,7 @@ function judgeAndRecordPrefix(owner: string, key: string, system: dialog.TextBlo
       }
     }
   }
-  const verdict: PrefixVerdict = { mismatch, lastThinkingIndex, compared, behind, key, fixedPrefix, wireMessageIds: idsOnWire(current) }
+  const verdict: PrefixVerdict = { mismatch, behind, wireMessageIds: idsOnWire(current) }
   if (replaceRecord) {
     keepRecord(owner, current)
     keepVerdict(owner, verdict, false)
@@ -694,10 +847,6 @@ function takeSidePrefixVerdict(owner: string): PrefixVerdict | null {
 
 function takePrefixVerdict(owner: string): PrefixVerdict | null {
   return takeVerdict(owner, false)
-}
-
-function pendingPrefixVerdict(owner: string): PrefixVerdict | null {
-  return heldVerdict(owner)
 }
 
 function recordDroppedThinking(owner: string, list: dialog.InputTransformation[]) uses files, shell, clock, random, screen {

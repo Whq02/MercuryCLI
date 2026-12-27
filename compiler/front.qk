@@ -1,4 +1,4 @@
-type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], uses?: probe.Uses[], receipt?: freshcheck.Receipt, origin?: relink.Origin, copyNotes?: string, seat?: string }
+type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], uses?: probe.Uses[], receipt?: freshcheck.Receipt, origin?: relink.Origin, copyNotes?: string, seat?: string, partial?: bool, links?: int[][] }
 
 type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool, notes: string[] }
 
@@ -211,11 +211,39 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     }
     return again(next, tree, timing)
   }
+  let partial = false
   if (b.error == "" && b.deferred < 0) {
     if (b.issued.length > 0) { loophandles.check(tree, b) }
     if (b.error == "") { memory.check(tree, b) }
     if (b.error == "") { stale.check(tree, b) }
+    if (b.error == "") {
+      readings.place(tree, b)
+      readings.check(tree, b)
+    }
+    if (b.error == "") { measures.check(tree, b) }
+    if (b.error == "") { spans.check(tree, b) }
+    if (b.error == "") { twins.check(tree, b) }
+    if (b.error == "") { seals.check(tree, b) }
+    if (b.error == "") {
+      const graph = callers.gathered(tree, b)
+      if (tree.recordPaths.size > 0) { recordpaths.check(tree, b, graph) }
+      if (b.error == "") { ledgers.check(tree, b) }
+      if (b.error == "" && graph.cancelled.length > 0) { jobresults.check(tree, b, graph) }
+      if (b.error == "") { losses.check(tree, b, graph) }
+      if (b.error == "") { overtakes.check(tree, b, graph) }
+      if (b.error == "") { midway.check(tree, b, graph) }
+      if (b.error == "") { wildcards.check(tree, b, graph) }
+      if (b.error == "") { firsts.check(tree, b, graph) }
+      if (b.error == "") { letters.check(tree, b, graph) }
+      if (b.error == "") { lineends.check(tree, b, graph) }
+      if (b.error == "") { kinds.check(tree, b) }
+      if (b.error == "") { catches.check(tree, b) }
+      if (b.error == "") { seals.guard(tree, b, graph) }
+      if (b.error == "") { repeats.check(tree, b, graph) }
+      if (b.error == "" && (graph.filled.size > 0 || graph.fields.length > 0)) { unused.check(tree, b, graph) }
+    }
     times.mark(timing, "check")
+    partial = b.error != "" && tree.verified.size > 0
   }
   needs.publish(tree, b)
   if (b.error == "") {
@@ -229,10 +257,15 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   if (b.error == "" && b.locals.length > 0) {
     statements.finish(tree, b)
   }
+  if (b.error == "" && b.deferred < 0) {
+    uncalled.check(tree, b)
+    times.mark(timing, "check")
+  }
   if (b.error == "" && ask.seat) {
     const rows = arena seatTable.report(tree, b)
     return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: [], seat: rows })
   }
+  const links = b.error == "" && ask.links == true ? probe.links(tree, b, parsed, t.files.length) : null
   let lowered = program
   if (b.error == "") {
     tree.stamp = jobemit.fingerprint(tree)
@@ -246,19 +279,20 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       uses.push(probe.uses(tree, b, path))
     }
     checked.uses = uses
+    checked.partial = partial
     if (b.error == "") {
       checked.doors = doors(tree, b)
-      checked.receipt = freshcheck.record(tree, parsed, t.files.length)
+      checked.receipt = freshcheck.record(tree, b, parsed, t.files.length)
     }
     return last(t, checked)
   }
   if (b.error != "" || check) {
-    return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], copyNotes: copied.notes(tree, b).join("\n") })
+    return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], links: links, copyNotes: copied.notes(tree, b).join("\n") })
   }
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
   times.mark(timing, "reach")
   const origin: relink.Origin = { files: tree.files, starts: tree.starts, carried: tree.carried, stamp: tree.stamp }
-  return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), origin: origin, copyNotes: counting ? copied.notes(tree, b).join("\n") : "" })
+  return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), origin: origin, links: links, copyNotes: counting ? copied.notes(tree, b).join("\n") : "" })
 }
 
 function doors(t: schema.Tree, b: schema.Table): string[] {
@@ -270,7 +304,7 @@ function doors(t: schema.Tree, b: schema.Table): string[] {
 function leads(t: schema.Tree, from: int): bool {
   for (let k = from; k < t.roots.length; k += 1) {
     const root = t.roots[k]
-    if (t.nodes[root].tag == tag.MEMORY || t.nodes[root].tag == tag.FN && ast.isDoor(t, root) || t.nodes[root].tag == tag.GLOBAL && constants.computed(t, t.nodes[root].kids[1])) {
+    if (t.recordPaths.has(root) || t.nodes[root].tag == tag.MEMORY || t.nodes[root].tag == tag.FN && ast.isDoor(t, root) || t.nodes[root].tag == tag.GLOBAL && constants.computed(t, t.nodes[root].kids[1])) {
       return true
     }
   }

@@ -8,9 +8,9 @@ type StoredFile = { version: int, since?: int, login?: StoredFacts, borrowed?: b
 
 type Kept = { accessToken: string, refreshToken?: string, secrets?: Map<string, string> }
 
-type Stored = { login: slotSignIn.Login, borrowed: bool, since: int }
+type Stored = { login: slotSignIn.Login, borrowed: bool }
 
-type Standing = { state: "signed-in" | "ended" | "absent", source: "stored" | "env" | "none", login: slotSignIn.Login | null, borrowed: bool, since: int, envName: string, unusedEnv: string, unusedLacks: string }
+type Standing = { state: "signed-in" | "ended" | "absent", source: "stored" | "env" | "none", login: slotSignIn.Login | null, borrowed: bool, envName: string, unusedEnv: string, unusedLacks: string }
 
 type Ambient = { login: slotSignIn.Login | null, envName: string, lacks: string }
 
@@ -45,7 +45,7 @@ door function keptText(id: string): string | null uses secrets, files, shell {
   }
 }
 
-door function keep(id: string, text: string): string uses secrets, files, shell {
+door function keep(id: string, text: string): string uses secrets, files, shell, clock {
   try {
     secureStorage.set(secretName(id), text)
   } catch (e: secrets.Exposed) {
@@ -56,7 +56,7 @@ door function keep(id: string, text: string): string uses secrets, files, shell 
   return ""
 }
 
-door function dropKept(id: string): bool uses secrets, files, shell {
+door function dropKept(id: string): bool uses secrets, files, shell, clock {
   try {
     const had = secureStorage.get(secretName(id)) != null
     secureStorage.remove(secretName(id))
@@ -95,8 +95,14 @@ door function keepStoredFile(print: string, file: StoredFile) {
 }
 
 function storedFile(id: string): StoredFile | null uses files, shell {
+  return heldFile(id) catch {
+    return null
+  }
+}
+
+function heldFile(id: string): StoredFile | null uses files, shell fails files.Denied {
   const path = signInStorePath(id)
-  const facts = files.stat(path) catch {
+  const facts = files.stat(path) catch (e: files.NotFound) {
     return null
   }
   const print = `${path}\u{0}${facts.device}:${facts.inode}:${facts.size}:${facts.modified}:${facts.changed}`
@@ -108,7 +114,7 @@ function storedFile(id: string): StoredFile | null uses files, shell {
     const file: StoredFile = json.parse(files.read(path))
     keepStoredFile(print, file)
     return file
-  } catch {
+  } catch (e: files.NotFound | json.BadJson | json.Mismatch) {
     return null
   }
 }
@@ -119,18 +125,23 @@ function storedSignIn(id: string): Stored | null uses files, shell, secrets {
   if (file == null || text == null) {
     return null
   }
-  let kept: Kept = { accessToken: "" }
-  try {
-    kept = json.parse(text)
-  } catch {
-    return null
-  }
-  if (kept.accessToken.trim() == "") {
+  const kept = loginOf(text)
+  if (kept == null) {
     return null
   }
   const facts = file.login
   const expires = facts?.expiresAtMs ?? 0
-  return { login: { accessToken: kept.accessToken, refreshToken: kept.refreshToken, expiresAtMs: expires > 0 ? expires : null, who: nameOf(facts?.who), fields: wordsOf(facts?.fields), secrets: wordsOf(kept.secrets) }, borrowed: file.borrowed ?? false, since: file.since ?? 0 }
+  return { login: { ...kept, expiresAtMs: expires > 0 ? expires : null, who: nameOf(facts?.who), fields: wordsOf(facts?.fields) }, borrowed: file.borrowed ?? false }
+}
+
+function loginOf(text: string | null): slotSignIn.Login | null {
+  if (text == null) {
+    return null
+  }
+  const kept = json.parse<Kept>(text) catch {
+    return null
+  }
+  return kept.accessToken.trim() == "" ? null : { accessToken: kept.accessToken, refreshToken: kept.refreshToken, secrets: wordsOf(kept.secrets) }
 }
 
 function takenOver(home: string) uses files, shell, clock, secrets {
@@ -149,23 +160,42 @@ function takenOver(home: string) uses files, shell, clock, secrets {
     if (login == null || login.accessToken.trim() == "" || storedFile(entry.id) != null || keptText(entry.id) != null) {
       continue
     }
-    writeSignIn(entry.id, login, file.borrowed ?? false, file.since ?? 0)
+    const pair = login.refreshToken ?? ""
+    if (writeSignIn(entry.id, login, file.borrowed ?? false, file.since ?? 0) == "" && pair != "") {
+      sharedPair.saw(secretName(entry.id), pair, pair)
+    }
   }
 }
 
-function writeSignIn(id: string, login: slotSignIn.Login, borrowed: bool | null, originalSince?: int): string uses files, shell, clock, secrets {
-  const before = storedFile(id)
+function textOf(login: slotSignIn.Login): string {
   const kept: Kept = { accessToken: login.accessToken, refreshToken: login.refreshToken, secrets: login.secrets }
-  const trouble = keep(id, json.stringify(kept))
-  if (trouble != "") {
-    return trouble
+  return json.stringify(kept)
+}
+
+function writeSignIn(id: string, login: slotSignIn.Login, borrowed: bool, originalSince?: int): string uses files, shell, clock, secrets {
+  const trouble = keep(id, textOf(login))
+  const since = originalSince ?? clock.now()
+  return trouble != "" ? trouble : keepFacts(id, _before => ({ version: 1, since, login: factsOf(login), borrowed: borrowed ? true : null }))
+}
+
+function renewed(id: string, stands: (login: slotSignIn.Login) => bool, login: slotSignIn.Login): string | null uses files, shell, clock, secrets {
+  const name = secretName(id)
+  let next: secureStorage.Changes = new Map()
+  next.set(name, textOf(login))
+  if (!secureStorage.replace(name, held => { const kept = loginOf(held); return kept != null && stands(kept) }, _held => next)) {
+    return null
   }
-  const lent = borrowed ?? before?.borrowed ?? false
-  const since = originalSince ?? (borrowed == null ? before?.since ?? clock.now() : clock.now())
-  const record: StoredFile = { version: 1, since, login: { expiresAtMs: login.expiresAtMs, who: login.who, fields: login.fields }, borrowed: lent ? true : null }
-  try {
-    signInLedger.publishSignInRecord(signInStorePath(id), `${json.stringify(record)}\n`)
-  } catch (e: Denied | NotFound) {
+  const now = clock.now()
+  return keepFacts(id, before => ({ ...before, version: 1, since: before.since ?? now, login: factsOf(login) }))
+}
+
+function factsOf(login: slotSignIn.Login): StoredFacts {
+  return { expiresAtMs: login.expiresAtMs, who: login.who, fields: login.fields }
+}
+
+function keepFacts(id: string, change: (before: StoredFile) => StoredFile): string uses files, shell {
+  const empty: StoredFile = { version: 1 }
+  if (!signInLedger.changeFacts(signInStorePath(id), empty, change)) {
     return `${signInStorePath(id)} could not be written`
   }
   signInLedger.noteCredentialChange()
@@ -173,7 +203,7 @@ function writeSignIn(id: string, login: slotSignIn.Login, borrowed: bool | null,
   return ""
 }
 
-function forgetSignIn(id: string): bool uses files, shell, secrets fails slotSignIn.Failed {
+function forgetSignIn(id: string): bool uses files, shell, secrets, clock fails slotSignIn.Failed {
   const path = signInStorePath(id)
   const there = catch files.stat(path)
   const kept = dropKept(id)
@@ -237,11 +267,7 @@ function ambientSignIn(signIn: signInList.SignIn): Ambient | null uses shell, se
 }
 
 function absentStanding(): Standing {
-  return { state: "absent", source: "none", login: null, borrowed: false, since: 0, envName: "", unusedEnv: "", unusedLacks: "" }
-}
-
-function storedStanding(signIn: signInList.SignIn): Standing uses files, shell, clock, secrets {
-  return storedStandingAt(signIn, clock.now())
+  return { state: "absent", source: "none", login: null, borrowed: false, envName: "", unusedEnv: "", unusedLacks: "" }
 }
 
 function storedStandingAt(signIn: signInList.SignIn, now: int | null): Standing uses files, shell, secrets {
@@ -252,7 +278,7 @@ function storedStandingAt(signIn: signInList.SignIn, now: int | null): Standing 
   const login = stored.login
   const lasts = login.expiresAtMs ?? 0
   const spent = login.refreshToken == "" || (slotRoster.flowsOf(signIn.id).refresh == null && lasts > 0 && now != null && lasts <= now)
-  return { state: spent ? "ended" : "signed-in", source: "stored", login, borrowed: stored.borrowed, since: stored.since, envName: "", unusedEnv: "", unusedLacks: "" }
+  return { state: spent ? "ended" : "signed-in", source: "stored", login, borrowed: stored.borrowed, envName: "", unusedEnv: "", unusedLacks: "" }
 }
 
 function standingSignIn(signIn: signInList.SignIn): Standing uses files, shell, clock, secrets {
@@ -266,7 +292,7 @@ function standingSignInAt(signIn: signInList.SignIn, now: int | null): Standing 
   const ambient = ambientSignIn(signIn)
   const login = ambient?.login
   if (ambient != null && login != null) {
-    return { state: "signed-in", source: "env", login, borrowed: false, since: 0, envName: ambient.envName, unusedEnv: "", unusedLacks: "" }
+    return { state: "signed-in", source: "env", login, borrowed: false, envName: ambient.envName, unusedEnv: "", unusedLacks: "" }
   }
   const stored = storedStandingAt(signIn, now)
   return ambient == null ? stored : { ...stored, unusedEnv: ambient.envName, unusedLacks: ambient.lacks }

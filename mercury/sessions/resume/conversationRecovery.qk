@@ -1,3 +1,6 @@
+const READ_TRIES = 8
+const READ_PAUSE_MS = 250
+
 ring(256) let openedHere: string[] = []
 
 door function firstOpen(record: string): bool {
@@ -8,6 +11,14 @@ door function firstOpen(record: string): bool {
   return true
 }
 
+door function opensAgain(record: string) {
+  const others = openedHere.filter(each => each != record)
+  openedHere = []
+  for (const each of others) {
+    openedHere.push(each)
+  }
+}
+
 function open(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   if (!firstOpen(record)) {
     const known = transcriptReader.read(record)
@@ -16,105 +27,154 @@ function open(record: string, setting: string): transcriptsWriter.Kept | null us
     }
     return journaled(record, setting, known)
   }
-  let whole = transcriptReader.readWhole(record)
-  if (whole == null) {
+  let first = transcriptReader.readWhole(record)
+  if (first == null) {
     return null
   }
   const sessionId = transcriptsPaths.sessionIdOf(record)
-  if (sessionId != null && lastRowSession(whole.text) != sessionId && branchManifest.completeBranchSession(record) > 0) {
-    whole = transcriptReader.readWhole(record)
-    if (whole == null) {
+  if (sessionId != null && lastRowSession(record) != sessionId && branchManifest.completeBranchSession(record) > 0) {
+    first = transcriptReader.readWhole(record)
+    if (first == null) {
       return null
     }
   }
-  let found = whole.read
-  const settled = transcriptsFold.recovery(whole.text) catch (e) {
-    chat.say(`record: ${record} is damaged`)
-    return null
+  let found = first
+  let settled: dialog.Turn[] = []
+  for (let tries = 1; !transcriptReader.unwritten(record); tries += 1) {
+    try {
+      settled = resumeSnapshot.recovery(record)
+      break
+    } catch (e: leanRow.Moved | files.NotFound | files.Denied) {
+      resumeSnapshot.released(record)
+      if (tries == READ_TRIES) {
+        return null
+      }
+      clock.sleep(READ_PAUSE_MS)
+    }
   }
   if (settled.length > 0 && !transcriptsWriter.recovered(record, settled)) {
     return null
   }
-  if (found.begun != "") {
-    const left: transcriptEntries.Note = json.parse(found.begun) catch (e) {
-      chat.say(`record: ${record} is damaged`)
-      return null
-    }
-    if (left.kind == "begin" && !transcriptsWriter.keep(record, transcriptsWriter.ended(left.turn, 1, [], -1, -1))) {
-      return null
-    }
+  if (found.begun != null && !transcriptsWriter.keep(record, transcriptsWriter.ended(found.turn, 1, [], -1, -1))) {
+    return null
   }
-  if (settled.length > 0 || found.begun != "") {
-    whole = transcriptReader.readWhole(record)
-    if (whole == null) {
+  if (settled.length > 0 || found.begun != null) {
+    const again = transcriptReader.readWhole(record)
+    if (again == null) {
       return null
     }
-    found = whole.read
+    found = again
   }
-  restoreInvokedSkills(whole.text)
-  if (whole.text.includes("\"bound_prefix\"")) {
+  if (restoreInvokedSkills(record)) {
     boundPrefixRecord.restoreBoundPrefixFromMessages(transcriptReader.past(record).history, {})
   }
   return journaled(record, setting, found)
 }
 
 function journaled(record: string, setting: string, found: transcriptReader.Read): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
-  const kept: transcriptsWriter.Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }
+  const kept: transcriptsWriter.Kept = { record: record, setting: setting, status: found.status, effort: "" }
   const path = `${record}.turn`
   const present = transcriptsWriter.entries(path) catch (e) {
     chat.say("cannot open the record")
     return null
   }
   const exists = present.has(path.slice(transcriptsWriter.separator(path) + 1))
-  if (found.begun == "" && !exists) {
-    return kept
-  }
+  const line = found.begun
   if (exists) {
     const other = files.notes(path) catch (e) {
       chat.say("cannot open the record")
       return null
     }
-    if (other != null && (found.begun == "" || (other != "" && other != "{\"kind\":\"acp\"}\n"))) {
+    if (other != null && (line == null || (other != "" && other != "{\"kind\":\"acp\"}\n"))) {
       chat.say(`cannot open the record: ${path} is not a turn journal`)
       return null
     }
-    if (found.begun == "") {
+  }
+  if (line == null) {
+    if (exists) {
       const saved = transcriptsWriter.aside(path, `${found.turn}`) catch (e) {
         chat.say("cannot open the record")
         return null
       }
       chat.say(`The previous turn's record is kept as ${saved}.`)
-      return kept
     }
-  }
-  const note: transcriptEntries.Note = json.parse(found.begun) catch (e) {
-    chat.say(`record: ${record} is damaged`)
-    return null
-  }
-  if (note.kind != "begin") {
-    return null
+    return kept
   }
   let moved = ""
   try {
-    moved = transcriptsWriter.aside(`${record}.turn`, `${note.turn}`)
+    moved = transcriptsWriter.aside(`${record}.turn`, `${found.turn}`)
   } catch (e: NotFound) {
-    return transcriptsWriter.lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped. Its journal is missing. It was interrupted: its outcome is unknown and it was not repeated.`)
+    return transcriptsWriter.lose(kept, found.turn, line, `Turn ${found.turn} was in flight when this chat stopped. Its journal is missing. It was interrupted: its outcome is unknown and it was not repeated.`)
   } catch (e: Denied) {
     chat.say("cannot open the record")
     return null
   }
-  return transcriptsWriter.lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped, under another build of mercury or other options. It was interrupted: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
+  return transcriptsWriter.lose(kept, found.turn, line, `Turn ${found.turn} was in flight when this chat stopped, under another build of mercury or other options. It was interrupted: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
 }
 
-function restoreInvokedSkills(text: string) uses clock {
-  for (const line of text.split("\n")) {
-    if (!line.includes("\"invoked_skills\"")) {
+type OpenTurn = { turn: int, calls: string[], messages: string[] }
+
+function openTurnOf(record: string): OpenTurn | null uses files, clock {
+  let open: OpenTurn = { turn: 0, calls: [], messages: [] }
+  let answered: Set<string> = new Set()
+  try {
+    for (const line of recordLines.backwards(record, 0, recordLines.size(record))) {
+      const told = transcriptDecode.head(line.text)
+      if (told.kind == "session-meta" && told.named == "turn-end") {
+        return null
+      }
+      if (told.kind == "session-meta" && told.named == "turn-start") {
+        const own = wirecore.at(wirecore.at(wirecore.at(wirecore.parse(line.text), "payload"), "fields"), "quicksilver")
+        return own == null ? null : { ...open, turn: wirecore.number(own, "turn") }
+      }
+      const entry = told.kind == "input" || told.kind == "output" ? transcriptDecode.entry(line.text) : null
+      if (entry == null) {
+        continue
+      }
+      const row = leanRow.kept(entry)
+      for (const id of answeredIds([row])) {
+        answered.add(id)
+      }
+      open.calls = callIds(row).filter(call => !answered.has(call)).concat(open.calls)
+      open.messages.push(leanRow.reply(row))
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+  return null
+}
+
+function closedAfterADeath(record: string, model: string, unsaved: { message: string, text: string } | null): bool uses files, shell, clock, random {
+  transcriptsWriter.closeAsksLeftStanding(record)
+  const open = openTurnOf(record)
+  if (open == null) {
+    return true
+  }
+  const why: turnCut.TurnCut = { kind: "cut", detail: turnCut.DAEMON_ENDED.words }
+  const at = clock.now()
+  let turns: dialog.Turn[] = []
+  if (unsaved != null && unsaved.text.trim() != "" && !open.messages.includes(unsaved.message)) {
+    turns.push({ role: "assistant", parts: [dialog.text(unsaved.text)], id: unsaved.message, model, stop: "", at })
+  }
+  if (open.calls.length > 0) {
+    turns.push({ role: "user", parts: open.calls.map(call => dialog.result(call, turnCut.turnCutResultText(why, ""), true)), at })
+  }
+  turns.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(why, open.calls.length > 0))], at })
+  return transcriptsWriter.kept(record, transcriptsWriter.ended(open.turn, 1, turns, -1, -1))
+}
+
+function restoreInvokedSkills(record: string): bool uses files, clock {
+  const marks = resumeSnapshot.marks(record) catch {
+    return false
+  }
+  for (let i = 0; i + 1 < marks.skills.length; i += 2) {
+    const line = recordLines.range(record, marks.skills[i], marks.skills[i + 1] - 1) catch {
       continue
     }
     const parsed = json.parse(line) catch {
       continue
     }
-    const rec = entryCodec.object(parsed)
+    const rec = jsonvalue.fieldsOf(parsed)
     if (rec == null) {
       continue
     }
@@ -132,61 +192,53 @@ function restoreInvokedSkills(text: string) uses clock {
       }
     }
   }
+  return marks.bound
 }
 
-function lastRowSession(text: string): string | null {
-  const lines = text.split("\n")
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if (lines[i].trim() == "") {
-      continue
+function lastRowSession(record: string): string | null uses files, clock {
+  try {
+    for (const line of recordLines.backwards(record, 0, recordLines.size(record))) {
+      if (line.text.trim() == "") {
+        continue
+      }
+      const parsed = json.parse(line.text) catch {
+        return null
+      }
+      const said = wirecore.at(parsed, "sessionId")
+      return said != null && said.kind == "string" ? said.string : null
     }
-    const parsed = json.parse(lines[i]) catch {
-      return null
-    }
-    const said = wirecore.at(parsed, "sessionId")
-    return said != null && said.kind == "string" ? said.string : null
+  } catch (e: files.NotFound | files.Denied) {
+    return null
   }
   return null
 }
 
-function blocksOf(row: Map<string, json.Value>): json.Value[] {
-  const content = rowGraph.messageOf(row).get("content")
-  return content != null && content.kind == "list" ? content.list : []
-}
-
-function blockType(block: json.Value): string {
-  const b = entryCodec.object(block)
-  return b == null ? "" : rowGraph.str(b.get("type"))
-}
-
-function blockField(block: json.Value, key: string): string {
-  const b = entryCodec.object(block)
-  return b == null ? "" : rowGraph.str(b.get(key))
-}
-
-function answeredIds(rows: Map<string, json.Value>[]): string[] {
-  let answered: string[] = []
+function answeredIds(rows: leanRow.Row[]): Set<string> {
+  let answered: Set<string> = new Set()
   for (const row of rows) {
-    for (const block of blocksOf(row)) {
-      if (blockType(block) == "tool_result") {
-        answered.push(blockField(block, "tool_use_id"))
+    if (!leanRow.carries(row)) {
+      continue
+    }
+    for (const block of leanRow.blocks(row)) {
+      if (block.type == "tool_result") {
+        answered.add(block.call ?? "")
       }
     }
   }
   return answered
 }
 
-function callIds(row: Map<string, json.Value>): string[] {
+function callIds(row: leanRow.Row): string[] {
   let calls: string[] = []
-  for (const block of blocksOf(row)) {
-    if (blockType(block) == "tool_use") {
-      calls.push(blockField(block, "id"))
+  for (const block of leanRow.blocks(row)) {
+    if (block.type == "tool_use") {
+      calls.push(block.id ?? "")
     }
   }
   return calls
 }
 
-function syntheticUser(content: json.Value, meta: bool, extra: Map<string, json.Value>): Map<string, json.Value> {
+function syntheticUser(content: json.Value, meta: bool, extra: Map<string, json.Value>): leanRow.Row {
   let row: Map<string, json.Value> = new Map()
   row.set("type", "user")
   if (meta) {
@@ -198,34 +250,33 @@ function syntheticUser(content: json.Value, meta: bool, extra: Map<string, json.
   let m: Map<string, json.Value> = new Map()
   m.set("role", "user")
   m.set("content", content)
-  row.set("message", entryCodec.value(m))
-  return row
+  row.set("message", jsonvalue.map(m))
+  return leanRow.kept(row)
 }
 
-function settleToolUsesOfEndedRun(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
+function settleToolUsesOfEndedRun(rows: leanRow.Row[]): leanRow.Row[] {
   const answered = answeredIds(rows)
-  let settled: Map<string, json.Value>[] = []
+  let settled: leanRow.Row[] = []
   let reply = ""
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index]
-    const kind = rowGraph.typeOf(row)
-    if (kind == "user") {
-      if (!blocksOf(row).some(block => blockType(block) == "tool_result")) {
+    if (row.type == "user") {
+      if (!leanRow.carries(row)) {
         break
       }
       continue
     }
-    if (kind != "assistant") {
+    if (row.type != "assistant") {
       continue
     }
-    const id = rowGraph.messageIdOf(row)
+    const id = leanRow.reply(row)
     if (reply != "" && id != reply) {
       break
     }
     reply = id
-    let opened: Map<string, json.Value>[] = []
+    let opened: leanRow.Row[] = []
     for (const call of callIds(row)) {
-      if (!answered.includes(call)) {
+      if (!answered.has(call)) {
         let block: Map<string, json.Value> = new Map()
         block.set("type", "tool_result")
         block.set("tool_use_id", call)
@@ -233,55 +284,72 @@ function settleToolUsesOfEndedRun(rows: Map<string, json.Value>[]): Map<string, 
         block.set("is_error", true)
         let extra: Map<string, json.Value> = new Map()
         extra.set("toolUseResult", prompts.ENDED_RUN_TOOL_RESULT)
-        extra.set("sourceToolAssistantUUID", rowGraph.uuidOf(row))
-        opened.push(syntheticUser(entryCodec.list([entryCodec.value(block)]), false, extra))
+        extra.set("sourceToolAssistantUUID", row.uuid)
+        opened.push(syntheticUser(jsonvalue.list([jsonvalue.map(block)]), false, extra))
       }
     }
     settled = opened.concat(settled)
   }
   const all = settled.length == 0 ? rows : rows.concat(settled)
-  const resolved = answeredIds(all)
+  const resolved = settled.length == 0 ? answered : answeredIds(all)
   return all.filter(row => {
-    if (rowGraph.typeOf(row) != "assistant") {
+    if (row.type != "assistant") {
       return true
     }
     const calls = callIds(row)
-    return calls.length == 0 || calls.some(call => resolved.includes(call))
+    return calls.length == 0 || calls.some(call => resolved.has(call)) || leanRow.blocks(row).some(block => block.type == "text" && !blank(block))
   })
 }
 
-function thinkingOnly(row: Map<string, json.Value>): bool {
-  const blocks = blocksOf(row)
-  return blocks.length > 0 && blocks.every(block => blockType(block) == "thinking" || blockType(block) == "redacted_thinking")
+function thinkingOnly(row: leanRow.Row): bool {
+  const blocks = leanRow.blocks(row)
+  return blocks.length > 0 && blocks.every(block => block.type == "thinking" || block.type == "redacted_thinking")
 }
 
-function filterOrphanedThinkingOnlyMessages(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
-  let carried: string[] = []
+function filterOrphanedThinkingOnlyMessages(rows: leanRow.Row[]): leanRow.Row[] {
+  let carried: Set<string> = new Set()
+  let alone: bool[] = []
   for (const row of rows) {
-    const id = rowGraph.messageIdOf(row)
-    if (rowGraph.typeOf(row) == "assistant" && id != "" && blocksOf(row).length > 0 && !thinkingOnly(row)) {
-      carried.push(id)
+    const only = row.type == "assistant" && thinkingOnly(row)
+    const id = leanRow.reply(row)
+    alone.push(only)
+    if (row.type == "assistant" && id != "" && !only && leanRow.blocks(row).length > 0) {
+      carried.add(id)
     }
   }
-  return rows.filter(row => rowGraph.typeOf(row) != "assistant" || !thinkingOnly(row) || carried.includes(rowGraph.messageIdOf(row)))
+  if (!alone.includes(true)) {
+    return rows
+  }
+  let out: leanRow.Row[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    if (!alone[i] || carried.has(leanRow.reply(rows[i]))) {
+      out.push(rows[i])
+    }
+  }
+  return out
 }
 
-function blank(block: json.Value): bool {
-  return blockType(block) == "text" && blockField(block, "text").trim() == ""
+function blank(block: leanRow.Block): bool {
+  return block.type == "text" && (block.text ?? "").trim() == ""
 }
 
-function filterWhitespaceOnlyAssistantMessages(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
-  return rows.filter(row => rowGraph.typeOf(row) != "assistant" || blocksOf(row).length == 0 || !blocksOf(row).every(blank))
+function filterWhitespaceOnlyAssistantMessages(rows: leanRow.Row[]): leanRow.Row[] {
+  return rows.filter(row => {
+    if (row.type != "assistant") {
+      return true
+    }
+    const blocks = leanRow.blocks(row)
+    return blocks.length == 0 || !blocks.every(blank)
+  })
 }
 
-function cutResult(row: Map<string, json.Value>): bool {
-  const blocks = blocksOf(row)
-  if (blocks.length == 0 || blockType(blocks[0]) != "tool_result") {
+function cutResult(row: leanRow.Row): bool {
+  const first = leanRow.blocks(row).at(0)
+  if (first == null || first.type != "tool_result") {
     return false
   }
-  const b = entryCodec.object(blocks[0]) ?? new Map()
-  const text = rowGraph.str(b.get("content"))
-  return entryCodec.yes(b.get("is_error")) && (text.startsWith("Cut off: ") || text.startsWith("Cut off by "))
+  const text = first.content ?? ""
+  return leanRow.erred(first) && (text.startsWith("Cut off: ") || text.startsWith("Cut off by "))
 }
 
 type TurnEnded = { status: string, trailing: string[] }
@@ -289,19 +357,18 @@ type TurnEnded = { status: string, trailing: string[] }
 const TURN_ENDING_STOPS = ["end_turn", "stop_sequence", "refusal"]
 const RUN_ENDS_ITS_TURN = ["the turn ends here", "the reply stands"]
 
-function isSyntheticApiErrorAssistant(row: Map<string, json.Value>): bool {
-  return rowGraph.typeOf(row) == "assistant" && entryCodec.yes(row.get("isApiErrorMessage"))
+function isSyntheticApiErrorAssistant(row: leanRow.Row): bool {
+  return row.type == "assistant" && leanRow.failed(row)
 }
 
-function asksNoReply(row: Map<string, json.Value>): bool {
-  if (entryCodec.yes(row.get("isVirtual"))) {
+function asksNoReply(row: leanRow.Row): bool {
+  if (leanRow.virtual(row)) {
     return true
   }
-  const kind = rowGraph.typeOf(row)
-  if (kind == "attachment") {
-    return transcriptMessages.attachmentText(row) == null
+  if (row.type == "attachment") {
+    return !leanRow.shows(row)
   }
-  return kind == "system" || kind == "progress" || isSyntheticApiErrorAssistant(row)
+  return row.type == "system" || row.type == "progress" || isSyntheticApiErrorAssistant(row)
 }
 
 function outputCapIsAskedAgain(model: string): bool {
@@ -313,51 +380,54 @@ function stopEndsTurn(stop: string, model: string): bool {
   return TURN_ENDING_STOPS.includes(stop) || (stop == "max_tokens" && !outputCapIsAskedAgain(model))
 }
 
-function replyStops(rows: Map<string, json.Value>[]): Map<string, string> {
+function replyStops(rows: leanRow.Row[]): Map<string, string> {
   let stops: Map<string, string> = new Map()
   for (const row of rows) {
-    const stop = rowGraph.messageOf(row).get("stop_reason")
-    if (rowGraph.typeOf(row) != "assistant" || stop == null || stop.kind != "string") {
+    const stop = row.stop
+    if (row.type != "assistant" || stop == null) {
       continue
     }
-    stops.set(rowGraph.messageIdOf(row), stop)
+    stops.set(leanRow.reply(row), stop)
   }
   return stops
 }
 
-function saysRunEndedTurn(row: Map<string, json.Value>): bool {
+function saysRunEndedTurn(row: leanRow.Row): bool {
   if (isSyntheticApiErrorAssistant(row)) {
     return true
   }
-  const content = rowGraph.str(row.get("content"))
-  return rowGraph.typeOf(row) == "system" && rowGraph.subtypeOf(row) == "informational" && RUN_ENDS_ITS_TURN.some(words => content.includes(words))
+  const entry = row.entry
+  if (entry == null || row.type != "system" || rowGraph.subtypeOf(entry) != "informational") {
+    return false
+  }
+  const content = entryCodec.str(entry.get("content"))
+  return RUN_ENDS_ITS_TURN.some(words => content.includes(words))
 }
 
-function isLoopGuardStop(row: Map<string, json.Value>): bool {
-  return rowGraph.typeOf(row) == "attachment" && rowGraph.str(wirecore.at(row.get("attachment"), "type")) == "loop_stopped"
+function isLoopGuardStop(row: leanRow.Row): bool {
+  return row.type == "attachment" && leanRow.attachment(row) == "loop_stopped"
 }
 
-function turnOfLastReply(reply: Map<string, json.Value>, stops: Map<string, string>, ended: bool, trailed: bool): string {
+function turnOfLastReply(reply: leanRow.Row, stops: Map<string, string>, ended: bool, trailed: bool): string {
   if (ended) {
     return "none"
   }
-  const message = rowGraph.messageOf(reply)
-  const known = stops.get(rowGraph.messageIdOf(reply))
-  if (known == null && !message.has("stop_reason")) {
+  const known = stops.get(leanRow.reply(reply))
+  if (known == null && !leanRow.stopped(reply)) {
     return trailed ? "interrupted_turn" : "none"
   }
-  const stop = known ?? rowGraph.str(message.get("stop_reason"))
-  return stop != "" && stopEndsTurn(stop, rowGraph.str(message.get("model"))) ? "none" : "interrupted_turn"
+  const stop = known ?? reply.stop ?? ""
+  return stop != "" && stopEndsTurn(stop, reply.model ?? "") ? "none" : "interrupted_turn"
 }
 
-function runEndedLastTurn(chain: Map<string, json.Value>[], turnEnd: TurnEnded | null): bool {
+function runEndedLastTurn(chain: leanRow.Row[], turnEnd: TurnEnded | null): bool {
   if (turnEnd == null || turnEnd.status == "interrupted") {
     return false
   }
-  return !chain.some(row => turnEnd.trailing.includes(rowGraph.uuidOf(row)) && !asksNoReply(row))
+  return !chain.some(row => turnEnd.trailing.includes(row.uuid) && !asksNoReply(row))
 }
 
-function detectInterruption(rows: Map<string, json.Value>[], stops: Map<string, string>, turnOpen: bool): string {
+function detectInterruption(rows: leanRow.Row[], stops: Map<string, string>, turnOpen: bool): string {
   if (rows.length == 0) {
     return "none"
   }
@@ -368,8 +438,7 @@ function detectInterruption(rows: Map<string, json.Value>[], stops: Map<string, 
     if (saysRunEndedTurn(row)) {
       ended = true
     }
-    const kind = rowGraph.typeOf(row)
-    if (kind == "system" || kind == "progress" || isSyntheticApiErrorAssistant(row) || entryCodec.yes(row.get("isVirtual"))) {
+    if (row.type == "system" || row.type == "progress" || isSyntheticApiErrorAssistant(row) || leanRow.virtual(row)) {
       lastIndex -= 1
       continue
     }
@@ -379,23 +448,22 @@ function detectInterruption(rows: Map<string, json.Value>[], stops: Map<string, 
     return "none"
   }
   const last = rows[lastIndex]
-  const kind = rowGraph.typeOf(last)
-  if (kind == "assistant") {
+  if (last.type == "assistant") {
     return turnOfLastReply(last, stops, ended, false)
   }
-  if (kind == "user") {
-    if (entryCodec.yes(last.get("isCompactSummary"))) {
+  if (last.type == "user") {
+    if (leanRow.summary(last)) {
       return "none"
     }
-    if (entryCodec.yes(last.get("isMeta"))) {
+    if (leanRow.meta(last)) {
       return turnOpen ? "interrupted_turn" : "none"
     }
-    if (conversationEnd.isToolUseResultMessage(last)) {
+    if (leanRow.answers(last)) {
       return cutResult(last) ? "none" : "interrupted_turn"
     }
     return "interrupted_prompt"
   }
-  if (kind == "attachment") {
+  if (last.type == "attachment") {
     for (let i = lastIndex; i >= 0; i -= 1) {
       const row = rows[i]
       if (isLoopGuardStop(row)) {
@@ -407,10 +475,10 @@ function detectInterruption(rows: Map<string, json.Value>[], stops: Map<string, 
       if (asksNoReply(row)) {
         continue
       }
-      if (rowGraph.typeOf(row) == "assistant") {
+      if (row.type == "assistant") {
         return turnOfLastReply(row, stops, ended, true)
       }
-      if (rowGraph.typeOf(row) == "user" && cutResult(row)) {
+      if (row.type == "user" && cutResult(row)) {
         return "none"
       }
       return "interrupted_turn"
@@ -420,27 +488,31 @@ function detectInterruption(rows: Map<string, json.Value>[], stops: Map<string, 
   return "none"
 }
 
-function deserializeMessages(rows: Map<string, json.Value>[], turnEnd: TurnEnded | null, turnOpen: bool): Map<string, json.Value>[] {
+function readableMessages(rows: leanRow.Row[]): leanRow.Row[] {
+  return filterWhitespaceOnlyAssistantMessages(filterOrphanedThinkingOnlyMessages(settleToolUsesOfEndedRun(rows)))
+}
+
+function deserializeMessages(rows: leanRow.Row[], turnEnd: TurnEnded | null, turnOpen: bool): leanRow.Row[] {
   const ended = runEndedLastTurn(rows, turnEnd)
   const stops = replyStops(rows)
-  let messages = filterWhitespaceOnlyAssistantMessages(filterOrphanedThinkingOnlyMessages(settleToolUsesOfEndedRun(rows)))
+  let messages = readableMessages(rows)
   if (!ended && detectInterruption(messages, stops, turnOpen) == "interrupted_turn") {
     messages.push(syntheticUser(prompts.RESUME_PROMPT, true, new Map()))
   }
   let last = messages.length - 1
-  while (last >= 0 && (rowGraph.typeOf(messages[last]) == "system" || rowGraph.typeOf(messages[last]) == "progress" || entryCodec.yes(messages[last].get("isVirtual")))) {
+  while (last >= 0 && (messages[last].type == "system" || messages[last].type == "progress" || leanRow.virtual(messages[last]))) {
     last -= 1
   }
-  if (last >= 0 && rowGraph.typeOf(messages[last]) == "user") {
+  if (last >= 0 && messages[last].type == "user" && !transcriptMessages.commandWords(leanRow.said(messages[last]))) {
     let sentinel: Map<string, json.Value> = new Map()
     sentinel.set("type", "assistant")
     let m: Map<string, json.Value> = new Map()
     m.set("role", "assistant")
     m.set("model", factories.SYNTHETIC_MODEL)
     m.set("stop_reason", "stop_sequence")
-    m.set("content", entryCodec.list([transcriptMessages.textBlock(prompts.NO_RESPONSE_REQUESTED)]))
-    sentinel.set("message", entryCodec.value(m))
-    messages = messages.slice(0, last + 1).concat([sentinel], messages.slice(last + 1))
+    m.set("content", jsonvalue.list([transcriptMessages.textBlock(prompts.NO_RESPONSE_REQUESTED)]))
+    sentinel.set("message", jsonvalue.map(m))
+    messages = messages.slice(0, last + 1).concat([leanRow.kept(sentinel)], messages.slice(last + 1))
   }
   return messages
 }

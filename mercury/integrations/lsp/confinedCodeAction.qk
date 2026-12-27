@@ -5,6 +5,14 @@ function sessionName(server: string): string {
   return `${server}:code-action`
 }
 
+function sessionOf(server: string, config: lspTypes.ServerConfig): lspServerManager.Server {
+  const own = config.projectOf == "" ? config : { ...config, projectOf: sessionName(config.projectOf) }
+  let session = lspServerManager.fresh(sessionName(server), own)
+  session.confined = true
+  session.state = "starting"
+  return session
+}
+
 function within(mut w: lspServerManager.World, name: string, method: string, params: string, label: string, ms: int): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
   let k = lspServerManager.find(w, name)
   lspClient.requireConnection(w, k)
@@ -107,7 +115,7 @@ function capture(mut w: lspServerManager.World, name: string, command: json.Valu
 }
 
 function languageIdOf(config: lspTypes.ServerConfig, abs: string): string uses files {
-  const ext = lspServerManager.extensionOf(abs)
+  const ext = filesPath.extname(abs)
   for (const [key, language] of config.extensionToLanguage) {
     if (key == ext) {
       return language
@@ -212,10 +220,7 @@ function confinedEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: o
   const root = config.workspaceFolder != "" ? config.workspaceFolder : env.cwd
   const index = req.server == "catalogue:gopls"
   const name = sessionName(req.server)
-  let session = lspServerManager.fresh(name, config)
-  session.confined = true
-  session.state = "starting"
-  w.servers.push(session)
+  w.servers.push(sessionOf(req.server, config))
   let cache = ""
   let filter = ""
   try {
@@ -253,10 +258,7 @@ function openSnapshotSession(mut w: lspServerManager.World, server: string, snap
     config.requestTimeout = 120000
   }
   const name = sessionName(server)
-  let session = lspServerManager.fresh(name, config)
-  session.confined = true
-  session.state = "starting"
-  w.servers.push(session)
+  w.servers.push(sessionOf(server, config))
   let filter = ""
   try {
     if (lspServerInstance.halted(w)) {

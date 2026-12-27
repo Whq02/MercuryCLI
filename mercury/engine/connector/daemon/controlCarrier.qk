@@ -1,20 +1,20 @@
 const RPC_TIMEOUT_MS = 15000
 
-function carrierRpc(request: Map<string, json.Value>, timeoutMs: int): protocol.DaemonReply uses files, shell, network, clock {
-  return controlSocket.daemonControlRpc(request, { timeoutMs })
+function carrierRpc(request: Map<string, json.Value>, timeoutMs: int, path?: string): protocol.DaemonReply uses files, shell, network, clock {
+  return controlSocket.daemonControlRpc(request, { timeoutMs, path })
 }
 
 function said(reply: protocol.DaemonReply, key: string): string {
-  return protocol.text(reply.fields, key)
+  return jsonvalue.textAt(reply.fields, key)
 }
 
 function saidOr(reply: protocol.DaemonReply, key: string, otherwise: string): string {
-  const value = protocol.text(reply.fields, key)
+  const value = jsonvalue.textAt(reply.fields, key)
   return value != "" ? value : otherwise
 }
 
 function yes(reply: protocol.DaemonReply, key: string): bool {
-  return protocol.flag(reply.fields, key)
+  return jsonvalue.isTrue(reply.fields.get(key))
 }
 
 function errorOr(reply: protocol.DaemonReply, otherwise: string): string {
@@ -77,27 +77,27 @@ function sendEmptyDetailControl(sessionId: string, key: string): connectorTypes.
   return sendControlReceipt(sessionId, key, new Map())
 }
 
-type Dialed = { receipt: connectorTypes.KitDialReceiptV1, settled: bool }
+type Dialed = { receipt: connectorTypes.KitDialReceiptV1 }
 
 function sendDialReceipt(sessionId: string, key: string, fields: Map<string, json.Value>, refused: string, unreachable: string): Dialed uses files, shell, network, clock, random, screen {
   if (registeredControlAction(key) == null) {
-    return { receipt: { outcome: "refused", detail: `unregistered control verb: ${key}` }, settled: false }
+    return { receipt: { outcome: "refused", detail: `unregistered control verb: ${key}` } }
   }
   const reply = carrierRpc(controlFrame(key, sessionId, fields), RPC_TIMEOUT_MS)
   if (reply.code == "ENOCONN") {
     debugLog.logForDebugging(`[engine-connector] daemon ${registeredControlAction(key) ?? key} failed: ${reply.error}`, "debug")
-    return { receipt: { outcome: "refused", detail: unreachable }, settled: false }
+    return { receipt: { outcome: "refused", detail: unreachable } }
   }
   if (!reply.ok) {
-    return { receipt: { outcome: "refused", detail: errorOr(reply, refused) }, settled: false }
+    return { receipt: { outcome: "refused", detail: errorOr(reply, refused) } }
   }
   const detail = said(reply, "detail")
   const words: string | null = detail != "" ? detail : null
   return match (said(reply, "outcome")) {
-    "applied" => { receipt: { outcome: "applied", detail: words }, settled: true },
-    "queued" => { receipt: { outcome: "queued", detail: words }, settled: true },
-    "noop" => { receipt: { outcome: "noop", detail: words }, settled: true },
-    "refused" => { receipt: { outcome: "refused", detail: words }, settled: true },
-    _ => { receipt: { outcome: "refused", detail: `unexpected outcome ${saidOr(reply, "outcome", "undefined")}` }, settled: false },
+    "applied" => { receipt: { outcome: "applied", detail: words } },
+    "queued" => { receipt: { outcome: "queued", detail: words } },
+    "noop" => { receipt: { outcome: "noop", detail: words } },
+    "refused" => { receipt: { outcome: "refused", detail: words } },
+    _ => { receipt: { outcome: "refused", detail: `unexpected outcome ${saidOr(reply, "outcome", "undefined")}` } },
   }
 }

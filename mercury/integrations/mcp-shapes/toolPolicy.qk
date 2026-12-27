@@ -1,4 +1,3 @@
-
 type McpRisk = "low" | "medium" | "high"
 
 type RiskPolicy = { fallback: McpRisk, perServer: Map<string, McpRisk>, rejects: string[] }
@@ -40,18 +39,14 @@ function normalizeRisk(s: string): McpRisk | null {
   return null
 }
 
-function stray(c: string): bool {
-  return c == "\"" || c == "'"
-}
-
 function stripStrayQuotes(s: string): string {
   let text = s.trim()
   let start = 0
   let end = text.length
-  while (start < end && stray(text[start])) {
+  while (start < end && powershellParser.isQuote(text[start])) {
     start += 1
   }
-  while (end > start && stray(text[end - 1])) {
+  while (end > start && powershellParser.isQuote(text[end - 1])) {
     end -= 1
   }
   return text.slice(start, end).trim()
@@ -94,10 +89,6 @@ function parseRiskPolicy(): RiskPolicy uses shell {
 
 function getMcpPolicyRejects(): string[] uses shell {
   return parseRiskPolicy().rejects
-}
-
-function getMaxExposedRisk(): McpRisk uses shell {
-  return parseRiskPolicy().fallback
 }
 
 function getMaxExposedRiskForServer(serverName: string): McpRisk uses shell {

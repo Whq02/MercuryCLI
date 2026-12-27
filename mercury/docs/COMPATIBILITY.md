@@ -2,7 +2,7 @@
 
 <!-- answers: does Mercury read my CLAUDE.md, AGENTS.md, Cursor or Copilot rules, does it use my .claude folder, skills and .mcp.json, how to stop that, and what comes over from Mercury 1.1 and what does not. -->
 
-Mercury reads the instruction files and the skills that many other tools use. It does not read their settings. The second part of this page lists what moves from Mercury 1.1.
+Mercury reads the instruction files and the skills that many other tools use, and the MCP servers of a project. It does not read their settings. The second part of this page lists what moves from Mercury 1.1.
 
 ## Does Mercury read my CLAUDE.md or AGENTS.md?
 
@@ -59,11 +59,15 @@ Mercury reads skills from three folders, in the project and in your home folder:
 
 Mercury does not read `.codex/skills` or `.cursor/skills`. Copy those skills to `.agents/skills`.
 
+## MCP servers
+
+`/mcp` shows the servers of the files `.mcp.json` and `.claude/.mcp.json` of a project with the state `off`. No server starts before you select `enable` there. See [MCP servers](KIT.md#use-the-servers-of-a-mcpjson-file).
+
 ## Files that Mercury does not use
 
 | File | What to do |
 | --- | --- |
-| `.mcp.json`, and the MCP servers in `~/.claude.json` | Add each server with `mercury mcp add`. It is then only for you, in this project. With `--scope user` it is for all your projects. With `--scope project` it goes into `.mercury/mcp.json`, for all users of the project. |
+| The MCP servers in `~/.claude.json` | Run `mercury mcp import - < ~/.claude.json`. They are then only for you, in this project. With `--scope user` they are for all your projects. With `--scope project` they go into `.mercury/mcp.json`, for all users of the project. |
 | Permissions in `.claude/settings.json` | Write the rules in Mercury. See [Trust and permissions](TRUST.md#permit-ask-or-refuse-with-a-rule). |
 | Hooks in `.claude/settings.json` | Write them in Mercury. The events have different names. See [Hooks](HOOKS.md). |
 | `.claude/commands`, `.claude/agents` | Make a skill of each one that you need. |
@@ -77,9 +81,10 @@ CAUTION: Write each deny rule of `.claude/settings.json` in Mercury also. Mercur
 - your settings, with your permission rules and hooks, and the folders that you trust
 - your sign-ins and keys
 - your chats and the memory of your projects
+- your earlier prompts, for `↑` and `ctrl+r`
 - your `MERCURY.md`, your own rule files in `rules`, your skills and your key bindings
 - your MCP servers, and your extensions. Mercury asks for your approval of each extension again.
-- your selections for wards, Sovereign mode and computer use at the start of 1.1
+- your selections for wards, Sovereign mode and computer use at the startup of 1.1
 - your phone connections
 - each profile, for example `mercury2`, with its own settings, sign-ins and chats. A profile moves when you start it in 2.0 for the first time.
 

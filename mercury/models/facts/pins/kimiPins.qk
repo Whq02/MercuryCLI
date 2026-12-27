@@ -1,6 +1,5 @@
-const KIMI_K3_MODELS = ["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3", "k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k"]
-
-const KIMI_DYNAMIC_TOOL_MODELS = ["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3", "k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k", "kimi-for-coding"]
+const KIMI_K_VERSION = regex.compile("^(?:moonshotai/)?(?:kimi-)?k(\\d+)(?!\\d)", "i")
+const KIMI_K3_EFFORTS = ["low", "high", "max"]
 
 type KimiThinkingRule = "always-on" | "opt-in"
 
@@ -21,6 +20,7 @@ type KimiDisplayPin = {
 }
 
 const KIMI_PLAN_PINS: KimiDisplayPin[] = [
+  { id: "k3.2-flash", displayName: "K3.2 Flash", observedAt: "2026-12-24", source: "https://www.kimi.com/code/docs/en/kimi-code/models.html", contextWindow: 1_048_576, efforts: ["low", "high", "max"], defaultEffort: "high", thinking: "always-on" },
   { id: "k3.1-pro", displayName: "K3.1 Pro", observedAt: "2026-10-31", source: "https://www.kimi.com/code/docs/en/kimi-code/models.html", contextWindow: 1_048_576, efforts: ["low", "high", "max"], defaultEffort: "high", thinking: "always-on" },
   { id: "k3.1-pro-highspeed", displayName: "K3.1 Pro Highspeed", observedAt: "2026-10-31", source: "https://www.kimi.com/code/docs/en/kimi-code/models.html", contextWindow: 1_048_576, efforts: ["low", "high", "max"], defaultEffort: "high", thinking: "always-on" },
   { id: "k3", displayName: "K3", observedAt: "2026-12-12", retirement: "2026-12-18", source: "https://www.kimi.com/code/docs/en/kimi-code/models.html", contextWindow: 1_048_576, efforts: ["low", "high", "max"], defaultEffort: "high", thinking: "always-on" },
@@ -31,6 +31,7 @@ const KIMI_PLAN_PINS: KimiDisplayPin[] = [
 
 const KIMI_DISPLAY_PINS: KimiDisplayPin[] = [
   { id: "kimi-k3.1-pro", displayName: "Kimi K3.1 Pro", observedAt: "2026-12-12", source: "https://platform.kimi.ai/docs/pricing/chat", contextWindow: 1_048_576, outputMax: 1_048_576, efforts: ["low", "high", "max"], defaultEffort: "max", thinking: "always-on", costInPerMtok: 2, costOutPerMtok: 10, cachedInPerMtok: 0.2 },
+  { id: "kimi-k3.2-flash", displayName: "Kimi K3.2 Flash", observedAt: "2026-12-26", source: "https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart", contextWindow: 1_048_576, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "max", thinking: "always-on", costInPerMtok: 0.3, costOutPerMtok: 1.2, cachedInPerMtok: 0.006 },
   { id: "kimi-k3", displayName: "Kimi K3", observedAt: "2026-12-09", source: "https://platform.kimi.ai/docs/pricing/chat", contextWindow: 1_048_576, outputMax: 1_048_576, efforts: ["low", "high", "max"], defaultEffort: "max", thinking: "always-on", costInPerMtok: 3, costOutPerMtok: 15, cachedInPerMtok: 0.3 },
   { id: "kimi-k3.1-pro-highspeed", displayName: "Kimi K3.1 Pro Highspeed", observedAt: "2026-12-09", source: "https://platform.kimi.ai/docs/pricing/chat", contextWindow: 1_048_576, outputMax: 1_048_576, efforts: ["low", "high", "max"], defaultEffort: "max", thinking: "always-on", costInPerMtok: 4, costOutPerMtok: 20, cachedInPerMtok: 0.2 },
   { id: "kimi-k2.7-code", displayName: "Kimi K2.7 Code", observedAt: "2026-12-12", retirement: "late December 2026", source: "https://platform.kimi.ai/docs/pricing/chat", contextWindow: 262_144, thinking: "always-on", costInPerMtok: 0.95, costOutPerMtok: 4, cachedInPerMtok: 0.19 },
@@ -59,16 +60,19 @@ function kimiDisplayPin(id: string): KimiDisplayPin | null {
   return KIMI_DISPLAY_PINS.find(p => p.id == lower)
 }
 
+function isKimiK3(id: string): bool {
+  const version = regex.find(KIMI_K_VERSION, id.trim(), 0)
+  return version != null && (parseInt(regex.group(version, id.trim(), 1) ?? "") ?? 0) >= 3
+}
+
+function kimiCacheWrites(id: string): bool {
+  const model = id.trim().toLowerCase()
+  return model.startsWith("kimi-k") && isKimiK3(model)
+}
+
 function kimiEffortsFor(model: string): string[] {
-  return kimiDisplayPin(model)?.efforts ?? []
-}
-
-function kimiDefaultEffort(model: string): string | null {
-  return kimiDisplayPin(model)?.defaultEffort
-}
-
-function kimiAcceptsEffort(model: string, effort: string): bool {
-  return kimiEffortsFor(model).includes(effort)
+  const pin = kimiDisplayPin(model)
+  return pin != null ? pin.efforts ?? [] : isKimiK3(model) ? KIMI_K3_EFFORTS : []
 }
 
 function kimiWireEffort(model: string, effort: string): string | null {
@@ -84,25 +88,8 @@ function kimiMechanicalName(id: string): string {
   return id.trim().toLowerCase().split("-").map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" ")
 }
 
-function kimiDisplayName(id: string): string | null {
-  const pin = kimiDisplayPin(id)
-  if (pin != null) {
-    return pin.displayName
-  }
-  return isKimiModelId(id) ? kimiMechanicalName(id) : null
-}
-
-function kimiShortName(id: string): string | null {
-  const name = kimiDisplayName(id)
-  if (name == null) {
-    return null
-  }
-  const short = name.startsWith("Kimi ") ? name.slice(5).trimStart() : name
-  return short == "" ? name : short
-}
-
-function kimiPreservesThinking(id: string): bool {
-  return [...KIMI_PLAN_PINS, ...KIMI_DISPLAY_PINS].some(pin => pin.thinking == "always-on" && pin.id == id)
+function kimiThinksAlways(id: string): bool {
+  return isKimiK3(id) || kimiDisplayPin(id)?.thinking == "always-on"
 }
 
 function kimiEffortSteps(_: string): Map<string, string> {

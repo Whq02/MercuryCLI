@@ -15,7 +15,7 @@ A command that you run yourself with `!` uses the same shell.
 
 ## What a command gets from your profile
 
-At the start of a chat, Mercury reads your profile files one time. Each command then gets your aliases, functions, options and variables from `~/.bash_profile` and `~/.bashrc`.
+When a chat starts, Mercury reads your profile files one time. Each command then gets your aliases, functions, options and variables from `~/.bash_profile` and `~/.bashrc`.
 
 On Ubuntu, Debian and WSL, the first lines of `~/.bashrc` stop it for a shell that is not interactive. Your lines below them do not apply to the agent. Put an alias or a variable for the agent before the first line of `~/.bashrc`.
 
@@ -31,11 +31,20 @@ Files stay, and also the programs that a command started in the background.
 
 ## How long a command can run
 
-A command can run for two minutes. Then it continues in the background, and the agent goes on. Only a command that starts with `sleep` stops at that time. When it ends, the agent gets the result, and the chat shows a row `[Background]`.
+A command can run for two minutes. Then it continues in the background, and the agent goes on. Only a command that starts with `sleep` stops at that time. When it ends, the agent gets the result, and the chat shows a row `[Background]`. If it does not end, Mercury stops it after ten times that time, which is 20 minutes. This does not apply to a command that the agent starts in the background.
 
-- `/runs` shows the commands in the background. To stop one, select it and press `x`.
+- `/runs` shows the commands in the background and the last eight that ended. To stop one, select it and press `x`.
 - While a command runs, `shift+b` puts it in the background immediately.
 - `MERCURY_SHELL_TIMEOUT_MS` changes the two minutes, in milliseconds. Set it before you start Mercury.
+
+## A program that must stay up
+
+For a server, the agent can start a service. A service has a name, and its output goes into a file.
+
+- `/runs` shows it below `Services`. To stop it, select it and press `x`.
+- A service ends with its chat. If the agent starts it for the project, it continues when you close the chat or Mercury. Then each chat of that project shows it.
+- When a service ends, the agent gets a message with the exit code and the last output.
+- If you want it, Mercury starts a service again after a failure, a maximum of five times. Tell the agent.
 
 ## Where a long output goes
 
@@ -47,4 +56,4 @@ You see a short row, for example `Ran 1 bash command ▸`. Press `ctrl+o` to rea
 
 A command of the agent has no keyboard. If a program asks a question, for example for a password, it gets no answer and fails or waits. Run that program yourself in a different terminal. If the program has an option for the answer, for example `--yes`, tell the agent to use it.
 
-In each permission mode, Mercury refuses commands that can delete a disk or change your system. [Trust and permissions](TRUST.md#a-command-was-refused-by-a-ward) lists them.
+In Flow and in Default mode, Mercury refuses commands that can delete a disk or change your system. [Trust and permissions](TRUST.md#a-command-was-refused-by-a-ward) lists them.

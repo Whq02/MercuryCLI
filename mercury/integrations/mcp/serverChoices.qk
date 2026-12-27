@@ -1,0 +1,167 @@
+const FIELD = "projectServerChoices"
+const KEPT_DEFINITIONS = 8
+const DIGEST = regex.compile("^[0-9a-f]{16}$", "")
+
+type Choices = { on: string[], off: string[], all: bool }
+
+type ApprovedServer = { name: string, config: mcpServerRecords.ServerConfig }
+
+type Entry = { name: string, entry: string }
+
+type Named = { name: string, digest: string }
+
+function namesAt(value: json.Value, key: string): string[] {
+  let names: string[] = []
+  for (const entry of wirecore.list(value, key)) {
+    if (entry == null || entry.kind != "string" || names.includes(entry.string)) {
+      continue
+    }
+    names.push(entry.string)
+  }
+  return names
+}
+
+function choicesIn(value: json.Value): Choices {
+  const all = wirecore.at(value, "trustProjectServers")
+  return { on: namesAt(value, "projectOn"), off: namesAt(value, "projectOff"), all: all != null && all.kind == "bool" && all.bool }
+}
+
+function written(choices: Choices): json.Value {
+  const listed = (names: string[]): json.Value => ({ kind: "list", list: names.map(jsonvalue.text) })
+  let kept: Map<string, json.Value> = new Map()
+  kept.set("projectOn", listed(choices.on))
+  kept.set("projectOff", listed(choices.off))
+  kept.set("trustProjectServers", choices.all)
+  return kept
+}
+
+function ofThePerson(): Choices uses files, shell {
+  return choicesIn(wirecore.at(settings.getEnabledSettingsForSource("userSettings"), "kit"))
+}
+
+function ofHisLocalFile(): Choices uses files, shell {
+  return choicesIn(wirecore.at(settings.getEnabledSettingsForSource("localSettings"), "kit"))
+}
+
+function wholeFolder(): string uses files, shell {
+  return trust.wholeProject(filesCwd.getOriginalCwd())
+}
+
+function keyHere(): string uses files, shell {
+  return configProjectConfig.normalizePathForConfigKey(wholeFolder())
+}
+
+function keysHere(): string[] uses files, shell {
+  const whole = keyHere()
+  const above = trust.ancestorKeys(filesCwd.getOriginalCwd())
+  return [whole, ...above.slice(0, max(0, above.indexOf(whole)))]
+}
+
+function ofThisProject(): Choices[] uses files, shell {
+  return keysHere().map(key => choicesIn(configProjectConfig.readProjectRecord(key).get(FIELD)))
+}
+
+function namedIn(entry: string): Named {
+  const at = entry.lastIndexOf("#")
+  const digest = at > 0 ? entry.slice(at + 1) : ""
+  return regex.test(DIGEST, digest) ? { name: entry.slice(0, at), digest } : { name: entry, digest: "" }
+}
+
+function sameName(a: string, b: string): bool {
+  return normalization.normalizeNameForMCP(a) == normalization.normalizeNameForMCP(b)
+}
+
+function standingOf(name: string, config: mcpServerRecords.ServerConfig): "approved" | "rejected" | "pending" uses files, shell {
+  const said = [ofThePerson(), ofHisLocalFile(), ...ofThisProject()]
+  if (said.some(choices => choices.off.some(entry => sameName(entry, name)))) {
+    return "rejected"
+  }
+  const digests = digestsHere(config)
+  const approves = (entry: string): bool => {
+    const named = namedIn(entry)
+    return sameName(named.name, name) && (named.digest == "" || digests.includes(named.digest))
+  }
+  return said.some(choices => choices.all || choices.on.some(approves)) ? "approved" : "pending"
+}
+
+function digestHere(config: mcpServerRecords.ServerConfig): string uses files, shell {
+  return mcpUtils.serverDefinitionDigest(config, wholeFolder())
+}
+
+function digestsHere(config: mcpServerRecords.ServerConfig): string[] uses files, shell {
+  return [digestHere(config), ...[processState.getProjectRoot(), filesCwd.getOriginalCwd()].map(folder => mcpUtils.serverDefinitionDigest(config, folder))]
+}
+
+function turnedOn(name: string, config: mcpServerRecords.ServerConfig): bool uses files, shell {
+  const entries = digestsHere(config).map(digest => `${name}#${digest}`)
+  return ofThisProject().some(choices => choices.on.some(entry => entries.includes(entry)))
+}
+
+function turnOn(folder: string, name: string, digest: string) uses files, shell, clock {
+  keep(configProjectConfig.normalizePathForConfigKey(trust.wholeProject(folder)), [{ name, entry: `${name}#${digest}` }], [], false)
+}
+
+function declinedHere(name: string): bool uses files, shell {
+  return [ofHisLocalFile(), ...ofThisProject()].some(choices => choices.off.some(entry => sameName(entry, name)))
+}
+
+function withApproved(on: string[], name: string, entry: string): string[] {
+  const others = on.filter(had => had != entry)
+  const older = others.filter(had => sameName(namedIn(had).name, name))
+  const dropped = older.slice(0, max(0, older.length - KEPT_DEFINITIONS + 1))
+  return [...others.filter(had => !dropped.includes(had)), entry]
+}
+
+function record(approved: ApprovedServer[], declined: string[], all: bool) uses files, shell, clock {
+  keep(keyHere(), approved.map(server => ({ name: server.name, entry: `${server.name}#${digestHere(server.config)}` })), declined, all)
+}
+
+function keep(key: string, entries: Entry[], declined: string[], all: bool) uses files, shell, clock {
+  configProjectConfig.writeProjectSlice(key, current => {
+    let choices = choicesIn(current.get(FIELD))
+    for (const server of entries) {
+      choices.on = withApproved(choices.on, server.name, server.entry)
+      choices.off = choices.off.filter(had => !sameName(had, server.name))
+    }
+    choices.off = [...choices.off, ...declined.filter(name => !choices.off.includes(name))]
+    choices.all = choices.all || all
+    let next = current
+    next.set(FIELD, written(choices))
+    return next
+  })
+}
+
+function renew(changed: string[]) uses files, shell, clock {
+  if (changed.length == 0) {
+    return
+  }
+  const before = ofThisProject().flatMap(choices => choices.on).map(entry => namedIn(entry).name)
+  let renewed: ApprovedServer[] = []
+  for (const [name, config] of serverConfigs.getProjectMcpConfigs().servers) {
+    if (changed.includes(name) && before.some(had => sameName(had, name)) && standingOf(name, config) == "pending") {
+      renewed.push({ name, config })
+    }
+  }
+  record(renewed, [], false)
+}
+
+function reset(): string uses files, shell, clock, random, screen {
+  const local = ofHisLocalFile()
+  if (local.all || local.on.length > 0 || local.off.length > 0) {
+    const fault = settings.updateSettingsByOperator("localSettings", { kit: { projectOn: [], projectOff: [], trustProjectServers: false } })
+    if (fault != "") {
+      return fault
+    }
+  }
+  for (const key of keysHere().filter(key => configProjectConfig.readProjectRecord(key).has(FIELD))) {
+    const fault = configProjectConfig.writeProjectSlice(key, current => {
+      let next = current
+      next.delete(FIELD)
+      return next
+    })
+    if (fault != "") {
+      return fault
+    }
+  }
+  return ""
+}

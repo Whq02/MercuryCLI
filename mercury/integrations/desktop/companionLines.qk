@@ -1,0 +1,44 @@
+const BAR_LINES = 4
+
+function textOf(turn: dialog.Turn): string {
+  let out: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "text" && part.meta != true) {
+      out.push(part.text)
+    }
+  }
+  return out.join("\n")
+}
+
+function isHumanTurn(turn: dialog.Turn): bool {
+  return turn.role == "user" && !turn.parts.some(part => part.kind == "result") && turn.parts.some(part => part.kind == "text" && part.meta != true)
+}
+
+function hisLine(turn: dialog.Turn): bool {
+  const kind = wirecore.text(turn.origin ?? null, "kind")
+  return isHumanTurn(turn) && (kind == "" || kind == "human")
+}
+
+function actWords(turn: dialog.Turn): string {
+  let words = ""
+  for (const part of turn.parts) {
+    if (part.kind == "call" && part.name == namesComputer.COMPUTER_TOOL_NAME) {
+      const input = json.parse(part.text) catch { continue }
+      words = toolViewsComputer.renderToolUseMessage(input) ?? words
+    }
+  }
+  return words
+}
+
+function barLines(turns: dialog.Turn[]): companionWire.CompanionLine[] {
+  let lines: companionWire.CompanionLine[] = []
+  for (let i = turns.length - 1; i >= 0 && lines.length < BAR_LINES; i -= 1) {
+    const t = turns[i]
+    const said = t.role == "assistant" || hisLine(t) ? textOf(t).trim() : ""
+    const text = said == "" && lines.length == 0 ? actWords(t) : said
+    if (text != "") {
+      lines.push({ mine: t.role != "assistant", text })
+    }
+  }
+  return lines.reverse()
+}

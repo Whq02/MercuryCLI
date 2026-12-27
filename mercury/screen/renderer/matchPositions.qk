@@ -2,18 +2,27 @@ type MatchPosition = { row: int, col: int, len: int }
 
 const CURRENT_MATCH_OFF = "22;24;27;39;49"
 
-function scanPositions(rows: string[], zones: click.Zone[], query: string): MatchPosition[] {
+function placeOf(lines: string[], query: string, ordinal: int): MatchPosition | null {
   if (query == "") {
-    return []
+    return null
   }
-  const needle = query.toLowerCase()
-  let positions: MatchPosition[] = []
-  for (let y = 0; y < rows.length; y += 1) {
-    for (const hit of searchHighlight.matchesInRow(rows[y], y, zones, needle)) {
-      positions.push(hit)
+  const words = letterFold.sought(query)
+  let place: MatchPosition | null = null
+  let left = ordinal
+  for (let y = 0; y < lines.length; y += 1) {
+    if (!letterFold.holds(wrap.plain(lines[y]), words)) {
+      continue
+    }
+    const drawn = click.read([lines[y]])
+    for (const hit of searchHighlight.matchesInRow(drawn.rows[0], y, drawn.zones.filter(zone => zone.action == click.UNSELECTABLE), words)) {
+      place = hit
+      if (left == 0) {
+        return place
+      }
+      left -= 1
     }
   }
-  return positions
+  return place
 }
 
 function applyPositionedHighlight(rows: string[], width: int, match: MatchPosition, rowOffset: int, colOffset: int, colourless: bool): string[] {

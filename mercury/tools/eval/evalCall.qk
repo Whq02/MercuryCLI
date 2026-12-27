@@ -2,11 +2,11 @@ type Input = { language: string, code: string, title?: string, timeoutSeconds?: 
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   const code = wirecore.text(given, "code")
-  const floor = shellProtectedPaths.evalCodePermission(code, filesCwd.getCwd(seat))
+  const floor = shellProtectedPaths.codePermission(code, filesCwd.getCwd(seat), context.mode)
   if (floor != null) {
     return floor
   }
-  const leased = filesystem.leaseDenialForProgram(code, shellProtectedPaths.inlineScriptWriteTargets(code), seat)
+  const leased = filesystem.leaseDenialForProgram(code, inlineScripts.inlineScriptWrites(code), seat)
   if (leased != null) {
     return leased
   }
@@ -43,9 +43,9 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
   const input = json.parse<Input>(json.stringify(given)) catch {
     return dialog.result(use.id, prompts.FIELDS, true, grepResultWords.FIELDS.text)
   }
-  const leased = filesystem.leaseDenialForProgram(input.code, shellProtectedPaths.inlineScriptWriteTargets(input.code), use.seat)
+  const leased = filesystem.leaseDenialForProgram(input.code, inlineScripts.inlineScriptWrites(input.code), use.seat)
   if (leased != null) {
-    return dialog.result(use.id, prompts.toolUseError(leased.message), true)
+    return tools.refusedWith(use.id, leased.message)
   }
   const cwd = filesCwd.getCwd(use.seat)
   const active = { ...use, allowed: toolExecution.liveAllowed(use.allowed, use.seat) }

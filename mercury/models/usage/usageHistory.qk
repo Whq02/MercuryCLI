@@ -38,7 +38,7 @@ function hourOf(at: int): string {
 }
 
 function storePath(): string | null uses files, shell {
-  const home = envUtils.getMercuryHome()
+  const home = settings.home()
   return home == null ? null : paths.join(filesPath.style(), home, "usage-history.json")
 }
 
@@ -47,20 +47,36 @@ function usageObservationAccountOf(provider: string, account: string): string {
 }
 
 function readStore(): HistoryStore uses files, shell {
+  return heldStore() catch {
+    return emptyStore()
+  }
+}
+
+function heldStore(): HistoryStore uses files, shell fails files.Denied {
   const path = storePath()
   if (path == null) {
     return emptyStore()
   }
-  const there = catch files.stat(path)
-  if (!there.ok || there.value.size > MAX_CACHE_BYTES) {
-    return emptyStore()
-  }
   try {
+    if (files.stat(path).size > MAX_CACHE_BYTES) {
+      return emptyStore()
+    }
     const stored: HistoryStore = json.parse(files.read(path))
     return stored.revision == REVISION ? bounded(stored) : emptyStore()
-  } catch {
+  } catch (e: files.NotFound | json.BadJson | json.Mismatch) {
     return emptyStore()
   }
+}
+
+function usageHistoryStamp(): string uses files, shell {
+  const path = storePath()
+  if (path == null) {
+    return ""
+  }
+  const found = files.stat(path) catch {
+    return ""
+  }
+  return signed(found)
 }
 
 function usageObservationsKept(): UsageObservation[] uses files, shell {
@@ -102,15 +118,14 @@ function publish(update: (current: HistoryStore) => HistoryStore): bool uses fil
   }
   try {
     folders.make(paths.dirname(filesPath.style(), path)) catch {}
-    const held = storeLock.acquire(path, "the usage history")
-    const text = json.stringify(bounded(update(readStore())))
-    let written = false
-    if (text.length <= MAX_CACHE_BYTES) {
+    return storeLock.withDaemonStoreLock("the usage history", path, () => {
+      const text = json.stringify(bounded(update(heldStore())))
+      if (text.length > MAX_CACHE_BYTES) {
+        return false
+      }
       signInLedger.publishSignInRecord(path, text)
-      written = true
-    }
-    storeLock.release(held)
-    return written
+      return true
+    })
   } catch {
     return false
   }
@@ -246,39 +261,43 @@ function hourly(counted: usageRollup.CountedRow, project: string): UsageHour use
   return { hour: hourOf(usage.request_started_at_ms ?? 0), model: counted.model, project, turns: 1, inputTokens: usage.input_tokens + reads + writes, outputTokens: usage.output_tokens, cacheReadTokens: reads, cacheWriteTokens: writes, costUSD: price.ok ? price.value.costUSD : 0.0, unpricedTurns: !price.ok || price.value.basis == "unpriced" ? 1 : 0 }
 }
 
+type Counted = { sequence: int, project: string, row: usageRollup.CountedRow }
+
 function scanFile(file: TranscriptFile): CachedFile uses files, shell, screen, clock, random, secrets {
-  const head = historyParts.historyHead(file.path)
-  const text = historyParts.historyRange(head, 0, head.before + head.end - head.start)
-  let byUuid: Map<string, ResponseRow> = new Map()
+  let counted: Map<string, Counted> = new Map()
   let sequence = 0
   let skipped = 0
   let project = file.project
-  for (const line of text.split("\n")) {
-    if (line == "") {
-      continue
+  historyParts.allHistoryLines(file.path, line => {
+    if (!usageRollup.bills(line)) {
+      return false
     }
-    const decoded = transcriptDecode.decodeTranscriptBuffer(line)
-    if (decoded.entries.length == 0) {
+    const entry = transcriptDecode.entry(line)
+    if (entry == null) {
+      skipped += line.trim() == "" ? 0 : 1
+      return false
+    }
+    sequence += 1
+    if (!usageRollup.billed(entry) || entryCodec.str(entry.get("sessionId")) != file.session) {
+      return false
+    }
+    const cwd = entryCodec.str(entry.get("cwd"))
+    project = cwd != "" ? cwd : project
+    const row = usageRollup.countedRowOf(entry, sequence)
+    if (row == null) {
+      counted.delete(entryCodec.str(entry.get("uuid")))
+      return false
+    }
+    if ((row.usage.request_started_at_ms ?? 0) <= 0) {
       skipped += 1
+      return false
     }
-    for (const entry of decoded.entries) {
-      sequence += 1
-      if (!usageRollup.billed(entry) || entryCodec.str(entry.get("sessionId")) != file.session) {
-        continue
-      }
-      const cwd = entryCodec.str(entry.get("cwd"))
-      project = cwd != "" ? cwd : project
-      const counted = usageRollup.countedRowOf(entry, sequence)
-      if (counted == null) {
-        byUuid.delete(entryCodec.str(entry.get("uuid")))
-        continue
-      }
-      if ((counted.usage.request_started_at_ms ?? 0) <= 0) {
-        skipped += 1
-        continue
-      }
-      byUuid.set(counted.uuid, { sequence, response: counted.key, bill: usageRollup.billOf(counted), row: hourly(counted, project) })
-    }
+    counted.set(row.uuid, { sequence, project, row })
+    return false
+  }) catch {}
+  let byUuid: Map<string, ResponseRow> = new Map()
+  for (const each of counted.values()) {
+    byUuid.set(each.row.uuid, { sequence: each.sequence, response: each.row.key, bill: usageRollup.billOf(each.row), row: hourly(each.row, each.project) })
   }
   let byResponse: Map<string, ResponseRow> = new Map()
   for (const row of byUuid.values()) {

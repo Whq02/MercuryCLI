@@ -41,25 +41,7 @@ function read(line: string): DaemonReply {
     return refused("EBADMSG", "malformed daemon reply")
   }
   const ok = parsed.map.get("ok")
-  return { ok: ok != null && ok.kind == "bool" && ok.bool, code: text(parsed.map, "code"), error: text(parsed.map, "error"), fields: parsed.map }
-}
-
-function text(fields: Map<string, json.Value>, key: string): string {
-  const found = fields.get(key)
-  return found != null && found.kind == "string" ? found.string : ""
-}
-
-function number(fields: Map<string, json.Value>, key: string): int | null {
-  const found = fields.get(key)
-  if (found != null && found.kind == "int") {
-    return found.int
-  }
-  return null
-}
-
-function flag(fields: Map<string, json.Value>, key: string): bool {
-  const found = fields.get(key)
-  return found != null && found.kind == "bool" && found.bool
+  return { ok: ok != null && ok.kind == "bool" && ok.bool, code: jsonvalue.textAt(parsed.map, "code"), error: jsonvalue.textAt(parsed.map, "error"), fields: parsed.map }
 }
 
 function numbers(fields: Map<string, json.Value>, key: string): int[] {

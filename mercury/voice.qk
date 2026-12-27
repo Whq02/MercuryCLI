@@ -1,4 +1,3 @@
-const PIECE = 65536
 const VOXTRAL = modelIds.VOXTRAL_MINI_TTS_3_0.value
 const WAIT = 300000
 const SPOKEN = 67108864
@@ -71,16 +70,6 @@ function format(path: string): string {
   return ""
 }
 
-function characters(text: string): int {
-  let count = 0
-  for (let i = 0; i < text.length; i += 1) {
-    if ((text.charCodeAt(i) & 192) != 128) {
-      count += 1
-    }
-  }
-  return count
-}
-
 function spoken(way: Road, text: string, shape: string): string {
   const field = way.speaker == VOXTRAL ? "voice_id" : "voice"
   return `{"model":${wirecore.quote(way.speaker)},"input":${wirecore.quote(text)},"${field}":${wirecore.quote(way.voice)},"response_format":${wirecore.quote(shape)}}`
@@ -94,7 +83,7 @@ function audio(way: Road, body: string, shape: string): string fails tools.Refus
     if (bytes == null) {
       fail tools.Refused { why: "Voxtral returned no valid base64 audio. No speech was saved." }
     }
-    data = joined(bytes)
+    data = utf8.joined(bytes)
   }
   if (data.length == 0) {
     fail tools.Refused { why: "The speech endpoint answered with no audio. No speech was saved." }
@@ -118,7 +107,7 @@ door function speak(target: route.Target, text: string, path: string): string us
   if (text == "") {
     fail tools.Refused { why: "There is no reply to speak yet." }
   }
-  const count = characters(text)
+  const count = strings.characters(text)
   if (way.longest > 0 && count > way.longest) {
     fail tools.Refused { why: `The last reply is ${count} characters; ${way.speaker} reads ${way.longest} at most.` }
   }
@@ -141,12 +130,4 @@ function last(history: dialog.Turn[]): string {
     }
   }
   return ""
-}
-
-function joined(bytes: int[]): string {
-  let parts: string[] = []
-  for (let at = 0; at < bytes.length; at += PIECE) {
-    parts.push(String.fromCharCode(...bytes.slice(at, at + PIECE < bytes.length ? at + PIECE : bytes.length)))
-  }
-  return parts.join("")
 }

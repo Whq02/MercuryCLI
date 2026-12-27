@@ -1,7 +1,5 @@
 type Unavailable = { note: string }
 
-type LoadedEngine = { node: string, script: string }
-
 type ParseErrorRegion = { type: string, missing: bool, startIndex: int, endIndex: int, line: int, column: int, endLine: int, endColumn: int }
 
 type PolyglotParse = { tree: treesitter.Tree, parseErrors: string[], errorRegions: ParseErrorRegion[] }
@@ -64,10 +62,6 @@ function languageByName(name: string): grammarRegistry.GrammarRegistryEntry | nu
     }
   }
   return null
-}
-
-function grammarFileNames(wasm: string): string[] {
-  return [wasm, `${wasm}.zst`]
 }
 
 function grammarBytes(wasm: string): string | null {
@@ -190,14 +184,6 @@ function grammarBytes(wasm: string): string | null {
   return null
 }
 
-function loadGrammarEngine(): LoadedEngine uses files, shell, network, clock fails Unavailable {
-  return grammarHost.open()
-}
-
-function fold(name: string): string {
-  return name.toLowerCase().split("-").join("").split("_").join("")
-}
-
 function collectErrorRegions(tree: treesitter.Tree): ParseErrorRegion[] {
   let errors: ParseErrorRegion[] = []
   let stack = [0]
@@ -235,11 +221,15 @@ function collectParseErrors(tree: treesitter.Tree): string[] {
   return errors
 }
 
-function parsePolyglot(mut engine: LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, text: string, errorRegions: bool, candidates?: string[]): PolyglotParse uses files, shell, network, clock fails Unavailable {
-  const source = (lang.finalNewline ?? false) && !text.endsWith("\n") ? `${text}\n` : text
-  const tree = grammarHost.parse(engine, lang, source, candidates ?? []) catch (e: FileError | NetError | ShellError) {
-    fail Unavailable { note: `the ${lang.name} grammar failed at parse time (runtime/ABI mismatch): ${e}` }
-  }
+function sourceOf(lang: grammarRegistry.GrammarRegistryEntry, text: string): string {
+  return (lang.finalNewline ?? false) && !text.endsWith("\n") ? `${text}\n` : text
+}
+
+function parsePolyglot(lang: grammarRegistry.GrammarRegistryEntry, text: string, errorRegions: bool, candidates?: string[]): PolyglotParse uses clock fails Unavailable {
+  return judged(grammarParser.parse(lang, sourceOf(lang, text), candidates ?? []), errorRegions)
+}
+
+function judged(tree: treesitter.Tree, errorRegions: bool): PolyglotParse {
   let made: PolyglotParse = { tree, parseErrors: [], errorRegions: [] }
   if (tree.nodes[0].error) {
     if (errorRegions) {

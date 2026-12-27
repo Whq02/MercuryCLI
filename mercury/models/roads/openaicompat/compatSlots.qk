@@ -2,10 +2,6 @@ type SlotHolder = { owner: string, slot: int, pid: int, start?: string, crewmate
 
 const OWNER_HEX = regex.compile("^[a-f0-9]{64}$", "")
 
-function sha256Hex(text: string): string {
-  return numerals.hex(hash.sha256Digest(text))
-}
-
 function compatEndpointDigest(baseUrl: string): string {
   let href = baseUrl
   const scheme = href.indexOf("://")
@@ -19,7 +15,7 @@ function compatEndpointDigest(baseUrl: string): string {
   if (href.endsWith("/v1")) {
     href = href.slice(0, href.length - 3)
   }
-  return sha256Hex(href)
+  return hash.sha256Hex(href)
 }
 
 function slotHome(): string uses files, shell {
@@ -74,7 +70,7 @@ function assignLlamacppSlot(baseUrl: string, sessionOwner: string, totalSlots: i
   folders.make(directory) catch {
   }
   const path = paths.join(filesPath.style(), directory, `${compatEndpointDigest(baseUrl)}.json`)
-  const owner = sha256Hex(sessionOwner)
+  const owner = hash.sha256Hex(sessionOwner)
   const start = ownerWatch.getProcessStartToken(shell.self())
   const lockOwner = numerals.hex(random.bytes(16))
   try {
@@ -96,7 +92,7 @@ function assignLlamacppSlot(baseUrl: string, sessionOwner: string, totalSlots: i
   const held = holders.find(row => row.owner == owner && row.slot < totalSlots)
   let live: SlotHolder[] = []
   for (const row of holders) {
-    if (row.owner == owner || row.slot >= totalSlots || !ownerWatch.isProcessAlive(row.pid)) {
+    if (row.owner == owner || row.slot >= totalSlots || !pidAlive.pidAlive(row.pid)) {
       continue
     }
     const said = row.start

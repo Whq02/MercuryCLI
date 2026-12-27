@@ -16,7 +16,7 @@ function wanted(path: string[]): string {
   return (p.length == 2 && (p[0] == "nodes" || p[0] == "samples" || p[0] == "timeDeltas")) || (p.length == 1 && (p[0] == "startTime" || p[0] == "endTime")) ? "value" : ""
 }
 
-function loadV8(path: string): profileModel.ProfileReading | null uses files fails profileJson.ProfileSyntax {
+function loadV8(file: judgedFile.File): profileModel.ProfileReading | null uses files fails profileJson.ProfileSyntax {
   let nodes: json.Value[] = []
   let start: json.Value = null
   let end: json.Value = null
@@ -25,7 +25,7 @@ function loadV8(path: string): profileModel.ProfileReading | null uses files fai
   let hasSamples = false
   let hasDeltas = false
   let wrapped = false
-  for (const item of profileJson.profileJsonValues(path, wanted)) {
+  for (const item of profileJson.profileJsonValues(file, wanted)) {
     const outer = item.path.length > 0 && item.path[0] == "profile"
     if (outer && !wrapped) {
       wrapped = true
@@ -84,16 +84,16 @@ function loadV8(path: string): profileModel.ProfileReading | null uses files fai
   return reading
 }
 
-function streamProfile(path: string, source: string): profileModel.ProfileReading | null uses files {
+function streamProfile(file: judgedFile.File, source: string): profileModel.ProfileReading | null uses files {
   if (regex.test(CPUPROFILE, source)) {
-    return loadV8(path) catch {
+    return loadV8(file) catch {
       return null
     }
   }
   if (!regex.test(SAMPLE_TXT, source)) {
     return null
   }
-  const text = files.read(path) catch {
+  const text = judgedFile.whole(file).text catch {
     return null
   }
   let report: string[] = []

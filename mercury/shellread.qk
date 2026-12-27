@@ -1,14 +1,14 @@
 type Word = { text: string, known: bool, at: int, end: int }
 
-type Redirect = { op: string, target: Word }
+type Redirect = { op: string, target: Word, at: int }
 
-type Command = { words: Word[], redirects: Redirect[], at: int }
+type Command = { words: Word[], redirects: Redirect[] }
 
-type Reading = { commands: Command[], fault: string, at: int, sure: bool, first: int, unclear: string, windows: bool }
+type Reading = { commands: Command[], fault: string, windows: bool }
 
 type Doc = { end: string, strip: bool, expand: bool }
 
-type Reader = { line: string, at: int, commands: Command[], fault: string, spot: int, sure: bool, soft: int, docs: Doc[], first: int, depth: int, nest: int, subs: int, vague: bool, unclear: string, known: bool }
+type Reader = { line: string, at: int, commands: Command[], fault: string, docs: Doc[], first: int, depth: int, nest: int, subs: int, vague: bool, unclear: string, known: bool }
 
 const RESERVED = " ! { } if then elif else fi do done case esac while until for select function time in [[ "
 const CLOSERS = " } then elif else fi do done esac in "
@@ -21,15 +21,15 @@ function read(line: string): Reading {
 }
 
 function reading(line: string, nest: int): Reading {
-  let r: Reader = { line: line, at: 0, commands: [], fault: "", spot: -1, sure: true, soft: 0, docs: [], first: -1, depth: 0, nest: nest, subs: 0, vague: line.indexOf("\\\n") >= 0, unclear: "", known: true }
+  let r: Reader = { line: line, at: 0, commands: [], fault: "", docs: [], first: -1, depth: 0, nest: nest, subs: 0, vague: line.indexOf("\\\n") >= 0, unclear: "", known: true }
   if (r.vague) {
     r.unclear = prompts.LINE_CONTINUATION
   }
   body(r, "")
   if (r.fault == "" && r.at < line.length) {
-    fault(r, r.at, prompts.unexpected(shown(r), place(line, r.at)))
+    fault(r, prompts.unexpected(shown(r), place(line, r.at)))
   }
-  return { commands: r.commands, fault: r.fault, at: r.spot, sure: r.sure, first: r.first < 0 ? line.length + 1 : r.first, unclear: r.unclear, windows: false }
+  return { commands: r.commands, fault: r.fault, windows: false }
 }
 
 function commands(line: string): string[] {
@@ -52,30 +52,6 @@ function list(line: string, parsed: Reading): string[] {
   return found
 }
 
-function unknown(line: string): string {
-  return reason(line, read(line))
-}
-
-function reason(line: string, reading: Reading): string {
-  if (reading.fault != "") {
-    return prompts.readerCannot(reading.fault)
-  }
-  if (reading.unclear != "") {
-    return reading.unclear
-  }
-  for (const command of reading.commands) {
-    for (const word of command.words) {
-      if (reading.windows || !assignment(line, word)) {
-        if (!word.known) {
-          return prompts.decides(spelling(line, word), place(line, word.at))
-        }
-        break
-      }
-    }
-  }
-  return ""
-}
-
 function uncertain(mut r: Reader, what: string) {
   if (r.unclear == "") {
     r.unclear = prompts.unclear(what, place(r.line, r.at))
@@ -85,21 +61,11 @@ function uncertain(mut r: Reader, what: string) {
 function assignment(line: string, word: Word): bool {
   const text = spelling(line, word)
   const equals = text.indexOf("=")
-  return equals > 0 && name(text.slice(0, equals))
+  return equals > 0 && strings.identifier(text.slice(0, equals))
 }
 
 function spelling(line: string, word: Word): string {
   return word.known || word.text == "" ? line.slice(word.at, word.end) : word.text
-}
-
-function name(text: string): bool {
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    if (!(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (i > 0 && c >= 48 && c <= 57))) {
-      return false
-    }
-  }
-  return text.length > 0
 }
 
 function body(mut r: Reader, stops: string): int {
@@ -116,7 +82,7 @@ function body(mut r: Reader, stops: string): int {
     if (op == ";" || op == "&") {
       r.at += 1
     } else if (op != "\n" && r.at < r.line.length && !ended(r, stops) && r.fault == "") {
-      fault(r, r.at, prompts.unexpected(shown(r), place(r.line, r.at)))
+      fault(r, prompts.unexpected(shown(r), place(r.line, r.at)))
     }
   }
   return count
@@ -149,7 +115,7 @@ function andor(mut r: Reader) {
     r.at += 2
     space(r, 1)
     if (r.at >= r.line.length) {
-      fault(r, at, prompts.nothingAfter(op, place(r.line, at)))
+      fault(r, prompts.nothingAfter(op, place(r.line, at)))
       return
     }
     pipeline(r)
@@ -163,7 +129,6 @@ function pipeline(mut r: Reader) {
   if (timed) {
     uncertain(r, "time")
     r.vague = true
-    r.soft += 1
     r.at += 4
     space(r, 0)
     if (r.line.startsWith("-p", r.at) && delimits(r.line, r.at + 2)) {
@@ -178,7 +143,6 @@ function pipeline(mut r: Reader) {
   if (!timed || (r.at < r.line.length && !stopper(op)) || r.at == at) {
     piped(r)
   }
-  r.soft -= timed ? 1 : 0
 }
 
 function piped(mut r: Reader) {
@@ -188,7 +152,7 @@ function piped(mut r: Reader) {
     space(r, 0)
     const op = operator(r)
     if (op == "&&" || op == "||" || op == "&" || op == "|" || op == "|&") {
-      fault(r, bang, prompts.nothingAfter("!", place(r.line, bang)))
+      fault(r, prompts.nothingAfter("!", place(r.line, bang)))
       return
     }
     if (r.at >= r.line.length || stopper(op)) {
@@ -205,15 +169,13 @@ function piped(mut r: Reader) {
     const at = r.at
     r.at += op.length
     space(r, 1)
-    r.soft += op == "|&" ? 1 : 0
     if (r.at >= r.line.length) {
-      fault(r, at, prompts.nothingAfter(op, place(r.line, at)))
+      fault(r, prompts.nothingAfter(op, place(r.line, at)))
     } else if (keyword(r) == "!") {
-      fault(r, r.at, prompts.unexpected("!", place(r.line, r.at)))
+      fault(r, prompts.unexpected("!", place(r.line, r.at)))
     } else {
       command(r)
     }
-    r.soft -= op == "|&" ? 1 : 0
   }
 }
 
@@ -235,9 +197,7 @@ function deep(mut r: Reader): bool {
   if (r.nest < NEST) {
     return false
   }
-  r.soft += 1
-  fault(r, r.at, prompts.nests(NEST, place(r.line, r.at)))
-  r.soft -= 1
+  fault(r, prompts.nests(NEST, place(r.line, r.at)))
   return true
 }
 
@@ -248,10 +208,8 @@ function compound(mut r: Reader) {
     let nested = true
     if (r.line.startsWith("((", at)) {
       uncertain(r, prompts.ARITHMETIC_OR_NESTED)
-      r.soft += 1
       r.at += 2
       nested = !arith(r, at, "((")
-      r.soft -= 1
     }
     if (nested) {
       r.at = at + 1
@@ -259,15 +217,15 @@ function compound(mut r: Reader) {
       const count = body(r, " ) ")
       r.depth -= 1
       if (r.fault == "" && count == 0 && r.at < r.line.length) {
-        fault(r, at, prompts.holdsNothing(place(r.line, at)))
+        fault(r, prompts.holdsNothing(place(r.line, at)))
       }
       close(r, at, "(")
     }
-    tail(r, at)
+    tail(r)
     return
   }
   if (stopper(op)) {
-    fault(r, at, prompts.missingBefore(shown(r), place(r.line, at)))
+    fault(r, prompts.missingBefore(shown(r), place(r.line, at)))
     return
   }
   const key = keyword(r)
@@ -281,7 +239,7 @@ function compound(mut r: Reader) {
     r.at += 1
     block(r, " } ")
     expect(r, "}", at, "{")
-    tail(r, at)
+    tail(r)
   } else if (key == "if") {
     r.at += 2
     block(r, " then ")
@@ -299,20 +257,19 @@ function compound(mut r: Reader) {
       block(r, " fi ")
     }
     expect(r, "fi", at, "if")
-    tail(r, at)
+    tail(r)
   } else if (key == "while" || key == "until") {
     r.at += key.length
     block(r, " do ")
     expect(r, "do", at, key)
     block(r, " done ")
     expect(r, "done", at, key)
-    tail(r, at)
+    tail(r)
   } else if (key == "for" || key == "select") {
     loop(r, at, key)
   } else if (key == "case") {
     choice(r, at)
   } else if (key == "function") {
-    r.soft += 1
     r.at += 8
     space(r, 0)
     if (r.at < r.line.length && operator(r) == "") {
@@ -324,11 +281,10 @@ function compound(mut r: Reader) {
       space(r, 1)
       command(r)
     }
-    r.soft -= 1
   } else if (key == "[[") {
     test(r, at)
   } else if (key != "" && CLOSERS.indexOf(` ${key} `) >= 0) {
-    fault(r, at, prompts.unexpected(key, place(r.line, at)))
+    fault(r, prompts.unexpected(key, place(r.line, at)))
   } else {
     simple(r)
   }
@@ -339,7 +295,7 @@ function block(mut r: Reader, stops: string) {
   const count = body(r, stops)
   r.depth -= 1
   if (r.fault == "" && count == 0 && r.at < r.line.length) {
-    fault(r, r.at, prompts.beforeAny(shown(r), place(r.line, r.at)))
+    fault(r, prompts.beforeAny(shown(r), place(r.line, r.at)))
   }
 }
 
@@ -350,9 +306,9 @@ function expect(mut r: Reader, word: string, at: int, opener: string) {
   if (keyword(r) == word) {
     r.at += word.length
   } else if (r.at >= r.line.length) {
-    fault(r, at, prompts.hasNo(opener, place(r.line, at), word))
+    fault(r, prompts.hasNo(opener, place(r.line, at), word))
   } else {
-    fault(r, r.at, prompts.unexpected(shown(r), place(r.line, r.at)))
+    fault(r, prompts.unexpected(shown(r), place(r.line, r.at)))
   }
 }
 
@@ -363,7 +319,7 @@ function close(mut r: Reader, at: int, opener: string) {
   if (r.at < r.line.length && r.line[r.at] == ")") {
     r.at += 1
   } else {
-    fault(r, at, prompts.neverClosed(opener, place(r.line, at)))
+    fault(r, prompts.neverClosed(opener, place(r.line, at)))
   }
 }
 
@@ -371,17 +327,15 @@ function loop(mut r: Reader, at: int, key: string) {
   r.at += key.length
   space(r, 0)
   if (r.line.startsWith("((", r.at)) {
-    r.soft += 1
     const from = r.at
     r.at += 2
     const closed = arith(r, from, "((")
-    r.soft -= 1
     if (!closed) {
-      fault(r, from, prompts.neverClosed("((", place(r.line, from)))
+      fault(r, prompts.neverClosed("((", place(r.line, from)))
     }
   } else {
     if (r.at >= r.line.length || operator(r) != "") {
-      fault(r, at, prompts.noName(key, place(r.line, at)))
+      fault(r, prompts.noName(key, place(r.line, at)))
       return
     }
     word(r)
@@ -403,15 +357,13 @@ function loop(mut r: Reader, at: int, key: string) {
   }
   space(r, 1)
   if (keyword(r) == "{") {
-    r.soft += 1
     command(r)
-    r.soft -= 1
     return
   }
   expect(r, "do", at, key)
   block(r, " done ")
   expect(r, "done", at, key)
-  tail(r, at)
+  tail(r)
 }
 
 function choice(mut r: Reader, at: int) {
@@ -419,16 +371,16 @@ function choice(mut r: Reader, at: int) {
   r.at += 4
   space(r, 0)
   if (r.at >= r.line.length || operator(r) != "") {
-    fault(r, at, prompts.noWord(place(r.line, at)))
+    fault(r, prompts.noWord(place(r.line, at)))
     return
   }
   word(r)
   space(r, 1)
   if (!bare(r, "in")) {
     if (r.at >= r.line.length) {
-      fault(r, at, prompts.hasNo("case", place(r.line, at), "in"))
+      fault(r, prompts.hasNo("case", place(r.line, at), "in"))
     } else {
-      fault(r, r.at, prompts.unexpected(shown(r), place(r.line, r.at)))
+      fault(r, prompts.unexpected(shown(r), place(r.line, r.at)))
     }
     return
   }
@@ -437,11 +389,11 @@ function choice(mut r: Reader, at: int) {
     space(r, 1)
     if (keyword(r) == "esac") {
       r.at += 4
-      tail(r, at)
+      tail(r)
       return
     }
     if (r.at >= r.line.length) {
-      fault(r, at, prompts.hasNo("case", place(r.line, at), "esac"))
+      fault(r, prompts.hasNo("case", place(r.line, at), "esac"))
       return
     }
     if (r.line[r.at] == "(") {
@@ -452,7 +404,7 @@ function choice(mut r: Reader, at: int) {
       const from = r.at
       word(r)
       if (r.at == from) {
-        fault(r, from, prompts.noPattern(place(r.line, from)))
+        fault(r, prompts.noPattern(place(r.line, from)))
         return
       }
       space(r, 0)
@@ -466,9 +418,9 @@ function choice(mut r: Reader, at: int) {
     }
     if (r.at >= r.line.length || r.line[r.at] != ")") {
       if (r.at >= r.line.length) {
-        fault(r, at, prompts.hasNo("case", place(r.line, at), "esac"))
+        fault(r, prompts.hasNo("case", place(r.line, at), "esac"))
       } else {
-        fault(r, r.at, prompts.unexpected(shown(r), place(r.line, r.at)))
+        fault(r, prompts.unexpected(shown(r), place(r.line, r.at)))
       }
       return
     }
@@ -484,12 +436,11 @@ function choice(mut r: Reader, at: int) {
 }
 
 function test(mut r: Reader, at: int) {
-  r.soft += 1
   r.at += 2
   while (r.fault == "") {
     space(r, 1)
     if (r.at >= r.line.length) {
-      fault(r, at, prompts.hasNo("[[", place(r.line, at), "]]"))
+      fault(r, prompts.hasNo("[[", place(r.line, at), "]]"))
       break
     }
     if (r.line.startsWith("]]", r.at) && delimits(r.line, r.at + 2)) {
@@ -503,12 +454,11 @@ function test(mut r: Reader, at: int) {
       word(r)
     }
   }
-  r.soft -= 1
-  tail(r, at)
+  tail(r)
 }
 
-function tail(mut r: Reader, at: int) {
-  let c: Command = { words: [], redirects: [], at: at }
+function tail(mut r: Reader) {
+  let c: Command = { words: [], redirects: [] }
   while (r.fault == "") {
     space(r, 0)
     if (!redirect(r, c)) {
@@ -521,7 +471,7 @@ function tail(mut r: Reader, at: int) {
 }
 
 function simple(mut r: Reader) {
-  let c: Command = { words: [], redirects: [], at: r.at }
+  let c: Command = { words: [], redirects: [] }
   while (r.fault == "") {
     space(r, 0)
     if (r.at >= r.line.length || redirect(r, c)) {
@@ -553,17 +503,17 @@ function defined(mut r: Reader) {
   r.at += 1
   space(r, 0)
   if (r.at >= r.line.length || r.line[r.at] != ")") {
-    fault(r, at, prompts.functionParen(place(r.line, at)))
+    fault(r, prompts.functionParen(place(r.line, at)))
     return
   }
   r.at += 1
   space(r, 1)
   if (r.at >= r.line.length) {
-    fault(r, at, prompts.noBody(place(r.line, at)))
+    fault(r, prompts.noBody(place(r.line, at)))
     return
   }
   if (keyword(r) == "!") {
-    fault(r, r.at, prompts.unexpected("!", place(r.line, r.at)))
+    fault(r, prompts.unexpected("!", place(r.line, r.at)))
     return
   }
   command(r)
@@ -580,13 +530,11 @@ function redirect(mut r: Reader, mut c: Command): bool {
   }
   const at = r.at
   if ((op == "<" || op == ">") && r.line.startsWith("(", i + 1) && i == r.at) {
-    r.soft += 1
     r.at = i + 2
     r.depth += 1
     body(r, " ) ")
     r.depth -= 1
     close(r, at, op + "(")
-    r.soft -= 1
     c.words.push({ text: "", known: false, at: at, end: r.at })
     return true
   }
@@ -598,14 +546,11 @@ function redirect(mut r: Reader, mut c: Command): bool {
   }
   const descriptor = digits > r.at && (r.line.startsWith("<", digits) || r.line.startsWith(">", digits))
   if (r.at >= r.line.length || operator(r) != "" || descriptor) {
-    const vague = descriptor ? digits > r.at + 1 || op == ">&" || op == "<&" : op == "&>" || op == "&>>" || op == "<<<"
-    r.soft += vague ? 1 : 0
-    fault(r, at, prompts.noTarget(op, place(r.line, at)))
-    r.soft -= vague ? 1 : 0
+    fault(r, prompts.noTarget(op, place(r.line, at)))
     return true
   }
   const target = word(r)
-  c.redirects.push({ op: op, target: target })
+  c.redirects.push({ op: op, target: target, at: at })
   if (op == "<<" || op == "<<-") {
     uncertain(r, prompts.HERE_DOCUMENT)
     const raw = r.line.slice(target.at, target.end)
@@ -619,11 +564,11 @@ function word(mut r: Reader): Word {
   r.known = true
   while (r.at < r.line.length && r.fault == "") {
     const c = r.line[r.at]
-    if (c == " " || c == "\t" || c == "\n" || c == ";" || c == "&" || c == "|" || c == "<" || c == ">" || c == ")") {
+    if (c != "(" && delimits(r.line, r.at)) {
       break
     }
     if (c == "(") {
-      if (r.at > at && r.line[r.at - 1] == "=" && name(r.line.slice(at, r.at - 1))) {
+      if (r.at > at && r.line[r.at - 1] == "=" && strings.identifier(r.line.slice(at, r.at - 1))) {
         array(r)
         r.known = false
         continue
@@ -687,7 +632,7 @@ function single(mut r: Reader) {
   const at = r.at
   const end = r.line.indexOf("'", at + 1)
   if (end < 0) {
-    fault(r, at, prompts.neverClosed("'", place(r.line, at)))
+    fault(r, prompts.neverClosed("'", place(r.line, at)))
     r.at = r.line.length
     return
   }
@@ -713,7 +658,7 @@ function double(mut r: Reader) {
       r.at += 1
     }
   }
-  fault(r, at, prompts.neverClosed("\"", place(r.line, at)))
+  fault(r, prompts.neverClosed("\"", place(r.line, at)))
 }
 
 function dollar(mut r: Reader) {
@@ -759,7 +704,7 @@ function expansion(mut r: Reader) {
   } else if (next == 95 || (next >= 65 && next <= 90) || (next >= 97 && next <= 122)) {
     r.known = false
     r.at += 2
-    while (r.at < r.line.length && name(r.line[r.at])) {
+    while (r.at < r.line.length && strings.identifier(r.line[r.at])) {
       r.at += 1
     }
     while (r.at < r.line.length && r.line.charCodeAt(r.at) >= 48 && r.line.charCodeAt(r.at) <= 57) {
@@ -774,19 +719,16 @@ function expansion(mut r: Reader) {
 }
 
 function comsub(mut r: Reader, at: int) {
-  r.soft += 1
   r.depth += 1
   r.subs += 1
   body(r, " ) ")
   r.subs -= 1
   r.depth -= 1
-  r.soft -= 1
   close(r, at, "$(")
 }
 
 function arith(mut r: Reader, at: int, opener: string): bool {
   let depth = 0
-  r.soft += 1
   while (r.at < r.line.length && r.fault == "") {
     const c = r.line[r.at]
     if (c == "(") {
@@ -794,7 +736,6 @@ function arith(mut r: Reader, at: int, opener: string): bool {
       r.at += 1
     } else if (c == ")") {
       if (depth == 0) {
-        r.soft -= 1
         r.at += 2
         return r.line.startsWith("))", r.at - 2)
       }
@@ -814,18 +755,15 @@ function arith(mut r: Reader, at: int, opener: string): bool {
       r.at += 1
     }
   }
-  fault(r, at, prompts.neverClosed(opener, place(r.line, at)))
-  r.soft -= 1
+  fault(r, prompts.neverClosed(opener, place(r.line, at)))
   return true
 }
 
 function brace(mut r: Reader, at: int) {
-  r.soft += 1
   while (r.at < r.line.length && r.fault == "") {
     const c = r.line[r.at]
     if (c == "}") {
       r.at += 1
-      r.soft -= 1
       return
     }
     if (c == "\\") {
@@ -842,30 +780,25 @@ function brace(mut r: Reader, at: int) {
       r.at += 1
     }
   }
-  fault(r, at, prompts.neverClosed("$" + "{", place(r.line, at)))
-  r.soft -= 1
+  fault(r, prompts.neverClosed("$" + "{", place(r.line, at)))
 }
 
 function quoted(mut r: Reader, at: int) {
-  r.soft += 1
   r.at += 1
   while (r.at < r.line.length) {
     const c = r.line[r.at]
     if (c == "'") {
       r.at += 1
-      r.soft -= 1
       return
     }
     r.at += c == "\\" ? 2 : 1
   }
-  fault(r, at, prompts.neverClosed("$'", place(r.line, at)))
-  r.soft -= 1
+  fault(r, prompts.neverClosed("$'", place(r.line, at)))
 }
 
 function array(mut r: Reader) {
   const at = r.at
   r.known = false
-  r.soft += 1
   r.at += 1
   let depth = 0
   while (r.at < r.line.length && r.fault == "") {
@@ -873,7 +806,6 @@ function array(mut r: Reader) {
     if (c == ")") {
       if (depth == 0) {
         r.at += 1
-        r.soft -= 1
         return
       }
       depth -= 1
@@ -895,8 +827,7 @@ function array(mut r: Reader) {
       r.at += 1
     }
   }
-  fault(r, at, prompts.neverClosed("(", place(r.line, at)))
-  r.soft -= 1
+  fault(r, prompts.neverClosed("(", place(r.line, at)))
 }
 
 function backquote(mut r: Reader) {
@@ -919,14 +850,12 @@ function backquote(mut r: Reader) {
         }
         let redirects: Redirect[] = []
         for (const d of command.redirects) {
-          redirects.push({ op: d.op, target: { text: text.slice(d.target.at, d.target.end), known: false, at: at, end: r.at } })
+          redirects.push({ op: d.op, target: { text: text.slice(d.target.at, d.target.end), known: false, at: at, end: r.at }, at: at })
         }
-        r.commands.push({ words: words, redirects: redirects, at: at })
+        r.commands.push({ words: words, redirects: redirects })
       }
       if (inner.fault != "" && r.fault == "") {
         r.fault = prompts.inBackquote(place(r.line, at), inner.fault)
-        r.spot = at
-        r.sure = false
       }
       return
     }
@@ -941,7 +870,7 @@ function backquote(mut r: Reader) {
       i += 1
     }
   }
-  fault(r, at, prompts.neverClosed("`", place(r.line, at)))
+  fault(r, prompts.neverClosed("`", place(r.line, at)))
   r.at = r.line.length
 }
 
@@ -987,7 +916,6 @@ function newline(mut r: Reader) {
         r.at = end < r.line.length ? end + 1 : end
         break
       }
-      r.soft += 1
       while (doc.expand && r.at < end && r.fault == "") {
         const c = r.line[r.at]
         if (c == "\\") {
@@ -1002,7 +930,6 @@ function newline(mut r: Reader) {
           r.at += 1
         }
       }
-      r.soft -= 1
       if (r.fault != "") {
         return
       }
@@ -1011,11 +938,9 @@ function newline(mut r: Reader) {
   }
 }
 
-function fault(mut r: Reader, at: int, why: string) {
+function fault(mut r: Reader, why: string) {
   if (r.fault == "") {
     r.fault = why
-    r.spot = at
-    r.sure = r.soft == 0 && !r.vague
   }
 }
 

@@ -7,6 +7,9 @@ type PersistedModelChoice = { outcome: ModelChoiceOutcome, sentence: string, rep
 type PersistedEffortChoice = { outcome: "saved" | "refused", sentence: string }
 
 function persistEffortChoice(level: string): PersistedEffortChoice uses files, shell {
+  if (level == gptPins.PERSISTENT) {
+    return { outcome: "saved", sentence: "" }
+  }
   if (settings.updateSettingsAt(["engine", "effort"], { kind: "string", string: level }) != "") {
     return { outcome: "refused", sentence: NOT_SAVED }
   }

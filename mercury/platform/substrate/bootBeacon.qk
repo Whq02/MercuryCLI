@@ -69,9 +69,3 @@ function clearBootAttempts() uses files, shell, clock, random, screen {
     }
   }
 }
-
-function formatBootResidueWarning(residue: BootAttemptResidue): string {
-  const when = dates.format(residue.lastTs) ?? `${residue.lastTs}`
-  const name = product.binaryName()
-  return `${residue.count} interactive boot attempt(s) reached the enter screen but no session completed startup (last ${when}). If \`${name}\` seems stuck on the launch screen, the installed version may be unbootable \u{2014} \`${name} update --rollback\` returns to the previous version.`
-}

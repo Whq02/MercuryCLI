@@ -1,5 +1,7 @@
 const BACK = `[ back to the bottom${itemGap.GAP}alt+\u{2193} ]`
 const BOTTOM = "bottom"
+const AWAY = 1000000
+const FOOT_ROWS = 3
 
 type Pane = { top: int, left: int, width: int, height: int, lead: int, items: int[], lines: int[], rows: string[], scroll: int, scrollable: bool, hold: pointer.Hold | null }
 
@@ -9,7 +11,7 @@ function idle(): Pane {
   return { top: 0, left: 0, width: 0, height: 0, lead: 0, items: [], lines: [], rows: [], scroll: 0, scrollable: false, hold: null }
 }
 
-function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
+function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn uses files, clock {
   if (width < 1 || whole < 1) {
     return { rows: [], pane: idle() }
   }
@@ -21,91 +23,246 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
     return state.chrome.cockpit ? { rows: [...band, ...note], pane: { ...blank, lead: band.length } } : { rows: compositor.block(note, width, height), pane: blank }
   }
   const requested = max(0, state.messages.scroll)
-  const pinned = requested > 0 ? state.pointer.hold : null
-  const body = max(1, height - 1)
-  let found = Messages.pieces(state, width, max(body + 1, height + requested), pinned == null ? Messages.TOP : pinned.item)
-  let available = 0
-  for (const piece of found) {
-    available += piece.rows.length
-  }
-  const asked = min(requested, max(0, available - body))
-  const pill = asked > 0 && height >= 2
+  let desk = Messages.openDesk(state, width)
+  const newest = Messages.lastItem(desk)
+  const lead = leading(state, width, newest < 0)
+  const held = requested > 0 ? state.pointer.hold : null
+  const stands = held == null ? -1 : Messages.standsAt(desk, held.last)
+  const hold = held == null ? null : { ...held, last: stands < 0 ? newest : stands }
+  const spot = requested > 0 ? spotOf(desk, hold, requested, height, lead.length > 0) : null
+  const away = spot == null ? null : downFrom(desk, spot, hold?.last, height, lead)
+  const view = away ?? foot(desk, height, lead)
+  const unseen = away == null || hold == null ? 0 : Messages.repliesAfter(desk, hold.last)
+  Messages.closeDesk(desk)
+  const pill = away != null && height >= 2
   const room = pill ? height - 1 : height
-  const held = asked > 0 ? pinned : null
-  let scroll = asked
-  if (held != null) {
-    const below = after(found, held.item, held.line)
-    if (below >= 0 && (below != held.scroll || height != held.height)) {
-      scroll = max(0, asked + below - held.scroll - height + held.height)
-      if (scroll > asked) {
-        found = Messages.pieces(state, width, height + scroll, Messages.TOP)
-      }
-    }
-  }
-  let rows: string[] = []
-  let items: int[] = []
-  let lines: int[] = []
-  for (const piece of found) {
-    for (let line = 0; line < piece.rows.length; line += 1) {
-      rows.push(piece.rows[line])
-      items.push(piece.index)
-      lines.push(line)
-    }
-  }
-  const unseen = held == null ? 0 : useChatScroll.countUnseenAssistantTurns(Messages.rows(state), held.last + 1)
-  const anchor = held == null ? -1 : items.findIndex(item => item > held.last)
-  if (held != null && anchor >= 0) {
-    if (anchor > rows.length - scroll - height) {
-      scroll += 1
-    }
-    rows = [...rows.slice(0, anchor), useChatScroll.dividerRow(state.columns, max(1, unseen)), ...rows.slice(anchor)]
-    items = [...items.slice(0, anchor), -1, ...items.slice(anchor)]
-    lines = [...lines.slice(0, anchor), 0, ...lines.slice(anchor)]
-  }
-  const notices = StatusNotices.StatusNotices(state.statusNotices, width, useMercuryTokens.tokens())
-  if (rows.length == 0 && state.chrome.cockpit) {
-    const home = [...MercuryHome.MercuryHome(state, width, state.columns, state.rows), ...notices].slice(0, room)
+  if (newest < 0 && state.chrome.cockpit) {
+    const home = lead.slice(0, room)
     const quiet: Pane = { top: 0, left: 0, width, height, lead: band.length, items: [], lines: [], rows: home, scroll: 0, scrollable: false, hold: null }
     return { rows: [...band, ...home], pane: quiet }
   }
-  if (state.chrome.cockpit && !realConversation.hasRealConversation(state.history)) {
-    const home = [...MercuryHome.MercuryHome(state, width, state.columns, state.rows), ...notices]
-    rows = [...home, "", ...rows]
-    items = [...repeat(-1, home.length + 1), ...items]
-    lines = [...repeat(0, home.length + 1), ...lines]
-  } else if (notices.length > 0) {
-    rows = [...notices, ...rows]
-    items = [...repeat(-1, notices.length), ...items]
-    lines = [...repeat(0, notices.length), ...lines]
-  }
-  const bottom = max(min(height, rows.length), rows.length - scroll)
-  const from = max(0, bottom - height)
-  const last = pill ? max(from, bottom - 1) : bottom
-  const newest = items.length > 0 ? items[items.length - 1] : -1
-  const under = items.slice(bottom).filter(item => item >= 0).length
-  const hold: pointer.Hold | null = bottom < rows.length && bottom > 0 ? { item: items[from], line: lines[from], scroll: items.slice(from + 1).filter(item => item >= 0).length, height, last: held == null ? newest : held.last } : null
-  const seen: Pane = { top: 0, left: 0, width, height, lead: 0, items: items.slice(from, last), lines: lines.slice(from, last), rows: rows.slice(from, last), scroll: under, scrollable: available > body, hold }
+  const first = view.items.findIndex(item => item >= 0)
+  const seen: Pane = { top: 0, left: 0, width, height, lead: 0, items: view.items.slice(0, room), lines: view.lines.slice(0, room), rows: view.rows.slice(0, room), scroll: away == null ? 0 : AWAY, scrollable: view.scrollable, hold: away == null || first < 0 ? null : { item: view.items[first], line: view.lines[first], over: view.items[0] < 0, height: 0, last: hold == null ? newest : hold.last, top: requested >= Messages.TOP || requested == AWAY && hold?.top == true } }
   let shown = marked(state, seen)
   if (pill) {
     const theme = useMercuryTokens.theme()
     const ground = state.pointer.hover == BOTTOM ? theme.infoShimmer : theme.info
-    const count = hold == null ? 0 : unseen
-    const words = count == 0 ? BACK : `[ ${count} new ${count == 1 ? "message" : "messages"}${itemGap.GAP}alt+\u{2193} ]`
+    const words = unseen == 0 ? BACK : `[ ${unseen} new ${unseen == 1 ? "message" : "messages"}${itemGap.GAP}alt+\u{2193} ]`
     const label = click.bare(style.paint(words, { ...style.plain(), bg: { kind: "rgb", value: ground }, bold: true }), BOTTOM)
     shown = [...compositor.block(shown, width, room), compositor.fit("", max(0, (width - wrap.width(words) + 1) / 2)) + label]
   }
   return band.length == 0 ? { rows: shown, pane: seen } : { rows: [...band, ...shown], pane: { ...seen, lead: band.length } }
 }
 
-function after(found: Messages.Piece[], item: int, line: int): int {
-  let below = 0
-  for (let i = found.length - 1; i >= 0; i -= 1) {
-    if (found[i].index == item) {
-      return line < found[i].rows.length ? below + found[i].rows.length - 1 - line : -1
-    }
-    below += found[i].rows.length
+type Spot = { item: int, line: int, over: bool }
+
+type View = { rows: string[], items: int[], lines: int[], scrollable: bool }
+
+function leading(state: AppStateStore.AppState, width: int, empty: bool): string[] {
+  const notices = StatusNotices.StatusNotices(state.statusNotices, width, useMercuryTokens.tokens())
+  if (!state.chrome.cockpit || !empty && (state.book.from > 0 || realConversation.hasRealConversation(state.history))) {
+    return notices
   }
-  return -1
+  const home = [...MercuryHome.MercuryHome(state, width, state.columns, state.rows), ...notices]
+  return empty ? home : [...home, ""]
+}
+
+function put(mut view: View, item: int, lines: string[], from: int, room: int, offset: int = 0) {
+  const end = min(lines.length, from + room)
+  for (let line = from; line < end; line += 1) {
+    view.rows.push(lines[line])
+    view.items.push(item)
+    view.lines.push(line + offset)
+  }
+}
+
+function foot(mut desk: Messages.Desk, height: int, lead: string[]): View uses files, clock {
+  const body = max(1, height - 1)
+  let found: { item: int, part: Messages.Bottom }[] = []
+  let count = 0
+  let item = Messages.lastItem(desk)
+  while (item >= 0 && count < max(height, body + 1)) {
+    const part = Messages.bottomOf(desk, item, height)
+    found.push({ item, part })
+    count += part.from + part.lines.length
+    item = Messages.itemBefore(desk, item)
+  }
+  let view: View = { rows: [], items: [], lines: [], scrollable: count > body }
+  if (item < 0 && count < height) {
+    for (const row of lead.slice(max(0, lead.length + count - height))) {
+      put(view, -1, [row], 0, 1)
+    }
+  }
+  let skip = max(0, count - height)
+  for (const each of found.reverse()) {
+    const { from, lines } = each.part
+    put(view, each.item, lines, max(0, skip - from), height - view.rows.length, from)
+    skip = max(0, skip - from - lines.length)
+  }
+  return view
+}
+
+function downFrom(mut desk: Messages.Desk, spot: Spot, last: int | null, height: int, lead: string[]): View | null uses files, clock {
+  let view: View = { rows: [], items: [], lines: [], scrollable: true }
+  if (spot.over && lead.length > 0) {
+    put(view, -1, [lead[lead.length - 1]], 0, 1)
+  }
+  let item = spot.item
+  let from = spot.line
+  while (item >= 0 && view.rows.length <= height) {
+    const part = Messages.bottomOf(desk, item, 1)
+    if (from < part.from) {
+      put(view, item, Messages.linesOf(desk, item), from, height + 1 - view.rows.length)
+    } else {
+      put(view, item, part.lines, from - part.from, height + 1 - view.rows.length, part.from)
+    }
+    const next = Messages.itemAfter(desk, item)
+    if (last != null && item <= last && next > last) {
+      put(view, -1, [useChatScroll.dividerRow(desk.state.columns, max(1, Messages.repliesAfter(desk, last)))], 0, 1)
+    }
+    item = next
+    from = 0
+  }
+  return view.rows.length <= height ? null : { rows: view.rows.slice(0, height), items: view.items.slice(0, height), lines: view.lines.slice(0, height), scrollable: true }
+}
+
+function climbed(mut desk: Messages.Desk, from: Spot, lines: int, leads: bool): Spot uses files, clock {
+  let item = from.item
+  let line = from.line
+  let left = lines
+  while (left > line) {
+    const before = Messages.itemBefore(desk, item)
+    if (before < 0) {
+      return { item, line: 0, over: leads }
+    }
+    left -= line
+    item = before
+    line = Messages.lineCount(desk, item)
+  }
+  return { item, line: line - left, over: from.over && lines == 0 }
+}
+
+function descended(mut desk: Messages.Desk, from: Spot, lines: int): Spot | null uses files, clock {
+  let item = from.item
+  let line = from.line + lines - (from.over ? 1 : 0)
+  while (true) {
+    const count = Messages.lineCount(desk, item)
+    if (line < count) {
+      return { item, line, over: false }
+    }
+    const next = Messages.itemAfter(desk, item)
+    if (next < 0) {
+      return null
+    }
+    line -= count
+    item = next
+  }
+  return null
+}
+
+function spotOf(mut desk: Messages.Desk, hold: pointer.Hold | null, requested: int, height: int, leads: bool): Spot | null uses files, clock {
+  if (requested >= Messages.TOP) {
+    const first = Messages.firstItem(desk)
+    return first < 0 ? null : { item: first, line: 0, over: leads }
+  }
+  if (hold == null) {
+    const last = Messages.lastItem(desk)
+    return last < 0 ? null : climbed(desk, { item: last, line: Messages.lineCount(desk, last), over: false }, height + min(requested, AWAY), leads)
+  }
+  const stands = Messages.standsAt(desk, hold.item)
+  const item = stands >= 0 || hold.item / Messages.SPAN_ROWS > desk.last ? stands : Messages.lastItem(desk)
+  if (item < 0) {
+    return null
+  }
+  const from: Spot = { item, line: min(hold.line, max(0, Messages.lineCount(desk, item) - 1)), over: hold.over }
+  const move = requested - AWAY + (hold.height > 0 ? height - hold.height : 0)
+  return move >= 0 ? climbed(desk, from, move, leads) : descended(desk, from, 0 - move)
+}
+
+function topOf(mut desk: Messages.Desk, scroll: int, hold: pointer.Hold | null, height: int): Spot uses files, clock {
+  const spot = scroll > 0 ? spotOf(desk, hold, scroll, height, false) : null
+  if (spot != null) {
+    return height < 2 ? spot : descended(desk, spot, 1) ?? spot
+  }
+  const view = foot(desk, height, [])
+  return view.items.length == 0 ? { item: 0, line: 0, over: false } : { item: view.items[0], line: view.lines[0], over: false }
+}
+
+function show(mut desk: Messages.Desk, mut state: AppStateStore.AppState, item: int, line: int, height: int, last: int) uses files, clock {
+  const room = height - FOOT_ROWS
+  const hold = state.messages.scroll > 0 ? state.pointer.hold : null
+  if (line >= room && hold != null && hold.item == item && line > hold.line && line - hold.line < room) {
+    return
+  }
+  const own: Spot = line < room ? { item, line: 0, over: false } : climbed(desk, { item, line, over: false }, height / 3, false)
+  if (downFrom(desk, own, null, height, []) == null) {
+    state.messages.scroll = 0
+    return
+  }
+  placedAt(state, line < room && height > 1 ? climbed(desk, own, 1, false) : own, height, last)
+}
+
+function reveal(mut desk: Messages.Desk, mut state: AppStateStore.AppState, item: int, height: int, room: int) uses files, clock {
+  const own: Spot = { item, line: 0, over: false }
+  const size = Messages.lineCount(desk, item)
+  if (size == 0) {
+    return
+  }
+  const hold = state.messages.scroll > 0 ? state.pointer.hold : null
+  const spot = state.messages.scroll > 0 ? spotOf(desk, hold, state.messages.scroll, height, false) : null
+  const view = spot == null ? foot(desk, height, []) : downFrom(desk, spot, null, height, []) ?? foot(desk, height, [])
+  const bottom = view.items.length == 0 ? -1 : view.items[view.items.length - 1]
+  const line = view.lines.length == 0 ? 0 : view.lines[view.lines.length - 1]
+  let to: Spot | null = null
+  if (item > bottom || item == bottom && size - 1 > line) {
+    to = climbed(desk, { ...own, line: size }, height, false)
+  } else if (!shows(view, item, room)) {
+    to = climbed(desk, own, height - room, false)
+  }
+  if (to == null) {
+    return
+  }
+  placedAt(state, to, height, hold?.last ?? Messages.lastItem(desk))
+}
+
+function shows(view: View, item: int, room: int): bool {
+  for (let i = max(0, view.items.length - room); i < view.items.length; i += 1) {
+    if (view.items[i] == item && view.lines[i] == 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function placedAt(mut state: AppStateStore.AppState, spot: Spot, height: int, last: int) {
+  const leaves = state.messages.scroll == 0
+  state.messages.scroll = AWAY
+  state.pointer.hold = { item: spot.item, line: spot.line, over: spot.over, height: leaves ? height : 0, last, top: false }
+}
+
+function newestRows(state: AppStateStore.AppState, width: int, want: int): string[] uses files, clock {
+  let desk = Messages.openDesk(state, width)
+  return foot(desk, want, []).rows
+}
+
+type Risen = { rows: string[], scroll: int }
+
+function upFrom(mut desk: Messages.Desk, viewport: int, scroll: int): Risen uses files, clock {
+  let rows: string[] = []
+  let below = 0
+  for (let number = desk.last; number >= desk.first && below < scroll + viewport; number -= 1) {
+    const height = Messages.heightOf(desk, number)
+    if (below + height > scroll) {
+      rows = Messages.stretchLines(desk, number).slice(max(0, height - scroll - viewport + below), height - max(0, scroll - below)).concat(rows)
+    }
+    below += height
+    Messages.leave(desk, number)
+  }
+  if (below >= scroll + viewport) {
+    return { rows, scroll }
+  }
+  const most = max(0, below + 1 - viewport)
+  return scroll > most ? upFrom(desk, viewport, most) : { rows: below > 0 ? ["", ...rows] : rows, scroll }
 }
 
 function marked(state: AppStateStore.AppState, seen: Pane): string[] {
@@ -173,25 +330,23 @@ function word(p: Pane, row: int, column: int): [int, int] {
   return [min(max(reach[0], click.gutter(drawn)), p.width - 1), min(reach[1], p.width - 1)]
 }
 
-
-function text(state: AppStateStore.AppState, width: int): string {
+function text(state: AppStateStore.AppState, width: int): string uses files, clock {
   const chosen = state.pointer.selection
   const start = selection.first(chosen)
   const end = selection.last(chosen)
   if (start == null || end == null) {
     return ""
   }
+  let desk = Messages.openDesk(state, width)
   let out: string[] = []
-  for (const piece of Messages.pieces(state, width, 0, start.item)) {
-    if (piece.index > end.item) {
-      break
-    }
-    for (let line = 0; line < piece.rows.length; line += 1) {
-      const reach = selection.cover(chosen, piece.index, line, width)
+  for (let item = start.item < 0 ? Messages.firstItem(desk) : Messages.standsAt(desk, start.item); item >= 0 && item <= end.item; item = Messages.itemAfter(desk, item)) {
+    const rows = Messages.linesOf(desk, item)
+    for (let line = 0; line < rows.length; line += 1) {
+      const reach = selection.cover(chosen, item, line, width)
       if (reach == null) {
         continue
       }
-      const drawn = piece.rows[line]
+      const drawn = rows[line]
       const whole = wrap.plain(drawn)
       const joined = wrap.continued(drawn)
       const first = max(reach[0], max(click.gutter(drawn), joined.column))

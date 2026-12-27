@@ -24,7 +24,7 @@ function modalVolumeDeleteDoor(api: modal.ModalClient, name: string, ask: llmHos
   if (choice != "delete") {
     return { ok: true, words: `Kept the Modal Volume. It bills ${modal.MODAL_VOLUME_PRICE} until deleted.` }
   }
-  emit?.({ title: "Delete Modal Volume", words: `${name}${itemGap.GAP}deleting${itemGap.GAP}waiting for Modal to drop it from the volume list` })
+  emit?.({ words: `${name}${itemGap.GAP}deleting${itemGap.GAP}waiting for Modal to drop it from the volume list` })
   try {
     modal.deleteKeptVolume(api, name)
   } catch (e: hostVendors.VendorFailure) {

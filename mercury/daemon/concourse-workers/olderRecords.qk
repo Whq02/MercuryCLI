@@ -1,0 +1,268 @@
+const FOLDER = "older-chats"
+const SUFFIX = ".jsonl"
+const ID_MARK = "\"sessionId\":\""
+const HELD = 64
+const HELD_MS = 604800000
+const TOUCHED_MS = 60000
+const FIRST_BACK = 10000
+const LAST_UNAWARE_VERSION = "2.0.1"
+
+type Older = { state: "held", record: concourseRecord.ConcourseWorkerRecordV1 } | { state: "none" } | { state: "unread", path: string }
+
+type Named = { sessionId: string, title?: string }
+
+type Titles = { stamp: string, titles: Map<string, string> }
+
+cache(8) let titled: Map<string, Titles> = new Map()
+
+door function heldTitles(dir: string): Titles | null {
+  return titled.get(dir)
+}
+
+door function holdTitles(dir: string, held: Titles) {
+  titled.set(dir, held)
+}
+
+function folderOf(dir: string): string {
+  return `${dir}/${FOLDER}`
+}
+
+function pathOf(dir: string, sessionId: string): string {
+  return `${folderOf(dir)}/${sessionId.slice(0, 1).toLowerCase()}${SUFFIX}`
+}
+
+function idOf(line: string): string {
+  const at = line.indexOf(ID_MARK)
+  return at < 0 ? line : line.slice(at + ID_MARK.length).split("\"")[0]
+}
+
+function linesIn(path: string): Map<string, string> uses files fails files.Denied {
+  let lines: Map<string, string> = new Map()
+  const text = files.read(path) catch {
+    files.NotFound => return lines
+  }
+  for (const line of text.split("\n")) {
+    if (line != "") {
+      lines.set(idOf(line), line)
+    }
+  }
+  return lines
+}
+
+function recordOf(line: string | null): concourseRecord.ConcourseWorkerRecordV1 | null {
+  if (line == null) {
+    return null
+  }
+  const record = json.parse<concourseRecord.ConcourseWorkerRecordV1>(line) catch {
+    return null
+  }
+  return scheduleAcross.taken(record)
+}
+
+function written(path: string, lines: Map<string, string>): bool uses files {
+  try {
+    if (!folders.folder(paths.dirname(filesPath.style(), path))) {
+      files.mkdir(paths.dirname(filesPath.style(), path))
+    }
+    files.write(path, `${lines.values().join("\n")}\n`)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function filesOf(dir: string): string[] uses files {
+  const entries: files.Entry[] = files.list(folderOf(dir)) catch {
+    return []
+  }
+  return entries.filter(entry => entry.name.endsWith(SUFFIX)).map(entry => `${folderOf(dir)}/${entry.name}`)
+}
+
+function read(dir: string, sessionId: string): Older uses files {
+  if (uuid.validateUuid(sessionId) == null) {
+    return { state: "none" }
+  }
+  const path = pathOf(dir, sessionId)
+  const lines = linesIn(path) catch {
+    return { state: "unread", path }
+  }
+  const line = lines.get(sessionId)
+  if (line == null) {
+    return { state: "none" }
+  }
+  const record = recordOf(line)
+  return record == null ? { state: "unread", path } : { state: "held", record }
+}
+
+function after(version: string, last: string): bool {
+  const theirs = channelCore.parsePrivateVersion(version)
+  const before = channelCore.parsePrivateVersion(last)
+  return version == product.MERCURY_VERSION || theirs == null || before == null || channelCore.comparePrivateVersions(theirs, before) > 0
+}
+
+function readBy(version: string): bool {
+  return after(version, LAST_UNAWARE_VERSION)
+}
+
+function readByActiveVersion(): bool uses files, shell {
+  const active = installLayout.readCurrentVersion(installLayout.resolveLayoutRoots())
+  return active == null || readBy(active)
+}
+
+function stamp(dir: string): string uses files {
+  return filesOf(dir).map(fileStamp.at).join(" ")
+}
+
+function sessions(dir: string): string[] uses files {
+  let found: string[] = []
+  for (const path of filesOf(dir)) {
+    const lines = linesIn(path) catch {
+      continue
+    }
+    found.push(...lines.keys())
+  }
+  return found
+}
+
+function all(dir: string): concourseRecord.ConcourseWorkerRecordV1[] uses files {
+  let records: concourseRecord.ConcourseWorkerRecordV1[] = []
+  for (const path of filesOf(dir)) {
+    const lines = linesIn(path) catch {
+      continue
+    }
+    for (const line of lines.values()) {
+      const record = recordOf(line)
+      if (record == null) {
+        continue
+      }
+      records.push(record)
+    }
+  }
+  return records
+}
+
+function titles(dir: string): Map<string, string> uses files {
+  const now = stamp(dir)
+  const held = heldTitles(dir)
+  if (held != null && held.stamp == now) {
+    return held.titles
+  }
+  let titles: Map<string, string> = new Map()
+  for (const path of filesOf(dir)) {
+    const lines = linesIn(path) catch {
+      continue
+    }
+    for (const line of lines.values()) {
+      const named = json.parse<Named>(line) catch {
+        continue
+      }
+      const title = (named.title ?? "").trim()
+      if (title != "") {
+        titles.set(named.sessionId, title)
+      }
+    }
+  }
+  holdTitles(dir, { stamp: now, titles })
+  return titles
+}
+
+function byFile(dir: string, sessionIds: string[]): Map<string, string[]> {
+  let groups: Map<string, string[]> = new Map()
+  for (const sessionId of sessionIds) {
+    const path = pathOf(dir, sessionId)
+    groups.set(path, [...(groups.get(path) ?? []), sessionId])
+  }
+  return groups
+}
+
+function forget(dir: string, sessionIds: string[]) uses files {
+  for (const [path, group] of byFile(dir, sessionIds.filter(id => uuid.validateUuid(id) != null))) {
+    let lines = linesIn(path) catch {
+      continue
+    }
+    const before = lines.size
+    for (const sessionId of group) {
+      lines.delete(sessionId)
+    }
+    if (lines.size < before) {
+      written(path, lines)
+    }
+  }
+}
+
+function runnerIdOf(sessionId: string, workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string {
+  let n = FIRST_BACK + (parseInt(sessionId.slice(0, 5), 16) ?? 0)
+  while (workers.has(`${concourseAdmission.CONCOURSE_SHORT_PREFIX}${n}`)) {
+    n += 1
+  }
+  return `${concourseAdmission.CONCOURSE_SHORT_PREFIX}${n}`
+}
+
+function touchedAt(rec: concourseRecord.ConcourseWorkerRecordV1): int {
+  return max(rec.endedAt ?? rec.parkedAt ?? rec.stoppedAt ?? 0, rec.lastLiveAt)
+}
+
+function busy(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+  if (rec.endedAt == null) {
+    if (concourseRecord.atRest(rec) || rec.worktreePath != null || rec.crash != null || rec.pausedAt != null || concourseWindowHold.heldByThePhone(rec)) {
+      return true
+    }
+    if (rec.attachedAt != null || rec.attachRequestedAt != null || rec.focusedAt != null || rec.parkIntent != null || rec.parkRequestedAt != null || rec.stopRequestedAt != null) {
+      return true
+    }
+    if ((rec.schedules ?? []).length > 0 || (rec.heldFires ?? []).length > 0 || (rec.pendingKitEdits ?? []).length > 0 || rec.pendingModelKey != null || rec.pendingEffort != null) {
+      return true
+    }
+  }
+  return workerIdentity.workerPidAlive(rec)
+}
+
+function opensWiderWithoutRecord(rec: concourseRecord.ConcourseWorkerRecordV1): bool {
+  const mode = permissionMode.permissionModeFromString(rec.permissionMode ?? "flow")
+  return mode == "default" || mode == "dontAsk" || (rec.runnerArgv ?? []).length > 0
+}
+
+function leaving(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>, now: int): concourseRecord.ConcourseWorkerRecordV1[] uses files, shell {
+  const resting = workers.values().filter(rec => rec.endedAt != null || rec.parkedAt != null || rec.stoppedAt != null)
+  if (!resting.some(rec => now - touchedAt(rec) >= TOUCHED_MS && !opensWiderWithoutRecord(rec))) {
+    return []
+  }
+  const newestFirst = resting.sorted((a, b) => touchedAt(b) - touchedAt(a))
+  let out: concourseRecord.ConcourseWorkerRecordV1[] = []
+  for (let i = 0; i < newestFirst.length; i += 1) {
+    const rec = newestFirst[i]
+    const quiet = now - touchedAt(rec)
+    if (quiet >= TOUCHED_MS && (i >= HELD || quiet >= HELD_MS) && !opensWiderWithoutRecord(rec) && !busy(rec)) {
+      out.push(rec)
+    }
+  }
+  return out
+}
+
+function keep(dir: string, records: concourseRecord.ConcourseWorkerRecordV1[]): concourseRecord.ConcourseWorkerRecordV1[] uses files {
+  let safe: concourseRecord.ConcourseWorkerRecordV1[] = []
+  let groups: Map<string, concourseRecord.ConcourseWorkerRecordV1[]> = new Map()
+  for (const rec of records) {
+    if (rec.endedAt != null && concourseRecord.isNewbornRecord(rec) || uuid.validateUuid(rec.sessionId) == null) {
+      safe.push(rec)
+      continue
+    }
+    const path = pathOf(dir, rec.sessionId)
+    groups.set(path, [...(groups.get(path) ?? []), rec])
+  }
+  for (const [path, group] of groups) {
+    let lines = linesIn(path) catch {
+      continue
+    }
+    for (const rec of group) {
+      const held = rec.endedAt == null ? null : recordOf(lines.get(rec.sessionId))
+      if (held == null || held.endedAt != null && held.spawnedAt <= rec.spawnedAt) {
+        lines.set(rec.sessionId, json.stringify(scheduleAcross.laid(rec)))
+      }
+    }
+    if (written(path, lines)) {
+      safe.push(...group)
+    }
+  }
+  return safe
+}

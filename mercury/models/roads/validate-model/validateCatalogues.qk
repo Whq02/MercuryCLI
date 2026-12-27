@@ -1,7 +1,3 @@
-function capitalised(text: string): string {
-  return text.slice(0, 1).toUpperCase() + text.slice(1)
-}
-
 function validateHuggingfaceModel(): validateModelResult.ValidateModelResult uses files, shell, network, clock, random, screen, secrets {
   return compatChatCallModel.credentialed("huggingface") ? validateModelResult.valid() : validateModelResult.refused("Hugging Face is unavailable \u{2014} no credential (/logins connects, or set HF_TOKEN).")
 }
@@ -11,7 +7,7 @@ function validateLocalModel(trimmed: string): validateModelResult.ValidateModelR
     localDiscovery.refreshLocalDiscovery(true, clock.now())
   }
   if (localCatalogue.localRecordFor(trimmed) == null) {
-    return validateModelResult.refused(capitalised(localCallModel.undiscoveredLocalHint(trimmed, false)))
+    return validateModelResult.refused(strings.capitalize(localCallModel.undiscoveredLocalHint(trimmed, false)))
   }
   return validateModelResult.valid()
 }

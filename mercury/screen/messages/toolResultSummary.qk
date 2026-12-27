@@ -5,20 +5,11 @@ function bashSummary(out: json.Value): string {
   if (stdout == null || stdout.kind != "string" || wirecore.text(out, "stderr").trim() != "") {
     return ""
   }
-  if (truthy(out, "interrupted") || truthy(out, "isImage") || wirecore.at(out, "persistedOutputPath") != null || wirecore.at(out, "backgroundTaskId") != null) {
+  if (wirecore.isTrue(out, "interrupted") || wirecore.isTrue(out, "isImage") || wirecore.at(out, "persistedOutputPath") != null || wirecore.at(out, "backgroundTaskId") != null) {
     return ""
   }
   const text = wrap.plain(stdout.string).trim()
   return text == "" || text.includes("\n") || wrap.width(text) > MAX_INLINE_SUMMARY ? "" : text
-}
-
-function truthy(out: json.Value, key: string): bool {
-  const value = wirecore.at(out, key)
-  return value != null && value.kind == "bool" && value.bool
-}
-
-function counted(n: int, word: string, words: string): string {
-  return `${n} ${n == 1 ? word : words}`
 }
 
 function readSummary(out: json.Value): string {
@@ -26,7 +17,7 @@ function readSummary(out: json.Value): string {
   switch (wirecore.text(out, "type")) {
     case "text": {
       const n = wirecore.number(file, "numLines")
-      return n < 0 ? "" : `Read ${counted(n, "line", "lines")}`
+      return n < 0 ? "" : `Read ${strings.counted(n, "line", "lines")}`
     }
     case "image":
       return "Read image"
@@ -34,7 +25,7 @@ function readSummary(out: json.Value): string {
       return "Read PDF"
     case "notebook": {
       const cells = wirecore.list(file, "cells").length
-      return cells == 0 ? "" : `Read ${counted(cells, "cell", "cells")}`
+      return cells == 0 ? "" : `Read ${strings.counted(cells, "cell", "cells")}`
     }
     case "file_unchanged":
       return "Unchanged since last read"
@@ -50,14 +41,14 @@ function grepSummary(out: json.Value): string {
   switch (wirecore.text(out, "mode")) {
     case "content": {
       const n = wirecore.number(out, "numLines")
-      return n < 0 ? "" : `Found ${counted(n, "line", "lines")}`
+      return n < 0 ? "" : `Found ${strings.counted(n, "line", "lines")}`
     }
     case "count": {
       const m = wirecore.number(out, "numMatches")
-      return m < 0 ? "" : `Found ${counted(m, "match", "matches")}`
+      return m < 0 ? "" : `Found ${strings.counted(m, "match", "matches")}`
     }
     case "files_with_matches", "":
-      return `Found ${counted(numFiles, "file", "files")}`
+      return `Found ${strings.counted(numFiles, "file", "files")}`
   }
   return ""
 }
@@ -84,7 +75,7 @@ function summarizeToolResult(toolName: string, toolUseResult: json.Value, input:
       return grepSummary(toolUseResult)
     case "Glob": {
       const n = wirecore.number(toolUseResult, "numFiles")
-      return n < 0 ? "" : `Found ${counted(n, "file", "files")}`
+      return n < 0 ? "" : `Found ${strings.counted(n, "file", "files")}`
     }
     case "CrewBoard":
       return crewBoardSummary(toolUseResult, input)

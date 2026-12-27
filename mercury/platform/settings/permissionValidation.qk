@@ -1,4 +1,4 @@
-type PermissionRuleValidation = { valid: bool, error?: string, suggestion?: string, advisory?: bool, readAs?: string, examples?: string[] }
+type PermissionRuleValidation = { valid: bool, error?: string, suggestion?: string, advisory?: bool, readAs?: string }
 
 type Filtered = { cleaned: json.Value, errors: validation.ValidationError[] }
 
@@ -80,12 +80,7 @@ function validatePermissionRule(rule: string): PermissionRuleValidation {
     const server = sepIndex == -1 ? rest : rest.slice(0, sepIndex)
     const mcpTool: string | null = sepIndex == -1 ? null : rest.slice(sepIndex + 2)
     if (hasParens) {
-      const exampleServer = server == "" ? "server" : server
-      let examples = [`mcp__${exampleServer}`, `mcp__${exampleServer}__*`]
-      if (mcpTool != null && mcpTool != "" && mcpTool != "*") {
-        examples.push(`mcp__${exampleServer}__${mcpTool}`)
-      }
-      return { valid: false, error: "MCP rules do not support patterns in parentheses", suggestion: "Use the bare form (mcp__server) or the wildcard form (mcp__server__*)", examples }
+      return { valid: false, error: "MCP rules do not support patterns in parentheses", suggestion: "Use the bare form (mcp__server) or the wildcard form (mcp__server__*)" }
     }
     if (server == "") {
       return { valid: false, error: "MCP rule is missing a server name" }
@@ -108,7 +103,7 @@ function validatePermissionRule(rule: string): PermissionRuleValidation {
     if (toolValidationConfig.hasCustomValidation(toolName)) {
       const custom = toolValidationConfig.customValidation(toolName, ruleContent)
       if (!custom.valid) {
-        return { valid: false, error: custom.error, suggestion: custom.suggestion, examples: custom.examples }
+        return { valid: false, error: custom.error, suggestion: custom.suggestion }
       }
     }
     if (toolValidationConfig.isBashPrefixTool(toolName)) {
@@ -124,7 +119,7 @@ function validatePermissionRule(rule: string): PermissionRuleValidation {
         return { valid: false, advisory: true, readAs: ruleBraces.starredBraces(ruleContent), error: `The braces in "${ruleContent}" expand to more than ${ruleBraces.RULE_BRACE_BOUND} patterns`, suggestion: "Write fewer alternatives, or more than one rule" }
       }
       if (ruleBraces.expandRuleBraces(ruleContent, false).some(pattern => hasSuspiciousWildcardPlacement(pattern))) {
-        return { valid: false, advisory: true, error: `The wildcard placement in "${ruleContent}" may be wrong`, suggestion: "Wildcards belong at path boundaries", examples: [`${toolName}(*.ts)`, `${toolName}(src/*)`, `${toolName}(src/**)`] }
+        return { valid: false, advisory: true, error: `The wildcard placement in "${ruleContent}" may be wrong`, suggestion: "Wildcards belong at path boundaries" }
       }
     }
   }

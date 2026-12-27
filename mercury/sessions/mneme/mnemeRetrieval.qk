@@ -21,24 +21,29 @@ type GrepHit = { slug: string, line: int, text: string, dir: string, pending: bo
 
 type LineAt = { page: int, line: int }
 
-type ReadLines = { slug: string, from: int, to: int, content: string }
-
 const PENDING_SLUG = "(recent)"
-
-function pageFileForSlug(slug: string): string {
-  return slug.startsWith(mnemeTopicDocs.ARCHIVE_PREFIX) ? mnemeTopicDocs.archiveFileName(slug.slice(mnemeTopicDocs.ARCHIVE_PREFIX.length)) : mnemeTopicDocs.docFileName(slug)
-}
 
 function libraryGrepPages(reading: LibraryRead): GrepPage[] {
   const dir = reading.dir
   let pages: GrepPage[] = []
   for (const page of reading.topics) {
-    pages.push({ slug: page.doc.slug, lines: page.raw.split("\n"), dir })
+    pages.push({ slug: page.doc.slug, lines: liveLines(page.doc), dir })
   }
   for (const page of reading.archives) {
-    pages.push({ slug: `${mnemeTopicDocs.ARCHIVE_PREFIX}${page.doc.slug}`, lines: page.raw.split("\n"), dir })
+    pages.push({ slug: `${mnemeTopicDocs.ARCHIVE_PREFIX}${page.doc.slug}`, lines: liveLines(page.doc), dir })
   }
   return pages
+}
+
+function liveLines(doc: mnemeTopicDocs.MnemeTopicDoc): string[] {
+  let out = [`id: ${doc.id}`, `summary: ${doc.summary}`]
+  for (const section of doc.sections) {
+    out.push(`## ${section.heading}`)
+    for (const entry of section.entries) {
+      out.push(mnemeBuffer.oneLine(mnemeTopicDocs.shownEntry(entry)))
+    }
+  }
+  return out
 }
 
 function lineMatches(re: regex.Regex | null, literal: string, line: string): bool {
@@ -79,7 +84,7 @@ function grepLibrary(pattern: string, readings: LibraryRead[], room: int): GrepH
   for (const at of matchingLines(pattern, pages.map(page => page.lines), room)) {
     const page = pages[at.page]
     const line = page.lines[at.line]
-    let hit: GrepHit = { slug: page.slug, line: at.line + 1, text: line.slice(0, 240), dir: page.dir, pending: false, ts: "", source: "" }
+    let hit: GrepHit = { slug: page.slug, line: at.line + 1, text: utf8.slice(line, 0, 240), dir: page.dir, pending: false, ts: "", source: "" }
     const entry = mnemeTopicDocs.parseEntryLine(line.trim())
     if (entry != null) {
       hit.entry = entry
@@ -101,7 +106,7 @@ function grepPending(pattern: string, readings: LibraryRead[], room: int): GrepH
   let out: GrepHit[] = []
   for (const at of matchingLines(pattern, [rows.map(row => row.text)], room)) {
     const r = rows[at.line]
-    out.push({ slug: PENDING_SLUG, line: at.line + 1, text: r.text.slice(0, 200), dir: homes[at.line], pending: true, ts: r.ts, source: r.source })
+    out.push({ slug: PENDING_SLUG, line: at.line + 1, text: utf8.slice(r.text, 0, 200), dir: homes[at.line], pending: true, ts: r.ts, source: r.source })
   }
   return out
 }
@@ -111,25 +116,4 @@ function grepAll(pattern: string, readings: LibraryRead[], room: int): GrepHit[]
   const pending = grepPending(pattern, readings, room).filter(h => !docHits.some(d => d.text.includes(h.text)))
   const all = docHits.concat(pending)
   return room < 0 ? all : all.slice(0, room)
-}
-
-function headingLine(line: string): bool {
-  return line.startsWith("##") && line.length > 2 && (line[2] == " " || line[2] == "\t")
-}
-
-function readDocLines(slug: string, dir: string): ReadLines | null uses files {
-  const raw = files.read(paths.join(gitRoot.style(), dir, pageFileForSlug(slug))) catch {
-    return null
-  }
-  const lines = raw.split("\n")
-  return { slug, from: 1, to: lines.length, content: lines.join("\n") }
-}
-
-function historyStartLine(lines: string[]): int {
-  for (let i = 0; i < lines.length; i += 1) {
-    if (lines[i].startsWith("##") && lines[i].slice(2).trim().toLowerCase() == "history") {
-      return i + 1
-    }
-  }
-  return -1
 }

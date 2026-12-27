@@ -4,30 +4,6 @@ function normalizeSkillName(raw: string): string {
   return trimmed.startsWith("/") ? trimmed.slice(1) : trimmed
 }
 
-function editDistance(a: string, b: string): int {
-  const m = a.length
-  const n = b.length
-  if (m == 0) {
-    return n
-  }
-  if (n == 0) {
-    return m
-  }
-  let prev: int[] = []
-  for (let i = 0; i <= n; i += 1) {
-    prev.push(i)
-  }
-  for (let i = 1; i <= m; i += 1) {
-    let curr: int[] = [i]
-    for (let j = 1; j <= n; j += 1) {
-      const cost = a[i - 1] == b[j - 1] ? 0 : 1
-      curr.push(math.min(math.min(prev[j] + 1, curr[j - 1] + 1), prev[j - 1] + cost))
-    }
-    prev = curr
-  }
-  return prev[n]
-}
-
 type Scored = { candidate: string, affix: bool, distance: int }
 
 function nearestSkillNames(name: string, skills: loadSkillsDir.Skill[]): string[] {
@@ -40,7 +16,7 @@ function nearestSkillNames(name: string, skills: loadSkillsDir.Skill[]): string[
     const candidate = loadSkillsDir.userFacingName(skill)
     const lower = candidate.toLowerCase()
     const affix = lower.startsWith(target) || target.startsWith(lower) || lower.includes(target) || target.includes(lower)
-    const distance = editDistance(target, lower)
+    const distance = strings.editDistance(target, lower)
     const threshold = math.max(2, math.max(lower.length, target.length) / 3)
     if (affix || distance <= threshold) {
       scored.push({ candidate, affix, distance })
@@ -77,12 +53,16 @@ function executeFork(command: loadSkillsDir.Skill, name: string, commandName: st
     fail tools.Refused { why: callModelRouter.words(e) }
   }
   const agentId = taskBase.generateTaskId("a")
-  crew.configure(agentId, command.effort == null ? {} : { effort: command.effort })
+  crew.configure(agentId, command.effort == null ? {} : {})
   crew.admit({
     id: agentId, name: agentId, description: commandName, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema: "", schemaMode: "", worktreePath: "", worktreeBranch: "", gitRoot: "",
-    background: false, toolUseId: use.id, began: clock.now(), turnBegan: 0, team: "", captain: false, foreground: true, status: "running", stopReason: "", fork: true, allowedTools: command.allowedTools
+    background: false, toolUseId: use.id, began: clock.now(), captain: false, foreground: true, status: "running", stopReason: "", fork: true, allowedTools: command.allowedTools
   })
-  crew.keep(agentId, on, command.effort ?? crewmateDefaults.defaultCrewmateEffort(), use.allowed, [])
+  crew.keep(agentId, on, command.effort ?? crewmateDefaults.defaultCrewmateEffort(), use.allowed)
+  const scope = hookFire.scopeOf(agentId)
+  if (command.hooks != null) {
+    sessionHooks.registerAgentHooks(scope, command.hooks, commandName)
+  }
   crew.forkStarted(agentId, skillContent)
   let cut = false
   while (true) {
@@ -90,6 +70,7 @@ function executeFork(command: loadSkillsDir.Skill, name: string, commandName: st
     if (result != null) {
       const why = crew.blamed(agentId)
       crew.forkDropped(agentId)
+      sessionHooks.removeSessionHooks(scope)
       processState.clearInvokedSkillsForAgent(agentId)
       if (cut) {
         fail tools.Refused { why: prompts.skillInterrupted(name) }
@@ -141,12 +122,16 @@ function skillHasOnlySafeProperties(skill: loadSkillsDir.Skill): bool {
   return hooks == null || (hooks.kind == "map" && hooks.map.size == 0) || (hooks.kind == "list" && hooks.list.length == 0)
 }
 
+function skillRuleIsPattern(ruleContent: string): bool {
+  return ruleContent.endsWith("*") && ruleContent.length > 1
+}
+
 function ruleMatchesSkill(ruleContent: string, commandName: string): bool {
   const content = ruleContent.startsWith("/") ? ruleContent.slice(1) : ruleContent
   if (content == commandName) {
     return true
   }
-  return content.endsWith("*") && content.length > 1 && commandName.startsWith(content.slice(0, content.length - 1))
+  return skillRuleIsPattern(content) && commandName.startsWith(content.slice(0, content.length - 1))
 }
 
 function validateInput(given: json.Value, use: tool.Use): string uses files, shell {

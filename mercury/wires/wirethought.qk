@@ -23,7 +23,7 @@ function read(part: dialog.Part): Thought {
   }
   const slash = part.binding.indexOf("/")
   const wire = slash < 0 ? part.binding : part.binding.slice(0, slash)
-  if (wire == "ollamachat" || wire == "duowire") {
+  if (wire == "ollamachat" || wire == "duowire" || wire == agyModel.AGY_MODEL) {
     return part.text == "" ? NONE : thinking(part.text, false)
   }
   const value = wirecore.parse(part.text)

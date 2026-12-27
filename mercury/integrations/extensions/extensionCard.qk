@@ -37,7 +37,7 @@ function runsLines(manifest: json.Value, root: string, resolution: extensionCont
     }
     const server = raw.map
     if (server.has("command")) {
-      const args = extensionManifest.strings(server.get("args")).join(" ")
+      const args = jsonvalue.strings(server.get("args")).join(" ")
       lines.push(plain(`server    ${key}  \u{2192}  ${short(`${extensionRecords.textOr(server, "command")}${args != "" ? ` ${args}` : ""}`.split("${MERCURY_EXTENSION_ROOT}").join(ROOT_PLACEHOLDER), root)}`))
     } else {
       lines.push(plain(`server    ${key}  \u{2192}  ${extensionRecords.textOr(server, "type")} ${extensionRecords.textOr(server, "url")}`))
@@ -47,7 +47,7 @@ function runsLines(manifest: json.Value, root: string, resolution: extensionCont
     if (raw == null || raw.kind != "map") {
       continue
     }
-    const args = extensionManifest.strings(raw.map.get("args")).join(" ")
+    const args = jsonvalue.strings(raw.map.get("args")).join(" ")
     lines.push(plain(`language  ${key}  \u{2192}  ${extensionRecords.textOr(raw.map, "command")}${args != "" ? ` ${args}` : ""} ${itemGap.GAP} ${jsonvalue.mapOf(raw.map.get("extensionToLanguage")).keys().join(" ")}`))
   }
   return lines
@@ -72,22 +72,22 @@ function reachLines(manifest: json.Value, resolution: extensionContributions.Res
 function needsLines(manifest: json.Value, id: string): Line[] uses files, shell, secrets {
   let lines: Line[] = []
   const wanted = extensionManifest.needsOf(manifest)
-  const binaries = extensionManifest.strings(wanted.get("binaries"))
+  const binaries = jsonvalue.strings(wanted.get("binaries"))
   if (binaries.length > 0) {
     lines.push(plain(`binaries  ${binaries.map(b => `${b} ${extensionContributions.onPath(b) ? "\u{2713}" : "\u{2715} not on PATH"}`).join(itemGap.GAP)}`))
   }
-  const env = extensionManifest.strings(wanted.get("env"))
+  const env = jsonvalue.strings(wanted.get("env"))
   if (env.length > 0) {
     lines.push(plain(`env       ${env.map(e => `${e} ${extensionContributions.envSet(e) ? "\u{2713} set" : "\u{2715} unset"}`).join(itemGap.GAP)}`))
   }
-  const network = extensionManifest.strings(wanted.get("network"))
+  const network = jsonvalue.strings(wanted.get("network"))
   if (network.length > 0) {
     lines.push(plain(`network   ${network.join(itemGap.GAP)}`))
   }
   const options = jsonvalue.mapOf(wanted.get("options"))
   for (const [key, raw] of options) {
     const option = raw != null && raw.kind == "map" ? raw.map : new Map()
-    lines.push(plain(`option    ${key}${extensionRecords.flag(option, "sensitive") ? " (sensitive)" : ""}${extensionRecords.flag(option, "required") ? " required" : ""} ${extensionOptions.isOptionSet(id, options, key) ? "\u{2713} set" : "  unset"}`))
+    lines.push(plain(`option    ${key}${jsonvalue.isTrue(option.get("sensitive")) ? " (sensitive)" : ""}${jsonvalue.isTrue(option.get("required")) ? " required" : ""} ${extensionOptions.isOptionSet(id, options, key) ? "\u{2713} set" : "  unset"}`))
   }
   return lines
 }
@@ -121,14 +121,13 @@ function render(lines: Line[], indent: string): string[] {
 }
 
 function approvalCardLines(manifest: json.Value, root: string, kind: string, label: string, where: string | null, commit: string | null, previous: CardPrevious | null): string[] uses files, shell, secrets {
-  const name = extensionManifest.textOf(manifest, "name")
-  const version = extensionManifest.textOf(manifest, "version")
+  const name = wirecore.text(manifest, "name")
+  const version = wirecore.text(manifest, "version")
   const id = `${name}@${label}`
-  const options = jsonvalue.mapOf(extensionManifest.needsOf(manifest).get("options"))
-  const resolution = extensionContributions.resolveContributions(manifest, root, id, options, null)
+  const resolution = extensionContributions.resolveContributions(manifest, root, id, null)
   let out: string[] = [kind == "update" && previous != null ? `approve ${name} ${previous.version} \u{2192} ${version}  (${kind})` : `approve ${name} ${version}  (${kind})`]
   out.push(`from      ${label}${where != null ? `${itemGap.GAP}${where}` : ""}${commit != null ? `${itemGap.GAP}commit ${commit.slice(0, 7)}` : ""}`)
-  const description = extensionManifest.textOf(manifest, "description")
+  const description = wirecore.text(manifest, "description")
   if (description != "") {
     out.push(`about     ${description}`)
   }
@@ -136,8 +135,7 @@ function approvalCardLines(manifest: json.Value, root: string, kind: string, lab
   let reach = reachLines(manifest, resolution)
   let needed = needsLines(manifest, id)
   if (kind == "update" && previous != null) {
-    const prevOptions = jsonvalue.mapOf(extensionManifest.needsOf(previous.manifest).get("options"))
-    const prevResolution = extensionContributions.resolveContributions(previous.manifest, previous.root, id, prevOptions, null)
+    const prevResolution = extensionContributions.resolveContributions(previous.manifest, previous.root, id, null)
     runs = diff(runsLines(previous.manifest, previous.root, prevResolution), runs)
     reach = diff(reachLines(previous.manifest, prevResolution), reach)
     needed = diff(needsLines(previous.manifest, id), needed)

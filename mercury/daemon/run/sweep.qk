@@ -40,10 +40,10 @@ function fileMoveStamp(path: string): string uses files {
 }
 
 function recordsPath(): string uses files, shell {
-  return concourseStore.concourseWorkersPath(controlSocket.daemonDir())
+  return concourseStore.concourseWorkersPath(daemonHome.daemonDir())
 }
 
-function reconcile(force: bool, afterDeath: bool): string[] uses files, shell, screen, network, clock, random, secrets {
+function reconcile(force: bool, afterDeath: bool = false, aPhoneWaits: string[] = []): string[] uses files, shell, screen, network, clock, random, secrets {
   if (!daemonHome.daemonHomeStands("the reconcile tick")) {
     return []
   }
@@ -53,7 +53,13 @@ function reconcile(force: bool, afterDeath: bool): string[] uses files, shell, s
     return []
   }
   try {
-    const receipt = settle.reconcileConcourseWorkers(live, afterDeath)
+    const receipt = settle.reconcileConcourseWorkers(live, afterDeath, aPhoneWaits)
+    for (const runnerId of receipt.settled) {
+      settle.endWhatADeathCut(runnerId)
+    }
+    for (const sessionId of receipt.left) {
+      permissionAsks.withdrawAsksOfADeadProcess(sessionId)
+    }
     idleRetirement.sweepIdleEmptyConcourseSessions()
     reconciled(rosterSig, fileMoveStamp(recordsPath()), receipt.live.length > 0)
     return receipt.left
@@ -65,16 +71,18 @@ function reconcile(force: bool, afterDeath: bool): string[] uses files, shell, s
   return []
 }
 
-function witnessedDeath(): bool uses files, shell {
-  const before = controlSocket.readDaemonState()
-  if (before == null || !daemonHome.diedUnasked(before)) {
-    return false
+type Before = { stands: bool, died: int | null, seenByItsWindow: bool }
+
+function before(): Before uses files, shell {
+  const state = daemonHome.readDaemonState()
+  if (state == null || !daemonHome.diedUnasked(state)) {
+    return { stands: state != null && pidAlive.pidAlive(state.pid), died: null, seenByItsWindow: false }
   }
-  const owner = before.ownerPid
-  return owner != null && concourseWindowHold.openWindows(null).some(window => window.pid == owner)
+  const owner = state.ownerPid
+  return { stands: false, died: state.pid, seenByItsWindow: owner != null && concourseWindowHold.openWindows(null).some(window => window.pid == owner) }
 }
 
-function runAgain(sessionId: string) uses files, shell, screen, network, clock, random, secrets {
+function runAgain(sessionId: string, because: string) uses files, shell, screen, network, clock, random, secrets {
   try {
     const back = revive.reviveConcourseWorker(sessionId, "daemon:return", { ...revive.plainRevive(false), restartReason: "live-crash", clearCrash: true })
     if (back.outcome != "applied") {
@@ -82,7 +90,7 @@ function runAgain(sessionId: string) uses files, shell, screen, network, clock, 
       return
     }
     seatRows.onSeatSpawned(back.runnerId)
-    daemonLogStamp.say(`[daemon] ${back.runnerId} runs session ${sessionId} again: the daemon before this one ended and its window is open`)
+    daemonLogStamp.say(`[daemon] ${back.runnerId} runs session ${sessionId} again: the daemon before this one ended and ${because}`)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     daemonLogStamp.say(`[daemon] session ${sessionId} does not run again after the daemon before this one ended: ${e.words}`)
   }
@@ -99,23 +107,38 @@ function forgetUnrouted() uses files, shell, screen, clock {
   }
 }
 
-function bootReconcile(afterDeath: bool) uses files, shell, screen, network, clock, random, secrets {
+function bootReconcile(before: Before) uses files, shell, screen, network, clock, random, secrets {
   daemonRunState.atBootStep("the boot reconcile")
-  if (afterDeath) {
+  if (!before.stands) {
     forgetUnrouted()
   }
-  const left = reconcile(true, afterDeath)
+  const died = before.died
+  const aPhoneWaits = died == null ? [] : concourseDispatch.aPhoneWaitsFor(died)
+  const left = reconcile(true, before.seenByItsWindow, aPhoneWaits)
   if (left.length > 0) {
-    returnTo(left)
+    returnTo(left, aPhoneWaits)
   }
   startCensus()
 }
 
 const WINDOW_TELLS_MS = 15000
+const ITS_WINDOW_IS_OPEN = "its window is open"
+const A_PHONE_WAITS = "a phone waits for it"
 const UNTOLD_WORDS = "ended with the background daemon, and its window did not answer \u{2014} enter to resume, or x x releases it"
 const SHARED_WORDS = "ended with the background daemon, and its project is open in more than one window \u{2014} enter to resume, or x x releases it"
 
 let waiting: string[] = []
+let backForThePhone: string[] = []
+
+door function cameBackForThePhone(sessionId: string) {
+  backForThePhone.push(sessionId)
+}
+
+door function takeWhatCameBack(): string[] {
+  const back = backForThePhone
+  backForThePhone = []
+  return back
+}
 
 door function waitFor(sessionIds: string[]) {
   waiting = sessionIds
@@ -146,40 +169,47 @@ door function waitOut() uses files, shell, screen, network, clock, random, secre
 function waitedOut(): int uses files, shell, screen, network, clock, random, secrets {
   clock.sleep(WINDOW_TELLS_MS)
   leftForEnter(waitEnded())
-  reconcile(true, false)
+  reconcile(true)
   return 0
 }
 
-function leftForEnter(unheard: string[]) uses files, shell, screen, clock {
+function leftForEnter(unheard: string[]) uses files, shell, screen, network, clock, random, secrets {
   if (unheard.length == 0) {
     return
   }
   const windows = concourseWindowHold.openWindows(null)
   const now = clock.now()
+  let gone: string[] = []
   try {
     concourseStore.updateConcourseWorkers(held => {
       let workers = held
+      gone = []
       for (const rec of workers.values()) {
         if (rec.endedAt != null || !unheard.includes(rec.sessionId) || workerIdentity.workerPidAlive(rec)) {
           continue
         }
         const shared = windows.filter(each => concourseWindowHold.onItsProject(each, rec.workspaceId)).length > 1
         workers.set(rec.runnerId, { ...rec, crash: { at: now, reason: shared ? SHARED_WORDS : UNTOLD_WORDS, respawning: false } })
+        gone.push(rec.runnerId)
       }
       return workers
     })
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     daemonLogStamp.say(`[daemon] ${unheard.length} session(s) whose window did not answer after the daemon before this one ended keep the plain crash row: ${e.words}`)
   }
+  for (const runnerId of gone) {
+    settle.endWhatADeathCut(runnerId)
+  }
 }
 
-function returnTo(left: string[]) uses files, shell, screen, network, clock, random, secrets {
+function returnTo(left: string[], aPhoneWaits: string[]) uses files, shell, screen, network, clock, random, secrets {
   const records = concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null)
   let later: string[] = []
   for (const sessionId of left) {
     const rec = records.find(each => each.sessionId == sessionId)
-    if (rec != null && concourseWindowHold.heldByThePhoneAlone(rec)) {
-      runAgain(sessionId)
+    if (rec != null && !concourseWindowHold.isShown(rec) && (aPhoneWaits.includes(sessionId) || concourseWindowHold.heldByThePhone(rec))) {
+      runAgain(sessionId, A_PHONE_WAITS)
+      cameBackForThePhone(sessionId)
     } else {
       later.push(sessionId)
     }
@@ -193,7 +223,7 @@ function returnTo(left: string[]) uses files, shell, screen, network, clock, ran
     windowTold(sessionId)
   }
   if (stillWaiting().length == 0) {
-    reconcile(true, false)
+    reconcile(true)
     return
   }
   waitOut()
@@ -214,10 +244,10 @@ function runThoseOf(pid: int, told: windowEnvironments.Held | null) uses files, 
       continue
     }
     if (told != null) {
-      windowEnvironments.keep(rec.sessionId, told.by, told.env)
+      windowEnvironments.keep(rec.sessionId, told)
     }
     if (waited(rec.sessionId)) {
-      runAgain(rec.sessionId)
+      runAgain(rec.sessionId, ITS_WINDOW_IS_OPEN)
     }
   }
 }
@@ -231,7 +261,7 @@ function windowTold(sessionId: string) uses files, shell, screen, network, clock
     return
   }
   if (waited(sessionId)) {
-    runAgain(sessionId)
+    runAgain(sessionId, ITS_WINDOW_IS_OPEN)
   }
   const pid = concourseRecord.stampedTerminalPid(told.by)
   if (pid == null) {
@@ -241,7 +271,7 @@ function windowTold(sessionId: string) uses files, shell, screen, network, clock
 }
 
 function reconcileTick() uses files, shell, screen, network, clock, random, secrets {
-  reconcile(false, false)
+  reconcile(false)
   warmRunner.sweepIdleWarmRunners()
 }
 
@@ -287,7 +317,7 @@ function endRefusal(reason: string, road: string): string {
 }
 
 function processSweepAnswer(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets {
-  const action = protocol.text(raw, "action")
+  const action = jsonvalue.textAt(raw, "action")
   if (action != "facts" && action != "end") {
     return protocol.refusal("EUNKNOWN", "processSweep needs action facts or end")
   }
@@ -296,7 +326,7 @@ function processSweepAnswer(raw: Map<string, json.Value>): string uses files, sh
   const runners = sweepRunners(known)
   const live = daemonMain.liveWorkers()
   const ownerPid = daemonRunState.ownerPid()
-  const persist = daemonRunState.facts().persist
+  const persist = daemonRunState.facts().persist || owner.keepsWithoutAWindow()
   if (action == "facts") {
     const answered: SweepFactsReply = { ok: true, op: "processSweep", action: "facts", facts: { pid: shell.self(), ownerPid, live: live.live, liveSessions: live.liveSessions, persist, runners } }
     return json.stringify(answered)
@@ -315,7 +345,7 @@ function processSweepAnswer(raw: Map<string, json.Value>): string uses files, sh
     if (persist || ownerPid == null) {
       return endRefusal("this daemon persists by its own posture", "daemon")
     }
-    if (ownerWatch.isProcessAlive(ownerPid)) {
+    if (pidAlive.pidAlive(ownerPid)) {
       return endRefusal(`the owner pid ${ownerPid} is alive`, "daemon")
     }
     if (live.live > 0 || live.liveSessions > 0) {

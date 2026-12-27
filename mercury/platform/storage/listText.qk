@@ -1,0 +1,55 @@
+type Marks = { significant: (text: string, from: int) => int, after: (text: string, at: int) => int }
+
+type Span = { close: int, first: int, end: int, comma: bool }
+
+function spanOf(text: string, open: int, marks: Marks): Span | null {
+  let depth = 0
+  let first = -1
+  let end = open + 1
+  let comma = false
+  let i = open
+  while (true) {
+    const at = marks.significant(text, i)
+    if (at >= text.length) {
+      return null
+    }
+    const ch = text[at]
+    depth += ch == "[" || ch == "{" ? 1 : ch == "]" || ch == "}" ? -1 : 0
+    if (depth == 0) {
+      return { close: at, first, end, comma }
+    }
+    i = marks.after(text, at)
+    if (at == open) {
+      continue
+    }
+    comma = depth == 1 && ch == ","
+    end = i
+    first = first < 0 ? at : first
+  }
+  return null
+}
+
+function indentOf(text: string, span: Span, unset: string): string {
+  if (span.first < 0) {
+    return unset
+  }
+  const before = text.slice(text.lastIndexOf("\n", span.first) + 1, span.first)
+  return before.trim() == "" ? before : unset
+}
+
+function indented(text: string, spaces: string): string {
+  return text.split("\n").map(line => `${spaces}${line}`).join("\n")
+}
+
+function withItem(text: string, span: Span, item: string, indent: string): string {
+  if (span.first < 0) {
+    return `${text.slice(0, span.close).trimEnd()}\n${indented(item, indent)}\n${text.slice(span.close)}`
+  }
+  const head = `${text.slice(0, span.end)}${span.comma ? "" : ","}`
+  const rest = text.slice(span.end, span.close)
+  const line = rest.indexOf("\n")
+  if (line < 0) {
+    return `${head} ${item}${text.slice(span.close)}`
+  }
+  return `${head}${rest.slice(0, line)}\n${indented(item, indent)}${span.comma ? "," : ""}${rest.slice(line)}${text.slice(span.close)}`
+}

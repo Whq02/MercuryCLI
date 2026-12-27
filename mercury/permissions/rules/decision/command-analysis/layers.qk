@@ -77,13 +77,6 @@ function letter(c: string): bool {
   return (c >= "A" && c <= "Z") || (c >= "a" && c <= "z")
 }
 
-function identifier(text: string): bool {
-  if (text == "" || !(letter(text[0]) || text[0] == "_")) {
-    return false
-  }
-  return text.split("").every(c => letter(c) || (c >= "0" && c <= "9") || c == "_")
-}
-
 function programOf(word: string): string {
   const slash = word.lastIndexOf("/")
   const back = word.lastIndexOf("\\")
@@ -318,7 +311,7 @@ function layersOf(argv: string[], findRoots: string[] | null): reading.Layer[] {
         wrapped.push(name)
       }
       const eq = skipped.indexOf("=")
-      if (eq > 0 && identifier(skipped.slice(0, eq))) {
+      if (eq > 0 && strings.identifier(skipped.slice(0, eq))) {
         env.push({ name: skipped.slice(0, eq), value: skipped.slice(eq + 1) })
       }
     }
@@ -372,8 +365,12 @@ function sentElsewhere(argv: string[]): bool {
 }
 
 function moveOf(argv: string[], dialect: reading.ShellDialect): Move | null {
+  return moveIn(layersOf(argv, null), dialect)
+}
+
+function moveIn(layered: reading.Layer[], dialect: reading.ShellDialect): Move | null {
   let chosen: reading.Layer[] = []
-  for (const found of layersOf(argv, null)) {
+  for (const found of layered) {
     if (chosen.length == 0 && MOVES.includes(found.program)) {
       chosen.push(found)
     }

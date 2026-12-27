@@ -4,17 +4,13 @@ type Road = { lane: string, keyOf: string, keyPage: string, receiptTail: string,
 
 type Checked = { note: string, refused: int }
 
-function safe(message: string, key: string): string {
-  return message.split(key).join("[redacted]")
-}
-
 function unverified(got: fetchDeadline.Answered, body: json.Value, key: string, expected: string): string {
   if (got.status == 0) {
-    return safe(got.error, key)
+    return strings.redacted(got.error, key)
   }
   const error = wirecore.at(body, "error")
   for (const message of [wirecore.text(error, "message"), wirecore.text(body, "error"), wirecore.text(body, "message"), wirecore.text(body, "detail")]) {
-    const words = strings.collapseWhitespace(strings.stripTerminalControls(safe(message, key)))
+    const words = strings.collapseWhitespace(strings.stripTerminalControls(strings.redacted(message, key)))
     if (words != "") {
       return `HTTP ${got.status}: ${truncate.truncate(words, 240, true)}`
     }
@@ -22,13 +18,13 @@ function unverified(got: fetchDeadline.Answered, body: json.Value, key: string, 
   return got.status >= 200 && got.status < 300 ? `HTTP ${got.status} without ${expected}` : `HTTP ${got.status}`
 }
 
-function check(road: Road, key: string): Checked uses files, shell, network, secrets {
+function check(road: Road, key: string): Checked uses clock, files, shell, network, secrets {
   const listed = compatRoadCatalogue.fetchLiveWith(road.lane, key)
   if ((listed.status == 401 || listed.status == 403) && listed.models.length == 0) {
     return { note: "", refused: listed.status }
   }
   if (listed.models.length == 0 && listed.error != "") {
-    return { note: `UNVERIFIED \u{2014} the model list could not confirm the key (${safe(listed.error, key)})`, refused: 0 }
+    return { note: `UNVERIFIED \u{2014} the model list could not confirm the key (${strings.redacted(listed.error, key)})`, refused: 0 }
   }
   const count = listed.models.length
   const setAside = road.setAside ?? ""

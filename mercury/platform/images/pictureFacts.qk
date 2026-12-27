@@ -1,0 +1,113 @@
+const KEPT_MOST = 16384
+const EDGE_CHARS = 48
+const HEADER_CHARS = [64, 2048, 96 * 1024]
+
+type Kept = { data: string, sized: bool, size: imageResizer.Size | null, digest: string, checked: bool, sound: bool }
+
+let known: Map<string, Kept> = new Map()
+
+door function kept(mark: string): Kept | null {
+  return known.get(mark)
+}
+
+door function keep(mark: string, facts: Kept) {
+  if (known.size >= KEPT_MOST) {
+    known = new Map()
+  }
+  known.set(mark, facts)
+}
+
+door function forgotten() {
+  known = new Map()
+}
+
+function markOf(data: string): string {
+  const n = data.length
+  if (n <= 3 * EDGE_CHARS) {
+    return data
+  }
+  const mid = n / 2
+  return `${n}:${data.slice(0, EDGE_CHARS)}${data.slice(mid, mid + EDGE_CHARS)}${data.slice(n - EDGE_CHARS)}`
+}
+
+function factsOf(mark: string, data: string): Kept {
+  const held = kept(mark)
+  return held != null && held.data == data ? held : { data, sized: false, size: null, digest: "", checked: false, sound: false }
+}
+
+function headerSize(data: string, chars: int): imageResizer.Size | null {
+  const head = wirebase64.decode(data.slice(0, chars))
+  return head == null ? null : imageResizer.readDimensions(fromCharCode(...head))
+}
+
+function measured(data: string): imageResizer.Size | null {
+  for (const chars of HEADER_CHARS) {
+    const size = headerSize(data, chars)
+    if (size != null || data.length <= chars) {
+      return size
+    }
+  }
+  return null
+}
+
+function size(data: string): imageResizer.Size | null {
+  const mark = markOf(data)
+  let facts = factsOf(mark, data)
+  if (!facts.sized) {
+    facts.size = measured(data)
+    facts.sized = true
+    keep(mark, facts)
+  }
+  return facts.size
+}
+
+function digest(data: string): string {
+  const mark = markOf(data)
+  let facts = factsOf(mark, data)
+  if (facts.digest == "") {
+    facts.digest = hash.sha256Hex(data)
+    keep(mark, facts)
+  }
+  return facts.digest
+}
+
+function sound(data: string): bool {
+  const mark = markOf(data)
+  let facts = factsOf(mark, data)
+  if (!facts.checked) {
+    facts.sound = wirebase64.valid(data)
+    facts.checked = true
+    keep(mark, facts)
+  }
+  return facts.sound
+}
+
+function plain(data: string): string {
+  const start = data.startsWith("data:") ? data.indexOf(",") + 1 : 0
+  return data.slice(start).replaceAll("\n", "").replaceAll("\r", "").replaceAll(" ", "").replaceAll("\t", "")
+}
+
+function soundIn(seat: string, turns: dialog.Turn[]): bool {
+  for (let i = turns.sameUntil(stepMemory.seenBefore(seat, "sound", turns)); i < turns.length; i += 1) {
+    for (const part of turns[i].parts) {
+      if (part.kind == "image") {
+        if (!sound(part.data)) {
+          return false
+        }
+      } else if (part.kind == "result") {
+        for (const image of part.images ?? []) {
+          if (!sound(image.data)) {
+            return false
+          }
+        }
+        for (const block of part.blocks ?? []) {
+          if (block.kind == "image" && !sound(block.data)) {
+            return false
+          }
+        }
+      }
+    }
+  }
+  stepMemory.keepSeen(seat, "sound", turns)
+  return true
+}

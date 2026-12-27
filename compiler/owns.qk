@@ -263,7 +263,9 @@ function freshToken(t: schema.Tree, id: int, path: int[]): bool {
     return false
   }
   if (t.nodes[id].tag == tag.TERNARY) {
-    return freshToken(t, t.nodes[id].kids[1], path) && freshToken(t, t.nodes[id].kids[2], path)
+    const one = t.nodes[id].kids[1]
+    const other = t.nodes[id].kids[2]
+    return freshToken(t, one, path) && (bare(t, other) || freshToken(t, other, path)) || bare(t, one) && freshToken(t, other, path)
   }
   if (t.nodes[id].tag != tag.CALL) {
     return false
@@ -286,12 +288,16 @@ function freshToken(t: schema.Tree, id: int, path: int[]): bool {
   return tokenReturns(t, t.nodes[fn].kids[3], next) == VALUE
 }
 
+function bare(t: schema.Tree, id: int): bool {
+  return id >= 0 && (t.nodes[id].tag == tag.INTEGER || t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "-" && bare(t, t.nodes[id].kids[0]))
+}
+
 function tokenReturns(t: schema.Tree, id: int, path: int[]): int {
   if (id < 0 || t.nodes[id].tag == tag.ARROW || t.nodes[id].tag == tag.FN) {
     return NONE
   }
   if (t.nodes[id].tag == tag.RETURN_STMT) {
-    return freshToken(t, t.nodes[id].kids[0], path) ? VALUE : MIXED
+    return bare(t, t.nodes[id].kids[0]) ? NONE : freshToken(t, t.nodes[id].kids[0], path) ? VALUE : MIXED
   }
   let result = NONE
   for (const child of t.nodes[id].kids) {
@@ -344,6 +350,7 @@ const PLACED = "rt_share.own"
 const CELL = "rt_heap.alloc"
 const UNSET = "rt_fail.unset"
 const SOME = "rt_fail.some"
+const SHAPE = "rt_fail.shape"
 const NONE = 0
 const VALUE = 1
 const PLACE = 2
@@ -1135,7 +1142,7 @@ function call(mut r: Run, i: int, name: string, n: int) {
     } else {
       r.stack.push(kind(last) == VALUE ? value(0, deps(last), FAR, content(r, via(last), 0)) : last)
     }
-  } else if (name == MARK || name == SAME || name == UNSET || name == SOME) {
+  } else if (name == MARK || name == SAME || name == UNSET || name == SOME || name == SHAPE) {
     const same = args.length > 0 ? args[0] : NONE
     if (kind(same) == GONE) {
       tell(r, same, "read")

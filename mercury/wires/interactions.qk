@@ -2,31 +2,19 @@ type Step = { kind: string, at: int, id: string, name: string, seal: string, sea
 
 type Stream = { steps: Step[], status: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, asked: int, promptTokens: int }
 
-function body(r: dialog.Request): string {
-  const responseMedia = r.responseMedia ?? []
-  const native = (r.deferral ?? "") == "gemini-native"
-  let deferredNames: string[] = []
-  for (const tool of r.tools) {
-    if (native && tool.deferred == true) {
-      deferredNames.push(tool.name)
-    }
-  }
-  let out: string[] = ["{\"model\":"]
-  json.quote(r.model, out)
-  out.push(",\"input\":[")
+function runText(r: dialog.Request, from: int, until: int, responseMedia: string[], note: string | null): string {
   let names: Map<string, string> = new Map()
+  let out: string[] = []
   let gap = ""
   let open = ""
   let linked: Linked = { at: 0, restFirst: false, items: [] }
-  const note = native ? foldReloadNote(r.foldReloadNames ?? [], deferredNames) : null
-  if (note != null) {
+  if (note != null && from == 0) {
     userItem(out, open, gap, linked)
     out.push("{\"type\":\"text\",\"text\":")
     json.quote(note, out)
     out.push("}")
   }
-  const chat = r.chatSystem
-  for (const turn of r.history) {
+  for (const turn of r.history.slice(from, until)) {
     const own = turn.role == "assistant" ? "model_output" : "user_input"
     let shadow = ""
     for (const part of turn.parts) {
@@ -112,7 +100,8 @@ function body(r: dialog.Request): string {
       }
     }
   }
-  if (chat != null && chat.turn != "") {
+  const chat = r.chatSystem
+  if (chat != null && chat.turn != "" && until == r.history.length) {
     userItem(out, open, gap, linked)
     out.push("{\"type\":\"text\",\"text\":")
     json.quote(chat.turn, out)
@@ -122,6 +111,35 @@ function body(r: dialog.Request): string {
   if (open != "") {
     out.push("]}")
   }
+  return out.join("")
+}
+
+function body(r: dialog.Request): string {
+  const responseMedia = r.responseMedia ?? []
+  const native = (r.deferral ?? "") == "gemini-native"
+  let deferredNames: string[] = []
+  for (const tool of r.tools) {
+    if (native && tool.deferred == true) {
+      deferredNames.push(tool.name)
+    }
+  }
+  let out: string[] = ["{\"model\":"]
+  json.quote(r.model, out)
+  out.push(",\"input\":[")
+  const chat = r.chatSystem
+  const note = native ? foldReloadNote(r.foldReloadNames ?? [], deferredNames) : null
+  let gap = ""
+  const by = `interactions ${r.model} ${responseMedia.join(" ")} ${note ?? ""}`
+  let runs = writtenRuns.open(r, by)
+  while (writtenRuns.left(r, runs)) {
+    const until = writtenRuns.until(r, runs)
+    writtenRuns.add(runs, until, runText(r, runs.at, until, responseMedia, note))
+  }
+  for (const text of writtenRuns.close(r, runs)) {
+    out.push(gap)
+    out.push(text)
+    gap = ","
+  }
   out.push("],\"stream\":true,\"store\":false")
   const system = chat == null ? dialog.instructions(r) : chat.system
   if (system != "") {
@@ -130,7 +148,7 @@ function body(r: dialog.Request): string {
   }
   if (r.tools.length > 0) {
     let tools: string[] = []
-    const sorted = geminiImplicitCache.geminiImplicitCacheModel(r.model)
+    const sorted = familyPins.geminiOnInteractions(r.model)
     if (native) {
       tools.push("{\"type\":\"tool_search\"}")
       for (const name of [...deferredNames].sorted()) {
@@ -162,6 +180,9 @@ function body(r: dialog.Request): string {
   const forced = r.toolChoiceWire ?? ""
   if (forced != "" && r.tools.length > 0) {
     config.push(`"tool_choice":${forced}`)
+  }
+  if (r.skipCacheWrite == true || r.enablePromptCaching == false) {
+    out.push(",\"cache_control\":{\"mode\":\"off\"}")
   }
   out.push(`,"generation_config":{${config.join(",")}}}`)
   return out.join("")
@@ -290,7 +311,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   }
   const data = wirecore.parse(e.data)
   if (data == null || data.kind != "map") {
-    failed(state, out, "protocol", "The provider sent an event that could not be read.")
+    faulted(state, out, wirecore.unreadable("The provider sent an event that could not be read."))
     return out
   }
   const index = wirecore.number(data, "index")
@@ -313,7 +334,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     case "interaction.completed":
       complete(state, out, wirecore.at(data, "interaction"))
     case "error":
-      failed(state, out, sort(wirecore.text(wirecore.at(data, "error"), "code")), "The provider reported an error in the middle of the reply.")
+      reported(state, out, wirecore.at(data, "error"), "The provider reported an error in the middle of the reply.")
   }
   return out
 }
@@ -463,7 +484,8 @@ function complete(mut state: Stream, mut out: dialog.Event[], interaction: json.
       out.push(wirecore.event("stop", -1, "", "", status))
     case "failed":
     case "cancelled":
-      failed(state, out, "overloaded", "The provider failed or cancelled the reply.")
+      const errors = wirecore.list(interaction, "errors")
+      reported(state, out, errors.length > 0 ? errors[0] : null, "The provider failed or cancelled the reply.")
     default:
       failed(state, out, "protocol", "The provider ended the reply in an unknown state.")
   }
@@ -473,12 +495,22 @@ function tally(mut state: Stream, mut out: dialog.Event[], usage: json.Value) {
   if (usage == null || usage.kind != "map") {
     return
   }
-  state.usage = geminiInteractionsUsage.geminiInteractionsUsage(usage, state.steps.map(step => step.kind), state.asked, state.promptTokens)
+  state.usage = { ...geminiInteractionsUsage.geminiInteractionsUsage(usage, state.steps.map(step => step.kind), state.asked, state.promptTokens), statedCost: wirecore.statedCost(usage) ?? state.usage.statedCost }
   out.push({ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null })
 }
 
 function failed(mut state: Stream, mut out: dialog.Event[], kind: string, message: string) {
-  state.fault = wirecore.fault(kind, message)
+  faulted(state, out, wirecore.fault(kind, message))
+}
+
+function reported(mut state: Stream, mut out: dialog.Event[], error: json.Value, message: string) {
+  const kind = sort(wirecore.text(error, "code"))
+  const told = completions.reportedFault(wirecore.fault(kind, message), error)
+  faulted(state, out, { ...told, inStream: true, retryable: kind == "overloaded" || kind == "rate_limit" })
+}
+
+function faulted(mut state: Stream, mut out: dialog.Event[], fault: dialog.Fault) {
+  state.fault = fault
   out.push({ kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: state.fault })
 }
 

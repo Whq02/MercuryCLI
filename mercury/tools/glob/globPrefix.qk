@@ -1,5 +1,19 @@
 type Prefixed = { searchDir: string, pattern: string }
 
+function placed(root: string, given: string): Prefixed uses files {
+  let searchDir = root
+  let pattern = given
+  if (paths.isAbsolute(filesPath.style(), pattern)) {
+    const extracted = globPattern.extractGlobBaseDirectory(pattern)
+    if (extracted[0] != "") {
+      searchDir = extracted[0]
+      pattern = extracted[1] == "" ? "**/*" : extracted[1]
+    }
+  }
+  const normalized = filesPath.posixSeparators(pattern)
+  return resolveRelativePatternPrefix(searchDir, normalized.startsWith("./") ? normalized.slice(2) : normalized)
+}
+
 function resolveRelativePatternPrefix(searchDir: string, pattern: string): Prefixed uses files {
   let meta = -1
   for (let i = 0; i < pattern.length && meta < 0; i += 1) {
@@ -13,12 +27,8 @@ function resolveRelativePatternPrefix(searchDir: string, pattern: string): Prefi
   if (lastSep <= 0) {
     return { searchDir, pattern }
   }
-  const prefixDir = globPattern.join(searchDir, staticPrefix.slice(0, lastSep))
-  const real = files.realpath(prefixDir) catch {
+  const real = files.realpath(globPattern.join(searchDir, staticPrefix.slice(0, lastSep))) catch {
     return { searchDir, pattern }
   }
-  if (real != paths.normalize(filesPath.style(), prefixDir)) {
-    return { searchDir: real, pattern: pattern.slice(lastSep + 1) }
-  }
-  return { searchDir, pattern }
+  return quietly.kind(real) == "folder" ? { searchDir: real, pattern: pattern.slice(lastSep + 1) } : { searchDir, pattern }
 }

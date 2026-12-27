@@ -19,7 +19,7 @@ function nousUsageView(): providerUsage.ActiveSourceUsage uses files, shell, sec
     const plan = sub?.plan
     if (sub != null && plan != null) {
       const level = sub.tier
-      figures.push({ key: "plan", label: "subscription plan", value: `${plan}${level != null ? ` (tier ${nousLogin.wholeOr(level)})` : ""}`, source: "endpoint", observedAtMs: at, freshForMs })
+      figures.push({ key: "plan", label: "subscription plan", value: `${plan}${level != null ? ` (tier ${`${level}`})` : ""}`, source: "endpoint", observedAtMs: at, freshForMs })
       if (signedIn) {
         tier = `${plan} plan`
       }
@@ -28,7 +28,7 @@ function nousUsageView(): providerUsage.ActiveSourceUsage uses files, shell, sec
     if (sub != null && remaining != null) {
       const monthly = sub.monthlyCredits
       const ends = sub.currentPeriodEnd
-      figures.push({ key: "subscription-credits", label: "subscription credits remaining", value: `USD ${spendSpelling.fixed(remaining, 2)}${monthly != null ? ` of ${spendSpelling.fixed(monthly, 2)} monthly` : ""}`, source: "endpoint", observedAtMs: at, freshForMs, resetsAtMs: ends == null ? null : periodEnd(ends) })
+      figures.push({ key: "subscription-credits", label: "subscription credits remaining", value: `USD ${spendSpelling.fixed(remaining, 2)}${monthly != null ? ` of ${spendSpelling.fixed(monthly, 2)} monthly` : ""}`, source: "endpoint", observedAtMs: at, freshForMs, resetsAtMs: ends == null ? null : instants.read(ends) })
     }
     const rollover = sub?.rolloverCredits
     if (rollover != null && rollover > 0.0) {
@@ -63,11 +63,4 @@ function nousUsageView(): providerUsage.ActiveSourceUsage uses files, shell, sec
     readerNote: note,
     readerNoteCompact: note
   }
-}
-
-function periodEnd(text: string): int | null {
-  const at = dates.parse(text) catch {
-    return null
-  }
-  return at
 }

@@ -12,7 +12,7 @@ function projectServices(): healthReport.CheckResult uses files, shell, clock, r
   if (!serviceContracts.servicesEnabled()) {
     return { status: "off", evidence: healthReport.flagAsSet("MERCURY_SERVICES") }
   }
-  const records = serviceManager.reconcileAll(processState.getOriginalCwd())
+  const records = serviceManager.reconcileAll(filesCwd.getOriginalCwd())
   const live = records.filter(r => r.state == "starting" || r.state == "ready" || r.state == "running")
   return { status: "ok", evidence: `${records.length} record(s), ${live.length} live after reconciliation${live.length > 0 ? `: ${live.map(r => r.spec.name).join(", ")}` : ""}` }
 }
@@ -58,11 +58,11 @@ function idePlane(): healthReport.CheckResult uses files, shell, clock, random, 
       pyLine = `python ${version} (${envKind})${itemGap.GAP}pyright ${pyright.available ? `${pyright.source}${pyright.version != "" ? ` ${pyright.version}` : ""}` : "ABSENT"}${itemGap.GAP}ruff ${ruff.available ? (ruff.version != "" ? ruff.version : "ok") : "ABSENT"}${itemGap.GAP}debugpy ${debugpy.adapterSource}`
     },
     { state: "unavailable", detail } => {
-      pyLine = `python UNAVAILABLE (${detail.slice(0, 80)})`
+      pyLine = `python UNAVAILABLE (${utf8.slice(detail, 0, 80)})`
     }
   }
   const compileDb = db.compileDb
-  const cppLine = (clangd.available ? `clangd ${clangd.clangdPath}${itemGap.GAP}compile DB ${compileDb ?? "ABSENT"}` : `clangd ABSENT (${clangd.reason.slice(0, 60)})`) + (debugAuth != null ? `${itemGap.GAP}native debug: ${debugAuth}` : "")
+  const cppLine = (clangd.available ? `clangd ${clangd.clangdPath}${itemGap.GAP}compile DB ${compileDb ?? "ABSENT"}` : `clangd ABSENT (${utf8.slice(clangd.reason, 0, 60)})`) + (debugAuth != null ? `${itemGap.GAP}native debug: ${debugAuth}` : "")
   const planeLine = `latest transaction ${tx != null ? `${tx.id} [${tx.verdict}]` : "\u{2014}"}${itemGap.GAP}latest test run ${test != null ? `${test.id} (${test.counts.failed == 0 ? "green" : `${test.counts.failed} failing`})` : "\u{2014}"}`
   const healthy = py.state == "ok" || clangd.available
   const result: healthReport.CheckResult = {

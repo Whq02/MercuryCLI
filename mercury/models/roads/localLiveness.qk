@@ -5,7 +5,6 @@ const LOCAL_PROMISE_FLOOR_MS = 60000
 const LOCAL_LIVENESS_PROBE_TIMEOUT_MS = 5000
 const LOCAL_LIVENESS_RETRY_GAP_MS = 10000
 const LOCAL_LIVENESS_RECHECK_MS = 60000
-const LOCAL_LOADING_POLL_MS = 5000
 const LOCAL_PACE_SMALL_TOKENS_PER_S = 300
 const LOCAL_PACE_MEDIUM_TOKENS_PER_S = 100
 const LOCAL_PACE_LARGE_TOKENS_PER_S = 40
@@ -22,9 +21,7 @@ const PARAMETER_SIZE = regex.compile("(\\d+(?:\\.\\d+)?)\\s*([bmt])\\b", "i")
 
 type LocalPaceRecord = { paceTokensPerSec: float, samples: int, lastPromptTokens?: int, updatedAtMs: int }
 
-type LocalStreamLaw = { wireModel: string, serverWords: string, cold: bool, promiseMs: int, paceTokensPerSec: float, uncachedTokens: int, loadedAtSend?: bool, capMs: int, server: compatWire.LocalServerKind, baseUrl: string }
-
-type ProbeAnswer = { status: int, body: json.Value }
+type LocalStreamLaw = { wireModel: string, serverWords: string, cold: bool, promiseMs: int, capMs: int, server: compatWire.LocalServerKind, baseUrl: string }
 
 let paces: Map<string, LocalPaceRecord> | null = null
 let laws: Map<string, LocalStreamLaw> = new Map()
@@ -63,7 +60,7 @@ function localFirstBytePromiseMs(uncachedTokens: int, paceTokensPerSec: float): 
 }
 
 function localPromiseExtensionMs(promiseMs: int): int {
-  return max(LOCAL_PROMISE_FLOOR_MS, Math.round(promiseMs / 2))
+  return max(LOCAL_PROMISE_FLOOR_MS, Math.round(promiseMs / 2.0))
 }
 
 function tenths(value: float): float {
@@ -72,21 +69,11 @@ function tenths(value: float): float {
 }
 
 function localPaceStorePath(): string uses files, shell {
-  return `${envUtils.getMercuryHome() ?? ""}/${LOCAL_PACE_STORE_FILE}`
-}
-
-function numberOf(value: json.Value): float | null {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "int") {
-    return value * 1.0
-  }
-  return value.kind == "decimal" ? parseFloat(value.literal) : null
+  return `${settings.home() ?? ""}/${LOCAL_PACE_STORE_FILE}`
 }
 
 function paceOf(raw: json.Value): LocalPaceRecord | null {
-  const value = numberOf(wirecore.at(raw, "paceTokensPerSec"))
+  const value = jsonvalue.floatOf(wirecore.at(raw, "paceTokensPerSec"))
   if (value == null || value <= 0) {
     return null
   }
@@ -139,7 +126,7 @@ door function writeStore(models: Map<string, LocalPaceRecord>) uses files, shell
   const path = localPaceStorePath()
   try {
     files.mkdir(path.slice(0, path.lastIndexOf("/")))
-    files.write(path, storeText(models))
+    files.bufferedWrite(path, storeText(models))
   } catch {
     return
   }
@@ -154,8 +141,8 @@ function recordLocalIngestPace(wireModel: string, promptTokens: int, cachedToken
   if (uncached < LOCAL_PACE_MIN_TOKENS || ingestMs < LOCAL_PACE_MIN_INGEST_MS) {
     return null
   }
-  const seconds: float = ingestMs
-  const measured: float = uncached / (seconds / 1000)
+  const seconds = (0.0 + ingestMs) / 1000
+  const measured: float = uncached / seconds
   let models = readStore()
   const previous = models.get(wireModel)
   const weight = previous == null ? 0 : min(previous.samples, LOCAL_PACE_BLEND_SAMPLES)
@@ -213,63 +200,6 @@ function localLivenessProbeUrl(kind: compatWire.LocalServerKind, baseUrl: string
   }
 }
 
-function localLoadedProbeUrl(kind: compatWire.LocalServerKind, baseUrl: string): string | null {
-  const root = localServerRoot(baseUrl)
-  return match (kind) {
-    "ollama" => `${root}/api/ps`,
-    "lmstudio" => `${root}/api/v1/models`,
-    "llamacpp" => `${root}/health`,
-    "mercury" => `${root}/v1/models`,
-    _ => null
-  }
-}
-
-function nameOfRow(row: json.Value): string {
-  const model = wirecore.text(row, "model")
-  return model != "" ? model : wirecore.text(row, "name")
-}
-
-function localLoadedFromAnswer(kind: compatWire.LocalServerKind, wireModel: string, status: int, body: json.Value): bool | null {
-  const wanted = wireModel.toLowerCase()
-  if (kind == "ollama") {
-    const models = wirecore.at(body, "models")
-    if (models == null || models.kind != "list") {
-      return null
-    }
-    return models.list.some(row => nameOfRow(row).toLowerCase() == wanted)
-  }
-  if (kind == "lmstudio") {
-    const models = wirecore.at(body, "models")
-    if (models == null || models.kind != "list") {
-      return null
-    }
-    const row = models.list.find(each => wirecore.text(each, "key").toLowerCase() == wanted && wirecore.at(each, "key")?.kind == "string")
-    if (row == null) {
-      return null
-    }
-    return wirecore.list(row, "loaded_instances").length > 0
-  }
-  if (kind == "llamacpp") {
-    return status == 200 ? true : status == 503 ? false : null
-  }
-  return null
-}
-
-function localSizeGbFromTags(body: json.Value, wireModel: string): float | null {
-  const wanted = wireModel.toLowerCase()
-  for (const row of wirecore.list(body, "models")) {
-    if (nameOfRow(row).toLowerCase() != wanted) {
-      continue
-    }
-    const bytes = numberOf(wirecore.at(row, "size"))
-    if (bytes == null || !(bytes > 0)) {
-      continue
-    }
-    return tenths(bytes / 1000000000)
-  }
-  return null
-}
-
 function probeHeaders(url: string): Map<string, string> uses files, shell, clock, random, screen, secrets {
   let headers: Map<string, string> = { accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
   const key = localApiKey.keyFor(url)
@@ -277,32 +207,6 @@ function probeHeaders(url: string): Map<string, string> uses files, shell, clock
     headers.set("authorization", `Bearer ${key}`)
   }
   return headers
-}
-
-function probeAnswer(url: string, timeoutMs: int): ProbeAnswer | null uses files, shell, network, clock, random, screen, secrets {
-  const answer = fetchDeadline.fetchWithProviderDeadline("local", timeoutMs, "GET", url, probeHeaders(url), "")
-  return answer.status == 0 ? null : { status: answer.status, body: wirecore.parse(answer.body) }
-}
-
-function lawProbe(law: LocalStreamLaw): bool uses files, shell, network, clock, random, screen, secrets {
-  return probeAnswer(localLivenessProbeUrl(law.server, law.baseUrl), LOCAL_LIVENESS_PROBE_TIMEOUT_MS) != null
-}
-
-function lawLoaded(law: LocalStreamLaw): bool | null uses files, shell, network, clock, random, screen, secrets {
-  const url = localLoadedProbeUrl(law.server, law.baseUrl)
-  if (url == null) {
-    return null
-  }
-  const answer = probeAnswer(url, LOCAL_LIVENESS_PROBE_TIMEOUT_MS)
-  return answer == null ? null : localLoadedFromAnswer(law.server, law.wireModel, answer.status, answer.body)
-}
-
-function lawSizeGb(law: LocalStreamLaw): float | null uses files, shell, network, clock, random, screen, secrets {
-  if (law.server != "ollama") {
-    return null
-  }
-  const answer = probeAnswer(`${localServerRoot(law.baseUrl)}/api/tags`, LOCAL_LIVENESS_PROBE_TIMEOUT_MS)
-  return answer == null ? null : localSizeGbFromTags(answer.body, law.wireModel)
 }
 
 function localStreamLawFor(wireModel: string, cold: bool, promptTokens: int, given: localDiscovery.LocalModelRecord | null): LocalStreamLaw | null uses files, shell {
@@ -313,10 +217,7 @@ function localStreamLawFor(wireModel: string, cold: bool, promptTokens: int, giv
   const remembered = rememberedLocalPace(wireModel)
   const pace = remembered?.paceTokensPerSec ?? localPaceDefaultFor(record.parameterSize ?? null)
   const uncached = localUncachedEstimate(cold, promptTokens, remembered)
-  let law: LocalStreamLaw = { wireModel, serverWords: localServerWords(record.server, record.baseUrl), cold, promiseMs: localFirstBytePromiseMs(uncached, pace), paceTokensPerSec: pace, uncachedTokens: uncached, capMs: LOCAL_REQUEST_CAP_MS, server: record.server, baseUrl: record.baseUrl }
-  if (record.loaded != null) {
-    law.loadedAtSend = record.loaded
-  }
+  let law: LocalStreamLaw = { wireModel, serverWords: localServerWords(record.server, record.baseUrl), cold, promiseMs: localFirstBytePromiseMs(uncached, pace), capMs: LOCAL_REQUEST_CAP_MS, server: record.server, baseUrl: record.baseUrl }
   return law
 }
 
@@ -346,12 +247,12 @@ function isLocalLivenessCut(fault: dialog.Fault): bool {
 }
 
 function localDeadServerLine(serverWords: string, unansweredMs: int, phase: string): string {
-  const s = max(1, Math.round(unansweredMs / 1000))
+  const s = max(1, Math.round(unansweredMs / 1000.0))
   return `no answer from ${serverWords} for ${s} s while ${phase} \u{2014} the local server is not responding (its window, its load, or a crash); /model re-probes`
 }
 
 function localCapLine(model: string, elapsedMs: int, phase: string): string {
-  const cap = `${max(1, Math.round(elapsedMs / 3600000))}h`
+  const cap = `${max(1, Math.round(elapsedMs / 3600000.0))}h`
   return phase == "ingesting" ? `no first byte from ${model} after ${cap} \u{2014} the ${cap} cap on a local request is reached; the server still answered its liveness probe` : `${model} was still writing after ${cap} \u{2014} the ${cap} cap on a local request is reached and the reply so far stands`
 }
 

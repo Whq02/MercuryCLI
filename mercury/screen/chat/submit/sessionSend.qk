@@ -1,4 +1,5 @@
 const RECEIPT_TIMEOUT_MS = 8000
+const HELD_FOR_FOLD = "held-for-compaction"
 
 type Held = { input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent> }
 
@@ -19,7 +20,7 @@ function sendToSession(input: operatorInput.Input, pastes: Map<int, configSchema
     chat.toast({ key: "session-command-queued", text: `/${name} queued \u{2014} runs ${name == "compact" ? "at the next step or when the turn ends" : "when the current turn ends"} (esc interrupts the turn)`, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, now)
   }
   if (useChatFocusedSeat.getFocusedSeatLive().phase == "compacting") {
-    chat.toast({ key: "held-for-compaction", text: TranscriptNameplate.HELD_FOR_FOLD_LINE, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, now)
+    chat.toast({ key: HELD_FOR_FOLD, text: TranscriptNameplate.HELD_FOR_FOLD_LINE, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, now)
   }
   if (landingId == null) {
     daemonStanddown.endDaemonHaltStanddown()
@@ -40,6 +41,14 @@ function sendNote(note: string) uses clock {
 
 door function hold(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>) {
   landingHeld.push({ input, pastes })
+}
+
+door function holdsLines(): bool {
+  return landingHeld.length > 0
+}
+
+door function landingLines(): Held[] {
+  return landingHeld
 }
 
 door function takeLanded(): Held[] {

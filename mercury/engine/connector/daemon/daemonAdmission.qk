@@ -23,25 +23,17 @@ function parked(mut s: State, factsAtMs: int | null, now: int) {
   s.awaitingRunnerFacts = true
 }
 
+function returnFailed(mut s: State) {
+  s.awaitingRunnerFacts = false
+  s.startShownSinceMs = null
+}
+
 function runnerLive(mut s: State) {
   s.refusedAdmission = null
   if (s.awaitingRunnerFacts) {
     s.awaitingRunnerFacts = false
     s.startShownSinceMs = s.openedAtMs
   }
-}
-
-function admissionBegan(mut s: State) {
-  s.admitting = true
-  s.refusedAdmission = null
-}
-
-function admissionEnded(mut s: State, refusal: string | null) {
-  s.admitting = false
-  if (refusal == null) {
-    return
-  }
-  s.refusedAdmission = refusal
 }
 
 function factsArrive(mut s: State, atMs: int): bool {

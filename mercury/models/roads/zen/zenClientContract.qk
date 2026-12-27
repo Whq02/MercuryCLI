@@ -20,19 +20,6 @@ function contractPath(): string uses files, shell {
   return paths.join(filesPath.style(), settings.home() ?? ".", OPENCODE_CLIENT_CONTRACT_FILE)
 }
 
-function isVersion(value: string): bool {
-  const parts = value.split(".")
-  if (parts.length != 3) {
-    return false
-  }
-  for (const part of parts) {
-    if (part == "" || part.length > 9 || (part.length > 1 && part.startsWith("0")) || !part.split("").every(c => c >= "0" && c <= "9")) {
-      return false
-    }
-  }
-  return true
-}
-
 function readRecord(): Record uses files, shell {
   try {
     const path = contractPath()
@@ -41,7 +28,7 @@ function readRecord(): Record uses files, shell {
     }
     const read: Record = json.parse(files.read(path))
     const learned = read.learned
-    return { learned: learned != null && isVersion(learned.version) ? learned : null, lastPeekAtMs: read.lastPeekAtMs, lastFailure: read.lastFailure }
+    return { ...read, learned: learned != null && semver.plainTriple(learned.version) ? learned : null }
   } catch {
     return {}
   }
@@ -50,7 +37,7 @@ function readRecord(): Record uses files, shell {
 function writeRecord(next: Record) uses files, shell {
   try {
     const record: Record = { ...next, version: 1 }
-    signInLedger.publishSignInRecord(contractPath(), `${json.stringify(record)}\n`)
+    files.bufferedWrite(contractPath(), `${json.stringify(record)}\n`)
   } catch (e: Denied | NotFound) {
   }
 }
@@ -81,7 +68,7 @@ function readRelease(): Release uses shell, network {
   }
   const tag = wirecore.text(wirecore.parse(answer.body), "tag_name")
   const version = tag.startsWith("v") ? tag.slice(1) : tag
-  return isVersion(version) ? { ok: true, version, words: "" } : { ok: false, version: "", words: "the latest release named no three-part version" }
+  return semver.plainTriple(version) ? { ok: true, version, words: "" } : { ok: false, version: "", words: "the latest release named no three-part version" }
 }
 
 function peekZenClient() uses files, shell, network, clock {
@@ -97,7 +84,7 @@ function peekZenClient() uses files, shell, network, clock {
   const answer = readRelease()
   const fresh = readRecord()
   if (!answer.ok) {
-    writeRecord({ ...fresh, lastFailure: { atMs: clock.now(), words: answer.words.slice(0, 256) } })
+    writeRecord({ ...fresh, lastFailure: { atMs: clock.now(), words: utf8.slice(answer.words, 0, 256) } })
     return
   }
   const learned = fresh.learned

@@ -1,0 +1,307 @@
+const STEPS = "steps"
+const BLOCK = 4096
+const MOST_CAME = 65536
+const MOST_STEPS = 16777216
+const MOST_FILE = 2097152
+const MERGE_MS = 1000
+const WHOLE = -1
+const NOBODY_KNOWS = "?"
+
+type Change = { prompt: string, key: string, path: string, from: string, to: string, was: string | null, now: string | null }
+
+type Step = { from: string, to: string, at: int, cut: int, came: string, whose: string }
+
+type Run = { from: string | null, to: string | null }
+
+type Runs = { list: Run[], mixed: bool }
+
+type Ends = { from: string[], to: string | null }
+
+type Taken = { text: string | null, mixed: bool, clash: bool }
+
+type Since = { time: int, before: Set<string>, after: Set<string> }
+
+type Span = { from: int, to: int }
+
+type Piece = { change: difference.Change, lines: string[] }
+
+cache(512) let ends: Map<string, string> = new Map()
+
+door function follows(key: string, from: string, to: string): bool {
+  const last = ends.get(key)
+  ends.set(key, to)
+  return last == from
+}
+
+function behind(was: string, now: string, most: int): int {
+  let same = 0
+  while (same + BLOCK <= most && was.slice(was.length - same - BLOCK, was.length - same) == now.slice(now.length - same - BLOCK, now.length - same)) {
+    same += BLOCK
+  }
+  while (same < most && was.charCodeAt(was.length - same - 1) == now.charCodeAt(now.length - same - 1)) {
+    same += 1
+  }
+  return same
+}
+
+function added(fields: Map<string, json.Value>) uses files, shell, clock, random {
+  const log = fileHistory.backupPath(STEPS)
+  if (quietly.size(log) > MOST_STEPS) {
+    return
+  }
+  let row = fields
+  row.set("time", clock.now())
+  diskFlush.note(log, json.stringify(jsonvalue.map(row))) catch {
+    files.NotFound => return
+    files.Denied => return
+  }
+}
+
+function seen(prompt: string, key: string, from: string, to: string) uses files, shell, clock, random {
+  if (from != to) {
+    follows(fileHistory.backupPath(key), from, "?")
+    added({ prompt, key, from, to, whose: NOBODY_KNOWS })
+  }
+}
+
+function noted(change: Change) uses files, shell, clock, random {
+  const { prompt, key, path, from, to } = change
+  const known = change.was != null || from == ""
+  const was = change.was ?? ""
+  const now = change.now ?? ""
+  if (from == to) {
+    return
+  }
+  const plain = max(was.length, now.length) <= MOST_FILE && !now.includes("\0") && !was.includes("\0")
+  if (!follows(fileHistory.backupPath(key), from, to) && plain && known && from != "") {
+    fileHistory.copyOf(was, from, path)
+  }
+  const at = plain ? strings.sharedStart(was, now) : 0
+  const same = plain ? behind(was, now, min(was.length, now.length) - at) : 0
+  const came = plain ? now.slice(at, now.length - same) : ""
+  const whole = plain && to != "" && (!known || came.length > MOST_CAME)
+  if (whole && fileHistory.copyOf(now, to, path).unsaved != null) {
+    return
+  }
+  added({ prompt, key, from, to, at: whole ? WHOLE : at, cut: whole ? 0 : was.length - same - at, came: whole ? "" : wirebase64.encodeText(came) })
+}
+
+function steps(since: Since): Map<string, Step[]> uses files, shell, random {
+  let found: Map<string, Step[]> = new Map()
+  const log = fileHistory.backupPath(STEPS)
+  if (quietly.size(log) > MOST_STEPS) {
+    return found
+  }
+  try {
+    for (const line of files.lines(log)) {
+      const row = wirecore.parse(line)
+      const key = wirecore.text(row, "key")
+      const prompt = wirecore.text(row, "prompt")
+      if (key == "" || since.before.has(prompt) || !since.after.has(prompt) && wirecore.number(row, "time") < since.time) {
+        continue
+      }
+      const came = utf8.joined(wirebase64.decode(wirecore.text(row, "came")) ?? [])
+      let rows = found.get(key) ?? []
+      rows.push({ from: wirecore.text(row, "from"), to: wirecore.text(row, "to"), at: wirecore.number(row, "at"), cut: wirecore.number(row, "cut"), came, whose: wirecore.text(row, "whose") })
+      found.set(key, rows)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return found
+  }
+  return found
+}
+
+function fromStep(steps: Step[], from: string, to: string): Step[] {
+  let at = steps.length - 1
+  while (at > 0 && (steps[at].from != from || steps[at].to != to)) {
+    at -= 1
+  }
+  return steps.slice(max(0, at))
+}
+
+function copies(folder: string): string[] uses files {
+  let names: Set<string> = new Set([STEPS])
+  let last: Map<string, string> = new Map()
+  try {
+    for (const line of files.lines(`${folder}/${STEPS}`)) {
+      const row = wirecore.parse(line)
+      const key = wirecore.text(row, "key")
+      const from = wirecore.text(row, "from")
+      const to = wirecore.text(row, "to")
+      if (wirecore.text(row, "whose") != "") {
+        continue
+      }
+      if (from != "" && last.get(key) != from) {
+        names.add(from)
+      }
+      if (to != "" && wirecore.number(row, "at") == WHOLE) {
+        names.add(to)
+      }
+      last.set(key, to)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return []
+  }
+  return [...names]
+}
+
+function saved(state: string): string | null uses files, shell, random {
+  const bytes = quietly.read(fileHistory.backupPath(state))
+  return bytes != null && fileHistory.stateOf(bytes) == state ? bytes : null
+}
+
+function after(before: string | null, step: Step): string | null uses files, shell, random {
+  if (step.to == "") {
+    return null
+  }
+  const text = before ?? ""
+  return step.at == WHOLE ? saved(step.to) : `${text.slice(0, step.at)}${step.came}${text.slice(step.at + step.cut)}`
+}
+
+function runs(all: Step[], ends: Ends): Runs | null uses files, shell, random {
+  let last = all.length - 1
+  while (last >= 0 && ends.to != null && all[last].to != ends.to) {
+    last -= 1
+  }
+  const steps = all.slice(0, last + 1).filter(step => step.whose == "")
+  const known = new Set(steps.map(step => step.from))
+  if (steps.length == 0 || ends.from.some(state => !known.has(state))) {
+    return null
+  }
+  let found: Run[] = []
+  let bytes: string | null = null
+  let state = ""
+  for (const step of steps) {
+    if (found.length == 0 || step.from != state) {
+      if (fileHistory.stateOf(bytes) != state) {
+        return null
+      }
+      bytes = step.from == "" ? null : saved(step.from)
+      if (fileHistory.stateOf(bytes) != step.from) {
+        return null
+      }
+      found.push({ from: bytes, to: bytes })
+    }
+    bytes = after(bytes, step)
+    state = step.to
+    found[found.length - 1].to = bytes
+  }
+  return fileHistory.stateOf(bytes) == state ? { list: found, mixed: steps.length <= last } : null
+}
+
+function taken(steps: Step[], ends: Ends, current: string | null): Taken | null uses files, shell, clock, random {
+  const found = runs(steps, ends)
+  if (found == null) {
+    return null
+  }
+  let now = current
+  for (let i = found.list.length - 1; i >= 0; i -= 1) {
+    const run = found.list[i]
+    if (run.to == now) {
+      now = run.from
+      continue
+    }
+    if (run.to == null || run.from == null || now == null || now.includes("\0") || now.length > MOST_FILE) {
+      return null
+    }
+    const merged = without(run.to, now, run.from)
+    if (merged == null) {
+      return { text: current, mixed: found.mixed, clash: true }
+    }
+    now = merged
+  }
+  return { text: now, mixed: found.mixed, clash: false }
+}
+
+function wordsIn(line: string): int {
+  let count = 0
+  let inside = false
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line.charCodeAt(i)
+    const part = c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95 || c >= 128
+    count += part && !inside ? 1 : 0
+    inside = part
+  }
+  return count
+}
+
+function marks(lines: string[], back: string[]): bool[] {
+  const here = strings.tally(lines)
+  const there = strings.tally(back)
+  return lines.map(line => here.get(line) == 1 && there.get(line) == 1 && wordsIn(line) > 1)
+}
+
+function reach(change: difference.Change, lines: string[], sure: bool[]): Span {
+  let from = change.before
+  let to = change.before + change.removed
+  while (from > 0 && !sure[from - 1]) {
+    from -= 1
+  }
+  while (to < lines.length && !sure[to]) {
+    to += 1
+  }
+  return { from, to }
+}
+
+function slid(change: difference.Change, lines: string[], his: string[]): Span {
+  const from = change.before
+  const to = change.before + change.removed
+  if (change.removed > 0 && change.added > 0) {
+    return { from, to }
+  }
+  const block = change.removed > 0 ? lines.slice(from, to) : his.slice(change.after, change.after + change.added)
+  const size = block.length
+  let up = 0
+  while (from - up > 0 && lines[from - up - 1] == (up < size ? block[size - 1 - up] : lines[from - up - 1 + size])) {
+    up += 1
+  }
+  let down = 0
+  while (to + down < lines.length && lines[to + down] == (down < size ? block[down] : lines[to + down - size])) {
+    down += 1
+  }
+  return { from: from - up, to: to + down }
+}
+
+function apart(his: Span, inserts: bool, region: Span): bool {
+  const edge = inserts && region.from == region.to ? 1 : 0
+  return his.to + edge <= region.from || his.from >= region.to + edge
+}
+
+function goesAnyway(his: difference.Change, back: difference.Change, lines: string[], hisLines: string[], backLines: string[]): bool {
+  if (his.added == 0 && back.added == 0) {
+    const span = slid(his, lines, hisLines)
+    return span.from >= back.before && span.to <= back.before + back.removed
+  }
+  return his.before == back.before && his.removed == back.removed && his.added == back.added && hisLines.slice(his.after, his.after + his.added).join("") == backLines.slice(back.after, back.after + back.added).join("")
+}
+
+function without(base: string, his: string, back: string): string | null uses clock {
+  if (his == back) {
+    return back
+  }
+  const lines = difference.lines(base)
+  const hisLines = difference.lines(his)
+  const backLines = difference.lines(back)
+  const changed = difference.changesWithin(lines, hisLines, MERGE_MS)
+  const gone = difference.changesWithin(lines, backLines, MERGE_MS)
+  if (changed == null || gone == null) {
+    return null
+  }
+  const mine = changed.filter(change => !gone.some(other => goesAnyway(change, other, lines, hisLines, backLines)))
+  const sure = marks(lines, backLines)
+  const regions = gone.map(change => reach(change, lines, sure))
+  if (mine.some(change => regions.some(region => !apart(slid(change, lines, hisLines), change.removed == 0, region)))) {
+    return null
+  }
+  const all: Piece[] = [...mine.map(change => ({ change, lines: hisLines })), ...gone.map(change => ({ change, lines: backLines }))]
+  let out: string[] = []
+  let at = 0
+  for (const piece of all.sorted((a, b) => a.change.before - b.change.before || min(a.change.removed, 1) - min(b.change.removed, 1))) {
+    const { change } = piece
+    out.push(...lines.slice(at, change.before), ...piece.lines.slice(change.after, change.after + change.added))
+    at = change.before + change.removed
+  }
+  out.push(...lines.slice(at))
+  const end = base.includes("\r\n") ? "\r\n" : "\n"
+  return out.map((line, i) => i < out.length - 1 && !line.endsWith("\n") ? `${line}${end}` : line).join("")
+}

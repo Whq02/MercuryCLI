@@ -1,4 +1,4 @@
 function bootEnvironment(mainModel: string, dir: string, dirTail: string): splashCore.BootMenuEnvironment {
-  const critterKey = sessionAccentState.getSessionCritterKey()
+  const critterKey = sessionAccentState.currentKey()
   return { model: engineModel.renderModelChip(mainModel), critter: critterKey.slice(0, 1).toUpperCase() + critterKey.slice(1), critterHue: sessionAccentState.getSessionAccent().accent, dirBase: filesPath.nameOf(dir), dirTail }
 }

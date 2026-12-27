@@ -9,10 +9,8 @@ type ShellUnit = { start: int, end: int, next: int, runs: QuotedRun[], words: Sh
 type HeredocBody = { terminator: string, dashed: bool, literal: bool, commands: bool }
 
 const HEREDOC_OPERATOR = regex.compile("^<<(-?)\\s*(?:'([^']+)'|\"([^\"]+)\"|(\\\\)?([A-Za-z_][A-Za-z0-9_]*))", "")
-const DELETE_WORDS = ["rm", "unlink", "rmdir", "rd", "ri", "del", "erase", "remove-item"]
 const FIND_ACTIONS = ["-delete", "-exec", "-execdir", "-ok", "-okdir"]
 const STRING_RUNNERS = ["eval", "invoke-expression", "iex"]
-const POSIX_SHELL_WORDS = ["sh", "bash", "zsh", "dash", "ksh", "ash", "fish"]
 const STDIN_SHELL_WORDS = ["eval", "source", ".", "su", "sudo", "doas"]
 const HEREDOC_WORD_BREAK = [" ", "\t", "\r", ";", "|", "&", "(", ")", "<", ">"]
 const COMMENT_PRECEDERS = [" ", "\t", "\r", "\n", ";", "|", "&", "("]
@@ -25,17 +23,9 @@ const POWERSHELL_ESCAPED = regex.compile("\`([\"\`\$])", "")
 const POSIX_ESCAPED = regex.compile("\\\\([\"\\\\\$\`])", "")
 const SHELL_READ_DEPTH = 3
 
-function shellVerbOf(word: string): string {
-  const slash = word.lastIndexOf("/")
-  const back = word.lastIndexOf("\\")
-  const cut = slash > back ? slash : back
-  const name = (cut >= 0 ? word.slice(cut + 1) : word).toLowerCase()
-  return name.endsWith(".exe") ? name.slice(0, name.length - 4) : name
-}
-
 function feedsShell(word: string): bool {
-  const verb = shellVerbOf(word)
-  return POSIX_SHELL_WORDS.includes(verb) || STDIN_SHELL_WORDS.includes(verb)
+  const verb = filesPath.programName(word)
+  return scripts.POSIX_SHELLS.includes(verb) || STDIN_SHELL_WORDS.includes(verb)
 }
 
 function commentStart(text: string, at: int): bool {
@@ -136,10 +126,6 @@ function dropHeredocBodies(text: string): string {
     i += 1
   }
   return out.join("\n")
-}
-
-function shellTextOutsideFileHeredocs(text: string): string {
-  return dropHeredocBodies(text)
 }
 
 function foldContinuations(text: string, dialect: reading.ShellDialect): string {
@@ -339,8 +325,8 @@ function shellUnitDeletes(text: string, mut unit: ShellUnit, dialect: reading.Sh
     }
   }
   for (const word of words) {
-    const verb = shellVerbOf(word)
-    if (DELETE_WORDS.includes(verb)) {
+    const verb = filesPath.programName(word)
+    if (wardsRefusals.DELETE_PROGRAMS.includes(verb)) {
       return true
     }
     if (verb == "find" && words.some(w => FIND_ACTIONS.includes(w.toLowerCase()))) {
@@ -349,10 +335,10 @@ function shellUnitDeletes(text: string, mut unit: ShellUnit, dialect: reading.Sh
   }
   for (let k = 0; k < unit.words.length; k += 1) {
     const word = unit.words[k]
-    const verb = shellVerbOf(word.text)
+    const verb = filesPath.programName(word.text)
     const runner = STRING_RUNNERS.includes(verb)
     let inner: reading.ShellDialect | null = null
-    if (POSIX_SHELL_WORDS.includes(verb) || verb == "cmd") {
+    if (scripts.POSIX_SHELLS.includes(verb) || verb == "cmd") {
       inner = "posix"
     } else if (POWERSHELL_WORDS.includes(verb) || (runner && dialect == "powershell")) {
       inner = "powershell"

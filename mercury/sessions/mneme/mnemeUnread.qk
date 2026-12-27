@@ -1,4 +1,4 @@
-type MnemeUnread = { path: string, error: string }
+type MnemeUnread = { path: string, error: string, untold: bool }
 
 let unread: Map<string, MnemeUnread> = new Map()
 
@@ -10,8 +10,9 @@ function deniedWords(path: string): string {
   return `EACCES: permission denied, open '${path}'`
 }
 
-door function recordMnemeUnread(path: string, error: string) {
-  unread.set(keyOf(path), { path, error })
+door function recordMnemeUnread(path: string, error: string, tell: bool = false) {
+  const known = unread.get(keyOf(path))
+  unread.set(keyOf(path), { path, error, untold: known != null && known.error == error ? known.untold : tell })
 }
 
 door function clearMnemeUnread(path: string) {
@@ -51,5 +52,24 @@ door function mnemeUnreadSentence(roots: string[] | null, exact: string[] | null
   if (hit == null) {
     return null
   }
-  return `${hit.path} could not be read (${hit.error}), so what it holds is not shown \u{2014} fix or remove the file.`
+  return sentenceOf(hit)
+}
+
+function sentenceOf(entry: MnemeUnread): string {
+  return `${entry.path} could not be read (${entry.error}), so what it holds is not shown \u{2014} fix or remove the file.`
+}
+
+door function someUntold(): bool {
+  return unread.values().some(entry => entry.untold)
+}
+
+door function takeUntold(): string[] {
+  let lines: string[] = []
+  for (const [key, entry] of unread) {
+    if (entry.untold) {
+      lines.push(sentenceOf(entry))
+      unread.set(key, { ...entry, untold: false })
+    }
+  }
+  return lines
 }

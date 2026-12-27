@@ -40,12 +40,20 @@ function listed(session: string, name: string): connectorTypes.McpToolsV1 uses f
 }
 
 function dialed(session: string, edits: Map<string, bool>): connectorTypes.KitDialReceiptV1 uses files, network, shell, clock, random, secrets, screen {
+  const folder = session != "" ? focusedConnector.workspace().projectRoot : filesCwd.getOriginalCwd()
+  const taken = rosterOf(session).filter(row => row.offer != null && edits.get(row.name) == true)
+  for (const row of taken) {
+    serverChoices.turnOn(folder, row.name, row.offer?.digest ?? "")
+  }
   const receipt = dialedHere(session, edits)
   if (receipt.outcome != "refused") {
-    const folder = session != "" ? focusedConnector.workspace().projectRoot : processState.getOriginalCwd()
     for (const [name, on] of edits) {
       kitStore.setMcpServerEnabledForWorkspace(folder, name, on)
     }
+  }
+  if (receipt.outcome == "noop" && taken.length > 0) {
+    const starts = taken.map(row => acted(session, row.name, "reconnect"))
+    return starts.find(started => started.outcome != "applied") ?? starts[0]
   }
   return receipt
 }

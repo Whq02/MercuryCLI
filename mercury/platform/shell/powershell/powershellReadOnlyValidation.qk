@@ -16,7 +16,6 @@ const SAFE_EXTERNAL = ["where.exe"]
 
 const GIT_REJECT_GLOBAL = ["-c", "-C", "--exec-path", "--config-env", "--git-dir", "--work-tree", "--attr-source"]
 
-const GIT_VALUE_GLOBAL = ["-c", "-C", "--exec-path", "--config-env", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--shallow-file"]
 
 const DOTNET_READ_ONLY = ["--version", "--info", "--list-runtimes", "--list-sdks"]
 
@@ -312,7 +311,7 @@ function gitReadOnly(args: string[]): bool uses random {
     if ((arg.startsWith("-c") || arg.startsWith("-C")) && arg.length > 2) {
       return false
     }
-    i += GIT_VALUE_GLOBAL.includes(flagName) && eq == -1 ? 2 : 1
+    i += spawnArgs.VALUE_GLOBALS.includes(flagName) && eq == -1 ? 2 : 1
   }
   if (i >= args.length) {
     return true
@@ -347,10 +346,6 @@ function dockerReadOnly(args: string[]): bool uses random {
     return false
   }
   return config.readsOnly == "" || readOnlyCommandValidation.operandsRead(config.readsOnly, args.slice(1), `docker ${args.join(" ")}`)
-}
-
-function isAllowlistedPipelineTail(element: powershellParser.ParsedCommandElement, originalCommand: string): bool uses files, random {
-  return PIPELINE_TAIL_CMDLETS.includes(resolveToCanonical(element.name)) && isAllowlistedCommand(element, originalCommand)
 }
 
 function isProvablySafeStatement(statement: powershellParser.ParsedStatement): bool {

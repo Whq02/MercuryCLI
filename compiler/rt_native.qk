@@ -6,8 +6,15 @@ const CIPHER_WORDS = 80
 const CIPHER_TAG = 16
 const CIPHER_ASKED = 2
 
-function call(fn: int, block: block): int {
+function enter(fn: int, block: block): int {
   return fn - fn + block - block
+}
+
+function call(h: block, fn: int, block: block) {
+  const hurt = load(h + layout.HURT)
+  if (hurt != 0) { rt_os.alarm(h, load(hurt)) }
+  enter(fn, block)
+  if (hurt != 0) { rt_os.alarm(h, 0) }
 }
 
 function image(): int {
@@ -45,7 +52,7 @@ function direct(h: block, fn: block, a: int, b: int, c: int): int {
   store(block, a)
   store(block + 8, b)
   store(block + 16, c)
-  call(fn, block)
+  call(h, fn, block)
   return rt_heap.freed(h, block, load(block + 152))
 }
 
@@ -86,6 +93,7 @@ function made(h: block, fn: int, shape: text, args: block, given: int): block {
   const text = shape + layout.TEXT
   const count = args == 0 ? 0 : load(args + layout.LENGTH)
   const more = given == 0 ? 0 : load(given + layout.LENGTH)
+  if (load(nativeEpochBase() + rt_epoch.FELL) != 0) { return rt_fault.elsewhere(h) }
   const block = rt_heap.alloc(h, STACK + 8 * (count + 2 * more + 6))
   const kind = result(shape)
   const windows = positional() != 0
@@ -130,7 +138,11 @@ function made(h: block, fn: int, shape: text, args: block, given: int): block {
     rt_heap.free(h, block)
     return rt_fault.raise(h, literal("system.call: the shape and the arguments given do not agree"))
   }
-  call(fn, block)
+  call(h, fn, block)
+  if (load(nativeEpochBase() + rt_epoch.STRAYS) != 0) {
+    rt_heap.free(h, block)
+    return rt_epoch.strayed(h)
+  }
   return block
 }
 
@@ -488,7 +500,7 @@ function direct4(h: block, fn: int, a: int, b: int, c: int, d: int): int {
   store(block + 8, b)
   store(block + 16, c)
   store(block + 24, d)
-  call(fn, block)
+  call(h, fn, block)
   return rt_heap.freed(h, block, load(block + 152))
 }
 
@@ -499,7 +511,7 @@ function direct5(h: block, fn: int, a: int, b: int, c: int, d: int, e: int): int
   store(block + 16, c)
   store(block + 24, d)
   store(block + 32, e)
-  call(fn, block)
+  call(h, fn, block)
   return rt_heap.freed(h, block, load(block + 152))
 }
 
@@ -589,5 +601,29 @@ function cipher(h: block, key: text, nonce: text, aad: text, data: text, at: num
     rt_heap.free(h, out)
     return 0
   }
+  return out
+}
+
+function digested(h: block, words: list, text: text, from: number, count: number, entry: block, arm: int): list {
+  if (load(h + rt_heap.DIGESTS) == 0) {
+    store(h + rt_heap.DIGESTS, (arm != 0 ? rt_os.armDigests(h) : direct(h, entry, 0, 0, -1) & 1) != 0 ? 1 : 2)
+  }
+  const able = load(h + rt_heap.DIGESTS) == 1 && load(words + layout.LENGTH) == 8 && from >= 0 && count > 0 && count <= load(text + layout.LENGTH) - from >> 6
+  const out = rt_list.make(h, 0, able ? 8 : 0)
+  if (!able) {
+    return out
+  }
+  const state = stackBytes(32)
+  const given = load(words + layout.DATA)
+  for (let i = 0; i < 32; i += 8) {
+    store(state + i, load(given + i * 2) & 0xffffffff | load(given + i * 2 + 8) << 32)
+  }
+  direct(h, entry, state, text + layout.TEXT + from, count)
+  const data = load(out + layout.DATA)
+  for (let i = 0; i < 32; i += 8) {
+    store(data + i * 2, load(state + i) & 0xffffffff)
+    store(data + i * 2 + 8, load(state + i) >> 32 & 0xffffffff)
+  }
+  store(out + layout.LENGTH, 8)
   return out
 }

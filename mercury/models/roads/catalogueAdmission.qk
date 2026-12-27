@@ -1,10 +1,3 @@
-function modelNotOfferedByCatalogue(modelId: string, accountLabel: string, offered: string[], servedAs?: string[]): string {
-  const hint = offered.length > 0 ? ` The catalogue offers: ${offered.join(", ")}.` : ""
-  const served = servedAs ?? []
-  const alias = served.length > 0 ? ` ${modelId} is served here as ${served.join(", ")}.` : ""
-  return `model '${modelId}' is not offered by the ${accountLabel} live catalogue.${alias}${hint}`
-}
-
 ring(256) let told: string[] = []
 
 door function firstNote(note: string): bool {
@@ -69,13 +62,15 @@ function anthropicUnlistedNote(model: string): string | null uses files, shell, 
     return null
   }
   anthropicCatalogue.primedDoor(door)
-  const held = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+  const read = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
   const key = catalogueKey(engineModel.normalizeModelStringForAPI(model))
-  if (held == null || held.models.length == 0 || key == "" || offers(held, key)) {
+  if (read == null || read.models.length == 0 || key == "" || offers(read, key)) {
     return null
   }
+  catalogueAccount.read()
+  const held = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
   const now = clock.now()
-  if (catalogueKeep.due(held.fetchedAtMs, now)) {
+  if (held == null || catalogueKeep.due(held.fetchedAtMs, now)) {
     contextWindowWarmup.sourceBehind("anthropic", now)
     return null
   }

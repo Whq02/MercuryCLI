@@ -10,10 +10,12 @@ type Retrying = { attempt: int, total: int }
 type Live = {
   busy: bool,
   began: int,
+  opened?: int,
   mode: SpinnerMode,
   received: int,
   thinking: int,
   grewAt: int,
+  textAt: int,
   first: int,
   outputTokens: int,
   spentTokens: int,
@@ -38,7 +40,7 @@ type Live = {
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, thinking: 0, grewAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, smoothed: 0.0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], hooks: new Map(), starts: [], results: [], retry: null, prompt: -1, tip: "" }
+  return { busy: false, began: 0, mode: "requesting", received: 0, thinking: 0, grewAt: 0, textAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, smoothed: 0.0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], hooks: new Map(), starts: [], results: [], retry: null, prompt: -1, tip: "" }
 }
 
 function start(at: int): Live {
@@ -162,9 +164,9 @@ function sampled(mut l: Live, active: bool, now: int) {
   const dtMs = now - l.sampledAt
   if (dtMs >= RATE_WINDOW_MS) {
     const grown: float = chars - l.sampled
-    const seconds: float = dtMs
+    const seconds = (0.0 + dtMs) / 1000
     const perToken: float = LIVE_CHARS_PER_TOKEN
-    l.smoothed = l.smoothed * 0.6 + grown / perToken / (seconds / 1000.0) * 0.4
+    l.smoothed = l.smoothed * 0.6 + grown / perToken / seconds * 0.4
     l.sampledAt = now
     l.sampled = chars
   }

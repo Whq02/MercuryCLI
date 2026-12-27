@@ -1,5 +1,3 @@
-const SEAT_VERB_SETTLE_MS = 4000
-
 function refusedSwitch(id: string, action: string, detail: string, now: int): connectorTypes.ModelSwitchReceiptV1 uses files, shell, network, clock, random, screen {
   debugLog.logForDebugging(`[engine-connector] daemon ${action} refused: ${detail}`, "debug")
   daemonConnector.readFacts(id, now)
@@ -92,7 +90,7 @@ function mcpAction(id: string, name: string, action: string): connectorTypes.Kit
   ask.set("name", name)
   ask.set("action", action)
   let fields: Map<string, json.Value> = new Map()
-  fields.set("mcpAction", entryCodec.value(ask))
+  fields.set("mcpAction", jsonvalue.map(ask))
   const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("mcpAction", id, fields), sessionVerbs.verb("mcpAction").runner?.deadlineMs ?? controlCarrier.RPC_TIMEOUT_MS)
   if (reply.ok && controlCarrier.said(reply, "outcome") == "applied") {
     const detail = controlCarrier.said(reply, "detail")
@@ -106,12 +104,12 @@ function mcpTools(id: string, serverName: string): connectorTypes.McpToolsV1 use
   fields.set("mcpServer", serverName)
   const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("mcpTools", id, fields), controlCarrier.RPC_TIMEOUT_MS)
   if (!reply.ok) {
-    return { server: serverName, state: "unavailable", tools: [], omitted: 0, detail: reply.code == "ENOCONN" ? `the daemon is not answering \u{2014} ${reply.error}` : controlCarrier.errorOr(reply, "the daemon refused the MCP tools list") }
+    return { state: "unavailable", tools: [], omitted: 0, detail: reply.code == "ENOCONN" ? `the daemon is not answering \u{2014} ${reply.error}` : controlCarrier.errorOr(reply, "the daemon refused the MCP tools list") }
   }
   if (controlCarrier.said(reply, "outcome") != "applied") {
-    return { server: serverName, state: "unavailable", tools: [], omitted: 0, detail: controlCarrier.saidOr(reply, "detail", `unexpected outcome ${controlCarrier.saidOr(reply, "outcome", "undefined")}`) }
+    return { state: "unavailable", tools: [], omitted: 0, detail: controlCarrier.saidOr(reply, "detail", `unexpected outcome ${controlCarrier.saidOr(reply, "outcome", "undefined")}`) }
   }
-  const unread: connectorTypes.McpToolsV1 = { server: serverName, state: "unavailable", tools: [], omitted: 0, detail: "the daemon answered the MCP tools list with a payload this screen cannot read" }
+  const unread: connectorTypes.McpToolsV1 = { state: "unavailable", tools: [], omitted: 0, detail: "the daemon answered the MCP tools list with a payload this screen cannot read" }
   const listed = reply.fields.get("mcpTools")
   if (listed == null) {
     return unread
@@ -122,7 +120,7 @@ function mcpTools(id: string, serverName: string): connectorTypes.McpToolsV1 use
 function setKit(id: string, edit: json.Value): connectorTypes.KitDialReceiptV1 uses files, shell, network, clock, random, screen {
   let fields: Map<string, json.Value> = new Map()
   fields.set("kitEdit", edit)
-  fields.set("clientOpId", `kit-${boardSeam.uuid()}`)
+  fields.set("clientOpId", `kit-${uuid.randomUUID()}`)
   return controlCarrier.sendDialReceipt(id, "setKit", fields, "the daemon refused the dial", "the daemon is not answering \u{2014} the dial did not land").receipt
 }
 
@@ -133,15 +131,14 @@ function setPermissionMode(id: string, mode: permissionMode.PermissionMode, now:
   fields.set("mode", mode)
   const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("setPermissionMode", id, fields), controlCarrier.RPC_TIMEOUT_MS)
   const outcome = controlCarrier.said(reply, "outcome")
-  const detail = controlCarrier.said(reply, "detail")
-  let receipt: connectorTypes.PermissionModeReceiptV1 = { outcome: "refused", detail: detail != "" ? detail : controlCarrier.errorOr(reply, "the daemon refused the mode change") }
+  let receipt: connectorTypes.PermissionModeReceiptV1 = { outcome: "refused" }
   if (reply.code == "ENOCONN") {
     debugLog.logForDebugging(`[engine-connector] daemon ${sessionVerbs.daemonAction("setPermissionMode")} failed: ${reply.error}`, "debug")
-    receipt = { outcome: "refused", detail: "the daemon is not answering \u{2014} the mode change did not land" }
+    receipt = { outcome: "refused" }
   } else if (reply.ok && outcome == "applied") {
-    receipt = { outcome: "applied", detail: detail != "" ? detail : null }
+    receipt = { outcome: "applied" }
   } else if (reply.ok && outcome == "noop") {
-    receipt = { outcome: "noop", detail: detail != "" ? detail : null }
+    receipt = { outcome: "noop" }
   }
   if (receipt.outcome == "refused") {
     daemonConnector.modeRestored(id, before, mode)

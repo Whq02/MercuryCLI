@@ -1,30 +1,12 @@
-type PendingHistory = { ts: string, text: string }
-
-type MnemeObservation = { ts: string, source: string, text: string, topicHint?: string, pin?: bool, asked?: bool, applicability?: memoryApplicability.MemoryApplicability, replaces?: int, history?: PendingHistory }
-
-type Observed = { text: string, source: string, topicHint: string, pin: bool, asked: bool, replaces: int, applicability: memoryApplicability.MemoryApplicability | null, history?: PendingHistory }
+type MnemeObservation = { ts: string, source: string, text: string, topicHint?: string, pin?: bool, asked?: bool, applicability?: memoryApplicability.MemoryApplicability, replaces?: int }
 
 const OBSERVATION_TEXT_LIMIT = 2000
 const SOURCE_CAP = 60
 const TOPIC_HINT_CAP = 60
+const CURRENT = "current.jsonl"
+const LEFT_BY_A_CRASH = regex.compile("^(?:consuming|striking)-.*\\.jsonl$", "")
 
 let lastObservationMs = 0
-
-function clamp(s: string, n: int): string {
-  return s.length > n ? `${s.slice(0, n - 1)}\u{2026}` : s
-}
-
-function withThousands(n: int): string {
-  const digits = String(n)
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits[i]
-  }
-  return out
-}
 
 function oneLine(s: string): string {
   let out = ""
@@ -63,7 +45,7 @@ function sigSafe(s: string): string {
 }
 
 function observationText(text: string): string {
-  return oneLine(text).trim()
+  return text.split("\r\n").join("\n").split("\r").join("\n").trim()
 }
 
 function observationOverflow(text: string): string | null {
@@ -71,11 +53,11 @@ function observationOverflow(text: string): string | null {
   if (chars <= OBSERVATION_TEXT_LIMIT) {
     return null
   }
-  return `${withThousands(chars)} characters; the limit is ${withThousands(OBSERVATION_TEXT_LIMIT)} per fact \u{2014} split it into facts under the limit`
+  return `${numerals.grouped(chars)} characters; the limit is ${numerals.grouped(OBSERVATION_TEXT_LIMIT)} per fact \u{2014} split it into facts under the limit`
 }
 
-function currentBufferPath(dir: string): string uses files {
-  return paths.join(gitRoot.style(), dir, "current.jsonl")
+function currentBufferPath(dir: string): string uses files from mnemeStore {
+  return paths.join(filesPath.style(), dir, CURRENT)
 }
 
 door function observationStamp(now: int): string {
@@ -84,125 +66,96 @@ door function observationStamp(now: int): string {
   return dates.format(at) ?? "1970-01-01T00:00:00.000Z"
 }
 
-function appendObservation(input: Observed, dir: string): bool uses files, shell, clock {
-  if (!mnemePaths.isMnemeEnabled()) {
-    return false
+function lineOf(row: MnemeObservation): string from mnemeStore {
+  let out: Map<string, json.Value> = new Map()
+  out.set("ts", row.ts)
+  out.set("source", row.source)
+  out.set("text", mnemeTopicDocs.onOneLine(row.text))
+  const hint = row.topicHint ?? ""
+  if (hint != "") {
+    out.set("topicHint", hint)
   }
-  const text = observationText(input.text)
-  const source = clamp(sigSafe(input.source).trim(), SOURCE_CAP)
-  if (text == "" || source == "" || text.length > OBSERVATION_TEXT_LIMIT) {
-    return false
-  }
-  let row: Map<string, json.Value> = new Map()
-  row.set("ts", observationStamp(clock.now()))
-  row.set("source", source)
-  row.set("text", text)
-  if (input.topicHint != "") {
-    row.set("topicHint", clamp(input.topicHint.trim(), TOPIC_HINT_CAP))
-  }
-  if (input.pin) {
-    row.set("pin", true)
-    if (input.asked) {
-      row.set("asked", true)
+  if (row.pin ?? false) {
+    out.set("pin", true)
+    if (row.asked ?? false) {
+      out.set("asked", true)
     }
-    if (input.replaces > 0) {
-      row.set("replaces", input.replaces)
+    if ((row.replaces ?? 0) > 0) {
+      out.set("replaces", row.replaces ?? 0)
     }
-    const applies = input.applicability
-    if (input.asked && applies != null) {
-      const shaped = json.parse(json.stringify(applies)) catch {
-        return false
-      }
-      row.set("applicability", shaped)
+    const applies = row.applicability
+    if ((row.asked ?? false) && applies != null) {
+      out.set("applicability", wirecore.parse(json.stringify(applies)))
     }
   }
-  const history = input.history
-  if (history != null && history.ts.trim() != "" && history.text.trim() != "") {
-    let was: Map<string, json.Value> = new Map()
-    was.set("ts", history.ts)
-    was.set("text", clamp(history.text, OBSERVATION_TEXT_LIMIT))
-    row.set("history", entryCodec.value(was))
-  }
-  ledger.ensured(dir)
-  files.append(currentBufferPath(dir), `${json.stringify(entryCodec.value(row))}\n`) catch {
-    return false
-  }
-  return true
+  return json.stringify(jsonvalue.map(out))
 }
 
-function rowsOf(text: string): MnemeObservation[] {
+function rowOf(line: string): MnemeObservation | null {
+  const parsed = json.parse(line) catch {
+    return null
+  }
+  const ts = wirecore.at(parsed, "ts")
+  const source = wirecore.at(parsed, "source")
+  const text = wirecore.at(parsed, "text")
+  if (ts == null || ts.kind != "string" || source == null || source.kind != "string" || text == null || text.kind != "string") {
+    return null
+  }
+  let row: MnemeObservation = { ts, source, text: observationText(mnemeTopicDocs.withLines(text)) }
+  const hint = wirecore.at(parsed, "topicHint")
+  if (hint != null && hint.kind == "string") {
+    row.topicHint = hint
+  }
+  if (jsonvalue.isTrue(wirecore.at(parsed, "pin"))) {
+    row.pin = true
+  }
+  if (jsonvalue.isTrue(wirecore.at(parsed, "asked"))) {
+    row.asked = true
+  }
+  const replaces = wirecore.at(parsed, "replaces")
+  if (replaces != null && replaces.kind == "int") {
+    row.replaces = replaces
+  }
+  const applicability = memoryApplicability.validatedApplicability(wirecore.at(parsed, "applicability"))
+  if (applicability != null) {
+    row.applicability = applicability
+  }
+  return row
+}
+
+function waitingPaths(dir: string): string[] uses files from mnemeStore {
+  const entries = files.list(dir) catch {
+    return []
+  }
+  return entries.map(entry => entry.name).filter(name => regex.test(LEFT_BY_A_CRASH, name) || name == CURRENT).sorted().map(name => paths.join(filesPath.style(), dir, name))
+}
+
+function pendingRows(dir: string): MnemeObservation[] uses files {
   let out: MnemeObservation[] = []
-  for (const line of text.split("\n")) {
-    if (line.trim() == "") {
+  let seen: Set<string> = new Set()
+  for (const path of waitingPaths(dir)) {
+    for (const row of rowsIn(mnemeLibrary.readKept(path, true) ?? "")) {
+      if (!seen.has(identity(row))) {
+        seen.add(identity(row))
+        out.push(row)
+      }
+    }
+  }
+  return out
+}
+
+function rowsIn(raw: string): MnemeObservation[] {
+  let out: MnemeObservation[] = []
+  for (const line of raw.split("\n")) {
+    const row = rowOf(line)
+    if (row == null) {
       continue
-    }
-    const parsed = json.parse(line) catch {
-      continue
-    }
-    const ts = wirecore.at(parsed, "ts")
-    const source = wirecore.at(parsed, "source")
-    const text = wirecore.at(parsed, "text")
-    if (ts == null || ts.kind != "string" || source == null || source.kind != "string" || text == null || text.kind != "string") {
-      continue
-    }
-    let row: MnemeObservation = { ts, source, text }
-    const hint = wirecore.at(parsed, "topicHint")
-    if (hint != null && hint.kind == "string") {
-      row.topicHint = hint
-    }
-    if (entryCodec.yes(wirecore.at(parsed, "pin"))) {
-      row.pin = true
-    }
-    if (entryCodec.yes(wirecore.at(parsed, "asked"))) {
-      row.asked = true
-    }
-    const replaces = wirecore.at(parsed, "replaces")
-    if (replaces != null && replaces.kind == "int") {
-      row.replaces = replaces
-    }
-    const applicability = memoryApplicability.validatedApplicability(wirecore.at(parsed, "applicability"))
-    if (applicability != null) {
-      row.applicability = applicability
-    }
-    const history = wirecore.at(parsed, "history")
-    const was = wirecore.text(history, "ts")
-    const said = wirecore.text(history, "text")
-    if (was.trim() != "" && said.trim() != "") {
-      row.history = { ts: was, text: clamp(said, OBSERVATION_TEXT_LIMIT) }
     }
     out.push(row)
   }
   return out
 }
 
-function readBuffer(dir: string): MnemeObservation[] uses files {
-  const text = files.read(currentBufferPath(dir)) catch {
-    return []
-  }
-  return rowsOf(text)
-}
-
-function readConsumingRows(dir: string): MnemeObservation[] uses files {
-  const entries = files.list(dir) catch {
-    return []
-  }
-  let names = entries.map(entry => entry.name).filter(name => name.startsWith("consuming-") && name.endsWith(".jsonl"))
-  names.sort()
-  let out: MnemeObservation[] = []
-  for (const name of names) {
-    const text = files.read(paths.join(gitRoot.style(), dir, name)) catch {
-      continue
-    }
-    out = out.concat(rowsOf(text))
-  }
-  return out
-}
-
-function pendingRows(dir: string): MnemeObservation[] uses files {
-  return readConsumingRows(dir).concat(readBuffer(dir))
-}
-
-function recentObservations(n: int, dir: string): MnemeObservation[] uses files {
-  const rows = pendingRows(dir)
-  return rows.slice(rows.length > n ? rows.length - n : 0)
+function identity(row: MnemeObservation): string {
+  return `${row.ts}\u{0}${sigSafe(row.source).trim()}\u{0}${row.text}`
 }

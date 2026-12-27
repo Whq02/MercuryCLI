@@ -58,27 +58,6 @@ function addLineNumbers(content: string, startLine: int): string {
   return out.join("\n")
 }
 
-function stripLineNumberPrefix(line: string): string {
-  let i = 0
-  while (i < line.length && line.charCodeAt(i) >= 48 && line.charCodeAt(i) <= 57) {
-    i += 1
-  }
-  if (i == 0) {
-    return line
-  }
-  if (i < line.length && line.charCodeAt(i) == 35) {
-    let h = i + 1
-    while (h < line.length && ((line.charCodeAt(h) >= 48 && line.charCodeAt(h) <= 57) || (line.charCodeAt(h) >= 97 && line.charCodeAt(h) <= 102))) {
-      h += 1
-    }
-    if (h == i + 1) {
-      return line
-    }
-    i = h
-  }
-  return i < line.length && line.charCodeAt(i) == 9 ? line.slice(i + 1) : line
-}
-
 function convertLeadingTabsToSpaces(content: string): string {
   let out: string[] = []
   for (const line of content.split("\n")) {
@@ -89,19 +68,6 @@ function convertLeadingTabsToSpaces(content: string): string {
     out.push(tabs == 0 ? line : repeat("  ", tabs).join("") + line.slice(tabs))
   }
   return out.join("\n")
-}
-
-function detectLineEndings(filePath: string): syncFileRead.LineEndingType uses files {
-  try {
-    const head = files.part(filePath, 0, 4096)
-    return syncFileRead.detectLineEndingsForString(utf16(head) ? readFileInRange.decodeUtf16le(head) : head)
-  } catch (e: NotFound | Denied) {
-    return "LF"
-  }
-}
-
-function utf16(bytes: string): bool {
-  return bytes.length >= 2 && bytes.charCodeAt(0) == 255 && bytes.charCodeAt(1) == 254
 }
 
 function pairAlignedGaps(mut owner: int[], oldLength: int): int[] {
@@ -206,9 +172,6 @@ function exactEndingChanges(text: string, placements: editMatching.Placement[]):
   for (const p of placements) {
     const removed = newlines(text, p.at, p.end)
     const added = newlines(p.replacement, 0, p.replacement.length)
-    if (removed == added) {
-      continue
-    }
     start += newlines(text, cursor, p.at)
     const tail = p.end > 0 && text.charCodeAt(p.end - 1) == 10 ? 0 : 1
     if (open && start < region.start + region.removed) {
@@ -338,93 +301,50 @@ function encodeUtf16le(text: string): string {
   return out
 }
 
-function writeTextContent(filePath: string, content: string, encoding: syncFileRead.Encoding, endings: syncFileRead.LineEndingType, keepBom: bool) uses files fails AtomicWriteRefusal {
+function bytesOf(filePath: string, content: string, encoding: string, endings: syncFileRead.LineEndingType, keepBom: bool): string uses files {
   let text = endings == "CRLF" ? content.split("\r\n").join("\n").split("\n").join("\r\n") : content
   if (!text.startsWith("\u{feff}") && (keepBom || (encoding == "utf8" && needsPowerShellBom(filePath)))) {
     text = "\u{feff}" + text
   }
-  const target = atomicTarget(filePath)
-  const bytes = encoding == "utf16le" ? encodeUtf16le(text) : text
-  try {
-    files.write(target, bytes)
-    return
-  } catch (e: files.NotFound | files.Denied) {
-    if (e.kind == "NotFound") {
-      fail refusedWrite(target, true)
-    }
-  }
-  const previous = files.read(target) catch {
-    fail refusedWrite(target, false)
-  }
-  try {
-    files.writeAt(target, 0, bytes)
-    files.truncate(target, bytes.length)
-  } catch (e: files.NotFound | files.Denied) {
-    files.writeAt(target, 0, previous) catch {}
-    files.truncate(target, previous.length) catch {}
-    fail refusedWrite(target, e.kind == "NotFound")
-  }
+  return codePage.encoded(text, encoding) ?? text
 }
 
 failure AtomicWriteRefusal { phase: string, target: string, message: string }
 
-function refusedWrite(target: string, missing: bool): AtomicWriteRefusal {
-  const why = missing ? "(ENOENT): the file keeps its previous contents \u{2014} the directory no longer exists" : "(EACCES): the file keeps its previous contents \u{2014} another process holds the file or the directory refuses the write; retry, or check the permissions"
-  return { phase: "write", target, message: `the write to ${target} was refused ${why}` }
+const READ_ONLY_FILE = "the file is read-only. If the user wants this change, make the file writable first"
+const REFUSED_BECAUSE: Map<string, string> = { ENOENT: "the directory no longer exists", EBUSY: "another program holds the file. Try again, or ask the user to close it there", ENOSPC: "the disk is full", EDQUOT: "the disk space of this user is full", EROFS: "the disk is read-only" }
+
+function refusedWrite(target: string, code: string, reason: string | null = null): AtomicWriteRefusal {
+  const why = reason ?? REFUSED_BECAUSE.get(code) ?? "another process holds the file or the directory refuses the write; retry, or check the permissions"
+  return { phase: "write", target, message: `the write to ${target} was refused (${code}): the file keeps its previous contents \u{2014} ${why}` }
 }
 
-function readFileSafe(path: string): string | null uses files {
-  return files.read(path) catch {
-    return null
-  }
+function leadsNow(place: string, now: string, did: string): string {
+  return now == place ? `a link on this path changed while Mercury ${did}` : `this path leads to ${now} now, and it led to ${place} when Mercury checked it`
 }
 
-function getFileModificationTime(path: string): int uses files {
-  try {
-    return files.stat(path).modified / 1000000
-  } catch {
-    return 0
-  }
+function ledElsewhere(path: string, place: string, now: string): AtomicWriteRefusal {
+  return { phase: "place", target: path, message: `the write to ${path} was refused: ${leadsNow(place, now, "wrote")}. No file changed. Read ${path} again, then make the change again` }
 }
 
-function getCheckedFileModificationTime(path: string): int uses files fails AtomicWriteRefusal {
-  try {
-    return files.stat(path).modified / 1000000
-  } catch (e: files.NotFound) {
-    return 0
-  } catch (e: files.Denied) {
-    fail AtomicWriteRefusal { phase: "check", target: path, message: `${path} could not be checked for changes since it was read (EACCES: permission denied) \u{2014} read it again, then retry` }
-  }
+function readElsewhere(path: string, place: string, now: string): string {
+  return `${path} was not read: ${leadsNow(place, now, "read it")}. Read it again`
 }
 
-function isFileWithinReadSizeLimit(filePath: string, maxSizeBytes: int): bool uses files {
-  try {
-    return files.stat(filePath).size <= maxSizeBytes
-  } catch {
-    return false
-  }
+function linkKept(path: string, place: string): AtomicWriteRefusal {
+  return { phase: "place", target: path, message: `${path} is a link to ${place}. This tool deletes and moves files, not links. No file changed. Use Bash for the link, or give the path ${place} for the file` }
 }
 
-function normalizePathForComparison(filePath: string): string uses files {
-  const style = filesPath.style()
-  const normalized = paths.normalize(style, filePath)
-  return hostPaths.foldPathCase(style == "windows" ? normalized.split("/").join("\\") : normalized)
+function unjudgedWrite(path: string): AtomicWriteRefusal {
+  return { phase: "place", target: path, message: `the write to ${path} was refused: Mercury did not check this path. No file changed` }
 }
 
-function atomicTarget(filePath: string): string uses files {
-  try {
-    if (files.lstat(filePath).kind == "link") {
-      const link = files.readlink(filePath)
-      const style = filesPath.style()
-      return paths.isAbsolute(style, link) ? link : paths.join(style, paths.dirname(style, filePath), link)
-    }
-  } catch {
-  }
-  return filePath
+function tornWrite(target: string): AtomicWriteRefusal {
+  return { phase: "write", target, message: `the write to ${target} stopped part of the way (EIO), and its previous contents could not be put back: the file now holds a part of each. Read it, then write it whole` }
 }
 
 function writeFileAndFlushAtomically(filePath: string, content: string, mode: int | null) uses files, shell, clock, random, screen fails AtomicWriteRefusal {
-  const target = atomicTarget(filePath)
+  const target = personFile.resting(filePath)
   let currentMode: int | null = null
   try {
     currentMode = files.stat(target).mode

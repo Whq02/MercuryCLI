@@ -1,0 +1,126 @@
+const READ_REST_MS = 60000
+const READ_BYTES = 65536
+
+type Inbox = { actor: string, out: string, err: string, code: int, closed: bool, ticket: int }
+
+let inboxes: Map<int, Inbox> = new Map()
+
+function inboxOf(c: rpcChild.Channel): int {
+  return c.fd >= 0 ? -1 - c.fd : c.child
+}
+
+door function attach(inbox: int, actor: string) uses shell, network, clock {
+  if (inboxes.has(inbox)) {
+    return
+  }
+  inboxes.set(inbox, { actor, out: "", err: "", code: -1, closed: false, ticket: 0 })
+  if (inbox < 0) {
+    jobs.kept(spawn hearing(inbox, -1 - inbox))
+  } else {
+    jobs.kept(spawn reading(inbox))
+  }
+}
+
+door function arrived(inbox: int, out: string, err: string, code: int, closed: bool) {
+  const box = inboxes.get(inbox)
+  if (box == null) {
+    return
+  }
+  inboxes.set(inbox, { ...box, out: box.out + out, err: box.err + err, code: code >= 0 ? code : box.code, closed: box.closed || closed, ticket: 0 })
+  if (box.ticket != 0) {
+    jobs.wake(box.ticket)
+  }
+  rpcMail.nudge(box.actor)
+}
+
+door function listen(inbox: int): int {
+  const box = inboxes.get(inbox)
+  if (box == null || box.out != "" || box.err != "" || box.code >= 0 || box.closed) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  inboxes.set(inbox, { ...box, ticket })
+  return ticket
+}
+
+door function take(inbox: int): Inbox | null {
+  const box = inboxes.get(inbox)
+  if (box == null) {
+    return null
+  }
+  if (box.code >= 0 || box.closed) {
+    inboxes.delete(inbox)
+  } else {
+    inboxes.set(inbox, { ...box, out: "", err: "", ticket: 0 })
+  }
+  return box
+}
+
+door function drop(inbox: int) {
+  inboxes.delete(inbox)
+}
+
+function reading(child: int): int uses shell, clock {
+  while (true) {
+    try {
+      const got = shell.read(child, READ_REST_MS)
+      arrived(child, got.stdout, got.stderr, got.code, false)
+      if (got.code >= 0) {
+        return 0
+      }
+    } catch (e: shell.TimedOut) {
+      continue
+    } catch (e: shell.Closed) {
+      arrived(child, "", "", -1, true)
+      return 0
+    }
+  }
+  return 0
+}
+
+function hearing(inbox: int, fd: int): int uses network {
+  while (true) {
+    const got = network.receiveText(fd, READ_BYTES, READ_REST_MS) catch {
+      network.TimedOut => continue
+      network.Closed => ""
+    }
+    arrived(inbox, got, "", -1, got == "")
+    if (got == "") {
+      return 0
+    }
+  }
+  return 0
+}
+
+function glance(mut c: rpcChild.Channel, actor: string, limitMs: int): rpcChild.Pumped uses shell, network, clock {
+  let out: rpcChild.Pumped = { frames: rpcChild.frames(c), stderr: "", stdout: "" }
+  if (out.frames.length > 0 || c.ended) {
+    return out
+  }
+  const inbox = inboxOf(c)
+  attach(inbox, actor)
+  if (limitMs > 0) {
+    const ticket = listen(inbox)
+    if (ticket != 0) clock.wait(ticket, limitMs)
+  }
+  const box = take(inbox)
+  if (box != null) {
+    rpcChild.feed(c, box.out)
+    rpcChild.keep(c, box.err)
+    out.stderr = box.err
+    if (box.code >= 0) {
+      rpcChild.end(c, box.code, "")
+    } else if (box.closed) {
+      rpcChild.end(c, -1, "")
+    }
+  }
+  out.frames = rpcChild.frames(c)
+  return out
+}
+
+function close(mut c: rpcChild.Channel) uses shell, network {
+  if (c.child >= 0 || c.fd >= 0) {
+    drop(inboxOf(c))
+  }
+  rpcChild.close(c)
+}

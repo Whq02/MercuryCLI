@@ -13,28 +13,13 @@ type Laid = { rows: string[], starts: int[] }
 
 type Fit = { laid: Laid, cap: int, top: int, inner: int }
 
-function shortest(x: float): string {
-  const text = `${x}`
-  if (!text.includes(".")) {
-    return text
-  }
-  let end = text.length
-  while (text.charCodeAt(end - 1) == 48) {
-    end -= 1
-  }
-  return text.charCodeAt(end - 1) == 46 ? text.slice(0, end - 1) : text.slice(0, end)
-}
-
-function pinnedCacheHitLines(pins: Pinned[]): string[] | null {
+function pinnedCacheHitLines(pins: Pinned[]): string[] {
   const withCache = pins.filter(p => p.cachedInPerMtok != null)
-  if (withCache.length == 0) {
-    return null
-  }
   let lines = [`automatic on the provider side \u{2014} recorded cache-hit input pricing (observed ${withCache[0].observedAt}):`]
   for (const p of withCache) {
     const cached = p.cachedInPerMtok ?? 0.0
     const cost = p.costInPerMtok
-    lines.push(cost != null ? `${p.displayName}: $${shortest(cached)}/M cache-hit vs $${shortest(cost)}/M miss` : `${p.displayName}: $${shortest(cached)}/M cache-hit`)
+    lines.push(cost != null ? `${p.displayName}: $${`${cached}`}/M cache-hit vs $${`${cost}`}/M miss` : `${p.displayName}: $${`${cached}`}/M cache-hit`)
   }
   return lines
 }
@@ -55,35 +40,44 @@ function kimiPinned(): Pinned[] {
   return pins
 }
 
-function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
+function familyRows(openaiLife: string): FamilyCachingRow[] {
   return [
     {
       route: "anthropic",
       lines: [
-        `tools, system prompt and standing reminders kept 1h${itemGap.GAP}conversation kept 5m`,
+        `tools, system prompt, standing reminders and conversation kept 5m or 1h, whichever costs you less`,
         "through a gateway: kept 5m",
-        `cache economy: reads 0.1\u{d7} input price${itemGap.GAP}5m writes 1.25\u{d7}${itemGap.GAP}1h writes 2\u{d7}`
+        `cache economy: reads 0.1\u{d7} input price (Opus and Sonnet from 5.5: 0.05\u{d7}, Fable and Mythos from 5.1: 0.025\u{d7})${itemGap.GAP}5m writes 1.25\u{d7}${itemGap.GAP}1h writes 2\u{d7}`
       ]
     },
     {
       route: "openai",
       lines: [
         "automatic for prompts \u{2265}1,024 tokens \u{2014} no code changes",
-        openaiKeeps12h ? `GPT-5.6+ with an API key: shared prefix marked, kept 12h${itemGap.GAP}routing.openai.promptCacheTtl 30m keeps it 30m` : `GPT-5.6+ with an API key: shared prefix marked, kept 30m (routing.openai.promptCacheTtl)${itemGap.GAP}writes 1.25\u{d7}`,
-        `cached input 0.1\u{d7} (GPT-6.3 Astra, 6.2 Astra/Sol and 6.1 Sol/Terra: 0.05\u{d7})${itemGap.GAP}GPT-5.6+ cache writes 1.25\u{d7} for 30m, 2.5\u{d7} for 12h (observed 2026-12-12)`
+        openaiLife == "" ? `GPT-5.6+ with an API key: shared prefix marked, kept 30m or 12h, whichever costs you less` : `GPT-5.6+ with an API key: shared prefix marked, kept ${openaiLife} (routing.openai.promptCacheTtl)`,
+        `cached input 0.1\u{d7} (GPT-6.3 Astra, 6.2 Astra/Sol and 6.1 Sol/Terra: 0.05\u{d7})${itemGap.GAP}GPT-5.6+ cache writes 1.25\u{d7} for 30m, 2.5\u{d7} for 12h (observed 2026-12-24)`
       ]
     },
     {
       route: "gemini",
       lines: [
-        "context caching, Google's own mechanism (observed 2026-08-24):",
+        "context caching, Google's own mechanism (observed 2026-12-24):",
         `implicit caching automatic on Gemini 2.5+${itemGap.GAP}minimum 2,048\u{2013}4,096 tokens by model`,
-        `explicit cache objects exist for manual reuse${itemGap.GAP}savings pass on automatically`
+        `cached input 0.1\u{d7}, 0.05\u{d7} on Gemini 4${itemGap.GAP}from 2027-01-12 Gemini 4 writes 1.25\u{d7}, kept 5m or longer`
       ]
     },
-    { route: "deepseek", lines: pinnedCacheHitLines(deepseekPinned()) ?? [NOTHING_RECORDED] },
-    { route: "moonshot", lines: pinnedCacheHitLines(kimiPinned()) ?? [NOTHING_RECORDED] },
+    { route: "deepseek", lines: [...pinnedCacheHitLines(deepseekPinned()), "half of that outside 01:00\u{2013}04:00 and 06:00\u{2013}10:00 UTC, Monday to Friday"] },
+    { route: "moonshot", lines: [...pinnedCacheHitLines(kimiPinned()), `K3 with an API key: kept 5m or 1h, whichever costs you less${itemGap.GAP}1h writes 2\u{d7}`] },
     { route: "zai", lines: ["implicit caching automatic on GLM"] },
+    { route: "xai", lines: [`automatic${itemGap.GAP}cached input 0.25\u{d7} (before Grok 4.6: 0.16\u{d7})${itemGap.GAP}no lifetime stated`] },
+    { route: "qwen", lines: [`marked and kept 5m on the pay-as-you-go endpoints of Singapore and Beijing${itemGap.GAP}reads 0.1\u{d7}, writes 1.25\u{d7}`, `automatic elsewhere${itemGap.GAP}reads 0.2\u{d7}`] },
+    { route: "meta", lines: [`automatic${itemGap.GAP}no lifetime stated`] },
+    { route: "mistral", lines: [`automatic${itemGap.GAP}cached input 0.1\u{d7}`] },
+    { route: "minimax", lines: [`automatic${itemGap.GAP}cached input 0.1\u{d7} to 0.2\u{d7}`] },
+    { route: "groq", lines: [`automatic${itemGap.GAP}cached input 0.5\u{d7}${itemGap.GAP}kept 2h`] },
+    { route: "cerebras", lines: [`automatic${itemGap.GAP}kept 5m to 1h${itemGap.GAP}cached input costs the same`] },
+    { route: "fireworks", lines: [`automatic${itemGap.GAP}cached input 0.5\u{d7}, or as the model's page says`] },
+    { route: "together", lines: [`automatic${itemGap.GAP}kept about 1h`] },
     { route: "openrouter", lines: ["GPT-6.2 and later: Mercury marks shared instructions on Chat and Responses. The provider sets the cache lifetime."] },
     { route: "zen", lines: ["GPT-6.2 and later: Mercury sends reusable instructions first. Zen decides what to cache."] },
     { route: "openai-compat", lines: ["the operator-named endpoint decides \u{2014} nothing recorded, nothing to adjust here"] },
@@ -182,8 +176,8 @@ function press(request: settingsPopup.SettingsPopupRequest, geometry: settingsPo
 }
 
 function opened(position: int, top: int): settingsPopup.SettingsPopupRequest uses files, shell {
-  const keeps = wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl") != "30m"
-  const h: Held = { rows: familyRows(keeps), top }
+  const life = wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl")
+  const h: Held = { rows: familyRows(life), top }
   return { ...settingsPopup.inputCard(VIEW), position, note: kept(h) }
 }
 

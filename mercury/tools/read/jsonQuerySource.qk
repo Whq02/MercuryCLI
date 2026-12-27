@@ -1,4 +1,4 @@
-type JsonQuerySource = { path: string, name: string, identity: string | null, generated: bool, far?: string, before?: string }
+type JsonQuerySource = { file: judgedFile.File, name: string, identity: string | null, generated: bool, far?: string, before?: string }
 
 type Asked = { source: string, directory: string, cwd: string, seat: string, model: string, use?: tool.Use }
 
@@ -6,21 +6,21 @@ function temporary(asked: Asked, text: string, name: string, identity: string | 
   const path = paths.join(filesPath.style(), asked.directory, "input.json")
   try {
     files.write(path, text)
+    return { file: judgedFile.own(path), name, identity: identity ?? hash.sha256Hex(text), generated: true }
   } catch (e: files.NotFound | files.Denied) {
     fail readJson.QueryFailed { message: `${e}` }
   }
-  return { path, name, identity: identity ?? hash.sha256Hex(text), generated: true }
 }
 
-function here(asked: Asked, path: string, name: string, identity: string | null): JsonQuerySource uses files fails readJson.QueryFailed {
+function here(asked: Asked, file: judgedFile.File, name: string, identity: string | null): JsonQuerySource uses files fails readJson.QueryFailed {
   const rich = sqliteTargetPreview.parseRichFormatTarget(name)
   if (rich != null && rich.kind == "archive" && rich.subtarget != "") {
-    const rendered = readRichFormats.renderArchiveTarget(path, rich.ext, rich.subtarget) catch (e: readRichFormats.RichRefusal) {
+    const rendered = readRichFormats.renderArchiveTarget(file, rich.ext, rich.subtarget) catch (e: readRichFormats.RichRefusal) {
       fail readJson.QueryFailed { message: e.message, modelMessage: e.modelMessage }
     }
     return temporary(asked, rendered.text, rich.subtarget, identity)
   }
-  return { path, name, identity, generated: false }
+  return { file, name, identity, generated: false }
 }
 
 function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, clock, random, screen, network, secrets fails readJson.QueryFailed {
@@ -29,11 +29,9 @@ function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, c
     const rich = remoteRead.richOf(source)
     const copy = readViewSource.remoteCopy(rich == null ? source : rich.containerPath, asked.use)
     try {
-      const read = here(asked, copy.file, source, copy.before)
-      if (read.generated) return { ...read, far: copy.far, before: copy.before }
       const path = paths.join(filesPath.style(), asked.directory, "input.json")
       files.rename(copy.file, path)
-      return { ...read, path, far: copy.far, before: copy.before }
+      return { ...here(asked, judgedFile.standing(source, path), source, copy.before), far: copy.far, before: copy.before }
     } finally {
       bridge.remoteCopyDone(copy.file)
     }
@@ -54,7 +52,7 @@ function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, c
         break
       }
     }
-    return here(asked, chosen, ref.id, null)
+    return here(asked, readJson.opened(asked.use, chosen, false), ref.id, null)
   }
   if (ref != null) {
     const resolved = resourceRegistry.resolveResource(source, { owner: asked.seat == "" ? "main" : asked.seat, cwd: asked.cwd, engineModel: asked.model, seat: asked.seat }).result
@@ -66,7 +64,7 @@ function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, c
     return temporary(asked, text, `${ref.id}.json`, resource.version)
   }
   const rich = sqliteTargetPreview.parseRichFormatTarget(source)
-  return here(asked, filesPath.expandPath(rich == null ? source : rich.containerPath, asked.cwd), source, null)
+  return here(asked, readJson.opened(asked.use, filesPath.expandPath(rich == null ? source : rich.containerPath, asked.cwd), false), source, null)
 }
 
 function remoteChanged(source: JsonQuerySource): bool uses files, shell, clock, random fails readJson.QueryFailed {

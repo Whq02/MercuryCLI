@@ -12,18 +12,6 @@ let negotiated = 0
 let negotiatedVersion = ""
 let lastUnreachable = 0
 
-function daemonDir(): string uses files, shell {
-  return daemonHome.daemonDir()
-}
-
-function daemonStatePath(): string uses files, shell {
-  return daemonHome.daemonStatePath()
-}
-
-function readDaemonState(): daemonHome.DaemonState | null uses files, shell {
-  return daemonHome.readDaemonState()
-}
-
 function currentVersion(): string {
   return product.MERCURY_VERSION
 }
@@ -58,7 +46,7 @@ function controlTempFolder(): string uses files, shell fails ControlFolder {
 }
 
 function controlPathIn(dir: string): string uses files, shell fails ControlFolder {
-  if (planeShared()) {
+  if (files.system() == "windows") {
     return `${PIPE_HEAD}${numerals.hex(shaone.digest(directoryIdentity.directoryIdentity(dir).key.bytes())).slice(0, 12)}`
   }
   const preferred = `${dir}/control.sock`
@@ -73,15 +61,11 @@ function controlPathIn(dir: string): string uses files, shell fails ControlFolde
 }
 
 function controlSockPath(): string uses files, shell fails ControlFolder {
-  const dir = daemonDir()
-  if (planeShared()) {
+  const dir = daemonHome.daemonDir()
+  if (files.system() == "windows") {
     daemonHome.ensureDaemonHomeDir(dir)
   }
   return controlPathIn(dir)
-}
-
-function planeShared(): bool uses files {
-  return files.system() == "windows"
 }
 
 function planeHomeHash(plane: string): string | null uses files {
@@ -103,7 +87,7 @@ function planeHomeHash(plane: string): string | null uses files {
 
 function predecessorSockPathOf(pid: int, plane: string): string uses files {
   const path = `${plane}.${pid}`
-  if (planeShared() || path.length <= SUN_PATH_SAFE_MAX) {
+  if (files.system() == "windows" || path.length <= SUN_PATH_SAFE_MAX) {
     return path
   }
   const hash = planeHomeHash(plane)
@@ -116,36 +100,28 @@ function predecessorSockPath(pid: int): string uses files, shell fails ControlFo
 
 function ownControlSockPath(): string uses files, shell fails ControlFolder {
   const plane = controlSockPath()
-  return planeShared() ? plane : predecessorSockPathOf(shell.self(), plane)
+  return files.system() == "windows" ? plane : predecessorSockPathOf(shell.self(), plane)
 }
 
-function digitsOnly(text: string): int | null {
-  if (text == "") {
-    return null
-  }
-  for (let i = 0; i < text.length; i += 1) {
-    if (text[i] < "0" || text[i] > "9") {
-      return null
-    }
-  }
-  return parseInt(text)
-}
-
-function predecessorSockPidOf(entry: string, plane: string): int | null uses files {
-  const name = paths.basename(filesPath.style(), plane)
-  if (entry.startsWith(`${name}.`)) {
-    return digitsOnly(entry.slice(name.length + 1))
-  }
+function predecessorSockets(plane: string): { name: string, pid: int }[] uses files {
+  const style = filesPath.style()
+  const full = `${paths.basename(style, plane)}.`
   const hash = planeHomeHash(plane)
-  const head = hash == null ? "" : `${hash}.`
-  if (!entry.startsWith(head) || !entry.endsWith(".sock")) {
-    return null
+  const short = hash == null ? "" : `${hash}.`
+  const entries = files.list(paths.dirname(style, plane), [full, short]) catch {
+    return []
   }
-  return digitsOnly(entry.slice(head.length, entry.length - 5))
+  let sockets: { name: string, pid: int }[] = []
+  for (const { name } of entries) {
+    const pid = name.startsWith(full) ? numerals.whole(name.slice(full.length)) : name.endsWith(".sock") ? numerals.whole(name.slice(short.length, name.length - 5)) : null
+    if (pid == null) continue
+    sockets.push({ name, pid })
+  }
+  return sockets
 }
 
 function localControlPath(path: string): bool uses files {
-  if (!planeShared()) {
+  if (files.system() != "windows") {
     return path.startsWith("/")
   }
   if (!path.startsWith(PIPE_HEAD) || path.length != PIPE_HEAD.length + 12) {
@@ -160,23 +136,23 @@ function localControlPath(path: string): bool uses files {
 }
 
 function controlConnectPath(): string uses files, shell fails ControlFolder {
-  return controlConnectPathIn(daemonDir())
+  return controlConnectPathIn(daemonHome.daemonDir())
 }
 
-function controlConnectPathIn(dir: string): string uses files, shell fails ControlFolder {
-  const state = daemonHome.readDaemonStateIn(dir)
+function controlConnectPathIn(dir: string, known: daemonHome.DaemonState | null = null): string uses files, shell fails ControlFolder {
+  const state = known ?? daemonHome.readDaemonStateIn(dir)
   if (state != null && localControlPath(state.controlSock) && state.pid > 0 && shell.alive(state.pid)) {
-    return !planeShared() && planeHomeHash(state.controlSock) != null ? controlPathIn(dir) : state.controlSock
+    return files.system() != "windows" && planeHomeHash(state.controlSock) != null ? controlPathIn(dir) : state.controlSock
   }
   return controlPathIn(dir)
 }
 
 function controlKeyPath(): string uses files, shell {
-  return `${daemonDir()}/control.key`
+  return `${daemonHome.daemonDir()}/control.key`
 }
 
 function daemonLockPath(): string uses files, shell {
-  return `${daemonDir()}/daemon.lock`
+  return `${daemonHome.daemonDir()}/daemon.lock`
 }
 
 type Written = {
@@ -206,24 +182,31 @@ function recordText(state: daemonHome.DaemonState): string {
 }
 
 function writeDaemonState(state: daemonHome.DaemonState): bool uses files, shell {
-  return daemonHome.publishInDaemonHome("the daemon record", daemonStatePath(), recordText(state))
+  return daemonHome.publishInDaemonHome("the daemon record", daemonHome.daemonStatePath(), recordText(state))
+}
+
+function changeDaemonState(change: (state: daemonHome.DaemonState) => daemonHome.DaemonState, of: int | null = null): bool uses files, shell {
+  const self = of ?? shell.self()
+  let mine = false
+  const kept = daemonHome.changeInDaemonHome("the daemon record", daemonHome.daemonStatePath(), text => {
+    const held = catch json.parse<daemonHome.DaemonState>(text ?? "")
+    mine = held.ok && held.value.pid == self
+    return held.ok && held.value.pid == self ? recordText(change(held.value)) : null
+  })
+  return kept && mine
 }
 
 function ownsControlPlaneSync(): bool uses files, shell {
-  return readDaemonState()?.pid == shell.self()
+  return daemonHome.readDaemonState()?.pid == shell.self()
 }
 
-function markDaemonStoppingSync(now: int): bool uses files, shell {
-  const current = readDaemonState()
-  if (current == null || current.pid != shell.self() || !daemonHome.daemonHomeStands("the daemon record")) {
-    return false
-  }
-  return daemonHome.publishInDaemonHome("the daemon record", daemonStatePath(), recordText({ ...current, state: "stopping", stoppingAt: now }))
+function markDaemonStoppingSync(now: int, of: int | null = null): bool uses files, shell {
+  return daemonHome.daemonHomeStands("the daemon record") && changeDaemonState(held => ({ ...held, state: "stopping", stoppingAt: now }), of)
 }
 
 function clearDaemonState() uses files, shell {
   if (ownsControlPlaneSync()) {
-    daemonHome.removed(daemonStatePath())
+    daemonHome.removed(daemonHome.daemonStatePath())
   }
 }
 
@@ -234,7 +217,7 @@ function clearControlKey() uses files, shell {
 }
 
 function clearDeadDaemonRecords() uses files, shell {
-  daemonHome.removed(daemonStatePath())
+  daemonHome.removed(daemonHome.daemonStatePath())
   daemonHome.removed(daemonLockPath())
   daemonHome.removed(controlKeyPath())
 }
@@ -270,7 +253,7 @@ function readKeyIn(dir: string): string | null uses files, shell {
 }
 
 function readLiveControlKey(): string | null uses files, shell {
-  return readKeyIn(daemonDir())
+  return readKeyIn(daemonHome.daemonDir())
 }
 
 door function rememberedKey(): string {
@@ -357,7 +340,7 @@ function framed(frame: Map<string, json.Value>): string {
 }
 
 function unreachable(path: string): protocol.DaemonReply uses files {
-  if (planeShared()) {
+  if (files.system() == "windows") {
     return protocol.refused("ENOCONN", "daemon unreachable (ENOENT)")
   }
   try {
@@ -374,11 +357,11 @@ function daemonServes(timeoutMs: int, path: string): Served uses files, shell, n
   let ping = request("ping")
   ping.set("proto", { kind: "int", int: protoToStamp() })
   const reply = rpcOnce(framed(ping), timeoutMs, path, { probe: true })
-  return { serves: reply.ok, working: protocol.number(reply.fields, "working") }
+  return { serves: reply.ok, working: jsonvalue.intOf(reply.fields.get("working")) }
 }
 
 function rpcOnce(line: string, timeoutMs: int, path: string, opts: RpcOptions): protocol.DaemonReply uses files, shell, network, clock {
-  const started = clock.now()
+  const started = clock.awake()
   const conn = network.connect(path, timeoutMs) catch {
     return unreachable(path)
   }
@@ -396,35 +379,33 @@ function rpcOnce(line: string, timeoutMs: int, path: string, opts: RpcOptions): 
     }
   }
   let written = false
-  let collected: int[] = []
+  let collected = ""
   try {
-    network.send(conn, `${line}\n`.bytes(), timeoutMs)
+    network.sendText(conn, `${line}\n`, timeoutMs)
     written = true
     let wait = timeoutMs
     while (true) {
-      const chunk = network.receive(conn, 65536, wait) catch {
+      const chunk = network.receiveText(conn, 65536, wait) catch {
         TimedOut => {
           let pong: Served = { serves: false, working: null }
           if (!probe) {
             pong = daemonServes(timeoutMs, path)
           }
-          const left = timeoutMs - (clock.now() - started)
+          const left = timeoutMs - (clock.awake() - started)
           const working = pong.working
           if (!pong.serves || working == 0 || (working == null && left <= 0)) {
             network.close(conn)
-            return { ...protocol.refused("ETIMEOUT", `daemon did not answer within ${clock.now() - started}ms (ETIMEOUT)`), frameWritten: written }
+            return { ...protocol.refused("ETIMEOUT", `daemon did not answer within ${clock.awake() - started}ms (ETIMEOUT)`), frameWritten: written }
           }
           wait = working == null && left < timeoutMs ? left : timeoutMs
           continue
         }
       }
-      if (chunk.length == 0) {
+      if (chunk == "") {
         break
       }
-      for (const b of chunk) {
-        collected.push(b)
-      }
-      if (chunk.includes(10)) {
+      collected += chunk
+      if (chunk.includes("\n")) {
         break
       }
     }
@@ -433,11 +414,11 @@ function rpcOnce(line: string, timeoutMs: int, path: string, opts: RpcOptions): 
     return { ...protocol.refused("ENOCONN", "daemon unreachable (ECONNRESET)"), frameWritten: written }
   }
   network.close(conn)
-  const end = collected.indexOf(10)
+  const end = collected.indexOf("\n")
   if (end < 0) {
     return { ...protocol.refused("ENOCONN", "daemon closed without reply"), frameWritten: written }
   }
-  const reply = protocol.read(String.fromCharCode(...collected.slice(0, end)))
+  const reply = protocol.read(collected.slice(0, end))
   return answeredBy == null ? reply : { ...reply, answeredBy }
 }
 
@@ -453,8 +434,8 @@ function forMember(member: profiles.Member, asked: Map<string, json.Value>, time
 function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): protocol.DaemonReply uses files, shell, network, clock {
   const timeoutMs = opts.timeoutMs ?? 2000
   const profileDir = opts.profileDir ?? null
-  const op = protocol.text(asked, "op")
-  const action = protocol.text(asked, "action")
+  const op = jsonvalue.textAt(asked, "op")
+  const action = jsonvalue.textAt(asked, "action")
   let path = opts.path ?? ""
   if (path == "") {
     path = controlConnectPath() catch (e: ControlFolder) {
@@ -477,7 +458,7 @@ function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): pro
     noteUnreachable(clock.now())
   }
   if (authed && !reply.ok && reply.code == "EAUTH") {
-    const stale = protocol.text(outbound, "auth")
+    const stale = jsonvalue.textAt(outbound, "auth")
     if (profileDir == null) rememberKey("")
     const fresh = profileDir == null ? controlKeyForStamp() : readKeyIn(profileDir) ?? ""
     if (fresh != "" && fresh != stale) {
@@ -485,16 +466,16 @@ function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): pro
       reply = rpcOnce(framed(outbound), timeoutMs, path, opts)
     }
   }
-  const host = protocol.number(reply.fields, "host")
+  const host = jsonvalue.intOf(reply.fields.get("host"))
   if (!reply.ok && reply.code == "EREDIRECT" && host != null && host > 0) {
     const door = predecessorSockPathOf(host, path)
     reply = rpcOnce(framed(outbound), timeoutMs, door, opts)
     if (!reply.ok && reply.code == "EREDIRECT") {
-      const again = protocol.number(reply.fields, "host")
+      const again = jsonvalue.intOf(reply.fields.get("host"))
       reply = protocol.refused("EREFUSED", `the earlier daemon (process ${again == null ? "?" : `${again}`}) sent this request on again; Mercury follows a daemon's redirect once`)
     }
   }
-  const serverProto = protocol.number(reply.fields, "serverProto")
+  const serverProto = jsonvalue.intOf(reply.fields.get("serverProto"))
   if (opts.protoRetry != false && !reply.ok && reply.code == "EPROTO" && serverProto != null && serverProto >= protocol.MIN_PROTO && serverProto < protoToStamp()) {
     noteDaemonProto(serverProto)
     outbound.set("proto", { kind: "int", int: serverProto })
@@ -519,7 +500,7 @@ function acquireDaemonLock(now: int): int | null uses files, shell, random fails
   } catch (e: files.Locked) {
     return null
   }
-  const owner = `hermes-daemon-${oauthLifecycle.uuid(random.bytes(16))}`
+  const owner = `hermes-daemon-${uuid.formatted(random.bytes(16))}`
   const record: planeRecords.LockRecord = { id: owner, startedAt: now, owner, pid: shell.self(), acquiredAt: now, procStart: ownerWatch.getProcessStartToken(shell.self()) ?? "" }
   try {
     files.bufferedWrite(daemonLockPath(), json.stringify(record))
@@ -530,4 +511,3 @@ function acquireDaemonLock(now: int): int | null uses files, shell, random fails
   }
   return held
 }
-

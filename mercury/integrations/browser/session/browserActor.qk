@@ -1,13 +1,17 @@
 const ASK_WAIT_MS = 600000
 const END_WAIT_MS = 10000
-type Census = { owner: string, lane: string, url: string | null, live: bool }
+type Census = { owner: string, lane: string, live: bool }
+
+type HeldProfile = { owner: string, lock: int }
 
 const IDLE_STEP = 40
 const DISPOSE = "dispose"
 
 let enlisted: string[] = []
 let census: Census[] = []
-let profiles: Map<string, string> = new Map()
+let profiles: Map<string, HeldProfile> = new Map()
+let awaited: Map<string, keptTabs.KeptTab[]> = new Map()
+let left: Map<string, string> = new Map()
 
 function address(owner: string): string {
   return `browser:${owner}`
@@ -47,74 +51,114 @@ door function rows(): Census[] {
   return census
 }
 
-door function holdProfile(owner: string, dir: string) {
-  profiles.set(dir, owner)
+door function holdProfile(owner: string, dir: string, lock: int) {
+  profiles.set(dir, { owner, lock })
 }
 
-door function releaseProfile(owner: string, dir: string) {
+door function releaseProfile(owner: string, dir: string): int {
   const held = profiles.get(dir)
-  if (held == null || held != owner) {
-    return
+  if (held == null || held.owner != owner) {
+    return siteProfiles.UNHELD
   }
   profiles.delete(dir)
-}
-
-door function profileHeldElsewhere(owner: string, dir: string): bool {
-  const held = profiles.get(dir)
-  return held != null && held != owner
+  return held.lock
 }
 
 door function summon(actor: string, owner: string, lane: string) uses files, network, shell, clock, random, secrets {
   if (!enlisted.includes(owner)) {
     enlisted.push(owner)
   }
-  if (!rpcMail.alive(actor)) {
+  if (rpcMail.claim(actor)) {
     rpcMail.enlist(actor, jobs.kept(spawn run(actor, owner, lane)))
   }
 }
 
-door function dismissed(owner: string) {
-  enlisted = enlisted.filter(each => each != owner)
+door function dismissed(owner: string, retired: bool = true) {
+  if (retired) enlisted = enlisted.filter(each => each != owner)
+  left.delete(owner)
 }
 
-door function abandon(owner: string) {
+door function awaits(owner: string, tabs: keptTabs.KeptTab[]) {
+  awaited.set(owner, tabs)
+}
+
+door function takeAwaited(owner: string): keptTabs.KeptTab[] {
+  const tabs = awaited.get(owner) ?? []
+  awaited.delete(owner)
+  return tabs
+}
+
+door function leaves(owner: string, tabs: string) {
+  left.set(owner, tabs)
+}
+
+door function tabsOf(owner: string): string {
+  return left.get(owner) ?? "[]"
+}
+
+door function abandon(owner: string) uses files {
   census = census.filter(row => row.owner != owner)
   for (const key of profiles.keys()) {
-    if (profiles.get(key) == owner) {
-      profiles.delete(key)
+    const held = profiles.get(key)
+    if (held == null || held.owner != owner) {
+      continue
     }
+    siteProfiles.unhold(held.lock)
+    profiles.delete(key)
   }
 }
 
-function disposeOwner(owner: string) uses clock {
+function tell(owner: string, lane: string, body: string) uses files, network, shell, clock, random, secrets {
   const actor = address(owner)
-  if (rpcMail.alive(actor)) {
-    rpcMail.wait(actor, owner, rpcMail.post(actor, owner, DISPOSE), "", clock.awake() + END_WAIT_MS) catch (e: rpcMail.Fell) {
-      abandon(owner)
-    }
-  }
-  dismissed(owner)
+  rpcMail.post(actor, owner, body)
+  summon(actor, owner, lane)
 }
 
-function liveBrowserSessionCensus(): Census[] {
-  return rows()
+door function requestDisposal(actor: string, owner: string): int {
+  if (rpcMail.alive(actor)) return rpcMail.post(actor, owner, DISPOSE)
+  dismissed(owner)
+  return 0
+}
+
+function disposeOwner(owner: string) uses files, clock {
+  const actor = address(owner)
+  const serial = requestDisposal(actor, owner)
+  if (serial == 0) return
+  rpcMail.wait(actor, owner, serial, "", clock.awake() + END_WAIT_MS) catch (e: rpcMail.Fell) {
+    abandon(owner)
+    dismissed(owner)
+  }
+}
+
+door function disposed(letter: rpcMail.Letter): bool {
+  rpcMail.answer(letter.serial, "")
+  const retired = rpcMail.retire(letter.actor, letter.owner)
+  dismissed(letter.owner, retired)
+  return retired
 }
 
 function run(actor: string, owner: string, lane: string): int uses files, network, shell, clock, random, secrets {
   let w = sessionShapes.world(owner, lane)
+  keptTabs.back(w, takeAwaited(owner))
   while (true) {
     const letter = rpcMail.take(actor)
     if (letter != null && letter.body == DISPOSE) {
       owners.disposeBrowserOwner(w)
+      report({ owner, lane: owners.ownerLane(w), live: false })
+      if (disposed(letter)) return 0
       w = sessionShapes.world(owner, lane)
-      reportWorld(w)
-      rpcMail.answer(letter.serial, "")
+      keptTabs.back(w, takeAwaited(owner))
     } else if (letter != null) {
       rpcMail.unhalt(actor, owner)
-      w.halted = false
       owners.compact(w)
+      if (letter.body == chromiumSearch.EXPECTED) {
+        chromiumSearch.ready(w)
+        reportWorld(w)
+        continue
+      }
       const reply = owner.startsWith(chromiumSearch.OWNER_PREFIX) ? chromiumSearch.serve(w, letter.body) : BrowserTool.serve(w, letter.body)
       owners.compact(w)
+      leaves(owner, json.stringify(w.kept))
       reportWorld(w)
       rpcMail.answer(letter.serial, reply)
     } else {
@@ -131,17 +175,7 @@ function reportWorld(w: sessionShapes.World) {
       live = true
     }
   }
-  let url: string | null = null
-  const t = owners.activeSession(w, sessionShapes.MAIN_TAB)
-  const shown = t >= 0 ? t : owners.liveTabs(w) > 0 ? owners.browserTabs(w)[0] : -1
-  if (live && shown >= 0) {
-    const h = owners.holdOf(w, shown)
-    const p = h < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[shown].target)
-    if (p >= 0) {
-      url = w.holds[h].pages[p].url
-    }
-  }
-  report({ owner: w.owner, lane: owners.ownerLane(w), url, live: live || w.launching })
+  report({ owner: w.owner, lane: owners.ownerLane(w), live: live || w.launching })
 }
 
 function idle(mut w: sessionShapes.World) uses files, network, shell, clock, random, secrets {
@@ -168,11 +202,10 @@ function idle(mut w: sessionShapes.World) uses files, network, shell, clock, ran
   if (live.length > 0 && owners.liveTabs(w) == 0) {
     reportWorld(w)
   }
-  const idleDue = w.idleDue
-  if (idleDue != null && clock.awake() >= idleDue) {
-    owners.idleLapse(w)
+  if (owners.idleLapse(w)) {
     reportWorld(w)
   }
+  owners.memoryLapse(w)
   owners.compact(w)
 }
 

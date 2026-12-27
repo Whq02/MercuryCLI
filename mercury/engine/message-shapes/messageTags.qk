@@ -23,5 +23,3 @@ const MESSAGE_TAG = "message"
 const STRUCTURED_TAG = "structured"
 const CREWMATE_MESSAGE_TAG = "crewmate-message"
 const CHANNEL_TAG = "channel"
-const COMMON_HELP_ARGS = ["help", "-h", "--help"]
-const COMMON_INFO_ARGS = ["list", "show", "display", "current", "view", "get", "check", "describe", "print", "version", "about", "status", "?"]

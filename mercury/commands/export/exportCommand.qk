@@ -8,6 +8,8 @@ type ExportSession = { id: string, started: string | null, cwd: string, models: 
 
 type TranscriptExport = { session: ExportSession, messages: ExportMessage[] }
 
+const MOST_BESIDE = 1000
+
 function stamp(at: int | null): string {
   if (at == null) {
     return ""
@@ -66,20 +68,21 @@ function typed(part: dialog.Part): string {
 }
 
 function carriedOver(words: string): bool {
-  return words.startsWith(prompts.TURNOVER_INTRO) || words == prompts.systemReminder(prompts.turnAskNote("operator")) || words == prompts.systemReminder(prompts.turnAskNote("lead"))
+  return words.startsWith(prompts.TURNOVER_INTRO) || turnAsk.isNote(words)
 }
 
 function crewSaid(history: dialog.Turn[], record: string): ExportMessage[] uses files, shell {
-  const text = files.read(boardSeam.boardFileOf(record)) catch {
+  const board = boardSeam.shownOf(record, null)
+  if (board == null) {
     return []
   }
-  const saved = crew.savedLines(text)
   let lines: ExportMessage[] = []
   let at = 0
-  for (const row of Messages.transcriptRows(history, streamToScreen.idle(), [], saved.lines, false, false, saved.launchedAt, null, true, false, true, false)) {
+  let open = crew.closed()
+  for (const row of Messages.compose(history, Messages.wholeSpan(), { ...Messages.recordScene(null), timeline: board.lines, launchedAt: board.launchedAt, follow: false }).rows) {
     if (row.kind == "crew") {
       at = row.at ?? at
-      lines.push({ role: "system", at: stamp(at), text: row.words, tools: [] })
+      lines.push({ role: "system", at: stamp(at), text: Messages.crewWords(open, row.words), tools: [] })
     }
   }
   return lines
@@ -91,7 +94,7 @@ function tell(mut out: Telling, history: dialog.Turn[], follows: bool) fails reg
   for (const turn of history) {
     for (const part of turn.parts) {
       if (part.kind == "result") {
-        results.set(part.id, filesReadInMessages.withoutReminders(part.text).trimEnd())
+        results.set(part.id, noticeRows.withoutReminders(part.text).trimEnd())
       }
     }
   }
@@ -140,11 +143,11 @@ function tell(mut out: Telling, history: dialog.Turn[], follows: bool) fails reg
         if (!first(out, `${part.id} ${turn.at ?? 0}`)) {
           continue
         }
-        const input = json.parse(redactSecrets.redact(out.redactor, json.stringify(toolViewsRegistry.parsed(part.text)))) catch {
+        const input = json.parse(redactSecrets.redact(out.redactor, json.stringify(wirecore.parse(part.text)))) catch {
           continue
         }
         const result = results.get(part.id)
-        used.push({ name: part.name, input, result: result == null ? null : truncate(redactSecrets.redact(out.redactor, result)) })
+        used.push({ name: part.name, input, result: result == null ? null : truncate(redactSecrets.redact(out.redactor, part.name == namesRead.READ_TOOL_NAME ? readRows.eachNumbered(result) : result)) })
       } else if (part.kind == "result" && !paired.has(part.id) && first(out, `${part.id} ${turn.at ?? 0}`)) {
         out.messages.push({ role: "tool", at, text: truncate(redactSecrets.redact(out.redactor, results.get(part.id) ?? "")), tools: [] })
       }
@@ -170,15 +173,16 @@ function withCrew(messages: ExportMessage[], said: ExportMessage[]): ExportMessa
 }
 
 function transcriptExport(record: string, cwd: string): TranscriptExport uses files, shell, clock fails regexparse.BadPattern | regexprog.TooBig {
-  let out: Telling = { redactor: redactSecrets.createSecretRedactor([]), seen: new Set(), messages: [], started: null, models: [] }
-  const history = transcriptReader.history(record)
+  let out: Telling = { redactor: redactSecrets.createKnownSecretRedactor([]), seen: new Set(), messages: [], started: null, models: [] }
+  const history = useChatSession.whole(record).history
   let follows = false
   for (const part of historyParts.sealedExtents(historyParts.historyHead(record))) {
-    const older = transcriptsFold.recall(files.read(part.path)) catch {
+    const older = resumeSnapshot.until(part.path, null, true) catch {
       follows = false
       continue
     }
-    tell(out, older.history, follows)
+    resumeSnapshot.released(part.path)
+    tell(out, older.past.history, follows)
     follows = true
   }
   tell(out, history, follows)
@@ -339,8 +343,45 @@ function exported(chatting: chat.Chatting): TranscriptExport | null uses files, 
   return transcriptExport(chatting.kept.record, filesCwd.getCwd("")) catch { return null }
 }
 
-function written(name: string, text: string): string uses files, shell {
-  const path = filesPath.expandPath(name, filesCwd.getCwd(""))
+function beside(path: string, n: int): string {
+  const slash = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  const dot = path.lastIndexOf(".")
+  return dot > slash ? `${path.slice(0, dot)}-${n}${path.slice(dot)}` : `${path}-${n}`
+}
+
+function another(path: string, opening: string[]): bool uses files {
+  let at = 0
+  try {
+    for (const line of files.lines(path)) {
+      if (at >= opening.length || (at + 1 == opening.length ? !line.startsWith(opening[at]) : line != opening[at])) {
+        return true
+      }
+      at += 1
+      if (at == opening.length) {
+        return false
+      }
+    }
+  } catch (e: NotFound) {
+    return false
+  } catch (e: Denied) {
+    return true
+  }
+  return true
+}
+
+function written(name: string, text: string, session: string): string uses files, shell {
+  const asked = filesPath.expandPath(name, filesCwd.getCwd(""))
+  const named = text.indexOf(session)
+  const opening = named < 0 ? [] : text.slice(0, named + session.length).split("\n")
+  let path = asked
+  let n = 2
+  while (another(path, opening)) {
+    if (n > MOST_BESIDE) {
+      return ""
+    }
+    path = beside(asked, n)
+    n += 1
+  }
   try {
     files.write(path, text)
     return path
@@ -368,7 +409,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
     return "done"
   }
   const name = ExportDialog.normalizeTxtFilename(order.slice(ExportDialog.FILE.length))
-  const path = written(name, text)
+  const path = written(name, text, document.session.id)
   if (path == "") {
     chatting.status = 1
   }
@@ -395,7 +436,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     return "done"
   }
   const name = asJson ? trimmed : forceTxtExtension(trimmed)
-  const path = written(name, text)
+  const path = written(name, text, document.session.id)
   if (path == "") {
     chatting.status = 1
   }

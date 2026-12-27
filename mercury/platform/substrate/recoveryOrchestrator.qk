@@ -7,7 +7,6 @@ type EpochSweep = { listsChecked: int, removed: int }
 type DaemonRecords = { state: "live" | "clean" | "reconciled", cleaned: string[] }
 
 type BootRecoveryReport = {
-  schema: int,
   scope: BootRecoveryScope,
   startedAt: string,
   durationMs: int,
@@ -81,10 +80,6 @@ function bootRecoveryStatusLine(s: BootRecoveryState): BootRecoveryStatusLine | 
   return { text: `boot recovery: ${parts.join(itemGap.GAP)}`, tone: unrecoverable > 0 || r.errors.length > 0 ? "warn" : "ok" }
 }
 
-function join(dir: string, name: string): string uses files {
-  return paths.join(filesPath.style(), dir, name)
-}
-
 function children(root: string): string[] uses files {
   let out: string[] = []
   const entries = files.list(root) catch {
@@ -102,6 +97,9 @@ function collectSweepDirs(mut notes: string[]): string[] uses files, shell {
   let dirs: string[] = []
   let candidates = 0
   const push = (d: string) => {
+    if (dirs.includes(d)) {
+      return
+    }
     candidates += 1
     if (dirs.length < SWEEP_DIR_CAP) {
       dirs.push(d)
@@ -109,19 +107,26 @@ function collectSweepDirs(mut notes: string[]): string[] uses files, shell {
   }
   const home = settings.home() ?? ""
   push(home)
-  push(join(home, "recovery"))
-  push(changeSetContracts.changeSetJournalDir())
-  const tasksRoot = join(home, "tasks")
-  for (const name of children(tasksRoot)) {
-    push(join(tasksRoot, name))
+  const own = files.list(home) catch {
+    return dirs
   }
-  const daemon = controlSocket.daemonDir()
+  for (const entry of own) {
+    if (entry.kind == "folder") {
+      push(filesPath.join(home, entry.name))
+    }
+  }
+  push(changeSetContracts.changeSetJournalDir())
+  const tasksRoot = filesPath.join(home, "tasks")
+  for (const name of children(tasksRoot)) {
+    push(filesPath.join(tasksRoot, name))
+  }
+  const daemon = daemonHome.daemonDir()
   push(daemon)
-  push(join(daemon, "journal"))
-  push(join(daemon, "outcomes"))
-  const handoffRoot = join(daemon, "handoff")
+  push(filesPath.join(daemon, "journal"))
+  push(filesPath.join(daemon, "outcomes"))
+  const handoffRoot = filesPath.join(daemon, "handoff")
   for (const name of children(handoffRoot)) {
-    push(join(handoffRoot, name))
+    push(filesPath.join(handoffRoot, name))
   }
   if (candidates > SWEEP_DIR_CAP) {
     notes.push(`orphan sweep bounded to ${SWEEP_DIR_CAP}/${candidates} dirs this boot \u{2014} coverage is partial`)
@@ -133,14 +138,17 @@ function sweepOrphanTemps(mut notes: string[]): SweptTemps uses files, shell, cl
   const dirs = collectSweepDirs(notes)
   let removed = 0
   for (const dir of dirs) {
-    removed += durablePublish.cleanupOrphanDurableTemps(dir).length
+    removed += durablePublish.cleanupOrphanTemps(dir, durablePublish.isHomeTempName).length
+  }
+  for (const packs of [bashPack.BASH_PACK_PATH, nativeLoader.NATIVE_PACK_PATH]) {
+    removed += durablePublish.cleanupOrphanTemps(filesPath.join(settings.home() ?? "", packs), durablePublish.isPackTempName, true).length
   }
   return { dirsSwept: dirs.length, removed }
 }
 
 function sweepTaskEpochs(mut errors: string[], mut notes: string[]): EpochSweep uses files, shell, clock, random {
   let out: EpochSweep = { listsChecked: 0, removed: 0 }
-  const lists = children(join(settings.home() ?? "", "tasks"))
+  const lists = children(filesPath.join(settings.home() ?? "", "tasks"))
   let epochBearing: string[] = []
   for (const list of lists) {
     const epoch = tasks.readTaskEpoch(list) catch {
@@ -202,7 +210,6 @@ function runBootRecovery(scope: BootRecoveryScope): BootRecoveryReport uses file
   const deadEpochTasks = sweepTaskEpochs(errors, notes)
   const rec = reconcileRecords.reconcileDaemonRecords()
   let report: BootRecoveryReport = {
-    schema: 1,
     scope,
     startedAt: dates.format(startedMs) ?? "",
     durationMs: 0,
@@ -232,14 +239,14 @@ function countOrphanDurableTemps(): OrphanCount uses files, shell, clock {
   let stale = 0
   const cutoff = clock.now() - 600000
   for (const dir of dirs) {
-    const names = files.list(dir) catch (e: files.NotFound) {
+    const names = files.list(dir) catch {
       continue
     }
     for (const entry of names) {
-      if (!durablePublish.isDurableTempName(entry.name)) {
+      if (!durablePublish.isHomeTempName(entry.name)) {
         continue
       }
-      const s = files.stat(join(dir, entry.name)) catch (e: files.NotFound) {
+      const s = files.stat(filesPath.join(dir, entry.name)) catch (e: files.NotFound) {
         continue
       }
       if (s.modified / 1000000 < cutoff) {

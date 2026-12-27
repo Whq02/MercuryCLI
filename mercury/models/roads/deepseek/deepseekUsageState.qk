@@ -1,6 +1,6 @@
 const PROBE_TIMEOUT_MS = 10000
 
-type DeepseekBalanceInfo = { currency: string, totalBalance: string, grantedBalance?: string, toppedUpBalance?: string }
+type DeepseekBalanceInfo = { currency: string, totalBalance: string }
 
 type DeepseekObservedBalance = { observedAtMs: int, isAvailable: bool, balances: DeepseekBalanceInfo[] }
 
@@ -42,9 +42,7 @@ function decodeDeepseekBalance(body: json.Value, nowMs: int): DeepseekObservedBa
     if (currency == null || currency.kind != "string" || total == null || total.kind != "string") {
       continue
     }
-    const granted = wirecore.at(raw, "granted_balance")
-    const toppedUp = wirecore.at(raw, "topped_up_balance")
-    balances.push({ currency: currency.string, totalBalance: total.string, grantedBalance: granted != null && granted.kind == "string" ? granted.string : null, toppedUpBalance: toppedUp != null && toppedUp.kind == "string" ? toppedUp.string : null })
+    balances.push({ currency: currency.string, totalBalance: total.string })
   }
   const available = wirecore.at(body, "is_available")
   return { observedAtMs: nowMs, isAvailable: available != null && available.kind == "bool" && available.bool, balances }

@@ -5,5 +5,5 @@ function hasPermissionsToUseTool(call: wrapper.Call, read: engine.ContextRead): 
 }
 
 function checkRuleBasedPermissions(tool: permissions.PermissionTool, input: json.Value, read: engine.ContextRead): permissions.PermissionResult | null uses files, shell, clock, random, screen, network, secrets {
-  return engine.decideRuleBasedPermissions(tool, input, read).decision
+  return fsOperations.inOneDecision(() => engine.decideRuleBasedPermissions(tool, input, read).decision)
 }

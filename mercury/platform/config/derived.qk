@@ -13,5 +13,5 @@ function loadCopyOnSelect() uses files, shell {
 }
 
 function isMercurySubstrateProfileOn(): bool uses shell {
-  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SUBSTRATE"))
+  return !flagOff.flagReadsOff(flagRegistry.flagEnv("MERCURY_SUBSTRATE"))
 }

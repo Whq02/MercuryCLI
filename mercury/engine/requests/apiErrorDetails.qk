@@ -1,14 +1,14 @@
-const SSL_ERROR_CODES = ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "CERT_SIGNATURE_FAILURE", "CERT_NOT_YET_VALID", "CERT_HAS_EXPIRED", "CERT_REVOKED", "CERT_REJECTED", "CERT_UNTRUSTED", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN", "CERT_CHAIN_TOO_LONG", "PATH_LENGTH_EXCEEDED", "ERR_TLS_CERT_ALTNAME_INVALID", "HOSTNAME_MISMATCH", "ERR_TLS_HANDSHAKE_TIMEOUT", "ERR_SSL_WRONG_VERSION_NUMBER", "ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC"]
+const SSL_ERROR_CODES = ["NO_CERTIFICATE_AUTHORITIES", "INVALID_PURPOSE", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "CERT_SIGNATURE_FAILURE", "CERT_NOT_YET_VALID", "CERT_HAS_EXPIRED", "CERT_REVOKED", "CERT_REJECTED", "CERT_UNTRUSTED", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN", "CERT_CHAIN_TOO_LONG", "PATH_LENGTH_EXCEEDED", "ERR_TLS_CERT_ALTNAME_INVALID", "HOSTNAME_MISMATCH", "ERR_TLS_HANDSHAKE_TIMEOUT", "ERR_SSL_WRONG_VERSION_NUMBER", "ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC"]
 const TITLE = regex.compile("<title[^>]*>([\\s\\S]*?)</title>", "i")
 
-type ConnectionErrorDetails = { code: string, message: string, isSSLError: bool }
+type ConnectionErrorDetails = { code: string, isSSLError: bool }
 
 function extractConnectionErrorDetails(fault: dialog.Fault): ConnectionErrorDetails | null {
   const code = fault.code ?? ""
   if (code == "" || fault.status != null || (fault.kind != "transport" && fault.kind != "unreachable")) {
     return null
   }
-  return { code, message: fault.message, isSSLError: SSL_ERROR_CODES.includes(code) }
+  return { code, isSSLError: SSL_ERROR_CODES.includes(code) }
 }
 
 function sanitizeAPIError(apiError: string): string {
@@ -54,7 +54,9 @@ function decodeApiErrorBlobMessage(blob: string): string | null {
 
 function formatSSLError(code: string): string {
   switch (code) {
-    case "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY":
+    case "NO_CERTIFICATE_AUTHORITIES":
+      return "This system has no list of certificate authorities. Install the package `ca-certificates`. Then try again."
+    case "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "INVALID_PURPOSE":
       return `Certificate verification failed (${code}). Check your proxy or corporate certificates.`
     case "CERT_HAS_EXPIRED":
       return "The server presented an expired certificate. Check your system clock, proxy, or corporate certificates."

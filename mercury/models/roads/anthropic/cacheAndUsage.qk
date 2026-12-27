@@ -1,6 +1,6 @@
-function buildSystemPromptBlocks(systemPrompt: string[], enablePromptCaching: bool, crewSession: string | null): dialog.TextBlockParam[] {
+function buildSystemPromptBlocks(systemPrompt: string[], enablePromptCaching: bool, crewmate: bool): dialog.TextBlockParam[] {
   let blocks: dialog.TextBlockParam[] = []
-  for (const block of apiSystemAndToolSchema.splitSystemPromptBlocks(systemPrompt, crewSession)) {
+  for (const block of apiSystemAndToolSchema.splitSystemPromptBlocks(systemPrompt, crewmate)) {
     blocks.push({ text: block.text, cacheControl: enablePromptCaching && block.cached ? requestParams.CACHE_CONTROL : null, session: block.session == true })
   }
   return blocks
@@ -13,34 +13,55 @@ function assembleTurnSystemPrompt(attribution: string, systemPrompt: string[]): 
   return [attribution, ...systemPrompt].filter(segment => segment != "")
 }
 
-function buildTurnSystemBlocks(attribution: string, systemPrompt: string[], enablePromptCaching: bool, crewSession: string | null): dialog.TextBlockParam[] {
-  return buildSystemPromptBlocks(assembleTurnSystemPrompt(attribution, systemPrompt), enablePromptCaching, crewSession)
+function buildTurnSystemBlocks(attribution: string, systemPrompt: string[], enablePromptCaching: bool, crewmate: bool): dialog.TextBlockParam[] {
+  return buildSystemPromptBlocks(assembleTurnSystemPrompt(attribution, systemPrompt), enablePromptCaching, crewmate)
 }
 
 function headBreakpoint(messages: dialog.Turn[], system: dialog.TextBlockParam[], enablePromptCaching: bool, cacheControl: dialog.CacheControl): dialog.CacheMarker | null {
   if (!enablePromptCaching || messages.length == 0 || system.filter(block => block.cacheControl != null).length > 1) {
     return null
   }
-  const part = headFirst.constantEnd(messages[0])
+  const part = messages[0].parts.findLastIndex(part => part.kind == "text" && part.edge == true)
   return part < 0 ? null : { turn: 0, part, cacheControl }
+}
+
+function askedAfterResults(turn: dialog.Turn): int {
+  const at = turn.parts.findLastIndex(part => part.kind == "result")
+  return at < 0 ? 0 : turn.parts.length - 1 - at
 }
 
 function addCacheBreakpoints(messages: dialog.Turn[], enablePromptCaching: bool, skipCacheWrite: bool, cacheControl: dialog.CacheControl, outside: int): dialog.CacheMarker | null {
   let markerIndex = messages.length - 1
-  if (skipCacheWrite) {
-    markerIndex = -1
-    for (let i = messages.length - 2; i >= 0; i -= 1) {
-      if (messages[i].role == "user") {
-        markerIndex = i
-        break
-      }
-    }
+  const asked = skipCacheWrite && markerIndex >= 0 ? askedAfterResults(messages[markerIndex]) : 0
+  if (skipCacheWrite && asked == 0) {
+    markerIndex = messages.slice(0, max(0, markerIndex)).findLastIndex(turn => turn.role == "user")
   }
   if (markerIndex < 0) {
     return null
   }
   const msg = messages[markerIndex]
-  const rides = markerIndex == messages.length - 1 ? outside : 0
-  const part = msg.role == "user" ? messageParams.userMessageToMessageParam(msg, true, enablePromptCaching, rides) : messageParams.assistantMessageToMessageParam(msg, true, enablePromptCaching, rides)
+  const rides = markerIndex == messages.length - 1 ? max(outside, asked) : 0
+  const part = msg.role == "user" ? messageParams.encodeAnthropicTurn(msg, true, enablePromptCaching, rides) : messageParams.encodeAnthropicTurn(msg, true, enablePromptCaching, rides)
   return part < 0 ? null : { turn: markerIndex, part, cacheControl }
+}
+
+function earlierBreakpoint(messages: dialog.Turn[], steps: dialog.ToolStep[], marker: dialog.CacheMarker | null): dialog.CacheMarker | null {
+  let asker = (marker?.turn ?? 0) - 1
+  while (asker >= 0 && messages[asker].role != "assistant") {
+    asker -= 1
+  }
+  asker -= 1
+  if (marker == null || asker < 0 || messages[asker].role != "user") {
+    return null
+  }
+  const part = messageParams.encodeAnthropicTurn(messages[asker], true, true, 0)
+  let blocks = marker.part - part
+  for (const turn of messages.slice(asker, marker.turn)) {
+    blocks += turn.parts.length
+  }
+  const replies = messages.slice(0, asker).filter(turn => turn.role == "assistant").length
+  for (const step of steps) {
+    blocks += step.beforeReply > replies ? step.additions.length + step.removals.length : 0
+  }
+  return part < 0 || blocks < wirecore.LOOKED_BACK ? null : { turn: asker, part, cacheControl: marker.cacheControl }
 }

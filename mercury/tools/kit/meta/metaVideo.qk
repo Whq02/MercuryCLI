@@ -1,7 +1,3 @@
-function userFacingName(): string {
-  return namesVideo.VIDEO_TOOL_NAME
-}
-
 function isReadOnly(): bool {
   return false
 }

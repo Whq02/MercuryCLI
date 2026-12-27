@@ -1,3 +1,5 @@
+const SMALL_BILLIONS = 4.0
+
 function onLocalPromptRoute(model: string | null): bool {
   if (model == null || model.trim() == "") {
     return false
@@ -9,12 +11,17 @@ function localPromptProfileApplies(model: string | null): bool uses shell {
   return flagRegistry.flagEnabled("MERCURY_LOCAL_PROMPT_PROFILE") && onLocalPromptRoute(model)
 }
 
-function localServerKind(model: string): string {
+function localName(model: string): string {
+  return localCatalogue.isLocalModelId(model) ? model.trim().slice(localCatalogue.LOCAL_MODEL_PREFIX.length) : ""
+}
+
+function localServerKind(model: string): string uses files, shell, clock, random, screen {
   const record = localCatalogue.localRecordFor(model)
-  if (record == null) {
-    return ""
+  if (record != null) {
+    return record.server == "mercury" ? "llamacpp" : record.server
   }
-  return record.server == "mercury" ? "llamacpp" : record.server
+  const name = localName(model)
+  return name != "" && (localEngineModels.engineCheckpointOf(name) != null || ggufRecover.knownServiceOf(name) != null) ? "llamacpp" : ""
 }
 
 function localAppendsToolDefinitions(model: string, thinkingOff: bool): bool uses shell {
@@ -25,11 +32,17 @@ function localAppendsToolDefinitions(model: string, thinkingOff: bool): bool use
   return (record.server != "llamacpp" && record.server != "mercury") || (thinkingOff && record.separateToolTemplate == true && localPromptProfileApplies(model))
 }
 
+function localSmall(model: string): bool {
+  const own = localEngineModels.engineCheckpointOf(localName(model))
+  const billions = localLiveness.parameterBillionsOf(localCatalogue.localRecordFor(model)?.parameterSize ?? own?.label.split(" ").at(-1) ?? null)
+  return billions != null && billions < SMALL_BILLIONS
+}
+
 function identitySentence(): string {
   return prompts.MERCURY_CONSTITUTION.slice(0, prompts.MERCURY_CONSTITUTION.indexOf(". ") + 1)
 }
 
-function localLaw(model: string): string uses shell {
+function localLaw(model: string): string uses files, shell, clock, random, screen {
   return prompts.localLaw(identitySentence(), localServerKind(model) == "llamacpp" ? prompts.LOCAL_ONE_CALL : prompts.LOCAL_CALLS_IN_ORDER)
 }
 
@@ -40,13 +53,13 @@ function localEstateSection(convention: string, retain: string): string {
 type LocalToolForm = { description: string, schema: string, parameters: string[][] }
 
 const LOCAL_TOOL_FORMS: Map<string, LocalToolForm> = {
-  Bash: { description: localWords.BASH_DESCRIPTION.text, schema: "", parameters: [["command", localWords.BASH_COMMAND.text], ["cwd", localWords.BASH_CWD.text], ["timeout", localWords.BASH_TIMEOUT.text], ["description", localWords.BASH_FIELD_DESCRIPTION.text], ["run_in_background", localWords.BASH_RUN_IN_BACKGROUND.text]] },
-  Read: { description: localWords.READ_DESCRIPTION.text, schema: "", parameters: [["file_path", localWords.READ_FILE_PATH.text], ["offset", localWords.READ_OFFSET.text], ["limit", localWords.READ_LIMIT.text], ["pages", localWords.READ_PAGES.text], ["outline", localWords.READ_OUTLINE.text]] },
-  Edit: { description: localWords.EDIT_DESCRIPTION.text, schema: localWords.EDIT_FORM.text, parameters: [["file_path", localWords.EDIT_FILE_PATH.text], ["old_string", localWords.EDIT_OLD_STRING.text], ["new_string", localWords.EDIT_NEW_STRING.text], ["replace_all", localWords.EDIT_REPLACE_ALL.text], ["append", localWords.EDIT_APPEND.text]] },
-  Write: { description: localWords.WRITE_DESCRIPTION.text, schema: "", parameters: [["file_path", localWords.WRITE_FILE_PATH.text], ["content", localWords.WRITE_CONTENT.text]] },
-  Glob: { description: localWords.GLOB_DESCRIPTION.text, schema: "", parameters: [["pattern", localWords.GLOB_PATTERN.text], ["path", localWords.GLOB_PATH.text]] },
-  Grep: { description: localWords.GREP_DESCRIPTION.text, schema: "", parameters: [["pattern", localWords.GREP_PATTERN.text], ["path", localWords.GREP_PATH.text], ["glob", localWords.GREP_GLOB.text], ["output_mode", localWords.GREP_OUTPUT_MODE.text], ["-C", localWords.GREP_BOTH.text], ["-n", localWords.GREP_LINE_NUMBERS.text], ["-i", localWords.GREP_IGNORE_CASE.text], ["type", localWords.GREP_TYPE.text], ["head_limit", localWords.GREP_HEAD_LIMIT.text]] },
-  ToolSearch: { description: localWords.TOOLSEARCH_DESCRIPTION.text, schema: "", parameters: [["query", localWords.TOOLSEARCH_QUERY.text], ["max_results", localWords.TOOLSEARCH_MAX_RESULTS.text]] }
+  Bash: { description: localWords.BASH_DESCRIPTION, schema: "", parameters: [["command", localWords.BASH_COMMAND], ["cwd", localWords.BASH_CWD], ["timeout", localWords.BASH_TIMEOUT], ["description", localWords.BASH_FIELD_DESCRIPTION], ["run_in_background", localWords.BASH_RUN_IN_BACKGROUND]] },
+  Read: { description: localWords.READ_DESCRIPTION, schema: "", parameters: [["file_path", localWords.READ_FILE_PATH], ["offset", localWords.READ_OFFSET], ["limit", localWords.READ_LIMIT], ["pages", localWords.READ_PAGES], ["outline", localWords.READ_OUTLINE]] },
+  Edit: { description: localWords.EDIT_DESCRIPTION, schema: localWords.EDIT_FORM, parameters: [["file_path", localWords.EDIT_FILE_PATH], ["old_string", localWords.EDIT_OLD_STRING], ["new_string", localWords.EDIT_NEW_STRING], ["replace_all", localWords.EDIT_REPLACE_ALL], ["append", localWords.EDIT_APPEND]] },
+  Write: { description: localWords.WRITE_DESCRIPTION, schema: "", parameters: [["file_path", localWords.WRITE_FILE_PATH], ["content", localWords.WRITE_CONTENT]] },
+  Glob: { description: localWords.GLOB_DESCRIPTION, schema: "", parameters: [["pattern", localWords.GLOB_PATTERN], ["path", localWords.GLOB_PATH]] },
+  Grep: { description: localWords.GREP_DESCRIPTION, schema: "", parameters: [["pattern", localWords.GREP_PATTERN], ["path", localWords.GREP_PATH], ["glob", localWords.GREP_GLOB], ["output_mode", localWords.GREP_OUTPUT_MODE], ["-C", localWords.GREP_BOTH], ["-n", localWords.GREP_LINE_NUMBERS], ["-i", localWords.GREP_IGNORE_CASE], ["type", localWords.GREP_TYPE], ["head_limit", localWords.GREP_HEAD_LIMIT]] },
+  ToolSearch: { description: localWords.TOOLSEARCH_DESCRIPTION, schema: "", parameters: [["query", localWords.TOOLSEARCH_QUERY], ["max_results", localWords.TOOLSEARCH_MAX_RESULTS]] }
 }
 
 type ToolForm = { description: string, schema: string }

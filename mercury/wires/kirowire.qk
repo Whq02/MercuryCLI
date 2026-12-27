@@ -38,7 +38,8 @@ function capped(text: string): string {
   return text.slice(0, kept) + "\n\n" + marker(kept, text.length)
 }
 
-function body(r: dialog.Request): string fails dialog.Fault {
+function body(r: dialog.Request, variant: string): string fails dialog.Fault {
+  const pictured = !completions.has(variant, "noimage")
   const history = grouped(r.history)
   let named: Map<string, bool> = new Map()
   let specs: string[] = []
@@ -63,7 +64,7 @@ function body(r: dialog.Request): string fails dialog.Fault {
     current = history[tail].parts
   }
   let out: string[] = ["{\"conversationState\":{\"chatTriggerType\":\"MANUAL\",\"agentTaskType\":\"vibe\",\"currentMessage\":{\"userInputMessage\":"]
-  user(r, current, tail == 0, true, specs, out)
+  user(r, current, tail == 0, specs, pictured, out)
   out.push("}")
   for (let i = 0; i < tail; i += 1) {
     out.push(i == 0 ? ",\"history\":[" : ",")
@@ -72,7 +73,7 @@ function body(r: dialog.Request): string fails dialog.Fault {
       assistant(history[i].parts, out)
     } else {
       out.push("{\"userInputMessage\":")
-      user(r, history[i].parts, i == 0, false, [], out)
+      user(r, history[i].parts, i == 0, [], pictured, out)
     }
     out.push("}")
   }
@@ -92,7 +93,7 @@ function picture(media: string, data: string, mut images: string[]) fails dialog
   images.push("}}")
 }
 
-function user(r: dialog.Request, parts: dialog.Part[], first: bool, current: bool, specs: string[], mut out: string[]) fails dialog.Fault {
+function user(r: dialog.Request, parts: dialog.Part[], first: bool, specs: string[], pictured: bool, mut out: string[]) fails dialog.Fault {
   let texts: string[] = []
   if (first && dialog.instructions(r) != "") {
     texts.push(dialog.instructions(r))
@@ -106,31 +107,37 @@ function user(r: dialog.Request, parts: dialog.Part[], first: bool, current: boo
           texts.push(part.text)
         }
       case "image":
-        picture(part.media, part.data, images)
+        if (pictured) {
+          picture(part.media, part.data, images)
+        } else {
+          texts.push("[image]")
+        }
       case "result":
         results.push(results.length == 0 ? "{\"toolUseId\":" : ",{\"toolUseId\":")
         json.quote(ident(part.id), results)
         results.push(",\"content\":[{\"text\":")
         const attached = part.images ?? []
+        let answer = part.text == "" && attached.length > 0 ? attachmentWords.ATTACHED : part.text
         for (const image of attached) {
-          picture(image.media, image.data, images)
+          if (pictured) {
+            picture(image.media, image.data, images)
+          } else {
+            answer += "[image]"
+          }
         }
-        json.quote(capped(part.text == "" && attached.length > 0 ? attachmentWords.ATTACHED.text : part.text), results)
+        json.quote(capped(answer), results)
         results.push(part.failed ? "}],\"status\":\"error\"}" : "}],\"status\":\"success\"}")
       default:
         fail wirecore.fault("bad_request", `Kiro: ${part.kind} in a user message`)
     }
   }
   out.push("{\"content\":")
-  if (!current && images.length > 0 && (texts.length == 0 || (first && texts.length == 1 && texts[0] == dialog.instructions(r)))) {
-    texts.push(attachmentWords.HISTORY.text)
-  }
   const content = texts.join("\n\n")
   json.quote(content.trim() == "" && results.length == 0 ? "Please proceed with the task." : content, out)
   out.push(",\"modelId\":")
   json.quote(r.model, out)
   out.push(",\"origin\":\"KIRO_CLI\"")
-  if (current && images.length > 0) {
+  if (images.length > 0) {
     out.push(",\"images\":[")
     for (const piece of images) {
       out.push(piece)
@@ -242,14 +249,17 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     return []
   }
   if (e.id != "") {
-    return failed(state, sort(e.event, e.id == "exception" ? e.data : ""), "The provider reported an error during the reply.")
+    const kind = sort(e.event, e.id == "exception" ? e.data : "")
+    const said = e.id == "exception" ? wirecore.text(wirecore.parse(e.data), "message") : e.data
+    const told = completions.reportedFault(wirecore.fault(kind, "The provider reported an error during the reply."), { type: e.event, message: said })
+    return faulted(state, { ...told, retryable: kind == "overloaded" || kind == "rate_limit" })
   }
   if (e.event != "assistantResponseEvent" && e.event != "reasoningContentEvent" && e.event != "toolUseEvent" && e.event != "metadataEvent") {
     return []
   }
   const data = wirecore.parse(e.data)
   if (data == null || data.kind != "map") {
-    return failed(state, "protocol", "The provider sent an event that could not be read.")
+    return faulted(state, wirecore.unreadable("The provider sent an event that could not be read."))
   }
   switch (e.event) {
     case "assistantResponseEvent":
@@ -327,7 +337,10 @@ function tally(mut state: Stream, tokens: json.Value): dialog.Event[] {
 }
 
 function failed(mut state: Stream, kind: string, message: string): dialog.Event[] {
-  const fault = wirecore.fault(kind, message)
+  return faulted(state, wirecore.fault(kind, message))
+}
+
+function faulted(mut state: Stream, fault: dialog.Fault): dialog.Event[] {
   state.fault = fault
   return [{ ...wirecore.event("error", -1, "", "", ""), fault: fault }]
 }
@@ -370,6 +383,9 @@ function finish(state: Stream, ended: bool): dialog.Reply {
     reply.fault = wirefault.transport("cut_off")
   }
   const sound = reply.fault == null
+  if (sound) {
+    reply.stop = wirecore.stopWord(state.blocks.some(block => block.kind == "call") ? "tool_calls" : "stop", "length")
+  }
   let replay: string[] = []
   if (sound && state.signature.length > 0 && state.hidden.length == 0) {
     replay.push("{\"reasoningText\":{\"text\":")

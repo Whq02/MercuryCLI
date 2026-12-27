@@ -5,7 +5,7 @@ const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1", "[::1]"]
 
 type OwnerJourneys = { records: Map<string, journeyContracts.JourneyRecord>, order: string[], evicted: string[] }
 
-type StepContext = { owner: string, root: string, sessionId: string, id: string, startedServices: string[], lastHttpJson: json.Value | null, hadJson: bool, logCursors: Map<string, int> }
+type StepContext = { use: tool.Use, owner: string, root: string, sessionId: string, id: string, startedServices: string[], lastHttpJson: json.Value | null, hadJson: bool, logCursors: Map<string, int> }
 
 type StepOut = { ok: bool, detail: string }
 
@@ -105,7 +105,7 @@ function isLoopbackUrl(raw: string): bool {
 }
 
 function bounded(s: string): string {
-  return s.length > MAX_DETAIL ? `${s.slice(0, MAX_DETAIL)}…` : s
+  return utf8.clip(s, MAX_DETAIL)
 }
 
 function jsonPath(value: json.Value | null, dotted: string): json.Value | null {
@@ -170,7 +170,7 @@ function stepHttp(step: journeyContracts.JourneyStep, mut ctx: StepContext): Ste
   const method = step.method ?? "GET"
   let response: network.Response = { status: 0, headers: new Map(), body: "" }
   try {
-    response = network.request({ method, url, headers: step.headers ?? new Map(), body: step.body ?? "", timeoutMs: step.timeoutMs ?? defaultStepTimeout("http.request") })
+    response = network.request({ method, url, headers: step.headers ?? new Map(), body: step.body ?? "", wholeMs: step.timeoutMs ?? defaultStepTimeout("http.request") })
   } catch (e: network.TimedOut) {
     return { ok: false, detail: "request failed: The operation was aborted due to timeout" }
   } catch (e: network.Unreachable | network.Untrusted) {
@@ -183,11 +183,11 @@ function stepHttp(step: journeyContracts.JourneyStep, mut ctx: StepContext): Ste
   const e = expected(step)
   const status = wirecore.at(e, "status")
   if (status != null && status.kind == "int" && response.status != status.int) {
-    return { ok: false, detail: `status ${response.status} ≠ expected ${status.int} (body: ${bounded(text.slice(0, 120))})` }
+    return { ok: false, detail: `status ${response.status} ≠ expected ${status.int} (body: ${bounded(utf8.slice(text, 0, 120))})` }
   }
   const includes = wirecore.at(e, "bodyIncludes")
   if (includes != null && includes.kind == "string" && !text.includes(includes.string)) {
-    return { ok: false, detail: `body does not include '${includes.string}' (got: ${bounded(text.slice(0, 160))})` }
+    return { ok: false, detail: `body does not include '${includes.string}' (got: ${bounded(utf8.slice(text, 0, 160))})` }
   }
   const headerIncludes = wirecore.at(e, "headerIncludes")
   if (headerIncludes != null && headerIncludes.kind == "map") {
@@ -210,12 +210,13 @@ function stepHttp(step: journeyContracts.JourneyStep, mut ctx: StepContext): Ste
   return { ok: true, detail: `${method} ${url} → ${response.status} (${text.length}B)` }
 }
 
-function stepCommand(step: journeyContracts.JourneyStep, ctx: StepContext): StepOut uses files, shell {
+function stepCommand(step: journeyContracts.JourneyStep, ctx: StepContext): StepOut uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   const command = step.command ?? ""
   const timeout = step.timeoutMs ?? defaultStepTimeout("command.run")
   const cwd = step.cwd ?? ctx.root
   const env = subprocessEnv.subprocessEnv("window", false)
-  const argv = [programs.programPath(command, env), ...(step.args ?? [])]
+  const program = commandRoad.located(commandRoad.program(ctx.use, [command, ...(step.args ?? [])], step.cwd ?? null), env)
+  const argv = program.argv
   const refused = windowsBatchLine.refusal(argv)
   if (refused != null) {
     return { ok: false, detail: refused }
@@ -235,7 +236,7 @@ function stepCommand(step: journeyContracts.JourneyStep, ctx: StepContext): Step
   }
   const includes = wirecore.at(expected(step), "stdoutIncludes")
   if (includes != null && includes.kind == "string" && !done.stdout.includes(includes.string)) {
-    return { ok: false, detail: `stdout does not include '${includes.string}' (got: ${bounded(done.stdout.slice(0, 160))})` }
+    return { ok: false, detail: `stdout does not include '${includes.string}' (got: ${bounded(utf8.slice(done.stdout, 0, 160))})` }
   }
   return { ok: true, detail: `exit ${exitCode} — ${bounded(done.stdout.split("\n")[0])}` }
 }
@@ -347,12 +348,12 @@ function stepDiagnostic(step: journeyContracts.JourneyStep, ctx: StepContext): S
   return { ok: true, detail: `parse diagnostics clean on ${named.length} file(s) (semantic diagnostics ride the LSP owner)` }
 }
 
-function runStep(step: journeyContracts.JourneyStep, mut ctx: StepContext): StepOut uses files, shell, network, clock, random {
+function runStep(step: journeyContracts.JourneyStep, mut ctx: StepContext): StepOut uses files, shell, network, clock, random, screen, secrets fails tools.Refused {
   switch (step.kind) {
     case "service.start": {
       const name = step.name ?? ""
       const spec: serviceContracts.ServiceSpec = { name, command: step.command ?? "", args: step.args ?? [], cwd: ctx.root, readiness: step.readiness ?? [], readinessMode: step.readinessMode ?? "all", restart: "never", lifecycle: "session" }
-      const out = serviceManager.startService(spec, ctx.sessionId, ctx.owner)
+      const out = serviceManager.startService(spec, ctx.sessionId, ctx.owner, commandRoad.program(ctx.use, [spec.command, ...spec.args], null))
       const record = out.record
       if (out.error != "" || record == null) {
         return { ok: false, detail: out.error }
@@ -404,24 +405,15 @@ function runStep(step: journeyContracts.JourneyStep, mut ctx: StepContext): Step
   }
 }
 
-function hexOf(bytes: int[]): string {
-  let hex = ""
-  for (const byte of bytes) {
-    hex += "0123456789abcdef"[byte >> 4]
-    hex += "0123456789abcdef"[byte & 15]
-  }
-  return hex
-}
-
-function runJourney(spec: journeyContracts.JourneySpec, owner: string, root: string, sessionId: string | null): journeyContracts.JourneyRecord uses files, shell, network, clock, random {
-  const id = `jy-${hash.sha256Hex(`${json.stringify(spec)}${hexOf(random.bytes(4))}`).slice(0, 12)}`
+function runJourney(spec: journeyContracts.JourneySpec, use: tool.Use, owner: string, root: string, sessionId: string | null): journeyContracts.JourneyRecord uses files, shell, network, clock, random, screen, secrets fails tools.Refused {
+  const id = `jy-${hash.sha256Hex(`${json.stringify(spec)}${numerals.hex(random.bytes(4))}`).slice(0, 12)}`
   try {
-    executionPlane.registerExecution({ owner, id, kind: "journey", label: `journey: ${spec.objective.slice(0, 60)}`, lifecycle: "owner", cwd: root, initialState: "running" })
+    executionPlane.registerExecution({ owner, id, kind: "journey", label: `journey: ${utf8.slice(spec.objective, 0, 60)}`, lifecycle: "owner", cwd: root, initialState: "running" })
   } catch (e: executionPlane.ExecutionRegistrationError) {
   }
-  let record: journeyContracts.JourneyRecord = { id, objective: spec.objective, state: "running", createdAt: clock.now(), root, steps: [], cleanup: [], executionRef: `mercury://execution/${id}`, evidenceRefs: [] }
+  let record: journeyContracts.JourneyRecord = { id, objective: spec.objective, state: "running", steps: [], cleanup: [], executionRef: `mercury://execution/${id}`, evidenceRefs: [] }
   remember(owner, record)
-  let ctx: StepContext = { owner, root, sessionId: sessionId ?? `journey-${id}`, id, startedServices: [], lastHttpJson: null, hadJson: false, logCursors: new Map() }
+  let ctx: StepContext = { use, owner, root, sessionId: sessionId ?? `journey-${id}`, id, startedServices: [], lastHttpJson: null, hadJson: false, logCursors: new Map() }
   let failedStep = -1
   let cancelled = false
   for (let index = 0; index < spec.steps.length; index += 1) {
@@ -443,7 +435,7 @@ function runJourney(spec: journeyContracts.JourneySpec, owner: string, root: str
       record.steps.push({ index, kind: step.kind, label, state: "cancelled", detail: out.detail, elapsedMs: clock.awake() - startedAt })
       continue
     }
-    const ev = evidencePlane.recordCanonicalEvidence({ owner, kind: "check", origin: "observed", claim: `journey ${id} step ${index} (${step.kind}) ${out.ok ? "passed" : "FAILED"}: ${out.detail.slice(0, 140)}`, refs: [`mercury://journey/${id}`] })
+    const ev = evidencePlane.recordCanonicalEvidence({ owner, kind: "check", origin: "observed", claim: `journey ${id} step ${index} (${step.kind}) ${out.ok ? "passed" : "FAILED"}: ${utf8.slice(out.detail, 0, 140)}`, refs: [`mercury://journey/${id}`] })
     const evidenceRef = `mercury://evidence/${ev.id}`
     record.evidenceRefs.push(evidenceRef)
     record.steps.push({ index, kind: step.kind, label, state: out.ok ? "passed" : "failed", detail: bounded(out.detail), evidenceRef, elapsedMs: clock.awake() - startedAt })
@@ -459,7 +451,7 @@ function runJourney(spec: journeyContracts.JourneySpec, owner: string, root: str
     const out = serviceManager.stopService(root, name)
     record.cleanup.push(out.error != "" ? { service: name, action: "stop-failed", detail: out.error } : { service: name, action: "stopped" })
   }
-  record = { ...record, state: cancelled ? "cancelled" : failedStep >= 0 ? "failed" : "succeeded", settledAt: clock.now() }
+  record = { ...record, state: cancelled ? "cancelled" : failedStep >= 0 ? "failed" : "succeeded" }
   if (failedStep >= 0) {
     record = { ...record, failedStep }
   }
@@ -474,7 +466,7 @@ function runJourney(spec: journeyContracts.JourneySpec, owner: string, root: str
   for (const c of record.cleanup) {
     cleaned.push(`${c.service}:${c.action}`)
   }
-  const settled = evidencePlane.recordCanonicalEvidence({ owner, kind: "check", origin: "observed", claim: `journey ${id} '${spec.objective.slice(0, 60)}' settled ${record.state} — ${passed}/${record.steps.length} step(s) passed, cleanup: ${cleaned.length > 0 ? cleaned.join(", ") : "none"}`, refs: [`mercury://journey/${id}`, record.executionRef] })
+  const settled = evidencePlane.recordCanonicalEvidence({ owner, kind: "check", origin: "observed", claim: `journey ${id} '${utf8.slice(spec.objective, 0, 60)}' settled ${record.state} — ${passed}/${record.steps.length} step(s) passed, cleanup: ${cleaned.length > 0 ? cleaned.join(", ") : "none"}`, refs: [`mercury://journey/${id}`, record.executionRef] })
   record.evidenceRefs.push(`mercury://evidence/${settled.id}`)
   if (cancelled) {
     try {
@@ -482,7 +474,7 @@ function runJourney(spec: journeyContracts.JourneySpec, owner: string, root: str
     } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError) {
     }
   } else {
-    const reason = failedStep >= 0 ? `step ${failedStep} failed: ${record.steps[failedStep].detail.slice(0, 120)}` : `${record.steps.length} step(s) passed`
+    const reason = failedStep >= 0 ? `step ${failedStep} failed: ${utf8.slice(record.steps[failedStep].detail, 0, 120)}` : `${record.steps.length} step(s) passed`
     try {
       executionPlane.settleExecution(owner, id, failedStep >= 0 ? "failed" : "succeeded", { outcome: { reason }, evidenceRefs: record.evidenceRefs.slice(record.evidenceRefs.length - 1) })
     } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError) {

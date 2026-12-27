@@ -1,4 +1,12 @@
-function extensionHooksFor(event: string): hooksConfigSnapshot.LayeredHook[] {
+function handlerOf(ext: activeExtensions.ActiveExtension, value: json.Value): hookSchema.Handler | null uses files, shell {
+  if (value == null) {
+    return null
+  }
+  const whole = (text: string) => extensionOptions.substituteRootAndData(text, ext.root, ext.entry.id)
+  return { event: wirecore.text(value, "event"), command: whole(wirecore.text(value, "command")), args: jsonvalue.strings(wirecore.at(value, "args")).map(whole), data: extensionPaths.getExtensionDataDir(ext.entry.id), at: wirecore.number(value, "at") }
+}
+
+function extensionHooksFor(event: string): hooksConfigSnapshot.LayeredHook[] uses files, shell {
   let out: hooksConfigSnapshot.LayeredHook[] = []
   for (const ext of activeExtensions.activeFor("hooks")) {
     for (const hook of ext.resolution.hooks) {
@@ -6,11 +14,15 @@ function extensionHooksFor(event: string): hooksConfigSnapshot.LayeredHook[] {
         continue
       }
       let problems: string[] = []
-      const entry = hookSchema.entryOf({ kind: "map", map: hook.hook }, problems)
-      if (entry == null) {
+      let written = hook.hook
+      written.delete("handler")
+      const read = hookSchema.entryOf({ kind: "map", map: written }, problems)
+      if (read == null) {
         continue
       }
-      out.push({ event, entry, source: { kind: "extension", layer: "", name: extensionManifest.textOf(ext.manifest, "name"), id: ext.entry.id, root: ext.root } })
+      const handler = handlerOf(ext, hook.hook.get("handler") ?? null)
+      const entry = handler == null ? read : { ...read, handler }
+      out.push({ event, entry, source: { kind: "extension", layer: "", name: wirecore.text(ext.manifest, "name"), id: ext.entry.id, root: ext.root } })
     }
   }
   return out

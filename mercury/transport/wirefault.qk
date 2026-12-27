@@ -4,6 +4,10 @@ const NAMES = ",Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,"
 const CEILING = 2147483648
 const SHOWN = 200
 const DAY = 86400000
+const NAMES_THE_CREDENTIAL = regex.compile("(?:api|access|secret|security)[ _-]?key|\\btoken\\b(?! (?:cycle|limit|plan|quota))|bearer|credential|authenticat|unauthori[sz]ed|oauth|scopes?\\b|\\bsign(?:ed)?[ -]?in\\b|\\blog(?:ged)?[ -]?in\\b|\\b(?:account|organi[sz]ation)\\b[^.]{0,40}\\b(?:deactivated|disabled|suspended)\\b", "i")
+const OVER_A_MINUTE = regex.compile("tokens per min(?:ute)?\\b[^:]{0,12}: limit:? (\\d[\\d,]*)(?:, used:? \\d[\\d,]*)?, requested:? (\\d[\\d,]*)", "i")
+
+type MinuteLimit = { limit: int, requested: int }
 
 function http(code: int, retryAfter: string, nowMs: int): dialog.Fault | null {
   if (httpwire.successful(code)) {
@@ -38,6 +42,40 @@ function http(code: int, retryAfter: string, nowMs: int): dialog.Fault | null {
       }
   }
   return { kind: kind, message: prompts.httpAnswer(code, meaning), retryMs: delay(retryAfter, nowMs), status: code }
+}
+
+function overAMinute(words: string): MinuteLimit | null {
+  const stated = regex.find(OVER_A_MINUTE, words, 0)
+  if (stated == null) {
+    return null
+  }
+  const limit = parseInt((regex.group(stated, words, 1) ?? "").split(",").join("")) ?? 0
+  const requested = parseInt((regex.group(stated, words, 2) ?? "").split(",").join("")) ?? 0
+  return limit > 0 && requested > limit ? { limit, requested } : null
+}
+
+function reread(fault: dialog.Fault): dialog.Fault {
+  if (overAMinute(fault.said ?? fault.wire ?? "") != null) {
+    return { ...fault, kind: "context_length", status: 413, retryMs: -1, retryable: false }
+  }
+  return forbidden(fault)
+}
+
+function namesTheCredential(words: string): bool {
+  return regex.test(NAMES_THE_CREDENTIAL, words)
+}
+
+function forbidden(fault: dialog.Fault): dialog.Fault {
+  if (fault.status != 403 || fault.kind != "auth" || namesTheCredential(`${fault.code ?? ""} ${fault.said ?? fault.wire ?? ""}`)) {
+    return fault
+  }
+  const message = fault.message.replace(prompts.httpAnswer(403, prompts.SIGN_IN_REFUSED), prompts.httpAnswer(403, prompts.REJECTED))
+  return { ...fault, kind: "bad_request", message, retryable: false }
+}
+
+function answerOf(fault: dialog.Fault): json.Value {
+  const wire = fault.wire ?? ""
+  return wirecore.parse(wire.slice(max(0, wire.indexOf("{"))))
 }
 
 function said(body: string): string {
@@ -302,7 +340,7 @@ function openai(fault: dialog.Fault, body: string): dialog.Fault {
   const wireMessage = extra.length > 0 ? `${primary} \u{2014} ${extra.join("; ")}` : primary
   const kind = wirecore.text(o, "error_type") != "" ? wirecore.text(o, "error_type") : wirecore.text(err, "error_type") != "" ? wirecore.text(err, "error_type") : wirecore.text(wirecore.at(err, "metadata"), "error_type")
   const named = code != "" ? code : errType
-  return { ...fault, kind: status == 402 ? "billing" : fault.kind, code: named != "" ? `openai-${named}` : `http-${status}`, said: wireMessage, retryable: temporaryStreamError.isTemporaryStreamError([code, errType, kind], wireMessage, status) }
+  return { ...fault, kind: status == 402 || BILLING.includes(named.toLowerCase()) ? "billing" : fault.kind, code: named != "" ? `openai-${named}` : `http-${status}`, said: wireMessage, retryable: temporaryStreamError.isTemporaryStreamError([code, errType, kind], wireMessage, status) }
 }
 
 function openrouterWait(fault: dialog.Fault, body: string): dialog.Fault | null {
@@ -346,10 +384,11 @@ function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fau
   const workers = numbered == "workers-ai"
   const gateway = numbered == "ai-gateway"
   const first = workers || gateway ? wirecore.list(envelope, "errors").find(item => item != null && item.kind == "map") : null
-  const error = wirecore.at(envelope, "error") ?? first ?? (wirecore.text(envelope, "object") == "error" || (gateway && wirecore.at(envelope, "code") != null) ? envelope : null)
-  const status = fault.status ?? 0
-  const message = error != null && error.kind == "map" && wirecore.text(error, "message") != "" ? wirecore.text(error, "message") : error != null && error.kind == "string" && error.string.trim() != "" ? error.string : wirecore.text(envelope, "message") != "" ? wirecore.text(envelope, "message") : `HTTP ${status}`
-  const word = vendorWord(error)
+  const error = wirecore.at(envelope, "error") ?? first ?? (wirecore.text(envelope, "object") == "error" || (gateway && wirecore.at(envelope, "code") != null) || (wirecore.text(envelope, "code") != "" && wirecore.text(envelope, "message") != "") ? envelope : null)
+  const uncounted = wirecore.text(envelope, "error_code") == "USAGE_QUOTA_UNAVAILABLE"
+  const status = uncounted ? 503 : fault.status ?? 0
+  const message = error != null && error.kind == "map" && wirecore.text(error, "message") != "" ? wirecore.text(error, "message") : error != null && error.kind == "string" && error.string.trim() != "" && (error.string.includes(" ") || wirecore.text(envelope, "message") == "") ? error.string : wirecore.text(envelope, "message") != "" ? wirecore.text(envelope, "message") : `HTTP ${status}`
+  const word = [vendorWord(error), wirecore.text(envelope, "reason"), wirecore.text(envelope, "error_code")].find(name => name != "") ?? ""
   const category = wirecore.text(error, "type").toLowerCase()
   const authentication = status == 429 && (category == "authentication_error" || word == "authentication_rate_limited")
   const stated = wirecore.at(error, "code") ?? wirecore.at(envelope, "code")
@@ -358,11 +397,11 @@ function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fau
   const billing = allocation || status == 402 || BILLING.includes(word.toLowerCase()) || BILLING.includes(category)
   const code = (numbered != "" && !workers) || allocation ? (number != null && number > 0 ? `${numbered}-${number}` : `http-${status}`) : word != "" ? `api-${word}` : `http-${status}`
   const retryable = !authentication && !billing && (status == 429 || status == 408 || status == 409 || status >= 500)
-  const mapped: dialog.Fault = { retryable, kind: authentication ? "auth" : billing ? "billing" : fault.kind, message: fault.message, retryMs: authentication || billing ? -1 : fault.retryMs >= 0 ? fault.retryMs : retryInfoMs(error, clock.now()), status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers, body: fault.body }
+  const mapped: dialog.Fault = { ...fault, status: fault.status == null ? null : status, retryable, kind: authentication ? "auth" : billing ? "billing" : uncounted ? "overloaded" : fault.kind, retryMs: authentication || billing ? -1 : fault.retryMs >= 0 ? fault.retryMs : retryInfoMs(error, clock.now()), code, said: message }
   return numbered == "zai" ? zaiClient.mapZaiHttpFailure(mapped, number, clock.now()) : mapped
 }
 
-const BILLING = ["insufficient_quota", "exceeded_current_quota_error", "billing_hard_limit_reached", "billing_error", "payment_required", "insufficient_credit", "insufficient_credits", "insufficient_balance", "insufficient_funds"]
+const BILLING = ["insufficient_quota", "exceeded_current_quota_error", "billing_hard_limit_reached", "billing_error", "payment_required", "insufficient_credit", "insufficient_credits", "insufficient_balance", "insufficient_funds", "credit_balance_exhausted", "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "api_key_spend_limit_exceeded", "organization_usage_limit_exceeded"]
 
 function vendorWord(error: json.Value): string {
   if (error == null || error.kind != "map") {

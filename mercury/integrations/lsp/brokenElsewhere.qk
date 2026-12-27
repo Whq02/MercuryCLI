@@ -1,0 +1,478 @@
+const ONE_FILE_SERVERS = [builtinServers.MERCURY_TS_SERVER_NAME, pyrightLane.MERCURY_PYRIGHT_SERVER_NAME, dotnetServer.KIND]
+const SEARCH_MS = 800
+const WAIT_MS = 250
+const LAST_WAIT_MS = 5000
+const PULL_MS = 2000
+const LOOKED = 32
+const AT_ONCE = 8
+const CHANGED_LINES = 200
+const NAMES = 12
+const AROUND = 3
+const KEPT_CHANGES = 64
+const SEMANTIC_CODES = 2000
+const AGAIN = [-32801, -32802]
+const CONTROL = ["if", "else", "for", "while", "switch", "case", "try", "catch", "finally", "with", "do", "elif", "except", "return", "import", "from"]
+const PLAIN = ["def", "export", "default", "public", "private", "protected", "readonly", "async", "abstract", "override", "declare", "get", "set", "constructor", "this", "self", "super", "true", "false", "null", "undefined", "None", "True", "False"]
+const TYPED_BODY = regex.compile("\\)\\s*(:|->)\\s*[^\\s].*?(=>\\s*)?[{:]\\s*$", "")
+const BODY_START = regex.compile("\\(.*(\\{|:|=>)\\s*$", "")
+const OPEN_KIND = regex.compile("\\b(interface|abstract|trait|Protocol|ABC|enum|struct|type)\\b", "")
+const GIVES = regex.compile("\\b(return|yield)\\b|=>", "")
+const REMARK = regex.compile("^\\s*(//|#|\\*|/\\*|\"\"\"|''')", "")
+
+type Change = { path: string, seat: string, before: string, after: string, names: string[], line: int }
+
+type Changed = { names: string[], spoken: string[], line: int }
+
+type Dependents = { paths: string[], more: int }
+
+type Ask = { look: int, path: string, opened: bool }
+
+type Look = { id: int, server: string, seat: string, root: string, changes: Change[], paths: string[], left: string[], again: string[], more: int, found: Map<string, diagnosticTracking.Diagnostic[]>, heardAt: clock.Awake }
+
+let lookSerials = 0
+
+door function nextLook(): int {
+  lookSerials += 1
+  return lookSerials
+}
+
+function declaredOn(line: string): string[] {
+  const first = symbolPlace.namesIn(line)[0] ?? ""
+  if (CONTROL.includes(first) && !line.trimStart().startsWith("from ") && !line.trimStart().startsWith("import ")) {
+    return []
+  }
+  let out: string[] = []
+  let i = 0
+  while (i < line.length) {
+    let end = i
+    while (end < line.length && symbolPlace.nameByte(line.charCodeAt(end))) {
+      end += 1
+    }
+    if (end == i) {
+      i += 1
+      continue
+    }
+    const name = line.slice(i, end)
+    const own = line.slice(0, i).trimEnd()
+    const kept = !PLAIN.includes(name) && !symbolPlace.DECLARING.includes(name) && !symbolPlace.LEADING.includes(name) && parseInt(name.slice(0, 1)) == null
+    if (kept && (own.endsWith("this.") || own.endsWith("self.") || symbolPlace.rankOf(line, i, end - i) > 0)) {
+      out.push(name)
+    }
+    i = end
+  }
+  return out
+}
+
+function meant(lines: string[]): string[] {
+  return lines.filter(line => line.trim() != "" && !regex.test(REMARK, line)).slice(0, CHANGED_LINES)
+}
+
+function unique(names: string[]): string[] {
+  return names.filter((name, i) => names.indexOf(name) == i).slice(0, NAMES)
+}
+
+function changedNames(before: string, after: string, sharp: bool): Changed {
+  const old = before.split("\n")
+  const now = after.split("\n")
+  let head = 0
+  while (head < old.length && head < now.length && old[head] == now[head]) {
+    head += 1
+  }
+  let tail = 0
+  while (tail < old.length - head && tail < now.length - head && old[old.length - 1 - tail] == now[now.length - 1 - tail]) {
+    tail += 1
+  }
+  const removed = meant(old.slice(head, old.length - tail))
+  const changed = [...removed, ...meant(now.slice(head, now.length - tail))]
+  if (changed.length == 0) {
+    return { names: [], spoken: [], line: head }
+  }
+  if (sharp) {
+    return { names: unique(sharpNames.reached(now, head, removed, changed.slice(removed.length))), spoken: [], line: head }
+  }
+  let around: string[] = []
+  let owner = ""
+  let within = strings.indent(changed[0])
+  for (let at = min(head, now.length) - 1; at >= 0 && within > 0 && around.length < AROUND; at -= 1) {
+    const line = now[at]
+    if (line.trim() == "" || strings.indent(line) >= within) {
+      continue
+    }
+    within = strings.indent(line)
+    const own = declaredOn(line)
+    if (own.length == 0) {
+      continue
+    }
+    owner = owner == "" ? line : owner
+    around.push(own[0])
+  }
+  const inBody = regex.test(BODY_START, owner)
+  const reaches = inBody ? !regex.test(TYPED_BODY, owner) && changed.some(line => regex.test(GIVES, line)) : changed.some(line => !line.includes("(")) || removed.length == 0 && regex.test(OPEN_KIND, owner)
+  const told = removed.filter(line => !inBody || line.trimStart().startsWith("this.") || line.trimStart().startsWith("self."))
+  return { names: unique([...(reaches ? around : []), ...told.flatMap(declaredOn)]), spoken: unique([...around, ...changed.flatMap(declaredOn)]), line: head }
+}
+
+function restarted(mut w: lspServerManager.World, path: string) {
+  for (let k = 0; k < w.looks.length; k += 1) {
+    w.looks[k].left = w.looks[k].left.filter(each => each != path)
+    w.looks[k].found.delete(path)
+  }
+  const causes = (changes: Change[]) => changes.some(change => change.path == path)
+  const again = [...w.looks.map(look => look.changes), ...w.pending.map(each => each.changes ?? [])].filter(causes)
+  w.looks = w.looks.filter(look => !causes(look.changes))
+  w.pending = w.pending.filter(each => !causes(each.changes ?? []))
+  for (const changes of again) {
+    const others = w.changes.filter(change => change.seat != changes[0].seat)
+    w.changes = [...others, ...joined(changes, w.changes.filter(change => change.seat == changes[0].seat))]
+  }
+}
+
+function noted(mut w: lspServerManager.World, path: string, before: string | null, after: string, seat: string) uses files, shell, network {
+  const i = lspServerManager.getServerForFile(w, path)
+  if (i >= 0) {
+    withdrawn(w, i)
+  }
+  restarted(w, path)
+  if (before == after) {
+    return
+  }
+  const changed = changedNames(before ?? "", after, i >= 0 && dotnetServer.loads(w.servers[i].config))
+  projectCheck.changed(w, path, changed.spoken)
+  if (before == null || i < 0 || !ONE_FILE_SERVERS.includes(lspTypes.kindOf(w.servers[i].name, w.servers[i].config))) {
+    return
+  }
+  const earlier = w.changes.find(change => change.path == path && change.seat == seat)
+  const all = [...(earlier?.names ?? []), ...changed.names]
+  const change: Change = { path, seat, before: earlier?.before ?? before, after, names: all.filter((name, k) => all.indexOf(name) == k), line: changed.line }
+  w.changes = [...w.changes.filter(each => each.path != path || each.seat != seat), change].slice(-KEPT_CHANGES)
+}
+
+function stemOf(path: string): string uses files {
+  const style = filesPath.style()
+  const name = paths.basename(style, path)
+  const stem = name.slice(0, name.length - paths.extname(style, name).length)
+  return ["index", "__init__"].includes(stem) ? paths.basename(style, paths.dirname(style, path)) : stem
+}
+
+function sizeOf(path: string): int uses files {
+  const size = files.stat(path).size catch {
+    return 0
+  }
+  return size
+}
+
+function filesWith(w: lspServerManager.World, config: lspTypes.ServerConfig, root: string, words: string[]): string[] uses files, shell, clock {
+  const denial = filesystem.readDenial(permissionDoor.toolPermissionContext(), root)
+  const endings = config.extensionToLanguage.keys().map(extension => extension.slice(1)).join(",")
+  const args = ["-l", "--type-add", `served:*.{${endings}}`, "--type", "served", "-e", `\\b(${words.map(regex.escape).join("|")})\\b`]
+  const answer = ripgrep.ripGrepAnswer(args, root, SEARCH_MS, w.seat, [], null, null, globPattern.linkPolicy(root, false, (path, real) => filesystem.readDeniedBy(denial, real))) catch {
+    return []
+  }
+  return answer.lines.map(line => filesPath.expandPath(line, root)).filter(path => !filesystem.readDeniedBy(denial, path))
+}
+
+function soughtNames(changes: Change[]): string[] {
+  return changes.flatMap(change => change.names).slice(0, NAMES * 2)
+}
+
+function sweepOf(root: string, names: string[]): string {
+  return `${root}\n${names.join(" ")}`
+}
+
+function swept(mut w: lspServerManager.World, seat: string) uses files, shell, clock {
+  for (const look of begun(w, seat, false)) {
+    const names = soughtNames(look.changes)
+    if (names.length > 0) {
+      w.swept.set(sweepOf(look.root, names), filesWith(w, w.servers[lspServerManager.find(w, look.server)].config, look.root, names))
+    }
+  }
+}
+
+function dependents(w: lspServerManager.World, i: int, root: string, changes: Change[]): Dependents uses files, shell, clock {
+  const style = filesPath.style()
+  const config = w.servers[i].config
+  const names = soughtNames(changes)
+  if (names.length == 0) {
+    return { paths: [], more: 0 }
+  }
+  const held = (w.swept.get(sweepOf(root, names)) ?? filesWith(w, config, root, names)).filter(path => !changes.some(change => paths.within(style, change.path, path)))
+  if (held.length <= LOOKED) {
+    return { paths: held, more: 0 }
+  }
+  const loading = new Set(filesWith(w, config, root, changes.map(change => stemOf(change.path))))
+  const sizes: Map<string, int> = new Map(held.map(path => [path, sizeOf(path)]))
+  const small = held.sorted((a, b) => (sizes.get(a) ?? 0) - (sizes.get(b) ?? 0))
+  const all = [...small.filter(path => loading.has(path)), ...small.filter(path => !loading.has(path))]
+  return { paths: all.slice(0, LOOKED), more: all.length - LOOKED }
+}
+
+function asksOf(w: lspServerManager.World, i: int, look: int): int {
+  return w.servers[i].asks.values().filter(ask => ask.look == look).length
+}
+
+function posted(mut w: lspServerManager.World, k: int) uses files, shell, network, clock fails lspServerManager.LspError {
+  const { id: look, server, left } = w.looks[k]
+  const i = lspServerManager.find(w, server)
+  const most = AT_ONCE - asksOf(w, i, look)
+  lspClient.requireConnection(w, i)
+  for (const path of left.slice(0, most)) {
+    const uri = hostPaths.documentUri(path)
+    const text = files.read(path) catch {
+      continue
+    }
+    const opened = !w.servers[i].config.pullIsPush && !lspServerManager.isTrackedCurrent(w, uri, i)
+    if (opened) {
+      lspServerManager.openQuietly(w, i, path, text)
+    }
+    const id = lspClient.post(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
+    w.servers[i].asks.set(id, { look, path, opened })
+  }
+  w.looks[k].left = left.slice(most)
+  w.looks[k].heardAt = clock.awake()
+  w.servers[i].lastActivityAt = clock.awake()
+}
+
+function received(mut w: lspServerManager.World, i: int, id: int, reply: json.Value): bool uses files, shell, network, clock {
+  const ask = w.servers[i].asks.get(id)
+  if (ask == null) {
+    return false
+  }
+  w.servers[i].asks.delete(id)
+  const tracked = lspServerManager.tracking(w, hostPaths.documentUri(ask.path), w.servers[i].name)
+  if (ask.opened && tracked?.quiet == true) {
+    lspServerManager.closeFile(w, ask.path) catch (e: lspServerManager.LspError) {
+      return true
+    }
+  }
+  const k = w.looks.findIndex(look => look.id == ask.look)
+  if (k < 0) {
+    return true
+  }
+  w.looks[k].heardAt = clock.awake()
+  const refused = wirecore.at(reply, "error")
+  if (refused == null) {
+    const report = lspServerInstance.sourced(w.servers[i].config, wirecore.at(reply, "result"))
+    w.looks[k].found.set(ask.path, publishedDiagnostics.convertDiagnostics(wirecore.list(report, "items")).filter(d => d.severity == "Error"))
+  } else if (AGAIN.includes(wirecore.number(refused, "code")) && !w.looks[k].again.includes(ask.path)) {
+    w.looks[k].again.push(ask.path)
+    w.looks[k].left.push(ask.path)
+  } else {
+    dropped(w, k)
+  }
+  return true
+}
+
+function yielded(mut w: lspServerManager.World) uses shell, network {
+  for (let i = 0; i < w.servers.length; i += 1) {
+    withdrawn(w, i)
+  }
+}
+
+function withdrawn(mut w: lspServerManager.World, i: int) uses shell, network {
+  for (const [id, ask] of w.servers[i].asks) {
+    const k = w.looks.findIndex(look => look.id == ask.look)
+    if (ask.look == 0) {
+      continue
+    }
+    lspClient.cancel(w, i, id)
+    w.servers[i].asks.set(id, { ...ask, look: 0 })
+    if (k >= 0) {
+      w.looks[k].left.push(ask.path)
+    }
+  }
+}
+
+function dropped(mut w: lspServerManager.World, k: int) uses shell, network {
+  const { id, server } = w.looks[k]
+  w.looks = w.looks.filter(look => look.id != id)
+  const i = lspServerManager.find(w, server)
+  if (i >= 0) {
+    withdrawn(w, i)
+  }
+}
+
+function onDisk(change: Change): string uses files {
+  const text = files.read(change.path) catch {
+    return change.after
+  }
+  return text
+}
+
+function swapped(mut w: lspServerManager.World, name: string, changes: Change[], text: (change: Change) => string uses files) uses files, shell, network, clock fails lspServerManager.LspError {
+  for (const change of changes) {
+    const i = lspServerManager.find(w, name)
+    if (i >= 0) {
+      lspServerManager.changeText(w, i, change.path, text(change))
+    }
+  }
+}
+
+function unread(w: lspServerManager.World, name: string, change: Change): bool uses files, shell {
+  const report = w.reports.get(lspDiagnosticRegistry.reportKey(name, hostPaths.documentPath(change.path)))
+  return (report?.diagnostics ?? []).some(ofSyntax)
+}
+
+function ofSyntax(d: diagnosticTracking.Diagnostic): bool {
+  return d.severity == "Error" && (d.code == null || (parseInt(d.code) ?? SEMANTIC_CODES) < SEMANTIC_CODES)
+}
+
+function answers(mut w: lspServerManager.World, look: Look, paths: string[]): Map<string, diagnosticTracking.Diagnostic[]> uses files, shell, network, clock fails lspServerManager.LspError {
+  const id = nextLook()
+  w.looks = [{ ...look, id, left: paths, again: [], found: new Map(), heardAt: clock.awake() }, ...w.looks]
+  while (true) {
+    const mine = w.looks.find(each => each.id == id)
+    const i = lspServerManager.find(w, look.server)
+    if (mine == null || i < 0) {
+      fail lspServerManager.failure(look.server)
+    }
+    if (mine.left.length == 0 && asksOf(w, i, id) == 0) {
+      w.looks = w.looks.filter(each => each.id != id)
+      return mine.found
+    }
+    if (!stepped(w, 0)) {
+      lspClient.pump(w, i, lspClient.STEP_MS)
+    }
+  }
+  return new Map()
+}
+
+function finished(mut w: lspServerManager.World, look: Look) uses files, shell, network, clock {
+  const failing = look.paths.filter(path => (look.found.get(path) ?? []).length > 0)
+  if (failing.length == 0) {
+    return
+  }
+  withdrawn(w, lspServerManager.find(w, look.server))
+  let stood: Map<string, diagnosticTracking.Diagnostic[]> = new Map()
+  try {
+    swapped(w, look.server, look.changes, change => change.before)
+    stood = answers(w, look, failing)
+  } catch (e: lspServerManager.LspError) {
+    stood = new Map()
+  }
+  swapped(w, look.server, look.changes, onDisk) catch (e: lspServerManager.LspError) {
+    return
+  }
+  let broken: diagnosticTracking.DiagnosticFile[] = []
+  for (const path of failing) {
+    const errors = look.found.get(path) ?? []
+    const known = stood.get(path)?.map(d => lspDiagnosticRegistry.diagnosticKey(d))
+    const fresh = known == null ? [] : errors.filter(d => !known.includes(lspDiagnosticRegistry.diagnosticKey(d)))
+    if (fresh.length > 0) {
+      broken.push({ uri: hostPaths.documentPath(path), diagnostics: fresh })
+    }
+  }
+  if (broken.length > 0 && look.more > 0) {
+    const at: workspaceEditApply.Position = { line: look.changes[0].line, character: 0 }
+    const message = prompts.lspMoreFilesUse(look.more, look.changes.flatMap(change => change.names))
+    broken.push({ uri: hostPaths.documentPath(look.changes[0].path), diagnostics: [{ message, severity: "Info", range: { start: at, end: at }, source: broken[0].diagnostics[0].source, code: null }] })
+  }
+  if (broken.length > 0) {
+    w.pending.push({ serverName: look.server, files: broken, owner: look.seat, changes: look.changes })
+  }
+}
+
+function stepped(mut w: lspServerManager.World, k: int): bool uses files, shell, network, clock {
+  const look = w.looks[k]
+  const i = lspServerManager.find(w, look.server)
+  const asks = i < 0 ? 0 : asksOf(w, i, look.id)
+  if (i < 0 || w.servers[i].state != "running" || w.servers[i].pulse != null) {
+    dropped(w, k)
+    return true
+  }
+  if (asks > 0 && clock.awake() - look.heardAt >= PULL_MS) {
+    dropped(w, k)
+    serverPulse.unanswered(w, i, look.heardAt)
+    return true
+  }
+  if (look.left.length == 0 || asks >= AT_ONCE) {
+    return false
+  }
+  posted(w, k) catch (e: lspServerManager.LspError) {
+    dropped(w, k)
+  }
+  return true
+}
+
+function advanced(mut w: lspServerManager.World, seat: string | null): bool uses files, shell, network, clock {
+  const k = w.looks.findIndex(look => seat == null || look.seat == seat)
+  if (k < 0) {
+    return false
+  }
+  const look = w.looks[k]
+  const i = lspServerManager.find(w, look.server)
+  if (look.left.length > 0 || i >= 0 && asksOf(w, i, look.id) > 0) {
+    return stepped(w, k)
+  }
+  w.looks = w.looks.filter(each => each.id != look.id)
+  finished(w, look)
+  return true
+}
+
+function due(w: lspServerManager.World): int | null uses clock {
+  const look = w.looks[0]
+  return look == null ? null : math.max(1, look.heardAt + PULL_MS - clock.awake())
+}
+
+function serverOf(mut w: lspServerManager.World, change: Change): string uses files, shell, clock {
+  const i = lspServerManager.getServerForFile(w, change.path)
+  return i >= 0 && w.servers[i].state == "running" && w.servers[i].pulse == null && !lspServerInstance.loading(w.servers[i]) && lspServerManager.isFileOpen(w, change.path) ? w.servers[i].name : ""
+}
+
+function rootOf(w: lspServerManager.World, server: string, path: string): string uses files {
+  const ground = nearestProject.groundOf(paths.dirname(filesPath.style(), path), w.cwd)
+  const i = lspServerManager.find(w, server)
+  return ground != null && ground != w.cwd || i < 0 ? ground ?? w.cwd : w.servers[i].config.workspaceFolder
+}
+
+function joined(earlier: Change[], later: Change[]): Change[] {
+  const kept = earlier.filter(old => !later.some(change => change.path == old.path))
+  return [...kept, ...later.map(change => {
+    const old = earlier.find(each => each.path == change.path)
+    return old == null ? change : { ...change, before: old.before, names: [...old.names, ...change.names.filter(name => !old.names.includes(name))] }
+  })]
+}
+
+function begun(mut w: lspServerManager.World, seat: string, read: bool): Look[] uses files, shell, clock {
+  let looks: Look[] = []
+  for (const change of w.changes.filter(each => each.seat == seat)) {
+    const server = serverOf(w, change)
+    if (server == "" || read && unread(w, server, change)) {
+      continue
+    }
+    const root = rootOf(w, server, change.path)
+    const at = looks.findIndex(look => look.server == server && look.root == root)
+    if (at < 0) {
+      looks.push({ id: nextLook(), server, seat, root, changes: [change], paths: [], left: [], again: [], more: 0, found: new Map(), heardAt: clock.awake() })
+    } else {
+      looks[at].changes.push(change)
+    }
+  }
+  return looks.map(look => ({ ...look, changes: joined(w.looks.find(other => sameLook(other, look))?.changes ?? [], look.changes) }))
+}
+
+function sameLook(one: Look, other: Look): bool {
+  return one.server == other.server && one.root == other.root && one.seat == other.seat
+}
+
+function looked(mut w: lspServerManager.World, seat: string, last: bool) uses files, shell, network, clock {
+  const until = clock.awake() + (last ? LAST_WAIT_MS : WAIT_MS)
+  for (const look of begun(w, seat, true)) {
+    w.changes = w.changes.filter(change => change.seat != seat || !look.changes.some(each => each.path == change.path))
+    const { paths: left, more } = dependents(w, lspServerManager.find(w, look.server), look.root, look.changes)
+    w.looks = w.looks.filter(other => !sameLook(other, look))
+    if (left.length > 0) {
+      w.looks.push({ ...look, paths: left, left, more })
+    }
+  }
+  w.swept = new Map()
+  while (clock.awake() < until && !crew.halted(seat)) {
+    const look = w.looks.find(each => each.seat == seat)
+    if (look == null) {
+      return
+    }
+    const i = lspServerManager.find(w, look.server)
+    if (!advanced(w, seat) && i >= 0) {
+      lspClient.pump(w, i, lspClient.STEP_MS)
+    }
+  }
+}

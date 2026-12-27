@@ -10,11 +10,16 @@ const FETCH_RUNNER_FLAG = "--mercury-fetch-runner"
 
 const RENTED = "linux-x86-64"
 
+const UNUSED_DAYS = 14
+
 const TURN_MS = 200
 
 const NO_INPUT: computeTransport.RunInput = { cwd: null, inputFile: null, outputFile: null }
 
-function linuxTargetOf(machine: string): string fails computeTransport.ComputeFailed {
+function programFor(target: hostSsh.SshTarget, machine: string): string fails computeTransport.ComputeFailed {
+  if (runnerWorkspace.onMac(target)) {
+    return machine == "arm64" ? "macos-arm64" : "macos-x86-64"
+  }
   if (machine == "x86_64") {
     return "linux-x86-64"
   }
@@ -184,10 +189,10 @@ function verifyRunnerStart(reply: string, local: string) uses files, shell fails
 }
 
 function stageRunnerPayload(target: hostSsh.SshTarget, cacheRoot: string | null, preparing: Preparing, stopped: () => bool): RunnerPayload uses files, shell, random, screen, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
-  const q = boxExecution.shQuote
+  const q = shellQuoting.posixSingleQuote
   const rootOf = cacheRoot == null ? "root=\"$HOME/.cache/mercury-runner\"" : `root=${q(cacheRoot)}`
-  const named = computeTransport.remote(target, `set -eu; umask 077; ${rootOf}; mkdir -p "$root"; uname -m; echo "$root"`, NO_INPUT, stopped).split("\n")
-  const name = linuxTargetOf(named.at(0) ?? "")
+  const named = computeTransport.remote(target, `set -eu; umask 077; ${rootOf}; uname -m; echo "$root"; if [ -d "$root" ]; then echo cache; else mkdir -p "$root"; echo fresh; fi; if command -v zstd >/dev/null; then echo zstd; elif command -v gzip >/dev/null; then echo gzip; fi`, NO_INPUT, stopped).split("\n")
+  const name = programFor(target, named.at(0) ?? "")
   const root = named.at(1) ?? ""
   if (!root.startsWith("/")) {
     fail computeTransport.ComputeFailed { message: "The runner did not name its cache folder." }
@@ -196,24 +201,28 @@ function stageRunnerPayload(target: hostSsh.SshTarget, cacheRoot: string | null,
   let sha = ""
   let bytes = 0
   try {
-    sha = files.digest(local)
     bytes = files.stat(local).size
+    sha = files.digest(local)
   } catch (e: NotFound | Denied) {
     fail computeTransport.ComputeFailed { message: `This computer could not read the Mercury it sends to the runner, ${local}. Nothing was sent.` }
   }
   const build = `build-${sha.slice(0, 24)}`
   const program = `${root}/${build}/quicksilver`
-  const held = `[ -d "$root/${build}" ] && [ ! -L "$root/${build}" ] && [ -z "$(find "$root/${build}" -type l 2>/dev/null)" ] && [ "$(find "$root/${build}" -type f 2>/dev/null | wc -l)" -eq 1 ] && printf '%s  %s\\n' ${sha} "$root/${build}/quicksilver" | sha256sum -c - >/dev/null 2>&1`
+  const held = `[ -d "$root/${build}" ] && [ ! -L "$root/${build}" ] && [ -z "$(find "$root/${build}" -type l 2>/dev/null)" ] && [ "$(find "$root/${build}" -type f 2>/dev/null | wc -l)" -eq 1 ] && printf '%s  %s\\n' ${sha} "$root/${build}/quicksilver" | ${runnerWorkspace.checksum(target)} -c - >/dev/null 2>&1`
   const probe = `if out=$(${q(program)} ${RUNNER_BUILD_FLAG} 2>&1); then printf 'ready:%s\\n' "$out"; else printf 'refused:%s\\n' "$out"; fi`
-  let state = computeTransport.remote(target, `set -eu; umask 077; root=${q(root)}\nif ${held}; then ${probe}; else echo build-missing; fi`, NO_INPUT, stopped)
+  const swept = `{ touch "$root/${build}"; for old in "$root"/build-* "$root"/.stage.*; do [ "$old" = "$root/${build}" ] || [ -n "$(find "$old" \\( -mtime -${UNUSED_DAYS} -o -type f -atime -${UNUSED_DAYS} \\) 2>&1)" ] || rm -rf -- "$old"; done; } 2>/dev/null || :`
+  let state = named.at(2) != "cache" ? "build-missing" : computeTransport.remote(target, `set -eu; umask 077; root=${q(root)}\nif ${held}; then ${swept}; ${probe}; else echo build-missing; fi`, NO_INPUT, stopped)
   let uploaded: string[] = []
   if (state == "build-missing") {
-    state = computeTransport.checked("ssh", [...computeTransport.runnerSshArgs(target), `set -eu; umask 077; root=${q(root)}; t=$(mktemp -d "$root/.stage.XXXXXX"); trap 'rm -rf "$t"' EXIT
-mkdir "$t/build"; cat > "$t/build/quicksilver"; chmod 700 "$t/build/quicksilver"
-printf '%s  %s\\n' ${sha} "$t/build/quicksilver" | sha256sum -c - >/dev/null
-rm -rf -- "$root/${build}"
-mv -T "$t/build" "$root/${build}" 2>/dev/null || (${held})
-${probe}`], { cwd: null, inputFile: local, outputFile: null }, stopped)
+    const coding: runnerInput.Coding | null = named.at(3) == "zstd" ? "zstd" : named.at(3) == "gzip" ? "gzip" : null
+    const unpack = coding == "zstd" ? "zstd -qdc" : coding == "gzip" ? "gzip -dc" : "cat"
+    state = computeTransport.checked("ssh", [...(coding == null ? ["-C"] : []), ...computeTransport.runnerSshArgs(target, false), computeTransport.onMachine(target, `set -eu; umask 077; root=${q(root)}; t=$(mktemp -d "$root/.stage.XXXXXX"); trap 'rm -rf "$t"' EXIT
+mkdir "$t/build"; ${unpack} > "$t/build/quicksilver"; chmod 700 "$t/build/quicksilver"
+printf '%s  %s\\n' ${sha} "$t/build/quicksilver" | ${runnerWorkspace.checksum(target)} -c - >/dev/null
+if [ -e "$root/${build}" ] || [ -L "$root/${build}" ]; then (${held}) || rm -rf -- "$root/${build}"; fi
+${runnerWorkspace.onMac(target) ? `{ [ ! -e "$root/${build}" ] && mv "$t/build" "$root/${build}"; }` : `mv -T "$t/build" "$root/${build}"`} 2>/dev/null || (${held})
+${swept}
+${probe}`)], { cwd: null, inputFile: local, outputFile: null, coding }, stopped)
     uploaded = ["build"]
   }
   verifyRunnerStart(state, local)

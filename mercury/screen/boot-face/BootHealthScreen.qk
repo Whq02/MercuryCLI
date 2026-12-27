@@ -6,7 +6,7 @@ function wrapPlain(text: string, width: int): string[] {
     for (const piece of wrapPlain.breakWord(spaced.word, max(1, width))) {
       if (line == "") {
         line = piece
-      } else if (modelPickerFooter.units(line) + gap.length + modelPickerFooter.units(piece) <= width) {
+      } else if (utf8.count(line) + gap.length + utf8.count(piece) <= width) {
         line += gap + piece
       } else {
         out.push(line)

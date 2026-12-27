@@ -2,7 +2,6 @@ type DeprecationEntry = { match: string, name: string, date: string }
 
 const DEPRECATION_TABLE: DeprecationEntry[] = cataloguePins.DEPRECATION_TABLE.value
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
 function findDeprecation(id: string): DeprecationEntry | null {
   const lowered = id.toLowerCase()
@@ -16,7 +15,7 @@ function findDeprecation(id: string): DeprecationEntry | null {
 
 function isDateInPast(date: string, now: int): bool uses files, shell {
   const parts = date.replace(",", "").split(" ")
-  const month = MONTHS.indexOf(parts[0]) + 1
+  const month = textFormat.MONTH_NAMES.indexOf(parts[0]) + 1
   const day = int(parts[1] ?? "")
   const year = int(parts[2] ?? "")
   if (month == 0 || day == null || year == null) {

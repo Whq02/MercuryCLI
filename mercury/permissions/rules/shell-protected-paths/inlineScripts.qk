@@ -12,14 +12,10 @@ const REPLACING_CALL = regex.compile("\\.(?:replace|rename)\\s*\\(", "")
 const OPEN_CALL = regex.compile("\\bopen\\s*\\(\\s*(['\"])([^'\"\\r\\n]+)\\1\\s*(?:,\\s*(?:mode\\s*=\\s*)?(['\"])([^'\"\\r\\n]*)\\3)?", "g")
 const WRITE_MODE = regex.compile("[wax+]", "")
 const WRITE_METHOD = regex.compile("\\.write(?:lines)?\\s*\\(", "")
-const READ_WORDS = regex.compile("\\b(?:read\\w*|open|load\\w*|Get-Content|ReadAll\\w*|ReadLines|OpenRead|Path|cat|type)\\b", "i")
+const OPENED = regex.compile("\\b(?:open|Path|File|cat|(?:read|load|copy|stream|source)\\w*|\\w+(?:File|Stream)(?:Sync)?)\\s*\\(\\s*[a-z]?(['\"])([^'\"\\r\\n]+)\\1", "gi")
 const QUOTED_LITERAL = regex.compile("(['\"])([^'\"\\r\\n]+)\\1", "g")
 
 type ScriptWrite = { path: string, span: string }
-
-function groupOf(text: string, found: regex.Match, n: int): string | null {
-  return found.groups[2 * n] < 0 ? null : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
-}
 
 function inlineScriptOfArgv(program: string, argv: string[]): string | null {
   if (!regex.test(SCRIPT_LANGUAGES, program)) {
@@ -41,8 +37,8 @@ function joinedWith(script: string, pattern: regex.Regex, quoteGroup: int, restG
   let out = ""
   let last = 0
   for (const found of regex.all(pattern, script)) {
-    const quote = groupOf(script, found, quoteGroup) ?? ""
-    out += script.slice(last, found.start) + quote + folder + (groupOf(script, found, restGroup) ?? "") + quote
+    const quote = regex.group(found, script, quoteGroup) ?? ""
+    out += script.slice(last, found.start) + quote + folder + (regex.group(found, script, restGroup) ?? "") + quote
     last = found.end
   }
   return out + script.slice(last)
@@ -52,7 +48,7 @@ function normalizeInlineScript(script: string): string uses files, shell {
   const env = hostEnv.hostEnv("window")
   const ownHome = env.get("HOME") ?? ""
   const home = (ownHome != "" ? ownHome : (env.get("USERPROFILE") ?? "")).split("\\").join("/")
-  const config = (envUtils.getMercuryHome() ?? "").split("\\").join("/")
+  const config = (settings.home() ?? "").split("\\").join("/")
   const exe = shell.program().split("\\").join("/")
   const withExe = regex.replace(EXEC_PATH, script, json.stringify(exe))
   return joinedWith(joinedWith(withExe, CONFIG_JOIN, 2, 3, config), HOME_JOIN, 3, 4, home)
@@ -73,16 +69,16 @@ function inlineScriptWriteSpans(rawScript: string): ScriptWrite[] uses files, sh
   const script = normalizeInlineScript(rawScript)
   let out: ScriptWrite[] = []
   for (const found of regex.all(WRITE_CALL, script)) {
-    out = out.concat(located(script, found, [groupOf(script, found, 2) ?? ""]))
+    out = out.concat(located(script, found, [regex.group(found, script, 2) ?? ""]))
   }
   for (const found of regex.all(COPY_CALL, script)) {
-    out = out.concat(located(script, found, [groupOf(script, found, 4) ?? "", groupOf(script, found, 2) ?? ""]))
+    out = out.concat(located(script, found, [regex.group(found, script, 4) ?? "", regex.group(found, script, 2) ?? ""]))
   }
   let replacements = ["os\\.replace"]
   let constructors = ["Path", "pathlib\\.Path"]
   for (const found of regex.all(IMPORT_AS, script)) {
-    const module = groupOf(script, found, 1) ?? ""
-    const alias = groupOf(script, found, 2) ?? ""
+    const module = regex.group(found, script, 1) ?? ""
+    const alias = regex.group(found, script, 2) ?? ""
     const name = module == "os" ? `${alias}\\.replace` : `${alias}\\.Path`
     const into = module == "os" ? replacements : constructors
     if (!into.includes(name)) {
@@ -94,14 +90,14 @@ function inlineScriptWriteSpans(rawScript: string): ScriptWrite[] uses files, sh
     }
   }
   for (const found of regex.all(FROM_IMPORT, script)) {
-    const module = groupOf(script, found, 1) ?? ""
-    for (const name of (groupOf(script, found, 2) ?? "").split(",")) {
+    const module = regex.group(found, script, 1) ?? ""
+    for (const name of (regex.group(found, script, 2) ?? "").split(",")) {
       const binding = regex.find(IMPORT_BINDING, name, 0)
       if (binding == null) {
         continue
       }
-      const imported = groupOf(name, binding, 1) ?? ""
-      const bound = groupOf(name, binding, 2) ?? imported
+      const imported = regex.group(binding, name, 1) ?? ""
+      const bound = regex.group(binding, name, 2) ?? imported
       if (imported == "replace" && module == "os" && !replacements.includes(bound)) {
         replacements.push(bound)
       }
@@ -114,15 +110,15 @@ function inlineScriptWriteSpans(rawScript: string): ScriptWrite[] uses files, sh
   const replacing = regex.built(`\\b(?:${escapedAlternatives(replacements)})\\s*\\(\\s*${literal}\\s*,\\s*(['"])([^'"\\r\\n]+)\\3`, "g")
   if (replacing.kind == "made") {
     for (const found of regex.all(replacing.regex, script)) {
-      out = out.concat(located(script, found, [groupOf(script, found, 4) ?? "", groupOf(script, found, 2) ?? ""]))
+      out = out.concat(located(script, found, [regex.group(found, script, 4) ?? "", regex.group(found, script, 2) ?? ""]))
     }
   }
   const constructor = `\\b(?:${escapedAlternatives(constructors)})\\s*\\(\\s*${literal}\\s*\\)`
   const pathCalls = regex.built(`${constructor}\\s*\\.\\s*(?:write_text|write_bytes|unlink|rmdir|touch|chmod|replace|rename)\\b(?:\\s*\\(\\s*(['"])([^'"\\r\\n]+)\\3)?`, "g")
   if (pathCalls.kind == "made") {
     for (const found of regex.all(pathCalls.regex, script)) {
-      out = out.concat(located(script, found, [groupOf(script, found, 2) ?? ""]))
-      const target = groupOf(script, found, 4)
+      out = out.concat(located(script, found, [regex.group(found, script, 2) ?? ""]))
+      const target = regex.group(found, script, 4)
       if (!regex.test(REPLACING_CALL, script.slice(found.start, found.end)) || target == null || target == "") {
         continue
       }
@@ -132,21 +128,21 @@ function inlineScriptWriteSpans(rawScript: string): ScriptWrite[] uses files, sh
   const assignments = regex.built(`\\b(\\w+)\\s*=\\s*(?:${escapedAlternatives(constructors)})\\s*\\(\\s*(['"])([^'"\\r\\n]+)\\2\\s*\\)`, "g")
   if (assignments.kind == "made") {
     for (const assigned of regex.all(assignments.regex, script)) {
-      const variable = groupOf(script, assigned, 1) ?? ""
-      const source = groupOf(script, assigned, 3) ?? ""
+      const variable = regex.group(assigned, script, 1) ?? ""
+      const source = regex.group(assigned, script, 3) ?? ""
       const renames = regex.built(`\\b${variable}\\s*\\.\\s*(?:replace|rename)\\s*\\(\\s*${literal}`, "g")
       if (renames.kind != "made") {
         continue
       }
       for (const found of regex.all(renames.regex, script)) {
-        out = out.concat(located(script, found, [groupOf(script, found, 2) ?? "", source]))
+        out = out.concat(located(script, found, [regex.group(found, script, 2) ?? "", source]))
       }
     }
   }
   for (const found of regex.all(OPEN_CALL, script)) {
-    const mode = groupOf(script, found, 4) ?? ""
+    const mode = regex.group(found, script, 4) ?? ""
     if (regex.test(WRITE_MODE, mode) || regex.test(WRITE_METHOD, script)) {
-      out = out.concat(located(script, found, [groupOf(script, found, 2) ?? ""]))
+      out = out.concat(located(script, found, [regex.group(found, script, 2) ?? ""]))
     }
   }
   return out
@@ -156,14 +152,11 @@ function inlineScriptWrites(rawScript: string): string[] uses files, shell {
   return inlineScriptWriteSpans(rawScript).map(write => write.path)
 }
 
-function inlineScriptWriteTargets(script: string): string[] uses files, shell {
-  return inlineScriptWrites(script)
+function quotedLiterals(rawScript: string): string[] uses files, shell {
+  const script = normalizeInlineScript(rawScript)
+  return regex.all(QUOTED_LITERAL, script).map(found => regex.group(found, script, 2) ?? "")
 }
 
-function inlineScriptReads(rawScript: string): string[] uses files, shell {
-  const script = normalizeInlineScript(rawScript)
-  if (!regex.test(READ_WORDS, script)) {
-    return []
-  }
-  return regex.all(QUOTED_LITERAL, script).map(found => groupOf(script, found, 2) ?? "")
+function openedLiterals(script: string): string[] {
+  return regex.all(OPENED, script).map(found => regex.group(found, script, 2) ?? "")
 }

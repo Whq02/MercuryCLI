@@ -1,0 +1,26 @@
+const SOURCE = carried("mercury/tools/read/sqliteHeld.mjs")
+const BESIDE = ["-shm", "-journal", "-wal"]
+
+type Held = { marks: string[], elsewhere: string }
+
+type Database = { held: Held, log: judgedFile.File | null }
+
+function mark(file: judgedFile.File): string {
+  return `${file.stat.device}:${file.stat.inode}`
+}
+
+function database(file: judgedFile.File): Database uses files, shell, random fails tools.Refused {
+  let marks = [mark(file)]
+  let log: judgedFile.File | null = null
+  for (const ending of BESIDE) {
+    const beside = judgedReads.beside(file, ending)
+    if (beside == null) {
+      continue
+    }
+    marks.push(mark(beside))
+    if (ending == "-wal" && beside.stat.size > 32) {
+      log = beside
+    }
+  }
+  return { held: { marks, elsewhere: filesFile.readElsewhere(file.path, file.place, file.place) }, log }
+}

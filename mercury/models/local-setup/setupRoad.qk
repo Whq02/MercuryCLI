@@ -2,10 +2,6 @@ const ORDER: setupTypes.SetupStepLabel[] = ["1", "2", "2b", "3", "4", "4b", "5",
 
 type Ledger = { ran: setupTypes.SetupStepLabel[], skipped: setupTypes.SetupStepLabel[], failed: setupTypes.SetupStepLabel[], model: string | null, kept: string | null, ready: setupTypes.LocalSelection | null }
 
-function numberOf(label: setupTypes.SetupStepLabel): int {
-  return parseInt(label.replace("b", "")) ?? 0
-}
-
 function after(label: setupTypes.SetupStepLabel): setupTypes.SetupStepLabel[] {
   const rest = ORDER.slice(ORDER.indexOf(label))
   return label == "2" ? rest.filter(l => l != "2b") : label == "4" ? rest.filter(l => l != "4b") : rest
@@ -35,9 +31,9 @@ function summaryWords(summary: setupTypes.SetupSummary): string {
   if (ready != null && ready.ok) {
     parts.push(ready.words)
   } else if (summary.model != null) {
-    parts.push(`model ${summary.model ?? ""}`)
+    parts.push(`model ${summary.model}`)
   } else if (summary.kept != null) {
-    parts.push(`the model stays ${summary.kept ?? ""}`)
+    parts.push(`the model stays ${summary.kept}`)
   }
   return parts.join(itemGap.GAP)
 }
@@ -47,7 +43,7 @@ function platformOf(platform: string): setupTypes.SetupPlatform {
 }
 
 function findLine(): string uses files, shell {
-  const platform = localEngineIdentity.nodePlatform()
+  const platform = hostPaths.nodePlatform()
   const brew = platform == "darwin" || platform == "linux" ? setupIo.whichOnPath("brew") : null
   const brewWords = brew != null ? `${itemGap.GAP}${brew} list --formula ollama` : ""
   const places = vendors.ollamaFixedPlaces(filesPath.homedir(), platform)
@@ -75,16 +71,16 @@ function summarize(l: Ledger, reason: "stopped" | "finished" | "ended", stoppedA
   return summary
 }
 
-function plan(label: setupTypes.SetupStepLabel, kind: setupTypes.SetupStepKind, title: string, found: string, willRun: string, needsSudo: bool, skippable: bool, keys: string, rows: setupTypes.SetupModelRow[] | null): setupTypes.SetupStepPlan {
-  let p: setupTypes.SetupStepPlan = { step: numberOf(label), label, kind, title, found, willRun, needsSudo, keys, skippable }
+function plan(label: setupTypes.SetupStepLabel, title: string, found: string, willRun: string, needsSudo: bool, keys: string, rows: setupTypes.SetupModelRow[] | null): setupTypes.SetupStepPlan {
+  let p: setupTypes.SetupStepPlan = { label, title, found, willRun, needsSudo, keys }
   if (rows != null) {
     p.rows = rows
   }
   return p
 }
 
-function step(label: setupTypes.SetupStepLabel, kind: setupTypes.SetupStepKind, title: string, found: string, willRun: string, needsSudo: bool): setupTypes.SetupStepPlan {
-  return plan(label, kind, title, found, willRun, needsSudo, true, setupTypes.SETUP_KEYS_LINE, null)
+function step(label: setupTypes.SetupStepLabel, title: string, found: string, willRun: string, needsSudo: bool): setupTypes.SetupStepPlan {
+  return plan(label, title, found, willRun, needsSudo, setupTypes.SETUP_KEYS_LINE, null)
 }
 
 function result(mut l: Ledger, p: setupTypes.SetupStepPlan, outcome: "ran" | "skipped" | "failed", lastLine: string, rc: int | null, selection: setupTypes.LocalSelection | null): setupTypes.SetupEvent {
@@ -95,7 +91,7 @@ function result(mut l: Ledger, p: setupTypes.SetupStepPlan, outcome: "ran" | "sk
   } else {
     l.failed.push(p.label)
   }
-  let r: setupTypes.SetupStepResult = { step: p.step, label: p.label, kind: p.kind, outcome, lastLine }
+  let r: setupTypes.SetupStepResult = { label: p.label, outcome, lastLine }
   if (rc != null) {
     r.rc = rc
   }
@@ -105,11 +101,8 @@ function result(mut l: Ledger, p: setupTypes.SetupStepPlan, outcome: "ran" | "sk
   return { type: "result", result: r }
 }
 
-function progress(p: setupTypes.SetupStepPlan, line: string, pulled: setupTypes.PullProgress | null): setupTypes.SetupEvent {
+function progress(p: setupTypes.SetupStepPlan, line: string): setupTypes.SetupEvent {
   let event: setupTypes.SetupEvent = { type: "progress", label: p.label, line }
-  if (pulled != null) {
-    event.progress = pulled
-  }
   return event
 }
 
@@ -132,7 +125,7 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
   let ollamaRoot = setupDetect.ollamaRootOf()
   const targets = localDiscovery.localProbeTargets()
   const probing = targets.length == 0 ? "probing is off (MERCURY_LOCAL_PROBE_TARGETS=none): nothing to find" : `probing ${targets.length} server${targets.length == 1 ? "" : "s"}: ${targets.map(t => `${localCatalogue.localServerName(t.kind)} ${t.root}`).join(", ")}`
-  const step1 = step("1", "find-server", "Find a server", probing, setupDetect.probeWords(), false)
+  const step1 = step("1", "Find a server", probing, setupDetect.probeWords(), false)
   const c1 = asked(run, step1)
   if (c1.kind == "stop") {
     return finish(run, summarize(l, "stopped", "1", null))
@@ -149,7 +142,7 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
       let first = detected.models[0]
       if (detected.models.length > 1) {
         const choice = setupChoose.otherServerChoice(detected, setupIo.currentSessionModel())
-        const step4 = plan("4", "choose", "Choose the model", choice.words, "", false, false, setupChoose.chooseKeysLine(choice.current), choice.rows)
+        const step4 = plan("4", "Choose the model", choice.words, "", false, setupChoose.chooseKeysLine(choice.current), choice.rows)
         const picked = pickOf(asked(run, step4))
         if (picked == null) {
           l.kept = choice.current
@@ -159,7 +152,7 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
         run.emit(result(l, step4, "ran", `${picked}${itemGap.GAP}${row?.words ?? "not in the list"}`, null, null))
         first = picked
       }
-      const step6 = step("6", "pick", "Pick model", `${detected.label} at ${detected.root} serves ${first}; nothing is installed or started`, `/model ${setupChoose.setupModelIdOf(first, otherKind)}`, false)
+      const step6 = step("6", "Pick model", `${detected.label} at ${detected.root} serves ${first}; nothing is installed or started`, `/model ${setupChoose.setupModelIdOf(first, otherKind)}`, false)
       const c6 = asked(run, step6)
       if (c6.kind == "stop") {
         return finish(run, summarize(l, "stopped", "6", null))
@@ -181,11 +174,11 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
   if (ollamaRoot == null) {
     return finish(run, summarize(l, "ended", "2", "no Ollama target: MERCURY_LOCAL_PROBE_TARGETS names none"))
   }
-  const root = ollamaRoot ?? ""
+  const root = ollamaRoot
   const ollamaUp = server != null && server.kind == "ollama"
   if (!ollamaUp) {
     let found: setupTypes.OllamaInstallFound | null = null
-    const step2 = step("2", "find-ollama", "Find Ollama on this machine", server == null ? "no local server assumed" : server.words, findLine(), false)
+    const step2 = step("2", "Find Ollama on this machine", server == null ? "no local server assumed" : server.words, findLine(), false)
     const c2 = asked(run, step2)
     if (c2.kind == "stop") {
       return finish(run, summarize(l, "stopped", "2", null))
@@ -198,8 +191,8 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
       run.emit(result(l, step2, "ran", looked.words, null, null))
     }
     if (found == null || found.found == "none") {
-      const install = setupInstall.planInstall(platformOf(localEngineIdentity.nodePlatform()))
-      const step2b = step("2b", "install", "Install Ollama", `${found?.words ?? "ollama not looked for"}${itemGap.GAP}${install.says.join(itemGap.GAP)}`, install.command, install.needsSudo)
+      const install = setupInstall.planInstall(platformOf(hostPaths.nodePlatform()))
+      const step2b = step("2b", "Install Ollama", `${found?.words ?? "ollama not looked for"}${itemGap.GAP}${install.says.join(itemGap.GAP)}`, install.command, install.needsSudo)
       const c2b = asked(run, step2b)
       if (c2b.kind == "stop") {
         return finish(run, summarize(l, "stopped", "2b", null))
@@ -214,17 +207,17 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
           run.emit(result(l, step2b, "failed", `rc ${installed.rc}${installed.lastLine != "" ? `${itemGap.GAP}${installed.lastLine}` : ""}`, installed.rc, null))
           return finish(run, summarize(l, "ended", "3", null))
         }
-        const waited = setupInstall.waitForInstall(install, run, line => run.emit(progress(step2b, line, null)))
+        const waited = setupInstall.waitForInstall(install, run, line => run.emit(progress(step2b, line)))
         found = waited
         run.emit(result(l, step2b, waited.found == "none" ? "failed" : "ran", waited.found == "none" ? `rc 0${itemGap.GAP}${waited.words} after ${setupIo.seconds(setupTypes.SETUP_INSTALL_WAIT_MS)}` : `rc 0${installed.lastLine != "" ? `${itemGap.GAP}${installed.lastLine}` : ""}${itemGap.GAP}${waited.words}`, 0, null))
       }
-      if (found == null || found?.found == "none") {
+      if (found.found == "none") {
         return finish(run, summarize(l, "ended", "3", "ollama is still not installed; run /localsetup again once it is"))
       }
     }
-    const have = found ?? { found: "none", where: "", looked: [], words: "" }
+    const have = found
     const start = setupStart.planStart(have)
-    const step3 = step("3", "start", "Start the server", `${have.words}${start.alreadyUp != null ? `${itemGap.GAP}${start.alreadyUp ?? ""} already answers at ${root} (s skips)` : ""}${itemGap.GAP}${start.says.join(itemGap.GAP)}`, start.command, start.needsSudo)
+    const step3 = step("3", "Start the server", `${have.words}${start.alreadyUp != null ? `${itemGap.GAP}${start.alreadyUp} already answers at ${root} (s skips)` : ""}${itemGap.GAP}${start.says.join(itemGap.GAP)}`, start.command, start.needsSudo)
     const c3 = asked(run, step3)
     if (c3.kind == "stop") {
       return finish(run, summarize(l, "stopped", "3", null))
@@ -233,7 +226,7 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
       const version = setupStart.readOllamaVersion(root)
       run.emit(result(l, step3, "skipped", version != null ? `skipped: Ollama ${version} answers at ${root}` : `skipped: nothing answers at ${root}/api/version yet`, null, null))
     } else {
-      const started = setupStart.startServer(start, run, line => run.emit(progress(step3, line, null)))
+      const started = setupStart.startServer(start, run, line => run.emit(progress(step3, line)))
       run.emit(result(l, step3, started.up ? "ran" : "failed", `rc ${started.rc}${itemGap.GAP}${started.words}${started.up || started.lastLine == "" ? "" : `${itemGap.GAP}${started.lastLine}`}`, started.rc, null))
       if (!started.up) {
         return finish(run, summarize(l, "ended", "4", null))
@@ -242,7 +235,7 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
   }
   const who = server != null && server.kind == "ollama" ? server.label : "Ollama"
   const choice = setupChoose.readModelChoice(root, who, clock.now())
-  const step4 = plan("4", "choose", "Choose the model", choice.words, "", false, false, setupChoose.chooseKeysLine(choice.current), choice.rows)
+  const step4 = plan("4", "Choose the model", choice.words, "", false, setupChoose.chooseKeysLine(choice.current), choice.rows)
   const tag = pickOf(asked(run, step4))
   if (tag == null) {
     l.kept = choice.current
@@ -255,7 +248,7 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
   if (!onServer) {
     const candidate = setupChoose.pullCandidateOf(tag)
     const sizeWords = candidate != null ? `about ${candidate.sizeWords} to download (${setupTypes.SETUP_MODEL_LIBRARY} lists the tag at ${candidate.sizeWords}); the exact size shows with the first row` : "the size shows with the first row"
-    const step4b = step("4b", "pull", `Pull ${tag}`, `${who} at ${root} does not list ${tag}${itemGap.GAP}${sizeWords}`, `POST ${root}/api/pull {"model":${json.stringify(tag)},"stream":true}`, false)
+    const step4b = step("4b", `Pull ${tag}`, `${who} at ${root} does not list ${tag}${itemGap.GAP}${sizeWords}`, `POST ${root}/api/pull {"model":${json.stringify(tag)},"stream":true}`, false)
     const c4b = asked(run, step4b)
     if (c4b.kind == "stop") {
       return finish(run, summarize(l, "stopped", "4b", null))
@@ -263,7 +256,7 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
     if (c4b.kind == "skip") {
       run.emit(result(l, step4b, "skipped", `skipped: ${tag} was not pulled`, null, null))
     } else {
-      const pulled = setupPull.pullModel(root, tag, p => run.emit(progress(step4b, p.line, p)), run)
+      const pulled = setupPull.pullModel(root, tag, p => run.emit(progress(step4b, p.line)), run)
       run.emit(result(l, step4b, pulled.success ? "ran" : "failed", pulled.words, null, null))
       if (!pulled.success) {
         return finish(run, summarize(l, "ended", "5", null))
@@ -271,8 +264,8 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
     }
   }
   const gib: float = 1073741824
-  const totalGib = availableMemory.totalmem() / gib
-  const step5 = step("5", "window", "Set the window from this machine's memory", `${tag} at ${root}${itemGap.GAP}this box has ${totalGib.toFixed(1)} GiB${itemGap.GAP}the largest of 32k${itemGap.GAP}64k${itemGap.GAP}128k whose projected load (weights + the KV cache at the server's cache type and slots) fits the memory usable for models (the server's own gpu memory line when it states one), never above the trained maximum; 256k only when you pin it \u{2014} the same rule auto uses at every send`, `GET ${root}/api/tags${itemGap.GAP}POST ${root}/api/show {"model":${json.stringify(tag)}} \u{2192} localModelWindows in the config home, under ${tag} at ${root} (nothing is written to the server's environment)`, false)
+  const totalGib = shell.machine().memory / gib
+  const step5 = step("5", "Set the window from this machine's memory", `${tag} at ${root}${itemGap.GAP}this box has ${totalGib.toFixed(1)} GiB${itemGap.GAP}the largest of 32k${itemGap.GAP}64k${itemGap.GAP}128k whose projected load (weights + the KV cache at the server's cache type and slots) fits the memory usable for models (the server's own gpu memory line when it states one), never above the trained maximum; 256k only when you pin it \u{2014} the same rule auto uses at every send`, `GET ${root}/api/tags${itemGap.GAP}POST ${root}/api/show {"model":${json.stringify(tag)}} \u{2192} localModelWindows in the config home, under ${tag} at ${root} (nothing is written to the server's environment)`, false)
   const c5 = asked(run, step5)
   if (c5.kind == "stop") {
     return finish(run, summarize(l, "stopped", "5", null))
@@ -290,7 +283,7 @@ function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses fi
       return finish(run, summarize(l, "ended", "6", null))
     }
   }
-  const step6 = step("6", "pick", "Pick model", window != null ? `window ${window?.words ?? ""}` : `${tag} at ${root}, the window setting as it is`, `/model ${modelId}`, false)
+  const step6 = step("6", "Pick model", window != null ? `window ${window?.words ?? ""}` : `${tag} at ${root}, the window setting as it is`, `/model ${modelId}`, false)
   const c6 = asked(run, step6)
   if (c6.kind == "stop") {
     return finish(run, summarize(l, "stopped", "6", null))

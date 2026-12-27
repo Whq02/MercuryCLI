@@ -9,6 +9,9 @@ function refusalWords(fault: dialog.Fault, label: string, subscription: bool): s
   const said = fault.said ?? ""
   const detail = said != "" ? `${code}: ${said}` : code
   const typed = openaiFaults.openaiFaultToTypedError(fault)
+  if (code.endsWith("subscription_sharing_user_not_eligible")) {
+    return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: This ChatGPT account cannot use its plan in other apps (${detail}) \u{2014} /logins attaches an API key or a different account.`
+  }
   if (typed == "authentication_failed") {
     return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: OpenAI rejected the ${label} credential (${detail}) \u{2014} ${subscription ? "/logins signs in to the ChatGPT account again" : "set a valid OPENAI_API_KEY, or /logins attaches a fresh API key"}.`
   }

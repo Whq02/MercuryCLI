@@ -24,7 +24,7 @@ function terminalTextWords(app: desktopDriver.DesktopApplication, value: desktop
   const title = value.title
   const where = visible ? "visible range" : "whole AX value; visible range unavailable"
   const notice = resultText.format(computerResultWords.TERMINAL_TEXT, [["name", app.name], ["id", app.identity], ["where", where]])
-  const contents = `\nfocus: ${value.role}${title != null && title != "" ? ` ${json.stringify(title)}` : ""}\n${text.slice(0, 15000)}`
+  const contents = `\nfocus: ${value.role}${title != null && title != "" ? ` ${json.stringify(title)}` : ""}\n${utf8.slice(text, 0, 15000)}`
   return computerResult.join([notice, contents, cut ? "\n" : "", cut ? computerResultWords.TERMINAL_CUT : ""])
 }
 
@@ -66,10 +66,6 @@ function readTerminalText(driver: desktopDriver.DesktopDriver, app: desktopDrive
     if (area != null) {
       value = { text: area.value ?? "", role: area.role, title: area.title }
     }
-  }
-  const after = driver.frontmostApplication()
-  if (after.state != "ok" || !fastRoad.sameWindow(app, after.value)) {
-    fail TerminalUnread { note: computerResultWords.TERMINAL_CHANGED.today, modelNote: computerResultWords.TERMINAL_CHANGED.text }
   }
   return value != null ? terminalTextWords(app, value) : resultText.format(computerResultWords.NO_TERMINAL, [["name", app.name]])
 }

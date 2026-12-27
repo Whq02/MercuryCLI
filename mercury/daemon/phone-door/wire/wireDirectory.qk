@@ -1,74 +1,88 @@
 const DEITIES = ["jupiter", "juno", "neptune", "minerva", "mars", "venus", "apollo", "diana", "vulcan", "vesta", "ceres", "bacchus"]
 const CREW_STATUSES = ["running", "completed", "failed", "stopped"]
-const TURN_ENDS = ["completed", "blocked", "refused", "interrupted", "turn_limit", "budget_limit", "time_limit", "schema_unmet", "loop_stopped", "failed"]
-const ERROR_CLASSES = ["model", "auth", "billing", "rate_limit", "invalid_request", "server", "output_limit", "context_overflow", "context_limit", "image", "refill_breaker", "idle_timeout", "cut", "internal", "option", "command", "hook", "load", "interrupt", "turn_limit", "budget_limit", "time_limit", "schema_unmet", "loop_stopped", "blocked"]
-
-function f(name: string, shape: wireShape.Shape): wireShape.Field {
-  return wireShape.field(name, shape)
-}
 
 function context(): wireShape.Shape {
-  return wireShape.record([f("used", wireShape.count()), f("window", wireShape.count())])
+  return wireShape.record([wireShape.field("used", wireShape.count()), wireShape.field("window", wireShape.count())])
+}
+
+function restWait(): wireShape.Shape {
+  return wireShape.variants("kind", [wireShape.arm("time", [wireShape.field("until", wireShape.instant())]), wireShape.arm("sign_in", []), wireShape.arm("provider", [])])
 }
 
 function activity(): wireShape.Shape {
   const waiting = wireShape.variants("kind", [
-    wireShape.arm("permission", [f("tool", wireShape.text()), f("summary", wireShape.text())]),
-    wireShape.arm("question", [f("summary", wireShape.text())]),
+    wireShape.arm("permission", [wireShape.field("tool", wireShape.text()), wireShape.field("summary", wireShape.text())]),
+    wireShape.arm("question", [wireShape.field("summary", wireShape.text())]),
   ])
-  const turnEnd = wireShape.record([f("status", wireShape.oneOf(TURN_ENDS)), f("error", wireShape.orNull(wireShape.oneOf(ERROR_CLASSES)))])
+  const turnEnd = wireShape.record([wireShape.field("status", wireShape.oneOf(vocabulary.OUTCOME_STATUSES)), wireShape.field("error", wireShape.orNull(wireShape.oneOf(vocabulary.ERROR_CLASSES)))])
   return wireShape.variants("state", [
-    wireShape.arm("working", [f("since", wireShape.instant()), f("doing", wireShape.text())]),
-    wireShape.arm("needs_you", [f("since", wireShape.instant()), f("waiting", waiting), f("ask", wireShape.id()), f("expires", wireShape.orNull(wireShape.instant())), f("request", wireSession.permissionAsk())]),
-    wireShape.arm("idle", [f("since", wireShape.instant()), f("turn", wireShape.orNull(turnEnd))]),
-    wireShape.arm("ended", [f("since", wireShape.instant())]),
+    wireShape.arm("working", [wireShape.field("since", wireShape.instant()), wireShape.field("doing", wireShape.text())]),
+    wireShape.arm("needs_you", [wireShape.field("since", wireShape.instant()), wireShape.field("waiting", waiting), wireShape.field("ask", wireShape.id()), wireShape.field("expires", wireShape.orNull(wireShape.instant())), wireShape.field("request", wireSession.permissionAsk())]),
+    wireShape.arm("idle", [wireShape.field("since", wireShape.instant()), wireShape.field("turn", wireShape.orNull(turnEnd)), wireShape.field("waits", wireShape.maybe(restWait()))]),
+    wireShape.arm("ended", [wireShape.field("since", wireShape.instant())]),
   ])
 }
 
 function apiSpend(): wireShape.Shape {
-  return wireShape.maybe(wireShape.listOf(wireShape.record([f("provider", wireShape.text()), f("usd", wireShape.amount())])))
+  return wireShape.maybe(wireShape.listOf(wireShape.record([wireShape.field("provider", wireShape.text()), wireShape.field("usd", wireShape.amount())])))
 }
 
 function crewmate(): wireShape.Shape {
   return wireShape.record([
-    f("id", wireShape.id()), f("name", wireShape.text()), f("model", wireShape.text()), f("login", wireShape.maybe(wireShape.id())), f("account_id", wireShape.maybe(wireShape.id())), f("binding", wireShape.maybe(wireShape.id())),
-    f("context", wireShape.maybe(context())), f("api_spend", apiSpend()), f("spent_usd", wireShape.maybe(wireShape.amount())), f("tokens", wireShape.maybe(wireShape.count())), f("status", wireShape.oneOf(CREW_STATUSES)), f("doing", wireShape.text()),
+    wireShape.field("id", wireShape.id()), wireShape.field("name", wireShape.text()), wireShape.field("model", wireShape.text()), wireShape.field("login", wireShape.maybe(wireShape.id())), wireShape.field("account_id", wireShape.maybe(wireShape.id())), wireShape.field("binding", wireShape.maybe(wireShape.id())),
+    wireShape.field("context", wireShape.maybe(context())), wireShape.field("api_spend", apiSpend()), wireShape.field("spent_usd", wireShape.maybe(wireShape.amount())), wireShape.field("tokens", wireShape.maybe(wireShape.count())), wireShape.field("status", wireShape.oneOf(CREW_STATUSES)), wireShape.field("doing", wireShape.text()), wireShape.field("waits", wireShape.maybe(restWait())),
   ])
 }
 
 function usageMeter(): wireShape.Shape {
   return wireShape.record([
-    f("key", wireShape.id()), f("label", wireShape.text()),
-    f("value", wireShape.variants("kind", [wireShape.arm("percent", [f("used_pct", wireShape.amount())]), wireShape.arm("figure", [f("display", wireShape.text())]), wireShape.arm("unknown", [])])),
-    f("resets", wireShape.maybe(wireShape.instant())), f("fresh_until", wireShape.maybe(wireShape.instant())), f("stale", wireShape.maybe(wireShape.flag())), f("as_of", wireShape.maybe(wireShape.instant())),
+    wireShape.field("key", wireShape.id()), wireShape.field("label", wireShape.text()),
+    wireShape.field("value", wireShape.variants("kind", [wireShape.arm("percent", [wireShape.field("used_pct", wireShape.amount())]), wireShape.arm("figure", [wireShape.field("display", wireShape.text())]), wireShape.arm("unknown", [])])),
+    wireShape.field("resets", wireShape.maybe(wireShape.instant())), wireShape.field("fresh_until", wireShape.maybe(wireShape.instant())), wireShape.field("stale", wireShape.maybe(wireShape.flag())), wireShape.field("as_of", wireShape.maybe(wireShape.instant())),
   ])
 }
 
 function login(): wireShape.Shape {
-  const window = wireShape.record([f("minutes", wireShape.count()), f("used_pct", wireShape.amount()), f("resets", wireShape.orNull(wireShape.instant()))])
-  const offered = wireShape.record([f("id", wireShape.text()), f("name", wireShape.text())])
+  const window = wireShape.record([wireShape.field("minutes", wireShape.count()), wireShape.field("used_pct", wireShape.amount()), wireShape.field("resets", wireShape.orNull(wireShape.instant()))])
+  const offered = wireShape.record([
+    wireShape.field("id", wireShape.text()), wireShape.field("name", wireShape.text()), wireShape.field("context", wireShape.maybe(wireShape.text())), wireShape.field("efforts", wireShape.maybe(wireShape.listOf(wireShape.text()))),
+    wireShape.field("unavailable", wireShape.maybe(wireShape.text())), wireShape.field("rest", wireShape.maybe(wireShape.flag())),
+  ])
   return wireShape.record([
-    f("id", wireShape.id()), f("provider", wireShape.text()), f("by", wireShape.oneOf(["api_key", "oauth"])), f("account", wireShape.maybe(wireShape.text())), f("account_id", wireShape.maybe(wireShape.id())),
-    f("billing", wireShape.maybe(wireShape.oneOf(["plan", "metered", "free"]))), f("local", wireShape.maybe(wireShape.flag())), f("limited_until", wireShape.maybe(wireShape.instant())),
-    f("meters", wireShape.maybe(wireShape.listOf(usageMeter()))), f("stale", wireShape.maybe(wireShape.flag())), f("as_of", wireShape.maybe(wireShape.instant())),
-    f("windows", wireShape.listOf(window)), f("models", wireShape.listOf(offered)),
+    wireShape.field("id", wireShape.id()), wireShape.field("provider", wireShape.text()), wireShape.field("by", wireShape.oneOf(["api_key", "oauth"])), wireShape.field("account", wireShape.maybe(wireShape.text())), wireShape.field("account_id", wireShape.maybe(wireShape.id())),
+    wireShape.field("billing", wireShape.maybe(wireShape.oneOf(["plan", "metered", "free"]))), wireShape.field("local", wireShape.maybe(wireShape.flag())), wireShape.field("limited_until", wireShape.maybe(wireShape.instant())),
+    wireShape.field("meters", wireShape.maybe(wireShape.listOf(usageMeter()))), wireShape.field("stale", wireShape.maybe(wireShape.flag())), wireShape.field("as_of", wireShape.maybe(wireShape.instant())),
+    wireShape.field("windows", wireShape.listOf(window)), wireShape.field("models", wireShape.listOf(offered)), wireShape.field("unlisted", wireShape.maybe(wireShape.text())),
   ])
 }
 
-function chat(): wireShape.Shape {
-  const runsOn = wireShape.record([f("model", wireShape.text()), f("login", wireShape.id())])
-  const lastLine = wireShape.record([f("from", wireShape.oneOf(["you", "mercury"])), f("text", wireShape.text()), f("at", wireShape.instant())])
+function work(): wireShape.Shape {
   return wireShape.record([
-    f("id", wireShape.id()), f("title", wireShape.text()), f("face", wireShape.oneOf(DEITIES)), f("mode", wireShape.text()), f("model", wireShape.text()), f("login", wireShape.id()),
-    f("account_id", wireShape.maybe(wireShape.id())), f("binding", wireShape.maybe(wireShape.id())), f("next", wireShape.orNull(runsOn)), f("context", wireShape.orNull(context())),
-    f("effort", wireShape.maybe(wireShape.text())), f("efforts", wireShape.maybe(wireShape.listOf(wireShape.text()))), f("api_spend", apiSpend()),
-    f("spent_usd", wireShape.orNull(wireShape.amount())), f("main_spent_usd", wireShape.maybe(wireShape.amount())), f("activity", activity()), f("last", wireShape.orNull(lastLine)),
-    f("head", wireShape.count()), f("unread", wireShape.count()), f("muted", wireShape.maybe(wireShape.flag())), f("crew", wireShape.listOf(crewmate())),
+    wireShape.field("id", wireShape.id()), wireShape.field("kind", wireShape.oneOf(["command", "monitor", "workflow"])), wireShape.field("name", wireShape.text()), wireShape.field("command", wireShape.maybe(wireShape.text())),
+    wireShape.field("status", wireShape.oneOf(CREW_STATUSES)), wireShape.field("since", wireShape.instant()), wireShape.field("ended", wireShape.maybe(wireShape.instant())), wireShape.field("paused", wireShape.maybe(wireShape.flag())),
+  ])
+}
+
+function schedule(): wireShape.Shape {
+  return wireShape.record([wireShape.field("id", wireShape.id()), wireShape.field("name", wireShape.text()), wireShape.field("when", wireShape.text()), wireShape.field("next", wireShape.orNull(wireShape.instant())), wireShape.field("paused", wireShape.flag())])
+}
+
+function chat(): wireShape.Shape {
+  const runsOn = wireShape.record([wireShape.field("model", wireShape.text()), wireShape.field("login", wireShape.id())])
+  const lastLine = wireShape.record([wireShape.field("from", wireShape.oneOf(["you", "mercury"])), wireShape.field("text", wireShape.text()), wireShape.field("at", wireShape.instant())])
+  return wireShape.record([
+    wireShape.field("id", wireShape.id()), wireShape.field("title", wireShape.text()), wireShape.field("face", wireShape.oneOf(DEITIES)), wireShape.field("mode", wireShape.text()), wireShape.field("model", wireShape.text()), wireShape.field("login", wireShape.id()),
+    wireShape.field("account_id", wireShape.maybe(wireShape.id())), wireShape.field("binding", wireShape.maybe(wireShape.id())), wireShape.field("next", wireShape.orNull(runsOn)), wireShape.field("context", wireShape.orNull(context())),
+    wireShape.field("effort", wireShape.maybe(wireShape.text())), wireShape.field("efforts", wireShape.maybe(wireShape.listOf(wireShape.text()))), wireShape.field("api_spend", apiSpend()),
+    wireShape.field("spent_usd", wireShape.orNull(wireShape.amount())), wireShape.field("main_spent_usd", wireShape.maybe(wireShape.amount())), wireShape.field("activity", activity()), wireShape.field("last", wireShape.orNull(lastLine)),
+    wireShape.field("head", wireShape.count()), wireShape.field("unread", wireShape.count()), wireShape.field("muted", wireShape.maybe(wireShape.flag())), wireShape.field("crew", wireShape.listOf(crewmate())),
+    wireShape.field("modes", wireShape.maybe(wireShape.listOf(wireShape.text()))), wireShape.field("work", wireShape.maybe(wireShape.listOf(work()))), wireShape.field("schedules", wireShape.maybe(wireShape.listOf(schedule()))),
   ])
 }
 
 function directory(): wireShape.Shape {
-  const folder = wireShape.record([f("id", wireShape.id()), f("name", wireShape.text()), f("chats", wireShape.listOf(chat()))])
-  const profile = wireShape.record([f("id", wireShape.id()), f("name", wireShape.text()), f("logins", wireShape.listOf(login())), f("accounts", wireShape.maybe(wireShape.listOf(login()))), f("folders", wireShape.listOf(folder))])
-  return wireShape.record([f("rev", wireShape.count()), f("profiles", wireShape.listOf(profile))])
+  const folder = wireShape.record([wireShape.field("id", wireShape.id()), wireShape.field("name", wireShape.text()), wireShape.field("chats", wireShape.listOf(chat()))])
+  const place = wireShape.record([wireShape.field("id", wireShape.id()), wireShape.field("name", wireShape.text()), wireShape.field("path", wireShape.text())])
+  const profile = wireShape.record([wireShape.field("id", wireShape.id()), wireShape.field("name", wireShape.text()), wireShape.field("logins", wireShape.listOf(login())), wireShape.field("accounts", wireShape.maybe(wireShape.listOf(login()))), wireShape.field("folders", wireShape.listOf(folder)), wireShape.field("places", wireShape.maybe(wireShape.listOf(place))), wireShape.field("schedules", wireShape.maybe(wireShape.listOf(schedule())))])
+  return wireShape.record([wireShape.field("rev", wireShape.count()), wireShape.field("profiles", wireShape.listOf(profile))])
 }

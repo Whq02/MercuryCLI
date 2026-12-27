@@ -129,7 +129,7 @@ function armedRestartBeat() uses files, shell, screen, clock {
     return
   }
   const served = daemonRunState.planeServedByOther()
-  if (handover.alive() && (served == null || !ownerWatch.isProcessAlive(served.pid))) {
+  if (handover.alive() && (served == null || !pidAlive.pidAlive(served.pid))) {
     return
   }
   daemonRunState.disarmRestart()
@@ -152,7 +152,7 @@ function spawnSuccessorDaemon(workspace: string): int | null uses files, shell, 
     }
   }
   flagRegistry.stampFlagOnEnv(env, "MERCURY_DAEMON_SUCCESSOR_OF", `${shell.self()}`)
-  const logPath = `${controlSocket.daemonDir()}/daemon.log`
+  const logPath = `${daemonHome.daemonDir()}/daemon.log`
   try {
     const pid = shell.detach(headlessRun.selfStart().concat(["daemon", "run", workspace]), { cwd: workspace, append: logPath, env, secrets: true })
     daemonLogStamp.say(`[daemon] successor spawned \u{2014} pid ${pid} runs ${daemonBuild.selfScriptPath() == "" ? "?" : daemonBuild.selfScriptPath()} (this same build, v${controlSocket.currentVersion()})`)

@@ -1,0 +1,89 @@
+type Signs = { first: string, remote: string }
+
+type Look = { repository: bool, cut: bool, remote: string, holds: string[], lacks: string[] }
+
+type Verdict = "same" | "other" | "unknown"
+
+const SCP_FORM = regex.compile("^(?:[^@/]+@)?([^:/\\\\]{2,}):(.*)$", "")
+const PORT = regex.compile("^([^/]+):\\d+/", "")
+const WALK_MS = 120000
+const MOST_COMMITS = 200
+
+function isRepository(dir: string): bool uses files {
+  return gitRoot.kindOf(dir, ".git") != ""
+}
+
+function historyIsCut(dir: string): bool uses files {
+  const own = gitFilesystem.resolveGitDir(dir)
+  return own != null && gitRoot.kindOf(gitFilesystem.getCommonDir(own) ?? own, "shallow") == "file"
+}
+
+function asked(dir: string, args: string[], timeout: int): string | null uses files, shell {
+  let env = subprocessEnv.subprocessEnv("own", false)
+  env.set("GIT_NO_LAZY_FETCH", "1")
+  env.set("GIT_OPTIONAL_LOCKS", "0")
+  const said = git.execGit(dir, spawnArgs.hardGit(args, dir), env, timeout)
+  return said.fault == null && said.status == 0 ? said.stdout.trim() : null
+}
+
+function address(url: string): string uses files {
+  let rest = url.trim()
+  const scheme = rest.indexOf("://")
+  const scp = scheme < 0 ? regex.find(SCP_FORM, rest, 0) : null
+  if (scheme >= 0) {
+    rest = rest.slice(scheme + 3)
+    const slash = rest.indexOf("/")
+    rest = rest.slice(rest.slice(0, slash < 0 ? rest.length : slash).lastIndexOf("@") + 1)
+    rest = regex.replace(PORT, rest.split("?")[0], "$1/")
+  } else if (scp != null) {
+    rest = `${regex.group(scp, rest, 1) ?? ""}/${regex.group(scp, rest, 2) ?? ""}`
+  } else if (!paths.isAbsolute(filesPath.style(), rest)) {
+    return ""
+  }
+  while (rest.endsWith("/")) {
+    rest = rest.slice(0, rest.length - 1)
+  }
+  return (rest.endsWith(".git") ? rest.slice(0, rest.length - 4) : rest).toLowerCase()
+}
+
+function remoteOf(dir: string): string uses files {
+  return isRepository(dir) ? address(git.getRemoteUrl(dir) ?? "") : ""
+}
+
+function signsOf(dir: string): Signs uses files, shell {
+  const roots = isRepository(dir) && !historyIsCut(dir) ? asked(dir, ["rev-list", "--max-parents=0", "HEAD"], WALK_MS) : null
+  return { first: (roots ?? "").split("\n").at(-1) ?? "", remote: remoteOf(dir) }
+}
+
+function look(dir: string, known: Signs[]): Look uses files, shell {
+  if (!isRepository(dir)) {
+    return { repository: false, cut: false, remote: "", holds: [], lacks: [] }
+  }
+  const commits = [...new Set(known.map(each => each.first).filter(first => first != ""))]
+  let holds: string[] = []
+  let lacks: string[] = []
+  for (let i = 0; i < commits.length; i += MOST_COMMITS) {
+    const some = commits.slice(i, i + MOST_COMMITS)
+    const said = asked(dir, ["rev-list", "--no-walk", "--ignore-missing", ...some], git.PROBE_TIMEOUT_MS)
+    if (said == null) {
+      continue
+    }
+    const there = said.split("\n")
+    holds = holds.concat(some.filter(commit => there.includes(commit)))
+    lacks = lacks.concat(some.filter(commit => !there.includes(commit)))
+  }
+  return { repository: true, cut: historyIsCut(dir), remote: remoteOf(dir), holds, lacks }
+}
+
+function verdict(was: Signs, now: Look): Verdict {
+  if ((was.first == "" && was.remote == "") || !now.repository) {
+    return "unknown"
+  }
+  if ((now.remote != "" && now.remote == was.remote) || (was.first != "" && now.holds.includes(was.first))) {
+    return "same"
+  }
+  if (was.first != "" && !now.cut) {
+    return now.lacks.includes(was.first) ? "other" : "unknown"
+  }
+  return now.remote == "" || was.remote == "" ? "unknown" : "other"
+}

@@ -1,6 +1,6 @@
-type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupGutter.PopupGeometry | null, unfit: bool, slot: PopupGutter.PopupGeometry | null, helm: helmFocus.Published }
+type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupGutter.PopupGeometry | null, unfit: bool, slot: PopupGutter.PopupGeometry | null, helm: helmFocus.Published, rail: HelmLanesRail.Moves, glows: bool }
 
-type Centre = { rows: string[], pane: pane.Pane }
+type Centre = { rows: string[], pane: pane.Pane, working: string[] }
 
 type Args = { state: AppStateStore.AppState, columns: int, rows: int, cockpit: bool, isCompact: bool, plan: helmGeometry.RailPlan }
 
@@ -11,28 +11,40 @@ let lastBox: ChatBox | null = null
 door function chatBox(rows: string[], width: int, height: int, edge: style.Style): string[] {
   const box = lastBox
   const joiner = wrap.joinerCells()
-  if (box != null && box.width == width && box.height == height && box.edge == edge && box.joiner == joiner && box.input == rows) {
-    return box.result
+  let result: string[] = []
+  if (box != null && box.width == width && box.height == height && box.edge == edge && box.joiner == joiner && width >= 2 && height >= 2) {
+    if (box.input == rows) return box.result
+    let known: Map<string, string> = new Map()
+    for (let i = 0; i < height - 2; i += 1) {
+      known.set(box.input[i] ?? "", box.result[i + 1])
+    }
+    const borders = compositor.sides(width, edge, 1)
+    result = box.result
+    for (let i = 0; i < height - 2; i += 1) {
+      const text = rows[i] ?? ""
+      if (text != (box.input[i] ?? "")) result[i + 1] = known.get(text) ?? compositor.between(text, borders)
+    }
+  } else {
+    result = compositor.box(rows, width, height, edge, 1)
   }
-  const result = compositor.box(rows, width, height, edge, 1)
   lastBox = { width, height, edge, joiner, input: rows, result }
   return result
 }
 
-function centre(a: Args, shown: AppStateStore.AppState, crew: useCrewmateModel.CrewmateIdentity | null, width: int, height: int): Centre {
+function centre(a: Args, shown: AppStateStore.AppState, crew: useCrewmateModel.CrewmateIdentity | null, width: int, height: int): Centre uses files, clock {
   if (!a.cockpit) {
     const band = a.isCompact ? CompactIdentityBand.rows(a.state, crew, width, a.rows) : []
     const room = max(0, height - band.length)
     const drawn = pane.draw(shown, width, room)
     const lead = max(0, min(1, room - drawn.rows.length))
-    return { rows: [...compositor.block(band, width, min(band.length, height)), ...repeat("", lead), ...compositor.block(drawn.rows, width, room - lead)], pane: pane.placed(drawn.pane, min(band.length, height), 0, lead) }
+    return { rows: [...compositor.block(band, width, min(band.length, height)), ...repeat("", lead), ...compositor.block(drawn.rows, width, room - lead)], pane: pane.placed(drawn.pane, min(band.length, height), 0, lead), working: [] }
   }
   const inner = max(0, height - 2)
   const drawn = pane.draw(shown, max(1, width - 4), inner)
   const lead = max(0, min(2, inner - drawn.rows.length))
   const head = drawn.pane.lead
   const padded = [...drawn.rows.slice(0, head), ...repeat("", lead), ...drawn.rows.slice(head)]
-  return { rows: chatBox(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong)), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead) }
+  return { rows: chatBox(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong)), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead), working: padded.slice(0, head) }
 }
 
 let previousPaint: compositor.Painted | null = null
@@ -43,7 +55,65 @@ door function raster(rows: string[], width: int, height: int, row: int, column: 
   return frame
 }
 
-function fullscreenFrame(a: Args): Shown uses files, shell {
+type Standing = { result: Shown, editor: bool, source: string[], working: string[], top: int, room: int, status: int, boxed: Boxed | null, ground: style.Style }
+
+type Boxed = { width: int, edge: style.Style, lanesW: int, columns: string[][] }
+
+type Page = { result: Shown, standing: Standing | null }
+
+function ticked(state: AppStateStore.AppState, held: Standing, edited: bool): Standing | null uses files, shell, clock {
+  if (edited) {
+    if (!held.editor) return null
+    const view = composer.view(state.composer, useComposerState.facts(state), state.columns, state.rows)
+    if (view.overlay.length > 0 || view.raised != null || view.row < 0 || held.status + view.rows.length != held.source.length) return null
+    let source = held.source
+    for (let i = 0; i < view.rows.length; i += 1) {
+      source[held.status + i] = view.rows[i]
+    }
+    return updated(state, held, source, held.working, held.boxed, held.status + view.row, view.column)
+  }
+  const working = Messages.working(CrewmateTranscript.TranscriptSwap(state), held.room)
+  if (working.length != held.working.length) {
+    return null
+  }
+  let source = held.source
+  let boxed = held.boxed
+  if (boxed == null) {
+    for (let i = 0; i < working.length; i += 1) {
+      source[held.top + i] = working[i]
+    }
+  } else {
+    if (boxed.width < 2) return null
+    const borders = compositor.sides(boxed.width, boxed.edge, 1)
+    for (let i = 0; i < working.length; i += 1) {
+      if (working[i] == held.working[i]) continue
+      const row = held.top + i
+      boxed.columns[1][row] = compositor.between(working[i], borders)
+      source[row] = compositor.besideRow(boxed.columns, row)
+    }
+    if (held.result.rail != "still") {
+      const previous = boxed.columns[0]
+      boxed.columns[0] = HelmLanesRail.drawn(state, boxed.lanesW, boxed.columns[1].length).rows
+      for (let y = 0; y < boxed.columns[1].length; y += 1) {
+        if (previous[y] != boxed.columns[0][y]) source[y] = compositor.besideRow(boxed.columns, y)
+      }
+    }
+  }
+  if (held.status >= 0) {
+    source[held.status] = SwitchboardTagBar.FocusedSessionStatusRow(useComposerState.facts(state), state.columns)
+  }
+  return updated(state, held, source, working, boxed, held.result.frame.row, held.result.frame.column)
+}
+
+function updated(state: AppStateStore.AppState, held: Standing, source: string[], working: string[], boxed: Boxed | null, row: int, column: int): Standing {
+  const drawn = click.readScreen(source)
+  const last = held.result.frame
+  const framed = raster(drawn.rows, last.width, last.height, row, column, held.ground, colorize.paintDepth(state.depth))
+  const result = { ...held.result, frame: framed, zones: drawn.zones }
+  return { ...held, result, source, working, boxed }
+}
+
+function fullscreenFrame(a: Args): Page uses files, shell, clock {
   const band = MercuryFrame.rows(a.state, a.columns, a.rows, a.isCompact)
   const facts = useComposerState.facts(a.state)
   const acting = Messages.actionsBar(a.state, a.columns)
@@ -59,10 +129,13 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
   let columns: string[][] = []
   const modalUp = composer.covered(a.state.composer)
   let helm: helmFocus.Published = { lanes: [], vitals: [], cockpit: a.cockpit, modalUp, vitalsAvailable: vitalsW > 0 && !modalUp }
+  let rail: HelmLanesRail.Moves = "still"
+  let glows = false
   if (lanesW > 0) {
     const lanes = HelmLanesRail.drawn(a.state, lanesW, height)
     columns.push(lanes.rows)
     helm.lanes = lanes.published
+    rail = lanes.moves
   }
   const middle = centre(a, shown, a.isCompact && !a.cockpit ? useCrewmateModel.useCrewmateIdentity(a.state) : null, centreW, height)
   columns.push(middle.rows)
@@ -70,6 +143,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
     const vitals = HelmVitalsRail.drawn(a.state, vitalsW, height)
     columns.push(vitals.rows)
     helm.vitals = vitals.published
+    glows = vitals.moves != "still"
   }
   let rows = compositor.beside(columns)
   const open = a.state.composer.picker
@@ -163,5 +237,13 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
     recessBackdrop.rest()
   }
   const sheet = surface != null || modal != null || card != null
-  return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: !sheet && raised != null && !PopupGutter.fits(sizing ?? raised), slot: sizing, helm }
+  const result: Shown = { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: !sheet && raised != null && !PopupGutter.fits(sizing ?? raised), slot: sizing, helm, rail, glows }
+  const bare = !sheet && raised == null && a.state.composer.permission == null && !a.state.messages.expanded && a.state.pointer.hover == "" && (a.cockpit || !ended)
+  const standing: Standing | null = !bare ? null : {
+    editor: a.cockpit && below.overlay.length == 0 && acting.length == 0 && middle.working.length == 0 && focusedConnector.workRoster().machines == null && assets.wordmarkForm(a.columns, a.rows) == "banner",
+    result, source: rows, working: a.cockpit ? middle.working : working, top: a.cockpit ? 1 : height + below.overlay.length, room: a.cockpit ? max(1, centreW - 4) : a.columns,
+    status: facts.compact ? -1 : height + below.overlay.length + working.length + band.length,
+    boxed: a.cockpit ? { width: centreW, edge: color.ink(tokens.borderStrong), lanesW, columns: lanesW > 0 ? columns : [[], ...columns] } : null, ground: mercuryTokens.estateGroundBg(tokens, depth)
+  }
+  return { result, standing }
 }

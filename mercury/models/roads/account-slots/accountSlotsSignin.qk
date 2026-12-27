@@ -6,7 +6,7 @@ type SlotSigninBasis = "verified-live" | "credential-present" | "checking" | "ex
 
 type SlotSigninState = { signedIn: bool, basis: SlotSigninBasis }
 
-type FamilySigninSummary = { signedIn: int, held: int, checking: int, unverified: int }
+type FamilySigninSummary = { signedIn: int }
 
 function readOf(identity: accountIdentity.ScopeIdentityState): SlotIdentityRead {
   switch (identity.state) {
@@ -15,10 +15,6 @@ function readOf(identity: accountIdentity.ScopeIdentityState): SlotIdentityRead 
     case "signed-out": return { state: "signed-out" }
     case "unverified": return { state: "unverified", email: identity.email, note: identity.note }
   }
-}
-
-function familyDisplayName(id: string): string {
-  return routeLaw.providerDisplayName(id)
 }
 
 function familySigninCeiling(family: string): int | null {
@@ -107,18 +103,13 @@ function familyAbsentWords(family: string): string {
 }
 
 function familySigninSummary(slots: accountSlots.AccountSlot[], identities: SlotIdentities): FamilySigninSummary {
-  let summary: FamilySigninSummary = { signedIn: 0, held: 0, checking: 0, unverified: 0 }
+  let summary: FamilySigninSummary = { signedIn: 0 }
   for (const slot of slots) {
     const state = slotSigninState(slot, identities)
     if (state.signedIn) {
       summary.signedIn += 1
-      if (!slot.envPinned) {
-        summary.held += 1
-      }
     } else if (state.basis == "checking") {
-      summary.checking += 1
     } else if (state.basis == "unverified") {
-      summary.unverified += 1
     }
   }
   return summary

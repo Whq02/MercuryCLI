@@ -1,0 +1,146 @@
+const CODE_FIELD: slotCard.Asking = { label: "Code", hint: "", masked: false, optional: false, choices: [] }
+const ADDRESS_FIELD: slotCard.Asking = { label: "Address", hint: "When the page cannot open, copy its address and paste it here.", masked: false, optional: false, choices: [] }
+const LINK_FIELD: slotCard.Asking = { label: "Link", hint: "On the last page, hold the link, copy it and paste it here.", masked: false, optional: false, choices: [] }
+
+type Road = { by: "sign_in" | "key", way: string, ends: string, other: string }
+
+type Shown = { url: string, code: string, field: slotCard.Asking | null, step: int, ready: bool }
+
+type Ended = { good: bool, stopped: bool, words: string }
+
+function run(id: string, name: string, way: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
+  if (way == "device") {
+    return deviceRuns.run(id, plan)
+  }
+  if (id == "gemini" && (way == "browser" || way == "plan" || way == "google")) {
+    return geminiAccounts.runGeminiConnect(way == "browser" ? plan : way)
+  }
+  if (id == "devin" && (way == "browser" || way == "headless")) {
+    return devinAccounts.runDevinConnect(way)
+  }
+  if (id == "openrouter" && way == "headless") {
+    return openrouterLogin.runOpenrouterConnect("headless")
+  }
+  return id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn(plan == "direct") : browser.signIn(name, false)
+}
+
+function loginOf(model: string): string {
+  const family = routeLaw.declaredRouteOf(model)
+  if (family == "openai-compat") {
+    return `${idSpaces.COMPAT_MODEL_PREFIX}${compatAccounts.compatModelNames(model)?.name ?? "default"}`
+  }
+  return family == null || loginFamilyRows.cardOf(family) == null ? "" : family
+}
+
+function standingOf(card: loginCard.Card): loginCard.Sign | null uses files, shell, secrets {
+  catalogueAccount.read()
+  const slots = accountSlots.familySlotGroup(card.family)?.slots ?? []
+  const sent = slots.find(slot => slot.signedIn && slot.active) ?? slots.find(slot => slot.kind != "api-key" && !slot.signedIn) ?? slots.find(slot => slot.signedIn)
+  const minted = !slots.some(slot => slot.kind != "api-key") && ["oauth", "subscription"].includes(signInLedger.readSignInRecord(card.family)?.kind ?? "")
+  if (sent != null && sent.kind == "api-key" && !minted) {
+    return null
+  }
+  return card.signs.find(sign => sign.slot != null && sign.slot == sent?.id) ?? card.signs.at(0)
+}
+
+function roadTo(login: string, by: string): Road | null uses files, shell, secrets {
+  const name = keyRun.endpointOf(login)
+  if (name != "") {
+    return compatAccounts.builtInSignIn(name) != null ? { by: "sign_in", way: "slot", ends: "asks", other: "" } : { by: "key", way: "key", ends: "asks", other: "" }
+  }
+  const card = loginFamilyRows.cardOf(login)
+  if (card == null) {
+    return null
+  }
+  const sign = by == "key" ? null : by == "sign_in" ? card.signs.at(0) : standingOf(card)
+  return sign == null ? { by: "key", way: "key", ends: "asks", other: card.signs.length > 0 ? "sign_in" : "" } : { by: "sign_in", way: sign.way, ends: sign.ends, other: "key" }
+}
+
+function signedAt(login: string): int uses files, shell {
+  const name = keyRun.endpointOf(login)
+  return name == "" ? signInLedger.readSignInRecord(login)?.at ?? 0 : slotStore.storedFile(name)?.since ?? 0
+}
+
+function heldOutside(login: string): string uses files, shell, clock, secrets {
+  const name = keyRun.endpointOf(login)
+  const signIn = name == "" ? null : compatAccounts.builtInSignIn(name)
+  if (signIn != null) {
+    return slotStore.standingSignIn(signIn).envName
+  }
+  if (name != "") {
+    const key = compatAccounts.heldCompatApiKey(name) catch {
+      return ""
+    }
+    const command = `compat:${name}`
+    return key != null && key.source == "env" ? key.envName ?? "" : providerKeyCommand.configuredProviderKeyCommand(command) == null ? "" : providerKeyCommand.settingLabelOf(command)
+  }
+  const sent = accountSlots.activeSlot(login)
+  if (sent == null || !sent.active) {
+    return ""
+  }
+  const removal = sent.removal
+  return removal.kind == "env" ? removal.envVar : sent.id == accountSlots.keyCommandId(login) ? sent.identity : ""
+}
+
+function shown(road: Road): Shown {
+  if (slotCard.running()) {
+    const view = slotCard.current()
+    const field = view.asking
+    const pasted = field?.pasted
+    return { url: view.page?.url ?? "", code: view.page?.code ?? "", field: pasted == null ? field : pasted == "link" ? LINK_FIELD : ADDRESS_FIELD, step: slotCard.stepsTaken(), ready: field != null || (view.page?.waits ?? false) }
+  }
+  const wait = SignInFlow.runWait()
+  const url = wait.url != "" ? wait.url : SignInFlow.offered()
+  const lines = SignInFlow.shot().lines
+  const field = road.ends == "code" ? CODE_FIELD : road.ends == "address" ? ADDRESS_FIELD : null
+  return { url, code: wait.code, field: field == null || lines.length == 0 ? field : { ...field, refused: lines[lines.length - 1] }, step: lines.length, ready: url.startsWith("http") }
+}
+
+function gives(answer: string) {
+  if (slotCard.running()) {
+    slotCard.answer(answer)
+  } else {
+    SignInFlow.pasteRun(answer)
+  }
+}
+
+function stops() {
+  SignInFlow.cancelRun()
+  if (slotCard.running()) {
+    slotCard.stopNow()
+  }
+}
+
+function runSlot(signIn: signInList.SignIn, again: bool): Ended uses files, shell, screen, network, random, clock, secrets {
+  let before: slotSignIn.Before = { answers: slotStore.storedFile(signIn.id)?.login?.fields ?? new Map(), asksAll: again, refused: "" }
+  while (true) {
+    if (slotRun.cardRun(signIn, before) == 0) {
+      slotRun.readModels(signIn)
+      return { good: true, stopped: false, words: "" }
+    }
+    const done = slotCard.current().done
+    const words = done?.receipt ?? ""
+    if (done == null || done.stopped || !slotCard.endedOnAnswer()) {
+      return { good: false, stopped: done?.stopped ?? true, words }
+    }
+    before = { answers: { ...before.answers, ...slotIo.liveFields() }, asksAll: before.refused != "", refused: words }
+  }
+  return { good: false, stopped: false, words: "" }
+}
+
+function runElsewhere(login: string, road: Road, again: bool): Ended uses files, shell, screen, network, random, clock, secrets {
+  macOsKeychainStorage.clearTrouble()
+  const name = keyRun.endpointOf(login)
+  const signIn = road.way == "slot" ? signInList.signInOf(name) : null
+  if (signIn != null) {
+    return runSlot(signIn, again)
+  }
+  if (road.by == "key") {
+    const good = keyRun.run(login) == 0
+    const done = slotCard.current().done
+    return { good, stopped: done?.stopped ?? true, words: done?.receipt ?? "" }
+  }
+  const good = run(login, login, login == "gemini" ? "browser" : road.way, login == "gemini" ? road.way : login == "moonshot" ? moonshotAccounts.moonshotLoginRegion() : "") == 0
+  const shot = SignInFlow.shot()
+  return { good, stopped: SignInFlow.asked().cancel, words: shot.receipt != "" ? shot.receipt : shot.lines.at(-1) ?? "" }
+}

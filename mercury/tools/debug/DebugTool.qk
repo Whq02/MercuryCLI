@@ -1,11 +1,7 @@
-const TOOL: tool.Tool = { name: namesDebug.DEBUG_TOOL_NAME, maxResultSizeChars: 100000, description: deferredPrompts.DEBUG_WIRE_DESCRIPTION, modelDescription: debugWords.DESCRIPTION.text, schema: deferredPrompts.DEBUG_SCHEMA, call, enabled, deferred: true, manual, validateInput: (given, _use) => debugCall.validateInput(debugSchema.read(given)), checkPermissions: debugCall.checkPermissions, shellCommandOf: debugCall.launchedCommand, searchHint: deferredWords.DEBUG, isReadOnly: (given, _seat) => metaDebug.isReadOnly(wirecore.text(given, "op")) }
+const TOOL: tool.Tool = { name: namesDebug.DEBUG_TOOL_NAME, maxResultSizeChars: 100000, description: deferredPrompts.DEBUG_WIRE_DESCRIPTION, modelDescription: debugWords.DESCRIPTION.text, schema: deferredPrompts.DEBUG_SCHEMA, call, enabled, deferred: true, validateInput: (given, _use) => debugCall.validateInput(debugSchema.read(given)), checkPermissions: debugCall.checkPermissions, searchHint: deferredWords.DEBUG, isReadOnly: (given, _seat) => metaDebug.isReadOnly(wirecore.text(given, "op")) }
 
 function enabled(): bool uses files, shell {
   return dapAdapters.isDapToolCatalogEnabled(filesCwd.getCwd(""))
-}
-
-function owner(seat: string): string {
-  return seat == "" ? "main" : seat
 }
 
 door function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
@@ -22,10 +18,19 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
       chat.say(line)
     }
   }
+  try {
+    commandRoad.heard(use, debugCall.startedCommands(given, use.seat))
+    const unbuilt = debugCall.unbuilt(debugCall.buildOf(input, cwd), cwd, use)
+    if (unbuilt != "") {
+      return tool.failed(use, unbuilt)
+    }
+  } catch (e: tools.Refused) {
+    return tools.refusedWith(use.id, e.why)
+  }
   const allowed = toolExecution.liveAllowed(use.allowed, use.seat)
-  const letter: debugCall.Letter = { input: given, owner: owner(use.seat), cwd, allowed, confined: toolExecution.confined() }
-  const reply = dapActor.ask(owner(use.seat), json.stringify(letter), use.seat) catch (e: rpcMail.Fell) {
-    return tool.failed(use, prompts.toolUseError(`${e.what} at ${e.at}`))
+  const letter: debugCall.Letter = { input: given, owner: tool.ownerOf(use.seat), cwd, allowed, confined: toolExecution.confined() }
+  const reply = dapActor.ask(tool.ownerOf(use.seat), json.stringify(letter), use.seat) catch (e: rpcMail.Fell) {
+    return tools.refusedWith(use.id, `${e.what} at ${e.at}`)
   }
   const answer = json.parse<debugCall.Answer>(reply) catch {
     return tool.answer(use, reply)
@@ -43,10 +48,5 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
     details.set("debuggee", answer.debuggee)
     effect = { ...effect, details: { kind: "map", map: details } }
   }
-  return { kind: "result", id: use.id, text: answer.result, failed: answer.outcome == "failed", toolUseResult: output, effect }
-}
-
-
-function manual(): string {
-  return manualWords.DEBUG.text
+  return { kind: "result", id: use.id, text: answer.result, modelText: answer.modelText, failed: answer.outcome == "failed", toolUseResult: output, effect }
 }

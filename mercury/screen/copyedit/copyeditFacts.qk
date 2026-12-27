@@ -13,7 +13,7 @@ type CopyeditFacts = {
 
 function readCopyeditFacts(): CopyeditFacts uses files, shell, clock, random, screen fails copyeditFiles.CopyeditFileUnread {
   const rows = copyeditTable.copyeditRows()
-  const machine = copyeditSession.copyeditMachine()
+  const machine = copyeditFit.readCopyeditMachine()
   const best = copyeditFit.bestCopyeditFit(rows, machine)
   let facts: CopyeditRowFacts[] = []
   for (const row of rows) {
@@ -21,7 +21,7 @@ function readCopyeditFacts(): CopyeditFacts uses files, shell, clock, random, sc
   }
   return {
     machine,
-    available: availableMemory.readAvailableRamBytes(),
+    available: shell.machine().free,
     slow: rows.length > 0 && rows.every(row => copyeditFit.copyeditOnCpu(row, machine)),
     on: copyeditSession.copyeditSwitchOf(focusedConnector.conversationIdHere()),
     remembered: globalConfig.getGlobalConfig().copyeditEngine,

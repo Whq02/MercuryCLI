@@ -1,0 +1,486 @@
+type Shifted = { pid: int, window: int, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint, at: clock.Awake }
+
+type Covered = { bounds: desktopDriver.DesktopBounds, covers: macDesktop.Listed[] }
+
+type Room = { kind: "beside", pid: int, window: int, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint } | { kind: "front", pid: int, window: int, theirs: int, over: macDesktop.Listed[] }
+
+type Cell = { x: float, y: float }
+
+type Pages = { window: int, areas: int[] }
+
+type PageState = "drawn" | "asked" | "unknown"
+
+const UNFOLDED_MS = 2000
+const UNFOLDED_POLL_MS = 20
+const UNFOLDED_STILL_MS = 600
+const ROUND_CORNER = 32.0
+const MENU_BAR = 40.0
+const MENU_REACH = 300.0
+const HAIR_TRIES = 4
+const ROOM_TRIES = 4
+const ROOM_MARGIN = 12.0
+const ROOM_WAIT_MS = 1500
+const GLIDE_MS = 600
+const STILL_MS = 40
+const STILL_LONG_MS = 120
+const SEEN_POLL_MS = 4
+const PAGE_QUIET_MS = 2500
+const LOOK_MS = 100
+const POLL_IN = 1
+const PAGE_WAKES_MS = 400
+const PAGE_DRAWN_MS = 300
+const PAGE_ANSWER_MS = 20
+const PAGE_AREAS = 16
+const PAGE_WINDOWS = 16
+
+let shifted: Shifted[] = []
+let made: Room | null = null
+let bare = ""
+let pages: Pages = { window: 0, areas: [] }
+let pageWindows: int[] = []
+let pageAsked: clock.Awake | null = null
+
+door function shifts(): Shifted[] {
+  return shifted
+}
+
+door function keepShifts(next: Shifted[]) {
+  shifted = next
+}
+
+door function shiftOf(window: int): Shifted | null {
+  return shifted.find(each => each.window == window) ?? null
+}
+
+door function roomNow(): Room | null {
+  return made
+}
+
+door function keepRoom(next: Room | null) {
+  made = next
+}
+
+door function bareAt(): string {
+  return bare
+}
+
+door function keepBare(key: string) {
+  bare = key
+}
+
+door function pagesNow(): Pages {
+  return pages
+}
+
+door function keepPages(next: Pages) {
+  pages = next
+}
+
+door function holdsPage(window: int): bool {
+  return pageWindows.includes(window)
+}
+
+door function notePage(window: int) {
+  if (!pageWindows.includes(window)) {
+    pageWindows = [...pageWindows.slice(max(0, pageWindows.length + 1 - PAGE_WINDOWS)), window]
+  }
+}
+
+door function pageAskedAt(): clock.Awake | null {
+  return pageAsked
+}
+
+door function keepPageAsked(at: clock.Awake) {
+  pageAsked = at
+}
+
+door function seen(window: int): bool uses shell {
+  try {
+    const asleep = system.call(macDesktop.cg("CGDisplayIsAsleep"), "p>i", [system.call(macDesktop.cg("CGMainDisplayID"), ">u", [])]) != 0
+    const out = system.memory(1)
+    const status = system.call(macDesktop.sky("SLSPackagesEnableWindowOcclusionNotifications"), "pppp>i", [system.call(macDesktop.sky("SLSMainConnectionID"), ">u", []), window, 1, out])
+    const visible = system.word(out, 1) != 0
+    system.release(out)
+    return !asleep && (status != 0 || visible)
+  } catch (e: system.Missing) {
+    return true
+  }
+}
+
+door function covered(window: int): Covered | null uses shell fails system.Missing {
+  const list = macDesktop.listed()
+  const at = list.findIndex(each => each.window == window)
+  return at < 0 ? null : { bounds: list[at].bounds, covers: list.slice(0, at).filter(each => each.layer >= 0 && each.layer < macDesktop.OVERLAY_LAYER && each.alpha > 0.0) }
+}
+
+function enclosed(window: int): bool uses shell {
+  const list = macDesktop.listed() catch { return false }
+  const at = list.findIndex(each => each.window == window)
+  if (at < 0) {
+    return false
+  }
+  const own = list[at]
+  return list.slice(0, at).some(each => each.pid == own.pid && each.layer == own.layer && encloses(each.bounds, own.bounds))
+}
+
+function encloses(outer: desktopDriver.DesktopBounds, inner: desktopDriver.DesktopBounds): bool {
+  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height
+}
+
+function drawable(window: int): bool uses shell {
+  return seen(window) && !enclosed(window)
+}
+
+function within(cell: Cell, bounds: desktopDriver.DesktopBounds): bool {
+  return cell.x >= bounds.x && cell.y >= bounds.y && cell.x < bounds.x + bounds.width && cell.y < bounds.y + bounds.height
+}
+
+function held(value: float, low: float, high: float): float {
+  return max(low, min(high, value))
+}
+
+function menuWouldCover(window: int, button: desktopDriver.DesktopBounds): bool uses shell fails system.Missing {
+  const over = covered(window)
+  const menu: desktopDriver.DesktopBounds = { x: button.x, y: button.y - MENU_REACH, width: button.width, height: button.height + MENU_REACH * 2.0 }
+  return over != null && over.covers.some(cover => macDesktop.overlap(menu, cover.bounds) != null)
+}
+
+function edgeCells(cover: desktopDriver.DesktopBounds, window: desktopDriver.DesktopBounds): Cell[] {
+  const right = cover.x + cover.width
+  const bottom = cover.y + cover.height
+  let cells: Cell[] = [{ x: cover.x, y: cover.y }, { x: right - 1.0, y: cover.y }, { x: cover.x, y: bottom - 1.0 }, { x: right - 1.0, y: bottom - 1.0 }]
+  for (const part of [0.5, 0.2, 0.8]) {
+    const x = 0.0 + Math.floor(window.x + window.width * part)
+    const y = 0.0 + Math.floor(window.y + window.height * part)
+    cells = [...cells, { x: cover.x - 1.0, y }, { x: right, y }, { x, y: cover.y - 1.0 }, { x, y: bottom }]
+  }
+  return cells
+}
+
+function reaching(window: desktopDriver.DesktopBounds, cell: Cell): desktopDriver.DesktopPoint {
+  const wide = min(ROUND_CORNER, window.width / 3.0)
+  const high = min(ROUND_CORNER, window.height / 3.0)
+  const across = cell.x - window.x
+  const down = cell.y - window.y
+  const u = held(across, 1.0, window.width - 2.0)
+  const v = held(down, 1.0, window.height - 2.0)
+  const straightU = held(u, wide, window.width - wide - 1.0)
+  const straightV = held(v, high, window.height - high - 1.0)
+  if (straightU == u || straightV == v) {
+    return { x: cell.x - u, y: cell.y - v }
+  }
+  const byWidth = Math.abs(across - straightU) + Math.abs(down - v)
+  const byHeight = Math.abs(across - u) + Math.abs(down - straightV)
+  return byWidth <= byHeight ? { x: cell.x - straightU, y: cell.y - v } : { x: cell.x - u, y: cell.y - straightV }
+}
+
+function hairs(over: Covered, screen: desktopDriver.DesktopBounds): desktopDriver.DesktopPoint[] {
+  const window = over.bounds
+  const usable = belowMenus(screen)
+  let places: desktopDriver.DesktopPoint[] = []
+  for (let of = 0; of < over.covers.length; of += 1) {
+    for (const cell of edgeCells(over.covers[of].bounds, window)) {
+      const notch = within(cell, over.covers[of].bounds)
+      if (!within(cell, notch ? screen : usable) || over.covers.some((other, index) => index != of && within(cell, other.bounds))) {
+        continue
+      }
+      places.push(reaching(window, cell))
+    }
+  }
+  const away = (place: desktopDriver.DesktopPoint): float => Math.abs(place.x - window.x) + Math.abs(place.y - window.y)
+  return places.sort((a, b) => away(a) < away(b) ? -1 : away(a) > away(b) ? 1 : 0).slice(0, HAIR_TRIES)
+}
+
+function screenOf(window: desktopDriver.DesktopBounds, areas: desktopDriver.DesktopBounds[]): desktopDriver.DesktopBounds | null {
+  const middle: Cell = { x: window.x + window.width / 2.0, y: window.y + window.height / 2.0 }
+  return areas.find(area => within(middle, area)) ?? (areas.length == 0 ? null : areas[0])
+}
+
+door function put(element: int, at: desktopDriver.DesktopPoint) uses shell fails system.Missing {
+  const point = system.memory(16)
+  system.setReal(point, 8, at.x)
+  system.setReal(point + 8, 8, at.y)
+  const value = system.call(macDesktop.ax("AXValueCreate"), "pp>p", [macDesktop.AX_VALUE_POINT, point])
+  system.release(point)
+  const key = macDesktop.cfString("AXPosition")
+  system.call(macDesktop.ax("AXUIElementSetAttributeValue"), "ppp>i", [element, key, value])
+  macDesktop.release(key)
+  macDesktop.release(value)
+}
+
+function arrived(window: int, place: desktopDriver.DesktopPoint, serves: (at: desktopDriver.DesktopPoint) => bool uses shell fails system.Missing): desktopDriver.DesktopPoint | null uses shell, clock fails system.Missing {
+  const began = clock.awake()
+  let at: desktopDriver.DesktopPoint | null = null
+  let still = began
+  while (clock.awake() - began < GLIDE_MS) {
+    const now = macDesktop.windowOwner(window).bounds
+    const stands: desktopDriver.DesktopPoint | null = now == null ? null : { x: now.x, y: now.y }
+    if (stands != at) {
+      still = clock.awake()
+    }
+    at = stands
+    if (at != null && (at == place || clock.awake() - still >= STILL_MS) && serves(at)) {
+      return at
+    }
+    if (clock.awake() - still >= STILL_LONG_MS) {
+      return null
+    }
+    clock.sleep(SEEN_POLL_MS)
+  }
+  return null
+}
+
+function liesOver(pid: int): bool uses shell fails system.Missing {
+  const front = macDesktop.frontmostPid()
+  return macDesktop.listed().find(each => each.layer == 0 && (each.pid == pid || each.pid == front))?.pid == pid
+}
+
+function keptUnder(pid: int) uses shell, clock fails system.Missing {
+  const end = clock.awake() + UNFOLDED_MS
+  let still = clock.awake() + UNFOLDED_STILL_MS
+  while (clock.awake() < min(end, still)) {
+    clock.sleep(UNFOLDED_POLL_MS)
+    if (liesOver(pid)) {
+      macDesktop.raiseFront(pid)
+      still = clock.awake() + UNFOLDED_STILL_MS
+    }
+  }
+}
+
+function show(pid: int, window: int, element: int): bool uses shell, clock fails system.Missing | macDesktop.MacFault {
+  if (drawable(window)) {
+    return true
+  }
+  const over = covered(window)
+  const screen = over == null ? null : screenOf(over.bounds, displayAreas())
+  const key = json.stringify([over?.bounds, over?.covers])
+  if (over == null || screen == null || key == bareAt()) {
+    return false
+  }
+  const before = shiftOf(window)
+  const from: desktopDriver.DesktopPoint = before == null ? { x: over.bounds.x, y: over.bounds.y } : before.from
+  for (const place of hairs(over, screen)) {
+    put(element, place)
+    const to = arrived(window, place, _at => drawable(window))
+    if (to == null) {
+      continue
+    }
+    keepShifts([...shifts().filter(each => each.window != window), { pid, window, from, to, at: clock.awake() }])
+    return true
+  }
+  put(element, { x: over.bounds.x, y: over.bounds.y })
+  keepBare(key)
+  return false
+}
+
+function back(each: Shifted) uses shell fails system.Missing {
+  const now = macDesktop.windowOwner(each.window).bounds
+  const element = now == null || now.x != each.to.x || now.y != each.to.y ? 0 : macDesktop.findWindowElement(each.pid, each.window)
+  if (element != 0) {
+    put(element, each.from)
+    macDesktop.release(element)
+  }
+  keepShifts(shifts().filter(other => other.window != each.window))
+}
+
+door function dockStrip(displays: desktopDriver.DesktopBounds[]): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
+  const out = system.memory(40)
+  const status = system.call(macDesktop.sky("SLSGetDockRectWithReason"), "ppp>i", [system.call(macDesktop.sky("SLSMainConnectionID"), ">u", []), out, out + 32])
+  const dock: desktopDriver.DesktopBounds = { x: system.real(out, 8), y: system.real(out + 8, 8), width: system.real(out + 16, 8), height: system.real(out + 24, 8) }
+  system.release(out)
+  const area = status == 0 && dock.width > 0.0 && dock.height > 0.0 ? displays.find(each => macDesktop.overlap(each, dock) != null) ?? null : null
+  if (area == null) {
+    return null
+  }
+  return dock.width >= dock.height ? { x: area.x, y: dock.y, width: area.width, height: area.y + area.height - dock.y } : { x: dock.x, y: area.y, width: dock.width, height: area.height }
+}
+
+function displayAreas(): desktopDriver.DesktopBounds[] uses shell fails system.Missing | macDesktop.MacFault {
+  let areas: desktopDriver.DesktopBounds[] = []
+  for (const each of macDesktop.displays()) {
+    areas.push({ x: each.originX, y: each.originY, width: each.width, height: each.height })
+  }
+  return areas
+}
+
+function belowMenus(area: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds {
+  return { x: area.x, y: area.y + MENU_BAR, width: area.width, height: area.height - MENU_BAR }
+}
+
+function withMargin(wall: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds {
+  return { x: wall.x - ROOM_MARGIN, y: wall.y - ROOM_MARGIN, width: wall.width + ROOM_MARGIN * 2.0, height: wall.height + ROOM_MARGIN * 2.0 }
+}
+
+function openings(over: Covered, displays: desktopDriver.DesktopBounds[], strip: desktopDriver.DesktopBounds | null, at: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint[] {
+  const areas = displays.map(belowMenus)
+  const walls = [...over.covers.map(each => each.bounds), ...(strip == null ? [] : [strip])].map(withMargin)
+  let across = [at.x]
+  let down = [at.y]
+  for (const wall of walls) {
+    across = [...across, wall.x - 1.0, wall.x + wall.width]
+    down = [...down, wall.y - 1.0, wall.y + wall.height]
+  }
+  let places: desktopDriver.DesktopPoint[] = []
+  for (const y of down) {
+    const top = over.bounds.y + y - at.y
+    for (const x of across) {
+      const cell: Cell = { x, y }
+      const area = areas.find(each => within(cell, each))
+      if (area == null || (y < at.y && top < area.y) || walls.some(wall => within(cell, wall))) {
+        continue
+      }
+      places.push({ x: over.bounds.x + x - at.x, y: top })
+    }
+  }
+  const away = (place: desktopDriver.DesktopPoint): float => Math.abs(place.x - over.bounds.x) + Math.abs(place.y - over.bounds.y)
+  return places.sort((a, b) => away(a) < away(b) ? -1 : away(a) > away(b) ? 1 : 0).slice(0, ROOM_TRIES)
+}
+
+function room(pid: int, window: int, at: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint | null uses files, shell, clock fails system.Missing | macDesktop.MacFault {
+  const over = covered(window)
+  const element = over == null ? 0 : macDesktop.findWindowElement(pid, window)
+  if (over == null || element == 0) {
+    return null
+  }
+  const from: desktopDriver.DesktopPoint = { x: over.bounds.x, y: over.bounds.y }
+  const shows = (stands: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint => ({ x: at.x + stands.x - from.x, y: at.y + stands.y - from.y })
+  const displays = displayAreas()
+  for (const place of openings(over, displays, dockStrip(displays), at)) {
+    put(element, place)
+    const to = arrived(window, place, stands => macDesktop.windowAt(shows(stands)) == window)
+    if (to == null) {
+      continue
+    }
+    macDesktop.release(element)
+    keepRoom({ kind: "beside", pid, window, from, to })
+    macDesktop.movedAim({ x: to.x - from.x, y: to.y - from.y })
+    return shows(to)
+  }
+  put(element, from)
+  macDesktop.release(element)
+  const theirs = macDesktop.frontmostPid() ?? 0
+  if (!macDesktop.raiseWindow(pid, window)) {
+    return null
+  }
+  keepRoom({ kind: "front", pid, window, theirs, over: over.covers.filter(each => macDesktop.overlap(over.bounds, each.bounds) != null) })
+  return at
+}
+
+function roomed() uses shell, clock {
+  macDesktop.takeAim(null)
+  const held = roomNow()
+  if (held == null) {
+    return
+  }
+  keepRoom(null)
+  const end = clock.awake() + ROOM_WAIT_MS
+  while (macDesktop.carries(held.pid, 0) && clock.awake() < end) {
+    clock.sleep(SEEN_POLL_MS)
+  }
+  try {
+    left(held)
+  } catch (e: system.Missing) {
+    return
+  }
+}
+
+function left(held: Room) uses shell, clock fails system.Missing {
+  if (held.kind == "beside") {
+    const now = macDesktop.windowOwner(held.window).bounds
+    const element = now == null || now.x != held.to.x || now.y != held.to.y ? 0 : macDesktop.findWindowElement(held.pid, held.window)
+    if (element != 0) {
+      put(element, held.from)
+      arrived(held.window, held.from, _at => true)
+      macDesktop.release(element)
+    }
+    return
+  }
+  if (held.theirs != held.pid) {
+    macDesktop.fronted(held.theirs, held.pid)
+  }
+  for (let i = held.over.length - 1; i >= 0; i -= 1) {
+    const element = macDesktop.findWindowElement(held.over[i].pid, held.over[i].window)
+    if (element != 0) {
+      macDesktop.raise(element)
+      macDesktop.release(element)
+    }
+  }
+}
+
+function rested() uses shell fails system.Missing {
+  for (const each of shifts()) {
+    back(each)
+  }
+  keepBare("")
+}
+
+door function awaitAsk(ms: int) uses shell fails system.Missing {
+  const input = system.memory(8)
+  system.setWord(input + 4, 2, POLL_IN)
+  system.call(macDesktop.symbol(macDesktop.LIB_SYSTEM, "poll"), "ppp>i", [input, 1, ms])
+  system.release(input)
+}
+
+function watched(asked: bool): bool uses shell {
+  if (asked || shifts().length == 0) {
+    return false
+  }
+  try {
+    const front = macDesktop.frontmostPid()
+    for (const each of shifts()) {
+      if (front == each.pid && macDesktop.keyWindow(each.pid) == each.window) {
+        back(each)
+      }
+    }
+    awaitAsk(LOOK_MS)
+  } catch (e: system.Missing) {
+    return false
+  }
+  return true
+}
+
+function stale(window: int): bool uses shell, clock {
+  const shown = shiftOf(window)
+  return !drawable(window) || (shown != null && clock.awake() - shown.at < PAGE_WAKES_MS)
+}
+
+function unheard(window: int): bool uses shell, clock {
+  const asked = pageAskedAt()
+  return stale(window) || (asked != null && clock.awake() - asked < PAGE_QUIET_MS)
+}
+
+door function wake(window: int): PageState uses shell, clock fails system.Missing {
+  if (!stale(window)) {
+    return "drawn"
+  }
+  const held = pagesNow()
+  if (held.window != window || held.areas.length == 0) {
+    return "unknown"
+  }
+  const action = macDesktop.cfString(macDesktop.SCROLL_ACTION)
+  let asked = 0
+  for (const area of held.areas) {
+    asked += system.call(macDesktop.ax("AXUIElementPerformAction"), "pp>i", [area, action]) == 0 ? 1 : 0
+  }
+  macDesktop.release(action)
+  if (asked == 0) {
+    return "unknown"
+  }
+  clock.sleep(PAGE_ANSWER_MS)
+  return "asked"
+}
+
+function drawn(window: int) uses clock {
+  const shown = shiftOf(window)
+  if (shown == null) {
+    return
+  }
+  clock.sleep(max(0, PAGE_DRAWN_MS - (clock.awake() - shown.at)))
+}
+
+function keepAreas(window: int, areas: int[]) uses shell fails system.Missing {
+  for (const area of pagesNow().areas) {
+    macDesktop.release(area)
+  }
+  keepPages({ window, areas })
+}

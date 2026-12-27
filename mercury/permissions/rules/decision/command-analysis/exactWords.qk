@@ -25,7 +25,7 @@ type Reference = { value: string, unknown: bool }
 
 type Assignment = { name: string, value: string, append: bool }
 
-type Quoted = { value: string, sawLiteral: bool, sawUnknown: bool }
+type Quoted = { value: string }
 
 type NodeRefusal = { reason: string, nodeType: string }
 
@@ -35,15 +35,6 @@ function isKnown(value: string): bool {
 
 function integerValued(value: string | null): bool {
   return value != null && (value == UNKNOWN_INTEGER || regex.test(ARITHMETIC_INTEGER_RE, value))
-}
-
-function childOfKind(node: bashParser.TsNode, kind: string): bashParser.TsNode | null {
-  for (const child of node.children) {
-    if (child.type == kind) {
-      return child
-    }
-  }
-  return null
 }
 
 function wordListRefusal(fault: string | null): string | null {
@@ -142,7 +133,7 @@ function hasSplitOrGlob(text: string): bool {
 }
 
 function reference(node: bashParser.TsNode, scope: Map<string, string>, quoted: bool, mut operand: Operand, hasOperand: bool): Reference fails Refusal {
-  const nameNode = childOfKind(node, "variable_name") ?? childOfKind(node, "special_variable_name")
+  const nameNode = bashParser.childOfType(node, "variable_name") ?? bashParser.childOfType(node, "special_variable_name")
   if (nameNode == null) {
     fail Refusal { reason: "variable reference has no name", nodeType: node.type }
   }
@@ -201,7 +192,7 @@ function validateArithmetic(node: bashParser.TsNode, scope: Map<string, string>)
       continue
     }
     if (child.type == "simple_expansion") {
-      const nameNode = childOfKind(child, "variable_name")
+      const nameNode = bashParser.childOfType(child, "variable_name")
       if (nameNode != null && integerValued(scope.get(nameNode.text))) {
         continue
       }
@@ -212,7 +203,7 @@ function validateArithmetic(node: bashParser.TsNode, scope: Map<string, string>)
 }
 
 function heredocBody(node: bashParser.TsNode): string fails Refusal {
-  const start = childOfKind(node, "heredoc_start")
+  const start = bashParser.childOfType(node, "heredoc_start")
   const quotedDelimiter = start != null && ((start.text.startsWith("'") && start.text.endsWith("'")) || (start.text.startsWith("\"") && start.text.endsWith("\"")) || start.text.startsWith("\\"))
   if (!quotedDelimiter) {
     fail Refusal { reason: "heredoc with an unquoted delimiter undergoes shell expansion", nodeType: node.type }
@@ -276,19 +267,6 @@ function withoutPs4References(value: string): string {
   return out
 }
 
-function trimmedEnd(text: string): string {
-  let end = text.length
-  while (end > 0 && text[end - 1] == "\n") {
-    end -= 1
-  }
-  return text.slice(0, end)
-}
-
-function leadingSpace(text: string): string {
-  const trimmed = text.trimStart()
-  return text.slice(0, text.length - trimmed.length)
-}
-
 type Walked = { commands: reading.SimpleCommand[] }
 
 function heredocPrinting(node: bashParser.TsNode): string | null fails Refusal {
@@ -320,7 +298,7 @@ function heredocPrinting(node: bashParser.TsNode): string | null fails Refusal {
   if (nameNode.type != "command_name" || nameNode.text != "cat") {
     return null
   }
-  const body = trimmedEnd(heredocBody(heredocNode[0]))
+  const body = strings.trimTrailing(heredocBody(heredocNode[0]), "\n")
   if (regex.test(PROCESS_ENVIRON_RE, body)) {
     fail Refusal { reason: "heredoc body references a process environment file", nodeType: heredocNode[0].type }
   }
@@ -368,7 +346,7 @@ function quoted(mut walk: Walked, node: bashParser.TsNode, scope: Map<string, st
       continue
     }
     if (child.type == "command_substitution") {
-      value += leadingSpace(child.text)
+      value += strings.leadingSpace(child.text)
       const printed = heredocPrinting(child)
       if (printed != null) {
         value += printed
@@ -383,7 +361,7 @@ function quoted(mut walk: Walked, node: bashParser.TsNode, scope: Map<string, st
       continue
     }
     if (child.type == "expansion") {
-      value += leadingSpace(child.text)
+      value += strings.leadingSpace(child.text)
       if (regex.test(PIPELINE_STATUS_EXPANSION, child.text.trimStart())) {
         value += UNKNOWN_VALUE
         sawUnknown = true
@@ -404,7 +382,7 @@ function quoted(mut walk: Walked, node: bashParser.TsNode, scope: Map<string, st
       continue
     }
     if (child.type == "arithmetic_expansion") {
-      value += leadingSpace(child.text)
+      value += strings.leadingSpace(child.text)
       validateArithmetic(child, scope)
       value += UNKNOWN_VALUE
       sawUnknown = true
@@ -418,7 +396,7 @@ function quoted(mut walk: Walked, node: bashParser.TsNode, scope: Map<string, st
   if (!sawContent && value == "" && node.text.length > 2) {
     fail Refusal { reason: "whitespace-only quoted string cannot be analyzed faithfully", nodeType: node.type }
   }
-  return { value, sawLiteral, sawUnknown }
+  return { value }
 }
 
 function argument(mut walk: Walked, node: bashParser.TsNode, scope: Map<string, string>, mut operand: Operand, hasOperand: bool): string uses random fails Refusal {
@@ -493,7 +471,7 @@ function redirect(mut walk: Walked, node: bashParser.TsNode, scope: Map<string, 
   if (op == "" || target.length == 0) {
     fail Refusal { reason: "unrecognised redirect shape", nodeType: node.type }
   }
-  return fd < 0 ? { op, target: target[0] } : { op, target: target[0], fd }
+  return fd < 0 ? { op, target: target[0] } : { op, target: target[0] }
 }
 
 function redirectTarget(mut walk: Walked, node: bashParser.TsNode, targetNode: bashParser.TsNode, scope: Map<string, string>): string uses random fails Refusal {

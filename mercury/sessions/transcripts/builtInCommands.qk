@@ -1,3 +1,0 @@
-function isBuiltInCommandName(name: string): bool {
-  return commands.hasCommand(name)
-}

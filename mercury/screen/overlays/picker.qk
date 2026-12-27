@@ -10,36 +10,6 @@ type Pressed = { picker: Picker | null, run: string }
 
 type Drawn = { rows: string[], width: int }
 
-function item(label: string, description: string, run: string): Row {
-  return { label, state: "", description, run, heading: false }
-}
-
-function heading(label: string): Row {
-  return { label, state: "", description: "", run: "", heading: true }
-}
-
-function list(view: string, title: string, rows: Row[]): Picker {
-  return settled({ view, title, section: "", hint: [], rows, filter: false, grouped: false, query: "", cursor: 0 })
-}
-
-function search(view: string, section: string, rows: Row[]): Picker {
-  return settled({ view, title: "", section, hint: [], rows, filter: true, grouped: false, query: "", cursor: 0 })
-}
-
-function grouped(view: string, section: string, rows: Row[]): Picker {
-  return settled({ view, title: "", section, hint: [], rows, filter: true, grouped: true, query: "", cursor: 0 })
-}
-
-function at(p: Picker, run: string): Picker {
-  const found = results(p)
-  for (let i = 0; i < found.length; i += 1) {
-    if (p.rows[found[i]].run == run) {
-      return { ...p, cursor: i }
-    }
-  }
-  return p
-}
-
 function haystackOf(row: Row): string {
   return row.match ?? (row.description == "" ? row.label : `${row.label} \u{2014} ${row.description}`)
 }

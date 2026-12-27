@@ -1,3 +1,4 @@
+const WRITTEN_WITHIN_MS = 1000
 const KNOWN = "facts.json"
 const VERSION_WHEN_NONE_IS_NAMED = "3"
 const SINCE_IN_TEXT = regex.compile("\"since\"\\s*:\\s*\"([^\"\\\\]+)\"", "")
@@ -7,7 +8,9 @@ type ReplyPlace = { record: int, bytes: int, reply: int }
 
 type LastPlace = { at: string, said: chatEntries.Said }
 
-type ReadThrough = { size: int, ino: int, mtime: float, journal: int, before: int, first: string | null, last: LastPlace | null }
+type Ending = { n: int, status: vocabulary.OutcomeStatus, error: vocabulary.ErrorClass | null }
+
+type ReadThrough = { size: int, ino: int, mtime: float, journal: int, before: int, first: string | null, last: LastPlace | null, ended: Ending | null }
 
 type Known = { mark: int, seen: ReplyPlace | null, head: int, unread: int, read: ReadThrough | null }
 
@@ -19,6 +22,7 @@ let path = ""
 let since = ""
 let known: Map<string, Known> = new Map()
 let moved: Map<string, Carried> = new Map()
+let unwrittenSince: clock.Mark | null = null
 
 function count(v: json.Value): int {
   return v != null && v.kind == "int" ? v.int : -1
@@ -34,10 +38,6 @@ function placeOf(v: json.Value): ReplyPlace | null {
   return record >= 0 && bytes >= 0 && reply >= 0 ? { record, bytes, reply } : null
 }
 
-function placeValid(v: json.Value): bool {
-  return v == null || placeOf(v) != null
-}
-
 function saidOf(v: json.Value): chatEntries.Said | null {
   const record = count(wirecore.at(v, "record"))
   const bytes = count(wirecore.at(v, "bytes"))
@@ -50,6 +50,13 @@ function saidOf(v: json.Value): chatEntries.Said | null {
   }
   const reply = count(wirecore.at(v, "reply"))
   return reply >= 0 ? { record, bytes, reply, prompt: false, first: false } : null
+}
+
+function endingOf(v: json.Value): Ending | null {
+  const n = count(wirecore.at(v, "n"))
+  const status = wirecore.text(v, "status")
+  const error = wirecore.text(v, "error")
+  return n >= 0 && status is vocabulary.OutcomeStatus ? { n, status, error: error is vocabulary.ErrorClass ? error : null } : null
 }
 
 function readThroughOf(v: json.Value): ReadThrough | null {
@@ -73,7 +80,7 @@ function readThroughOf(v: json.Value): ReadThrough | null {
     }
     last = { at: wirecore.text(lastValue, "at"), said }
   }
-  return { size, ino, mtime, journal, before, first: first != null && first.kind == "string" ? first.string : null, last }
+  return { size, ino, mtime, journal, before, first: first != null && first.kind == "string" ? first.string : null, last, ended: endingOf(wirecore.at(v, "ended")) }
 }
 
 function knownOf(v: json.Value): Known | null {
@@ -133,7 +140,7 @@ function keptIn(text: string): Kept {
     const m = regex.find(SINCE_IN_TEXT, text, 0)
     named = m == null ? null : regex.group(m, text, 1)
   }
-  const at = named != null && siblingPairing.instantMs(named) != null ? named : null
+  const at = named != null && instants.read(named) != null ? named : null
   const chatsValue = wirecore.at(read, "chats")
   const listed = chatsValue != null && chatsValue.kind == "map"
   let chats: Map<string, Known> = new Map()
@@ -169,10 +176,19 @@ function keptAside(file: string, why: string, found: Kept | null) uses files, sh
 }
 
 door function opened(at: string, first: string, chats: Map<string, Known>, carried: Map<string, Carried>) {
+  unwrittenSince = null
   path = at
   since = first
   known = chats
   moved = carried
+}
+
+function owing(since: clock.Mark | null, now: clock.Mark): clock.Mark {
+  if (since != null) {
+    return since
+  }
+  doorClock.within(WRITTEN_WITHIN_MS)
+  return now
 }
 
 door function sinceOf(): string {
@@ -191,28 +207,45 @@ door function snapshot(): { path: string, since: string, chats: Map<string, Know
   return { path, since, chats: known, moved }
 }
 
-door function kept(chat: string, facts: Known): bool {
+door function keep(chat: string, facts: Known) {
   const was = known.get(chat)
   const next = was == null || was.mark <= facts.mark ? facts : { ...facts, mark: was.mark, seen: was.seen }
   const carried = moved.delete(chat)
   if (!carried && was != null && json.stringify(knownJson(was)) == json.stringify(knownJson(next))) {
-    return false
+    return
   }
   known.set(chat, next)
+  unwrittenSince = owing(unwrittenSince, clock.mark())
+}
+
+door function drop(chat: string) {
+  const gone = known.delete(chat)
+  if (moved.delete(chat) || gone) {
+    unwrittenSince = owing(unwrittenSince, clock.mark())
+  }
+}
+
+door function owed(withinMs: int): bool {
+  const since = unwrittenSince
+  const left = since == null ? withinMs : withinMs - (clock.mark() - since)
+  if (since == null || left > 0) {
+    if (since != null) doorClock.within(left)
+    return false
+  }
+  unwrittenSince = null
   return true
 }
 
-door function dropped(chat: string): bool {
-  const gone = known.delete(chat)
-  return moved.delete(chat) || gone
+function further(facts: Known, ahead: Known | null): Known {
+  return ahead != null && ahead.mark > facts.mark ? { ...facts, mark: ahead.mark, seen: ahead.seen } : facts
 }
 
 door function advanced(chat: string, ahead: Known) {
   const facts = known.get(chat)
-  if (facts == null || !(ahead.mark > facts.mark)) {
+  if (facts == null) {
     return
   }
-  known.set(chat, { ...facts, mark: ahead.mark, seen: ahead.seen })
+  known.set(chat, further(facts, ahead))
 }
 
 function placeJson(place: ReplyPlace | null): json.Value {
@@ -226,6 +259,10 @@ function saidJson(said: chatEntries.Said): json.Value {
   return { kind: "map", map: { record: { kind: "int", int: said.record }, bytes: { kind: "int", int: said.bytes }, reply: { kind: "int", int: said.reply } } }
 }
 
+function endingJson(ending: Ending | null): json.Value {
+  return ending == null ? null : jsonvalue.map({ n: { kind: "int", int: ending.n }, status: jsonvalue.text(ending.status), error: ending.error == null ? null : jsonvalue.text(ending.error) })
+}
+
 function readJson(read: ReadThrough | null): json.Value {
   if (read == null) {
     return null
@@ -237,8 +274,9 @@ function readJson(read: ReadThrough | null): json.Value {
   m.set("mtime", { kind: "decimal", literal: String(read.mtime) })
   m.set("journal", { kind: "int", int: read.journal })
   m.set("before", { kind: "int", int: read.before })
-  m.set("first", read.first == null ? null : { kind: "string", string: read.first ?? "" })
+  m.set("first", read.first == null ? null : { kind: "string", string: read.first })
   m.set("last", last == null ? null : { kind: "map", map: { at: { kind: "string", string: last.at }, said: saidJson(last.said) } })
+  m.set("ended", endingJson(read.ended))
   return { kind: "map", map: m }
 }
 
@@ -258,32 +296,30 @@ function publish() uses files, shell, clock, random {
   if (now.path == "") {
     return
   }
-  const there = accounts.textIn(now.path) ?? ""
-  const onDisk = there == "" ? null : keptIn(there)
-  if (onDisk != null) {
-    for (const [chat, ahead] of onDisk.chats) {
-      advanced(chat, ahead)
+  record.made(paths.dirname(filesPath.style(), now.path))
+  let ahead: Map<string, Known> = new Map()
+  durablePublish.changed(now.path, text => {
+    const onDisk = text == null || text == "" ? null : keptIn(text)
+    ahead = onDisk?.chats ?? new Map()
+    let chats: Map<string, json.Value> = new Map()
+    for (const [chat, carried] of now.moved) {
+      chats.set(chat, carried.as)
     }
-  }
-  const after = snapshot()
-  let chats: Map<string, json.Value> = new Map()
-  for (const [chat, carried] of after.moved) {
-    chats.set(chat, carried.as)
-  }
-  for (const [chat, facts] of after.chats) {
-    chats.set(chat, knownJson(facts))
-  }
-  const first = onDisk?.since ?? after.since
-  record.made(paths.dirname(gitRoot.style(), now.path))
-  try {
-    fileStore.publishAtomicSync(now.path, `${json.stringify({ kind: "map", map: { since: { kind: "string", string: first }, chats: { kind: "map", map: chats } } })}\n`, { mode: 0o600 })
-  } catch (e: durablePublish.DurablePublishError) {
+    for (const [chat, facts] of now.chats) {
+      chats.set(chat, knownJson(further(facts, ahead.get(chat))))
+    }
+    const first = onDisk?.since ?? now.since
+    return `${json.stringify({ kind: "map", map: { since: { kind: "string", string: first }, chats: { kind: "map", map: chats } } })}\n`
+  }, { mode: 0o600 }) catch {
     return
+  }
+  for (const [chat, facts] of ahead) {
+    advanced(chat, facts)
   }
 }
 
 function knownFacts(folder: string) uses files, shell, screen, clock, random {
-  const file = record.joined(record.joined(folder, "chat"), KNOWN)
+  const file = filesPath.join(filesPath.join(folder, "chat"), KNOWN)
   let text: string | null = null
   let unreadable: string | null = null
   try {
@@ -293,7 +329,7 @@ function knownFacts(folder: string) uses files, shell, screen, clock, random {
   } catch (e: Denied) {
     unreadable = `it could not be read: EACCES: permission denied, open '${file}'`
   }
-  const found = text == null ? null : keptIn(text ?? "")
+  const found = text == null ? null : keptIn(text)
   const damage = unreadable ?? found?.damage ?? null
   if (damage != null) {
     keptAside(file, damage, found)
@@ -309,14 +345,14 @@ function knownFacts(folder: string) uses files, shell, screen, clock, random {
   }
 }
 
-function keep(chat: string, facts: Known) uses files, shell, clock, random {
-  if (kept(chat, facts)) {
+function settle() uses files, shell, clock, random {
+  if (owed(0)) {
     publish()
   }
 }
 
-function drop(chat: string) uses files, shell, clock, random {
-  if (dropped(chat)) {
+function beat() uses files, shell, clock, random {
+  if (owed(WRITTEN_WITHIN_MS)) {
     publish()
   }
 }

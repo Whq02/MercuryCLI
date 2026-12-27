@@ -1,4 +1,4 @@
-type ScrollMemory = { scroll: int, cursor: string, opened: string[] }
+type ScrollMemory = { messages: Messages.State, opened: string[], hold: pointer.Hold | null }
 
 type Swap = { shown: string, memories: Map<string, ScrollMemory> }
 
@@ -10,15 +10,14 @@ function start(): Swap {
 }
 
 function rememberScroll(state: AppStateStore.AppState): ScrollMemory {
-  return { scroll: state.messages.scroll, cursor: state.messages.cursor, opened: state.pointer.opened }
+  return { messages: state.messages, opened: state.pointer.opened, hold: state.pointer.hold }
 }
 
 function restoreScroll(mut state: AppStateStore.AppState, memory: ScrollMemory | null) {
-  state.messages.scroll = memory == null ? 0 : memory.scroll
-  state.messages.cursor = memory == null ? "" : memory.cursor
+  state.messages = { ...(memory == null ? Messages.start() : memory.messages), expanded: state.messages.expanded }
   state.pointer.opened = memory == null ? [] : memory.opened
   state.pointer.selection = selection.idle()
-  state.pointer.hold = null
+  state.pointer.hold = memory?.hold
 }
 
 function placed(mut state: AppStateStore.AppState) {
@@ -42,6 +41,11 @@ function placed(mut state: AppStateStore.AppState) {
   restoreScroll(state, state.transcriptSwap.memories.get(viewKey))
 }
 
+function swaps(state: AppStateStore.AppState): bool {
+  const crewmate = useCrewmateView.useViewedCrewmate(state)
+  return crewmate != null && useCrewmateTranscript.useCrewmateTranscript(state, crewmate) != null
+}
+
 function TranscriptSwap(state: AppStateStore.AppState): AppStateStore.AppState {
   const crewmate = useCrewmateView.useViewedCrewmate(state)
   const transcript = useCrewmateTranscript.useCrewmateTranscript(state, crewmate)
@@ -51,6 +55,7 @@ function TranscriptSwap(state: AppStateStore.AppState): AppStateStore.AppState {
   return {
     ...state,
     history: transcript.messages,
+    book: chatBook.loose(),
     live: streamToScreen.idle(),
     fold: null,
     notices: [],

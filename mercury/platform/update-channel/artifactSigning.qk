@@ -22,11 +22,6 @@ function keyIdOf(publicKeySpkiB64: string): string {
   return hash.hexOf(shash256.digest(wirebase64.decode(publicKeySpkiB64) ?? [])).slice(0, 16)
 }
 
-function textField(block: Map<string, json.Value>, name: string): string | null {
-  const v = block.get(name)
-  return v != null && v.kind == "string" ? v.string : null
-}
-
 function shown(block: Map<string, json.Value>, name: string): string {
   const v = block.get(name)
   if (!block.has(name)) {
@@ -70,7 +65,7 @@ function verifyDetached(signatureText: string, bytes: int[], over: string, roste
   try {
     value = json.parse(signatureText)
   } catch {
-    return { state: "malformed", note: `the signature file is not JSON: ${(jsonfault.message(signatureText) ?? "").slice(0, 120)}` }
+    return { state: "malformed", note: `the signature file is not JSON: ${utf8.slice((jsonfault.message(signatureText) ?? ""), 0, 120)}` }
   }
   if (value == null || value.kind != "map") {
     return { state: "malformed", note: "the signature file is not an object" }
@@ -84,9 +79,9 @@ function verifyDetached(signatureText: string, bytes: int[], over: string, roste
   if (algorithm == null || algorithm.kind != "string" || algorithm.string != "ed25519") {
     return { state: "malformed", note: `signing algorithm ${shown(block, "algorithm")} \u{2014} the law is ed25519` }
   }
-  const keyId = textField(block, "keyId")
-  const publicKeySpkiB64 = textField(block, "publicKeySpkiB64")
-  const signatureB64 = textField(block, "signatureB64")
+  const keyId = jsonvalue.textOf(block.get("keyId"))
+  const publicKeySpkiB64 = jsonvalue.textOf(block.get("publicKeySpkiB64"))
+  const signatureB64 = jsonvalue.textOf(block.get("signatureB64"))
   if (keyId == null || publicKeySpkiB64 == null || signatureB64 == null) {
     return { state: "malformed", note: "the signature file is missing keyId/publicKeySpkiB64/signatureB64" }
   }

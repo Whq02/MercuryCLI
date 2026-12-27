@@ -2,7 +2,9 @@ const TASK_LAUNCH_LEDGER_VERSION = 1
 const MAX_LAUNCHES = 200
 const MAX_COMMAND_CHARS = 512
 
-type TaskLaunchKind = "monitor" | "shell"
+type TaskLaunchKind = "monitor" | "shell" | "service"
+
+type TaskEnd = { status: "completed" | "failed" | "stopped", code: int | null, how: string, at: int }
 
 type TaskLaunchRecord = {
   v: int,
@@ -16,41 +18,37 @@ type TaskLaunchRecord = {
   pid: int | null,
   startToken: string | null,
   armedAt: int,
+  seat?: string,
+  project?: string,
+  end?: TaskEnd,
 }
 
 type LedgerFile = { v: int, launches: TaskLaunchRecord[] }
 
+type LedgerChange = { kind: "launched", row: TaskLaunchRecord } | { kind: "ended", taskId: string, end: TaskEnd } | { kind: "heard", taskIds: string[] }
+
 type OrphanProcessFate = "ended" | "gone" | "unconfirmed"
 
-type OrphanedLaunch = { record: TaskLaunchRecord, process: OrphanProcessFate }
+type UnheardLaunch = { record: TaskLaunchRecord, process: OrphanProcessFate | null }
 
-type LaunchReconcile = { orphans: OrphanedLaunch[], endedPids: int[], settledTaskIds: string[] }
+type LaunchReconcile = { unheard: UnheardLaunch[], endedPids: int[] }
 
 failure LedgerUnreadable { why: string }
 
 function taskLaunchesPath(sessionId: string): string | null uses files, shell {
   const transcript = transcriptsPaths.getTranscriptPathForSession(sessionId)
-  return transcript == null ? null : paths.join(durablePublish.style(), paths.dirname(durablePublish.style(), transcript), `${sessionId}.task-launches.json`)
+  return transcript == null ? null : paths.join(filesPath.style(), paths.dirname(filesPath.style(), transcript), `${sessionId}.task-launches.json`)
 }
 
 function ledgerFailure(sessionId: string, what: string, why: string): string {
   return `task launch ledger of session ${sessionId}: ${what} \u{2014} ${why}`
 }
 
-function loadFileStrict(sessionId: string): TaskLaunchRecord[] uses files, shell fails LedgerUnreadable {
-  const path = taskLaunchesPath(sessionId)
-  if (path == null) {
+function rowsIn(text: string | null, path: string): TaskLaunchRecord[] fails LedgerUnreadable {
+  if (text == null) {
     return []
   }
-  let raw = ""
-  try {
-    raw = files.read(path)
-  } catch (e: NotFound) {
-    return []
-  } catch (e: Denied) {
-    fail LedgerUnreadable { why: `permission denied: ${path}` }
-  }
-  const parsed = json.parse<LedgerFile>(raw) catch {
+  const parsed = json.parse<LedgerFile>(text) catch {
     fail LedgerUnreadable { why: "the file is not valid JSON" }
   }
   if (parsed.v != TASK_LAUNCH_LEDGER_VERSION) {
@@ -60,93 +58,118 @@ function loadFileStrict(sessionId: string): TaskLaunchRecord[] uses files, shell
 }
 
 function loadFile(sessionId: string): TaskLaunchRecord[] uses files, shell, clock, random, screen {
-  return loadFileStrict(sessionId) catch (e: LedgerUnreadable) {
-    debugLog.logForDebugging(ledgerFailure(sessionId, "it could not be read", e.why), "error")
+  const path = taskLaunchesPath(sessionId)
+  if (path == null) {
     return []
+  }
+  let why = ""
+  try {
+    return rowsIn(files.read(path), path)
+  } catch (e: NotFound) {
+    return []
+  } catch (e: Denied) {
+    why = `permission denied: ${path}`
+  } catch (e: LedgerUnreadable) {
+    why = e.why
+  }
+  debugLog.logForDebugging(ledgerFailure(sessionId, "it could not be read", why), "error")
+  return []
+}
+
+function changed(rows: TaskLaunchRecord[], change: LedgerChange): TaskLaunchRecord[] | null {
+  switch (change.kind) {
+    case "launched":
+      const row = change.row
+      const kept = rows.filter(each => each.taskId != row.taskId).concat([row])
+      return kept.length > MAX_LAUNCHES ? kept.slice(kept.length - MAX_LAUNCHES) : kept
+    case "ended":
+      const id = change.taskId
+      const end = change.end
+      return rows.some(each => each.taskId == id) ? rows.map(each => each.taskId == id ? { ...each, end } : each) : null
+    case "heard":
+      const heard = change.taskIds
+      return rows.some(each => heard.includes(each.taskId)) ? rows.filter(each => !heard.includes(each.taskId)) : null
   }
 }
 
-function publish(sessionId: string, launches: TaskLaunchRecord[]) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+function kept(sessionId: string, change: LedgerChange, what: string) uses files, shell, clock, random, screen {
   const path = taskLaunchesPath(sessionId)
   if (path == null) {
     return
   }
-  durablePublish.durableAtomicPublish(path, json.stringify({ v: TASK_LAUNCH_LEDGER_VERSION, launches }, 1), {})
+  let why = ""
+  try {
+    folders.make(paths.dirname(filesPath.style(), path))
+    files.update(path, text => {
+      why = ""
+      const rows = rowsIn(text, path) catch (e: LedgerUnreadable) {
+        why = e.why
+        return null
+      }
+      const next = changed(rows, change)
+      return next == null ? null : json.stringify({ v: TASK_LAUNCH_LEDGER_VERSION, launches: next }, 1)
+    }, 0o600)
+  } catch (e: files.NotFound | files.Denied) {
+    why = `permission denied: ${path}`
+  }
+  if (why != "") {
+    debugLog.logForDebugging(ledgerFailure(sessionId, what, why), "error")
+  }
 }
 
 function recordTaskLaunch(sessionId: string, launch: TaskLaunchRecord) uses files, shell, clock, random, screen {
   const pid = launch.pid
-  const startToken = pid == null ? null : ownerWatch.getProcessStartInstant(pid)
-  try {
-    let launches = loadFileStrict(sessionId).filter(row => row.taskId != launch.taskId)
-    launches.push({ ...launch, v: TASK_LAUNCH_LEDGER_VERSION, command: launch.command.slice(0, MAX_COMMAND_CHARS), startToken })
-    if (launches.length > MAX_LAUNCHES) {
-      launches = launches.slice(launches.length - MAX_LAUNCHES)
-    }
-    publish(sessionId, launches)
-  } catch (e: LedgerUnreadable) {
-    debugLog.logForDebugging(ledgerFailure(sessionId, `the launch of task ${launch.taskId} could not be recorded, so after a crash its process is not reaped on resume`, e.why), "error")
-  } catch (e: durablePublish.DurablePublishError) {
-    debugLog.logForDebugging(ledgerFailure(sessionId, `the launch of task ${launch.taskId} could not be recorded, so after a crash its process is not reaped on resume`, e.message), "error")
+  const startToken = pid == null ? null : ownerWatch.getProcessStartToken(pid)
+  kept(sessionId, { kind: "launched", row: { ...launch, v: TASK_LAUNCH_LEDGER_VERSION, command: utf8.slice(launch.command, 0, MAX_COMMAND_CHARS), startToken } }, `the launch of task ${launch.taskId} could not be recorded, so after a crash its process is not reaped on resume`)
+}
+
+function endTaskLaunch(sessionId: string, taskId: string, end: TaskEnd) uses files, shell, clock, random, screen {
+  kept(sessionId, { kind: "ended", taskId, end }, `the end of task ${taskId} could not be written`)
+}
+
+function forgetTaskLaunches(sessionId: string, taskIds: string[]) uses files, shell, clock, random, screen {
+  if (taskIds.length > 0) {
+    kept(sessionId, { kind: "heard", taskIds }, `task ${taskIds.join(", ")} could not leave the ledger`)
   }
 }
 
-function settleTaskLaunch(sessionId: string, taskId: string) uses files, shell, clock, random, screen {
-  try {
-    const launches = loadFileStrict(sessionId)
-    if (!launches.some(row => row.taskId == taskId)) {
-      return
-    }
-    publish(sessionId, launches.filter(row => row.taskId != taskId))
-  } catch (e: LedgerUnreadable) {
-    debugLog.logForDebugging(ledgerFailure(sessionId, `settlement of task ${taskId} could not be written`, e.why), "error")
-  } catch (e: durablePublish.DurablePublishError) {
-    debugLog.logForDebugging(ledgerFailure(sessionId, `settlement of task ${taskId} could not be written`, e.message), "error")
+function heard(notices: systemNotice.Notice[]) uses files, shell, clock, random, screen {
+  let taskIds: string[] = []
+  for (const notice of notices) {
+    taskIds = taskIds.concat(notice.ends ?? [])
   }
+  forgetTaskLaunches(processState.getSessionId(), taskIds)
 }
 
-function loadTaskLaunches(sessionId: string): TaskLaunchRecord[] uses files, shell, clock, random, screen {
-  return loadFile(sessionId)
+function ofSeat(sessionId: string, seat: string): TaskLaunchRecord[] uses files, shell, clock, random, screen {
+  return loadFile(sessionId).filter(row => row.seat == seat)
 }
 
 function reconcileTaskLaunchesOnResume(sessionId: string, liveTaskIds: string[]): LaunchReconcile uses files, shell, clock, random, screen {
-  const launches = loadTaskLaunches(sessionId)
-  const settled = taskOutcomeEnvelope.loadTaskOutcomes(sessionId).map(row => row.taskId)
-  if (launches.length == 0) {
-    return { orphans: [], endedPids: [], settledTaskIds: settled }
-  }
-  let orphans: OrphanedLaunch[] = []
+  let unheard: UnheardLaunch[] = []
   let endedPids: int[] = []
-  let kept: TaskLaunchRecord[] = []
-  for (const record of launches) {
+  for (const record of loadFile(sessionId)) {
     if (liveTaskIds.includes(record.taskId)) {
-      kept.push(record)
       continue
     }
-    if (settled.includes(record.taskId)) {
+    if (record.end != null || record.kind == "service") {
+      unheard.push({ record, process: null })
       continue
     }
     let fate: OrphanProcessFate = "gone"
     const pid = record.pid
-    if (pid != null && pid > 1 && pid != shell.self() && ownerWatch.isProcessAlive(pid)) {
+    if (pid != null && pid > 1 && pid != shell.self() && pidAlive.pidAlive(pid)) {
       fate = "unconfirmed"
       const observed = ownerWatch.getProcessStartToken(pid)
       if (processSweep.tokenBinding(record.startToken, observed) == "bound") {
         const receipt = processGroup.endProcessTree(pid, "KILL")
-        if (receipt.ended > 0 || !ownerWatch.isProcessAlive(pid)) {
+        if (receipt.ended > 0 || !pidAlive.pidAlive(pid)) {
           fate = "ended"
           endedPids.push(pid)
         }
       }
     }
-    orphans.push({ record, process: fate })
+    unheard.push({ record, process: fate })
   }
-  if (kept.length != launches.length) {
-    try {
-      publish(sessionId, kept)
-    } catch (e: durablePublish.DurablePublishError) {
-      debugLog.logForDebugging(ledgerFailure(sessionId, "reconciled launch ledger could not be written", e.message), "error")
-    }
-  }
-  return { orphans, endedPids, settledTaskIds: settled }
+  return { unheard, endedPids }
 }

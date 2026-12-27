@@ -1,0 +1,74 @@
+type Entry = { name: string, at: int, table: int }
+
+const MARKS: listText.Marks = { significant, after }
+
+function significant(text: string, from: int): int {
+  let i = from
+  while (i < text.length) {
+    const ch = text[i]
+    if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r") {
+      i += 1
+    } else if (ch == "#") {
+      const end = text.indexOf("\n", i)
+      i = end < 0 ? text.length : end
+    } else {
+      return i
+    }
+  }
+  return i
+}
+
+function after(text: string, at: int): int {
+  const quote = text[at]
+  if (quote != "\"" && quote != "'") {
+    return at + 1
+  }
+  const long = `${quote}${quote}${quote}`
+  const mark = text.startsWith(long, at) ? long : quote
+  let i = at + mark.length
+  while (i < text.length && !text.startsWith(mark, i)) {
+    i += quote == "\"" && text[i] == "\\" ? 2 : 1
+  }
+  return i + mark.length
+}
+
+function afterValue(text: string, at: int): int {
+  if (at < text.length && (text[at] == "[" || text[at] == "{")) {
+    const span = listText.spanOf(text, at, MARKS)
+    return span == null ? text.length : span.close + 1
+  }
+  let i = at
+  while (i < text.length && text[i] != "\n" && text[i] != "#") {
+    i = after(text, i)
+  }
+  return i
+}
+
+function plainName(written: string): string {
+  return written.split("").filter(ch => !" \t\"'[".includes(ch)).join("")
+}
+
+function entries(text: string): Entry[] {
+  let found: Entry[] = []
+  let table = ""
+  let tables = 0
+  let i = significant(text, 0)
+  while (i < text.length) {
+    const until = text.indexOf(text[i] == "[" ? "]" : "=", i)
+    if (until < 0) {
+      return found
+    }
+    const name = plainName(text.slice(i, until))
+    if (text[i] == "[") {
+      table = `${name}.`
+      tables += 1
+      const line = text.indexOf("\n", until)
+      i = significant(text, line < 0 ? text.length : line)
+      continue
+    }
+    const at = significant(text, until + 1)
+    found.push({ name: `${table}${name}`, at, table: tables })
+    i = significant(text, afterValue(text, at))
+  }
+  return found
+}

@@ -6,20 +6,6 @@ type StoredWireEffortVocabulary = { modelId: string, sourceKind: string, levels:
 
 let live: StoredWireEffortVocabulary[] = []
 
-function describeWireEffortProbeWindow(): string {
-  const hours = (WIRE_EFFORT_MEMORY_PROBE_MS + 1800000) / 3600000
-  if (hours == 24) {
-    return "a day"
-  }
-  if (hours == 1) {
-    return "an hour"
-  }
-  if (hours > 1 && hours % 24 == 0) {
-    return `${hours / 24} days`
-  }
-  return `${hours} hours`
-}
-
 function filePath(): string | null uses files, shell {
   const folder = settings.home()
   if (folder == null) {
@@ -88,7 +74,7 @@ function written(mut file: Map<string, json.Value>, next: StoredWireEffortVocabu
   file.set("wireEfforts", { kind: "list", list: rows })
   const whole: json.Value = { kind: "map", map: file }
   try {
-    files.write(path, `${json.stringify(whole, null, 2)}\n`)
+    files.bufferedWrite(path, `${json.stringify(whole, null, 2)}\n`)
   } catch (e: Denied | NotFound) {
     return false
   }

@@ -337,6 +337,47 @@ const WAIT = `async (util, root, selector, visible, ms) => {
   }
 }`
 
+const MATCHES = `async (util, selector) => {
+  const prepared = util.prepare(selector);
+  const all = [];
+  switch (prepared.name) {
+    case 'css':
+      all.push(...util.cssQuerySelectorAll(document, prepared.selector));
+      break;
+    case 'p':
+      for await (const each of util.pQuerySelectorAll(document, prepared.selector)) all.push(each);
+      break;
+    case 'pierce':
+      all.push(...util.pierceQuerySelectorAll(document, prepared.selector));
+      break;
+    case 'xpath':
+      all.push(...util.xpathQuerySelectorAll(document, prepared.selector));
+      break;
+    case 'text':
+      all.push(...util.textQuerySelectorAll(document, prepared.selector));
+      break;
+  }
+  return all;
+}`
+
+const FIRST_SHOWN = `async (util, selector) => (await (${MATCHES})(util, selector)).find(each => util.checkVisibility(each, true)) ?? null`
+
+const HOW_MANY = `async (util, selector) => {
+  const all = await (${MATCHES})(util, selector);
+  const shown = all.filter(each => util.checkVisibility(each, true));
+  return { visible: shown.length, passed: shown.length > 0 && shown[0] !== all[0] };
+}`
+
+const ELEMENT = `node => !node.isConnected || node.ownerDocument !== document ? null : node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement`
+
+const NODE = "node/"
+
+const HIDDEN_FIRST_MS = 2000
+
+failure NodeGone { message: string }
+
+type Located = { object: string, matched: sessionShapes.Matched }
+
 const VISIBLE = `(element, util, visibility) => Boolean(util.checkVisibility(element, visibility))`
 
 const TIMEOUT_MARK = "__quicksilver_wait_timeout__"
@@ -348,7 +389,20 @@ function utilSource(): string {
 const module = {};
 ${INJECTED}
 const util = module.exports.default;
-return Object.freeze({ ...util, prepare: ${PREPARE} });
+const flat = node => {
+  const { width, height } = node.getBoundingClientRect();
+  return width === 0 || height === 0;
+};
+const sized = node => {
+  let at = node;
+  while (at.parentElement && flat(at)) at = at.parentElement;
+  return at;
+};
+const checkVisibility = (node, visible) => {
+  const seen = util.checkVisibility(node?.tagName === 'OPTION' ? node.closest('select') ?? node : node?.editContext ? sized(node) : node, visible);
+  return seen && node ? node : seen;
+};
+return Object.freeze({ ...util, checkVisibility, prepare: ${PREPARE} });
 })()`
 }
 
@@ -360,8 +414,8 @@ function utilOf(mut w: sessionShapes.World, h: int, target: string, frame: strin
     return context.util
   }
   const left = until - clock.awake()
-  const made = cdp.callWithin(w, h, context.session, "Runtime.evaluate", `{"expression":${cdp.quote(utilSource())},"contextId":${context.id},"returnByValue":false,"awaitPromise":true,"objectGroup":"util"}`, left < 1000 ? 1000 : left)
-  const object = cdp.text(cdp.field(made, "result"), "objectId")
+  const made = cdp.callWithin(w, h, context.session, "Runtime.evaluate", `{"expression":${wirecore.quote(utilSource())},"contextId":${context.id},"returnByValue":false,"awaitPromise":true,"objectGroup":"util"}`, left < 1000 ? 1000 : left)
+  const object = wirecore.text(wirecore.at(made, "result"), "objectId")
   const q = cdpPage.pageAt(w, h, target)
   for (let i = 0; i < w.holds[h].pages[q].contexts.length; i += 1) {
     if (w.holds[h].pages[q].contexts[i].id == context.id && w.holds[h].pages[q].contexts[i].session == context.session) {
@@ -373,6 +427,10 @@ function utilOf(mut w: sessionShapes.World, h: int, target: string, frame: strin
 
 function aria(selector: string): bool {
   return selector.startsWith("aria/") || selector.startsWith("aria=")
+}
+
+function numbered(selector: string): int {
+  return selector.startsWith(NODE) ? parseInt(selector.slice(NODE.length)) ?? -1 : -1
 }
 
 type Aria = { name: string | null, role: string | null }
@@ -392,7 +450,7 @@ function parseAria(selector: string): Aria fails cdp.Protocol {
         j += 1
       }
       const start = j
-      while (j < selector.length && word(selector.charCodeAt(j))) {
+      while (j < selector.length && asciiKinds.word(selector.charCodeAt(j))) {
         j += 1
       }
       const attribute = selector.slice(start, j)
@@ -446,58 +504,74 @@ function parseAria(selector: string): Aria fails cdp.Protocol {
   return { name, role }
 }
 
-function word(c: int): bool {
-  return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
-}
-
 function documentOf(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: clock.Awake): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const got = cdpPage.evaluate(w, h, target, frame, world, "() => document", [], false, until)
-  return cdp.text(got, "objectId")
+  return wirecore.text(got, "objectId")
 }
 
-function ariaAll(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, root: string, selector: string, until: clock.Awake): string[] uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function nodesOf(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, root: string, selector: string, texts: bool, until: clock.Awake): int[] uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  if (numbered(selector) >= 0) {
+    return [numbered(selector)]
+  }
   const parsed = parseAria(selector.slice(5))
   const base = root == "" ? documentOf(w, h, target, frame, world, until) : root
   const p = cdpPage.pageAt(w, h, target)
   const session = cdpPage.frameSession(w, h, p, frame)
   const name = parsed.name
   const role = parsed.role
-  let params = `"objectId":${cdp.quote(base)}`
+  let params = `"objectId":${wirecore.quote(base)}`
   if (name != null) {
-    params = `${params},"accessibleName":${cdp.quote(name)}`
+    params = `${params},"accessibleName":${wirecore.quote(name)}`
   }
   if (role != null) {
-    params = `${params},"role":${cdp.quote(role)}`
+    params = `${params},"role":${wirecore.quote(role)}`
   }
   const left = until - clock.awake()
   const answer = cdp.callWithin(w, h, session, "Accessibility.queryAXTree", `{${params}}`, left < 1000 ? 1000 : left)
-  const at = cdpPage.waitContext(w, h, target, frame, world, until)
-  const q = cdpPage.pageAt(w, h, target)
-  const context = w.holds[h].pages[q].contexts[at]
-  let out: string[] = []
+  let elements: int[] = []
+  let words: int[] = []
   for (const node of cdp.list(answer, "nodes")) {
-    const kind = cdp.text(cdp.field(node, "role"), "value")
-    if (cdp.flag(node, "ignored") || kind == "" || kind == "StaticText" || kind == "InlineTextBox") {
+    const kind = wirecore.text(wirecore.at(node, "role"), "value")
+    if (wirecore.isTrue(node, "ignored") || kind == "" || kind == "InlineTextBox") {
       continue
     }
-    const backend = cdp.whole(node, "backendDOMNodeId")
-    const resolved = cdp.callWithin(w, h, context.session, "DOM.resolveNode", `{"backendNodeId":${backend},"executionContextId":${context.id},"objectGroup":"op"}`, left < 1000 ? 1000 : left)
-    out.push(cdp.text(cdp.field(resolved, "object"), "objectId"))
+    if (kind == "StaticText") {
+      words.push(cdp.whole(node, "backendDOMNodeId"))
+    } else {
+      elements.push(cdp.whole(node, "backendDOMNodeId"))
+    }
   }
-  return out
+  return elements.length == 0 && texts ? words : elements
+}
+
+function elementOf(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, node: int, until: clock.Awake): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = cdpPage.waitContext(w, h, target, frame, world, until)
+  const context = w.holds[h].pages[cdpPage.pageAt(w, h, target)].contexts[at]
+  const left = until - clock.awake()
+  try {
+    const object = wirecore.text(wirecore.at(cdp.callWithin(w, h, context.session, "DOM.resolveNode", `{"backendNodeId":${node},"executionContextId":${context.id},"objectGroup":"op"}`, left < 1000 ? 1000 : left), "object"), "objectId")
+    return object == "" ? "" : wirecore.text(cdpPage.onObject(w, h, context.session, object, ELEMENT, [cdpPage.handle(object)], false, until + 1000), "objectId")
+  } catch (e: cdp.Protocol) {
+    if (e.message.includes("timed out")) {
+      fail e
+    }
+    return ""
+  }
 }
 
 function query(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, root: string, selector: string, until: clock.Awake): string | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
-  if (aria(selector)) {
-    const all = ariaAll(w, h, target, frame, world, root, selector, until)
-    if (all.length == 0) {
-      return null
+  if (aria(selector) || numbered(selector) >= 0) {
+    for (const node of nodesOf(w, h, target, frame, world, root, selector, true, until)) {
+      const object = elementOf(w, h, target, frame, world, node, until)
+      if (object != "") {
+        return object
+      }
     }
-    return all[0]
+    return null
   }
   const util = utilOf(w, h, target, frame, world, until)
-  const found = cdpPage.evaluate(w, h, target, frame, world, FIND, [cdpPage.handle(util), root == "" ? cdpPage.value("null") : cdpPage.handle(root), cdpPage.value(cdp.quote(selector))], false, until)
-  const object = cdp.text(found, "objectId")
+  const found = cdpPage.evaluate(w, h, target, frame, world, FIND, [cdpPage.handle(util), root == "" ? cdpPage.value("null") : cdpPage.handle(root), cdpPage.value(wirecore.quote(selector))], false, until)
+  const object = wirecore.text(found, "objectId")
   if (object == "") {
     return null
   }
@@ -509,27 +583,28 @@ function visible(mut w: sessionShapes.World, h: int, target: string, frame: stri
   const p = cdpPage.pageAt(w, h, target)
   const session = cdpPage.frameSession(w, h, p, frame)
   const got = cdpPage.onObject(w, h, session, object, VISIBLE, [cdpPage.handle(object), cdpPage.handle(util), cdpPage.value(visibility ? "true" : "false")], true, until)
-  return cdp.flag(got, "value")
+  return wirecore.isTrue(got, "value")
 }
 
 function transfer(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, world: string, until: clock.Awake): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
   const p = cdpPage.pageAt(w, h, target)
   const session = cdpPage.frameSession(w, h, p, frame)
   const left = until - clock.awake()
-  const described = cdp.callWithin(w, h, session, "DOM.describeNode", `{"objectId":${cdp.quote(object)}}`, left < 1000 ? 1000 : left)
-  const backend = cdp.whole(cdp.field(described, "node"), "backendNodeId")
+  const described = cdp.callWithin(w, h, session, "DOM.describeNode", `{"objectId":${wirecore.quote(object)}}`, left < 1000 ? 1000 : left)
+  const backend = cdp.whole(wirecore.at(described, "node"), "backendNodeId")
   const at = cdpPage.waitContext(w, h, target, frame, world, until)
   const q = cdpPage.pageAt(w, h, target)
   const context = w.holds[h].pages[q].contexts[at]
   const resolved = cdp.callWithin(w, h, context.session, "DOM.resolveNode", `{"backendNodeId":${backend},"executionContextId":${context.id},"objectGroup":"op"}`, left < 1000 ? 1000 : left)
-  return cdp.text(cdp.field(resolved, "object"), "objectId")
+  return wirecore.text(wirecore.at(resolved, "object"), "objectId")
 }
 
-function waitForSelector(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, state: string, timeoutMs: int): string | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout {
+function waitForSelector(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, state: string, timeoutMs: int): string | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout | NodeGone {
   const until = clock.awake() + timeoutMs
   const visibility = state == "visible" ? "true" : state == "hidden" ? "false" : "null"
-  if (aria(selector)) {
-    return ariaWait(w, h, target, frame, selector, state, until, timeoutMs)
+  if (aria(selector) || numbered(selector) >= 0) {
+    const found = nodeWait(w, h, target, frame, selector, state, until, timeoutMs).object
+    return found == "" ? null : found
   }
   while (true) {
     const left = until - clock.awake()
@@ -538,13 +613,13 @@ function waitForSelector(mut w: sessionShapes.World, h: int, target: string, fra
     }
     const util = utilOf(w, h, target, frame, "utility", until)
     try {
-      const got = cdpPage.evaluate(w, h, target, frame, "utility", WAIT, [cdpPage.handle(util), cdpPage.value("null"), cdpPage.value(cdp.quote(selector)), cdpPage.value(visibility), cdpPage.value(`${left}`)], false, until + 1000)
-      const marked = cdp.field(got, "value")
+      const got = cdpPage.evaluate(w, h, target, frame, "utility", WAIT, [cdpPage.handle(util), cdpPage.value("null"), cdpPage.value(wirecore.quote(selector)), cdpPage.value(visibility), cdpPage.value(`${left}`)], false, until + 1000)
+      const marked = wirecore.at(got, "value")
       if (marked != null && marked.kind == "string" && marked.string == TIMEOUT_MARK) {
         fail WaitTimeout { message: prompts.browserDriverSelectorWait(selector, timeoutMs) }
       }
-      const object = cdp.text(got, "objectId")
-      if (object == "" || cdp.text(got, "subtype") != "node") {
+      const object = wirecore.text(got, "objectId")
+      if (object == "" || wirecore.text(got, "subtype") != "node") {
         return null
       }
       return transfer(w, h, target, frame, object, "main", until + 1000)
@@ -558,18 +633,30 @@ function waitForSelector(mut w: sessionShapes.World, h: int, target: string, fra
   return null
 }
 
-function ariaWait(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, state: string, until: clock.Awake, timeoutMs: int): string | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout {
+function nodeWait(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, state: string, until: clock.Awake, timeoutMs: int): Located uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout | NodeGone {
   while (true) {
-    const found = ariaAll(w, h, target, frame, "utility", "", selector, until)
-    if (state == "hidden") {
-      if (found.length == 0) {
-        return null
+    const nodes = nodesOf(w, h, target, frame, "utility", "", selector, state != "hidden", until)
+    let object = ""
+    let fits = false
+    for (const node of nodes) {
+      const each = elementOf(w, h, target, frame, "utility", node, until)
+      if (each == "") {
+        continue
       }
-      if (visible(w, h, target, frame, "utility", found[0], false, until)) {
-        return transfer(w, h, target, frame, found[0], "main", until + 1000)
+      object = each
+      fits = state == "attached" || visible(w, h, target, frame, "utility", each, state != "hidden", until)
+      if (fits || state == "hidden") {
+        break
       }
-    } else if (found.length > 0 && (state != "visible" || visible(w, h, target, frame, "utility", found[0], true, until))) {
-      return transfer(w, h, target, frame, found[0], "main", until + 1000)
+    }
+    if (fits) {
+      return { object: transfer(w, h, target, frame, object, "main", until + 1000), matched: { visible: nodes.length, passed: false } }
+    }
+    if (object == "" && state == "hidden") {
+      return { object, matched: { visible: 0, passed: false } }
+    }
+    if (object == "" && !aria(selector)) {
+      fail NodeGone { message: selector }
     }
     if (clock.awake() >= until) {
       fail WaitTimeout { message: prompts.browserDriverSelectorWait(selector, timeoutMs) }
@@ -577,27 +664,44 @@ function ariaWait(mut w: sessionShapes.World, h: int, target: string, frame: str
     cdp.checkLife(w)
     cdp.pump(w, h, clock.awake() + 16)
   }
-  return null
+  return { object: "", matched: { visible: 0, passed: false } }
 }
 
-function locate(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, timeoutMs: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout {
+function shown(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const until = clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+  const util = utilOf(w, h, target, frame, "main", until)
+  return wirecore.text(cdpPage.evaluate(w, h, target, frame, "main", FIRST_SHOWN, [cdpPage.handle(util), cdpPage.value(wirecore.quote(selector))], false, until), "objectId")
+}
+
+function howMany(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string): sessionShapes.Matched uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const until = clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+  const util = utilOf(w, h, target, frame, "main", until)
+  const found = wirecore.at(cdpPage.evaluate(w, h, target, frame, "main", HOW_MANY, [cdpPage.handle(util), cdpPage.value(wirecore.quote(selector))], true, until), "value")
+  return { visible: cdp.whole(found, "visible"), passed: wirecore.isTrue(found, "passed") }
+}
+
+function locate(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, state: string, timeoutMs: int): Located uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout | NodeGone {
   const until = clock.awake() + timeoutMs
+  if (aria(selector) || numbered(selector) >= 0) {
+    return nodeWait(w, h, target, frame, selector, state, until, timeoutMs)
+  }
   while (true) {
     const left = until - clock.awake()
-    if (left <= 0) {
-      fail WaitTimeout { message: prompts.browserDriverTimedOutWaiting(timeoutMs) }
-    }
-    const found = waitForSelector(w, h, target, frame, selector, "attached", left) catch (e: WaitTimeout) {
-      fail WaitTimeout { message: prompts.browserDriverTimedOutWaiting(timeoutMs) }
-    }
-    if (found != null && visible(w, h, target, frame, "main", found, true, until + 1000)) {
-      return found
-    }
-    const pause = clock.awake() + 100
-    while (clock.awake() < pause) {
-      cdp.checkLife(w)
-      cdp.pump(w, h, pause)
+    const last = state != "visible" || left <= HIDDEN_FIRST_MS
+    try {
+      const first = waitForSelector(w, h, target, frame, selector, state, last ? left : HIDDEN_FIRST_MS) ?? ""
+      const matched = howMany(w, h, target, frame, selector)
+      const object = matched.passed ? shown(w, h, target, frame, selector) : ""
+      return { object: object == "" ? first : object, matched }
+    } catch (e: WaitTimeout) {
+      const object = state == "visible" ? shown(w, h, target, frame, selector) : ""
+      if (object != "") {
+        return { object, matched: howMany(w, h, target, frame, selector) }
+      }
+      if (last) {
+        fail e
+      }
     }
   }
-  return ""
+  return { object: "", matched: { visible: 0, passed: false } }
 }

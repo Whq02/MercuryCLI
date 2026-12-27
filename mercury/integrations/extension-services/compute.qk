@@ -4,17 +4,11 @@ type Quote = { vendor: hostVendors.HostVendorId, offer: runpod.HostOffer, expire
 
 type Patch = { jobState: "running" | "ready" | "paused" | "stopped" | null, step: string | null, error: string | null, errorSet: bool }
 
-const ID = regex.compile("^[a-zA-Z0-9_-]+$", "")
-
 const OWNER = regex.compile("^[a-zA-Z0-9_-]{1,100}$", "")
 
 const QUOTE = regex.compile("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "")
 
 const QUOTE_TTL_MS = 300000
-
-function asJson(value: string): json.Value {
-  return wirecore.parse(value)
-}
 
 function save(path: string, quote: Quote) uses files, shell, clock, random, screen fails externalFailed.ExternalFailed {
   fileStore.publishAtomicSync(path, `${json.stringify(quote)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
@@ -52,7 +46,7 @@ function recipeOf(raw: json.Value): recipes.HostRecipe fails externalFailed.Exte
   if (raw == null || raw.kind != "map" || weightsGb == null || (weightsGb.kind != "int" && weightsGb.kind != "decimal") || verification == null || verification.kind != "string") {
     fail failed("Invalid recipe")
   }
-  const gb = recipesFile.numberOf(weightsGb) ?? -1.0
+  const gb = jsonvalue.floatOf(weightsGb) ?? -1.0
   if (gb < 0) {
     fail failed("Invalid recipe")
   }
@@ -110,7 +104,7 @@ function quoteHost(vendorName: string, raw: json.Value): json.Value uses files, 
   }
   save(paths.join(filesPath.style(), quotes, `${quote}.json`), { vendor, offer, expires: clock.now() + QUOTE_TTL_MS, state: "quoted" })
   out.set("quote", quote)
-  out.set("offer", asJson(json.stringify(offer)))
+  out.set("offer", wirecore.parse(json.stringify(offer)))
   out.set("storage", hostVendors.vendorStorage(vendor))
   const keyNotice = hostVendors.vendorKeyNotice(vendor) catch (e: hostVendors.NotYet) {
     fail failed(e.message)
@@ -134,7 +128,7 @@ function rentHost(quoteId: string, owner: string): json.Value uses files, shell,
 }
 
 function connectionJson(connection: Connection): json.Value {
-  return asJson(json.stringify(connection))
+  return wirecore.parse(json.stringify(connection))
 }
 
 function rented(path: string, owner: string): json.Value uses files, shell, network, clock, random, screen, secrets fails externalFailed.ExternalFailed {
@@ -172,9 +166,6 @@ function rented(path: string, owner: string): json.Value uses files, shell, netw
   } catch (e) {
     fail failed(`${e}`)
   }
-  if (pod == null) {
-    fail failed("Rental placement is uncertain; inspect the account before another rental")
-  }
   const record: hostStore.HostRecord = { id: pod.id, name: pod.name, vendor: quote.vendor, recipe: quote.offer.recipe.id, recipeRow: quote.offer.recipe, price: pod.cost, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sshKey: key.path, workspace: filesCwd.getOriginalCwd(), externalJob: owner, generation: owner, jobState: "running", advancedAt: clock.now() }
   hostStore.writeHostRecord(record) catch (e: hostStore.HostFailed) {
     fail failed(e.message)
@@ -184,7 +175,7 @@ function rented(path: string, owner: string): json.Value uses files, shell, netw
   return connectionJson(connection)
 }
 
-function getHost(id: string, owner: string): json.Value uses files, shell, network, clock, random, secrets fails externalFailed.ExternalFailed {
+function getHost(id: string, owner: string): json.Value uses files, shell, network, clock, random, secrets, screen fails externalFailed.ExternalFailed {
   const record = owned(id, owner)
   const host = client(record.vendor ?? "runpod")
   let pod: runpod.HostPod | null = null
@@ -195,16 +186,13 @@ function getHost(id: string, owner: string): json.Value uses files, shell, netwo
   } catch (e) {
     fail failed(`${e}`)
   }
-  if (pod == null) {
-    fail failed("External job does not own this machine")
-  }
   const seen = pod
   const ssh = seen.ssh?.direct
   hostStore.patchHostRecord(record.id, current => ssh == null ? { ...current, status: seen.status } : { ...current, status: seen.status, target: { host: ssh.host, port: ssh.port, user: ssh.username, key: record.sshKey } }) catch (e: hostStore.HostFailed) {
     fail failed(e.message)
   }
   let out: Map<string, json.Value> = new Map()
-  out.set("pod", asJson(json.stringify(seen)))
+  out.set("pod", wirecore.parse(json.stringify(seen)))
   const sshKey = record.sshKey
   out.set("key", sshKey == null ? null : sshKey)
   return { kind: "map", map: out }
@@ -237,10 +225,6 @@ function updateHost(id: string, owner: string, patch: Patch, noticeId: string | 
   out.set("id", record.id)
   out.set("updated", true)
   return { kind: "map", map: out }
-}
-
-function validId(text: string): bool {
-  return regex.test(ID, text)
 }
 
 function validQuote(text: string): bool {

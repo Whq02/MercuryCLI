@@ -30,10 +30,6 @@ function blank(c: int): bool {
   return c == 32 || c == 9 || c == 10 || c == 13
 }
 
-function code(text: string, at: int): int {
-  return at < text.length ? text.charCodeAt(at) : -1
-}
-
 function skipWs(text: string, from: int): int {
   let i = from
   while (i < text.length && blank(text.charCodeAt(i))) {
@@ -50,7 +46,7 @@ function spanAt(text: string, start: int): Span fails Unparsed {
   if (c == 123) {
     let props: Map<string, Prop> = new Map()
     let i = skipWs(text, start + 1)
-    while (code(text, i) != 125) {
+    while (strings.codeAt(text, i) != 125) {
       const key = spanAt(text, i)
       const value = spanAt(text, skipWs(text, skipWs(text, key.end) + 1))
       const name = json.parse(text.slice(key.start, key.end)) catch {
@@ -58,7 +54,7 @@ function spanAt(text: string, start: int): Span fails Unparsed {
       }
       props.set(name != null && name.kind == "string" ? name.string : text.slice(key.start, key.end), { key, value })
       i = skipWs(text, value.end)
-      if (code(text, i) == 44) {
+      if (strings.codeAt(text, i) == 44) {
         i = skipWs(text, i + 1)
       }
       if (i >= text.length) {
@@ -70,11 +66,11 @@ function spanAt(text: string, start: int): Span fails Unparsed {
   if (c == 91) {
     let items: Span[] = []
     let i = skipWs(text, start + 1)
-    while (code(text, i) != 93) {
+    while (strings.codeAt(text, i) != 93) {
       const item = spanAt(text, i)
       items.push(item)
       i = skipWs(text, item.end)
-      if (code(text, i) == 44) {
+      if (strings.codeAt(text, i) == 44) {
         i = skipWs(text, i + 1)
       }
       if (i >= text.length) {
@@ -133,7 +129,7 @@ function firstKeyOf(span: Span): Span | null {
 
 function keyValueSpace(text: string, span: Span): bool {
   const key = firstKeyOf(span)
-  return key != null && code(text, key.end) == 58 && code(text, key.end + 1) == 32
+  return key != null && strings.codeAt(text, key.end) == 58 && strings.codeAt(text, key.end + 1) == 32
 }
 
 function compact(value: json.Value, kv: string, sep: string): string {
@@ -185,13 +181,6 @@ function cellsOf(root: Span): Span[] | null {
   return cells == null ? null : cells.value.items
 }
 
-function field(cell: json.Value, key: string): json.Value | null {
-  if (cell == null || cell.kind != "map" || !cell.map.has(key)) {
-    return null
-  }
-  return cell.map.get(key)
-}
-
 function spliceReplace(text: string, root: Span, index: int, cell: json.Value): string | null fails Unparsed {
   const items = cellsOf(root)
   if (items == null || index >= items.length) {
@@ -204,7 +193,7 @@ function spliceReplace(text: string, root: Span, index: int, cell: json.Value): 
   }
   const spaced = keyValueSpace(text, span)
   let keys = ["source", "cell_type"]
-  const kind = field(cell, "cell_type")
+  const kind = wirecore.at(cell, "cell_type")
   if (kind != null && kind.kind == "string" && kind.string == "code") {
     keys.push("execution_count")
     keys.push("outputs")
@@ -288,7 +277,7 @@ function spliceDelete(text: string, root: Span, index: int): string | null {
 }
 
 function cellAt(notebook: json.Value, index: int): json.Value | null {
-  const cells = field(notebook, "cells")
+  const cells = wirecore.at(notebook, "cells")
   if (cells == null || cells.kind != "list" || index < 0 || index >= cells.list.length) {
     return null
   }
@@ -325,10 +314,10 @@ function wholeText(notebook: json.Value, original: string): string {
     i = utf8.next(original, i)
   }
   let unit = " "
-  if (code(original, i) == 123) {
-    if (code(original, i + 1) == 10) {
+  if (strings.codeAt(original, i) == 123) {
+    if (strings.codeAt(original, i + 1) == 10) {
       let j = i + 2
-      while (code(original, j) == 32 || code(original, j) == 9) {
+      while (strings.codeAt(original, j) == 32 || strings.codeAt(original, j) == 9) {
         j += 1
       }
       const ws = original.slice(i + 2, j)

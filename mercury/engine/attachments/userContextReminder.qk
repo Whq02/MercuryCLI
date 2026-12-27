@@ -1,5 +1,3 @@
-const INSTRUCTIONS_CONTEXT_KEY = "instructions"
-
 function userContextReminderBody(context: string[][]): string | null {
   if (context.length == 0) {
     return null

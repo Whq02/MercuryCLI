@@ -22,12 +22,8 @@ type Proposal = { content: string, refused: string }
 
 type PythonImport = { root: string, dotted: string }
 
-function extname(module: string): string uses files {
-  return paths.extname(filesPath.style(), module).toLowerCase()
-}
-
 function sourceKind(module: string): SourceKind | null uses files {
-  const extension = extname(module)
+  const extension = filesPath.extname(module)
   if (extension == ".py") {
     return "python"
   }
@@ -112,7 +108,7 @@ function reproducerExtension(writer: ReproducerWriter, module: string): string u
   if (writer == "node-test") {
     return ".mjs"
   }
-  return TYPED_SOURCES.includes(extname(module)) ? ".ts" : ".js"
+  return TYPED_SOURCES.includes(filesPath.extname(module)) ? ".ts" : ".js"
 }
 
 function reproducerFileName(writer: ReproducerWriter, name: string, module: string): string | null uses files {
@@ -205,10 +201,6 @@ function pythonImport(module: string): PythonImport | null uses files {
   return parts.length > 0 && parts.every(pythonWord) ? { root: dir, dotted: parts.join(".") } : null
 }
 
-function posixRelative(from: string, to: string): string uses files {
-  return (paths.relative(filesPath.style(), from, to) ?? to).split("\\").join("/")
-}
-
 function pythonPair(seen: Seen): string {
   return `(${pythonString(seen.verb)}, ${pythonLiteral(seen.value)})`
 }
@@ -227,7 +219,7 @@ function pythonReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen |
   }
   const words = wordsOf(spec.name)
   const title = words.map(word => word[0].toUpperCase() + word.slice(1)).join("")
-  const hop = posixRelative(paths.dirname(filesPath.style(), spec.file), imported.root)
+  const hop = filesPath.posixRelative(paths.dirname(filesPath.style(), spec.file), imported.root)
   const pyList = (values: json.Value[] | null): string => (values ?? []).map(pythonLiteral).join(", ")
   const rest = segments.slice(1).map(segment => `.${segment}`).join("")
   const call = `importlib.import_module(${pythonString(imported.dotted)}).${segments[0]}${example.construct != null ? `(${pyList(example.construct)})` : ""}${rest}`
@@ -272,7 +264,7 @@ function nodeData(value: json.Value): string {
 function scriptReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen | null): Proposal uses files {
   const example = spec.example
   const writer = spec.writer
-  const extension = extname(spec.module)
+  const extension = filesPath.extname(spec.module)
   const source = paths.basename(filesPath.style(), spec.module)
   if (writer == "jest" && (extension == ".mts" || extension == ".cts")) {
     return { content: "", refused: `how a jest test imports a ${extension} source depends on the project's transform and module mapping, so reproduce writes none for ${source}: write this test by hand` }
@@ -283,7 +275,7 @@ function scriptReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen |
   const framework = writer != "node-test"
   const requires = writer == "jest" && spec.esm != true && !TYPED_SOURCES.includes(extension)
   const typed = reproducerExtension(writer, spec.module) == ".ts"
-  const hop = posixRelative(paths.dirname(filesPath.style(), spec.file), spec.module)
+  const hop = filesPath.posixRelative(paths.dirname(filesPath.style(), spec.file), spec.module)
   const pointed = hop.startsWith(".") ? hop : `./${hop}`
   const specifier = framework && extension == ".ts" ? pointed.slice(0, pointed.length - extension.length) : pointed
   const jsList = (values: json.Value[] | null): string => (values ?? []).map(nodeData).join(", ")

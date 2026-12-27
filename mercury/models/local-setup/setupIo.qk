@@ -21,7 +21,7 @@ function hostEnvMap(): Map<string, string> uses shell {
 }
 
 function whichOnPath(name: string): string | null uses files, shell {
-  const platform = localEngineIdentity.nodePlatform()
+  const platform = hostPaths.nodePlatform()
   const dirs = programs.envPathDirs(platform == "win32" ? "windows" : platform)
   const exts = platform == "win32" ? windowsPaths.pathLookupExtensions(hostEnvMap()) : [""]
   for (const dir of dirs) {
@@ -35,14 +35,8 @@ function whichOnPath(name: string): string | null uses files, shell {
   return null
 }
 
-function realpathOf(path: string): string | null uses files {
-  return files.realpath(path) catch {
-    return null
-  }
-}
-
 function detachedArgv(file: string, args: string[], logPath: string): string[] uses files {
-  if (localEngineIdentity.nodePlatform() == "win32") {
+  if (hostPaths.nodePlatform() == "win32") {
     const line = [file, ...args].map(windowsBatchLine.quotedWord).join(" ")
     return ["cmd.exe", "/d", "/s", "/c", `"${line} >> ${windowsBatchLine.quotedWord(logPath)} 2>&1"`]
   }
@@ -60,10 +54,10 @@ function runSetupCommand(file: string, args: string[], opts: setupTypes.ExecOpti
     }
     try {
       const pid = shell.detach(argv, { env: shell.environ() })
-      return { rc: 0, stdout: "", stderr: "", lastLine: `pid ${pid}${log != null && log != "" ? `${itemGap.GAP}log ${log}` : ""}`, pid, detached: true }
+      return { rc: 0, stdout: "", stderr: "", lastLine: `pid ${pid}${log != null && log != "" ? `${itemGap.GAP}log ${log}` : ""}` }
     } catch (e: shell.NotStarted) {
       const said = `${e}`
-      return { rc: 1, stdout: "", stderr: said, lastLine: said, detached: true }
+      return { rc: 1, stdout: "", stderr: said, lastLine: said }
     }
   }
   try {
@@ -91,20 +85,12 @@ function readJson(url: string, body: json.Value | null): json.Value uses network
   return asked != null && asked.ok ? asked.body : null
 }
 
-function rec(v: json.Value): json.Value {
-  return v != null && v.kind == "map" ? v : null
-}
-
-function str(v: json.Value): string | null {
-  return v != null && v.kind == "string" && v.string.trim() != "" ? v.string : null
-}
-
 function num(v: json.Value): int | null {
   if (v != null && v.kind == "int" && v.int > 0) {
     return v.int
   }
   if (v != null && v.kind == "decimal") {
-    const n = parseFloat(v.literal) ?? 0.0
+    const n = parseFloat(v.literal)
     return n > 0.0 && Number.isFinite(n) ? Math.round(n) : null
   }
   return null

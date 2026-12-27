@@ -1,0 +1,114 @@
+type Kept = { beginning: string, bytes: int }
+
+const READING_WORTH_MS = 5000
+const READING_ROOM_BYTES = 5368709120
+const READING_SAVE_MS = 120000
+const READING_BACK_MS = 60000
+const PART = ".part"
+const ROW = ".json"
+const OWN = regex.compile("^\\S+-[0-9a-f]{12}-[0-9a-f]{12}(\\.part|\\.json)?$", "")
+
+function readingFolder(): string uses files, shell {
+  return paths.join(filesPath.style(), localEngineIdentity.engineHome(), "mercury-engine/readings")
+}
+
+function readingHead(gguf: hfCache.GgufSource): string {
+  return `${gguf.repo.slice(gguf.repo.indexOf("/") + 1)}-${gguf.sha256.slice(0, 12)}`
+}
+
+function readingName(gguf: hfCache.GgufSource, line: string[]): string {
+  return `${readingHead(gguf)}-${numerals.hex(shash256.digestText(json.stringify(line))).slice(0, 12)}`
+}
+
+function readingFolderMade(): string | null uses files, shell {
+  const folder = readingFolder()
+  try {
+    folders.make(folder)
+    files.chmod(folder, 0o700)
+    return folder
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function dropped(folder: string, names: string[]): bool uses files, shell {
+  let gone = true
+  for (const name of names) {
+    try {
+      files.remove(paths.join(filesPath.style(), folder, name))
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      gone = false
+    }
+  }
+  return gone
+}
+
+function sweepReadings(root: string) uses files, shell {
+  const folder = readingFolder()
+  const found = files.list(folder) catch {
+    return
+  }
+  const heads = localEngineModels.ENGINE_CHECKPOINTS.filter(point => hfCache.ggufOnDisk(root, point.gguf).complete).map(point => readingHead(point.gguf))
+  dropped(folder, found.map(entry => entry.name).filter(name => regex.test(OWN, name) && !heads.some(head => name.startsWith(`${head}-`))))
+}
+
+function beginningOf(body: Map<string, json.Value>): string | null {
+  const messages = wirecore.list({ kind: "map", map: body }, "messages")
+  const tools = wirecore.list({ kind: "map", map: body }, "tools")
+  if (tools.length == 0 || messages.length < 2 || messages.some(message => wirecore.text(message, "role") == "assistant")) {
+    return null
+  }
+  return numerals.hex(shash256.digestText(json.stringify([...tools, ...messages.slice(0, messages.length - 1)])))
+}
+
+function slot(port: int, action: string, file: string, wholeMs: int): json.Value uses network {
+  try {
+    const answered = network.request({ method: "POST", url: `http://127.0.0.1:${port}/slots/0?action=${action}`, headers: { "content-type": "application/json" }, body: json.stringify({ filename: file }), wholeMs, directLoopback: true })
+    return answered.status == 200 ? json.parse(answered.body) : null
+  } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed | json.BadJson) {
+    return null
+  }
+}
+
+function keptRow(folder: string, name: string): Kept | null uses files, shell {
+  try {
+    return json.parse(files.read(paths.join(filesPath.style(), folder, name + ROW)))
+  } catch (e: files.NotFound | files.Denied | json.BadJson) {
+    return null
+  }
+}
+
+function bringBack(port: int, name: string): string uses files, shell, network {
+  const folder = readingFolder()
+  const kept = keptRow(folder, name)
+  if (kept != null && hfCache.sizeOf(paths.join(filesPath.style(), folder, name)) == kept.bytes && slot(port, "restore", name, READING_BACK_MS) != null) {
+    return kept.beginning
+  }
+  dropped(folder, [name + ROW, name])
+  return ""
+}
+
+function keep(port: int, name: string, beginning: string) uses files, shell, network {
+  const folder = readingFolder()
+  const free = files.free(folder) catch { 0 }
+  if (free < READING_ROOM_BYTES) {
+    return
+  }
+  const part = name + PART
+  const saved = wirecore.number(slot(port, "save", part, READING_SAVE_MS), "n_written")
+  const from = paths.join(filesPath.style(), folder, part)
+  if (saved <= 0 || hfCache.sizeOf(from) != saved) {
+    dropped(folder, [part])
+    return
+  }
+  try {
+    files.sync(from)
+    const head = name.slice(0, name.lastIndexOf("-") + 1)
+    dropped(folder, files.list(folder).map(entry => entry.name).filter(other => other != part && other.startsWith(head) && regex.test(OWN, other)))
+    files.rename(from, paths.join(filesPath.style(), folder, name))
+    files.write(paths.join(filesPath.style(), folder, name + ROW), json.stringify({ beginning, bytes: saved }))
+  } catch (e: files.NotFound | files.Denied) {
+    dropped(folder, [part])
+  }
+}

@@ -1,6 +1,6 @@
 type Result = { error: string, leaf: x509.Certificate | null }
 
-type Step = { child: x509.Certificate, below: int, depth: int, fault: string }
+type Step = { child: x509.Certificate, under: x509.Certificate[], below: int, depth: int, fault: string }
 
 const MAX_CERT = 65_536
 const MAX_CHAIN = 16
@@ -16,6 +16,8 @@ const SELF = "untrusted self-signed certificate"
 const SELF_ROOT = "untrusted self-signed root"
 const ALONE = "untrusted issuer"
 const ROOT = "untrusted root"
+const ROOTLESS = "this system has no list of certificate authorities"
+const UNFIT = "unfit certificate: "
 
 function reject(error: string): Result {
   return { error, leaf: null }
@@ -112,6 +114,10 @@ function usable(cert: x509.Certificate): bool {
       return p256.validPoint(p256.curve(), cert.point)
     case "p384":
       return p256.validPoint(p384verify.curve(), cert.point)
+    case "p521":
+      return p521verify.validPoint(cert.point)
+    case "ed25519":
+      return true
     case "rsa":
       const n = cert.modulus
       const e = cert.exponent
@@ -127,65 +133,73 @@ function proof(leaf: x509.Certificate, scheme: int, content: int[], signature: i
       return leaf.key == "p256" && p256verify.verify(leaf.point, shash256.digest(content), signature)
     case 0x0503:
       return leaf.key == "p384" && p384verify.verify(leaf.point, shash384.digest(content), signature)
-    case 0x0804:
-      return leaf.key == "rsa" && rsapss.verify(256, leaf.modulus, leaf.exponent, shash256.digest(content), signature)
-    case 0x0805:
-      return leaf.key == "rsa" && rsapss.verify(384, leaf.modulus, leaf.exponent, shash384.digest(content), signature)
+    case 0x0603:
+      return leaf.key == "p521" && p521verify.verify(leaf.point, shash512.digest(content), signature)
+    case 0x0807:
+      return leaf.key == "ed25519" && ed25519.verify(leaf.point, content, signature)
+    case 0x0804, 0x0805, 0x0806:
+      const bits = 128 * (scheme - 0x0802)
+      return leaf.key == "rsa" && rsapss.verify(bits, leaf.modulus, leaf.exponent, shmac.digest(bits, content), signature)
   }
   return false
 }
 
 function digest(cert: x509.Certificate): int[] {
-  switch (cert.algorithm) {
-    case "rsa-sha256":
-    case "pss-sha256":
-    case "ecdsa-sha256":
-      return shash256.digest(cert.tbs)
-    case "rsa-sha384":
-    case "pss-sha384":
-    case "ecdsa-sha384":
-      return shash384.digest(cert.tbs)
+  if (cert.algorithm == "ed25519") {
+    return cert.tbs
   }
-  return []
+  const at = cert.algorithm.indexOf("-sha")
+  return at < 0 ? [] : shmac.digest(parseInt(cert.algorithm.slice(at + 4), 10) ?? 256, cert.tbs)
 }
 
 function signedBy(cert: x509.Certificate, issuer: x509.Certificate, hash: int[]): bool {
+  if (cert.algorithm == "ed25519") {
+    return issuer.key == "ed25519" && ed25519.verify(issuer.point, hash, cert.signature)
+  }
+  if (cert.algorithm.startsWith("ecdsa-")) {
+    return ecdsa(issuer, hash, cert.signature)
+  }
   const bits = hash.length * 8
-  switch (cert.algorithm) {
-    case "rsa-sha256":
-    case "rsa-sha384":
-      return issuer.key == "rsa" && rsapkcs.verify(bits, issuer.modulus, issuer.exponent, hash, cert.signature)
-    case "pss-sha256":
-    case "pss-sha384":
-      return issuer.key == "rsa" && rsapss.verify(bits, issuer.modulus, issuer.exponent, hash, cert.signature)
-    case "ecdsa-sha256":
-    case "ecdsa-sha384":
-      if (issuer.key == "p256") {
-        return p256verify.verify(issuer.point, hash, cert.signature)
-      }
-      return issuer.key == "p384" && p384verify.verify(issuer.point, hash, cert.signature)
+  return issuer.key == "rsa" && (cert.algorithm.startsWith("rsa-") ? rsapkcs.verify(bits, issuer.modulus, issuer.exponent, hash, cert.signature) :
+    cert.algorithm.startsWith("pss-") && rsapss.verify(bits, issuer.modulus, issuer.exponent, hash, cert.signature))
+}
+
+function ecdsa(signer: x509.Certificate, hash: int[], signature: int[]): bool {
+  switch (signer.key) {
+    case "p256":
+      return p256verify.verify(signer.point, hash, signature)
+    case "p384":
+      return p384verify.verify(signer.point, hash, signature)
+    case "p521":
+      return p521verify.verify(signer.point, hash, signature)
   }
   return false
 }
 
-function judge(child: x509.Certificate, issuer: x509.Certificate, hash: int[], below: int, nowMs: int, root: bool): string {
-  if (!signedBy(child, issuer, hash)) {
+function judge(step: Step, issuer: x509.Certificate, hash: int[], nowMs: int, root: bool): string {
+  if (!signedBy(step.child, issuer, hash)) {
     return SIGNATURE
   }
   let problem = certtime.check(issuer.notBefore, issuer.notAfter, nowMs)
   if (problem == "") {
-    problem = certpolicy.check(issuer, true, below)
+    problem = unfit(certpolicy.check(issuer, true, step.below))
   }
-  if (problem == "") {
-    return ""
+  for (const cert of step.under) {
+    if (problem == "") {
+      problem = unfit(certpolicy.permits(issuer, cert, cert == step.under[0]))
+    }
   }
-  return (root ? "root: " : "intermediate: ") + problem
+  return problem == "" ? "" : (root ? "root: " : "intermediate: ") + problem
+}
+
+function unfit(problem: string): string {
+  return problem == "" ? "" : UNFIT + problem
 }
 
 function identity(leaf: x509.Certificate, host: string, nowMs: int): string {
   let problem = certtime.check(leaf.notBefore, leaf.notAfter, nowMs)
   if (problem == "") {
-    problem = certpolicy.check(leaf, false, 0)
+    problem = unfit(certpolicy.check(leaf, false, 0))
   }
   if (problem != "") {
     return problem
@@ -193,12 +207,13 @@ function identity(leaf: x509.Certificate, host: string, nowMs: int): string {
   if (!usable(leaf)) {
     return "unsupported server public key"
   }
-  for (const ext of leaf.extensions) {
-    if (ext.id == "2.5.29.17") {
-      return certnames.matches(host, ext.value) ? "" : MISMATCH
-    }
+  const san = leaf.extensions.find(ext => ext.id == certpolicy.NAMES)
+  const reference = certnames.host(host)
+  const common = certpolicy.commonNames(leaf)
+  if ((san != null && certnames.matches(host, san.value)) || (reference != null && common.some(name => certnames.fits(reference, name)))) {
+    return ""
   }
-  return NAMELESS
+  return san == null && common.length == 0 ? NAMELESS : MISMATCH
 }
 
 function trusted(certs: x509.Certificate[], roots: int[][], deadline: clock.Mark): x509.Certificate[] | null uses network {
@@ -233,7 +248,7 @@ function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int
     clean.push(MAX_CHAIN)
     tainted.push(0)
   }
-  let queue: Step[] = [{ child: certs[0], below: 0, depth: 0, fault: "" }]
+  let queue: Step[] = [{ child: certs[0], under: [certs[0]], below: 0, depth: 0, fault: "" }]
   let checks = 0
   let reason = ROOT
   let best = 0
@@ -255,7 +270,9 @@ function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int
         continue
       }
       const k = i - anchors.length
-      const below = same(issuer.subject, issuer.issuer) ? step.below : step.below + 1
+      const own = same(issuer.subject, issuer.issuer)
+      const below = own ? step.below : step.below + 1
+      const under = own ? step.under : [...step.under, issuer]
       if (k >= 0 && (clean[k] <= below || (fault != "" && tainted[k] >= depth))) {
         continue
       }
@@ -268,7 +285,7 @@ function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int
         if (overdue(deadline)) {
           return TIMEOUT
         }
-        problem = judge(step.child, issuer, hash, step.below, nowMs, k < 0)
+        problem = judge(step, issuer, hash, nowMs, k < 0)
         if (overdue(deadline)) {
           return TIMEOUT
         }
@@ -283,10 +300,10 @@ function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int
         }
       } else if (problem == "") {
         clean[k] = below
-        queue.push({ child: issuer, below, depth, fault: "" })
+        queue.push({ child: issuer, under, below, depth, fault: "" })
       } else if (tainted[k] < depth) {
         tainted[k] = depth
-        queue.push({ child: issuer, below, depth, fault: problem })
+        queue.push({ child: issuer, under, below, depth, fault: problem })
       }
     }
   }
@@ -294,7 +311,7 @@ function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int
 }
 
 function check(host: string, chain: int[][], roots: int[][], nowMs: int, deadline: clock.Mark): Result uses network {
-  if (certnames.host(host) == null) {
+  if (certnames.peer(host) == null) {
     return reject("invalid server host name")
   }
   if (chain.length == 0) {
@@ -322,30 +339,23 @@ function check(host: string, chain: int[][], roots: int[][], nowMs: int, deadlin
     }
     certs.push(cert)
   }
-  const anchors = trusted(certs, roots, deadline)
-  if (anchors == null) {
-    return reject(TIMEOUT)
-  }
   const leaf = certs[0]
-  let known = false
-  for (const anchor of anchors) {
-    known = known || same(anchor.subject, leaf.issuer)
-  }
-  if (!known && same(leaf.issuer, leaf.subject)) {
-    return reject(SELF)
-  }
-  const error = path(certs, anchors, nowMs, deadline)
-  if (error == ROOT) {
-    return reject(unanchored(certs))
-  }
-  if (error != "") {
-    return reject(error)
+  const own = same(leaf.issuer, leaf.subject)
+  if (!own || !roots.some(root => same(root, chain[0]))) {
+    const anchors = trusted(certs, roots, deadline)
+    if (anchors == null) {
+      return reject(TIMEOUT)
+    }
+    if (own && !anchors.some(anchor => same(anchor.subject, leaf.issuer))) {
+      return reject(SELF)
+    }
+    const error = path(certs, anchors, nowMs, deadline)
+    if (error != "") {
+      return reject(error == ROOT ? unanchored(certs) : error)
+    }
   }
   const problem = identity(leaf, host, nowMs)
-  if (problem != "") {
-    return reject(problem)
-  }
-  return { error, leaf }
+  return problem == "" ? { error: "", leaf } : reject(problem)
 }
 
 function unanchored(certs: x509.Certificate[]): string {
@@ -380,8 +390,14 @@ function code(error: string): string {
   if (said == ROOT) {
     return "UNABLE_TO_GET_ISSUER_CERT_LOCALLY"
   }
+  if (said == ROOTLESS) {
+    return "NO_CERTIFICATE_AUTHORITIES"
+  }
   if (said == SIGNATURE) {
     return "CERT_SIGNATURE_FAILURE"
+  }
+  if (said.startsWith(UNFIT)) {
+    return "INVALID_PURPOSE"
   }
   return said == LONG ? "CERT_CHAIN_TOO_LONG" : "EPROTO"
 }

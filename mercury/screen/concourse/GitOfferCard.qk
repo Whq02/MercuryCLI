@@ -13,7 +13,7 @@ function gitOfferNoLabel(folderHeld: bool): string {
 }
 
 function gitOfferDescription(folder: string, folderHeld: bool): string {
-  const base = `creates the repository (plus one base commit) in ${folder} so sessions can fork it \u{2014} the launch held on this folder starts on its own. `
+  const base = `creates the repository (plus one base commit) in ${folder} so sessions can fork it \u{2014} the launch held on this folder starts on its own. The files here are not in its copy until you commit them. `
   return folderHeld ? `${base}Saying No keeps the folder as it is: the launch stays queued until the folder frees or git lands` : `${base}Saying No runs the session in this folder as it is, alone \u{2014} no isolated copy is made`
 }
 
@@ -34,8 +34,8 @@ function options(offer: GitOffer): PermissionPrompt.Option[] {
 
 function gitOfferCardRows(folder: string, interior: int, folderHeld: bool): int {
   const textCols = max(20, interior - 4)
-  const descLen = splashCore.jsLength(gitOfferDescription(folder, folderHeld))
-  const gitLines = max(1, (splashCore.jsLength(`git init(${folder})`) + textCols - 1) / textCols)
+  const descLen = utf8.count(gitOfferDescription(folder, folderHeld))
+  const gitLines = max(1, (utf8.count(`git init(${folder})`) + textCols - 1) / textCols)
   const descLines = max(1, (descLen + textCols - 1) / textCols)
   return 9 + gitLines + descLines
 }

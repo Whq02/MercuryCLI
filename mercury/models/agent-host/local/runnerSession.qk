@@ -2,13 +2,18 @@ type RunnerPlace = { id: string, target: hostSsh.SshTarget, workdir: string, wor
 
 type RunnerSeat = { name: string, team?: string, captain?: string }
 
-type RunnerLaunch = { program: string, author: runnerSync.Author, model: string, capabilityFile: string, promptFile: string, seat?: RunnerSeat, codeMode?: bool }
+type LaunchRequest = { path: string, bytes: int }
+
+type RunnerLaunch = { program: string, author: runnerSync.Author, model: string, request: LaunchRequest, seat?: RunnerSeat, codeMode?: bool, resumes?: bool }
 
 type FollowHooks = {
+  fresh: bool,
   offset: () => int,
   rows: ((lines: string[], bytes: int) => void uses files, shell, screen, clock, random),
+  head: ((commit: string) => void uses files, shell, screen, clock, random),
   waiting: ((words: string, waitMs: int) => void uses files, shell, screen, clock, random),
-  active: (() => bool uses files, shell) | null
+  active: (() => bool uses files, shell) | null,
+  goesOn?: ((silentMs: int) => bool uses files, shell, screen, clock, random)
 }
 
 const CAPABILITY_WAIT_SECONDS = 30
@@ -75,31 +80,48 @@ function relaySshArgs(target: hostSsh.SshTarget, configFile: string, socket: str
   return ["-T", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", ...((target.key ?? "") != "" ? ["-o", "IdentitiesOnly=yes"] : []), "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "GSSAPIDelegateCredentials=no", "-o", "ControlPath=none", "-o", "PermitLocalCommand=no", "-o", "ExitOnForwardFailure=yes", "-o", "Tunnel=no", "-o", "StrictHostKeyChecking=yes", ...knownHosts, "-R", `${socket}:${relay}`, "-F", configFile, target.host]
 }
 
+function launchRequest(scratch: string, capability: string, prompt: string): LaunchRequest uses files fails NotFound | Denied | files.Exists {
+  folders.make(scratch)
+  files.chmod(scratch, 0o700)
+  const path = paths.join(filesPath.style(), scratch, "launch")
+  files.writeNew(path, `${capability}\n${prompt}`, 0o600)
+  return { path, bytes: prompt.length }
+}
+
 function launchRunner(place: RunnerPlace, launch: RunnerLaunch, stopped: () => bool) uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
-  const q = boxExecution.shQuote
+  const q = shellQuoting.posixSingleQuote
   const d = place.workdir
+  const mac = runnerWorkspace.onMac(place.target)
   const seat = launch.seat
   const seatExports = seat == null ? "" : ` MERCURY_CLOUD_SEAT_NAME=${q(seat.name)}${seat.team == null ? "" : ` MERCURY_CLOUD_SEAT_TEAM=${q(seat.team)}`}${seat.captain == null ? "" : ` MERCURY_CLOUD_SEAT_CAPTAIN=${q(seat.captain)}`}`
-  const inner = `${runnerWorkspace.publishRunnerGroup(d, "group-agent-run")}; unset MERCURY_RUNNER_ID; export MERCURY_CLOUD_HOME=${q(`${d}/home`)} MERCURY_TMPDIR=${q(`${d}/tmp`)} TMPDIR=${q(`${d}/tmp`)} XDG_CACHE_HOME=${q(`${d}/cache`)} MERCURY_CLOUD_RELAY_SOCKET=${q(relaySocketOf(d))} MERCURY_CLOUD_RELAY_FD=3${seatExports}; exec ${q(launch.program)} --secrets ${q(`${d}/home/secrets`)} run --format rows --mode sovereign${launch.codeMode == true ? " --code-mode" : ""} --model ${q(launch.model)} --max-time ${runnerWorkspace.secondsLeft(d, FINISH_SECONDS)} - <${q(`${d}/prompt`)} >>${q(`${d}/agent.rows`)} 2>>${q(`${d}/agent.err`)} 3<${q(`${d}/capability`)}`
-  const leader = `${runnerWorkspace.publishRunnerPid(d, "group-agent")}; cd ${q(place.worktree)}; code=0; timeout -k 5 ${runnerWorkspace.secondsLeft(d, 0)} sh -ec ${q(inner)} || code=$?; echo "$code" > ${q(`${d}/agent.exit.part`)}; mv ${q(`${d}/agent.exit.part`)} ${q(`${d}/agent.exit`)}`
-  computeTransport.remote(place.target, `set -eu; umask 077; cat > ${q(`${d}/prompt`)}`, { cwd: null, inputFile: launch.promptFile, outputFile: null }, stopped)
+  const inner = `${runnerWorkspace.publishRunnerGroup(place.target, d, "group-agent-run")}; unset MERCURY_RUNNER_ID; ${mac ? `export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; ` : ""}export MERCURY_CLOUD_HOME=${q(`${d}/home`)} MERCURY_TMPDIR=${q(`${d}/tmp`)} TMPDIR=${q(`${d}/tmp`)} XDG_CACHE_HOME=${q(`${d}/cache`)} MERCURY_CLOUD_RELAY_SOCKET=${q(relaySocketOf(d))} MERCURY_CLOUD_RELAY_FD=3${seatExports}; exec ${q(launch.program)} --secrets ${q(`${d}/home/secrets`)} run --format rows --mode sovereign${launch.codeMode == true ? " --code-mode" : ""} --model ${q(launch.model)}${launch.resumes == true ? ` --resume ${q(cloudChat.there(d))}` : ""} --max-time ${runnerWorkspace.secondsLeft(place.target, d, FINISH_SECONDS)} - <${q(`${d}/prompt`)} >>${q(`${d}/agent.rows`)} 2>>${q(`${d}/agent.err`)} 3<${q(`${d}/capability`)}`
+  const leader = `${runnerWorkspace.publishRunnerPid(d, "group-agent")}; ${mac ? "caffeinate -i -w $$ & " : ""}cd ${q(place.worktree)}; code=0; ${runnerWorkspace.within(place.target, runnerWorkspace.secondsLeft(place.target, d, 0), 5)} sh -ec ${q(inner)} || code=$?; echo "$code" > ${q(`${d}/agent.exit.part`)}; mv ${q(`${d}/agent.exit.part`)} ${q(`${d}/agent.exit`)}`
   computeTransport.remote(place.target, `set -eu; login=$(umask); umask 077; d=${q(d)}
+unset mercury_relay; IFS= read -r mercury_relay; cat > "$d/prompt"
+test "$(wc -c < "$d/prompt")" -eq ${launch.request.bytes}
 git -C ${q(place.worktree)} config user.name ${q(launch.author.name)}; git -C ${q(place.worktree)} config user.email ${q(launch.author.email)}
 mkdir -p "$d/tmp" "$d/cache"; mkfifo "$d/capability"; : > "$d/agent.rows"
 export MERCURY_RUNNER_ID=${place.id}
 umask "$login"
-nohup setsid sh -ec ${q(leader)} </dev/null >/dev/null 2>&1 &
-timeout ${CAPABILITY_WAIT_SECONDS} sh -c 'cat > "$0"' "$d/capability"
-rm -f "$d/capability"`, { cwd: null, inputFile: launch.capabilityFile, outputFile: null }, stopped)
+nohup ${runnerWorkspace.apart(place.target)} sh -ec ${q(leader)} </dev/null >/dev/null 2>&1 &
+printf '%s\\n' "$mercury_relay" | ${runnerWorkspace.within(place.target, `${CAPABILITY_WAIT_SECONDS}`, 0)} sh -c 'cat > "$0"' "$d/capability"
+rm -f "$d/capability"`, { cwd: null, inputFile: launch.request.path, outputFile: null }, stopped)
 }
 
 function followRunner(place: RunnerPlace, relay: relayServer.ModelRelay, hooks: FollowHooks, stopped: () => bool): int uses files, shell, screen, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.RunnerLost | runnerFollow.FollowBroken {
-  const q = boxExecution.shQuote
+  const q = shellQuoting.posixSingleQuote
   const socket = relaySocketOf(place.workdir)
   const program = place.program
   const forwards = files.system() != "windows"
   if (!forwards && program == null) {
     fail computeTransport.ComputeFailed { message: `Runner ${place.id} was started by a Mercury that kept no record of the program it runs, so this computer cannot carry its model calls. Stop it: mercury cloud down ${place.id}.` }
+  }
+  let fresh = hooks.fresh
+  let tried = 0
+  const overLine = (target: hostSsh.SshTarget): runnerFollow.FollowAttempt | null => {
+    const way = machineLine.carry(target, socket, relay.socket, tried)
+    tried = way?.turn ?? tried
+    return way == null || way.socket == "" ? null : { sshArgs: ["-o", "ProxyCommand=false", "-o", `ControlPath=${way.socket}`, ...computeTransport.runnerSshArgs(target, false)], close: () => machineLine.letDown(way.socket, target, socket, relay.socket), ended: null }
   }
   const style = filesPath.style()
   const sshDir = paths.join(style, filesPath.tmpdir(), `runner-ssh-${hash.hexOf(random.bytes(6))}`)
@@ -118,18 +140,27 @@ function followRunner(place: RunnerPlace, relay: relayServer.ModelRelay, hooks: 
       workdir: place.workdir,
       pidFile: "group-follow",
       exitFile: "agent.exit",
-      mode: { kind: "lines", file: "agent.rows", offset: hooks.offset, onLines: hooks.rows },
+      mode: { kind: "lines", file: "agent.rows", worktree: place.worktree, offset: hooks.offset, onLines: hooks.rows, onHead: hooks.head },
       ensureStarted: null,
       prepare: strictTarget => {
-        computeTransport.remote(strictTarget, `test -d ${q(place.workdir)} || { echo ${runnerFollow.FOLDER_GONE} >&2; exit 3; }; rm -f ${q(socket)}`, { cwd: null, inputFile: null, outputFile: null }, stopped)
+        let shared = fresh ? overLine(strictTarget) : null
+        fresh = false
+        if (shared == null) {
+          machineLine.sure(strictTarget)
+          computeTransport.remote(strictTarget, `test -d ${q(place.workdir)} || { echo ${runnerFollow.FOLDER_GONE} >&2; exit 3; }; rm -f ${q(socket)}`, { cwd: null, inputFile: null, outputFile: null }, stopped)
+          shared = overLine(strictTarget)
+        }
+        if (shared != null) {
+          return shared
+        }
         if (program != null && !forwards) {
           const mux = relayMux.openRelayMux(strictTarget, socket, program, relay.socket)
-          return { sshArgs: computeTransport.runnerSshArgs(strictTarget), close: () => relayMux.closeRelayMux(mux), ended: () => relayMux.ended(mux) }
+          return { sshArgs: computeTransport.runnerSshArgs(strictTarget, false), close: () => relayMux.closeRelayMux(mux), ended: () => relayMux.ended(mux) }
         }
         try {
           files.remove(resolvedFile) catch {
           }
-          computeTransport.checked("ssh", ["-G", ...computeTransport.runnerSshArgs(strictTarget)], { cwd: null, inputFile: null, outputFile: resolvedFile }, stopped)
+          computeTransport.checked("ssh", ["-G", ...computeTransport.runnerSshArgs(strictTarget, false)], { cwd: null, inputFile: null, outputFile: resolvedFile }, stopped)
           files.remove(configFile) catch {
           }
           files.writeNew(configFile, filterRelaySshConfig(files.read(resolvedFile)), 0o600)
@@ -143,7 +174,7 @@ function followRunner(place: RunnerPlace, relay: relayServer.ModelRelay, hooks: 
           fail computeTransport.ComputeFailed { message: "The runner\u{2019}s SSH server refused the model relay\u{2019}s socket forward. Allow it there (AllowStreamLocalForwarding yes in sshd_config), or use another machine." }
         }
       }
-    }, { waiting: hooks.waiting, connected: null, active: hooks.active }, stopped)
+    }, { waiting: hooks.waiting, connected: null, active: hooks.active, goesOn: hooks.goesOn }, stopped)
   } finally {
     folders.remove(sshDir) catch {
     }

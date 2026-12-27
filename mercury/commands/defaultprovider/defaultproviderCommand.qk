@@ -129,7 +129,7 @@ function call(args: string): processSlashCommand.Answer uses files, shell, scree
     return "done"
   }
   if (!chat.modal({ kind: "defaultprovider", picker: opened() })) {
-    chat.note("/defaultprovider opens in the chat screen.")
+    processSlashCommand.refuseOutsideTheWindow("defaultprovider")
   }
   return "done"
 }

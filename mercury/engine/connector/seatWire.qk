@@ -44,7 +44,7 @@ function scheduleRowSpec(): WireSpec {
 }
 
 function rewindSpec(): WireSpec {
-  let spec = obj({ dryRun: "dry_run" }, { code: obj({ filesChanged: "files_changed" }, {}), conversation: obj({ turnUuid: "turn_uuid" }, {}) })
+  let spec = obj({ dryRun: "dry_run" }, { code: obj({ filesChanged: "files_changed", filesKept: "files_kept" }, {}), conversation: obj({ turnUuid: "turn_uuid" }, {}) })
   spec.accept = "rewind"
   return spec
 }
@@ -56,7 +56,6 @@ function usageSpec(): WireSpec {
   const quota = obj({ resetsAt: "resets_at", observedAtMs: "observed_at_ms" }, {})
   const usage = obj({ windowsAtMs: "windows_at_ms", fiveHour: "five_hour", sevenDay: "seven_day", sevenDayFable: "seven_day_fable", sevenDayOpus: "seven_day_opus", sevenDaySonnet: "seven_day_sonnet" }, { fiveHour: quota, sevenDay: quota, sevenDayFable: quota, sevenDayOpus: quota, sevenDaySonnet: quota })
   const window = obj({ observedAtMs: "observed_at_ms", resetsAtMs: "resets_at_ms", onExtraUsage: "on_extra_usage", overageStatus: "overage_status" }, {})
-  const jev = obj({ lastCostUsd: "last_cost_usd", lastRequestId: "last_request_id", lastFailure: "last_failure", spendUsd: "spend_usd", inputTokens: "input_tokens", unconfirmedCharges: "unconfirmed_charges", holdUntilMs: "hold_until_ms", lastAnsweredAtMs: "last_answered_at_ms", lastModel: "last_model" }, { lastFailure: obj({ requestId: "request_id" }, {}) })
   return obj(
     {
       totalCostUSD: "total_cost_usd",
@@ -80,7 +79,7 @@ function usageSpec(): WireSpec {
       openrouterWindow: "openrouter_window",
       huggingfaceWindow: "huggingface_window"
     },
-    { context, modelSpend: spend, openaiObserved: observed, anthropicWindow: window, anthropicObserved: usage, openaiWindow: windowSpec(), geminiWindow: windowSpec(), openrouterWindow: windowSpec(), huggingfaceWindow: windowSpec(), jev }
+    { context, modelSpend: spend, openaiObserved: observed, anthropicWindow: window, anthropicObserved: usage, openaiWindow: windowSpec(), geminiWindow: windowSpec(), openrouterWindow: windowSpec(), huggingfaceWindow: windowSpec() }
   )
 }
 
@@ -174,7 +173,7 @@ function apply(value: json.Value, spec: WireSpec, toWire: bool): json.Value {
     for (const each of value.list) {
       items.push(apply(each, item, toWire))
     }
-    return entryCodec.list(items)
+    return jsonvalue.list(items)
   }
   if (value == null || value.kind != "map") {
     return value
@@ -197,18 +196,18 @@ function apply(value: json.Value, spec: WireSpec, toWire: bool): json.Value {
       out.set(key, null)
     }
   }
-  return entryCodec.value(out)
+  return jsonvalue.map(out)
 }
 
 function factsAccepted(raw: Map<string, json.Value>): bool {
-  const model = entryCodec.object(raw.get("model") ?? null)
-  const usage = entryCodec.object(raw.get("usage") ?? null)
+  const model = jsonvalue.fieldsOf(raw.get("model") ?? null)
+  const usage = jsonvalue.fieldsOf(raw.get("usage") ?? null)
   const cost = usage == null ? null : usage.get("total_cost_usd") ?? null
   const skills = raw.get("skills") ?? null
   const mcp = raw.get("mcp") ?? null
   const queue = raw.get("queue") ?? null
   const recovered = raw.get("recovered_command_ids") ?? null
-  return model != null && (model.get("effective") ?? null)?.kind == "string" && cost != null && (cost.kind == "int" || cost.kind == "decimal") && skills != null && skills.kind == "list" && mcp != null && mcp.kind == "list" && (raw.get("permission_mode") ?? null)?.kind == "string" && entryCodec.object(raw.get("workspace") ?? null) != null && queue != null && queue.kind == "list" && (recovered == null || (recovered.kind == "list" && recovered.list.every(id => id != null && id.kind == "string")))
+  return model != null && (model.get("effective") ?? null)?.kind == "string" && cost != null && (cost.kind == "int" || cost.kind == "decimal") && skills != null && skills.kind == "list" && mcp != null && mcp.kind == "list" && (raw.get("permission_mode") ?? null)?.kind == "string" && jsonvalue.fieldsOf(raw.get("workspace") ?? null) != null && queue != null && queue.kind == "list" && (recovered == null || (recovered.kind == "list" && recovered.list.every(id => id != null && id.kind == "string")))
 }
 
 function rewindAccepted(raw: Map<string, json.Value>): bool {
@@ -219,7 +218,7 @@ function rewindAccepted(raw: Map<string, json.Value>): bool {
 
 function fromWire(raw: json.Value, spec: WireSpec): json.Value {
   if (!spec.list && spec.accept != "") {
-    const fields = entryCodec.object(raw)
+    const fields = jsonvalue.fieldsOf(raw)
     if (fields == null || (spec.accept == "facts" && !factsAccepted(fields)) || (spec.accept == "rewind" && !rewindAccepted(fields))) {
       return null
     }
@@ -241,10 +240,6 @@ function sessionFactsToWire(value: json.Value): json.Value {
 
 function sessionFactsFromWire(raw: json.Value): json.Value {
   return fromWire(raw, factsSpec())
-}
-
-function rewindOutcomeToWire(value: json.Value): json.Value {
-  return apply(value, rewindSpec(), true)
 }
 
 function rewindOutcomeFromWire(raw: json.Value): json.Value {

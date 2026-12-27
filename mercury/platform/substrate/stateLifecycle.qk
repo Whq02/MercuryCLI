@@ -4,9 +4,9 @@ type LifecycleFailure = { path: string, code: string }
 
 type LifecycleClassReceipt = { id: string, visited: int, removed: int, retained: int, failures: LifecycleFailure[], done: bool }
 
-type LifecyclePassReceipt = { receipts: LifecycleClassReceipt[], cycleComplete: bool, cycleFailures: int, removed: int, budgetExhausted: bool }
+type LifecyclePassReceipt = { cycleComplete: bool, cycleFailures: int }
 
-type LifecycleHealth = { receipts: LifecycleClassReceipt[], cycleComplete: bool, cycleFailures: int, removed: int, budgetExhausted: bool, atMs: int }
+type LifecycleHealth = { receipts: LifecycleClassReceipt[], cycleComplete: bool, cycleFailures: int, removed: int }
 
 type LifecycleClassDecl = { id: string, root: string }
 
@@ -20,9 +20,25 @@ failure Unlisted { path: string }
 
 const STAGE_RETENTION_DAYS = 1
 
-const SEMANTIC_RETENTION_DAYS = 30
+const DERIVED_RETENTION_DAYS = 30
 
 const SKELETON_RETENTION_DAYS = 7
+
+const FRESH_MS = 86400000
+
+const SNAPSHOT_RETENTION_DAYS = 14
+
+const SNAPSHOT_MAX_BYTES = 268435456
+
+const COMPILE_CACHE_MAX_BYTES = 268435456
+
+const SCREEN_SHOT_MAX_BYTES = 268435456
+
+const MCP_LISTS_MAX_BYTES = 67108864
+
+const SHARED_TEXTS_MAX_BYTES = 16777216
+
+const IMAGE_CACHE_MAX_BYTES = 2147483648
 
 const NEVER = 9007199254740991
 
@@ -40,6 +56,10 @@ const JSON_QUERY_COPY = regex.compile("^read-(\\d+)-[A-Za-z0-9]{6}$", "")
 
 const REMOTE_FILE_COPY = regex.compile("^copy-(\\d+)-[A-Za-z0-9]{6}$", "")
 
+const FLAG_SETTINGS_COPY = regex.compile("^set-(\\d+)-[A-Za-z0-9]{6}$", "")
+
+const TRANSCRIPT_COPY = regex.compile("^text-(\\d+)-[A-Za-z0-9]{6}$", "")
+
 const LIFECYCLE_MANIFEST: LifecycleClassDecl[] = [
   { id: "lock-sidecar-temps", root: "<lock homes>/*.{claim,restamp,reap}-<pid>-<hex8>" },
   { id: "shell-snapshots", root: "<config>/shell-snapshots/snapshot-<shell>-<ts>-<id>.sh" },
@@ -47,17 +67,19 @@ const LIFECYCLE_MANIFEST: LifecycleClassDecl[] = [
   { id: "task-lists", root: "<config>/tasks/<listId>/" },
   { id: "crew-skeletons", root: "<config>/crew/**/ (empty dirs only)" },
   { id: "session-scratchpads", root: `<temp root>/<project>/<session>/scratchpad/${itemGap.GAP}<temp root>/scratchpad-owners/<digest>.json` },
-  { id: "private-copies", root: `<temp root>/json-queries/read-<pid>-<id>/${itemGap.GAP}<temp root>/remote-files/copy-<pid>-<id>/` },
+  { id: "chat-snapshots", root: "<config>/projects/<project>/<chat>.jsonl.resume-snapshot.json" },
+  { id: "compile-cache", root: "<config>/compile-cache/" },
+  { id: "mcp-lists", root: "<config>/mcp-lists/" },
+  { id: "shared-texts", root: "<config>/shared-texts/" },
+  { id: "screen-shots", root: `<config>/desktop-shots/${itemGap.GAP}<config>/browser-shots/` },
+  { id: "image-cache", root: "<config>/image-cache/<chat>/" },
+  { id: "private-copies", root: `<temp root>/json-queries/read-<pid>-<id>/${itemGap.GAP}<temp root>/remote-files/copy-<pid>-<id>/${itemGap.GAP}<temp root>/flag-settings/set-<pid>-<id>/${itemGap.GAP}<temp root>/transcripts/text-<pid>-<id>/` },
 ]
 
 let lastPass: LifecycleHealth | null = null
 
 function home(): string uses files, shell {
-  return envUtils.getMercuryHome() ?? ""
-}
-
-function join(dir: string, name: string): string uses files {
-  return paths.join(filesPath.style(), dir, name)
+  return settings.home() ?? ""
 }
 
 function contained(root: string, p: string): bool uses files {
@@ -102,7 +124,7 @@ function newestMtimeMs(dir: string, depthLeft: int): int uses files {
     return newest
   }
   for (const entry of listDir(dir)) {
-    const p = join(dir, entry.name)
+    const p = filesPath.join(dir, entry.name)
     newest = max(newest, entry.isDir ? newestMtimeMs(p, depthLeft - 1) : mtimeMs(p))
   }
   return newest
@@ -133,7 +155,7 @@ function emptyReceipt(id: string): LifecycleClassReceipt {
 
 function collectLockSidecars(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
   let receipt = emptyReceipt("lock-sidecar-temps")
-  const root = controlSocket.daemonDir()
+  const root = daemonHome.daemonDir()
   for (const entry of listDir(root)) {
     if (overBudget(budget)) {
       return receipt
@@ -151,7 +173,7 @@ function collectLockSidecars(mut budget: LifecycleBudget): LifecycleClassReceipt
       receipt.retained += 1
       continue
     }
-    removePath(root, join(root, entry.name), false, receipt, budget)
+    removePath(root, filesPath.join(root, entry.name), false, receipt, budget)
   }
   receipt.done = true
   return receipt
@@ -159,8 +181,17 @@ function collectLockSidecars(mut budget: LifecycleBudget): LifecycleClassReceipt
 
 function collectTaskLists(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
   let receipt = emptyReceipt("task-lists")
-  const root = join(home(), "tasks")
-  const cutoff = retentionRule.cutoffMs(SEMANTIC_RETENTION_DAYS)
+  const root = filesPath.join(home(), "tasks")
+  const cutoff = retentionSweep.retentionCutoffMs()
+  if (cutoff == null) {
+    receipt.done = true
+    return receipt
+  }
+  const chats = retentionSweep.chatRecords()
+  if (chats == null) {
+    receipt.done = true
+    return receipt
+  }
   for (const list of listDir(root)) {
     if (overBudget(budget)) {
       return receipt
@@ -169,8 +200,8 @@ function collectTaskLists(mut budget: LifecycleBudget): LifecycleClassReceipt us
       continue
     }
     receipt.visited += 1
-    const dir = join(root, list.name)
-    if (newestMtimeMs(dir, 1) >= cutoff) {
+    const dir = filesPath.join(root, list.name)
+    if (retentionSweep.countsFrom(chats, list.name, newestMtimeMs(dir, 1), cutoff) >= cutoff) {
       receipt.retained += 1
       continue
     }
@@ -191,7 +222,7 @@ function sweepSkeletons(root: string, dir: string, depthLeft: int, cutoff: int, 
     if (!entry.isDir) {
       continue
     }
-    const p = join(dir, entry.name)
+    const p = filesPath.join(dir, entry.name)
     if (depthLeft > 0) {
       sweepSkeletons(root, p, depthLeft - 1, cutoff, receipt, budget)
     }
@@ -230,10 +261,106 @@ function collectCrewSkeletons(mut budget: LifecycleBudget): LifecycleClassReceip
   return receipt
 }
 
+type Held = { path: string, isDir: bool, bytes: int, at: int }
+
+function heldAt(path: string, isDir: bool, depthLeft: int): Held uses files {
+  if (!isDir) {
+    const stat = files.stat(path) catch {
+      return { path, isDir, bytes: 0, at: NEVER }
+    }
+    return { path, isDir, bytes: stat.size, at: stat.modified / 1000000 }
+  }
+  let held: Held = { path, isDir, bytes: 0, at: mtimeMs(path) }
+  if (depthLeft <= 0) {
+    return held
+  }
+  for (const entry of listDir(path)) {
+    const inner = heldAt(filesPath.join(path, entry.name), entry.isDir, depthLeft - 1)
+    held.bytes += inner.bytes
+    held.at = held.at == NEVER ? inner.at : inner.at == NEVER ? held.at : max(held.at, inner.at)
+  }
+  return held
+}
+
+function keepNewest(id: string, root: string, given: Held[], cutoff: int, maxBytes: int, mut budget: LifecycleBudget): LifecycleClassReceipt uses files, clock {
+  let receipt = emptyReceipt(id)
+  const fresh = clock.now() - FRESH_MS
+  let bytes = 0
+  for (const each of given.sorted((a, b) => b.at - a.at)) {
+    if (overBudget(budget)) {
+      return receipt
+    }
+    receipt.visited += 1
+    bytes += each.bytes
+    if (each.at >= fresh || (each.at >= cutoff && bytes <= maxBytes)) {
+      receipt.retained += 1
+    } else {
+      removePath(root, each.path, each.isDir, receipt, budget)
+    }
+  }
+  receipt.done = true
+  return receipt
+}
+
+function collectChatSnapshots(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
+  const root = transcriptsPaths.getProjectsDir()
+  let held: Held[] = []
+  if (root == null) {
+    return { ...emptyReceipt("chat-snapshots"), done: true }
+  }
+  for (const project of listDir(root).filter(entry => entry.isDir)) {
+    const folder = filesPath.join(root, project.name)
+    for (const entry of listDir(folder)) {
+      if (!entry.isDir && entry.name.endsWith(resumeSnapshot.snapshotPathFor(".jsonl"))) {
+        held.push(heldAt(filesPath.join(folder, entry.name), false, 0))
+      }
+    }
+  }
+  return keepNewest("chat-snapshots", root, held, retentionRule.cutoffMs(SNAPSHOT_RETENTION_DAYS), SNAPSHOT_MAX_BYTES, budget)
+}
+
+function collectFolders(id: string, root: string, cutoff: int | null, maxBytes: int, mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
+  if (home() == "" || cutoff == null) {
+    return { ...emptyReceipt(id), done: true }
+  }
+  return keepNewest(id, root, listDir(root).map(entry => heldAt(filesPath.join(root, entry.name), entry.isDir, 3)), cutoff, maxBytes, budget)
+}
+
+function collectImageCache(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock, random {
+  const cutoff = retentionSweep.retentionCutoffMs()
+  if (home() == "" || cutoff == null) {
+    return { ...emptyReceipt("image-cache"), done: true }
+  }
+  const root = imageStore.cacheRoot()
+  const chats = retentionSweep.chatRecords()
+  if (chats == null) {
+    return { ...emptyReceipt("image-cache"), done: true }
+  }
+  let held: Held[] = []
+  for (const chat of listDir(root)) {
+    if (chat.name == processState.getSessionId()) {
+      continue
+    }
+    const pictures = heldAt(filesPath.join(root, chat.name), chat.isDir, 3)
+    held.push({ ...pictures, at: retentionSweep.countsFrom(chats, chat.name, pictures.at, cutoff) })
+  }
+  return keepNewest("image-cache", root, held, cutoff, IMAGE_CACHE_MAX_BYTES, budget)
+}
+
+function collectScreenShots(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
+  const cutoff = retentionSweep.retentionCutoffMs()
+  let receipt = collectFolders("screen-shots", filesPath.join(home(), "desktop-shots"), cutoff, SCREEN_SHOT_MAX_BYTES, budget)
+  if (!receipt.done) {
+    return receipt
+  }
+  const second = collectFolders("screen-shots", filesPath.join(home(), "browser-shots"), cutoff, SCREEN_SHOT_MAX_BYTES, budget)
+  return { ...second, visited: receipt.visited + second.visited, removed: receipt.removed + second.removed, retained: receipt.retained + second.retained, failures: receipt.failures.concat(second.failures) }
+}
+
 function collectShellSnapshots(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
   let receipt = emptyReceipt("shell-snapshots")
-  const root = join(home(), "shell-snapshots")
-  const cutoff = retentionRule.cutoffMs(SEMANTIC_RETENTION_DAYS)
+  const root = filesPath.join(home(), "shell-snapshots")
+  const cutoff = retentionRule.cutoffMs(DERIVED_RETENTION_DAYS)
   for (const entry of listDir(root)) {
     if (overBudget(budget)) {
       return receipt
@@ -242,7 +369,7 @@ function collectShellSnapshots(mut budget: LifecycleBudget): LifecycleClassRecei
       continue
     }
     receipt.visited += 1
-    const p = join(root, entry.name)
+    const p = filesPath.join(root, entry.name)
     const mtime = mtimeMs(p)
     if (mtime == NEVER) {
       continue
@@ -260,17 +387,17 @@ function collectShellSnapshots(mut budget: LifecycleBudget): LifecycleClassRecei
 function readBuildManifest(dir: string, mut facts: InstalledBuildFacts) uses files fails Unlisted {
   let raw = ""
   try {
-    raw = files.read(join(dir, "manifest.json"))
+    raw = files.read(filesPath.join(dir, "manifest.json"))
   } catch (e: files.NotFound) {
     return
   } catch (e: files.Denied) {
-    fail Unlisted { path: join(dir, "manifest.json") }
+    fail Unlisted { path: filesPath.join(dir, "manifest.json") }
   }
   const manifest = json.parse(raw) catch {
-    fail Unlisted { path: join(dir, "manifest.json") }
+    fail Unlisted { path: filesPath.join(dir, "manifest.json") }
   }
   if (manifest == null || manifest.kind != "map") {
-    fail Unlisted { path: join(dir, "manifest.json") }
+    fail Unlisted { path: filesPath.join(dir, "manifest.json") }
   }
   const version = wirecore.at(manifest, "version")
   if (version == null || version.kind != "string" || facts.versions.includes(version.string)) {
@@ -281,12 +408,12 @@ function readBuildManifest(dir: string, mut facts: InstalledBuildFacts) uses fil
 
 function installedBuildFacts(): InstalledBuildFacts uses files, shell fails Unlisted {
   let facts: InstalledBuildFacts = { versions: [product.MERCURY_VERSION] }
-  const builds = join(join(home(), "runtime"), "builds")
+  const builds = filesPath.join(filesPath.join(home(), "runtime"), "builds")
   for (const entry of listDirStrictly(builds)) {
     if (!entry.isDir || entry.name.startsWith(".")) {
       continue
     }
-    readBuildManifest(join(builds, entry.name), facts)
+    readBuildManifest(filesPath.join(builds, entry.name), facts)
   }
   return facts
 }
@@ -302,7 +429,7 @@ function collectBundledExtensionFolders(mut budget: LifecycleBudget): LifecycleC
   const versions = installedBuildFacts().versions
   const cutoff = retentionRule.cutoffMs(STAGE_RETENTION_DAYS)
   for (const name of names) {
-    const dir = join(root, name.name)
+    const dir = filesPath.join(root, name.name)
     for (const entry of listDir(dir)) {
       if (overBudget(budget)) {
         return receipt
@@ -310,7 +437,7 @@ function collectBundledExtensionFolders(mut budget: LifecycleBudget): LifecycleC
       if (!entry.isDir) {
         continue
       }
-      const p = join(dir, entry.name)
+      const p = filesPath.join(dir, entry.name)
       if (regex.test(BUNDLED_STAGE_FOLDER, entry.name)) {
         receipt.visited += 1
         const mtime = mtimeMs(p)
@@ -373,9 +500,9 @@ function collectIdleScratchpads(mut budget: LifecycleBudget): LifecycleClassRece
 
 function collectPrivateCopies(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
   let receipt = emptyReceipt("private-copies")
-  const folders: [string, regex.Regex][] = [["json-queries", JSON_QUERY_COPY], ["remote-files", REMOTE_FILE_COPY]]
+  const folders: [string, regex.Regex][] = [["json-queries", JSON_QUERY_COPY], ["remote-files", REMOTE_FILE_COPY], ["flag-settings", FLAG_SETTINGS_COPY], ["transcripts", TRANSCRIPT_COPY]]
   for (const [folder, named] of folders) {
-    const root = join(mercuryTempDir.getMercuryTempDir(), folder)
+    const root = filesPath.join(mercuryTempDir.getMercuryTempDir(), folder)
     for (const entry of listDir(root)) {
       if (overBudget(budget)) {
         return receipt
@@ -390,14 +517,14 @@ function collectPrivateCopies(mut budget: LifecycleBudget): LifecycleClassReceip
         receipt.retained += 1
         continue
       }
-      removePath(root, join(root, entry.name), true, receipt, budget)
+      removePath(root, filesPath.join(root, entry.name), true, receipt, budget)
     }
   }
   receipt.done = true
   return receipt
 }
 
-function collect(id: string, mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock fails Unlisted {
+function collect(id: string, mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock, random fails Unlisted {
   switch (id) {
     case "lock-sidecar-temps":
       return collectLockSidecars(budget)
@@ -411,13 +538,25 @@ function collect(id: string, mut budget: LifecycleBudget): LifecycleClassReceipt
       return collectCrewSkeletons(budget)
     case "session-scratchpads":
       return collectIdleScratchpads(budget)
+    case "chat-snapshots":
+      return collectChatSnapshots(budget)
+    case "compile-cache":
+      return collectFolders(id, filesPath.join(home(), "compile-cache"), retentionRule.cutoffMs(DERIVED_RETENTION_DAYS), COMPILE_CACHE_MAX_BYTES, budget)
+    case "mcp-lists":
+      return collectFolders(id, filesPath.join(home(), "mcp-lists"), retentionRule.cutoffMs(DERIVED_RETENTION_DAYS), MCP_LISTS_MAX_BYTES, budget)
+    case "shared-texts":
+      return collectFolders(id, filesPath.join(home(), "shared-texts"), retentionRule.cutoffMs(DERIVED_RETENTION_DAYS), SHARED_TEXTS_MAX_BYTES, budget)
+    case "screen-shots":
+      return collectScreenShots(budget)
+    case "image-cache":
+      return collectImageCache(budget)
     default:
       return collectPrivateCopies(budget)
   }
 }
 
 function cursorPath(): string uses files, shell {
-  return join(home(), ".lifecycle-cursor.json")
+  return filesPath.join(home(), ".lifecycle-cursor.json")
 }
 
 function readCursor(): LifecycleCursor uses files, shell {
@@ -441,7 +580,7 @@ function readCursor(): LifecycleCursor uses files, shell {
 function writeCursor(c: LifecycleCursor) uses files, shell {
   const body: Map<string, json.Value> = { v: 1, classIndex: c.classIndex, cycleFailures: c.cycleFailures, updatedAtMs: c.updatedAtMs }
   try {
-    files.write(cursorPath(), json.stringify(body))
+    files.bufferedWrite(cursorPath(), json.stringify(body))
   } catch {
   }
 }
@@ -464,7 +603,6 @@ function runLifecyclePass(budgetMs: int | null): LifecyclePassReceipt uses files
   let receipts: LifecycleClassReceipt[] = []
   let removed = 0
   let cycleComplete = false
-  let budgetExhausted = false
   let i = cursor.classIndex
   while (i < LIFECYCLE_MANIFEST.length) {
     const decl = LIFECYCLE_MANIFEST[i]
@@ -479,7 +617,6 @@ function runLifecyclePass(budgetMs: int | null): LifecyclePassReceipt uses files
     removed += receipt.removed
     cursor.cycleFailures += receipt.failures.length
     if (!receipt.done) {
-      budgetExhausted = true
       break
     }
     i += 1
@@ -488,14 +625,13 @@ function runLifecyclePass(budgetMs: int | null): LifecyclePassReceipt uses files
       break
     }
     if (overBudget(budget)) {
-      budgetExhausted = true
       break
     }
   }
   const cycleFailures = cursor.cycleFailures
   writeCursor(cycleComplete ? { classIndex: 0, cycleFailures: 0, updatedAtMs: clock.now() } : { classIndex: i, cycleFailures: cursor.cycleFailures, updatedAtMs: clock.now() })
-  const pass: LifecyclePassReceipt = { receipts, cycleComplete, cycleFailures, removed, budgetExhausted }
-  keepLastPass({ receipts, cycleComplete, cycleFailures, removed, budgetExhausted, atMs: clock.now() })
+  const pass: LifecyclePassReceipt = { cycleComplete, cycleFailures }
+  keepLastPass({ receipts, cycleComplete, cycleFailures, removed })
   if (cycleFailures > 0 && cycleComplete) {
     let named: string[] = []
     for (const r of receipts) {

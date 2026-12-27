@@ -331,6 +331,9 @@ function direct(mut a: schema.Code, name: string) {
 
 function sysv(mut a: schema.Code) {
   x64.out(a, 0x153e5894855)
+  x64.move(a, 0x18b, x64.RCX, x64.HEAP, layout.NATIVE)
+  x64.out(a, 0x151)
+  x64.move(a, 0x189, x64.RBP, x64.HEAP, layout.NATIVE)
   x64.move(a, 0x18b, 3, x64.RBP, 16)
   x64.move(a, 0x18b, x64.RCX, 3, 136)
   x64.move(a, 0x18b, 6, 3, 144)
@@ -346,6 +349,8 @@ function sysv(mut a: schema.Code) {
   for (let i = 0; i < regs.length; i += 1) { x64.move(a, 0x18b, regs[i], 3, 8 * i) }
   x64.move(a, 0x18b, x64.RAX, 3, 208)
   x64.out(a, 0x11855ff)
+  x64.move(a, 0x18b, x64.RCX, x64.RBP, -16)
+  x64.move(a, 0x189, x64.RCX, x64.HEAP, layout.NATIVE)
   x64.move(a, 0x189, x64.RAX, 3, 152)
   x64.move(a, 0x189, x64.RDX, 3, 160)
   for (let i = 0; i < 2; i += 1) {

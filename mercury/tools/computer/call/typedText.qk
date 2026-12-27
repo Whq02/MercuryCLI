@@ -1,0 +1,54 @@
+const LINE_OR_TAB = regex.compile("[\\n\\r\\t]", "")
+const SPACES = regex.compile("[\\u00a0\\u202f]", "g")
+const SINGLE_QUOTES = regex.compile("[\\u2018\\u2019]", "g")
+const DOUBLE_QUOTES = regex.compile("[\\u201c\\u201d]", "g")
+const BETWEEN = regex.compile("[\\s.]", "g")
+const CUT_LEAST = 2
+const AROUND_BEFORE = 20
+const AROUND_AFTER = 40
+
+function checked(text: string): string {
+  return regex.test(LINE_OR_TAB, text) ? "" : plain(text)
+}
+
+function plain(text: string): string {
+  return regex.replace(DOUBLE_QUOTES, regex.replace(SINGLE_QUOTES, regex.replace(SPACES, text, " "), "'"), "\"")
+}
+
+function holds(held: string, text: string): bool {
+  return plain(held).includes(text)
+}
+
+function begun(held: string, text: string): int {
+  let some = 0
+  let over = text.length
+  while (over - some > 1) {
+    const half = (some + over) / 2
+    if (held.includes(text.slice(0, half))) {
+      some = half
+    } else {
+      over = half
+    }
+  }
+  return some
+}
+
+function damaged(was: string | null, held: string, text: string): bool {
+  if (was != null) {
+    return was != held
+  }
+  const now = plain(held)
+  const arrived = begun(now, text)
+  return (arrived >= CUT_LEAST && now.endsWith(text.slice(0, arrived))) || regex.replace(BETWEEN, now, "").includes(regex.replace(BETWEEN, text, ""))
+}
+
+function around(held: string, text: string): string {
+  if (held.length <= AROUND_BEFORE + AROUND_AFTER) {
+    return held
+  }
+  const arrived = begun(plain(held), text)
+  const at = arrived == 0 ? 0 : plain(held).indexOf(text.slice(0, arrived)) + arrived
+  const from = max(0, at - AROUND_BEFORE)
+  const to = min(held.length, at + AROUND_AFTER)
+  return `${from > 0 ? "\u{2026}" : ""}${held.slice(from, to)}${to < held.length ? "\u{2026}" : ""}`
+}

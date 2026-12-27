@@ -1,0 +1,35 @@
+type Words = { ascii: string, letters: regex.Regex }
+
+type Place = { start: int, end: int }
+
+const NEVER = regex.compile("[^\\s\\S]", "")
+
+function fold(text: string): string {
+  return unicodeNormalize.ascii(text) ? text.toLowerCase() : unicodeLower.lower(unicodeNormalize.normalize(text, "NFC"))
+}
+
+function sought(typed: string): Words {
+  const spellings = [...new Set([unicodeNormalize.normalize(typed, "NFC"), unicodeNormalize.normalize(typed, "NFD")])]
+  const letters = regex.compile(spellings.map(each => regex.escape(each)).join("|"), "iu") catch {
+    NEVER
+  }
+  return { ascii: unicodeNormalize.ascii(typed) ? typed.toLowerCase() : "", letters }
+}
+
+function holds(text: string, words: Words): bool {
+  return words.ascii == "" ? regex.test(words.letters, text) : text.toLowerCase().includes(words.ascii)
+}
+
+function places(text: string, words: Words): Place[] {
+  if (words.ascii == "") {
+    return regex.all(words.letters, text).map(each => ({ start: each.start, end: each.end }))
+  }
+  const lower = text.toLowerCase()
+  let found: Place[] = []
+  let at = lower.indexOf(words.ascii)
+  while (at >= 0) {
+    found.push({ start: at, end: at + words.ascii.length })
+    at = lower.indexOf(words.ascii, at + words.ascii.length)
+  }
+  return found
+}

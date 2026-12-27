@@ -6,14 +6,10 @@ function listed(): json.Value[] {
   return wirecore.list(wirecore.parse(`{"tools":${prompts.MERCURY_SERVER_TOOLS}}`), "tools")
 }
 
-function served(name: string, config: mcpServerRecords.ServerConfig): mcpClient.Conn {
+function served(name: string, config: mcpServerRecords.ServerConfig): mcpClient.Conn uses files, shell {
   let capabilities: Map<string, json.Value> = new Map()
   capabilities.set("tools", { kind: "map", map: new Map() })
-  let info: Map<string, json.Value> = new Map()
-  info.set("name", name)
-  info.set("title", "Mercury")
-  info.set("version", "0")
-  return { name, type: "connected", config, key: mcpServerRecords.cacheKey(name, config), capabilities: { kind: "map", map: capabilities }, serverInfo: { kind: "map", map: info }, instructions: prompts.MERCURY_SERVER_INSTRUCTIONS, error: null, era: "legacy", version: protocolClient.LATEST_PROTOCOL_VERSION, session: "", nextId: 0, connectError: false }
+  return { ...mcpClient.fresh(name, config, "connected"), capabilities: { kind: "map", map: capabilities } }
 }
 
 function received(value: json.Value): string {
@@ -110,11 +106,6 @@ function stringsAt(given: json.Value, name: string): string[] | null {
   return out
 }
 
-function stringAt(given: json.Value, name: string): string | null {
-  const value = wirecore.at(given, name)
-  return value != null && value.kind == "string" ? value.string : null
-}
-
 function holderJson(holder: leaseHolders.LeaseHolder): json.Value {
   let out: Map<string, json.Value> = new Map()
   out.set("sessionId", holder.sessionId)
@@ -147,14 +138,6 @@ function leasesJson(leases: leaseDb.ProjectLease[]): json.Value {
   let out: json.Value[] = []
   for (const lease of leases) {
     out.push(leaseJson(lease))
-  }
-  return out
-}
-
-function stringsJson(words: string[]): json.Value {
-  let out: json.Value[] = []
-  for (const word of words) {
-    out.push(word)
   }
   return out
 }
@@ -204,7 +187,7 @@ function seated(holder: leaseHolders.LeaseHolder): leaseHolders.LeaseHolder {
 }
 
 function projectRootOf(acting: leaseHolders.Acting): string uses files, shell, clock {
-  return leaseRoutes.workspaceViewOf(processState.getOriginalCwd(), acting.directory)
+  return leaseRoutes.workspaceViewOf(filesCwd.getOriginalCwd(), acting.directory)
 }
 
 function noticed(mut value: Map<string, json.Value>, root: string, holder: leaseHolders.LeaseHolder) uses files {
@@ -239,7 +222,7 @@ function leaseTake(given: json.Value, acting: leaseHolders.Acting): json.Value u
 function leaseRelease(given: json.Value, acting: leaseHolders.Acting): json.Value uses files, shell, clock, random, screen fails leaseStore.LeaseError {
   const holder = acting.holder
   const root = projectRootOf(acting)
-  const agentId = stringAt(given, "agentId")
+  const agentId = wirecore.textOrNull(given, "agentId")
   const asked = wirecore.at(given, "all")
   const all = asked != null && asked.kind == "bool" && asked.bool
   const released = leaseStore.releaseProjectLeases(root, holder, stringsAt(given, "paths"), agentId, all)
@@ -268,19 +251,19 @@ function receivingHolder(root: string, to: string, sessionId: string | null, act
 
 function leaseTransfer(given: json.Value, acting: leaseHolders.Acting): json.Value uses files, shell, clock, random, screen fails leaseStore.LeaseError {
   const actor = acting.holder
-  const fromAgentId = stringAt(given, "fromAgentId")
+  const fromAgentId = wirecore.textOrNull(given, "fromAgentId")
   if (fromAgentId != null && fromAgentId != actor.agentId && actor.agentId != SESSION_DIRECTOR) {
     fail leaseStore.LeaseError { words: prompts.LEASE_TRANSFER_DIRECTOR_ONLY }
   }
   const root = projectRootOf(acting)
   const giver = fromAgentId == null ? null : boardSeatOf(fromAgentId)
   const from = fromAgentId == null || fromAgentId == actor.agentId ? actor : leaseHolders.projectLeaseHolder(giver == null ? fromAgentId : giver.agent)
-  const to = receivingHolder(root, stringAt(given, "toAgentId") ?? "", stringAt(given, "toSessionId"), actor)
+  const to = receivingHolder(root, wirecore.textOrNull(given, "toAgentId") ?? "", wirecore.textOrNull(given, "toSessionId"), actor)
   const moved = leaseStore.transferProjectLeases(root, stringsAt(given, "paths") ?? [], from, to)
   if (!moved.ok) {
     fail leaseStore.LeaseError { words: moved.message }
   }
-  const payloads = observedPayloads.observedLeaseHandoffs({ record: `lease generation ${moved.generation}`, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, commitSha: stringAt(given, "commitSha") })
+  const payloads = observedPayloads.observedLeaseHandoffs({ record: `lease generation ${moved.generation}`, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, commitSha: wirecore.textOrNull(given, "commitSha") })
   const receiver = moved.to.seat ?? moved.to.agentId
   let receiverTold = false
   if (moved.to.sessionId == actor.sessionId && moved.to.pid == actor.pid) {
@@ -289,7 +272,7 @@ function leaseTransfer(given: json.Value, acting: leaseHolders.Acting): json.Val
   }
   let value: Map<string, json.Value> = new Map()
   value.set("ok", true)
-  value.set("paths", stringsJson(moved.paths))
+  value.set("paths", jsonvalue.texts(moved.paths))
   value.set("fromAgent", from.agentId)
   value.set("toAgent", moved.to.agentId)
   value.set("generation", moved.generation)
@@ -301,7 +284,7 @@ function leaseTransfer(given: json.Value, acting: leaseHolders.Acting): json.Val
 
 function leaseList(given: json.Value, acting: leaseHolders.Acting): json.Value uses files, shell, clock, random, screen fails leaseStore.LeaseError {
   const root = projectRootOf(acting)
-  const listing = leaseStore.describeProjectLeases(root, stringAt(given, "sessionId"), stringAt(given, "agentId"))
+  const listing = leaseStore.describeProjectLeases(root, wirecore.textOrNull(given, "sessionId"), wirecore.textOrNull(given, "agentId"))
   let holders: json.Value[] = []
   for (const each of listing.holders) {
     let row: Map<string, json.Value> = new Map()

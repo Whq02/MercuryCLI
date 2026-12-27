@@ -41,7 +41,3 @@ type ModelChoice = {
   cells?: PickerCells,
   enter?: string
 }
-
-function fmtCtx(tokens: int, local: bool): string {
-  return textFormat.formatModelWindow(tokens, local)
-}

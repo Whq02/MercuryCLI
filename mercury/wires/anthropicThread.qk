@@ -1,0 +1,165 @@
+const LIFE_MS = 280000
+
+const REFUSED_MOST = 2
+
+const REFUSED_REST_MS = 600000
+
+type Known = { told: anthropic.Told, until: anthropic.Place, rows: int, mid: shash256.Mid }
+
+type Kept = { id: string, at: int, fixed: string, rows: int, placed: int, held: shash256.Mid, reply: string, tokens: int, pictured: bool, known: Known | null, from: Kept | null }
+
+type Refused = { count: int, rows: int, until: int | null }
+
+type Outcome = { kind: "stored", id: string, reply: string, tokens: int } | { kind: "stands" } | { kind: "lost" } | { kind: "refused" } | { kind: "unfit", explained: bool }
+
+let threads: Map<string, Kept> = new Map()
+let refusals: Map<string, Refused> = new Map()
+let first: Known | null = null
+
+door function kept(seat: string, now: int, fixed: string): Kept | null {
+  const held = threads.get(seat)
+  return held == null || held.id == "" || held.fixed != fixed || now - held.at > LIFE_MS || now < held.at ? null : held
+}
+
+door function asked(seat: string, now: int, next: Kept, begun: Known | null) {
+  for (const [other, held] of threads) {
+    if (held.id != "" && now - held.at > LIFE_MS) threads.delete(other)
+  }
+  threads.set(seat, next)
+  if (seat == "" && first == null) {
+    first = begun
+  }
+}
+
+door function begunWith(): bool {
+  return first != null
+}
+
+door function sent(seat: string): "created" | "continued" | null {
+  const held = threads.get(seat)
+  return held == null || held.id != "" ? null : held.from == null ? "created" : "continued"
+}
+
+door function settle(seat: string, now: int, outcome: Outcome) {
+  const held = threads.get(seat)
+  if (held == null || held.id != "") return
+  threads.delete(seat)
+  const from = held.from
+  switch (outcome.kind) {
+    case "stored":
+      if (from != null && outcome.tokens >= 0 && outcome.tokens * 4 < from.tokens) {
+        refusals.set(seat, { count: REFUSED_MOST, rows: 0, until: null })
+        return
+      }
+      if (from != null) refusals.delete(seat)
+      threads.set(seat, { ...held, id: outcome.id, at: now, reply: outcome.reply, tokens: outcome.tokens, from: null })
+    case "stands":
+      if (from != null) threads.set(seat, from)
+    case "refused":
+      refusals.set(seat, { count: (refusals.get(seat)?.count ?? 0) + 1, rows: held.rows, until: now + REFUSED_REST_MS })
+    case "unfit":
+      refusals.set(seat, { count: REFUSED_MOST, rows: outcome.explained ? held.rows : 0, until: outcome.explained ? null : now + REFUSED_REST_MS })
+    case "lost":
+      return
+  }
+}
+
+door function rests(seat: string, now: int, rows: int): bool {
+  const held = refusals.get(seat)
+  if (held == null || held.count < REFUSED_MOST) return false
+  if (rows >= held.rows && (held.until == null || now < held.until)) {
+    threads.delete(seat)
+    return true
+  }
+  refusals.delete(seat)
+  return false
+}
+
+door function rested(seat: string) {
+  const held = threads.get(seat)
+  const known = seat == "" ? first ?? held?.known : null
+  if (seat == "") first = null
+  if (held == null) return
+  threads.set(seat, { ...held, known })
+}
+
+door function restsAlone() {
+  for (const [seat, held] of threads) {
+    if (seat != "") threads.set(seat, { ...held, known: null })
+  }
+}
+
+door function forgotten() {
+  first = null
+  for (const [seat, held] of threads) {
+    threads.set(seat, { ...held, known: null })
+  }
+}
+
+function pictured(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "image" || part.kind == "document" || part.kind == "result" && ((part.images ?? []).length > 0 || (part.blocks ?? []).some(block => block.kind == "image")))
+}
+
+function begins(told: anthropic.Told, known: Known): bool {
+  const before = known.told
+  const turns = before.turns.length
+  let same = told.turns.sameUntil(before.turns)
+  while (same < turns && same < told.turns.length && told.turns[same].role == before.turns[same].role && told.turns[same].parts == before.turns[same].parts) {
+    same += 1
+  }
+  return same == turns && anthropic.remindersUntil(told.reminders, turns) == before.reminders &&
+    told.efforts.filter(step => step.after < turns) == before.efforts && changesUntil(told, known.until.replies) == before.changes
+}
+
+function over(mid: shash256.Mid, rows: string[]): shash256.Mid {
+  return shash256.absorbText(mid, rows.map(row => `${row}\n`).join(""))
+}
+
+function opened(told: anthropic.Told, rows: anthropic.Written[], fixed: string): Kept {
+  const held = over(shash256.fresh(), rows.map(row => row.bare))
+  return { id: "", at: 0, fixed, rows: rows.length, placed: placedBy(rows), held, reply: "", tokens: 0, pictured: told.turns.some(pictured), known: knownBy(told, rows, rows.length, held), from: null }
+}
+
+function placedBy(rows: anthropic.Written[]): int {
+  return rows.length == 0 ? 0 : rows[rows.length - 1].until.placed
+}
+
+function knownBy(told: anthropic.Told, written: anthropic.Written[], rows: int, mid: shash256.Mid): Known | null {
+  return written.length == 0 ? null : { told: { ...told, changes: changesUntil(told, written[written.length - 1].until.replies) }, until: { ...written[written.length - 1].until, turns: told.turns.length }, rows, mid }
+}
+
+function changesUntil(told: anthropic.Told, replies: int): dialog.ToolStep[] {
+  return told.changes.filter(change => change.beforeReply <= replies)
+}
+
+function untilReply(told: anthropic.Told, written: anthropic.Written[], before: int, from: shash256.Mid): Known | null {
+  let last = written.length - 1
+  while (last >= 0 && (written[last].turn < 0 || told.turns[written[last].turn].role != "assistant")) {
+    last -= 1
+  }
+  if (last < 0) return null
+  const until = written[last].until
+  const turns = until.turns
+  return {
+    told: { turns: told.turns.slice(0, turns), reminders: anthropic.remindersUntil(told.reminders, turns), changes: changesUntil(told, until.replies), efforts: told.efforts.filter(step => step.after < turns) },
+    until,
+    rows: before + last + 1,
+    mid: over(from, written.slice(0, last + 1).map(row => row.bare))
+  }
+}
+
+function news(held: Kept, told: anthropic.Told, rows: anthropic.Written[], near: Known | null): anthropic.Written[] {
+  const past = held.rows - (near?.rows ?? 0)
+  if (past < 0 || rows.length < past + 2 || past > 0 && over(near?.mid ?? shash256.fresh(), rows.slice(0, past).map(row => row.bare)) != held.held) return []
+  const answer = rows[past]
+  if (answer.turn < 0 || told.turns[answer.turn].role != "assistant" || anthropic.replyText(told.turns[answer.turn].parts) != held.reply) return []
+  const fresh = rows.slice(past + 1)
+  const turns = fresh.filter(row => row.turn >= 0).map(row => told.turns[row.turn])
+  return turns.some(turn => turn.role == "assistant") || !held.pictured && turns.some(pictured) ? [] : fresh
+}
+
+function gone(held: Kept, told: anthropic.Told, rows: anthropic.Written[], fresh: anthropic.Written[]): Kept {
+  const count = held.rows + 1 + fresh.length
+  const mid = over(held.held, rows.slice(rows.length - fresh.length - 1).map(row => row.bare))
+  return { ...held, id: "", at: 0, rows: count, placed: placedBy(rows), held: mid, reply: "", known: knownBy(told, rows, count, mid), from: held }
+}

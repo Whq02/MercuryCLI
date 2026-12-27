@@ -7,5 +7,5 @@ function filesystemFacts(t: tool.Tool, given: json.Value, seat: string): FilePer
   const readOnly = tool.readsOnly(t, given, seat)
   const name = toolViewsRegistry.userFacingName(t.name, given)
   const use = toolViewsRegistry.renderToolUseMessage(t.name, given, false) ?? ""
-  return FilePermissionDialog.facts(path, readOnly ? "read" : "write", readOnly ? "Read file" : "Edit file", "", FilePermissionDialog.question(PermissionPrompt.QUESTION), { kind: "text", path, hunks: [], lines: [], text: `${name}(${wrap.plain(use)})` })
+  return FilePermissionDialog.facts(path, readOnly ? "read" : "write", readOnly ? "Read file" : "Edit file", "", style.bold(PermissionPrompt.QUESTION), { kind: "text", path, hunks: [], lines: [], text: `${name}(${wrap.plain(use)})` })
 }

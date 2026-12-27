@@ -119,36 +119,36 @@ function healScopeIdentitySnapshot(dir: string, email: string, uuid: string | nu
     debugLog.logForDebugging(failed == "" ? `[accounts] healed the home's identity \u{2192} ${email}` : `[accounts] identity heal failed for the home: ${failed}`, "debug")
     return
   }
-  const file = scopeScan.scopeIdentityFile(dir)
-  let parsed: Map<string, json.Value> = new Map()
-  let text = ""
-  try {
-    text = files.read(file)
-  } catch {
-    text = ""
-  }
-  if (text != "") {
-    const value = json.parse(text) catch {
-      debugLog.logForDebugging(`[accounts] snapshot heal skipped for ${dir}: the file is not readable JSON`, "debug")
-      return
+  const healed = changeSnapshot(dir, "heal", held => {
+    const prior = held.get("oauthAccount") ?? null
+    if (sameIdentity(prior, email, uuid)) {
+      return null
     }
-    if (value == null || value.kind != "map") {
-      debugLog.logForDebugging(`[accounts] snapshot heal skipped for ${dir}: the file is not a JSON object`, "debug")
-      return
-    }
-    parsed = value.map
-  }
-  const prior = parsed.get("oauthAccount") ?? null
-  if (sameIdentity(prior, email, uuid)) {
-    return
-  }
-  parsed.set("oauthAccount", merged(prior, email, uuid))
-  try {
-    durablePublish.durableAtomicPublishSync(file, `${json.stringify({ kind: "map", map: parsed }, 2)}\n`, {})
+    let fields = held
+    fields.set("oauthAccount", merged(prior, email, uuid))
+    return fields
+  })
+  if (healed) {
     debugLog.logForDebugging(`[accounts] healed identity snapshot for ${dir} \u{2192} ${email}`, "debug")
-  } catch {
-    debugLog.logForDebugging(`[accounts] snapshot heal failed for ${dir}`, "debug")
   }
+}
+
+function changeSnapshot(dir: string, act: string, change: (held: Map<string, json.Value>) => Map<string, json.Value> | null): bool uses files, shell, clock, random, screen {
+  let problem = ""
+  const changed = durablePublish.changed(scopeScan.scopeIdentityFile(dir), text => {
+    const read = catch json.parse(text == null || text == "" ? "{}" : text)
+    const held = read.ok ? read.value : null
+    problem = !read.ok ? "the file is not readable JSON" : held == null || held.kind != "map" ? "the file is not a JSON object" : ""
+    const next = held != null && held.kind == "map" ? change(held.map) : null
+    return next == null ? null : `${json.stringify({ kind: "map", map: next }, 2)}\n`
+  }, {}) catch {
+    debugLog.logForDebugging(`[accounts] snapshot ${act} failed for ${dir}`, "debug")
+    return false
+  }
+  if (problem != "") {
+    debugLog.logForDebugging(`[accounts] snapshot ${act} skipped for ${dir}: ${problem}`, "debug")
+  }
+  return changed
 }
 
 function clearScopeIdentitySnapshot(dir: string) uses files, shell, clock, random, screen {
@@ -163,23 +163,15 @@ function clearScopeIdentitySnapshot(dir: string) uses files, shell, clock, rando
     debugLog.logForDebugging(failed == "" ? "[accounts] cleared the home's identity" : `[accounts] identity clear failed for the home: ${failed}`, "debug")
     return
   }
-  const file = scopeScan.scopeIdentityFile(dir)
-  const text = files.read(file) catch {
-    return
-  }
-  const value = json.parse(text) catch {
-    debugLog.logForDebugging(`[accounts] snapshot clear skipped for ${dir}: the file is not readable JSON`, "debug")
-    return
-  }
-  if (value == null || value.kind != "map" || value.map.get("oauthAccount") == null) {
-    return
-  }
-  let record = value.map
-  record.delete("oauthAccount")
-  try {
-    durablePublish.durableAtomicPublishSync(file, `${json.stringify({ kind: "map", map: record }, 2)}\n`, {})
+  const cleared = changeSnapshot(dir, "clear", held => {
+    if (held.get("oauthAccount") == null) {
+      return null
+    }
+    let fields = held
+    fields.delete("oauthAccount")
+    return fields
+  })
+  if (cleared) {
     debugLog.logForDebugging(`[accounts] cleared the identity snapshot for ${dir}`, "debug")
-  } catch {
-    debugLog.logForDebugging(`[accounts] snapshot clear failed for ${dir}`, "debug")
   }
 }

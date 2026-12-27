@@ -130,12 +130,12 @@ function resolvePreLaunchTask(label: string, root: string): PreLaunchTask uses f
     argv.push(expanded)
   }
   if (type == "shell" && regex.test(SHELL_OPERATORS, argv[0])) {
-    return refused(label, `task '${label}' is a shell command line (${argv[0].slice(0, 60)}) \u{2014} Mercury runs tasks argv-only; spell it as command + args`)
+    return refused(label, `task '${label}' is a shell command line (${utf8.slice(argv[0], 0, 60)}) \u{2014} Mercury runs tasks argv-only; spell it as command + args`)
   }
   return { label, type: type == "shell" ? "shell" : "process", argv, cwd, env, matcherIgnored: ignored ? true : null }
 }
 
-function runPreLaunchTask(task: PreLaunchTask, seat: string): PreLaunchTaskOutcome uses files, shell, clock {
+function runPreLaunchTask(task: PreLaunchTask, use: tool.Use): PreLaunchTaskOutcome uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   const why = task.refused
   const argv = task.argv ?? []
   if (why != null || argv.length == 0) {
@@ -146,8 +146,9 @@ function runPreLaunchTask(task: PreLaunchTask, seat: string): PreLaunchTaskOutco
   for (const [k, v] of task.env ?? new Map()) {
     env.set(k, v)
   }
-  const run = childSettle.settleChildRun({ argv, cwd: task.cwd ?? filesCwd.getCwd(""), env, timeoutMs: TASK_TIMEOUT_MS, headCap: 0, tailCap: TASK_TAIL_BYTES, apart: false, seat })
-  const kept = run.tail.length > TASK_TAIL_BYTES ? run.tail.slice(run.tail.length - TASK_TAIL_BYTES) : run.tail
+  const cwd = task.cwd ?? filesCwd.getCwd("")
+  const run = childSettle.settleChildRun({ program: commandRoad.program(use, argv, task.cwd ?? null), cwd, env, timeoutMs: TASK_TIMEOUT_MS, headCap: 0, tailCap: TASK_TAIL_BYTES, apart: false, seat: use.seat })
+  const kept = run.tail.length > TASK_TAIL_BYTES ? run.tail.slice(utf8.start(run.tail, run.tail.length - TASK_TAIL_BYTES)) : run.tail
   const cut = run.dropped > 0 || run.tail.length > TASK_TAIL_BYTES
   const trimmed = (cut ? kept.slice(kept.indexOf("\n") + 1) : kept).trim().split("\n")
   const tail = trimmed.slice(trimmed.length > 8 ? trimmed.length - 8 : 0).join("\n")

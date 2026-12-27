@@ -5,13 +5,13 @@ const ROW_JOINS = 11
 const WAIT_FLOOR = 24
 const ROW_ACTION = "crew"
 
-type Row = { kind: "agent", id: string, facts: crewFacts.CrewmateFacts }
+type Row = { id: string, facts: crewFacts.CrewmateFacts }
 
 type State = { selected: string, last: int, boardTab: bool, stopArm: crewStopChord.CrewStopArm | null, doorNote: crewPauseDoor.DoorNote | null, board: boardImplementation.State }
 
 type Widths = { name: int, status: int, breakdown: bool }
 
-type RowStatus = { status: string, cell: string, waitingOn: string | null, parked: bool }
+type RowStatus = { cell: string, waitingOn: string | null, parked: bool }
 
 type Laid = { rows: Row[], sel: int, win: paneWindow.PaneWindow, footer: string, armedWarning: string, rowRoom: int, sectionRows: int, pauseChip: string | null, width: int }
 
@@ -35,11 +35,11 @@ function crewRowStatus(facts: crewFacts.CrewmateFacts, seat: boardStore.Seat | n
   const wait = seat?.wait
   const waitingOn = !lost && facts.status == "completed" && seat != null && seat.state == "parked" && wait != null ? `waiting on ${boardStore.waitWords(wait.predicate)}` : null
   const status = lost ? `parked${itemGap.GAP}worktree missing` : waitingOn != null ? "parked" : crewFacts.crewStatusWords(facts)
-  return { status, cell: facts.state == "paused" ? "paused" : status, waitingOn, parked: lost || waitingOn != null }
+  return { cell: facts.state == "paused" ? "paused" : status, waitingOn, parked: lost || waitingOn != null }
 }
 
 function rowsOf(state: AppStateStore.AppState): Row[] {
-  return crewFacts.crewmatesOf(state.crew).map(facts => ({ kind: "agent", id: `a:${facts.id}`, facts }))
+  return crewFacts.crewmatesOf(state.crew).map(facts => ({ id: `a:${facts.id}`, facts }))
 }
 
 function indexOf(rows: Row[], view: State): int {

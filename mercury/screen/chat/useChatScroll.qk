@@ -1,15 +1,5 @@
-let followedLength = -1
-
 function humanTurn(turn: dialog.Turn): bool {
   return turn.role == "user" && !turn.parts.some(part => part.kind == "result") && turn.parts.some(part => part.kind == "text" && part.meta != true)
-}
-
-door function followed(length: int, last: dialog.Turn | null): bool {
-  if (length == followedLength) {
-    return false
-  }
-  followedLength = length
-  return last != null && humanTurn(last)
 }
 
 function countUnseenAssistantTurns(list: Messages.Row[], from: int): int {

@@ -10,10 +10,6 @@ type Flattening = { root: json.Value, unresolved: bool, budget: int, bytes: int,
 
 type Target = { found: bool, value: json.Value }
 
-function isMap(node: json.Value): bool {
-  return node != null && node.kind == "map"
-}
-
 function localRef(node: json.Value): string | null {
   if (node == null || node.kind != "map") {
     return null
@@ -182,7 +178,7 @@ function walk(mut state: Flattening, node: json.Value, stack: string[]): json.Va
     return { kind: "map", map: walkChildren(state, node.map, stack) }
   }
   const target = pointerTarget(state.root, ref)
-  const usable = target.found && (isMap(target.value) || target.value != null && target.value.kind == "bool")
+  const usable = target.found && (jsonvalue.isMap(target.value) || target.value != null && target.value.kind == "bool")
   if (!usable || stack.includes(ref) || stack.length >= NESTING_LIMIT || state.budget <= 0 || state.bytes + sizeOf(state, ref, target.value) > INLINED_BYTES_CEILING) {
     state.unresolved = true
     return node
@@ -214,14 +210,14 @@ function flatten(root: json.Value): json.Value {
   }
   let state: Flattening = { root, unresolved: false, budget: RESOLUTION_BUDGET, bytes: 0, sizes: new Map() }
   const out = walk(state, root, [])
-  if (!isMap(out)) {
+  if (!jsonvalue.isMap(out)) {
     return root
   }
   return state.unresolved ? out : withoutDefinitions(out)
 }
 
 function inlineLocalSchemaRefs(schema: json.Value, serialized: string): json.Value {
-  if (!isMap(schema)) {
+  if (!jsonvalue.isMap(schema)) {
     return schema
   }
   return serialized != "" && !serialized.includes("\"$ref\"") ? schema : flatten(schema)

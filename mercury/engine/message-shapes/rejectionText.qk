@@ -7,27 +7,7 @@ const DENIAL_SENTENCES_ON_DISK = [
 ]
 
 const WARD_BLOCKED = regex.compile("^Ward '[^']+' blocked this ", "")
-
-function endsSentence(text: string): bool {
-  return text.endsWith(".") || text.endsWith("!") || text.endsWith("?")
-}
-
-function AUTO_REJECT_MESSAGE(toolName: string): string {
-  return prompts.autoRejectMessage(toolName)
-}
-
-function UNCHECKED_REJECT_MESSAGE(toolName: string, reason: string): string {
-  const said = reason.trim()
-  return prompts.uncheckedRejectMessage(toolName, endsSentence(said) ? said : `${said}.`)
-}
-
-function DONT_ASK_REJECT_MESSAGE(toolName: string): string {
-  return prompts.dontAskRejectMessage(toolName)
-}
-
-function UNANSWERED_ASK_REJECT_MESSAGE(toolName: string, cause: string): string {
-  return prompts.unansweredAskRejectMessage(toolName, cause)
-}
+const RULE_DENIED = regex.compile(" is denied by (the|a) rule ", "")
 
 function unwrapToolUseError(text: string): string {
   const open = "<tool_use_error>"
@@ -82,9 +62,18 @@ function endedFromOutside(raw: string): bool {
   return turnCut.isHolderLeftResultText(text) || text == prompts.ENDED_RUN_TOOL_RESULT
 }
 
+function closedByHand(raw: string): bool {
+  return turnCut.isClosedByHandResultText(unwrapToolUseError(raw))
+}
+
 function endedFromOutsideLine(raw: string): string {
   const line = denialLineOf(raw)
   return line.startsWith(prompts.CUT_OFF_WITH) ? strings.capitalize(line.slice(prompts.CUT_OFF_WITH.length)) : line
+}
+
+function deniedByRule(raw: string): bool {
+  const text = unwrapToolUseError(raw)
+  return text != raw && regex.test(RULE_DENIED, text)
 }
 
 function isDenialResultText(raw: string): bool {

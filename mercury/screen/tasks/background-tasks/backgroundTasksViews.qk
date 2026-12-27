@@ -43,7 +43,7 @@ function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: B
       out.push(ThemedText.dimColor(`\u{2191} ${start} more above`))
     }
     const activityWidth = max(30, width + 2 - 26)
-    for (const section of [["shell", "Shells"], ["monitor", "Monitors"], ["agent", "Crewmates"]]) {
+    for (const section of [["shell", "Shells"], ["service", "Services"], ["monitor", "Monitors"], ["agent", "Crewmates"]]) {
       const inSection = (item: rows.BoardItem): bool => item.kind == section[0] || section[0] == "agent" && item.kind == "lead"
       if (!items.some(inSection)) {
         continue

@@ -1,0 +1,111 @@
+const HISTORY_PROGRAMS = ["gh", "glab", "hub", "jj", "gt", "sl"]
+const FORCED = regex.compile("^(?:--force|-[A-Za-z]*f[A-Za-z]*)\$", "")
+const OTHER_SOURCE = regex.compile("^(?:-s|--source)", "")
+const NEW_BRANCH = ["-b", "-c", "--create"]
+const UNTRACKED = ["-u", "-a", "--include-untracked", "--all"]
+
+type Stirred = { files: bool, adds: bool, refs: bool, pops: bool, history: bool }
+
+const CALM: Stirred = { files: false, adds: false, refs: false, pops: false, history: false }
+const FILES: Stirred = { ...CALM, files: true }
+const HISTORY: Stirred = { ...CALM, history: true }
+
+function calm(stirred: Stirred): bool {
+  return !stirred.files && !stirred.adds && !stirred.refs && !stirred.pops && !stirred.history
+}
+
+function both(a: Stirred, b: Stirred): Stirred {
+  return { files: a.files || b.files, adds: a.adds || b.adds, refs: a.refs || b.refs, pops: a.pops || b.pops, history: a.history || b.history || (a.pops && b.pops) }
+}
+
+function stirredBy(argv: (string | null)[], cwds: string[]): Stirred uses files {
+  if (argv.length == 0) {
+    return FILES
+  }
+  const known = argv.flatMap(word => word == null ? [] : [paths.basename("posix", word)])
+  if (argv[0] == null || known.length == 0) {
+    return HISTORY
+  }
+  if (known[0] != "git") {
+    return known.includes("git") || HISTORY_PROGRAMS.includes(known[0]) ? HISTORY : FILES
+  }
+  return known.length == argv.length ? stirredByGit(argv.slice(1).map(word => word ?? ""), cwds) : HISTORY
+}
+
+function plainFile(word: string, cwds: string[]): bool uses files {
+  return cwds.every(cwd => {
+    const facts = files.stat(paths.join(filesPath.style(), cwd, word)) catch {
+      return false
+    }
+    return facts.kind == "file"
+  })
+}
+
+function stirredByGit(words: string[], cwds: string[]): Stirred uses files {
+  const at = spawnArgs.gitSubcommandIndex(words)
+  const rest = words.slice(at + 1)
+  const cut = rest.indexOf("--")
+  const operands = (cut < 0 ? rest : rest.slice(0, cut)).filter(word => !word.startsWith("-"))
+  const atHead = operands.every(word => word == "HEAD")
+  switch (at < words.length ? words[at] : "") {
+    case "add": {
+      const named = rest.filter(word => !word.startsWith("-"))
+      if (rest.some(word => regex.test(FORCED, word))) {
+        return HISTORY
+      }
+      return at == 0 && named.length > 0 && named.every(word => plainFile(word, cwds)) ? FILES : { ...CALM, adds: true }
+    }
+    case "commit", "fetch", "tag":
+      return { ...CALM, refs: true }
+    case "rm", "mv", "clean":
+      return FILES
+    case "restore":
+      return rest.some(word => regex.test(OTHER_SOURCE, word)) ? HISTORY : FILES
+    case "reset":
+      return atHead ? FILES : HISTORY
+    case "checkout", "switch": {
+      const branches = rest.length == 2 && NEW_BRANCH.includes(rest[0])
+      return branches || (cut >= 0 && atHead) || (rest.length == 1 && rest[0] == ".") ? FILES : HISTORY
+    }
+    case "stash":
+      if (operands.length == 0 || operands[0] == "push" || operands[0] == "save") {
+        return { ...CALM, refs: true, adds: rest.some(word => UNTRACKED.includes(word)) }
+      }
+      return operands.length == 1 && (operands[0] == "pop" || operands[0] == "apply") ? { ...CALM, refs: true, pops: true } : HISTORY
+  }
+  return HISTORY
+}
+
+function namesAfter(question: gitPrintedNames.GitPatchQuestion, cwd: string, stirred: Stirred, failed: bool): gitPrintedNames.GitAnswer uses files, shell {
+  const folder = gitPrintedNames.folderAsked(question, cwd)
+  const root = gitRoot.findGitRoot(folder)
+  const onDisk = question.operands.filter(word => folders.exists(paths.join(filesPath.style(), folder, word)))
+  const revisions = question.operands.filter(word => !onDisk.includes(word) && word != "HEAD" && word != "@")
+  const named = onDisk.concat(question.named)
+  if (revisions.length == 0 && named.length > 0 && named.every(word => plainFile(word, [folder]))) {
+    return { kind: "names", base: folder, names: named }
+  }
+  if (root == null || stirred.history || (stirred.adds && stirred.files) || ((stirred.refs || failed) && (question.stash != null || revisions.length > 0))) {
+    return { kind: "unanswered" }
+  }
+  const within = named.length == 0 ? [] : ["--", ...named]
+  const place = named.length == 0 ? root : folder
+  let asks = [["ls-files", "--full-name"], ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D"]]
+  if (stirred.adds) {
+    asks.push(["ls-files", "--full-name", "--others", "--exclude-standard"])
+  }
+  let names: string[] = []
+  for (const ask of asks) {
+    const answer = gitPrintedNames.answered(question.globals.concat(ask, ["-z"], within), place)
+    if (answer.kind != "text") {
+      return { kind: "unanswered" }
+    }
+    names = names.concat(answer.text.split("\u{0}"))
+  }
+  const popped = stirred.pops ? gitPrintedNames.answered(["stash", "show", "--include-untracked", "--name-only", "-z"], folder) : null
+  if (popped != null && popped.kind == "unanswered") {
+    return { kind: "unanswered" }
+  }
+  names = names.concat(popped != null && popped.kind == "text" ? popped.text.split("\u{0}") : [])
+  return { kind: "names", base: root, names: names.filter(name => name != "") }
+}

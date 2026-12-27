@@ -4,10 +4,10 @@ function toggled(session: string, action: string, target: string): string uses f
   let edits: Map<string, bool> = new Map()
   let asked = `MCP server "${target}" ${action}d`
   if (target == "all") {
-    for (const client of clients) {
-      if (!membership.isMcpOrgan(client.name) && (client.type == "disabled") == on) {
-        edits.set(client.name, on)
-      }
+    const others = clients.filter(client => !membership.isMcpOrgan(client.name) && (client.type == "disabled") == on)
+    const his = others.filter(client => client.offer == null)
+    for (const client of his.length > 0 ? his : others) {
+      edits.set(client.name, on)
     }
     if (edits.size == 0) {
       return `All MCP servers are already ${action}d.`

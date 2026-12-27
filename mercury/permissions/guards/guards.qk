@@ -6,13 +6,13 @@ type TurnGuard = { id: string, silent: bool, timeoutMs?: int, judge: (history: d
 
 type TurnHold = { guard: string, words: string, silent: bool }
 
-type ToolCallUnderGuard = { tool: string, input: json.Value, callId: string, seat: string, history: dialog.Turn[], offeredTools: string[], operatorAllows: string[], asksAnswerable: bool }
+type ToolCallUnderGuard = { tool: string, input: json.Value, callId: string, seat: string, offeredTools: string[], operatorAllows: string[], asksAnswerable: bool }
 
 type ToolVerdict = { allow: bool, reason: string, note: TurnNote | null }
 
 type ToolGuard = { id: string, tools: string[] | null, timeoutMs?: int, judge: (call: ToolCallUnderGuard) => ToolVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted }
 
-type ToolCallJudgement = { refused: bool, guard: string, reason: string, notes: TurnNote[] }
+type ToolCallJudgement = { refused: bool, reason: string, notes: TurnNote[] }
 
 type ToolJudged = { verdict: ToolVerdict | null, why: string }
 
@@ -156,7 +156,7 @@ function judgeToolCall(keys: string[], call: ToolCallUnderGuard): ToolCallJudgem
             continue
           }
           if (!verdict.allow) {
-            return { refused: true, guard: guard.id, reason: verdict.reason, notes }
+            return { refused: true, reason: verdict.reason, notes }
           }
           const note = verdict.note
           if (note != null) {
@@ -166,7 +166,7 @@ function judgeToolCall(keys: string[], call: ToolCallUnderGuard): ToolCallJudgem
       }
     }
   }
-  return { refused: false, guard: "", reason: "", notes }
+  return { refused: false, reason: "", notes }
 }
 
 function judgeTurnEnd(key: string, history: dialog.Turn[]): TurnHold[] uses files, shell, screen, network, clock, random, secrets {

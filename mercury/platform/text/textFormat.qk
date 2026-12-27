@@ -1,3 +1,6 @@
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
 function formatModelWindow(tokens: int, local: bool): string {
   if (local && tokens > 0 && tokens % 1024 == 0) {
     return tokens % 1048576 == 0 ? `${tokens / 1048576}M` : `${tokens / 1024}k`
@@ -106,8 +109,7 @@ function formatResetTime(timestampSeconds: int, nowMs: int): string | null uses 
   if (atMs - nowMs <= 86400000) {
     return clock
   }
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-  const day = `${months[at.month - 1]} ${at.day}`
+  const day = `${MONTHS[at.month - 1]} ${at.day}`
   return now.year != at.year ? `${day}, ${at.year}, ${clock}` : `${day}, ${clock}`
 }
 
@@ -176,18 +178,6 @@ function formatDurationWith(ms: int, hideTrailingZeros: bool, mostSignificantOnl
   return parts.join(" ")
 }
 
-function formatQuietAge(quietMs: int): string {
-  const secs = quietMs / 1000
-  if (secs < 60) {
-    return `${secs}s`
-  }
-  const minutes = secs / 60
-  if (minutes < 60) {
-    return `${minutes}m`
-  }
-  return `${minutes / 60}h${minutes % 60 != 0 ? `${minutes % 60}m` : ""}`
-}
-
 type RelativeUnit = { unit: string, seconds: int, narrow: string }
 
 const RELATIVE_UNITS: RelativeUnit[] = [{ unit: "year", seconds: 31536000, narrow: "y" }, { unit: "month", seconds: 2592000, narrow: "mo" }, { unit: "week", seconds: 604800, narrow: "w" }, { unit: "day", seconds: 86400, narrow: "d" }, { unit: "hour", seconds: 3600, narrow: "h" }, { unit: "minute", seconds: 60, narrow: "m" }, { unit: "second", seconds: 1, narrow: "s" }]
@@ -234,4 +224,8 @@ function formatListingMetadata(log: ListingMetadata, nowMs: int): string {
     parts.push("✕ ended on error")
   }
   return parts.join(itemGap.GAP)
+}
+
+function megabytes(bytes: int): string {
+  return `${max(1, Math.round(bytes / 1000000.0))} MB`
 }

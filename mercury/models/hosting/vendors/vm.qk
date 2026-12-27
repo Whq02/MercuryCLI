@@ -10,10 +10,6 @@ function vmKeyName(publicKey: string): string {
   return `mercury-host-${hash.sha256Hex(hostHttp.keyMaterial(publicKey)).slice(0, 16)}`
 }
 
-function order(a: string, b: string): int {
-  return a < b ? -1 : a > b ? 1 : 0
-}
-
 function sortVmOffers(a: runpod.HostOffer, b: runpod.HostOffer): int {
   const verified = (a.recipe.verified.by == "unverified" ? 1 : 0) - (b.recipe.verified.by == "unverified" ? 1 : 0)
   if (verified != 0) {
@@ -22,8 +18,8 @@ function sortVmOffers(a: runpod.HostOffer, b: runpod.HostOffer): int {
   if (a.price != b.price) {
     return a.price < b.price ? -1 : 1
   }
-  const ids = order(a.recipe.id, b.recipe.id)
-  return ids != 0 ? ids : order(a.dataCenter ?? "", b.dataCenter ?? "")
+  const ids = strings.order(a.recipe.id, b.recipe.id)
+  return ids != 0 ? ids : strings.order(a.dataCenter ?? "", b.dataCenter ?? "")
 }
 
 function nameFits(name: string, limit: int): bool {
@@ -65,7 +61,7 @@ function absentOnce(id: string, list: VmList, readOnly: hostRetry.HostReadOnly |
 }
 
 function verifyVmAbsent(label: string, id: string, list: VmList, readOnly: hostRetry.HostReadOnly | null, storageGone: VmStorageGone | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
-  const until = clock.now() + VM_ABSENT_WAIT_MS
+  const until = clock.awake() + VM_ABSENT_WAIT_MS
   let last = ""
   while (true) {
     const read = catch absentOnce(id, list, readOnly, storageGone)
@@ -84,7 +80,7 @@ function verifyVmAbsent(label: string, id: string, list: VmList, readOnly: hostR
       }
       last = ` ${words}`
     }
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       fail hostStore.HostFailed { message: `${label} termination is not verified; the instance or its storage may still bill. Check the console.${last}` }
     }
     clock.sleep(VM_ABSENT_PAUSE_MS)

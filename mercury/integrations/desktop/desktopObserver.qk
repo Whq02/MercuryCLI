@@ -1,12 +1,19 @@
-type Watch = { pid: int, window: int, events: int[], observer: int, source: int, epoch: int, counter: int, trees: Map<string, nativeHost.HostTree> }
+type Watch = { pid: int, observer: int, source: int, epoch: int, counter: int, trees: Map<string, Read> }
+
+type Read = { tree: nativeHost.HostTree, at: clock.Awake }
+
+type Kept = { window: int, mark: string | null, tree: nativeHost.HostTree, markMs: int, at: clock.Awake }
 
 let current: Watch | null = null
+let kept: Kept | null = null
+let unkept: int = 0
+
+const KEPT_MS = 30000
+const JUST_READ_MS = 250
+const QUICK_MARK_MS = 8
+const WORTH = 2
 
 const MAC_NOTICES = ["AXFocusedWindowChanged", "AXFocusedUIElementChanged", "AXMainWindowChanged", "AXWindowCreated", "AXUIElementDestroyed", "AXCreated", "AXMoved", "AXResized", "AXWindowMoved", "AXWindowResized", "AXWindowMiniaturized", "AXWindowDeminiaturized", "AXTitleChanged", "AXValueChanged", "AXLayoutChanged", "AXSelectedChildrenChanged", "AXSelectedTextChanged", "AXRowCountChanged", "AXSelectedRowsChanged", "AXRowExpanded", "AXRowCollapsed", "AXMenuOpened", "AXMenuClosed", "AXSheetCreated", "AXDrawerCreated", "AXApplicationActivated", "AXApplicationDeactivated"]
-const UIA_CORE = "uiautomationcore.dll"
-const UIA_CHANGED = 20004
-const UIA_EVENTS = [20002, UIA_CHANGED, 20005, 20015, 20016, 20017, 20021, 20022, 20024]
-const UIA_PROPERTIES = [30001, 30005, 30008, 30010, 30022, 30045, 30047, 30070, 30079, 30086]
 
 door function held(): Watch | null {
   return current
@@ -16,7 +23,25 @@ door function store(next: Watch | null) {
   current = next
 }
 
+door function keptNow(): Kept | null {
+  return kept
+}
+
+door function keep(next: Kept | null) {
+  kept = next
+}
+
+door function leave(window: int) {
+  kept = null
+  unkept = window
+}
+
+door function keeps(window: int): bool {
+  return unkept != window
+}
+
 door function clearTrees() {
+  kept = null
   if (current == null) {
     return
   }
@@ -31,11 +56,11 @@ door function epochMoved(counter: int, epoch: int) {
   current.trees = new Map()
 }
 
-door function addTree(key: string, tree: nativeHost.HostTree, epoch: int) {
+door function addTree(key: string, read: Read, epoch: int) {
   if (current == null || current.epoch != epoch) {
     return
   }
-  current.trees.set(key, tree)
+  current.trees.set(key, read)
 }
 
 door function runLoop(): int uses shell fails system.Missing {
@@ -75,67 +100,13 @@ door function watchMac(pid: int, callback: int, counter: int): Watch | null uses
     return null
   }
   system.call(macDesktop.cf("CFRunLoopAddSource"), "ppp>v", [runLoop(), source, runMode()])
-  return { pid, window: 0, events: [], observer, source, counter, epoch: system.word(counter, 8), trees: new Map() }
-}
-
-door function winWindow(pid: int): int uses shell fails system.Missing {
-  const hwnd = system.call(winDesktop.fn(winDesktop.USER32, "GetForegroundWindow"), ">p", [])
-  return hwnd != 0 && winDesktop.ownerOf(hwnd) == pid ? hwnd : 0
-}
-
-door function watchWindows(pid: int, hwnd: int, callback: int, counter: int): Watch | null uses shell fails system.Missing {
-  if (hwnd == 0) {
-    return null
-  }
-  winDesktop.enterAutomation()
-  const from = winDesktop.fn(UIA_CORE, "UiaNodeFromHandle")
-  const add = winDesktop.fn(UIA_CORE, "UiaAddEvent")
-  const release = winDesktop.fn(UIA_CORE, "UiaNodeRelease")
-  const out = system.memory(8)
-  const status = system.call(from, "pp>i", [hwnd, out])
-  const node = system.word(out, 8)
-  if (status < 0 || node == 0) {
-    system.release(out)
-    return null
-  }
-  const condition = system.memory(4)
-  const request = system.memory(48)
-  system.setWord(request, 8, condition)
-  system.setWord(request + 8, 4, 1)
-  const properties = system.memory(UIA_PROPERTIES.length * 4)
-  for (let i = 0; i < UIA_PROPERTIES.length; i += 1) {
-    system.setWord(properties + i * 4, 4, UIA_PROPERTIES[i])
-  }
-  let events: int[] = []
-  for (const event of UIA_EVENTS) {
-    const props = event == UIA_CHANGED ? properties : 0
-    const count = event == UIA_CHANGED ? UIA_PROPERTIES.length : 0
-    system.setWord(out, 8, 0)
-    if (system.call(add, "pppppppp>i", [node, event, callback, winDesktop.TREE_SCOPE_SUBTREE, props, count, request, out]) >= 0 && system.word(out, 8) != 0) {
-      events.push(system.word(out, 8))
-    }
-  }
-  system.release(properties)
-  system.release(request)
-  system.release(condition)
-  system.release(out)
-  system.call(release, "p>i", [node])
-  if (events.length == 0) {
-    return null
-  }
-  return { pid, window: hwnd, observer: 0, source: 0, events, counter, epoch: system.word(counter, 8), trees: new Map() }
+  return { pid, observer, source, counter, epoch: system.word(counter, 8), trees: new Map() }
 }
 
 door function detach(w: Watch) uses files, shell fails system.Missing {
   if (nativeHost.onMac()) {
     system.call(macDesktop.cf("CFRunLoopRemoveSource"), "ppp>v", [runLoop(), w.source, runMode()])
     macDesktop.release(w.observer)
-  } else if (nativeHost.onWindows()) {
-    const remove = winDesktop.fn(UIA_CORE, "UiaRemoveEvent")
-    for (const event of w.events) {
-      system.call(remove, "p>i", [event])
-    }
-    return
   } else {
     atspiDesktop.detach(w.observer)
   }
@@ -150,16 +121,15 @@ door function macChanged(_observer: int, _element: int, _name: int, counter: int
 door function linuxChanged(event: int, watch: int): int uses shell {
   if (atspiDesktop.watched(event, watch)) {
     system.setWord(watch, 8, system.word(watch, 8) + 1)
+    atspiDesktop.noteFocus(event)
+    atspiDesktop.noteCell(event)
+    atspiDesktop.noteShown(event)
   }
   atspiDesktop.releaseEvent(event) catch {}
   return 0
 }
 
-door function attach(pid: int, window: int): Watch | null uses files, shell, clock fails system.Missing {
-  if (nativeHost.onWindows()) {
-    const epoch = system.event()
-    return watchWindows(pid, window, epoch.callback, epoch.counter)
-  }
+door function attach(pid: int): Watch | null uses files, shell, clock fails system.Missing {
   const counter = system.memory(atspiDesktop.WATCH_BYTES)
   try {
     if (nativeHost.onMac()) {
@@ -174,7 +144,7 @@ door function attach(pid: int, window: int): Watch | null uses files, shell, clo
       system.release(counter)
       return null
     }
-    return { pid, window: 0, events: [], observer, source: 0, counter, epoch: system.word(counter, 8), trees: new Map() }
+    return { pid, observer, source: 0, counter, epoch: system.word(counter, 8), trees: new Map() }
   } catch (e: system.Missing) {
     system.release(counter)
     fail e
@@ -182,20 +152,19 @@ door function attach(pid: int, window: int): Watch | null uses files, shell, clo
 }
 
 function watching(pid: int): Watch | null uses files, shell, clock {
-  if (!nativeHost.listening() || pid < 1) {
+  if (!nativeHost.listening() || files.system() == "windows" || pid < 1) {
     return null
   }
   try {
-    const window = nativeHost.onWindows() ? winWindow(pid) : 0
     const w = held()
     if (w != null) {
-      if (w.pid == pid && w.window == window) {
+      if (w.pid == pid) {
         return w
       }
       store(null)
       detach(w)
     }
-    const next = attach(pid, window)
+    const next = attach(pid)
     store(next)
     return next
   } catch (e: system.Missing) {
@@ -245,27 +214,96 @@ function changed(pid: int, timeout: int): bool | null uses files, shell, clock, 
   return false
 }
 
-function tree(ask: nativeHost.HostAsk): nativeHost.HostTree uses files, shell, clock, screen {
+function markOf(p: desktopPlatform.Platform, window: int): string | null uses files, shell, clock, network {
+  const mark = p.mark
+  if (mark == null) {
+    return null
+  }
+  return mark(window) catch (e: desktopPlatform.Fault) {
+    return null
+  }
+}
+
+function placed(tree: nativeHost.HostTree): bool {
+  return tree.elements.every(element => element.role != "AXWebArea" || element.frame != null)
+}
+
+function whole(tree: nativeHost.HostTree): bool {
+  return tree.elements.length > 0 && !tree.truncated && tree.reason == null && tree.webSurface != true && placed(tree)
+}
+
+function ahead(ask: nativeHost.HostAsk) uses files, shell, clock, network, screen {
+  const p = desktopPlatform.here()
+  const window = ask.window ?? 0
+  const before = markOf(p, window)
+  if (before == null) {
+    keep(null)
+    return
+  }
+  const began = clock.awake()
+  const tree = p.tree(ask)
+  const read = clock.awake()
+  if (whole(tree)) {
+    keep({ window, mark: null, tree, markMs: 0, at: read })
+  }
+  if (screen.ready()) {
+    return
+  }
+  const after = whole(tree) ? markOf(p, window) : null
+  const marked = clock.awake()
+  if (after == null || read - began < WORTH * (marked - read)) {
+    leave(window)
+    return
+  }
+  keep(before == after ? { window, mark: after, tree, markMs: marked - read, at: marked } : null)
+}
+
+function serves(held: Kept, ask: nativeHost.HostAsk): bool uses clock {
+  return held.window == ask.window && ask.scope == "window" && ask.element == null && !ask.observation && ask.rows == "view" && clock.awake() - held.at < KEPT_MS && held.tree.elements.length <= ask.count && !held.tree.elements.some(element => element.depth > ask.depth)
+}
+
+function readTree(p: desktopPlatform.Platform, ask: nativeHost.HostAsk): nativeHost.HostTree uses files, shell, clock, network {
+  const held = keptNow()
+  if (held == null || !serves(held, ask)) {
+    return p.tree(ask)
+  }
+  if (held.mark == null) {
+    return clock.awake() - held.at < JUST_READ_MS ? held.tree : p.tree(ask)
+  }
+  const before = markOf(p, held.window)
+  if (before == held.mark) {
+    return held.tree
+  }
+  const tree = p.tree(ask)
+  const again = before != null && held.markMs <= QUICK_MARK_MS && whole(tree) && markOf(p, held.window) == before
+  keep(again && before != null ? { ...held, mark: before, tree, at: clock.awake() } : null)
+  return tree
+}
+
+function tree(ask: nativeHost.HostAsk): nativeHost.HostTree uses files, shell, clock, screen, network {
   if (nativeHost.onLinux() && !atspiDesktop.started()) {
     const ready = atspiDesktop.initialize() catch { return nativeHost.refusedTree(nativeHost.NO_TREE_READER) }
     if (!ready) {
-      return nativeHost.refusedTree(atspiDesktop.NO_APPLICATION)
+      return nativeHost.refusedTree(nativeHost.NOT_ANSWERED)
     }
   }
   if (changed(ask.pid, 0) == null) {
-    return nativeHost.backendTree(ask)
+    return readTree(desktopPlatform.here(), ask)
   }
-  const key = `${ask.scope}:${ask.depth}:${ask.count}:${ask.observation}`
-  const before = held()
+  const key = `${ask.scope}:${ask.depth}:${ask.count}:${ask.observation}:${ask.window ?? 0}:${ask.rows ?? ""}`
+  const p = desktopPlatform.here()
+  const unheard = p.unheard
+  const before = ask.element != null || ask.scope == "menus" || (ask.sight == true && unheard != null && unheard(ask.window ?? 0)) ? null : held()
   if (before != null && !ask.web) {
     const cached = before.trees.get(key)
-    if (cached != null) {
-      return cached
+    if (cached != null && (ask.sight != true || clock.awake() - cached.at < JUST_READ_MS)) {
+      return cached.tree
     }
   }
-  const next = nativeHost.backendTree(ask)
-  if (before != null && next.elements.length > 0 && next.reason == null && next.webContent != "pending" && changed(ask.pid, 0) == false) {
-    addTree(key, next, before.epoch)
+  const at = clock.awake()
+  const next = p.tree(ask)
+  if (before != null && next.elements.length > 0 && next.reason == null && next.webContent != "pending" && placed(next) && changed(ask.pid, 0) == false) {
+    addTree(key, { tree: next, at }, before.epoch)
   }
   return next
 }

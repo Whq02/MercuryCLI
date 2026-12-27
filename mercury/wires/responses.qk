@@ -1,34 +1,323 @@
 const MALFORMED = "The provider sent a stream this client cannot follow."
 const USER = "{\"type\":\"message\",\"role\":\"user\",\"content\":["
+const FLOWS = ",\"stream\":true"
+const LASTING = '"experimental":{"persistent":{"deadline":"24h"}}'
+const DEADLINE = "reasoning_deadline"
+const SHARED_LIMITS = ["subscription_sharing_usage_limit_exceeded", "subscription_sharing_workplace_individual_usage_limit_exceeded"]
+const TIMING = [DEADLINE, "current_time_reminder", "clock_call", "clock_call_output"]
+const FORM_REFUSED = regex.compile("\\b(?:unsupported|unknown|unrecogni[sz]ed|unexpected)\\s+(?:request\\s+)?(?:parameter|field|argument|property)s?(?:\\s+supplied)?[:\\s'\"`]*image\\b|\\bimage(?:\\.context_compression)?:\\s*extra\\s+(?:inputs?|fields?)\\b", "i")
 
 type Item = { kind: string, searchItem?: string, callNamespace?: string, id: string, call: string, name: string, pieces: string[], seal: string, done: bool, at: int }
 
-type Stream = { items: Item[], ids: wirecore.CallIds, identity: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, cited: string[], citedUrls: string[], refused: bool, incomplete: string, unknown: string[], bare: dialog.Fault | null }
+type Stream = { items: Item[], ids: wirecore.CallIds, chat: string, identity: string, answer: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, cited: string[], citedUrls: string[], refused: bool, incomplete: string, unknown: string[], bare: dialog.Fault | null }
+
+type Way = { first: bool, router: bool, proxy: bool, compat: bool, grok: bool, native: bool, brief: bool, direct: bool, appends: bool, hosted: bool, blind: bool, search: bool, timed: bool, marks: bool }
+
+type Items = { gap: string, carrier: string[], searches: string[], available: Map<string, dialog.Tool>, replies: int, pictured: bool }
+
+type Held = { id: string, way: Way, head: string, opening: string, tail: string, tools: dialog.Tool[], declared: string, history: dialog.Turn[], declarations: dialog.ToolDeclaration[], steps: dialog.ToolStep[], efforts: dialog.MessageEffortStep[], replies: int, reply: string }
+
+type Asked = { body: string, held: Held, added: bool }
+
+cache(64) let pictureForms: Map<string, string> = new Map()
+
+door function pictureForm(chat: string): string {
+  return pictureForms.get(chat) ?? ""
+}
+
+door function keepPictureForm(chat: string, form: string) {
+  if (pictureForms.get(chat) != "") {
+    pictureForms.set(chat, form)
+  }
+}
+
+door function refusePictureForm(chat: string) {
+  pictureForms.set(chat, "")
+}
+
+function chatOf(r: dialog.Request, family: string): string {
+  return chatKey(r.seat ?? "", r.model, family)
+}
+
+function chatKey(seat: string, model: string, family: string): string {
+  return family == "openai" ? `${seat}\0${model}` : ""
+}
+
+function pictureFormRefused(seat: string, model: string, family: string, reply: dialog.Reply): bool {
+  const fault = reply.fault
+  const chat = chatKey(seat, model, family)
+  if (fault == null || reply.parts.length > 0 || pictureForm(chat) == "") {
+    return false
+  }
+  const param = wirecore.text(wirecore.at(wirecore.parse(fault.body ?? ""), "error"), "param")
+  if (param != "image" && !param.startsWith("image.") && !regex.test(FORM_REFUSED, fault.said ?? fault.message)) {
+    return false
+  }
+  refusePictureForm(chat)
+  return true
+}
+
+cache(64) let wholeWanted: Set<string> = new Set()
+
+door function wantsWhole(model: string): bool {
+  return wholeWanted.has(model)
+}
+
+door function askWhole(model: string): bool {
+  if (wholeWanted.has(model)) return false
+  wholeWanted.add(model)
+  return true
+}
+
+function wayOf(r: dialog.Request, variant: string, family: string): Way {
+  const first = family == "openai"
+  const router = family == "openrouter"
+  return {
+    first,
+    router,
+    proxy: family == "zen" || family == "openai-compat",
+    compat: family == "openai-compat",
+    grok: family == "xai",
+    native: first && r.deferral == "openai-native",
+    brief: first && r.deferral == "openai-native" && !wantsWhole(r.model),
+    direct: first && r.direct == true,
+    appends: first && r.deferral == "text-append",
+    hosted: family == "meta" && completions.has(variant, "toolsearch") && r.deferral == "meta-native",
+    blind: completions.has(variant, "noimage"),
+    search: router && completions.has(variant, "toolsearch"),
+    timed: first && r.clock != null,
+    marks: r.systemText?.developerCacheBreakpoint == true
+  }
+}
 
 function encode(r: dialog.Request, variant: string, family: string): string {
-  const first = family == "openai"
-  const system = first || family == "meta" || family == "zen" || family == "openrouter" || family == "openai-compat" ? r.systemText : null
-  const router = family == "openrouter"
-  const search = router && completions.has(variant, "toolsearch")
-  const native = first && r.deferral == "openai-native"
-  const hosted = family == "meta" && completions.has(variant, "toolsearch") && r.deferral == "meta-native"
+  return ask(r, variant, family, false, null).body
+}
+
+function prewarm(r: dialog.Request, variant: string, family: string): string {
+  const body = encode(r, variant, family)
+  const at = body.lastIndexOf(FLOWS)
+  return `${body.slice(0, at)},"prompt_cache_options":{"prewarm":true}${body.slice(at + FLOWS.length)}`
+}
+
+function ask(r: dialog.Request, variant: string, family: string, socket: bool, held: Held | null): Asked {
+  const way = wayOf(r, variant, family)
+  const system = way.first || family == "meta" || way.proxy || way.router || way.grok ? r.systemText : null
+  const instructions = system == null ? dialog.instructions(r) : system.instructions
+  const steps = r.toolSteps ?? []
+  const levels = r.effort == "" || way.timed ? null : r.effortLevels
+  const efforts: messageEffort.EffortPlan = levels == null ? { opened: r.effort == gptPins.PERSISTENT ? gptPins.PERSISTENT_ON_A_PLAN : r.effort, steps: [] } : messageEffort.effortPlan(r.history, r.effort, levels)
+  const declared = held != null && held.way == way && held.tools == r.tools ? held.declared : tools(r, way)
+  const head = heading(r, way, instructions, socket)
+  const opening = way.direct && declared != "" ? [added(declared), developer(system)].filter(part => part != "").join(",") : developer(system)
+  const tail = closing(r, way, efforts.opened, steps, declared, socket)
+  const from = held == null || held.way != way || held.head != head || held.opening != opening || held.tail != tail ? 0 : known(r, way, held, steps, efforts.steps)
+  let out: string[] = [from > 0 && way.grok ? heading(r, way, "", socket) : head]
+  if (from > 0 && held != null) put(out, ',"previous_response_id":', held.id)
+  out.push(',"input":[')
+  const form = r.takesPictureForm == true ? pictureForm(chatOf(r, family)) : ""
+  let pictured = false
+  if (from > 0) {
+    writtenRuns.released(r.seat ?? "")
+    let state = entering(r, way, from)
+    reasoned(efforts.steps, from - 1, state, out)
+    written(r, way, efforts.steps, from, r.history.length, state, out)
+    if (r.clock == "renewed") out.push(state.gap + RENEWAL)
+    pictured = state.pictured
+  } else {
+    out.push(opening)
+    whole(r, way, efforts.steps, opening == "" ? "" : ",", out)
+    if (r.clock == "renewed") out.push(`,${RENEWAL}`)
+    pictured = form != "" && showsPictures(r.history, way)
+  }
+  out.push("]")
+  out.push(tail)
+  if (form != "" && pictured) {
+    put(out, ',"image":{"context_compression":', form)
+    out.push("}")
+  }
+  out.push("}")
+  return { body: out.join(""), held: { id: "", way, head, opening, tail, tools: r.tools, declared, history: r.history, declarations: r.declarations ?? [], steps, efforts: efforts.steps, replies: repliesIn(r.history), reply: "" }, added: from > 0 }
+}
+
+function repliesIn(history: dialog.Turn[]): int {
+  let count = 0
+  for (const turn of history) {
+    if (replied(turn)) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function replied(turn: dialog.Turn): bool {
+  return turn.role == "assistant" && turn.parts.length > 0
+}
+
+function showsPictures(history: dialog.Turn[], way: Way): bool {
   let searches: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && way.native && part.searchItem != null) {
+        searches.push(part.id)
+      } else if (part.kind == "result" && !way.blind && (part.references ?? []).length == 0 && !searches.includes(part.id)) {
+        const blocks = part.blocks ?? []
+        if (blocks.length > 0 ? blocks.some(block => block.kind == "image" && block.data != "") : (part.images ?? []).some(image => image.data != "")) {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+function fresh(r: dialog.Request, way: Way): Items {
   let available: Map<string, dialog.Tool> = new Map()
-  if (native) {
+  if (way.native) {
     for (const tool of r.tools) {
       if (tool.deferred == true) available.set(tool.name, tool)
     }
   }
-  const proxy = family == "zen" || family == "openai-compat"
-  const grok = family == "xai"
-  const blind = completions.has(variant, "noimage")
-  let out: string[] = []
-  put(out, "{\"model\":", r.model)
-  const routed = router || hosted ? wirecore.parse(r.extra ?? "") : null
-  if (router) {
-    if (openrouterCache.openrouterResponsesCache(r.model)) {
-      out.push(',"cache_control":{"type":"ephemeral"}')
+  return { gap: "", carrier: [], searches: [], available, replies: 0, pictured: false }
+}
+
+function stepsAt(r: dialog.Request, way: Way, at: int, replies: int): dialog.ToolStep[] {
+  const steps = r.toolSteps ?? []
+  const asked = way.first && steps.length > 0 && r.history[at].role == "user" && (at + 1 == r.history.length || r.history[at + 1].role == "assistant")
+  return asked ? steps.filter(step => step.beforeReply == replies) : []
+}
+
+function entering(r: dialog.Request, way: Way, from: int): Items {
+  let state = fresh(r, way)
+  for (let i = 0; i < from; i += 1) {
+    passed(r.history[i], way, state)
+    for (const step of stepsAt(r, way, i, state.replies)) {
+      if (way.native) dialog.applyToolStep(state.available, step)
     }
+  }
+  return state
+}
+
+function written(r: dialog.Request, way: Way, efforts: dialog.MessageEffortStep[], from: int, until: int, mut state: Items, mut out: string[]) {
+  for (let i = from; i < until; i += 1) {
+    if (way.timed && r.history[i].parts.some(renewed)) {
+      out.push(`${state.gap}${RENEWAL}`)
+      state.gap = ","
+    }
+    const steps = stepsAt(r, way, i, state.replies)
+    const early = steps.length > 0 && !r.history[i].parts.some(part => part.kind == "result") && (way.appends || way.native && steps.every(step => step.removals.length == 0 && step.additions.every(tool => state.available.get(tool.name)?.deferred == true)))
+    if (early) {
+      for (const step of steps) offered(step, way, state, out)
+    }
+    items(r, way, r.history[i], state, out)
+    const loaded = way.appends ? r.history[i].parts.flatMap(part => part.kind == "result" ? completions.declaredAt(r, part.id) : []) : []
+    if (loaded.length > 0) {
+      out.push(state.gap + added(declarations(loaded, false, false, true)))
+      state.gap = ","
+    }
+    for (const step of steps) {
+      if (way.native) dialog.applyToolStep(state.available, step)
+      if (!early) offered(step, way, state, out)
+    }
+    reasoned(efforts, i, state, out)
+  }
+  if (state.carrier.length > 0) {
+    out.push(`${state.gap}${USER}${state.carrier.join(",")}]}`)
+    state.carrier = []
+  }
+}
+
+const RENEWAL = `{"type":"configuration_update","reasoning":{${LASTING}}}`
+
+function timing(part: dialog.Part): bool {
+  return part.kind == "thinking" && TIMING.some(kind => part.text.startsWith(`{"type":"${kind}"`))
+}
+
+function dated(part: dialog.Part): bool {
+  return part.kind == "thinking" && part.text.startsWith(`{"type":"${DEADLINE}"`)
+}
+
+function renewed(part: dialog.Part): bool {
+  return dated(part) && wirecore.text(wirecore.parse(dialog.textOf(part)), "reason") == "updated"
+}
+
+function expires(history: dialog.Turn[], before: int): bool {
+  const part = history.findLast(turn => turn.parts.some(dated))?.parts.findLast(dated)
+  if (part == null) return false
+  const at = dates.parse(wirecore.text(wirecore.parse(dialog.textOf(part)), "deadline")) catch { return false }
+  return at <= before
+}
+
+function reasoned(efforts: dialog.MessageEffortStep[], at: int, mut state: Items, mut out: string[]) {
+  for (const step of efforts) {
+    if (step.after == at) {
+      put(out, `${state.gap}{"type":"configuration_update","reasoning":{"effort":`, step.effort)
+      out.push("}}")
+      state.gap = ","
+    }
+  }
+}
+
+function whole(r: dialog.Request, way: Way, efforts: dialog.MessageEffortStep[], start: string, mut out: string[]) {
+  const by = `responses ${[way.first, way.grok, way.native, way.hosted, way.blind, way.timed, way.marks, r.pdfSupported == true].join(" ")} ${r.deferral ?? ""} ${r.systemText?.projectCacheTtl ?? ""}`
+  let runs = writtenRuns.open(r, by, efforts)
+  let state = (r.toolSteps ?? []).length == 0 ? fresh(r, way) : entering(r, way, runs.at)
+  while (writtenRuns.left(r, runs)) {
+    const until = writtenRuns.until(r, runs)
+    let text: string[] = []
+    state.gap = ""
+    written(r, way, efforts, runs.at, until, state, text)
+    writtenRuns.add(runs, until, text.join(""))
+  }
+  let gap = start
+  for (const text of writtenRuns.close(r, runs)) {
+    out.push(gap)
+    out.push(text)
+    gap = ","
+  }
+}
+
+function known(r: dialog.Request, way: Way, held: Held, steps: dialog.ToolStep[], efforts: dialog.MessageEffortStep[]): int {
+  const at = held.history.length
+  if (held.id == "" || held.reply == "" || r.history.length < at + 2 || r.history[at].role != "assistant") return 0
+  for (let i = r.history.sameUntil(held.history); i < at; i += 1) {
+    const now = r.history[i]
+    const before = held.history[i]
+    if (now != before && (now.role != before.role || now.parts.some(loads) || turnText(r, way, now) != turnText(r, way, before))) return 0
+  }
+  if (turnText(r, way, r.history[at]) != held.reply) return 0
+  const loaded = r.declarations ?? []
+  const standing = held.declarations.length
+  if (loaded.slice(0, standing) != held.declarations || !loaded.slice(standing).every(one => r.history.slice(at).some(turn => turn.parts.some(part => part.kind == "result" && part.id == one.toolUseId)))) return 0
+  const early = steps.filter(step => step.beforeReply <= held.replies)
+  const placed = held.steps.filter(step => step.beforeReply <= held.replies)
+  return early == placed && efforts.filter(step => step.after < at) == held.efforts ? at + 1 : 0
+}
+
+function loads(part: dialog.Part): bool {
+  return part.kind == "result" && (part.references ?? []).length > 0
+}
+
+function turnText(r: dialog.Request, way: Way, turn: dialog.Turn): string {
+  let state: Items = { gap: "", carrier: [], searches: [], available: new Map(), replies: 0, pictured: false }
+  let out: string[] = []
+  items(r, way, turn, state, out)
+  return out.join("") + state.carrier.join(",")
+}
+
+function answered(asked: Held, r: dialog.Request, variant: string, family: string, id: string, reply: dialog.Part[]): Held | null {
+  const text = turnText(r, wayOf(r, variant, family), { role: "assistant", parts: reply })
+  return id == "" || text == "" ? null : { ...asked, id, reply: text }
+}
+
+function heading(r: dialog.Request, way: Way, instructions: string, socket: bool): string {
+  let out: string[] = []
+  put(out, socket ? '{"type":"response.create","model":' : '{"model":', r.model)
+  if (way.router) {
+    if (r.enablePromptCaching != false && openrouterCache.openrouterResponsesCache(r.model)) {
+      out.push(r.cacheTtl == "1h" ? ',"cache_control":{"type":"ephemeral","ttl":"1h"}' : ',"cache_control":{"type":"ephemeral"}')
+    }
+    const routed = wirecore.parse(r.extra ?? "")
     const provider = wirecore.at(routed, "provider")
     if (provider != null) {
       out.push(',"provider":' + json.stringify(provider))
@@ -38,203 +327,227 @@ function encode(r: dialog.Request, variant: string, family: string): string {
       put(out, ',"session_id":', session)
     }
   }
-  const instructions = system == null ? dialog.instructions(r) : system.instructions
   if (instructions != "") {
     put(out, ",\"instructions\":", instructions)
   }
-  out.push(",\"input\":[")
-  let gap = ""
-  if (system != null && system.developer.trim() != "") {
-    put(out, "{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":", system.developer)
-    out.push(!system.developerCacheBreakpoint ? "}]}" : system.developerCacheTtl == "12h" ? ",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\",\"ttl\":\"12h\"}}]}" : ",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\"}}]}")
-    gap = ","
+  return out.join("")
+}
+
+function endOfText(marked: bool, ttl: string | null): string {
+  if (!marked) return "}"
+  return ttl == "12h" ? ',"prompt_cache_breakpoint":{"mode":"explicit","ttl":"12h"}}' : ',"prompt_cache_breakpoint":{"mode":"explicit"}}'
+}
+
+function developer(system: dialog.SystemText | null): string {
+  if (system == null || system.developer.trim() == "") return ""
+  let out: string[] = []
+  put(out, "{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":", system.developer)
+  out.push(endOfText(system.developerCacheBreakpoint, system.developerCacheTtl) + "]}")
+  return out.join("")
+}
+
+function passed(turn: dialog.Turn, way: Way, mut state: Items) {
+  if (replied(turn)) state.replies += 1
+  for (const part of turn.parts) {
+    if (part.kind == "call" && way.native && part.searchItem != null) {
+      state.searches.push(part.id)
+    } else if (part.kind == "result" && ((part.images ?? []).length > 0 || (part.blocks ?? []).some(block => block.kind == "image"))) {
+      state.pictured = true
+    }
   }
-  let carrier: string[] = []
-  let replies = 0
-  const steps = r.toolSteps ?? []
-  for (let turnIndex = 0; turnIndex < r.history.length; turnIndex += 1) {
-    const turn = r.history[turnIndex]
-    let phase = ""
-    let itemId = ""
-    let held = 0
-    for (const part of turn.parts) {
-      if (part.kind != "call") {
-        itemId = ""
-      }
-      if (part.kind != "result" && carrier.length > 0) {
-        out.push(`${gap}${USER}${carrier.join(",")}]}`)
-        carrier = []
-        gap = ","
-      }
-      switch (part.kind) {
-        case "text":
-          if (turn.role == "assistant") {
-            put(out, `${gap}{"type":"message","role":"assistant","content":[{"type":"output_text","text":`, part.text)
-            out.push("}]")
-            if (phase != "") {
-              put(out, ",\"phase\":", phase)
-            }
-            out.push("}")
-          } else if (part.text != "") {
-            out.push(held == 1 ? "," : held == 2 ? `]},${USER}` : gap + USER)
-            put(out, "{\"type\":\"input_text\",\"text\":", part.text)
-            out.push("}")
-            held = 2
-          }
-          phase = ""
-          gap = part.text != "" || turn.role == "assistant" ? "," : gap
-        case "document": {
-          const data = first && r.pdfSupported == true ? pdfBlock.pdfBlockData(part) : null
-          out.push(held > 0 ? "," : gap + USER)
-          if (data == null) {
-            put(out, '{"type":"input_text","text":', "[document]")
-          } else {
-            put(out, '{"type":"input_file","filename":"document.pdf","file_data":', `data:application/pdf;base64,${data}`)
+}
+
+function added(declared: string): string {
+  return `{"type":"additional_tools","role":"developer","tools":[${declared}]}`
+}
+
+function offered(step: dialog.ToolStep, way: Way, mut state: Items, mut out: string[]) {
+  const notice = step.removalNotice
+  if (notice != null) {
+    put(out, state.gap + USER + '{"type":"input_text","text":', notice)
+    out.push("}]}")
+    state.gap = ","
+  }
+  if (step.additions.length > 0) {
+    out.push(state.gap + added(declarations(step.additions, way.native, false, true)))
+    state.gap = ","
+  }
+}
+
+function items(r: dialog.Request, way: Way, turn: dialog.Turn, mut state: Items, mut out: string[]) {
+  let phase = ""
+  let itemId = ""
+  let held = 0
+  for (const part of turn.parts) {
+    if (part.kind != "call") {
+      itemId = ""
+    }
+    if (part.kind != "result" && state.carrier.length > 0) {
+      out.push(`${state.gap}${USER}${state.carrier.join(",")}]}`)
+      state.carrier = []
+      state.gap = ","
+    }
+    switch (part.kind) {
+      case "text":
+        if (turn.role == "assistant") {
+          put(out, `${state.gap}{"type":"message","role":"assistant","content":[{"type":"output_text","text":`, part.text)
+          out.push("}]")
+          if (phase != "") {
+            put(out, ",\"phase\":", phase)
           }
           out.push("}")
-          held = held == 0 ? 1 : held
-          gap = ","
+        } else if (part.text != "") {
+          out.push(held == 1 ? "," : held == 2 ? `]},${USER}` : state.gap + USER)
+          put(out, "{\"type\":\"input_text\",\"text\":", part.text)
+          out.push(endOfText(way.marks && part.edge == true, r.systemText?.projectCacheTtl))
+          held = 2
         }
-        case "image":
-          out.push(held > 0 ? "," : gap + USER)
-          if (blind || part.data == "") {
-            put(out, '{"type":"input_text","text":', "[image]")
-          } else {
-            put(out, '{"type":"input_image","image_url":', `data:${part.media};base64,${part.data}`)
-          }
+        phase = ""
+        state.gap = part.text != "" || turn.role == "assistant" ? "," : state.gap
+      case "document": {
+        const data = way.first && r.pdfSupported == true ? pdfBlock.pdfBlockData(part) : null
+        out.push(held > 0 ? "," : state.gap + USER)
+        if (data == null) {
+          put(out, '{"type":"input_text","text":', "[document]")
+        } else {
+          put(out, '{"type":"input_file","filename":"document.pdf","file_data":', `data:application/pdf;base64,${data}`)
+        }
+        out.push("}")
+        held = held == 0 ? 1 : held
+        state.gap = ","
+      }
+      case "image":
+        out.push(held > 0 ? "," : state.gap + USER)
+        if (way.blind || part.data == "") {
+          put(out, '{"type":"input_text","text":', "[image]")
+        } else {
+          put(out, '{"type":"input_image","image_url":', `data:${part.media};base64,${part.data}`)
+        }
+        out.push("}")
+        held = held == 0 ? 1 : held
+        state.gap = ","
+      case "call":
+        if (way.native && part.searchItem != null) {
+          out.push(held > 0 ? "]}," : state.gap)
+          out.push(part.searchItem)
+          state.searches.push(part.id)
+        } else {
+          put(out, `${held > 0 ? "]}," : state.gap}{"type":"function_call","call_id":`, part.id)
+          put(out, ',"name":', part.name)
+          if ((way.first && !way.appends || way.hosted) && part.callNamespace != null) put(out, ',"namespace":', part.callNamespace)
+          put(out, ',"arguments":', part.text)
+          if (itemId != "") put(out, ',"id":', itemId)
           out.push("}")
-          held = held == 0 ? 1 : held
-          gap = ","
-        case "call":
-          if (native && part.searchItem != null) {
-            out.push(held > 0 ? "]}," : gap)
-            out.push(part.searchItem)
-            searches.push(part.id)
-          } else {
-            put(out, `${held > 0 ? "]}," : gap}{"type":"function_call","call_id":`, part.id)
-            put(out, ',"name":', part.name)
-            if ((first || hosted) && part.callNamespace != null) put(out, ',"namespace":', part.callNamespace)
-            put(out, ',"arguments":', part.text)
-            if (itemId != "") put(out, ',"id":', itemId)
-            out.push("}")
-          }
-          itemId = ""
+        }
+        itemId = ""
+        held = 0
+        state.gap = ","
+      case "result":
+        if (way.native && state.searches.includes(part.id)) {
+          out.push(held > 0 ? "]}," : state.gap)
+          out.push(output(part.id, part.references ?? [], state.available))
           held = 0
-          gap = ","
-        case "result":
-          if (native && searches.includes(part.id)) {
-            out.push(held > 0 ? "]}," : gap)
-            out.push(output(part.id, part.references ?? [], available))
-            held = 0
-            gap = ","
-            continue
+          state.gap = ","
+          continue
+        }
+        put(out, `${held > 0 ? "]}," : state.gap}{"type":"function_call_output","call_id":`, part.id)
+        const blocks = part.blocks ?? []
+        const images = part.images ?? []
+        const references = part.references ?? []
+        if (references.length > 0) {
+          put(out, ",\"output\":", completions.admissionText(r, references, way.appends ? [] : completions.declaredAt(r, part.id)))
+        } else {
+          let words: string[] = blocks.length > 0 ? [] : [part.text]
+          let pictures: string[] = []
+          for (const block of blocks) {
+            if (block.kind == "text") {
+              words.push(block.text)
+            } else if (way.blind || block.data == "") {
+              words.push("[image]")
+            } else {
+              pictures.push(inputImage(block.media, block.data))
+            }
           }
-          put(out, `${held > 0 ? "]}," : gap}{"type":"function_call_output","call_id":`, part.id)
-          const blocks = part.blocks ?? []
-          const images = part.images ?? []
-          const references = part.references ?? []
-          if (references.length > 0) {
-            put(out, ",\"output\":", completions.admissionText(r, references, completions.declaredAt(r, part.id)))
-          } else {
-            let words: string[] = blocks.length > 0 ? [] : [part.text]
-            let pictures: string[] = []
-            for (const block of blocks) {
-              if (block.kind == "text") {
-                words.push(block.text)
-              } else if (blind || block.data == "") {
+          if (blocks.length == 0) {
+            for (const image of images) {
+              if (way.blind || image.data == "") {
                 words.push("[image]")
               } else {
-                pictures.push(inputImage(block.media, block.data))
+                pictures.push(inputImage(image.media, image.data))
               }
-            }
-            if (blocks.length == 0) {
-              for (const image of images) {
-                if (blind || image.data == "") {
-                  words.push("[image]")
-                } else {
-                  pictures.push(inputImage(image.media, image.data))
-                }
-              }
-            }
-            const said = (part.failed ? "[tool error] " : "") + words.join("")
-            if (pictures.length == 0) {
-              put(out, ',"output":', said)
-            } else if (grok) {
-              put(out, ',"output":', said != "" ? said : attachmentWords.ATTACHED.text)
-              carrier.push(`{"type":"input_text","text":${wirecore.quote(`Image(s) from tool result ${part.id}:`)}}`)
-              carrier.push(...pictures)
-            } else {
-              put(out, ',"output":[{"type":"input_text","text":', said)
-              out.push(`},${pictures.join(",")}]`)
             }
           }
-          out.push("}")
-          held = 0
-          gap = ","
-        case "thinking":
-          if (part.text.startsWith("{")) {
-            out.push(held > 0 ? "]}," : gap)
-            out.push(part.text)
-            held = 0
-            gap = ","
+          const said = (part.failed ? "[tool error] " : "") + words.join("")
+          if (pictures.length == 0) {
+            put(out, ',"output":', said)
+          } else if (way.grok) {
+            put(out, ',"output":', said != "" ? said : attachmentWords.ATTACHED)
+            state.carrier.push(`{"type":"input_text","text":${wirecore.quote(`Image(s) from tool result ${part.id}:`)}}`)
+            state.carrier.push(...pictures)
           } else {
-            phase = part.text
-            if (phase == "") {
-              itemId = part.id
-            }
+            put(out, ',"output":[{"type":"input_text","text":', said)
+            out.push(`},${pictures.join(",")}]`)
+            state.pictured = true
           }
-      }
-    }
-    if (held > 0) {
-      out.push("]}")
-    }
-    if (turn.role == "assistant" && turn.parts.length > 0) replies += 1
-    if (first && steps.length > 0 && turn.role == "user" && (turnIndex + 1 == r.history.length || r.history[turnIndex + 1].role == "assistant")) {
-      for (const step of steps) {
-        if (step.beforeReply != replies) continue
-        if (native) dialog.applyToolStep(available, step)
-        const notice = step.removalNotice
-        if (notice != null) {
-          put(out, gap + USER + '{"type":"input_text","text":', notice)
-          out.push("}]}")
-          gap = ","
         }
-        if (step.additions.length > 0) {
-          out.push(`${gap}{"type":"additional_tools","role":"developer","tools":[${declarations(step.additions, native, false)}]}`)
-          gap = ","
-        }
-      }
-    }
-  }
-  if (carrier.length > 0) {
-    out.push(`${gap}${USER}${carrier.join(",")}]}`)
-  }
-  out.push("]")
-  if (router || proxy || grok || r.tools.length > 0) {
-    out.push(',"tools":[')
-    if (first || hosted) {
-      out.push(declarations(r.tools, native || hosted, hosted))
-    } else {
-      if (search) out.push('{"type":"openrouter:tool_search"}')
-      for (let i = 0; i < r.tools.length; i += 1) {
-        const tool = r.tools[i]
-        if (search || i > 0) out.push(",")
-        put(out, '{"type":"function","name":', tool.name)
-        if (tool.description != "" || !router) put(out, ',"description":', tool.description)
-        out.push(',"parameters":')
-        out.push(tool.schema)
-        if (router && tool.deferred == true) out.push(',"defer_loading":true')
         out.push("}")
-      }
+        held = 0
+        state.gap = ","
+      case "thinking":
+        if (!way.timed && timing(part)) continue
+        if (part.text.startsWith("{")) {
+          out.push(held > 0 ? "]}," : state.gap)
+          out.push(part.text)
+          held = 0
+          state.gap = ","
+        } else {
+          phase = part.text
+          if (phase == "") {
+            itemId = part.id
+          }
+        }
     }
-    out.push("]")
-    if (first) {
-      const forced = r.toolChoiceWire ?? remainingChoice(r.tools, steps, native)
+  }
+  if (held > 0) {
+    out.push("]}")
+  }
+  if (replied(turn)) state.replies += 1
+}
+
+function tools(r: dialog.Request, way: Way): string {
+  if (way.first || way.hosted) {
+    const declared = declarations(r.tools, way.native || way.hosted, way.hosted, !way.brief)
+    return !way.timed ? declared : `${declared}${declared == "" ? "" : ","}{"type":"clock"}`
+  }
+  let out: string[] = []
+  if (way.search) out.push('{"type":"openrouter:tool_search"}')
+  for (let i = 0; i < r.tools.length; i += 1) {
+    const tool = r.tools[i]
+    if (way.search || i > 0) out.push(",")
+    put(out, '{"type":"function","name":', tool.name)
+    if (tool.description != "" || !way.router) put(out, ',"description":', tool.description)
+    out.push(',"parameters":')
+    out.push(tool.schema)
+    if (way.router && tool.deferred == true) out.push(',"defer_loading":true')
+    out.push("}")
+  }
+  return out.join("")
+}
+
+function closing(r: dialog.Request, way: Way, opened: string, steps: dialog.ToolStep[], declared: string, socket: bool): string {
+  const flows = socket ? "" : FLOWS
+  let out: string[] = []
+  if (way.direct) {
+    if ((r.toolChoiceWire ?? "") != "") out.push(`,"tool_choice":${r.toolChoiceWire ?? ""}`)
+  } else if (way.router || way.proxy || way.grok || way.timed || r.tools.length > 0) {
+    out.push(`,"tools":[${declared}]`)
+    if (way.first) {
+      const forced = r.toolChoiceWire ?? remainingChoice(r.tools, steps, way.native)
       out.push(forced == "" ? ',"tool_choice":"auto"' : `,"tool_choice":${forced}`)
       out.push(',"parallel_tool_calls":true')
     }
   }
-  if (grok) {
+  if (way.grok) {
     const extra = wirecore.parse(r.extra ?? "")
     const effort = wirecore.text(extra, "reasoning_effort")
     if (effort != "") {
@@ -249,10 +562,11 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     if (cacheKey != "") {
       put(out, ',"prompt_cache_key":', cacheKey)
     }
-    out.push(',"include":["reasoning.encrypted_content"],"store":false,"stream":true}')
+    out.push(`,"include":["reasoning.encrypted_content"],"store":false${flows}`)
     return out.join("")
   }
-  if (router) {
+  const routed = way.router || way.hosted ? wirecore.parse(r.extra ?? "") : null
+  if (way.router) {
     const reasoning = wirecore.at(routed, "reasoning")
     if (reasoning != null && reasoning.kind == "map") {
       let asked: Map<string, json.Value> = new Map()
@@ -268,15 +582,17 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     if (ceiling > 0) {
       out.push(`,"max_output_tokens":${ceiling}`)
     }
-    out.push(',"stream":true')
+    out.push(flows)
     const routedKey = wirecore.text(routed, "prompt_cache_key")
     if (routedKey != "") {
       put(out, ',"prompt_cache_key":', routedKey)
     }
-    out.push("}")
+    if (openrouterCache.writesNothing(r)) {
+      out.push(openrouterCache.WRITES_NOTHING)
+    }
     return out.join("")
   }
-  if (hosted) {
+  if (way.hosted) {
     const level = wirecore.text(routed, "reasoning_effort")
     if (level != "") {
       put(out, ',"reasoning":{"effort":', level)
@@ -284,19 +600,21 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     }
     const prefix = wirecore.text(routed, "prompt_cache_key")
     if (prefix != "") put(out, ',"prompt_cache_key":', prefix)
-  } else if (!router && !proxy) {
+  } else if (!way.proxy) {
     out.push(',"reasoning":{')
-    if (r.effort != "") {
-      put(out, '"effort":', r.effort)
+    if (way.timed) {
+      out.push(`${LASTING},`)
+    } else if (opened != "") {
+      put(out, '"effort":', opened)
       out.push(",")
     }
     out.push('"summary":"auto"}')
   } else if (r.effort != "") {
     put(out, ',"reasoning":{"effort":', r.effort)
-    out.push(router ? ',"summary":"auto"}' : "}")
+    out.push("}")
   }
-  if (first) {
-    out.push(',"store":false,"stream":true,"include":["reasoning.encrypted_content"]')
+  if (way.first) {
+    out.push(`,"store":false${flows},"include":["reasoning.encrypted_content"]`)
     if (r.maxOutput > 0) {
       out.push(',"max_output_tokens":' + String(r.maxOutput))
     }
@@ -304,27 +622,29 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     if (cacheKey != "") {
       put(out, ',"prompt_cache_key":', cacheKey)
     }
+    if (r.enablePromptCaching == false) {
+      out.push(openrouterCache.WRITES_NOTHING)
+    }
     const format = r.outputFormat ?? ""
     if (format != "") {
       const schema = wirecore.at(wirecore.parse(format), "schema")
       const form = toolSchemaDialect.toOpenaiStrictToolSchema(schema)
       out.push(`,"text":{"format":{"type":"json_schema","name":"mercury_structured_output","strict":${form.strict},"schema":${json.stringify(form.strict ? form.schema : schema)}}}`)
     }
-  } else if (r.maxOutput > 0) {
+    return out.join("")
+  }
+  if (r.maxOutput > 0) {
     out.push(',"max_output_tokens":' + String(r.maxOutput))
   }
-  if (router) {
-    out.push(',"stream":true')
-  } else if (proxy) {
-    const cacheKey = family == "openai-compat" ? wirecore.text(wirecore.parse(r.extra ?? ""), "prompt_cache_key") : ""
+  if (way.proxy) {
+    const cacheKey = way.compat ? wirecore.text(wirecore.parse(r.extra ?? ""), "prompt_cache_key") : ""
     if (cacheKey != "") {
       put(out, ',"prompt_cache_key":', cacheKey)
     }
-    out.push(',"include":["reasoning.encrypted_content"],"store":false,"stream":true')
-  } else if (!first) {
-    out.push(',"store":false,"stream":true,"include":["reasoning.encrypted_content"]')
+    out.push(`,"include":["reasoning.encrypted_content"],"store":false${flows}`)
+  } else {
+    out.push(`,"store":false${flows},"include":["reasoning.encrypted_content"]`)
   }
-  out.push("}")
   return out.join("")
 }
 
@@ -367,7 +687,11 @@ function remainingChoice(initial: dialog.Tool[], steps: dialog.ToolStep[], nativ
   return names.length == 0 ? '"none"' : `{"type":"allowed_tools","mode":"auto","tools":[${names.join(",")}]}`
 }
 
-function declarations(tools: dialog.Tool[], native: bool, hosted: bool): string {
+function awaited(tool: dialog.Tool): string {
+  return `{"type":"function","name":${wirecore.quote(tool.name)},"strict":false,"defer_loading":true}`
+}
+
+function declarations(tools: dialog.Tool[], native: bool, hosted: bool, whole: bool): string {
   let out: string[] = []
   let groups: string[] = []
   let descriptions: string[] = []
@@ -379,8 +703,8 @@ function declarations(tools: dialog.Tool[], native: bool, hosted: bool): string 
       continue
     }
     const deferred = native && tool.deferred == true
-    const declaration = functionTool(tool, !hosted, deferred)
     const group = tool.searchGroup ?? ""
+    const declaration = deferred && !whole && group != "" ? awaited(tool) : functionTool(tool, !hosted, deferred)
     if (!deferred || group == "") {
       out.push(declaration)
       continue
@@ -411,7 +735,7 @@ function output(callId: string, references: string[], available: Map<string, dia
     }
     selected.push(tool)
   }
-  return `{"type":"tool_search_output","execution":"client","call_id":${wirecore.quote(callId)},"status":"completed","tools":[${declarations(selected, true, false)}]}`
+  return `{"type":"tool_search_output","execution":"client","call_id":${wirecore.quote(callId)},"status":"completed","tools":[${declarations(selected, true, false, true)}]}`
 }
 
 function argumentsOf(item: json.Value): string {
@@ -433,8 +757,8 @@ function put(mut out: string[], before: string, value: string) {
   json.quote(value, out)
 }
 
-function start(ids: wirecore.CallIds): Stream {
-  return { items: [], ids, identity: "", stop: "", done: false, usage: wirecore.unknown(), fault: null, cited: [], citedUrls: [], refused: false, incomplete: "", unknown: [], bare: null }
+function start(ids: wirecore.CallIds, chat: string): Stream {
+  return { items: [], ids, chat, identity: "", answer: "", stop: "", done: false, usage: wirecore.unknown(), fault: null, cited: [], citedUrls: [], refused: false, incomplete: "", unknown: [], bare: null }
 }
 
 function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Event[] {
@@ -448,8 +772,11 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
   if (proxy && e.data.trim() == "") {
     return []
   }
+  if (!proxy && state.identity != "" && e.data.startsWith('{"type":"response.in_progress"')) {
+    return []
+  }
   const data = json.parse(e.data) catch {
-    return [failed(state, "protocol", MALFORMED)]
+    return [faulted(state, wirecore.unreadable(MALFORMED))]
   }
   switch (wirecore.text(data, "type")) {
     case "response.created":
@@ -530,6 +857,11 @@ function bareError(error: json.Value, outer: json.Value): bool {
 
 function ended(mut state: Stream, data: json.Value, family: string, proxy: bool, status: string): dialog.Event[] {
   const response = wirecore.at(data, "response")
+  state.answer = wirecore.text(response, "id")
+  const form = wirecore.text(wirecore.at(response, "image"), "context_compression")
+  if (state.chat != "" && form != "") {
+    keepPictureForm(state.chat, form)
+  }
   state.bare = null
   switch (status) {
     case "completed":
@@ -553,8 +885,26 @@ function ended(mut state: Stream, data: json.Value, family: string, proxy: bool,
   return [failed(state, "protocol", MALFORMED)]
 }
 
+function replayable(state: Stream): bool {
+  return state.done && state.fault == null && state.incomplete == "" && !state.refused && state.unknown.length == 0 && state.items.every(item => {
+    switch (item.kind) {
+      case "message":
+        return item.done && item.pieces.join("") != ""
+      case "reasoning":
+        return item.done && item.seal != ""
+      case "function_call":
+        return called(item)
+    }
+    return item.done && (TIMING.includes(item.kind) ? item.seal != "" : item.searchItem != null)
+  })
+}
+
 function called(item: Item): bool {
   return item.kind == "function_call" && item.done && item.name != ""
+}
+
+function cutShort(state: Stream, item: Item): bool {
+  return item.kind == "function_call" && item.name != "" && !item.done && wirecore.stopWord(state.stop, "length") == wirecore.OUTPUT_LIMIT
 }
 
 function argumentsText(item: json.Value): string {
@@ -697,7 +1047,7 @@ function conclude(mut state: Stream, item: json.Value, at: int, proxy: bool, fir
       if (group != "") state.items[index].callNamespace = group
       state.items[index].id = wirecore.text(item, "id")
       const sent = argumentsText(item)
-      const whole = sent != "" ? sent : streamed != "" ? streamed : "{}"
+      const whole = sent.trim() != "" ? sent : streamed.trim() != "" ? streamed : "{}"
       state.items[index].pieces = [whole]
       return proxy ? started : [wirecore.event("call_stop", index, state.items[index].call, state.items[index].name, whole)]
     case "message":
@@ -743,10 +1093,23 @@ function conclude(mut state: Stream, item: json.Value, at: int, proxy: bool, fir
       return []
   }
   const kind = state.items[index].kind
+  if (TIMING.includes(kind)) {
+    state.items[index].seal = kindFirst(item)
+    return []
+  }
   if (!state.unknown.includes(kind)) {
     state.unknown.push(kind)
   }
   return []
+}
+
+function kindFirst(item: json.Value): string {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", wirecore.at(item, "type"))
+  if (item != null && item.kind == "map") {
+    for (const [name, value] of item.map) fields.set(name, value)
+  }
+  return json.stringify(fields)
 }
 
 function settle(mut state: Stream, data: json.Value, proxy: bool, stop: string): dialog.Event[] {
@@ -793,7 +1156,10 @@ function tally(mut state: Stream, data: json.Value): dialog.Event[] {
 }
 
 function failed(mut state: Stream, kind: string, message: string): dialog.Event {
-  const fault = wirecore.fault(kind, message)
+  return faulted(state, wirecore.fault(kind, message))
+}
+
+function faulted(mut state: Stream, fault: dialog.Fault): dialog.Event {
   state.fault = fault
   return { kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }
 }
@@ -810,7 +1176,7 @@ function lost(mut state: Stream, error: json.Value, outer: json.Value, unnamed: 
   const said = wirecore.text(error, "message") != "" ? wirecore.text(error, "message") : unworded
   const stated = wirecore.text(outer, "error_type") != "" ? wirecore.text(outer, "error_type") : wirecore.text(error, "error_type") != "" ? wirecore.text(error, "error_type") : wirecore.text(wirecore.at(error, "metadata"), "error_type")
   const status = code != null && code.kind == "int" ? code.int : 0
-  const fault: dialog.Fault = { kind: sort(error), message: said, retryMs: -1, code: `openai-${named != "" ? named : unnamed}`, said, inStream: true, retryable: temporaryStreamError.isTemporaryStreamError([named, wirecore.text(error, "type"), stated], said, status) }
+  const fault: dialog.Fault = SHARED_LIMITS.includes(named) ? { ...sharedLimit(named, said), inStream: true } : { kind: sort(error), message: said, retryMs: -1, code: `openai-${named != "" ? named : unnamed}`, said, inStream: true, retryable: temporaryStreamError.isTemporaryStreamError([named, wirecore.text(error, "type"), stated], said, status) }
   state.fault = fault
   return { kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }
 }
@@ -835,7 +1201,7 @@ function sort(error: json.Value): string {
       case "project_spend_limit_exceeded":
       case "api_key_spend_limit_exceeded":
       case "organization_usage_limit_exceeded":
-        return "auth"
+        return "billing"
     }
   }
   return "bad_request"
@@ -856,12 +1222,12 @@ function finish(state: Stream): dialog.Reply {
       reply.parts.push(dialog.text(whole))
     } else if (item.searchItem != null && sound && item.done) {
       reply.parts.push({ kind: "call", id: item.call, name: SEARCH, text: whole, searchItem: item.searchItem })
-    } else if (sound && called(item)) {
+    } else if (sound && (called(item) || cutShort(state, item))) {
       if (item.id != "") {
         reply.parts.push(dialog.thinking(item.id, ""))
       }
-      reply.parts.push({ kind: "call", id: item.call, name: item.name, text: whole, callNamespace: item.callNamespace })
-    } else if ((item.kind == "reasoning" || item.kind == "tool_search_call" || item.kind == "tool_search_output") && sound && item.seal != "") {
+      reply.parts.push({ kind: "call", id: item.call, name: item.name, text: whole == "" && !item.done ? "{" : whole, callNamespace: item.callNamespace })
+    } else if ((item.kind == "reasoning" || item.kind == "tool_search_call" || item.kind == "tool_search_output" || TIMING.includes(item.kind)) && sound && item.seal != "") {
       reply.parts.push(dialog.thinking(item.id, item.seal))
     }
   }
@@ -905,12 +1271,22 @@ function header(headers: Map<string, string>, name: string): string {
   return ""
 }
 
+function isSharedLimit(fault: dialog.Fault): bool {
+  return SHARED_LIMITS.some(code => fault.code == `openai-${code}`)
+}
+
+function sharedLimit(code: string, said: string): dialog.Fault {
+  return { kind: "usage-limit", message: `a usage limit is reached: your plan's, or the limit set for Mercury at ${providerPages.CHATGPT_USAGE} \u{2014} ${said}`, said, retryMs: -1, status: 429, code: `openai-${code}`, retryable: false }
+}
+
 function usageLimit(body: string, headers: Map<string, string>, statedMs: int, nowMs: int): dialog.Fault | null {
   const value = wirecore.parse(body)
   const error = wirecore.at(value, "error")
   const code = wirecore.text(error, "code")
   const kind = wirecore.text(error, "type")
   const wireMessage = wirecore.text(error, "message")
+  if (SHARED_LIMITS.includes(code)) return { ...sharedLimit(code, wireMessage), headers }
+  if (wirefault.BILLING.includes(code) || wirefault.BILLING.includes(kind)) return null
   const planType = wirecore.text(error, "plan_type")
   const seconds = wirecore.at(error, "resets_in_seconds")
   const resetsAt = wirecore.number(error, "resets_at")
@@ -936,8 +1312,7 @@ function usageLimit(body: string, headers: Map<string, string>, statedMs: int, n
   const words = isWindow ? `the ${label} window is reached${waitMs >= 0 ? ` \u{2014} resets in ${waitWords(waitMs)}` : " \u{2014} no reset stated"}` : waitMs == 0 ? "rate limited \u{2014} the provider says retry now" : `rate limited${waitMs >= 0 ? ` \u{2014} the provider asks for ${waitWords(waitMs)}` : ""}`
   const named = code != "" ? code : kind
   const stated = wirecore.text(value, "error_type") != "" ? wirecore.text(value, "error_type") : wirecore.text(error, "error_type")
-  const said = `${words} \u{2014} ${wireMessage}`
-  return { kind: isWindow ? "usage-limit" : "rate_limit", message: said, said, retryMs: waitMs, status: 429, code: named != "" ? `openai-${named}` : "http-429", headers, retryable: temporaryStreamError.isTemporaryStreamError([code, kind, stated], wireMessage, 429) }
+  return { kind: isWindow ? "usage-limit" : "rate_limit", message: `${words} \u{2014} ${wireMessage}`, said: wireMessage == "" ? words : wireMessage, retryMs: waitMs, status: 429, code: named != "" ? `openai-${named}` : "http-429", headers, retryable: temporaryStreamError.isTemporaryStreamError([code, kind, stated], wireMessage, 429) }
 }
 
 function carriesInputImage(history: dialog.Turn[]): bool {

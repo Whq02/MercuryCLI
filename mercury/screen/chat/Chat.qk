@@ -1,8 +1,12 @@
 const PR_STATUS_POLL_MS = 60000
 const HEAD_STALE_MS = 5000
 const NAP = 20
-const LISTEN = 500
+const LOOK = 160
+const STILL_LOOK = 2000
 const WORK_REST = 5000
+const QUIET_REST = 60000
+const SLEPT_LOOK = 2000
+const BOOT_NOTES_TIMEOUT_MS = 60000
 
 function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   showOpening(record)
@@ -33,12 +37,13 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   }
   if (!hosted) {
     const history = transcriptReader.past(record).history
-    resumeHydration.hydrateResumedRun(record, history)
+    boardSeam.kept(history)
+    sessionCost.restoreCostStateForSession(processState.getSessionId(), record)
+    chatReturns.commandsComeBack(record, history, null)
     sessionStart.runSessionStartHooks(history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
   }
   const start = sessionStart.takeFirstPrompt()
-  if (start != null) commandQueue.enqueuePendingNotification({ value: start, skipSlashCommands: true, ridesNextWords: first != "", origin: "hook" }, clock.now())
-  terminalExperience.arm(terminalExperience.resolveTerminalExperience())
+  if (start != null) commandQueue.takes({ value: start, ride: first != "" ? "rides" : "wakes", priority: "later", origin: "hook" }, clock.now())
   terminalProfile.fitTerminal()
   terminalWrite.armTabRing(globalConfig.getGlobalConfig().terminalProgressBarEnabled && capabilities.isProgressReportingAvailable(), terminalWrite.multiplexer())
   terminalQuerier.armTerminalProbe(terminalQuerier.planTerminalProbe())
@@ -55,7 +60,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     }
     const receipts = useSeatReceipts.useSeatReceipts()
     const status = shown(chatting, first)
-    seatReceipts.unsubscribeSeatReceipts(receipts)
+    seatReceipts.removeListener(receipts)
     useComputerPilot.left()
     useChatAsks.seatAsksLeft()
     if (!landing) {
@@ -70,6 +75,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   const unresumed = hopIntoSession.resumeDueLanded()
   if (unresumed != "") {
     screen.error(unresumed)
+    return 1
   }
   const status = lined(allowCommands, chatting)
   crew.close()
@@ -81,10 +87,10 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
 
 function joinedRecord(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, clock, random {
   if (bornSession.firstBirthPending()) {
-    return { record, setting, status: 0, last: "", effort: "" }
+    return { record, setting, status: 0, effort: "" }
   }
-  const found = transcriptReader.read(record)
-  return found == null ? null : { record, setting, status: found.status, last: found.last, effort: "" }
+  const status = recordMap.current(record)?.damaged == true ? transcriptReader.read(record)?.status : transcriptReader.joinedStatus(record)
+  return status == null ? null : { record, setting, status, effort: "" }
 }
 
 function lined(allowCommands: bool, mut chatting: chat.Chatting): int uses files, shell, screen, network, clock, random, secrets, memory {
@@ -124,12 +130,13 @@ function dressedFresh(chatting: chat.Chatting, landing: bool): bool uses files, 
 
 function shown(mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   useMercuryTokens.loadTheme()
+  RowErrorBoundary.reportedIn(crashReport.crashReportDirDisplay())
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   sessionAccentState.loadSessionCritter()
   healthCertSnapshot.refreshHealthCertSnapshot()
   derived.loadCopyOnSelect()
-  promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
-  promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
+  promptHistory.opened(settings.home() ?? "", filesCwd.getOriginalCwd(), processState.getSessionId())
+  promptDraft.opened(settings.home() ?? "", filesCwd.getOriginalCwd(), processState.getSessionId())
   const switchedOff = processState.getIsRemoteMode() ? null : sovereignKillswitch.checkAndDisableSovereignIfNeeded()
   const landing = bornSession.firstBirthPending()
   if (dressedFresh(chatting, landing)) {
@@ -150,7 +157,7 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
   if (unresumed != "") {
     chat.warned(unresumed, clock.now())
   }
-  ConcourseScreen.warm(true)
+  if (!landing) ConcourseScreen.warm(true)
   tipScheduler.tipPacing(clock.now())
   if (switchedOff != null) {
     chat.toast(switchedOff, clock.now())
@@ -168,7 +175,7 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
     }
     chat.untoast("landing-hold", clock.now())
   }
-  chat.entitled(landing ? "" : transcriptReader.past(chatting.kept.record).title)
+  chat.entitled(landing ? "" : useChatSession.seen(chatting.kept.record).past.title)
   follow()
   index()
   pullRequests()
@@ -179,20 +186,32 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
   notifications.watchNotices()
   vitalsBus.watchVitals()
   quietUpdateNotice.scheduleQuietUpdateNotice()
+  windowStep.follow()
   recents(focusedConnector.conversationIdHere())
   KeybindingProviderSetup.KeybindingSetup()
-  chat.boarded(crew.boardLines())
-  if (focusedConnector.hasFocusedSession()) useChatFocusedSeat.bind()
+  const warnings = bootNotes.warnings()
+  if (warnings.length > 0) {
+    chat.toast({ key: "boot-notes", text: warnings.join(itemGap.GAP), priority: "high", color: "warning", timeoutMs: BOOT_NOTES_TIMEOUT_MS }, clock.now())
+  }
+  KeybindingProviderSetup.watch(signInLedger.ledgerPath(), signInsMoved)
+  chat.boarded(boardStore.lines())
+  if (focusedConnector.hasFocusedSession()) {
+    const id = focusedConnector.focusedSessionId()
+    daemonConnector.follow(id, clock.now())
+    hopIntoSession.resumeRecapTick(id)
+    useChatFocusedSeat.bind()
+  }
   while (true) {
     chat.targeted(chatting.target)
+    useChatFocusedSeat.letGo()
+    chat.asks(true)
     const act = await spawn asked(chatting.target)
-    commandQueue.takeQueueOperations()
     const chosenEffort = useSettingsChange.takeEffortChosen()
     if (chosenEffort != null) {
       chatting.effort = chosenEffort
     }
     if (act.kind == "board") {
-      chat.boarded(crew.boardLines())
+      chat.boarded(boardStore.lines())
     }
     let input = act.kind == "submit" ? act.input : null
     let words = act.kind == "order" ? act.text : input?.text ?? ""
@@ -219,19 +238,26 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? commandOrders.obey(words, chatting) : focusedConnector.hasFocusedSession() && submitLine.runsInSession(words) ? "raw" : submitLine.commanded(chatting, words)
     chat.commandRan()
     if (ran == "close") {
+      if (act.kind == "close" && chat.awaitsModel()) {
+        heldBack(null)
+      }
       const last = act.kind == "close" ? chat.draftDue(clock.now(), true) : null
       if (last != null) {
-        promptDraft.saveDraft(promptDraft.owner(), last)
+        promptDraft.writePage(promptDraft.owner(), last)
       } else if (act.kind != "close") {
         promptDraft.deleteDraft(promptDraft.owner())
       }
-      useChatFocusedSeat.left(clock.now())
+      useChatFocusedSeat.left()
+      if (windowStep.going()) {
+        readsNoKeys()
+        oasisBg.handsOver()
+      }
       chat.end()
       if (chat.hopping()) {
-        promptHistory.settle(clock.now())
+        promptHistory.settle()
       } else {
         oasisBg.exitOasisBg()
-        promptHistory.settleLast(clock.now())
+        promptHistory.settleLast()
       }
       return chatting.status
     }
@@ -246,10 +272,10 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
       continue
     }
     if (!focusedConnector.turnActive() && (input == null || commands.lineSendsModelRequest(operatorInput.line(input)))) {
-      useAgentNeedsYou.turnBegan()
+      if (act.kind == "submit") useChatFocusedSeat.took(act.input, act.pastedContents, act.landingId)
       const wasBusy = chat.readAppState(state => state.busy)
-      chat.began(input, clock.now())
-      if (!wasBusy) {
+      chat.began(input != null, clock.now())
+      if (input != null || !wasBusy) {
         spinnerVerbs.readCustomVerbs()
         const tip = tipScheduler.turnTip(clock.now())
         chat.setAppState(state => ({ ...state, live: { ...state.live, tip } }))
@@ -264,54 +290,82 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
   }
 }
 
-function wokenLines(route: string, now: int) uses files, shell {
+function wokenLines(route: string, now: int) uses files, shell, screen, clock, random {
   for (const wake of sessionScheduleBridge.takeDueLocalWakes(now)) {
     const step = localWake.localWakeStep(laneWall.sessionLaneWall(route, now), now, dates.iso(now), wake.heldSince, wake.facts)
     if (step.step == "wait") {
       sessionScheduleBridge.armLocalWake(max(1, (step.delayMs + 999) / 1000), wake.prompt, wake.facts, now, step.heldSince)
     } else {
-      commandQueue.enqueuePendingNotification({ value: systemNotice.wake(wake.prompt, step.origin), priority: "later", skipSlashCommands: true, origin: "saturn", workload: "cron" }, now)
+      commandQueue.takes({ value: systemNotice.wake(wake.prompt, step.origin), ride: "wakes", priority: "later", origin: "saturn" }, now)
     }
   }
 }
 
-function asked(target: route.Target): chat.Act uses files, shell, clock, random, screen, secrets {
-  let waited = LISTEN
-  let act = chat.taken()
-  while (act.kind == "none") {
-    wokenLines(target.family, clock.now())
-    const queued = commandQueue.dequeueOperatorLine(clock.now())
-    if (queued != null) {
-      chat.drained([], attachmentDrain.queuedInputs())
-      return { kind: "submit", input: queued.value, pastedContents: queued.pastedContents ?? new Map() }
-    }
-    const wake = commandQueue.takeWake(clock.now())
-    if (wake != null) return { kind: "board", notices: [wake] }
-    if (waited >= LISTEN) {
-      waited = 0
-      useSettingsChange.useSettingsChange(target)
-      const lines = crew.news()
-      if (lines.length > 0) {
-        return { kind: "board", notices: lines }
-      }
-      const ended = shellTaskState.drain("")
-      if (ended.length > 0) {
-        return { kind: "board", notices: ended }
-      }
-    }
-    const ticket = chat.listenForInput()
-    if (ticket != null) {
-      const since = clock.now()
-      clock.wait(ticket, chat.lineHeld() ? NAP : LISTEN)
-      waited += max(1, clock.now() - since)
-    }
-    act = chat.taken()
+function restIn(ticket: int): int uses clock {
+  const now = clock.now()
+  if (commandQueue.queuedOperatorLines(ticket).length > 0) {
+    engineRoad.coming(ticket)
+  }
+  changeDetector.currentGeneration(ticket)
+  commandQueue.wakes(ticket)
+  const wakeAt = sessionScheduleBridge.nextLocalWake(ticket)
+  return min(boardStore.leadWakeIn(now, ticket), wakeAt == null ? clock.NO_DEADLINE : max(0, min(wakeAt - now, SLEPT_LOOK)))
+}
+
+function handed(act: chat.Act): chat.Act uses files, shell, clock, random, screen, network, secrets {
+  chat.asks(false)
+  if (act.kind == "submit" && !operatorInput.line(act.input).startsWith("/")) {
+    useChatFocusedSeat.took(act.input, act.pastedContents, act.landingId)
   }
   return act
 }
 
+function heldBack(first: commandQueue.Line | null) uses clock {
+  let held: sessionSend.Held[] = []
+  for (let line = first ?? commandQueue.takeLine(clock.now()); line != null; line = commandQueue.takeLine(clock.now())) {
+    held.push({ input: line.input, pastes: line.thing.pastedContents ?? new Map() })
+  }
+  chat.landingRefused(held, clock.now())
+  chat.untoast(ChatKeys.MODEL_COMES, clock.now())
+}
+
+function asked(target: route.Target): chat.Act uses files, shell, clock, random, screen, network, secrets {
+  while (true) {
+    const ticket = chat.listenForInput()
+    const act = chat.taken()
+    if (act.kind != "none") {
+      return handed(act)
+    }
+    const rest = ticket == null ? 0 : restIn(ticket)
+    wokenLines(target.family, clock.now())
+    const queued = chat.awaitsModel() ? null : commandQueue.takeLine(clock.now())
+    if (queued != null) {
+      const missed = engineRoad.takeMissed()
+      if (missed != null && chat.modelless()) {
+        heldBack(queued)
+        chat.toast({ key: ChatKeys.MODEL_COMES, text: missed, color: "warning", priority: "high", timeoutMs: sessionSend.RECEIPT_TIMEOUT_MS }, clock.now())
+        chat.repaint(clock.now())
+        continue
+      }
+      chat.untoast(ChatKeys.MODEL_COMES, clock.now())
+      return handed({ kind: "submit", input: queued.input, pastedContents: queued.thing.pastedContents ?? new Map() })
+    }
+    useSettingsChange.useSettingsChange(target)
+    const lines = boardSeam.leadWakeFree().concat(commandQueue.wakes() || commandQueue.quietDue() ? commandQueue.noticesOf(commandQueue.takeWaking(clock.now())) : [])
+    if (lines.length > 0) {
+      return handed({ kind: "board", notices: lines })
+    }
+    if (ticket == null) {
+      continue
+    }
+    clock.wait(ticket, chat.lineHeld() ? NAP : rest)
+  }
+}
+
 function looking(mine: int): int uses files, shell, screen, network, clock, random, secrets {
   let wait = 0
+  let lookedAt = 0
+  let edited = false
   let frameAt = clock.now()
   let missionSeen = -1
   let viewSaved = chat.expandedView()
@@ -329,13 +383,28 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     const input = heard.bytes
     if (input != null && input != "") clock.budget(16)
     frameAt = clock.now()
-    wait = chat.pass(input, frameAt)
+    const passed = chat.pass(input, frameAt)
+    wait = passed.wait
     if (chat.generation() != mine) {
       break
+    }
+    if (chat.pasting()) {
+      continue
     }
     if (chat.readingRoot()) {
       continue
     }
+    if (input != "") edited = passed.ticked
+    if (passed.ticked && frameAt - lookedAt < LOOK) {
+      if (edited) wait = min(wait, LOOK - (frameAt - lookedAt))
+      continue
+    }
+    if (edited) {
+      chat.noticesDue()
+      chat.prDue()
+      edited = false
+    }
+    lookedAt = frameAt
     const order = chat.ordered()
     if (order != "") {
       crewOrder(order)
@@ -371,9 +440,6 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     accountsCommand.tick(clock.now())
     extensionsCommand.tick(clock.now())
     HelmLanesRail.lanesTick()
-    if (grammarInk.ready()) {
-      chat.repaint(clock.now())
-    }
     useComputerPilot.tick()
     useChatAsks.seatAsksTick()
     workbenchCommand.tick()
@@ -401,9 +467,8 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       chat.consoleFocus(front, inFront, clock.now())
       front = inFront
     }
-    if (chat.clipboardHintDue(clock.now()) && imagePaste.hasImageInClipboard()) {
-      chat.clipboardHinted(clock.now())
-      chat.repaint(clock.now())
+    if (chat.clipboardHintDue(clock.now())) {
+      askClipboard(mine)
     }
     const asked = chat.completing()
     if (asked != null) {
@@ -415,9 +480,9 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       startPaste(wanted, mine)
       chat.repaint(clock.now())
     }
-    const transcript = chat.transcriptExport()
+    const transcript = chat.transcriptExport(clock.now())
     if (transcript != null) {
-      chat.transcriptExported(useChatSearch.exportTranscriptToEditor(transcript, clock.now()), clock.now())
+      chat.transcriptExported(useChatSearch.exportTranscriptToEditor(transcript), clock.now())
       chat.repaint(clock.now())
     }
     const positions = chat.lspPositions()
@@ -453,6 +518,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     if (SamplesListView.refresh(clock.now())) {
       chat.repaint(clock.now())
     }
+    RowErrorBoundary.report()
     obligationsBridge.publishObligationsAttention(clock.now())
     const url = chat.followed(clock.now())
     if (url != "" && shell.env("TERM_PROGRAM") != "vscode") {
@@ -467,9 +533,13 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       copy(text)
     }
     if (chat.boarding(clock.now())) {
-      chat.boarded(crew.boardLines())
+      chat.boarded(boardStore.lines())
     }
     useFinishMarks.marked(focusedConnector.focusedSessionId(), clock.now())
+    chat.mirrorDue()
+    if (wait == ChatKeys.REST && focusedConnector.hasFocusedSession() && !bornSession.seatWaits() && HelmLanesRail.still()) {
+      wait = STILL_LOOK
+    }
   }
   useFinishMarks.left(clock.now())
   return 0
@@ -527,6 +597,18 @@ function crewOrder(order: string) uses files, shell, screen, network, clock, ran
   }
 }
 
+door function askClipboard(generation: int) uses files, shell, clock, screen {
+  jobs.kept(spawn clipboardAsked(generation))
+}
+
+function clipboardAsked(generation: int): int uses files, shell, clock, screen {
+  if (imagePaste.hasImageInClipboard() && generation == chat.generation()) {
+    chat.clipboardHinted(clock.now())
+    chat.repaint(clock.now())
+  }
+  return 0
+}
+
 door function startPaste(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
   jobs.kept(spawn handlePaste(wanted, generation))
 }
@@ -550,7 +632,15 @@ function attachImage(image: imagePaste.ImageWithDimensions, filename: string | n
   if (paste == null) {
     return
   }
-  imageStore.storeImage(paste)
+  const stored = imageStore.storedImageRefBlock(paste)
+  if (stored == null) {
+    return
+  }
+  chat.imageStored(paste.id, stored)
+}
+
+function typedPaths(paths: string[]): string {
+  return paths.map(path => path.includes(" ") ? `"${path}"` : path).join(" ")
 }
 
 function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
@@ -564,22 +654,28 @@ function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, 
         return
       }
     }
+    let copied: string[] = []
     if (wanted.kind != "paths") {
       const image = imagePaste.getImageFromClipboard(model)
       if (generation != chat.generation()) return
       if (image != null) {
         attachImage(image, null, null)
-      } else {
-        chat.noImage(wanted.kind == "chord", shell.env("SSH_TTY") != null, clock.now())
+        return
       }
-      return
+      copied = imagePaste.clipboardPaths()
+      if (generation != chat.generation()) return
+      if (copied.length == 0) {
+        chat.noImage(wanted.kind == "chord", shell.env("SSH_TTY") != null, clock.now())
+        return
+      }
     }
     const windows = files.system() == "windows"
-    const candidates = useComposerAttachments.splitPasteCandidates(wanted.text)
+    const candidates = copied.length > 0 ? copied : useComposerAttachments.splitPasteCandidates(wanted.text)
     const wsl = files.system() == "linux" && candidates.some(imagePath.windowsCandidate) && environmentEnv.isWslEnvironment()
     let handled = 0
     let translated = false
     let remaining: string[] = []
+    let unread = ""
     for (const raw of candidates) {
       const path = wsl ? imagePath.inWsl(raw) : null
       if (generation != chat.generation()) return
@@ -589,7 +685,12 @@ function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, 
         remaining.push(candidate)
         continue
       }
-      const found = imagePaste.tryReadImageFromPath(candidate, model) catch (e) {
+      let found: imagePaste.PathImage | null = null
+      try {
+        found = imagePaste.tryReadImageFromPath(candidate, model)
+      } catch (e: imageWorker.Unread) {
+        unread = e.message
+      } catch (e: imageResizer.ImageResizeError | imageProcessor.ProcessorFault) {
         handled += 1
         if (generation == chat.generation()) chat.imageFailed(e.message, clock.now())
         continue
@@ -603,7 +704,8 @@ function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, 
       attachImage(found.image, paths.basename(windows ? "windows" : "posix", found.path), found.path)
     }
     if (handled > 0 || translated) {
-      chat.textPasted(remaining.join("\n"))
+      chat.textPasted(copied.length > 0 ? typedPaths(remaining) : remaining.join("\n"))
+      if (unread != "") chat.imageFailed(unread, clock.now())
       return
     }
     if (files.system() == "macos" && candidates.some(candidate => macScreenshot(candidate))) {
@@ -614,10 +716,13 @@ function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, 
         return
       }
     }
-    chat.textPasted(wanted.text)
+    chat.textPasted(copied.length > 0 ? typedPaths(copied) : wanted.text)
+    if (unread != "") chat.imageFailed(unread, clock.now())
   } catch (e: imageResizer.ImageResizeError) {
     if (generation == chat.generation()) chat.imageFailed(e.message, clock.now())
   } catch (e: imageProcessor.ProcessorFault) {
+    if (generation == chat.generation()) chat.imageFailed(e.message, clock.now())
+  } catch (e: imageWorker.Unread) {
     if (generation == chat.generation()) chat.imageFailed(e.message, clock.now())
   }
 }
@@ -661,69 +766,187 @@ function windowDefaults(): AppStateStore.AppState uses files, shell, screen, clo
   return state
 }
 
-type Opening = { version: int, record: string, view: chat.RootWindow | null }
+const OPENING_REACH = 4194304
+const WORDS_WAIT_MS = 1000
+const WHOLE_WAIT_MS = 150
+const INK_WAIT_MS = 1000
+const CHANGES_WAIT_MS = 40
 
-let opening: Opening = { version: 0, record: "", view: null }
+type Stage = "none" | "words" | "whole"
+type Opening = { version: int, record: string, stamp: string, view: chat.RootWindow | null, stage: Stage, ticket: int, worker: int }
 
-door function readyOpening(version: int, view: chat.RootWindow) {
+let opening: Opening = { version: 0, record: "", stamp: "", view: null, stage: "whole", ticket: 0, worker: 0 }
+
+door function readyOpening(version: int, view: chat.RootWindow | null, stage: Stage) {
   if (opening.version == version) {
     opening.view = view
+    opening.stage = stage
+    jobs.wake(opening.ticket)
   }
 }
 
-function openingHistory(record: string): transcriptReader.Past uses files, clock {
-  const head = historyParts.historyHead(record)
-  const span = sessionStoragePortable.LITE_READ_BUF_SIZE
-  if (head.end - head.start > span) {
-    const tail = transcriptReader.readTranscriptTailSync(record, span + 1)
-    const edge = tail.indexOf("\n")
-    if (edge >= 0) {
-      const window = transcriptsFold.fold(tail.slice(edge + 1)) catch { return transcriptReader.past(record) }
-      if (window.past.history.length > 0) return window.past
-    }
+door function wakeOnOpening(record: string, waitsFor: Stage): int {
+  if (opening.record != record || opening.stage == "whole" || opening.stage == waitsFor) {
+    return 0
   }
-  return transcriptReader.past(record)
+  opening.ticket = jobs.signal()
+  return opening.ticket
+}
+
+function openingText(record: string, head: historyParts.HistoryExtent): string uses files, clock {
+  let lines: string[] = []
+  let bytes = 0
+  let near = 0
+  let asked = false
+  try {
+    for (const line of recordLines.backwards(record, max(head.start, head.end - OPENING_REACH), head.end)) {
+      bytes += line.text.length + 1
+      const close = bytes <= sessionStoragePortable.LITE_READ_BUF_SIZE
+      if (asked && !close) {
+        break
+      }
+      lines.push(line.text)
+      near = close ? lines.length : near
+      const entry = asked || transcriptDecode.head(line.text).kind != "input" ? null : transcriptDecode.entry(line.text)
+      if (entry == null || transcriptsFold.promptText(entry) == null) {
+        continue
+      }
+      asked = true
+      near = lines.length
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return ""
+  }
+  return lines.slice(0, near).reverse().map(line => `${line}\n`).join("")
+}
+
+function lastWords(record: string): useChatSession.Seen | null uses files, clock {
+  const head = historyParts.historyHead(record)
+  const text = head.end - head.start > OPENING_REACH ? openingText(record, head) : ""
+  const window = text == "" ? null : transcriptsFold.fold(text)
+  return window == null || window.past.history.length == 0 ? null : { past: window.past, book: chatBook.loose() }
 }
 
 function prepareOpening(version: int, record: string, dir: string, model: string, effort: string): int uses files, shell, screen, clock, random, network, secrets {
-  const past = openingHistory(record)
-  if (past.history.length > 0) {
-    const view = prepareRoot(past, dir, model == "" ? claimSession.recordedModelOf(past.history) : model, effort, record)
-    readyOpening(version, view)
+  const cwd = dir == "" ? filesCwd.getCwd("") : dir
+  hopIntoSession.changesAhead(cwd)
+  const listed = keptRecent() == null ? [spawn readRecent()] : []
+  const reading = spawn openingSurvey.opened(record)
+  const words = lastWords(record)
+  if (words != null) {
+    readyOpening(version, prepareRoot(words, dir, model, effort, record), "words")
+    if (!standsOn(version)) {
+      return 0
+    }
+  }
+  const opened = await reading catch (e: Fault) { { map: recordMap.current(record), spent: null } }
+  const whole = useChatSession.seenAs(daemonTranscript.glanceAt(opened.map))
+  if (whole.past.history.length == 0) {
+    readyOpening(version, null, "whole")
+    return 0
+  }
+  const id = transcriptsPaths.sessionIdOf(record) ?? ""
+  const { modelUsage, unpricedTurns, workloadUsage, workloadUnpricedTurns, credentialUsage, credentialUnpricedTurns } = usageRollup.rollupReadUsage(usageRollup.sources(record, id), opened.spent)
+  daemonConnector.noteSpent(id, modelSpendFacts.spendRowsOf({ modelUsage, unpricedTurns, workloadUsage, workloadUnpricedTurns, credentialUsage, credentialUnpricedTurns }))
+  const did = daemonTranscript.workedIn(whole.book.contents, whole.past.history, whole.book.base)
+  for (const job of listed) {
+    await job
+  }
+  hopIntoSession.changesSoon(cwd, CHANGES_WAIT_MS)
+  hopIntoSession.foresee(id, cwd, did)
+  readyInked(version, whole, dir, model, effort, record)
+  const recap = hopIntoSession.foreseenRecap(id)
+  if (recap == null || !standsOn(version)) {
+    return 0
+  }
+  hopIntoSession.changesNow(cwd)
+  hopIntoSession.foresee(id, cwd, did)
+  if (standsOn(version) && hopIntoSession.foreseenRecap(id)?.recap != recap.recap) {
+    readyInked(version, whole, dir, model, effort, record)
   }
   return 0
 }
 
-door function warmOpening(record: string, dir: string, model: string, effort: string) uses files, shell, screen, clock, random, network, secrets {
-  if (record == opening.record) {
+function readyInked(version: int, whole: useChatSession.Seen, dir: string, model: string, effort: string, record: string) uses files, shell, screen, clock, random, network, secrets {
+  const root = prepareRoot(whole, dir, model, effort, record)
+  if (!grammarInk.waits()) {
+    readyOpening(version, root, "whole")
     return
   }
-  const version = opening.version + 1
-  opening = { version, record, view: null }
-  if (record != "") {
-    jobs.kept(spawn prepareOpening(version, record, dir, model, effort))
+  readyOpening(version, root, "words")
+  grammarInk.settled(INK_WAIT_MS)
+  if (standsOn(version)) {
+    readyOpening(version, prepareRoot(whole, dir, model, effort, record), "whole")
   }
+}
+
+door function standsOn(version: int): bool {
+  return opening.version == version
+}
+
+function warmOpening(record: string, dir: string, model: string, effort: string, state: string = ""): int uses files, shell, screen, clock, random, network, secrets {
+  const size = record == "" ? 0 : files.stat(record).size catch { 0 }
+  return beginOpening(record, `${state} ${size}`, dir, model, effort)
+}
+
+door function leavePreview(token: int, cancel: bool) {
+  if (token <= 0) return
+  if (cancel) jobs.cancel(token)
+  const job: Job<int> | null = jobs.taken(token)
+  if (job == null) return
+  jobs.kept(job)
+}
+
+door function dismissOpening(version: int) {
+  if (version > 0 && standsOn(version)) takeOpening("")
+}
+
+door function beginOpening(record: string, stamp: string, dir: string, model: string, effort: string): int uses files, shell, screen, clock, random, network, secrets {
+  if (record == opening.record && (record == "" || stamp == opening.stamp)) {
+    return 0
+  }
+  leavePreview(opening.worker, true)
+  const version = opening.version + 1
+  opening = { version, record, stamp, view: null, stage: record == "" ? "whole" : "none", ticket: 0, worker: 0 }
+  if (record == "") return 0
+  opening.worker = jobs.kept(spawn prepareOpening(version, record, dir, model, effort))
+  return version
 }
 
 door function takeOpening(record: string): chat.RootWindow | null {
   const hit = record == opening.record ? opening.view : null
-  opening = { version: opening.version + 1, record: "", view: null }
+  leavePreview(opening.worker, record == "" || record != opening.record)
+  opening = { version: opening.version + 1, record: "", stamp: "", view: null, stage: "whole", ticket: 0, worker: 0 }
   return hit
 }
 
-function showOpening(record: string): bool uses screen, clock {
+function showOpening(record: string): bool uses screen, shell, clock {
+  const words = wakeOnOpening(record, "words")
+  if (words != 0) {
+    pace.within(words, WORDS_WAIT_MS, "the last words of the chat are the first frame")
+  }
+  const whole = wakeOnOpening(record, "whole")
+  if (whole != 0) {
+    pace.within(whole, WHOLE_WAIT_MS, "the first frame of the chat stays as it is")
+  }
   const hit = takeOpening(record)
   if (hit == null || !chat.rootFits(hit)) {
     return false
   }
-  return chat.presentOpening(record, hit, clock.now())
+  return chat.presentOpening(record, hit)
 }
 
-function showHistory(mut state: AppStateStore.AppState, past: transcriptReader.Past, selector: string) uses files, shell, clock, screen, random, secrets {
-  state.history = past.history
-  state.fold = past.fold
-  state.tokenWarning = TokenWarning.ofConversation(past.history, selector)
-  state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
+function showHistory(mut state: AppStateStore.AppState, seen: useChatSession.Seen, selector: string) uses files, shell, clock, screen, random, secrets {
+  state.history = seen.past.history
+  state.book = seen.book
+  state.fold = seen.past.fold
+  state.tokenWarning = TokenWarning.ofConversation(state.history, selector, chatBook.before(seen.book).fill)
+  state.composer.nextPasteId = max(seen.book.contents?.pasted ?? 0, useComposerAttachments.highestHistoryReferenceId(state.history)) + 1
+}
+
+function foreseenRows(state: AppStateStore.AppState, id: string): daemonTranscript.Shown[] {
+  const recap = hopIntoSession.foreseenRecap(id)
+  return recap == null ? [] : [{ kind: "display", row: recap, at: Messages.standing(state) }]
 }
 
 function focusedModeOr(windowMode: permissionMode.PermissionMode): permissionMode.PermissionMode {
@@ -731,31 +954,53 @@ function focusedModeOr(windowMode: permissionMode.PermissionMode): permissionMod
   return (seat == "" ? null : daemonConnector.permissionMode(seat)) ?? windowMode
 }
 
-function prepareRoot(past: transcriptReader.Past | null = null, dir: string = "", model: string = "", effort: string = "", record: string = ""): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
+function prepareRoot(seen: useChatSession.Seen | null = null, dir: string = "", model: string = "", effort: string = "", record: string = ""): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
   let state = windowDefaults()
-  const selector = model == "" ? engineModel.getEngineModel() : model
+  const id = record == "" ? "" : transcriptsPaths.sessionIdOf(record) ?? ""
+  const back = seen == null ? null : hopIntoSession.comingBack(id, record)
+  const ran = model != "" ? model : back?.model ?? ""
+  const recorded = ran == "" && seen != null ? claimSession.recordedModelOf(seen.past.history) : ran
+  const selector = recorded == "" ? engineModel.getEngineModel() : recorded
   state.model = selector
   state.usageFamilies = providerUsage.providerFamilyPresences([routeLaw.declaredRouteOf(selector) ?? "unrecognised"], selector)
   const target = route.pick(engineModel.parseUserSpecifiedModel(selector))
-  state.effort = past != null ? effort : target == null ? "" : effortCommand.landingLabel(target)
+  state.effort = effort != "" ? effort : target == null ? "" : back == null ? effortCommand.landingLabel(target) : modelEffort.resolveStampedEffortTruth(target, back.effort, {}).label
   const cwd = dir == "" ? filesCwd.getCwd("") : dir
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", cwd)
   state.branch = dir == "" || dir == filesCwd.getCwd("") ? branch() : ""
-  if (past == null) {
+  if (seen == null) {
     const typed = earlyInput.openingDraft()
     if (typed != "") state.composer = pendingInput.initSession(state.composer, null, typed)
     state.homeFacts = MercuryHome.firstFacts(selector, cwd)
   } else {
-    showHistory(state, past, selector)
+    showHistory(state, seen, selector)
+    state.arriving = id
+    state.shown = foreseenRows(state, id)
     state.crew = useChatFocusedSeat.savedSeats(record)
+    state.contextUsedPct = contextUsageLive.usageFrom(daemonConnector.usage(id).context, state.history, selector, chatBook.before(state.book).fill).usedPct
+    state.usage = providerUsage.activeSourceUsage(selector)
+    state.faultFacts = AssistantTextMessage.readFacts()
+    if (cwd == filesCwd.getCwd("")) {
+      state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftIn(settings.home() ?? "", filesCwd.getOriginalCwd(), id), "")
+    }
   }
   const permissionContext = permissionDoor.toolPermissionContext()
-  state.permissionMode = focusedModeOr(permissionContext.mode)
+  state.permissionMode = back == null ? focusedModeOr(permissionContext.mode) : back.mode == null ? permissionContext.mode : permissionMode.permissionModeFromString(back.mode)
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
   state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
   state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
+  state.recent = recentBeside(id)
+  const root = rootOf(state)
+  if (seen == null || root.window.pane.scrollable) {
+    return root
+  }
+  state.statusNotices = StatusNotices.read(selector)
+  return state.statusNotices.length == 0 ? root : rootOf(state)
+}
+
+function rootOf(state: AppStateStore.AppState): chat.RootWindow uses files, shell, screen, clock {
   return chat.prepareRootWindow(state, mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())
 }
 
@@ -764,10 +1009,16 @@ function presentRoot(window: chat.RootWindow) uses screen, clock {
   chat.presentRootWindow(window, clock.now())
 }
 
+function rootBehind(root: chat.RootWindow): bool uses files, shell {
+  const facts = MercuryHome.heldFor(root.window.state.model, filesCwd.getCwd(""))
+  return facts != null && facts.git != root.window.state.homeFacts.git || root.window.state.recent == null && keptRecent() != null
+}
+
 function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState uses files, shell, secrets, clock, random, screen, network {
   const selector = chatting.selector
   const record = chatting.kept.record
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+  mnemeMoved.settled()
   let state = windowDefaults()
   state.model = selector
   state.effort = landing ? effortCommand.landingLabel(chatting.target) : truth.supportsEffort ? truth.label : ""
@@ -800,17 +1051,21 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   const permissionContext = permissionDoor.toolPermissionContext()
   state.permissionMode = focusedModeOr(permissionContext.mode)
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
-  showHistory(state, landing ? transcriptReader.empty() : transcriptReader.past(record), selector)
+  showHistory(state, landing ? { past: transcriptReader.empty(), book: chatBook.loose() } : useChatSession.seen(record), selector)
+  if (hopIntoSession.recapComes(seat)) {
+    state.shown = foreseenRows(state, seat)
+  }
   const initial = landing ? earlyInput.openingDraft() : earlyInput.consumeEarlyInput()
   if (landing) {
     promptDraft.migrateOrphanedDraft(promptDraft.owner())
   }
   state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), initial)
-  state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
+  state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector, chatBook.before(state.book).fill).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
   state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
   state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
+  state.recent = recentBeside(focusedConnector.conversationIdHere())
   state.usage = providerUsage.activeSourceUsage(selector)
   state.usageFamilies = providerUsage.providerFamilyPresences([routeLaw.declaredRouteOf(selector) ?? "unrecognised"], selector)
   return state
@@ -841,12 +1096,59 @@ function headed(head: string): string {
   return at.startsWith("ref: refs/heads/") ? at.slice(16) : at.slice(0, 7)
 }
 
+ring(8) let readers: int[] = []
+
 door function watch() uses files, shell, screen, network, clock, random, secrets {
-  jobs.kept(spawn looking(chat.generation()))
+  for (const token of readers) {
+    if (jobs.ended(token)) {
+      jobs.release(token)
+    }
+  }
+  readers.push(jobs.kept(spawn looking(chat.generation())))
+  jobs.kept(spawn coloring(chat.generation()))
+}
+
+door function readsNoKeys() {
+  for (const token of readers) {
+    jobs.cancel(token)
+    jobs.release(token)
+  }
+}
+
+function coloring(mine: int): int uses files, shell, screen, network, clock {
+  while (true) {
+    const work = grammarInk.listen()
+    if (chat.generation(work) != mine) {
+      break
+    }
+    if (grammarInk.ready()) {
+      chat.repaint(clock.now())
+    }
+    clock.wait(work, clock.NO_DEADLINE)
+  }
+  return 0
 }
 
 door function follow(): int uses files, screen, shell, network, clock, random, secrets {
   return jobs.kept(spawn metering(chat.visit()))
+}
+
+const RECENT_ROWS = 3
+const RECENT_BATCH = 8
+
+let recentKept: transcriptEntries.SessionListing[] | null = null
+
+door function keepRecent(rows: transcriptEntries.SessionListing[]) {
+  recentKept = rows
+}
+
+door function keptRecent(): transcriptEntries.SessionListing[] | null {
+  return recentKept
+}
+
+function recentBeside(here: string): transcriptEntries.SessionListing[] | null {
+  const kept = keptRecent()
+  return kept == null ? null : kept.filter(log => sessionListings.sessionIdOfListing(log) != here).slice(0, RECENT_ROWS)
 }
 
 door function recents(here: string): int uses files, shell, screen, clock {
@@ -854,29 +1156,49 @@ door function recents(here: string): int uses files, shell, screen, clock {
 }
 
 function recenting(here: string, mine: int): int uses files, shell, screen, clock {
-  const now = clock.now()
-  const first = sessionListings.listSessionsAcrossProjectsProgressive(now)
-  let all = first.logs
-  let next = first.nextIndex
-  while (chat.stays(mine) && next < first.allStatLogs.length) {
-    const batch = sessionListings.enrichSessionListings(first.allStatLogs, next, sessionPickerModel.ENRICH_BATCH, now)
-    next = batch.nextIndex
-    all = [...all, ...batch.logs]
-  }
-  const boardHomed = queries.boardHomedSessionIds()
-  const root = processState.getOriginalCwd()
-  let rows: transcriptEntries.SessionListing[] = []
-  for (const log of transcriptEntries.sortSessionListings(listedSessions.listedSessionsOf(all, here))) {
-    const id = sessionListings.sessionIdOfListing(log) ?? ""
-    if (rows.length < 3 && !boardHomed.includes(id) && sessionFilter.isProjectSession(log, root, now) && !clearedSessions.isSessionCleared(id)) {
-      rows.push(log)
-    }
-  }
+  readRecent()
   if (chat.stays(mine)) {
-    chat.recented(rows)
+    chat.recented(recentBeside(here) ?? [])
     chat.repaint(clock.now())
   }
   return 0
+}
+
+door function recentsAhead() uses files, shell, clock {
+  jobs.kept(spawn readRecent())
+}
+
+function openingReady(record: string): bool {
+  return wakeOnOpening(record, "words") == 0
+}
+
+function readRecent(): int uses files, shell, clock {
+  const now = clock.now()
+  const all = sessionListings.allProjectSessionStats()
+  const boardHomed = queries.boardHomedSessionIds()
+  const root = filesCwd.getOriginalCwd()
+  let rows: transcriptEntries.SessionListing[] = []
+  let next = 0
+  while (next < all.length && !newestStand(rows, all[next])) {
+    const batch = sessionListings.enrichSessionListings(all, next, RECENT_BATCH, now)
+    next = batch.nextIndex
+    for (const log of listedSessions.listedSessionsOf(batch.logs, "")) {
+      const id = sessionListings.sessionIdOfListing(log) ?? ""
+      if (!boardHomed.includes(id) && sessionFilter.isProjectSession(log, root, now) && !clearedSessions.isListingCleared(log)) {
+        rows = sessionListings.newestWith(rows, log, RECENT_ROWS + 1)
+      }
+    }
+  }
+  keepRecent(rows)
+  return 0
+}
+
+function newestStand(rows: transcriptEntries.SessionListing[], unread: transcriptEntries.SessionListing): bool {
+  if (rows.length <= RECENT_ROWS || rows[RECENT_ROWS].isAuthFailureHusk) {
+    return false
+  }
+  const oldest = rows[RECENT_ROWS].lastUsedAt
+  return oldest != null && unread.modified + sessionIndex.RECENCY_CLOCK_SLACK_MS < oldest
 }
 
 door function hint(): int uses shell, screen, clock, files {
@@ -916,7 +1238,7 @@ function suggesting(mine: int): int uses files, shell, screen, clock, random, ne
       slackChannelSuggestions.settled(channel, slackChannelSuggestions.fetchSlackChannels(channel))
       chat.repaint(clock.now())
     }
-    clock.wait(work, WORK_REST)
+    clock.wait(work, QUIET_REST)
   }
   return 0
 }
@@ -925,35 +1247,48 @@ door function pullRequests(): int uses files, shell, screen, clock {
   return jobs.kept(spawn pacingPullRequests(chat.visit()))
 }
 
-function headMoves(dir: string, mine: int): int uses files, shell, screen, clock {
+function headMoves(cwd: string, mine: int): int uses files, shell, screen, clock {
+  let dir = gitFilesystem.resolveGitDir(cwd)
+  const begins = dir == null
+  while (dir == null) {
+    clock.sleep(HEAD_STALE_MS)
+    if (!chat.stays(mine)) {
+      return 0
+    }
+    gitRoot.look(cwd)
+    dir = gitFilesystem.resolveGitDir(cwd)
+  }
+  if (begins) {
+    projectLocalPaths.hideStandingFiles(cwd)
+  }
+  if (chat.branchSeen(branch(), begins)) {
+    chat.prDue()
+    chat.repaint(clock.now())
+  }
   const watch = files.watch(dir, false) catch {
     return 0
   }
   while (chat.stays(mine)) {
-    const changed = files.changes(watch, HEAD_STALE_MS) catch {
+    const changed = chat.folderChanges(mine, watch) catch {
       break
     }
     if (changed.some(change => change.name == "" || change.name == "HEAD")) {
       chat.prDue()
     }
-    if (chat.branchSeen(branch())) {
+    if (chat.branchSeen(branch(), begins)) {
       chat.repaint(clock.now())
     }
   }
-  files.unwatch(watch) catch {}
+  files.unwatch(watch)
   return 0
 }
 
 door function watchHead(cwd: string, mine: int) uses files, shell, screen, clock {
-  const dir = gitFilesystem.resolveGitDir(cwd)
-  if (dir == null) {
-    return
-  }
-  jobs.kept(spawn headMoves(dir, mine))
+  jobs.kept(spawn headMoves(cwd, mine))
 }
 
 function pacingPullRequests(mine: int): int uses files, shell, screen, clock {
-  const cwd = processState.getOriginalCwd()
+  const cwd = filesCwd.getOriginalCwd()
   let askedFor = ""
   let askedAt = -1
   let shown: ghPrStatus.PrStatus | null = null
@@ -999,32 +1334,93 @@ door function index(): int uses files, shell, screen, clock {
   return jobs.kept(spawn indexing(chat.visit()))
 }
 
+door function findFiles(): int uses files, shell, screen, clock {
+  return jobs.kept(spawn filesFound())
+}
+
+door function listFolder(folder: string): int uses files, shell, screen, clock {
+  return jobs.kept(spawn folderListed(folder))
+}
+
+door function findWords(query: string): int uses files, shell, screen, clock {
+  return jobs.kept(spawn wordsFound(query))
+}
+
+function wordsFound(query: string): int uses files, shell, screen, clock {
+  MercuryContentSearch.search(query)
+  chat.repaint(clock.now())
+  chat.workDue()
+  return 0
+}
+
+function filesFound(): int uses files, shell, screen, clock {
+  fileSuggestions.refresh()
+  chat.repaint(clock.now())
+  chat.workDue()
+  return 0
+}
+
+function folderListed(folder: string): int uses files, shell, screen, clock {
+  pathCompletion.settled(folder, pathCompletion.listDirectoryEntries(folder), clock.now())
+  chat.repaint(clock.now())
+  return 0
+}
+
 function indexing(mine: int): int uses files, shell, screen, clock {
   fileSuggestions.entered()
   while (chat.stays(mine)) {
     const work = chat.listenForWork()
     if (fileSuggestions.startBackgroundCacheRefresh(clock.now())) {
-      fileSuggestions.refresh()
-      chat.repaint(clock.now())
+      findFiles()
     }
     const folder = pathCompletion.claimed()
     if (folder != null) {
-      pathCompletion.settled(folder, pathCompletion.listDirectoryEntries(folder), clock.now())
-      chat.repaint(clock.now())
+      listFolder(folder)
     }
     const wanted = MercuryContentSearch.claimed()
     if (wanted != null) {
-      MercuryContentSearch.search(wanted)
-      chat.repaint(clock.now())
+      findWords(wanted)
     }
-    promptHistory.settle(clock.now())
+    promptHistory.settle()
     const draft = chat.draftDue(clock.now(), false)
     if (draft != null) {
-      promptDraft.saveDraft(promptDraft.owner(), draft)
+      promptDraft.writePage(promptDraft.owner(), draft)
     }
-    clock.wait(work, chat.draftPending() ? promptDraft.SAVE_DEBOUNCE_MS : WORK_REST)
+    clock.wait(work, chat.draftPending() ? promptDraft.SAVE_DEBOUNCE_MS : fileSuggestions.refreshWanted() || promptHistory.getHistoryFlushHealth().pending > 0 ? WORK_REST : QUIET_REST)
   }
   return 0
+}
+
+function signInsMoved() uses files, shell {
+  macOsKeychainStorage.lookAgain()
+  globalConfig.readGlobalConfigAgain() catch {}
+  signInLedger.noteCredentialChange()
+  anthropicUsageState.recordMoved()
+  anthropicUsageState.want("open")
+}
+
+function metered(mine: int, model: string): string[] uses files, screen, shell, clock, random, secrets {
+  const usage = providerUsage.activeSourceUsage(model)
+  const families = usagePlan.byRecency(providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, model), usagePlan.liveSignInRecency())
+  chat.metered(mine, model, usage, families, clock.now())
+  return families.filter(f => f.id != usage.provider && helmVitalsModel.anyLive(f.usage)).map(f => f.id)
+}
+
+function resetTaken(mine: int, model: string) uses files, screen, shell, network, clock, random, secrets {
+  const due = planResets.due(uuid.randomUUID())
+  if (due == null) {
+    return
+  }
+  metered(mine, model)
+  const told = planResets.spend(due)
+  planResets.settled(told)
+  if (told.state == "used" && routeLaw.declaredRouteOf(model) == due.family && useAuthWallHold.afterDoor("reset")) {
+    chat.popdown("usage")
+  }
+  metered(mine, model)
+  planResets.readAgain(due.family)
+  modelRegistry.resetProviderSnapshotMemo()
+  anthropicUsageState.recordMoved()
 }
 
 function metering(mine: int): int uses files, screen, shell, network, clock, random, secrets {
@@ -1038,15 +1434,17 @@ function metering(mine: int): int uses files, screen, shell, network, clock, ran
       return 0
     }
     const reason = anthropicUsageState.claimed()
+    resetTaken(mine, model)
     const version = anthropicUsageState.usageRecordVersion()
-    const moved = version != seen
+    const opened = reason != null || model != shown
+    if (opened || version != seen) {
+      others = metered(mine, model)
+    }
     seen = version
-    const due = reason != null || model != shown || clock.now() >= nextRead
-    if (due || moved) {
+    if (opened || clock.now() >= nextRead) {
       const why: anthropicUsageState.Reason = reason ?? "open"
-      const opened = reason != null || model != shown
-      let refreshed = due && (opened || routeLaw.declaredRouteOf(model) != "anthropic") && providerUsage.refreshProviderUsage(model, why)
-      if (due && why == "open" && model == shown) {
+      let refreshed = (opened || routeLaw.declaredRouteOf(model) != "anthropic") && providerUsage.refreshProviderUsage(model, why)
+      if (why == "open" && model == shown) {
         for (const family of others) {
           if (chat.meterModel(mine) != model) {
             break
@@ -1054,19 +1452,20 @@ function metering(mine: int): int uses files, screen, shell, network, clock, ran
           if (family != "anthropic") refreshed = providerUsage.refreshFamilyUsage(family, model, "open") || refreshed
         }
       }
-      if (chat.meterModel(mine) == model) {
-        if (refreshed || moved || model != shown || reason != null) {
-          const usage = providerUsage.activeSourceUsage(model)
-          const families = usagePlan.byRecency(providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, model), usagePlan.liveSignInRecency())
-          others = families.filter(f => f.id != usage.provider && helmVitalsModel.anyLive(f.usage)).map(f => f.id)
-          chat.metered(mine, model, usage, families, clock.now())
-        }
-        shown = model
-        if (due) {
-          nextRead = clock.now() + usageFreshness.USAGE_POLL_TTL_MS
-        }
+      if (refreshed) {
+        modelRegistry.resetProviderSnapshotMemo()
+        anthropicUsageState.recordMoved()
       }
+      if (chat.meterModel(mine) != model) {
+        continue
+      }
+      if (refreshed) {
+        others = metered(mine, model)
+        seen = anthropicUsageState.usageRecordVersion()
+      }
+      nextRead = clock.now() + usageFreshness.USAGE_POLL_TTL_MS
     }
+    shown = model
     const ticket = chat.listenForMeter(seen)
     if (ticket != 0 && chat.meterModel(mine) == shown) clock.wait(ticket, max(1, nextRead - clock.now()))
   }

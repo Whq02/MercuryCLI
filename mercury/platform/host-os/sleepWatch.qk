@@ -1,0 +1,218 @@
+const POWER = "/System/Library/Frameworks/IOKit.framework/IOKit"
+const DISPATCH = "/usr/lib/libSystem.B.dylib"
+const CAN_SLEEP = 0xE0000270
+const WILL_SLEEP = 0xE0000280
+const HAS_POWERED_ON = 0xE0000300
+const BY_CALLBACK = 2
+const SUSPENDS = 4
+const RESUMES = [7, 18]
+const LOGIND = ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1", "--object-path", "/org/freedesktop/login1"]
+const SLEEPS = "PrepareForSleep (true"
+const WAKES = "PrepareForSleep (false"
+const LISTENS = "is owned by"
+const LISTENS_WITHIN_MS = 5000
+const HOLDER_SECONDS = 300
+const HOLDER_AGAIN_MS = 240000
+const HOLDER_AFTER_SLEEP_MS = 20000
+const NOT_HEARD: Heard = { is: "nothing", ticket: 0 }
+const LOST: Heard = { is: "ended", ticket: 0 }
+
+type Watch = { host: string, why: string, box: int, root: int, port: int, notifier: int, cell: int, handle: int, monitor: int, holder: int, holderUntil: clock.Awake | null }
+
+type Heard = { is: "sleeps" | "back" | "nothing" | "ended", ticket: int }
+
+function watchOn(host: string, why: string): Watch {
+  return { host, why, box: 0, root: 0, port: 0, notifier: 0, cell: 0, handle: 0, monitor: -1, holder: -1, holderUntil: null }
+}
+
+door function onMac(why: string): Watch uses shell fails system.Missing {
+  const power = system.open(POWER)
+  const register = system.find(power, "IORegisterForSystemPower")
+  const toQueue = system.find(power, "IONotificationPortSetDispatchQueue")
+  const queue = system.call(system.find(system.open(DISPATCH), "dispatch_get_global_queue"), "pp>p", [0, 0])
+  const box = system.mailbox(0)
+  const cell = system.memory(16)
+  system.setWord(cell, 8, 0)
+  system.setWord(cell + 8, 8, 0)
+  const root = system.call(register, "pppp>u", [0, cell, box, cell + 8])
+  const port = system.word(cell, 8)
+  const notifier = system.word(cell + 8, 4)
+  system.release(cell)
+  if (root == 0) {
+    system.closeMailbox(box)
+    fail system.Missing { name: "IORegisterForSystemPower" }
+  }
+  system.call(toQueue, "pp>v", [port, queue])
+  return { ...watchOn("macos", why), box, root, port, notifier }
+}
+
+door function onWindows(why: string): Watch uses shell fails system.Missing {
+  const register = system.find(system.open("powrprof.dll"), "PowerRegisterSuspendResumeNotification")
+  const box = system.mailbox(0)
+  const cell = system.memory(24)
+  system.setWord(cell, 8, box)
+  system.setWord(cell + 8, 8, 0)
+  system.setWord(cell + 16, 8, 0)
+  if (system.call(register, "ppp>u", [BY_CALLBACK, cell, cell + 16]) != 0) {
+    system.release(cell)
+    system.closeMailbox(box)
+    fail system.Missing { name: "PowerRegisterSuspendResumeNotification" }
+  }
+  return { ...watchOn("windows", why), box, cell, handle: system.word(cell + 16, 8) }
+}
+
+function held(why: string): int uses files, shell {
+  const child = shell.start(["systemd-inhibit", "--what=sleep", "--mode=delay", "--who=Mercury", `--why=${why}`, "sleep", `${HOLDER_SECONDS}`], { env: subprocessEnv.subprocessEnv("own", false) }) catch (e: shell.NotStarted) {
+    return -1
+  }
+  return child
+}
+
+function letGo(child: int) uses files, shell, clock {
+  if (child < 0) {
+    return
+  }
+  processGroup.endProcessTree(shell.pid(child), "TERM")
+  shell.stop(child)
+}
+
+function listens(monitor: int): bool uses shell {
+  try {
+    let said = ""
+    while (!said.includes(LISTENS)) {
+      const more = shell.read(monitor, LISTENS_WITHIN_MS)
+      if (more.code != -1) {
+        return false
+      }
+      said = said + more.stdout
+    }
+    return true
+  } catch (e: shell.TimedOut | shell.Closed) {
+    return false
+  }
+}
+
+function onLinux(why: string): Watch | null uses files, shell, clock {
+  const monitor = shell.start(LOGIND, { env: subprocessEnv.subprocessEnv("own", false) }) catch (e: shell.NotStarted) {
+    return null
+  }
+  if (!listens(monitor)) {
+    letGo(monitor)
+    return null
+  }
+  return { ...watchOn("linux", why), monitor }
+}
+
+function begin(host: string, why: string): Watch | null uses files, shell, clock {
+  try {
+    switch (host) {
+      case "windows":
+        return onWindows(why)
+      case "linux":
+        return onLinux(why)
+    }
+    return onMac(why)
+  } catch (e: system.Missing) {
+    return null
+  }
+}
+
+function kept(watch: Watch): Watch uses files, shell, clock {
+  const until = watch.holderUntil
+  if (watch.host != "linux" || (until != null && clock.awake() < until)) {
+    return watch
+  }
+  letGo(watch.holder)
+  return { ...watch, holder: held(watch.why), holderUntil: clock.awake() + HOLDER_AGAIN_MS }
+}
+
+door function letterOf(watch: Watch, limitMs: int): Heard uses shell {
+  const letter = system.letter(watch.box, limitMs)
+  if (letter == null) {
+    return NOT_HEARD
+  }
+  if (watch.host == "windows") {
+    const type = letter.words[1] & 0xFFFFFFFF
+    return type == SUSPENDS ? { is: "sleeps", ticket: 0 } : RESUMES.includes(type) ? { is: "back", ticket: 0 } : NOT_HEARD
+  }
+  const type = letter.words[2] & 0xFFFFFFFF
+  if (type == CAN_SLEEP) {
+    system.call(system.find(system.open(POWER), "IOAllowPowerChange"), "pp>i", [watch.root, letter.words[3]])
+    return NOT_HEARD
+  }
+  return type == WILL_SLEEP ? { is: "sleeps", ticket: letter.words[3] } : type == HAS_POWERED_ON ? { is: "back", ticket: 0 } : NOT_HEARD
+}
+
+function lineOf(watch: Watch, limitMs: int): Heard uses shell {
+  try {
+    const said = shell.read(watch.monitor, limitMs)
+    const sleeps = said.stdout.lastIndexOf(SLEEPS)
+    const wakes = said.stdout.lastIndexOf(WAKES)
+    if (sleeps < 0 && wakes < 0) {
+      return said.code == -1 ? NOT_HEARD : LOST
+    }
+    return { is: sleeps > wakes ? "sleeps" : "back", ticket: 0 }
+  } catch (e: shell.TimedOut | shell.Closed) {
+    return e.kind == "timeout" ? NOT_HEARD : LOST
+  }
+}
+
+function heard(watch: Watch, limitMs: int): Heard uses shell {
+  try {
+    return watch.host == "linux" ? lineOf(watch, limitMs) : letterOf(watch, limitMs)
+  } catch (e: system.Missing) {
+    return LOST
+  }
+}
+
+door function allowedOnMac(watch: Watch, ticket: int) uses shell {
+  try {
+    system.call(system.find(system.open(POWER), "IOAllowPowerChange"), "pp>i", [watch.root, ticket])
+  } catch (e: system.Missing) {
+    return
+  }
+}
+
+function allowed(watch: Watch, ticket: int): Watch uses files, shell, clock {
+  if (watch.host == "macos") {
+    allowedOnMac(watch, ticket)
+  }
+  if (watch.host != "linux") {
+    return watch
+  }
+  letGo(watch.holder)
+  return { ...watch, holder: -1, holderUntil: clock.awake() + HOLDER_AFTER_SLEEP_MS }
+}
+
+function returned(watch: Watch): Watch {
+  return { ...watch, holderUntil: null }
+}
+
+door function endOnSystem(watch: Watch) uses shell {
+  try {
+    if (watch.host == "windows") {
+      system.call(system.find(system.open("powrprof.dll"), "PowerUnregisterSuspendResumeNotification"), "p>u", [watch.handle])
+      system.release(watch.cell)
+    } else {
+      const power = system.open(POWER)
+      const cell = system.memory(8)
+      system.setWord(cell, 8, watch.notifier)
+      system.call(system.find(power, "IODeregisterForSystemPower"), "p>i", [cell])
+      system.release(cell)
+      system.call(system.find(power, "IOServiceClose"), "p>i", [watch.root])
+      system.call(system.find(power, "IONotificationPortDestroy"), "p>v", [watch.port])
+    }
+    system.closeMailbox(watch.box)
+  } catch (e: system.Missing) {
+    return
+  }
+}
+
+function end(watch: Watch) uses files, shell, clock {
+  if (watch.host != "linux") {
+    endOnSystem(watch)
+    return
+  }
+  letGo(watch.holder)
+  letGo(watch.monitor)
+}

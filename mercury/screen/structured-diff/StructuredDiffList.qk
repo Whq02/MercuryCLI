@@ -33,7 +33,7 @@ function boundLine(line: string): string {
   if (line.length <= DIFF_LINE_RENDER_CAP) {
     return line
   }
-  return `${line.slice(0, utf8.start(line, DIFF_LINE_RENDER_CAP))} \u{2026}[+${prompts.grouped(line.length - DIFF_LINE_RENDER_CAP)} chars \u{2014} the full line is in the file]`
+  return `${line.slice(0, utf8.start(line, DIFF_LINE_RENDER_CAP))} \u{2026}[+${numerals.grouped(line.length - DIFF_LINE_RENDER_CAP)} chars \u{2014} the full line is in the file]`
 }
 
 function expandTabs(line: string): string {

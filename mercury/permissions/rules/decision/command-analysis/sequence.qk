@@ -114,7 +114,3 @@ function parseValidCommandRoot(command: string): bashParser.TsNode | null {
   }
   return raw.root.type == "ERROR" ? null : raw.root
 }
-
-function retainPreparedCommand(command: string): bashParser.TsNode | null {
-  return parser.preparedCommandRoot(command)
-}

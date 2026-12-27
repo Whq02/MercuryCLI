@@ -3,6 +3,9 @@ let
   inherit (release) version;
   pin = release.systems.${system};
   archive = fetchurl { inherit (pin) url sha256; };
+  tools = lib.optionalString (pin ? tools) ''
+    tar -xf ${fetchurl { inherit (pin.tools) url sha256; }} -C "$dest" --strip-components=1
+  '';
   checks = builtins.toFile "mercury-pack-sha256"
     (lib.concatMapStrings (asset: "${asset.sha256}  ${asset.archive}\n") pin.packs);
   linux = stdenvNoCC.hostPlatform.isLinux;
@@ -48,6 +51,7 @@ in stdenvNoCC.mkDerivation {
     dest="$out/libexec/quicksilver"
     mkdir -p "$out/bin" "$out/nix-support" "$dest"
     tar -xzf ${archive} -C "$dest" --strip-components=1
+    ${tools}
     mv "$dest/mercury" "$dest/quicksilver"
     chmod 0555 "$dest/quicksilver"
     (cd "$dest/packs" && sha256sum -c ${checks})

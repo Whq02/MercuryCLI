@@ -16,7 +16,7 @@ type Props = { model: string, target: route.Target | null, rows: EffortPopupRow[
 
 type Held = { props: Props, cursor: int, listRows: int, done: bool, event: string, seat: string, address: string, token: int }
 
-type Outcome = { open: bool, order: bool }
+type Outcome = { order: bool }
 
 let held: Held | null = null
 
@@ -106,7 +106,8 @@ function EffortPopup(props: Props, cursor: int, width: int, frameRows: int, plai
   const win = popupList.popupListWindow(props.rows.length, cursorIndex, layout.listRows)
   const scrolls = win.above > 0 || win.below > 0
   const listWidth = inner - (scrolls ? 1 : 0)
-  const descriptionWidth = max(1, listWidth - LEAD_COLUMN - WORD_COLUMN - STATE_COLUMN)
+  const wordColumn = props.rows.reduce((most, row) => max(most, row.word.length + 1), WORD_COLUMN)
+  const descriptionWidth = max(1, listWidth - LEAD_COLUMN - wordColumn - STATE_COLUMN)
   let rows = [widgetsComponents.ProductLockup(EFFORT_POPUP_VIEW, "", itemGap.GAP, plain, tok)]
   if (layout.modelLine) {
     rows.push(color.paint(wrap.clip(modelLineOf(props), inner, "\u{2026}"), tok.textMuted))
@@ -125,9 +126,9 @@ function EffortPopup(props: Props, cursor: int, width: int, frameRows: int, plai
     const current = row.value == props.currentLevel
     const description = glyphs.truncateToWidth(row.description, descriptionWidth)
     const text = color.paint(selected ? `${glyphs.GLYPH.prompt} ` : "  ", selected ? tok.accent : tok.textMuted)
-      + color.bold(glyphs.padTo(row.word, WORD_COLUMN), selected || current ? tok.textPrimary : tok.textSecondary)
+      + color.bold(glyphs.padTo(row.word, wordColumn), selected || current ? tok.textPrimary : tok.textSecondary)
       + color.paint(description, selected ? tok.textPrimary : tok.textMuted)
-      + repeat(" ", max(0, descriptionWidth - glyphs.displayWidth(description))).join("")
+      + repeat(" ", max(0, descriptionWidth - wrap.width(description))).join("")
       + color.paint(current ? ` ${modelPickerGroups.MODEL_PICKER_CURRENT}` : repeat(" ", STATE_COLUMN).join(""), mercuryPalette.TEAL)
     for (const line of InteractiveRow.InteractiveRow([wrap.clip(text, listWidth, "\u{2026}")], listWidth, InteractiveRow.row(selected, false), `${ROW_ACTION} ${index}`, tok)) {
       body.push(line)
@@ -172,10 +173,10 @@ door function drawn(width: int, frameRows: int, plain: bool, tok: mercuryTokens.
 
 door function pressed(key: keys.Key): Outcome {
   if (held == null) {
-    return { open: false, order: false }
+    return { order: false }
   }
   if (held.done) {
-    return { open: true, order: false }
+    return { order: false }
   }
   const total = held.props.rows.length
   const cursorIndex = min(held.cursor, max(0, total - 1))
@@ -183,34 +184,34 @@ door function pressed(key: keys.Key): Outcome {
   if (action == "cancel") {
     held.done = true
     held.event = "cancel"
-    return { open: true, order: true }
+    return { order: true }
   }
   const target = popupList.popupListMotion(key, cursorIndex, total, held.listRows)
   if (target != null) {
     held.cursor = target
-    return { open: true, order: false }
+    return { order: false }
   }
   if (action == "activate" && cursorIndex < total) {
     held.done = true
     held.event = `apply ${held.props.rows[cursorIndex].value}`
-    return { open: true, order: true }
+    return { order: true }
   }
-  return { open: true, order: false }
+  return { order: false }
 }
 
 door function clicked(action: string): Outcome {
   if (held == null) {
-    return { open: false, order: false }
+    return { order: false }
   }
   const index = action.startsWith("row ") ? parseInt(action.slice(4)) ?? -1 : -1
   if (held.done || index < 0 || index >= held.props.rows.length) {
-    return { open: true, order: false }
+    return { order: false }
   }
   if (index != min(held.cursor, max(0, held.props.rows.length - 1))) {
     held.cursor = index
-    return { open: true, order: false }
+    return { order: false }
   }
   held.done = true
   held.event = `apply ${held.props.rows[index].value}`
-  return { open: true, order: true }
+  return { order: true }
 }

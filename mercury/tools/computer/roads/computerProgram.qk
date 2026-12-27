@@ -11,16 +11,18 @@ function start(steps: json.Value[]): Cursor {
 }
 
 function probe(value: json.Value): json.Value {
-  let fields = metaComputer.fieldsOf(value)
+  let fields = jsonvalue.mapOf(value)
   fields.delete("steps")
   fields.delete("otherwise")
   fields.set("action", "wait")
-  fields.set("durationMs", 0)
+  if (fields.get("durationMs") == null) {
+    fields.set("durationMs", 0)
+  }
   return fields
 }
 
 function substitute(value: json.Value, row: string): json.Value {
-  let fields = metaComputer.fieldsOf(value)
+  let fields = jsonvalue.mapOf(value)
   for (const [key, item] of fields) {
     if (item == null) {
       continue
@@ -82,16 +84,15 @@ function choose(mut cursor: Cursor, instruction: Instruction, matched: bool) {
   }
 }
 
-function blockRefusal(raw: json.Value[], sequence: computerSchema.ComputerInput, framed: bool, shot: bool): resultText.Pair | null uses files, shell {
-  let sawDefiniteShot = shot
+function blockRefusal(raw: json.Value[], sequence: computerSchema.ComputerInput, framed: bool): resultText.Pair | null uses files, shell {
   for (let index = 0; index < raw.length; index += 1) {
     const value = raw[index]
     const action = wirecore.text(value, "action")
     const label = `sequence step ${index + 1}`
     const test = action == "if"
     if (test || action == "repeat") {
-      const fields = metaComputer.fieldsOf(value)
-      const allowed = test ? ["action", "until", "steps", "otherwise", "depth", "limit", "scope"] : ["action", "count", "steps"]
+      const fields = jsonvalue.mapOf(value)
+      const allowed = test ? ["action", "until", "durationMs", "steps", "otherwise", "depth", "limit", "scope"] : ["action", "count", "steps"]
       for (const key of fields.keys()) {
         if (!allowed.includes(key)) {
           return resultText.format(computerResultWords.STEP_FIELD, [["label", label], ["action", action], ["key", key]])
@@ -111,20 +112,23 @@ function blockRefusal(raw: json.Value[], sequence: computerSchema.ComputerInput,
       if (branch != null && branch.kind != "list") {
         return resultText.format(computerResultWords.STEP_OTHER, [["label", label]])
       }
-      const nested = blockRefusal(body, sequence, framed, sawDefiniteShot)
+      const nested = blockRefusal(body, sequence, framed)
       if (nested != null) {
         return computerResult.join([label, ": ", nested])
       }
       if (!test) {
         continue
       }
-      const other = blockRefusal(wirecore.list(value, "otherwise"), sequence, framed, sawDefiniteShot)
+      const other = blockRefusal(wirecore.list(value, "otherwise"), sequence, framed)
       if (other != null) {
         return computerResult.join([label, ": ", other])
       }
     }
     const checked = toolErrors.checked(namesComputer.COMPUTER_TOOL_NAME, prompts.COMPUTER_PARSE_SCHEMA, test ? probe(value) : value)
-    const step = checked.problem == "" ? computerSchema.computerSchemaStep(checked.value) : null
+    if (checked.problem != "") {
+      return computerResult.join([label, ": ", checked.problem])
+    }
+    const step = computerSchema.computerSchemaStep(checked.value)
     if (step == null || (!computerSchema.ACT_ACTIONS.includes(step.action) && !computerSchema.STEP_ACTIONS.includes(step.action))) {
       return resultText.format(computerResultWords.STEP_ACTION, [["label", label]])
     }
@@ -135,15 +139,10 @@ function blockRefusal(raw: json.Value[], sequence: computerSchema.ComputerInput,
       return resultText.format(computerResultWords.STEP_LABEL, [["label", label]])
     }
     const refusal = computerSchema.tableRefusal(checked.value, framed)
-    if (refusal != null) {
-      return computerResult.join([label, ": ", refusal])
+    if (refusal == null) {
+      continue
     }
-    if (sawDefiniteShot && computerSchema.usesScreenshotPixels(step)) {
-      return computerResult.join([label, ": ", computerResult.reason(computerResultWords.REFUSED, step.action, computerResultWords.UNSEEN)])
-    }
-    if (computerSchema.definitelyTakesImage(step, sequence)) {
-      sawDefiniteShot = true
-    }
+    return computerResult.join([label, ": ", refusal])
   }
   return null
 }

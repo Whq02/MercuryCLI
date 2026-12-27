@@ -1,0 +1,23 @@
+function u16(data: string, at: int): int {
+  return data.charCodeAt(at) | (data.charCodeAt(at + 1) << 8)
+}
+
+function u32(data: string, at: int): int {
+  return u16(data, at) | (u16(data, at + 2) << 16)
+}
+
+function u16be(data: string, at: int): int {
+  return (data.charCodeAt(at) << 8) | data.charCodeAt(at + 1)
+}
+
+function u32be(data: string, at: int): int {
+  return (u16be(data, at) << 16) | u16be(data, at + 2)
+}
+
+function le16(value: int): string {
+  return String.fromCharCode(...[value & 255, (value >> 8) & 255])
+}
+
+function le32(value: int): string {
+  return String.fromCharCode(...[value & 255, (value >> 8) & 255, (value >> 16) & 255, (value >> 24) & 255])
+}

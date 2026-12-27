@@ -35,20 +35,11 @@ function fragmentOf(name: string): Fragment | null {
   const event = stem.slice(0, hook)
   const digits = stem.slice(hook + 6)
   const dash = event.indexOf("-")
-  if (dash <= 0 || dash == event.length - 1 || !lower(event.slice(0, dash)) || !lower(event.slice(dash + 1)) || digits == "" || !allDigits(digits)) {
+  if (dash <= 0 || dash == event.length - 1 || !asciiKinds.lowerText(event.slice(0, dash)) || !asciiKinds.lowerText(event.slice(dash + 1)) || digits == "" || !allDigits(digits)) {
     return null
   }
   const index = parseInt(digits, 10)
   return index == null ? null : { name, event, index }
-}
-
-function lower(text: string): bool {
-  for (const c of text) {
-    if (c < "a" || c > "z") {
-      return false
-    }
-  }
-  return true
 }
 
 function allDigits(text: string): bool {

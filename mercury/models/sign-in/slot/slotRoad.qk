@@ -18,11 +18,9 @@ function readingOf(models: slotSignIn.SignInModel[]): compatProbe.Reading {
     if (levels != null) {
       efforts.set(model.id, levels)
     }
-    const images = model.images
-    if (images == null) {
-      continue
+    if (model.images != null || model.dialect != null) {
+      capabilities.set(model.id, { images: model.images, maxImages: model.maxImages, maxImageBytes: model.maxImageBytes, imageFormats: model.imageFormats, dialect: model.dialect, takes: model.takes, priced: model.priced })
     }
-    capabilities.set(model.id, { images })
   }
   return { models: models.map(model => model.id), contextWindows, efforts, capabilities }
 }
@@ -45,7 +43,7 @@ function withSeeds(wire: slotSignIn.SignInWire, listed: compatProbe.Reading): co
   let capabilities = listed.capabilities
   for (const [id, seeded] of seeds.capabilities) {
     const read = listed.capabilities.get(id)
-    capabilities.set(id, read == null ? seeded : { images: read.images ?? seeded.images, tools: read.tools ?? seeded.tools, reasoning: read.reasoning ?? seeded.reasoning })
+    capabilities.set(id, read == null ? seeded : { images: read.images ?? seeded.images, maxImages: read.maxImages ?? seeded.maxImages, maxImageBytes: read.maxImageBytes ?? seeded.maxImageBytes, imageFormats: read.imageFormats ?? seeded.imageFormats, tools: read.tools ?? seeded.tools, reasoning: read.reasoning ?? seeded.reasoning, dialect: read.dialect ?? seeded.dialect, takes: read.takes ?? seeded.takes, priced: read.priced ?? seeded.priced })
   }
   let contextWindows = seeds.contextWindows
   for (const [id, window] of listed.contextWindows) {
@@ -59,7 +57,7 @@ function withSeeds(wire: slotSignIn.SignInWire, listed: compatProbe.Reading): co
 }
 
 function signInReading(signIn: signInList.SignIn, endpoint: compatEndpoints.CompatEndpoint): compatProbe.Reading uses files, shell, network, clock, random, secrets, screen fails compatProbe.ProbeFailed {
-  const fresh = slotRefresh.freshSignIn(signIn, false)
+  const fresh = slotRefresh.freshSignIn(signIn)
   const login = fresh.login
   if (fresh.refusal != "" || login == null) {
     fail compatProbe.ProbeFailed { message: fresh.refusal, status: 0 }

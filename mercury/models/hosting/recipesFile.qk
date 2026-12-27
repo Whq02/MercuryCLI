@@ -148,16 +148,6 @@ function expected(mut issues: string[], path: string, kind: string, value: json.
   issues.push(`${path}: Invalid input: expected ${kind}, received ${received(value)}`)
 }
 
-function numberOf(value: json.Value): float | null {
-  if (value != null && value.kind == "int") {
-    return value.int * 1.0
-  }
-  if (value != null && value.kind == "decimal") {
-    return float(value.literal)
-  }
-  return null
-}
-
 function stringField(raw: json.Value, key: string, path: string, rule: string, optional: bool, mut issues: string[]): string | null {
   const value = wirecore.at(raw, key)
   if (value == null) {
@@ -210,7 +200,7 @@ function positiveField(raw: json.Value, key: string, path: string, optional: boo
     }
     return null
   }
-  const number = numberOf(value)
+  const number = jsonvalue.floatOf(value)
   if (number == null) {
     expected(issues, path, "number", value)
     return null
@@ -464,10 +454,6 @@ function asValue(recipe: recipes.HostRecipe): json.Value {
   return wirecore.parse(json.stringify(recipe))
 }
 
-function note(message: string) uses files, shell, clock, random, screen {
-  debugLog.logForDebugging(message, "debug")
-}
-
 function canonical(value: json.Value): string {
   if (value != null && value.kind == "map") {
     let keys: string[] = []
@@ -500,7 +486,7 @@ function fetchedRowRefusal(row: recipes.HostRecipe, shipped: recipes.HostRecipe[
 function parseHostRecipesDocument(raw: json.Value, origin: string, shipped: recipes.HostRecipe[] | null): HostRecipesFile | null uses files, shell, clock, random, screen {
   const envelope = envelopeOf(raw)
   if (envelope.issues.length > 0) {
-    note(`Host recipes (${origin}): invalid file envelope \u{2014} ${envelope.issues.join("; ")}`)
+    debugLog.logForDebugging(`Host recipes (${origin}): invalid file envelope \u{2014} ${envelope.issues.join("; ")}`, "debug")
     return null
   }
   let valid: recipes.HostRecipe[] = []
@@ -513,13 +499,13 @@ function parseHostRecipesDocument(raw: json.Value, origin: string, shipped: reci
       seen.push(recipe.id)
     }
     if (recipe == null || refusal != null) {
-      note(`Host recipes (${origin}): dropped row ${index} \u{2014} ${refusal}`)
+      debugLog.logForDebugging(`Host recipes (${origin}): dropped row ${index} \u{2014} ${refusal}`, "debug")
       continue
     }
     valid.push(recipe)
   }
   if (valid.length == 0) {
-    note(`Host recipes (${origin}): no valid rows`)
+    debugLog.logForDebugging(`Host recipes (${origin}): no valid rows`, "debug")
     return null
   }
   return { version: envelope.version, publishedAt: envelope.publishedAt, recipes: sortUnverifiedLast(valid) }
@@ -559,12 +545,7 @@ function chosenPrivateHostRecipesPath(): string | null uses files, shell {
 
 function absolute(path: string): string uses files, shell {
   const style = filesPath.style()
-  return paths.normalize(style, paths.isAbsolute(style, path) ? path : paths.join(style, processState.getOriginalCwd(), path))
-}
-
-function exists(path: string): bool uses files {
-  const there = catch files.stat(path)
-  return there.ok
+  return paths.normalize(style, paths.isAbsolute(style, path) ? path : paths.join(style, filesCwd.getOriginalCwd(), path))
 }
 
 function privateHostRecipesCandidates(): string[] uses files, shell {
@@ -637,7 +618,7 @@ function inspectPrivateHostRecipes(path: string): PrivateHostRecipes uses files 
 
 function currentPrivateHostRecipes(): PrivateHostRecipes uses files, shell {
   const env = (flagRegistry.flagEnv("MERCURY_HOST_RECIPES_FILE") ?? "").trim()
-  const path = chosenPrivateHostRecipesPath() ?? (env != "" ? env : exists(privateHostRecipesPath()) ? privateHostRecipesPath() : "")
+  const path = chosenPrivateHostRecipesPath() ?? (env != "" ? env : folders.exists(privateHostRecipesPath()) ? privateHostRecipesPath() : "")
   return path != "" ? inspectPrivateHostRecipes(absolute(path)) : { recipes: [], errors: [] }
 }
 
@@ -657,9 +638,7 @@ function validatePrivateHostRecipesPath(value: string): PrivateHostRecipes uses 
 
 function rememberPrivateHostRecipesFile(path: string): PrivateHostRecipes uses files, shell, clock, random fails hostStore.HostFailed  {
   const inspected = validatePrivateHostRecipesPath(path)
-  try {
-    fileStore.publishAtomicSync(privateRecipesChoicePath(), `${json.stringify({ path: inspected.path ?? "" })}\n`, { mode: 384 })
-  } catch {
+  durablePublish.changed(privateRecipesChoicePath(), _ => `${json.stringify({ path: inspected.path ?? "" })}\n`, { mode: 0o600 }) catch {
     fail hostStore.HostFailed { message: "The recipes file choice could not be saved." }
   }
   return inspected
@@ -700,16 +679,36 @@ function readHostRecipesCache(path: string): RecipesCache | null uses files, she
   const checkedAt = wirecore.at(raw, "checkedAt")
   const url = wirecore.at(raw, "url")
   if (checkedAt == null || checkedAt.kind != "int" || checkedAt.int < 0 || url == null || url.kind != "string") {
-    note(`Host recipes cache (${path}) is not a cache record`)
+    debugLog.logForDebugging(`Host recipes cache (${path}) is not a cache record`, "debug")
     return null
   }
   return { checkedAt: checkedAt.int, url: url.string, document: wirecore.at(raw, "document") }
 }
 
-function catalogueHostRecipes(): recipes.HostRecipe[] uses files, shell, clock, random, screen {
+let shippedRecipes: HostRecipesFile | null = null
+
+door function keptShippedRecipes(): HostRecipesFile | null {
+  return shippedRecipes
+}
+
+door function keepShippedRecipes(file: HostRecipesFile) {
+  shippedRecipes = file
+}
+
+function shippedHostRecipes(): HostRecipesFile uses files, shell, clock, random, screen {
+  const kept = keptShippedRecipes()
+  if (kept != null) {
+    return kept
+  }
   const compiled: HostRecipesFile = { version: HOST_RECIPES_FILE_VERSION, publishedAt: HOST_RECIPES_PUBLISHED_AT, recipes: sortUnverifiedLast(recipes.HOST_RECIPES) }
   const shipped = parseHostRecipesDocument(wirecore.parse(SHIPPED_HOST_RECIPES), SHIPPED_HOST_RECIPES_PATH, null)
   const base = shipped != null && shipped.version >= compiled.version ? { ...shipped, recipes: withEngineRecipes(shipped.recipes) } : compiled
+  keepShippedRecipes(base)
+  return base
+}
+
+function catalogueHostRecipes(): recipes.HostRecipe[] uses files, shell, clock, random, screen {
+  const base = shippedHostRecipes()
   const cachePath = hostRecipesCachePath()
   const cache = readHostRecipesCache(cachePath)
   if (cache == null) {
@@ -720,7 +719,7 @@ function catalogueHostRecipes(): recipes.HostRecipe[] uses files, shell, clock, 
     return base.recipes
   }
   if (cached.version <= base.version) {
-    note(`Host recipes: ignoring fetched version ${cached.version} \u{2264} shipped version ${base.version}`)
+    debugLog.logForDebugging(`Host recipes: ignoring fetched version ${cached.version} \u{2264} shipped version ${base.version}`, "debug")
     return base.recipes
   }
   const fetched = parseHostRecipesDocument(cache.document, cachePath, base.recipes)
@@ -732,7 +731,7 @@ function fetchHostRecipes(url: string, cachePath: string, previous: json.Value, 
   let failure = ""
   let body = ""
   try {
-    const response = network.request({ method: "GET", url, headers: { Accept: "application/json" }, timeoutMs: HOST_RECIPES_FETCH_TIMEOUT_MS })
+    const response = network.request({ method: "GET", url, headers: { Accept: "application/json" }, wholeMs: HOST_RECIPES_FETCH_TIMEOUT_MS })
     if (response.status < 200 || response.status > 299) {
       failure = `HTTP ${response.status}`
     }
@@ -759,16 +758,14 @@ function fetchHostRecipes(url: string, cachePath: string, previous: json.Value, 
     }
   }
   if (failure != "") {
-    note(`Host recipes fetch (${url}) failed: ${failure}`)
+    debugLog.logForDebugging(`Host recipes fetch (${url}) failed: ${failure}`, "debug")
   }
   let record: Map<string, json.Value> = { checkedAt: now, url }
   if (document != null) {
     record.set("document", document)
   }
-  try {
-    fileStore.publishAtomicSync(cachePath, `${json.stringify(record)}\n`, { mode: 384 })
-  } catch {
-    note(`Host recipes cache (${cachePath}) could not be written`)
+  durablePublish.changed(cachePath, _ => `${json.stringify(record)}\n`, { mode: 0o600 }) catch {
+    debugLog.logForDebugging(`Host recipes cache (${cachePath}) could not be written`, "debug")
   }
   endRefresh(key)
 }

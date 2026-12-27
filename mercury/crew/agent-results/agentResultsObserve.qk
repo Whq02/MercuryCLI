@@ -17,7 +17,7 @@ function workspaceOf(owner: string): string {
 }
 
 function changedFilesOf(owner: string): ChangedFile[] uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const workspace = workspaceOf(owner)
   let found: ChangedFile[] = []
   for (const receipt of receipts.receiptsFor(owner)) {
@@ -51,7 +51,7 @@ function textOf(path: string): string | null uses files fails files.Denied {
 }
 
 function committedCopy(file: ChangedFile): Earlier uses files, shell {
-  if (gitRoot.findGitRoot(paths.dirname(gitRoot.style(), file.absolute)) == null) {
+  if (gitRoot.findGitRoot(paths.dirname(filesPath.style(), file.absolute)) == null) {
     return { known: false, text: null }
   }
   const noted = catch baseline.readWorktreeBaseline(file.root)

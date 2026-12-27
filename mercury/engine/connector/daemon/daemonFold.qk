@@ -7,44 +7,34 @@ function fresh(): State {
   return { live: null, lingerUntilMs: 0 }
 }
 
-function field(status: json.Value, key: string): json.Value {
-  const fields = entryCodec.object(status)
-  return fields == null ? null : fields.get(key) ?? null
-}
-
-function intField(status: json.Value, key: string): int | null {
-  const value = field(status, key)
-  return value != null && value.kind == "int" ? value : null
-}
-
 function status(record: json.Value): foldStatus.FoldStatus | null {
-  const startedAtMs = intField(record, "startedAtMs")
+  const startedAtMs = wirecore.intOrNull(record, "startedAtMs")
   if (startedAtMs == null) {
     return null
   }
-  const stages = field(record, "stages")
+  const stages = wirecore.at(record, "stages")
   const names = stages != null && stages.kind == "list" ? stages.map(stage => entryCodec.str(stage)) : []
-  const fill = field(record, "fill")
-  const retrying = intField(record, "retrying")
-  const of = intField(record, "of")
+  const fill = wirecore.at(record, "fill")
+  const retrying = wirecore.intOrNull(record, "retrying")
+  const of = wirecore.intOrNull(record, "of")
   return {
-    trigger: entryCodec.str(field(record, "trigger")) == "manual" ? "manual" : "auto",
+    trigger: entryCodec.str(wirecore.at(record, "trigger")) == "manual" ? "manual" : "auto",
     startedAtMs,
     stages: STAGES.filter(stage => names.includes(stage)),
-    stage: STAGES.find(stage => stage == entryCodec.str(field(record, "stage"))) ?? null,
+    stage: STAGES.find(stage => stage == entryCodec.str(wirecore.at(record, "stage"))) ?? null,
     fill: fill == null ? null : parseFloat(json.stringify(fill)),
-    summaryTokens: intField(record, "summaryTokens") ?? 0,
-    summaryCapTokens: intField(record, "summaryCapTokens") ?? 0,
-    attempt: intField(record, "attempt") ?? 1,
+    summaryTokens: wirecore.intOrNull(record, "summaryTokens") ?? 0,
+    summaryCapTokens: wirecore.intOrNull(record, "summaryCapTokens") ?? 0,
+    attempt: wirecore.intOrNull(record, "attempt") ?? 1,
     wait: retrying == null || of == null ? null : { attempt: retrying, total: of },
-    exit: EXITS.find(exit => exit == entryCodec.str(field(record, "exit"))) ?? null,
-    endedAtMs: intField(record, "endedAtMs"),
-    reason: entryCodec.str(field(record, "reason")) ?? ""
+    exit: EXITS.find(exit => exit == entryCodec.str(wirecore.at(record, "exit"))) ?? null,
+    endedAtMs: wirecore.intOrNull(record, "endedAtMs"),
+    reason: entryCodec.str(wirecore.at(record, "reason"))
   }
 }
 
 function exited(status: json.Value): bool {
-  return field(status, "exit") != null
+  return wirecore.at(status, "exit") != null
 }
 
 function stillRuns(s: State): bool {
@@ -64,7 +54,7 @@ function setLiveFold(mut s: State, next: json.Value, now: int): bool {
   if (json.stringify(s.live) == json.stringify(next)) {
     return false
   }
-  s.lingerUntilMs = exited(next) ? (intField(next, "endedAtMs") ?? intField(next, "startedAtMs") ?? now) + foldStatus.FOLD_EXIT_LINGER_MS : 0
+  s.lingerUntilMs = exited(next) ? (wirecore.intOrNull(next, "endedAtMs") ?? wirecore.intOrNull(next, "startedAtMs") ?? now) + foldStatus.FOLD_EXIT_LINGER_MS : 0
   const wasRunning = stillRuns(s)
   s.live = next
   return wasRunning != stillRuns(s)

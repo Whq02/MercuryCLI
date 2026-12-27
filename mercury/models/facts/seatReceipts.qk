@@ -1,4 +1,4 @@
-type SeatReceipt = { text: string, level: "info" | "warning", copyText?: string }
+type SeatReceipt = { text: string, level: "info" | "warning" }
 
 type WarningReceiptSnapshot = { seq: int, receipt: SeatReceipt, at: int }
 
@@ -80,22 +80,6 @@ function subscribeSeatReceipts(cb: (r: SeatReceipt) => void uses screen, takes: 
   return id
 }
 
-function unsubscribeSeatReceipts(id: int) {
-  removeListener(id)
-}
-
-function latestWarningSnapshot(): WarningReceiptSnapshot | null {
-  return heldWarning()
-}
-
-function hasQueuedWarningReceipt(): bool {
-  return queuedWarning()
-}
-
-function subscribeWarningReceipts(listener: () => void uses screen): int uses screen {
-  return subscribeSeatReceipts(_ => listener(), r => r.level == "warning")
-}
-
 function recentWarningReceipt(): SeatReceipt | null uses clock {
   const held = heldWarning()
   if (held == null || clock.now() - held.at > WARNING_FRESH_MS) {
@@ -105,5 +89,5 @@ function recentWarningReceipt(): SeatReceipt | null uses clock {
 }
 
 function mintImmediateReceipt(text: string, level: "info" | "warning", copyText: string | null) uses screen, clock {
-  emit(copyText == null ? { text, level } : { text, level, copyText })
+  emit(copyText == null ? { text, level } : { text, level })
 }

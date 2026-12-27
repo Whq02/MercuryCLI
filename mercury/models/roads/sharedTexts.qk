@@ -1,0 +1,137 @@
+const FOLDER = "shared-texts"
+const DIGEST_LETTERS = 32
+
+cache(2048) let known: Map<string, string> = new Map()
+
+door function held(digest: string): string | null {
+  return known.get(digest)
+}
+
+door function hold(digest: string, text: string) {
+  known.set(digest, text)
+}
+
+function digestOf(text: string): string {
+  return hash.sha256Hex(text).slice(0, DIGEST_LETTERS)
+}
+
+function pathOf(digest: string): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(filesPath.style(), paths.join(filesPath.style(), home, FOLDER), `${digest}.json`)
+}
+
+function textIn(path: string, digest: string): string | null uses files {
+  const text = files.read(path) catch {
+    return null
+  }
+  return digestOf(text) == digest ? text : null
+}
+
+function textOf(digest: string): string | null uses files, shell, clock {
+  const standing = held(digest)
+  const path = standing == null ? pathOf(digest) : null
+  if (path == null) {
+    return standing
+  }
+  const text = textIn(path, digest)
+  if (text != null) {
+    hold(digest, text)
+    due(digest)
+  }
+  return text
+}
+
+function kept(text: string): string | null uses files, shell, clock {
+  const digest = digestOf(text)
+  if (held(digest) != null) {
+    return digest
+  }
+  if (pathOf(digest) == null) {
+    return null
+  }
+  hold(digest, text)
+  due(digest)
+  return digest
+}
+
+let unwritten: string[] = []
+let writing = false
+let awaitedAtExit = false
+
+door function due(digest: string) uses files, shell, clock {
+  unwritten.push(digest)
+  if (!awaitedAtExit) {
+    awaitedAtExit = true
+    cleanupRegistry.registerCleanup(() => landed())
+  }
+  if (!writing) {
+    writing = true
+    jobs.kept(spawn written())
+  }
+}
+
+door function next(): string | null {
+  if (unwritten.length == 0) {
+    writing = false
+    return null
+  }
+  const first = unwritten[0]
+  unwritten = unwritten.slice(1)
+  return first
+}
+
+door function writes(): bool {
+  return writing
+}
+
+function landed() uses clock {
+  while (writes()) {
+    clock.sleep(5)
+  }
+}
+
+function written(): int uses files, shell, clock {
+  let digest = next()
+  while (digest != null) {
+    const path = pathOf(digest)
+    const text = held(digest)
+    if (path != null && text != null) {
+      stand(path, digest, text)
+    }
+    digest = next()
+  }
+  return 0
+}
+
+function stand(path: string, digest: string, text: string) uses files, clock {
+  const now = clock.now() * 1000000
+  if (textIn(path, digest) != null) {
+    files.setTimes(path, now, now) catch {
+      return
+    }
+    return
+  }
+  try {
+    folders.make(paths.dirname(filesPath.style(), path))
+    files.bufferedWrite(path, text)
+  } catch (e: files.NotFound | files.Denied) {
+    return
+  }
+}
+
+function definitionOf(mark: json.Value): string | null uses files, shell, clock {
+  const definition = wirecore.at(mark, "definition")
+  if (definition != null && definition.kind == "string") {
+    return definition.string
+  }
+  const digest = wirecore.text(mark, "digest")
+  if (digest == "") return null
+  const saved = textOf(digest)
+  if (saved != null || wirecore.text(mark, "name") != EvalTool.TOOL.name) return saved
+  const tool = evalPrompt.fromKernels(wirecore.at(mark, "kernels"))
+  if (tool == null) return null
+  const restored = toolEconomy.definitionOf(tool)
+  if (digestOf(restored) != digest) return null
+  kept(restored)
+  return restored
+}

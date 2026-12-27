@@ -1,15 +1,19 @@
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 const KEY = regex.compile("^[+/0-9A-Za-z]{22}==$", "")
 const CLOSE_WAIT_MS = 30000
+const SEND_BYTES = 65536
+const WINDOW = 32768
 
-type Socket = { wire: listener.Wire, opcode: int, message: int[], queued: int[][], waiting: int, code: int, sentClose: bool, heardClose: bool, cap: int }
+type Packing = { window: int, asked: bool, keeps: bool, sent: string, heard: string }
+
+type Socket = { wire: listener.Wire, opcode: int, packed: bool, message: int[], queued: int[][], waiting: int, sentClose: bool, heardClose: bool, cap: int, packing: Packing | null }
 
 type Heard = { kind: "text", text: string } | { kind: "binary" } | { kind: "close", code: int, reason: string } | { kind: "fault", code: int, reason: string }
 
 type Refusal = { status: int, words: string, version: bool }
 
-function opened(w: listener.Wire, cap: int): Socket {
-  return { wire: w, opcode: 0, message: [], queued: [], waiting: 0, code: 1006, sentClose: false, heardClose: false, cap }
+function opened(w: listener.Wire, cap: int, packing: Packing | null): Socket {
+  return { wire: w, opcode: 0, packed: false, message: [], queued: [], waiting: 0, sentClose: false, heardClose: false, cap, packing }
 }
 
 function acceptKey(key: string): string {
@@ -38,8 +42,48 @@ function refusalBytes(refusal: Refusal): string {
   return `${listener.statusLine(refusal.status)}\r\nConnection: close\r\nContent-Type: text/html\r\nContent-Length: ${refusal.words.length}\r\n${refusal.version ? "Sec-WebSocket-Version: 13, 8\r\n" : ""}\r\n${refusal.words}`
 }
 
-function upgradeBytes(key: string): string {
-  return `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acceptKey(key)}\r\n\r\n`
+function packingOffered(offer: string): Packing | null {
+  const parts = offer.split(";").map(part => part.trim().toLowerCase())
+  if (parts[0] != "permessage-deflate") {
+    return null
+  }
+  let packing: Packing = { window: WINDOW, asked: false, keeps: true, sent: "", heard: "" }
+  let seen: string[] = []
+  for (const part of parts.slice(1)) {
+    const equals = part.indexOf("=")
+    const name = equals < 0 ? part : part.slice(0, equals).trim()
+    const window = equals < 0 ? WINDOW : websocket.windowSize(part.slice(equals + 1).trim())
+    const bare = name == "server_no_context_takeover" || name == "client_no_context_takeover"
+    if (seen.includes(name) || window == 0 || bare && equals >= 0 || !bare && name != "client_max_window_bits" && (name != "server_max_window_bits" || equals < 0)) {
+      return null
+    }
+    seen.push(name)
+    if (name == "server_no_context_takeover") packing.keeps = false
+    if (name == "server_max_window_bits") {
+      packing.window = window
+      packing.asked = true
+    }
+  }
+  return packing
+}
+
+function packingOf(r: listener.Request): Packing | null {
+  const offers = listener.all(r, "sec-websocket-extensions").join(",").split(",")
+  const taken = offers.find(offer => packingOffered(offer) != null)
+  return taken == null ? null : packingOffered(taken)
+}
+
+function packingAnswer(packing: Packing | null): string {
+  if (packing == null) {
+    return ""
+  }
+  let bits = 8
+  while (1 << bits < packing.window) bits += 1
+  return `Sec-WebSocket-Extensions: permessage-deflate${packing.keeps ? "" : "; server_no_context_takeover"}${packing.asked ? `; server_max_window_bits=${bits}` : ""}\r\n`
+}
+
+function upgradeBytes(key: string, packing: Packing | null): string {
+  return `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acceptKey(key)}\r\n${packingAnswer(packing)}\r\n`
 }
 
 function head(op: int, n: int): int[] {
@@ -53,9 +97,33 @@ function frameOf(op: int, payload: string): int[] {
   return head(op, payload.length).concat(payload.bytes())
 }
 
-function sendText(fd: int, text: string, limitMs: int): bool uses network {
+function textFrames(mut s: Socket, texts: string[]): int[] {
+  let packing = s.packing
+  if (packing == null) {
+    return texts.flatMap(text => frameOf(1, text))
+  }
+  if (!packing.keeps) {
+    return texts.flatMap(text => frameOf(65, zlib.deflateMessage(text, "", packing.window)))
+  }
+  const packed = zlib.deflateMessages(texts, packing.sent, packing.window)
+  packing.sent = zlib.messageHistory(packing.sent, texts.join(""), packing.window)
+  s.packing = packing
+  return packed.flatMap(one => frameOf(65, one))
+}
+
+function sendTexts(mut s: Socket, texts: string[], limitMs: int): bool uses network {
+  let from = 0
   try {
-    network.send(fd, frameOf(1, text), limitMs)
+    while (from < texts.length) {
+      let to = from
+      let size = 0
+      while (to < texts.length && size < SEND_BYTES) {
+        size += texts[to].length
+        to += 1
+      }
+      network.send(s.wire.fd, textFrames(s, texts.slice(from, to)), limitMs)
+      from = to
+    }
     return true
   } catch (e: Closed | TimedOut) {
     return false
@@ -80,7 +148,7 @@ function sendClose(mut s: Socket, code: int, reason: string) uses network {
 
 function rule(s: Socket, first: int, second: int, wide: int, size: int): int {
   const op = first & 15
-  if ((first & 112) != 0 || second < 128 || op > 10 || op > 2 && op < 8 || op > 7 && (first < 128 || size > 125) || op < 3 && (op == 0) == (s.opcode == 0) || wide == 126 && size < 126 || wide == 127 && size < 65536) {
+  if ((first & 48) != 0 || (first & 64) != 0 && (s.packing == null || op != 1 && op != 2) || second < 128 || op > 10 || op > 2 && op < 8 || op > 7 && (first < 128 || size > 125) || op < 3 && (op == 0) == (s.opcode == 0) || wide == 126 && size < 126 || wide == 127 && size < 65536) {
     return 1002
   }
   return op < 8 && s.message.length + size > s.cap ? 1009 : 0
@@ -88,6 +156,19 @@ function rule(s: Socket, first: int, second: int, wide: int, size: int): int {
 
 function reasonOf(code: int): string {
   return code == 1009 ? "Max payload size exceeded" : code == 1007 ? "Invalid UTF-8 sequence" : "Invalid WebSocket frame"
+}
+
+function unpacked(mut s: Socket, mut packing: Packing): int {
+  const plain = zlib.inflateMessage(String.fromCharCode(...s.message), packing.heard, WINDOW, s.cap) catch {
+    return 1007
+  }
+  if (plain == null) {
+    return 1009
+  }
+  packing.heard = zlib.messageHistory(packing.heard, plain, WINDOW)
+  s.packing = packing
+  s.message = plain.bytes()
+  return 0
 }
 
 function decode(mut s: Socket): Heard[] uses network {
@@ -138,11 +219,19 @@ function decode(mut s: Socket): Heard[] uses network {
     } else if (op < 3) {
       if (op > 0) {
         s.opcode = op
+        s.packed = (first & 64) != 0
         s.message = payload
       } else {
         for (const b of payload) s.message.push(b)
       }
       if (first > 127) {
+        const packing = s.packed ? s.packing : null
+        const fault = packing == null ? 0 : unpacked(s, packing)
+        if (fault != 0) {
+          heard.push({ kind: "fault", code: fault, reason: reasonOf(fault) })
+          s.heardClose = true
+          break
+        }
         if (s.opcode == 1 && !websocket.utf8(s.message, 0)) {
           heard.push({ kind: "fault", code: 1007, reason: "Invalid UTF-8 sequence" })
           s.heardClose = true

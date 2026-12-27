@@ -47,7 +47,3 @@ function bedrockDisplayPin(id: string): BedrockDisplayPin | null {
   const wire = bedrockWireId(id).toLowerCase()
   return BEDROCK_DISPLAY_PINS.find(pin => pin.id == wire)
 }
-
-function bedrockEffortVocabulary(id: string): string[] {
-  return bedrockDisplayPin(id)?.efforts ?? []
-}

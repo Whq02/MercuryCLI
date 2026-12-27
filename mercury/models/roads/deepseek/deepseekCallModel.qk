@@ -1,6 +1,12 @@
+const EFFORT_STEPS: Map<string, string> = { minimal: "low", medium: "high", xhigh: "high", ultra: "max" }
+
+function deepseekEffortSteps(_: string): Map<string, string> {
+  return EFFORT_STEPS
+}
+
 function buildDeepseekExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
   const asked = args.effortValue
-  const effort = asked != null ? gptPins.nearestSupportedWireEffort(asked, deepseekCatalogue.deepseekEfforts(args.wireModel)) : null
+  const effort = asked == null ? null : modelEffort.providerWireEffort(asked, deepseekCatalogue.deepseekEfforts(args.wireModel), EFFORT_STEPS)
   let thinking: Map<string, json.Value> = new Map()
   thinking.set("type", args.thinkingEnabled ? "enabled" : "disabled")
   let extras: Map<string, json.Value> = new Map()

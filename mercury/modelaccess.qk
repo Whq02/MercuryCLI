@@ -9,16 +9,12 @@ function loginName(id: string): string {
   return id
 }
 
-function variable(id: string): string | null {
-  return route.variable(id)
-}
-
 function variables(id: string): string[] {
   const keys = route.lane(id)?.envKeys
   if (keys != null) {
     return keys
   }
-  const name = variable(id)
+  const name = route.variable(id)
   return name == null ? [] : [name]
 }
 

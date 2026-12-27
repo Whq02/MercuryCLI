@@ -19,12 +19,8 @@ function unlimitedAt(limit: float): bool {
   return !(limit < UNLIMITED_USD) && !(limit > UNLIMITED_USD)
 }
 
-function identityOf(key: string, base: string): string {
-  return `${credentialIdentity.credentialFingerprint(key)}:${base}`
-}
-
 function stated(body: json.Value, name: string): float | null {
-  const value = catalogueBody.amount(wirecore.at(body, name))
+  const value = jsonvalue.floatOf(wirecore.at(body, name))
   return value == null || Number.isNaN(value) || value < 0.0 ? null : value
 }
 
@@ -49,7 +45,7 @@ function refreshOrcarouterUsage(force: bool): bool uses files, shell, network, s
     return false
   }
   const base = compatRoadAccounts.apiBase("orcarouter")
-  const id = identityOf(resolved.key, base)
+  const id = providerUsageShared.laneIdentity(resolved.key, base)
   const previous = snapshotOf(id)
   if (!force && previous != null && clock.now() - previous.attemptedAtMs < usageFreshness.USAGE_POLL_TTL_MS) {
     return false
@@ -82,7 +78,7 @@ function orcarouterUsageView(): providerUsage.ActiveSourceUsage uses shell, secr
   if (resolved == null) {
     return { provider: "orcarouter", sourceKind: "none", label: "OrcaRouter usage", identity: "", shape: "none", windows: [], pools: [], spend: providerUsage.noSpend(), whyNot: "not connected \u{2014} /logins orcarouter adds a key" }
   }
-  const reading = snapshotOf(identityOf(resolved.key, compatRoadAccounts.apiBase("orcarouter")))
+  const reading = snapshotOf(providerUsageShared.laneIdentity(resolved.key, compatRoadAccounts.apiBase("orcarouter")))
   const observedAtMs = reading?.observedAtMs
   const freshForMs = usageFreshness.usageStaleAfterMs()
   const used = reading?.usedUSD

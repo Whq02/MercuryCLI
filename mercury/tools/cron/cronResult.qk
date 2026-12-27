@@ -78,6 +78,16 @@ function cronDeleteRefused(reason: string): resultText.Pair {
   return resultText.format(cronResultWords.DELETE_REFUSED, [["reason", reason]])
 }
 
+function cronDeleteUnconfirmed(reason: resultText.Pair, id: string): resultText.Pair {
+  const today = resultText.fill(cronResultWords.DELETE_UNCONFIRMED.today, [["reason", reason.today], ["id", id]])
+  const text = resultText.fill(cronResultWords.DELETE_UNCONFIRMED.text, [["reason", reason.text], ["id", id]])
+  return { today, text }
+}
+
+function unconfirmedWhy(why: "no-answer" | "closed" | "unusable"): resultText.Pair {
+  return why == "no-answer" ? cronResultWords.WHY_0 : why == "closed" ? cronResultWords.WHY_1 : cronResultWords.WHY_2
+}
+
 function cronListPushed(iso: string): resultText.Pair {
   return resultText.format(cronResultWords.LIST_PUSHED, [["iso", iso]])
 }

@@ -12,16 +12,9 @@ const BOARD_CONTROL_ADAPTER = "board"
 
 const BOARD_CONTROL_SCOPE = "concourse"
 
-const OPERATOR = "operator"
-
 let noteSeq = 0
 
 let notedOps: string[] = []
-
-function said(reply: protocol.DaemonReply, key: string): string | null {
-  const v = reply.fields.get(key)
-  return v != null && v.kind == "string" ? v.string : null
-}
 
 function lost(reply: protocol.DaemonReply): bool {
   return reply.code == "ETIMEOUT" || reply.code == "ENOCONN"
@@ -40,12 +33,12 @@ function sessionControl(verb: string, sessionId: string, action: string, by: str
     asked.set("clientOpId", jsonvalue.text(clientOpId))
   }
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
-  const outcome = said(reply, "outcome")
+  const outcome = jsonvalue.textOf(reply.fields.get("outcome"))
   return {
     verb,
     objectRef: sessionId,
     outcome: reply.ok ? (outcome == "noop" ? "noop" : outcome == "refused" ? "refused" : "applied") : lost(reply) ? "failed" : "refused",
-    detail: reply.ok ? said(reply, "detail") : reply.error != "" ? reply.error : lost(reply) ? "the daemon did not answer" : "daemon refused"
+    detail: reply.ok ? jsonvalue.textOf(reply.fields.get("detail")) : reply.error != "" ? reply.error : lost(reply) ? "the daemon did not answer" : "daemon refused"
   }
 }
 
@@ -60,13 +53,13 @@ function redirect(sessionId: string, clientMessageId: string, instruction: strin
   asked.set("holdWhilePaused", { kind: "bool", bool: true })
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
   const gone = !reply.ok && lost(reply)
-  const heldReason = said(reply, "heldReason")
-  const heldOpen = !reply.ok && said(reply, "state") == "queued" && heldReason != null
+  const heldReason = jsonvalue.textOf(reply.fields.get("heldReason"))
+  const heldOpen = !reply.ok && jsonvalue.textOf(reply.fields.get("state")) == "queued" && heldReason != null
   return {
     verb: "session.redirect",
     objectRef: sessionId,
     outcome: reply.ok ? "applied" : gone ? "failed" : heldOpen ? "queued" : "refused",
-    detail: reply.ok ? `instruction delivered (${said(reply, "state") ?? "working"})` : heldOpen ? `instruction queued (${heldReason ?? ""}) \u{2014} it delivers when the hold lifts` : reply.error != "" ? reply.error : gone ? "the daemon did not answer" : "dispatch refused"
+    detail: reply.ok ? `instruction delivered (${jsonvalue.textOf(reply.fields.get("state")) ?? "working"})` : heldOpen ? `instruction queued (${heldReason ?? ""}) \u{2014} it delivers when the hold lifts` : reply.error != "" ? reply.error : gone ? "the daemon did not answer" : "dispatch refused"
   }
 }
 
@@ -89,7 +82,7 @@ function answer(obligationId: string, sessionId: string, firstId: string, words:
       asked.set("content", { kind: "list", list: content })
     }
     const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
-    if (!reply.ok && reply.fields.get("replay") != null && said(reply, "state") == "failed") {
+    if (!reply.ok && reply.fields.get("replay") != null && jsonvalue.textOf(reply.fields.get("state")) == "failed") {
       const revision = reply.fields.get("stateRevision")
       clientMessageId = `${clientMessageId}:r${revision != null && revision.kind == "int" ? revision.int : 0}`
       continue
@@ -98,7 +91,7 @@ function answer(obligationId: string, sessionId: string, firstId: string, words:
       return { verb: "obligation.answer", objectRef: obligationId, outcome: "failed", detail: "the daemon did not answer \u{2014} the retry replays the same delivery" }
     }
     delivered = reply.ok
-    detail = delivered ? `answer delivered (${said(reply, "state") ?? "working"})` : reply.error != "" ? reply.error : "dispatch refused"
+    detail = delivered ? `answer delivered (${jsonvalue.textOf(reply.fields.get("state")) ?? "working"})` : reply.error != "" ? reply.error : "dispatch refused"
     break
   }
   if (!delivered && detail == "") {
@@ -143,17 +136,14 @@ function boardControlActivity(input: activity.ActivityInput): activity.AgentActi
   const detail = wirecore.text(r, "detail")
   return {
     activityId: activity.activityIdOf(input),
-    agentId: input.agentId,
-    sessionId: input.sessionId,
-    startedAt: input.event.atMs,
     updatedAt: input.event.atMs,
     evidenceRefs: [],
     rawRefs: [`board-control:${verb}:${objectRef}`],
     class: "question",
     verb: controlVerb(verb),
-    objectLabel: objectRef.slice(0, 60),
+    objectLabel: utf8.slice(objectRef, 0, 60),
     phase: outcome == "refused" || outcome == "failed" ? "failed" : "succeeded",
-    outcomeLabel: `${outcome}${detail != "" ? ` \u{2014} ${detail}` : ""}`.slice(0, 80)
+    outcomeLabel: utf8.slice(`${outcome}${detail != "" ? ` \u{2014} ${detail}` : ""}`, 0, 80)
   }
 }
 
@@ -179,5 +169,5 @@ door function noteBoardControl(outcome: BoardControlOutcomeV1, opId: string | nu
   }
   const seq = noteSeq
   noteSeq += 1
-  return activity.ingestActivity({ event: { sourceEventId: `board-control-${atMs}-${seq}`, kind: BOARD_CONTROL_EVENT_KIND, payload: { kind: "map", map: payload }, atMs }, agentId: OPERATOR, sessionId: BOARD_CONTROL_SCOPE, adapterKind: BOARD_CONTROL_ADAPTER })
+  return activity.ingestActivity({ event: { sourceEventId: `board-control-${atMs}-${seq}`, kind: BOARD_CONTROL_EVENT_KIND, payload: { kind: "map", map: payload }, atMs }, sessionId: BOARD_CONTROL_SCOPE, adapterKind: BOARD_CONTROL_ADAPTER })
 }

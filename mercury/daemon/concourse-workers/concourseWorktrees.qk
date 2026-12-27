@@ -7,34 +7,27 @@ type GitAnswer = { ok: bool, stdout: string, stderr: string, unavailable: bool }
 type WorktreeFailureCode = "no-repository" | "git-unavailable" | "unborn-head" | "worktree-create-failed"
 
 type WorktreeEnsureResult =
-  | { kind: "ok", path: string, created: bool, branchName?: string, base?: string }
+  | { kind: "ok", path: string, branchName: string }
   | { kind: "no", code: WorktreeFailureCode, error: string }
 
 type GitInitOutcome = { ok: bool, error?: string }
 
-type WorktreeDirt =
-  | { kind: "clean" }
-  | { kind: "runtime-only", files: string[] }
-  | { kind: "authored", files: string[] }
-
-type ForkCommitState = { committedAhead: int | null, dirt: WorktreeDirt | null }
+type ChatStands = "open" | "deleted" | "rested"
 
 type WorktreeReapOutcome =
-  | { outcome: "reaped" }
+  | { outcome: "reaped", kept: worktree.Kept | null, branch: string, commits: int }
   | { outcome: "noop" }
-  | { outcome: "retained", files: string[], committedAhead?: int }
+  | { outcome: "retained", files: string[], branch: string, commits: int }
   | { outcome: "held", reason: string }
+
+const MADE_BRANCHES = "mercury/"
 
 const FORK_BASE_COMMIT_SUBJECT = "mercury: base commit \u{2014} forking unlocked"
 
 const ALREADY_EXISTS = regex.compile("already exists", "i")
 
-const QUOTED_ENDS = regex.compile("^\"|\"$", "")
-
-const SEPARATORS = regex.compile("[\\\\/]", "")
-
 function workerWorktreeRoot(): string uses files, shell {
-  return `${controlSocket.daemonDir()}/worktrees`
+  return `${daemonHome.daemonDir()}/worktrees`
 }
 
 function workerWorktreePath(runnerId: string): string uses files, shell {
@@ -61,7 +54,7 @@ function workspaceKindOf(workspaceId: string): string uses files {
 }
 
 function git(cwd: string, args: string[], identity: Map<string, string> = new Map()): GitAnswer uses files, shell {
-  const argv = spawnArgs.gitArgs(["-C", cwd].concat(args), cwd)
+  const argv = spawnArgs.hardGit(["-C", cwd].concat(args), cwd)
   let env: Map<string, string> = new Map()
   for (const [name, value] of hostEnv.hostEnv("own")) {
     env.set(name, value)
@@ -71,10 +64,10 @@ function git(cwd: string, args: string[], identity: Map<string, string> = new Ma
   }
   env.set("GIT_OPTIONAL_LOCKS", "0")
   try {
-    const answer = shell.run([gitExe.gitExe()].concat(argv), { timeout: 30000, env: plainWords.env(env, files.system()) })
-    return { ok: answer.code == 0, stdout: answer.stdout, stderr: answer.stderr.slice(0, 400), unavailable: false }
+    const answer = shell.run(argv, { timeout: 30000, env: plainWords.env(env, files.system()) })
+    return { ok: answer.code == 0, stdout: answer.stdout, stderr: utf8.slice(answer.stderr, 0, 400), unavailable: false }
   } catch (e: shell.NotStarted) {
-    return { ok: false, stdout: "", stderr: `git unavailable: ${e.command} did not start`.slice(0, 400), unavailable: true }
+    return { ok: false, stdout: "", stderr: utf8.slice(`git unavailable: ${e.command} did not start`, 0, 400), unavailable: true }
   } catch (e: shell.TimedOut) {
     return { ok: false, stdout: "", stderr: "git timed out after 30s", unavailable: false }
   }
@@ -89,69 +82,30 @@ function forkBaseRef(workspaceId: string): string uses files, shell {
   return "HEAD"
 }
 
-function prepared(workspaceId: string, result: WorktreeEnsureResult): WorktreeEnsureResult uses files, shell, clock, random, screen {
-  if (result.kind == "no") {
-    return result
+function freeFolder(runnerId: string): string uses files, shell {
+  let path = workerWorktreePath(runnerId)
+  for (let n = 2; folders.exists(path); n += 1) {
+    path = workerWorktreePath(`${runnerId}-${n}`)
   }
-  try {
-    worktree.prepareWorktreeFiles(workspaceId, result.path, workspaceId, true, worktree.rulesOf(null), result.created)
-    return result
-  } catch (e: worktree.WorktreeError) {
-    return { kind: "no", code: "worktree-create-failed", error: `The worktree files could not be prepared: ${e.message}` }
-  }
+  return path
 }
 
-function realOf(path: string): string uses files {
-  try {
-    return files.realpath(path)
-  } catch (e: NotFound | Denied) {
-    return path
+function freeBranch(workspaceId: string, wanted: string): string uses files, shell {
+  const taken = git(workspaceId, ["for-each-ref", "--format=%(refname)", `refs/heads/${wanted}*`]).stdout.split("\n")
+  let name = wanted
+  for (let n = 2; taken.includes(`refs/heads/${name}`); n += 1) {
+    name = `${wanted}-${n}`
   }
+  return name
 }
 
-function ensureWorkerWorktree(workspaceId: string, runnerId: string, branchName: string | null): WorktreeEnsureResult uses files, shell, clock, random, screen {
+function ensureWorkerWorktree(workspaceId: string, runnerId: string, wanted: string): WorktreeEnsureResult uses files, shell, clock, random, screen {
   if (workspaceKindOf(workspaceId) == "plain-folder") {
     const refusal = projectBoundary.gitInitRefusal(workspaceId)
     if (refusal != null) {
       return { kind: "no", code: "worktree-create-failed", error: `forking needs a git repository, and Mercury will not start one in ${workspaceId} \u{2014} ${refusal.words}; launch it without a worktree` }
     }
     return { kind: "no", code: "no-repository", error: `forking needs a git repository \u{2014} ${workspaceId} has none yet` }
-  }
-  let path: string | null = null
-  let candidates: string[] = [workerWorktreePath(runnerId)]
-  for (const n of [2, 3, 4, 5, 6]) {
-    candidates.push(workerWorktreePath(`${runnerId}-${n}`))
-  }
-  for (const candidate of candidates) {
-    if (!folders.exists(candidate)) {
-      path = candidate
-      break
-    }
-    if (folders.exists(`${candidate}/.git`)) {
-      const common = git(candidate, ["rev-parse", "--git-common-dir"])
-      let belongsHere = false
-      if (common.ok) {
-        const commonDir = paths.join("posix", candidate, common.stdout.trim())
-        belongsHere = realOf(paths.dirname("posix", commonDir)) == realOf(workspaceId)
-      }
-      const head = git(candidate, ["rev-parse", "--abbrev-ref", "HEAD"])
-      const onBranch = head.ok && head.stdout.trim() != "HEAD" ? head.stdout.trim() : null
-      const branchMatches = branchName == null || onBranch == branchName
-      if (belongsHere && branchMatches) {
-        return prepared(workspaceId, { kind: "ok", path: candidate, created: false, branchName: onBranch })
-      }
-      continue
-    }
-    try {
-      worktreeClone.removeWorktreeFolder(candidate)
-    } catch (e: worktreeClone.LinksKept) {
-      return { kind: "no", code: "worktree-create-failed", error: `partial worktree unremovable: ${e.message}` }
-    }
-    path = candidate
-    break
-  }
-  if (path == null) {
-    return { kind: "no", code: "worktree-create-failed", error: "every candidate worktree slot holds a retained fork \u{2014} merge or clear one first" }
   }
   const headProbe = git(workspaceId, ["rev-parse", "--verify", "--quiet", "HEAD"])
   if (headProbe.unavailable) {
@@ -167,40 +121,30 @@ function ensureWorkerWorktree(workspaceId: string, runnerId: string, branchName:
   if (!daemonHome.ensureDirInDaemonHome("the worktree root", workerWorktreeRoot())) {
     return { kind: "no", code: "worktree-create-failed", error: `the daemon directory ${paths.dirname("posix", workerWorktreeRoot())} is gone \u{2014} no worktree is carved under it` }
   }
-  if (branchName != null) {
-    const base = forkBaseRef(workspaceId)
-    let ladder: string[] = [branchName]
-    for (const n of [2, 3, 4, 5, 6]) {
-      ladder.push(`${branchName}-${n}`)
-    }
-    let name = `${branchName}-${clock.now()}`
-    for (const candidate of ladder) {
-      if (!git(workspaceId, ["rev-parse", "--verify", "--quiet", `refs/heads/${candidate}`]).ok) {
-        name = candidate
-        break
-      }
-    }
-    const add = git(workspaceId, ["worktree", "add", "-b", name, path, base])
-    if (add.ok) {
-      return prepared(workspaceId, { kind: "ok", path, created: true, branchName: name, base })
-    }
+  const path = freeFolder(runnerId)
+  const base = forkBaseRef(workspaceId)
+  let branchName = freeBranch(workspaceId, wanted)
+  const add = worktree.addWorktree(workspaceId, ["-b", branchName, path, base])
+  if (add.code != 0) {
     git(workspaceId, ["worktree", "prune"])
-    const retryName = regex.test(ALREADY_EXISTS, add.stderr) ? `${branchName}-${clock.now()}` : name
-    const retry = git(workspaceId, ["worktree", "add", "-b", retryName, path, base])
-    if (retry.ok) {
-      return prepared(workspaceId, { kind: "ok", path, created: true, branchName: retryName, base })
+    if (regex.test(ALREADY_EXISTS, add.stderr)) {
+      branchName = `${wanted}-${clock.now()}`
     }
-    return { kind: "no", code: "worktree-create-failed", error: `git worktree add failed: ${retry.stderr != "" ? retry.stderr : add.stderr}` }
-  }
-  const add = git(workspaceId, ["worktree", "add", "--detach", path])
-  if (!add.ok) {
-    git(workspaceId, ["worktree", "prune"])
-    const retry = git(workspaceId, ["worktree", "add", "--detach", path])
-    if (!retry.ok) {
+    const retry = worktree.addWorktree(workspaceId, ["-b", branchName, path, base])
+    if (retry.code != 0) {
       return { kind: "no", code: "worktree-create-failed", error: `git worktree add failed: ${retry.stderr != "" ? retry.stderr : add.stderr}` }
     }
   }
-  return prepared(workspaceId, { kind: "ok", path, created: true })
+  try {
+    worktree.prepareWorktreeFiles(workspaceId, path, worktree.rulesOf(null))
+    return { kind: "ok", path, branchName }
+  } catch (e: worktree.WorktreeError) {
+    return { kind: "no", code: "worktree-create-failed", error: `The worktree files could not be prepared: ${e.message}` }
+  }
+}
+
+function hasCommit(folder: string): bool uses files, shell {
+  return git(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).ok
 }
 
 function initGitRepository(folder: string): GitInitOutcome uses files, shell, clock {
@@ -214,97 +158,116 @@ function initGitRepository(folder: string): GitInitOutcome uses files, shell, cl
       return { ok: false, error: init.unavailable ? "git is not installed (or not on PATH)" : init.stderr != "" ? init.stderr : "git init failed" }
     }
   }
-  if (git(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).ok) {
+  if (hasCommit(folder)) {
     return { ok: true }
   }
-  const commit = git(folder, ["commit", "--allow-empty", "-m", FORK_BASE_COMMIT_SUBJECT], foldGit.identityEnv(folder))
-  if (!commit.ok) {
-    return { ok: false, error: commit.stderr != "" ? commit.stderr : "the base commit failed" }
+  const tree = git(folder, ["hash-object", "-w", "-t", "tree", "/dev/null"])
+  const commit = tree.ok ? git(folder, ["commit-tree", tree.stdout.trim(), "-m", FORK_BASE_COMMIT_SUBJECT], foldGit.identityEnv(folder)) : tree
+  const id = commit.stdout.trim()
+  const placed = commit.ok ? git(folder, ["update-ref", "HEAD", id, "0".repeat(id.length)]) : commit
+  if (!placed.ok && !hasCommit(folder)) {
+    return { ok: false, error: placed.stderr != "" ? placed.stderr : "the base commit failed" }
   }
   return { ok: true }
 }
 
-function dirtProbe(path: string): string[] uses files, shell {
-  return ["status", "--porcelain", "--untracked-files=normal"].concat(projectBoundary.projectScopePathspec(path))
+function branchIn(path: string): string uses files {
+  const gitDir = gitFilesystem.resolveGitDir(path)
+  const head = gitDir == null ? null : gitFilesystem.readGitHead(gitDir)
+  return head != null && head.type == "branch" ? head.name : ""
 }
 
-function classifyWorktreeDirt(path: string): WorktreeDirt uses files, shell {
-  return classifyStatusRows(git(path, dirtProbe(path)))
+function laneName(branch: string, path: string): string {
+  return paths.basename("posix", branch == "" ? path : branch)
 }
 
-function classifyStatusRows(status: GitAnswer): WorktreeDirt {
-  if (!status.ok) {
-    return { kind: "authored", files: [`<unreadable: git status failed \u{2014} ${status.stderr.slice(0, 120)}>`] }
-  }
-  const rows = status.stdout.split("\n").filter(row => row != "")
-  if (rows.length == 0) {
-    return { kind: "clean" }
-  }
-  let authored: string[] = []
-  let runtime: string[] = []
-  for (const row of rows) {
-    const flags = row.slice(0, 2)
-    const file = regex.replace(QUOTED_ENDS, row.slice(3), "")
-    const topSegment = regex.split(SEPARATORS, file)[0]
-    if (flags == "??" && projectConfig.PROJECT_CONFIG_DIR_NAMES.includes(topSegment)) {
-      runtime.push(file)
-    } else {
-      authored.push(file)
-    }
-  }
-  if (authored.length > 0) {
-    return { kind: "authored", files: authored }
-  }
-  return { kind: "runtime-only", files: runtime }
-}
-
-function forkCommitState(workspaceId: string, branchName: string, worktreePath: string | null): ForkCommitState uses files, shell {
-  const base = forkBaseRef(workspaceId)
-  const ahead = git(workspaceId, ["rev-list", "--count", `${base}..refs/heads/${branchName}`])
-  const committedAhead = ahead.ok ? int(ahead.stdout.trim()) : null
-  const dirt = worktreePath != null && folders.exists(worktreePath) ? classifyWorktreeDirt(worktreePath) : null
-  return { committedAhead, dirt }
-}
-
-function reapWorkerWorktree(workspaceId: string, runnerId: string, branchName: string | null, worktreePath: string | null): WorktreeReapOutcome uses files, shell, clock, random, screen {
-  const path = worktreePath ?? workerWorktreePath(runnerId)
+function reapWorkerWorktree(workspaceId: string, branchName: string | null, path: string, chat: ChatStands): WorktreeReapOutcome uses files, shell, clock, random, screen {
   if (!folders.exists(path)) {
     git(workspaceId, ["worktree", "prune"])
     return { outcome: "noop" }
   }
-  let dirt: WorktreeDirt | null = null
-  if (branchName != null) {
-    const state = forkCommitState(workspaceId, branchName, path)
-    dirt = state.dirt
-    const ahead = state.committedAhead
-    if (ahead != null && ahead > 0) {
-      const authored = state.dirt
-      return { outcome: "retained", files: authored != null && authored.kind == "authored" ? authored.files : [], committedAhead: ahead }
-    }
+  const locked = worktree.lockWords(path)
+  if (locked != "") {
+    return { outcome: "held", reason: locked }
   }
-  const found = dirt ?? classifyWorktreeDirt(path)
-  if (found.kind == "authored") {
-    debugLog.logForDebugging(`[concourse/worktrees] RETAINED ${runnerId}: authored work present (${found.files.slice(0, 5).join(", ")}${found.files.length > 5 ? ", \u{2026}" : ""})`, "debug")
-    return { outcome: "retained", files: found.files }
+  const changes = delta.readWorktreeDelta(path)
+  const ignored = delta.ignoredWork(path, workspaceId)
+  const loose = delta.worktreeUnreachableCommits(path, null)
+  if (changes.uncertainty != null || ignored == null || loose == null) {
+    return { outcome: "held", reason: "git cannot read it" }
   }
-  try {
-    worktreeClone.releaseWorktreeLinks(path)
-  } catch (e: worktreeClone.LinksKept) {
-    debugLog.logForDebugging(`[concourse/worktrees] reap of ${runnerId} keeps its worktree: ${e.message}`, "warn")
-    return { outcome: "held", reason: e.message }
+  const files = changes.tracked.concat(changes.untrackedAuthored).filter(rel => !delta.isMercuryOwnFile(rel))
+  const branch = branchIn(path)
+  const commits = delta.worktreeUnreachableCommits(path, branch) ?? 0
+  const open = files.length + loose > 0
+  if (open && chat != "rested" || chat == "open" && commits + ignored.length > 0) {
+    return { outcome: "retained", files: chat == "open" ? files.concat(ignored) : files, branch, commits }
   }
-  const aside = worktreeClone.worktreeHoldsClones(path) ? worktreeClone.setWorktreeAside(path) : null
-  const remove = git(workspaceId, ["worktree", "remove", "--force", path])
-  if (aside != null) {
-    worktreeClone.discardSetAside(aside)
-  } else if (!remove.ok || (files.system() == "windows" && folders.exists(path))) {
-    try {
-      worktreeClone.removeWorktreeFolder(path)
-    } catch (e: worktreeClone.LinksKept) {
-      debugLog.logForDebugging(`[concourse/worktrees] reap of ${runnerId} could not remove dir: ${e.message}`, "debug")
-    }
+  const made = branchName ?? ""
+  const name = laneName(made, path)
+  const stays = open ? worktree.workOntoLaneBranch(path, branch, name) : ""
+  if (stays != "") {
+    return { outcome: "held", reason: stays }
   }
-  git(workspaceId, ["worktree", "prune"])
+  const removal = worktree.removeChatWorktree(path, workspaceId, ignored, name)
+  if (removal.run.code != 0) {
+    return { outcome: "held", reason: removal.run.stderr.trim() }
+  }
+  if (made != "" && delta.unreachableCommits(workspaceId, `refs/heads/${made}`, made) == 0) {
+    git(workspaceId, ["branch", "-D", made])
+  }
   worktreeClone.sweepSetAside(paths.dirname("posix", path))
-  return { outcome: "reaped" }
+  return { outcome: "reaped", kept: removal.kept, branch, commits }
+}
+
+function atWork(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+  return rec.endedAt == null && (rec.attachedAt != null || workerIdentity.workerPidAlive(rec))
+}
+
+function endRestedWorktrees(used: (chat: string, at: int) => bool uses files, shell, clock): int uses files, shell, clock, random, screen {
+  const root = workerWorktreeRoot()
+  const entries = files.list(root) catch {
+    return 0
+  }
+  const records = concourseStore.readSessionWorkers().values().concat(concourseStore.olderWorkers()).filter(rec => rec.worktreePath != null)
+  let ended: string[] = []
+  for (const entry of entries) {
+    const path = `${root}/${entry.name}`
+    const own = records.filter(rec => rec.worktreePath == path)
+    if (entry.kind != "folder" || worktreeClone.isWorktreeDebris(path) || own.some(atWork)) {
+      continue
+    }
+    const at = worktree.lastUsedAt(path)
+    if (used("", at) || own.some(rec => used(rec.sessionId, at))) {
+      continue
+    }
+    const last = own.sorted((a, b) => b.spawnedAt - a.spawnedAt).at(0)
+    const branch = last?.branchName ?? branchIn(path)
+    const end = reapWorkerWorktree(last?.workspaceId ?? git.repositoryOr(path), branch.startsWith(MADE_BRANCHES) ? branch : null, path, "rested")
+    if (end.outcome == "reaped") {
+      ended.push(path)
+    } else if (end.outcome == "held") {
+      debugLog.logForDebugging(`[concourse/worktrees] ${path} stays: ${end.reason}`, "debug")
+    }
+  }
+  worktreeClone.sweepSetAside(root)
+  forgetWorktrees(ended)
+  return ended.length
+}
+
+function forgetWorktrees(gone: string[]) uses files, shell, clock, random, screen {
+  if (gone.length == 0) {
+    return
+  }
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    for (const [runnerId, rec] of held) {
+      if (gone.includes(rec.worktreePath ?? "")) {
+        workers.set(runnerId, { ...rec, worktreePath: null })
+      }
+    }
+    return workers
+  }) catch (e) {
+    debugLog.logForDebugging(`[concourse/worktrees] the records still name ${gone.length} removed worktrees: ${e}`, "warn")
+  }
 }

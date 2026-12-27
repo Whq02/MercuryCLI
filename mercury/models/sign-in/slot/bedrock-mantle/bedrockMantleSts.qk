@@ -40,7 +40,7 @@ function minted(answer: slotSignIn.Answer, asked: string, remedy: string): Minte
   if (answer.status < 200 || answer.status > 299) {
     const code = tag(xml, "Code")
     const message = tag(xml, "Message")
-    const said = `AWS STS refused ${asked} (HTTP ${answer.status}${code == null ? "" : `, ${code ?? ""}`}${message == null ? "" : `: ${message ?? ""}`})`
+    const said = `AWS STS refused ${asked} (HTTP ${answer.status}${code == null ? "" : `, ${code}`}${message == null ? "" : `: ${message}`})`
     if (answer.status >= 500 || code == "ThrottlingException" || code == "IDPCommunicationError") {
       fail slotSignIn.Failed { message: `${said}; try again.` }
     }
@@ -58,10 +58,10 @@ function minted(answer: slotSignIn.Answer, asked: string, remedy: string): Minte
   if (accessKeyId == null || secretAccessKey == null || token == null || expires == 0) {
     fail slotSignIn.Failed { message: `AWS STS answered ${asked} with no credentials.` }
   }
-  const sessionToken = collapsed(token ?? "")
-  slotIo.secret(secretAccessKey ?? "")
+  const sessionToken = collapsed(token)
+  slotIo.secret(secretAccessKey)
   slotIo.secret(sessionToken)
-  return { accessKeyId: accessKeyId ?? "", secretAccessKey: secretAccessKey ?? "", sessionToken, expiresAtMs: expires }
+  return { accessKeyId: accessKeyId, secretAccessKey: secretAccessKey, sessionToken, expiresAtMs: expires }
 }
 
 function assumeRole(run: slotSignIn.Run, region: string, source: bedrockMantleSigv4.AwsKeys, role: Role, profile: string): Minted uses network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
@@ -69,11 +69,11 @@ function assumeRole(run: slotSignIn.Run, region: string, source: bedrockMantleSi
   let pairs = [["Action", "AssumeRole"], ["Version", VERSION], ["RoleArn", role.arn], ["RoleSessionName", role.sessionName ?? sessionName(slotIo.now())]]
   const duration = role.duration
   if (duration != null) {
-    pairs.push(["DurationSeconds", duration ?? ""])
+    pairs.push(["DurationSeconds", duration])
   }
   const external = role.externalId
   if (external != null) {
-    pairs.push(["ExternalId", external ?? ""])
+    pairs.push(["ExternalId", external])
   }
   const body = percent.query(pairs)
   const answer = slotIo.fetch(run, "POST", url, bedrockMantleSigv4.signedHeaders(url, "POST", body, FORM, source, region, "sts", slotIo.now()), body)

@@ -1,0 +1,532 @@
+const MOST = 12
+
+const DEEP = 12
+
+const LOOKS = ["read", "readIn", "part", "partAt", "parts", "lines", "notes", "notesFrom", "digest", "stat", "lstat", "list", "listIn", "listUnsorted", "lists", "realpath", "readlink", "held", "changes", "watch", "watchFolder", "unwatch", "wakes", "lock", "lockRange", "unlock", "unlockRange", "chdir", "enroll", "sync", "free", "release", "roots", "storedKeys", "build", "catalog", "system", "target"]
+
+const SHELLS = ["sh", "bash", "zsh", "/bin/sh", "/bin/bash", "/bin/zsh", "cmd", "powershell", "pwsh"]
+
+const LINES = ["-c", "-lc", "/c", "-Command"]
+
+const PAIRS = ["files.rename", "files.move", "files.copy", "files.cloneFolder", "files.exchange", "files.link", "files.symlink"]
+
+type Look = { gate: schema.Gate, supplied: int, given: Map<int, string>, uses: Use[], leads: Map<int, Place[]>, later: Map<int, int[]> }
+
+type Use = { fn: int, call: int, value: int, field: string, door: string, outside: bool }
+
+type Place = { param: int, field: string }
+
+type Held = { id: int, field: string }
+
+function declare(mut t: schema.Tree, start: int): int {
+  const root = declparse.binding(t, tag.GLOBAL)
+  if (t.error == "") {
+    if (wordsOf(t, root).length == 0) {
+      diag.bad(t, start, "give a sealed const a quoted text or a list of quoted texts")
+    }
+    t.seals.push(root)
+  }
+  return root
+}
+
+function wordsOf(t: schema.Tree, root: int): string[] {
+  const value = t.nodes[root].kids[1]
+  let parts: int[] = [value]
+  if (t.nodes[value].tag == tag.LIST_LIT) {
+    parts = t.nodes[value].kids
+  }
+  let words: string[] = []
+  for (const part of parts) {
+    if (t.nodes[part].tag != tag.STRING_LIT || t.nodes[part].text == "") {
+      return []
+    }
+    words.push(t.nodes[part].text)
+  }
+  return words
+}
+
+function gate(mut t: schema.Tree, owner: int) {
+  if (!syntax.eat(t, lex.FOR)) {
+    return
+  }
+  let doors: string[] = []
+  let going = true
+  while (going && t.error == "") {
+    const at = syntax.name(t)
+    const space = syntax.at(t, at)
+    if (space == "files" && !syntax.eat(t, lex.DOT)) {
+      doors.push(space)
+      going = syntax.eat(t, lex.COMMA)
+      continue
+    }
+    if (space != "files") {
+      syntax.want(t, lex.DOT)
+    }
+    const name = `${space}.${syntax.at(t, syntax.name(t))}`
+    if (t.error == "" && t.doors.spaces.has(space) && doortable.called(t.doors, `#${name}`).name != name && !(space == "files" && methods.SPELT.indexOf(name.slice(6, name.length)) >= 0)) {
+      diag.bad(t, at, `write a call of the language that exists, as in ${space == "files" ? "files.write" : "shell.run"}, instead of ${name}`)
+    }
+    doors.push(name)
+    going = syntax.eat(t, lex.COMMA)
+  }
+  let within = ""
+  if (syntax.text(t) == "in") {
+    syntax.advance(t, 1)
+    within = syntax.text(t)
+    if (syntax.kind(t) != tokenkind.STRING || within == "" || within.endsWith("/")) {
+      diag.bad(t, t.cursor, "write the folder in quotes, as in \"app/tools\"")
+    }
+    syntax.take(t)
+  }
+  let except = -1
+  if (syntax.text(t) == "except") {
+    syntax.advance(t, 1)
+    const at = syntax.name(t)
+    except = ast.leaf(t, tag.KIND_TYPE, syntax.at(t, at), at)
+  }
+  t.gates.push({ owner: owner, doors: doors, within: within, except: except })
+}
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  let found: string[] = []
+  for (const root of t.seals) {
+    const words = wordsOf(t, root)
+    const home = bindings.moduleOf(t, root)
+    const file = syntax.unit(t, t.nodes[root].tok)
+    const listed = t.nodes[t.nodes[root].kids[1]].tag == tag.LIST_LIT
+    const said = listed ? `["${words.join("\", \"")}"]` : `"${words[0]}"`
+    for (let id = 0; id < t.nodes.length; id += 1) {
+      if (t.nodes[id].ref != root && !written(t, id, words, listed) || syntax.unit(t, t.nodes[id].tok) == file) {
+        continue
+      }
+      const line = diag.at(t, t.nodes[id].tok, `call a function of ${home} here: ${home}.${t.nodes[root].text} is sealed, and only ${home} writes ${said}`)
+      if (found.indexOf(line) < 0) {
+        found.push(line)
+      }
+    }
+  }
+  if (found.length > 0 && b.error == "") {
+    b.error = found.slice(0, MOST).join("\n")
+  }
+}
+
+function guard(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
+  const root = statements.home(t, b)
+  let found: string[] = []
+  for (const gate of t.gates) {
+    if (statements.own(root, t.files[syntax.unit(t, t.nodes[gate.owner].tok)].path)) {
+      guarded(t, b, graph, gate, found)
+    }
+  }
+  if (found.length > 0 && b.error == "") {
+    b.error = found.slice(0, MOST).join("\n")
+  }
+}
+
+function guarded(t: schema.Tree, b: schema.Table, graph: callers.Calls, gate: schema.Gate, mut found: string[]) {
+  const list = gate.except < 0 ? -1 : constant(t, gate.except)
+  if (gate.except >= 0 && (list < 0 || wordsOf(t, list).length == 0)) {
+    const name = t.nodes[gate.except].text
+    found.push(diag.at(t, t.nodes[gate.except].tok, `give ${name} quoted names in this file, as in const ${name} = ["clock.start"]`))
+    return
+  }
+  const names = list < 0 ? [] : t.nodes[t.nodes[list].kids[1]].kids
+  let look: Look = { gate: gate, supplied: suppliedBy(t, "compiler/spelt.qk"), given: new Map(), uses: [], leads: new Map(), later: new Map() }
+  for (const door of gate.doors) {
+    if (door != "files" && !t.doors.spaces.has(door.slice(0, door.indexOf("."))) && !lent(t, b, look, door)) {
+      found.push(diag.at(t, t.nodes[gate.owner].tok, `write the name of a function that exists after for, instead of ${door}`))
+    }
+  }
+  for (const fn of b.functions) {
+    if (t.nodes[fn].kids[3] >= 0 && !t.files[syntax.unit(t, t.nodes[fn].tok)].path.startsWith("compiler/")) {
+      opened(t, b, look, fn, t.nodes[fn].kids[3])
+    }
+  }
+  let uses = look.uses
+  let used: Map<string, bool> = new Map()
+  let handing: Map<string, bool> = new Map()
+  for (let i = 0; i < uses.length; i += 1) {
+    const use = uses[i]
+    if (use.outside && (gate.within == "" || t.files[syntax.unit(t, t.nodes[use.fn].tok)].path.startsWith(gate.within + "/"))) {
+      used.set(nameOf(t, use.fn), true)
+      if (!listed(t, names, nameOf(t, use.fn))) {
+        tell(t, gate, list, use, found)
+      }
+    }
+    let places: Place[] = []
+    handed(t, look, use.fn, use.value, use.field, 0, places)
+    let key = `${use.fn}`
+    for (const place of places) {
+      key += ` ${place.param} ${place.field}`
+    }
+    let at = places.length == 0 || handing.has(key) ? -1 : callers.first(graph, use.fn)
+    handing.set(key, true)
+    while (at >= 0) {
+      const args = ast.tail(t, graph.links[at], 1)
+      const caller = graph.links[at + 1]
+      let given: Held[] = []
+      let cleared = false
+      for (const place of places) {
+        if (place.param < args.length) {
+          const value = held(t, args[place.param], place.field, 0)
+          given.push(value)
+          cleared = cleared || carries(t, b, look, caller, value.id, 0)
+        }
+      }
+      for (const value of given) {
+        if (value.id >= 0 && !cleared) {
+          const outside = value.field == "" && bindings.moduleOf(t, caller) != bindings.moduleOf(t, use.fn)
+          uses.push({ fn: caller, call: graph.links[at], value: value.id, field: value.field, door: nameOf(t, use.fn), outside: outside })
+        }
+      }
+      at = graph.links[at + 2]
+    }
+  }
+  if (t.verified.size > 0) {
+    return
+  }
+  for (const each of names) {
+    if (!used.has(t.nodes[each].text) && present(t, t.nodes[each].text)) {
+      found.push(diag.at(t, t.nodes[each].tok, `remove "${t.nodes[each].text}" from ${t.nodes[list].text}: that function gives nothing of its own to ${gate.doors.join(", ")}`))
+    }
+  }
+}
+
+function present(t: schema.Tree, name: string): bool {
+  const module = name.slice(0, name.indexOf("."))
+  for (const file of t.files) {
+    if (file.name == module) {
+      return true
+    }
+  }
+  return false
+}
+
+function tell(t: schema.Tree, gate: schema.Gate, list: int, use: Use, mut found: string[]) {
+  const home = bindings.moduleOf(t, gate.owner)
+  const sealed = `${home}.${t.nodes[gate.owner].text}`
+  const own = list < 0 ? "" : `. If this is for the work of the program itself, write "${nameOf(t, use.fn)}" in ${home}.${t.nodes[list].text}`
+  const said = diag.at(t, t.nodes[use.call].tok, `give ${use.door} a value from a ${sealed}, which only a function of ${home} makes${own}`)
+  if (found.indexOf(said) < 0) {
+    found.push(said)
+  }
+}
+
+function nameOf(t: schema.Tree, fn: int): string {
+  const name = `${bindings.moduleOf(t, fn)}.${t.nodes[fn].text}`
+  const cut = name.indexOf("<")
+  return cut < 0 ? name : name.slice(0, cut)
+}
+
+function constant(t: schema.Tree, named: int): int {
+  const file = syntax.unit(t, t.nodes[named].tok)
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.GLOBAL && t.nodes[root].text == t.nodes[named].text && syntax.unit(t, t.nodes[root].tok) == file) {
+      return root
+    }
+  }
+  return -1
+}
+
+function listed(t: schema.Tree, names: int[], name: string): bool {
+  for (const each of names) {
+    if (t.nodes[each].text == name) {
+      return true
+    }
+  }
+  return false
+}
+
+function opened(t: schema.Tree, b: schema.Table, mut look: Look, fn: int, id: int) {
+  if (id < 0) {
+    return
+  }
+  const door = t.nodes[id].tag == tag.CALL ? doorOf(t, look, id) : ""
+  if (door != "") {
+    const args = ast.tail(t, id, 1)
+    let cleared = false
+    for (const arg of args) {
+      cleared = cleared || carries(t, b, look, fn, arg, 0)
+    }
+    if (!cleared) {
+      look.uses.push({ fn: fn, call: id, value: args[0], field: "", door: door, outside: true })
+      if (PAIRS.indexOf(door) >= 0) {
+        look.uses.push({ fn: fn, call: id, value: args[1], field: "", door: door, outside: true })
+      }
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    opened(t, b, look, fn, kid)
+  }
+}
+
+function doorOf(t: schema.Tree, look: Look, call: int): string {
+  const ref = t.nodes[call].ref
+  const mine = ref < 0 || look.given.size == 0 ? null : look.given.get(ref)
+  if (mine != null) {
+    return mine
+  }
+  if (ref >= 0 ? syntax.unit(t, t.nodes[ref].tok) != look.supplied : t.nodes[call].target.indexOf(".") < 0) {
+    return ""
+  }
+  const name = ref < 0 ? readings.operation(t, call) : methods.SPELT.indexOf(t.nodes[ref].text.split("<")[0]) < 0 ? "" : `files.${t.nodes[ref].text.split("<")[0]}`
+  for (const door of look.gate.doors) {
+    if (door == "files" && name.startsWith("files.") && LOOKS.indexOf(name.split(".")[1]) < 0) {
+      return name
+    }
+    if (name == door || door != "files" && name.startsWith(door + ".")) {
+      return door
+    }
+  }
+  return ""
+}
+
+function lent(t: schema.Tree, b: schema.Table, mut look: Look, door: string): bool {
+  const name = door.slice(door.indexOf(".") + 1, door.length)
+  let known = false
+  for (const fn of b.functions) {
+    if (t.nodes[fn].text.startsWith(name) && nameOf(t, fn) == door) {
+      look.given.set(fn, door)
+      known = true
+    }
+  }
+  return known
+}
+
+function suppliedBy(t: schema.Tree, path: string): int {
+  for (let file = 0; file < t.files.length; file += 1) {
+    if (t.files[file].path == path) {
+      return file
+    }
+  }
+  return -1
+}
+
+function held(t: schema.Tree, id: int, field: string, depth: int): Held {
+  if (field == "" || id < 0 || depth > DEEP) {
+    return { id: id, field: field }
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.NAME || kind == tag.MEMBER) {
+    const root = callers.rootOf(t, id)
+    const from = root < 0 ? 0 : t.nodes[root].tag
+    if (from == tag.PARAM || from == tag.MUT_PARAM) {
+      return { id: id, field: field }
+    }
+    if (kind == tag.MEMBER) {
+      return held(t, kids[0], `${t.nodes[id].text}.${field}`, depth + 1)
+    }
+    return from == tag.CONST_DECL || from == tag.LET_DECL ? held(t, t.nodes[root].kids[1], field, depth + 1) : { id: -1, field: "" }
+  }
+  const at = field.indexOf(".")
+  const first = at < 0 ? field : field.slice(0, at)
+  if (kind == tag.RECORD_LIT) {
+    for (const entry of kids) {
+      if (t.nodes[entry].tag == tag.ENTRY && t.nodes[entry].text == first) {
+        return held(t, t.nodes[entry].kids[t.nodes[entry].kids.length - 1], at < 0 ? "" : field.slice(at + 1, field.length), depth + 1)
+      }
+    }
+  }
+  return { id: -1, field: "" }
+}
+
+function handed(t: schema.Tree, mut look: Look, fn: int, id: int, field: string, depth: int, mut places: Place[]) {
+  if (id < 0 || depth > DEEP) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  const ref = t.nodes[id].ref
+  if (kind == tag.NAME) {
+    const param = callers.paramsOf(t, fn).indexOf(ref)
+    if (param >= 0) {
+      places.push({ param: param, field: field })
+      return
+    }
+    for (const value of valuesOf(t, look, fn, ref)) {
+      const given = held(t, value, field, 0)
+      handed(t, look, fn, given.id, given.field, depth + 1, places)
+    }
+    return
+  }
+  if (kind == tag.MEMBER) {
+    handed(t, look, fn, kids[0], field == "" ? t.nodes[id].text : `${t.nodes[id].text}.${field}`, depth + 1, places)
+    return
+  }
+  if (kind == tag.CALL) {
+    const args = ast.tail(t, id, 1)
+    if (ref < 0 && t.nodes[kids[0]].tag == tag.MEMBER) {
+      handed(t, look, fn, t.nodes[kids[0]].kids[0], "", depth + 1, places)
+    } else if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
+      for (const lead of leadsOf(t, look, ref)) {
+        if (lead.param < args.length) {
+          const given = held(t, args[lead.param], lead.field, 0)
+          handed(t, look, fn, given.id, given.field, depth + 1, places)
+        }
+      }
+    }
+    return
+  }
+  if (kind == tag.TERNARY) {
+    handed(t, look, fn, kids[1], "", depth + 1, places)
+    handed(t, look, fn, kids[2], "", depth + 1, places)
+    return
+  }
+  if (kind == tag.LIST_LIT && spelled(t, kids)) {
+    handed(t, look, fn, lineOf(t, kids), "", depth + 1, places)
+    return
+  }
+  if (kids.length == 0 || kind == tag.INDEX || kind == tag.ARROW) {
+    return
+  }
+  handed(t, look, fn, kids[0], "", depth + 1, places)
+}
+
+function valuesOf(t: schema.Tree, mut look: Look, fn: int, decl: int): int[] {
+  if (decl < 0 || t.nodes[decl].tag != tag.CONST_DECL && t.nodes[decl].tag != tag.LET_DECL) {
+    return []
+  }
+  const known = look.later.get(decl)
+  if (known != null) {
+    return known
+  }
+  let values: int[] = [t.nodes[decl].kids[1]]
+  if (t.nodes[decl].tag == tag.LET_DECL) {
+    assigned(t, t.nodes[fn].kids[3], decl, values)
+  }
+  look.later.set(decl, values)
+  return values
+}
+
+function assigned(t: schema.Tree, id: int, decl: int, mut values: int[]) {
+  if (id < 0) {
+    return
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.ASSIGN && t.nodes[kids[0]].tag == tag.NAME && t.nodes[kids[0]].ref == decl) {
+    values.push(kids[1])
+  }
+  if (values.length == 1 && t.nodes[id].tag == tag.CALL && t.nodes[kids[0]].tag == tag.MEMBER && t.nodes[kids[0]].text == "push" && empty(t, values[0])) {
+    const list = t.nodes[kids[0]].kids[0]
+    if (t.nodes[list].tag == tag.NAME && t.nodes[list].ref == decl) {
+      values.push(kids[1])
+    }
+  }
+  for (const kid of kids) {
+    assigned(t, kid, decl, values)
+  }
+}
+
+function empty(t: schema.Tree, id: int): bool {
+  return id >= 0 && t.nodes[id].tag == tag.LIST_LIT && t.nodes[id].kids.length == 0
+}
+
+function leadsOf(t: schema.Tree, mut look: Look, fn: int): Place[] {
+  const known = look.leads.get(fn)
+  if (known != null) {
+    return known
+  }
+  look.leads.set(fn, [])
+  let places: Place[] = []
+  const home = bindings.moduleOf(t, fn)
+  if (home == "shell") {
+    places.push({ param: 0, field: "" })
+  } else if (home == "paths") {
+    for (let i = 1; i < callers.paramsOf(t, fn).length; i += 1) {
+      places.push({ param: i, field: "" })
+    }
+  } else if (t.nodes[fn].kids[3] >= 0) {
+    led(t, look, fn, t.nodes[fn].kids[3], places)
+  }
+  look.leads.set(fn, places)
+  return places
+}
+
+function led(t: schema.Tree, mut look: Look, fn: int, id: int, mut places: Place[]) {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.RETURN_STMT) {
+    if (kids.length > 0) {
+      handed(t, look, fn, kids[0], "", 0, places)
+    }
+    return
+  }
+  for (const kid of kids) {
+    led(t, look, fn, kid, places)
+  }
+}
+
+function lineOf(t: schema.Tree, words: int[]): int {
+  if (t.nodes[words[0]].tag == tag.STRING_LIT && SHELLS.indexOf(t.nodes[words[0]].text) < 0) {
+    return -1
+  }
+  for (let i = 1; i + 1 < words.length; i += 1) {
+    if (t.nodes[words[i]].tag == tag.STRING_LIT && LINES.indexOf(t.nodes[words[i]].text) >= 0) {
+      return words[i + 1]
+    }
+  }
+  return -1
+}
+
+function spelled(t: schema.Tree, words: int[]): bool {
+  for (const word of words) {
+    if (t.nodes[word].tag == tag.STRING_LIT) {
+      return true
+    }
+  }
+  return false
+}
+
+function carries(t: schema.Tree, b: schema.Table, mut look: Look, fn: int, id: int, depth: int): bool {
+  if (id < 0 || depth > DEEP) {
+    return false
+  }
+  if (t.nodes[id].ty > 0 && borne(t, b, look.gate, t.nodes[id].ty)) {
+    return true
+  }
+  const parts = t.nodes[id].tag == tag.NAME ? valuesOf(t, look, fn, t.nodes[id].ref) : t.nodes[id].kids
+  for (const part of parts) {
+    if (carries(t, b, look, fn, part, depth + 1)) {
+      return true
+    }
+  }
+  return false
+}
+
+function borne(t: schema.Tree, b: schema.Table, gate: schema.Gate, ty: int): bool {
+  for (const decl of tagged.decls(t, b, t.types[typekey.base(t, ty)])) {
+    if (decl == gate.owner) {
+      return true
+    }
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      for (const field of t.nodes[arm].kids) {
+        if (tagged.decls(t, b, t.types[typekey.base(t, t.nodes[field].ty)]).indexOf(gate.owner) >= 0) {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+function written(t: schema.Tree, id: int, words: string[], listed: bool): bool {
+  if (!listed) {
+    return t.nodes[id].tag == tag.STRING_LIT && t.nodes[id].text.indexOf(words[0]) >= 0
+  }
+  if (t.nodes[id].tag != tag.LIST_LIT) {
+    return false
+  }
+  const parts = t.nodes[id].kids
+  let next = 0
+  for (const part of parts) {
+    const same = t.nodes[part].tag == tag.STRING_LIT
+    next = same && t.nodes[part].text == words[next] ? next + 1 : same && t.nodes[part].text == words[0] ? 1 : 0
+    if (next == words.length) {
+      return true
+    }
+  }
+  return false
+}

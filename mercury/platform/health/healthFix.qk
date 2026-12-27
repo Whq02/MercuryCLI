@@ -1,4 +1,4 @@
-type AppliedFix = { id: string, label: string, plan: string, remedyClass: "safe" | "destructive", applied: healthCertCore.RemedyOutcome, verified: healthCertCore.RemedyOutcome | null }
+type AppliedFix = { id: string, plan: string, remedyClass: "safe" | "destructive", applied: healthCertCore.RemedyOutcome, verified: healthCertCore.RemedyOutcome | null }
 
 type Skipped = { id: string, reason: string }
 
@@ -11,7 +11,7 @@ function healthFixEnabled(): bool uses shell {
 function applyRemedy(check: healthCertCore.HealthCheck): AppliedFix uses files, shell, clock, network, random, secrets, screen {
   const remedy = check.remedy
   if (remedy == null) {
-    return { id: check.id, label: check.label, plan: "(no remedy attached)", remedyClass: "safe", applied: { ok: false, note: "check carries no executable remedy" }, verified: null }
+    return { id: check.id, plan: "(no remedy attached)", remedyClass: "safe", applied: { ok: false, note: "check carries no executable remedy" }, verified: null }
   }
   let applied: healthCertCore.RemedyOutcome = { ok: false, note: "" }
   let verified: healthCertCore.RemedyOutcome | null = null
@@ -21,9 +21,9 @@ function applyRemedy(check: healthCertCore.HealthCheck): AppliedFix uses files, 
   } catch (e: shell.NotStarted) {
     applied = { ok: false, note: `the remedy could not start ${e.command}` }
   } catch (e: NetFailure) {
-    applied = { ok: false, note: `threw: ${`${e}`.slice(0, 140)}` }
+    applied = { ok: false, note: `threw: ${utf8.slice(`${e}`, 0, 140)}` }
   }
-  return { id: check.id, label: check.label, plan: remedy.plan, remedyClass: remedy.class, applied, verified }
+  return { id: check.id, plan: remedy.plan, remedyClass: remedy.class, applied, verified }
 }
 
 function runHeadlessFix(cert: healthCertCore.HealthCertificate, only: string | null, yes: bool): HeadlessFixResult uses files, shell, clock, network, random, secrets, screen {

@@ -29,11 +29,12 @@ const STATE = `function state() {
 }`
 
 const CONSENT = `function consent() {
-  var reject = ['#onetrust-reject-all-handler', '.ot-pc-refuse-all-handler', '#didomi-notice-disagree-button', '.didomi-continue-without-agreeing', '#CybotCookiebotDialogBodyButtonDecline', '#truste-consent-required', '.qc-cmp2-summary-buttons button[mode="secondary"]', 'button[data-testid="uc-deny-all-button"]', '.cmpboxbtnno', '.sp_choice_type_REJECT_ALL', 'button.fc-cta-do-not-consent', '#tarteaucitronAllDenied2', '.cc-deny', 'button[aria-label="Reject all"]'];
-  var accept = ['#onetrust-accept-btn-handler', '#didomi-notice-agree-button', '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll', '#truste-consent-button', '.qc-cmp2-summary-buttons button[mode="primary"]', 'button[data-testid="uc-accept-all-button"]', '.cmpboxbtnyes', '.sp_choice_type_11', 'button.fc-cta-consent', '.cc-allow', '.cc-dismiss', 'button[aria-label="Accept all"]'];
+  var reject = ['#onetrust-reject-all-handler', '.ot-pc-refuse-all-handler', '#didomi-notice-disagree-button', '.didomi-continue-without-agreeing', '#CybotCookiebotDialogBodyButtonDecline', '#truste-consent-required', '.qc-cmp2-summary-buttons button[mode="secondary"]', 'button[data-testid="uc-deny-all-button"]', '.cmpboxbtnno', '.sp_choice_type_REJECT_ALL', 'button.fc-cta-do-not-consent', '#tarteaucitronAllDenied2', '.cc-deny'];
+  var accept = ['#onetrust-accept-btn-handler', '#didomi-notice-agree-button', '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll', '#truste-consent-button', '.qc-cmp2-summary-buttons button[mode="primary"]', 'button[data-testid="uc-accept-all-button"]', '.cmpboxbtnyes', '.sp_choice_type_11', 'button.fc-cta-consent', '.cc-allow', '.cc-dismiss'];
   var no = /^(reject|decline|deny|refuse|disagree)( all)?( optional| non-essential| additional)?( cookies)?$|^(allow |use |accept )?(only )?(necessary|essential|required|strictly necessary)( cookies)?( only)?$|^continue without (accepting|agreeing)|^(alle ablehnen|ablehnen|nur notwendige|tout refuser|refuser|continuer sans accepter|rechazar todo|rechazar|rifiuta tutto|rifiuta|alles weigeren|weigeren|odrzuć wszystkie)$/i;
   var yes = /^(accept all|accept all cookies|accept cookies|accept|agree|i agree|agree and continue|allow all|allow all cookies|got it|alle akzeptieren|akzeptieren|tout accepter|accepter|aceptar todo|aceptar|accetta tutto|accetta|alles accepteren|accepteren|zaakceptuj wszystkie)$/i;
-  var boxes = /cookie|consent|gdpr|privacy|cmp|onetrust|didomi|truste|usercentrics|banner|notice/i;
+  var cookies = /cookie|gdpr|dsgvo|rgpd|traceur|ciastecz|personali[sz]ed ad|value your privacy/i;
+  var buttons = 'button, [role="button"], a, input[type="button"], input[type="submit"]';
   var whole = /(^|\\.)consent\\.|^guce\\.|(^|\\.)cmp\\./.test(location.hostname);
   function visible(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; }
   function roots() {
@@ -51,22 +52,33 @@ const CONSENT = `function consent() {
     }
     return '';
   }
-  function boxed(el) {
-    for (var p = el; p && p !== document.body; p = p.parentElement) {
-      if (boxes.test((p.id || '') + ' ' + (typeof p.className === 'string' ? p.className : ''))) return true;
-      if (p.getAttribute && (p.getAttribute('role') === 'dialog' || p.getAttribute('aria-modal') === 'true')) return true;
+  function answered(node) {
+    return node.nodeType === 1 && Array.from(node.querySelectorAll(buttons)).some(function (b) { return no.test(label(b)) || yes.test(label(b)); });
+  }
+  function text(node) {
+    if (node.nodeType !== 1) return node.nodeType === 3 ? node.data : '';
+    if (node.matches(buttons) || !visible(node)) return '';
+    var own = node.innerText;
+    node.querySelectorAll('a').forEach(function (a) { own = own.replace(a.innerText, ''); });
+    return /\\p{L}/u.test(own) ? node.innerText : '';
+  }
+  function asksForCookies(el) {
+    var said = '';
+    for (var at = el; at && at !== document.body; at = at.parentElement || at.getRootNode().host) {
+      for (var before = at.previousSibling; before && !answered(before); before = before.previousSibling) said += ' ' + text(before);
+      if (said.trim().length > 20) return cookies.test(said);
     }
     return false;
   }
   function scan(words) {
     var rs = roots();
     for (var j = 0; j < rs.length; j++) {
-      var els = rs[j].querySelectorAll('button, [role="button"], a, input[type="button"], input[type="submit"]');
+      var els = rs[j].querySelectorAll(buttons);
       for (var k = 0; k < els.length; k++) {
         var el = els[k];
         var said = label(el);
         if (!said || said.length > 40 || !words.test(said) || !visible(el)) continue;
-        if (rs[j] === document && !whole && !boxed(el)) continue;
+        if (!(whole ? cookies.test(document.body.innerText) : asksForCookies(el))) continue;
         el.click();
         return said.slice(0, 60);
       }
@@ -154,7 +166,7 @@ function evaluated(mut w: sessionShapes.World, tab: int, script: string, until: 
     return null
   }
   const frame = cdpPage.mainFrame(w, at.h, at.p)
-  return cdp.field(cdpPage.evaluate(w, at.h, at.target, frame, "main", script, [], true, until), "value")
+  return wirecore.at(cdpPage.evaluate(w, at.h, at.target, frame, "main", script, [], true, until), "value")
 }
 
 function settle(mut w: sessionShapes.World, tab: int, started: clock.Awake, settleUntil: clock.Awake, challengeUntil: clock.Awake): Settled uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
@@ -163,7 +175,7 @@ function settle(mut w: sessionShapes.World, tab: int, started: clock.Awake, sett
   let lastUrl = ""
   let steady = 0
   while (true) {
-    const challenged = seen.state != null && cdp.flag(seen.state, "challenge")
+    const challenged = seen.state != null && wirecore.isTrue(seen.state, "challenge")
     if (clock.awake() >= (challenged ? challengeUntil : settleUntil)) {
       return seen
     }
@@ -178,14 +190,14 @@ function settle(mut w: sessionShapes.World, tab: int, started: clock.Awake, sett
       return seen
     }
     if (state != null) {
-      seen = { state, challenged: seen.challenged || cdp.flag(state, "challenge") }
+      seen = { state, challenged: seen.challenged || wirecore.isTrue(state, "challenge") }
       const length = cdp.number(state, "length")
-      const url = cdp.text(state, "url")
-      steady = !cdp.flag(state, "challenge") && length > 0.0 && length == last && url == lastUrl ? steady + 1 : 0
+      const url = wirecore.text(state, "url")
+      steady = !wirecore.isTrue(state, "challenge") && length > 0.0 && length == last && url == lastUrl ? steady + 1 : 0
       last = length
       lastUrl = url
       const quiet = cdpPage.lifecycleDone(w, at.h, at.p, cdpPage.mainFrame(w, at.h, at.p), ["networkAlmostIdle"]) || clock.awake() >= started + QUIET_MS
-      if (steady >= 3 && quiet && cdp.text(state, "ready") == "complete" && clock.awake() >= started + LEAST_SETTLE_MS) {
+      if (steady >= 3 && quiet && wirecore.text(state, "ready") == "complete" && clock.awake() >= started + LEAST_SETTLE_MS) {
         return seen
       }
     }
@@ -196,7 +208,7 @@ function settle(mut w: sessionShapes.World, tab: int, started: clock.Awake, sett
 
 function render(mut w: sessionShapes.World, url: string): Rendered uses files, network, shell, clock, random, secrets {
   try {
-    const session = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: TAB, births: true, downloads: null })
+    const session = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: TAB, births: true, downloads: null, comesBack: false })
     if (session.tab < 0) {
       return blank(session.state)
     }
@@ -212,7 +224,7 @@ function render(mut w: sessionShapes.World, url: string): Rendered uses files, n
     }
     let settled = settle(w, session.tab, started, started + SETTLE_MS, started + CHALLENGE_MS)
     let closed = ""
-    if (settled.state != null && !cdp.flag(settled.state, "challenge")) {
+    if (settled.state != null && !wirecore.isTrue(settled.state, "challenge")) {
       const said = evaluated(w, session.tab, CONSENT, clock.awake() + CONSENT_SETTLE_MS)
       closed = said != null && said.kind == "string" ? said.string : ""
       if (closed != "") {
@@ -226,9 +238,9 @@ function render(mut w: sessionShapes.World, url: string): Rendered uses files, n
       }
     }
     const state = settled.state
-    const blocked = state != null && cdp.flag(state, "challenge")
+    const blocked = state != null && wirecore.isTrue(state, "challenge")
     const got = evaluated(w, session.tab, PAGE, clock.awake() + 5000)
-    return { status: response == null ? 0 : response.status, url: cdp.text(got, "url"), title: cdp.text(got, "title"), html: cdp.text(got, "html"), wall: blocked ? cdp.text(state, "title") : "", cleared: settled.challenged && !blocked, closed, error: "" }
+    return { status: response == null ? 0 : response.status, url: wirecore.text(got, "url"), title: wirecore.text(got, "title"), html: wirecore.text(got, "html"), wall: blocked ? wirecore.text(state, "title") : "", cleared: settled.challenged && !blocked, closed, error: "" }
   } catch (e: cdp.Halted) {
     return blank("halted")
   } catch (e: cdp.Protocol) {
@@ -250,7 +262,7 @@ function serve(mut w: sessionShapes.World, body: string): string uses files, net
 
 function rendered(url: string, use: tool.Use): Rendered uses files, network, shell, clock, random, secrets {
   const owner = resolveOwner.processOwnerForLane(use.seat)
-  const reply = browserActor.ask(chromiumSearch.ownerFor(owner), BrowserTool.lane(use.seat), `${MARK}${json.stringify({ url })}`, use.seat) catch (e: rpcMail.Fell) {
+  const reply = browserActor.ask(chromiumSearch.ownerFor(owner), tool.ownerOf(use.seat), `${MARK}${json.stringify({ url })}`, use.seat) catch (e: rpcMail.Fell) {
     return blank(`${e.what} at ${e.at}`)
   }
   return json.parse<Rendered>(reply) catch {
@@ -276,18 +288,22 @@ function read(url: string, use: tool.Use, why: resultText.Pair, least: int): Rea
   if (got.status >= 400 && !got.cleared) {
     return { page: null, note: resultText.format(webFetchResultWords.CHROMIUM_STATUS, [["code", `${got.status}`]]) }
   }
-  const content = jsSpace.trim(turndown.turndown(got.html))
+  const turned = turndown.turndown(got.html, got.url, turndown.tongueOf(got.html))
+  const content = jsSpace.trim(turned.text)
   if (content.length < least) {
     return { page: null, note: resultText.format(webFetchResultWords.CHROMIUM_THIN, [["count", `${content.length}`]]) }
   }
-  let notes = [webResultText.compose(webFetchResultWords.CHROMIUM_READ, [["why", why]])]
+  let notes: resultText.Pair[] = []
   if (got.closed != "") {
     notes.push(resultText.format(webFetchResultWords.CHROMIUM_CONSENT, [["label", got.closed]]))
   }
   if (pageAccess.paywalled(got.html) || pageAccess.freeNo(got.html)) {
     notes.push(webFetchResultWords.CHROMIUM_TEASER)
   }
-  const page: fetchContent.FetchedContent = { bytes: got.html.length, code: 200, codeText: "OK", content, contentType: "text/html", notice: webResultText.join(notes, " "), persistedPath: "", persistedSize: 0 }
+  notes = [...notes, ...fetchResultText.webFetchLeftOut(turned)]
+  const read = resultText.fill(webFetchResultWords.CHROMIUM_READ.today, [["why", why.today]])
+  const notice: resultText.Pair = { today: [read, ...notes.map(note => note.today)].join(" "), text: notes.map(note => note.text).join(" ") }
+  const page: fetchContent.FetchedContent = { bytes: got.html.length, code: 200, codeText: "OK", content, contentType: "text/html", notice, persistedPath: "", persistedSize: 0 }
   return { page, note: webResultText.raw("") }
 }
 

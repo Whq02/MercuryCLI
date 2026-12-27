@@ -28,20 +28,14 @@ function numberOf(v: json.Value): int | null {
     return v.int
   }
   if (v != null && v.kind == "decimal") {
-    const n = parseFloat(v.literal) ?? -1.0
+    const n = parseFloat(v.literal)
     return Number.isFinite(n) ? Math.round(n) : null
   }
   return null
 }
 
-function ended(tag: string, success: bool, lastStatus: string, rows: int, totalBytes: int | null, error: string | null, words: string): setupTypes.PullResult {
-  let result: setupTypes.PullResult = { skipped: false, success, lastStatus, rows, words: `${tag}: ${words}` }
-  if (totalBytes != null) {
-    result.totalBytes = totalBytes
-  }
-  if (error != null) {
-    result.error = error
-  }
+function ended(tag: string, success: bool, words: string): setupTypes.PullResult {
+  let result: setupTypes.PullResult = { success, words: `${tag}: ${words}` }
   return result
 }
 
@@ -49,7 +43,7 @@ function pullModel(root: string, tag: string, onProgress: (p: setupTypes.PullPro
   const idle = `no row for ${setupTypes.SETUP_PULL_IDLE_MS / 1000} s`
   const port = localDiscovery.loopbackPort(root)
   if (port == null) {
-    return ended(tag, false, "", 0, null, `${root} is not on this machine`, `pull failed: ${root} is not on this machine`)
+    return ended(tag, false, `pull failed: ${root} is not on this machine`)
   }
   const rest = root.slice(localDiscovery.LOOPBACK.length)
   const slash = rest.indexOf("/")
@@ -64,7 +58,7 @@ function pullModel(root: string, tag: string, onProgress: (p: setupTypes.PullPro
   while (true) {
     if (run.stopped()) {
       loophttp.close(c)
-      return ended(tag, false, lastStatus, rows, totalBytes, "cancelled", rows == 0 ? "pull failed: cancelled" : `pull broke off after ${rows} rows: cancelled`)
+      return ended(tag, false, rows == 0 ? "pull failed: cancelled" : `pull broke off after ${rows} rows: cancelled`)
     }
     const nothing: int[] = []
     const piece = c.done ? nothing : loophttp.next(c)
@@ -76,16 +70,16 @@ function pullModel(root: string, tag: string, onProgress: (p: setupTypes.PullPro
           rest += String.fromCharCode(...loophttp.next(c))
         }
         loophttp.close(c)
-        const said = setupIo.str(wirecore.at(wirecore.parse(rest), "error"))
+        const said = wirecore.stated(wirecore.at(wirecore.parse(rest), "error"))
         const detail = said != null ? `HTTP ${c.http.code}: ${said}` : `HTTP ${c.http.code}`
-        return ended(tag, false, lastStatus, rows, totalBytes, detail, `pull refused: ${detail}`)
+        return ended(tag, false, `pull refused: ${detail}`)
       }
     }
     if (piece.length == 0 && c.done) {
       if (c.http.code == 0 || (c.fault != "" && held.trim() == "")) {
         const why = c.fault == "timeout" ? idle : c.error != "" ? c.error : "no answer"
         loophttp.close(c)
-        return ended(tag, false, lastStatus, rows, totalBytes, why, rows == 0 ? `pull failed: ${why}` : `pull broke off after ${rows} rows: ${why}`)
+        return ended(tag, false, rows == 0 ? `pull failed: ${why}` : `pull broke off after ${rows} rows: ${why}`)
       }
     }
     held += String.fromCharCode(...piece)
@@ -96,20 +90,20 @@ function pullModel(root: string, tag: string, onProgress: (p: setupTypes.PullPro
       if (line == "") {
         continue
       }
-      const row = setupIo.rec(wirecore.parse(line))
+      const row = jsonvalue.recordOf(wirecore.parse(line))
       if (row == null) {
         continue
       }
       rows += 1
-      const failed = setupIo.str(wirecore.at(row, "error"))
+      const failed = wirecore.stated(wirecore.at(row, "error"))
       if (failed != null) {
         loophttp.close(c)
-        return ended(tag, false, lastStatus, rows, totalBytes, failed, `pull failed: ${failed}`)
+        return ended(tag, false, `pull failed: ${failed}`)
       }
-      const status = setupIo.str(wirecore.at(row, "status")) ?? ""
+      const status = wirecore.stated(wirecore.at(row, "status")) ?? ""
       lastStatus = status
       let parts: PullParts = { status }
-      const digest = setupIo.str(wirecore.at(row, "digest"))
+      const digest = wirecore.stated(wirecore.at(row, "digest"))
       if (digest != null) {
         parts.digest = digest
       }
@@ -125,23 +119,11 @@ function pullModel(root: string, tag: string, onProgress: (p: setupTypes.PullPro
           totalBytes = total
         }
       }
-      let progress: setupTypes.PullProgress = { status, line: pullProgressLine(parts) }
-      if (parts.digest != null) {
-        progress.digest = parts.digest
-      }
-      if (parts.completed != null) {
-        progress.completed = parts.completed
-      }
-      if (parts.total != null) {
-        progress.total = parts.total
-      }
-      if (parts.percent != null) {
-        progress.percent = parts.percent
-      }
+      let progress: setupTypes.PullProgress = { line: pullProgressLine(parts) }
       onProgress(progress)
       if (status == "success") {
         loophttp.close(c)
-        return ended(tag, true, status, rows, totalBytes, null, `success${totalBytes != null ? `${itemGap.GAP}${localServerMemory.gbWords(totalBytes)}` : ""}${itemGap.GAP}${rows} rows`)
+        return ended(tag, true, `success${totalBytes != null ? `${itemGap.GAP}${localServerMemory.gbWords(totalBytes)}` : ""}${itemGap.GAP}${rows} rows`)
       }
     }
     if (c.done && piece.length == 0) {
@@ -149,5 +131,5 @@ function pullModel(root: string, tag: string, onProgress: (p: setupTypes.PullPro
     }
   }
   loophttp.close(c)
-  return ended(tag, false, lastStatus, rows, totalBytes, "the stream ended without a success row", `the stream ended after ${rows} rows without success (last: ${lastStatus != "" ? lastStatus : "none"})`)
+  return ended(tag, false, `the stream ended after ${rows} rows without success (last: ${lastStatus != "" ? lastStatus : "none"})`)
 }

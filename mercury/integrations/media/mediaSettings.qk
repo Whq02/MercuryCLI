@@ -12,27 +12,17 @@ type MediaSettings = { enabled?: bool, root?: string, host?: string, imageModel?
 
 type MediaHealth = { status: "off" | "ok" | "warn", evidence: string, fix?: string }
 
-function textOf(section: json.Value, key: string): string | null {
-  const found = wirecore.at(section, key)
-  return found != null && found.kind == "string" ? found.string : null
-}
-
-function flagOf(section: json.Value, key: string): bool | null {
-  const found = wirecore.at(section, key)
-  return found != null && found.kind == "bool" ? found.bool : null
-}
-
 function readMediaSettings(): MediaSettings uses files, shell {
   const merged = wirecore.at(settings.getInitialSettings(), "media")
   const trusted = wirecore.at(settings.getEnabledSettingsForSource("userSettings"), "media")
   const local = wirecore.at(settings.getEnabledSettingsForSource("localSettings"), "media")
   return {
-    enabled: flagOf(local, "enabled") ?? flagOf(trusted, "enabled") ?? false,
-    root: textOf(merged, "root"),
-    host: textOf(local, "host") ?? textOf(trusted, "host"),
-    imageModel: textOf(merged, "imageModel"),
-    videoModel: textOf(merged, "videoModel"),
-    serverPath: textOf(trusted, "serverPath"),
+    enabled: wirecore.boolOrNull(local, "enabled") ?? wirecore.boolOrNull(trusted, "enabled") ?? false,
+    root: wirecore.textOrNull(merged, "root"),
+    host: wirecore.textOrNull(local, "host") ?? wirecore.textOrNull(trusted, "host"),
+    imageModel: wirecore.textOrNull(merged, "imageModel"),
+    videoModel: wirecore.textOrNull(merged, "videoModel"),
+    serverPath: wirecore.textOrNull(trusted, "serverPath"),
   }
 }
 
@@ -59,16 +49,16 @@ function mediaRoot(given: MediaSettings): string uses files, shell fails MediaFa
 
 function mediaEnvironment(given: MediaSettings): Map<string, string> uses files, shell fails MediaFailed {
   const style = filesPath.style()
-  if (given.serverPath != null && !paths.isAbsolute(style, given.serverPath ?? "")) {
+  if (given.serverPath != null && !paths.isAbsolute(style, given.serverPath)) {
     fail MediaFailed { message: "media.serverPath must be an absolute path." }
   }
   let env: Map<string, string> = new Map()
   env.set("MEDIA_ROOT", mediaRoot(given))
   if (given.host != null) {
-    const remote = paths.join(style, paths.join(style, paths.join(style, settings.home() ?? ".", "host"), "media"), given.host ?? "")
+    const remote = paths.join(style, paths.join(style, paths.join(style, settings.home() ?? ".", "host"), "media"), given.host)
     env.set("MEDIA_REMOTE_STATE", paths.join(style, remote, "connection.json"))
     env.set("MEDIA_REMOTE_ACTIVITY", paths.join(style, remote, "activity.json"))
-    env.set("MEDIA_REMOTE_ID", given.host ?? "")
+    env.set("MEDIA_REMOTE_ID", given.host)
   }
   return env
 }
@@ -166,8 +156,8 @@ function hostHealth(root: string, id: string): MediaHealth uses files, shell {
   if (saved == null) {
     return { status: "warn", evidence: `Media runtime state could not be read (${jsonfault.message(text) ?? UNREADABLE})` }
   }
-  const installed = flagOf(saved, "installed") ?? false
-  return installed ? { status: "ok", evidence: textOf(saved, "location") ?? "" } : { status: "warn", evidence: RUNTIME_MISSING }
+  const installed = wirecore.boolOrNull(saved, "installed") ?? false
+  return installed ? { status: "ok", evidence: wirecore.textOrNull(saved, "location") ?? "" } : { status: "warn", evidence: RUNTIME_MISSING }
 }
 
 function mediaHealth(given: MediaSettings): MediaHealth uses files, shell {
@@ -198,7 +188,7 @@ function mediaHealth(given: MediaSettings): MediaHealth uses files, shell {
   if (record == null) {
     return { status: "warn", evidence: `Media runtime state could not be read (${jsonfault.message(text) ?? UNREADABLE})` }
   }
-  const binary = textOf(record, "binary") ?? textOf(record, "server") ?? ""
+  const binary = wirecore.textOrNull(record, "binary") ?? wirecore.textOrNull(record, "server") ?? ""
   if (binary == "") {
     return { status: "warn", evidence: RUNTIME_MISSING }
   }

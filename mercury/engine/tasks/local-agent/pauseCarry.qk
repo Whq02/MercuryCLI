@@ -13,7 +13,7 @@ function write(name: string, saved: Record) uses files, shell, clock, random, sc
   }
 }
 
-function clear(name: string) uses files, clock {
+function clear(name: string) uses files, shell, screen, clock, random {
   const record = crew.attached()
   if (record != "") {
     try {
@@ -21,9 +21,40 @@ function clear(name: string) uses files, clock {
     } catch (e: NotFound) {
       return
     } catch (e: Denied) {
-      crew.notify(systemNotice.reminder(`Crewmate "${name}": its pause record ${path(record, name)} could not be removed (${e})`), clock.now())
+      commandQueue.takes({ value: systemNotice.reminder(`Crewmate "${name}": its pause record ${path(record, name)} could not be removed (${e})`), ride: "quiet", priority: "next" }, clock.now())
     }
   }
+}
+
+function stopPath(record: string, name: string): string {
+  return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.stop.json`
+}
+
+function stop(name: string, at: int) uses files, shell, clock, random, screen {
+  const record = crew.attached()
+  if (record != "") {
+    files.write(stopPath(record, name), json.stringify({ at })) catch (e) {
+      debugLog.logForDebugging(`agent lifecycle: the stop of ${name} could not be saved: ${e}`, "warn")
+    }
+  }
+}
+
+function goesOn(name: string) uses files, shell, screen, clock, random {
+  const record = crew.attached()
+  if (record != "") {
+    try {
+      files.remove(stopPath(record, name))
+    } catch (e: NotFound) {
+      return
+    } catch (e: Denied) {
+      commandQueue.takes({ value: systemNotice.reminder(`Crewmate "${name}": its stop record ${stopPath(record, name)} could not be removed (${e})`), ride: "quiet", priority: "next" }, clock.now())
+    }
+  }
+}
+
+function stopped(record: string, name: string): bool uses files {
+  files.read(stopPath(record, name)) catch { return false }
+  return true
 }
 
 function read(record: string, name: string): Record | null uses files {

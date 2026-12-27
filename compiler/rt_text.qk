@@ -1,3 +1,5 @@
+const MOST = 0x7fffffffffff
+
 function make(h: block, size: number): text {
   const out: text = rt_heap.alloc(h, layout.TEXT + size + 1)
   store(out + layout.SHAPE, h + layout.STRING_SHAPE)
@@ -26,6 +28,23 @@ function join(h: block, left: text, right: text): text {
   return out
 }
 
+function times(h: block, text: text, count: int): text {
+  const size = load(text + layout.LENGTH)
+  if (count == 1) {
+    return rt_share.gain(text)
+  }
+  const whole = count < 1 || size == 0 ? 0 : count < MOST / size ? count * size : MOST
+  const out = make(h, whole)
+  rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, whole == 0 ? 0 : size)
+  let done = size
+  while (done < whole) {
+    const more = done < whole - done ? done : whole - done
+    rt_bytes.copy(out + layout.TEXT + done, out + layout.TEXT, more)
+    done += more
+  }
+  return out
+}
+
 function joined(h: block, left: text, right: text): text {
   const out = join(h, left, right)
   rt_share.lose(h, left)
@@ -36,6 +55,17 @@ function joined(h: block, left: text, right: text): text {
 function appended(h: block, text: text, piece: text): text {
   const out = append(h, text, piece)
   rt_share.lose(h, piece)
+  return out
+}
+
+function extend(h: block, piece: text, now: text, before: text): text {
+  if (now == before) {
+    rt_share.lose(h, before)
+    return append(h, before, piece)
+  }
+  const out = join(h, before, piece)
+  rt_share.lose(h, now)
+  rt_share.lose(h, before)
   return out
 }
 
@@ -118,12 +148,45 @@ function clip(index: number, size: number): number {
   return at < size ? at : size
 }
 
+function piece(h: block, start: block, size: number): text {
+  if (size > layout.SHORT_TEXT) return from(h, start, size)
+  const empty = literal("")
+  if (size == 0) return empty
+  const offset = (load(empty + layout.TEXT) >> 32) & 0xffffffff
+  if (offset == 0) return from(h, start, size)
+  const table = empty + offset * 8
+  const limits = load(table)
+  const slots = limits & 0xffffffff
+  const mask = (limits >> 32) & 0xffffffff
+  let head = 0
+  if (size >= 8) {
+    head = load(start)
+  } else {
+    for (let i = size - 1; i >= 0; i -= 1) { head = head << 8 | load8(start + i) }
+  }
+  const hash = layout.literalKey(size, head, size > 8 ? load(start + size - 8) : 0)
+  let slot = hash & slots
+  while (true) {
+    const pair = load(table + 8 + (slot & -2) * 4)
+    const word = pair >> ((slot & 1) * 32) & 0xffffffff
+    if (word == 0) break
+    if (((word ^ hash) & (0xffffffff - mask)) == 0) {
+      const candidate: text = table - (word & mask) * 8
+      if (load(candidate + layout.LENGTH) == size && rt_bytes.compare(start, candidate + layout.TEXT, size) == 0) {
+        return candidate
+      }
+    }
+    slot = (slot + 1) & slots
+  }
+  return from(h, start, size)
+}
+
 function slice(h: block, text: text, start: number, end: number): text {
   const size = load(text + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
   if (a == 0 && b == size) { return rt_share.gain(text) }
-  return b <= a ? literal("") : from(h, text + layout.TEXT + a, b - a)
+  return b <= a ? literal("") : piece(h, text + layout.TEXT + a, b - a)
 }
 
 function codes(h: block, list: list, start: number, end: number): text {
@@ -188,16 +251,29 @@ function expand(data: block, from: block, count: number) {
 
 function cased(h: block, text: text, first: number): text {
   const size = load(text + layout.LENGTH)
+  const from = text + layout.TEXT
+  const ones = 0x0101010101010101
+  const low = (128 - first) * ones
+  const high = (102 - first) * ones
   let out = text
-  for (let i = 0; i < size; i += 1) {
-    const c = load8(text + layout.TEXT + i)
-    if (c >= first && c < first + 26) {
+  let i = 0
+  while (i < size) {
+    const whole = size - i >= 8
+    const v = whole ? load(from + i) : load8(from + i)
+    const seven = v & ones * 127
+    const turn = ((seven + low ^ seven + high) & (v ^ -1)) >> 2 & ones << 5
+    if (turn != 0) {
       if (out == text) {
         out = make(h, size)
-        rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, size)
+        rt_bytes.copy(out + layout.TEXT, from, size)
       }
-      store8(out + layout.TEXT + i, c ^ 32)
+      if (whole) {
+        store(out + layout.TEXT + i, v ^ turn)
+      } else {
+        store8(out + layout.TEXT + i, v ^ turn)
+      }
     }
+    i += whole ? 8 : 1
   }
   return out == text ? rt_share.gain(text) : out
 }
@@ -217,7 +293,7 @@ function trim(h: block, text: text, sides: int): text {
     start += step
     step = blankAt(base + start, base + end)
   }
-  return end - start == size ? rt_share.gain(text) : from(h, base + start, end - start)
+  return end - start == size ? rt_share.gain(text) : piece(h, base + start, end - start)
 }
 
 function blankAt(at: block, end: block): int {
@@ -336,6 +412,23 @@ function jsonWidth(text: text, base: block, length: number): int {
     }
   }
   return size
+}
+
+function jsonPlain(text: text, index: number): number {
+  const base = text + layout.TEXT
+  const length = load(text + layout.LENGTH)
+  let i = index
+  while (i + 8 <= length && jsonRun(load(base + i))) {
+    i += 8
+  }
+  while (i < length) {
+    const c = load8(base + i)
+    if (c < 32 || c == 34 || c == 92 || c >= 128) {
+      return i
+    }
+    i += 1
+  }
+  return i
 }
 
 function jsonToken(h: block, text: text): text {

@@ -47,6 +47,7 @@ function readCatalogueIfPending(family: string, force: bool): bool uses files, s
   if (!isKeyedCatalogueFamily(family)) {
     return false
   }
+  catalogueAccount.settle()
   if (family == "anthropic") {
     anthropicCatalogue.primed()
   }

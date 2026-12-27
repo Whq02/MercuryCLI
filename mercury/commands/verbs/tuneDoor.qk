@@ -37,8 +37,10 @@ function readPointer(path: string): Pointer | null uses files fails TuneFailed {
   let text = ""
   try {
     text = files.read(path)
-  } catch {
+  } catch (e: files.NotFound) {
     return null
+  } catch (e: files.Denied) {
+    fail TuneFailed { message: "Tune installation failed; the previous installation is unchanged" }
   }
   const parsed = json.parse(text) catch {
     fail TuneFailed { message: "Invalid Tune installation pointer" }

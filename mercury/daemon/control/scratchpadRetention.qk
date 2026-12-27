@@ -71,7 +71,7 @@ function recordedOwners(includeStale: bool, before: int | null): OwnerCensus use
       continue
     }
     if (record.home == home && scratchpad.isSessionScratchpad(record.dir)) {
-      owners.push(record.procStart == null ? { home, dir: record.dir, pid: record.pid } : { home, dir: record.dir, pid: record.pid, procStart: record.procStart ?? "" })
+      owners.push(record)
     }
   }
   return { owners, stale }
@@ -84,7 +84,7 @@ function workerOwners(): scratchpad.ScratchpadOwner[] uses files, shell {
   }
   const home = settings.home() ?? ""
   let owners: scratchpad.ScratchpadOwner[] = []
-  for (const worker of snapshot.workers.values()) {
+  for (const worker of [...snapshot.workers.values(), ...concourseStore.olderWorkers()]) {
     const dir = filesystem.scratchpadDirFor(worker.worktreePath ?? worker.workspaceId, worker.sessionId)
     if (!scratchpad.isSessionScratchpad(dir)) {
       continue

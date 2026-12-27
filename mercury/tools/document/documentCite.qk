@@ -29,16 +29,6 @@ function source(style: string): string {
   return "https://github.com/citation-style-language/styles/blob/master/apa.csl"
 }
 
-function replaceAll(text: string, re: regex.Regex, each: (m: regex.Match) => string): string {
-  let out = ""
-  let at = 0
-  for (const m of regex.all(re, text)) {
-    out += text.slice(at, m.groups[0]) + each(m)
-    at = m.groups[1]
-  }
-  return out + text.slice(at)
-}
-
 function combining(accent: string): string {
   switch (accent) {
     case "\"":
@@ -68,9 +58,9 @@ function combining(accent: string): string {
 }
 
 function cleanTex(value: string): string {
-  let text = replaceAll(value, ACCENT, m => unicodeNormalize.normalize(value.slice(m.groups[4], m.groups[5]) + combining(value.slice(m.groups[2], m.groups[3])), "NFC"))
-  text = replaceAll(text, COMMAND, _m => "")
-  text = replaceAll(text, ESCAPED, m => text.slice(m.groups[2], m.groups[3]))
+  let text = strings.replaceEach(value, ACCENT, m => unicodeNormalize.normalize(value.slice(m.groups[4], m.groups[5]) + combining(value.slice(m.groups[2], m.groups[3])), "NFC"))
+  text = strings.replaceEach(text, COMMAND, _m => "")
+  text = strings.replaceEach(text, ESCAPED, m => text.slice(m.groups[2], m.groups[3]))
   return text.split("{").join("").split("}").join("").split("~").join(" ").split("--").join("\u{2013}").trim()
 }
 
@@ -362,11 +352,6 @@ function fieldsFor(records: Record[], record: Record, seen: string[]): Map<strin
   return out
 }
 
-function stringField(m: Map<string, json.Value>, key: string): string | null {
-  const v = m.get(key)
-  return v != null && v.kind == "string" ? v.string : null
-}
-
 function firstString(v: json.Value | null): string | null {
   if (v != null && v.kind == "list" && v.list.length > 0) {
     const first = v.list[0]
@@ -385,7 +370,7 @@ function resolveDois(dois: string[]): documentSchema.Reference[] uses network fa
     }
     let response: network.Response = { status: 0, headers: new Map(), body: "" }
     try {
-      response = network.request({ method: "GET", url: `https://api.crossref.org/works/${webUrl.encodeURIComponent(doi)}`, headers: { Accept: "application/json", "User-Agent": "Mercury-Document/1.0 (https://mercury-cli.ai)" }, timeoutMs: 30000 })
+      response = network.request({ method: "GET", url: `https://api.crossref.org/works/${percent.component(doi)}`, headers: { Accept: "application/json", "User-Agent": "Mercury-Document/1.0 (https://mercury-cli.ai)" }, wholeMs: 30000 })
     } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
       fail documentSchema.DocumentError { message: documentResultWords.FETCH_FAILED.today, modelMessage: documentResultWords.FETCH_FAILED.text }
     }
@@ -418,11 +403,11 @@ function resolveDois(dois: string[]): documentSchema.Reference[] uses network fa
         if (a == null || a.kind != "map") {
           continue
         }
-        const family = stringField(a.map, "family") ?? stringField(a.map, "name") ?? ""
+        const family = jsonvalue.textOf(a.map.get("family")) ?? jsonvalue.textOf(a.map.get("name")) ?? ""
         if (family == "") {
           continue
         }
-        authors.push({ family, given: stringField(a.map, "given") })
+        authors.push({ family, given: jsonvalue.textOf(a.map.get("given")) })
       }
     }
     let ref: documentSchema.Reference = { id: doi, doi, title, authors }
@@ -438,10 +423,10 @@ function resolveDois(dois: string[]): documentSchema.Reference[] uses network fa
       }
     }
     ref.container = firstString(m.get("container-title"))
-    ref.volume = stringField(m, "volume")
-    ref.issue = stringField(m, "issue")
-    ref.publisher = stringField(m, "publisher")
-    ref.pages = stringField(m, "page")
+    ref.volume = jsonvalue.textOf(m.get("volume"))
+    ref.issue = jsonvalue.textOf(m.get("issue"))
+    ref.publisher = jsonvalue.textOf(m.get("publisher"))
+    ref.pages = jsonvalue.textOf(m.get("page"))
     refs.push(ref)
   }
   return refs
@@ -479,7 +464,7 @@ function joinNames(names: string[], and: string): string {
 }
 
 function md(text: string): string {
-  const escaped = replaceAll(text, MD_SPECIAL, m => `\\${text.slice(m.groups[0], m.groups[1])}`)
+  const escaped = strings.replaceEach(text, MD_SPECIAL, m => `\\${text.slice(m.groups[0], m.groups[1])}`)
   let out = ""
   let newline = false
   for (let i = 0; i < escaped.length; i += 1) {
@@ -498,16 +483,12 @@ function md(text: string): string {
 }
 
 function collapse(text: string): string {
-  return replaceAll(text, SPACES, _m => " ").trim()
-}
-
-function sortKey(text: string): string {
-  return unicodeNormalize.normalize(text, "NFD").toLowerCase()
+  return strings.replaceEach(text, SPACES, _m => " ").trim()
 }
 
 function compare(a: string, b: string): int {
-  const x = sortKey(a)
-  const y = sortKey(b)
+  const x = wardsRefusals.folded(a)
+  const y = wardsRefusals.folded(b)
   return x < y ? -1 : x > y ? 1 : 0
 }
 
@@ -573,7 +554,7 @@ function formatReferences(references: documentSchema.Reference[], style: string)
     const url = r.url ?? ""
     const link = doi != "" ? `https://doi.org/${regex.test(DOI_LINK, doi) ? doi.slice(doi.indexOf("doi.org/") + 8) : doi}` : url != "" && (url.toLowerCase().startsWith("http://") || url.toLowerCase().startsWith("https://")) ? url : ""
     const pagesRaw = r.pages
-    const pages = pagesRaw == null ? "" : replaceAll(pagesRaw.split("--").join("\u{2013}"), PAGE_DASH, m => `${pagesRaw.split("--").join("\u{2013}").slice(m.groups[2], m.groups[3])}\u{2013}${pagesRaw.split("--").join("\u{2013}").slice(m.groups[4], m.groups[5])}`)
+    const pages = pagesRaw == null ? "" : strings.replaceEach(pagesRaw.split("--").join("\u{2013}"), PAGE_DASH, m => `${pagesRaw.split("--").join("\u{2013}").slice(m.groups[2], m.groups[3])}\u{2013}${pagesRaw.split("--").join("\u{2013}").slice(m.groups[4], m.groups[5])}`)
     const listed = joinNames(family, style == "apa" ? "&" : "and")
     const short = family.length > 2 ? `${family[0]} et al.` : listed != "" ? listed : title
     keys.push({ id: r.id, inText: style == "ieee" ? `[${index + 1}]` : `(${short}${style == "chicago" ? " " : ", "}${year})` })

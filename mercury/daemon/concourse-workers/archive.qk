@@ -31,16 +31,20 @@ function refusal(rec: concourseRecord.ConcourseWorkerRecordV1): ArchiveOutcome |
   return null
 }
 
+function processEnded(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+  return (rec.stoppedAt != null || rec.crash != null) && !workerIdentity.workerPidAlive(rec) && !roster.has(rec.runnerId).alive
+}
+
 function archiveIdleSession(rec: concourseRecord.ConcourseWorkerRecordV1, by: string): ArchiveOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
   const check = refusal(rec)
   if (check != null) {
     return check
   }
-  if (rec.parkedAt == null && rec.stoppedAt == null) {
+  if (rec.parkedAt == null && rec.stoppedAt == null && !processEnded(rec)) {
     if (!workerIdentity.workerPidAlive(rec)) {
       return UNAVAILABLE
     }
-    if (park.retireConcourseSession(rec.sessionId, by, concourseRecord.ARCHIVE_REASON, false).outcome != "parked") {
+    if (park.retireConcourseSession(rec.sessionId, by, concourseRecord.ARCHIVE_REASON, "person").outcome != "parked") {
       return BUSY
     }
     const retired = concourseStore.readSessionWorkers().get(rec.runnerId)
@@ -55,7 +59,7 @@ function archiveIdleSession(rec: concourseRecord.ConcourseWorkerRecordV1, by: st
     }
     if (current.parkedAt != null) {
       workers.set(rec.runnerId, { ...current, parkReason: concourseRecord.ARCHIVE_REASON })
-    } else if (current.stoppedAt != null && !workerIdentity.workerPidAlive(current)) {
+    } else if (processEnded(current)) {
       workers.set(rec.runnerId, concourseRecord.stampParked(current, by, concourseRecord.ARCHIVE_REASON, now))
     }
     return workers

@@ -43,10 +43,6 @@ function hostMatches(host: string, pattern: string): bool {
   return wanted.startsWith("*.") ? host.endsWith(wanted.slice(1)) : host == wanted
 }
 
-function hostOf(url: webUrl.Url): string {
-  return url.port == "" ? url.hostname : `${url.hostname}:${url.port}`
-}
-
 function hostsOf(signIn: signInList.SignIn, fields: Map<string, string>): string[] {
   const hosts = slotRoster.flowsOf(signIn.id).hosts
   return hosts == null ? [] : hosts(fields)
@@ -58,7 +54,7 @@ function addressRefusal(signIn: signInList.SignIn, fields: Map<string, string>, 
   if (url != null && url.protocol == scheme && url.username == "" && url.password == "" && hosts.some(pattern => hostMatches(url.hostname.toLowerCase(), pattern))) {
     return null
   }
-  const named = url == null ? "an address that is not a URL" : url.protocol != scheme ? `${url.protocol}//${hostOf(url)}, which is not ${scheme.slice(0, scheme.length - 1)}` : url.username != "" || url.password != "" ? `${hostOf(url)} with a user name in the address` : hostOf(url)
+  const named = url == null ? "an address that is not a URL" : url.protocol != scheme ? `${url.protocol}//${webUrl.hostOf(url)}, which is not ${scheme.slice(0, scheme.length - 1)}` : url.username != "" || url.password != "" ? `${webUrl.hostOf(url)} with a user name in the address` : webUrl.hostOf(url)
   return `${signIn.label} would have been sent to ${named}, which is not one of its addresses (${hosts.join(", ")}); nothing was sent there.`
 }
 
@@ -83,7 +79,7 @@ function nextHop(from: webUrl.Url, to: webUrl.Url, status: int, method: string, 
     return { address: webUrl.href(to), method: "GET", headers: plain, body: "", refused: "" }
   }
   if (body != "" && crosses) {
-    return { address: "", method, headers: kept, body, refused: `${hostOf(to)}, which would have been sent the request's body again` }
+    return { address: "", method, headers: kept, body, refused: `${webUrl.hostOf(to)}, which would have been sent the request's body again` }
   }
   return { address: webUrl.href(to), method, headers: kept, body, refused: "" }
 }

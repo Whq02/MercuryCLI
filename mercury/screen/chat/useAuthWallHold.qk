@@ -1,6 +1,6 @@
-type HeldPrompt = { errorUuid: string, text: string, mode: "prompt" | "bash", wall: authWallHold.Wall, epoch: int, model: string, aside: bool }
+type HeldPrompt = { back: imageStore.PastedAgain, wall: authWallHold.Wall, epoch: int, model: string, aside: bool }
 
-type ResendDoor = "logins" | "model"
+type ResendDoor = "logins" | "model" | "reset"
 
 type ResendFacts = { door: ResendDoor, epoch: int, model: string, walled: bool, composerText: string }
 
@@ -30,7 +30,7 @@ door function keep(next: HeldPrompt | null) {
 
 door function setAside(text: string, at: int): bool {
   const hold = held
-  if (hold == null || hold.wall == "switch" || hold.aside || at != text.length || text.trim() != hold.text.trim()) {
+  if (hold == null || hold.wall == "switch" || hold.aside || at != text.length || text.trim() != hold.back.text.trim()) {
     return false
   }
   held = { ...hold, aside: true }
@@ -49,7 +49,7 @@ function decideResend(hold: HeldPrompt | null, facts: ResendFacts): "send" | "ke
   if (hold == null) {
     return "none"
   }
-  if (facts.walled || hold.wall != "sign-in" && facts.door != "model") {
+  if (facts.walled || (hold.wall == "sign-in" ? facts.door == "reset" : facts.door == "logins")) {
     return "keep"
   }
   if (facts.door == "logins" && facts.epoch == hold.epoch) {
@@ -58,7 +58,7 @@ function decideResend(hold: HeldPrompt | null, facts: ResendFacts): "send" | "ke
   if (facts.door == "model" && facts.model == hold.model) {
     return "keep"
   }
-  if (facts.composerText.trim() != (hold.wall == "switch" || hold.aside ? "" : hold.text.trim())) {
+  if (facts.composerText.trim() != (hold.wall == "switch" || hold.aside ? "" : hold.back.text.trim())) {
     return "keep"
   }
   return "send"
@@ -78,35 +78,46 @@ function composerText(): string {
   return chat.readAppState(state => state.composer.input.text) ?? ""
 }
 
+function emptied() {
+  chat.setAppState(state => ({ ...state, composer: { ...state.composer, input: input.clear(state.composer.input), pastedContents: new Map() } }))
+}
+
 function observed(history: dialog.Turn[]) uses files, shell, clock, secrets {
   const hold = authWallHold.promptBehindAuthWall(history, openedAtMs()) ?? authWallHold.promptBehindSwitch(history, openedAtMs())
   if (hold == null) {
-    if (heldPrompt()?.wall == "switch") {
+    const was = heldPrompt()
+    const elsewhere = was?.wall == "sign-in" && authWallHold.lastTyped(history).trim() == was?.back.text.trim()
+    if (was?.wall == "switch" || elsewhere) {
       keep(null)
+    }
+    if (elsewhere && composerText().trim() == was?.back.text.trim()) {
+      emptied()
     }
     return
   }
   if (!firstSight(hold.errorUuid)) {
     return
   }
-  keep({ ...hold, epoch: signInLedger.signInLedgerEpoch(), model: currentModel(), aside: false })
+  const back = imageStore.pastedAgain(hold.text, hold.pictures)
+  keep({ back, wall: hold.wall, epoch: signInLedger.signInLedgerEpoch(), model: currentModel(), aside: false })
   if (hold.wall != "switch" && composerText().trim() == "") {
-    chat.setAppState(state => ({ ...state, composer: { ...state.composer, input: input.insert(input.clear(state.composer.input), hold.text) } }))
+    chat.setAppState(state => ({ ...state, composer: useComposerAttachments.putBack(state.composer, back, state.composer.mode) }))
   }
 }
 
-function afterDoor(door: ResendDoor) uses files, shell, clock, secrets {
+function afterDoor(door: ResendDoor): bool uses files, shell, clock, secrets {
   const hold = heldPrompt()
   if (hold == null) {
-    return
+    return false
   }
-  oauthLifecycle.invalidateOnDiskChange()
+  globalConfig.readGlobalConfigAgain()
   const current = currentModel()
   const verdict = decideResend(hold, { door, epoch: signInLedger.signInLedgerEpoch(), model: current, walled: credentialWall.credentialWallLineForModel(current) != null, composerText: composerText() })
   if (verdict != "send") {
-    return
+    return false
   }
   keep(null)
-  chat.setAppState(state => ({ ...state, composer: { ...state.composer, input: input.clear(state.composer.input) } }))
-  chat.queue(hold.text)
+  emptied()
+  chat.queue(hold.back.text, hold.back.pastedContents)
+  return true
 }

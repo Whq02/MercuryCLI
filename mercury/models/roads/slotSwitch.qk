@@ -2,11 +2,11 @@ type SlotKind = "subscription" | "api-key"
 
 type OtherSlot = { kind: SlotKind, label: string, walled: bool, wallKnown: bool, resetsAtMs?: int }
 
-type SlotSeatView = { family: string, active?: SlotKind, activeLabel?: string, other?: OtherSlot, envPinned?: string }
+type SlotSeatView = { active?: SlotKind, activeLabel?: string, other?: OtherSlot, envPinned?: string }
 
 type DepartedWall = { kind: SlotKind, resetsAtMs: int }
 
-type SlotSwitchOutcome = { switched: bool, family: string, from?: SlotKind, to?: SlotKind, receipt: string }
+type SlotSwitchOutcome = { switched: bool, receipt: string }
 
 let departedAnthropicWall: DepartedWall | null = null
 
@@ -81,7 +81,7 @@ function slotSeatView(family: string, nowMs: int): SlotSeatView uses files, shel
     const subscription = openaiAccounts.subscriptionConnected()
     const keySource = openaiKeySource()
     const account = openaiCatalogue.resolveOpenaiAccount()
-    let view: SlotSeatView = { family }
+    let view: SlotSeatView = {}
     if (account == null) {
       return view
     }
@@ -100,7 +100,7 @@ function slotSeatView(family: string, nowMs: int): SlotSeatView uses files, shel
     }
     return view
   }
-  let view: SlotSeatView = { family }
+  let view: SlotSeatView = {}
   const pinned = anthropicEnvCredential()
   if (pinned != null) {
     view.envPinned = pinned
@@ -174,19 +174,19 @@ function switchActiveSlot(family: string, to: SlotKind | null): SlotSwitchOutcom
   const view = slotSeatView(family, nowMs)
   const pinned = view.envPinned
   if (pinned != null) {
-    return { switched: false, family, receipt: `${pinned} owns the ${family} credential \u{2014} the shell's environment variable wins; unset it to switch slots here` }
+    return { switched: false, receipt: `${pinned} owns the ${family} credential \u{2014} the shell's environment variable wins; unset it to switch slots here` }
   }
   const active = view.active
   if (active == null) {
-    return { switched: false, family, receipt: `no ${family} slot is signed in \u{2014} /logins ${family == "anthropic" ? "anthropic" : "openai"} signs one in` }
+    return { switched: false, receipt: `no ${family} slot is signed in \u{2014} /logins ${family == "anthropic" ? "anthropic" : "openai"} signs one in` }
   }
   const other = view.other
   if (other == null) {
-    return { switched: false, family, receipt: `only the ${view.activeLabel ?? (active == "subscription" ? "subscription" : "api-key")} is signed in \u{2014} /logins ${family == "anthropic" ? "anthropic" : "openai"} adds the other slot, then the switch is one key` }
+    return { switched: false, receipt: `only the ${view.activeLabel ?? (active == "subscription" ? "subscription" : "api-key")} is signed in \u{2014} /logins ${family == "anthropic" ? "anthropic" : "openai"} adds the other slot, then the switch is one key` }
   }
   const target = to ?? other.kind
   if (target == active) {
-    return { switched: false, family, receipt: `${view.activeLabel ?? (active == "subscription" ? "subscription" : "api-key")} is already the active ${family} slot \u{2014} nothing to change` }
+    return { switched: false, receipt: `${view.activeLabel ?? (active == "subscription" ? "subscription" : "api-key")} is already the active ${family} slot \u{2014} nothing to change` }
   }
   try {
     if (family == "openai") {
@@ -206,21 +206,13 @@ function switchActiveSlot(family: string, to: SlotKind | null): SlotSwitchOutcom
       anthropicLimits.resetLimitsForCredentialSwitch()
     }
   } catch {
-    return { switched: false, family, receipt: `the ${family} slot choice could not be saved \u{2014} the sign-in store refused the write` }
+    return { switched: false, receipt: `the ${family} slot choice could not be saved \u{2014} the sign-in store refused the write` }
   }
   const fromLabel: string = view.activeLabel ?? (active == "subscription" ? "subscription" : "api-key")
   const resets = other.resetsAtMs
   const wallNote = other.walled ? ` Note: the estate has OBSERVED that slot's own window reached${resets != null ? ` (resets ${timeWords(resets)})` : ""}.` : ""
   return {
     switched: true,
-    family,
-    from: active,
-    to: target,
     receipt: `${familyDisplayName(family)} active slot switched: ${fromLabel} \u{2192} ${other.label}. The next turn rides it \u{2014} session identity untouched; the ${active == "subscription" ? "sign-in stays connected" : "key stays stored"}.${wallNote}`
   }
-}
-
-function slotSwitchTransient(receipt: string): string {
-  const end = receipt.indexOf(". ")
-  return end == -1 ? receipt : receipt.slice(0, end + 1)
 }

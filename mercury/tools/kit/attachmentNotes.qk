@@ -1,81 +1,96 @@
 function workingSetDeltaLine(delta: string): string {
-  return resultText.fill(attachmentWords.DELTA.text, [["delta", delta]])
+  return resultText.fill(attachmentWords.DELTA, [["delta", delta]])
 }
 
 function editedTextFile(filename: string, snippet: string): string {
-  return resultText.fill(mentionWords.EDITED.text, [["filename", filename], ["snippet", snippet]])
+  return resultText.fill(mentionWords.EDITED, [["filename", filename], ["snippet", snippet]])
+}
+
+function changedFiles(changed: string[], gone: string[]): string {
+  let out: string[] = []
+  if (changed.length > 0) {
+    out.push(resultText.fill(mentionWords.CHANGED, [["names", changed.join(", ")]]))
+  }
+  if (gone.length > 0) {
+    out.push(resultText.fill(mentionWords.GONE, [["names", gone.join(", ")]]))
+  }
+  return out.join("\n")
 }
 
 function unsizedRequestImage(width: int, height: int, media: string, side: int): string {
-  return resultText.fill(attachmentWords.UNSIZED.text, [["width", `${width}`], ["height", `${height}`], ["media", media == "" ? "" : ` (${media})`], ["side", `${side}`]])
+  return resultText.fill(attachmentWords.UNSIZED, [["width", `${width}`], ["height", `${height}`], ["media", media == "" ? "" : ` (${media})`], ["side", `${side}`]])
 }
 
 function unreadableRequestImage(media: string, side: int, images: int): string {
-  return resultText.fill(attachmentWords.UNREADABLE.text, [["media", media == "" ? "" : ` (${media})`], ["side", `${side}`], ["images", `${images}`]])
+  return resultText.fill(attachmentWords.UNREADABLE, [["media", media == "" ? "" : ` (${media})`], ["side", `${side}`], ["images", `${images}`]])
 }
 
 function inputImageDimensions(id: int | null, width: int, height: int): string {
-  return resultText.fill(attachmentWords.DIMENSIONS.text, [["number", id == null ? "" : ` #${id}`], ["width", `${width}`], ["height", `${height}`]])
+  return resultText.fill(attachmentWords.DIMENSIONS, [["number", id == null ? "" : ` #${id}`], ["width", `${width}`], ["height", `${height}`]])
 }
 
 function inputImageSource(id: int, path: string): string {
-  return resultText.fill(attachmentWords.SOURCE.text, [["number", ` #${id}`], ["path", path]])
+  return resultText.fill(attachmentWords.SOURCE, [["number", ` #${id}`], ["path", path]])
 }
 
 function imageSourceOnly(path: string): string {
-  return resultText.fill(attachmentWords.SOURCE.text, [["number", ""], ["path", path]])
+  return resultText.fill(attachmentWords.SOURCE, [["number", ""], ["path", path]])
 }
 
 function imageSourcePart(path: string): string {
-  return resultText.fill(attachmentWords.SOURCE_PART.text, [["path", path]])
+  return resultText.fill(attachmentWords.SOURCE_PART, [["path", path]])
 }
 
 function imageOriginalDimensions(width: int, height: int): string {
-  return resultText.fill(attachmentWords.ORIGINAL.text, [["width", `${width}`], ["height", `${height}`]])
+  return resultText.fill(attachmentWords.ORIGINAL, [["width", `${width}`], ["height", `${height}`]])
 }
 
 function imageDisplayedAt(width: int, height: int): string {
-  return resultText.fill(attachmentWords.DISPLAYED.text, [["width", `${width}`], ["height", `${height}`]])
+  return resultText.fill(attachmentWords.DISPLAYED, [["width", `${width}`], ["height", `${height}`]])
 }
 
 function imageMultiplyBoth(x: string): string {
-  return resultText.fill(attachmentWords.SCALE.text, [["x", x]])
+  return resultText.fill(attachmentWords.SCALE, [["x", x]])
 }
 
 function imageMultiplyEach(x: string, y: string): string {
-  return resultText.fill(attachmentWords.SCALES.text, [["x", x], ["y", y]])
+  return resultText.fill(attachmentWords.SCALES, [["x", x], ["y", y]])
+}
+
+function imageClearParts(colour: string): string {
+  return resultText.fill(attachmentWords.CLEAR_PARTS, [["colour", colour]])
 }
 
 function imageHeadOf(index: int, count: int): string {
-  return resultText.fill(attachmentWords.ORDINAL.text, [["index", `${index}`], ["count", `${count}`]])
+  return resultText.fill(attachmentWords.ORDINAL, [["index", `${index}`], ["count", `${count}`]])
 }
 
 function mercuryRan(tool: string, input: string): string {
-  return resultText.fill(mentionWords.RAN.text, [["tool", tool], ["input", input]])
+  return resultText.fill(mentionWords.RAN, [["tool", tool], ["input", input]])
 }
 
 function toolReturned(tool: string, payload: string): string {
-  return resultText.fill(mentionWords.RESULT.text, [["tool", tool], ["payload", payload]])
-}
-
-function compactFileReference(filename: string, read: string): string {
-  return resultText.fill(mentionWords.COMPACT.text, [["filename", filename], ["read", read]])
+  return resultText.fill(mentionWords.RESULT, [["tool", tool], ["payload", payload]])
 }
 
 function fileTooLargeShown(filename: string, shown: string, read: string): string {
-  return resultText.fill(mentionWords.CLIPPED.text, [["filename", filename], ["shown", shown], ["read", read]])
+  return resultText.fill(mentionWords.CLIPPED, [["filename", filename], ["shown", shown], ["read", read]])
 }
 
 function droppedImageMention(filename: string, reason: string): string {
-  return resultText.fill(mentionWords.DROP_IMAGE.text, [["filename", filename], ["reason", reason]])
+  return resultText.fill(mentionWords.DROP_IMAGE, [["filename", filename], ["reason", reason]])
 }
 
 function droppedUnreadMention(filename: string, reason: string, retry: bool, read: string): string {
-  return resultText.fill(mentionWords.DROP_FILE.text, [["filename", filename], ["reason", reason], ["retry", retry ? mentionWords.RETRY.text.replace("{read}", read) : ""]])
+  return resultText.fill(mentionWords.DROP_FILE, [["filename", filename], ["reason", reason], ["retry", retry ? mentionWords.RETRY.replace("{read}", read) : ""]])
+}
+
+function droppedResourceMention(name: string, reason: string, read: string): string {
+  return resultText.fill(mentionWords.DROP_RESOURCE, [["filename", name], ["reason", reason], ["retry", mentionWords.RETRY.replace("{read}", read)]])
 }
 
 function mentionedPdf(path: string, pages: int, size: string, tool: string): string {
-  return resultText.fill(mentionWords.PDF.text, [["path", path], ["pages", `${pages}`], ["size", size], ["tool", tool]])
+  return resultText.fill(mentionWords.PDF, [["path", path], ["pages", `${pages}`], ["size", size], ["tool", tool]])
 }
 
 function mentionTooLarge(kind: string, size: string, limit: string): resultText.Pair {
@@ -91,13 +106,13 @@ function mentionPastCeiling(seconds: int): resultText.Pair {
 }
 
 function directoryMore(count: int): string {
-  return resultText.fill(mentionWords.MORE_ENTRIES.text, [["count", `${count}`]])
+  return resultText.fill(mentionWords.MORE_ENTRIES, [["count", `${count}`]])
 }
 
 function listsFilesIn(path: string): string {
-  return resultText.fill(mentionWords.LIST.text, [["path", path]])
+  return resultText.fill(mentionWords.LIST, [["path", path]])
 }
 
 function capsuleContinuationLine(digest: string, shown: string, more: int): string {
-  return resultText.fill(attachmentWords.CONTINUATION.text, [["digest", digest], ["references", shown], ["more", more > 0 ? ` \u{2026}+${more}` : ""]])
+  return resultText.fill(attachmentWords.CONTINUATION, [["digest", digest], ["references", shown], ["more", more > 0 ? ` \u{2026}+${more}` : ""]])
 }

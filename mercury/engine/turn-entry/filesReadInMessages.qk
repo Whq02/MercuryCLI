@@ -1,117 +1,414 @@
-const REMINDER_OPEN = "<system-reminder>"
-const REMINDER_CLOSE = "</system-reminder>"
+const NEVER_SHOWN = "\0"
+const MOST_BYTES = 4194304
+const NAMED_RANGES = 20
+const ELIDED = "\u{2026} [elided body line"
+const PLAN = regex.compile("\\bcs-[0-9a-f]{12}\\b", "")
 
-type Write = { path: string, content: string }
+type Page = { lines: string[], whole: bool, folded: bool, numbers: readPieces.Numbers, at: int, told: int, said: Map<int, string>, authored: string[] }
 
-function withoutReminders(textIn: string): string {
-  let out = ""
-  let rest = textIn
-  while (true) {
-    const open = rest.indexOf(REMINDER_OPEN)
-    if (open < 0) {
-      return out + rest
-    }
-    const close = rest.indexOf(REMINDER_CLOSE, open)
-    if (close < 0) {
-      return out + rest
-    }
-    out += rest.slice(0, open)
-    rest = rest.slice(close + REMINDER_CLOSE.length)
-  }
+type Change = { text: string, changes: filesFile.EndingChange[] }
+
+type Call = { name: string, input: json.Value }
+
+type Location = { path: string, plain: bool }
+
+type Pages = { cwd: string, pages: Map<string, Page>, locations: Map<string, Location> }
+
+type Recall = { book: Pages, calls: Map<string, Call>, plans: Map<string, json.Value> }
+
+type Draft = { history: dialog.Turn[], book: Pages }
+
+let draft: Draft | null = null
+
+door function keepDraft(next: Draft | null) {
+  draft = next
+}
+
+door function takeDraft(): Draft | null {
+  const held = draft
+  draft = null
+  return held
 }
 
 function isStubReadResult(textIn: string): bool {
   const start = textIn.trimStart()
-  return start.startsWith(prompts.FILE_UNCHANGED_STUB) || start.startsWith(pruneToolResults.REPEATED_RESULT_TAG)
+  return start.startsWith(prompts.FILE_UNCHANGED_STUB) || start.startsWith(readResultWords.FILE_UNCHANGED_STUB) || start.startsWith(pruneToolResults.REPEATED_RESULT_TAG)
 }
 
-function textField(input: json.Value, key: string): string {
-  const value = wirecore.at(input, key)
-  return value != null && value.kind == "string" ? value.string : ""
+function plainFile(path: string, cwd: string): bool uses files, shell {
+  const name = path.toLowerCase()
+  return !target.isRemotePath(path) && !name.endsWith(".ipynb") && !binaryExtensions.hasBinaryExtension(path) && readQueryTarget.parseReadQueryTarget(path, cwd) == null && sqliteTargetPreview.parseRichFormatTarget(path) == null && sqliteTargetPreview.parseStructuredWriteTarget(path, cwd) == null
 }
 
-function seedReadFileCache(seat: string, history: dialog.Turn[]) uses files, shell {
-  if (history.length > 0 && fileStateCache.keys(seat).length == 0) {
-    extractReadFilesFromMessages(seat, history, filesCwd.getCwd(seat))
+function located(name: string, cwd: string): Location uses files, shell {
+  const path = filesPath.expandPath(name, cwd)
+  return { path, plain: plainFile(path, cwd) }
+}
+
+function location(mut recall: Recall, name: string): Location uses files, shell {
+  const had = recall.book.locations.get(name)
+  if (had != null) return had
+  const found = located(name, recall.book.cwd)
+  recall.book.locations.set(name, found)
+  return found
+}
+
+function shownIn(lines: string[]): readThrough.LineRange[] {
+  let out: readThrough.LineRange[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i] == NEVER_SHOWN) {
+      continue
+    }
+    if (out.length > 0 && out[out.length - 1].end == i) {
+      out[out.length - 1].end = i + 1
+    } else {
+      out.push({ start: i + 1, end: i + 1 })
+    }
+  }
+  return out
+}
+
+function numbersIn(reading: readRows.Reading): readPieces.Shown[] {
+  const printed: Set<int> = new Set(reading.printed)
+  let out = readPieces.numbered(reading.folds.map(fold => ({ start: fold.start, end: fold.end })), 0).concat(readPieces.numbered(reading.folds.flatMap(fold => fold.bounds).map(line => ({ start: line, end: line })), 1))
+  for (const { start, end } of readThrough.coalesceLineRanges(reading.lines.keys().map(line => ({ start: line, end: line })))) {
+    let all = true
+    let tens = true
+    for (let line = start; line <= end; line += 1) {
+      all = all && printed.has(line)
+      tens = tens && (printed.has(line) || line % windowText.NUMBER_EVERY != 0)
+    }
+    out.push({ start, end, every: all ? 1 : tens ? windowText.NUMBER_EVERY : 0 })
+    for (let line = start; line <= end && !all; line += 1) {
+      if (printed.has(line) && !(tens && line % windowText.NUMBER_EVERY == 0)) {
+        out.push({ start: line, end: line, every: 1 })
+      }
+    }
+  }
+  return out
+}
+
+type Seen = { reading: readRows.Reading, numbers: readPieces.Shown[] }
+
+function seenOf(text: string): Seen {
+  const reading = readRows.read(text)
+  return { reading, numbers: numbersIn(reading) }
+}
+
+function read(page: Page | null, seen: Seen, at: int): Page | null {
+  const reading = seen.reading
+  const numbers = reading.lines.keys()
+  if (numbers.length == 0 && reading.folds.length == 0) {
+    return page
+  }
+  let known = true
+  let same = page != null
+  let lines = page?.lines ?? []
+  for (const [number, text] of reading.lines) {
+    while (lines.length < number) {
+      lines.push(NEVER_SHOWN)
+    }
+    const altered = text.includes("\u{2026}") && (cutOutput.cutIn(text) || text.includes(ELIDED)) || text.includes(storedKeys.MARK)
+    known = known && !altered
+    same = same && (altered || lines[number - 1] == text)
+    if (!altered) {
+      lines[number - 1] = text
+    }
+  }
+  const last = math.max(numbers.at(-1) ?? 0, reading.folds.at(-1)?.end ?? 0)
+  while (lines.length < last) {
+    lines.push(NEVER_SHOWN)
+  }
+  const fromTop = known && reading.total == 0 && (numbers.at(0) == 1 || reading.folds.at(0)?.start == 1)
+  const folded = fromTop && reading.folds.length > 0
+  const whole = fromTop && !folded && last == numbers.length
+  const before = page == null || whole && !same ? readPieces.NO_NUMBERS : page.numbers
+  const shown = readPieces.answered(before, "", seen.numbers)
+  if (whole) {
+    return { lines: lines.slice(0, last), whole, folded: false, numbers: shown, at, told: 0, said: new Map(), authored: [] }
+  }
+  let said = page?.said ?? new Map()
+  for (const number of numbers) {
+    said.delete(number)
+  }
+  return { lines, whole: page != null && page.whole && same, folded: folded || page != null && page.folded && same, numbers: shown, at, told: page?.told ?? 0, said, authored: page?.authored ?? [] }
+}
+
+function written(content: string, at: int): Page {
+  const lines = lineAnchors.anchorDomainLines(content)
+  return { lines, whole: true, folded: false, numbers: readPieces.answered(readPieces.NO_NUMBERS, "", [{ start: 1, end: lines.length, every: 0 }]), at, told: 0, said: new Map(), authored: [] }
+}
+
+function exactChange(text: string, input: json.Value): Change | null {
+  const old = wirecore.text(input, "old_string")
+  const at = old == "" ? -1 : text.indexOf(old)
+  const all = jsonvalue.isTrue(wirecore.at(input, "replace_all")) || wirecore.text(input, "replace_all") == "true"
+  if (at < 0 || !all && text.indexOf(old, at + 1) >= 0) {
+    return null
+  }
+  const fresh = wirecore.text(input, "new_string").replaceAll("\r\n", "\n")
+  return { text: editMatching.applyEditToFile(text, old, fresh, all), changes: filesFile.exactEndingChanges(text, editMatching.singleEditPlacements(text, old, fresh, all)) }
+}
+
+function hunkChange(text: string, input: json.Value): Change | null uses shell {
+  let hunks: editHunks.EditHunkInput[] = []
+  for (const hunk of wirecore.list(input, "hunks")) {
+    const spelling = wirecore.text(hunk, "lines")
+    const anchored = lineAnchors.parseHashedLinesSpelling(spelling)
+    const lines = anchored == null ? spelling : `${anchored.start.line}-${anchored.end.line}`
+    const insert = wirecore.text(hunk, "insert")
+    hunks.push({ lines, replace: wirecore.text(hunk, "replace"), insert: insert == "before" ? "before" : insert == "after" ? "after" : null })
+  }
+  const plan = editHunks.planHunks(text, hunks, [])
+  return plan.ok ? { text: editHunks.applyHunks(text, plan), changes: editHunks.hunkEndingChanges(plan.spans) } : null
+}
+
+function changeOf(page: Page, text: string, input: json.Value): Change | null uses shell {
+  if (wirecore.list(input, "hunks").length > 0) {
+    return hunkChange(text, input)
+  }
+  const section = wirecore.text(input, "section")
+  const append = wirecore.text(input, "append")
+  if (section == "" && append == "") {
+    return exactChange(text, input)
+  }
+  if (!page.whole) {
+    return null
+  }
+  if (section == "") {
+    return { text: sectionEdit.planAppend(text, append), changes: [{ start: page.lines.length, removed: 0, added: lineAnchors.anchorDomainLines(append).length }] }
+  }
+  const plan = sectionEdit.planSectionEdit(text, section, append != "" ? null : wirecore.text(input, "new_string"), append != "" ? append : null)
+  return plan.ok ? { text: plan.updated, changes: [plan.endingChange] } : null
+}
+
+function stands(answered: Map<int, string>, lines: string[]): bool {
+  for (const [number, text] of answered) {
+    if (number > lines.length || lines[number - 1] != text && lines[number - 1] != NEVER_SHOWN) {
+      return false
+    }
+  }
+  return true
+}
+
+function edited(page: Page, input: json.Value, seen: Seen, at: int): Page uses shell {
+  const answer = seen.reading
+  const change = changeOf(page, page.lines.length == 0 ? "" : `${page.lines.join("\n")}\n`, input)
+  const lines = change == null ? page.lines : lineAnchors.anchorDomainLines(change.text)
+  if (change == null || !stands(answer.lines, lines)) {
+    let said = page.said
+    for (const [number, text] of answer.lines) {
+      said.set(number, text)
+    }
+    return { ...page, at, said, authored: [...page.authored, ...seenLines.authoredTexts(input)] }
+  }
+  let stated = seen.numbers
+  let shift = 0
+  for (const { start, removed, added } of change.changes) {
+    const first = start + shift + 1
+    if (added > 0) {
+      stated.push({ start: first, end: first + added - 1, every: 0 })
+    }
+    if (added > 0 && stated.length < NAMED_RANGES * 3) {
+      stated.push({ start: first, end: first, every: 1 }, { start: first + added - 1, end: first + added - 1, every: 1 })
+    }
+    shift += added - removed
+  }
+  return { ...page, lines, at, said: new Map(), numbers: readPieces.answered(readPieces.numbersAfter(page.numbers, change.changes), "", stated) }
+}
+
+function madeWhole(input: json.Value): string | null {
+  const text = wirecore.text(input, "new_string")
+  return text != "" && wirecore.text(input, "old_string") == "" && wirecore.text(input, "section") == "" && wirecore.list(input, "hunks").length == 0 ? text : null
+}
+
+function editedAt(mut recall: Recall, path: string, input: json.Value, answer: Seen, at: int) uses files, shell {
+  const made = madeWhole(input)
+  const page = recall.book.pages.get(path) ?? { lines: [], whole: false, folded: false, numbers: readPieces.NO_NUMBERS, at, told: 0, said: new Map(), authored: [] }
+  put(recall, path, made != null ? written(made, at) : edited(page, input, answer, at))
+}
+
+function put(mut recall: Recall, path: string, page: Page | null) {
+  recall.book.pages.delete(path)
+  if (page == null) {
+    return
+  }
+  recall.book.pages.set(path, page)
+}
+
+function changedTogether(mut recall: Recall, call: Call, text: string, at: int) uses files, shell {
+  const op = wirecore.text(call.input, "op")
+  const planned = op == "preview" ? regex.find(PLAN, text, 0) : null
+  const changes = wirecore.at(call.input, "changes") ?? recall.plans.get(wirecore.text(call.input, "plan_id")) ?? null
+  if (planned != null) {
+    recall.plans.set(text.slice(planned.start, planned.end), changes)
+  }
+  if (op != "apply" || changes == null || changes.kind != "list") {
+    return
+  }
+  const nothing = seenOf("")
+  for (const member of changes.list) {
+    const { path, plain } = location(recall, wirecore.text(member, "file_path"))
+    const kind = wirecore.text(member, "op")
+    if (!plain) {
+      continue
+    }
+    if (kind == "create") {
+      put(recall, path, written(wirecore.text(member, "content"), at))
+      continue
+    }
+    const edits = wirecore.list(member, "edits")
+    for (const one of edits.length > 0 ? edits : wirecore.list(member, "hunks").length > 0 ? [member] : []) {
+      editedAt(recall, path, one, nothing, at)
+    }
+    if (kind == "delete" || kind == "move") {
+      const page = recall.book.pages.get(path)
+      put(recall, path, null)
+      if (kind == "move" && page != null) {
+        const to = location(recall, wirecore.text(member, "new_path"))
+        put(recall, to.path, { ...page, at })
+      }
+    }
   }
 }
 
-function extractReadFilesFromMessages(seat: string, history: dialog.Turn[], cwd: string) uses files, shell {
-  let reads: Map<string, string> = new Map()
-  let writes: Map<string, Write> = new Map()
-  let edits: Map<string, string> = new Map()
-  for (const turn of history) {
-    if (turn.role != "assistant") {
-      continue
+function answered(mut recall: Recall, part: dialog.Part, at: int) uses files, shell {
+  const call = part.kind == "result" && !part.failed ? recall.calls.get(part.id) : null
+  if (part.kind != "result" || call == null) {
+    return
+  }
+  const text = dialog.said(part.text, part.modelText)
+  if (call.name == ChangeSetTool.TOOL.name) {
+    changedTogether(recall, call, text, at)
+    return
+  }
+  const { path, plain } = location(recall, wirecore.text(call.input, "file_path"))
+  if (!plain) {
+    return
+  }
+  if (call.name == namesWrite.WRITE_TOOL_NAME) {
+    put(recall, path, written(wirecore.text(call.input, "content"), at))
+  } else if (call.name == namesEdit.EDIT_TOOL_NAME) {
+    editedAt(recall, path, call.input, arena seenOf(text), at)
+  } else if (part.blocks == null && !isStubReadResult(text)) {
+    const page = read(recall.book.pages.get(path), arena seenOf(text), at)
+    const outlined = jsonvalue.isTrue(wirecore.at(call.input, "outline"))
+    put(recall, path, page == null || !outlined ? page : { ...page, folded: false })
+  }
+}
+
+function told(mut recall: Recall, fields: json.Value, at: int) {
+  for (const gone of jsonvalue.strings(wirecore.at(fields, "gone"))) {
+    recall.book.pages.delete(gone)
+  }
+  const path = wirecore.text(fields, "filename")
+  const names = jsonvalue.strings(wirecore.at(fields, "changed"))
+  for (const [key, page] of recall.book.pages) {
+    if (key == path || names.some(name => name == key || name.startsWith(`${key} (`))) {
+      recall.book.pages.set(key, { ...page, told: at, said: readRows.read(wirecore.text(fields, "snippet")).lines })
     }
+  }
+}
+
+function fits(page: Page, now: string[]): bool {
+  return page.whole ? page.lines == now : page.lines.length <= now.length && page.lines.every((line, i) => line == NEVER_SHOWN || line == now[i])
+}
+
+function seenIn(seat: string, path: string, lines: string[], seen: readThrough.LineRange[]) uses files, shell, random {
+  const generation = seenLines.fileGeneration(path)
+  if (generation == null) {
+    return
+  }
+  for (const { start, end } of seen) {
+    seenLines.recordDisplayedLines(seat, path, generation, start, lines.slice(start - 1, end).join("\n"), windowText.MAX_DISPLAY_LINE_CHARS)
+  }
+}
+
+function settled(seat: string, path: string, page: Page) uses files, shell, random {
+  const last = math.max(page.at, page.told)
+  const shown = shownIn(page.lines)
+  const stat: files.Stat | null = files.stat(path) catch (e: files.NotFound | files.Denied) {
+    null
+  }
+  if (stat != null && stat.kind != "file") {
+    return
+  }
+  const modified = (stat?.modified ?? 0) / 1000000
+  if (stat == null || modified > last || stat.size > MOST_BYTES) {
+    const held = readPieces.recalled(page.lines, NEVER_SHOWN, false, shown, page.numbers)
+    const state = page.whole ? { ...fileStateCache.held(page.lines.length == 0 ? "" : `${page.lines.join("\n")}\n`, last, null, null, false, null), numbers: page.numbers } : readPieces.stateOf(held, last)
+    fileStateCache.set(seat, path, { ...state, stampedAtRead: true, folded: page.folded })
+    return
+  }
+  const text = readFileInRange.wholeReadText(syncFileRead.readFileSyncWithMetadata(path).content) catch (e: files.NotFound | files.Denied | syncFileRead.NotARegularFile) {
+    return
+  }
+  const now = readPieces.wholeNow(text)
+  if (page.whole && fits(page, now.lines)) {
+    fileStateCache.set(seat, path, { ...fileStateCache.held(text, modified, null, null, false, null), numbers: page.numbers })
+    return
+  }
+  if (page.folded && fits(page, now.lines) && now.lines.slice(page.lines.length).every(line => line.trim() == "")) {
+    fileStateCache.set(seat, path, { ...fileStateCache.held(text, modified, null, null, false, null), numbers: page.numbers, folded: true })
+    seenIn(seat, path, now.lines, shown)
+    return
+  }
+  const held = readPieces.recalled(fits(page, now.lines) ? now.lines : page.lines, NEVER_SHOWN, true, shown, page.numbers)
+  const found = fits(page, now.lines) ? held : readPieces.moved({ ...held, whole: page.whole }, now)
+  let rows = page.said
+  for (const [number, line] of seenLines.authoredLines(text, page.authored)) {
+    rows.set(number, line)
+  }
+  let said: readThrough.LineRange[] = []
+  for (const [number, line] of rows) {
+    if (now.lines.at(number - 1) == line) {
+      said.push({ start: number, end: number })
+    }
+  }
+  const seen = readThrough.coalesceLineRanges([...found.shown, ...said])
+  const owed = page.told >= modified ? [] : readThrough.linesOutside(found.owed, readThrough.coalesceLineRanges(said))
+  const whole = page.whole && owed.length == 0 && readThrough.linesOutside([{ start: 1, end: now.lines.length }], seen).length == 0
+  const numbers = readPieces.answered(found.numbers, "", readPieces.numbered(said, 1))
+  fileStateCache.set(seat, path, whole ? { ...fileStateCache.held(text, modified, null, null, false, null), numbers } : readPieces.stateOf({ ...found, shown: seen, owed, numbers }, modified))
+  seenIn(seat, path, now.lines, seen)
+}
+
+function reconstructed(history: dialog.Turn[], cwd: string): Pages uses files, shell {
+  let recall: Recall = { book: { cwd, pages: new Map(), locations: new Map() }, calls: new Map(), plans: new Map() }
+  for (const turn of history) {
     for (const part of turn.parts) {
-      if (part.kind != "call") {
-        continue
-      }
-      const input = wirecore.parse(part.text)
-      if (input == null || input.kind != "map") {
-        continue
-      }
-      const rawPath = textField(input, "file_path")
-      if (rawPath == "") {
-        continue
-      }
-      const resolved = filesPath.expandPath(rawPath, cwd)
-      if (part.name == namesRead.READ_TOOL_NAME) {
-        if (wirecore.at(input, "offset") == null && wirecore.at(input, "limit") == null) {
-          reads.set(part.id, resolved)
-        }
-      } else if (part.name == namesWrite.WRITE_TOOL_NAME) {
-        const content = textField(input, "content")
-        if (content != "") {
-          writes.set(part.id, { path: resolved, content })
-        }
-      } else if (part.name == namesEdit.EDIT_TOOL_NAME) {
-        edits.set(part.id, resolved)
+      if (part.kind == "call" && [namesRead.READ_TOOL_NAME, namesWrite.WRITE_TOOL_NAME, namesEdit.EDIT_TOOL_NAME, ChangeSetTool.TOOL.name].includes(part.name)) {
+        recall.calls.set(part.id, { name: part.name, input: wirecore.parse(part.text) })
+      } else if (part.kind == "result") {
+        answered(recall, part, turn.at ?? 0)
+      } else if (part.kind == "text" && (part.attachment == "edited_text_file" || part.attachment == "changed_files")) {
+        told(recall, part.fields ?? null, part.rowAt ?? turn.at ?? 0)
       }
     }
   }
-  for (const turn of history) {
-    if (turn.role != "user") {
-      continue
-    }
-    const at = turn.at
-    for (const part of turn.parts) {
-      if (part.kind != "result" || part.failed) {
-        continue
-      }
-      const readPath = reads.get(part.id)
-      if (readPath != null) {
-        if (at == null || part.blocks != null || isStubReadResult(part.text)) {
-          continue
-        }
-        const bare = withoutReminders(part.text)
-        if (isStubReadResult(bare)) {
-          continue
-        }
-        let lines: string[] = []
-        for (const line of bare.split("\r\n").join("\n").split("\n")) {
-          lines.push(filesFile.stripLineNumberPrefix(line))
-        }
-        fileStateCache.set(seat, readPath, { ...fileStateCache.held(lines.join("\n").trim(), at, null, null, false, false), stampedAtRead: true })
-        continue
-      }
-      const written = writes.get(part.id)
-      if (written != null) {
-        if (at != null) {
-          fileStateCache.set(seat, written.path, { ...fileStateCache.held(written.content, at, null, null, false, false), stampedAtRead: true })
-        }
-        continue
-      }
-      const editPath = edits.get(part.id)
-      if (editPath == null) {
-        continue
-      }
-      try {
-        const disk = files.read(editPath)
-        fileStateCache.set(seat, editPath, fileStateCache.held(disk, files.stat(editPath).modified / 1000000, null, null, false, false))
-      } catch (e: NotFound | Denied) {
-      }
-    }
+  return recall.book
+}
+
+function prepareDraft(history: dialog.Turn[]) uses files, shell {
+  if (history.length == 0 || fileStateCache.keys("").length > 0) return
+  const book = reconstructed(history, filesCwd.getCwd(""))
+  keepDraft({ history, book })
+}
+
+function current(book: Pages, cwd: string): bool uses files, shell {
+  if (book.cwd != cwd) return false
+  for (const [name, place] of book.locations) {
+    if (located(name, cwd) != place) return false
+  }
+  return true
+}
+
+function seedReadFileCache(seat: string, history: dialog.Turn[]) uses files, shell, random {
+  const prepared = seat == "" ? takeDraft() : null
+  if (history.length == 0 || fileStateCache.keys(seat).length > 0) return
+  const cwd = filesCwd.getCwd(seat)
+  const book = prepared != null && prepared.history == history && current(prepared.book, cwd) ? prepared.book : reconstructed(history, cwd)
+  for (const [path, page] of book.pages) {
+    settled(seat, path, page)
   }
 }

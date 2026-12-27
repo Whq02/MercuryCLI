@@ -2,10 +2,9 @@ const HOME_TREES = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".co
 const HOME_FILES = [".netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials"]
 const SYSTEM_TREES = ["/etc/sudoers.d", "/etc/systemd", "/library/keychains"]
 const SYSTEM_FILES = ["/etc/sudoers", "/etc/passwd", "/etc/shadow"]
-const MERCURY_SECRET_PATTERNS = [".credentials.json", ".provider-secrets.json", "*-auth.json", "browser-secrets.json", ".credentials.json.corrupt.*", ".provider-secrets.json.corrupt.*", "secrets"]
 const STORE_IN_ANY_HOME = regex.compile("(?:^|/)(?:\\.|appdata/local/)quicksilver(?:[0-9]+|-[a-z0-9][a-z0-9_-]*)?/secrets(?:/|\$)", "")
 
-type HomeIgnores = { home: string, patterns: string[] }
+type HomeIgnores = { home: string }
 
 function slashed(path: string): string {
   return path.trim().split("\\").join("/")
@@ -66,19 +65,15 @@ function homed(word: string): string uses files, shell {
       text = swapLead(text, lead, true, local) ?? text
     }
   }
-  const mercuryHome = slashed(envUtils.getMercuryHome() ?? "")
+  const mercuryHome = slashed(settings.home() ?? "")
   for (const lead of ["\${MERCURY_CONFIG_DIR}", "\$MERCURY_CONFIG_DIR", "%MERCURY_CONFIG_DIR%", "\$env:MERCURY_CONFIG_DIR"]) {
     text = swapLead(text, lead, true, mercuryHome) ?? text
   }
   return text
 }
 
-function letter(c: string): bool {
-  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
-}
-
 function nameChar(c: string): bool {
-  return letter(c) || (c >= "0" && c <= "9") || c == "_" || c == "."
+  return asciiKinds.letterText(c) || (c >= "0" && c <= "9") || c == "_" || c == "."
 }
 
 function withoutFilesystemLead(text: string): string {
@@ -102,7 +97,7 @@ function withoutFilesystemLead(text: string): string {
   }
   at = marker + "filesystem::".length
   const next = text.slice(at, at + 2)
-  const opens = (next.length == 2 && letter(next[0]) && next[1] == ":") || (next.length > 0 && (next[0] == "/" || next[0] == "~" || next[0] == "\$" || next[0] == "%"))
+  const opens = (next.length == 2 && asciiKinds.letterText(next[0]) && next[1] == ":") || (next.length > 0 && (next[0] == "/" || next[0] == "~" || next[0] == "\$" || next[0] == "%"))
   return opens ? text.slice(at) : text
 }
 
@@ -126,7 +121,7 @@ function withoutDevicePrefix(text: string): string {
   while (k < text.length && text[k] == "/") {
     k += 1
   }
-  if (k == j || k + 1 >= text.length || !letter(text[k]) || text[k + 1] != ":") {
+  if (k == j || k + 1 >= text.length || !asciiKinds.letterText(text[k]) || text[k + 1] != ":") {
     return text
   }
   return text.slice(k)
@@ -143,7 +138,7 @@ function withDriveLetter(text: string): string {
       break
     }
   }
-  if (rest.length == 0 || !letter(rest[0]) || !(rest.length == 1 || rest[1] == "/")) {
+  if (rest.length == 0 || !asciiKinds.letterText(rest[0]) || !(rest.length == 1 || rest[1] == "/")) {
     return text
   }
   return `${rest[0]}:/${rest.slice(rest.length == 1 ? 1 : 2)}`
@@ -162,31 +157,38 @@ function comparable(path: string): string uses files, shell {
 }
 
 function driveAbsolute(word: string): bool {
-  return word.length >= 3 && letter(word[0]) && word[1] == ":" && word[2] == "/"
+  return word.length >= 3 && asciiKinds.letterText(word[0]) && word[1] == ":" && word[2] == "/"
 }
 
-function protectedPathForms(path: string, cwd: string): string[] uses files, shell {
-  let starts: string[] = []
-  for (const word of [spelling(path), homed(slashed(path))]) {
-    const start = word.startsWith("/") || driveAbsolute(word) ? word : paths.join(filesPath.style(), cwd, word)
-    if (!starts.includes(start)) {
-      starts.push(start)
-    }
-  }
+function formsOf(start: string): string[] uses files, shell {
+  const known = fsOperations.formsKept(start)
+  if (known != null) return known
   let forms: string[] = []
-  for (const start of starts) {
-    for (const form of fsOperations.getPathsForPermissionCheck(start, null)) {
-      const folded = comparable(form)
-      if (!forms.includes(folded)) {
-        forms.push(folded)
-      }
-    }
+  for (const form of fsOperations.getPathsForPermissionCheck(start, null)) {
+    const folded = comparable(form)
+    if (!forms.includes(folded)) forms.push(folded)
   }
+  fsOperations.keepForms(start, forms)
   return forms
 }
 
-function inside(path: string, base: string): bool {
-  return path == base || path.startsWith(`${base}/`)
+function fromFolder(word: string, cwd: string): string uses files {
+  return word.startsWith("/") || driveAbsolute(word) ? word : paths.join(filesPath.style(), cwd, word)
+}
+
+function protectedPathForms(path: string, cwd: string): string[] uses files, shell {
+  const word = spelling(path)
+  const plain = homed(slashed(path))
+  const start = fromFolder(word, cwd)
+  let forms = formsOf(start)
+  if (word == plain) return forms
+  const other = fromFolder(plain, cwd)
+  if (other != start) {
+    for (const form of formsOf(other)) {
+      if (!forms.includes(form)) forms.push(form)
+    }
+  }
+  return forms
 }
 
 function conventionalHome(candidate: string): string | null {
@@ -237,20 +239,20 @@ function credentialStorePath(path: string, cwd: string): string | null uses file
   }
   const candidates = protectedPathForms(path, cwd)
   for (const candidate of candidates) {
-    if (consent.some(folder => inside(candidate, folder))) {
+    if (consent.some(folder => filesPath.insideTree(candidate, folder))) {
       return candidate
     }
   }
   const homes = homesOf(cwd)
   for (const candidate of candidates) {
     const system = candidate.startsWith("/private/etc") && atWordEnd(candidate, "/private/etc".length) ? `/etc${candidate.slice("/private/etc".length)}` : candidate
-    if (SYSTEM_FILES.includes(system) || SYSTEM_TREES.some(base => inside(system, base))) {
+    if (SYSTEM_FILES.includes(system) || SYSTEM_TREES.some(base => filesPath.insideTree(system, base))) {
       return candidate
     }
     const conventional = conventionalHome(candidate)
     const tried = conventional == null ? homes : homes.concat([conventional])
     for (const home of tried) {
-      if (HOME_FILES.some(file => candidate == `${home}/${file}`) || HOME_TREES.some(dir => inside(candidate, `${home}/${dir}`))) {
+      if (HOME_FILES.some(file => candidate == `${home}/${file}`) || HOME_TREES.some(dir => filesPath.insideTree(candidate, `${home}/${dir}`))) {
         return candidate
       }
     }
@@ -265,34 +267,10 @@ function mercurySecretReadIgnores(): HomeIgnores[] uses files, shell {
       continue
     }
     for (const form of fsOperations.getPathsForPermissionCheck(spelling(home), null)) {
-      out.push({ home: form, patterns: MERCURY_SECRET_PATTERNS })
+      out.push({ home: form })
     }
   }
   return out
-}
-
-function decodedPercent(text: string): string {
-  let out = ""
-  let i = 0
-  while (i < text.length) {
-    if (text[i] == "%" && i + 2 < text.length) {
-      const hi = hexValue(text[i + 1])
-      const lo = hexValue(text[i + 2])
-      if (hi >= 0 && lo >= 0) {
-        out += String.fromCharCode(hi * 16 + lo)
-        i += 3
-        continue
-      }
-    }
-    out += text[i]
-    i += 1
-  }
-  return out
-}
-
-function hexValue(c: string): int {
-  const at = "0123456789abcdef".indexOf(c.toLowerCase())
-  return at
 }
 
 function withoutLineSuffix(text: string): string {
@@ -312,19 +290,29 @@ function secretName(name: string): bool {
   return (name.endsWith("-auth.json") && name.length > "-auth.json".length) || name == "browser-secrets.json"
 }
 
+function storeFolders(): string[] uses files, shell {
+  const named = envUtils.namedSecretsFolder()
+  const own = envUtils.homesGuarded().filter(home => home != "").map(home => paths.join(filesPath.style(), home, "secrets"))
+  return named == null ? own : own.concat([named])
+}
+
+function namesAnyStore(word: string): bool uses files, shell {
+  return regex.test(STORE_IN_ANY_HOME, comparable(word))
+}
+
 function mercurySecretPath(path: string, cwd: string): string | null uses files, shell {
   const trimmed = path.trim()
   let target = trimmed
   if (trimmed.toLowerCase().startsWith("mercury://file/")) {
     const raw = trimmed.slice("mercury://file/".length).split("?")[0]
-    target = decodedPercent(raw)
+    target = percent.decoded(raw)
   }
   const plain = withoutLineSuffix(target)
   const folder = envUtils.namedSecretsFolder()
   const stores = folder == null ? [] : protectedPathForms(folder, cwd)
   let homes: string[] | null = null
   for (const candidate of protectedPathForms(plain, cwd)) {
-    if (regex.test(STORE_IN_ANY_HOME, candidate) || stores.some(store => inside(candidate, store))) {
+    if (regex.test(STORE_IN_ANY_HOME, candidate) || stores.some(store => filesPath.insideTree(candidate, store))) {
       return candidate
     }
     const secret = secretName(paths.basename("posix", candidate))
@@ -339,7 +327,7 @@ function mercurySecretPath(path: string, cwd: string): string | null uses files,
     if (homes == null) {
       homes = mercurySecretReadIgnores().map(entry => comparable(entry.home))
     }
-    if (secret && homes.includes(parent) || homes.some(own => inside(candidate, `${own}/secrets`))) {
+    if (secret && homes.includes(parent) || homes.some(own => filesPath.insideTree(candidate, `${own}/secrets`))) {
       return candidate
     }
   }

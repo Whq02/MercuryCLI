@@ -1,6 +1,6 @@
 type Wall = "sign-in" | "block" | "switch"
 
-type AuthWallHold = { errorUuid: string, text: string, mode: "prompt" | "bash", wall: Wall }
+type AuthWallHold = { errorUuid: string, text: string, mode: "prompt" | "bash", wall: Wall, pictures: dialog.Part[] }
 
 const FINISHED_LOCAL_COMMAND = regex.compile(`^\\s*<(${messageTags.LOCAL_COMMAND_STDOUT_TAG}|${messageTags.LOCAL_COMMAND_STDERR_TAG})>`, "")
 
@@ -15,16 +15,38 @@ function isHarnessRow(turn: dialog.Turn, content: string): bool {
   return regex.test(HARNESS_ROW, content) || noticeRows.isMonitorText(content)
 }
 
-function textForResubmit(content: string): AuthWallHold | null {
+function resubmitted(content: string, turn: dialog.Turn): AuthWallHold {
+  const pictures = turn.parts.filter(part => part.kind == "image")
   const command = text.extractTag(content, messageTags.BASH_INPUT_TAG)
   if (command != null && command != "") {
-    return { errorUuid: "", text: command, mode: "bash", wall: "sign-in" }
+    return { errorUuid: "", text: command, mode: "bash", wall: "sign-in", pictures }
   }
   const name = text.extractTag(content, messageTags.COMMAND_NAME_TAG)
   if (name != null) {
-    return { errorUuid: "", text: `${name} ${text.extractTag(content, messageTags.COMMAND_ARGS_TAG) ?? ""}`, mode: "prompt", wall: "sign-in" }
+    return { errorUuid: "", text: `${name} ${text.extractTag(content, messageTags.COMMAND_ARGS_TAG) ?? ""}`, mode: "prompt", wall: "sign-in", pictures }
   }
-  return { errorUuid: "", text: displayTags.stripIdeContextTags(content), mode: "prompt", wall: "sign-in" }
+  return { errorUuid: "", text: displayTags.stripIdeContextTags(content), mode: "prompt", wall: "sign-in", pictures }
+}
+
+function typedIn(row: dialog.Turn): string | null {
+  for (let k = row.parts.length - 1; k >= 0; k -= 1) {
+    const part = row.parts[k]
+    if (part.kind == "text" && part.meta != true && part.virtual != true && !isHarnessRow(row, part.text)) {
+      return part.text
+    }
+  }
+  return null
+}
+
+function lastTyped(records: dialog.Turn[]): string {
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const typed = records[i].role == "user" ? typedIn(records[i]) : null
+    if (typed == null) {
+      continue
+    }
+    return resubmitted(typed, records[i]).text
+  }
+  return ""
 }
 
 function promptBehindAuthWall(records: dialog.Turn[], notBefore: int | null): AuthWallHold | null {
@@ -57,14 +79,12 @@ function promptBehindAuthWall(records: dialog.Turn[], notBefore: int | null): Au
     if (row.parts.some(part => part.kind == "result")) {
       return null
     }
-    for (let k = row.parts.length - 1; k >= 0; k -= 1) {
-      const part = row.parts[k]
-      if (part.kind != "text" || part.meta == true || part.virtual == true || isHarnessRow(row, part.text)) {
-        continue
-      }
-      const words = regex.test(FINISHED_LOCAL_COMMAND, part.text) ? null : textForResubmit(part.text)
-      return words == null || words.text.trim() == "" ? null : { ...words, errorUuid: tail.row ?? `${tail.at ?? 0}`, wall: blocked ? "block" : "sign-in" }
+    const typed = typedIn(row)
+    if (typed == null) {
+      continue
     }
+    const words = regex.test(FINISHED_LOCAL_COMMAND, typed) ? null : resubmitted(typed, row)
+    return words == null || words.text.trim() == "" ? null : { ...words, errorUuid: tail.row ?? `${tail.at ?? 0}`, wall: blocked ? "block" : "sign-in" }
   }
   return null
 }
@@ -92,7 +112,7 @@ function promptBehindSwitch(records: dialog.Turn[], notBefore: int | null): Auth
       if (part.meta == true || !human || regex.test(HARNESS_ROW, part.text) || noticeRows.isMonitorText(part.text)) {
         continue
       }
-      const words = told == "" || regex.test(FINISHED_LOCAL_COMMAND, part.text) ? null : textForResubmit(part.text)
+      const words = told == "" || regex.test(FINISHED_LOCAL_COMMAND, part.text) ? null : resubmitted(part.text, row)
       return words == null || words.text.trim() == "" ? null : { ...words, errorUuid: told, wall: "switch" }
     }
   }

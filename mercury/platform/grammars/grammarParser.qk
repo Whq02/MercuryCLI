@@ -1,0 +1,187 @@
+const RUNTIME = carried("vendor/treesitter/tree-sitter.wasm")
+
+const REST_MS = 10000
+
+const INK_REST_MS = 1000
+
+const REST_FOR_A_LOAD = 50
+
+const MOST_PARSERS = 3
+
+const SPARE_PAGES = 64
+
+const TREES_BYTES = 4194304
+
+const MOST_TREES = 32
+
+type Parser = { name: string, pages: int, engine: treesitter.Engine, lang: treesitter.Language }
+
+type Projection = { name: string, kinds: string[], tree: treesitter.Tree, weight: int }
+
+let parsers: Map<string, Parser> = new Map()
+let projections: Projection[] = []
+let until: clock.Awake | null = null
+
+door function taken(name: string): Parser | null {
+  const parser = parsers.get(name)
+  parsers.delete(name)
+  return parser
+}
+
+door function kept(parser: Parser, projection: Projection | null, restMs: int) uses clock {
+  if (parser.engine.m.pages <= parser.pages + SPARE_PAGES) {
+    parsers.set(parser.name, parser)
+    for (const name of parsers.keys()) {
+      if (parsers.size > MOST_PARSERS) {
+        parsers.delete(name)
+      }
+    }
+  }
+  if (projection != null && projection.weight <= TREES_BYTES) {
+    projections.push(projection)
+    projections = projections.slice(-MOST_TREES)
+    let weight = 0
+    let from = projections.length
+    while (from > 0 && weight + projections[from - 1].weight <= TREES_BYTES) {
+      from -= 1
+      weight += projections[from].weight
+    }
+    projections = projections.slice(from)
+  }
+  const end = clock.awake() + restMs
+  if (until == null) {
+    until = end
+    jobs.kept(spawn rests())
+  } else if (end > until) {
+    until = end
+  }
+}
+
+function rests(): int uses clock {
+  while (true) {
+    const left = restLeft()
+    if (left <= 0) {
+      return 0
+    }
+    clock.sleep(left)
+  }
+  return 0
+}
+
+door function restLeft(): int uses clock {
+  const left = until == null ? 0 : until - clock.awake()
+  if (left <= 0) {
+    until = null
+    parsers = new Map()
+    projections = []
+  }
+  return left
+}
+
+door function remembered(name: string, source: string, kinds: string[]): treesitter.Tree | null {
+  for (const prior of projections) {
+    if (prior.name == name && prior.tree.text == source && prior.kinds.length == kinds.length && kinds.every((kind, i) => kind == prior.kinds[i])) {
+      return prior.tree
+    }
+  }
+  return null
+}
+
+function loaded(lang: grammarRegistry.GrammarRegistryEntry): Parser fails grammarFacility.Unavailable | wasm.BadModule | wasm.Trap | zstd.BadData {
+  const packed = grammarFacility.grammarBytes(lang.wasm)
+  if (packed == null) {
+    fail grammarFacility.Unavailable { note: `grammar '${lang.name}' missing (${lang.wasm} not in vendor/treesitter)` }
+  }
+  let engine = treesitter.start(RUNTIME)
+  const language = treesitter.language(engine, lang.wasm, packed)
+  return { name: lang.name, pages: engine.m.pages, engine, lang: language }
+}
+
+function readTree(mut parser: Parser, source: string): treesitter.Tree uses clock fails grammarFacility.Unavailable {
+  return treesitter.parse(parser.engine, parser.lang, source) catch (e: wasm.Trap) {
+    fail grammarFacility.Unavailable { note: trapped(parser.name, e.reason) }
+  }
+}
+
+function forInk(lang: grammarRegistry.GrammarRegistryEntry, text: string): treesitter.Tree uses clock fails grammarFacility.Unavailable {
+  const start = clock.awake()
+  let parser = ready(lang)
+  const loadMs = clock.awake() - start
+  const tree = readTree(parser, grammarFacility.sourceOf(lang, text))
+  kept(parser, null, min(REST_MS, max(INK_REST_MS, loadMs * REST_FOR_A_LOAD)))
+  return tree
+}
+
+function parse(lang: grammarRegistry.GrammarRegistryEntry, source: string, kinds: string[]): treesitter.Tree uses clock fails grammarFacility.Unavailable {
+  const known = remembered(lang.name, source, kinds)
+  if (known != null) {
+    return known
+  }
+  let parser = ready(lang)
+  const tree = projected(readTree(parser, source), kinds)
+  kept(parser, { name: lang.name, kinds, tree, weight: source.length + tree.nodes.length * 192 }, REST_MS)
+  return tree
+}
+
+function parsed(mut parser: Parser, lang: grammarRegistry.GrammarRegistryEntry, text: string, errorRegions: bool, kinds: string[]): grammarFacility.PolyglotParse fails grammarFacility.Unavailable {
+  const tree = treesitter.parseWhere(parser.engine, parser.lang, grammarFacility.sourceOf(lang, text), kinds, "") catch (e: wasm.Trap) {
+    fail grammarFacility.Unavailable { note: trapped(lang.name, e.reason) }
+  }
+  return grammarFacility.judged(tree, errorRegions)
+}
+
+function trapped(name: string, reason: string): string {
+  return `the ${name} grammar failed at parse time: ${reason}`
+}
+
+function ready(lang: grammarRegistry.GrammarRegistryEntry): Parser fails grammarFacility.Unavailable {
+  try {
+    return taken(lang.name) ?? loaded(lang)
+  } catch (e: wasm.Trap | wasm.BadModule) {
+    fail grammarFacility.Unavailable { note: trapped(lang.name, e.reason) }
+  } catch (e: zstd.BadData) {
+    fail grammarFacility.Unavailable { note: `grammar '${lang.name}' is damaged at byte ${e.at} of ${lang.wasm}.zst` }
+  }
+}
+
+function lent(lang: grammarRegistry.GrammarRegistryEntry): Parser uses clock fails grammarFacility.Unavailable {
+  const parser = ready(lang)
+  kept(parser, null, REST_MS)
+  return parser
+}
+
+
+function projected(tree: treesitter.Tree, kinds: string[]): treesitter.Tree {
+  const root = tree.nodes[0]
+  if (kinds.length == 0 || root.error || kinds.includes(root.type)) {
+    return tree
+  }
+  let nodes: treesitter.Node[] = [{ ...root, children: [] }]
+  if (kinds.length == 1 && kinds[0] == "ERROR") {
+    return { text: tree.text, nodes }
+  }
+  let end = -1
+  for (let i = 1; i < tree.nodes.length; i += 1) {
+    const top = tree.nodes[i]
+    if (top.start < end || !top.named || !kinds.includes(top.type)) {
+      continue
+    }
+    end = top.end
+    const moved = nodes.length - i
+    nodes[0].children.push(nodes.length)
+    nodes.push({ ...top, parent: 0, field: "", children: top.children.map(at => at + moved) })
+    for (let k = i + 1; k < tree.nodes.length && tree.nodes[k].parent >= i; k += 1) {
+      const node = tree.nodes[k]
+      nodes.push({ ...node, parent: node.parent + moved, children: node.children.map(at => at + moved) })
+    }
+  }
+  return { text: tree.text, nodes }
+}
+
+function nodeText(tree: treesitter.Tree, i: int): string {
+  return tree.text.slice(tree.nodes[i].start, tree.nodes[i].end)
+}
+
+function namedKids(tree: treesitter.Tree, i: int): int[] {
+  return tree.nodes[i].children.filter(child => tree.nodes[child].named)
+}

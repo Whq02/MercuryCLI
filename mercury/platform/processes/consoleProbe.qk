@@ -1,0 +1,21 @@
+const FLAG = "--consoles-of"
+const NO_CONSOLE = 6
+
+door function consoleOf(pid: int): string uses shell fails system.Missing {
+  windowsJobs.kernel("FreeConsole", ">i", [])
+  if (windowsJobs.kernel("AttachConsole", "p>i", [pid]) == 0) {
+    return windowsJobs.lastError() == NO_CONSOLE ? "absent" : "unknown"
+  }
+  windowsJobs.kernel("FreeConsole", ">i", [])
+  return "attached"
+}
+
+function mainOfWorker(pids: string[]): int uses shell, screen {
+  for (const word of pids) {
+    const console = consoleOf(parseInt(word) ?? 0) catch {
+      "unknown"
+    }
+    screen.print(`${word} ${console}`)
+  }
+  return 0
+}

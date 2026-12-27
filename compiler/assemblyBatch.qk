@@ -3,7 +3,24 @@ type Span = { first: int, end: int }
 type Part = { code: schema.Code, specs: string[], stubs: int[] }
 
 function one(mut a: schema.Code, input: Input, fn: schema.Piece, mut specs: string[], mut stubs: int[]) {
-  if (input.target.chip == "arm64") {
+  const arm = input.target.chip == "arm64"
+  if (!input.target.debug && input.program.counting != true) {
+    const zero = fn.name == "rt_heap.clear" && fn.argc == 2
+    if (zero || fn.name == "rt_bytes.copy" && fn.argc == 3) {
+      assembly.enter(a, fn.name, 0)
+      if (arm) { arm64.buffer(a, zero) } else { x64.buffer(a, zero) }
+      bytebuf.flush(a)
+      return
+    }
+    if (fn.name == jobs.STEP) {
+      const entries = jobs.steps(fn)
+      assembly.enter(a, fn.name, 0)
+      if (arm) { arm64.dispatch(a, entries) } else { x64.dispatch(a, entries) }
+      bytebuf.flush(a)
+      return
+    }
+  }
+  if (arm) {
     arm64.piece(a, fn, input.target, stubs, input.program.own)
   } else if (input.target.system == "linux" && fn.name == "rt_os.matrixRelay") {
     x64avx.relay(a, input.program)
@@ -95,11 +112,6 @@ function join(mut a: schema.Code, block: schema.Code) {
   }
   for (let i = 0; i < block.texts.length; i += 1) {
     ids[block.pooled[i]] = assembly.literal(a, block.texts[i])
-  }
-  for (let i = 0; i < block.trace.guards.length; i += 3) {
-    a.trace.guards.push(block.trace.guards[i])
-    a.trace.guards.push(a.patches.length + block.trace.guards[i + 1])
-    a.trace.guards.push(block.trace.guards[i + 2])
   }
   for (const patch of block.patches) {
     assembly.patch(a, patch & 7, base + (patch >> 32), ids[patch >> 3 & 0x1fffffff])

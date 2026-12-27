@@ -1,0 +1,88 @@
+type Line = { wire: cdpSocket.Wire, next: int, until: clock.Awake }
+
+type Heard = { answered: bool, answer: json.Value, paused: string }
+
+const ANSWER_MS = 3000
+const PAGE_TRIES = 3
+
+function send(mut line: Line, session: string, method: string, params: string): int uses network, random, secrets {
+  const id = line.next
+  line.next += 1
+  const tail = session == "" ? "" : `,"sessionId":${wirecore.quote(session)}`
+  let wire = line.wire
+  cdpSocket.send(wire, `{"id":${id},"method":${wirecore.quote(method)},"params":${params}${tail}}`)
+  line.wire = wire
+  return id
+}
+
+function hear(mut line: Line, id: int, session: string): Heard uses network, clock, random, secrets {
+  const until = min(line.until, clock.awake() + ANSWER_MS)
+  let heard: Heard = { answered: false, answer: null, paused: "" }
+  let wire = line.wire
+  while (!heard.answered && heard.paused == "" && wire.open && clock.awake() < until) {
+    for (const message of cdpSocket.poll(wire, until)) {
+      const said = json.parse(message) catch {
+        continue
+      }
+      const named = wirecore.at(said, "id")
+      if (named != null && named.kind == "int" && named.int == id) {
+        heard.answered = true
+        heard.answer = wirecore.at(said, "result")
+      } else if (session != "" && wirecore.text(said, "method") == "Fetch.requestPaused" && wirecore.text(said, "sessionId") == session) {
+        heard.paused = wirecore.text(wirecore.at(said, "params"), "requestId")
+      }
+    }
+  }
+  line.wire = wire
+  return heard
+}
+
+function ask(mut line: Line, session: string, method: string, params: string): json.Value uses network, clock, random, secrets {
+  return hear(line, send(line, session, method, params), "").answer
+}
+
+function pages(mut line: Line): json.Value[] uses network, clock, random, secrets {
+  return cdp.list(ask(line, "", "Target.getTargets", "{}"), "targetInfos").filter(info => wirecore.text(info, "type") == "page")
+}
+
+function sessionOn(mut line: Line, target: string): string uses network, clock, random, secrets {
+  return wirecore.text(ask(line, "", "Target.attachToTarget", `{"targetId":${wirecore.quote(target)},"flatten":true}`), "sessionId")
+}
+
+function evaluated(mut line: Line, session: string, script: string): string uses network, clock, random, secrets {
+  return wirecore.text(wirecore.at(ask(line, session, "Runtime.evaluate", `{"returnByValue":true,"expression":${wirecore.quote(script)}}`), "result"), "value")
+}
+
+function standing(mut line: Line): string uses network, clock, random, secrets {
+  const until = min(line.until, clock.awake() + ANSWER_MS)
+  while (line.wire.open && clock.awake() < until) {
+    const there = pages(line).find(info => wirecore.text(info, "url") != "")
+    if (there != null) {
+      return wirecore.text(there, "targetId")
+    }
+    clock.sleep(5)
+  }
+  return ""
+}
+
+function answers(mut line: Line, target: string): bool uses network, clock, random, secrets {
+  const session = target == "" ? "" : sessionOn(line, target)
+  if (session == "") {
+    return false
+  }
+  const said = evaluated(line, session, "'here'") == "here"
+  ask(line, "", "Target.detachFromTarget", `{"sessionId":${wirecore.quote(session)}}`)
+  return said
+}
+
+function firstPage(mut line: Line): string uses network, clock, random, secrets {
+  let page = standing(line)
+  for (let tries = 1; tries < PAGE_TRIES && !answers(line, page); tries += 1) {
+    const silent = page
+    page = wirecore.text(ask(line, "", "Target.createTarget", `{"url":"about:blank"}`), "targetId")
+    if (silent != "") {
+      ask(line, "", "Target.closeTarget", `{"targetId":${wirecore.quote(silent)}}`)
+    }
+  }
+  return page
+}

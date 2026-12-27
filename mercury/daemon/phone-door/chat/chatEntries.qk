@@ -1,5 +1,8 @@
-const LOG_VERSION = "5"
+const LOG_VERSION = "9"
 const CALLS_KEPT = 512
+const CREW_CALLS = ["Crewmate", "ResumeCrewmate"]
+const REPLIED_KEPT = 4000
+const READ = ["queue-operation", "turn-start", "turn-end", "assistant", "user", "attachment", "system", "mode", "ask", "model"]
 const FIRST_INSTANT = "1970-01-01T00:00:00.000Z"
 const BY_PHONE = "phone:"
 const MISSING_INPUT = "The input for this call is not on this computer. You can deny it, but cannot allow it from the phone."
@@ -13,18 +16,26 @@ type Line = { mode: string, words: string | null, spoken: bool }
 
 type Cursor = { block: int, stepped: bool }
 
-type OpenTurn = { id: string, since: int, steps: int, usage: dialog.Usage, stop: string | null, said: string | null, error: json.Value }
+type Finished = { id: string, at: int, says: bool, begun: string[], replied: string, pictured: bool }
 
-type Call = { tool: string, input: json.Value }
+type OpenTurn = { id: string, since: int, steps: int, usage: dialog.Usage, stop: string | null, said: string | null, error: json.Value, begun: string[] }
+
+type Continued = { id: string, begun: string[] }
+
+type Call = { tool: string, input: json.Value, ended: bool }
+
+type Past = { seen: int[], told: int[], messages: int[], cursors: int[] }
 
 type Queued = { prompt: json.Value, said: Said }
 
 type Projection = {
   session: string,
+  speaker: string,
   seen: Map<string, bool>,
   told: Set<string>,
   foldedAt: string,
   cursors: Map<string, Cursor>,
+  past: Past,
   lines: Map<string, Line>,
   queued: Map<string, Queued>,
   awaited: Map<string, bool>,
@@ -35,9 +46,12 @@ type Projection = {
   earlyOrder: string[],
   reached: string[],
   taken: string[],
+  fed: bool,
+  began: string | null,
   command: Line | null,
   firstLine: string | null,
   open: OpenTurn | null,
+  endTold: string,
   model: string | null,
   turns: int,
   rows: int,
@@ -46,36 +60,76 @@ type Projection = {
   bytes: int,
   replies: int,
   out: Entered[],
+  shows: bool,
+  pictures: Map<string, chatPictures.Place>,
+  pictured: bool,
+  replied: string,
+  finished: Finished,
+  carried: Map<string, string[]>,
+  continued: Continued | null,
+  follows: { row: string, id: string } | null,
 }
 
-function createProjection(session: string): Projection {
-  return { session, seen: new Map(), told: new Set(), foldedAt: "", cursors: new Map(), lines: new Map(), queued: new Map(), awaited: new Map(), calls: new Map(), callOrder: [], asked: new Map(), early: new Map(), earlyOrder: [], reached: [], taken: [], command: null, firstLine: null, open: null, model: null, turns: 0, rows: 0, at: FIRST_INSTANT, record: 0, bytes: 0, replies: 0, out: [] }
+function createProjection(session: string, shows: bool, speaker: string): Projection {
+  return { session, speaker, seen: new Map(), told: new Set(), foldedAt: "", cursors: new Map(), past: { seen: [], told: [], messages: [], cursors: [] }, lines: new Map(), queued: new Map(), awaited: new Map(), calls: new Map(), callOrder: [], asked: new Map(), early: new Map(), earlyOrder: [], reached: [], taken: [], fed: false, began: null, command: null, firstLine: null, open: null, endTold: "", model: null, turns: 0, rows: 0, at: FIRST_INSTANT, record: 0, bytes: 0, replies: 0, out: [], shows, pictures: new Map(), pictured: false, replied: "", finished: { id: "", at: 0, says: false, begun: [], replied: "", pictured: false }, carried: new Map(), continued: null, follows: null }
 }
 
-function textOf(value: json.Value): string | null {
-  return value != null && value.kind == "string" && value.string != "" ? value.string : null
-}
-
-function field(m: Map<string, json.Value>, key: string): json.Value {
-  return m.get(key) ?? null
-}
-
-function wordsOf(content: json.Value): string | null {
-  if (content != null && content.kind == "string") {
-    return content.string
+function numberOf(text: string): int {
+  let n = 0x4BF29CE484222325
+  for (let i = 0; i < text.length; i += 1) {
+    n = (n ^ text.charCodeAt(i)) * 0x100000001B3
   }
-  if (content == null || content.kind != "list") {
-    return null
-  }
-  let texts: string[] = []
-  for (const block of content.list) {
-    const text = wirecore.at(block, "text")
-    if (wirecore.text(block, "type") != "text" || text == null || text.kind != "string") {
-      continue
+  return (n ^ ((n >> 31) & 0x1FFFFFFFF)) & 0x3FFFFFFFFFFFFFFF
+}
+
+function placeIn(ascending: int[], n: int): int {
+  let low = 0
+  let high = ascending.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (ascending[middle] < n) {
+      low = middle + 1
+    } else {
+      high = middle
     }
-    texts.push(text.string)
   }
-  return texts.length == 0 ? null : texts.join("\n")
+  return low < ascending.length && ascending[low] == n ? low : -1
+}
+
+function wasSeen(p: Projection, uuid: string): bool {
+  return p.seen.has(uuid) || placeIn(p.past.seen, numberOf(uuid)) >= 0
+}
+
+function cursorOf(past: Past, message: string): Cursor {
+  const at = placeIn(past.messages, numberOf(message))
+  return at < 0 ? { block: 0, stepped: false } : { block: past.cursors[at] >> 1, stepped: past.cursors[at] % 2 == 1 }
+}
+
+function numbered(past: int[], texts: string[]): int[] {
+  let all = past.concat(texts.map(text => numberOf(text)))
+  all.sort()
+  return all
+}
+
+function pack(mut p: Projection) {
+  let cursors: Map<int, int> = new Map()
+  for (let at = 0; at < p.past.messages.length; at += 1) {
+    cursors.set(p.past.messages[at], p.past.cursors[at])
+  }
+  for (const [message, cursor] of p.cursors) {
+    cursors.set(numberOf(message), cursor.block * 2 + (cursor.stepped ? 1 : 0))
+  }
+  let messages = cursors.keys()
+  messages.sort()
+  p.past = { seen: numbered(p.past.seen, p.seen.keys()), told: numbered(p.past.told, p.told.keys()), messages, cursors: messages.map(one => cursors.get(one) ?? 0) }
+  p.seen = new Map()
+  p.told = new Set()
+  p.cursors = new Map()
+  for (const id of p.callOrder) {
+    if (p.calls.get(id)?.ended == true) p.calls.delete(id)
+  }
+  p.callOrder = p.callOrder.filter(id => p.calls.has(id))
+  p.out = []
 }
 
 function carriesResults(content: json.Value): bool {
@@ -111,39 +165,58 @@ function promptContentOf(content: json.Value, first: bool): json.Value {
   return blocks.length == 0 ? null : { kind: "list", list: blocks }
 }
 
-function promptIn(stored: Map<string, json.Value>, first: bool): json.Value {
+function promptWhole(stored: Map<string, json.Value>, first: bool): json.Value {
+  const said = promptIn(stored, first)
+  if (said == null || said.kind != "list") {
+    return said
+  }
+  const held = chatPictures.heldIn(contentIn(stored))
+  let blocks: json.Value[] = []
+  let at = 0
+  for (const block of said.list) {
+    if (block == null || block.kind != "map" || wirecore.text(block, "type") != "image") {
+      blocks.push(block)
+      continue
+    }
+    let picture = block.map
+    picture.set("data", jsonvalue.text(held.at(at)?.data ?? ""))
+    blocks.push({ kind: "map", map: picture })
+    at += 1
+  }
+  return { kind: "list", list: blocks }
+}
+
+function contentIn(stored: Map<string, json.Value>): json.Value {
   const type = wirecore.text({ kind: "map", map: stored }, "type")
   if (type == "queue-operation") {
-    const content = field(stored, "content")
-    return promptContentOf(content != null && content.kind == "string" ? content : field(stored, "blocks"), first)
+    const content = stored.get("content")
+    return content != null && content.kind == "string" ? content : stored.get("blocks")
   }
   if (type == "user") {
-    return promptContentOf(wirecore.at(field(stored, "message"), "content"), first)
+    return wirecore.at(stored.get("message"), "content")
   }
-  if (type == "attachment") {
-    return promptContentOf(wirecore.at(field(stored, "attachment"), "prompt"), first)
+  return type == "attachment" ? wirecore.at(stored.get("attachment"), "prompt") : null
+}
+
+function promptIn(stored: Map<string, json.Value>, first: bool): json.Value {
+  return promptContentOf(contentIn(stored), first)
+}
+
+function placePhotos(mut p: Projection, id: string, content: json.Value) {
+  if (!p.shows) {
+    return
   }
-  return null
+  for (let at = 0; at < chatPictures.heldIn(content).length; at += 1) {
+    p.pictures.set(chatPictures.photoId(id, at), { record: p.record, bytes: p.bytes, at, original: null })
+  }
 }
 
 function lineIn(stored: Map<string, json.Value>): string | null {
   const type = wirecore.text({ kind: "map", map: stored }, "type")
-  if (type == "queue-operation") return textOf(field(stored, "commandUuid"))
-  if (type == "user") return textOf(field(stored, "uuid"))
-  const held = type == "attachment" ? field(stored, "attachment") : null
-  return wirecore.text(held, "type") == "queued_command" ? textOf(wirecore.at(held, "source_uuid")) : null
-}
-
-function wordsAloneOf(prompt: json.Value): string {
-  const content = wirecore.at(prompt, "content")
-  if (content != null && content.kind == "string") {
-    return content.string
-  }
-  let words: string[] = []
-  for (const block of wireSession.blocksOf(content)) {
-    if (wirecore.text(block, "type") == "text") words.push(wirecore.text(block, "text"))
-  }
-  return words.join("\n")
+  if (type == "queue-operation") return wirecore.filled(stored.get("commandUuid"))
+  if (type == "user") return wirecore.filled(stored.get("uuid"))
+  const held = type == "attachment" ? stored.get("attachment") : null
+  return wirecore.text(held, "type") == "queued_command" ? wirecore.filled(wirecore.at(held, "source_uuid")) : null
 }
 
 function promptAgain(session: string, stored: chatRecords.StoredRecord, said: Said, sentAt: string): json.Value {
@@ -156,7 +229,7 @@ function promptAgain(session: string, stored: chatRecords.StoredRecord, said: Sa
 }
 
 function replyAgain(stored: chatRecords.StoredRecord, said: Said): string | null {
-  const message = field(stored.row, "message")
+  const message = stored.row.get("message")
   if (message == null || message.kind != "map") {
     return null
   }
@@ -209,14 +282,15 @@ function replyMarks(marks: json.Value): json.Value {
 function itemRowsOf(scope: project.RowScope, messageId: string, content: json.Value, firstBlock: int, replyTo: json.Value): json.Value[] {
   const address = replyMarks(replyTo)
   if (content != null && content.kind == "string") {
-    if (content.string == "") {
+    const text = sentinel.withoutMissionMetSentinel(content.string)
+    if (text == "") {
       return []
     }
     let m: Map<string, json.Value> = new Map()
     m.set("type", jsonvalue.text("text"))
     m.set("message_id", jsonvalue.text(messageId))
     m.set("block", jsonvalue.number(firstBlock))
-    m.set("text", content)
+    m.set("text", jsonvalue.text(text))
     if (address != null) m.set("in_reply_to", address)
     return [project.scoped(scope, m)]
   }
@@ -229,7 +303,7 @@ function itemRowsOf(scope: project.RowScope, messageId: string, content: json.Va
     const index = firstBlock + offset
     const type = wirecore.text(block, "type")
     if (type == "text") {
-      const text = wirecore.text(block, "text")
+      const text = sentinel.withoutMissionMetSentinel(wirecore.text(block, "text"))
       if (text != "") {
         let m: Map<string, json.Value> = new Map()
         m.set("type", jsonvalue.text("text"))
@@ -277,15 +351,43 @@ function toolResultText(content: json.Value): string {
 
 function toolResultRowsOf(scope: project.RowScope, content: json.Value): json.Value[] {
   let rows: json.Value[] = []
-  for (const block of wireSession.blocksOf(content)) {
+  for (const block of jsonvalue.listOf(content)) {
     const callId = wirecore.at(block, "tool_use_id")
     if (wirecore.text(block, "type") != "tool_result" || callId == null || callId.kind != "string") {
       continue
     }
     const error = wirecore.at(block, "is_error")
-    rows.push(project.toolResultRow(scope, callId.string, error != null && error.kind == "bool" && error.bool ? "error" : "ok", cutOutputText(toolResultText(wirecore.at(block, "content")))))
+    rows.push(project.toolResultRow(scope, callId.string, error != null && error.kind == "bool" && error.bool ? "error" : "ok", wirecore.filled(wirecore.at(block, "cut")) ?? cutOutputText(toolResultText(wirecore.at(block, "content")))))
   }
   return rows
+}
+
+function lightened(row: Map<string, json.Value>): Map<string, json.Value> {
+  const type = wirecore.text({ kind: "map", map: row }, "type")
+  const woken = type == "attachment" ? chatWoken.rowsOf(row.get("attachment")) : []
+  if (woken.length > 0) {
+    return { type: jsonvalue.text(type), uuid: row.get("uuid"), woken: { kind: "list", list: woken }, calls: { kind: "list", list: chatWoken.callsOf(row.get("attachment")).map(call => jsonvalue.text(call)) } }
+  }
+  if (!READ.includes(type) || (type == "attachment" && lineIn(row) == null)) {
+    return { type: jsonvalue.text(type), uuid: row.get("uuid") }
+  }
+  const content = contentIn(row)
+  const message = row.get("message")
+  if (message == null || message.kind != "map" || !carriesResults(content) || chatPictures.heldIn(content).length > 0) {
+    return row
+  }
+  let blocks: json.Value[] = []
+  for (const block of jsonvalue.listOf(content)) {
+    if (wirecore.text(block, "type") == "tool_result") {
+      blocks.push({ kind: "map", map: { type: jsonvalue.text("tool_result"), tool_use_id: wirecore.at(block, "tool_use_id"), is_error: wirecore.at(block, "is_error"), cut: jsonvalue.text(cutOutputText(toolResultText(wirecore.at(block, "content")))) } })
+    }
+  }
+  let said = message.map
+  said.set("content", { kind: "list", list: blocks })
+  let out = row
+  out.set("message", { kind: "map", map: said })
+  out.delete("toolUseResult")
+  return out
 }
 
 function refusedCallRowsOf(scope: project.RowScope, messageId: string, refused: json.Value[], firstBlock: int): json.Value[] {
@@ -293,7 +395,7 @@ function refusedCallRowsOf(scope: project.RowScope, messageId: string, refused: 
   for (let offset = 0; offset < refused.length; offset += 1) {
     const call = refused[offset]
     let input: json.Value = { kind: "map", map: new Map() }
-    const parsed = chatLog.jsonOf(wirecore.text(call, "argumentsRaw"))
+    const parsed = wirecore.parse(wirecore.text(call, "argumentsRaw"))
     if (parsed != null && parsed.kind == "map") {
       input = parsed
     }
@@ -312,25 +414,64 @@ function usageOfMessage(usage: json.Value): dialog.Usage {
   return { fresh: n("input_tokens"), output: n("output_tokens"), cached: n("cache_read_input_tokens"), reasoning: 0, total: n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens") + n("output_tokens"), written: n("cache_creation_input_tokens") }
 }
 
-function added(a: dialog.Usage, b: dialog.Usage): dialog.Usage {
-  return dialog.addUsage(a, b)
+function belongsTo(mut p: Projection, turns: string[]) {
+  const turn = p.open
+  if (turn == null) {
+    return
+  }
+  p.open = { ...turn, begun: turn.begun.concat(turns.filter(id => !turn.begun.includes(id))) }
+}
+
+function carries(mut p: Projection, call: string, draft: json.Value, begun: string[]) {
+  const behind = wirecore.at(wirecore.at(draft, "input"), "run_in_background")
+  if (!CREW_CALLS.includes(wirecore.text(draft, "tool")) && !(behind != null && behind.kind == "bool" && behind.bool)) {
+    return
+  }
+  p.carried.set(call, begun)
+  if (p.carried.size > CALLS_KEPT) p.carried.delete(p.carried.keys()[0])
+}
+
+function begunBefore(mut p: Projection, id: string): string[] {
+  const before = p.continued
+  p.continued = null
+  if (before == null) {
+    return []
+  }
+  const own = (turns: string[]): string[] => turns.map(turn => turn == before.id ? id : turn)
+  for (const call of p.carried.keys()) {
+    const turns = p.carried.get(call) ?? []
+    if (turns.includes(before.id)) p.carried.set(call, own(turns))
+  }
+  return own(before.begun)
 }
 
 function log(mut p: Projection, entry: json.Value, said: Said | null) {
+  if (wirecore.text(entry, "is") == "prompt") belongsTo(p, [p.open?.id ?? ""])
   p.out.push({ at: p.at, entry, said })
 }
 
-function row(mut p: Projection, draft: json.Value) {
+function row(mut p: Projection, draft: json.Value, pictures: json.Value[] = []) {
   p.rows += 1
   if (wirecore.text(draft, "type") == "tool_call") {
     const callId = wirecore.text(draft, "call_id")
-    p.calls.set(callId, { tool: wirecore.text(draft, "tool"), input: wirecore.at(draft, "input") })
+    p.calls.set(callId, { tool: wirecore.text(draft, "tool"), input: wirecore.at(draft, "input"), ended: false })
     p.callOrder.push(callId)
     if (p.calls.size > CALLS_KEPT && p.callOrder.length > 0) {
       p.calls.delete(p.callOrder[0])
       p.callOrder = p.callOrder.slice(1)
     }
     p.reached.push(callId)
+    const begun = p.open?.begun ?? []
+    if (begun.length > 0) carries(p, callId, draft, begun)
+  }
+  let post: json.Value = null
+  if (wirecore.text(draft, "type") == "tool_result") {
+    const callId = wirecore.text(draft, "call_id")
+    const call = p.calls.get(callId)
+    if (call != null) {
+      p.calls.set(callId, { ...call, ended: true })
+      post = wirecore.text(draft, "status") == "ok" ? chatWoken.ofOwnPost(p.speaker, call.tool, call.input, wirecore.text(draft, "output")) : null
+    }
   }
   let m: Map<string, json.Value> = new Map()
   if (draft != null && draft.kind == "map") {
@@ -340,10 +481,22 @@ function row(mut p: Projection, draft: json.Value) {
   m.set("timestamp", jsonvalue.text(p.at))
   let said: Said | null = null
   if (wirecore.text(draft, "type") == "text") {
+    if (wirecore.at(draft, "parent_call_id") == null) {
+      const text = wirecore.text(draft, "text")
+      p.replied = text.length > REPLIED_KEPT ? utf8.slice(text, 0, REPLIED_KEPT) : text
+    }
     said = { record: p.record, bytes: p.bytes, reply: p.replies, prompt: false, first: false }
     p.replies += 1
   }
-  log(p, { kind: "map", map: { is: jsonvalue.text("row"), row: { kind: "map", map: m } } }, said)
+  let entry: Map<string, json.Value> = { is: jsonvalue.text("row"), row: { kind: "map", map: m } }
+  if (pictures.length > 0) {
+    entry.set("pictures", { kind: "list", list: pictures })
+  }
+  log(p, { kind: "map", map: entry }, said)
+  if (post == null) {
+    return
+  }
+  woke(p, [post])
 }
 
 function instantOr(p: Projection, value: json.Value): string {
@@ -355,26 +508,33 @@ function promptEntry(id: string, content: json.Value, sentAt: string): json.Valu
 }
 
 function queueOperation(mut p: Projection, stored: Map<string, json.Value>) {
-  const own = textOf(field(stored, "commandUuid"))
+  const own = wirecore.filled(stored.get("commandUuid"))
   if (own == null) {
     return
   }
   const id = lineIdOf(p.session, own)
   const operation = wirecore.text({ kind: "map", map: stored }, "operation")
   if (operation == "enqueue") {
-    const modeValue = field(stored, "mode")
+    const cut = p.open
+    const carry = wirecore.text({ kind: "map", map: stored }, "content")
+    if (restartCarry.continuesTheTurn(carry)) p.continued = cut == null ? { id: p.finished.id, begun: p.finished.begun } : { id: cut.id, begun: cut.begun }
+    if (cut != null && restartCarry.takesTheTurnUp(carry)) {
+      p.endTold = cut.id
+      callsWereCut(p)
+    }
+    const modeValue = stored.get("mode")
     const mode = modeValue != null && modeValue.kind == "string" ? modeValue.string : "prompt"
-    const meta = field(stored, "isMeta")
+    const meta = stored.get("isMeta")
     const spoken = mode == "prompt" && !(meta != null && meta.kind == "bool" && meta.bool)
     if (spoken && p.firstLine == null) p.firstLine = id
     const first = id == p.firstLine
     const content = promptIn(stored, first)
     p.lines.set(id, { mode, words: content != null && content.kind == "string" ? content.string : null, spoken })
-    if (!spoken || content == null || p.seen.has(own) || p.queued.has(id)) {
+    if (!spoken || content == null || wasSeen(p, own) || p.queued.has(id)) {
       return
     }
-    let prompt = promptEntry(id, content, instantOr(p, field(stored, "sentAt")))
-    const origin = field(stored, "origin")
+    let prompt = promptEntry(id, content, instantOr(p, stored.get("sentAt")))
+    const origin = stored.get("origin")
     if (origin != null && origin.kind == "map" && wirecore.at(origin, "kind")?.kind == "string" && prompt != null && prompt.kind == "map") {
       let m = prompt.map
       m.set("origin", origin)
@@ -386,6 +546,7 @@ function queueOperation(mut p: Projection, stored: Map<string, json.Value>) {
     return
   }
   if (operation == "dequeue" || operation == "remove") {
+    p.fed = p.fed || p.open == null && wirecore.text({ kind: "map", map: stored }, "mode") != "task-notification"
     const line = p.lines.get(id)
     p.lines.delete(id)
     if (line == null) {
@@ -414,17 +575,16 @@ function queueOperation(mut p: Projection, stored: Map<string, json.Value>) {
   }
 }
 
-function msOf(text: string): int {
-  return siblingPairing.instantMs(text) ?? 0
-}
-
 function turnStart(mut p: Projection, stored: Map<string, json.Value>) {
-  const id = textOf(field(stored, "turnId"))
+  const id = wirecore.filled(stored.get("turnId"))
   if (id == null || p.open?.id == id) {
     return
   }
   p.turns += 1
-  p.open = { id, since: msOf(p.at), steps: 0, usage: emptyUsage.EMPTY_USAGE, stop: null, said: null, error: null }
+  p.pictured = false
+  p.replied = ""
+  const own: string[] = p.taken.length > 0 ? [id] : []
+  p.open = { id, since: instants.read(p.at) ?? 0, steps: 0, usage: emptyUsage.EMPTY_USAGE, stop: null, said: null, error: null, begun: own.concat(begunBefore(p, id).filter(turn => !own.includes(turn))) }
   let m: Map<string, json.Value> = new Map()
   m.set("type", jsonvalue.text("turn"))
   m.set("state", jsonvalue.text("started"))
@@ -436,16 +596,38 @@ function turnStart(mut p: Projection, stored: Map<string, json.Value>) {
   m.set("turn", jsonvalue.number(p.turns))
   row(p, { kind: "map", map: m })
   p.taken = []
+  p.began = p.fed ? null : wirecore.filled(wirecore.at(stored.get("quicksilver"), "line"))
+  p.fed = false
+}
+
+function callsWereCut(mut p: Projection) {
+  for (const callId of p.callOrder.filter(id => p.calls.get(id)?.ended == false)) {
+    row(p, project.toolResultRow(scopeOf(p), callId, "aborted", ""))
+  }
+}
+
+function outcome(mut p: Projection, id: string, turn: OpenTurn | null, status: vocabulary.OutcomeStatus, error: json.Value) {
+  p.finished = { id, at: instants.read(p.at) ?? 0, says: status != "interrupted" && ((turn?.steps ?? 0) > 0 || status != "completed"), begun: turn?.begun ?? [], replied: p.replied, pictured: p.pictured }
+  row(p, project.outcomeRow({ session_id: p.session, turn: max(1, p.turns), parent_call_id: "" }, { turnId: id, status, stopReason: turn?.stop ?? null, answer: null, error, steps: turn?.steps ?? 0, wallMs: turn == null ? 0 : max(0, (instants.read(p.at) ?? 0) - turn.since), apiMs: -1, costUsd: null, usage: turn?.usage ?? emptyUsage.EMPTY_USAGE, models: { kind: "map", map: new Map() }, denials: [], notices: [] }))
+  if (turn == null) {
+    return
+  }
+  p.open = null
 }
 
 function turnEnd(mut p: Projection, stored: Map<string, json.Value>) {
-  const id = textOf(field(stored, "turnId"))
+  const id = wirecore.filled(stored.get("turnId"))
   if (id == null) {
     return
   }
   const turn = p.open != null && p.open?.id == id ? p.open : null
+  if (id == p.endTold) {
+    if (turn != null) p.open = null
+    return
+  }
   const said = wirecore.text({ kind: "map", map: stored }, "status")
-  const status: vocabulary.OutcomeStatus = said is vocabulary.OutcomeStatus ? said : "failed"
+  const cut = turnCut.turnCutOfText(turn?.said ?? "")
+  const status: vocabulary.OutcomeStatus = cut != null && turnCut.holderLeftOf(cut) != null ? "interrupted" : said is vocabulary.OutcomeStatus ? said : "failed"
   let error: json.Value = null
   if (turn != null) {
     const spoken = turn.said
@@ -455,50 +637,44 @@ function turnEnd(mut p: Projection, stored: Map<string, json.Value>) {
       error = project.outcomeError(spoken, "command")
     }
   }
-  row(p, project.outcomeRow({ session_id: p.session, turn: max(1, p.turns), parent_call_id: "" }, { turnId: id, status, stopReason: turn?.stop ?? null, answer: null, error, steps: turn?.steps ?? 0, wallMs: turn == null ? 0 : max(0, msOf(p.at) - turn.since), apiMs: -1, costUsd: null, usage: turn?.usage ?? emptyUsage.EMPTY_USAGE, models: { kind: "map", map: new Map() }, denials: [], notices: [] }))
-  if (turn == null) {
-    return
-  }
-  p.open = null
+  outcome(p, id, turn, status, error)
 }
 
 function assistant(mut p: Projection, stored: Map<string, json.Value>, fresh: bool) {
-  const message = field(stored, "message")
-  const virtual = field(stored, "isVirtual")
-  const sidechain = field(stored, "isSidechain")
+  const message = stored.get("message")
+  const virtual = stored.get("isVirtual")
+  const sidechain = stored.get("isSidechain")
   if (message == null || message.kind != "map" || (virtual != null && virtual.kind == "bool" && virtual.bool) || (sidechain != null && sidechain.kind == "bool" && sidechain.bool)) {
     return
   }
-  const apiError = field(stored, "isApiErrorMessage")
+  const apiError = stored.get("isApiErrorMessage")
   if (apiError != null && apiError.kind == "bool" && apiError.bool) {
-    const words = wordsOf(wirecore.at(message, "content"))
+    const words = wirecore.textOfBlocks(wirecore.at(message, "content"))
     if (fresh && p.open != null && words != null) {
       let turn = p.open
-      if (turn != null) {
-        turn.error = project.outcomeError(words, vocabulary.errorClassOf(wirecore.text({ kind: "map", map: stored }, "error")))
-        p.open = turn
-      }
+      turn.error = project.outcomeError(words, vocabulary.errorClassOf(wirecore.text({ kind: "map", map: stored }, "error")))
+      p.open = turn
     }
     return
   }
-  if (wirecore.text(message, "model") == factories.SYNTHETIC_MODEL && wordsOf(wirecore.at(message, "content")) == prompts.NO_RESPONSE_REQUESTED) {
+  if (wirecore.text(message, "model") == factories.SYNTHETIC_MODEL && wirecore.textOfBlocks(wirecore.at(message, "content")) == prompts.NO_RESPONSE_REQUESTED) {
     return
   }
-  const id = textOf(wirecore.at(message, "id")) ?? textOf(field(stored, "uuid"))
+  const id = wirecore.filled(wirecore.at(message, "id")) ?? wirecore.filled(stored.get("uuid"))
   if (id == null) {
     return
   }
-  let cursor = p.cursors.get(id) ?? { block: 0, stepped: false }
+  let cursor = p.cursors.get(id) ?? cursorOf(p.past, id)
   if (fresh) {
     const content = wirecore.at(message, "content")
-    for (const item of itemRowsOf(scopeOf(p), id, content, cursor.block, field(stored, "inReplyTo"))) {
+    for (const item of itemRowsOf(scopeOf(p), id, content, cursor.block, stored.get("inReplyTo"))) {
       row(p, item)
     }
     cursor.block += content != null && content.kind == "list" ? content.list.length : 1
     let refused: json.Value[] = []
-    for (const refusal of wireSession.blocksOf(field(stored, "refusedToolCalls"))) {
+    for (const refusal of jsonvalue.listOf(stored.get("refusedToolCalls"))) {
       const refusalId = wirecore.text(refusal, "id")
-      if (!(wireSession.blocksOf(content)).some(block => wirecore.text(block, "type") == "tool_use" && wirecore.text(block, "id") == refusalId)) {
+      if (!(jsonvalue.listOf(content)).some(block => wirecore.text(block, "type") == "tool_use" && wirecore.text(block, "id") == refusalId)) {
         refused.push(refusal)
       }
     }
@@ -524,7 +700,7 @@ function assistant(mut p: Projection, stored: Map<string, json.Value>, fresh: bo
   let next: OpenTurn = turn
   next.steps += 1
   next.stop = stopText
-  next.usage = added(next.usage, usage)
+  next.usage = dialog.addUsage(next.usage, usage)
   p.open = next
 }
 
@@ -576,63 +752,100 @@ function shellOutputTextOf(text: string): string | null {
   return sliceAnsi.stripAnsi([stdout ?? "", xml.unescapeXml(stderr ?? "")].filter(part => part != "").join("\n")).trim()
 }
 
-function user(mut p: Projection, stored: Map<string, json.Value>, fresh: bool) {
-  const message = field(stored, "message")
-  const sidechain = field(stored, "isSidechain")
-  if (!fresh || message == null || message.kind != "map" || (sidechain != null && sidechain.kind == "bool" && sidechain.bool)) {
+function user(mut p: Projection, stored: Map<string, json.Value>, fresh: bool) uses files, shell {
+  const said = stored.get("message")
+  const sidechain = stored.get("isSidechain")
+  if (said == null || said.kind != "map" || (sidechain != null && sidechain.kind == "bool" && sidechain.bool)) {
     return
   }
-  const own = textOf(field(stored, "uuid"))
+  const own = wirecore.filled(stored.get("uuid"))
   const id = own == null ? null : lineIdOf(p.session, own)
+  const content = contentIn(stored)
+  const results = carriesResults(content)
+  const before = p.follows
+  const message = before != null && wirecore.filled(stored.get("parentUuid")) == before.row ? before.id : id
+  if (message != null && !results) {
+    placePhotos(p, message, content)
+  }
+  if (!fresh) {
+    return
+  }
   if (id != null && p.awaited.delete(id)) {
     const first = id == p.firstLine
-    const content = promptIn(stored, first)
-    if (content != null) {
-      log(p, { kind: "map", map: { is: jsonvalue.text("prompt"), prompt: promptEntry(id, content, instantOr(p, field(stored, "timestamp"))) } }, { record: p.record, bytes: p.bytes, reply: -1, prompt: true, first })
+    const prompt = promptContentOf(content, first)
+    if (prompt != null) {
+      log(p, { kind: "map", map: { is: jsonvalue.text("prompt"), prompt: promptEntry(id, prompt, instantOr(p, stored.get("timestamp"))) } }, { record: p.record, bytes: p.bytes, reply: -1, prompt: true, first })
       return
     }
   }
-  const content = wirecore.at(message, "content")
-  if (carriesResults(content)) {
+  const began = p.began
+  if (id != null && began != null && !results) {
+    const first = p.firstLine == null
+    const prompt = promptContentOf(content, first)
+    if (prompt != null && wirecore.textOfBlocks(prompt) == began) {
+      p.began = null
+      if (first) p.firstLine = id
+      log(p, { kind: "map", map: { is: jsonvalue.text("prompt"), prompt: promptEntry(id, prompt, instantOr(p, stored.get("timestamp"))) } }, { record: p.record, bytes: p.bytes, reply: -1, prompt: true, first })
+      return
+    }
+  }
+  if (results) {
+    p.pictured = p.pictured || chatPictures.heldIn(content).length > 0
+    const named = p.shows && own != null ? chatPictures.namedIn({ own, record: p.record, bytes: p.bytes, content, used: stored.get("toolUseResult"), cwd: wirecore.filled(stored.get("cwd")) ?? "", calls: p.calls }) : []
+    for (const one of named) {
+      p.pictures.set(one.id, one.place)
+    }
     for (const result of toolResultRowsOf(scopeOf(p), content)) {
-      row(p, result)
+      const call = wirecore.text(result, "call_id")
+      row(p, result, named.filter(one => one.call == call).map(one => one.name))
     }
     return
   }
-  const words = wordsOf(content)
-  const summary = field(stored, "isCompactSummary")
+  const words = wirecore.textOfBlocks(content)
+  const summary = stored.get("isCompactSummary")
   if (words == null || (summary != null && summary.kind == "bool" && summary.bool)) {
     return
   }
-  const meta = field(stored, "isMeta")
+  const meta = stored.get("isMeta")
   if (p.open != null && !(meta != null && meta.kind == "bool" && meta.bool)) {
     let turn = p.open
-    if (turn != null) {
-      turn.said = words
-      p.open = turn
-    }
+    turn.said = words
+    p.open = turn
   }
   commandOutput(p, words)
 }
 
+function woke(mut p: Projection, rows: json.Value[]) {
+  for (const told of rows) {
+    if (told == null || told.kind != "map") {
+      continue
+    }
+    row(p, project.scoped(scopeOf(p), told.map))
+  }
+}
+
 function attachment(mut p: Projection, stored: Map<string, json.Value>, fresh: bool) {
-  const held = field(stored, "attachment")
-  const own = wirecore.text(held, "type") == "queued_command" ? textOf(wirecore.at(held, "source_uuid")) : null
-  if (!fresh || held == null || own == null) {
+  if (fresh) woke(p, wirecore.list({ kind: "map", map: stored }, "woken"))
+  belongsTo(p, wirecore.list({ kind: "map", map: stored }, "calls").flatMap(call => p.carried.get(wirecore.filled(call) ?? "") ?? []))
+  const held = stored.get("attachment")
+  const own = wirecore.text(held, "type") == "queued_command" ? wirecore.filled(wirecore.at(held, "source_uuid")) : null
+  if (held == null || own == null) {
     return
   }
   const id = lineIdOf(p.session, own)
+  const row = wirecore.filled(stored.get("uuid"))
+  p.follows = row == null ? null : { row, id }
   const first = id == p.firstLine
   const content = promptIn(stored, first)
-  if (content == null || !p.awaited.delete(id)) {
+  if (!fresh || content == null || !p.awaited.delete(id)) {
     return
   }
   log(p, { kind: "map", map: { is: jsonvalue.text("prompt"), prompt: promptEntry(id, content, instantOr(p, wirecore.at(held, "sentAt"))) } }, { record: p.record, bytes: p.bytes, reply: -1, prompt: true, first })
 }
 
 function ask(mut p: Projection, stored: Map<string, json.Value>, childCall: chatRecords.ChildCall | null) {
-  const requestId = textOf(field(stored, "requestId"))
-  const callId = textOf(field(stored, "callId"))
+  const requestId = wirecore.filled(stored.get("requestId"))
+  const callId = wirecore.filled(stored.get("callId"))
   if (requestId == null || callId == null) {
     return
   }
@@ -640,8 +853,8 @@ function ask(mut p: Projection, stored: Map<string, json.Value>, childCall: chat
   if (step == "left") {
     if (p.asked.has(requestId)) {
       p.asked.delete(requestId)
-      const allow = field(stored, "allow")
-      log(p, { kind: "map", map: { is: jsonvalue.text("settled"), ask: jsonvalue.text(requestId), by: settlerOf(field(stored, "how"), field(stored, "by")), answer: { kind: "map", map: { outcome: jsonvalue.text(allow != null && allow.kind == "bool" && allow.bool ? "allow" : "deny") } } } }, null)
+      const allow = stored.get("allow")
+      log(p, { kind: "map", map: { is: jsonvalue.text("settled"), ask: jsonvalue.text(requestId), by: settlerOf(stored.get("how"), stored.get("by")), answer: { kind: "map", map: { outcome: jsonvalue.text(allow != null && allow.kind == "bool" && allow.bool ? "allow" : "deny") } } } }, null)
     } else {
       const waiting = p.early.get(callId)
       if (waiting != null) {
@@ -654,7 +867,7 @@ function ask(mut p: Projection, stored: Map<string, json.Value>, childCall: chat
     return
   }
   const known = p.calls.get(callId)
-  const call: Call | null = childCall != null ? { tool: childCall.tool, input: childCall.input } : known
+  const call: Call | null = childCall != null ? { tool: childCall.tool, input: childCall.input, ended: false } : known
   if (call == null) {
     p.early.set(callId, (p.early.get(callId) ?? []).concat([{ kind: "map", map: stored }]))
     p.earlyOrder.push(callId)
@@ -666,7 +879,7 @@ function ask(mut p: Projection, stored: Map<string, json.Value>, childCall: chat
   }
   const input = call.input
   p.asked.set(requestId, input == null ? call.tool : "")
-  const expires = field(stored, "expires")
+  const expires = stored.get("expires")
   let request: Map<string, json.Value> = new Map()
   request.set("kind", jsonvalue.text("tool"))
   request.set("tool_use_id", jsonvalue.text(callId))
@@ -684,7 +897,7 @@ function system(mut p: Projection, stored: Map<string, json.Value>, fresh: bool)
   const subtype = wirecore.text({ kind: "map", map: stored }, "subtype")
   if (subtype == "compact_boundary") {
     p.foldedAt = p.at
-    const meta = field(stored, "compactMetadata")
+    const meta = stored.get("compactMetadata")
     const said = wirecore.text(meta, "trigger")
     const trigger = said == "auto" || said == "overflow" ? said : "manual"
     let m: Map<string, json.Value> = new Map()
@@ -697,11 +910,56 @@ function system(mut p: Projection, stored: Map<string, json.Value>, fresh: bool)
     row(p, project.scoped(scopeOf(p), m))
     return
   }
-  const content = field(stored, "content")
-  if (subtype != "local_command" || content == null || content.kind != "string") {
+  const content = stored.get("content")
+  if (content == null || content.kind != "string") {
     return
   }
-  commandOutput(p, content.string)
+  if (subtype == "local_command") {
+    commandOutput(p, content.string)
+    return
+  }
+  const turn = p.open
+  if (turn == null || wirecore.text({ kind: "map", map: stored }, "level") != "warning") {
+    return
+  }
+  if (content.string == restartCarry.CUT_AGAIN_WORDS) {
+    p.endTold = turn.id
+    callsWereCut(p)
+    outcome(p, turn.id, turn, "failed", project.outcomeError(content.string, "internal"))
+  } else if (turn.steps > 0) {
+    row(p, project.commandOutputRow(scopeOf(p), content.string, ""))
+  }
+}
+
+function crewTurn(mut p: Projection, said: dialog.Turn, start: int) {
+  const scope = scopeOf(p)
+  if (said.role == "assistant") {
+    const id = said.id ?? `${start}`
+    const cursor = p.cursors.get(id) ?? cursorOf(p.past, id)
+    for (const item of project.itemRowsOf(scope, id, said.parts, cursor.block)) {
+      row(p, item)
+    }
+    p.cursors.set(id, { ...cursor, block: cursor.block + said.parts.length })
+    return
+  }
+  if (ladder.isFoldCapsule(said)) {
+    row(p, project.scoped(scope, { type: jsonvalue.text("compaction"), state: jsonvalue.text("ended"), trigger: jsonvalue.text("auto"), exit: jsonvalue.text("landed") }))
+    return
+  }
+  for (let at = 0; at < said.parts.length; at += 1) {
+    const part = said.parts[at]
+    if (part.kind == "result") {
+      row(p, project.toolResultRow(scope, dialog.idOf(part), dialog.failedOf(part) ? "error" : "ok", cutOutputText(dialog.textOf(part))))
+    } else if (part.kind == "text") {
+      if (part.attachment == "queued_command") woke(p, chatWoken.rowsOf(part.fields ?? null))
+      const words = part.attachment == "queued_command" ? promptsPanelRows.drainedPromptTextOf([part]) ?? "" : part.meta == true ? "" : part.text
+      if (chatWoken.byHarness(words)) {
+        woke(p, chatWoken.rowsIn(words))
+        continue
+      }
+      if (words != "") log(p, { kind: "map", map: { is: jsonvalue.text("prompt"), prompt: promptEntry(lineIdOf(p.session, `${start}.${at}`), jsonvalue.text(words), p.at) } }, null)
+    }
+  }
 }
 
 function keptByFold(mut p: Projection, type: string, at: string): bool {
@@ -709,14 +967,14 @@ function keptByFold(mut p: Projection, type: string, at: string): bool {
     return false
   }
   const key = `${type} ${at}`
-  if (at < p.foldedAt && p.told.has(key)) {
+  if (at < p.foldedAt && (p.told.has(key) || placeIn(p.past.told, numberOf(key)) >= 0)) {
     return true
   }
   p.told.add(key)
   return false
 }
 
-function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] {
+function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] uses files, shell {
   p.out = []
   p.reached = []
   p.record = stored.start
@@ -725,11 +983,17 @@ function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] {
   if (wireShape.isInstantText(stored.at)) {
     p.at = stored.at
   }
+  const said = stored.crewTurn
+  if (said != null) {
+    crewTurn(p, said, stored.start)
+    return p.out
+  }
   const r = stored.row
-  const uuid = textOf(field(r, "uuid"))
+  const uuid = wirecore.filled(r.get("uuid"))
   const type = wirecore.text({ kind: "map", map: r }, "type")
-  const fresh = (uuid == null || !p.seen.has(uuid)) && !keptByFold(p, type, stored.at)
-  if (uuid != null) {
+  const again = uuid != null && wasSeen(p, uuid)
+  const fresh = !again && !keptByFold(p, type, stored.at)
+  if (uuid != null && !again) {
     p.seen.set(uuid, true)
   }
   switch (type) {
@@ -748,7 +1012,7 @@ function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] {
     case "system":
       system(p, r, fresh)
     case "mode": {
-      const mode = field(r, "mode")
+      const mode = r.get("mode")
       if (mode != null && mode.kind == "string") {
         row(p, project.modeRow(scopeOf(p), mode.string))
       }
@@ -756,7 +1020,7 @@ function take(mut p: Projection, stored: chatRecords.StoredRecord): Entered[] {
     case "ask":
       ask(p, r, stored.childCall)
     case "model": {
-      const model = field(r, "model")
+      const model = r.get("model")
       if (model != null && model.kind == "string") {
         p.model = model.string
       }
@@ -781,8 +1045,9 @@ function holdsCall(p: Projection, callId: string): bool {
   return p.calls.has(callId)
 }
 
-function inputOf(p: Projection, callId: string): json.Value {
-  return p.calls.get(callId)?.input ?? null
+function inputOf(p: Projection, callId: string, tool: string): json.Value {
+  const call = p.calls.get(callId)
+  return call?.tool == tool ? call?.input ?? null : null
 }
 
 function missingInput(p: Projection, requestId: string): string | null {

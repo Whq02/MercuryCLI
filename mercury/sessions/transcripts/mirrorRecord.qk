@@ -1,10 +1,10 @@
 function foldWorkerRecord(rec: json.Value, fallbackUuid: string): Map<string, json.Value> | null {
-  const env = entryCodec.object(rec)
+  const env = jsonvalue.fieldsOf(rec)
   if (env == null) {
     return null
   }
   const version = env.get("schemaVersion")
-  if (version == null || version.kind != "int" || entryCodec.object(env.get("payload")) == null) {
+  if (version == null || version.kind != "int" || jsonvalue.fieldsOf(env.get("payload")) == null) {
     return null
   }
   let entry = entryCodec.recordToEntry(env)
@@ -12,7 +12,7 @@ function foldWorkerRecord(rec: json.Value, fallbackUuid: string): Map<string, js
   if (kind != "user" && kind != "assistant" && kind != "system") {
     return null
   }
-  const message = entryCodec.object(entry.get("message"))
+  const message = jsonvalue.fieldsOf(entry.get("message"))
   if (kind != "system" && message == null) {
     return null
   }
@@ -29,8 +29,8 @@ function foldWorkerRecord(rec: json.Value, fallbackUuid: string): Map<string, js
       block.set("type", "text")
       block.set("text", content)
       let rewritten = message
-      rewritten.set("content", entryCodec.list([entryCodec.value(block)]))
-      entry.set("message", entryCodec.value(rewritten))
+      rewritten.set("content", jsonvalue.list([jsonvalue.map(block)]))
+      entry.set("message", jsonvalue.map(rewritten))
     } else if (content == null || content.kind != "list") {
       return null
     }

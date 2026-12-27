@@ -2,7 +2,7 @@ type FoldLive = { summarized: int, kept: int, focus: string }
 
 type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string, live?: FoldLive, proseSkipped?: bool, asked?: foldEntries.FoldAsked }
 
-type RefoldInfo = { isRefold: bool, turnsSincePreviousFold: int, autoFoldThreshold: int, previousFoldTurnId: string, mustShrink: bool }
+type RefoldInfo = { autoFoldThreshold: int, mustShrink: bool }
 
 type FoldResult = {
   preparedSeal?: sealPart.Prepared,
@@ -24,7 +24,8 @@ type FoldResult = {
   handedIn: int,
   preFoldTokenCount: int,
   truePostFoldTokenCount: int,
-  notes?: string[]
+  notes?: string[],
+  rules?: operatorRules.Rule[]
 }
 
 function foldNote(at: int, result: FoldResult): string {
@@ -89,7 +90,7 @@ function folded(record: string, at: int, result: FoldResult): bool uses files, s
   return true
 }
 
-function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note) {
+function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note, headKept: bool) {
   if (note.kind != "fold") {
     return
   }
@@ -101,13 +102,16 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
   const tail = verbatimTail.withFoldedResults(past.history.slice(max(0, past.history.length - note.kept)), replaced).map(turn => ledger == null ? verbatimTail.carried(turn) : transcriptMessages.rekeyed(verbatimTail.carried(turn), ledger.boundary))
   past.ledger = ledger
   const parts = foldEntries.split(note.summary)
-  past.entries = [{ from: note.from ?? "", to: note.to ?? "", text: parts.entry, work: note.work, capsule: note.capsule, asked: note.asked }]
-  if (parts.now != "") {
-    past.now = parts.now
+  const entries: foldEntries.Entry[] = [{ from: note.from ?? "", to: note.to ?? "", text: parts.entry, work: note.work, capsule: note.capsule, asked: note.asked }]
+  const now = parts.now != "" ? parts.now : past.now
+  const closes = note.closes ?? ""
+  if (!headKept) {
+    past.entries = entries
+    past.now = now
+    past.closes = closes
   }
-  past.closes = note.closes ?? ""
-  past.history = [foldConversation.recapTurn(past.entries, past.now, past.closes, note.ask ?? [], note.at, ledger), ...tail, ...foldConversation.attachedTurns(note.attached ?? [], note.at)]
-  past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1, trigger: note.trigger ?? "manual", folded: (note.results ?? []).length, turnAsk: (note.ask ?? []).length > 0, who: note.who ?? "" }
+  past.history = foldConversation.foldedHistory(foldConversation.recapTurn(entries, now, closes, note.ask ?? [], note.at, ledger), tail, note.attached ?? [], note.at)
+  past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1, trigger: note.trigger ?? "manual", folded: (note.results ?? []).length, turnAsk: turnAsk.ofTurn(note.ask ?? []), who: note.who ?? "" }
   const live = note.live ?? null
   if (live != null) {
     past.fold = { ...past.fold, live }

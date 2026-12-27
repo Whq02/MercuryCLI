@@ -11,20 +11,6 @@ function signedOutReason(): string {
   return "/logins nous connects"
 }
 
-function strings(value: json.Value): string[] | null {
-  if (value == null || value.kind != "list") {
-    return null
-  }
-  let out: string[] = []
-  for (const item of value.list) {
-    if (item == null || item.kind != "string") {
-      return null
-    }
-    out.push(item.string)
-  }
-  return out
-}
-
 function perMtok(value: json.Value): float | null {
   const text = catalogueBody.str(value)
   const read = text == null ? null : parseNumber(text)
@@ -61,9 +47,9 @@ function decodeNousModel(raw: json.Value): compatRoadCatalogue.Live | null {
     contextWindow: catalogueBody.positive(raw, "context_length"),
     outputMax: catalogueBody.positive(wirecore.at(raw, "top_provider"), "max_completion_tokens"),
     pricing: pricingOf(wirecore.at(raw, "pricing")),
-    supportedParameters: strings(wirecore.at(raw, "supported_parameters")),
-    inputModalities: strings(wirecore.at(wirecore.at(raw, "architecture"), "input_modalities")),
-    efforts: strings(wirecore.at(reasoning, "supported_efforts")),
+    supportedParameters: jsonvalue.onlyStrings(wirecore.at(raw, "supported_parameters")),
+    inputModalities: jsonvalue.onlyStrings(wirecore.at(wirecore.at(raw, "architecture"), "input_modalities")),
+    efforts: jsonvalue.onlyStrings(wirecore.at(reasoning, "supported_efforts")),
     defaultEffort: catalogueBody.str(wirecore.at(reasoning, "default_effort"))
   }
 }
@@ -95,7 +81,7 @@ function nousList(signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalo
 }
 
 function nousRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
-  return { id: `${NOUS_MODEL_PREFIX}${model.id}`, displayName: model.displayName ?? model.id, observedAt: compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow, listedLive: true }
+  return { id: `${NOUS_MODEL_PREFIX}${model.id}`, displayName: model.displayName ?? model.id, observedAt: instants.day(fetchedAtMs), contextWindow: model.contextWindow, listedLive: true }
 }
 
 function nousListedModel(model: string): compatRoadCatalogue.Live | null {
@@ -131,7 +117,7 @@ function nousImages(id: string): bool {
 }
 
 function nousWireId(modelId: string): string {
-  const slug = routeLaw.qualifiedWireId(modelId)
+  const slug = routeLaw.vendorWireId("nous", modelId)
   const snapshot = compatRoadCatalogue.held("nous")
   if (snapshot == null || snapshot.models.length == 0) {
     return slug

@@ -8,17 +8,16 @@ function sourceProfile(request: readJson.Request, source: string, additional: bo
   if (readTarget.classifyReadTarget(source) != "file") {
     return { profile: null, identity: source }
   }
-  const local = readViewSource.withReadViewSource(request, source, additional)
+  const file = readViewSource.withReadViewSource(request, source, additional)
   try {
-    const before = readJson.statOf(local)
-    const profile = profileStream.streamProfile(local, source)
-    const after = readJson.statOf(local)
-    if (before.size != after.size || before.modified != after.modified || before.changed != after.changed) {
+    const profile = profileStream.streamProfile(file, source)
+    if (judgedFile.moved(file)) {
       fail readJson.QueryFailed { message: readResultWords.PROFILE_CHANGED_WHILE_READ.today, modelMessage: readResultWords.PROFILE_CHANGED_WHILE_READ.text }
     }
-    return { profile, identity: hash.sha256Hex(`[${profileModel.quoted(source)},${after.device},${after.inode},${after.size},${after.modified},${after.changed}]`) }
+    const { device, inode, size, modified, changed } = file.stat
+    return { profile, identity: hash.sha256Hex(`[${json.stringify(source)},${device},${inode},${size},${modified},${changed}]`) }
   } finally {
-    if (target.isRemotePath(source)) bridge.remoteCopyDone(local)
+    if (target.isRemotePath(source)) bridge.remoteCopyDone(file.place)
   }
 }
 

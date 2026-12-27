@@ -7,13 +7,13 @@ const GIT_INTERNAL_FOLDER = regex.compile("^(?:objects|refs|hooks)(?:\\/|\$)", "
 const LINE_BREAK = regex.compile("[\\r\\n]", "")
 const GIT_CONFIG_FLAG = regex.compile("^(?:-c|--exec-path|--config-env)(?:=|\$)", "")
 
-type NotReadOnly = { kind: "unparseable" | "simulated-edit" | "not-on-list" | "form" | "writes" | "screen" | "git-guard", part: string, word?: string, target?: string, detail?: string }
+type NotReadOnly = { kind: "unparseable" | "simulated-edit" | "not-on-list" | "form" | "writes" | "screen" | "git-guard", word?: string, target?: string, detail?: string }
 
-type ReadOnlyVerdict = { behavior: "allow" | "ask" | "passthrough", message: string, notReadOnly: NotReadOnly | null }
+type ReadOnlyVerdict = { behavior: "allow" | "ask" | "passthrough", notReadOnly: NotReadOnly | null }
 
 function cutPart(text: string): string {
   const firstLine = text.split("\n")[0]
-  const line = firstLine.length > PART_WIDTH ? firstLine.slice(0, PART_WIDTH) : firstLine
+  const line = utf8.slice(firstLine, 0, PART_WIDTH)
   return line.length < text.length ? `${line}\u{2026}` : line
 }
 
@@ -37,7 +37,7 @@ function notReadOnlyClause(reason: NotReadOnly): string {
 }
 
 function refuse(reason: NotReadOnly): ReadOnlyVerdict {
-  return { behavior: "passthrough", message: notReadOnlyClause(reason), notReadOnly: reason }
+  return { behavior: "passthrough", notReadOnly: reason }
 }
 
 function isOutput(redirect: reading.Redirect): bool {
@@ -112,38 +112,37 @@ function readsOnly(command: reading.SimpleCommand): bool uses files, random {
 }
 
 function readOnlyFromParse(command: string, cwd: string | null, seat: string, compoundHasCd: bool, parsed: reading.ParseForSecurityResult, depth: int): ReadOnlyVerdict uses files, shell, clock, random, screen {
-  const part = cutPart(command)
   if (parsed.kind == "parse-unavailable") {
-    return refuse({ kind: "unparseable", part, detail: "the shell parser has not produced a tree; retry the command, or approve it in a session that can write" })
+    return refuse({ kind: "unparseable", detail: "the shell parser has not produced a tree; retry the command, or approve it in a session that can write" })
   }
   if (parsed.kind == "too-complex") {
-    return refuse({ kind: "screen", part, detail: parsed.reason })
+    return refuse({ kind: "screen", detail: parsed.reason })
   }
   if (parsed.commands.some(simple => simple.globOperand == true && !readsOnly(simple))) {
-    return refuse({ kind: "screen", part, detail: exactWords.WILDCARD_REASON })
+    return refuse({ kind: "screen", detail: exactWords.WILDCARD_REASON })
   }
   const semantic = bashAst.checkSemantics(parsed.commands)
   if (!semantic.ok) {
-    return refuse({ kind: "screen", part, detail: semantic.reason })
+    return refuse({ kind: "screen", detail: semantic.reason })
   }
-  const remote = uncPath.uncPathRisk(command, { command: true, powershell: false, quotedScripts: quotedScripts.quotedScripts(command) })
+  const remote = handedText.uncRisk(command)
   if (remote.risky) {
     const said = uncPath.uncPathMessage(command, remote)
-    return { behavior: "ask", message: said, notReadOnly: { kind: "screen", part, detail: said } }
+    return { behavior: "ask", notReadOnly: { kind: "screen", detail: said } }
   }
   if (windowsPath.containsWindowsDevicePath(command)) {
-    return { behavior: "ask", message: windowsPath.WINDOWS_DEVICE_PATH_MESSAGE, notReadOnly: { kind: "screen", part, detail: windowsPath.WINDOWS_DEVICE_PATH_MESSAGE } }
+    return { behavior: "ask", notReadOnly: { kind: "screen", detail: windowsPath.WINDOWS_DEVICE_PATH_MESSAGE } }
   }
   const commands = commandAnalysis.shellCCommands(parsed.commands, depth)
   const hasCd = compoundHasCd || commands.some(simple => simple.argv.length > 0 && ["cd", "pushd", "popd"].includes(simple.argv[0]))
   const guard = gitGuard(commands, hasCd, shellExec.resolveShellCwd(cwd, seat), seat)
   if (guard != null) {
-    return { behavior: "passthrough", message: guard, notReadOnly: { kind: "git-guard", part, detail: guard } }
+    return { behavior: "passthrough", notReadOnly: { kind: "git-guard", detail: guard } }
   }
   for (const simple of parsed.commands) {
     const written = simple.redirects.filter(redirect => isOutput(redirect) && redirect.target != "/dev/null")
     if (written.length > 0) {
-      return refuse({ kind: "writes", part: cutPart(simple.text), target: written[0].target })
+      return refuse({ kind: "writes", target: written[0].target })
     }
     const script = depth < commandAnalysis.SHELL_C_MAX_DEPTH ? commandAnalysis.extractShellCScript(simple) : null
     if (script != null) {
@@ -158,11 +157,11 @@ function readOnlyFromParse(command: string, cwd: string | null, seat: string, co
     }
     const word = simple.argv.length > 0 ? simple.argv[0] : ""
     if (!listedWord(word)) {
-      return refuse({ kind: "not-on-list", part: cutPart(simple.text), word })
+      return refuse({ kind: "not-on-list", word })
     }
-    return refuse({ kind: "form", part: cutPart(simple.text), word })
+    return refuse({ kind: "form", word })
   }
-  return { behavior: "allow", message: "", notReadOnly: null }
+  return { behavior: "allow", notReadOnly: null }
 }
 
 function checkPreparedReadOnlyConstraints(command: string, cwd: string | null, seat: string, compoundHasCd: bool, simple: reading.SimpleCommand | null, depth: int): ReadOnlyVerdict uses files, shell, clock, random, screen {
@@ -175,7 +174,7 @@ function checkReadOnlyConstraints(command: string, cwd: string | null, seat: str
   const parsed = bashAst.parseForSecurity(command)
   commandAnalysis.prepareShellCScripts(parsed, 0)
   const verdict = readOnlyFromParse(command, cwd, seat, compoundHasCd, parsed, 0)
-  bashAst.closeParseScope()
+  parser.closeParseScope()
   return verdict
 }
 

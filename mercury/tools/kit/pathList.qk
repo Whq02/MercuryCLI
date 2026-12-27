@@ -1,0 +1,35 @@
+const HERE = "./"
+
+function leafStart(path: string): int {
+  const text = path.endsWith("/") || path.endsWith("\\") ? path.slice(0, path.length - 1) : path
+  return math.max(text.lastIndexOf("/"), text.lastIndexOf("\\")) + 1
+}
+
+function leaf(path: string): string {
+  const name = path.slice(leafStart(path))
+  return name.endsWith("/") || name.endsWith("\\") ? name.slice(0, name.length - 1) : name
+}
+
+function quoted(name: string): string {
+  return name.includes(" ") ? json.stringify({ kind: "string", string: name }) : name
+}
+
+function names(list: string[]): string {
+  return list.map(name => quoted(name)).join(" ")
+}
+
+function grouped(paths: string[]): string {
+  let folders: Map<string, string[]> = new Map()
+  for (const path of paths) {
+    const cut = leafStart(path)
+    const folder = path.slice(0, cut)
+    let held = folders.get(folder) ?? []
+    held.push(path.slice(cut))
+    folders.set(folder, held)
+  }
+  let lines: string[] = []
+  for (const [folder, held] of folders) {
+    lines.push(held.length == 1 ? `${folder}${held[0]}` : `${folder == "" ? HERE : folder}: ${names(held)}`)
+  }
+  return lines.join("\n")
+}

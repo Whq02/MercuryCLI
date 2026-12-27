@@ -1,4 +1,4 @@
-type ColumnDef<Row> = { key: string, header: string, width: int | null, align: "left" | "right", cell: (row: Row) => string, fit?: (row: Row, width: int) => string }
+type ColumnDef<Row> = { header: string, width: int | null, align: "left" | "right", cell: (row: Row) => string, fit?: (row: Row, width: int) => string }
 
 type RowAction<Row> = { key: string, label: string, hint: string, when: (row: Row) => bool }
 
@@ -49,10 +49,6 @@ function pickLayout(cols: int): navigablePanesViews.Layout {
     return "fold"
   }
   return "inline"
-}
-
-function joined(parts: string[]): string {
-  return parts.filter(part => part != "").join(SEP)
 }
 
 function roundedShare(total: int, part: int, whole: int): int {
@@ -244,8 +240,8 @@ function footerOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State
   const slackRows = detailVisible && split ? max(0, viewportBudget - listHeight - detailBaseRows - 2) : 0
   const resizeActive = split && slackRows == 0
   const live = p.sections.length > 0
-  const tail = slot != null && slot.active ? slot.escape : s.nav.level == "detail" ? joined([`\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page`, resizeActive ? "+/- size" : "", p.detailFooterHints, "\u{2190}/esc back"]) : joined([live && p.sections.length > 1 ? "tab/1-9 section" : "", p.footerHints, p.closeHint != "" ? p.closeHint : "esc close"])
-  return { viewportBudget, listHeight, slackRows, footerTailText: tail, footerLines: itemGap.rows(joined([head, hints, tail]).split(SEP), max(1, innerWidth)) }
+  const tail = slot != null && slot.active ? slot.escape : s.nav.level == "detail" ? Byline.Byline([`\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page`, resizeActive ? "+/- size" : "", p.detailFooterHints, "\u{2190}/esc back"]) : Byline.Byline([live && p.sections.length > 1 ? "tab/1-9 section" : "", p.footerHints, p.closeHint != "" ? p.closeHint : "esc close"])
+  return { viewportBudget, listHeight, slackRows, footerTailText: tail, footerLines: itemGap.rows(Byline.Byline([head, hints, tail]).split(SEP), max(1, innerWidth)) }
 }
 
 function geometryOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State, cols: int, termRows: int): Geometry {

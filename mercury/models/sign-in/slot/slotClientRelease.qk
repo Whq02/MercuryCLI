@@ -53,7 +53,7 @@ function readRecord(road: string): Record uses files, shell {
     }
     const read: Record = json.parse(files.read(path))
     const learned = read.learned
-    return { learned: learned != null && isRelease(learned.version) ? learned : null, lastPeekAtMs: read.lastPeekAtMs, lastFailure: read.lastFailure }
+    return { ...read, learned: learned != null && isRelease(learned.version) ? learned : null }
   } catch {
     return {}
   }
@@ -62,7 +62,7 @@ function readRecord(road: string): Record uses files, shell {
 function writeRecord(road: string, next: Record) uses files, shell {
   try {
     const record: Record = { ...next, version: 1 }
-    signInLedger.publishSignInRecord(recordPath(road), `${json.stringify(record)}\n`)
+    files.bufferedWrite(recordPath(road), `${json.stringify(record)}\n`)
   } catch (e: Denied | NotFound) {
   }
 }
@@ -117,7 +117,7 @@ function peekRelease(source: ReleaseSource) uses files, shell, network, clock {
   const answer = readRelease(source)
   const fresh = readRecord(source.road)
   if (!answer.ok) {
-    writeRecord(source.road, { ...fresh, lastFailure: { atMs: clock.now(), words: answer.words.slice(0, 256) } })
+    writeRecord(source.road, { ...fresh, lastFailure: { atMs: clock.now(), words: utf8.slice(answer.words, 0, 256) } })
     return
   }
   const learned = fresh.learned

@@ -22,9 +22,9 @@ function matchEnd(text: text, left: int, right: int, start: number, end: number)
 }
 
 function character(h: block, value: int): text {
-  const out = rt_text.make(h, 1)
-  store8(out + layout.TEXT, value)
-  return out
+  const byte = stackBytes(8)
+  store8(byte, value)
+  return rt_text.piece(h, byte, 1)
 }
 
 function starts(text: text, prefix: text): int {
@@ -61,34 +61,39 @@ function findIn(base: block, length: number, part: text, index: number): int {
   }
   const needle = part + layout.TEXT
   const tail = size - 1
-  const first = load8(needle)
-  const final = load8(needle + tail)
   const ones = 0x0101010101010101
   const highs = ones << 7
-  const heads = first * ones
   if (size == 1) {
+    const only = load8(needle)
+    const alike = only * ones
     while (i + 16 <= length) {
-      const x = load(base + i) ^ heads
-      const y = load(base + i + 8) ^ heads
+      const x = load(base + i) ^ alike
+      const y = load(base + i + 8) ^ alike
       if (((((x - ones) & (x ^ -1)) | ((y - ones) & (y ^ -1))) & highs) != 0) {
         break
       }
       i += 16
     }
     while (i < length) {
-      if (load8(base + i) == first) {
+      if (load8(base + i) == only) {
         return i
       }
       i += 1
     }
     return -1
   }
+  const pair = last - i < PROBED ? tail << 32 : probes(needle, size)
+  const front = pair & 0xffffffff
+  const back = pair >> 32
+  const first = load8(needle + front)
+  const final = load8(needle + back)
+  const heads = first * ones
   const ends = final * ones
   const begin = i
   let spent = 0
   while (i <= last) {
     while (i + tail + 8 <= length) {
-      const x = (load(base + i) ^ heads) | (load(base + i + tail) ^ ends)
+      const x = (load(base + i + front) ^ heads) | (load(base + i + back) ^ ends)
       if (((x - ones) & (x ^ -1) & highs) != 0) {
         break
       }
@@ -96,14 +101,8 @@ function findIn(base: block, length: number, part: text, index: number): int {
     }
     const stop = i + 8
     while (i < stop && i <= last) {
-      if (load8(base + i) == first && load8(base + i + tail) == final) {
-        let k = 0
-        while (k + 8 <= size && load(base + i + k) == load(needle + k)) {
-          k += 8
-        }
-        while (k < size && load8(base + i + k) == load8(needle + k)) {
-          k += 1
-        }
+      if (load8(base + i + front) == first && load8(base + i + back) == final) {
+        const k = agree(base + i, needle, size)
         if (k == size) {
           return i
         }
@@ -116,6 +115,44 @@ function findIn(base: block, length: number, part: text, index: number): int {
     }
   }
   return -1
+}
+
+function agree(a: block, b: block, size: number): number {
+  let k = 0
+  while (k + 8 <= size && load(a + k) == load(b + k)) {
+    k += 8
+  }
+  while (k < size && load8(a + k) == load8(b + k)) {
+    k += 1
+  }
+  return k
+}
+
+const PROBED = 256
+
+function probes(needle: block, size: number): number {
+  const ranks = literal("11111111146112111111111111111111919111133311755566666666667313111323232223112233213332111114541518577965682476886288964435241411") + layout.TEXT
+  const most = size < 64 ? size : 64
+  let front = 0
+  let back = size - 1
+  let low = 99
+  let next = 99
+  let i = 0
+  while (i < most) {
+    const c = load8(needle + i)
+    const rank = c < 128 ? load8(ranks + c) - 48 : 3
+    if (rank < low) {
+      next = low
+      back = front
+      low = rank
+      front = i
+    } else if (rank < next) {
+      next = rank
+      back = i
+    }
+    i += 1
+  }
+  return back << 32 | front
 }
 
 function findLast(text: text, part: text, index: number): int {
@@ -131,8 +168,44 @@ function findLast(text: text, part: text, index: number): int {
   if (size == 0) {
     return i
   }
-  const back = twoWay(text + layout.TEXT + i + size - 1, i + size, part + layout.TEXT + size - 1, size, 0, -1)
-  return back < 0 ? -1 : i - back
+  const base = text + layout.TEXT
+  const needle = part + layout.TEXT
+  const pair = i < PROBED ? (size - 1) << 32 : probes(needle, size)
+  const front = pair & 0xffffffff
+  const back = pair >> 32
+  const first = load8(needle + front)
+  const final = load8(needle + back)
+  const ones = 0x0101010101010101
+  const highs = ones << 7
+  const heads = first * ones
+  const ends = final * ones
+  const begin = i
+  let spent = 0
+  while (i >= 0) {
+    while (i >= 7) {
+      const x = (load(base + i - 7 + front) ^ heads) | (load(base + i - 7 + back) ^ ends)
+      if (((x - ones) & (x ^ -1) & highs) != 0) {
+        break
+      }
+      i -= 8
+    }
+    const stop = i - 8
+    while (i > stop && i >= 0) {
+      if (load8(base + i + front) == first && load8(base + i + back) == final) {
+        const k = agree(base + i, needle, size)
+        if (k == size) {
+          return i
+        }
+        spent += k
+        if (spent > ((begin - i) << 3) + 65536) {
+          const found = twoWay(base + i + size - 2, i + size - 1, needle + size - 1, size, 0, -1)
+          return found < 0 ? -1 : i - 1 - found
+        }
+      }
+      i -= 1
+    }
+  }
+  return -1
 }
 
 function twoWay(base: block, length: number, needle: block, size: number, from: int, step: number): int {

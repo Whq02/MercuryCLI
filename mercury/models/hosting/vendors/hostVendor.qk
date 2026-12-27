@@ -9,7 +9,7 @@ type HostVendorInfo = { id: string, label: string, keyHelp: string, keyWord: str
 
 type HostSpend = { usd: float, through: string }
 
-type HostKeptVolume = { name: string, model?: string, bytes: int, createdAt: string }
+type HostKeptVolume = { name: string, model?: string, bytes: int }
 
 const HOST_VENDOR_INFO: HostVendorInfo[] = [
   { id: "runpod", label: "Runpod", keyHelp: "Create one at https://console.runpod.io/user/credentials (Credentials \u{2192} API Keys).", keyWord: "API key", resourceWord: "Runpod pod", joinsKey: false },

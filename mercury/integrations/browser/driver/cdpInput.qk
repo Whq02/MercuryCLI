@@ -2,6 +2,8 @@ type KeyDefinition = { name: string, keyCode: int, shiftKeyCode: int, key: strin
 
 type KeyDescription = { key: string, keyCode: int, code: string, text: string, location: int }
 
+type LineEnd = "enter" | "soft" | "text"
+
 const KEYS: KeyDefinition[] = [
   { name: "0", keyCode: 48, shiftKeyCode: 0, key: "0", shiftKey: "", code: "Digit0", text: "", shiftText: "", location: 0 },
   { name: "1", keyCode: 49, shiftKeyCode: 0, key: "1", shiftKey: "", code: "Digit1", text: "", shiftText: "", location: 0 },
@@ -22,8 +24,6 @@ const KEYS: KeyDefinition[] = [
   { name: "Numpad5", keyCode: 12, shiftKeyCode: 101, key: "Clear", shiftKey: "5", code: "Numpad5", text: "", shiftText: "", location: 3 },
   { name: "NumpadEnter", keyCode: 13, shiftKeyCode: 0, key: "Enter", shiftKey: "", code: "NumpadEnter", text: "\r", shiftText: "", location: 3 },
   { name: "Enter", keyCode: 13, shiftKeyCode: 0, key: "Enter", shiftKey: "", code: "Enter", text: "\r", shiftText: "", location: 0 },
-  { name: "\r", keyCode: 13, shiftKeyCode: 0, key: "Enter", shiftKey: "", code: "Enter", text: "\r", shiftText: "", location: 0 },
-  { name: "\n", keyCode: 13, shiftKeyCode: 0, key: "Enter", shiftKey: "", code: "Enter", text: "\r", shiftText: "", location: 0 },
   { name: "ShiftLeft", keyCode: 16, shiftKeyCode: 0, key: "Shift", shiftKey: "", code: "ShiftLeft", text: "", shiftText: "", location: 1 },
   { name: "ShiftRight", keyCode: 16, shiftKeyCode: 0, key: "Shift", shiftKey: "", code: "ShiftRight", text: "", shiftText: "", location: 2 },
   { name: "ControlLeft", keyCode: 17, shiftKeyCode: 0, key: "Control", shiftKey: "", code: "ControlLeft", text: "", shiftText: "", location: 1 },
@@ -187,10 +187,10 @@ const KEYS: KeyDefinition[] = [
   { name: "y", keyCode: 89, shiftKeyCode: 0, key: "y", shiftKey: "", code: "KeyY", text: "", shiftText: "", location: 0 },
   { name: "z", keyCode: 90, shiftKeyCode: 0, key: "z", shiftKey: "", code: "KeyZ", text: "", shiftText: "", location: 0 },
   { name: "Meta", keyCode: 91, shiftKeyCode: 0, key: "Meta", shiftKey: "", code: "MetaLeft", text: "", shiftText: "", location: 1 },
-  { name: "*", keyCode: 106, shiftKeyCode: 0, key: "*", shiftKey: "", code: "NumpadMultiply", text: "", shiftText: "", location: 3 },
-  { name: "+", keyCode: 107, shiftKeyCode: 0, key: "+", shiftKey: "", code: "NumpadAdd", text: "", shiftText: "", location: 3 },
-  { name: "-", keyCode: 109, shiftKeyCode: 0, key: "-", shiftKey: "", code: "NumpadSubtract", text: "", shiftText: "", location: 3 },
-  { name: "/", keyCode: 111, shiftKeyCode: 0, key: "/", shiftKey: "", code: "NumpadDivide", text: "", shiftText: "", location: 3 },
+  { name: "*", keyCode: 56, shiftKeyCode: 0, key: "*", shiftKey: "", code: "Digit8", text: "", shiftText: "", location: 0 },
+  { name: "+", keyCode: 187, shiftKeyCode: 0, key: "+", shiftKey: "", code: "Equal", text: "", shiftText: "", location: 0 },
+  { name: "-", keyCode: 189, shiftKeyCode: 0, key: "-", shiftKey: "", code: "Minus", text: "", shiftText: "", location: 0 },
+  { name: "/", keyCode: 191, shiftKeyCode: 0, key: "/", shiftKey: "", code: "Slash", text: "", shiftText: "", location: 0 },
   { name: ";", keyCode: 186, shiftKeyCode: 0, key: ";", shiftKey: "", code: "Semicolon", text: "", shiftText: "", location: 0 },
   { name: "=", keyCode: 187, shiftKeyCode: 0, key: "=", shiftKey: "", code: "Equal", text: "", shiftText: "", location: 0 },
   { name: ",", keyCode: 188, shiftKeyCode: 0, key: ",", shiftKey: "", code: "Comma", text: "", shiftText: "", location: 0 },
@@ -269,6 +269,25 @@ function definition(name: string): KeyDefinition | null {
   return null
 }
 
+function known(name: string): bool {
+  return definition(name) != null
+}
+
+function spelled(small: string): string {
+  for (const d of KEYS) {
+    if (d.name.length > 1 && d.name.toLowerCase() == small) {
+      return d.name
+    }
+  }
+  return ""
+}
+
+function shifted(name: string): string {
+  const d = definition(name)
+  const base = d == null ? null : definition(d.code)
+  return base == null || d == null || base.key != d.key || base.shiftKey == "" ? name : base.shiftKey
+}
+
 function modifierBit(key: string): int {
   switch (key) {
     case "Alt":
@@ -311,7 +330,7 @@ function describe(w: sessionShapes.World, h: int, p: int, name: string): KeyDesc
   return { key, keyCode, code: d.code, text, location: d.location }
 }
 
-function keyDown(mut w: sessionShapes.World, h: int, p: int, name: string, commands: bool) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+function keyDown(mut w: sessionShapes.World, h: int, p: int, name: string, commands: string[]) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const d = describe(w, h, p, name)
   const autoRepeat = w.holds[h].pages[p].input.pressed.includes(d.code)
   if (!autoRepeat) {
@@ -319,8 +338,9 @@ function keyDown(mut w: sessionShapes.World, h: int, p: int, name: string, comma
   }
   w.holds[h].pages[p].input.modifiers = w.holds[h].pages[p].input.modifiers | modifierBit(d.key)
   const modifiers = w.holds[h].pages[p].input.modifiers
-  const listed = commands ? `,"commands":[]` : ""
-  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchKeyEvent", `{"type":${cdp.quote(d.text != "" ? "keyDown" : "rawKeyDown")},"modifiers":${modifiers},"windowsVirtualKeyCode":${d.keyCode},"code":${cdp.quote(d.code)},"key":${cdp.quote(d.key)},"text":${cdp.quote(d.text)},"unmodifiedText":${cdp.quote(d.text)},"autoRepeat":${autoRepeat},"location":${d.location},"isKeypad":${d.location == 3}${listed}}`)
+  const listed = commands.length == 0 ? "" : `,"commands":${json.stringify(commands)}`
+  w.call.sent = true
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchKeyEvent", `{"type":${wirecore.quote(d.text != "" ? "keyDown" : "rawKeyDown")},"modifiers":${modifiers},"windowsVirtualKeyCode":${d.keyCode},"code":${wirecore.quote(d.code)},"key":${wirecore.quote(d.key)},"text":${wirecore.quote(d.text)},"unmodifiedText":${wirecore.quote(d.text)},"autoRepeat":${autoRepeat},"location":${d.location},"isKeypad":${d.location == 3}${listed}}`)
 }
 
 function keyUp(mut w: sessionShapes.World, h: int, p: int, name: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
@@ -334,21 +354,43 @@ function keyUp(mut w: sessionShapes.World, h: int, p: int, name: string) uses fi
   }
   w.holds[h].pages[p].input.pressed = kept
   const modifiers = w.holds[h].pages[p].input.modifiers
-  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchKeyEvent", `{"type":"keyUp","modifiers":${modifiers},"key":${cdp.quote(d.key)},"windowsVirtualKeyCode":${d.keyCode},"code":${cdp.quote(d.code)},"location":${d.location}}`)
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchKeyEvent", `{"type":"keyUp","modifiers":${modifiers},"key":${wirecore.quote(d.key)},"windowsVirtualKeyCode":${d.keyCode},"code":${wirecore.quote(d.code)},"location":${d.location}}`)
 }
 
 function press(mut w: sessionShapes.World, h: int, p: int, name: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
-  keyDown(w, h, p, name, false)
+  keyDown(w, h, p, name, [])
   keyUp(w, h, p, name)
 }
 
-function typeText(mut w: sessionShapes.World, h: int, p: int, text: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+function typeText(mut w: sessionShapes.World, h: int, p: int, text: string, lineEnd: LineEnd) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   for (const char of text) {
-    if (definition(char) != null) {
+    if (char == "\n" || char == "\r") {
+      lineBreak(w, h, p, lineEnd)
+    } else if (definition(char) != null) {
       press(w, h, p, char)
     } else {
-      cdp.call(w, h, w.holds[h].pages[p].session, "Input.insertText", `{"text":${cdp.quote(char)}}`)
+      w.call.sent = true
+      cdp.call(w, h, w.holds[h].pages[p].session, "Input.insertText", `{"text":${wirecore.quote(char)}}`)
     }
+  }
+}
+
+function lineBreak(mut w: sessionShapes.World, h: int, p: int, lineEnd: LineEnd) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  switch (lineEnd) {
+    case "enter":
+      press(w, h, p, "Enter")
+    case "soft": {
+      keyDown(w, h, p, "ShiftLeft", [])
+      try {
+        press(w, h, p, "Enter")
+      } catch (e: cdp.Protocol | cdp.Halted) {
+        keyUp(w, h, p, "ShiftLeft")
+        fail e
+      }
+      keyUp(w, h, p, "ShiftLeft")
+    }
+    case "text":
+      cdp.call(w, h, w.holds[h].pages[p].session, "Input.insertText", `{"text":"\\n"}`)
   }
 }
 
@@ -376,33 +418,78 @@ function mouseMove(mut w: sessionShapes.World, h: int, p: int, x: float, y: floa
   requires p >= 0 && p < w.holds[h].pages.length
 {
   const state = w.holds[h].pages[p].input
-  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mouseMoved","modifiers":${state.modifiers},"buttons":${state.buttons},"button":${cdp.quote(buttonOf(state.buttons))},"x":${cdp.floatText(x)},"y":${cdp.floatText(y)}}`)
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mouseMoved","modifiers":${state.modifiers},"buttons":${state.buttons},"button":${wirecore.quote(buttonOf(state.buttons))},"x":${`${x}`},"y":${`${y}`}}`)
   w.holds[h].pages[p].input.x = x
   w.holds[h].pages[p].input.y = y
 }
 
-function mouseDown(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted
-  requires h >= 0 && h < w.holds.length
-  requires p >= 0 && p < w.holds[h].pages.length
-{
-  const state = w.holds[h].pages[p].input
-  if ((state.buttons & 1) != 0) {
-    fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: prompts.browserDriverPressed("left") }
+type Button = "left" | "right" | "middle"
+
+function bitOf(button: Button): int {
+  switch (button) {
+    case "left":
+      return 1
+    case "right":
+      return 2
+    case "middle":
+      return 4
   }
-  const buttons = state.buttons | 1
-  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mousePressed","modifiers":${state.modifiers},"clickCount":1,"buttons":${buttons},"button":"left","x":${cdp.floatText(state.x)},"y":${cdp.floatText(state.y)}}`)
-  w.holds[h].pages[p].input.buttons = buttons
 }
 
-function mouseUp(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted
+function mouseDown(mut w: sessionShapes.World, h: int, p: int, button: Button, count: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted
   requires h >= 0 && h < w.holds.length
   requires p >= 0 && p < w.holds[h].pages.length
 {
   const state = w.holds[h].pages[p].input
-  if ((state.buttons & 1) == 0) {
-    fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: prompts.browserDriverNotPressed("left") }
+  if ((state.buttons & bitOf(button)) != 0) {
+    fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: prompts.browserDriverPressed(button) }
   }
-  const buttons = state.buttons & 30
-  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mouseReleased","modifiers":${state.modifiers},"clickCount":1,"buttons":${buttons},"button":"left","x":${cdp.floatText(state.x)},"y":${cdp.floatText(state.y)}}`)
+  const buttons = state.buttons | bitOf(button)
+  w.call.sent = true
   w.holds[h].pages[p].input.buttons = buttons
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mousePressed","modifiers":${state.modifiers},"clickCount":${count},"buttons":${buttons},"button":"${button}","x":${`${state.x}`},"y":${`${state.y}`}}`)
+}
+
+function mouseUp(mut w: sessionShapes.World, h: int, p: int, button: Button, count: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
+  const state = w.holds[h].pages[p].input
+  if ((state.buttons & bitOf(button)) == 0) {
+    fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: prompts.browserDriverNotPressed(button) }
+  }
+  const buttons = state.buttons & (31 ^ bitOf(button))
+  w.holds[h].pages[p].input.buttons = buttons
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mouseReleased","modifiers":${state.modifiers},"clickCount":${count},"buttons":${buttons},"button":"${button}","x":${`${state.x}`},"y":${`${state.y}`}}`)
+}
+
+function mouseClick(mut w: sessionShapes.World, h: int, p: int, button: Button, count: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
+  const state = w.holds[h].pages[p].input
+  const session = w.holds[h].pages[p].session
+  const rest = `"modifiers":${state.modifiers},"clickCount":${count},"button":"${button}","x":${`${state.x}`},"y":${`${state.y}`}`
+  w.call.sent = true
+  cdp.post(w, h, session, "Input.dispatchMouseEvent", `{"type":"mousePressed","buttons":${state.buttons | bitOf(button)},${rest}}`)
+  cdp.call(w, h, session, "Input.dispatchMouseEvent", `{"type":"mouseReleased","buttons":${state.buttons & (31 ^ bitOf(button))},${rest}}`)
+}
+
+function dragEvent(mut w: sessionShapes.World, h: int, p: int, kind: string, at: sessionShapes.Point, data: json.Value) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchDragEvent", `{"type":"${kind}","x":${`${at.x}`},"y":${`${at.y}`},"data":${json.stringify(data)},"modifiers":${w.holds[h].pages[p].input.modifiers}}`)
+}
+
+function hold(mut w: sessionShapes.World, h: int, p: int, modifiers: string[]) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  for (const each of modifiers) {
+    keyDown(w, h, p, each, [])
+  }
+}
+
+function release(mut w: sessionShapes.World, h: int, p: int, modifiers: string[]) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  for (let i = modifiers.length - 1; i >= 0; i -= 1) {
+    keyUp(w, h, p, modifiers[i])
+  }
 }

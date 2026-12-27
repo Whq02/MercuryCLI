@@ -2,6 +2,7 @@ const OPENAI_MAX_ATTEMPTS = 2
 const OPENAI_RETRY_BACKOFF_MS = 400
 const INVALID_VALUE = regex.compile("Invalid value: '([^']+)'\\. Supported values are: (.+?)\\.?\\s*$", "")
 const QUOTED = regex.compile("'([^']+)'", "")
+const LASTING_WORDS = regex.compile("experimental|persistent|clock|deadline|'disabled'", "i")
 
 type TypedError = "invalid_request" | "rate_limit" | "authentication_failed" | "billing_error" | "server_error"
 
@@ -16,10 +17,13 @@ function modelNotFound(code: string): bool {
 }
 
 function effortVocabularyRefusalOf(fault: dialog.Fault, sentEffort: string): EffortRefusal | null {
+  const text = fault.said ?? fault.message
+  if (sentEffort == gptPins.PERSISTENT) {
+    return fault.status == 400 && (regex.test(LASTING_WORDS, text) || (fault.code ?? "").endsWith("unsupported_capability")) ? { refused: sentEffort, levels: gptPins.WIRE_EFFORT_WORDS } : null
+  }
   if (sentEffort == "" || fault.code != "openai-invalid_value") {
     return null
   }
-  const text = fault.said ?? fault.message
   const match = regex.find(INVALID_VALUE, text, 0)
   if (match == null || regex.group(match, text, 1) != sentEffort) {
     return null
@@ -42,10 +46,10 @@ function openaiFaultToTypedError(fault: dialog.Fault): TypedError {
   if (modelNotFound(code)) {
     return "invalid_request"
   }
-  if (status == 401 || status == 403) {
+  if (status == 401 || (status == 403 && fault.kind != "bad_request")) {
     return "authentication_failed"
   }
-  if (status == 402) {
+  if (status == 402 || fault.kind == "billing") {
     return "billing_error"
   }
   if (status == 429) {

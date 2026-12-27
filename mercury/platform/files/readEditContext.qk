@@ -31,7 +31,7 @@ function excerpt(path: string, matchByte: int, matched: string, newlines: int, c
     }
   }
   const raw = before.slice(head) + matched + after.slice(0, end)
-  return { content: utf8.repair(raw).split("\r\n").join("\n"), lineOffset: newlines - feeds + 1 }
+  return { content: readFileInRange.decodeWhole(raw).split("\r\n").join("\n"), lineOffset: newlines - feeds + 1 }
 }
 
 function scanForContext(path: string, needle: string, contextLines: int): Context | null uses files {
@@ -69,5 +69,5 @@ function forEdits(path: string, edits: editMatching.FileEdit[]): Context | null 
     return null
   }
   const content = files.part(path, 0, MAX_READ_BYTES + 1)
-  return content.length > MAX_READ_BYTES ? null : { content: utf8.repair(content).split("\r\n").join("\n"), lineOffset: 1 }
+  return content.length > MAX_READ_BYTES ? null : { content: readFileInRange.decodeWhole(content).split("\r\n").join("\n"), lineOffset: 1 }
 }

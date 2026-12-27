@@ -2,14 +2,9 @@ type Option = { id: string | null, label: string, description: string, preview: 
 
 type Question = { id: string | null, question: string, header: string, options: Option[], multiSelect: bool, raw: json.Value }
 
-type Field = { key: string, question: Question, choices: string[], other: string, custom: string }
+type Field = { key: string, question: Question, other: string, custom: string }
 
-type QuestionForm = { request: json.Value, fields: Field[], keys: string[], input: json.Value }
-
-function optional(v: json.Value, key: string): string | null {
-  const value = wirecore.at(v, key)
-  return value != null && value.kind == "string" ? value.string : null
-}
+type QuestionForm = { request: json.Value, fields: Field[], input: json.Value }
 
 function questionsOf(input: json.Value): Question[] | null {
   const raws = wirecore.at(input, "questions")
@@ -18,22 +13,22 @@ function questionsOf(input: json.Value): Question[] | null {
   }
   let out: Question[] = []
   for (const raw of raws.list) {
-    const asked = optional(raw, "question")
-    const header = optional(raw, "header")
+    const asked = wirecore.textOrNull(raw, "question")
+    const header = wirecore.textOrNull(raw, "header")
     const options = wirecore.at(raw, "options")
     if (asked == null || header == null || options == null || options.kind != "list") {
       return null
     }
     let parsed: Option[] = []
     for (const option of options.list) {
-      const label = optional(option, "label")
+      const label = wirecore.textOrNull(option, "label")
       if (label == null) {
         return null
       }
-      parsed.push({ id: optional(option, "id"), label, description: optional(option, "description") ?? "", preview: optional(option, "preview") ?? "", raw: option })
+      parsed.push({ id: wirecore.textOrNull(option, "id"), label, description: wirecore.textOrNull(option, "description") ?? "", preview: wirecore.textOrNull(option, "preview") ?? "", raw: option })
     }
     const multi = wirecore.at(raw, "multiSelect")
-    out.push({ id: optional(raw, "id"), question: asked, header, options: parsed, multiSelect: multi != null && multi.kind == "bool" && multi.bool, raw })
+    out.push({ id: wirecore.textOrNull(raw, "id"), question: asked, header, options: parsed, multiSelect: multi != null && multi.kind == "bool" && multi.bool, raw })
   }
   return out
 }
@@ -85,7 +80,7 @@ function questionFormOf(toolUseId: string, input: json.Value, sessionId: string)
       custom += "_"
     }
     used.push(custom)
-    fields.push({ key: keys[index], question: q, choices, other, custom })
+    fields.push({ key: keys[index], question: q, other, custom })
   }
   let properties: Map<string, json.Value> = new Map()
   for (const field of fields) {
@@ -141,7 +136,7 @@ function questionFormOf(toolUseId: string, input: json.Value, sessionId: string)
   request.set("message", jsonvalue.text("Answer Mercury's questions"))
   request.set("requestedSchema", { kind: "map", map: schema })
   request.set("_meta", { kind: "map", map: meta })
-  return { request: { kind: "map", map: request }, fields, keys, input }
+  return { request: { kind: "map", map: request }, fields, input }
 }
 
 function denied(): json.Value {

@@ -1,10 +1,6 @@
 const INHERIT = "inherit"
 const FIRST_PARTY_TIER = regex.compile("claude-(opus|sonnet|haiku|fable)", "")
 
-function getDefaultCrewmateModel(): string {
-  return INHERIT
-}
-
 function firstPartyFamilyToken(canonical: string): string | null {
   const m = regex.find(FIRST_PARTY_TIER, canonical, 0)
   return m == null ? null : regex.group(m, canonical, 1)

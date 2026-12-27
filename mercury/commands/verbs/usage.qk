@@ -39,10 +39,6 @@ function usageAction(_operands: string[], given: Map<string, string[]>): int use
   return 0
 }
 
-function decimal(x: float): json.Value {
-  return { kind: "decimal", literal: `${x}` }
-}
-
 function iso(ms: int | null): string | null {
   return ms == null ? null : dates.format(ms)
 }
@@ -52,13 +48,6 @@ function put(mut fields: Map<string, json.Value>, key: string, value: string | n
     return
   }
   fields.set(key, value)
-}
-
-function usageResetWords(zone: localtime.Zone, resetsAtMs: int | null, now: int): string | null {
-  if (resetsAtMs == null) {
-    return null
-  }
-  return `resets ${quota.formatClock(zone, resetsAtMs, now)} (in ${quota.formatCountdown(resetsAtMs - now)})`
 }
 
 function freshnessOf(facts: usageFreshness.UsageFreshnessFacts, now: int): json.Value {
@@ -75,10 +64,10 @@ function windowReading(zone: localtime.Zone, view: providerUsage.UsageWindowView
   let fields: Map<string, json.Value> = { key: view.key, label: view.label, state: view.state }
   const used = view.usedPct
   if (used != null) {
-    fields.set("usedPct", decimal(used))
+    fields.set("usedPct", jsonvalue.decimal(used))
   }
   put(fields, "resetsAt", iso(view.resetsAtMs))
-  put(fields, "resetsIn", usageResetWords(zone, view.resetsAtMs, now))
+  put(fields, "resetsIn", providerUsage.usageResetWords(zone, view.resetsAtMs, now))
   put(fields, "observedAt", iso(view.observedAtMs))
   put(fields, "source", view.source)
   fields.set("freshness", freshnessOf({ source: view.source, observedAtMs: view.observedAtMs, freshForMs: view.freshForMs }, now))
@@ -94,6 +83,13 @@ function figureReading(view: providerUsage.UsageFigureView, now: int): json.Valu
   return fields
 }
 
+function resetReading(reset: planResets.PlanReset): json.Value {
+  let fields: Map<string, json.Value> = { kind: reset.kind, label: planResets.nameOf(reset.kind), left: reset.left, usable: reset.usable }
+  put(fields, "expiresAt", iso(reset.untilMs))
+  put(fields, "stillReached", reset.stands)
+  return fields
+}
+
 function creditsReading(view: providerUsage.UsageCreditsView, now: int): json.Value {
   let fields: Map<string, json.Value> = { state: view.state }
   put(fields, "display", view.display)
@@ -105,7 +101,7 @@ function creditsReading(view: providerUsage.UsageCreditsView, now: int): json.Va
 }
 
 function spendReading(spend: providerUsage.ProviderSessionSpend): json.Value {
-  let fields: Map<string, json.Value> = { inputTokens: spend.inputTokens, outputTokens: spend.outputTokens, costUSD: decimal(spend.costUSD), models: spend.models }
+  let fields: Map<string, json.Value> = { inputTokens: spend.inputTokens, outputTokens: spend.outputTokens, costUSD: jsonvalue.decimal(spend.costUSD), models: spend.models }
   const scheduled = spend.scheduled
   if (scheduled != null) {
     fields.set("scheduled", spendReading(scheduled))
@@ -164,6 +160,7 @@ function sourceReading(zone: localtime.Zone, usage: providerUsage.ActiveSourceUs
     fields.set("carry", carried)
   }
   fields.set("figures", (usage.figures ?? []).map(view => figureReading(view, now)))
+  fields.set("limitResets", planResets.live(usage.resets ?? [], now).map(reset => resetReading(reset)))
   const limited = usage.limited
   if (limited != null && limited.resetsAtMs > now) {
     let reached: Map<string, json.Value> = { resetsAt: dates.format(limited.resetsAtMs) ?? "" }
@@ -172,10 +169,10 @@ function sourceReading(zone: localtime.Zone, usage: providerUsage.ActiveSourceUs
       reached.set("claim", claim)
       put(reached, "windowName", limited.windowName)
     }
-    reached.set("binds", providerUsage.limitBindsWords(limited.claim, model))
+    reached.set("binds", providerUsage.limitBindsWords(limited, model))
     fields.set("limited", reached)
   }
-  put(fields, "readerNote", usage.readerNote)
+  put(fields, "readerNote", usage.readerNote ?? usage.readerNoteCompact)
   put(fields, "absence", usage.absence)
   put(fields, "whyNot", usage.whyNot)
   let spend = spendReading(usage.spend)
@@ -196,19 +193,21 @@ function signInReading(presence: providerUsage.FamilyPresence): json.Value uses 
   return fields
 }
 
+function readNow(model: string): providerUsage.FamilyPresence[] uses files, screen, shell, network, clock, random, secrets {
+  providerUsage.refreshFamilyUsage("local", model, "open")
+  const presences = providerUsage.familyPresences()
+  for (const presence of presences) {
+    if (presence.credentialed) providerUsage.refreshFamilyUsage(presence.id, model, "open")
+  }
+  return presences
+}
+
 function usageCli(asJson: bool) uses files, screen, shell, network, clock, random, secrets {
   const now = clock.now()
   const model = engineModel.getEngineModel()
   const zone = localtime.load()
-  providerUsage.refreshFamilyUsage("local", model, "open")
-  const presences = providerUsage.familyPresences()
-  let sampled: string[] = []
-  for (const presence of presences) {
-    if (presence.credentialed) {
-      sampled.push(presence.id)
-      providerUsage.refreshFamilyUsage(presence.id, model, "open")
-    }
-  }
+  const presences = readNow(model)
+  const sampled = presences.filter(presence => presence.credentialed).map(presence => presence.id)
   const families = providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, model)
   let state = AppStateStore.getDefaultAppState(localtime.load())
   state.usageFamilies = families
@@ -219,6 +218,7 @@ function usageCli(asJson: bool) uses files, screen, shell, network, clock, rando
     screen.print(line)
     return
   }
+  anthropicResets.refresh(true, clock.now())
   const active = providerUsage.activeSourceUsage(model)
   let providers: json.Value[] = []
   for (const presence of presences) {
@@ -240,18 +240,6 @@ function usageCli(asJson: bool) uses files, screen, shell, network, clock, rando
 
 function clean(value: string): string {
   return regex.replace(CONTROLS, value, "?")
-}
-
-function count(value: int): string {
-  const digits = `${value < 0 ? -value : value}`
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits[i]
-  }
-  return value < 0 ? `-${out}` : out
 }
 
 function fixed(x: float, places: int): string {
@@ -304,13 +292,13 @@ function formatUsageHistory(report: usageHistory.UsageHistoryReport, columns: in
   let lines = ["Usage history", `Local transcripts${itemGap.GAP}days in UTC${itemGap.GAP}estimated USD, not invoices`, ""]
   const table = (title: string, rows: Row[]) => {
     lines.push(title)
-    const cells = rows.map(row => [count(row.totals.inputTokens), count(row.totals.outputTokens), hitRate(row.totals), usd(row.totals), count(row.totals.unpricedTurns)])
+    const cells = rows.map(row => [numerals.grouped(row.totals.inputTokens), numerals.grouped(row.totals.outputTokens), hitRate(row.totals), usd(row.totals), numerals.grouped(row.totals.unpricedTurns)])
     const headings = ["Input", "Output", "Cache hit", "Est. USD", "Unpriced"]
     let widths: int[] = []
     for (let i = 0; i < headings.length; i += 1) {
       let most = headings[i].length
       for (const cell of cells) {
-        most = math.max(most, glyphs.displayWidth(cell[i]))
+        most = math.max(most, wrap.width(cell[i]))
       }
       widths.push(most)
     }
@@ -322,23 +310,23 @@ function formatUsageHistory(report: usageHistory.UsageHistoryReport, columns: in
     const values = (row: string[]): string => {
       let out: string[] = []
       for (let i = 0; i < row.length; i += 1) {
-        out.push(`${" ".repeat(math.max(0, widths[i] - glyphs.displayWidth(row[i])))}${row[i]}`)
+        out.push(`${" ".repeat(math.max(0, widths[i] - wrap.width(row[i])))}${row[i]}`)
       }
       return out.join("  ")
     }
     lines.push(`${" ".repeat(labelWidth)}  ${values(headings)}`)
     for (let i = 0; i < rows.length; i += 1) {
       const label = clean(rows[i].key)
-      if (glyphs.displayWidth(label) > labelWidth) {
+      if (wrap.width(label) > labelWidth) {
         lines.push(label)
         lines.push(`${" ".repeat(labelWidth)}  ${values(cells[i])}`)
       } else {
-        lines.push(`${label}${" ".repeat(labelWidth - glyphs.displayWidth(label))}  ${values(cells[i])}`)
+        lines.push(`${label}${" ".repeat(labelWidth - wrap.width(label))}  ${values(cells[i])}`)
       }
     }
     lines.push("")
   }
-  table("Total", [{ key: `${count(report.totals.turns)} turns`, totals: report.totals }])
+  table("Total", [{ key: `${numerals.grouped(report.totals.turns)} turns`, totals: report.totals }])
   if (report.totals.turns == 0) {
     lines.push("No recorded usage in this selection.")
     lines.push("")
@@ -350,7 +338,7 @@ function formatUsageHistory(report: usageHistory.UsageHistoryReport, columns: in
     lines.push("Input includes cache reads and writes. Cache hit = reads / input.")
     lines.push("Unpriced = turns missing a rate. USD includes the known part.")
     lines.push("Estimates use current local rates; older turns use their recorded time.")
-    lines.push(`Hourly provider observations retained: ${count(report.observations.length)}`)
+    lines.push(`Hourly provider observations retained: ${numerals.grouped(report.observations.length)}`)
     lines.push(`Transcript files: ${report.filesCached} cached, ${report.filesRead} read.`)
   }
   if (report.skippedRecords > 0) {
@@ -371,7 +359,7 @@ function formatUsageHistory(report: usageHistory.UsageHistoryReport, columns: in
     let part = ""
     let used = 0
     for (const character of line) {
-      const size = glyphs.displayWidth(character)
+      const size = wrap.width(character)
       if (used + size > width) {
         wrapped.push(part)
         part = ""
@@ -386,6 +374,7 @@ function formatUsageHistory(report: usageHistory.UsageHistoryReport, columns: in
 }
 
 function usageHistoryCli(asJson: bool, days: int | null, project: bool) uses files, shell, screen, clock, random, secrets {
+  catalogueKeep.loadKept()
   const report = usageHistory.readUsageHistory(days, project ? filesCwd.getOriginalCwd() : null)
   if (asJson) {
     const value = json.parse(json.stringify(report)) catch {

@@ -1,143 +1,373 @@
-type ImageLimits = { maxImagesPerRequest: int, maxRequestBytes: int }
+type Held = { turn: int, part: int, picture: dialog.Picture, bytes: int, own: bool }
 
-type FittedTurns = { turns: dialog.Turn[], removed: int }
+type Room = { images: int | null, bytes: int }
 
-type FittedWire = { request: json.Value, removed: int }
+type Learned = { images?: int, bytes?: int }
 
-type Slot = { path: string[], marker: json.Value, bytes: int }
+const REFUSED_STATUSES = [400, 413, 422]
+const COUNTS_IMAGES = regex.compile("too many (?:images|pictures)|(?:number|amount|count) of image|images? (?:per|in (?:a|one|the|your|this)) |\\d images?\\b|images? exceeded", "i")
+const TOO_MANY = regex.compile("too many (?:images|pictures)|(?:number|amount|count) of image[^.]{0,40}(?:exceed|over|above|maximum|limit)", "i")
+const TOO_LARGE = regex.compile("(?:entity|payload|body|request|content)[^.]{0,40}(?:too large|exceeds?)", "i")
+const SMALL_PICTURE_CHARS = 65536
+const NUMBER = regex.compile("\\d[\\d,]*", "")
+const UNIT = regex.compile("^\\s*(?:x\\s*\\d|px|pixels?|[kmg]i?b\\b|bytes?|tokens?|%|\\.\\d)", "i")
 
-const CARRIERS = ["messages", "input", "contents", "content", "output", "parts", "request", "functionResponse"]
+cache(64) let learned: Map<string, Learned> = new Map()
+cache(64) let told: Map<string, int> = new Map()
 
-function isImageBlock(block: json.Value): bool {
-  if (block == null || block.kind != "map") {
+function keyOf(target: route.Target): string {
+  return `${target.family} ${target.endpoint ?? ""} ${target.model}`
+}
+
+door function learnedOf(key: string): Learned {
+  return learned.get(key) ?? {}
+}
+
+door function learn(key: string, room: Learned) {
+  learned.set(key, room)
+}
+
+door function firstTold(key: string, count: int): bool {
+  if ((told.get(key) ?? 0) >= count) {
     return false
   }
-  const kind = wirecore.text(block, "type")
-  return kind == "image" || kind == "input_image" || kind == "image_url" || wirecore.text(wirecore.at(block, "inlineData"), "mimeType").startsWith("image/")
+  told.set(key, count)
+  return true
 }
 
-function markerFor(block: json.Value, key: string): json.Value {
-  if (key == "parts") {
-    return wirecore.parse(json.stringify({ text: attachmentWords.ELIDED.text }))
-  }
-  return wirecore.parse(json.stringify({ type: wirecore.text(block, "type") == "input_image" ? "input_text" : "text", text: attachmentWords.ELIDED.text }))
+function limitsOf(target: route.Target): mediaLimits.ImageLimits uses files, shell, clock, random, screen, secrets {
+  return target.family == "openai-compat" ? mediaLimits.withStated(mediaLimits.imageLimitsOf(target.family, target.model, target.endpoint), compatCallModel.capabilitiesOf(target)) : mediaLimits.imageLimitsOf(target.family, target.model)
 }
 
-function collect(value: json.Value, key: string, path: string[], mut slots: Slot[]) {
-  if (value == null) {
-    return
-  }
-  if (value.kind == "list") {
-    for (let index = 0; index < value.list.length; index += 1) {
-      const item = value.list[index]
-      const here = [...path, `${index}`]
-      if (isImageBlock(item) && (key == "content" || key == "output" || key == "parts")) {
-        slots.push({ path: here, marker: markerFor(item, key), bytes: json.stringify(item).length })
-      } else {
-        collect(item, key, here, slots)
+function roomOf(target: route.Target, limits: mediaLimits.ImageLimits): Room {
+  const stated = learnedOf(keyOf(target))
+  const bytes = limits.doors?.find(door => `${target.host}${target.path}`.includes(door.at))?.maxRequestBytes ?? limits.maxRequestBytes
+  const images = limits.maxImagesPerRequest
+  const most = stated.images
+  return { images: images == null ? most : min(images, most ?? images), bytes: min(bytes, stated.bytes ?? bytes) }
+}
+
+function held(history: dialog.Turn[]): Held[] {
+  let out: Held[] = []
+  for (let turn = 0; turn < history.length; turn += 1) {
+    const parts = history[turn].parts
+    let own = true
+    for (let part = 0; part < parts.length; part += 1) {
+      const each = parts[part]
+      if (each.kind == "text") {
+        own = own || each.meta != true || each.attachment == "queued_command"
+      } else if (each.kind == "image" && each.data != "") {
+        out.push({ turn, part, picture: { media: each.media, data: each.data }, bytes: each.uri == null ? each.data.length : 0, own })
+      } else if (each.kind == "result") {
+        own = false
+        for (const picture of picturesOf(each)) {
+          out.push({ turn, part, picture, bytes: picture.data.length, own: false })
+        }
       }
     }
-    return
   }
-  if (value.kind == "map") {
-    for (const [name, child] of value.map) {
-      if (CARRIERS.includes(name)) {
-        collect(child, name, [...path, name], slots)
-      }
-    }
-  }
+  return out
 }
 
-function replaced(value: json.Value, path: string[], at: int, marker: json.Value): json.Value {
-  if (at == path.length) {
-    return marker
+function picturesOf(part: dialog.Part): dialog.Picture[] {
+  if (part.kind != "result") {
+    return []
   }
-  if (value != null && value.kind == "list") {
-    const index = int.parse(path[at]) ?? -1
-    let items: json.Value[] = []
-    for (let i = 0; i < value.list.length; i += 1) {
-      items.push(i == index ? replaced(value.list[i], path, at + 1, marker) : value.list[i])
+  let blocks: dialog.Picture[] = []
+  for (const block of part.blocks ?? []) {
+    if (block.kind == "image") {
+      blocks.push({ media: block.media, data: block.data })
     }
-    return items
   }
-  if (value != null && value.kind == "map") {
-    let out: Map<string, json.Value> = new Map()
-    for (const [name, child] of value.map) {
-      out.set(name, name == path[at] ? replaced(child, path, at + 1, marker) : child)
+  return blocks.length > 0 ? blocks : part.images ?? []
+}
+
+function wordsBytes(request: dialog.Request): int {
+  let bytes = (request.extra ?? "").length
+  for (const segment of request.systemPrompt) {
+    bytes += segment.length
+  }
+  for (const tool of request.tools) {
+    bytes += tool.name.length + tool.description.length + tool.schema.length
+  }
+  for (const turn of request.history) {
+    for (const part of turn.parts) {
+      bytes += part.kind == "image" ? 0 : part.kind == "document" ? (part.uri == null ? part.data.length : 0) : part.kind == "server" ? part.block.length : part.text.length
     }
+  }
+  return bytes
+}
+
+function stepped(over: int, step: int): int {
+  return over <= 0 ? 0 : (over + step - 1) / step * step
+}
+
+function leaving(pictures: Held[], room: Room, words: int): bool[] {
+  let own = 0
+  let bytes = 0
+  for (const each of pictures) {
+    own += each.own ? 1 : 0
+    bytes += each.bytes
+  }
+  const most = room.images
+  const space = room.bytes - room.bytes / 16 - words
+  let out = pictures.map(_each => false)
+  if ((most == null || pictures.length <= most) && bytes <= space) {
     return out
   }
-  return value
-}
-
-function fitWireImages(request: json.Value, limits: ImageLimits): FittedWire {
-  let slots: Slot[] = []
-  collect(request, "", [], slots)
-  if (slots.length == 0) {
-    return { request, removed: 0 }
-  }
-  let bytes = json.stringify(request).length
-  let fitted = request
-  let removed = 0
-  for (const slot of slots) {
-    if (slots.length - removed <= limits.maxImagesPerRequest && bytes <= limits.maxRequestBytes) {
+  let spareImages = most == null ? own : most < 2 ? 0 : min(own, max(1, most / 4))
+  let spareBytes = own == 0 ? 0 : room.bytes / 8
+  const kept = most == null ? pictures.length : most - spareImages
+  const byCount = stepped(pictures.length - kept, max(1, kept / 2))
+  const byBytes = stepped(bytes - (space - spareBytes), max(1, room.bytes / 4))
+  let gone = 0
+  let last = -1
+  for (let i = 0; i < pictures.length && (i < byCount || gone < byBytes); i += 1) {
+    if (i == pictures.length - 1 && pictures[i].bytes <= space) {
       break
     }
-    fitted = replaced(fitted, slot.path, 0, slot.marker)
-    bytes += json.stringify(slot.marker).length - slot.bytes
-    removed += 1
+    out[i] = true
+    gone += pictures[i].bytes
+    last = i
   }
-  return { request: fitted, removed }
-}
-
-function fitToolResultImages(turns: dialog.Turn[], fits: (rows: dialog.Turn[]) => bool): FittedTurns {
-  if (fits(turns)) {
-    return { turns, removed: 0 }
-  }
-  let projected = turns
-  let removed = 0
-  for (let row = 0; row < turns.length; row += 1) {
-    if (turns[row].role != "user") {
+  spareBytes = min(spareBytes, space - (bytes - gone))
+  for (let i = last; i >= 0 && spareImages > 0; i -= 1) {
+    if (!pictures[i].own) {
       continue
     }
-    for (let index = 0; index < turns[row].parts.length; index += 1) {
-      const part = projected[row].parts[index]
-      if (part.kind != "result") {
-        continue
-      }
-      const blocks = part.blocks
-      if (blocks != null) {
-        for (let at = 0; at < blocks.length; at += 1) {
-          const current = projected[row].parts[index]
-          if (blocks[at].kind == "image" && current.kind == "result") {
-            let next = (current.blocks ?? blocks).slice()
-            next[at] = { kind: "text", text: attachmentWords.ELIDED.text }
-            let parts = projected[row].parts.slice()
-            parts[index] = { ...current, blocks: next }
-            projected = [...projected.slice(0, row), { ...projected[row], parts }, ...projected.slice(row + 1)]
-            removed += 1
-            if (fits(projected)) {
-              return { turns: projected, removed }
-            }
-          }
-        }
-        continue
-      }
-      let images = part.images ?? []
-      let elided = 0
-      while (images.length > 0) {
-        images = images.slice(1)
-        elided += 1
-        const note = repeat(attachmentWords.ELIDED.text, elided).join("\n")
-        let parts = projected[row].parts.slice()
-        parts[index] = { ...part, images, text: part.text == "" ? note : `${part.text}\n${note}` }
-        projected = [...projected.slice(0, row), { ...projected[row], parts }, ...projected.slice(row + 1)]
-        removed += 1
-        if (fits(projected)) {
-          return { turns: projected, removed }
-        }
+    if (pictures[i].bytes > spareBytes) {
+      break
+    }
+    out[i] = false
+    spareImages -= 1
+    spareBytes -= pictures[i].bytes
+  }
+  return out
+}
+
+function limitWords(pictures: int, room: Room): string {
+  const most = room.images
+  return most == null || pictures <= most ? textFormat.formatFileSize(room.bytes) : `${most} picture${most == 1 ? "" : "s"}`
+}
+
+function changed(history: dialog.Turn[], pictures: Held[], instead: (string | dialog.Picture | null)[]): dialog.Turn[] {
+  let out = history
+  let i = 0
+  while (i < pictures.length) {
+    const first = pictures[i]
+    let here: (string | dialog.Picture | null)[] = []
+    while (i < pictures.length && pictures[i].turn == first.turn && pictures[i].part == first.part) {
+      here.push(instead[i])
+      i += 1
+    }
+    if (here.every(each => each == null)) {
+      continue
+    }
+    let parts = out[first.turn].parts.slice()
+    parts[first.part] = apiPlan.withImages(parts[first.part], (_picture, at) => here[at])
+    out[first.turn] = { ...out[first.turn], parts }
+  }
+  return out
+}
+
+function enlargement(picture: dialog.Picture, limits: mediaLimits.ImageLimits): int {
+  const side = limits.minSidePx ?? 1
+  const pixels = limits.minPixels ?? 1
+  const size = side * pixels == 1 || picture.data.length > SMALL_PICTURE_CHARS ? null : pictureFacts.size(picture.data)
+  let times = 1
+  while (size != null && size.width > 0 && size.height > 0 && (min(size.width, size.height) * times < side || size.width * size.height * times * times < pixels)) {
+    times += 1
+  }
+  return times
+}
+
+function readable(picture: dialog.Picture, limits: mediaLimits.ImageLimits, model: string, count: int, own: bool): dialog.Picture | null uses shell {
+  const times = enlargement(picture, limits)
+  if (times == 1 && limits.formats?.includes(picture.media) != false) {
+    return null
+  }
+  const options: imageResizer.ResizeOptions = { model, imagesInRequest: count, role: own ? "input" : "tool-result" }
+  const most = imageResizer.resolveCaps(options).rawBytes
+  const key = `png:${times}:${most}:${picture.data.length}:${hash.sha256Hex(picture.data)}`
+  const known = requestImages.cached(key)
+  if (known != null || requestImages.failed(key)) {
+    return known
+  }
+  const raw = wirebase64.decode(picture.data)
+  const bytes = raw == null ? "" : fromCharCode(...raw)
+  const size = imageResizer.readDimensions(bytes)
+  let made = size == null ? "" : nativeImage.resize(bytes, size.width * times, size.height * times, "png", picture.media.slice(6), true) ?? ""
+  let media = "image/png"
+  try {
+    if (made == "") {
+      const pixels = imageProcessor.decodeImage(bytes)
+      made = imageProcessor.encodePng(imageProcessor.resizeExact(pixels, pixels.width * times, pixels.height * times))
+    }
+    if (made.length > most) {
+      const smaller = pictureFit.forModel(made, options)
+      made = smaller.buffer
+      media = `image/${smaller.mediaType}`
+    }
+  } catch (e: imageProcessor.ProcessorFault | imageResizer.ImageResizeError) {
+    requestImages.rememberLeftOut(key)
+    return null
+  }
+  const other: dialog.Picture = { media, data: wirebase64.encodeText(made) }
+  requestImages.rememberSized(key, other)
+  return other
+}
+
+function inFormats(history: dialog.Turn[], limits: mediaLimits.ImageLimits, model: string): dialog.Turn[] uses shell {
+  if (limits.formats == null && limits.minSidePx == null) {
+    return history
+  }
+  const pictures = held(history)
+  let instead: (string | dialog.Picture | null)[] = []
+  for (const each of pictures) {
+    instead.push(readable(each.picture, limits, model, pictures.length, each.own))
+  }
+  return changed(history, pictures, instead)
+}
+
+function documentsWithin(history: dialog.Turn[], most: int, mostPages: int | null): dialog.Turn[] {
+  const pagesOf = (data: string): int => mostPages == null ? 0 : roughTokenEstimation.pdfDocumentPages(data) ?? 0
+  const limit = mostPages ?? 0
+  let bytes = 0
+  let pages = 0
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "document" && part.uri == null) {
+        bytes += part.data.length / 4 * 3
+        pages += pagesOf(part.data)
       }
     }
   }
-  return { turns: projected, removed }
+  let out = history
+  for (let turn = 0; turn < history.length && (bytes > most || pages > limit); turn += 1) {
+    out[turn] = { ...out[turn], parts: out[turn].parts.map(part => {
+      if (part.kind != "document" || part.uri != null || (bytes <= most && pages <= limit)) {
+        return part
+      }
+      const accepted = bytes > most ? textFormat.formatFileSize(most) : `${limit} pages`
+      bytes -= part.data.length / 4 * 3
+      pages -= pagesOf(part.data)
+      return dialog.text(resultText.fill(attachmentWords.OVER_LIMIT_DOCUMENT, [["limit", accepted]]))
+    }) }
+  }
+  return out
+}
+
+function ownAmong(pictures: Held[], gone: bool[]): int {
+  let own = 0
+  for (let i = 0; i < pictures.length; i += 1) {
+    own += gone[i] && pictures[i].own ? 1 : 0
+  }
+  return own
+}
+
+function ownBefore(request: dialog.Request, pictures: Held[], room: Room): int {
+  const reply = request.history.findLastIndex(turn => turn.role == "assistant")
+  if (reply >= 0 && request.history[reply].model != request.model) {
+    return 0
+  }
+  const earlier = pictures.filter(each => each.turn < reply)
+  return ownAmong(earlier, leaving(earlier, room, wordsBytes(request)))
+}
+
+function whichOwn(gone: int, all: int): string {
+  if (gone == all) {
+    return gone == 1 ? "your picture is" : `your ${gone} pictures are`
+  }
+  return gone == 1 ? "your oldest picture is" : `your ${gone} oldest pictures are`
+}
+
+function picturePlaces(history: dialog.Turn[]): int[] {
+  return stepMemory.where("pictures", history, turn => turn.parts.some(part => part.kind == "image" || part.kind == "document" || part.kind == "result" && picturesOf(part).length > 0))
+}
+
+function carries(history: dialog.Turn[]): bool {
+  return picturePlaces(history).length > 0
+}
+
+function fitted(target: route.Target, given: dialog.Request): dialog.Request uses files, shell, clock, random, screen, secrets {
+  if (!carries(given.history) || target.variant.split("+").includes("noimage")) {
+    return given
+  }
+  const limits = limitsOf(target)
+  const room = roomOf(target, limits)
+  const request = { ...given, history: documentsWithin(inFormats(given.history, limits, given.model), min(limits.maxDocumentBytes ?? room.bytes, (room.bytes - room.bytes / 16) / 4 * 3), mediaLimits.pdfPagesOf(limits)) }
+  const pictures = held(request.history)
+  const gone = leaving(pictures, room, wordsBytes(request))
+  if (!gone.includes(true)) {
+    return request
+  }
+  const limit = limitWords(pictures.length, room)
+  const own = ownAmong(pictures, gone)
+  const seat = request.seat ?? ""
+  if (own > ownBefore(request, pictures, room) && modelEffort.isTurnOwningQuerySource(request.querySource ?? "main_thread") && firstTold(`${processState.getSessionId()} ${seat} ${keyOf(target)}`, own)) {
+    refusedTools.tell(seat, `${compatChatCallModel.providerName(target)} accepts ${limit} in one request: ${whichOwn(own, pictures.filter(each => each.own).length)} not in this one.`)
+  }
+  const words = (own: bool): string => resultText.fill(own ? attachmentWords.OVER_LIMIT_OWN_PICTURE : attachmentWords.OVER_LIMIT_PICTURE, [["limit", limit]])
+  let instead: (string | dialog.Picture | null)[] = []
+  for (let i = 0; i < pictures.length; i += 1) {
+    instead.push(gone[i] ? words(pictures[i].own) : null)
+  }
+  return { ...request, history: changed(request.history, pictures, instead) }
+}
+
+function statedCount(words: string, sent: int): int | null {
+  if (!regex.test(COUNTS_IMAGES, words)) {
+    return null
+  }
+  let found: int | null = null
+  let from = 0
+  while (from < words.length) {
+    const match = regex.find(NUMBER, words, from)
+    if (match == null) {
+      break
+    }
+    from = match.end
+    const value = int(words.slice(match.start, match.end).split(",").join(""))
+    if (value == null || value < 1 || value >= sent || value <= (found ?? 0) || regex.test(UNIT, words.slice(match.end, match.end + 12))) {
+      continue
+    }
+    found = value
+  }
+  return found ?? (!regex.test(TOO_MANY, words) ? null : sent < 5 ? sent - 1 : sent / 2)
+}
+
+function weight(request: dialog.Request): int {
+  let bytes = wordsBytes(request)
+  for (const each of held(request.history)) {
+    bytes += each.bytes
+  }
+  return bytes
+}
+
+function smaller(target: route.Target, request: dialog.Request, fault: dialog.Fault): bool uses files, shell, clock, random, screen, secrets {
+  if (!REFUSED_STATUSES.includes(fault.status ?? 0)) {
+    return false
+  }
+  const sent = fitted(target, request)
+  const pictures = held(sent.history)
+  if (pictures.length == 0) {
+    return false
+  }
+  const words = fault.wire ?? fault.said ?? fault.message
+  const key = keyOf(target)
+  const count = statedCount(words, pictures.length)
+  if (count != null) {
+    learn(key, { ...learnedOf(key), images: count })
+    return true
+  }
+  let bytes = 0
+  for (const each of pictures) {
+    bytes += each.bytes
+  }
+  const whole = bytes + wordsBytes(sent)
+  if (bytes * 2 < whole || !(fault.status == 413 || regex.test(TOO_LARGE, words)) || overflowSignal.isRateLimitComplaint(words.toLowerCase())) {
+    return false
+  }
+  learn(key, { ...learnedOf(key), bytes: whole / 2 })
+  return true
 }

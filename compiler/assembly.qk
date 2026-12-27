@@ -127,6 +127,57 @@ function patch(mut a: schema.Code, kind: int, at: int, label: int) {
   a.patches.push(kind | label << 3 | at << 32)
 }
 
+function chunk(text: string, from: int, end: int): int {
+  let value = 0
+  for (let i = end - 1; i >= from; i -= 1) {
+    value = value << 8 | text.charCodeAt(i)
+  }
+  return value
+}
+
+function dictionary(mut out: int[], texts: string[], pooled: int[], labels: int[], empty: int): int {
+  let count = 0
+  for (const text of texts) {
+    if (text.length > 0 && text.length <= layout.SHORT_TEXT) { count += 1 }
+  }
+  if (count == 0) { return 0 }
+  let slots = 2
+  while (slots * 3 < count * 4) { slots *= 2 }
+  const base = out.length
+  const first = pooled.length - texts.length
+  const start = base * 4
+  const span = (start - labels[pooled[first]]) / 8
+  if (span > 0xffffffff) { return 0 }
+  let mask = 1
+  while (mask < span) { mask = mask * 2 + 1 }
+  out[(labels[empty] + layout.TEXT) / 4 + 1] = (start - labels[empty]) / 8
+  out.push(slots - 1)
+  out.push(mask)
+  bytebuf.pad(out, base + 2 + slots)
+  for (let i = 0; i < texts.length; i += 1) {
+    const text = texts[i]
+    const n = text.length
+    if (n == 0 || n > layout.SHORT_TEXT) { continue }
+    const hash = layout.literalKey(n, chunk(text, 0, n < 8 ? n : 8), n > 8 ? chunk(text, n - 8, n) : 0)
+    let at = hash & (slots - 1)
+    while (out[base + 2 + at] != 0) { at = (at + 1) & (slots - 1) }
+    out[base + 2 + at] = (start - labels[pooled[first + i]]) / 8 | (hash & (0xffffffff - mask))
+  }
+  return (slots + 2) * 4
+}
+
+function codeKeys(mut a: schema.Code) {
+  for (const id of a.shapes.keys()) {
+    const shape = a.shapes.get(id)
+    const entry = a.names.get(closures.ARROW + String(id))
+    if (shape == null || entry == null || a.labels[entry] < 0 || a.labels[shape] < 0) { continue }
+    const at = a.labels[shape]
+    const key = layout.NATIVE_KEY + (a.labels[entry] - at) * 2
+    put(a, at + 8, key)
+    put(a, at + 12, key >> 32)
+  }
+}
+
 function link(mut a: schema.Code, target: schema.Target) {
   bytebuf.flush(a)
   while (a.size % 8 != 0) {
@@ -146,7 +197,12 @@ function link(mut a: schema.Code, target: schema.Target) {
     bytebuf.packText(output, text)
     a.size += 32 + (text.length & -8)
   }
+  const empty = a.pool.get("")
+  if (empty != null) {
+    a.size += dictionary(output, a.texts, a.pooled, a.labels, empty)
+  }
   a.words = output
+  codeKeys(a)
   const shift = target.start - targets.front(target)
   if (target.system == "windows") {
     a.labels[IMPORTS] = target.iat - shift

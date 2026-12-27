@@ -2,23 +2,12 @@ type GitHead = { type: "branch", name: string } | { type: "detached", sha: strin
 
 const REMOTE_REFS = "refs/remotes/"
 
-function readText(path: string): string | null uses files {
-  const found = files.read(path) catch {
-    return null
-  }
-  return found
-}
-
-function under(base: string, tail: string): string uses files {
-  return paths.join(gitRoot.style(), base, tail)
-}
-
 function resolveGitDir(startPath: string): string | null uses files {
   const root = gitRoot.findGitRoot(git.resolved(startPath, "."))
   if (root == null) {
     return null
   }
-  const dotGit = under(root, ".git")
+  const dotGit = filesPath.join(root, ".git")
   try {
     if (files.stat(dotGit).kind != "file") {
       return dotGit
@@ -36,16 +25,12 @@ function resolveGitDir(startPath: string): string | null uses files {
   }
 }
 
-function hexChar(c: int): bool {
-  return (c >= 48 && c <= 57) || (c >= 97 && c <= 102)
-}
-
 function isValidSha(value: string): bool {
   if (value.length != 40 && value.length != 64) {
     return false
   }
   for (let i = 0; i < value.length; i += 1) {
-    if (!hexChar(value.charCodeAt(i))) {
+    if (!asciiKinds.lowerHex(value.charCodeAt(i))) {
       return false
     }
   }
@@ -69,7 +54,7 @@ function isSafeRefName(name: string): bool {
 }
 
 function readGitHead(gitDir: string): GitHead | null uses files {
-  const text = readText(under(gitDir, "HEAD"))
+  const text = quietly.read(filesPath.join(gitDir, "HEAD"))
   if (text == null) {
     return null
   }
@@ -89,7 +74,7 @@ function readGitHead(gitDir: string): GitHead | null uses files {
 }
 
 function getCommonDir(gitDir: string): string | null uses files {
-  const raw = (readText(under(gitDir, "commondir")) ?? "").trim()
+  const raw = (quietly.read(filesPath.join(gitDir, "commondir")) ?? "").trim()
   return raw == "" ? null : git.resolved(gitDir, raw)
 }
 
@@ -98,26 +83,28 @@ function excludeFromGit(startPath: string, lines: string[]): bool uses files {
   if (gitDir == null) {
     return true
   }
-  const info = under(getCommonDir(gitDir) ?? gitDir, "info")
-  const exclude = under(info, "exclude")
-  let existing = ""
+  const info = filesPath.join(getCommonDir(gitDir) ?? gitDir, "info")
+  const exclude = filesPath.join(info, "exclude")
+  let additions: string[] = []
+  for (const line of lines) {
+    if (!additions.includes(line)) {
+      additions.push(line)
+    }
+  }
+  let separator = ""
   try {
-    existing = files.read(exclude)
+    for (const line of files.lines(exclude)) {
+      additions = additions.filter(added => added != line && `${added}\r` != line)
+    }
+    const size = files.stat(exclude).size
+    separator = size > 0 && files.part(exclude, size - 1, 1) != "\n" ? "\n" : ""
   } catch (e: NotFound) {
   } catch (e: Denied) {
     return false
   }
-  const present = existing.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
-  let additions: string[] = []
-  for (const line of lines) {
-    if (!present.includes(line) && !additions.includes(line)) {
-      additions.push(line)
-    }
-  }
   if (additions.length == 0) {
     return true
   }
-  const separator = existing.length > 0 && !existing.endsWith("\n") ? "\n" : ""
   try {
     folders.make(info)
     files.append(exclude, `${separator}${additions.join("\n")}\n`)
@@ -132,7 +119,7 @@ function resolveRefInDir(dir: string, ref: string, mut visited: string[]): strin
     return null
   }
   visited.push(ref)
-  const loose = readText(under(dir, ref))
+  const loose = quietly.read(filesPath.join(dir, ref))
   if (loose != null) {
     const raw = loose.trim()
     if (raw.startsWith("ref:")) {
@@ -141,7 +128,7 @@ function resolveRefInDir(dir: string, ref: string, mut visited: string[]): strin
     }
     return isValidSha(raw) ? raw : null
   }
-  const packed = readText(under(dir, "packed-refs"))
+  const packed = quietly.read(filesPath.join(dir, "packed-refs"))
   if (packed == null) {
     return null
   }
@@ -183,7 +170,7 @@ function readRawSymref(gitDir: string, refPath: string, branchPrefix: string): s
   if (!isSafeRefName(refPath)) {
     return null
   }
-  const raw = (readText(under(gitDir, refPath)) ?? "").trim()
+  const raw = (quietly.read(filesPath.join(gitDir, refPath)) ?? "").trim()
   if (!raw.startsWith("ref:")) {
     return null
   }
@@ -276,12 +263,12 @@ function branchIsOnARemote(cwd: string): bool uses files {
     return true
   }
   const refsDir = commonDir ?? gitDir
-  const remotes = files.list(under(refsDir, "refs/remotes")) catch {
+  const remotes = files.list(filesPath.join(refsDir, "refs/remotes")) catch {
     return packedHasRemoteBranch(refsDir, branch)
   }
   for (const entry of remotes) {
     try {
-      if (files.stat(under(refsDir, `refs/remotes/${entry.name}/${branch}`)).kind == "file") {
+      if (files.stat(filesPath.join(refsDir, `refs/remotes/${entry.name}/${branch}`)).kind == "file") {
         return true
       }
     } catch (e: NotFound | Denied) {
@@ -291,7 +278,7 @@ function branchIsOnARemote(cwd: string): bool uses files {
 }
 
 function packedHasRemoteBranch(refsDir: string, branch: string): bool uses files {
-  const packed = readText(under(refsDir, "packed-refs")) ?? ""
+  const packed = quietly.read(filesPath.join(refsDir, "packed-refs")) ?? ""
   return packed.split("\n").some(line => {
     const ref = line.slice(line.indexOf(" ") + 1).trim()
     const branchAt = ref.indexOf("/", REMOTE_REFS.length)
@@ -299,18 +286,8 @@ function packedHasRemoteBranch(refsDir: string, branch: string): bool uses files
   })
 }
 
-function headPlace(cwd: string): string uses files {
-  const gitDir = resolveGitDir(cwd)
-  if (gitDir == null) {
-    return cwd
-  }
-  const head = readGitHead(gitDir)
-  const at = head == null ? "" : head.type == "branch" ? `refs/heads/${head.name}` : head.sha
-  return `${gitDir}\n${at}`
-}
-
 function readWorktreeHeadSha(worktreePath: string): string | null uses files {
-  const dotGit = under(worktreePath, ".git")
+  const dotGit = filesPath.join(worktreePath, ".git")
   try {
     if (files.stat(dotGit).kind != "file") {
       return null
@@ -343,7 +320,7 @@ function getWorktreeCountFromFs(cwd: string): int uses files {
     return 0
   }
   const adminDir = getCommonDir(gitDir) ?? gitDir
-  const linked = files.list(under(adminDir, "worktrees")) catch {
+  const linked = files.list(filesPath.join(adminDir, "worktrees")) catch {
     return 1
   }
   return 1 + linked.length

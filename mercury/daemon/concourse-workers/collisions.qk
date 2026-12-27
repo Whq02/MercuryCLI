@@ -18,16 +18,7 @@ type CollisionFileV1 = { version: int, rows: CollisionEvidenceV1[] }
 const COLLISION_EVIDENCE_CAP = 100
 
 function concourseCollisionsPath(): string uses files, shell {
-  return `${controlSocket.daemonDir()}/concourse-collisions.json`
-}
-
-function readCollisionEvidence(): CollisionEvidenceV1[] uses files, shell {
-  try {
-    const raw = json.parse<CollisionFileV1>(files.read(concourseCollisionsPath()))
-    return raw.version == 1 ? raw.rows : []
-  } catch (e: NotFound | Denied | json.BadJson | json.Mismatch) {
-    return []
-  }
+  return `${daemonHome.daemonDir()}/concourse-collisions.json`
 }
 
 function recordCollisionEvidence(row: CollisionEvidenceV1) uses files, shell, clock, random, screen fails storeLock.LockBusy {

@@ -1,0 +1,308 @@
+type Seen = { windows: waylandWindows.Window[] }
+
+type Line = { bus: busWire.Bus, name: string, folder: string, runs: int }
+
+type Popup = { pid: int, bounds: desktopDriver.DesktopBounds, under: int }
+
+type Sight = { window: string, top: string, since: clock.Awake }
+
+const KWIN = "org.kde.KWin"
+const KWIN_PATH = "/KWin"
+const SCRIPTING = "/Scripting"
+const SCRIPTING_FACE = "org.kde.kwin.Scripting"
+const SCRIPT_FACE = "org.kde.kwin.Script"
+const OWN_FACE = "ai.mercury_cli.Desktop"
+const SEEN = "seen"
+const ONLY_OWNER = 4
+const LOOK_MS = 800
+const SCRIPT_MS = 3000
+const AGAIN_MS = 150
+const SIGHT_MS = 60
+const LIST = "list"
+const NO_ANSWER = "KWin did not run the script that lists its windows"
+const LOOK = `const rows = [];
+const order = workspace.stackingOrder;
+const here = workspace.currentDesktop;
+for (let i = order.length - 1; i >= 0; i -= 1) {
+  const w = order[i];
+  if (w.deleted || w.minimized || w.hidden) continue;
+  let above = w.transient && w.transientFor ? w.transientFor : null;
+  const list = w.popupWindow && above != null;
+  while (list && above.popupWindow && above.transientFor) above = above.transientFor;
+  if (!list && (!(w.normalWindow || w.dialog || w.utility) || !(w.onAllDesktops || w.desktops.some(d => d.id == here.id)))) continue;
+  const g = w.clientGeometry;
+  rows.push([w.internalId, w.pid, g.x, g.y, g.width, g.height, list ? "${LIST}" : w.active ? 1 : 0, above ? above.internalId : "", w.resourceClass, w.modal ? 1 : 0, String(w.captionNormal === undefined ? w.caption : w.captionNormal).replace(/[\\t\\n]/g, " ")].join("\\t"));
+}
+const c = workspace.cursorPos;
+callDBus("NAME", "/", "${OWN_FACE}", "${SEEN}", c.x + "\\t" + c.y + "\\n" + rows.join("\\n"));
+`
+const FRONT = `for (const w of workspace.stackingOrder) {
+  if (String(w.internalId) == "WINDOW") {
+    w.minimized = false;
+    workspace.activeWindow = w;
+  }
+}
+callDBus("NAME", "/", "${OWN_FACE}", "${SEEN}", workspace.activeWindow ? String(workspace.activeWindow.internalId) : "");
+`
+
+let line: Line | null = null
+let known: Map<int, string> = new Map()
+let sight: Sight | null = null
+cache(64) let pairs: Map<string, string> = new Map()
+cache(64) let holders: Map<string, string> = new Map()
+
+door function borrowed(): Line | null {
+  const last = line
+  line = null
+  return last
+}
+
+door function kept(next: Line) {
+  line = next
+}
+
+door function keepKnown(next: Map<int, string>) {
+  known = next
+}
+
+door function nameOf(window: int): string | null {
+  return known.get(window) ?? null
+}
+
+door function pairOf(window: string): string | null {
+  return pairs.get(window) ?? null
+}
+
+door function witness(window: string, top: string) uses clock {
+  if (sight == null || sight.window != window || sight.top != top) {
+    sight = { window, top, since: clock.awake() }
+    return
+  }
+  if (clock.awake() - sight.since < SIGHT_MS) {
+    return
+  }
+  const holder = holders.get(top)
+  if (holder != null && holder != window && pairs.get(holder) == top) {
+    pairs.delete(holder)
+  }
+  pairs.set(window, top)
+  holders.set(top, window)
+}
+
+function text(value: string): busWire.Arg {
+  return { kind: "text", text: value }
+}
+
+function opened(): Line uses shell, network fails busWire.BusFault {
+  let bus = busWire.connect()
+  const name = `ai.mercury_cli.desktop.p${shell.self()}`
+  try {
+    busWire.call(bus, busWire.DAEMON, busWire.DAEMON_PATH, busWire.DAEMON, "RequestName", [text(name), { kind: "uint", int: ONLY_OWNER }])
+  } catch (e: busWire.BusFault) {
+    network.close(bus.fd)
+    fail e
+  }
+  return { bus, name, folder: shell.env("XDG_RUNTIME_DIR") ?? "/tmp", runs: 0 }
+}
+
+function forget() uses network {
+  const last = borrowed()
+  keepKnown(new Map())
+  if (last == null) {
+    return
+  }
+  network.close(last.bus.fd)
+}
+
+function ran(mut line: Line, script: string): string uses files, shell, network, clock fails busWire.BusFault {
+  line.runs += 1
+  const plugin = `mercury-${shell.self()}-${line.runs}`
+  const file = `${line.folder}/${plugin}.js`
+  files.write(file, script.replaceAll("NAME", line.name)) catch {
+    fail busWire.refused(`the script for KWin could not be written to ${file}`)
+  }
+  const said = heard(line, file, plugin) catch (e: busWire.BusFault) {
+    cleared(file)
+    fail e
+  }
+  cleared(file)
+  return said
+}
+
+function heard(mut line: Line, file: string, plugin: string): string uses shell, network, clock fails busWire.BusFault {
+  const id = busWire.call(line.bus, KWIN, SCRIPTING, SCRIPTING_FACE, "loadScript", [text(file), text(plugin)])[0].int
+  busWire.posted(line.bus, KWIN, `${SCRIPTING}/Script${id}`, SCRIPT_FACE, "run", [])
+  const began = clock.awake()
+  const end = began + SCRIPT_MS
+  let again = false
+  let said: string | null = null
+  while (said == null) {
+    const got = busWire.next(line.bus, max(0, (again ? end : began + AGAIN_MS) - clock.awake()))
+    if (got == null && !again) {
+      again = true
+      busWire.posted(line.bus, KWIN, SCRIPTING, SCRIPTING_FACE, "start", [])
+      continue
+    }
+    if (got == null) {
+      break
+    }
+    if (got.kind == busWire.CALL && got.member == SEEN) {
+      said = got.body.at(0)?.text ?? ""
+      busWire.answered(line.bus, got)
+    }
+  }
+  busWire.call(line.bus, KWIN, SCRIPTING, SCRIPTING_FACE, "unloadScript", [text(plugin)])
+  return said ?? fail busWire.refused(NO_ANSWER)
+}
+
+function cleared(file: string) uses files fails busWire.BusFault {
+  try {
+    files.remove(file)
+  } catch (e: files.NotFound) {
+  } catch (e: files.Denied) {
+    fail busWire.refused(`the script for KWin could not be removed from ${file}`)
+  }
+}
+
+function idOf(name: string): int {
+  return waylandWindows.OWN_IDS + (parseInt(name.slice(1, 8), 16) ?? 0)
+}
+
+function real(word: string): float {
+  return float(word) ?? 0.0
+}
+
+function boundsOf(row: string[]): desktopDriver.DesktopBounds {
+  return { x: real(row[2]), y: real(row[3]), width: real(row[4]), height: real(row[5]) }
+}
+
+function machine(name: string): busWire.Ask {
+  return { place: KWIN, path: KWIN_PATH, face: KWIN, member: "getWindowInfo", args: [text(name)] }
+}
+
+function tops(pids: int[]): waylandWindows.Top[] uses shell, network, clock fails busWire.BusFault {
+  let bus = waylandWindows.borrowed() ?? waylandWindows.opened()
+  try {
+    bus.late = []
+    const apps = waylandWindows.refsOf(busWire.call(bus, waylandWindows.REGISTRY, waylandWindows.ROOT, waylandWindows.ACCESSIBLE, "GetChildren", []))
+    const answers = busWire.gathered(bus, apps.flatMap(ref => [waylandWindows.name(ref), waylandWindows.owner(ref), waylandWindows.children(ref)]), LOOK_MS)
+    const own = range(apps.length).filter(i => pids.includes(answers[3 * i + 1].at(0)?.int ?? 0))
+    const found = waylandWindows.topsOf(bus, own.map(i => apps[i]), own.map(i => waylandWindows.wordsOf(answers[3 * i])), own.map(i => answers[3 * i + 1]), own.map(i => waylandWindows.refsOf(answers[3 * i + 2])))
+    waylandWindows.kept(bus)
+    return found
+  } catch (e: busWire.BusFault) {
+    network.close(bus.fd)
+    fail e
+  }
+}
+
+function listed(mut windows: waylandWindows.Window[], popups: Popup[]) uses shell, network, clock {
+  let left = tops(popups.map(popup => popup.pid)).filter(top => top.kind == "popup") catch {
+    return
+  }
+  for (const popup of popups) {
+    const top = left.find(each => each.pid == popup.pid && sized(each.size, popup.bounds))
+    const under = windows.findIndex(window => window.id == popup.under)
+    if (top == null || under < 0) {
+      continue
+    }
+    left = left.filter(each => each.ref != top.ref)
+    windows[under].lists.push({ ref: { bus: top.ref.bus, path: top.ref.path }, x: popup.bounds.x, y: popup.bounds.y })
+  }
+}
+
+function sized(a: desktopDriver.DesktopBounds, b: desktopDriver.DesktopBounds): bool {
+  return Math.abs(a.width - b.width) < 1.0 && Math.abs(a.height - b.height) < 1.0
+}
+
+function alike(a: waylandWindows.Window, b: waylandWindows.Window): bool {
+  return a.id != b.id && a.pid == b.pid && a.title == b.title && sized(a.bounds, b.bounds)
+}
+
+function twinned(mut windows: waylandWindows.Window[], names: Map<int, string>) uses shell, network, clock {
+  const twins = range(windows.length).filter(i => !windows[i].x11 && windows.some(other => alike(windows[i], other)))
+  if (twins.length == 0) {
+    return
+  }
+  const all = tops(twins.map(i => windows[i].pid ?? 0)).filter(top => top.kind != "popup") catch {
+    return
+  }
+  const own = (window: waylandWindows.Window) => all.filter(top => top.pid == window.pid && top.title == window.title)
+  for (const i of twins) {
+    const active = own(windows[i]).filter(top => top.active)
+    const name = names.get(windows[i].id)
+    if (name == null || !windows[i].active || active.length != 1) {
+      continue
+    }
+    witness(name, waylandWindows.keyOf(active[0].ref))
+  }
+  for (const i of twins) {
+    const pair = pairOf(names.get(windows[i].id) ?? "")
+    const top = pair == null ? null : own(windows[i]).find(each => waylandWindows.keyOf(each.ref) == pair)
+    if (top == null) {
+      continue
+    }
+    windows[i].frame = { bus: top.ref.bus, path: top.ref.path }
+  }
+  for (const i of twins.filter(at => windows[at].frame == null)) {
+    const group = twins.filter(at => at == i || alike(windows[at], windows[i]))
+    const taken = group.map(at => windows[at].frame).filter(frame => frame != null).map(frame => `${frame.bus}${frame.path}`)
+    const free = own(windows[i]).filter(top => !taken.includes(waylandWindows.keyOf(top.ref)))
+    if (own(windows[i]).length != group.length || taken.length != group.length - 1 || free.length != 1) {
+      continue
+    }
+    windows[i].frame = { bus: free[0].ref.bus, path: free[0].ref.path }
+  }
+}
+
+function seenOf(mut line: Line, said: string): Seen uses shell, network, clock fails busWire.BusFault {
+  const lines = said.split("\n")
+  const all = lines.slice(1).map(each => each.split("\t")).filter(row => row.length >= 11)
+  const rows = all.filter(row => row[6] != LIST)
+  const x11 = (shell.env("DISPLAY") ?? "") == "" ? [] : busWire.gathered(line.bus, rows.map(row => machine(row[0])), LOOK_MS)
+  let names: Map<int, string> = new Map()
+  let windows: waylandWindows.Window[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    const id = idOf(row[0])
+    names.set(id, row[0])
+    const from = x11.at(i)?.at(0)?.items.find(pair => pair.items[0].text == "clientMachine")?.items[1].text ?? ""
+    let window: waylandWindows.Window = { id, app: row[8], pid: parseInt(row[1]), title: row.slice(10).join("\t"), bounds: boundsOf(row), active: row[6] == "1", x11: from != "", lists: [], modal: row[9] == "1" }
+    if (row[7] != "") {
+      window.owner = idOf(row[7])
+    }
+    windows.push(window)
+  }
+  const popups: Popup[] = all.filter(row => row[6] == LIST).map(row => ({ pid: parseInt(row[1]) ?? 0, bounds: boundsOf(row), under: idOf(row[7]) }))
+  if (popups.length > 0) {
+    listed(windows, popups)
+  }
+  twinned(windows, names)
+  keepKnown(names)
+  return { windows }
+}
+
+function look(): Seen uses files, shell, network, clock fails busWire.BusFault {
+  let line = borrowed() ?? opened()
+  try {
+    const seen = seenOf(line, ran(line, LOOK))
+    kept(line)
+    return seen
+  } catch (e: busWire.BusFault) {
+    network.close(line.bus.fd)
+    fail e
+  }
+}
+
+function front(window: int): bool uses files, shell, network, clock fails busWire.BusFault {
+  const name = nameOf(window) ?? fail busWire.refused("the window is not there now")
+  let line = borrowed() ?? opened()
+  try {
+    const now = ran(line, FRONT.replaceAll("WINDOW", name))
+    kept(line)
+    return now == name
+  } catch (e: busWire.BusFault) {
+    network.close(line.bus.fd)
+    fail e
+  }
+}

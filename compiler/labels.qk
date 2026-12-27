@@ -6,8 +6,9 @@ function loop(mut t: schema.Tree): int {
   if (t.error != "" || made < 0) {
     return made
   }
-  const parts = t.nodes[made].kids
-  const target = t.nodes[made].tag == tag.BLOCK && parts.length > 0 ? parts[parts.length - 1] : made
+  const outer = t.nodes[made].tag == tag.IF_STMT && t.nodes[made].text == stmtparse.LOOP ? t.nodes[made].kids[1] : made
+  const parts = t.nodes[outer].kids
+  const target = t.nodes[outer].tag == tag.BLOCK && parts.length > 0 ? parts[parts.length - 1] : made
   const kind = t.nodes[target].tag
   if (kind != tag.WHILE_STMT && kind != tag.FOR_STMT && kind != tag.FOR_OF) {
     diag.bad(t, at, "put the label " + name + " before a loop")

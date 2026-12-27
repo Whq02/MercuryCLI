@@ -11,47 +11,50 @@ function endpointHost(): string {
   return base.startsWith("https://") ? base.slice(8) : base
 }
 
-function ask(path: string, token: string): fetchDeadline.Answered uses network {
-  return fetchDeadline.fetchWithProviderDeadline("anthropic", USAGE_TIMEOUT_MS, "GET", `${usageEndpointBase()}${path}`, {
+function ask(path: string, token: string, body: string, withinMs: int): fetchDeadline.Answered uses network {
+  return fetchDeadline.fetchWithProviderDeadline("anthropic", withinMs, body == "" ? "GET" : "POST", `${usageEndpointBase()}${path}`, {
     authorization: `Bearer ${token}`,
     "anthropic-beta": oauth.OAUTH_BETA_HEADER,
     "content-type": "application/json",
     "user-agent": requestHeaders.getMercuryUserAgent()
-  }, "")
+  }, body)
 }
 
-door function signed(path: string, now: int): Fetched uses network, secrets, files, shell, clock {
+door function signed(path: string, now: int, body: string = "", longestMs?: int): Fetched uses network, secrets, files, shell, clock, random, screen {
+  const withinMs = longestMs ?? USAGE_TIMEOUT_MS
+  refreshTurn.fresh(oauthLifecycle.RENEWAL)
   const token = oauthLifecycle.accessToken() catch {
     return { kind: "token", status: 0, body: "", detail: "sign-in token missing", refresh: "refused" }
   }
-  let answered = ask(path, token)
+  let answered = ask(path, token, body, withinMs)
   let refresh = ""
   if (answered.status == 401) {
-    refresh = oauthLifecycle.handleOAuth401Error(now)
-    if (refresh != "") {
-      return { kind: "token", status: 401, body: "", detail: "sign-in expired \u{2014} the refresh grant was refused", refresh: "refused" }
+    const renewal = refreshTurn.taken(oauthLifecycle.RENEWAL, token)
+    refresh = renewal.words
+    if (!refreshTurn.good(renewal)) {
+      return renewal.state == "ended" ? { kind: "token", status: 401, body: "", detail: "sign-in expired \u{2014} the refresh grant was refused", refresh: "refused" } : { kind: "token", status: 401, body: "", detail: refresh, refresh }
     }
     const renewed = oauthLifecycle.accessToken() catch {
       return { kind: "token", status: 401, body: "", detail: "sign-in token missing", refresh: "refused" }
     }
-    answered = ask(path, renewed)
+    answered = ask(path, renewed, body, withinMs)
   }
   if (answered.status == 200) {
     return { kind: "ok", status: 200, body: answered.body, detail: "", refresh }
   }
   if (answered.status > 0) {
-    return { kind: "http", status: answered.status, body: "", detail: `HTTP ${answered.status}`, refresh, retryAfterMs: retryAfter.askedRetryMs(answered.headers, now) }
+    return { kind: "http", status: answered.status, body: answered.body, detail: `HTTP ${answered.status}`, refresh, retryAfterMs: retryAfter.askedRetryMs(answered.headers, now) }
   }
   if (answered.error.startsWith("timed out")) {
-    return { kind: "timeout", status: 0, body: "", detail: `no answer within ${USAGE_TIMEOUT_MS / 1000} s`, refresh }
+    return { kind: "timeout", status: 0, body: "", detail: `no answer within ${withinMs / 1000} s`, refresh }
   }
   return { kind: "network", status: 0, body: "", detail: answered.error, refresh }
 }
 
-function fetchUtilization(now: int): Fetched uses network, secrets, files, shell, clock {
+function fetchUtilization(now: int): Fetched uses network, secrets, files, shell, clock, random, screen {
   return signed("/api/oauth/usage", now)
 }
 
-function fetchProfile(now: int): Fetched uses network, secrets, files, shell, clock {
+function fetchProfile(now: int): Fetched uses network, secrets, files, shell, clock, random, screen {
   return signed("/api/oauth/profile", now)
 }

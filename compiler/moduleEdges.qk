@@ -1,0 +1,253 @@
+const TABLE = "library/layers.txt"
+
+const CYCLE = 1
+const UP = 2
+
+type Graph = { names: string[], ids: Map<string, int>, next: int[][], heads: int[] }
+type Book = { lines: string[], prior: int[] }
+type Sources = { files: schema.Source[], links: int[][], owner: int[] }
+
+function filled(value: int, count: int): int[] {
+  let out: int[] = []
+  while (out.length < count) { out.push(value) }
+  return out
+}
+
+function components(graph: Graph): int[] {
+  const length = graph.names.length
+  let group = filled(-1, length)
+  let order = filled(0, length)
+  let low = filled(0, length)
+  let cursor = filled(0, length)
+  let open: int[] = []
+  let stack: int[] = []
+  let turn = 0
+  for (let i = 0; i < group.length; i += 1) {
+    if (order[i] != 0 || graph.names[i] == "") { continue }
+    stack.push(i)
+    while (stack.length > 0) {
+      const at = stack[stack.length - 1]
+      if (order[at] == 0) {
+        turn += 1
+        order[at] = turn
+        low[at] = turn
+        open.push(at)
+      }
+      if (cursor[at] < graph.next[at].length) {
+        const to = graph.next[at][cursor[at]]
+        cursor[at] += 2
+        if (graph.names[to] == "") { continue }
+        if (order[to] == 0) {
+          stack.push(to)
+        } else if (group[to] < 0 && order[to] < low[at]) {
+          low[at] = order[to]
+        }
+        continue
+      }
+      stack.pop()
+      if (stack.length > 0) {
+        const parent = stack[stack.length - 1]
+        if (low[at] < low[parent]) { low[parent] = low[at] }
+      }
+      if (order[at] == low[at]) {
+        while (group[at] < 0) {
+          group[open[open.length - 1]] = at
+          open.pop()
+        }
+      }
+    }
+  }
+  return group
+}
+
+function loop(graph: Graph, from: int, to: int): string {
+  let previous: Map<int, int> = new Map()
+  let queue = [to]
+  previous.set(to, from)
+  for (let i = 0; i < queue.length && !previous.has(from); i += 1) {
+    const links = graph.next[queue[i]]
+    for (let k = 0; k < links.length; k += 2) {
+      const next = links[k]
+      if (graph.names[next] != "" && !previous.has(next)) {
+        previous.set(next, queue[i])
+        queue.push(next)
+      }
+    }
+  }
+  let names = [graph.names[from]]
+  let path = [from]
+  while (path[path.length - 1] != to) { path.push(previous[path[path.length - 1]]) }
+  for (let i = path.length - 1; i >= 0; i -= 1) { names.push(graph.names[path[i]]) }
+  return `this closes a cycle: ${names.join(" -> ")}; pass the value in or put the shared part below both users`
+}
+
+function local(file: schema.Source, at: int): string {
+  const lines = file.text.slice(0, at).split("\n")
+  return `${file.path}:${lines.length}:${lines[lines.length - 1].length + 1}: `
+}
+
+function retired(row: int, start: int, word: string, owner: string): string {
+  return `${TABLE}:${row + 1}:${start + 1}: remove the old dependency ${word} from the row for ${owner}: keep only cycles and uses of a higher layer`
+}
+
+function member(graph: Graph, from: int, text: string, start: int, end: int): int {
+  const links = graph.next[from]
+  for (let k = 0; k < links.length; k += 2) {
+    const name = graph.names[links[k]]
+    if (name.length != end - start) { continue }
+    let i = 0
+    while (i < name.length && text.charCodeAt(start + i) == name.charCodeAt(i)) { i += 1 }
+    if (i == name.length) { return links[k] }
+  }
+  return -1
+}
+
+function read(book: Book, graph: Graph, from: int, mut needed: int[]): string {
+  let row = graph.heads[from]
+  while (row >= 0) {
+    const text = book.lines[row]
+    let at = graph.names[from].length + 1
+    while (at < text.length) {
+      const start = at
+      const c = text.charCodeAt(at)
+      const flags = c == 43 ? CYCLE | UP : c == 94 ? UP : CYCLE
+      if (flags != CYCLE) { at += 1 }
+      const begin = at
+      while (at < text.length && text.charCodeAt(at) != 32) { at += 1 }
+      const to = member(graph, from, text, begin, at)
+      if (to < 0 || needed[to] == 0) { return retired(row, start, text.slice(start, at), graph.names[from]) }
+      if (flags == (CYCLE | UP) && needed[to] != flags) {
+        const name = graph.names[to]
+        const word = needed[to] == UP ? "^" + name : name
+        return `${TABLE}:${row + 1}:${start + 1}: replace +${name} with ${word}: ${needed[to] == UP ? "this no longer closes a cycle" : "this no longer uses a higher layer"}`
+      }
+      needed[to] = needed[to] & ((CYCLE | UP) ^ flags)
+      at += 1
+    }
+    row = book.prior[row]
+  }
+  return ""
+}
+
+function layer(path: string, rules: string[][]): int {
+  for (let i = 0; i < rules.length; i += 1) {
+    for (const prefix of rules[i]) {
+      if (prefix != "" && path.startsWith(prefix)) { return i }
+    }
+  }
+  return -1
+}
+
+function folderLinks(source: Sources, mut folders: Graph, group: int[]) {
+  let first = filled(-1, folders.names.length)
+  let next = filled(-1, source.owner.length)
+  let seen = filled(-1, folders.names.length)
+  let slots = filled(0, folders.names.length)
+  for (let i = 0; i < source.owner.length; i += 1) {
+    const id = source.owner[i]
+    next[i] = first[id]
+    first[id] = i
+  }
+  for (let a = 0; a < first.length; a += 1) {
+    for (let from = first[a]; from >= 0; from = next[from]) {
+      const links = source.links[from]
+      for (let at = 0; at < links.length; at += 2) {
+        const to = links[at]
+        const b = source.owner[to]
+        if (a == b || group[from] < 0 || group[to] < 0) { continue }
+        if (seen[b] != a) {
+          seen[b] = a
+          slots[b] = folders.next[a].length + 1
+          folders.next[a].push(b)
+          folders.next[a].push(from)
+        }
+        if (group[from] == group[to]) { folders.next[a][slots[b]] = -1 }
+      }
+    }
+  }
+}
+
+function check(book: Book, graph: Graph, group: int[], levels: int[], source: Sources): string {
+  let needed = filled(0, group.length)
+  for (let a = 0; a < group.length; a += 1) {
+    if (group[a] < 0) { continue }
+    const links = graph.next[a]
+    for (let i = 0; i < links.length; i += 2) {
+      const b = links[i]
+      if (group[b] < 0 || links[i + 1] < 0) { continue }
+      const rising = levels.length > 0 && levels[a] < levels[b]
+      needed[b] = (group[a] == group[b] ? CYCLE : 0) | (rising ? UP : 0)
+    }
+    const error = read(book, graph, a, needed)
+    if (error != "") { return error }
+    for (let i = 0; i < links.length; i += 2) {
+      const b = links[i]
+      if (needed[b] == 0) { continue }
+      const at = links[i + 1]
+      if ((needed[b] & UP) != 0) {
+        return local(source.files[a], at) + `this uses ${source.files[b].path} in a higher layer (${levels[a]} -> ${levels[b]}): pass the value in or move the shared part to a lower layer`
+      }
+      if (levels.length > 0) { return local(source.files[a], at) + loop(graph, a, b) }
+      const sites = source.links[at]
+      for (let j = 0; j < sites.length; j += 2) {
+        if (source.owner[sites[j]] == b) { return local(source.files[at], sites[j + 1]) + loop(graph, a, b) }
+      }
+    }
+  }
+  return ""
+}
+
+function issue(text: string, files: schema.Source[], spaces: Map<string, int>, links: int[][]): string {
+  const lines = text.split("\n")
+  let book: Book = { lines: lines, prior: filled(-1, lines.length) }
+  let rules: string[][] = []
+  for (const row of book.lines) {
+    if (row == "") { break }
+    rules.push(row.split(" "))
+  }
+  if (rules.length + 1 >= book.lines.length) { return `${TABLE}:1:1: list the layers from low to high, then one empty line and the known dependencies` }
+  let units: Graph = { names: [], ids: spaces, next: links, heads: filled(-1, files.length) }
+  let folders: Graph = { names: [], ids: new Map(), next: [], heads: [] }
+  let owner: int[] = []
+  let levels: int[] = []
+  for (const file of files) {
+    const name = file.path.endsWith(".qk") ? file.name : ""
+    units.names.push(name)
+    let end = file.path.length
+    while (end > 0 && file.path.charCodeAt(end - 1) != 47 && file.path.charCodeAt(end - 1) != 92) { end -= 1 }
+    const folder = file.path.slice(0, end)
+    if (!folders.ids.has(folder)) {
+      folders.ids.set(folder, folders.names.length)
+      folders.names.push(folder)
+      folders.heads.push(-1)
+      folders.next.push([])
+    }
+    owner.push(folders.ids[folder])
+    const level = layer(file.path, rules)
+    if (name != "" && level < 0) { return `${file.path}:1:1: put the folder of this file in its layer in ${TABLE}` }
+    levels.push(level)
+  }
+  for (let i = 0; i < book.lines.length; i += 1) {
+    if (i <= rules.length || book.lines[i] == "") { continue }
+    const row = book.lines[i]
+    const space = row.indexOf(" ")
+    if (space < 0) { continue }
+    const name = row.slice(0, space)
+    const folder = name.endsWith("/")
+    const id = folder ? folders.ids.get(name) : units.ids.get(name)
+    if (id == null) { return `${TABLE}:${i + 1}:1: remove the row for ${name}: there is no such file or folder` }
+    if (folder) {
+      book.prior[i] = folders.heads[id]
+      folders.heads[id] = i
+    } else {
+      book.prior[i] = units.heads[id]
+      units.heads[id] = i
+    }
+  }
+  const source: Sources = { files: files, links: links, owner: owner }
+  const group = components(units)
+  const problem = check(book, units, group, levels, source)
+  if (problem != "") { return problem }
+  folderLinks(source, folders, group)
+  return check(book, folders, components(folders), [], source)
+}

@@ -21,20 +21,24 @@ function byRunning(aRunning: bool, aStart: int, bRunning: bool, bStart: int): in
   return bStart - aStart
 }
 
+function shellKind(monitor: bool): "shell" | "service" | "monitor" | "agent" | "lead" {
+  return monitor ? "monitor" : "shell"
+}
+
 function itemsOf(seats: helmLanesModelTypes.CrewSeat[], viewing: string): rows.BoardItem[] {
   const shells = shellTaskState.all().filter(task => task.backgrounded || task.kind == "monitor").sort((a, b) => byRunning(a.status == "running", a.startTime, b.status == "running", b.startTime))
   const crewmates = crewFacts.crewmatesOf(seats).filter(facts => facts.id != viewing).sort((a, b) => byRunning(a.running, a.startedAt, b.running, b.startedAt))
   const roster = focusedConnector.hasFocusedSession() ? focusedConnector.workRoster().rows : crew.everyAgent().map(agent => workRoster.agentRow(agent))
   let items: rows.BoardItem[] = []
-  for (const kind of ["shell", "monitor"]) {
+  for (const kind of ["shell", "service", "monitor"]) {
     for (const shell of shells) {
-      if ((shell.kind == "monitor") == (kind == "monitor")) {
-        items.push({ id: shell.id, kind: shell.kind == "monitor" ? "monitor" : "shell", shell: ShellDetailDialog.shellCardFactsOf(shell), crew: null, work: null })
+      if (shellKind(shell.kind == "monitor") == kind) {
+        items.push({ id: shell.id, kind: shellKind(shell.kind == "monitor"), shell: ShellDetailDialog.shellCardFactsOf(shell), crew: null, work: null })
       }
     }
     for (const row of roster) {
       if (row.kind == kind && !items.some(item => item.id == row.id)) {
-        items.push({ id: row.id, kind: row.kind == "monitor" ? "monitor" : "shell", shell: ShellDetailDialog.shellCardFactsOfRow(row), crew: null, work: row })
+        items.push({ id: row.id, kind: row.kind == "service" ? "service" : shellKind(row.kind == "monitor"), shell: ShellDetailDialog.shellCardFactsOfRow(row), crew: null, work: row })
       }
     }
   }
@@ -80,7 +84,7 @@ function summarize() uses files, shell, clock, random, screen, secrets {
   }
   const facts = sessionFactsArm.identityFacts()
   const billing = wirecore.at(facts, "consoleBilling")
-  const repository = git.getGitState(processState.getOriginalCwd(), { untrackedFiles: "normal", fresh: true })
+  const repository = git.getGitState(filesCwd.getOriginalCwd(), { untrackedFiles: "normal", fresh: true })
   const model = kept()
   if (model == null) {
     return
@@ -129,7 +133,7 @@ function body(facts: useComposerState.Facts, viewing: string, turns: int, contex
   const shell = detail?.shell
   if (shell != null) {
     const found = ShellDetailDialog.ShellDetailDialog(useMercuryTokens.tokens(), shell, model.tail ?? ShellDetailDialog.freshTail(shell.outputFile), g, geometry.inner, geometry.rowBudget)
-    return { ...found, view: shell.kind == "monitor" ? "monitor" : "shell" }
+    return { ...found, view: shell.kind == "bash" ? "shell" : shell.kind }
   }
   const work = detail?.work
   if (work != null) {
@@ -152,7 +156,7 @@ function body(facts: useComposerState.Facts, viewing: string, turns: int, contex
 
 function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
   const facts = useComposerState.facts(state)
-  return { rows: widgetsComponents.ElevatedCenter(body(facts, state.viewingCrewmateTaskId ?? "", operatorTurns.countOperatorTurns(state.history), state.contextUsedPct, state.zone, widgetsComponents.elevatedGeometry(slot)), VIEW, facts.folder, slot, useMercuryTokens.tokens()) }
+  return { rows: widgetsComponents.ElevatedCenter(body(facts, state.viewingCrewmateTaskId ?? "", chatBook.before(state.book).prompts + operatorTurns.countOperatorTurns(state.history), state.contextUsedPct, state.zone, widgetsComponents.elevatedGeometry(slot)), VIEW, facts.folder, slot, useMercuryTokens.tokens()) }
 }
 
 function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed uses files, shell {

@@ -22,8 +22,8 @@ const COMMANDS: commandLine.Verb[] = [
   { term: "tune [options] [args...]", words: "Train a model on your own sessions", help: tuneHelp },
   { term: "update|upgrade [options]", words: "Install the latest release", help: updateHelp },
   { term: "usage [options]", words: "Print the usage and the usage limits of your accounts", help: usageHelp },
+  { term: "wish", words: "", hidden: true, help: wishHelp },
   { term: "version", words: "Print the version", help: versionHelp },
-  { term: "pty-host", words: "", hidden: true, help: hiddenHelp },
   { term: "desktop-host", words: "", hidden: true, help: hiddenHelp },
 ]
 
@@ -117,6 +117,10 @@ function updateHelp(wide: int): string {
 
 function usageHelp(wide: int): string {
   return alone(usage.USAGE, wide)
+}
+
+function wishHelp(wide: int): string {
+  return group(wishVerb.GROUP, wide)
 }
 
 function versionHelp(wide: int): string {

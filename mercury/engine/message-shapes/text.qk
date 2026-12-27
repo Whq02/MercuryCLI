@@ -4,8 +4,47 @@ const MISSION_COMPLETED_SUMMARY = "Mission completed:"
 const TASK_NOTICE_OPENING = "<task-notification>"
 const MONITOR_BLOCK_OPENING = "<monitor task="
 
+const QUOTED_START = `<\u{200b}${REMINDER_TAG}`
+const QUOTED_END = `<\u{200b}/${REMINDER_TAG}`
+
 function withoutReminderEdges(text: string): string {
-  return text.split(`<${REMINDER_TAG}`).join(`<\u{200b}${REMINDER_TAG}`).split(`</${REMINDER_TAG}`).join(`<\u{200b}/${REMINDER_TAG}`)
+  return text.split(`<${REMINDER_TAG}`).join(QUOTED_START).split(`</${REMINDER_TAG}`).join(QUOTED_END)
+}
+
+function hasReminderEdge(words: string): bool {
+  return words.includes(`<${REMINDER_TAG}`) || words.includes(`</${REMINDER_TAG}`)
+}
+
+function literalBlock(block: dialog.Block): dialog.Block {
+  if (block.kind != "text") return block
+  const words = block.modelText ?? block.text
+  return hasReminderEdge(words) ? { ...block, modelText: withoutReminderEdges(words) } : block
+}
+
+function literalResult(part: dialog.Part): dialog.Part {
+  if (part.kind != "result" || !hasReminderEdge(part.text)) return part
+  const words = dialog.said(part.text, part.modelText)
+  const blocks = part.blocks
+  return { ...part, modelText: withoutReminderEdges(words), blocks: blocks == null ? null : blocks.map(literalBlock) }
+}
+
+function copiedLiteral(words: string, history: dialog.Turn[]): string {
+  const start = words.indexOf(QUOTED_START)
+  const end = words.lastIndexOf(QUOTED_END)
+  if (start < 0 && end < 0) return words
+  const copy = start >= 0 && end > start ? words.slice(start, end + QUOTED_END.length) : words.trim()
+  const original = copy.split(QUOTED_START).join(`<${REMINDER_TAG}`).split(QUOTED_END).join(`</${REMINDER_TAG}`)
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const parts = history[i].parts
+    for (let j = parts.length - 1; j >= 0; j -= 1) {
+      const part = parts[j]
+      if (part.kind != "result") continue
+      if (part.text.includes(copy)) return words
+      if (part.modelText == null || !part.text.includes(original) || !dialog.words(part.modelText).includes(copy)) continue
+      return words.replace(copy, original)
+    }
+  }
+  return words
 }
 
 function wrapInSystemReminder(content: string): string {
@@ -19,7 +58,7 @@ function wholeReminderWords(raw: string): string | null {
     return null
   }
   const words = raw.slice(opening.length, raw.length - closing.length)
-  return words.includes(`<${REMINDER_TAG}`) || words.includes(`</${REMINDER_TAG}`) ? null : words
+  return hasReminderEdge(words) ? null : words
 }
 
 function extractTag(html: string, tagName: string): string | null {
@@ -86,6 +125,9 @@ function taskNoticeHead(raw: string): string {
   const summary = extractTag(header, "summary") ?? ""
   if (summary.startsWith(BACKGROUND_COMMAND_SUMMARY)) {
     return prompts.BACKGROUND_COMMAND_NOTICE_HEAD
+  }
+  if (summary.startsWith(prompts.SERVICE_SUMMARY)) {
+    return prompts.SERVICE_NOTICE_HEAD
   }
   if (summary.startsWith(MISSION_COMPLETED_SUMMARY)) {
     return prompts.MISSION_COMPLETED_NOTICE_HEAD

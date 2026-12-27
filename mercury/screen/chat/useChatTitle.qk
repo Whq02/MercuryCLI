@@ -33,7 +33,7 @@ door function keptAwake() uses files, shell, clock {
   }
   awake = held.animating
   if (awake) {
-    preventSleep.startPreventSleep()
+    preventSleep.startPreventSleep("Mercury works on a task")
   } else {
     preventSleep.stopPreventSleep()
   }

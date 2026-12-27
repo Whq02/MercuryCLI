@@ -45,7 +45,7 @@ function legs() uses files, shell, clock, secrets {
 }
 
 door function begin(id: string, name: string, way: string, key: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
-  macOsKeychainStorage.clearRefusal()
+  macOsKeychainStorage.clearTrouble()
   return way == "stored" ? jobs.kept(spawn storing(name, key, plan)) : jobs.kept(spawn signingIn(id, name, way, plan))
 }
 
@@ -183,7 +183,7 @@ function signingIn(id: string, name: string, first: string, plan: string): int u
   let way = first
   let status = 1
   while (way != "") {
-    status = way == "browser" && id == "gemini" ? geminiAccounts.runGeminiConnect(plan) : (way == "plan" || way == "google") && id == "gemini" ? geminiAccounts.runGeminiConnect(way) : (way == "browser" || way == "headless") && id == "devin" ? devinAccounts.runDevinConnect(way) : way == "device" ? deviceRuns.run(id, plan) : way == "headless" && id == "openrouter" ? openrouterLogin.runOpenrouterConnect("headless") : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
+    status = signInRoads.run(id, name, way, plan)
     if (status == 0) {
       readFirstDefault()
     }
@@ -202,7 +202,7 @@ function mouseHandedBack() uses screen {
 }
 
 function keySavedReceipt(): string uses files, shell, secrets {
-  const receipt = loginReceipt.loginSuccessReceipt(wirecore.text(globalConfig.getGlobalConfig().oauthAccount, "emailAddress"))
+  const receipt = loginReceipt.loginSuccessReceipt(oauthLifecycle.subscribed() ? wirecore.text(globalConfig.getGlobalConfig().oauthAccount, "emailAddress") : null)
   const shadow = credentialsAuth.loginShadowWarning()
   return shadow != null ? `${receipt}\n${shadow}` : receipt
 }
@@ -374,12 +374,14 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   const facts = loginsFacts.collectLoginsScreenFacts(clock.now())
   const views = accounts(facts)
   const asked = loginFamilyRows.loginFamilyRows().some(row => row.value == focus) ? focus : ""
-  SignInFlow.opened(asked != "" ? asked : loginFamilyRows.loginFamilyFocusFor(facts.defaultFamily ?? ""), views, bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
+  const lacking = facts.usability.get(chatting.target.family)?.usable == true ? "" : loginFamilyRows.loginFamilyFocusFor(chatting.target.family)
+  SignInFlow.opened(asked != "" ? asked : lacking != "" ? lacking : loginFamilyRows.loginFamilyFocusFor(facts.defaultFamily ?? ""), views, bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
   if (!chat.popup({ ...settingsPopup.request("logins", "", "esc or click outside closes", 100, 29), bodyOwnsEscape: true })) {
     chatting.status = 1
     processSlashCommand.refuseUnavailable(command)
     return "done"
   }
+  if (asked == "" && (views.get(lacking)?.refused ?? false)) SignInFlow.renewing(clock.now())
   const run = asked == "" ? "" : SignInFlow.entered(clock.now())
   return run.startsWith("/logins ") ? call(run.slice("/logins ".length), chatting, command) : "done"
 }

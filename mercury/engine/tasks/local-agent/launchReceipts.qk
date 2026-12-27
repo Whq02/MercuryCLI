@@ -16,7 +16,7 @@ function recordedDescription(value: string): string {
     }
   }
   const line = words.join(" ")
-  return line.length > RECORDED_DESCRIPTION_MAX ? `${line.slice(0, RECORDED_DESCRIPTION_MAX - 1)}\u{2026}` : line
+  return utf8.clip(line, RECORDED_DESCRIPTION_MAX)
 }
 
 function restartBecause(reason: RunnerRestartReason | null): string {
@@ -40,7 +40,7 @@ function reconcileBackgroundLaunchesOnResume(record: string) uses files, shell, 
     if (meta.left != null) continue
     const now = clock.now()
     runnerRows.taskEnded(meta.agentId, meta.toolUseId, 0, 0, -1, restartStopSummary(meta.description, reason), "stopped", "", now)
-    const tool = meta.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", meta.toolUseId)}`
-    restartCarry.rememberCompletion(systemNotice.task(`<task-notification>\n${crewFrames.crewElement("task-id", meta.agentId)}${tool}\n${crewFrames.crewElement("output-file", diskOutput.getTaskOutputPath(meta.agentId))}\n${crewFrames.crewElement("status", "killed")}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(restartStopSummary(meta.description, reason)))}\n</task-notification>`), now)
+    const tool = meta.toolUseId == "" ? "" : `\n${factories.tagged("tool-use-id", meta.toolUseId)}`
+    commandQueue.completion(systemNotice.task(`<task-notification>\n${factories.tagged("task-id", meta.agentId)}${tool}\n${factories.tagged("output-file", diskOutput.getTaskOutputPath(meta.agentId))}\n${factories.tagged("status", "killed")}\n${factories.tagged("summary", crewFrames.proseForCaller(restartStopSummary(meta.description, reason)))}\n</task-notification>`), now)
   }
 }

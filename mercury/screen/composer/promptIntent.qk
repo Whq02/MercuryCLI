@@ -5,10 +5,6 @@ type CrewmateViewIntent =
   | { kind: "unknown-command", bareName: string }
   | { kind: "agent-guidance" }
 
-function blank(c: int): bool {
-  return c == 32 || (c >= 9 && c <= 13)
-}
-
 function classifyCrewmateViewSubmission(inputParam: string, fromKeybinding: bool, list: commands.Command[]): CrewmateViewIntent {
   const trimmed = inputParam.trim()
   if (trimmed.startsWith("//")) {
@@ -17,7 +13,7 @@ function classifyCrewmateViewSubmission(inputParam: string, fromKeybinding: bool
   if (fromKeybinding || trimmed.startsWith("/")) {
     let spaceIdx = -1
     for (let i = 0; i < trimmed.length && spaceIdx < 0; i += 1) {
-      if (blank(trimmed.charCodeAt(i))) {
+      if (asciiKinds.blank(trimmed.charCodeAt(i))) {
         spaceIdx = i
       }
     }

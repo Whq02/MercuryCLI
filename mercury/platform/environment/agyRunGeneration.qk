@@ -20,8 +20,3 @@ function agyExemptGeneration(): string uses shell {
   adoptAgyGeneration(generation)
   return generation
 }
-
-function stampAgyGeneration(mut env: Map<string, string>, generation: string) {
-  flagRegistry.stampFlagOnEnv(env, "MERCURY_AGY_EXEMPT_GENERATION", generation)
-  envStamps.stampSpawnReceipt(env, [GENERATION_ENV])
-}

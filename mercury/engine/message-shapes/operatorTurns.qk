@@ -14,7 +14,7 @@ const MAIN_ORIGIN = "main"
 function mainOrigin(): json.Value {
   let fields: Map<string, json.Value> = new Map()
   fields.set("kind", MAIN_ORIGIN)
-  return entryCodec.value(fields)
+  return jsonvalue.map(fields)
 }
 
 function fromMain(turn: dialog.Turn): bool {
@@ -39,6 +39,10 @@ function fromAsker(turn: dialog.Turn): bool {
   return kind == null || kind.kind == "string" && (kind.string == "human" || kind.string == MAIN_ORIGIN)
 }
 
+function isSaid(text: string): bool {
+  return text.trim() != "" && turnCut.turnCutOfText(text) == null
+}
+
 function operatorText(turn: dialog.Turn): string | null {
   if (turn.role != "user") {
     return null
@@ -55,7 +59,7 @@ function operatorText(turn: dialog.Turn): string | null {
       if (isCommandEcho(part.text)) {
         return null
       }
-      if (part.text.trim() != "") {
+      if (isSaid(part.text)) {
         said.push(part.text)
       }
     }
@@ -94,7 +98,7 @@ function operatorRows(turn: dialog.Turn): int {
         row = part.row ?? null
       }
       echo = echo || isCommandEcho(part.text)
-      said = said || part.text.trim() != ""
+      said = said || isSaid(part.text)
     }
   }
   return open && said && !echo ? rows + 1 : rows

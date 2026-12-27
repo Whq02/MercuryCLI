@@ -18,7 +18,7 @@ function boundedProjectTempName(sanitized: string, shortHash: string, bound: int
 }
 
 function projectTempName(cwd: string): string uses files {
-  return boundedProjectTempName(sessionStoragePortable.sanitizePath(cwd), sessionStoragePortable.shortProjectHash(cwd), PROJECT_TEMP_NAME_BOUND)
+  return boundedProjectTempName(cachePaths.sanitizeDirName(cwd), sessionStoragePortable.shortProjectHash(cwd), PROJECT_TEMP_NAME_BOUND)
 }
 
 function getProjectTempDir(): string uses files, shell {
@@ -49,7 +49,7 @@ function getBundledSkillsRoot(): string uses files, shell, random {
   if (kept != "") {
     return kept
   }
-  const root = joinWithSep(joinWithSep(mercuryTempDir.getMercuryTempDir(), "bundled-skills"), `${product.MERCURY_VERSION}-${loadSkillsDir.hex(random.bytes(16))}`)
+  const root = joinWithSep(joinWithSep(mercuryTempDir.getMercuryTempDir(), "bundled-skills"), `${product.MERCURY_VERSION}-${numerals.hex(random.bytes(16))}`)
   keepBundledSkillsRoot(root)
   return root
 }
@@ -60,6 +60,7 @@ const ENV_FILE_TEMPLATE_WORDS = ["example", "sample", "template"]
 const ENV_FILE_WILDCARD = "__wildcard__"
 const MERCURY_CONFIG_DIRECTORIES = ["hooks", "agents", "skills", "extensions"]
 const WORKTREE_FOLDERS = ["worktrees", "daemon/worktrees"]
+const WISH_PARTS = ["mercury", "library", "secure"]
 const MERCURY_WORKING_FOLDERS = ["verify", "test-runs", "ide-transactions", "reviews", "health", "engine", "cache-clock"]
 const MERCURY_CONFIG_FILES = ["mcp.json", "dap-adapters.json", "wards.json", "gates.json", "launch.json", "keybindings.json", "engine-suites.json", "worktree-setup.json", "agent-overrides.json"]
 const INSTRUCTION_FILES = ["mercury.md", "mercury.local.md", "agents.md"]
@@ -74,11 +75,11 @@ type PatternRoot = { root: string | null, relative: string }
 
 type MatcherEntry = { pattern: string, rule: permissions.PermissionRule }
 
-type MatcherGroup = { root: string | null, patterns: string[], entries: MatcherEntry[] }
+type MatcherGroup = { root: string | null, entries: MatcherEntry[], whole: ignore.Rules }
 
 type RuleMatcher = { groups: MatcherGroup[], behavior: permissions.PermissionBehavior, workingForms: string[] | null }
 
-type SkillScope = { skillName: string, pattern: string }
+type SkillScope = { pattern: string }
 
 type ReadNarrowing = { narrowed: permissions.ToolPermissionContext, rules: permissions.PermissionRule[] }
 
@@ -92,20 +93,12 @@ door function composedImports(): string[] {
   return composedInstructionImports
 }
 
-function windows(): bool uses files {
-  return files.system() == "windows"
-}
-
 function platformSep(): string uses files {
-  return windows() ? "\\" : "/"
+  return files.system() == "windows" ? "\\" : "/"
 }
 
 function cwd(): string uses files, shell {
   return filesCwd.getCwd("")
-}
-
-function getStartingCwd(): string uses files, shell {
-  return filesCwd.getOriginalCwd()
 }
 
 function homeDir(): string uses files, shell {
@@ -118,29 +111,15 @@ function homeDir(): string uses files, shell {
 }
 
 function mercuryHome(): string uses files, shell {
-  return envUtils.getMercuryHome() ?? ""
+  return settings.home() ?? ""
 }
 
 function expand(path: string): string uses files, shell {
   return filesPath.expandPath(path, cwd())
 }
 
-function win32ToPosixPath(path: string): string {
-  if (path.startsWith("\\\\")) {
-    return `//${path.slice(2).split("\\").join("/")}`
-  }
-  if (path.length >= 3 && protectedPaths.letter(path[0]) && path[1] == ":" && (path[2] == "\\" || path[2] == "/")) {
-    return `/${path[0].toLowerCase()}/${path.slice(3).split("\\").join("/")}`
-  }
-  return path.split("\\").join("/")
-}
-
 function toPosixPath(path: string): string uses files {
-  return windows() ? win32ToPosixPath(path) : path
-}
-
-function foldHostPathCase(path: string): string uses files {
-  return windows() ? path.toLowerCase() : path
+  return files.system() == "windows" ? hostPaths.win32ToPosixPath(path) : path
 }
 
 function isProjectEnvFileName(path: string): bool {
@@ -228,7 +207,7 @@ function relativePath(from: string, to: string): string uses files {
   const aParts = a.split("/").filter(part => part != "")
   const bParts = b.split("/").filter(part => part != "")
   let i = 0
-  while (i < aParts.length && i < bParts.length && foldHostPathCase(aParts[i]) == foldHostPathCase(bParts[i])) {
+  while (i < aParts.length && i < bParts.length && hostPaths.foldPathCase(aParts[i]) == hostPaths.foldPathCase(bParts[i])) {
     i += 1
   }
   let parts: string[] = []
@@ -242,7 +221,7 @@ function relativePathEscapes(relative: string): bool uses files {
   if (relative == ".." || relative.startsWith("../") || relative.startsWith("/")) {
     return true
   }
-  return windows() && (relative.startsWith("..\\") || (relative.length >= 2 && protectedPaths.letter(relative[0]) && relative[1] == ":"))
+  return files.system() == "windows" && (relative.startsWith("..\\") || (relative.length >= 2 && asciiKinds.letterText(relative[0]) && relative[1] == ":"))
 }
 
 function foldMacSymlinks(path: string): string {
@@ -260,7 +239,7 @@ function normalizeForWorkingDirCompare(path: string): string uses files {
 }
 
 function allWorkingDirectories(): string[] uses files, shell {
-  return [getStartingCwd()]
+  return [filesCwd.getOriginalCwd()]
 }
 
 function pathInWorkingPath(path: string, workingPath: string): bool uses files {
@@ -272,7 +251,7 @@ function pathInWorkingPath(path: string, workingPath: string): bool uses files {
 }
 
 function localPath(path: string): string uses files {
-  if (windows()) {
+  if (files.system() == "windows") {
     return path
   }
   if (path.startsWith("//")) {
@@ -331,7 +310,7 @@ function isDangerousFileOrDirectory(expandedPath: string): bool uses files, shel
   for (let i = 0; i < segments.length; i += 1) {
     const segment = segments[i].toLowerCase()
     if (segment == projectConfig.MERCURY_PROJECT_DIR) {
-      if (i + 1 < segments.length && segments[i + 1].toLowerCase() == "worktrees") {
+      if (i + 1 < segments.length && segments[i + 1].toLowerCase() == "worktrees" || inWishSource(segments.slice(i + 1))) {
         continue
       }
       if (isHomeConfigEstate(segments.slice(0, i).join(sep))) {
@@ -376,7 +355,7 @@ function isSettingsFilePath(filePath: string): bool uses files, shell {
 }
 
 function isMercuryWorkingFile(expandedPath: string): bool uses files, shell {
-  const forms = protectedPaths.protectedPathForms(joinWithSep(getStartingCwd(), projectConfig.MERCURY_PROJECT_DIR), cwd())
+  const forms = protectedPaths.protectedPathForms(joinWithSep(filesCwd.getOriginalCwd(), projectConfig.MERCURY_PROJECT_DIR), cwd())
   return MERCURY_WORKING_FOLDERS.some(folder => forms.some(form => expandedPath == `${form}/${folder}` || expandedPath.startsWith(`${form}/${folder}/`)))
 }
 
@@ -421,6 +400,10 @@ function inMercuryEstate(normalized: string): bool {
   return false
 }
 
+function inWishSource(segments: string[]): bool {
+  return segments.length > 3 && segments[0] == "wishes" && WISH_PARTS.includes(segments[2]) && !segments.includes("..")
+}
+
 function isProductConfigPath(expandedPath: string, instructionEstate: bool, worktreesApart: bool): bool uses files, shell {
   const normalized = expandedPath.split("\\").join("/")
   if (instructionEstate && INSTRUCTION_FILES.includes(paths.basename("posix", normalized).toLowerCase())) {
@@ -438,7 +421,7 @@ function isProductConfigPath(expandedPath: string, instructionEstate: bool, work
   if (instructionEstate && inSharedSkillFolder(normalized)) {
     return true
   }
-  const start = getStartingCwd()
+  const start = filesCwd.getOriginalCwd()
   const folded = normalizeCaseForComparison(expandedPath)
   for (const home of projectConfig.PROJECT_CONFIG_DIR_NAMES) {
     if (instructionEstate) {
@@ -446,7 +429,7 @@ function isProductConfigPath(expandedPath: string, instructionEstate: bool, work
       for (const dir of [joinWithSep(start, home), mercuryHome(), profiles.firstProfileHome()]) {
         bases = bases.concat(protectedPaths.protectedPathForms(dir, cwd()))
       }
-      if (bases.some(base => expandedPath == base || (expandedPath.startsWith(`${base}/`) && !(worktreesApart && WORKTREE_FOLDERS.some(folder => expandedPath.startsWith(`${base}/${folder}/`)))))) {
+      if (bases.some(base => expandedPath == base || (expandedPath.startsWith(`${base}/`) && !(worktreesApart && (WORKTREE_FOLDERS.some(folder => expandedPath.startsWith(`${base}/${folder}/`)) || inWishSource(expandedPath.slice(base.length + 1).split("/"))))))) {
         return true
       }
     }
@@ -546,11 +529,11 @@ function checkPathSafetyForAutoEdit(path: string, precomputed: string[] | null, 
 function getSkillScope(filePath: string): SkillScope | null uses files, shell {
   const expanded = expand(filePath)
   const folded = normalizeCaseForComparison(expanded)
-  const start = getStartingCwd()
-  let bases: string[][] = [[expand(joinWithSep(joinWithSep(start, projectConfig.MERCURY_PROJECT_DIR), "skills")), `/${projectConfig.MERCURY_PROJECT_DIR}/skills/`], [expand(joinWithSep(mercuryHome(), "skills")), `~/${projectConfig.MERCURY_PROJECT_DIR}/skills/`]]
+  const start = filesCwd.getOriginalCwd()
+  let bases: string[][] = [[expand(joinWithSep(joinWithSep(start, projectConfig.MERCURY_PROJECT_DIR), "skills")), `/${projectConfig.MERCURY_PROJECT_DIR}/skills`], [expand(joinWithSep(mercuryHome(), "skills")), `~/${projectConfig.MERCURY_PROJECT_DIR}/skills`]]
   for (const home of projectConfig.SHARED_SKILL_HOMES) {
-    bases.push([expand(joinWithSep(joinWithSep(start, home), "skills")), `/${home}/skills/`])
-    bases.push([expand(joinWithSep(joinWithSep(homeDir(), home), "skills")), `~/${home}/skills/`])
+    bases.push([expand(joinWithSep(joinWithSep(start, home), "skills")), `/${home}/skills`])
+    bases.push([expand(joinWithSep(joinWithSep(homeDir(), home), "skills")), `~/${home}/skills`])
   }
   const sep = platformSep()
   for (const pair of bases) {
@@ -574,10 +557,8 @@ function getSkillScope(filePath: string): SkillScope | null uses files, shell {
       return null
     }
     const skillName = rest.slice(0, nextSep)
-    if (skillName == "." || skillName.includes("..") || skillName.includes("*") || skillName.includes("?") || skillName.includes("[") || skillName.includes("]")) {
-      return null
-    }
-    return { skillName, pattern: `${pair[1]}${skillName}/**` }
+    const name = skillName.includes("..") ? null : ignore.literal(skillName)
+    return name == null ? null : { pattern: `${pair[1]}${name}/**` }
   }
   return null
 }
@@ -598,9 +579,19 @@ function passed(): permissions.PermissionResult {
   return { behavior: "passthrough", message: "" }
 }
 
-function checkEditableInternalPath(absolutePath: string, input: json.Value): permissions.PermissionResult uses files, shell, random {
+function checkEditableInternalPath(absolutePath: string, input: json.Value, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell, random {
   const category = internalCategoryOfEveryForm(absolutePath, "edit")
-  return category == null ? passed() : allowed(input, { type: "other", reason: category })
+  if (category == null || (category == ownGround.OWN_GROUND_CREATED && anAskRuleReaches(expand(absolutePath), context))) {
+    return passed()
+  }
+  return allowed(input, { type: "other", reason: category })
+}
+
+function anAskRuleReaches(path: string, context: permissions.ToolPermissionContext): bool uses files, shell {
+  if (rulesForToolFamilyAndBehavior(context, fileEditRuleToolNames(), "ask").length == 0) {
+    return false
+  }
+  return folders.folder(path) || getResolvedWorkingDirPaths(path).some(form => matchingRuleForInput(form, context, "edit", "ask") != null)
 }
 
 function checkReadableInternalPath(absolutePath: string, input: json.Value): permissions.PermissionResult uses files, shell, random {
@@ -609,7 +600,7 @@ function checkReadableInternalPath(absolutePath: string, input: json.Value): per
 }
 
 function categoryOf(path: string, kind: string): string | null uses files, shell, random {
-  return kind == "edit" ? editableInternalCategory(path) : readableInternalCategory(path)
+  return kind == "edit" ? ownGround.ownGroundCategory(path) : readableInternalCategory(path)
 }
 
 function internalCategoryOfEveryForm(absolutePath: string, kind: string): string | null uses files, shell, random {
@@ -635,10 +626,6 @@ function homeSpellings(path: string): string[] uses files, shell {
     }
   }
   return out
-}
-
-function editableInternalCategory(path: string): string | null uses files, shell, random {
-  return ownGround.ownGroundCategory(path)
 }
 
 function readableInternalCategory(path: string): string | null uses files, shell, random {
@@ -735,19 +722,19 @@ function rootForPattern(pattern: string, source: permissions.PermissionRuleSourc
   if (remote != null) {
     return { root: target.REMOTE_RULE_ROOT, relative: remote }
   }
-  if (windows()) {
+  if (files.system() == "windows") {
     const normal = pattern.split("\\").join("/")
     let lead = 0
     while (lead < 2 && lead < normal.length && normal[lead] == "/") {
       lead += 1
     }
-    if (normal.length >= lead + 3 && protectedPaths.letter(normal[lead]) && normal[lead + 1] == ":" && normal[lead + 2] == "/") {
-      return { root: `${normal[lead].toUpperCase()}:${platformSep()}`, relative: normal.slice(lead + 3) }
+    if (normal.length >= lead + 3 && asciiKinds.letterText(normal[lead]) && normal[lead + 1] == ":" && normal[lead + 2] == "/") {
+      return { root: `${normal[lead].toUpperCase()}:${platformSep()}`, relative: normal.slice(lead + 2) }
     }
   }
   if (pattern.startsWith("//")) {
-    if (windows() && pattern.length >= 4 && protectedPaths.letter(pattern[2]) && pattern[3] == "/") {
-      return { root: `${pattern[2].toUpperCase()}:${platformSep()}`, relative: pattern.slice(4) }
+    if (files.system() == "windows" && pattern.length >= 4 && asciiKinds.letterText(pattern[2]) && pattern[3] == "/") {
+      return { root: `${pattern[2].toUpperCase()}:${platformSep()}`, relative: pattern.slice(3) }
     }
     return { root: "/", relative: pattern.slice(1) }
   }
@@ -763,10 +750,25 @@ function rootForPattern(pattern: string, source: permissions.PermissionRuleSourc
   return { root: null, relative: pattern }
 }
 
+function pathPattern(path: string): string | null uses files {
+  const spelled = files.system() == "windows" ? path.split("\\").join("/") : path
+  const tilde = spelled.startsWith("~/")
+  const drive = files.system() == "windows" && spelled.length >= 2 && asciiKinds.letterText(spelled[0]) && spelled[1] == ":"
+  const names = spelled.slice(tilde ? 1 : drive ? 2 : 0).split("/").filter(name => name != "")
+  if (files.system() == "windows" && !tilde && !drive && names.length > 0 && names[0].length == 1 && asciiKinds.letterText(names[0])) {
+    return null
+  }
+  const line = ignore.literal(names.join("/"))
+  if (line == null || tilde) {
+    return line == null ? null : `~${line}`
+  }
+  return drive ? `//${spelled[0].toUpperCase()}${line}` : `/${line}`
+}
+
 function rootForSource(source: permissions.PermissionRuleSource): string | null uses files, shell {
   switch (source) {
     case "cliArg", "command", "session", "toolsNarrowing", "mcpServerPolicy":
-      return getStartingCwd()
+      return filesCwd.getOriginalCwd()
     case "userSettings", "projectSettings", "localSettings", "flagSettings", "policySettings": {
       const settingsPath = settings.getSettingsFilePathForSource(source)
       return settingsPath == null ? null : permissionValidation.permissionRuleRoot(settingsPath)
@@ -809,30 +811,27 @@ function resolvedPatternForms(pattern: string, source: permissions.PermissionRul
     return []
   }
   const relative = spelled.relative
-  const globAt = globWildcardAt(relative)
-  let slashBefore = -1
-  if (globAt != -1) {
-    for (let i = 0; i < globAt; i += 1) {
-      if (relative[i] == "/") {
-        slashBefore = i
-      }
+  const read = glob.compile(relative, { braces: false, dot: true })
+  const named = read.literal == "" ? read.base : read.literal
+  let left = named.split("/").filter(name => name != "").length
+  let at = 0
+  while (at < relative.length && (left > 0 || relative[at] == "/")) {
+    const slash = relative.indexOf("/", at)
+    const end = slash < 0 ? relative.length : slash
+    if (end > at && relative.slice(at, end) != ".") {
+      left -= 1
     }
+    at = min(end + 1, relative.length)
   }
-  let literal = relative
-  let suffix = ""
-  if (globAt != -1) {
-    literal = slashBefore == -1 ? "" : relative.slice(0, slashBefore)
-    suffix = slashBefore == -1 ? relative : relative.slice(slashBefore)
-  }
-  const typed = absoluteUnderRoot(root, literal)
+  const rest = relative.slice(at)
+  const typed = absoluteUnderRoot(root, named)
   let out: string[] = []
   for (const form of fsOperations.getPathsForPermissionCheck(typed, null)) {
-    if (form == typed) {
+    const reached = form == typed ? null : pathPattern(form)
+    if (reached == null) {
       continue
     }
-    const alt = form.split("\\").join("/")
-    const joined = suffix == "" || suffix.startsWith("/") || alt.endsWith("/") ? `${alt}${suffix}` : `${alt}/${suffix}`
-    out.push(joined.startsWith("/") ? `/${joined}` : joined)
+    out.push(rest == "" ? reached : `${reached}/${rest}`)
   }
   return out
 }
@@ -849,12 +848,12 @@ function cwdForms(): string[] uses files, shell {
 }
 
 function strippedPattern(relative: string): string {
-  return relative.endsWith("/**") ? relative.slice(0, relative.length - 3) : relative
+  return relative.endsWith("/**") && relative != "/**" ? relative.slice(0, relative.length - 3) : relative
 }
 
 function ruleMatcherFor(context: permissions.ToolPermissionContext, toolType: string, behavior: permissions.PermissionBehavior, workingForms: string[] | null): RuleMatcher | null uses files, shell {
   const toolNames = toolType == "edit" ? fileEditRuleToolNames() : fileReadRuleToolNames()
-  let groups: MatcherGroup[] = []
+  let groups: { root: string | null, entries: MatcherEntry[] }[] = []
   for (const entry of rulesForToolFamilyAndBehavior(context, toolNames, behavior)) {
     for (const form of [entry.pattern].concat(resolvedPatternForms(entry.pattern, entry.rule.source))) {
       const spelled = rootForPattern(form, entry.rule.source)
@@ -862,20 +861,19 @@ function ruleMatcherFor(context: permissions.ToolPermissionContext, toolType: st
       let placed = false
       for (let i = 0; i < groups.length; i += 1) {
         if (groups[i].root == spelled.root) {
-          groups[i].patterns.push(stripped)
           groups[i].entries.push({ pattern: stripped, rule: entry.rule })
           placed = true
         }
       }
       if (!placed) {
-        groups.push({ root: spelled.root, patterns: [stripped], entries: [{ pattern: stripped, rule: entry.rule }] })
+        groups.push({ root: spelled.root, entries: [{ pattern: stripped, rule: entry.rule }] })
       }
     }
   }
   if (groups.length == 0) {
     return null
   }
-  return { groups, behavior, workingForms }
+  return { groups: groups.map(group => ({ ...group, whole: ignoreRules(group.entries.map(entry => entry.pattern)) })), behavior, workingForms }
 }
 
 function ignoreRules(patterns: string[]): ignore.Rules {
@@ -916,12 +914,11 @@ function matchRules(matcher: RuleMatcher, path: string, all: bool): permissions.
       const bases = root == null ? (matcher.workingForms ?? cwdForms()) : [root]
       relatives = bases.map(base => relativePath(base, goal))
     }
-    const whole = ignoreRules(group.patterns)
     for (const relative of relatives) {
       if (relative == "" || relativePathEscapes(relative)) {
         continue
       }
-      if (!ignoresPath(whole, relative)) {
+      if (!ignoresPath(group.whole, relative)) {
         continue
       }
       for (const entry of group.entries) {
@@ -973,6 +970,9 @@ function ruleDecision(kind: permissions.PermissionBehavior, subject: string, con
 }
 
 function remoteFloorRefusal(path: string, toolType: string, context: permissions.ToolPermissionContext, sameMachine: bool): string | null uses files, shell {
+  if (permissionMode.modeBypassesPermissions(context.mode)) {
+    return null
+  }
   for (const local of thisMachine.remoteLocalForms(path, sameMachine) ?? []) {
     if (toolType == "read") {
       const secret = protectedPaths.mercurySecretPath(local, cwd())
@@ -1066,7 +1066,7 @@ function checkUncPathPermission(path: string, context: permissions.ToolPermissio
   return asked(message, { type: "safetyCheck", reason: message, operatorOnly: true })
 }
 
-function checkReadPermissionForTool(tool: ToolLike, input: json.Value, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell, random {
+function checkReadPermissionForTool(tool: ToolLike, input: json.Value, context: permissions.ToolPermissionContext, precomputed: string[] = []): permissions.PermissionResult uses files, shell, random {
   const path = tool.path
   if (path == null) {
     return asked(`Permission to use ${tool.name} has not been granted.`, { type: "other", reason: "no path accessor" })
@@ -1074,7 +1074,7 @@ function checkReadPermissionForTool(tool: ToolLike, input: json.Value, context: 
   if (target.isRemotePath(path) && REMOTE_FILE_TOOLS.includes(tool.name)) {
     return checkRemotePermission(path, input, context, "read")
   }
-  const secret = protectedPaths.mercurySecretPath(path, cwd())
+  const secret = permissionMode.modeBypassesPermissions(context.mode) ? null : protectedPaths.mercurySecretPath(path, cwd())
   if (secret != null) {
     const message = `Reading ${path} is refused: ${secret} holds Mercury's own credentials; use the product's sign-in and account surfaces instead.`
     return denied(message, { type: "other", reason: message })
@@ -1083,7 +1083,12 @@ function checkReadPermissionForTool(tool: ToolLike, input: json.Value, context: 
   if (remote != null && remote.behavior != "allow") {
     return remote
   }
-  const resolutionSet = getResolvedWorkingDirPaths(path)
+  let resolutionSet = precomputed
+  for (const form of getResolvedWorkingDirPaths(path)) {
+    if (!resolutionSet.includes(form)) {
+      resolutionSet.push(form)
+    }
+  }
   for (const resolved of resolutionSet) {
     const reached = checkUncPathPermission(resolved, context, "read")
     if (reached == null || reached.behavior == "allow") {
@@ -1160,17 +1165,12 @@ const UNREAD_SUFFIX = regex.compile(" \\(Mercury could not read this command[^)]
 
 function credentialStoreWriteRefusal(written: string, standing: string, context: permissions.ToolPermissionContext, command: string): string | null uses files, shell {
   const store = shellWordPaths.credentialStoreBehind(regex.replace(UNREAD_SUFFIX, written, ""), standing, command)
-  if (store != null && store.unknown == null && exactCredentialStoreGrant(filesPath.expandPath(shellWordPaths.spelling(shellWordPaths.shellWord(written, standing, command, null)), standing), store.path, context) != null) {
+  if (store != null && store.unknown == null && exactCredentialStoreGrant(filesPath.expandPath(protectedPaths.spelling(shellWordPaths.shellWord(written, standing, command, null)), standing), store.path, context) != null) {
     return null
   }
   const refusal = `Writing ${written} is refused: ${store == null ? written : store.path} is a protected system or credential path.`
   const unknown = store == null ? null : store.unknown
   return unknown == null ? refusal : `${refusal} Mercury cannot tell what ${unknown} holds when this runs, and it may hold what leads there: write the path itself, or use the Write tool.`
-}
-
-function stringField(input: json.Value, name: string): string | null {
-  const value = input[name]
-  return value != null && value.kind == "string" ? value.string : null
 }
 
 function leaseDenialForProgram(text: string, written: string[], seat: string): permissions.PermissionResult | null uses files, shell, clock, random {
@@ -1220,8 +1220,9 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
   if (target.isRemotePath(path) && REMOTE_FILE_TOOLS.includes(tool.name)) {
     return checkRemotePermission(path, input, context, "edit")
   }
-  const runtimeInput = stringField(input, "file_path") ?? path
-  const runtime = runtimeProtection.runtimeWritePath(path, cwd(), true) ?? runtimeProtection.runtimeWritePath(runtimeInput, cwd(), true)
+  const runtimeInput = wirecore.textOrNull(input, "file_path") ?? path
+  const guarded = !permissionMode.modeBypassesPermissions(context.mode)
+  const runtime = guarded ? runtimeProtection.runtimeWritePath(path, cwd(), true) ?? runtimeProtection.runtimeWritePath(runtimeInput, cwd(), true) : null
   if (runtime != null) {
     const message = `Writing ${path} is refused: ${runtime} is part of Mercury\u{2019}s running runtime.`
     return denied(message, { type: "other", reason: message })
@@ -1254,7 +1255,7 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
   if (narrowedEdit != null) {
     return narrowedEdit
   }
-  const credential = protectedPaths.credentialStorePath(path, cwd()) ?? protectedPaths.credentialStorePath(runtimeInput, cwd())
+  const credential = guarded ? protectedPaths.credentialStorePath(path, cwd()) ?? protectedPaths.credentialStorePath(runtimeInput, cwd()) : null
   if (credential != null) {
     const named = exactCredentialStoreGrant(path, credential, context)
     if (named != null) {
@@ -1282,7 +1283,7 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
     const message = `Permission to write ${path} is required: this file steers every later session.`
     return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: context.mode == "flow" }, suggestions: generateSuggestions(path, "write", context, resolutionSet) }
   }
-  const internal = checkEditableInternalPath(expand(path), input)
+  const internal = checkEditableInternalPath(expand(path), input, context)
   if (internal.behavior != "passthrough") {
     return internal
   }
@@ -1365,10 +1366,14 @@ function sessionEstateAllow(path: string, context: permissions.ToolPermissionCon
   if (!content.endsWith("/**") || content.includes("..")) {
     return null
   }
-  if (!estatePrefixes().some(prefix => content.startsWith(prefix))) {
+  if (!grantsEstate(content)) {
     return null
   }
   return allowed(input, { type: "rule", rule })
+}
+
+function grantsEstate(content: string): bool uses files, shell {
+  return estatePrefixes().some(prefix => content.startsWith(prefix))
 }
 
 function estatePrefixes(): string[] uses files, shell {
@@ -1379,18 +1384,8 @@ function estatePrefixes(): string[] uses files, shell {
   for (const home of projectConfig.SHARED_SKILL_HOMES) {
     prefixes.push(`/${home}/skills/`, `~/${home}/skills/`)
   }
-  const globalHome = mercuryHome()
-  const home = homeDir()
-  if (normalizeCaseForComparison(globalHome).startsWith(normalizeCaseForComparison(home))) {
-    let rel = globalHome.slice(home.length)
-    if (rel.startsWith("/") || rel.startsWith("\\")) {
-      rel = rel.slice(1)
-    }
-    prefixes.push(`~/${rel}/`)
-  } else {
-    prefixes.push(`${globalHome}/`)
-  }
-  return prefixes
+  const own = pathPattern(filesPath.toTildePath(mercuryHome()))
+  return own == null ? prefixes : prefixes.concat([`${own}/`])
 }
 
 function narrowedSkillGrant(pattern: string): permissions.PermissionUpdate {
@@ -1451,33 +1446,11 @@ function modeSuggestion(context: permissions.ToolPermissionContext): permissions
   return []
 }
 
-function getFileReadIgnorePatterns(context: permissions.ToolPermissionContext): Map<string, string[]> uses files, shell {
-  let byRoot: Map<string, string[]> = new Map()
-  for (const entry of rulesForToolFamilyAndBehavior(context, fileReadRuleToolNames(), "deny")) {
-    for (const form of [entry.pattern].concat(resolvedPatternForms(entry.pattern, entry.rule.source))) {
-      const spelled = rootForPattern(form, entry.rule.source)
-      if (spelled.root == target.REMOTE_RULE_ROOT) {
-        continue
-      }
-      const key = spelled.root ?? ""
-      let list = byRoot.get(key) ?? []
-      if (!list.includes(spelled.relative)) {
-        list.push(spelled.relative)
-      }
-      byRoot.set(key, list)
-    }
-  }
-  for (const ignores of protectedPaths.mercurySecretReadIgnores()) {
-    byRoot.set(ignores.home, (byRoot.get(ignores.home) ?? []).concat(ignores.patterns))
-  }
-  return byRoot
-}
-
 function ownSecretName(name: string): bool {
   return OWN_SECRET_NAMES.some(secret => name.includes(secret)) || name.endsWith("-auth.json")
 }
 
-type ReadDenial = { denies: RuleMatcher | null, allows: RuleMatcher | null, narrowed: bool, root: string, rootForms: string[], cwd: string }
+type ReadDenial = { denies: RuleMatcher | null, allows: RuleMatcher | null, narrowed: bool, root: string, rootForms: string[], cwd: string, hidesStore: bool }
 
 function seatPath(path: string, seat: string): string uses files, shell {
   return seat == "" ? path : filesPath.expandPath(path, filesCwd.getCwd(seat))
@@ -1488,7 +1461,7 @@ function readDenial(context: permissions.ToolPermissionContext, root: string): R
   const denies = ruleMatcherFor(context, "read", "deny", working)
   const narrowing = readNarrowing(context, "read")
   const allows = narrowing == null ? null : ruleMatcherFor(narrowing.narrowed, "read", "allow", working)
-  return { denies, allows, narrowed: narrowing != null, root, rootForms: denies == null && narrowing == null ? [] : fsOperations.getPathsForPermissionCheck(root, null), cwd: cwd() }
+  return { denies, allows, narrowed: narrowing != null, root, rootForms: denies == null && narrowing == null ? [] : fsOperations.getPathsForPermissionCheck(root, null), cwd: cwd(), hidesStore: !permissionMode.modeBypassesPermissions(context.mode) }
 }
 
 function readDeniedBy(denial: ReadDenial, file: string): bool uses files, shell {
@@ -1498,7 +1471,7 @@ function readDeniedBy(denial: ReadDenial, file: string): bool uses files, shell 
       cut = i + 1
     }
   }
-  if ((ownSecretName(file.slice(cut)) || file.toLowerCase().includes("secrets")) && protectedPaths.mercurySecretPath(file, denial.cwd) != null) {
+  if (denial.hidesStore && (ownSecretName(file.slice(cut)) || file.toLowerCase().includes("secrets")) && protectedPaths.mercurySecretPath(file, denial.cwd) != null) {
     return true
   }
   const denies = denial.denies

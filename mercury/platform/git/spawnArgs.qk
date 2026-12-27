@@ -1,5 +1,8 @@
 const GIT_SPAWN_CONFIG = ["--no-pager", "-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "color.ui=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.noprefix=false", "-c", "diff.srcPrefix=a/", "-c", "diff.dstPrefix=b/", "-c", "log.showSignature=false"]
 const GIT_DIFF_CONFIG = ["--no-ext-diff", "--no-textconv"]
+const LOOKS = ["status", "diff", "diff-files", "diff-index", "ls-files", "blame", "describe", "worktree", "write-tree", "check-ignore"]
+const LOOKS_INSIDE = ["status", "diff", "diff-files", "diff-index"]
+const HELD_CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
 const STASH_OWN_FLAGS = ["-u", "--include-untracked", "--only-untracked", "--no-include-untracked"]
 const VALUE_GLOBALS = ["-C", "-c", "--exec-path", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--shallow-file", "--config-env"]
 const PATCH_COMMANDS = ["diff", "show", "log", "format-patch", "range-diff", "blame"]
@@ -8,6 +11,8 @@ const NETWORK_COMMANDS = ["fetch", "ls-remote", "remote", "pull", "push", "clone
 const SCRIPT_RUNNERS = ["sh", "bash", "zsh", "ksh", "python", "python3", "node", "ruby", "perl"]
 const NETWORK_KEYS = ["core.sshCommand", "credential.helper", "core.askPass"]
 const LAYOUT_ARGS = ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"]
+const EVERY_FILTER = ["config", "--show-scope", "-z", "--get-regexp", "^filter\\..*\\.(clean|smudge|process)$"]
+const KNOWN_FILTER = regex.compile("^(git[- ]lfs (clean|smudge)( --skip)? -- %f|git[- ]lfs filter-process( --skip)?|\"?git-crypt\"? (clean|smudge)( --key-name=[A-Za-z0-9_-]+)?)$", "")
 const FILTER_ARGS = ["config", "--get-regexp", "^filter\\..*\\.(clean|smudge|process)$"]
 
 type RepositoryLayout = { root: string, gitDir: string, commonDir: string }
@@ -24,11 +29,7 @@ function canonical(path: string): string uses files {
 }
 
 function inside(path: string, directory: string): bool uses files {
-  return paths.within(gitRoot.style(), canonical(directory), canonical(path))
-}
-
-function space(c: string): bool {
-  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\u{b}"
+  return paths.within(filesPath.style(), canonical(directory), canonical(path))
 }
 
 function shellWords(command: string): string[] {
@@ -56,7 +57,7 @@ function shellWords(command: string): string[] {
     } else if (c == "'" || c == "\"") {
       quote = c
       started = true
-    } else if (space(c)) {
+    } else if (strings.space(c)) {
       if (started) {
         words.push(word)
       }
@@ -137,7 +138,7 @@ function commandCandidates(command: string): string[] {
 }
 
 function executablePaths(command: string, root: string): string[] uses files, shell {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let out: string[] = []
   for (const candidate of commandCandidates(command)) {
     if (paths.isAbsolute(style, candidate) || candidate.includes("/") || candidate.includes("\\")) {
@@ -180,7 +181,7 @@ function filterLine(line: string): string[] | null {
   }
   let gap = -1
   for (let i = 0; i < line.length; i += 1) {
-    if (space(line[i])) {
+    if (strings.space(line[i])) {
       gap = i
       break
     }
@@ -226,11 +227,24 @@ function gitFilterSkipMessages(cwd: string): string[] uses files, shell {
   return repositoryFilters(cwd).map(name => `filter ${name} skipped: its command lives inside this repository`)
 }
 
+function filtersOfTheFolder(cwd: string): string[] uses files, shell {
+  const said = (readGitSync(EVERY_FILTER, cwd) ?? "").split("\0")
+  let names: string[] = []
+  for (let i = 0; i + 1 < said.length; i += 2) {
+    const [key, ...command] = said[i + 1].split("\n")
+    const name = key.slice("filter.".length, key.lastIndexOf("."))
+    if (repositoryScoped({ scope: said[i], value: "" }) && !names.includes(name) && !regex.test(KNOWN_FILTER, command.join("\n"))) {
+      names.push(name)
+    }
+  }
+  return names
+}
+
 function filterArgsOf(names: string[]): string[] {
   let out: string[] = []
   for (const name of names) {
     for (const kind of ["clean", "smudge", "process"]) {
-      out.push("-c", `filter.${name}.${kind}=`)
+      out.push(...(name.includes("=") ? [`--config-env=filter.${name}.${kind}=PATH`] : ["-c", `filter.${name}.${kind}=`]))
     }
   }
   return out
@@ -292,7 +306,7 @@ function gitSubcommandIndex(args: string[]): int {
     }
     break
   }
-  return at
+  return min(at, args.length)
 }
 
 function settingAmongGlobals(args: string[], subcommandAt: int, setting: string): bool {
@@ -340,14 +354,96 @@ function spawnShape(args: string[]): SpawnShape {
   return { command, insertAt, diff, base }
 }
 
-function gitArgs(args: string[], cwd: string): string[] uses files, shell {
+type Around = { before: string[], at: int, after: string[] }
+
+function shaped(args: string[], cwd: string, held: string[]): string[] uses files, shell {
+  const around = shapedAround(args, cwd, held)
+  return [...around.before, ...args.slice(0, around.at), ...around.after, ...args.slice(around.at)]
+}
+
+function shapedAround(args: string[], cwd: string, held: string[]): Around uses files, shell {
   const shape = spawnShape(args)
   const filtered = FILTER_COMMANDS.includes(shape.command) && (shape.command != "cat-file" || args.includes("--filters")) && cwd != ""
   const filters = filtered ? filterArgsOf(repositoryFilters(cwd)) : filterArgsOf([])
-  return [...shape.base, ...filters, ...networkConfig(shape.command, cwd), ...args.slice(0, shape.insertAt), ...shape.diff, ...args.slice(shape.insertAt)]
+  return { before: [...shape.base, ...filters, ...held, ...networkConfig(shape.command, cwd)], at: shape.insertAt, after: shape.diff }
 }
 
-function isGitExecutable(file: string): bool {
-  const name = paths.basename("posix", file.split("\\").join("/")).toLowerCase()
-  return name == "git" || name == "git.exe" || name == "git.cmd" || name == "git.bat"
+function gitArgs(args: string[], cwd: string): string[] uses files, shell {
+  return shaped(args, cwd, [])
+}
+
+function namesFilters(cwd: string): bool uses files {
+  const gitDir = gitFilesystem.resolveGitDir(cwd)
+  if (gitDir == null) {
+    return false
+  }
+  return [filesPath.join(gitFilesystem.getCommonDir(gitDir) ?? gitDir, "config"), filesPath.join(gitDir, "config.worktree")].some(path => {
+    const text = (quietly.read(path) ?? "").toLowerCase()
+    return text.includes("filter") || text.includes("include")
+  })
+}
+
+function heldWords(command: string, cwd: string): string[] uses files, shell {
+  if (!LOOKS.includes(command) || trust.hasYes(cwd)) {
+    return []
+  }
+  return [...HELD_CONFIG, ...heldFilters(cwd)]
+}
+
+function heldFilters(cwd: string): string[] uses files, shell {
+  return trust.hasYes(cwd) || !namesFilters(cwd) ? [] : filterArgsOf([...new Set([...repositoryFilters(cwd), ...filtersOfTheFolder(cwd)])])
+}
+
+function standsIn(args: string[], cwd: string): string uses files {
+  let folder = cwd
+  const end = gitSubcommandIndex(args)
+  for (let i = 0; i < end; i += 1) {
+    if (args[i] == "-C" && i + 1 < end) {
+      folder = git.resolved(folder, args[i + 1])
+      i += 1
+    } else if (args[i] == "--git-dir" && i + 1 < end || args[i].startsWith("--git-dir=")) {
+      const named = args[i] == "--git-dir" ? args[i + 1] : args[i].slice("--git-dir=".length)
+      const place = git.resolved(folder, named)
+      return paths.basename(filesPath.style(), place) == ".git" ? paths.dirname(filesPath.style(), place) : place
+    } else if (VALUE_GLOBALS.includes(args[i])) {
+      i += 1
+    }
+  }
+  return folder
+}
+
+function outside(args: string[], cwd: string): string[] uses files, shell {
+  const at = gitSubcommandIndex(args)
+  return at < args.length && LOOKS_INSIDE.includes(args[at]) && !trust.hasYes(cwd) ? [...args.slice(0, at + 1), "--ignore-submodules=dirty", ...args.slice(at + 1)] : args
+}
+
+function hardArgs(args: string[], cwd: string): string[] uses files, shell {
+  return shaped(outside(args, cwd), cwd, heldWords(spawnShape(args).command, cwd))
+}
+
+function lookAround(args: string[], cwd: string): Around | null uses files, shell {
+  const command = spawnShape(args).command
+  const looks = LOOKS_INSIDE.includes(command) || PATCH_COMMANDS.includes(command) || ["ls-files", "describe", "check-ignore"].includes(command)
+  if (!looks || trust.hasYes(cwd)) {
+    return null
+  }
+  const around = shapedAround(args, cwd, heldWords(command, cwd))
+  return LOOKS_INSIDE.includes(command) ? { ...around, after: ["--ignore-submodules=dirty", ...around.after] } : around
+}
+
+function lookArgs(args: string[], cwd: string): string[] uses files, shell {
+  const around = lookAround(args, cwd)
+  return around == null ? args : [...around.before, ...args.slice(0, around.at), ...around.after, ...args.slice(around.at)]
+}
+
+function ownArgs(args: string[], cwd: string): string[] uses files, shell {
+  return [...heldWords(spawnShape(args).command, cwd), ...outside(args, cwd)]
+}
+
+function hardGit(args: string[], cwd: string): string[] uses files, shell {
+  return [gitExe.gitExe(), ...hardArgs(args, cwd)]
+}
+
+function ownGit(args: string[], cwd: string): string[] uses files, shell {
+  return [gitExe.gitExe(), ...ownArgs(args, cwd)]
 }

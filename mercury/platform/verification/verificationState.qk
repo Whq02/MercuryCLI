@@ -3,10 +3,15 @@ const SCAN_INTERVAL_FLOOR_MS = 30000
 const SCAN_INTERVAL_CAP_MS = 600000
 const DEFAULT_SCAN_TIMEOUT_MS = 30000
 const STALE_INDEX_LOCK_MS = 60000
+const MOST_NAMED = 120000
+const MOST_NAMED_WINDOWS = 24000
+const MOST_HASHED = 67108864
+const GONE = ["update-index", "--force-remove", "--"]
+const HASH = ["update-index", "--add", "--remove", "--replace", "--info-only", "--"]
 const SHAPE_PROBE = ["rev-parse", "--show-prefix", "--git-path", "objects", "--absolute-git-dir"]
 const COUNT_PROBE = ["ls-files", "-z", "-c", "-o", "--exclude-standard", "--", "."]
 
-type TreeScanFault = { kind: "timeout" | "error", detail: string, at: int }
+type TreeScanFault = { detail: string }
 
 type TreeScanRecord = {
   prefix: string,
@@ -19,7 +24,6 @@ type TreeScanRecord = {
   aboveCeiling: bool,
   scans: int,
   lastScanAt: clock.Awake | null,
-  lastScanMs: int,
   minIntervalMs: int,
   measured: bool,
   lastDigest: string | null,
@@ -34,7 +38,7 @@ type ScanEnd = { ms: int, digest: string | null, fault: TreeScanFault | null, ro
 
 type Cached = { digest: string | null }
 
-type TreeScanStatus = { state: "unknown" | "measured" | "unmeasured", reason: string, detail: string, fileCount: int, scans: int, lastScanMs: int, minIntervalMs: int, notice: string | null }
+type TreeScanStatus = { state: "unknown" | "measured" | "unmeasured", detail: string, notice: string | null }
 
 failure GitStep { step: string, stderr: string, timedOut: bool }
 
@@ -79,10 +83,9 @@ door function scanEnded(cwd: string, end: ScanEnd): string | null {
       said = `tree unmeasured \u{2014} ${fault.detail}`
     } else {
       rec.scans += 1
-      rec.lastScanMs = end.ms
       if (end.ms > SLOW_SCAN_MS && rec.scans > 1) {
         rec.minIntervalMs = nextInterval(rec)
-        said = `tree scan took ${fmtCount(end.ms)} ms over ${fmtCount(rec.fileCount)} files \u{2014} the fingerprint now refreshes at most every ${fmtInterval(rec.minIntervalMs)}`
+        said = `tree scan took ${numerals.grouped(end.ms)} ms over ${numerals.grouped(rec.fileCount)} files \u{2014} the fingerprint now refreshes at most every ${fmtInterval(rec.minIntervalMs)}`
       }
     }
     if (said != null && rec.notice != null) {
@@ -125,19 +128,7 @@ function scanTimeoutMs(): int uses shell {
 }
 
 function verifyStoreDir(cwd: string): string uses files, shell {
-  return paths.join(filesPath.style(), paths.join(filesPath.style(), settings.home() ?? "", "verify"), sessionStoragePortable.sanitizePath(cwd))
-}
-
-function fmtCount(n: int): string {
-  const digits = String(n)
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits[i]
-  }
-  return out
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), settings.home() ?? "", "verify"), cachePaths.sanitizeDirName(cwd))
 }
 
 function fmtInterval(ms: int): string {
@@ -147,7 +138,7 @@ function fmtInterval(ms: int): string {
 function gitText(cwd: string, env: Map<string, string>, args: string[]): string uses files, shell fails GitStep {
   const step = args.length > 0 ? args[0] : "git"
   try {
-    const out = shell.run([gitExe.gitExe(), ...spawnArgs.gitArgs(args, cwd)], { cwd, timeout: scanTimeoutMs(), env: plainWords.env(env, files.system()) })
+    const out = shell.run(spawnArgs.hardGit(["-c", "core.hooksPath=/dev/null", ...args], cwd), { cwd, timeout: scanTimeoutMs(), env: plainWords.env(env, files.system()) })
     if (out.code != 0) {
       fail GitStep { step, stderr: out.stderr, timedOut: false }
     }
@@ -213,7 +204,6 @@ function scanRecord(cwd: string): TreeScanRecord | null uses files, shell {
         aboveCeiling: files > ceiling,
         scans: 0,
         lastScanAt: null,
-        lastScanMs: 0,
         minIntervalMs: 0,
         measured: false,
         lastDigest: null,
@@ -251,10 +241,66 @@ function prepareStore(rec: TreeScanRecord) uses files, clock {
   }
 }
 
-function stage(cwd: string, env: Map<string, string>, mut rec: TreeScanRecord) uses files, shell fails GitStep {
+function innerRepositories(cwd: string, env: Map<string, string>): string[] uses files, shell fails GitStep {
+  if (trust.hasYes(cwd)) {
+    return []
+  }
+  return gitText(cwd, env, ["ls-files", "--stage", "--full-name", "-z"]).split("\0").filter(line => line.startsWith(`${foldGit.GITLINK_MODE} `)).map(line => `:(exclude,top,literal)${line.slice(line.indexOf("\t") + 1)}`)
+}
+
+function batched(cwd: string, env: Map<string, string>, words: string[], names: string[], until: clock.Awake) uses files, shell, clock fails GitStep {
+  const room = files.system() == "windows" ? MOST_NAMED_WINDOWS : MOST_NAMED
+  let batch: string[] = []
+  let held = 0
+  let bytes = 0
+  for (const name of [...names, ""]) {
+    const size = name == "" ? 0 : files.stat(paths.join(filesPath.style(), cwd, name)).size catch (e: NotFound | Denied) {
+      0
+    }
+    if (batch.length > 0 && (name == "" || held + name.length >= room || bytes + size > MOST_HASHED)) {
+      if (clock.awake() > until) {
+        fail GitStep { step: words[0], stderr: "", timedOut: true }
+      }
+      gitText(cwd, env, [...words, ...batch])
+      batch = []
+      held = 0
+      bytes = 0
+    }
+    if (name != "") {
+      batch.push(name)
+      held += name.length + 1
+      bytes += size
+    }
+  }
+}
+
+function hashed(cwd: string, env: Map<string, string>, quiet: string[], specs: string[], until: clock.Awake) uses files, shell, clock fails GitStep {
+  const rows = gitText(cwd, env, [...quiet, "diff-files", "-z", "--name-status", "--relative", "--ignore-submodules=dirty", "--", ...specs]).split("\0")
+  let gone: string[] = []
+  let names: string[] = []
+  for (let at = 0; at + 1 < rows.length; at += 2) {
+    if (rows[at] == "D") {
+      gone.push(rows[at + 1])
+    } else {
+      names.push(rows[at + 1])
+    }
+  }
+  for (const row of gitText(cwd, env, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...specs]).split("\0")) {
+    if (row != "") {
+      names.push(row.endsWith("/") ? row.slice(0, row.length - 1) : row)
+    }
+  }
+  batched(cwd, env, [...quiet, ...GONE], gone, until)
+  batched(cwd, env, [...quiet, ...HASH], names, until)
+}
+
+function stage(cwd: string, env: Map<string, string>, mut rec: TreeScanRecord) uses files, shell, clock fails GitStep {
+  const until = clock.awake() + scanTimeoutMs()
+  const outside = innerRepositories(cwd, env)
+  const quiet = [...spawnArgs.filterArgsOf(spawnArgs.repositoryFilters(cwd)), ...spawnArgs.heldFilters(cwd)]
   if (rec.road == "exclude") {
     try {
-      gitText(cwd, env, ["add", "-A", "--", ".", ...projectConfig.PROJECT_CONFIG_DIR_NAMES.map(dir => `:(exclude,glob)**/${dir}/**`)])
+      hashed(cwd, env, quiet, [".", ...outside, ...projectConfig.PROJECT_CONFIG_DIR_NAMES.map(dir => `:(exclude,glob)**/${dir}/**`)], until)
       return
     } catch (e: GitStep) {
       if (isIndexBusy(e) || e.timedOut) {
@@ -263,18 +309,44 @@ function stage(cwd: string, env: Map<string, string>, mut rec: TreeScanRecord) u
       rec.road = "reset"
     }
   }
-  gitText(cwd, env, ["add", "-A", "--", "."])
+  hashed(cwd, env, quiet, [".", ...outside], until)
   gitText(cwd, env, ["reset", "-q", "--", ...projectConfig.PROJECT_CONFIG_DIR_NAMES])
+}
+
+function hasCommit(cwd: string, env: Map<string, string>): bool uses files, shell {
+  gitText(cwd, env, ["rev-parse", "--verify", "--quiet", "HEAD"]) catch {
+    return false
+  }
+  return true
+}
+
+function takesHisIndex(cwd: string, env: Map<string, string>, rec: TreeScanRecord): bool uses files, shell {
+  try {
+    files.copy(paths.join(filesPath.style(), rec.gitDir, "index"), rec.indexFile)
+    if (gitText(cwd, env, ["ls-files", "-v", "-z"]).split("\0").every(line => line == "" || line.startsWith("H ") || line.startsWith("M "))) {
+      return true
+    }
+    files.remove(rec.indexFile)
+  } catch (e: files.NotFound | files.Denied | files.Exists | GitStep) {
+  }
+  return false
+}
+
+function treeOf(cwd: string, env: Map<string, string>, mut rec: TreeScanRecord): string uses files, shell, clock fails GitStep {
+  if (!folders.exists(rec.indexFile) && !takesHisIndex(cwd, env, rec)) {
+    gitText(cwd, env, ["read-tree", hasCommit(cwd, env) ? "HEAD" : "--empty"])
+  }
+  stage(cwd, env, rec)
+  return gitText(cwd, env, ["write-tree", "--missing-ok", ...(rec.prefix != "" ? [`--prefix=${rec.prefix}`] : [])]).trim()
 }
 
 function scanTree(cwd: string, mut rec: TreeScanRecord): string | null uses files, shell, clock fails GitStep {
   const env = scanEnv(rec)
   prepareStore(rec)
-  if (!folders.exists(rec.indexFile)) {
-    gitText(cwd, env, ["read-tree", "HEAD"])
+  const tree = treeOf(cwd, env, rec) catch (e: GitStep) {
+    folders.remove(rec.objectsDir) catch {}
+    fail e
   }
-  stage(cwd, env, rec)
-  const tree = gitText(cwd, env, ["write-tree", "--missing-ok", ...(rec.prefix != "" ? [`--prefix=${rec.prefix}`] : [])]).trim()
   folders.remove(rec.objectsDir) catch {}
   return tree == "" ? null : tree
 }
@@ -313,7 +385,7 @@ function computeWorkingTreeDigest(cwd: string, fresh: bool): string | null uses 
     return null
   }
   if (rec.aboveCeiling) {
-    told(noticeIn(cwd, `tree unmeasured \u{2014} ${fmtCount(rec.fileCount)}+ files, above the ${fmtCount(scanCeiling.scanCeiling())}-file scan ceiling`))
+    told(noticeIn(cwd, `tree unmeasured \u{2014} ${numerals.grouped(rec.fileCount)}+ files, above the ${numerals.grouped(scanCeiling.scanCeiling())}-file scan ceiling`))
     keepDigest(cwd, null)
     return null
   }
@@ -331,14 +403,14 @@ function computeWorkingTreeDigest(cwd: string, fresh: bool): string | null uses 
       return rec.lastDigest
     }
     const words = e.stderr.trim()
-    const detail = e.timedOut ? `the scan timed out after ${scanTimeoutMs() / 1000} s over ${fmtCount(rec.fileCount)} files (git ${e.step})` : `git ${e.step}: ${words != "" ? words : "failed"}`.slice(0, 160)
+    const detail = e.timedOut ? `the scan timed out after ${scanTimeoutMs() / 1000} s over ${numerals.grouped(rec.fileCount)} files (git ${e.step})` : utf8.slice(`git ${e.step}: ${words != "" ? words : "failed"}`, 0, 160)
     if (!e.timedOut) {
       try {
         files.remove(rec.indexFile)
       } catch (e: NotFound | Denied) {
       }
     }
-    told(scanEnded(cwd, { ms: 0, digest: null, fault: { kind: e.timedOut ? "timeout" : "error", detail, at: clock.now() }, road: rec.road, busy: false }))
+    told(scanEnded(cwd, { ms: 0, digest: null, fault: { detail }, road: rec.road, busy: false }))
   }
   keepDigest(cwd, digest)
   return digest
@@ -348,16 +420,16 @@ function treeScanStatus(cwd: string): TreeScanStatus uses shell {
   const known = knownRecord(cwd)
   const rec = known == null ? null : known.rec
   if (rec == null) {
-    return { state: "unknown", reason: "", detail: "", fileCount: 0, scans: 0, lastScanMs: 0, minIntervalMs: 0, notice: null }
+    return { state: "unknown", detail: "", notice: null }
   }
   if (rec.aboveCeiling) {
-    return { state: "unmeasured", reason: "ceiling", detail: `${fmtCount(rec.fileCount)}+ files, above the ${fmtCount(scanCeiling.scanCeiling())}-file scan ceiling`, fileCount: rec.fileCount, scans: rec.scans, lastScanMs: rec.lastScanMs, minIntervalMs: rec.minIntervalMs, notice: rec.notice }
+    return { state: "unmeasured", detail: `${numerals.grouped(rec.fileCount)}+ files, above the ${numerals.grouped(scanCeiling.scanCeiling())}-file scan ceiling`, notice: rec.notice }
   }
   const fault = rec.fault
   if (fault != null) {
-    return { state: "unmeasured", reason: fault.kind, detail: fault.detail, fileCount: rec.fileCount, scans: rec.scans, lastScanMs: rec.lastScanMs, minIntervalMs: rec.minIntervalMs, notice: rec.notice }
+    return { state: "unmeasured", detail: fault.detail, notice: rec.notice }
   }
-  return { state: rec.scans == 0 ? "unknown" : "measured", reason: "", detail: "", fileCount: rec.fileCount, scans: rec.scans, lastScanMs: rec.lastScanMs, minIntervalMs: rec.minIntervalMs, notice: rec.notice }
+  return { state: rec.scans == 0 ? "unknown" : "measured", detail: "", notice: rec.notice }
 }
 
 const EVIDENCE_SCHEMA = 1
@@ -426,7 +498,7 @@ type EvidenceRecord = { command: string, ok: bool, scope: VerificationScope, cov
 
 type ReceiptState = "verified" | "stale" | "failed" | "unverified"
 
-type EvidenceReceipt = { state: ReceiptState, detail: string, lastEvidence: EvidenceRecord | null, mutationsSinceEvidence: int }
+type EvidenceReceipt = { state: ReceiptState, detail: string, mutationsSinceEvidence: int }
 
 type LatestTool = { dir: string, tree: string | null, seq: int }
 
@@ -434,7 +506,7 @@ type LatestCheck = { command: string, outcome: "ok" | "failed" | "indeterminate"
 
 type CheckProgress = { outstanding: checkCoverage.CheckObservation[], latest: LatestCheck }
 
-type VerificationSnapshot = { state: checkCoverage.VerificationState, detail: string, receipt: EvidenceReceipt, latest: LatestCheck | null, outstanding: checkCoverage.CheckObservation[] }
+type VerificationSnapshot = { state: checkCoverage.VerificationState, detail: string, receipt: EvidenceReceipt, outstanding: checkCoverage.CheckObservation[] }
 
 type ReadCoverage = { ranges: seenLines.SeenRange[], totalLines: int }
 
@@ -531,10 +603,6 @@ door function readBack(owner: string, key: string, read: ReadCoverage): int {
   }
   ownerStates.set(owner, state)
   return state.pendingReads.size
-}
-
-door function subscribeVerification(cb: VerificationSubscriber) {
-  verificationSubscribers.push(cb)
 }
 
 door function verificationListeners(): VerificationSubscriber[] {
@@ -1086,7 +1154,7 @@ function classifyVerifySegment(segment: string, cwd: string | null): VerifyClass
 
 function classifyDeclaredCheck(command: string): VerifyClassification | null uses files, shell, clock, random, screen {
   const cls = classifyVerifySegment(stripQuotedShellArgs(command), null)
-  return cls == null ? null : { scope: cls.scope, coverage: cls.coverage }
+  return cls == null ? null : { ...cls, gateId: null, minRuns: null, exitCode: null }
 }
 
 function safeTailSegment(segment: string): bool {
@@ -1313,7 +1381,7 @@ function evidenceRecordsFor(owner: string | null): EvidenceRecord[] uses files, 
 
 function commandLabel(command: string): string {
   const text = regex.replace(SPACES, command, " ").trim()
-  return text.length > 120 ? `${text.slice(0, 119)}\u{2026}` : text
+  return utf8.clip(text, 120)
 }
 
 function ageLabel(t: int): string uses clock {
@@ -1332,14 +1400,14 @@ function summarizeReceipt(cwd: string, state: OwnerVerification, skipDigest: boo
   const last = records.length > 0 ? records[records.length - 1] : null
   const mutations = state.mutationSeq - (last == null ? 0 : last.seq)
   if (last == null) {
-    return { lastEvidence: null, mutationsSinceEvidence: mutations, state: "unverified", detail: mutations > 0 ? `${mutations} mutation(s) this session \u{2014} no verification evidence yet` : "no verification evidence for this tree yet" }
+    return { mutationsSinceEvidence: mutations, state: "unverified", detail: mutations > 0 ? `${mutations} mutation(s) this session \u{2014} no verification evidence yet` : "no verification evidence for this tree yet" }
   }
   const label = last.scope == "read-back" ? last.coverage : commandLabel(last.command)
   if (!last.ok) {
-    return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "failed", detail: `latest: ${label} failed (${ageLabel(last.ranAt)})${mutations > 0 ? `${itemGap.GAP}${mutations} mutation(s) since` : ""}` }
+    return { mutationsSinceEvidence: mutations, state: "failed", detail: `latest: ${label} failed (${ageLabel(last.ranAt)})${mutations > 0 ? `${itemGap.GAP}${mutations} mutation(s) since` : ""}` }
   }
   if (mutations > 0) {
-    return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "stale", detail: `${mutations} mutation(s) after the last evidence (${label}, ${ageLabel(last.ranAt)})` }
+    return { mutationsSinceEvidence: mutations, state: "stale", detail: `${mutations} mutation(s) after the last evidence (${label}, ${ageLabel(last.ranAt)})` }
   }
   const need = last.minRuns ?? 1
   if (last.gateId != null && need > 1) {
@@ -1355,16 +1423,16 @@ function summarizeReceipt(cwd: string, state: OwnerVerification, skipDigest: boo
       got += 1
     }
     if (got < need) {
-      return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "stale", detail: `soak ${got}/${need} \u{2014} ${last.coverage} needs ${need} green runs on this tree` }
+      return { mutationsSinceEvidence: mutations, state: "stale", detail: `soak ${got}/${need} \u{2014} ${last.coverage} needs ${need} green runs on this tree` }
     }
   }
   if (!skipDigest && last.treeDigest != null) {
     const current = computeWorkingTreeDigest(cwd, true)
     if (current != null && current != last.treeDigest) {
-      return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "stale", detail: `tree changed since the last evidence (${label}, ${ageLabel(last.ranAt)})` }
+      return { mutationsSinceEvidence: mutations, state: "stale", detail: `tree changed since the last evidence (${label}, ${ageLabel(last.ranAt)})` }
     }
   }
-  return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "verified", detail: `latest: ${label} passed (${ageLabel(last.ranAt)})` }
+  return { mutationsSinceEvidence: mutations, state: "verified", detail: `latest: ${label} passed (${ageLabel(last.ranAt)})` }
 }
 
 function verificationSummary(cwd: string, skipDigest: bool, owner: string | null): VerificationSnapshot uses files, shell, clock, random, screen {
@@ -1409,5 +1477,5 @@ function verificationSummary(cwd: string, skipDigest: bool, owner: string | null
     }
     notes.push(note)
   }
-  return { state: status, detail: notes.filter(note => note != "").join(itemGap.GAP), receipt, latest, outstanding }
+  return { state: status, detail: notes.filter(note => note != "").join(itemGap.GAP), receipt, outstanding }
 }

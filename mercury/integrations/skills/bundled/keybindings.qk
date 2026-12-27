@@ -46,17 +46,17 @@ function buildActionTable(system: string, fixed: bool = true): string {
 }
 
 function buildReservedSection(system: string): string {
-  const reserved = reservedShortcuts.getReservedShortcuts(system)
+  const reserved = reservedShortcuts.reservedShortcutsFor(system)
   let groups: string[] = []
   const errors = reserved.filter(s => s.severity == "error").map(s => `- ${s.key} \u{2014} ${s.reason}`)
   const warnings = reserved.filter(s => s.severity == "warning").map(s => `- ${s.key} \u{2014} ${s.reason}`)
   if (errors.length > 0) {
-    groups.push([skillKeybindingsHelpWords.KEYBINDINGS_RESERVED_ERRORS.text, ...errors].join("\n"))
+    groups.push([skillKeybindingsHelpWords.KEYBINDINGS_RESERVED_ERRORS, ...errors].join("\n"))
   }
   if (warnings.length > 0) {
-    groups.push([skillKeybindingsHelpWords.KEYBINDINGS_RESERVED_WARNINGS.text, ...warnings].join("\n"))
+    groups.push([skillKeybindingsHelpWords.KEYBINDINGS_RESERVED_WARNINGS, ...warnings].join("\n"))
   }
-  groups.push(skillKeybindingsHelpWords.KEYBINDINGS_CROSS_PLATFORM.text)
+  groups.push(skillKeybindingsHelpWords.KEYBINDINGS_CROSS_PLATFORM)
   return groups.join("\n\n")
 }
 
@@ -79,8 +79,8 @@ function prompt(args: string): string uses files {
   const head = [
     prompts.keybindingsLayersSection(updateConfig.configHomeWords(), projectConfig.MERCURY_PROJECT_DIR),
     prompts.keybindingsFileShape(slowOperations.jsonStringify(example(), 2)),
-    skillKeybindingsHelpWords.KEYBINDINGS_GRAMMAR.text,
-    skillKeybindingsHelpWords.KEYBINDINGS_EDITING.text,
+    skillKeybindingsHelpWords.KEYBINDINGS_GRAMMAR,
+    skillKeybindingsHelpWords.KEYBINDINGS_EDITING,
   ].join("\n\n")
   return `${head}\n\n${prompts.keybindingsSections(buildReservedSection(system), buildContextTable(), buildActionTable(system), args.trim())}`
 }

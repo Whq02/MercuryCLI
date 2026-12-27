@@ -1,8 +1,11 @@
 const RESTS_AFTER_LOOKS = 3
+const LOOKED_AT_EVERY_MS = 1000
 
 type Sibling = { id: string, releases: int }
 
-type Hold = { rested: int, provisional: bool, sibling: Sibling | null }
+type Left = { claim: concourseRecord.PhoneHold, at: int }
+
+type Hold = { rested: int, provisional: bool, sibling: Sibling | null, resting: bool, quiet: bool, left?: Left }
 
 type Token = { session: string, mine: int, home: int, open: bool }
 
@@ -14,10 +17,9 @@ let held: Map<string, Hold> = new Map()
 let inFlight: Map<string, int> = new Map()
 let releases = 0
 let ended = true
+let ownStart: concourseMarks.PidFields | null = null
 
 door function opened() {
-  held = new Map()
-  inFlight = new Map()
   ended = false
 }
 
@@ -27,6 +29,14 @@ door function finish() {
 
 door function releasesNow(): int {
   return releases
+}
+
+door function rememberedStart(): concourseMarks.PidFields | null {
+  return ownStart
+}
+
+door function rememberStart(fields: concourseMarks.PidFields) {
+  ownStart = fields
 }
 
 door function live(mine: int): bool {
@@ -41,12 +51,23 @@ door function provisional(session: string): bool {
   return held.get(session)?.provisional == true
 }
 
+function fresh(provisional: bool, sibling: Sibling | null): Hold {
+  doorClock.within(LOOKED_AT_EVERY_MS)
+  return { rested: 0, provisional, sibling, resting: false, quiet: false }
+}
+
+door function beginHold(session: string) {
+  if (!held.has(session)) {
+    held.set(session, fresh(true, null))
+  }
+}
+
 door function keepHold(session: string, provisional: bool) {
-  held.set(session, { rested: 0, provisional, sibling: null })
+  held.set(session, fresh(provisional, null))
 }
 
 door function keepSibling(session: string, sibling: Sibling) {
-  held.set(session, { rested: 0, provisional: false, sibling })
+  held.set(session, fresh(false, sibling))
 }
 
 door function siblingOf(session: string): Sibling | null {
@@ -83,14 +104,29 @@ door function heldSessions(): string[] {
   return held.keys()
 }
 
-door function rested(session: string, rests: bool): int {
+door function rested(session: string, rests: bool, quiet: bool = false): int {
   const was = held.get(session)
   if (was == null) {
     return 0
   }
   const next = rests ? was.rested + 1 : 0
-  held.set(session, { ...was, rested: next })
+  held.set(session, { ...was, rested: next, quiet })
   return next
+}
+
+door function restBegins(session: string): bool {
+  const was = held.get(session)
+  if (was == null || was.resting) {
+    return false
+  }
+  held.set(session, { ...was, resting: true })
+  return true
+}
+
+door function restDone(session: string) {
+  if (held.get(session)?.resting == true) {
+    held.delete(session)
+  }
 }
 
 door function released(): int {
@@ -98,8 +134,14 @@ door function released(): int {
   return releases
 }
 
-door function anyHeld(): bool {
+door function anyHeld(ticket: int = 0): bool {
+  jobs.heeds(ticket)
   return !ended && held.size > 0
+}
+
+door function looksEvery(ticket: int = 0): int {
+  jobs.heeds(ticket)
+  return held.values().every(hold => hold.quiet) ? doorClock.LONGEST_MS : LOOKED_AT_EVERY_MS
 }
 
 function releasesOfTheHome(): int | null uses files, shell, screen, clock {
@@ -136,11 +178,25 @@ function written(session: string, what: string, change: (rec: concourseRecord.Co
   return done
 }
 
+function startOf(own: int): concourseMarks.PidFields uses files, shell {
+  const known = rememberedStart()
+  if (known != null) {
+    return known
+  }
+  const fields = concourseMarks.pidFieldsOf(own, ownerWatch.getProcessStartToken(own))
+  rememberStart(fields)
+  return fields
+}
+
 function markAsOurs(session: string, unlessHeldElsewhere: bool, asOfRelease: int): bool uses files, shell, clock, screen {
   const own = shell.self()
-  const fields = concourseMarks.pidFieldsOf(own, ownerWatch.getProcessStartToken(own))
+  const fields = startOf(own)
   const now = clock.now()
   const home = releasesOfTheHome()
+  const stands = sessionOf(concourseStore.readSessionWorkers(), session)?.phoneHold
+  if (home == asOfRelease && stands != null && stands.pid == own && stands.procStart == fields.procStart && stands.letGo == null) {
+    return true
+  }
   return written(session, "written to", rec => {
     if (home != asOfRelease) {
       return null
@@ -158,8 +214,15 @@ function unmark(session: string) uses files, shell, clock, screen {
   written(session, "taken off", rec => rec.phoneHold?.pid == own ? { ...rec, phoneHold: null } : null)
 }
 
-function seen(session: string): string uses files, shell {
-  const rec = sessionOf(concourseStore.readSessionWorkers(), session)
+door function leftAt(rec: concourseRecord.ConcourseWorkerRecordV1): int | null {
+  const left = held.get(rec.sessionId)?.left
+  if (left == null || rec.phoneHold != left.claim || inFlight.has(rec.sessionId)) {
+    return rec.leftAt
+  }
+  return max(left.at, rec.leftAt ?? 0)
+}
+
+function seen(rec: concourseRecord.ConcourseWorkerRecordV1 | null): string uses files, shell {
   const hold = rec?.phoneHold ?? null
   if (rec == null || hold == null || hold.pid != shell.self()) {
     return "gone"
@@ -169,9 +232,18 @@ function seen(session: string): string uses files, shell {
     return letGo
   }
   if (rec.parkedAt != null || rec.stoppedAt != null || (rec.crash?.respawning != true && !workerIdentity.workerPidAlive(rec))) {
-    return "rests"
+    return "rested"
   }
-  return concourseWindowHold.sessionRests(rec) ? "rests" : "works"
+  if (concourseRecord.turnInFlightOf(rec)) {
+    return "works"
+  }
+  if (concourseWindowHold.isShown(rec)) {
+    return "shown"
+  }
+  if ((leftAt(rec) ?? -1) >= (rec.lastTurnSettledAt ?? 0)) {
+    return "left"
+  }
+  return concourseWindowHold.sessionRests(rec) ? "idle" : "works"
 }
 
 function token(session: string): Token uses files, shell, screen, clock {
@@ -185,11 +257,12 @@ function mark(t: Token, unlessHeldElsewhere: bool): bool uses files, shell, cloc
 }
 
 function line(session: string): Token uses files, shell, clock, screen {
+  concourseStore.bringBack(session)
   let t = token(session)
   if (t.open) {
     enter(session)
     if (!holding(session) && mark(t, true)) {
-      keepHold(session, true)
+      beginHold(session)
     }
   }
   return t
@@ -261,10 +334,35 @@ function letGo(why: string, sessions: string[]): Settled uses files, shell, scre
   return owner.thePhoneLetGo(why, sessions)
 }
 
+function rest(session: string) uses files, shell, screen, network, clock, random, secrets {
+  if (!restBegins(session)) {
+    return
+  }
+  unmark(session)
+  owner.thePhonesChatRested(session)
+  restDone(session)
+}
+
+door function leave(session: string, claim: concourseRecord.PhoneHold) uses clock {
+  const was = held.get(session)
+  if (was == null || was.rested < RESTS_AFTER_LOOKS || inFlight.has(session)) {
+    return
+  }
+  held.set(session, { ...was, left: { claim, at: clock.now() } })
+}
+
 function look() uses files, shell, screen, network, clock, random, secrets {
   let ends: Map<string, string[]> = new Map()
+  let over: string[] = []
   const kept = familyRecord()
-  for (const session of heldSessions()) {
+  const workers = concourseStore.readSessionWorkers()
+  for (const rec of workers.values()) {
+    if (rec.endedAt == null && rec.phoneHold?.pid == shell.self() && !holding(rec.sessionId)) {
+      keepHold(rec.sessionId, false)
+    }
+  }
+  const holds = heldSessions()
+  for (const session of holds) {
     const epoch = siblingEnds(session, kept)
     if (epoch != null) {
       ends.set(epoch, (ends.get(epoch) ?? []).concat([session]))
@@ -274,17 +372,30 @@ function look() uses files, shell, screen, network, clock, random, secrets {
       rested(session, false)
       continue
     }
-    const now = seen(session)
+    const rec = sessionOf(workers, session)
+    const now = seen(rec)
     if (now == "gone") {
       forgetHold(session)
       continue
     }
-    const looks = rested(session, now == "rests")
-    const why = now == "works" ? null : now == "rests" ? (looks >= RESTS_AFTER_LOOKS ? "idle" : null) : now
-    if (why == null) {
+    if (now == "rested" || now == "idle") {
+      if (rested(session, true) >= RESTS_AFTER_LOOKS) {
+        if (now == "rested") {
+          over.push(session)
+        } else if (rec != null && rec.phoneHold != null) {
+          leave(session, rec.phoneHold)
+        }
+      }
       continue
     }
-    ends.set(why, (ends.get(why) ?? []).concat([session]))
+    const quiet = now == "shown" || now == "left"
+    rested(session, false, quiet)
+    if (now != "works" && !quiet) {
+      ends.set(now, (ends.get(now) ?? []).concat([session]))
+    }
+  }
+  for (const session of over) {
+    rest(session)
   }
   for (const [why, sessions] of ends) {
     letGo(why, sessions)

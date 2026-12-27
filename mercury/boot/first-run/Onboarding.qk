@@ -45,7 +45,6 @@ const FOOTERS: Map<string, string> = { theme: `\u{2191}\u{2193} preview${itemGap
 
 const TICK = 80
 const IDLE = 500
-const HELD = 30
 const PASTE = 1048576
 
 function oauthEnabled(): bool uses files, shell, secrets {
@@ -67,7 +66,7 @@ function railSteps(b: Board): MercurySetupFrame.SetupRailStep[] {
   let steps: MercurySetupFrame.SetupRailStep[] = []
   for (let i = 0; i < b.steps.length; i += 1) {
     const id = b.steps[i]
-    steps.push({ key: id, label: trustOnly(b) ? WORKSPACE_TRUST : (RAIL_LABELS.get(id) ?? id), state: i < b.index ? "done" : i == b.index ? "current" : "pending" })
+    steps.push({ label: trustOnly(b) ? WORKSPACE_TRUST : (RAIL_LABELS.get(id) ?? id), state: i < b.index ? "done" : i == b.index ? "current" : "pending" })
   }
   return steps
 }
@@ -224,6 +223,7 @@ function recordKeyChoice(tail: string, approved: bool) uses files, shell, clock 
   }
   globalConfig.saveGlobalConfig("customApiKeyResponses", next)
   credentialsAuth.noteEnvironmentApiKeyApproved(approved)
+  signInLedger.noteCredentialChange()
 }
 
 function apiKeyCard(select: Select.State, tail: string, inner: int, columns: int, room: int): string[] {
@@ -231,7 +231,7 @@ function apiKeyCard(select: Select.State, tail: string, inner: int, columns: int
   const body = inner - 4
   const options = Select.view(select, Select.props(keyOptions()), columns, body)
   const title = color.bold("Your environment contains an Anthropic API key", t.warning)
-  const key = `ANTHROPIC_API_KEY: ${style.paint(`sk-ant-\u{2026}${tail}`, { ...style.plain(), bold: true })}`
+  const key = `ANTHROPIC_API_KEY: ${style.paint(`sk-ant-${credentialIdentity.maskedKeyTail(tail)}`, { ...style.plain(), bold: true })}`
   const question = "Use this key? Anthropic then charges you for each request."
   const content = 8 + options.length <= room ? [title, "", key, "", question, "", ...options] : 5 + options.length <= room ? [title, key, question, ...options] : [title, key, ...options]
   let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(inner - 2)}\u{256e}`, t.warning)]
@@ -243,8 +243,14 @@ function apiKeyCard(select: Select.State, tail: string, inner: int, columns: int
   return boxed
 }
 
-function chooseKey(mut b: Board, approved: bool) uses files, shell, clock {
+function chooseKey(mut b: Board, approved: bool) uses files, shell, clock, secrets {
   recordKeyChoice(b.keyTail, approved)
+  const after = b.steps.slice(b.index + 1)
+  if (!approved && !b.steps.includes("provider") && oauthEnabled()) {
+    b.steps = [...b.steps.slice(0, b.index + 1), "provider", ...after]
+  } else if (approved && after.includes("provider") && !oauthEnabled()) {
+    b.steps = [...b.steps.slice(0, b.index + 1), ...after.filter(step => step != "provider")]
+  }
   advance(b)
 }
 
@@ -303,7 +309,7 @@ function chooseTerminal(mut b: Board) uses files, shell, screen, clock, random {
 
 function trustBody(b: Board, inner: int, rows: int): string[] uses files, shell {
   const room = bodyRoom(b, rows)
-  const card = TrustDialog.TrustDialog(inner, room, b.trustSel, useMercuryTokens.tokens().cardBrown, filesCwd.getOriginalCwd(), configProjectConfig.getProjectPathForConfig(), b.exitKey == "" ? "" : ExitChordNotice.exitChordNoticeText(b.exitKey))
+  const card = TrustDialog.TrustDialog(inner, room, b.trustSel, useMercuryTokens.tokens().cardBrown, filesCwd.getOriginalCwd(), configProjectConfig.normalizePathForConfigKey(trust.wholeProject(filesCwd.getOriginalCwd())), b.exitKey == "" ? "" : ExitChordNotice.exitChordNoticeText(b.exitKey))
   return card.length < room ? ["", ...card] : card
 }
 
@@ -354,20 +360,22 @@ function back(mut b: Board) {
 
 function signIn(mut b: Board) uses files, shell, screen, network, clock, random, secrets {
   const tokens = useMercuryTokens.tokens()
-  const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, soft: tokens.accentSoft, ramp: tokens.focalRamp, t256deep: 95 }
+  const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, ramp: tokens.focalRamp }
   const motion = motionGovernor.readMotion()
   const core = splashCore.create(false, accent, splashCore.groundOf(useMercuryTokens.themeName()))
   const moving = !motion.reducedMotion && motionGovernor.idleMotionLevel(motion, "glyphs", true) != "off"
   const listed = providerRows()
   const family = b.familySel < listed.length ? listed[b.familySel].value : ""
-  const left = BootLoginsScreen.BootLoginsScreen(core, moving, family, splashCore.gitTail(processState.getOriginalCwd()), "after-receipt")
+  const left = BootLoginsScreen.BootLoginsScreen(core, moving, family, splashCore.gitTail(filesCwd.getOriginalCwd()), "after-receipt", true)
   b.previous = compositor.start()
   b.reader = keys.start(PASTE)
   if (left.quit) {
     b.ending = "exit"
     return
   }
-  advance(b)
+  if (left.signedIn) {
+    advance(b)
+  }
 }
 
 function keepTheme(mut b: Board) uses files, shell, clock {
@@ -472,7 +480,7 @@ function chooseTrust(mut b: Board) uses files, shell, clock {
     b.ending = "stopped"
     return
   }
-  TrustDialog.trustHere(filesCwd.getOriginalCwd())
+  trust.trustGround()
   advance(b)
 }
 
@@ -530,7 +538,7 @@ function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell
     if (grammarInk.ready()) {
       paint(b)
     }
-    const bytes = screen.keys(b.reader.pending != "" ? HELD : b.exitKey != "" || grammarInk.busy() ? TICK : IDLE)
+    const bytes = screen.keys(b.reader.pending != "" ? keys.hold(b.reader) : b.exitKey != "" || grammarInk.busy() ? TICK : IDLE)
     if (bytes == null) {
       b.ending = "exit"
       break
@@ -540,7 +548,7 @@ function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell
     if (bytes != "") {
       found = keys.feed(reader, bytes)
       b.fed = clock.now()
-    } else if (clock.now() - b.fed >= HELD) {
+    } else if (clock.now() - b.fed >= keys.hold(reader)) {
       found = keyCarry.expire(reader)
       if (reader.pending != "" || reader.pasting) b.fed = clock.now()
     }

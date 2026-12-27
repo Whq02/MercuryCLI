@@ -1,0 +1,26 @@
+type Wait = { heard: int, nap: int }
+
+const PATIENCE_MS = 300000
+const NAP_MS = 1000
+const LONGEST_NAP_MS = 30000
+const GLANCE_MS = 100
+
+function wait(): Wait {
+  return { heard: 0, nap: NAP_MS }
+}
+
+function heard(mut held: Wait) uses clock {
+  held = { heard: clock.now(), nap: NAP_MS }
+}
+
+function over(held: Wait): bool uses clock {
+  return held.heard == 0 || clock.now() - held.heard >= PATIENCE_MS
+}
+
+function rest(mut held: Wait, stopped: (() => bool) | null) uses clock {
+  const until = clock.awake() + held.nap
+  while (clock.awake() < until && !(stopped != null && stopped())) {
+    clock.sleep(GLANCE_MS)
+  }
+  held.nap = min(held.nap * 2, LONGEST_NAP_MS)
+}

@@ -1,17 +1,17 @@
 failure CompletionFailed { message: string }
 
-function oneShotCompletion(target: route.Target, prompt: string, system: string): string uses files, shell, screen, network, clock, random, secrets fails CompletionFailed {
-  const request: dialog.Request = { model: target.model, systemPrompt: system == "" ? [] : [system], history: [{ role: "user", parts: [dialog.text(prompt)] }], tools: [], maxOutput: 0, effort: "", querySource: "eval_completion", enablePromptCaching: false, thinking: "" }
-  const reply = withRetry.receive(target, request, false)
-  let final = ""
-  for (const part of reply.parts) {
-    if (part.kind == "text") {
-      final += part.text
-    }
+function oneShotCompletion(model: string, prompt: string, system: string): string uses files, shell, screen, network, clock, random, secrets fails CompletionFailed {
+  const opened = callModelRouter.open(model, "") catch (e: callModelRouter.Refused) {
+    fail CompletionFailed { message: callModelRouter.words(e) }
   }
-  const fault = reply.fault
-  if (fault != null && final.trim() == "") {
-    fail CompletionFailed { message: fault.message.trim() == "" ? "the provider refused the completion" : fault.message.trim() }
+  const request: dialog.Request = { model: opened.selector, systemPrompt: system == "" ? [] : [system], history: [{ role: "user", parts: [dialog.text(prompt)] }], tools: [], maxOutput: 0, effort: "", querySource: "eval_completion", enablePromptCaching: false, thinking: "" }
+  let final = ""
+  try {
+    final = sideQuestion.ask(opened.target, request)
+  } catch (e: sideQuestion.Cut) {
+    final = sideQuestion.half(e.text) ?? ""
+  } catch (e: sideQuestion.Refused) {
+    final = sideQuestion.half(e.text, e.fault.message) ?? fail CompletionFailed { message: e.fault.message.trim() == "" ? "the provider refused the completion" : e.fault.message.trim() }
   }
   if (final.trim() == "") {
     fail CompletionFailed { message: "the completion returned no text (is a provider signed in for this model?)" }

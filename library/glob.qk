@@ -59,6 +59,21 @@ function compile(text: string, options: Options): Pattern {
   return p
 }
 
+function literal(text: string): string {
+  if (names(text)) {
+    return text
+  }
+  let pattern = ""
+  for (const c of text) {
+    pattern += names(`a${c}a`) ? c : c == "\\" ? "[\\\\]" : `[${c}]`
+  }
+  return pattern
+}
+
+function names(text: string): bool {
+  return compile(text, { braces: true, dot: true }).literal == text
+}
+
 function matches(p: Pattern, path: string, from: int, folder: bool): bool {
   const start = slashes(path, from)
   const kind = root(start - from)
@@ -535,12 +550,20 @@ function piece(mut p: Pattern, part: string): Step {
       i += 1
     } else if (c == 91) {
       let bits: int[] = [0, 0, 0, 0]
+      const open = i
       i = klass(part, i, bits)
-      code.push(-3 - p.sets.length / 4)
-      for (const b of bits) {
-        p.sets.push(b)
+      const only = lone(bits)
+      if (only >= 0) {
+        code.push(only)
+        plain = plain + part.slice(from, open) + String.fromCharCode(only)
+        from = i
+      } else {
+        code.push(-3 - p.sets.length / 4)
+        for (const b of bits) {
+          p.sets.push(b)
+        }
+        wild = true
       }
-      wild = true
     } else {
       code.push(c)
       i += 1
@@ -559,6 +582,19 @@ function piece(mut p: Pattern, part: string): Step {
     return { kind: PREFIX, text: spell(code, 0, code.length - 1), code }
   }
   return { kind: WILD, text: "", code }
+}
+
+function lone(bits: int[]): int {
+  let found = -1
+  for (let c = 0; c < 256; c += 1) {
+    if (((bits[c >> 6] >> (c & 63)) & 1) == 1) {
+      if (found >= 0 || c == 46) {
+        return -1
+      }
+      found = c
+    }
+  }
+  return found
 }
 
 function bytes(code: int[], from: int, to: int): bool {

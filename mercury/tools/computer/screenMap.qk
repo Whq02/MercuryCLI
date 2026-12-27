@@ -2,23 +2,19 @@ type PixelRead = { kind: "point", point: desktopDriver.DesktopPoint } | { kind: 
 
 type Pixel = { x: int, y: int }
 
-type DesktopOutline = { elements: desktopDriver.DesktopTreeElement[], focused?: desktopDriver.DesktopTreeElement | null, truncated: bool, reason: string | null, scope?: "window" | "app", webContent?: "available" | "absent" | "pending", webSurface?: bool, cut: string | null }
+type DesktopOutline = { elements: desktopDriver.DesktopTreeElement[], focused?: desktopDriver.DesktopTreeElement | null, truncated: bool, reason: string | null, scope?: "window" | "app", webContent?: "available" | "absent" | "pending" | "unseen", webSurface?: bool, cut: string | null }
 
 type OutlineOptions = { all: bool, root: desktopDriver.DesktopTreeElement | null, rootIndex: int, depth: int, count: int }
 
-type OutlineAncestor = { rawDepth: int, keptDepth: int, index: int, menu: bool, value: string | null }
+type OutlineAncestor = { rawDepth: int, keptDepth: int, index: int, menu: bool, title: string | null, value: string | null }
 
-type TreeRefRow = { key: string, counts: int[], around: string, beside: string, name: string | null, texts: string }
+type RefRows = { rows: desktopDriver.DesktopTreeElement[], twins: int[], acts: int, bounds: desktopDriver.DesktopBounds | null, title: string | null }
 
-type TreeRefs = { next: int, read: int, window: string, refs: Map<int, TreeRefRow[]> }
+type TreeRefs = { next: int, acts: int, from: desktopDriver.DesktopApplication | null, refs: Map<int, RefRows> }
 
-type ElementPaths = { paths: string[], parents: int[], shapes: string[], seen: Map<string, int>, children: Map<int, int>, scoped: bool[] }
-
-type RefRows = { matches: int[][], changed: bool }
-
-const INTERACTIVE_ROLE = regex.compile("^(AX)?(Button|Cell|CheckBox|ColorWell|ComboBox|DateField|DisclosureTriangle|DockItem|Incrementor|Link|MenuButton|MenuItem|OutlineRow|PopUpButton|RadioButton|Row|ScrollBar|SearchField|Slider|Splitter|Tab|TextArea|TextField|ToggleButton|TreeItem)(?:$| \\()", "i")
+const INTERACTIVE_ROLE = regex.compile("^(AX)?(Button|Cell|CheckBox|ColorWell|ComboBox|DateField|DateTimeArea|DisclosureTriangle|DockItem|Incrementor|Link|MenuButton|MenuItem|OutlineRow|PopUpButton|RadioButton|Row|ScrollBar|SearchField|Slider|Splitter|Tab|TextArea|TextField|ToggleButton|TreeItem)(?:$| \\()", "i")
 const SPACES = regex.compile("\\s+", "g")
-const AROUND_ROWS = 3
+const ATTACHED_ROLE = regex.compile("^AX(?:Sheet|Drawer|Popover)\\b", "")
 const TREE_REFS_KEPT = 2000
 
 cache(64) let treeRefsByOwner: Map<string, TreeRefs> = new Map()
@@ -49,20 +45,22 @@ function boundsOfPixels(map: desktopSession.ScreenMap, region: desktopDriver.Des
   return { x: map.originX + region.x * map.pointWidth / map.imageWidth, y: map.originY + region.y * map.pointHeight / map.imageHeight, width: region.width * map.pointWidth / map.imageWidth, height: region.height * map.pointHeight / map.imageHeight }
 }
 
-function screenMapOfCapture(toolUseId: string, capture: desktopDriver.DesktopCapture, pointWidth: float, pointHeight: float, imageWidth: int, imageHeight: int): desktopSession.ScreenMap {
-  return { toolUseId, display: capture.display, displayId: capture.displayId, originX: capture.originX, originY: capture.originY, pointWidth, pointHeight, imageWidth, imageHeight, capturedAt: capture.capturedAt }
-}
-
-function screenMapSizeWords(map: desktopSession.ScreenMap): string {
-  return `${map.imageWidth}\u{d7}${map.imageHeight} px of ${map.pointWidth}\u{d7}${map.pointHeight} pt`
+function live(map: desktopSession.ScreenMap, now: desktopDriver.DesktopApplication | null): desktopSession.ScreenMap {
+  const from = map.from
+  const was = from == null ? null : from.bounds
+  const stands = now == null ? null : now.bounds
+  if (map.look || was == null || stands == null) {
+    return map
+  }
+  return { ...map, originX: map.originX + stands.x - was.x, originY: map.originY + stands.y - was.y }
 }
 
 function interactiveRole(role: string): bool {
   return regex.test(INTERACTIVE_ROLE, role)
 }
 
-function hasText(value: string | null): bool {
-  return value != null && value.trim() != ""
+function isOff(element: desktopDriver.DesktopTreeElement): bool {
+  return element.disabled == true && interactiveRole(element.role) && !element.role.startsWith("AXMenuItem")
 }
 
 function visibleFrame(frame: desktopDriver.DesktopBounds | null, bounds: desktopDriver.DesktopBounds | null): bool {
@@ -73,6 +71,11 @@ function visibleFrame(frame: desktopDriver.DesktopBounds | null, bounds: desktop
     return false
   }
   return bounds == null || (frame.x < bounds.x + bounds.width && frame.x + frame.width > bounds.x && frame.y < bounds.y + bounds.height && frame.y + frame.height > bounds.y)
+}
+
+function inSight(element: desktopDriver.DesktopTreeElement, bounds: desktopDriver.DesktopBounds | null): bool {
+  const openCommand = element.role.startsWith("AXMenuItem") && element.offscreen != true
+  return visibleFrame(element.frame, openCommand ? null : bounds)
 }
 
 function textOf(element: desktopDriver.DesktopTreeElement): string {
@@ -137,6 +140,7 @@ function outlineTree(tree: desktopDriver.DesktopTree, bounds: desktopDriver.Desk
   const rootDepth = root == null ? -1 : root.depth
   const rootEnd = sources != null && sources.length > 0 ? lastOf(sources) : start
   let previousParent = -2
+  const labels = fieldLabels.labelsUnder(tree.elements, element => options.all || inSight(element, bounds))
   for (let index = start; index < tree.elements.length; index += 1) {
     const element = tree.elements[index]
     if (root != null && index > rootEnd && element.depth <= rootDepth) {
@@ -150,9 +154,10 @@ function outlineTree(tree: desktopDriver.DesktopTree, bounds: desktopDriver.Desk
     const menu = element.role == "AXMenuBar" || (parent != null && parent.menu)
     const frame = element.frame
     const menuHidden = menu && (frame == null || frame.width <= 0.0 || frame.height <= 0.0)
-    const visible = options.all || visibleFrame(frame, bounds)
-    const duplicateText = !options.all && element.role == "AXStaticText" && hasText(textOf(element)) && parent != null && parent.value == textOf(element)
-    const keep = !menuHidden && visible && !duplicateText && (hasText(element.title) || hasText(element.value) || interactiveRole(element.role))
+    const visible = options.all || inSight(element, bounds)
+    const text = textOf(element)
+    const duplicateText = !options.all && element.role == "AXStaticText" && computerSchema.selectorWord(text) && ((parent != null && (parent.title == text || parent.value == text)) || (labels.get(parentIndex) ?? []).includes(fieldLabels.bare(text)))
+    const keep = !menuHidden && visible && !duplicateText && (computerSchema.selectorWord(fieldLabels.nameOf(element)) || computerSchema.selectorWord(element.value) || interactiveRole(element.role))
     const keptDepth = (parent == null ? -1 : parent.keptDepth) + (keep ? 1 : 0)
     const last = rows.length - 1
     const staticSibling = element.role == "AXStaticText" && last >= 0 && rows[last].role == "AXStaticText" && previousParent == parentIndex && lastOf(rows[last].sourceIndices ?? []) == index - 1
@@ -174,7 +179,7 @@ function outlineTree(tree: desktopDriver.DesktopTree, bounds: desktopDriver.Desk
       rows.push(row)
       previousParent = parentIndex
     }
-    ancestors.push({ rawDepth: element.depth, keptDepth, index, menu, value: keep ? element.value : parent == null ? null : parent.value })
+    ancestors.push({ rawDepth: element.depth, keptDepth, index, menu, title: keep ? element.title : parent == null ? null : parent.title, value: keep ? element.value : parent == null ? null : parent.value })
   }
   let elements: desktopDriver.DesktopTreeElement[] = []
   for (const row of rows) {
@@ -186,27 +191,64 @@ function outlineTree(tree: desktopDriver.DesktopTree, bounds: desktopDriver.Desk
   return outlineOf(tree, elements, tree.truncated || cut, cut ? `the limit of ${options.count} elements or depth ${options.depth}` : null)
 }
 
+function roomOf(tree: desktopDriver.DesktopTree, bounds: desktopDriver.DesktopBounds | null): desktopDriver.DesktopBounds | null {
+  let room = bounds
+  for (const element of tree.elements) {
+    const frame = element.frame
+    if (room == null || frame == null || !regex.test(ATTACHED_ROLE, element.role) || !fastRoad.usableFrame(frame)) {
+      continue
+    }
+    const left = min(room.x, frame.x)
+    const top = min(room.y, frame.y)
+    room = { x: left, y: top, width: max(room.x + room.width, frame.x + frame.width) - left, height: max(room.y + room.height, frame.y + frame.height) - top }
+  }
+  return room
+}
+
+function rowsOf(tree: desktopDriver.DesktopTree, indices: int[], bounds: desktopDriver.DesktopBounds | null, count: int): DesktopOutline {
+  let elements: desktopDriver.DesktopTreeElement[] = []
+  for (const index of indices.slice(0, count)) {
+    const row: desktopDriver.DesktopTreeElement = { ...tree.elements[index], sourceIndices: [index] }
+    const away = row.offscreen == true || (row.role == "AXMenuItem" ? !fastRoad.usableFrame(row.frame) : fastRoad.usableFrame(row.frame) && !fastRoad.inView(tree, row, bounds))
+    elements.push({ ...row, depth: 0, offscreen: away ? true : null })
+  }
+  const more = indices.length - elements.length
+  return outlineOf(tree, elements, tree.truncated || more > 0, more > 0 ? `${more} more past the limit of ${count} elements` : null)
+}
+
+function awayWords(element: desktopDriver.DesktopTreeElement): string | null {
+  return element.offscreen != true ? null : element.role == "AXMenuItem" ? "(in a closed menu)" : "(scrolled out of view)"
+}
+
+function pixelWords(element: desktopDriver.DesktopTreeElement, map: desktopSession.ScreenMap | null): string | null {
+  const frame = element.frame
+  if (frame == null || map == null) {
+    return null
+  }
+  const pixel = pixelOfPoint(map, { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 })
+  return pixelOnScreen(map, pixel) ? `(${pixel.x},${pixel.y})px` : null
+}
+
+function stateWords(element: desktopDriver.DesktopTreeElement, map: desktopSession.ScreenMap | null, points: bool): string[] {
+  const at = awayWords(element) ?? (points ? pixelWords(element, map) : null)
+  return [...(isOff(element) ? ["(disabled)"] : []), ...(at == null ? [] : [at])]
+}
+
 function outlineRowWords(element: desktopDriver.DesktopTreeElement, map: desktopSession.ScreenMap | null, points: bool): string {
   let parts = [`[${element.ref ?? 0}]`, element.role]
-  const title = element.title
-  if (title != null && hasText(title)) {
-    parts.push(json.stringify(title))
+  const title = fieldLabels.nameOf(element)
+  if (title != null && computerSchema.selectorWord(title)) {
+    parts.push(computerSchema.shown(title))
   }
   const value = element.value
-  if (value != null && hasText(value) && value != title) {
-    parts.push(json.stringify(value))
+  if (value != null && computerSchema.selectorWord(value) && value != title) {
+    parts.push(computerSchema.shown(value))
   }
-  const frame = element.frame
-  if (points && frame != null && map != null) {
-    const pixel = pixelOfPoint(map, { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 })
-    if (pixelOnScreen(map, pixel)) {
-      parts.push(`(${pixel.x},${pixel.y})px`)
-    }
+  const rows = element.rows
+  if (rows != null) {
+    parts.push(element.role == "AXMenu" ? `(closed, ${rows} entries)` : rows > 0 ? `(${rows} rows, in view:)` : "(more rows, in view:)")
   }
-  if (element.offscreen == true) {
-    parts.push("(scrolled out of view)")
-  }
-  return `${"  ".repeat(element.depth)}${parts.join(" ")}`
+  return `${"  ".repeat(element.depth)}${[...parts, ...stateWords(element, map, points)].join(" ")}`
 }
 
 function frameKey(frame: desktopDriver.DesktopBounds | null): string {
@@ -217,103 +259,6 @@ function shapeOf(element: desktopDriver.DesktopTreeElement): string {
   return json.stringify([element.role, element.title ?? "\u{0}", frameKey(element.frame)])
 }
 
-function elementPaths(tree: desktopDriver.DesktopTree): ElementPaths {
-  let paths: string[] = []
-  let parents: int[] = []
-  let shapes: string[] = []
-  let ordinalSeen: Map<string, int> = new Map()
-  let children: Map<int, int> = new Map()
-  let scoped: bool[] = []
-  let ancestors: int[] = []
-  for (let index = 0; index < tree.elements.length; index += 1) {
-    const element = tree.elements[index]
-    while (ancestors.length > 0 && tree.elements[ancestors[ancestors.length - 1]].depth >= element.depth) {
-      ancestors.pop()
-    }
-    const parent = ancestors.length > 0 ? ancestors[ancestors.length - 1] : -1
-    const shape = shapeOf(element)
-    children.set(parent, (children.get(parent) ?? 0) + 1)
-    const seenKey = `${parent}\n${shape}`
-    const ordinal = ordinalSeen.get(seenKey) ?? 0
-    ordinalSeen.set(seenKey, ordinal + 1)
-    const parentKey = parent < 0 ? "null" : paths[parent]
-    paths.push(hash.sha256Hex(json.stringify([parentKey, element.role, element.title ?? "\u{0}", frameKey(element.frame), `${ordinal}`])))
-    parents.push(parent)
-    shapes.push(shape)
-    scoped.push(ancestors.length == 1)
-    ancestors.push(index)
-  }
-  return { paths, parents, shapes, seen: ordinalSeen, children, scoped }
-}
-
-function countsOf(p: ElementPaths, index: int): int[] {
-  let out: int[] = []
-  let at = index
-  while (at >= 0) {
-    const parent = p.parents[at]
-    if (!p.scoped[at]) {
-      out.push(p.seen.get(`${parent}\n${p.shapes[at]}`) ?? 1)
-      out.push(p.children.get(parent) ?? 0)
-    }
-    at = parent
-  }
-  return out
-}
-
-function textsNear(tree: desktopDriver.DesktopTree, index: int): string {
-  let sides: string[][][] = []
-  for (const step of [-1, 1]) {
-    let found: string[][] = []
-    for (let at = index + step; at >= 0 && at < tree.elements.length && found.length < AROUND_ROWS; at += step) {
-      let words: string[] = []
-      const title = tree.elements[at].title
-      if (title != null && hasText(title)) {
-        words.push(title)
-      }
-      const value = tree.elements[at].value
-      if (value != null && hasText(value)) {
-        words.push(value)
-      }
-      if (words.length > 0) {
-        found.push(words)
-      }
-    }
-    sides.push(found)
-  }
-  return json.stringify(sides)
-}
-
-function nameOf(element: desktopDriver.DesktopTreeElement): string | null {
-  const title = element.title
-  return title != null && hasText(title) ? title : element.value
-}
-
-function textsOf(tree: desktopDriver.DesktopTree): string {
-  let words: string[] = []
-  for (const element of tree.elements) {
-    const title = element.title
-    if (title != null && hasText(title)) {
-      words.push(title)
-    }
-    const value = element.value
-    if (value == null || !hasText(value)) {
-      continue
-    }
-    words.push(value)
-  }
-  return hash.sha256Hex(json.stringify(words))
-}
-
-function treeRefRow(tree: desktopDriver.DesktopTree, p: ElementPaths, texts: string, index: int): TreeRefRow {
-  const element = tree.elements[index]
-  const near = textsNear(tree, index)
-  return { key: p.paths[index], counts: countsOf(p, index), around: hash.sha256Hex(json.stringify([element.value ?? "\u{0}", near])), beside: hash.sha256Hex(near), name: nameOf(element), texts }
-}
-
-function windowKey(app: desktopDriver.DesktopApplication): string {
-  return json.stringify([app.identity, `${app.pid ?? -1}`, app.windowId ?? "\u{0}", app.bounds == null ? "null" : frameKey(app.bounds)])
-}
-
 door function heldTreeRefs(owner: string): TreeRefs | null {
   return treeRefsByOwner.get(owner)
 }
@@ -322,16 +267,57 @@ door function keepTreeRefs(owner: string, refs: TreeRefs) {
   treeRefsByOwner.set(owner, refs)
 }
 
+function refsFrom(owner: string): desktopDriver.DesktopApplication | null {
+  const state = heldTreeRefs(owner)
+  return state == null ? null : state.from
+}
+
+door function keepRefsTitle(owner: string, title: string | null) {
+  const state = treeRefsByOwner.get(owner)
+  const from = state == null ? null : state.from
+  if (state == null || from == null) {
+    return
+  }
+  treeRefsByOwner.set(owner, { ...state, from: { ...from, title } })
+}
+
+function refsElsewhere(owner: string, driver: desktopDriver.DesktopDriver, now: desktopDriver.DesktopApplication, own: bool): desktopDriver.DesktopApplication | null uses files, shell, clock, screen {
+  const from = refsFrom(owner)
+  if (from == null || computerSight.samePage(from, now)) {
+    return null
+  }
+  if (!computerShot.samePage(owner, driver, from, now, own)) {
+    return from
+  }
+  keepRefsTitle(owner, now.title)
+  return null
+}
+
 function treeRefsOf(owner: string, app: desktopDriver.DesktopApplication): TreeRefs {
-  let state = heldTreeRefs(owner) ?? { next: 1, read: 1, window: "", refs: new Map() }
-  if (state.window != windowKey(app)) {
-    state.window = windowKey(app)
+  let state = heldTreeRefs(owner) ?? { next: 1, acts: 0, from: null, refs: new Map() }
+  const from = state.from
+  if (from == null || !computerSight.samePage(from, app)) {
     state.refs = new Map()
   }
+  state.from = app
   return state
 }
 
-function keepRecentRefs(mut refs: Map<int, TreeRefRow[]>) {
+function besideWindow(held: RefRows, now: desktopDriver.DesktopBounds | null): desktopDriver.DesktopTreeElement[] | null {
+  const was = held.bounds
+  if (was == now) {
+    return held.rows
+  }
+  if (was == null || now == null || was.width != now.width || was.height != now.height) {
+    return null
+  }
+  return held.rows.map(row => {
+    const frame = row.frame
+    return frame == null ? row : { ...row, frame: { ...frame, x: frame.x + now.x - was.x, y: frame.y + now.y - was.y } }
+  })
+}
+
+function keepRecentRefs(mut refs: Map<int, RefRows>) {
   for (const ref of refs.keys()) {
     if (refs.size <= TREE_REFS_KEPT) {
       return
@@ -340,18 +326,40 @@ function keepRecentRefs(mut refs: Map<int, TreeRefRow[]>) {
   }
 }
 
+function rowOf(tree: desktopDriver.DesktopTree, index: int): desktopDriver.DesktopTreeElement {
+  return fastRoad.withOrdinal(tree, { ...tree.elements[index], sourceIndices: [index] })
+}
+
+function refRowsOf(tree: desktopDriver.DesktopTree, indices: int[], acts: int, app: desktopDriver.DesktopApplication): RefRows {
+  const rows = indices.map(index => rowOf(tree, index))
+  return { rows, twins: rows.map(row => fieldsLike(tree, row).length), acts, bounds: app.bounds, title: app.title }
+}
+
+function fieldsLike(tree: desktopDriver.DesktopTree, row: desktopDriver.DesktopTreeElement): int[] {
+  let found: int[] = []
+  if (!(nativeHost.takesText(row.role) || row.role.startsWith("AXIncrementor") || row.role == "AXComboBox")) {
+    return found
+  }
+  for (let index = 0; index < tree.elements.length; index += 1) {
+    const element = tree.elements[index]
+    if (element.role == row.role && (element.title ?? element.label) == (row.title ?? row.label)) {
+      found.push(index)
+    }
+  }
+  return found
+}
+
+function inPlace(tree: desktopDriver.DesktopTree, row: desktopDriver.DesktopTreeElement, twins: int): int {
+  const alike = fieldsLike(tree, row)
+  const there = alike.length == twins ? alike.filter(index => nativeHost.sameFrame(tree.elements[index].frame, row.frame)) : []
+  return there.length == 1 ? there[0] : -1
+}
+
 function rememberTreeRefs(owner: string, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, mut outline: DesktopOutline) {
   let state = treeRefsOf(owner, app)
-  if (outline.elements.length == 0) {
-    keepTreeRefs(owner, state)
-    return
-  }
-  state.read = state.next
-  const p = elementPaths(tree)
-  const texts = textsOf(tree)
   for (let i = 0; i < outline.elements.length; i += 1) {
     outline.elements[i].ref = state.next
-    state.refs.set(state.next, (outline.elements[i].sourceIndices ?? []).map(index => treeRefRow(tree, p, texts, index)))
+    state.refs.set(state.next, refRowsOf(tree, outline.elements[i].sourceIndices ?? [], state.acts, app))
     state.next += 1
   }
   keepRecentRefs(state.refs)
@@ -365,75 +373,47 @@ function addTreeRef(owner: string, app: desktopDriver.DesktopApplication, tree: 
   let state = treeRefsOf(owner, app)
   const ref = state.next
   state.next += 1
-  state.refs.set(ref, [treeRefRow(tree, elementPaths(tree), textsOf(tree), index)])
+  state.refs.set(ref, refRowsOf(tree, [index], state.acts, app))
   keepRecentRefs(state.refs)
   keepTreeRefs(owner, state)
   return ref
 }
 
-function refRows(owner: string, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, ref: int): RefRows | null {
+function acted(owner: string) {
+  let state = heldTreeRefs(owner)
+  if (state == null) {
+    return
+  }
+  state.acts += 1
+  keepTreeRefs(owner, state)
+}
+
+function refRows(driver: desktopDriver.DesktopDriver, owner: string, app: desktopDriver.DesktopApplication, ref: int): desktopDriver.DesktopTreeElement[] uses files, shell, clock, screen {
   const state = heldTreeRefs(owner)
-  if (state == null || state.window != windowKey(app)) {
-    return null
-  }
-  const keys = state.refs.get(ref) ?? []
-  if (keys.length == 0) {
-    return null
-  }
-  const p = elementPaths(tree)
-  const texts = textsOf(tree)
-  const latest = ref >= state.read
-  let matches: int[][] = []
-  let changed = false
-  for (const entry of keys) {
-    let placed: int[] = []
-    for (let index = 0; index < p.paths.length; index += 1) {
-      if (p.paths[index] == entry.key && countsOf(p, index) == entry.counts) {
-        placed.push(index)
-      }
-    }
-    const stood = placed.map(index => treeRefRow(tree, p, texts, index))
-    if (latest) {
-      matches.push(placed)
-      if (stood.some(row => (tree.truncated && row.around != entry.around) || (row.name != entry.name && row.beside != entry.beside))) {
-        changed = true
-      }
-    } else {
-      matches.push(stood.every(row => row.texts == entry.texts) ? placed : [])
-    }
-  }
-  return { matches, changed }
-}
-
-function treeRefChanged(owner: string, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, ref: int): bool {
-  const rows = refRows(owner, app, tree, ref)
-  return rows != null && rows.changed
-}
-
-function resolveTreeRef(owner: string, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, ref: int): desktopDriver.DesktopTreeElement[] {
-  const rows = refRows(owner, app, tree, ref)
-  if (rows == null || rows.changed) {
+  const from = state == null ? null : state.from
+  const held = state == null || from == null || !computerSight.samePage(from, app) ? null : state.refs.get(ref)
+  if (state == null || held == null) {
     return []
   }
-  const matches = rows.matches
-  if (matches.length == 1) {
-    return matches[0].map(index => {
-      let element = tree.elements[index]
-      element.sourceIndices = [index]
-      return element
-    })
+  if (held.rows.some(row => row.command == true)) {
+    return held.rows
   }
-  if (matches.some(indices => indices.length != 1)) {
+  const rows = besideWindow(held, app.bounds)
+  if (rows != null && held.acts == state.acts) {
+    return rows
+  }
+  const read = driver.accessibilityTree(app, { depth: computerSchema.TREE_DEPTH_CAP, count: computerSchema.TREE_LIMIT_REACH, scope: "window" })
+  if (read.state != "ok") {
     return []
   }
-  const sourceIndices = matches.map(indices => indices[0])
-  for (let offset = 1; offset < sourceIndices.length; offset += 1) {
-    if (sourceIndices[offset] != sourceIndices[offset - 1] + 1) {
+  let stand: desktopDriver.DesktopTreeElement[] = []
+  for (let i = 0; i < held.rows.length; i += 1) {
+    const place = rows == null || held.title != app.title ? -1 : inPlace(read.value, rows[i], held.twins[i])
+    const same = place >= 0 ? [place] : fastRoad.sameNamed(read.value, held.rows[i])
+    if (same.length != 1) {
       return []
     }
+    stand.push(rowOf(read.value, same[0]))
   }
-  let merged = mergedText(sourceIndices.map(index => tree.elements[index]))
-  merged.sourceIndices = sourceIndices
-  merged.ref = ref
-  return [merged]
+  return stand
 }

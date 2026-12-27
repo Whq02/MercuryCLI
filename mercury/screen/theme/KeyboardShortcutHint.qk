@@ -5,17 +5,7 @@ function kitToken(tok: string): string {
   if (named != null) {
     return named
   }
-  return tok.length >= 2 && letters(tok) ? tok.toLowerCase() : tok
-}
-
-function letters(tok: string): bool {
-  for (let i = 0; i < tok.length; i += 1) {
-    const lower = tok.charCodeAt(i) | 32
-    if (lower < 97 || lower > 122) {
-      return false
-    }
-  }
-  return true
+  return tok.length >= 2 && asciiKinds.lettersOnly(tok) ? tok.toLowerCase() : tok
 }
 
 function kitShortcut(s: string): string {

@@ -28,6 +28,19 @@ function familyPod(cluster: runpod.HostCluster, nodes: runpod.HostClusterPod[], 
   return { id: cluster.id, name: cluster.name, status, cost: all ? sum : price ?? sum, createdAt: cluster.createdAt, family: cluster, nodes }
 }
 
+function failedNode(nodes: runpod.HostClusterPod[]): runpod.HostClusterPod | null {
+  return nodes.find(node => node.status == "ERROR" || node.status == "EXITED" || node.status == "TERMINATED")
+}
+
+function logPodId(pod: runpod.HostPod): string | null {
+  const family = pod.family
+  if (family == null) {
+    return pod.id
+  }
+  const nodes = pod.nodes ?? []
+  return failedNode(nodes)?.id ?? family.primary?.podId ?? nodes.find(node => node.cluster.rank == 0)?.id ?? nodes.at(0)?.id
+}
+
 function recordPrice(id: string): float | null uses files, shell {
   const record = hostStore.readHostRecord(id) catch {
     return null
@@ -42,7 +55,7 @@ function recordCluster(id: string): bool uses files, shell {
   return record?.cluster != null
 }
 
-function createHostResource(client: hostVendors.HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+function createHostResource(client: hostVendors.HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses files, shell, clock, network, random, secrets, screen fails hostVendors.VendorFailure {
   if (volume != null && volume.kind != "vast") {
     runpodOnly.runpodOnly(client, "Network and global volumes")
   }
@@ -71,7 +84,7 @@ function clusterFamilies(raw: runpod.RunpodClient): runpod.HostPod[] uses files,
   return families
 }
 
-function listHostResources(client: hostVendors.HostVendor, tolerant: bool): HostResources uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+function listHostResources(client: hostVendors.HostVendor, tolerant: bool): HostResources uses files, shell, clock, network, random, secrets, screen fails hostVendors.VendorFailure {
   const pods = hostVendors.pods(client)
   if (client.vendor != "runpod") {
     return { pods, incomplete: null }
@@ -90,7 +103,7 @@ function listHostResources(client: hostVendors.HostVendor, tolerant: bool): Host
   return { pods: [...pods.filter(pod => !families.some(family => (family.nodes ?? []).some(node => node.id == pod.id))), ...families], incomplete: null }
 }
 
-function getHostResource(client: hostVendors.HostVendor, id: string, family: runpod.HostCluster | null): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+function getHostResource(client: hostVendors.HostVendor, id: string, family: runpod.HostCluster | null): runpod.HostPod uses files, shell, clock, network, random, secrets, screen fails hostVendors.VendorFailure {
   if (family == null && !recordCluster(id)) {
     return hostVendors.get(client, id)
   }
@@ -106,11 +119,11 @@ function listedClusters(raw: runpod.RunpodClient, readOnly: hostRetry.HostReadOn
   return readOnly == null ? runpod.clusters(raw) : hostRetry.hostJobReadOnly(readOnly, "cluster listing", () => runpod.clusters(raw))
 }
 
-function listedPods(client: hostVendors.HostVendor, readOnly: hostRetry.HostReadOnly | null): runpod.HostPod[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+function listedPods(client: hostVendors.HostVendor, readOnly: hostRetry.HostReadOnly | null): runpod.HostPod[] uses files, shell, clock, network, random, screen, secrets fails hostVendors.VendorFailure {
   return readOnly == null ? hostVendors.pods(client) : hostRetry.hostJobReadOnly(readOnly, "pod listing", () => hostVendors.pods(client))
 }
 
-function terminateHostResource(client: hostVendors.HostVendor, pod: runpod.HostPod, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+function terminateHostResource(client: hostVendors.HostVendor, pod: runpod.HostPod, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen, secrets fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
   if (pod.family != null) {
     const raw = runpodOnly.runpodOnly(client, "Clusters")
     runpod.terminateCluster(raw, pod.id)
@@ -233,7 +246,7 @@ function startHostCluster(api: runpod.RunpodClient, record: hostStore.HostRecord
     const seen = nodes
     hostStore.patchHostRecord(record.id, row => ({ ...row, nodes: seen, cluster })) catch {
     }
-    const failed = nodes.find(node => node.status == "ERROR" || node.status == "EXITED" || node.status == "TERMINATED")
+    const failed = failedNode(nodes)
     if (failed != null) {
       const log = hostRetry.hostJobReadOnly(readOnly, "log", () => runpod.logs(api, failed.id, false))
       fail endHostCluster(record, `lost node ${failed.id} (${failed.status}) before setup began`, log)
@@ -329,7 +342,7 @@ function clusterEngines(recipe: recipes.HostRecipe, nodes: runpod.HostClusterPod
     }
     for (let rank = 1; rank < targets.length; rank += 1) {
       const args = hostSsh.sshArguments(targets[rank])
-      const state: string = hostSsh.hostRun("ssh", [...args, `if kill -0 "$(cat ${boxExecution.shQuote(`${dir}/engine.pid`)})" 2>/dev/null; then echo MERCURY_ENGINE_ALIVE; else echo MERCURY_ENGINE_GONE; tail -n 12 ${boxExecution.shQuote(`${dir}/engine.log`)}; fi`], 30000, null) catch {
+      const state: string = hostSsh.hostRun("ssh", [...args, `if kill -0 "$(cat ${shellQuoting.posixSingleQuote(`${dir}/engine.pid`)})" 2>/dev/null; then echo MERCURY_ENGINE_ALIVE; else echo MERCURY_ENGINE_GONE; tail -n 12 ${shellQuoting.posixSingleQuote(`${dir}/engine.log`)}; fi`], 30000, null) catch {
         ""
       }
       const gone = state.split("\n").findIndex(line => line == "MERCURY_ENGINE_GONE" || line.startsWith("MERCURY_ENGINE_GONE "))

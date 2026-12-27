@@ -12,6 +12,14 @@ const ENDER = "rt_arena.discard"
 
 const ROOMS = ["rt_arena.open", "rt_arena.close"]
 
+const RELAID = "rt_heap.laid"
+
+const FOLDER = "rt_ospath.releaseIdle"
+
+const RETIRED = "rt_heap.retire"
+
+const PARTED = "rt_arena.parted"
+
 const LENT = "rt_heap.lent"
 
 const GUARD = "rt_fault.entered"
@@ -776,6 +784,34 @@ function gather(t: schema.Tree, id: int, mut found: int[]) {
   }
 }
 
+function asks(t: schema.Tree, fn: int, mut found: string[]) {
+  let asked: int[] = []
+  let parted: int[] = []
+  for (const site of sites(t, t.nodes[fn].kids[3])) {
+    const target = t.nodes[site].tag == tag.CALL ? callee(t, site) : -1
+    if (target < 0) {
+      continue
+    }
+    const args = ast.tail(t, site, 1)
+    const heap = args.length == 0 ? -1 : local(t, args[0])
+    if (named(t, target) == FOLDER) {
+      asked.push(heap)
+    } else if (named(t, target) == PARTED) {
+      parted.push(heap)
+    } else if (named(t, target) == RETIRED && parted.indexOf(heap) < 0) {
+      const name = heap < 0 ? "the heap" : t.nodes[heap].text
+      found.push(diag.at(t, t.nodes[site].tok, `forget the folder record that lies in the arena before ${named(t, fn)} gives the memory of the arena back: write ${PARTED}(${name}, origin) above this line, with origin the room of the arena; a heap that lives on keeps the address of the record, and the next ask about its folder reads memory that the heap does not hold`))
+    } else if (named(t, target) == RELAID && asked.indexOf(heap) < 0) {
+      const name = heap < 0 ? "the heap" : t.nodes[heap].text
+      found.push(diag.at(t, t.nodes[site].tok, `ask whether the heap keeps a folder before ${named(t, fn)} lays it again: write ${FOLDER}(${name}) above this line; a folder that the heap opened stays open for the life of the process when its heap is made new without that call`))
+    }
+  }
+  if (named(t, fn) == ENDER && asked.indexOf(params(t, fn)[0]) < 0) {
+    const name = t.nodes[params(t, fn)[0]].text
+    found.push(diag.at(t, t.nodes[fn].tok, `ask whether the heap keeps a folder before ${ENDER} ends it: write ${FOLDER}(${name}) as its first line; a folder that the heap opened stays open for the life of the process when its heap ends without that call`))
+  }
+}
+
 function check(mut t: schema.Tree, mut b: schema.Table) {
   let functions: int[] = []
   for (const root of t.roots) {
@@ -815,6 +851,7 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
       const name = t.nodes[w.name].text
       found.push(diag.at(t, t.nodes[w.leak].tok, `free or hand on ${name} on this path of ${named(t, fn)}: it holds the block taken at ${diag.where(t, t.nodes[w.name].tok)}; write rt_heap.free(h, ${name}) before it, return it, or store it where it outlives the call`))
     }
+    asks(t, fn, found)
     if (bindings.moduleOf(t, fn) != "rt_arena") {
       for (const site of sites(t, t.nodes[fn].kids[3])) {
         const target = t.nodes[site].tag == tag.CALL ? callee(t, site) : -1

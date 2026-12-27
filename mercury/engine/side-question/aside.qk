@@ -1,0 +1,62 @@
+const TURNS = 2
+const NONE_GIVEN = "The model gave no answer."
+
+type Answer = { ok: bool, text: string }
+
+type Lost = "" | "closed" | "left"
+
+type Asked = { answer: Answer, lost: Lost }
+
+type Base = { request: dialog.Request, rules: string }
+
+function base(target: route.Target, selector: string, effort: string, record: string): Base uses files, shell, screen, network, clock, random, secrets {
+  const last = forkedAgent.lastSent(processState.getSessionId())
+  const sent = last != null && last.request.model == selector ? last : null
+  if (sent != null && sent.record == null) {
+    return { request: sent.request, rules: "" }
+  }
+  const request = sent == null ? { ...useChatSession.briefed(selector, null), effort: modelEffort.requestEffort(target, effort) } : sent.request
+  if (record == "") {
+    return { request, rules: "" }
+  }
+  const past = transcriptReader.past(record)
+  return { request: { ...request, history: past.history }, rules: operatorRules.block(past.rules) }
+}
+
+function joined(history: dialog.Turn[], ask: dialog.Part): dialog.Turn[] {
+  const last = history.length - 1
+  if (last < 0 || history[last].role != "user") {
+    return [...history, { role: "user", parts: [ask], replyEffort: "low" }]
+  }
+  let out = history
+  out[last].parts.push(ask)
+  out[last].replyEffort = "low"
+  return out
+}
+
+function refused(part: dialog.Part): dialog.Part {
+  return dialog.result(dialog.idOf(part), asideWords.NO_TOOLS, true)
+}
+
+function answer(target: route.Target, selector: string, effort: string, record: string, question: string): Answer uses files, shell, screen, network, clock, random, secrets {
+  try {
+    return asked(target, selector, effort, record, question)
+  } catch (e: Fault) {
+    return { ok: false, text: `${e.what} at ${e.at}` }
+  }
+}
+
+function asked(target: route.Target, selector: string, effort: string, record: string, question: string): Answer uses files, shell, screen, network, clock, random, secrets {
+  const from = base(target, selector, effort, record)
+  const asking: dialog.Request = { ...from.request, history: joined(from.request.history, dialog.closing(resultText.fill(asideWords.ASK, [["question", question]]))), querySource: "side_question", skipCacheWrite: true }
+  const got = sideQuestion.askWith(target, asking, asideWords.NO_TOOLS, TURNS, from.rules, [], refused)
+  try {
+    const text = sideQuestion.whole(got.reply)
+    return text.trim() == "" ? { ok: false, text: NONE_GIVEN } : { ok: true, text }
+  } catch (e: sideQuestion.Cut) {
+    const half = sideQuestion.half(e.text)
+    return half == null ? { ok: false, text: NONE_GIVEN } : { ok: true, text: half }
+  } catch (e: sideQuestion.Refused) {
+    return { ok: false, text: e.fault.said ?? e.fault.message }
+  }
+}

@@ -1,17 +1,37 @@
 const APP = carried("mercury/daemon/phone-door/phoneApp.json")
 const LICENSES = "/LICENSES.txt"
 
-type BuiltFile = { path: string, bytes: string, size: int, tag: string }
+type BuiltFile = { path: string, bytes: string, size: int, tag: string, packed: bool }
 
 cache(16) let opened: Map<string, BuiltFile> = new Map()
+let headers: Map<string, BuiltFile> = new Map()
 let parsed: json.Value = null
+let lastRead: clock.Mark | null = null
 
-function built(path: string, bytes: string): BuiltFile {
-  return { path, bytes, size: bytes.length, tag: `"${numerals.hex(hash.sha256Digest(bytes))}"` }
+door function letGo(when: "idle" | "closed") {
+  const read = lastRead
+  if (when == "closed") {
+    headers = new Map()
+  } else if (read == null || clock.mark() - read < listener.KEEP_ALIVE_MS) {
+    return
+  }
+  opened = new Map()
+  parsed = null
+  lastRead = null
 }
 
-door function bundledPhoneFile(path: string): BuiltFile | null {
-  const cached = opened.get(path)
+function built(path: string, bytes: string, packed: bool): BuiltFile {
+  return { path, bytes, size: bytes.length, tag: `"${numerals.hex(shash256.digestText(bytes))}"`, packed }
+}
+
+door function bundledPhoneFile(path: string, packed: bool, request: listener.Request | null): BuiltFile | null {
+  const kept = packed ? `br ${path}` : path
+  const header = headers.get(kept)
+  if (header != null && (request == null || request.method == "HEAD" || listener.one(request, "if-none-match") == header.tag)) {
+    return header
+  }
+  lastRead = clock.mark()
+  const cached = opened.get(kept)
   if (cached != null) {
     return cached
   }
@@ -22,23 +42,23 @@ door function bundledPhoneFile(path: string): BuiltFile | null {
   }
   let file: BuiltFile | null = null
   if (path == LICENSES) {
-    file = built(path, wirecore.text(parsed, "notices"))
+    file = built(path, wirecore.text(parsed, "notices"), false)
   } else {
-    const packed = wirecore.at(wirecore.at(parsed, "files"), path)
-    if (packed == null || packed.kind != "string") {
+    const written = wirecore.at(wirecore.at(parsed, "files"), path)
+    if (written == null || written.kind != "string") {
       return null
     }
-    const raw = wirebase64.decode(packed.string)
-    if (raw == null) {
+    const decoded = wirebase64.decode(written.string)
+    if (decoded == null) {
       return null
     }
-    const bytes = brotli.decompress(String.fromCharCode(...raw)) catch {
+    const brotliBytes = String.fromCharCode(...decoded)
+    const bytes = packed ? brotliBytes : brotli.decompress(brotliBytes) catch {
       return null
     }
-    file = built(path, bytes)
+    file = built(path, bytes, packed)
   }
-  if (file != null) {
-    opened.set(path, file)
-  }
+  opened.set(kept, file)
+  headers.set(kept, { ...file, bytes: "" })
   return file
 }

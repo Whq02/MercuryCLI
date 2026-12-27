@@ -5,8 +5,9 @@ function contentParts(content: json.Value): dialog.Part[] {
   let parts: dialog.Part[] = []
   if (content != null && content.kind == "list") {
     for (const block of content.list) {
-      if (imageStore.isStoredImageRef(block)) {
-        parts.push({ kind: "image", media: wirecore.text(wirecore.at(block, "source"), "media_type"), data: "", stored: block })
+      const ref = wirecore.at(block, "stored") ?? block
+      if (imageStore.isStoredImageRef(ref)) {
+        parts.push({ kind: "image", media: wirecore.text(wirecore.at(ref, "source"), "media_type"), data: "", stored: ref })
       } else if (wirecore.text(block, "type") == "image") {
         parts.push({ kind: "image", media: wirecore.text(block, "media_type"), data: wirecore.text(block, "data") })
       } else {
@@ -38,17 +39,17 @@ function pastedImages(parts: dialog.Part[]): Map<int, configSchema.PastedContent
   return pastes
 }
 
-function queuedWords(cmd: commandQueue.OperatorCommand): runnerPorts.InputItem {
-  if (cmd.value.mode == "bash") {
-    return { id: cmd.uuid ?? "", kind: "input", input: cmd.value, parts: [], priority: cmd.priority ?? "next", at: cmd.sentAt ?? 0 }
+function queuedWords(line: commandQueue.Line): runnerPorts.InputItem {
+  if (line.input.mode == "bash") {
+    return { id: line.id, kind: "input", input: line.input, parts: [], at: line.at }
   }
-  let parts: dialog.Part[] = [dialog.text(cmd.value.text)]
-  for (const paste of (cmd.pastedContents ?? new Map()).values()) {
+  let parts: dialog.Part[] = [dialog.text(line.input.text)]
+  for (const paste of (line.thing.pastedContents ?? new Map()).values()) {
     if (paste.type == "image" && (paste.content != "" || paste.stored != null)) {
-      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content, stored: paste.stored })
+      parts.push({ kind: "image", media: pictureLabels.labelOf(paste.content, paste.mediaType ?? "image/png"), data: paste.content, stored: paste.stored })
     }
   }
-  return { id: cmd.uuid ?? "", kind: "input", input: cmd.value, parts, schema: cmd.schema, priority: cmd.priority ?? "next", at: cmd.sentAt ?? 0 }
+  return { id: line.id, kind: "input", input: line.input, parts, schema: line.thing.schema, at: line.at }
 }
 
 function missionLineOf(text: string): string | null {
@@ -77,13 +78,32 @@ function accepted(ok: bool): json.Value {
   return { kind: "map", map: { accepted: { kind: "bool", bool: false }, reason: { kind: "string", string: wireMethods.DUPLICATE_ROW } } }
 }
 
-function shownBlocks(parts: dialog.Part[]): messageQueueTypes.QueueBlock[] {
+function taken(thing: queueRow.Thing, id: string, now: int): json.Value uses files, shell, screen, clock, random {
+  if (!runnerPorts.fresh(id)) {
+    return accepted(false)
+  }
+  commandQueue.takes({ ...thing, id: id == "" ? null : id }, now)
+  return accepted(true)
+}
+
+function heldByRecord(id: string): bool uses files, shell, clock {
+  const live = runnerPorts.state()
+  if (id == "" || live.resumeOf == "" || watchBuildBehind.concourseWorker()) {
+    return false
+  }
+  if (live.tookFrom != live.record) {
+    runnerPorts.took(live.record, queueRow.takenIds(queueRow.rowsOf(live.record)))
+  }
+  return runnerPorts.seen(id)
+}
+
+function queueBlocks(parts: dialog.Part[], waits: bool): messageQueueTypes.QueueBlock[] {
   let blocks: messageQueueTypes.QueueBlock[] = []
   for (const part of parts) {
     if (part.kind == "text") {
       blocks.push({ type: "text", text: part.text })
     } else if (part.kind == "image") {
-      blocks.push({ type: "image", media_type: part.media })
+      blocks.push({ type: "image", media_type: part.media, data: waits && part.stored == null ? part.data : null, stored: part.stored })
     }
   }
   return blocks
@@ -93,17 +113,57 @@ function acceptWords(row: json.Value, input: operatorInput.Input, parts: dialog.
   const id = wirecore.text(row, "id")
   if (!runnerPorts.fresh(id)) return accepted(false)
   const priority = wirecore.text(row, "priority")
-  const when = restartCarry.sentTime(wirecore.text(row, "sent_at"))
+  const when = instants.read(wirecore.text(row, "sent_at"))
   const origin = wirecore.text(wirecore.at(row, "origin"), "kind")
   const local = input.mode == "bash" || input.text.trim().startsWith("/")
   const content = wirecore.at(row, "content")
-  commandQueue.enqueue({ value: input, schema: wirecore.at(row, "schema"), priority: priority == "now" || priority == "later" ? priority : "next", uuid: id == "" ? uuid.randomUUID() : id, sentAt: when ?? now, origin: origin == "" ? null : origin, localCommand: local, pastedContents: pastedImages(parts), blocks: content != null && content.kind == "list" ? shownBlocks(parts) : null }, now)
-  turnDriver.queueRows()
-  turnDriver.wordsArrived()
+  if (runnerRows.closesFor(now) > 0) {
+    runnerRows.awaitOperator()
+  }
+  commandQueue.takes({ value: input, ride: "wakes", priority: priority == "now" || priority == "later" ? priority : "next", schema: wirecore.at(row, "schema"), id: id == "" ? null : id, sentAt: when, origin: origin == "" ? null : origin, localCommand: local, pastedContents: pastedImages(parts), blocks: content != null && content.kind == "list" ? queueBlocks(parts, runnerPorts.state().inFlight) : null }, now)
   if (!local && runnerPorts.state().inFlight && priority != "later" && !commandQueue.queuedWordsWaitForTurnEnd()) {
-    crew.handOverForegroundCrewmatesToQueuedMessage()
+    if (origin == "" && watchBuildBehind.concourseWorker() && !shellTaskState.operatorsOwnRuns()) {
+      sendNow.sendQueuedWordsNow()
+    } else {
+      crew.handOverForegroundCrewmates("message-queued")
+    }
   }
   return accepted(true)
+}
+
+function goalNote(args: string, said: string, id: string | null, now: int): string {
+  const note: transcriptEntries.Note = { kind: "command", at: now, echo: factories.formatCommandInputTags("goal", args), echoed: "user", said: processSlashCommand.stdoutWrapped(said), answered: "user", caveat: false, asWritten: true, id, virtual: true }
+  return json.stringify(note)
+}
+
+function goalLineKept(row: json.Value, text: string, said: string, now: int) uses files, shell, screen, clock, random {
+  const record = runnerPorts.state().record
+  const id = wirecore.text(row, "id")
+  if (record == "" || id == "") {
+    return
+  }
+  const origin = wirecore.text(wirecore.at(row, "origin"), "kind")
+  const line: messageQueueTypes.QueueOperationMessage = { operation: "enqueue", timestamp: dates.iso(now), sessionId: processState.getSessionId(), content: text, commandUuid: id, mode: "prompt", sentAt: dates.iso(instants.read(wirecore.text(row, "sent_at")) ?? now), origin: origin == "" ? null : origin }
+  transcriptsWriter.keep(record, [transcriptsWriter.queueNote(line), transcriptsWriter.queueNote({ ...line, operation: "dequeue", content: null }), goalNote(slashCommandParsing.parseSlashCommand(text)?.args.trim() ?? "", said, id, now)].join("\n"))
+}
+
+function goalCleared(sessionId: string): string uses files, shell, screen, clock, random {
+  const cleared = mission.clearActiveMission(sessionId)
+  commandQueue.dropOrders(clock.now())
+  return cleared == null ? "Goal cleared" : `Goal cleared: ${cleared}`
+}
+
+function stopGoal(now: int): bool uses files, shell, screen, clock, random {
+  const sessionId = processState.getSessionId()
+  if (mission.getActiveMission(sessionId) == null) {
+    return false
+  }
+  const said = goalCleared(sessionId)
+  const record = runnerPorts.state().record
+  if (record != "") {
+    transcriptsWriter.keep(record, goalNote("clear", said, null, now))
+  }
+  return true
 }
 
 function schemaRefused(method: string, problem: string): wireErrors.RpcError {
@@ -114,8 +174,10 @@ function schemaRefused(method: string, problem: string): wireErrors.RpcError {
 function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError from runnerArms, structuredIO {
   const kind = wirecore.text(row, "type")
   const id = wirecore.text(row, "id")
-  const priority = wirecore.text(row, "priority")
   const now = clock.now()
+  if (heldByRecord(id)) {
+    return accepted(false)
+  }
   if (kind == "prompt") {
     const problem = structuredIO.promptSchemaRefusal(row)
     if (problem != "") {
@@ -125,7 +187,7 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
     const parts = contentParts(wirecore.at(row, "content"))
     const text = contentText(parts)
     const sessionId = processState.getSessionId()
-    if (!screenCommand(row)) {
+    if (!screenCommand(row) && commands.lineSendsModelRequest(text)) {
       mission.resumeMissionOnOperatorInput(sessionId)
     }
     const goal = missionLineOf(text)
@@ -133,17 +195,19 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
       if (!runnerPorts.fresh(id)) {
         return accepted(false)
       }
-      mission.clearActiveMission(sessionId)
+      goalLineKept(row, text, goalCleared(sessionId), now)
       return accepted(true)
     }
     const live = runnerPorts.state()
     const target = live.target
     if (goal != null && goal != "" && target != null) {
-      if (runnerPorts.seen(id)) {
+      if (!runnerPorts.fresh(id)) {
         return accepted(false)
       }
       const directive = mission.setActiveMission(sessionId, goal, now, live.selector)
-      return accepted(runnerPorts.enqueueNotice({ id, kind: "notification", notices: [systemNotice.reminder(directive)], parts: [{ kind: "text", id: "", text: directive, meta: true }], priority, at: now }))
+      commandQueue.dropOrders(now)
+      goalLineKept(row, text, `Goal set: ${goal}`, now)
+      return taken({ value: systemNotice.reminder(directive), ride: "turn", priority: "next", bare: true }, "", now)
     }
     return acceptWords(row, operatorInput.row(text, "prompt"), parts, now)
   }
@@ -151,29 +215,31 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
     return acceptWords(row, operatorInput.row(wirecore.text(row, "command"), "bash"), [], now)
   }
   if (kind == "outside-report") {
-    if (!runnerPorts.fresh(id)) {
-      return accepted(false)
-    }
     const sentBy = wirecore.at(row, "sentBy")
-    commandQueue.enqueuePendingNotification({ value: systemNotice.report(wirecore.text(row, "content")), origin: "outside-report", sender: wirecore.text(row, "sender"), sentBy: sentBy != null && sentBy.kind == "string" ? sentBy.string : null, priority: "next", ridesNextWords: true, skipSlashCommands: true, uuid: id == "" ? null : id, sentAt: now }, now)
-    return accepted(true)
+    return taken({ value: systemNotice.report(wirecore.text(row, "content")), ride: "rides", priority: "next", origin: "outside-report", sender: wirecore.text(row, "sender"), sentBy: sentBy != null && sentBy.kind == "string" ? sentBy.string : null }, id, now)
   }
   if (kind == "note") {
     const content = wirecore.at(row, "content")
     const scheduled = noticeRows.saturnOriginOf(wirecore.at(row, "origin"))
-    if (scheduled != null) {
-      const wake = systemNotice.wake(contentText(contentParts(content)), scheduled)
-      return accepted(runnerPorts.enqueueNotice({ id, kind: "notification", notices: [wake], parts: attachmentDrain.wakingNotices([wake], now), priority: "later", at: now }))
-    }
-    let notices: systemNotice.Notice[] = []
-    if (content != null && content.kind == "list") {
-      for (const part of content.list) {
-        notices.push(systemNotice.task(wirecore.text(part, "text")))
+    const command = scheduled?.watch
+    if (scheduled != null && command != null) {
+      if (!runnerPorts.fresh(id)) {
+        return accepted(false)
       }
-    } else {
-      notices.push(systemNotice.task(wirecore.text(row, "content")))
+      watchLook.arrives(contentText(contentParts(content)), scheduled, command)
+      return accepted(true)
     }
-    return accepted(runnerPorts.enqueueNotice({ id, kind: "notification", notices, parts: attachmentDrain.noticeParts(notices, now), priority: "next", at: now }))
+    if (scheduled != null) {
+      return taken({ value: systemNotice.wake(contentText(contentParts(content)), scheduled), ride: "turn", priority: "later" }, id, now)
+    }
+    if (content == null || content.kind != "list") {
+      return taken({ value: systemNotice.task(wirecore.text(row, "content")), ride: "turn", priority: "next" }, id, now)
+    }
+    let answer = accepted(true)
+    for (let i = 0; i < content.list.length; i += 1) {
+      answer = taken({ value: systemNotice.task(wirecore.text(content.list[i], "text")), ride: "turn", priority: "next" }, i == 0 ? id : "", now)
+    }
+    return answer
   }
   const refusal = wireErrors.invalidParams("queue/add", { kind: "list", list: [] })
   fail refusal

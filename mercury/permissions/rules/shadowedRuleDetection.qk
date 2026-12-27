@@ -1,4 +1,4 @@
-type UnreachableRule = { rule: permissions.PermissionRule, shadowedBy: permissions.PermissionRule, reason: string, fix: string, shadowType: "ask" | "deny" }
+type UnreachableRule = { rule: permissions.PermissionRule, reason: string, fix: string, shadowType: "ask" | "deny" }
 
 function isToolWide(rule: permissions.PermissionRule): bool {
   return (rule.ruleValue.ruleContent ?? "") == ""
@@ -34,7 +34,6 @@ function detectUnreachableRules(context: permissions.ToolPermissionContext): Unr
     const outcome = shadowType == "deny" ? "denied" : "asked about first"
     findings.push({
       rule,
-      shadowedBy,
       reason: `${toolName} is always ${outcome} by a tool-wide ${shadowType} rule from ${shadowingSource}, so this allow rule can never take effect.`,
       fix: `Remove the tool-wide ${shadowType} rule for ${toolName} from ${shadowingSource}, or remove this specific allow rule from ${shadowedSource}.`,
       shadowType

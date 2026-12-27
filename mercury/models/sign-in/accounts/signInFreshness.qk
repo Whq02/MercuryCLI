@@ -1,68 +1,57 @@
-type SignInFreshness = { family: string, state: string, probed: bool }
+type SignInFreshness = { state: string, probed: bool }
 
-function fresh(family: string, state: string, probed: bool): SignInFreshness {
-  return { family, state, probed }
+function fresh(state: string, probed: bool): SignInFreshness {
+  return { state, probed }
 }
 
-door function checkAnthropicSignInFresh(now: int): SignInFreshness uses files, shell, clock, network, secrets {
-  const family = "anthropic"
+door function checkAnthropicSignInFresh(now: int): SignInFreshness uses files, shell, clock, network, secrets, random, screen {
   if (!oauthLifecycle.subscribed() || credentialsAuth.getAuthTokenSource() != "claude.ai") {
-    return fresh(family, "absent", false)
+    return fresh("absent", false)
   }
   if (oauthLifecycle.signInExpired(now)) {
-    return fresh(family, "expired", false)
+    return fresh("expired", false)
   }
-  if (!oauthLifecycle.due(now)) {
-    return fresh(family, "valid", false)
+  if (!refreshTurn.due(oauthLifecycle.RENEWAL, now)) {
+    return fresh("valid", false)
   }
-  if (oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded(now) == "") {
-    return fresh(family, "valid", true)
+  if (refreshTurn.good(refreshTurn.taken(oauthLifecycle.RENEWAL, ""))) {
+    return fresh("valid", true)
   }
   if (oauthLifecycle.signInExpired(now)) {
     signInLedger.noteCredentialChange()
-    return fresh(family, "expired", true)
+    return fresh("expired", true)
   }
-  return fresh(family, oauthLifecycle.due(clock.now()) ? "unknown" : "valid", true)
+  return fresh("unknown", true)
 }
 
-door function openaiSubscriptionPresence(): string uses secrets, files, shell {
-  const access = secureStorage.get(openaiAccounts.ACCESS) catch {
-    return "absent"
-  }
-  const refresh = secureStorage.get(openaiAccounts.REFRESH) catch {
-    return "absent"
-  }
-  if (access == null && refresh == null) {
-    return "absent"
-  }
-  return refresh != null ? "connected" : "expired"
+function openaiSubscriptionPresence(): string uses secrets, files, shell {
+  return openaiAccounts.subscriptionConnected() ? "connected" : openaiAccounts.expired() ? "expired" : "absent"
 }
 
-door function checkOpenaiSignInFresh(now: int): SignInFreshness uses files, shell, clock, network, secrets {
-  const family = "openai"
+door function checkOpenaiSignInFresh(now: int): SignInFreshness uses files, shell, clock, network, secrets, random, screen {
   const before = openaiSubscriptionPresence()
   if (before != "connected") {
-    return fresh(family, before, false)
+    return fresh(before, false)
   }
-  if (openaiAccounts.openaiSubscriptionTokenFresh(now)) {
-    return fresh(family, "valid", false)
+  if (!refreshTurn.due(openaiAccounts.RENEWAL, now)) {
+    return fresh("valid", false)
   }
-  if (openaiAccounts.currentSubscriptionTokens(now) == "") {
-    return fresh(family, "valid", true)
+  if (refreshTurn.good(refreshTurn.taken(openaiAccounts.RENEWAL, ""))) {
+    return fresh("valid", true)
   }
   if (openaiSubscriptionPresence() == "expired") {
     signInLedger.noteCredentialChange()
-    return fresh(family, "expired", true)
+    return fresh("expired", true)
   }
-  return fresh(family, "unknown", true)
+  return fresh("unknown", true)
 }
 
-function checkSignInsFresh(now: int): int uses files, shell, clock, network, secrets {
+function checkSignInsFresh(now: int): int uses files, shell, clock, network, secrets, random, screen {
   checkAnthropicSignInFresh(now)
   checkOpenaiSignInFresh(now)
   return 0
 }
 
-door function startSignInsCheckAtOpen() uses files, shell, clock, network, secrets {
+door function startSignInsCheckAtOpen() uses files, shell, clock, network, secrets, random, screen {
   jobs.kept(spawn checkSignInsFresh(clock.now()))
 }

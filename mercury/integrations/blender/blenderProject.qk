@@ -10,7 +10,7 @@ type VersionProbe = { version: string | null, reason: string | null }
 
 type VersionMemo = { at: clock.Awake, stamp: string | null, result: VersionProbe }
 
-type ContextProfile = { state: "ok", from: string, blendFiles: BlendDiscovery, blender?: BlenderLocation, version?: string, pinError?: string, detail: string }
+type ContextProfile = { from: string, blendFiles: BlendDiscovery, blender?: BlenderLocation, version?: string, pinError?: string, detail: string }
 
 const EXTENSION_NAME = "blender"
 
@@ -34,7 +34,7 @@ const VERSION_LINE = regex.compile("Blender\\s+(\\d+\\.\\d+(?:\\.\\d+)?)", "")
 
 const DIGITS = regex.compile("\\d+", "")
 
-let versions: Map<string, VersionMemo> = new Map()
+cache(4) let versions: Map<string, VersionMemo> = new Map()
 
 let served: string | null = null
 
@@ -123,13 +123,6 @@ function discoverBlendFiles(from: string): BlendDiscovery uses files {
   return { files: w.files, total: w.total, truncated: max(0, w.total - w.files.length) }
 }
 
-function isFile(path: string): bool uses files {
-  const stat = files.stat(path) catch {
-    return false
-  }
-  return stat.kind == "file"
-}
-
 function numbersOf(text: string): int[] {
   return regex.all(DIGITS, text).map(m => int(regex.group(m, text, 0) ?? "0") ?? 0)
 }
@@ -166,7 +159,7 @@ function locateBlender(): BlenderCensus uses files, shell {
   if (files.system() == "macos") {
     const home = filesPath.homedir()
     for (const candidate of ["/Applications/Blender.app/Contents/MacOS/Blender", paths.join("posix", home, "Applications/Blender.app/Contents/MacOS/Blender")]) {
-      if (isFile(candidate)) {
+      if (quietly.isFile(candidate)) {
         return { blender: { path: candidate, source: "app-bundle" }, pinError: null }
       }
     }
@@ -185,7 +178,7 @@ function locateBlender(): BlenderCensus uses files, shell {
     dirs.sort(compareDirsDescending)
     for (const dir of dirs) {
       const exe = paths.join("windows", paths.join("windows", root, dir), "blender.exe")
-      if (isFile(exe)) {
+      if (quietly.isFile(exe)) {
         return { blender: { path: exe, source: "program-files" }, pinError: null }
       }
     }
@@ -219,7 +212,7 @@ function probeBlenderVersion(bin: string): VersionProbe uses files, shell, clock
     const m = regex.find(VERSION_LINE, firstLine, 0)
     const version = m == null ? null : regex.group(m, firstLine, 1)
     if (ran.code != 0 || version == null) {
-      result = { version: null, reason: `blender --version unparseable: ${firstLine.slice(0, 80) != "" ? firstLine.slice(0, 80) : `exit ${ran.code}`}` }
+      result = { version: null, reason: `blender --version unparseable: ${utf8.slice(firstLine, 0, 80) != "" ? utf8.slice(firstLine, 0, 80) : `exit ${ran.code}`}` }
     } else {
       result = { version, reason: null }
     }
@@ -238,18 +231,18 @@ function contextProfile(from: string): ContextProfile uses files, shell, clock {
   const census = locateBlender()
   const pinError = census.pinError
   if (pinError != null) {
-    return { state: "ok", from: at, blendFiles, pinError, detail: pinError }
+    return { from: at, blendFiles, pinError, detail: pinError }
   }
   const blender = census.blender
   if (blender == null) {
-    return { state: "ok", from: at, blendFiles, detail: `no Blender located \u{2014} ${INSTALL_REMEDY}` }
+    return { from: at, blendFiles, detail: `no Blender located \u{2014} ${INSTALL_REMEDY}` }
   }
   const probe = probeBlenderVersion(blender.path)
   const version = probe.version
   if (version == null) {
-    return { state: "ok", from: at, blendFiles, blender, detail: `blender located (${blender.source}) at ${blender.path} \u{2014} version unknown (${probe.reason ?? "unprobed"})` }
+    return { from: at, blendFiles, blender, detail: `blender located (${blender.source}) at ${blender.path} \u{2014} version unknown (${probe.reason ?? "unprobed"})` }
   }
-  return { state: "ok", from: at, blendFiles, blender, version, detail: `Blender ${version} located (${blender.source}): ${blender.path}` }
+  return { from: at, blendFiles, blender, version, detail: `Blender ${version} located (${blender.source}): ${blender.path}` }
 }
 
 function laneReadinessRecords(): readiness.ReadinessRecord[] uses files, shell, clock {

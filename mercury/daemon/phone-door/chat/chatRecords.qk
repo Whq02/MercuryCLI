@@ -1,9 +1,14 @@
 const AGENT_ID = regex.compile("^a(?:[0-9a-z]{8}|(?:.+-)?[0-9a-f]{16})$", "")
 const UUID = regex.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "i")
+const PAGE_SPANS = 32
 
 type ChildCall = { agentId: string, tool: string, input: json.Value }
 
-type StoredRecord = { at: string, row: Map<string, json.Value>, start: int, bytes: int, childCall: ChildCall | null }
+type StoredRecord = { at: string, row: Map<string, json.Value>, start: int, bytes: int, childCall: ChildCall | null, crewTurn: dialog.Turn | null }
+
+type Decoded = { records: StoredRecord[], next: int }
+
+type Read = { decoded: Decoded, ends: recordLines.Ends }
 
 type TranscriptRead = { records: StoredRecord[], next: int, more: bool, there: bool, first: int, ended: bool, whole: bool }
 
@@ -11,60 +16,63 @@ function recordOf(line: string, start: int): StoredRecord | null {
   const parsed = json.parse(line) catch {
     return null
   }
+  const crewTurn = wirecore.at(parsed, "parts") == null ? null : transcriptUsage.turn(parsed)
+  if (crewTurn != null) {
+    return { at: dates.format(crewTurn.at ?? 0) ?? "", row: new Map(), start, bytes: line.length + 1, childCall: null, crewTurn }
+  }
   const checked = fabricValidate.validateRecord(parsed)
   if (!checked.ok || fabricValidate.bodyShapeIssue(checked.record) != null) {
     return null
   }
   const occurred = checked.record.get("occurredAt") ?? null
-  return { at: occurred != null && occurred.kind == "string" ? occurred.string : "", row: entryCodec.recordToEntry(checked.record), start, bytes: line.length, childCall: null }
+  return { at: occurred != null && occurred.kind == "string" ? occurred.string : "", row: entryCodec.recordToEntry(checked.record), start, bytes: line.length + 1, childCall: null, crewTurn: null }
 }
 
-function text(m: Map<string, json.Value>, key: string): string {
-  const v = m.get(key) ?? null
-  return v != null && v.kind == "string" ? v.string : ""
-}
-
-function crewmateTranscriptBeside(parent: string, agentId: string): string {
+function crewmateTranscriptBeside(parent: string, agentId: string): transcriptsPaths.Record {
   const dir = paths.dirname("posix", parent)
   const base = paths.basename("posix", parent)
   const name = base.endsWith(".jsonl") ? base.slice(0, base.length - 6) : base
   return paths.join("posix", dir, `${name}/subagents/agent-${agentId}.jsonl`)
 }
 
-function recordedCrewmateCall(file: string, agentId: string, messageUuid: string, callId: string): ChildCall | null uses files {
-  const head = historyParts.historyHead(file)
-  const whole = historyParts.historyRange(head, 0, head.before + head.end - head.start)
-  for (const line of whole.split("\n")) {
-    if (!line.includes(messageUuid)) {
+function callIn(line: string, agentId: string, messageUuid: string, callId: string): ChildCall | null {
+  const stored = recordOf(line, 0)
+  if (stored == null) { return null }
+  const row = stored.row
+  const sidechain = row.get("isSidechain") ?? null
+  if (jsonvalue.textAt(row, "type") != "assistant" || jsonvalue.textAt(row, "uuid") != messageUuid || sidechain == null || sidechain.kind != "bool" || !sidechain.bool || jsonvalue.textAt(row, "agentId") != agentId) {
+    return null
+  }
+  const content = wirecore.at(row.get("message") ?? null, "content")
+  for (const block of jsonvalue.listOf(content)) {
+    const input = wirecore.at(block, "input")
+    if (wirecore.text(block, "type") != "tool_use" || wirecore.text(block, "id") != callId || input == null || input.kind != "map") {
       continue
     }
-    const stored = recordOf(line, 0)
-    if (stored == null) {
-      continue
-    }
-    const row = stored.row
-    const sidechain = row.get("isSidechain") ?? null
-    if (text(row, "type") != "assistant" || text(row, "uuid") != messageUuid || sidechain == null || sidechain.kind != "bool" || !sidechain.bool || text(row, "agentId") != agentId) {
-      continue
-    }
-    const content = wirecore.at(row.get("message") ?? null, "content")
-    for (const block of wireSession.blocksOf(content)) {
-      const input = wirecore.at(block, "input")
-      if (wirecore.text(block, "type") != "tool_use" || wirecore.text(block, "id") != callId || input == null || input.kind != "map") {
-        continue
-      }
-      return { agentId, tool: wirecore.text(block, "name"), input }
-    }
+    return { agentId, tool: wirecore.text(block, "name"), input }
   }
   return null
 }
 
-function childCallOf(parent: string, row: Map<string, json.Value>): ChildCall | null uses files {
+function recordedCrewmateCall(file: transcriptsPaths.Record, agentId: string, messageUuid: string, callId: string): ChildCall | null uses files, clock {
+  const head = historyParts.historyHead(file)
+  let found: ChildCall | null = null
+  for (const part of [...historyParts.sealedExtents(head), head]) {
+    const matched = transcriptBytes.transcriptLineBytes(part.path, part.start, part.end, line => {
+      found = callIn(line, agentId, messageUuid, callId)
+      return found != null
+    }, messageUuid) catch { return null }
+    if (matched) { return found }
+  }
+  return null
+}
+
+function childCallOf(parent: string, row: Map<string, json.Value>): ChildCall | null uses files, clock {
   const child = row.get("child") ?? null
   const agent = wirecore.text(child, "agentId")
   const agentId = agent != "" && !agent.includes("/") && !agent.includes("\\") && regex.test(AGENT_ID, agent) ? agent : null
   const messageUuid = wirecore.text(child, "messageUuid")
-  const callId = text(row, "callId")
+  const callId = jsonvalue.textAt(row, "callId")
   const tool = row.get("tool") ?? null
   if (agentId == null || callId == "" || tool == null || tool.kind != "string") {
     return null
@@ -78,57 +86,85 @@ function childCallOf(parent: string, row: Map<string, json.Value>): ChildCall | 
   return { agentId, tool: tool.string, input: null }
 }
 
-function readTranscript(file: string, from: int, budgetBytes: int): TranscriptRead uses files {
+function readSpan(extent: historyParts.HistoryExtent, span: recordLines.Span): Read uses files {
+  const cut = recordLines.cut(extent.path, null, span)
+  return { decoded: decoded(extent, cut.at, cut.lines), ends: cut.ends }
+}
+
+function crossed(extent: historyParts.HistoryExtent, seam: recordLines.Piece): Decoded {
+  return decoded(extent, seam.at, [seam.text])
+}
+
+function decoded(extent: historyParts.HistoryExtent, start: int, lines: string[]): Decoded {
+  let records: StoredRecord[] = []
+  let at = start + extent.before - extent.start
+  for (const line of lines) {
+    const stored = recordOf(line, at)
+    if (stored != null) {
+      records.push({ ...stored, row: chatEntries.lightened(stored.row) })
+    }
+    at += line.length + 1
+  }
+  return { records, next: at }
+}
+
+function endOf(file: string): int uses files {
+  const head = historyParts.historyHead(file)
+  return head.before + head.end - head.start
+}
+
+function readTranscript(file: string, from: int): TranscriptRead uses files, clock {
   const head = historyParts.historyHead(file)
   const there = folders.exists(file)
-  const sealed = historyParts.sealedExtents(head)
-  const first = sealed.length > 0 ? sealed[0].before : head.before
+  const extents = [...historyParts.sealedExtents(head), head]
+  const first = extents[0].before
   const start = max(from, first)
   const end = head.before + head.end - head.start
+  const extent = extents.find(one => start < one.before + one.end - one.start)
   let records: StoredRecord[] = []
   let next = start
-  while (next < end) {
-    let reach = min(end, next + budgetBytes + 65536)
-    let piece = historyParts.historyRange(head, next, reach)
-    while (reach < end && piece.indexOf("\n") < 0) {
-      const more = min(end, reach + budgetBytes + 65536)
-      piece += historyParts.historyRange(head, reach, more)
-      reach = more
-    }
-    let at = 0
-    let advanced = false
-    while (at < piece.length) {
-      const nl = piece.indexOf("\n", at)
-      if (nl < 0) {
+  if (extent != null) {
+    const begin = extent.start + start - extent.before
+    let open: recordLines.Piece = { at: begin, text: "" }
+    let failed = false
+    let parts: Decoded[] = []
+    for (const spans of recordLines.rounds(begin, extent.end, PAGE_SPANS)) {
+      let reads: Read[] = []
+      for (const span of spans) {
+        reads.push(arena readSpan(extent, span))
+      }
+      failed = reads.some(read => read.ends.failed)
+      const seams = recordLines.seams(reads.map(read => read.ends), open)
+      let crossing: Decoded[] = []
+      for (const seam of seams) {
+        crossing.push(arena crossed(extent, seam))
+      }
+      for (const read of reads.filter(each => each.ends.head != null)) {
+        parts.push(crossing[parts.length / 2], read.decoded)
+      }
+      if (failed || parts.length > 0) {
         break
       }
-      const line = piece.slice(at, nl + 1)
-      advanced = true
-      let stored = recordOf(line.slice(0, line.length - 1), next)
-      if (stored != null) {
-        stored.bytes = line.length
-        if (text(stored.row, "type") == "ask" && text(stored.row, "step") == "raised" && stored.row.has("child")) {
-          const call = childCallOf(file, stored.row)
-          if (call != null) {
-            stored.childCall = call
-            records.push(stored)
-          }
-        } else {
-          records.push(stored)
+    }
+    if (historyParts.historyHead(file).before != head.before) {
+      return { records, next, more: true, there, first, ended: false, whole: false }
+    }
+    if (failed) {
+      return { records, next, more: false, there, first, ended: false, whole: false }
+    }
+    for (const part of parts) {
+      for (const stored of part.records) {
+        const raised = jsonvalue.textAt(stored.row, "type") == "ask" && jsonvalue.textAt(stored.row, "step") == "raised" && stored.row.has("child")
+        const call = raised ? childCallOf(file, stored.row) : null
+        if (!raised || call != null) {
+          records.push({ ...stored, childCall: call })
         }
       }
-      next += line.length
-      at = nl + 1
-      if (next - start >= budgetBytes) {
-        return { records, next, more: true, there, first, ended: false, whole: false }
-      }
-    }
-    if (!advanced) {
-      break
+      next = max(next, part.next)
     }
   }
   const ended = there && next == end
-  return { records, next, more: false, there, first, ended, whole: ended && first == 0 }
+  return { records, next, more: next > start && next < end, there, first, ended, whole: ended && first == 0 }
 }
 
 function recordAt(file: string, start: int, bytes: int): StoredRecord | null uses files {
@@ -137,6 +173,5 @@ function recordAt(file: string, start: int, bytes: int): StoredRecord | null use
   if (line.length != bytes || !line.endsWith("\n")) {
     return null
   }
-  const stored = recordOf(line.slice(0, line.length - 1), start)
-  return stored == null ? null : { ...stored, bytes }
+  return recordOf(line.slice(0, line.length - 1), start)
 }

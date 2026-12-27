@@ -1,0 +1,107 @@
+const FIELD = regex.compile("^AX(?:TextField|TextArea|SearchField|SecureTextField|ComboBox|PopUpButton|DateTimeArea|DateField|TimeField|Slider|Incrementor|CheckBox|RadioButton)(?:$| \\()", "")
+const CHOICE = regex.compile("^AX(?:ComboBox|PopUpButton)(?:$| \\()", "")
+const TICKED = regex.compile("^AX(?:CheckBox|RadioButton)(?:$| \\()", "")
+const WORDS = "AXStaticText"
+const TAIL = regex.compile("[\\s:\u{ff1a}*]+$", "")
+const LONGEST = 60
+const BESIDE = 120.0
+const TICK_GAP = 14.0
+const ABOVE = 14.0
+const LINED_UP = 12.0
+const TOUCH = 4.0
+
+type Placed = { index: int, frame: desktopDriver.DesktopBounds }
+
+type Near = { field: int, gap: float }
+
+function bare(words: string): string {
+  return regex.replace(TAIL, words.trim(), "")
+}
+
+function ownName(element: desktopDriver.DesktopTreeElement): string | null {
+  const title = element.title
+  return title == null || title.trim() == "" || (title == element.value && regex.test(CHOICE, element.role)) ? null : title
+}
+
+function nameOf(element: desktopDriver.DesktopTreeElement): string | null {
+  return ownName(element) ?? element.label ?? element.title
+}
+
+function isNameless(element: desktopDriver.DesktopTreeElement): bool {
+  return regex.test(FIELD, element.role) && ownName(element) == null && element.label == null
+}
+
+function placed(elements: desktopDriver.DesktopTreeElement[], wanted: ((element: desktopDriver.DesktopTreeElement) => bool)): Placed[] {
+  let found: Placed[] = []
+  for (let index = 0; index < elements.length; index += 1) {
+    const frame = elements[index].frame
+    if (frame == null || frame.width <= 0.0 || frame.height <= 0.0 || !wanted(elements[index])) {
+      continue
+    }
+    found.push({ index, frame })
+  }
+  return found
+}
+
+function sameLine(a: desktopDriver.DesktopBounds, b: desktopDriver.DesktopBounds): bool {
+  const line = min(a.height, b.height)
+  return Math.abs(a.y + a.height / 2.0 - b.y - b.height / 2.0) <= max(line, max(a.height, b.height) / 2.0) && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+function gapOf(words: desktopDriver.DesktopBounds, field: desktopDriver.DesktopBounds, ticked: bool): float | null {
+  const before = field.x - words.x - words.width
+  const after = words.x - field.x - field.width
+  const over = field.y - words.y - words.height
+  if (sameLine(words, field) && (ticked ? after >= -TOUCH && after <= TICK_GAP : before >= -TOUCH && before <= BESIDE)) {
+    return Math.abs(ticked ? after : before)
+  }
+  return !ticked && over >= -TOUCH && over <= ABOVE && Math.abs(words.x - field.x) <= LINED_UP ? BESIDE + Math.abs(over) : null
+}
+
+function nearestTo(text: Placed, fields: Placed[], elements: desktopDriver.DesktopTreeElement[]): Near | null {
+  let nearest: Near | null = null
+  for (const field of fields) {
+    const gap = gapOf(text.frame, field.frame, regex.test(TICKED, elements[field.index].role))
+    if (gap == null || (nearest != null && nearest.gap <= gap)) {
+      continue
+    }
+    nearest = { field: field.index, gap }
+  }
+  return nearest
+}
+
+function labelled(elements: desktopDriver.DesktopTreeElement[]): desktopDriver.DesktopTreeElement[] {
+  const fields = placed(elements, element => regex.test(FIELD, element.role))
+  if (!fields.some(field => isNameless(elements[field.index]))) {
+    return elements
+  }
+  let gaps: Map<int, float> = new Map()
+  let named = elements
+  for (const text of placed(elements, element => element.role.startsWith(WORDS))) {
+    const words = bare(elements[text.index].value ?? elements[text.index].title ?? "")
+    const near = words == "" || words.length > LONGEST ? null : nearestTo(text, fields, elements)
+    if (near == null || !isNameless(elements[near.field]) || (gaps.get(near.field) ?? near.gap + 1.0) <= near.gap) {
+      continue
+    }
+    gaps.set(near.field, near.gap)
+    named[near.field].label = words
+  }
+  return named
+}
+
+function labelsUnder(elements: desktopDriver.DesktopTreeElement[], stands: ((element: desktopDriver.DesktopTreeElement) => bool)): Map<int, string[]> {
+  let under: Map<int, string[]> = new Map()
+  let line: int[] = []
+  for (let index = 0; index < elements.length; index += 1) {
+    while (line.length > 0 && elements[line[line.length - 1]].depth >= elements[index].depth) {
+      line.pop()
+    }
+    const parent = line.length > 0 ? line[line.length - 1] : -1
+    const label = elements[index].label
+    if (label != null && stands(elements[index])) {
+      under.set(parent, [...(under.get(parent) ?? []), label])
+    }
+    line.push(index)
+  }
+  return under
+}

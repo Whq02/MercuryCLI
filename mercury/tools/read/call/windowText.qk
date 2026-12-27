@@ -1,48 +1,59 @@
 const MAX_DISPLAY_LINE_CHARS = 2000
+const NUMBER_EVERY = 10
 
-function numberedReadContent(content: string, startLine: int, anchored: bool, lossless: bool, filePath: string): string {
-  const numbered = anchored ? lineAnchors.addAnchoredLineNumbers(content, startLine) : filesFile.addLineNumbers(content, startLine)
-  if (lossless) {
-    return numbered
+function numberedReadContent(content: string, startLine: int, above: int | null, lossless: bool, filePath: string): string {
+  if (content == "") {
+    return ""
   }
-  const lines = numbered.split("\n")
-  let raw: string[] = []
-  let roads: string[] = []
-  for (let index = 0; index < lines.length; index += 1) {
-    raw.push(lines[index].slice(lines[index].indexOf("\t") + 1))
-    roads.push(filePath == "" ? "" : cutOutput.readFileCall(filePath, { offset: startLine + index, limit: 1, lossless: true }))
+  const lines = (above != null && startLine == 1 ? utf8.unmarked(content) : content).split("\n").map(raw => raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw)
+  const shown = lossless ? lines : cutOutput.cutLinesForModel(lines, MAX_DISPLAY_LINE_CHARS, index => filePath == "" ? "" : cutOutput.readFileCall(filePath, { offset: startLine + index, limit: 1, lossless: true }))
+  if (above != null) {
+    const marks = lineAnchors.marksOf(above, lines)
+    return shown.map((line, i) => `${lineAnchors.formatLineAnchor(startLine + i, marks[i])}\t${line}`).join("\n")
   }
-  const clipped = cutOutput.cutLinesForModel(raw, MAX_DISPLAY_LINE_CHARS, roads)
-  let out: string[] = []
-  for (let index = 0; index < lines.length; index += 1) {
-    out.push(lines[index].slice(0, lines[index].indexOf("\t") + 1) + clipped[index])
+  const repeated = editHunks.repeatedNear(lines)
+  return shown.map((line, i) => i == 0 || (startLine + i) % NUMBER_EVERY == 0 || repeated.has(i) || readRows.printedAt(line) != null || text.hasReminderEdge(line) ? `${startLine + i}\t${line}` : line).join("\n")
+}
+
+function numbersShown(content: string, startLine: int, count: int, anchored: bool): readPieces.Shown[] {
+  const end = startLine + count - 1
+  if (anchored) {
+    return [{ start: startLine, end, every: 1 }]
   }
-  return out.join("\n")
+  let shown: readPieces.Shown[] = [{ start: startLine, end, every: NUMBER_EVERY }, { start: startLine, end: math.min(startLine, end), every: 1 }]
+  const lines = content.split("\n")
+  const repeated = editHunks.repeatedNear(lines)
+  for (let i = 0; i < count && i < lines.length; i += 1) {
+    if (!repeated.has(i) && readRows.printedAt(lines[i]) == null && !text.hasReminderEdge(lines[i])) {
+      continue
+    }
+    shown.push({ start: startLine + i, end: startLine + i, every: 1 })
+  }
+  return shown
 }
 
 function numberedWindow(file: readSchema.TextFile, anchored: bool): string {
   if (file.content == "" && file.numLines == 1) {
-    return `${anchored ? lineAnchors.formatLineAnchor(file.startLine, "") : `${file.startLine}`}\t`
+    return `${anchored ? lineAnchors.formatLineAnchor(file.startLine, file.above) : `${file.startLine}`}\t`
   }
-  const numbered = numberedReadContent(file.content, file.startLine, anchored, file.lossless, file.filePath)
+  const numbered = numberedReadContent(file.content, file.startLine, anchored ? file.above : null, file.lossless, file.filePath)
   const phantomPiece = file.content.endsWith("\n") && file.content.split("\n").length == file.numLines + 1
   return phantomPiece ? numbered.slice(0, numbered.lastIndexOf("\n")) : numbered
 }
 
-function windowSpan(file: readSchema.TextFile): string {
-  return prompts.windowSpan(file.startLine, file.numLines)
+function windowSpan(file: readSchema.TextFile, model?: bool): string {
+  const last = file.startLine + file.numLines - 1
+  return model != true ? prompts.windowSpan(file.startLine, file.numLines) : last == file.startLine ? `${last}` : `${file.startLine}-${last}`
+}
+
+function endMark(file: readSchema.TextFile, outlined: bool, model?: bool): string {
+  const last = file.startLine + file.numLines - 1
+  const next = model == true ? "" : last >= file.totalLines ? prompts.READ_ENDS : prompts.readGoesOn(outlined, last + 1, math.min(file.numLines, file.totalLines - last))
+  return readResultText.cutMark(windowSpan(file, model), file.totalLines, next, model)
 }
 
 function cutMark(file: readSchema.TextFile, outlined: bool, model?: bool): string {
-  const last = file.startLine + file.numLines - 1
-  if (file.startLine <= 1 && last >= file.totalLines) {
-    return ""
-  }
-  if (last >= file.totalLines) {
-    return readResultText.cutMarkEnd(windowSpan(file), file.totalLines, model)
-  }
-  const limit = math.min(file.numLines, file.totalLines - last)
-  return readResultText.cutMarkContinues(windowSpan(file), file.totalLines, outlined, last + 1, limit, model)
+  return file.startLine <= 1 && file.startLine + file.numLines - 1 >= file.totalLines ? "" : endMark(file, outlined, model)
 }
 
 function overCapWords(file: readSchema.TextFile, note: readSchema.OverCapNote, outlined: bool, model?: bool): string {

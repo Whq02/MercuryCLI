@@ -1,6 +1,3 @@
-const SOURCE = "https://platform.minimax.io/docs/api-reference/video-generation-v2-create"
-const OBSERVED_AT = "2026-12-18"
-
 function resolutionsOf(model: string): string[] {
   switch (model) {
     case "MiniMax-H3":

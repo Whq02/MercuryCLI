@@ -1,22 +1,22 @@
 const XTERMJS_HOSTS = ["vscode", "cursor", "windsurf", "codium", "antigravity"]
 
-function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int): string[] {
+function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int, room: int): string[] {
   const tokens = useMercuryTokens.tokens()
   if (useDoublePress.pending(c.exit, "Ctrl-C", facts.now) || useDoublePress.pending(c.exit, "Ctrl-D", facts.now)) {
     return [ExitChordNotice.ExitChordNotice(c.exit.key)]
   }
   if (c.pasting) {
-    return [footerLeftSideView.dim("pasting text\u{2026}")]
+    return [ThemedText.dimColor("pasting text\u{2026}")]
   }
   const recording = voiceSession.recordingFooter()
   if (recording != null) {
     return [color.paint(glyphs.GLYPH.recording, tokens.failure) + " " + recording]
   }
   if (voiceSession.current().phase == "transcribing") {
-    return [footerLeftSideView.dim(voiceSession.TRANSCRIBING_FOOTER)]
+    return [ThemedText.dimColor(voiceSession.TRANSCRIBING_FOOTER)]
   }
   if (facts.busy) {
-    const local = desktopSession.desktopSnapshot()
+    const local = desktopSession.heldSnapshot()
     const desktop = local.phase == "driving" ? local : desktopClaim.desktopClaimFileSnapshot()
     if (desktop.phase == "driving") {
       return [color.paint("\u{283f}", tokens.warning) + " " + desktopSession.drivingFooter(desktop.app)]
@@ -24,24 +24,22 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   }
   const currentNotice = c.notifications.current
   const searchField = c.search.searching ? HistorySearchInput.HistorySearchInput(c.search.query, c.search.failed) : ""
-  const noticeBlock = Notifications.noticeRowBlock(currentNotice)
-  const blockRows = Notifications.noticeBlockRows(currentNotice)
   if (facts.compact) {
-    return searchField != "" ? [searchField] : noticeBlock.slice(0, blockRows)
+    if (searchField != "") {
+      return [searchField]
+    }
+    return CompactWorkSummary.summaryNotice(c, facts, columns, tokens.textMuted) != "" ? [] : Notifications.noticeRows(currentNotice, room, tokens.textMuted)
   }
   if (c.mode == "bash") {
-    return [searchField != "" ? searchField : footerLeftSideView.dim(`${inputModes.BASH_MODE_CHARACTER} for shell mode`)]
+    return [searchField != "" ? searchField : ThemedText.dimColor(`${inputModes.BASH_MODE_CHARACTER} for shell mode`)]
   }
   let parts: string[] = []
   const viewedLive = facts.viewedLive
-  if (viewedLive == null ? facts.busy : viewedLive) {
+  if (viewedLive == true) {
     if (!facts.escapeOwned) {
-      parts.push(KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("chat:cancel", "Chat", "esc", facts.system), viewedLive == null && facts.waiting ? "stop waiting" : "interrupt", false))
+      parts.push(KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("chat:cancel", "Chat", "esc", facts.system), "interrupt", false))
     }
-    if (viewedLive == null && facts.shellRunning) {
-      parts.push(KeyboardShortcutHint.KeyboardShortcutHint(keyHintLabel.keyHintLabel("\u{21e7}b", facts.system), "background", false))
-    }
-  } else if (facts.seats.some(seat => seat.state == "running") && !(currentNotice != null && currentNotice.key == "kill-agents-confirm")) {
+  } else if (!(viewedLive == null && facts.busy) && facts.seats.some(seat => seat.state == "running") && !(currentNotice != null && currentNotice.key == "kill-agents-confirm")) {
     parts.push(KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("chat:killAgents", "Chat", "ctrl+x k", facts.system), "stop crewmates", false))
   }
   if (facts.selected) {
@@ -52,9 +50,8 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
       parts.push(facts.system == "macos" ? "option+click for native selection" : "shift+click for native selection")
     }
   }
-  const noticeText = Notifications.noticeRowText(currentNotice)
   const noticeYields = currentNotice != null && notificationQueue.standsUntilRemoved(currentNotice) && parts.length > 0
-  const noticeStands = !noticeYields && (noticeText != "" || noticeBlock.length > 0)
+  const noticeStands = !noticeYields && (Notifications.noticeRowText(currentNotice) != "" || Notifications.noticeRowBlock(currentNotice).length > 0)
   const vimInsert = c.vim.enabled && c.vim.mode == "INSERT"
   const pr = facts.prStatus
   const tasksPill = BackgroundTaskStatus.BackgroundTaskStatus()
@@ -62,11 +59,8 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   const prBadge = pr != null && primaryBits < 2 && (primaryBits == 0 || columns >= 80) ? footerLeftSideView.PrBadge(pr, messagesMarkdown.linksOn()) : ""
   return footerLeftSideView.footerClusterOf({
     columns,
-    noticeText,
-    noticeDetail: noticeText == "" ? "" : Notifications.noticeRowDetail(currentNotice),
-    noticeWayOut: noticeText == "" ? "" : Notifications.noticeRowWayOut(currentNotice),
-    noticeBlock,
-    blockRows,
+    room,
+    notice: currentNotice,
     parts,
     noticeStands,
     hintsShow: !vimInsert && !noticeStands && parts.length > 0,

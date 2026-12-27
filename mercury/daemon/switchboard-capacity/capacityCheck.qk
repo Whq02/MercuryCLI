@@ -1,14 +1,10 @@
-type MemorySample = { availableBytes: int, totalBytes: int, read: processes.AvailableMemoryReader }
+type SeatReadingSample = { cores: int, availableBytes: int, seatBytes: int, sampledAt: int }
 
-type HeldMemorySample = { sample: MemorySample, sampledAt: int }
-
-type SeatReadingSample = { cores: int, availableBytes: int, seatBytes: int, read: processes.AvailableMemoryReader, sampledAt: int }
-
-type HeldReading = { seats: int, sample: SeatReadingSample | null }
+type HeldReading = { seats: int, sample: SeatReadingSample }
 
 type CapacityProbe = { cores: int, totalMemBytes: int, availableMemBytes: int, otherAgentClis: int }
 
-type CapacityDecision = { allowed: bool, recommendedSeats: int, saved: bool }
+type CapacityDecision = { recommendedSeats: int, saved: bool }
 
 type SeatCeilingSource = "operator" | "consented" | "machine"
 
@@ -19,13 +15,10 @@ type SeatCeilingFacts = {
   lever: string,
   reading: int,
   readingSentence: string,
-  sample: SeatReadingSample | null,
-  consented: int | null
+  sample: SeatReadingSample | null
 }
 
 const MB = 1048576
-
-const GB = 1073741824
 
 const SEAT_COST_BYTES = 67108864
 
@@ -43,105 +36,12 @@ const OTHER_AGENT_CLIS_HOLDING_A_SEAT = 2
 
 const SCRIPT_HOSTS = ["node", "bun", "deno"]
 
-const SPACES = regex.compile("\\s+", "")
-
-const PROCESS_LINE = regex.compile("^\\s*(\\d+)\\s+(.+)$", "")
-
 const SCRIPT_SUFFIX = regex.compile("\\.(mjs|cjs|js|ts)$", "")
 
 const SEAT_DOORS = "/seats N in a chat, or the Seats row of /config (one setting; /seats auto returns to the machine's reading)"
 
-let memorySampleMemo: HeldMemorySample | null = null
 let held: HeldReading | null = null
 let lastSampledAt = 0
-let refreshing = false
-
-function availableFromVmStat(text: string): int | null {
-  return availableMemory.parseDarwinVmStat(text)
-}
-
-function availableFromMeminfo(text: string): int | null {
-  return availableMemory.parseLinuxMemAvailable(text)
-}
-
-function runtimeMemorySample(): MemorySample uses files, shell {
-  if (files.system() == "windows") {
-    const memory = availableMemory.windowsMemory()
-    return { ...memory, read: "free" }
-  }
-  return { availableBytes: availableMemory.freemem(), totalBytes: availableMemory.totalmem(), read: "free" }
-}
-
-door function rememberMemorySample(sample: MemorySample, now: int): MemorySample {
-  memorySampleMemo = { sample, sampledAt: now }
-  return sample
-}
-
-door function heldMemorySample(): HeldMemorySample | null {
-  return memorySampleMemo
-}
-
-function takeMemorySample(): MemorySample uses files, shell {
-  const reader = processes.availableMemoryReader()
-  if (reader == "counter") {
-    const memory = availableMemory.windowsMemory()
-    return { ...memory, read: "counter" }
-  }
-  const fallback = runtimeMemorySample()
-  const totalBytes = fallback.totalBytes
-  if (reader == "vm_stat") {
-    try {
-      const answer = shell.run("vm_stat", { timeout: 2000, env: shell.environ() })
-      const available = answer.code == 0 ? availableFromVmStat(answer.stdout) : null
-      return available == null ? fallback : { availableBytes: available, totalBytes, read: "vm_stat" }
-    } catch (e: shell.NotStarted | shell.TimedOut) {
-      return fallback
-    }
-  }
-  if (reader == "meminfo") {
-    try {
-      const available = availableFromMeminfo(files.read("/proc/meminfo"))
-      return available == null ? fallback : { availableBytes: available, totalBytes, read: "meminfo" }
-    } catch (e: NotFound | Denied) {
-      return fallback
-    }
-  }
-  return fallback
-}
-
-function sampleAvailableMemory(): MemorySample uses files, shell, clock {
-  return rememberMemorySample(takeMemorySample(), clock.now())
-}
-
-function refreshMemorySample(): MemorySample uses files, shell, clock {
-  return sampleAvailableMemory()
-}
-
-door function claimRefresh(): bool {
-  if (refreshing) {
-    return false
-  }
-  refreshing = true
-  return true
-}
-
-door function refreshDone() {
-  refreshing = false
-}
-
-door function keepRefresh(): int uses files, shell, clock {
-  return jobs.kept(spawn refreshHeldReading())
-}
-
-function lastMemorySample(now: int): HeldMemorySample | null uses files, shell, clock {
-  const memo = heldMemorySample()
-  if (memo == null || now - memo.sampledAt >= SAMPLE_TTL_MS) {
-    if (claimRefresh()) {
-      keepRefresh()
-    }
-  }
-  return memo
-}
 
 function seatMemory(availableBytes: int, totalBytes: int): int {
   return max(availableBytes, totalBytes / SEAT_MEMORY_PART)
@@ -151,12 +51,12 @@ function machineSeatReading(cores: int, seatBytes: int): int {
   return max(SEAT_FLOOR, min(cores * SEATS_PER_CORE, seatBytes / SEAT_COST_BYTES))
 }
 
-door function holdReading(seats: int, sample: SeatReadingSample) {
+door function holdReading(seats: int, sample: SeatReadingSample): HeldReading {
   lastSampledAt = sample.sampledAt
   const standing = held
-  if (standing == null || seats >= standing.seats) {
-    held = { seats, sample }
-  }
+  const best: HeldReading = standing == null || seats >= standing.seats ? { seats, sample } : standing
+  held = best
+  return best
 }
 
 door function heldReading(): HeldReading | null {
@@ -167,40 +67,22 @@ door function readingAge(now: int): int {
   return now - lastSampledAt
 }
 
-function refreshHeldReading(): int uses files, shell, clock {
-  const sample = freshSample()
-  holdReading(machineSeatReading(sample.cores, sample.seatBytes), sample)
-  refreshDone()
-  return 0
-}
-
-function seatCeilingFactsAsync(): SeatCeilingFacts uses files, shell, clock {
-  if (stampedSeats() == null && (heldReading() == null || readingAge(clock.now()) >= SAMPLE_TTL_MS)) {
-    refreshHeldReading()
-  }
-  return seatCeilingFacts()
-}
-
-function freshSample(): SeatReadingSample uses files, shell, clock {
-  const memory = sampleAvailableMemory()
-  return { cores: availableCores.availableCores(), availableBytes: memory.availableBytes, seatBytes: seatMemory(memory.availableBytes, memory.totalBytes), read: memory.read, sampledAt: clock.now() }
+function freshSample(): SeatReadingSample uses shell, clock {
+  const machine = shell.machine()
+  return { cores: machine.cores, availableBytes: machine.free, seatBytes: seatMemory(machine.free, machine.memory), sampledAt: clock.now() }
 }
 
 function heldMachineSeatReading(): int uses files, shell, clock {
   return heldMachineSeatFacts().seats
 }
 
-function heldMachineSeatFacts(): HeldReading uses files, shell, clock {
+function heldMachineSeatFacts(): HeldReading uses shell, clock {
   const standing = heldReading()
-  if (standing == null) {
-    const sample = freshSample()
-    holdReading(machineSeatReading(sample.cores, sample.seatBytes), sample)
-    return heldReading() ?? { seats: SEAT_FLOOR, sample: null }
+  if (standing != null && readingAge(clock.now()) < SAMPLE_TTL_MS) {
+    return standing
   }
-  if (readingAge(clock.now()) >= SAMPLE_TTL_MS && claimRefresh()) {
-    keepRefresh()
-  }
-  return standing
+  const sample = freshSample()
+  return holdReading(machineSeatReading(sample.cores, sample.seatBytes), sample)
 }
 
 function stampedSeats(): int | null uses shell {
@@ -209,12 +91,11 @@ function stampedSeats(): int | null uses shell {
 }
 
 function gbWords(bytes: int): string {
-  const gb: float = bytes
-  const scaled = gb / 1073741824.0
-  if (scaled >= 10.0) {
-    return `${Math.round(scaled)}`
+  const gb = (0.0 + bytes) / 1073741824.0
+  if (gb >= 10.0) {
+    return `${Math.round(gb)}`
   }
-  const tenths = Math.round(scaled * 10.0)
+  const tenths = Math.round(gb * 10.0)
   return `${tenths / 10}.${tenths % 10}`
 }
 
@@ -271,78 +152,26 @@ function describeSeatReading(ceiling: int): string uses files, shell, clock {
   return machineReadingSentence(ceiling)
 }
 
-function basenameOf(token: string): string {
-  const clean = token.split("\"").join("")
-  const cut = clean.lastIndexOf("/")
-  return (cut >= 0 ? clean.slice(cut + 1) : clean).toLowerCase()
-}
-
-function looksLikeAgentCli(command: string): bool {
-  const tokens = regex.split(SPACES, command.trim())
-  if (tokens.length == 0 || tokens[0] == "") {
-    return false
-  }
-  const exe = basenameOf(tokens[0])
+function looksLikeAgentCli(words: string[]): bool {
+  const exe = filesPath.programName(words[0] ?? "")
   if (AGENT_CLI_NAMES.includes(exe)) {
     return true
   }
   if (!SCRIPT_HOSTS.includes(exe)) {
     return false
   }
-  return tokens.slice(1).filter(t => !t.startsWith("-")).some(t => AGENT_CLI_NAMES.includes(regex.replace(SCRIPT_SUFFIX, basenameOf(t), "")))
+  return words.slice(1).filter(word => !word.startsWith("-")).some(word => AGENT_CLI_NAMES.includes(regex.replace(SCRIPT_SUFFIX, filesPath.programName(word), "")))
 }
 
-function parentPid(own: int): int uses files, shell {
-  if (files.system() == "windows") {
-    return 0
-  }
-  try {
-    const answer = shell.run(`ps -o ppid= -p ${own}`, { timeout: 2000, env: shell.environ() })
-    return int(answer.stdout.trim()) ?? 0
-  } catch (e: shell.NotStarted | shell.TimedOut) {
-    return 0
-  }
-}
-
-function countOtherAgentClis(): int uses files, shell, clock, random, screen {
-  const listing = processes.processListCommand()
+function countOtherAgentClis(): int uses shell {
   const own = shell.self()
-  const parent = parentPid(own)
-  try {
-    const answer = shell.run([listing.file, ...listing.args], { timeout: listing.timeoutMs, env: listing.env })
-    if (answer.code != 0) {
-      return otherAgentClisUnread(answer.stderr.split("\n")[0] == "" ? `exit ${answer.code}` : answer.stderr.split("\n")[0])
-    }
-    let n = 0
-    for (const line of answer.stdout.split("\n")) {
-      const m = regex.find(PROCESS_LINE, line, 0)
-      if (m == null) {
-        continue
-      }
-      const pid = int(regex.group(m, line, 1) ?? "")
-      if (pid == null || pid == own || pid == parent) {
-        continue
-      }
-      if (looksLikeAgentCli(regex.group(m, line, 2) ?? "")) {
-        n += 1
-      }
-    }
-    return n
-  } catch (e: shell.NotStarted) {
-    return 0
-  } catch (e: shell.TimedOut) {
-    return otherAgentClisUnread(`timed out after ${e.ms} ms`)
-  }
+  const parent = shell.process(own)?.parent
+  return shell.processes().filter(row => row.pid != own && row.pid != parent && looksLikeAgentCli(shell.arguments(row.pid) ?? [row.name])).length
 }
 
-function otherAgentClisUnread(reason: string): int uses files, shell, clock, random, screen {
-  debugLog.logForDebugging(`other agent CLIs could not be counted (${reason}), so none is counted`, "error")
-  return 0
-}
-
-function probeCapacity(): CapacityProbe uses files, shell, clock, random, screen {
-  const memory = refreshMemorySample()
-  return { cores: availableCores.availableCores(), totalMemBytes: memory.totalBytes, availableMemBytes: memory.availableBytes, otherAgentClis: countOtherAgentClis() }
+function probeCapacity(): CapacityProbe uses shell {
+  const machine = shell.machine()
+  return { cores: machine.cores, totalMemBytes: machine.memory, availableMemBytes: machine.free, otherAgentClis: countOtherAgentClis() }
 }
 
 function recommendSeats(probe: CapacityProbe): int {
@@ -380,12 +209,12 @@ function recordCapacityDecision(allowed: bool): CapacityDecision uses files, she
   changes.set("allowed", { kind: "bool", bool: allowed })
   if (!allowed) {
     const said = globalConfig.saveGlobalConfig("switchboardCapacity", blockWith(changes, ["recommendedSeats"]))
-    return { allowed: false, recommendedSeats: heldMachineSeatReading(), saved: said == "" }
+    return { recommendedSeats: heldMachineSeatReading(), saved: said == "" }
   }
   const recommendedSeats = recommendSeats(probeCapacity())
   changes.set("recommendedSeats", { kind: "int", int: recommendedSeats })
   const said = globalConfig.saveGlobalConfig("switchboardCapacity", blockWith(changes, []))
-  return { allowed: true, recommendedSeats, saved: said == "" }
+  return { recommendedSeats, saved: said == "" }
 }
 
 function resolveSeatCeiling(): int uses files, shell, clock {
@@ -405,8 +234,7 @@ function seatCeilingFacts(): SeatCeilingFacts uses files, shell, clock {
     lever: seatCeilingLever(),
     reading,
     readingSentence: machineReadingSentence(reading),
-    sample: stampedSeats() != null ? null : heldMachineSeatFacts().sample,
-    consented
+    sample: stampedSeats() != null ? null : heldMachineSeatFacts().sample
   }
 }
 
@@ -415,8 +243,7 @@ function machineReadingSentence(reading: int): string uses files, shell, clock {
   if (stampedSeats() != null) {
     return `${head} (the daemon's reading, stamped on this session at its spawn)`
   }
-  const sample = heldMachineSeatFacts().sample
-  return sample != null ? `${head} (${seatReadingInputsWords(sample)})` : head
+  return `${head} (${seatReadingInputsWords(heldMachineSeatFacts().sample)})`
 }
 
 function seatCeilingLever(): string {
@@ -436,26 +263,6 @@ function seatCostWarning(facts: SeatCeilingFacts): string | null {
     return null
   }
   return `above ${facts.readingSentence} \u{2014} each seat is a model call and, in the Session Manager, a runner process of about ${SEAT_COST_BYTES / MB} MB; past the reading the machine may swap`
-}
-
-function seatCeilingDetailLines(facts: SeatCeilingFacts): string[] uses shell {
-  const stamped = stampedSeats() != null
-  let lines: string[] = [`reading: ${numerals.plural(facts.reading, "seat")} (${stamped ? "the daemon's, at spawn" : "this machine"})`]
-  const sample = facts.sample
-  if (sample != null) {
-    lines.push(`${numerals.plural(sample.cores, "core")}${itemGap.GAP}${gbWords(sample.seatBytes)} GB for sessions`)
-  }
-  lines.push(`${SEAT_COST_BYTES / MB} MB a seat (a session runner)`)
-  const consented = facts.consented
-  if (consented != null) {
-    lines.push(`first-boot probe: ${numerals.plural(consented, "seat")}`)
-  }
-  if (seatCostWarning(facts) != null) {
-    lines.push("above the reading \u{2014} the machine may swap")
-  }
-  lines.push(`doors: /seats N${itemGap.GAP}/config`)
-  lines.push("/seats auto returns to the reading")
-  return lines
 }
 
 function setOperatorSeats(seats: int | null): SeatCeilingFacts uses files, shell, clock {

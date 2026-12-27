@@ -1,4 +1,4 @@
-type GptWindow = { served: int, ceiling?: int, observed?: string }
+type GptWindow = { served: int, ceiling?: int }
 
 type GptFacts = { focusedGptWindow: GptWindow | null, focusedGptToggle: bool }
 
@@ -14,7 +14,7 @@ function gptWindowOf(id: string, live: int | null, ceiling: int | null): GptWind
   if (served == null) {
     return null
   }
-  return { served, ceiling: ceiling != null && ceiling > served ? ceiling : null, observed: live == null && pin != null ? pin.observedAt : null }
+  return { served, ceiling: ceiling != null && ceiling > served ? ceiling : null }
 }
 
 function focusedGptFacts(focusedModel: modelPickerChoice.ModelChoice | null, windows: Map<string, GptWindow>): GptFacts {

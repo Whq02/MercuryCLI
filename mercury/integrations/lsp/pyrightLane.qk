@@ -1,6 +1,6 @@
 const MERCURY_PYRIGHT_SERVER_NAME = "mercury-pyright"
-const PROJECT_MARKERS = ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile", "poetry.lock", "uv.lock", "pytest.ini", "tox.ini"]
 const ROOT_WALK_LIMIT = 12
+const OWN_MARKERS = [".venv", "venv", "pyrightconfig.json"]
 
 type PyrightProbe = { available: bool, source: string, entry: string, version: string, reason: string }
 
@@ -12,7 +12,7 @@ function findPythonProjectRoot(from: string): string uses files {
     if (parent == dir) {
       break
     }
-    for (const marker of [...PROJECT_MARKERS, ".venv", "venv"]) {
+    for (const marker of [...pythonProject.PROJECT_MARKERS, ".venv", "venv"]) {
       if (folders.exists(paths.join(system, dir, marker))) {
         return dir
       }
@@ -22,13 +22,13 @@ function findPythonProjectRoot(from: string): string uses files {
   return paths.normalize(system, from)
 }
 
-function resolveWorkspacePyright(root: string): PyrightProbe | null uses files {
+function resolveWorkspacePyright(root: string): PyrightProbe | null uses files, shell {
   const system = filesPath.style()
   let dir = paths.normalize(system, root)
   for (let i = 0; i < 40; i += 1) {
     const pkgDir = paths.join(system, dir, "node_modules/pyright")
     const entry = paths.join(system, pkgDir, "langserver.index.js")
-    if (folders.exists(entry)) {
+    if (folders.exists(entry) && trust.hasYes(dir)) {
       let version = ""
       try {
         version = wirecore.text(json.parse(files.read(paths.join(system, pkgDir, "package.json"))), "version")
@@ -58,16 +58,29 @@ function probeBuiltinPyright(cwd: string): PyrightProbe uses files, shell {
   return { available: false, source: "", entry: "", version: "", reason: prompts.LSP_NO_PYRIGHT }
 }
 
-function pyrightWorkspaceConfiguration(section: string): json.Value uses files, shell, clock {
-  if (section == "python") {
-    const selection = pythonProject.selectPythonInterpreter(filesCwd.getCwd(""))
-    let answer: Map<string, json.Value> = new Map()
-    if (selection.state == "ok") {
-      answer.set("pythonPath", selection.command)
-    }
+function saysFilesListed(params: json.Value): bool {
+  const said = wirecore.text(params, "message")
+  return said.startsWith("Found ") && said.includes(" source file") || said.startsWith("No source files found")
+}
+
+function pyrightWorkspaceConfiguration(section: string, folder: string): json.Value uses files, shell, clock {
+  if (section != "python") {
+    return null
+  }
+  const selection = pythonProject.selectPythonInterpreter(folder)
+  let answer: Map<string, json.Value> = new Map()
+  if (selection.state != "ok") {
     return answer
   }
-  return null
+  if (selection.unstarted != true) {
+    answer.set("pythonPath", selection.command)
+    return answer
+  }
+  let analysis: Map<string, json.Value> = new Map()
+  analysis.set("autoSearchPaths", true)
+  analysis.set("extraPaths", { kind: "list", list: [jsonvalue.text(pythonProject.sitePackages(selection.prefix) ?? selection.prefix)] })
+  answer.set("analysis", { kind: "map", map: analysis })
+  return answer
 }
 
 function builtinPyrightServer(cwd: string): builtinServers.Named[] uses files, shell {
@@ -79,16 +92,40 @@ function builtinPyrightServer(cwd: string): builtinServers.Named[] uses files, s
   if (node == null) {
     return []
   }
-  let config = lspTypes.blank(node.entry, [probe.entry, "--stdio"], { ".py": "python", ".pyi": "python" }, "mercury-builtin")
+  let config = lspTypes.blank(node.entry, [helperMemory.YOUNG_4_MB, probe.entry, "--stdio"], { ".py": "python", ".pyi": "python" }, "mercury-builtin")
   config.packs = probe.source == "bundled" ? ["node", "pyright"] : ["node"]
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) {
     config.env.set("LD_LIBRARY_PATH", libraries)
   }
+  helperMemory.allocator(config.env)
   config.workspaceFolder = findPythonProjectRoot(cwd)
   config.startupTimeout = 30000
   config.maxRestarts = 2
-  config.idleTimeoutMs = builtinServers.IDLE_STOP_MS
   config.dynamicPull = true
+  config.listsFiles = true
   return [{ name: MERCURY_PYRIGHT_SERVER_NAME, config }]
+}
+
+function holdsOwn(dir: string): bool uses files {
+  const style = filesPath.style()
+  if (OWN_MARKERS.some(marker => folders.exists(paths.join(style, dir, marker)))) {
+    return true
+  }
+  const project = files.read(paths.join(style, dir, "pyproject.toml")) catch {
+    return false
+  }
+  return project.includes("[tool.pyright")
+}
+
+function projectServers(filePath: string, extension: string, cwd: string, known: string[]): nearestProject.Named[] uses files, shell {
+  if (extension != ".py" && extension != ".pyi") {
+    return []
+  }
+  const ground = nearestProject.groundOf(paths.dirname(filesPath.style(), filePath), cwd)
+  const folder = nearestProject.marked(filePath, cwd, holdsOwn)[0] ?? ground ?? cwd
+  if (folder == cwd || known.includes(nearestProject.nameIn(MERCURY_PYRIGHT_SERVER_NAME, folder, cwd))) {
+    return []
+  }
+  return builtinPyrightServer(cwd).map(row => nearestProject.placed(row, folder, cwd))
 }

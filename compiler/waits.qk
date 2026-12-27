@@ -1,0 +1,399 @@
+type Look = { calls: Map<int, int[]>, takes: Map<int, int>, own: Map<int, string>, bare: Map<int, string>, asks: Map<int, bool>, found: string[] }
+
+const WAITS = ["rt_os.arrived 2", "rt_os.waitMany 3", "rt_os.readyGroup 4", "rt_os.pause 1", "rt_os.room 2", "rt_os.output 2", "rt_os.ended 2", "rt_os.netWrite 4", "rt_os.netRead 4", "rt_os.netAccept 2", "rt_os.netReach 2", "rt_os.netFinish 3", "rt_os.watchRead 2", "rt_os.waitInput 2", "rt_os.awaited 1", "rt_os.writable 2", "rt_files.awaited 2", "rt_safeopen.waitPipe 4"]
+
+const LIMITS = ["limit", "wait", "ms", "left"]
+
+const JOIN = "rt_job.met"
+
+const HALT = "rt_os.netHalt"
+
+const LOOKS = ["rt_job.over", "rt_job.overBy", "rt_os.arrived", "rt_os.waitMany", "rt_os.readyGroup"]
+
+const SLEEPERS = ["idle", "waitTogether", "landed", "overBy", "met"]
+
+const WORKER = "rt_job.work"
+
+const OUTSIDE = ["cancel", "shed", "step", "fell", "drop", "released"]
+
+const DEPTH = 8
+
+const SCHEDULER = "rt_job"
+
+const OPERATIONS = ["rt_door.done", "rt_door.filed"]
+
+const PARKS = "rt_job.parks"
+
+const CARRIED = ["rt_job.carried", "rt_job.changes"]
+
+const TEXTS = "rt_job.texts"
+
+const WOKEN = "rt_job.resumed"
+
+const WHOLE = "rt_door.perform"
+
+const ENDINGS = ["rt_fail", "rt_fault"]
+
+const LAST = ["rt_screen.cooked", "rt_screen.given"]
+
+const PROMISED = "driven"
+
+const DISK = ["rt_files", "rt_fileops", "rt_ospath"]
+
+const QUICK = ["rt_fileops.unwatch"]
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  let look: Look = { calls: new Map(), takes: new Map(), own: new Map(), bare: new Map(), asks: new Map(), found: [] }
+  let functions: int[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag != tag.FN || t.nodes[root].kids[3] < 0 || ENDINGS.indexOf(bindings.moduleOf(t, root)) >= 0 || LAST.indexOf(named(t, root)) >= 0 || named(t, root) == WORKER) {
+      continue
+    }
+    let sites: int[] = []
+    gather(t, t.nodes[root].kids[3], sites)
+    look.calls.set(root, sites)
+    functions.push(root)
+    for (const each of WAITS) {
+      const parts = each.split(" ")
+      const at = parseInt(parts[1])
+      if (parts[0] != named(t, root) || at == null) {
+        continue
+      }
+      look.takes.set(root, at)
+    }
+  }
+  let moving = true
+  while (moving) {
+    moving = false
+    for (const fn of functions) {
+      moving = waiting(t, look, fn) || moving
+    }
+  }
+  scheduler(t, look, functions)
+  woken(t, look, functions)
+  operations(t, look, functions)
+  received(t, look, functions)
+  if (look.found.length > 0 && b.error == "") {
+    b.error = look.found.join("\n")
+  }
+}
+
+function named(t: schema.Tree, fn: int): string {
+  return `${bindings.moduleOf(t, fn)}.${t.nodes[fn].text}`
+}
+
+function first(t: schema.Tree, fn: int): bool {
+  for (const each of WAITS) {
+    if (each.startsWith(named(t, fn) + " ")) {
+      return true
+    }
+  }
+  return false
+}
+
+function gather(t: schema.Tree, id: int, mut sites: int[]) {
+  if (id < 0) {
+    return
+  }
+  for (const kid of t.nodes[id].kids) {
+    gather(t, kid, sites)
+  }
+  if (t.nodes[id].tag == tag.CALL && t.nodes[id].ref >= 0 && t.nodes[t.nodes[id].ref].tag == tag.FN) {
+    sites.push(id)
+  }
+}
+
+function sitesOf(look: Look, fn: int): int[] {
+  const sites = look.calls.get(fn)
+  return sites == null ? [] : sites
+}
+
+function handed(t: schema.Tree, look: Look, site: int): int {
+  const at = look.takes.get(t.nodes[site].ref)
+  const args = ast.tail(t, site, 1)
+  if (at == null || at >= args.length) {
+    return -1
+  }
+  return zero(t, args[at]) ? -1 : args[at]
+}
+
+function own(t: schema.Tree, params: int[], id: int, depth: int): int {
+  if (id < 0 || depth > DEPTH) {
+    return -1
+  }
+  if (t.nodes[id].tag == tag.NAME) {
+    const ref = t.nodes[id].ref
+    const local = ref >= 0 && (t.nodes[ref].tag == tag.CONST_DECL || t.nodes[ref].tag == tag.LET_DECL)
+    return local ? own(t, params, t.nodes[ref].kids[1], depth + 1) : params.indexOf(ref)
+  }
+  for (const kid of t.nodes[id].kids) {
+    const at = own(t, params, kid, depth + 1)
+    if (at >= 0 && LIMITS.indexOf(t.nodes[params[at]].text) >= 0) {
+      return at
+    }
+  }
+  return -1
+}
+
+function waiting(t: schema.Tree, mut look: Look, fn: int): bool {
+  const name = named(t, fn)
+  if (look.takes.has(fn) && (look.own.has(fn) || first(t, fn))) {
+    return false
+  }
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  let moved = false
+  let halted = false
+  for (const site of sitesOf(look, fn)) {
+    const callee = t.nodes[site].ref
+    const wait = handed(t, look, site)
+    const deeper = look.own.get(callee)
+    halted = halted || named(t, callee) == HALT
+    if (halted && (named(t, callee) == JOIN || deeper != null && deeper.startsWith(JOIN))) {
+      continue
+    }
+    const at = wait < 0 ? -1 : own(t, params, wait, 0)
+    if (at >= 0 && !look.takes.has(fn)) {
+      look.takes.set(fn, at)
+      moved = true
+    } else if (at < 0 && !look.own.has(fn) && !name.startsWith("rt_os.") && (wait >= 0 || deeper != null || named(t, callee) == JOIN)) {
+      look.own.set(fn, deeper != null ? deeper : `${named(t, callee)} at ${diag.where(t, t.nodes[site].tok)}`)
+      moved = true
+    }
+  }
+  return moved
+}
+
+function scheduler(t: schema.Tree, mut look: Look, functions: int[]) {
+  for (const fn of functions) {
+    if (bindings.moduleOf(t, fn) != SCHEDULER || SLEEPERS.indexOf(t.nodes[fn].text) >= 0 || t.nodes[fn].text == PROMISED) {
+      continue
+    }
+    const params = t.nodes[t.nodes[fn].kids[0]].kids
+    for (const site of sitesOf(look, fn)) {
+      const wait = handed(t, look, site)
+      if (wait >= 0 && named(t, t.nodes[site].ref) != WHOLE && own(t, params, wait, 0) < 0) {
+        look.found.push(diag.at(t, t.nodes[wait].tok, `write 0 for this wait: ${named(t, fn)} has the turn, and no other job moves while ${named(t, t.nodes[site].ref)} waits here. ${SCHEDULER}.idle waits for all jobs at the same time`))
+      }
+    }
+  }
+  let moving = true
+  while (moving) {
+    moving = false
+    for (const fn of functions) {
+      moving = asking(t, look, fn) || moving
+    }
+  }
+  moving = true
+  while (moving) {
+    moving = false
+    for (const fn of functions) {
+      moving = joining(t, look, fn) || moving
+    }
+  }
+  for (const name of OUTSIDE) {
+    let there = false
+    for (const fn of functions) {
+      if (named(t, fn) != `${SCHEDULER}.${name}`) {
+        continue
+      }
+      there = true
+      const road = look.bare.get(fn)
+      if (road == null) {
+        continue
+      }
+      look.found.push(diag.at(t, t.nodes[fn].tok, `write if (!over(handle)) above ${JOIN} on this road: ${road}. ${JOIN} has no end time, and no job moves until that worker ends. If the worker is not over, keep the record in its line`))
+    }
+    if (!there) {
+      look.found.push(`compiler/waits.qk: name the function that ends or passes a job in place of ${SCHEDULER}.${name}: ${SCHEDULER} has no ${name}`)
+    }
+  }
+}
+
+function asking(t: schema.Tree, mut look: Look, fn: int): bool {
+  if (look.asks.has(fn) || bindings.moduleOf(t, fn) != SCHEDULER || !answers(t, look, t.nodes[fn].kids[3], false)) {
+    return false
+  }
+  look.asks.set(fn, true)
+  return true
+}
+
+function joining(t: schema.Tree, mut look: Look, fn: int): bool {
+  if (look.bare.has(fn) || bindings.moduleOf(t, fn) != SCHEDULER) {
+    return false
+  }
+  for (const site of sitesOf(look, fn)) {
+    const callee = t.nodes[site].ref
+    if (LOOKS.indexOf(named(t, callee)) >= 0 || look.asks.has(callee)) {
+      return false
+    }
+    const deeper = look.bare.get(callee)
+    if (named(t, callee) == JOIN || deeper != null) {
+      look.bare.set(fn, `${t.nodes[fn].text} at ${diag.where(t, t.nodes[site].tok)}${deeper == null ? "" : `, ${deeper}`}`)
+      return true
+    }
+  }
+  return false
+}
+
+function answers(t: schema.Tree, look: Look, id: int, given: bool): bool {
+  if (id < 0) {
+    return false
+  }
+  const inside = given || t.nodes[id].tag == tag.RETURN_STMT
+  if (inside && t.nodes[id].tag == tag.CALL && t.nodes[id].ref >= 0 && (LOOKS.indexOf(named(t, t.nodes[id].ref)) >= 0 || look.asks.has(t.nodes[id].ref))) {
+    return true
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (answers(t, look, kid, inside)) {
+      return true
+    }
+  }
+  return false
+}
+
+function woken(t: schema.Tree, mut look: Look, functions: int[]) {
+  for (const fn of functions) {
+    if (named(t, fn) != WOKEN) {
+      continue
+    }
+    let sites: int[] = []
+    calls(t, t.nodes[fn].kids[3], sites)
+    let cell = -1
+    for (const site of sites) {
+      const callee = t.nodes[site].ref
+      if (callee < 0 || t.nodes[callee].tag != tag.FN || named(t, callee) != WHOLE) {
+        continue
+      }
+      const args = ast.tail(t, site, 1)
+      cell = rooted(t, args[3])
+      if (limits(t, args[2])) {
+        look.found.push(diag.at(t, t.nodes[args[2]].tok, instant(t, args[2])))
+      }
+    }
+    for (const site of sites) {
+      const args = ast.tail(t, site, 1)
+      if (args.length == 2 && atoms.spelled(t, t.nodes[site].kids[0]) == "store" && rooted(t, args[0]) == cell && !zero(t, args[1])) {
+        look.found.push(diag.at(t, t.nodes[args[1]].tok, instant(t, args[1])))
+      }
+    }
+  }
+}
+
+function limits(t: schema.Tree, id: int): bool {
+  const ref = rooted(t, id)
+  const value = ref < 0 || t.nodes[ref].tag != tag.CONST_DECL ? -1 : t.nodes[ref].kids[1]
+  return !zero(t, id) && (value < 0 || t.nodes[value].tag != tag.CALL)
+}
+
+function instant(t: schema.Tree, value: int): string {
+  const said = atoms.spelled(t, value)
+  return `write 0 in place of ${said == "" ? "this value" : said}: a job that wakes takes only the data that is there. With a longer time, it waits for data that a different job took, and no other job moves`
+}
+
+function zero(t: schema.Tree, id: int): bool {
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.TERNARY) {
+    return zero(t, kids[1]) && zero(t, kids[2])
+  }
+  return t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "-" || t.nodes[id].tag == tag.INTEGER && (t.nodes[id].text == "0" || t.nodes[id].text.startsWith("-"))
+}
+
+function rooted(t: schema.Tree, id: int): int {
+  return t.nodes[id].tag == tag.BINARY ? rooted(t, t.nodes[id].kids[0]) : t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
+}
+
+function calls(t: schema.Tree, id: int, mut sites: int[]) {
+  if (id < 0) {
+    return
+  }
+  for (const kid of t.nodes[id].kids) {
+    calls(t, kid, sites)
+  }
+  if (t.nodes[id].tag == tag.CALL) {
+    sites.push(id)
+  }
+}
+
+function labelled(t: schema.Tree, functions: int[], names: string[]): Map<string, int> {
+  let out: Map<string, int> = new Map()
+  for (const fn of functions) {
+    if (names.indexOf(named(t, fn)) < 0) {
+      continue
+    }
+    for (const each of casesOf(t, t.nodes[fn].kids[3])) {
+      for (const label of labelsOf(t, each)) {
+        out.set(label, each)
+      }
+    }
+  }
+  return out
+}
+
+function received(t: schema.Tree, mut look: Look, functions: int[]) {
+  const carried = labelled(t, functions, CARRIED)
+  const texts = labelled(t, functions, [TEXTS])
+  for (const row of layout.doors()) {
+    const door = layout.read(row)
+    const label = `${door.operation}`
+    const each = carried.get(label)
+    if (each == null || texts.has(label) || door.gives == "void" || (door.word & layout.SCALAR) != 0) {
+      continue
+    }
+    look.found.push(diag.at(t, t.nodes[each].tok, `write a case ${label} in ${TEXTS}: ${door.name} gives a value that a worker makes in its own memory, and that memory ends before the job reads the value`))
+  }
+}
+
+function operations(t: schema.Tree, mut look: Look, functions: int[]) {
+  const parked = labelled(t, functions, [PARKS])
+  for (const fn of functions) {
+    if (OPERATIONS.indexOf(named(t, fn)) < 0) {
+      continue
+    }
+    for (const each of casesOf(t, t.nodes[fn].kids[3])) {
+      let sites: int[] = []
+      gather(t, each, sites)
+      let why = ""
+      for (const site of sites) {
+        const callee = t.nodes[site].ref
+        const deeper = look.own.get(callee)
+        const disk = DISK.indexOf(bindings.moduleOf(t, callee)) >= 0 && QUICK.indexOf(named(t, callee)) < 0
+        why = why != "" ? why : deeper != null ? deeper : disk || handed(t, look, site) >= 0 ? `${named(t, callee)} at ${diag.where(t, t.nodes[site].tok)}` : ""
+      }
+      for (const label of labelsOf(t, each)) {
+        if (why != "" && !parked.has(label)) {
+          look.found.push(diag.at(t, t.nodes[each].tok, `write a case ${label} in ${PARKS}: operation ${label} waits in ${why}, and no other job moves until that wait ends`))
+        }
+      }
+    }
+  }
+}
+
+function casesOf(t: schema.Tree, id: int): int[] {
+  let out: int[] = []
+  if (id < 0) {
+    return out
+  }
+  if (t.nodes[id].tag == tag.CASE_STMT) {
+    out.push(id)
+  }
+  for (const kid of t.nodes[id].kids) {
+    for (const each of casesOf(t, kid)) {
+      out.push(each)
+    }
+  }
+  return out
+}
+
+function labelsOf(t: schema.Tree, id: int): string[] {
+  let out: string[] = []
+  const kids = t.nodes[id].kids
+  for (let i = 0; i + 1 < kids.length; i += 1) {
+    if (kids[i] < 0) {
+      continue
+    }
+    const ref = t.nodes[kids[i]].tag == tag.NAME ? t.nodes[kids[i]].ref : -1
+    const value = ref >= 0 && t.nodes[ref].tag == tag.GLOBAL ? t.nodes[ref].kids[1] : kids[i]
+    out.push(t.nodes[value].text)
+  }
+  return out
+}

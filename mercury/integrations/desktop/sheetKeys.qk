@@ -1,0 +1,150 @@
+type Place = { cell: atspiItems.Cell | null, run: int | null, tabs: int }
+
+type Count = { letters: bool, formula: bool, deaf: bool, place: Place | null, passed: (atspiItems.Cell | null)[] }
+
+const BEHIND_MS = 4000
+const BUSY_WAIT_MS = 10000
+const STILL_MS = 60
+const POLL_MS = 2
+const FORMULA_STARTS = ["=", "+", "-"]
+
+let count: Count = { letters: false, formula: false, deaf: false, place: null, passed: [] }
+
+door function countNow(): Count {
+  return count
+}
+
+door function left() {
+  count = { letters: false, formula: false, deaf: false, place: null, passed: [] }
+}
+
+door function deafened() {
+  count.deaf = true
+}
+
+door function lettered(cell: atspiItems.Cell | null, first: string) {
+  count.letters = true
+  count.formula ||= FORMULA_STARTS.includes(first)
+  count.place = count.place ?? { cell, run: null, tabs: 0 }
+}
+
+door function stepped(character: string) {
+  count = { letters: false, formula: count.formula, deaf: count.deaf, place: next(count.place, character), passed: [...count.passed, count.place == null ? null : count.place.cell] }
+}
+
+door function stands(cell: atspiItems.Cell | null) {
+  const run = count.place == null ? null : count.place.run
+  const tabs = count.place == null ? 0 : count.place.tabs
+  const from = run == null && cell != null && tabs > 0 ? max(0, cell.column - tabs) : run
+  count = { letters: false, formula: false, deaf: count.deaf, place: { cell, run: from, tabs: cell == null ? tabs : 0 }, passed: [] }
+}
+
+function moves(character: string): bool {
+  return character == "\t" || character == "\n"
+}
+
+function lost(held: Count): bool {
+  return held.place != null && held.place.cell == null
+}
+
+function waits(character: string): bool {
+  const held = countNow()
+  return moves(character) && !held.deaf && (!held.letters || lost(held))
+}
+
+function shown(sheet: atspiDesktop.Sheet): string | null uses shell, clock {
+  return atspiDesktop.cellOf(sheet) catch (e: system.Missing) { return null }
+}
+
+function stood(sheet: atspiDesktop.Sheet): string | null uses files, shell, network, clock {
+  if (sheet.columns > 0) {
+    desktopObserver.watching(sheet.pid)
+  }
+  x11Background.awaited(BUSY_WAIT_MS)
+  return shown(sheet)
+}
+
+function next(place: Place | null, character: string): Place {
+  const cell = place == null ? null : place.cell
+  const run = place == null ? null : place.run
+  if (cell == null) {
+    return { cell: null, run, tabs: character == "\t" && place != null ? place.tabs + 1 : 0 }
+  }
+  return character == "\t" ? { cell: { row: cell.row, column: cell.column + 1 }, run: run ?? cell.column, tabs: 0 } : { cell: { row: cell.row + 1, column: run ?? cell.column }, run, tabs: 0 }
+}
+
+function sameCell(a: atspiItems.Cell | null, b: atspiItems.Cell | null): bool {
+  return a != null && b != null && a.row == b.row && a.column == b.column
+}
+
+function arrived(sheet: atspiDesktop.Sheet, held: Count, from: string | null): string | null uses files, shell, network, clock {
+  const cell = held.place == null ? null : held.place.cell
+  const end = clock.awake() + BUSY_WAIT_MS
+  let last = shown(sheet)
+  let since = clock.awake()
+  while (clock.awake() < end) {
+    const now = shown(sheet)
+    const at = now == null ? null : atspiItems.cellNamed(now)
+    if (sameCell(at, cell)) {
+      return now
+    }
+    if (now != last) {
+      last = now
+      since = clock.awake()
+    }
+    const behind = now == from || (at == null ? held.formula : held.passed.some(each => sameCell(each, at)))
+    if (now == null || clock.awake() - since >= (behind ? BEHIND_MS : STILL_MS)) {
+      return now
+    }
+    clock.sleep(POLL_MS)
+  }
+  return last
+}
+
+function told(held: Count, name: string | null) {
+  const cell = held.place == null ? null : held.place.cell
+  if (cell == null || name == null || sameCell(atspiItems.cellNamed(name), cell)) {
+    return
+  }
+  hostTrail.note(`the box of the sheet says ${name}, not ${atspiItems.cellName(cell.row, cell.column)}`)
+}
+
+function before(sheet: atspiDesktop.Sheet, character: string): string | null uses files, shell, network, clock {
+  const held = countNow()
+  if (!moves(character)) {
+    if (!held.letters) {
+      const name = held.place == null ? stood(sheet) : null
+      lettered(name == null ? null : atspiItems.cellNamed(name), character)
+    }
+    return null
+  }
+  if (held.deaf || (held.letters && !lost(held))) {
+    stepped(character)
+    return null
+  }
+  const name = held.passed.length > 0 ? arrived(sheet, held, null) : held.place == null ? stood(sheet) : shown(sheet)
+  stands(name == null ? null : atspiItems.cellNamed(name))
+  return name
+}
+
+function after(sheet: atspiDesktop.Sheet, from: string, character: string) uses files, shell, network, clock {
+  stepped(character)
+  const held = countNow()
+  const name = arrived(sheet, held, from)
+  told(held, name)
+  stands(name == null ? null : atspiItems.cellNamed(name))
+  if (name == "") {
+    deafened()
+  }
+}
+
+function landed(sheet: atspiDesktop.Sheet) uses files, shell, network, clock {
+  const held = countNow()
+  if (held.passed.length > 0 && !held.deaf) {
+    told(held, arrived(sheet, held, null))
+  }
+  if (held.letters) {
+    x11Background.awaited(BUSY_WAIT_MS)
+  }
+  left()
+}

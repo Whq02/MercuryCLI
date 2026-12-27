@@ -1,0 +1,522 @@
+const HIT_BYTES = 8388608
+const HIT_COLUMNS = "400"
+const LOOKED = 24
+const WEIGHED = 2000
+const LISTED = 8
+const NEAR = 40
+const SMALL_FILE = 2097152
+const DECLARING = ["class", "interface", "struct", "enum", "trait", "type", "fn", "func", "fun", "function", "const", "constexpr", "let", "var", "val", "static", "mod", "module", "namespace", "record", "object", "protocol", "actor", "union", "macro_rules", "typedef", "typealias", "associatedtype", "alias", "sub", "proc", "procedure", "concept", "extension", "mixin", "package", "newtype", "data", "instance", "theorem", "lemma", "local"]
+const LEADING = ["return", "await", "new", "yield", "throw", "throws", "raise", "in", "not", "and", "or", "else", "elif", "if", "while", "for", "case", "import", "from", "delete", "typeof", "go", "defer", "use", "using", "require", "assert", "del", "when", "unless", "until", "then", "do", "is", "as", "where", "with", "match", "select", "echo", "print", "extends", "implements", "try", "catch", "export"]
+const STUBS = [".h", ".hh", ".hpp", ".hxx", ".pyi", ".d.ts", ".d.mts", ".d.cts", ".mli"]
+const ONE_SPACE = [".cs", ".rb", ".swift", ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".m", ".mm"]
+const FOLDER_FILES = ["index", "mod", "lib", "main", "__init__", "init"]
+const LOCAL_KINDS = [13, 14]
+const FUNCTION_KINDS = [6, 9, 12]
+
+type Hit = { path: string, line: int, text: string, at: int, rank: int }
+
+type Row = { label: string, holders: string[], outer: string[], spaced: bool, kind: string, path: string, line: int, character: int, local: bool, declared: bool }
+
+type Place = { path: string, line: int, character: int }
+
+type Resolved = { place: Place | null, refusal: ideResult.Note | null }
+
+type Ask = { symbol: string, paths: string[] }
+
+function nameByte(c: int): bool {
+  return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95 || c == 36 || c >= 128
+}
+
+function namesIn(text: string): string[] {
+  let out: string[] = []
+  let i = 0
+  while (i < text.length) {
+    let end = i
+    while (end < text.length && nameByte(text.charCodeAt(end))) {
+      end += 1
+    }
+    if (end == i) {
+      i += 1
+      continue
+    }
+    out.push(end == text.length - 1 && (text[end] == "?" || text[end] == "!") ? text.slice(i) : text.slice(i, end))
+    i = end
+  }
+  return out
+}
+
+function withoutArguments(text: string): string {
+  if (!text.endsWith(")")) {
+    return text
+  }
+  let depth = 0
+  for (let i = text.length - 1; i > 0; i -= 1) {
+    if (text[i] == ")") {
+      depth += 1
+    } else if (text[i] == "(") {
+      depth -= 1
+      if (depth == 0) {
+        return text.slice(0, i)
+      }
+    }
+  }
+  return text
+}
+
+function withoutTypes(text: string): string {
+  let out = ""
+  let depth = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (c == "<" || c == "[") {
+      depth += 1
+    } else if ((c == ">" || c == "]") && depth > 0) {
+      depth -= 1
+    } else if (depth == 0) {
+      out += c
+    }
+  }
+  return out
+}
+
+function spelled(symbol: string): string {
+  return withoutArguments(symbol.trim())
+}
+
+function partsOf(symbol: string): string[] {
+  return namesIn(withoutTypes(spelled(symbol)))
+}
+
+function typeLike(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    if (!nameByte(text.charCodeAt(i)) && !" \t<>[].,*&:~?@'|".includes(text[i])) {
+      return false
+    }
+  }
+  return true
+}
+
+function afterReceiver(text: string): string {
+  const rest = text.trimStart()
+  const end = rest.startsWith("(") ? rest.indexOf(")") : -1
+  return end < 0 ? rest : rest.slice(end + 1)
+}
+
+function rankOf(text: string, at: int, length: int): int {
+  const head = text.slice(0, at)
+  let from = -1
+  let word = ""
+  let i = 0
+  while (i < head.length) {
+    let end = i
+    while (end < head.length && nameByte(head.charCodeAt(end))) {
+      end += 1
+    }
+    if (end == i) {
+      i += 1
+      continue
+    }
+    word = head.slice(i, end)
+    if (DECLARING.includes(word) || word.startsWith("def")) {
+      from = end
+    }
+    i = end
+  }
+  if (from >= 0 && typeLike(afterReceiver(head.slice(from)))) {
+    return 2
+  }
+  const bare = head.trim()
+  if (bare.startsWith("//") || bare.startsWith("*") || bare.startsWith("/*") || bare.startsWith("--") || bare == "#" || bare.startsWith("# ")) {
+    return -1
+  }
+  if (!typeLike(bare) || bare.endsWith(".") || bare.endsWith("->") || LEADING.includes(word)) {
+    return 0
+  }
+  const next = text.slice(at + length).trimStart()
+  return next == "" || nameByte(next.charCodeAt(0)) || "(<:={;?![,|*&".includes(next[0]) ? 1 : 0
+}
+
+function wordAt(text: string, leaf: string, from: int): int {
+  let at = text.indexOf(leaf, from)
+  while (at >= 0) {
+    const end = at + leaf.length
+    if ((at == 0 || !nameByte(text.charCodeAt(at - 1))) && (end >= text.length || !nameByte(text.charCodeAt(end)))) {
+      return at
+    }
+    at = text.indexOf(leaf, at + 1)
+  }
+  return -1
+}
+
+function hitsIn(path: string, line: int, text: string, leaf: string): Hit[] {
+  let out: Hit[] = []
+  let at = wordAt(text, leaf, 0)
+  while (at >= 0) {
+    out.push({ path, line, text, at, rank: rankOf(text, at, leaf.length) })
+    at = wordAt(text, leaf, at + leaf.length)
+  }
+  return out
+}
+
+function hitsOfFile(path: string, leaf: string): Hit[] uses files {
+  const body = files.read(path) catch {
+    return []
+  }
+  let out: Hit[] = []
+  let line = 0
+  for (const row of body.split("\n")) {
+    line += 1
+    for (const hit of hitsIn(path, line, row, leaf)) {
+      out.push(hit)
+    }
+  }
+  return out
+}
+
+function servedHere(cwd: string): string[] uses files, shell {
+  let out: string[] = []
+  for (const row of lspConfig.getAllLspServers(cwd)) {
+    for (const extension of row.config.extensionToLanguage.keys()) {
+      const dotted = extension.startsWith(".") ? extension.toLowerCase() : `.${extension.toLowerCase()}`
+      if (dotted != "." && !out.includes(dotted)) {
+        out.push(dotted)
+      }
+    }
+  }
+  return out
+}
+
+function hitsOfFolder(folder: string, leaf: string, cwd: string, seat: string): Hit[] uses files, shell, clock {
+  const denial = filesystem.readDenial(permissionDoor.toolPermissionContext(), folder)
+  const here = servedHere(cwd)
+  const endings = [...here, ...serverCatalogue.extensions().filter(extension => !here.includes(extension))].map(extension => extension.slice(1))
+  const args = ["--null", "-n", "--with-filename", "--max-columns", HIT_COLUMNS, "--type-add", `served:*.{${endings.join(",")}}`, "--type", "served", "-F", "-e", leaf]
+  const answer = ripgrep.ripGrepAnswer(args, folder, 0, seat, [], null, null, globPattern.linkPolicy(folder, false, (path, real) => filesystem.readDeniedBy(denial, real)), HIT_BYTES) catch {
+    return []
+  }
+  let out: Hit[] = []
+  let withheld: Map<string, bool> = new Map()
+  let served: Map<string, bool> = new Map(here.map(extension => [extension, true]))
+  for (const row of answer.lines) {
+    const cut = row.indexOf("\0")
+    const colon = row.indexOf(":", cut + 1)
+    const line = cut < 0 || colon < 0 ? null : parseInt(row.slice(cut + 1, colon))
+    if (line == null) {
+      continue
+    }
+    const path = filesPath.expandPath(row.slice(0, cut), folder)
+    if (!withheld.has(path)) {
+      const extension = filesPath.extname(path)
+      if (!served.has(extension)) {
+        served.set(extension, serverCatalogue.installed(extension, cwd))
+      }
+      withheld.set(path, served.get(extension) != true || filesystem.readDeniedBy(denial, path) || filesystem.isProjectEnvFileName(path))
+    }
+    if (withheld.get(path) == true) {
+      continue
+    }
+    for (const hit of hitsIn(path, line, row.slice(colon + 1), leaf)) {
+      out.push(hit)
+    }
+  }
+  return out
+}
+
+function trailOf(path: string, cwd: string): string[] uses files {
+  let parts = lspFormatters.displayPath(path, cwd).split("/")
+  const last = parts.length - 1
+  const dot = parts[last].indexOf(".")
+  const stem = dot > 0 ? parts[last].slice(0, dot) : parts[last]
+  parts[last] = stem
+  return FOLDER_FILES.includes(stem) && parts.length > 1 ? parts.slice(0, last) : parts
+}
+
+function holdsOthers(path: string, parts: string[]): bool uses files {
+  if (parts.length < 2) {
+    return true
+  }
+  const size = files.stat(path).size catch {
+    return false
+  }
+  const body = size > SMALL_FILE ? "" : files.read(path) catch {
+    return false
+  }
+  const lower = body.toLowerCase()
+  const named = path.toLowerCase()
+  return size > SMALL_FILE || parts.slice(0, parts.length - 1).every(part => lower.includes(part.toLowerCase()) || named.includes(part.toLowerCase()))
+}
+
+function candidates(hits: Hit[], parts: string[], readable: (path: string) => bool uses files, shell, random): string[] uses files, shell, random {
+  let best: Map<string, int> = new Map()
+  for (const hit of hits) {
+    best.set(hit.path, math.max(best.get(hit.path) ?? -1, hit.rank))
+  }
+  const named = best.keys().filter(path => (best.get(path) ?? 0) > 0)
+  const order = named.sorted((a, b) => (best.get(b) ?? 0) != (best.get(a) ?? 0) ? (best.get(b) ?? 0) - (best.get(a) ?? 0) : a.length - b.length)
+  let held: string[] = []
+  let others: string[] = []
+  for (const path of order.slice(0, WEIGHED)) {
+    if (held.length == LOOKED) {
+      break
+    }
+    if (!readable(path)) {
+      continue
+    }
+    if (holdsOthers(path, parts)) {
+      held.push(path)
+    } else if (others.length < LOOKED) {
+      others.push(path)
+    }
+  }
+  return held.length > 0 ? held : others
+}
+
+function rowsOf(symbols: json.Value[], path: string, body: string, leaf: string): Row[] {
+  const lines = body.split("\n")
+  let out: Row[] = []
+  function visit(row: json.Value, outer: string[], within: int) {
+    const label = withoutTypes(withoutArguments(wirecore.text(row, "name").trim()))
+    const names = namesIn(label)
+    const kind = wirecore.number(row, "kind")
+    const owner = wirecore.text(row, "containerName")
+    const holders = names.slice(0, math.max(0, names.length - 1))
+    const around = owner == "" ? outer : outer.concat([namesIn(withoutTypes(owner)).join(" ")])
+    if (names.length > 0 && names[names.length - 1].toLowerCase() == leaf.toLowerCase()) {
+      const own = names[names.length - 1]
+      const start = wirecore.at(wirecore.at(row, "selectionRange") ?? wirecore.at(wirecore.at(row, "location"), "range"), "start")
+      let line = wirecore.number(start, "line")
+      const first = wirecore.number(start, "character")
+      const text = line < lines.length ? lines[line] : ""
+      let at = wordAt(text, own, first < 0 ? 0 : workspaceEditApply.unitsToBytes(text, 0, text.length, first))
+      for (let below = line + 1; at < 0 && below < lines.length && below < line + 6; below += 1) {
+        at = wordAt(lines[below], own, 0)
+        if (at >= 0) {
+          line = below
+        }
+      }
+      const cut = label.length - own.length
+      const spaced = holders.length > 0 && cut > 0 && (label[cut - 1] == " " || label[cut - 1] == "\t")
+      out.push({
+        label: own, holders, outer: around, spaced, kind: lspFormatters.symbolKindName(wirecore.at(row, "kind")), path, line: line + 1,
+        character: at < 0 ? first + 1 : workspaceEditApply.bytesToUnits(lines[line], 0, at) + 1,
+        local: FUNCTION_KINDS.includes(within) && LOCAL_KINDS.includes(kind),
+        declared: at >= 0 && rankOf(lines[line], at, own.length) > 0
+      })
+    }
+    for (const child of wirecore.list(row, "children")) {
+      visit(child, around.concat([names.join(" ")]), kind)
+    }
+  }
+  for (const row of symbols) {
+    visit(row, [], 0)
+  }
+  return out
+}
+
+function score(row: Row, parts: string[], trail: string[], folded: bool): int {
+  const same = (a: string, b: string) => folded ? a.toLowerCase() == b.toLowerCase() : a == b
+  const leaf = parts[parts.length - 1]
+  if (!same(row.label, leaf)) {
+    return 0
+  }
+  const plain = row.declared && !row.local
+  if (parts.length == 1) {
+    return !plain ? 1 : row.spaced ? 2 : row.outer.length + row.holders.length > 0 ? 3 : 4
+  }
+  let chain = trail.map(part => ({ words: [part], path: true }))
+  for (const holder of row.outer) {
+    chain.push({ words: holder.split(" "), path: false })
+  }
+  if (row.spaced) {
+    chain.push({ words: row.holders, path: false })
+  } else {
+    for (const holder of row.holders) {
+      chain.push({ words: [holder], path: false })
+    }
+  }
+  let made = row.declared ? 5 : 1
+  let at = chain.length - 1
+  for (let i = parts.length - 2; i >= 0; i -= 1) {
+    let skipped = 0
+    while (at >= 0 && !chain[at].words.some(word => same(word, parts[i]))) {
+      at -= 1
+      skipped += 1
+    }
+    if (at < 0) {
+      return 0
+    }
+    const words = chain[at].words
+    if (skipped > 0 || chain[at].path) {
+      made = math.min(made, 4)
+    }
+    if (!same(words[words.length - 1], parts[i])) {
+      made = math.min(made, 3)
+    }
+    at -= 1
+  }
+  return made
+}
+
+function chainOf(row: Row): string {
+  return row.outer.map(holder => holder.slice(holder.lastIndexOf(" ") + 1)).concat(row.spaced ? [] : row.holders).concat([row.label]).join(".")
+}
+
+function endsAs(path: string, endings: string[]): bool {
+  const lower = path.toLowerCase()
+  return endings.some(ending => lower.endsWith(ending))
+}
+
+function chosen(rows: Row[], parts: string[], cwd: string): Row[] uses files {
+  for (const folded of [false, true]) {
+    let best = 0
+    let held: Row[] = []
+    for (const row of rows) {
+      const made = score(row, parts, trailOf(row.path, cwd), folded)
+      if (made > best) {
+        best = made
+        held = [row]
+      } else if (made == best && made > 0) {
+        held.push(row)
+      }
+    }
+    if (held.length == 0) {
+      continue
+    }
+    const bodies = held.filter(row => !endsAs(row.path, STUBS))
+    let out: Row[] = []
+    for (const row of bodies.length > 0 ? bodies : held) {
+      const chain = chainOf(row)
+      if (!out.some(other => chainOf(other) == chain && (other.path == row.path || endsAs(row.path, ONE_SPACE)))) {
+        out.push(row)
+      }
+    }
+    return out
+  }
+  return []
+}
+
+function declared(mut w: lspServerManager.World, ask: Ask, cwd: string): Row[] uses files, shell, network, clock {
+  const parts = partsOf(ask.symbol)
+  let rows: Row[] = []
+  let opened: string[] = []
+  for (const path of ask.paths) {
+    try {
+      const i = lspServerManager.ensureServerStarted(w, path)
+      if (i < 0) {
+        continue
+      }
+      const uri = hostPaths.documentUri(path)
+      const body = files.read(path)
+      if (lspServerManager.isTrackedCurrent(w, uri, i)) {
+        lspServerManager.revalidate(w, uri, path)
+      } else {
+        lspServerManager.openQuietly(w, i, path, body)
+        opened.push(path)
+      }
+      const answer = lspServerInstance.sendRequest(w, lspServerManager.getServerForFile(w, path), "textDocument/documentSymbol", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
+      rows = rows.concat(rowsOf(answer != null && answer.kind == "list" ? answer.list : [], path, body, parts[parts.length - 1]))
+    } catch (e: lspServerManager.LspError | FileError) {
+      continue
+    }
+  }
+  const out = chosen(rows, parts, cwd)
+  for (const path of opened) {
+    if (out.length != 1 || out[0].path != path) {
+      lspServerManager.closeFile(w, path) catch (e: lspServerManager.LspError) {
+        w.documents.delete(hostPaths.documentUri(path))
+      }
+    }
+  }
+  return out.length > 0 ? out : chosen(rows, [parts[parts.length - 1]], cwd).map(row => ({ ...row, declared: false }))
+}
+
+function listed(rows: Row[], cwd: string): string uses files {
+  let out = rows.slice(0, LISTED).map(row => `  ${chainOf(row)} (${row.kind}) ${lspFormatters.displayPath(row.path, cwd)}:${row.line}`)
+  if (rows.length > LISTED) {
+    out.push(`  +${rows.length - LISTED}`)
+  }
+  return out.join("\n")
+}
+
+function placeOf(hit: Hit): Place {
+  return { path: hit.path, line: hit.line, character: workspaceEditApply.bytesToUnits(hit.text, 0, hit.at) + 1 }
+}
+
+function found(place: Place): Resolved {
+  return { place, refusal: null }
+}
+
+function refused(refusal: ideResult.Note): Resolved {
+  return { place: null, refusal }
+}
+
+function writtenAs(hits: Hit[], symbol: string, leaf: string): Hit[] {
+  const whole = spelled(symbol)
+  return whole == leaf ? hits : hits.filter(hit => hit.text.slice(0, hit.at + leaf.length).endsWith(whole))
+}
+
+function onLine(hits: Hit[], symbol: string, leaf: string, file: string, line: int, character: int | null, writes: bool): Resolved {
+  let here = hits.filter(hit => hit.line == line)
+  if (here.length == 0) {
+    const near = hits.filter(hit => math.abs(hit.line - line) <= NEAR).sorted((a, b) => math.abs(a.line - line) - math.abs(b.line - line))
+    if (near.length == 0 || writes) {
+      return refused(ideResult.fill(near.length == 0 ? ideResultWords.symbolNotNearLine : ideResultWords.symbolOnOtherLine, { symbol: leaf, line: `${line}`, file, near: near.length == 0 ? "" : `${near[0].line}` }))
+    }
+    here = near.filter(hit => hit.line == near[0].line)
+  }
+  const exact = writtenAs(here, symbol, leaf)
+  const named = exact.length > 0 ? exact : here
+  const declaring = named.filter(hit => hit.rank > 0 && named.every(other => other.at == hit.at || other.rank < hit.rank))
+  const held = character == null && declaring.length == 1 ? declaring : named
+  if (held.length == 1) {
+    return found(placeOf(held[0]))
+  }
+  if (character != null) {
+    return found(held.map(placeOf).sorted((a, b) => math.abs(a.character - character) - math.abs(b.character - character))[0])
+  }
+  return refused(ideResult.fill(ideResultWords.symbolTwiceOnLine, { symbol: leaf, line: `${held[0].line}`, file, count: `${held.length}`, places: held.map(hit => `${placeOf(hit).character}`).join(", ") }))
+}
+
+function resolve(symbol: string, filePath: string, line: int | null, character: int | null, writes: bool, cwd: string, seat: string, readable: (path: string) => bool uses files, shell, random, ask: (body: Ask) => Row[] uses files, shell, screen, network, clock, random, secrets): Resolved uses files, shell, screen, network, clock, random, secrets {
+  const parts = partsOf(symbol)
+  if (parts.length == 0) {
+    return refused(ideResult.fill(ideResultWords.symbolWithoutName, { symbol }))
+  }
+  const leaf = parts[parts.length - 1]
+  const file = filePath == "" ? "" : lspFormatters.displayPath(filePath, cwd)
+  const inFile = filePath == "" ? [] : hitsOfFile(filePath, leaf)
+  if (filePath != "" && line != null) {
+    return onLine(inFile, symbol, leaf, file, line, character, writes)
+  }
+  if (inFile.length > 0) {
+    const rows = ask({ symbol, paths: [filePath] }).filter(row => row.declared)
+    if (rows.length == 1) {
+      return found({ path: rows[0].path, line: rows[0].line, character: rows[0].character })
+    }
+    if (rows.length > 1) {
+      return refused(ideResult.fill(ideResultWords.symbolAmbiguous, { symbol, count: `${rows.length}`, rows: listed(rows, cwd) }))
+    }
+    const used = writtenAs(inFile, symbol, leaf).filter(hit => hit.rank >= 0)
+    if (used.length > 0) {
+      return found(placeOf(used[0]))
+    }
+  }
+  const hits = hitsOfFolder(cwd, leaf, cwd, seat)
+  const paths = candidates(hits, parts, readable)
+  const rows = paths.length == 0 ? [] : ask({ symbol, paths })
+  const own = rows.filter(row => row.declared)
+  if (filePath != "") {
+    return refused(own.length == 0 ? ideResult.fill(ideResultWords.symbolNotInFile, { symbol, file }) : ideResult.fill(ideResultWords.symbolInOtherFile, { symbol, file, rows: listed(own, cwd) }))
+  }
+  if (own.length == 1) {
+    return found({ path: own[0].path, line: own[0].line, character: own[0].character })
+  }
+  if (own.length > 1) {
+    return refused(ideResult.fill(ideResultWords.symbolAmbiguous, { symbol, count: `${own.length}`, rows: listed(own, cwd) }))
+  }
+  const used = writtenAs(hits, symbol, leaf).filter(hit => hit.rank >= 0).sorted((a, b) => b.rank - a.rank).find(hit => readable(hit.path))
+  if (used != null) {
+    return found(placeOf(used))
+  }
+  return refused(rows.length == 0 ? ideResult.fill(ideResultWords.symbolNowhere, { symbol }) : ideResult.fill(ideResultWords.symbolElsewhere, { symbol, name: leaf, rows: listed(rows, cwd) }))
+}

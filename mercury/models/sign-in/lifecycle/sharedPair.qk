@@ -1,0 +1,151 @@
+const MARKS_FILE = ".shared-sign-ins.json"
+const LOCK_STALE_MS = 17000
+const LOCK_PATIENCE_MS = 18000
+const LOCK_POLL_MS = 100
+
+type Mark = { theirs: string, ours: string }
+
+type MarksFile = { version: int, pairs?: Map<string, Mark> }
+
+type Marks = {
+  seen: ((token: string) => string uses secrets, files, shell fails secrets.Exposed | secrets.Denied),
+  saw: ((theirs: string, ours: string) => void uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied),
+  left: (() => void uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied),
+}
+
+type Former = {
+  file: string,
+  under: string,
+  byHolder: bool | null,
+  marks: Marks,
+  person: ((record: json.Value) => bool uses secrets, files, shell),
+  follow: ((record: json.Value, token: string, now: int) => refreshTurn.Renewal uses secrets, files, shell, clock),
+  exchange: ((token: string, now: int) => refreshTurn.Renewal uses files, shell, clock, network, random, screen, secrets fails secrets.Exposed | secrets.Denied),
+  written: ((held: Map<string, json.Value>) => Map<string, json.Value> uses secrets, files, shell fails secrets.Exposed | secrets.Denied),
+}
+
+function printOf(token: string): string {
+  return credentialIdentity.credentialFingerprint(token)
+}
+
+function marksPath(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", MARKS_FILE)
+}
+
+function change(next: (pairs: Map<string, Mark>) => Map<string, Mark>) uses files, shell {
+  const empty: MarksFile = { version: 1 }
+  signInLedger.changeFacts(marksPath(), empty, file => ({ version: 1, pairs: next(file.pairs ?? new Map()) }))
+}
+
+function seen(name: string, token: string): string uses files, shell {
+  const file: MarksFile = json.parse(files.read(marksPath())) catch {
+    return ""
+  }
+  const mark = file.pairs?.get(name)
+  return mark != null && mark.ours == printOf(token) ? mark.theirs : ""
+}
+
+function saw(name: string, theirs: string, ours: string) uses files, shell {
+  change(pairs => {
+    let next = pairs
+    next.set(name, { theirs: printOf(theirs), ours: printOf(ours) })
+    return next
+  })
+}
+
+function left(name: string) uses files, shell {
+  change(pairs => {
+    let next = pairs
+    next.delete(name)
+    return next
+  })
+}
+
+function marksOf(name: string): Marks {
+  return { seen: token => seen(name, token), saw: (theirs, ours) => saw(name, theirs, ours), left: () => left(name) }
+}
+
+function withPair(held: Map<string, json.Value>, expiry: string, accessToken: string, refreshToken: string, expiresAtMs: int | null): Map<string, json.Value> {
+  let next = held
+  next.set("accessToken", { kind: "string", string: accessToken })
+  next.set("refreshToken", { kind: "string", string: refreshToken })
+  next.set(expiry, expiresAtMs == null ? null : { kind: "int", int: expiresAtMs })
+  return next
+}
+
+function heldIn(former: Former, record: Map<string, json.Value> | null): Map<string, json.Value> {
+  const held = record?.get(former.under)
+  return held != null && held.kind == "map" ? held.map : new Map()
+}
+
+function refreshIn(former: Former, record: Map<string, json.Value> | null): string {
+  return wirecore.text({ kind: "map", map: heldIn(former, record) }, "refreshToken").trim()
+}
+
+function moved(former: Former, record: Map<string, json.Value> | null, before: string, token: string): bool uses secrets, files, shell {
+  const theirs = refreshIn(former, record)
+  return record != null && theirs != "" && theirs != token && printOf(theirs) != before && former.person({ kind: "map", map: record })
+}
+
+function followed(former: Former, record: Map<string, json.Value>, token: string): refreshTurn.Renewal uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied {
+  const theirs = refreshIn(former, record)
+  const landed = former.follow({ kind: "map", map: record }, token, clock.now())
+  if (landed.state == "renewed") {
+    former.marks.saw(theirs, theirs)
+  }
+  return landed
+}
+
+function underLocks(road: refreshTurn.Road, former: Former, path: string, before: string, token: string): refreshTurn.Renewal uses files, shell, clock, network, random, screen, secrets fails secrets.Exposed | secrets.Denied {
+  const record = theirStore.readFile(path)
+  const theirs = refreshIn(former, record)
+  const ahead = moved(former, record, before, token)
+  if (record == null || (!ahead && theirs != token && printOf(theirs) != before)) {
+    former.marks.left()
+    return former.exchange(token, clock.now())
+  }
+  let mine = token
+  if (ahead) {
+    const landed = followed(former, record, token)
+    if (landed.state != "renewed" || !refreshTurn.due(road, clock.now())) {
+      return landed
+    }
+    mine = theirs
+  }
+  const outcome = former.exchange(mine, clock.now())
+  if (outcome.state == "renewed") {
+    const pair = former.written(heldIn(former, record))
+    const ours = wirecore.text({ kind: "map", map: pair }, "refreshToken")
+    let whole = record
+    whole.set(former.under, { kind: "map", map: pair })
+    if (whole.has("lastRefreshMs")) {
+      whole.set("lastRefreshMs", { kind: "int", int: clock.now() })
+    }
+    const kept = theirStore.writeFile(path, `${jsonPretty.pretty({ kind: "map", map: whole })}\n`)
+    former.marks.saw(kept ? ours : theirs, ours)
+  }
+  return outcome
+}
+
+function renewal(road: refreshTurn.Road, former: Former, token: string, now: int): refreshTurn.Renewal uses files, shell, clock, network, random, screen, secrets fails secrets.Exposed | secrets.Denied {
+  const before = former.marks.seen(token)
+  const path = before == "" ? null : theirStore.authFile(former.file)
+  if (path == null) {
+    return former.exchange(token, now)
+  }
+  const until = clock.awake() + LOCK_PATIENCE_MS
+  let both = theirStore.lockBoth(path, former.byHolder, LOCK_STALE_MS, now)
+  while (both == null && clock.awake() < until) {
+    clock.sleep(LOCK_POLL_MS)
+    both = theirStore.lockBoth(path, former.byHolder, LOCK_STALE_MS, clock.now())
+  }
+  if (both == null) {
+    const record = theirStore.readFile(path)
+    return record != null && moved(former, record, before, token) ? followed(former, record, token) : refreshTurn.later(refreshTurn.still(road))
+  }
+  try {
+    return underLocks(road, former, path, before, token)
+  } finally {
+    theirStore.unlockBoth(both)
+  }
+}

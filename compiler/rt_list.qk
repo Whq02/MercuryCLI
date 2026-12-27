@@ -45,7 +45,7 @@ function push(h: block, ptr: list, value: int): int {
 function add(ptr: list, value: int, h: block): int {
   const length = load(ptr + layout.LENGTH)
   if (length == load(ptr + layout.CAPACITY)) {
-    const capacity = length * 2 + 8
+    const capacity = layout.listSpace(length)
     store(ptr + layout.DATA, rt_heap.regrow(h, ptr, length * 8, capacity * 8))
     store(ptr + layout.CAPACITY, capacity)
   }
@@ -95,7 +95,7 @@ function pop(h: block, ptr: list, scalar: int): int {
   if (length == 0) {
     return 0
   }
-  const value = get(ptr, length - 1)
+  const value = load(load(ptr + layout.DATA) + (length - 1) * 8)
   store(ptr + layout.LENGTH, length - 1)
   if (scalar != 0) {
     return rt_heap.box(h, value)
@@ -106,7 +106,7 @@ function pop(h: block, ptr: list, scalar: int): int {
 function copy(h: block, ptr: list): list {
   const length = load(ptr + layout.LENGTH)
   const capacity = load(ptr + layout.CAPACITY)
-  const out = make(h, refs(ptr), capacity > 0 ? capacity : 8)
+  const out = make(h, refs(ptr), capacity > 0 ? capacity : layout.FIRST_ITEMS)
   fill(out, load(out + layout.DATA), load(ptr + layout.DATA), length)
   store(out + layout.LENGTH, length)
   return out
@@ -147,7 +147,7 @@ function codes(h: block, ptr: list, text: text): int {
 function room(h: block, ptr: list, need: number): block {
   const capacity = load(ptr + layout.CAPACITY)
   if (need > capacity) {
-    const doubled = capacity * 2 + 8
+    const doubled = layout.listSpace(capacity)
     const grown = need > doubled ? need : doubled
     store(ptr + layout.DATA, rt_heap.regrow(h, ptr, capacity * 8, grown * 8))
     store(ptr + layout.CAPACITY, grown)

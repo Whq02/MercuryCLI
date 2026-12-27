@@ -6,10 +6,6 @@ function argumentHintOf(command: commands.Command): string {
   return command.argumentHint.trim()
 }
 
-function requiresArgument(command: commands.Command): bool {
-  return command.type == "prompt" && argumentHintOf(command).startsWith("<")
-}
-
 function cutWithEllipsis(text: string, budget: int): string {
   if (text.length <= budget) {
     return text

@@ -1,4 +1,4 @@
-type ImageRule = "bytes" | "patches" | "request"
+type ImageRule = "bytes" | "patches"
 
 type OversizedImage = { index: int, size: int, width: int, height: int, patches: int, patchPx: int }
 
@@ -8,9 +8,6 @@ function limitPhrase(limit: int, family: string | null, rule: ImageRule): string
   if (rule == "patches") {
     return `${family ?? "the provider"}'s ${numerals.grouped(limit)}-patch per-image limit`
   }
-  if (rule == "request") {
-    return `${family ?? "the provider"}'s ${textFormat.formatFileSize(limit)} per-request limit`
-  }
   return family != null ? `${family}'s ${textFormat.formatFileSize(limit)} per-image limit` : `the ${textFormat.formatFileSize(limit)} limit`
 }
 
@@ -18,19 +15,11 @@ function sizeOf(image: OversizedImage, rule: ImageRule): string {
   if (rule == "patches") {
     return `${image.width}x${image.height} px (${numerals.grouped(image.patches)} patches of ${image.patchPx} px)`
   }
-  return `${textFormat.formatFileSize(image.size)}${rule == "bytes" ? " as base64" : ""}`
+  return `${textFormat.formatFileSize(image.size)} as base64`
 }
 
 function describe(oversized: OversizedImage[], limit: int, family: string | null, rule: ImageRule): string {
   const whose = limitPhrase(limit, family, rule)
-  if (rule == "request") {
-    let total = 0
-    for (const image of oversized) {
-      total += image.size
-    }
-    const count = oversized.length == 1 ? "The one image is" : `${oversized.length} images total`
-    return `${count} ${textFormat.formatFileSize(total)} as base64, which exceeds ${whose}. Remove or resize images before sending them.`
-  }
   if (oversized.length == 1) {
     return `Image ${oversized[0].index} is ${sizeOf(oversized[0], rule)}, which exceeds ${whose}. Resize the image before sending it.`
   }
@@ -80,15 +69,6 @@ function findOversizedImages(history: dialog.Turn[], limits: mediaLimits.ImageLi
       return { rule: "patches", limit: patches.count, oversized }
     }
   }
-  if (cap == null) {
-    let total = 0
-    for (const image of images) {
-      total += image.size
-    }
-    if (total > limits.maxRequestBytes) {
-      return { rule: "request", limit: limits.maxRequestBytes, oversized: images }
-    }
-  }
   return null
 }
 
@@ -98,5 +78,5 @@ function validateImagesForAPI(history: dialog.Turn[], model: string): string | n
   if (found == null) {
     return null
   }
-  return describe(found.oversized, found.limit, limits.family == "generic" ? null : limits.family, found.rule)
+  return describe(found.oversized, found.limit, limits.family == "generic" ? null : routeLaw.providerDisplayName(limits.family), found.rule)
 }

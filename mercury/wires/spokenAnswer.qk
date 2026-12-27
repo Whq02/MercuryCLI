@@ -1,0 +1,66 @@
+const NAME = "Answer"
+const CALL_ID = "toolu_"
+const OPENS = regex.compile("^\\s*\\{\\s*\"text\"\\s*:\\s*\"", "")
+const STOPS = regex.compile("[\\\\\"]", "")
+const HIGH_HALF = regex.compile("^\\\\u[dD][89abAB]", "")
+
+type Heard = { rest: string, place: "before" | "inside" | "after" }
+
+function begins(): Heard {
+  return { rest: "", place: "before" }
+}
+
+function escapeEnd(text: string, at: int): int {
+  const half = text.charCodeAt(at + 1) == 117 ? 6 : 2
+  return at + (regex.test(HIGH_HALF, text.slice(at, at + 4)) ? 12 : half)
+}
+
+function plain(written: string): string {
+  const read = wirecore.parse(`"${written}"`)
+  return read != null && read.kind == "string" ? read.string : written
+}
+
+function hears(mut heard: Heard, piece: string): string {
+  let rest = heard.rest + piece
+  if (heard.place == "before") {
+    const opening = regex.find(OPENS, rest, 0)
+    if (opening != null) {
+      heard.place = "inside"
+      rest = rest.slice(opening.end)
+    }
+  }
+  if (heard.place != "inside") {
+    heard.rest = heard.place == "before" ? rest : ""
+    return ""
+  }
+  let words: string[] = []
+  let at = 0
+  while (at < rest.length) {
+    const stop = regex.find(STOPS, rest, at)
+    words.push(rest.slice(at, stop?.start ?? rest.length))
+    at = stop?.start ?? rest.length
+    if (stop == null) {
+      break
+    }
+    if (rest.charCodeAt(at) == 34) {
+      heard.place = "after"
+      break
+    }
+    const end = at + 1 < rest.length ? escapeEnd(rest, at) : rest.length + 1
+    if (end > rest.length) {
+      break
+    }
+    words.push(plain(rest.slice(at, end)))
+    at = end
+  }
+  heard.rest = heard.place == "after" ? "" : rest.slice(at)
+  return words.join("")
+}
+
+function said(part: dialog.Part): bool {
+  return part.kind == "text" && part.id.startsWith(CALL_ID)
+}
+
+function asCall(part: dialog.Part): dialog.Part {
+  return part.kind == "text" && said(part) ? dialog.call(part.id, NAME, `{"text":${wirecore.quote(part.text)}}`) : part
+}

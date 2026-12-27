@@ -1,0 +1,97 @@
+const LIBC = "libc.so.6"
+const SYSTEM = "/usr/lib/libSystem.B.dylib"
+
+function named(pid: int): string {
+  return `quicksilver.pilot.${pid}`
+}
+
+door function address(pid: int): { at: int, size: int } uses shell {
+  const name = named(pid)
+  const at = system.memory(110)
+  system.setWord(at, 2, 1)
+  system.write(at + 3, name)
+  return { at, size: 3 + name.length }
+}
+
+door function rung(_center: int, _observer: int, _name: int, _object: int, _info: int): int {
+  return 0
+}
+
+door function hangMac() uses shell fails system.Missing {
+  const heard = system.callback(rung)
+  const text = windowNative.bytes(named(shell.self()))
+  const name = system.call(windowMac.cf("CFStringCreateWithCString"), "ppp>p", [0, text, 0x08000100])
+  system.release(text)
+  const center = system.call(windowMac.cf("CFNotificationCenterGetDarwinNotifyCenter"), ">p", [])
+  system.call(windowMac.cf("CFNotificationCenterAddObserver"), "pppppp>v", [center, heard, heard, name, 0, 4])
+  windowMac.release(name)
+}
+
+door function hangWindows(): int uses shell fails system.Missing {
+  const name = windowNative.wide(`Local\\${named(shell.self())}`)
+  const event = system.call(windowNative.symbol("kernel32.dll", "CreateEventW"), "pppp>p", [0, 0, 0, name])
+  system.release(name)
+  return event
+}
+
+door function hangLinux(): int uses shell fails system.Missing {
+  const line = system.call(windowNative.symbol(LIBC, "socket"), "ppp>i", [1, 0x80802, 0])
+  if (line < 0) {
+    return 0
+  }
+  const here = address(shell.self())
+  system.call(windowNative.symbol(LIBC, "bind"), "ppp>i", [line, here.at, here.size])
+  system.release(here.at)
+  return line
+}
+
+door function hang(): int uses files, shell fails system.Missing {
+  switch (files.system()) {
+    case "windows": return hangWindows()
+    case "linux": return hangLinux()
+  }
+  hangMac()
+  return 0
+}
+
+door function ringMac(pid: int) uses shell fails system.Missing {
+  const name = windowNative.bytes(named(pid))
+  system.call(windowNative.symbol(SYSTEM, "notify_post"), "p>i", [name])
+  system.release(name)
+}
+
+door function ringWindows(pid: int) uses shell fails system.Missing {
+  const name = windowNative.wide(`Local\\${named(pid)}`)
+  const event = system.call(windowNative.symbol("kernel32.dll", "OpenEventW"), "ppp>p", [2, 0, name])
+  system.release(name)
+  if (event != 0) {
+    system.call(windowNative.symbol("kernel32.dll", "SetEvent"), "p>i", [event])
+    system.call(windowNative.symbol("kernel32.dll", "CloseHandle"), "p>i", [event])
+  }
+}
+
+door function ringLinux(pid: int) uses shell fails system.Missing {
+  const line = system.call(windowNative.symbol(LIBC, "socket"), "ppp>i", [1, 0x80802, 0])
+  if (line < 0) {
+    return
+  }
+  const there = address(pid)
+  system.call(windowNative.symbol(LIBC, "sendto"), "pppppp>p", [line, there.at, 1, 0x4040, there.at, there.size])
+  system.call(windowNative.symbol(LIBC, "close"), "p>i", [line])
+  system.release(there.at)
+}
+
+function ring(pid: int) uses files, shell {
+  if (pid <= 0) {
+    return
+  }
+  try {
+    switch (files.system()) {
+      case "macos": ringMac(pid)
+      case "windows": ringWindows(pid)
+      case "linux": ringLinux(pid)
+    }
+  } catch (e: system.Missing) {
+    return
+  }
+}

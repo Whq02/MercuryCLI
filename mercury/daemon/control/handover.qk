@@ -1,9 +1,10 @@
 const HANDOVER_FORWARD_TIMEOUT_MS = 20000
+const LEAVING_HOST_BOUND_MS = 12000
 const SESSION_FIELDS = ["sessionId", "targetSessionId", "resumeSessionId"]
 const RUNNER_FIELDS = ["short", "runnerId", "workerId"]
 const OPERATOR_GATE_PROTO = 21
 
-type DeployedRuntimeV1 = { script: string, buildTree: string | null, dir: string, layout: "source" | "release", version: string | null }
+type DeployedRuntimeV1 = { script: string, buildTree: string | null, layout: "source" | "release", version: string | null }
 
 type HandoverDecision = { handover: bool, why: string }
 
@@ -14,15 +15,6 @@ type Held = { runnerId: string, sessionId: string, owner: int }
 let predecessor = 0
 let hosts: HandoverHost[] = []
 let planeMovedAt = 0
-
-function parseHandoverFrom(raw: string | null): int | null {
-  const trimmed = (raw ?? "").trim()
-  if (trimmed == "") {
-    return null
-  }
-  const pid = parseInt(trimmed)
-  return pid != null && pid > 0 ? pid : null
-}
 
 function releaseVersionsDir(): string uses files, shell {
   return installLayout.resolveLayoutRoots().versionsDir
@@ -50,7 +42,7 @@ function releaseDeployedRuntime(): DeployedRuntimeV1 | null uses files, shell {
     return null
   }
   const dir = installLayout.versionDir(roots, version)
-  return { script, buildTree: artifactIdentity.buildTreeOf(script), dir, layout: "release", version: manifestVersion(dir) ?? version }
+  return { script, buildTree: artifactIdentity.buildTreeOf(script), layout: "release", version: manifestVersion(dir) ?? version }
 }
 
 function sourceDeployedRuntime(): DeployedRuntimeV1 | null uses files, shell {
@@ -68,7 +60,7 @@ function sourceDeployedRuntime(): DeployedRuntimeV1 | null uses files, shell {
   if (found.kind != "file") {
     return null
   }
-  return { script, buildTree: artifactIdentity.buildTreeOf(script), dir: paths.dirname(filesPath.style(), script), layout: "source", version: null }
+  return { script, buildTree: artifactIdentity.buildTreeOf(script), layout: "source", version: null }
 }
 
 function pathWithin(parent: string, child: string): bool uses files {
@@ -114,17 +106,27 @@ function decideHandover(daemonBuildTree: string | null, deployedBuildTree: strin
   if (healState == "none") {
     return { handover: false, why: "no heal was asked" }
   }
-  if (controlSocket.planeShared() && live > 0) {
+  if (files.system() == "windows" && live > 0) {
     return { handover: false, why: pipeHeldWords(live) }
   }
   return { handover: true, why: `the daemon's build ${daemonBuildTree} is not the deployed ${deployedBuildTree} and its restart ${healState == "armed" ? `waits on ${live} live worker(s)` : "was refused"} \u{2014} a successor on the deployed build takes the plane and the old daemon keeps what it holds` }
+}
+
+function takesThePathInOneStep(): bool uses files, shell {
+  const plane = controlSocket.controlSockPath() catch {
+    return false
+  }
+  const found = files.lstat(plane) catch {
+    return false
+  }
+  return found.kind == "link"
 }
 
 function renameSocketForPredecessor(pid: int): bool uses files, shell, clock, random, screen {
   const from = controlSocket.controlSockPath() catch {
     return false
   }
-  if (controlSocket.planeShared() || !folders.exists(from)) {
+  if (files.system() == "windows" || !folders.exists(from)) {
     return false
   }
   const to = controlSocket.predecessorSockPath(pid) catch {
@@ -146,29 +148,31 @@ function forwardFrame(sockPath: string, line: string, timeoutMs: int): protocol.
   const conn = network.connect(sockPath, timeoutMs) catch {
     return protocol.refused("ENOCONN", "the daemon that holds this session is unreachable")
   }
+  return exchanged(conn, line, timeoutMs)
+}
+
+function exchanged(conn: int, line: string, timeoutMs: int): protocol.DaemonReply uses network, clock {
   const started = clock.awake()
-  let collected: int[] = []
+  let collected = ""
   try {
-    network.send(conn, `${line.endsWith("\n") ? line.slice(0, line.length - 1) : line}\n`.bytes(), timeoutMs)
+    network.sendText(conn, `${line.endsWith("\n") ? line.slice(0, line.length - 1) : line}\n`, timeoutMs)
     while (true) {
       const left = timeoutMs - (clock.awake() - started)
       if (left <= 0) {
         network.close(conn)
         return protocol.refused("ETIMEOUT", "the daemon that holds this session did not answer in time")
       }
-      const chunk = network.receive(conn, 65536, left)
-      if (chunk.length == 0) {
+      const chunk = network.receiveText(conn, 65536, left)
+      if (chunk == "") {
         network.close(conn)
         return protocol.refused("ENOCONN", "the daemon that holds this session is unreachable")
       }
-      for (const b of chunk) {
-        collected.push(b)
-      }
+      collected += chunk
       if (collected.length > protocol.CONTROL_FRAME_CAP) {
         network.close(conn)
         return protocol.refused("EBADMSG", "the daemon that holds this session answered past the frame cap")
       }
-      if (chunk.includes(10)) {
+      if (chunk.includes("\n")) {
         break
       }
     }
@@ -180,7 +184,7 @@ function forwardFrame(sockPath: string, line: string, timeoutMs: int): protocol.
     return protocol.refused("ENOCONN", "the daemon that holds this session is unreachable")
   }
   network.close(conn)
-  const reply = protocol.read(String.fromCharCode(...collected.slice(0, collected.indexOf(10))))
+  const reply = protocol.read(collected.slice(0, collected.indexOf("\n")))
   if (!reply.ok && reply.code == "EBADMSG") {
     return protocol.refused("EBADMSG", "the daemon that holds this session answered an unreadable frame")
   }
@@ -209,7 +213,7 @@ function readHandoverHosts(predecessorPid: int, auth: string): HandoverHost[] us
   while (pending.length > 0) {
     const pid = pending[0]
     pending = pending.slice(1)
-    if (pid == shell.self() || found.some(h => h.pid == pid) || !ownerWatch.isProcessAlive(pid)) {
+    if (pid == shell.self() || found.some(h => h.pid == pid) || !pidAlive.pidAlive(pid)) {
       continue
     }
     let path = ""
@@ -220,22 +224,22 @@ function readHandoverHosts(predecessorPid: int, auth: string): HandoverHost[] us
       continue
     }
     const hello = forwardFrame(path, helloFrame(), 3000)
-    if (!hello.ok || protocol.text(hello.fields, "op") != "hello" || protocol.number(hello.fields, "pid") != pid) {
-      if (ownerWatch.isProcessAlive(pid)) {
+    if (!hello.ok || jsonvalue.textAt(hello.fields, "op") != "hello" || jsonvalue.intOf(hello.fields.get("pid")) != pid) {
+      if (pidAlive.pidAlive(pid)) {
         debugLog.logForDebugging(`[daemon] handover: pid ${pid} did not answer hello (${hello.ok ? "another daemon answered on its path" : hello.error}) \u{2014} it is read as holding every live session no other daemon names`, "debug")
         found.push({ pid, proto: null, runners: null, listedAt: null })
       }
       continue
     }
-    const proto = protocol.number(hello.fields, "proto")
+    const proto = jsonvalue.intOf(hello.fields.get("proto"))
     const listedAt = clock.now()
     const list = forwardFrame(path, listFrame(proto, auth), 3000)
-    if (list.ok && protocol.text(list.fields, "op") == "list") {
+    if (list.ok && jsonvalue.textAt(list.fields, "op") == "list") {
       let runners: string[] = []
       for (const job of protocol.rows(list.fields, "jobs")) {
         const outcome = job.get("outcome")
         if (outcome == null) {
-          runners.push(protocol.text(job, "short"))
+          runners.push(jsonvalue.textAt(job, "short"))
         }
       }
       found.push({ pid, proto, runners, listedAt })
@@ -243,7 +247,7 @@ function readHandoverHosts(predecessorPid: int, auth: string): HandoverHost[] us
       found.push({ pid, proto, runners: null, listedAt: null })
     }
     let earlier = protocol.numbers(hello.fields, "predecessorPids")
-    const one = protocol.number(hello.fields, "predecessorPid")
+    const one = jsonvalue.intOf(hello.fields.get("predecessorPid"))
     if (earlier.length == 0 && one != null) {
       earlier = [one]
     }
@@ -286,7 +290,7 @@ function predecessorPids(): int[] uses shell {
   if (!active()) {
     return []
   }
-  return hostsNow().map(h => h.pid).filter(pid => ownerWatch.isProcessAlive(pid))
+  return hostsNow().map(h => h.pid).filter(pid => pidAlive.pidAlive(pid))
 }
 
 function alive(): bool uses shell {
@@ -325,7 +329,7 @@ function held(): Held[] uses files, shell {
     if (owner == null || !living.includes(owner)) {
       continue
     }
-    if (ownerWatch.isProcessAlive(pid)) {
+    if (pidAlive.pidAlive(pid)) {
       out.push({ runnerId: r.runnerId, sessionId: r.sessionId, owner })
     }
   }
@@ -344,51 +348,116 @@ function runnerOfSession(sessionId: string): string | null uses files, shell {
   return held().find(h => h.sessionId == sessionId)?.runnerId
 }
 
-function ownerOf(runnerId: string): int | null uses files, shell {
-  return held().find(h => h.runnerId == runnerId)?.owner
+function heldOf(raw: Map<string, json.Value>): Held | null uses files, shell {
+  return held().find(h => SESSION_FIELDS.some(field => jsonvalue.textAt(raw, field) == h.sessionId) || RUNNER_FIELDS.some(field => jsonvalue.textAt(raw, field) == h.runnerId))
 }
 
-function hostOf(raw: Map<string, json.Value>): int | null uses files, shell {
-  for (const h of held()) {
-    if (SESSION_FIELDS.some(field => protocol.text(raw, field) == h.sessionId) || RUNNER_FIELDS.some(field => protocol.text(raw, field) == h.runnerId)) {
-      return h.owner
+function goneOf(raw: Map<string, json.Value>): string | null uses files, shell {
+  if (!alive()) {
+    return null
+  }
+  return concourseStore.readSessionWorkers().values().find(r => r.endedAt == null && (SESSION_FIELDS.some(field => jsonvalue.textAt(raw, field) == r.sessionId) || RUNNER_FIELDS.some(field => jsonvalue.textAt(raw, field) == r.runnerId)))?.runnerId
+}
+
+function onItsWay(runnerId: string): bool uses files, shell, clock {
+  const rec = concourseStore.readSessionWorkers().get(runnerId)
+  if (rec == null || rec.endedAt != null || roster.has(runnerId).present || roster.holdsSession(rec.sessionId)) {
+    return false
+  }
+  const record = revive.concourseTranscriptPath(rec)
+  if (record == null || movedChat.of(record) == null) {
+    return false
+  }
+  if (holds(runnerId)) {
+    return true
+  }
+  const left = rec.parkedAt
+  if (left == null) {
+    return rec.parkRequestedAt != null || rec.parkIntent != null
+  }
+  return movedChat.startsAgain(rec.sessionId, record, left, clock.now())
+}
+
+function stayingOf(raw: Map<string, json.Value>): Held | null uses files, shell, clock {
+  const there = heldOf(raw)
+  const runnerId = there?.runnerId ?? goneOf(raw)
+  if (runnerId == null) {
+    return null
+  }
+  const until = clock.awake() + LEAVING_HOST_BOUND_MS
+  while (clock.awake() < until && onItsWay(runnerId)) {
+    clock.sleep(50)
+  }
+  return held().find(h => h.runnerId == runnerId)
+}
+
+function sendsOn(there: Held, raw: Map<string, json.Value>) uses files, shell, clock {
+  const rec = concourseStore.readSessionWorkers().get(there.runnerId)
+  const record = rec == null ? null : revive.concourseTranscriptPath(rec)
+  if (record == null) {
+    return
+  }
+  const line = controlGate.canonicalOp(jsonvalue.textAt(raw, "op")) == sessionVerbs.daemonOp("sendWords")
+  movedChat.sentOn(record, line ? jsonvalue.textAt(raw, "clientMessageId") : "")
+}
+
+function dialed(owner: int): int | null uses files, shell, network {
+  const path = controlSocket.predecessorSockPath(owner) catch {
+    return null
+  }
+  return network.connect(path, HANDOVER_FORWARD_TIMEOUT_MS) catch {
+    return null
+  }
+}
+
+function hasLeft(owner: int): bool uses shell, clock {
+  const until = clock.awake() + LEAVING_HOST_BOUND_MS
+  while (pidAlive.pidAlive(owner) && clock.awake() < until) {
+    clock.sleep(20)
+  }
+  return !pidAlive.pidAlive(owner)
+}
+
+function gatedHostOf(raw: Map<string, json.Value>): int | null uses files, shell, network, clock {
+  const there = active() ? stayingOf(raw) : null
+  if (there == null) {
+    return null
+  }
+  const owner = there.owner
+  const proto = hostsNow().find(h => h.pid == owner)?.proto
+  if (proto == null || proto < OPERATOR_GATE_PROTO) {
+    return null
+  }
+  const conn = dialed(owner)
+  if (conn == null) {
+    if (hasLeft(owner)) {
+      return null
     }
+  } else {
+    network.close(conn)
   }
-  return null
+  sendsOn(there, raw)
+  return owner
 }
 
-function socketFor(raw: Map<string, json.Value>): string | null uses files, shell {
-  const owner = hostOf(raw)
-  if (owner == null) {
+function actForwarded(raw: Map<string, json.Value>, key: string): string | null uses files, shell, network, clock {
+  const there = active() ? stayingOf(raw) : null
+  if (there == null) {
     return null
   }
-  return controlSocket.predecessorSockPath(owner) catch {
-    return null
-  }
+  const owner = there.owner
+  sendsOn(there, raw)
+  let frame = raw
+  frame.set("proto", { kind: "int", int: hostsNow().find(h => h.pid == owner)?.proto ?? protocol.MERCURY_DAEMON_PROTO })
+  frame.set("auth", { kind: "string", string: key })
+  return toHost(owner, json.stringify({ kind: "map", map: frame }))
 }
 
-function gatedHostOf(raw: Map<string, json.Value>): int | null uses files, shell {
-  if (!active()) {
-    return null
+function toHost(owner: int, line: string): string | null uses files, shell, network, clock {
+  const conn = dialed(owner)
+  if (conn == null) {
+    return hasLeft(owner) ? null : protocol.refusal("ENOCONN", "the daemon that holds this session is unreachable")
   }
-  const owner = hostOf(raw)
-  if (owner == null) {
-    return null
-  }
-  const host = hostsNow().find(h => h.pid == owner)
-  const proto = host?.proto
-  return proto != null && proto >= OPERATOR_GATE_PROTO ? owner : null
-}
-
-function forward(line: string, raw: Map<string, json.Value>): string uses files, shell, network, clock {
-  const path = socketFor(raw)
-  const reply = path == null ? protocol.refused("ENOCONN", "the daemon that held this session has left") : forwardFrame(path, line, HANDOVER_FORWARD_TIMEOUT_MS)
+  const reply = exchanged(conn, line, HANDOVER_FORWARD_TIMEOUT_MS)
   return reply.fields.size > 0 ? json.stringify({ kind: "map", map: reply.fields }) : protocol.refusal(reply.code, reply.error)
-}
-
-function handoverRoadOf(raw: Map<string, json.Value>): "here" | "predecessor" uses files, shell {
-  if (!active()) {
-    return "here"
-  }
-  return socketFor(raw) == null ? "here" : "predecessor"
 }

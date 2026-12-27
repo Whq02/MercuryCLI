@@ -72,13 +72,18 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   let generated: schema.Piece[] = []
   let shapes: schema.Shape[] = []
   let lets: int[] = []
+  let count = 0
+  const named = b.named.size > 0 ? b.named : growth.reached(t, b)
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.MEMORY) {
-      lets.push(root)
+      count += 1
+      if (b.mains.length == 0 || named.has(root)) {
+        lets.push(root)
+      }
     }
   }
-  if (lets.length > 0) {
-    generated.push(made(t, b, lets))
+  if (count > 0) {
+    generated.push(made(t, b, lets, count))
   }
   constants.pieces(t, b, generated)
   for (const arm of t.arms) {
@@ -106,9 +111,9 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     else if (t.target.proved) { t.error = owns.proved(functions) }
   }
   doorwrap.lower(t, b, functions)
-  callbackAbi.lowerEntries(functions)
+  callbackAbi.lowerEntries(t, functions)
   arenas.here(t, functions)
-  const scheduled = jobs.lower(t, b, functions)
+  const scheduled = jobs.lower(t, b, functions, shapes)
   let made: Map<string, bool> = new Map()
   let shows: schema.Piece[] = []
   for (let i = 0; i < functions.length + shows.length; i += 1) {
@@ -164,7 +169,7 @@ function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, aims: new Map(), held: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [], caught: [], blind: 0, jobBytes: 0, jobCalls: [] }
+  return { name: name, library: false, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, aims: new Map(), held: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [], caught: [], blind: 0, jobBytes: 0, jobCalls: [], holding: [], anchors: new Map() }
 }
 
 function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
@@ -172,6 +177,7 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   const start = entry.isMain(t, fn)
   const argc = start && params.length > 1 ? 1 : params.length
   let p = piece(start ? "main.main" : t.nodes[fn].target, argc, ast.home(t, fn))
+  p.library = stackUse.implicit(t, fn)
   const failures: int[] = start ? b.escaping.keys() : []
   if (t.nodes[fn].tag == tag.ARROW) {
     p.blind = 1
@@ -231,7 +237,7 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   return p
 }
 
-function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
+function made(t: schema.Tree, b: schema.Table, lets: int[], count: int): schema.Piece {
   let p = piece(MADE, 0, 1)
   const fresh = ilist.label(p)
   ilist.heap(p)
@@ -241,9 +247,11 @@ function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
   ilist.finish(p)
   ilist.here(p, fresh)
   ilist.heap(p)
-  ilist.number(p, 8 * lets.length)
+  ilist.number(p, 8 * count + 8)
   ilist.call(p, "rt_heap.alloc", 2)
-  ilist.save(p, 0)
+  copies.keep(p, 0)
+  ilist.data(p, listed(t, lets, count))
+  ilist.put(p)
   for (const root of lets) {
     emitexpr.value(t, b, p, t.nodes[root].kids[1])
     holds.keep(t, p, t.nodes[root].kids[1])
@@ -258,6 +266,15 @@ function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
   ilist.number(p, 0)
   ilist.finish(p)
   return p
+}
+
+function listed(t: schema.Tree, lets: int[], count: int): string {
+  let lines: string[] = []
+  while (lines.length < count) { lines.push("-\n") }
+  for (const root of lets) {
+    lines[ast.home(t, root) - 1] = `${typekey.heap(t.nodes[root].ty) ? "+" : "-"}${dwarf.spelled(t, t.nodes[root].tok)} ${t.nodes[root].text}\n`
+  }
+  return lines.join("")
 }
 
 function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int[]) {

@@ -1,0 +1,429 @@
+type Ref = { bus: string, path: string }
+
+type Kind = "frame" | "dialog" | "popup"
+
+type Top = { ref: Ref, app: string, pid: int, title: string, size: desktopDriver.DesktopBounds, active: bool, kind: Kind, modal: bool, shade: float }
+
+type Actor = { ref: Ref, x11: bool | null, bounds: desktopDriver.DesktopBounds }
+
+type Shell = { root: Ref, groups: Ref[] }
+
+type Sight = { actor: string, top: string, since: clock.Awake }
+
+type Seen = { ids: int[], pids: int[], late: bool }
+
+type Window = { id: int, app: string, pid: int | null, title: string | null, bounds: desktopDriver.DesktopBounds, active: bool, x11: bool, lists: atspiDesktop.OpenList[], owner?: int, frame?: atspiItems.Ref, modal?: bool }
+
+const REGISTRY = "org.a11y.atspi.Registry"
+const ROOT = "/org/a11y/atspi/accessible/root"
+const ACCESSIBLE = "org.a11y.atspi.Accessible"
+const COMPONENT = "org.a11y.atspi.Component"
+const APPLICATION = "org.a11y.atspi.Application"
+const EDITABLE = "org.a11y.atspi.EditableText"
+const QT = "Qt"
+const SHELL = "gnome-shell"
+const DECORATOR = "mutter-x11-frames"
+const GROUPS = ["Window group", "Top window group"]
+const WAYLAND_WINDOW = "Wayland window"
+const X11_WINDOW = "X11 window"
+const KINDS = [WAYLAND_WINDOW, X11_WINDOW]
+const ACTIVE = 1
+const MODAL = 16
+const DIALOGS = [2, 16, 19]
+const PLAIN = 69
+const SHOWING = 25
+const VISIBLE = 30
+const MOST_SHADOW = 160.0
+const SIGHT_MS = 60
+const LOOK_MS = 800
+const SHELL_MS = 3000
+const SHELL_MUTE = "the desktop does not answer now \u{2014} wait, then do this again"
+const BUTTON = 43
+const PREVIEW_DEPTH = 16
+const OWN_IDS = 0x40000000
+
+let line: busWire.Bus | null = null
+let known: Shell | null = null
+let sight: Sight | null = null
+let seen: Seen = { ids: [], pids: [], late: false }
+cache(256) let pairs: Map<string, string> = new Map()
+
+door function borrowed(): busWire.Bus | null {
+  const last = line
+  line = null
+  return last
+}
+
+door function kept(bus: busWire.Bus) {
+  line = bus
+}
+
+door function shellNow(): Shell | null {
+  return known
+}
+
+door function keepShell(next: Shell | null) {
+  known = next
+}
+
+door function seenNow(): Seen {
+  return seen
+}
+
+door function keepSeen(next: Seen) {
+  seen = next
+}
+
+door function pairOf(actor: Ref): string | null {
+  return pairs.get(keyOf(actor)) ?? null
+}
+
+door function witness(actor: Ref, top: Ref, sure: bool) uses clock {
+  const seen: Sight = { actor: keyOf(actor), top: keyOf(top), since: clock.awake() }
+  if (sure || (sight != null && sight.actor == seen.actor && sight.top == seen.top && clock.awake() - sight.since >= SIGHT_MS)) {
+    pairs.set(seen.actor, seen.top)
+  }
+  if (!sure && (sight == null || sight.actor != seen.actor || sight.top != seen.top)) {
+    sight = seen
+  }
+}
+
+function keyOf(ref: Ref): string {
+  return `${ref.bus}${ref.path}`
+}
+
+function opened(): busWire.Bus uses shell, network fails busWire.BusFault {
+  let session = busWire.connect()
+  try {
+    const said = busWire.call(session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", [])[0].text
+    return busWire.dial(busWire.pathOf(said) ?? "")
+  } finally {
+    network.close(session.fd)
+  }
+}
+
+function forget() uses network {
+  const bus = borrowed()
+  keepShell(null)
+  if (bus == null) {
+    return
+  }
+  network.close(bus.fd)
+}
+
+function refOf(pair: busWire.Datum): Ref {
+  return { bus: pair.items[0].text, path: pair.items[1].text }
+}
+
+function children(ref: Ref): busWire.Ask {
+  return { place: ref.bus, path: ref.path, face: ACCESSIBLE, member: "GetChildren", args: [] }
+}
+
+function name(ref: Ref): busWire.Ask {
+  return busWire.reading(ref.bus, ref.path, ACCESSIBLE, "Name")
+}
+
+function state(ref: Ref): busWire.Ask {
+  return { place: ref.bus, path: ref.path, face: ACCESSIBLE, member: "GetState", args: [] }
+}
+
+function extents(ref: Ref): busWire.Ask {
+  return { place: ref.bus, path: ref.path, face: COMPONENT, member: "GetExtents", args: [{ kind: "uint", int: 0 }] }
+}
+
+function owner(ref: Ref): busWire.Ask {
+  return { place: busWire.DAEMON, path: busWire.DAEMON_PATH, face: busWire.DAEMON, member: "GetConnectionUnixProcessID", args: [{ kind: "text", text: ref.bus }] }
+}
+
+function has(answer: busWire.Datum[], flag: int): bool {
+  const words = answer.at(0)?.items ?? []
+  return words.length > flag / 32 && (words[flag / 32].int >> (flag % 32) & 1) == 1
+}
+
+function boundsOf(answer: busWire.Datum[]): desktopDriver.DesktopBounds | null {
+  const box = answer.at(0)?.items ?? []
+  return box.length < 4 ? null : { x: 0.0 + box[0].int, y: 0.0 + box[1].int, width: 0.0 + box[2].int, height: 0.0 + box[3].int }
+}
+
+function refsOf(answer: busWire.Datum[]): Ref[] {
+  return (answer.at(0)?.items ?? []).map(refOf)
+}
+
+function wordsOf(answer: busWire.Datum[]): string {
+  return answer.at(0)?.text ?? ""
+}
+
+function groupsOf(mut bus: busWire.Bus, root: Ref): Shell uses shell, network, clock fails busWire.BusFault {
+  const held = shellNow()
+  if (held != null && held.root == root) {
+    return held
+  }
+  const stage = refsOf(busWire.gathered(bus, [children(root)], SHELL_MS)[0])
+  const scene = busWire.gathered(bus, stage.map(children), SHELL_MS).flatMap(refsOf)
+  const halls = busWire.gathered(bus, scene.map(children), SHELL_MS).map(refsOf)
+  const parts = halls.flat()
+  const names = busWire.gathered(bus, parts.map(name), SHELL_MS)
+  if (bus.late.includes(root.bus)) {
+    return { root, groups: [] }
+  }
+  const named = parts.filter((_, i) => GROUPS.includes(wordsOf(names[i])))
+  const found: Shell = { root, groups: named.length > 0 ? named : halls.flatMap(hall => hall.slice(0, 1)) }
+  keepShell(found.groups.length == 0 ? null : found)
+  return found
+}
+
+function actorsOf(mut bus: busWire.Bus, root: Ref): Actor[] uses shell, network, clock fails busWire.BusFault {
+  const found = groupsOf(bus, root)
+  const refs = busWire.gathered(bus, found.groups.map(children), SHELL_MS).flatMap(refsOf)
+  const answers = busWire.gathered(bus, refs.flatMap(ref => [name(ref), state(ref), extents(ref)]), SHELL_MS)
+  let out: Actor[] = []
+  const named = refs.some((_, i) => KINDS.includes(wordsOf(answers[3 * i])))
+  for (let i = refs.length - 1; i >= (named ? 0 : 1); i -= 1) {
+    const kind = wordsOf(answers[3 * i])
+    const bounds = boundsOf(answers[3 * i + 2])
+    if (bounds == null || bounds.width < 1.0 || !has(answers[3 * i + 1], VISIBLE) || (named && !KINDS.includes(kind))) {
+      continue
+    }
+    out.push({ ref: refs[i], x11: named ? kind == X11_WINDOW : null, bounds })
+  }
+  return out
+}
+
+function topsOf(mut bus: busWire.Bus, apps: Ref[], names: string[], owners: busWire.Datum[][], frames: Ref[][], stretch: float = 1.0): Top[] uses shell, network, clock fails busWire.BusFault {
+  let tops: Top[] = []
+  let asks: busWire.Ask[] = []
+  for (let i = 0; i < apps.length; i += 1) {
+    if (names[i] == SHELL || names[i] == DECORATOR) {
+      continue
+    }
+    for (const ref of frames[i]) {
+      tops.push({ ref, app: names[i], pid: owners[i].at(0)?.int ?? 0, title: "", size: { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }, active: false, kind: "frame", modal: false, shade: MOST_SHADOW * stretch })
+      asks.push(name(ref), state(ref), extents(ref), role(ref))
+    }
+  }
+  const answers = busWire.gathered(bus, asks, LOOK_MS)
+  let out: Top[] = []
+  for (let i = 0; i < tops.length; i += 1) {
+    const own = boundsOf(answers[4 * i + 2])
+    const size: desktopDriver.DesktopBounds | null = own == null ? null : { x: own.x * stretch, y: own.y * stretch, width: own.width * stretch, height: own.height * stretch }
+    if (size == null || size.width <= 1.0 || size.height <= 1.0 || !has(answers[4 * i + 1], SHOWING)) {
+      continue
+    }
+    const title = wordsOf(answers[4 * i])
+    const role = answers[4 * i + 3].at(0)?.int ?? 0
+    const kind: Kind = role == PLAIN && title == "" ? "popup" : has(answers[4 * i + 1], MODAL) || DIALOGS.includes(role) ? "dialog" : "frame"
+    out.push({ ...tops[i], title, size, active: has(answers[4 * i + 1], ACTIVE), kind, modal: has(answers[4 * i + 1], MODAL) })
+  }
+  return out
+}
+
+function fits(actor: Actor, top: Top): bool {
+  const wide = actor.bounds.width - top.size.width
+  const high = actor.bounds.height - top.size.height
+  return actor.x11 != true && wide >= 0.0 && high >= 0.0 && wide <= top.shade && high <= top.shade
+}
+
+function frames(actor: Actor, client: desktopDriver.DesktopBounds | null, shade: float): bool {
+  if (client == null) {
+    return false
+  }
+  const left = client.x - actor.bounds.x
+  const top = client.y - actor.bounds.y
+  const right = actor.bounds.width - client.width - left
+  const bottom = actor.bounds.height - client.height - top
+  return left >= 0.0 && right >= 0.0 && bottom >= 0.0 && top >= bottom && Math.abs(left - right) <= 1.0 && left <= shade && top <= shade
+}
+
+function idOf(ref: Ref): int {
+  return OWN_IDS + (parseInt(hash.sha256Hex(keyOf(ref)).slice(0, 7), 16) ?? 0)
+}
+
+function skew(actor: Actor, top: Top): float {
+  return Math.abs(actor.bounds.width - top.size.width - actor.bounds.height + top.size.height)
+}
+
+function closer(actor: Actor, a: Top, b: Top): int {
+  const odd = skew(actor, a) - skew(actor, b)
+  if (odd != 0.0) {
+    return odd < 0.0 ? -1 : 1
+  }
+  if (a.active != b.active) {
+    return a.active ? -1 : 1
+  }
+  const gap = a.size.width - b.size.width
+  return gap > 0.0 ? -1 : gap < 0.0 ? 1 : 0
+}
+
+function frameBy(windows: Window[], tops: Top[], top: Top): int {
+  const own = tops.filter(each => each.ref.bus == top.ref.bus && each.kind != top.kind && each.kind != "popup").map(each => idOf(each.ref))
+  return windows.findIndex(window => own.includes(window.id))
+}
+
+function learned(actors: Actor[], tops: Top[]) uses clock {
+  let sure: string[] = []
+  for (const actor of actors) {
+    const alike = tops.filter(top => fits(actor, top) && skew(actor, top) == 0.0)
+    if (alike.length == 1) {
+      witness(actor.ref, alike[0].ref, true)
+      sure.push(keyOf(actor.ref), keyOf(alike[0].ref))
+    }
+  }
+  const front = actors.find(actor => actor.x11 != true)
+  const active = tops.filter(top => top.active && top.kind != "popup")
+  if (front == null || active.length != 1 || !fits(front, active[0]) || sure.includes(keyOf(front.ref)) || sure.includes(keyOf(active[0].ref))) {
+    return
+  }
+  witness(front.ref, active[0].ref, false)
+}
+
+function matched(seen: Actor[], all: Top[], clients: x11Desktop.X11Window[], unsaid: bool): Window[] {
+  const shade = all.at(0)?.shade ?? MOST_SHADOW
+  const actors = seen.map(actor => clients.some(client => frames(actor, client.bounds, shade)) ? { ...actor, x11: true } : actor)
+  const tops = all.filter(top => !clients.some(client => client.pid == top.pid))
+  const paired = actors.map(actor => pairOf(actor.ref))
+  let left = tops
+  let out: Window[] = []
+  let lists: { top: Top, at: desktopDriver.DesktopPoint }[] = []
+  for (let i = 0; i < actors.length; i += 1) {
+    const actor = actors[i]
+    const near = left.filter(top => fits(actor, top)).sort((a, b) => closer(actor, a, b))
+    const pair = paired[i]
+    const top = pair == null ? near.find(each => !paired.some(other => other == keyOf(each.ref))) : near.find(each => keyOf(each.ref) == pair)
+    if (top == null) {
+      out.push({ id: idOf(actor.ref), app: "", pid: null, title: null, bounds: actor.bounds, active: false, x11: actor.x11 ?? unsaid, lists: [] })
+      continue
+    }
+    left = left.filter(each => each.ref != top.ref)
+    const inset = top.kind != "popup" && (top.size.x != 0.0 || top.size.y != 0.0)
+    const x = actor.bounds.x + (inset ? top.size.x : (actor.bounds.width - top.size.width) / 2.0)
+    const y = actor.bounds.y + (inset ? top.size.y : (actor.bounds.height - top.size.height) / 2.0)
+    if (top.kind == "popup") {
+      lists.push({ top, at: { x, y } })
+      continue
+    }
+    out.push({ id: idOf(top.ref), app: top.app, pid: top.pid, title: top.title, bounds: { x, y, width: top.size.width, height: top.size.height }, active: top.active, x11: false, lists: [], frame: { bus: top.ref.bus, path: top.ref.path }, modal: top.modal })
+  }
+  for (const top of tops.filter(each => each.kind == "dialog")) {
+    const owner = frameBy(out, tops, top)
+    const at = out.findIndex(window => window.id == idOf(top.ref))
+    if (owner < 0 || at < 0) {
+      continue
+    }
+    out[at].owner = out[owner].id
+  }
+  for (const top of tops.filter(each => each.kind == "popup")) {
+    const under = frameBy(out, tops, top)
+    if (under < 0) {
+      continue
+    }
+    const own = out[under].bounds
+    const at = lists.find(each => each.top.ref == top.ref)?.at ?? { x: own.x + top.size.x, y: own.y + top.size.y }
+    out[under].lists.push({ ref: { bus: top.ref.bus, path: top.ref.path }, x: at.x, y: at.y })
+    out[under].active = out[under].active || top.active
+  }
+  return out
+}
+
+function lookOn(mut bus: busWire.Bus, stretch: float, beside: () => x11Desktop.X11Window[] uses files, shell, network): Window[] | null uses files, shell, network, clock fails busWire.BusFault {
+  bus.late = []
+  const apps = refsOf(busWire.call(bus, REGISTRY, ROOT, ACCESSIBLE, "GetChildren", []))
+  const answers = busWire.gathered(bus, apps.flatMap(ref => [name(ref), owner(ref), children(ref)]), LOOK_MS)
+  const said = apps.map((_, i) => wordsOf(answers[3 * i]))
+  const named = said.indexOf(SHELL)
+  const held = shellNow()?.root
+  const at = named >= 0 || held == null ? named : apps.findIndex(ref => ref == held)
+  const names = said.map((name, i) => i == at ? SHELL : name)
+  const tops = topsOf(bus, apps, names, apps.map((_, i) => answers[3 * i + 1]), apps.map((_, i) => refsOf(answers[3 * i + 2])), stretch)
+  if (at >= 0) {
+    bus.late = bus.late.filter(place => place != apps[at].bus)
+  }
+  const actors = at < 0 ? [] : actorsOf(bus, apps[at])
+  const late = bus.late.length > 0
+  if (at < 0 ? late : bus.late.includes(apps[at].bus)) {
+    return null
+  }
+  if (!late) {
+    learned(actors, tops)
+  }
+  keepSeen({ ids: tops.map(top => idOf(top.ref)), pids: tops.map(top => top.pid), late })
+  const windows = matched(actors, tops, [], true)
+  return windows.some(window => window.x11) ? matched(actors, tops, beside(), false) : windows
+}
+
+function unsure(pid: int, window: int): bool {
+  const last = seenNow()
+  return last.late || (window > 0 ? last.ids.includes(window) : last.pids.includes(pid))
+}
+
+function insert(ref: atspiItems.Ref, at: int, text: string): bool uses shell, network, clock fails busWire.BusFault {
+  let bus = borrowed() ?? opened()
+  try {
+    const kit = busWire.property(bus, ref.bus, ROOT, APPLICATION, "ToolkitName").text
+    const wide = nativeHost.characters(text).filter(letter => letter.codePointAt(0) > 0xffff).length
+    const length = kit == QT ? nativeHost.characters(text).length + wide : text.length
+    const said = busWire.call(bus, ref.bus, ref.path, EDITABLE, "InsertText", [{ kind: "int", int: at }, { kind: "text", text }, { kind: "int", int: length }])
+    kept(bus)
+    return said.at(0)?.int == 1
+  } catch (e: busWire.BusFault) {
+    if (e.name == "") {
+      network.close(bus.fd)
+      fail e
+    }
+    kept(bus)
+    return false
+  }
+}
+
+function role(ref: Ref): busWire.Ask {
+  return { place: ref.bus, path: ref.path, face: ACCESSIBLE, member: "GetRole", args: [] }
+}
+
+function previewOn(mut bus: busWire.Bus, title: string): desktopDriver.DesktopBounds | null uses shell, network, clock fails busWire.BusFault {
+  bus.late = []
+  const root = shellNow()?.root
+  let level = root == null ? [] : refsOf(busWire.gathered(bus, [children(root)], SHELL_MS)[0])
+  for (let depth = 0; depth < PREVIEW_DEPTH && level.length > 0; depth += 1) {
+    const answers = busWire.gathered(bus, level.flatMap(ref => [state(ref), role(ref), children(ref)]), SHELL_MS)
+    let next: Ref[] = []
+    for (let i = 0; i < level.length; i += 1) {
+      if (!has(answers[3 * i], VISIBLE)) {
+        continue
+      }
+      const below = refsOf(answers[3 * i + 2])
+      if (answers[3 * i + 1].at(0)?.int != BUTTON) {
+        next.push(...below)
+        continue
+      }
+      const names = busWire.gathered(bus, below.map(name), SHELL_MS)
+      if (names.some(answer => wordsOf(answer) == title)) {
+        return boundsOf(busWire.gathered(bus, [extents(level[i])], SHELL_MS)[0])
+      }
+    }
+    level = next
+  }
+  return null
+}
+
+function preview(title: string): desktopDriver.DesktopBounds | null uses shell, network, clock fails busWire.BusFault {
+  let bus = borrowed() ?? opened()
+  try {
+    const seen = previewOn(bus, title)
+    kept(bus)
+    return seen
+  } catch (e: busWire.BusFault) {
+    network.close(bus.fd)
+    keepShell(null)
+    fail e
+  }
+}
+
+function look(stretch: float, beside: () => x11Desktop.X11Window[] uses files, shell, network): Window[] uses files, shell, network, clock fails busWire.BusFault {
+  let bus = borrowed() ?? opened()
+  const seen = lookOn(bus, stretch, beside) catch (e: busWire.BusFault) {
+    network.close(bus.fd)
+    keepShell(null)
+    fail e
+  }
+  kept(bus)
+  return seen ?? fail busWire.refused(SHELL_MUTE)
+}

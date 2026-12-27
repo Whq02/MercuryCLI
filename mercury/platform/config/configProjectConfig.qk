@@ -1,4 +1,4 @@
-const DEFAULT_PROJECT_CONFIG = "{\"allowedTools\":[],\"mcpServers\":{},\"hasTrustDialogAccepted\":false,\"projectOnboardingSeenCount\":0,\"hasExternalIncludesApproved\":false,\"hasExternalIncludesWarningShown\":false}"
+const DEFAULT_PROJECT_CONFIG = "{\"allowedTools\":[],\"mcpServers\":{},\"projectOnboardingSeenCount\":0,\"hasExternalIncludesApproved\":false,\"hasExternalIncludesWarningShown\":false}"
 
 function defaultProjectConfig(): Map<string, json.Value> {
   const parsed = json.parse(DEFAULT_PROJECT_CONFIG) catch {
@@ -9,13 +9,7 @@ function defaultProjectConfig(): Map<string, json.Value> {
 
 function normalizePathForConfigKey(path: string): string uses files {
   const normalized = paths.normalize(filesPath.style(), path).split("\\").join("/")
-  if (normalized.length >= 3 && normalized[1] == ":" && normalized[2] == "/") {
-    const drive = normalized.charCodeAt(0)
-    if (drive >= 97 && drive <= 122) {
-      return normalized.slice(0, 1).toUpperCase() + normalized.slice(1)
-    }
-  }
-  return normalized
+  return normalized.slice(1, 3) == ":/" ? hostPaths.withDrive(normalized) : normalized
 }
 
 function projectConfigKeyOf(dir: string): string uses files {
@@ -23,7 +17,7 @@ function projectConfigKeyOf(dir: string): string uses files {
 }
 
 function getProjectPathForConfig(): string uses files, shell {
-  return projectConfigKeyOf(processState.getOriginalCwd())
+  return projectConfigKeyOf(filesCwd.getOriginalCwd())
 }
 
 function unseenProjectConfig(config: Map<string, json.Value>): Map<string, json.Value> {

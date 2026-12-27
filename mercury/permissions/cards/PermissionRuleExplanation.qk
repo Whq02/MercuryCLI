@@ -86,9 +86,10 @@ function PermissionRuleExplanation(decided: permissions.PermissionResult, mode: 
   switch (reason.type) {
     case "rule": {
       const rule = reason.rule
+      const files = reason.files ?? []
       const said = ruleReason.reasonForRule(permissionDoor.toolPermissionContext(), rule)
       return [
-        ...middle(`The rule ${color.bold(permissionRuleParser.permissionRuleValueToString(rule.ruleValue), theme.text)} ${prompts.ruleSourceWords(rule.source)} asks first.`, width),
+        ...middle(`The rule ${color.bold(permissionRuleParser.permissionRuleValueToString(rule.ruleValue), theme.text)} ${prompts.ruleSourceWords(rule.source)} asks first${files.length == 0 ? "" : ` for ${prompts.someFiles(files)}`}.`, width),
         ...(said == null || said == "" ? [] : middle(said, width)),
         ...(rule.source != "policySettings" ? [ThemedText.dimColor(glyphs.truncateMiddleToWidth(RULES_HINT, width))] : [])
       ]

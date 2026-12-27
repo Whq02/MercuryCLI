@@ -136,6 +136,7 @@ function shellLiveTailLines(content: string, budget: int): string[] {
         }
         i += 1
       }
+    } else if (token.kind == "other") {
     }
   }
   if (hasText) {

@@ -25,7 +25,7 @@ function crewChecks(): healthReport.CheckSpec[] {
 }
 
 function swarm(): healthReport.CheckResult uses files, shell {
-  const posts = crew.boardLines().filter(line => line.posting == true)
+  const posts = boardStore.lines().filter(line => line.posting == true)
   const visible = posts.filter(line => line.filtered != true)
   return { status: "ok", evidence: "crew chat messages shown for this session", detail: `${visible.length} visible posts` }
 }
@@ -94,6 +94,9 @@ function endedStale(reviewed: processSweep.ProcessSweepEntry[]): healthCertCore.
 
 function staleLeft(): healthCertCore.RemedyOutcome uses files, shell, network, clock {
   const again = processSweepRun.readMercuryProcesses()
+  if (!again.complete) {
+    return { ok: false, note: again.error ?? "the process table could not be read" }
+  }
   const left = again.entries.filter(entry => entry.classification == "stale").length
   return { ok: left == 0, note: left == 0 ? `no stale Mercury process remains${itemGap.GAP}${processSweep.countsWords(processSweep.processSweepCounts(again.entries))}` : `${left} stale Mercury process(es) remain` }
 }
@@ -147,10 +150,6 @@ function daemonControlDoor(): healthReport.CheckResult uses files {
   return { status: read.status, evidence: read.words }
 }
 
-function word(value: json.Value | null): string {
-  return value != null && value.kind == "string" ? value.string : ""
-}
-
 function sovereignMode(): healthReport.CheckResult uses files, shell {
   const posture = configProjectConfig.getCurrentProjectConfig().get("permissionPosture")
   const envArmedNow = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SKIP_PERMISSIONS"))
@@ -167,10 +166,10 @@ function sovereignMode(): healthReport.CheckResult uses files, shell {
   }
   const accepted = wirecore.at(posture, "trustDialogAccepted")
   const trust = accepted != null && accepted.kind == "bool" && accepted.bool ? "trust dialog accepted" : "trust dialog NOT accepted"
-  if (word(wirecore.at(posture, "mode")) == "bypass") {
-    const armedBy = word(wirecore.at(posture, "armedBy"))
+  if ((jsonvalue.textOf(wirecore.at(posture, "mode")) ?? "") == "bypass") {
+    const armedBy = jsonvalue.textOf(wirecore.at(posture, "armedBy")) ?? ""
     const armed = armedBy == "env-standing-consent" ? "armed by the environment (standing consent)" : armedBy == "cli-flag" ? "armed by the launch flag" : "armed by the session's own choice"
-    const dialog = word(wirecore.at(posture, "consentDialog")) == "suppressed-by-standing-consent" ? "consent dialog suppressed by settings" : "consent dialog shown and accepted"
+    const dialog = (jsonvalue.textOf(wirecore.at(posture, "consentDialog")) ?? "") == "suppressed-by-standing-consent" ? "consent dialog suppressed by settings" : "consent dialog shown and accepted"
     return { status: "ok", evidence: `sovereign mode on \u{2014} no permission question is asked, computer use included${itemGap.GAP}${armed}${itemGap.GAP}${dialog}${itemGap.GAP}${trust}` }
   }
   return { status: "ok", evidence: `${off}${itemGap.GAP}${trust}` }
@@ -225,11 +224,16 @@ function daemonSignIns(): healthReport.CheckResult uses files, shell, network, c
   }
 }
 
+function endedBefore(): string uses files, shell, clock {
+  const ended = stopDaemons.lastEnded()
+  return ended == null ? "" : `${itemGap.GAP}an earlier daemon (pid ${ended.pid}) did not answer and was ended ${healthCertCore.formatAge(clock.now() - ended.at)}`
+}
+
 function schedulerDaemon(): healthReport.CheckResult uses files, shell, network, clock, random, screen {
   const d = daemonSnapshot.daemonSnapshot()
   if (d.state == "live") {
     const hs = handshake.handshakeDaemon(1000)
-    const evidence = `daemon.json: ${d.reason}${itemGap.GAP}${handshake.daemonHandshakeEvidence(hs)}`
+    const evidence = `daemon.json: ${d.reason}${itemGap.GAP}${handshake.daemonHandshakeEvidence(hs)}${endedBefore()}`
     const line = hs.line
     if (line != null) {
       return { status: "warn", evidence, fix: hs.heal == "reopen" ? handshake.reopenWayOut(hs) : line }
@@ -248,7 +252,7 @@ function schedulerDaemon(): healthReport.CheckResult uses files, shell, network,
     }
     return { status: "warn", evidence: `daemon.json: ${d.reason}`, fix: `Run \`${product.binaryName()} daemon\` to restart, or clear the stale record.` }
   }
-  return { status: "off", evidence: `no daemon record \u{2014} ${d.reason}${receipt != "" ? `${itemGap.GAP}${receipt}` : ""}` }
+  return { status: "off", evidence: `no daemon record \u{2014} ${d.reason}${receipt != "" ? `${itemGap.GAP}${receipt}` : ""}${endedBefore()}` }
 }
 
 function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {
@@ -293,7 +297,7 @@ function configHome(): healthReport.CheckResult uses files, shell {
   if (!globalFile.startsWith(home)) {
     problems.push(`global config ${globalFile} lives OUTSIDE the resolved home \u{2014} config identity split`)
   }
-  const dDir = controlSocket.daemonDir()
+  const dDir = daemonHome.daemonDir()
   if (!dDir.startsWith(home)) {
     problems.push(`daemon dir ${dDir} outside the resolved home \u{2014} daemon-plane split`)
   }
@@ -335,7 +339,7 @@ function configWrites(): healthReport.CheckResult {
 }
 
 function storeIsolation(): healthReport.CheckResult uses files, shell, clock {
-  const home = envUtils.getMercuryHome() ?? ""
+  const home = settings.home() ?? ""
   const report = knownAgentClis.classifyHarnessHome(home, product.MERCURY_VERSION)
   if (report.foreign.length == 0) {
     const staleNote = report.oursStale.length > 0 ? `${itemGap.GAP}${report.oursStale.map(a => a.evidence).join(itemGap.GAP)}` : ""
@@ -486,7 +490,7 @@ function lifecycleCollection(): healthReport.CheckResult uses files, shell, cloc
     for (const receipt of pass.receipts) {
       for (const failure of receipt.failures) {
         if (first == "") {
-          first = `${receipt.id}: ${failure.path}${failure.code != null && failure.code != "" ? ` (${failure.code})` : ""}`
+          first = `${receipt.id}: ${failure.path}${failure.code != "" ? ` (${failure.code})` : ""}`
         }
       }
     }

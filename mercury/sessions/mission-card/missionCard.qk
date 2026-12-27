@@ -2,20 +2,24 @@ type MissionOutcome = { reason: string, metAt: string, turns: int }
 
 type MissionCard = { schema: int, sessionId: string, goal: string, state: string, nextStep: string | null, iterations: int, setAt: string, updatedAt: string, outcome?: MissionOutcome }
 
-type MissionCardWrite = { ok: bool, path: string, error: string }
+type MissionCardWrite = { ok: bool }
 
 type MissionCardRead = { state: "absent" | "ok" | "unreadable", card: MissionCard | null, path: string, error: string }
+
+const CARD_MOST = 1048576
+
+const GOAL_WORK_ID = "goal"
 
 function missionCardStands(state: string): bool {
   return state == "armed" || state == "paused"
 }
 
 function missionCardsDir(store: string): string uses files {
-  return paths.join(gitRoot.style(), store, "missions")
+  return paths.join(filesPath.style(), store, "missions")
 }
 
 function missionCardPath(sessionId: string, store: string): string uses files {
-  return paths.join(gitRoot.style(), missionCardsDir(store), `${tasks.sanitizePathComponent(sessionId)}.json`)
+  return paths.join(filesPath.style(), missionCardsDir(store), `${tasks.sanitizePathComponent(sessionId)}.json`)
 }
 
 function missionCardUnwrittenWords(): string {
@@ -47,18 +51,18 @@ function cardJson(card: MissionCard): string {
 function writeMissionCard(card: MissionCard): MissionCardWrite uses files, shell {
   const store = transcriptsPaths.activeProjectDir()
   if (store == null) {
-    return { ok: false, path: "", error: "no project store" }
+    return { ok: false }
   }
   const path = missionCardPath(card.sessionId, store)
   ledger.ensured(missionCardsDir(store))
   files.write(path, cardJson(card)) catch {
-    return { ok: false, path, error: "the card could not be written" }
+    return { ok: false }
   }
-  return { ok: true, path, error: "" }
+  return { ok: true }
 }
 
 function inspectCard(path: string): MissionCardRead uses files {
-  const raw = files.read(path) catch {
+  const raw = files.part(path, 0, CARD_MOST) catch {
     NotFound => return { state: "absent", card: null, path, error: "" }
     _ => return { state: "unreadable", card: null, path, error: "permission denied" }
   }
@@ -125,7 +129,7 @@ function migrateOrphanedMissionCard(conversationId: string, now: int): bool uses
 }
 
 function recordBeside(store: string, sessionId: string): bool uses files {
-  files.stat(paths.join(gitRoot.style(), store, `${sessionId}.jsonl`)) catch {
+  files.stat(paths.join(filesPath.style(), store, `${sessionId}.jsonl`)) catch {
     return false
   }
   return true

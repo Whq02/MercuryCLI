@@ -54,7 +54,8 @@ function pathToFileURL(path: string): string uses files, shell {
     full = `${full}/`
   }
   if (files.system() == "windows") {
-    full = `/${full.split("\\").join("/")}`
+    const slashed = windowsPaths.stripExtendedLengthPrefix(full).split("\\").join("/")
+    full = slashed.startsWith("//") ? slashed.slice(2) : `/${slashed}`
   }
   let out = "file://"
   for (const b of full.bytes()) {
@@ -105,6 +106,10 @@ function percentDecoded(text: string): string | null {
   return String.fromCharCode(...bytes)
 }
 
+function withDrive(path: string): string {
+  return path.length > 1 && path[1] == ":" ? path.slice(0, 1).toUpperCase() + path.slice(1) : path
+}
+
 function fileURLToPath(uri: string): string | null uses files {
   if (!uri.toLowerCase().startsWith("file:")) {
     return null
@@ -134,11 +139,12 @@ function fileURLToPath(uri: string): string | null uses files {
   }
   if (files.system() == "windows") {
     const native = decoded.split("/").join("\\")
-    if (host != "" && host != "localhost") {
-      return `\\\\${host}${native}`
-    }
     const letter = native.length >= 3 ? native[1].toLowerCase() : ""
-    return letter != "" && "abcdefghijklmnopqrstuvwxyz".includes(letter) && native[2] == ":" ? native.slice(1) : null
+    const drive = letter != "" && "abcdefghijklmnopqrstuvwxyz".includes(letter) && native[2] == ":"
+    if (host != "" && (host != "localhost" || !drive)) {
+      return `\\\\${percentDecoded(host) ?? host}${native}`
+    }
+    return drive ? withDrive(native.slice(1)) : native.startsWith("\\\\") ? native : null
   }
   if (host != "" && host != "localhost") {
     return null
@@ -163,14 +169,21 @@ const MSYS_DRIVE = regex.compile("^\\/([A-Za-z])(\\/.*)?\$", "s")
 const WINDOWS_DRIVE = regex.compile("^([A-Za-z]):([\\\\/])(.*)\$", "s")
 const MSYS_DRIVE_HEAD = regex.compile("^\\/[A-Za-z]\\/", "")
 const MSYS_BARE_DRIVE_HEAD = regex.compile("^\\/[A-Za-z](?:\\/|\$)", "")
+const SHELL_TEMP = regex.compile("^\\/tmp(?=\\/|\$)", "")
 const DRIVE_OPERAND = regex.compile("^[a-z]:[/\\\\]", "i")
 
-function windowsHost(): bool uses files {
-  return files.system() == "windows"
+let shellTemp: string | null = null
+
+door function keepShellTemp(folder: string) {
+  shellTemp = folder == "" ? null : folder
+}
+
+door function shellTempKept(): string | null {
+  return shellTemp
 }
 
 function foldPathCase(filePath: string): string uses files {
-  return windowsHost() ? filePath.toLowerCase() : filePath
+  return files.system() == "windows" ? filePath.toLowerCase() : filePath
 }
 
 function samePathCase(left: string, right: string): bool uses files {
@@ -178,14 +191,14 @@ function samePathCase(left: string, right: string): bool uses files {
 }
 
 function pathSeparatorRegex(): regex.Regex uses files {
-  return windowsHost() ? WINDOWS_SEPARATORS : POSIX_SEPARATORS
+  return files.system() == "windows" ? WINDOWS_SEPARATORS : POSIX_SEPARATORS
 }
 
 function expandTildeWithHome(filePath: string, home: string): string uses files {
   if (filePath == "~") {
     return home
   }
-  if (filePath.startsWith("~/") || (windowsHost() && filePath.startsWith("~\\"))) {
+  if (filePath.startsWith("~/") || (files.system() == "windows" && filePath.startsWith("~\\"))) {
     return home + filePath.slice(1)
   }
   return filePath
@@ -194,7 +207,7 @@ function expandTildeWithHome(filePath: string, home: string): string uses files 
 function preferredHomeEnv(env: Map<string, string>): string uses files {
   const home = env.get("HOME") ?? ""
   const profile = env.get("USERPROFILE") ?? ""
-  if (windowsHost()) {
+  if (files.system() == "windows") {
     return profile != "" ? profile : home
   }
   return home != "" ? home : profile
@@ -216,14 +229,10 @@ function joinPosixLexical(cwd: string, operand: string): string {
 }
 
 function resolveLexicalOperandPath(cwd: string, operand: string): string uses files {
-  if (operand.startsWith("/") || (windowsHost() && regex.test(DRIVE_OPERAND, operand))) {
+  if (operand.startsWith("/") || (files.system() == "windows" && regex.test(DRIVE_OPERAND, operand))) {
     return operand
   }
-  return windowsHost() ? paths.join("windows", cwd, operand) : joinPosixLexical(cwd, operand)
-}
-
-function groupText(text: string, found: regex.Match, n: int): string {
-  return found.groups[2 * n] < 0 ? "" : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
+  return files.system() == "windows" ? paths.join("windows", cwd, operand) : joinPosixLexical(cwd, operand)
 }
 
 function posixToWin32Path(posixPath: string): string {
@@ -232,8 +241,8 @@ function posixToWin32Path(posixPath: string): string {
   }
   const drive = regex.find(CYGDRIVE, posixPath, 0) ?? regex.find(MSYS_DRIVE, posixPath, 0)
   if (drive != null) {
-    const rest = groupText(posixPath, drive, 2).split("/").join("\\")
-    return `${groupText(posixPath, drive, 1).toUpperCase()}:${rest == "" ? "\\" : rest}`
+    const rest = strings.captured(posixPath, drive, 2).split("/").join("\\")
+    return `${strings.captured(posixPath, drive, 1).toUpperCase()}:${rest == "" ? "\\" : rest}`
   }
   return posixPath.split("/").join("\\")
 }
@@ -244,22 +253,21 @@ function win32ToPosixPath(windowsPath: string): string {
   }
   const drive = regex.find(WINDOWS_DRIVE, windowsPath, 0)
   if (drive != null) {
-    return `/${groupText(windowsPath, drive, 1).toLowerCase()}/${groupText(windowsPath, drive, 3).split("\\").join("/")}`
+    return `/${strings.captured(windowsPath, drive, 1).toLowerCase()}/${strings.captured(windowsPath, drive, 3).split("\\").join("/")}`
   }
   return windowsPath.split("\\").join("/")
 }
 
-function shellPathToNative(filePath: string): string uses files {
-  return windowsHost() ? posixToWin32Path(filePath) : filePath
-}
-
 function nativePathToShell(filePath: string): string uses files {
-  return windowsHost() ? win32ToPosixPath(filePath) : filePath
+  return files.system() == "windows" ? win32ToPosixPath(filePath) : filePath
 }
 
-function msysDrivePathToNative(filePath: string, allowBareDrive: bool): string uses files {
-  if (!windowsHost()) {
+function msysDrivePathToNative(filePath: string, allowBareDrive: bool): string uses files, shell {
+  if (files.system() != "windows") {
     return filePath
+  }
+  if (regex.test(SHELL_TEMP, filePath)) {
+    return `${shellTempKept() ?? filesPath.tmpdir()}${filePath.slice(4)}`.split("/").join("\\")
   }
   return regex.test(allowBareDrive ? MSYS_BARE_DRIVE_HEAD : MSYS_DRIVE_HEAD, filePath) ? posixToWin32Path(filePath) : filePath
 }
@@ -287,4 +295,9 @@ function homeDisplayPath(segments: string[], platform: string): string {
 
 function localAppDataDisplayPath(segments: string[], win32Segments: string[], platform: string): string {
   return platform == "win32" ? ["%LOCALAPPDATA%", ...win32Segments].join("\\") : homeDisplayPath(segments, platform)
+}
+
+function nodePlatform(): string uses files {
+  const system = files.system()
+  return system == "macos" ? "darwin" : system == "windows" ? "win32" : system
 }

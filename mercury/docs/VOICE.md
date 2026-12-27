@@ -40,7 +40,7 @@ A WAV file (mono, 16 kHz) needs no other program. For MP3, M4A, MP4 and other fo
 
 - **macOS:** open `System Settings`, then `Privacy & Security`, then `Microphone`. Allow your terminal application. Then start the terminal again.
 - **Windows:** open `Settings`, then `Privacy & security`, then `Microphone`. Allow access for desktop applications.
-- **Linux:** Mercury uses the sound library ALSA. If the message says `voice needs the package libasound2`, install that package, or `alsa-lib` on a Fedora system.
+- **Linux:** Mercury uses the sound library ALSA. If the message says `voice needs the package libasound2t64`, install that package on Ubuntu 24.04 or later and on Debian 13 or later. On an earlier Ubuntu or Debian system, install `libasound2`. On a Fedora system, install `alsa-lib`.
 - Over SSH, Mercury runs on the other machine and cannot use your microphone.
 
 `mercury health` has the row `Voice input`. It shows if the driver and the speech model are there.

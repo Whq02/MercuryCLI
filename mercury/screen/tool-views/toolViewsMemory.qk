@@ -17,7 +17,8 @@ function retainResult(tok: mercuryTokens.Tokens, output: json.Value, width: int)
   const stored = wirecore.number(output, "stored")
   const refused = wirecore.number(output, "refused")
   const shelf = output["shelf"]
-  const status = shelf != null && shelf.kind == "bool" ? (shelf.bool ? "pinned rule on the shelf" : "pinned rule waits for the next maintenance pass") : "pending until consolidation"
+  const waits = wirecore.text(output, "waits")
+  const status = shelf != null && shelf.kind == "bool" ? (shelf.bool ? "pinned rule on the shelf" : waits != "" ? `pinned rule waits: ${wrap.plain(waits)}` : "pinned rule waits for the next maintenance pass") : "pending until consolidation"
   const head = refused > 0 ? color.paint(`${stored} stored${itemGap.GAP}${refused} REFUSED`, tok.warning) : color.paint(`${stored} stored`, tok.success)
   let rows = [head + ThemedText.dimColor(` (${status})`)]
   for (const notice of wirecore.list(output, "conflicts")) {
@@ -43,9 +44,7 @@ function correctResult(tok: mercuryTokens.Tokens, output: json.Value, width: int
   const draft = output["draft"]
   if (ok != null && ok.kind == "bool" && ok.bool) {
     if (draft != null && draft.kind == "bool" && draft.bool) {
-      const newId = wirecore.text(output, "newId")
-      const target = wrap.plain(wirecore.text(output, "targetId"))
-      return MessageResponse.MessageResponse(color.paint(op, tok.success) + ThemedText.dimColor(` ${newId != "" ? `draft ${target} \u{2192} ${wrap.plain(newId)}` : `draft ${target} struck`} (no history: a draft)`), width, 0)
+      return MessageResponse.MessageResponse(color.paint(op, tok.success) + ThemedText.dimColor(` draft ${wrap.plain(wirecore.text(output, "targetId"))} struck (no history: a draft)`), width, 0)
     }
     return MessageResponse.MessageResponse(color.paint(op, tok.success) + ThemedText.dimColor(` seq ${wirecore.number(output, "targetSeq")} \u{2192} ${wirecore.number(output, "newSeq")} (history retained)`), width, 0)
   }

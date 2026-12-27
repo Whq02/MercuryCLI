@@ -104,7 +104,7 @@ function groqUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets, f
       const remaining = window.remaining
       let usedPct: float | null = null
       if (limit != null && limit > 0.0 && remaining != null) {
-        usedPct = Math.min(100.0, Math.max(0.0, (1.0 - remaining / limit) * 100.0))
+        usedPct = Math.min(100.0, Math.max(0.0, usagePercent.ofShare(1.0 - remaining / limit)))
       }
       windows.push({ key: window.key, label: window.label, state: "live", usedPct, resetsAtMs: window.resetsAtMs, observedAtMs: observation.observedAtMs, source: "headers", freshForMs: providerUsageShared.FRESH_HEADERS_MS })
       let said: string[] = []

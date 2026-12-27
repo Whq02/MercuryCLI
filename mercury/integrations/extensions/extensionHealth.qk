@@ -67,7 +67,7 @@ function computeHealth(entry: extensionRoster.RosterEntry): HealthComputation us
   let notes: string[] = []
   const root = entry.root
   const record = entry.record
-  if (root == null || !extensionRoster.exists(root)) {
+  if (root == null || !folders.exists(root)) {
     return broken(record != null ? `folder missing: ${extensionRecords.textOr(record, "path")}` : "folder missing", notes)
   }
   const manifest = entry.manifest
@@ -79,8 +79,8 @@ function computeHealth(entry: extensionRoster.RosterEntry): HealthComputation us
     return broken(first == "manifest missing" ? "manifest missing" : `manifest invalid: ${first}`, notes)
   }
   if (record != null && entry.home == "installed") {
-    const version = extensionManifest.textOf(manifest, "version")
-    const name = extensionManifest.textOf(manifest, "name")
+    const version = wirecore.text(manifest, "version")
+    const name = wirecore.text(manifest, "name")
     if (extensionRecords.textOr(record, "version") != version) {
       return broken(`record says ${extensionRecords.textOr(record, "version")}, copy says ${version}`, notes)
     }
@@ -91,13 +91,12 @@ function computeHealth(entry: extensionRoster.RosterEntry): HealthComputation us
       return broken("changed since install (the copy no longer matches the installed record)", notes)
     }
   }
-  const floor = versionFloorUnmet(extensionManifest.textOf(manifest, "mercury"))
+  const floor = versionFloorUnmet(wirecore.text(manifest, "mercury"))
   if (floor != null) {
     return broken(floor, notes)
   }
-  const schema = jsonvalue.mapOf(extensionManifest.needsOf(manifest).get("options"))
-  const resolution = extensionContributions.resolveContributions(manifest, root, entry.id, schema, entry.home == "bundled" ? bundledExtensions.shippedFilesOf(entry.name) : null)
-  reasons = reasons.concat(resolution.defects)
+  const resolution = extensionContributions.resolveContributions(manifest, root, entry.id, entry.home == "bundled" ? bundledExtensions.shippedFilesOf(entry.name) : null)
+  reasons = reasons.concat(resolution.defects, extensionNeeds.lacking(entry.id, manifest))
   notes = notes.concat(resolution.notes)
   for (const failure of hookFailuresFor(entry.id)) {
     reasons.push(`hook ${failure.hook}: ${failure.count} failure${failure.count == 1 ? "" : "s"} this session${itemGap.GAP}last: ${failure.last}`)
@@ -118,16 +117,15 @@ function healthLine(health: Health): string {
   return health.reasons.length > 0 ? `${head}${itemGap.GAP}${health.reasons[0]}` : head
 }
 
-type SummaryRow = { id: string, active: bool, health: Health | null }
+type SummaryRow = { active: bool, health: Health | null }
 
-type HealthSummary = { on: int, partial: int, broken: int, off: int, brokenIds: string[], evidence: string, status: "pass" | "warn" | "fail" | "off" }
+type HealthSummary = { evidence: string, status: "pass" | "warn" | "fail" | "off" }
 
 function summariseHealth(rows: SummaryRow[]): HealthSummary {
   let on = 0
   let partial = 0
   let broken = 0
   let off = 0
-  let brokenIds: string[] = []
   for (const row of rows) {
     const health = row.health
     if (!row.active || health == null) {
@@ -138,7 +136,6 @@ function summariseHealth(rows: SummaryRow[]): HealthSummary {
       partial += 1
     } else {
       broken += 1
-      brokenIds.push(row.id)
     }
   }
   let status: "pass" | "warn" | "fail" | "off" = "pass"
@@ -149,5 +146,5 @@ function summariseHealth(rows: SummaryRow[]): HealthSummary {
   } else if (partial > 0) {
     status = "warn"
   }
-  return { on, partial, broken, off, brokenIds, evidence: `${on} on${itemGap.GAP}${partial} partial${itemGap.GAP}${broken} broken${itemGap.GAP}${off} off`, status }
+  return { evidence: `${on} on${itemGap.GAP}${partial} partial${itemGap.GAP}${broken} broken${itemGap.GAP}${off} off`, status }
 }

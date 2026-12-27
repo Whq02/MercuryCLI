@@ -3,10 +3,10 @@ type QuotaWindow = { key: "5h" | "7d", usedPct: float | null, resetsAtMs: int | 
 type QuotaWindows = { fiveHour: QuotaWindow, sevenDay: QuotaWindow }
 
 function normalizeWindow(key: "5h" | "7d", raw: anthropicLimits.RawWindow | null): QuotaWindow {
-  if (raw == null || !anthropicLimits.finite(raw.utilization) || !anthropicLimits.finite(raw.resets_at)) {
+  if (raw == null || !Number.isFinite(raw.utilization) || !Number.isFinite(raw.resets_at)) {
     return { key, usedPct: null, resetsAtMs: null, state: "unavailable" }
   }
-  return { key, usedPct: raw.utilization * 100, resetsAtMs: Math.round(raw.resets_at * 1000), state: "live", source: raw.source, observedAtMs: raw.observedAtMs }
+  return { key, usedPct: usagePercent.ofShare(raw.utilization), resetsAtMs: anthropicLimits.resetsAtMs(raw), state: "live", source: raw.source, observedAtMs: raw.observedAtMs }
 }
 
 function quotaWindows(raw: Map<string, anthropicLimits.RawWindow>): QuotaWindows {
@@ -27,7 +27,7 @@ function formatClock(zone: localtime.Zone, ms: int, now: int): string {
   if (today != null && today.year == at.year && today.month == at.month && today.day == at.day) {
     return hhmm
   }
-  return ms - now < NAMED_DAYS_MS ? `${WEEKDAYS[dates.weekday(at)]} ${hhmm}` : `${usageLines.MONTHS[at.month - 1]} ${at.day} ${hhmm}`
+  return ms - now < NAMED_DAYS_MS ? `${WEEKDAYS[dates.weekday(at)]} ${hhmm}` : `${textFormat.MONTHS[at.month - 1]} ${at.day} ${hhmm}`
 }
 
 function formatCountdownCoarse(deltaMs: int): string {

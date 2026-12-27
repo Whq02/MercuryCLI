@@ -3,7 +3,6 @@ const DAY = 86400000
 const FIELD_NAMES = ["minute", "hour", "day-of-month", "month", "day-of-week"]
 const FIELD_RANGES = ["0 to 59", "0 to 23", "1 to 31", "1 to 12", "0 to 7, 0 and 7 both Sunday"]
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 const ZONE_NAMES = [
   ["GMT", "Africa/Abidjan Africa/Accra Africa/Bamako Africa/Banjul Africa/Bissau Africa/Conakry Africa/Dakar Africa/Freetown Africa/Lome Africa/Monrovia Africa/Nouakchott Africa/Ouagadougou Africa/Sao_Tome America/Danmarkshavn Antarctica/Troll Atlantic/Reykjavik Atlantic/St_Helena Europe/Dublin Europe/Guernsey Europe/Isle_of_Man Europe/Jersey"],
@@ -48,7 +47,7 @@ function parts(ms: int): Parts uses files, shell {
   if (wall == null) {
     return { weekday: "", day: "", month: "", year: "", hour: "", minute: "", zone: "" }
   }
-  return { weekday: WEEKDAYS[dates.weekday(wall)], day: `${wall.day}`, month: MONTHS[wall.month - 1], year: `${wall.year}`, hour: numerals.two(wall.hour), minute: numerals.two(wall.minute), zone: zoneWords(zone, ms) }
+  return { weekday: WEEKDAYS[dates.weekday(wall)], day: `${wall.day}`, month: textFormat.MONTHS[wall.month - 1], year: `${wall.year}`, hour: numerals.two(wall.hour), minute: numerals.two(wall.minute), zone: zoneWords(zone, ms) }
 }
 
 function createLocalTime(ms: int): string uses files, shell {
@@ -70,10 +69,6 @@ function localDate(ms: int): string uses files, shell {
   return localtime.day(localtime.load(), ms)
 }
 
-function amount(n: int, unit: string): string {
-  return `${n} ${unit}${n == 1 ? "" : "s"}`
-}
-
 function createUntil(ms: int, now: int): string {
   const diff = ms - now
   if (diff <= 0) {
@@ -84,13 +79,13 @@ function createUntil(ms: int, now: int): string {
   }
   const minutes = (diff + MINUTE / 2) / MINUTE
   if (minutes < 60) {
-    return `in ${amount(minutes, "minute")}`
+    return `in ${numerals.plural(minutes, "minute")}`
   }
   const hours = minutes / 60
   if (hours < 48) {
-    return `in ${amount(hours, "hour")}${minutes % 60 != 0 ? ` ${amount(minutes % 60, "minute")}` : ""}`
+    return `in ${numerals.plural(hours, "hour")}${minutes % 60 != 0 ? ` ${numerals.plural(minutes % 60, "minute")}` : ""}`
   }
-  return `in ${amount(hours / 24, "day")} ${amount(hours % 24, "hour")}`
+  return `in ${numerals.plural(hours / 24, "day")} ${numerals.plural(hours % 24, "hour")}`
 }
 
 function ago(ms: int): string {
@@ -99,10 +94,10 @@ function ago(ms: int): string {
     return "less than a minute"
   }
   if (minutes < 120) {
-    return amount(minutes, "minute")
+    return numerals.plural(minutes, "minute")
   }
   const hours = minutes / 60
-  return hours < 48 ? amount(hours, "hour") : amount(hours / 24, "day")
+  return hours < 48 ? numerals.plural(hours, "hour") : numerals.plural(hours / 24, "day")
 }
 
 function refused(words: resultText.Pair): CreateTime {

@@ -28,7 +28,6 @@ type LocalModelRecord = {
   quantization?: string,
   servedReadAtMs?: int,
   servedBytes?: int,
-  enginePid?: int,
   weightsBytes?: int,
   geometry?: localServerMemory.KvGeometry,
   efforts?: string[],
@@ -51,7 +50,7 @@ type OllamaServed = { tokens: int, bytes?: int }
 
 type LmStudioInstance = { id?: string, tokens?: int }
 
-type Probed = { record?: LocalServerRecord, answered: bool }
+type Probed = { record?: LocalServerRecord }
 
 const KINDS = ["ollama", "lmstudio", "vllm", "llamacpp", "mercury", "openai-compatible"]
 const DEFAULT_LOCAL_PROBE_TARGETS: ProbeTarget[] = [
@@ -110,14 +109,6 @@ function kindOf(word: string): compatWire.LocalServerKind | null {
   return null
 }
 
-function untrailed(root: string): string {
-  let end = root.length
-  while (end > 0 && root[end - 1] == "/") {
-    end -= 1
-  }
-  return root.slice(0, end)
-}
-
 function localProbeTargets(): ProbeTarget[] uses shell {
   const pinned = (flagRegistry.flagEnv("MERCURY_LOCAL_PROBE_TARGETS") ?? "").trim()
   let targets: ProbeTarget[] = []
@@ -127,7 +118,7 @@ function localProbeTargets(): ProbeTarget[] uses shell {
     for (const entry of pinned.split(",")) {
       const cut = entry.indexOf("=")
       const kind = kindOf((cut < 0 ? entry : entry.slice(0, cut)).trim().toLowerCase())
-      const root = cut < 0 ? "" : untrailed(entry.slice(cut + 1).trim())
+      const root = cut < 0 ? "" : strings.trimTrailing(entry.slice(cut + 1).trim(), "/")
       if (kind == null || root == "") {
         continue
       }
@@ -136,7 +127,7 @@ function localProbeTargets(): ProbeTarget[] uses shell {
   }
   const override = (flagRegistry.flagEnv("MERCURY_LOCAL_BASE_URL") ?? "").trim()
   if (override != "") {
-    const whole = untrailed(override)
+    const whole = strings.trimTrailing(override, "/")
     const root = whole.endsWith("/v1") ? whole.slice(0, whole.length - 3) : whole
     if (!targets.some(t => t.root == root)) {
       targets.push({ kind: "openai-compatible", root })
@@ -233,7 +224,7 @@ function askJsonOnce(url: string, method: string, body: string, timeoutMs: int, 
 
 function askedElsewhere(url: string, method: string, headers: Map<string, string>, body: string, timeoutMs: int): Asked | null uses network {
   try {
-    const reply = network.request({ method, url, headers, body: body == "" ? null : body, timeoutMs })
+    const reply = network.request({ method, url, headers, body: body == "" ? null : body, wholeMs: timeoutMs, directLoopback: true })
     return { status: reply.status, ok: reply.status >= 200 && reply.status <= 299, body: wirecore.parse(reply.body) }
   } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
     return null
@@ -251,40 +242,14 @@ function probeJson(url: string): json.Value uses network {
   return answerOf(askJson(url, "GET", ""))
 }
 
-function text(value: json.Value): string | null {
-  return value != null && value.kind == "string" && value.string.trim() != "" ? value.string : null
-}
-
-function field(row: json.Value, key: string): string | null {
-  return text(wirecore.at(row, key))
-}
-
 function named(row: json.Value, key: string, other: string): string | null {
-  const first = field(row, key)
-  return first != null ? first : field(row, other)
+  const first = wirecore.stated(wirecore.at(row, key))
+  return first != null ? first : wirecore.stated(wirecore.at(row, other))
 }
 
 function sized(row: json.Value, key: string, other: string): int | null {
-  const first = num(row, key)
-  return first != null ? first : num(row, other)
-}
-
-function num(row: json.Value, key: string): int | null {
-  return catalogueBody.positive(row, key)
-}
-
-function strList(value: json.Value): string[] | null {
-  if (value == null || value.kind != "list") {
-    return null
-  }
-  let out: string[] = []
-  for (const item of value.list) {
-    if (item == null || item.kind != "string") {
-      return null
-    }
-    out.push(item.string)
-  }
-  return out
+  const first = catalogueBody.positive(row, key)
+  return first != null ? first : catalogueBody.positive(row, other)
 }
 
 function parameterSizeWords(params: int): string {
@@ -300,7 +265,7 @@ function ollamaServedMap(psBody: json.Value): Map<string, OllamaServed> {
   let served: Map<string, OllamaServed> = new Map()
   for (const loaded of wirecore.list(psBody, "models")) {
     const name = named(loaded, "model", "name")
-    const ctx = num(loaded, "context_length")
+    const ctx = catalogueBody.positive(loaded, "context_length")
     if (name == null || ctx == null) {
       continue
     }
@@ -359,7 +324,7 @@ function probeOllama(root: string, tags: json.Value): LocalServerRecord | null u
   if (listed == null) {
     return null
   }
-  const version = field(probeJson(`${root}/api/version`), "version")
+  const version = wirecore.stated(wirecore.at(probeJson(`${root}/api/version`), "version"))
   const served = ollamaServedMap(probeJson(`${root}/api/ps`))
   const baseUrl = `${root}/v1`
   let ids: string[] = []
@@ -391,18 +356,18 @@ function probeOllama(root: string, tags: json.Value): LocalServerRecord | null u
         show = body
       }
     }
-    let capabilities = strList(wirecore.at(show, "capabilities"))
+    let capabilities = jsonvalue.onlyStrings(wirecore.at(show, "capabilities"))
     if (capabilities == null) {
-      capabilities = strList(wirecore.at(m, "capabilities"))
+      capabilities = jsonvalue.onlyStrings(wirecore.at(m, "capabilities"))
     }
     const thinking = thinkingOf(wirecore.at(show, "thinking"))
     const info = wirecore.at(show, "model_info")
-    const arch = field(info, "general.architecture")
+    const arch = wirecore.stated(wirecore.at(info, "general.architecture"))
     let record: LocalModelRecord = { id, server: "ollama", baseUrl, loaded: served.has(id) }
-    const remoteModel = field(m, "remote_model")
-    const remoteHost = field(m, "remote_host")
+    const remoteModel = wirecore.stated(wirecore.at(m, "remote_model"))
+    const remoteHost = wirecore.stated(wirecore.at(m, "remote_host"))
     record.executionOrigin = remoteModel != null || remoteHost != null ? { kind: "remote", remoteModel, remoteHost } : { kind: "local" }
-    const params = field(show, "parameters")
+    const params = wirecore.stated(wirecore.at(show, "parameters"))
     let numCtx: int | null = null
     if (params != null) {
       numCtx = numCtxOf(params)
@@ -416,9 +381,9 @@ function probeOllama(root: string, tags: json.Value): LocalServerRecord | null u
     }
     record.modelfileContext = numCtx
     if (arch != null) {
-      record.modelMaxContext = num(info, `${arch}.context_length`)
+      record.modelMaxContext = catalogueBody.positive(info, `${arch}.context_length`)
     }
-    record.weightsBytes = num(m, "size")
+    record.weightsBytes = catalogueBody.positive(m, "size")
     if (info != null && info.kind == "map") {
       record.geometry = localServerMemory.kvGeometryOf(info)
     }
@@ -431,9 +396,9 @@ function probeOllama(root: string, tags: json.Value): LocalServerRecord | null u
       record.thinking = thinking
       record.thinkingDeclared = thinking.values.some(value => thinks(value))
     }
-    record.family = field(details, "family")
-    record.parameterSize = field(details, "parameter_size")
-    record.quantization = field(details, "quantization_level")
+    record.family = wirecore.stated(wirecore.at(details, "family"))
+    record.parameterSize = wirecore.stated(wirecore.at(details, "parameter_size"))
+    record.quantization = wirecore.stated(wirecore.at(details, "quantization_level"))
     if (show == null) {
       record.factsUnread = true
     }
@@ -445,7 +410,7 @@ function probeOllama(root: string, tags: json.Value): LocalServerRecord | null u
 function lmStudioInstancesOf(model: json.Value): LmStudioInstance[] {
   let out: LmStudioInstance[] = []
   for (const instance of wirecore.list(model, "loaded_instances")) {
-    out.push({ id: field(instance, "id"), tokens: num(wirecore.at(instance, "config"), "context_length") })
+    out.push({ id: wirecore.stated(wirecore.at(instance, "id")), tokens: catalogueBody.positive(wirecore.at(instance, "config"), "context_length") })
   }
   return out
 }
@@ -465,36 +430,36 @@ function probeLmStudio(root: string): LocalServerRecord | null uses network {
   if (v1 != null && v1.kind == "list") {
     let models: LocalModelRecord[] = []
     for (const m of v1.list) {
-      const id = field(m, "key")
-      if (id == null || field(m, "type") == "embedding") {
+      const id = wirecore.stated(wirecore.at(m, "key"))
+      if (id == null || wirecore.stated(wirecore.at(m, "type")) == "embedding") {
         continue
       }
       const instances = lmStudioInstancesOf(m)
       const using = lmStudioInstanceInUse(root, id, instances)
       const servedCtx = using?.tokens
-      const modelMax = num(m, "max_context_length")
+      const modelMax = catalogueBody.positive(m, "max_context_length")
       const caps = wirecore.at(m, "capabilities")
       let reasoning = wirecore.at(m, "reasoning")
       if (reasoning == null || reasoning.kind != "map") {
         reasoning = wirecore.at(caps, "reasoning")
       }
-      let record: LocalModelRecord = { id, displayName: field(m, "display_name"), server: "lmstudio", baseUrl, loaded: instances.length > 0 }
+      let record: LocalModelRecord = { id, displayName: wirecore.stated(wirecore.at(m, "display_name")), server: "lmstudio", baseUrl, loaded: instances.length > 0 }
       if (servedCtx != null) {
         record.contextWindow = { tokens: servedCtx, source: "served" }
       } else if (modelMax != null) {
         record.contextWindow = { tokens: modelMax, source: "model-max" }
       }
       record.modelMaxContext = modelMax
-      record.weightsBytes = num(m, "size_bytes")
+      record.weightsBytes = catalogueBody.positive(m, "size_bytes")
       record.toolsDeclared = catalogueBody.flag(caps, "trained_for_tool_use")
       record.visionDeclared = catalogueBody.flag(caps, "vision")
       if (reasoning != null && reasoning.kind == "map") {
         record.thinkingDeclared = true
       }
       record.instanceId = using?.id
-      record.family = field(m, "architecture")
-      record.parameterSize = field(m, "params_string")
-      record.quantization = field(wirecore.at(m, "quantization"), "name")
+      record.family = wirecore.stated(wirecore.at(m, "architecture"))
+      record.parameterSize = wirecore.stated(wirecore.at(m, "params_string"))
+      record.quantization = wirecore.stated(wirecore.at(wirecore.at(m, "quantization"), "name"))
       models.push(record)
     }
     return { kind: "lmstudio", root, baseUrl, label: "LM Studio", models }
@@ -503,16 +468,16 @@ function probeLmStudio(root: string): LocalServerRecord | null uses network {
   if (v0 != null && v0.kind == "list") {
     let models: LocalModelRecord[] = []
     for (const m of v0.list) {
-      const id = field(m, "id")
-      if (id == null || field(m, "type") == "embeddings") {
+      const id = wirecore.stated(wirecore.at(m, "id"))
+      if (id == null || wirecore.stated(wirecore.at(m, "type")) == "embeddings") {
         continue
       }
-      const modelMax = num(m, "max_context_length")
-      let record: LocalModelRecord = { id, server: "lmstudio", baseUrl, modelMaxContext: modelMax, family: field(m, "arch"), quantization: field(m, "quantization") }
+      const modelMax = catalogueBody.positive(m, "max_context_length")
+      let record: LocalModelRecord = { id, server: "lmstudio", baseUrl, modelMaxContext: modelMax, family: wirecore.stated(wirecore.at(m, "arch")), quantization: wirecore.stated(wirecore.at(m, "quantization")) }
       if (modelMax != null) {
         record.contextWindow = { tokens: modelMax, source: "model-max" }
       }
-      const state = field(m, "state")
+      const state = wirecore.stated(wirecore.at(m, "state"))
       if (state != null) {
         record.loaded = state == "loaded"
       }
@@ -533,7 +498,7 @@ function openaiModelList(body: json.Value): json.Value[] | null {
 
 function engineModelList(body: json.Value): json.Value[] | null {
   const list = openaiModelList(body)
-  return list != null && list.length > 0 && list.every(m => field(m, "owned_by") == localEngineIdentity.ENGINE_OWNER) ? list : null
+  return list != null && list.length > 0 && list.every(m => wirecore.stated(wirecore.at(m, "owned_by")) == localEngineIdentity.ENGINE_OWNER) ? list : null
 }
 
 function probeMercuryEngine(root: string, listed: json.Value[] | null): LocalServerRecord | null uses network {
@@ -546,25 +511,29 @@ function probeMercuryEngine(root: string, listed: json.Value[] | null): LocalSer
   }
   const baseUrl = `${root}/v1`
   const health = probeJson(`${root}/health`)
-  const version = field(health, "version")
+  const version = wirecore.stated(wirecore.at(health, "version"))
   let models: LocalModelRecord[] = []
   for (const m of list) {
-    const id = field(m, "id")
+    const id = wirecore.stated(wirecore.at(m, "id"))
     if (id == null) {
       continue
     }
-    const window = num(m, "context_length")
+    const window = catalogueBody.positive(m, "context_length")
     const reasoning = wirecore.at(m, "reasoning")
     const thinks = reasoning != null && reasoning.kind == "map"
-    let record: LocalModelRecord = { id, server: "mercury", baseUrl, thinkingDeclared: thinks, loaded: true, servedBytes: num(wirecore.at(health, "memory"), "active"), enginePid: num(health, "pid") }
+    let record: LocalModelRecord = { id, server: "mercury", baseUrl, thinkingDeclared: thinks, loaded: true, servedBytes: catalogueBody.positive(wirecore.at(health, "memory"), "active") }
     if (window != null) {
       record.contextWindow = { tokens: window, source: "served" }
+    }
+    const params = catalogueBody.positive(wirecore.at(m, "meta"), "n_params")
+    if (params != null) {
+      record.parameterSize = parameterSizeWords(params)
     }
     if (catalogueBody.flag(m, "separate_tool_template") ?? false) {
       record.separateToolTemplate = true
     }
     if (thinks) {
-      record.efforts = strList(wirecore.at(reasoning, "supported_efforts")) ?? []
+      record.efforts = jsonvalue.onlyStrings(wirecore.at(reasoning, "supported_efforts")) ?? []
     }
     models.push(record)
   }
@@ -583,11 +552,11 @@ function probeVllm(root: string, body: json.Value): LocalServerRecord | null use
   const baseUrl = `${root}/v1`
   let models: LocalModelRecord[] = []
   for (const m of list) {
-    const id = field(m, "id")
+    const id = wirecore.stated(wirecore.at(m, "id"))
     if (id == null) {
       continue
     }
-    const served = num(m, "max_model_len")
+    const served = catalogueBody.positive(m, "max_model_len")
     let record: LocalModelRecord = { id, server: "vllm", baseUrl }
     if (served != null) {
       record.contextWindow = { tokens: served, source: "served" }
@@ -601,11 +570,10 @@ function probeLlamaCpp(root: string): Probed uses network {
   const v1 = askJson(`${root}/v1/models`, "GET", "")
   const stated = askJson(`${root}/props`, "GET", "")
   const router = askJson(`${root}/models`, "GET", "")
-  const answered = v1 != null || stated != null || router != null
   const v1Body = answerOf(v1)
   const engine = engineModelList(v1Body)
   if (engine != null) {
-    return { record: probeMercuryEngine(root, engine), answered }
+    return { record: probeMercuryEngine(root, engine) }
   }
   const list = openaiModelList(v1Body)
   let props = answerOf(stated)
@@ -613,14 +581,14 @@ function probeLlamaCpp(root: string): Probed uses network {
     props = null
   }
   if (list == null && props == null) {
-    return { answered }
+    return {}
   }
   const baseUrl = `${root}/v1`
-  const servedCtx = num(wirecore.at(props, "default_generation_settings"), "n_ctx")
+  const servedCtx = catalogueBody.positive(wirecore.at(props, "default_generation_settings"), "n_ctx")
   const vision = catalogueBody.flag(wirecore.at(props, "modalities"), "vision")
-  const build = field(props, "build_info")
+  const build = wirecore.stated(wirecore.at(props, "build_info"))
   const caps = wirecore.at(props, "chat_template_caps")
-  const levels = (strList(wirecore.at(caps, "reasoning_effort_levels")) ?? []).map(level => level.trim().toLowerCase()).filter(level => level != "")
+  const levels = (jsonvalue.onlyStrings(wirecore.at(caps, "reasoning_effort_levels")) ?? []).map(level => level.trim().toLowerCase()).filter(level => level != "")
   const preservesReasoning = catalogueBody.flag(caps, "supports_preserve_reasoning") ?? false
   let models: LocalModelRecord[] = []
   const routerRows = (openaiModelList(answerOf(router)) ?? []).filter(m => {
@@ -629,11 +597,11 @@ function probeLlamaCpp(root: string): Probed uses network {
   })
   if (routerRows.length > 0) {
     for (const m of routerRows) {
-      const id = field(m, "id")
+      const id = wirecore.stated(wirecore.at(m, "id"))
       if (id == null) {
         continue
       }
-      const status = field(wirecore.at(m, "status"), "value")
+      const status = wirecore.stated(wirecore.at(wirecore.at(m, "status"), "value"))
       let record: LocalModelRecord = { id, server: "llamacpp", baseUrl, visionDeclared: vision }
       if (status == "loaded" && servedCtx != null) {
         record.contextWindow = { tokens: servedCtx, source: "served" }
@@ -645,18 +613,18 @@ function probeLlamaCpp(root: string): Probed uses network {
     }
   } else if (list != null) {
     for (const m of list) {
-      const id = field(m, "id")
+      const id = wirecore.stated(wirecore.at(m, "id"))
       if (id == null) {
         continue
       }
       const meta = wirecore.at(m, "meta")
       let served = servedCtx
       if (served == null) {
-        served = num(meta, "n_ctx")
+        served = catalogueBody.positive(meta, "n_ctx")
       }
-      const trained = num(meta, "n_ctx_train")
-      const params = num(meta, "n_params")
-      let record: LocalModelRecord = { id, server: "llamacpp", baseUrl, modelMaxContext: trained, weightsBytes: num(meta, "size"), loaded: meta != null && meta.kind == "map", visionDeclared: vision }
+      const trained = catalogueBody.positive(meta, "n_ctx_train")
+      const params = catalogueBody.positive(meta, "n_params")
+      let record: LocalModelRecord = { id, server: "llamacpp", baseUrl, modelMaxContext: trained, weightsBytes: catalogueBody.positive(meta, "size"), loaded: meta != null && meta.kind == "map", visionDeclared: vision }
       if (served != null) {
         record.contextWindow = { tokens: served, source: "served" }
       } else if (trained != null) {
@@ -677,7 +645,7 @@ function probeLlamaCpp(root: string): Probed uses network {
       models.push(record)
     }
   }
-  return { record: { kind: "llamacpp", root, baseUrl, label: build != null ? `llama.cpp ${build}` : "llama.cpp", version: build, models }, answered }
+  return { record: { kind: "llamacpp", root, baseUrl, label: build != null ? `llama.cpp ${build}` : "llama.cpp", version: build, models } }
 }
 
 function probeOpenaiCompatible(root: string): LocalServerRecord | null uses network {
@@ -705,16 +673,16 @@ function probeOpenaiCompatible(root: string): LocalServerRecord | null uses netw
   if (list == null) {
     return null
   }
-  if (list.some(m => field(m, "owned_by") == "vllm" || num(m, "max_model_len") != null)) {
+  if (list.some(m => wirecore.stated(wirecore.at(m, "owned_by")) == "vllm" || catalogueBody.positive(m, "max_model_len") != null)) {
     return probeVllm(root, v1Body)
   }
-  if (list.some(m => field(m, "owned_by") == "llamacpp")) {
+  if (list.some(m => wirecore.stated(wirecore.at(m, "owned_by")) == "llamacpp")) {
     return probeLlamaCpp(root).record
   }
   const baseUrl = `${root}/v1`
   let models: LocalModelRecord[] = []
   for (const m of list) {
-    const id = field(m, "id")
+    const id = wirecore.stated(wirecore.at(m, "id"))
     if (id == null) {
       continue
     }
@@ -1060,7 +1028,7 @@ function loadOllama(root: string, id: string, numCtx: int | null, numBatch: int 
 
 function readLmStudioInstances(root: string, id: string): LmStudioInstance[] | null uses network {
   const listed = wirecore.list(probeJson(`${root}/api/v1/models`), "models")
-  const entry = listed.find(m => field(m, "key") == id)
+  const entry = listed.find(m => wirecore.stated(wirecore.at(m, "key")) == id)
   return entry == null ? null : lmStudioInstancesOf(entry)
 }
 
@@ -1078,7 +1046,7 @@ function lmStudioLoadWhy(answer: LmStudioAnswer): string {
     return "the load did not answer"
   }
   const error = wirecore.at(answer.body, "error")
-  return field(error, "message") ?? text(error) ?? field(answer.body, "message") ?? "the load was refused without a reason"
+  return wirecore.stated(wirecore.at(error, "message")) ?? wirecore.stated(error) ?? wirecore.stated(wirecore.at(answer.body, "message")) ?? "the load was refused without a reason"
 }
 
 function lmStudioWindowWords(numCtx: int | null): string {
@@ -1101,7 +1069,7 @@ function loadLmStudioInstance(root: string, id: string, numCtx: int | null, know
   const asked = askJsonWithin(`${root}/api/v1/models/load`, "POST", lmStudioLoadBody(id, numCtx), LOCAL_LOAD_TIMEOUT_MS)
   const answer: LmStudioAnswer = asked == null ? { answered: false, ok: false, body: null } : { answered: true, ok: asked.ok, body: asked.body }
   const after = readLmStudioInstances(root, id)
-  const instanceId = answer.ok ? field(answer.body, "instance_id") : null
+  const instanceId = answer.ok ? wirecore.stated(wirecore.at(answer.body, "instance_id")) : null
   if (instanceId == null || known.some(instance => instance.id == instanceId)) {
     return { answer, after }
   }

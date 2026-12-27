@@ -14,7 +14,7 @@ function slugOf(ref: memoryRefs.MemoryRef): string | null {
 }
 
 function missingPinRef(seq: int): memoryRefs.MemoryRef {
-  return { refId: `mneme:${seq}`, kind: "mneme-fact", store: "mneme", scope: "project", status: "current", summary: `seq ${seq}`, why: "pinned, but no page holds it any more", deref: "Recall", tier: 1 }
+  return { refId: `mneme:${seq}`, kind: "mneme-fact", status: "current", summary: `seq ${seq}`, why: "pinned, but no page holds it any more", deref: "Recall", tier: 1 }
 }
 
 function topicTitle(doc: mnemeTopicDocs.MnemeTopicDoc): string {
@@ -195,7 +195,7 @@ function opened(mut c: MemoryCentreView.Centre, rowId: string, lib: centreRows.L
       mnemeUsage.bumpUsage([live.entry.seq], own, clock.now(), true)
     }
     const state = memoryRefs.factMemoryState(live.entry, lib.pins, lib.usage, clock.now(), null)
-    openDetail(c, { ...ref, status: state.status, confidence: state.confidence, confirmedAt: state.confirmedAt, missingPaths: state.missingPaths }, false)
+    openDetail(c, { ...ref, status: state.status, confirmedAt: state.confirmedAt, missingPaths: state.missingPaths }, false)
     return
   }
   if (row.kind == "missing-pin") {
@@ -245,15 +245,37 @@ function runIntakeOf(mut c: MemoryCentreView.Centre) uses files, shell, clock, r
   c.note = { text: `${glyphs.GLYPH.check} intake: ${lines[0]}`, kind: receipt.consolidated ? "ok" : "warn" }
 }
 
+function takeOverOf(mut c: MemoryCentreView.Centre) uses files, shell, clock, random {
+  const earlier = mnemeMoved.earlier()
+  if (earlier == null || !mnemeMoved.takenOver()) {
+    c.note = failedAction("take over", "the earlier memory could not be read")
+    return
+  }
+  c.note = { text: `${glyphs.GLYPH.check} taken over: ${mnemeMoved.countedWords(earlier)}${itemGap.GAP}${centreRefs.NEXT_SESSION_WORDS}`, kind: "ok" }
+}
+
 function ownLibrary(): string uses files, shell {
   return mnemePaths.mnemeLibraryDir() ?? ""
 }
 
-function pendingDone(mut c: MemoryCentreView.Centre, r: mnemeCorrect.PendingCorrectResult, done: string, verb: string) {
-  c.note = r.ok ? { text: `${glyphs.GLYPH.check} ${done}${itemGap.GAP}${centreRefs.NEXT_SESSION_WORDS}`, kind: "ok" } : { text: `${glyphs.GLYPH.failed} ${verb} ${r.code}: ${glyphs.truncateToWidth(r.message, 52)}`, kind: "fail" }
+function idOf(w: MemoryCentreView.Want): string {
+  return w.seq > 0 ? `seq:${w.seq}` : `pending:${w.ts}`
+}
+
+function done(mut c: MemoryCentreView.Centre, r: mnemeCorrect.MnemeCorrectResult, words: string, verb: string) {
+  c.note = r.ok ? { text: `${glyphs.GLYPH.check} ${words}${itemGap.GAP}${centreRefs.NEXT_SESSION_WORDS}`, kind: "ok" } : { text: `${glyphs.GLYPH.failed} ${verb} ${r.code}: ${glyphs.truncateToWidth(r.message, 52)}`, kind: "fail" }
   if (r.ok) {
     c.detail = null
   }
+}
+
+function showFact(mut c: MemoryCentreView.Centre, seq: int) uses files, shell, clock {
+  const lib = centreRows.libraries()
+  const row = mnemeFrontPage.liveEntryIndex(lib.docs.concat(lib.archives)).get(seq)
+  if (row == null) {
+    return
+  }
+  openDetail(c, centreRefs.factRef(row.entry, row.slug, memoryRefs.factMemoryState(row.entry, lib.pins, lib.usage, clock.now(), null), c.zone), false)
 }
 
 function runMaintenanceOf(mut c: MemoryCentreView.Centre) uses files, shell, clock, random {
@@ -266,28 +288,25 @@ function runMaintenanceOf(mut c: MemoryCentreView.Centre) uses files, shell, clo
   c.note = out.ran ? { text: `${glyphs.GLYPH.check} maintenance: ${out.reason}${out.entries > 0 ? ` \u{2014} ${out.entries} entr${out.entries == 1 ? "y" : "ies"} consolidated` : ""}`, kind: "ok" } : { text: `maintenance skipped: ${out.reason}`, kind: "warn" }
 }
 
-function togglePinOf(mut c: MemoryCentreView.Centre, seq: int, pin: bool) uses files, shell, clock, random {
+function togglePinOf(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want, pin: bool) uses files, shell, clock, random {
   const dir = mnemePaths.mnemeLibraryDir()
   const verb = pin ? "pin" : "unpin"
   if (dir == null) {
     c.note = failedAction(verb, "memory off")
     return
   }
-  const result = pin ? mnemeUsage.pinFact(seq, dir, clock.now(), true, null) : mnemeUsage.unpinFact(seq, dir)
+  const result = pin ? mnemeCorrect.pinFact(idOf(w), dir, clock.now()) : mnemeCorrect.unpinFact(w.seq, dir, clock.now())
   if (!result.ok) {
-    c.note = failedAction(verb, "could not write pins.json")
+    c.note = failedAction(verb, result.message)
     return
   }
-  const maintenance = mnemeMaintenance.runDueMaintenance("operator", true)
-  const problem = maintenance.failure
-  if (problem != null) {
-    c.note = failedAction("maintenance", problem)
-    return
+  if (result.seq != w.seq) {
+    showFact(c, result.seq)
   }
   const status = centreRows.pinnedStatusHere()
   const over = status != null && status.over ? ` \u{2014} the shelf is over its limit (${mnemeUsage.formatTextSize(status.used)} of ${mnemeUsage.formatTextSize(status.limit)}); every rule still loads` : ""
   const undo = pin ? "u unpins it again" : "p pins it again"
-  c.note = { text: `${glyphs.GLYPH.check} seq ${seq} ${pin ? "pinned word for word, asked for by you" : "unpinned"}${itemGap.GAP}${undo}${itemGap.GAP}${centreRefs.NEXT_SESSION_WORDS}${over}`, kind: over != "" ? "warn" : "ok" }
+  c.note = { text: `${glyphs.GLYPH.check} seq ${result.seq} ${pin ? "pinned word for word, asked for by you" : "unpinned"}${itemGap.GAP}${undo}${itemGap.GAP}${centreRefs.NEXT_SESSION_WORDS}${over}`, kind: over != "" ? "warn" : "ok" }
 }
 
 function act(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want) uses files, shell, clock, random {
@@ -304,40 +323,26 @@ function act(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want) uses file
       runIntakeOf(c)
       return
     }
-    case "pin", "unpin": {
-      togglePinOf(c, w.seq, w.kind == "pin")
+    case "earlier": {
+      takeOverOf(c)
       return
     }
-    case "pin-pending": {
-      pendingDone(c, mnemeCorrect.pinPendingRow(w.ts, ownLibrary(), true, clock.now()), "pinned word for word, asked for by you \u{2014} it lands pinned when it consolidates", "pin")
+    case "pin", "unpin": {
+      togglePinOf(c, w, w.kind == "pin")
       return
     }
     case "retire-pending": {
-      pendingDone(c, mnemeCorrect.strikePendingRow(w.ts, ownLibrary(), true, clock.now()), "retired the pending fact \u{2014} struck before it consolidated", "retire")
+      done(c, mnemeCorrect.strikeWaiting(w.ts, ownLibrary(), true, clock.now()), "retired the pending fact \u{2014} struck before it consolidated", "retire")
       return
     }
     case "retire": {
-      const r = mnemeCorrect.retireFact(w.seq, "operator marked no longer current", "operator", ownLibrary(), true, clock.now())
-      c.note = r.ok ? { text: `${glyphs.GLYPH.check} retired seq ${r.targetSeq} \u{2014} kept in history${itemGap.GAP}${centreRefs.NEXT_SESSION_WORDS}`, kind: "ok" } : { text: `${glyphs.GLYPH.failed} retire ${r.code}: ${glyphs.truncateToWidth(r.message, 52)}`, kind: "fail" }
-      if (r.ok) {
-        c.detail = null
-      }
+      const r = mnemeCorrect.retireFact(idOf(w), "operator marked no longer current", "operator", ownLibrary(), true, clock.now())
+      done(c, r, `retired seq ${r.targetSeq} \u{2014} kept in history`, "retire")
       return
     }
     case "correct": {
-      if (w.seq == 0) {
-        const r = mnemeCorrect.replacePendingRow(w.ts, w.text, "operator", ownLibrary(), true, clock.now())
-        c.note = r.ok ? { text: `${glyphs.GLYPH.check} corrected the pending fact \u{2014} the old wording is struck, the new one consolidates in its place${itemGap.GAP}${centreRefs.NEXT_SESSION_WORDS}`, kind: "ok" } : { text: `${glyphs.GLYPH.failed} correction ${r.code}: ${glyphs.truncateToWidth(r.message, 48)}`, kind: "fail" }
-        if (r.ok) {
-          c.detail = null
-        }
-        return
-      }
-      const r = mnemeCorrect.correctFact(w.seq, w.text, "operator", ownLibrary(), true, clock.now())
-      c.note = r.ok ? { text: `${glyphs.GLYPH.check} corrected seq ${r.targetSeq} \u{2192} ${r.seq} (old kept as history)${itemGap.GAP}${centreRefs.NEXT_SESSION_WORDS}`, kind: "ok" } : { text: `${glyphs.GLYPH.failed} correction ${r.code}: ${glyphs.truncateToWidth(r.message, 48)}`, kind: "fail" }
-      if (r.ok) {
-        c.detail = null
-      }
+      const r = mnemeCorrect.correctFact(idOf(w), w.text, "operator", ownLibrary(), true, clock.now())
+      done(c, r, `corrected seq ${r.targetSeq} \u{2192} ${r.seq} (old kept as history)`, "correction")
       return
     }
   }
@@ -365,7 +370,7 @@ function refresh(mut c: MemoryCentreView.Centre) uses files, shell, clock {
   c.enabled = mnemePaths.isMnemeEnabled()
   const own = mnemePaths.mnemeLibraryDir()
   const key = mnemePaths.mnemeProjectKey()
-  const base = mnemePaths.getMemoryBaseDir()
+  const base = settings.home()
   const records = key == null ? null : mnemePaths.projectRecordsDir(key)
   let roots: string[] = []
   if (own != null) {
@@ -374,7 +379,7 @@ function refresh(mut c: MemoryCentreView.Centre) uses files, shell, clock {
   if (records != null) {
     roots.push(records)
   }
-  c.unread = mnemeUnread.mnemeUnreadSentence(roots, base == null ? [] : [paths.join(gitRoot.style(), base, "projects")])
+  c.unread = mnemeUnread.mnemeUnreadSentence(roots, base == null ? [] : [paths.join(filesPath.style(), base, "projects")])
   if (c.view == "pinned") {
     c.heading = memoryCentreLayout.pinnedHeading(centreRows.pinnedStatusHere(), mnemeUsage.pinnedTextLimit())
   } else if (c.view == "lineage") {

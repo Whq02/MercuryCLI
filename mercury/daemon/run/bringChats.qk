@@ -1,0 +1,1113 @@
+const FLAG = "--mercury-brings-chats"
+const WATCHED = "watched"
+const MOVERS_MOST = 3
+
+const GATE_BEAT_MS = 250
+const FACTS_LAG_MS = 5000
+const CALM_BEAT_MS = 2000
+const LONG_COMMAND_MS = 10000
+const WAITS_FOR_SHORT_MS = 120000
+const STANDS_WITHIN_MS = 660000
+const STILL_MS = 120000
+const RESTS_MOST_MS = 1800000
+const QUEUE_TAKEN_MS = 5000
+const LANDS_WITHIN_MS = 3000
+const PROGRAMS_HOLD_MS = 900000
+const LEAVES_WITHIN_MS = 20000
+const SUCCESSOR_WITHIN_MS = 60000
+const STARTED_WITHIN_MS = 5000
+const PROCESS_WITHIN_MS = 3000
+const PROCESS_STAYS_MS = 1500
+const STAMPS_WITHIN_MS = 3000
+const FIRST_SEEN_WITHIN_MS = 10000
+const SETTLES_WITHOUT_ITS_WINDOW_MS = 8000
+const ACT_MS = 20000
+const FOLLOWED_MS = 20000
+const SHOWS_WITHIN_MS = 5000
+const KERNEL_WORD = "--protocol-port"
+const BROWSER_WORD = "--user-data-dir="
+const CREW_CALLS = ["Crewmate", "ResumeCrewmate", "Skill"]
+const TAKE_NO_LONE_TURN_UP = ["2.0.0", "2.0.1"]
+const CAME_BACK = "the version before started it again for a request that reached it late"
+const TOOK_A_LINE = "it took a line of yours in that moment"
+
+type Stand = "waits" | "gate" | "left" | "there"
+
+type Row = { session: string, title: string, stand: Stand, why: string }
+
+type Bringing = { pid: int, began: int, to: string, rows: Row[] }
+
+type Chat = {
+  row: Row, owner: int, seenAt: clock.Mark, gateAt: clock.Mark | null, opensUntil: clock.Mark | null, programsSince: clock.Mark | null,
+  steps: string, stepAt: clock.Mark, misses: int, queueTaken: bool, missed: string, gateActAt: int, closedBefore: bool, owes: Work | null, cameBack: int | null
+}
+
+type Work = {
+  at: int, turn: bool, agents: string[], seenAt: Map<string, int>, standing: int, wanted: int, steps: string, paused: bool, asks: int, queued: bool, waitsForCrew: bool, commandSince: int | null, command: string, background: string[], services: string[], watches: bool, comesBack: bool, away: string
+}
+
+type Plane = { pid: int, version: string, buildTree: string | null }
+
+type Hosted = { session: string, owner: int }
+
+type Program = "Eval" | "browser" | "debugger"
+
+type Ready = { before: concourseRecord.ConcourseWorkerRecordV1, work: Work }
+
+type Waits = { until: string, heard: string }
+
+function bringingPathIn(home: string): string {
+  return `${home}/daemon/bringing.json`
+}
+
+function bringingIn(home: string): Bringing | null uses files {
+  const text = files.read(bringingPathIn(home)) catch {
+    return null
+  }
+  return json.parse<Bringing>(text) catch {
+    return null
+  }
+}
+
+function act(door: string, key: string, session: string, by: string, more: Map<string, json.Value>): protocol.DaemonReply uses files, shell, network, clock {
+  let frame = controlSocket.request(sessionVerbs.daemonOp("sessionControl"))
+  frame.set("action", jsonvalue.text(sessionVerbs.daemonAction(key)))
+  frame.set("sessionId", jsonvalue.text(session))
+  frame.set("by", jsonvalue.text(by))
+  for (const [name, value] of more) {
+    frame.set(name, value)
+  }
+  return controlSocket.daemonControlRpc(frame, { timeoutMs: ACT_MS, path: door, knowHost: false })
+}
+
+function own(): string uses shell {
+  return `operator:${shell.self()}`
+}
+
+function hostedBy(pid: int, door: string): Hosted[] | null uses files, shell, network, clock {
+  const reply = controlSocket.daemonControlRpc(controlSocket.request("list"), { timeoutMs: ACT_MS, path: door, knowHost: false })
+  if (!reply.ok) {
+    return null
+  }
+  const records = concourseStore.readSessionWorkers()
+  let found: Hosted[] = []
+  for (const job of protocol.rows(reply.fields, "jobs").filter(job => job.get("outcome") == null && !jsonvalue.isTrue(job.get("warm")))) {
+    const rec = records.get(jsonvalue.textAt(job, "short"))
+    const runner = jsonvalue.intOf(job.get("pid"))
+    if (rec == null || rec.endedAt != null || rec.parkedAt != null || (runner != null && rec.pid != null && runner != rec.pid)) {
+      continue
+    }
+    found.push({ session: rec.sessionId, owner: pid })
+  }
+  return found
+}
+
+function programsOf(runner: int): Program[] uses files, shell {
+  const table = shell.processes()
+  const mercury = filesPath.lastName(shell.program())
+  let found: Program[] = []
+  for (const pid of processGroup.collected(table, [runner], null, shell.self())) {
+    const words = shell.arguments(pid) ?? []
+    if (filesPath.lastName(words.at(0) ?? "") == mercury) {
+      continue
+    }
+    const kind: Program | null = words.includes(KERNEL_WORD) ? "Eval" : words.some(word => word.startsWith(BROWSER_WORD)) ? "browser" : dapAdapters.debugs(words) ? "debugger" : null
+    if (kind == null || found.includes(kind)) {
+      continue
+    }
+    found.push(kind)
+  }
+  return found
+}
+
+function endedWith(runner: int): string[] uses files, shell {
+  return programsOf(runner).map(kind => match (kind) { "Eval" => "a program of `Eval`", "browser" => "a browser", "debugger" => "a debugger" })
+}
+
+function leasesOf(rec: concourseRecord.ConcourseWorkerRecordV1): leaseDb.ProjectLease[] uses files {
+  const route = leaseRoutes.primaryStoreRoute(rec.worktreePath ?? rec.workspaceId) catch {
+    return []
+  }
+  const store = leaseDb.readStore(route.file) catch {
+    return []
+  }
+  return store.leases.filter(lease => lease.holder.sessionId == rec.sessionId)
+}
+
+function sessionServices(rec: concourseRecord.ConcourseWorkerRecordV1): string[] uses files, shell {
+  const folder = rec.worktreePath ?? rec.workspaceId
+  return serviceManager.listRecords(folder).filter(one => one.ownerSessionId == rec.sessionId && one.spec.lifecycle == "session" && serviceManager.seen(folder, one).pid != null).map(one => one.spec.name)
+}
+
+function atWork(row: connectorTypes.WorkRowV1): bool {
+  return workCounts.workRowRuns(row) || row.kind == "agent" && row.seatName != null && (row.endTime == null || row.wait?.startsWith(seatWords.WAITS_ITS_TURN) == true)
+}
+
+function awayOf(machines: connectorTypes.MachinesFactV1 | null): string {
+  if (machines == null || machines.agents == 0) {
+    return ""
+  }
+  return machines.agents == 1 ? `its crewmate on ${machines.name} ends` : `its crewmates on ${machines.name} end`
+}
+
+function workOf(rec: concourseRecord.ConcourseWorkerRecordV1): Work | null uses files, shell, clock {
+  const session = rec.sessionId
+  const facts = seatProjections.readSessionFacts(session, null)
+  if (facts == null) {
+    return null
+  }
+  const tail = seatProjections.readSessionTail(session, null)
+  let work: Work = {
+    at: facts.atMs, turn: facts.busy && rec.activity?.state != "waiting" && tail?.stateWord != "waiting-on-agents", agents: [], seenAt: new Map(), standing: facts.pauseGate?.parked ?? 0, wanted: 0, steps: "", paused: facts.pauseGate?.paused == true, asks: (seatProjections.readSessionAsks(session, null)?.asks ?? []).length,
+    queued: facts.queue.length > 0 || (facts.pendingNotices ?? []).length > 0, waitsForCrew: false, commandSince: null, command: "", background: [], services: sessionServices(rec), watches: false, comesBack: (facts.work ?? []).some(row => row.pause?.resumesAtMs != null), away: awayOf(facts.machines)
+  }
+  const progress = seatProjections.readSessionProgress(session, null)
+  for (const [call, since] of progress?.started ?? new Map()) {
+    const tool = progress?.calls?.get(call)?.tool ?? ""
+    if (CREW_CALLS.includes(tool)) {
+      work.waitsForCrew = true
+    }
+    const earlier = work.commandSince
+    if (earlier == null || since < earlier) {
+      work.commandSince = since
+      work.command = tool
+    }
+  }
+  let crewStands = 0
+  let steps: string[] = []
+  for (const row of (facts.work ?? []).filter(atWork).sorted((a, b) => a.startTime - b.startTime)) {
+    switch (row.kind) {
+      case "agent": {
+        const agent = row.agentId ?? row.id
+        work.agents.push(agent)
+        work.seenAt.set(agent, facts.atMs)
+        if (pauseGate.isOperatorPauseWait(row.wait)) {
+          crewStands += 1
+        } else if (row.phase?.phase != "retry" && row.wait?.startsWith(seatWords.WAITS_ITS_TURN) != true) {
+          work.wanted += 1
+          steps.push(`${agent} ${row.toolUses ?? 0} ${json.stringify(row.phase)}`)
+        }
+      }
+      case "monitor": {
+        work.watches = true
+      }
+      case "shell":
+      case "workflow": {
+        const since = work.commandSince
+        if (row.kind == "workflow" || row.foreground != true) {
+          const said = row.description ?? ""
+          work.background.push(said == "" ? row.name : said)
+        } else if (since == null || row.startTime < since) {
+          work.commandSince = row.startTime
+          work.command = row.name
+        }
+      }
+      case "service":
+    }
+  }
+  work.wanted += crewStands
+  if (work.turn) {
+    if (work.standing > crewStands) {
+      work.wanted += 1
+    } else if (wirecore.text(tail?.wait, "kind") != "retry") {
+      work.wanted += 1
+      steps.push(`${tail?.lastEventAtMs ?? 0}`)
+    }
+  }
+  work.steps = [`${work.standing} ${work.commandSince ?? 0}`, ...steps].join("\n")
+  return work
+}
+
+function standsWhole(work: Work): bool {
+  return work.commandSince == null && work.standing >= work.wanted
+}
+
+function rests(work: Work): bool {
+  return !work.turn && !work.queued && !work.watches && work.agents.length == 0 && work.asks == 0 && work.background.length == 0 && work.services.length == 0 && !work.comesBack && work.commandSince == null
+}
+
+function gone(session: string): bool uses files, shell {
+  const rec = concourseStore.liveRecordOf(session)
+  return rec == null || rec.parkedAt != null || !workerIdentity.workerPidAlive(rec)
+}
+
+function guarded(session: string, on: bool): bool uses files, shell, clock, screen {
+  const self = shell.self()
+  const fields = concourseMarks.pidFieldsOf(self, ownerWatch.getProcessStartToken(self))
+  const at = clock.now()
+  try {
+    concourseStore.updateConcourseWorkers(workers => {
+      let next = workers
+      for (const rec of workers.values()) {
+        const hold = rec.phoneHold
+        if (rec.endedAt != null) {
+          continue
+        }
+        if (rec.sessionId == session) {
+          next.set(rec.runnerId, { ...rec, phoneHold: null })
+        } else if (on && !concourseWindowHold.heldByThePhone(rec)) {
+          next.set(rec.runnerId, { ...rec, phoneHold: { pid: self, procStart: fields.procStart, at } })
+        } else if (!on && hold?.pid == self) {
+          next.set(rec.runnerId, { ...rec, phoneHold: null })
+        }
+      }
+      return next
+    })
+    return true
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] the chats beside ${session} were not ${on ? "kept" : "let go"} while it moves: ${e.words}`)
+    return false
+  }
+}
+
+function heldForThePhone(session: string, daemon: int) uses files, shell, clock, screen {
+  const fields = concourseMarks.pidFieldsOf(daemon, ownerWatch.getProcessStartToken(daemon))
+  const at = clock.now()
+  concourseStore.updateConcourseWorkers(workers => {
+    let next = workers
+    const rec = workers.values().find(row => row.sessionId == session && row.endedAt == null)
+    if (rec != null) {
+      next.set(rec.runnerId, { ...rec, phoneHold: { pid: daemon, procStart: fields.procStart, at } })
+    }
+    return next
+  }) catch {
+    return
+  }
+}
+
+function gate(door: string, session: string, closed: bool, handsOver: bool = false): bool uses files, shell, network, clock, screen {
+  const reply = act(door, "pauseGate", session, own(), { paused: closed, mover: shell.self(), handsOver })
+  const applied = reply.ok && jsonvalue.textAt(reply.fields, "outcome") == "applied"
+  if (!applied) {
+    daemonLogStamp.say(`[daemon] the agents of ${session} were not ${closed ? "stopped after their step" : "let go on"}: ${reply.ok ? jsonvalue.textAt(reply.fields, "detail") : reply.error}`)
+  }
+  return applied
+}
+
+function lands(record: string) uses files, shell, clock {
+  const until = clock.awake() + LANDS_WITHIN_MS
+  while (movedChat.inFlight(record, clock.now()) && clock.awake() < until) {
+    pace.beat(20, "a request that went to the version before lands there")
+  }
+}
+
+function stillThere(session: string, runner: int | null): bool uses files, shell {
+  return runner == null ? !gone(session) : pidAlive.pidAlive(runner)
+}
+
+function startedAgainThere(session: string, record: string, tree: string | null): bool uses files, shell, clock {
+  const leftAt = concourseStore.liveRecordOf(session)?.parkedAt ?? clock.now()
+  while (true) {
+    const rec = concourseStore.liveRecordOf(session)
+    if (rec != null && rec.parkedAt == null && workerIdentity.workerPidAlive(rec)) {
+      return tree == null || rec.buildTree == null || !planeBoot.sameBuildTree(rec.buildTree, tree)
+    }
+    if (!movedChat.startsAgain(session, record, leftAt, clock.now())) {
+      return false
+    }
+    pace.beat(50, "the version before starts the chat again for a request that reached it late")
+  }
+}
+
+function takenOff(door: string, rec: concourseRecord.ConcourseWorkerRecordV1, beside: string | null, work: Work, tree: string | null, to: string): string | null uses files, shell, network, clock, random, screen {
+  const session = rec.sessionId
+  const record = revive.concourseTranscriptPath(rec)
+  const leases = leasesOf(rec)
+  const runner = rec.pid
+  const ended = runner == null ? [] : endedWith(runner)
+  if (record == null || !movedChat.leave(record, work.turn, work.agents, work.seenAt, leases, ended)) {
+    return "the folder of its record takes no new file"
+  }
+  lands(record)
+  const plane = files.system() == "windows" ? null : planeNow()
+  const keeper = plane == null ? own() : `operator:${plane.pid}`
+  if (!guarded(session, true)) {
+    return "another process held the list of the chats"
+  }
+  for (const stamp of concourseRecord.terminalStampsOf(rec)) {
+    act(door, "blur", session, stamp, new Map())
+  }
+  if (beside != null) {
+    act(door, "focus", beside, keeper, new Map())
+  }
+  act(door, "windowLeaves", session, "operator", { showing: session, quit: true, moves: movedChat.readsTheMove(to) })
+  const until = clock.awake() + LEAVES_WITHIN_MS
+  while (stillThere(session, runner) && clock.awake() < until) {
+    pace.beat(50, "the daemon that keeps the chat ends its runner")
+  }
+  if (beside != null) {
+    act(door, "blur", beside, keeper, new Map())
+  }
+  guarded(session, false)
+  if (stillThere(session, runner)) {
+    return "it did not end its runner in time"
+  }
+  if (startedAgainThere(session, record, tree)) {
+    return CAME_BACK
+  }
+  return movedChat.of(record) != null || runsThere(session, runner, tree) || movedChat.leave(record, false, work.agents, work.seenAt, leases, ended) ? null : "the folder of its record takes no new file"
+}
+
+function terminalOf(rec: concourseRecord.ConcourseWorkerRecordV1, stamp: string): Map<string, json.Value> {
+  const terminal = stamp == rec.focusedBy ? rec.terminalApplication : (rec.focusedAlso ?? []).find(also => also.by == stamp)?.terminalApplication
+  return terminal == null ? new Map() : { terminalApplication: wirecore.parse(json.stringify(terminal)) }
+}
+
+function shownBy(rec: concourseRecord.ConcourseWorkerRecordV1): string[] uses shell {
+  return concourseRecord.terminalStampsOf(rec).filter(stamp => pidAlive.pidAlive(concourseRecord.stampedTerminalPid(stamp) ?? 0))
+}
+
+function runsThere(session: string, left: int | null, tree: string | null): bool uses files, shell {
+  const rec = concourseStore.liveRecordOf(session)
+  if (rec == null || rec.parkedAt != null || rec.pid == left || !workerIdentity.workerPidAlive(rec)) {
+    return false
+  }
+  return tree == null || rec.buildTree == null || planeBoot.sameBuildTree(rec.buildTree, tree)
+}
+
+function standsThere(session: string, left: int | null, tree: string | null): bool uses files, shell, clock {
+  const starts = clock.awake() + PROCESS_WITHIN_MS
+  while (!runsThere(session, left, tree)) {
+    if (clock.awake() >= starts) {
+      return false
+    }
+    pace.beat(50, "the chat's process starts on the version that it goes to")
+  }
+  const stays = clock.awake() + PROCESS_STAYS_MS
+  while (clock.awake() < stays) {
+    if (!runsThere(session, left, tree)) {
+      return false
+    }
+    pace.beat(50, "the chat's process stays on the version that it goes to")
+  }
+  return true
+}
+
+function goesOnThere(plane: Plane, one: Ready, from: int): Waits uses files, shell, network, clock, screen {
+  const session = one.before.sessionId
+  if (concourseStore.liveRecordOf(session) == null) {
+    return { until: "", heard: "" }
+  }
+  const door = doorOf(THE_PLANE)
+  const left = from == THE_PLANE ? "" : doorOf(from)
+  if (left != "" && left != door) {
+    act(left, "environmentFollows", session, own(), new Map())
+  }
+  const windows = shownBy(one.before)
+  const works = !rests(one.work)
+  if (works && concourseWindowHold.heldByThePhone(one.before) && plane.version == controlSocket.currentVersion()) {
+    heldForThePhone(session, plane.pid)
+  }
+  if (works || windows.length > 0) {
+    const resumed = act(door, "resume", session, own(), { itsWindows: windows.length })
+    if ((!resumed.ok || jsonvalue.textAt(resumed.fields, "outcome") == "refused") && gone(session)) {
+      return resumed.ok ? { until: `the new version starts it: ${jsonvalue.textAt(resumed.fields, "detail")}`, heard: "" } : { until: "the new version starts it", heard: resumed.error }
+    }
+    if ((one.work.turn || one.work.agents.length > 0) && !standsThere(session, one.before.pid, plane.buildTree)) {
+      return { until: `its process starts on v${plane.version}`, heard: "" }
+    }
+  }
+  for (const stamp of windows) {
+    act(door, "focus", session, stamp, terminalOf(one.before, stamp))
+  }
+  return { until: "", heard: "" }
+}
+
+function arrived(plane: Plane, one: Ready, mut chat: Chat): bool uses files, shell, network, clock, screen {
+  const waits = goesOnThere(plane, one, chat.owner)
+  if (waits.until != "" && waits.until != chat.row.why) {
+    daemonLogStamp.say(`[daemon] ${one.before.sessionId} left the version before and waits until ${waits.until}${waits.heard == "" ? "" : ` (${waits.heard})`}`)
+  }
+  chat.row.stand = waits.until == "" ? "there" : "left"
+  chat.row.why = waits.until == "" ? waitsThere(plane, one) : waits.until
+  return waits.until == ""
+}
+
+function waitsThere(plane: Plane, one: Ready): string {
+  return one.work.turn && one.work.agents.length == 0 && TAKE_NO_LONE_TURN_UP.includes(plane.version) ? "its turn waits for your next line" : ""
+}
+
+function planeNow(): Plane | null uses files, shell, network, clock, random, screen {
+  const verdict = handshake.handshakeDaemon(1500)
+  const daemon = verdict.daemon
+  const pid = daemon?.pid
+  return daemon == null || pid == null || verdict.state == "starting" ? null : { pid, version: daemon.version, buildTree: daemon.buildTree }
+}
+
+const THE_PLANE = 0
+
+function doorOf(owner: int): string uses files, shell, screen, clock {
+  try {
+    return files.system() == "windows" || owner == THE_PLANE ? controlSocket.controlSockPath() : controlSocket.predecessorSockPath(owner)
+  } catch (e: controlSocket.ControlFolder) {
+    daemonLogStamp.say(`[daemon] the chats of the daemon ${owner} do not come along: ${e.words}`)
+    return ""
+  }
+}
+
+function opened(door: string, mut chat: Chat, restMs: int, handsOver: bool = false) uses files, shell, network, clock, screen {
+  if (chat.gateAt != null) {
+    chat.gateActAt = clock.now()
+    if (gate(door, chat.row.session, false, handsOver)) {
+      chat.gateAt = null
+    }
+  }
+  chat.opensUntil = clock.mark() + restMs
+  chat.row.stand = "waits"
+}
+
+function closedNow(mut chat: Chat) uses clock {
+  chat.gateAt = clock.mark()
+  chat.stepAt = clock.mark()
+  chat.row.stand = "gate"
+  chat.closedBefore = false
+}
+
+function heardSinceTheGate(chat: Chat, work: Work): bool {
+  return work.at > chat.gateActAt + FACTS_LAG_MS
+}
+
+function heldBack(mut chat: Chat, work: Work, runner: int, serves: string, to: string): string uses files, shell, clock {
+  if (work.asks > 0) {
+    return "you answer its question"
+  }
+  if (work.turn && work.agents.length == 0 && (TAKE_NO_LONE_TURN_UP.includes(serves) || TAKE_NO_LONE_TURN_UP.includes(to))) {
+    return "its turn ends"
+  }
+  if (chat.gateAt == null && work.paused && heardSinceTheGate(chat, work)) {
+    return "you let its agents go on (p)"
+  }
+  const started = work.background.concat(work.services.map(name => `the service ${name}`))
+  if (started.length > 0) {
+    return `what it started has ended: ${started.join(", ")}`
+  }
+  if (work.waitsForCrew) {
+    return "the crewmate that it waits for ends"
+  }
+  if (work.away != "") {
+    return work.away
+  }
+  const programs = programsOf(runner)
+  if (programs.length == 0) {
+    chat.programsSince = null
+    return ""
+  }
+  const since = chat.programsSince ?? clock.mark()
+  chat.programsSince = since
+  return clock.mark() - since < PROGRAMS_HOLD_MS ? `${match (programs[0]) { "Eval" => "a program of `Eval`", "browser" => "its browser", "debugger" => "its debugger" }} ends` : ""
+}
+
+function longCommand(work: Work): bool uses clock {
+  const since = work.commandSince
+  return since != null && clock.now() - since > LONG_COMMAND_MS
+}
+
+function seen(door: string, mut chat: Chat, serves: string, to: string): Ready | null uses files, shell, network, clock {
+  act(door, "sessionFacts", chat.row.session, own(), new Map())
+  const before = concourseStore.liveRecordOf(chat.row.session)
+  const runner = before?.pid
+  const work = before == null ? null : workOf(before)
+  if (before == null || runner == null || work == null) {
+    return null
+  }
+  if (chat.closedBefore && work.paused) {
+    closedNow(chat)
+  }
+  chat.row.why = heldBack(chat, work, runner, serves, to)
+  return { before, work }
+}
+
+function oneStays(hosted: Hosted[], mut chats: Map<string, Chat>, serves: string, to: string): bool uses files, shell, screen, network, clock {
+  let held: string[] = []
+  for (const one of hosted) {
+    let chat = chats.get(one.session) ?? begun(one.session, one.owner)
+    const now = seen(doorOf(one.owner), chat, serves, to)
+    if (now != null && chat.row.why == "" && longCommand(now.work) && clock.mark() - chat.seenAt < STANDS_WITHIN_MS) {
+      chat.row.why = `its command ends: ${now.work.command}`
+    }
+    if (chat.row.why != "") {
+      held.push(one.session)
+    }
+    chats.set(one.session, chat)
+  }
+  if (held.length == 0) {
+    return false
+  }
+  for (const one of hosted) {
+    let chat = chats.get(one.session) ?? begun(one.session, one.owner)
+    if (chat.gateAt != null) {
+      opened(doorOf(one.owner), chat, 0)
+    }
+    if (!held.includes(one.session)) {
+      chat.row.why = "the other chats can leave too"
+    }
+    chats.set(one.session, chat)
+  }
+  return true
+}
+
+function readied(door: string, mut chat: Chat, serves: string, to: string): Ready | null uses files, shell, network, clock, screen {
+  const session = chat.row.session
+  const found = seen(door, chat, serves, to)
+  if (found == null) {
+    return null
+  }
+  const { before, work } = found
+  const now = clock.mark()
+  const back = chat.cameBack
+  if (back != null && work.at <= back) {
+    if (chat.gateAt == null) {
+      chat.gateActAt = clock.now()
+      if (gate(door, session, true)) {
+        closedNow(chat)
+      }
+    }
+    return null
+  }
+  if (chat.row.why != "") {
+    opened(door, chat, 0)
+    return null
+  }
+  if (rests(work)) {
+    return { before, work }
+  }
+  const closed = chat.gateAt
+  if ((closed != null) != work.paused && !heardSinceTheGate(chat, work)) {
+    return null
+  }
+  if (closed != null && !work.paused) {
+    chat.gateAt = null
+    opened(door, chat, STANDS_WITHIN_MS)
+    chat.missed = "its agents have worked for a while, because you let them go on"
+    return null
+  }
+  if (closed != null) {
+    if (standsWhole(work)) {
+      if (work.queued && !chat.queueTaken) {
+        chat.queueTaken = true
+        opened(door, chat, QUEUE_TAKEN_MS, !movedChat.readsTheQueue(to))
+        return null
+      }
+      return { before, work }
+    }
+    if (chat.steps != work.steps) {
+      chat.steps = work.steps
+      chat.stepAt = now
+    }
+    const still = work.commandSince == null && now - chat.stepAt > STILL_MS
+    if (still || now - closed > STANDS_WITHIN_MS) {
+      const restMs = min(RESTS_MOST_MS, STILL_MS << min(chat.misses, 4))
+      chat.misses += 1
+      opened(door, chat, restMs)
+      chat.missed = `all its agents stand between two steps (${work.standing} of ${work.wanted} did, the next try is in ${restMs / 60000} minutes)`
+      daemonLogStamp.say(`[daemon] ${session} did not come along: ${work.standing} of ${work.wanted} stood between two steps after ${(now - closed) / 1000} s; the next try is in ${restMs / 1000} s`)
+    }
+    return null
+  }
+  const rest = chat.opensUntil
+  const since = work.commandSince
+  if (rest != null && now < rest) {
+    chat.row.why = chat.missed
+    return null
+  }
+  chat.missed = ""
+  if (since != null && clock.now() - since > LONG_COMMAND_MS && now - chat.seenAt < WAITS_FOR_SHORT_MS) {
+    chat.row.why = `its command ends: ${work.command}`
+    return null
+  }
+  chat.gateActAt = clock.now()
+  if (gate(door, session, true)) {
+    closedNow(chat)
+  }
+  return null
+}
+
+function withWorkOf(earlier: Work, now: Work): Work {
+  let seenAt: Map<string, int> = new Map()
+  for (const [agent, at] of earlier.seenAt) {
+    seenAt.set(agent, at)
+  }
+  for (const [agent, at] of now.seenAt) {
+    seenAt.set(agent, at)
+  }
+  return { ...now, turn: earlier.turn || now.turn, agents: now.agents.concat(earlier.agents.filter(id => !now.agents.includes(id))), seenAt }
+}
+
+function staysBecause(door: string, one: Ready, beside: string | null, tree: string | null, to: string): string | null uses files, shell, network, clock, random, screen {
+  if (rests(one.work)) {
+    const record = revive.concourseTranscriptPath(one.before)
+    const runner = one.before.pid
+    if (record != null) {
+      movedChat.leave(record, false, [], new Map(), leasesOf(one.before), runner == null ? [] : endedWith(runner))
+      lands(record)
+      if (movedChat.tookALine(record, clock.now())) {
+        return TOOK_A_LINE
+      }
+    }
+    const parked = act(door, "park", one.before.sessionId, own(), new Map())
+    if (parked.ok && jsonvalue.textAt(parked.fields, "outcome") != "refused") {
+      return null
+    }
+    if (record != null) {
+      movedChat.forget(record)
+    }
+    return parked.ok ? jsonvalue.textAt(parked.fields, "detail") : parked.error
+  }
+  return takenOff(door, one.before, beside, one.work, tree, to)
+}
+
+function begun(session: string, owner: int): Chat uses files, shell, clock {
+  const rec = concourseStore.liveRecordOf(session)
+  const title = rec == null ? "" : directory.chatTitleOf(rec)
+  return { row: { session, title: title == "" ? session.slice(0, 8) : title, stand: "waits", why: "" }, owner, seenAt: clock.mark(), gateAt: null, opensUntil: null, programsSince: null, steps: "", stepAt: clock.mark(), misses: 0, queueTaken: false, missed: "", gateActAt: 0, closedBefore: false, owes: null, cameBack: null }
+}
+
+function published(home: string, began: int, to: string, chats: Map<string, Chat>, before: string): string uses files, shell {
+  const now: Bringing = { pid: shell.self(), began, to, rows: chats.values().map(chat => chat.row) }
+  const text = json.stringify(now)
+  if (text != before) {
+    daemonHome.publishInDaemonHome("the chats that come along", bringingPathIn(home), text)
+  }
+  return text
+}
+
+function leftByTheOneBefore(home: string, mut chats: Map<string, Chat>, mut left: Ready[]) uses files, shell, clock {
+  const was = bringingIn(home)
+  if (was == null || pidAlive.pidAlive(was.pid)) {
+    return
+  }
+  for (const row of was.rows) {
+    const before = concourseStore.liveRecordOf(row.session)
+    const work = before == null ? null : workOf(before)
+    if (before == null || work == null || row.stand == "waits" || row.stand == "there") {
+      continue
+    }
+    let chat = begun(row.session, THE_PLANE)
+    chat.closedBefore = row.stand == "gate"
+    const runs = !gone(row.session)
+    if (row.stand == "left" || !runs) {
+      chat.row.stand = "left"
+      left.push({ before: runs ? { ...before, pid: null } : before, work: { ...work, turn: true } })
+    }
+    chats.set(row.session, chat)
+  }
+}
+
+function stampedThere(session: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell, clock {
+  const until = clock.awake() + STAMPS_WITHIN_MS
+  let rec = concourseStore.liveRecordOf(session)
+  while (rec != null && rec.parkedAt == null && !workerIdentity.workerPidAlive(rec) && clock.awake() < until) {
+    pace.beat(20, "the version before writes that the chat's process ended")
+    rec = concourseStore.liveRecordOf(session)
+  }
+  return rec
+}
+
+function leftLate(session: string, owed: Work | null): Ready | null uses files, shell, clock {
+  const before = stampedThere(session)
+  const record = before == null ? null : revive.concourseTranscriptPath(before)
+  const work = before == null ? null : workOf(before)
+  if (before == null || record == null || work == null || before.parkedAt == null) {
+    return null
+  }
+  if (movedChat.of(record) != null) {
+    return { before, work: owed == null ? { ...work, turn: true } : withWorkOf(owed, { ...work, turn: true }) }
+  }
+  if (owed == null || !movedChat.leave(record, work.turn, owed.agents, owed.seenAt, leasesOf(before), [])) {
+    return null
+  }
+  return { before, work: withWorkOf(owed, work) }
+}
+
+function folderOf(session: string): string uses files, shell {
+  const folder = concourseStore.liveRecordOf(session)?.workspaceId ?? ""
+  return folders.exists(folder) ? folder : daemonHome.daemonDir()
+}
+
+function birthAfter(died: daemonHome.DaemonState): ensureDaemon.Birth uses files, shell {
+  let env = flagRegistry.flagPair("MERCURY_DAEMON_SUCCESSOR_OF", `${died.pid}`)
+  let without = flagRegistry.flagSpellings("MERCURY_DAEMON_HANDOVER_FROM")
+  const owner = died.ownerPid
+  if (owner == null) {
+    without = without.concat([ownerWatch.OWNER_PID_ENV])
+  } else {
+    env.set(ownerWatch.OWNER_PID_ENV, `${owner}`)
+  }
+  return { by: "return", dir: folders.exists(died.dir) ? died.dir : daemonHome.daemonDir(), label: "daemon-return", env, without, script: handover.deployedRuntime()?.script ?? "" }
+}
+
+function birthIn(dir: string): ensureDaemon.Birth uses files, shell {
+  return { by: "return", dir, label: "daemon-return", env: new Map(), without: [], script: handover.deployedRuntime()?.script ?? "" }
+}
+
+function startsThere(stood: daemonHome.DaemonState | null, session: string) uses files, shell, network, clock, random, screen, secrets {
+  const owner = stood?.ownerPid
+  const birth = stood != null && (owner == null || pidAlive.pidAlive(owner)) ? birthAfter(stood) : birthIn(folderOf(session))
+  const outcome = ensureDaemon.ensureOwnedDaemonInner(birth, ensureDaemon.DAEMON_START_LIMIT_MS)
+  if (!outcome.ok) {
+    daemonLogStamp.say(`[daemon] the chats that left the version before wait: ${outcome.reason}`)
+  }
+}
+
+function takesOver(from: int, session: string): int uses files, shell, clock, secrets, screen {
+  const record = daemonHome.readDaemonState()
+  if (record != null && record.pid != from && pidAlive.pidAlive(record.pid)) {
+    return record.pid
+  }
+  let env = flagRegistry.flagPair("MERCURY_DAEMON_HANDOVER_FROM", `${from}`)
+  flagRegistry.stampFlagOnEnv(env, "MERCURY_DAEMON_HANDOVER_KNOWS_MOVER", "1")
+  const started = ownedDaemon.spawnOwnedDaemonHandle(folderOf(session), "daemon-handover", "return", env, flagRegistry.flagSpellings("MERCURY_DAEMON_SUCCESSOR_OF"), handover.deployedRuntime()?.script ?? "")
+  daemonLogStamp.say(started.ok ? `[daemon] the new version ended while a chat still waits: it starts again (pid ${started.pid})` : `[daemon] the new version ended while a chat still waits: ${started.detail}`)
+  return started.pid
+}
+
+function settlesWithoutItsWindow(daemon: int): bool uses files, shell, clock {
+  const state = daemonHome.readDaemonState()
+  const owner = state?.ownerPid
+  return state != null && state.pid == daemon && owner != null && !pidAlive.pidAlive(owner) && clock.now() - state.startedAt < SETTLES_WITHOUT_ITS_WINDOW_MS
+}
+
+function worksWithoutAWindow(): bool uses files, shell {
+  if (daemonHome.readDaemonState()?.ownerPid != shell.self()) {
+    return false
+  }
+  const windows = concourseWindowHold.openWindows(null)
+  return concourseStore.readSessionWorkers().values().some(rec => rec.endedAt == null && rec.parkedAt == null && workerIdentity.workerPidAlive(rec) && concourseWindowHold.sessionRunsWork(rec) && (windows.length == 0 || !concourseWindowHold.heldByAWindow(rec, windows, null, "")))
+}
+
+function neverTyped(session: string): bool uses files, shell {
+  const rec = concourseStore.liveRecordOf(session)
+  return rec != null && concourseRecord.isNewbornRecord(rec)
+}
+
+function hostedBefore(plane: Plane | null, moved: bool): Hosted[] | null uses files, shell, network, clock, random, screen {
+  let hosted: Hosted[] = []
+  for (const owner of files.system() == "windows" ? (plane == null || moved ? [] : [plane.pid]) : status.helperPidsOfHome().filter(pid => !moved || pid != plane?.pid)) {
+    const its = hostedBy(owner, doorOf(owner))
+    if (its != null) {
+      hosted.push(...its)
+    } else if (pidAlive.pidAlive(owner)) {
+      return null
+    }
+  }
+  return hosted
+}
+
+function stillWaits(chat: Chat): bool uses files, shell, clock {
+  return chat.row.stand != "there" && (!gone(chat.row.session) || chat.cameBack != null && chat.owes != null || leftLate(chat.row.session, null) != null)
+}
+
+function brings(home: string, mut chats: Map<string, Chat>): int uses files, shell, network, clock, random, screen, secrets {
+  let answeredAt = clock.mark()
+  let successor = 0
+  let looked = false
+  let stood: daemonHome.DaemonState | null = null
+  let beganAt = clock.now()
+  let left: Ready[] = []
+  let served: string | null = null
+  let told = ""
+  leftByTheOneBefore(home, chats, left)
+  while (shell.asked() == null) {
+    const deployed = handover.deployedRuntime()
+    const tree = deployed?.buildTree
+    const plane = planeNow()
+    const moved = plane != null && planeBoot.sameBuildTree(plane.buildTree, tree)
+    if (served != null && served != tree) {
+      beganAt = clock.now()
+    }
+    if (plane == null || !moved && files.system() != "windows" || !controlSocket.daemonControlRpc(controlSocket.request("list"), { timeoutMs: ACT_MS, path: doorOf(THE_PLANE), knowHost: false }).ok) {
+      const before = looked ? null : hostedBefore(plane, moved)
+      if (before != null) {
+        looked = true
+        for (const one of before.filter(one => !neverTyped(one.session) && !chats.has(one.session))) {
+          chats.set(one.session, begun(one.session, one.owner))
+        }
+        told = published(home, beganAt, deployed?.version ?? "", chats, told)
+      }
+      const waits = left.at(0)?.before?.sessionId ?? chats.values().find(stillWaits)?.row?.session
+      const silentMs = clock.mark() - answeredAt
+      if (looked && waits == null && silentMs > STARTED_WITHIN_MS) {
+        return 0
+      }
+      if (silentMs > SUCCESSOR_WITHIN_MS) {
+        return 1
+      }
+      const due = left.length > 0 || silentMs > (served == null ? FIRST_SEEN_WITHIN_MS : STARTED_WITHIN_MS)
+      if (waits != null && due && plane == null) {
+        startsThere(stood, waits)
+      } else if (waits != null && due && plane != null && !moved && !pidAlive.pidAlive(successor)) {
+        successor = takesOver(plane.pid, waits)
+      }
+      pace.beat(GATE_BEAT_MS, "the new daemon starts")
+      continue
+    }
+    answeredAt = clock.mark()
+    const settles = moved && settlesWithoutItsWindow(plane.pid)
+    stood = daemonHome.readDaemonState() ?? stood
+    served = tree
+    for (const [session, chat] of chats) {
+      if (chat.cameBack == null || !gone(session)) {
+        continue
+      }
+      const late = leftLate(session, chat.owes)
+      if (late != null) {
+        left.push(late)
+      }
+      chats.set(session, { ...chat, gateAt: null, cameBack: null, row: { ...chat.row, stand: late == null ? "there" : "left", why: "" } })
+    }
+    if (moved && !settles) {
+      let kept: Ready[] = []
+      for (const one of left) {
+        const session = one.before.sessionId
+        let chat = chats.get(session) ?? begun(session, THE_PLANE)
+        if (!arrived(plane, one, chat)) {
+          kept.push(one)
+        }
+        chats.set(session, chat)
+      }
+      left = kept
+    }
+    let hosted = hostedBefore(plane, moved)
+    if (hosted == null) {
+      pace.beat(GATE_BEAT_MS, "the daemon before answers")
+      continue
+    }
+    looked = true
+    for (const [session, chat] of chats) {
+      if (chat.row.stand != "there" && chat.row.stand != "left" && !hosted.some(one => one.session == session)) {
+        const late = leftLate(session, chat.cameBack != null ? chat.owes : null)
+        if (late != null) {
+          left.push(late)
+        }
+        chats.set(session, { ...chat, gateAt: null, cameBack: null, row: { ...chat.row, stand: late == null ? "there" : "left", why: "" } })
+      }
+    }
+    if (hosted.length == 0 && left.length == 0) {
+      told = published(home, beganAt, plane.version, chats, told)
+      if (!worksWithoutAWindow()) {
+        return 0
+      }
+      pace.beat(CALM_BEAT_MS, "the chats that came along work without a window")
+      continue
+    }
+    const blank = hosted.filter(one => neverTyped(one.session))
+    hosted = hosted.filter(one => !blank.some(other => other.session == one.session))
+    if (settles) {
+      for (const one of hosted.filter(one => !chats.has(one.session))) {
+        chats.set(one.session, begun(one.session, one.owner))
+      }
+      told = published(home, beganAt, plane.version, chats, told)
+      pace.beat(GATE_BEAT_MS, "the new daemon stays without its window or leaves")
+      continue
+    }
+    const to = moved ? plane.version : deployed?.version ?? plane.version
+    if (files.system() == "windows" && oneStays(hosted, chats, plane.version, to)) {
+      told = published(home, beganAt, plane.version, chats, told)
+      pace.beat(CALM_BEAT_MS, "the chat that stays has work")
+      continue
+    }
+    for (const one of blank) {
+      act(doorOf(one.owner), "park", one.session, own(), new Map())
+    }
+    let ready: Ready[] = []
+    for (const one of hosted) {
+      let chat = chats.get(one.session) ?? begun(one.session, one.owner)
+      chat.owner = one.owner
+      const found = readied(doorOf(one.owner), chat, plane.version, to)
+      chats.set(one.session, chat)
+      if (found == null) {
+        continue
+      }
+      ready.push(found)
+    }
+    for (const found of files.system() == "windows" && ready.length < hosted.length ? [] : ready) {
+      const session = found.before.sessionId
+      let chat = chats.get(session) ?? begun(session, THE_PLANE)
+      const earlier = left.find(other => other.before.sessionId == session)?.work ?? chat.owes
+      const one: Ready = earlier == null ? found : { before: found.before, work: withWorkOf(earlier, found.work) }
+      left = left.filter(other => other.before.sessionId != session)
+      const beside = hosted.find(other => other.owner == chat.owner && other.session != session && !left.some(gone => gone.before.sessionId == other.session))?.session
+      const stays = staysBecause(doorOf(chat.owner), one, beside, tree, to)
+      const off = stays == null
+      chat.owes = off ? null : one.work
+      chat.cameBack = stays == CAME_BACK ? clock.now() : null
+      if (off) {
+        movedChat.leftTo(one.before, to)
+        chat.gateAt = null
+        chat.row.stand = "left"
+      } else if (stays == CAME_BACK || stays == TOOK_A_LINE) {
+        chat.gateAt = null
+        chat.row.stand = "waits"
+        daemonLogStamp.say(`[daemon] ${session} did not leave the version before: ${stays}; it leaves after its step`)
+      } else {
+        const restMs = min(RESTS_MOST_MS, STILL_MS << min(chat.misses, 4))
+        chat.misses += 1
+        opened(doorOf(chat.owner), chat, restMs)
+        chat.missed = `the version before lets it go: ${stays} (the next try is in ${restMs / 60000} minutes)`
+        daemonLogStamp.say(`[daemon] ${session} did not leave the version before (${stays}); its agents go on there, and the next try is in ${restMs / 1000} s`)
+      }
+      chats.set(session, chat)
+      told = published(home, beganAt, plane.version, chats, told)
+      if (off) {
+        left.push(one)
+      }
+      if (off && moved) {
+        if (arrived(plane, one, chat)) {
+          left = left.filter(other => other.before.sessionId != session)
+        }
+        chats.set(session, chat)
+      }
+    }
+    told = published(home, beganAt, plane.version, chats, told)
+    pace.beat(chats.values().some(chat => chat.gateAt != null || chat.cameBack != null) || left.length > 0 ? GATE_BEAT_MS : CALM_BEAT_MS, "a chat ends its step")
+  }
+  return 0
+}
+
+function run(given: string[]): int uses files, shell, network, clock, random, screen, secrets {
+  daemonLogStamp.installStampedDaemonLog()
+  const home = settings.home() ?? ""
+  return files.system() == "windows" && given.at(0) != WATCHED ? watches(home) : moves(home)
+}
+
+function watches(home: string): int uses files, shell, clock, secrets {
+  for (let turns = 0; turns < MOVERS_MOST; turns += 1) {
+    const pid = startsWith(home, [WATCHED])
+    if (pid == 0) {
+      return 1
+    }
+    ownerWatch.awaitEnd(pid)
+    if (!stoppedOnTheWay(home)) {
+      return 0
+    }
+  }
+  return 1
+}
+
+function moves(home: string): int uses files, shell, network, clock, random, screen, secrets {
+  const lock = files.lock(`${home}/daemon/bringing.lock`) catch {
+    return 0
+  }
+  let chats: Map<string, Chat> = new Map()
+  try {
+    return brings(home, chats)
+  } finally {
+    for (const chat of chats.values().filter(chat => chat.gateAt != null)) {
+      gate(doorOf(chat.owner), chat.row.session, false)
+    }
+    files.unlock(lock)
+    installLayout.sweepCopies(installLayout.resolveLayoutRoots())
+  }
+}
+
+function starts(home: string): int uses files, shell, secrets {
+  const pid = startsWith(home, [])
+  if (pid != 0) {
+    started(pid, ownerWatch.getProcessStartToken(pid) ?? "")
+  }
+  return pid
+}
+
+function startsWith(home: string, words: string[]): int uses files, shell, secrets {
+  let env = hostEnv.hostEnv("own")
+  env.set("QUICKSILVER_CONFIG_DIR", home)
+  const folder = `${home}/daemon`
+  const own = installLayout.commandPathOf(installLayout.resolveLayoutRoots(), controlSocket.currentVersion())
+  let start = home == (settings.home() ?? "") ? headlessRun.selfStart() : [shell.program()]
+  if (folders.exists(own)) {
+    start[0] = own
+  }
+  const pid = shell.detach(start.concat([FLAG, ...words]), { cwd: folder, append: `${folder}/daemon.log`, env, secrets: true }) catch {
+    return 0
+  }
+  return pid
+}
+
+let mover = 0
+let moverBorn = ""
+
+door function started(pid: int, born: string) {
+  mover = pid
+  moverBorn = born
+}
+
+door function startedMover(): int {
+  return mover
+}
+
+door function startedMoverBorn(): string {
+  return moverBorn
+}
+
+function familyFollows(home: string) uses files, shell, screen, clock, secrets {
+  starts(home)
+  for (const member of profiles.familyHomes()) {
+    const folder = `${member.home}/daemon`
+    if (member.own || !shell.alive(keeper.daemonPidIn(member.home)) || wirecore.text(profiles.storedJson(`${folder}/daemon.json`), "version") == controlSocket.currentVersion()) {
+      continue
+    }
+    let env = envStamps.scrubSessionEnvStamps(hostEnv.hostEnv("own")).env
+    env.set("QUICKSILVER_CONFIG_DIR", member.home)
+    flagRegistry.stampFlagOnEnv(env, "MERCURY_DAEMON_FAMILY_MOVE", "1")
+    const pid = shell.detach([shell.program(), "daemon", "restart"], { cwd: folder, append: `${folder}/daemon.log`, env, secrets: true }) catch {
+      continue
+    }
+    daemonLogStamp.say(`[daemon] the background daemon of ${member.name} moves to v${controlSocket.currentVersion()} too (pid ${pid} asks it)`)
+  }
+}
+
+function stoppedOnTheWay(home: string): bool uses files, shell {
+  const was = bringingIn(home)
+  return was != null && !pidAlive.pidAlive(was.pid) && was.rows.some(row => row.stand != "there")
+}
+
+function startsAgain(home: string) uses files, shell, secrets {
+  if (files.system() != "windows" && stoppedOnTheWay(home)) {
+    starts(home)
+  }
+}
+type Followed = { missing: bool, going: bool, rows: { to: string, row: Row }[] }
+
+function followedNow(homes: string[], since: int): Followed uses files, shell {
+  let now: Followed = { missing: false, going: false, rows: [] }
+  for (const home of homes) {
+    const its = bringingIn(home)
+    if (its == null || its.began < since) {
+      now.missing = true
+      continue
+    }
+    for (const row of its.rows) {
+      now.rows.push({ to: its.to, row })
+      if (row.stand != "there" && row.why == "" && pidAlive.pidAlive(its.pid)) {
+        now.going = true
+      }
+    }
+  }
+  return now
+}
+
+function followed(homes: string[], quiet: bool, since: int) uses files, shell, screen, clock, secrets {
+  const began = clock.mark()
+  for (const home of homes) {
+    starts(home)
+  }
+  let shown: string[] = []
+  let now: Followed = { missing: homes.length > 0, going: false, rows: [] }
+  while (!quiet && (now.going && clock.mark() - began < FOLLOWED_MS || now.missing && clock.mark() - began < SHOWS_WITHIN_MS)) {
+    clock.sleep(200)
+    now = followedNow(homes, since)
+    for (const one of now.rows) {
+      if (one.row.stand == "there" && !shown.includes(one.row.session)) {
+        shown.push(one.row.session)
+        screen.print(`  ${one.row.title}: on v${one.to}${one.row.why == "" ? "" : `, ${one.row.why}`}`)
+      }
+    }
+  }
+  for (const line of quiet ? [] : followsWords(now.rows.map(one => one.row))) {
+    screen.print(line)
+  }
+}
+
+function followsWords(rows: Row[]): string[] {
+  return rows.filter(row => row.stand != "there").map(row => `  ${row.title}: follows ${row.why == "" ? "after its current step" : `when ${row.why}`}`)
+}

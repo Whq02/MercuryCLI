@@ -1,0 +1,1181 @@
+type Ref = { bus: string, path: string }
+
+type Item = { ref: Ref, key: string, parent: string, index: int, count: int, role: string, name: string, value?: string, states: int, text: bool, selects: bool }
+
+type Spot = { ref: Ref, index: int, parent: string }
+
+type Items = { bus: string, line: int, qt: bool, chromium: bool, all: Item[], places: Map<string, int>, under: Map<string, int[]>, mute: Set<int>, pops: Set<int>, held: Map<int, int> }
+
+type Owed = { bus: string, line: int, call: int }
+
+type Kept = { bus: string, heard: int, at: clock.Awake, items: Items }
+
+type Ask = { to: Ref, face: string, member: string, unsigned: bool, numbers: int[], words: string[] }
+
+type Answer = { numbers: int[], words: string[], refs: Ref[] }
+
+type Span = { heads: int, from: int, to: int, columns: int, left: int, right: int, rows: int }
+
+type Part = { places: int[], rows: int }
+
+type Bound = { rows: int, depth: int, ms: int, view: bool, menus: bool, names: string[] }
+
+type Cell = { row: int, column: int }
+
+type Row = { at: int, depth: int, rows: int | null }
+
+type Walk = { rows: Row[], cut: bool, late: bool, silent: bool }
+
+type Kind = "hidden" | "spoken" | "silent"
+
+type Twin = { at: int, bar: Ref }
+
+type Detail = { frame: desktopDriver.DesktopBounds | null, text: string | null, away?: bool, open?: bool }
+
+const CACHE_PATH = "/org/a11y/atspi/cache"
+const FACE = "org.a11y.atspi."
+const PROPERTIES = "org.freedesktop.DBus.Properties"
+const LIST_SHAPE = "a((so)(so)(so)iiassusau)"
+const APPLICATION_NAME = 32
+const APPLICATION_BUS = 40
+const FIELDS_LENGTH = 12
+const FIELDS = 16
+const ITER_BYTES = 128
+const RETURNED = 2
+const STRING = 115
+const INT = 105
+const UNSIGNED = 117
+const KEPT_MS = 250
+const LIST_MS = 1500
+const ANSWER_MS = 800
+const BATCH = 128
+const NO_REPLY = "org.freedesktop.DBus.Error.NoReply"
+const PEER = "org.freedesktop.DBus.Peer"
+const NO_END = 2147483647
+const DATA_REMAINS = 0
+const CHAIN = 128
+const CLOSED_SCAN = 4000
+const PANE_DEPTH = 4
+const PAGE_HOLDER = "internal frame"
+const QT = "Qt"
+const CHROMIUM = "Chromium"
+const EMBEDDED = "\u{fffc}"
+const LABELLED_BY = 2
+const LABEL_END = regex.compile("[:\\s]+$", "")
+const TAGS = regex.compile("<[^>]*>", "")
+const NAME_BYTES = 80
+const WIDE_ROLES = ["table", "tree table", "tree", "list", "list box"]
+const CELL_NAME = regex.compile("^([a-z]{1,3})([1-9][0-9]{0,6})$", "")
+const POPUP = "popup menu"
+const MENU_HOLDERS = ["menu bar", "menu", POPUP]
+const PRESS_MS = 150
+const TIPPED_ROLES = ["push button", "toggle button", "radio button"]
+const PICTURED_ROLES = ["push button", "toggle button", "check box", "radio button", "combo box", "page tab"]
+const VIEW_PARTS = ["list item", "tree item", "table cell", "table row", "row header", "column header", "table row header", "table column header", "page tab"]
+const MENU_ROLES = ["menu", "menu item", "check menu item", "radio menu item", "tearoff menu item", "separator"]
+
+const NOWHERE: desktopDriver.DesktopBounds = { x: -2147483648.0, y: -2147483648.0, width: 1.0, height: 1.0 }
+
+cache(256) let roleNames: Map<int, string> = new Map()
+cache(64) let toolkits: Map<string, string> = new Map()
+let kept: Kept | null = null
+let owed: Owed | null = null
+let press: Owed | null = null
+
+function up(at: int, size: int): int {
+  return (at + size - 1) & -size
+}
+
+door function past(at: int): int uses shell {
+  const start = up(at, 4)
+  return start + 5 + system.word(start, 4)
+}
+
+door function wordsAt(at: int): string uses shell {
+  return system.text(up(at, 4) + 4)
+}
+
+door function dbus(name: string): int uses shell fails system.Missing {
+  return winDesktop.fn(atspiDesktop.DBUS, `dbus_${name}`)
+}
+
+door function roleName(role: int): string uses shell fails system.Missing {
+  const known = roleNames.get(role)
+  if (known != null) {
+    return known
+  }
+  const name = atspiDesktop.takeText(system.call(atspiDesktop.spi("role_get_name"), "p>p", [role]))
+  roleNames.set(role, name)
+  return name
+}
+
+door function refOf(ref: int): Ref uses shell {
+  return { bus: system.text(system.word(system.word(ref + atspiDesktop.OBJECT_APPLICATION, 8) + APPLICATION_NAME, 8)), path: system.text(system.word(ref + atspiDesktop.OBJECT_PATH, 8)) }
+}
+
+door function lineOf(ref: int): int uses shell {
+  return system.word(system.word(ref + atspiDesktop.OBJECT_APPLICATION, 8) + APPLICATION_BUS, 8)
+}
+
+door function refAt(at: int): Ref uses shell {
+  const start = up(at, 8)
+  return { bus: wordsAt(start), path: wordsAt(past(start)) }
+}
+
+door function pastRef(at: int): int uses shell {
+  return past(past(up(at, 8)))
+}
+
+door function wordsIn(at: int): string[] uses shell {
+  const start = up(at, 4)
+  const end = start + 4 + system.word(start, 4)
+  let words: string[] = []
+  let next = start + 4
+  while (next < end) {
+    words.push(wordsAt(next))
+    next = past(next)
+  }
+  return words
+}
+
+door function flagsAt(at: int): int uses shell {
+  const start = up(at, 4)
+  const bytes = system.word(start, 4)
+  return (bytes >= 4 ? system.word(start + 4, 4) : 0) | (bytes >= 8 ? system.word(start + 8, 4) << 32 : 0)
+}
+
+door function decoded(at: int, shape: string): Answer | null uses shell {
+  switch (shape) {
+    case "v":
+      return decoded(at + system.word(at, 1) + 2, system.text(at + 1))
+    case "s":
+      return { numbers: [], words: [wordsAt(at)], refs: [] }
+    case "i", "u", "b":
+      return { numbers: [atspiDesktop.signed(up(at, 4))], words: [], refs: [] }
+    case "ii":
+      const first = up(at, 4)
+      return { numbers: [first, first + 4].map(step => atspiDesktop.signed(step)), words: [], refs: [] }
+    case "(iiii)":
+      const from = up(at, 8)
+      return { numbers: [0, 4, 8, 12].map(step => atspiDesktop.signed(from + step)), words: [], refs: [] }
+    case "d":
+      return { numbers: [dateParts.wholeOf(system.real(up(at, 8), 8))], words: [], refs: [] }
+    case "au":
+      return { numbers: [flagsAt(at)], words: [], refs: [] }
+    case "as":
+      return { numbers: [], words: wordsIn(at), refs: [] }
+    case "a{ss}": {
+      const start = up(at, 4)
+      let next = up(start + 4, 8)
+      const end = next + system.word(start, 4)
+      let words: string[] = []
+      while (next < end) {
+        const key = up(next, 8)
+        const value = up(past(key), 4)
+        words.push(wordsAt(key), wordsAt(value))
+        next = past(value)
+      }
+      return { numbers: [], words, refs: [] }
+    }
+    case "(so)":
+      return { numbers: [], words: [], refs: [refAt(at)] }
+    case "a(so)":
+      const start = up(at, 4)
+      let next = up(start + 4, 8)
+      const end = next + system.word(start, 4)
+      let refs: Ref[] = []
+      while (next < end) {
+        refs.push(refAt(next))
+        next = pastRef(next)
+      }
+      return { numbers: [], words: [], refs }
+    case "a(ua(so))": {
+      const start = up(at, 4)
+      let next = up(start + 4, 8)
+      const end = next + system.word(start, 4)
+      let numbers: int[] = []
+      let refs: Ref[] = []
+      while (next < end) {
+        const kind = up(next, 8)
+        const inner = decoded(kind + 4, "a(so)")
+        numbers.push(system.word(kind, 4))
+        refs.push(inner?.refs[0] ?? { bus: "", path: "" })
+        next = up(kind + 8, 8) + system.word(kind + 4, 4)
+      }
+      return { numbers, words: [], refs }
+    }
+    default:
+      return null
+  }
+}
+
+type Opened = { data: int, body: int, shape: string }
+
+door function opened(reply: int): Opened | null uses shell fails system.Missing {
+  if (reply == 0) {
+    return null
+  }
+  const shape = system.text(system.call(dbus("message_get_signature"), "p>p", [reply]))
+  const out = system.memory(16)
+  const read = system.call(dbus("message_get_type"), "p>i", [reply]) == RETURNED && system.call(dbus("message_marshal"), "ppp>i", [reply, out, out + 8]) != 0
+  const data = read ? system.word(out, 8) : 0
+  system.release(out)
+  system.call(dbus("message_unref"), "p>v", [reply])
+  return data == 0 ? null : { data, body: data + up(FIELDS + system.word(data + FIELDS_LENGTH, 4), 8), shape }
+}
+
+door function listed(app: int): Item[] uses shell fails system.Missing {
+  const own = refOf(app)
+  const bus = macDesktop.cString(own.bus)
+  const path = macDesktop.cString(CACHE_PATH)
+  const face = macDesktop.cString(`${FACE}Cache`)
+  const member = macDesktop.cString("GetItems")
+  const message = system.call(dbus("message_new_method_call"), "pppp>p", [bus, path, face, member])
+  for (const words of [bus, path, face, member]) {
+    system.release(words)
+  }
+  const read = opened(system.call(dbus("connection_send_with_reply_and_block"), "pppp>p", [lineOf(app), message, LIST_MS, 0]))
+  system.call(dbus("message_unref"), "p>v", [message])
+  if (read == null) {
+    return []
+  }
+  let items: Item[] = []
+  let at = up(read.body + 4, 8)
+  const end = read.shape == LIST_SHAPE ? at + system.word(read.body, 4) : at
+  while (at < end) {
+    const self = refAt(at)
+    at = pastRef(pastRef(at))
+    const parent = refAt(at)
+    at = up(pastRef(at), 4)
+    const index = atspiDesktop.signed(at)
+    const count = atspiDesktop.signed(at + 4)
+    const faces = wordsIn(at + 8)
+    at = at + 12 + system.word(at + 8, 4)
+    const name = wordsAt(at)
+    at = up(past(at), 4)
+    const role = roleName(system.word(at, 4))
+    at = up(past(at + 4), 4)
+    items.push({ ref: self, key: keyOf(self), parent: keyOf(parent), index, count, role, name, states: flagsAt(at), text: faces.includes(`${FACE}Text`), selects: faces.includes(`${FACE}Selection`) })
+    at = up(at + 4 + system.word(at, 4), 8)
+  }
+  system.call(dbus("free"), "p>v", [read.data])
+  return items
+}
+
+door function owedNow(): Owed | null {
+  return owed
+}
+
+door function keepOwed(next: Owed | null) {
+  owed = next
+}
+
+door function unread(line: int): bool uses shell fails system.Missing {
+  return system.call(dbus("connection_get_dispatch_status"), "p>i", [line]) == DATA_REMAINS
+}
+
+door function owes(bus: string, line: int, waitMs: int): bool uses shell, clock fails system.Missing {
+  const held = owedNow()
+  if (held == null || held.bus != bus || held.line != line) {
+    return false
+  }
+  const end = clock.awake() + waitMs
+  while (system.call(dbus("pending_call_get_completed"), "p>i", [held.call]) == 0) {
+    const left = max(0, end - clock.awake())
+    const reads = !unread(line)
+    system.call(dbus("connection_read_write_dispatch"), "pp>i", [line, left])
+    if (reads && left == 0 && !unread(line)) {
+      return true
+    }
+  }
+  system.call(dbus("pending_call_unref"), "p>v", [held.call])
+  keepOwed(null)
+  return false
+}
+
+door function unanswered(bus: string, line: int) uses shell fails system.Missing {
+  const words = [bus, "/", PEER, "Ping"].map(text => macDesktop.cString(text))
+  const message = system.call(dbus("message_new_method_call"), "pppp>p", words)
+  for (const word of words) {
+    system.release(word)
+  }
+  const slot = system.memory(8)
+  system.setWord(slot, 8, 0)
+  system.call(dbus("connection_send_with_reply"), "pppp>i", [line, message, slot, NO_END])
+  const call = system.word(slot, 8)
+  system.release(slot)
+  system.call(dbus("message_unref"), "p>v", [message])
+  const before = owedNow()
+  if (before != null) {
+    system.call(dbus("pending_call_unref"), "p>v", [before.call])
+  }
+  keepOwed(call == 0 ? null : { bus, line, call })
+}
+
+door function answers(items: Items, asks: Ask[]): (Answer | null)[] uses shell, clock fails system.Missing {
+  if (owes(items.bus, items.line, 0)) {
+    return asks.map(() => null)
+  }
+  const wide = asks.some(ask => ask.to.bus != items.bus) ? system.call(atspiDesktop.spi("get_a11y_bus"), ">p", []) : 0
+  const iter = system.memory(ITER_BYTES)
+  const slot = system.memory(8)
+  let held: Map<string, int> = new Map()
+  const word = (text: string): int => {
+    const known = held.get(text)
+    if (known != null) {
+      return known
+    }
+    const made = macDesktop.cString(text)
+    held.set(text, made)
+    return made
+  }
+  let got: (Answer | null)[] = []
+  let late = false
+  for (let from = 0; from < asks.length && !late; from += BATCH) {
+    let waits: int[] = []
+    for (const ask of asks.slice(from, from + BATCH)) {
+      if (ask.to.bus == "") {
+        waits.push(0)
+        continue
+      }
+      const path = macDesktop.cString(ask.to.path)
+      const message = system.call(dbus("message_new_method_call"), "pppp>p", [word(ask.to.bus), path, word(ask.face), word(ask.member)])
+      system.release(path)
+      system.call(dbus("message_iter_init_append"), "pp>v", [message, iter])
+      for (const text of ask.words) {
+        system.setWord(slot, 8, word(text))
+        system.call(dbus("message_iter_append_basic"), "ppp>i", [iter, STRING, slot])
+      }
+      for (const number of ask.numbers) {
+        system.setWord(slot, 8, number)
+        system.call(dbus("message_iter_append_basic"), "ppp>i", [iter, ask.unsigned ? UNSIGNED : INT, slot])
+      }
+      system.setWord(slot, 8, 0)
+      system.call(dbus("connection_send_with_reply"), "pppp>i", [ask.to.bus == items.bus ? items.line : wide, message, slot, ANSWER_MS])
+      waits.push(system.word(slot, 8))
+      system.call(dbus("message_unref"), "p>v", [message])
+    }
+    for (const wait of waits) {
+      if (wait == 0) {
+        got.push(null)
+        continue
+      }
+      system.call(dbus("pending_call_block"), "p>v", [wait])
+      const reply = system.call(dbus("pending_call_steal_reply"), "p>p", [wait])
+      late = late || (reply != 0 && asks[got.length].to.bus == items.bus && system.call(dbus("message_is_error"), "pp>i", [reply, word(NO_REPLY)]) != 0)
+      const read = opened(reply)
+      system.call(dbus("pending_call_unref"), "p>v", [wait])
+      if (read == null) {
+        got.push(null)
+        continue
+      }
+      got.push(decoded(read.body, read.shape))
+      system.call(dbus("free"), "p>v", [read.data])
+    }
+  }
+  for (const made of held.values()) {
+    system.release(made)
+  }
+  system.release(slot)
+  system.release(iter)
+  if (late) {
+    unanswered(items.bus, items.line)
+  }
+  while (got.length < asks.length) {
+    got.push(null)
+  }
+  return got
+}
+
+door function doing(ref: Ref, action: int): int uses shell fails system.Missing {
+  const words = [ref.bus, ref.path, `${FACE}Action`, "DoAction"].map(text => macDesktop.cString(text))
+  const message = system.call(dbus("message_new_method_call"), "pppp>p", words)
+  for (const word of words) {
+    system.release(word)
+  }
+  const iter = system.memory(ITER_BYTES)
+  const slot = system.memory(8)
+  system.setWord(slot, 8, action)
+  system.call(dbus("message_iter_init_append"), "pp>v", [message, iter])
+  system.call(dbus("message_iter_append_basic"), "ppp>i", [iter, INT, slot])
+  system.release(slot)
+  system.release(iter)
+  return message
+}
+
+door function told(ref: Ref, line: int, action: int): bool uses shell fails system.Missing {
+  const message = doing(ref, action)
+  system.call(dbus("message_set_no_reply"), "pp>v", [message, 1])
+  const sent = system.call(dbus("connection_send"), "ppp>i", [line, message, 0]) != 0
+  system.call(dbus("connection_flush"), "p>v", [line])
+  system.call(dbus("message_unref"), "p>v", [message])
+  return sent
+}
+
+door function pressNow(): Owed | null {
+  return press
+}
+
+door function keepPress(next: Owed | null) {
+  press = next
+}
+
+door function pressStands(): bool uses shell fails system.Missing {
+  const held = pressNow()
+  if (held == null) {
+    return false
+  }
+  if (system.call(dbus("pending_call_get_completed"), "p>i", [held.call]) == 0) {
+    return true
+  }
+  system.call(dbus("pending_call_unref"), "p>v", [held.call])
+  keepPress(null)
+  return false
+}
+
+door function pressed(ref: Ref, line: int, action: int): bool uses shell, clock fails system.Missing {
+  const common = system.call(atspiDesktop.spi("get_a11y_bus"), ">p", [])
+  const stands = pressStands()
+  if (stands && line == common) {
+    return false
+  }
+  const road = stands ? line : common
+  const message = doing(ref, action)
+  const slot = system.memory(8)
+  system.setWord(slot, 8, 0)
+  system.call(dbus("connection_send_with_reply"), "pppp>i", [road, message, slot, NO_END])
+  const call = system.word(slot, 8)
+  system.release(slot)
+  system.call(dbus("message_unref"), "p>v", [message])
+  const end = clock.awake() + PRESS_MS
+  while (call != 0 && system.call(dbus("pending_call_get_completed"), "p>i", [call]) == 0) {
+    const left = end - clock.awake()
+    if (left <= 0) {
+      if (!stands) {
+        keepPress({ bus: ref.bus, line: road, call })
+      }
+      return true
+    }
+    system.call(dbus("connection_read_write_dispatch"), "pp>i", [road, left])
+  }
+  const read = call == 0 ? null : opened(system.call(dbus("pending_call_steal_reply"), "p>p", [call]))
+  const took = read != null && decoded(read.body, read.shape)?.numbers[0] == 1
+  if (read != null) {
+    system.call(dbus("free"), "p>v", [read.data])
+  }
+  if (call != 0) {
+    system.call(dbus("pending_call_unref"), "p>v", [call])
+  }
+  return took
+}
+
+function keyOf(ref: Ref): string {
+  return `${ref.bus}${ref.path}`
+}
+
+function has(item: Item, flag: int): bool {
+  return ((item.states >> flag) & 1) == 1
+}
+
+function property(to: Ref, face: string, name: string): Ask {
+  return { to, face: PROPERTIES, member: "Get", unsigned: false, numbers: [], words: [`${FACE}${face}`, name] }
+}
+
+function call(to: Ref, face: string, member: string, numbers: int[] = [], unsigned: bool = false): Ask {
+  return { to, face: `${FACE}${face}`, member, unsigned, numbers, words: [] }
+}
+
+function put(mut items: Items, item: Item) {
+  items.places.set(item.key, items.all.length)
+  items.all.push(item)
+}
+
+door function keptNow(): Kept | null {
+  return kept
+}
+
+door function keep(next: Kept | null) {
+  kept = next
+}
+
+function read(app: int): Items uses shell, clock fails system.Missing {
+  const { bus } = refOf(app)
+  atspiDesktop.pump()
+  const heard = atspiDesktop.heardFrom(app)
+  const held = keptNow()
+  if (held != null && heard != null && held.bus == bus && held.heard == heard && clock.awake() - held.at < KEPT_MS) {
+    return held.items
+  }
+  const items = fresh(app)
+  atspiDesktop.pump()
+  keep(heard != null && atspiDesktop.heardFrom(app) == heard ? { bus, heard, at: clock.awake(), items } : null)
+  return items
+}
+
+door function toolkitKept(bus: string): string | null {
+  return toolkits.get(bus) ?? null
+}
+
+door function keepToolkit(bus: string, name: string) {
+  toolkits.set(bus, name)
+}
+
+function toolkitOf(app: int, bus: string): string uses shell {
+  const known = toolkitKept(bus)
+  if (known != null) {
+    return known
+  }
+  const name = atspiDesktop.toolkitName(app) catch { return "" }
+  if (name != "") {
+    keepToolkit(bus, name)
+  }
+  return name
+}
+
+function placedOnScreen(items: Items, refs: Ref[]): bool[] uses shell, clock fails system.Missing {
+  return answers(items, refs.map(ref => call(ref, "Component", "GetExtents", [atspiDesktop.COORDINATES_SCREEN], true))).map(box => (box?.numbers[2] ?? 0) > 0)
+}
+
+function shutLists(items: Items, places: (int | null)[], spots: Spot[]): Set<int> uses shell, clock fails system.Missing {
+  const lists = !items.qt ? [] : places.flatMap((at, i) => {
+    const holder = items.places.get(spots[i].parent)
+    return at != null && holder != null && items.all[at].role == "list" && items.all[holder].role == "combo box" ? [at] : []
+  })
+  const seen = placedOnScreen(items, lists.map(at => items.all[at].ref))
+  return new Set(lists.filter((_at, i) => !seen[i]))
+}
+
+function tipped(mut items: Items, places: int[]) uses shell, clock fails system.Missing {
+  const nameless = items.qt ? [] : places.filter(at => items.all[at].name == "" && TIPPED_ROLES.includes(items.all[at].role) && has(items.all[at], atspiDesktop.STATE_SHOWING))
+  const told = answers(items, nameless.map(at => property(items.all[at].ref, "Accessible", "Description")))
+  for (let i = 0; i < nameless.length; i += 1) {
+    items.all[nameless[i]].name = utf8.clip((told[i]?.words[0] ?? "").trim().split("\n")[0], NAME_BYTES)
+  }
+}
+
+function described(mut items: Items, places: (int | null)[]) uses shell, clock fails system.Missing {
+  const nameless = !items.qt ? [] : places.flatMap(at => at != null && items.all[at].name == "" && PICTURED_ROLES.includes(items.all[at].role) ? [at] : [])
+  const told = answers(items, nameless.map(at => property(items.all[at].ref, "Accessible", "Description")))
+  for (let i = 0; i < nameless.length; i += 1) {
+    items.all[nameless[i]].name = utf8.clip(regex.replace(TAGS, told[i]?.words[0] ?? "", " ").trim().split("\n")[0], NAME_BYTES)
+  }
+  const boxes = !items.qt ? [] : places.flatMap(at => at != null && items.all[at].name != "" && items.all[at].role == "combo box" ? [at] : [])
+  const beside = labels(items, boxes)
+  for (let i = 0; i < boxes.length; i += 1) {
+    if (beside[i] == null) {
+      continue
+    }
+    const box = items.all[boxes[i]]
+    items.all[boxes[i]].value = box.count > 1 ? null : box.name
+    items.all[boxes[i]].name = ""
+  }
+}
+
+function shutAway(items: Items, item: Item): bool {
+  return items.qt && !has(item, atspiDesktop.STATE_VISIBLE) && !has(item, atspiDesktop.STATE_SHOWING) && ![...MENU_HOLDERS, ...MENU_ROLES, ...VIEW_PARTS].includes(item.role)
+}
+
+function statesOf(items: Items, role: string, parent: string, states: int): int {
+  const strip = items.places.get(parent)
+  return items.qt && role == "page tab" && strip != null && !has(items.all[strip], atspiDesktop.STATE_FOCUSED) ? states & ~(1 << atspiDesktop.STATE_FOCUSED) : states
+}
+
+function pageAsked(app: int) uses shell, clock fails system.Missing {
+  answers(empty(app), [call(refOf(app), "Accessible", "GetAttributes")])
+}
+
+function empty(app: int): Items uses shell {
+  const { bus } = refOf(app)
+  const toolkit = toolkitOf(app, bus)
+  return { bus, line: lineOf(app), qt: toolkit == QT, chromium: toolkit == CHROMIUM, all: [], places: new Map(), under: new Map(), mute: new Set(), pops: new Set(), held: new Map() }
+}
+
+function renewed(mut items: Items, places: int[]) uses shell, clock fails system.Missing {
+  const got = answers(items, places.map(at => call(items.all[at].ref, "Accessible", "GetChildren")))
+  for (let i = 0; i < places.length; i += 1) {
+    const now = got[i]
+    const key = items.all[places[i]].key
+    if (now == null || now.refs.map(ref => keyOf(ref)).join("\n") == under(items, places[i]).map(at => items.all[at].key).join("\n")) {
+      continue
+    }
+    items.under.set(key, [])
+    items.all[places[i]].count = -1
+  }
+}
+
+function fresh(app: int): Items uses shell, clock fails system.Missing {
+  let items = empty(app)
+  const own = keyOf(refOf(app))
+  let tops: int[] = []
+  for (const item of items.qt ? [] : listed(app).sort((a, b) => a.index - b.index)) {
+    if (has(item, atspiDesktop.STATE_DEFUNCT)) {
+      continue
+    }
+    const at = items.all.length
+    put(items, item)
+    if (!items.under.has(item.parent)) {
+      items.under.set(item.parent, [])
+    }
+    items.under[item.parent].push(at)
+    if (item.parent == own) {
+      tops.push(at)
+    }
+  }
+  renewed(items, tops)
+  return items
+}
+
+function placed(mut items: Items, spots: Spot[]): (int | null)[] uses shell, clock fails system.Missing {
+  const fresh = spots.filter(spot => !items.places.has(keyOf(spot.ref)))
+  const got = answers(items, fresh.flatMap(spot => [call(spot.ref, "Accessible", "GetRole"), property(spot.ref, "Accessible", "Name"), call(spot.ref, "Accessible", "GetState"), property(spot.ref, "Accessible", "ChildCount"), call(spot.ref, "Accessible", "GetInterfaces")]))
+  for (let i = 0; i < fresh.length; i += 1) {
+    const { ref, index, parent } = fresh[i]
+    const role = got[i * 5]
+    const states = got[i * 5 + 2]
+    if (role == null || states == null || items.places.has(keyOf(ref))) {
+      continue
+    }
+    const count = got[i * 5 + 3]
+    const faces = got[i * 5 + 4]?.words ?? []
+    const named = roleName(role.numbers[0])
+    put(items, { ref, key: keyOf(ref), parent, index, count: count == null ? -1 : count.numbers[0], role: named, name: got[i * 5 + 1]?.words[0] ?? "", states: statesOf(items, named, parent, states.numbers[0]), text: faces.includes(`${FACE}Text`), selects: faces.includes(`${FACE}Selection`) })
+  }
+  return spots.map(spot => items.places.get(keyOf(spot.ref)))
+}
+
+function rooted(mut items: Items, ref: int): int uses shell, clock fails system.Missing {
+  return placed(items, [{ ref: refOf(ref), index: 0, parent: "" }])[0] ?? -1
+}
+
+function under(items: Items, at: int): int[] {
+  return items.under.get(items.all[at].key) ?? []
+}
+
+function turned(items: Items, at: int): bool {
+  return items.all[at].role == PAGE_HOLDER && has(items.all[at], atspiDesktop.STATE_SHOWING) && under(items, at).some(child => !has(items.all[child], atspiDesktop.STATE_SHOWING))
+}
+
+function whole(items: Items, at: int): bool {
+  const held = under(items, at)
+  if (turned(items, at)) {
+    return false
+  }
+  if (items.qt) {
+    return items.mute.has(at) || items.all[at].count == 0 || items.under.has(items.all[at].key)
+  }
+  return items.mute.has(at) || (items.all[at].count == held.length && (held.length < 2 || held.every((child, i) => items.all[child].index == i)))
+}
+
+function filled(mut items: Items, places: int[]) uses shell, clock fails system.Missing {
+  const lacking = places.filter(at => !whole(items, at))
+  const got = answers(items, lacking.map(at => call(items.all[at].ref, "Accessible", "GetChildren")))
+  let spots: Spot[] = []
+  for (let i = 0; i < lacking.length; i += 1) {
+    const parent = items.all[lacking[i]].key
+    items.under.set(parent, [])
+    items.all[lacking[i]].count = 0
+    if (got[i] == null) {
+      items.mute.add(lacking[i])
+    }
+    spots.push(...(got[i]?.refs ?? []).map((ref, index) => ({ ref, index, parent })))
+  }
+  const found = placed(items, spots)
+  const shut = shutLists(items, found, spots)
+  described(items, found)
+  for (let i = 0; i < spots.length; i += 1) {
+    const at = found[i]
+    const parent = items.places.get(spots[i].parent)
+    if (at == null || parent == null || shut.has(at) || shutAway(items, items.all[at])) {
+      continue
+    }
+    items.all[at].parent = spots[i].parent
+    items.all[at].index = items.qt ? spots[i].index : items.all[parent].count
+    items.all[parent].count += 1
+    items.under[spots[i].parent].push(at)
+  }
+}
+
+function closed(items: Items, at: int): bool {
+  const entries = items.all[at].role == "menu" ? under(items, at) : []
+  return entries.length > 0 && !entries.some(child => has(items.all[child], atspiDesktop.STATE_SHOWING))
+}
+
+function wide(items: Items, at: int, bound: Bound): bool {
+  const { count, role } = items.all[at]
+  return count > atspiDesktop.LOCATE_ROWS || (count > macDesktop.VIEW_ROWS && (bound.view || count > bound.rows) && WIDE_ROLES.includes(role))
+}
+
+function paneOf(mut items: Items, top: int): int[] uses shell, clock fails system.Missing {
+  let level = [top]
+  for (let down = 0; down < PANE_DEPTH && level.length > 0; down += 1) {
+    filled(items, level)
+    for (const holder of level) {
+      const pane = under(items, holder).find(at => items.all[at].role == "root pane")
+      if (pane == null) {
+        continue
+      }
+      return [pane, holder]
+    }
+    level = level.flatMap(at => under(items, at)).filter(at => items.all[at].role == "panel" && has(items.all[at], atspiDesktop.STATE_SHOWING))
+  }
+  return []
+}
+
+function flat(items: Items, at: int): bool uses shell, clock fails system.Missing {
+  return details(items, [at], null, 0)[0].frame?.height == 0.0
+}
+
+function twinOf(mut items: Items, top: int, at: int): Twin | null uses shell, clock fails system.Missing {
+  const pane = paneOf(items, top)[0] ?? -1
+  const bar = pane < 0 ? null : under(items, pane).find(child => items.all[child].role == "menu bar")
+  if (bar == null) {
+    return null
+  }
+  let names: string[] = []
+  let above: int | null = at
+  while (above != null && MENU_ROLES.includes(items.all[above].role)) {
+    names.unshift(items.all[above].name)
+    above = items.places.get(items.all[above].parent)
+  }
+  let twin = bar
+  for (const name of names) {
+    filled(items, [twin])
+    const next = under(items, twin).find(child => items.all[child].name == name)
+    if (next == null) {
+      return null
+    }
+    twin = next
+  }
+  return { at: twin, bar: items.all[bar].ref }
+}
+
+function counted(mut items: Items, places: int[]) uses shell, clock fails system.Missing {
+  const unsaid = places.filter(at => items.all[at].count < 0)
+  const got = answers(items, unsaid.map(at => property(items.all[at].ref, "Accessible", "ChildCount")))
+  for (let i = 0; i < unsaid.length; i += 1) {
+    items.all[unsaid[i]].count = max(0, got[i]?.numbers[0] ?? 0)
+    if (got[i] == null) {
+      items.mute.add(unsaid[i])
+    }
+  }
+}
+
+function deepened(mut items: Items, places: int[], depth: int, bound: Bound, until: clock.Awake) uses shell, clock fails system.Missing {
+  let level = places
+  let seen = 0
+  for (let down = 0; down < depth && level.length > 0 && seen < bound.rows && clock.awake() < until; down += 1) {
+    counted(items, level)
+    const open = level.filter(at => !wide(items, at, bound))
+    filled(items, open)
+    level = open.filter(at => bound.menus || !closed(items, at)).flatMap(at => under(items, at))
+    seen += level.length
+  }
+}
+
+function stepped(ref: int, item: Item, qt: bool): int uses shell fails system.Missing {
+  const count = atspiDesktop.size(ref)
+  const own = item.index < 0 || item.index >= count ? 0 : atspiDesktop.item(ref, item.index)
+  const renamed = count > CLOSED_SCAN || (qt && VIEW_PARTS.includes(item.role))
+  if (own == 0 && qt && item.role == POPUP) {
+    return atspiDesktop.objectShown(item.key)
+  }
+  if (own != 0 && (keyOf(refOf(own)) == item.key || (renamed && atspiDesktop.titleOf(own) == atspiDesktop.nameOf(item)))) {
+    return own
+  }
+  atspiDesktop.unref(own)
+  for (let i = 0; i < count && count <= CLOSED_SCAN; i += 1) {
+    const child = atspiDesktop.item(ref, i)
+    if (child != 0 && keyOf(refOf(child)) == item.key) {
+      return child
+    }
+    atspiDesktop.unref(child)
+  }
+  return 0
+}
+
+function popsUp(mut items: Items, at: int): bool uses shell, clock fails system.Missing {
+  const item = items.all[at]
+  if (item.role != "frame" || item.name != "") {
+    return item.role == "window"
+  }
+  filled(items, [at])
+  return under(items, at).some(child => MENU_HOLDERS.includes(items.all[child].role))
+}
+
+function popped(mut items: Items, app: int, top: int) uses shell, clock fails system.Missing {
+  const own = rooted(items, app)
+  if (own < 0 || top < 0) {
+    return
+  }
+  filled(items, [own, top])
+  const key = items.all[top].key
+  const shown = items.qt ? placed(items, atspiDesktop.shownNow().filter(ref => ref.bus == items.bus).map(ref => ({ ref, index: -1, parent: items.all[own].key }))).flatMap(at => at != null && items.all[at].role == POPUP ? [at] : []) : []
+  for (const at of [...under(items, own), ...shown]) {
+    if (at == top || !has(items.all[at], atspiDesktop.STATE_SHOWING) || (!shown.includes(at) && !popsUp(items, at))) {
+      continue
+    }
+    items.all[at].parent = key
+    items.all[at].index = items.all[top].count
+    items.all[top].count += 1
+    items.under[key].push(at)
+    items.pops.add(at)
+  }
+  filled(items, shown)
+  for (const menu of shown) {
+    for (const at of under(items, menu)) {
+      if (items.all[at].role == "menu item" && !has(items.all[at], atspiDesktop.STATE_SHOWING)) {
+        items.held.set(at, menu)
+      }
+    }
+  }
+}
+
+function popupOf(items: Items, top: int, at: int): int | null {
+  let next: int | null = at
+  for (let up = 0; up < CHAIN && next != null; up += 1) {
+    if (items.all[next].parent == items.all[top].key) {
+      return items.pops.has(next) ? next : null
+    }
+    next = items.places.get(items.all[next].parent)
+  }
+  return null
+}
+
+function reached(items: Items, frame: int, at: int): int uses shell fails system.Missing {
+  const top = keyOf(refOf(frame))
+  let chain: Item[] = []
+  let item = items.all[at]
+  while (item.key != top) {
+    const parent = items.places.get(item.parent)
+    if (parent == null || chain.length == CHAIN) {
+      return 0
+    }
+    chain.push(item)
+    item = items.all[parent]
+  }
+  const popped = items.places.get(chain[chain.length - 1]?.key ?? "")
+  let ref = popped != null && items.pops.has(popped) ? atspiDesktop.above(frame) : atspiDesktop.keep(frame)
+  for (let i = chain.length - 1; i >= 0 && ref != 0; i -= 1) {
+    const child = stepped(ref, chain[i], items.qt)
+    atspiDesktop.unref(ref)
+    ref = child
+  }
+  return ref
+}
+
+function written(items: Items, spots: Spot[]): Spot[] uses shell, clock fails system.Missing {
+  const lengths = answers(items, spots.map(spot => property(spot.ref, "Text", "CharacterCount")))
+  return spots.filter((_, i) => {
+    const length = lengths[i]
+    return length == null || length.numbers[0] > 0
+  })
+}
+
+function cellName(row: int, column: int): string {
+  let letters = ""
+  for (let left = column + 1; left > 0; left = Math.trunc((left - 1) / 26)) {
+    letters = `${String.fromCharCode(65 + (left - 1) % 26)}${letters}`
+  }
+  return `${letters}${row + 1}`
+}
+
+function cellNamed(name: string): Cell | null {
+  const address = name.trim().toLowerCase()
+  const parts = regex.find(CELL_NAME, address, 0)
+  if (parts == null) {
+    return null
+  }
+  let column = 0
+  for (const letter of regex.group(parts, address, 1) ?? "") {
+    column = column * 26 + letter.charCodeAt(0) - 96
+  }
+  return { row: (parseInt(regex.group(parts, address, 2) ?? "") ?? 1) - 1, column: column - 1 }
+}
+
+function partOf(mut items: Items, frame: int, at: int, site: atspiDesktop.Place, total: int, names: string[]): Part | null uses shell, clock fails system.Missing {
+  const item = items.all[at]
+  const ref = reached(items, frame, at)
+  const span = ref == 0 ? null : atspiDesktop.shownSpan(ref, site, total)
+  atspiDesktop.unref(ref)
+  if (span == null) {
+    return null
+  }
+  const sheet = span.right - span.left + 1 < span.columns
+  let indexes: int[] = []
+  let asks: Ask[] = []
+  for (let i = 0; i < span.heads; i += 1) {
+    indexes.push(i)
+    asks.push(call(item.ref, "Accessible", "GetChildAtIndex", [i]))
+  }
+  if (sheet) {
+    for (let row = span.from; row <= span.to; row += 1) {
+      for (let column = span.left; column <= span.right; column += 1) {
+        indexes.push(row * span.columns + column)
+        asks.push(call(item.ref, "Table", "GetAccessibleAt", [row, column]))
+      }
+    }
+  } else {
+    for (let i = span.from; i <= span.to; i += 1) {
+      indexes.push(i)
+      asks.push(call(item.ref, "Accessible", "GetChildAtIndex", [i]))
+    }
+  }
+  const seen = asks.length
+  for (const name of sheet ? names : []) {
+    const { row, column } = cellNamed(name) ?? { row: span.rows, column: 0 }
+    if (row < span.rows && column < span.columns) {
+      indexes.push(row * span.columns + column)
+      asks.push(call(item.ref, "Table", "GetAccessibleAt", [row, column]))
+    }
+  }
+  const got = answers(items, asks)
+  let spots: Spot[] = []
+  let named: Spot[] = []
+  for (let i = 0; i < got.length; i += 1) {
+    const ref = got[i]?.refs[0]
+    if (ref == null) {
+      continue
+    }
+    const spot: Spot = { ref, index: indexes[i], parent: item.key }
+    if (i < seen) {
+      spots.push(spot)
+    } else {
+      named.push(spot)
+    }
+  }
+  const kept = sheet ? written(items, spots) : spots
+  return { places: placed(items, [...kept, ...named.filter(spot => !kept.some(other => other.index == spot.index))]).flatMap(at => at == null ? [] : [at]), rows: span.rows }
+}
+
+function walk(mut items: Items, frame: int, top: int, depth: int, bound: Bound, site: atspiDesktop.Place | null): Walk uses shell, clock fails system.Missing {
+  let walked: Walk = { rows: [], cut: top < 0, late: false, silent: top < 0 }
+  if (top < 0) {
+    return walked
+  }
+  const until = clock.awake() + bound.ms
+  deepened(items, [top], bound.depth, bound, until)
+  let stack: Row[] = [{ at: top, depth, rows: null }]
+  while (stack.length > 0) {
+    let row = stack.pop() ?? { at: top, depth, rows: null }
+    if (walked.rows.length >= bound.rows || clock.awake() > until) {
+      walked.cut = true
+      walked.late = walked.rows.length < bound.rows
+      break
+    }
+    const item = items.all[row.at]
+    let next: int[] = []
+    walked.silent = walked.silent || items.mute.has(row.at)
+    if (row.depth == depth + bound.depth) {
+      walked.cut = walked.cut || item.count != 0
+    } else if (wide(items, row.at, bound)) {
+      const shows = site != null && has(item, atspiDesktop.STATE_SHOWING)
+      const part = shows && site != null ? partOf(items, frame, row.at, site, item.count, bound.names) : null
+      if (part == null && shows && item.count <= bound.rows) {
+        filled(items, [row.at])
+        next = under(items, row.at)
+      } else {
+        row.rows = part?.rows ?? item.count
+        next = part?.places ?? []
+      }
+      deepened(items, next, bound.depth - (row.depth - depth), bound, until)
+    } else if (!bound.menus && closed(items, row.at)) {
+      row.rows = item.count
+    } else {
+      next = under(items, row.at).filter(child => (items.held.get(child) ?? row.at) == row.at)
+      if (item.role == "root pane") {
+        next = next.filter(child => items.all[child].role != "menu bar" || !flat(items, child))
+      }
+    }
+    walked.rows.push(row)
+    for (let i = next.length - 1; i >= 0; i -= 1) {
+      stack.push({ at: next[i], depth: row.depth + 1, rows: null })
+    }
+  }
+  return walked
+}
+
+function kindOf(item: Item, cap: int): Kind {
+  if (!has(item, atspiDesktop.STATE_SHOWING) && MENU_ROLES.includes(item.role)) {
+    return "hidden"
+  }
+  return cap > 0 && item.text && item.role != "password text" ? "spoken" : "silent"
+}
+
+function foreign(items: Items, at: int): bool {
+  return items.all[at].ref.bus != items.bus
+}
+
+function cornerOf(items: Items, at: int, site: atspiDesktop.Place): desktopDriver.DesktopPoint {
+  const lists = site.lists ?? []
+  let next: int | null = at
+  for (let up = 0; up < CHAIN && next != null && lists.length > 0; up += 1) {
+    const item = items.all[next]
+    const list = lists.find(each => each.ref == item.ref)
+    if (list != null) {
+      return { x: list.x, y: list.y }
+    }
+    next = items.places.get(item.parent)
+  }
+  return atspiDesktop.originOf(site)
+}
+
+function inPage(items: Items, at: int): bool {
+  let next: int | null = at
+  while (next != null && items.all[next].role != atspiDesktop.WEB_PAGE) {
+    next = items.places.get(items.all[next].parent)
+  }
+  return next != null
+}
+
+function spanAt(items: Items, at: int, site: atspiDesktop.Place): atspiDesktop.Span {
+  const by = site.span?.by ?? 1.0
+  const pixels = by != 1.0 && items.chromium && inPage(items, at)
+  if (site.relative == true) {
+    return { ...cornerOf(items, at, site), by: pixels ? 1.0 : by }
+  }
+  return pixels ? atspiDesktop.PLAIN : atspiDesktop.spanOf(site)
+}
+
+function barred(items: Items, pane: int, held: int): bool {
+  return under(items, pane).some(at => at != held && [at, ...under(items, at)].some(each => items.all[each].role == atspiDesktop.SCROLL_BAR && has(items.all[each], atspiDesktop.STATE_SHOWING)))
+}
+
+function viewOf(items: Items, at: int): int | null {
+  if (!items.qt) {
+    return null
+  }
+  let held = at
+  let pane = items.places.get(items.all[at].parent)
+  if (VIEW_PARTS.includes(items.all[at].role)) {
+    return pane
+  }
+  while (pane != null && (held == at || !barred(items, pane, held))) {
+    held = pane
+    pane = items.places.get(items.all[pane].parent)
+  }
+  return pane == null ? null : held
+}
+
+function framing(items: Items, at: int): bool {
+  return items.qt && items.all[at].role == "check box" && under(items, at).length > 0
+}
+
+function within(part: desktopDriver.DesktopBounds, whole: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds | null {
+  const x = max(part.x, whole.x)
+  const y = max(part.y, whole.y)
+  const width = min(part.x + part.width, whole.x + whole.width) - x
+  const height = min(part.y + part.height, whole.y + whole.height) - y
+  return width <= 0.0 || height <= 0.0 ? null : { x, y, width, height }
+}
+
+function plainText(text: string): string | null {
+  if (!text.includes(EMBEDDED)) {
+    return text
+  }
+  const plain = text.replaceAll(EMBEDDED, "").trim()
+  return plain == "" ? null : plain
+}
+
+function details(items: Items, places: int[], site: atspiDesktop.Place | null, cap: int): Detail[] uses shell, clock fails system.Missing {
+  const system = site != null && site.relative == true ? atspiDesktop.COORDINATES_WINDOW : atspiDesktop.COORDINATES_SCREEN
+  const menus = places.map(at => items.held.get(at))
+  const kinds = places.map((at, i) => menus[i] == null ? kindOf(items.all[at], cap) : "silent")
+  let asks: Ask[] = []
+  for (let i = 0; i < places.length; i += 1) {
+    const ref = items.all[places[i]].ref
+    if (kinds[i] != "hidden") {
+      asks.push(call(ref, "Component", "GetExtents", [foreign(items, places[i]) ? atspiDesktop.COORDINATES_SCREEN : system], true))
+    }
+    if (kinds[i] == "spoken") {
+      asks.push(property(ref, "Text", "CharacterCount"))
+    }
+  }
+  const first = answers(items, asks)
+  let made: Detail[] = []
+  let lengths: int[] = []
+  let next = 0
+  for (let i = 0; i < kinds.length; i += 1) {
+    const kind = kinds[i]
+    const span = site == null ? atspiDesktop.PLAIN : spanAt(items, places[i], site)
+    const box = kind == "hidden" ? [] : first[next]?.numbers ?? []
+    const length = kind == "spoken" ? first[next + 1]?.numbers[0] ?? -1 : -1
+    next += kind == "hidden" ? 0 : kind == "spoken" ? 2 : 1
+    lengths.push(length)
+    made.push({ frame: kind == "hidden" ? NOWHERE : box.length < 4 || box[2] < 0 || box[3] < 0 ? null : atspiDesktop.spanned(span, box), text: length == 0 ? "" : null })
+  }
+  const opened = [...new Set(menus.flatMap(at => at == null ? [] : [at]))]
+  const rooms = opened.length == 0 ? [] : details(items, opened, site, 0)
+  for (let i = 0; i < menus.length; i += 1) {
+    const menu = menus[i]
+    if (menu == null) {
+      continue
+    }
+    made[i].open = (made[i].frame?.height ?? 0.0) > 0.0
+    made[i].frame = made[i].open == true ? rooms[opened.indexOf(menu)].frame : NOWHERE
+  }
+  const views = places.map((at, i) => menus[i] == null ? viewOf(items, at) : null)
+  const around = [...new Set(views.flatMap(at => at == null ? [] : [at]))]
+  const edges = around.length == 0 ? [] : details(items, around, site, 0)
+  for (let i = 0; i < views.length; i += 1) {
+    const view = views[i]
+    const whole = view == null || kinds[i] == "hidden" ? null : edges[around.indexOf(view)].frame
+    const frame = made[i].frame
+    if (whole == null || frame == null) {
+      continue
+    }
+    const part = within(frame, whole)
+    made[i].frame = part ?? frame
+    made[i].away = desktopCover.barely(part, frame, whole)
+  }
+  const read = range(places.length).filter(i => lengths[i] > 0)
+  const texts = answers(items, read.map(i => call(items.all[places[i]].ref, "Text", "GetText", [0, min(lengths[i], cap)])))
+  for (let i = 0; i < read.length; i += 1) {
+    made[read[i]].text = plainText(texts[i]?.words[0] ?? "")
+  }
+  return made
+}
+
+function labels(items: Items, places: int[]): (string | null)[] uses shell, clock fails system.Missing {
+  const links = answers(items, places.map(at => call(items.all[at].ref, "Accessible", "GetRelationSet")))
+  const linked = links.map(link => link == null ? [] : link.refs.filter((_ref, at) => link.numbers[at] == LABELLED_BY))
+  const roles = answers(items, items.qt ? linked.flat().map(ref => call(ref, "Accessible", "GetRole")) : [])
+  let seen = 0
+  const beside = linked.map(refs => {
+    const from = seen
+    seen += refs.length
+    return refs.find((_ref, at) => !items.qt || roleName(roles[from + at]?.numbers[0] ?? 0) == "label") ?? null
+  })
+  const names = answers(items, beside.map(ref => property(ref ?? { bus: "", path: "" }, "Accessible", "Name")))
+  return names.map(name => {
+    const words = regex.replace(LABEL_END, name?.words[0] ?? "", "")
+    return words == "" ? null : words
+  })
+}
+
+function dates(items: Items, rows: Row[]): Map<int, string | null> uses shell, clock fails system.Missing {
+  let told: Map<int, string | null> = new Map()
+  for (let head = 0; head < rows.length; head += 1) {
+    if (items.all[rows[head].at].role != atspiDates.DATE_KIND) {
+      continue
+    }
+    let parts: Ref[] = []
+    for (let at = head + 1; at < rows.length && rows[at].depth > rows[head].depth; at += 1) {
+      if (items.all[rows[at].at].role == atspiDates.PART_KIND) {
+        parts.push(items.all[rows[at].at].ref)
+      }
+    }
+    const most = answers(items, parts.map(ref => property(ref, "Value", "MaximumValue")))
+    const own = answers(items, parts.map(ref => property(ref, "Value", "CurrentValue")))
+    told.set(head, atspiDates.wordsOf(most.map(number => number?.numbers[0] ?? 0), own.map(number => number?.numbers[0] ?? 0)))
+  }
+  return told
+}
+
+function chosen(mut items: Items, places: int[]): (string | null)[] uses shell, clock fails system.Missing {
+  filled(items, places.filter(at => !items.all[at].selects))
+  const holders = places.map(at => items.all[at].selects ? at : under(items, at)[0] ?? at)
+  const picks = answers(items, holders.map(at => call(items.all[at].ref, "Selection", "GetSelectedChild", [0])))
+  const found = picks.map(pick => pick?.refs[0] ?? null)
+  const names = answers(items, found.map(ref => property(ref ?? { bus: "", path: "" }, "Accessible", "Name")))
+  return names.map(name => name == null || name.words[0] == "" ? null : name.words[0])
+}

@@ -3,6 +3,131 @@ function inlineChanges(model: string, wire: deferralWire.DeferralWireVerdict): b
   return wire.form == "block" && wire.why == "first-party-contract" && factsCapabilities.modelSupportsMidConversationSystem(model)
 }
 
+function appendsNamed(model: string, wire: deferralWire.DeferralWireVerdict): bool uses files, shell {
+  return wire.form == "text-append" && (wire.why == "sign-in-without-tool-search" || routeLaw.declaredRouteOf(model) == "moonshot")
+}
+
+const NOTES = ["description", "default", "title", "examples", "$schema", "additionalProperties", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "minItems", "maxItems"]
+const NAMED = ["properties", "patternProperties", "$defs", "definitions"]
+
+cache(512) let shapes: Map<string, string> = new Map()
+
+door function shapeKnown(schema: string): string | null {
+  return shapes.get(schema)
+}
+
+door function keepShape(schema: string, shape: string) {
+  shapes.set(schema, shape)
+}
+
+function shaped(value: json.Value, named: bool, mut out: string[]) {
+  if (value != null && value.kind == "map") {
+    out.push("{")
+    for (const key of [...value.map.keys()].sorted()) {
+      if (named || !NOTES.includes(key)) {
+        out.push(json.stringify(key))
+        shaped(value.map.get(key), !named && NAMED.includes(key), out)
+      }
+    }
+    out.push("}")
+  } else if (value != null && value.kind == "list") {
+    out.push("[")
+    for (const item of value.list) {
+      shaped(item, false, out)
+      out.push(",")
+    }
+    out.push("]")
+  } else {
+    out.push(json.stringify(value))
+  }
+}
+
+function shapeOf(schema: string): string {
+  const known = shapeKnown(schema)
+  if (known != null) return known
+  let out: string[] = []
+  shaped(wirecore.parse(schema), false, out)
+  const shape = out.join("")
+  keepShape(schema, shape)
+  return shape
+}
+
+function typesOf(schema: json.Value): string[] {
+  const type = wirecore.at(schema, "type")
+  return type != null && type.kind == "string" ? [type.string] : jsonvalue.strings(type)
+}
+
+function members(value: json.Value): string[] {
+  return value != null && value.kind == "list" ? value.list.map(each => json.stringify(each)) : []
+}
+
+function takesField(name: string, now: json.Value, before: json.Value): bool {
+  const fresh = wirecore.at(now, name)
+  const old = wirecore.at(before, name)
+  if (fresh == null || fresh == old) return true
+  if (name == "type") {
+    const types = typesOf(now)
+    return old != null && typesOf(before).every(type => types.includes(type) || type == "integer" && types.includes("number"))
+  }
+  if (name == "enum") return old != null && members(old).every(value => members(fresh).includes(value))
+  if (name == "required") return members(fresh).every(value => members(old).includes(value))
+  if (name == "properties") {
+    return old == null || old.kind == "map" && fresh.kind == "map" && [...old.map.keys()].every(key => fresh.map.has(key) && takes(fresh.map.get(key), old.map.get(key)))
+  }
+  return name == "items" ? takes(fresh, old) : shapeOf(json.stringify(fresh)) == shapeOf(json.stringify(old))
+}
+
+function takes(now: json.Value, before: json.Value): bool {
+  if (now == null || now.kind != "map") return now == before
+  return [...now.map.keys()].every(name => NOTES.includes(name) || takesField(name, now, before))
+}
+
+type Taken = { now: string, takes: bool }
+
+cache(512) let taken: Map<string, Taken> = new Map()
+
+door function takenKnown(before: string): Taken | null {
+  return taken.get(before)
+}
+
+door function keepTaken(before: string, found: Taken) {
+  taken.set(before, found)
+}
+
+function acceptedSchema(name: string, seat: string): string | null uses files, shell, clock {
+  const record = tools.records([name], seat).at(0)
+  if (record == null || record.mcpInfo != null) return null
+  return tool.parsing(record) catch {
+    return null
+  }
+}
+
+function learnTaken(olds: dialog.Tool[], live: dialog.Tool[], seat: string) uses files, shell, clock {
+  for (const tool of live) {
+    for (const old of olds) {
+      if (old.name != tool.name || old.schema == tool.schema || takenKnown(old.schema)?.now == tool.schema || shapeOf(old.schema) == shapeOf(tool.schema)) continue
+      const accepted = acceptedSchema(tool.name, seat)
+      keepTaken(old.schema, { now: tool.schema, takes: accepted != null && takes(wirecore.parse(accepted), wirecore.parse(old.schema)) })
+    }
+  }
+}
+
+function stillTaken(old: dialog.Tool, tool: dialog.Tool): bool {
+  const known = takenKnown(old.schema)
+  return known != null && known.now == tool.schema && known.takes
+}
+
+function calledOtherwise(old: dialog.Tool, tool: dialog.Tool, found: string[]): bool {
+  if (tool.settling == true || old.deferred == true && !found.includes(tool.name)) return false
+  return (old.strict == true) != (tool.strict == true) || old.schema != tool.schema && shapeOf(old.schema) != shapeOf(tool.schema) && !stillTaken(old, tool)
+}
+
+const BEHIND_THE_LEAD = 5
+
+function behindTheLead(tools: dialog.Tool[]): dialog.Tool[] {
+  return tools.map(tool => tool.name == StructuredOutputTool.TOOL.name ? { ...tool, deferred: true } : tool)
+}
+
 function applied(initial: dialog.Tool[], steps: dialog.ToolStep[]): Map<string, dialog.Tool> {
   let active: Map<string, dialog.Tool> = new Map()
   for (const tool of initial) active.set(tool.name, tool)
@@ -10,7 +135,33 @@ function applied(initial: dialog.Tool[], steps: dialog.ToolStep[]): Map<string, 
   return active
 }
 
-function through(messages: dialog.Turn[], initial: dialog.Tool[], steps: dialog.ToolStep[], live: dialog.Tool[], grouped: bool): dialog.ToolStep[] {
+const INDIRECT = "(?:(not|never|don't|don’t|cannot|can't|shouldn't|mustn't|without|avoid|already|we|i|they)\\s+)?"
+const DELEGATE = "(?:ask|start|launch|spawn|have|let|use)\\s+(?:(?:a|one|two|three|four|five|six|seven|eight|nine|ten|[1-9][0-9]*)\\s+)?crewmates?"
+const BY_NAME = "(?:use|call|invoke|run)\\s+(?:the\\s+)?`?([a-z][a-z0-9_]*)"
+const REQUESTED = regex.compile(`\\b${INDIRECT}(?:${DELEGATE}|${BY_NAME})\\b`, "gi")
+
+function collectNames(text: string, mut names: Set<string>) {
+  for (const match of regex.all(REQUESTED, text)) {
+    if (match.groups[2] >= 0) continue
+    names.add(match.groups[4] < 0 ? crewmate.CREWMATE_TOOL_NAME : text.slice(match.groups[4], match.groups[5]))
+  }
+}
+
+function requested(messages: dialog.Turn[]): Set<string> {
+  let names: Set<string> = new Set()
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const turn = messages[i]
+    if (turn.role != "user" || turn.parts.some(part => part.kind == "result")) break
+    const origin = wirecore.text(turn.origin ?? null, "kind")
+    if (origin != "" && origin != "human") continue
+    const text = contextCapsule.latestUserTaskText([turn])
+    if (text == null) continue
+    collectNames(text, names)
+  }
+  return names
+}
+
+function through(messages: dialog.Turn[], initial: dialog.Tool[], steps: dialog.ToolStep[], live: dialog.Tool[], found: string[], grouped: bool, namedOnly: bool = false): dialog.ToolStep[] {
   let beforeReply = 0
   let paused = false
   for (const turn of messages) {
@@ -22,18 +173,19 @@ function through(messages: dialog.Turn[], initial: dialog.Tool[], steps: dialog.
   const previous = steps.filter(step => step.beforeReply < beforeReply)
   const last = messages.at(-1)
   if (last == null || last.role != "user" || paused) return previous
+  const named = requested(messages)
+  if (namedOnly && named.size == 0) return previous
   let active = applied(initial, previous)
   let additions: dialog.Tool[] = []
   for (const tool of live) {
     const old = active.get(tool.name)
     active.delete(tool.name)
-    if (old == null || old.schema != tool.schema || old.description != tool.description || (old.strict == true) != (tool.strict == true)) {
-      additions.push({ ...tool, deferred: false })
-    }
+    const direct = old?.deferred == true && named.has(tool.name) && !found.includes(tool.name)
+    if (direct || !namedOnly && (old == null || old.deferred == true && tool.deferred != true || calledOtherwise(old, tool, found))) additions.push({ ...tool, deferred: false, settling: null })
   }
-  if (additions.length == 0 && active.size == 0) return previous
-  const removals = [...active.keys()]
-  const removalNotice = grouped && removals.length > 0 ? attachmentText.reminder(turnAttachments.deferredToolsBody([], removals, "openai-native")) : null
+  const removals = namedOnly ? [] : [...active.keys()]
+  if (additions.length == 0 && removals.length == 0) return previous
+  const removalNotice = grouped && removals.length > 0 ? attachmentText.reminder(turnAttachments.deferredToolsBody([], removals, "openai-native", false)) : null
   return [...previous, { beforeReply, additions, removals, removalNotice }]
 }
 

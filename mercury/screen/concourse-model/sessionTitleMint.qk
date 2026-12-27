@@ -4,23 +4,6 @@ const TRIES = 2
 
 type HeadFacts = { assistantTurns: int, description: string }
 
-function collapsed(text: string): string {
-  let out = ""
-  let gap = false
-  for (const c of text) {
-    if (c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\v") {
-      gap = true
-      continue
-    }
-    if (gap && out != "") {
-      out += " "
-    }
-    gap = false
-    out += c
-  }
-  return out
-}
-
 function textOf(content: json.Value): string {
   if (content == null) {
     return ""
@@ -62,7 +45,7 @@ function transcriptHeadFacts(record: string): HeadFacts uses files, clock {
     }
     const entry = entryCodec.recordToEntry(parsed.map)
     const kind = entryCodec.str(entry.get("type") ?? null)
-    if ((kind != "user" && kind != "assistant") || entryCodec.yes(entry.get("isVirtual") ?? null)) {
+    if ((kind != "user" && kind != "assistant") || jsonvalue.isTrue(entry.get("isVirtual") ?? null)) {
       return false
     }
     const content = wirecore.at(entry.get("message") ?? null, "content")
@@ -73,7 +56,7 @@ function transcriptHeadFacts(record: string): HeadFacts uses files, clock {
         assistantTurns += 1
       }
       if (text.trim().length > 0 && parts.length < 4) {
-        parts.push(collapsed(text).trim().slice(0, 300))
+        parts.push(utf8.slice(strings.words(text).join(" ").trim(), 0, 300))
       }
       if (assistantTurns >= 2 && parts.length >= 3) {
         return true
@@ -81,7 +64,7 @@ function transcriptHeadFacts(record: string): HeadFacts uses files, clock {
     }
     return false
   }) catch {}
-  return { assistantTurns, description: parts.join("\n").slice(0, 1000) }
+  return { assistantTurns, description: utf8.slice(parts.join("\n"), 0, 1000) }
 }
 
 type Minting = { sessionId: string, tries: int, titled: bool, flight: int }
@@ -109,7 +92,7 @@ function keep(sessionId: string, title: string): bool uses files, shell, network
   asked.set("title", { kind: "string", string: title })
   asked.set("titleSource", { kind: "string", string: "minted" })
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 10000 })
-  return reply.ok && protocol.text(reply.fields, "outcome") == "applied"
+  return reply.ok && jsonvalue.textAt(reply.fields, "outcome") == "applied"
 }
 
 function mint(live: runnerPorts.Live, own: route.Target): int uses files, shell, screen, network, clock, random, secrets {
@@ -150,6 +133,8 @@ door function turnEnded(completed: bool) uses files, shell, screen, network, clo
 door function turnBegins() {
   if (runnerPorts.state().target?.family == "local" && minting.flight >= 0 && !jobs.ended(minting.flight)) {
     jobs.cancel(minting.flight)
+    jobs.release(minting.flight)
+    minting.flight = -1
     minting.tries = max(0, minting.tries - 1)
   }
 }

@@ -24,11 +24,6 @@ door function consumeLawfulPrefixChange(owner: string): string | null {
   return null
 }
 
-function declareLawfulPrefixChangeForEveryOwner(reason: string) uses files, shell, clock, random, screen {
-  lawful(PROCESS_WIDE, reason)
-  debugLog.logForDebugging(`preserved thinking: lawful prefix change declared for every owner: ${reason}`, "debug")
-}
-
 function declareLawfulPrefixChange(owner: string, reason: string) uses files, shell, clock, random, screen {
   lawful(owner, reason)
   debugLog.logForDebugging(`preserved thinking: lawful prefix change declared for ${owner}: ${reason}`, "debug")

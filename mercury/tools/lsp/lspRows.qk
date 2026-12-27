@@ -1,0 +1,119 @@
+const HOLDERS = ["File", "Module", "Namespace", "Package", "Class", "Enum", "Interface", "Struct", "Object"]
+const CALLED = ["Method", "Constructor", "Function"]
+const LINE_CAP = 300
+const ROW = regex.compile("^(\\d+):[\\d,]+:(.*)$", "")
+
+type Place = { file: string, line: int, character: int, text: string }
+
+type Named = { kind: string, name: string, line: int, within: Named[] }
+
+type Outline = { named: Named[], left: int }
+
+function placed(places: Place[]): string {
+  let rows: string[] = []
+  let at = 0
+  while (at < places.length) {
+    const { file, line, character, text } = places[at]
+    if (at == 0 || file != places[at - 1].file) {
+      rows.push(file)
+    }
+    let columns = [`${character}`]
+    at += 1
+    while (at < places.length && places[at].file == file && places[at].line == line) {
+      columns.push(`${places[at].character}`)
+      at += 1
+    }
+    if (line > 0) {
+      rows.push(`${line}:${columns.join(",")}${text == "" ? "" : `:${utf8.clip(text, LINE_CAP)}`}`)
+    }
+  }
+  return rows.join("\n")
+}
+
+function placeOf(location: json.Value, file: string, text: string): Place {
+  const range = lspFormatters.locationRange(location)
+  return { file, line: range == null ? 0 : lspFormatters.startLine(range) + 1, character: lspFormatters.startCharacter(range) + 1, text }
+}
+
+function holdShown(words: string, cwd: string, use: tool.Use) uses files, shell {
+  let path = ""
+  let generation: string | null = null
+  for (const row of words.split("\n")) {
+    const found = regex.find(ROW, row, 0)
+    if (found == null) {
+      path = filesPath.expandPath(row, cwd)
+      generation = seenLines.fileGeneration(path)
+    } else if (generation != null) {
+      const cut = (regex.group(found, row, 2) ?? "").length >= LINE_CAP
+      const line = int(regex.group(found, row, 1) ?? "") ?? 0
+      const shown: seenLines.ShownLine = cut ? { row: 0, line, visibleChars: 0 } : { row: 0, line, numbered: true }
+      seenLines.holdShownRows({ toolUseId: use.id, calledByProgram: use.program != null }, use.seat, { path, generation, rows: [row], lines: [shown] })
+    }
+  }
+}
+
+function kindOf(node: json.Value): string {
+  return lspFormatters.symbolKindName(wirecore.at(node, "kind"))
+}
+
+function lineOf(node: json.Value): int {
+  const selection = wirecore.at(node, "selectionRange")
+  return lspFormatters.startLine(selection != null ? selection : wirecore.at(node, "range")) + 1
+}
+
+function outlined(nodes: json.Value[], held: bool): Outline {
+  let named: Named[] = []
+  let left = 0
+  for (const node of nodes) {
+    const kind = kindOf(node)
+    const name = wirecore.text(node, "name")
+    const children = wirecore.list(node, "children")
+    const within = outlined(children, HOLDERS.includes(kind))
+    left += within.left
+    const nameless = name.startsWith("<") || name.endsWith(" callback")
+    if (!nameless && (held || HOLDERS.includes(kind) || CALLED.includes(kind) || children.some(child => CALLED.includes(kindOf(child))))) {
+      named.push({ kind, name, line: lineOf(node), within: within.named })
+      continue
+    }
+    left += nameless ? 0 : 1
+    named = named.concat(within.named)
+  }
+  return { named, left }
+}
+
+function member(one: Named): string {
+  const within = one.within.length == 0 ? "" : ` (${one.within.map(member).join(", ")})`
+  return `${one.name}${CALLED.includes(one.kind) ? "()" : ""} ${one.line}${within}`
+}
+
+function symbols(nodes: json.Value[]): string {
+  const { named, left } = outlined(nodes, true)
+  let rows: string[] = []
+  let at = 0
+  while (at < named.length) {
+    const { kind, name, line, within } = named[at]
+    let row = `${kind.toLowerCase()} ${name} ${line}`
+    at += 1
+    if (within.length > 0) {
+      rows.push(`${row}: ${within.map(member).join(", ")}`)
+      continue
+    }
+    while (at < named.length && named[at].kind == kind && named[at].within.length == 0) {
+      row += `, ${named[at].name} ${named[at].line}`
+      at += 1
+    }
+    rows.push(row)
+  }
+  if (left > 0) {
+    rows.push(resultText.fill(ideResultWords.symbolsLeft, [["count", `${left}`]]))
+  }
+  return rows.join("\n")
+}
+
+function complaints(display: string, items: diagnosticTracking.Diagnostic[]): string {
+  return diagnosticTracking.sectionOf(display, items.map(d => ({ ...d, message: d.message.split("\n")[0] })))
+}
+
+function hovered(text: string): string {
+  return text.split("\n").filter(line => !line.startsWith("```")).join("\n").trim()
+}

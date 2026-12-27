@@ -43,12 +43,13 @@ door function cut(token: int) {
   listening.delete(works.get(token) ?? 0)
   works.delete(token)
   jobs.cancel(token)
+  jobs.release(token)
 }
 
-function settled(token: int, end: clock.Mark, stopped: () => bool): "ended" | "late" | "stopped" uses clock {
+function settled<D>(token: int, end: clock.Mark | null, stopped: () => bool uses D): "ended" | "late" | "stopped" uses clock, D {
   while (true) {
     const halted = stopped()
-    const left = end - clock.mark()
+    const left = end == null ? LOOK_MS : end - clock.mark()
     const ticket = listen(token)
     if (ticket == 0) {
       return "ended"

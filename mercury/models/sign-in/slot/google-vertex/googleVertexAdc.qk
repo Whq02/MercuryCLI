@@ -21,7 +21,7 @@ function readAdcFile(run: slotSignIn.Run): Read | null uses files, shell fails s
     if (read == null) {
       continue
     }
-    const file = wirecore.parse(read ?? "")
+    const file = wirecore.parse(read)
     if (file == null || file.kind != "map") {
       fail slotSignIn.Failed { message: `${path} is not a credentials file Mercury can read: ${SIGN_IN_AGAIN}.` }
     }
@@ -30,20 +30,16 @@ function readAdcFile(run: slotSignIn.Run): Read | null uses files, shell fails s
   return null
 }
 
-function textOf(value: json.Value): string | null {
-  return value != null && value.kind == "string" && value.string != "" ? value.string : null
-}
-
 function granted(answer: slotSignIn.Answer, where: string): json.Value fails slotSignIn.Failed | slotSignIn.Ended {
   const body = wirecore.parse(answer.text)
-  if (answer.status >= 200 && answer.status <= 299 && textOf(wirecore.at(body, "access_token")) != null) {
+  if (answer.status >= 200 && answer.status <= 299 && wirecore.filled(wirecore.at(body, "access_token")) != null) {
     return body
   }
-  const error = textOf(wirecore.at(body, "error"))
+  const error = wirecore.filled(wirecore.at(body, "error"))
   if (error == "invalid_grant") {
     fail slotSignIn.Ended { message: `Google ended this sign-in (HTTP ${answer.status}, invalid_grant): ${SIGN_IN_AGAIN}` }
   }
-  fail slotSignIn.Failed { message: `${where} answered HTTP ${answer.status}${error == null ? "" : `, ${error ?? ""}`} and gave no access token.` }
+  fail slotSignIn.Failed { message: `${where} answered HTTP ${answer.status}${error == null ? "" : `, ${error}`} and gave no access token.`, status: answer.status }
 }
 
 function postForm(run: slotSignIn.Run, url: string, form: string[][], authorization: string): json.Value uses network fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
@@ -69,22 +65,22 @@ function derOf(pem: string): int[] {
 
 function assertion(email: string, pem: string, keyId: string | null, nowMs: int, path: string): string fails slotSignIn.Failed {
   const now = nowMs / 1000
-  const header = keyId == null ? "{\"alg\":\"RS256\",\"typ\":\"JWT\"}" : `{"alg":"RS256","typ":"JWT","kid":${wirecore.quote(keyId ?? "")}}`
+  const header = keyId == null ? "{\"alg\":\"RS256\",\"typ\":\"JWT\"}" : `{"alg":"RS256","typ":"JWT","kid":${wirecore.quote(keyId)}}`
   const claims = `{"iss":${wirecore.quote(email)},"scope":${wirecore.quote(SCOPE)},"aud":${wirecore.quote(TOKEN_URL)},"iat":${now},"exp":${now + 3600}}`
   const signed = `${wirebase64.url(header.bytes())}.${wirebase64.url(claims.bytes())}`
-  const signature = rsapkcs.sign(derOf(pem), shash256.digest(signed.bytes()))
+  const signature = rsapkcs.sign(derOf(pem), shash256.digestText(signed))
   if (signature == null) {
     fail slotSignIn.Failed { message: `${path} holds a private key Mercury cannot read: make a new key for the service account, then sign in again.` }
   }
-  return `${signed}.${wirebase64.url(signature ?? [])}`
+  return `${signed}.${wirebase64.url(signature)}`
 }
 
 function userOrServiceAccount(file: json.Value, run: slotSignIn.Run, path: string): json.Value uses network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
   const kind = wirecore.text(file, "type")
   if (kind == "authorized_user") {
-    const clientId = textOf(wirecore.at(file, "client_id"))
-    const clientSecret = textOf(wirecore.at(file, "client_secret"))
-    const refreshToken = textOf(wirecore.at(file, "refresh_token"))
+    const clientId = wirecore.filled(wirecore.at(file, "client_id"))
+    const clientSecret = wirecore.filled(wirecore.at(file, "client_secret"))
+    const refreshToken = wirecore.filled(wirecore.at(file, "refresh_token"))
     if (clientId == null || clientSecret == null || refreshToken == null) {
       fail slotSignIn.Failed { message: `${path} names no client or refresh token: ${SIGN_IN_AGAIN}.` }
     }
@@ -93,13 +89,13 @@ function userOrServiceAccount(file: json.Value, run: slotSignIn.Run, path: strin
     return postForm(run, TOKEN_URL, [["grant_type", "refresh_token"], ["client_id", clientId], ["client_secret", clientSecret], ["refresh_token", refreshToken]], "")
   }
   if (kind == "service_account") {
-    const email = textOf(wirecore.at(file, "client_email"))
-    const pem = textOf(wirecore.at(file, "private_key"))
+    const email = wirecore.filled(wirecore.at(file, "client_email"))
+    const pem = wirecore.filled(wirecore.at(file, "private_key"))
     if (email == null || pem == null) {
       fail slotSignIn.Failed { message: `${path} names no service account or private key: make a new key for the service account, then sign in again.` }
     }
     slotIo.secret(pem)
-    const jwt = assertion(email, pem, textOf(wirecore.at(file, "private_key_id")), slotIo.now(), path)
+    const jwt = assertion(email, pem, wirecore.filled(wirecore.at(file, "private_key_id")), slotIo.now(), path)
     slotIo.secret(jwt)
     return postForm(run, TOKEN_URL, [["grant_type", JWT_BEARER], ["assertion", jwt]], "")
   }
@@ -127,10 +123,10 @@ function mintFromFile(read: Read, run: slotSignIn.Run, rotated: string | null): 
   const file = read.file
   const kind = wirecore.text(file, "type")
   if (kind == "external_account_authorized_user") {
-    const clientId = textOf(wirecore.at(file, "client_id"))
-    const clientSecret = textOf(wirecore.at(file, "client_secret"))
-    const refreshToken = textOf(wirecore.at(file, "refresh_token"))
-    const tokenUrl = textOf(wirecore.at(file, "token_url"))
+    const clientId = wirecore.filled(wirecore.at(file, "client_id"))
+    const clientSecret = wirecore.filled(wirecore.at(file, "client_secret"))
+    const refreshToken = wirecore.filled(wirecore.at(file, "refresh_token"))
+    const tokenUrl = wirecore.filled(wirecore.at(file, "token_url"))
     if (clientId == null || clientSecret == null || refreshToken == null || tokenUrl == null) {
       fail slotSignIn.Failed { message: `${path} names no client, refresh token or token address: ${SIGN_IN_AGAIN}.` }
     }
@@ -142,7 +138,7 @@ function mintFromFile(read: Read, run: slotSignIn.Run, rotated: string | null): 
     slotIo.secret(clientSecret)
     slotIo.secret(refreshToken)
     const grant = postForm(run, webUrl.href(address), [["grant_type", "refresh_token"], ["refresh_token", rotated ?? refreshToken]], `Basic ${wirebase64.encode(`${clientId}:${clientSecret}`.bytes())}`)
-    const next = textOf(wirecore.at(grant, "refresh_token"))
+    const next = wirecore.filled(wirecore.at(grant, "refresh_token"))
     return minted(grant, slotIo.now(), address.hostname, next ?? rotated ?? "")
   }
   if (kind == "impersonated_service_account") {
@@ -157,11 +153,11 @@ function mintFromFile(read: Read, run: slotSignIn.Run, rotated: string | null): 
     const delegates = wirecore.at(file, "delegates")
     const nothing: json.Value[] = []
     const body = `{"delegates":${json.stringify(delegates != null && delegates.kind == "list" ? delegates : nothing)},"scope":[${wirecore.quote(SCOPE)}],"lifetime":"3600s"}`
-    const answer = slotIo.fetch(run, "POST", `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${target ?? ""}:generateAccessToken`, { "content-type": "application/json", authorization: `Bearer ${sourceToken}` }, body)
+    const answer = slotIo.fetch(run, "POST", `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${target}:generateAccessToken`, { "content-type": "application/json", authorization: `Bearer ${sourceToken}` }, body)
     const said = wirecore.parse(answer.text)
-    const accessToken = textOf(wirecore.at(said, "accessToken"))
+    const accessToken = wirecore.filled(wirecore.at(said, "accessToken"))
     if (answer.status < 200 || answer.status > 299 || accessToken == null) {
-      fail slotSignIn.Failed { message: `iamcredentials.googleapis.com answered HTTP ${answer.status} and gave no access token for ${target ?? ""}: check that your account may act as it, then sign in again.` }
+      fail slotSignIn.Failed { message: `iamcredentials.googleapis.com answered HTTP ${answer.status} and gave no access token for ${target}: check that your account may act as it, then sign in again.`, status: answer.status }
     }
     let expires = 0
     try {

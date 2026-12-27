@@ -1,0 +1,214 @@
+type Kind = "tests" | "build" | "install" | "history" | "changes" | "status" | "entries" | "hits" | "paths" | "count"
+
+const QUIET = [
+  "cd", "pushd", "popd", "export", "unset", "set", "shopt", "alias", "true", "false", ":", "test", "[", "sleep", "wait", "kill", "exit", "mkdir", "rmdir", "touch", "rm", "mv", "cp", "ln", "chmod", "chown", "source", ".", "echo", "printf", "pwd", "date", "which", "type",
+  "tee", "select-object", "out-string", "set-location", "write-host", "write-output", "new-item", "remove-item", "copy-item", "move-item",
+]
+const RUNNERS = ["pytest", "py.test", "unittest", "nose2", "jest", "vitest", "mocha", "ava", "rspec", "phpunit", "ctest", "tox", "nox"]
+const CHECKERS = ["tsc", "eslint", "biome", "mypy", "pyright", "basedpyright", "ruff", "flake8", "pylint", "black", "isort", "prettier", "rustfmt", "clippy-driver", "gofmt", "golangci-lint", "cmake", "ninja", "webpack", "rollup", "esbuild", "compileall"]
+const INSTALLERS = ["pip", "pip3", "apt", "apt-get", "dnf", "yum", "apk", "brew", "gem", "composer", "conda", "mamba"]
+const TARGETED = ["make", "gmake", "just", "task", "rake", "gradle", "gradlew", "mvn", "mvnw", "bazel", "bazelisk", "meson", "xcodebuild"]
+const NODE_MANAGERS = ["npm", "pnpm", "yarn", "bun"]
+const PYTHON_MANAGERS = ["uv", "poetry", "pipenv", "pdm", "hatch", "rye", "pixi"]
+const SEARCHERS = ["grep", "egrep", "fgrep", "rg", "ag", "ack"]
+const FINDERS = ["find", "fd", "fdfind", "locate"]
+const FIND_PRINTS = ["-exec", "-execdir", "-ok", "-okdir", "-printf", "-fprintf", "-ls", "-x", "--exec", "-X", "--exec-batch"]
+const INSTALL_WORDS = ["install", "i", "ci", "add", "update", "upgrade", "up", "remove", "uninstall", "sync", "lock", "fetch", "download", "reinstall", "restore", "get", "mod"]
+const VALUED = ["--filter", "-F", "-C", "--dir", "--prefix", "--cwd", "--with", "--extra", "--group", "--python", "-p", "--package", "--project", "--directory", "--workspace", "-w", "-f", "--file", "-j", "--jobs"]
+const WORK = ["all", "build", "check", "checks", "ci", "clean", "compile", "coverage", "dist", "doc", "docs", "fmt", "format", "install", "lint", "package", "spec", "specs", "test", "tests", "tsc", "typecheck", "types", "unit", "verify", "vet"]
+const AWAY = [">", ">>", ">|", "&>", "&>>"]
+const TARGET_PARTS = regex.compile("[:_./-]", "")
+const NAMED_BEFORE = regex.compile("^[\"']?\\$", "")
+const PYTHON = regex.compile("^(?:python|pypy|py)[\\d.]*$", "")
+const NAMES_FILES = regex.compile("^-[a-zA-Z]*[lL]|^--files", "")
+const NUMBER = regex.compile("^[+-]?\\d+$", "")
+const GIT_VALUED = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]
+const GIT_QUIET = ["add", "am", "apply", "branch", "checkout", "cherry-pick", "clean", "commit", "config", "describe", "gc", "init", "merge", "mv", "rebase", "remote", "reset", "restore", "rev-parse", "revert", "rm", "switch", "tag", "worktree"]
+const GIT_MOVERS = ["clone", "fetch", "pull", "push", "submodule"]
+
+function of(command: string): Set<Kind> {
+  let kinds: Set<Kind> = new Set()
+  const read = shellread.read(command)
+  if (read.fault != "") {
+    return kinds
+  }
+  for (const one of read.commands) {
+    const printed = one.redirects.some(redirect => sentAway(command, redirect)) ? [] : printedBy(argvOf(command, one))
+    if (printed == null) {
+      return new Set()
+    }
+    for (const kind of printed) {
+      kinds.add(kind)
+    }
+  }
+  return kinds
+}
+
+function sentAway(command: string, redirect: shellread.Redirect): bool {
+  const first = command.charCodeAt(redirect.at)
+  return AWAY.includes(redirect.op) && (first < 48 || first > 57 || first == 49)
+}
+
+function argvOf(command: string, one: shellread.Command): string[] {
+  let argv: string[] = []
+  for (const word of one.words) {
+    if (argv.length > 0 || !shellread.assignment(command, word)) {
+      argv.push(shellread.spelling(command, word))
+    }
+  }
+  return argv
+}
+
+function printedBy(argv: string[]): Kind[] | null {
+  const found = layers.layersOf(argv, null)
+  if (found.length == 0) {
+    return []
+  }
+  const last = found[found.length - 1]
+  return last.opaque != null ? null : byProgram(last.program, last.argv.slice(1))
+}
+
+function wordsOf(args: string[]): string[] {
+  let words: string[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    if (VALUED.includes(args[i])) {
+      i += 1
+    } else if (!args[i].startsWith("-") && !args[i].includes("=")) {
+      words.push(args[i])
+    }
+  }
+  return words
+}
+
+function after(args: string[], word: string): string[] {
+  let i = args.indexOf(word) + 1
+  while (i < args.length && args[i].startsWith("-")) {
+    i += VALUED.includes(args[i]) ? 2 : 1
+  }
+  return args.slice(i)
+}
+
+function byProgram(program: string, args: string[]): Kind[] | null {
+  if (QUIET.includes(program)) {
+    return []
+  }
+  if (RUNNERS.includes(program)) {
+    return ["tests"]
+  }
+  if (CHECKERS.includes(program)) {
+    return ["build"]
+  }
+  if (SEARCHERS.includes(program)) {
+    return args.some(arg => regex.test(NAMES_FILES, arg)) ? ["hits", "paths"] : ["hits"]
+  }
+  if (FINDERS.includes(program)) {
+    return args.some(arg => FIND_PRINTS.includes(arg)) ? null : ["paths"]
+  }
+  if (regex.test(PYTHON, program) || regex.test(NAMED_BEFORE, program)) {
+    return args.length > 1 && args[0] == "-m" ? byProgram(args[1], args.slice(2)) : null
+  }
+  const words = wordsOf(args)
+  const first = words.length == 0 ? "" : words[0]
+  if (INSTALLERS.includes(program)) {
+    return INSTALL_WORDS.includes(first) ? ["install"] : null
+  }
+  if (TARGETED.includes(program)) {
+    return words.every(isWork) ? ["tests", "build"] : null
+  }
+  if (NODE_MANAGERS.includes(program)) {
+    return byNodeManager(program, args, words, first)
+  }
+  if (PYTHON_MANAGERS.includes(program)) {
+    return first == "run" ? ran(after(args, "run")) : first == "pip" || INSTALL_WORDS.includes(first) ? ["install"] : null
+  }
+  switch (program) {
+    case "git":
+      return byGit(args)
+    case "ls":
+      return ["entries"]
+    case "wc":
+      return ["count"]
+    case "cat":
+      return args.length == 0 || args.length == 1 && args[0] == "-" ? [] : null
+    case "head", "tail":
+      return args.every(arg => arg.startsWith("-") || regex.test(NUMBER, arg)) ? [] : null
+    case "sed", "perl":
+      return args.some(arg => arg.startsWith("-i") || arg == "-pi" || arg.startsWith("--in-place")) ? [] : null
+    case "npx", "bunx":
+      return ran(after(["", ...args], ""))
+    case "bundle":
+      return first == "exec" ? ran(after(args, "exec")) : INSTALL_WORDS.includes(first) || first == "" ? ["install"] : null
+    case "coverage":
+      return first == "run" && args.includes("-m") ? ran(after(args, "-m")) : null
+    case "node":
+      return args.includes("--test") ? ["tests"] : null
+    case "deno":
+      return first == "test" ? ["tests"] : ["check", "lint", "fmt", "cache"].includes(first) ? ["build"] : null
+    case "go":
+      return first == "test" ? ["tests", "build"] : ["build", "vet", "install"].includes(first) ? ["build"] : ["get", "mod"].includes(first) ? ["install"] : null
+    case "cargo":
+      return ["test", "t", "nextest"].includes(first) ? ["tests", "build"] : ["build", "b", "check", "c", "clippy", "doc", "fmt"].includes(first) ? ["build"] : INSTALL_WORDS.includes(first) ? ["install"] : null
+    case "swift", "dotnet", "zig", "mix":
+      return first == "test" || words.length > 1 && words[1] == "test" ? ["tests", "build"] : ["build", "restore", "publish", "compile"].includes(first) ? ["build"] : null
+    case "docker", "podman":
+      return ["pull", "push", "build"].includes(first) ? ["install", "build"] : null
+  }
+  return null
+}
+
+function ran(argv: string[]): Kind[] | null {
+  return argv.length == 0 ? null : printedBy(argv)
+}
+
+function isWork(target: string): bool {
+  return regex.split(TARGET_PARTS, target).some(part => WORK.includes(part))
+}
+
+function byNodeManager(program: string, args: string[], words: string[], first: string): Kind[] | null {
+  if (first == "") {
+    return program == "yarn" ? ["install"] : null
+  }
+  if (first == "test" || first == "t") {
+    return ["tests", "build"]
+  }
+  if (INSTALL_WORDS.includes(first)) {
+    return ["install"]
+  }
+  if (first == "exec" || first == "dlx" || first == "x") {
+    return ran(after(args, first))
+  }
+  const script = first == "run" ? words.length > 1 ? words[1] : "" : program == "npm" ? "" : first
+  return script != "" && isWork(script) ? ["tests", "build"] : null
+}
+
+function byGit(args: string[]): Kind[] | null {
+  let i = 0
+  while (i < args.length && args[i].startsWith("-")) {
+    i += GIT_VALUED.includes(args[i]) ? 2 : 1
+  }
+  const verb = i < args.length ? args[i] : ""
+  const rest = args.slice(i + 1)
+  if (GIT_QUIET.includes(verb)) {
+    return []
+  }
+  if (GIT_MOVERS.includes(verb)) {
+    return ["install"]
+  }
+  switch (verb) {
+    case "log":
+      return ["history", "changes"]
+    case "show":
+      return rest.some(arg => !arg.startsWith("-") && arg.includes(":")) ? null : ["history", "changes"]
+    case "diff":
+      return rest.some(arg => arg.startsWith("--name-")) ? ["paths"] : ["changes"]
+    case "stash":
+      return rest.includes("show") ? ["changes"] : []
+    case "status":
+      return ["status"]
+    case "ls-files", "ls-tree":
+      return ["paths"]
+    case "grep":
+      return rest.some(arg => regex.test(NAMES_FILES, arg)) ? ["hits", "paths"] : ["hits"]
+  }
+  return null
+}

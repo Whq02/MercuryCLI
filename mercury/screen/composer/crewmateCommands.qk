@@ -2,7 +2,7 @@ const CREWMATE_FOLD_INSTRUCTIONS_NOTE = "the instructions are not carried; a cre
 
 type Receipt = { text: string, warning: bool }
 
-type CrewmatePickerSeat = { id: string, name: string, model: string, effort: string, running: bool, effortStatus: string, contextPercent: int | null, modelStatus: string }
+type CrewmatePickerSeat = { id: string, model: string, effort: string, contextPercent: int | null }
 
 function argsOf(line: string): string {
   const trimmed = line.trim()
@@ -64,32 +64,19 @@ function crewmatePickerSeat(state: AppStateStore.AppState): CrewmatePickerSeat |
   if (crew == null) {
     return null
   }
-  const facts = crew.facts
-  let serving = ""
   let reported = ""
-  let pending = ""
   let selector = ""
   for (const seat of state.crew) {
     if (seat.name == crew.taskId) {
-      serving = seat.model
       reported = seat.effort
-      pending = seat.next
       selector = seat.selector
     }
   }
-  const running = facts != null && facts.running
-  const next = pending == "" ? `${serving}${itemGap.GAP}${reported == "" ? "default effort" : reported}` : pending
-  const cut = pending.indexOf(itemGap.GAP)
-  const nextModel = pending == "" ? "" : cut < 0 ? pending : pending.slice(0, cut)
   return {
     id: crew.taskId,
-    name: crew.name,
     model: selector,
     effort: reported,
-    running,
-    effortStatus: running ? `Effort is ${reported == "" ? "unreported" : reported}${serving == "" ? "" : ` on ${serving}`}${pending != "" ? `${itemGap.GAP}next turn: ${next}` : ""}` : `Next resume: ${next}`,
-    contextPercent: useCrewmateModel.crewmateContextPercent(crew),
-    modelStatus: crewmateWords.crewmateModelCurrentWords(crew.name, serving, nextModel != "" && nextModel != serving ? nextModel : null)
+    contextPercent: useCrewmateModel.crewmateContextPercent(crew)
   }
 }
 

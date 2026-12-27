@@ -3,13 +3,13 @@ failure SetupPaused { message: string, progress: MediaProgress }
 const GIB = 1073741824
 const ADD_COMMAND = regex.compile("\\Aadd\\s+([\\s\\S]+)\\z", "")
 
-type MediaFit = { residentBytes: int, peakMetalBytes: int, fits: bool, diskFits: bool }
+type MediaFit = { residentBytes: int, fits: bool, diskFits: bool }
 
-type MediaRow = { model: mediaCatalogue.MediaModel, installed: bool, bytes: int, pullBytes: int, fit: MediaFit, words: string }
+type MediaRow = { model: mediaCatalogue.MediaModel, installed: bool, pullBytes: int, words: string }
 
-type MediaRuntimeChoice = { variant: string, binary: string, words: string, bytes?: int, args: string[] }
+type MediaRuntimeChoice = { variant: string, words: string, bytes?: int, args: string[] }
 
-type MediaSnapshot = { root: string, location?: string, host?: string, runtimeInstalled: bool, runtime?: MediaRuntimeChoice, catalogue: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig, totalMemoryBytes: int, usableMemoryBytes: int, freeBytes: int, rows: MediaRow[] }
+type MediaSnapshot = { root: string, location?: string, host?: string, runtimeInstalled: bool, runtime?: MediaRuntimeChoice, catalogue: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig, totalMemoryBytes: int, freeBytes: int, rows: MediaRow[] }
 
 type MediaPullPlan = { args: string[], title: string, bytes?: int, license: string, source: string, root: string, destination?: string }
 
@@ -21,7 +21,7 @@ type RuntimeRecord = { tag?: string, variant?: string, requestedVariant?: string
 
 type Machine = { totalMemoryBytes: int, usableMemoryBytes: int }
 
-type Drained = { done: bool, error: string, paused: MediaProgress | null, stderr: string, code: int, unreadable: bool }
+type Drained = { done: bool, error: string, paused: MediaProgress | null, stderr: string, code: int }
 
 function failed(message: string): mediaSettings.MediaFailed {
   return { message }
@@ -51,7 +51,7 @@ function mediaRuntimeChoice(catalogue: mediaCatalogue.MediaCatalogue, gpu: strin
   for (const file of chosen.files) {
     bytes += file.bytes
   }
-  return { variant: chosen.variant, binary: chosen.binary, words: runtimeWords(chosen.variant), bytes: chosen.source != null ? null : bytes, args: ["pull-runtime", "--variant", chosen.variant] }
+  return { variant: chosen.variant, words: runtimeWords(chosen.variant), bytes: chosen.source != null ? null : bytes, args: ["pull-runtime", "--variant", chosen.variant] }
 }
 
 function mediaRuntimeRowWords(runtime: MediaRuntimeChoice | null, runtimeInstalled: bool, location: string | null): string {
@@ -60,7 +60,7 @@ function mediaRuntimeRowWords(runtime: MediaRuntimeChoice | null, runtimeInstall
   const state = runtimeInstalled ? "installed" : runtime != null ? bytes == null ? "pull" : `pull ${mediaSizeWords(bytes ?? 0)}` : ""
   let parts = [name, state, "MIT"]
   if (location != null) {
-    parts.push(location ?? "")
+    parts.push(location)
   }
   return parts.filter(part => part != "").join(itemGap.GAP)
 }
@@ -111,7 +111,7 @@ function fitMediaRecipeOn(model: mediaCatalogue.MediaModel, catalogue: mediaCata
   const backend = model.paramsBackend ?? ""
   const residentBytes = model.residentBytes ?? (backend.includes("te=disk") ? diffusion + vae : total) + math.max(workspace, 2 * GIB)
   const peakMetalBytes = model.peakMetalBytes ?? math.max(encoder, math.max(diffusion + workspace, vae + 2 * GIB))
-  return { residentBytes, peakMetalBytes, fits: (model.peakBytes ?? residentBytes) <= math.max(0, machine.totalMemoryBytes - 8 * GIB) && peakMetalBytes <= machine.usableMemoryBytes, diskFits: diskBytes <= freeBytes }
+  return { residentBytes, fits: (model.peakBytes ?? residentBytes) <= math.max(0, machine.totalMemoryBytes - 8 * GIB) && peakMetalBytes <= machine.usableMemoryBytes, diskFits: diskBytes <= freeBytes }
 }
 
 function secondsWords(model: mediaCatalogue.MediaModel): string {
@@ -125,7 +125,7 @@ function secondsWords(model: mediaCatalogue.MediaModel): string {
 }
 
 function remoteInstalled(files: json.Value[], path: string, checkpoint: bool): bool {
-  return files.some(row => wirecore.text(row, "file") == path && mediaHost.flag(row, "installed") && (!checkpoint || mediaHost.flag(row, "checkpoint")))
+  return files.some(row => wirecore.text(row, "file") == path && wirecore.isTrue(row, "installed") && (!checkpoint || wirecore.isTrue(row, "checkpoint")))
 }
 
 function remotePartial(files: json.Value[], path: string): int {
@@ -167,7 +167,7 @@ function mediaRows(catalogue: mediaCatalogue.MediaCatalogue, root: string, machi
     words.push(`${localServerMemory.gibWords(model.peakBytes ?? fit.residentBytes)} memory`)
     words.push(secondsWords(model))
     words.push(!fit.diskFits ? "needs disk space" : fit.fits ? "fits" : "needs more memory")
-    rows.push({ model, installed: complete, bytes, pullBytes, fit, words: words.join(itemGap.GAP) })
+    rows.push({ model, installed: complete, pullBytes, words: words.join(itemGap.GAP) })
   }
   return rows
 }
@@ -222,12 +222,12 @@ function readMediaSnapshot(): MediaSnapshot uses files, shell, clock fails media
   const freeBytes = freeDisk(root)
   const runtime = mediaRuntimeChoice(catalogue, truth.machine.gpu, runtimeRecord(root))
   const machine: Machine = { totalMemoryBytes: truth.machine.totalMemoryBytes, usableMemoryBytes: truth.machine.usableMemoryBytes }
-  return { root, runtimeInstalled: mediaRuntimeInstalled(catalogue, root, runtime), runtime, catalogue, config, totalMemoryBytes: machine.totalMemoryBytes, usableMemoryBytes: machine.usableMemoryBytes, freeBytes, rows: mediaRows(catalogue, root, machine, freeBytes) }
+  return { root, runtimeInstalled: mediaRuntimeInstalled(catalogue, root, runtime), runtime, catalogue, config, totalMemoryBytes: machine.totalMemoryBytes, freeBytes, rows: mediaRows(catalogue, root, machine, freeBytes) }
 }
 
 function mediaLicenseWords(model: mediaCatalogue.MediaModel): string {
   if (model.licenseNotice != null) {
-    return model.licenseNotice ?? ""
+    return model.licenseNotice
   }
   if (model.license.startsWith("MiniMax H3 Community")) {
     return prompts.mediaMinimaxLicense(model.license)
@@ -254,7 +254,7 @@ function mediaPullPlan(snapshot: MediaSnapshot, id: string | null): MediaPullPla
       sources.push(named)
     }
   }
-  return { args: ["pull-model", id ?? ""], title: id ?? "", bytes: row.pullBytes, license: mediaLicenseWords(row.model), source: sources.join(", "), root: snapshot.root, destination: snapshot.location }
+  return { args: ["pull-model", id], title: id, bytes: row.pullBytes, license: mediaLicenseWords(row.model), source: sources.join(", "), root: snapshot.root, destination: snapshot.location }
 }
 
 function pullMedia(plan: MediaPullPlan, consent: (plan: MediaPullPlan) => bool uses files, shell, network, clock, random, screen, secrets, run: (args: string[], onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen) => void uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | SetupPaused | files.Denied | files.NotFound | shell.NotStarted | Fault, onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen): bool uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | SetupPaused {
@@ -303,7 +303,7 @@ function pausedWords(progress: MediaProgress): string {
 }
 
 function drained(child: int, onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen): Drained uses files, shell, clock, random, screen {
-  let state: Drained = { done: false, error: "", paused: null, stderr: "", code: -1, unreadable: false }
+  let state: Drained = { done: false, error: "", paused: null, stderr: "", code: -1 }
   let pending = ""
   while (true) {
     const piece = shell.read(child)
@@ -407,9 +407,9 @@ function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => voi
     const root = mediaSettings.mediaRoot(given)
     if (file != null) {
       const style = filesPath.style()
-      const rel = paths.relative(style, root, file ?? "") ?? ".."
+      const rel = paths.relative(style, root, file) ?? ".."
       if (!paths.isAbsolute(style, rel) && rel != ".." && !rel.startsWith("../") && !rel.startsWith("..\\")) {
-        for (const candidate of [`${file ?? ""}.part`, file ?? ""]) {
+        for (const candidate of [`${file}.part`, file]) {
           const info = catch files.stat(candidate)
           if (info.ok && info.value.kind == "file") {
             kept.bytes = info.value.size
@@ -455,7 +455,7 @@ function placeLibraries(root: string, onProgress: (event: MediaProgress) => void
   let got = 0
   for (const file of wanted) {
     onProgress({ event: "progress", file: file.name, bytes: got, total, row: null })
-    pinnedDownload.downloadPinnedFile({ file: file.name, url: file.url, bytes: file.bytes, sha256: file.sha256 }, stage, pinnedDownload.PINNED_DOWNLOAD_DEADLINE_MS, true) catch (e: pinnedDownload.PinnedDownloadFailed) {
+    pinnedDownload.downloadPinnedFile({ file: file.name, url: file.url, bytes: file.bytes, sha256: file.sha256 }, stage, true) catch (e: pinnedDownload.PinnedDownloadFailed) {
       fail failed(e.message)
     }
     got += file.bytes

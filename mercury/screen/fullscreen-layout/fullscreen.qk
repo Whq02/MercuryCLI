@@ -26,13 +26,8 @@ function maybeGetTmuxMouseHint(): string | null uses shell {
 
 function isFullscreenEnvEnabled(): bool uses shell {
   const flag = flagRegistry.flagEnv("MERCURY_FULLSCREEN")
-  if (envUtils.isEnvDefinedFalsy(flag)) {
+  if (flagOff.flagReadsOff(flag)) {
     return false
   }
   return envUtils.isEnvTruthy(flag) || !inTmuxControlMode()
 }
-
-function isHelmHomeEnabled(): bool uses shell {
-  return isFullscreenEnvEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_HELM_HOME"))
-}
-

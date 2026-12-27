@@ -8,7 +8,7 @@ function renderCreateToolUseMessage(input: json.Value): string {
   const delay = wirecore.at(input, "delayMinutes")
   const spelling = wirecore.text(input, "cron") != "" ? wirecore.text(input, "cron") : wirecore.text(input, "at") != "" ? `at ${wirecore.text(input, "at")}` : delay != null && delay.kind == "int" ? `in ${delay.int} min` : ""
   const prompt = wirecore.text(input, "prompt")
-  return wrap.plain(prompt == "" ? spelling : `${spelling}: ${prompt.length > HEADER_PROMPT_CHARS ? `${prompt.slice(0, utf8.start(prompt, HEADER_PROMPT_CHARS))}\u{2026}` : prompt}`)
+  return wrap.plain(prompt == "" ? spelling : `${spelling}: ${utf8.clip(prompt, HEADER_PROMPT_CHARS)}`)
 }
 
 function renderCreateResultMessage(output: json.Value, width: int): string[] {

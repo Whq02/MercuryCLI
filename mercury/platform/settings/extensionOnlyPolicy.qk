@@ -1,5 +1,3 @@
-const ADMIN_TRUSTED_SOURCES = ["extension", "policySettings", "built-in", "builtin", "bundled"]
-
 function isRestrictedToExtensionsOnly(surface: string): bool uses files, shell {
   const exclusive = wirecore.at(wirecore.at(settings.getSettingsForSource("policySettings"), "extensions"), "exclusive")
   if (exclusive == null) {
@@ -9,8 +7,4 @@ function isRestrictedToExtensionsOnly(surface: string): bool uses files, shell {
     return exclusive.bool
   }
   return exclusive.kind == "list" && exclusive.list.some(item => item != null && item.kind == "string" && item.string == surface)
-}
-
-function isSourceAdminTrusted(source: string | null): bool {
-  return source != null && ADMIN_TRUSTED_SOURCES.includes(source)
 }

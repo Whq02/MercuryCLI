@@ -48,7 +48,12 @@ function sent(run: slotSignIn.Run, method: string, url: string, headers: Map<str
 }
 
 function fetchWithin(run: slotSignIn.Run, method: string, url: string, headers: Map<string, string>, body: string, ms: int): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
-  return sentWithin(run, method, url, headers, body, true, ms)
+  const answer = sentWithin(run, method, url, headers, body, true, ms)
+  const page = fetchDeadline.pageFault(answer.status, answer.text)
+  if (page != "") {
+    fail slotSignIn.Failed { message: `${run.label} did not answer: ${page}`, status: 0 }
+  }
+  return answer
 }
 
 function sentWithin(run: slotSignIn.Run, method: string, url: string, headers: Map<string, string>, body: string, follow: bool, ms: int): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
@@ -56,17 +61,13 @@ function sentWithin(run: slotSignIn.Run, method: string, url: string, headers: M
   const answer = slotReach.signInFetch(signInOf(run), fieldsOf(run), method, url, headers, body, follow, ms)
   stillOn(run)
   if (answer.status == 0) {
-    fail slotSignIn.Failed { message: answer.error }
+    fail slotSignIn.Failed { message: answer.error, status: 0, code: answer.code }
   }
   return { status: answer.status, text: answer.body, headers: answer.headers }
 }
 
 function fetch(run: slotSignIn.Run, method: string, url: string, headers: Map<string, string>, body: string): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
   return sent(run, method, url, headers, body, true)
-}
-
-function fetchManual(run: slotSignIn.Run, method: string, url: string, headers: Map<string, string>, body: string): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
-  return sent(run, method, url, headers, body, false)
 }
 
 function sleep(run: slotSignIn.Run, ms: int) uses clock fails slotSignIn.Stopped {

@@ -1,7 +1,12 @@
 const PROJECT_MCP_FILE = "mcp.json"
+const SHARED_MCP_FILES = [".mcp.json", ".claude/.mcp.json"]
 
 function projectMcpFilePath(dir: string): string uses files {
   return paths.join(filesPath.style(), dir, `${projectConfig.MERCURY_PROJECT_DIR}/${PROJECT_MCP_FILE}`)
+}
+
+function sharedMcpFilePaths(dir: string): string[] uses files {
+  return SHARED_MCP_FILES.map(file => paths.join(filesPath.style(), dir, file))
 }
 
 function getEnterpriseMcpFilePath(): string uses files, shell {

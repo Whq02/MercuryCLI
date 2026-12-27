@@ -1,0 +1,183 @@
+const HISTORY_FIELDS = ["messages", "input", "contents"]
+const FIELD_FIRST = regex.compile("^([a-z_]+)(?:[.\\[][\\w.\\[\\]-]*)?: ", "")
+const OTHER_CAUSE = regex.compile("credit balance|\\bbilling\\b|\\bpayment\\b|\\bmodel\\b[^.]{0,80}\\b(?:not found|not supported|not available|not exist)", "i")
+
+cache(64) let forms: Map<string, dialog.Refused> = new Map()
+cache(64) let unhelped: Map<string, string> = new Map()
+
+door function formAt(key: string): dialog.Refused | null {
+  return forms.get(key)
+}
+
+door function keep(key: string, form: dialog.Refused) {
+  forms.set(key, form)
+}
+
+door function unhelpedAt(key: string): string | null {
+  return unhelped.get(key)
+}
+
+door function noteUnhelped(key: string, words: string) {
+  unhelped.set(key, words)
+}
+
+function keyOf(request: dialog.Request): string uses files, shell, random {
+  return request.toolRosterKey ?? toolEconomy.conversationRosterKey(resolveOwner.processOwnerForLane(request.seat ?? null), request.history, request.model)
+}
+
+function wordsOf(fault: dialog.Fault): string {
+  return apiErrorRows.extractProviderDetail(fault.status, fault.wire ?? fault.said ?? fault.message)?.text ?? fault.message
+}
+
+function otherField(name: string): bool {
+  return name != "" && !HISTORY_FIELDS.some(field => name == field || name.startsWith(`${field}.`) || name.startsWith(`${field}[`))
+}
+
+function refuses(target: route.Target, reply: dialog.Reply): bool {
+  const fault = reply.fault
+  if (fault == null || reply.parts.length > 0 || fault.kind != "bad_request" || !refusedTools.REFUSED_STATUSES.includes(fault.status ?? 0) || openrouterReplay.searchRefused(target, fault) || overflowSignal.providerFault(target.family, fault, null) != null) {
+    return false
+  }
+  const words = wordsOf(fault)
+  const led = regex.find(FIELD_FIRST, words, 0)
+  const param = wirecore.text(wirecore.at(wirecore.parse(fault.body ?? ""), "error"), "param")
+  return !regex.test(OTHER_CAUSE, words) && !otherField(led == null ? "" : regex.group(led, words, 1) ?? "") && !otherField(param)
+}
+
+function sealed(part: dialog.Part): bool {
+  return part.kind == "thinking" || part.kind == "server"
+}
+
+function withoutSealed(history: dialog.Turn[], until: int): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
+    const parts = (turn.at ?? 0) > until ? turn.parts : turn.parts.filter(part => !sealed(part))
+    if (parts.length > 0) {
+      out.push({ ...turn, parts })
+    }
+  }
+  return out
+}
+
+function answerOf(part: dialog.Part): string {
+  if (part.kind != "result") {
+    return ""
+  }
+  const references = part.references ?? []
+  if (references.length > 0) {
+    return `${providerResultWords.NOT_LOADED}\n${references.join("\n")}`
+  }
+  const blocks = part.blocks ?? []
+  const said = blocks.length > 0 ? blocks.map(block => block.kind == "text" ? block.modelText ?? block.text : "[image]") : [dialog.said(part.text, part.modelText), ...(part.images ?? []).map(_picture => "[image]")]
+  return `${part.failed ? "[tool error] " : ""}${said.join("\n")}`
+}
+
+function inWords(history: dialog.Turn[], until: int): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  let called: Map<string, string> = new Map()
+  for (const turn of history) {
+    if ((turn.at ?? 0) > until) {
+      out.push(turn)
+      continue
+    }
+    let parts: dialog.Part[] = []
+    let told: string[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "text") {
+        parts.push(part)
+      } else if (part.kind == "call") {
+        called.set(part.id, `${part.name} ${part.text}`)
+      } else if (part.kind == "result") {
+        told.push(`${called.get(part.id) ?? ""}\n${answerOf(part)}`.trim())
+        called.delete(part.id)
+      } else if (part.kind == "image" || part.kind == "document") {
+        parts.push(dialog.text(`[${part.kind}]`))
+      }
+    }
+    if (told.length > 0) {
+      parts.unshift(dialog.text(attachmentText.reminder(`${providerResultWords.EARLIER_CALLS}\n\n${told.join("\n\n")}`)))
+    }
+    if (parts.length > 0) {
+      out.push({ ...turn, parts })
+    }
+  }
+  return out
+}
+
+function told(request: dialog.Request, form: dialog.Refused): dialog.Request {
+  if (form.words == true) {
+    return { ...request, history: inWords(request.history, form.until) }
+  }
+  let history = request.history
+  if (form.fresh == true) {
+    history = refusedPictures.withoutMedia(history, freshFrom(history), form.until)
+  }
+  if (form.media == true) {
+    history = refusedPictures.withoutMedia(history, 0, form.until)
+  }
+  return { ...request, history: form.sealed == true ? withoutSealed(history, form.until) : history }
+}
+
+function freshFrom(history: dialog.Turn[]): int {
+  return history.findLastIndex(turn => turn.role == "assistant") + 1
+}
+
+function carried(request: dialog.Request): dialog.Request uses files, shell, random {
+  const form = formAt(keyOf(request)) ?? request.head?.refused
+  return form == null ? request : told(request, form)
+}
+
+function lighter(target: route.Target, request: dialog.Request, reply: dialog.Reply): dialog.Refused[] uses files, shell, random {
+  const fault = reply.fault
+  if (fault == null || !refuses(target, reply) || unhelpedAt(keyOf(request)) == wordsOf(fault)) {
+    return []
+  }
+  let until = 0
+  for (const turn of request.history) {
+    until = max(until, turn.at ?? 0)
+  }
+  const parts = request.history.flatMap(turn => turn.parts)
+  const from = freshFrom(request.history)
+  let out: dialog.Refused[] = []
+  if (refusedPictures.holdsMedia(target.family, request.history.slice(from))) {
+    out.push({ until, fresh: true })
+  }
+  if (parts.some(sealed)) {
+    out.push({ until, sealed: true })
+  }
+  if (refusedPictures.holdsMedia(target.family, request.history.slice(0, from))) {
+    out.push({ until, media: true })
+  }
+  if (parts.some(part => part.kind != "text" && !sealed(part))) {
+    out.push({ until, words: true })
+  }
+  return out
+}
+
+function settled(target: route.Target, request: dialog.Request, form: dialog.Refused, refused: dialog.Reply) uses files, shell, random, clock, screen, secrets {
+  const fault = refused.fault
+  if (form.fresh == true) {
+    if (fault != null) {
+      refusedPictures.leaveOut(target, request, request.history.slice(freshFrom(request.history)), wordsOf(fault))
+    }
+    if (fault != null && mediaRefusal.takesNoImages(wordsOf(fault))) {
+      desktopSession.noteImageRefusal(engineModel.normalizeModelStringForAPI(request.model), wordsOf(fault))
+    }
+    return
+  }
+  const kept = formAt(keyOf(request)) ?? request.head?.refused
+  keep(keyOf(request), kept == null ? form : { until: form.until, sealed: form.sealed == true || kept.sealed == true, media: form.media == true || kept.media == true, words: form.words == true || kept.words == true })
+  debugLog.logForDebugging(`${request.model} refused this conversation (${fault == null ? "" : wordsOf(fault)}); it goes on ${form.words == true ? "with its earlier tool calls told in words" : form.media == true ? "without its earlier pictures" : "without its earlier sealed reasoning"}`, "warn")
+  if (form.media != true || fault == null) {
+    return
+  }
+  refusedPictures.tellAll(target, request, wordsOf(fault))
+}
+
+function gaveUp(request: dialog.Request, reply: dialog.Reply) uses files, shell, random {
+  const fault = reply.fault
+  if (fault == null) {
+    return
+  }
+  noteUnhelped(keyOf(request), wordsOf(fault))
+}

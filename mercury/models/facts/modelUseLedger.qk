@@ -44,27 +44,41 @@ function modelUseLedgerPath(): string | null uses files, shell {
   return files.system() == "windows" ? `${home}\\${MODEL_USE_LEDGER_FILE}` : `${home}/${MODEL_USE_LEDGER_FILE}`
 }
 
-function readModelUseLedger(): Map<string, ModelUseRecord> uses files, shell {
+function readModelUseLedger(): Map<string, ModelUseRecord> uses files, shell fails files.Denied {
   const path = modelUseLedgerPath()
   if (path == null) {
     return new Map()
   }
-  try {
-    return decodeLedger(json.parse(files.read(path)))
-  } catch {
+  const text = files.read(path) catch (e: files.NotFound) {
     return new Map()
   }
+  return ledgerIn(text)
 }
 
-function recordModelUse(family: string, model: string, door: string | null, now: int): bool uses files, shell {
+function ledgerIn(text: string): Map<string, ModelUseRecord> {
+  const value = json.parse(text) catch {
+    return new Map()
+  }
+  return decodeLedger(value)
+}
+
+function recordModelUse(family: string, model: string, door: string | null, now: int): bool uses files, shell, clock {
   const name = family.trim().toLowerCase()
   const path = modelUseLedgerPath()
-  const home = settings.home()
-  if (!familyNamed(name) || model.trim() == "" || path == null || home == null) {
+  if (!familyNamed(name) || model.trim() == "" || path == null) {
     return false
   }
-  let ledger = readModelUseLedger()
-  ledger.set(name, door == null || door == "" ? { at: now, model } : { at: now, model, door })
+  durablePublish.changed(path, text => {
+    let ledger: Map<string, ModelUseRecord> = text == null ? new Map() : ledgerIn(text)
+    ledger.set(name, door == null || door == "" ? { at: now, model } : { at: now, model, door })
+    return ledgerText(ledger)
+  }, {}) catch {
+    return false
+  }
+  return true
+}
+
+function ledgerText(ledger: Map<string, ModelUseRecord>): string {
   let rows: Map<string, json.Value> = new Map()
   for (const [key, record] of ledger) {
     let row: Map<string, json.Value> = { at: { kind: "int", int: record.at }, model: { kind: "string", string: record.model } }
@@ -75,17 +89,5 @@ function recordModelUse(family: string, model: string, door: string | null, now:
     rows.set(key, { kind: "map", map: row })
   }
   const whole: Map<string, json.Value> = { uses: { kind: "map", map: rows } }
-  const body = json.stringify({ kind: "map", map: whole })
-  try {
-    files.write(path, body)
-    return true
-  } catch (e: Denied | NotFound) {
-  }
-  try {
-    files.mkdir(home)
-    files.write(path, body)
-    return true
-  } catch (e: Denied | NotFound) {
-    return false
-  }
+  return json.stringify({ kind: "map", map: whole })
 }

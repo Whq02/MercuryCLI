@@ -1,0 +1,65 @@
+const WAITS = regex.compile("Process Id: (\\d+),", "")
+const START_MS = 300000
+const POLL_MS = 250
+const DRAIN_MS = 60000
+const WAIT_FOR_DEBUGGER: Map<string, string> = { VSTEST_HOST_DEBUG: "1", VSTEST_DEBUG_NOBP: "1" }
+
+type Host = { child: int, pid: int, said: string }
+
+function started(program: commandRoad.Judged, cwd: string, seat: string): Host uses files, shell, clock {
+  let env = subprocessEnv.subprocessEnv("window", false)
+  for (const [name, value] of [...dotnetTests.ENGLISH, ...WAIT_FOR_DEBUGGER]) {
+    env.set(name, value)
+  }
+  const found = childSettle.located(program.argv[0], env)
+  if (found == null) {
+    return { child: -1, pid: 0, said: `spawn ${program.argv[0]} ENOENT` }
+  }
+  const child = childSettle.startedChild({ program, cwd, env, timeoutMs: START_MS, headCap: 0, tailCap: 0, apart: false }, [found, ...program.argv.slice(1)]) catch (e: shell.NotStarted) {
+    return { child: -1, pid: 0, said: `spawn ${program.argv[0]} failed (exit ${e.code})` }
+  }
+  const until = clock.awake() + START_MS
+  let said = ""
+  while (clock.awake() < until && !crew.halted(seat)) {
+    const piece = shell.read(child, POLL_MS) catch {
+      TimedOut => {
+        continue
+      }
+      Closed => {
+        return { child: -1, pid: 0, said }
+      }
+    }
+    said += piece.stdout + piece.stderr
+    const waits = regex.find(WAITS, said, 0)
+    if (waits != null) {
+      held(child)
+      return { child, pid: int(regex.group(waits, said, 1) ?? "") ?? 0, said }
+    }
+    if (piece.code != -1) {
+      return { child: -1, pid: 0, said }
+    }
+  }
+  shell.stop(child)
+  return { child: -1, pid: 0, said }
+}
+
+door function held(child: int) uses shell {
+  jobs.kept(spawn drained(child))
+}
+
+function drained(child: int): int uses shell {
+  while (true) {
+    const piece = shell.read(child, DRAIN_MS) catch {
+      TimedOut => {
+        continue
+      }
+      Closed => {
+        return 0
+      }
+    }
+    if (piece.code != -1) {
+      return piece.code
+    }
+  }
+  return 0
+}

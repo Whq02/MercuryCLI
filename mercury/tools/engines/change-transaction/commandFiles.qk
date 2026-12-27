@@ -1,0 +1,926 @@
+const FIRST_LOOK_MS = 10000
+const LOOK_MS = 2000
+const WAIT_MS = 1000
+const FIRST_WAIT_MS = 2000
+const BEGIN_MS = 4
+const COMMAND_FIRST_MS_WINDOWS = 30
+const CHECKOUT_MS = 20000
+const FIRST_REST_MS = 5000
+const REST_MS = 600000
+const CLOCK_MS = 20
+const WATCH_MS = 100
+const MOST_WATCH_MS = 1000
+const FILES_A_MS = 2
+const MS_A_FILE_WINDOWS = 5
+const STILL_MS = 50
+const MOST_MOMENTS = 8
+const MOST_INDEX = 6291456
+const SMALL_INDEX = 131072
+const MOST_TRACKED = 500
+const MOST_TRACKED_WINDOWS = 100
+const MOST_BYTES = 2097152
+const MOST_COPIED = 16777216
+const MOST_DIRTY = 2000
+const FIRST_WAIT_MS_WINDOWS = MOST_DIRTY * MS_A_FILE_WINDOWS
+const MOST_CHANGED = 1000
+const CHECKED_AT_ONCE = 500
+const CHECKED_BETWEEN = 32
+const NAMED_AT_ONCE = 100
+const ABSENT = -1
+const NOT_A_FILE = -2
+const UNKNOWN = -3
+const UNTIMED = -1
+const REGULAR = 8
+
+type Stand = { size: int, modified: int, changed: int, born: int, mode: int, inode: int, state: string }
+
+type Look = { top: string, gitDir: string, head: string, index: string, listed: int, stands: Map<string, Stand>, tracked: Map<string, Stand> | null, checked: bool, missing: Set<string> }
+
+type Held = { key: string, had: fileHistory.Beside }
+
+type Member = { id: int, command: commandClaim.Command, folders: string[], began: int, ended: int, covers: bool, held: Held[] }
+
+type Moment = { state: string, at: int }
+
+type Group = { id: int, messageId: string, members: Member[], at: Look, before: Look | null, moments: Map<string, Moment[]> }
+
+type Order = { kind: "prompt" | "beside" | "after", group: int }
+
+type Place = { look: Look | null, looked: bool, rest: int, rests: clock.Awake | null, group: Group | null, orders: Order[], works: bool, waits: int[] }
+
+type Ticket = { top: string, id: int }
+
+type Older = "" | "new here" | "shown now"
+
+type Part = { id: int, was: string | null, left: string, at: int }
+
+type Change = { path: string, was: string | null, lost: bool, older: Older, mode: int | null, left: string, at: int, parts: Part[] }
+
+type Found = { changes: Change[], whole: bool }
+
+type Blob = { bytes: string, mode: int }
+
+type Packed = { pack: string, at: int, size: int }
+
+type Round = { pack: string, size: int }
+
+const FRESH: Place = { look: null, looked: false, rest: 0, rests: null, group: null, orders: [], works: false, waits: [] }
+
+cache(8) let places: Map<string, Place> = new Map()
+
+let copies: Set<string> = new Set()
+
+let packed: Map<string, Packed> = new Map()
+
+let packs = 0
+
+let numbers = 0
+
+let used = false
+
+door function placeAt(top: string): Place | null {
+  return places.get(top)
+}
+
+door function tops(): string[] {
+  return places.keys()
+}
+
+function resting(place: Place | null): bool uses clock {
+  const until = place?.rests
+  return until != null && clock.awake() < until
+}
+
+door function order(top: string, kind: "prompt" | "beside" | "after", group: int) uses files, shell, clock, random, screen {
+  let place = places.get(top) ?? FRESH
+  if (resting(place)) {
+    places.set(top, { ...place, group: null })
+    return
+  }
+  place.orders.push({ kind, group })
+  if (!place.works) {
+    place.works = true
+    jobs.kept(spawn works(top))
+  }
+  places.set(top, place)
+}
+
+door function next(top: string): Order | null {
+  let place = places.get(top) ?? FRESH
+  const first = place.orders.shift()
+  if (first == null) {
+    for (const ticket of place.waits) {
+      jobs.wake(ticket)
+    }
+    place.works = false
+    place.waits = []
+  }
+  places.set(top, place)
+  return first
+}
+
+door function idle(top: string): int {
+  let place = places.get(top) ?? FRESH
+  if (!place.works) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  place.waits.push(ticket)
+  places.set(top, place)
+  return ticket
+}
+
+door function stood(top: string, found: Look | null) uses clock {
+  const place = places.get(top) ?? FRESH
+  const rest = found != null ? 0 : place.rest == 0 ? FIRST_REST_MS : min(REST_MS, place.rest * 4)
+  places.set(top, { ...place, look: found, looked: true, group: found == null ? null : place.group, rest, rests: found == null ? clock.awake() + rest : null })
+}
+
+door function closed(top: string, id: int, settled: int, found: Look) {
+  const place = places.get(top) ?? FRESH
+  const open = place.group
+  const late = open?.id == id ? open.members.slice(settled) : []
+  if (open == null || open.id != id) {
+    return
+  }
+  places.set(top, { ...place, look: found, rest: 0, group: late.length == 0 ? null : { ...open, members: late, at: found, before: found, moments: new Map() } })
+}
+
+door function begun(top: string, messageId: string, began: int, command: commandClaim.Command, folders: string[]): Ticket {
+  numbers += 1
+  const place = places.get(top) ?? FRESH
+  const member: Member = { id: numbers, command, folders, began, ended: 0, covers: false, held: [] }
+  const open = place.group
+  const at: Look = place.look ?? { top, gitDir: "", head: "", index: "", listed: 0, stands: new Map(), tracked: null, checked: false, missing: new Set() }
+  const group: Group = open == null ? { id: numbers, messageId, members: [member], at, before: null, moments: new Map() } : { ...open, members: [...open.members, member] }
+  places.set(top, { ...place, group })
+  return { top, id: numbers }
+}
+
+door function checkedAt(top: string, id: int, at: Look, tracked: Map<string, Stand>) uses files, shell, clock, random, screen {
+  const place = places.get(top) ?? FRESH
+  const group = place.group
+  if (group?.id == id) {
+    places.set(top, { ...place, group: { ...group, at } })
+    jobs.kept(spawn watches(top, id, at, tracked))
+  }
+}
+
+door function passed(top: string, id: int, path: string, moment: Moment): int {
+  const place = places.get(top) ?? FRESH
+  const group = place.group
+  if (group == null || group.id != id) {
+    return MOST_MOMENTS
+  }
+  let moments = group.moments
+  const known = [...(moments.get(path) ?? []), moment]
+  moments.set(path, known)
+  places.set(top, { ...place, group: { ...group, moments } })
+  return known.length
+}
+
+door function beforeKnown(top: string, id: int, before: Look | null) {
+  const place = places.get(top) ?? FRESH
+  const group = place.group
+  if (group?.id == id) {
+    places.set(top, { ...place, group: { ...group, before } })
+  }
+}
+
+door function over(top: string, id: int, now: int, covers: bool, held: Held[]): int {
+  const place = places.get(top) ?? FRESH
+  const open = place.group
+  if (open == null) {
+    return 0
+  }
+  const group = { ...open, members: open.members.map(member => member.id == id ? { ...member, ended: now, covers, held } : member) }
+  places.set(top, { ...place, group })
+  return runs(group) ? 0 : group.id
+}
+
+function runs(group: Group | null): bool {
+  return group != null && group.members.some(member => member.ended == 0)
+}
+
+function beganAt(group: Group): int {
+  return group.members[0].began
+}
+
+function during(member: Member, at: int): bool {
+  return at <= 0 || at >= member.began - CLOCK_MS && at <= member.ended + CLOCK_MS
+}
+
+door function copyMade(name: string) {
+  copies.add(name)
+}
+
+door function firstUse(): bool {
+  const first = !used
+  used = true
+  return first
+}
+
+door function packedAt(state: string): Packed | null {
+  return packed.get(state)
+}
+
+door function packedAs(state: string, pack: string, at: int, size: int) {
+  if (copies.has(pack)) {
+    packed.set(state, { pack, at, size })
+  }
+}
+
+door function packOpened(): string {
+  packs += 1
+  const name = `pack-${packs}`
+  copies.add(name)
+  return name
+}
+
+door function takeUnused(top: string): string[] {
+  let used: Set<string> = new Set()
+  for (const [at, place] of places) {
+    if (place.group != null || at != top && place.works) {
+      return []
+    }
+    used.add(place.look?.index ?? "")
+    for (const stand of place.look?.stands.values() ?? []) {
+      used.add(stand.state)
+    }
+  }
+  for (const [state, held] of [...packed]) {
+    if (used.has(state) || used.has(held.pack)) {
+      used.add(held.pack)
+    } else {
+      packed.delete(state)
+    }
+  }
+  const unused = [...copies].filter(name => !used.has(name))
+  for (const name of unused) {
+    copies.delete(name)
+  }
+  return unused
+}
+
+function lookFolder(): string uses files, shell, random {
+  return fileHistory.backupPath("look")
+}
+
+function copyPlace(name: string): string uses files, shell, random {
+  return `${lookFolder()}/${name}`
+}
+
+function swept(folder: string) uses files, shell, clock, random, screen {
+  folders.remove(folder) catch (e: files.Denied) {
+    debugLog.logForDebugging(`file history: ${folder} stays: ${e.code}`, "debug")
+  }
+}
+
+function begin() uses files, shell, clock, random, screen {
+  if (!firstUse()) {
+    return
+  }
+  const folder = lookFolder()
+  swept(folder)
+  cleanupRegistry.registerCleanup(() => {
+    settledBy(WAIT_MS)
+    swept(folder)
+  })
+}
+
+function standing(path: string): Stand uses files {
+  try {
+    const stats = files.lstat(path)
+    return { size: stats.kind == "file" ? stats.size : NOT_A_FILE, modified: stats.modified, changed: stats.changed, born: stats.created, mode: stats.mode, inode: stats.inode, state: "" }
+  } catch (e: files.NotFound) {
+    return { size: ABSENT, modified: 0, changed: 0, born: 0, mode: 0, inode: 0, state: "" }
+  } catch (e: files.Denied) {
+    return { size: NOT_A_FILE, modified: 0, changed: 0, born: 0, mode: 0, inode: 0, state: "" }
+  }
+}
+
+function touched(stand: Stand): int {
+  return max(stand.changed, stand.born) / 1000000
+}
+
+function movedHere(stand: Stand, listed: int): bool {
+  return touched(stand) > 0 && touched(stand) < listed
+}
+
+function timeOf(stand: Stand, listed: int): int {
+  return movedHere(stand, listed) ? UNTIMED : touched(stand)
+}
+
+function same(was: Stand, now: Stand): bool {
+  return was.size == now.size && was.modified == now.modified && was.changed == now.changed && was.inode == now.inode
+}
+
+function copyAt(name: string, bytes: string) uses files, shell, random fails files.NotFound | files.Denied {
+  tools.parents(lookFolder())
+  files.bufferedWrite(copyPlace(name), bytes)
+  copyMade(name)
+}
+
+function keep(state: string, bytes: string, mut round: Round) uses files, shell, random fails files.NotFound | files.Denied {
+  if (packedAt(state) != null) {
+    return
+  }
+  if (round.pack == "") {
+    tools.parents(lookFolder())
+    const pack = packOpened()
+    files.bufferedWrite(copyPlace(pack), bytes)
+    round.pack = pack
+  } else {
+    files.writeAt(copyPlace(round.pack), round.size, bytes)
+  }
+  packedAs(state, round.pack, round.size, bytes.length)
+  round.size += bytes.length
+}
+
+function bytesAt(state: string): string | null uses files, shell, random {
+  const held = packedAt(state)
+  if (held == null) {
+    return null
+  }
+  const bytes = files.part(copyPlace(held.pack), held.at, held.size) catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+  return bytes.length == held.size ? bytes : null
+}
+
+function hidden(place: string): bool uses files, shell {
+  return filesystem.matchingRuleForInput(place, permissionDoor.toolPermissionContext(), "read", "deny") != null
+}
+
+function copied(place: string, now: Stand, room: int, mut round: Round): Stand uses files, shell, random {
+  if (now.size < 0 || now.size > min(MOST_BYTES, room) || hidden(place)) {
+    return now
+  }
+  try {
+    const bytes = files.read(place)
+    const state = hash.sha256Hex(bytes)
+    keep(state, bytes, round)
+    return same(now, standing(place)) ? { ...now, state } : now
+  } catch (e: files.NotFound | files.Denied) {
+    return now
+  }
+}
+
+function topOf(cwd: string): string uses files, shell {
+  const root = gitRoot.findGitRoot(cwd)
+  if (root == null) {
+    return ""
+  }
+  const top = files.realpath(root) catch {
+    return ""
+  }
+  const system = filesPath.style()
+  const given = shell.env(system == "windows" ? "USERPROFILE" : "HOME") ?? ""
+  const home = given == "" ? "" : files.realpath(given) catch {
+    given
+  }
+  return paths.dirname(system, top) == top || home == top ? "" : top
+}
+
+function headOf(gitDir: string): string uses files {
+  const head = gitFilesystem.readGitHead(gitDir)
+  return head == null ? "" : head.type == "detached" ? head.sha : gitFilesystem.resolveRef(gitDir, `refs/heads/${head.name}`) ?? ""
+}
+
+function indexPlace(gitDir: string): string uses files {
+  return filesPath.join(gitDir, "index")
+}
+
+function indexCopied(gitDir: string, known: string): string | null uses files, shell, random {
+  const at = indexPlace(gitDir)
+  try {
+    const stats = files.stat(at)
+    const name = `index-${stats.modified}-${stats.size}-${stats.inode}`
+    if (name == known) {
+      return name
+    }
+    if (stats.size > MOST_INDEX) {
+      return null
+    }
+    copyAt(name, files.read(at))
+    return name
+  } catch (e: files.NotFound) {
+    return "index"
+  } catch (e: files.Denied) {
+    return null
+  }
+}
+
+function entriesAt(path: string, gitDir: string): Map<string, gitIndex.Entry> | null uses files {
+  try {
+    const bytes = files.read(path)
+    const config = quietly.read(filesPath.join(gitFilesystem.getCommonDir(gitDir) ?? gitDir, "config")) ?? ""
+    return gitIndex.entries(bytes, gitIndex.idBytes(config))
+  } catch (e: files.NotFound) {
+    return new Map()
+  } catch (e: files.Denied) {
+    return null
+  }
+}
+
+function gitWords(index: string): Map<string, string> uses files, shell, random {
+  let env = subprocessEnv.subprocessEnv("own", false)
+  env.set("GIT_INDEX_FILE", copyPlace(index))
+  env.set("GIT_LFS_SKIP_SMUDGE", "1")
+  return env
+}
+
+function listed(top: string, index: string, made: bool, limit: int): string[] | null uses files, shell, random {
+  const lanes = files.system() == "windows" ? [] : ["-c", "core.preloadIndex=false", "-c", "index.threads=1"]
+  const args = ["-c", "core.splitIndex=false", ...lanes, "status", "--porcelain=v1", "-z", `--untracked-files=${made ? "all" : "no"}`, "--no-renames", "--ignore-submodules=all"]
+  const out = git.execGit(top, spawnArgs.hardGit(args, top), gitWords(index), limit)
+  if (out.fault != null || out.status != 0) {
+    return null
+  }
+  const rows = out.stdout.split("\0")
+  return rows.length > MOST_DIRTY + 1 ? null : rows.filter(row => row.length > 3).map(row => row.slice(3))
+}
+
+function look(top: string, last: Look | null, limit: int): Look | null uses files, shell, clock, random {
+  const listedAt = clock.now()
+  const gitDir = gitFilesystem.resolveGitDir(top)
+  const head = gitDir == null ? "" : headOf(gitDir)
+  const index = gitDir == null ? null : indexCopied(gitDir, last?.index ?? "")
+  const paths = index == null ? null : listed(top, index, true, limit)
+  if (gitDir == null || index == null || paths == null) {
+    return null
+  }
+  let room = MOST_COPIED
+  let round: Round = { pack: "", size: 0 }
+  let stands: Map<string, Stand> = new Map()
+  for (const path of paths) {
+    const place = filesPath.join(top, path)
+    const now = standing(place)
+    const known = last?.stands.get(path)
+    const stand = known != null && known.state != "" && same(known, now) ? known : copied(place, now, room, round)
+    room -= stand.state == "" ? 0 : stand.size
+    stands.set(path, stand)
+  }
+  const tracked = trackedAt(top, gitDir, index, stands, round)
+  return { top, gitDir, head, index, listed: listedAt, stands, tracked, checked: false, missing: new Set() }
+}
+
+function trackedAt(top: string, gitDir: string, index: string, mut stands: Map<string, Stand>, mut round: Round): Map<string, Stand> | null uses files, shell, random {
+  const at = copyPlace(index)
+  const size = files.stat(at).size catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+  const entries = size > SMALL_INDEX ? null : entriesAt(at, gitDir)
+  if (entries == null || entries.size > (files.system() == "windows" ? MOST_TRACKED_WINDOWS : MOST_TRACKED)) {
+    return null
+  }
+  let tracked: Map<string, Stand> = new Map()
+  for (const [path, entry] of entries) {
+    if (stands.has(path) || entry.mode >> 12 != REGULAR) {
+      continue
+    }
+    const place = filesPath.join(top, path)
+    const now = standing(place)
+    if (now.size == entry.size && now.modified / 1000000000 == entry.modified) {
+      tracked.set(path, now)
+    } else {
+      stands.set(path, copied(place, now, MOST_BYTES, round))
+    }
+  }
+  return tracked
+}
+
+function namedBy(top: string, command: commandClaim.Command): Map<string, string> uses files, shell {
+  const system = filesPath.style()
+  let named: Map<string, string> = new Map()
+  for (const word of commandClaim.wordsOf(command.text).slice(0, NAMED_AT_ONCE)) {
+    const place = filesPath.expandPath(word, command.cwd)
+    const inside = paths.relative(system, top, place)
+    const path = inside == null ? "" : inside.replaceAll("\\", "/")
+    if (path != "" && !path.startsWith("..") && !paths.isAbsolute(system, path)) {
+      named.set(path, place)
+    }
+  }
+  return named
+}
+
+function vanished(member: Member, top: string, changed: string[]): bool uses files {
+  return member.folders.some(path => !folders.exists(filesPath.join(top, path)) && !changed.some(each => each.startsWith(`${path}/`)))
+}
+
+function atBegin(top: string, last: Look, command: commandClaim.Command): Look | null uses files, shell, clock, random {
+  const index = indexCopied(last.gitDir, last.index)
+  if (index == null) {
+    return null
+  }
+  const until = clock.mark() + BEGIN_MS
+  let round: Round = { pack: "", size: 0 }
+  let stands: Map<string, Stand> = new Map()
+  for (const [path, was] of last.stands) {
+    const place = filesPath.join(top, path)
+    const now = stands.size < CHECKED_AT_ONCE ? standing(place) : was
+    stands.set(path, same(was, now) ? was : copied(place, now, MOST_BYTES, round))
+  }
+  let missing: Set<string> = new Set()
+  for (const [path, place] of namedBy(top, command)) {
+    const now = stands.has(path) ? null : standing(place)
+    if (now?.size == ABSENT) {
+      missing.add(path)
+    } else if (now != null && now.size >= 0) {
+      stands.set(path, copied(place, now, MOST_BYTES, round))
+    }
+  }
+  let checked = index == last.index && last.tracked != null
+  let seen = 0
+  for (const [path, was] of last.tracked ?? new Map()) {
+    seen += 1
+    if (seen % CHECKED_BETWEEN == 0 && clock.mark() > until) {
+      checked = false
+      break
+    }
+    const place = filesPath.join(top, path)
+    const now = standing(place)
+    if (!stands.has(path) && !same(was, now)) {
+      stands.set(path, copied(place, now, MOST_BYTES, round))
+    }
+  }
+  return { ...last, head: headOf(last.gitDir), index, stands, tracked: null, checked, missing }
+}
+
+function prompted(cwd: string) uses files, shell, clock, random, screen {
+  const top = topOf(cwd)
+  if (top != "") {
+    begin()
+    order(top, "prompt", 0)
+  }
+}
+
+function begins(messageId: string, command: commandClaim.Command): Ticket | null uses files, shell, clock, random, screen {
+  const top = messageId == "" ? "" : topOf(command.cwd)
+  const looks = top == "" || placeAt(top)?.group != null ? 0 : idle(top)
+  if (looks != 0) {
+    clock.wait(looks, files.system() == "windows" ? FIRST_WAIT_MS_WINDOWS : FIRST_WAIT_MS)
+  }
+  if (top == "" || resting(placeAt(top))) {
+    return null
+  }
+  const named = namedBy(top, command)
+  const ticket = begun(top, messageId, clock.now(), command, named.keys().filter(path => folders.folder(named.get(path) ?? "")))
+  if (placeAt(top)?.group?.id != ticket.id) {
+    return ticket
+  }
+  const last = placeAt(top)?.look
+  const at = last == null ? null : atBegin(top, last, command)
+  if (at != null) {
+    checkedAt(top, ticket.id, at, last?.tracked ?? new Map())
+  }
+  if (at?.checked == true) {
+    beforeKnown(top, ticket.id, at)
+  } else {
+    order(top, "beside", ticket.id)
+  }
+  return ticket
+}
+
+function foldersOf(top: string, stands: Map<string, Stand>, begun: int): Map<string, int> uses files {
+  let found: Map<string, int> = new Map()
+  for (const path of stands.keys()) {
+    const folder = paths.dirname("posix", path)
+    if (!found.has(folder)) {
+      const modified = standing(filesPath.join(top, folder)).modified
+      found.set(folder, modified < begun ? modified : 0)
+    }
+  }
+  return found
+}
+
+function newIn(top: string, folder: string, stands: Map<string, Stand>): string[] uses files {
+  const entries = files.list(filesPath.join(top, folder)) catch {
+    return []
+  }
+  return entries.filter(entry => entry.kind == "file").map(entry => folder == "." ? entry.name : `${folder}/${entry.name}`).filter(path => !stands.has(path))
+}
+
+function watches(top: string, id: int, at: Look, tracked: Map<string, Stand>): int uses files, shell, clock, random, screen {
+  const absent: Stand = { size: ABSENT, modified: 0, changed: 0, born: 0, mode: 0, inode: 0, state: "" }
+  let stands = new Map([...tracked, ...at.stands, ...[...at.missing].map(path => [path, absent])].filter(([_path, stand]) => stand.size != NOT_A_FILE))
+  let folders = foldersOf(top, stands, (clock.now() - CLOCK_MS) * 1000000)
+  let room = MOST_COPIED
+  while (true) {
+    const rest = files.system() == "windows" ? stands.size * MS_A_FILE_WINDOWS : stands.size / FILES_A_MS
+    clock.sleep(max(WATCH_MS, min(MOST_WATCH_MS, rest)))
+    if (placeAt(top)?.group?.id != id) {
+      return 0
+    }
+    const still = (clock.now() - STILL_MS) * 1000000
+    for (const [folder, was] of folders) {
+      const modified = standing(filesPath.join(top, folder)).modified
+      if (modified != was && modified <= still) {
+        folders.set(folder, modified)
+        for (const path of newIn(top, folder, stands).slice(0, NAMED_AT_ONCE)) {
+          stands.set(path, absent)
+        }
+      }
+    }
+    let moved: string[] = []
+    for (const [path, was] of stands) {
+      const now = standing(filesPath.join(top, path))
+      if (now.size != NOT_A_FILE && now.modified <= still && !same(was, now)) {
+        moved.push(path)
+      }
+    }
+    if (moved.length == 0) {
+      continue
+    }
+    clock.sleep(STILL_MS)
+    let round: Round = { pack: "", size: 0 }
+    for (const path of moved) {
+      const place = filesPath.join(top, path)
+      const now = copied(place, standing(place), room, round)
+      if (now.size != ABSENT && now.state == "" || same(stands.get(path) ?? absent, now)) {
+        continue
+      }
+      room -= max(0, now.size)
+      stands.set(path, now)
+      if (passed(top, id, path, { state: now.state, at: timeOf(now, at.listed) }) >= MOST_MOMENTS) {
+        stands.delete(path)
+      }
+    }
+  }
+  return 0
+}
+
+function ends(ticket: Ticket, ended: int, covers: bool, held: Held[]) uses files, shell, clock, random, screen {
+  const group = over(ticket.top, ticket.id, ended, covers, held)
+  if (group != 0) {
+    order(ticket.top, "after", group)
+  }
+}
+
+function quietAt(path: string) uses clock, files {
+  for (const top of tops()) {
+    const group = placeAt(top)?.group
+    if (group == null || runs(group) || !paths.within(filesPath.style(), top, path)) {
+      continue
+    }
+    settledBy(WAIT_MS)
+  }
+}
+
+function settledBy(ms: int) uses clock {
+  const end = clock.mark() + ms
+  for (const top of tops()) {
+    while (clock.mark() < end) {
+      const ticket = idle(top)
+      if (ticket == 0) {
+        break
+      }
+      clock.wait(ticket, max(1, end - clock.mark()))
+    }
+  }
+}
+
+function works(top: string): int uses files, shell, clock, random, screen {
+  while (true) {
+    const first = next(top)
+    if (first == null) {
+      return 0
+    }
+    await spawn done(top, first) catch {
+      stood(top, null)
+    }
+  }
+  return 0
+}
+
+function done(top: string, order: Order): int uses files, shell, clock, random, screen {
+  const place = placeAt(top)
+  const group = place?.group
+  if (place == null) {
+    return 0
+  }
+  if (order.kind == "prompt") {
+    if (group == null) {
+      stood(top, look(top, place.look, place.looked ? LOOK_MS : FIRST_LOOK_MS))
+      forget(top)
+    }
+    return 0
+  }
+  if (group == null || group.id != order.group) {
+    return 0
+  }
+  if (order.kind == "beside") {
+    if (files.system() == "windows") {
+      clock.sleep(COMMAND_FIRST_MS_WINDOWS)
+    }
+    beforeKnown(top, group.id, besideBegin(top, place, group))
+    return 0
+  }
+  if (runs(group)) {
+    return 0
+  }
+  const now = look(top, group.before ?? place.look, LOOK_MS)
+  const still = placeAt(top)?.group
+  if (still == null || still.members.length != group.members.length) {
+    return 0
+  }
+  if (now == null) {
+    stood(top, null)
+    return 0
+  }
+  const before = group.before
+  const found = before == null ? null : changesSince(before, now, beganAt(group) - CLOCK_MS)
+  if (found != null) {
+    let ids = 0
+    fileHistory.commandsRan(group, top, { ...found, changes: found.changes.map(change => {
+      const parts = partsOf(change, still.moments.get(change.path) ?? []).map((part, i) => ({ ...part, id: ids + i }))
+      ids += parts.length
+      return { ...change, parts }
+    }) })
+  }
+  closed(top, order.group, group.members.length, now)
+  forget(top)
+  return 0
+}
+
+function forget(top: string) uses files, shell, random {
+  for (const name of takeUnused(top)) {
+    folders.remove(copyPlace(name)) catch {
+      files.Denied => copyMade(name)
+    }
+  }
+}
+
+function besideBegin(top: string, place: Place, group: Group): Look | null uses files, shell, random {
+  const at = group.at.gitDir != "" ? group.at : place.look
+  const now = at == null ? null : listed(top, at.index, false, LOOK_MS)
+  if (at == null || now == null) {
+    return null
+  }
+  let round: Round = { pack: "", size: 0 }
+  let stands: Map<string, Stand> = new Map()
+  const begun = (beganAt(group) - CLOCK_MS) * 1000000
+  for (const [path, stand] of at.stands) {
+    stands.set(path, group.at.gitDir != "" || stand.changed < begun ? stand : { ...stand, size: UNKNOWN, state: "" })
+  }
+  for (const path of now) {
+    if (stands.has(path)) {
+      continue
+    }
+    const file = filesPath.join(top, path)
+    const stand = standing(file)
+    const folder = stand.size == ABSENT ? standing(paths.dirname(filesPath.style(), file)).modified : 0
+    if (stand.size == ABSENT ? folder > 0 && folder < begun : stand.changed < begun) {
+      stands.set(path, copied(file, stand, MOST_BYTES, round))
+    }
+  }
+  return { ...at, stands }
+}
+
+function fits(entry: gitIndex.Entry, bytes: string): bool {
+  return entry.size == bytes.length || entry.size == 0 && entry.modified == 0
+}
+
+function rawBlobs(before: Look, ids: string[]): Map<string, string> uses files, shell, random {
+  let found: Map<string, string> = new Map()
+  if (ids.length == 0) {
+    return found
+  }
+  const out = worktreeGit.runProgram(spawnArgs.hardGit(["cat-file", "--batch"], before.top), before.top, gitWords(before.index), CHECKOUT_MS, `${ids.join("\n")}\n`)
+  let at = 0
+  for (const id of ids) {
+    const line = out.stdout.indexOf("\n", at)
+    const size = line < 0 ? null : int(out.stdout.slice(at, line).split(" ").at(2) ?? "")
+    if (size == null) {
+      return found
+    }
+    found.set(id, out.stdout.slice(line + 1, line + 1 + size))
+    at = line + 2 + size
+  }
+  return found
+}
+
+function fromGit(before: Look, wanted: Map<string, gitIndex.Entry>): Map<string, Blob> uses files, shell, random {
+  let found: Map<string, Blob> = new Map()
+  if (wanted.size == 0) {
+    return found
+  }
+  const name = `checkout-${uuid.randomUUID()}`
+  const room = copyPlace(name)
+  copyMade(name)
+  const args = [...spawnArgs.filterArgsOf(spawnArgs.repositoryFilters(before.top)), "checkout-index", "-z", "--stdin", `--prefix=${room.replaceAll("\\", "/")}/`]
+  worktreeGit.runProgram(spawnArgs.hardGit(args, before.top), before.top, gitWords(before.index), CHECKOUT_MS, `${wanted.keys().join("\0")}\0`)
+  let other: Map<string, gitIndex.Entry> = new Map()
+  for (const [path, entry] of wanted) {
+    const bytes: string | null = files.read(filesPath.join(room, path)) catch (e: files.NotFound | files.Denied) {
+      null
+    }
+    if (bytes != null && fits(entry, bytes)) {
+      found.set(path, { bytes, mode: entry.mode & 0o777 })
+    } else {
+      other.set(path, entry)
+    }
+  }
+  const raw = rawBlobs(before, other.values().map(entry => numerals.hex(entry.id.bytes())))
+  for (const [path, entry] of other) {
+    const bytes = raw.get(numerals.hex(entry.id.bytes()))
+    if (bytes == null || !fits(entry, bytes)) {
+      continue
+    }
+    found.set(path, { bytes, mode: entry.mode & 0o777 })
+  }
+  return found
+}
+
+function otherSpelling(names: Map<string, string>, top: string, path: string, now: Stand): bool uses files {
+  const other = names.get(path.toLowerCase())
+  return other != null && other != path && standing(filesPath.join(top, other)).inode == now.inode
+}
+
+function partsOf(change: Change, moments: Moment[]): Part[] uses files, shell, random {
+  let parts: Part[] = []
+  let was = change.was
+  let state = was == null ? "" : hash.sha256Hex(was)
+  for (const moment of change.lost ? [] : moments) {
+    if (moment.state == state) {
+      continue
+    }
+    const bytes = moment.state == "" ? null : bytesAt(moment.state)
+    if (moment.state != "" && bytes == null) {
+      continue
+    }
+    parts.push({ id: 0, was, left: moment.state, at: moment.at })
+    was = bytes
+    state = moment.state
+  }
+  if (state != change.left || parts.length == 0) {
+    parts.push({ id: 0, was, left: change.left, at: change.at })
+  }
+  return parts
+}
+
+function changesSince(before: Look, now: Look, begun: int): Found | null uses files, shell, random {
+  const moved = now.head != before.head
+  const paths = new Set([...before.stands.keys(), ...now.stands.keys()])
+  const clean: Map<string, gitIndex.Entry> | null = !moved && paths.size == before.stands.size ? new Map() : entriesAt(copyPlace(before.index), before.gitDir)
+  const after: Map<string, gitIndex.Entry> | null = !moved || clean == null ? new Map() : entriesAt(copyPlace(now.index), now.gitDir)
+  if (clean == null || after == null) {
+    return null
+  }
+  let whole = !moved || [...new Set([...clean.keys(), ...after.keys()])].every(path => clean.get(path)?.id == after.get(path)?.id || paths.has(path))
+  let names: Map<string, string> = new Map()
+  let stands: Map<string, Stand> = new Map()
+  let wanted: Map<string, gitIndex.Entry> = new Map()
+  let room = MOST_COPIED
+  for (const path of paths) {
+    const was = before.stands.get(path)
+    const entry = clean.get(path)
+    const stand = now.stands.get(path) ?? standing(filesPath.join(before.top, path))
+    if (was != null ? was.size == NOT_A_FILE || same(was, stand) : entry == null && stand.size == ABSENT) {
+      continue
+    }
+    if (touched(stand) > 0 && touched(stand) < begun && !movedHere(stand, before.listed)) {
+      continue
+    }
+    if (stand.size == NOT_A_FILE || was == null && entry != null && entry.mode >> 12 != REGULAR || stands.size == MOST_CHANGED) {
+      whole = false
+      continue
+    }
+    if (was == null && entry == null) {
+      if (names.size == 0) {
+        names = new Map([...clean.keys(), ...before.stands.keys()].map(name => [name.toLowerCase(), name]))
+      }
+      if (otherSpelling(names, before.top, path, stand)) {
+        whole = false
+        continue
+      }
+    }
+    if (was == null && entry != null && !before.missing.has(path) && entry.size <= min(MOST_BYTES, room)) {
+      wanted.set(path, entry)
+      room -= entry.size
+    }
+    stands.set(path, stand)
+  }
+  const blobs = fromGit(before, wanted)
+  const shows = moved || stands.keys().some(path => path == ".gitignore" || path.endsWith("/.gitignore"))
+  const nested = before.stands.keys().filter(path => path.endsWith("/"))
+  let changes: Change[] = []
+  for (const [path, stand] of stands) {
+    const stood = before.stands.get(path)
+    const blob = blobs.get(path)
+    const absent = stood != null ? stood.size == ABSENT : before.missing.has(path) || !clean.has(path) && !(stand.born > 0 && stand.born / 1000000 < begun && stand.modified / 1000000 >= begun)
+    const kept = stood == null || stood.state == "" ? null : bytesAt(stood.state)
+    const was = stood == null ? blob?.bytes : kept
+    const left: string = stand.size == ABSENT ? "" : stand.state != "" ? stand.state : files.digest(filesPath.join(before.top, path)) catch {
+      files.NotFound => ""
+      files.Denied => fileHistory.NOT_OURS
+    }
+    if (was == null ? absent && left == "" : hash.sha256Hex(was) == left) {
+      continue
+    }
+    const had = stood != null ? stood.size != ABSENT : clean.has(path)
+    const older: Older = had || max(stand.born, stand.modified) / 1000000 >= begun ? "" : shows || nested.some(folder => path.startsWith(folder)) ? "shown now" : "new here"
+    changes.push({ path, was, lost: was == null && !absent, older, mode: stood == null ? blob?.mode : stood.mode, left, at: timeOf(stand, before.listed), parts: [] })
+  }
+  return { changes, whole: whole && !changes.some(change => change.lost) }
+}

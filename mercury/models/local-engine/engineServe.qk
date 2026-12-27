@@ -6,7 +6,7 @@ type EnginePortPick = { port: int, busy?: BusyPort }
 
 type LiveRecord = { record: EngineServedRecord, service: serviceContracts.ServiceRecord }
 
-type EngineService = { cwd: string, name: string, role: localEngineContracts.EngineServeRole, record: EngineServedRecord, startNeed?: localFitEvaluate.LocalStartNeed }
+type EngineService = { cwd: string, name: string, startNeed?: localFitEvaluate.LocalStartNeed }
 
 type KnownEngine = { root: string, service: EngineService }
 
@@ -60,6 +60,10 @@ function readServedRecordStrict(role: localEngineContracts.EngineServeRole): Eng
   } catch (e: files.Denied) {
     fail EngineRecordUnread { message: `EACCES: permission denied, open '${recordFile(role)}'` }
   }
+  return servedIn(text)
+}
+
+function servedIn(text: string): EngineServedRecord | null fails EngineRecordUnread {
   let raw: json.Value = null
   try {
     raw = json.parse(text)
@@ -99,7 +103,7 @@ function keepRecord(record: EngineServedRecord | null, role: localEngineContract
 }
 
 function servedOf(record: EngineServedRecord, pid: int): localEngineContracts.EngineServed {
-  let served: localEngineContracts.EngineServed = { repo: record.repo, name: record.name, port: record.port, window: record.window, pid, startedAt: record.startedAt, promptCacheGib: record.promptCacheGib }
+  let served: localEngineContracts.EngineServed = { repo: record.repo, name: record.name, port: record.port, window: record.window, pid, promptCacheGib: record.promptCacheGib }
   if (record.backend != null) {
     served.backend = record.backend
   }
@@ -142,16 +146,16 @@ function servedEngineRecordStrict(role: localEngineContracts.EngineServeRole): L
   return service == null ? null : { record, service }
 }
 
-function engineServiceOf(root: string, deadPid: int | null): EngineService | null uses files, shell, clock, random, screen {
+function engineServiceOf(root: string, ended: bool): EngineService | null uses files, shell, clock, random, screen {
   const roles: localEngineContracts.EngineServeRole[] = ["session", "helper"]
   for (const role of roles) {
     const live = servedEngineRecord(role)
     if (live == null || root != `http://${ENGINE_HOST}:${live.record.port}`) {
       continue
     }
-    const died = deadPid != null && live.record.pid == deadPid && !live.service.explicitStop && (live.service.state == "failed" || live.service.state == "stopped")
-    if (deadPid == null ? LIVE_STATES.includes(live.service.state) : died) {
-      return { cwd: live.record.project, name: serviceName(role), role, record: live.record, startNeed: live.record.startNeed }
+    const died = !live.service.explicitStop && (live.service.state == "failed" || live.service.state == "stopped")
+    if (ended ? died : LIVE_STATES.includes(live.service.state)) {
+      return { cwd: live.record.project, name: serviceName(role), startNeed: live.record.startNeed }
     }
   }
   return null
@@ -162,15 +166,7 @@ function knownEngineService(model: string): KnownEngine | null uses files, shell
   if (live == null || live.record.name != model || live.service.explicitStop) {
     return null
   }
-  return { root: `http://${ENGINE_HOST}:${live.record.port}`, service: { cwd: live.record.project, name: serviceName("session"), role: "session", record: live.record, startNeed: live.record.startNeed } }
-}
-
-function rememberRestart(service: EngineService, pid: int) uses files, shell, clock, random, screen {
-  const held = readServedRecord(service.role)
-  if (held == null || held.pid != service.record.pid || held.project != service.cwd || held.port != service.record.port) {
-    return
-  }
-  keepRecord({ ...held, pid }, service.role)
+  return { root: `http://${ENGINE_HOST}:${live.record.port}`, service: { cwd: live.record.project, name: serviceName("session"), startNeed: live.record.startNeed } }
 }
 
 function rememberedEnginePort(role: localEngineContracts.EngineServeRole): int | null uses files, shell, clock, random, screen {
@@ -339,7 +335,7 @@ function startEngine(request: localEngineContracts.EngineServeRequest, io: Serve
     room.usableBytes = Math.max(0, gpu.usableBytes + (localEngineModels.onCard(gpu.backend) ? heldBytesOf(live, LIVE_STATES, true) : 0) - heldBytesOf(other, LIVE_STATES, true))
     shared = room
   }
-  const raw = availableMemory.readAvailableRamBytes()
+  const raw = shell.machine().free
   const freeBytes = Math.max(0, raw + heldBytesOf(live, LIVE_STATES, false) - heldBytesOf(other, ["starting"], false))
   const placedFree = raw > 0 ? freeBytes : machine.freeBytes
   const placed = placedAt(load, checkpoint, request.window, name, machine, placedFree, shared)
@@ -360,7 +356,7 @@ function startEngine(request: localEngineContracts.EngineServeRequest, io: Serve
     }
     fail EngineStartError { message: `${localServerMemory.gibWords(needBytes)} needed${itemGap.GAP}${localServerMemory.gibWords(freeBytes)} free${live != null ? ` once ${live.record.name} stops` : ""}${itemGap.GAP}${localFitEvaluate.freeMemoryGapWords(needBytes, freeBytes)}${itemGap.GAP}${localFitEvaluate.START_REFUSED_WORDS}`, refusal: null, tight }
   }
-  const servedCacheGib = request.promptCacheGib ?? placed.promptCacheGib
+  const servedCacheGib = placed.promptCacheGib
   if (live != null) {
     try {
       warnings.push(...stopEngine(live.record.name, role, io.keepsPort).warnings)
@@ -389,7 +385,7 @@ function startEngine(request: localEngineContracts.EngineServeRequest, io: Serve
       onPort(pick)
     }
     const spec = engineServiceSpec(entry, checkpoint.repo, checkpoint.shortName, servedCacheGib, request.window, pick.port, cwd, name, role, held)
-    const started = serviceManager.startService(spec, sessionId, io.owner)
+    const started = serviceManager.startService(spec, sessionId, io.owner, commandRoad.own([spec.command, ...spec.args]))
     const startedRecord = started.record
     if (started.error != "" || startedRecord == null) {
       fail EngineStartError { message: started.error, refusal: null, tight: null }

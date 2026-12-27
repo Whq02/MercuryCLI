@@ -51,7 +51,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   const via = wirecore.text(output, "via")
   const tier = wirecore.text(output, "tier")
   if (via != "" && tier != "" && via is metaWebSearch.SearchBackendId && tier is metaWebSearch.SearchTier) {
-    meta.push(metaWebSearch.viaChip(via, tier))
+    meta.push(metaWebSearch.viaLine(via, tier))
   }
   const cached = wirecore.at(output, "cached")
   const fromCache = cached != null && cached.kind == "bool" && cached.bool ? `${itemGap.GAP}from the session cache` : ""

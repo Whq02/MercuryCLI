@@ -3,6 +3,7 @@ type ScriptArgument = { index: int, spelling: string }
 const TOOL_NAME = "PowerShell"
 
 const FIRST_TOKEN = regex.compile("^(\\S+)(\\s+)([\\s\\S]*)$", "")
+const PLAIN_WORD = regex.compile("^[A-Za-z0-9_./:=+-]+$", "")
 const SPACE_RUNS = regex.compile("\\s+", "")
 const CRLF = regex.compile("\\r\\n", "")
 const PS_DASH_HEAD = regex.compile("^[-\u{2013}\u{2014}\u{2015}]", "")
@@ -129,46 +130,93 @@ function powershellToolCheckPermission(command: string, given: json.Value, conte
   return { behavior: "passthrough", message: `${trimmed} requires approval.`, suggestions: exactSuggestions(trimmed) }
 }
 
-function withCwd(given: json.Value, cwd: string): json.Value {
-  let fields: Map<string, json.Value> = given != null && given.kind == "map" ? given.map : new Map()
-  fields.set("cwd", { kind: "string", string: cwd })
-  return { kind: "map", map: fields }
-}
-
 function powershellToolHasPermission(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   const asked = wirecore.at(given, "cwd")
   const cwdArg = asked != null && asked.kind == "string" ? asked.string : null
   const effectiveCwd = shellExec.resolveShellCwd(cwdArg, seat)
-  const resolvedInput = cwdArg == null ? given : withCwd(given, effectiveCwd)
-  const verdict = decidePowerShellPermission(wirecore.text(given, "command"), resolvedInput, effectiveCwd, context, seat)
+  const resolvedInput = cwdArg == null ? given : wirecore.withField(given, "cwd", jsonvalue.text(effectiveCwd))
+  const verdict = decidePowerShellPermission(wirecore.text(given, "command"), resolvedInput, effectiveCwd, context, seat, false)
   if (verdict.behavior == "deny") {
     return verdict
   }
+  const command = wirecore.text(given, "command")
+  const held = heldLooks(command, effectiveCwd)
+  toolHooks.sameLine(context.judgement ?? "", command, held)
   if (cwdArg != null) {
     const cwdVerdict = powershellPathValidation.checkPowerShellCwd(effectiveCwd, shellExec.getShellCwd(seat), context)
     if (cwdVerdict != null) {
       return cwdVerdict
     }
   }
-  return verdict.behavior == "allow" ? { ...verdict, updatedInput: resolvedInput } : verdict
+  return verdict.behavior == "allow" || held != command ? { ...verdict, updatedInput: held == command ? resolvedInput : wirecore.withField(resolvedInput, "command", jsonvalue.text(held)) } : verdict
+}
+
+function quotedWord(word: string): string {
+  return regex.test(PLAIN_WORD, word) ? word : `'${word.split("'").join("''")}'`
+}
+
+function withWords(text: string, name: string, sub: string, around: spawnArgs.Around): string {
+  const named = text.indexOf(name)
+  const first = named + name.length
+  const second = named < 0 ? null : regex.find(regex.compile(`\\s${regex.escape(sub)}(?=\\s|$)`, ""), text, first) catch {
+    return text
+  }
+  if (second == null) {
+    return text
+  }
+  const [before, after] = [around.before, around.after].map(words => words.map(word => ` ${quotedWord(word)}`).join(""))
+  return text.slice(0, first) + before + text.slice(first, second.end) + after + text.slice(second.end)
+}
+
+function heldLooks(command: string, cwd: string): string uses files, shell, clock, random, screen {
+  const parsed = command.toLowerCase().includes("git") ? powershellParser.parsePowerShellCommand(command.trim()) : null
+  if (parsed == null || !parsed.valid) {
+    return command
+  }
+  let here = cwd
+  let held = command
+  for (const cmd of powershellParser.getAllCommands(parsed)) {
+    const words = cmd.args.map(strings.unquoted)
+    if (powershellReadOnlyValidation.isCwdChangingCmdlet(cmd.name)) {
+      here = git.resolved(here, words.find(word => !powershellParser.startsWithDash(word)) ?? ".")
+      continue
+    }
+    const at = powershellReadOnlyValidation.resolveToCanonical(cmd.name) == "git" && !powershellReadOnlyValidation.argLeaksValue(command, cmd) ? held.indexOf(cmd.text) : -1
+    const around = at < 0 ? null : spawnArgs.lookAround(words, spawnArgs.standsIn(words, here))
+    if (around == null) {
+      continue
+    }
+    held = held.slice(0, at) + withWords(cmd.text, cmd.name, words[around.at - 1], around) + held.slice(at + cmd.text.length)
+  }
+  return held
+}
+
+function reaches(content: string, command: string, seat: string): bool uses files, shell, clock, random, screen {
+  const rule: permissions.PermissionRule = { source: "session", ruleBehavior: "deny", ruleValue: { toolName: TOOL_NAME, ruleContent: content } }
+  const context = permissionDoor.applyPermissionRulesToPermissionContext(permissions.getEmptyToolPermissionContext(), [rule])
+  const verdict = decidePowerShellPermission(command, { kind: "map", map: { command } }, shellExec.resolveShellCwd(null, seat), context, seat, true) catch {
+    return false
+  }
+  const why = verdict.decisionReason
+  return verdict.behavior == "deny" && why != null && (why.type == "rule" || why.type == "subcommandResults")
 }
 
 function safetyAsk(message: string): permissions.PermissionResult {
   return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: true } }
 }
 
-function decidePowerShellPermission(command: string, given: json.Value, effectiveCwd: string, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
-  const hiddenReason = unicodeSanitization.hiddenCommandCharacterReason(regex.replace(CRLF, command, "\n"), true)
+function decidePowerShellPermission(command: string, given: json.Value, effectiveCwd: string, context: permissions.ToolPermissionContext, seat: string, rulesAlone: bool): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const hiddenReason = rulesAlone || permissionMode.modeBypassesPermissions(context.mode) ? null : unicodeSanitization.hiddenCommandCharacterReason(regex.replace(CRLF, command, "\n"), () => [], true)
   if (hiddenReason != null) {
     return { behavior: "deny", message: hiddenReason, decisionReason: { type: "safetyCheck", reason: hiddenReason, operatorOnly: true } }
   }
   const trimmed = command.trim()
   const floor = storeHomes.shellFloor(trimmed, "powershell", effectiveCwd)
-  const selfProtect = shellProtectedPaths.shellSelfProtectionReason(floor)
+  const selfProtect = rulesAlone ? null : shellProtectedPaths.shellSelfProtectionReason(floor, context.mode)
   if (selfProtect != null) {
     return { behavior: "deny", message: selfProtect, decisionReason: other(selfProtect) }
   }
-  const leased = leaseTargets.shellLeaseDenial(floor, seat)
+  const leased = rulesAlone || otherComputer.closedCommand(trimmed, true) ? null : leaseTargets.shellLeaseDenial(floor, seat)
   if (leased != null) {
     return leased
   }
@@ -184,15 +232,14 @@ function decidePowerShellPermission(command: string, given: json.Value, effectiv
   if (prefixDeny != null) {
     return ruledVerdict(context, trimmed, prefixDeny, "deny")
   }
-  const secretPath = shellProtectedPaths.shellMercurySecretPath(floor)
-  if (secretPath != null) {
-    const message = shellProtectedPaths.mercurySecretRefusal(secretPath, "it")
-    return { behavior: "deny", message, decisionReason: other(message) }
+  const secretRead = rulesAlone ? null : shellProtectedPaths.shellSecretRefusal(floor, context.mode)
+  if (secretRead != null) {
+    return { behavior: "deny", message: secretRead, decisionReason: other(secretRead) }
   }
   const uploadReason = commandContent.credentialUploadReason(trimmed)
   const deferredReason = uploadReason ?? destructiveCommandWarning.getDestructiveCommandWarning(trimmed)
   let slot: permissions.PermissionResult | null = deferredReason == null ? null : safetyAsk(deferredReason)
-  const credWrite = shellProtectedPaths.shellCredentialWritePath(floor)
+  const credWrite = rulesAlone ? null : shellProtectedPaths.shellCredentialWritePath(floor, context.mode)
   if (credWrite != null) {
     const refusal = filesystem.credentialStoreWriteRefusal(credWrite, effectiveCwd, context, trimmed)
     if (refusal != null) {
@@ -215,6 +262,9 @@ function decidePowerShellPermission(command: string, given: json.Value, effectiv
     const fragDeny = fragmentDenyScan(trimmed, context)
     if (fragDeny != null) {
       return fragDeny
+    }
+    if (slot == null && powershellParser.runsNothing(parsed)) {
+      return { behavior: "allow", message: "", updatedInput: given, decisionReason: other("PowerShell cannot read this command, so nothing of it runs.") }
     }
     const unread = `The command could not be checked: ${parsed.errors.length > 0 ? parsed.errors[0].message : "unknown error"}`
     return permissionResult.uncheckedAsk(unread, slot != null && slot.behavior == "ask" ? `${slot.message} ${unread}` : unread)
@@ -417,7 +467,7 @@ function quotedScriptsIn(parsed: powershellParser.ParsedPowerShellCommand, text:
   return found
 }
 
-function providerUncScan(parsed: powershellParser.ParsedPowerShellCommand, uncGranted: bool): permissions.PermissionResult | null uses files {
+function providerUncScan(parsed: powershellParser.ParsedPowerShellCommand, uncGranted: bool): permissions.PermissionResult | null uses files, shell {
   for (const statement of powershellParser.getPipelineSegments(parsed)) {
     for (const command of statement.commands.concat(statement.nestedCommands)) {
       const scripts = quotedScriptArguments(command).map(script => script.index)
@@ -473,7 +523,7 @@ function fragmentDenyScan(command: string, context: permissions.ToolPermissionCo
       fragment = regex.replace(QUOTE_TAIL, fragment.slice(1), "")
     }
     const words = regex.split(SPACE_RUNS, fragment)
-    if (powershellReadOnlyValidation.resolveToCanonical(words[0]) == "remove-item") {
+    if (powershellReadOnlyValidation.resolveToCanonical(words[0]) == "remove-item" && !permissionMode.modeBypassesPermissions(context.mode)) {
       for (const token of words.slice(1)) {
         if (regex.test(PS_DASH_HEAD, token)) {
           continue

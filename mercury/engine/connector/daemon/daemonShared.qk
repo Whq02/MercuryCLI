@@ -7,6 +7,7 @@ type SeatSend = {
   text: string,
   draftKey?: string,
   sentAtMs: int,
+  receivedAtMs?: int,
   state: SendState,
   heldFor?: string,
   crossedRunner?: bool,

@@ -36,8 +36,7 @@ const GENERAL_TIPS: Tip[] = [
   { id: "helper-model", cooldownSessions: 15 },
   { id: "mouse-toggle", cooldownSessions: 30 },
   { id: "appearance-command", cooldownSessions: 25 },
-  { id: "skills-location", cooldownSessions: 30 },
-  { id: "powershell-tool", cooldownSessions: 20 }
+  { id: "skills-location", cooldownSessions: 30 }
 ]
 
 function boundChatChord(action: string): string | null uses files, shell {
@@ -68,14 +67,6 @@ function isLlmHostActiveOrConfigured(): bool uses files, shell, secrets {
 
 function isHelperModelEnabled(): bool uses files, shell {
   return helperModel.readHelperModelSetting().size != "off"
-}
-
-function isFalse(value: json.Value): bool {
-  return value != null && value.kind == "bool" && !value.bool
-}
-
-function isTrue(value: json.Value): bool {
-  return value != null && value.kind == "bool" && value.bool
 }
 
 function tipContent(tip: Tip): string uses files, shell, screen {
@@ -155,8 +146,6 @@ function tipContent(tip: Tip): string uses files, shell, screen {
       return "/appearance holds the look \u{2014} theme, accent, and motion in one place."
     case "skills-location":
       return "Skills load on their own from .mercury/skills/ or ~/.quicksilver/skills/ \u{2014} drop one in."
-    case "powershell-tool":
-      return "Set MERCURY_USE_POWERSHELL_TOOL=1 to run Windows commands through PowerShell."
   }
   return ""
 }
@@ -174,7 +163,7 @@ function isRelevant(id: string): bool uses files, shell, secrets {
     case "effort":
       return wirecore.at(wirecore.at(settings.getSettingsForSource("policySettings"), "engine"), "effort") == null
     case "rails-tab":
-      return !isTrue(wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "zen"))
+      return !jsonvalue.isTrue(wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "zen"))
     case "localsetup-sources":
       return !isLocalModelActive() && localServerCount() == 0
     case "local-discovery-picker":
@@ -189,14 +178,12 @@ function isRelevant(id: string): bool uses files, shell, secrets {
       return isLlmHostActiveOrConfigured() || isLocalModelActive()
     case "helper-model":
       return (isLocalModelActive() || localServerCount() > 0) && !isHelperModelEnabled()
-    case "powershell-tool":
-      return files.system() == "windows" && flagRegistry.flagEnv("MERCURY_USE_POWERSHELL_TOOL") == null
   }
   return true
 }
 
 function customTipsFromSettings(): { tips: Tip[], excludeDefault: bool } uses files, shell {
-  const source = projectConsent.pendingProjectChanges(processState.getOriginalCwd()).length > 0 ? settings.getSettingsForSource("userSettings") : settings.getInitialSettings()
+  const source = projectConsent.pendingProjectChanges(filesCwd.getOriginalCwd()).length > 0 ? settings.getSettingsForSource("userSettings") : settings.getInitialSettings()
   const words = wirecore.at(wirecore.at(wirecore.at(source, "activity"), "tips"), "words")
   let tips: Tip[] = []
   const listed = wirecore.at(words, "tips")
@@ -208,7 +195,7 @@ function customTipsFromSettings(): { tips: Tip[], excludeDefault: bool } uses fi
       tips.push({ id: `custom-${tips.length}`, cooldownSessions: 0, text: hiddenCodePoints.escapeControlCharacters(entry, false) })
     }
   }
-  return { tips, excludeDefault: isTrue(wirecore.at(words, "excludeDefault")) }
+  return { tips, excludeDefault: jsonvalue.isTrue(wirecore.at(words, "excludeDefault")) }
 }
 
 function getRelevantTips(): Tip[] uses files, shell, secrets {

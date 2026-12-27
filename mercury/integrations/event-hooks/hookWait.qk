@@ -16,7 +16,7 @@ function hookWaitSeconds(atLeast: int, sinceMs: int, nowMs: int): int {
 function frame(wait: HookWait, now: int): hookProgress.HookProgress {
   const elapsed = hookWaitSeconds(0, wait.sinceMs, now)
   const line = elapsed > 0 ? hookWaitWords(wait, now) : null
-  return hookRows.hookProgressMessage(wait.event, wait.names[0], elapsed > 0 ? "waiting" : "running", wait.names.length, wait.timeoutS, elapsed, line)
+  return hookRows.hookProgressMessage(elapsed > 0 ? "waiting" : "running", line)
 }
 
 function activeLine(waits: (HookWait | null)[], now: int): string | null {

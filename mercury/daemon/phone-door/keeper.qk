@@ -19,7 +19,7 @@ door function lookKept(next: Look | null) {
 }
 
 function daemonPidIn(home: string): int uses files {
-  return wirecore.number(profiles.storedJson(record.joined(record.joined(home, "daemon"), "daemon.json")), "pid")
+  return wirecore.number(profiles.storedJson(filesPath.join(filesPath.join(home, "daemon"), "daemon.json")), "pid")
 }
 
 function told(member: profiles.Member) uses files, shell, network, clock {

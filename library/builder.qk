@@ -5,48 +5,47 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const compiler = args.length == 1 && args[0] == "compiler"
   const deploy = args.length == 1 && args[0] == "deploy"
   const ready = args.length == 3 && args[0] == "ready"
-  const cross = args.length == 2 && args[0] == "--target"
+  const cross = (args.length == 2 || args.length == 4 && args[2] == "--source") && args[0] == "--target"
   const watch = args.length == 2 && args[0] == "check" && args[1] == "--watch"
   const checking = watch || args.length == 1 && args[0] == "check"
   const reporting = args.length == 1 && args[0] == "reference"
   const once = (args.length == 2 || args.length == 3) && args[0] == "reference" && args[1] == "once"
   if (args.length != 0 && !compiler && !ready && !cross && !checking && !deploy && !reporting && !once) {
-    screen.error("usage: build | build deploy | build ready FOLDER URL | build reference")
+    screen.error("usage: build | build --target NAME | build compiler | build check [--watch] | build deploy | build ready FOLDER URL | build reference")
     return 2
   }
-  const host = targets.choose(cross ? args[1] : files.target())
+  const host = targets.choose(files.target())
   if (host == null) {
-    screen.error(`${cross ? args[1] : files.target()}: this system has no target to build for`)
+    screen.error(`${files.target()}: this system has no target to build for`)
+    return 1
+  }
+  const output = cross ? targets.choose(args[1]) : host
+  if (output == null) {
+    screen.error(`${args[1]}: write build --target ${host.name} for this system or use one of ${targets.all().map(each => each.name).join(", ")}`)
     return 1
   }
   const end = host.system == "windows" ? ".exe" : ""
   const quick = `.mercury/quick${end}`
   folders(".mercury/bin")
-  if (!cross && !current(runtime, host, quick)) {
+  if (!current(runtime, host, quick)) {
     const climbed = climb(runtime, host, quick)
     if (climbed != 0) {
       return climbed
     }
     const next = `.mercury/climb/builder${end}`
     folders(".mercury/climb")
-    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk library/reference.qk ${mercurySources.tools().join(" ")}`, { env: shell.environ() }))
+    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk library/reference.qk library/sourcepack.qk library/zstd.qk library/zlib.qk library/wasm.qk ${mercurySources.tools().join(" ")}`, { env: shell.environ() }))
     if (rebuilt != 0) {
       return rebuilt
     }
-    let again = local(host, next)
-    if (ready) {
-      again = `${again} ready ${quote(host, args[1])} ${quote(host, args[2])}`
-    }
-    if (compiler) { again += " compiler" }
     if (watch) { return 75 }
-    if (deploy) { again += " deploy" }
-    if (checking) { again += " check" }
-    if (reporting) { again += " reference" }
-    if (once) { again += args.length == 3 ? ` reference once ${quote(host, args[2])}` : " reference once" }
-    return shell.run(again, { inherit: true, env: shell.environ() }).code
+    return shell.run([local(host, next), ...args], { inherit: true, env: shell.environ() }).code
   }
   if (compiler) { return 0 }
-  if (checking) { return checked(runtime, host, watch) }
+  if (checking) {
+    files.write(SOURCE, "")
+    return checked(runtime, host, watch)
+  }
   if (reporting) { return reference.report(host) }
   if (once) { return reference.once(host, args.length == 3 ? args[2].split(",") : [], true) }
   const mode = shell.env("QK_BUILD_TIMES")
@@ -54,34 +53,39 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   timing.detail = mode == "files"
   const paths = mercurySources.application()
   const given = contents(paths)
+  files.write(SOURCE, deploy ? sourcePack(given, host, quick, quick) : args.length == 4 ? files.read(args[3]) : "")
   times.mark(timing, "inputs")
-  const basis = ready ? "" : key(host, runtime)
-  const prior = ready ? null : snapshot(paths, given, basis)
+  const again = !ready && args.length != 4
+  const basis = again ? key(output, runtime) : ""
+  const prior = again ? snapshot(paths, given, basis) : null
   times.mark(timing, "snapshot")
-  const issue = prior == null ? wholeIssue(given, host) : editedIssue(given, prior.dirty, host)
+  let issue = fileIssue(given)
+  if (issue == "") { issue = prior == null ? wholeIssue(given, output) : editedIssue(given, prior.dirty, output) }
   times.mark(timing, "policy")
   if (issue != "") {
     screen.error(issue)
     return 1
   }
-  if (!stands(runtime, host)) {
+  if (!stands(runtime, output)) {
     return 1
   }
   times.mark(timing, "models")
   if (cross) {
-    return application(".mercury/bin/quicksilver", paths, given, runtime, host, timing, basis, prior) ? 0 : 1
+    return application(".mercury/bin/quicksilver", paths, given, runtime, output, timing, basis, prior) ? 0 : 1
   }
   if (!ready) {
     const app = `.mercury/bin/quicksilver${end}`
     if (!application(app, paths, given, runtime, host, timing, basis, prior) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
       return 1
     }
-    shell.run([local(host, app), "install", "--packs", carriedFrom()], { inherit: true, env: noHome() })
+    shell.run([local(host, app), "install", "--packs", ".mercury/bin/packs", "--fetch-packs"], { inherit: true, env: noHome() })
     folders("quicksilver/references")
     for (const name of ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]) {
       files.write(`quicksilver/references/${name}`, files.read(name))
     }
-    if (deploy) { return said(shell.run([local(host, app), "install", "--deploy-source"], { env: shell.environ() })) }
+    if (deploy) {
+      return said(shell.run([local(host, app), "install", "--deploy-source"], { env: shell.environ() }))
+    }
     screen.print(`${here(host)}${local(host, "/" + app)}`)
     return 0
   }
@@ -91,8 +95,13 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const lsp = mercurySources.server()
   for (const target of targets.all()) {
     const suffix = target.system == "windows" ? ".exe" : ""
-    const image = compiled(app, new Map(), runtime, target, false)
-    if (!made(`${out}/quick-${target.name}${suffix}`, mercurySources.compiler(), runtime, target, true) || !made(`${out}/quickls-${target.name}${suffix}`, lsp, runtime, target, true) || !written(`${out}/quicksilver-${target.name}${suffix}`, image) || !written(`${out}/mercury-${target.name}${suffix}`, image)) {
+    if (!made(`${out}/quick-${target.name}${suffix}`, mercurySources.compiler(), runtime, target, true) || !made(`${out}/quickls-${target.name}${suffix}`, lsp, runtime, target, true) || !made(PACKED_QUICK, mercurySources.compiler(), runtime, target, false)) {
+      return 1
+    }
+    files.write(SOURCE, sourcePack(given, target, `.mercury/quick${suffix}`, PACKED_QUICK))
+    files.remove(PACKED_QUICK)
+    const image = compiled(app, grammars(), runtime, target, false)
+    if (!written(`${out}/quicksilver-${target.name}${suffix}`, image) || !written(`${out}/mercury-${target.name}${suffix}`, image)) {
       return 1
     }
   }
@@ -118,6 +127,41 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   return code
 }
 
+const SOURCE = ".mercury/source.zst"
+const PACKED_QUICK = ".mercury/quick.packed"
+
+function sourcePack(given: Map<string, string>, host: schema.Target, quick: string, from: string): string uses files fails NotFound | Denied {
+  let paths: string[] = ["LANGUAGE.md", "LIBRARY.md", "LICENSE.md", "MEMORY.md", "NOTICE", "build", "build.cmd", "quicksilver/SKILL.md", quick]
+  for (const folder of ["compiler", "library", "mercury", "secure"]) { below(folder, paths) }
+  const inside = carriedNames(given["mercury/platform/wishes/carriedVendor.qk"])
+  for (const path of given.keys()) {
+    for (const name of carriedNames(given[path])) {
+      const held = name.split("{target}").join(host.name)
+      if (held.startsWith("vendor/") && !inside.includes(name) && !paths.includes(held)) { paths.push(held) }
+    }
+  }
+  let entries: sourcepack.Entry[] = []
+  for (const path of paths) {
+    const text = files.read(path == quick ? from : path) catch (e: NotFound) { continue }
+    entries.push({ path, runs: path == quick || path == "build", text })
+  }
+  return sourcepack.pack(entries)
+}
+
+function carriedNames(text: string): string[] {
+  return text.split("carried(\"").slice(1).map(rest => rest.slice(0, rest.indexOf("\"")))
+}
+
+function below(folder: string, mut paths: string[]) uses files fails NotFound | Denied {
+  for (const entry of files.list(folder)) {
+    if (entry.kind == "folder") {
+      below(`${folder}/${entry.name}`, paths)
+    } else if (entry.kind == "file" && !entry.name.startsWith(".")) {
+      paths.push(`${folder}/${entry.name}`)
+    }
+  }
+}
+
 function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   const circle = circleMark(given)
   if (circle != "") return circle
@@ -125,6 +169,8 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   if (dot != "") return dot
   const ctrlC = rawCtrlC(given)
   if (ctrlC != "") return ctrlC
+  const dropped = droppedFailure(given)
+  if (dropped != "") return dropped
   const chord = quitChordTaken(given)
   if (chord != "") return chord
   const held = loneEscapeHeld(given)
@@ -145,11 +191,124 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   return weights != "" ? weights : modelCatalogue.loading(given)
 }
 
+function fileIssue(given: Map<string, string>): string uses files {
+  const notes = unnoted(given)
+  return notes != "" ? notes : misordered(given)
+}
+
+const VERSION_LINE = "mercury/models/roads/requestHeaders.qk"
+const VERSION_HEAD = "const VERSION = \""
+const LATER_NOTES = "mercury/commands/update-notes/changelog.md"
+
+function unnoted(given: Map<string, string>): string uses files {
+  const line = (given.get(VERSION_LINE) ?? "").split("\n")[0]
+  const end = line.indexOf("\"", VERSION_HEAD.length)
+  if (!line.startsWith(VERSION_HEAD) || end <= VERSION_HEAD.length) {
+    return `${VERSION_LINE}:1:1: line 1 names the version of the product, and the build reads it there to find the release notes of that version: write ${VERSION_HEAD}<the version>" on line 1`
+  }
+  const version = line.slice(VERSION_HEAD.length, end)
+  for (const section of ("\n" + kept(LATER_NOTES)).split("\n## ").slice(1)) {
+    const lines = section.split("\n")
+    const dash = lines[0].indexOf(" - ")
+    const named = (dash >= 0 ? lines[0].slice(0, dash) : lines[0]).trim()
+    if (named == version && lines.slice(1).some(note => note.trim().startsWith("- ") && note.trim().slice(2).trim() != "")) {
+      return ""
+    }
+  }
+  return `${VERSION_LINE}:1:${VERSION_HEAD.length + 1}: the version is ${version} and ${LATER_NOTES} has no notes for it, so /update-notes would show an older release as the newest: put "## ${version}" at the top of ${LATER_NOTES}, and under it one line that starts with "- " for each note of the release, in the words that are published`
+}
+
+const ORDER = "mercury/boot/launch.qkorder"
+const DECLARES = ["function ", "door function ", "const ", "let "]
+
+function misordered(given: Map<string, string>): string uses files {
+  if (!(given.get("mercury/main.qk") ?? "").includes("carried(\"" + ORDER + "\")")) {
+    return `mercury/main.qk:1:1: nothing carries ${ORDER}, so the code of a start does not stand together in the program: write ` + "const NATIVE_ORDER = carried(\"" + ORDER + "\")"
+  }
+  let sources: Map<string, string> = new Map()
+  for (const [path, text] of given) {
+    sources.set(moduleOf(path), text)
+  }
+  let declared: Map<string, Set<string>> = new Map()
+  const rows = kept(ORDER).split("\n")
+  for (let i = 0; i < rows.length; i += 1) {
+    const words = rows[i].split(" ")
+    const names = declared.get(words[0]) ?? declaredIn(sources.get(words[0]) ?? "")
+    declared.set(words[0], names)
+    const gone = words.slice(1).find(name => !names.has(name))
+    if (gone == null) continue
+    return `${ORDER}:${i + 1}:${rows[i].indexOf(` ${gone}`) + 2}: no file declares ${words[0]}.${gone}, so this name orders nothing: remove it, or write it in a row of the file where it stands now`
+  }
+  return ""
+}
+
+function declaredIn(text: string): Set<string> {
+  let names: Set<string> = new Set()
+  for (const line of text.split("\n")) {
+    const head = DECLARES.find(kind => line.startsWith(kind))
+    if (head == null) continue
+    let end = head.length
+    while (end < line.length && nameMark(line[end])) end += 1
+    names.add(line.slice(head.length, end))
+  }
+  return names
+}
+
 function wholeIssue(given: Map<string, string>, host: schema.Target): string {
   const issue = sourceIssue(given, host)
-  if (issue != "") return issue
+  return issue != "" ? issue : treeIssue(given, host)
+}
+
+function treeIssue(given: Map<string, string>, host: schema.Target): string {
   const holders = refreshHolders(given)
-  return holders != "" ? holders : modelCatalogue.head(given, host)
+  if (holders != "") return holders
+  const idle = unreadSwitch(given)
+  if (idle != "") return idle
+  const absent = absentFile(given)
+  if (absent != "") return absent
+  const unshown = modelCatalogue.unshown(given)
+  if (unshown != "") return unshown
+  const term = modelCatalogue.idleTerm(given, host)
+  return term != "" ? term : modelCatalogue.head(given, host)
+}
+
+const SWITCHES = "mercury/platform/substrate/flag"
+const SWITCH = "MERCURY_"
+
+function unreadSwitch(given: Map<string, string>): string {
+  let named: Set<string> = new Set()
+  for (const [path, text] of given) {
+    if (path.startsWith(SWITCHES) || !path.startsWith("mercury/")) continue
+    for (let at = text.indexOf(SWITCH); at >= 0; at = text.indexOf(SWITCH, at + 1)) {
+      let end = at + SWITCH.length
+      while (end < text.length && (text[end] >= "A" && text[end] <= "Z" || text[end] >= "0" && text[end] <= "9" || text[end] == "_")) end += 1
+      named.add(text.slice(at, end))
+    }
+  }
+  const lines = (given.get(SWITCHES + "Names.qk") ?? "").split("\n")
+  for (let i = 0; i < lines.length; i += 1) {
+    const name = lines[i].split("\"").at(1) ?? ""
+    if (name.startsWith(SWITCH) && !named.has(name)) {
+      return `${SWITCHES}Names.qk:${i + 1}:5: no source reads ${name}, so the capabilities page offers a switch that does nothing: read it with flagRegistry.flagEnv or flagRegistry.flagEnabled, or remove its lines from the flag files beside this one`
+    }
+  }
+  return ""
+}
+
+function absentFile(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/")) continue
+    for (let at = text.indexOf("mercury/"); at >= 0; at = text.indexOf("mercury/", at + 1)) {
+      let end = at
+      while (end < text.length && (nameMark(text[end]) || text[end] == "/" || text[end] == "." || text[end] == "-")) end += 1
+      const named = text.slice(at, end)
+      if (named.endsWith(".qk") && !given.has(named) && !nameMark(text[at - 1])) {
+        const before = text.slice(0, at).split("\n")
+        return `${path}:${before.length}:${before[before.length - 1].length + 1}: the tree has no ${named}, and a person or a model that reads this text looks for it: name the file where this stands now`
+      }
+    }
+  }
+  return ""
 }
 
 const CIRCLES = [0x25cf, 0x25cb, 0x25d0, 0x25d1, 0x25d2, 0x25d3, 0x25cc, 0x25c9, 0x25ce, 0x25ef, 0x25e6, 0x29bf, 0x2b24]
@@ -182,7 +341,7 @@ function circleMark(given: Map<string, string>): string {
 }
 
 const DOTS = [0xb7, 0x2219, 0x22c5]
-const MODEL_TEXT = ["mercury/model-text/", "mercury/prompts.qk", "mercury/tools/", "mercury/integrations/resources/", "mercury/integrations/ide/", "mercury/integrations/mcp-shapes/", "mercury/integrations/skills/bundled/mercuryDocsPages.qk", "mercury/sessions/mneme/", "mercury/sessions/walkthrough/", "mercury/engine/attachments/", "mercury/engine/compaction/", "mercury/integrations/samples/sampleMarks.qk", "mercury/crew/agent-results/", "mercury/permissions/capability/"]
+const MODEL_TEXT = ["mercury/model-text/", "mercury/prompts.qk", "mercury/tools/", "mercury/integrations/resources/", "mercury/integrations/ide/", "mercury/integrations/extensions/bundled/", "mercury/integrations/mcp-shapes/", "mercury/integrations/skills/bundled/mercuryDocsPages.qk", "mercury/sessions/mneme/", "mercury/sessions/walkthrough/", "mercury/engine/attachments/", "mercury/engine/compaction/", "mercury/integrations/samples/sampleMarks.qk", "mercury/crew/agent-results/", "mercury/permissions/capability/"]
 const READS_DOTS = ["mercury/commands/context/contextCommand.qk", "mercury/screen/renderer/terminal-session/widthProbe.qk", "mercury/screen/boot-face/splashCore.qk", "mercury/screen/cockpit-gauges/helmLanesModel.qk", "mercury/models/hosting/recipesFile.qk", "mercury/engine/requests/apiErrorPrefix.qk", "mercury/integrations/samples/renderDoc.qk"]
 
 function middleDot(given: Map<string, string>): string {
@@ -228,6 +387,381 @@ function rawCtrlC(given: Map<string, string>): string {
       const line = before.split("\n").length
       const column = at - before.lastIndexOf("\n")
       return `${path}:${line}:${column}: no key reads as \\u{3}: the key reader gives ctrl+c as { name: "text", ctrl: true, text: "c" }; write key.ctrl && key.text == "c"`
+    }
+  }
+  return ""
+}
+
+const DROPS_FAILURES = [
+  "library/search.qk",
+  "library/textreader.qk",
+  "mercury/boot/first-run/InvalidConfigDialog.qk",
+  "mercury/boot/first-run/projectCarry.qk",
+  "mercury/boot/first-run/runningCarry.qk",
+  "mercury/boot/first-run/takeOver.qk",
+  "mercury/boot/githubRepoPathMapping.qk",
+  "mercury/boot/startupProfiler.qk",
+  "mercury/commands/cloud/cloudVerb.qk",
+  "mercury/commands/cloud/grant.qk",
+  "mercury/commands/keysetup/appleTerminalBackup.qk",
+  "mercury/commands/keysetup/keysetupCommand.qk",
+  "mercury/commands/model/mercuryModel.qk",
+  "mercury/commands/model/picker/DefaultPicker.qk",
+  "mercury/commands/verbs/editorExtensionPackage.qk",
+  "mercury/commands/verbs/extensionApi.qk",
+  "mercury/commands/verbs/tuneDoor.qk",
+  "mercury/crew.qk",
+  "mercury/crew/board/boardSeam.qk",
+  "mercury/crew/crewmates/crewmateTranscriptReader.qk",
+  "mercury/crew/fold/foldGit.qk",
+  "mercury/crew/fold/foldPublish.qk",
+  "mercury/crew/fold/foldQueue.qk",
+  "mercury/crew/fold/foldStore.qk",
+  "mercury/crew/seatShelf.qk",
+  "mercury/daemon/control/daemonMain.qk",
+  "mercury/daemon/control/directoryIdentity.qk",
+  "mercury/daemon/control/scratchpadRetention.qk",
+  "mercury/daemon/phone-door/listener.qk",
+  "mercury/daemon/phone-door/record.qk",
+  "mercury/daemon/phone-door/screenWatch.qk",
+  "mercury/daemon/process-sweep/processSweepRun.qk",
+  "mercury/daemon/session-seat/sessionKit.qk",
+  "mercury/daemon/switchboard/transcriptPruneDoor.qk",
+  "mercury/engine/connector/seatProjections.qk",
+  "mercury/engine/execution-plane/externalProjection.qk",
+  "mercury/engine/requests/dumpPrompts.qk",
+  "mercury/engine/run-owner/effectObserver.qk",
+  "mercury/engine/runtime-kernel/canonicalStream.qk",
+  "mercury/engine/task-framework/tasks.qk",
+  "mercury/engine/tool-dispatch/toolResultStorage.qk",
+  "mercury/integrations/acp/acpSignIn.qk",
+  "mercury/integrations/acp/childSession.qk",
+  "mercury/integrations/acp/server/modes.qk",
+  "mercury/integrations/antigravity/agyFailures.qk",
+  "mercury/integrations/blender/blenderAddon.qk",
+  "mercury/integrations/blender/blenderHeadless.qk",
+  "mercury/integrations/browser/browserInstall.qk",
+  "mercury/integrations/browser/browserResolver.qk",
+  "mercury/integrations/browser/browserSession.qk",
+  "mercury/integrations/browser/browserTransfers.qk",
+  "mercury/integrations/browser/browserUploads.qk",
+  "mercury/integrations/browser/driver/cdpAccessibility.qk",
+  "mercury/integrations/browser/driver/cdpLaunch.qk",
+  "mercury/integrations/browser/driver/cdpSocket.qk",
+  "mercury/integrations/browser/metadataProxy.qk",
+  "mercury/integrations/browser/session/births.qk",
+  "mercury/integrations/browser/session/owners.qk",
+  "mercury/integrations/browser/session/sessionNavigation.qk",
+  "mercury/integrations/browser/session/stealth.qk",
+  "mercury/integrations/browser/session/wiring.qk",
+  "mercury/integrations/debugger/dapActor.qk",
+  "mercury/integrations/debugger/dapAdapters.qk",
+  "mercury/integrations/debugger/dapClient.qk",
+  "mercury/integrations/debugger/dapLaunch.qk",
+  "mercury/integrations/debugger/dapTerminal.qk",
+  "mercury/integrations/debugger/optionalAdapters.qk",
+  "mercury/integrations/desktop/companionData.qk",
+  "mercury/integrations/desktop/companionHost.qk",
+  "mercury/integrations/desktop/computerGrant.qk",
+  "mercury/integrations/desktop/desktopClaim.qk",
+  "mercury/integrations/desktop/desktopObserver.qk",
+  "mercury/integrations/desktop/desktopSession.qk",
+  "mercury/integrations/desktop/nativeHost.qk",
+  "mercury/integrations/event-hooks/commandRunner.qk",
+  "mercury/integrations/event-hooks/fileChangedWatcher.qk",
+  "mercury/integrations/extensions/bundled/bundledExtensions.qk",
+  "mercury/integrations/extensions/bundled/mercury-media/server/mediaConfig.qk",
+  "mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseWidget.qk",
+  "mercury/integrations/extensions/extensionInstall.qk",
+  "mercury/integrations/extensions/extensionOptions.qk",
+  "mercury/integrations/extensions/extensionRecords.qk",
+  "mercury/integrations/extensions/extensionSources.qk",
+  "mercury/integrations/extensions/extensionTransfer.qk",
+  "mercury/integrations/extensions/extensionTree.qk",
+  "mercury/integrations/ide/ideTransaction.qk",
+  "mercury/integrations/ide/projectRunners.qk",
+  "mercury/integrations/ide/txAutoCapture.qk",
+  "mercury/integrations/lsp-family/toolFamily.qk",
+  "mercury/integrations/lsp/clangdLane.qk",
+  "mercury/integrations/lsp/confinedCodeAction.qk",
+  "mercury/integrations/lsp/goSnapshot.qk",
+  "mercury/integrations/lsp/lspActor.qk",
+  "mercury/integrations/lsp/lspServerInstance.qk",
+  "mercury/integrations/lsp/lspServerManager.qk",
+  "mercury/integrations/lsp/readOnlyLspLaunch.qk",
+  "mercury/integrations/lsp/respawnEntry.qk",
+  "mercury/integrations/lsp/ropeLane.qk",
+  "mercury/integrations/lsp/serverPulse.qk",
+  "mercury/integrations/mcp/automationAccess.qk",
+  "mercury/integrations/mcp/automationBridge.qk",
+  "mercury/integrations/mcp/client/mcpSse.qk",
+  "mercury/integrations/mcp/eraVerdictCache.qk",
+  "mercury/integrations/mcp/mcpAuth.qk",
+  "mercury/integrations/mcp/mcpHttp.qk",
+  "mercury/integrations/mcp/mcpOAuth.qk",
+  "mercury/integrations/mcp/mcpOAuthSdk.qk",
+  "mercury/integrations/mcp/renderTui.qk",
+  "mercury/integrations/resources/adapters/modelsAdapter.qk",
+  "mercury/integrations/rpc/rpcChild.qk",
+  "mercury/integrations/samples/sampleListener.qk",
+  "mercury/integrations/skills/bundledSkills.qk",
+  "mercury/integrations/skills/inheritSkills.qk",
+  "mercury/integrations/voice/capture.qk",
+  "mercury/integrations/voice/fileTranscript.qk",
+  "mercury/integrations/voice/transcriberEngine.qk",
+  "mercury/integrations/voice/voiceSession.qk",
+  "mercury/models/agent-host/local/cloudAgent.qk",
+  "mercury/models/agent-host/local/machineKeeper.qk",
+  "mercury/models/agent-host/local/payload.qk",
+  "mercury/models/agent-host/local/pullBack.qk",
+  "mercury/models/agent-host/local/relayMux.qk",
+  "mercury/models/agent-host/local/relayServer.qk",
+  "mercury/models/agent-host/local/releaseProgram.qk",
+  "mercury/models/agent-host/local/runnerSession.qk",
+  "mercury/models/agent-host/local/sharedMachine.qk",
+  "mercury/models/agent-host/remote/relayClient.qk",
+  "mercury/models/hosting/bankPull.qk",
+  "mercury/models/hosting/boxService.qk",
+  "mercury/models/hosting/compute/cloudCi.qk",
+  "mercury/models/hosting/compute/computeTransport.qk",
+  "mercury/models/hosting/compute/rental.qk",
+  "mercury/models/hosting/compute/runnerEvents.qk",
+  "mercury/models/hosting/compute/runnerLease.qk",
+  "mercury/models/hosting/compute/runnerSync.qk",
+  "mercury/models/hosting/fastLoad.qk",
+  "mercury/models/hosting/hostBank.qk",
+  "mercury/models/hosting/hostCluster.qk",
+  "mercury/models/hosting/hostIdle.qk",
+  "mercury/models/hosting/hostJobs.qk",
+  "mercury/models/hosting/hostNotices.qk",
+  "mercury/models/hosting/hostRetry.qk",
+  "mercury/models/hosting/hostRoad.qk",
+  "mercury/models/hosting/hostSsh.qk",
+  "mercury/models/hosting/hostStore.qk",
+  "mercury/models/hosting/hostTune.qk",
+  "mercury/models/hosting/jobCredentials.qk",
+  "mercury/models/hosting/keepSafe.qk",
+  "mercury/models/hosting/keptWeights.qk",
+  "mercury/models/hosting/vendors/digitalocean.qk",
+  "mercury/models/hosting/vendors/huggingface.qk",
+  "mercury/models/hosting/vendors/hyperstack.qk",
+  "mercury/models/hosting/vendors/lambda.qk",
+  "mercury/models/hosting/vendors/modal.qk",
+  "mercury/models/hosting/worker.qk",
+  "mercury/models/hosts/keyHost.qk",
+  "mercury/models/local-engine/engineInstall.qk",
+  "mercury/models/local-engine/enginePull.qk",
+  "mercury/models/local-engine/engineServe.qk",
+  "mercury/models/local-engine/server/localEngineLlama.qk",
+  "mercury/models/local-engine/server/localEngineProjection.qk",
+  "mercury/models/local-engine/server/localEnginePull.qk",
+  "mercury/models/local-engine/server/localEngineServe.qk",
+  "mercury/models/local-setup/ggufRoad.qk",
+  "mercury/models/local-setup/setupIo.qk",
+  "mercury/models/roads/account-slots/accountSlotsCompat.qk",
+  "mercury/models/roads/anthropic/anthropicUsageState.qk",
+  "mercury/models/roads/anthropic/modelRefusal.qk",
+  "mercury/models/roads/anthropic/prefixLedger.qk",
+  "mercury/models/roads/anthropic/prefixRecordStore.qk",
+  "mercury/models/roads/anthropic/thinkingBinding.qk",
+  "mercury/models/roads/catalogueKeep.qk",
+  "mercury/models/roads/devin/devinAccounts.qk",
+  "mercury/models/roads/gemini/antigravityClientContract.qk",
+  "mercury/models/roads/gemini/geminiAccounts.qk",
+  "mercury/models/roads/gemini/geminiCatalogue.qk",
+  "mercury/models/roads/gemini/geminiLogin.qk",
+  "mercury/models/roads/local/helperModel.qk",
+  "mercury/models/roads/nous/nousClientContract.qk",
+  "mercury/models/roads/openai/qualificationStore.qk",
+  "mercury/models/roads/openaicompat/compatCallModel.qk",
+  "mercury/models/roads/openaicompat/compatCatalogue.qk",
+  "mercury/models/roads/openaicompat/compatPrefixCache.qk",
+  "mercury/models/roads/openaicompat/compatSlots.qk",
+  "mercury/models/roads/openaicompat/hostRequest.qk",
+  "mercury/models/roads/openrouter/openrouterAccounts.qk",
+  "mercury/models/roads/openrouter/openrouterCatalogue.qk",
+  "mercury/models/roads/xai/xaiLogin.qk",
+  "mercury/models/roads/zen/zenClientContract.qk",
+  "mercury/models/sign-in/account-ledger/providerSecrets.qk",
+  "mercury/models/sign-in/account-ledger/signInLedger.qk",
+  "mercury/models/sign-in/credentials/theirStore.qk",
+  "mercury/models/sign-in/oauth/authCodeListener.qk",
+  "mercury/models/sign-in/slot/github-copilot/githubCopilotSignIn.qk",
+  "mercury/models/sign-in/slot/kiro/kiroManagement.qk",
+  "mercury/models/sign-in/slot/slotClientRelease.qk",
+  "mercury/models/sign-in/slot/slotFlows.qk",
+  "mercury/models/sign-in/slot/slotRoad.qk",
+  "mercury/models/usage/sessionCost.qk",
+  "mercury/models/usage/usageHistory.qk",
+  "mercury/native/companion/pilotSignal.qk",
+  "mercury/permissions/rules/ownGround.qk",
+  "mercury/permissions/rules/runtimeProtection.qk",
+  "mercury/permissions/rules/shell-protected-paths/shellFolders.qk",
+  "mercury/platform/config/globalConfig.qk",
+  "mercury/platform/environment/sessionEnvironment.qk",
+  "mercury/platform/files/diskRoom.qk",
+  "mercury/platform/files/filesFile.qk",
+  "mercury/platform/files/mercuryTempDir.qk",
+  "mercury/platform/files/quietly.qk",
+  "mercury/platform/files/scratchpad.qk",
+  "mercury/platform/git-graph/conflictRegions.qk",
+  "mercury/platform/git-graph/gitPlan.qk",
+  "mercury/platform/git/git.qk",
+  "mercury/platform/git/gitFilesystem.qk",
+  "mercury/platform/git/gitRoot.qk",
+  "mercury/platform/git/worktree/baseline.qk",
+  "mercury/platform/git/worktree/worktree.qk",
+  "mercury/platform/git/worktree/worktreeClone.qk",
+  "mercury/platform/health/healthReport.qk",
+  "mercury/platform/health/sections/healthCodingLoopFast.qk",
+  "mercury/platform/health/sections/healthRuntime.qk",
+  "mercury/platform/housekeeping/backgroundHousekeeping.qk",
+  "mercury/platform/housekeeping/retentionRule.qk",
+  "mercury/platform/images/imageStore.qk",
+  "mercury/platform/images/requestImages.qk",
+  "mercury/platform/images/stagedImages.qk",
+  "mercury/platform/logs/crashReport.qk",
+  "mercury/platform/logs/debugLog.qk",
+  "mercury/platform/logs/errorLogSink.qk",
+  "mercury/platform/native/nativeLoader.qk",
+  "mercury/platform/network/pinnedDownload.qk",
+  "mercury/platform/node-runtime/compileCachePrune.qk",
+  "mercury/platform/processes/holdSessionJob.qk",
+  "mercury/platform/processes/windowsJobs.qk",
+  "mercury/platform/product/artifactIdentity.qk",
+  "mercury/platform/profiles/profiles.qk",
+  "mercury/platform/project-local/projectLocalPaths.qk",
+  "mercury/platform/remote-files/bridge.qk",
+  "mercury/platform/remote-files/connection.qk",
+  "mercury/platform/remote-files/ops.qk",
+  "mercury/platform/secrets/keychainKeys.qk",
+  "mercury/platform/secure-storage/macOsKeychainStorage.qk",
+  "mercury/platform/settings/localSchema.qk",
+  "mercury/platform/settings/mdm/mdmSettings.qk",
+  "mercury/platform/settings/projectConsent.qk",
+  "mercury/platform/settings/settings.qk",
+  "mercury/platform/settings/unknownKeyRemoval.qk",
+  "mercury/platform/settings/writesHome.qk",
+  "mercury/platform/shell/bash/bashPathValidation.qk",
+  "mercury/platform/shell/bash/shellSnapshot.qk",
+  "mercury/platform/shell/bashPack.qk",
+  "mercury/platform/shell/shellExec.qk",
+  "mercury/platform/shell/shellProcess.qk",
+  "mercury/platform/storage/projectHomeStores.qk",
+  "mercury/platform/substrate/bootNotes.qk",
+  "mercury/platform/substrate/durablePublish.qk",
+  "mercury/platform/substrate/identity/operatorKey.qk",
+  "mercury/platform/substrate/stateLifecycle.qk",
+  "mercury/platform/substrate/storeRecovery.qk",
+  "mercury/platform/update-channel/blobStore.qk",
+  "mercury/platform/update-channel/channelTransport.qk",
+  "mercury/platform/update-channel/installLayout.qk",
+  "mercury/platform/update-channel/installPath.qk",
+  "mercury/platform/update-channel/provenanceNotice.qk",
+  "mercury/platform/update-channel/releasePacks.qk",
+  "mercury/platform/update-channel/updateService.qk",
+  "mercury/platform/verification/verificationState.qk",
+  "mercury/screen/chat/Chat.qk",
+  "mercury/screen/chat/useChatFocusedSeat.qk",
+  "mercury/screen/cockpit-gauges/daemonSnapshot.qk",
+  "mercury/screen/cockpit/repoSurfaceMap.qk",
+  "mercury/screen/composer/imagePaste.qk",
+  "mercury/screen/composer/input-core/promptDraft.qk",
+  "mercury/screen/composer/promptEditor.qk",
+  "mercury/screen/concourse-model/concourseSnapshot.qk",
+  "mercury/screen/concourse-model/sessionTitleMint.qk",
+  "mercury/screen/concourse/route/useConcourseAdmissionPump.qk",
+  "mercury/screen/memory/InstructionFileSelector.qk",
+  "mercury/screen/renderer/termio/osc.qk",
+  "mercury/sessions/artifact-reviews/reviewStore.qk",
+  "mercury/sessions/artifacts/artifactStore.qk",
+  "mercury/sessions/branches/branchManifest.qk",
+  "mercury/sessions/mneme/journal.qk",
+  "mercury/sessions/mneme/mnemeRerank.qk",
+  "mercury/sessions/pasteStore.qk",
+  "mercury/sessions/project-intel/capsule.qk",
+  "mercury/sessions/promptHistory.qk",
+  "mercury/sessions/transcripts/historyParts.qk",
+  "mercury/sessions/transcripts/retentionSweep.qk",
+  "mercury/sessions/transcripts/sessionWriter.qk",
+  "mercury/sessions/transcripts/transcriptsWriter.qk",
+  "mercury/sessions/transcripts/writer/sealPart.qk",
+  "mercury/tools.qk",
+  "mercury/tools/browser/browserCall.qk",
+  "mercury/tools/browser/ops/downloads.qk",
+  "mercury/tools/browser/ops/human.qk",
+  "mercury/tools/browser/ops/opsSettle.qk",
+  "mercury/tools/browser/ops/opsTargets.qk",
+  "mercury/tools/browser/ops/page.qk",
+  "mercury/tools/browser/ops/pointerOps.qk",
+  "mercury/tools/browser/ops/readOps.qk",
+  "mercury/tools/browser/ops/typeOp.qk",
+  "mercury/tools/browser/ops/upload.qk",
+  "mercury/tools/copyedit/copyeditSession.qk",
+  "mercury/tools/copyedit/engines/local/copyeditFiles.qk",
+  "mercury/tools/copyedit/engines/local/copyeditKeeper.qk",
+  "mercury/tools/crewmate/cloudGroup.qk",
+  "mercury/tools/crewmate/cloudSeat.qk",
+  "mercury/tools/cron/listCall.qk",
+  "mercury/tools/document/documentFiles.qk",
+  "mercury/tools/engines/change-transaction/changeSetCommit.qk",
+  "mercury/tools/engines/change-transaction/fileHistory.qk",
+  "mercury/tools/engines/eval-kernels/evalCell.qk",
+  "mercury/tools/engines/eval-kernels/kernelManager.qk",
+  "mercury/tools/engines/eval-kernels/procKernel.qk",
+  "mercury/tools/engines/eval-kernels/runnerCache.qk",
+  "mercury/tools/engines/journeys/journeyRunner.qk",
+  "mercury/tools/engines/project-services/serviceManager.qk",
+  "mercury/tools/engines/web-search/chromiumSearch.qk",
+  "mercury/tools/git/gitCall.qk",
+  "mercury/tools/kit/documentHost.qk",
+  "mercury/tools/kit/documentText.qk",
+  "mercury/tools/kit/ocr.qk",
+  "mercury/tools/kit/pdf.qk",
+  "mercury/tools/lsp/lspCall.qk",
+  "mercury/tools/lsp/mercury-ops/afterWrite.qk",
+  "mercury/tools/lsp/mercury-ops/pathRename.qk",
+  "mercury/tools/lsp/mercury-ops/pythonRefactor.qk",
+  "mercury/tools/lsp/workspace/semanticReach.qk",
+  "mercury/tools/monitor/monitorCall.qk",
+  "mercury/tools/powershell/powershellCall.qk",
+  "mercury/tools/read/call/pdfLane.qk",
+  "mercury/tools/read/readJson.qk",
+  "mercury/tools/read/readProfiles.qk",
+  "mercury/tools/read/readRichFormats.qk",
+  "mercury/tools/read/sqliteQuery.qk",
+  "mercury/tools/shell/shellCall.qk",
+  "mercury/tools/test/testCall.qk",
+  "mercury/tools/transaction/TransactionTool.qk",
+  "mercury/tools/video/videoCall.qk",
+  "mercury/tools/web-fetch/pageAccess.qk",
+  "mercury/tools/web-fetch/webFetchCall.qk",
+  "mercury/tools/write/rowRewind.qk",
+  "mercury/tools/write/writeCall.qk",
+  "secure/httpagent.qk"
+]
+
+function droppedFailure(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || DROPS_FAILURES.includes(path)) {
+      continue
+    }
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim()
+      const at = line.indexOf("catch")
+      const open = at < 0 ? -1 : line.indexOf("{", at)
+      if (open < 0) {
+        continue
+      }
+      const head = line.slice(at, open)
+      if (head.includes("(") && head.includes("NotFound") && !head.includes("|")) {
+        continue
+      }
+      const body = line.slice(open + 1).trim()
+      if (body == "}" || body == "" && i + 1 < lines.length && lines[i + 1].trim().startsWith("}")) {
+        return `${path}:${i + 1}:${lines[i].indexOf("catch") + 1}: this catch drops a failure and nothing then says so: write what the code does in its place, give the caller a failure, or tell the person or the model, as the search does with refuse(run, 1, searchResultText.refusedRead(path, e.code, 0)); an empty catch stands only for NotFound alone, where absence is harmless`
+      }
     }
   }
   return ""
@@ -461,7 +995,7 @@ function restingLook(given: Map<string, string>): string {
         if (head == "" || DEADLINE_WORDS.some(word => head.includes(word))) {
           continue
         }
-        return `${path}:${i + 1}: this loop looks again every ${ms} ms while nothing has changed: wait on what changes it (a ticket that its writer wakes, a folder watch), or write why it must beat: pace.beat(${ms}, "why"), pace.within(ticket, ${ms}, "why")`
+        return `${path}:${i + 1}: this loop looks again every ${ms} ms while nothing has changed: wait on what changes it (a ticket that its writer wakes, or that heeds the door memory in a door function that looks and changes nothing, as jobs.heeds(ticket) does, a folder watch), or write why it must beat: pace.beat(${ms}, "why"), pace.within(ticket, ${ms}, "why")`
       }
     }
   }
@@ -470,20 +1004,19 @@ function restingLook(given: Map<string, string>): string {
 
 const REFRESH_GRANTS = ["grant_type=refresh_token", "\"grant_type\", \"refresh_token\"", "grant_type: \"refresh_token\"", "\"grant_type\":\"refresh_token\"", "\\\"grant_type\\\":\\\"refresh_token\\\"", "x-nous-refresh-token"]
 const OWN_REFRESH_LOCK: [string, string][] = [
-  ["mercury/models/sign-in/oauth/oauthRefresh.qk", "mercury/models/sign-in/lifecycle/oauthLifecycle.qk"],
-  ["mercury/integrations/mcp/mcpOAuthSdk.qk", "mercury/integrations/mcp/mcpOAuth.qk"],
-  ["mercury/models/sign-in/slot/cursor/cursorSignIn.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
-  ["mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
-  ["mercury/models/sign-in/slot/slotRenewals.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
-  ["mercury/models/roads/gemini/geminiAccounts.qk", "mercury/models/roads/gemini/geminiAccounts.qk"],
-  ["mercury/models/roads/gemini/geminiAiPlan.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"]
+  ["mercury/models/sign-in/oauth/oauthRefresh.qk", "mercury/models/sign-in/lifecycle/refreshTurn.qk"],
+  ["mercury/integrations/mcp/mcpOAuthSdk.qk", "mercury/models/sign-in/lifecycle/refreshTurn.qk"],
+  ["mercury/models/sign-in/slot/cursor/cursorSignIn.qk", "mercury/models/sign-in/lifecycle/refreshTurn.qk"],
+  ["mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk", "mercury/models/sign-in/lifecycle/refreshTurn.qk"],
+  ["mercury/models/sign-in/slot/slotRenewals.qk", "mercury/models/sign-in/lifecycle/refreshTurn.qk"],
+  ["mercury/models/roads/gemini/geminiAiPlan.qk", "mercury/models/sign-in/lifecycle/refreshTurn.qk"]
 ]
 
 function refreshHolders(given: Map<string, string>): string {
   for (const [sender, holder] of OWN_REFRESH_LOCK) {
     const held = given.get(holder) ?? ""
     if (!held.includes("files.lock(") && !held.includes("storeLock.acquire(")) {
-      return `${holder}:1:1: OWN_REFRESH_LOCK in library/builder.qk says this file holds the lock under which ${sender} sends its refresh grant, and it takes no files.lock or storeLock.acquire: send the grant through refreshTurn.taken and remove the row`
+      return `${holder}:1:1: OWN_REFRESH_LOCK in library/builder.qk says this file holds the lock under which ${sender} sends its refresh grant, and it takes no files.lock or storeLock.acquire: send the grant from the exchange of a refreshTurn.Road and remove the row`
     }
   }
   return ""
@@ -491,13 +1024,13 @@ function refreshHolders(given: Map<string, string>): string {
 
 function refreshGrant(given: Map<string, string>): string {
   for (const [path, text] of given) {
-    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || OWN_REFRESH_LOCK.some(row => row[0] == path) || text.includes("refreshTurn.taken(")) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || OWN_REFRESH_LOCK.some(row => row[0] == path) || text.includes(": refreshTurn.Road = ")) {
       continue
     }
     for (const grant of REFRESH_GRANTS) {
       const at = text.indexOf(grant)
       if (at >= 0) {
-        return `${path}:${text.slice(0, at).split("\n").length}:1: this file sends a refresh token grant outside refreshTurn.taken. Two sessions that refresh at the same moment then send one refresh token twice, and a provider that gives a refresh token one use signs the user out. Send the grant from the exchange that refreshTurn.taken(lock file name, the refresh token's secret name, still-refreshing words, now, exchange) calls`
+        return `${path}:${text.slice(0, at).split("\n").length}:1: this file sends a refresh token grant outside refreshTurn. Two sessions that refresh at the same moment then send one refresh token twice, and a provider that gives a refresh token one use signs the user out. Send the grant from the exchange of a refreshTurn.Road (its name, its lock file, the token that it holds, when that token runs out), and ask for it with refreshTurn.taken`
       }
     }
   }
@@ -508,7 +1041,7 @@ const ROUTES = "mercury/routetable.qk"
 const WIRE = PIN_FOLDER + "gptPins.qk"
 
 function sharedInput(path: string): bool {
-  return path == ROUTES || path == WIRE || path.startsWith(modelCatalogue.FOLDER) && path.endsWith("Terms.qk")
+  return path == ROUTES || path == WIRE || modelCatalogue.catalogued(path) && path.endsWith("Terms.qk")
 }
 
 function changedIssue(given: Map<string, string>, prior: Map<string, string>, host: schema.Target): string {
@@ -533,9 +1066,7 @@ function editedIssue(given: Map<string, string>, dirty: Map<string, string>, hos
     if (sharedInput(path)) { changed.set(path, text) }
   }
   const issue = sourceIssue(changed, host)
-  if (issue != "") return issue
-  const holders = refreshHolders(given)
-  return holders != "" ? holders : modelCatalogue.head(given, host)
+  return issue != "" ? issue : treeIssue(given, host)
 }
 
 function checked(runtime: string, host: schema.Target, watch: bool): int uses files, screen, clock fails NotFound | Denied {
@@ -545,7 +1076,8 @@ function checked(runtime: string, host: schema.Target, watch: bool): int uses fi
     if (watch && screen.readLine() == null) { return 0 }
     const paths = mercurySources.application()
     const given = contents(paths)
-    let error = changedIssue(given, accepted, host)
+    let error = fileIssue(given)
+    if (error == "") { error = changedIssue(given, accepted, host) }
     if (error == "") { accepted = given }
     let code = 1
     if (error == "" && stands(runtime, host)) {
@@ -863,6 +1395,46 @@ function compiled(paths: string[], given: Map<string, string>, runtime: string, 
   return targets.build(built.program, target)
 }
 
+const GRAMMARS = "vendor/treesitter"
+
+type Grammar = { path: string, packed: string }
+
+function grammars(): Map<string, string> uses files fails NotFound | Denied {
+  let packs: Grammar[] = []
+  for (const entry of files.list(GRAMMARS)) {
+    if (entry.name.endsWith(".wasm.zst")) {
+      packs.push({ path: `${GRAMMARS}/${entry.name.slice(0, -4)}`, packed: files.read(`${GRAMMARS}/${entry.name}`) })
+    }
+  }
+  packs.sort((a, b) => a.path < b.path ? -1 : 1)
+  const data = 11
+  let codes: string[] = []
+  for (const pack of packs) { codes.push(arena before(data, pack)) }
+  let found: Map<string, string> = new Map()
+  for (let k = 0; k < packs.length; k += 1) {
+    found.set(packs[k].path, codes[k])
+  }
+  return found
+}
+
+function before(section: int, pack: Grammar): string {
+  const raw = zstd.unpacked(pack.packed) catch { return "" }
+  let at = 8
+  while (at < raw.size && wasm.read(raw.words, at, 1) != section) {
+    let size = 0
+    let shift = 0
+    let byte = 128
+    while (byte >= 128) {
+      at += 1
+      byte = wasm.read(raw.words, at, 1)
+      size = size | (byte & 127) << shift
+      shift += 7
+    }
+    at += 1 + size
+  }
+  return zstd.text(raw.words, 0, min(at, raw.size))
+}
+
 function folders(path: string) uses files {
   for (let i = 1; i <= path.length; i += 1) {
     if (i == path.length || path[i] == "/" || path[i] == "\\") {
@@ -880,13 +1452,6 @@ function noHome(): Map<string, string> uses shell {
     env.delete(name)
   }
   return env
-}
-
-function carriedFrom(): string uses files {
-  files.lstat(".mercury/bin/packs") catch {
-    return "@origin"
-  }
-  return ".mercury/bin/packs"
 }
 
 function clear(path: string) uses files {
@@ -1227,10 +1792,10 @@ function edited(previous: string, current: string, start: int, sites: Map<int, s
   return i == previous.length && j == current.length
 }
 
-function orderedEdit(path: string, old: string, now: string, start: int, guards: Map<int, int>, host: schema.Target, mut changes: Map<int, string>): bool {
+function expressionEdit(path: string, old: string, now: string, start: int, sites: Map<int, bool>, host: schema.Target, mut changes: Map<int, string>): bool {
   let at = 0
   while (at < old.length && at < now.length && old.charCodeAt(at) == now.charCodeAt(at)) { at += 1 }
-  let t = schema.empty([{ name: inputs.stem(path), path: path, text: now, supplied: true }], host)
+  let t = schema.empty([{ name: inputs.stem(path), path, text: now, supplied: true }], host)
   lexer.begin(t, 0)
   lexer.ensure(t, now.length)
   while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
@@ -1240,37 +1805,36 @@ function orderedEdit(path: string, old: string, now: string, start: int, guards:
     if (t.error != "" || decl < 0) { return false }
     if (t.nodes[decl].tag != tag.FN || (t.tokens[t.cursor] >> 27) <= at) { continue }
     for (let i = first; i < t.nodes.length; i += 1) {
-      if (t.nodes[i].tag != tag.IF_STMT) { continue }
-      const test = t.nodes[i].kids[0]
-      if (test < 0 || t.nodes[test].tag != tag.BINARY) { continue }
-      const pos = t.nodes[test].tok >> 3
+      if (t.nodes[i].tag != tag.BINARY) { continue }
+      const pos = t.nodes[i].tok >> 3
       const site = start + pos + 1
-      const bound = guards.get(site)
-      if (bound == null) { continue }
-      const op = t.nodes[test].text
-      if (op != "<" && op != "<=" && op != ">" && op != ">=") { continue }
-      if (at == pos + 1 && old == now.slice(0, at) + (op.length == 1 ? "=" : "") + now.slice(pos + op.length, now.length)) {
+      const literal = sites.get(site)
+      if (literal == null) { continue }
+      const op = t.nodes[i].text
+      const ordered = op == "<" || op == "<=" || op == ">" || op == ">="
+      if (ordered && at == pos + 1 && old == now.slice(0, at) + (op.length == 1 ? "=" : "") + now.slice(pos + op.length, now.length)) {
         changes.set(-site, "")
         return true
       }
-      const rhs = t.nodes[test].kids[1]
-      if (bound <= 0 || t.nodes[rhs].tag != tag.INTEGER || t.nodes[t.nodes[test].kids[0]].tag != tag.NAME) { continue }
+      const rhs = t.nodes[i].kids[1]
+      if (!literal || !ordered && op != "+" && op != "-" || t.nodes[rhs].tag != tag.INTEGER || t.nodes[t.nodes[i].kids[0]].tag != tag.NAME) { continue }
       const value = t.nodes[rhs].text
       const begin = t.nodes[rhs].tok >> 3
       if (at < begin || at > begin + value.length || now.slice(begin, begin + value.length) != value) { continue }
-      const limit = parseInt(value)
-      if (limit == null || limit <= 0 || limit >= 4096 || (limit < 128) != (bound < 128)) { continue }
-      if (old == now.slice(0, begin) + String(bound) + now.slice(begin + value.length, now.length)) {
-        changes.set(-site, value)
-        return true
-      }
+      const end = begin + value.length + old.length - now.length
+      if (end <= begin || end > old.length || old.slice(end) != now.slice(begin + value.length)) { continue }
+      const before = parseInt(old.slice(begin, end))
+      const after = parseInt(value)
+      if (before == null || before <= 0 || before > 0x7fffffff || String(before) != old.slice(begin, end) || after == null || after <= 0 || after > 0x7fffffff) { continue }
+      changes.set(-site, value)
+      return true
     }
     return false
   }
   return false
 }
 
-type Rebuilt = { kind: "current" } | { kind: "linked", image: schema.Image, base: int, digest: string }
+type Rebuilt = { kind: "current" } | { kind: "linked", image: schema.Image, base: int, digest: string, edits: string }
 
 function installed(path: string, receipt: string, host: schema.Target): bool uses files {
   const fields = receipt.split(":")
@@ -1281,157 +1845,16 @@ function installed(path: string, receipt: string, host: schema.Target): bool use
   return digest == fields[2]
 }
 
-function imageKey(words: int[], base: int, digest: string): string {
+function imageKey(words: int[], base: int, digest: string, edits: string): string {
   let sum = 0xcbf29ce484222325
   const limit = base >> 2
   for (let i = 0; i < limit; i += 1) { sum = (sum ^ (words[i] & 0xffffffff)) * 0x100000001b3 }
-  return digest + ":" + String(sum)
+  if (edits != "") { sum = jobemit.mix(sum, edits) }
+  return digest + ":" + String(sum) + (edits == "" ? "" : ":~" + edits)
 }
 
 function checksum(data: string): string {
   return String(jobemit.mix(0xcbf29ce484222325, data))
-}
-
-type InvalidUnit = { message: string }
-
-type UnitPart = { name: string, text: string, start: int, line: int, local: bool, closed: bool }
-
-function localFunction(t: schema.Tree, id: int, first: int): bool {
-  if (id < 0 || t.nodes[id].tag != tag.FN || t.nodes[id].text == "main" || ast.isDoor(t, id)) { return false }
-  for (let i = first; i < t.nodes.length; i += 1) {
-    const kind = t.nodes[i].tag
-    if (kind == tag.DOOR || kind == tag.MUT_PARAM || kind == tag.FIELD || kind == tag.ARROW || kind == tag.GENERIC || kind == tag.FAIL_STMT || kind == tag.TRY_STMT || kind == tag.CATCH || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.MATCH || kind == tag.NAMED) {
-      return false
-    }
-    if (kind == tag.UNARY && (t.nodes[i].text == "spawn" || t.nodes[i].text == "await")) { return false }
-  }
-  return true
-}
-
-function parametersOnly(t: schema.Tree, id: int, first: int): bool {
-  const params = t.nodes[t.nodes[id].kids[0]].kids
-  for (let i = first; i < t.nodes.length; i += 1) {
-    if (t.nodes[i].tag == tag.TYPE_NAME) {
-      const name = t.nodes[i].text
-      if (name != "int" && name != "string" && name != "float" && name != "bool" && name != "void") { return false }
-    }
-    if (t.nodes[i].tag == tag.NAME) {
-      let found = false
-      for (const param of params) {
-        if (t.nodes[param].text == t.nodes[i].text) { found = true }
-      }
-      if (!found) { return false }
-    }
-  }
-  return true
-}
-
-function partsOf(path: string, source: string, host: schema.Target): UnitPart[] | null {
-  let tree = schema.empty([{ name: inputs.stem(path), path: path, text: source, supplied: true }], host)
-  lexer.begin(tree, 0)
-  lexer.ensure(tree, source.length)
-  let parts: UnitPart[] = []
-  let cursor = 0
-  let line = 1
-  while (tree.error == "" && syntax.kind(tree) != tokenkind.EOF) {
-    const token = tree.cursor
-    const start = tree.tokens[token] >> 27
-    const first = tree.nodes.length
-    const id = declparse.declaration(tree)
-    syntax.end(tree)
-    if (tree.error != "" || id < 0 || tree.cursor <= token) { return null }
-    const end = tree.tokens[tree.cursor] >> 27
-    if (start < cursor || end < start || end > source.length) { return null }
-    while (cursor < start) {
-      if (source.charCodeAt(cursor) == 10) { line += 1 }
-      cursor += 1
-    }
-    const local = localFunction(tree, id, first)
-    parts.push({ name: tree.nodes[id].text, text: source.slice(start, end).trim(), start: start, line: line, local: local, closed: local && parametersOnly(tree, id, first) })
-  }
-  if (tree.error != "") { return null }
-  return parts
-}
-
-function partition(parts: UnitPart[], index: int, source: string): int {
-  return index < parts.length ? parts[index].start : source.length
-}
-
-function localOnly(parts: UnitPart[], first: int, end: int, mut names: Map<string, bool>): bool {
-  for (let i = first; i < end; i += 1) {
-    if (!parts[i].local || parts[i].name == "") { return false }
-    names.set(parts[i].name, true)
-  }
-  return true
-}
-
-function declarationSlice(parts: UnitPart[], first: int, end: int, source: string): string {
-  let selected: Map<int, bool> = new Map()
-  let pending: int[] = []
-  for (let i = first; i < end; i += 1) {
-    selected.set(i, true)
-    pending.push(i)
-  }
-  for (let next = 0; next < pending.length; next += 1) {
-    const text = parts[pending[next]].text
-    for (let i = 0; i < parts.length; i += 1) {
-      if (!selected.has(i) && parts[i].name != "" && freshcheck.mentioned(text, parts[i].name)) {
-        selected.set(i, true)
-        pending.push(i)
-      }
-    }
-  }
-  let chunks: string[] = []
-  let from = 0
-  for (let i = 0; i < parts.length; i += 1) {
-    if (selected.has(i)) {
-      const start = parts[i].start
-      const gap = source.slice(from, start).split("\n")
-      chunks.push("\n".repeat(gap.length - 1) + " ".repeat(gap[gap.length - 1].length))
-      from = partition(parts, i + 1, source)
-      chunks.push(source.slice(start, from))
-    }
-  }
-  return chunks.join("")
-}
-
-function independent(path: string, old: string, given: Map<string, string>, runtime: string, host: schema.Target): bool uses files, clock fails InvalidUnit {
-  const now = given[path]
-  const before = partsOf(path, old, host)
-  const after = partsOf(path, now, host)
-  if (before == null || after == null) { return false }
-  let first = 0
-  while (first < before.length && first < after.length && before[first].line == after[first].line && before[first].text == after[first].text) { first += 1 }
-  let left = before.length
-  let right = after.length
-  while (left > first && right > first && before[left - 1].line == after[right - 1].line && before[left - 1].text == after[right - 1].text) {
-    left -= 1
-    right -= 1
-  }
-  let names: Map<string, bool> = new Map()
-  if (!localOnly(before, first, left, names) || !localOnly(after, first, right, names) || names.size == 0) { return false }
-  const start = partition(after, first, now)
-  const end = partition(after, right, now)
-  const prior = old.slice(partition(before, first, old), partition(before, left, old))
-  if (prior.includes("carried(\"") || now.slice(start, end).includes("carried(\"")) { return false }
-  const retained = now.slice(0, start) + " " + now.slice(end, now.length)
-  for (const name of names.keys()) {
-    if (freshcheck.mentioned(retained, name)) { return false }
-    for (const [file, source] of given) {
-      if (file != path && freshcheck.mentioned(source, name)) { return false }
-    }
-  }
-  if (first == right) { return true }
-  let isolated: Map<string, string> = new Map()
-  isolated.set(path, declarationSlice(after, first, right, now))
-  const checked = build.program([path], isolated, host, runtime, false, false, true, false, times.start(false)) catch { return false }
-  if (checked.error != "" && checked.lacks == "" && checked.error.startsWith(path + ":")) {
-    for (let i = first; i < right; i += 1) {
-      if (!after[i].closed) { return false }
-    }
-    fail InvalidUnit { message: checked.error }
-  }
-  return checked.error == "" && checked.lacks == ""
 }
 
 const CACHE = ".mercury/application"
@@ -1458,7 +1881,7 @@ function snapshot(paths: string[], given: Map<string, string>, basis: string): S
   return { receipt: receipt, digest: digest, saved: saved, dirty: dirty }
 }
 
-function relinked(path: string, given: Map<string, string>, host: schema.Target, runtime: string, prior: Snapshot | null): Rebuilt | null uses files, screen, clock fails InvalidUnit {
+function relinked(path: string, given: Map<string, string>, host: schema.Target, prior: Snapshot | null): Rebuilt | null uses files {
   if (prior == null) { return null }
   let saved = prior.saved
   const dirty = prior.dirty
@@ -1482,9 +1905,9 @@ function relinked(path: string, given: Map<string, string>, host: schema.Target,
   for (let i = 0; i < count; i += 1) {
     const asset = block(saved)
     const prior = block(saved)
-    const bytes = files.read(asset) catch { return null }
+    const bytes = asset.endsWith("#tables") ? prior : files.read(asset) catch { return null }
     if (prior != bytes) { return null }
-    generated.delete(asset)
+    generated.delete(asset.endsWith(".wasm.zst") ? asset.slice(0, -4) : asset)
     assets.push(bytes)
   }
   if (generated.size > 0) { return null }
@@ -1494,44 +1917,55 @@ function relinked(path: string, given: Map<string, string>, host: schema.Target,
     return { kind: "current" }
   }
   let sites: Map<int, string> = new Map()
-  let guards: Map<int, int> = new Map()
+  let expressions: Map<int, bool> = new Map()
   for (let i = 0; i < object.relocation.length; i += 3) {
     const source = object.relocation[i + 2]
     const index = object.relocation[i + 1]
-    if (index < -258) {
-      if (guards.get(source) == 0) { guards.set(source, -258 - index) }
-    } else if (index < -1) { guards.set(source, guards.has(source) ? -1 : 0) }
-    else if (source > 0) { sites.set(source, object.literals[index]) }
+    if (index < -1) {
+      const site = source < 0 ? -source : source
+      expressions.set(site, source < 0 && expressions.get(site) != false)
+    } else if (source > 0) { sites.set(source, object.literals[index]) }
   }
   let changes: Map<int, string> = new Map()
   for (const path of dirty.keys()) {
     const start = offsets.get(path)
     if (start == null) { return null }
-    if (!edited(dirty[path], given[path], start, sites, changes) && !orderedEdit(path, dirty[path], given[path], start, guards, host, changes)) {
-      if (dirty.size != 1 || changes.size != 0 || !independent(path, dirty[path], given, runtime, host)) { return null }
+    if (!edited(dirty[path], given[path], start, sites, changes) && !expressionEdit(path, dirty[path], given[path], start, expressions, host, changes)) {
+      return null
     }
   }
   const previous = kept(path)
   if (previous.length < object.base) { return null }
   const words = relink.prefix(previous.slice(0, object.base))
-  const prefix = imageKey(words, object.base, digest)
-  if (receipt != prefix && !receipt.startsWith(prefix + ":")) { return null }
+  let edits: string[] = []
+  for (const [site, value] of changes) {
+    if (site < 0) { edits.push(`${-site},${value}`) }
+  }
+  const split = receipt.indexOf(":~")
+  const priorEdits = split < 0 ? "" : receipt.slice(split + 2)
+  const prefix = imageKey(words, object.base, digest, priorEdits)
+  if (receipt != prefix && (split >= 0 || !receipt.startsWith(prefix + ":"))) { return null }
+  if (priorEdits != "") {
+    for (const edit of priorEdits.split(";")) {
+      const pair = edit.split(",")
+      const site = parseInt(pair[0])
+      if (pair.length != 2 || site == null || !expressions.has(site)) { return null }
+      changes.set(site, pair[1])
+    }
+  }
   const image = relink.bind(object, words, changes, stamp, host)
   if (image == null) { return null }
-  return { kind: "linked", image: image, base: object.base, digest: digest }
+  return { kind: "linked", image, base: object.base, digest, edits: edits.join(";") }
 }
 
 function storeObject(cache: string, path: string, image: schema.Image, object: relink.ObjectFile, data: string) uses files, clock fails NotFound | Denied {
   memo(cache + ".data", data)
-  memo(cache + ".key", imageKey(image.words, object.base, checksum(data)) + ":" + files.digest(path))
+  memo(cache + ".key", imageKey(image.words, object.base, checksum(data), "") + ":" + files.digest(path))
 }
 
 function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target, started: times.Meter, basis: string, prior: Snapshot | null): bool uses files, screen, clock fails NotFound | Denied {
   let timing = started
-  const linked = relinked(path, given, host, runtime, prior) catch (issue: InvalidUnit) {
-    screen.error(issue.message)
-    return false
-  }
+  const linked = relinked(path, given, host, prior)
   times.mark(timing, "restore")
   if (linked != null && linked.kind == "current") {
     times.report(timing)
@@ -1539,7 +1973,7 @@ function application(path: string, paths: string[], given: Map<string, string>, 
   }
   if (linked != null && linked.kind == "linked" && linked.image.error == "") {
     if (!written(path, linked.image)) { return false }
-    let key = imageKey(linked.image.words, linked.base, linked.digest)
+    let key = imageKey(linked.image.words, linked.base, linked.digest, linked.edits)
     if (prior != null && prior.dirty.size == 0) {
       const seal = files.digest(path) catch { return true }
       key += ":" + seal
@@ -1550,7 +1984,11 @@ function application(path: string, paths: string[], given: Map<string, string>, 
     return true
   }
   screen.error("the build makes Mercury")
-  const built = build.program(paths, given, host, runtime, true, false, false, false, timing)
+  let fed = given
+  for (const [grammar, code] of grammars()) {
+    fed.set(grammar, code)
+  }
+  const built = build.program(paths, fed, host, runtime, true, false, false, false, timing)
   timing = built.meter
   if (built.error != "") {
     screen.error(built.error)
@@ -1563,7 +2001,7 @@ function application(path: string, paths: string[], given: Map<string, string>, 
   times.mark(timing, "emit")
   if (!written(path, image)) { return false }
   times.mark(timing, "write")
-  if (object.base > 0) {
+  if (object.base > 0 && basis != "") {
     const data = archive(paths, given, basis, origin, object)
     storeObject(CACHE, path, image, object, data) catch { return true }
   }

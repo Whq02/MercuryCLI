@@ -1,5 +1,4 @@
-const PUMP_MS = 16
-const WINDOW_EVERY = 32
+const WINDOW_LOOK_MS = 2000
 const OFF = "Computer Pilot is off. /computerpilot brings it back."
 
 let wanted: int | null = null
@@ -23,6 +22,11 @@ door function unwant(claim: int) {
 }
 
 door function wantedNow(): int | null {
+  return wanted
+}
+
+door function wantedBy(ticket: int): int | null {
+  jobs.heeds(ticket)
   return wanted
 }
 
@@ -75,9 +79,7 @@ function stand() uses files, shell, network, clock, random, screen, secrets {
 
 function sent(text: string, clientMessageId: string): connectorTypes.SendReceiptV1 uses files, shell, screen, clock, random {
   const row: json.Value = { kind: "map", map: { id: jsonvalue.text(clientMessageId), priority: jsonvalue.text("next") } }
-  const taken = inputDoor.acceptWords(row, operatorInput.gesture(text), [{ kind: "text", id: "", text }], clock.now()) catch (e: files.Denied) {
-    return { state: "refused", detail: `the line could not be sent (${e})` }
-  }
+  const taken = inputDoor.acceptWords(row, operatorInput.gesture(text), [{ kind: "text", id: "", text }], clock.now())
   const accepted = wirecore.at(taken, "accepted")
   return accepted != null && accepted.kind == "bool" && accepted.bool ? { state: "accepted" } : { state: "refused", detail: "the line was sent before" }
 }
@@ -105,27 +107,42 @@ function closed() uses files, shell, network, clock, random, screen {
   hosts(null)
 }
 
+function opened(): bool uses files, shell, network, clock, random, screen, secrets {
+  if (openNow()) {
+    return true
+  }
+  const id = offered()
+  const answer = companionScreen.companionScreen()
+  if (id == null || answer.state != "ok") {
+    return false
+  }
+  companionHost.openCompanionHost({
+    launch: answer.screen.launch,
+    sendWords: (text, clientMessageId) => sent(text, clientMessageId),
+    tookSentLine: _clientMessageId => false,
+    interrupt: () => interruptArm.interruptArm({ kind: "map", map: new Map() }),
+    otherStop: "stop the turn in its chat",
+    notice: text => runnerRows.noticed("warning", text, "", clock.now()),
+    rest: () => companionData.companionRest(id),
+    shortcut: () => companionData.companionShortcut(id),
+    turnOff: () => turnedOff(id),
+    keepRest: rest => companionData.keepCompanionRest(id, rest)
+  })
+  opens(true)
+  return true
+}
+
+function sees(history: dialog.Turn[]) uses files, shell, network, clock, random, screen, secrets {
+  if (desktopClaim.windowPilot() != null || !opened()) {
+    return
+  }
+  companionHost.linesSet(companionLines.barLines(history))
+  companionHost.prepareCompanion()
+}
+
 function held(claim: int): bool uses files, shell, network, clock, random, screen, secrets {
-  if (!openNow()) {
-    const id = offered()
-    const answer = companionScreen.companionScreen()
-    if (id == null || answer.state != "ok") {
-      return false
-    }
-    companionHost.openCompanionHost({
-      launch: answer.screen.launch,
-      driver: answer.screen.driver,
-      sendWords: (text, clientMessageId) => sent(text, clientMessageId),
-      tookSentLine: _clientMessageId => false,
-      interrupt: () => interruptArm.interruptArm({ kind: "map", map: new Map() }),
-      otherStop: "stop the turn in its chat",
-      notice: text => runnerRows.noticed("warning", text, "", clock.now()),
-      rest: () => companionData.companionRest(id),
-      shortcut: () => companionData.companionShortcut(id),
-      turnOff: () => turnedOff(id),
-      keepRest: rest => companionData.keepCompanionRest(id, rest)
-    })
-    opens(true)
+  if (!opened()) {
+    return false
   }
   companionHost.companionHold(true)
   hosts(claim)
@@ -137,28 +154,35 @@ door function tend(): int uses files, shell, network, clock, random, screen, sec
 }
 
 function tended(): int uses files, shell, network, clock, random, screen, secrets {
-  let rounds = 0
+  let looks = clock.awake()
   while (true) {
-    const claim = wantedNow()
-    if (claim != null && rounds % WINDOW_EVERY == 0 && desktopClaim.windowPilot() != null) {
-      closed()
-      unwant(claim)
-      continue
+    const ticket = jobs.signal()
+    const claim = wantedBy(ticket)
+    const due = companionHost.due(ticket)
+    const claimed = desktopClaim.watchedState(ticket).claimedSince
+    if (claim != null && clock.awake() >= looks) {
+      looks = clock.awake() + WINDOW_LOOK_MS
+      if (desktopClaim.windowPilot() != null) {
+        closed()
+        unwant(claim)
+        continue
+      }
     }
-    if (claim != null && (claim != desktopClaim.claimState().claimedSince || hostedNow() != claim && !held(claim))) {
+    if (claim != null && (claim != claimed || hostedNow() != claim && !held(claim))) {
       unwant(claim)
       continue
     }
     if (claim == null && hostedNow() != null) {
       companionHost.companionHold(false)
       hosts(null)
+      continue
     }
     companionHost.companionPump()
     if (claim == null && !companionHost.companionComing() && rested()) {
       return 0
     }
-    rounds += 1
-    clock.sleep(PUMP_MS)
+    const until = claim != null ? looks : due ?? clock.awake() + WINDOW_LOOK_MS
+    clock.wait(ticket, max(0, until - clock.awake()))
   }
   return 0
 }

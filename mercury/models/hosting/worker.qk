@@ -21,7 +21,7 @@ type WatchedSource = { source: weightsSource.WeightsSource | null, skip: string 
 
 type WatchRun = { created: runpod.HostPod | null, publicKey: string, keyPath: string, wait: int, refused: string }
 
-type Serving = { api: hostVendors.HostVendor, recipe: recipes.HostRecipe, endpointBase: string, loadedWeights: string | null, port: int | null, target: hostSsh.SshTarget | null, deadline: int, key: string | null }
+type Serving = { api: hostVendors.HostVendor, recipe: recipes.HostRecipe, endpointBase: string, loadedWeights: string | null, port: int | null, target: hostSsh.SshTarget | null }
 
 type Answer = { ok: bool, why: string }
 
@@ -163,10 +163,13 @@ function readOnlyOf(ctx: JobCtx, label: string, timeoutMs: int, deadline: int | 
   return deadline == null ? base : { ...base, deadline }
 }
 
-function huggingfaceKey(ctx: JobCtx): string | null uses files, shell, secrets {
+function huggingfaceKey(ctx: JobCtx): string | null uses files, shell, secrets, clock, network, random, screen {
   const key = jobCredentials.hostHuggingfaceCredential({ id: ctx.initial.id, huggingfaceCredential: ctx.initial.huggingfaceCredential }) catch (e: hostStore.HostFailed) {
     noteKeyRefusal(ctx.id, e.message)
     return null
+  }
+  if (key != null) {
+    addSecret(ctx.id, key)
   }
   return key
 }
@@ -223,7 +226,7 @@ function attemptSwitchRentingSession(record: hostStore.HostRecord, model: string
   asked.set("model", model)
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 30000 })
   if (reply.ok) {
-    const outcome = protocol.text(reply.fields, "outcome")
+    const outcome = jsonvalue.textAt(reply.fields, "outcome")
     return outcome == "applied" || outcome == "queued" ? { state: "restored", detail: "" } : { state: "skipped", detail: "" }
   }
   return { state: "failed", detail: reply.error.trim() != "" ? reply.error.trim() : reply.code != "" ? reply.code : "model switch rejected" }
@@ -305,10 +308,6 @@ function remoteLogTail(ctx: JobCtx, cluster: bool, recipe: recipes.HostRecipe, p
     }
     clock.sleep(pause)
   }
-}
-
-function bills(record: hostStore.HostRecord): string {
-  return `Mercury did not terminate the ${record.cluster != null ? "cluster" : "pod"}; it bills $${spendSpelling.fixed(record.price, 2)}/hr while it runs`
 }
 
 function hostWatchFailed(ctx: JobCtx, watch: WatchRun, message: string) uses files, shell, clock, random {
@@ -458,7 +457,7 @@ function reconnect(ctx: JobCtx, s: Serving, record: hostStore.HostRecord, given:
     if (jobStopped(ctx.id)) {
       fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
-    why = itemGap.oneLine(clean(ctx.id, opened.failure.message)).slice(0, 200)
+    why = utf8.slice(itemGap.oneLine(clean(ctx.id, opened.failure.message)), 0, 200)
     if (attempt >= RECONNECTS) {
       fail HostLinkLost { message: hostReliability.hostLinkLossWords(hostReliability.noteHostLink(rental, { outcome: "lost", attempt, why }, clock.now()), clock.now()), engineLog: engineLogOf(ctx.id) }
     }
@@ -466,17 +465,26 @@ function reconnect(ctx: JobCtx, s: Serving, record: hostStore.HostRecord, given:
   }
 }
 
-function answers(ctx: JobCtx, s: Serving): Answer uses files, shell, network, secrets fails hostStore.HostFailed {
-  const managed = ctx.vendor == "huggingface"
+function modelsRead(ctx: JobCtx, s: Serving, key: string | null): fetchDeadline.Answered uses network {
   let headers: Map<string, string> = new Map()
-  if (managed) {
-    const key = huggingfaceKey(ctx)
-    if (key != null) {
-      addSecret(ctx.id, key)
-    }
-    headers.set("authorization", `Bearer ${key ?? "undefined"}`)
+  if (key != null) {
+    headers.set("authorization", `Bearer ${key}`)
   }
-  const answer = fetchDeadline.fetchWithProviderDeadline(hostVendors.vendorLabel(ctx.vendor), 10000, "GET", `${s.endpointBase}/models`, headers, "")
+  return fetchDeadline.fetchWithProviderDeadline(hostVendors.vendorLabel(ctx.vendor), 10000, "GET", `${s.endpointBase}/models`, headers, "")
+}
+
+function answers(ctx: JobCtx, s: Serving): Answer uses files, shell, network, secrets, clock, random, screen fails hostStore.HostFailed {
+  const managed = ctx.vendor == "huggingface"
+  const key = managed ? huggingfaceKey(ctx) : null
+  let answer = modelsRead(ctx, s, key)
+  const signIn = hostStore.rentalSignIn(ctx.id)
+  if (answer.status == 401 && signIn != null && key != null) {
+    const renewal = refreshTurn.taken(signIn, key)
+    if (renewal.state == "later") {
+      return { ok: true, why: "" }
+    }
+    answer = refreshTurn.good(renewal) ? modelsRead(ctx, s, huggingfaceKey(ctx)) : answer
+  }
   if (answer.status == 0) {
     fail hostStore.HostFailed { message: answer.error != "" ? answer.error : "fetch failed" }
   }
@@ -599,7 +607,7 @@ function serve(ctx: JobCtx, s: Serving) uses files, shell, network, clock, rando
       if ((current != null && hostTune.hostRetuneLive(current)) || current?.advancedAt != observed?.advancedAt) {
         continue
       }
-      reconnect(ctx, s, record, itemGap.oneLine(clean(id, answer.failure.message)).slice(0, 200))
+      reconnect(ctx, s, record, utf8.slice(itemGap.oneLine(clean(id, answer.failure.message)), 0, 200))
       continue
     }
     const after = readRecord(id)
@@ -692,7 +700,7 @@ function watchRead(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVen
     })) {
       fail read.failure
     } else {
-      failures.push(`${hostVendors.vendorLabel(name)} read failed: ${clean(ctx.id, read.failure.message).slice(0, 120)}`)
+      failures.push(`${hostVendors.vendorLabel(name)} read failed: ${utf8.slice(clean(ctx.id, read.failure.message), 0, 120)}`)
     }
   }
   if (hits.length == 0 && failures.length == clients.size) {
@@ -748,7 +756,7 @@ function watchRound(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVe
     const stored = watchRunOf(ctx.id)
     watch = { ...stored, wait: max(min(60000, stored.wait * 2), 0) }
     keepWatchRun(ctx.id, watch)
-    const step = `${e.stage}${itemGap.GAP}next read in ${seconds(watch.wait)} s${itemGap.GAP}${clean(ctx.id, e.message).slice(0, 200)}`
+    const step = `${e.stage}${itemGap.GAP}next read in ${seconds(watch.wait)} s${itemGap.GAP}${utf8.slice(clean(ctx.id, e.message), 0, 200)}`
     log(ctx, step)
     patch(ctx.id, row => ({ ...row, step }))
     rest(ctx, watch.wait)
@@ -764,7 +772,7 @@ function watchRound(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVe
     const stored = watchRunOf(ctx.id)
     watch = { ...stored, wait: max(min(60000, stored.wait * 2), retry) }
     keepWatchRun(ctx.id, watch)
-    const step = `${runpodRead(failed) ? "Runpod read failed" : "provider read failed"}${itemGap.GAP}next read in ${seconds(watch.wait)} s${itemGap.GAP}${clean(ctx.id, e.message).slice(0, 200)}`
+    const step = `${runpodRead(failed) ? "Runpod read failed" : "provider read failed"}${itemGap.GAP}next read in ${seconds(watch.wait)} s${itemGap.GAP}${utf8.slice(clean(ctx.id, e.message), 0, 200)}`
     log(ctx, step)
     patch(ctx.id, row => ({ ...row, step }))
     rest(ctx, watch.wait)
@@ -952,8 +960,8 @@ function notFound(failed: () => void fails hostVendors.VendorFailure): bool {
   return hostVendors.failureStatus(failed) == 404
 }
 
-function failureLog(ctx: JobCtx, api: hostVendors.HostVendor, read: hostRetry.HostReadOnly): string uses files, shell, network, clock, random, screen fails hostStore.HostFailed {
-  const logged = catch hostRetry.hostJobReadOnly(read, "log", () => hostVendors.logs(api, ctx.id, false))
+function failureLog(ctx: JobCtx, api: hostVendors.HostVendor, pod: runpod.HostPod, read: hostRetry.HostReadOnly): string uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
+  const logged = catch hostRetry.hostJobReadOnly(read, "log", () => hostVendors.logs(api, pod, false))
   if (logged.ok) {
     return logged.value
   }
@@ -963,7 +971,7 @@ function failureLog(ctx: JobCtx, api: hostVendors.HostVendor, read: hostRetry.Ho
   return hostRetry.hostReadFailureWords(logged.failure.message) ?? logged.failure.message
 }
 
-function managedBase(ctx: JobCtx, api: hostVendors.HostVendor, deadline: int, read: hostRetry.HostReadOnly): string uses files, shell, network, clock, random, screen fails hostVendors.VendorFailure | HostPodMissing {
+function managedBase(ctx: JobCtx, api: hostVendors.HostVendor, deadline: int, read: hostRetry.HostReadOnly): string uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure | HostPodMissing {
   const resource = hostVendors.vendorResourceWord(ctx.vendor)
   const late = `${resource} did not reach running within the setup budget.`
   while (true) {
@@ -986,7 +994,7 @@ function managedBase(ctx: JobCtx, api: hostVendors.HostVendor, deadline: int, re
     const pod = observed.value.pod
     patch(ctx.id, row => ({ ...row, status: pod.status }))
     if (pod.status == "ERROR") {
-      fail hostStore.HostFailed { message: `${resource} failed to start. ${failureLog(ctx, api, read)}` }
+      fail hostStore.HostFailed { message: `${resource} failed to start. ${failureLog(ctx, api, pod, read)}` }
     }
     const base = observed.value.baseUrl
     if (pod.status == "RUNNING" && base != null) {
@@ -1004,7 +1012,7 @@ function readyCheck(ctx: JobCtx, api: hostVendors.HostVendor): string {
   return api.capabilities.vm ?? false ? "test -r /workspace/.mercury-vm-ready && test -w /workspace && command -v setsid >/dev/null && command -v curl >/dev/null" : "true"
 }
 
-function sshTarget(ctx: JobCtx, api: hostVendors.HostVendor, deadline: int, timeout: int, read: hostRetry.HostReadOnly, cleanupRead: hostRetry.HostReadOnly): hostSsh.SshTarget | null uses files, shell, network, clock, random, screen fails hostVendors.VendorFailure | HostPodMissing {
+function sshTarget(ctx: JobCtx, api: hostVendors.HostVendor, deadline: int, timeout: int, read: hostRetry.HostReadOnly, cleanupRead: hostRetry.HostReadOnly): hostSsh.SshTarget | null uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure | HostPodMissing {
   const initial = ctx.initial
   let last = "SSH address not yet assigned"
   let sshDeadline = deadline
@@ -1034,7 +1042,7 @@ function sshTarget(ctx: JobCtx, api: hostVendors.HostVendor, deadline: int, time
       patch(ctx.id, row => ({ ...row, status: pod.status }))
       keyRefused = false
       if (pod.status == "EXITED" || pod.status == "ERROR") {
-        fail hostStore.HostFailed { message: `Pod is ${pod.status}. ${failureLog(ctx, api, sshRead)}` }
+        fail hostStore.HostFailed { message: `Pod is ${pod.status}. ${failureLog(ctx, api, pod, sshRead)}` }
       }
       const direct = pod.ssh?.direct
       if (direct != null && pod.status == "RUNNING") {
@@ -1149,7 +1157,7 @@ function setupRun(ctx: JobCtx, recipe: recipes.HostRecipe, key: string | null, t
     mark(ctx, `tunnel on 127.0.0.1:${opened}`)
     endpointBase = `http://127.0.0.1:${opened}/v1`
   }
-  serve(ctx, { api, recipe, endpointBase, loadedWeights, port, target: held, deadline, key })
+  serve(ctx, { api, recipe, endpointBase, loadedWeights, port, target: held })
 }
 
 function loadWeights(ctx: JobCtx, api: hostVendors.HostVendor, recipe: recipes.HostRecipe, target: hostSsh.SshTarget, timeout: int): string | null uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed | keptWeights.HostPreparationCleanupFailed {
@@ -1163,7 +1171,7 @@ function loadWeights(ctx: JobCtx, api: hostVendors.HostVendor, recipe: recipes.H
   const previous = initial.loadedWeights
   let stillLoaded = false
   if (previous != null && source.kind != "volume") {
-    const said: string = hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), `test -d ${boxExecution.shQuote(previous)} && echo MERCURY_WEIGHTS_PRESENT`], 30000, null) catch {
+    const said: string = hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), `test -d ${shellQuoting.posixSingleQuote(previous)} && echo MERCURY_WEIGHTS_PRESENT`], 30000, null) catch {
       ""
     }
     stillLoaded = said.includes("MERCURY_WEIGHTS_PRESENT")
@@ -1196,7 +1204,6 @@ function loadWeights(ctx: JobCtx, api: hostVendors.HostVendor, recipe: recipes.H
     if (token == null) {
       fail hostStore.HostFailed { message: keyRefusalOf(ctx.id) ?? `The saved Hugging Face sign-in is unavailable, so ${source.repo} cannot be read; nothing was downloaded. Connect with /logins huggingface and resume.` }
     }
-    addSecret(ctx.id, token)
     kept = weightsSource.downloadPrivateRepoForRental(source.repo, source.patterns, source.bytes, recipe, token, target, step => noteStep(ctx, step), { docker, pod: !vm })
   }
   mark(ctx, recipe.engine == "llamacpp" ? "checking engine" : "installing")
@@ -1313,16 +1320,9 @@ function setupJob(ctx: JobCtx, recipe: recipes.HostRecipe, key: string | null, t
 function bankJob(ctx: JobCtx, recipe: recipes.HostRecipe | null) uses files, shell, network, clock, random, screen, secrets {
   const initial = ctx.initial
   const verifying = initial.bankTask == "verify"
-  let token: string | null = null
-  if (!verifying) {
-    token = huggingfaceKey(ctx)
-    if (token != null) {
-      addSecret(ctx.id, token)
-    }
-  }
   let said = ""
   try {
-    bankRun(ctx, recipe, verifying, token)
+    bankRun(ctx, recipe, verifying)
     return
   } catch (e: hostStore.HostFailed) {
     said = e.message
@@ -1331,7 +1331,7 @@ function bankJob(ctx: JobCtx, recipe: recipes.HostRecipe | null) uses files, she
   if (current == null || current.generation != ctx.generation || current.jobState == "stopped") {
     return
   }
-  const detail = itemGap.oneLine(clean(ctx.id, said)).slice(0, 400)
+  const detail = utf8.slice(itemGap.oneLine(clean(ctx.id, said)), 0, 400)
   const words = `${initial.name}${itemGap.GAP}${verifying ? `verification failed: ${detail}${itemGap.GAP}b banks the weights again` : `banking failed: ${detail}${itemGap.GAP}what was downloaded stays in the folder; b resumes`}${itemGap.GAP}/llmhost \u{2192} Bank`
   const folder = initial.bankFolder
   if (recipe != null && folder != null) {
@@ -1344,7 +1344,7 @@ function bankJob(ctx: JobCtx, recipe: recipes.HostRecipe | null) uses files, she
   }
 }
 
-function bankRun(ctx: JobCtx, recipe: recipes.HostRecipe | null, verifying: bool, token: string | null) uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
+function bankRun(ctx: JobCtx, recipe: recipes.HostRecipe | null, verifying: bool) uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
   const initial = ctx.initial
   if (recipe == null) {
     fail hostStore.HostFailed { message: "The saved host recipe is unavailable." }
@@ -1362,8 +1362,8 @@ function bankRun(ctx: JobCtx, recipe: recipes.HostRecipe | null, verifying: bool
     hostStore.removeHostRecord(ctx.id)
     return
   }
-  mark(ctx, `downloading from Hugging Face${token != null ? " with your Hugging Face token" : ""}`)
-  const receipt = bankPull.pullIntoBank(recipe, folder, token, progress, stopped)
+  mark(ctx, `downloading from Hugging Face${huggingfaceKey(ctx) != null ? " with your Hugging Face token" : ""}`)
+  const receipt = bankPull.pullIntoBank(recipe, folder, () => huggingfaceKey(ctx), progress, stopped)
   mark(ctx, "banked")
   hostNotices.hostNotice(initial, "banked", `${initial.name}${itemGap.GAP}banked on ${hostBank.shortFolder(folder)}${itemGap.GAP}${hostBank.bytesWords(receipt.bytes)}`)
   hostStore.removeHostRecord(ctx.id)

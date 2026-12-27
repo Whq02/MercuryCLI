@@ -1,35 +1,38 @@
 const SENT_REQUESTS_CAP = 32
 
-type Sent = { request: dialog.Request, tail: dialog.Turn[] }
+type Sent = { request: dialog.Request, record: string | null }
 
 let sentRequests: Map<string, Sent> = new Map()
 
 door function recordSentRequest(owner: string, request: dialog.Request) {
   sentRequests.delete(owner)
-  sentRequests.set(owner, { request, tail: [] })
+  sentRequests.set(owner, { request, record: null })
   if (sentRequests.size > SENT_REQUESTS_CAP) {
     sentRequests.delete(sentRequests.keys()[0])
   }
 }
 
-door function saveCompletedTurn(owner: string, history: dialog.Turn[]) {
+door function turnEnded(owner: string, completed: bool, record: string, history: dialog.Turn[]) {
   const sent = sentRequests.get(owner)
-  if (sent == null) {
+  sentRequests.delete(owner)
+  if (sent == null || !completed) {
     return
   }
-  let start = history.length
-  while (start > 0 && history[start - 1].role == "assistant") {
-    start -= 1
-  }
-  sentRequests.set(owner, { request: sent.request, tail: history.slice(start) })
+  sentRequests.set(owner, { request: { ...sent.request, history: record == "" ? history : [] }, record })
 }
 
-door function getLastCacheSafeParams(owner: string): dialog.Request | null {
-  const sent = sentRequests.get(owner)
-  if (sent == null || sent.tail.length == 0) {
+door function lastSent(owner: string): Sent | null {
+  return sentRequests.get(owner)
+}
+
+function getLastCacheSafeParams(owner: string): dialog.Request | null uses files, clock {
+  const sent = lastSent(owner)
+  const record = sent?.record
+  if (sent == null || record == null) {
     return null
   }
-  return { ...sent.request, history: sent.request.history.concat(sent.tail) }
+  const history = record == "" ? sent.request.history : transcriptReader.past(record).history
+  return history.length == 0 ? null : { ...sent.request, history }
 }
 
 function requestForFork(parent: dialog.Request, seat: string, model: string, effort: string): dialog.Request {

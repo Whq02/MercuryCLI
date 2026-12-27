@@ -19,7 +19,7 @@ function written(entries: Map<string, json.Value>) uses files, shell {
     } catch {
       files.mkdir(dir)
     }
-    files.write(path, json.stringify({ kind: "map", map: entries }, 2))
+    files.bufferedWrite(path, json.stringify({ kind: "map", map: entries }, 2))
   } catch {
   }
 }
@@ -30,13 +30,6 @@ function writeNeedsAuth(serverName: string) uses files, shell, clock {
   stamp.set("timestamp", clock.now())
   entries.set(serverName, { kind: "map", map: stamp })
   written(entries)
-}
-
-function clearMcpAuthCache() uses files, shell {
-  try {
-    files.remove(needsAuthCachePath())
-  } catch {
-  }
 }
 
 function forgetMcpNeedsAuth(serverName: string) uses files, shell {

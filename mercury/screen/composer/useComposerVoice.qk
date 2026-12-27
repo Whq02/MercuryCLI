@@ -72,6 +72,10 @@ function heldEdits(c: useComposerState.Composer): useComposerState.Composer {
   return next
 }
 
+function quiet(): bool {
+  return holdToTalk.standing() == null && voiceSession.current().phase == "idle"
+}
+
 function holdWait(wait: int): int {
-  return wait > HOLD_TICK_MS && (holdToTalk.standing() != null || voiceSession.current().phase != "idle") ? HOLD_TICK_MS : wait
+  return wait > HOLD_TICK_MS && !quiet() ? HOLD_TICK_MS : wait
 }

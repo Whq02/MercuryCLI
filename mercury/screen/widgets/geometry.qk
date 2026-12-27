@@ -3,20 +3,10 @@ type Part = { id: string, text: string, priority: int }
 type CompactBandForm = "dock" | "line" | "none"
 
 type CompactFrameBudget = {
-  columns: int,
-  availableRows: int,
-  summaryRows: int,
   modelRows: int,
-  activityRows: int,
-  footerRows: int,
-  noticeRows: int,
-  transcriptMinRows: int,
   composerBorderRows: int,
-  composerBorderColumns: int,
-  inputPrefixColumns: int,
   inputColumns: int,
-  editorPoolRows: int,
-  bottomMaxRows: int
+  editorPoolRows: int
 }
 
 const CR_COLS = 13
@@ -121,24 +111,14 @@ function compactFrameBudget(columns: int, availableRows: int, activityRequested:
   left -= activityRows
   const transcriptMinRows = left > 0 ? 1 : 0
   left -= transcriptMinRows
-  const composerBorderRows = rows >= composerFloor.COMPOSER_BORDER_SHED_ROWS && width >= 3 && left >= 2 ? 2 : 0
-  left -= composerBorderRows
-  const interior = max(0, width - composerBorderRows)
+  const composerBorder = rows >= composerFloor.COMPOSER_BORDER_SHED_ROWS && width >= 3 && left >= 2 ? 2 : 0
+  left -= composerBorder
+  const interior = max(0, width - composerBorder)
   const inputPrefixColumns = min(2, max(0, interior - 1))
   return {
-    columns: width,
-    availableRows: rows,
-    summaryRows,
     modelRows,
-    activityRows,
-    footerRows: 0,
-    noticeRows,
-    transcriptMinRows,
-    composerBorderRows,
-    composerBorderColumns: composerBorderRows,
-    inputPrefixColumns,
+    composerBorderRows: composerBorder,
     inputColumns: max(0, interior - inputPrefixColumns),
-    editorPoolRows: rows > 0 ? 1 + left : 0,
-    bottomMaxRows: rows - transcriptMinRows
+    editorPoolRows: rows > 0 ? 1 + left : 0
   }
 }

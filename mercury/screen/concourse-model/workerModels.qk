@@ -1,5 +1,4 @@
 const WORKER_MODEL_LEGACY_KEY_NAMES = ["opus", "sonnet", "fable", "fable51"]
-const LOGINS_FAMILY_WORDS = ["anthropic", "openai", "openrouter", "gemini", "huggingface", "moonshot", "zai", "deepseek", "xai", "meta", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 const NO_ACCOUNT_REFUSAL = "no-credential:any"
 const NO_ACCOUNT_DETAIL = "no provider is signed in on this account"
 const NO_ACCOUNT_ACTION = "/logins to choose an account or connect an API key"
@@ -14,7 +13,7 @@ type WorkerModelRegistryV1 = { schema: int, entries: WorkerModelEntryV1[] }
 
 type ModelAsker = "agent" | "person" | "kept" | "other-accounts"
 
-type WorkerModelValidation = { ok: bool, entry?: WorkerModelEntryV1, keyless?: bool, spareDefault?: string, note?: string, reason?: string, detail?: string, action?: string }
+type WorkerModelValidation = { ok: bool, entry?: WorkerModelEntryV1, keyless?: bool, note?: string, reason?: string, detail?: string, action?: string }
 
 type SeatFamilyChoiceV1 = { family: string, setting: string, row: string }
 
@@ -25,7 +24,7 @@ type CompatRead = { ok: bool, detail: string, credentialed: bool, refusalEndpoin
 type Note = { detail: string, action: string }
 
 function loginsActionFor(family: string, compatEndpoint: string | null): string {
-  if (LOGINS_FAMILY_WORDS.includes(family)) {
+  if (modelRegistry.SIGN_IN_FAMILIES.includes(family)) {
     return `ask the operator to run /logins ${family}`
   }
   if (family == "openai-compat") {
@@ -42,7 +41,7 @@ function loginsActionFor(family: string, compatEndpoint: string | null): string 
 }
 
 function isSeatFamilyWord(word: string): bool {
-  return LOGINS_FAMILY_WORDS.includes(word) || word == "openai-compat" || word == "local"
+  return modelRegistry.PROVIDER_ORDER.includes(word)
 }
 
 function neutralSeatDefault(): SeatFamilyChoiceV1 | null uses files, shell, secrets {
@@ -390,10 +389,6 @@ function refusedBy(verdict: WorkerArmAvailabilityV1): WorkerModelValidation {
   return { ok: false, reason: verdict.refusal, detail: verdict.detail, action: verdict.action }
 }
 
-function compact(text: string): string {
-  return text.toLowerCase().split("").filter(ch => (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9")).join("")
-}
-
 function unseatedFamily(word: string): WorkerModelValidation | null uses files, shell, clock, random, screen, secrets {
   if (!isSeatFamilyWord(word) || familySeatSetting(word) != null) {
     return null
@@ -446,12 +441,11 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
   const id = idOrKey == null ? defaultId : canonicalWorkerModelId(idOrKey)
   const defaultEntry = registry.entries.find(e => e.modelId == defaultId)
   const defaultDispatches = defaultEntry != null && armOf(defaultEntry, arm).availability == "available"
-  const spare: string | null = arm == "session" && defaultDispatches ? defaultId : null
   const unnamed = idOrKey == null || (id == defaultId && defaultDispatches)
   let entry = registry.entries.find(e => e.modelId == id)
   if (entry == null) {
-    const want = compact(idOrKey ?? "")
-    const candidates = want.length >= 4 ? registry.entries.filter(e => compact(e.modelId) == want || compact(e.modelId) == `claude${want}`) : []
+    const want = strings.lettersAndDigits(idOrKey ?? "")
+    const candidates = want.length >= 4 ? registry.entries.filter(e => strings.lettersAndDigits(e.modelId) == want || strings.lettersAndDigits(e.modelId) == `claude${want}`) : []
     if (candidates.length == 1) {
       entry = candidates[0]
     } else {
@@ -472,7 +466,7 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
       const loading = engineLoading.engineLoading(localCatalogue.localWireId(id), clock.now())
       if (loading != null) {
         const ready = both({ availability: "available" })
-        return { ok: true, entry: { ...entry, session: ready.session, crew: ready.crew }, spareDefault: spare }
+        return { ok: true, entry: { ...entry, session: ready.session, crew: ready.crew } }
       }
     }
     if ((asker == "kept" && idOrKey != null && refusal.startsWith("no-credential:")) || (asker != "agent" && refusal == "unreachable:local")) {
@@ -496,5 +490,5 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
     }
     return refusedBy(verdict)
   }
-  return { ok: true, entry, spareDefault: spare }
+  return { ok: true, entry }
 }

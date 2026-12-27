@@ -1,0 +1,71 @@
+type Used = { lines: string[], rows: Map<int, string> }
+
+function rowsUsed(line: string): int[] {
+  return desktopStory.numbersIn(wirecore.at(wirecore.parse(line) ?? null, "is"))
+}
+
+function blockOf(text: string, id: string, mut used: Used) {
+  let mine = false
+  for (const line of text.split("\n")) {
+    if (line.startsWith("{\"form\":")) {
+      const row = wirecore.parse(line) ?? null
+      mine = wirecore.text(row, "call") == id
+      if (desktopReader.truth(row, "fresh") && used.lines.length == 0) {
+        used.rows = new Map()
+      }
+      if (mine) {
+        used.lines = []
+      }
+    }
+    if (line.startsWith("{\"row\":")) {
+      const number = wirecore.number(wirecore.parse(line) ?? null, "row")
+      if (used.lines.length == 0 || mine) {
+        used.rows.set(number, line)
+      }
+    } else if (mine && line != "") {
+      used.lines.push(line)
+    }
+  }
+}
+
+function textual(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function caseLines(path: string, job: desktopReader.Job, finding: desktopCause.Finding): string[] uses files {
+  const deed = job.deeds[finding.deed]
+  let used: Used = { lines: [], rows: new Map() }
+  for (const text of desktopReader.stepTexts(path)) {
+    blockOf(text, deed.id, used)
+  }
+  if (used.lines.length == 0) {
+    return []
+  }
+  let head: Map<string, json.Value> = new Map()
+  head.set("id", textual(deed.id))
+  head.set("given", deed.given)
+  head.set("said", textual(deed.said))
+  head.set("today", textual(deed.today))
+  head.set("outcome", textual(deed.block?.ended ?? ""))
+  head.set("step", { kind: "int", int: finding.step })
+  head.set("cause", textual(finding.cause))
+  head.set("why", textual(finding.words))
+  const numbers = new Set(used.lines.flatMap(line => line.includes("\"rows\":") ? rowsUsed(line) : []).map(each => `${each}`))
+  const rows = used.rows.entries().filter(([number]) => numbers.has(`${number}`)).map(([_number, line]) => line)
+  return [json.stringify({ kind: "map", map: head }), ...rows, ...used.lines]
+}
+
+function save(path: string, job: desktopReader.Job, found: desktopCause.Finding[], folder: string): int uses files fails files.NotFound | files.Denied {
+  const name = paths.basename(filesPath.style(), path).replace(".jsonl", "")
+  let written: int[] = []
+  folders.make(folder)
+  for (const each of found) {
+    const lines = each.cause == "fixed wait" || written.includes(each.deed) ? [] : caseLines(path, job, each)
+    if (lines.length == 0) {
+      continue
+    }
+    files.write(paths.join(filesPath.style(), folder, `${name}-${each.deed + 1}.case`), `${lines.join("\n")}\n`)
+    written.push(each.deed)
+  }
+  return written.length
+}

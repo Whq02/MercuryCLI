@@ -1,6 +1,6 @@
-type ExactTarget = { canonicalPath: string, requestedPath: string, expectedAnchor: string | null, content: string }
+type ExactTarget = { canonicalPath: string, content: string }
 
-type EvidenceTarget = { canonicalPath: string, requestedPath: string, expectedAnchor: string | null, content: string, hunks: editHunks.EditHunkInput[], matched: changeSetContracts.MatchedEdit[] | null }
+type EvidenceTarget = { op: "edit" | "move" | "delete", canonicalPath: string, requestedPath: string, content: string, hunks: editHunks.EditHunkInput[], matched: changeSetContracts.MatchedEdit[] | null }
 
 type Verdict = { ok: bool, message: string, modelMessage?: string }
 
@@ -9,9 +9,9 @@ type PlanContext = {
   cwd: string,
   hunkRead: ((requested: string, canonical: string) => fileStateCache.FileState | null uses files) | null,
   exactEdit: (target: ExactTarget, edit: changeSetContracts.ChangeSetMemberEdit) => changeSetContracts.ExactEditOutcome uses files, shell, random fails ShellError,
+  provenByRows: ((path: string, modified: int, content: string, hunks: editHunks.EditHunkInput[], given: lineAnchors.Given[], dated: bool) => readKnowledge.Proof uses files, shell, random) | null,
   readEvidence: (target: EvidenceTarget) => Verdict uses files, shell, random fails ShellError,
   scopeCheck: ((canonicalPath: string, rules: permissions.ToolPermissionContext) => string | null uses files, shell, clock, random, screen fails ShellError | files.Denied) | null,
-  lastRead: ((canonicalPath: string, requestedPath: string) => string | null uses files) | null,
   seenLinesCheck: ((canonicalPath: string, requestedPath: string, spans: editHunks.HunkSpan[]) => Verdict uses files, shell, random fails ShellError) | null
 }
 
@@ -23,11 +23,10 @@ type Placed = { placements: Placement[], matched: changeSetContracts.MatchedEdit
 
 type Resolution = { resolved: Resolved[], refusal: changeSetContracts.ChangeSetRefusal | null }
 
-function canonicalPathKey(canonical: string): string uses files {
-  return files.system() == "linux" ? canonical : canonical.toLowerCase()
-}
-
-function kindOf(path: string): string uses files {
+function kindOf(path: string): string uses files, shell {
+  if (otherComputer.closed(path)) {
+    return ""
+  }
   try {
     return files.stat(path).kind
   } catch (e: files.NotFound) {
@@ -37,16 +36,12 @@ function kindOf(path: string): string uses files {
   }
 }
 
-function canonicalize(requested: string, cwd: string): string uses files, shell {
-  return filesPath.expandPath(requested, cwd)
-}
-
-function stillPlannedFile(canonical: string) : bool uses files {
+function stillPlannedFile(canonical: string) : bool uses files, shell {
   return kindOf(canonical) == "file"
 }
 
 function freeDestination(requested: string, cwd: string): string | null uses files, shell {
-  const path = canonicalize(requested, cwd)
+  const path = filesPath.expandPath(requested, cwd)
   return kindOf(path) == "" ? path : null
 }
 
@@ -82,20 +77,6 @@ function lineStartsOf(body: string): int[] {
   return starts
 }
 
-function lineAtOffset(starts: int[], offset: int): int {
-  let low = 0
-  let high = starts.length - 1
-  while (low < high) {
-    const mid = (low + high + 1) >> 1
-    if (starts[mid] <= offset) {
-      low = mid
-    } else {
-      high = mid - 1
-    }
-  }
-  return low + 1
-}
-
 function placeEdits(body: string, edits: changeSetContracts.ChangeSetMemberEdit[], ctx: PlanContext, target: ExactTarget): Placed uses files, shell, random {
   let placements: Placement[] = []
   let matched: changeSetContracts.MatchedEdit[] = []
@@ -120,8 +101,8 @@ function placeEdits(body: string, edits: changeSetContracts.ChangeSetMemberEdit[
   }
   const starts = lineStartsOf(body)
   const spell = (p: Placement): string => {
-    const start = lineAtOffset(starts, p.at)
-    const end = lineAtOffset(starts, p.end - 1)
+    const start = strings.lineAt(starts, p.at)
+    const end = strings.lineAt(starts, p.end - 1)
     return start == end ? `${start}` : `${start}-${end}`
   }
   if (placements.length > 0) {
@@ -150,16 +131,16 @@ function splicePlacements(body: string, placements: Placement[]): string {
 
 function spansOfPlacements(body: string, placements: Placement[]): editHunks.HunkSpan[] {
   const starts = lineStartsOf(body)
-  const lineCount = editHunks.countLines(body)
+  const lineCount = cutOutput.lineCountOf(body)
   let spans: editHunks.HunkSpan[] = []
   let i = 0
   while (i < placements.length) {
-    const startLine = lineAtOffset(starts, placements[i].at)
-    let endLine = lineAtOffset(starts, placements[i].end - 1)
+    const startLine = strings.lineAt(starts, placements[i].at)
+    let endLine = strings.lineAt(starts, placements[i].end - 1)
     let j = i + 1
     while (true) {
-      while (j < placements.length && lineAtOffset(starts, placements[j].at) <= endLine) {
-        endLine = max(endLine, lineAtOffset(starts, placements[j].end - 1))
+      while (j < placements.length && strings.lineAt(starts, placements[j].at) <= endLine) {
+        endLine = max(endLine, strings.lineAt(starts, placements[j].end - 1))
         j += 1
       }
       const regionStart = starts[startLine - 1]
@@ -183,35 +164,6 @@ function spansOfPlacements(body: string, placements: Placement[]): editHunks.Hun
   return spans
 }
 
-function landedAnchorOf(given: string | null, spans: editHunks.HunkSpan[], plannedContent: string): string | null {
-  const shown = snapshotAnchor.parseAnchor(given ?? "")
-  if (shown == null) {
-    return null
-  }
-  if (shown.kind == "full") {
-    return snapshotAnchor.mintFileAnchor(plannedContent)
-  }
-  const last = shown.startLine + shown.lineCount - 1
-  for (const span of spans) {
-    if (span.start < shown.startLine || span.end > last) {
-      return null
-    }
-  }
-  let count = shown.lineCount
-  for (const change of editHunks.hunkEndingChanges(spans)) {
-    count += change.added - change.removed
-  }
-  if (count < 1) {
-    return null
-  }
-  const rows = snapshotAnchor.normalizeForAnchor(plannedContent).split("\n").slice(shown.startLine - 1, shown.startLine - 1 + count)
-  return snapshotAnchor.mintRangeAnchor(rows.join("\n"), shown.startLine, count)
-}
-
-function wellFormed(text: string): bool {
-  return utf8.valid(text)
-}
-
 function memberBoundsRefusal(members: changeSetContracts.ChangeSetMemberInput[]): changeSetContracts.ChangeSetRefusal | null {
   if (members.length == 0) {
     return refusal("schema", changePlanResultWords.EMPTY, changePlanResultWords.EMPTY_NEXT, [])
@@ -233,24 +185,17 @@ function memberBoundsRefusal(members: changeSetContracts.ChangeSetMemberInput[])
       if (content.includes("\0")) {
         return refusal("binary", resultText.format(changePlanResultWords.NUL, [["path", `${m.file_path}`]]), changePlanResultWords.NUL_NEXT, [])
       }
-      if (!wellFormed(content)) {
+      if (!utf8.valid(content)) {
         return refusal("encoding", resultText.format(changePlanResultWords.UTF8, [["path", `${m.file_path}`]]), changePlanResultWords.UTF8_NEXT, [])
       }
       continue
     }
     const op = m.op ?? "edit"
-    const anchor = m.expected_anchor ?? ""
-    if ((op == "move" || op == "delete") && !anchor.startsWith("fa:")) {
-      return refusal("schema", resultText.format(changePlanResultWords.FULL, [["path", `${m.file_path}`], ["op", `${op}`]]), changePlanResultWords.FULL_NEXT, [])
-    }
     const hunks = m.hunks ?? []
     const edits = m.edits ?? []
     const carried = hunks.length > 0 ? "hunks" : "edits"
     if (hunks.length > 0 && edits.length > 0) {
       return refusal("schema", resultText.format(changePlanResultWords.MODE, [["path", `${m.file_path}`]]), changePlanResultWords.MODE_NEXT, [])
-    }
-    if (hunks.length > 0 && m.expected_anchor == null) {
-      return refusal("schema", resultText.format(changePlanResultWords.ANCHOR, [["path", `${m.file_path}`]]), changePlanResultWords.ANCHOR_NEXT, [])
     }
     if (op == "delete" && (hunks.length > 0 || edits.length > 0)) {
       return refusal("schema", resultText.format(changePlanResultWords.DELETE, [["path", `${m.file_path}`], ["carried", `${carried}`]]), resultText.format(changePlanResultWords.DELETE_NEXT, [["carried", `${carried}`]]), [])
@@ -298,7 +243,7 @@ function resolveMembers(members: changeSetContracts.ChangeSetMemberInput[], cwd:
       }
       continue
     }
-    const canonical = canonicalize(m.file_path, cwd)
+    const canonical = filesPath.expandPath(m.file_path, cwd)
     const kind = kindOf(canonical)
     if (kind == "") {
       failures.push(memberFailure(m.file_path, "missing", changePlanResultWords.NOT_FOUND))
@@ -321,7 +266,7 @@ function resolveMembers(members: changeSetContracts.ChangeSetMemberInput[], cwd:
 function destinationRefusal(mut resolved: Resolved[], cwd: string): changeSetContracts.ChangeSetRefusal | null uses files, shell {
   let seen: Map<string, string> = new Map()
   for (const r of resolved) {
-    const key = canonicalPathKey(r.canonical)
+    const key = filesPath.caseKey(r.canonical)
     const prior = seen.get(key)
     if (prior != null) {
       return refusal("duplicate-path", resultText.format(changePlanResultWords.DUPLICATE, [["path", `${r.member.file_path}`], ["other", `${prior}`]]), changePlanResultWords.DUPLICATE_NEXT, [])
@@ -342,7 +287,7 @@ function destinationRefusal(mut resolved: Resolved[], cwd: string): changeSetCon
     if (canonicalDest.endsWith(".ipynb")) {
       return refusal("destination", resultText.format(changePlanResultWords.NOTEBOOK, [["path", `${r.member.file_path}`], ["dest", `${newPath}`]]), changePlanResultWords.NOTEBOOK_NEXT, [])
     }
-    const destKey = canonicalPathKey(canonicalDest)
+    const destKey = filesPath.caseKey(canonicalDest)
     const collides = seen.get(destKey)
     if (collides != null) {
       return refusal("destination", resultText.format(changePlanResultWords.COLLISION, [["path", `${r.member.file_path}`], ["member", `${collides}`]]), changePlanResultWords.COLLISION_NEXT, [])
@@ -431,24 +376,26 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
       if (stagedBytes > changeSetContracts.CHANGESET_MAX_STAGED_BYTES) {
         return refused(sizeRefusal(member.file_path))
       }
-      targets.push({ requestedPath: member.file_path, canonicalPath: canonical, expectedAnchor: null, observedAnchor: null, landedAnchor: snapshotAnchor.mintFileAnchor(content), originalDigest: hash.sha256Hex(""), plannedDigest: hash.sha256Hex(content), originalByteLength: 0, plannedByteLength: content.length, encoding: "utf8", lineEndings: syncFileRead.detectLineEndingsForString(content), finalNewline: content.endsWith("\n"), hunkSpans: [], plannedContent: content, diskContent: null, diff: emptyDiff(), changed: true, fileOp: "create", newPath: null, staleRecovery: null })
-      bytes.set(canonical, { canonicalPath: canonical, originalBytes: "", plannedBytes: content })
+      targets.push({ requestedPath: member.file_path, canonicalPath: canonical, originalDigest: hash.sha256Hex(""), plannedDigest: hash.sha256Hex(content), plannedByteLength: content.length, encoding: "utf8", hunkSpans: [], plannedContent: content, diskContent: null, diff: emptyDiff(), changed: true, fileOp: "create", newPath: null })
+      bytes.set(canonical, { originalBytes: "", plannedBytes: content })
       continue
     }
     const memberOp = member.op ?? "edit"
-    let raw = ""
+    let onDisk = ""
+    let modified = 0
     try {
-      raw = files.read(canonical)
+      modified = files.stat(canonical).modified / 1000000
+      onDisk = files.read(canonical)
     } catch (e: files.NotFound | files.Denied) {
       failures.push(memberFailure(member.file_path, "io", resultText.format(changePlanResultWords.MISSING, [["path", `${canonical}`]])))
       continue
     }
-    const encoding = syncFileRead.detectEncodingOf(raw)
-    if (encoding == "utf8" && raw.slice(0, 4096).includes("\0")) {
+    const { text: raw, encoding, lossless } = codePage.decoded(onDisk)
+    if (encoding != "utf16le" && onDisk.slice(0, 4096).includes("\0")) {
       failures.push(memberFailure(member.file_path, "binary", changePlanResultWords.BINARY))
       continue
     }
-    if (encoding == "utf16le" || !utf8.valid(raw)) {
+    if (!lossless) {
       failures.push({ path: member.file_path, code: "encoding", message: editResultWords.LOSSY.today, modelMessage: editResultWords.LOSSY.text })
       continue
     }
@@ -464,7 +411,7 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
       let strippedFailure = ""
       for (const h of memberHunks) {
         try {
-          stripped.push({ ...h, replace: editMatching.stripSequentialReadPrefixes(h.replace, content, read, false) })
+          stripped.push({ ...h, replace: editMatching.withoutReadRows(h.replace, content, read, editHunks.firstLineOf(h)) })
         } catch (e: editMatching.Refused) {
           strippedFailure = e.message
           break
@@ -476,42 +423,25 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
       }
       memberHunks = stripped
     }
+    const given = memberHunks.length == 0 ? [] : snapshotRing.givenOf(ctx.ownerKey, [canonical, filesPath.expandPath(member.file_path, ctx.cwd)], body)
     const memberEdits = member.edits ?? []
-    let memberAnchor = member.expected_anchor
-    let staleRecovery: string | null = null
-    const exactTarget: ExactTarget = { canonicalPath: canonical, requestedPath: member.file_path, expectedAnchor: member.expected_anchor, content: body }
+    const exactTarget: ExactTarget = { canonicalPath: canonical, content: body }
     let placed: Placed | null = null
     if (memberEdits.length > 0) {
       placed = placeEdits(body, memberEdits, ctx, exactTarget)
     }
-    const ev = ctx.readEvidence({ canonicalPath: canonical, requestedPath: member.file_path, expectedAnchor: member.expected_anchor, content, hunks: memberHunks, matched: placed == null ? null : placed.matched })
-    if (!ev.ok) {
-      failures.push({ path: member.file_path, code: "not-read", message: ev.message, modelMessage: ev.modelMessage })
+    const byRows = ctx.provenByRows
+    const proof = byRows == null || memberHunks.length == 0 ? null : byRows(canonical, modified, content, memberHunks, given, member.expected_anchor != null)
+    const refusal = proof?.refusal
+    if (refusal != null) {
+      failures.push(memberFailure(member.file_path, "hunks", refusal))
       continue
     }
-    const expected = member.expected_anchor
-    if (expected != null) {
-      const anchorCheck = snapshotAnchor.checkAnchor(expected, content, member.file_path)
-      if (!anchorCheck.ok) {
-        let recovery: stalePatchRecovery.Relocated | null = null
-        if (memberOp == "edit" && anchorCheck.reason != "malformed" && memberHunks.length > 0) {
-          recovery = stalePatchRecovery.relocateStaleHunksFromRing(ctx.ownerKey, expected, body, memberHunks, member.file_path)
-        }
-        if (recovery == null) {
-          const lastRead = ctx.lastRead
-          let lastText: string | null = null
-          if (lastRead != null) {
-            lastText = lastRead(canonical, member.file_path)
-          }
-          const unchangedSinceRead = lastText != null && snapshotAnchor.normalizeForAnchor(lastText) == snapshotAnchor.normalizeForAnchor(content)
-          const message = unchangedSinceRead ? `expected_anchor '${expected}' is not the anchor of ${member.file_path} as read this session; the file is unchanged since that read and its anchor is ${snapshotAnchor.mintFileAnchor(content)} — pass that value` : anchorCheck.reason == "malformed" ? anchorCheck.rereadHint : `stale anchor — the file no longer matches the read; ${anchorCheck.rereadHint}`
-          failures.push({ path: member.file_path, code: anchorCheck.reason == "malformed" ? "malformed-anchor" : "stale-anchor", message })
-          continue
-        }
-        memberHunks = recovery.hunks
-        memberAnchor = recovery.freshAnchor
-        staleRecovery = recovery.note
-      }
+    memberHunks = proof?.hunks ?? memberHunks
+    const ev = ctx.readEvidence({ op: memberOp == "delete" ? "delete" : memberOp == "move" ? "move" : "edit", canonicalPath: canonical, requestedPath: member.file_path, content, hunks: memberHunks, matched: placed == null ? null : placed.matched })
+    if (!ev.ok && proof?.shown == null) {
+      failures.push({ path: member.file_path, code: "not-read", message: ev.message, modelMessage: ev.modelMessage })
+      continue
     }
     let hunkSpans: editHunks.HunkSpan[] = []
     let plannedContent = content
@@ -533,7 +463,7 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
       }
       endingChanges = filesFile.exactEndingChanges(body, simple)
     } else if (memberHunks.length > 0) {
-      const hunkPlan = editHunks.planHunks(body, memberHunks, memberAnchor)
+      const hunkPlan = editHunks.planHunks(body, memberHunks, given)
       if (!hunkPlan.ok) {
         failures.push({ path: member.file_path, code: "hunks", message: hunkPlan.message, modelMessage: hunkPlan.modelMessage })
         continue
@@ -557,7 +487,12 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
       failures.push(memberFailure(member.file_path, "encoding", changePlanResultWords.INVALID))
       continue
     }
-    stagedBytes += raw.length + diskContent.length
+    const plannedBytes = codePage.encoded(diskContent, encoding)
+    if (plannedBytes == null) {
+      failures.push(memberFailure(member.file_path, "encoding", resultText.format(editResultWords.FOREIGN, [["page", encoding]])))
+      continue
+    }
+    stagedBytes += onDisk.length + plannedBytes.length
     if (stagedBytes > changeSetContracts.CHANGESET_MAX_STAGED_BYTES) {
       return refused(sizeRefusal(member.file_path))
     }
@@ -565,26 +500,19 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
     targets.push({
       requestedPath: member.file_path,
       canonicalPath: canonical,
-      expectedAnchor: memberAnchor,
-      observedAnchor: snapshotAnchor.mintFileAnchor(content),
-      landedAnchor: memberOp == "delete" || member.relocated == true || staleRecovery != null ? null : landedAnchorOf(member.expected_anchor, hunkSpans, plannedContent),
-      originalDigest: hash.sha256Hex(raw),
-      plannedDigest: hash.sha256Hex(diskContent),
-      originalByteLength: raw.length,
-      plannedByteLength: diskContent.length,
+      originalDigest: hash.sha256Hex(onDisk),
+      plannedDigest: hash.sha256Hex(plannedBytes),
+      plannedByteLength: plannedBytes.length,
       encoding,
-      lineEndings,
-      finalNewline: content.endsWith("\n"),
       hunkSpans,
       plannedContent,
       diskContent: diskContent != plannedContent ? diskContent : null,
       diff: emptyDiff(),
       changed: memberOp != "edit" || plannedContent != content,
       fileOp,
-      newPath: r.destination,
-      staleRecovery
+      newPath: r.destination
     })
-    bytes.set(canonical, { canonicalPath: canonical, originalBytes: raw, plannedBytes: diskContent })
+    bytes.set(canonical, { originalBytes: onDisk, plannedBytes })
     originalContentByPath.set(canonical, content)
   }
   if (failures.length > 0) {
@@ -629,10 +557,10 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
       const insert: string = s.insert == null ? "" : s.insert
       spans.push(json.stringify([json.stringify(s.start), json.stringify(s.end), insert, s.replace]))
     }
-    material.push(json.stringify([t.canonicalPath, t.expectedAnchor ?? "", t.originalDigest, t.plannedDigest, spans.join(","), t.fileOp, t.newPath ?? ""]))
+    material.push(json.stringify([t.canonicalPath, t.originalDigest, t.plannedDigest, spans.join(","), t.fileOp, t.newPath ?? ""]))
     totalHunks += t.hunkSpans.length
   }
   const digest = hash.sha256Hex(`{"v":${changeSetContracts.CHANGESET_CONTRACT_VERSION},"targets":[${material.join(",")}]}`)
-  const plan: changeSetContracts.ChangeSetPlan = { version: changeSetContracts.CHANGESET_CONTRACT_VERSION, id: `cs-${digest.slice(0, 12)}`, digest, ownerKey: ctx.ownerKey, createdAt: now, expiresAt: now + changeSetContracts.CHANGESET_PLAN_TTL_MS, state: "prepared", targets, changedPaths, noChangePaths, totalHunks, note: null, appliedAt: null, operationId: null }
+  const plan: changeSetContracts.ChangeSetPlan = { id: `cs-${digest.slice(0, 12)}`, digest, ownerKey: ctx.ownerKey, expiresAt: now + changeSetContracts.CHANGESET_PLAN_TTL_MS, state: "prepared", targets, changedPaths, noChangePaths, totalHunks, note: null, appliedAt: null, operationId: null }
   return { ok: true, plan, bytes, refusal: null }
 }

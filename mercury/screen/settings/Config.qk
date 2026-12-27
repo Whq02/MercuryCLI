@@ -35,7 +35,7 @@ type ConfigState = {
 
 type Pressed = { close: bool, order: bool, verbose: bool, run: string }
 
-type Drained = { writes: useConfigWrites.Write[], receipt: string, closed: bool, keyAnswered: bool }
+type Drained = { writes: useConfigWrites.Write[], receipt: string, keyAnswered: bool }
 
 let view: ConfigState | null = null
 
@@ -288,9 +288,9 @@ door function ripe(now: int): bool {
 
 door function drained(): Drained {
   if (view == null) {
-    return { writes: [], receipt: "", closed: true, keyAnswered: false }
+    return { writes: [], receipt: "", keyAnswered: false }
   }
-  const out: Drained = { writes: view.writes, receipt: view.receipt, closed: view.closing, keyAnswered: view.closing && view.changes.has("customApiKey") }
+  const out: Drained = { writes: view.writes, receipt: view.receipt, keyAnswered: view.closing && view.changes.has("customApiKey") }
   view.writes = []
   view.receipt = ""
   if (view.closing) {
@@ -301,21 +301,21 @@ door function drained(): Drained {
 
 door function abandoned(): Drained {
   if (view == null) {
-    return { writes: [], receipt: "", closed: true, keyAnswered: false }
+    return { writes: [], receipt: "", keyAnswered: false }
   }
   let s = view
   if (s.closing) {
     const writes = s.writes
     s.writes = []
     view = s
-    return { writes, receipt: "", closed: true, keyAnswered: false }
+    return { writes, receipt: "", keyAnswered: false }
   }
   if (s.windowHeld) {
     const rested = s.windowValue
-    s.writes.push({ path: ["autoCompactWindow"], value: usePendingWindow.heldValue(rested), prune: false, source: "global" })
+    s.writes.push({ path: ["autoCompactWindow"], value: jsonvalue.numberOrNull(rested), prune: false, source: "global" })
   }
   view = null
-  return { writes: s.writes, receipt: "", closed: true, keyAnswered: false }
+  return { writes: s.writes, receipt: "", keyAnswered: false }
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed uses files, shell {

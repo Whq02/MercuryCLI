@@ -9,6 +9,7 @@ const CLOSED = "closed"
 const COUNTING_WORDS = `counting the context window\u{2026}${itemGap.GAP}esc closes`
 const CLOSED_WHILE_COUNTING = "/context closed \u{2014} the chart was not counted"
 const CLOSE_HINT = "esc closes"
+const CARD_AFTER_MS = 150
 
 type DetailRow = { label: string, tokens: int | null, note: string }
 
@@ -17,6 +18,7 @@ type Sourced = { name: string, source: string, tokens: int }
 type Card = { counting: bool, failure: string, chart: string, settled: bool }
 
 let card: Card = { counting: false, failure: "", chart: "", settled: true }
+let awaited = 0
 
 door function cardNow(): Card {
   return card
@@ -26,17 +28,31 @@ door function cardBegun() {
   card = { counting: true, failure: "", chart: "", settled: false }
 }
 
+door function cardTicket(): int {
+  awaited = card.counting ? jobs.signal() : 0
+  return awaited
+}
+
+door function counted() {
+  if (awaited != 0) {
+    jobs.wake(awaited)
+    awaited = 0
+  }
+}
+
 door function cardCharted(chart: string): bool {
   if (card.settled) {
     return false
   }
   card = { ...card, counting: false, chart }
+  counted()
   return true
 }
 
 door function cardFailed(failure: string) {
   if (!card.settled) {
     card = { ...card, counting: false, failure }
+    counted()
   }
 }
 
@@ -182,7 +198,7 @@ function ContextVisualization(data: analyzeContext.ContextData, plan: contextHea
 
 function renderContextChart(record: string, own: route.Target, selector: string, columns: int): string uses files, shell, screen, secrets, random, clock, network {
   const offered = useChatSession.offeredParts(selector)
-  const plan = contextHeadless.buildContextInspectionPlan("", transcriptReader.history(record), offered.request.tools.map(tool => tool.name), offered.request.model)
+  const plan = contextHeadless.buildContextInspectionPlan("", useChatSession.whole(record).history, offered.request.tools.map(tool => tool.name), offered.request.model)
   const data = analyzeContext.analyzeContextUsage(own, plan.messages, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), columns, plan.messages)
   return ContextVisualization(data, plan, providerUsage.activeSourceUsage(selector).sourceKind == "none", columns)
 }
@@ -254,11 +270,14 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   if (processState.getIsNonInteractiveSession()) {
     return contextHeadless.call(chatting)
   }
+  const columns = max(20, screen.columns())
   cardBegun()
-  if (!chat.popup(settingsPopup.inputCard(VIEW))) {
-    cardSettled()
-    return processSlashCommand.closed("context", "", renderContextChart(chatting.kept.record, chatting.target, chatting.selector, max(20, screen.columns())), "user", false, chatting)
+  started(chatting.kept.record, chatting.target, chatting.selector, columns)
+  const ticket = cardTicket()
+  if (ticket != 0) clock.wait(ticket, CARD_AFTER_MS)
+  if (cardNow().chart == "" && chat.popup(settingsPopup.inputCard(VIEW))) {
+    return "done"
   }
-  started(chatting.kept.record, chatting.target, chatting.selector, max(20, screen.columns()))
-  return "done"
+  const was = cardSettled()
+  return processSlashCommand.closed("context", "", was.chart == "" ? renderContextChart(chatting.kept.record, chatting.target, chatting.selector, columns) : was.chart, "user", false, chatting)
 }

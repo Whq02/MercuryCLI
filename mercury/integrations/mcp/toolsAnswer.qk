@@ -83,7 +83,7 @@ function mcpToolsFromWire(answer: wireMethods.McpToolsResult): connectorTypes.Mc
   for (const tool of answer.tools) {
     tools.push({ name: tool.name, registeredAs: tool.registered_as, description: tool.description, descriptionCut: tool.description_cut == true ? true : null, inputSchema: tool.input_schema, schemaWithheldBytes: tool.schema_withheld_bytes, loading: tool.loading })
   }
-  return { server: answer.server, state: answer.state, tools, omitted: answer.omitted, detail: answer.detail }
+  return { state: answer.state, tools, omitted: answer.omitted, detail: answer.detail }
 }
 
 function mcpToolsOfReply(answer: json.Value): connectorTypes.McpToolsV1 | null {

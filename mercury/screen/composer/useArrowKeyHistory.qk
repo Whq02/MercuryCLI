@@ -73,6 +73,19 @@ function onHistoryDown(h: ArrowKeyHistory, maxOneRowWidth: int): Step {
   return { history: next, recalled: applyEntry(h.entries[nextIndex - 1], true, maxOneRowWidth), searchHint: false }
 }
 
+function written(h: ArrowKeyHistory, text: string, mode: textInput.InputMode, pastedContents: Map<int, configSchema.PastedContent>): Draft[] {
+  let kept: Draft[] = []
+  const saved = h.saved
+  if (saved != null) {
+    kept.push(saved)
+  }
+  const shown = h.historyIndex > 0 && h.historyIndex <= h.entries.length ? applyEntry(h.entries[h.historyIndex - 1], true, 0).value : ""
+  if (text.trim() != "" && text != shown) {
+    kept.push({ display: text, mode, pastedContents })
+  }
+  return kept
+}
+
 function resetHistory(h: ArrowKeyHistory): ArrowKeyHistory {
   return { ...h, historyIndex: 0, filter: null, saved: null, entries: [] }
 }

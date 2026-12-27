@@ -1,11 +1,15 @@
 const NO_CONVERSATION = "No conversation to title yet \u{2014} say something first, or use /title <words>."
 const UNREACHABLE = "the daemon that hosts sessions was unreachable."
 
-function refusedByDaemon(title: string): string uses files, shell, network, clock {
+function hostedSession(): string {
+  return focusedConnector.hasFocusedSession() ? focusedConnector.focusedSessionId() : runnerPorts.state().sessionId
+}
+
+function refusedByDaemon(sessionId: string, title: string): string uses files, shell, network, clock {
   let asked: Map<string, json.Value> = new Map()
   asked.set("op", { kind: "string", string: "sessionControl" })
   asked.set("action", { kind: "string", string: "set-title" })
-  asked.set("sessionId", { kind: "string", string: focusedConnector.focusedSessionId() })
+  asked.set("sessionId", { kind: "string", string: sessionId })
   asked.set("by", { kind: "string", string: "operator" })
   asked.set("title", { kind: "string", string: title })
   asked.set("titleSource", { kind: "string", string: "operator" })
@@ -13,28 +17,29 @@ function refusedByDaemon(title: string): string uses files, shell, network, cloc
   if (!reply.ok) {
     return UNREACHABLE
   }
-  if (protocol.text(reply.fields, "outcome") == "applied") {
+  if (jsonvalue.textAt(reply.fields, "outcome") == "applied") {
     return ""
   }
-  const detail = protocol.text(reply.fields, "detail")
+  const detail = jsonvalue.textAt(reply.fields, "detail")
   return detail == "" ? "the daemon refused it" : detail
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   let title = args.trim()
   if (title == "") {
-    if (utilityModel.agyOwnsTranscript(utilityModel.focusedTranscriptModel(chatting.selector))) {
+    if (agyModel.isAgyModel(utilityModel.focusedTranscriptModel(chatting.selector))) {
       return processSlashCommand.closed("title", args, utilityModel.AGY_NAME_WORDS, "system", false, chatting)
     }
-    const history = focusedConnector.hasFocusedSession() ? daemonConnector.sessionRows(focusedConnector.focusedSessionId()) : transcriptReader.history(chatting.kept.record)
+    const history = useChatSession.lately(chatting.kept.record, turns => sessionTitle.saidEnough(turns))
     const generated = sessionTitle.generateSessionTitle(sessionTitle.extractConversationText(history), chatting.target, chatting.selector)
     if (generated == null) {
       return processSlashCommand.closed("title", args, NO_CONVERSATION, "system", false, chatting)
     }
     title = generated
   }
-  if (focusedConnector.hasFocusedSession()) {
-    const refused = refusedByDaemon(title)
+  const hosted = hostedSession()
+  if (hosted != "") {
+    const refused = refusedByDaemon(hosted, title)
     if (refused != "") {
       return processSlashCommand.closed("title", args, `The title was not set \u{2014} ${refused}`, "system", false, chatting)
     }

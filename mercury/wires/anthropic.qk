@@ -1,10 +1,15 @@
 const OUTPUT = 32000
-const EARLY_STOPS = ["max_tokens", "model_context_window_exceeded", "refusal"]
+const EARLY_STOPS = ["max_tokens", "model_context_window_exceeded", "refusal", "schema_enforcement_failed"]
+const CUT_CALL_STOPS = ["max_tokens", "model_context_window_exceeded", "schema_enforcement_failed"]
 const SERVER_TOOL_ID = "srvtoolu_"
 
-type Block = { kind: string, id: string, name: string, seal: string, pieces: string[], given: string, open: bool }
+const HANDOVER = "fallback"
 
-type Stream = { ids: wirecore.CallIds, blocks: Block[], places: Map<string, int>, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[], started: bool, settled: bool, refusal: dialog.Refusal | null, fallback: dialog.Fallback | null }
+type Attempt = { model: string, usage: dialog.Usage, fellBack: bool }
+
+type Block = { kind: string, id: string, name: string, seal: string, pieces: string[], given: string, open: bool, answer?: spokenAnswer.Heard }
+
+type Stream = { ids: wirecore.CallIds, blocks: Block[], places: Map<string, int>, stop: string, done: bool, whole: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[], started: bool, settled: bool, refusal: dialog.Refusal | null, handovers: dialog.Fallback[], attempts: Attempt[] }
 
 function safeToolId(id: string): bool {
   for (let i = 0; i < id.length; i += 1) {
@@ -14,6 +19,14 @@ function safeToolId(id: string): bool {
     }
   }
   return id != ""
+}
+
+function safeToolIdsIn(turn: dialog.Turn): bool {
+  return turn.parts.every(part => (part.kind != "call" && part.kind != "result") || part.id == "" || safeToolId(part.id))
+}
+
+function withSafeToolIds(r: dialog.Request, history: dialog.Turn[]): dialog.Turn[] {
+  return r.toolIdsSafe == true ? history : normalizeAnthropicToolIds(history)
 }
 
 function normalizeAnthropicToolIds(history: dialog.Turn[]): dialog.Turn[] {
@@ -47,33 +60,87 @@ function normalizeAnthropicToolIds(history: dialog.Turn[]): dialog.Turn[] {
   return history.map(turn => ({ ...turn, parts: turn.parts.map(part => part.kind == "call" || part.kind == "result" ? { ...part, id: replacements.get(part.id) ?? part.id } : part) }))
 }
 
+type Declared = { form: string, listed: Set<string>, added: Map<string, int>, replies: int, handovers: bool }
+
+const UNDECLARED: Declared = { form: "", listed: new Set(), added: new Map(), replies: 0, handovers: false }
+
+function declaredBy(r: dialog.Request): Declared {
+  let listed: Set<string> = new Set()
+  let added: Map<string, int> = new Map()
+  if (r.deferral == "block") {
+    for (const tool of r.tools) listed.add(tool.name)
+    for (const step of r.toolSteps ?? []) {
+      for (const tool of step.additions) added.set(tool.name, added.get(tool.name) ?? step.beforeReply)
+    }
+  }
+  return { form: r.deferral ?? "", listed, added, replies: 0, handovers: r.fallbacks == true }
+}
+
+function replied(turn: dialog.Turn): bool {
+  return turn.role == "assistant" && turn.parts.length > 0
+}
+
+function admissionText(references: string[], declared: Declared): string {
+  if (declared.form == "") return prompts.STRIPPED_ADMISSION_RECORD_TEXT
+  if (declared.form != "block") return prompts.admissionRecordText(references, declared.form == "text-append")
+  const added = references.filter(name => (declared.added.get(name) ?? declared.replies) < declared.replies)
+  return added.length > 0 ? prompts.admissionRecordText(added, false) : `${loadedToolWords.GONE}\n${references.join("\n")}`
+}
+
+function declaredSteps(r: dialog.Request): dialog.ToolStep[] {
+  let known: Set<string> = new Set()
+  for (const tool of r.tools) known.add(tool.name)
+  let steps: dialog.ToolStep[] = []
+  for (const step of r.toolSteps ?? []) {
+    const removals = step.removals.filter(name => known.has(name))
+    for (const tool of step.additions) known.add(tool.name)
+    if (removals.length > 0 || step.additions.length > 0) steps.push({ ...step, removals })
+  }
+  return steps
+}
+
+type Told = { turns: dialog.Turn[], reminders: apiPlan.TurnReminder[], changes: dialog.ToolStep[], efforts: dialog.MessageEffortStep[] }
+
 type WireRow = { kind: "turn", at: int } | { kind: "reminder", at: int } | { kind: "change", step: dialog.ToolStep } | { kind: "effort", effort: string }
 
-function wireRows(r: dialog.Request, scoped: apiPlan.ScopedMessages): WireRow[] {
-  const turns = scoped.turns
-  const reminders = scoped.reminders
-  const changes = r.toolSteps ?? []
-  const steps = r.effortSteps ?? []
+function toldBy(r: dialog.Request): Told {
+  const scoped = apiPlan.scopeMessages(r.history, r.turnScope == true)
+  return { turns: withSafeToolIds(r, scoped.turns), reminders: scoped.reminders, changes: declaredSteps(r), efforts: r.effortSteps ?? [] }
+}
+
+function remindersUntil(reminders: apiPlan.TurnReminder[], turn: int): apiPlan.TurnReminder[] {
+  return reminders.filter(reminder => reminder.after < turn)
+}
+
+function wireRows(r: dialog.Request, told: Told, from: int, answered: int): WireRow[] {
+  const { turns, reminders, changes, efforts } = told
   let rows: WireRow[] = []
-  let pending = 0
-  let replies = 0
-  for (let at = 0; at < turns.length; at += 1) {
+  let pending = remindersUntil(reminders, from).length
+  let replies = answered
+  for (let at = from; at < turns.length; at += 1) {
     const turn = turns[at]
     if (turn.parts.length > 0) {
       rows.push({ kind: "turn", at })
     }
+    const afterTurn = rows.length
     while (pending < reminders.length && reminders[pending].after == at) {
       rows.push({ kind: "reminder", at: pending })
       pending += 1
     }
-    if (turn.role == "assistant" && turn.parts.length > 0) replies += 1
+    if (replied(turn)) replies += 1
     if (changes.length > 0 && turn.role == "user" && turn.parts.length > 0 && (at + 1 == turns.length || turns[at + 1].role == "assistant")) {
       for (const change of changes) {
         if (change.beforeReply == replies) rows.push({ kind: "change", step: change })
       }
     }
-    for (const step of steps) {
-      if (step.after == at) rows.push({ kind: "effort", effort: step.effort })
+    for (const step of efforts) {
+      if (step.after != at) continue
+      const row: WireRow = { kind: "effort", effort: step.effort }
+      if (replies == 0 && (r.prefix?.system ?? []).some(block => block.afterOpening == true)) {
+        rows.splice(afterTurn, 0, row)
+      } else {
+        rows.push(row)
+      }
     }
   }
   return rows
@@ -82,7 +149,7 @@ function wireRows(r: dialog.Request, scoped: apiPlan.ScopedMessages): WireRow[] 
 function wireRowMessages(r: dialog.Request): int[] {
   let out: int[] = []
   let message = 0
-  for (const row of wireRows(r, apiPlan.scopeMessages(r.history, r.turnScope == true))) {
+  for (const row of wireRows(r, toldBy(r), 0, 0)) {
     if (row.kind == "turn") {
       out.push(message)
       message += 1
@@ -93,51 +160,207 @@ function wireRowMessages(r: dialog.Request): int[] {
   return out
 }
 
-function body(r: dialog.Request, road: anthropicClient.Road): string fails dialog.Fault {
-  let out: string[] = ["{\"model\":"]
-  json.quote(r.model, out)
-  out.push(",\"messages\":[")
-  const prefix = r.prefix
-  const marker: dialog.CacheMarker | null = prefix == null ? null : prefix.marker
-  const head: dialog.CacheMarker | null = prefix == null ? null : prefix.head ?? null
-  let gap = ""
-  let sent = 0
-  const scoped = apiPlan.scopeMessages(r.history, r.turnScope == true)
-  const turns = normalizeAnthropicToolIds(scoped.turns)
-  for (const row of wireRows(r, scoped)) {
-    if (row.kind == "turn") {
-      const turn = turns[row.at]
-      out.push(`${gap}{"role":"${turn.role}","content":[`)
-      gap = ","
-      for (let i = 0; i < turn.parts.length; i += 1) {
-        out.push(i == 0 ? "" : ",")
-        const mark = marker != null && marker.turn == sent && marker.part == i ? control(marker.cacheControl) : head != null && head.turn == sent && head.part == i ? control(head.cacheControl) : ""
-        if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", mark, r.deferral ?? "", out)) {
-          fail wirecore.fault("bad_request", `${r.model}: invalid ${turn.parts[i].kind} at message ${row.at + 1}, block ${i + 1}`)
-        }
-      }
-      out.push("]}")
-      sent += 1
-    } else if (row.kind == "reminder") {
-      out.push(",{\"role\":\"system\",\"clear_at\":\"next_user_message\",\"content\":[{\"type\":\"text\",\"text\":")
-      json.quote(scoped.reminders[row.at].text, out)
-      out.push("}]}")
-    } else if (row.kind == "change") {
-      if (!toolChange(r, row.step, out)) {
-        fail wirecore.fault("bad_request", "invalid input schema for a tool")
-      }
-    } else {
-      out.push(`${gap}${messageEffort.messageEffortRow(row.effort)}`)
-      gap = ","
+const SENT_A_SEAT = 2
+
+const MARKS_MOST = 4
+
+type Marks = { marker: dialog.CacheMarker | null, head: dialog.CacheMarker | null, earlier: dialog.CacheMarker | null }
+
+type Place = { turns: int, placed: int, replies: int }
+
+const START: Place = { turns: 0, placed: 0, replies: 0 }
+
+type Written = { turn: int, until: Place, bare: string, sent: string }
+
+type Sent = { turns: dialog.Turn[], texts: string[] }
+
+let sentHeld: Map<string, Sent[]> = new Map()
+
+function continues(kept: Sent, turns: dialog.Turn[]): bool {
+  return dialog.sameChat(kept.turns, turns)
+}
+
+door function sentBefore(seat: string, turns: dialog.Turn[]): Sent | null {
+  for (const kept of sentHeld.get(seat) ?? []) {
+    if (continues(kept, turns)) {
+      return kept
     }
   }
-  out.push("],\"system\":[")
+  return null
+}
+
+door function keepSent(seat: string, now: Sent) {
+  const others = (sentHeld.get(seat) ?? []).filter(kept => !continues(kept, now.turns))
+  sentHeld.set(seat, [now, ...others].slice(0, SENT_A_SEAT))
+}
+
+door function released(seat: string) {
+  sentHeld.delete(seat)
+  anthropicThread.rested(seat)
+}
+
+door function rested() {
+  sentHeld = new Map()
+  anthropicThread.restsAlone()
+}
+
+door function forgotten() {
+  sentHeld = new Map()
+  anthropicThread.forgotten()
+}
+
+function textBefore(before: Sent | null, at: int, turn: dialog.Turn): string {
+  return before != null && at < before.turns.length && before.turns[at] == turn ? before.texts[at] : ""
+}
+
+function handover(part: dialog.Part): bool {
+  return part.kind == "server" && part.name == HANDOVER
+}
+
+function plain(turn: dialog.Turn): bool {
+  return !turn.parts.some(part => handover(part) || (part.kind == "result" && (part.references ?? []).length > 0))
+}
+
+function messageText(turn: dialog.Turn, at: int, model: string, declared: Declared, marks: dialog.CacheMarker[]): string fails dialog.Fault {
+  let out: string[] = [`{"role":"${turn.role}","content":[`]
+  let begun = false
+  for (let i = 0; i < turn.parts.length; i += 1) {
+    if (handover(turn.parts[i]) && !declared.handovers) {
+      continue
+    }
+    out.push(begun ? "," : "")
+    begun = true
+    const mark = marks.find(held => held.part == i)
+    if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", mark == null ? "" : control(mark.cacheControl), declared, out)) {
+      fail wirecore.fault("bad_request", `${model}: invalid ${turn.parts[i].kind} at message ${at + 1}, block ${i + 1}`)
+    }
+  }
+  out.push("]}")
+  return out.join("")
+}
+
+function replyText(parts: dialog.Part[]): string {
+  const read = parts.map(spokenAnswer.asCall).map(part => part.kind == "call" ? { ...part, text: json.stringify(wirecore.parse(part.text)) } : part)
+  return messageText({ role: "assistant", parts: read }, 0, "", UNDECLARED, []) catch { return "" }
+}
+
+function reminderText(text: string): string {
+  return `{"role":"system","clear_at":"next_user_message","content":[{"type":"text","text":${wirecore.quote(text)}}]}`
+}
+
+function written(r: dialog.Request, told: Told, marks: Marks, from: Place, before: Sent | null): Written[] fails dialog.Fault {
+  let rows: Written[] = []
+  let until = from
+  let declared = { ...declaredBy(r), replies: from.replies }
+  const lines = wireRows(r, told, from.turns, from.replies)
+  const last = lines.at(-1)
+  const marker = marks.marker
+  const addition = marker != null && marker.turn == told.turns.length - 1 && r.skipCacheWrite != true && last != null && last.kind == "change" && last.step.additions.length > 0 ? marker.cacheControl : null
+  for (const row of lines) {
+    if (row.kind != "turn") {
+      const text = row.kind == "reminder" ? reminderText(told.reminders[row.at].text) : row.kind == "change" ? toolChange(r, row.step, null) : messageEffort.messageEffortRow(row.effort)
+      const sent = row.kind == "change" && addition != null && rows.length == lines.length - 1 ? toolChange(r, row.step, addition) : text
+      rows.push({ turn: -1, until, bare: text, sent })
+      continue
+    }
+    const turn = told.turns[row.at]
+    const held = plain(turn) ? textBefore(before, row.at, turn) : ""
+    const bare = held != "" ? held : messageText(turn, row.at, r.model, declared, [])
+    const here = [addition == null ? marker : null, marks.head, marks.earlier].flatMap(mark => mark != null && mark.turn == until.placed ? [mark] : [])
+    const sent = here.length == 0 ? bare : messageText(turn, row.at, r.model, declared, here)
+    if (replied(turn)) declared.replies += 1
+    until = { turns: row.at + 1, placed: until.placed + 1, replies: declared.replies }
+    rows.push({ turn: row.at, until, bare, sent })
+  }
+  return rows
+}
+
+function sentRows(r: dialog.Request, told: Told, marks: Marks, keep: bool): Written[] fails dialog.Fault {
+  const seat = r.seat ?? ""
+  const rows = written(r, told, marks, START, sentBefore(seat, told.turns))
+  if (keep && told.turns.length > 0) {
+    let texts = told.turns.map(_ => "")
+    for (const row of rows) {
+      if (row.turn >= 0 && plain(told.turns[row.turn])) texts[row.turn] = row.bare
+    }
+    keepSent(seat, { turns: told.turns, texts })
+  }
+  return rows
+}
+
+type Onward = { from: string, rows: Written[] }
+
+type Opened = { rows: Written[], thread: string }
+
+function onward(r: dialog.Request, told: Told, marks: Marks, fixed: string): Onward | null fails dialog.Fault {
+  const thread = r.thread
+  const seat = r.seat ?? ""
+  const held = thread == null ? null : anthropicThread.kept(seat, thread.now, fixed)
+  if (thread == null || held == null) return null
+  const known = held.known
+  const near = known != null && anthropicThread.begins(told, known) ? known : null
+  const marker = marks.marker
+  const first: dialog.CacheMarker | null = marker == null || fixedMarks(r) + 2 > MARKS_MOST ? null : { ...marker, turn: held.placed + 1, part: 0 }
+  const rows = written(r, told, { marker, head: first, earlier: null }, near?.until ?? START, null)
+  const fresh = anthropicThread.news(held, told, rows, near)
+  if (fresh.length == 0) return null
+  anthropicThread.asked(seat, thread.now, anthropicThread.gone(held, told, rows, fresh), seat != "" || anthropicThread.begunWith() ? null : anthropicThread.untilReply(told, rows, near?.rows ?? 0, near?.mid ?? shash256.fresh()))
+  return { from: held.id, rows: fresh }
+}
+
+function fixedMarks(r: dialog.Request): int {
+  const system = r.prefix?.system ?? []
+  return system.filter(block => block.cacheControl != null && block.afterOpening != true).length + (toolsMark(system) != null && r.tools.length > 0 ? 1 : 0)
+}
+
+function fixedBy(r: dialog.Request, road: anthropicClient.Road): string {
+  return [r.thread?.fixed ?? "", r.model, r.tools.length > 0 ? r.toolChoiceWire ?? "" : "", r.thinking ?? "", r.keepThinking == true ? "kept" : "", r.effort, r.outputFormat ?? "", r.betas ?? "", road.kind, road.account].join("\n")
+}
+
+function opened(r: dialog.Request, told: Told, marks: Marks, thread: dialog.ThreadAsk, fixed: string): Opened fails dialog.Fault {
+  const seat = r.seat ?? ""
+  const rows = written(r, told, marks, START, null)
+  if (anthropicThread.rests(seat, thread.now, rows.length)) {
+    return { rows, thread: "" }
+  }
+  anthropicThread.asked(seat, thread.now, anthropicThread.opened(told, rows, fixed), seat != "" || anthropicThread.begunWith() ? null : anthropicThread.untilReply(told, rows, 0, shash256.fresh()))
+  return { rows, thread: ",\"thread\":{\"type\":\"create\"}" }
+}
+
+function body(r: dialog.Request, road: anthropicClient.Road, keep: bool = true): string fails dialog.Fault {
+  const thread = r.thread
+  const marks: Marks = { marker: r.prefix?.marker, head: r.prefix?.head, earlier: r.prefix?.earlier }
+  const told = toldBy(r)
+  const fixed = fixedBy(r, road)
+  const gone = onward(r, told, marks, fixed)
+  const sent: Opened = gone != null ? { rows: gone.rows, thread: `,"thread":{"type":"continue","previous_message_id":${wirecore.quote(gone.from)}}` } : thread == null ? { rows: sentRows(r, told, marks, keep), thread: "" } : opened(r, told, marks, thread, fixed)
+  let out: string[] = [`{"model":${wirecore.quote(r.model)}`]
+  if (gone == null || road.kind == "claude") {
+    out.push(`,${systemAndTools(r, road, gone == null && crowded(r))}`)
+  }
+  out.push(",\"messages\":[")
+  for (let i = 0; i < sent.rows.length; i += 1) {
+    out.push(i == 0 ? "" : ",")
+    out.push(sent.rows[i].sent)
+  }
+  out.push(`]${choice(r)}${sent.thread}${tail(r, false)}`)
+  return out.join("")
+}
+
+function crowded(r: dialog.Request): bool {
+  return r.prefix?.earlier != null && fixedMarks(r) + (r.prefix?.head == null ? 2 : 3) > MARKS_MOST
+}
+
+function systemAndTools(r: dialog.Request, road: anthropicClient.Road, bare: bool): string fails dialog.Fault {
+  const prefix = r.prefix
+  let out: string[] = ["\"system\":["]
   const signed = road.kind == "claude"
   if (prefix != null) {
-    for (let i = 0; i < prefix.system.length; i += 1) {
+    const system = prefix.system.filter(block => block.afterOpening != true)
+    for (let i = 0; i < system.length; i += 1) {
       out.push(i == 0 ? "{\"type\":\"text\",\"text\":" : ",{\"type\":\"text\",\"text\":")
-      json.quote(prefix.system[i].text, out)
-      const held = prefix.system[i].cacheControl
+      json.quote(system[i].text, out)
+      const held = system[i].cacheControl
       out.push(held == null ? "}" : `${control(held)}}`)
     }
   } else {
@@ -153,22 +376,17 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
     }
   }
   out.push("],\"tools\":[")
-  if (!toolList(r, prefix == null ? null : toolsMark(prefix.system), out)) {
+  if (!toolList(r, prefix == null || bare ? null : toolsMark(prefix.system), out)) {
     fail wirecore.fault("bad_request", `invalid input schema for a tool`)
   }
   out.push("]")
-  const forced = r.toolChoiceWire ?? ""
-  if (forced != "" && r.tools.length > 0) {
-    out.push(`,"tool_choice":${forced}`)
-  }
-  const metadata = r.metadata ?? ""
-  if (metadata != "") {
-    out.push(",\"metadata\":{\"user_id\":")
-    json.quote(metadata, out)
-    out.push("}")
-  }
-  out.push(tail(r, false))
   return out.join("")
+}
+
+function choice(r: dialog.Request): string {
+  const forced = r.toolChoiceWire ?? ""
+  const metadata = r.metadata ?? ""
+  return `${forced != "" && r.tools.length > 0 ? `,"tool_choice":${forced}` : ""}${metadata != "" ? `,"metadata":{"user_id":${wirecore.quote(metadata)}}` : ""}`
 }
 
 function tail(r: dialog.Request, refresh: bool): string {
@@ -179,6 +397,9 @@ function tail(r: dialog.Request, refresh: bool): string {
     if (r.keepThinking ?? false) {
       out.push(',"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"}]}')
     }
+  }
+  if (!refresh && r.fallbacks == true) {
+    out.push(",\"fallbacks\":\"default\"")
   }
   const temperature = r.temperature
   if (temperature != null) {
@@ -224,29 +445,28 @@ function toolJson(r: dialog.Request, tool: dialog.Tool, mark: string, mut out: s
   return true
 }
 
-function toolChange(r: dialog.Request, change: dialog.ToolStep, mut out: string[]): bool {
-  out.push(',{"role":"system","content":[')
-  let gap = ""
-  for (const name of change.removals) {
-    out.push(gap + '{"type":"tool_removal","tool":{"type":"tool_reference","name":')
-    json.quote(name, out)
-    out.push("}}")
-    gap = ","
-  }
-  for (const addition of change.additions) {
-    const declared = r.tools.find(t => t.name == addition.name)
-    if (declared != null && declared.deferred == true && declared.schema == addition.schema && declared.description == addition.description && (declared.strict == true) == (addition.strict == true)) {
-      out.push(gap + '{"type":"tool_addition","tool":{"type":"tool_reference","name":')
-      json.quote(addition.name, out)
-    } else {
-      out.push(gap + '{"type":"tool_addition","tool":{"type":"tool_definition","definition":')
-      if (!toolJson(r, addition, "", out)) return false
+function toolChange(r: dialog.Request, change: dialog.ToolStep, mark: dialog.CacheControl | null): string fails dialog.Fault {
+  let blocks = change.removals.map(name => `{"type":"tool_removal","tool":{"type":"tool_reference","name":${wirecore.quote(name)}}}`)
+  if (change.beforeReply == 0) {
+    for (const block of r.prefix?.system ?? []) {
+      if (block.afterOpening == true) blocks.push(`{"type":"text","text":${wirecore.quote(block.text)}}`)
     }
-    out.push("}}")
-    gap = ","
   }
-  out.push("]}")
-  return true
+  for (let i = 0; i < change.additions.length; i += 1) {
+    const addition = change.additions[i]
+    const cache = mark != null && i == change.additions.length - 1 ? control(mark) : ""
+    const declared = r.tools.find(t => t.name == addition.name)
+    if (declared != null && declared.deferred == true && declared.schema == addition.schema && declared.description == addition.description) {
+      blocks.push(`{"type":"tool_addition","tool":{"type":"tool_reference","name":${wirecore.quote(addition.name)}}${cache}}`)
+      continue
+    }
+    let out: string[] = []
+    if (!toolJson(r, addition, "", out)) {
+      fail wirecore.fault("bad_request", "invalid input schema for a tool")
+    }
+    blocks.push(`{"type":"tool_addition","tool":{"type":"tool_definition","definition":${out.join("")}}${cache}}`)
+  }
+  return `{"role":"system","content":[${blocks.join(",")}]}`
 }
 
 function toolsMark(system: dialog.TextBlockParam[]): dialog.CacheControl | null {
@@ -306,12 +526,12 @@ function blockKind(part: dialog.Part): string {
   return "block"
 }
 
-function wireMessage(turn: dialog.Turn, deferral: string): WireMessage {
+function wireMessage(turn: dialog.Turn, declared: Declared): WireMessage {
   let blocks: WireBlock[] = []
   for (let i = 0; i < turn.parts.length; i += 1) {
     const part = turn.parts[i]
     let out: string[] = []
-    wire(part, turn.role, i == 0 || turn.parts[i - 1].kind == "result", "", deferral, out)
+    wire(part, turn.role, i == 0 || turn.parts[i - 1].kind == "result", "", declared, out)
     blocks.push({ kind: blockKind(part), json: out.join(""), dead: part.kind == "text" && part.text == prompts.DEAD_THINKING_PLACEHOLDER })
   }
   return { role: turn.role, blocks, fields: "", id: turn.role == "assistant" ? turn.id ?? null : null }
@@ -381,7 +601,7 @@ function object(raw: string): bool {
   return value != null && value.kind == "map"
 }
 
-function wire(part: dialog.Part, role: string, leading: bool, mark: string, deferral: string, mut out: string[]): bool {
+function wire(part: dialog.Part, role: string, leading: bool, mark: string, declared: Declared, mut out: string[]): bool {
   switch (part.kind) {
     case "text":
       out.push("{\"type\":\"text\",\"text\":")
@@ -428,8 +648,9 @@ function wire(part: dialog.Part, role: string, leading: bool, mark: string, defe
       json.quote(part.id, out)
       const blocks = part.blocks ?? []
       const images = part.images ?? []
-      const references = part.references ?? []
-      if (references.length > 0 && deferral == "block") {
+      const named = part.references ?? []
+      const references = named.filter(name => declared.listed.has(name))
+      if (references.length > 0) {
         out.push(",\"content\":[")
         for (let i = 0; i < references.length; i += 1) {
           out.push(i == 0 ? "{\"type\":\"tool_reference\",\"tool_name\":" : ",{\"type\":\"tool_reference\",\"tool_name\":")
@@ -437,9 +658,9 @@ function wire(part: dialog.Part, role: string, leading: bool, mark: string, defe
           out.push("}")
         }
         out.push("]")
-      } else if (references.length > 0) {
+      } else if (named.length > 0) {
         out.push(",\"content\":[{\"type\":\"text\",\"text\":")
-        json.quote(deferral == "" ? prompts.STRIPPED_ADMISSION_RECORD_TEXT : prompts.admissionRecordText(references, deferral == "text-append"), out)
+        json.quote(admissionText(named, declared), out)
         out.push("}]")
       } else if (blocks.length > 0) {
         out.push(",\"content\":[")
@@ -486,12 +707,8 @@ function wire(part: dialog.Part, role: string, leading: bool, mark: string, defe
   return true
 }
 
-function quote(s: string): string {
-  return json.stringify({ kind: "string", string: s })
-}
-
 function start(ids: wirecore.CallIds): Stream {
-  return { ids, blocks: [], places: new Map(), stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [], started: false, settled: false, refusal: null, fallback: null }
+  return { ids, blocks: [], places: new Map(), stop: "", done: false, whole: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [], started: false, settled: false, refusal: null, handovers: [], attempts: [] }
 }
 
 function feed(mut state: Stream, event: events.Event): dialog.Event[] {
@@ -500,9 +717,9 @@ function feed(mut state: Stream, event: events.Event): dialog.Event[] {
   }
   const data = wirecore.parse(event.data)
   if (data == null) {
-    return failed(state, "protocol", "the provider sent an event that could not be read")
+    return faulted(state, wirecore.unreadable("the provider sent an event that could not be read"))
   }
-  return read(state, event.event == "message" ? text(member(data, "type")) : event.event, data)
+  return read(state, event.event == "message" ? text(wirecore.at(data, "type")) : event.event, data)
 }
 
 function framed(index: int, key: string, value: json.Value): json.Value {
@@ -524,16 +741,16 @@ function finite(mut state: Stream, body: string): dialog.Event[] {
   } catch (e: json.BadJson) {
     return failed(state, "protocol", "the provider sent an answer that could not be read")
   }
-  if (text(member(message, "type")) == "error") {
+  if (text(wirecore.at(message, "type")) == "error") {
     return read(state, "error", message)
   }
   let out = read(state, "message_start", framed(0, "message", message))
-  const content = member(message, "content")
+  const content = wirecore.at(message, "content")
   if (content != null && content.kind == "list") {
     for (let index = 0; index < content.list.length && state.fault == null; index += 1) {
       const block = content.list[index]
       out = out.concat(read(state, "content_block_start", framed(index, "content_block", block)))
-      if (text(member(block, "type")) == "thinking" && state.fault == null) {
+      if (text(wirecore.at(block, "type")) == "thinking" && state.fault == null) {
         out = out.concat(read(state, "content_block_delta", framed(index, "delta", block)))
       }
       if (state.fault == null) {
@@ -546,7 +763,7 @@ function finite(mut state: Stream, body: string): dialog.Event[] {
   }
   let ended: Map<string, json.Value> = new Map()
   ended.set("delta", message)
-  const usage = member(message, "usage")
+  const usage = wirecore.at(message, "usage")
   if (usage != null) {
     ended.set("usage", usage)
   }
@@ -558,107 +775,124 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
   const place = placeOf(data)
   switch (name) {
     case "message_start":
-      const message = member(data, "message")
-      const model = text(member(message, "model"))
-      state.id = text(member(message, "id"))
-      state.transformations = transformationsOf(member(message, "input_transformations"))
+      const message = wirecore.at(data, "message")
+      const model = text(wirecore.at(message, "model"))
+      state.id = text(wirecore.at(message, "id"))
+      state.transformations = transformationsOf(wirecore.at(message, "input_transformations"))
       state.started = true
-      let start: dialog.Event[] = state.id == "" ? [] : [said("message-id", -1, state.id, "", "")]
+      let start: dialog.Event[] = state.id == "" ? [] : [wirecore.event("message-id", -1, state.id, "", "")]
       if (model != "") {
         state.served = model
-        start.push(said("served-model", -1, "", "", model))
+        start.push(wirecore.event("served-model", -1, "", "", model))
       }
-      return [...start, ...tally(state, member(message, "usage"))]
+      return [...start, ...tally(state, wirecore.at(message, "usage"))]
     case "content_block_start":
-      const block = member(data, "content_block")
-      const kind = text(member(block, "type"))
-      const native = text(member(block, "id"))
-      const called = text(member(block, "name"))
+      const block = wirecore.at(data, "content_block")
+      const kind = text(wirecore.at(block, "type"))
+      const native = text(wirecore.at(block, "id"))
+      const called = text(wirecore.at(block, "name"))
       let id = native
-      let lead = text(member(block, "text"))
+      let lead = text(wirecore.at(block, "text"))
       let given = ""
       const index = state.blocks.length
       const closed = settled(state, false)
       state.places.set(place, index)
       if (kind == "tool_use") {
-        if (called == "") return failed(state, "protocol", "a tool call arrived without a name")
         if (native == "" || state.blocks.some(held => held.kind == "tool_use" && held.id == native)) {
           let ids = state.ids
           id = wirecore.callId(ids, "").id
           state.ids = ids
         }
-        const input = member(block, "input")
+        const input = wirecore.at(block, "input")
         given = input == null || input.kind != "map" || input.map.size == 0 ? "" : json.stringify(input)
       }
+      if (kind == "tool_use" && called == spokenAnswer.NAME) {
+        let answer = spokenAnswer.begins()
+        const words = spokenAnswer.hears(answer, given)
+        state.blocks.push({ kind: "text", id, name: called, seal: "", pieces: [words], given: "", open: true, answer })
+        return [...closed, wirecore.event("text-item-start", index, "", "", ""), ...heard("text", index, words)]
+      }
       if (kind == "server_tool_use") {
-        const asked = member(block, "input")
+        const asked = wirecore.at(block, "input")
         lead = asked == null || asked.kind != "map" || asked.map.size == 0 ? "" : json.stringify(asked)
+      }
+      if (kind == "fallback") {
+        lead = json.stringify(block)
       }
       if (kind == "web_search_tool_result") {
         const answered = block == null ? "{}" : json.stringify(block)
-        const content = member(block, "content")
-        state.blocks.push({ kind: kind, id: text(member(block, "tool_use_id")), name: "web_search", seal: "", pieces: [answered], given: "", open: true })
-        return [...closed, said("server_result", index, text(member(block, "tool_use_id")), "web_search", content == null ? "null" : json.stringify(content))]
+        const content = wirecore.at(block, "content")
+        state.blocks.push({ kind: kind, id: text(wirecore.at(block, "tool_use_id")), name: "web_search", seal: "", pieces: [answered], given: "", open: true })
+        return [...closed, wirecore.event("server_result", index, text(wirecore.at(block, "tool_use_id")), "web_search", content == null ? "null" : json.stringify(content))]
       }
-      state.blocks.push({ kind: kind, id: id, name: called, seal: text(member(block, "data")), pieces: [lead], given, open: true })
+      state.blocks.push({ kind: kind, id: id, name: called, seal: text(wirecore.at(block, "data")), pieces: [lead], given, open: true })
       if (kind == "fallback") {
-        const to = text(member(member(block, "to"), "model"))
-        state.fallback = { from: text(member(member(block, "from"), "model")), to, category: text(member(member(block, "trigger"), "category")) }
+        const to = text(wirecore.at(wirecore.at(block, "to"), "model"))
+        state.handovers.push({ from: text(wirecore.at(wirecore.at(block, "from"), "model")), to, category: text(wirecore.at(wirecore.at(block, "trigger"), "category")) })
         if (to != "" && to != state.served) {
           state.served = to
-          return [...closed, said("served-model", -1, "", "", to)]
+          return [...closed, wirecore.event("served-model", -1, "", "", to)]
         }
         return closed
       }
       if (kind == "tool_use") {
-        return [...closed, said("call_start", index, id, called, "")]
+        return called == "" ? closed : [...closed, wirecore.event("call_start", index, id, called, "")]
       }
       if (kind == "server_tool_use") {
-        return [...closed, said("server_call_start", index, id, called, lead)]
+        return [...closed, wirecore.event("server_call_start", index, id, called, lead)]
       }
-      return kind == "text" ? [...closed, said("text-item-start", index, "", "", ""), ...heard(kind, index, lead)] : closed
+      return kind == "text" ? [...closed, wirecore.event("text-item-start", index, "", "", ""), ...heard(kind, index, lead)] : closed
     case "content_block_delta":
       const at = state.places.get(place) ?? -1
       if (at < 0 || (state.blocks[at].kind == "tool_use" && !state.blocks[at].open)) {
         return failed(state, "protocol", "a delta arrived outside its content block")
       }
-      const delta = member(data, "delta")
+      const delta = wirecore.at(data, "delta")
       const moved = state.blocks[at].kind
-      const partial = member(delta, "partial_json")
-      const piece = moved == "tool_use" || moved == "server_tool_use" ? (partial == null || partial.kind == "string" ? text(partial) : json.stringify(partial)) : text(member(delta, "text")) + text(member(delta, "thinking"))
+      const partial = wirecore.at(delta, "partial_json")
+      let answer = state.blocks[at].answer
+      if (answer != null) {
+        const words = spokenAnswer.hears(answer, text(partial))
+        state.blocks[at].answer = answer
+        state.blocks[at].pieces.push(words)
+        return heard("text", at, words)
+      }
+      const piece = moved == "tool_use" || moved == "server_tool_use" ? (partial == null || partial.kind == "string" ? text(partial) : json.stringify(partial)) : text(wirecore.at(delta, "text")) + text(wirecore.at(delta, "thinking"))
       state.blocks[at].pieces.push(piece)
-      state.blocks[at].seal += text(member(delta, "signature"))
-      return heard(moved == "tool_use" ? "arguments" : moved == "server_tool_use" ? "server_arguments" : moved == "text" || moved == "thinking" ? moved : "", at, piece)
+      state.blocks[at].seal += text(wirecore.at(delta, "signature"))
+      return heard(moved == "tool_use" ? (state.blocks[at].name == "" ? "" : "arguments") : moved == "server_tool_use" ? "server_arguments" : moved == "text" || moved == "thinking" ? moved : "", at, piece)
     case "content_block_stop":
       return closing(state, state.places.get(place) ?? -1)
     case "message_delta":
-      const reason = text(member(member(data, "delta"), "stop_reason"))
+      const reason = text(wirecore.at(wirecore.at(data, "delta"), "stop_reason"))
       if (reason != "") {
         state.stop = reason
       }
-      const details = member(member(data, "delta"), "stop_details") ?? member(data, "stop_details")
-      if (reason == "refusal" || text(member(details, "type")) == "refusal") {
-        state.refusal = { category: text(member(details, "category")), explanation: text(member(details, "explanation")) }
+      const details = wirecore.at(wirecore.at(data, "delta"), "stop_details") ?? wirecore.at(data, "stop_details")
+      if (reason == "refusal" || text(wirecore.at(details, "type")) == "refusal") {
+        state.refusal = { category: text(wirecore.at(details, "category")), explanation: text(wirecore.at(details, "explanation")) }
       }
       state.settled = true
-      return tally(state, member(data, "usage"))
+      state.attempts = attemptsOf(wirecore.at(wirecore.at(data, "usage"), "iterations"))
+      return tally(state, wirecore.at(data, "usage"))
     case "message_stop":
       const ended = EARLY_STOPS.includes(state.stop) ? [] : settled(state, true)
       if (!EARLY_STOPS.includes(state.stop) && state.blocks.some(held => held.open)) {
         return ended
       }
       state.done = true
-      if (state.stop == "model_context_window_exceeded") {
-        return failed(state, "context_length", "the reply exceeded the model's context window")
+      state.whole = true
+      if (state.stop == "model_context_window_exceeded" && !state.blocks.some(holdsAnswer)) {
+        return faulted(state, { kind: "context_length", code: state.stop, message: "the reply exceeded the model's context window", retryMs: -1 })
       }
-      return [...ended, said("stop", -1, "", "", ending(state))]
+      return [...ended, wirecore.event("stop", -1, "", "", ending(state))]
     case "error":
-      const problem = member(data, "error")
-      const word = text(member(problem, "type"))
+      const problem = wirecore.at(data, "error")
+      const word = text(wirecore.at(problem, "type"))
       const sorted = sort(word)
       if (sorted == "rate_limit" || sorted == "overloaded") {
         const status = statusOf(word)
-        return faulted(state, { kind: sorted, message: `the provider reported ${word}`, retryMs: -1, status, code: `api-${word}`, said: text(member(problem, "message")), wire: `${status} ${json.stringify(data)}`, inStream: true, retryable: true })
+        return faulted(state, { kind: sorted, message: `the provider reported ${word}`, retryMs: -1, status, code: `api-${word}`, said: text(wirecore.at(problem, "message")), wire: `${status} ${json.stringify(data)}`, inStream: true, retryable: true })
       }
       return failed(state, sorted, sorted == "protocol" ? "the provider reported an error this program does not know" : `the provider reported ${word}`)
   }
@@ -666,7 +900,7 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
 }
 
 function placeOf(data: json.Value): string {
-  const given = member(data, "index")
+  const given = wirecore.at(data, "index")
   return given == null ? "" : given.kind == "string" ? given.string : json.stringify(given)
 }
 
@@ -676,12 +910,13 @@ function closing(mut state: Stream, at: int): dialog.Event[] {
   }
   state.blocks[at].open = false
   const held = state.blocks[at]
-  if (held.kind == "text") return [said("text-item-done", at, "", "", "")]
+  if (held.kind == "text") return [wirecore.event("text-item-done", at, "", "", "")]
   if (held.kind != "tool_use" && held.kind != "server_tool_use") return []
   const input = inputOf(held)
   const whole = input == "" ? "{}" : input
   if (held.kind == "tool_use") state.blocks[at].pieces = [whole]
-  return [said(held.kind == "tool_use" ? "call_stop" : "server_call_stop", at, held.id, held.name, whole)]
+  if (held.kind == "tool_use" && held.name == "") return []
+  return [wirecore.event(held.kind == "tool_use" ? "call_stop" : "server_call_stop", at, held.id, held.name, whole)]
 }
 
 function inputOf(block: Block): string {
@@ -705,11 +940,7 @@ function heard(kind: string, index: int, piece: string): dialog.Event[] {
   if (kind == "" || piece == "") {
     return []
   }
-  return [said(kind, index, "", "", piece)]
-}
-
-function said(kind: string, index: int, id: string, name: string, words: string): dialog.Event {
-  return { kind: kind, index: index, id: id, name: name, text: words, usage: null, fault: null }
+  return [wirecore.event(kind, index, "", "", piece)]
 }
 
 function statusOf(word: string): int {
@@ -758,20 +989,21 @@ function tally(mut state: Stream, usage: json.Value | null): dialog.Event[] {
   if (usage == null || usage.kind != "map") {
     return []
   }
-  const fresh = count(member(usage, "input_tokens"))
-  const written = count(member(usage, "cache_creation_input_tokens"))
-  const cached = count(member(usage, "cache_read_input_tokens"))
+  const fresh = count(wirecore.at(usage, "input_tokens"))
+  const written = count(wirecore.at(usage, "cache_creation_input_tokens"))
+  const cached = count(wirecore.at(usage, "cache_read_input_tokens"))
   const was = state.usage
   state.usage = {
-    fresh: later(fresh, state.usage.fresh),
-    output: later(count(member(usage, "output_tokens")), state.usage.output),
-    cached: later(cached, state.usage.cached),
-    reasoning: later(count(member(member(usage, "output_tokens_details"), "thinking_tokens")), state.usage.reasoning),
-    total: -1, written: later(written, state.usage.written)
+    fresh: completions.later(fresh, state.usage.fresh),
+    output: completions.later(count(wirecore.at(usage, "output_tokens")), state.usage.output),
+    cached: completions.later(cached, state.usage.cached),
+    reasoning: completions.later(count(wirecore.at(wirecore.at(usage, "output_tokens_details"), "thinking_tokens")), state.usage.reasoning),
+    total: -1, written: completions.later(written, state.usage.written),
+    statedCost: wirecore.statedCost(usage) ?? was.statedCost
   }
-  const made = member(usage, "cache_creation")
-  const short = later(count(member(made, "ephemeral_5m_input_tokens")), was.written5m ?? -1)
-  const long = later(count(member(made, "ephemeral_1h_input_tokens")), was.written1h ?? -1)
+  const made = wirecore.at(usage, "cache_creation")
+  const short = completions.later(count(wirecore.at(made, "ephemeral_5m_input_tokens")), was.written5m ?? -1)
+  const long = completions.later(count(wirecore.at(made, "ephemeral_1h_input_tokens")), was.written1h ?? -1)
   if (short >= 0) {
     state.usage.written5m = short
   }
@@ -781,8 +1013,41 @@ function tally(mut state: Stream, usage: json.Value | null): dialog.Event[] {
   return [{ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null }]
 }
 
-function later(seen: int, was: int): int {
-  return seen < 0 ? was : seen
+function attemptsOf(rows: json.Value | null): Attempt[] {
+  if (rows == null || rows.kind != "list") {
+    return []
+  }
+  let attempts: Attempt[] = []
+  for (const row of rows.list) {
+    const kind = text(wirecore.at(row, "type"))
+    if (kind == "message" || kind == "fallback_message") {
+      const made = wirecore.at(row, "cache_creation")
+      attempts.push({
+        model: text(wirecore.at(row, "model")), fellBack: kind == "fallback_message",
+        usage: {
+          ...wirecore.unknown(), fresh: count(wirecore.at(row, "input_tokens")), output: count(wirecore.at(row, "output_tokens")), cached: count(wirecore.at(row, "cache_read_input_tokens")), written: count(wirecore.at(row, "cache_creation_input_tokens")),
+          written5m: count(wirecore.at(made, "ephemeral_5m_input_tokens")), written1h: count(wirecore.at(made, "ephemeral_1h_input_tokens"))
+        }
+      })
+    }
+  }
+  return attempts
+}
+
+function declinedOf(state: Stream): dialog.Declined[] {
+  let declined: dialog.Declined[] = []
+  for (const handover of state.handovers) {
+    const attempt = state.attempts.find(each => !each.fellBack && each.model == handover.from)
+    if (attempt == null) {
+      continue
+    }
+    declined.push({ model: attempt.model, category: handover.category, usage: attempt.usage })
+  }
+  return declined
+}
+
+function answered(blocks: Block[], block: Block): bool {
+  return block.kind == "web_search_tool_result" || (block.kind == "server_tool_use" && blocks.some(each => each.kind == "web_search_tool_result" && each.id == block.id))
 }
 
 function stands(mut state: Stream, ended: string): bool {
@@ -818,13 +1083,17 @@ function transformationsOf(list: json.Value | null): dialog.InputTransformation[
     return out
   }
   for (const entry of list.list) {
-    const kind = member(entry, "type")
+    const kind = wirecore.at(entry, "type")
     if (kind == null || kind.kind != "string") {
       continue
     }
-    out.push({ type: kind.string, path: text(member(entry, "path")), reason: text(member(entry, "reason")) })
+    out.push({ type: kind.string, path: text(wirecore.at(entry, "path")), reason: text(wirecore.at(entry, "reason")) })
   }
   return out
+}
+
+function holdsAnswer(block: Block): bool {
+  return block.kind == "tool_use" || (block.kind == "text" && block.pieces.join("").trim() != "")
 }
 
 function ending(state: Stream): string {
@@ -841,7 +1110,7 @@ function cutTail(block: Block, stop: string): bool {
   if (block.kind == "text") {
     return true
   }
-  if (block.kind != "tool_use" || stop != "max_tokens") {
+  if (block.kind != "tool_use" || !CUT_CALL_STOPS.includes(stop)) {
     return false
   }
   const input = block.pieces.join("")
@@ -868,9 +1137,13 @@ function finish(state: Stream): dialog.Reply {
   if (refusal != null) {
     reply.refusal = refusal
   }
-  const fallback = state.fallback
-  if (fallback != null) {
-    reply.fallback = fallback
+  const given = state.blocks.findLastIndex(block => block.kind == "fallback")
+  if (state.handovers.length > 0) {
+    reply.fallback = state.handovers[state.handovers.length - 1]
+  }
+  if (state.handovers.length > 0 || state.attempts.some(attempt => attempt.fellBack)) {
+    reply.fellBack = true
+    reply.declined = declinedOf(state)
   }
   if (reply.fault == null && !state.done) {
     reply.fault = { kind: "cut_off", message: "the reply ended before the provider finished it", retryMs: -1, cut: { events: 0, blocks: state.blocks.length, silentMs: 0, words: "" } }
@@ -886,8 +1159,14 @@ function finish(state: Stream): dialog.Reply {
   }
   if (sound) {
     reply.stop = ending(state)
+    reply.whole = state.whole && !state.blocks.some(block => block.open)
   }
-  for (const block of state.blocks) {
+  for (let at = 0; at < state.blocks.length; at += 1) {
+    const block = state.blocks[at]
+    if (at < given && !(block.kind == "text" || block.kind == "fallback" || answered(state.blocks, block))) {
+      continue
+    }
+    const told = reply.parts.length
     if (sound && block.open && !cutTail(block, state.stop)) {
       if (block.kind == "thinking") {
         reply.reasoningOnly = true
@@ -896,29 +1175,25 @@ function finish(state: Stream): dialog.Reply {
     }
     const whole = block.pieces.join("")
     if (block.kind == "text" && whole != "") {
-      reply.parts.push(dialog.text(whole))
-    } else if (block.kind == "tool_use" && sound && (reply.stop == "tool_use" || reply.stop == "max_tokens")) {
+      reply.parts.push({ kind: "text", id: block.id, text: whole })
+    } else if (block.kind == "tool_use" && sound && (reply.stop == "tool_use" || CUT_CALL_STOPS.includes(reply.stop))) {
       reply.parts.push(dialog.call(block.id, block.name, whole == "" ? "{}" : whole))
     } else if (block.kind == "thinking" && sound) {
-      reply.parts.push(dialog.thinking("", `{"type":"thinking","thinking":${quote(whole)},"signature":${quote(block.seal)}}`))
+      reply.parts.push(dialog.thinking("", `{"type":"thinking","thinking":${json.stringify(whole)},"signature":${json.stringify(block.seal)}}`))
     } else if (block.kind == "server_tool_use" && sound && block.id.startsWith(SERVER_TOOL_ID)) {
-      reply.parts.push(dialog.server(block.id, block.name, `{"type":"server_tool_use","id":${quote(block.id)},"name":${quote(block.name)},"input":${whole == "" ? "{}" : whole}}`))
-    } else if (block.kind == "web_search_tool_result" && sound && block.id.startsWith(SERVER_TOOL_ID)) {
+      reply.parts.push(dialog.server(block.id, block.name, `{"type":"server_tool_use","id":${json.stringify(block.id)},"name":${json.stringify(block.name)},"input":${object(whole) ? whole : "{}"}}`))
+    } else if (block.kind == "web_search_tool_result" && sound && block.id.startsWith(SERVER_TOOL_ID) && object(whole)) {
       reply.parts.push(dialog.server(block.id, "web_search_tool_result", whole))
     } else if (block.kind == "redacted_thinking" && sound) {
-      reply.parts.push(dialog.thinking("", `{"type":"redacted_thinking","data":${quote(block.seal)}}`))
+      reply.parts.push(dialog.thinking("", `{"type":"redacted_thinking","data":${json.stringify(block.seal)}}`))
+    } else if (block.kind == "fallback" && sound && object(whole)) {
+      reply.parts.push(dialog.server("", HANDOVER, whole))
     }
+    if (reply.parts.length == told && !(block.kind == "text" && whole == "")) reply.whole = false
   }
   return reply
 }
 
-
-function member(v: json.Value | null, name: string): json.Value | null {
-  if (v == null || v.kind != "map") {
-    return null
-  }
-  return v.map.get(name)
-}
 
 function text(v: json.Value | null): string {
   if (v == null || v.kind != "string") {

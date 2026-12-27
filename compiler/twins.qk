@@ -1,0 +1,186 @@
+type Words = { at: int, name: string, words: string[], form: string, own: bool }
+
+const MOST = 12
+
+const LEAST = 8
+
+const APART = 8
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  let found: Words[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.GLOBAL && read(t, t.nodes[root].tok)) {
+      const value = t.nodes[root].kids[1]
+      const whole = value >= 0 && t.nodes[value].tag == tag.LIST_LIT ? wordsOf(t, value) : []
+      if (whole.length >= LEAST) {
+        found.push({ at: t.nodes[root].tok, name: `${bindings.moduleOf(t, root)}.${t.nodes[root].text}`, words: whole, form: "list", own: true })
+      } else {
+        gather(t, found, value)
+      }
+    }
+  }
+  for (const fn of b.functions) {
+    if (t.nodes[fn].kids[3] >= 0 && t.nodes[fn].text.indexOf("<") < 0 && read(t, t.nodes[fn].tok)) {
+      gather(t, found, t.nodes[fn].kids[3])
+    }
+  }
+  const root = statements.home(t, b)
+  for (let i = 0; i < found.length; i += 1) {
+    found[i].own = statements.own(root, t.files[syntax.unit(t, found[i].at)].path)
+  }
+  let lines: string[] = []
+  let holders: Map<string, int[]> = new Map()
+  for (let i = 0; i < found.length; i += 1) {
+    const other = twin(t, found, holders, i)
+    if (other >= 0) {
+      lines.push(told(t, found, other, i))
+    }
+    for (const word of found[i].words) {
+      const known = holders.get(word)
+      let mine: int[] = known == null ? [] : known
+      mine.push(i)
+      holders.set(word, mine)
+    }
+  }
+  if (lines.length > 0 && b.error == "") {
+    b.error = lines.slice(0, MOST).join("\n")
+  }
+}
+
+function read(t: schema.Tree, tok: int): bool {
+  return !t.files[syntax.unit(t, tok)].path.startsWith("compiler/")
+}
+
+function gather(t: schema.Tree, mut found: Words[], id: int) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.LIST_LIT) {
+    const words = wordsOf(t, id)
+    if (words.length >= LEAST) {
+      found.push({ at: t.nodes[id].tok, name: "", words: words, form: "list", own: true })
+      return
+    }
+  }
+  if (kind == tag.STRING_LIT) {
+    spoken(t, found, id)
+    return
+  }
+  if (kind == tag.BINARY && t.nodes[id].text == "||") {
+    let words: string[] = []
+    const asked = tested(t, id, words)
+    if (asked != "" && words.length >= LEAST) {
+      found.push({ at: t.nodes[id].tok, name: "", words: words, form: "tests", own: true })
+      return
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    gather(t, found, kid)
+  }
+}
+
+function wordsOf(t: schema.Tree, id: int): string[] {
+  let words: string[] = []
+  for (const kid of t.nodes[id].kids) {
+    if (t.nodes[kid].tag == tag.STRING_LIT && words.indexOf(t.nodes[kid].text) < 0) {
+      words.push(t.nodes[kid].text)
+    }
+  }
+  return words
+}
+
+function spoken(t: schema.Tree, mut found: Words[], id: int) {
+  const parts = t.nodes[id].text.split("[\"")
+  for (let i = 1; i < parts.length; i += 1) {
+    const end = parts[i].indexOf("\"]")
+    const inner = end < 0 ? "" : parts[i].slice(0, end)
+    const words = inner.split("\",\"")
+    if (words.length >= LEAST && inner.indexOf("{") < 0) {
+      found.push({ at: t.nodes[id].tok, name: "", words: words, form: "text", own: true })
+    }
+  }
+}
+
+function tested(t: schema.Tree, id: int, mut words: string[]): string {
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag != tag.BINARY) {
+    return ""
+  }
+  if (t.nodes[id].text == "||") {
+    const left = tested(t, kids[0], words)
+    const right = tested(t, kids[1], words)
+    return left == right ? left : ""
+  }
+  if (t.nodes[id].text != "==" || t.nodes[kids[1]].tag != tag.STRING_LIT) {
+    return ""
+  }
+  if (words.indexOf(t.nodes[kids[1]].text) < 0) {
+    words.push(t.nodes[kids[1]].text)
+  }
+  return measures.spelled(t, kids[0], 0)
+}
+
+function twin(t: schema.Tree, found: Words[], holders: Map<string, int[]>, at: int): int {
+  let shared: Map<int, int> = new Map()
+  let best = -1
+  let most = 0
+  for (const word of found[at].words) {
+    const known = holders.get(word)
+    for (const other of known == null ? [] : known) {
+      const before = shared.get(other)
+      const count = before == null ? 1 : before + 1
+      shared.set(other, count)
+      const larger = found[other].words.length > found[at].words.length ? found[other].words.length : found[at].words.length
+      const apart = found[other].words.length + found[at].words.length - 2 * count
+      if (count >= LEAST && apart <= larger / APART && count > most && syntax.unit(t, found[other].at) != syntax.unit(t, found[at].at) && mendable(found[other], found[at])) {
+        best = other
+        most = count
+      }
+    }
+  }
+  return best
+}
+
+function mendable(one: Words, other: Words): bool {
+  if (one.own && other.own) {
+    return true
+  }
+  const kept = one.own ? other : one
+  return one.own != other.own && kept.name != "" && without(kept.words, one.own ? one.words : other.words).length == 0
+}
+
+function told(t: schema.Tree, found: Words[], first: int, second: int): string {
+  const later = found[first].own == found[second].own ? found[first].name == "" && found[second].name != "" : found[first].own
+  const kept = found[later ? second : first]
+  const twin = found[later ? first : second]
+  const more = without(twin.words, kept.words)
+  const less = without(kept.words, twin.words)
+  const place = diag.where(t, kept.at)
+  const here = twin.form == "tests" ? "these tests" : "this list"
+  let act = `make one const of ${here} and the list at ${place}, and write its name in the two places`
+  if (more.length > 0 && less.length > 0) {
+    act = `make one const of the words that ${here} and the list at ${place} have, and add the other words to it in each place`
+  } else if (less.length > 0 && twin.name != "") {
+    act = `write ${sum(twin.name, less)} in place of the list at ${place}: this list has its other words`
+  } else if (less.length == 0 && kept.name != "") {
+    const whole = more.length == 0 ? kept.name : sum(kept.name, more)
+    const said = twin.form == "tests" ? `${whole}.includes(…)` : twin.form == "text" ? "${json.stringify(" + whole + ")}" : whole
+    act = `write ${said} in place of ${here}: ${place} has the same words`
+  }
+  return diag.at(t, twin.at, `${act}. A change of one list does not change the other`)
+}
+
+function sum(name: string, words: string[]): string {
+  return `[...${name}, "${words.slice(0, words.length > 3 ? 3 : words.length).join("\", \"")}"]`
+}
+
+function without(words: string[], others: string[]): string[] {
+  let out: string[] = []
+  for (const word of words) {
+    if (others.indexOf(word) < 0) {
+      out.push(word)
+    }
+  }
+  return out
+}

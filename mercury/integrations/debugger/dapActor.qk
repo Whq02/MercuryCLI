@@ -7,14 +7,37 @@ const STOP = "stop "
 const REMOVE = "remove "
 const PRESENT = "present "
 const DISPOSE = "dispose "
+const ENDED = "ended"
+
+let live = 0
+
+door function counted(sessions: int) {
+  live = sessions
+}
+
+door function lastCount(): int {
+  return live
+}
+
+function liveDebuggers(): int {
+  return rpcMail.alive(ACTOR) ? lastCount() : 0
+}
 
 door function summon() uses files, network, clock, shell, screen, random {
-  rpcMail.enlist(ACTOR, jobs.kept(spawn run()))
+  if (rpcMail.claim(ACTOR)) {
+    rpcMail.enlist(ACTOR, jobs.kept(spawn run()))
+  }
 }
 
 function run(): int uses files, network, clock, shell, screen, random {
   let w = dapClient.world()
+  let said = 0
   while (true) {
+    const now = dapClient.liveRoots(w)
+    if (now != said) {
+      said = now
+      counted(now)
+    }
     const letter = rpcMail.take(ACTOR)
     if (letter != null && letter.body == REAP) {
       while (w.sessions.length > 0) {
@@ -23,9 +46,11 @@ function run(): int uses files, network, clock, shell, screen, random {
       rpcMail.answer(letter.serial, "")
     } else if (letter != null && letter.body.startsWith(CREATE)) {
       rpcMail.unhalt(ACTOR, letter.owner)
+      w.owner = letter.owner
       rpcMail.answer(letter.serial, dapSessions.created(w, letter.body.slice(CREATE.length)))
     } else if (letter != null && letter.body.startsWith(STOP)) {
       rpcMail.unhalt(ACTOR, letter.owner)
+      w.owner = letter.owner
       rpcMail.answer(letter.serial, dapSessions.stopped(w, letter.body.slice(STOP.length)))
     } else if (letter != null && letter.body.startsWith(PRESENT)) {
       rpcMail.answer(letter.serial, dapSessions.present(w, letter.body.slice(PRESENT.length)))
@@ -33,10 +58,11 @@ function run(): int uses files, network, clock, shell, screen, random {
       rpcMail.answer(letter.serial, dapSessions.removed(w, letter.body.slice(REMOVE.length)))
     } else if (letter != null && letter.body.startsWith(DISPOSE)) {
       const owner = letter.body.slice(DISPOSE.length)
+      const had = dapClient.listed(w, owner).length > 0
       while (dapClient.listed(w, owner).length > 0) {
         dapClient.remove(w, dapClient.listed(w, owner)[0])
       }
-      rpcMail.answer(letter.serial, "")
+      rpcMail.answer(letter.serial, had ? ENDED : "")
     } else if (letter != null) {
       rpcMail.unhalt(ACTOR, letter.owner)
       rpcMail.answer(letter.serial, debugCall.serve(w, letter.owner, letter.body))
@@ -49,9 +75,7 @@ function run(): int uses files, network, clock, shell, screen, random {
 
 function ask(owner: string, body: string, seat: string): string uses files, network, clock, shell, screen, random fails rpcMail.Fell {
   const serial = rpcMail.post(ACTOR, owner, body)
-  if (!rpcMail.alive(ACTOR)) {
-    summon()
-  }
+  summon()
   return rpcMail.wait(ACTOR, owner, serial, seat, clock.awake() + ASK_WAIT_MS)
 }
 
@@ -64,31 +88,32 @@ function reap() uses files, shell, network, clock, random {
   }
 }
 
-function disposeOwner(owner: string) uses clock {
-  if (rpcMail.alive(ACTOR)) {
-    try {
-      rpcMail.wait(ACTOR, owner, rpcMail.post(ACTOR, owner, `${DISPOSE}${owner}`), "", clock.awake() + END_WAIT_MS)
-    } catch {
-    }
+function disposeOwner(owner: string): bool uses clock {
+  if (!rpcMail.alive(ACTOR)) {
+    return false
   }
+  const reply = rpcMail.wait(ACTOR, owner, rpcMail.post(ACTOR, owner, `${DISPOSE}${owner}`), "", clock.awake() + END_WAIT_MS) catch {
+    return false
+  }
+  return reply == ENDED
 }
 
-function createSession(spec: dapSessions.SessionSpec, seat: string): dapSessions.Created uses files, network, clock, shell, screen, random {
+function createSession(spec: dapSessions.SessionSpec, seat: string, _program: commandRoad.Judged): dapSessions.Created uses files, network, clock, shell, screen, random {
   const reply = ask(spec.owner, `${CREATE}${json.stringify(spec)}`, seat) catch (e: rpcMail.Fell) {
-    return { ok: false, label: "", error: `${e.what} at ${e.at}` }
+    return { ok: false, label: "", error: `${e.what} at ${e.at}`, note: "" }
   }
   return json.parse<dapSessions.Created>(reply) catch {
-    return { ok: false, label: "", error: reply }
+    return { ok: false, label: "", error: reply, note: "" }
   }
 }
 
 function waitForStopOutcome(owner: string, id: string, timeoutMs: int, seat: string): dapSessions.StopOutcome uses files, network, clock, shell, screen, random {
   const asked: dapSessions.StopAsk = { owner, id, timeoutMs }
   const reply = ask(owner, `${STOP}${json.stringify(asked)}`, seat) catch (e: rpcMail.Fell) {
-    return { state: "gone", reason: "", threadId: -1, label: "", ended: `${e.what} at ${e.at}`, output: [] }
+    return { state: "gone", reason: "", threadId: -1, label: "", ended: `${e.what} at ${e.at}`, output: [], where: "" }
   }
   return json.parse<dapSessions.StopOutcome>(reply) catch {
-    return { state: "gone", reason: "", threadId: -1, label: "", ended: reply, output: [] }
+    return { state: "gone", reason: "", threadId: -1, label: "", ended: reply, output: [], where: "" }
   }
 }
 

@@ -81,7 +81,6 @@ function windowTypingKeys(k: PickerKeys, mut s: MercuryModelPicker.State, v: Mer
     const focused = v.focusedModel
     if (parsed != null && v.focusedLocal != null && focused != null) {
       events.push({ kind: "window", model: focused.id, setting: parsed })
-      s.windowStamp += 1
     }
     s.windowTyping = null
     return true
@@ -192,14 +191,14 @@ function chordKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: Mercur
   if (gpt != null) {
     const ceiling = gpt.ceiling
     if (ceiling == null) {
-      s.ctxNotice = `${modelPickerChoice.fmtCtx(gpt.served, false)} ctx${itemGap.GAP}no alternate window`
+      s.ctxNotice = `${textFormat.formatModelWindow(gpt.served, false)} ctx${itemGap.GAP}no alternate window`
       return true
     }
     const big = !s.context1m
     s.context1m = big
     s.ctxNotice = big
-      ? `${modelPickerChoice.fmtCtx(ceiling, false)} ctx active${itemGap.GAP}default ${modelPickerChoice.fmtCtx(gpt.served, false)}${itemGap.GAP}${words} toggles`
-      : `${modelPickerChoice.fmtCtx(gpt.served, false)} ctx active${itemGap.GAP}max ${modelPickerChoice.fmtCtx(ceiling, false)}${itemGap.GAP}${words} toggles`
+      ? `${textFormat.formatModelWindow(ceiling, false)} ctx active${itemGap.GAP}default ${textFormat.formatModelWindow(gpt.served, false)}${itemGap.GAP}${words} toggles`
+      : `${textFormat.formatModelWindow(gpt.served, false)} ctx active${itemGap.GAP}max ${textFormat.formatModelWindow(ceiling, false)}${itemGap.GAP}${words} toggles`
     return true
   }
   if (v.focusedNative1m) {
@@ -220,7 +219,6 @@ function chordKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: Mercur
       next = localWindow.nextLocalWindowSetting(current, 1)
     }
     events.push({ kind: "window", model: focused.id, setting: next })
-    s.windowStamp += 1
     return true
   }
   if (focused != null && modelPickerGroups.isModelRow(focused) && localCatalogue.isLocalModelId(focused.id)) {

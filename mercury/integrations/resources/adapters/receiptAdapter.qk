@@ -16,7 +16,7 @@ function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resour
   if (ref.id == "") {
     let children: resourceContracts.ResourceChild[] = []
     for (const r of all.slice(max(0, all.length - 50))) {
-      children.push({ ref: resourceContracts.formatRef("receipt", r.id), title: `#${r.seq} ${r.effect.operation} (${r.effect.outcome})`, summary: r.effect.evidence.slice(0, 120) })
+      children.push({ ref: resourceContracts.formatRef("receipt", r.id), title: `#${r.seq} ${r.effect.operation} (${r.effect.outcome})`, summary: utf8.slice(r.effect.evidence, 0, 120) })
     }
     return resourceContracts.found({ ref: "mercury://receipt", kind: "receipt", title: "change receipts", summary: `${all.length} retained receipt(s) \u{b7} cursor ${cursor}`, version: `c${cursor}`, mutable: false, children })
   }
@@ -36,10 +36,6 @@ function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resour
     return resourceContracts.missing("absent", `no receipt '${ref.id}' in this conversation`)
   }
   let lines = [`tool: ${receipt.toolName} (${receipt.toolUseId ?? "no tool-use id"})`, `intent: ${receipt.intent.operation} \u{2190} ${receipt.intent.source}`, `targets: ${receipt.intent.targetPaths.length > 0 ? receipt.intent.targetPaths.join(", ") : "(none)"}`]
-  const anchor = receipt.intent.expectedAnchor
-  if (anchor != null && anchor != "") {
-    lines.push(`carried anchor: ${anchor}`)
-  }
   lines.push(`outcome: ${receipt.effect.outcome}`)
   lines.push(`changed: ${receipt.effect.changedPaths.length > 0 ? receipt.effect.changedPaths.join(", ") : "(nothing)"}`)
   lines.push(`evidence: ${receipt.effect.evidence}`)

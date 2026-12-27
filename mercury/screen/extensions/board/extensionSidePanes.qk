@@ -27,11 +27,11 @@ function extensionPaneLines(entry: extensionRoster.RosterEntry, health: extensio
     return lines
   }
   lines.push(line("from", entry.home == "project" ? "this project" : entry.label, null))
-  const where = entry.source == null ? null : extensionRecords.text(entry.source, "where")
+  const where = entry.source == null ? null : jsonvalue.textOf(entry.source.get("where"))
   if (where != null && where != "") {
     lines.push(line("", where, null))
   } else if (entry.home == "project" && entry.root != null) {
-    lines.push(line("", entry.root ?? "", null))
+    lines.push(line("", entry.root, null))
   }
   const description = wirecore.text(entry.manifest, "description")
   if (description != "") {
@@ -73,14 +73,14 @@ function extensionPaneLines(entry: extensionRoster.RosterEntry, health: extensio
 function sourcePaneLines(row: extensionSources.SourceRow, t: mercuryTokens.Tokens, now: int): PaneLine[] {
   const w = extensionRowWords.sourceStateWord(row.state)
   const record = row.record
-  const ref = extensionRecords.text(record, "ref")
-  const commit = extensionRecords.text(record, "commit")
-  const lastError = extensionRecords.text(record, "lastError")
+  const ref = jsonvalue.textOf(record.get("ref"))
+  const commit = jsonvalue.textOf(record.get("commit"))
+  const lastError = jsonvalue.textOf(record.get("lastError"))
   let lines: PaneLine[] = [line("kind", `${extensionRecords.textOr(record, "kind")}${ref != null && ref != "" ? `${itemGap.GAP}${ref}` : ""}`, null), line("where", extensionRecords.textOr(record, "where"), null)]
   if (commit != null && commit != "") {
     lines.push(line("commit", commit.slice(0, 7), null))
   }
-  lines.push(line("checked", `${extensionRowWords.age(extensionRecords.text(record, "checkedAt"), now)}${itemGap.GAP}${w.word}`, extensionRowWords.roleColor(t, w.role)))
+  lines.push(line("checked", `${extensionRowWords.age(jsonvalue.textOf(record.get("checkedAt")), now)}${itemGap.GAP}${w.word}`, extensionRowWords.roleColor(t, w.role)))
   if (lastError != null && lastError != "") {
     lines.push(sentence("error", extensionRowWords.plainRowText(lastError), t.failure))
   }

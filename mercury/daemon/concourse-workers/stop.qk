@@ -14,7 +14,7 @@ function stopConcourseSession(sessionId: string, by: string, retired: concourseR
       if (rec.sessionId != sessionId || rec.endedAt != null) {
         continue
       }
-      if (rec.stoppedAt != null || rec.parkedAt != null) {
+      if (rec.stoppedAt != null || (rec.parkedAt != null && !concourseRecord.atRest(rec))) {
         out = { outcome: "noop", reason: "already-stopped" }
         return workers
       }

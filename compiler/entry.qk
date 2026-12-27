@@ -1,6 +1,6 @@
 function finish(mut t: schema.Tree, mut b: schema.Table, build: bool) {
   typekey.settle(t, b)
-  let memories = 0
+  let memories = 1
   for (const id of constants.ordered(t, b)) {
     if (b.error != "") {
       return

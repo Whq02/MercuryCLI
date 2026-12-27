@@ -1,6 +1,4 @@
-type TypedIdRow = { id: string, served: bool }
-
-type TypedIdVerdict = { rows: TypedIdRow[], served: string[], notServed: string[] }
+type TypedIdVerdict = { served: string[], notServed: string[] }
 
 type ModelListSource = { kind: "list" | "unread" | "no-credential" | "unreadable", ids?: string[], fetchedAtMs?: int, lastError?: string, lastAttemptAtMs?: int, reason?: string }
 
@@ -25,7 +23,7 @@ function currentId(current: string, id: string): string {
 function judgeTypedIds(typed: string[], listed: string[], current: string): TypedIdVerdict {
   const servedKeys = listed.map(id => currentId(current, id).trim().toLowerCase())
   const rows = typed.map(id => ({ id, served: servedKeys.includes(currentId(current, id).trim().toLowerCase()) }))
-  return { rows, served: rows.filter(row => row.served).map(row => row.id), notServed: rows.filter(row => !row.served).map(row => row.id) }
+  return { served: rows.filter(row => row.served).map(row => row.id), notServed: rows.filter(row => !row.served).map(row => row.id) }
 }
 
 function modelListFamilyLines(fact: ModelListFact, nowMs: int): string[] {
@@ -76,6 +74,7 @@ function composeModelListsRow(facts: ModelListFact[], nowMs: int): ModelListsRow
       unread += 1
     } else if (fact.list.kind == "unreadable") {
       unreadable += 1
+    } else if (fact.list.kind == "no-credential") {
     }
   }
   const tally = `lists read ${listsRead} of ${facts.length}`
@@ -112,7 +111,7 @@ function laneList(lane: string): CachedList | null {
 
 function anthropicTypedIds(): string[] uses shell, files {
   let ids: string[] = []
-  for (const id of [engineModel.getDefaultFableModel(), engineModel.getDefaultOpusModel(), engineModel.getDefaultSonnetModel(), engineModel.getDefaultHaikuModel()]) {
+  for (const id of [modelNames.getDefaultFableModel(), modelNames.getDefaultOpusModel(), modelNames.getDefaultSonnetModel(), modelNames.getDefaultHaikuModel()]) {
     const sent = engineModel.normalizeModelStringForAPI(id)
     if (!ids.includes(sent)) {
       ids.push(sent)

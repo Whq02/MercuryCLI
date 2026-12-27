@@ -17,7 +17,7 @@ function faultOn(mut ladder: FoldLadder, reply: dialog.Reply): string | null {
 
 function summaryRefused(s: summarise.Summariser, reply: dialog.Reply): bool {
   const fault = reply.fault
-  return fault != null && refusals.isOverflowAnswer(fault, s.family)
+  return reply.stop == "model_context_window_exceeded" || (fault != null && refusals.isOverflowAnswer(fault, s.family))
 }
 
 function overflowGapOf(s: summarise.Summariser, reply: dialog.Reply): int | null {
@@ -34,8 +34,8 @@ function userTurn(text: string): dialog.Turn {
 }
 
 function summariseRefusingCalls(s: summarise.Summariser, messages: dialog.Turn[], promptText: string, mut ladder: FoldLadder): dialog.Reply uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
-  const estTokens = pruneToolResults.estimateContextTokens(messages)
-  const prompt = userTurn(promptText)
+  const estTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(messages)
+  const prompt: dialog.Turn = { role: "user", parts: [dialog.closing(promptText)] }
   const response = summarise.runSummarization({ ...s, instructed: ladder.instructed }, messages, [prompt], estTokens)
   if (response.fault != null || summaryCheck.outputLimit(response.stop)) {
     return response
@@ -79,7 +79,7 @@ function proseSkippedLine(cause: string, unsectioned: string | null): string use
 }
 
 function overflowExhaustedWords(gap: int | null): string {
-  return `the last part sent was refused over the window${gap != null && gap > 0 ? ` by ${overflowSignal.fmt(gap)} tokens` : ""}`
+  return `the last part sent was refused over the window${gap != null && gap > 0 ? ` by ${numerals.grouped(gap)} tokens` : ""}`
 }
 
 function isFoldCapsule(turn: dialog.Turn): bool {
@@ -101,7 +101,7 @@ function messageAsText(turn: dialog.Turn): string {
       case "result":
         parts.push(`[tool result] ${part.text}`)
       case "image":
-        parts.push(attachmentWords.OMITTED.text)
+        parts.push(attachmentWords.OMITTED)
       case "thinking":
         continue
     }
@@ -190,7 +190,7 @@ function foldAllAsText(s: summarise.Summariser, input: dialog.Turn[], promptText
     return null
   }
   const capsule = partCapsule(summary)
-  if (pruneToolResults.estimateContextTokens([capsule]) >= pruneToolResults.estimateContextTokens(working)) {
+  if (roughTokenEstimation.roughTokenCountEstimationForMessages([capsule]) >= roughTokenEstimation.roughTokenCountEstimationForMessages(working)) {
     return null
   }
   return [...input.filter(turn => isFoldCapsule(turn)), capsule]
@@ -201,14 +201,14 @@ function foldHeadIntoCapsule(s: summarise.Summariser, messages: dialog.Turn[], g
   const groups = rounds(input)
   if (groups.length >= 2) {
     const ahead = flat(groups, 0, groups.length - 1)
-    const coverable = gap == null || pruneToolResults.estimateContextTokens(workingOf(ahead)) >= gap
+    const coverable = gap == null || roughTokenEstimation.roughTokenCountEstimationForMessages(workingOf(ahead)) >= gap
     if (coverable && workingOf(ahead).length > 0) {
       let dropCount = (groups.length + 1) / 2
       if (gap != null) {
         dropCount = 0
         let freed = 0
         while (dropCount < groups.length - 1 && freed < gap) {
-          freed += pruneToolResults.estimateContextTokens(workingOf(groups[dropCount]))
+          freed += roughTokenEstimation.roughTokenCountEstimationForMessages(workingOf(groups[dropCount]))
           dropCount += 1
         }
       }
@@ -230,7 +230,7 @@ function foldHeadIntoCapsule(s: summarise.Summariser, messages: dialog.Turn[], g
 
 function summarizeWithPtlRetry(s: summarise.Summariser, initialMessages: dialog.Turn[], promptText: string, mut ladder: FoldLadder): dialog.Reply uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
   let messages = initialMessages
-  let before = pruneToolResults.estimateContextTokens(messages)
+  let before = roughTokenEstimation.roughTokenCountEstimationForMessages(messages)
   const bound = groupByApiRound.groupMessagesByApiRound(messages).length + foldLimits.PTL_RETRY_LIMIT
   let fault: string | null = null
   let lastGap: int | null = null
@@ -261,7 +261,7 @@ function summarizeWithPtlRetry(s: summarise.Summariser, initialMessages: dialog.
     if (folded == null) {
       break
     }
-    const after = pruneToolResults.estimateContextTokens(folded)
+    const after = roughTokenEstimation.roughTokenCountEstimationForMessages(folded)
     if (after >= before && groupByApiRound.groupMessagesByApiRound(folded).length >= groupByApiRound.groupMessagesByApiRound(messages).length) {
       break
     }

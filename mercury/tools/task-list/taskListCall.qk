@@ -45,7 +45,7 @@ function taskListCall(use: tool.Use): dialog.Part uses files, shell, random fail
     if (owner != null) {
       value.set("owner", jsonvalue.text(owner))
     }
-    value.set("blockedBy", tasks.wordList(row.blockedBy))
+    value.set("blockedBy", jsonvalue.texts(row.blockedBy))
     values.push({ kind: "map", map: value })
   }
   let out: Map<string, json.Value> = new Map()

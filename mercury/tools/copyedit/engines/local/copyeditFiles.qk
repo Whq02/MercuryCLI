@@ -35,18 +35,9 @@ function removeStaleParts(parts: string[], now: int) uses files {
   }
 }
 
-function present(path: string): bool uses files {
-  try {
-    files.lstat(path)
-    return true
-  } catch (e: files.NotFound | files.Denied) {
-    return false
-  }
-}
-
 function freeBytesFor(folder: string): int | null uses files {
   let at = folder
-  while (!present(at) && paths.dirname(filesPath.style(), at) != at) {
+  while (!quietly.stands(at) && paths.dirname(filesPath.style(), at) != at) {
     at = paths.dirname(filesPath.style(), at)
   }
   return hostBank.bankFree(at)
@@ -54,7 +45,7 @@ function freeBytesFor(folder: string): int | null uses files {
 
 function disconnectedCopyeditBank(): string | null uses files, shell {
   const folder = hostBank.readBankRegistry().folder
-  return folder != null && folder != "" && !present(folder ?? "") ? folder : null
+  return folder != null && folder != "" && !quietly.stands(folder) ? folder : null
 }
 
 function hostRecipeOf(row: copyeditEngine.CopyeditEngineRow): recipes.HostRecipe {
@@ -63,7 +54,7 @@ function hostRecipeOf(row: copyeditEngine.CopyeditEngineRow): recipes.HostRecipe
   const gb: float = 1000000000
   const weightsGb = row.bytes / gb
   let recipe: recipes.HostRecipe = {
-    id: `local-${numerals.hex(shash256.digest(`${row.repo}/${row.file}`.bytes())).slice(0, 20)}`,
+    id: `local-${numerals.hex(shash256.digestText(`${row.repo}/${row.file}`)).slice(0, 20)}`,
     label: row.label,
     model: row.repo,
     gpu: "local",
@@ -112,7 +103,7 @@ function copyeditFileState(row: copyeditEngine.CopyeditEngineRow, folder: string
   const verifiedAt = receipt == null ? null : receipt.verifiedAt
   let verifiedMs: int | null = null
   try {
-    verifiedMs = verifiedAt == null ? null : dates.parse(verifiedAt ?? "")
+    verifiedMs = verifiedAt == null ? null : dates.parse(verifiedAt)
   } catch (e: dates.BadDate) {
     verifiedMs = null
   }
@@ -174,17 +165,6 @@ function copyeditFileRefusal(row: copyeditEngine.CopyeditEngineRow, place: Copye
   return null
 }
 
-function grouped(n: int): string {
-  const digits = `${n}`
-  let out = ""
-  let i = digits.length
-  while (i > 3) {
-    out = `,${digits.slice(i - 3, i)}${out}`
-    i -= 3
-  }
-  return `${digits.slice(0, i)}${out}`
-}
-
 function misplacedWords(path: string, row: copyeditEngine.CopyeditEngineRow): string | null uses files fails CopyeditFileUnread {
   try {
     const seen = files.lstat(path)
@@ -194,13 +174,13 @@ function misplacedWords(path: string, row: copyeditEngine.CopyeditEngineRow): st
     if (seen.kind != "file") {
       return "not a file"
     }
-    return seen.size != row.bytes ? `${grouped(seen.size)} bytes, where the engine's file is ${grouped(row.bytes)}` : null
+    return seen.size != row.bytes ? `${numerals.grouped(seen.size)} bytes, where the engine's file is ${numerals.grouped(row.bytes)}` : null
   } catch (e: files.NotFound | files.Denied) {
     fail CopyeditFileUnread { message: `ENOENT: no such file or directory, lstat '${path}'` }
   }
 }
 
-function installCopyeditFile(row: copyeditEngine.CopyeditEngineRow, progress: hostBank.BankProgress, stopped: () => bool) uses files, shell, network, clock, random fails CopyeditFileUnread | CopyeditInstallFailed {
+function installCopyeditFile(row: copyeditEngine.CopyeditEngineRow, progress: hostBank.BankProgress, stopped: () => bool) uses files, shell, network, clock, random, screen, secrets fails CopyeditFileUnread | CopyeditInstallFailed {
   const bank = copyeditBank()
   for (const each of copyeditTable.copyeditRows()) {
     removeStaleParts(leftovers(each, bank), clock.now())
@@ -214,7 +194,7 @@ function installCopyeditFile(row: copyeditEngine.CopyeditEngineRow, progress: ho
     const path = copyeditFilePath(row, place.folder)
     const misplaced = misplacedWords(path, row)
     if (misplaced != null) {
-      fail CopyeditInstallFailed { message: `The file at ${path} is not the one Copyedit expects (${misplaced ?? ""}): move it away, then pick the engine again to download it.`, stopped: false }
+      fail CopyeditInstallFailed { message: `The file at ${path} is not the one Copyedit expects (${misplaced}): move it away, then pick the engine again to download it.`, stopped: false }
     }
     try {
       hostBank.sealBank(recipe, place.folder, progress, stopped)
@@ -231,13 +211,13 @@ function installCopyeditFile(row: copyeditEngine.CopyeditEngineRow, progress: ho
     fail CopyeditInstallFailed { message: `${row.label} is ${hostBank.bytesWords(row.bytes)} and ${place.folder} has ${hostBank.bytesWords(free ?? 0)} free: free some space, then pick the engine again.`, stopped: false }
   }
   try {
-    bankPull.pullIntoBank(recipe, place.folder, null, progress, stopped)
+    bankPull.pullIntoBank(recipe, place.folder, () => null, progress, stopped)
   } catch (e: hostStore.HostFailed) {
     if (stopped()) {
       fail CopyeditInstallFailed { message: e.message, stopped: true }
     }
     const lines = e.message.split("\n").map(line => line.trim()).filter(line => line != "")
     const last = lines.at(-1) ?? "no reason given"
-    fail CopyeditInstallFailed { message: `The download of ${row.label} did not finish (${regex.replace(SENTENCE_JOIN, regex.replace(TRAILING_STOP, last.slice(0, 200), ""), ", ")}): check the connection, then pick the engine again to download it again.`, stopped: false }
+    fail CopyeditInstallFailed { message: `The download of ${row.label} did not finish (${regex.replace(SENTENCE_JOIN, regex.replace(TRAILING_STOP, utf8.slice(last, 0, 200), ""), ", ")}): check the connection, then pick the engine again to download it again.`, stopped: false }
   }
 }

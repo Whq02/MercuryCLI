@@ -1,4 +1,9 @@
 const FOLDER = "mercury/model-text/"
+const EXTENSIONS = "mercury/integrations/extensions/bundled/"
+
+function catalogued(path: string): bool {
+  return path.startsWith(FOLDER) || path.startsWith(EXTENSIONS) && (path.endsWith("Words.qk") || path.endsWith("Terms.qk"))
+}
 
 function unit(path: string, text: string, host: schema.Target): schema.Tree {
   let tree = schema.empty([{ name: inputs.stem(path), path, text, supplied: true }], host)
@@ -11,10 +16,13 @@ function kind(tree: schema.Tree, i: int): int {
   return (tree.tokens[i] >> 24) & 7
 }
 
-function collect(tree: schema.Tree, mut names: string[]): string {
+function collect(tree: schema.Tree, mut names: Set<string>): string {
   if (tree.error != "") return tree.error
   for (let i = 0; i < tree.ready; i += 1) {
-    if (kind(tree, i) == tokenkind.STRING) names.push(syntax.at(tree, i))
+    if (kind(tree, i) != tokenkind.STRING) continue
+    const name = syntax.at(tree, i)
+    if (names.has(name)) return diag.at(tree, tree.tokens[i] >> 24, `${name} is a second time in the lists of technical names, and one list serves every text: remove it here`)
+    names.add(name)
   }
   return ""
 }
@@ -40,7 +48,6 @@ function entry(tree: schema.Tree, i: int, terms: ste100.Terms): string {
   }
   const original = syntax.at(tree, i - 2)
   const model = syntax.at(tree, i + 2)
-  const findings = ste100.checkWith(model, "auto", terms)
   let messages: string[] = []
   if (original != "" && original != model && (original.includes("{") || model.includes("{"))) {
     const before = slotNames(original)
@@ -52,10 +59,20 @@ function entry(tree: schema.Tree, i: int, terms: ste100.Terms): string {
       if (!before.includes(name)) messages.push(diag.at(tree, tree.tokens[i + 2] >> 24, `remove ${name} from the model text or use the name in today`))
     }
   }
-  for (const issue of findings) {
-    messages.push(diag.at(tree, tree.tokens[i + 2] >> 24, `model text ${issue.line}:${issue.column}, rule ${issue.rule}: ${issue.message}`))
-  }
+  const findings = english(tree, i + 2, terms)
+  if (findings != "") messages.push(findings)
   return messages.join("\n")
+}
+
+function english(tree: schema.Tree, i: int, terms: ste100.Terms): string {
+  return ste100.checkWith(syntax.at(tree, i), "auto", terms).map(issue => diag.at(tree, tree.tokens[i] >> 24, `model text ${issue.line}:${issue.column}, rule ${issue.rule}: ${issue.message}`)).join("\n")
+}
+
+function wordsAt(tree: schema.Tree, start: int): int {
+  let i = start
+  while (i < tree.ready && syntax.at(tree, i) != "=") i += 1
+  if (i + 1 < tree.ready && kind(tree, i + 1) == tokenkind.STRING) return i + 1
+  return i + 8 < tree.ready && syntax.at(tree, i + 1) == "{" && syntax.at(tree, i + 6) == "text" ? i + 8 : -1
 }
 
 function records(tree: schema.Tree, terms: ste100.Terms): string {
@@ -64,13 +81,12 @@ function records(tree: schema.Tree, terms: ste100.Terms): string {
   for (let i = 0; i < tree.ready; i += 1) {
     if (kind(tree, i) != tokenkind.ID || syntax.at(tree, i) != "const") continue
     const start = i
-    while (i < tree.ready && syntax.at(tree, i) != "=") i += 1
-    if (i + 8 >= tree.ready || syntax.at(tree, i + 1) != "{" || syntax.at(tree, i + 6) != "text") {
-      return diag.at(tree, tree.tokens[start] >> 24, "write a model catalogue entry as const NAME = { today: \"...\", text: \"...\" }")
+    i = wordsAt(tree, start)
+    if (i < 0) {
+      return diag.at(tree, tree.tokens[start] >> 24, "write words that only a model reads as const NAME = \"...\", and words that the screen shows in another form as const NAME = { today: \"...\", text: \"...\" }")
     }
-    const issue = entry(tree, i + 6, terms)
+    const issue = syntax.at(tree, i - 1) == ":" ? entry(tree, i - 2, terms) : english(tree, i, terms)
     if (issue != "") messages.push(issue)
-    i += 8
   }
   return messages.join("\n")
 }
@@ -97,7 +113,63 @@ function outside(tree: schema.Tree): string {
     const schemaDescription = previous == "=" && name.endsWith("_SCHEMA") && word.includes("\"description\":\"")
     const prompt = previous == "=" && (name.endsWith("_SEARCH_HINT") || name.endsWith("_SKILL_DESCRIPTION") || name.endsWith("_SKILL_PROMPT"))
     if (schemaDescription || (field || prompt) && !word.startsWith("{\"") || field && word.includes("\"description\":\"")) {
-      return diag.at(tree, tree.tokens[i] >> 24, `move ${name} into ${FOLDER} as { today: \"...\", text: \"...\" } and use its text field`)
+      return diag.at(tree, tree.tokens[i] >> 24, `move ${name} into ${FOLDER} as const NAME = \"...\"`)
+    }
+  }
+  return ""
+}
+
+const PAIR = " = { today: "
+
+function letter(text: string, at: int): bool {
+  return at < text.length && (ste100.alpha(text[at]) || ste100.digit(text[at]) || text[at] == "_")
+}
+
+function shownWords(given: Map<string, string>): Set<string> {
+  let shown: Set<string> = new Set()
+  for (const text of given.values()) {
+    for (let dot = text.indexOf("Words."); dot >= 0; dot = text.indexOf("Words.", dot + 6)) {
+      let start = dot
+      while (start > 0 && letter(text, start - 1)) start -= 1
+      let end = dot + 6
+      while (letter(text, end)) end += 1
+      if (text.slice(end, end + 5) != ".text" || letter(text, end + 5)) shown.add(text.slice(start, end))
+    }
+  }
+  return shown
+}
+
+function unshown(given: Map<string, string>): string {
+  const shown = shownWords(given)
+  for (const [path, text] of given) {
+    if (!catalogued(path)) continue
+    const words = inputs.stem(path)
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      const end = lines[i].startsWith("const ") ? lines[i].indexOf(PAIR) : -1
+      if (end < 0) continue
+      const name = lines[i].slice(6, end).split(":")[0]
+      if (!shown.has(`${words}.${name}`)) {
+        return `${path}:${i + 1}:1: nothing reads today of ${name}, so only a model reads these words: write const ${name} = "..." with the words of text, and ${words}.${name} where ${words}.${name}.text stands`
+      }
+    }
+  }
+  return ""
+}
+
+function idleTerm(given: Map<string, string>, host: schema.Target): string {
+  let texts = ""
+  for (const [path, text] of given) {
+    if (catalogued(path) && path.endsWith("Words.qk")) texts += text.toLowerCase().replaceAll("\\n", " ")
+  }
+  for (const [path, text] of given) {
+    if (!catalogued(path) || !path.endsWith("Terms.qk")) continue
+    const tree = unit(path, text, host)
+    for (let i = 0; i < tree.ready; i += 1) {
+      if (kind(tree, i) != tokenkind.STRING) continue
+      const name = syntax.at(tree, i)
+      const bare = name.startsWith("noun:") || name.startsWith("verb:") ? name.slice(5) : name
+      if (!texts.includes(bare.toLowerCase())) return diag.at(tree, tree.tokens[i] >> 24, `no text for a model holds ${name}: remove it from the technical names`)
     }
   }
   return ""
@@ -105,12 +177,12 @@ function outside(tree: schema.Tree): string {
 
 type HeadPart = { name: string, budget: int, words: string[], only: string, declared: string[] }
 
-const HEAD_PROMPTS = "mercury/prompts.qk"
+const HEAD_SOURCES = ["mercury/prompts.qk", "mercury/engine/system-prompt/workGuards.qk"]
 const HEAD: HeadPart[] = [
-  { name: "the tools sent in full", budget: 9800, words: ["bash", "powerShell", "glob", "grep", "read", "edit", "write", "eval", "toolSearch"], only: "", declared: [] },
+  { name: "the tools sent in full", budget: 4900, words: ["bash", "powerShell", "glob", "grep", "read", "edit", "write", "eval", "toolSearch"], only: "", declared: [] },
   { name: "the deferred tool list", budget: 3800, words: ["deferred"], only: "", declared: [] },
   { name: "the skill list", budget: 2700, words: ["skill*"], only: "DESCRIPTION", declared: [] },
-  { name: "the system text", budget: 16200, words: [], only: "", declared: ["MERCURY_CONSTITUTION", "MERCURY_HEADLESS_CONSTITUTION", "MERCURY_SHORT_MAIN", "MODEL_CURRENCY_NOTE", "PROVIDER_SKILL_PRECEDENCE", "CHECK_AFTER_CHANGE", "ESTATE_INSTRUCTION_FILE", "estateRecord", "estatePin", "estateConvention", "ESTATE_HOOKS", "OCULUS_POSTURE_LINE", "RUNNER_POSTURE_LINE", "RUN_POSTURE_LINE", "gitRulesHead", "gitRulesCommit", "gitRulesGithub"] }
+  { name: "the system text", budget: 16200, words: [], only: "", declared: ["MERCURY_CONSTITUTION", "MERCURY_HEADLESS_CONSTITUTION", "MERCURY_SHORT_MAIN", "MODEL_CURRENCY_NOTE", "PROVIDER_SKILL_PRECEDENCE", "CHECK_AFTER_CHANGE", "ESTATE_INSTRUCTION_FILE", "NO_HANDOFF_FILE", "estateRecord", "estatePin", "estateConvention", "ESTATE_HOOKS", "OCULUS_POSTURE_LINE", "RUNNER_POSTURE_LINE", "RUN_POSTURE_LINE", "GIT_RULES", "gitRulesCommit", "gitRulesGithub"] }
 ]
 
 function headWords(part: HeadPart, path: string): bool {
@@ -126,20 +198,22 @@ function wordsWeight(tree: schema.Tree, only: string): int {
   let total = 0
   for (let i = 0; i < tree.ready; i += 1) {
     if (kind(tree, i) != tokenkind.ID || syntax.at(tree, i) != "const") continue
-    const name = syntax.at(tree, i + 1)
-    while (i < tree.ready && syntax.at(tree, i) != "=") i += 1
-    if (i + 8 < tree.ready && syntax.at(tree, i + 6) == "text" && (only == "" || name == only)) total += syntax.at(tree, i + 8).length
-    i += 8
+    const at = wordsAt(tree, i)
+    if (at >= 0 && (only == "" || syntax.at(tree, i + 1) == only)) total += syntax.at(tree, at).length
+    if (at >= 0) i = at
   }
   return total
 }
 
-function declaredWeight(source: string, name: string): int {
-  for (const lead of [`\nconst ${name} = `, `\nfunction ${name}(`]) {
-    const at = source.indexOf(lead)
-    if (at >= 0) {
-      const end = source.indexOf("\n", at + 1)
-      return (end < 0 ? source.length : end) - at - 1
+function declaredWeight(given: Map<string, string>, name: string): int {
+  for (const path of HEAD_SOURCES) {
+    const source = `\n${given.get(path) ?? ""}`
+    for (const lead of [`\nconst ${name} = `, `\nsealed const ${name} = `, `\nfunction ${name}(`]) {
+      const at = source.indexOf(lead)
+      if (at >= 0) {
+        const end = source.indexOf("\n", at + 1)
+        return (end < 0 ? source.length : end) - at - 1
+      }
     }
   }
   return -1
@@ -157,16 +231,15 @@ function head(given: Map<string, string>, host: schema.Target): string {
       if (!headWords(part, path)) continue
       weight += arena wordsWeight(unit(path, text, host), part.only)
     }
-    const prompts = given.get(HEAD_PROMPTS)
     for (const name of part.declared) {
-      const size = prompts == null ? -1 : declaredWeight(prompts, name)
+      const size = declaredWeight(given, name)
       if (size < 0) {
-        return `${HEAD_PROMPTS}:1:1: ${name} holds a part of ${part.name} and is not declared here: name the declaration that holds it in HEAD in library/modelCatalogue.qk`
+        return `${HEAD_SOURCES[0]}:1:1: ${name} holds a part of ${part.name} and is not declared here: name the declaration that holds it in HEAD in library/modelCatalogue.qk`
       }
       weight += size
     }
     if (weight > part.budget) {
-      const sources = part.words.length > 0 ? `${FOLDER} ${part.words.map(word => `${word}Words.qk`).join(", ")}` : `${part.declared.length} declarations in ${HEAD_PROMPTS}`
+      const sources = part.words.length > 0 ? `${FOLDER} ${part.words.map(word => `${word}Words.qk`).join(", ")}` : `${part.declared.length} declarations in ${HEAD_SOURCES.join(" and ")}`
       return `library/modelCatalogue.qk:1:1: ${part.name} (${sources}): ${weight} characters, ${weight - part.budget} over the budget of ${part.budget}. Each request carries this text: shorten what was added, or move it out of the head. To keep the weight, raise this part's budget in HEAD in this file in a commit that says why`
     }
   }
@@ -220,12 +293,10 @@ const RESULTS: [string, int][] = [
   ["editResult.EXISTS", 72],
   ["editResult.NOTEBOOK", 39],
   ["editResult.LOSSY", 272],
+  ["editResult.FOREIGN", 165],
   ["editResult.STRUCTURED", 139],
-  ["editResult.CLOSE", 69],
   ["editResult.WHOLE", 67],
   ["editResult.ROW_NEW", 49],
-  ["editResult.ANCHOR", 122],
-  ["editResult.ANCHORED", 133],
   ["editResult.REMOTE_NOTEBOOK", 130],
   ["editResult.SIZE", 58],
   ["editResult.NO_CHANGE", 88],
@@ -247,7 +318,9 @@ const RESULTS: [string, int][] = [
   ["editResult.ROW_OLD", 50],
   ["editResult.ROW_FILE", 58],
   ["editResult.ROW_DATA", 15],
+  ["editResult.PLACES", 36],
   ["grepResult.FIELDS", 57],
+  ["grepResult.PLACES_HERE_ONLY", 72],
   ["grepResult.NUL_PATH_MESSAGE", 29],
   ["grepResult.CONTROL_PATH_MESSAGE", 37],
   ["grepResult.NO_FILES_FOUND", 14],
@@ -269,7 +342,20 @@ const RESULTS: [string, int][] = [
   ["grepResult.DOCUMENTS_COVERED", 96],
   ["grepResult.DOCUMENTS_SKIPPED", 57],
   ["grepResult.ENV_WITHHELD", 114],
+  ["grepResult.NOT_SEARCHED", 59],
+  ["grepResult.LEFT_IGNORED", 36],
+  ["grepResult.LEFT_NUL", 40],
+  ["grepResult.LEFT_LINKS", 43],
+  ["grepResult.LEFT_INNER", 47],
+  ["grepResult.LEFT_SAME", 48],
+  ["grepResult.CUT_AT_NUL", 56],
+  ["grepResult.CUT_AT", 21],
+  ["grepResult.LINKS_SHOWN", 17],
+  ["grepResult.LINK_TO", 14],
   ["grepResult.FILES_NOT_READ", 38],
+  ["grepResult.REFUSED_READ", 25],
+  ["grepResult.REFUSED_REST", 40],
+  ["grepResult.WIDE_REST", 47],
   ["grepResult.INCOMPLETE_SEARCH", 32],
   ["grepResult.MATCHED_WITH_PCRE2", 50],
   ["grepResult.NO_PCRE2", 74],
@@ -282,6 +368,7 @@ const RESULTS: [string, int][] = [
   ["grepResult.SEARCH_TIMED_OUT", 129],
   ["grepResult.SEARCH_TIMED_OUT_PARTIAL", 122],
   ["grepResult.SEARCH_INTERRUPTED_PARTIAL", 73],
+  ["grepResult.SEARCH_SPENT", 118],
   ["grepResult.SEARCH_OVERFLOWED", 125],
   ["readResult.CYBER_RISK_MITIGATION_REMINDER", 497],
   ["readResult.EMPTY_FILE_REMINDER", 73],
@@ -294,14 +381,14 @@ const RESULTS: [string, int][] = [
   ["readResult.CONFLICT_MARK", 143],
   ["readResult.CROP_CAPTION", 144],
   ["readResult.CROP_CLAMPED_NOTE", 86],
+  ["readResult.CROP_FOR_DETAIL", 72],
   ["readResult.CROP_IGNORED", 112],
   ["readResult.CROP_INVERTED", 84],
   ["readResult.CROP_NOT_FOUR_INTEGERS", 99],
   ["readResult.CROP_OUTSIDE", 68],
   ["readResult.CROP_SCALE_NOTE", 19],
   ["readResult.CROP_SIZE_UNKNOWN", 66],
-  ["readResult.CUT_MARK_CONTINUES", 82],
-  ["readResult.CUT_MARK_END", 36],
+  ["readResult.CUT_MARK", 26],
   ["readResult.DEVICE_REFUSAL", 81],
   ["readResult.DIRECTORY_HEAD", 71],
   ["readResult.DIRECTORY_OMITTED", 97],
@@ -312,6 +399,7 @@ const RESULTS: [string, int][] = [
   ["readResult.MAX_TOKENS_EXCEEDED", 67],
   ["readResult.NO_LINES_RETURNED", 48],
   ["readResult.SINGLE_LINE", 120],
+  ["readResult.NOT_AN_IMAGE", 69],
   ["readResult.NOT_REGULAR_FILE_AT", 26],
   ["readResult.NOTEBOOK_CELL_NOT_FOUND", 34],
   ["readResult.NOTEBOOK_OVER_CAP", 105],
@@ -328,7 +416,6 @@ const RESULTS: [string, int][] = [
   ["readResult.LINES_READ", 27],
   ["readResult.PAGES_IGNORED", 103],
   ["readResult.PAGES_TOO_WIDE", 88],
-  ["readResult.READ_NOT_FOUND", 55],
   ["readResult.RESOLVED_NEAR_MISS", 41],
   ["readResult.SHORTER_THAN_OFFSET", 152],
   ["readResult.TOO_MANY_RANGES", 50],
@@ -352,7 +439,6 @@ const RESULTS: [string, int][] = [
   ["readResult.PDF_READING_CANCELLED", 19],
   ["readResult.PDF_READING_FAILED", 27],
   ["readResult.PDF_READING_LIMIT", 83],
-  ["readResult.PDF_RENDERER_NO_IMAGES", 41],
   ["readResult.PDF_TRUNCATED", 27],
   ["readResult.TESSERACT_FAILED", 16],
   ["readResult.DOCUMENT_OVER_CONTAINER_LIMIT", 97],
@@ -436,10 +522,18 @@ const RESULTS: [string, int][] = [
   ["readResult.PROFILE_UNAVAILABLE", 133],
   ["readResult.PROFILE_WEIGHTED", 128],
   ["readResult.READ_VIEW_MORE", 60],
+  ["readResult.PAGE_PICTURES", 49],
+  ["readResult.PICTURE_SHOWN", 112],
+  ["readResult.PICTURE_CROP", 80],
+  ["readResult.PICTURE_CLEAR", 26],
+  ["readResult.NO_FILE", 8],
+  ["readResult.NO_FILE_IN", 29],
+  ["readResult.NO_FILE_NEAR", 21],
   ["shellResult.EMPTY_COMMAND", 39],
+  ["shellResult.HELD", 46],
+  ["shellResult.HELD_BY_TASK", 38],
   ["shellResult.NO_OUTPUT", 33],
   ["shellResult.OUTPUT_REMOVED", 85],
-  ["shellResult.FAILED", 21],
   ["shellResult.EXIT", 40],
   ["shellResult.NOT_STARTED", 24],
   ["shellResult.TIMEOUT", 115],
@@ -454,34 +548,31 @@ const RESULTS: [string, int][] = [
   ["shellResult.HARD_LIMIT", 70],
   ["shellResult.STOP_NOW", 77],
   ["shellResult.STOP", 49],
-  ["shellResult.TURN_END", 70],
-  ["shellResult.SEAT_END", 26],
+  ["shellResult.TURN_END", 74],
+  ["shellResult.SEAT_END", 61],
   ["shellResult.NOTICE", 95],
   ["shellResult.NEXT", 91],
-  ["shellResult.WAIT", 146],
-  ["shellResult.WAIT_NO_SLEEP", 92],
   ["shellResult.SERVICE", 123],
-  ["shellResult.TURN", 111],
-  ["shellResult.SEAT", 67],
+  ["shellResult.TURN", 143],
+  ["shellResult.SEAT", 130],
+  ["shellResult.WAIT", 63],
+  ["shellResult.SLEPT", 85],
+  ["shellResult.STILL_RUNS", 163],
+  ["shellResult.STILL_RUNS_NO_SLEEP", 144],
   ["shellResult.CONTINUE", 132],
   ["shellResult.PS_UNAVAILABLE", 86],
   ["shellResult.PS_START", 45],
-  ["shellResult.PS_SLEEP", 57],
-  ["shellResult.PS_CHAIN", 75],
-  ["shellResult.PS_HINT", 165],
   ["shellResult.PS_CUT", 38],
   ["shellResult.PS_MOVED", 63],
   ["shellResult.COPY_FAILED", 123],
   ["shellResult.ERROR_COPY_FAILED", 51],
-  ["shellResult.SAVED", 28],
   ["shellResult.BUDGET", 61],
   ["shellResult.ENV", 126],
   ["shellResult.ENV_SHORT", 37],
-  ["shellResult.PERSISTED", 78],
-  ["shellResult.PREVIEW", 48],
   ["shellResult.TOO_LONG", 42],
   ["shellResult.OUTPUT_LOST", 100],
-  ["shellResult.TOO_LARGE", 74],
+  ["shellResult.LEFT_OUT", 82],
+  ["shellResult.FLOOD", 79],
   ["shellResult.DEADLINE", 150],
   ["shellResult.MISSING_CWD", 26],
   ["shellResult.LOST_CWD", 122],
@@ -490,9 +581,21 @@ const RESULTS: [string, int][] = [
   ["shellResult.MATCH_NONE", 30],
   ["shellResult.FIND_SKIPPED", 61],
   ["shellResult.DIFFER", 43],
+  ["shellResult.PIPE_CODES", 32],
+  ["shellResult.NOT_SEARCHED", 43],
   ["shellResult.PROCESS_NONE", 39],
   ["shellResult.FALSE", 42],
   ["shellResult.NAME_NONE", 34],
+  ["shellResult.PASSED", 31],
+  ["shellResult.SHARED", 34],
+  ["shellResult.LINE_LEFT", 26],
+  ["shellResult.LINES_LEFT_OUT", 41],
+  ["shellResult.IN_FILE", 21],
+  ["shellResult.FAULTS", 23],
+  ["shellResult.MORE_FAULTS", 32],
+  ["shellResult.WARNINGS", 18],
+  ["shellResult.BY", 12],
+  ["shellResult.TOLD_ONCE", 42],
 ]
 
 function recorded(words: string, name: string): int {
@@ -510,9 +613,9 @@ function results(tree: schema.Tree, words: string): string {
     if (kind(tree, i) != tokenkind.ID || syntax.at(tree, i) != "const") continue
     const start = i
     const name = syntax.at(tree, i + 1)
-    while (i < tree.ready && syntax.at(tree, i) != "=") i += 1
-    if (i + 8 >= tree.ready || syntax.at(tree, i + 6) != "text") continue
-    const weight = syntax.at(tree, i + 8).length
+    const at = wordsAt(tree, i)
+    if (at < 0) continue
+    const weight = syntax.at(tree, at).length
     const before = recorded(words, name)
     names.push(name)
     if (before < 0) {
@@ -520,7 +623,7 @@ function results(tree: schema.Tree, words: string): string {
     } else if (weight > before) {
       messages.push(diag.at(tree, tree.tokens[start] >> 24, `${name} grew from ${before} to ${weight} characters. A tool result carries this text to the model, so shorten it. To keep it, set its record in RESULTS in library/modelCatalogue.qk to ${weight} in a commit that says why`))
     }
-    i += 8
+    i = at
   }
   for (const [text, weight] of RESULTS) {
     if (text.startsWith(`${words}.`) && !names.includes(text.slice(words.length + 1))) {
@@ -542,17 +645,17 @@ function resultWeights(given: Map<string, string>, host: schema.Target): string 
 }
 
 function check(given: Map<string, string>, host: schema.Target): string {
-  let names: string[] = []
+  let names: Set<string> = new Set()
   for (const [path, text] of given) {
-    if (!path.startsWith(FOLDER) || !path.endsWith("Terms.qk")) continue
+    if (!catalogued(path) || !path.endsWith("Terms.qk")) continue
     const issue = collect(unit(path, text, host), names)
     if (issue != "") return issue
   }
-  const terms = ste100.vocabulary(names)
+  const terms = ste100.vocabulary([...names])
   for (const [path, text] of given) {
-    if (path.startsWith(FOLDER)) {
+    if (catalogued(path)) {
       if (path.endsWith("Terms.qk")) continue
-      if (!path.endsWith("Words.qk")) return `${path}:1:1: put code in the tool kit, paired wording in *Words.qk and technical names in *Terms.qk`
+      if (!path.endsWith("Words.qk")) return `${path}:1:1: put code in the tool kit, wording in *Words.qk and technical names in *Terms.qk`
       const issue = records(unit(path, text, host), terms)
       if (issue != "") return issue
     } else if (path.startsWith("mercury/tools/") || path.startsWith("mercury/integrations/skills/bundled/") || path == "mercury/prompts.qk" || path == "mercury/crew/board/CrewBoardTool.qk" || path == "mercury/models/agent-host/remote/relayBoard.qk") {

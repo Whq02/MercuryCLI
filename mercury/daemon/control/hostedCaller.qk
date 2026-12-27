@@ -1,6 +1,6 @@
 const HOSTED_CALLER_REFUSAL = "run it from a plain shell; from inside a hosted session your own turn would end"
 
-type HostedCallerVerdict = { hosted: bool, daemonPid: int, road: "" | "stamp" | "ancestry" }
+type HostedCallerVerdict = { hosted: bool }
 
 type HostedCallerFacts = { ancestors: int[], workerParentPid: int | null }
 
@@ -8,13 +8,13 @@ function hostedCallerVerdict(daemonPids: int[], facts: HostedCallerFacts): Hoste
   const pids = daemonPids.filter(pid => pid > 1)
   const stamped = pids.find(pid => facts.workerParentPid == pid)
   if (stamped != null) {
-    return { hosted: true, daemonPid: stamped, road: "stamp" }
+    return { hosted: true }
   }
   const ancestor = pids.find(pid => facts.ancestors.includes(pid))
   if (ancestor != null) {
-    return { hosted: true, daemonPid: ancestor, road: "ancestry" }
+    return { hosted: true }
   }
-  return { hosted: false, daemonPid: 0, road: "" }
+  return { hosted: false }
 }
 
 function parseWorkerParentPid(): int | null uses shell {
@@ -40,14 +40,20 @@ function hostedCallerRefusalLine(verb: "stop" | "restart"): string {
 }
 
 const WORKER_WATCH_INTERVAL_MS = 4000
+const WORKER_WIRED_INTERVAL_MS = 60000
 const WORKER_WATCH_GRACE_CHECKS = 2
 const WORKER_ORPHAN_CLEANUP_CAP_MS = 1500
+
+door function parentTicket(): int {
+  return jobs.signal()
+}
 
 function watchWorkerParent(pid: int) uses files, shell, clock, random, screen, network, secrets {
   let missed = 0
   while (true) {
-    clock.sleep(WORKER_WATCH_INTERVAL_MS)
-    const alive = ownerWatch.isProcessAlive(pid)
+    const ticket = parentTicket()
+    clock.wait(ticket, missed > 0 || runnerPorts.state(ticket).inputClosed ? WORKER_WATCH_INTERVAL_MS : WORKER_WIRED_INTERVAL_MS)
+    const alive = pidAlive.pidAlive(pid)
     missed = alive ? 0 : missed + 1
     if (ownerWatch.decideOrphanShutdown(pid, alive, missed, WORKER_WATCH_GRACE_CHECKS, false)) {
       runnerPorts.interrupt(null)

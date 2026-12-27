@@ -1,21 +1,26 @@
 const DAEMON_START_LIMIT_MS = 60000
+const LAST_ASK_MS = 10000
 const DAEMON_POLL_MS = 250
+const DAEMON_QUICK_POLL_MS = 20
 const DAEMON_WAIT_NOTICE_AFTER_MS = 2000
 const STALLED_TERMINATE_GRACE_MS = 2000
+const EXITED_AGAIN_MS = [100, 400, 1600]
 
 type DaemonStartWaitKind = "starting" | "waiting-other" | "stopping" | "restarting"
 
-type DaemonStartWaitStatus = { kind: DaemonStartWaitKind, pid: int | null, startedAt: clock.Awake, elapsedSeconds: int, line: string }
+type DaemonStartWaitStatus = { line: string }
 
-type DaemonStartFailure = { kind: "exited" | "timed-out" | "other-start-timed-out" | "standdown" | "spawn-refused", pid: int | null, elapsedMs: int, limitMs: int, logPath: string, logTail: string, detail: string }
+type DaemonStartFailure = { kind: "exited" | "timed-out" | "other-start-timed-out" | "standdown" | "spawn-refused", pid: int | null, limitMs: int, logPath: string, logTail: string, detail: string }
 
 type EnsureDaemonOutcome = { ok: bool, pid: int | null, failure: DaemonStartFailure | null, reason: string }
+
+type Birth = { by: ownedDaemon.Starter, dir: string, label: string, env: Map<string, string>, without: string[], script: string }
 
 type StartLockMeta = { owner: string, pid: int, startedAt?: int, daemonPid?: int, logOffset?: int }
 
 type PlaneHold = { state: "clear" | "stopping" | "held", pid: int | null, logOffset: int | null }
 
-type Waited = { outcome: "usable" | "gone" | "clear" | "timeout", pid: int | null, elapsedMs: int, logOffset: int }
+type Waited = { outcome: "clear" | "changed" | "timeout", pid: int | null, logOffset: int }
 
 let currentWait: DaemonStartWaitStatus | null = null
 let ensuring = false
@@ -25,18 +30,18 @@ door function currentDaemonStartWait(): DaemonStartWaitStatus | null {
   return currentWait
 }
 
-let waitWatchers: int[] = []
+let waitTicket = 0
 
 door function publishWait(next: DaemonStartWaitStatus | null) {
   currentWait = next
-  for (const ticket of waitWatchers) {
-    jobs.wake(ticket)
+  if (waitTicket != 0) {
+    jobs.wake(waitTicket)
+    waitTicket = 0
   }
-  waitWatchers = []
 }
 
 door function wakeOnWait(ticket: int) {
-  waitWatchers.push(ticket)
+  waitTicket = ticket
 }
 
 door function beginEnsuring(): bool {
@@ -54,7 +59,6 @@ door function isEnsuring(): bool {
 door function ensured(outcome: EnsureDaemonOutcome) {
   lastOutcome = outcome
   ensuring = false
-  currentWait = null
 }
 
 door function lastEnsured(): EnsureDaemonOutcome {
@@ -101,7 +105,13 @@ function noteWaitProgress(kind: DaemonStartWaitKind, pid: int | null, startedAt:
     return
   }
   const elapsedSeconds = elapsedMs / 1000 < 1 ? 1 : elapsedMs / 1000
-  publishWait({ kind, pid, startedAt, elapsedSeconds, line: formatDaemonStartWaitLine(kind, pid, elapsedSeconds) })
+  publishWait({ line: formatDaemonStartWaitLine(kind, pid, elapsedSeconds) })
+}
+
+function restBeforeNextLook(startedAt: clock.Awake, remaining: int) uses clock {
+  const elapsedMs = clock.awake() - startedAt
+  const poll = elapsedMs < DAEMON_WAIT_NOTICE_AFTER_MS ? DAEMON_QUICK_POLL_MS : DAEMON_POLL_MS
+  pace.beat(remaining < poll ? remaining : poll, "a daemon that starts answers within its first second, so the first looks come close together")
 }
 
 function usable(v: handshake.DaemonHandshakeVerdict): bool {
@@ -115,11 +125,11 @@ function usable(v: handshake.DaemonHandshakeVerdict): bool {
 }
 
 function startLockPath(): string uses files, shell {
-  return `${controlSocket.daemonDir()}/daemon.starting.lock`
+  return `${daemonHome.daemonDir()}/daemon.starting.lock`
 }
 
 function daemonLogPath(): string uses files, shell {
-  return `${controlSocket.daemonDir()}/daemon.log`
+  return `${daemonHome.daemonDir()}/daemon.log`
 }
 
 function readStartLockMeta(path: string): StartLockMeta | null uses files {
@@ -133,7 +143,7 @@ function readStartLockMeta(path: string): StartLockMeta | null uses files {
 }
 
 function planeHold(): PlaneHold uses files, shell {
-  const record = controlSocket.readDaemonState()
+  const record = daemonHome.readDaemonState()
   if (record != null && planeRecords.recordedDaemonLives(record)) {
     return { state: record.state == "stopping" ? "stopping" : "held", pid: record.pid, logOffset: null }
   }
@@ -145,7 +155,7 @@ function planeHold(): PlaneHold uses files, shell {
   const meta = readStartLockMeta(sPath)
   if (meta != null) {
     const daemonPid = meta.daemonPid
-    const daemonAlive = daemonPid != null && ownerWatch.isProcessAlive(daemonPid) && concourseWindowHold.startedBy(daemonPid, meta.startedAt ?? 0)
+    const daemonAlive = daemonPid != null && pidAlive.pidAlive(daemonPid) && concourseWindowHold.startedBy(daemonPid, meta.startedAt ?? 0)
     if (planeRecords.lockTaken(sPath) || daemonAlive) {
       return { state: "held", pid: daemonPid ?? meta.pid, logOffset: meta.logOffset }
     }
@@ -155,15 +165,15 @@ function planeHold(): PlaneHold uses files, shell {
 }
 
 function stopStalledDaemon(pid: int) uses shell, clock {
-  if (!ownerWatch.isProcessAlive(pid)) {
+  if (!pidAlive.pidAlive(pid)) {
     return
   }
   shell.signal(pid, "TERM")
   const until = clock.awake() + STALLED_TERMINATE_GRACE_MS
-  while (ownerWatch.isProcessAlive(pid) && clock.awake() < until) {
+  while (pidAlive.pidAlive(pid) && clock.awake() < until) {
     clock.sleep(50)
   }
-  if (ownerWatch.isProcessAlive(pid)) {
+  if (pidAlive.pidAlive(pid)) {
     shell.signal(pid, "KILL")
     clock.sleep(500)
   }
@@ -177,22 +187,22 @@ function awaitSpawnedUsable(spawned: ownedDaemon.Spawned, limitMs: int): EnsureD
     if (usable(v)) {
       return usableNow(v.daemon?.pid ?? spawned.pid)
     }
-    if (!ownerWatch.isProcessAlive(spawned.pid)) {
-      return failOutcome({ kind: "exited", pid: spawned.pid, elapsedMs: clock.awake() - startedAt, limitMs, logPath: spawned.logPath, logTail: ownedDaemon.readDaemonLogTail(spawned.logPath, spawned.logOffset), detail: "" })
+    if (!pidAlive.pidAlive(spawned.pid)) {
+      return failOutcome({ kind: "exited", pid: spawned.pid, limitMs, logPath: spawned.logPath, logTail: ownedDaemon.readDaemonLogTail(spawned.logPath, spawned.logOffset), detail: "" })
     }
     const remaining = deadline - clock.awake()
     if (remaining <= 0) {
       break
     }
     noteWaitProgress("starting", spawned.pid, startedAt)
-    clock.sleep(remaining < DAEMON_POLL_MS ? remaining : DAEMON_POLL_MS)
+    restBeforeNextLook(startedAt, remaining)
   }
   const finalCheck = handshake.handshakeDaemon(500)
   if (usable(finalCheck)) {
     return usableNow(finalCheck.daemon?.pid ?? spawned.pid)
   }
   stopStalledDaemon(spawned.pid)
-  return failOutcome({ kind: "timed-out", pid: spawned.pid, elapsedMs: clock.awake() - startedAt, limitMs, logPath: spawned.logPath, logTail: ownedDaemon.readDaemonLogTail(spawned.logPath, spawned.logOffset), detail: "" })
+  return failOutcome({ kind: "timed-out", pid: spawned.pid, limitMs, logPath: spawned.logPath, logTail: ownedDaemon.readDaemonLogTail(spawned.logPath, spawned.logOffset), detail: "" })
 }
 
 function awaitUsableOrGone(limitMs: int): Waited uses files, shell, network, clock, random, screen {
@@ -202,12 +212,9 @@ function awaitUsableOrGone(limitMs: int): Waited uses files, shell, network, clo
   let lastLogOffset = 0
   while (true) {
     const v = handshake.handshakeDaemon(500)
-    if (usable(v)) {
-      return { outcome: "usable", pid: v.daemon?.pid, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
-    }
     const hold = planeHold()
-    if (hold.state == "clear" && v.state == "absent") {
-      return { outcome: "gone", pid: null, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
+    if (usable(v) || (hold.state == "clear" && v.state == "absent")) {
+      return { outcome: "changed", pid: v.daemon?.pid, logOffset: lastLogOffset }
     }
     if (hold.state != "clear") {
       lastPid = hold.pid
@@ -217,10 +224,10 @@ function awaitUsableOrGone(limitMs: int): Waited uses files, shell, network, clo
     }
     const remaining = deadline - clock.awake()
     if (remaining <= 0) {
-      return { outcome: "timeout", pid: lastPid, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
+      return { outcome: "timeout", pid: lastPid, logOffset: lastLogOffset }
     }
     noteWaitProgress(hold.state == "stopping" ? "stopping" : "waiting-other", lastPid, startedAt)
-    clock.sleep(remaining < DAEMON_POLL_MS ? remaining : DAEMON_POLL_MS)
+    restBeforeNextLook(startedAt, remaining)
   }
 }
 
@@ -232,22 +239,22 @@ function awaitDeparture(limitMs: int): Waited uses files, shell, network, clock,
   while (true) {
     const hold = planeHold()
     if (hold.state == "clear") {
-      return { outcome: "clear", pid: null, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
+      return { outcome: "clear", pid: null, logOffset: lastLogOffset }
     }
     lastPid = hold.pid
     if (hold.state == "held") {
       lastLogOffset = hold.logOffset ?? lastLogOffset
       const v = handshake.handshakeDaemon(500)
       if (usable(v)) {
-        return { outcome: "usable", pid: v.daemon?.pid, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
+        return { outcome: "changed", pid: v.daemon?.pid, logOffset: lastLogOffset }
       }
     }
     const remaining = deadline - clock.awake()
     if (remaining <= 0) {
-      return { outcome: "timeout", pid: lastPid, elapsedMs: clock.awake() - startedAt, logOffset: lastLogOffset }
+      return { outcome: "timeout", pid: lastPid, logOffset: lastLogOffset }
     }
     noteWaitProgress(hold.state == "stopping" ? "stopping" : "waiting-other", lastPid, startedAt)
-    clock.sleep(remaining < DAEMON_POLL_MS ? remaining : DAEMON_POLL_MS)
+    restBeforeNextLook(startedAt, remaining)
   }
 }
 
@@ -267,69 +274,62 @@ function awaitSuccessor(oldPid: int | null, limitMs: int): EnsureDaemonOutcome |
       return null
     }
     noteWaitProgress("restarting", null, startedAt)
-    clock.sleep(remaining < DAEMON_POLL_MS ? remaining : DAEMON_POLL_MS)
+    restBeforeNextLook(startedAt, remaining)
   }
   return null
 }
 
-function otherStartTimedOut(waited: Waited, pid: int | null, limitMs: int): EnsureDaemonOutcome uses files, shell {
-  const timedOut = waited.outcome == "timeout"
+function otherStartTimedOut(waited: Waited, limitMs: int): EnsureDaemonOutcome uses files, shell {
   const logPath = daemonLogPath()
-  return failOutcome({ kind: "other-start-timed-out", pid: timedOut ? waited.pid : pid, elapsedMs: timedOut ? waited.elapsedMs : limitMs, limitMs, logPath, logTail: ownedDaemon.readDaemonLogTail(logPath, timedOut ? waited.logOffset : 0), detail: "" })
+  return failOutcome({ kind: "other-start-timed-out", pid: waited.pid, limitMs, logPath, logTail: ownedDaemon.readDaemonLogTail(logPath, waited.logOffset), detail: "" })
 }
 
-function startedUnderLock(sPath: string, ownerName: string, allowRetry: bool, limitMs: int): EnsureDaemonOutcome uses files, shell, network, clock, secrets, random, screen {
-  const recheck = handshake.handshakeDaemon(500)
-  if (usable(recheck)) {
-    return usableNow(recheck.daemon?.pid)
+function ofAWindow(by: ownedDaemon.Starter): Birth uses files, shell {
+  const boot = bootBirthFacts.bootBirthFacts()
+  let env: Map<string, string> = new Map()
+  if (boot.runnerArgv.length > 0) {
+    flagRegistry.stampFlagOnEnv(env, "MERCURY_DAEMON_NO_SELF_WARM", "1")
+  } else if (boot.bypassConsent) {
+    flagRegistry.stampFlagOnEnv(env, "MERCURY_DAEMON_SELF_WARM_CONSENT", "1")
   }
-  const existingRecord = controlSocket.readDaemonState()
+  return { by, dir: filesCwd.getCwd(""), label: "switchboard", env, without: [], script: "" }
+}
+
+function startedUnderLock(sPath: string, ownerName: string, birth: Birth, limitMs: int): EnsureDaemonOutcome | null uses files, shell, network, clock, secrets, random, screen {
+  if (usable(handshake.handshakeDaemon(500))) {
+    return null
+  }
+  const existingRecord = daemonHome.readDaemonState()
   const existingDaemonLock = planeRecords.lockHeldByLivePidSync()
   if ((existingRecord != null && planeRecords.recordedDaemonLives(existingRecord)) || existingDaemonLock != null) {
     daemonHome.removed(sPath)
     const waited = awaitUsableOrGone(limitMs)
-    return waited.outcome == "usable" ? usableNow(waited.pid) : otherStartTimedOut(waited, existingDaemonLock ?? existingRecord?.pid, limitMs)
+    return waited.outcome == "timeout" ? otherStartTimedOut(waited, limitMs) : null
   }
-  const birth = bootBirthFacts.bootBirthFacts()
-  let daemonExtraEnv: Map<string, string> = new Map()
-  if (birth.runnerArgv.length > 0) {
-    flagRegistry.stampFlagOnEnv(daemonExtraEnv, "MERCURY_DAEMON_NO_SELF_WARM", "1")
-  } else if (birth.bypassConsent) {
-    flagRegistry.stampFlagOnEnv(daemonExtraEnv, "MERCURY_DAEMON_SELF_WARM_CONSENT", "1")
-  }
-  const spawned = ownedDaemon.spawnOwnedDaemonHandle(filesCwd.getCwd(""), "switchboard", allowRetry, daemonExtraEnv, [], "")
+  const spawned = ownedDaemon.spawnOwnedDaemonHandle(birth.dir, birth.label, birth.by, birth.env, birth.without, birth.script)
   if (!spawned.ok) {
-    return failOutcome({ kind: "spawn-refused", pid: null, elapsedMs: 0, limitMs, logPath: spawned.logPath, logTail: "", detail: spawned.detail })
+    return failOutcome({ kind: "spawn-refused", pid: null, limitMs, logPath: spawned.logPath, logTail: "", detail: spawned.detail })
   }
   const meta: StartLockMeta = { owner: ownerName, pid: shell.self(), startedAt: clock.now(), daemonPid: spawned.pid, logOffset: spawned.logOffset }
   daemonHome.publishInDaemonHome("the daemon start lock", sPath, json.stringify(meta))
   return awaitSpawnedUsable(spawned, limitMs)
 }
 
-function healed(allowRetry: bool, limitMs: int, reentered: bool): EnsureDaemonOutcome uses files, shell, network, clock, random, secrets, screen {
+function healed(birth: Birth, limitMs: int): EnsureDaemonOutcome | null uses files, shell, network, clock, random, secrets, screen {
   const dep = awaitDeparture(limitMs)
-  if (dep.outcome == "usable") {
-    return usableNow(dep.pid)
+  if (dep.outcome != "clear") {
+    return dep.outcome == "timeout" ? otherStartTimedOut(dep, limitMs) : null
   }
-  if (dep.outcome == "timeout") {
-    return otherStartTimedOut(dep, dep.pid, limitMs)
-  }
-  daemonHome.ensureDaemonHomeDir(controlSocket.daemonDir())
+  daemonHome.ensureDaemonHomeDir(daemonHome.daemonDir())
   const sPath = startLockPath()
   const ownerName = `start-${shell.self()}-${numerals.hex(random.bytes(4))}`
   const lock = files.lock(sPath) catch {
     const waited = awaitUsableOrGone(limitMs)
-    if (waited.outcome == "usable") {
-      return usableNow(waited.pid)
-    }
-    if (waited.outcome == "gone" && !reentered) {
-      return ensureOwnedDaemonInner(allowRetry, limitMs, true)
-    }
-    return otherStartTimedOut(waited, readStartLockMeta(sPath)?.pid, limitMs)
+    return waited.outcome == "timeout" ? otherStartTimedOut(waited, limitMs) : null
   }
   const mine: StartLockMeta = { owner: ownerName, pid: shell.self(), startedAt: clock.now() }
   daemonHome.publishInDaemonHome("the daemon start lock", sPath, json.stringify(mine))
-  const outcome = startedUnderLock(sPath, ownerName, allowRetry, limitMs)
+  const outcome = startedUnderLock(sPath, ownerName, birth, limitMs)
   if (readStartLockMeta(sPath)?.owner == ownerName) {
     daemonHome.removed(sPath)
   }
@@ -337,51 +337,78 @@ function healed(allowRetry: bool, limitMs: int, reentered: bool): EnsureDaemonOu
   return outcome
 }
 
-function ensureOwnedDaemonInner(allowRetry: bool, limitMs: int, reentered: bool): EnsureDaemonOutcome uses files, shell, network, clock, random, secrets, screen {
-  const first = handshake.handshakeDaemon(500)
-  if (first.state == "starting") {
+function looked(birth: Birth, limitMs: int): EnsureDaemonOutcome | null uses files, shell, network, clock, random, secrets, screen {
+  const found = handshake.handshakeDaemon(500)
+  if (found.state == "starting") {
     const res = awaitUsableOrGone(limitMs)
-    publishWait(null)
-    if (res.outcome == "usable") {
-      return usableNow(res.pid)
-    }
-    if (res.outcome == "gone" && !reentered) {
-      return ensureOwnedDaemonInner(allowRetry, limitMs, true)
-    }
-    return otherStartTimedOut(res, null, limitMs)
+    return res.outcome == "timeout" ? otherStartTimedOut(res, limitMs) : null
   }
-  if (usable(first)) {
-    const pid = first.daemon?.pid
-    if (first.state == "matched") {
-      return usableNow(pid)
-    }
-    const heal = handshake.healDaemonVersion(first, `screen ${shell.self()}`)
-    if (heal.state != "restarting") {
+  if (usable(found)) {
+    const pid = found.daemon?.pid
+    if (found.state == "matched" || handshake.healDaemonVersion(found, `screen ${shell.self()}`).state != "restarting") {
       return usableNow(pid)
     }
     const successor = awaitSuccessor(pid, limitMs)
-    publishWait(null)
     if (successor != null) {
       return successor
     }
   }
   if (daemonStanddown.daemonHaltStanddownActive()) {
-    return failOutcome({ kind: "standdown", pid: null, elapsedMs: 0, limitMs, logPath: "", logTail: "", detail: "the daemon is standing down after a halt" })
+    return failOutcome({ kind: "standdown", pid: null, limitMs, logPath: "", logTail: "", detail: "the daemon is standing down after a halt" })
   }
-  return healed(allowRetry, limitMs, reentered)
+  return healed(birth, limitMs)
 }
 
-function ensureOwnedDaemonWithOutcome(allowRetry: bool): EnsureDaemonOutcome uses files, shell, network, clock, random, secrets, screen {
+function ensureOwnedDaemonInner(birth: Birth, limitMs: int): EnsureDaemonOutcome uses files, shell, network, clock, random, secrets, screen {
+  let startedAt = clock.awake()
+  let exits = 0
+  let madeWay = false
+  while (true) {
+    const outcome = looked(birth, limitMs)
+    if (outcome != null) {
+      const silent = outcome.failure?.kind == "other-start-timed-out" ? outcome.failure?.pid : null
+      if (silent != null && !madeWay && stopDaemons.endSilent(silent, LAST_ASK_MS, false) != "stands") {
+        madeWay = true
+        startedAt = clock.awake()
+        continue
+      }
+      if (outcome.failure?.kind != "exited" || exits >= EXITED_AGAIN_MS.length) {
+        return outcome
+      }
+      clock.sleep(EXITED_AGAIN_MS[exits])
+      exits += 1
+      continue
+    }
+    const elapsedMs = clock.awake() - startedAt
+    if (elapsedMs >= limitMs) {
+      return otherStartTimedOut({ outcome: "timeout", pid: planeHold().pid, logOffset: 0 }, limitMs)
+    }
+  }
+}
+
+function promptPath(): string | null uses files, shell {
+  const last = handshake.lastDaemonHandshake()
+  const daemon = last?.daemon
+  if (last == null || last.state != "matched" || daemon == null || !daemon.ready || daemon.restartArmed || handshake.handoverInFlightFor(daemon.pid)) return null
+  if (isEnsuring() || !lastEnsured().ok || writesHome.homeToConfirm() != null || controlSocket.daemonLastUnreachableAt() >= last.at) return null
+  const held = daemonHome.readDaemonState()
+  if (held == null || held.state == "stopping" || held.pid != daemon.pid || held.startedAt != daemon.startedAt || held.version != daemon.version || held.proto != daemon.proto || held.buildTree != daemon.buildTree || !shell.alive(held.pid)) return null
+  return controlSocket.controlConnectPathIn(daemonHome.daemonDir(), held) catch { return null }
+}
+
+function ensureOwnedDaemonWithOutcome(by: ownedDaemon.Starter): EnsureDaemonOutcome uses files, shell, network, clock, random, secrets, screen {
   while (!beginEnsuring()) {
     pace.beat(50, "another window is starting the daemon")
     if (!isEnsuring()) {
       const last = lastEnsured()
-      if (last.ok || !allowRetry) {
+      if (last.ok || by == "beat") {
         return last
       }
     }
   }
-  const outcome = ensureOwnedDaemonInner(allowRetry, DAEMON_START_LIMIT_MS, false)
+  const refused = writesHome.confirmHome()
+  const outcome = refused == null ? ensureOwnedDaemonInner(ofAWindow(by), DAEMON_START_LIMIT_MS) : failOutcome({ kind: "spawn-refused", pid: null, limitMs: DAEMON_START_LIMIT_MS, logPath: "", logTail: "", detail: refused })
+  publishWait(null)
   ensured(outcome)
   if (outcome.ok) {
     screenPresence.startScreenPresenceBeat()
@@ -389,8 +416,13 @@ function ensureOwnedDaemonWithOutcome(allowRetry: bool): EnsureDaemonOutcome use
   return outcome
 }
 
+function askDaemon(asked: Map<string, json.Value>, timeoutMs: int): protocol.DaemonReply uses files, shell, network, clock, random, secrets, screen {
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs })
+  return !reply.ok && reply.code == "ENOCONN" && ensureOwnedDaemonWithOutcome("person").ok ? controlSocket.daemonControlRpc(asked, { timeoutMs }) : reply
+}
+
 function ensureOwnedDaemon(): bool uses files, shell, network, clock, random, secrets, screen {
-  return ensureOwnedDaemonWithOutcome(false).ok
+  return ensureOwnedDaemonWithOutcome("beat").ok
 }
 
 function warmSessionRunner(workspaceDir: string): bool uses files, shell, network, clock, random, secrets, screen {
@@ -408,7 +440,7 @@ function warmSessionRunner(workspaceDir: string): bool uses files, shell, networ
     asked.set("runnerOptionsPresent", { kind: "bool", bool: true })
   }
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 5000 })
-  const state = protocol.text(reply.fields, "state")
+  const state = jsonvalue.textAt(reply.fields, "state")
   return reply.ok && (state == "warmed" || state == "kept")
 }
 
@@ -425,6 +457,10 @@ function warmAtBoot(workspace: string): bool uses files, shell, network, clock, 
     warmedFor(workspace)
   }
   return warm
+}
+
+door function prepareNextSession() uses files, shell, network, clock, random, secrets, screen {
+  jobs.kept(spawn warmSessionRunner(filesCwd.getCwd("")))
 }
 
 door function ensureAtBoot() uses files, shell, network, clock, random, secrets, screen {

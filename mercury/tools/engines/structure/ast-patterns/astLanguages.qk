@@ -1,6 +1,6 @@
-type Bounds = { defaultLimit: int, maxLimit: int, matchCap: int, maxFileBytes: int, maxFilesParsed: int, editMaxFiles: int, editMaxMatches: int, diffLinesPerFile: int }
+type Bounds = { defaultLimit: int, maxLimit: int, matchCap: int, countCap: int, maxFileBytes: int, searchMs: int, editMs: int, editMaxFiles: int, editMaxMatches: int, diffLinesPerFile: int }
 
-const AST_BOUNDS: Bounds = { defaultLimit: 50, maxLimit: 200, matchCap: 2000, maxFileBytes: 2000000, maxFilesParsed: 500, editMaxFiles: 100, editMaxMatches: 500, diffLinesPerFile: 160 }
+const AST_BOUNDS: Bounds = { defaultLimit: 50, maxLimit: 200, matchCap: 2000, countCap: 100000, maxFileBytes: 2000000, searchMs: 20000, editMs: 60000, editMaxFiles: 1000, editMaxMatches: 5000, diffLinesPerFile: 160 }
 
 const LANGUAGE_ALIASES: Map<string, string> = {
   ts: "typescript",

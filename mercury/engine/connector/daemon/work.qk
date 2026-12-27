@@ -8,7 +8,7 @@ function fresh(): State {
 
 function refreshCheckpoints(mut s: State, facts: seatProjections.SessionFactsV1 | null): bool {
   const fc = facts?.fileCheckpoints
-  const stamp = fc == null ? "" : json.stringify([fc.capture, fc.restorable, fc.files, fc.undo])
+  const stamp = fc == null ? "" : json.stringify([json.stringify(fc.capture), json.stringify(fc.restorable), json.stringify(fc.files), json.stringify(fc.undo), json.stringify(fc.commands)])
   if (stamp == s.checkpointStamp) {
     return false
   }
@@ -19,6 +19,7 @@ function refreshCheckpoints(mut s: State, facts: seatProjections.SessionFactsV1 
     let next: connectorTypes.CheckpointFactsV1 = { capture: fc.capture ? "on" : "off", restorable: fc.restorable }
     next.files = fc.files
     next.undo = fc.undo
+    next.commands = fc.commands
     s.checkpoints = next
   }
   return true
@@ -38,12 +39,6 @@ function refreshWork(mut s: State, facts: seatProjections.SessionFactsV1 | null,
   }
   s.workStamp = stamp
   let next: connectorTypes.WorkRosterV1 = { rows, mission, missionCard, samples, machines }
-  if (!reported) {
-    next.reported = false
-  }
-  if (gone) {
-    next.gone = true
-  }
   next.pauseGate = pauseGate
   s.work = next
   return true

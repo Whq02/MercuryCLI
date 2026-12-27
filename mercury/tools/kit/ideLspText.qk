@@ -103,10 +103,6 @@ function lspStalePlan(plan: string, fileCount: int): ideResult.Note {
   return ideResult.fill(ideLspWords.lspStalePlan, { plan: plan, fileCount: `${fileCount}` })
 }
 
-function lspReadBeforeEdit(count: int, unread: string): ideResult.Note {
-  return ideResult.fill(ideLspWords.lspReadBeforeEdit, { count: `${count}`, unread: unread })
-}
-
 function lspDiskDrift(display: string): ideResult.Note {
   return ideResult.fill(ideLspWords.lspDiskDrift, { display: display })
 }
@@ -211,8 +207,8 @@ function lspClean(display: string, provenance: string): ideResult.Note {
   return ideResult.fill(ideLspWords.lspClean, { display: display, provenance: provenance })
 }
 
-function lspApplyIndeterminate(reason: string, diverged: string, landed: string): ideResult.Note {
-  return ideResult.fill(ideLspWords.lspApplyIndeterminate, { reason: reason, diverged: diverged != "" ? diverged : "(none listed)", landed: landed != "" ? landed : "(none)" })
+function lspApplyIndeterminate(reason: string, diverged: string, restored: string): ideResult.Note {
+  return ideResult.fill(ideLspWords.lspApplyIndeterminate, { reason: reason, diverged: diverged != "" ? diverged : "(none listed)", restored: restored != "" ? restored : "(none)" })
 }
 
 function lspStartFailed(operation: string, title: string, cause: string, remedy: string): ideResult.Note {

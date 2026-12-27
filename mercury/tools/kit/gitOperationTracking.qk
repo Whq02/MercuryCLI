@@ -75,9 +75,13 @@ function trackGitOperations(command: string, code: int, output: string): string 
   return transcriptsWriter.linkSessionToPr(record, link) ? "" : "the pull request link could not be saved, so this session will not show it"
 }
 
+function mayOperate(command: string): bool {
+  return command.includes("git") || command.includes("gh")
+}
+
 function detectGitOperation(command: string, output: string): GitOperationDetection {
   let detection: GitOperationDetection = { commit: null, push: null, branch: null, pr: null }
-  if (!command.includes("git") && !command.includes("gh")) {
+  if (!mayOperate(command)) {
     return detection
   }
   const isCherryPick = regex.test(CHERRY_PICK, command)

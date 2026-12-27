@@ -54,28 +54,12 @@ function editorBaseName(token: string): string uses files {
   return base
 }
 
-function blankSplit(text: string): string[] {
-  let out: string[] = []
-  let start = -1
-  for (let i = 0; i <= text.length; i += 1) {
-    const c = i < text.length ? text.charCodeAt(i) : 32
-    const blank = c == 32 || (c >= 9 && c <= 13)
-    if (blank && start >= 0) {
-      out.push(text.slice(start, i))
-      start = -1
-    } else if (!blank && start < 0) {
-      start = i
-    }
-  }
-  return out
-}
-
 function editorDisplayName(editor: string | null): string uses files {
   const trimmed = (editor ?? "").trim()
   if (trimmed == "") {
     return GENERIC_EDITOR_NAME
   }
-  const tokens = blankSplit(trimmed)
+  const tokens = strings.words(trimmed)
   let candidates = [trimmed]
   for (const token of tokens) {
     candidates.push(token)
@@ -94,15 +78,10 @@ function editorDisplayName(editor: string | null): string uses files {
   return base.slice(0, 1).toUpperCase() + base.slice(1)
 }
 
-function wordChar(c: int): bool {
-  const lower = c | 32
-  return (lower >= 97 && lower <= 122) || (c >= 48 && c <= 57) || c == 95
-}
-
 function plusLineEditor(base: string): bool {
   let start = -1
   for (let i = 0; i <= base.length; i += 1) {
-    const inside = i < base.length && wordChar(base.charCodeAt(i))
+    const inside = i < base.length && asciiKinds.word(base.charCodeAt(i))
     if (inside && start < 0) {
       start = i
     } else if (!inside && start >= 0) {
@@ -222,7 +201,7 @@ function guiEditorArgs(name: string, filePath: string, line: int | null): string
 }
 
 function classifyGuiEditor(editor: string): string | null uses files {
-  for (const token of blankSplit(editor.trim())) {
+  for (const token of strings.words(editor.trim())) {
     const base = editorBaseName(token)
     if (terminalEditor(base)) {
       return null
@@ -234,10 +213,6 @@ function classifyGuiEditor(editor: string): string | null uses files {
     }
   }
   return null
-}
-
-function shellQuoted(text: string): string {
-  return `'${text.split("'").join("'\\''")}'`
 }
 
 function opened(words: string[]): bool uses files, shell {
@@ -252,7 +227,7 @@ function opened(words: string[]): bool uses files, shell {
     }
     return true
   }
-  const started = shell.run(`${words.map(shellQuoted).join(" ")} < /dev/null > /dev/null 2>&1 &`, { env }) catch {
+  const started = shell.run(`${words.map(shellQuoting.posixSingleQuote).join(" ")} < /dev/null > /dev/null 2>&1 &`, { env }) catch {
     return false
   }
   return started.code == 0

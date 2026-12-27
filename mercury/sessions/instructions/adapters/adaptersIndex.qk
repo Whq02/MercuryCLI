@@ -1,7 +1,7 @@
 type Own = { start: string, home: string, configHomes: string[] }
 
 function isFile(path: string): bool uses files {
-  return discovery.kindOf(path) == "file"
+  return quietly.kind(path) == "file"
 }
 
 function resolvedSpelling(path: string): string uses files {
@@ -27,9 +27,17 @@ function crossesIntoConfigHome(configHomes: string[], dir: string, path: string)
   return configHomes.some(home => insideFolder(spelledPath, home) && !insideFolder(spelledDir, home))
 }
 
+function mercuryHome(own: Own, dir: string): bool uses files {
+  return own.configHomes.includes(resolvedSpelling(dir))
+}
+
 function projectGuidesAt(convention: instructionContracts.InstructionConvention, dir: string): string[] uses files, shell {
+  const guides = nativeSource.projectDirFiles(convention, dir).filter(isFile)
+  if (guides.length == 0) {
+    return []
+  }
   const configHomes = configHomesNow()
-  return nativeSource.projectDirFiles(convention, dir).filter(path => isFile(path) && !isPersonalGuide(convention, path) && !crossesIntoConfigHome(configHomes, dir, path))
+  return guides.filter(path => !isPersonalGuide(convention, path) && !crossesIntoConfigHome(configHomes, dir, path))
 }
 
 function hasPrimaryProjectFile(conventions: instructionContracts.InstructionConvention[], dirs: string[]): bool uses files, shell {
@@ -172,10 +180,14 @@ function kept(own: Own, convention: instructionContracts.InstructionConvention, 
     return []
   }
   const projectFound = found.filter(path => !crossesIntoConfigHome(own.configHomes, dir, path))
-  return reaches == "own" ? projectFound.filter(path => paths.dirname(fsOperations.style(), path) == dir) : projectFound
+  return reaches == "own" ? projectFound.filter(path => paths.dirname(filesPath.style(), path) == dir) : projectFound
 }
 
 function reads(own: Own, convention: instructionContracts.InstructionConvention, dir: string): bool uses files {
+  if (convention.family == "native") {
+    const names = [...convention.instructionFileNames, ...projectConfig.PROJECT_CONFIG_DIR_NAMES]
+    return names.some(name => !lstatAbsent(nativeSource.join(dir, [name])))
+  }
   return reachOf(own, convention, dir) != "none"
 }
 
@@ -187,17 +199,20 @@ function rules(own: Own, convention: instructionContracts.InstructionConvention,
   return kept(own, convention, dir, nativeSource.projectRulesDirs(convention, dir))
 }
 
-function within(own: Own, convention: instructionContracts.InstructionConvention, dir: string, found: string[]): string[] uses files {
-  return kept(own, convention, dir, found)
+function folderAbove(dir: string): string uses files, shell {
+  const above = paths.dirname(filesPath.style(), dir)
+  const same = (a: string, b: string): bool => discovery.normalizePathForComparison(fsOperations.safeResolvePath(a).resolvedPath) == discovery.normalizePathForComparison(fsOperations.safeResolvePath(b).resolvedPath)
+  const repository = same(above, concourseWorktrees.workerWorktreeRoot()) ? git.findCanonicalGitRoot(dir) : null
+  return repository == null || same(repository, dir) ? above : repository
 }
 
-function chainOf(dir: string): string[] uses files {
-  const system = fsOperations.style()
+function chainOf(dir: string): string[] uses files, shell {
+  const system = filesPath.style()
   let dirs: string[] = []
   let current = paths.normalize(system, dir)
   while (paths.dirname(system, current) != current) {
     dirs.push(current)
-    current = paths.dirname(system, current)
+    current = folderAbove(current)
   }
   return dirs
 }
@@ -228,7 +243,7 @@ function composedGuideFilesAt(dir: string): string[] uses files, shell {
   if (hasPrimaryProjectFile(primary, chainOf(dir))) {
     return []
   }
-  const at = paths.normalize(fsOperations.style(), dir)
+  const at = paths.normalize(filesPath.style(), dir)
   const own = folderSources(at)
   let out: string[] = []
   for (const convention of conventions.filter(c => c.fallback)) {

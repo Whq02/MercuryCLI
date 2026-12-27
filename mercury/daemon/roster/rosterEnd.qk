@@ -43,7 +43,7 @@ function endChild(short: string, child: int, pid: int, longLived: bool, turnActi
     killGroup(child, pid, signal)
     return
   }
-  rosterSpawn.log(`[daemon] kill(${short}): the runner is idle, so its input is ended and it ends itself; its tree is killed if it stands after the bound`)
+  debugLog.logForDebugging(`[daemon] kill(${short}): the runner is idle, so its input is ended and it ends itself; its tree is killed if it stands after the bound`, "debug")
   runnerConnection.close(short, "the runner's input was ended")
 }
 

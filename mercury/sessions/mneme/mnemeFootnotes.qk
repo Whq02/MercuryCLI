@@ -28,22 +28,6 @@ function sessionOrdinal(session: string | null, sessions: ledger.Entry[]): int |
   return null
 }
 
-function expandSeqRange(spec: string): int[] {
-  let out: int[] = []
-  for (const chunk of spec.split(",")) {
-    const bounds = chunk.trim().split("-")
-    const lo = int(bounds[0])
-    const hi = bounds.length > 1 ? int(bounds[1]) : lo
-    if (lo == null || hi == null || bounds.length > 2) {
-      continue
-    }
-    for (let s = lo; s <= hi && s - lo < 10000; s += 1) {
-      out.push(s)
-    }
-  }
-  return out
-}
-
 type RulingRecord = { seq: int, session: string | null, ordinal: int | null }
 
 type FootnoteContext = { sessions: ledger.Entry[], rulings: RulingRecord[] }
@@ -110,7 +94,7 @@ function rulingRecords(docs: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.Pi
     add(entry, null)
     const supersedes = entry.supersedes ?? ""
     if (supersedes != "") {
-      queue.push(...expandSeqRange(supersedes))
+      queue.push(...mnemeTopicDocs.expandSeqRange(supersedes))
     }
   }
   for (const s of sessions) {
@@ -158,7 +142,7 @@ function footnotesOf(entry: mnemeTopicDocs.MnemeEntry, ctx: FootnoteContext): Fo
   }
   const supersedes = entry.supersedes ?? ""
   if (supersedes != "") {
-    out.supersedes = expandSeqRange(supersedes).map(s => `seq:${s}`).join(", ")
+    out.supersedes = mnemeTopicDocs.expandSeqRange(supersedes).map(s => `seq:${s}`).join(", ")
   }
   const by = entry.supersededBy
   if (by != null) {

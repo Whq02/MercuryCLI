@@ -25,13 +25,8 @@ function filesAt(target: route.Target): FilesAt | null {
   return { origin, upload: `${origin}/upload${root}/files`, api: `${origin}${root}` }
 }
 
-function decodedLength(data: string): int {
-  const pad = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0
-  return data.length / 4 * 3 - pad
-}
-
 function pinnable(part: dialog.Part): bool {
-  return (part.kind == "image" || part.kind == "document") && decodedLength(part.data) >= GEMINI_FILE_PIN_BYTES
+  return (part.kind == "image" || part.kind == "document") && wirebase64.decodedLength(part.data) >= GEMINI_FILE_PIN_BYTES
 }
 
 door function knownPin(key: string, now: int): FilePin | null {

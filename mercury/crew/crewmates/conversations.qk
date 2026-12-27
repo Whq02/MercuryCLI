@@ -36,7 +36,7 @@ type ConversationFile = { conversations: Map<string, ConversationV1>, cursors: M
 type MintConversationArgs = { kind: ConversationKind, title: string, participants: crewIdentity.ActorRefV1[], parentConversationId?: string, sessionRefs?: string[], workItemRefs?: string[], artifactRefs?: string[], adoptId?: string }
 
 function storePath(): string uses files, shell {
-  return paths.join("posix", crewIdentity.crewStoreRoot(), `conversations-${obligations.projectKey()}.json`)
+  return paths.join("posix", obligations.crewStoreRoot(), `conversations-${obligations.projectKey()}.json`)
 }
 
 function decode(text: string): ConversationFile {
@@ -72,37 +72,29 @@ function decode(text: string): ConversationFile {
   return out
 }
 
-function readStore(): ConversationFile uses files, shell {
-  const text = files.read(storePath()) catch {
-    return { conversations: new Map(), cursors: new Map() }
-  }
-  return decode(text)
+function heldStore(): ConversationFile uses files, shell fails obligations.StoreUnread {
+  const text = obligations.storeText("the crew conversations", storePath())
+  return text == null ? { conversations: new Map(), cursors: new Map() } : decode(text)
 }
 
 function writeStore(file: ConversationFile) uses files, shell {
-  ledger.ensured(crewIdentity.crewStoreRoot())
+  ledger.ensured(obligations.crewStoreRoot())
   files.write(storePath(), json.stringify({ conversations: file.conversations, cursors: file.cursors, _v: 1 }))
 }
 
-function underLock<T>(run: () => T uses files, shell, clock, random): T uses files, shell, clock, random fails storeLock.LockBusy {
-  ledger.ensured(crewIdentity.crewStoreRoot())
-  return storeLock.withDaemonStoreLock("the crew conversations", storePath(), run)
-}
-
-function hex(bytes: int[]): string {
-  let out = ""
-  for (const byte of bytes) {
-    out += "0123456789abcdef"[byte >> 4] + "0123456789abcdef"[byte & 15]
+function underLock<T>(run: () => T uses files, shell, clock, random fails obligations.StoreUnread): T uses files, shell, clock, random fails storeLock.LockBusy {
+  ledger.ensured(obligations.crewStoreRoot())
+  return storeLock.withDaemonStoreLock("the crew conversations", storePath(), run) catch (e: obligations.StoreUnread) {
+    fail storeLock.LockBusy { path: e.path, words: e.words }
   }
-  return out
 }
 
 function owesNothing(c: ConversationV1): bool {
   return !c.events.some(e => e.requiresResolution == true && e.resolvedAtMs == null)
 }
 
-function mintConversationLocked(args: MintConversationArgs): ConversationV1 uses files, shell, clock, random {
-  let current = readStore()
+function mintConversationLocked(args: MintConversationArgs): ConversationV1 uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   const adopt = args.adoptId
   if (adopt != null) {
     const held = current.conversations.get(adopt)
@@ -110,7 +102,7 @@ function mintConversationLocked(args: MintConversationArgs): ConversationV1 uses
       return held
     }
   }
-  const conversationId = adopt ?? `cv-${hex(random.bytes(6))}`
+  const conversationId = adopt ?? `cv-${numerals.hex(random.bytes(6))}`
   const now = clock.now()
   const parentId = args.parentConversationId
   let lineage: ConversationLineageV1[] = []
@@ -166,10 +158,6 @@ function mintConversation(args: MintConversationArgs): ConversationV1 uses files
   return underLock(() => mintConversationLocked(args))
 }
 
-function listConversations(): ConversationV1[] uses files, shell {
-  return readStore().conversations.values()
-}
-
 function trimEventRing(events: ConversationEventV1[]): ConversationEventV1[] {
   if (events.length <= MAX_EVENTS_PER_CONVERSATION) {
     return events
@@ -197,8 +185,8 @@ function trimEventRing(events: ConversationEventV1[]): ConversationEventV1[] {
   return kept
 }
 
-function appended(conversationId: string, event: EventInput, unresolved: bool): int | null uses files, shell, clock, random {
-  let current = readStore()
+function appended(conversationId: string, event: EventInput, unresolved: bool): int | null uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   const c = current.conversations.get(conversationId)
   if (c == null) {
     return null
@@ -247,8 +235,8 @@ function upsertUnresolvedEvent(conversationId: string, event: EventInput): int |
   return underLock(() => appended(conversationId, event, true))
 }
 
-function resolvedByRef(conversationId: string, kind: ConversationEventKind, ref: string): int | null uses files, shell, clock, random {
-  let current = readStore()
+function resolvedByRef(conversationId: string, kind: ConversationEventKind, ref: string): int | null uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   const c = current.conversations.get(conversationId)
   if (c == null) {
     return null
@@ -267,15 +255,4 @@ function resolvedByRef(conversationId: string, kind: ConversationEventKind, ref:
 
 function resolveEventByRef(conversationId: string, kind: ConversationEventKind, ref: string): int | null uses files, shell, clock, random fails storeLock.LockBusy {
   return underLock(() => resolvedByRef(conversationId, kind, ref))
-}
-
-function listReadCursors(operatorId: string): Map<string, int> uses files, shell {
-  let out: Map<string, int> = new Map()
-  const prefix = `${operatorId}|`
-  for (const [key, cursor] of readStore().cursors) {
-    if (key.startsWith(prefix)) {
-      out.set(key.slice(prefix.length), cursor.seq)
-    }
-  }
-  return out
 }

@@ -1,48 +1,125 @@
-function rate(value: json.Value): float | null {
-  const read = catalogueBody.amount(value)
-  return read != null && read >= 0 ? read : null
+const UNASKED = ["batch", "service_tier"]
+
+function threshold(override: json.Value): int | null {
+  const when = wirecore.at(override, "when")
+  if (when == null || when.kind != "map" || when.map.size != 1) return null
+  return catalogueBody.positive(wirecore.at(when, "context"), "gt")
 }
 
-function plainPriceOf(cost: json.Value): compatRoadCatalogue.Pricing | null {
-  if (cost == null || cost.kind != "map" || cost.map.has("multipliers")) {
-    return null
-  }
+function writePrice(cache: json.Value, duration: string): float | null {
+  const write = wirecore.at(cache, "write")
+  return write != null && write.kind == "map" ? catalogueBody.rate(wirecore.at(write, duration)) : duration == "30m" ? catalogueBody.rate(write) : null
+}
+
+function priceOf(cost: json.Value): compatRoadCatalogue.Pricing | null {
   const text = wirecore.at(cost, "text")
   const input = wirecore.at(text, "input")
   const output = wirecore.at(text, "output")
-  if (input == null || input.kind != "map" || output == null || output.kind != "map" || input.map.has("overrides") || output.map.has("overrides")) {
-    return null
+  const costIn = catalogueBody.rate(wirecore.at(input, "price"))
+  const costOut = catalogueBody.rate(wirecore.at(output, "price"))
+  if (costIn == null || costOut == null) return null
+  let dates: compatRoadCatalogue.PriceDate[] = []
+  for (const change of wirecore.list(cost, "multipliers")) {
+    const when = wirecore.at(change, "when")
+    if (when == null || when.kind != "map") return null
+    if (UNASKED.some(field => when.map.has(field))) continue
+    const date = wirecore.at(when, "date")
+    const from = catalogueBody.str(wirecore.at(date, "gte"))
+    const until = catalogueBody.str(wirecore.at(date, "lt"))
+    const factor = catalogueBody.rate(wirecore.at(change, "factor"))
+    if (factor == null || (from == null && until == null) || when.map.size != 1) return null
+    dates.push({ from, until, factor })
   }
-  const costIn = rate(wirecore.at(input, "price"))
-  const costOut = rate(wirecore.at(output, "price"))
-  if (costIn == null || costOut == null) {
-    return null
+  const inputs = wirecore.list(input, "overrides")
+  const outputs = wirecore.list(output, "overrides")
+  if (inputs.length != outputs.length) return null
+  let tiers: compatRoadCatalogue.PriceTier[] = []
+  for (const higher of inputs) {
+    const above = threshold(higher)
+    if (above == null) return null
+    const matching = outputs.find(other => threshold(other) == above)
+    const highIn = catalogueBody.rate(wirecore.at(higher, "price"))
+    const highOut = catalogueBody.rate(wirecore.at(matching, "price"))
+    if (highIn == null || highOut == null) return null
+    const cached = wirecore.at(higher, "cache")
+    tiers.push({ minPromptTokens: above + 1, input: highIn, output: highOut, cacheRead: catalogueBody.rate(wirecore.at(cached, "read")), cacheWrite: writePrice(cached, "30m"), longWrite: writePrice(cached, "12h") })
   }
   const cache = wirecore.at(input, "cache")
-  return { input: costIn, output: costOut, cacheRead: rate(wirecore.at(cache, "read")), cacheWrite: rate(wirecore.at(cache, "write")), currency: "USD" }
+  return { input: costIn, output: costOut, cacheRead: catalogueBody.rate(wirecore.at(cache, "read")), cacheWrite: writePrice(cache, "30m"), longWrite: writePrice(cache, "12h"), currency: "USD", tiers, dates }
+}
+
+function stated(raw: json.Value, name: string): int | null {
+  const count = wirecore.number(wirecore.at(raw, "limit"), name)
+  return count > 0 ? count : null
+}
+
+const ZEN_APIS: Map<string, zenPins.ZenWireShape> = { "chat-completions": "chat", responses: "responses", messages: "anthropic", "generate-content": "google", interactions: "google" }
+
+function apiOf(raw: json.Value): string | null {
+  const api = wirecore.at(raw, "api")
+  const named = wirecore.text(raw, "recommended_api")
+  return named != "" ? named : api == null || api.kind != "map" ? null : [...api.map.keys()].at(0)
+}
+
+function answersNoChat(raw: json.Value, id: string, api: string | null): bool {
+  const kind = wirecore.text(raw, "type")
+  return kind != "" ? kind != "chat" : api == null ? zenPins.zenWireShapeOf(id) == null : !ZEN_APIS.has(api)
+}
+
+function shapeOf(id: string, api: string | null): zenPins.ZenWireShape {
+  if (api == null) {
+    return zenPins.zenWireShapeOf(id) ?? "chat"
+  }
+  return api == "interactions" && familyPins.geminiOnInteractions(id) ? "interactions" : ZEN_APIS.get(api) ?? "chat"
+}
+
+function zenShape(id: string): zenPins.ZenWireShape {
+  return shapeOf(id, zenListed(id)?.api)
+}
+
+function zenThinksApart(id: string): bool {
+  return zenShape(id) == "anthropic"
+}
+
+function zenMessagesToggle(id: string): bool {
+  return !claudeDoor.named(id) && (zenListed(id)?.thinkingToggle ?? zenPins.zenDisplayPin(id)?.thinkingToggle ?? false)
+}
+
+function zenWholeClaude(id: string): bool {
+  return claudeDoor.named(id) && zenThinksApart(id) && zenListed(id)?.supportsDynamicTools != false
+}
+
+function effortsOf(raw: json.Value): string[] | null {
+  const words = wirecore.list(wirecore.at(wirecore.at(raw, "capabilities"), "reasoning"), "effort").map(each => catalogueBody.str(each) ?? "").filter(word => word != "")
+  return words.length == 0 ? null : words
 }
 
 function decodeZenModel(raw: json.Value): compatRoadCatalogue.Live | null {
-  const stated = wirecore.text(raw, "id")
-  if (stated.trim() == "" || stated.includes("/")) {
+  const id = wirecore.text(raw, "id").trim()
+  if (id == "" || id.includes("/")) {
     return null
   }
-  const id = stated.trim()
   const pin = zenPins.zenDisplayPin(id)
-  return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), pricing: plainPriceOf(wirecore.at(raw, "cost")), other: zenPins.zenWireShapeOf(id) == null, free: (pin?.free ?? false) || id.toLowerCase().endsWith("-free") || id.toLowerCase() == "big-pickle" }
+  const api = apiOf(raw)
+  const inputs = wirecore.list(wirecore.at(raw, "modalities"), "input").map(each => catalogueBody.str(each) ?? "").filter(word => word != "")
+  const vision = inputs.length == 0 ? null : inputs.some(word => word == "image" || word.startsWith("image/"))
+  return { id, vision, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), pricing: priceOf(wirecore.at(raw, "cost")), contextWindow: stated(raw, "context"), outputMax: stated(raw, "output"), inputMax: stated(raw, "input"), other: answersNoChat(raw, id, api), api, supportsDynamicTools: api == null ? null : catalogueBody.flag(wirecore.at(wirecore.at(wirecore.at(wirecore.at(raw, "api"), api), "capabilities"), "tools"), "search") ?? false, thinkingToggle: catalogueBody.flag(wirecore.at(wirecore.at(raw, "capabilities"), "reasoning"), "toggle"), efforts: effortsOf(raw), free: (pin?.free ?? false) || id.toLowerCase().endsWith("-free") || id.toLowerCase() == "big-pickle" }
 }
 
-function zenList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
-  const base = zenAccounts.zenApiBase()
-  let got = compatRoadCatalogue.fetchRoadModelsBody("zen", "OpenCode Zen", `${base}/models`)
-  const fallback = zenAccounts.zenFallbackBase(base)
-  if ((got.status == 404 || got.status == 410) && fallback != null) {
-    const second = compatRoadCatalogue.fetchRoadModelsBody("zen", "OpenCode Zen", `${fallback}/models`)
-    if (second.status != 404 && second.status != 410) {
-      zenAccounts.moved(base)
-      got = second
-    }
+type GoModels = { plan: "paid" | "unread" | null, rows: json.Value[] }
+
+function goModels(): GoModels uses clock, files, shell, network, secrets {
+  const base = zenAccounts.zenGoApiBase()
+  const plan = zenAccounts.originOf(base) == zenAccounts.originOf(zenAccounts.zenApiBase()) ? zenUsageState.refreshZenGoUsage(true).plan : "none"
+  if (plan == "none") {
+    return { plan: null, rows: [] }
   }
+  const data = wirecore.at(compatRoadCatalogue.fetchRoadModelsBody("zen", "OpenCode Go", `${base}/models`).parsed, "data")
+  return { plan: plan == "go" ? "paid" : "unread", rows: data != null && data.kind == "list" ? data.list : [] }
+}
+
+function zenList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses clock, files, shell, network, secrets {
+  const got = compatRoadCatalogue.fetchRoadModelsBody("zen", "OpenCode Zen", `${zenAccounts.zenApiBase()}/models`)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }
   }
@@ -50,28 +127,32 @@ function zenList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalo
   if (data == null || data.kind != "list") {
     return { models: [], tally: 0, error: "OpenCode Zen models endpoint returned no data array", status: got.status }
   }
+  const go = goModels()
+  const onGo = go.rows.map(raw => wirecore.text(raw, "id").trim().toLowerCase())
   let seen: string[] = []
   let read: compatRoadCatalogue.Live[] = []
-  for (const raw of data.list) {
+  for (const raw of [...go.rows, ...data.list]) {
     const model = decodeZenModel(raw)
     if (model == null || seen.includes(model.id.toLowerCase())) {
       continue
     }
     seen.push(model.id.toLowerCase())
-    read.push(model)
+    read.push(go.plan != null && (onGo.length == 0 || onGo.includes(model.id.toLowerCase())) ? { ...model, plan: go.plan } : model)
   }
   const dispatchable = read.filter(model => !(model.other ?? false))
   return { models: dispatchable.sorted((a, b) => zenRank(a) - zenRank(b)), tally: read.length - dispatchable.length, error: "", status: got.status }
 }
 
+const ZEN_ORDER: zenPins.ZenWireShape[] = ["chat", "responses", "anthropic", "interactions", "google"]
+
 function zenRank(model: compatRoadCatalogue.Live): int {
-  return ((model.free ?? false) ? 2 : 0) + (zenPins.zenWireShapeOf(model.id) == "responses" ? 1 : 0)
+  return ((model.free ?? false) ? ZEN_ORDER.length : 0) + ZEN_ORDER.indexOf(shapeOf(model.id, model.api))
 }
 
 function zenRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = zenPins.zenDisplayPin(model.id)
   const name = zenPins.zenDisplayName(model.id)
-  return { id: zenPins.zenQualifiedId(model.id), displayName: (model.free ?? false) ? `${name} (free)` : name, observedAt: pin != null ? zenPins.zenPinObservedAt(pin) : compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true, free: model.free }
+  return { id: zenPins.zenQualifiedId(model.id), displayName: (model.free ?? false) ? `${name} (free)` : name, observedAt: pin != null ? zenPins.zenPinObservedAt(pin) : instants.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true, free: model.free }
 }
 
 function zenPin(id: string): compatRoadCatalogue.Pin | null {
@@ -79,18 +160,19 @@ function zenPin(id: string): compatRoadCatalogue.Pin | null {
   return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
 }
 
+function zenListed(model: string): compatRoadCatalogue.Live | null {
+  return compatRoadCatalogue.listedModel("zen", compatRoadCatalogue.held("zen"), model)
+}
+
 function zenListedPrice(model: string): compatRoadCatalogue.Pricing | null {
-  return compatRoadCatalogue.listedModel("zen", compatRoadCatalogue.held("zen"), model)?.pricing
+  return zenListed(model)?.pricing
 }
 
 function zenEfforts(id: string): string[] {
-  return zenPins.zenDisplayPin(id)?.efforts ?? []
+  return zenListed(id)?.efforts ?? zenPins.zenDisplayPin(id)?.efforts ?? (claudeDoor.named(id) ? claudeDoor.efforts(id) : [])
 }
 
 function zenImages(id: string): bool {
-  return zenPins.zenDisplayPin(id)?.images ?? false
-}
-
-function zenReplays(id: string): bool {
-  return kimiPins.kimiPreservesThinking(id)
+  const pin = zenPins.zenDisplayPin(id)
+  return zenListed(id)?.vision ?? (pin == null || pin.images == true)
 }

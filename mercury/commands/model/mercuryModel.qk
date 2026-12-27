@@ -32,17 +32,10 @@ type Held = {
   answer: string
 }
 
-type Outcome = { open: bool, order: bool }
+type Outcome = { order: bool }
 
 let held: Held | null = null
-let ledgerEpoch = -1
 let watching = 0
-
-door function moved(epoch: int): bool {
-  const changed = ledgerEpoch >= 0 && epoch != ledgerEpoch
-  ledgerEpoch = epoch
-  return changed
-}
 
 door function raise(next: Held) {
   held = next
@@ -75,7 +68,7 @@ door function drawn(slot: MercuryModelPicker.Slot, tokens: mercuryTokens.Tokens)
   const confirm = held.confirm
   if (confirm != null) {
     const width = slot.width ?? slot.columns
-    return { rows: TransitionPreviewCard.TransitionPreviewCard(confirm.plan, engineModel.renderModelName(held.served), engineModel.renderModelName(confirm.value), confirm.staled, confirm.usability, width, tokens), width }
+    return { rows: TransitionPreviewCard.TransitionPreviewCard(confirm.plan, engineModel.renderModelName(held.served), engineModel.renderModelName(confirm.value), confirm.staled, confirm.usability, width, tokens) }
   }
   return MercuryModelPicker.draw(held.props, held.state, slot, tokens)
 }
@@ -86,7 +79,7 @@ function typed(key: keys.Key, letter: string): bool {
 
 door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens): Outcome uses files, shell {
   if (held == null) {
-    return { open: false, order: false }
+    return { order: false }
   }
   if (held.confirm != null) {
     if (key.name == "enter" || typed(key, "y")) {
@@ -94,7 +87,7 @@ door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens
     } else if (key.name == "escape" || typed(key, "n")) {
       held.answer = "cancel"
     }
-    return { open: true, order: held.answer != "" }
+    return { order: held.answer != "" }
   }
   const out = MercuryModelPicker.press(held.props, held.state, key, outside, held.slot, tokens)
   held.state = out.state
@@ -104,12 +97,12 @@ door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens
     }
     held.events.push(event)
   }
-  return { open: true, order: held.events.length > 0 }
+  return { order: held.events.length > 0 }
 }
 
 door function clicked(action: string): Outcome uses files, shell {
   if (held == null) {
-    return { open: false, order: false }
+    return { order: false }
   }
   if (held.confirm == null) {
     const out = MercuryModelPicker.clicked(held.props, held.state, action, held.slot)
@@ -118,7 +111,7 @@ door function clicked(action: string): Outcome uses files, shell {
       held.events.push(event)
     }
   }
-  return { open: true, order: held.events.length > 0 }
+  return { order: held.events.length > 0 }
 }
 
 door function taken(): MercuryModelPicker.Event[] {
@@ -139,7 +132,7 @@ door function answered(): string {
   return answer
 }
 
-door function say(words: string) {
+door function say(words: string | null) {
   if (held == null) {
     return
   }
@@ -176,18 +169,8 @@ function centredSetting(): bool uses files, shell {
   return !(stated != null && stated.kind == "bool" && !stated.bool)
 }
 
-function identityShown(): bool uses files, shell {
-  const stated = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "accountIdentity")
-  return !(stated != null && stated.kind == "bool" && !stated.bool)
-}
-
 function facts() uses files, shell, secrets {
-  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
-  if (moved(accountSlots.signInLedgerEpoch())) {
-    anthropicCatalogue.forget()
-    openaiCatalogue.forget()
-    compatRoadCatalogue.forget()
-  }
+  catalogueAccount.read()
   modelOptions.read()
 }
 
@@ -274,7 +257,7 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
   facts()
   const hosted = hostedFacts(seat != null)
   const served = seat != null ? seat.model : hosted != null ? hosted.effective : chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector
-  const known: Facts = { served, seated: seat != null, no1m: factsCapabilities.is1mContextDisabled(), identityShown: identityShown(), ledger: modelUseLedger.readModelUseLedger() }
+  const known: Facts = { served, seated: seat != null, no1m: factsCapabilities.is1mContextDisabled(), identityShown: identityWords.accountIdentityShown(), ledger: modelUseLedger.readModelUseLedger() }
   const target = seat != null || hosted != null ? route.pick(served) : chatting.target
   let efforts: string[] = []
   let effort = ""
@@ -353,16 +336,23 @@ function engineWatching(mine: int): int uses files, shell, screen, network, cloc
 }
 
 door function engineAct(act: engineRows.EngineAct) uses files, shell, screen, network, clock, secrets, random {
+  if (act.kind == "serve") {
+    engineRoad.setsOut(act.row.label)
+  }
   jobs.kept(spawn engineActing(act))
 }
 
 function engineActing(act: engineRows.EngineAct): int uses files, shell, screen, network, clock, secrets, random {
+  let serves = false
   try {
-    engineRoad.onEngineAct(act, engineModelFacts.read)
+    serves = engineRoad.onEngineAct(act, engineModelFacts.read)
   } catch (e: engineServe.EngineStopFailed) {
     say(e.message)
   } catch (e: files.Denied) {
     say(`permission denied: ${e.path}`)
+  }
+  if (act.kind == "serve") {
+    engineRoad.ends(act.row.label, serves ? null : engineRoad.engineRoadNotice() ?? `${act.row.label} did not start`)
   }
   refit(null)
   chat.repaint(clock.now())
@@ -421,7 +411,9 @@ door function seat(session: string, value: string, label: string, pick: pickerSe
 
 function seating(session: string, value: string, label: string, pick: pickerSelect.PickRoad): int uses files, shell, screen, network, clock, secrets, random {
   const applied = pickerApply.applyOnSeat(session, value, label, pick, clock.now())
-  chat.note(applied.words)
+  if (applied.plain != true) {
+    chat.note(applied.words)
+  }
   useAuthWallHold.afterDoor("model")
   return 0
 }
@@ -508,9 +500,9 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
     return road == null ? "done" : routed(road, chatting)
   }
   const from = pickerApply.seatOf(chatting)
-  const probe = modelTransition.settleModelSelection(from, id, false, "idle")
+  const probe = modelTransition.settleModelSelection(from, id, false)
   if (probe.kind == "applied") {
-    const plan = transitionPreview.previewForSelection(historyOf(chatting.kept.record), now.served, id, clock.now())
+    const plan = transitionPreview.buildTransitionPlan(conversationOf(chatting.kept.record), now.served, id, clock.now())
     if (plan.needsChoice) {
       confirming({ value: id, id, plan, staled: "", door, usability: providerUsability.usabilityForRoute(plan.targetRoute) })
       windowRead(plan, chatting.kept.record)
@@ -551,13 +543,13 @@ function settlingEffort(session: string, level: string, standing: string, before
   return 0
 }
 
-function historyOf(record: string): dialog.Turn[] uses files, shell, clock {
-  return focusedConnector.hasFocusedSession() ? focusedConnector.records() : transcriptReader.history(record)
+function conversationOf(record: string): dialog.Turn[] uses files, shell, clock {
+  return focusedConnector.hasFocusedSession() ? chatBook.conversation(focusedConnector.book(), focusedConnector.records()) : transcriptReader.history(record)
 }
 
 function previewCommand(chatting: chat.Chatting, from: string, direct: modelCommand.Direct): bool uses files, shell, screen, network, clock, secrets, random {
   const id = direct.opened.selector
-  const plan = transitionPreview.previewForSelection(historyOf(chatting.kept.record), from, id, clock.now())
+  const plan = transitionPreview.buildTransitionPlan(conversationOf(chatting.kept.record), from, id, clock.now())
   if (!plan.needsChoice) {
     return false
   }
@@ -580,7 +572,7 @@ function planning(plan: modelTransition.TransitionPlan, record: string): int use
   if (view()?.confirm?.plan != plan) {
     return 0
   }
-  const verdict = transitionPreview.reconfirmTransitionPlan(plan, historyOf(record), clock.now())
+  const verdict = transitionPreview.reconfirmTransitionPlan(plan, conversationOf(record), clock.now())
   const fresh = verdict.freshPlan
   if (!verdict.ok && fresh != null) {
     replanned(fresh, providerUsability.usabilityForRoute(fresh.targetRoute), "")
@@ -590,7 +582,7 @@ function planning(plan: modelTransition.TransitionPlan, record: string): int use
 }
 
 function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
-  const verdict = transitionPreview.reconfirmTransitionPlan(confirm.plan, historyOf(chatting.kept.record), clock.now())
+  const verdict = transitionPreview.reconfirmTransitionPlan(confirm.plan, conversationOf(chatting.kept.record), clock.now())
   const fresh = verdict.freshPlan
   if (!verdict.ok && fresh != null) {
     replanned(fresh, providerUsability.usabilityForRoute(fresh.targetRoute), verdict.reason)
@@ -642,7 +634,7 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   for (const event of taken()) {
     switch (event.kind) {
       case "close":
-        done(now.moved ? "" : chooseAModel.isChooseAModel(now.served) ? `No model is chosen yet${itemGap.GAP}/model picks one` : `Kept model as ${engineModel.renderModelName(now.served)}`)
+        done(now.moved || engineRoad.coming() != null ? "" : chooseAModel.isChooseAModel(now.served) ? `No model is chosen yet${itemGap.GAP}/model picks one` : `Kept model as ${engineModel.renderModelName(now.served)}`)
         return "done"
       case "select":
         const answer = handleSelect(now, chatting, event.id, event.door)

@@ -37,9 +37,9 @@ door function answered(): status.MercuryDaemonStatus | null uses files, shell, n
 function firstAnswer(): status.MercuryDaemonStatus | null uses files, shell, network, clock, random, screen {
   answered()
   startProbe()
-  const until = clock.now() + OPENING_WAIT_MS
+  const until = clock.awake() + OPENING_WAIT_MS
   let first = answered()
-  while (first == null && clock.now() < until) {
+  while (first == null && clock.awake() < until) {
     clock.sleep(4)
     first = answered()
   }

@@ -1,0 +1,74 @@
+const CHATS_A_SEAT = 2
+
+type Beside = { declarations: dialog.ToolDeclaration[], steps: dialog.ToolStep[], efforts: dialog.MessageEffortStep[] }
+
+type Written = { by: string, beside: Beside, turns: dialog.Turn[], starts: int[], texts: string[] }
+
+let held: Map<string, Written[]> = new Map()
+
+function continues(kept: Written, by: string, turns: dialog.Turn[]): bool {
+  return kept.by == by && dialog.sameChat(kept.turns, turns)
+}
+
+door function before(seat: string, by: string, turns: dialog.Turn[]): Written | null {
+  return (held.get(seat) ?? []).find(kept => continues(kept, by, turns))
+}
+
+door function keep(seat: string, now: Written) {
+  const others = (held.get(seat) ?? []).filter(kept => !continues(kept, now.by, now.turns))
+  held.set(seat, [now, ...others].slice(0, CHATS_A_SEAT))
+}
+
+door function released(seat: string) {
+  held.delete(seat)
+}
+
+door function forgotten() {
+  held = new Map()
+}
+
+function opens(turns: dialog.Turn[], at: int): bool {
+  return turns[at].role == "assistant" && turns[at - 1].role != "assistant" && turns[at].parts.some(part => part.kind == "call" || (part.kind == "text" && part.text != ""))
+}
+
+type Runs = { by: string, beside: Beside, starts: int[], texts: string[], at: int }
+
+function open(r: dialog.Request, by: string, efforts: dialog.MessageEffortStep[] = []): Runs {
+  const beside: Beside = { declarations: r.declarations ?? [], steps: r.toolSteps ?? [], efforts }
+  const kept = before(r.seat ?? "", by, r.history)
+  if (kept == null || kept.beside != beside) {
+    return { by, beside, starts: [], texts: [], at: 0 }
+  }
+  const same = r.history.sameUntil(kept.turns)
+  let standing = kept.starts.length - 1
+  while (standing > 0 && kept.starts[standing] >= same) {
+    standing -= 1
+  }
+  return { by, beside, starts: kept.starts.slice(0, standing), texts: kept.texts.slice(0, standing), at: kept.starts[standing] }
+}
+
+function left(r: dialog.Request, runs: Runs): bool {
+  return runs.starts.length == 0 || runs.at < r.history.length
+}
+
+function until(r: dialog.Request, runs: Runs): int {
+  let end = min(runs.at + 1, r.history.length)
+  while (end < r.history.length && !opens(r.history, end)) {
+    end += 1
+  }
+  return end
+}
+
+function add(mut runs: Runs, end: int, text: string) {
+  runs.starts.push(runs.at)
+  runs.texts.push(text)
+  runs.at = end
+}
+
+function close(r: dialog.Request, runs: Runs): string[] {
+  const seat = r.seat ?? ""
+  if (r.history.length > 0 && seatsAtWork.has(seat)) {
+    keep(seat, { by: runs.by, beside: runs.beside, turns: r.history, starts: runs.starts, texts: runs.texts })
+  }
+  return runs.texts.filter(text => text != "")
+}

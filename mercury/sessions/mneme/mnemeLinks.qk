@@ -50,7 +50,7 @@ function flowedUsage(docs: mnemeTopicDocs.MnemeTopicDoc[], usage: Map<string, mn
         let count = own?.count ?? 0
         let last = own?.last ?? ""
         let seen = [entry.seq]
-        let queue = mnemeFootnotes.expandSeqRange(supersedes)
+        let queue = mnemeTopicDocs.expandSeqRange(supersedes)
         while (queue.length > 0) {
           const seq = queue.pop() ?? -1
           if (seen.includes(seq)) {
@@ -68,7 +68,7 @@ function flowedUsage(docs: mnemeTopicDocs.MnemeTopicDoc[], usage: Map<string, mn
           if (earlier == null) {
             continue
           }
-          queue.push(...mnemeFootnotes.expandSeqRange(earlier))
+          queue.push(...mnemeTopicDocs.expandSeqRange(earlier))
         }
         if (count != (own?.count ?? 0) || last != (own?.last ?? "")) {
           out.set(`${entry.seq}`, { last, count })

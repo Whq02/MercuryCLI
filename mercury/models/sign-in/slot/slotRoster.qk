@@ -14,17 +14,17 @@ type Flows = {
 function flowsOf(id: string): Flows {
   switch (id) {
     case "bedrock-mantle":
-      return { hosts: bedrockMantleSignIn.hosts, start: bedrockMantleSignIn.start, refresh: bedrockMantleSignIn.refresh, wire: bedrockMantleSignIn.wire, list: bedrockMantleSignIn.list, ambient: bedrockMantleSignIn.ambient, paths: bedrockMantleSignIn.paths, shape: bedrockMantleSignIn.shape }
+      return { hosts: bedrockMantleSignIn.hosts, start: bedrockMantleSignIn.start, refresh: bedrockMantleSignIn.refresh, wire: bedrockMantleSignIn.wire, list: bedrockMantleSignIn.list, ambient: bedrockMantleSignIn.ambient, paths: bedrockMantleSignIn.paths, route: bedrockMantleSignIn.route, shape: bedrockMantleSignIn.shape }
     case "cursor":
       return { hosts: cursorSignIn.hosts, start: cursorSignIn.start, refresh: cursorSignIn.refresh, wire: cursorSignIn.wire, list: cursorModels.list, route: cursorSignIn.route }
     case "azure":
-      return { hosts: azureSignIn.hosts, start: azureSignIn.start, wire: azureSignIn.wire, ambient: azureSignIn.ambient, shape: azureSignIn.shape }
+      return { hosts: azureSignIn.hosts, start: azureSignIn.start, wire: azureSignIn.wire, list: azureSignIn.list, ambient: azureSignIn.ambient, route: azureSignIn.route, shape: azureSignIn.shape }
     case "cloudflare-ai-gateway":
       return { hosts: cloudflareAiGatewaySignIn.hosts, start: cloudflareAiGatewaySignIn.start, wire: cloudflareAiGatewaySignIn.wire, ambient: cloudflareAiGatewaySignIn.ambient }
     case "cloudflare-workers-ai":
       return { hosts: cloudflareAiGatewaySignIn.hosts, start: cloudflareWorkersAiSignIn.start, wire: cloudflareWorkersAiSignIn.wire, ambient: cloudflareWorkersAiSignIn.ambient }
     case "devin-cli":
-      return { hosts: devinCliSignIn.hosts, start: devinCliSignIn.start, paths: devinCliSignIn.paths, keep: devinCliSignIn.keep }
+      return { hosts: devinCliSignIn.hosts, start: devinCliSignIn.start, paths: devinCliCredentials.credentialPaths, keep: devinCliSignIn.keep }
     case "factory-droid":
       return { hosts: factoryDroidSignIn.hosts, start: factoryDroidSignIn.start, refresh: factoryDroidSignIn.refresh, wire: factoryDroidSignIn.wire, route: factoryDroidTurn.route, shape: factoryDroidTurn.shape }
     case "github-copilot":
@@ -34,17 +34,17 @@ function flowsOf(id: string): Flows {
     case "gitlab-duo-agent":
       return { hosts: gitlabDuoAgentSignIn.hosts, start: gitlabDuoAgentSignIn.start, refresh: gitlabDuoAgentSignIn.refresh, wire: gitlabDuoAgentSignIn.wire, list: gitlabDuoAgentSignIn.list, route: gitlabDuoAgentSignIn.route }
     case "google-vertex":
-      return { hosts: googleVertexSignIn.hosts, start: googleVertexSignIn.start, refresh: googleVertexSignIn.refresh, wire: googleVertexSignIn.wire, ambient: googleVertexSignIn.ambient, paths: googleVertexSignIn.adcPaths, route: googleVertexSignIn.route, shape: googleVertexSignIn.shape }
+      return { hosts: googleVertexSignIn.hosts, start: googleVertexSignIn.start, refresh: googleVertexSignIn.refresh, wire: googleVertexSignIn.wire, list: googleVertexSignIn.list, ambient: googleVertexSignIn.ambient, paths: googleVertexSignIn.adcPaths, route: googleVertexSignIn.route, shape: googleVertexSignIn.shape }
     case "kilo":
       return { hosts: kiloSignIn.hosts, start: kiloSignIn.start, wire: kiloSignIn.wire }
     case "kiro":
-      return { hosts: kiroSignIn.hosts, start: kiroSignIn.start, refresh: kiroSignIn.refresh, wire: kiroSignIn.wire, list: kiroSignIn.list, ambient: kiroSignIn.ambient, route: kiroSignIn.route, shape: kiroSignIn.shape }
+      return { hosts: kiroAddresses.kiroHosts, start: kiroSignIn.start, refresh: kiroSignIn.refresh, wire: kiroSignIn.wire, list: kiroSignIn.list, ambient: kiroSignIn.ambient, route: kiroSignIn.route, shape: kiroSignIn.shape }
     case "otari":
       return { hosts: otariSignIn.hosts, start: otariSignIn.start, wire: otariSignIn.wire, list: otariSignIn.list, ambient: otariSignIn.ambient }
     case "qwen-portal":
       return { hosts: qwenPortalSignIn.hosts, start: qwenPortalSignIn.start, refresh: qwenPortalSignIn.refresh, wire: qwenPortalSignIn.wire }
     case "snowflake":
-      return { hosts: snowflakeSignIn.hosts, start: snowflakeSignIn.start, refresh: snowflakeSignIn.refresh, wire: snowflakeSignIn.wire, ambient: snowflakeSignIn.ambient, shape: snowflakeSignIn.shape }
+      return { hosts: snowflakeSignIn.hosts, start: snowflakeSignIn.start, refresh: snowflakeSignIn.refresh, wire: snowflakeSignIn.wire, ambient: snowflakeSignIn.ambient }
     case "xiaomi":
       return { hosts: xiaomiSignIn.hosts, start: xiaomiSignIn.start, wire: xiaomiSignIn.wire }
     case "zai-coding-plan":

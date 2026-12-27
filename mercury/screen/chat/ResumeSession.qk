@@ -4,7 +4,9 @@ const TICK = 80
 
 const IDLE = 500
 
-const HELD = 30
+const LANDING = 4
+
+const LISTENING = 8
 
 const LOADING_AFTER_MS = 100
 
@@ -19,6 +21,7 @@ type Listed = { worktreePaths: string[], logs: transcriptEntries.SessionListing[
 type Resume = {
   reading: int,
   readingFrom: int,
+  search: saidInChats.Search,
   ahead: keys.Key[],
   motion: motionGovernor.Motion,
   browser: SessionBrowser.Browser | null,
@@ -32,12 +35,12 @@ type Resume = {
   pr: PrAsked | null,
   notice: string | null,
   preview: SessionPreview.Preview | null,
+  facing: transcriptEntries.SessionListing | null,
   reader: keys.Reader,
   previous: compositor.Frame,
   fed: int,
   depth: style.Depth,
   ground: style.Style,
-  exitUntil: int,
   picked: string | null,
   done: bool
 }
@@ -70,8 +73,10 @@ function nothingFound(pr: PrAsked | null): string {
 }
 
 function listed(showAllProjects: bool, pr: PrAsked | null, nowMs: int): Listed uses files, shell, clock {
-  const trees = worktreePaths.getWorktreePaths(processState.getOriginalCwd())
-  const page = showAllProjects ? sessionListings.listSessionsAcrossProjectsProgressive(nowMs) : sessionListings.listRepoSessionsProgressive(trees, nowMs)
+  const asked = spawn worktreePaths.getWorktreePaths(filesCwd.getOriginalCwd())
+  const own = showAllProjects ? sessionListings.listSessionsAcrossProjectsProgressive(nowMs) : sessionListings.listRepoSessionsProgressive([], nowMs)
+  const trees = await asked
+  const page = showAllProjects || trees.length <= 1 ? own : sessionListings.listRepoSessionsProgressive(trees, nowMs)
   const logs = resumable(page.logs, pr)
   if (pr == null) {
     return { worktreePaths: trees, logs, allStatLogs: page.allStatLogs, nextIndex: page.nextIndex, readFailures: page.readFailures }
@@ -86,6 +91,9 @@ door function listBegun(showAllProjects: bool, pr: PrAsked | null, nowMs: int): 
 
 door function listLeft(token: int) {
   jobs.cancel(token)
+  const job: Job<Listed> | null = jobs.taken(token)
+  if (job == null) return
+  jobs.kept(job)
 }
 
 door function listRead(token: int): Listed | null uses files, shell, clock {
@@ -107,6 +115,7 @@ function landed(mut r: Resume) uses files, shell, screen, clock, random {
   r.nextIndex = read.nextIndex
   r.readFailures = read.readFailures
   r.browser = read.logs.length == 0 ? null : SessionBrowser.start(read.logs, screen.rows(), r.showAllProjects, true, r.initialQuery)
+  endSearch(r)
   const ahead = r.ahead
   r.ahead = []
   for (const key of ahead) {
@@ -114,6 +123,39 @@ function landed(mut r: Resume) uses files, shell, screen, clock, random {
       press(r, key, clock.now())
     }
   }
+  if (Chat.keptRecent() == null) {
+    Chat.recentsAhead()
+  }
+}
+
+function endSearch(mut r: Resume) {
+  let search = r.search
+  saidInChats.ended(search)
+  r.search = search
+}
+
+function searched(mut r: Resume, nowMs: int): bool uses files, shell, clock {
+  const browser = r.browser
+  if (browser == null) {
+    return false
+  }
+  let b = browser
+  let search = r.search
+  const sought = saidInChats.seek(search, b.query.text, () => {
+    const titles: Map<string, string> = new Map(browser.logs.map(log => [log.fullPath, SessionBrowser.displayTitle(log)]))
+    return r.allStatLogs.map(log => ({ path: log.fullPath, title: titles.get(log.fullPath) ?? "" }))
+  })
+  const heard = saidInChats.hears(search)
+  r.search = search
+  if (!sought && !heard) {
+    return false
+  }
+  b.heard = resumable(saidInChats.listingsOf(r.allStatLogs, search.paths, b.heard.concat(b.logs), nowMs), r.pr)
+  b.heardFor = search.needle
+  b.heardLines = new Map(search.paths.map((path, i) => [path, search.lines[i]]))
+  b.listens = !search.over
+  r.browser = b
+  return true
 }
 
 function loadMore(mut r: Resume, count: int, nowMs: int) uses files, shell, clock {
@@ -156,7 +198,6 @@ function selectListing(mut r: Resume, log: transcriptEntries.SessionListing) use
 function press(mut r: Resume, key: keys.Key, nowMs: int) uses files, shell, screen, clock, random {
   if (r.reading != 0) {
     if (key.name == "escape" || (key.name == "text" && key.ctrl && key.text == "c")) {
-      listLeft(r.reading)
       r.done = true
     } else {
       r.ahead.push(key)
@@ -194,6 +235,7 @@ function press(mut r: Resume, key: keys.Key, nowMs: int) uses files, shell, scre
     r.readingFrom = nowMs
   } else if (outcome.kind == "renamed" && listing != null) {
     r.allStatLogs = r.allStatLogs.map(log => log.sessionId == listing.sessionId ? { ...log, customTitle: outcome.title } : log)
+  } else if (outcome.kind == "none") {
   }
   const opened = b.previewLog
   if (opened != null) {
@@ -211,7 +253,13 @@ function press(mut r: Resume, key: keys.Key, nowMs: int) uses files, shell, scre
   }
 }
 
-function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
+function prepareFacing(r: Resume): int uses files, shell, screen, clock, random, network, secrets {
+  const log = r.facing
+  const opens = log != null && !crossProjectResume.checkCrossProjectResume(log, r.showAllProjects, r.worktreePaths).isCrossProject
+  return Chat.warmOpening(log != null && opens ? log.fullPath : "", "", "", "")
+}
+
+function paint(mut r: Resume, nowMs: int) uses files, shell, screen, clock {
   const cols = screen.columns()
   const termRows = screen.rows()
   if (cols < 1 || termRows < 1 || r.reading != 0 && nowMs - r.readingFrom < LOADING_AFTER_MS) {
@@ -222,6 +270,7 @@ function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
   const preview = r.preview
   const browser = r.browser
   const notice = readNotice(r)
+  r.facing = preview?.log
   if (r.reading != 0) {
     const glyph = LiveGlyphs.WorkingGlyph(useMercuryTokens.theme().systemSpinner, true, { level: motionGovernor.idleMotionLevel(r.motion, "glyphs", true), reducedMotion: r.motion.reducedMotionSetting, typing: false, now: nowMs })
     lines = [`${glyph}  Loading conversations\u{2026}`, `  ${ThemedText.dimColor("esc or ctrl+c quits")}`]
@@ -247,8 +296,10 @@ function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
       }
     }
     let b = browser
-    SessionBrowser.settle(b, SessionBrowser.rowsOf(b, SessionBrowser.grouped(b), cols, nowMs))
+    const rows = SessionBrowser.rowsOf(b, SessionBrowser.grouped(b), cols, nowMs)
+    SessionBrowser.settle(b, rows)
     r.browser = b
+    r.facing = SessionBrowser.focusedRow(b, rows)?.listing
     lines = [...lines, ...views.sessionBrowserView(b, cols, nowMs)]
   }
   while (lines.length < termRows) {
@@ -263,7 +314,7 @@ function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
   r.previous = next
 }
 
-function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null uses files, shell, screen, clock, random {
+function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null uses files, shell, screen, clock, random, network, secrets {
   if (!screen.isTerminal() || !oasisBg.openTerminal(shutdownRestoration.cleanupTerminalModes())) {
     return null
   }
@@ -274,6 +325,7 @@ function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null 
   let r: Resume = {
     reading: listBegun(false, pr, now),
     readingFrom: now,
+    search: saidInChats.IDLE,
     ahead: [],
     motion: motionGovernor.readMotion(),
     browser: null,
@@ -287,20 +339,24 @@ function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null 
     pr,
     notice: null,
     preview: null,
+    facing: null,
     reader: keys.start(PASTE),
     previous: compositor.start(),
     fed: now,
     depth,
     ground: mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth),
-    exitUntil: 0,
     picked: null,
     done: false
   }
   paint(r, clock.now())
+  let opening = 0
   while (!r.done) {
+    const started = prepareFacing(r)
+    if (started > 0) opening = started
     const browser = r.browser
     const exitPending = browser != null && browser.exitUntil > clock.now()
-    const bytes = screen.keys(r.reader.pending != "" || r.reading != 0 ? HELD : exitPending ? TICK : IDLE)
+    const listening = browser != null && saidInChats.wants(r.search, browser.query.text)
+    const bytes = screen.keys(r.reader.pending != "" ? keys.hold(r.reader) : r.reading != 0 ? LANDING : listening ? LISTENING : exitPending ? TICK : IDLE)
     if (bytes == null) {
       break
     }
@@ -309,7 +365,7 @@ function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null 
     if (bytes != "") {
       found = keys.feed(reader, bytes)
       r.fed = clock.now()
-    } else if (clock.now() - r.fed >= HELD) {
+    } else if (clock.now() - r.fed >= keys.hold(reader)) {
       found = keyCarry.expire(reader)
       if (reader.pending != "" || reader.pasting) r.fed = clock.now()
     }
@@ -326,12 +382,16 @@ function ResumeSession(initialQuery: string, pr: PrAsked | null): string | null 
     }
     if (!r.done) {
       landed(r)
+      if (found.length == 0 && !searched(r, clock.now()) && listening) continue
     }
     if (!r.done) {
       paint(r, clock.now())
     }
   }
+  if (r.reading != 0) listLeft(r.reading)
+  endSearch(r)
   if (r.picked == null) {
+    Chat.dismissOpening(opening)
     oasisBg.finishTerminal()
   } else {
     screen.write(keys.mouseOff() + paste.off())

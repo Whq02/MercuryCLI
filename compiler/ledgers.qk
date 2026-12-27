@@ -1,0 +1,267 @@
+type Fact = { fn: int, place: int, kind: int, deep: int }
+
+type Found = { key: string, site: int, deep: int }
+
+type Step = { to: string, next: int }
+
+type Look = { heads: Map<int, int>, links: int[], calls: int[], sizes: Map<int, int>, tests: int[], sized: Map<int, bool>, facts: Fact[], seen: Map<string, bool>, grows: Map<string, int>, reads: Found[], names: string[], flows: Map<string, int>, steps: Step[] }
+
+const MOST = 12
+
+const DEPTH = 8
+
+const WORD = 4
+
+const ADDS = 1
+
+const READS = 2
+
+const FLOWS = 3
+
+const STAT = "rt_fileops.Stat"
+
+const ORDERS = ["<", ">", "<=", ">="]
+
+const JOINS = ["join", "joined", "under"]
+
+const LIBRARY = "library/"
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  let look: Look = { heads: new Map(), links: [], calls: [], sizes: new Map(), tests: [], sized: new Map(), facts: [], seen: new Map(), grows: new Map(), reads: [], names: [], flows: new Map(), steps: [] }
+  for (const fn of b.functions) {
+    const body = t.nodes[fn].kids[3]
+    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
+      gather(t, look, fn, body)
+    }
+  }
+  for (let i = 0; i < look.tests.length; i += 2) {
+    const sides = t.nodes[look.tests[i + 1]].kids
+    if (size(t, look, sides[0], 0) || size(t, look, sides[1], 0)) {
+      look.sized.set(look.tests[i], true)
+    }
+  }
+  for (let i = 0; i < look.calls.length; i += 2) {
+    opened(t, look, look.calls[i], look.calls[i + 1])
+  }
+  for (let i = 0; i < look.facts.length; i += 1) {
+    const fact = look.facts[i]
+    const first = look.heads.get(fact.fn)
+    let at = first == null ? -1 : first
+    while (at >= 0) {
+      const site = look.links[at]
+      const args = ast.tail(t, site, 1)
+      if (fact.place < args.length) {
+        noted(t, look, look.links[at + 1], args[fact.place], fact.kind, site, fact.deep)
+      }
+      at = look.links[at + 2]
+    }
+  }
+  follow(look)
+  let found: string[] = []
+  let told: Map<int, bool> = new Map()
+  for (const read of look.reads) {
+    const adds = look.grows.get(read.key)
+    if (adds == null || told.has(read.deep)) {
+      continue
+    }
+    told.set(read.deep, true)
+    const path = spelled(t, read.deep)
+    const from = read.site == read.deep ? "" : `. The code at ${diag.where(t, t.nodes[read.site].tok)} gives the path`
+    found.push(diag.at(t, t.nodes[read.deep].tok, `write for (const line of files.lines(${path})) to take one line at a time, or files.part(${path}, start, count) to take a part: the program adds to this file at ${diag.where(t, t.nodes[adds].tok)}. The file becomes longer with time, and its full text in memory has no limit${from}`))
+  }
+  if (found.length > 0 && b.error == "") {
+    b.error = found.slice(0, MOST).join("\n")
+  }
+}
+
+function follow(mut look: Look) {
+  let queue = look.grows.keys()
+  for (let i = 0; i < queue.length; i += 1) {
+    const first = look.flows.get(queue[i])
+    const adds = look.grows.get(queue[i])
+    let at = first == null || adds == null ? -1 : first
+    while (at >= 0) {
+      const to = look.steps[at].to
+      if (!look.grows.has(to) && adds != null) {
+        look.grows.set(to, adds)
+        queue.push(to)
+      }
+      at = look.steps[at].next
+    }
+  }
+}
+
+function gather(t: schema.Tree, mut look: Look, fn: int, id: int) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.CALL) {
+    const ref = t.nodes[id].ref
+    if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
+      const last = look.heads.get(ref)
+      look.heads.set(ref, look.links.length)
+      look.links.push(id)
+      look.links.push(fn)
+      look.links.push(last == null ? -1 : last)
+    } else if (ref < 0 && t.nodes[id].target.startsWith("#files.")) {
+      look.calls.push(fn)
+      look.calls.push(id)
+    }
+  } else if (kind == tag.ASSIGN && t.nodes[kids[0]].tag == tag.NAME) {
+    counts(t, look, t.nodes[kids[0]].ref, kids[1])
+  } else if (kind == tag.CONST_DECL || kind == tag.LET_DECL) {
+    counts(t, look, id, kids[1])
+  } else if (kind == tag.RETURN_STMT) {
+    counts(t, look, fn, kids[0])
+  } else if (kind == tag.BINARY && ORDERS.indexOf(t.nodes[id].text) >= 0) {
+    look.tests.push(fn)
+    look.tests.push(id)
+  }
+  if (kind == tag.RECORD_LIT) {
+    for (const entry of kids) {
+      if (t.nodes[entry].tag == tag.ENTRY) {
+        flows(t, look, fn, t.nodes[entry].kids[0], `${t.types[typekey.base(t, t.nodes[id].ty)]}.${t.nodes[entry].text}`)
+      }
+    }
+  } else if (kind == tag.ASSIGN && t.nodes[kids[0]].tag == tag.MEMBER) {
+    flows(t, look, fn, kids[1], maker(t, [], kids[0], 0))
+  } else if (kind == tag.RETURN_STMT && kids[0] >= 0) {
+    flows(t, look, -1, kids[0], `${named(t, fn)}()`)
+  }
+  for (const kid of kids) {
+    gather(t, look, fn, kid)
+  }
+}
+
+function flows(t: schema.Tree, mut look: Look, fn: int, value: int, name: string) {
+  if (typekey.base(t, t.nodes[value].ty) != typekey.STRING || t.nodes[value].tag == tag.STRING_LIT) {
+    return
+  }
+  look.names.push(name)
+  noted(t, look, fn, value, FLOWS, value, look.names.length - 1)
+}
+
+function counts(t: schema.Tree, mut look: Look, holder: int, value: int) {
+  if (value >= 0 && t.nodes[value].ty == typekey.INT && (t.nodes[value].tag == tag.CALL || t.nodes[value].text == "size")) {
+    look.sizes.set(holder, value)
+  }
+}
+
+function size(t: schema.Tree, look: Look, id: int, depth: int): bool {
+  if (id < 0 || depth > DEPTH) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.CALL) {
+    const value = look.sizes.get(t.nodes[id].ref)
+    return value != null && size(t, look, value, depth + 1)
+  }
+  return t.nodes[id].tag == tag.MEMBER && t.nodes[id].text == "size" && t.types[typekey.base(t, t.nodes[t.nodes[id].kids[0]].ty)] == STAT
+}
+
+function opened(t: schema.Tree, mut look: Look, fn: int, id: int) {
+  const args = ast.tail(t, id, 1)
+  switch (doortable.called(t.doors, t.nodes[id].target).name) {
+    case "files.append":
+    case "files.note":
+    case "files.bufferedNote":
+      if (!diag.where(t, t.nodes[id].tok).startsWith(LIBRARY)) {
+        noted(t, look, fn, args[0], ADDS, id, id)
+      }
+    case "files.read":
+    case "files.notes":
+      noted(t, look, fn, args[0], READS, id, id)
+    case "files.notesFrom":
+      if (t.nodes[args[1]].tag == tag.INTEGER && t.nodes[args[1]].text == "0") {
+        noted(t, look, fn, args[0], READS, id, id)
+      }
+  }
+}
+
+function noted(t: schema.Tree, mut look: Look, fn: int, path: int, kind: int, site: int, deep: int) {
+  if (kind == READS && look.sized.has(fn)) {
+    return
+  }
+  const key = maker(t, fn < 0 ? [] : t.nodes[t.nodes[fn].kids[0]].kids, path, 0)
+  if (key.startsWith("\x01")) {
+    const place = parseInt(key.slice(1, key.length))
+    const mark = `${fn} ${key} ${kind} ${deep}`
+    if (place != null && !look.seen.has(mark)) {
+      look.seen.set(mark, true)
+      look.facts.push({ fn: fn, place: place, kind: kind, deep: deep })
+    }
+  } else if (key == "") {
+    return
+  } else if (kind == FLOWS) {
+    const last = look.flows.get(key)
+    look.flows.set(key, look.steps.length)
+    look.steps.push({ to: look.names[deep], next: last == null ? -1 : last })
+  } else if (kind == READS) {
+    look.reads.push({ key: key, site: site, deep: deep })
+  } else if (!look.grows.has(key)) {
+    look.grows.set(key, deep)
+  }
+}
+
+function maker(t: schema.Tree, params: int[], id: int, depth: int): string {
+  if (id < 0 || depth > DEPTH) {
+    return ""
+  }
+  const kind = t.nodes[id].tag
+  const ref = t.nodes[id].ref
+  const kids = t.nodes[id].kids
+  if (kind == tag.NAME) {
+    const place = ref < 0 ? -1 : params.indexOf(ref)
+    if (ref < 0 || place >= 0) {
+      return ref < 0 ? "" : `\x01${place}`
+    }
+    const value = t.nodes[ref].tag == tag.GLOBAL || t.nodes[ref].tag == tag.CONST_DECL ? t.nodes[ref].kids[1] : -1
+    return t.nodes[ref].tag != tag.GLOBAL || value >= 0 && t.nodes[value].tag == tag.STRING_LIT ? maker(t, params, value, depth + 1) : named(t, ref)
+  }
+  if (kind == tag.STRING_LIT) {
+    return t.nodes[id].text == "" ? "" : `"${t.nodes[id].text}"`
+  }
+  if (kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER) {
+    const owner = t.types[typekey.base(t, t.nodes[kids[0]].ty)]
+    return owner.startsWith("json.") ? "" : `${owner}.${t.nodes[id].text}`
+  }
+  if (kind == tag.CALL && ref >= 0 && t.nodes[ref].tag == tag.FN) {
+    let words = ""
+    let said = false
+    for (const arg of ast.tail(t, id, 1)) {
+      const word = literal(t, arg)
+      said = said || word != ""
+      words += word == "" ? "/*" : `/${word}`
+    }
+    return JOINS.indexOf(t.nodes[ref].text) >= 0 && !said ? "" : `${named(t, ref)}(${said ? words : ""})`
+  }
+  if (kind == tag.TEMPLATE) {
+    let words = ""
+    let said = false
+    for (const kid of kids) {
+      const text = t.nodes[kid].tag == tag.STRING_LIT
+      said = said || text && t.nodes[kid].text.length >= WORD
+      words += text ? t.nodes[kid].text : "*"
+    }
+    return said ? words : ""
+  }
+  if (kind == tag.TERNARY) {
+    return maker(t, params, kids[1], depth + 1)
+  }
+  return kind == tag.BINARY && t.nodes[id].text == "??" ? maker(t, params, kids[0], depth + 1) : ""
+}
+
+function named(t: schema.Tree, id: int): string {
+  return `${bindings.moduleOf(t, id)}.${t.nodes[id].text}`
+}
+
+function literal(t: schema.Tree, id: int): string {
+  const ref = t.nodes[id].ref
+  return t.nodes[id].tag == tag.STRING_LIT ? t.nodes[id].text : t.nodes[id].tag == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.GLOBAL ? named(t, ref) : ""
+}
+
+function spelled(t: schema.Tree, id: int): string {
+  const said = atoms.spelled(t, ast.tail(t, id, 1)[0])
+  return said == "" ? "path" : said
+}

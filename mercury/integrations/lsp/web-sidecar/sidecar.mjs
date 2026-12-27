@@ -93,15 +93,6 @@ function createFrameReader(onMessage, onProtocolError) {
   };
 }
 
-var LONGEST_TIMER_MS = 2147483647;
-var heldDelay = (delay) => delay === void 0 ? void 0 : Math.min(delay, LONGEST_TIMER_MS);
-function startTimeout(callback, delay, ...args) {
-  return setTimeout(callback, heldDelay(delay), ...args);
-}
-function stopTimeout(timeout) {
-  clearTimeout(timeout);
-}
-
 var { TextDocument } = packRequire("vscode-languageserver-textdocument");
 var EXT_TO_LANGUAGE = {
   ".html": "html",
@@ -215,19 +206,11 @@ async function runWebLspSidecar(input, output, opts = {}) {
           return [];
       }
     }
-    const publishTimers = new Map();
-    function schedulePublish(uri) {
-      const existing = publishTimers.get(uri);
-      if (existing) stopTimeout(existing);
-      publishTimers.set(
-        uri,
-        startTimeout(() => {
-          publishTimers.delete(uri);
-          const doc = docs.get(uri);
-          if (!doc) return;
-          void computeDiagnostics(doc).then((diagnostics) => notify("textDocument/publishDiagnostics", { uri, diagnostics })).catch((e) => log(`publish failed for ${uri}: ${String(e)}`));
-        }, 150)
-      );
+    function publish(uri) {
+      const doc = docs.get(uri);
+      void computeDiagnostics(doc).then((diagnostics) => {
+        if (docs.get(uri) === doc) notify("textDocument/publishDiagnostics", { uri, diagnostics });
+      }).catch((e) => log(`publish failed for ${uri}: ${String(e)}`));
     }
     function formatOptionsOf(params) {
       return {
@@ -343,7 +326,7 @@ async function runWebLspSidecar(input, output, opts = {}) {
             p.textDocument.uri,
             TextDocument.create(p.textDocument.uri, lang, p.textDocument.version ?? 1, p.textDocument.text)
           );
-          schedulePublish(p.textDocument.uri);
+          publish(p.textDocument.uri);
           return;
         }
         case "textDocument/didChange": {
@@ -355,7 +338,7 @@ async function runWebLspSidecar(input, output, opts = {}) {
             p.textDocument.uri,
             TextDocument.create(existing.uri, existing.languageId, p.textDocument.version ?? existing.version + 1, last.text)
           );
-          schedulePublish(p.textDocument.uri);
+          publish(p.textDocument.uri);
           return;
         }
         case "textDocument/didSave":
@@ -363,9 +346,6 @@ async function runWebLspSidecar(input, output, opts = {}) {
         case "textDocument/didClose": {
           const p = params;
           docs.delete(p.textDocument.uri);
-          const timer = publishTimers.get(p.textDocument.uri);
-          if (timer) stopTimeout(timer);
-          publishTimers.delete(p.textDocument.uri);
           return;
         }
         default:

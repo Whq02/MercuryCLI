@@ -1,4 +1,4 @@
-type HistoryFlushFailure = { at: int, message: string }
+type HistoryFlushFailure = { message: string }
 
 type HistoryFlushHealth = { pending: int, streak: int, lastFailure: HistoryFlushFailure | null }
 
@@ -8,10 +8,11 @@ const FLUSH_RETRY_DELAY_MS = 500
 const FLUSH_MAX_RETRIES = 5
 const HISTORY_MAX_BYTES = 8388608
 const HISTORY_KEEP_BYTES = 4194304
+const FLUSH = "the prompt history"
 
-type StoredPaste = { id: int, type: "text" | "image", content?: string, contentHash?: string, mediaType?: string, filename?: string }
+type StoredPaste = { id: int, type: "text" | "image", content?: string, contentHash?: string, mediaType?: string, filename?: string, stored?: json.Value }
 
-type HistoryRecord = { display: string, pastedContents?: Map<string, StoredPaste>, timestamp: int, project: string, sessionId?: string }
+type HistoryRecord = { display: string, pastedContents?: Map<string, StoredPaste>, timestamp: int, project: string, sessionId?: string, follows?: string }
 
 type Reference = { id: int, match: string, index: int }
 
@@ -19,14 +20,25 @@ type Resolved = { pastedContents: Map<int, configSchema.PastedContent>, missing:
 
 type Unstored = { hash: string, content: string }
 
-type Found = { entry: configSchema.HistoryEntry, scanned: int }
+type Reach = { pending: int, below: int }
+
+type Found = { entry: configSchema.HistoryEntry | null, reach: Reach }
+
+type Waiting = { record: HistoryRecord | null, pending: int }
+
+type Leaving = { home: string, pastes: Unstored[], places: int[], text: string }
+
+type Landed = { places: int[], compacted: bool }
+
+const NEWEST: Reach = { pending: 0, below: -1 }
+const NOTHING_LANDED: Landed = { places: [], compacted: false }
 
 let home = ""
 let project = ""
 let session = ""
 let pendingEntries: HistoryRecord[] = []
 let unstored: Unstored[] = []
-let disk: HistoryRecord[] = []
+let recent: HistoryRecord[] = []
 let readTo = 0
 let flushFailureStreak = 0
 let retryAt: clock.Awake | null = null
@@ -38,9 +50,18 @@ function historyFilePath(folder: string, windows: bool): string {
 }
 
 door function opened(folder: string, root: string, id: string) {
+  if (home != folder || project != root) {
+    recent = []
+    readTo = 0
+  }
   home = folder
   project = root
   session = id
+  for (let i = 0; i < pendingEntries.length; i += 1) {
+    if (pendingEntries[i].project == "") {
+      pendingEntries[i].project = root
+    }
+  }
 }
 
 door function typedIn(id: string) {
@@ -55,17 +76,17 @@ door function openedAs(): string {
   return session
 }
 
-function settle(now: int): bool uses files {
+function settle() uses files, clock {
   const here = focusedConnector.focusedSessionId()
   if (here != "") {
     typedIn(here)
   }
-  return flushed(now)
+  oneAtATime.inOrder(FLUSH, () => flushed(true))
 }
 
-function settleLast(now: int) uses files {
+function settleLast() uses files, clock {
   typedIn(openedAs())
-  flushed(now)
+  oneAtATime.inOrder(FLUSH, () => flushed(false))
 }
 
 door function historyHome(): string {
@@ -84,6 +105,9 @@ function toStoredPastes(pastedContents: Map<int, configSchema.PastedContent>, mu
   let stored: Map<string, StoredPaste> = new Map()
   for (const [key, paste] of pastedContents) {
     if (paste.type == "image") {
+      if (paste.stored != null) {
+        stored.set(String(key), { id: paste.id, type: "image", mediaType: paste.mediaType, filename: paste.filename, stored: paste.stored })
+      }
       continue
     }
     const hash = paste.contentHash
@@ -108,7 +132,7 @@ door function addToHistory(command: configSchema.HistoryEntry, now: int) {
   for (const paste of toStore) {
     unstored.push(paste)
   }
-  pendingEntries.push({ display: command.display, pastedContents, timestamp: now, project, sessionId: focusedConnector.focusedSessionId() })
+  pendingEntries.push({ display: command.display, pastedContents, timestamp: now, project, sessionId: focusedConnector.focusedSessionId(), follows: command.follows })
   flushFailureStreak = 0
   retryAt = null
 }
@@ -141,6 +165,9 @@ function recordLine(record: HistoryRecord): string {
       if (filename != null) {
         fields.set("filename", filename)
       }
+      if (paste.stored != null) {
+        fields.set("stored", paste.stored)
+      }
       pastes.set(key, { kind: "map", map: fields })
     }
   }
@@ -152,6 +179,9 @@ function recordLine(record: HistoryRecord): string {
   const id = record.sessionId
   if (id != null) {
     line.set("sessionId", id)
+  }
+  if (record.follows != null) {
+    line.set("follows", record.follows)
   }
   return json.stringify({ kind: "map", map: line })
 }
@@ -174,84 +204,157 @@ function compactHistoryIfOversized(path: string): bool uses files {
   }
 }
 
-function parsedLines(text: string, mut into: HistoryRecord[]) {
-  let at = 0
-  while (at < text.length) {
-    let end = text.indexOf("\n", at)
-    if (end < 0) {
-      end = text.length
-    }
-    const line = text.slice(at, end).trim()
-    at = end + 1
-    if (line == "") {
-      continue
-    }
-    const record = json.parse<HistoryRecord>(line) catch {
-      continue
-    }
-    into.push(record)
+function parsed(line: string): HistoryRecord | null {
+  return json.parse<HistoryRecord>(line) catch {
+    return null
   }
 }
 
-door function flushed(now: int): bool uses files {
-  if (home == "") {
-    return false
-  }
-  const windows = files.system() == "windows"
-  const path = historyFilePath(home, windows)
-  for (const paste of unstored) {
-    pasteStore.storePastedText(home, paste.hash, paste.content)
-  }
-  unstored = []
-  let compacted = false
+door function leaving(): Leaving | null {
   const again = retryAt
-  const ready = pendingEntries.filter(record => record.sessionId != "")
-  if (ready.length > 0 && flushFailureStreak <= FLUSH_MAX_RETRIES && (again == null || clock.awake() >= again)) {
-    let text = ""
-    for (const record of ready) {
-      text += recordLine(record)
+  const due = flushFailureStreak <= FLUSH_MAX_RETRIES && (again == null || clock.awake() >= again)
+  let places: int[] = []
+  let text = ""
+  for (let i = 0; due && i < pendingEntries.length; i += 1) {
+    if (pendingEntries[i].sessionId != "") {
+      places.push(i)
+      text += recordLine(pendingEntries[i])
       text += "\n"
     }
-    try {
-      files.mkdir(home)
-    } catch {
+  }
+  return home == "" || places.length + unstored.length == 0 ? null : { home, pastes: unstored, places, text }
+}
+
+door function pastesLanded(pastes: Unstored[]) {
+  unstored = unstored.slice(pastes.length)
+}
+
+door function rowsLanded(places: int[]) {
+  pendingEntries = pendingEntries.filter((_, i) => !places.includes(i))
+  flushFailureStreak = 0
+  everFlushed = true
+  lastFailure = null
+}
+
+door function rowsRefused(message: string) {
+  lastFailure = { message }
+  flushFailureStreak += 1
+  retryAt = clock.awake() + FLUSH_RETRY_DELAY_MS
+}
+
+function flushed(stays: bool): bool uses files, clock {
+  const going = leaving()
+  const landed = going == null ? NOTHING_LANDED : written(going)
+  if (stays) {
+    follow(landed.compacted)
+  }
+  if (landed.places.length > 0) {
+    rowsLanded(landed.places)
+  }
+  return landed.places.length > 0
+}
+
+function written(going: Leaving): Landed uses files {
+  for (const paste of going.pastes) {
+    pasteStore.storePastedText(going.home, paste.hash, paste.content)
+  }
+  pastesLanded(going.pastes)
+  if (going.places.length == 0) {
+    return NOTHING_LANDED
+  }
+  const path = historyFilePath(going.home, files.system() == "windows")
+  try {
+    files.stat(path) catch {
+      files.NotFound => begin(going.home, path)
     }
-    try {
-      files.writeNew(path, "", 0o600) catch {
-        files.Exists => {}
-      }
-      files.append(path, text)
-      pendingEntries = pendingEntries.filter(record => record.sessionId == "")
-      flushFailureStreak = 0
-      everFlushed = true
-      compacted = compactHistoryIfOversized(path)
-      lastFailure = null
-    } catch (e) {
-      lastFailure = { at: now, message: `${e}` }
-      flushFailureStreak += 1
-      retryAt = clock.awake() + FLUSH_RETRY_DELAY_MS
+    files.append(path, going.text)
+  } catch (e) {
+    rowsRefused(`${e}`)
+    return NOTHING_LANDED
+  }
+  return { places: going.places, compacted: compactHistoryIfOversized(path) }
+}
+
+function begin(folder: string, path: string) uses files fails files.NotFound | files.Denied {
+  files.mkdir(folder) catch {}
+  files.writeNew(path, "", 0o600) catch {
+    files.Exists => {}
+  }
+}
+
+door function followedTo(): int {
+  return readTo
+}
+
+door function followed(records: HistoryRecord[], to: int) {
+  const all = [...recent, ...records]
+  recent = all.slice(max(0, all.length - READ_WINDOW))
+  readTo = to
+}
+
+door function followedAnew() {
+  recent = []
+  readTo = 0
+}
+
+door function ownProject(): string {
+  return project
+}
+
+function newest(path: string, end: int): HistoryRecord[] uses files, clock fails files.NotFound | files.Denied {
+  const own = ownProject()
+  const named = json.stringify(own)
+  let found: HistoryRecord[] = []
+  for (const line of recordLines.backwards(path, 0, end)) {
+    if (!line.text.includes(named)) {
+      continue
+    }
+    const record = parsed(line.text)
+    if (record == null || record.project != own) {
+      continue
+    }
+    found.push(record)
+    if (found.length == READ_WINDOW) {
+      break
     }
   }
-  const size = files.stat(path).size catch {
-    return false
+  return found.reverse()
+}
+
+function added(path: string, from: int, end: int): HistoryRecord[] uses files, clock fails files.NotFound | files.Denied {
+  const own = ownProject()
+  let found: HistoryRecord[] = []
+  for (const line of recordLines.over(path, from, end)) {
+    const record = parsed(line.text)
+    if (record == null || record.project != own) {
+      continue
+    }
+    found.push(record)
   }
-  if (compacted || size < readTo) {
-    disk = []
-    readTo = 0
+  return found
+}
+
+function follow(compacted: bool) uses files, clock {
+  if (historyHome() == "") {
+    return
   }
-  if (size <= readTo) {
-    return compacted
+  const path = historyFilePath(historyHome(), files.system() == "windows")
+  try {
+    const size = files.stat(path).size
+    if (compacted || size < followedTo()) {
+      followedAnew()
+    }
+    const from = followedTo()
+    if (size == from) {
+      return
+    }
+    const end = recordLines.finished(path)
+    if (end > from) {
+      followed(from == 0 ? newest(path, end) : added(path, from, end), end)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return
   }
-  const text = files.part(path, readTo, size - readTo) catch {
-    return compacted
-  }
-  const last = text.lastIndexOf("\n")
-  if (last < 0) {
-    return compacted
-  }
-  readTo += last + 1
-  parsedLines(text.slice(0, last + 1), disk)
-  return true
 }
 
 function forgetSessions(folder: string, sessions: Map<string, bool>): int uses files {
@@ -263,7 +366,7 @@ function forgetSessions(folder: string, sessions: Map<string, bool>): int uses f
     let gone = 0
     try {
       const size = files.stat(path).size
-      for (const line of files.read(path).split("\n")) {
+      for (const line of files.lines(path)) {
         const record = json.parse<HistoryRecord>(line) catch {
           kept.push(line)
           continue
@@ -280,7 +383,7 @@ function forgetSessions(folder: string, sessions: Map<string, bool>): int uses f
         continue
       }
       if (gone > 0) {
-        files.write(path, kept.join("\n"))
+        files.write(path, kept.map(line => `${line}\n`).join(""))
       }
     } catch (e: files.NotFound | files.Denied) {
       return 0
@@ -310,13 +413,13 @@ function resolveRecord(record: HistoryRecord): configSchema.HistoryEntry {
         continue
       }
       const hash = paste.contentHash
-      if (hash == null || hash == "") {
+      if ((hash == null || hash == "") && paste.stored == null) {
         continue
       }
-      pastedContents.set(id, { id: paste.id, type: paste.type, content: "", contentHash: hash, mediaType: paste.mediaType, filename: paste.filename })
+      pastedContents.set(id, { id: paste.id, type: paste.type, content: "", contentHash: hash, mediaType: paste.mediaType, filename: paste.filename, stored: paste.stored })
     }
   }
-  return { display: record.display, pastedContents }
+  return { display: record.display, pastedContents, follows: record.follows }
 }
 
 door function getHistory(): configSchema.HistoryEntry[] {
@@ -335,46 +438,95 @@ door function getHistory(): configSchema.HistoryEntry[] {
       other.push(resolveRecord(pendingEntries[i]))
     }
   }
-  for (let i = disk.length - 1; i >= 0 && taken < READ_WINDOW; i -= 1) {
-    if (disk[i].project != project) {
-      continue
-    }
+  for (let i = recent.length - 1; i >= 0 && taken < READ_WINDOW; i -= 1) {
     taken += 1
-    if (disk[i].sessionId == here) {
-      current.push(resolveRecord(disk[i]))
+    if (recent[i].sessionId == here) {
+      current.push(resolveRecord(recent[i]))
     } else {
-      other.push(resolveRecord(disk[i]))
+      other.push(resolveRecord(recent[i]))
     }
   }
   return [...current, ...other]
 }
 
-door function corpusSize(): int {
-  return pendingEntries.length + disk.length
+function anyCase(query: string): letterFold.Words | null {
+  const typed = unicodeNormalize.normalize(query, "NFC")
+  return letterFold.fold(typed) == typed ? letterFold.sought(typed) : null
 }
 
-door function findInCorpus(query: string, from: int, seen: string[]): Found | null {
-  let scanned = from
-  const total = pendingEntries.length + disk.length
-  while (scanned < total) {
-    const i = scanned
-    scanned += 1
-    const display = i < pendingEntries.length ? pendingEntries[pendingEntries.length - 1 - i].display : disk[disk.length - 1 - (i - pendingEntries.length)].display
-    if (!display.includes(query) || seen.includes(display)) {
-      continue
+function has(text: string, query: string, words: letterFold.Words | null): bool {
+  return words == null ? text.includes(query) : letterFold.holds(text, words)
+}
+
+door function waitingFrom(query: string, from: int, seen: string[]): Waiting {
+  const words = anyCase(query)
+  for (let i = from; i < pendingEntries.length; i += 1) {
+    const record = pendingEntries[pendingEntries.length - 1 - i]
+    if (has(record.display, query, words) && !seen.includes(record.display)) {
+      return { record, pending: i + 1 }
     }
-    return { entry: resolveRecord(i < pendingEntries.length ? pendingEntries[pendingEntries.length - 1 - i] : disk[disk.length - 1 - (i - pendingEntries.length)]), scanned }
   }
-  return null
+  return { record: null, pending: max(from, pendingEntries.length) }
 }
 
-door function historyPasteHashes(): Map<string, bool> {
+function unescaped(query: string): string {
+  let best = ""
+  let run = ""
+  for (const c of query) {
+    run = c >= " " && c <= "~" && c != "\"" && c != "\\" ? run + c : ""
+    best = run.length > best.length ? run : best
+  }
+  return best
+}
+
+function find(query: string, from: Reach, seen: string[]): Found uses files, clock {
+  const waiting = waitingFrom(query, from.pending, seen)
+  const typed = waiting.record
+  if (typed != null) {
+    return { entry: resolveRecord(typed), reach: { pending: waiting.pending, below: from.below } }
+  }
+  const path = historyFilePath(historyHome(), files.system() == "windows")
+  const words = anyCase(query)
+  const run = unescaped(query)
+  const runs = words == null ? null : letterFold.sought(run)
+  try {
+    const end = recordLines.finished(path)
+    for (const line of recordLines.backwards(path, 0, from.below < 0 ? end : min(from.below, end))) {
+      if (run != "" && !has(line.text, run, runs)) {
+        continue
+      }
+      const record = parsed(line.text)
+      if (record == null || !has(record.display, query, words) || seen.includes(record.display)) {
+        continue
+      }
+      return { entry: resolveRecord(record), reach: { pending: waiting.pending, below: line.at } }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return { entry: null, reach: { pending: waiting.pending, below: 0 } }
+  }
+  return { entry: null, reach: { pending: waiting.pending, below: 0 } }
+}
+
+door function waitingHashes(): Map<string, bool> {
   let hashes: Map<string, bool> = new Map()
   for (const record of pendingEntries) {
     noteHashes(record, hashes)
   }
-  for (const record of disk) {
-    noteHashes(record, hashes)
+  return hashes
+}
+
+function historyPasteHashes(folder: string): Map<string, bool> uses files, clock {
+  let hashes = waitingHashes()
+  try {
+    for (const line of recordLines.whole(historyFilePath(folder, files.system() == "windows"))) {
+      const record = line.text.includes("contentHash") ? parsed(line.text) : null
+      if (record == null) {
+        continue
+      }
+      noteHashes(record, hashes)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return hashes
   }
   return hashes
 }
@@ -394,6 +546,7 @@ function noteHashes(record: HistoryRecord, mut hashes: Map<string, bool>) {
 }
 
 function getPastedTextRefNumLines(text: string): int {
+  if (!text.includes("\r")) return cutOutput.countNewlines(text)
   let lines = 0
   for (let i = 0; i < text.length; i += 1) {
     const c = text.charCodeAt(i)
@@ -417,14 +570,6 @@ function formatImageRef(id: int): string {
   return `[Image #${id}]`
 }
 
-function digitsEnd(input: string, at: int): int {
-  let end = at
-  while (end < input.length && input.charCodeAt(end) >= 48 && input.charCodeAt(end) <= 57) {
-    end += 1
-  }
-  return end
-}
-
 function referenceAt(input: string, start: int): Reference | null {
   let at = start + 1
   if (input.startsWith("...", at)) {
@@ -441,13 +586,13 @@ function referenceAt(input: string, start: int): Reference | null {
   }
   at += kind.length + 2
   const digits = at
-  at = digitsEnd(input, at)
+  at = strings.digitsEnd(input, at)
   if (at == digits) {
     return null
   }
   const id = int(input.slice(digits, at)) ?? 0
   if (input.startsWith(" +", at)) {
-    const count = digitsEnd(input, at + 2)
+    const count = strings.digitsEnd(input, at + 2)
     if (count > at + 2 && input.startsWith(" lines", count)) {
       at = count + 6
     }
@@ -492,7 +637,22 @@ function pasteUnavailableLine(reference: string): string {
   return `${reference} is no longer available \u{2014} remove the reference or paste the content again`
 }
 
-function resolvePastedContents(folder: string, input: string, pastedContents: Map<int, configSchema.PastedContent>): Resolved uses files {
+door function pasteLeaving(hash: string): string | null {
+  return unstored.find(paste => paste.hash == hash)?.content
+}
+
+function heldPaste(folder: string, paste: configSchema.PastedContent): configSchema.PastedContent | null uses files, shell {
+  if (paste.type == "text") {
+    const hash = paste.contentHash ?? ""
+    const content = pasteLeaving(hash) ?? pasteStore.retrievePastedText(folder, hash)
+    return content == null ? null : { ...paste, content }
+  }
+  const read = imageStore.readStoredImageRefBlock(paste.stored)
+  const source = wirecore.at(read.block, "source")
+  return read.kind == "missing" ? null : { ...paste, content: wirecore.text(source, "data"), mediaType: wirecore.text(source, "media_type") }
+}
+
+function resolvePastedContents(folder: string, input: string, pastedContents: Map<int, configSchema.PastedContent>): Resolved uses files, shell {
   let resolved: Map<int, configSchema.PastedContent> = new Map()
   for (const [key, paste] of pastedContents) {
     resolved.set(key, paste)
@@ -500,21 +660,15 @@ function resolvePastedContents(folder: string, input: string, pastedContents: Ma
   let missing: string[] = []
   for (const reference of parseReferences(input)) {
     const paste = resolved.get(reference.id)
-    if (paste == null || paste.type != "text" || paste.content != "") {
+    if (paste == null || paste.content != "" || paste.contentHash == null && paste.stored == null) {
       continue
     }
-    const hash = paste.contentHash
-    if (hash == null) {
-      continue
+    const held = heldPaste(folder, paste)
+    if (held != null) {
+      resolved.set(reference.id, held)
+    } else if (!missing.includes(reference.match)) {
+      missing.push(reference.match)
     }
-    const body = pasteStore.retrievePastedText(folder, hash)
-    if (body == null) {
-      if (!missing.includes(reference.match)) {
-        missing.push(reference.match)
-      }
-      continue
-    }
-    resolved.set(reference.id, { ...paste, content: body })
   }
   return { pastedContents: resolved, missing }
 }

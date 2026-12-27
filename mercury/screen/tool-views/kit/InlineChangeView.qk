@@ -106,7 +106,7 @@ function InlineChangeView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, da
     const path = wirecore.text(file, "file")
     const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner, path)
     if (railed) {
-      body = body.concat(EditUpdatedMessage.boxed(theme, ` diff${itemGap.GAP}${EditUpdatedMessage.basename(path)} `, diff, inner))
+      body = body.concat(EditUpdatedMessage.boxed(theme, ` diff${itemGap.GAP}${filesPath.lastName(path)} `, diff, inner))
     } else {
       body.push(color.paint(wrap.plain(path), mercuryPalette.FAINT))
       body = body.concat(diff)
@@ -120,7 +120,7 @@ function InlineChangeView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, da
     body.push(color.paint(diag, mercuryPalette.FAINT))
   }
   if (noChange.length > 0) {
-    body.push(color.paint(`already satisfied (not written): ${noChange.map(p => EditUpdatedMessage.basename(p)).join(", ")}`, mercuryPalette.FAINT))
+    body.push(color.paint(`already satisfied (not written): ${noChange.map(p => filesPath.lastName(p)).join(", ")}`, mercuryPalette.FAINT))
   }
   const plan = wirecore.at(data, "planMeta")
   if (plan != null && plan.kind == "map") {

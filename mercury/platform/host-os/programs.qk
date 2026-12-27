@@ -103,13 +103,9 @@ function pathDelimiter(platform: string): string {
   return platform == "windows" ? ";" : ":"
 }
 
-function hostPathDelimiter(platform: string): string {
-  return pathDelimiter(platform)
-}
-
 function envPathDirs(platform: string): string[] uses shell {
   const value = shell.env("PATH") ?? shell.env("Path") ?? ""
-  return value.split(hostPathDelimiter(platform)).filter(dir => dir != "")
+  return value.split(pathDelimiter(platform)).filter(dir => dir != "")
 }
 
 function executableName(name: string, platform: string): string {

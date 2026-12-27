@@ -10,7 +10,7 @@ function rowCount(): int {
 }
 
 function open(): State {
-  const live = sessionAccentState.getSessionCritterKey()
+  const live = sessionAccentState.currentKey()
   let index = 0
   for (let i = 0; i < sessionAccentState.ALL_CRITTERS.length; i += 1) {
     if (sessionAccentState.ALL_CRITTERS[i].key == live) {
@@ -75,7 +75,7 @@ function noted(s: State, note: string): State {
 function CritterSelect(s: State, motion: motionGovernor.Motion, now: int, columns: int, rows: int, isCompact: bool): string[] {
   const t = useMercuryTokens.tokens()
   const inner = isCompact ? max(1, columns) : max(1, columns - 4)
-  const live = sessionAccentState.getSessionCritterKey()
+  const live = sessionAccentState.currentKey()
   const accent = sessionAccentState.getSessionAccent()
   let list: string[] = []
   for (let i = 0; i < sessionAccentState.ALL_CRITTERS.length; i += 1) {

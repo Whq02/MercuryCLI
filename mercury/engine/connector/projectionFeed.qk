@@ -22,10 +22,6 @@ function tick(path: string): bool uses files {
   return moved(path, projectionChangeKey(path))
 }
 
-door function forgetKey(path: string) {
-  lastKeys.set(path, "")
-}
-
 door function stop(path: string) {
   lastKeys.delete(path)
 }

@@ -11,9 +11,9 @@ function maybeTruncateInput(text: string, pastes: Map<int, configSchema.PastedCo
   for (const key of pastes.keys()) {
     nextId = max(nextId, key + 1)
   }
-  const head = text.slice(0, KEEP_EACH_SIDE)
-  const middle = text.slice(KEEP_EACH_SIDE, text.length - KEEP_EACH_SIDE)
-  const tail = text.slice(text.length - KEEP_EACH_SIDE)
+  const from = utf8.start(text, KEEP_EACH_SIDE)
+  const to = utf8.start(text, text.length - KEEP_EACH_SIDE)
+  const middle = text.slice(from, to)
   const numLines = promptHistory.getPastedTextRefNumLines(middle)
   const placeholder = `[...Truncated text #${nextId} +${numLines} lines...]`
   let newPastedContents: Map<int, configSchema.PastedContent> = new Map()
@@ -21,5 +21,5 @@ function maybeTruncateInput(text: string, pastes: Map<int, configSchema.PastedCo
     newPastedContents.set(key, paste)
   }
   newPastedContents.set(nextId, { id: nextId, type: "text", content: middle })
-  return { newInput: `${head}${placeholder}${tail}`, newPastedContents }
+  return { newInput: `${text.slice(0, from)}${placeholder}${text.slice(to)}`, newPastedContents }
 }

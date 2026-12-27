@@ -1,5 +1,9 @@
 type Pipeline = { queue: int, program: int, kernels: int[], buffers: int[], state: int, control: int, count: int, copy: int }
 
+const KEPT = 2
+const LENT = 3
+const TAKEN = 4
+
 door function dispatch(cmd: int, count: int, width: int, sizes: int) uses shell {
   system.setWord(sizes, 8, count)
   system.setWord(sizes + 24, 8, width)
@@ -35,6 +39,24 @@ door function destroy(p: Pipeline) uses shell {
   graphMac.release(p.queue)
 }
 
+door function lay(p: Pipeline, constants: computePlan.Weight[]) uses shell {
+  let base = graphMac.msg(p.buffers[0], "contents", [])
+  for (const tensorInfo of constants) {
+    system.call(p.copy, "ppp>p", [base, tensorInfo.ptr, tensorInfo.bytes])
+    base += (tensorInfo.bytes + 15) / 16 * 16
+  }
+}
+
+door function rest(p: Pipeline) uses shell {
+  graphMac.msg(p.buffers[0], "setPurgeableState:", [LENT])
+  graphMac.msg(p.buffers[1], "setPurgeableState:", [LENT])
+}
+
+door function wake(p: Pipeline): bool uses shell {
+  graphMac.msg(p.buffers[1], "setPurgeableState:", [KEPT])
+  return graphMac.msg(p.buffers[0], "setPurgeableState:", [KEPT]) != TAKEN
+}
+
 door function make(device: int, lib: int, plan: computePlan.Plan, copy: int, page: int, error: int): Pipeline | null uses shell {
   const desc = graphMac.msg(graphMac.cls("MTLIndirectCommandBufferDescriptor"), "new", [])
   graphMac.command(desc, "setCommandTypes:", [64])
@@ -56,11 +78,7 @@ door function make(device: int, lib: int, plan: computePlan.Plan, copy: int, pag
       return null }
     p.buffers.push(buffer)
   }
-  let base = graphMac.msg(p.buffers[0], "contents", [])
-  for (const tensorInfo of plan.constants) {
-    system.call(copy, "ppp>p", [base, tensorInfo.ptr, tensorInfo.bytes])
-    base += (tensorInfo.bytes + 15) / 16 * 16
-  }
+  lay(p, plan.constants)
   p.state = graphMac.msg(p.buffers[1], "contents", [])
   const params = graphMac.msg(p.buffers[2], "contents", [])
   p.control = graphMac.msg(p.buffers[3], "contents", [])

@@ -1,5 +1,5 @@
 const DEBOUNCE_MS = 300
-const STALE_MS = 5000
+const LOOK_AGAIN_MS = 60000
 
 type Arm = { root: string, recursive: bool }
 type Heard = { arm: int, gone: bool, changes: rt_fileops.Change[] }
@@ -7,19 +7,27 @@ type Detector = { cwd: string, arms: Arm[], roots: string[], print: string, pend
 
 let eras = 0
 let heard: Map<int, Heard[]> = new Map()
+let standing: Set<int> = new Set()
 
 door function begin(): int {
   eras += 1
   heard.set(eras, [])
+  standing.add(eras)
   return eras
 }
 
 door function end(era: int) {
   heard.delete(era)
+  standing.delete(era)
 }
 
-door function current(era: int): bool {
-  return heard.has(era)
+door function current(era: int, ticket: int): bool {
+  jobs.heeds(ticket)
+  return standing.has(era)
+}
+
+door function waiterTicket(): int {
+  return jobs.signal()
 }
 
 door function hear(era: int, arm: int, gone: bool, changes: rt_fileops.Change[]) {
@@ -49,11 +57,11 @@ door function listen(detector: Detector): int {
 
 function waitFor(detector: Detector): int uses clock {
   const pending = detector.pendingAt
-  return pending == null ? STALE_MS : max(1, pending - clock.awake())
+  return pending == null ? LOOK_AGAIN_MS : max(1, pending - clock.awake())
 }
 
 function onTheWay(root: string, sought: string[], name: string): bool uses files {
-  const path = loadSkillsDir.joined(root, name)
+  const path = filesPath.join(root, name)
   return name == "" || sought.some(dir => dir == path || dir.startsWith(path + "/") || dir.startsWith(path + "\\"))
 }
 
@@ -66,8 +74,12 @@ function told(changes: rt_fileops.Change[], root: string, sought: string[] | nul
 }
 
 function waiter(era: int, index: int, watched: watchRoot.WatchedRoot, sought: string[] | null): int uses files, clock {
-  while (current(era)) {
-    const read = watchRoot.readWatch(watched, STALE_MS) catch {
+  while (true) {
+    const ticket = waiterTicket()
+    if (!current(era, ticket)) break
+    files.wakes(ticket, watched.watch)
+    clock.wait(ticket, LOOK_AGAIN_MS)
+    const read = watchRoot.readWatch(watched, 0) catch {
       hear(era, index, true, [])
       return 0
     }
@@ -123,10 +135,12 @@ function arm(era: int, dirs: string[]): Arm[] uses files, clock {
 }
 
 function open(cwd: string): Detector uses files, shell, clock {
-  loadSkillsDir.watchingSkills(cwd, 1)
   const dirs = roots(cwd)
   const era = begin()
-  return { cwd, arms: arm(era, dirs), roots: dirs, print: loadSkillsDir.fingerprint(dirs), pendingAt: null, era }
+  const arms = arm(era, dirs)
+  const print = loadSkillsDir.fingerprint(dirs)
+  loadSkillsDir.watchingSkills(cwd, 1)
+  return { cwd, arms, roots: dirs, print, pendingAt: null, era }
 }
 
 function close(detector: Detector) uses files, shell {
@@ -182,7 +196,7 @@ function changed(mut detector: Detector): bool uses files, shell, clock {
 }
 
 function nearestExistingAncestor(root: string): string uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let dir = paths.dirname(style, root)
   while (dir != paths.dirname(style, dir) && !folders.exists(dir)) {
     dir = paths.dirname(style, dir)

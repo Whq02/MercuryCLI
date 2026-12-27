@@ -27,17 +27,19 @@ type Facts = {
   apiKeyStatus: useApiKeyVerification.VerificationStatus,
   escapeOwned: bool,
   hasMessages: bool,
+  follows: string,
   terminal: string,
   newline: string,
   commands: commands.Command[],
   recentCommands: commands.Command[],
+  servers: connectorTypes.McpRosterEntryV1[],
   banner: useCrewBanner.CrewBanner | null,
   mission: MercuryMissionIndicator.StandingMission | null,
-  commandValues: Map<string, string>,
+  zen: bool,
+  advise: string,
   board: boardStore.Seat[],
   prStatus: ghPrStatus.PrStatus | null,
   motion: string,
-  reducedMotion: bool,
   motionState: motionGovernor.Motion,
   seats: helmLanesModelTypes.CrewSeat[],
   samples: connectorTypes.SampleRowV1[],
@@ -185,17 +187,19 @@ function facts(state: AppStateStore.AppState): Facts uses files, shell {
     apiKeyStatus: useApiKeyVerification.apiKeyStatus(),
     escapeOwned: composer.covered(state.composer) || state.composer.search.searching || Messages.holds(state.messages),
     hasMessages: state.history.length > 0,
+    follows: state.busy ? "" : historyCompletion.turnBefore(state.history),
     terminal: state.terminal,
     commands: state.commands,
     recentCommands: state.composer.input.text.startsWith("/") ? commandSuggestions.recentlyUsed(state.commands, state.now) : [],
+    servers: state.composer.input.text.includes("@") ? daemonConnector.mcpRoster(focusedConnector.focusedSessionId()).clients : [],
     banner: useCrewBanner.useCrewBanner(state),
     mission: MercuryMissionIndicator.standingMission(),
-    commandValues: commandValuesOf(state),
+    zen: state.chrome.zen,
+    advise: state.advise,
     board: boardStore.seats(),
     prStatus: state.prFooter ? state.prStatus : null,
     newline: composerConfig.getNewlineInstructions(state.shiftEnter, state.composer.hasUsedBackslashReturn),
     motion: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused),
-    reducedMotion: state.motion.reducedMotion,
     motionState: state.motion,
     seats: state.crew,
     samples: focusedConnector.workRoster().samples ?? [],
@@ -206,17 +210,12 @@ function facts(state: AppStateStore.AppState): Facts uses files, shell {
   }
 }
 
-function commandValuesOf(state: AppStateStore.AppState): Map<string, string> {
-  let values: Map<string, string> = new Map()
-  if (state.model != "") {
-    values.set("model", engineModel.renderModelChip(state.model))
-  }
-  if (state.effort != "") {
-    values.set("effort", state.effort)
-  }
-  values.set("permissions", permissionMode.permissionModeTitle(permissionMode.permissionModeFromString(state.permissionMode)))
-  values.set("zen", state.chrome.zen ? "on" : "off")
-  values.set("appearance", useMercuryTokens.themeSetting())
-  values.set("advise", state.advise)
-  return values
+function commandValue(name: string, facts: Facts): string {
+  if (name == "model" && facts.model != "") return engineModel.renderModelChip(facts.model)
+  if (name == "effort") return facts.effort
+  if (name == "permissions") return permissionMode.permissionModeTitle(permissionMode.permissionModeFromString(facts.permissionMode))
+  if (name == "zen") return facts.zen ? "on" : "off"
+  if (name == "appearance") return useMercuryTokens.themeSetting()
+  if (name == "advise") return facts.advise
+  return ""
 }

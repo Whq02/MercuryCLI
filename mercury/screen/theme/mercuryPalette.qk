@@ -12,9 +12,6 @@ const DUNE = 0x2F4B52
 const SAND = 0xA9B4AC
 
 const NIGHT = 0x0D181B
-const NIGHT_SOFT = 0x101D21
-const ASH = 0x142327
-const ASH_RAISED = 0x1A2C31
 const DUNE_FAINT = 0x233A40
 
 const DIFF_ADD_BG = 0x082620

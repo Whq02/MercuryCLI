@@ -31,30 +31,63 @@ function crewmateTranscriptFilesIn(record: string): SeatFile[] uses files {
   return entries.filter(entry => entry.kind == "file" && entry.name.startsWith(lead) && entry.name.endsWith(SEAT_FILE_END)).map(entry => ({ name: entry.name.slice(lead.length, entry.name.length - SEAT_FILE_END.length), path: paths.join(style, folder, entry.name) }))
 }
 
+function seatOf(file: string): string | null {
+  const at = file.endsWith(SEAT_FILE_END) ? file.lastIndexOf(".jsonl.") : -1
+  return at < 0 ? null : file.slice(at + 7, file.length - SEAT_FILE_END.length)
+}
+
 function recordOfSeatFile(name: string): string | null {
   const at = name.endsWith(SEAT_FILE_END) ? name.indexOf(".jsonl.") : -1
   return at < 0 ? null : name.slice(0, at + 6)
 }
 
 const PARTS_OPEN = ",\"parts\":["
+const PRUNE_OPEN = "{\"kind\":\"prune\""
 
-function crewmateReplies(file: string, visit: (reply: transcriptUsage.Billed) => void) uses files, clock fails files.NotFound | files.Denied {
-  transcriptBytes.transcriptLineBytes(file, 0, files.stat(file).size, line => {
+const USAGE_OPEN = "],\"usage\":{"
+
+type Bills = { stamp: string, replies: transcriptUsage.Billed[] }
+
+function billFile(file: string): string {
+  return `${file}.bills`
+}
+
+function savedBills(file: string, stamp: string): transcriptUsage.Billed[] | null uses files {
+  const saved: Bills = json.parse(zlib.gunzip(files.read(billFile(file)))) catch {
+    return null
+  }
+  return saved.stamp == stamp ? saved.replies : null
+}
+
+function crewmateReplies(file: string): transcriptUsage.Billed[] uses files, clock fails files.NotFound | files.Denied {
+  const stat = files.stat(file)
+  const index = stat.size > transcriptBytes.PIECE_BYTES
+  const stamp = fileStamp.of(stat)
+  const saved = index ? savedBills(file, stamp) : null
+  if (saved != null) {
+    return saved
+  }
+  let replies: transcriptUsage.Billed[] = []
+  transcriptBytes.transcriptLineBytes(file, 0, stat.size, line => {
     if (!line.startsWith("{\"role\":\"assistant\"")) {
       return false
     }
     const open = line.indexOf(PARTS_OPEN)
-    const close = line.lastIndexOf("],\"usage\":{")
+    const close = line.lastIndexOf(USAGE_OPEN)
     if (open < 0 || close < open) {
       return false
     }
     const reply = transcriptUsage.billed(wirecore.parse(`${line.slice(0, open)}${PARTS_OPEN}${line.slice(close).trim()}`))
-    if (reply == null) {
-      return false
+    if (reply != null) {
+      replies.push(reply)
     }
-    visit(reply)
     return false
-  })
+  }, USAGE_OPEN)
+  if (index) {
+    const bills: Bills = { stamp, replies }
+    files.bufferedWrite(billFile(file), zlib.gzip(json.stringify(bills), "fast")) catch { }
+  }
+  return replies
 }
 
 function row(turn: dialog.Turn): string {
@@ -72,6 +105,9 @@ function row(turn: dialog.Turn): string {
   }
   if (turn.sentOn != null) {
     out.push(`,"sentOn":${json.stringify(turn.sentOn)}`)
+  }
+  if (turn.effort != null) {
+    out.push(`,"effort":${json.stringify(turn.effort)}`)
   }
   if (turn.apiError == true) {
     out.push(",\"apiError\":true")
@@ -91,23 +127,162 @@ function row(turn: dialog.Turn): string {
   return out.join("")
 }
 
-function conversationIn(file: string): dialog.Turn[] uses files {
-  if (processState.isSessionPersistenceDisabled()) {
-    return sinceLastFold(turnsOf(heldRecords.textOf(file)))
-  }
-  const kept = files.notes(file) catch {
-    return []
-  }
-  return sinceLastFold(turnsOf(kept ?? ""))
+const FOLD_SCAN_BYTES = 262144
+const FOLD_HEAD_BYTES = 512
+const ROW_PIECE_BYTES = 65536
+
+function rowBegins(file: string, at: int): int uses files fails files.NotFound | files.Denied {
+  const from = max(0, at - FOLD_HEAD_BYTES)
+  const nl = files.part(file, from, at - from).lastIndexOf("\n")
+  return nl >= 0 ? from + nl + 1 : from == 0 ? 0 : -1
 }
 
-function sinceLastFold(turns: dialog.Turn[]): dialog.Turn[] {
-  for (let i = turns.length - 1; i > 0; i -= 1) {
-    if (ladder.isFoldCapsule(turns[i])) {
-      return turns.slice(i)
+function rowAt(file: string, begins: int, size: int): string uses files fails files.NotFound | files.Denied {
+  let row = ""
+  let at = begins
+  while (at < size) {
+    const piece = files.part(file, at, min(ROW_PIECE_BYTES, size - at))
+    const nl = piece.indexOf("\n")
+    if (nl >= 0) {
+      return row + piece.slice(0, nl)
     }
+    if (piece.length == 0) {
+      return row
+    }
+    row += piece
+    at += piece.length
   }
-  return turns
+  return row
+}
+
+function foldRow(line: string): bool {
+  const value = json.parse(line) catch {
+    return false
+  }
+  const turn = transcriptUsage.turn(value)
+  return turn != null && ladder.isFoldCapsule(turn)
+}
+
+function lastFoldBegins(file: string, size: int): int uses files fails files.NotFound | files.Denied {
+  const mark = prompts.TURNOVER_INTRO
+  let to = size
+  while (to > 0) {
+    const from = max(0, to - FOLD_SCAN_BYTES)
+    const chunk = files.part(file, from, min(size, to + mark.length) - from)
+    let found = chunk.lastIndexOf(mark)
+    while (found >= 0) {
+      const begins = rowBegins(file, from + found)
+      if (begins >= 0 && foldRow(rowAt(file, begins, size))) {
+        return begins
+      }
+      found = found == 0 ? -1 : chunk.lastIndexOf(mark, found - 1)
+    }
+    to = from
+  }
+  return 0
+}
+
+function rememberedFrom(mut reading: Reading, file: string, from: int, size: int) uses files fails files.NotFound | files.Denied {
+  let pending = ""
+  let at = from
+  while (at < size) {
+    const piece = files.part(file, at, min(FOLD_SCAN_BYTES, size - at))
+    if (piece.length == 0) {
+      break
+    }
+    at += piece.length
+    let begins = 0
+    let nl = piece.indexOf("\n")
+    while (nl >= 0) {
+      remembered(reading, pending + piece.slice(begins, nl))
+      pending = ""
+      begins = nl + 1
+      nl = piece.indexOf("\n", begins)
+    }
+    pending += piece.slice(begins)
+  }
+  if (pending != "") {
+    remembered(reading, pending)
+  }
+}
+
+function recordHolds(file: string, words: string): bool uses files {
+  const stat = files.stat(file) catch {
+    return false
+  }
+  let at = 0
+  while (at < stat.size) {
+    const piece = files.part(file, at, min(FOLD_SCAN_BYTES + words.length, stat.size - at)) catch {
+      return true
+    }
+    if (piece.includes(words)) {
+      return true
+    }
+    if (piece.length <= words.length) {
+      return false
+    }
+    at += piece.length - words.length
+  }
+  return false
+}
+
+function lastReplyTime(file: string): int | null uses files, clock {
+  let spoken: int | null = null
+  try {
+    transcriptBytes.transcriptLinesInReverse(file, 0, files.stat(file).size, -1, line => {
+      const turn = transcriptUsage.turn(wirecore.parse(line))
+      if (turn == null) {
+        return false
+      }
+      if (turn.role == "assistant" && turn.at != null) {
+        spoken = turn.at
+        return true
+      }
+      spoken = 0
+      return ladder.isFoldCapsule(turn)
+    })
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+  return spoken
+}
+
+function conversationIn(file: string): dialog.Turn[] uses files {
+  let reading: Reading = { turns: [], records: [] }
+  if (processState.isSessionPersistenceDisabled()) {
+    for (const line of heldRecords.textOf(file).split("\n")) {
+      remembered(reading, line)
+    }
+    return heardWhole(reading)
+  }
+  try {
+    const size = files.stat(file).size
+    const from = lastFoldBegins(file, size)
+    if (from > 0) {
+      rememberedFrom(reading, file, from, size)
+    } else {
+      for (const line of files.lines(file)) {
+        remembered(reading, line)
+      }
+    }
+  } catch {
+    return []
+  }
+  return heardWhole(reading)
+}
+
+function remembered(mut reading: Reading, line: string) {
+  if (line.startsWith(PRUNE_OPEN)) {
+    const note = json.parse<pruneToolResults.Note>(line) catch {
+      return
+    }
+    reading.turns = pruneToolResults.pruned(reading.turns, note)
+    return
+  }
+  heard(reading, line)
+  if (reading.turns.length > 1 && ladder.isFoldCapsule(reading.turns[reading.turns.length - 1])) {
+    reading.turns = [reading.turns[reading.turns.length - 1]]
+  }
 }
 
 function noteSeat(file: string, rows: string[]): bool uses files, clock {
@@ -127,6 +302,7 @@ function removeSeat(file: string) uses files {
     return
   }
   files.remove(file) catch { }
+  files.remove(billFile(file)) catch { }
 }
 
 function moveSeat(from: string, to: string) uses files {
@@ -136,7 +312,8 @@ function moveSeat(from: string, to: string) uses files {
     return
   }
   files.sync(from) catch { }
-  files.rename(from, to) catch { }
+  files.rename(from, to) catch { return }
+  files.remove(billFile(from)) catch { }
 }
 
 function seatHeld(file: string): bool {
@@ -147,52 +324,52 @@ function recordOnly(turn: dialog.Turn): bool {
   return turn.role == "user" && turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.meta == true && part.text == "")
 }
 
+type Reading = { turns: dialog.Turn[], records: dialog.Part[] }
+
+function heard(mut reading: Reading, line: string) {
+  const value = json.parse(line) catch {
+    return
+  }
+  const turn = transcriptUsage.turn(value)
+  if (turn == null) {
+    return
+  }
+  if (recordOnly(turn)) {
+    reading.records = reading.records.concat(turn.parts)
+  } else if (reading.records.length > 0 && turn.role == "user") {
+    reading.turns.push({ ...turn, parts: reading.records.concat(turn.parts) })
+    reading.records = []
+  } else {
+    reading.turns.push(turn)
+  }
+}
+
+function heardWhole(reading: Reading): dialog.Turn[] {
+  return reading.records.length == 0 ? reading.turns : reading.turns.concat([{ role: "user", parts: reading.records }])
+}
+
 function turnsOf(text: string): dialog.Turn[] {
-  let history: dialog.Turn[] = []
-  let records: dialog.Part[] = []
+  let reading: Reading = { turns: [], records: [] }
   for (const line of text.split("\n")) {
-    if (line != "") {
-      const value = json.parse(line) catch {
-        continue
-      }
-      const turn = transcriptUsage.turn(value)
-      if (turn == null) {
-        continue
-      }
-      if (recordOnly(turn)) {
-        records = records.concat(turn.parts)
-      } else if (records.length > 0 && turn.role == "user") {
-        history.push({ ...turn, parts: records.concat(turn.parts) })
-        records = []
-      } else {
-        history.push(turn)
-      }
-    }
+    heard(reading, line)
   }
-  if (records.length > 0) {
-    history.push({ role: "user", parts: records })
-  }
-  return history
+  return heardWhole(reading)
 }
 
 const MAX_FULL_READ_BYTES = 16 * 1024 * 1024
 const HEAD_READ_BYTES = 64 * 1024
 const TAIL_READ_BYTES = 2 * 1024 * 1024
 const PROMPT_CAP_CHARS = 8000
-const REASONING_LAST_N = 8
-const REASONING_EACH_CAP_CHARS = 2000
 const ACTIVITY_RESULT_PREVIEW_CHARS = 200
 const ACTIVITY_LAST_N = 40
 const ACTIVITY_INPUT_SUMMARY_CHARS = 120
 const SUMMARY_KEYS = ["command", "file_path", "path", "pattern", "query", "prompt", "description", "url"]
 
-type CrewmateToolCallView = { name: string, inputSummary: string, resultPreview?: string, timestamp?: int, isError: bool }
-
-type CrewmateUsageRollup = { inputTokens: int, outputTokens: int, cacheReadTokens: int, cacheCreationTokens: int, contextTokens: int, apiTurns: int }
+type CrewmateToolCallView = { name: string, inputSummary: string, resultPreview?: string, isError: bool }
 
 type CrewmateTranscriptEnd = { kind: "completed" | "failed" | "stopped" | "cut", words: string }
 
-type CrewmateTranscriptView = { prompt?: string, promptTruncated: bool, truncatedRead: bool, reasoning: string[], reasoningTotal: int, unreadableReasoningTotal: int, usage?: CrewmateUsageRollup, toolCalls: CrewmateToolCallView[], toolCallsTotal: int, finalText: string | null, model: string | null, entryCount: int, end: CrewmateTranscriptEnd }
+type CrewmateTranscriptView = { prompt?: string, truncatedRead: bool, toolCalls: CrewmateToolCallView[], toolCallsTotal: int, finalText: string | null, model: string | null, entryCount: int, end: CrewmateTranscriptEnd }
 
 const OPEN_END: CrewmateTranscriptEnd = { kind: "cut", words: prompts.TRANSCRIPT_END_CUT_MID_TURN }
 const NO_ROWS_END: CrewmateTranscriptEnd = { kind: "cut", words: prompts.TRANSCRIPT_END_NO_ROWS }
@@ -204,32 +381,27 @@ function transcriptEndWords(end: CrewmateTranscriptEnd | null): string {
   return end == null ? prompts.TRANSCRIPT_END_UNREADABLE : prompts.transcriptEndOnDisk(end.words)
 }
 
-function clip(text: string, cap: int): string {
-  const end = text.length <= cap ? text.length : cutOutput.byteAt(text, cap, false)
-  return end == text.length ? text : `${text.slice(0, end)}\u{2026}`
-}
-
 function summarizeToolInput(written: string): string {
   const input = wirecore.parse(written)
   if (input == null) {
     return ""
   }
   if (input.kind != "map") {
-    return clip(input.kind == "string" ? input.string : written, ACTIVITY_INPUT_SUMMARY_CHARS)
+    return utf8.clip(input.kind == "string" ? input.string : written, ACTIVITY_INPUT_SUMMARY_CHARS)
   }
   for (const key of SUMMARY_KEYS) {
     const value = wirecore.text(input, key)
     if (value != "") {
-      return clip(strings.collapseWhitespace(value), ACTIVITY_INPUT_SUMMARY_CHARS)
+      return utf8.clip(strings.collapseWhitespace(value), ACTIVITY_INPUT_SUMMARY_CHARS)
     }
   }
   for (const [, value] of input.map) {
     if (value == null || value.kind != "string" || value.string == "") {
       continue
     }
-    return clip(strings.collapseWhitespace(value.string), ACTIVITY_INPUT_SUMMARY_CHARS)
+    return utf8.clip(strings.collapseWhitespace(value.string), ACTIVITY_INPUT_SUMMARY_CHARS)
   }
-  return clip(json.stringify(input), ACTIVITY_INPUT_SUMMARY_CHARS)
+  return utf8.clip(json.stringify(input), ACTIVITY_INPUT_SUMMARY_CHARS)
 }
 
 function cutEnd(text: string): CrewmateTranscriptEnd | null {
@@ -246,12 +418,8 @@ function cutEnd(text: string): CrewmateTranscriptEnd | null {
 
 function viewOf(turns: dialog.Turn[], truncatedRead: bool = false): CrewmateTranscriptView {
   let prompt: string | null = null
-  let promptTruncated = false
-  let usage: CrewmateUsageRollup = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 0, apiTurns: 0 }
   let seenUsage: Set<string> = new Set()
   let seenCalls: Set<string> = new Set()
-  let reasoning: string[] = []
-  let unreadableReasoningTotal = 0
   let calls: CrewmateToolCallView[] = []
   let pending: Map<string, int> = new Map()
   let model: string | null = null
@@ -266,15 +434,14 @@ function viewOf(turns: dialog.Turn[], truncatedRead: bool = false): CrewmateTran
       for (const part of turn.parts) {
         if (part.kind == "text") {
           if (prompt == null) {
-            prompt = clip(part.text, PROMPT_CAP_CHARS)
-            promptTruncated = prompt != part.text
+            prompt = utf8.clip(part.text, PROMPT_CAP_CHARS)
           }
           next = cutEnd(part.text) ?? next
         }
         if (part.kind == "result") {
           const at = pending.get(part.id)
           if (at != null) {
-            calls[at] = { ...calls[at], resultPreview: clip(strings.collapseWhitespace(part.text).trim(), ACTIVITY_RESULT_PREVIEW_CHARS), isError: part.failed }
+            calls[at] = { ...calls[at], resultPreview: utf8.clip(strings.collapseWhitespace(part.text).trim(), ACTIVITY_RESULT_PREVIEW_CHARS), isError: part.failed }
             pending.delete(part.id)
           }
         }
@@ -299,12 +466,6 @@ function viewOf(turns: dialog.Turn[], truncatedRead: bool = false): CrewmateTran
       if (mid != null) {
         seenUsage.add(mid)
       }
-      usage.apiTurns += 1
-      usage.inputTokens += dialog.inputTokens(stated)
-      usage.outputTokens += stated.output
-      usage.cacheReadTokens += stated.cached
-      usage.cacheCreationTokens += stated.written
-      usage.contextTokens = tokenUsage.getTokenCountFromUsage(stated)
     }
     asked = turn.parts
     let opensCall = false
@@ -316,15 +477,10 @@ function viewOf(turns: dialog.Turn[], truncatedRead: bool = false): CrewmateTran
         if (!seenCalls.has(part.id)) {
           seenCalls.add(part.id)
           pending.set(part.id, calls.length)
-          calls.push({ name: part.name, timestamp: turn.at, inputSummary: summarizeToolInput(part.text), isError: false })
+          calls.push({ name: part.name, inputSummary: summarizeToolInput(part.text), isError: false })
         }
       }
       if (part.kind == "thinking") {
-        if (part.text != "") {
-          reasoning.push(clip(part.text, REASONING_EACH_CAP_CHARS))
-        } else {
-          unreadableReasoningTotal += 1
-        }
       }
       if (part.kind == "text" && part.text.trim() != "") {
         spoke = true
@@ -338,7 +494,7 @@ function viewOf(turns: dialog.Turn[], truncatedRead: bool = false): CrewmateTran
   }
   const report = structuredResult.reportOf(turns.filter(turn => turn.role != "assistant" || !turn.parts.some(part => part.kind == "text" && apiErrorPrefix.startsWithApiErrorPrefix(part.text))), ownEnd.kind == "completed")
   return {
-    prompt, promptTruncated, truncatedRead, reasoning: reasoning.slice(-REASONING_LAST_N), reasoningTotal: reasoning.length, unreadableReasoningTotal, usage: usage.apiTurns == 0 ? null : usage,
+    prompt, truncatedRead,
     toolCalls: calls.slice(max(0, calls.length - ACTIVITY_LAST_N)), toolCallsTotal: calls.length, finalText: report == "" ? null : report, model, entryCount: turns.length,
     end: turns.length == 0 ? NO_ROWS_END : end
   }

@@ -60,24 +60,6 @@ door function forget(key: string) {
   children.delete(key)
 }
 
-function toolResultText(content: json.Value): string | null {
-  if (content != null && content.kind == "string") {
-    return content.string
-  }
-  if (content == null || content.kind != "list") {
-    return null
-  }
-  let texts: string[] = []
-  for (const block of content.list) {
-    const value = wirecore.at(block, "text")
-    if (wirecore.text(block, "type") != "text" || value == null || value.kind != "string") {
-      continue
-    }
-    texts.push(value.string)
-  }
-  return texts.length > 0 ? texts.join("\n") : null
-}
-
 function inputBlocksOf(blocks: json.Value[]): json.Value {
   let out: json.Value[] = []
   for (const block of blocks) {
@@ -133,7 +115,7 @@ function argvOf(opts: SpawnChildOptions): string[] uses shell {
 }
 
 function envOf(opts: SpawnChildOptions): Map<string, string> uses shell {
-  let env = hostEnv.hostEnv("window")
+  let env = hostEnv.hostEnv("person")
   env.set("MERCURY_TASKS", flagRegistry.flagEnv("MERCURY_TASKS") ?? "1")
   env.set("MERCURY_TASK_LIST_ID", opts.resumeSessionId != "" ? opts.resumeSessionId : opts.sessionId)
   if (opts.effort != "") {
@@ -525,7 +507,7 @@ function writeUserPrompt(key: string, content: json.Value[], cancelled: () => bo
   if (after.protocolFailure != "") {
     fail ChildGone { message: after.protocolFailure }
   }
-  const id = oauthLifecycle.uuid(random.bytes(16))
+  const id = uuid.formatted(random.bytes(16))
   let queued: ChildState = after
   queued.queuedPromptId = id
   keep(queued)

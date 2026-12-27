@@ -4,23 +4,38 @@ function project(): string uses files, shell {
 }
 
 let checking = 0
+let older: chatBook.Older | null = null
 
 door function cancelLoad() {
   if (checking != 0) {
     jobs.cancel(checking)
+    jobs.release(checking)
     checking = 0
   }
 }
 
+door function recordsShown(): dialog.Turn[] uses files, clock {
+  const before = chatBook.older(chat.book(), older)
+  older = before
+  return before.turns.concat(chat.history())
+}
+
+door function letGo() {
+  older = null
+}
+
 door function gathered(): panelParts.Facts uses files, shell, random, clock {
-  if (checking != 0) jobs.cancel(checking)
+  if (checking != 0) {
+    jobs.cancel(checking)
+    jobs.release(checking)
+  }
   const at = project()
   checking = jobs.kept(spawn savedPromptsStore.loadSavedPrompts(at))
   return withDrafts(null)
 }
 
 function withDrafts(loaded: savedPromptsStore.Loaded | null): panelParts.Facts uses files, shell, random, clock {
-  const records = chat.history()
+  const records = recordsShown()
   const focused = focusedConnector.focusedSessionId()
   const ws = focusedConnector.workspace()
   const drafts: savedPromptsStore.SavedPromptV1[] = loaded == null ? [] : loaded.drafts
@@ -65,6 +80,7 @@ door function tick() uses files, shell, random, clock {
   const open = chat.openModal()
   if (open == null || open.kind != "workbench") {
     cancelLoad()
+    letGo()
     return
   }
   const facts = open.workbench.facts

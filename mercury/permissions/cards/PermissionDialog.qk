@@ -13,7 +13,7 @@ function PermissionRequestTitle(title: string, subtitle: string, shade: int, wid
   }
   const plain = wrap.plain(subtitle)
   const room = max(1, width)
-  const cut = glyphs.displayWidth(plain) <= room ? plain : `\u{2026}${plain.slice(utf8.start(plain, max(0, plain.length - room + 1)))}`
+  const cut = wrap.width(plain) <= room ? plain : `\u{2026}${plain.slice(utf8.start(plain, max(0, plain.length - room + 1)))}`
   return [head, color.paint(cut, useMercuryTokens.theme().subtle)]
 }
 

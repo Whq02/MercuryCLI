@@ -45,6 +45,7 @@ The server must have Linux, `git` and the usual shell tools. The project and the
 
 | Your project has | Where the command runs |
 | --- | --- |
+| `--image node:22` on Modal or Vast.ai | It runs in `node:22` on the rented machine. |
 | a devcontainer | It runs in that devcontainer. The server needs the `devcontainer` program. |
 | a `Dockerfile` | It runs in the image that Docker builds from that file. |
 | no container file, and the server has no Docker | It runs on the server itself. |
@@ -64,12 +65,10 @@ To run it on the server itself in all cases, add `--runtime bare-ssh`. To use a 
 3. Read the card, and answer `y`.
 
 - Your computer must stay on. It makes the model calls on your accounts.
-- The agent never asks before it acts. It can do all that the SSH user can do there. Do not use an account that can delete important data.
+- The agent never asks before an action. It can do all that the SSH user can do there. Do not use an account that can delete important data.
 - The agent reads the `MERCURY.md` and `AGENTS.md` of your commit. Your settings, hooks and MCP servers do not go there.
 - To select a model, add for example `--model sonnet`. Without it, the agent uses your default model.
-- The first start sends Mercury (118 MB) to the machine. The next starts use the copy that stays there.
-
-CAUTION: If your computer has macOS or Windows, use `mercury cloud ci`. An installed Mercury can send only the program of its own system. `mercury cloud agent` needs Linux on your computer, and the same type of processor on the machine.
+- You can start the agent from macOS, Windows or Linux. Mercury gets its Linux program before it rents the machine. The first start sends that program to the machine. The next starts on the same machine can use that copy.
 
 ## Get the changes
 
@@ -107,7 +106,11 @@ If the output or `mercury cloud ls` contains `unconfirmed`, the provider did not
 
 Each runner ends at its time limit. The default is one hour. `mercury cloud mode off` refuses new runners, but it does not stop one that runs.
 
-A runner that you started in `/cloud` stops when you close Mercury with `ctrl+c`. If the terminal window closes or the computer stops, use `mercury cloud down`.
+A runner that you started in `/cloud` stops when you close Mercury with `ctrl+c`.
+
+If Mercury stops but your computer stays on, a separate process tries to end the rental. For `mercury cloud agent`, it first tries to get the commits. If a commit did not arrive, read `mercury cloud logs <runner>`.
+
+If only the connection stops, the time limit does not change. If your computer stops, examine the machine on the site of the provider.
 
 ## Set limits
 
@@ -125,17 +128,21 @@ When the model budget is used, Mercury starts no new call. Up to four calls that
 
 | | Modal | Vast.ai |
 | --- | --- | --- |
-| Connect it | Select `MODAL` in `/cloud`. Paste the ID and the secret of a token. | Select `VAST.AI` in `/cloud`. Paste an API key. |
-| Start | `mercury cloud ci --target modal --cap-usd 2 -- npm test` | `mercury cloud ci --target vast -- npm test` |
+| Start | `mercury cloud ci --target modal --cap-usd 2 -- python3 -m unittest` | `mercury cloud ci --target vast -- python3 -m unittest` |
+| First use | At the prompt, paste the ID and the secret of a token. | At the prompt, paste your API key. |
 | The machine | It has 2 processors and 4 GiB of memory. | It is the machine with the lowest price that Mercury accepts. |
 | Cost limit | Modal stops it at `--cap-usd`. | Vast.ai has no cost limit. The card shows the price of one hour. |
 | Your selection | Use `--target modal:im-ID` for your own image. | Use `--target vast:ID` for a machine from its site. |
 
-Mercury rents nothing before you answer `y`. It deletes the machine when the runner ends. `mercury cloud agent` accepts the same targets.
+Mercury does not show the key as you paste it. It saves the key on this computer. You can also add or replace the key in `/cloud`.
 
-The machine has `git` and Python, but not the other tools of your project. It does not use your `Dockerfile` or devcontainer. To install a tool, use `--setup`, for example `--setup "pip install -r requirements.txt"`.
+In mode `ask`, Mercury rents nothing before you answer `y`. It deletes the machine when the runner ends. `mercury cloud agent` accepts the same targets.
+
+The default image has `git` and Python. It does not use your `Dockerfile` or devcontainer. To install a tool, use `--setup`, for example `--setup "pip install -r requirements.txt"`.
 
 ## What goes to the machine
+
+The branch must have a commit. For `cloud ci` and `cloud agent`, Mercury copies the files when you answer `y`, before it rents the machine. Changes that you make while the machine starts stay on your computer.
 
 | It goes there | It stays on your computer |
 | --- | --- |
@@ -146,7 +153,7 @@ The machine has `git` and Python, but not the other tools of your project. It do
 
 CAUTION: Remove secrets from tracked files before you start. The owner of the machine can read all that Mercury sends and all that runs there.
 
-When the runner ends, Mercury deletes its folder. Two folders with copies for the next start stay in the home folder of the SSH user. To delete them, run this command on the machine:
+When the runner ends, Mercury deletes its folder. Two folders with copies for the next start stay in the home folder of the SSH user. The next start of an agent deletes each copy of Mercury that had no use for 14 days. To delete the two folders, run this command on the machine:
 
 ```sh
 rm -rf ~/.cache/mercury-runner ~/.cache/mercury-ci
@@ -154,15 +161,22 @@ rm -rf ~/.cache/mercury-runner ~/.cache/mercury-ci
 
 ## Save the CI of your project
 
-Mercury reads the test command from your GitHub workflow, `package.json`, devcontainer or `Dockerfile`. These commands show it, save it and run it:
+In mode `ask`, run this command in your terminal:
+
+```sh
+mercury cloud ci --target box:web1
+```
+
+Mercury uses the command in `.mercury/cloud-ci.json`. Without that file, it reads your GitHub workflows and `package.json`. Read the command and its source on the card. Answer `y` to run it. This does not save a profile.
+
+To see the profile and then save it for other runs, use these commands:
 
 ```sh
 mercury cloud profile
 mercury cloud profile --save
-mercury cloud ci --target box:web1
 ```
 
-The file is `.mercury/cloud-ci.json`. Without `-- COMMAND`, `mercury cloud ci` uses it. You can also write it yourself. This is a complete file:
+You can also write `.mercury/cloud-ci.json` yourself. This is a complete file:
 
 ```json
 { "version": 1, "command": "npm test" }
@@ -200,7 +214,7 @@ Type `/cloud` in a chat. Use `↑` and `↓` to move. Press `↵` to select a ro
 To permit the agent of this chat to run your CI, select `CI`. Then select one of these rows:
 
 - `Manual setup` permits the command of `.mercury/cloud-ci.json` on one machine. You set how many runs it can start. It works with your own server, Modal and Vast.ai.
-- `Let the agent handle it` gives the chat a total budget in US dollars on Modal or Vast.ai. The agent selects the commands and rents the machines without a question.
+- `Let the agent handle it` gives the chat a total budget in US dollars on Modal or Vast.ai. The agent selects the commands and rents the machines without a question. Mercury keeps each limit you set. It uses the balance to set the other limits. When CI starts, the message shows the time limit and the network limit, if applicable.
 
 Then write `Run the CI.` in the chat. The permission ends when you close Mercury. To remove it, select `CI` again.
 
@@ -217,18 +231,20 @@ Then write `Run the CI.` in the chat. The permission ends when you close Mercury
 ## See a runner again
 
 - `mercury cloud ls` lists your runners with their ID and state.
-- `mercury cloud logs <runner>` prints the output from the start.
-- `mercury cloud attach <runner>` follows a runner that still runs. Here `ctrl+c` stops only the display.
+- `mercury cloud logs <runner>` prints the output from the first line.
+- `mercury cloud attach <runner>` follows a runner that still runs. Here `ctrl+c` stops only the output on your screen.
 
-If the connection stops, the runner continues. Mercury connects again and shows the output that you did not see. After 20 minutes without a connection it stops the display, and prints the command to follow the runner again.
+If the connection stops, the runner continues. Mercury connects again and shows the output that you did not see. After 20 minutes without a connection it stops the output on your screen, and prints the command to follow the runner again.
 
 For a script, add `--json`, or send the output to a pipe. Then each line is a JSON row, and the last row has the type `finished`.
 
 ## Cloud crewmates
 
-If the mode is `ask` or `auto`, a [crewmate](CREW.md) of a chat can work on another machine. Ask for it: `Start a crewmate on box:web1 that fixes the parser tests`. A card shows the machine, the budget and the time limit before it starts. Its commits arrive as the commits of an agent do.
+A [crewmate](CREW.md) of a chat can work on another machine. For example, ask: `Start a crewmate on Vast.ai to fix the parser tests and commit the changes.`
 
-In mode `auto` there is no card. The crewmate starts only if your user settings contain all these limits. For Modal, add `capUsd`:
+In mode `ask`, paste the key if Mercury asks for it. Read the machine, price and budget on the card. To start, select `Yes` and press `↵`. The commits arrive as the commits of an agent do.
+
+In mode `auto` there is no card. The crewmate starts only if your user settings contain all these limits. For Modal or Vast.ai, add `capUsd`:
 
 ```json
 {

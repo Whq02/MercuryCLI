@@ -2,6 +2,14 @@ const PARKING_NOW_LEAD = "parking \u{2014} "
 
 const PARK_REFUSED_NOW_LEAD = "park refused \u{2014} "
 
+const NOT_AT_REST_NOW_LEAD = "not at rest \u{2014} "
+
+const WAITS_NOW_LEAD = "waits "
+
+const ONE_DAY_MS = 86400000
+
+const NOT_AT_REST_LASTS_MS = 2 * sweep.RECONCILE_TICK_MS
+
 const MODEL_TURN_NOW_WORD = "thinking"
 
 const OLDER_CHATS_ROW_PREFIX = "older:"
@@ -10,11 +18,11 @@ const PARKED_SCAN_SLACK = 4
 
 const PARKED_CLEARED_CAP = 256
 
-type TailActivity = { label: string, kind: "tool" | "text", at: int | null, settled: bool }
+type TailActivity = { label: string, kind: "tool" | "text", settled: bool }
 
-type DraftFile = { draft: string, draftCaret: int, parkedCleared: string[], sessionSeenAt: Map<string, int> }
+type DraftFile = { parkedCleared: string[], sessionSeenAt: Map<string, int> }
 
-type Liveness = { states: Map<string, contracts.Lifecycle>, alive: Map<string, bool>, workspaces: Map<string, string> }
+type Liveness = { alive: Map<string, bool>, workspaces: Map<string, string> }
 
 function ageLabelOf(nowMs: int, sinceMs: int): string {
   const mins = max(0, (nowMs - sinceMs + 30000) / 60000)
@@ -28,6 +36,19 @@ function ageLabelOf(nowMs: int, sinceMs: int): string {
 function clockOf(zone: localtime.Zone, ms: int): string {
   const c = localtime.civil(zone, ms)
   return c == null ? "" : `${numerals.two(c.hour)}:${numerals.two(c.minute)}:${numerals.two(c.second)}`
+}
+
+function waitsNowLabel(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int): string | null uses files, shell {
+  const waits = rec.activity?.waits
+  const at = rec.promisedAt ?? waits?.at
+  if (at != null) {
+    const later = at - nowMs < ONE_DAY_MS ? "" : ` (in ${crewmatePause.pauseCountdownWords(at - nowMs)})`
+    return `${WAITS_NOW_LEAD}until ${crewmatePause.pauseClockWords(at)}${later}`
+  }
+  if (rec.promisedOnAccount == true || waits?.account == true) {
+    return `${WAITS_NOW_LEAD}for a sign-in`
+  }
+  return waits == null ? null : `${WAITS_NOW_LEAD}for the provider`
 }
 
 function retiredNowLabel(idleMs: int): string {
@@ -94,7 +115,7 @@ function tailActivity(sessionId: string, workspaceId: string): TailActivity | nu
     if (e == null) {
       continue
     }
-    const entry = entryCodec.value(e)
+    const entry = jsonvalue.map(e)
     const kind = wirecore.text(entry, "type")
     const content = wirecore.at(wirecore.at(entry, "message"), "content")
     if (kind == "user") {
@@ -112,21 +133,13 @@ function tailActivity(sessionId: string, workspaceId: string): TailActivity | nu
     if (kind != "assistant" || (content == null || content.kind != "list")) {
       continue
     }
-    const stamp = wirecore.at(entry, "timestamp")
-    let at: int | null = null
-    if (stamp != null && stamp.kind == "string") {
-      const parsed = catch dates.parse(stamp.string)
-      if (parsed.ok) {
-        at = parsed.value
-      }
-    }
     for (let j = content.list.length - 1; j >= 0; j -= 1) {
       const b = content.list[j]
       const name = wirecore.at(b, "name")
       if (wirecore.text(b, "type") == "tool_use" && (name != null && name.kind == "string")) {
         const hint = inputHint(wirecore.at(b, "input"))
         const id = wirecore.at(b, "id")
-        return { label: olderChats.sanitizeLabel(cut56(`${name.string}${hint.length > 0 ? `${itemGap.GAP}${hint}` : ""}`)), kind: "tool", at, settled: (id != null && id.kind == "string") && landed.includes(id.string) }
+        return { label: olderChats.sanitizeLabel(cut56(`${name.string}${hint.length > 0 ? `${itemGap.GAP}${hint}` : ""}`)), kind: "tool", settled: (id != null && id.kind == "string") && landed.includes(id.string) }
       }
       const text = wirecore.at(b, "text")
       if (wirecore.text(b, "type") != "text" || (text == null || text.kind != "string")) {
@@ -134,7 +147,7 @@ function tailActivity(sessionId: string, workspaceId: string): TailActivity | nu
       }
       const words = sentinel.withoutMissionMetSentinel(text.string).trim()
       if (words.length > 0) {
-        return { label: olderChats.sanitizeLabel(cut56(olderChats.collapseSpace(words))), kind: "text", at, settled: false }
+        return { label: olderChats.sanitizeLabel(cut56(strings.oneSpaced(words))), kind: "text", settled: false }
       }
     }
   }
@@ -169,8 +182,16 @@ function concourseNowLabel(rec: concourseRecord.ConcourseWorkerRecordV1, state: 
     return `${PARKING_NOW_LEAD}${olderChats.sanitizeLabel(intent.by)}`
   }
   const refused = rec.parkRefused
-  if ((state == "working" || state == "ready-to-review") && refused != null) {
+  const byRest = refused != null && refused.by == concourseRecord.REST
+  if (state == "ready-to-review" && refused != null && byRest && nowMs - refused.at <= NOT_AT_REST_LASTS_MS) {
+    return `${NOT_AT_REST_NOW_LEAD}${olderChats.sanitizeLabel(refused.reason)}`
+  }
+  if ((state == "working" || state == "ready-to-review") && refused != null && !byRest) {
     return `${PARK_REFUSED_NOW_LEAD}${olderChats.sanitizeLabel(refused.reason)}`
+  }
+  const waits = state == "ready-to-review" ? waitsNowLabel(rec, nowMs) : null
+  if (waits != null) {
+    return waits
   }
   if (state == "working" || state == "ready-to-review" || state == "needs-you") {
     return activityNowLabel(read ? activity : tailActivity(rec.sessionId, rec.workspaceId))
@@ -191,7 +212,7 @@ function draftPath(): string | null uses files, shell {
 }
 
 function readDraftFile(): DraftFile uses files, shell {
-  const empty: DraftFile = { draft: "", draftCaret: 0, parkedCleared: [], sessionSeenAt: new Map() }
+  const empty: DraftFile = { parkedCleared: [], sessionSeenAt: new Map() }
   const path = draftPath()
   if (path == null) {
     return empty
@@ -203,10 +224,6 @@ function readDraftFile(): DraftFile uses files, shell {
   if (raw == null || raw.kind != "map") {
     return empty
   }
-  const draftValue = wirecore.at(raw, "draft")
-  const draft = (draftValue != null && draftValue.kind == "string") ? draftValue.string.slice(0, 4000) : ""
-  const caretValue = wirecore.at(raw, "draftCaret")
-  const draftCaret = (caretValue != null && caretValue.kind == "int") ? max(0, min(draft.length, caretValue.int)) : draft.length
   let parkedCleared: string[] = []
   const cleared = wirecore.at(raw, "parkedCleared")
   if (cleared != null && cleared.kind == "map") {
@@ -227,7 +244,7 @@ function readDraftFile(): DraftFile uses files, shell {
       sessionSeenAt.set(id, at.int)
     }
   }
-  return { draft, draftCaret, parkedCleared: parkedCleared.slice(max(0, parkedCleared.length - PARKED_CLEARED_CAP)), sessionSeenAt }
+  return { parkedCleared: parkedCleared.slice(max(0, parkedCleared.length - PARKED_CLEARED_CAP)), sessionSeenAt }
 }
 
 function hostedLastUsedAt(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int): int | null uses files, shell, clock {
@@ -256,10 +273,9 @@ function hostedLastUsedAt(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: i
 }
 
 function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, seenAt: Map<string, int>, needsYouSessions: string[], mut live: Liveness): contracts.ConcourseRowV1 uses files, shell, clock {
-  const alive = workerIdentity.workerPidAlive(rec, true)
+  const alive = workerIdentity.workerPidAlive(rec)
   live.alive.set(rec.sessionId, alive)
   const state: contracts.Lifecycle = recordState.concourseRecordState(rec, { needsYou: needsYouSessions.includes(rec.sessionId), alive })
-  live.states.set(rec.sessionId, state)
   live.workspaces.set(rec.sessionId, rec.workspaceId)
   const projectName = filesPath.nameOf(rec.workspaceId)
   const activity = state == "working" ? tailActivity(rec.sessionId, rec.workspaceId) : null
@@ -285,7 +301,6 @@ function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, s
     title: olderChats.sanitizeLabel(sessionNaming.sessionTitleOf(rec.title, rec.workspaceId, (rec.title ?? "").trim() != "" ? null : olderChats.headBriefLabel(rec.sessionId, rec.workspaceId, 48, false))),
     state,
     projectLabel: olderChats.sanitizeLabel(projectName),
-    ownerLabel: olderChats.sanitizeLabel(rec.agentName ?? "Mercury"),
     ageLabel: lastUsedAt != null ? ageLabelOf(nowMs, lastUsedAt) : null,
     nowLabel: nowLabel ?? "",
     nowLive: nowWordsAreLive(activity, nowLabel),
@@ -308,7 +323,7 @@ function shownInAnotherWindow(rec: concourseRecord.ConcourseWorkerRecordV1): boo
     if (pid == shell.self()) {
       return false
     }
-    if (pid == null || !ownerWatch.isProcessAlive(pid)) {
+    if (pid == null || !pidAlive.pidAlive(pid)) {
       continue
     }
     elsewhere = true
@@ -318,7 +333,7 @@ function shownInAnotherWindow(rec: concourseRecord.ConcourseWorkerRecordV1): boo
 
 function olderChatsRow(projectDir: string, projectLabel: string, older: int): contracts.ConcourseRowV1 {
   const what = older == 0 ? "history" : `${older} older chat${older == 1 ? "" : "s"}`
-  return { sessionId: `${OLDER_CHATS_ROW_PREFIX}${projectDir}`, title: `${what}${itemGap.GAP}\u{21b5} to browse`, state: "parked", projectLabel, ownerLabel: null, ageLabel: null }
+  return { sessionId: `${OLDER_CHATS_ROW_PREFIX}${projectDir}`, title: `${what}${itemGap.GAP}\u{21b5} to browse`, state: "parked", projectLabel, ageLabel: null }
 }
 
 function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: string[], nowMs: int, excludeSessionId: string, mut notices: string[]): contracts.ConcourseRowV1[] uses files, shell, clock {
@@ -343,7 +358,7 @@ function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: 
       continue
     }
     const ageLabel = ageLabelOf(nowMs, nowMs - s.ageMs)
-    rows.push({ sessionId: s.sessionId, title, state: "parked", projectLabel, ownerLabel: "Mercury", ageLabel, nowLabel: `parked${itemGap.GAP}${ageLabel}`, workspaceDir: projectDir, transcriptPath: s.transcriptPath })
+    rows.push({ sessionId: s.sessionId, title, state: "parked", projectLabel, ageLabel, nowLabel: `parked${itemGap.GAP}${ageLabel}`, workspaceDir: projectDir, transcriptPath: s.transcriptPath })
   }
   let excluded = liveSessionIds.slice()
   for (const r of rows) {
@@ -373,14 +388,14 @@ function boardGroupsOf(mut rows: contracts.ConcourseRowV1[], allRows: contracts.
     }
   }
   elsewhere = projectActivity.projectActivity(allRows, project, "", (sessionId: string): bool => live.alive.get(sessionId) ?? false, nowMs)
-  const shown = elsewhere.slice(0, projectActivity.ELSEWHERE_CAP).sort((a, b) => contracts.localeCompare(a.name, b.name))
+  const shown = elsewhere.slice(0, projectActivity.ELSEWHERE_CAP).sort((a, b) => tools.localeOrder(a.name, b.name))
   let doorRows: contracts.ConcourseRowV1[] = []
   for (const p of shown) {
-    doorRows.push({ sessionId: `project:${p.key}`, title: olderChats.sanitizeLabel(projectActivity.elsewhereLine(p)), state: "elsewhere", projectLabel: olderChats.sanitizeLabel(p.name), ownerLabel: null, ageLabel: null, nowLabel: "switch to see them", door: { kind: "switch-project", dir: p.dir, running: p.running, needsYou: p.needsYou, finished: p.finished, more: 0 } })
+    doorRows.push({ sessionId: `project:${p.key}`, title: olderChats.sanitizeLabel(projectActivity.elsewhereLine(p)), state: "elsewhere", projectLabel: olderChats.sanitizeLabel(p.name), ageLabel: null, nowLabel: "switch to see them", door: { kind: "switch-project", dir: p.dir } })
   }
   const more = elsewhere.length - shown.length
   if (more > 0) {
-    doorRows.push({ sessionId: "project:+more", title: `+${more} more project${more == 1 ? "" : "s"} with activity`, state: "elsewhere", projectLabel: "\u{2014}", ownerLabel: null, ageLabel: null, nowLabel: keyHintLabel.keyHintLabel("\u{2303}g picks one", system), door: { kind: "pick-project", dir: "", running: 0, needsYou: 0, finished: 0, more } })
+    doorRows.push({ sessionId: "project:+more", title: `+${more} more project${more == 1 ? "" : "s"} with activity`, state: "elsewhere", projectLabel: "\u{2014}", ageLabel: null, nowLabel: keyHintLabel.keyHintLabel("\u{2303}g picks one", system), door: { kind: "pick-project", dir: "" } })
   }
   if (doorRows.length > 0) {
     groups.push({ id: "elsewhere", label: "other projects", rows: doorRows })
@@ -412,10 +427,9 @@ function needsYouRowOf(o: obligations.ObligationV1, allRecords: concourseRecord.
     obligationId: o.obligationId,
     ref: o.ref,
     sessionId: o.sessionId,
-    title: home != null ? olderChats.sanitizeLabel(`switch to ${home}${itemGap.GAP}needs you`) : chat != "" ? chat : olderChats.sanitizeLabel(o.question.length > 24 ? `${o.question.slice(0, 24)}\u{2026}` : o.question),
+    title: home != null ? olderChats.sanitizeLabel(`switch to ${home}${itemGap.GAP}needs you`) : chat != "" ? chat : olderChats.sanitizeLabel(utf8.clip(o.question, 24)),
     question,
     projectLabel: rec != null ? olderChats.sanitizeLabel(bootCardFacts.projectDisplayName(rec.workspaceId)) : projectLabel,
-    agentLabel: olderChats.sanitizeLabel(o.owner),
     ageLabel: ageLabelOf(nowMs, o.createdAtMs),
     foreignProject
   }
@@ -430,7 +444,7 @@ function heldDispatchRows(project: bootCardFacts.ProjectIdentity, allRecords: co
     }
     let waitReason = concourseDispatch.normalizeHoldReason(d.heldReason)
     if (waitReason == "repo-held") {
-      const holderLive = allRecords.some(r => r.endedAt == null && r.workspaceId == workspace && r.isolation == "exclusive" && (workerIdentity.workerPidAlive(r, true) || r.attachedAt != null))
+      const holderLive = allRecords.some(r => r.endedAt == null && r.workspaceId == workspace && (r.isolation == "exclusive" || r.isolation == "shared") && (workerIdentity.workerPidAlive(r) || r.attachedAt != null))
       if (!holderLive) {
         waitReason = "unblocked"
       }
@@ -445,7 +459,6 @@ function heldDispatchRows(project: bootCardFacts.ProjectIdentity, allRecords: co
       title: olderChats.sanitizeLabel(d.title ?? "queued dispatch"),
       state: "queued",
       projectLabel: olderChats.sanitizeLabel(workspace != null ? filesPath.nameOf(workspace) : "\u{2014}"),
-      ownerLabel: "\u{2014}",
       ageLabel: ageLabelOf(nowMs, d.acceptedAt)
     }
     if (waitReason != null) {
@@ -472,7 +485,7 @@ function doorOf(): contracts.DoorV1 | null uses files, shell, clock, random, scr
   return { modelLabel: engineModel.renderModelChip(doorModel), effortLevel: target == null ? bootEffort ?? modelEffort.getInitialEffortSetting() : modelEffort.getDisplayedEffortLevel(target, modelEffort.birthEffort(bootEffort)) }
 }
 
-function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zone: localtime.Zone, system: string, nowMs: int): contracts.ConcourseSnapshotV1 uses files, shell, clock, random, screen, secrets {
+function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, _zone: localtime.Zone, system: string, nowMs: int): contracts.ConcourseSnapshotV1 uses files, shell, clock, random, screen, secrets {
   const project = bootCardFacts.currentProject(nowMs)
   let allRecords: concourseRecord.ConcourseWorkerRecordV1[] = []
   for (const rec of concourseStore.readSessionWorkers().values()) {
@@ -487,7 +500,7 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
     needsYouSessions.push(o.sessionId)
   }
   const draftFile = readDraftFile()
-  let live: Liveness = { states: new Map(), alive: new Map(), workspaces: new Map() }
+  let live: Liveness = { alive: new Map(), workspaces: new Map() }
   let allRows: contracts.ConcourseRowV1[] = []
   for (const rec of allRecords) {
     allRows.push(recordRowOf(rec, nowMs, draftFile.sessionSeenAt, needsYouSessions, live))
@@ -536,10 +549,6 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
   if (parkedRows.length > 0) {
     groups.push({ id: "parked", label: "parked", rows: parkedRows })
   }
-  let seatsDenominator = 0
-  for (const row of liveAll) {
-    seatsDenominator += allRecords.find(r => r.sessionId == row.sessionId)?.seatsMax ?? 2
-  }
   let needsYou: contracts.NeedsYouRowV1[] = []
   for (const o of openObl) {
     needsYou.push(needsYouRowOf(o, allRecords, project, nowMs, project.name))
@@ -570,25 +579,19 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
     peek = {
       sessionId: peekRecord.sessionId,
       title: olderChats.sanitizeLabel(sessionNaming.sessionTitleOf(peekRecord.title, peekRecord.workspaceId, olderChats.headBriefLabel(peekRecord.sessionId, peekRecord.workspaceId, 48, false))),
-      state: live.states.get(peekRecord.sessionId) ?? "starting",
-      projectLabel: olderChats.sanitizeLabel(filesPath.nameOf(peekRecord.workspaceId) + (peekRecord.workspaceKind == "plain-folder" ? `${itemGap.GAP}plain folder` : "")),
-      agentLabel: olderChats.sanitizeLabel(peekRecord.agentName ?? "Mercury"),
-      modelLabel: workerRegistry.entries.find(e => e.modelId == workerModels.canonicalWorkerModelId(peekRecord.modelKey))?.displayName ?? peekRecord.modelKey,
-      residentState: live.states.get(peekRecord.sessionId) == "starting" ? "molt" : "settled"
+      modelLabel: workerRegistry.entries.find(e => e.modelId == workerModels.canonicalWorkerModelId(peekRecord.modelKey))?.displayName ?? peekRecord.modelKey
     }
   }
   return {
-    revision: nowMs,
-    clock: clockOf(zone, nowMs),
     projectLabel: project.name,
     effortLabel: peekRecord == null ? null : peekRecord.effort,
-    counts: { live: liveAll.length, needsYou: openObl.length, working: allRows.filter(r => r.state == "working").length, queued: allRows.filter(r => r.state == "starting").length, seatsDenominator },
+    counts: { live: liveAll.length },
     needsYou,
     groups,
     sectionNotices,
     elsewhere,
     peek,
-    newSession: { draft: draftFile.draft, draftCaret: draftFile.draftCaret, modelOptions: workerRegistry.entries.filter(e => e.session.availability == "available").map(e => ({ modelId: e.modelId, displayName: e.displayName })), door: doorOf() }
+    newSession: { modelOptions: workerRegistry.entries.filter(e => e.session.availability == "available").map(e => ({ modelId: e.modelId, displayName: e.displayName })), door: doorOf() }
   }
 }
 
@@ -597,28 +600,28 @@ function markDraftMap(field: string, sessionId: string, mark: int, now: int, cap
   if (path == null) {
     return
   }
-  const text = catch files.read(path)
-  const parsed = wirecore.parse(text.ok ? text.value : "")
-  let raw: Map<string, json.Value> = parsed != null && parsed.kind == "map" ? parsed.map : new Map()
-  const held = raw.get(field)
-  let entries: [string, int][] = []
-  if (held != null && held.kind == "map") {
-    for (const [id, at] of held.map) {
-      if (id == sessionId || at == null || at.kind != "int") {
-        continue
-      }
-      entries.push([id, at.int])
-    }
-  }
-  entries.push([sessionId, mark])
-  let kept: Map<string, json.Value> = new Map()
-  for (const [id, at] of entries.slice(max(0, entries.length - cap))) {
-    kept.set(id, at)
-  }
-  raw.set(field, entryCodec.value(kept))
-  raw.set("updatedAtMs", now)
   files.writeNew(path, "", 0o600) catch {}
-  diskFlush.write(path, json.stringify(entryCodec.value(raw)))
+  diskFlush.update(path, text => {
+    let raw = draftIn(text)
+    const held = raw.get(field)
+    let entries: [string, int][] = []
+    if (held != null && held.kind == "map") {
+      for (const [id, at] of held.map) {
+        if (id == sessionId || at == null || at.kind != "int") {
+          continue
+        }
+        entries.push([id, at.int])
+      }
+    }
+    entries.push([sessionId, mark])
+    let kept: Map<string, json.Value> = new Map()
+    for (const [id, at] of entries.slice(max(0, entries.length - cap))) {
+      kept.set(id, at)
+    }
+    raw.set(field, jsonvalue.map(kept))
+    raw.set("updatedAtMs", now)
+    return json.stringify(jsonvalue.map(raw))
+  })
 }
 
 function markParkedCleared(sessionId: string, now: int) uses files, shell, clock {
@@ -642,35 +645,47 @@ function draftRaw(): Map<string, json.Value> uses files, shell {
   if (path == null) {
     return new Map()
   }
-  const text = catch files.read(path)
-  const parsed = wirecore.parse(text.ok ? text.value : "")
+  const text = files.read(path) catch {
+    return new Map()
+  }
+  return draftIn(text)
+}
+
+function draftIn(text: string | null): Map<string, json.Value> {
+  const parsed = wirecore.parse(text ?? "")
   return parsed != null && parsed.kind == "map" ? parsed.map : new Map()
 }
 
-function writeDraftRaw(raw: Map<string, json.Value>) uses files, shell {
+function changeDraft(now: int, change: (raw: Map<string, json.Value>) => Map<string, json.Value> | null): bool uses files, shell {
   const path = draftPath()
   if (path == null) {
-    return
+    return false
   }
-  files.writeNew(path, "", 0o600) catch {}
-  files.write(path, json.stringify(entryCodec.value(raw)))
+  return files.update(path, text => {
+    let raw = change(draftIn(text))
+    raw?.set("updatedAtMs", { kind: "int", int: now })
+    return raw == null ? null : json.stringify(jsonvalue.map(raw))
+  }, 0o600) catch {
+    return false
+  }
 }
 
 type PendingHandback = { kind: "detach" | "valve-resume", sessionId: string, mintedAtMs: int }
 
 function writeConcoursePendingHandback(h: PendingHandback | null, now: int) uses files, shell {
-  let raw = draftRaw()
-  if (h == null) {
-    raw.delete("pendingHandback")
-  } else {
-    let marker: Map<string, json.Value> = new Map()
-    marker.set("kind", { kind: "string", string: h.kind })
-    marker.set("sessionId", { kind: "string", string: h.sessionId })
-    marker.set("mintedAtMs", { kind: "int", int: h.mintedAtMs })
-    raw.set("pendingHandback", { kind: "map", map: marker })
-  }
-  raw.set("updatedAtMs", { kind: "int", int: now })
-  writeDraftRaw(raw)
+  changeDraft(now, held => {
+    let raw = held
+    if (h == null) {
+      raw.delete("pendingHandback")
+    } else {
+      let marker: Map<string, json.Value> = new Map()
+      marker.set("kind", { kind: "string", string: h.kind })
+      marker.set("sessionId", { kind: "string", string: h.sessionId })
+      marker.set("mintedAtMs", { kind: "int", int: h.mintedAtMs })
+      raw.set("pendingHandback", { kind: "map", map: marker })
+    }
+    return raw
+  })
 }
 
 function readConcoursePendingHandback(): PendingHandback | null uses files, shell {
@@ -703,22 +718,23 @@ function readConcourseHeldDispatch(): HeldDispatch | null uses files, shell {
 }
 
 function writeConcourseHeldDispatch(held: HeldDispatch | null, now: int) uses files, shell {
-  let raw = draftRaw()
-  if (held == null) {
-    raw.delete("heldDispatch")
-  } else {
-    let entry: Map<string, json.Value> = new Map()
-    entry.set("clientMessageId", { kind: "string", string: held.clientMessageId })
-    entry.set("envelopeKey", { kind: "string", string: held.envelopeKey })
-    const prompt = held.prompt
-    if (prompt != null) {
-      entry.set("prompt", { kind: "string", string: prompt })
+  changeDraft(now, standing => {
+    let raw = standing
+    if (held == null) {
+      raw.delete("heldDispatch")
+    } else {
+      let entry: Map<string, json.Value> = new Map()
+      entry.set("clientMessageId", { kind: "string", string: held.clientMessageId })
+      entry.set("envelopeKey", { kind: "string", string: held.envelopeKey })
+      const prompt = held.prompt
+      if (prompt != null) {
+        entry.set("prompt", { kind: "string", string: prompt })
+      }
+      entry.set("op", { kind: "map", map: held.op })
+      raw.set("heldDispatch", { kind: "map", map: entry })
     }
-    entry.set("op", { kind: "map", map: held.op })
-    raw.set("heldDispatch", { kind: "map", map: entry })
-  }
-  raw.set("updatedAtMs", { kind: "int", int: now })
-  writeDraftRaw(raw)
+    return raw
+  })
 }
 
 function stacksOf(raw: Map<string, json.Value>): Map<string, QueuedEntry[]> {
@@ -751,18 +767,18 @@ function stacksOf(raw: Map<string, json.Value>): Map<string, QueuedEntry[]> {
   return out
 }
 
-function writeStacks(mut raw: Map<string, json.Value>, stacks: Map<string, QueuedEntry[]>, now: int) uses files, shell {
+function withStacks(held: Map<string, json.Value>, stacks: Map<string, QueuedEntry[]>): Map<string, json.Value> {
+  let raw = held
   if (stacks.size == 0) {
     raw.delete("queuedStacks")
   } else {
     let encoded: Map<string, json.Value> = new Map()
     for (const [k, list] of stacks) {
-      encoded.set(k, { kind: "list", list: list.map(e => entryCodec.value({ clientMessageId: e.clientMessageId, text: e.text, mintedAtMs: e.mintedAtMs })) })
+      encoded.set(k, { kind: "list", list: list.map(e => jsonvalue.map({ clientMessageId: e.clientMessageId, text: e.text, mintedAtMs: e.mintedAtMs })) })
     }
-    raw.set("queuedStacks", entryCodec.value(encoded))
+    raw.set("queuedStacks", jsonvalue.map(encoded))
   }
-  raw.set("updatedAtMs", now)
-  writeDraftRaw(raw)
+  return raw
 }
 
 function readConcourseQueuedStack(dispatchId: string): QueuedEntry[] uses files, shell {
@@ -770,30 +786,33 @@ function readConcourseQueuedStack(dispatchId: string): QueuedEntry[] uses files,
 }
 
 function appendConcourseQueuedStackEntry(dispatchId: string, text: string, now: int): string | null uses files, shell {
-  let raw = draftRaw()
-  let stacks = stacksOf(raw)
-  const list = stacks.get(dispatchId) ?? []
-  if (list.length >= 10) {
-    return null
-  }
-  if (!stacks.has(dispatchId) && stacks.size >= 8) {
-    const oldest = stacks.keys()[0]
-    stacks.delete(oldest)
-  }
-  const clientMessageId = `${dispatchId}-stack-${sessionStoragePortable.base36(now)}-${list.length}`
-  stacks.set(dispatchId, [...list, { clientMessageId, text: splashCore.graphemesOf(text).slice(0, 4000).join(""), mintedAtMs: now }])
-  writeStacks(raw, stacks, now)
-  return clientMessageId
+  let clientMessageId = ""
+  const kept = changeDraft(now, raw => {
+    let stacks = stacksOf(raw)
+    const list = stacks.get(dispatchId) ?? []
+    if (list.length >= 10) {
+      return null
+    }
+    if (!stacks.has(dispatchId) && stacks.size >= 8) {
+      const oldest = stacks.keys()[0]
+      stacks.delete(oldest)
+    }
+    clientMessageId = `${dispatchId}-stack-${numerals.toBase36(now)}-${list.length}`
+    stacks.set(dispatchId, [...list, { clientMessageId, text: splashCore.graphemesOf(text).slice(0, 4000).join(""), mintedAtMs: now }])
+    return withStacks(raw, stacks)
+  })
+  return kept ? clientMessageId : null
 }
 
 function removeConcourseQueuedStackEntry(dispatchId: string, clientMessageId: string, now: int) uses files, shell {
-  let raw = draftRaw()
-  let stacks = stacksOf(raw)
-  const list = (stacks.get(dispatchId) ?? []).filter(e => e.clientMessageId != clientMessageId)
-  if (list.length == 0) {
-    stacks.delete(dispatchId)
-  } else {
-    stacks.set(dispatchId, list)
-  }
-  writeStacks(raw, stacks, now)
+  changeDraft(now, raw => {
+    let stacks = stacksOf(raw)
+    const list = (stacks.get(dispatchId) ?? []).filter(e => e.clientMessageId != clientMessageId)
+    if (list.length == 0) {
+      stacks.delete(dispatchId)
+    } else {
+      stacks.set(dispatchId, list)
+    }
+    return withStacks(raw, stacks)
+  })
 }

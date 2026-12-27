@@ -1,0 +1,84 @@
+const SERVER_MARK = "jev-mcp"
+
+const FOR_BOTH: json.Value = { kind: "map", map: { audience: { kind: "list", list: ["user", "assistant"] } } }
+
+type Served = { result: json.Value, error: json.Value }
+
+function refused(code: int, message: string): Served {
+  return { result: null, error: { kind: "map", map: { code, message } } }
+}
+
+function call(params: json.Value): Served uses files, shell, network, clock, random {
+  const name = wirecore.text(params, "name")
+  if (name != jevTool.NAME) {
+    return refused(-32602, `Unknown tool: ${name}`)
+  }
+  const told = jevCall.called(wirecore.at(params, "arguments"), wirecore.at(params, "_meta"))
+  let meta: Map<string, json.Value> = new Map()
+  meta.set(shippedServer.SIGN_IN_ANSWERS, { kind: "map", map: told.signIns })
+  let result: Map<string, json.Value> = new Map()
+  result.set("content", { kind: "list", list: [{ kind: "map", map: { type: "text", text: told.text, annotations: FOR_BOTH } }] })
+  result.set("isError", { kind: "bool", bool: told.wrong })
+  result.set("_meta", { kind: "map", map: meta })
+  return { result: { kind: "map", map: result }, error: null }
+}
+
+function served(method: string, params: json.Value): Served {
+  const manifest = wirecore.parse(jevTool.MANIFEST)
+  if (method == "initialize") {
+    const version = wirecore.text(params, "protocolVersion")
+    return { result: lazyStdio.initializeResult(manifest, protocolClient.SUPPORTED_PROTOCOL_VERSIONS.includes(version) ? version : protocolClient.LATEST_PROTOCOL_VERSION), error: null }
+  }
+  const result = lazyStdio.coldResult(method, manifest)
+  return result == null ? refused(-32601, "Method not found") : { result, error: null }
+}
+
+function reply(id: json.Value, out: Served) uses screen {
+  let line: Map<string, json.Value> = new Map()
+  line.set("jsonrpc", jsonvalue.text("2.0"))
+  line.set("id", id)
+  if (out.error != null) {
+    line.set("error", out.error)
+  } else {
+    line.set("result", out.result)
+  }
+  screen.print(json.stringify(jsonvalue.map(line)))
+}
+
+function answer(id: json.Value, params: json.Value): int uses files, shell, screen, network, clock, random {
+  const job = spawn call(params)
+  try {
+    reply(id, await job)
+  } catch (e: Fault) {
+    reply(id, refused(-32603, `${e.what} at ${e.at}`))
+  }
+  return 0
+}
+
+door function answerLater(id: json.Value, params: json.Value) uses files, shell, screen, network, clock, random {
+  jobs.kept(spawn answer(id, params))
+}
+
+function serve(): int uses files, shell, screen, network, clock, random {
+  mtls.configureGlobalMTLS()
+  main.configureHttp()
+  while (true) {
+    const line = screen.readLine()
+    if (line == null) {
+      return 0
+    }
+    const message = wirecore.parse(line.trim())
+    const id = wirecore.at(message, "id")
+    const method = wirecore.text(message, "method")
+    const params = wirecore.at(message, "params")
+    if (id == null || method == "") {
+      continue
+    }
+    if (method == "tools/call") {
+      answerLater(id, params)
+    } else {
+      reply(id, served(method, params))
+    }
+  }
+  return 0
+}

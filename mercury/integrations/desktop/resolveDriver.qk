@@ -1,7 +1,6 @@
 type DesktopDriverResolution = { state: "ok", driver: desktopDriver.DesktopDriver, source: "override" | "vendored" | "workspace" } | { state: "unavailable", note: string, remedy: string | null }
 
 let resolved: DesktopDriverResolution | null = null
-let permissions: desktopDriver.DesktopPermissions | null = null
 
 door function heldResolution(): DesktopDriverResolution | null {
   return resolved
@@ -26,12 +25,4 @@ function resolveDesktopDriver(): DesktopDriverResolution uses files {
       return made
     }
   }
-}
-
-door function rememberDesktopPermissions(answer: desktopDriver.DesktopPermissions) {
-  permissions = answer
-}
-
-door function lastDesktopPermissions(): desktopDriver.DesktopPermissions | null {
-  return permissions
 }

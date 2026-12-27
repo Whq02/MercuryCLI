@@ -56,8 +56,8 @@ function brewListing(): string | null uses files, shell {
 }
 
 function classifyPathHit(where: string): setupTypes.OllamaInstallForm uses files {
-  const real = setupIo.realpathOf(where) ?? where
-  if (localEngineIdentity.nodePlatform() == "darwin" && regex.test(APP_BUNDLE, real)) {
+  const real = quietly.realOrNull(where) ?? where
+  if (hostPaths.nodePlatform() == "darwin" && regex.test(APP_BUNDLE, real)) {
     return "app"
   }
   if (regex.test(BREW_PLACES, real)) {
@@ -67,29 +67,29 @@ function classifyPathHit(where: string): setupTypes.OllamaInstallForm uses files
 }
 
 function findOllamaInstall(): setupTypes.OllamaInstallFound uses files, shell {
-  const platform = localEngineIdentity.nodePlatform()
+  const platform = hostPaths.nodePlatform()
   let looked: string[] = []
   looked.push("ollama on PATH")
   const onPath = setupIo.whichOnPath("ollama")
   if (onPath != null) {
     const form = classifyPathHit(onPath)
-    const real = setupIo.realpathOf(onPath)
+    const real = quietly.realOrNull(onPath)
     const app = form == "app" && real != null ? regex.replace(APP_CONTENTS, real, "") : null
     const said = form == "app" ? ` (the app ${app ?? ""})` : form == "brew" ? " (Homebrew)" : ""
-    return { found: form, where: app ?? onPath, looked, words: `found ollama on PATH at ${onPath}${said}` }
+    return { found: form, where: app ?? onPath, words: `found ollama on PATH at ${onPath}${said}` }
   }
   const places = vendors.ollamaFixedPlaces(filesPath.homedir(), platform)
   if (platform == "darwin") {
     for (const app of places.apps) {
       looked.push(app)
       if (folders.exists(app)) {
-        return { found: "app", where: app, looked, words: `found the app at ${app}` }
+        return { found: "app", where: app, words: `found the app at ${app}` }
       }
     }
     looked.push("brew list --formula ollama")
     const brewBin = brewListing()
     if (brewBin != null) {
-      return { found: "brew", where: brewBin, looked, words: `found the Homebrew formula (brew list --formula ollama): ${brewBin}` }
+      return { found: "brew", where: brewBin, words: `found the Homebrew formula (brew list --formula ollama): ${brewBin}` }
     }
   }
   if (platform == "linux") {
@@ -98,29 +98,29 @@ function findOllamaInstall(): setupTypes.OllamaInstallFound uses files, shell {
     if (systemctl != null) {
       const status = setupIo.runSetupCommand(systemctl, ["status", "ollama"], { timeoutMs: 10000 })
       if (status.rc == 0 || status.rc == 3) {
-        return { found: "systemd", where: "ollama.service", looked, words: `found the systemd unit ollama.service (${status.rc == 0 ? "active" : "inactive"})` }
+        return { found: "systemd", where: "ollama.service", words: `found the systemd unit ollama.service (${status.rc == 0 ? "active" : "inactive"})` }
       }
     }
     for (const bin of places.bins) {
       looked.push(bin)
       if (folders.exists(bin)) {
-        return { found: "path", where: bin, looked, words: `found ${bin}` }
+        return { found: "path", where: bin, words: `found ${bin}` }
       }
     }
     looked.push("brew list --formula ollama")
     const brewBin = brewListing()
     if (brewBin != null) {
-      return { found: "brew", where: brewBin, looked, words: `found the Homebrew formula (brew list --formula ollama): ${brewBin}` }
+      return { found: "brew", where: brewBin, words: `found the Homebrew formula (brew list --formula ollama): ${brewBin}` }
     }
   }
   const exe = vendors.ollamaWindowsExeCandidate(windowsAppExe(), platform)
   if (exe != null) {
     looked.push(exe)
     if (folders.exists(exe)) {
-      return { found: "windows", where: exe, looked, words: `found ${exe}` }
+      return { found: "windows", where: exe, words: `found ${exe}` }
     }
   }
-  return { found: "none", where: "", looked, words: `ollama not found (looked: ${looked.join(", ")})` }
+  return { found: "none", where: "", words: `ollama not found (looked: ${looked.join(", ")})` }
 }
 
 function docOf(platform: setupTypes.SetupPlatform, via: setupTypes.InstallVia): InstallDoc {
@@ -132,17 +132,17 @@ function planInstall(platform: setupTypes.SetupPlatform): setupTypes.InstallPlan
     const brew = setupIo.whichOnPath("brew")
     if (brew != null) {
       const d = docOf(platform, "brew")
-      return { platform, via: "brew", command: d.command, says: [`Homebrew is at ${brew}: the formula installs the ollama binary, no drag to Applications`, `the docs: ${d.excerpt}`], needsSudo: false, waitsFor: "ollama on PATH", source: { url: d.url, excerpt: d.excerpt } }
+      return { command: d.command, says: [`Homebrew is at ${brew}: the formula installs the ollama binary, no drag to Applications`, `the docs: ${d.excerpt}`], needsSudo: false, waitsFor: "ollama on PATH" }
     }
     const d = docOf(platform, "dmg")
-    return { platform, via: "dmg", command: d.command, says: ["downloads the app image to ~/Downloads and opens it; drag Ollama to Applications when the window shows", `the docs: ${d.excerpt}`], needsSudo: false, waitsFor: vendors.ollamaFixedPlaces(filesPath.homedir(), platform).apps[0], source: { url: d.url, excerpt: d.excerpt } }
+    return { command: d.command, says: ["downloads the app image to ~/Downloads and opens it; drag Ollama to Applications when the window shows", `the docs: ${d.excerpt}`], needsSudo: false, waitsFor: vendors.ollamaFixedPlaces(filesPath.homedir(), platform).apps[0] }
   }
   if (platform == "linux") {
     const d = docOf(platform, "script")
-    return { platform, via: "script", command: d.command, says: ["the script asks for sudo: it installs to /usr/local and creates the ollama systemd service", `the docs: ${d.excerpt}`], needsSudo: true, waitsFor: "ollama on PATH", source: { url: d.url, excerpt: d.excerpt } }
+    return { command: d.command, says: ["the script asks for sudo: it installs to /usr/local and creates the ollama systemd service", `the docs: ${d.excerpt}`], needsSudo: true, waitsFor: "ollama on PATH" }
   }
   const d = docOf(platform, "exe")
-  return { platform, via: "exe", command: d.command, says: ["downloads the installer and starts it; finish the installer window, the dialog waits for ollama app.exe to appear", `the docs: ${d.excerpt}`], needsSudo: false, waitsFor: windowsAppExe(), source: { url: d.url, excerpt: d.excerpt } }
+  return { command: d.command, says: ["downloads the installer and starts it; finish the installer window, the dialog waits for ollama app.exe to appear", `the docs: ${d.excerpt}`], needsSudo: false, waitsFor: windowsAppExe() }
 }
 
 function commandShellArgv(command: string, platform: string): string[] {
@@ -150,7 +150,7 @@ function commandShellArgv(command: string, platform: string): string[] {
 }
 
 function runInstall(plan: setupTypes.InstallPlan): setupTypes.ExecResult uses files, shell {
-  const argv = commandShellArgv(plan.command, localEngineIdentity.nodePlatform())
+  const argv = commandShellArgv(plan.command, hostPaths.nodePlatform())
   return setupIo.runSetupCommand(argv[0], argv.slice(1), { timeoutMs: setupTypes.SETUP_EXEC_TIMEOUT_MS })
 }
 

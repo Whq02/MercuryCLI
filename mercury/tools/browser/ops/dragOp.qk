@@ -1,0 +1,159 @@
+const START_PX = 6.0
+const STEP_MS = 12
+const OVER_MS = 80
+const POINT = regex.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*$", "")
+
+type Place = { found: opsTargets.Found | null, point: sessionShapes.Point }
+
+function pointOf(text: string): sessionShapes.Point | null {
+  const read = regex.find(POINT, text, 0)
+  if (read == null) {
+    return null
+  }
+  return { x: parseNumber(regex.group(read, text, 1) ?? "") ?? 0.0, y: parseNumber(regex.group(read, text, 2) ?? "") ?? 0.0 }
+}
+
+function inside(w: sessionShapes.World, s: int, point: sessionShapes.Point): bool {
+  const vp = page.viewportOf(w, page.where(w, s))
+  return vp == null || point.x >= 0.0 && point.y >= 0.0 && point.x < 0.0 + vp.width && point.y < 0.0 + vp.height
+}
+
+function dragged(w: sessionShapes.World, s: int): json.Value {
+  const at = page.where(w, s)
+  return at.p < 0 ? null : w.holds[at.h].pages[at.p].dragged
+}
+
+function step(mut w: sessionShapes.World, s: int, to: sessionShapes.Point) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  const at = page.where(w, s)
+  const data = dragged(w, s)
+  if (data == null) {
+    cdpInput.mouseMove(w, at.h, at.p, to.x, to.y)
+    human.pause(w, s, STEP_MS)
+    if (dragged(w, s) != null) {
+      cdpInput.dragEvent(w, at.h, at.p, "dragEnter", to, dragged(w, s))
+    }
+  } else {
+    cdpInput.dragEvent(w, at.h, at.p, "dragOver", to, data)
+    human.pause(w, s, STEP_MS)
+  }
+  w.tabs[s].cursor = to
+}
+
+function endOf(mut w: sessionShapes.World, s: int, end: Place): sessionShapes.Point uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const found = end.found
+  if (found == null) {
+    return end.point
+  }
+  const at = page.where(w, s)
+  const box = human.boxOf(w, s, found, opsTargets.protocolUntil())
+  if (box != null && !inside(w, s, { x: box.x + box.width / 2.0, y: box.y + box.height / 2.0 })) {
+    cdpElement.scrollIntoView(w, at.h, at.target, found.frame, found.object, opsTargets.protocolUntil())
+  }
+  return cdpElement.clickablePoint(w, at.h, at.target, found.frame, found.object, opsTargets.protocolUntil())
+}
+
+function carried(mut w: sessionShapes.World, s: int, start: sessionShapes.Point, end: Place) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  step(w, s, { x: start.x + START_PX, y: start.y + START_PX })
+  step(w, s, { x: start.x + 2.0 * START_PX, y: start.y + START_PX })
+  const to = endOf(w, s, end)
+  const way = human.humanCursorPath(w.tabs[s].cursor, to)
+  for (const point of way.slice(0, way.length / 2)) {
+    step(w, s, point)
+  }
+  const last = endOf(w, s, end)
+  for (const point of last.x == to.x && last.y == to.y ? way.slice(way.length / 2) : human.humanCursorPath(w.tabs[s].cursor, last)) {
+    step(w, s, point)
+  }
+  human.pause(w, s, OVER_MS)
+}
+
+function dragOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const input = run.input
+  const originGate = opsTargets.actOriginGate(w, s, input)
+  if (originGate.today != "") {
+    return { result: originGate, outcome: "failed" }
+  }
+  pointerOps.seen(w, s)
+  const marks = opsSettle.markAct(w, s)
+  const deadline = opsTargets.actDeadline(input)
+  const to = input.to ?? ""
+  const selector = input.selector ?? ""
+  let start: Place = { found: null, point: { x: input.x ?? 0.0, y: input.y ?? 0.0 } }
+  if (selector != "") {
+    const found = opsTargets.resolveActTarget(w, s, selector, deadline, input)
+    const strayed = opsTargets.heldFrameRefusal(w, s, input.op, found)
+    if (strayed.today != "") {
+      return { result: strayed, outcome: "failed" }
+    }
+    start.found = found
+  }
+  const given = pointOf(to)
+  const end: Place = given != null ? { found: null, point: given } : { found: opsTargets.resolveActTarget(w, s, to, deadline, input), point: { x: 0.0, y: 0.0 } }
+  for (const place of [start, end]) {
+    if (place.found == null && !inside(w, s, place.point)) {
+      return { result: browserActionText.dragOutside(place.point.x, place.point.y), outcome: "failed" }
+    }
+  }
+  const before = changes.before(w, s, start.found)
+  const at = page.where(w, s)
+  const held = start.found
+  if (held != null) {
+    cdpElement.scrollIntoView(w, at.h, at.target, held.frame, held.object, opsTargets.protocolUntil())
+    opsTargets.settleBoundingBox(w, s, held, deadline)
+    const gate = opsTargets.clickGateWhenClear(w, s, held, marks.at + deadline, true)
+    if (!gate.clear) {
+      return { result: browserActionText.dragRefused(selector, gate.refusal.words), outcome: "failed" }
+    }
+    human.humanReach(w, s, held, 0)
+  } else {
+    human.humanMoveTo(w, s, start.point)
+  }
+  w.holds[at.h].pages[at.p].dragged = null
+  cdp.call(w, at.h, w.holds[at.h].pages[at.p].session, "Input.setInterceptDrags", "{\"enabled\":true}")
+  cdpInput.mouseDown(w, at.h, at.p, "left", 1)
+  try {
+    carried(w, s, w.tabs[s].cursor, end)
+  } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
+    letGo(w, s)
+    fail e
+  }
+  dropped(w, s, true)
+  opsSettle.settleAfterAct(w, s, deadline, marks)
+  const from = selector == "" ? prompts.browserPoint(start.point.x, start.point.y) : changes.called(before, selector)
+  const where = page.pageWhere(w, s)
+  const stayed = page.url(w, s) == marks.url
+  const moved = stayed ? webResultText.raw("") : browserActionText.note(browserActionText.movedOn(where, marks.url))
+  const said = browserActionText.dragDone(from, given != null ? prompts.browserPoint(given.x, given.y) : changes.called(before, to), where)
+  return { result: webResultText.join([said, moved, opsSettle.actConsequences(w, s, marks), changes.since(w, s, before, false, stayed)], ""), outcome: "succeeded" }
+}
+
+function dropped(mut w: sessionShapes.World, s: int, drop: bool) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  const at = page.where(w, s)
+  if (at.p < 0) {
+    return
+  }
+  const data = dragged(w, s)
+  if (data == null) {
+    cdpInput.mouseUp(w, at.h, at.p, "left", 1)
+  } else {
+    cdpInput.dragEvent(w, at.h, at.p, drop ? "drop" : "dragCancel", w.tabs[s].cursor, data)
+    empty(w, s)
+  }
+  cdp.call(w, at.h, w.holds[at.h].pages[at.p].session, "Input.setInterceptDrags", "{\"enabled\":false}")
+}
+
+function empty(mut w: sessionShapes.World, s: int) {
+  const at = page.where(w, s)
+  if (at.p >= 0) {
+    w.holds[at.h].pages[at.p].input.buttons = 0
+    w.holds[at.h].pages[at.p].dragged = null
+  }
+}
+
+function letGo(mut w: sessionShapes.World, s: int) uses files, network, shell, clock, random, secrets {
+  try {
+    dropped(w, s, false)
+  } catch (e: cdp.Protocol | cdp.Halted) {
+    empty(w, s)
+  }
+}

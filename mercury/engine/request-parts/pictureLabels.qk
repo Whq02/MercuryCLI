@@ -1,0 +1,37 @@
+const HEAD_CHARS = 16
+const TAKEN = ["image/png", "image/jpeg", "image/gif", "image/webp"]
+
+function labelOf(data: string, stated: string): string {
+  const head = wirebase64.decode(data.slice(0, HEAD_CHARS))
+  const found = head == null ? "" : tools.media(fromCharCode(...head))
+  return found == "" ? stated : found
+}
+
+function sendable(picture: dialog.Picture): string | dialog.Picture | null {
+  if (picture.data == "") {
+    return null
+  }
+  const data = pictureFacts.sound(picture.data) ? picture.data : pictureFacts.plain(picture.data)
+  const media = labelOf(data, picture.media)
+  if (!TAKEN.includes(media)) {
+    return resultText.fill(attachmentWords.UNTAKEN, [["media", media]])
+  }
+  if (!pictureFacts.sound(data)) {
+    return attachmentWords.REFUSED
+  }
+  return data.length == picture.data.length && media == picture.media ? null : { media, data }
+}
+
+function unsent(part: dialog.Part): bool {
+  if (part.kind == "image") {
+    return sendable({ media: part.media, data: part.data }) != null
+  }
+  return part.kind == "result" && ((part.images ?? []).some(picture => sendable(picture) != null) || (part.blocks ?? []).some(block => block.kind == "image" && sendable({ media: block.media, data: block.data }) != null))
+}
+
+function right(history: dialog.Turn[]): dialog.Turn[] {
+  if (!stepMemory.any("picture labels", history, turn => turn.parts.some(unsent))) {
+    return history
+  }
+  return history.map(turn => turn.parts.some(unsent) ? { ...turn, parts: turn.parts.map(part => apiPlan.withImages(part, (picture, _at) => sendable(picture))) } : turn)
+}

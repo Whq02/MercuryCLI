@@ -1,10 +1,13 @@
 const GOOGLE_TOKEN_HOST = "oauth2.googleapis.com"
 const GLOBAL = "aiplatform.googleapis.com"
 const IAM_CREDENTIALS = "iamcredentials.googleapis.com"
-const PROJECT_NAMES = ["GOOGLE_CLOUD_PROJECT", "GCP_PROJECT", "GCLOUD_PROJECT"]
-const LOCATION_NAMES = ["GOOGLE_CLOUD_LOCATION", "GOOGLE_VERTEX_LOCATION", "VERTEX_LOCATION"]
+const PROJECT_NAMES = ["GOOGLE_CLOUD_PROJECT", "GCP_PROJECT", "GCLOUD_PROJECT", "ANTHROPIC_VERTEX_PROJECT_ID"]
+const LOCATION_NAMES = ["GOOGLE_CLOUD_LOCATION", "GOOGLE_VERTEX_LOCATION", "VERTEX_LOCATION", "CLOUD_ML_REGION"]
 const TOKEN_NAMES = ["GOOGLE_CLOUD_ACCESS_TOKEN", "CLOUDSDK_AUTH_ACCESS_TOKEN"]
 const LOCATION_WORDS = "global, us, eu, or a region such as us-central1"
+const CLAUDE_VERSION = "vertex-2023-10-16"
+const SURCHARGED_SINCE = "20250929"
+const MOST_PAGES = 5
 
 function lowerWord(text: string): bool {
   return text != "" && text.split("").every(c => c >= "a" && c <= "z")
@@ -121,7 +124,7 @@ function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network
     const location = typedLocation(run)
     let fields: Map<string, string> = { road: "key", location }
     if (project != null) {
-      fields.set("project", project ?? "")
+      fields.set("project", project)
     }
     return { accessToken, fields }
   }
@@ -130,7 +133,7 @@ function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network
     fail slotSignIn.Failed { message: "Mercury found no Application Default Credentials file: run gcloud auth application-default login, or set GOOGLE_APPLICATION_CREDENTIALS to a credentials file, then sign in again." }
   }
   const standing = projectOf(wirecore.text(read.file, "quota_project_id")) ?? projectOf(wirecore.text(read.file, "project_id"))
-  const project = typedProject(run, standing == null ? "the project ID from the Google Cloud console" : `empty for ${standing ?? ""}`, standing)
+  const project = typedProject(run, standing == null ? "the project ID from the Google Cloud console" : `empty for ${standing}`, standing)
   if (project == null) {
     fail slotSignIn.Failed { message: "Vertex AI needs a project ID with these credentials: copy it from the Google Cloud console and sign in again." }
   }
@@ -166,7 +169,7 @@ function ambient(env: Map<string, string>): slotStore.Ambient | null {
   if (key != "") {
     let fields: Map<string, string> = { road: "key", location }
     if (project != null) {
-      fields.set("project", project ?? "")
+      fields.set("project", project)
     }
     return { login: { accessToken: key, fields }, envName, lacks: "" }
   }
@@ -183,25 +186,107 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
   return googleVertexAdc.renewFromFile(login, run)
 }
 
-function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
-  const fields = login.fields ?? new Map()
-  const location = locationOf(fields.get("location")) ?? "global"
-  const project = projectOf(fields.get("project"))
-  return {
-    baseUrl: project == null ? `https://${GLOBAL}/v1` : `https://${apiHost(location) ?? GLOBAL}/v1/projects/${project ?? ""}/locations/${location}`,
-    dialect: "chat-completions",
-    models: project == null ? slotPins.GOOGLE_VERTEX_EXPRESS.models : slotPins.GOOGLE_VERTEX_PROJECT.models,
-    liveList: false
+function placeOf(login: slotSignIn.Login): string {
+  return locationOf(login.fields?.get("location")) ?? "global"
+}
+
+function byKey(login: slotSignIn.Login): bool {
+  return login.fields?.get("road") == "key"
+}
+
+function claudePriced(login: slotSignIn.Login, id: string): int {
+  const dated = id.split("@").at(1)
+  return placeOf(login) == "global" || (dated != null && dated < SURCHARGED_SINCE) ? 100 : 110
+}
+
+function claudePins(login: slotSignIn.Login): string[] {
+  if (byKey(login)) {
+    return []
   }
+  const catalogue = regionShaped(placeOf(login)) ? slotPins.GOOGLE_VERTEX_CLAUDE_REGION : slotPins.GOOGLE_VERTEX_CLAUDE
+  return catalogue.models.map(each => each.id)
+}
+
+function newerClaude(login: slotSignIn.Login, id: string): bool {
+  const known = slotPins.GOOGLE_VERTEX_CLAUDE.models.map(each => each.id.split("@")[0])
+  return claudeDoor.named(id) && !known.includes(id.split("@")[0]) && (id.includes("@") || !regionShaped(placeOf(login)))
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  const location = placeOf(login)
+  const project = projectOf(login.fields?.get("project"))
+  if (project == null) {
+    return { baseUrl: `https://${GLOBAL}/v1`, dialect: "chat-completions", models: slotPins.GOOGLE_VERTEX_EXPRESS.models, liveList: false }
+  }
+  let models: slotSignIn.SignInModel[] = slotPins.GOOGLE_VERTEX_PROJECT.models
+  for (const id of claudePins(login)) {
+    models.push({ id, images: true, dialect: "messages", takes: "cloud", priced: claudePriced(login, id) })
+  }
+  return { baseUrl: `https://${apiHost(location) ?? GLOBAL}/v1/projects/${project}/locations/${location}`, dialect: "chat-completions", models, liveList: true }
+}
+
+function idOf(row: json.Value): string {
+  const id = (wirecore.text(row, "name")).split("/").at(-1) ?? ""
+  const version = wirecore.text(row, "versionId")
+  return claudeDoor.named(id) && version.length == 8 && parseInt(version) != null ? `${id}@${version}` : id
+}
+
+function published(login: slotSignIn.Login, run: slotSignIn.Run, publisher: string): string[] uses network fails slotSignIn.Stopped {
+  const project = projectOf(login.fields?.get("project")) ?? ""
+  const headers: Map<string, string> = byKey(login) ? { "x-goog-api-key": login.accessToken } : { authorization: `Bearer ${login.accessToken}`, "x-goog-user-project": project }
+  const url = `https://${apiHost(placeOf(login)) ?? GLOBAL}/v1beta1/publishers/${publisher}/models?pageSize=1000`
+  let out: string[] = []
+  let next = ""
+  for (let page = 0; page < MOST_PAGES; page += 1) {
+    try {
+      const answer = slotIo.fetch(run, "GET", next == "" ? url : `${url}&pageToken=${percent.encode(next)}`, headers, "")
+      if (answer.status != 200) {
+        return out
+      }
+      const body = wirecore.parse(answer.text)
+      for (const row of wirecore.list(body, "publisherModels")) {
+        out.push(idOf(row))
+      }
+      next = wirecore.text(body, "nextPageToken")
+    } catch (e: slotSignIn.Failed) {
+      return out
+    }
+    if (next == "") {
+      return out
+    }
+  }
+  return out
+}
+
+function newerGemini(id: string, pinned: slotSignIn.SignInModel[]): bool {
+  const version = (each: string): float => parseFloat(each.split("-").at(1) ?? "")
+  return id.startsWith("gemini-") && !pinned.some(each => each.id == id) && pinned.some(each => version(id) >= version(each.id)) && !id.split("-").includes("live") && !geminiCatalogue.makesNoChat({ id })
+}
+
+function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInModel[] uses files, shell, network fails slotSignIn.Stopped {
+  let out: slotSignIn.SignInModel[] = slotPins.GOOGLE_VERTEX_PROJECT.models
+  for (const id of published(login, run, "google").filter(each => newerGemini(each, slotPins.GOOGLE_VERTEX_PROJECT.models))) {
+    out.push({ id, images: true })
+  }
+  let claude = claudePins(login)
+  if (!byKey(login)) {
+    for (const id of published(login, run, "anthropic").filter(each => newerClaude(login, each))) {
+      claude.push(id)
+    }
+  }
+  for (const id of claude) {
+    out.push(claudeDoor.rowOf(id, "cloud", claudePriced(login, id)))
+  }
+  return out
 }
 
 function route(login: slotSignIn.Login, model: string): slotSignIn.Route | null {
-  return { baseUrl: `${wire(login).baseUrl}/publishers/google/models/${percent.encode(model)}:streamGenerateContent?alt=sse`, dialect: "generatecontent", bearer: login.fields?.get("road") != "key" }
+  const id = percent.encode(model)
+  const claude = claudeDoor.named(model)
+  return { path: claude ? `/publishers/anthropic/models/${id.replace("%40", "@")}:streamRawPredict` : `/publishers/google/models/${id}:streamGenerateContent?alt=sse`, dialect: claude ? "messages" : "generatecontent", bearer: !byKey(login) }
 }
 
 function shape(login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped {
-  if (login.fields?.get("road") == "key") {
-    return { body: sent.body, headers: { "x-goog-api-key": login.accessToken } }
-  }
-  return { body: sent.body, headers: new Map() }
+  const headers: Map<string, string> = byKey(login) ? { "x-goog-api-key": login.accessToken } : new Map()
+  return { body: claudeDoor.named(sent.model) ? claudeDoor.opened(sent, `"anthropic_version":"${CLAUDE_VERSION}"`) : sent.body, headers }
 }

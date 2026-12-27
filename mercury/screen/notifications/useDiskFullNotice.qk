@@ -1,0 +1,20 @@
+const LOOKS_EVERY_MS = 2000
+
+let lookedAt: clock.Mark | null = null
+
+door function lookDue(): bool {
+  const now = clock.mark()
+  if (lookedAt != null && now - lookedAt < LOOKS_EVERY_MS) {
+    return false
+  }
+  lookedAt = now
+  return true
+}
+
+function useDiskFullNotice(now: int): bool uses files, shell, clock {
+  if (!lookDue() || !diskRoom.roomless(settings.home() ?? "")) {
+    return false
+  }
+  chat.toast({ key: "disk-full", priority: "immediate", text: `${glyphs.GLYPH.warn} ${diskRoom.FULL}, so the session cannot be saved \u{2014} make room on it`, color: "warning" }, now)
+  return true
+}

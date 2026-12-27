@@ -1,0 +1,53 @@
+const SAME_PT = 2.0
+const PAGE_SHARE = 0.6
+const ROOM_SHARE = 0.4
+const HIT_REST_MS = 10
+const SCROLL_BAR_PT = 17.0
+const MOVED_TURNS = 5
+
+function same(a: desktopDriver.DesktopBounds, b: desktopDriver.DesktopBounds): bool {
+  return Math.abs(a.x - b.x) <= SAME_PT && Math.abs(a.y - b.y) <= SAME_PT && Math.abs(a.width - b.width) <= SAME_PT && Math.abs(a.height - b.height) <= SAME_PT
+}
+
+function inside(outer: desktopDriver.DesktopBounds, inner: desktopDriver.DesktopBounds): bool {
+  return inner.x >= outer.x - SAME_PT && inner.y >= outer.y - SAME_PT && inner.x + inner.width <= outer.x + outer.width + SAME_PT && inner.y + inner.height <= outer.y + outer.height + SAME_PT
+}
+
+function within(frame: desktopDriver.DesktopBounds | null, room: desktopDriver.DesktopBounds | null): desktopDriver.DesktopBounds | null {
+  if (frame == null || room == null) {
+    return null
+  }
+  const left = max(frame.x, room.x)
+  const top = max(frame.y, room.y)
+  const right = min(frame.x + frame.width, room.x + room.width)
+  const bottom = min(frame.y + frame.height, room.y + room.height)
+  return right - left < 1.0 || bottom - top < 1.0 ? null : { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+function barely(part: desktopDriver.DesktopBounds | null, whole: desktopDriver.DesktopBounds | null, view: desktopDriver.DesktopBounds): bool {
+  if (part == null || whole == null) {
+    return true
+  }
+  return (whole.height * 2.0 <= view.height && part.height * 2.0 < whole.height) || (whole.width * 2.0 <= view.width && part.width * 2.0 < whole.width)
+}
+
+function underBar(part: desktopDriver.DesktopBounds | null, view: desktopDriver.DesktopBounds): bool {
+  return part != null && (part.y + part.height / 2.0 > view.y + view.height - SCROLL_BAR_PT || part.x + part.width / 2.0 > view.x + view.width - SCROLL_BAR_PT)
+}
+
+function layerOver(own: desktopDriver.DesktopBounds[], hit: desktopDriver.DesktopBounds[], view: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds | null {
+  if (own.length == 0 || hit.length == 0 || inside(own[0], hit[0]) || own.some(each => same(each, hit[0])) || hit.some(each => same(each, own[0]))) {
+    return null
+  }
+  const shared = hit.findIndex(each => own.some(other => same(each, other)))
+  return (shared < 0 ? view : hit[shared]).height >= view.height * PAGE_SHARE ? hit[(shared < 0 ? hit.length : shared) - 1] : null
+}
+
+function besides(layer: desktopDriver.DesktopBounds, view: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds | null {
+  const above = layer.y - view.y
+  const below = view.y + view.height - layer.y - layer.height
+  if (layer.width < view.width * PAGE_SHARE || max(above, below) < view.height * ROOM_SHARE) {
+    return null
+  }
+  return above >= below ? { ...view, height: above } : { ...view, y: layer.y + layer.height, height: below }
+}

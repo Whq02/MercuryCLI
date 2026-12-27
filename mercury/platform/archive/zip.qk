@@ -4,7 +4,7 @@ type ZipRun = { count: int, sum: int, archiveBytes: int }
 
 type ZipEntry = { name: string, bytes: string }
 
-type Central = { at: int, method: int, compressed: int, size: int, checksum: int, nameLength: int, extraLength: int, commentLength: int, external: int, local: int, madeBy: int, name: string }
+type Central = { method: int, compressed: int, size: int, checksum: int, external: int, local: int, madeBy: int, name: string }
 
 failure ZipRefused { message: string }
 
@@ -19,14 +19,6 @@ const EOCD64_LOCATOR_SIGNATURE = 0x07064b50
 const CENTRAL_DIR_SIGNATURE = 0x02014b50
 const EOCD_MIN_LEN = 22
 const MAX_ZIP_COMMENT_LEN = 65535
-
-function u16(data: string, at: int): int {
-  return data.charCodeAt(at) | (data.charCodeAt(at + 1) << 8)
-}
-
-function u32(data: string, at: int): int {
-  return u16(data, at) | (u16(data, at + 2) << 16)
-}
 
 function entryFailure(mut run: ZipRun, name: string, size: int, limits: ZipLimits): string | null uses files {
   run.count += 1
@@ -60,7 +52,7 @@ function centralHeaders(data: string): Central[] {
   const minPos = max(0, data.length - EOCD_MIN_LEN - MAX_ZIP_COMMENT_LEN)
   let eocd = -1
   for (let pos = data.length - EOCD_MIN_LEN; pos >= minPos; pos -= 1) {
-    if (u32(data, pos) == EOCD_SIGNATURE) {
+    if (byteWords.u32(data, pos) == EOCD_SIGNATURE) {
       eocd = pos
       break
     }
@@ -68,23 +60,23 @@ function centralHeaders(data: string): Central[] {
   if (eocd < 0) {
     return out
   }
-  let entryCount = u16(data, eocd + 10)
-  let offset = u32(data, eocd + 16)
-  if (eocd >= 20 && u32(data, eocd - 20) == EOCD64_LOCATOR_SIGNATURE) {
-    const eocd64 = u32(data, eocd - 12)
-    if (eocd64 + 56 <= data.length && u32(data, eocd64) == EOCD64_SIGNATURE) {
-      entryCount = u32(data, eocd64 + 32)
-      offset = u32(data, eocd64 + 48)
+  let entryCount = byteWords.u16(data, eocd + 10)
+  let offset = byteWords.u32(data, eocd + 16)
+  if (eocd >= 20 && byteWords.u32(data, eocd - 20) == EOCD64_LOCATOR_SIGNATURE) {
+    const eocd64 = byteWords.u32(data, eocd - 12)
+    if (eocd64 + 56 <= data.length && byteWords.u32(data, eocd64) == EOCD64_SIGNATURE) {
+      entryCount = byteWords.u32(data, eocd64 + 32)
+      offset = byteWords.u32(data, eocd64 + 48)
     }
   }
   for (let i = 0; i < entryCount; i += 1) {
-    if (offset + 46 > data.length || u32(data, offset) != CENTRAL_DIR_SIGNATURE) {
+    if (offset + 46 > data.length || byteWords.u32(data, offset) != CENTRAL_DIR_SIGNATURE) {
       return out
     }
-    const nameLength = u16(data, offset + 28)
-    const extraLength = u16(data, offset + 30)
-    const commentLength = u16(data, offset + 32)
-    out.push({ at: offset, method: u16(data, offset + 10), compressed: u32(data, offset + 20), size: u32(data, offset + 24), checksum: u32(data, offset + 16), nameLength, extraLength, commentLength, external: u32(data, offset + 38), local: u32(data, offset + 42), madeBy: u16(data, offset + 4), name: data.slice(offset + 46, offset + 46 + nameLength) })
+    const nameLength = byteWords.u16(data, offset + 28)
+    const extraLength = byteWords.u16(data, offset + 30)
+    const commentLength = byteWords.u16(data, offset + 32)
+    out.push({ method: byteWords.u16(data, offset + 10), compressed: byteWords.u32(data, offset + 20), size: byteWords.u32(data, offset + 24), checksum: byteWords.u32(data, offset + 16), external: byteWords.u32(data, offset + 38), local: byteWords.u32(data, offset + 42), madeBy: byteWords.u16(data, offset + 4), name: data.slice(offset + 46, offset + 46 + nameLength) })
     offset += 46 + nameLength + extraLength + commentLength
   }
   return out
@@ -98,10 +90,10 @@ function readMember(data: string, header: Central, mut run: ZipRun, limits: ZipL
   if (reason != null) {
     fail ZipRefused { message: reason }
   }
-  if (header.local + 30 > data.length || u32(data, header.local) != 0x04034b50) {
+  if (header.local + 30 > data.length || byteWords.u32(data, header.local) != 0x04034b50) {
     fail ZipRefused { message: `Zip entry ${header.name} points past the end of the archive` }
   }
-  const dataAt = header.local + 30 + u16(data, header.local + 26) + u16(data, header.local + 28)
+  const dataAt = header.local + 30 + byteWords.u16(data, header.local + 26) + byteWords.u16(data, header.local + 28)
   if (dataAt + header.compressed > data.length) {
     fail ZipRefused { message: `Zip entry ${header.name} points past the end of the archive` }
   }
@@ -184,15 +176,4 @@ function unzipEntries(data: string, limits: ZipLimits): ZipEntry[] uses files fa
     out.push({ name: header.name, bytes })
   }
   return out
-}
-
-function parseZipModes(data: string): Map<string, int> {
-  let modes: Map<string, int> = new Map()
-  for (const header of centralHeaders(data)) {
-    const mode = modeOf(header)
-    if (mode != 0) {
-      modes.set(header.name, mode)
-    }
-  }
-  return modes
 }

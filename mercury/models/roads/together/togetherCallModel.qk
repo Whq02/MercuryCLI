@@ -2,7 +2,13 @@ function buildTogetherExtras(args: compatWire.LaneExtrasArgs): Map<string, json.
   let extras: Map<string, json.Value> = new Map()
   extras.set("stream_options", compatWire.includeUsage())
   extras.set("prompt_cache_key", args.cacheDomainKey)
-  if (togetherPins.togetherThinkingDial(args.wireModel) == "toggle") {
+  const toggle = togetherPins.togetherThinkingDial(args.wireModel) == "toggle"
+  const levels = togetherPins.togetherEfforts(args.wireModel)
+  const asked = args.effortValue
+  const effort = !args.thinkingEnabled ? (toggle ? null : compatWire.thinkingOffWireEffort(levels)) : asked != null ? gptPins.nearestSupportedWireEffort(asked, levels) : null
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  } else if (toggle) {
     let reasoning: Map<string, json.Value> = new Map()
     reasoning.set("enabled", args.thinkingEnabled)
     extras.set("reasoning", reasoning)

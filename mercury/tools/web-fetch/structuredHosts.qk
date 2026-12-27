@@ -1,10 +1,18 @@
 const MAX_API_BYTES = 2097152
 const MAX_API_REDIRECTS = 3
 const MAX_BODY_CHARS = 16000
-const MAX_README_CHARS = 24000
 const MAX_COMMENT_CHARS = 4000
 const MAX_LIST_ITEMS = 20
-const MAX_COMMENTS = 5
+const MAX_REF_PARTS = 3
+const COMMENTS_A_PAGE = 100
+const COMMENTS_OF_A_BOT = 3
+const COMMENT = regex.compile("<!--[\\s\\S]*?-->", "")
+const LINKED_BADGE = regex.compile("\\[!\\[[^\\]]*\\]\\([^)]*(?:badge|shields\\.io)[^)]*\\)\\]\\([^)]*\\)", "i")
+const BADGE = regex.compile("!\\[[^\\]]*\\]\\([^)]*(?:badge|shields\\.io)[^)]*\\)", "i")
+const BADGE_TAG = regex.compile("<img\\b[^>]*(?:badge|shields\\.io|logo)[^>]*>", "i")
+const EMPTY_ANCHOR = regex.compile("<a\\b[^>]*>\\s*</a>", "i")
+const LAYOUT = regex.compile("</?(?:p|div|span|center|picture|source|br|strong|em|b|i|sup|sub|small)\\b[^>]*>", "i")
+const BLANKS = regex.compile("\\n[ \\t]*(?:\\n[ \\t]*)+\\n", "")
 
 const GITHUB_RESERVED = [
   "about", "account", "apps", "blog", "codespaces", "collections", "contact", "customer-stories",
@@ -16,7 +24,13 @@ const GITHUB_RESERVED = [
 
 type Target = { source: string, kind: string, owner: string, repo: string, number: string, name: string, version: string }
 
-type ApiRead = { ok: bool, oversize: bool, status: int, statusText: string, bytes: int, text: string, contentType: string, headers: Map<string, string> }
+type Talk = { lines: string[], bytes: int }
+
+type Rows = { rows: Map<string, json.Value>[], bytes: int }
+
+type TalkPart = { note: string, row: Map<string, json.Value> }
+
+type ApiRead = { ok: bool, oversize: bool, status: int, statusText: string, bytes: int, text: string, contentType: string }
 
 function untargeted(): Target {
   return { source: "", kind: "", owner: "", repo: "", number: "", name: "", version: "" }
@@ -76,19 +90,6 @@ function num(v: json.Value): string {
   return ""
 }
 
-function strings(v: json.Value): string[] {
-  let out: string[] = []
-  if (v != null && v.kind == "list") {
-    for (const item of v.list) {
-      if (item == null || item.kind != "string") {
-        continue
-      }
-      out.push(item.string)
-    }
-  }
-  return out
-}
-
 function maps(v: json.Value): Map<string, json.Value>[] {
   let out: Map<string, json.Value>[] = []
   if (v != null && v.kind == "list") {
@@ -108,6 +109,35 @@ function clip(text: string, limit: int): string {
   return cutOutput.cutForModel(cleaned, limit, 1.0, "")
 }
 
+function readme(source: string): string {
+  let out: string[] = []
+  let prose: string[] = []
+  let fence = ""
+  for (const line of source.split("\r\n").join("\n").split("\n")) {
+    const start = line.trimStart()
+    const mark = start.startsWith("```") ? "```" : start.startsWith("~~~") ? "~~~" : ""
+    if (fence == "" && mark == "") {
+      prose.push(line)
+      continue
+    }
+    if (fence == "") {
+      out.push(unadorned(prose.join("\n")))
+      prose = []
+      fence = mark
+    } else if (mark == fence) {
+      fence = ""
+    }
+    out.push(line)
+  }
+  return jsSpace.trim([...out, unadorned(prose.join("\n"))].join("\n"))
+}
+
+function unadorned(text: string): string {
+  let plain = regex.replace(BADGE, regex.replace(LINKED_BADGE, regex.replace(COMMENT, text, ""), ""), "")
+  plain = regex.replace(LAYOUT, regex.replace(EMPTY_ANCHOR, regex.replace(BADGE_TAG, plain, ""), ""), "")
+  return regex.replace(BLANKS, plain, "\n\n")
+}
+
 function allowed(text: string, chars: string, firstChars: string): bool {
   if (text == "") {
     return false
@@ -116,18 +146,6 @@ function allowed(text: string, chars: string, firstChars: string): bool {
     const c = text.charCodeAt(i)
     const alnum = c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57
     if (!(alnum || (i == 0 ? firstChars : chars).includes(text[i]))) {
-      return false
-    }
-  }
-  return true
-}
-
-function digits(text: string): bool {
-  if (text == "") {
-    return false
-  }
-  for (let i = 0; i < text.length; i += 1) {
-    if (text.charCodeAt(i) < 48 || text.charCodeAt(i) > 57) {
       return false
     }
   }
@@ -145,21 +163,21 @@ function scopeName(text: string): bool {
 function arxivId(raw: string): bool {
   let id = raw
   const v = id.lastIndexOf("v")
-  if (v > 0 && digits(id.slice(v + 1))) {
+  if (v > 0 && strings.digits(id.slice(v + 1))) {
     id = id.slice(0, v)
   }
   const dot = id.indexOf(".")
-  if (dot == 4 && digits(id.slice(0, 4)) && digits(id.slice(5)) && id.length - 5 >= 4 && id.length - 5 <= 5) {
+  if (dot == 4 && strings.digits(id.slice(0, 4)) && strings.digits(id.slice(5)) && id.length - 5 >= 4 && id.length - 5 <= 5) {
     return true
   }
   const slash = id.indexOf("/")
-  if (slash <= 0 || id.length - slash - 1 != 7 || !digits(id.slice(slash + 1))) {
+  if (slash <= 0 || id.length - slash - 1 != 7 || !strings.digits(id.slice(slash + 1))) {
     return false
   }
   const archive = id.slice(0, slash)
   const point = archive.indexOf(".")
   const name = point == -1 ? archive : archive.slice(0, point)
-  if (!allowed(name, "-", "-") || digits(name.split("-").join(""))) {
+  if (!allowed(name, "-", "-") || strings.digits(name.split("-").join(""))) {
     return false
   }
   for (let i = 0; i < name.length; i += 1) {
@@ -204,11 +222,18 @@ function classify(raw: string): Target {
       if (parts.length == 2) {
         return { ...untargeted(), source: "github", kind: "repo", owner, repo }
       }
-      if (parts.length == 4 && (parts[2] == "issues" || parts[2] == "pull") && digits(parts[3])) {
+      if (parts.length >= 4 && parts[2] == "tree") {
+        return { ...untargeted(), source: "github", kind: "folder", owner, repo, name: parts.slice(3).join("/") }
+      }
+      if (parts.length == 4 && (parts[2] == "issues" || parts[2] == "pull") && strings.digits(parts[3])) {
         return { ...untargeted(), source: "github", kind: parts[2] == "issues" ? "issue" : "pull", owner, repo, number: parts[3] }
       }
     }
     return untargeted()
+  }
+  if (host == "gist.github.com") {
+    const id = parts.length == 0 ? "" : parts[parts.length - 1]
+    return parts.length <= 2 && id.length >= 20 && allowed(id, "", "") ? { ...untargeted(), source: "github", kind: "gist", name: id } : untargeted()
   }
   if (host == "npmjs.com") {
     if (parts.length < 2 || parts[0] != "package") {
@@ -277,11 +302,28 @@ function classify(raw: string): Target {
     return untargeted()
   }
   if (host == "stackoverflow.com") {
-    if (parts.length >= 2 && (parts[0] == "questions" || parts[0] == "q") && digits(parts[1])) {
+    if (parts.length >= 2 && (parts[0] == "questions" || parts[0] == "q") && strings.digits(parts[1])) {
       return { ...untargeted(), source: "stackoverflow", number: parts[1] }
     }
   }
   return untargeted()
+}
+
+function plainFileUrl(raw: string): string {
+  const parsed = webUrl.parse(raw)
+  if (parsed == null || parsed.port != "") {
+    return ""
+  }
+  const parts = parsed.pathname.split("/")
+  const host = parsed.hostname.startsWith("www.") ? parsed.hostname.slice(4) : parsed.hostname
+  if (host == "github.com" && parts.length >= 6 && (parts[3] == "blob" || parts[3] == "raw") && parts[5] != "") {
+    return `https://raw.githubusercontent.com/${parts[1]}/${parts[2]}/${parts.slice(4).join("/")}`
+  }
+  const at = parts.length > 1 && (parts[1] == "datasets" || parts[1] == "spaces") ? 4 : 3
+  if (host == "huggingface.co" && parts.length >= at + 3 && parts[at] == "blob" && parts[at + 2] != "") {
+    return `https://huggingface.co/${[...parts.slice(1, at), "raw", ...parts.slice(at + 1)].join("/")}`
+  }
+  return ""
 }
 
 function arxivPaperUrl(raw: string): string {
@@ -295,7 +337,7 @@ function arxivPaperUrl(raw: string): string {
 }
 
 function fallThrough(oversize: bool): ApiRead {
-  return { ok: false, oversize, status: 0, statusText: "", bytes: 0, text: "", contentType: "", headers: new Map() }
+  return { ok: false, oversize, status: 0, statusText: "", bytes: 0, text: "", contentType: "" }
 }
 
 function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: string, redirects: int): ApiRead uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
@@ -307,7 +349,7 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
   const key = `structured:${source}`
   const wait = fetchPacing.turn(key, interval(source))
   if (wait > 0) {
-    fail fetchErrors.FetchRefused { code: 429, message: fetchResultText.structuredCooling(label(source), (wait + 999) / 1000) }
+    return fallThrough(false)
   }
   let headers: Map<string, string> = { Accept: accept, "User-Agent": webUserAgent.webUserAgent() }
   if (source == "github") {
@@ -315,7 +357,7 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
   }
   let response: network.Response = { status: 0, headers: new Map(), body: "" }
   try {
-    response = network.request({ method: "GET", url: apiUrl, headers, timeoutMs: 20000 }, addresses)
+    response = network.request({ method: "GET", url: apiUrl, headers, wholeMs: 20000, mostBytes: MAX_API_BYTES }, addresses)
   } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
     return fallThrough(false)
   }
@@ -342,12 +384,12 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
   if (status == 429 || status == 503 || status == 403) {
     let retry = fetchTransport.header(response.headers, "retry-after")
     const reset = fetchTransport.header(response.headers, "x-ratelimit-reset")
-    if (retry == "" && digits(reset)) {
+    if (retry == "" && strings.digits(reset)) {
       const left = (parseInt(reset) ?? 0) - clock.now() / 1000
       retry = `${left > 1 ? left : 1}`
     }
-    const delay = fetchPacing.refuse(key, retry)
-    fail fetchErrors.FetchRefused { code: status, message: fetchResultText.structuredLimited(label(source), status, (delay + 999) / 1000) }
+    fetchPacing.refuse(key, retry)
+    return fallThrough(false)
   }
   if (status == 404 && mode != "optional") {
     return fallThrough(false)
@@ -368,7 +410,7 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
     fetchPacing.answered(key)
   }
   const phrase = metadataProxy.statusPhrase(status)
-  return { ok: true, oversize: false, status, statusText: phrase == "" ? "OK" : phrase, bytes: response.body.length, text: utf8.repair(response.body), contentType: fetchTransport.header(response.headers, "content-type").toLowerCase(), headers: response.headers }
+  return { ok: true, oversize: false, status, statusText: phrase == "" ? "OK" : phrase, bytes: response.body.length, text: utf8.repair(response.body), contentType: fetchTransport.header(response.headers, "content-type").toLowerCase() }
 }
 
 function startsWithTag(text: string): bool {
@@ -394,8 +436,8 @@ function parseJsonArrayOrObject(source: string, res: ApiRead): json.Value fails 
   }
 }
 
-function result(res: ApiRead, extra: int, lines: string[], contentType: string, source: string): fetchContent.FetchedContent {
-  return { bytes: res.bytes + extra, code: res.status, codeText: res.statusText, content: lines.join("\n"), contentType, notice: terms(source), persistedPath: "", persistedSize: 0 }
+function result(res: ApiRead, extra: int, lines: string[], source: string): fetchContent.FetchedContent {
+  return { bytes: res.bytes + extra, code: res.status, codeText: res.statusText, content: lines.join("\n"), contentType: "text/markdown", notice: terms(source), persistedPath: "", persistedSize: 0 }
 }
 
 function bulleted(mut lines: string[], meta: string[]) {
@@ -407,8 +449,65 @@ function bulleted(mut lines: string[], meta: string[]) {
   }
 }
 
+function encoded(path: string): string {
+  return path.split("/").map(part => percent.component(part)).join("/")
+}
+
+function githubFolder(base: string, target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
+  const parts = target.name.split("/")
+  for (let n = 1; n <= parts.length && n <= MAX_REF_PARTS; n += 1) {
+    const ref = parts.slice(0, n).join("/")
+    const path = parts.slice(n).join("/")
+    const res = fetchApiEndpoint("github", `${base}/contents/${encoded(path)}?ref=${percent.component(ref)}`, "application/vnd.github+json", "required", 0)
+    const listed = res.ok ? parseJsonArrayOrObject("github", res) : null
+    if (listed == null || listed.kind != "list") {
+      continue
+    }
+    let lines = [`# ${target.owner}/${target.repo}${path == "" ? "" : `/${path}`} (${ref})`, ""]
+    for (const entry of maps(listed)) {
+      const folder = str(at(entry, "type")) == "dir"
+      const size = num(at(entry, "size"))
+      lines.push(`- ${str(at(entry, "name"))}${folder ? "/" : size == "" ? "" : ` (${textFormat.formatFileSize(parseInt(size) ?? 0)})`}`)
+    }
+    return result(res, 0, lines, "github")
+  }
+  return null
+}
+
+function gist(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
+  const res = fetchApiEndpoint("github", `https://api.github.com/gists/${target.name}`, "application/vnd.github+json", "required", 0)
+  if (!res.ok) {
+    return null
+  }
+  const item = parseJsonBody("github", res)
+  const about = str(at(item, "description"))
+  const author = str(at(obj(at(item, "owner")), "login"))
+  let lines = [`# ${about == "" ? `Gist ${target.name}` : about}`]
+  bulleted(lines, author == "" ? [] : [`Author: ${author}`])
+  for (const [name, held] of obj(at(item, "files"))) {
+    const file = obj(held)
+    const cut = at(file, "truncated")
+    lines.push("")
+    lines.push(`## ${name}`)
+    lines.push("")
+    lines.push(str(at(file, "content")))
+    if (cut == null || cut.kind != "bool" || !cut.bool) {
+      continue
+    }
+    lines.push("")
+    lines.push(fetchResultText.fileGoesOn(str(at(file, "raw_url"))))
+  }
+  return result(res, 0, lines, "github")
+}
+
 function github(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
-  const base = `https://api.github.com/repos/${webUrl.encodeURIComponent(target.owner)}/${webUrl.encodeURIComponent(target.repo)}`
+  if (target.kind == "gist") {
+    return gist(target)
+  }
+  const base = `https://api.github.com/repos/${percent.component(target.owner)}/${percent.component(target.repo)}`
+  if (target.kind == "folder") {
+    return githubFolder(base, target)
+  }
   if (target.kind == "repo") {
     const repoRes = fetchApiEndpoint("github", base, "application/vnd.github+json", "required", 0)
     if (!repoRes.ok) {
@@ -418,19 +517,19 @@ function github(target: Target): fetchContent.FetchedContent | null uses files, 
     const fullName = str(at(repo, "full_name")) == "" ? `${target.owner}/${target.repo}` : str(at(repo, "full_name"))
     const desc = str(at(repo, "description"))
     const license = str(at(obj(at(repo, "license")), "spdx_id")) == "" ? str(at(obj(at(repo, "license")), "name")) : str(at(obj(at(repo, "license")), "spdx_id"))
-    const topics = first(strings(at(repo, "topics")), MAX_LIST_ITEMS)
+    const topics = first(jsonvalue.strings(at(repo, "topics")), MAX_LIST_ITEMS)
     let readmeText = ""
     let readmeBytes = 0
     const readmeRes = fetchApiEndpoint("github", `${base}/readme`, "application/vnd.github+json", "optional", 0)
     if (readmeRes.ok) {
       readmeBytes = readmeRes.bytes
       try {
-        const readme = parseJsonBody("github", readmeRes)
-        const encoded = str(at(readme, "content"))
-        if (encoded != "" && str(at(readme, "encoding")).toLowerCase() == "base64") {
+        const file = parseJsonBody("github", readmeRes)
+        const encoded = str(at(file, "content"))
+        if (encoded != "" && str(at(file, "encoding")).toLowerCase() == "base64") {
           const decoded = wirebase64.decode(jsSpace.collapse(encoded).split(" ").join(""))
           if (decoded != null && decoded.length <= MAX_API_BYTES) {
-            readmeText = clip(utf8.repair(String.fromCharCode(...decoded)), MAX_README_CHARS)
+            readmeText = readme(utf8.repair(String.fromCharCode(...decoded)))
           }
         }
       } catch (e: fetchErrors.FetchRefused) {
@@ -478,7 +577,7 @@ function github(target: Target): fetchContent.FetchedContent | null uses files, 
       lines.push("")
       lines.push(readmeText)
     }
-    return result(repoRes, readmeBytes, lines, "application/json", "github")
+    return result(repoRes, readmeBytes, lines, "github")
   }
   const endpoint = target.kind == "pull" ? `${base}/pulls/${target.number}` : `${base}/issues/${target.number}`
   const itemRes = fetchApiEndpoint("github", endpoint, "application/vnd.github+json", "required", 0)
@@ -525,6 +624,14 @@ function github(target: Target): fetchContent.FetchedContent | null uses files, 
       lines.push(`- Diff: ${commits == "" ? "0" : commits} commits, ${changed == "" ? "0" : changed} files (+${num(at(item, "additions")) == "" ? "0" : num(at(item, "additions"))} / -${num(at(item, "deletions")) == "" ? "0" : num(at(item, "deletions"))})`)
     }
   }
+  const comments = parseInt(num(at(item, "comments"))) ?? 0
+  const reviewComments = target.kind == "pull" ? parseInt(num(at(item, "review_comments"))) ?? 0 : 0
+  if (comments > 0) {
+    lines.push(`- Comments: ${comments}`)
+  }
+  if (reviewComments > 0) {
+    lines.push(`- Review comments: ${reviewComments}`)
+  }
   if (labels.length > 0) {
     lines.push(`- Labels: ${labels.join(", ")}`)
   }
@@ -534,46 +641,113 @@ function github(target: Target): fetchContent.FetchedContent | null uses files, 
     lines.push("")
     lines.push(body)
   }
-  let commentBytes = 0
-  const comments = num(at(item, "comments"))
-  if (comments != "" && comments != "0") {
-    const commentsRes = fetchApiEndpoint("github", `${base}/issues/${target.number}/comments?per_page=${MAX_COMMENTS}`, "application/vnd.github+json", "optional", 0)
-    if (commentsRes.ok) {
-      commentBytes = commentsRes.bytes
-      try {
-        const raw = parseJsonArrayOrObject("github", commentsRes)
-        const list = maps(raw)
-        if (raw != null && raw.kind == "list" && list.length > 0) {
-          lines.push("")
-          lines.push("## Comments")
-          for (const c of list.slice(0, MAX_COMMENTS)) {
-            const who = str(at(obj(at(c, "user")), "login")) == "" ? "user" : str(at(obj(at(c, "user")), "login"))
-            const when = str(at(c, "created_at"))
-            const text = clip(str(at(c, "body")), MAX_COMMENT_CHARS)
-            if (text != "") {
-              lines.push("")
-              lines.push(`### ${who}${when == "" ? "" : ` (${when})`}`)
-              lines.push("")
-              lines.push(text)
-            }
-          }
-        }
-      } catch (e: fetchErrors.FetchRefused) {
-        commentBytes = 0
+  const talk = githubTalk("Comments", `${base}/issues/${target.number}/comments`, comments)
+  const review = githubTalk("Review comments", `${base}/pulls/${target.number}/comments`, reviewComments)
+  const reviews: Talk = target.kind == "pull" ? githubReviews(`${base}/pulls/${target.number}/reviews`) : { lines: [], bytes: 0 }
+  return result(itemRes, talk.bytes + review.bytes + reviews.bytes, [...lines, ...talk.lines, ...review.lines, ...reviews.lines], "github")
+}
+
+function githubReviews(address: string): Talk uses files, shell, network, clock, random {
+  const got = githubRows(`${address}?per_page=${COMMENTS_A_PAGE}`)
+  if (got == null) {
+    return { lines: [], bytes: 0 }
+  }
+  let lines: string[] = []
+  for (const row of got.rows) {
+    const text = clip(str(at(row, "body")), MAX_COMMENT_CHARS)
+    if (text == "") {
+      continue
+    }
+    const who = str(at(obj(at(row, "user")), "login"))
+    const state = str(at(row, "state")).toLowerCase().split("_").join(" ")
+    const when = str(at(row, "submitted_at"))
+    lines.push("")
+    lines.push(`### ${who == "" ? "user" : who}${state == "" || state == "commented" ? "" : `, ${state}`}${when == "" ? "" : ` (${when})`}`)
+    lines.push("")
+    lines.push(text)
+  }
+  return { lines: lines.length == 0 ? [] : ["", "## Reviews", ...lines], bytes: got.bytes }
+}
+
+function githubRows(address: string): Rows | null uses files, shell, network, clock, random {
+  try {
+    const res = fetchApiEndpoint("github", address, "application/vnd.github+json", "optional", 0)
+    const said = res.ok ? parseJsonArrayOrObject("github", res) : null
+    return said != null && said.kind == "list" ? { rows: maps(said), bytes: res.bytes } : null
+  } catch (e: fetchErrors.FetchRefused) {
+    return null
+  }
+}
+
+function botOf(row: Map<string, json.Value>): string {
+  const user = obj(at(row, "user"))
+  return str(at(user, "type")) == "Bot" ? str(at(user, "login")) : ""
+}
+
+function githubTalk(heading: string, address: string, count: int): Talk uses files, shell, network, clock, random {
+  if (count == 0) {
+    return { lines: [], bytes: 0 }
+  }
+  let parts: TalkPart[] = []
+  let bots: Map<string, int> = new Map()
+  let bytes = 0
+  const last = (count + COMMENTS_A_PAGE - 1) / COMMENTS_A_PAGE
+  for (const page of last == 1 ? [1] : [1, last]) {
+    const from = (page - 1) * COMMENTS_A_PAGE + 1
+    if (page > 2) {
+      parts.push({ note: fetchResultText.commentsElsewhere(COMMENTS_A_PAGE + 1, from - 1, count, `${address}?per_page=${COMMENTS_A_PAGE}&page=2`), row: new Map() })
+    }
+    const place = `${address}?per_page=${COMMENTS_A_PAGE}&page=${page}`
+    const got = githubRows(place)
+    if (got == null) {
+      parts.push({ note: fetchResultText.commentsElsewhere(from, min(count, from + COMMENTS_A_PAGE - 1), count, place), row: new Map() })
+      continue
+    }
+    bytes += got.bytes
+    for (const row of got.rows) {
+      parts.push({ note: "", row })
+      const bot = botOf(row)
+      if (bot != "") {
+        bots.set(bot, (bots.get(bot) ?? 0) + 1)
       }
     }
   }
-  return result(itemRes, commentBytes, lines, "application/json", "github")
+  let lines = ["", `## ${heading}`]
+  let past: Map<string, int> = new Map()
+  for (const { note, row } of parts) {
+    if (note != "") {
+      lines.push("")
+      lines.push(note)
+      continue
+    }
+    const bot = botOf(row)
+    const written = bots.get(bot) ?? 0
+    past.set(bot, (past.get(bot) ?? 0) + 1)
+    const repeats = written > COMMENTS_OF_A_BOT
+    const text = clip(str(at(row, "body")), MAX_COMMENT_CHARS)
+    if (text == "" || repeats && (past.get(bot) ?? 0) < written) {
+      continue
+    }
+    const who = str(at(obj(at(row, "user")), "login"))
+    const path = str(at(row, "path"))
+    const line = num(at(row, "line")) == "" ? num(at(row, "original_line")) : num(at(row, "line"))
+    const when = str(at(row, "created_at"))
+    lines.push("")
+    lines.push(`### ${who == "" ? "user" : who}${path == "" ? "" : ` on ${path}${line == "" ? "" : `:${line}`}`}${when == "" ? "" : ` (${when})`}${repeats ? fetchResultText.lastOfBot(written) : ""}`)
+    lines.push("")
+    lines.push(text)
+  }
+  return { lines, bytes }
 }
 
 function npm(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
   const slash = target.name.indexOf("/")
-  const encoded = target.name.startsWith("@") && slash > 0 ? `@${webUrl.encodeURIComponent(target.name.slice(1, slash))}%2F${webUrl.encodeURIComponent(target.name.slice(slash + 1))}` : webUrl.encodeURIComponent(target.name)
+  const encoded = target.name.startsWith("@") && slash > 0 ? `@${percent.component(target.name.slice(1, slash))}%2F${percent.component(target.name.slice(slash + 1))}` : percent.component(target.name)
   const apiUrl = `https://registry.npmjs.org/${encoded}`
   let res = fetchApiEndpoint("npm", apiUrl, "application/json", "registry", 0)
   let packument: Map<string, json.Value> = new Map()
   if (!res.ok && res.oversize) {
-    res = fetchApiEndpoint("npm", `${apiUrl}/${webUrl.encodeURIComponent(target.version == "" ? "latest" : target.version)}`, "application/json", "required", 0)
+    res = fetchApiEndpoint("npm", `${apiUrl}/${percent.component(target.version == "" ? "latest" : target.version)}`, "application/json", "required", 0)
     if (!res.ok) {
       return null
     }
@@ -626,10 +800,10 @@ function npm(target: Target): fetchContent.FetchedContent | null uses files, she
   }
   const repoUrl = str(at(obj(repository), "url")) != "" ? str(at(obj(repository), "url")) : str(repository)
   const verKeywords = at(verObj, "keywords")
-  const keywords = first(verKeywords != null && verKeywords.kind == "list" ? strings(verKeywords) : strings(at(packument, "keywords")), MAX_LIST_ITEMS)
+  const keywords = first(verKeywords != null && verKeywords.kind == "list" ? jsonvalue.strings(verKeywords) : jsonvalue.strings(at(packument, "keywords")), MAX_LIST_ITEMS)
   const dependencies = obj(at(verObj, "dependencies")).keys()
   const readmeRaw = str(at(verObj, "readme")) == "" ? str(at(packument, "readme")) : str(at(verObj, "readme"))
-  const readme = clip(readmeRaw, MAX_README_CHARS)
+  const readmeText = readme(readmeRaw)
   let lines = [`# ${name}${chosen == "" ? "" : ` (${chosen})`}`]
   if (desc != "") {
     lines.push("")
@@ -658,17 +832,17 @@ function npm(target: Target): fetchContent.FetchedContent | null uses files, she
     meta.push(`Dependencies (${dependencies.length}): ${first(dependencies, MAX_LIST_ITEMS).join(", ")}`)
   }
   bulleted(lines, meta)
-  if (readme != "") {
+  if (readmeText != "") {
     lines.push("")
     lines.push("## README")
     lines.push("")
-    lines.push(readme)
+    lines.push(readmeText)
   }
-  return result(res, 0, lines, "application/json", "npm")
+  return result(res, 0, lines, "npm")
 }
 
 function pypi(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
-  const apiUrl = target.version != "" ? `https://pypi.org/pypi/${webUrl.encodeURIComponent(target.name)}/${webUrl.encodeURIComponent(target.version)}/json` : `https://pypi.org/pypi/${webUrl.encodeURIComponent(target.name)}/json`
+  const apiUrl = target.version != "" ? `https://pypi.org/pypi/${percent.component(target.name)}/${percent.component(target.version)}/json` : `https://pypi.org/pypi/${percent.component(target.name)}/json`
   const res = fetchApiEndpoint("pypi", apiUrl, "application/json", "registry", 0)
   if (!res.ok) {
     return null
@@ -680,8 +854,8 @@ function pypi(target: Target): fetchContent.FetchedContent | null uses files, sh
   const license = str(at(info, "license_expression")) == "" ? str(at(info, "license")) : str(at(info, "license_expression"))
   const requiresPython = str(at(info, "requires_python"))
   const homePage = str(at(info, "home_page")) == "" ? str(at(info, "project_url")) : str(at(info, "home_page"))
-  const requiresDist = first(strings(at(info, "requires_dist")), MAX_LIST_ITEMS)
-  const description = clip(str(at(info, "description")), MAX_README_CHARS)
+  const requiresDist = first(jsonvalue.strings(at(info, "requires_dist")), MAX_LIST_ITEMS)
+  const description = readme(str(at(info, "description")))
   let lines = [`# ${name}${version == "" ? "" : ` (${version})`}`]
   if (summary != "") {
     lines.push("")
@@ -721,11 +895,11 @@ function pypi(target: Target): fetchContent.FetchedContent | null uses files, sh
     lines.push("")
     lines.push(description)
   }
-  return result(res, 0, lines, "application/json", "pypi")
+  return result(res, 0, lines, "pypi")
 }
 
 function crates(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
-  const res = fetchApiEndpoint("crates", `https://crates.io/api/v1/crates/${webUrl.encodeURIComponent(target.name)}`, "application/json", "required", 0)
+  const res = fetchApiEndpoint("crates", `https://crates.io/api/v1/crates/${percent.component(target.name)}`, "application/json", "required", 0)
   if (!res.ok) {
     return null
   }
@@ -749,7 +923,7 @@ function crates(target: Target): fetchContent.FetchedContent | null uses files, 
   const license = str(at(verObj, "license"))
   const repo = str(at(crate, "repository"))
   const homepage = str(at(crate, "homepage"))
-  const docs = str(at(crate, "documentation")) != "" ? str(at(crate, "documentation")) : name == "" ? "" : `https://docs.rs/${webUrl.encodeURIComponent(name)}`
+  const docs = str(at(crate, "documentation")) != "" ? str(at(crate, "documentation")) : name == "" ? "" : `https://docs.rs/${percent.component(name)}`
   const downloads = num(at(crate, "downloads"))
   let categories: string[] = []
   for (const c of maps(at(body, "categories"))) {
@@ -789,7 +963,7 @@ function crates(target: Target): fetchContent.FetchedContent | null uses files, 
     meta.push(`Keywords: ${keywords.join(", ")}`)
   }
   bulleted(lines, meta)
-  return result(res, 0, lines, "application/json", "crates")
+  return result(res, 0, lines, "crates")
 }
 
 function tagBody(xml: string, tag: string, from: int): string | null {
@@ -798,7 +972,7 @@ function tagBody(xml: string, tag: string, from: int): string | null {
   let at = lower.indexOf(open, from)
   while (at != -1) {
     const after = at + open.length
-    if (after < lower.length && !extractHtml.wordByte(lower.charCodeAt(after))) {
+    if (after < lower.length && !asciiKinds.word(lower.charCodeAt(after))) {
       const start = lower.indexOf(">", after)
       if (start == -1) {
         return null
@@ -817,7 +991,7 @@ function xmlTagText(xml: string, tag: string): string {
 }
 
 function arxiv(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
-  const res = fetchApiEndpoint("arxiv", `https://export.arxiv.org/api/query?id_list=${webUrl.encodeURIComponent(target.name)}`, "application/atom+xml, application/xml, text/xml", "required", 0)
+  const res = fetchApiEndpoint("arxiv", `https://export.arxiv.org/api/query?id_list=${percent.component(target.name)}`, "application/atom+xml, application/xml, text/xml", "required", 0)
   if (!res.ok) {
     return null
   }
@@ -867,7 +1041,7 @@ function arxiv(target: Target): fetchContent.FetchedContent | null uses files, s
     if (close == -1) {
       break
     }
-    if (after < lower.length && !extractHtml.wordByte(lower.charCodeAt(after))) {
+    if (after < lower.length && !asciiKinds.word(lower.charCodeAt(after))) {
       const attrs = entry.slice(after, close)
       const term = htmlText.readAttribute(attrs.endsWith("/") ? attrs.slice(0, attrs.length - 1) : attrs, "term") ?? ""
       if (term != "") {
@@ -902,7 +1076,7 @@ function arxiv(target: Target): fetchContent.FetchedContent | null uses files, s
     lines.push("")
     lines.push(summary)
   }
-  return result(res, 0, lines, "application/atom+xml", "arxiv")
+  return result(res, 0, lines, "arxiv")
 }
 
 function richToText(raw: string): string {
@@ -912,7 +1086,7 @@ function richToText(raw: string): string {
   let at = 0
   while (at < raw.length) {
     const start = lower.indexOf("<pre", at)
-    if (start == -1 || start + 4 < lower.length && extractHtml.wordByte(lower.charCodeAt(start + 4))) {
+    if (start == -1 || start + 4 < lower.length && asciiKinds.word(lower.charCodeAt(start + 4))) {
       if (start == -1) {
         out += raw.slice(at)
         break
@@ -967,7 +1141,7 @@ function backoff(body: Map<string, json.Value>) uses clock, random {
 }
 
 function stackoverflow(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
-  const question = webUrl.encodeURIComponent(target.number)
+  const question = percent.component(target.number)
   const qRes = fetchApiEndpoint("stackoverflow", `https://api.stackexchange.com/2.3/questions/${question}?site=stackoverflow&filter=withbody`, "application/json", "required", 0)
   if (!qRes.ok) {
     return null
@@ -990,7 +1164,7 @@ function stackoverflow(target: Target): fetchContent.FetchedContent | null uses 
   const answered = at(q, "is_answered")
   const isAnswered = answered != null && answered.kind == "bool" && answered.bool
   const author = htmlText.htmlToText(str(at(obj(at(q, "owner")), "display_name")))
-  const tags = first(strings(at(q, "tags")), MAX_LIST_ITEMS)
+  const tags = first(jsonvalue.strings(at(q, "tags")), MAX_LIST_ITEMS)
   const questionText = clip(richToText(str(at(q, "body"))), MAX_BODY_CHARS)
   let lines = [`# ${title}`, "", `- Question ID: ${target.number}`, `- Score: ${score}`, `- Answers: ${answerCount}${isAnswered ? " (answered)" : ""}`]
   if (author != "") {
@@ -1022,7 +1196,7 @@ function stackoverflow(target: Target): fetchContent.FetchedContent | null uses 
             const acceptedValue = at(ans, "is_accepted")
             const accepted = acceptedValue != null && acceptedValue.kind == "bool" && acceptedValue.bool
             const aAuthor = htmlText.htmlToText(str(at(obj(at(ans, "owner")), "display_name"))) == "" ? "user" : htmlText.htmlToText(str(at(obj(at(ans, "owner")), "display_name")))
-            const aText = clip(richToText(str(at(ans, "body"))), MAX_COMMENT_CHARS)
+            const aText = clip(richToText(str(at(ans, "body"))), MAX_BODY_CHARS)
             if (aText != "") {
               lines.push("")
               lines.push(`### ${accepted ? "Accepted Answer" : "Answer"} (Score: ${aScore}, by ${aAuthor})`)
@@ -1036,7 +1210,7 @@ function stackoverflow(target: Target): fetchContent.FetchedContent | null uses 
       }
     }
   }
-  return result(qRes, ansBytes, lines, "application/json", "stackoverflow")
+  return result(qRes, ansBytes, lines, "stackoverflow")
 }
 
 function tryStructuredFetch(url: string): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {

@@ -27,7 +27,7 @@ function parseOperatorPauseDirective(text: string): OperatorPauseVerdict {
       j += 1
     }
     if (j >= tokens.length || WORK_OBJECTS.includes(tokens[j])) {
-      return { kind: "pause", directive: raw.slice(0, 120) }
+      return { kind: "pause", directive: utf8.slice(raw, 0, 120) }
     }
   }
   return { kind: "none" }

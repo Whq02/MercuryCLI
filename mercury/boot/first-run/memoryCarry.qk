@@ -1,5 +1,5 @@
 const LIBRARY_FILES = ["current.jsonl", "library.json", "embeddings.json", "signals.json", "signal-weights.json", "usage.json", "pins.json", "pinned-status.json", "front-page.md", "handover.json", "maintenance.jsonl", "journal.md"]
-const PAGE = regex.compile("^(?:(?:topic|archive)-.+\\.md|consuming-.+\\.jsonl|batch-\\d+-\\d+\\.json)$", "")
+const PAGE = regex.compile("^(?:(?:topic|archive)-.+\\.md|(?:consuming|striking)-.+\\.jsonl|batch-\\d+-\\d+\\.json)$", "")
 
 function selected(project: string): string[] uses files fails files.NotFound | files.Denied {
   const style = filesPath.style()
@@ -21,17 +21,17 @@ function missing(source: string, target: string, since: int, mut fresh: Set<stri
   if (names.length == 0) return 0
   let at = target
   for (const part of ["memory", "library"]) {
-    at = projectCarry.joined(at, part)
+    at = filesPath.join(at, part)
     const kind = projectCarry.kind(at)
     if (kind != "" && kind != "folder") fail projectCarry.Linked
   }
   const existing = projectCarry.kind(at) == "folder"
   let kept = 0
   for (const name of names) {
-    const old = projectCarry.joined(source, name)
+    const old = filesPath.join(source, name)
     const oldStat = files.lstat(old)
     if (existing && oldStat.modified <= since) continue
-    const here = projectCarry.joined(target, name)
+    const here = filesPath.join(target, name)
     const prior = projectCarry.inspect(here)
     if (prior == null) {
       fresh.add(name)
@@ -46,8 +46,8 @@ function publish(from: string, to: string) uses files fails files.NotFound | fil
   let source = from
   let target = to
   for (const part of ["memory", "library"]) {
-    source = projectCarry.joined(source, part)
-    target = projectCarry.joined(target, part)
+    source = filesPath.join(source, part)
+    target = filesPath.join(target, part)
     if (projectCarry.kind(source) != "folder") fail projectCarry.Unverified
     if (projectCarry.kind(target) == "") files.privateDir(target)
     if (projectCarry.kind(target) != "folder") fail projectCarry.Occupied
@@ -55,7 +55,7 @@ function publish(from: string, to: string) uses files fails files.NotFound | fil
   const here = files.lstat(target)
   for (const file of files.list(source)) {
     if (file.kind != "file" || !profileCarry.current() || !projectCarry.sameNode(here, files.lstat(target))) fail projectCarry.Unverified
-    projectCarry.addFile(projectCarry.joined(source, file.name), projectCarry.joined(target, file.name))
+    projectCarry.addFile(filesPath.join(source, file.name), filesPath.join(target, file.name))
   }
   files.sync(target)
 }

@@ -1,0 +1,97 @@
+type HeldKey = { key: int, scan: int, flags: int }
+
+const HOOK_KEYBOARD = 13
+const HELD_UP = 0x80
+const HELD_EXTENDED = 0x01
+const KEY_LETTER = 0x04
+const KEY_BY_SCAN = 0x08
+const LETTER_KEY = 0xe7
+const NAMED_KEYS = [0x03, 0x13, 0x2c, 0x90]
+const HELD_MOST = 400
+const MESSAGE_BYTES = 48
+
+let hook = 0
+let answers = 0
+let held: HeldKey[] = []
+
+door function holding(): bool {
+  return hook != 0
+}
+
+door function anyHeld(): bool {
+  return held.length > 0
+}
+
+door function took(event: int): bool uses shell {
+  if (system.word(event + 16, 8) == winDesktop.OWN_KEYS || held.length >= HELD_MOST) {
+    return false
+  }
+  held.push({ key: system.word(event, 4), scan: system.word(event + 4, 4), flags: system.word(event + 8, 4) })
+  return true
+}
+
+door function pressed(code: int, message: int, event: int): int uses shell {
+  const next = winBackground.user("CallNextHookEx") catch (e: system.Missing) {
+    return 0
+  }
+  const taken = system.call(next, "pppp>p", [0, code, message, event])
+  return taken != 0 ? taken : code == 0 && event != 0 && took(event) ? 1 : 0
+}
+
+door function hold() uses shell fails system.Missing {
+  if (hook != 0) {
+    return
+  }
+  answers = answers == 0 ? system.callback(pressed) : answers
+  const own = system.call(winDesktop.fn(winDesktop.KERNEL32, "GetModuleHandleW"), "p>p", [0])
+  hook = system.call(winBackground.user("SetWindowsHookExW"), "pppp>p", [HOOK_KEYBOARD, answers, own, 0])
+}
+
+door function takeIn() uses shell fails system.Missing {
+  const message = system.memory(MESSAGE_BYTES)
+  system.call(winBackground.user("PeekMessageW"), "ppppp>i", [message, 0, 0, 0, 0])
+  system.release(message)
+}
+
+door function pause(ms: int) uses shell, clock fails system.Missing {
+  const end = clock.awake() + ms
+  while (hook != 0) {
+    takeIn()
+    if (clock.awake() >= end) {
+      return
+    }
+    clock.sleep(1)
+  }
+  clock.sleep(max(0, end - clock.awake()))
+}
+
+function again(key: HeldKey): int[] {
+  const flags = (key.flags & HELD_EXTENDED) | ((key.flags & HELD_UP) != 0 ? winDesktop.KEY_UP : 0)
+  if (key.key == LETTER_KEY) {
+    return winDesktop.keyInput(0, key.scan, flags | KEY_LETTER)
+  }
+  return key.scan == 0 || NAMED_KEYS.includes(key.key) ? winDesktop.keyInput(key.key, key.scan, flags) : winDesktop.keyInput(0, key.scan, flags | KEY_BY_SCAN)
+}
+
+door function replay() uses shell fails system.Missing | winDesktop.WinFault {
+  while (held.length > 0) {
+    const keys = held
+    held = []
+    winDesktop.send(keys.map(again))
+  }
+}
+
+door function letGo() uses shell fails system.Missing | winDesktop.WinFault {
+  if (hook == 0) {
+    return
+  }
+  const unhook = winBackground.user("UnhookWindowsHookEx")
+  try {
+    takeIn()
+    replay()
+  } finally {
+    system.call(unhook, "p>i", [hook])
+    hook = 0
+  }
+  replay()
+}

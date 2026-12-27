@@ -1,6 +1,4 @@
-type EngineRelease = { build: string, commit: string }
-
-type EngineLlamaFacts = { found: bool, binary?: string, pinned?: bool, refused?: string, refusals?: localEngineLlama.LlamaRefusal[], gpu?: localEngineModels.EngineGpu, runtime: string, release: EngineRelease, version?: string, build?: string, commit?: string }
+type EngineLlamaFacts = { found: bool, binary?: string, refused?: string, refusals?: localEngineLlama.LlamaRefusal[], gpu?: localEngineModels.EngineGpu, runtime: string, build?: string, commit?: string }
 
 function usage(): string {
   return `usage: ${product.binaryName()} ${localEngineIdentity.ENGINE_FLAG} --version | models [--json] | pull REPO | serve MODEL [flags] | install`
@@ -9,10 +7,9 @@ function usage(): string {
 function readLlamaFacts(onAsk: ((asked: string) => void uses clock, screen) | null): EngineLlamaFacts uses files, shell, clock, screen {
   const runtime = localEngineLlama.llamaRuntimeBin()
   const resolved = localEngineLlama.resolveLlamaServer(localEngineServe.engineLineNeeds(), "auto", onAsk)
-  let facts: EngineLlamaFacts = { found: resolved.found, runtime, release: { build: localEngineIdentity.LLAMACPP_RELEASE.build, commit: localEngineIdentity.LLAMACPP_RELEASE.commit } }
+  let facts: EngineLlamaFacts = { found: resolved.found, runtime }
   if (resolved.found) {
     facts.binary = resolved.binary
-    facts.pinned = resolved.pinned
   }
   if (resolved.refused != null) {
     facts.refused = resolved.refused
@@ -22,9 +19,6 @@ function readLlamaFacts(onAsk: ((asked: string) => void uses clock, screen) | nu
   }
   if (resolved.gpu != null) {
     facts.gpu = resolved.gpu
-  }
-  if (resolved.version != null) {
-    facts.version = resolved.version
   }
   if (resolved.build != null) {
     facts.build = resolved.build
@@ -123,7 +117,7 @@ function runLocalEngine(argv: string[]): int uses files, shell, network, clock, 
       out(have == 0 ? `[${localEngineIdentity.ENGINE_SPEAKER}] downloading ${named} (${gb(gguf.bytes)} GB) from Hugging Face\n` : `[${localEngineIdentity.ENGINE_SPEAKER}] resuming ${named} from Hugging Face${itemGap.GAP}${gb(have)} of ${gb(gguf.bytes)} GB on disk, ${gb(gguf.bytes - have)} GB left\n`)
     }
     try {
-      const outcome = localEnginePull.pullGguf(root, gguf, onStart)
+      const outcome = localEnginePull.pullGguf(root, gguf, onStart, line => out(`[${localEngineIdentity.ENGINE_SPEAKER}] ${line}\n`))
       out(`[${localEngineIdentity.ENGINE_SPEAKER}] ${gguf.repo}: ${outcome.bytes} bytes on disk${itemGap.GAP}sha256 verified${outcome.downloaded ? "" : `${itemGap.GAP}already in the cache`}\n`)
       return 0
     } catch (e: localEnginePull.GgufPullError) {

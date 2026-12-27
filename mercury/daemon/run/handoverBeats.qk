@@ -46,6 +46,14 @@ door function lockBeatDue(): bool {
   return true
 }
 
+door function dueIn(sweeps: bool): int {
+  const now = clock.mark()
+  const sweep = nextSweep
+  const lock = nextLockBeat
+  const swept = !sweeps ? clock.NO_DEADLINE : sweep == null ? 0 : max(0, sweep - now)
+  return !lockBeatOn ? swept : lock == null ? 0 : min(swept, max(0, lock - now))
+}
+
 door function stopLockBeat() {
   lockBeatOn = false
 }
@@ -75,7 +83,7 @@ function askPreGatePredecessorsToLeave() uses files, shell, screen, network, clo
     return
   }
   for (const pid of status.helperPidSocketsOnDisk()) {
-    if (pid != shell.self() && !ownerWatch.isProcessAlive(pid) && daemonHome.daemonHomeStands("the departed-helper sweep")) {
+    if (pid != shell.self() && !pidAlive.pidAlive(pid) && daemonHome.daemonHomeStands("the departed-helper sweep")) {
       try {
         daemonHome.removed(controlSocket.predecessorSockPath(pid))
       } catch (e: controlSocket.ControlFolder) {
@@ -92,7 +100,7 @@ function askPreGatePredecessorsToLeave() uses files, shell, screen, network, clo
       continue
     }
     const reply = handover.forwardFrame(path, helloFrame(), 1500)
-    if (!reply.ok || protocol.text(reply.fields, "op") != "hello" || protocol.number(reply.fields, "pid") != pid || (protocol.number(reply.fields, "proto") ?? 0) >= handover.OPERATOR_GATE_PROTO || (protocol.number(reply.fields, "live") ?? 0) > 0 || !ownerWatch.isProcessAlive(pid)) {
+    if (!reply.ok || jsonvalue.textAt(reply.fields, "op") != "hello" || jsonvalue.intOf(reply.fields.get("pid")) != pid || (jsonvalue.intOf(reply.fields.get("proto")) ?? 0) >= handover.OPERATOR_GATE_PROTO || (jsonvalue.intOf(reply.fields.get("live")) ?? 0) > 0 || !pidAlive.pidAlive(pid)) {
       noteRead(pid, 0)
       continue
     }
@@ -103,7 +111,7 @@ function askPreGatePredecessorsToLeave() uses files, shell, screen, network, clo
       continue
     }
     noteRead(pid, 0)
-    daemonLogStamp.say(`[daemon] the daemon this one took over from (pid ${pid}, v${protocol.text(reply.fields, "version")}) predates the operator gate, holds no live session and has not left on its own \u{2014} asking it to leave`)
+    daemonLogStamp.say(`[daemon] the daemon this one took over from (pid ${pid}, v${jsonvalue.textAt(reply.fields, "version")}) predates the operator gate, holds no live session and has not left on its own \u{2014} asking it to leave`)
     handover.forwardFrame(path, leaveFrame(), 3000)
   }
 }
@@ -120,8 +128,14 @@ function lockBeat() uses files, shell, random, screen, clock {
     return
   }
   daemonRunState.lockTaken(taken)
+  ownLine.shows(daemonMain.OWN_LINE)
   stopLockBeat()
   daemonLogStamp.say(`[daemon] handover from pid ${handover.predecessorPid()}: the predecessor released the daemon lock \u{2014} this daemon holds it now`)
+  try {
+    park.takeBackMarksOfTheOneBefore()
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] what the predecessor wrote on the chats that came along was not taken back: ${e.words}`)
+  }
 }
 
 function beat() uses files, shell, screen, network, clock, random {

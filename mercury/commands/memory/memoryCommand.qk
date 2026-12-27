@@ -10,11 +10,11 @@ function statsReply(): string uses files, shell, clock {
       refusals += 1
     }
   }
-  const verbs = memoryVerbs.memoryVerbsEnabled() ? "Retain/Recall/Reflect/Correct available" : "memory verbs absent \u{2014} unknown"
+  const verbs = mnemePaths.isMnemeEnabled() ? "Retain/Recall/Reflect/Correct available" : "memory verbs absent \u{2014} unknown"
   const key = mnemePaths.mnemeProjectKey()
   const own = mnemePaths.mnemeLibraryDir()
   const records = key == null ? null : mnemePaths.projectRecordsDir(key)
-  const base = mnemePaths.getMemoryBaseDir()
+  const base = settings.home()
   let roots: string[] = []
   if (own != null) {
     roots.push(own)
@@ -23,17 +23,14 @@ function statsReply(): string uses files, shell, clock {
     roots.push(records)
   }
   const last = status.lastConsolidatedAt
-  const unread = mnemeUnread.mnemeUnreadSentence(roots, base == null ? [] : [paths.join(gitRoot.style(), base, "projects")])
+  const unread = mnemeUnread.mnemeUnreadSentence(roots, base == null ? [] : [paths.join(filesPath.style(), base, "projects")])
   let lines = [
-    `buffer: ${memoryCentreLayout.plurals(status.buffered, "row")}${status.pendingConsuming > 0 ? ` (+${status.pendingConsuming} mid-consolidation)` : ""}`,
+    `buffer: ${memoryCentreLayout.plurals(status.buffered, "row")}`,
     `library: ${memoryCentreLayout.plurals(status.topicCount, "topic page")}${itemGap.GAP}${memoryCentreLayout.plurals(status.entryCount, "live fact")}${itemGap.GAP}${status.historyCount} in history`,
     `last consolidation: ${last == null ? "never" : entryPage.stampLocalIso(localtime.load(), last)}${itemGap.GAP}due now: ${status.due ? `yes (${status.dueReason ?? ""})` : "no"}`,
     `validator refusals (last ${memoryCentreLayout.plurals(receipts.length, "maintenance run")}): ${refusals}`,
     verbs
   ]
-  if (status.degraded.length > 0) {
-    lines.push(`degraded: ${status.degraded.join(itemGap.GAP)}`)
-  }
   if (unread != null) {
     lines.push(unread)
   }

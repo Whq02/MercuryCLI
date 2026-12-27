@@ -22,7 +22,12 @@ function recordPath(name: string): string uses files, shell fails hostStore.Host
   if (!hostBoxes.boxNameFits(name)) {
     fail hostStore.HostFailed { message: `Invalid box name: ${name}` }
   }
-  return hostStore.joined(hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "services")), `${name}.json`)
+  return filesPath.join(hostStore.ensureDirectory(filesPath.join(hostStore.hostDirectory(), "services")), `${name}.json`)
+}
+
+function recordIn(text: string): BoxServiceRecord | null {
+  const read = catch json.parse<BoxServiceRecord>(text)
+  return read.ok ? read.value : null
 }
 
 function readBoxService(name: string): BoxServiceRecord | null uses files, shell {
@@ -32,17 +37,16 @@ function readBoxService(name: string): BoxServiceRecord | null uses files, shell
   const text = files.read(path) catch {
     return null
   }
-  const read = catch json.parse<BoxServiceRecord>(text)
-  return read.ok ? read.value : null
+  return recordIn(text)
 }
 
-function writeBoxService(record: BoxServiceRecord) uses files, shell, clock, random fails hostStore.HostFailed {
-  try {
-    fileStore.publishAtomicSync(recordPath(record.name), `${json.stringify(record)}\n`, { mode: 384 })
-  } catch (e: hostStore.HostFailed) {
-    fail e
-  } catch {
-    fail hostStore.HostFailed { message: `The service record of ${record.name} could not be written.` }
+function changeBoxService(name: string, change: (held: BoxServiceRecord | null) => BoxServiceRecord | null) uses files, shell, clock fails hostStore.HostFailed {
+  const path = recordPath(name)
+  durablePublish.changed(path, text => {
+    const next = change(text == null ? null : recordIn(text))
+    return next == null ? null : `${json.stringify(next)}\n`
+  }, { mode: 0o600 }) catch {
+    fail hostStore.HostFailed { message: `The service record of ${name} could not be written.` }
   }
 }
 
@@ -70,17 +74,13 @@ function boxEndpointNotice(name: string, baseUrl: string, unreachable: bool): st
   return null
 }
 
-function noteBoxTurn(name: string, baseUrl: string, model: string, tokens: int, elapsedMs: int) uses files, shell, clock, random {
+function noteBoxTurn(name: string, baseUrl: string, model: string, tokens: int, elapsedMs: int) uses files, shell, clock {
   if (!name.startsWith("box-") || !hostBoxes.boxNameFits(name.slice(4)) || tokens <= 0 || elapsedMs <= 0) {
-    return
-  }
-  const record = readBoxService(name.slice(4))
-  if (record == null || record.baseUrl != baseUrl || record.model != model) {
     return
   }
   const count: float = tokens
   const spent: float = elapsedMs
-  writeBoxService({ ...record, tokensPerSecond: count / (spent / 1000.0), rateKind: "whole-turn" }) catch {
+  changeBoxService(name.slice(4), record => record == null || record.baseUrl != baseUrl || record.model != model ? null : { ...record, tokensPerSecond: count / (spent / 1000.0), rateKind: "whole-turn" }) catch {
   }
 }
 
@@ -128,8 +128,8 @@ function boxServiceDocument(box: hostBoxes.HostBox, name: string): string {
 function boxServiceCommand(box: hostBoxes.HostBox, action: "start" | "stop" | "status" | "uninstall", name: string): string fails hostStore.HostFailed {
   const label = boxServiceLabel(name)
   const files = boxServiceFiles(box, name)
-  const sh = boxExecution.shQuote
-  const ps = boxExecution.psQuote
+  const sh = shellQuoting.posixSingleQuote
+  const ps = hostSpawn.psQuote
   if (box.os == "darwin") {
     const uid = box.uid
     if (uid == null) {

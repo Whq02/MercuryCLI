@@ -70,7 +70,7 @@ function generate(program: schema.Program, chosen: schema.Target, mut object: re
   if (chosen.format == "pe") { plan = pe.plan(program, status != null, writes.length > 0, chosen.debug) }
   let target = plan == null ? chosen : pe.place(plan, chosen)
   if (target.format == "elf") {
-    target.start += elf.loader(program) ? 280 : callbackAbi.present(program) ? 56 : 0
+    target.start += elf.loader(program) ? 280 : callbackAbi.rooted(program) ? 56 : 0
   }
   let a = assembly.begin(program, front(target), target.debug)
   a.trace = relink.trace(object.active && status == null && !target.debug, object.stamp)
@@ -88,7 +88,7 @@ function generate(program: schema.Program, chosen: schema.Target, mut object: re
   }
   const bound = stackUse.report(program, target, a.frameBytes)
   if (bound.error != "") { return { words: [], size: 0, error: bound.error } }
-  if (a.trace.active) { relink.capture(object, a, program.scheduled, target, plan, bound) }
+  if (a.trace.active) { relink.capture(object, a, program, target, plan, bound) }
   const image = finish(a, target, plan, status != null)
   if (image.error == "" && listing) { screen.print(stackUse.text(bound.native, bound.job, bound.checked)) }
   return image

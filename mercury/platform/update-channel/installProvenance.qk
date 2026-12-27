@@ -1,4 +1,4 @@
-type InstallProvenanceKind = "nix" | "managed" | "development" | "standalone" | "unknown"
+type InstallProvenanceKind = "nix" | "mise" | "managed" | "development" | "standalone" | "unknown"
 
 type CoResident = { root: string, current: string | null }
 
@@ -7,7 +7,6 @@ type InstallProvenanceV1 = {
   version: string,
   activeRoot: string,
   invokedPath: string,
-  updateOwner: "nix" | "private-channel" | "source-build" | "none-known",
   evidence: string[],
   disagreements: string[],
   managedCoResident: CoResident | null
@@ -39,14 +38,14 @@ door function remember(p: InstallProvenanceV1) {
 
 function classifyInstallProvenance(f: InstallProbeFacts): InstallProvenanceV1 uses files {
   const dirOf = paths.dirname(filesPath.style(), f.invokedPath)
-  const nix = nixInstallRoot.root(f.invokedPath)
-  if (nix != null) {
-    return { kind: "nix", version: f.version, activeRoot: dirOf, invokedPath: f.invokedPath, updateOwner: "nix", evidence: [`${nix}/nix-support/mercury binds this payload \u{2014} Nix owns this install`], disagreements: [], managedCoResident: f.managedCoResident }
+  const owner = packageOwner.owner(f.invokedPath)
+  if (owner != null) {
+    return { kind: owner.kind, version: f.version, activeRoot: dirOf, invokedPath: f.invokedPath, evidence: [`${owner.evidence} binds this payload \u{2014} ${owner.name} owns this install`], disagreements: [], managedCoResident: f.managedCoResident }
   }
   const versionDir = f.entryVersionDir
   if (versionDir != null) {
     if (!f.entryManifestPresent) {
-      return { kind: "unknown", version: f.version, activeRoot: versionDir, invokedPath: f.invokedPath, updateOwner: "none-known", evidence: [`entry runs inside a versions layout (${versionDir})`, "payload manifest.json is MISSING beside the bundle \u{2014} conflicting evidence"], disagreements: ["versions layout without its payload manifest"], managedCoResident: null }
+      return { kind: "unknown", version: f.version, activeRoot: versionDir, invokedPath: f.invokedPath, evidence: [`entry runs inside a versions layout (${versionDir})`, "payload manifest.json is MISSING beside the bundle \u{2014} conflicting evidence"], disagreements: ["versions layout without its payload manifest"], managedCoResident: null }
     }
     let disagreements: string[] = []
     const pointer = f.currentPointer
@@ -64,27 +63,21 @@ function classifyInstallProvenance(f: InstallProbeFacts): InstallProvenanceV1 us
     if (pointer.state == "ok" && pointer.value == f.entryVersion) {
       evidence.push(`current.txt confirms ${pointer.value ?? ""}`)
     }
-    return { kind: "managed", version: f.version, activeRoot: versionDir, invokedPath: f.invokedPath, updateOwner: "private-channel", evidence, disagreements, managedCoResident: null }
+    return { kind: "managed", version: f.version, activeRoot: versionDir, invokedPath: f.invokedPath, evidence, disagreements, managedCoResident: null }
   }
   const checkout = f.devCheckoutRoot
   if (checkout != null) {
-    return { kind: "development", version: f.version, activeRoot: checkout, invokedPath: f.invokedPath, updateOwner: "source-build", evidence: ["build + mercury/ above the entry \u{2014} a source build (IP-04)"], disagreements: [], managedCoResident: null }
+    return { kind: "development", version: f.version, activeRoot: checkout, invokedPath: f.invokedPath, evidence: ["build + mercury/ above the entry \u{2014} a source build (IP-04)"], disagreements: [], managedCoResident: null }
   }
   const target = releaseTarget.releaseTargetOfThisSystem()
   const name = paths.basename(filesPath.style(), f.invokedPath)
   if (target != null && !f.entryManifestPresent && (name == releaseTarget.commandFileFor(target) || name == releaseTarget.archiveNameFor(target))) {
     const entry: files.Stat | null = files.stat(f.invokedPath) catch { null }
     if (entry != null && entry.kind == "file") {
-      return { kind: "standalone", version: f.version, activeRoot: dirOf, invokedPath: f.invokedPath, updateOwner: "none-known", evidence: [`native executable ${f.invokedPath} for ${target} outside a managed layout`], disagreements: [], managedCoResident: f.managedCoResident }
+      return { kind: "standalone", version: f.version, activeRoot: dirOf, invokedPath: f.invokedPath, evidence: [`native executable ${f.invokedPath} for ${target} outside a managed layout`], disagreements: [], managedCoResident: f.managedCoResident }
     }
   }
-  return { kind: "unknown", version: f.version, activeRoot: f.invokedPath != "" ? dirOf : "", invokedPath: f.invokedPath, updateOwner: "none-known", evidence: [f.invokedPath != "" ? "no managed layout, no dev markers, no complete release payload beside the entry" : "no entry path to classify"], disagreements: [], managedCoResident: f.managedCoResident }
-}
-
-function realpathSafe(path: string): string uses files {
-  return files.realpath(path) catch {
-    return path
-  }
+  return { kind: "unknown", version: f.version, activeRoot: f.invokedPath != "" ? dirOf : "", invokedPath: f.invokedPath, evidence: [f.invokedPath != "" ? "no managed layout, no dev markers, no complete release payload beside the entry" : "no entry path to classify"], disagreements: [], managedCoResident: f.managedCoResident }
 }
 
 function readPointer(path: string): Pointer uses files {
@@ -101,9 +94,9 @@ function readPointer(path: string): Pointer uses files {
 function gatherInstallProbeFacts(): InstallProbeFacts uses files, shell {
   const s = filesPath.style()
   const strip = (p: string) => windowsPaths.stripExtendedLengthPrefix(p)
-  const invokedPath = strip(realpathSafe(strip(installPath.installedProgram())))
+  const invokedPath = strip(quietly.real(strip(installPath.installedProgram())))
   const entryDir = invokedPath != "" ? paths.dirname(s, invokedPath) : ""
-  const versionsDir = strip(realpathSafe(strip(installLayout.resolveLayoutRoots().versionsDir)))
+  const versionsDir = strip(quietly.real(strip(installLayout.resolveLayoutRoots().versionsDir)))
   let entryVersionDir: string | null = null
   let entryVersion: string | null = null
   const rel = invokedPath != "" ? paths.relative(s, versionsDir, invokedPath) : null
@@ -158,8 +151,12 @@ function rebuildRemedy(root: string): string uses files {
 
 function provenanceGuidance(p: InstallProvenanceV1): string uses files {
   const cli = product.binaryName()
+  const owner = packageOwner.owner(p.invokedPath)
+  if (owner != null) {
+    return packageOwner.updateWords(owner)
+  }
   return match (p.kind) {
-    "nix" => nixInstallRoot.UPDATE_WORDS,
+    "nix" | "mise" => "",
     "managed" => `update with \`${cli} update\` (check: \`${cli} update --check\`; rollback: \`${cli} update --rollback\`)`,
     "development" => rebuildRemedy(p.activeRoot),
     "standalone" => `replace the standalone executable or adopt the managed layout with \`${cli} install\``,

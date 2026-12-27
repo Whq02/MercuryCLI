@@ -11,7 +11,7 @@ function completeSessionKitFromRoster(unresolved: sessionKit.SessionKitV1, roste
   const deltas = unresolved.deltas ?? kitStore.emptyKitDeltas()
   let mcp: string[] = []
   for (const name of roster.mcpNames) {
-    if (mcp.includes(name) || !sessionKit.isKitMcpName(name) || membership.isMcpOrgan(name) || !membership.kitMembership(unresolved, name)) {
+    if (mcp.includes(name) || !strings.idShaped(name) || membership.isMcpOrgan(name) || !membership.kitMembership(unresolved, name)) {
       continue
     }
     const owner = extensionOwnerOf(name)
@@ -55,7 +55,7 @@ function completeSessionKitFromRoster(unresolved: sessionKit.SessionKitV1, roste
   }
   let known: string[] = []
   for (const name of roster.mcpNames) {
-    if (sessionKit.isKitMcpName(name) && !membership.isMcpOrgan(name) && !known.includes(name)) {
+    if (strings.idShaped(name) && !membership.isMcpOrgan(name) && !known.includes(name)) {
       known.push(name)
     }
   }

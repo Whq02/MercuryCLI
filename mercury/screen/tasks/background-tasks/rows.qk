@@ -2,7 +2,7 @@ const WINDOW = 10
 const MISSION_IN_PROGRESS_CAP = 4
 const MISSION_PENDING_CAP = 6
 
-type BoardItem = { id: string, kind: "shell" | "monitor" | "agent" | "lead", shell: ShellDetailDialog.ShellCardFacts | null, crew: crewFacts.CrewmateFacts | null, work: connectorTypes.WorkRowV1 | null }
+type BoardItem = { id: string, kind: "shell" | "service" | "monitor" | "agent" | "lead", shell: ShellDetailDialog.ShellCardFacts | null, crew: crewFacts.CrewmateFacts | null, work: connectorTypes.WorkRowV1 | null }
 
 function elapsedOf(item: BoardItem, now: int): int | null {
   const shell = item.shell
@@ -12,6 +12,9 @@ function elapsedOf(item: BoardItem, now: int): int | null {
     return null
   }
   const ended = shell != null ? shell.endTime : crew != null ? crew.endedAt ?? 0 : 0
+  if (ended <= 0 && shell != null && !ShellDetailDialog.runs(shell)) {
+    return null
+  }
   return max(0, (ended > 0 ? ended : now) - started - (crew?.restedMs ?? 0))
 }
 

@@ -1,6 +1,6 @@
-const MAX_FILES_SCANNED = 3000
+const MAX_FILES_SCANNED = 100000
 
-const SKIP_DIRS = ["node_modules", ".git", "dist", "build", "out", "coverage", ".venv", "venv", "__pycache__", ".next", ".cache", "vendor", "target"]
+const SKIP_DIRS = [...structureQuery.SKIP_DIRS, "target"]
 
 const COLLATION = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789aAbBcCdDeEfFgGhHiIjJkKlLmMnNoOpPqQrRsStTuUvVwWxXyYzZ"
 
@@ -10,7 +10,7 @@ type DiscoveredFile = { abs: string, rel: string, lang: grammarRegistry.GrammarR
 
 type Unreadable = { path: string, error: string }
 
-type Discovered = { files: DiscoveredFile[], scanned: int, skippedUnsupported: int, truncatedWalk: bool, skippedNoGrammar: Map<string, int>, skippedUnreadable: int, firstUnreadable: Unreadable | null }
+type Discovered = { files: DiscoveredFile[], scanned: int, truncatedWalk: bool, skippedNoGrammar: Map<string, int>, skippedUnreadable: int, firstUnreadable: Unreadable | null }
 
 type FileGlob = { literal: string, prefix: string, test: regex.Regex | null }
 
@@ -57,7 +57,7 @@ function loadRootIgnoreRules(root: string): IgnoreRules uses files {
   const text = files.read(paths.join(filesPath.style(), root, ".gitignore")) catch {
     return rules
   }
-  const lines = text.split("\n").slice(0, 500)
+  const lines = text.split("\n")
   for (const l of lines) {
     if (l.trim().startsWith("!")) {
       return rules
@@ -176,10 +176,6 @@ function noteUnreadable(mut found: Discovered, path: string, error: string) {
   }
 }
 
-function nodeFailure(denied: bool, call: string, path: string): string {
-  return denied ? `EACCES: permission denied, ${call} '${path}'` : `ENOENT: no such file or directory, ${call} '${path}'`
-}
-
 function walk(mut w: Walk, dir: string, throughLink: bool) uses files {
   if (w.found.truncatedWalk) {
     return
@@ -189,10 +185,10 @@ function walk(mut w: Walk, dir: string, throughLink: bool) uses files {
   try {
     entries = files.list(dir)
   } catch (e: files.NotFound) {
-    noteUnreadable(w.found, shown, nodeFailure(false, "scandir", dir))
+    noteUnreadable(w.found, shown, structureQuery.nodeFailure(false, "scandir", dir))
     return
   } catch (e: files.Denied) {
-    noteUnreadable(w.found, shown, nodeFailure(true, "scandir", dir))
+    noteUnreadable(w.found, shown, structureQuery.nodeFailure(true, "scandir", dir))
     return
   }
   for (const entry of entries) {
@@ -211,10 +207,10 @@ function walk(mut w: Walk, dir: string, throughLink: bool) uses files {
       try {
         kind = files.stat(full).kind
       } catch (e: files.NotFound) {
-        noteUnreadable(w.found, rel, nodeFailure(false, "stat", full))
+        noteUnreadable(w.found, rel, structureQuery.nodeFailure(false, "stat", full))
         continue
       } catch (e: files.Denied) {
-        noteUnreadable(w.found, rel, nodeFailure(true, "stat", full))
+        noteUnreadable(w.found, rel, structureQuery.nodeFailure(true, "stat", full))
         continue
       }
     }
@@ -241,7 +237,6 @@ function walk(mut w: Walk, dir: string, throughLink: bool) uses files {
       }
       const only = w.langFilter
       if (only != null && lang.name != only.name) {
-        w.found.skippedUnsupported += 1
         continue
       }
       w.found.files.push({ abs: full, rel, lang, throughLink: w.trackLinks && linked })
@@ -258,7 +253,7 @@ function discoverPolyglotFiles(root: string, fileGlobs: string[] | null, langFil
       rootLinked = true
     }
   }
-  let w: Walk = { root, rules: loadRootIgnoreRules(root), globs: compileGlobs(structureScanPaths.normalizeFileGlobs(fileGlobs)), langFilter, trackLinks, found: { files: [], scanned: 0, skippedUnsupported: 0, truncatedWalk: false, skippedNoGrammar: new Map(), skippedUnreadable: 0, firstUnreadable: null } }
+  let w: Walk = { root, rules: loadRootIgnoreRules(root), globs: compileGlobs(structureScanPaths.normalizeFileGlobs(fileGlobs)), langFilter, trackLinks, found: { files: [], scanned: 0, truncatedWalk: false, skippedNoGrammar: new Map(), skippedUnreadable: 0, firstUnreadable: null } }
   walk(w, root, rootLinked)
   w.found.files.sort((a, b) => localeCompare(a.rel, b.rel))
   return w.found
@@ -270,9 +265,9 @@ function settle(langName: string, mut cache: Map<string, Compiled>, pattern: str
   return settled
 }
 
-function stoodIn(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, candidate: structurePattern.PatternCandidate, mut split: string | null): Stood | null uses files, shell, network, clock {
+function stoodIn(lang: grammarRegistry.GrammarRegistryEntry, candidate: structurePattern.PatternCandidate, mut split: string | null): Stood | null uses files, shell, network, clock {
   for (const stood of structurePattern.standInCandidates(lang.name, candidate)) {
-    const parsed = grammarFacility.parsePolyglot(engine, lang, stood.text, false) catch {
+    const parsed = grammarFacility.parsePolyglot(lang, stood.text, false) catch {
       return null
     }
     const tree = parsed.tree
@@ -312,19 +307,19 @@ function stoodIn(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry
   return null
 }
 
-function secondReading(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, kind: string, candidate: structurePattern.PatternCandidate): structurePattern.CompiledPattern[] uses files, shell, network, clock {
+function secondReading(lang: grammarRegistry.GrammarRegistryEntry, kind: string, candidate: structurePattern.PatternCandidate): structurePattern.CompiledPattern[] uses files, shell, network, clock {
   const reading = structurePattern.SECOND_READINGS.get(lang.name)
   if (reading == null || reading.type != kind) return []
   const written = candidate.text.slice(candidate.offset, candidate.offset + candidate.length)
   const at = reading.context.indexOf("<P>")
-  const parsed = grammarFacility.parsePolyglot(engine, lang, reading.context.split("<P>").join(written), false) catch {
+  const parsed = grammarFacility.parsePolyglot(lang, reading.context.split("<P>").join(written), false) catch {
     return []
   }
   const node = structurePattern.findExactSpanNode(parsed.tree, 0, at, at + written.length, null)
   return node < 0 || parsed.parseErrors.length > 0 ? [] : [structurePattern.compilePatternRoot(parsed.tree, node, false, null, new Map())]
 }
 
-function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, encoded: string, mut cache: Map<string, Compiled>): Compiled uses files, shell, network, clock {
+function compileFor(lang: grammarRegistry.GrammarRegistryEntry, encoded: string, mut cache: Map<string, Compiled>): Compiled uses files, shell, network, clock {
   const cached = cache.get(lang.name)
   if (cached != null) {
     return cached
@@ -336,7 +331,7 @@ function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegis
   let held: structurePattern.CompiledPattern | null = null
   for (const candidate of structurePattern.patternCandidates(lang.name, encoded)) {
     if (candidate.quoted && held != null) break
-    const parsed = grammarFacility.parsePolyglot(engine, lang, candidate.text, false) catch (e: grammarFacility.Unavailable) {
+    const parsed = grammarFacility.parsePolyglot(lang, candidate.text, false) catch (e: grammarFacility.Unavailable) {
       const refusal: Compiled = { pattern: null, note: e.note, textOnly: false }
       cache.set(lang.name, refusal)
       return refusal
@@ -345,7 +340,7 @@ function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegis
     let node = structurePattern.findExactSpanNode(tree, 0, candidate.offset, candidate.offset + candidate.length, candidate.text)
     if (node == 0 && structurePattern.significantChildren(tree, 0).length > 1) node = -1
     if (parsed.parseErrors.length > 0 && held == null) {
-      const stood = stoodIn(engine, lang, candidate, split)
+      const stood = stoodIn(lang, candidate, split)
       if (stood != null && stood.holdsItsMembers) {
         held = stood.pattern
       } else if (stood != null) {
@@ -381,7 +376,7 @@ function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegis
     }
     if (parsed.parseErrors.length == 0) {
       const compiled = structurePattern.compilePatternRoot(tree, node, candidate.tagMetavars, candidate.standIn, new Map())
-      return settle(lang.name, cache, { ...compiled, others: secondReading(engine, lang, tree.nodes[node].type, candidate), leavesTerminator: candidate.leavesTerminator })
+      return settle(lang.name, cache, { ...compiled, others: secondReading(lang, tree.nodes[node].type, candidate), leavesTerminator: candidate.leavesTerminator })
     }
     if (firstError == null) {
       firstError = parsed.parseErrors[0]

@@ -42,7 +42,7 @@ type CurrentWork = {
   generatedAt: int
 }
 
-type TaskFact = { id: string, subject: string, status: string, blockedBy: string[] }
+type TaskFact = { id: string, status: string, blockedBy: string[] }
 
 type CurrentWorkInputs = {
   now: int,
@@ -157,7 +157,7 @@ function listedTasks(): TaskFact[] | null uses files, shell, random {
   const listed = tasks.listTasks(tasks.getTaskListId()) catch {
     return null
   }
-  return listed.map(t => ({ id: t.id, subject: t.subject, status: `${t.status}`, blockedBy: t.blockedBy }))
+  return listed.map(t => ({ id: t.id, status: `${t.status}`, blockedBy: t.blockedBy }))
 }
 
 function gatherCurrentWork(effort: string, now: int): CurrentWork uses files, shell, clock, random, screen, secrets {
@@ -165,7 +165,7 @@ function gatherCurrentWork(effort: string, now: int): CurrentWork uses files, sh
   const run = runCoordinator.getRunSnapshot(owner)
   const model = engineModel.getEngineModel()
   const target = route.pick(model)
-  const ctx = contextUsageLive.getLiveContextUsage(chat.history(), model)
+  const ctx = contextUsageLive.getLiveContextUsage(chat.history(), model, chatBook.before(chat.book()).fill)
   return deriveCurrentWork({
     now,
     owner,

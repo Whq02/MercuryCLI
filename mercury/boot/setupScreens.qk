@@ -33,40 +33,46 @@ function leaveSetup(): string {
   return keys.mouseOff() + keys.scrollOff() + keys.focusOff() + paste.off() + compositor.leave()
 }
 
-function showSetupScreens(allowSovereign: bool): string uses files, shell, screen, network, clock, random, secrets, memory {
-  if (flagRegistry.flagEnv("MERCURY_DEMO") != null || !screen.isTerminal()) {
+function screensShown(): bool uses shell, screen {
+  return flagRegistry.flagEnv("MERCURY_DEMO") == null && screen.isTerminal()
+}
+
+function firstScreens(): string uses files, shell, screen, network, clock, random, secrets {
+  if (!screensShown()) {
     return "done"
   }
   terminalProfile.fitTerminal()
   useMercuryTokens.loadTheme()
-  const cwd = filesCwd.getOriginalCwd()
-  const trustedBefore = trust.checkHasTrustDialogAccepted()
-  const pathTrusted = trust.isPathTrusted(cwd)
-  if (!pathTrusted && trustedBefore) {
-    trust.setPathTrusted(cwd)
-  }
-  const askTrust = !pathTrusted && !trustedBefore
+  const askTrust = trust.projectHeld()
   const onboarding = Onboarding.needsOnboarding()
-  if ((askTrust || onboarding) && oasisBg.openTerminal(shutdownRestoration.cleanupTerminalModes())) {
-    screen.write(enterSetup())
-    const ending = Onboarding.Onboarding(askTrust, onboarding)
-    screen.write(leaveSetup())
-    oasisBg.finishTerminal()
-    if (ending == "stopped") {
-      screen.error(TrustDialog.stoppedLine())
-    }
-    if (ending != "done") {
-      return ending
-    }
+  if (!askTrust && !onboarding || !oasisBg.openTerminal(shutdownRestoration.cleanupTerminalModes())) {
+    return "done"
   }
-  if (trust.isPathTrusted(cwd)) {
+  screen.write(enterSetup())
+  const ending = Onboarding.Onboarding(askTrust, onboarding)
+  screen.write(leaveSetup())
+  oasisBg.finishTerminal()
+  if (ending == "stopped") {
+    screen.error(TrustDialog.stoppedLine())
+  }
+  if (ending == "done" && askTrust) {
+    settings.resetSettingsCache()
+    main.applySettingsEnvironment()
+  }
+  return ending
+}
+
+function projectScreens(allowSovereign: bool): string uses files, shell, screen, clock, random, secrets, memory {
+  if (!screensShown()) {
+    return "done"
+  }
+  const cwd = filesCwd.getOriginalCwd()
+  if (!trust.projectHeld()) {
     projectConsent.sealProjectSettings(cwd)
     startupProfiler.profileCheckpoint("workspace_consent_loaded")
     const changes = projectConsent.pendingProjectChanges(cwd)
     if (changes.length > 0) {
-      const inside = operatorCaller.callerInsideMercury() catch {
-        null
-      }
+      const inside = operatorCaller.callerInsideMercury()
       if (inside == null && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
         earlyInput.captureBeforeFirstScreen()
         screen.write(enterSetup())
@@ -86,9 +92,7 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
     startupProfiler.profileCheckpoint("before_workspace_instructions")
     const includes = instructionFiles.pendingExternalInstructionIncludes()
     if (includes.length > 0) {
-      const inside = operatorCaller.callerInsideMercury() catch {
-        null
-      }
+      const inside = operatorCaller.callerInsideMercury()
       if (inside == null && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
         earlyInput.captureBeforeFirstScreen()
         screen.write(enterSetup())

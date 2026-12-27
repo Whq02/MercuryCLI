@@ -74,7 +74,15 @@ function pullCheckpoint(repo: string, onProgress: (progress: localEngineContract
     fail EnginePullError { message: "the pull exited without a code", repo, stopped: false }
   }
   pullStarted(repo, child)
-  const report = () => onProgress({ repo, bytes: cacheBytesOf(root, point.repo), totalBytes: point.downloadBytes })
+  let last = ""
+  let seen = 0
+  let away = false
+  const report = () => {
+    const bytes = cacheBytesOf(root, point.repo)
+    away = away && bytes <= seen
+    seen = bytes
+    onProgress({ bytes, totalBytes: point.downloadBytes, away })
+  }
   report()
   let nextReport = clock.awake() + 500
   let code = -1
@@ -92,6 +100,8 @@ function pullCheckpoint(repo: string, onProgress: (progress: localEngineContract
           files.append(logFile, said)
         } catch (e: files.NotFound | files.Denied) {
         }
+        last = said.trim().split("\n").at(-1) ?? last
+        away = last.includes(localEnginePull.LINE_WORDS)
       }
       code = piece.code
     } catch (e: shell.TimedOut) {
@@ -109,7 +119,7 @@ function pullCheckpoint(repo: string, onProgress: (progress: localEngineContract
     fail EnginePullError { message: `the download stopped${itemGap.GAP}it resumes next time`, repo, stopped: true }
   }
   if (code != 0) {
-    fail EnginePullError { message: `the pull exited ${code}`, repo, stopped: false }
+    fail EnginePullError { message: last == "" ? `the pull exited ${code}` : last.replace(`${localEngineIdentity.ENGINE_SPEAKER}: `, ""), repo, stopped: false }
   }
 }
 

@@ -1,8 +1,14 @@
 const AT_SPI = "libatspi.so.0"
+const SLID_MS = 500
+const SLID_POLL_MS = 10
+const WORDS_MOST = 400
+const WORDS_WAIT_MS = 250
+const WORDS_POLL_MS = 20
+const CHOICES_MOST = 500
 const GLIB = "libglib-2.0.so.0"
 const GOBJECT = "libgobject-2.0.so.0"
-const CHANGES = ["object:state-changed", "object:property-change", "object:children-changed", "object:text-changed", "object:selection-changed", "object:bounds-changed", "window"]
-const ROLES: Map<string, string> = { application: "AXApplication", frame: "AXWindow", window: "AXWindow", dialog: "AXWindow (AXDialog)", alert: "AXSheet", panel: "AXGroup", section: "AXGroup", filler: "AXGroup", "push button": "AXButton", button: "AXButton", "toggle button": "AXButton", "check box": "AXCheckBox", "radio button": "AXRadioButton", link: "AXLink", entry: "AXTextField", text: "AXTextField", "password text": "AXTextField (AXSecureTextField)", "combo box": "AXComboBox", "menu bar": "AXMenuBar", menu: "AXMenu", "menu item": "AXMenuItem", "check menu item": "AXMenuItem", label: "AXStaticText", static: "AXStaticText", paragraph: "AXStaticText", heading: "AXHeading", "scroll pane": "AXScrollArea", "scroll bar": "AXScrollBar", "page tab": "AXRadioButton (AXTabButton)", "page tab list": "AXTabGroup", "document web": "AXWebArea", "tool bar": "AXToolbar", image: "AXImage", list: "AXList", "list item": "AXRow", table: "AXTable", "table cell": "AXCell", "table row": "AXRow", slider: "AXSlider", "spin button": "AXIncrementor", "progress bar": "AXProgressIndicator", tree: "AXOutline", "tree item": "AXRow", separator: "AXSplitter" }
+const CHANGES = ["object:state-changed", "object:property-change", "object:children-changed", "object:text-changed", "object:selection-changed", "object:active-descendant-changed", "object:bounds-changed", "window"]
+const ROLES: Map<string, string> = { application: "AXApplication", frame: "AXWindow", window: "AXWindow", dialog: "AXWindow (AXDialog)", alert: "AXSheet", panel: "AXGroup", section: "AXGroup", filler: "AXGroup", "push button": "AXButton", button: "AXButton", "toggle button": "AXButton", "check box": "AXCheckBox", "radio button": "AXRadioButton", link: "AXLink", entry: "AXTextField", text: "AXTextField", "password text": "AXTextField (AXSecureTextField)", "combo box": "AXComboBox", "menu bar": "AXMenuBar", menu: "AXMenu", "menu item": "AXMenuItem", "check menu item": "AXMenuItem", label: "AXStaticText", static: "AXStaticText", paragraph: "AXStaticText", heading: "AXHeading", "scroll pane": "AXScrollArea", "scroll bar": "AXScrollBar", "page tab": "AXRadioButton (AXTabButton)", "page tab list": "AXTabGroup", "document web": "AXWebArea", "tool bar": "AXToolbar", image: "AXImage", list: "AXList", "list item": "AXRow", table: "AXTable", "tree table": "AXOutline", "list box": "AXList", "table cell": "AXCell", "table row": "AXRow", slider: "AXSlider", "date editor": "AXDateField", "spin button": "AXIncrementor", "progress bar": "AXProgressIndicator", tree: "AXOutline", "tree item": "AXRow", separator: "AXSplitter" }
 
 let prepared = false
 
@@ -20,14 +26,83 @@ door function remember() {
 
 const DBUS = "libdbus-1.so.3"
 const X11 = "libX11.so.6"
-const NO_APPLICATION = "the application answered no accessibility element (no such process, or it is not responding)"
+const NO_WINDOW_ELEMENT = "the window has no accessibility element \u{2014} take a screenshot and act on its points"
+const LABELLED = ["entry", "text", "password text", "spin button", "combo box", "slider", "list box", "check box"]
+const TICK_BOXES = ["check box", "radio button"]
+const TICK_MARKS = ["check menu item", "radio menu item", "menu item", "toggle button"]
+const TICK_ROWS = ["table cell", "tree item", "list item"]
+const PRESS_ACTIONS = ["click", "press", "toggle", "jump", "open", "select", "activate", "dodefault"]
+const CALL_MS = 800
+const START_MS = 15000
+const NO_PRESS = "the element did not take the press"
+const COORDINATES_SCREEN = 0
+const COORDINATES_WINDOW = 1
+const SCROLL_ANYWHERE = 6
+const STATE_ACTIVE = 1
+const STATE_CHECKED = 4
+const STATE_DEFUNCT = 6
+const STATE_FOCUSED = 12
+const STATE_MODAL = 16
+const STATE_PRESSED = 20
+const STATE_MULTI_LINE = 17
+const STATE_ENABLED = 8
+const STATE_SENSITIVE = 24
+const STATE_SHOWING = 25
+const FRAME_SLACK = 80.0
+const STANDS_PT = 6.0
+const PLAIN: Span = { by: 1.0, x: 0.0, y: 0.0 }
+const SPAN_LEAST = 0.02
+const SPAN_SLACK = 2.0
+const LOCATE_ROWS = 20000
+const LOCATE_MS = 6000
+const FOCUS_MS = 400
+const SHEET_MS = 6000
+const TAB_DEPTH = 7
+const STATE_SELECTED = 23
+const STATE_VERTICAL = 29
+const STATE_VISIBLE = 30
+const STATE_MANAGES = 31
+const NAME_LENGTH = 24
+const CARET_DEPTH = 6
+const OBJECT_PATH = 32
+const PANE_CLIMB = 12
+const STATE_MULTISELECTABLE = 18
+const STATE_SELECTABLE = 22
+const HIT_STEP = 6.0
+const HIT_REACH = 96.0
+const HIT_INSET = 12.0
+const HIT_CLIMB = 6
+const PAGE_CLIMB = 80
+const WEB_PAGE = "document web"
+const FOCUS_WAIT_MS = 300
+const ATTRIBUTES_MS = 500
+const PLAIN_FIELDS = ["textarea", "input"]
+const GROUP_NAME = "AXGroup"
+const HEADERS_READ = 32
+const HIT_ROWS = 400
+const HIT_WIDE = 64
+const CARRIED_ITEMS = ["table cell", "list item", "tree item", "table row", "icon"]
+const UNPLACED = -1000000000.0
 const BUS_RECHECK_MS = 1000
 const WATCH_BYTES = 16
 const EVENT_SOURCE = 8
+const EVENT_DETAIL = 16
+const FOCUS_EVENT = "object:state-changed:focused"
+const CELL_EVENT = "object:active-descendant-changed"
+const SHOWN_EVENT = "object:state-changed:showing"
+const SHOWN_MOST = 16
+const SCROLL_BAR = "scroll bar"
+const WHEEL_MOST = 40
+const BAR_BOX = "filler"
+const SPREADSHEET = "document spreadsheet"
+const SEATS = ["paragraph", "table", "document presentation"]
 const OBJECT_APPLICATION = 24
 let absentSession = false
 let publicationDisplay = 0
 let busFailedAt: clock.Awake | null = null
+let listened = 0
+let hearing = 0
+let hushed = false
 
 door function busDisplay(): int uses shell fails system.Missing {
   if (publicationDisplay != 0) {
@@ -158,6 +233,10 @@ door function application(pid: int): int uses shell, clock fails system.Missing 
     const app = item(desktop, i)
     if (app != 0 && system.call(pidOf, "pp>u", [app, 0]) == pid) {
       unref(desktop)
+      if (atspiItems.owes(atspiItems.refOf(app).bus, atspiItems.lineOf(app), CALL_MS)) {
+        unref(app)
+        return 0
+      }
       return app
     }
     unref(app)
@@ -171,36 +250,193 @@ door function attach(pid: int, callback: int, watch: int): int uses shell, clock
   if (app == 0) {
     return 0
   }
-  const ofApp = spi("event_listener_register_with_app") catch { 0 }
-  const ofAll = ofApp == 0 ? spi("event_listener_register") : 0
-  system.setWord(watch + 8, 8, ofApp == 0 ? system.word(app + OBJECT_APPLICATION, 8) : 0)
+  system.setWord(watch + 8, 8, system.word(app + OBJECT_APPLICATION, 8))
   const listener = system.call(spi("event_listener_new"), "ppp>p", [callback, watch, 0])
-  let active = false
-  if (listener != 0) {
-    for (const kind of CHANGES) {
-      const name = macDesktop.cString(kind)
-      const added = ofApp == 0 ? system.call(ofAll, "ppp>i", [listener, name, 0]) : system.call(ofApp, "ppppp>i", [listener, name, 0, app, 0])
-      if (added != 0) {
-        active = true
-      }
-      system.release(name)
-    }
-  }
+  const active = listener != 0 && heard(listener, true)
   unref(app)
   if (!active) {
     unref(listener)
     return 0
   }
+  listened = watch
+  hearing = listener
+  hushed = false
   return listener
 }
 
-door function watched(event: int, watch: int): bool uses shell {
-  const application = system.word(watch + 8, 8)
-  if (application == 0) {
-    return true
+door function heard(listener: int, on: bool): bool uses shell fails system.Missing {
+  const change = spi(on ? "event_listener_register" : "event_listener_deregister")
+  let done = false
+  for (const kind of CHANGES) {
+    const name = macDesktop.cString(kind)
+    if (system.call(change, "ppp>i", [listener, name, 0]) != 0) {
+      done = true
+    }
+    system.release(name)
   }
+  return done
+}
+
+door function moved(app: int) uses shell {
+  if (listened != 0 && system.word(listened + 8, 8) == system.word(app + OBJECT_APPLICATION, 8)) {
+    system.setWord(listened, 8, system.word(listened, 8) + 1)
+  }
+}
+
+door function heardFrom(app: int): int | null uses shell fails system.Missing {
+  if (listened == 0 || system.word(listened + 8, 8) != system.word(app + OBJECT_APPLICATION, 8)) {
+    return null
+  }
+  return system.word(listened, 8)
+}
+
+door function hush() uses shell fails system.Missing {
+  if (hearing == 0 || hushed) {
+    return
+  }
+  heard(hearing, false)
+  hushed = true
+  cellHeard = null
+}
+
+door function watched(event: int, watch: int): bool uses shell {
   const source = system.word(event + EVENT_SOURCE, 8)
-  return source != 0 && system.word(source + OBJECT_APPLICATION, 8) == application
+  return source != 0 && system.word(source + OBJECT_APPLICATION, 8) == system.word(watch + 8, 8)
+}
+
+door function noteFocus(event: int) uses shell {
+  if (system.word(event + EVENT_DETAIL, 4) == 1 && system.text(system.word(event, 8)) == FOCUS_EVENT) {
+    entered = atspiItems.refOf(system.word(event + EVENT_SOURCE, 8))
+  }
+}
+
+door function noteCell(event: int) uses shell {
+  if (system.text(system.word(event, 8)) == CELL_EVENT) {
+    cellHeard = { table: atspiItems.refOf(system.word(event + EVENT_SOURCE, 8)), index: system.word(event + EVENT_DETAIL, 4) }
+  }
+}
+
+door function noteShown(event: int) uses shell {
+  const source = system.word(event + EVENT_SOURCE, 8)
+  if (source == 0 || system.text(system.word(event, 8)) != SHOWN_EVENT) {
+    return
+  }
+  const { bus, path } = atspiItems.refOf(source)
+  const gone = shownLately.filter(each => each.ref.path == path && each.ref.bus == bus)
+  shownLately = shownLately.filter(each => each.ref.path != path || each.ref.bus != bus)
+  if (system.word(event + EVENT_DETAIL, 4) == 1) {
+    const object = keep(source) catch { return }
+    shownLately.push({ ref: { bus, path }, object })
+  }
+  for (const each of [...gone, ...shownLately.splice(0, max(0, shownLately.length - SHOWN_MOST))]) {
+    unref(each.object) catch { return }
+  }
+}
+
+door function shownNow(): atspiItems.Ref[] {
+  return shownLately.map(each => each.ref)
+}
+
+door function objectShown(key: string): int uses shell fails system.Missing {
+  return keep(shownLately.find(each => atspiItems.keyOf(each.ref) == key)?.object ?? 0)
+}
+
+door function cellHeardNow(): CellHeard | null {
+  return cellHeard
+}
+
+door function enteredNow(): atspiItems.Ref | null {
+  return entered
+}
+
+door function cutShort(): Cut | null {
+  return cut
+}
+
+door function keepCut(next: Cut | null) {
+  cut = next
+}
+
+door function sheetNow(): Sheet | null {
+  return sheet
+}
+
+door function fieldNow(): Field | null {
+  return field
+}
+
+door function keepTyped(nextSheet: Sheet | null, nextField: Field | null) {
+  sheet = nextSheet
+  field = nextField
+}
+
+function unseen(pid: int, gecko: bool) {
+  keepTyped(null, gecko ? { pid, items: null, focus: null } : null)
+}
+
+door function refocused(focus: atspiItems.Ref) {
+  if (field == null) {
+    return
+  }
+  field.focus = focus
+}
+
+function sheetIn(pid: int, line: atspiItems.Items, items: atspiItems.Items, places: int[]): Sheet | null uses shell, clock fails system.Missing {
+  const table = places.find(at => items.all[at].role == "table" && atspiItems.has(items.all[at], STATE_SHOWING) && atspiItems.has(items.all[at], STATE_MANAGES))
+  if (table == null) {
+    return null
+  }
+  const boxes = places.filter(at => items.all[at].role == "text" && atspiItems.has(items.all[at], STATE_SHOWING)).map(at => items.all[at].ref)
+  const texts = atspiItems.answers(line, boxes.map(box => atspiItems.call(box, "Text", "GetText", [0, NAME_LENGTH])))
+  const named = boxes.find((_, i) => atspiItems.cellNamed(texts[i]?.words[0].split(":")[0] ?? "") != null)
+  if (named != null) {
+    return { pid, items: line, box: named, columns: 0 }
+  }
+  const holder = items.places.get(items.all[table].parent)
+  const box = items.all[table].ref
+  const columns = holder == null || items.all[holder].role != SPREADSHEET ? 0 : atspiItems.answers(line, [atspiItems.property(box, "Table", "NColumns")])[0]?.numbers[0] ?? 0
+  return columns < 1 ? null : { pid, items: line, box, columns }
+}
+
+function cellOf(sheet: Sheet): string | null uses shell, clock fails system.Missing {
+  if (sheet.columns > 0) {
+    pump()
+    const cell = cellHeardNow()
+    return cell == null || cell.table != sheet.box ? "" : atspiItems.cellName(Math.trunc(cell.index / sheet.columns), cell.index % sheet.columns)
+  }
+  const [text, states] = atspiItems.answers(sheet.items, [atspiItems.call(sheet.box, "Text", "GetText", [0, NAME_LENGTH]), atspiItems.call(sheet.box, "Accessible", "GetState")])
+  return states == null || ((states.numbers[0] >> STATE_FOCUSED) & 1) == 1 ? null : text?.words[0]
+}
+
+function caretOf(held: Field): Caret | null uses shell, clock fails system.Missing {
+  const items = held.items
+  if (items == null) {
+    return null
+  }
+  pump()
+  let ref = enteredNow() ?? held.focus
+  for (let depth = 0; ref != null && depth < CARET_DEPTH; depth += 1) {
+    const here = ref
+    const [caret, picked, count, children] = atspiItems.answers(items, [atspiItems.property(here, "Text", "CaretOffset"), atspiItems.call(here, "Text", "GetSelection", [0]), atspiItems.property(here, "Text", "CharacterCount"), atspiItems.property(here, "Accessible", "ChildCount")])
+    const at = caret?.numbers[0]
+    const linked = at == null || at < 0 || (children?.numbers[0] ?? 0) < 1 ? null : atspiItems.answers(items, [atspiItems.call(here, "Hypertext", "GetLinkIndex", [at])])[0]?.numbers[0]
+    const under = linked == null || linked < 0 ? null : atspiItems.answers(items, [atspiItems.call(here, "Accessible", "GetChildAtIndex", [linked])])[0]?.refs[0]
+    if (under == null) {
+      const from = picked?.numbers[0] ?? 0
+      return { ref: here, at: at == null || at < 0 ? null : from < (picked?.numbers[1] ?? 0) ? from : at, count: count?.numbers[0] }
+    }
+    ref = under
+  }
+  return null
+}
+
+door function knownNow(): Known | null {
+  return known
+}
+
+door function keepKnown(next: Known) {
+  known = next
+  entered = null
 }
 
 door function releaseEvent(event: int) uses shell fails system.Missing {
@@ -209,16 +445,21 @@ door function releaseEvent(event: int) uses shell fails system.Missing {
 }
 
 door function detach(listener: int) uses shell fails system.Missing {
-  const remove = spi("event_listener_deregister")
-  for (const kind of CHANGES) {
-    const name = macDesktop.cString(kind)
-    system.call(remove, "ppp>i", [listener, name, 0])
-    system.release(name)
+  if (!hushed) {
+    heard(listener, false)
   }
   unref(listener)
+  listened = 0
+  hearing = 0
+  hushed = false
 }
 
 door function pump() uses shell fails system.Missing {
+  if (hushed && hearing != 0) {
+    heard(hearing, true)
+    hushed = false
+    system.setWord(listened, 8, system.word(listened, 8) + 1)
+  }
   const next = winDesktop.fn(GLIB, "g_main_context_iteration")
   while (system.call(next, "pp>i", [0, 0]) != 0) {}
 }
@@ -235,22 +476,114 @@ door function signed(at: int): int uses shell {
   return n >= 2147483648 ? n - 4294967296 : n
 }
 
-door function frameOf(ref: int): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
-  const component = system.call(spi("accessible_get_component_iface"), "p>p", [ref])
-  if (component == 0) {
-    return null
-  }
-  const rect = system.call(spi("component_get_extents"), "ppp>p", [component, 0, 0])
-  unref(component)
+type OpenList = { ref: atspiItems.Ref, x: float, y: float }
+
+type Stray = { pane: atspiItems.Ref, own: desktopDriver.DesktopBounds, around: desktopDriver.DesktopBounds }
+
+type Span = { by: float, x: float, y: float }
+
+type Place = { title: string | null, x: float, y: float, width: float, height: float, span?: Span, inset?: desktopDriver.DesktopPoint, relative?: bool, foreign?: bool, qt?: bool, lists?: OpenList[], frame?: atspiItems.Ref }
+
+type Around = { frames: desktopDriver.DesktopBounds[], page: int }
+
+type Wheel = (at: desktopDriver.DesktopPoint, notches: int) => bool uses files, shell, network, clock fails SpiFault
+
+type Shown = { ref: atspiItems.Ref, object: int }
+
+type Found = { ref: int, site: Place, room: Place, bar: atspiItems.Ref | null, framing: bool, off: bool }
+
+type Sight = { focus: desktopDriver.DesktopFocus | null, tab: string | null }
+
+type Seen = { frame: int, toolkit: string }
+
+type Sheet = { pid: int, items: atspiItems.Items, box: atspiItems.Ref, columns: int }
+
+type Cut = { pid: int, place: Place }
+
+type CellHeard = { table: atspiItems.Ref, index: int }
+
+type Letters = { from: int, to: int }
+
+type Field = { pid: int, items: atspiItems.Items | null, focus: atspiItems.Ref | null }
+
+type Caret = { ref: atspiItems.Ref, at: int | null, count: int | null }
+
+type Known = { frame: string, focus: atspiItems.Ref | null, tab: atspiItems.Ref | null }
+
+let known: Known | null = null
+let sheet: Sheet | null = null
+let field: Field | null = null
+let cut: Cut | null = null
+let entered: atspiItems.Ref | null = null
+let cellHeard: CellHeard | null = null
+let shownLately: Shown[] = []
+
+failure SpiFault { note: string }
+
+door function keep(ref: int): int uses shell fails system.Missing {
+  return ref == 0 ? 0 : system.call(winDesktop.fn(GOBJECT, "g_object_ref"), "p>p", [ref])
+}
+
+door function above(ref: int): int uses shell fails system.Missing {
+  return system.call(spi("accessible_get_parent"), "pp>p", [ref, 0])
+}
+
+door function systemOf(place: Place | null): int {
+  return place != null && place.relative == true && place.foreign != true ? COORDINATES_WINDOW : COORDINATES_SCREEN
+}
+
+door function boundsOf(rect: int, place: Place | null): desktopDriver.DesktopBounds | null uses shell {
   if (rect == 0) {
     return null
   }
-  const bounds: desktopDriver.DesktopBounds = { x: 0.0 + signed(rect), y: 0.0 + signed(rect + 4), width: 0.0 + signed(rect + 8), height: 0.0 + signed(rect + 12) }
+  const bounds = spanned(place == null ? PLAIN : spanOf(place), [signed(rect), signed(rect + 4), signed(rect + 8), signed(rect + 12)])
   free(rect)
   return bounds.width < 0 || bounds.height < 0 ? null : bounds
 }
 
-door function textOf(ref: int, role: string): string | null uses shell fails system.Missing {
+door function frameOf(ref: int, place: Place | null): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
+  const component = system.call(spi("accessible_get_component_iface"), "p>p", [ref])
+  if (component == 0) {
+    return null
+  }
+  const rect = system.call(spi("component_get_extents"), "ppp>p", [component, systemOf(place), 0])
+  unref(component)
+  return boundsOf(rect, place)
+}
+
+function longestRun(letters: string[]): Letters {
+  let best: Letters = { from: 0, to: 0 }
+  let from = 0
+  for (let at = 0; at <= letters.length; at += 1) {
+    if (at < letters.length && letters[at] != atspiItems.EMBEDDED) {
+      continue
+    }
+    if (at - from > best.to - best.from) {
+      best = { from, to: at }
+    }
+    from = at + 1
+  }
+  return best
+}
+
+door function wordsFrame(ref: int, place: Place, frame: desktopDriver.DesktopBounds | null, waitMs: int): desktopDriver.DesktopBounds | null uses shell, clock fails system.Missing {
+  const text = system.call(spi("accessible_get_text_iface"), "p>p", [ref])
+  const length = text == 0 ? 0 : min(system.call(spi("text_get_character_count"), "pp>i", [text, 0]), WORDS_MOST)
+  const run: Letters = length <= 0 ? { from: 0, to: 0 } : longestRun(nativeHost.characters(takeText(system.call(spi("text_get_text"), "pppp>p", [text, 0, length, 0]))))
+  const end = clock.awake() + waitMs
+  let words: desktopDriver.DesktopBounds | null = null
+  while (run.to > run.from) {
+    words = desktopCover.within(boundsOf(system.call(spi("text_get_range_extents"), "ppppp>p", [text, run.from, run.to, systemOf(place), 0]), place), frame)
+    if (words != null || clock.awake() >= end) {
+      break
+    }
+    clock.sleep(WORDS_POLL_MS)
+  }
+  unref(text)
+  return words ?? frame
+}
+
+door function textOf(ref: int, role: string, cap: int): string | null uses shell fails system.Missing {
   if (role == "AXTextField (AXSecureTextField)") {
     return null
   }
@@ -259,93 +592,1146 @@ door function textOf(ref: int, role: string): string | null uses shell fails sys
     return null
   }
   const length = system.call(spi("text_get_character_count"), "pp>i", [text, 0])
-  const value = length <= 0 ? "" : takeText(system.call(spi("text_get_text"), "pppp>p", [text, 0, min(length, 300), 0]))
+  const value = length <= 0 ? "" : takeText(system.call(spi("text_get_text"), "pppp>p", [text, 0, min(length, cap), 0]))
   unref(text)
   return value
 }
 
-door function rowOf(ref: int, depth: int): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
-  const kind = takeText(system.call(spi("accessible_get_role_name"), "pp>p", [ref, 0]))
-  const role = (kind == "text" || kind == "entry") && state(ref, 17) ? "AXTextArea" : ROLES.get(kind) ?? "AXGroup"
-  const label = takeText(system.call(spi("accessible_get_name"), "pp>p", [ref, 0]))
-  const value = textOf(ref, role)
-  const frame = depth == 0 ? null : frameOf(ref)
-  return { role, depth, title: label == "" ? null : label, value: role == "AXStaticText" && value == label ? null : value, frame, focused: state(ref, 12), offscreen: frame != null && !state(ref, 25) }
+function roleOf(item: atspiItems.Item): string {
+  const role = item.role == "file chooser" && atspiItems.has(item, STATE_MODAL) ? "dialog" : item.role
+  return (role == "text" || role == "entry") && atspiItems.has(item, STATE_MULTI_LINE) ? "AXTextArea" : ROLES.get(role) ?? "AXGroup"
 }
 
-type Visit = { ref: int, depth: int }
+function nameOf(item: atspiItems.Item): string | null {
+  return item.name == "" ? null : item.name
+}
 
-door function tree(ask: nativeHost.HostAsk): nativeHost.HostTree uses shell, clock fails system.Missing {
+door function titleOf(ref: int): string | null uses shell fails system.Missing {
+  const label = takeText(system.call(spi("accessible_get_name"), "pp>p", [ref, 0]))
+  return label == "" ? null : label
+}
+
+door function frameFor(app: int, place: Place): int uses shell fails system.Missing {
+  const count = size(app)
+  const named = place.frame
+  if (named != null) {
+    for (let i = 0; i < count; i += 1) {
+      const ref = item(app, i)
+      if (ref == 0) {
+        continue
+      }
+      const own = atspiItems.refOf(ref)
+      if (own.bus == named.bus && own.path == named.path) {
+        return ref
+      }
+      unref(ref)
+    }
+    return 0
+  }
+  let best = 0
+  let score = 0
+  let gap = 0.0
+  let twin = false
+  for (let i = 0; i < count; i += 1) {
+    const ref = item(app, i)
+    if (ref == 0) {
+      continue
+    }
+    const said = frameOf(ref, null)
+    const by = spanBetween(said, place)?.by ?? 1.0
+    const frame: desktopDriver.DesktopBounds | null = said == null ? null : { x: said.x * by, y: said.y * by, width: said.width * by, height: said.height * by }
+    const fits = by != 1.0 || frame != null && frame.width >= place.width && frame.height >= place.height && frame.width - place.width <= FRAME_SLACK && frame.height - place.height <= FRAME_SLACK
+    const stands = fits && frame != null && Math.abs(frame.width - place.width) <= STANDS_PT && Math.abs(frame.x - place.x) <= STANDS_PT && Math.abs(frame.y - place.y) <= FRAME_SLACK
+    const own = (titleOf(ref) == place.title ? 2 : 0) + (fits ? 1 : 0) + (stands ? 3 : 0)
+    const far = frame == null ? 0.0 : Math.abs(frame.x - place.x) + Math.abs(frame.y - place.y)
+    if (own > score || (count == 1 && best == 0) || (own == score && best != 0 && far < gap)) {
+      unref(best)
+      best = ref
+      score = own
+      gap = far
+      twin = false
+    } else {
+      twin = twin || (own == score && best != 0 && far == gap)
+      unref(ref)
+    }
+  }
+  if (twin) {
+    unref(best)
+    return 0
+  }
+  return best
+}
+
+function originOf(site: Place): desktopDriver.DesktopPoint {
+  const inset = site.inset ?? { x: 0.0, y: 0.0 }
+  return { x: site.x - inset.x, y: site.y - inset.y }
+}
+
+function spanBetween(said: desktopDriver.DesktopBounds | null, place: Place): Span | null {
+  if (said == null || said.width < 1.0) {
+    return null
+  }
+  const by = place.width / said.width
+  const over = said.height * by - place.height
+  const whole = 0.0 + Math.round(by)
+  if (Math.abs(by - 1.0) < SPAN_LEAST) {
+    return null
+  }
+  if (Math.abs(over) <= SPAN_SLACK + by) {
+    return { by, x: place.x - said.x * by, y: place.y - said.y * by }
+  }
+  return whole >= 2.0 && Math.abs(said.width * whole - place.width) <= SPAN_SLACK * whole && over > 0.0 && over <= FRAME_SLACK ? { by: whole, x: 0.0, y: 0.0 } : null
+}
+
+function spanOf(site: Place): Span {
+  const span = site.span ?? PLAIN
+  return site.relative == true ? { ...originOf(site), by: span.by } : span
+}
+
+function spanned(span: Span, box: int[]): desktopDriver.DesktopBounds {
+  if (span.by == 1.0) {
+    return { x: span.x + box[0], y: span.y + box[1], width: 0.0 + box[2], height: 0.0 + box[3] }
+  }
+  return { x: 0.0 + Math.round(span.x + box[0] * span.by), y: 0.0 + Math.round(span.y + box[1] * span.by), width: 0.0 + Math.round(box[2] * span.by), height: 0.0 + Math.round(box[3] * span.by) }
+}
+
+door function askedAt(component: int, site: Place, x: float, y: float): int uses shell fails system.Missing {
+  const span = spanOf(site)
+  return system.call(spi("component_get_accessible_at_point"), "ppppp>p", [component, Math.round((x - span.x) / span.by), Math.round((y - span.y) / span.by), site.relative == true ? COORDINATES_WINDOW : COORDINATES_SCREEN, 0])
+}
+
+door function sited(frame: int, place: Place): Place uses shell fails system.Missing {
+  const relative = place.relative == true
+  const said = frameOf(frame, relative ? { ...place, x: 0.0, y: 0.0 } : null)
+  const span = spanBetween(said, place) ?? PLAIN
+  if (relative) {
+    return said == null ? place : { ...place, span, inset: { x: said.x * span.by, y: said.y * span.by } }
+  }
+  const framed = said != null && span.by != 1.0 && place.x + place.width <= said.width * span.by + SPAN_SLACK && place.y + place.height <= said.height * span.by + SPAN_SLACK
+  return { ...place, span, relative: said != null && said.x == 0.0 && said.y == 0.0 && (place.x != 0.0 || place.y != 0.0) && !framed }
+}
+
+function strayPane(pid: int, place: Place): Stray | null uses shell, clock fails system.Missing {
+  const app = application(pid)
+  pump()
+  const frame = app == 0 ? 0 : frameFor(app, place)
+  if (frame == 0) {
+    unref(app)
+    return null
+  }
+  let items = atspiItems.read(app)
+  unref(app)
+  const top = atspiItems.rooted(items, frame)
+  const span = spanBetween(frameOf(frame, null), place) ?? PLAIN
+  unref(frame)
+  const panes = top < 0 ? [] : atspiItems.paneOf(items, top)
+  const frames = atspiItems.details(items, panes, { ...place, span }, 0).map(seen => seen.frame)
+  const own = frames[0] ?? null
+  const around = frames[1] ?? null
+  if (own == null || around == null || own.width != around.width || own.height != around.height || nativeHost.sameFrame(own, around)) {
+    return null
+  }
+  return { pane: items.all[panes[0]].ref, own, around }
+}
+
+function astray(pid: int, place: Place): desktopDriver.DesktopPoint | null uses shell, clock fails system.Missing {
+  const stray = strayPane(pid, place)
+  return stray == null ? null : { x: stray.around.x + 1.0, y: stray.around.y + 1.0 }
+}
+
+function withStrayPane(pid: int, place: Place): Place uses shell, clock {
+  const stray = strayPane(pid, place) catch { return place }
+  if (stray == null) {
+    return place
+  }
+  const pane: OpenList = { ref: stray.pane, x: place.x + stray.around.x - stray.own.x, y: place.y + stray.around.y - stray.own.y }
+  return { ...place, lists: [...(place.lists ?? []), pane] }
+}
+
+door function toolkitName(app: int): string uses shell fails system.Missing {
+  return takeText(system.call(spi("accessible_get_toolkit_name"), "pp>p", [app, 0]))
+}
+
+function toolkitOf(pid: int): string uses shell, clock fails system.Missing {
+  const app = application(pid)
+  const name = app == 0 ? "" : toolkitName(app)
+  unref(app)
+  return name
+}
+
+door function seen(pid: int, place: Place): Seen | null uses shell, clock fails system.Missing {
+  const app = application(pid)
+  if (app == 0) {
+    return null
+  }
+  pump()
+  const frame = frameFor(app, place)
+  const toolkit = frame == 0 ? "" : toolkitName(app)
+  unref(app)
+  return frame == 0 ? null : { frame, toolkit }
+}
+
+door function active(frame: int): bool uses shell fails system.Missing {
+  system.call(spi("accessible_clear_cache_single"), "p>v", [frame])
+  pump()
+  return state(frame, STATE_ACTIVE)
+}
+
+function rowsOf(mut items: atspiItems.Items, frame: int, site: Place, view: bool, name: string | null): int[] uses shell, clock fails system.Missing {
+  const walked = atspiItems.walk(items, frame, atspiItems.rooted(items, frame), 0, { rows: LOCATE_ROWS, depth: LOCATE_ROWS, ms: LOCATE_MS, view, menus: true, names: name == null ? [] : [name] }, site)
+  return walked.rows.map(row => row.at)
+}
+
+function matched(mut items: atspiItems.Items, frame: int, site: Place, view: bool, wanted: desktopDriver.DesktopTreeElement): int[] uses shell, clock fails system.Missing {
+  const rows = rowsOf(items, frame, site, view, wanted.title)
+  atspiItems.tipped(items, wanted.title == null ? [] : rows)
+  const near = rows.filter(at => roleOf(items.all[at]) == wanted.role && (nameOf(items.all[at]) == wanted.title || (wanted.title == null && wanted.role == "AXStaticText" && nameOf(items.all[at]) == wanted.value)))
+  const seen = atspiItems.details(items, near, site, 0)
+  return near.filter((_, i) => nativeHost.sameFrame(seen[i].frame, wanted.frame))
+}
+
+function pick(matches: int[], nth: int | null): int {
+  return nth != null ? matches[nth] ?? -1 : matches.length == 1 ? matches[0] : -1
+}
+
+function located(mut items: atspiItems.Items, frame: int, site: Place, wanted: desktopDriver.DesktopTreeElement): int uses shell, clock fails system.Missing {
+  const near = pick(matched(items, frame, site, true, wanted), wanted.nth ?? null)
+  return near >= 0 ? near : pick(matched(items, frame, site, false, wanted), wanted.nth ?? null)
+}
+
+function element(pid: int, place: Place, wanted: desktopDriver.DesktopTreeElement): Found uses shell, clock fails system.Missing | SpiFault {
+  const app = application(pid)
+  if (app == 0) {
+    fail SpiFault { note: nativeHost.NOT_ANSWERED }
+  }
+  pump()
+  const frame = frameFor(app, place)
+  if (frame == 0) {
+    unref(app)
+    fail SpiFault { note: NO_WINDOW_ELEMENT }
+  }
+  const site = sited(frame, place)
+  let items = atspiItems.read(app)
+  const top = atspiItems.rooted(items, frame)
+  atspiItems.popped(items, app, top)
+  unref(app)
+  const at = located(items, frame, site, wanted)
+  const popup = at < 0 ? null : atspiItems.popupOf(items, top, at)
+  const view = at < 0 ? null : popup ?? atspiItems.viewOf(items, at)
+  const over = view == null ? null : atspiItems.details(items, [view], site, 0)[0].frame
+  const asleep = at >= 0 && wanted.role == "AXMenuItem" && wanted.offscreen == true && !atspiItems.has(items.all[at], STATE_SENSITIVE)
+  const twin = asleep ? atspiItems.twinOf(items, top, at) : null
+  if (twin != null && !atspiItems.has(items.all[twin.at], STATE_SENSITIVE)) {
+    unref(frame)
+    fail SpiFault { note: nativeHost.ELEMENT_OFF }
+  }
+  const corner = at < 0 ? originOf(site) : atspiItems.cornerOf(items, at, site)
+  const ref = at < 0 ? 0 : atspiItems.reached(items, frame, twin?.at ?? at)
+  unref(frame)
+  if (ref == 0) {
+    fail SpiFault { note: nativeHost.ELEMENT_NOT_UNIQUE }
+  }
+  return { ref, site: { ...site, x: corner.x, y: corner.y, span: at < 0 ? site.span : atspiItems.spanAt(items, at, site), inset: { x: 0.0, y: 0.0 }, foreign: atspiItems.foreign(items, at), qt: items.qt }, room: over == null ? place : { ...place, x: over.x, y: over.y, width: over.width, height: over.height }, bar: twin?.bar ?? null, framing: atspiItems.framing(items, at), off: !atspiItems.has(items.all[at], STATE_SENSITIVE) && !atspiItems.has(items.all[at], STATE_ENABLED) }
+}
+
+function inMenus(pid: int, bar: atspiItems.Ref): bool uses shell, clock fails system.Missing {
+  const app = application(pid)
+  if (app == 0) {
+    return false
+  }
+  const states = atspiItems.answers(atspiItems.empty(app), [atspiItems.call(bar, "Accessible", "GetState")])[0] ?? null
+  unref(app)
+  return states != null && ((states.numbers[0] >> STATE_FOCUSED) & 1) == 1
+}
+
+type Press = { at: desktopDriver.DesktopPoint | null, item: int, bar: atspiItems.Ref | null }
+
+door function selects(ref: int): bool uses shell fails system.Missing {
+  if (!state(ref, STATE_SELECTABLE)) {
+    return false
+  }
+  const list = system.call(spi("accessible_get_parent"), "pp>p", [ref, 0])
+  const selection = list == 0 ? 0 : system.call(spi("accessible_get_selection_iface"), "p>p", [list])
+  unref(selection)
+  unref(list)
+  return selection != 0
+}
+
+door function choose(ref: int): bool uses shell fails system.Missing {
+  const list = system.call(spi("accessible_get_parent"), "pp>p", [ref, 0])
+  const selection = list == 0 ? 0 : system.call(spi("accessible_get_selection_iface"), "p>p", [list])
+  const index = selection == 0 ? -1 : system.call(spi("accessible_get_index_in_parent"), "pp>i", [ref, 0])
+  if (index >= 0 && state(list, STATE_MULTISELECTABLE)) {
+    system.call(spi("selection_clear_selection"), "pp>i", [selection, 0])
+  }
+  const done = index >= 0 && system.call(spi("selection_select_child"), "ppp>i", [selection, index, 0]) != 0
+  unref(selection)
+  unref(list)
+  unref(ref)
+  return done
+}
+
+door function acted(ref: int): bool uses shell, clock fails system.Missing {
+  const action = system.call(spi("accessible_get_action_iface"), "p>p", [ref])
+  const count = action == 0 ? 0 : system.call(spi("action_get_n_actions"), "pp>i", [action, 0])
+  let done = false
+  for (let i = 0; i < count; i += 1) {
+    const name = takeText(system.call(spi("action_get_action_name"), "ppp>p", [action, i, 0])).toLowerCase()
+    if (!PRESS_ACTIONS.includes(name)) {
+      continue
+    }
+    const own = atspiItems.refOf(ref)
+    if (atspiItems.toolkitKept(own.bus) == atspiItems.QT) {
+      done = atspiItems.told(own, atspiItems.lineOf(ref), i)
+      break
+    }
+    done = atspiItems.pressed(own, atspiItems.lineOf(ref), i)
+    break
+  }
+  unref(action)
+  return done
+}
+
+door function press(pid: int, place: Place, wanted: desktopDriver.DesktopTreeElement, shut: () => void uses files, shell, network, clock fails SpiFault): Press uses files, shell, network, clock fails system.Missing | SpiFault {
+  const found = element(pid, place, wanted)
+  const ref = found.ref
+  const command = found.site.qt == true && wanted.role == "AXMenuItem"
+  const listed = command && state(ref, STATE_SHOWING)
+  if (command && !listed) {
+    shut()
+  }
+  if (!listed && !wanted.role.startsWith("AXText") && acted(ref)) {
+    unref(ref)
+    return { at: null, item: 0, bar: found.bar }
+  }
+  const frame = frameOf(ref, found.site)
+  const at: desktopDriver.DesktopPoint | null = frame == null ? null : { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 }
+  if (wanted.role != "AXCell" && selects(ref)) {
+    return { at, item: ref, bar: null }
+  }
+  unref(ref)
+  if (at == null || (command && !listed)) {
+    fail SpiFault { note: NO_PRESS }
+  }
+  return { at, item: 0, bar: null }
+}
+
+door function settledFrame(ref: int, place: Place, before: desktopDriver.DesktopBounds | null): desktopDriver.DesktopBounds | null uses shell, clock fails system.Missing {
+  let frame = before
+  let moved = false
+  for (let i = 0; i < nativeHost.SCROLL_SETTLE_READS; i += 1) {
+    clock.sleep(nativeHost.SCROLL_SETTLE_MS)
+    const next = frameOf(ref, place)
+    const changed = !nativeHost.sameFrame(next, frame)
+    frame = next
+    if (moved && !changed) {
+      break
+    }
+    moved = moved || changed
+  }
+  return frame
+}
+
+door function roleAt(ref: int): string uses shell fails system.Missing {
+  return ref == 0 ? "" : takeText(system.call(spi("accessible_get_role_name"), "pp>p", [ref, 0]))
+}
+
+door function upright(bar: int, site: Place): bool uses shell fails system.Missing {
+  const frame = site.qt == true && state(bar, STATE_SHOWING) ? frameOf(bar, site) : null
+  return frame == null ? state(bar, STATE_VERTICAL) : frame.height > frame.width
+}
+
+door function barOf(pane: int, site: Place): int uses shell fails system.Missing {
+  const count = size(pane)
+  let found = 0
+  for (let i = 0; i < count; i += 1) {
+    let child = item(pane, i)
+    if (site.qt == true && child != 0 && size(child) == 1 && roleAt(child) == BAR_BOX) {
+      const held = item(child, 0)
+      unref(child)
+      child = held
+    }
+    if (found == 0 && roleAt(child) == SCROLL_BAR && upright(child, site)) {
+      found = child
+    } else {
+      unref(child)
+    }
+  }
+  return found
+}
+
+door function slid(ref: int, site: Place): bool uses shell fails system.Missing {
+  let at = keep(ref)
+  let pane = 0
+  let bar = 0
+  let share = -1.0
+  for (let step = 0; step < PANE_CLIMB && at != 0 && pane == 0; step += 1) {
+    const parent = system.call(spi("accessible_get_parent"), "pp>p", [at, 0])
+    if (parent != 0 && share < 0.0) {
+      const among = size(parent)
+      const index = system.call(spi("accessible_get_index_in_parent"), "pp>i", [at, 0])
+      share = among > 1 && index >= 0 ? (0.0 + index) / (0.0 + among) : -1.0
+    }
+    unref(at)
+    at = parent
+    const paned = roleAt(parent) == "scroll pane"
+    bar = parent != 0 && (paned || site.qt == true) ? barOf(parent, site) : 0
+    if (paned || bar != 0) {
+      pane = keep(parent)
+    }
+  }
+  unref(at)
+  const value = bar == 0 ? 0 : system.call(spi("accessible_get_value_iface"), "p>p", [bar])
+  let moved = false
+  if (value != 0) {
+    const now = system.reals(spi("value_get_current_value"), "pp>d", [value, 0], [])[0]
+    const least = system.reals(spi("value_get_minimum_value"), "pp>d", [value, 0], [])[0]
+    const most = system.reals(spi("value_get_maximum_value"), "pp>d", [value, 0], [])[0]
+    const own = frameOf(ref, site)
+    const around = frameOf(pane, site)
+    let next = now
+    if (own != null && around != null && own.y > UNPLACED) {
+      next = now + (own.y + own.height / 2.0) - (around.y + around.height / 2.0)
+    } else if (share >= 0.0) {
+      next = least + (most - least) * share
+    }
+    next = Math.min(Math.max(next, least), most)
+    moved = next != now && system.call(spi("value_set_current_value"), "pdp>i", [value, 0], [next]) != 0
+    unref(value)
+  }
+  unref(bar)
+  unref(pane)
+  return moved
+}
+
+door function scrolled(ref: int, site: Place): bool uses shell fails system.Missing {
+  const component = system.call(spi("accessible_get_component_iface"), "p>p", [ref])
+  if (component == 0) {
+    return false
+  }
+  const moved = system.call(spi("component_scroll_to"), "ppp>i", [component, SCROLL_ANYWHERE, 0]) != 0
+  unref(component)
+  return moved || slid(ref, site)
+}
+
+door function scrollToVisible(pid: int, place: Place, wanted: desktopDriver.DesktopTreeElement): nativeHost.ScrollRead uses shell, clock fails system.Missing | SpiFault {
+  const found = element(pid, place, wanted)
+  const ref = found.ref
+  const before = frameOf(ref, found.site)
+  const answer: nativeHost.ScrollRead = scrolled(ref, found.site) ? { scrolled: true, road: nativeHost.ROAD_ACTION, frame: settledFrame(ref, found.site, before), reason: null } : { scrolled: false, road: null, frame: before, reason: nativeHost.SCROLL_UNSUPPORTED }
+  unref(ref)
+  return answer
+}
+
+function shown(frame: desktopDriver.DesktopBounds | null, place: Place): desktopDriver.DesktopBounds | null {
+  return desktopCover.within(frame, { x: place.x, y: place.y, width: place.width, height: place.height })
+}
+
+door function framesUp(ref: int, site: Place): Around uses shell fails system.Missing {
+  let frames: desktopDriver.DesktopBounds[] = []
+  let at = keep(ref)
+  while (at != 0 && frames.length < PAGE_CLIMB) {
+    const frame = frameOf(at, site)
+    if (frame != null) {
+      frames.push(frame)
+    }
+    if (takeText(system.call(spi("accessible_get_role_name"), "pp>p", [at, 0])) == WEB_PAGE) {
+      return { frames, page: at }
+    }
+    const parent = system.call(spi("accessible_get_parent"), "pp>p", [at, 0])
+    unref(at)
+    at = parent
+  }
+  unref(at)
+  return { frames, page: 0 }
+}
+
+door function hitIn(page: int, site: Place, at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  const component = system.call(spi("accessible_get_component_iface"), "p>p", [page])
+  if (component == 0) {
+    return 0
+  }
+  const hit = askedAt(component, site, at.x, at.y)
+  unref(component)
+  return hit
+}
+
+door function underLayer(ref: int, site: Place, at: desktopDriver.DesktopPoint, view: desktopDriver.DesktopBounds, turns: int): bool uses shell, clock fails system.Missing {
+  const own = framesUp(ref, site)
+  if (own.page == 0) {
+    return false
+  }
+  unref(hitIn(own.page, site, at))
+  let covered = false
+  for (let turn = 0; turn < turns; turn += 1) {
+    clock.sleep(desktopCover.HIT_REST_MS)
+    const hit = hitIn(own.page, site, at)
+    const over: Around = hit == 0 ? { frames: [], page: 0 } : framesUp(hit, site)
+    unref(hit)
+    unref(over.page)
+    covered = desktopCover.layerOver(own.frames, over.frames, view) != null
+  }
+  unref(own.page)
+  return covered
+}
+
+door function fromBar(ref: int, site: Place, part: desktopDriver.DesktopBounds | null): bool uses shell fails system.Missing {
+  const own = framesUp(ref, site)
+  unref(own.page)
+  const page = own.frames[own.frames.length - 1] ?? null
+  if (own.page == 0 || part == null || page == null || !desktopCover.underBar(part, page)) {
+    return false
+  }
+  const component = system.call(spi("accessible_get_component_iface"), "p>p", [ref])
+  const from = originOf(site)
+  const relative = site.relative == true
+  const x = Math.round(relative ? part.x - from.x : part.x)
+  const y = Math.round(page.y + page.height / 2.0 - (relative ? from.y : 0.0))
+  const moved = component != 0 && system.call(spi("component_scroll_to_point"), "ppppp>i", [component, relative ? COORDINATES_WINDOW : COORDINATES_SCREEN, x, y, 0]) != 0
+  unref(component)
+  return moved
+}
+
+door function focused(ref: int): bool uses shell, clock fails system.Missing {
+  const component = system.call(spi("accessible_get_component_iface"), "p>p", [ref])
+  if (component == 0) {
+    return false
+  }
+  system.call(spi("component_grab_focus"), "pp>i", [component, 0])
+  unref(component)
+  const end = clock.awake() + FOCUS_WAIT_MS
+  while (!state(ref, STATE_FOCUSED)) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    clock.sleep(SLID_POLL_MS)
+  }
+  return true
+}
+
+let below = 0
+
+door function belowNow(): int {
+  return below
+}
+
+door function keepBelow(ref: int) uses shell fails system.Missing {
+  unref(below)
+  below = ref
+}
+
+door function reach(role: string): bool uses shell, clock fails system.Missing {
+  const ref = belowNow()
+  return ref != 0 && (nativeHost.takesText(role) ? focused(ref) : acted(ref))
+}
+
+function wheeled(ref: int, site: Place, room: Place, start: desktopDriver.DesktopBounds | null, wheel: Wheel): desktopDriver.DesktopBounds | null uses files, shell, network, clock fails system.Missing | SpiFault {
+  const view: desktopDriver.DesktopBounds = { x: room.x, y: room.y, width: room.width, height: room.height }
+  const middle = view.y + view.height / 2.0
+  let frame = start
+  let notches = 1
+  for (let step = 0; step < nativeHost.SCROLL_WHEEL_STEPS; step += 1) {
+    const before = frame
+    if (before == null || !desktopCover.barely(shown(before, room), before, view) || !wheel({ x: view.x + view.width / 2.0, y: middle }, before.y < middle ? -notches : notches)) {
+      break
+    }
+    frame = settledFrame(ref, site, before)
+    const each = Math.abs((frame?.y ?? before.y) - before.y) / (0.0 + notches)
+    if (each < 1.0) {
+      break
+    }
+    notches = min(max(1, Math.round(Math.abs((frame?.y ?? middle) - middle) / each)), WHEEL_MOST)
+  }
+  return frame
+}
+
+door function holderOf(ref: int, site: Place): int uses shell fails system.Missing {
+  let at = system.call(spi("accessible_get_parent"), "pp>p", [ref, 0])
+  while (at != 0 && nativeHost.sizeless(frameOf(at, site))) {
+    const parent = system.call(spi("accessible_get_parent"), "pp>p", [at, 0])
+    unref(at)
+    at = parent
+  }
+  return at
+}
+
+door function point(pid: int, place: Place, wanted: desktopDriver.DesktopTreeElement, wheel: Wheel): desktopPlatform.Pointed uses files, shell, network, clock fails system.Missing | SpiFault {
+  const found = element(pid, place, wanted)
+  const hidden = nativeHost.takesText(wanted.role) && nativeHost.sizeless(frameOf(found.ref, found.site))
+  const ref = hidden ? holderOf(found.ref, found.site) : found.ref
+  if (ref == 0) {
+    unref(found.ref)
+    fail SpiFault { note: nativeHost.NOT_IN_VIEW }
+  }
+  const room = found.room
+  let frame = frameOf(ref, found.site)
+  let moved = false
+  const view: desktopDriver.DesktopBounds = { x: room.x, y: room.y, width: room.width, height: room.height }
+  if (!desktopCover.barely(shown(frame, room), frame, view) && fromBar(ref, found.site, shown(frame, room))) {
+    frame = settledFrame(ref, found.site, frame)
+    moved = true
+  }
+  for (let turn = 0; turn < 2 && (desktopCover.barely(shown(frame, room), frame, view) || !state(ref, STATE_SHOWING)) && scrolled(ref, found.site); turn += 1) {
+    frame = settledFrame(ref, found.site, frame)
+    moved = true
+  }
+  if (found.site.qt == true) {
+    const brought = wheeled(ref, found.site, room, frame, wheel)
+    moved = moved || !nativeHost.sameFrame(brought, frame)
+    frame = brought
+  }
+  if (wanted.role == "AXStaticText" && shown(frame, room) == null) {
+    const holder = system.call(spi("accessible_get_parent"), "pp>p", [ref, 0])
+    frame = holder != 0 && scrolled(holder, found.site) ? settledFrame(ref, found.site, frame) : frame
+    unref(holder)
+  }
+  const part = shown(wanted.role == "AXStaticText" ? wordsFrame(ref, found.site, frame, geckoKeys.runs(pid) ? WORDS_WAIT_MS : 0) : frame, room)
+  if (part == null) {
+    unref(ref)
+    if (hidden) {
+      unref(found.ref)
+    }
+    fail SpiFault { note: moved && nativeHost.sizeless(frame) ? nativeHost.ELEMENT_NOT_UNIQUE : nativeHost.NOT_IN_VIEW }
+  }
+  const at: desktopDriver.DesktopPoint = { x: part.x + part.width / 2.0, y: part.y + part.height / 2.0 }
+  const covered = hidden || found.framing || underLayer(ref, found.site, at, view, moved ? desktopCover.MOVED_TURNS : 1)
+  keepBelow(found.ref)
+  if (hidden) {
+    unref(ref)
+  }
+  return { at, scrolled: moved, covered }
+}
+
+door function counted(ref: int, text: string) uses shell fails system.Missing {
+  const number = parseNumber(text)
+  const value = number == null ? 0 : system.call(spi("accessible_get_value_iface"), "p>p", [ref])
+  if (number == null || value == 0) {
+    return
+  }
+  if (system.reals(spi("value_get_current_value"), "pp>d", [value, 0], [])[0] != number) {
+    system.call(spi("value_set_current_value"), "pdp>i", [value, 0], [number])
+  }
+  unref(value)
+}
+
+door function reaches(value: int, name: string, wanted: (number: float) => bool): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + SLID_MS
+  while (!wanted(system.reals(spi(name), "pp>d", [value, 0], [])[0] ?? 0.0)) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    clock.sleep(SLID_POLL_MS)
+  }
+  return true
+}
+
+door function slidTo(ref: int, text: string): bool uses shell, clock fails system.Missing {
+  const wanted = parseNumber(text)
+  const value = system.call(spi("accessible_get_value_iface"), "p>p", [ref])
+  if (wanted == null || value == 0) {
+    unref(value)
+    return false
+  }
+  reaches(value, "value_get_maximum_value", most => most != 0.0)
+  counted(ref, text)
+  const slid = reaches(value, "value_get_current_value", now => now == wanted)
+  unref(value)
+  return slid
+}
+
+door function numberIn(value: int): float uses shell fails system.Missing {
+  return system.reals(spi("value_get_current_value"), "pp>d", [value, 0], [])[0] ?? 0.0
+}
+
+door function nudged(ref: int, text: string, hands: atspiDates.Hands, set: bool): bool uses files, shell, network, clock fails system.Missing | SpiFault {
+  const wanted = parseNumber(text)
+  const value = system.call(spi("accessible_get_value_iface"), "p>p", [ref])
+  const front = hands.front
+  const strike = hands.press
+  if (wanted == null || value == 0) {
+    unref(value)
+    return false
+  }
+  front()
+  const read = (): float => {
+    return numberIn(value) catch { return 0.0 }
+  }
+  const press = (key: string): bool => {
+    strike(key) catch (e: SpiFault) { return false }
+    return true
+  }
+  const least = system.reals(spi("value_get_minimum_value"), "pp>d", [value, 0], [])[0] ?? 0.0
+  const there = focused(ref) && (set ? sliderKeys.told(read, press, wanted, least) : sliderKeys.steppedTo(read, press, wanted))
+  unref(value)
+  return there
+}
+
+door function inPage(ref: int, site: Place): bool uses shell fails system.Missing {
+  const own = framesUp(ref, site)
+  unref(own.page)
+  return own.page != 0
+}
+
+function slider(ref: int, site: Place, text: string, hands: atspiDates.Hands): bool uses files, shell, network, clock fails system.Missing | SpiFault {
+  const set = slidTo(ref, text)
+  return set && !inPage(ref, site) || nudged(ref, text, hands, set) || (set && slidTo(ref, text))
+}
+
+door function pickIn(holder: int, text: string): bool uses shell, clock fails system.Missing {
+  const selection = system.call(spi("accessible_get_selection_iface"), "p>p", [holder])
+  const wanted = fastRoad.normalized(text)
+  const count = selection == 0 ? 0 : min(size(holder), CHOICES_MOST)
+  let done = false
+  for (let i = 0; i < count && !done; i += 1) {
+    const child = item(holder, i)
+    if (child != 0 && fastRoad.normalized(titleOf(child) ?? "") == wanted) {
+      done = system.call(spi("selection_select_child"), "ppp>i", [selection, i, 0]) != 0 || acted(child)
+    }
+    unref(child)
+  }
+  unref(selection)
+  return done
+}
+
+door function picked(ref: int, text: string): bool uses shell, clock fails system.Missing {
+  const inner = size(ref) > 0 ? item(ref, 0) : 0
+  const chose = pickIn(ref, text) || (inner != 0 && pickIn(inner, text))
+  unref(inner)
+  const end = clock.awake() + SLID_MS
+  while (chose && clock.awake() < end) {
+    if (fastRoad.normalized(pickOf(ref) ?? "") == fastRoad.normalized(text)) {
+      return true
+    }
+    clock.sleep(SLID_POLL_MS)
+  }
+  return false
+}
+
+function chosenIn(pid: int, ref: int, text: string, hands: atspiDates.Hands): bool uses files, shell, network, clock fails system.Missing | SpiFault {
+  const app = application(pid)
+  const chose = app != 0 && atspiChoice.put(app, ref, text, hands)
+  unref(app)
+  return chose
+}
+
+door function setValue(pid: int, place: Place, wanted: desktopDriver.DesktopTreeElement, text: string, hands: atspiDates.Hands): nativeHost.ValueRead uses files, shell, network, clock fails system.Missing | SpiFault {
+  const found = element(pid, place, wanted)
+  const ref = found.ref
+  if (found.off) {
+    unref(ref)
+    fail SpiFault { note: nativeHost.ELEMENT_OFF }
+  }
+  const secure = wanted.role.includes("Secure")
+  const gecko = geckoKeys.runs(pid)
+  const input = gecko ? atspiDates.inputOf(ref, wanted.role) : ""
+  const dated = wanted.role == atspiDates.DATE_NAME || input == atspiDates.CLOCK_KIND || (wanted.role == GROUP_NAME && atspiDates.holdsParts(ref))
+  const byKeys = dated || (gecko && wanted.role == "AXIncrementor")
+  const editable = byKeys ? 0 : system.call(spi("accessible_get_editable_text_iface"), "p>p", [ref])
+  if (editable == 0) {
+    const slid = (wanted.role == "AXSlider" && slider(ref, found.site, text, hands)) || (wanted.role == ROLES.get("combo box") && !gecko && (chosenIn(pid, ref, text, hands) || picked(ref, text))) || (dated && atspiDates.put(ref, text, hands))
+    unref(ref)
+    return slid ? { set: true, value: text, reason: null } : { set: false, value: null, reason: nativeHost.VALUE_UNSUPPORTED }
+  }
+  const words = macDesktop.cString(text)
+  const set = system.call(spi("editable_text_set_text_contents"), "ppp>i", [editable, words, 0]) != 0
+  system.release(words)
+  unref(editable)
+  if (set && wanted.role == "AXIncrementor") {
+    counted(ref, text)
+  }
+  const value = secure ? null : textOf(ref, wanted.role, nativeHost.ELEMENT_TEXT_CHARS)
+  unref(ref)
+  if (!set) {
+    return { set: false, value, reason: nativeHost.VALUE_UNSUPPORTED }
+  }
+  return { set: true, value, reason: secure ? nativeHost.SECURE_NOT_READ_BACK : null }
+}
+
+door function pickOf(ref: int): string | null uses shell, clock fails system.Missing {
+  let items = atspiItems.empty(ref)
+  const at = atspiItems.placed(items, [{ ref: atspiItems.refOf(ref), index: 0, parent: "" }])[0]
+  return at == null ? null : atspiItems.chosen(items, [at])[0]
+}
+
+door function readElement(pid: int, place: Place, wanted: desktopDriver.DesktopTreeElement): nativeHost.ElementText uses shell, clock fails system.Missing | SpiFault {
+  const ref = element(pid, place, wanted).ref
+  const text = system.call(spi("accessible_get_text_iface"), "p>p", [ref])
+  const length = text == 0 ? 0 : system.call(spi("text_get_character_count"), "pp>i", [text, 0])
+  unref(text)
+  const words = wanted.role.includes("Secure") ? null : textOf(ref, wanted.role, nativeHost.ELEMENT_TEXT_CHARS)
+  const empty = (words ?? "").replaceAll(atspiItems.EMBEDDED, "") == ""
+  const read = wanted.role == atspiDates.DATE_NAME ? atspiDates.toldBy(ref) ?? "" : empty && wanted.role == ROLES.get("combo box") ? pickOf(ref) ?? words ?? titleOf(ref) : words
+  const title = titleOf(ref)
+  unref(ref)
+  if (read == null && nativeHost.takesText(wanted.role)) {
+    fail SpiFault { note: nativeHost.NO_TEXT }
+  }
+  return { text: read ?? "", role: wanted.role, title, truncated: length > nativeHost.ELEMENT_TEXT_CHARS }
+}
+
+function attributesOf(items: atspiItems.Items, ref: atspiItems.Ref): string[] uses shell, clock fails system.Missing {
+  return atspiItems.answers(items, [atspiItems.call(ref, "Accessible", "GetAttributes")])[0]?.words ?? []
+}
+
+function attributeOf(words: string[], name: string): string | null {
+  const at = words.findIndex((word, index) => index % 2 == 0 && word == name)
+  return at < 0 ? null : words[at + 1]
+}
+
+function editorAt(pid: int, climb: int): codeKeys.Editor | null uses shell, clock fails system.Missing {
+  const app = application(pid)
+  if (app == 0) {
+    return null
+  }
+  const items = atspiItems.empty(app)
+  unref(app)
+  let at = enteredNow() ?? knownNow()?.focus
+  const end = clock.awake() + ATTRIBUTES_MS
+  while (at != null && fieldNow() != null && attributesOf(items, at).length == 0 && clock.awake() < end) {
+    clock.sleep(SLID_POLL_MS)
+  }
+  let editor: codeKeys.Editor | null = null
+  for (let step = 0; at != null && editor != "code" && step < climb; step += 1) {
+    const told = atspiItems.answers(items, [atspiItems.call(at, "Accessible", "GetAttributes"), atspiItems.property(at, "Accessible", "Parent")])
+    const words = told[0]?.words ?? []
+    const tag = attributeOf(words, "tag")
+    editor = codeKeys.editorOf(attributeOf(words, "class") ?? "", step == 0 && tag != null && !PLAIN_FIELDS.includes(tag)) ?? editor
+    at = told[1]?.refs[0]
+  }
+  return editor
+}
+
+function seated(pid: int, place: Place) uses shell, clock fails system.Missing {
+  if (sightOf(pid, place, false).focus != null) {
+    return
+  }
+  const app = application(pid)
+  const frame = app == 0 ? 0 : frameFor(app, place)
+  if (frame == 0) {
+    unref(app)
+    return
+  }
+  let items = atspiItems.read(app)
+  unref(app)
+  const rows = rowsOf(items, frame, sited(frame, place), true, null).map(at => items.all[at]).filter(item => atspiItems.has(item, STATE_SHOWING))
+  unref(frame)
+  const seat = SEATS.map(role => rows.find(item => item.role == role)).find(item => item != null)
+  if (seat == null) {
+    return
+  }
+  atspiItems.answers(items, [atspiItems.call(seat.ref, "Component", "GrabFocus")])
+}
+
+function focusWords(items: atspiItems.Items, at: int): desktopDriver.DesktopFocus {
+  return { role: roleOf(items.all[at]), title: nameOf(items.all[at]) }
+}
+
+function recalled(pid: int, app: int, frame: int): Sight | null uses shell, clock fails system.Missing {
+  const own = atspiItems.refOf(frame)
+  const held = knownNow()
+  const focus = enteredNow() ?? held?.focus
+  if (held == null || focus == null || held.frame != atspiItems.keyOf(own)) {
+    return null
+  }
+  const tab = held.tab
+  let items = atspiItems.empty(app)
+  const seen = atspiItems.placed(items, [own, focus, ...(tab == null ? [] : [tab])].map(ref => ({ ref, index: 0, parent: "" })))
+  const top = seen[0] ?? null
+  const at = seen[1] ?? null
+  const strip = tab == null ? null : seen[2] ?? null
+  if (top == null || at == null || !atspiItems.has(items.all[at], STATE_FOCUSED) || (focus != held.focus && !atspiItems.has(items.all[top], STATE_ACTIVE)) || (tab != null && (strip == null || !atspiItems.has(items.all[strip], STATE_SELECTED)))) {
+    return null
+  }
+  keepKnown({ frame: held.frame, focus, tab })
+  refocused(focus)
+  return { focus: focusWords(items, at), tab: tab == null ? null : `${pid}:${tab.path}` }
+}
+
+door function patient(startMs: int) uses shell fails system.Missing {
+  system.call(spi("set_timeout"), "pp>v", [CALL_MS, startMs])
+}
+
+function sightOf(pid: int, place: Place, gecko: bool): Sight uses shell, clock fails system.Missing {
+  patient(0)
+  const seen = seenOf(pid, place, gecko, FOCUS_MS)
+  patient(START_MS)
+  return seen
+}
+
+function sheetFor(text: string): Sheet | null uses shell, clock {
+  const cut = cutShort()
+  if (cut != null && (text.includes("\t") || text.includes("\n"))) {
+    seenOf(cut.pid, cut.place, false, SHEET_MS) catch { return sheetNow() }
+  }
+  return sheetNow()
+}
+
+function seenOf(pid: int, place: Place, gecko: bool, limitMs: int): Sight uses shell, clock fails system.Missing {
+  const app = application(pid)
+  pump()
+  const frame = app == 0 ? 0 : frameFor(app, place)
+  if (frame == 0) {
+    unref(app)
+    unseen(pid, gecko)
+    return { focus: null, tab: null }
+  }
+  const same = recalled(pid, app, frame)
+  if (same != null) {
+    unref(frame)
+    unref(app)
+    return same
+  }
+  let items = atspiItems.read(app)
+  const top = atspiItems.rooted(items, frame)
+  atspiItems.popped(items, app, top)
+  const line = atspiItems.empty(app)
+  unref(app)
+  const walked = atspiItems.walk(items, frame, top, 0, { rows: LOCATE_ROWS, depth: LOCATE_ROWS, ms: limitMs, view: true, menus: false, names: [] }, null)
+  const rows = walked.rows
+  keepCut(walked.late && !gecko ? { pid, place } : null)
+  const own = atspiItems.keyOf(atspiItems.refOf(frame))
+  unref(frame)
+  const focused = rows.slice(1).findLast(row => atspiItems.has(items.all[row.at], STATE_FOCUSED))
+  keepTyped(gecko ? null : sheetIn(pid, line, items, rows.map(row => row.at)), gecko ? { pid, items: line, focus: focused == null ? null : items.all[focused.at].ref } : null)
+  const strip = rows.find(row => row.depth <= TAB_DEPTH && items.all[row.at].role == "page tab list")
+  const tabs = strip == null ? [] : atspiItems.under(items, strip.at)
+  const tab = tabs.find(at => atspiItems.has(items.all[at], STATE_SELECTED))
+  keepKnown({ frame: own, focus: focused == null ? null : items.all[focused.at].ref, tab: tab == null ? null : items.all[tab].ref })
+  return { focus: focused == null ? null : focusWords(items, focused.at), tab: tab == null ? null : `${pid}:${items.all[tab].ref.path}` }
+}
+
+door function childAt(table: int, component: int, site: Place, x: float, y: float): int uses shell fails system.Missing {
+  let hit = askedAt(component, site, x, y)
+  for (let step = 0; step < HIT_CLIMB && hit != 0; step += 1) {
+    const parent = system.call(spi("accessible_get_parent"), "pp>p", [hit, 0])
+    if (parent == table) {
+      unref(parent)
+      const index = system.call(spi("accessible_get_index_in_parent"), "pp>i", [hit, 0])
+      unref(hit)
+      return index
+    }
+    unref(hit)
+    hit = parent
+  }
+  unref(hit)
+  return -1
+}
+
+door function itemAt(pid: int, place: Place, x: float, y: float): bool uses shell, clock fails system.Missing {
+  const app = application(pid)
+  if (app == 0) {
+    return false
+  }
+  const frame = frameFor(app, place)
+  unref(app)
+  if (frame == 0) {
+    return false
+  }
+  const site = sited(frame, place)
+  let stack: int[] = [frame]
+  let found = false
+  for (let seen = 0; seen < HIT_ROWS && stack.length > 0 && !found; seen += 1) {
+    const at = stack.pop() ?? 0
+    const count = size(at)
+    if (CARRIED_ITEMS.includes(takeText(system.call(spi("accessible_get_role_name"), "pp>p", [at, 0])))) {
+      found = true
+    } else if (count > HIT_WIDE) {
+      const component = system.call(spi("accessible_get_component_iface"), "p>p", [at])
+      const hit = component == 0 ? 0 : askedAt(component, site, x, y)
+      unref(component)
+      if (hit != 0 && hit != at) {
+        stack.push(hit)
+      } else {
+        unref(hit)
+      }
+    } else {
+      for (let i = 0; i < count; i += 1) {
+        const child = item(at, i)
+        const box = child == 0 ? null : frameOf(child, site)
+        const inside = box != null && x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height
+        if (child != 0 && (inside || takeText(system.call(spi("accessible_get_role_name"), "pp>p", [child, 0])) == "page tab")) {
+          stack.push(child)
+        } else {
+          unref(child)
+        }
+      }
+    }
+    unref(at)
+  }
+  for (const rest of stack) {
+    unref(rest)
+  }
+  return found
+}
+
+door function shownSpan(table: int, site: Place, total: int): atspiItems.Span | null uses shell fails system.Missing {
+  const box = shown(frameOf(table, site), site)
+  const component = box == null ? 0 : system.call(spi("accessible_get_component_iface"), "p>p", [table])
+  if (box == null || component == 0) {
+    return null
+  }
+  const x = box.x + Math.min(HIT_INSET, box.width / 2.0)
+  let first = -1
+  let top = box.y + 1.0
+  while (first < 0 && top < box.y + Math.min(HIT_REACH, box.height)) {
+    first = childAt(table, component, site, x, top)
+    top += HIT_STEP
+  }
+  let last = -1
+  let bottom = box.y + box.height - 2.0
+  while (first >= 0 && last < 0 && bottom >= top - HIT_STEP) {
+    last = childAt(table, component, site, x, bottom)
+    bottom -= HIT_STEP
+  }
+  const grid = system.call(spi("accessible_get_table_iface"), "p>p", [table])
+  const columns = grid == 0 ? 1 : max(1, system.call(spi("table_get_n_columns"), "pp>i", [grid, 0]))
+  let far = columns > HIT_WIDE ? -1 : first
+  let right = box.x + box.width - 2.0
+  while (first >= 0 && far < 0 && right > x) {
+    far = childAt(table, component, site, right, top - HIT_STEP)
+    right -= HIT_STEP
+  }
+  unref(component)
+  const rows = grid == 0 ? total : system.call(spi("table_get_n_rows"), "pp>i", [grid, 0])
+  let span: atspiItems.Span | null = null
+  if (first >= 0 && last >= first && columns > HIT_WIDE) {
+    const rowAt = spi("table_get_row_at_index")
+    const columnAt = spi("table_get_column_at_index")
+    span = { heads: 0, from: system.call(rowAt, "ppp>i", [grid, first, 0]), to: system.call(rowAt, "ppp>i", [grid, last, 0]), columns, left: system.call(columnAt, "ppp>i", [grid, first, 0]), right: system.call(columnAt, "ppp>i", [grid, max(first, far), 0]), rows }
+  }
+  unref(grid)
+  if (last < first || first < 0 || span != null) {
+    return span
+  }
+  const from = max(0, first - (columns - 1))
+  const to = min(total - 1, last + columns - 1)
+  let heads = 0
+  while (heads < min(from, HEADERS_READ)) {
+    const head = item(table, heads)
+    const named = head != 0 && takeText(system.call(spi("accessible_get_role_name"), "pp>p", [head, 0])).includes("header")
+    unref(head)
+    if (!named) {
+      break
+    }
+    heads += 1
+  }
+  const all = heads + to - from + 1 >= total
+  return { heads: all ? 0 : heads, from: all ? 0 : from, to: all ? total - 1 : to, columns, left: 0, right: columns - 1, rows: rows > 0 ? rows : total }
+}
+
+door function activeFrame(app: int): int uses shell fails system.Missing {
+  const count = size(app)
+  for (let i = 0; i < count; i += 1) {
+    const frame = item(app, i)
+    if (frame != 0 && state(frame, STATE_ACTIVE)) {
+      return frame
+    }
+    unref(frame)
+  }
+  return 0
+}
+
+function tickOf(item: atspiItems.Item): string | null {
+  const on = atspiItems.has(item, STATE_CHECKED) || (item.role == "toggle button" && atspiItems.has(item, STATE_PRESSED))
+  return TICK_BOXES.includes(item.role) ? (on ? "1" : "0") : on && TICK_MARKS.includes(item.role) ? "1" : null
+}
+
+function rowOf(item: atspiItems.Item, row: atspiItems.Row, seen: atspiItems.Detail, chosen: string | null, label: string | null): desktopDriver.DesktopTreeElement {
+  const role = roleOf(item)
+  const name = nameOf(item)
+  const value = tickOf(item) ?? seen.text ?? item.value ?? chosen ?? (TICK_ROWS.includes(item.role) && atspiItems.has(item, STATE_CHECKED) ? "1" : null)
+  const frame = row.depth == 0 ? null : seen.frame
+  const spoken = role == "AXStaticText" && name != null && name.startsWith(value ?? "")
+  let made: desktopDriver.DesktopTreeElement = { role, depth: row.depth, title: spoken ? null : name, value: spoken ? name : value, frame, focused: atspiItems.has(item, STATE_FOCUSED), offscreen: frame != null && (seen.away == true || frame.x <= UNPLACED || (seen.open != true && !atspiItems.has(item, STATE_SHOWING))) }
+  if (label != null) {
+    made.label = label
+  }
+  if (frame != null && !atspiItems.has(item, STATE_SENSITIVE) && !(role == "AXCell" && atspiItems.has(item, STATE_ENABLED))) {
+    made.disabled = true
+  }
+  const rows = row.rows
+  if (rows != null) {
+    made.rows = rows
+  }
+  return made
+}
+
+function saidOnce(mut rows: desktopDriver.DesktopTreeElement[]) {
+  for (let at = 1; at < rows.length; at += 1) {
+    const text = rows[at].value ?? ""
+    let above = at - 1
+    while (above >= 0 && rows[above].depth >= rows[at].depth) {
+      above -= 1
+    }
+    if (above < 0 || rows[at].role != "AXStaticText" || rows[above].role != "AXStaticText" || text.trim() == "" || !(rows[above].value ?? "").includes(text.trim())) {
+      continue
+    }
+    rows[above].value = null
+  }
+}
+
+function tree(ask: nativeHost.HostAsk, place: Place | null): nativeHost.HostTree uses shell, clock fails system.Missing {
   const app = application(ask.pid)
   if (app == 0) {
-    return nativeHost.refusedTree(NO_APPLICATION)
+    return nativeHost.refusedTree(nativeHost.NOT_ANSWERED)
   }
   pump()
   const count = ask.observation ? 200 : ask.count
   const depth = ask.observation ? 3 : ask.depth
   const window = ask.observation || ask.scope == "window"
-  let next: Visit[] = [{ ref: app, depth: 0 }]
-  let out: desktopDriver.DesktopTreeElement[] = []
-  let focused: desktopDriver.DesktopTreeElement | null = null
-  let reason: string | null = null
-  let truncated = false
-  const until = clock.awake() + 6000
-  while (next.length > 0) {
-    const entry = next.pop()
-    if (entry == null) {
-      break
-    }
-    const element = entry.ref
-    if (out.length >= count || clock.awake() > until) {
-      if (out.length < count) {
-        reason = "the walk stopped after 6000 ms"
-      }
-      truncated = true
-      unref(element)
-      break
-    }
-    const row = rowOf(element, entry.depth)
-    out.push(row)
-    if (row.focused == true) {
-      focused = row
-    }
-    const children = size(element)
-    if (children < 0) {
-      truncated = true
-      reason = desktopDriver.TREE_UNANSWERED_REASON
-    } else if (entry.depth == depth) {
-      truncated = truncated || children > 0
-    } else {
-      const limit = entry.depth == 0 ? children : min(children, count - out.length)
-      truncated = truncated || limit < children
-      let active: Visit | null = null
-      for (let i = limit - 1; i >= 0 && clock.awake() < until; i -= 1) {
-        const ref = item(element, i)
-        if (ref == 0) {
-          truncated = true
-          continue
-        }
-        const child: Visit = { ref, depth: entry.depth + 1 }
-        if (entry.depth == 0 && active == null && state(ref, 1)) {
-          active = child
-        } else if (entry.depth == 0 && window) {
-          unref(ref)
-        } else {
-          next.push(child)
-        }
-      }
-      if (active != null) {
-        next.push(active)
-      }
-    }
-    unref(element)
+  const frame = !window ? 0 : place == null ? activeFrame(app) : frameFor(app, place)
+  if (place != null && window && frame == 0) {
+    unref(app)
+    return nativeHost.refusedTree(NO_WINDOW_ELEMENT)
   }
-  for (const rest of next) {
-    unref(rest.ref)
+  const site = place == null || frame == 0 ? null : sited(frame, place)
+  if (ask.web) {
+    atspiItems.pageAsked(app)
   }
-  if (window && out.length == 1) {
-    return nativeHost.refusedTree("the focused window is unavailable \u{2014} use scope:app to read the application's tree or take a screenshot")
+  let items = atspiItems.read(app)
+  const own = atspiItems.rooted(items, app)
+  if (frame != 0) {
+    atspiItems.popped(items, app, atspiItems.rooted(items, frame))
   }
-  const web = out.some(el => el.role == "AXWebArea")
-  return { elements: out, focused, truncated, reason, scope: window ? "window" : "app", webContent: web ? "available" : null, webAccessibility: null, webSurface: web, windowId: null }
+  if (own < 0) {
+    unref(frame)
+    unref(app)
+    return nativeHost.refusedTree(nativeHost.NOT_ANSWERED)
+  }
+  const under = ask.element
+  const root = under != null && site != null ? located(items, frame, site, under) : window ? frame == 0 ? -1 : atspiItems.rooted(items, frame) : own
+  const heads: atspiItems.Row[] = window && under == null ? [{ at: own, depth: 0, rows: null }] : []
+  const from = under != null ? under.depth : heads.length
+  const walked = root < 0 ? null : atspiItems.walk(items, window ? frame : app, root, from, { rows: count - heads.length, depth: depth - heads.length, ms: 6000 + max(0, count - 2000) * 2, view: ask.rows == "view", menus: ask.rows != "view", names: ask.names ?? [] }, site)
+  unref(frame)
+  if (walked == null) {
+    unref(app)
+    return nativeHost.refusedTree(under != null ? nativeHost.ELEMENT_NOT_UNIQUE : "the focused window is unavailable \u{2014} use scope:app to read the application's tree or take a screenshot")
+  }
+  const rows = [...heads, ...walked.rows]
+  const places = rows.map(row => row.at)
+  atspiItems.tipped(items, places)
+  const seen = atspiItems.details(items, places, site, 300)
+  const holders = range(rows.length).filter(i => seen[i].text == null && (items.all[places[i]].role == "combo box" || (rows[i].rows != null && items.all[places[i]].selects)))
+  const names = atspiItems.chosen(items, holders.map(i => places[i]))
+  let chosen = atspiItems.dates(items, rows)
+  for (let i = 0; i < holders.length; i += 1) {
+    chosen.set(holders[i], names[i])
+  }
+  const nameless = range(rows.length).filter(i => items.all[places[i]].name == "" && LABELLED.includes(items.all[places[i]].role))
+  const beside = atspiItems.labels(items, nameless.map(i => places[i]))
+  let labels: Map<int, string | null> = new Map()
+  for (let i = 0; i < nameless.length; i += 1) {
+    labels.set(nameless[i], beside[i])
+  }
+  let elements = rows.map((row, i) => rowOf(items.all[row.at], row, seen[i], chosen.get(i) ?? null, labels.get(i) ?? null))
+  if (places.some(at => items.all[at].ref.bus != items.all[own].ref.bus)) {
+    moved(app)
+  }
+  unref(app)
+  const page = elements.some(element => element.role == "AXWebArea")
+  if (page) {
+    saidOnce(elements)
+  }
+  return { elements, focused: elements.findLast(element => element.focused == true), truncated: walked.cut || walked.silent, reason: walked.silent ? desktopDriver.TREE_UNANSWERED_REASON : walked.late ? "the walk stopped before its end" : null, scope: window ? "window" : "app", webContent: page ? "available" : ask.sight != true ? null : ask.web ? "pending" : walked.cut ? null : "absent", webAccessibility: null, webSurface: page, windowId: null }
 }

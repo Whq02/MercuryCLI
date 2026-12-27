@@ -135,6 +135,7 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
   const argc = get(r)
   const slots = get(r)
   let p = lower.piece(name, argc, slots)
+  p.library = true
   p.labels = get(r)
   const count = get(r)
   for (let k = 0; k < count; k += 1) {
@@ -204,6 +205,9 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
   }
   if (b.error == "") {
     keeps.check(t, b)
+  }
+  if (b.error == "") {
+    waits.check(t, b)
   }
   if (b.error == "") {
     rtkinds.check(t, b)

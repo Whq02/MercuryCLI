@@ -2,6 +2,7 @@ const SUBJECT = "https://mercury-cli.ai/"
 const KEY_FILE = "push-key.json"
 const TOKEN_HOURS = 12
 const SEND_WITHIN_MS = 8000
+const ASLEEP_TTL_S = 300
 const RECORD_SIZE = 4096
 const PKCS8_HEAD = [0x30, 0x81, 0x87, 0x02, 0x01, 0x00, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x04, 0x6d, 0x30, 0x6b, 0x02, 0x01, 0x01, 0x04, 0x20]
 const PKCS8_MIDDLE = [0xa1, 0x44, 0x03, 0x42, 0x00]
@@ -11,7 +12,7 @@ type Subscription = { endpoint: string, auth: int[], p256dh: int[] }
 
 type Token = { aud: string, authorization: string, exp: int }
 
-type Notice = { chat: string, ask: string, expires: string | null, path: string }
+type Notice = { chat: string, ask: string, picture: bool, title: string, body: string, expires: string | null, path: string }
 
 let secret: int[] = []
 let publicKey = ""
@@ -118,7 +119,7 @@ function ensure(folder: string) uses files, shell, random {
       d = scalarOf(stored.string)
     }
   } catch (e: phoneState.Unreadable) {
-    d = null
+    return
   }
   if (d == null) {
     const made = p256sign.scalar()
@@ -130,7 +131,7 @@ function ensure(folder: string) uses files, shell, random {
     }
     d = made
   }
-  const key = d ?? []
+  const key = d
   loaded(folder, key, wirebase64.url(p256.publicKey(key) ?? []))
 }
 
@@ -149,7 +150,7 @@ function authorization(aud: string, now: int): string uses random {
   const header = wirebase64.url(json.stringify({ kind: "map", map: { typ: { kind: "string", string: "JWT" }, alg: { kind: "string", string: "ES256" } } }).bytes())
   const claims = wirebase64.url(json.stringify({ kind: "map", map: { aud: { kind: "string", string: aud }, exp: { kind: "int", int: exp }, sub: { kind: "string", string: SUBJECT } } }).bytes())
   const jwt = `${header}.${claims}`
-  const signature = p256sign.sign(key.secret, shash256.digest(jwt.bytes()))
+  const signature = p256sign.sign(key.secret, shash256.digestText(jwt))
   const said = `vapid t=${jwt}.${wirebase64.url(signature)}, k=${key.publicKey}`
   keepToken({ aud, authorization: said, exp })
   return said
@@ -188,21 +189,15 @@ function originOf(endpoint: string): string {
   return `https://${slash < 0 ? rest : rest.slice(0, slash)}`
 }
 
-function send(folder: string, to: Subscription, notice: Notice): string uses files, shell, network, clock, random {
+function post(folder: string, to: Subscription, words: string, about: string, ttl: int, withinMs: int): string uses files, shell, network, clock, random {
   ensure(folder)
-  const now = clock.now()
-  const expires = notice.expires
-  const ttl = expires == null ? 3600 : min(3600, ((siblingPairing.instantMs(expires) ?? 0) - now) / 1000)
-  if (ttl <= 0) {
-    return "expired"
-  }
-  const body = encrypt(to, json.stringify({ kind: "map", map: { chat: { kind: "string", string: notice.chat }, ask: { kind: "string", string: notice.ask }, path: jsonvalue.text(notice.path) } }))
+  const body = encrypt(to, words)
   if (body == null || body.length > 4096) {
     return "failed"
   }
-  const topic = wirebase64.url(shmac.mac(256, to.auth, notice.chat.bytes())).slice(0, 32)
+  const topic = wirebase64.url(shmac.mac(256, to.auth, about.bytes())).slice(0, 32)
   try {
-    const response = network.request({ method: "POST", url: to.endpoint, headers: { Authorization: authorization(originOf(to.endpoint), now), "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", TTL: String(ttl), Urgency: "high", Topic: topic }, body: String.fromCharCode(...body), timeoutMs: SEND_WITHIN_MS })
+    const response = network.request({ method: "POST", url: to.endpoint, headers: { Authorization: authorization(originOf(to.endpoint), clock.now()), "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", TTL: String(ttl), Urgency: "high", Topic: topic }, body: String.fromCharCode(...body), wholeMs: withinMs })
     if (response.status == 410 || response.status == 404) {
       return "gone"
     }
@@ -210,4 +205,17 @@ function send(folder: string, to: Subscription, notice: Notice): string uses fil
   } catch (e: NetFailure) {
     return "failed"
   }
+}
+
+function send(folder: string, to: Subscription, notice: Notice): string uses files, shell, network, clock, random {
+  const expires = notice.expires
+  const ttl = expires == null ? 3600 : min(3600, ((instants.read(expires) ?? 0) - clock.now()) / 1000)
+  if (ttl <= 0) {
+    return "expired"
+  }
+  return post(folder, to, json.stringify({ kind: "map", map: { chat: { kind: "string", string: notice.chat }, ask: { kind: "string", string: notice.ask }, picture: { kind: "bool", bool: notice.picture }, title: jsonvalue.text(notice.title), body: jsonvalue.text(notice.body), path: jsonvalue.text(notice.path) } }), notice.chat, ttl, SEND_WITHIN_MS)
+}
+
+function sendAsleep(folder: string, to: Subscription, title: string, path: string, withinMs: int): string uses files, shell, network, clock, random {
+  return post(folder, to, json.stringify(jsonvalue.map({ asleep: { kind: "bool", bool: true }, title: jsonvalue.text(title), path: jsonvalue.text(path) })), "asleep", ASLEEP_TTL_S, withinMs)
 }

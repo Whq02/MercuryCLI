@@ -31,7 +31,7 @@ function present(yes: bool): string {
 }
 
 function languageCounts(surface: repoSurfaceMap.RepoSurfaceFacts): json.Value[] {
-  return surface.topLangs.map(item => entryCodec.list([item.lang, item.count]))
+  return surface.topLangs.map(item => jsonvalue.list([item.lang, item.count]))
 }
 
 function snapshotValue(snap: projectIntelContracts.ProjectIntelSnapshot): json.Value {
@@ -39,11 +39,11 @@ function snapshotValue(snap: projectIntelContracts.ProjectIntelSnapshot): json.V
   const facts = snap.surface
   if (parsed == null || parsed.kind != "map" || facts == null) return parsed
   let root = parsed.map
-  let surface = entryCodec.object(root.get("surface"))
+  let surface = jsonvalue.fieldsOf(root.get("surface"))
   if (surface == null) return parsed
-  surface.set("topLangs", entryCodec.list(languageCounts(facts)))
-  root.set("surface", entryCodec.value(surface))
-  return entryCodec.value(root)
+  surface.set("topLangs", jsonvalue.list(languageCounts(facts)))
+  root.set("surface", jsonvalue.map(surface))
+  return jsonvalue.map(root)
 }
 
 function root(read: projectIntelContracts.SnapshotRead): resourceContracts.ResourceResult uses files {
@@ -96,11 +96,10 @@ function checks(cwd: string, snap: projectIntelContracts.ProjectIntelSnapshot): 
 
 function context(cwd: string, task: string, from: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
   if (task == "") return resourceContracts.missing("absent", "the context child needs a task: mercury://project/current?child=context&q=<task text>")
-  const marks = pins.getContextMarks(resolveOwner.processMainOwner())
   const goal = mission.getActiveMission(processState.getSessionId())?.condition
-  const result = capsule.assembleContextCapsule({ workspace: cwd, task, goal, activeTaskSubjects: [], zonePaths: [], recentFiles: [], pins: marks.pins, drops: marks.drops, maxItems: null, maxBytes: null, snapshotMaxStaleMs: null, snapshotRead: null, snapshotGiven: false })
+  const result = capsule.assembleContextCapsule({ workspace: cwd, task, goal, activeTaskSubjects: [], zonePaths: [], recentFiles: [], pins: [], drops: [], maxItems: null, maxBytes: null, snapshotMaxStaleMs: null, snapshotRead: null, snapshotGiven: false })
   if (result == null) return resourceContracts.missing("unavailable", DISABLED)
-  return resourceContracts.found({ ref: `${CURRENT}?child=context&q=${webUrl.encodeURIComponent(task.slice(0, 80))}`, kind: "project", title: "task-scoped working set", summary: `${result.items.length} item(s) · ${result.caps.omitted.count} omitted · assembled ${result.assembleMs}ms · ${from}`, version: result.digest, mutable: true, text: capsule.renderCapsule(result), structured: wirecore.parse(json.stringify(result)) })
+  return resourceContracts.found({ ref: `${CURRENT}?child=context&q=${percent.component(utf8.slice(task, 0, 80))}`, kind: "project", title: "task-scoped working set", summary: `${result.items.length} item(s) · ${result.caps.omitted.count} omitted · assembled ${result.assembleMs}ms · ${from}`, version: result.digest, mutable: true, text: capsule.renderCapsule(result), structured: wirecore.parse(json.stringify(result)) })
 }
 
 function impactOf(cwd: string, target: string, from: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen, network {
@@ -114,7 +113,7 @@ function impactOf(cwd: string, target: string, from: string): resourceContracts.
   let rows = [`imports: ${names(e.imports, "none detected")}`, `imported by: ${names(e.importedBy, "none detected")}`, `tests: ${names(e.tests, "none detected")}`, `working-tree change: ${stats}`, `diagnostics: ${e.diagnostics.note}${pending == 0 ? "" : ` (${pending} pending)`}`]
   for (const item of result.inferences) rows.push(`inference: ${item}`)
   for (const item of result.caps.omissions) rows.push(`omission: ${item}`)
-  return resourceContracts.found({ ref: `${CURRENT}?child=impact&q=${webUrl.encodeURIComponent(target)}`, kind: "project", title: `impact — ${target}`, summary: `${e.importedBy.length} importer(s) · ${e.tests.length} test(s) · ${stats} · ${from}`, mutable: true, text: rows.join("\n"), structured: wirecore.parse(json.stringify(result)) })
+  return resourceContracts.found({ ref: `${CURRENT}?child=impact&q=${percent.component(target)}`, kind: "project", title: `impact — ${target}`, summary: `${e.importedBy.length} importer(s) · ${e.tests.length} test(s) · ${stats} · ${from}`, mutable: true, text: rows.join("\n"), structured: wirecore.parse(json.stringify(result)) })
 }
 
 function splitByTask(cwd: string, query: string, from: string): resourceContracts.ResourceResult uses files, shell, clock, random, screen, network {
@@ -124,7 +123,7 @@ function splitByTask(cwd: string, query: string, from: string): resourceContract
   if (result == null) return resourceContracts.missing("unavailable", DISABLED)
   let rows: string[] = []
   for (const item of result.perTask) {
-    rows.push(`stream ${rows.length + 1} (${item.task.slice(0, 60)}…): ${names(item.files, "(no exact evidence)")} · tests: ${names(item.tests, "none")}`)
+    rows.push(`stream ${rows.length + 1} (${utf8.clip(item.task, 60)}): ${names(item.files, "(no exact evidence)")} · tests: ${names(item.tests, "none")}`)
   }
   for (const c of result.contested) {
     rows.push(`CONTESTED ${c.path} (streams ${c.tasks.map(n => `${n + 1}`).join("+")}): ${c.note}`)

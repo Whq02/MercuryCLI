@@ -23,22 +23,22 @@ function bottomRowWithNotice(core: splashCore.Core, columns: int, keyMapHint: st
     return null
   }
   const warning = splashCore.paint(core, splashCore.AMBERC) + notice + splashCore.R
-  const noticeW = splashCore.vis(notice)
+  const noticeW = wrap.width(notice)
   if (keyMapHint == "") {
-    return noticeW + 2 <= columns ? splashCore.spaces(columns - noticeW - 2) + warning : null
+    return noticeW + 2 <= columns ? compositor.spaces(columns - noticeW - 2) + warning : null
   }
-  const hintW = splashCore.vis(keyMapHint)
+  const hintW = wrap.width(keyMapHint)
   const faintHint = splashCore.faint(core) + keyMapHint + splashCore.R
   if (compact) {
     if (noticeW + 3 + hintW + 2 > columns) {
       return null
     }
-    return splashCore.spaces(columns - noticeW - 3 - hintW - 2) + warning + "   " + faintHint
+    return compositor.spaces(columns - noticeW - 3 - hintW - 2) + warning + "   " + faintHint
   }
   if (2 + hintW + 2 + noticeW + 2 > columns) {
     return null
   }
-  return keyMapRow(core, keyMapHint) + splashCore.spaces(columns - 2 - hintW - noticeW - 2) + warning
+  return keyMapRow(core, keyMapHint) + compositor.spaces(columns - 2 - hintW - noticeW - 2) + warning
 }
 
 function cardRowsOf(rows: rowActions.BootRow[]): splashCore.CardRow[] {

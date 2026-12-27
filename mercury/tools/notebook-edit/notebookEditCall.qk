@@ -12,20 +12,12 @@ function refusalOf(words: resultText.Pair): Refusal {
 
 type Output = { text: string, modelText?: string, failed: bool, result: json.Value, effect: dialog.ToolEffect }
 
-function text(args: Map<string, json.Value>, name: string): string | null {
-  const v = args.get(name)
-  if (v == null || v.kind != "string") {
-    return null
-  }
-  return v.string
-}
-
 function input(given: json.Value): Input {
   let args: Map<string, json.Value> = new Map()
   if (given != null && given.kind == "map") {
     args = given.map
   }
-  return { notebook_path: text(args, "notebook_path") ?? "", cell_id: text(args, "cell_id"), new_source: text(args, "new_source") ?? "", cell_type: text(args, "cell_type"), edit_mode: text(args, "edit_mode") }
+  return { notebook_path: jsonvalue.textOf(args.get("notebook_path")) ?? "", cell_id: jsonvalue.textOf(args.get("cell_id")), new_source: jsonvalue.textOf(args.get("new_source")) ?? "", cell_type: jsonvalue.textOf(args.get("cell_type")), edit_mode: jsonvalue.textOf(args.get("edit_mode")) }
 }
 
 function resolveNotebookPath(notebookPath: string, seat: string): string uses files, shell {
@@ -33,27 +25,8 @@ function resolveNotebookPath(notebookPath: string, seat: string): string uses fi
   return paths.isAbsolute(style, notebookPath) ? notebookPath : paths.join(style, filesCwd.getCwd(seat), notebookPath)
 }
 
-function isUncShaped(resolvedPath: string): bool {
-  return resolvedPath.startsWith("\\\\") || resolvedPath.startsWith("//")
-}
-
-function field(value: json.Value, key: string): json.Value {
-  if (value == null || value.kind != "map") {
-    return null
-  }
-  return entry(value.map, key)
-}
-
-function entry(map: Map<string, json.Value>, key: string): json.Value {
-  const found = map.get(key)
-  if (found == null) {
-    return null
-  }
-  return found
-}
-
 function cellsOf(notebook: json.Value): json.Value[] {
-  const cells = field(notebook, "cells")
+  const cells = wirecore.at(notebook, "cells")
   if (cells == null || cells.kind != "list") {
     return []
   }
@@ -61,7 +34,7 @@ function cellsOf(notebook: json.Value): json.Value[] {
 }
 
 function cellIdOf(cell: json.Value): string | null {
-  const id = field(cell, "id")
+  const id = wirecore.at(cell, "id")
   if (id == null || id.kind != "string") {
     return null
   }
@@ -92,17 +65,13 @@ function readNotebookContent(content: string): json.Value {
 }
 
 function supportsCellIds(notebook: json.Value): bool {
-  const major = whole(field(notebook, "nbformat"))
-  const minor = whole(field(notebook, "nbformat_minor"))
+  const major = jsonvalue.intOf(wirecore.at(notebook, "nbformat")) ?? 0
+  const minor = jsonvalue.intOf(wirecore.at(notebook, "nbformat_minor")) ?? 0
   return major > 4 || (major == 4 && minor >= 5)
 }
 
-function whole(value: json.Value): int {
-  return value != null && value.kind == "int" ? value.int : 0
-}
-
 function notebookLanguage(notebook: json.Value): string {
-  const name = field(field(field(notebook, "metadata"), "language_info"), "name")
+  const name = wirecore.at(wirecore.at(wirecore.at(notebook, "metadata"), "language_info"), "name")
   return name != null && name.kind == "string" ? name.string : DEFAULT_LANGUAGE
 }
 
@@ -122,7 +91,7 @@ function validateInput(given: Input, seat: string) uses files, shell fails Refus
     fail Refusal { message: control }
   }
   const resolvedPath = resolveNotebookPath(given.notebook_path, seat)
-  if (isUncShaped(resolvedPath)) {
+  if (fsOperations.isUncLikePath(resolvedPath)) {
     return
   }
   if (paths.extname(filesPath.style(), resolvedPath) != ".ipynb") {
@@ -213,12 +182,12 @@ function primitiveRefusal(target: json.Value): string {
 
 function replaced(target: Map<string, json.Value>, given: Input): Map<string, json.Value> {
   let cell = target
-  cell.set("source", notebookText.sourceInCellShape(given.new_source, entry(target, "source")))
+  cell.set("source", notebookText.sourceInCellShape(given.new_source, target.get("source")))
   const cellType = given.cell_type
   if (cellType != null) {
     cell.set("cell_type", jsonvalue.text(cellType))
   }
-  const kind = entry(cell, "cell_type")
+  const kind = cell.get("cell_type")
   if (kind != null && kind.kind == "string" && kind.string == "code") {
     cell.set("execution_count", null)
     cell.set("outputs", { kind: "list", list: [] })
@@ -232,8 +201,7 @@ function replaced(target: Map<string, json.Value>, given: Input): Map<string, js
 function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   const startedAt = clock.now()
   const resolvedPath = resolveNotebookPath(given.notebook_path, use.seat)
-  fileHistory.fileHistoryTrackEdit(resolvedPath, use.id)
-  let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
+  let meta = syncFileRead.NO_FILE
   try {
     meta = syncFileRead.readFileSyncWithMetadata(resolvedPath)
   } catch (e: files.NotFound) {
@@ -289,7 +257,7 @@ function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, cl
     const near = cellIndex > 0 ? cellIndex - 1 : 0
     let shape: json.Value = { kind: "string", string: "" }
     if (near < cells.length) {
-      shape = field(cells[near], "source")
+      shape = wirecore.at(cells[near], "source")
     }
     const cellType = given.cell_type ?? "code"
     let cell: Map<string, json.Value> = new Map()
@@ -320,11 +288,16 @@ function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, cl
   const edited: json.Value = { kind: "map", map: notebook }
   const plan: notebookText.NotebookEditPlan = { mode: effectiveMode == "delete" ? "delete" : effectiveMode == "insert" ? "insert" : "replace", index: cellIndex }
   const updatedFile = notebookText.notebookTextAfterEdit(content, edited, plan)
-  toolHooks.clearance(use, [writtenFiles.file(resolvedPath)])
-  filesFile.writeTextContent(resolvedPath, updatedFile, meta.encoding, meta.lineEndings, false) catch (e: filesFile.AtomicWriteRefusal) {
+  const cleared = toolHooks.clearance(use, [writtenFiles.file(resolvedPath)])
+  let writtenAt = 0
+  try {
+    writtenAt = personFile.swap(resolvedPath, meta.bytes, filesFile.bytesOf(resolvedPath, updatedFile, meta.encoding, meta.lineEndings, false), cleared) / 1000000
+  } catch (e: personFile.Moved) {
+    return failedCall(given, resolvedPath, startedAt, otherSession.during(use.seat, meta.bytes, e), null)
+  } catch (e: filesFile.AtomicWriteRefusal) {
     return failedCall(given, resolvedPath, startedAt, resultBlock.same(e.message), null)
   }
-  fileStateCache.set(use.seat, resolvedPath, fileStateCache.held(updatedFile, files.stat(resolvedPath).modified / 1000000, null, null, false, false))
+  fileStateCache.wrote(use.seat, { path: resolvedPath, before: content, after: updatedFile, modified: writtenAt, changes: null, seen: null, stated: [] })
   const shownId = resultCellId ?? "undefined"
   const event = effectiveMode == "replace" ? notebookResultWords.UPDATED : effectiveMode == "insert" ? notebookResultWords.INSERTED : notebookResultWords.DELETED
   const answer = resultText.format(event, [["cellId", shownId], ["source", given.new_source]])
@@ -356,5 +329,5 @@ function checkInput(given: json.Value, use: tool.Use): tool.Validation uses file
 }
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
-  return filesystem.checkWritePermissionForTool({ name: namesNotebookEdit.NOTEBOOK_EDIT_TOOL_NAME, path: filesystem.seatPath(wirecore.text(given, "notebook_path"), seat), seat }, given, context, null)
+  return toolHooks.judgedWrite({ name: namesNotebookEdit.NOTEBOOK_EDIT_TOOL_NAME, path: filesystem.seatPath(wirecore.text(given, "notebook_path"), seat), seat }, given, context)
 }

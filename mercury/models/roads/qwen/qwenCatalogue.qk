@@ -1,23 +1,29 @@
-const QWEN_BINDING_NOTICE = "For a Qwen Coding Plan key, use /logins qwen or set DASHSCOPE_BASE_URL to the plan endpoint."
+const QWEN_BINDING_NOTICE = "For a Qwen Coding Plan or Token Plan key, use /logins qwen or set DASHSCOPE_BASE_URL to the plan endpoint."
 const FETCH_MS = 15000
 
 type QwenLiveModel = { id: string, created: int, ownedBy?: string }
 
-type Listed = { models: QwenLiveModel[], otherLines: int, fetchedAtMs: int }
+type Listed = { models: QwenLiveModel[], otherLines: int }
 
 type Snapshot = { identity: string, keySource: string, baseUrl?: string, endpointLabel?: string, models: QwenLiveModel[], otherLines: int, fetchedAtMs: int, needsBinding?: bool, lastAttemptAtMs?: int, lastError?: string, refused?: bool }
 
-type Probe = { kind: "bound" | "refused" | "unreachable" | "needs-binding", endpoint?: qwenAccounts.QwenEndpoint, baseUrl?: string, models: QwenLiveModel[], otherLines: int, words: string, tried: int }
+type Probe = { kind: "bound" | "refused" | "unreachable" | "needs-binding", endpoint?: qwenAccounts.QwenEndpoint, baseUrl?: string, models: QwenLiveModel[], otherLines: int, words: string }
+
+type Asked = { listed?: Listed, said: string, fault: string }
 
 type Row = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive: bool }
 
-type Facts = { contextWindow?: int, outputMax?: int, thinking: string, preservesThinking: bool, efforts: string[], images?: bool }
+type Facts = { contextWindow?: int, outputMax?: int, thinking: string, preservesThinking: bool, efforts: string[] }
 
 failure QwenHttp { status: int, refused: bool, said: string, message: string }
 
 failure QwenUnread { message: string }
 
 let latest: Snapshot | null = null
+
+door function forget() {
+  latest = null
+}
 
 door function held(): Snapshot | null {
   return latest
@@ -57,6 +63,7 @@ function pinRank(id: string, payg: bool): int {
   if (payg && id.toLowerCase() == modelIds.QWEN4_MAX.value) {
     return -1
   }
+  if (!qwenPins.isQwenModelId(id)) return qwenPins.QWEN_DISPLAY_PINS.length + 1
   const index = qwenPins.QWEN_DISPLAY_PINS.findIndex(pin => pin.id == id.toLowerCase())
   return index < 0 ? qwenPins.QWEN_DISPLAY_PINS.length : index
 }
@@ -69,13 +76,13 @@ function ranked(a: QwenLiveModel, b: QwenLiveModel, payg: bool): int {
   return b.created != a.created ? b.created - a.created : a.id.localeCompare(b.id)
 }
 
-function fetchQwenLiveModels(baseUrl: string, key: string, now: int): Listed uses shell, network fails QwenHttp, QwenUnread {
+function fetchQwenLiveModels(baseUrl: string, key: string): Listed uses shell, network fails QwenHttp, QwenUnread {
   const label = qwenAccounts.qwenEndpointWhere(baseUrl)
   let headers: Map<string, string> = new Map()
   headers.set("accept", "application/json")
   headers.set("authorization", `Bearer ${key}`)
   headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
-  const got = fetchDeadline.fetchWithProviderDeadline("qwen", FETCH_MS, "GET", `${qwenAccounts.untrailed(baseUrl)}/models`, headers, "")
+  const got = fetchDeadline.fetchWithProviderDeadline("qwen", FETCH_MS, "GET", `${strings.trimTrailing(baseUrl, "/")}/models`, headers, "")
   if (got.status == 0) {
     fail QwenUnread { message: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error) }
   }
@@ -114,44 +121,84 @@ function fetchQwenLiveModels(baseUrl: string, key: string, now: int): Listed use
     }
   }
   models.sort((a, b) => ranked(a, b, payg))
-  return { models, otherLines, fetchedAtMs: now }
+  return { models, otherLines }
 }
 
-function probeQwenEndpoints(key: string, signIn: ((baseUrl: string) => Listed uses shell, network fails QwenHttp, QwenUnread, shell.NotStarted) | null, now: int): Probe uses shell, network {
-  const endpoints = qwenAccounts.qwenProbeLane(key)
+function authenticateQwenPlanKey(baseUrl: string, key: string, model: string | null) uses shell, network fails QwenHttp, QwenUnread {
+  const label = qwenAccounts.qwenEndpointWhere(baseUrl)
+  let headers: Map<string, string> = new Map()
+  headers.set("accept", "application/json")
+  headers.set("content-type", "application/json")
+  headers.set("authorization", `Bearer ${key}`)
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  const body = `{"model":${wirecore.quote(model ?? cataloguePins.QWEN_CODING_PLAN_FALLBACK_MODEL.value)},"messages":[{"role":"user","content":"hi"}],"max_tokens":1,"stream":false}`
+  const got = fetchDeadline.fetchWithProviderDeadline("qwen", FETCH_MS, "POST", `${strings.trimTrailing(baseUrl, "/")}/chat/completions`, headers, body)
+  if (got.status == 0) {
+    fail QwenUnread { message: `${label} chat endpoint could not be reached (${got.error})` }
+  }
+  if ((got.status >= 200 && got.status <= 299) || got.status == 429) {
+    return
+  }
+  const failed = httpFailure(got.status, label, "chat", catalogueBody.serviceWordsOf(wirecore.parse(got.body)), key)
+  fail QwenHttp { status: failed.status, refused: failed.refused, said: failed.said, message: failed.message }
+}
+
+function listForSignIn(baseUrl: string, key: string): Listed uses shell, network fails QwenHttp, QwenUnread {
+  const result = fetchQwenLiveModels(baseUrl, key)
+  if (qwenAccounts.qwenChatProvesKey(baseUrl)) {
+    authenticateQwenPlanKey(baseUrl, key, result.models.length > 0 ? result.models[0].id : null)
+  }
+  return result
+}
+
+function asked(endpoint: qwenAccounts.QwenEndpoint, key: string, signingIn: bool): Asked uses shell, network {
+  const baseUrl = qwenAccounts.qwenEndpointBase(endpoint)
+  try {
+    return { listed: signingIn ? listForSignIn(baseUrl, key) : fetchQwenLiveModels(baseUrl, key), said: "", fault: "" }
+  } catch (e: QwenHttp) {
+    return { said: e.refused ? e.said : "", fault: e.refused ? "" : `${endpoint.label}: ${e.message.split(key).join("[redacted]")}` }
+  } catch (e: QwenUnread) {
+    return { said: "", fault: `${endpoint.label}: ${e.message.split(key).join("[redacted]")}` }
+  }
+}
+
+function probeQwenEndpoints(key: string, signingIn: bool): Probe uses shell, network {
+  const lane = qwenAccounts.qwenProbeLane(key)
+  const open = signingIn ? -1 : lane.findIndex(endpoint => endpoint.plan == "coding-plan")
+  const endpoints = open < 0 ? lane : lane.slice(0, open)
+  let flights: Job<Asked>[] = []
   let faults: string[] = []
   let refusalWords: string[] = []
-  let refusals = 0
-  for (const endpoint of endpoints) {
-    const baseUrl = qwenAccounts.qwenEndpointBase(endpoint)
-    if (signIn == null && qwenAccounts.qwenListAnswersEveryCaller(baseUrl)) {
-      return { kind: "needs-binding", models: [], otherLines: 0, words: QWEN_BINDING_NOTICE, tried: faults.length + refusals }
+  for (let i = 0; i < endpoints.length; i += 1) {
+    if (i == 1) {
+      flights = endpoints.slice(1).map(endpoint => spawn asked(endpoint, key, signingIn))
     }
-    try {
-      const result = signIn == null ? fetchQwenLiveModels(baseUrl, key, now) : signIn(baseUrl)
-      return { kind: "bound", endpoint, baseUrl, models: result.models, otherLines: result.otherLines, words: "", tried: faults.length + refusals + 1 }
-    } catch (e: QwenHttp) {
-      if (e.refused) {
-        refusals += 1
-        let said = e.said
-        while (said.endsWith(".")) {
-          said = said.slice(0, said.length - 1)
-        }
-        if (said != "" && !refusalWords.includes(said)) {
-          refusalWords.push(said)
-        }
-        continue
-      }
-      faults.push(`${endpoint.label}: ${e.message.split(key).join("[redacted]")}`)
-    } catch (e: QwenUnread) {
-      faults.push(`${endpoint.label}: ${e.message.split(key).join("[redacted]")}`)
+    const got: Asked = i == 0 ? asked(endpoints[0], key, signingIn) : await flights[i - 1] catch (e: Fault) {
+      { said: "", fault: `${endpoints[i].label}: ${e.what} at ${e.at}` }
+    }
+    const listed = got.listed
+    if (listed != null) {
+      return { kind: "bound", endpoint: endpoints[i], baseUrl: qwenAccounts.qwenEndpointBase(endpoints[i]), models: listed.models, otherLines: listed.otherLines, words: "" }
+    }
+    if (got.fault != "") {
+      faults.push(got.fault)
+      continue
+    }
+    let said = got.said.trim()
+    while (said.endsWith(".")) {
+      said = said.slice(0, said.length - 1)
+    }
+    if (said != "" && !refusalWords.includes(said)) {
+      refusalWords.push(said)
     }
   }
-  const tried = refusals + faults.length
+  if (open >= 0) {
+    return { kind: "needs-binding", models: [], otherLines: 0, words: QWEN_BINDING_NOTICE }
+  }
   if (faults.length == 0) {
-    return { kind: "refused", models: [], otherLines: 0, words: `${qwenAccounts.qwenUnboundKeyRefusal(key)}${refusalWords.length > 0 ? `; the service said: ${refusalWords.join(" / ")}` : ""}`, tried }
+    return { kind: "refused", models: [], otherLines: 0, words: `${qwenAccounts.qwenUnboundKeyRefusal(key)}${refusalWords.length > 0 ? `; the service said: ${refusalWords.join(" / ")}` : ""}` }
   }
-  return { kind: "unreachable", models: [], otherLines: 0, words: `${refusals} of ${endpoints.length} QwenCloud and Model Studio endpoints refused the key and ${faults.length} could not be read (${faults.join("; ")})`, tried }
+  return { kind: "unreachable", models: [], otherLines: 0, words: `${endpoints.length - faults.length} of ${endpoints.length} QwenCloud and Model Studio endpoints refused the key and ${faults.length} could not be read (${faults.join("; ")})` }
 }
 
 function identityOf(): string uses files, shell, clock, random, screen, secrets {
@@ -171,7 +218,7 @@ function unmarked(id: string): string {
 }
 
 function qwenListedModel(snapshot: Snapshot | null, id: string): QwenLiveModel | null {
-  const wanted = unmarked(id)
+  const wanted = unmarked(qwenPins.wireName(id))
   return snapshot == null ? null : snapshot.models.find(row => row.id.toLowerCase() == wanted)
 }
 
@@ -205,10 +252,10 @@ function refreshQwenCatalogue(force: bool, now: int): Snapshot | null uses files
   const bound = qwenAccounts.qwenBoundBase()
   try {
     if (bound != null) {
-      const result = fetchQwenLiveModels(bound, key.key, now)
+      const result = fetchQwenLiveModels(bound, key.key)
       snapshot = { identity, keySource: key.source, baseUrl: bound, endpointLabel: qwenAccounts.qwenEndpointLabelOf(bound), models: result.models, otherLines: result.otherLines, fetchedAtMs: now }
     } else {
-      const probe = probeQwenEndpoints(key.key, null, now)
+      const probe = probeQwenEndpoints(key.key, false)
       const endpoint = probe.endpoint
       const baseUrl = probe.baseUrl
       if (probe.kind == "bound" && endpoint != null && baseUrl != null) {
@@ -328,7 +375,7 @@ function rowsOf(snapshot: Snapshot | null, scope: string): Row[] {
   let rows: Row[] = []
   for (const model of snapshot.models) {
     const pin = qwenPins.qwenDisplayPin(model.id)
-    rows.push(pin != null ? pinRow(pin, true) : { id: model.id, displayName: qwenPins.qwenDisplayName(model.id), observedAt: dates.iso(snapshot.fetchedAtMs).slice(0, 10), listedLive: true })
+    rows.push(pin != null ? pinRow(pin, true) : { id: qwenPins.selector(model.id), displayName: qwenPins.qwenDisplayName(model.id), observedAt: dates.iso(snapshot.fetchedAtMs).slice(0, 10), listedLive: true })
   }
   if (scope == "pay-as-you-go") {
     return rows
@@ -360,7 +407,7 @@ function newestQwenModel(): string | null uses files, shell, clock, random, scre
 }
 
 function qwenWireId(model: string): string uses files, shell, clock, random, screen, secrets {
-  const asked = model.trim()
+  const asked = qwenPins.wireName(model)
   const listed = qwenListedModel(getCachedQwenCatalogue(), asked)
   if (listed != null) {
     return listed.id
@@ -389,7 +436,7 @@ function qwenCatalogueSourceWords(): string | null uses files, shell, clock, ran
 
 function qwenModelFacts(id: string): Facts {
   const pin = qwenPins.qwenDisplayPin(id)
-  return { contextWindow: pin?.contextWindow, outputMax: pin?.outputMax, images: pin?.images, thinking: qwenPins.qwenThinkingDial(id), preservesThinking: qwenPins.qwenPreservesThinking(id), efforts: qwenPins.qwenEffortVocabulary(id) }
+  return { contextWindow: pin?.contextWindow, outputMax: pin?.outputMax, thinking: qwenPins.qwenThinkingDial(id), preservesThinking: qwenPins.qwenPreservesThinking(id), efforts: qwenPins.qwenEffortVocabulary(id) }
 }
 
 function forgetQwenCatalogue() {

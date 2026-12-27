@@ -23,10 +23,8 @@ function editClassReason(method: string): ideResult.Note | null {
 }
 
 function clipped(text: string): string {
-  if (text.length <= RAW_RESULT_CHAR_CAP) {
-    return text
-  }
-  return prompts.lspRawClipped(text.slice(0, RAW_RESULT_CHAR_CAP), text.length - RAW_RESULT_CHAR_CAP)
+  const more = utf8.count(text) - RAW_RESULT_CHAR_CAP
+  return more > 0 ? prompts.lspRawClipped(utf8.slice(text, 0, RAW_RESULT_CHAR_CAP), more) : text
 }
 
 function opRawRequest(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network, clock fails lspServerManager.LspError {

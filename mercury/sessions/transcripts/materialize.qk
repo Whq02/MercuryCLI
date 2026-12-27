@@ -1,29 +1,21 @@
 function transcriptMessageIndex(path: string, uuid: string): int uses files, clock {
   let index = 0
   let found = -1
-  let first = true
-  let refused = false
   historyParts.allHistoryLines(path, line => {
-    const decoded = transcriptDecode.decodeTranscriptBuffer(line)
-    if (first && decoded.refusal != "") {
-      refused = true
+    const entry = transcriptDecode.entry(line)
+    if (entry == null) {
+      return false
+    }
+    if (rowGraph.uuidOf(entry) == uuid) {
+      found = index
       return true
     }
-    if (decoded.refusal != "" || decoded.invalid.length > 0 || decoded.entries.length > 0) {
-      first = false
-    }
-    for (const entry of decoded.entries) {
-      if (rowGraph.uuidOf(entry) == uuid) {
-        found = index
-        return true
-      }
-      index += 1
-    }
+    index += 1
     return false
   }) catch {
     return -1
   }
-  return refused ? -1 : found
+  return found
 }
 
 function materializationDigest(fold: json.Value): string {

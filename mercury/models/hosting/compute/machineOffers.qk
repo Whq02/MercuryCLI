@@ -18,10 +18,6 @@ function failed(message: string): computeTransport.ComputeFailed {
   return { message }
 }
 
-function rentsMachines(vendor: string): bool {
-  return MACHINE_VENDORS.some(each => each == vendor)
-}
-
 function vastOffers(need: MachineNeed): MachineOffer[] uses files, shell, clock, network, secrets fails computeTransport.ComputeFailed {
   const client = rental.vastClient()
   const ask: vast.VastComputeAsk = { diskGb: hostCosts.widened(need.diskGb), cores: need.cores, memoryGb: need.memoryGb }

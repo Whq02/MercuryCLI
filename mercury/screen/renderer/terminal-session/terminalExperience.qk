@@ -1,23 +1,21 @@
-type ExperienceSource = "canonical-env" | "default"
-
-type ResolvedExperienceControl = { effective: bool, source: ExperienceSource }
+type ResolvedExperienceControl = { effective: bool }
 
 type TerminalExperienceResolution = { terminalTitle: ResolvedExperienceControl, accessibility: ResolvedExperienceControl }
 
 function positiveControl(canonical: flagNames.Flag, defaultOn: bool): ResolvedExperienceControl uses shell {
   const c = flagRegistry.flagEnv(canonical)
   if (c != null) {
-    return { effective: c != "0", source: "canonical-env" }
+    return { effective: c != "0" }
   }
-  return { effective: defaultOn, source: "default" }
+  return { effective: defaultOn }
 }
 
 function positiveOptIn(canonical: flagNames.Flag, defaultOn: bool): ResolvedExperienceControl uses shell {
   const c = flagRegistry.flagEnv(canonical)
   if (c != null) {
-    return { effective: c != "0" && envUtils.isEnvTruthy(c), source: "canonical-env" }
+    return { effective: c != "0" && envUtils.isEnvTruthy(c) }
   }
-  return { effective: defaultOn, source: "default" }
+  return { effective: defaultOn }
 }
 
 function resolveTerminalExperience(): TerminalExperienceResolution uses shell {
@@ -28,9 +26,15 @@ function resolveTerminalExperience(): TerminalExperienceResolution uses shell {
 }
 
 let titled = true
+let ownCursor = false
 
 door function arm(experience: TerminalExperienceResolution) {
   titled = experience.terminalTitle.effective
+  ownCursor = experience.accessibility.effective
+}
+
+door function cursorStays(): bool {
+  return ownCursor
 }
 
 door function titles(): bool {

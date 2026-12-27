@@ -3,9 +3,30 @@ function generateCodeVerifier(): string uses random {
 }
 
 function generateCodeChallenge(verifier: string): string {
-  return wirebase64.url(shash256.digest(verifier.bytes()))
+  return wirebase64.url(shash256.digestText(verifier))
 }
 
 function generateState(): string uses random {
   return wirebase64.url(random.bytes(32))
+}
+
+function jwtClaims(jwt: string): json.Value {
+  const parts = jwt.split(".")
+  if (parts.length < 2) {
+    return null
+  }
+  let codes: int[] = []
+  for (let i = 0; i < parts[1].length; i += 1) {
+    const c = parts[1].charCodeAt(i)
+    codes.push(c == 45 ? 43 : c == 95 ? 47 : c)
+  }
+  while (codes.length % 4 != 0) {
+    codes.push(61)
+  }
+  const bytes = wirebase64.decode(String.fromCharCode(...codes))
+  if (bytes == null) {
+    return null
+  }
+  const value = wirecore.parse(String.fromCharCode(...bytes))
+  return value != null && value.kind == "map" ? value : null
 }

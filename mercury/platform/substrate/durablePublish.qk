@@ -1,4 +1,6 @@
 const TEMP_PATTERN = regex.compile("^\\.(.+)\\.(\\d+)\\.[0-9a-f]{8}\\.tmp$", "")
+const CUT_WRITE_PATTERN = regex.compile("^\\.(?:[0-9a-f]{16}|write-probe-\\d+)$", "")
+const CUT_PACK_PATTERN = regex.compile("^[a-z0-9-]+-[0-9a-f]{16}\\.(?:member-\\d+-\\d+|stage-\\d+)$", "")
 const ORPHAN_TEMP_MIN_AGE_MS = 600000
 const HELD_FILE_RETRY_DELAYS_MS = [50, 100, 200]
 const HELD_FILE_PATIENT_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600]
@@ -40,35 +42,29 @@ door function firstUse(dir: string): bool {
   return true
 }
 
-function style(): paths.Style uses files {
-  return gitRoot.style()
-}
-
-function hex8(): string uses random {
+function hexed(count: int): string uses random {
   const digits = "0123456789abcdef"
   let out = ""
-  for (const b of random.bytes(16).slice(0, 4)) {
+  for (const b of random.bytes(16).slice(0, count)) {
     out += digits[b >> 4] + digits[b & 15]
   }
   return out
 }
 
 function durableTempName(path: string): string uses files, shell, random {
-  return paths.join(style(), paths.dirname(style(), path), `.${paths.basename(style(), path)}.${shell.self()}.${hex8()}.tmp`)
+  return paths.join(filesPath.style(), paths.dirname(filesPath.style(), path), `.${paths.basename(filesPath.style(), path)}.${shell.self()}.${hexed(4)}.tmp`)
 }
 
 function isDurableTempName(name: string): bool {
   return regex.find(TEMP_PATTERN, name, 0) != null
 }
 
-function durableTempWriter(name: string, target: string): int | null uses files {
-  const found = regex.find(TEMP_PATTERN, name, 0)
-  if (found == null || name.slice(found.groups[2], found.groups[3]) != paths.basename(style(), target)) {
-    return null
-  }
-  const digits = name.slice(found.groups[4], found.groups[5])
-  const pid = int(digits)
-  return pid != null && String(pid) == digits ? pid : null
+function isHomeTempName(name: string): bool {
+  return isDurableTempName(name) || regex.test(CUT_WRITE_PATTERN, name)
+}
+
+function isPackTempName(name: string): bool {
+  return regex.test(CUT_PACK_PATTERN, name)
 }
 
 function isHeldFileErrnoCode(code: string): bool {
@@ -117,22 +113,26 @@ function fsyncEnabled(): bool uses shell {
   return flagRegistry.flagEnv("MERCURY_DURABLE_FSYNC") != "0"
 }
 
-function cleanupOrphanDurableTemps(dir: string): string[] uses files, clock {
+function cleanupOrphanTemps(dir: string, orphan: (name: string) => bool, withFolders: bool = false): string[] uses files, clock {
   let removed: string[] = []
   const names = files.list(dir) catch {
     return removed
   }
   const now = clock.now()
   for (const entry of names) {
-    if (!isDurableTempName(entry.name)) {
+    if (!orphan(entry.name)) {
       continue
     }
-    const full = paths.join(style(), dir, entry.name)
+    const full = paths.join(filesPath.style(), dir, entry.name)
     try {
       if (now - files.stat(full).modified / 1000000 < ORPHAN_TEMP_MIN_AGE_MS) {
         continue
       }
-      files.remove(full)
+      if (withFolders) {
+        folders.remove(full)
+      } else {
+        files.remove(full)
+      }
       removed.push(entry.name)
     } catch (e: NotFound | Denied) {
     }
@@ -177,32 +177,88 @@ function durableAtomicPublishSync(path: string, contents: string, opts: DurableP
   return published(path, contents, opts, HELD_FILE_RETRY_DELAYS_MS)
 }
 
-function published(path: string, contents: string, opts: DurablePublishOptions, ladder: int[]): DurablePublishReport uses files, shell, clock, random fails DurablePublishError {
+function durableTwinSync(path: string, twin: string, contents: string): DurablePublishReport uses files, shell, clock, random fails DurablePublishError {
+  let stage = staged(path, {})
+  files.link(twin, stage.tmp) catch {
+    return durableAtomicPublishSync(path, contents, {})
+  }
+  stage.filled = true
+  const report = settled(stage, HELD_FILE_RETRY_DELAYS_MS)
+  removeTemp(stage.tmp)
+  return report
+}
+
+function changed<F>(path: string, change: (text: string | null) => string | null fails F, opts: DurablePublishOptions): bool uses files, clock fails DurablePublishError | F {
   const startedAt = clock.awake()
-  const dir = paths.dirname(style(), path)
+  if (opts.parent != "must-stand") {
+    folders.make(paths.dirname(filesPath.style(), path)) catch {}
+  }
+  let phase = "read"
+  let why = { code: "ENOENT", words: "no such file or directory" }
+  try {
+    return files.update(path, text => {
+      phase = "rename"
+      return change(text)
+    }, opts.mode ?? -1)
+  } catch (e: files.NotFound) {
+    phase = "rename"
+  } catch (e: files.Denied) {
+    why = { code: e.code, words: "permission denied" }
+  }
+  fail DurablePublishError { phase, targetPath: path, fsCode: why.code, attempts: 1, elapsedMs: clock.awake() - startedAt, tempCleanup: "absent", message: `durable publish failed at ${phase} for ${path}: ${why.code}: ${why.words}, open '${path}'` }
+}
+
+type Staged = { path: string, tmp: string, mode: int, startedAt: clock.Awake, filled: bool }
+
+function staged(path: string, opts: DurablePublishOptions): Staged uses files, shell, clock, random {
+  const startedAt = clock.awake()
+  const dir = paths.dirname(filesPath.style(), path)
   if (opts.parent != "must-stand") {
     folders.make(dir) catch {}
   }
   if (firstUse(dir)) {
-    cleanupOrphanDurableTemps(dir)
+    cleanupOrphanTemps(dir, isDurableTempName)
   }
-  const tmp = durableTempName(path)
+  return { path, tmp: durableTempName(path), mode: opts.mode ?? 0o644, startedAt, filled: false }
+}
+
+function add(mut stage: Staged, piece: string) uses files, clock fails DurablePublishError {
   try {
-    files.bufferedWrite(tmp, contents)
+    if (stage.filled) {
+      files.append(stage.tmp, piece)
+    } else {
+      files.writeNew(stage.tmp, piece, stage.mode)
+    }
   } catch (e: NotFound) {
-    const failed = failedTemp(path, tmp, "create-temp", "ENOENT", `ENOENT: no such file or directory, open '${tmp}'`, startedAt, 1)
+    const failed = failedTemp(stage.path, stage.tmp, "create-temp", "ENOENT", `ENOENT: no such file or directory, open '${stage.tmp}'`, stage.startedAt, 1)
     fail failed
-  } catch (e: Denied) {
-    const failed = failedTemp(path, tmp, "create-temp", "EACCES", `EACCES: permission denied, open '${tmp}'`, startedAt, 1)
+  } catch (e: Denied | files.Exists) {
+    const failed = failedTemp(stage.path, stage.tmp, "create-temp", "EACCES", `EACCES: permission denied, open '${stage.tmp}'`, stage.startedAt, 1)
     fail failed
   }
+  stage.filled = true
+}
+
+function settledSync(stage: Staged): DurablePublishReport uses files, shell, clock fails DurablePublishError {
+  return settled(stage, HELD_FILE_RETRY_DELAYS_MS)
+}
+
+function published(path: string, contents: string, opts: DurablePublishOptions, ladder: int[]): DurablePublishReport uses files, shell, clock, random fails DurablePublishError {
+  let stage = staged(path, opts)
+  add(stage, contents)
+  return settled(stage, ladder)
+}
+
+function settled(stage: Staged, ladder: int[]): DurablePublishReport uses files, shell, clock fails DurablePublishError {
+  const path = stage.path
+  const tmp = stage.tmp
+  const startedAt = stage.startedAt
   try {
-    files.chmod(tmp, opts.mode ?? 0o644)
     if (fsyncEnabled()) {
       files.sync(tmp)
     }
   } catch (e: NotFound | Denied) {
-    const failed = failedTemp(path, tmp, "write", "EACCES", `EACCES: permission denied, chmod '${tmp}'`, startedAt, 1)
+    const failed = failedTemp(path, tmp, "write", "EACCES", `EACCES: permission denied, fsync '${tmp}'`, startedAt, 1)
     fail failed
   }
   let renameAttempts = 0
@@ -225,7 +281,7 @@ function published(path: string, contents: string, opts: DurablePublishOptions, 
   }
   if (fsyncEnabled() && files.system() != "windows") {
     try {
-      files.sync(dir)
+      files.sync(paths.dirname(filesPath.style(), path))
     } catch (e: NotFound) {
       const failed: DurablePublishError = { phase: "flush-dir", targetPath: path, fsCode: "ENOENT", attempts: renameAttempts, elapsedMs: clock.awake() - startedAt, tempCleanup: "renamed", message: `durable publish failed at flush-dir for ${path}: ENOENT: no such file or directory, fsync` }
       fail failed

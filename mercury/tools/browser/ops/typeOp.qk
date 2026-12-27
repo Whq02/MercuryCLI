@@ -1,26 +1,53 @@
 const CLEAR_ACTIVE = `() => {
       let active = document.activeElement
-      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+      while (active?.shadowRoot?.activeElement || active?.contentDocument?.activeElement) active = active.shadowRoot?.activeElement ?? active.contentDocument.activeElement
       const el = active
       if (!el) return
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') el.select()
       else {
-        const range = document.createRange()
+        const range = el.ownerDocument.createRange()
         range.selectNodeContents(el)
-        const sel = window.getSelection()
+        const sel = el.ownerDocument.getSelection()
         sel?.removeAllRanges()
         sel?.addRange(range)
       }
     }`
 
+const PASTED = `words => {
+      let active = document.activeElement
+      while (active?.shadowRoot?.activeElement || active?.contentDocument?.activeElement) active = active.shadowRoot?.activeElement ?? active.contentDocument.activeElement
+      const data = new DataTransfer()
+      data.setData('text/plain', words)
+      return active !== null && !active.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true, composed: true }))
+    }`
+
+const FILLED_IN = `words => {
+      let active = document.activeElement
+      while (active?.shadowRoot?.activeElement || active?.contentDocument?.activeElement) active = active.shadowRoot?.activeElement ?? active.contentDocument.activeElement
+      const el = active
+      const was = el.value
+      const set = Object.getOwnPropertyDescriptor(el.ownerDocument.defaultView.HTMLInputElement.prototype, 'value').set
+      set.call(el, words)
+      if (el.type === 'color' ? el.value !== words.toLowerCase() : el.type === 'range' ? !(words.trim() !== '' && Number.isFinite(Number(words))) : el.value === '' && words !== '') {
+        set.call(el, was)
+        return { taken: false, value: was }
+      }
+      el.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+      return { taken: true, value: el.value }
+    }`
+
+const UNSEEN_FRAME = "iframe"
+
 const CREDENTIAL_NOW = `() => {
     let active = document.activeElement
-    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
-    if (!active || active === document.body) return null
+    while (active?.shadowRoot?.activeElement || active?.contentDocument?.activeElement) active = active.shadowRoot?.activeElement ?? active.contentDocument.activeElement
+    if (!active || active === active.ownerDocument.body) return null
+    if (active.tagName === 'IFRAME') return '${UNSEEN_FRAME}'
     const a = active
     const autocomplete = (a.getAttribute('autocomplete') ?? '').toLowerCase()
     const credAc = ['current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc', 'cc-exp'].some(
-      t => autocomplete.includes(t),
+      t => autocomplete.includes(t) && !(t === 'new-password' && a.type !== 'password' && (a.type === 'search' || a.getAttribute('role') === 'combobox')),
     )
     const softText = \`\${a.name ?? ''} \${a.id ?? ''} \${a.getAttribute('aria-label') ?? ''}\`
     const soft = /pass(word|wd)|otp|totp|2fa|one.?time|secret|api.?key|cvv|cvc|\\bssn\\b|\\bpin\\b/i.test(softText)
@@ -31,7 +58,7 @@ const CREDENTIAL_NOW = `() => {
 
 const VALUE_LENGTH = `() => {
       let active = document.activeElement
-      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+      while (active?.shadowRoot?.activeElement || active?.contentDocument?.activeElement) active = active.shadowRoot?.activeElement ?? active.contentDocument.activeElement
       const el = active
       return typeof el?.value === 'string' ? el.value.length : null
     }`
@@ -55,10 +82,29 @@ const SECRET_FILL = `(el, origin, value) => {
         return true
       }`
 
+function credentialFocus(mut w: sessionShapes.World, s: int, input: opsSchema.Input): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const at = page.where(w, s)
+  return wirecore.text(cdpPage.evaluate(w, at.h, at.target, page.targetSurface(w, s, input), "main", CREDENTIAL_NOW, [], true, opsTargets.protocolUntil()), "value")
+}
+
 function clearActive(mut w: sessionShapes.World, s: int, input: opsSchema.Input) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const at = page.where(w, s)
   cdpPage.evaluate(w, at.h, at.target, page.targetSurface(w, s, input), "main", CLEAR_ACTIVE, [], true, opsTargets.protocolUntil())
   cdpInput.press(w, at.h, at.p, "Backspace")
+}
+
+function clearCode(mut w: sessionShapes.World, s: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const at = page.where(w, s)
+  const held = [files.system() == "macos" ? "Meta" : "Control"]
+  cdpInput.hold(w, at.h, at.p, held)
+  cdpInput.press(w, at.h, at.p, "a")
+  cdpInput.release(w, at.h, at.p, held)
+  cdpInput.press(w, at.h, at.p, "Backspace")
+}
+
+function pasted(mut w: sessionShapes.World, s: int, input: opsSchema.Input, text: string): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const at = page.where(w, s)
+  return wirecore.isTrue(cdpPage.evaluate(w, at.h, at.target, page.targetSurface(w, s, input), "main", PASTED, [cdpPage.value(wirecore.quote(text))], true, opsTargets.protocolUntil()), "value")
 }
 
 function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
@@ -70,6 +116,7 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
     return { result: originGate, outcome: "failed" }
   }
   pointerOps.seen(w, s)
+  const typeMarks = opsSettle.markAct(w, s)
   const selector = input.selector
   const secretRef = input.secretRef
   if (secretRef != null) {
@@ -105,12 +152,13 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
     }
     const origin = resolved.origin
     if (origin != null) {
-      const filled = cdp.flag(opsTargets.onFound(w, s, requested, SECRET_FILL, [cdpPage.value(cdp.quote(origin)), cdpPage.value(cdp.quote(resolved.value))]), "value")
+      w.call.sent = true
+      const filled = wirecore.isTrue(opsTargets.onFound(w, s, requested, SECRET_FILL, [cdpPage.value(wirecore.quote(origin)), cdpPage.value(wirecore.quote(resolved.value))]), "value")
       if (!filled) {
         return { result: browserActionText.fillMoved(stillHeld.desc), outcome: "failed" }
       }
     } else {
-      human.humanTypeText(w, s, resolved.value)
+      human.humanTypeText(w, s, resolved.value, "text")
     }
     const entered = (input.enter ?? false) && (origin == null || page.targetOrigin(w, s, input) == origin)
     if (entered) {
@@ -118,7 +166,7 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
       cdpInput.press(w, now.h, now.p, "Enter")
     }
     owners.approveSecretPairing(w, secretRef, origin ?? page.targetOrigin(w, s, input))
-    return { result: browserActionText.filledSecret(secretRef, probe.desc, entered, page.pageWhere(w, s)), outcome: "succeeded" }
+    return { result: webResultText.join([browserActionText.filledSecret(secretRef, probe.desc, entered, page.pageWhere(w, s)), opsSettle.actConsequences(w, s, typeMarks)], ""), outcome: "succeeded" }
   }
   const targetName = selector ?? prompts.BROWSER_FOCUSED_ELEMENT
   let requested: opsTargets.Found | null = null
@@ -136,11 +184,15 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
     return { result: browserActionText.typeNavigating(page.navigatingWords(w, s, deadline, "waitFor")), outcome: "failed" }
   }
   const probe = probed.probe
+  if (requested != null && !opsTargets.connected(w, s, requested)) {
+    fail cdpPage.Thrown { message: prompts.BROWSER_DRIVER_NODE_DETACHED }
+  }
   if (selector != null && selector != "" && (probe == null || !probe.held)) {
     return { result: browserActionText.focusMissed(targetName, probe == null ? "" : probe.desc, false), outcome: "failed" }
   }
-  if (probe == null || !probe.editable) {
-    return { result: browserActionText.notEditable(targetName), outcome: "failed" }
+  if (probe == null || !(probe.editable || probe.cell)) {
+    const where = probe != null && probe.framed ? opsTargets.framesDiagnosis(w, s) : webResultText.raw("")
+    return { result: webResultText.join([browserActionText.notEditable(targetName), where], ""), outcome: "failed" }
   }
   if (probe.credential) {
     return { result: browserActionText.credentialField(probe.desc, probe.why), outcome: "failed" }
@@ -148,7 +200,8 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
   if (probe.readOnly) {
     return { result: browserActionText.readOnly(probe.desc), outcome: "failed" }
   }
-  if (probe.tag == "input" && !opsSchema.TEXT_INPUT_TYPES.includes(probe.kind)) {
+  const form = probe.tag == "input" ? opsSchema.SET_INPUT_FORMS.get(probe.kind) ?? null : null
+  if (probe.tag == "input" && form == null && !opsSchema.TEXT_INPUT_TYPES.includes(probe.kind)) {
     if (probe.kind == "file") {
       return { result: browserActionText.fileInput(probe.desc), outcome: "failed" }
     }
@@ -157,14 +210,19 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
     }
     return { result: browserActionText.notTextInput(probe.desc, probe.kind), outcome: "failed" }
   }
-  if (input.clear ?? false) {
+  const given = (input.text ?? "").split("\r\n").join("\n").split("\r").join("\n")
+  const ends = given.endsWith("\n")
+  const lines = ends ? given.slice(0, given.length - 1) : given
+  const joined = probe.tag == "input" && lines.includes("\n")
+  const text = joined ? oneLineOf(lines) : lines
+  if ((input.clear ?? false) && probe.code) {
+    clearCode(w, s)
+  } else if ((input.clear ?? false) && form == null) {
     clearActive(w, s, input)
   }
-  const at = page.where(w, s)
-  const surface = page.targetSurface(w, s, input)
-  const credentialNow = cdp.field(cdpPage.evaluate(w, at.h, at.target, surface, "main", CREDENTIAL_NOW, [], true, opsTargets.protocolUntil()), "value")
-  if (credentialNow != null && credentialNow.kind == "string") {
-    return { result: browserActionText.credentialMidAct(credentialNow.string), outcome: "failed" }
+  const credential = credentialFocus(w, s, input)
+  if (credential != "") {
+    return { result: browserActionText.credentialMidAct(credential), outcome: "failed" }
   }
   if (opsSchema.frameGiven(input)) {
     const again = opsTargets.probeEditableTarget(w, s, requested, input, opsTargets.protocolUntil())
@@ -172,9 +230,22 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
       return { result: browserActionResultWords.FOCUS_LEFT_FRAME, outcome: "failed" }
     }
   }
-  const text = input.text ?? ""
-  human.humanTypeText(w, s, text)
-  const enter = input.enter ?? false
+  const before = changes.before(w, s, requested)
+  let held: string | null = null
+  if (form != null) {
+    const at = page.where(w, s)
+    const read = wirecore.at(cdpPage.evaluate(w, at.h, at.target, page.targetSurface(w, s, input), "main", FILLED_IN, [cdpPage.value(wirecore.quote(text.trim()))], true, opsTargets.protocolUntil()), "value")
+    held = wirecore.text(read, "value")
+    if (!wirecore.isTrue(read, "taken")) {
+      return { result: browserActionText.fieldKept(probe.desc, probe.kind, form, text, held), outcome: "failed" }
+    }
+  } else if (!probe.code || !pasted(w, s, input, text)) {
+    human.humanTypeText(w, s, text, probe.tag == "textarea" ? "text" : "soft")
+  }
+  if (!opsSchema.frameGiven(input)) {
+    keptTabs.typed(w, s, text)
+  }
+  const enter = ends || (input.enter ?? false)
   if (enter) {
     const now = page.where(w, s)
     cdpInput.press(w, now.h, now.p, "Enter")
@@ -182,11 +253,24 @@ function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
   let valueLength = -1
   try {
     const now = page.where(w, s)
-    const read = cdp.field(cdpPage.evaluate(w, now.h, now.target, page.targetSurface(w, s, input), "main", VALUE_LENGTH, [], true, opsTargets.protocolUntil()), "value")
-    if (read != null && read.kind == "int") {
+    const read = wirecore.at(cdpPage.evaluateSoft(w, now.h, now.target, page.targetSurface(w, s, input), "main", VALUE_LENGTH, [], true, clock.awake(), opsTargets.protocolUntil()).got, "value")
+    if (read != null && read.kind == "int" && !probe.code) {
       valueLength = read.int
     }
   } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown | failures.Failed) {
   }
-  return { result: browserActionText.typed(wiring.utf16Length(text), probe.desc, enter, valueLength, page.pageWhere(w, s)), outcome: "succeeded" }
+  if (enter) {
+    opsSettle.settleAfterAct(w, s, deadline, typeMarks)
+  }
+  const stayed = page.url(w, s) == typeMarks.url
+  const said = held == null ? browserActionText.typed(utf8.count(text), probe.desc, enter, valueLength, page.pageWhere(w, s)) : browserActionText.fieldSet(probe.desc, held, enter, page.pageWhere(w, s))
+  return { result: webResultText.join([said, joined ? browserActionText.note(browserActionText.oneLine(probe.desc)) : webResultText.raw(""), stayed ? webResultText.raw("") : browserActionText.note(browserActionText.movedOn(page.pageWhere(w, s), typeMarks.url)), opsSettle.actConsequences(w, s, typeMarks), changes.since(w, s, before, true, false)], ""), outcome: "succeeded" }
+}
+
+function oneLineOf(text: string): string {
+  let end = text.length
+  while (end > 0 && text[end - 1] == "\n") {
+    end -= 1
+  }
+  return text.slice(0, end).split("\n").join(" ")
 }

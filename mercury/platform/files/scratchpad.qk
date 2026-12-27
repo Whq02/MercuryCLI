@@ -11,7 +11,7 @@ function scratchpadOwnersDir(): string uses files, shell {
 }
 
 function scratchpadOwnerRecord(scratchpadDir: string): string uses files, shell {
-  const digest = shash256.digest(scratchpadDir.bytes())
+  const digest = shash256.digestText(scratchpadDir)
   const hex = "0123456789abcdef"
   let name = ""
   for (let i = 0; i < 12; i += 1) {
@@ -37,7 +37,7 @@ door function firstRecord(): bool {
 
 function writeOwnerRecord(scratchpadDir: string) uses files, shell {
   folders.make(scratchpadOwnersDir()) catch {}
-  const procStart = ownerWatch.getProcessStartInstant(shell.self()) ?? ""
+  const procStart = ownerWatch.getProcessStartToken(shell.self()) ?? ""
   const owner: ScratchpadOwner = procStart == "" ? { home: settings.home() ?? "", dir: scratchpadDir, pid: shell.self() } : { home: settings.home() ?? "", dir: scratchpadDir, pid: shell.self(), procStart }
   try {
     files.write(scratchpadOwnerRecord(scratchpadDir), json.stringify(owner))

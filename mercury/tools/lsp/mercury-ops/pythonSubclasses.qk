@@ -1,0 +1,151 @@
+const CLASS_LINE = regex.compile("^\\s*class\\s+(\\w+)", "")
+const METHOD_LINE = regex.compile("^\\s+(?:async\\s+)?def\\s+(\\w+)", "")
+const HEADER_LINES = 40
+const MOST = 200
+
+type Place = { uri: string, line: int, name: string }
+
+function nameIn(shape: regex.Regex, line: string): string {
+  const found = regex.find(shape, line, 0)
+  return found == null ? "" : regex.group(found, line, 1) ?? ""
+}
+
+function linesOf(uri: string): string[] uses files {
+  const text = files.read(hostPaths.fileURLToPath(uri) ?? "") catch {
+    return []
+  }
+  return text.split("\n")
+}
+
+function isBase(before: string, after: string): bool {
+  let parens = 0
+  let brackets = 0
+  for (const c of before) {
+    parens += c == "(" ? 1 : c == ")" ? -1 : 0
+    brackets += c == "[" ? 1 : c == "]" ? -1 : 0
+  }
+  const lead = before.trimEnd()
+  const next = after.trimStart()
+  return parens == 1 && brackets == 0 && !lead.endsWith("=") && (next.startsWith(",") || next.startsWith(")") || next.startsWith("[") || next == "")
+}
+
+function derived(lines: string[], line: int, from: int, to: int): int {
+  for (let at = line; at >= 0 && at > line - HEADER_LINES; at -= 1) {
+    if (nameIn(CLASS_LINE, lines[at]) == "") {
+      continue
+    }
+    const before = at == line ? lines[line].slice(0, from) : `${lines.slice(at, line).join("\n")}\n${lines[line].slice(0, from)}`
+    return isBase(before, lines[line].slice(to)) ? at : -1
+  }
+  return -1
+}
+
+function ownerOf(lines: string[], line: int): int {
+  let within = strings.indent(lines[line])
+  for (let at = line - 1; at >= 0 && within > 0; at -= 1) {
+    if (lines[at].trim() == "" || strings.indent(lines[at]) >= within) {
+      continue
+    }
+    if (nameIn(CLASS_LINE, lines[at]) != "") {
+      return at
+    }
+    within = strings.indent(lines[at])
+  }
+  return -1
+}
+
+function methodIn(lines: string[], owner: int, name: string): int {
+  const outer = strings.indent(lines[owner])
+  let within = -1
+  for (let at = owner + 1; at < lines.length; at += 1) {
+    if (lines[at].trim() == "") {
+      continue
+    }
+    const indent = strings.indent(lines[at])
+    if (indent <= outer && !lines[at].trimStart().startsWith(")")) {
+      return -1
+    }
+    if (within < 0 && indent > outer && regex.test(METHOD_LINE, lines[at])) {
+      within = indent
+    }
+    if (indent == within && nameIn(METHOD_LINE, lines[at]) == name) {
+      return at
+    }
+  }
+  return -1
+}
+
+function positionOf(line: string, name: string): int {
+  return workspaceEditApply.bytesToUnits(line, 0, math.max(0, symbolPlace.wordAt(line, name, 0)))
+}
+
+function placeAsked(uri: string, line: int, character: int): string {
+  return `"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${line},"character":${character}}`
+}
+
+function subclassesOf(mut w: lspServerManager.World, path: string, base: Place): Place[] uses files, shell, network, clock fails lspServerManager.LspError {
+  const character = positionOf(linesOf(base.uri)[base.line] ?? "", base.name)
+  const answer = lspServerManager.sendRequest(w, path, "textDocument/references", `{${placeAsked(base.uri, base.line, character)},"context":{"includeDeclaration":false}}`).value
+  let out: Place[] = []
+  for (const row of answer != null && answer.kind == "list" ? answer.list : []) {
+    const uri = lspFormatters.locationUri(row)
+    const lines = linesOf(uri)
+    const start = lspFormatters.locationRange(row)
+    const line = lspFormatters.startLine(start)
+    if (line >= lines.length) {
+      continue
+    }
+    const from = workspaceEditApply.unitsToBytes(lines[line], 0, lines[line].length, lspFormatters.startCharacter(start))
+    const at = derived(lines, line, from, from + base.name.length)
+    if (at >= 0) {
+      out.push({ uri, line: at, name: nameIn(CLASS_LINE, lines[at]) })
+    }
+  }
+  return out
+}
+
+function declarationOf(mut w: lspServerManager.World, path: string, asked: Place, character: int): Place uses files, shell, network, clock fails lspServerManager.LspError {
+  const answer = lspServerManager.sendRequest(w, path, "textDocument/definition", `{${placeAsked(asked.uri, asked.line, character)}}`).value
+  const first = answer != null && answer.kind == "list" && answer.list.length > 0 ? answer.list[0] : answer
+  const uri = first == null || first.kind == "list" ? "" : lspFormatters.locationUri(first)
+  return uri == "" ? asked : { ...asked, uri, line: lspFormatters.startLine(lspFormatters.locationRange(first)) }
+}
+
+function implementations(mut w: lspServerManager.World, path: string, line: int, character: int): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  const place = declarationOf(w, path, { uri: hostPaths.documentUri(path), line, name: "" }, character)
+  const lines = linesOf(place.uri)
+  const held = lines[place.line] ?? ""
+  const method = nameIn(METHOD_LINE, held)
+  const owner = nameIn(CLASS_LINE, held) != "" ? place.line : method != "" ? ownerOf(lines, place.line) : -1
+  if (owner < 0) {
+    return { kind: "list", list: [] }
+  }
+  let found: Place[] = []
+  let left: Place[] = [{ uri: place.uri, line: owner, name: nameIn(CLASS_LINE, lines[owner]) }]
+  let seen = new Set(left.map(each => `${each.uri} ${each.line}`))
+  while (left.length > 0 && found.length < MOST) {
+    const base = left[0]
+    left = left.slice(1)
+    for (const each of subclassesOf(w, path, base)) {
+      const key = `${each.uri} ${each.line}`
+      if (seen.has(key)) {
+        continue
+      }
+      seen.add(key)
+      found.push(each)
+      left.push(each)
+    }
+  }
+  let rows: string[] = []
+  for (const each of found) {
+    const body = linesOf(each.uri)
+    const at = method == "" ? each.line : methodIn(body, each.line, method)
+    if (at < 0 || at >= body.length) {
+      continue
+    }
+    const name = method == "" ? each.name : method
+    const start = positionOf(body[at], name)
+    rows.push(`{"uri":${json.stringify(each.uri)},"range":{"start":{"line":${at},"character":${start}},"end":{"line":${at},"character":${start + name.length}}}}`)
+  }
+  return wirecore.parse(`[${rows.join(",")}]`)
+}

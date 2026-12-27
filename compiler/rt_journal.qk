@@ -38,6 +38,7 @@ const TEXT = 1
 const INTS = 2
 const LISTS = 4
 const NOTHING = 8
+const TEXTS = 16
 
 function begin(h: block, args: int, program: int, simulate: bool): int {
   const given = load(args + layout.LENGTH)
@@ -123,7 +124,7 @@ function call(h: block, task: block, word: number, a: int, b: int): int {
       store(j + END_TASK, task)
       store(j + END_OPERATION, operation)
     } else {
-      seek(h, task, operation, 0, 0, KEEP)
+      seek(h, task, operation, 0, 0, KEEP, false)
       conclude(h, line, WRITE)
     }
     return line
@@ -131,9 +132,9 @@ function call(h: block, task: block, word: number, a: int, b: int): int {
   const first = (word & layout.WORD) != 0 ? rt_heap.box(h, a) : a
   const second = (word & (layout.PAIR | layout.TEXTS)) != 0 ? pair(h, b, (word & layout.TEXTS) != 0 ? 1 : 0) : b
   const effect = (word & layout.QUIET) == 0
-  const found = seek(h, task, operation, first, second, effect ? SYNC : KEEP)
+  const found = seek(h, task, operation, first, second, effect ? SYNC : KEEP, false)
   if (first != a) {
-    rt_heap.free(h, first)
+    rt_share.lose(h, first)
   }
   if (second != b) {
     rt_heap.free(h, second)
@@ -155,7 +156,7 @@ function answer(h: block, result: int, word: number): int {
   const boxed = result < 0 || (word & layout.SCALAR) != 0 ? rt_heap.box(h, result) : result
   conclude(h, boxed, (word & layout.QUIET) == 0 ? WRITE : KEEP)
   if (boxed != result) {
-    rt_heap.free(h, boxed)
+    rt_share.lose(h, boxed)
   }
   return result
 }
@@ -174,11 +175,12 @@ function ask(h: block, task: block, word: number, a: int, b: int, deferred: bool
   put(h, put(h, frame + 32, first), second)
   const past = take(h, j)
   let found = 0
-  if (load(j + SIMULATION) != 0 && rt_simulation.request(h, j, past, frame, size)) {
+  const matches = past != 0 && same(past, frame, size)
+  if (load(j + SIMULATION) != 0 && rt_simulation.request(h, j, past, frame, matches)) {
     found = -1
   } else if (past == 0) {
     append(h, j, frame, size, (word & layout.QUIET) != 0 ? KEEP : deferred ? WRITE : SYNC)
-  } else if (!same(past, frame, size)) {
+  } else if (!matches) {
     return strayed(operation)
   } else {
     const after = settle(h, j)
@@ -188,7 +190,7 @@ function ask(h: block, task: block, word: number, a: int, b: int, deferred: bool
   }
   rt_heap.free(h, frame)
   if (first != a) {
-    rt_heap.free(h, first)
+    rt_share.lose(h, first)
   }
   if (second != b) {
     rt_heap.free(h, second)
@@ -207,7 +209,7 @@ function late(h: block, task: block, turn: number, result: int, word: number): i
   append(h, load(h + STATE), frame, size, (word & layout.QUIET) == 0 ? WRITE : KEEP)
   rt_heap.free(h, frame)
   if (boxed != result) {
-    rt_heap.free(h, boxed)
+    rt_share.lose(h, boxed)
   }
   return result
 }
@@ -258,7 +260,7 @@ function pendingEnd(h: block, j: number): int {
     late(h, task, turn, 0, load(j + END_OPERATION))
   } else if (task != 0) {
     store(j + END_TASK, 0)
-    seek(h, task, load(j + END_OPERATION), 0, 0, KEEP)
+    seek(h, task, load(j + END_OPERATION), 0, 0, KEEP, false)
     conclude(h, 0, WRITE)
   }
   return 0
@@ -275,7 +277,7 @@ function ended(h: block, task: block, turn: number, word: number): int {
 
 function inspect(h: block, task: block, operation: number, key: number): int {
   pendingEnd(h, load(h + STATE))
-  const found = seek(h, task, operation, key, 0, KEEP)
+  const found = seek(h, task, operation, key, 0, KEEP, true)
   return found > 0 ? due(h, found + 16, edge(found), TEXT) : 0
 }
 
@@ -345,10 +347,11 @@ function fits(value: int, kinds: int): bool {
     return (kinds & NOTHING) != 0
   }
   const kind = rt_share.kind(value)
-  if (kind == layout.REFS_TAG && (kinds & LISTS) != 0) {
+  if (kind == layout.REFS_TAG && (kinds & (LISTS | TEXTS)) != 0) {
+    const texts = (kinds & TEXTS) != 0
     for (let i = 0; i < load(value + layout.LENGTH); i += 1) {
       const item = rt_list.get(value, i)
-      if (item == 0 || rt_share.kind(item) != layout.INTS_TAG) {
+      if (texts ? item != 0 && rt_share.kind(item) != layout.STRING_TAG : item == 0 || rt_share.kind(item) != layout.INTS_TAG) {
         return false
       }
     }
@@ -370,6 +373,7 @@ function table(h: block): list {
 }
 
 function given(door: layout.Door): number {
+  if (door.then == "rt_fileops.parted" || door.then == "rt_fileops.listed") return TEXTS
   if (door.then != "" || door.gives == "string") {
     return TEXT
   }
@@ -415,7 +419,7 @@ function close(h: block): int {
   return result
 }
 
-function seek(h: block, task: block, operation: number, first: number, second: number, flush: number): int {
+function seek(h: block, task: block, operation: number, first: number, second: number, flush: number, typed: bool): int {
   const j = load(h + STATE)
   const size = 40 + span(first) + span(second)
   const ask = rt_heap.alloc(h, size)
@@ -424,8 +428,9 @@ function seek(h: block, task: block, operation: number, first: number, second: n
   store(ask + 24, operation)
   put(h, put(h, ask + 32, first), second)
   const past = take(h, j)
-  if (load(j + SIMULATION) != 0 && rt_simulation.request(h, j, past, ask, size)) return rt_heap.freed(h, ask, -1)
-  const prompt = operation == FUNCTION ? load(j + PLAN) : 0
+  const matches = past != 0 && (same(past, ask, size) || typed && sameCall(past, ask, size))
+  if (load(j + SIMULATION) != 0 && rt_simulation.request(h, j, past, ask, matches)) return rt_heap.freed(h, ask, -1)
+  const prompt = typed ? load(j + PLAN) : 0
   if (prompt != 0) {
     store(j + PLAN, 0)
   }
@@ -450,7 +455,7 @@ function seek(h: block, task: block, operation: number, first: number, second: n
     return done
   }
   rt_share.lose(h, prompt)
-  if (!same(past, ask, size)) {
+  if (!matches) {
     return strayed(operation)
   }
   rt_heap.free(h, ask)
@@ -659,6 +664,12 @@ function fold(chain: int, at: block, end: int): int {
 
 function same(past: int, frame: block, size: number): bool {
   return load(past) == load(frame) && rt_bytes.compare(past + 16, frame + 16, size - 24) == 0
+}
+
+function sameCall(past: int, frame: block, size: number): bool {
+  if (load(past) != load(frame)) return false
+  if (rt_bytes.compare(past + 16, frame + 16, 32) != 0 || load(past + size - 16) != load(frame + size - 16)) return false
+  return rt_codec.sameArguments(past + 48, frame + 48, size - 64)
 }
 
 function span(value: int): int {

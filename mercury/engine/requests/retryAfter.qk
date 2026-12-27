@@ -36,7 +36,7 @@ function waitBeyondClock(value: string | null, unit: string, nowMs: int): string
   if (at <= DATE_CEILING_MS) {
     return null
   }
-  const shown = text.length > 60 ? `${text.slice(0, 59)}\u{2026}` : text
+  const shown = utf8.clip(text, 60)
   return `the provider asked to wait \`${shown}\` ${unit}, past the retry budget`
 }
 
@@ -146,31 +146,4 @@ function rateLimitResetDelayMs(value: string | null, nowMs: int): int | null {
 function namedWaitMs(said: string, nowMs: int): int | null {
   const found = regex.find(NAMED_WAIT, said, 0)
   return found == null ? null : rateLimitResetDelayMs(regex.group(found, said, 1), nowMs)
-}
-
-function compatRetryHeaderMs(headers: Map<string, string> | null, includeResets: bool, nowMs: int): int | null {
-  const wait = askedRetryMs(headers, nowMs)
-  if (wait != null || !includeResets) {
-    return wait
-  }
-  let resets: int[] = []
-  for (const bucket of ["requests", "tokens"]) {
-    const remaining = headerValue(headers, `x-ratelimit-remaining-${bucket}`)
-    if (remaining != null && remaining.trim() != "" && (parseNumber(remaining.trim()) ?? 0.0) > 0.0) {
-      continue
-    }
-    const delay = rateLimitResetDelayMs(headerValue(headers, `x-ratelimit-reset-${bucket}`), nowMs)
-    if (delay == null) {
-      continue
-    }
-    resets.push(delay)
-  }
-  if (resets.length > 0) {
-    let most = resets[0]
-    for (const each of resets) {
-      most = max(most, each)
-    }
-    return most
-  }
-  return rateLimitResetDelayMs(headerValue(headers, "x-ratelimit-reset"), nowMs)
 }

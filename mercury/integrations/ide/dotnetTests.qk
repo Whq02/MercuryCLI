@@ -1,0 +1,223 @@
+const SOLUTIONS = [".sln", ".slnx"]
+const PROJECTS = [".csproj", ".fsproj", ".vbproj"]
+const SOURCES = [".cs", ".fs", ".vb"]
+const RESULT = regex.compile("<UnitTestResult\\b([^>]*?)(?:/>|>([\\s\\S]*?)</UnitTestResult>)", "")
+const DEFINITION = regex.compile("<UnitTest\\b([^>]*)>[\\s\\S]*?<TestMethod\\b([^>]*?)/?>", "")
+const ATTRIBUTE = regex.compile("([\\w:]+)=\"([^\"]*)\"", "")
+const MESSAGE = regex.compile("<Message>([\\s\\S]*?)</Message>", "")
+const STACK = regex.compile("<StackTrace>([\\s\\S]*?)</StackTrace>", "")
+const FRAME = regex.compile(" in (.+):line (\\d+)", "")
+const BUILD_ERROR = regex.compile("^\\s*(.+?)\\((\\d+),(\\d+)\\): error (\\w+): (.+?)(?: \\[[^\\]]+\\])?$", "m")
+const NAMESPACE = regex.compile("^\\s*namespace\\s+([\\w.]+)", "")
+const CLASS = regex.compile("^\\s*(?:\\[[^\\]]*\\]\\s*)*(?:(?:public|internal|private|protected|static|sealed|abstract|partial|file)\\s+)*(?:class|record|struct|type|module)\\s+(\\w+)", "")
+const TEST_MARK = regex.compile("\\[(?:\\w+\\.)*(?:Fact|Theory|Test|TestCase|TestCaseSource|TestMethod|DataTestMethod)\\b", "")
+const ATTRIBUTE_LINES = 12
+const SEARCH_MS = 5000
+const FILTER_SPECIAL = regex.compile("[\\\\()&|=!~]", "g")
+const ENGLISH: Map<string, string> = { DOTNET_CLI_UI_LANGUAGE: "en", DOTNET_NOLOGO: "1", DOTNET_CLI_TELEMETRY_OPTOUT: "1" }
+
+function ends(name: string, endings: string[]): bool {
+  return endings.some(ending => name.toLowerCase().endsWith(ending))
+}
+
+function subjectIn(dir: string): string | null uses files {
+  const entries = files.list(dir) catch {
+    return null
+  }
+  const names = entries.filter(entry => entry.kind != "folder").map(entry => entry.name)
+  for (const endings of [...SOLUTIONS.map(ending => [ending]), PROJECTS]) {
+    const found = names.filter(name => ends(name, endings))
+    if (found.length == 1) {
+      return found[0]
+    }
+  }
+  return null
+}
+
+function ownRunner(root: string): bool uses files {
+  let dir = root
+  while (true) {
+    const text = files.read(paths.join(filesPath.style(), dir, "global.json")) catch {
+      ""
+    }
+    if (text != "") {
+      return text.includes("Microsoft.Testing.Platform")
+    }
+    const up = paths.dirname(filesPath.style(), dir)
+    if (up == dir) {
+      return false
+    }
+    dir = up
+  }
+  return false
+}
+
+function escaped(name: string): string {
+  return regex.replace(FILTER_SPECIAL, name, "\\$&")
+}
+
+function classesIn(file: string): string[] uses files {
+  const text = files.read(file) catch {
+    return []
+  }
+  let namespace = ""
+  let out: string[] = []
+  for (const line of text.split("\n")) {
+    const named = regex.find(NAMESPACE, line, 0)
+    const held = regex.find(CLASS, line, 0)
+    if (named != null) {
+      namespace = regex.group(named, line, 1) ?? ""
+    } else if (held != null) {
+      const name = regex.group(held, line, 1) ?? ""
+      out.push(namespace == "" ? name : `${namespace}.${name}`)
+    }
+  }
+  return out
+}
+
+function holdsTests(file: string): bool uses files {
+  const text = files.read(file) catch {
+    return false
+  }
+  return regex.test(TEST_MARK, text)
+}
+
+function filterOf(file: string): string | null uses files {
+  const classes = classesIn(file)
+  return classes.length == 0 ? null : classes.flatMap(name => [`FullyQualifiedName~${escaped(name)}.`, `FullyQualifiedName~${escaped(name)}+`]).join("|")
+}
+
+function methodOf(name: string): string {
+  const arguments = name.indexOf("(")
+  return arguments < 0 ? name : name.slice(0, arguments)
+}
+
+function nodeFilter(node: string, root: string): string | null uses files, shell {
+  const sep = node.indexOf("::")
+  const name = methodOf(sep < 0 ? node : node.slice(sep + 2)).split("::").join(".").trim()
+  const file = sep < 0 ? "" : node.slice(0, sep)
+  if (name == "") {
+    return null
+  }
+  if (!ends(file, SOURCES)) {
+    return `FullyQualifiedName~${escaped(file == "" ? name : `${file}.${name}`)}`
+  }
+  const classes = classesIn(filesPath.expandPath(file, root))
+  const own = classes.filter(each => name.startsWith(`${each.slice(each.lastIndexOf(".") + 1)}.`))
+  const names = own.length > 0 ? own.map(each => `${each.slice(0, each.lastIndexOf(".") + 1)}${name}`) : classes.map(each => `${each}.${name}`)
+  return names.length == 0 ? `FullyQualifiedName~${escaped(name)}` : names.map(each => `FullyQualifiedName~${escaped(each)}`).join("|")
+}
+
+function failedFilter(names: string[]): string {
+  const methods = names.map(name => methodOf(name).trim())
+  return methods.filter((name, i) => methods.indexOf(name) == i).map(name => `FullyQualifiedName=${escaped(name)}`).join("|")
+}
+
+function attributesOf(text: string): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  for (const found of regex.all(ATTRIBUTE, text)) {
+    out.set(regex.group(found, text, 1) ?? "", renderDoc.decodeEntities(regex.group(found, text, 2) ?? ""))
+  }
+  return out
+}
+
+function within(re: regex.Regex, text: string): string {
+  const found = regex.find(re, text, 0)
+  return found == null ? "" : renderDoc.decodeEntities(regex.group(found, text, 1) ?? "")
+}
+
+function outcomeOf(said: string): pythonTests.TestOutcome {
+  return said == "Passed" ? "passed" : said == "NotExecuted" || said == "NotRunnable" || said == "Inconclusive" ? "skipped" : said == "Failed" ? "failed" : "errored"
+}
+
+function placed(row: pythonTests.TestCaseResult, stack: string, root: string): pythonTests.TestCaseResult uses files {
+  const own = files.realpath(root) catch {
+    root
+  }
+  for (const line of stack.split("\n")) {
+    const frame = regex.find(FRAME, line, 0)
+    const file = frame == null ? "" : regex.group(frame, line, 1) ?? ""
+    const at = [root, own].find(folder => file != "" && paths.within(filesPath.style(), folder, file))
+    if (frame == null || at == null) {
+      continue
+    }
+    return { ...row, file: (paths.relative(filesPath.style(), at, file) ?? file).split("\\").join("/"), line: int(regex.group(frame, line, 2) ?? "") }
+  }
+  return row
+}
+
+function readResults(reports: string[], root: string): runnerReporters.ReporterRead uses files {
+  let rows: pythonTests.TestCaseResult[] = []
+  for (const text of reports) {
+    let methods: Map<string, string> = new Map()
+    for (const found of regex.all(DEFINITION, text)) {
+      const method = attributesOf(regex.group(found, text, 2) ?? "")
+      methods.set(attributesOf(regex.group(found, text, 1) ?? "").get("id") ?? "", `${method.get("className") ?? ""}.`)
+    }
+    for (const found of regex.all(RESULT, text)) {
+      const said = attributesOf(regex.group(found, text, 1) ?? "")
+      const body = regex.group(found, text, 2) ?? ""
+      const name = said.get("testName") ?? ""
+      const owner = methods.get(said.get("testId") ?? "") ?? ""
+      const row: pythonTests.TestCaseResult = { id: name.startsWith(owner) ? name : `${owner}${name}`, outcome: outcomeOf(said.get("outcome") ?? ""), message: within(MESSAGE, body) }
+      rows.push(row.outcome == "passed" ? row : placed(row, within(STACK, body), root))
+    }
+  }
+  const count = (outcome: string) => rows.filter(row => row.outcome == outcome).length
+  const failing = rows.filter(row => row.outcome == "failed" || row.outcome == "errored")
+  const kept = runnerReporters.bounded(failing)
+  const counts: pythonTests.TestCounts = { passed: count("passed"), failed: count("failed"), skipped: count("skipped"), errored: count("errored") }
+  return { counts, failures: failing.map(row => row.id), passedIds: rows.filter(row => row.outcome == "passed").map(row => row.id), failedIds: failing.map(row => row.id), cases: kept.cases, casesTruncated: kept.casesTruncated }
+}
+
+function buildErrors(out: string, root: string): pythonTests.TestCaseResult[] uses files {
+  let rows: pythonTests.TestCaseResult[] = []
+  for (const found of regex.all(BUILD_ERROR, out)) {
+    const group = (k: int) => regex.group(found, out, k) ?? ""
+    const file = paths.within(filesPath.style(), root, group(1)) ? (paths.relative(filesPath.style(), root, group(1)) ?? group(1)).split("\\").join("/") : group(1)
+    const row: pythonTests.TestCaseResult = { id: group(4), outcome: "errored", message: group(5), file, line: int(group(2)) }
+    if (!rows.some(each => each.file == row.file && each.line == row.line && each.message == row.message)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function firstLineAt(lines: string[], method: string): int | null {
+  const named = regex.compile(`\\b${regex.escape(method)}\\s*(?:<[^>]*>)?\\s*\\(`, "") catch {
+    return null
+  }
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!regex.test(named, lines[i]) || !regex.test(TEST_MARK, lines.slice(max(0, i - ATTRIBUTE_LINES), i + 1).join("\n"))) {
+      continue
+    }
+    return lines[i].includes("=>") ? i + 1 : testDebugPlans.bodyLine(lines, i)
+  }
+  return null
+}
+
+function firstLine(root: string, node: string): testDebugPlans.TestStop | null uses files, shell, clock {
+  const sep = node.indexOf("::")
+  const name = methodOf(sep < 0 ? node : node.slice(sep + 2)).split("::").join(".").trim()
+  const method = name.slice(name.lastIndexOf(".") + 1)
+  const given = sep < 0 ? "" : node.slice(0, sep)
+  const found = ends(given, SOURCES) ? [filesPath.expandPath(given, root)] : holding(root, method)
+  for (const file of found) {
+    const text = files.read(file) catch {
+      continue
+    }
+    const line = firstLineAt(text.split("\n"), method)
+    if (line == null) {
+      continue
+    }
+    return { file, line }
+  }
+  return null
+}
+
+function holding(root: string, method: string): string[] uses files, shell, clock {
+  const answer = ripgrep.ripGrepAnswer(["-l", "-e", `\\b${regex.escape(method)}\\b`, ...SOURCES.flatMap(ending => ["--glob", `*${ending}`])], root, SEARCH_MS, "", []) catch {
+    return []
+  }
+  return answer.lines.map(line => filesPath.expandPath(line, root))
+}

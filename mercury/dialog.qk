@@ -5,14 +5,17 @@ type Tool = {
   eager?: bool,
   deferred?: bool,
   strict?: bool,
+  settling?: bool,
   searchHint?: string,
   searchGroup?: string,
   searchGroupDescription?: string,
 }
 
-type StrictAsk = { name: string, schema: string }
-
 type Picture = { media: string, data: string }
+
+type RefusedMediaBlockType = "image" | "document"
+
+type MediaRefusal = { blockTypes: RefusedMediaBlockType[], detail?: string }
 
 type HookRow = { outcome: string, event: string, name: string, words: string, notice?: string, row?: string }
 
@@ -20,12 +23,15 @@ type Block = { kind: "text", text: string, modelText?: string } | { kind: "image
 
 type Lent = { base: string, from: int, count: int, head: string, tail: string }
 
+type Receipt = { tool: string, prefix: string, batch: string }
+
 type Part =
   | {
     kind: "text",
     id: string,
     text: string,
     modelText?: string,
+    edge?: bool,
     meta?: bool,
     attachment?: string,
     fields?: json.Value,
@@ -35,6 +41,7 @@ type Part =
     roadNote?: bool,
     system?: bool,
     virtual?: bool,
+    closes?: bool,
     level?: "info" | "warning" | "error" | "suggestion" | "recovery",
   }
   | { kind: "thinking", id: string, binding: string, text: string }
@@ -50,14 +57,19 @@ type Part =
     references?: string[],
     hooks?: HookRow[],
     toolUseResult?: json.Value,
+    receipt?: Receipt,
     blocks?: Block[],
     statesError?: bool,
+    lastWord?: string,
     shellRan?: bool,
     effect?: ToolEffect,
     row?: string,
+    inRecord?: InRecord,
   }
   | { kind: "image", media: string, data: string, row?: string, uri?: string, stored?: json.Value, pasteId?: int, sourcePath?: string }
   | { kind: "document", media: string, data: string, row?: string, uri?: string }
+
+type InRecord = { at: int, length: int, bytes: int }
 
 type ToolEffectOutcome = "succeeded" | "failed" | "no-change" | "indeterminate"
 
@@ -69,7 +81,7 @@ type RequestGaugeDensity = { ratio: float, samples: int, residuals: int[] }
 
 type RequestGaugeSample = { eligible: bool, denominator: int, measured: int, reason: string }
 
-type RequestGaugeAnchor = { version: int, key: string, epoch: int, digest: string, sourceDigest: string, rawTokens: int, fixed: RequestGaugeFixed, density: RequestGaugeDensity, sample: RequestGaugeSample }
+type RequestGaugeAnchor = { version: int, key: string, epoch: int, digest: string, rawTokens: int, fixed: RequestGaugeFixed, density: RequestGaugeDensity, sample: RequestGaugeSample }
 
 type Turn = {
   role: string,
@@ -79,7 +91,11 @@ type Turn = {
   stop?: string,
   contextGauge?: RequestGaugeAnchor,
   at?: int,
+  thoughtAt?: int,
+  saidAt?: int,
   usage?: Usage,
+  keptUsage?: Usage,
+  keptAfter?: int,
   origin?: json.Value,
   apiError?: bool,
   imageSidePx?: int,
@@ -87,11 +103,17 @@ type Turn = {
   row?: string,
   inReplyTo?: json.Value,
   thinkingPrefix?: string,
-  mediaRefusal?: mediaRefusal.MediaRefusal,
+  mediaRefusal?: MediaRefusal,
   replyEffort?: string,
+  effort?: string,
   recoveryLine?: string,
   recoveryDetail?: string,
   sentOn?: string,
+  requestId?: string,
+}
+
+function sameChat(kept: Turn[], turns: Turn[]): bool {
+  return kept.length > 0 && turns.length > 0 && kept[0].at == turns[0].at && kept[0] == turns[0]
 }
 
 type ToolStep = { beforeReply: int, additions: Tool[], removals: string[], removalNotice?: string }
@@ -105,13 +127,21 @@ type MessageEffortStep = { after: int, effort: string }
 
 type CacheControl = { type: string, ttl?: string }
 
-type TextBlockParam = { text: string, cacheControl: CacheControl | null, session?: bool }
+type TextBlockParam = { text: string, cacheControl: CacheControl | null, session?: bool, afterOpening?: bool }
 
 type CacheMarker = { turn: int, part: int, cacheControl: CacheControl }
 
-type WirePrefix = { system: TextBlockParam[], marker: CacheMarker | null, head?: CacheMarker | null }
+type WirePrefix = { system: TextBlockParam[], marker: CacheMarker | null, head?: CacheMarker | null, earlier?: CacheMarker | null }
 
 type ToolDeclaration = { toolUseId: string, tools: Tool[] }
+
+type HeadGroup = { from: string[], edge: bool }
+
+type Opening = { groups: HeadGroup[], whole: bool, sessionKernels?: bool }
+
+type Refused = { until: int, fresh?: bool, sealed?: bool, media?: bool, words?: bool }
+
+type Head = { opening: Opening, key: string, heldTo: string, refused?: Refused }
 
 type Request = {
   responseMedia?: string[],
@@ -124,30 +154,42 @@ type Request = {
   effortAsked?: string,
   seat?: string,
   cacheKey?: string,
+  line?: bool,
   querySource?: string,
   maxRetries?: int,
   wireDump?: bool,
   systemText?: SystemText,
   chatSystem?: ChatSystem,
-  strictTool?: StrictAsk,
+  strictTool?: string,
   outputFormat?: string,
   effortSteps?: MessageEffortStep[],
+  effortLevels?: Map<string, string>,
+  clock?: "kept" | "renewed",
+  direct?: bool,
+  takesPictureForm?: bool,
   turnScope?: bool,
   toolSteps?: ToolStep[],
   toolRosterKey?: string,
+  head?: Head,
+  lostTools?: Tool[],
   admitted?: string[],
   toolChoice?: string,
   yieldAsk?: bool,
   toolChoiceNone?: bool,
   pdfSupported?: bool,
+  picturesSound?: bool,
+  toolIdsSafe?: bool,
   toolChoiceWire?: string,
   enablePromptCaching?: bool,
   skipCacheWrite?: bool,
   prefix?: WirePrefix,
   thinking?: string,
   keepThinking?: bool,
+  fallbacks?: bool,
   betas?: string,
   extra?: string,
+  cacheTtl?: string,
+  renewal?: string,
   extraHeaders?: Map<string, string>,
   metadata?: string,
   diagnostics?: string,
@@ -157,7 +199,10 @@ type Request = {
   foldReloadNames?: string[],
   workload?: string,
   relayCall?: int,
+  thread?: ThreadAsk,
 }
+
+type ThreadAsk = { now: int, fixed: string }
 
 type Usage = {
   fresh: int,
@@ -196,7 +241,7 @@ function addUsage(first: Usage, next: Usage): Usage {
   }
 }
 
-type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, developerCacheTtl?: "12h" }
+type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, developerCacheTtl?: "12h", projectCacheTtl?: "12h" }
 
 type ChatSystem = { system: string, turn: string }
 
@@ -222,7 +267,7 @@ type Fault = {
   forensics?: string,
   error?: string,
   busy?: BusySpent,
-  mediaRefusal?: mediaRefusal.MediaRefusal,
+  mediaRefusal?: MediaRefusal,
   reason?: string,
   offMachine?: string,
 }
@@ -252,6 +297,8 @@ type Refusal = { category: string, explanation: string }
 
 type Fallback = { from: string, to: string, category: string }
 
+type Declined = { model: string, category: string, usage: Usage }
+
 type Reply = {
   reasoningOnly?: bool,
   recoveryLine?: string,
@@ -265,6 +312,7 @@ type Reply = {
   id?: string,
   headers?: Map<string, string>,
   via?: int,
+  wire?: string,
   notes?: string[],
   thinkingPrefix?: string,
   transformations?: InputTransformation[],
@@ -275,6 +323,14 @@ type Reply = {
   settledPrice?: ReplyPrice,
   refusal?: Refusal,
   fallback?: Fallback,
+  fellBack?: bool,
+  declined?: Declined[],
+  whole?: bool,
+  threadAgain?: bool,
+}
+
+function ranOut(stop: string): bool {
+  return stop == "max_tokens" || stop == "model_context_window_exceeded"
 }
 
 function instructions(r: Request): string {
@@ -283,6 +339,10 @@ function instructions(r: Request): string {
 
 function text(value: string): Part {
   return { kind: "text", id: "", text: value }
+}
+
+function closing(value: string): Part {
+  return { kind: "text", id: "", text: value, closes: true }
 }
 
 function thinking(id: string, rawText: string): Part {

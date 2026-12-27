@@ -5,3 +5,15 @@ function escapeXml(s: string): string {
 function unescapeXml(s: string): string {
   return s.split("&lt;").join("<").split("&gt;").join(">").split("&amp;").join("&")
 }
+
+function escapeHtml(text: string): string {
+  return escapeMarkup(text).split("'").join("&#39;")
+}
+
+function escapeMarkup(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
+}
+
+function unescaped(text: string): string {
+  return text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", "\"").replaceAll("&apos;", "'").replaceAll("&amp;", "&")
+}

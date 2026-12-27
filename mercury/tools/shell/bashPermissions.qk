@@ -24,9 +24,11 @@ const XARGS_VALUE_LONGS = ["--arg-file", "--delimiter", "--eof", "--replace", "-
 const FIND_EXEC_FLAGS = ["-exec", "-execdir", "-ok", "-okdir"]
 const ANSI_C_SIMPLE = ["a", "\u{7}", "b", "\u{8}", "e", "\u{1b}", "E", "\u{1b}", "f", "\u{c}", "n", "\n", "r", "\r", "t", "\t", "v", "\u{b}", "\\", "\\", "'", "'", "\"", "\"", "?", "?"]
 
-type BashInput = { command: string, cwd: string | null, seat: string, given: json.Value }
+type BashInput = { command: string, cwd: string | null, seat: string, given: json.Value, rulesAlone?: bool }
 
 type StartedCommand = { command: string, cwd: string | null }
+
+type Weighed = "command" | "text" | "rules alone"
 
 type Decided = { result: permissions.PermissionResult, hidden: denyRuleReach.HiddenDenyRule | null, unread: denyRuleReach.HiddenDenyRule | null, budget: denyRuleReach.ReachBudget | null }
 
@@ -210,8 +212,20 @@ function checkCommandAndSuggestRules(input: BashInput, context: permissions.Tool
   return { ...check, suggestions: suggestionForCommand(input.command) }
 }
 
+function gitFolder(command: string, text: string, args: string[], cwd: string): string uses files, shell, random {
+  const root = parser.preparedCommandRoot(command)
+  const views = root == null ? [] : commandViews.commandViews(root, cwd, knownWords.knownWords(root, command, cwd, _node => null, null, false), (_name, _words) => commandViews.UNKNOWN, (folder, target) => denyRuleReach.resolvedIn(folder, target)).views
+  const stands = views.filter(view => view.text == text).flatMap(view => view.cwds)
+  const folders = (stands.length == 0 ? [cwd] : stands).map(stand => spawnArgs.standsIn(args, stand))
+  return folders.find(folder => !trust.hasYes(folder)) ?? folders[0]
+}
+
 function rewriteReadOnlyGitCommand(command: string, cwd: string, seat: string, depth: int): string uses files, shell, clock, random, screen {
-  if (depth > commandAnalysis.SHELL_C_MAX_DEPTH) {
+  return rewrittenGit(command, cwd, seat, depth, true)
+}
+
+function rewrittenGit(command: string, cwd: string, seat: string, depth: int, reads: bool): string uses files, shell, clock, random, screen {
+  if (depth > commandAnalysis.SHELL_C_MAX_DEPTH || !command.includes("git")) {
     return command
   }
   const nodes = commandSpans.preparedCommandSpans(command)
@@ -231,11 +245,12 @@ function rewriteReadOnlyGitCommand(command: string, cwd: string, seat: string, d
     if (simple.envVars.length > 0 || simple.globOperand == true) {
       continue
     }
-    if (readOnlyValidation.checkPreparedReadOnlyConstraints(node.text, cwd, seat, false, simple, depth).behavior != "allow") {
+    if (reads && readOnlyValidation.checkPreparedReadOnlyConstraints(node.text, cwd, seat, false, simple, depth).behavior != "allow") {
       continue
     }
     if (simple.argv.length > 0 && simple.argv[0] == "git") {
-      const rewrittenArgs = spawnArgs.gitArgs(simple.argv.slice(1), cwd)
+      const folder = gitFolder(command, node.text, simple.argv.slice(1), cwd)
+      const rewrittenArgs = reads ? spawnArgs.hardArgs(simple.argv.slice(1), folder) : spawnArgs.lookArgs(simple.argv.slice(1), folder)
       let changed = rewrittenArgs.length != simple.argv.length - 1
       for (let index = 0; index < rewrittenArgs.length && !changed; index += 1) {
         changed = rewrittenArgs[index] != simple.argv[index + 1]
@@ -249,7 +264,7 @@ function rewriteReadOnlyGitCommand(command: string, cwd: string, seat: string, d
     if (script == null) {
       continue
     }
-    const rewrittenScript = rewriteReadOnlyGitCommand(script, cwd, seat, depth + 1)
+    const rewrittenScript = rewrittenGit(script, cwd, seat, depth + 1, reads)
     if (rewrittenScript != script) {
       let nextArgv = simple.argv.slice(0)
       nextArgv[2] = rewrittenScript
@@ -278,15 +293,28 @@ function bashToolHasPermission(given: json.Value, context: permissions.ToolPermi
 
 function shellTextVerdict(input: BashInput, context: permissions.ToolPermissionContext, knownForCommand: bool): permissions.PermissionResult uses files, shell, clock, random, screen {
   bashAst.openParseScope()
-  fsOperations.openPathDecision()
   const verdict = scopedVerdict(input, context, knownForCommand) catch (e: shell.NotStarted) {
-    fsOperations.closePathDecision()
-    bashAst.closeParseScope()
+    parser.closeParseScope()
     fail e
   }
-  fsOperations.closePathDecision()
-  bashAst.closeParseScope()
+  parser.closeParseScope()
   return verdict
+}
+
+function reaches(content: string, started: StartedCommand, seat: string): bool uses files, shell, clock, random, screen {
+  const rule: permissions.PermissionRule = { source: "session", ruleBehavior: "deny", ruleValue: { toolName: TOOL_NAME, ruleContent: content } }
+  const context = permissionDoor.applyPermissionRulesToPermissionContext(permissions.getEmptyToolPermissionContext(), [rule])
+  const cwd = started.cwd == null ? null : shellExec.resolveShellCwd(started.cwd, seat)
+  bashAst.openParseScope()
+  try {
+    const reached = fsOperations.inOneDecision(() => decideWithDenyRuleReach({ command: started.command, cwd, seat, given: givenOf(started.command, cwd), rulesAlone: true }, context, 0, null))
+    const why = reached.result.decisionReason
+    return reached.result.behavior == "deny" && why != null && (why.type == "rule" || why.type == "subcommandResults")
+  } catch (e: shell.NotStarted) {
+    return false
+  } finally {
+    parser.closeParseScope()
+  }
 }
 
 function scopedVerdict(input: BashInput, context: permissions.ToolPermissionContext, knownForCommand: bool): permissions.PermissionResult uses files, shell, clock, random, screen {
@@ -299,7 +327,7 @@ function scopedVerdict(input: BashInput, context: permissions.ToolPermissionCont
   const reachedHidden = reached.hidden
   const printed = unread != null && reached.result.behavior == "allow" ? unprovenAsk(`${unread.why}, and ${ruleReason.ruleWords(unread.rule)} denies what it may print; name the paths it should print, or approve`) : reached.result
   const hidden = reachedHidden ?? unread
-  if (knownForCommand && hidden != null && printed.behavior != "allow" && (permissionMode.modeBypassesPermissions(context.mode) || context.mode == "flow")) {
+  if (knownForCommand && hidden != null && printed.behavior != "allow" && context.mode == "flow") {
     return denyRuleReach.hiddenDenyRuleRefusal(hidden, permissionMode.permissionModeTitle(context.mode))
   }
   const result = knownForCommand && reachedHidden != null && printed.behavior != "allow" ? denyRuleReach.hiddenDenyRuleAsk(reachedHidden) : printed
@@ -313,7 +341,7 @@ function scopedVerdict(input: BashInput, context: permissions.ToolPermissionCont
       return { behavior: "ask", message: named, decisionReason: { type: "safetyCheck", reason: named, operatorOnly: true } }
     }
   }
-  if (result.behavior != "allow") {
+  if (result.behavior == "deny") {
     return result
   }
   const base = inputJson(resolvedInput)
@@ -325,7 +353,12 @@ function scopedVerdict(input: BashInput, context: permissions.ToolPermissionCont
     }
   }
   const mergedCommand = stringField(merged, "command") ?? resolvedInput.command
-  merged.set("command", rewriteReadOnlyGitCommand(mergedCommand, shellExec.resolveShellCwd(stringField(merged, "cwd"), input.seat), input.seat, 0))
+  const held = rewrittenGit(mergedCommand, shellExec.resolveShellCwd(stringField(merged, "cwd"), input.seat), input.seat, 0, result.behavior == "allow")
+  if (held == mergedCommand && result.behavior != "allow") {
+    return result
+  }
+  toolHooks.sameLine(context.judgement ?? "", mergedCommand, held)
+  merged.set("command", held)
   return { ...result, updatedInput: merged }
 }
 
@@ -417,9 +450,7 @@ function bashDenyRuleFor(candidate: string, context: permissions.ToolPermissionC
 }
 
 function readsOnly(command: string, cwd: string, seat: string): bool uses files, shell, clock, random, screen {
-  const verdict = readOnlyValidation.checkReadOnlyConstraints(command, cwd, seat, false) catch {
-    return false
-  }
+  const verdict = readOnlyValidation.checkReadOnlyConstraints(command, cwd, seat, false)
   return verdict.behavior == "allow"
 }
 
@@ -512,11 +543,11 @@ function shellCommandHasPermission(toolName: string, given: json.Value, context:
   return { ...result, suggestions: namedAtRunTime ? [] : suggestionForCommand(command) }
 }
 
-function startedCommandVerdict(started: StartedCommand[], context: permissions.ToolPermissionContext | null, own: permissions.PermissionResult, knownForCommand: bool, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+function startedCommandVerdict(started: StartedCommand[], context: permissions.ToolPermissionContext | null, own: permissions.PermissionResult, weighed: Weighed, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   const asked = context ?? permissions.getEmptyToolPermissionContext()
   let held: permissions.PermissionResult | null = null
   for (const one of started) {
-    const verdict = shellTextVerdict({ command: one.command, cwd: one.cwd, seat, given: givenOf(one.command, one.cwd) }, asked, knownForCommand)
+    const verdict = shellTextVerdict({ command: one.command, cwd: one.cwd, seat, given: givenOf(one.command, one.cwd), rulesAlone: weighed == "rules alone" }, asked, weighed == "command")
     if (verdict.behavior == "deny") {
       return verdict
     }
@@ -527,7 +558,7 @@ function startedCommandVerdict(started: StartedCommand[], context: permissions.T
     if (reason == null || !(reason.type == "rule" || reason.type == "safetyCheck")) {
       continue
     }
-    held = { behavior: "ask", message: `${own.message}\n${verdict.message}`, decisionReason: reason }
+    held = { behavior: "ask", message: own.message == "" ? verdict.message : `${own.message}\n${verdict.message}`, decisionReason: reason }
   }
   return held ?? own
 }
@@ -536,31 +567,32 @@ function decideBashPermission(input: BashInput, context: permissions.ToolPermiss
   const command = input.command
   const cwd = shellExec.resolveShellCwd(input.cwd, input.seat)
   const floor = storeHomes.shellFloor(command, "posix", cwd)
-  const selfProtection = shellProtectedPaths.shellSelfProtectionReason(floor)
+  const rulesAlone = input.rulesAlone == true
+  const asked = depth == 0 && whole && !rulesAlone
+  const selfProtection = asked ? shellProtectedPaths.shellSelfProtectionReason(floor, context.mode) : null
   if (selfProtection != null) {
     return { behavior: "deny", message: selfProtection, decisionReason: { type: "other", reason: selfProtection } }
   }
-  if (depth == 0 && whole) {
-    const leased = leaseTargets.shellLeaseDenial(floor, input.seat)
+  if (asked) {
+    const leased = otherComputer.closedCommand(command, false) ? null : leaseTargets.shellLeaseDenial(floor, input.seat)
     if (leased != null) {
       return leased
     }
   }
-  const hiddenCharacter = unicodeSanitization.hiddenCommandCharacterReason(command, true)
+  const hiddenCharacter = rulesAlone || permissionMode.modeBypassesPermissions(context.mode) ? null : unicodeSanitization.hiddenCommandCharacterReason(command, () => textSpans.textSpans(parser.wholeTree(command), 0), true)
   if (hiddenCharacter != null) {
     return { behavior: "deny", message: hiddenCharacter, decisionReason: { type: "safetyCheck", reason: hiddenCharacter, operatorOnly: true } }
   }
-  const upload = commandContent.credentialUploadReason(command)
+  const upload = rulesAlone ? null : commandContent.credentialUploadReason(command)
   const uploadAsk: permissions.PermissionResult | null = upload == null ? null : { behavior: "ask", message: upload, decisionReason: { type: "safetyCheck", reason: upload, operatorOnly: true } }
   const raw = parser.parseCommandRaw(command)
-  const rooted = raw.kind != "none"
+  const rooted = raw.kind == "tree"
   const astRoot: bashParser.TsNode | null = raw.kind == "tree" ? raw.root : null
-  const secretRead = shellProtectedPaths.shellMercurySecretPath(floor)
+  const secretRead = asked ? shellProtectedPaths.shellSecretRefusal(floor, context.mode) : null
   if (secretRead != null) {
-    const message = shellProtectedPaths.mercurySecretRefusal(secretRead, "it")
-    return { behavior: "deny", message, decisionReason: { type: "other", reason: message } }
+    return { behavior: "deny", message: secretRead, decisionReason: { type: "other", reason: secretRead } }
   }
-  const protectedWrite = shellProtectedPaths.shellCredentialWritePath(floor)
+  const protectedWrite = asked ? shellProtectedPaths.shellCredentialWritePath(floor, context.mode) : null
   if (protectedWrite != null) {
     const denied = rooted ? astDenyCheck(input, context, astRoot) : earlyExitDenyCheck(input, context)
     if (denied != null) {
@@ -571,8 +603,8 @@ function decideBashPermission(input: BashInput, context: permissions.ToolPermiss
       return { behavior: "deny", message: refusal, decisionReason: { type: "other", reason: refusal } }
     }
   }
-  const remote = uncPath.uncPathRisk(command, { command: true, powershell: false, quotedScripts: quotedScripts.quotedScripts(command) })
-  if (remote.risky) {
+  const remote = handedText.uncRisk(command)
+  if (remote.risky && !rulesAlone) {
     const denied = earlyExitDenyCheck(input, context)
     if (denied != null) {
       return denied
@@ -583,8 +615,8 @@ function decideBashPermission(input: BashInput, context: permissions.ToolPermiss
     }
   }
   let compoundHasCd = inheritedHasCd
-  if (parser.utf16Length(command) > 10000) {
-    return earlyExitDenyCheck(input, context) ?? unprovenAsk("the command exceeds the parser\u{2019}s 10,000-character limit; split it into shorter commands, or approve")
+  if (raw.kind == "long") {
+    return earlyExitDenyCheck(input, context) ?? unprovenAsk("the command is longer than the shell parser reads; split it into shorter commands, or approve")
   }
   if (!rooted) {
     return earlyExitDenyCheck(input, context) ?? uploadAsk ?? unprovenAsk("the shell parser is unavailable for this command; retry it, or approve")

@@ -56,6 +56,10 @@ door function warm(key: string): bool {
   return retained.has(key) || preparing.has(key)
 }
 
+door function kept(): int {
+  return retained.size + preparing.size
+}
+
 function prepare(text: string, use: tool.Use) uses files, shell, screen, network, clock, random, secrets {
   const input = json.parse<evalCall.Input>(text) catch { return }
   if ((input.language != "py" && input.language != "js") || input.reset == true) return
@@ -136,8 +140,9 @@ function release(kernel: procKernel.Kernel): int uses shell, network {
   return 0
 }
 
-door function disposeOwner(owner: string) uses shell, network, files, clock, random {
+door function disposeOwner(owner: string): string[] uses shell, network, files, clock, random {
   const prefix = `${owner}\0`
+  let ended: string[] = []
   for (const key of preparing.keys()) {
     const pending = preparing.get(key)
     if (!key.startsWith(prefix) || pending == null) {
@@ -152,6 +157,7 @@ door function disposeOwner(owner: string) uses shell, network, files, clock, ran
       continue
     }
     retained.delete(key)
+    ended.push(key.slice(prefix.length).split("\0")[0])
     jobs.kept(spawn release(entry.kernel))
   }
   for (const key of reaped.keys()) {
@@ -164,6 +170,7 @@ door function disposeOwner(owner: string) uses shell, network, files, clock, ran
       interrupted.delete(key)
     }
   }
+  return ended
 }
 
 function formatIdleNote(ms: int): string {
@@ -185,7 +192,7 @@ function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bo
   const key = identity(use.seat, lang, cwd, chosen.interpreterPath, confined)
   const available = input.reset != true && warm(key) ? chosen : interpreters.resolve(chosen)
   if (!available.available) {
-    const options = interpreters.evalAvailability(cwd).filter(a => a.available && a.language != lang).map(a => languageName(a.language))
+    const options = interpreters.evalAvailability(cwd).filter(a => a.language != lang && interpreters.runsNow(a)).map(a => languageName(a.language))
     const rest: resultText.Pair = options.length > 0 ? { today: `${options.join(" and ")} is available.`, text: `${options.join(" and ")} is available.` } : evalResultWords.NO_RUNTIME
     const who = languageName(lang)
     const why = available.whyNot == "" ? "" : ` — ${available.whyNot}`
@@ -226,7 +233,7 @@ function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bo
     }
   }
   const kernel: procKernel.Kernel = { ...current, count: current.count + 1 }
-  let cell = evalCell.run(kernel, input, use, cwd)
+  let cell = evalCell.run(kernel, input, use)
   const died = cell.exit != -1
   const aborting = crew.halted(use.seat)
   if (died || (lang == "js" && cell.status == "cancelled")) {

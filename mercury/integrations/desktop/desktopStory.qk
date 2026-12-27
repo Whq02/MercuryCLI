@@ -1,0 +1,331 @@
+type Seen = { deed: int, trees: Map<string, int[]>, picture: string, app: string, calm: string }
+
+type Change = { changed: int[], moved: int, came: int[], went: int[] }
+
+type Look = { window: int, was: int[], now: int[] }
+
+type Turn = { from: string, acts: string[], window: string, title: string, passing: string[], looks: Map<string, Look>, moved: bool, looked: bool }
+
+const ROWS_NAMED = 4
+const ROWS_LISTED = 12
+const STILL = ["still", "nothing changed"]
+const ACTS_BYTES = 200
+
+function numbersIn(tree: json.Value): int[] {
+  let numbers: int[] = []
+  for (const part of wirecore.text(tree, "rows").split(",")) {
+    const ends = part.split("-").map(each => parseInt(each) ?? 0)
+    for (let number = ends[0]; number > 0 && number <= ends[ends.length - 1]; number += 1) {
+      numbers.push(number)
+    }
+  }
+  return numbers
+}
+
+function counted(words: string[]): string {
+  const kinds = [...new Set(words)]
+  const told = kinds.slice(0, ROWS_NAMED).map(each => {
+    const times = words.filter(other => other == each).length
+    return times > 1 ? `${each} \u{d7}${times}` : each
+  })
+  return `${told.join(", ")}${kinds.length > ROWS_NAMED ? ", \u{2026}" : ""}`
+}
+
+function named(job: desktopReader.Job, numbers: int[]): string {
+  return counted(numbers.flatMap(number => {
+    const row = job.rows.get(number)
+    return row == null ? [] : [desktopCause.rowWords(row)]
+  }))
+}
+
+function sameState(a: desktopRecord.Row, b: desktopRecord.Row): bool {
+  return a.s == b.s && (a.h ?? "").slice(4, 8) == (b.h ?? "").slice(4, 8)
+}
+
+function changeOf(job: desktopReader.Job, last: int[], numbers: int[]): Change {
+  const before = new Set(last.map(each => `${each}`))
+  const now = new Set(numbers.map(each => `${each}`))
+  let change: Change = { changed: [], moved: 0, came: [], went: [] }
+  let left: Map<string, int[]> = new Map()
+  for (const number of last) {
+    const row = now.has(`${number}`) ? null : job.rows.get(number)
+    if (row == null) {
+      continue
+    }
+    const key = `${row.d} ${row.r} ${(row.h ?? "").slice(0, 4)}`
+    left.set(key, [...(left.get(key) ?? []), number])
+  }
+  for (const number of numbers) {
+    const row = before.has(`${number}`) ? null : job.rows.get(number)
+    if (row == null) {
+      continue
+    }
+    const key = `${row.d} ${row.r} ${(row.h ?? "").slice(0, 4)}`
+    const olds = left.get(key) ?? []
+    if (olds.length == 0) {
+      change.came.push(number)
+      continue
+    }
+    const at = max(0, olds.findIndex(each => {
+      const old = job.rows.get(each)
+      return old != null && sameState(old, row)
+    }))
+    const old = job.rows.get(olds[at])
+    left.set(key, olds.filter((_each, i) => i != at))
+    if (old != null && !sameState(old, row)) {
+      change.changed.push(number)
+    } else if (old != null && json.stringify(old.f ?? []) != json.stringify(row.f ?? [])) {
+      change.moved += 1
+    }
+  }
+  change.went = left.values().flatMap(each => each)
+  return change
+}
+
+function changedWords(job: desktopReader.Job, numbers: int[]): string {
+  return counted(numbers.flatMap(number => {
+    const row = job.rows.get(number)
+    const value = row?.v
+    return row == null ? [] : [`${desktopCause.rowWords(row)}${value == null || row.t == null ? "" : ` with ${desktopCause.valueWords(row)}`}${(row.s ?? "").includes("f") ? " and the keys" : ""}`]
+  }))
+}
+
+function renamed(job: desktopReader.Job, mut change: Change): string[] {
+  let words: string[] = []
+  for (const number of change.came) {
+    const now = job.rows.get(number)
+    const old = change.went.find(each => {
+      const row = job.rows.get(each)
+      return now != null && row != null && row.d == now.d && row.r == now.r && json.stringify(row.f ?? []) == json.stringify(now.f ?? [])
+    })
+    const was = old == null ? null : job.rows.get(old)
+    if (now == null || was == null) {
+      continue
+    }
+    change.came = change.came.filter(each => each != number)
+    change.went = change.went.filter(each => each != old)
+    const [before, after] = [desktopCause.rowWords(was), desktopCause.rowWords(now)]
+    words.push(before == after ? `${was.r} has a different name` : `${before} is now ${after}`)
+  }
+  return words
+}
+
+function changeWords(job: desktopReader.Job, last: int[], numbers: int[]): string {
+  let change = changeOf(job, last, numbers)
+  const names = renamed(job, change)
+  const { changed, moved, came, went } = change
+  return [names.length == 0 ? "" : counted(names), changed.length == 0 ? "" : `${changed.length} changed: ${changedWords(job, changed)}`, moved == 0 ? "" : `${moved} moved`, came.length == 0 ? "" : `${came.length} new: ${named(job, came)}`, went.length == 0 ? "" : `${went.length} gone: ${named(job, went)}`].filter(each => each != "").join(", ")
+}
+
+function treeWords(job: desktopReader.Job, ask: desktopReader.Ask, mut seen: Seen): string {
+  const numbers = numbersIn(ask.is)
+  const look = json.stringify(ask.asked)
+  const last = seen.trees.get(look)
+  const reason = wirecore.text(ask.is, "reason")
+  const page = wirecore.text(ask.is, "webContent")
+  const note = `${reason == "" ? "" : ` (${reason})`}${page == "" || page == "available" ? "" : ` (page ${page})`}${desktopReader.truth(ask.is, "truncated") ? " (cut)" : ""}`
+  seen.trees.set(look, numbers)
+  if (last == null) {
+    return `${numbers.length} rows of window ${wirecore.number(ask.asked, "window")}${numbers.length > ROWS_LISTED ? "" : `: ${named(job, numbers)}`}${note}`
+  }
+  const words = changeWords(job, last, numbers)
+  return `${numbers.length} rows, ${words == "" ? "the same" : words}${note}`
+}
+
+function appWords(job: desktopReader.Job, value: json.Value, mut seen: Seen): string {
+  if (value == null) {
+    return "none"
+  }
+  const focus = wirecore.at(value, "focus")
+  const words = `${wirecore.text(value, "name")} ${desktopReader.told(job, seen.deed, wirecore.text(value, "title"))}, window ${wirecore.text(value, "windowId")}${focus == null ? ", no field has the keys" : `, keys in ${wirecore.text(focus, "role")} ${desktopReader.told(job, seen.deed, wirecore.text(focus, "title"))}`}`
+  if (words == seen.app) {
+    return "the same"
+  }
+  seen.app = words
+  return words
+}
+
+function placeWords(ask: desktopReader.Ask): string {
+  const at = desktopCause.pointOf(ask)
+  return at == null ? "" : ` at (${Math.round(at[0])}, ${Math.round(at[1])})`
+}
+
+function subject(job: desktopReader.Job, deed: int, ask: desktopReader.Ask): string {
+  const element = wirecore.at(ask.asked, "element")
+  const row = element == null ? null : json.parse<desktopRecord.Row>(json.stringify(element)) catch { null }
+  const name = row?.t ?? row?.l ?? ""
+  const parts = [row == null ? "" : `${row.r}${name == "" ? "" : ` ${desktopReader.told(job, deed, name)}`}`, [...wirecore.list(ask.asked, "modifiers").map(each => json.stringify(each).replaceAll("\"", "")), wirecore.text(ask.asked, "key")].filter(each => each != "").join("+"), wirecore.at(ask.asked, "chars") == null ? "" : `${wirecore.number(ask.asked, "chars")} letters`, wirecore.text(ask.asked, "name")]
+  return parts.filter(each => each != "").map(each => ` ${each}`).join("")
+}
+
+function answerWords(job: desktopReader.Job, ask: desktopReader.Ask, mut seen: Seen): string {
+  if (ask.end != "") {
+    return ask.end == "open" ? "no answer yet" : ask.end == "deadline" ? "no answer" : ask.why
+  }
+  const error = wirecore.text(ask.head, "error")
+  const reason = wirecore.text(ask.head, "reason")
+  if (error != "" || reason != "") {
+    return `${error}${reason}`
+  }
+  if (ask.method == "tree") {
+    return treeWords(job, ask, seen)
+  }
+  if (["window", "frontmost", "frontWithCursor", "findApplication", "installedApplication", "startApplication"].includes(ask.method)) {
+    return appWords(job, ask.is, seen)
+  }
+  if (ask.method == "settled") {
+    const calm = desktopReader.truth(ask.is, "changed") ? desktopReader.truth(ask.is, "quiet") ? "changed, now still" : "changed, still moving" : desktopReader.truth(ask.is, "acted") ? "still" : "nothing changed"
+    const again = calm == seen.calm
+    seen.calm = calm
+    return again ? "the same" : calm
+  }
+  if (desktopCause.PICTURES.includes(ask.method)) {
+    const same = ask.picture != "" && ask.picture == seen.picture
+    seen.picture = ask.picture
+    return `${wirecore.number(ask.is, "width")}\u{d7}${wirecore.number(ask.is, "height")}${same ? ", the same picture" : ""}`
+  }
+  if (ask.method == "setValue") {
+    return desktopReader.truth(ask.is, "set") ? `set, now ${desktopReader.told(job, seen.deed, wirecore.text(ask.is, "value"))}` : `not set (${wirecore.text(ask.is, "reason")})`
+  }
+  const road = wirecore.text(ask.head, "road")
+  return road == "" ? utf8.clip(json.stringify(ask.is), 80) : `by ${road == "process" ? "the window itself" : road == "accessibility" ? "accessibility" : "his pointer"}${placeWords(ask)}${desktopReader.truth(ask.head, "stays") ? ", the item stays as it was" : ""}${desktopReader.truth(ask.head, "waits") ? ", the program does not answer now" : ""}`
+}
+
+function trailWords(job: desktopReader.Job, deed: int, ask: desktopReader.Ask): string {
+  const trail = wirecore.list(ask.head, "trail").map(each => (jsonvalue.textOf(each) ?? "").split("\"").map((part, at) => at % 2 == 0 ? part : desktopReader.told(job, deed, part)).join(""))
+  return trail.length == 0 || ask.method == "settled" ? "" : `\n               ${itemGap.join(trail)}`
+}
+
+function shownLine(t: int, ms: int, words: string): string {
+  return `${`+${t}`.padStart(8)} ${`${ms}`.padStart(6)} ms  ${words}`
+}
+
+function sameLine(looks: desktopReader.Ask[]): string {
+  const first = looks[0]
+  const last = looks[looks.length - 1]
+  return shownLine(first.t, last.t + last.ms - first.t, `${looks.length} look${looks.length == 1 ? "" : "s"} (${[...new Set(looks.map(each => each.method))].join(", ")}): the same`)
+}
+
+function told(job: desktopReader.Job, asks: desktopReader.Ask[], mut seen: Seen): string[] {
+  let lines: string[] = []
+  let same: desktopReader.Ask[] = []
+  for (const ask of asks.filter(each => each.method != "terminal")) {
+    const words = answerWords(job, ask, seen)
+    if (STILL.includes(words) || words.endsWith("the same")) {
+      same.push(ask)
+      continue
+    }
+    if (same.length > 0) {
+      lines.push(sameLine(same))
+      same = []
+    }
+    lines.push(shownLine(ask.t, ask.ms, `${ask.method}${subject(job, seen.deed, ask)}: ${words}${trailWords(job, seen.deed, ask)}`))
+  }
+  if (same.length > 0) {
+    lines.push(sameLine(same))
+  }
+  return lines
+}
+
+function hourOf(at: int): string uses files, shell {
+  const wall = localtime.civil(localtime.load(), at)
+  return wall == null ? "" : `, ${[wall.hour, wall.minute, wall.second].map(each => `${each}`.padStart(2, "0")).join(":")}`
+}
+
+function timeline(job: desktopReader.Job, deed: int, only: int): string[] uses files, shell {
+  const it = job.deeds[deed]
+  const block = it.block
+  const steps = desktopReader.stepsOf(it.given)
+  let lines = [`${desktopCause.callName(job, deed)}${hourOf(it.at)}: ${desktopCause.seconds(it.over - it.at)}, ${steps.length} step${steps.length == 1 ? "" : "s"}${block == null ? "; its steps are not in a file" : ""}`]
+  if (block == null) {
+    return [...lines, ...it.said.split("\n").slice(0, 20)]
+  }
+  let seen: Seen = { deed, trees: new Map(), picture: "", app: "", calm: "" }
+  const marks = block.marks
+  for (let at = -1; at < marks.length; at += 1) {
+    const from = at < 0 ? 0 : marks[at].t
+    const end = at + 1 < marks.length ? marks[at + 1].t : block.ms + 1
+    const inside = told(job, block.asks.filter(ask => ask.t >= from && ask.t < end), seen)
+    if (only > 0 && (at < 0 || marks[at].step != only)) {
+      continue
+    }
+    if (at >= 0) {
+      const mark = marks[at]
+      lines.push(` step ${mark.step}, ${mark.step >= 1 && mark.step <= steps.length ? desktopCause.stepWords(job, deed, steps[mark.step - 1]) : mark.act}: ${desktopCause.seconds(max(0, mark.ms))}${mark.failed ? ", failed" : ""}`)
+    }
+    lines = [...lines, ...inside]
+  }
+  return lines
+}
+
+function turnLine(job: desktopReader.Job, deed: int, turn: Turn, window: string, title: string): string {
+  const named = desktopReader.told(job, deed, title)
+  let words = window != turn.window && turn.window != "" ? [`window ${window} ${named}`] : title != turn.title && turn.title != "" ? [`the title is ${named}`] : []
+  words = [...words, ...turn.passing.filter(each => !each.startsWith(`${window} `)).map(each => `window ${each} came and went`)]
+  const looks = turn.looks.values().sort((a, b) => b.now.length - a.now.length)
+  for (let at = 0; at < looks.length; at += 1) {
+    const change = looks.findIndex(each => each.window == looks[at].window) < at ? "" : changeWords(job, looks[at].was, looks[at].now)
+    words = change == "" ? words : [...words, change]
+  }
+  return `  ${turn.from}: ${utf8.clip(turn.acts.join(", "), ACTS_BYTES)} \u{2192} ${words.length > 0 ? words.join("; ") : turn.moved ? "something changed" : turn.looked ? "nothing changed" : "not looked at"}`
+}
+
+function course(job: desktopReader.Job): string[] uses files {
+  let lines: string[] = []
+  let trees: Map<string, int[]> = new Map()
+  let windows: Set<string> = new Set()
+  let [picture, window, title, process] = ["", "", "", 0]
+  let turn: Turn = begun("", "")
+  for (let deed = 0; deed < job.deeds.length; deed += 1) {
+    const it = job.deeds[deed]
+    const block = it.block
+    if (block == null) {
+      lines = [...lines, ...(turn.acts.length == 0 ? [] : [turnLine(job, deed, turn, window, title)]), desktopCause.callWords(job, deed)]
+      turn = begun(window, title)
+      continue
+    }
+    const steps = desktopReader.stepsOf(it.given)
+    trees = process == block.process ? trees : new Map()
+    process = block.process
+    let from = -1
+    for (const ask of block.asks.filter(each => each.end == "")) {
+      const step = desktopCause.stepAt(block, ask.t)
+      const inside = step >= 1 && step <= steps.length
+      if (inside && step != from && (desktopCause.ACTS.includes(ask.method) || wirecore.text(steps[step - 1], "action") == "focusApp")) {
+        if (turn.looked) {
+          lines = turn.acts.length == 0 ? lines : [...lines, turnLine(job, deed, turn, window, title)]
+          turn = begun(window, title)
+        }
+        from = step
+        turn = { ...turn, from: turn.acts.length > 0 ? turn.from : `${desktopCause.callName(job, deed)}${steps.length == 1 ? "" : `, step ${step}`}`, acts: [...turn.acts, desktopCause.stepWords(job, deed, steps[step - 1])] }
+      } else if (ask.method == "settled" && ask.is != null) {
+        turn.moved = turn.moved || desktopReader.truth(ask.is, "changed")
+        turn.looked = true
+      } else if (ask.method == "window" && ask.is != null) {
+        window = wirecore.text(ask.is, "windowId")
+        title = wirecore.text(ask.is, "title")
+        turn.passing = windows.has(window) || windows.size == 0 ? turn.passing : [...turn.passing, `${window} ${desktopReader.told(job, deed, title)}`]
+        turn.looked = turn.looked || window != turn.window || title != turn.title
+        windows.add(window)
+      } else if (ask.method == "tree" && !desktopReader.truth(ask.is, "truncated") && !desktopReader.truth(ask.asked, "observation")) {
+        const look = json.stringify(ask.asked)
+        const last = trees.get(look)
+        const now = numbersIn(ask.is)
+        trees.set(look, now)
+        if (last != null) {
+          turn.looks.set(look, { window: wirecore.number(ask.asked, "window"), was: turn.looks.get(look)?.was ?? last, now })
+          turn.looked = true
+        }
+      } else if (desktopCause.PICTURES.includes(ask.method)) {
+        turn.moved = turn.moved || (picture != "" && ask.picture != picture)
+        turn.looked = turn.looked || picture != ""
+        picture = ask.picture
+      }
+    }
+  }
+  return turn.acts.length == 0 ? lines : [...lines, turnLine(job, job.deeds.length - 1, turn, window, title)]
+}
+
+function begun(window: string, title: string): Turn {
+  return { from: "", acts: [], window, title, passing: [], looks: new Map(), moved: false, looked: false }
+}

@@ -25,6 +25,7 @@ type PricingOwner = { route: string, price: (asked: Asked) => ResolvedModelPrici
 const OPENAI_WEB_SEARCH_TOOL_PER_CALL = pricePins.OPENAI_WEB_SEARCH_TOOL_PER_CALL
 const OPENAI_12H_WRITE_PER_INPUT = pricePins.OPENAI_12H_WRITE_PER_INPUT
 const COST_HAIKU_55_LONG = pricePins.COST_HAIKU_55_LONG
+const HAIKU_55_STEP = 100000
 const COST_LOCAL_SERVER = pricePins.COST_LOCAL_SERVER
 const COST_UNPRICED = pricePins.COST_UNPRICED
 const FIRST_PARTY_FALLBACK_TIER = pricePins.FIRST_PARTY_FALLBACK_TIER
@@ -32,6 +33,7 @@ const MODEL_COSTS = pricePins.MODEL_COSTS
 
 const PRICING_OWNERS: PricingOwner[] = [
   { route: "anthropic", price: firstPartyPricing },
+  { route: "openai-compat", price: claudeDoorPricing },
   { route: "openai", price: openaiPricing },
   { route: "zai", price: zaiPricing },
   { route: "moonshot", price: moonshotPricing },
@@ -40,7 +42,7 @@ const PRICING_OWNERS: PricingOwner[] = [
   { route: "meta", price: metaPricing },
   { route: "gemini", price: geminiPricing },
   { route: "openrouter", price: openrouterCataloguePricing },
-  { route: "huggingface", price: huggingfaceFloorPricing },
+  { route: "huggingface", price: huggingfacePricing },
   { route: "local", price: localPricing },
   { route: "mistral", price: mistralPricing },
   { route: "nous", price: nousCataloguePricing },
@@ -92,7 +94,7 @@ function knownIds(route: string): string[] {
     case "openrouter":
       return openrouterCatalogue.getOpenrouterFullModelOptions().map(option => option.value)
     case "huggingface":
-      return huggingfacePins.HUGGINGFACE_DISPLAY_PINS.map(pin => pin.id)
+      return huggingfacePins.HUGGINGFACE_DISPLAY_PINS.map(pin => pin.id).concat(listedIds("huggingface"))
     case "mistral":
       return mistralPins.MISTRAL_DISPLAY_PINS.map(pin => pin.id)
     case "nous":
@@ -100,7 +102,7 @@ function knownIds(route: string): string[] {
     case "zen":
       return zenPins.ZEN_DISPLAY_PINS.map(pin => pin.id).concat(listedIds("zen"))
     case "minimax":
-      return minimaxPins.MINIMAX_DISPLAY_PINS.map(pin => pin.id)
+      return minimaxPins.MINIMAX_DISPLAY_PINS.map(pin => minimaxPins.selector(pin.wireId))
     case "together":
       return togetherPins.TOGETHER_DISPLAY_PINS.map(pin => pin.id)
     case "cohere":
@@ -125,8 +127,38 @@ function over(promptTokens: int | null, threshold: int | null): bool {
   return promptTokens != null && threshold != null && promptTokens > threshold
 }
 
+function claudeStepOf(model: string): int | null {
+  return modelNames.firstPartyNameToCanonical(model.slice(model.lastIndexOf("/") + 1)) == firstPartyIds.CLAUDE_HAIKU_5_5.value ? HAIKU_55_STEP : null
+}
+
+function priceStepOf(model: string): int | null uses files, shell {
+  switch (routeLaw.declaredRouteOf(model) ?? "") {
+    case "anthropic":
+      return modelNames.getCanonicalName(model) == firstPartyIds.CLAUDE_HAIKU_5_5.value ? HAIKU_55_STEP : null
+    case "openai":
+      return openaiCatalogue.liveGptContextWindow(model) ?? (gptPins.gptDisplayPin(model) ?? gptPins.GPT_DISPLAY_PINS[0]).longContext?.aboveInputTokens
+    case "xai": {
+      const prices = xaiCatalogue.listed(model)?.pricing
+      return prices != null ? prices.tiers?.at(0)?.minPromptTokens : (xaiCatalogue.xaiModelFacts(model) ?? xaiPins.XAI_DISPLAY_PINS[0]).longContextThreshold
+    }
+    case "meta":
+      return metaPins.metaDisplayPin(model)?.longContextThreshold
+    case "gemini":
+      return geminiPins.geminiPricePin(model)?.longPrompt?.promptTokensAbove
+    case "zen": {
+      const first = zenCatalogue.zenListedPrice(model)?.tiers?.at(0)
+      return first == null ? zenPins.zenDisplayPin(model)?.longContextThreshold ?? claudeStepOf(model) : first.minPromptTokens - 1
+    }
+    case "openai-compat":
+      return claudeStepOf(model)
+    case "qwen":
+      return qwenRegionPins.priceStep(model)
+  }
+  return null
+}
+
 function firstPartyCosts(canonical: string, promptTokens: int | null): ModelCosts | null {
-  if (canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value && promptTokens != null && promptTokens > 100000) {
+  if (canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value && over(promptTokens, HAIKU_55_STEP)) {
     return COST_HAIKU_55_LONG
   }
   return MODEL_COSTS.get(canonical)
@@ -155,8 +187,14 @@ function firstPartyPricing(asked: Asked): ResolvedModelPricing | null uses files
   return { costs: FIRST_PARTY_FALLBACK_TIER, basis: "family-estimate" }
 }
 
-function utcDayOf(ms: int): string {
-  return dates.iso(ms).slice(0, 10)
+function claudeDoorPricing(asked: Asked): ResolvedModelPricing | null {
+  const priced = compatCatalogue.displayedModel(asked.model.slice(idSpaces.COMPAT_MODEL_PREFIX.length)).capabilities?.priced
+  const listed = priced == null ? null : firstPartyCosts(modelNames.firstPartyNameToCanonical(asked.model.slice(asked.model.lastIndexOf("/") + 1)), asked.promptTokens)
+  if (priced == null || listed == null) {
+    return null
+  }
+  const share = priced / 100.0
+  return recorded({ ...listed, inputTokens: listed.inputTokens * share, outputTokens: listed.outputTokens * share, promptCacheWriteTokens: listed.promptCacheWriteTokens * share, promptCacheReadTokens: listed.promptCacheReadTokens * share })
 }
 
 function openaiPricing(asked: Asked): ResolvedModelPricing | null {
@@ -214,6 +252,10 @@ function deepseekPricing(asked: Asked): ResolvedModelPricing | null {
 }
 
 function xaiPricing(asked: Asked): ResolvedModelPricing | null {
+  const prices = xaiCatalogue.listed(asked.model)?.pricing
+  if (prices != null) {
+    return cataloguePricing(prices, asked.promptTokens, asked.today)
+  }
   const pin = xaiCatalogue.xaiModelFacts(asked.model)
   if (pin == null) {
     return null
@@ -265,10 +307,10 @@ function openrouterCataloguePricing(asked: Asked): ResolvedModelPricing | null {
 
 function nousCataloguePricing(asked: Asked): ResolvedModelPricing | null {
   const base = nousCatalogue.nousListedModel(asked.model)?.pricing
-  if (base == null) {
-    return null
-  }
-  const prompt = asked.promptTokens
+  return base == null ? null : cataloguePricing(base, asked.promptTokens, asked.today)
+}
+
+function cataloguePricing(base: compatRoadCatalogue.Pricing, prompt: int | null, today: string): ResolvedModelPricing | null {
   let tier: compatRoadCatalogue.PriceTier | null = null
   for (const row of base.tiers ?? []) {
     if (prompt == null || !(prompt >= row.minPromptTokens) || !(tier == null || row.minPromptTokens > tier.minPromptTokens)) {
@@ -283,10 +325,47 @@ function nousCataloguePricing(asked: Asked): ResolvedModelPricing | null {
   }
   const cacheRead = tier?.cacheRead ?? base.cacheRead
   const cacheWrite = tier?.cacheWrite ?? base.cacheWrite
-  return recorded({ inputTokens: input, outputTokens: output, promptCacheWriteTokens: cacheWrite ?? input, promptCacheReadTokens: cacheRead ?? input, webSearchRequests: 0.0 })
+  let factor = 1.0
+  for (const change of base.dates ?? []) {
+    if ((change.from == null || today >= change.from) && (change.until == null || today < change.until)) {
+      factor *= change.factor
+    }
+  }
+  const longWrite = tier?.longWrite ?? base.longWrite
+  return recorded({ inputTokens: input * factor, outputTokens: output * factor, promptCacheWriteTokens: (cacheWrite ?? input) * factor, promptCacheReadTokens: (cacheRead ?? input) * factor, longWritePerInput: longWrite == null || input == 0.0 ? null : longWrite / input, webSearchRequests: 0.0 })
 }
 
-function huggingfaceFloorPricing(asked: Asked): ResolvedModelPricing | null {
+function huggingfacePricing(asked: Asked): ResolvedModelPricing | null {
+  const slug = routeLaw.qualifiedWireId(asked.model)
+  const providers = huggingfaceCatalogue.serving(slug)
+  let floor: ModelCosts | null = null
+  let shared = false
+  for (const provider of providers) {
+    const prices = provider.pricing
+    const cost = prices == null ? null : cataloguePricing(prices, asked.promptTokens, asked.today)?.costs
+    if (cost == null) {
+      floor = null
+      break
+    }
+    if (floor == null) {
+      floor = cost
+      continue
+    }
+    if (cost.inputTokens != floor.inputTokens || cost.outputTokens != floor.outputTokens || cost.promptCacheReadTokens != floor.promptCacheReadTokens || cost.promptCacheWriteTokens != floor.promptCacheWriteTokens) {
+      shared = true
+      floor.inputTokens = Math.min(floor.inputTokens, cost.inputTokens)
+      floor.outputTokens = Math.min(floor.outputTokens, cost.outputTokens)
+      floor.promptCacheReadTokens = Math.min(floor.promptCacheReadTokens, cost.promptCacheReadTokens)
+      floor.promptCacheWriteTokens = Math.min(floor.promptCacheWriteTokens, cost.promptCacheWriteTokens)
+    }
+  }
+  if (floor != null) {
+    return { costs: floor, basis: shared ? "floor" : "recorded" }
+  }
+  const suffix = huggingfacePins.splitHuggingfaceSlug(slug).suffix
+  if (suffix != null && !huggingfacePins.HUGGINGFACE_POLICY_SUFFIXES.includes(suffix.toLowerCase())) {
+    return null
+  }
   const pin = huggingfacePins.huggingfaceDisplayPin(asked.model)
   if (pin == null) {
     return null
@@ -300,14 +379,11 @@ function huggingfaceFloorPricing(asked: Asked): ResolvedModelPricing | null {
 
 function orcarouterPricing(asked: Asked): ResolvedModelPricing | null {
   const price = orcarouterCatalogue.orcarouterListedModel(asked.model)?.pricing
-  if (price == null) {
-    return null
-  }
-  return recorded({ inputTokens: price.input, outputTokens: price.output, promptCacheReadTokens: price.input, promptCacheWriteTokens: price.input, webSearchRequests: 0.0 })
+  return price == null ? null : cataloguePricing(price, asked.promptTokens, asked.today)
 }
 
 function qwenPricing(asked: Asked): ResolvedModelPricing | null {
-  return qwenPricing.qwenResolvedPricing(asked.model, asked.promptTokens, asked.qwenRegion)
+  return qwenPricing.qwenResolvedPricing(asked.model, asked.promptTokens, asked.qwenRegion, asked.startedAtMs)
 }
 
 function localPricing(asked: Asked): ResolvedModelPricing | null {
@@ -329,11 +405,12 @@ function mistralPricing(asked: Asked): ResolvedModelPricing | null {
 function zenPricing(asked: Asked): ResolvedModelPricing | null {
   const listed = zenCatalogue.zenListedPrice(asked.model)
   if (listed != null) {
-    return recorded(engineTier(listed.input, listed.output, listed.cacheRead, listed.cacheWrite))
+    return cataloguePricing(listed, asked.promptTokens, asked.today)
   }
   const pin = zenPins.zenDisplayPin(asked.model)
   if (pin == null) {
-    return null
+    const id = zenPins.zenWireId(asked.model)
+    return claudeDoor.named(id) ? recorded(firstPartyCosts(modelNames.firstPartyNameToCanonical(id), asked.promptTokens)) : id.startsWith("gemini-") ? geminiPricing({ ...asked, model: id }) : null
   }
   const long = pin.longContext
   if (long != null && over(asked.promptTokens, pin.longContextThreshold)) {
@@ -342,10 +419,15 @@ function zenPricing(asked: Asked): ResolvedModelPricing | null {
   return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, pin.cacheWritePerMtok))
 }
 
-function minimaxPricing(asked: Asked): ResolvedModelPricing | null {
+function minimaxPricing(asked: Asked): ResolvedModelPricing | null uses shell {
   const pin = minimaxPins.minimaxDisplayPin(asked.model)
   if (pin == null) {
     return null
+  }
+  if (pin.id == "deepseek-flash") return deepseekPricing({ ...asked, model: pin.id })
+  const us = pin.us
+  if (us != null && route.origin(compatRoadAccounts.apiBase("minimax"))?.host == "api-us.minimax.io") {
+    return recorded(engineTier(us.costInPerMtok, us.costOutPerMtok, us.cachedInPerMtok, null))
   }
   const long = pin.longContext
   if (long != null && over(asked.promptTokens, pin.longContextThreshold)) {
@@ -362,9 +444,9 @@ function togetherPricing(asked: Asked): ResolvedModelPricing | null {
   return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, pin.cachedInPerMtok, null))
 }
 
-function coherePricing(asked: Asked): ResolvedModelPricing | null {
+function coherePricing(asked: Asked): ResolvedModelPricing | null uses shell {
   const pin = coherePins.cohereDisplayPin(asked.model)
-  if (pin == null) {
+  if (pin == null || !compatRoadAccounts.onStandardBase("cohere")) {
     return null
   }
   return recorded(engineTier(pin.costInPerMtok, pin.costOutPerMtok, null, null))
@@ -424,7 +506,7 @@ function resolveModelPricing(model: string, promptTokens: int | null, startedAtM
     }
   }
   const qwenRegion = route == "qwen" ? qwenAccounts.qwenPricingRegion() : null
-  const base = owned(route, { model, promptTokens, startedAtMs, canonical, today: utcDayOf(startedAtMs ?? clock.now()), firstPartyDefault, qwenRegion }) ?? { costs: COST_UNPRICED, basis: "unpriced" }
+  const base = owned(route, { model, promptTokens, startedAtMs, canonical, today: instants.day(startedAtMs ?? clock.now()), firstPartyDefault, qwenRegion }) ?? { costs: COST_UNPRICED, basis: "unpriced" }
   const prices = modelOverrides.operatorModelFacts(model, {}, current)?.prices
   if (prices == null) {
     return base
@@ -497,7 +579,7 @@ function dearestKnown(model: string, promptTokens: int | null, startedAtMs: int 
   const current = given ?? modelOverrides.snapshot()
   const resolved = pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(model), current.pins)
   const canonical = modelNames.getCanonicalName(resolved, current.pins)
-  const asked: Asked = { model, promptTokens, startedAtMs, canonical, today: utcDayOf(startedAtMs ?? clock.now()), firstPartyDefault: null, qwenRegion: route == "qwen" ? qwenAccounts.qwenPricingRegion() : null }
+  const asked: Asked = { model, promptTokens, startedAtMs, canonical, today: instants.day(startedAtMs ?? clock.now()), firstPartyDefault: null, qwenRegion: route == "qwen" ? qwenAccounts.qwenPricingRegion() : null }
   if (route == "anthropic") {
     const family = firstPartyFamilyCosts(canonical)
     if (family.length > 0) {
@@ -554,7 +636,8 @@ function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | n
   const pricing = resolveModelPricing(resolvedModel, input + reads + writes, usage.request_started_at_ms, current)
   const costs = pricing.costs
   const missing = pricing.missingCache
-  const basis: PricingBasis = missing != null && !(missing.read && reads > 0) && !(missing.write && writes > 0) ? "recorded" : pricing.basis
+  const unknown = missing != null && ((missing.read && reads > 0) || (missing.write && writes > 0))
+  const basis: PricingBasis = unknown ? "unpriced" : missing != null && pricing.basis == "unpriced" ? "recorded" : pricing.basis
   if (basis != "recorded") {
     processState.setHasUnknownModelCost()
   }
@@ -579,8 +662,4 @@ function inputFloorUSD(resolvedModel: string, tokens: int): float | null uses fi
     return null
   }
   return tokens * Math.min(pricing.costs.promptCacheReadTokens, pricing.costs.inputTokens) / 1000000.0
-}
-
-function calculateUSDCost(resolvedModel: string, usage: UsageLike): float uses files, shell, screen, clock, random, secrets fails NotYet {
-  return priceRequest(resolvedModel, usage, null).costUSD
 }

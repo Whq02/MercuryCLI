@@ -1,5 +1,6 @@
 const READ_NAP_MOST = 20
 const SERVER_INFO_META_KEY = "io.modelcontextprotocol/serverInfo"
+const CACHEABLE = ["tools/list", "prompts/list", "resources/list", "resources/templates/list", "resources/read", "server/discover"]
 
 type ServedCall = { result: json.Value, error: json.Value }
 
@@ -117,12 +118,12 @@ function called(params: json.Value, callId: string): ServedCall uses files, shel
   }
   const sessionId = processState.getSessionId()
   wardsGuard.registerWardsGuard(sessionId, "")
-  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, null), { tool: t.name, input: given, callId, seat: "", history: [], offeredTools: [], operatorAllows: [], asksAnswerable: false })
+  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, null), { tool: t.name, input: given, callId, seat: "", offeredTools: [], operatorAllows: [], asksAnswerable: false })
   if (judgement.refused) {
     return textResult(`PermissionRefused: ${t.name} \u{2014} ${judgement.reason}`, true)
   }
   const mode = permissionDoor.toolPermissionContext().mode
-  const part = toolHooks.around(dialog.call(callId, t.name, json.stringify(given)), given, "", mode, (input, said) => ran(t, input, use, said))
+  const part = toolHooks.around(dialog.call(callId, t.name, json.stringify(given)), given, use, mode, (input, said, heard) => ran(t, input, said, heard))
   if (part.kind != "result") {
     return textResult("", false)
   }
@@ -133,7 +134,7 @@ function called(params: json.Value, callId: string): ServedCall uses files, shel
   return textResult(data != null ? json.stringify(data) : dialog.said(part.text, part.modelText), false)
 }
 
-function ran(t: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function ran(t: tool.Tool, given: json.Value, said: toolHooks.HookPermissionOutcome | null, use: toolHooks.Heard): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const decision = toolExecution.canUseTool(t, given, use, said)
   if (decision.behavior != "allow") {
     return tool.failed(use, `PermissionRefused: ${t.name} \u{2014} ${toolExecution.refusalWords(t, given, decision)}`)
@@ -151,19 +152,28 @@ function modern(params: json.Value): bool {
   return wirecore.at(wirecore.at(params, "_meta"), protocolClient.PROTOCOL_VERSION_META_KEY) != null
 }
 
-function stamped(result: json.Value, params: json.Value): json.Value {
-  if (!modern(params) || result == null || result.kind != "map") {
+function completed(result: json.Value, method: string, info: json.Value): json.Value {
+  if (result == null || result.kind != "map") {
     return result
   }
   let fields = result.map
+  fields.set("resultType", "complete")
+  if (CACHEABLE.includes(method)) {
+    fields.set("ttlMs", 0)
+    fields.set("cacheScope", "private")
+  }
   let meta: Map<string, json.Value> = new Map()
   const given = fields.get("_meta")
   if (given != null && given.kind == "map") {
     meta = given.map
   }
-  meta.set(SERVER_INFO_META_KEY, serverInfo())
+  meta.set(SERVER_INFO_META_KEY, info)
   fields.set("_meta", { kind: "map", map: meta })
   return { kind: "map", map: fields }
+}
+
+function stamped(result: json.Value, params: json.Value, method: string): json.Value {
+  return modern(params) ? completed(result, method, serverInfo()) : result
 }
 
 function initialized(params: json.Value): json.Value {
@@ -210,14 +220,14 @@ function handled(line: string) uses files, shell, screen, network, clock, random
     case "initialize":
       answer(id, { result: initialized(params), error: null })
     case "server/discover":
-      answer(id, { result: stamped(discovered(), params), error: null })
+      answer(id, { result: stamped(discovered(), params, method), error: null })
     case "ping":
-      answer(id, { result: stamped({ kind: "map", map: new Map() }, params), error: null })
+      answer(id, { result: stamped({ kind: "map", map: new Map() }, params, method), error: null })
     case "tools/list":
-      answer(id, { result: stamped(listed(), params), error: null })
+      answer(id, { result: stamped(listed(), params, method), error: null })
     case "tools/call": {
-      const served = called(params, oauthLifecycle.uuid(random.bytes(16)))
-      answer(id, { result: stamped(served.result, params), error: served.error })
+      const served = called(params, uuid.formatted(random.bytes(16)))
+      answer(id, { result: stamped(served.result, params, method), error: served.error })
     }
     default:
       answer(id, protocolError(-32601, "Method not found"))

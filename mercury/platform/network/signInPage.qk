@@ -91,12 +91,8 @@ function plain(value: string | null, limit: int): string {
   return kept.trim()
 }
 
-function escaped(text: string): string {
-  return text.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;").split("\"").join("&quot;").split("'").join("&#39;")
-}
-
 function shown(text: string): string {
-  return regex.replace(SIGN_IN_WORD, escaped(text), "$1ign&#8209;in")
+  return regex.replace(SIGN_IN_WORD, xml.escapeHtml(text), "$1ign&#8209;in")
 }
 
 function signInReasonCode(raw: string | null): string {
@@ -195,7 +191,7 @@ function factRows(input: SignInPageInput, provider: string): string {
     const code = mismatch ? MISMATCH_CODE : input.outcome == "unsaved" ? "" : signInReasonCode(input.reasonCode)
     const detail = mismatch ? MISMATCH_DETAIL : input.outcome == "unsaved" ? UNSAVED_DETAIL : plain(input.reasonDetail, 240)
     if (code != "") {
-      rows += row("Reason", `<span class="code">${escaped(code)}</span>${detail == "" ? "" : `<span class="detail">${shown(detail)}</span>`}`)
+      rows += row("Reason", `<span class="code">${xml.escapeHtml(code)}</span>${detail == "" ? "" : `<span class="detail">${shown(detail)}</span>`}`)
     } else if (detail != "") {
       rows += row("Reason", shown(detail))
     }
@@ -232,7 +228,7 @@ function renderSignInPage(input: SignInPageInput): SignInPageResponse {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="${input.look == null ? "dark light" : "dark"}">
 <meta name="referrer" content="no-referrer">
-<title>${escaped(`${face.word} - ${provider} - Mercury`)}</title>
+<title>${xml.escapeHtml(`${face.word} - ${provider} - Mercury`)}</title>
 <style>${styleFor(input.look)}</style>
 </head>
 <body>

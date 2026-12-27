@@ -152,7 +152,7 @@ function changes(t: schema.Tree, b: schema.Table, id: int, root: int, self: int)
           }
         }
       }
-    } else if (method == builtin.PUSH || method == builtin.POP || method == builtin.SET || method == builtin.DELETE || method == builtin.SORT || method == builtin.REVERSE) {
+    } else if (builtin.changes(method)) {
       const changed = emitcall.root(t, b, t.nodes[kids[0]].kids[0])
       if (changed == root || changed == self) {
         return true

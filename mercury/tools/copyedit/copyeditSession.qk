@@ -91,7 +91,7 @@ function idleWatch() uses files, shell, clock, random, screen {
 }
 
 function switchFile(sessionId: string): string uses files, shell {
-  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", `copyedit/sessions/${sessionId}.json`)
+  return paths.join(filesPath.style(), settings.home() ?? "", `copyedit/sessions/${sessionId}.json`)
 }
 
 function copyeditSwitchOf(sessionId: string): string | null uses files, shell, clock, random, screen {
@@ -194,10 +194,6 @@ function writeSwitch(engine: string | null) uses files, shell, clock, random fai
   sweepGoneSessions(folder, file)
 }
 
-function copyeditMachine(): copyeditFit.CopyeditMachine uses files, shell, clock, screen {
-  return copyeditFit.readCopyeditMachine()
-}
-
 function copyeditEngineOfSession(): string | null uses files, shell, clock, random, screen {
   const sessionId = processState.sessionIdSoFar()
   const was = heldNow()
@@ -264,9 +260,9 @@ function rewriteNow(text: string, stopped: () => bool): copyeditEngine.CopyeditR
   if (id == null) {
     return refusal("Copyedit is off: open /copyedit and pick an engine.")
   }
-  const row = copyeditTable.copyeditRow(id ?? "", copyeditTable.copyeditRows())
+  const row = copyeditTable.copyeditRow(id, copyeditTable.copyeditRows())
   if (row == null) {
-    return refusal(`The engine ${id ?? ""} is no longer one of the Copyedit engines: open /copyedit and pick another.`)
+    return refusal(`The engine ${id} is no longer one of the Copyedit engines: open /copyedit and pick another.`)
   }
   const voice = copyeditVoice.copyeditVoiceOfUser()
   if (voice != null && voice.error != "") {

@@ -1,4 +1,8 @@
 const SHOWN_LINES = 10
+const NEW_HEAD = browserActionResultWords.NEW_ROWS.today.split("\n")[1]
+const ORDER_HEAD = browserActionResultWords.ORDER_ROWS.today.split("\n")[1]
+const GONE_HEAD = browserActionResultWords.GONE_ROWS.today.split("{")[0].slice(1)
+const SAME_LINE = browserActionResultWords.SAME_ROWS.today.slice(1)
 
 function clip(text: string, n: int): string {
   let count = 0
@@ -11,27 +15,6 @@ function clip(text: string, n: int): string {
     at += piece.length
   }
   return text
-}
-
-function named(values: json.Value[]): string[] {
-  let out: string[] = []
-  for (const value of values) {
-    if (value == null || value.kind != "string") {
-      continue
-    }
-    out.push(value.string)
-  }
-  return out
-}
-
-function numberText(value: json.Value): string {
-  if (value == null) {
-    return ""
-  }
-  if (value.kind == "int") {
-    return `${value.int}`
-  }
-  return value.kind == "decimal" ? value.literal : ""
 }
 
 function renderToolUseMessage(input: json.Value): string {
@@ -49,9 +32,15 @@ function renderToolUseMessage(input: json.Value): string {
   if (op == browserWords.ATTACH_OP && wirecore.text(input, "endpoint") != "") {
     parts.push(clip(wirecore.text(input, "endpoint"), 70))
   }
+  const x = jsonvalue.numberText(wirecore.at(input, "x"))
+  const spot = hasSelector ? given : x != "" ? `(${x}, ${jsonvalue.numberText(wirecore.at(input, "y"))})` : ""
   if (op == "click") {
-    const x = numberText(wirecore.at(input, "x"))
-    parts.push(hasSelector ? given : x != "" ? `(${x}, ${numberText(wirecore.at(input, "y"))})` : "")
+    const twice = wirecore.at(input, "doubleClick")
+    const button = wirecore.text(input, "button")
+    parts.push(`${spot}${prompts.browserClickWay(button == "" ? "left" : button, twice != null && twice.kind == "bool" && twice.bool, jsonvalue.stringsOf(wirecore.list(input, "modifiers")))}`)
+  }
+  if (op == "drag") {
+    parts.push(`${spot} \u{2192} ${wirecore.text(input, "to")}`)
   }
   if (op == "type") {
     const text = wirecore.at(input, "text")
@@ -65,14 +54,14 @@ function renderToolUseMessage(input: json.Value): string {
     }
   }
   if (op == "scroll") {
-    const dy = numberText(wirecore.at(input, "dy"))
+    const dy = jsonvalue.numberText(wirecore.at(input, "dy"))
     parts.push(hasSelector ? given : dy != "" ? `by ${dy}` : "")
   }
   if (op == "select") {
-    parts.push(`${given} \u{2190} [${named(wirecore.list(input, "values")).join(", ")}]`)
+    parts.push(`${given} \u{2190} [${jsonvalue.stringsOf(wirecore.list(input, "values")).join(", ")}]`)
   }
   if (op == "press") {
-    let keys = named(wirecore.list(input, "modifiers"))
+    let keys = jsonvalue.stringsOf(wirecore.list(input, "modifiers"))
     if (wirecore.text(input, "key") != "") {
       keys.push(wirecore.text(input, "key"))
     }
@@ -80,6 +69,13 @@ function renderToolUseMessage(input: json.Value): string {
   }
   if (op == "hover") {
     parts.push(given)
+  }
+  if (op == "script") {
+    parts.push(clip(wirecore.text(input, "script").trim().split("\n")[0], 70))
+  }
+  if (wirecore.text(input, "dialog") != "") {
+    const answer = wirecore.at(input, "dialogText")
+    parts.push(`dialog: "${wirecore.text(input, "dialog")}"${answer != null && answer.kind == "string" ? ` "${clip(answer.string, 30)}"` : ""}`)
   }
   if (op == "waitFor") {
     const text = wirecore.at(input, "text")
@@ -93,8 +89,8 @@ function renderToolUseMessage(input: json.Value): string {
     }
   }
   if (op == "viewport") {
-    const width = numberText(wirecore.at(input, "width"))
-    const height = numberText(wirecore.at(input, "height"))
+    const width = jsonvalue.numberText(wirecore.at(input, "width"))
+    const height = jsonvalue.numberText(wirecore.at(input, "height"))
     if (width != "" || height != "") {
       parts.push(`${width == "" ? "(kept)" : width}x${height == "" ? "(kept)" : height}`)
     }
@@ -114,7 +110,7 @@ function renderToolUseMessage(input: json.Value): string {
     parts.push(build != null && build.kind == "string" ? build.string : "(current stable)")
   }
   if (op == "console") {
-    const limit = numberText(wirecore.at(input, "limit"))
+    const limit = jsonvalue.numberText(wirecore.at(input, "limit"))
     if (limit != "") {
       parts.push(`last ${limit}`)
     }
@@ -127,7 +123,7 @@ function renderToolUseMessage(input: json.Value): string {
     parts.push("(full page)")
   }
   if (op == "upload") {
-    const files = named(wirecore.list(input, "files"))
+    const files = jsonvalue.stringsOf(wirecore.list(input, "files"))
     let shown: string[] = []
     for (const file of files.slice(0, 3)) {
       shown.push(clip(file, 60))
@@ -152,10 +148,23 @@ function renderToolUseMessage(input: json.Value): string {
   return wrap.plain(kept.join(" "))
 }
 
+function acted(lines: string[]): string[] {
+  let out: string[] = []
+  let rows = false
+  for (const line of lines) {
+    rows = line == NEW_HEAD || line == ORDER_HEAD || rows && line.startsWith("    ")
+    if (!rows && !line.startsWith(GONE_HEAD) && line != SAME_LINE) {
+      out.push(line)
+    }
+  }
+  return out
+}
+
 function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, verbose: bool, width: int): string[] {
   const tone = toolCardGrammar.cardToneOf(tok, wirecore.text(output, "outcome"))
   let rows = [color.paint(`${tone.glyph} `, tone.tone) + color.paint(`browser ${wirecore.text(output, "op")}`, mercuryPalette.FAINT)]
-  const lines = wrap.plain(wirecore.text(output, "result")).split("\n")
+  const whole = wrap.plain(wirecore.text(output, "result")).split("\n")
+  const lines = verbose ? whole : acted(whole)
   const shown = verbose ? lines : lines.slice(0, SHOWN_LINES)
   for (const line of shown) {
     for (const row of wrap.lines(`  ${line}`, max(1, width))) {

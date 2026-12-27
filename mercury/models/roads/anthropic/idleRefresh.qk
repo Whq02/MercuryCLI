@@ -1,56 +1,91 @@
-sealed type Ticket = { post: driver.CachePost, model: string, selector: string, effort: string, session: string, turn: string, credential: string, credentialEpoch: int, left: int, at: int, due: int }
+sealed type Ticket = { post: driver.CachePost, rested: driver.CachePost | null, model: string, selector: string, effort: string, session: string, turn: string, credential: string, signIns: string, left: int, pace: cacheLife.Pace, at: int, due: int }
 
 type Renewal = { content: json.Value[], stop_reason: string, usage: json.Value }
+
+type Received = { usage: dialog.Usage | null, status: int }
+
+type Renewed = { usage: dialog.Usage | null, again: int }
 
 let ready: Ticket | null = null
 let previous: Ticket | null = null
 let drafting = false
 let warming = false
-let waitingOnTools = false
 let flight = -1
 let epoch = 0
 
-const WINDOW = 5 * 60000
+const PACKED_AFTER = 2000
 
-function interval(first: bool): int {
-  return first ? 4 * 60000 : 270000
-}
+const SECOND_TRY_REST = 5000
 
-function allowance(model: string, tokens: int): int uses files, shell {
-  const costs = modelCost.firstPartyCosts(modelNames.getCanonicalName(model), tokens)
-  if (costs == null || costs.promptCacheReadTokens <= 0.0) return 0
-  return max(0, Math.trunc(costs.promptCacheWriteTokens * 1000000.0 + 0.5) / max(1, Math.trunc(costs.promptCacheReadTokens * 1000000.0 + 0.5)) - 1)
-}
-
-door function cancel(toolsOnly?: bool) {
-  if (toolsOnly == true && !waitingOnTools) return
+door function cancel() {
   epoch += 1
   drafting = false
   warming = false
-  waitingOnTools = false
   previous = null
   ready = null
   const active = flight
   flight = -1
-  if (active >= 0) jobs.cancel(active)
+  if (active >= 0) {
+    jobs.cancel(active)
+    jobs.release(active)
+  }
 }
 
-door function offered(post: driver.CachePost, model: string, reply: dialog.Reply, credentialEpoch: int) uses files, shell from readStream {
+function kept(usage: dialog.Usage): bool {
+  return max(0, usage.cached) + max(0, usage.written) > 0
+}
+
+door function offered(post: driver.CachePost, model: string, reply: dialog.Reply, signIns: string, waited: waitRefresh.Ticket | null) uses files, shell from readStream {
   const live = runnerPorts.state()
-  const tools = reply.stop == "tool_use" && reply.parts.some(part => part.kind == "call")
-  if (credentialEpoch != signInLedger.signInLedgerEpoch() || !live.wire || !live.inFlight || live.inputClosed || live.awaitingClaim || live.interrupted || reply.fault != null || (!tools && reply.stop != "end_turn") || !providers.isFirstPartyAnthropicBaseUrl()) return
-  const used = reply.usage
-  if (max(0, used.cached) + max(0, used.written) == 0 || reply.sentOn == null) return
-  const left = allowance(reply.served ?? model, dialog.inputTokens(used))
-  if (left < 1) return
-  waitingOnTools = tools
-  ready = { post, model, selector: live.selector, effort: live.effort, session: live.sessionId, turn: live.turnId, credential: reply.sentOn, credentialEpoch, left, at: post.startedAt, due: post.startedAt + interval(true) }
-  if (tools) structuredIO.wakeWriter()
+  if (signIns != signInLedger.ledgerStamp() || !live.wire || !live.inFlight || live.inputClosed || live.awaitingClaim || live.interrupted || reply.fault != null || reply.stop != "end_turn" || reply.sentOn == null || !kept(reply.usage)) return
+  const left = cacheLife.renewals("", model, false)
+  const at = waited?.at ?? post.startedAt
+  const pace = cacheLife.pace("", model)
+  ready = { post, rested: null, model, selector: live.selector, effort: live.effort, session: live.sessionId, turn: live.turnId, credential: reply.sentOn, signIns, left, pace, at, due: at + (at == post.startedAt ? pace.first : pace.later) }
 }
 
-door function settled(turnId: string, completed: bool) from turnDriver {
+door function settled(turnId: string, completed: bool) uses files, shell, clock, random from turnDriver {
   if (!completed || ready?.turn != turnId) ready = null
   previous = ready
+  if (previous == null) {
+    cacheLife.left("", clock.now())
+    return
+  }
+  ready = previous.left < 1 ? null : previous
+  jobs.kept(spawn pack(epoch))
+}
+
+function pack(generation: int) uses files, shell, clock, random {
+  clock.sleep(PACKED_AFTER)
+  const ticket = waiting(generation)
+  const small = ticket?.post.packed
+  if (ticket == null || small == null) return
+  const turns = ticket.post.turns
+  const lighter = pruneToolResults.afterRest(turns, "", clock.now())
+  if (lighter != null) cacheLife.lightens("", ticket.model, roughTokenEstimation.roughTokenCountEstimationForMessages(lighter.messages), roughTokenEstimation.roughTokenCountEstimationForMessages(turns))
+  packed(generation, small(turns), lighter == null ? null : small(lighter.messages), cacheLife.renewals("", ticket.model, false))
+}
+
+door function waiting(generation: int): Ticket | null {
+  return generation == epoch ? previous : null
+}
+
+door function packed(generation: int, post: driver.CachePost, rested: driver.CachePost | null, left: int) {
+  if (generation != epoch || previous == null) return
+  previous = { ...previous, post, rested, left }
+  ready = ready == null || left < 1 ? null : previous
+}
+
+function paid(seat: string, model: string, credential: string, writes: bool = false): bool uses files, shell, screen, clock, random, secrets {
+  if (!budgetGuard.limited()) {
+    return true
+  }
+  const spend = processState.getBudgetSpendUSD()
+  const chat = cacheLife.chatAt(`${seat}|${model}`)
+  const read = catch modelCost.inputFloorUSD(model, chat?.tokens ?? 0)
+  const written = writes ? modelCost.firstPartyCosts(modelNames.getCanonicalName(model), chat?.lighter ?? 0) : null
+  const least = written != null ? (chat?.lighter ?? 0) * written.promptCacheWriteTokens / 1000000.0 : read.ok ? read.value : null
+  return budgetGuard.spent(spend) == null && budgetGuard.unpaid(spend, credential == "sign-in" ? null : least) == null
 }
 
 door function typing(session: string) from runnerMethods {
@@ -62,60 +97,106 @@ door function preparing(): bool from turnDriver {
   return warming && flight >= 0
 }
 
-door function due(now: int): bool {
-  const ticket = ready
-  return flight < 0 && (drafting || ticket != null && ticket.due <= now)
+door function dueIn(now: int, ticket: int): int from turnDriver {
+  jobs.heeds(ticket)
+  if (flight >= 0) return clock.NO_DEADLINE
+  const next = ready
+  return drafting ? 0 : next == null ? clock.NO_DEADLINE : max(0, next.due - now)
 }
 
-door function toolDeadline(): int from structuredIO {
-  return waitingOnTools && flight < 0 ? ready?.due ?? 0 : 0
+function ended(ticket: Ticket, now: int, cold: bool): bool uses files, shell {
+  const live = runnerPorts.state()
+  return (!cold && now >= ticket.at + ticket.pace.lasts) || ticket.signIns != signInLedger.ledgerStamp() || live.sessionId != ticket.session || live.selector != ticket.selector || live.effort != ticket.effort || live.inputClosed || live.interrupted || live.awaitingClaim || ticket.credential == "sign-in" && anthropicLimits.anthropicWindowClosed(anthropicLimits.getCurrentLimits(), now)
 }
 
-door function idle(now: int, held: bool, tools?: bool) uses files, shell, clock, screen, network, random, secrets from turnDriver, structuredIO {
-  if (waitingOnTools != (tools == true)) return
+door function flies(generation: int): bool {
+  return generation == epoch
+}
+
+door function idle(now: int, held: bool) uses files, shell, clock, screen, network, random, secrets from turnDriver {
   const last = previous
-  const cold = drafting && last != null && now >= last.at + WINDOW
+  const cold = drafting && last != null && last.post.family == "anthropic" && cacheLife.over("", last.model, now) == true
   drafting = false
   const ticket = cold ? last : ready
   if (ticket == null || flight >= 0 || (!cold && ticket.due > now)) return
+  if (ended(ticket, now, cold)) {
+    ready = null
+    cacheLife.left("", now)
+    return
+  }
   const live = runnerPorts.state()
-  if ((!cold && now >= ticket.at + WINDOW) || ticket.credentialEpoch != signInLedger.signInLedgerEpoch() || live.sessionId != ticket.session || live.selector != ticket.selector || live.effort != ticket.effort || live.inputClosed || live.interrupted || live.awaitingClaim) {
-    ready = null
-    return
-  }
-  if (ticket.credential == "sign-in" && anthropicLimits.anthropicWindowClosed(anthropicLimits.getCurrentLimits(), now)) {
-    ready = null
-    return
-  }
-  if (waitingOnTools) {
-    if (!live.inFlight || live.turnId != ticket.turn || live.settling) return
-  } else if (held || live.inFlight || live.settling || live.queue.length != 0 || commandQueue.getCommandQueue().length != 0 || crew.pendingNotes().length != 0 || shellTaskState.waitingFor("") || boardStore.leadWakeDue()) return
+  if (held || live.inFlight || live.settling || commandQueue.wakes() || commandQueue.nextBegins() || commandQueue.quietDue() || boardStore.leadWakeDue(now)) return
   ready = null
+  if (!paid("", ticket.model, ticket.credential, cold)) {
+    cacheLife.left("", now)
+    return
+  }
   warming = cold
   if (cold) previous = null
   flight = jobs.kept(spawn renew(ticket, epoch, cold))
 }
 
-function receive(post: driver.CachePost, remaining: int): dialog.Usage | null uses clock, network {
-  let http = post.open(remaining)
+function emptyAnswer(text: string): dialog.Usage | null {
+  const message = json.parse<Renewal>(text) catch { return null }
+  let state = anthropic.start(wirecore.callIds([], ""))
+  anthropic.tally(state, message.usage)
+  return message.stop_reason != "max_tokens" || message.content.length != 0 || state.usage.output != 0 ? null : state.usage
+}
+
+function prewarmed(text: string): dialog.Usage {
+  let state = responses.start(wirecore.callIds([], ""), "")
+  responses.tally(state, { kind: "map", map: { response: wirecore.parse(text) } })
+  return state.usage
+}
+
+function streamed(told: string[], family: string): dialog.Usage {
+  let state = completions.start(wirecore.callIds([], ""))
+  let out: dialog.Event[] = []
+  for (const data of told) {
+    completions.tallyFor(state, out, wirecore.at(wirecore.parse(data), "usage"), family)
+  }
+  return state.usage
+}
+
+function doorAnswer(told: string[]): dialog.Usage {
+  let state = anthropic.start(wirecore.callIds([], ""))
+  for (const data of told) {
+    const event = wirecore.parse(data)
+    anthropic.tally(state, wirecore.at(wirecore.at(event, "message"), "usage"))
+    anthropic.tally(state, wirecore.at(event, "usage"))
+  }
+  return state.usage
+}
+
+function receive(post: driver.CachePost, remaining: int, authorization: string): Received uses clock, network, random {
+  let http = post.open(remaining, authorization)
   let pieces: string[] = []
+  let told: string[] = []
+  let status = 0
   try {
     while (true) {
       const part = driver.pullHttp(http, 0)
-      if (part.fault != "" || part.code != 0 && part.code != 200) return null
+      status = part.code
+      if (part.fault != "" || part.code != 0 && part.code != 200) return { usage: null, status }
       if (part.body.length > 0) pieces.push(String.fromCharCode(...part.body))
+      for (const event of part.messages) told.push(event.data)
       if (!part.done) continue
-      if (part.code != 200) return null
-      const message = json.parse<Renewal>(pieces.join("")) catch { return null }
-      if (message.stop_reason != "max_tokens" || message.content.length != 0) return null
-      let state = anthropic.start(wirecore.callIds([], ""))
-      anthropic.tally(state, message.usage)
-      return state.usage
+      if (part.code != 200) return { usage: null, status }
+      return { usage: post.door == true ? doorAnswer(told) : post.family == "anthropic" ? emptyAnswer(pieces.join("")) : post.family == "openai" ? prewarmed(pieces.join("")) : streamed(told, post.family), status }
     }
   } finally {
     driver.closeHttp(http)
   }
-  return null
+  return { usage: null, status }
+}
+
+function sent(post: driver.CachePost, remaining: int, credential: string): Received uses clock, network, files, shell, screen, random, secrets {
+  if (credential != "sign-in" || post.door == true) return receive(post, remaining, "")
+  refreshTurn.fresh(oauthLifecycle.RENEWAL)
+  const token = oauthLifecycle.heldToken()
+  const first = receive(post, remaining, `Bearer ${token}`)
+  if (first.status != 401 || !refreshTurn.good(refreshTurn.taken(oauthLifecycle.RENEWAL, token))) return first
+  return receive(post, remaining, `Bearer ${oauthLifecycle.heldToken()}`)
 }
 
 door function finished(ticket: Ticket, generation: int, started: int, usage: dialog.Usage | null) {
@@ -123,26 +204,46 @@ door function finished(ticket: Ticket, generation: int, started: int, usage: dia
   flight = -1
   const cold = warming
   warming = false
-  if (usage == null || usage.output != 0 || (usage.cached <= 0 && usage.written <= 0)) return
-  previous = { ...ticket, left: ticket.left - 1, at: started, due: started + interval(false) }
+  if (usage == null || !kept(usage)) return
+  previous = { ...ticket, left: ticket.left - 1, at: started, due: started + ticket.pace.later }
   if (!cold && usage.cached > 0 && usage.written == 0 && ticket.left > 1) {
     ready = previous
-    if (waitingOnTools) structuredIO.wakeWriter()
   }
 }
 
+function renewed(seat: string, post: driver.CachePost, remaining: int, model: string, credential: string, started: int): Renewed uses clock, network, files, shell, screen, random, secrets {
+  if (remaining <= 0) return { usage: null, again: 0 }
+  const got = sent(post, remaining, credential)
+  const usage = got.usage
+  if (usage != null) {
+    const receipt: dialog.Reply = { parts: [], stop: "max_tokens", usage, fault: null, sentOn: credential }
+    const charge = sessionCost.recordReply(model, receipt, started, null)
+    asideSpend.noted(model, receipt, charge.sentOn)
+    cacheLife.touched(seat, model, started)
+    headLife.used(seat, model, started)
+    return { usage, again: 0 }
+  }
+  const left = started + remaining - clock.now()
+  return { usage, again: (got.status == 0 || got.status >= 500) && left > 0 ? max(1, min(SECOND_TRY_REST, left / 4)) : 0 }
+}
+
 function renew(ticket: Ticket, generation: int, cold: bool): int uses clock, network, files, shell, screen, random, secrets {
-  const started = clock.now()
-  const remaining = cold ? streamIdleBudget.streamIdleTimeoutMsForRoute("anthropic", null) : ticket.at + WINDOW - started
+  let started = clock.now()
   let usage: dialog.Usage | null = null
   try {
-    if (remaining <= 0) return 0
-    usage = receive(ticket.post, remaining)
-    if (usage != null) {
-      const receipt: dialog.Reply = { parts: [], stop: "max_tokens", usage, fault: null, sentOn: ticket.credential }
-      const charge = sessionCost.recordReply(ticket.model, receipt, started, null)
-      asideSpend.noted(ticket.model, receipt, charge.sentOn)
+    const rested = cold ? ticket.rested : null
+    const ends = ticket.at + ticket.pace.lasts
+    let got = renewed("", rested ?? ticket.post, cold ? streamIdleBudget.streamIdleTimeoutMsForRoute("anthropic", null) : ends - started, ticket.model, ticket.credential, started)
+    if (!cold && got.again > 0) {
+      clock.sleep(got.again)
+      const now = clock.now()
+      if (flies(generation) && !ended(ticket, now, false)) {
+        started = now
+        got = renewed("", ticket.post, ends - started, ticket.model, ticket.credential, started)
+      }
     }
+    usage = got.usage
+    if (rested != null && usage != null) cacheLife.lightened(ticket.model)
   } finally {
     finished(ticket, generation, started, usage)
   }

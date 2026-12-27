@@ -1,4 +1,4 @@
-type SshTarget = { host: string, user?: string, key?: string, port?: int, pinnedHostsFile?: string, extraKnownHostsFile?: string, strictHostKey?: bool }
+type SshTarget = { host: string, user?: string, key?: string, port?: int, pinnedHostsFile?: string, extraKnownHostsFile?: string, strictHostKey?: bool, os?: string }
 
 const BOX_INSPECTION_SCRIPT = "set -eu\nexport PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.lmstudio/bin:/Applications/Ollama.app/Contents/Resources\nprintf 'OS '; uname -s\nprintf 'ARCH '; uname -m\nprintf 'HOME %s\\n' \"$HOME\"\nprintf 'UID '; id -u\ncase \"$(uname -s)\" in\nDarwin) printf 'MEMORY '; sysctl -n hw.memsize; printf 'DISPLAYS '; system_profiler SPDisplaysDataType -json | tr '\\n' ' '; printf '\\n' ;;\nLinux) awk '/MemTotal:/ {printf \"MEMORY %.0f\\n\", $2 * 1024}' /proc/meminfo ;;\nesac\nif command -v nvidia-smi >/dev/null; then nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits | sed 's/^/GPU /'; fi\nif command -v docker >/dev/null && docker info >/dev/null 2>&1; then echo DOCKER_ENGINE_PRESENT; fi\nfor pair in ollama:ollama:11434 llamacpp:llama-server:30000 lmstudio:lms:1234 vllm:vllm:8000 sglang:sglang:30000; do\nkind=$(printf %s \"$pair\" | cut -d: -f1); bin=$(printf %s \"$pair\" | cut -d: -f2); port=$(printf %s \"$pair\" | cut -d: -f3)\npath=$(command -v \"$bin\" || true)\nif test -n \"$path\"; then out=$(\"$path\" --version 2>&1 || true); version=$(printf '%s\\n' \"$out\" | grep -i -m 1 'version' || printf '%s\\n' \"$out\" | head -n 1); printf 'ENGINE %s|%s|%s|%s\\n' \"$kind\" \"$path\" \"$(printf %s \"$version\" | tr '|' '/')\" \"$port\"; fi\ndone\nfor bank in \"$HOME/mercury-model-bank\" \"$HOME/models\" /Volumes/*/mercury-model-bank /mnt/*/mercury-model-bank; do\nif test -d \"$bank\"; then printf 'BANK %s\\n' \"$bank\"; fi\ndone"
 
@@ -12,13 +12,13 @@ function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInsp
     const args = sshArguments(target) catch (e: hostStore.HostFailed) {
       return { ok: false, text: "", said: e.message }
     }
-    const remote = windows ? `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${installPath.encodedPowerShell(WINDOWS_BOX_INSPECTION_SCRIPT)}` : `/bin/sh -c ${boxExecution.shQuote(BOX_INSPECTION_SCRIPT)}`
+    const remote = windows ? `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${installPath.encodedPowerShell(WINDOWS_BOX_INSPECTION_SCRIPT)}` : `/bin/sh -c ${shellQuoting.posixSingleQuote(BOX_INSPECTION_SCRIPT)}`
     const said = hostRun("ssh", [...args, remote], 60000, null) catch (e: hostStore.HostFailed) {
       return { ok: false, text: "", said: e.message }
     }
     return { ok: true, text: said, said: "" }
   }
-  let env = subprocessEnv.subprocessEnv("own", false)
+  let env = subprocessEnv.subprocessEnv("person", false)
   let words = ["/bin/sh", "-c", BOX_INSPECTION_SCRIPT]
   if (windows) {
     for (const key of env.keys()) {
@@ -32,7 +32,8 @@ function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInsp
     return { ok: false, text: "", said: `${windows ? "powershell.exe" : "/bin/sh"} timed out.` }
   }
   if (ran.code != 0) {
-    return { ok: false, text: ran.stdout, said: `${windows ? "powershell.exe" : "/bin/sh"} exited ${ran.code}. ${(ran.stdout + ran.stderr).slice(-2000)}` }
+    const printed = ran.stdout + ran.stderr
+    return { ok: false, text: ran.stdout, said: `${windows ? "powershell.exe" : "/bin/sh"} exited ${ran.code}. ${printed.slice(utf8.start(printed, printed.length - 2000))}` }
   }
   return { ok: true, text: ran.stdout, said: "" }
 }
@@ -40,7 +41,7 @@ function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInsp
 type HostKey = { path: string, publicKey: string }
 
 function keygen(args: string[]): string uses files, shell fails hostStore.HostFailed {
-  const ran = shell.run(spawnPlan.commandLineOf(args), { timeout: 60000, env: subprocessEnv.subprocessEnv("own", false) }) catch (e) {
+  const ran = shell.run(spawnPlan.commandLineOf(args), { timeout: 60000, env: subprocessEnv.subprocessEnv("person", false) }) catch (e) {
     fail hostStore.HostFailed { message: `ssh-keygen could not run: ${e}` }
   }
   if (ran.code != 0) {
@@ -65,10 +66,10 @@ function keyListed(dir: string): bool uses files {
 }
 
 function ensureHostKey(): HostKey uses files, shell fails hostStore.HostFailed {
-  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "keys"))
+  const dir = hostStore.ensureDirectory(filesPath.join(hostStore.hostDirectory(), "keys"))
   files.chmod(dir, 0o700) catch {
   }
-  const path = hostStore.joined(dir, "id_ed25519")
+  const path = filesPath.join(dir, "id_ed25519")
   if (!keyListed(dir)) {
     keygen(["ssh-keygen", "-t", "ed25519", "-N", "", "-C", "mercury-host", "-f", path])
   }
@@ -215,12 +216,8 @@ function powershellErrorWords(output: string): string {
   return out
 }
 
-function tail(text: string, chars: int): string {
-  return text.length > chars ? text.slice(text.length - chars) : text
-}
-
 function childEnv(command: string, given: Map<string, string> | null): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv("own", false)
+  let env = subprocessEnv.subprocessEnv("person", false)
   if (given != null) {
     for (const key of given.keys()) {
       env.set(key, given.get(key) ?? "")
@@ -238,10 +235,10 @@ function childEnv(command: string, given: Map<string, string> | null): Map<strin
 
 function exited(command: string, code: int, stdout: string, stderr: string, outputChars: int): string fails hostStore.HostFailed {
   if (code != 0) {
-    const output = tail(`${stdout}${stderr}`, outputChars)
-    fail hostStore.HostFailed { message: `${command} exited ${code}. ${sshSaidNothing(command, code, output) ? SSH_SAID_NOTHING : tail(powershellErrorWords(output), 2000)}` }
+    const output = strings.tail(`${stdout}${stderr}`, outputChars)
+    fail hostStore.HostFailed { message: `${command} exited ${code}. ${sshSaidNothing(command, code, output) ? SSH_SAID_NOTHING : strings.tail(powershellErrorWords(output), 2000)}` }
   }
-  return tail(stdout, outputChars)
+  return strings.tail(stdout, outputChars)
 }
 
 function hostRun(command: string, args: string[], timeoutMs: int, env: Map<string, string> | null): string uses files, shell fails hostStore.HostFailed {
@@ -299,7 +296,7 @@ function sshArguments(target: SshTarget): string[] uses files, shell fails hostS
     fail hostStore.HostFailed { message: "SSH port must be 1\u{2013}65535." }
   }
   const pinned = target.pinnedHostsFile
-  const knownHosts = pinned ?? hostStore.joined(hostStore.hostDirectory(), "known_hosts")
+  const knownHosts = pinned ?? filesPath.join(hostStore.hostDirectory(), "known_hosts")
   const userKnownHosts = pinned != null ? quoteSshPath(knownHosts) : `${quoteSshPath(knownHosts)} ${quoteSshPath(target.extraKnownHostsFile ?? "~/.ssh/known_hosts")}`
   let args = ["-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=10", "-o", `StrictHostKeyChecking=${pinned != null || target.strictHostKey == true ? "yes" : "accept-new"}`, "-o", `UserKnownHostsFile=${userKnownHosts}`]
   const key = target.key
@@ -360,7 +357,7 @@ function localKeyPath(value: string): string | null uses files, shell fails host
   if (value.trim() == "") {
     return null
   }
-  const path = value.startsWith("~/") || value.startsWith("~\\") ? paths.join(filesPath.style(), filesPath.homedir(), value.slice(2)) : paths.isAbsolute(filesPath.style(), value) ? value : paths.join(filesPath.style(), processState.getOriginalCwd(), value)
+  const path = value.startsWith("~/") || value.startsWith("~\\") ? paths.join(filesPath.style(), filesPath.homedir(), value.slice(2)) : paths.isAbsolute(filesPath.style(), value) ? value : paths.join(filesPath.style(), filesCwd.getOriginalCwd(), value)
   files.stat(path) catch {
     fail hostStore.HostFailed { message: `SSH key not found: ${path}` }
   }
@@ -476,14 +473,10 @@ let tunnels: Map<string, TunnelState> = new Map()
 let tunnelKeys: Map<string, string> = new Map()
 let tunnelCount = 0
 
-function quote(value: string): string {
-  return boxExecution.shQuote(value)
-}
-
 function engineCauseCommand(engineLog: string): string {
-  const log = quote(engineLog)
+  const log = shellQuoting.posixSingleQuote(engineLog)
   const sinceStart = "tail -n \"+${start:-1}\" " + log + " 2>/dev/null"
-  return "start=\"$(grep -n -F " + quote(ENGINE_START_MARK) + " " + log + " 2>/dev/null | tail -n 1 | cut -d: -f1)\"; at=\"$(" + sinceStart + " | grep -n -i -E " + quote(ENGINE_CAUSE_GREP) + " | grep -v -E " + quote(ENGINE_WARNING_GREP) + " | head -n 1 | cut -d: -f1)\"; if test -n \"$at\"; then " + sinceStart + " | sed -n \"${at},$((at+1))p\" | cut -c1-400 | sed " + quote("s/^/MERCURY_ENGINE_CAUSE /") + "; fi; unused=\"$(grep -c " + quote("unused tensor") + " " + log + " 2>/dev/null)\"; if test \"${unused:-0}\" -gt 0 2>/dev/null; then printf " + quote("MERCURY_UNUSED_TENSORS %s %s\\n") + " \"$unused\" \"$(grep -m 1 -o " + quote("unused tensor [^ ]*") + " " + log + " | cut -d\" \" -f3)\"; fi" + "; grep -o -E " + quote("max_total_num_tokens=[0-9]+.*") + " " + log + " 2>/dev/null | tail -n 1 | cut -c1-300 | sed " + quote("s/^/MERCURY_ENGINE_PLAN /") + "; grep -E " + quote("(Prefill|Decode) batch") + " " + log + " 2>/dev/null | tail -n 1 | cut -c1-400 | sed " + quote("s/^/MERCURY_ENGINE_BATCH /")
+  return "start=\"$(grep -n -F " + shellQuoting.posixSingleQuote(ENGINE_START_MARK) + " " + log + " 2>/dev/null | tail -n 1 | cut -d: -f1)\"; at=\"$(" + sinceStart + " | grep -n -i -E " + shellQuoting.posixSingleQuote(ENGINE_CAUSE_GREP) + " | grep -v -E " + shellQuoting.posixSingleQuote(ENGINE_WARNING_GREP) + " | head -n 1 | cut -d: -f1)\"; if test -n \"$at\"; then " + sinceStart + " | sed -n \"${at},$((at+1))p\" | cut -c1-400 | sed " + shellQuoting.posixSingleQuote("s/^/MERCURY_ENGINE_CAUSE /") + "; fi; unused=\"$(grep -c " + shellQuoting.posixSingleQuote("unused tensor") + " " + log + " 2>/dev/null)\"; if test \"${unused:-0}\" -gt 0 2>/dev/null; then printf " + shellQuoting.posixSingleQuote("MERCURY_UNUSED_TENSORS %s %s\\n") + " \"$unused\" \"$(grep -m 1 -o " + shellQuoting.posixSingleQuote("unused tensor [^ ]*") + " " + log + " | cut -d\" \" -f3)\"; fi" + "; grep -o -E " + shellQuoting.posixSingleQuote("max_total_num_tokens=[0-9]+.*") + " " + log + " 2>/dev/null | tail -n 1 | cut -c1-300 | sed " + shellQuoting.posixSingleQuote("s/^/MERCURY_ENGINE_PLAN /") + "; grep -E " + shellQuoting.posixSingleQuote("(Prefill|Decode) batch") + " " + log + " 2>/dev/null | tail -n 1 | cut -c1-400 | sed " + shellQuoting.posixSingleQuote("s/^/MERCURY_ENGINE_BATCH /")
 }
 
 function fatalEngineLine(line: string): bool {
@@ -571,7 +564,7 @@ function shortEngineLine(line: string): string {
   if (out.endsWith(".")) {
     out = out.slice(0, out.length - 1)
   }
-  return out.slice(0, 220)
+  return utf8.slice(out, 0, 220)
 }
 
 function markedLine(text: string, mark: string): string | null {
@@ -627,21 +620,16 @@ function engineFailure(text: string, recipe: recipes.HostRecipe, exited: bool): 
 
 function engineCacheExports(cache: string): string {
   const rows = [["SGLANG_CACHE_DIR", `${cache}/sglang`], ["SGLANG_DG_CACHE_DIR", `${cache}/sglang/deep_gemm`], ["SGL_DG_CACHE_DIR", `${cache}/sglang/deep_gemm`], ["DG_JIT_CACHE_DIR", `${cache}/deep_gemm`], ["FLASHINFER_WORKSPACE_BASE", cache], ["TORCHINDUCTOR_CACHE_DIR", `${cache}/inductor`], ["TRITON_CACHE_DIR", `${cache}/triton`], ["CUDA_CACHE_PATH", `${cache}/nv`], ["TILELANG_CACHE_DIR", `${cache}/tilelang`], ["VLLM_CACHE_ROOT", `${cache}/vllm`]]
-  return `mkdir -p ${quote(cache)}\n${rows.map(row => `export ${row[0]}=${quote(row[1])}\n`).join("")}echo 'MERCURY_STEP engine cache on the kept volume${itemGap.GAP}compiled kernels can be reused on later boots; graph capture still runs'\n`
+  return `mkdir -p ${shellQuoting.posixSingleQuote(cache)}\n${rows.map(row => `export ${row[0]}=${shellQuoting.posixSingleQuote(row[1])}\n`).join("")}echo 'MERCURY_STEP engine cache on the kept volume${itemGap.GAP}compiled kernels can be reused on later boots; graph capture still runs'\n`
 }
 
 function hostRecipeFileWrites(recipe: recipes.HostRecipe, dir: string): string[] {
   const given = recipe.files ?? new Map()
   let writes: string[] = []
   for (const file of given.keys()) {
-    writes.push(`printf %s ${quote(given.get(file) ?? "")} > ${quote(`${dir}/${file}`)}`)
+    writes.push(`printf %s ${shellQuoting.posixSingleQuote(given.get(file) ?? "")} > ${shellQuoting.posixSingleQuote(`${dir}/${file}`)}`)
   }
   return writes
-}
-
-function posixDirname(path: string): string {
-  const at = path.lastIndexOf("/")
-  return at < 0 ? "." : at == 0 ? "/" : path.slice(0, at)
 }
 
 function hostEngineScript(recipe: recipes.HostRecipe, dir: string, run: EngineRun): string {
@@ -660,22 +648,22 @@ function hostEngineScript(recipe: recipes.HostRecipe, dir: string, run: EngineRu
   const template = recipe.chatTemplateFile
   let command: string[] = []
   if (recipe.engine == "llamacpp") {
-    command = [run.prebuilt ? "llama-server" : "/workspace/mercury-host/llama.cpp/build/bin/llama-server", "--model", `${weightsDir}/${weightFile}`, ...(mmproj != null ? ["--mmproj", `${weightsDir}/${mmproj}`] : []), ...(template != null ? ["--jinja", "--chat-template-file", `${weightsDir}/${template}`] : []), "--alias", `${recipe.model}:${posixDirname(weightFile)}`, ...recipe.flags, "--host", run.host, "--port", "30000"]
+    command = [run.prebuilt ? "llama-server" : "/workspace/mercury-host/llama.cpp/build/bin/llama-server", "--model", `${weightsDir}/${weightFile}`, ...(mmproj != null ? ["--mmproj", `${weightsDir}/${mmproj}`] : []), ...(template != null ? ["--jinja", "--chat-template-file", `${weightsDir}/${template}`] : []), "--alias", `${recipe.model}:${filesPath.posixDirname(weightFile)}`, ...recipe.flags, "--host", run.host, "--port", "30000"]
   } else {
     command = [...(recipe.engine == "vllm" ? ["vllm", "serve", model] : ["sglang", "serve", "--model-path", model]), ...(localWeights ? ["--served-model-name", recipe.model] : []), ...recipe.flags, ...distributed, "--host", run.host, "--port", "30000"]
   }
-  const engine = command.map(quote).join(" ")
+  const engine = command.map(shellQuoting.posixSingleQuote).join(" ")
   let fetch = ""
   if (keptWeights != null) {
     fetch = `echo 'MERCURY_STEP weights kept${itemGap.GAP}verified${itemGap.GAP}download skipped'`
   } else if (bank != null) {
     fetch = "true"
   } else if (recipe.engine == "llamacpp") {
-    fetch = `${run.prebuilt ? "hf download " : "/workspace/mercury-host/hf/bin/hf download "}${hfCli.hfDownloadArgs(recipe.model, null, [recipe.include ?? "", ...(mmproj != null ? [mmproj] : []), ...(template != null ? [template] : [])], `${dir}/weights`).map(quote).join(" ")}`
+    fetch = `${run.prebuilt ? "hf download " : "/workspace/mercury-host/hf/bin/hf download "}${hfCli.hfDownloadArgs(recipe.model, null, [recipe.include ?? "", ...(mmproj != null ? [mmproj] : []), ...(template != null ? [template] : [])], `${dir}/weights`).map(shellQuoting.posixSingleQuote).join(" ")}`
   } else {
-    fetch = `hf download ${hfCli.hfDownloadArgs(recipe.model, null, [], localWeights ? `${dir}/weights` : null).map(quote).join(" ")}`
+    fetch = `hf download ${hfCli.hfDownloadArgs(recipe.model, null, [], localWeights ? `${dir}/weights` : null).map(shellQuoting.posixSingleQuote).join(" ")}`
   }
-  const guarded = bank != null || keptWeights != null ? fetch : `python3 -c ${quote(download.hostDownloadScript(fetch, `${dir}/weights`, recipe))}`
+  const guarded = bank != null || keptWeights != null ? fetch : `python3 -c ${shellQuoting.posixSingleQuote(download.hostDownloadScript(fetch, `${dir}/weights`, recipe))}`
   const given = recipe.install
   const install = run.prebuilt || given == null ? null : given.replace(" && cmake ", " && echo 'MERCURY_STEP building llama.cpp' && cmake ")
   const imagePath = run.pod ? "if test -r /proc/1/environ; then image_path=\"$(tr '\\0' '\\n' < /proc/1/environ | sed -n 's/^PATH=//p')\"; if test -n \"$image_path\"; then export PATH=\"$image_path:$PATH\"; fi; fi\n" : ""
@@ -683,13 +671,13 @@ function hostEngineScript(recipe: recipes.HostRecipe, dir: string, run: EngineRu
   const environment = recipe.environment ?? new Map()
   let exports = ""
   for (const name of environment.keys()) {
-    exports += `export ${name}=${quote(environment.get(name) ?? "")}\n`
+    exports += `export ${name}=${shellQuoting.posixSingleQuote(environment.get(name) ?? "")}\n`
   }
   const script = "set -e\n" + imagePath + "export PATH=/usr/local/cuda/bin:$PATH CUDACXX=/usr/local/cuda/bin/nvcc\nexport HF_HOME=/workspace/huggingface\n" + (cache != null ? engineCacheExports(cache) : "") + exports + (run.prebuilt ? "echo 'MERCURY_STEP using prebuilt engine'\n" : "echo 'MERCURY_STEP installing'\n") + (install != null ? `( ${install} )\n` : "") + "echo 'MERCURY_STEP downloading weights'\n" + guarded + "\n" + "echo 'MERCURY_STEP starting engine'\n" + engine + "\nwait\n"
   if (cluster == null) {
     return script
   }
-  const network = "export SGLANG_HOST_IP=" + quote(cluster.address) + "\nexport VLLM_HOST_IP=" + quote(cluster.address) + "\n" + "export NCCL_SOCKET_IFNAME=\"$(ip -o -4 addr show | grep -F " + quote(` ${cluster.address}/`) + " | awk " + quote("{split($2,a,\"@\"); print a[1]; exit}") + ")\"\ntest -n \"$NCCL_SOCKET_IFNAME\"\nexport GLOO_SOCKET_IFNAME=\"$NCCL_SOCKET_IFNAME\"\n"
+  const network = "export SGLANG_HOST_IP=" + shellQuoting.posixSingleQuote(cluster.address) + "\nexport VLLM_HOST_IP=" + shellQuoting.posixSingleQuote(cluster.address) + "\n" + "export NCCL_SOCKET_IFNAME=\"$(ip -o -4 addr show | grep -F " + shellQuoting.posixSingleQuote(` ${cluster.address}/`) + " | awk " + shellQuoting.posixSingleQuote("{split($2,a,\"@\"); print a[1]; exit}") + ")\"\ntest -n \"$NCCL_SOCKET_IFNAME\"\nexport GLOO_SOCKET_IFNAME=\"$NCCL_SOCKET_IFNAME\"\n"
   return "set -e\n" + network + script
 }
 
@@ -770,7 +758,7 @@ function checkBank(local: string, recipe: recipes.HostRecipe) uses files fails h
 }
 
 function sendBank(target: SshTarget, given: string, dir: string, stopped: () => bool) uses files, shell, clock, random fails hostStore.HostFailed {
-  const local = paths.isAbsolute(filesPath.style(), given) ? given : paths.join(filesPath.style(), processState.getOriginalCwd(), given)
+  const local = paths.isAbsolute(filesPath.style(), given) ? given : paths.join(filesPath.style(), filesCwd.getOriginalCwd(), given)
   const allFiles = sshSend.collectLocalBankFiles(local)
   const sumsPath = paths.join(filesPath.style(), local, "SHA256SUMS")
   let checksums: sshSend.SshSendChecksums | null = null
@@ -800,13 +788,13 @@ function startHostEngine(target: SshTarget, recipe: recipes.HostRecipe, docker: 
   }
   const dir = `${HOST_ROOT}${recipe.id}`
   const args = sshArguments(target)
-  const launchLog = quote(`${dir}/launch.log`)
-  const prepare = "mkdir -p " + quote(dir) + " || exit 1; exec 2>" + launchLog + "; trap " + quote(`cat ${launchLog}`) + " EXIT; set -e; if ! command -v setsid >/dev/null || ! command -v curl >/dev/null; then if test \"$(id -u)\" = 0 && command -v apt-get >/dev/null; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y util-linux curl; else echo \"Install setsid and curl and make /workspace writable for this SSH user.\" >&2; exit 1; fi; fi"
+  const launchLog = shellQuoting.posixSingleQuote(`${dir}/launch.log`)
+  const prepare = "mkdir -p " + shellQuoting.posixSingleQuote(dir) + " || exit 1; exec 2>" + launchLog + "; trap " + shellQuoting.posixSingleQuote(`cat ${launchLog}`) + " EXIT; set -e; if ! command -v setsid >/dev/null || ! command -v curl >/dev/null; then if test \"$(id -u)\" = 0 && command -v apt-get >/dev/null; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y util-linux curl; else echo \"Install setsid and curl and make /workspace writable for this SSH user.\" >&2; exit 1; fi; fi"
   hostRun("ssh", [...args, prepare], 300000, null) catch (e: hostStore.HostFailed) {
     fail hostStore.HostFailed { message: `launch.log: ${e.message}` }
   }
   if (bank != null) {
-    checkBank(paths.isAbsolute(filesPath.style(), bank) ? bank : paths.join(filesPath.style(), processState.getOriginalCwd(), bank), recipe)
+    checkBank(paths.isAbsolute(filesPath.style(), bank) ? bank : paths.join(filesPath.style(), filesCwd.getOriginalCwd(), bank), recipe)
     sendBank(target, bank, dir, stopped)
   }
   for (const write of hostRecipeFileWrites(recipe, dir)) {
@@ -815,27 +803,27 @@ function startHostEngine(target: SshTarget, recipe: recipes.HostRecipe, docker: 
   const probe = "if command -v llama-server >/dev/null 2>&1; then echo MERCURY_PREBUILT_ENGINE yes; fi"
   let prebuilt = false
   if (recipe.engine == "llamacpp") {
-    const said = hostRun("ssh", [...args, docker && !pod ? `docker run --rm --entrypoint bash ${quote(recipe.image)} -c ${quote(probe)}` : probe], 300000, null)
+    const said = hostRun("ssh", [...args, docker && !pod ? `docker run --rm --entrypoint bash ${shellQuoting.posixSingleQuote(recipe.image)} -c ${shellQuoting.posixSingleQuote(probe)}` : probe], 300000, null)
     prebuilt = said.split("\n").some(line => line.trimEnd() == "MERCURY_PREBUILT_ENGINE yes")
   }
   let script = hostEngineScript(recipe, dir, { prebuilt, pod, host: "127.0.0.1", bank: bank ?? undefined, keptWeights: keptWeights ?? undefined, cluster: cluster ?? undefined, engineCache: engineCache ?? undefined })
   if (docker && !pod) {
-    script = `docker run --rm --gpus all --ipc=host --network=host -v /workspace:/workspace -e HF_HOME=/workspace/huggingface --entrypoint bash ${quote(recipe.image)} -c ${quote(script)}\nwait\n`
+    script = `docker run --rm --gpus all --ipc=host --network=host -v /workspace:/workspace -e HF_HOME=/workspace/huggingface --entrypoint bash ${shellQuoting.posixSingleQuote(recipe.image)} -c ${shellQuoting.posixSingleQuote(script)}\nwait\n`
   } else if (!pod) {
     script = `set -e\n${recipe.pythonInstall ?? ""}\nexport PATH=/workspace/mercury-host/venv/bin:$PATH\n${script}`
   }
-  const scriptPath = quote(`${dir}/engine.sh`)
-  const pidPath = quote(`${dir}/engine.pid`)
-  const match = quote(`[b]ash ${dir}/engine.sh`)
-  const remote = "mkdir -p " + quote(dir) + " || exit 1; exec 2>>" + launchLog + "; set -e; trap " + quote(`cat ${launchLog}`) + " EXIT; if test -s " + pidPath + " && kill -0 \"$(cat " + pidPath + ")\" 2>/dev/null && pgrep -f -- " + match + " >/dev/null; then echo \"Engine job already running\"; exit 0; fi; printf %s " + quote(script) + " > " + scriptPath + "; nohup setsid bash " + scriptPath + " > " + quote(`${dir}/engine.log`) + " 2>&1 < /dev/null & echo $! > " + pidPath + "; sleep 5; if ! kill -0 \"$(cat " + pidPath + ")\" 2>/dev/null || ! pgrep -f -- " + match + " >/dev/null; then echo \"Engine launch failed; launch.log:\"; cat " + launchLog + "; tail -n 20 " + quote(`${dir}/engine.log`) + "; exit 1; fi"
+  const scriptPath = shellQuoting.posixSingleQuote(`${dir}/engine.sh`)
+  const pidPath = shellQuoting.posixSingleQuote(`${dir}/engine.pid`)
+  const match = shellQuoting.posixSingleQuote(`[b]ash ${dir}/engine.sh`)
+  const remote = "mkdir -p " + shellQuoting.posixSingleQuote(dir) + " || exit 1; exec 2>>" + launchLog + "; set -e; trap " + shellQuoting.posixSingleQuote(`cat ${launchLog}`) + " EXIT; if test -s " + pidPath + " && kill -0 \"$(cat " + pidPath + ")\" 2>/dev/null && pgrep -f -- " + match + " >/dev/null; then echo \"Engine job already running\"; exit 0; fi; printf %s " + shellQuoting.posixSingleQuote(script) + " > " + scriptPath + "; nohup setsid bash " + scriptPath + " > " + shellQuoting.posixSingleQuote(`${dir}/engine.log`) + " 2>&1 < /dev/null & echo $! > " + pidPath + "; sleep 5; if ! kill -0 \"$(cat " + pidPath + ")\" 2>/dev/null || ! pgrep -f -- " + match + " >/dev/null; then echo \"Engine launch failed; launch.log:\"; cat " + launchLog + "; tail -n 20 " + shellQuoting.posixSingleQuote(`${dir}/engine.log`) + "; exit 1; fi"
   hostRun("ssh", [...args, remote], RUN_TIMEOUT_MS, null) catch (e: hostStore.HostFailed) {
     fail hostStore.HostFailed { message: engineFailure(e.message, recipe, e.message.includes("Engine launch failed")) ?? `launch.log: ${e.message}` }
   }
 }
 
 function enginePollCommand(dir: string): string {
-  const pid = "\"$(cat " + quote(`${dir}/engine.pid`) + ")\""
-  return "tail -n 8 " + quote(`${dir}/engine.log`) + "; tail -n 8 " + quote(`${dir}/launch.log`) + " 2>/dev/null; dead=; if ! kill -0 " + pid + " 2>/dev/null || ! ps -p " + pid + " -o args= | grep -F -- " + quote(`${dir}/engine.sh`) + " >/dev/null; then echo MERCURY_ENGINE_EXITED; dead=1; fi; if test -n \"$dead\" || tail -n 8 " + quote(`${dir}/engine.log`) + " 2>/dev/null | grep -i -E " + quote(ENGINE_CAUSE_GREP) + " | grep -q -v -E " + quote(ENGINE_WARNING_GREP) + "; then " + engineCauseCommand(`${dir}/engine.log`) + "; fi"
+  const pid = "\"$(cat " + shellQuoting.posixSingleQuote(`${dir}/engine.pid`) + ")\""
+  return "tail -n 8 " + shellQuoting.posixSingleQuote(`${dir}/engine.log`) + "; tail -n 8 " + shellQuoting.posixSingleQuote(`${dir}/launch.log`) + " 2>/dev/null; dead=; if ! kill -0 " + pid + " 2>/dev/null || ! ps -p " + pid + " -o args= | grep -F -- " + shellQuoting.posixSingleQuote(`${dir}/engine.sh`) + " >/dev/null; then echo MERCURY_ENGINE_EXITED; dead=1; fi; if test -n \"$dead\" || tail -n 8 " + shellQuoting.posixSingleQuote(`${dir}/engine.log`) + " 2>/dev/null | grep -i -E " + shellQuoting.posixSingleQuote(ENGINE_CAUSE_GREP) + " | grep -q -v -E " + shellQuoting.posixSingleQuote(ENGINE_WARNING_GREP) + "; then " + engineCauseCommand(`${dir}/engine.log`) + "; fi"
 }
 
 function engineDeathAfterReady(target: SshTarget, recipe: recipes.HostRecipe, onLog: (text: string) => void uses files, shell, clock, random): HostEngineDeath | null uses files, shell, clock, random fails hostStore.HostFailed {
@@ -847,13 +835,8 @@ function engineDeathAfterReady(target: SshTarget, recipe: recipes.HostRecipe, on
   return engineDeathAfterReadyWords(log, clock.now())
 }
 
-function waitWords(ms: int): string {
-  const whole: float = ms
-  return ms >= 60000 ? `${Math.round(whole / 60000.0)} min` : `${max(1, Math.round(whole / 1000.0))} s`
-}
-
 function waitHostEngine(target: SshTarget, recipe: recipes.HostRecipe, pauseMs: int, timeoutMs: int, onLog: (text: string) => void uses files, shell, clock, random, stopped: () => bool) uses files, shell, clock, random fails hostStore.HostFailed {
-  const started = clock.now()
+  const started = clock.awake()
   let last = ""
   let previous: string[] = []
   let progressedAt = started
@@ -864,8 +847,8 @@ function waitHostEngine(target: SshTarget, recipe: recipes.HostRecipe, pauseMs: 
     if (stopped()) {
       fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
-    if (!(clock.now() - started < timeoutMs || (progressed && clock.now() - progressedAt < ENGINE_PROGRESS_GRACE_MS))) {
-      fail hostStore.HostFailed { message: `Engine not ready. The engine printed nothing new for ${waitWords(clock.now() - progressedAt)} after its ${waitWords(timeoutMs)} setup budget; it may still be loading on the machine. Last engine lines: ${last}` }
+    if (!(clock.awake() - started < timeoutMs || (progressed && clock.awake() - progressedAt < ENGINE_PROGRESS_GRACE_MS))) {
+      fail hostStore.HostFailed { message: `Engine not ready. The engine printed nothing new for ${hostRetry.duration(clock.awake() - progressedAt)} after its ${hostRetry.duration(timeoutMs)} setup budget; it may still be loading on the machine. Last engine lines: ${last}` }
     }
     const log = hostRun("ssh", [...sshArguments(target), enginePollCommand(dir)], RUN_TIMEOUT_MS, null)
     const rows = log.trimEnd().split("\n")
@@ -876,7 +859,7 @@ function waitHostEngine(target: SshTarget, recipe: recipes.HostRecipe, pauseMs: 
     if (overlap < rows.length) {
       onLog(rows.slice(overlap).join("\n"))
       if (previous.length > 0) {
-        progressedAt = clock.now()
+        progressedAt = clock.awake()
         progressed = true
       }
     }
@@ -930,10 +913,6 @@ door function newTunnel(): string {
   return key
 }
 
-door function liveTunnel(id: string): string | null {
-  return tunnelKeys.get(id)
-}
-
 door function keepTunnel(id: string, key: string) {
   tunnelKeys.set(id, key)
 }
@@ -949,7 +928,7 @@ door function launchTunnel(key: string, program: string, args: string[]): int us
 }
 
 function tunnelWatch(key: string, program: string, args: string[]): int uses files, shell, clock {
-  const child = shell.start([program, ...args], { env: subprocessEnv.subprocessEnv("own", false) }) catch {
+  const child = shell.start([program, ...args], { env: subprocessEnv.subprocessEnv("person", false) }) catch {
     tunnelFailed(key, "ssh could not start.")
     return 0
   }
@@ -962,7 +941,7 @@ function tunnelWatch(key: string, program: string, args: string[]): int uses fil
     }
     try {
       const seen = shell.read(child, TUNNEL_GLANCE_MS)
-      said = tail(`${said}${seen.stderr}`, 2000)
+      said = strings.tail(`${said}${seen.stderr}`, 2000)
       if (seen.code != -1) {
         tunnelFailed(key, `SSH tunnel exited ${seen.code}. ${said}`)
         return 0
@@ -1131,7 +1110,7 @@ if group is not None and not stopped(signal.SIGTERM, 60) and not stopped(signal.
     raise RuntimeError('the previous engine did not stop, so no second engine was started')
 print('MERCURY_TUNE_RESTORED ' if restore else 'MERCURY_TUNE_WRITTEN ')
 `
-  hostRun("ssh", [...sshArguments(target), `python3 -c ${quote(rewrite)}`], 120000, null) catch (e: hostStore.HostFailed) {
+  hostRun("ssh", [...sshArguments(target), `python3 -c ${shellQuoting.posixSingleQuote(rewrite)}`], 120000, null) catch (e: hostStore.HostFailed) {
     const at = e.message.indexOf(UNCHANGED_MARK)
     if (at >= 0) {
       const reason = e.message.slice(at + UNCHANGED_MARK.length).split("\n")[0].trim()
@@ -1141,8 +1120,8 @@ print('MERCURY_TUNE_RESTORED ' if restore else 'MERCURY_TUNE_WRITTEN ')
     }
     fail e
   }
-  const pid = quote(`${dir}/engine.pid`)
-  hostRun("ssh", [...sshArguments(target), "set -e; nohup setsid bash " + quote(`${dir}/engine.sh`) + " >> " + quote(`${dir}/engine.log`) + " 2>&1 < /dev/null & echo $! > " + pid + "; sleep 1; kill -0 \"$(cat " + pid + ")\""], RUN_TIMEOUT_MS, null)
+  const pid = shellQuoting.posixSingleQuote(`${dir}/engine.pid`)
+  hostRun("ssh", [...sshArguments(target), "set -e; nohup setsid bash " + shellQuoting.posixSingleQuote(`${dir}/engine.sh`) + " >> " + shellQuoting.posixSingleQuote(`${dir}/engine.log`) + " 2>&1 < /dev/null & echo $! > " + pid + "; sleep 1; kill -0 \"$(cat " + pid + ")\""], RUN_TIMEOUT_MS, null)
 }
 
 function readHostEngine(target: SshTarget, recipe: recipes.HostRecipe): HostEngineRead uses files, shell fails hostStore.HostFailed {
@@ -1168,7 +1147,7 @@ except Exception as error:
     out['error'] = str(error)
 print(json.dumps(out))
 `
-  const output = hostRun("ssh", [...sshArguments(target), `python3 -c ${quote(read)}`], 60000, null)
+  const output = hostRun("ssh", [...sshArguments(target), `python3 -c ${shellQuoting.posixSingleQuote(read)}`], 60000, null)
   const line = output.split("\n").find(row => row.includes("MERCURY_ENGINE_READ "))
   if (line == null) {
     fail hostStore.HostFailed { message: "The pod did not report its engine." }

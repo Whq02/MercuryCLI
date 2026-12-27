@@ -65,16 +65,8 @@ function brandWord(lower: string): string | null {
   return null
 }
 
-function digit(c: int): bool {
-  return c >= 48 && c <= 57
-}
-
-function letter(c: int): bool {
-  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
-}
-
 function wordChar(c: int): bool {
-  return digit(c) || letter(c) || c == 95
+  return asciiKinds.digit(c) || asciiKinds.letter(c) || c == 95
 }
 
 function space(c: int): bool {
@@ -111,7 +103,7 @@ function stripContextTag(s: string): string {
     return s
   }
   for (let i = 0; i < inner.length - 1; i += 1) {
-    if (!digit(inner.charCodeAt(i))) {
+    if (!asciiKinds.digit(inner.charCodeAt(i))) {
       return s
     }
   }
@@ -286,15 +278,15 @@ function applyVariantQualifiers(id: string, name: string): string {
 
 function numberEnd(s: string, from: int): int {
   let i = from
-  while (i < s.length && digit(s.charCodeAt(i))) {
+  while (i < s.length && asciiKinds.digit(s.charCodeAt(i))) {
     i += 1
   }
   if (i == from) {
     return -1
   }
-  if (i + 1 < s.length && s[i] == "." && digit(s.charCodeAt(i + 1))) {
+  if (i + 1 < s.length && s[i] == "." && asciiKinds.digit(s.charCodeAt(i + 1))) {
     i += 1
-    while (i < s.length && digit(s.charCodeAt(i))) {
+    while (i < s.length && asciiKinds.digit(s.charCodeAt(i))) {
       i += 1
     }
   }
@@ -302,12 +294,12 @@ function numberEnd(s: string, from: int): int {
 }
 
 function oSeries(lower: string): bool {
-  if (!lower.startsWith("o") || lower.length < 2 || !digit(lower.charCodeAt(1))) {
+  if (!lower.startsWith("o") || lower.length < 2 || !asciiKinds.digit(lower.charCodeAt(1))) {
     return false
   }
   for (let i = 1; i < lower.length; i += 1) {
     const c = lower.charCodeAt(i)
-    if (!digit(c) && !letter(c) && c != 46) {
+    if (!asciiKinds.digit(c) && !asciiKinds.letter(c) && c != 46) {
       return false
     }
   }
@@ -333,10 +325,10 @@ function formatToken(token: string): string {
   if ("vkrma".includes(lower[0]) && lower.length > 1 && numberEnd(lower, 1) == lower.length) {
     return token.toUpperCase()
   }
-  if (lower.startsWith("qwen") && lower.length > 4 && digit(lower.charCodeAt(4))) {
+  if (lower.startsWith("qwen") && lower.length > 4 && asciiKinds.digit(lower.charCodeAt(4))) {
     return `Qwen${token.slice(4)}`
   }
-  if (plain == lower.length || (plain == lower.length - 1 && letter(lower.charCodeAt(plain)))) {
+  if (plain == lower.length || (plain == lower.length - 1 && asciiKinds.letter(lower.charCodeAt(plain)))) {
     return token
   }
   return token.charAt(0).toUpperCase() + token.slice(1)
@@ -346,7 +338,7 @@ function dottedPoints(raw: string): string {
   let out = ""
   let i = 0
   while (i < raw.length) {
-    if (i + 2 < raw.length && digit(raw.charCodeAt(i)) && (raw[i + 1] == "p" || raw[i + 1] == "P") && digit(raw.charCodeAt(i + 2))) {
+    if (i + 2 < raw.length && asciiKinds.digit(raw.charCodeAt(i)) && (raw[i + 1] == "p" || raw[i + 1] == "P") && asciiKinds.digit(raw.charCodeAt(i + 2))) {
       out += `${raw[i]}.${raw[i + 2]}`
       i += 3
     } else {
@@ -365,14 +357,14 @@ function dottedClaude(base: string): string {
       continue
     }
     let major = head.length
-    while (major < base.length && digit(base.charCodeAt(major))) {
+    while (major < base.length && asciiKinds.digit(base.charCodeAt(major))) {
       major += 1
     }
     if (major == head.length || major >= base.length || base[major] != "-") {
       return base
     }
     let minor = major + 1
-    while (minor < base.length && digit(base.charCodeAt(minor))) {
+    while (minor < base.length && asciiKinds.digit(base.charCodeAt(minor))) {
       minor += 1
     }
     if (minor == major + 1 || (minor < base.length && base[minor] != "-")) {
@@ -413,7 +405,7 @@ function formatBaseSlug(rawBase: string): string {
     if (lower == "flash" && next.toLowerCase() == "lite" && rawTokens[0].toLowerCase() == "gemini") {
       words.push("Flash-Lite")
       idx += 2
-    } else if ((lower == "gpt" || lower == "glm") && next != "" && digit(next.charCodeAt(0))) {
+    } else if ((lower == "gpt" || lower == "glm") && next != "" && asciiKinds.digit(next.charCodeAt(0))) {
       words.push(`${cur.toUpperCase()}-${next}`)
       idx += 2
     } else {

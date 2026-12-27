@@ -1,0 +1,63 @@
+const MOST = 12
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  if (t.verified.size > 0) {
+    return
+  }
+  let taken: Map<int, bool> = new Map()
+  for (const root of t.roots) {
+    const made = t.nodes[root].tag == tag.FN ? t.nodes[root].ref : -1
+    if (made >= 0 && t.nodes[made].tag == tag.GENERIC) {
+      copied(t, root, taken)
+    }
+  }
+  let idle: int[] = []
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    if (t.nodes[id].tag != tag.TRY_STMT) {
+      continue
+    }
+    const handlers = ast.tail(t, id, 1)
+    if (handlers.length == 0) {
+      continue
+    }
+    const last = handlers[handlers.length - 1]
+    if (t.nodes[last].ref != t.nodes[id].kids[0] || ast.catchTypes(t, last).length > 0) {
+      continue
+    }
+    if (t.types[t.nodes[last].ty] != "" || b.rescued.has(last)) {
+      taken.set(t.nodes[last].tok, true)
+    } else {
+      idle.push(last)
+    }
+  }
+  let found: string[] = []
+  for (const handler of idle) {
+    const at = t.nodes[handler].tok
+    if (!taken.has(at) && found.length < MOST) {
+      taken.set(at, true)
+      found.push(diag.at(t, at, "remove this catch, or write catch (e: Fault) to take a stop of the program in the lines that it guards, as an index outside a list or a key that a map lacks: no failure reaches it, and a catch without types takes no such stop"))
+    }
+  }
+  for (const at of b.unmet.keys()) {
+    if (b.unmet.get(at) == true && !taken.has(at) && found.length < MOST) {
+      found.push(diag.at(t, at, "remove this catch: nothing that it guards fails with a type that it names, so a call that gave this failure is no longer there or never was"))
+    }
+  }
+  if (found.length > 0 && b.error == "") {
+    b.error = found.join("\n")
+  }
+}
+
+function copied(t: schema.Tree, id: int, mut taken: Map<int, bool>) {
+  if (id < 0) {
+    return
+  }
+  if (t.nodes[id].tag == tag.TRY_STMT) {
+    for (const handler of ast.tail(t, id, 1)) {
+      taken.set(t.nodes[handler].tok, true)
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    copied(t, kid, taken)
+  }
+}

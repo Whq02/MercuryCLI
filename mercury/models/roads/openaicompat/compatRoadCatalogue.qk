@@ -4,7 +4,7 @@ type Reading = { fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, ta
 
 type Body = { parsed: json.Value, status: int, error: string, said?: string }
 
-type Source = { kind: "live" | "unread", count: int, tally: int, fetchedAtMs: int }
+type Source = { kind: "live" | "unread", count: int, fetchedAtMs: int }
 
 type Row = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive: bool, free?: bool }
 
@@ -91,45 +91,43 @@ door function forget() {
   readings = new Map()
 }
 
+door function forgetLane(lane: string) {
+  readings.delete(lane)
+}
+
 function unread(): Source {
-  return { kind: "unread", count: 0, tally: 0, fetchedAtMs: 0 }
+  return { kind: "unread", count: 0, fetchedAtMs: 0 }
 }
 
-function live(count: int, tally: int, fetchedAtMs: int): Source {
-  return { kind: "live", count, tally, fetchedAtMs }
+function live(count: int, fetchedAtMs: int): Source {
+  return { kind: "live", count, fetchedAtMs }
 }
 
-function day(ms: int): string {
-  return dates.iso(ms).slice(0, 10)
-}
+type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, inputMax?: int, outputMax?: int, displayName?: string, free?: bool, plan?: "paid" | "unread", other?: bool, api?: string, aliases?: string[], deprecation?: string, reasoning?: bool, reasoningType?: string, thinkingToggle?: bool, efforts?: string[], defaultEffort?: string, vision?: bool, tools?: bool, supportsDynamicTools?: bool, pricing?: Pricing, supportedParameters?: string[], inputModalities?: string[], providers?: Provider[] }
 
-function ordered(a: string, b: string): int {
-  return a < b ? -1 : a > b ? 1 : 0
-}
+type Provider = { provider: string, status: string, contextLength?: int, outputMax?: int, supportsTools?: bool, supportsEffort?: bool, pricing?: Pricing }
 
-type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool, aliases?: string[], deprecation?: string, reasoning?: bool, reasoningType?: string, efforts?: string[], defaultEffort?: string, vision?: bool, tools?: bool, supportsDynamicTools?: bool, pricing?: Pricing, supportedParameters?: string[], inputModalities?: string[], providers?: Provider[] }
+type Pricing = { input: float, output: float, cacheRead?: float, cacheWrite?: float, longWrite?: float, currency: string, tiers?: PriceTier[], dates?: PriceDate[] }
 
-type Provider = { provider: string, status: string, contextLength?: int, supportsTools?: bool }
+type PriceDate = { from?: string, until?: string, factor: float }
 
-type Pricing = { input: float, output: float, cacheRead?: float, cacheWrite?: float, currency: string, tiers?: PriceTier[] }
-
-type PriceTier = { minPromptTokens: int, input?: float, output?: float, cacheRead?: float, cacheWrite?: float }
+type PriceTier = { minPromptTokens: int, input?: float, output?: float, cacheRead?: float, cacheWrite?: float, longWrite?: float }
 
 type Pin = { id: string, contextWindow?: int, outputMax?: int }
 
 type Snapshot = { models: Live[], tally: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
 
-type ListRoad = { url: string, headers: Map<string, string> }
+type ListRoad = { url: string, headers: Map<string, string>, renewal?: refreshTurn.Road }
 
 type Listed = { models: Live[], tally: int, error: string, status: int, unread?: bool, said?: string }
 
 cache(16) let lives: Map<string, Live[]> = new Map()
 
-function fetchLiveWith(lane: string, typed: string | null): Listed uses files, shell, network, secrets {
+function fetchLiveWith(lane: string, typed: string | null): Listed uses clock, files, shell, network, secrets {
   return fetchLiveOn(lane, typed, null)
 }
 
-function fetchLiveOn(lane: string, typed: string | null, other: ListRoad | null): Listed uses files, shell, network, secrets {
+function fetchLiveOn(lane: string, typed: string | null, other: ListRoad | null): Listed uses clock, files, shell, network, secrets {
   const line = route.lane(lane)
   const road = compatChatCallModel.road(lane)
   if (line == null || road == null) {
@@ -140,50 +138,75 @@ function fetchLiveOn(lane: string, typed: string | null, other: ListRoad | null)
     return own(other)
   }
   const label = line.label ?? lane
-  const got = other != null ? fetchRoadModelsBodyOn(lane, label, other) : fetchRoadModelsBodyWith(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`, typed)
-  if (got.error != "") {
-    return { models: [], tally: 0, error: got.error, status: got.status, said: got.said }
-  }
-  const refusing = road.refusedBody
-  const refusedWith = refusing == null ? 0 : refusing(got.parsed)
-  if (refusedWith != 0) {
-    return { models: [], tally: 0, error: catalogueBody.listRefusal(label, refusedWith, refusedWith == 401 || refusedWith == 403, "", null), status: refusedWith }
-  }
-  const bare = road.bareList ?? false
-  const parsed = got.parsed
-  let data: json.Value = wirecore.at(parsed, "data")
-  if (bare && parsed != null && parsed.kind == "list") {
-    data = parsed
-  }
-  if (data == null || data.kind != "list") {
-    return { models: [], tally: 0, error: bare ? `${label} models endpoint returned neither a model array nor a data array` : `${label} models endpoint returned no data array`, status: got.status }
-  }
-  let seen: string[] = []
+  const base = compatRoadAccounts.apiBase(lane)
+  const pages = road.pages
+  const root = pages != null && base == line.baseUrl ? pages.url : `${base}${line.modelsPath ?? "/models"}`
+  let url = root
+  let cursors: Map<string, bool> = new Map()
+  let seen: Map<string, bool> = new Map()
   let read: Live[] = []
   let tally = 0
-  for (const raw of data.list) {
-    const model = road.decode(raw)
-    if (model == null || (model.other ?? false)) {
-      tally += 1
-      continue
+  let total = 0
+  let status = 0
+  while (true) {
+    const got = other != null ? fetchRoadModelsBodyOn(lane, label, other) : fetchRoadModelsBodyWith(lane, label, url, typed)
+    if (got.error != "") {
+      return { models: [], tally: 0, error: got.error, status: got.status, said: got.said }
     }
-    if (model.id == "") {
-      continue
+    status = got.status
+    const refusing = road.refusedBody
+    const refusedWith = refusing == null ? 0 : refusing(got.parsed)
+    if (refusedWith != 0) {
+      return { models: [], tally: 0, error: catalogueBody.listRefusal(label, refusedWith, refusedWith == 401 || refusedWith == 403, "", null), status: refusedWith }
     }
-    if (seen.includes(model.id.toLowerCase())) {
-      continue
+    const bare = road.bareList ?? false
+    const parsed = got.parsed
+    const native = pages == null ? null : wirecore.at(parsed, pages.rows)
+    const data = wirecore.at(parsed, "data")
+    let rows: json.Value[] = []
+    if (native != null && native.kind == "list") {
+      rows = native.list.concat(wirecore.list(parsed, "data"))
+    } else if (bare && parsed != null && parsed.kind == "list") {
+      rows = parsed.list
+    } else if (data != null && data.kind == "list") {
+      rows = data.list
+    } else {
+      return { models: [], tally: 0, error: bare ? `${label} models endpoint returned neither a model array nor a data array` : `${label} models endpoint returned no data array`, status }
     }
-    seen.push(model.id.toLowerCase())
-    read.push(model)
+    total += rows.length
+    for (const raw of rows) {
+      const model = road.decode(raw)
+      if (model == null || (model.other ?? false)) {
+        tally += 1
+        continue
+      }
+      if (model.id != "" && catalogueBody.first(seen, model.id.toLowerCase())) read.push(model)
+    }
+    if (pages == null || other != null) break
+    const token = wirecore.text(parsed, pages.next)
+    if (token == "" || !catalogueBody.first(cursors, token)) break
+    url = `${root}${root.includes("?") ? "&" : "?"}${pages.parameter}=${percent.encode(token)}`
   }
   const stable = line.stable ?? false
   const sorted = (line.asListed ?? false) ? read : read.sorted((a, b) => {
     const rank = road.rank
     const ahead = rank == null ? 0 : rank(a) - rank(b)
-    return ahead != 0 ? ahead : a.created != b.created ? b.created - a.created : stable ? 0 : ordered(a.id, b.id)
+    return ahead != 0 ? ahead : a.created != b.created ? b.created - a.created : stable ? 0 : strings.order(a.id, b.id)
   })
   const unread = road.listUnread
-  return { models: sorted, tally: road.tally ? tally : 0, error: unread == null ? "" : unread(data.list.length, read.length), status: got.status }
+  return { models: sorted, tally: road.tally ? tally : 0, error: unread == null ? "" : unread(total, read.length), status }
+}
+
+function fetchLiveSigned(lane: string): Listed uses clock, files, shell, network, secrets, random, screen {
+  const signed = compatChatCallModel.road(lane)?.listRoad
+  const own = signed == null ? null : signed()
+  const renewal = own?.renewal
+  if (signed == null || renewal == null) {
+    return fetchLiveOn(lane, null, own)
+  }
+  const token = renewal.held()
+  const read = fetchLiveOn(lane, null, own)
+  return read.status == 401 && refreshTurn.good(refreshTurn.taken(renewal, token)) ? fetchLiveOn(lane, null, signed()) : read
 }
 
 door function kept(lane: string): Live[] {
@@ -208,7 +231,8 @@ function getCached(lane: string): Snapshot | null {
   return accountSlots.credentialed(lane) ? held(lane) : null
 }
 
-function refresh(lane: string, force: bool, now: int): Refreshed uses clock, files, shell, network, secrets {
+function refresh(lane: string, force: bool, now: int): Refreshed uses clock, files, shell, network, secrets, random, screen {
+  catalogueAccount.settle()
   if (!compatChatCallModel.credentialed(lane) || !catalogueGate.catalogueTrafficVerdict(lane).allowed || !due(lane, force, now)) {
     return "idle"
   }
@@ -217,8 +241,11 @@ function refresh(lane: string, force: bool, now: int): Refreshed uses clock, fil
     return "changed"
   }
   const before = reading(lane)
-  const signedRoad = compatChatCallModel.road(lane)?.listRoad
-  const read = fetchLiveOn(lane, null, signedRoad == null ? null : signedRoad(now))
+  const account = accountSlots.accountMark(lane)
+  const read = fetchLiveSigned(lane)
+  if (catalogueAccount.moved(lane, account)) {
+    return refresh(lane, true, clock.now())
+  }
   const listed: Listed = read.error == "" && read.models.length == 0 ? { ...read, error: `${route.lane(lane)?.label ?? lane} models endpoint listed no model` } : read
   let changed = false
   if (listed.error == "") {
@@ -268,7 +295,7 @@ function stale(lane: string, now: int): bool {
   return read == null || catalogueKeep.due(read.lastAttemptAtMs ?? read.fetchedAtMs, now)
 }
 
-function readForRefusal(lane: string, now: int): Snapshot | null uses clock, files, shell, network, secrets {
+function readForRefusal(lane: string, now: int): Snapshot | null uses clock, files, shell, network, secrets, random, screen {
   taken(lane)
   if (stale(lane, now)) {
     refresh(lane, true, now)
@@ -280,7 +307,7 @@ function readForRefusal(lane: string, now: int): Snapshot | null uses clock, fil
   return held(lane)
 }
 
-function readIfPending(lane: string, now: int) uses clock, files, shell, network, secrets {
+function readIfPending(lane: string, now: int) uses clock, files, shell, network, secrets, random, screen {
   if (reading(lane) == null && !contextWindowWarmup.refreshing(lane)) {
     refresh(lane, false, now)
   }
@@ -320,20 +347,7 @@ function rows(lane: string): Rows {
       }
     }
   }
-  return { rows: out, source: live(out.length, snapshot.tally, snapshot.fetchedAtMs) }
-}
-
-function sourceWords(lane: string): string | null {
-  const snapshot = getCached(lane)
-  const source = rows(lane).source
-  const failedWith = snapshot?.lastError
-  if (failedWith != null && failedWith != "") {
-    return failedWith
-  }
-  if (source.kind != "live") {
-    return null
-  }
-  return `${source.count} text ${source.count == 1 ? "model" : "models"} live${source.tally > 0 ? `${itemGap.GAP}${source.tally} of other lines not listed` : ""}`
+  return { rows: out, source: live(out.length, snapshot.fetchedAtMs) }
 }
 
 function contextWindowFor(lane: string, model: string): int | null {

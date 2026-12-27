@@ -2,9 +2,16 @@ type Output = { matches: string[], query: string, total_deferred_tools: int, mat
 
 const TOOL: tool.Tool = { checkPermissions: tool.allows, name: namesToolSearch.TOOL_SEARCH_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: "", schema: prompts.TOOL_SEARCH_SCHEMA, call, promptFor: model => toolSearchPrompt.getPrompt(deferralWire.deferralWireFormFor(model).form, runtimePosture.isUnattendedRun()), isReadOnly: (_given, _seat) => true }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, random, secrets {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, network, random, secrets {
   const output = toolSearchCall.runSearch(given, use)
   if (output.matches.length > 0) {
+    for (const found of tools.records(use.offered, use.seat).filter(each => output.matches.includes(each.name))) {
+      const loaded = found.loaded
+      if (loaded == null) {
+        continue
+      }
+      loaded(use)
+    }
     return { kind: "result", id: use.id, text: "", failed: false, references: output.matches, toolUseResult: toolUseResult(output) }
   }
   const base = output.unresolved.length > 0 ? selectMissText(output) : resultText.format(discoveryWords.TOOL_EMPTY, [["query", output.query]])

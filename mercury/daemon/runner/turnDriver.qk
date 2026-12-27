@@ -1,102 +1,213 @@
-const IDLE_NAP = 10
-const REST_NAP = 1000
 const SETTLE_WINDOW_MS = 1000
+const HELD_AGAIN_MS = 1000
+const PREPARING_NAP = 10
 
-door function awaitWords(): int {
-  if (commandQueue.queuedOperatorLines().length != 0) return 0
-  return runnerPorts.restTicket()
+door function restTicket(): int {
+  return jobs.signal()
 }
 
-door function wordsArrived() {
-  runnerPorts.rouse()
-}
-
-function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null uses files, clock, shell, screen, random {
+function kickHeldNotices(now: int, boardWakes: bool, mut settleAt: int, ticket: int): Work | null uses files, clock, shell, screen, random {
   const live = runnerPorts.state()
+  const news = commandQueue.wakes(ticket)
+  const waits = runnerRows.noticesAwaitOperator(ticket)
   if (live.awaitingClaim || live.settling || live.wire && (live.inputClosed || !runnerRows.isArmed())) return null
-  if (runnerRows.noticesAwaitOperator() && !live.inputClosed) {
+  if (waits && !live.inputClosed) {
     return null
   }
-  const listed = commandQueue.getCommandQueue().filter(cmd => cmd.value.kind == "notice" && cmd.agentId == null && cmd.origin != "outside-report")
-  const hosted = listed.filter(cmd => commandQueue.isHostNotice(cmd))
-  if (hosted.length > 0) {
-    keepHostNotices(hosted, now)
-  }
-  const pending = listed.filter(cmd => !commandQueue.isHostNotice(cmd))
-  const waking = pending.some(cmd => commandQueue.wakes(cmd))
-  const boardDue = !live.inputClosed && boardStore.leadWakeDue()
-  if (!waking && crew.pendingNotes().length == 0 && !shellTaskState.waitingFor("") && !boardDue) {
+  keepHostNotices(commandQueue.takeHostNotices(now), now)
+  const boardDue = !live.inputClosed && boardWakes
+  const waking = news || boardDue
+  if (!waking && !commandQueue.quietDue() || crewmateLifecycle.leadWaits(live.selector)) {
     settleAt = 0
     return null
   }
   if (settleAt == 0) settleAt = now + SETTLE_WINDOW_MS
-  if (now < settleAt && (crew.working() > 0 || shellTaskState.owned("").length > 0 || shellTaskState.owed(""))) return null
+  if (now < settleAt && (!waking || crew.working() > 0 || shellTaskState.owned("").length > 0 || shellTaskState.owed(""))) return null
   settleAt = 0
-  let notices = boardDue ? boardSeam.leadWakeFree() : []
-  let parts = attachmentDrain.wakingNotices(notices, now)
-  for (const note of pending) {
-    const value = note.value
-    if (value.kind == "notice") notices.push(value)
-    parts = parts.concat(attachmentDrain.wakingParts(note, now))
-  }
-  commandQueue.remove(pending, now)
-  for (const note of crew.noted().map(entry => entry.notice).concat(shellTaskState.drain(""))) {
-    notices.push(note)
-    parts = parts.concat(attachmentDrain.wakingParts({ value: note, sentAt: now }, now))
+  const posts = boardDue ? boardSeam.leadWakeFree() : []
+  const things = commandQueue.takeWaking(now)
+  let parts = attachmentDrain.noticeParts(posts, now)
+  for (const kept of things) {
+    parts = parts.concat(attachmentDrain.wakingParts(kept, now))
   }
   if (parts.length == 0) return null
-  queueRows()
-  return { id: "", kind: "notification", notices, parts, priority: "", at: now }
+  return { item: { id: "", kind: "notification", notices: posts.concat(commandQueue.noticesOf(things)), parts }, consumed: commandQueue.rowsOver(""), stage: "taken" }
 }
 
-function keepHostNotices(notices: commandQueue.QueuedCommand[], now: int) uses files, shell, screen, clock, random {
-  commandQueue.remove(notices, now)
+function keepHostNotices(things: queueRow.Kept[], now: int) uses files, shell, screen, clock, random {
   const record = runnerPorts.state().record
-  if (record != "") {
-    let parts: dialog.Part[] = []
-    for (const note of notices) {
-      parts = parts.concat(attachmentDrain.wakingParts(note, now))
-    }
-    let out: string[] = [`{"kind":"notices","at":${now},"parts":[`]
-    transcriptsWriter.parts(parts, out)
-    out.push("]}")
-    transcriptsWriter.keep(record, out.join(""))
+  if (things.length == 0 || record == "") {
+    return
   }
-  queueRows()
+  let parts: dialog.Part[] = []
+  for (const kept of things) {
+    parts = parts.concat(attachmentDrain.wakingParts(kept, now))
+  }
+  let out: string[] = [`{"kind":"notices","at":${now},"parts":[`]
+  transcriptsWriter.parts(parts, out)
+  out.push("]}")
+  transcriptsWriter.keep(record, commandQueue.rowsOver("").concat([out.join("")]).join("\n"))
+}
+
+type Stage = "taken" | "acts" | "stands" | "done"
+
+type Work = { item: runnerPorts.Queued, consumed: string[], stage: Stage }
+
+type Stopped = { work: Work | null, times: int }
+
+const STOPS_AT_ONE_PLACE = 4
+
+let atWork: Work | null = null
+let again: Work | null = null
+ring(16) let stops: string[] = []
+
+door function begins(item: runnerPorts.Queued, consumed: string[]) {
+  atWork = { item, consumed, stage: "taken" }
+}
+
+door function reached(stage: Stage) {
+  const work = atWork
+  if (work == null) {
+    return
+  }
+  atWork = { ...work, stage }
+}
+
+door function ends() {
+  atWork = null
+  stops = []
+}
+
+door function beginsWith(item: runnerPorts.Queued) {
+  again = { item, consumed: [], stage: "taken" }
+}
+
+door function takeAgain(): Work | null {
+  const work = again
+  again = null
+  return work
+}
+
+door function stoppedAt(place: string): Stopped {
+  const work = atWork
+  atWork = null
+  stops.push(place)
+  const times = stops.filter(each => each == place).length
+  if (work != null && work.stage == "taken" && times == 1) {
+    again = work
+  }
+  return { work, times }
 }
 
 function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
-  let watch: hostNotices.NoticeWatch = { sessionId: "", nextLook: 0 }
-  const status = driveLoop(p, watch)
-  hostNotices.stopHostNotices()
-  return status
+  while (true) {
+    const loop = spawn driveLoop(p)
+    try {
+      const status = await loop
+      cacheLife.closed()
+      hostNotices.stopHostNotices()
+      return status
+    } catch (e: Fault) {
+      if (!goesOnAfter(e)) {
+        return await loop
+      }
+    }
+  }
 }
 
-function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, shell, screen, network, clock, random, secrets, memory {
+function goesOnAfter(e: Fault): bool uses files, shell, screen, network, clock, random, secrets, memory {
+  const now = clock.now()
+  const words = `${e.what} at ${e.at}`
+  const stopped = stoppedAt(e.at)
+  const work = stopped.work
+  screen.error(`[runner] ${words}`)
+  if (runnerPorts.currentTurnId() != "") {
+    if (work != null && work.stage == "done") {
+      runnerRows.settled("completed", null, now, crew.working())
+    } else {
+      runnerRows.settled("failed", project.outcomeError(words, "internal"), now, crew.working())
+    }
+    runnerPorts.landed()
+    runnerModel.applyHeld()
+    commandQueue.holdQueuedWordsForTurnEnd(false)
+  }
+  const record = runnerPorts.state().record
+  if (record == "") {
+    return work != null || stopped.times < STOPS_AT_ONE_PLACE
+  }
+  if (work == null) {
+    return stopped.times == 1 || heldNewsWaits(record, e, stopped.times, now)
+  }
+  switch (work.stage) {
+    case "taken":
+      if (stopped.times > 1) neverBegan(record, work, e, stopped.times, now)
+    case "acts":
+      chatNews.tellPerson(record, apiErrorRows.ownFault(e.what, e.at))
+    case "stands":
+      conversationRecovery.opensAgain(record)
+      restartCarry.recoverLive(runnerPorts.state(), queueRow.rowsOf(record), new Map(), null, now)
+    case "done":
+      break
+  }
+  return true
+}
+
+function neverBegan(record: string, work: Work, e: Fault, times: int, now: int) uses files, shell, screen, clock, random {
+  if (work.consumed.length > 0) {
+    transcriptsWriter.keep(record, work.consumed.join("\n"))
+  }
+  const item = work.item
+  if (item.kind == "notification") {
+    runnerRows.awaitOperator()
+    if (times == 2) {
+      for (const notice of item.notices) {
+        commandQueue.takes({ value: notice, ride: "rides", priority: "next" }, now)
+      }
+      chatNews.tellPerson(record, apiErrorRows.ownFault(e.what, e.at))
+    }
+    return
+  }
+  const said: dialog.Turn = { role: "assistant", parts: [dialog.text(apiErrorRows.ownFaultLine(e.what, e.at))], at: now, model: factories.SYNTHETIC_MODEL, apiError: true, error: "unknown" }
+  transcriptsWriter.recovered(record, item.kind == "input" && item.input.mode == "prompt" ? [{ role: "user", parts: item.parts, id: item.id, at: item.at }, said] : [said])
+}
+
+function heldNewsWaits(record: string, e: Fault, times: int, now: int): bool uses files, shell, screen, clock, random {
+  if (times >= STOPS_AT_ONE_PLACE) {
+    return false
+  }
+  runnerRows.awaitOperator()
+  if (times == 2) {
+    commandQueue.noticesRide()
+    chatNews.tellPerson(record, apiErrorRows.ownFault(e.what, e.at))
+  } else {
+    commandQueue.drop(commandQueue.all().filter(kept => kept.thing.value.kind == "notice").map(kept => kept.id), now)
+  }
+  return true
+}
+
+function driveLoop(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let watch: hostNotices.NoticeWatch = { sessionId: "", nextLook: 0 }
   let settleAt = 0
+  let quietFrom = 0
   while (true) {
-    const signalled = ownSignals.signalled()
-    const host = runnerPorts.state()
+    const ticket = restTicket()
+    const signalled = ownSignals.signalled(ticket)
+    const host = runnerPorts.state(ticket)
     if (signalled != 0 || host.wire && host.inputClosed && host.exitCode == 0) {
       idleRefresh.cancel()
+      interruptArm.haltedCrewEnds()
       structuredIO.flush(p)
       return signalled
     }
     if (host.settling) {
-      pace.beat(IDLE_NAP, "the host is settling")
+      clock.wait(ticket, HELD_AGAIN_MS)
       continue
     }
-    crewmateLifecycle.accountChanged()
-    if (!runnerPorts.state().awaitingClaim && runnerMethods.takeReload()) {
+    crewmateLifecycle.accountChanged(ticket)
+    if (!runnerPorts.state().awaitingClaim && runnerMethods.takeReload(ticket)) {
       extensionReload.reloadExtensions(filesCwd.getOriginalCwd())
     }
-    const next = nextUp()
-    let consumed: string[] = []
-    if (next != null && next.kind == "input" && next.input.mode == "prompt" && !next.input.text.trim().startsWith("/")) {
-      consumed = commandQueue.takeQueueOperations().map(transcriptsWriter.queueNote)
-    } else {
-      queueRows()
-    }
+    const next = takeAgain() ?? nextUp(ticket)
     if (next == null) {
       const live = runnerPorts.state()
       if (live.exitCode >= 0) {
@@ -106,44 +217,76 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
         return live.exitCode
       }
       const now = clock.now()
-      if (!live.awaitingClaim && live.sessionId != "") {
-        hostNotices.watchHostNotices(watch, live.sessionId, now)
-      }
-      const batch = kickHeldNotices(now, settleAt)
+      const lookIn = live.awaitingClaim || live.sessionId == "" ? clock.NO_DEADLINE : hostNotices.watchHostNotices(watch, live.sessionId, now, ticket)
+      const boardIn = boardStore.leadWakeIn(now, ticket)
+      const batch = kickHeldNotices(now, boardIn == 0, settleAt, ticket)
       if (batch != null) {
         runnerRows.agentsWaiting(0, crew.working() == 0, clock.now())
-        runTurn(batch)
+        quietFrom = 0
+        begins(batch.item, batch.consumed)
+        runTurn(batch.item, batch.consumed)
+        ends()
         structuredIO.flush(p)
         continue
       }
-      const agents = crew.working()
+      const agents = crew.working(ticket)
       if (agents > 0 && budgetGuard.overdue(clock.awake()) != null) interruptArm.haltHostedCrew()
+      runnerRows.rowsHeld(ticket)
       runnerRows.agentsWaiting(agents, agents == 0, clock.now())
-      if (idleRefresh.due(now)) idleRefresh.idle(now, agents > 0 || settleAt != 0)
-      nudgeWhenIdle.nudgeWhenIdle()
-      watchBuildBehind.beat(clock.now())
-      if (live.inputClosed && live.queue.length == 0 && crew.names().length == 0) {
+      const renewalIn = idleRefresh.dueIn(now, ticket)
+      if (renewalIn == 0) idleRefresh.idle(now, settleAt != 0)
+      if (resumeSnapshot.keyWaits(ticket)) {
+        prepareHelpers("agent")
+        if (resumeSnapshot.onFirstKey(live.record)) {
+          const past = transcriptReader.past(live.record)
+          const history = apiPlan.withoutVirtualParts(resumeSnapshot.settledPast(past).history)
+          filesReadInMessages.prepareDraft(history)
+          const projected = pruneToolResults.prepareDraft(history, now)
+          if (projected != null && live.target?.wire == "anthropic") prefixLedger.prepareDraft(projected)
+        }
+      }
+      const nudgeIn = nudgeWhenIdle.nudgeWhenIdle(ticket)
+      const beatIn = watchBuildBehind.beat(clock.now())
+      if (live.inputClosed && !commandQueue.nextBegins(ticket) && crew.names(ticket).length == 0 && settleAt == 0) {
         idleRefresh.cancel()
         structuredIO.flush(p)
-        return live.wire && !runnerRows.completed() ? 1 : 0
+        return live.wire ? runnerRows.exitCode() : 0
       }
-      const ticket = awaitWords()
-      const resting = agents == 0 && settleAt == 0 && shellTaskState.owned("").length == 0 && crew.pendingNotes().length == 0
-      if (ticket != 0) {
-        ownSignals.restsNow(resting)
-        clock.wait(ticket, resting ? REST_NAP : IDLE_NAP)
-        ownSignals.restsNow(false)
+      const tasks = shellTaskState.owned("", ticket).length
+      const quiet = agents == 0 && settleAt == 0 && tasks == 0
+      if (quiet && quietFrom == 0) readyShell.atRest()
+      quietFrom = !quiet ? 0 : quietFrom == 0 ? now : quietFrom
+      if (quiet) {
+        if (resumeSnapshot.rested(now, quietFrom)) {
+          stepMemory.forgotten()
+        } else {
+          stepMemory.rested()
+        }
       }
+      let rest = agents == 0 ? clock.NO_DEADLINE : budgetGuard.msToDeadline(clock.awake())
+      if (settleAt != 0) rest = min(rest, max(1, settleAt - now))
+      if (boardIn != 0) rest = min(rest, boardIn)
+      const closing = runnerRows.closesFor(now)
+      if (closing > 0) rest = min(rest, closing)
+      if (quiet) rest = min(rest, resumeSnapshot.restsIn(now, quietFrom, ticket))
+      for (const next of [lookIn, renewalIn == 0 ? HELD_AGAIN_MS : renewalIn, nudgeIn, beatIn]) rest = min(rest, next)
+      ownSignals.restsNow(true)
+      clock.wait(ticket, rest)
+      ownSignals.restsNow(false)
       continue
     }
     runnerRows.agentsWaiting(0, false, clock.now())
     settleAt = 0
-    const schema = next.kind == "input" && next.input.mode == "prompt" ? next.schema ?? runnerPorts.state().schema : null
+    quietFrom = 0
+    const item = next.item
+    const schema = item.kind == "input" && item.input.mode == "prompt" ? item.schema ?? runnerPorts.state().schema : null
     if (schema != null) {
       structuredOutputCall.beginTurn(schema)
       structuredOutput.registerStructuredOutputGuard(processState.getSessionId(), structuredOutputCall.inForm(runnerPorts.state().selector))
     }
-    runTurn(next, consumed)
+    begins(item, next.consumed)
+    runTurn(item, next.consumed)
+    ends()
     if (schema != null) {
       structuredOutput.releaseStructuredOutputGuard(processState.getSessionId())
       structuredOutputCall.beginTurn(null)
@@ -153,45 +296,51 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
   return 0
 }
 
-function queueRows() uses files, shell, screen, clock, random {
-  const pending = commandQueue.takeQueueOperations()
-  if (pending.length == 0) return
-  const record = runnerPorts.state().record
-  if (record == "") return
-  transcriptsWriter.keep(record, pending.map(transcriptsWriter.queueNote).join("\n"))
+function nextUp(ticket: int): Work | null uses clock {
+  const now = clock.now()
+  if (runnerPorts.state().inFlight || !commandQueue.nextBegins(ticket) || runnerRows.closesFor(now) > 0) {
+    return null
+  }
+  const things = commandQueue.takeNext(now)
+  return things.length == 0 ? null : { item: itemOf(things, now), consumed: things.map(kept => queueRow.row(kept, "dequeue", now)), stage: "taken" }
 }
 
-function nextUp(): runnerPorts.Queued | null uses clock {
-  const words = commandQueue.queuedOperatorLines()
-  const waiting = runnerPorts.state().queue
-  if (words.length > 0 && (waiting.length == 0 || (words[0].sentAt ?? 0) <= waiting[0].at)) {
-    const line = commandQueue.dequeueOperatorLine(clock.now())
-    if (line != null) {
-      let item = inputDoor.queuedWords(line)
-      if (line.value.mode == "prompt" && line.schema == null && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
-        let ids: string[] = item.id == "" ? [] : [item.id]
-        let inputs: json.Value[] = [entryCodec.value({ id: item.id, text: item.input.text })]
-        for (let i = 1; i < words.length; i += 1) {
-          const after = words[i]
-          if (after.value.mode != "prompt" || after.schema != null || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
-          const taken = commandQueue.dequeueOperatorLine(clock.now())
-          if (taken == null) break
-          const joined = inputDoor.queuedWords(taken)
-          if (joined.id != "") ids.push(joined.id)
-          item.input = operatorInput.joined(item.input, joined.input)
-          if (item.parts.length == 1 && joined.parts.length == 1) {
-            inputs.push(entryCodec.value({ id: joined.id, text: joined.input.text }))
-            item.parts = [{ kind: "text", id: "", text: item.input.text, fields: entryCodec.value({ queuedInputs: entryCodec.list(inputs) }) }]
-          } else {
-            item.parts = item.parts.concat(joined.parts)
-          }
-        }
-        item.ids = ids
-      }
-      return item
+function itemOf(things: queueRow.Kept[], now: int): runnerPorts.Queued {
+  const first = things[0]
+  const value = first.thing.value
+  if (value.kind == "notice") {
+    let parts: dialog.Part[] = []
+    for (const kept of things) {
+      parts = parts.concat(attachmentDrain.queuedParts(kept, now))
     }
+    return { id: first.id, kind: "notification", notices: commandQueue.noticesOf(things), parts }
   }
-  return runnerPorts.dequeue()
+  const from = first.thing.foldsFrom
+  if (from != null) {
+    return { id: "", kind: "summarize", instructions: value.text, parts: [], fromMessageId: from }
+  }
+  let item: runnerPorts.InputItem = inputDoor.queuedWords({ id: first.id, at: first.at, input: value, thing: first.thing })
+  if (!commandQueue.wordsAlone(first)) {
+    return item
+  }
+  item.ids = things.map(kept => kept.id)
+  for (let i = 1; i < things.length; i += 1) {
+    const line = commandQueue.lineOf(things[i])
+    if (line == null) {
+      continue
+    }
+    const joined = inputDoor.queuedWords(line)
+    if (i == 1) item.parts = ownRow(item)
+    item.input = operatorInput.joined(item.input, joined.input)
+    item.parts = item.parts.concat(ownRow(joined))
+  }
+  return item
+}
+
+function ownRow(item: runnerPorts.Queued): dialog.Part[]
+  requires item.kind == "input"
+{
+  return item.id == "" ? item.parts : item.parts.map(part => transcriptMessages.rowed(part, item.id))
 }
 
 type Ahead = { answer: processSlashCommand.Answer, chatting: chat.Chatting }
@@ -208,16 +357,13 @@ function joinSession(live: runnerPorts.Live) uses files, shell, screen, network,
   }
 }
 
-function commandAhead(item: runnerPorts.Queued): Ahead | null uses files, shell, screen, network, clock, random, secrets, memory {
+function commandAhead(item: runnerPorts.InputItem, consumed: string[]): Ahead | null uses files, shell, screen, network, clock, random, secrets, memory {
   const live = runnerPorts.state()
   const target = live.target
-  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" || live.awaitingClaim || target == null || item.kind != "input" || item.input.mode != "prompt" || item.literal == true) {
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" || live.awaitingClaim || target == null) {
     return null
   }
   const line = operatorInput.line(item.input)
-  if (!line.startsWith("/") || commands.lineSendsModelRequest(line)) {
-    return null
-  }
   const opened = conversationRecovery.open(live.record, modelCommand.setting(target, live.selector, live.allowed))
   if (opened == null) {
     return null
@@ -229,25 +375,66 @@ function commandAhead(item: runnerPorts.Queued): Ahead | null uses files, shell,
   let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
   chat.listen()
   processSlashCommand.takeRefusal()
+  queueRow.written(consumed)
+  reached("acts")
   const answer = submitLine.commanded(chatting, line)
-  chat.listened()
+  if (answer == "raw") {
+    reached("taken")
+  }
+  const noted = wrap.plain(chat.listened().join("\n")).trim()
   if (answer != "raw") {
-    processSlashCommand.takeRefusal()
+    const refused = processSlashCommand.takeRefusal() != ""
+    if (chatting.sendId != null && commands.screenTakes(line)) {
+      const typed = submitLine.slashName(line)
+      chat.listen()
+      processSlashCommand.toldAlone(typed, refused || noted == "" ? processSlashCommand.onlyInTheWindow(typed) : noted, false, chatting)
+      chat.listened()
+    }
+    runnerModel.applyTyped(live, chatting)
     runnerModel.applyHeld()
     commandQueue.holdQueuedWordsForTurnEnd(false)
   }
   return { answer, chatting }
 }
 
-function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shell, screen, network, clock, random, secrets, memory {
-  const ahead = commandAhead(item)
+function recoveryLine(record: string, words: string, at: int) uses files, screen, shell, clock, random {
+  transcriptsWriter.recovered(record, [{ role: "user", parts: [{ kind: "text", id: "", text: words, meta: true, virtual: true, level: "recovery" }], at }])
+  runnerRows.noticed("warning", words, "", at)
+}
+
+function stopsWaiting(): bool uses files, screen, shell, clock, random {
+  if (!crewmateLifecycle.leadStopsWaiting()) {
+    return false
+  }
+  recoveryLine(runnerPorts.state().record, crewmatePause.LEAD_STOPPED, clock.now())
+  return true
+}
+
+function prepareHelpers(request: commands.RequestKind) uses files, shell, clock, random, secrets {
+  if (request != "agent") return
+  if (readyShell.comesBack()) shellExec.standsAhead(true)
+  lspActor.comesBack()
+}
+
+function requestOf(item: runnerPorts.Queued): commands.RequestKind {
+  if (item.kind == "summarize") return "direct"
+  if (item.kind != "input" || item.input.mode != "prompt" || item.literal == true || !item.input.text.startsWith("/")) return "agent"
+  return commands.requestKind(item.input.text)
+}
+
+function runTurn(item: runnerPorts.Queued, consumed: string[]) uses files, shell, screen, network, clock, random, secrets, memory {
+  const request = requestOf(item)
+  prepareHelpers(request)
+  const ahead = request == "local" && item.kind == "input" ? commandAhead(item, consumed) : null
   if (ahead != null && ahead.answer != "raw") {
     return
   }
-  const turnId = oauthLifecycle.uuid(random.bytes(16))
+  let rows = ahead == null ? consumed : []
+  const turnId = uuid.formatted(random.bytes(16))
   runnerPorts.flying(turnId)
+  crewmateLifecycle.leadBegins(item.kind == "input" && item.input.mode == "prompt")
   if (item.kind == "input" && item.input.mode == "prompt") {
-    while (idleRefresh.preparing() && !runnerPorts.interrupted() && !runnerPorts.state().inputClosed && ownSignals.signalled() == 0) clock.sleep(IDLE_NAP)
+    while (idleRefresh.preparing() && !runnerPorts.interrupted() && !runnerPorts.state().inputClosed && ownSignals.signalled() == 0) clock.sleep(PREPARING_NAP)
   }
   idleRefresh.cancel()
   wireProcess.settingsTaken()
@@ -261,6 +448,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
     runnerPorts.sessionRowSent(live.sessionId)
     sessionRow(live)
   }
+  mcpClient.awaitStarts(mcpClient.followVariables(), { seat: "" })
   tellMcpNotices.tellSkippedProjectMcpServers(live.wire)
   tellMcpNotices.tellFailedMcpServers(live.wire)
   const input = item.kind == "input" ? item.input : null
@@ -269,7 +457,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   const literal = item.kind == "input" && item.literal == true
   runnerRows.began(turnId, live.selector, ids != null && ids.length > 0 ? ids : [input?.mode == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
   if (!live.wire) {
-    for (const line of [...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...discovery.untoldHeldInstructionLinkLines(), ...projectConsent.projectChangeNotices(true).lines, ...missingHistory.untoldMissingHistoryLines(live.record), ...cutTail.untoldCutTailLines(live.record)]) {
+    for (const line of [...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...discovery.untoldHeldInstructionLinkLines(), ...projectLeftOut.untoldLines(), ...projectConsent.projectChangeNotices(true).lines, ...missingHistory.untoldMissingHistoryLines(live.record), ...cutTail.untoldCutTailLines(live.record)]) {
       warnAtBoot.warn(line)
     }
   }
@@ -293,12 +481,8 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   }
   let kept: transcriptsWriter.Kept = opened
   kept.effort = modelEffort.requestEffort(target, live.effort)
-  shellTaskState.live("turn")
   crew.attach(live.record)
-  if (live.resumeOf != "" && crew.firstTurnOf(live.record)) {
-    resumeHydration.hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
-    restartCarry.restoreCrew(live, new Map(), clock.now())
-  }
+  chatReturns.goesOn(live)
   joinSession(live)
   const first = item.parts.at(0)
   const directTool = !literal && input?.mode == "prompt" && (line == "/tool" || line.startsWith("/tool ")) && item.parts.length == 1 && first != null && first.kind == "text"
@@ -312,9 +496,15 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
     let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
     chat.listen()
     processSlashCommand.takeRefusal()
+    queueRow.written(rows)
+    rows = []
+    reached("acts")
     const answer = item.kind == "summarize" ? compactCommand.call(item.instructions, chatting, item.fromMessageId) : submitLine.commanded(chatting, line)
     const said = wrap.plain(chat.listened().join("\n")).trim()
     const refusal = processSlashCommand.takeRefusal()
+    if (answer == "raw") {
+      reached("taken")
+    }
     if (answer != "raw") {
       runnerRows.commanded(item.kind == "summarize" ? "/compact" : line.split(" ")[0], refusal != "" ? "" : said, clock.now())
       if (refusal != "") {
@@ -334,13 +524,21 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   }
   const snapshot = input?.mode == "prompt" ? fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId) : ""
   if (input != null) {
-    lineage.asked(line, clock.now())
+    lineage.asks(clock.now())
   }
   const id = input?.mode == "prompt" ? item.id : input?.mode == "bash" ? (item.id != "" ? item.id : uuid.randomUUID()) : ""
   if (directTool) {
     chat.listen()
   }
-  const ran = startTurn.run(target, live.selector, live.allowed, kept, input, asked, id, item.kind == "input" ? item.at : null, snapshot, consumed)
+  const mode = runnerModel.modeToKeep(live)
+  const due = mode != null && chatMode.due(kept.record, mode) ? mode : null
+  chatMode.heard(kept.record, due)
+  const said: chatMode.Said | null = mode == null ? chatMode.cameWith(kept.record) : { mode: mode.mode, chosen: mode.chosen }
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, input, asked, id, item.kind == "input" ? item.at : null, snapshot, due == null ? rows : rows.concat([chatMode.note(due)]), said == null ? "" : said.mode, said?.chosen)
+  reached("done")
+  if (ran == null && due != null) {
+    chatMode.forgotten(kept.record)
+  }
   const operatorResult = directTool ? wrap.plain(chat.listened().join("\n")).trim() : ""
   if (operatorResult != "") {
     runnerRows.commanded("/tool", operatorResult, clock.now())
@@ -350,7 +548,6 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   const cut = runnerPorts.cutError()
   const refused = runnerPorts.promptRefusal()
   const completed = status == 0 && limit == null && cut == null && !runnerPorts.interrupted()
-  idleRefresh.cancel(true)
   idleRefresh.settled(turnId, completed)
   if (refused != null) {
     runnerRows.settled("refused", project.outcomeError(refused, "hook"), clock.now(), crew.working())
@@ -368,6 +565,11 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
     runnerRows.settled("failed", runnerPorts.terminalError() ?? project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
   }
   tellMcpNotices.tellFailedMcpServers(live.wire)
+  const ended = clock.now()
+  const goesOn = crewmateLifecycle.leadEnded(status == 1 && !runnerPorts.interrupted(), item.kind != "notification", ended)
+  if (goesOn != "") {
+    recoveryLine(live.record, goesOn, ended)
+  }
   runnerPorts.landed()
   runnerModel.applyHeld()
   commandQueue.holdQueuedWordsForTurnEnd(false)
@@ -381,10 +583,10 @@ function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, r
   const withheld = roster.withheld
   let toolsWithheld: json.Value[] = []
   for (const entry of withheld) {
-    toolsWithheld.push({ kind: "map", map: { tool: { kind: "string", string: entry.tool }, rule: { kind: "string", string: ruleReason.ruleSpelling(entry.rule.ruleValue) }, source: { kind: "string", string: prompts.ruleSourceWords(entry.rule.source) } } })
+    toolsWithheld.push({ kind: "map", map: { tool: { kind: "string", string: entry.tool }, rule: { kind: "string", string: permissionRuleParser.permissionRuleValueToString(entry.rule.ruleValue) }, source: { kind: "string", string: prompts.ruleSourceWords(entry.rule.source) } } })
   }
-  const cwd = processState.getOriginalCwd()
-  const commandNames = flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" ? [] : commands.headlessCommands(cwd).map(command => command.name)
+  const cwd = filesCwd.getOriginalCwd()
+  const commandNames = flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" ? [] : commands.headlessCommands(cwd).map(command => command.name).concat(commands.areOff() ? [] : mcpPromptCommands.names())
   const skillNames = loadSkillsDir.slashCommandToolSkills(cwd).map(skill => skill.name)
   let mcpServers: json.Value[] = []
   for (const conn of mcpClient.connections()) {

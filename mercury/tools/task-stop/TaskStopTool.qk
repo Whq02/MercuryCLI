@@ -6,20 +6,17 @@ function validated(given: json.Value, _use: tool.Use): tool.Validation {
   return named == "" ? tool.validation(taskResultWords.ID) : ""
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, screen, random fails tools.Refused {
   const words = taskStopCall(given, use.seat)
   const today = tools.cut(words.today)
   return dialog.result(use.id, today, false, resultText.changed(today, tools.cut(words.text)))
 }
 
 function stopped(words: resultText.Pair, record: Map<string, json.Value>): resultText.Pair {
-  let fields = record
-  const today = json.stringify({ kind: "map", map: fields })
-  fields.set("message", words.text)
-  return { today, text: json.stringify({ kind: "map", map: fields }) }
+  return { today: json.stringify({ kind: "map", map: record }), text: words.text }
 }
 
-function crewmateStop(name: string, seat: string): resultText.Pair uses files, clock fails tools.Refused {
+function crewmateStop(name: string, seat: string): resultText.Pair uses files, clock, shell, screen, random fails tools.Refused {
   const agent = crew.agentNamed(name)
   if (agent == null || seat != "") {
     fail tools.Refused { why: taskResultWords.OWN.today, modelWhy: taskResultWords.OWN.text }
@@ -37,7 +34,9 @@ function crewmateStop(name: string, seat: string): resultText.Pair uses files, c
   const facts = crew.seatFacts(name)
   const ended = agent.status == "stopped" ? "been stopped" : agent.status == "failed" ? "failed" : "completed"
   const at = dates.format(facts == null || facts.ended == 0 ? agent.began : facts.ended) ?? ""
-  const message = resultText.format(taskResultWords.FINISHED, [["id", agent.id], ["description", agent.description], ["ended", ended], ["at", at], ["path", crew.outputFile(name)]])
+  boardStore.closed(agent.id)
+  boardSeam.saved()
+  const message = resultText.format(taskResultWords.ENDED_FOR_GOOD, [["id", agent.id], ["description", agent.description], ["ended", ended], ["at", at], ["path", crew.outputFile(name)]])
   out.set("message", message.today)
   out.set("task_id", jsonvalue.text(agent.id))
   out.set("task_type", jsonvalue.text("local_agent"))
@@ -48,7 +47,7 @@ function crewmateStop(name: string, seat: string): resultText.Pair uses files, c
   return stopped(message, out)
 }
 
-function taskStopCall(given: json.Value, seat: string): resultText.Pair uses files, shell, clock fails tools.Refused {
+function taskStopCall(given: json.Value, seat: string): resultText.Pair uses files, shell, clock, screen, random fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: grepResultWords.FIELDS.today, modelWhy: grepResultWords.FIELDS.text }
   }
@@ -87,8 +86,8 @@ function taskStopCall(given: json.Value, seat: string): resultText.Pair uses fil
     out.set("exit_code", { kind: "int", int: task.code })
     return stopped(message, out)
   }
-  const settlement = killShellTasks.killTask(taskId, "operator")
-  let message = resultText.format(taskResultWords.STOPPED, [["id", task.id], ["command", task.command]])
+  const settlement = killShellTasks.killTask(taskId, task.seat == seat ? "agent" : "lead")
+  let message = webResultText.compose(taskResultWords.STOPPED, [["id", webResultText.raw(task.id)], ["command", stopTask.shortCommand(task.command)]])
   if (settlement.settled) {
     message = resultText.append(message, stopSettlement.settledStopSentence(settlement.exitCode, settlement.interrupted))
     if (settlement.counted) {

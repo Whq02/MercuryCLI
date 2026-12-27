@@ -1,0 +1,90 @@
+type Editor = "code" | "slow"
+type Stroke = { text: string, key: string, shift: bool, times: int }
+
+const EDITOR = regex.compile("(?:^| )(?:monaco-editor|native-edit-context|inputarea|cm-(?:editor|scroller|content|line)|CodeMirror|ace_)", "")
+const FAST = regex.compile("(?:^| )(?:ProseMirror|ck-editor__editable)(?: |$)", "")
+const CLIMB = 24
+const RICH_CLIMB = 8
+const GUARD = "x"
+const QUOTES = ["\"", "'", "`"]
+const CLOSES = regex.compile("[\\n(\\[{<\"'`]", "")
+const TURNS = regex.compile("^(?:[{}\\])]|(?:else|default|finally):?|elif |except |case [^:]*:|end|rescue|elsif|until|esac|fi|done|</[\\w-]+>)", "")
+
+function editorOf(classes: string, rich: bool): Editor | null {
+  return regex.test(EDITOR, classes) ? "code" : rich && !regex.test(FAST, classes) ? "slow" : null
+}
+
+function needed(text: string): bool {
+  return text.length > 1 && regex.test(CLOSES, text)
+}
+
+function pressed(mut strokes: Stroke[], key: string, times: int = 1, shift: bool = false) {
+  strokes.push({ text: "", key, shift, times })
+}
+
+function written(mut strokes: Stroke[], text: string) {
+  const last = strokes.length - 1
+  if (last >= 0 && strokes[last].key == "") {
+    strokes[last].text += text
+  } else if (text != "") {
+    strokes.push({ text, key: "", shift: false, times: 1 })
+  }
+}
+
+function closed(mut strokes: Stroke[], letters: string[], from: int, to: int, tags: bool) {
+  for (let at = from; at < to; at += 1) {
+    const letter = letters[at]
+    if (at > 1 && QUOTES.includes(letter) && letters[at - 1] == letter && letters[at - 2] == letter) {
+      written(strokes, `${GUARD}${letter}`)
+      pressed(strokes, "left")
+      pressed(strokes, "backspace")
+      pressed(strokes, "right")
+    } else if (tags && (letter == ">" || (letter == "/" && at > 0 && letters[at - 1] == "<"))) {
+      written(strokes, " ")
+      pressed(strokes, "left", 1, true)
+      written(strokes, letter)
+    } else {
+      written(strokes, letter)
+    }
+  }
+}
+
+function lineOf(mut strokes: Stroke[], line: string, first: bool, tags: bool) {
+  const bare = line.trimStart()
+  const start = nativeHost.characters(line).length - nativeHost.characters(bare).length
+  const turning = first ? null : regex.find(TURNS, bare, 0)
+  const turn = turning == null ? 0 : nativeHost.characters(regex.group(turning, bare, 0) ?? "").length
+  const letters = nativeHost.characters(line)
+  closed(strokes, letters, 0, start, tags)
+  if (turn > 0) {
+    written(strokes, GUARD)
+    closed(strokes, letters, start, start + turn, tags)
+    pressed(strokes, "left", turn)
+    pressed(strokes, "backspace")
+    pressed(strokes, "right", turn)
+  }
+  closed(strokes, letters, start + turn, letters.length, tags)
+}
+
+function strokesOf(text: string): Stroke[] {
+  let strokes: Stroke[] = []
+  const tags = text.includes("</")
+  written(strokes, GUARD)
+  pressed(strokes, "left")
+  const lines = text.split("\n")
+  for (let at = 0; at < lines.length; at += 1) {
+    if (at > 0) {
+      written(strokes, " ")
+      pressed(strokes, "backspace")
+      pressed(strokes, "enter")
+      pressed(strokes, "home", 1, true)
+    }
+    if (at > 0 && lines[at] == "") {
+      written(strokes, " ")
+      pressed(strokes, "backspace")
+    }
+    lineOf(strokes, lines[at], at == 0, tags)
+  }
+  pressed(strokes, "delete")
+  return strokes
+}

@@ -1,71 +1,51 @@
-function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
-  const remote = target.isRemotePath(resolvedPath)
-  if (!remote && readSource.utf16be(resolvedPath)) {
+function readMultiRangeTextLane(path: string, source: judgedFile.File | null, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  if (source != null && readSource.utf16be(source)) {
     fail textLane.Failed { message: readResultWords.UTF16_BE_REFUSAL.today, modelMessage: readResultWords.UTF16_BE_REFUSAL.text }
   }
-  const stats = remote ? null : files.stat(resolvedPath)
-  const head = remote ? "" : files.part(resolvedPath, 0, 2)
-  const wide = head.length == 2 && head.charCodeAt(0) == 255 && head.charCodeAt(1) == 254
-  let allTails = true
-  for (const r of parsedRanges) {
-    if (r.kind != "tail") {
-      allTails = false
-    }
-  }
-  const useFastReverse = stats != null && stats.size > 2097152 && allTails && !wide
-  const remoteHead = remote ? remoteRead.range(resolvedPath, 0, 0, -1) : null
-  const wholeLines = (remoteHead?.totalBytes ?? stats?.size ?? 0) <= declared.maxSizeBytes ? -1 : 0
-  let mtimeMs = stats == null ? 0 : stats.modified / 1000000
+  const remoteHead = source == null ? remoteRead.range(path, 0, 0, -1) : null
+  const wholeLines = (remoteHead?.totalBytes ?? source?.stat.size ?? 0) <= declared.maxSizeBytes ? -1 : 0
   let counted: readFileInRange.ReadFileRangeResult | null = null
   try {
-    if (remote) {
-      counted = wholeLines < 0 ? remoteRead.range(resolvedPath, 0, wholeLines, -1) : remoteHead
-      mtimeMs = counted?.mtimeMs ?? 0
-    } else if (!useFastReverse) {
-      counted = readFileInRange.readFileInRange(resolvedPath, 0, wholeLines, -1)
+    if (source == null) {
+      counted = wholeLines < 0 ? remoteRead.range(path, 0, wholeLines, -1) : remoteHead
+    } else {
+      counted = readFileInRange.readFileInRange(source, 0, wholeLines, -1)
     }
   } catch (e: readFileInRange.FileTooLarge) {
     fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e), oversize: true }
   }
+  const mtimeMs = counted?.mtimeMs ?? (source?.stat.modified ?? 0) / 1000000
   let lines: string[] | null = null
   if (counted != null && wholeLines < 0) {
     lines = counted.content.split("\n")
   }
-  let totalLines = counted != null ? readSource.realLineTotal(counted) : 0
-  const anchor = counted != null && wholeLines < 0 ? snapshotAnchor.mintFileAnchor(counted.content) : ""
+  const totalLines = counted != null ? readFileInRange.realLineTotal(counted) : 0
   const anchored = input.line_anchors
   let blocks: string[] = []
   let modelBlocks: string[] = []
   let pieces: readWindow.RangePiece[] = []
   let totalShownLines = 0
   let firstStartLine = 1
-  const generation = seenLines.fileGeneration(resolvedPath)
+  const generation = seenLines.fileGeneration(path)
   for (let i = 0; i < parsedRanges.length; i += 1) {
     const sel = parsedRanges[i]
-    let slice: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, readBytes: 0, mtimeMs, endsWithNewline: false }
-    let lineOffset = 0
-    if (sel.kind == "tail" && useFastReverse) {
-      slice = readSource.readTailLinesReverse(resolvedPath, sel.count, sel.count)
-      totalLines = readSource.realLineTotal(slice)
-      lineOffset = math.max(0, totalLines - sel.count)
-    } else {
-      lineOffset = sel.kind == "tail" ? math.max(0, totalLines - sel.count) : math.max(0, sel.start - 1)
-      const maxLines = sel.kind == "tail" ? sel.count : sel.limit >= 0 ? sel.limit : namesRead.MAX_LINES_TO_READ
-      if (remote && lines == null) {
-        slice = remoteRead.range(resolvedPath, lineOffset, maxLines, -1)
-        if (seenLines.fileGeneration(resolvedPath) != generation) {
-          const note = resultText.format(readResultWords.REMOTE_CHANGED, [["path", resolvedPath]])
-          fail textLane.Failed { message: note.today, modelMessage: note.text }
-        }
-      } else if (lines != null && counted != null) {
-        const content = lines.slice(lineOffset, lineOffset + maxLines).join("\n")
-        slice = { ...counted, content, lineCount: math.max(0, math.min(lines.length, lineOffset + maxLines) - lineOffset), readBytes: content.length }
-      } else {
-        try {
-          slice = readFileInRange.readFileInRange(resolvedPath, lineOffset, maxLines, -1)
-        } catch (e: readFileInRange.FileTooLarge) {
-          fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e), oversize: true }
-        }
+    let slice: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, mtimeMs, endsWithNewline: false, above: 0 }
+    const lineOffset = sel.kind == "tail" ? math.max(0, totalLines - sel.count) : math.max(0, sel.start - 1)
+    const maxLines = sel.kind == "tail" ? sel.count : sel.limit >= 0 ? sel.limit : namesRead.MAX_LINES_TO_READ
+    if (source == null && lines == null) {
+      slice = remoteRead.range(path, lineOffset, maxLines, -1)
+      if (seenLines.fileGeneration(path) != generation) {
+        const note = resultText.format(readResultWords.REMOTE_CHANGED, [["path", path]])
+        fail textLane.Failed { message: note.today, modelMessage: note.text }
+      }
+    } else if (lines != null && counted != null) {
+      const content = lines.slice(lineOffset, lineOffset + maxLines).join("\n")
+      slice = { ...counted, content, lineCount: math.max(0, math.min(lines.length, lineOffset + maxLines) - lineOffset), above: anchored ? lineAnchors.above(lines, lineOffset) : 0 }
+    } else if (source != null) {
+      try {
+        slice = readFileInRange.readFileInRange(source, lineOffset, maxLines, -1, anchored)
+      } catch (e: readFileInRange.FileTooLarge) {
+        fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e), oversize: true }
       }
     }
     const shown = readSource.shownWindow(slice, lineOffset)
@@ -74,16 +54,17 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
       firstStartLine = startLine
     }
     totalShownLines += shown.count
-    pieces.push({ start: startLine, count: shown.count, content: shown.content })
-    let sliceFile = readSchema.textFile(resolvedPath, slice.content, shown.count, startLine, totalLines)
+    pieces.push({ start: startLine, count: shown.count, content: shown.content, above: slice.above })
+    let sliceFile = readSchema.textFile(path, slice.content, shown.count, startLine, totalLines)
     sliceFile.lossless = input.lossless
+    sliceFile.above = slice.above
     if (slice.content == "" && (totalLines == 0 || shown.count == 0)) {
       blocks.push(totalLines > 0 && startLine > totalLines ? readResultText.shorterThanOffset(startLine, totalLines) : readResultWords.EMPTY_FILE_REMINDER.today)
       modelBlocks.push(totalLines > 0 && startLine > totalLines ? readResultText.shorterThanOffset(startLine, totalLines, true) : readResultWords.EMPTY_FILE_REMINDER.text)
     } else {
       const numbered = windowText.numberedWindow(sliceFile, anchored)
-      const mark = startLine <= 1 && startLine + shown.count - 1 >= totalLines && parsedRanges.length > 1 ? readResultText.cutMarkEnd(windowText.windowSpan(sliceFile), totalLines) : windowText.cutMark(sliceFile, false)
-      const modelMark = startLine <= 1 && startLine + shown.count - 1 >= totalLines && parsedRanges.length > 1 ? readResultText.cutMarkEnd(windowText.windowSpan(sliceFile), totalLines, true) : windowText.cutMark(sliceFile, false, true)
+      const mark = parsedRanges.length > 1 ? windowText.endMark(sliceFile, false) : windowText.cutMark(sliceFile, false)
+      const modelMark = parsedRanges.length > 1 ? windowText.endMark(sliceFile, false, true) : windowText.cutMark(sliceFile, false, true)
       blocks.push(`${numbered}${mark}`)
       modelBlocks.push(`${numbered}${modelMark}`)
     }
@@ -96,7 +77,7 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
     if (input.lossless) {
       fail textLane.Failed { message: readResultText.losslessOverBudget(declared.maxTokens), modelMessage: readResultText.losslessOverBudget(declared.maxTokens, true) }
     }
-    const window = readWindow.firstRangesUnderCap(pieces, totalShownLines, totalLines, combinedRendered, resolvedPath, ext, declared, tokens, anchored)
+    const window = readWindow.firstRangesUnderCap(pieces, totalShownLines, totalLines, combinedRendered, path, ext, declared, tokens, anchored)
     if (window == null) {
       fail textLane.Failed { message: readResultText.maxTokensExceeded(tokens, declared.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, firstStartLine, 1), false)), modelMessage: readResultText.maxTokensExceeded(tokens, declared.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, firstStartLine, 1, true), false, true), true), oversize: true }
     }
@@ -113,19 +94,22 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
     let ranges: seenLines.SeenRange[] = []
     for (const piece of pieces) {
       if (piece.count == 0) continue
-      ranges = ranges.concat(seenLines.recordDisplayedLines(seat, resolvedPath, generation, piece.start, piece.content, input.lossless ? textLane.LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS))
+      ranges = ranges.concat(seenLines.recordDisplayedLines(seat, path, generation, piece.start, piece.content, input.lossless ? textLane.LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS))
     }
     view.readBack = { ranges, totalLines }
   }
-  fileStateCache.put(seat, keyPath, fileStateCache.held(joinedContent, mtimeMs, firstStartLine, totalShownLines, parsedRanges.length > 1, anchored), input.calledByProgram == true)
-  if (!target.isRemotePath(keyPath)) {
-    nestedInstructions.trigger(seat, keyPath)
+  const known = readPieces.read(fileStateCache.shown(seat, path), counted, pieces.flatMap(piece => windowText.numbersShown(piece.content, piece.start, piece.count, anchored)), fileStateCache.roundOf(seat))
+  readCall.keepRead(seat, path, { ...fileStateCache.held(joinedContent, mtimeMs, firstStartLine, totalShownLines, parsedRanges.length > 1, anchored ? pieces[0].above : null), place: source?.place, pieces: source == null ? null : known.pieces, numbers: known.numbers }, input)
+  if (source != null) {
+    nestedInstructions.trigger(seat, path)
   }
-  if (anchor != "" && counted != null) {
-    snapshotRing.rememberAnchoredSnapshot(seat, anchor, counted.content, resolvedPath, clock.now())
+  if (anchored) {
+    for (const { start, count, content, above } of pieces) {
+      if (count == 0) continue
+      snapshotRing.rememberPart(seat, path, { content, whole: false, first: start, above, stands: [] })
+    }
   }
-  let file = readSchema.textFile(resolvedPath, joinedContent != "" ? joinedContent : blocks.join("\n"), totalShownLines, firstStartLine, totalLines)
-  file.anchor = anchor
+  let file = readSchema.textFile(path, joinedContent != "" ? joinedContent : blocks.join("\n"), totalShownLines, firstStartLine, totalLines)
   file.overCap = overCap
   return { type: "text", file, shown: { ...view, lineAnchors: anchored && totalShownLines > 0, preRendered: combinedRendered, modelRendered: resultText.changed(combinedRendered, modelRendered) } }
 }

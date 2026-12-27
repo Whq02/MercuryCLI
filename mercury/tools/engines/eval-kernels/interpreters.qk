@@ -95,7 +95,7 @@ function pythonCandidates(cwd: string): string[] uses files, shell {
     candidates.push(explicit)
   }
   const active = (hostEnv.windowVar("VIRTUAL_ENV") ?? "").trim()
-  for (const dir of [active, paths.join(filesPath.style(), cwd, ".venv")]) {
+  for (const dir of [active, trust.hasYes(cwd) ? paths.join(filesPath.style(), cwd, ".venv") : ""]) {
     if (dir != "") {
       const bin = pythonProject.venvPythonPath(dir)
       if (!candidates.includes(bin) && folders.exists(bin)) {
@@ -140,6 +140,10 @@ function packKey(language: string): string {
   return language == "py" ? "python" : "node"
 }
 
+function pathPython(): string uses files, shell {
+  return files.system() == "macos" && which.whichSync("python3", "window") == "/usr/bin/python3" ? appleTools.behindStandIn("python3") : "python3"
+}
+
 function choice(language: string, cwd: string, settle: bool): Availability uses files, shell {
   if (!flagRegistry.flagEnabled("MERCURY_EVAL")) {
     return unavailable(language, "MERCURY_EVAL is off")
@@ -155,7 +159,7 @@ function choice(language: string, cwd: string, settle: bool): Availability uses 
     return pack == null ? unavailable(language, prompts.adapterNoPack("node", optionalAdapters.hostPlatform())) : { ...available(language, pack.entry, `v${pack.version}`), carried: true }
   }
   let candidates = pythonCandidates(cwd)
-  for (const path of files.system() == "windows" ? ["python3", "python", "py"] : ["python3"]) {
+  for (const path of files.system() == "windows" ? ["python3", "python", "py"] : [pathPython()]) {
     if (!candidates.includes(path)) {
       candidates.push(path)
     }
@@ -167,6 +171,11 @@ function choice(language: string, cwd: string, settle: bool): Availability uses 
 
 function evalAvailability(cwd: string, settle?: bool): Availability[] uses files, shell {
   return [choice("py", cwd, settle == true), choice("js", cwd, settle == true)]
+}
+
+function runsNow(row: Availability): bool uses files, shell, clock {
+  const key = packKey(row.language)
+  return row.available && (row.carried != true || optionalAdapters.installedOptionalAdapter(key) != null || optionalAdapters.refusedLately(key, clock.awake()) == null)
 }
 
 function resolve(row: Availability): Availability uses files, shell, network, clock {

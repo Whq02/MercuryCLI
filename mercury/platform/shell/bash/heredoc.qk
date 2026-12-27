@@ -1,15 +1,14 @@
-const DELIMITER_TERMINATORS = [" ", "\t", "\n", "|", "&", ";", "(", ")", "<", ">"]
 const EARLY_CLOSURE_FOLLOWERS = [")", "}", "`", "|", "&", ";", "(", "<", ">"]
 
-type HeredocInfo = { fullText: string, delimiter: string, operatorStartIndex: int, operatorEndIndex: int, contentStartIndex: int, contentEndIndex: int }
+type HeredocInfo = { contentStartIndex: int, contentEndIndex: int }
 
 type HeredocExtractionResult = { processedCommand: string, heredocs: Map<string, HeredocInfo> }
 
 type ScanState = { quote: string, comment: bool }
 
-type Candidate = { operatorStartIndex: int, operatorEndIndex: int, delimiter: string, dashForm: bool, literalBody: bool, bodyStartIndex: int, bodyEndIndex: int, contentEndIndex: int, skipped: bool }
+type Candidate = { operatorStartIndex: int, operatorEndIndex: int, literalBody: bool, bodyStartIndex: int, contentEndIndex: int, skipped: bool }
 
-type Closing = { delimiterLineStart: int, contentEndIndex: int }
+type Closing = { contentEndIndex: int }
 
 type Entry = { candidate: Candidate, placeholder: string }
 
@@ -20,10 +19,6 @@ function makeSalt(): string uses random {
     out += hex[b >> 4] + hex[b & 15]
   }
   return out
-}
-
-function charAt(text: string, i: int): string {
-  return i >= 0 && i < text.length ? text[i] : ""
 }
 
 function odd(text: string, i: int): bool {
@@ -55,7 +50,7 @@ function advanceScan(text: string, from: int, to: int, mut state: ScanState) {
       state.quote = "single"
     } else if (ch == "\"" && !odd(text, i)) {
       state.quote = "double"
-    } else if (ch == "#" && (i == 0 || DELIMITER_TERMINATORS.includes(text[i - 1]))) {
+    } else if (ch == "#" && (i == 0 || shellread.delimits(text, i - 1))) {
       state.comment = true
     }
   }
@@ -122,7 +117,7 @@ function extractHeredocs(command: string, quotedOnly: bool): HeredocExtractionRe
       break
     }
     searchFrom = opIndex + 2
-    if (charAt(command, opIndex - 1) == "<" || charAt(command, opIndex + 2) == "<") {
+    if (command.charAt(opIndex - 1) == "<" || command.charAt(opIndex + 2) == "<") {
       continue
     }
     if (candidates.some(c => opIndex > c.bodyStartIndex && opIndex < c.contentEndIndex)) {
@@ -188,7 +183,7 @@ function extractHeredocs(command: string, quotedOnly: bool): HeredocExtractionRe
   let heredocs: Map<string, HeredocInfo> = new Map()
   for (const entry of entries) {
     const c = entry.candidate
-    heredocs.set(entry.placeholder, { fullText: command.slice(c.operatorStartIndex, c.operatorEndIndex) + command.slice(c.bodyStartIndex, c.contentEndIndex), delimiter: c.delimiter, operatorStartIndex: c.operatorStartIndex, operatorEndIndex: c.operatorEndIndex, contentStartIndex: c.bodyStartIndex, contentEndIndex: c.contentEndIndex })
+    heredocs.set(entry.placeholder, { contentStartIndex: c.bodyStartIndex, contentEndIndex: c.contentEndIndex })
   }
   let byContentEndDesc: Entry[] = []
   for (const entry of entries) {
@@ -207,38 +202,34 @@ function extractHeredocs(command: string, quotedOnly: bool): HeredocExtractionRe
   return { processedCommand, heredocs }
 }
 
-function wordChar(c: string): bool {
-  return (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_"
-}
-
 function parseCandidateAt(command: string, opIndex: int): Candidate | null {
   let i = opIndex + 2
-  const dashForm = charAt(command, i) == "-"
+  const dashForm = command.charAt(i) == "-"
   if (dashForm) {
     i += 1
   }
-  while (charAt(command, i) == " " || charAt(command, i) == "\t") {
+  while (command.charAt(i) == " " || command.charAt(i) == "\t") {
     i += 1
   }
   let literalBody = false
   let delimiter = ""
   let afterDelimiter = 0
-  const quoteChar = charAt(command, i)
+  const quoteChar = command.charAt(i)
   if (quoteChar == "'" || quoteChar == "\"") {
     let j = i + 1
     let body = ""
-    if (charAt(command, j) == "\\") {
+    if (command.charAt(j) == "\\") {
       body += "\\"
       j += 1
     }
     const wordStart = j
-    while (j < command.length && wordChar(command[j])) {
+    while (j < command.length && asciiKinds.wordText(command[j])) {
       j += 1
     }
     if (j == wordStart && body == "") {
       return null
     }
-    if (charAt(command, j) != quoteChar) {
+    if (command.charAt(j) != quoteChar) {
       return null
     }
     body += command.slice(wordStart, j)
@@ -248,12 +239,12 @@ function parseCandidateAt(command: string, opIndex: int): Candidate | null {
   } else {
     let j = i
     let escaped = false
-    if (charAt(command, j) == "\\") {
+    if (command.charAt(j) == "\\") {
       escaped = true
       j += 1
     }
     const wordStart = j
-    while (j < command.length && wordChar(command[j])) {
+    while (j < command.length && asciiKinds.wordText(command[j])) {
       j += 1
     }
     if (j == wordStart) {
@@ -263,7 +254,7 @@ function parseCandidateAt(command: string, opIndex: int): Candidate | null {
     literalBody = escaped
     afterDelimiter = j
   }
-  if (afterDelimiter < command.length && !DELIMITER_TERMINATORS.includes(command[afterDelimiter])) {
+  if (!shellread.delimits(command, afterDelimiter)) {
     return null
   }
   let lineScan: ScanState = { quote: "plain", comment: false }
@@ -285,7 +276,7 @@ function parseCandidateAt(command: string, opIndex: int): Candidate | null {
   if (found == null) {
     return null
   }
-  return { operatorStartIndex: opIndex, operatorEndIndex: afterDelimiter, delimiter, dashForm, literalBody, bodyStartIndex: newlineIndex, bodyEndIndex: found.delimiterLineStart, contentEndIndex: found.contentEndIndex, skipped: false }
+  return { operatorStartIndex: opIndex, operatorEndIndex: afterDelimiter, literalBody, bodyStartIndex: newlineIndex, contentEndIndex: found.contentEndIndex, skipped: false }
 }
 
 function findClosingDelimiter(command: string, bodyStart: int, delimiter: string, dashForm: bool): Closing | null {
@@ -304,7 +295,7 @@ function findClosingDelimiter(command: string, bodyStart: int, delimiter: string
       stripped = stripped.slice(tabs)
     }
     if (stripped == delimiter) {
-      return { delimiterLineStart: lineStart, contentEndIndex: lineEnd }
+      return { contentEndIndex: lineEnd }
     }
     if (stripped.startsWith(delimiter) && stripped.length > delimiter.length && EARLY_CLOSURE_FOLLOWERS.includes(stripped[delimiter.length])) {
       return null

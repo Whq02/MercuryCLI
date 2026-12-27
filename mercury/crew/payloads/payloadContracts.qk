@@ -7,7 +7,7 @@ const SYMBOL_KINDS = ["function", "method", "constructor", "class", "interface",
 const SYMBOL_ACTIONS = ["added", "removed", "modified", "renamed"]
 const MERGE_STATUSES = ["landed", "set_aside", "merge_blocked"]
 const MERGE_REASONS = ["verify_failed", "verify_timed_out", "diagnostics", "conflicts", "reconcile_failed", "outside_leases", "leased_elsewhere", "target_overlap", "target_moved", "target_busy", "no_target", "lane_unreadable", "interrupted"]
-const MERGE_STAGES = ["fast_forward", "disjoint", "line_merge", "reconciled"]
+const MERGE_STAGES = ["fast_forward", "disjoint", "line_merge", "reconciled", "uncommitted"]
 const VERIFICATION_STATES = ["verified", "unverified", "diagnostics_clean", "failed", "timed_out"]
 const STAMPED_KEYS = ["origin", "source", "agent"]
 const PASS_ON_FIELDS = "{schema, from: a crewmate's id or name, \"self\" or \"main\", kinds?: the kinds to pass on}"
@@ -151,14 +151,6 @@ function received(value: json.Value, present: bool): string {
   }
 }
 
-function units(written: string): int {
-  let total = 0
-  for (const each of written) {
-    total += each.codePointAt(0) > 0xffff ? 2 : 1
-  }
-  return total
-}
-
 function plain(path: string, message: resultText.Pair): Issue {
   return { path, message, keys: [], arms: [] }
 }
@@ -180,7 +172,7 @@ function check(shape: Shape, value: json.Value, present: bool, at: string, mut i
         issues.push(plain(at, resultText.format(crewResultWords.EXPECTED, [["type", "string"], ["value", received(value, present)]])))
         return
       }
-      const size = units(value.string)
+      const size = utf8.count(value.string)
       if (shape.min >= 0 && size < shape.min) {
         issues.push(plain(at, resultText.format(crewResultWords.STRING_MIN, [["limit", `${shape.min}`]])))
       }
@@ -533,21 +525,6 @@ function num(v: json.Value, key: string): int {
   return found != null && found.kind == "int" ? found.int : 0
 }
 
-function has(v: json.Value, key: string): bool {
-  return v != null && v.kind == "map" && v.map.has(key) && v.map.get(key) != null
-}
-
-function strings(v: json.Value, key: string): string[] {
-  let out: string[] = []
-  for (const each of wirecore.list(v, key)) {
-    if (each == null || each.kind != "string") {
-      continue
-    }
-    out.push(each.string)
-  }
-  return out
-}
-
 function sigil(action: string): string {
   return action == "added" ? "+" : action == "removed" ? "-" : action == "modified" ? "~" : ">"
 }
@@ -566,54 +543,54 @@ function bodyLines(payload: json.Value): Lines {
       const omitted = num(file, "omittedSymbols")
       const total = symbols.length + omitted
       const names = declared && symbols.length > 0 && symbols.length <= 3 && omitted == 0 ? `: ${symbols.map(entry => `${sigil(wirecore.text(entry, "action"))} ${wirecore.text(entry, "name")}`).join(", ")}` : ""
-      rows.push(`  ${wirecore.text(file, "path")} ${has(file, "sha256") ? `sha256 ${short(wirecore.text(file, "sha256"), 12)}` : "deleted"}${has(file, "since") ? ` since ${short(wirecore.text(file, "since"), 10)}` : ""} (${total} ${total == 1 ? "symbol" : "symbols"}${names})`)
+      rows.push(`  ${wirecore.text(file, "path")} ${wirecore.at(file, "sha256") != null ? `sha256 ${short(wirecore.text(file, "sha256"), 12)}` : "deleted"}${wirecore.at(file, "since") != null ? ` since ${short(wirecore.text(file, "since"), 10)}` : ""} (${total} ${total == 1 ? "symbol" : "symbols"}${names})`)
     }
-    return { head: has(payload, "base") ? `since ${short(wirecore.text(payload, "base"), 10)}` : "", rows: rows.concat(more(num(payload, "omittedFiles"), "files")) }
+    return { head: wirecore.at(payload, "base") != null ? `since ${short(wirecore.text(payload, "base"), 10)}` : "", rows: rows.concat(more(num(payload, "omittedFiles"), "files")) }
   }
   if (kind == "test_results") {
     let facts = [`${wirecore.text(payload, "framework")}: ${num(payload, "passed")} passed, ${num(payload, "failed")} failed, ${num(payload, "skipped")} skipped${num(payload, "errored") > 0 ? `, ${num(payload, "errored")} errored` : ""}`]
-    if (has(payload, "verdict")) {
+    if (wirecore.at(payload, "verdict") != null) {
       facts.push(wirecore.text(payload, "verdict"))
     }
     if (payload != null && payload.kind == "map" && payload.map.has("exitCode")) {
-      facts.push(`exit ${has(payload, "exitCode") ? `${num(payload, "exitCode")}` : "none"}`)
+      facts.push(`exit ${wirecore.at(payload, "exitCode") != null ? `${num(payload, "exitCode")}` : "none"}`)
     }
-    if (has(payload, "tree")) {
+    if (wirecore.at(payload, "tree") != null) {
       facts.push(`tree ${short(wirecore.text(payload, "tree"), 10)}`)
     }
-    const command = strings(payload, "command").join(" ")
-    if (has(payload, "command") && command.length <= RENDERED_COMMAND) {
+    const command = wirecore.texts(payload, "command").join(" ")
+    if (wirecore.at(payload, "command") != null && command.length <= RENDERED_COMMAND) {
       facts.push(`ran ${command}`)
     }
     const runId = wirecore.text(payload, "runId")
-    const named = !declared && strings(payload, "source").some(ref => ref.endsWith(`/${runId}`))
+    const named = !declared && wirecore.texts(payload, "source").some(ref => ref.endsWith(`/${runId}`))
     let rows: string[] = []
     for (const failure of wirecore.list(payload, "failures")) {
-      rows.push(`  FAIL ${wirecore.text(failure, "node")}${has(failure, "file") ? ` (${wirecore.text(failure, "file")}${has(failure, "line") ? `:${num(failure, "line")}` : ""})` : ""}: ${wirecore.text(failure, "message")}`)
+      rows.push(`  FAIL ${wirecore.text(failure, "node")}${wirecore.at(failure, "file") != null ? ` (${wirecore.text(failure, "file")}${wirecore.at(failure, "line") != null ? `:${num(failure, "line")}` : ""})` : ""}: ${wirecore.text(failure, "message")}`)
     }
     return { head: `${named ? "" : `${runId} `}${facts.join("; ")}`, rows: rows.concat(more(num(payload, "omittedFailures"), "failures")) }
   }
   if (kind == "diagnostics") {
     const errors = wirecore.list(payload, "errors")
     const total = errors.length + num(payload, "omittedErrors")
-    const unchecked = strings(payload, "unchecked")
+    const unchecked = wirecore.texts(payload, "unchecked")
     const unreported = unchecked.length + num(payload, "omittedUnchecked")
     const checked = num(payload, "checked")
     const report = unreported == 0 ? "" : `; no language-server report for ${unchecked.length > 0 ? `${unchecked.join(", ")}${num(payload, "omittedUnchecked") > 0 ? ` and ${num(payload, "omittedUnchecked")} more` : ""}` : `${unreported} changed ${unreported == 1 ? "file" : "files"}`}`
     let rows: string[] = []
     for (const error of errors) {
-      rows.push(`  ${wirecore.text(error, "path")}:${num(error, "line")}${has(error, "code") ? ` ${wirecore.text(error, "code")}` : ""}${has(error, "source") ? ` (${wirecore.text(error, "source")})` : ""}: ${wirecore.text(error, "message")}`)
+      rows.push(`  ${wirecore.text(error, "path")}:${num(error, "line")}${wirecore.at(error, "code") != null ? ` ${wirecore.text(error, "code")}` : ""}${wirecore.at(error, "source") != null ? ` (${wirecore.text(error, "source")})` : ""}: ${wirecore.text(error, "message")}`)
     }
-    return { head: `${total} ${total == 1 ? "error" : "errors"}${has(payload, "checked") ? ` in ${checked} checked ${checked == 1 ? "file" : "files"}` : ""}${report}`, rows: rows.concat(more(num(payload, "omittedErrors"), "errors")) }
+    return { head: `${total} ${total == 1 ? "error" : "errors"}${wirecore.at(payload, "checked") != null ? ` in ${checked} checked ${checked == 1 ? "file" : "files"}` : ""}${report}`, rows: rows.concat(more(num(payload, "omittedErrors"), "errors")) }
   }
   if (kind == "lease_handoff") {
-    return { head: `${wirecore.text(payload, "fromAgent")} -> ${wirecore.text(payload, "toAgent")}${has(payload, "commitSha") ? ` at ${short(wirecore.text(payload, "commitSha"), 10)}` : ""}: ${strings(payload, "paths").join(", ")}`, rows: [] }
+    return { head: `${wirecore.text(payload, "fromAgent")} -> ${wirecore.text(payload, "toAgent")}${wirecore.at(payload, "commitSha") != null ? ` at ${short(wirecore.text(payload, "commitSha"), 10)}` : ""}: ${wirecore.texts(payload, "paths").join(", ")}`, rows: [] }
   }
   if (kind == "cited_source") {
     let rows: string[] = []
     let any = false
     for (const cited of wirecore.list(payload, "citations")) {
-      if (has(cited, "unresolved")) {
+      if (wirecore.at(cited, "unresolved") != null) {
         continue
       }
       any = true
@@ -622,7 +599,7 @@ function bodyLines(payload: json.Value): Lines {
       const stop = range.length > 1 ? range[1] : null
       const first = start != null && start.kind == "int" ? start.int : 0
       const last = stop != null && stop.kind == "int" ? stop.int : first
-      rows.push(`  ${wirecore.text(cited, "path")}:${first}${last == first ? "" : `-${last}`} sha256 ${short(wirecore.text(cited, "sha256"), 12)}${has(cited, "changedSince") ? " (the file has changed since these lines were taken)" : ""}`)
+      rows.push(`  ${wirecore.text(cited, "path")}:${first}${last == first ? "" : `-${last}`} sha256 ${short(wirecore.text(cited, "sha256"), 12)}${wirecore.at(cited, "changedSince") != null ? " (the file has changed since these lines were taken)" : ""}`)
       const lines = wirecore.text(cited, "text").split("\n")
       for (let i = 0; i < lines.length; i += 1) {
         rows.push(`    ${first + i}| ${lines[i]}`)
@@ -639,35 +616,35 @@ function bodyLines(payload: json.Value): Lines {
   }
   const verification = wirecore.at(payload, "verification")
   const checked = num(verification, "checked")
-  const covered = has(verification, "checked") ? ` in ${checked} of ${checked + num(verification, "unchecked")} changed files` : ""
+  const covered = wirecore.at(verification, "checked") != null ? ` in ${checked} of ${checked + num(verification, "unchecked")} changed files` : ""
   const state = wirecore.text(verification, "state")
-  let headParts = [`${wirecore.text(payload, "laneId")} ${wirecore.text(payload, "status")}${has(payload, "reason") ? ` ${wirecore.text(payload, "reason")}` : ""}${has(payload, "commitSha") ? ` ${short(wirecore.text(payload, "commitSha"), 10)}` : ""}${has(payload, "target") ? ` on ${wirecore.text(payload, "target")}` : ""}${has(payload, "stage") ? ` (${wirecore.text(payload, "stage")})` : ""}`]
+  let headParts = [`${wirecore.text(payload, "laneId")} ${wirecore.text(payload, "status")}${wirecore.at(payload, "reason") != null ? ` ${wirecore.text(payload, "reason")}` : ""}${wirecore.at(payload, "commitSha") != null ? ` ${short(wirecore.text(payload, "commitSha"), 10)}` : ""}${wirecore.at(payload, "target") != null ? ` on ${wirecore.text(payload, "target")}` : ""}${wirecore.at(payload, "stage") != null ? ` (${wirecore.text(payload, "stage")})` : ""}`]
   if (verification != null) {
     if (state == "diagnostics_clean") {
       headParts.push(`diagnostics clean${covered} (no verify command)`)
-    } else if (state == "unverified" && has(verification, "command")) {
-      headParts.push(unverifiedWords(wirecore.text(verification, "command"), has(verification, "started")))
+    } else if (state == "unverified" && wirecore.at(verification, "command") != null) {
+      headParts.push(unverifiedWords(wirecore.text(verification, "command"), wirecore.at(verification, "started") != null))
     } else {
-      const exit = verification.kind == "map" && verification.map.has("exitCode") ? `: exit ${has(verification, "exitCode") ? `${num(verification, "exitCode")}` : "none"}` : ""
-      headParts.push(`${state}${has(verification, "command") ? ` by ${wirecore.text(verification, "command")}` : ""}${exit}${has(verification, "durationMs") ? ` in ${num(verification, "durationMs")}ms` : ""}${has(verification, "diagnostics") ? `, ${num(verification, "diagnostics")} diagnostics${covered}` : ""}`)
+      const exit = verification.kind == "map" && verification.map.has("exitCode") ? `: exit ${wirecore.at(verification, "exitCode") != null ? `${num(verification, "exitCode")}` : "none"}` : ""
+      headParts.push(`${state}${wirecore.at(verification, "command") != null ? ` by ${wirecore.text(verification, "command")}` : ""}${exit}${wirecore.at(verification, "durationMs") != null ? ` in ${num(verification, "durationMs")}ms` : ""}${wirecore.at(verification, "diagnostics") != null ? `, ${num(verification, "diagnostics")} diagnostics${covered}` : ""}`)
     }
   }
   const ran = wirecore.at(wirecore.at(payload, "reconciler"), "ran")
   if (ran != null && ran.kind == "bool" && ran.bool) {
     headParts.push("a reconciler round ran")
   }
-  if (has(payload, "laneBranch")) {
-    headParts.push(`work kept on ${wirecore.text(payload, "laneBranch")}${has(payload, "laneTip") ? ` at ${short(wirecore.text(payload, "laneTip"), 10)}` : ""}`)
+  if (wirecore.at(payload, "laneBranch") != null) {
+    headParts.push(`work kept on ${wirecore.text(payload, "laneBranch")}${wirecore.at(payload, "laneTip") != null ? ` at ${short(wirecore.text(payload, "laneTip"), 10)}` : ""}`)
   }
-  if (has(payload, "next")) {
+  if (wirecore.at(payload, "next") != null) {
     headParts.push(`next: ${wirecore.text(payload, "next")}`)
   }
   let rows: string[] = []
   for (const conflict of wirecore.list(payload, "conflicts")) {
-    rows.push(`  conflict ${wirecore.text(conflict, "path")}${has(conflict, "regions") ? ` (${num(conflict, "regions")} ${num(conflict, "regions") == 1 ? "region" : "regions"})` : ""}`)
+    rows.push(`  conflict ${wirecore.text(conflict, "path")}${wirecore.at(conflict, "regions") != null ? ` (${num(conflict, "regions")} ${num(conflict, "regions") == 1 ? "region" : "regions"})` : ""}`)
   }
   rows = rows.concat(more(num(payload, "omittedConflicts"), "conflicts"))
-  const paths = strings(payload, "paths")
+  const paths = wirecore.texts(payload, "paths")
   if (paths.length > 0) {
     rows.push(`  paths: ${paths.join(", ")}${num(payload, "omittedPaths") > 0 ? ` and ${num(payload, "omittedPaths")} more` : ""}`)
   }
@@ -690,7 +667,7 @@ function renderCrewPayload(payload: json.Value): string | null {
   if (kind == "cited_source" && lines.rows.length == 0) {
     return null
   }
-  const source = strings(payload, "source")
+  const source = wirecore.texts(payload, "source")
   const stamp = wirecore.text(payload, "origin") == "observed" ? `observed ${regex.replace(LINE_BREAKS, source.length == 0 ? "" : source[source.length - 1], " ")}${source.length > 1 ? ` +${source.length - 1}` : ""}` : "declared"
   return [`[${kind} ${stamp}]${lines.head == "" ? "" : ` ${onOneRow(lines.head)}`}`, ...lines.rows.map(row => onOneRow(row))].join("\n")
 }

@@ -1,5 +1,7 @@
 type Bound = { native: int, job: int, checked: int, error: string }
 
+type Boundary = { closed: bool, callback: string }
+
 const NATIVE = 1
 const JOB = 2
 const GUARD = "rt_fault.entered"
@@ -11,6 +13,70 @@ function requested(t: schema.Tree, b: schema.Table): bool {
   if (decl == null || t.nodes[decl].tag != tag.GLOBAL) { return false }
   const value = t.nodes[decl].kids[1]
   return t.nodes[value].tag == tag.BOOL_LIT && t.nodes[value].text == "true"
+}
+
+function implicit(t: schema.Tree, id: int): bool {
+  return !t.files[syntax.unit(t, t.nodes[id].tok)].supplied
+}
+
+function site(t: schema.Tree, id: int, root: int): int {
+  if (id < 0) { return -1 }
+  if (t.nodes[id].ref == root && t.nodes[id].tag != tag.PARAMS) { return t.nodes[id].tok }
+  for (const kid of t.nodes[id].kids) {
+    const found = site(t, kid, root)
+    if (found >= 0) { return found }
+  }
+  return -1
+}
+
+function callback(t: schema.Tree, caller: int, root: int): Boundary {
+  const at = site(t, caller, root)
+  const name = syntax.named(bindings.moduleOf(t, root), t.nodes[root].text)
+  const fix = `cannot bound an indirect call through ${name}: compile with --checked-recursion or put const CHECKED_RECURSION = true in the file that declares main`
+  return { closed: false, callback: diag.at(t, at < 0 ? t.nodes[caller].tok : at, fix) }
+}
+
+function boundary(t: schema.Tree, b: schema.Table): Boundary {
+  const unknown: Boundary = { closed: false, callback: "" }
+  if (b.mains.length == 0 || t.verified.size > 0) { return unknown }
+  const live = b.named.size > 0 ? b.named : growth.reached(t, b)
+  let within: Map<int, bool> = new Map()
+  let outside: Map<int, bool> = new Map()
+  let used: int[] = []
+  let offered: int[] = []
+  let types: Map<int, bool> = new Map()
+  let crossed = false
+  for (const caller of live.keys()) {
+    if (implicit(t, caller)) {
+      growth.named(t, b, caller, within, used)
+      continue
+    }
+    const before = offered.length
+    growth.named(t, b, caller, outside, offered)
+    for (let i = before; i < offered.length; i += 1) {
+      const root = offered[i]
+      if (!implicit(t, root)) { continue }
+      crossed = true
+      if (memory.callable(t, b, t.nodes[root].ty, types)) { return callback(t, caller, root) }
+      if (t.nodes[root].tag == tag.FN) {
+        for (const param of callers.paramsOf(t, root)) {
+          if (memory.callable(t, b, t.nodes[param].ty, types)) { return callback(t, caller, root) }
+        }
+      }
+    }
+  }
+  for (const root of used) {
+    if (!implicit(t, root)) { return unknown }
+  }
+  return { closed: crossed, callback: "" }
+}
+
+function inside(program: schema.Program, path: int[], to: int): bool {
+  for (let k = path.length - 1; k >= 0; k -= 1) {
+    if (!program.functions[path[k]].library) { return false }
+    if (path[k] == to) { return true }
+  }
+  return false
 }
 
 function frame(mut a: schema.Code, name: string, need: int): bool {
@@ -153,6 +219,8 @@ function deepest(program: schema.Program, frames: Map<string, int>, names: Map<s
 }
 
 function report(program: schema.Program, target: schema.Target, frames: Map<string, int>): Bound {
+  const edge = program.boundary
+  const closed = edge != null && edge.closed
   const chains = runtime(program, frames)
   if (chains != "") {
     return refused(chains)
@@ -202,7 +270,8 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
       const intrinsic = (op & 127) == opcode.INTR
       if (intrinsic || call == "rt_job.call") {
         if (!intrinsic || call.startsWith(closures.INVOKE)) {
-          if (program.checkedRecursion != true) {
+          if (program.checkedRecursion != true && !(p.library && closed)) {
+            if (p.library && edge != null && edge.callback != "") { return refused(edge.callback) }
             return refused(`${place(p, k)}: cannot bound an indirect call: call the function by name or use --checked-recursion`)
           }
           checked = checked | (intrinsic ? NATIVE : JOB)
@@ -221,7 +290,8 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
         continue
       }
       if (state[to] == 1) {
-        if (program.checkedRecursion != true) {
+        if (program.checkedRecursion != true && !(closed && inside(program, path, to))) {
+          if (p.library && edge != null && edge.callback != "") { return refused(edge.callback) }
           const callee = suspended ? name.slice(0, name.length - 1) : name
           return refused(`${place(p, k)}: cannot bound recursion through ${callee}: use a loop or compile with --checked-recursion`)
         }

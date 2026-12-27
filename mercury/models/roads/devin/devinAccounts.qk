@@ -19,7 +19,7 @@ type DevinSignIn = { token: string, signedInAtMs: int, expiredMessage?: string }
 
 type DevinCredential = { token: string, source: string }
 
-type DevinAccountRef = { provider: string, kind: string, label: string, source: string }
+type DevinAccountRef = { kind: string, label: string }
 
 type Exchanged = { token: string, error: string }
 
@@ -27,20 +27,24 @@ function devinAuthPathForDisplay(): string uses files, shell {
   return paths.join(filesPath.style(), settings.home() ?? ".", AUTH_FILE_NAME)
 }
 
-function readAuthFile(): DevinAuthFile uses files, shell {
+function heldAuthFile(): DevinAuthFile uses files, shell fails files.Denied {
   try {
     const file: DevinAuthFile = json.parse(files.read(devinAuthPathForDisplay()))
     return file
-  } catch {
+  } catch (e: files.NotFound | json.BadJson | json.Mismatch) {
+    return { version: 1 }
+  }
+}
+
+function readAuthFile(): DevinAuthFile uses files, shell {
+  return heldAuthFile() catch {
     return { version: 1 }
   }
 }
 
 function writeAuthFile(signIn: SignInFacts | null): string uses files, shell {
-  const record: DevinAuthFile = { ...readAuthFile(), version: 1, signIn }
-  try {
-    signInLedger.publishSignInRecord(devinAuthPathForDisplay(), `${json.stringify(record)}\n`)
-  } catch (e: Denied | NotFound) {
+  const empty: DevinAuthFile = { version: 1 }
+  if (!signInLedger.changeFacts(devinAuthPathForDisplay(), empty, file => ({ ...file, version: 1, signIn }))) {
     return `${devinAuthPathForDisplay()} could not be written`
   }
   signInLedger.noteCredentialChange()
@@ -56,10 +60,10 @@ door function signInToken(): string | null uses secrets, files, shell {
   }
 }
 
-door function keepSignInToken(token: string | null): string uses secrets, files, shell {
+door function keepSignInToken(token: string | null): string uses secrets, files, shell, clock {
   try {
     if (token != null) {
-      secureStorage.set(SIGN_IN_SECRET, token ?? "")
+      secureStorage.set(SIGN_IN_SECRET, token)
     } else if (secureStorage.marked(SIGN_IN_SECRET)) {
       secureStorage.remove(SIGN_IN_SECRET)
     }
@@ -80,7 +84,7 @@ door function storedDevinKey(): string | null uses secrets, files, shell {
   }
 }
 
-function takenOver(record: json.Value) uses files, shell, secrets {
+function takenOver(record: json.Value) uses files, shell, secrets, clock {
   const signIn = wirecore.at(record, "signIn")
   const token = wirecore.text(signIn, "token").trim()
   if (token == "" || keepSignInToken(token) != "") {
@@ -96,10 +100,10 @@ function readDevinSignIn(): DevinSignIn | null uses files, shell, secrets {
   if (token == null || facts == null) {
     return null
   }
-  return { token: token ?? "", signedInAtMs: facts.signedInAtMs, expiredMessage: facts.expiredMessage != "" ? facts.expiredMessage : null }
+  return { token: token, signedInAtMs: facts.signedInAtMs, expiredMessage: facts.expiredMessage != "" ? facts.expiredMessage : null }
 }
 
-function disconnectDevinSignIn(): string uses files, shell, secrets {
+function disconnectDevinSignIn(): string uses files, shell, secrets, clock {
   const trouble = keepSignInToken(null)
   return trouble != "" ? trouble : writeAuthFile(null)
 }
@@ -116,16 +120,17 @@ door function envDevinKey(): string uses secrets {
   return (secrets.env(DEVIN_ENV_KEY) ?? "").trim()
 }
 
-function preferredDevinCredential(): DevinCredential | null uses files, shell, secrets {
-  const envKey = envDevinKey()
-  if (envKey != "") {
-    return { token: envKey, source: "env" }
-  }
+function signInSends(): bool uses files, shell, secrets {
   const signIn = readDevinSignIn()
-  if (signIn != null && signIn.expiredMessage == null) {
-    return { token: signIn.token, source: "sign-in" }
+  return (envDevinKey() == "" || setAside.isAside("devin", "api-key")) && signIn != null && signIn.expiredMessage == null && !setAside.isAside("devin", "sign-in")
+}
+
+function preferredDevinCredential(): DevinCredential | null uses files, shell, secrets {
+  if (signInSends()) {
+    return { token: readDevinSignIn()?.token ?? "", source: "sign-in" }
   }
-  return null
+  const envKey = envDevinKey()
+  return envKey == "" ? null : { token: envKey, source: "env" }
 }
 
 function resolveDevinCredential(): DevinCredential | null uses files, shell, clock, random, screen, secrets {
@@ -135,10 +140,10 @@ function resolveDevinCredential(): DevinCredential | null uses files, shell, clo
   }
   const fromCommand = providerKeyCommand.resolveProviderKeyCommand("devin")
   if (fromCommand != null) {
-    return { token: fromCommand ?? "", source: "stored" }
+    return { token: fromCommand, source: "stored" }
   }
   const stored = storedDevinKey()
-  return stored != null ? { token: stored ?? "", source: "stored" } : null
+  return stored != null ? { token: stored, source: "stored" } : null
 }
 
 function devinWireCredential(token: string): string {
@@ -155,9 +160,9 @@ function resolveDevinAccount(): DevinAccountRef | null uses files, shell, clock,
     return null
   }
   if (credential.source == "sign-in") {
-    return { provider: "devin", kind: "sign-in", label: DEVIN_SIGN_IN_LABEL, source: "sign-in" }
+    return { kind: "sign-in", label: DEVIN_SIGN_IN_LABEL }
   }
-  return { provider: "devin", kind: "api-key", label: credential.source == "env" ? `${DEVIN_ENV_KEY} (env)` : "Devin API key (stored, auth-scoped)", source: credential.source }
+  return { kind: "api-key", label: credential.source == "env" ? `${DEVIN_ENV_KEY} (env)` : "Devin API key (stored, auth-scoped)" }
 }
 
 function buildDevinAuthorizeUrl(challenge: string, state: string, callbackPort: int): string {
@@ -242,6 +247,7 @@ function runDevinConnect(mode: string): int uses files, screen, shell, network, 
   }
   const url = buildDevinAuthorizeUrl(challenge, state, listener.port)
   SignInFlow.offer(url)
+  SignInFlow.waited("waiting", "", url, 0, note)
   SignInFlow.show(cardLines(mode == "headless", note, url))
   authCodeListener.openBrowser(url)
   let code = ""
@@ -312,10 +318,7 @@ function runDevinConnect(mode: string): int uses files, screen, shell, network, 
     authCodeListener.settleBrowser("Devin", false, "", "", written)
     return SignInFlow.landed(devinLogin.devinConnectFailedReceipt(written), false)
   }
-  try {
-    signInLedger.recordSignIn("devin", "subscription")
-  } catch (e: shell.NotStarted) {
-  }
+  signInLedger.recordSignIn("devin", "subscription")
   if (SignInFlow.asked().cancel) {
     return 1
   }

@@ -1,0 +1,56 @@
+type Door = "own" | "cloud" | "gateway"
+
+const CLOUD_BETAS = [betaHeaders.MESSAGE_EFFORT_BETA_HEADER, betaHeaders.CONTEXT_MANAGEMENT_BETA_HEADER]
+const GATEWAY_BETAS = [betaHeaders.TOOL_SEARCH_BETA_HEADER_1P]
+const EXTRAS = ["beta", "extra inputs", "defer_loading", "tool_reference", "cache_control", "eager_input_streaming", "strict", "output_config", "context_management"]
+
+ring(16) let refusing: string[] = []
+
+door function refuses(endpoint: string): bool {
+  return refusing.includes(endpoint)
+}
+
+door function refused(endpoint: string) {
+  refusing.push(endpoint)
+}
+
+function keyOf(target: route.Target): string {
+  return target.endpoint ?? target.family
+}
+
+function home(target: route.Target): bool {
+  return target.wire == "anthropic" && (target.family == "anthropic" || target.family == "local")
+}
+
+function of(target: route.Target): Door uses shell {
+  if (home(target)) {
+    return providers.isFirstPartyAnthropicBaseUrl() ? "own" : "gateway"
+  }
+  return completions.has(target.variant, "cloud") && !refuses(keyOf(target)) ? "cloud" : "gateway"
+}
+
+function levels(target: route.Target, selector: string): Map<string, string> uses files, shell {
+  const seen = home(target) ? target : route.pick(selector)
+  if (seen != null && (home(target) || modelEffort.modelSupportsEffort(seen))) {
+    return modelEffort.servedLevels(seen)
+  }
+  const known = modelNames.firstPartyNameToCanonical(target.model)
+  return builtInModelTable.declares(known) ? modelEffort.servedLevels(anthropicfamily.homeLane(known)) : new Map()
+}
+
+function betasTaken(target: route.Target, requested: string[]): string[] uses shell {
+  if (home(target)) {
+    return requested
+  }
+  const taken = of(target) == "cloud" ? CLOUD_BETAS : GATEWAY_BETAS
+  return requested.filter(beta => taken.includes(beta))
+}
+
+function extrasRefused(target: route.Target, fault: dialog.Fault): bool uses shell {
+  const words = (fault.wire ?? fault.message).toLowerCase()
+  if (target.wire != "anthropic" || home(target) || of(target) != "cloud" || fault.status != 400 || !EXTRAS.some(extra => words.includes(extra))) {
+    return false
+  }
+  refused(keyOf(target))
+  return true
+}

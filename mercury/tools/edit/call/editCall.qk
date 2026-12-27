@@ -1,22 +1,16 @@
 type Refusal = { message: string, modelMessage?: string }
 
+const PLACES_NAMED = 4
+
 function refusedWords(words: resultText.Pair): Refusal {
   return { message: words.today, modelMessage: resultText.changed(words.today, words.text) }
 }
 
 type Edited = { text: string, modelText?: string, result: json.Value, effect: dialog.ToolEffect }
 
-type Input = { file_path: string, old_string: string | null, new_string: string | null, replace_all: bool, expected_anchor: string, hunks: editHunks.EditHunkInput[], append: string, section: string }
+type Input = { file_path: string, old_string: string | null, new_string: string | null, replace_all: bool, dated: bool, hunks: editHunks.EditHunkInput[], append: string, section: string }
 
-type Planned = { updatedFile: string, patch: diff.StructuredPatchHunk[], reportedOldString: string, reportedNewString: string, what: string, occurrences: int | null, endingChanges: filesFile.EndingChange[] | null, rawUpdated: string | null, freshLineAnchors: string }
-
-function text(args: Map<string, json.Value>, name: string): string | null {
-  const v = args.get(name)
-  if (v == null || v.kind != "string") {
-    return null
-  }
-  return v.string
-}
+type Planned = { updatedFile: string, patch: diff.StructuredPatchHunk[], reportedOldString: string, reportedNewString: string, what: string, occurrences: int | null, endingChanges: filesFile.EndingChange[] | null, rawUpdated: string | null, freshLineAnchors: string, verbatim: bool }
 
 function input(given: json.Value): Input {
   let args: Map<string, json.Value> = new Map()
@@ -30,18 +24,18 @@ function input(given: json.Value): Input {
       if (item == null || item.kind != "map") {
         continue
       }
-      const insert = text(item.map, "insert")
+      const insert = jsonvalue.textOf(item.map.get("insert"))
       if (insert == "before") {
-        hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "", insert: "before" })
+        hunks.push({ lines: jsonvalue.textOf(item.map.get("lines")) ?? "", replace: jsonvalue.textOf(item.map.get("replace")) ?? "", insert: "before" })
       } else if (insert == "after") {
-        hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "", insert: "after" })
+        hunks.push({ lines: jsonvalue.textOf(item.map.get("lines")) ?? "", replace: jsonvalue.textOf(item.map.get("replace")) ?? "", insert: "after" })
       } else {
-        hunks.push({ lines: text(item.map, "lines") ?? "", replace: text(item.map, "replace") ?? "" })
+        hunks.push({ lines: jsonvalue.textOf(item.map.get("lines")) ?? "", replace: jsonvalue.textOf(item.map.get("replace")) ?? "" })
       }
     }
   }
   const all = args.get("replace_all")
-  return { file_path: text(args, "file_path") ?? "", old_string: text(args, "old_string"), new_string: text(args, "new_string"), replace_all: all != null && ((all.kind == "bool" && all.bool) || (all.kind == "string" && all.string == "true")), expected_anchor: text(args, "expected_anchor") ?? "", hunks, append: text(args, "append") ?? "", section: text(args, "section") ?? "" }
+  return { file_path: jsonvalue.textOf(args.get("file_path")) ?? "", old_string: jsonvalue.textOf(args.get("old_string")), new_string: jsonvalue.textOf(args.get("new_string")), replace_all: all != null && ((all.kind == "bool" && all.bool) || (all.kind == "string" && all.string == "true")), dated: (jsonvalue.textOf(args.get("expected_anchor")) ?? "") != "", hunks, append: jsonvalue.textOf(args.get("append")) ?? "", section: jsonvalue.textOf(args.get("section")) ?? "" }
 }
 
 function editMode(given: Input): fileFacts.EditMode uses shell {
@@ -67,27 +61,31 @@ function modeShapeRefusal(given: Input, mode: fileFacts.EditMode) uses shell fai
   if (usingHunks && ((given.old_string ?? "") != "" || (given.new_string ?? "") != "" || given.section != "" || given.append != "" || given.replace_all)) {
     fail refusedWords(editResultWords.EXCLUSIVE)
   }
-  if (usingHunks && given.expected_anchor == "") {
-    let qualified = true
-    for (const hunk of given.hunks) {
-      if (lineAnchors.parseHashedLinesSpelling(hunk.lines) == null) {
-        qualified = false
-      }
-    }
-    if (!qualified) {
-      fail refusedWords(resultText.append(editResultWords.ANCHOR, editResultWords.ANCHORED))
-    }
-  }
 }
 
 function withoutReadPrefixes(given: Input, referenceText: string, read: fileStateCache.FileState | null): Input fails editMatching.Refused {
   let hunks: editHunks.EditHunkInput[] = []
   for (const hunk of given.hunks) {
-    hunks.push({ ...hunk, replace: editMatching.stripSequentialReadPrefixes(hunk.replace, referenceText, read, false) })
+    hunks.push({ ...hunk, replace: editMatching.withoutReadRows(hunk.replace, referenceText, read, editHunks.firstLineOf(hunk)) })
   }
   const oldString = given.old_string
   const newString = given.new_string
-  return { ...given, old_string: oldString == null ? null : editMatching.stripSequentialReadPrefixes(oldString, referenceText, read, true), new_string: newString == null ? null : editMatching.stripSequentialReadPrefixes(newString, referenceText, read, false), append: given.append == "" ? "" : editMatching.stripSequentialReadPrefixes(given.append, referenceText, read, false), hunks }
+  const append = given.append == "" ? "" : editMatching.withoutReadRows(given.append, referenceText, read, 0)
+  if (oldString == null || newString == null) {
+    return { ...given, new_string: newString == null ? null : editMatching.withoutReadRows(newString, referenceText, read, 0), append, hunks }
+  }
+  const texts = editMatching.editWithoutReadRows(oldString, newString, referenceText, read)
+  return { ...given, old_string: texts.old, new_string: texts.new, append, hunks }
+}
+
+function withKeys(given: Input, content: string): Input uses secrets {
+  const places = storedKeys.placesOf(content)
+  if (places.length == 0) {
+    return given
+  }
+  const old = given.old_string
+  const next = given.new_string
+  return { ...given, old_string: old == null ? null : storedKeys.restoredText(old, places), new_string: next == null ? null : storedKeys.restoredText(next, places), append: storedKeys.restoredText(given.append, places) }
 }
 
 function patchOf(path: string, before: string, after: string): diff.StructuredPatchHunk[] {
@@ -98,10 +96,10 @@ function patchOf(path: string, before: string, after: string): diff.StructuredPa
 }
 
 function planned(updatedFile: string, patch: diff.StructuredPatchHunk[], oldString: string, newString: string, what: string): Planned {
-  return { updatedFile, patch, reportedOldString: oldString, reportedNewString: newString, what, occurrences: null, endingChanges: null, rawUpdated: null, freshLineAnchors: "" }
+  return { updatedFile, patch, reportedOldString: oldString, reportedNewString: newString, what, occurrences: null, endingChanges: null, rawUpdated: null, freshLineAnchors: "", verbatim: false }
 }
 
-function touchedLines(given: Input, mode: fileFacts.EditMode, content: string): readThrough.LineRange[] | null {
+function touchedLines(given: Input, mode: fileFacts.EditMode, content: string, shown: lineAnchors.Given[]): readThrough.LineRange[] | null {
   if (mode == "exact") {
     return readKnowledge.linesOfMatches(content, given.old_string ?? "", given.replace_all)
   }
@@ -109,7 +107,7 @@ function touchedLines(given: Input, mode: fileFacts.EditMode, content: string): 
     const found = sectionEdit.findSection(content, given.section)
     return found.ok ? [{ start: found.start, end: found.end }] : null
   }
-  return mode == "hunks" ? exactMatch.linesOfHunks(given.hunks) : null
+  return mode == "hunks" ? editHunks.linesOfHunks(content, given.hunks, shown) : null
 }
 
 function lineCounts(patch: diff.StructuredPatchHunk[]): int[] {
@@ -127,11 +125,10 @@ function lineCounts(patch: diff.StructuredPatchHunk[]): int[] {
   return [added, removed]
 }
 
-function editDetails(updatedFile: string, anchorChecked: bool): json.Value {
+function editDetails(updatedFile: string): json.Value {
   let map: Map<string, json.Value> = new Map()
   map.set("digest", { kind: "string", string: hash.sha256Hex(updatedFile).slice(0, 16) })
   map.set("bytes", { kind: "int", int: updatedFile.length })
-  map.set("anchorChecked", { kind: "bool", bool: anchorChecked })
   return { kind: "map", map }
 }
 
@@ -139,7 +136,7 @@ function modeWords(mode: fileFacts.EditMode): string {
   return mode == "exact" ? "exact-string" : mode
 }
 
-function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value): Edited uses files, network, clock, shell, screen, random, secrets fails Refusal {
+function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value, appendsLeft: int = 8): Edited uses files, network, clock, shell, screen, random, secrets fails Refusal {
   const startedAt = clock.now()
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
@@ -157,7 +154,6 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
     }
   }
   const mode = editMode(given)
-  const anchorChecked = given.expected_anchor != ""
   modeShapeRefusal(given, mode)
   if (checking && target.isRemotePath(given.file_path)) {
     const refusal = remoteWrite.validation(given.file_path, "Editing")
@@ -181,7 +177,8 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
   }
   let fileExists = true
   let generationAtStat: string | null = null
-  let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
+  let modified = remote == null ? 0 : remote.modified
+  let meta = syncFileRead.NO_FILE
   if (remote != null) {
     fileExists = remote.found != null
     generationAtStat = remote.generation
@@ -192,6 +189,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
       if (stats.size > fileFacts.ONE_GIB) {
         fail refusedWords(fileFacts.tooLargeToEdit(stats.size))
       }
+      modified = stats.modified / 1000000
       generationAtStat = seenLines.fileGeneration(expandedPath)
       meta = syncFileRead.readFileSyncWithMetadata(expandedPath)
     } catch (e: files.NotFound) {
@@ -206,7 +204,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
   const content = meta.content
   if (fileExists) {
     try {
-      given = withoutReadPrefixes(given, content, fileStateCache.get(seat, expandedPath))
+      given = withKeys(withoutReadPrefixes(given, content, fileStateCache.get(seat, expandedPath)), content)
     } catch (e: editMatching.Refused) {
       fail Refusal { message: e.message }
     }
@@ -214,7 +212,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
   const oldString = given.old_string ?? ""
   const newString = given.new_string ?? ""
   if (!fileExists && !(mode == "exact" && oldString == "") && mode != "append") {
-    fail Refusal { message: remote != null ? bridge.remoteMissingWords(remote.target, permissionDoor.toolPermissionContext()) : readCallTarget.friendlyNotFoundError(expandedPath, cwd) }
+    fail refusedWords(remote != null ? resultText.data(bridge.remoteMissingWords(remote.target, permissionDoor.toolPermissionContext())) : readCallTarget.missingFile(given.file_path, expandedPath, cwd))
   }
   if (fileExists && mode == "exact" && oldString == "" && content.trim() != "") {
     fail refusedWords(editResultWords.EXISTS)
@@ -223,74 +221,77 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
     if (remote != null) fail refusedWords(resultText.format(editResultWords.REMOTE_NOTEBOOK, [["host", target.remoteShellPath(expandedPath)?.host ?? "that machine"]]))
     fail refusedWords(editResultWords.NOTEBOOK)
   }
-  let hunkInput = given.hunks
-  let staleNote = ""
-  let hunkAnchor = given.expected_anchor
+  const shown = fileExists ? snapshotRing.givenOf(seat, [expandedPath], content) : []
+  const proof = mode == "hunks" && fileExists ? readKnowledge.provenByRows(seat, expandedPath, modified, content, given.hunks, shown, use.program != null, given.dated) : null
+  const refusal = proof?.refusal
+  if (refusal != null) {
+    fail refusedWords(refusal)
+  }
+  const proven = proof?.shown
+  given.hunks = proof?.hunks ?? given.hunks
+  let exact = false
   if (fileExists && !(mode == "exact" && oldString == "")) {
     const located = mode == "exact" ? editMatching.locateActualString(content, oldString) : { kind: "none" }
-    const touched = touchedLines(given, mode, content)
-    if (mode != "append") {
+    const touched = touchedLines(given, mode, content, shown)
+    exact = located.kind == "found" && exactMatch.provesItself(content, located.actual, given.replace_all, fileStateCache.shown(seat, expandedPath))
+    if (proven != null) {
+      const clipped = readKnowledge.clippedReadRefusal(seat, expandedPath, given.file_path, content, touched, null, seenLines.seenLinesOf(seat, expandedPath, null)?.generation)
+      if (clipped.today != "") {
+        fail refusedWords(clipped)
+      }
+    } else if (mode != "append" && !exact) {
+      const notUnique = located.kind == "none" ? resultText.data("") : exactMatch.notUniqueRefusal(content, oldString, given.replace_all, located)
+      if (notUnique.today != "") {
+        fail refusedWords(notUnique)
+      }
       const missing = mode == "section" ? coverageResultWords.SECTION : mode == "hunks" ? coverageResultWords.HUNK : coverageResultWords.OLD
       const asked: readKnowledge.CarryAsk = { generation: generationAtStat, oldString: mode == "exact" ? (located.kind == "found" ? located.actual : oldString) : null }
-      const knowledge = readKnowledge.carriedByExactText(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "read", { lines: touched, missing, hunks: mode == "hunks" }, asked), content, oldString)
-      const refusedUnread = knowledge.verdict == "refused" && knowledge.unread
-      if (located.kind != "none" && !refusedUnread) {
-        const notUnique = exactMatch.notUniqueRefusal(content, oldString, given.replace_all, located)
-        if (notUnique.today != "") {
-          fail refusedWords(notUnique)
-        }
-      }
+      const byNumber = mode == "hunks"
+      const knowledge = readKnowledge.carriedByExactText(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, touched, byNumber ? "content" : "read", { lines: touched, missing }, byNumber ? null : asked), content, oldString)
       if (knowledge.verdict == "refused") {
-        const words = located.kind == "none" && !knowledge.unread ? readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString) : resultText.data("")
-        fail refusedWords(resultText.compose([knowledge.message, words]))
+        const absent = mode == "exact" && located.kind == "none"
+        const words = absent ? readKnowledge.noMatchWords(seat, expandedPath, content, oldString, newString) : resultText.data("")
+        const { today, text } = resultText.compose([knowledge.message, words])
+        fail refusedWords({ today, text: absent ? exactMatch.notFoundMessage(oldString, words).text : text })
       }
       const entry = fileStateCache.get(seat, expandedPath)
-      if (entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, content) && readKnowledge.readKnowledgeRefusal(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "none").today != "") {
-        fail refusedWords(otherSession.modified())
-      }
-    }
-    if (given.expected_anchor != "") {
-      const check = snapshotAnchor.checkAnchor(given.expected_anchor, content, given.file_path)
-      if (!check.ok) {
-        const recovery = check.reason != "malformed" && mode == "hunks" ? stalePatchRecovery.relocateStaleHunksFromRing(seat, given.expected_anchor, fileFacts.splitLeadingBom(content), given.hunks, given.file_path) : null
-        if (recovery == null) {
-          fail Refusal { message: snapshotAnchor.formatAnchorFailure(check, given.expected_anchor) }
-        }
-        hunkInput = recovery.hunks
-        staleNote = recovery.note
-        hunkAnchor = recovery.freshAnchor
+      if (entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, content) && readKnowledge.readKnowledgeRefusal(seat, expandedPath, given.file_path, content, touched, "none").today != "") {
+        const near = mode == "exact" && located.kind == "none" ? readKnowledge.noMatchWords(seat, expandedPath, content, oldString, newString).text : ""
+        const { today, text } = otherSession.modified()
+        fail refusedWords({ today, text: near == "" ? text : `${writeResultWords.CHANGED_NEAR}${near}` })
       }
     }
     if (mode == "exact" && located.kind != "found") {
-      fail refusedWords(exactMatch.notFoundMessage(oldString, readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString)))
+      fail refusedWords(exactMatch.notFoundMessage(oldString, readKnowledge.noMatchWords(seat, expandedPath, content, oldString, newString)))
     }
   }
-  if (!checking && remote == null) {
-    tools.parents(paths.dirname(filesPath.style(), expandedPath))
-    fileHistory.fileHistoryTrackEdit(expandedPath, use.id)
-  }
   let sameCall: readKnowledge.Knowledge | null = null
-  if (!checking && fileExists && mode != "append") {
-    sameCall = sameCallKnowledge(seat, given, mode, expandedPath, content)
+  if (!checking && fileExists && mode != "hunks" && mode != "append" && !exact) {
+    sameCall = sameCallKnowledge(seat, given, mode, expandedPath, content, shown)
   }
-  const plan = planEdit({ ...given, hunks: hunkInput, expected_anchor: hunkAnchor }, mode, content, meta.rawContent, expandedPath, fileExists)
+  const plan = planEdit(given, mode, content, meta.rawContent, expandedPath, fileExists, shown)
   let through: editResult.ReadThroughPart | null = null
   let throughText = resultText.data("")
   if (sameCall != null) {
     const same = readKnowledge.sameCallReadThrough(sameCall.gaps, content, plan.updatedFile, plan.patch, expandedPath)
     through = { sentence: same.sentence, windows: same.ranges }
     throughText = same.text
+    const carry = sameCall.carry
+    if (carry != null && !plan.verbatim) {
+      readKnowledge.recordCarry(seat, expandedPath, carry.generation, carry.windows)
+    }
   }
   if (plan.rawUpdated == null ? plan.updatedFile == content : plan.rawUpdated == meta.rawContent) {
     const noChange = resultText.format(editResultWords.NO_CHANGE, [["path", expandedPath]])
     const words = throughText.today == "" ? noChange : resultText.join([noChange, throughText], "\n\n")
-    let checked: Map<string, json.Value> = new Map()
-    checked.set("anchorChecked", { kind: "bool", bool: anchorChecked })
-    return { text: words.today, modelText: words.text, result: output(expandedPath, plan, content, given.replace_all, true, null), effect: { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: mode == "hunks" ? "hunks lane: the planned result is byte-identical to the current content" : `${modeWords(mode)} mode: the computed result is byte-identical to the current content`, startedAt, completedAt: clock.now(), details: { kind: "map", map: checked } } }
+    return { text: words.today, modelText: words.text, result: output(expandedPath, plan, content, given.replace_all, true, null), effect: { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: mode == "hunks" ? "hunks lane: the planned result is byte-identical to the current content" : `${modeWords(mode)} mode: the computed result is byte-identical to the current content`, startedAt, completedAt: clock.now() } }
   }
   const reconciled = plan.rawUpdated ?? (fileExists ? filesFile.preserveUntouchedLineEndings(meta.rawContent, plan.updatedFile, meta.lineEndings, plan.endingChanges) : plan.updatedFile)
-  if (meta.encoding == "utf8" && !utf8.valid(reconciled)) {
+  if (meta.encoding != "utf16le" && !utf8.valid(reconciled)) {
     fail refusedWords(writeResultWords.UTF8)
+  }
+  if (codePage.encoded(reconciled, meta.encoding) == null) {
+    fail refusedWords(resultText.format(editResultWords.FOREIGN, [["page", meta.encoding]]))
   }
   if (checking) {
     return { text: "", result: null, effect: tool.effect("no-change", "file.edit", [], "", startedAt) }
@@ -298,11 +299,15 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
   const cutsBeforeWrite = seenLines.columnCutsOf(seat, expandedPath, seenLines.fileGeneration(expandedPath))
   let knownBeforeWrite: readThrough.LineRange[] = []
   if (fileExists) {
-    knownBeforeWrite = readKnowledge.knowledgeBeforeWrite(seat, expandedPath, given.file_path, content, given.expected_anchor, seenLines.fileGeneration(expandedPath), seenLines.seenLinesOf(seat, expandedPath, null))
+    knownBeforeWrite = readKnowledge.knowledgeBeforeWrite(seat, expandedPath, content, seenLines.fileGeneration(expandedPath), seenLines.seenLinesOf(seat, expandedPath, null))
+    knownBeforeWrite.push(...(proven ?? []))
+    if (remote == null) {
+      readPieces.searched(seat, expandedPath, utf8.unmarked(content), modified, seenLines.numberedLinesOf(seat, expandedPath, generationAtStat))
+    }
   }
   let writtenAt = 0
   let writtenGeneration: string | null = null
-  let held: string | null = null
+  let held = ""
   if (remote != null) {
     const finished = remoteWrite.commit(remote, reconciled, meta.rawContent.startsWith("\u{feff}")) catch (e: remoteWrite.Refused) {
       fail Refusal { message: e.message, modelMessage: e.modelMessage }
@@ -310,42 +315,58 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
     writtenAt = finished.mtimeMs
     writtenGeneration = finished.generation
     held = finished.finalContent
+    snapshotRing.wrote(seat, [expandedPath], content, held, plan.endingChanges)
   } else {
-    filesFile.writeTextContent(expandedPath, reconciled, meta.encoding, fileExists ? "LF" : meta.lineEndings, false) catch (e: filesFile.AtomicWriteRefusal) {
+    const bytes = filesFile.bytesOf(expandedPath, reconciled, meta.encoding, "LF", false)
+    try {
+      const cleared = toolHooks.ownFile(use, expandedPath)
+      writtenAt = personFile.swap(expandedPath, meta.bytes, bytes, cleared, -1, plan.endingChanges) / 1000000
+      held = personFile.nowAt(expandedPath, cleared)
+    } catch (e: personFile.Moved) {
+      if (mode == "append" && appendsLeft > 0) {
+        return edit(raw, use, checking, original, appendsLeft - 1)
+      }
+      fail refusedWords(otherSession.during(seat, meta.bytes, e))
+    } catch (e: filesFile.AtomicWriteRefusal) {
       fail Refusal { message: e.message }
+    } catch (e: tools.Refused) {
+      fail Refusal { message: e.why, modelMessage: e.modelWhy }
     }
-    writtenAt = files.stat(expandedPath).modified / 1000000
-    writtenGeneration = seenLines.generationOfWrittenBytes(expandedPath, writtenBytesOf(expandedPath, reconciled, meta.encoding))
+    writtenGeneration = seenLines.generationOfWrittenBytes(expandedPath, bytes)
   }
   readKnowledge.stampOwnEditAsSeen(seat, expandedPath, writtenGeneration, knownBeforeWrite, plan.patch, plan.updatedFile)
   const built = editResult.buildEditedLines(plan.updatedFile, plan.patch, plan.what, plan.occurrences, expandedPath, through, plan.freshLineAnchors, held)
   const readBack = built.editedLines.readBack
+  if (plan.freshLineAnchors != "") {
+    snapshotRing.remember(seat, expandedPath, plan.updatedFile)
+  }
+  const printed = plan.verbatim && readBack == "same" ? [] : built.windows
   const shownGeneration = readBack == "same" ? writtenGeneration : readBack == "differs" ? seenLines.fileGeneration(expandedPath) : null
   if (shownGeneration != null) {
-    readKnowledge.recordCarry(seat, expandedPath, shownGeneration, built.windows)
+    readKnowledge.recordCarry(seat, expandedPath, shownGeneration, printed)
   }
   if (writtenGeneration != null && cutsBeforeWrite.length > 0) {
-    seenLines.retainColumnCuts(seat, expandedPath, writtenGeneration, shiftedCuts(cutsBeforeWrite, mode, content, plan, given.replace_all, built.windows))
+    seenLines.retainColumnCuts(seat, expandedPath, writtenGeneration, shiftedCuts(cutsBeforeWrite, mode, content, plan, given.replace_all, printed))
   }
   const covered = plan.updatedFile == "" || seenLines.wholeFileSeen(seat, expandedPath, plan.updatedFile)
-  fileStateCache.set(seat, expandedPath, fileStateCache.held(plan.updatedFile, writtenAt, null, null, !covered, false))
+  fileStateCache.wrote(seat, { path: expandedPath, before: content, after: plan.updatedFile, modified: writtenAt, changes: plan.endingChanges, seen: covered ? null : seenLines.seenLinesOf(seat, expandedPath, null)?.ranges ?? [], stated: use.program == null ? editResult.stated(built.editedLines.changes, printed) : [] })
   if (!target.isRemotePath(expandedPath)) {
     nestedInstructions.trigger(seat, expandedPath)
   }
   const parseError = remote != null ? null : parseCheck.checkIntroducedParseError(expandedPath, fileExists ? content : null, plan.updatedFile, !target.isRemotePath(expandedPath) && lspActor.wrote(expandedPath, fileExists ? content : null, plan.updatedFile, seat))
   const counts = lineCounts(plan.patch)
-  const evidence = mode == "hunks" ? `applied ${hunkInput.length} anchored hunk(s): +${counts[0]}/-${counts[1]} lines${staleNote != "" ? ` \u{b7} ${staleNote}` : ""}` : `${modeWords(mode)} mode: +${counts[0]}/-${counts[1]} lines`
+  const evidence = mode == "hunks" ? `applied ${given.hunks.length} hunk(s): +${counts[0]}/-${counts[1]} lines` : `${modeWords(mode)} mode: +${counts[0]}/-${counts[1]} lines`
   const words = answer(expandedPath, plan, content, built.editedLines, parseError)
-  return { text: words.today, modelText: words.text, result: output(expandedPath, plan, content, given.replace_all, false, parseError), effect: { outcome: "succeeded", operation: "file.edit", changedPaths: [expandedPath], evidence, startedAt, completedAt: clock.now(), details: editDetails(plan.updatedFile, anchorChecked) } }
+  return { text: words.today, modelText: words.text, result: output(expandedPath, plan, content, given.replace_all, false, parseError), effect: { outcome: "succeeded", operation: "file.edit", changedPaths: [expandedPath], evidence, startedAt, completedAt: clock.now(), details: editDetails(plan.updatedFile) } }
 }
 
-function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode, expandedPath: string, content: string): readKnowledge.Knowledge | null uses files, shell, clock, random, screen, secrets, network fails Refusal {
-  const touched = touchedLines(given, mode, content)
+function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode, expandedPath: string, content: string, shown: lineAnchors.Given[]): readKnowledge.Knowledge | null uses files, shell, clock, random, screen, secrets, network fails Refusal {
+  const touched = touchedLines(given, mode, content, shown)
   let oldString: string | null = null
   if (mode == "exact") {
     oldString = editMatching.findActualString(content, given.old_string ?? "") ?? given.old_string
   }
-  const clipped = readKnowledge.clippedReadRefusal(seat, expandedPath, given.file_path, content, touched, oldString)
+  const clipped = readKnowledge.clippedReadRefusal(seat, expandedPath, given.file_path, content, touched, oldString, seenLines.fileGeneration(expandedPath))
   if (clipped.today != "") {
     fail refusedWords(clipped)
   }
@@ -355,21 +376,11 @@ function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode,
     return null
   }
   const asked: readKnowledge.CarryAsk = { generation: seenLines.fileGeneration(expandedPath), oldString: null }
-  const knowledge = readKnowledge.carriedByExactText(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "content", null, asked), content, given.old_string ?? "")
+  const knowledge = readKnowledge.carriedByExactText(readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, touched, "content", null, asked), content, given.old_string ?? "")
   if (knowledge.verdict == "refused") {
     fail refusedWords(otherSession.modified())
   }
-  const carry = knowledge.carry
-  if (knowledge.verdict == "carry" && carry != null) {
-    readKnowledge.recordCarry(seat, expandedPath, carry.generation, carry.windows)
-    return knowledge
-  }
-  return null
-}
-
-function writtenBytesOf(expandedPath: string, content: string, encoding: syncFileRead.Encoding): string uses files {
-  const marked = filesFile.needsPowerShellBom(expandedPath) && encoding == "utf8" && !content.startsWith("\u{feff}") ? `\u{feff}${content}` : content
-  return encoding == "utf16le" ? filesFile.encodeUtf16le(marked) : marked
+  return knowledge.verdict == "carry" ? knowledge : null
 }
 
 function shiftedCuts(cuts: seenLines.ColumnCut[], mode: fileFacts.EditMode, content: string, plan: Planned, replaceAll: bool, windows: readThrough.CarriedWindow[]): seenLines.ColumnCut[] {
@@ -411,22 +422,18 @@ function shiftedCuts(cuts: seenLines.ColumnCut[], mode: fileFacts.EditMode, cont
   return out
 }
 
-function quoted(value: string): string {
-  return json.stringify({ kind: "string", string: value })
-}
-
 function output(expandedPath: string, plan: Planned, original: string, replaceAll: bool, noChange: bool, parseError: string | null): json.Value {
-  const value = json.parse(`{"filePath":${quoted(expandedPath)},"oldString":${quoted(plan.reportedOldString)},"newString":${quoted(plan.reportedNewString)},"originalFile":${quoted(original)},"structuredPatch":${noChange ? "[]" : diff.hunksJson(plan.patch)},"userModified":false,"replaceAll":${replaceAll}${noChange ? ',"noChange":true' : ""}${parseError == null ? "" : `,"parseError":${quoted(parseError)}`}}`) catch {
+  const value = json.parse(`{"filePath":${json.stringify(expandedPath)},"oldString":${json.stringify(plan.reportedOldString)},"newString":${json.stringify(plan.reportedNewString)},"originalFile":${json.stringify(original)},"structuredPatch":${noChange ? "[]" : diff.hunksJson(plan.patch)},"userModified":false,"replaceAll":${replaceAll}${noChange ? ',"noChange":true' : ""}${parseError == null ? "" : `,"parseError":${json.stringify(parseError)}`}}`) catch {
     return null
   }
   return value
 }
 
-function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBefore: string, expandedPath: string, fileExists: bool): Planned uses shell fails Refusal {
+function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBefore: string, expandedPath: string, fileExists: bool, shown: lineAnchors.Given[]): Planned uses shell fails Refusal {
   if (mode == "hunks") {
-    const bomless = fileFacts.splitLeadingBom(content)
+    const bomless = utf8.unmarked(content)
     const bom = content.slice(0, content.length - bomless.length)
-    const hunkPlan = editHunks.planHunks(bomless, given.hunks, given.expected_anchor == "" ? null : given.expected_anchor)
+    const hunkPlan = editHunks.planHunks(bomless, given.hunks, shown)
     if (!hunkPlan.ok) {
       fail refusedWords(editHunks.refusalText(hunkPlan))
     }
@@ -440,7 +447,7 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
       qualified = true
     }
     if (qualified) {
-      anchored = lineAnchors.formatFreshAnchorBlocks(lineAnchors.anchorDomainLines(updatedFile), editHunks.planApplyRegions(hunkPlan))
+      anchored = lineAnchors.formatFreshAnchorBlocks(lineAnchors.pageOf(updatedFile), editHunks.planApplyRegions(hunkPlan))
     }
     let olds: string[] = []
     for (const span of hunkPlan.spans) {
@@ -462,7 +469,7 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
   if (mode == "append" || mode == "section") {
     if (mode == "append") {
       const updated = sectionEdit.planAppend(content, given.append)
-      return planned(updated, patchOf(expandedPath, content, updated), "", given.append, prompts.APPENDED_AT_END)
+      return { ...planned(updated, patchOf(expandedPath, content, updated), "", given.append, prompts.APPENDED_AT_END), verbatim: true }
     }
     const section = sectionEdit.planSectionEdit(content, given.section, given.append != "" ? null : given.new_string ?? "", given.append != "" ? given.append : null)
     if (!section.ok) {
@@ -482,6 +489,7 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
     let out = planned(updatedFile, diff.getPatchFromContents(expandedPath, content, updatedFile, false), oldString, newString, prompts.lineEndingsChanged(occurrences))
     out.rawUpdated = rawUpdated
     out.occurrences = occurrences
+    out.verbatim = true
     return out
   }
   const actualOldString = editMatching.findActualString(content, oldString) ?? oldString
@@ -495,6 +503,7 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
   const verb = newString == "" ? "removed" : "replaced"
   let out = planned(result.updatedFile, result.patch, oldString, newString, "")
   out.endingChanges = filesFile.exactEndingChanges(content, editMatching.singleEditPlacements(content, actualOldString, preserved, given.replace_all))
+  out.verbatim = actualOldString == oldString && preserved == newString
   if (oldString == "") {
     out.what = prompts.FILE_CREATED_WHAT
   } else if (given.replace_all) {
@@ -508,6 +517,15 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
   return out
 }
 
+function placeWords(edited: editResult.EditedLines): string {
+  const count = edited.occurrences ?? 1
+  if (count <= PLACES_NAMED || edited.changes.length == 0) {
+    return edited.places == "" ? edited.what : edited.places
+  }
+  const last = edited.changes[edited.changes.length - 1]
+  return resultText.fill(editResultWords.PLACES, [["count", `${count}`], ["first", `${edited.changes[0].start}`], ["last", `${last.end}`]])
+}
+
 function answer(expandedPath: string, plan: Planned, original: string, edited: editResult.EditedLines, parseError: string | null): resultText.Pair {
   let feedback = ""
   if (plan.reportedOldString != "" && !plan.reportedOldString.includes(fileFacts.HUNK_SPAN_ELISION)) {
@@ -518,20 +536,20 @@ function answer(expandedPath: string, plan: Planned, original: string, edited: e
   }
   const first = resultText.format(editResultWords.UPDATED, [["path", expandedPath]])
   const size = edited.lineCount == 0 ? editResultWords.EMPTY : resultText.format(edited.lineCount == 1 ? editResultWords.ONE : editResultWords.MANY, [["count", `${edited.lineCount}`]])
-  const last = edited.lineCount == 0 || edited.endsWithNewline ? resultText.data("") : editResultWords.NO_NEWLINE
+  const last = edited.lineCount == 0 || edited.endsWithNewline ? "" : editResultWords.NO_NEWLINE.today
   const where = edited.where == "" ? "" : `; ${edited.where}`
   const head = resultText.compose([first, edited.what, where, " (", size, last, ").", feedback])
   let today = [head.today]
-  let model = [`${edited.what}${where}${edited.lineCount == 0 ? ` (${size.text})` : last.text}.${feedback}`]
   if (edited.body.today != "") {
     today.push(edited.body.today)
   }
-  if (edited.body.text != "") {
-    model.push(edited.body.text)
-  }
   if (edited.readBack == "same") {
-    today.push(editResultWords.CLOSE.today)
-    model.push(editResultWords.CLOSE.text)
+    today.push(prompts.EDIT_NEEDS_NO_READ)
+  }
+  const end = edited.lineCount == 0 ? ` (${size.text})` : !edited.endsWithNewline && original.endsWith("\n") ? editResultWords.NO_NEWLINE.text : ""
+  let model = [`${placeWords(edited)}${end}${feedback == "" ? "" : `.${feedback}`}`]
+  if (edited.body.text != "" && !(plan.verbatim && edited.readBack == "same")) {
+    model.push(edited.body.text)
   }
   if (parseError != null) {
     today.push(parseError)
@@ -563,5 +581,5 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   if (target.isRemotePath(filePath)) {
     return bridge.remotePermission(namesEdit.EDIT_TOOL_NAME, filePath, null, given, context, "edit")
   }
-  return filesystem.checkWritePermissionForTool({ name: namesEdit.EDIT_TOOL_NAME, path: filesystem.seatPath(sqliteTargetPreview.hostPartOfWriteTarget(filePath), seat), seat }, given, context, null)
+  return toolHooks.judgedWrite({ name: namesEdit.EDIT_TOOL_NAME, path: filesystem.seatPath(sqliteTargetPreview.hostPartOfWriteTarget(filePath), seat), seat }, given, context)
 }

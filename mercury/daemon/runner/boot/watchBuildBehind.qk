@@ -92,6 +92,11 @@ function checkBuildBehind(now: int, forced: bool) uses files, shell, screen, clo
   runnerRows.noticed("warning", line, "", now)
 }
 
-function beat(now: int) uses files, shell, screen, clock {
+door function nextBeat(now: int): int {
+  return max(1, (confirmAt == 0 ? nextFloor : min(confirmAt, nextFloor)) - now)
+}
+
+function beat(now: int): int uses files, shell, screen, clock {
   checkBuildBehind(now, due(now))
+  return nextBeat(now)
 }

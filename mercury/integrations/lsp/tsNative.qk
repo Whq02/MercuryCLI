@@ -1,4 +1,7 @@
 const ANSWER_DEADLINE_MS = 30000
+const REST_MS = 120000
+const CHAT_RESTS_MS = 20000
+const MEMORY_BUDGET = 0x40000000
 
 type Session = { channel: rpcChild.Channel, id: int, confined: bool, retained: bool, recent: Source | null }
 type Node = { index: int, kind: string, field: string, pos: int, start: int, end: int, parent: int, children: int[], flags: int, after: int }
@@ -11,8 +14,10 @@ function open(cwd: string): Session uses files, shell, network, clock fails lspS
   }
   const confined = toolExecution.confined()
   let s: Session = { channel: rpcChild.closed("length"), id: 0, confined, retained: false, recent: null }
+  let env = subprocessEnv.languageServerEnv("window")
+  helperMemory.typescript(env)
   try {
-    s.channel.child = shell.start([command, "--api", "-async"], { cwd, env: subprocessEnv.languageServerEnv("window"), confine: confined })
+    s.channel.child = shell.start([command, "--api", "-async"], { cwd, env, confine: confined })
     s.channel.ended = false
     request(s, "initialize", "null")
   } catch (e: shell.NotStarted) {
@@ -48,6 +53,31 @@ function take(mut w: lspServerManager.World): Session uses files, shell, network
   return s
 }
 
+function keep(mut w: lspServerManager.World, session: Session) uses shell, network, clock {
+  w.compiler = session
+  w.compilerAt = clock.awake()
+  if (shell.footprint(session.channel.child) > MEMORY_BUDGET && helperMemory.crowded()) {
+    stop(w)
+  }
+}
+
+function restOf(w: lspServerManager.World): int {
+  return w.restsSince == null ? REST_MS : CHAT_RESTS_MS
+}
+
+function due(w: lspServerManager.World): int | null uses clock {
+  const at = w.compilerAt
+  return w.compiler == null || at == null ? null : math.max(1, at + restOf(w) - clock.awake())
+}
+
+function rested(mut w: lspServerManager.World) uses shell, network, clock {
+  const at = w.compilerAt
+  if (w.compiler == null || at == null || clock.awake() - at < restOf(w)) {
+    return
+  }
+  stop(w)
+}
+
 function forFile(mut w: lspServerManager.World, path: string, text: string): Source uses files, shell, network, clock fails lspServerManager.LspError {
   let s = take(w)
   const source = parse(s, path, text) catch (e: lspServerManager.LspError) {
@@ -55,7 +85,7 @@ function forFile(mut w: lspServerManager.World, path: string, text: string): Sou
     fail e
   }
   s.recent = source
-  w.compiler = s
+  keep(w, s)
   return source
 }
 
@@ -283,7 +313,7 @@ function contextualType(mut w: lspServerManager.World, t: Source, i: int): strin
     rpcChild.close(session.channel)
     fail e
   }
-  w.compiler = session
+  keep(w, session)
   return text
 }
 

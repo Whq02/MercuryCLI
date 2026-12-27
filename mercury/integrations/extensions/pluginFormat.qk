@@ -1,0 +1,374 @@
+const PLUGIN_FILE = "plugin.json"
+const SERVERS_FILE = "mcp.json"
+const HOOKS_FILE = "hooks.json"
+const SKILLS_FOLDER = "skills"
+const VERSIONS = ["1.0.0", "1.1.0"]
+const FIELDS = ["$schema", "name", "displayName", "version", "description", "author", "homepage", "repository", "license", "privacyPolicyUrl", "termsOfServiceUrl", "keywords", "extensions"]
+const TEXTS = ["displayName", "version", "description", "homepage", "repository", "license", "privacyPolicyUrl", "termsOfServiceUrl"]
+const NAME_RULE = "lowercase letters, digits, hyphens and periods, 1\u{2013}64 characters, with a letter or digit at each end and no two hyphens or periods together"
+const NAME = regex.compile("^[a-z0-9]([a-z0-9.-]{0,62}[a-z0-9])?$", "")
+const SCHEMA = regex.compile("^https://agent-plugins\\.org/schemas/([^/]+)/([a-z]+)\\.schema\\.json$", "")
+const LOOPBACK = regex.compile("^(localhost|\\[::1\\]|127(\\.\\d{1,3}){3})$", "")
+const HEADER_NAME = regex.compile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$", "")
+const HEADER_VALUE = regex.compile("^[^\\x00-\\x08\\x0a-\\x1f\\x7f]*$", "")
+const ROOT = "${MERCURY_EXTENSION_ROOT}"
+const DATA = "${MERCURY_EXTENSION_DATA}"
+
+type Document = { there: bool, fields: Map<string, json.Value>, problem: string }
+
+function isName(name: string): bool {
+  return regex.test(NAME, name) && !name.includes("--") && !name.includes("..")
+}
+
+function inside(root: string, path: string): bool uses files {
+  const style = filesPath.style()
+  const base = files.realpath(root) catch { return false }
+  const real = files.realpath(path) catch { return false }
+  const rel = paths.relative(style, base, real)
+  return rel != null && !rel.startsWith("..") && !paths.isAbsolute(style, rel)
+}
+
+function fits(root: string, declared: string): bool uses files {
+  const path = extensionManifest.resolveInsideRoot(root, declared)
+  return path != null && (!folders.exists(path) || inside(root, path))
+}
+
+function unusable(problem: string): Document {
+  return { there: problem != "", fields: new Map(), problem }
+}
+
+function document(root: string, name: string): Document uses files {
+  const path = paths.join(filesPath.style(), root, name)
+  const stat = files.stat(path) catch {
+    return unusable("")
+  }
+  if (stat.kind != "file" || !inside(root, path)) {
+    return unusable("not a file in the plugin")
+  }
+  const text = files.read(path) catch {
+    return unusable("the file cannot be read")
+  }
+  const value = json.parse(utf8.unmarked(text)) catch (e) {
+    return unusable(`not JSON: Unexpected token at position ${e.at}`)
+  }
+  return value != null && value.kind == "map" ? { there: true, fields: value.map, problem: "" } : unusable("must be a JSON object")
+}
+
+function versionIn(fields: Map<string, json.Value>, kind: string): string {
+  const schema = extensionRecords.textOr(fields, "$schema")
+  const found = regex.find(SCHEMA, schema, 0)
+  return found != null && regex.group(found, schema, 2) == kind ? regex.group(found, schema, 1) ?? "" : ""
+}
+
+function namespaces(mut errors: string[], path: string, fields: Map<string, json.Value>) {
+  const value = fields.get("extensions")
+  if (!fields.has("extensions")) {
+    return
+  }
+  const at = strings.dotted(path, "extensions")
+  if (value == null || value.kind != "map") {
+    extensionManifest.expected(errors, at, "object", value, true)
+    return
+  }
+  for (const [name, data] of value.map) {
+    if (data == null || data.kind != "map") {
+      extensionManifest.expected(errors, strings.dotted(at, name), "object", data, true)
+    }
+  }
+}
+
+function checkFields(mut errors: string[], fields: Map<string, json.Value>) {
+  const version = versionIn(fields, "plugin")
+  if (version == "") {
+    extensionManifest.issue(errors, "$schema", `must name Agent Plugins ${VERSIONS.join(" or ")}`)
+  } else if (!VERSIONS.includes(version)) {
+    extensionManifest.issue(errors, "$schema", `Agent Plugins ${version} is not known here, only ${VERSIONS.join(" and ")}`)
+  }
+  const name = extensionManifest.stringField(errors, "", fields, "name", false, 0)
+  if (name != null && !isName(name)) {
+    extensionManifest.issue(errors, "name", NAME_RULE)
+  }
+  for (const key of TEXTS) {
+    extensionManifest.stringField(errors, "", fields, key, true, 0)
+  }
+  extensionManifest.stringList(errors, "", fields, "keywords", 0)
+  const author = fields.get("author")
+  if (fields.has("author") && (author == null || author.kind != "map")) {
+    extensionManifest.expected(errors, "author", "object", author, true)
+  } else if (author != null && author.kind == "map") {
+    extensionManifest.strictKeys(errors, "author", author.map, ["name", "email", "url"])
+    for (const key of ["name", "email", "url"]) {
+      extensionManifest.stringField(errors, "author", author.map, key, true, 0)
+    }
+  }
+  namespaces(errors, "", fields)
+}
+
+function outerProblem(fields: Map<string, json.Value>, kind: string, key: string, version: string): string {
+  if (versionIn(fields, kind) != version) {
+    return `"$schema" must be https://agent-plugins.org/schemas/${version}/${kind}.schema.json`
+  }
+  for (const given of fields.keys()) {
+    if (given != "$schema" && given != key) {
+      return `Unrecognized key: "${given}"`
+    }
+  }
+  return jsonvalue.isMap(fields.get(key)) ? "" : `"${key}" must be an object`
+}
+
+function skillFolders(root: string, mut defects: string[]): json.Value uses files {
+  const style = filesPath.style()
+  const folder = paths.join(style, root, SKILLS_FOLDER)
+  let out: json.Value[] = []
+  if (!folders.exists(folder)) {
+    return { kind: "list", list: out }
+  }
+  if (!folders.folder(folder) || !inside(root, folder)) {
+    defects.push(`${SKILLS_FOLDER}: not a folder in the plugin`)
+    return { kind: "list", list: out }
+  }
+  const entries = files.list(folder) catch {
+    defects.push(`${SKILLS_FOLDER}: the folder cannot be read`)
+    return { kind: "list", list: out }
+  }
+  for (const entry of entries) {
+    const file = paths.join(style, paths.join(style, folder, entry.name), extensionContributions.SKILL_FILE)
+    const stat = catch files.stat(file)
+    if (!stat.ok || stat.value.kind != "file") {
+      continue
+    }
+    if (inside(root, file)) {
+      out.push(jsonvalue.text(`./${SKILLS_FOLDER}/${entry.name}`))
+    } else {
+      defects.push(`skill ./${SKILLS_FOLDER}/${entry.name}: ${extensionContributions.SKILL_FILE} is not a file in the plugin`)
+    }
+  }
+  return { kind: "list", list: out }
+}
+
+function ours(text: string): string {
+  return text.split("${PLUGIN_ROOT}").join(ROOT).split("${PLUGIN_DATA}").join(DATA)
+}
+
+function program(root: string, command: string): string | null uses files {
+  if (command.startsWith("./")) {
+    return fits(root, command) ? `${ROOT}/${command.slice(2)}` : null
+  }
+  return command.includes("/") || command.includes("\\") ? null : command
+}
+
+function startFolder(root: string, cwd: string): string | null uses files {
+  for (const [head, base] of [["./", ROOT], ["${PLUGIN_ROOT}/", ROOT], ["${PLUGIN_DATA}/", DATA]]) {
+    if (cwd.startsWith(head)) {
+      const rest = cwd.slice(head.length)
+      const stays = base == ROOT ? fits(root, rest) : extensionManifest.resolveInsideRoot(root, rest) != null
+      return stays ? `${base}/${rest}` : null
+    }
+  }
+  return cwd == "${PLUGIN_ROOT}" ? ROOT : cwd == "${PLUGIN_DATA}" ? DATA : null
+}
+
+function programServer(root: string, path: string, given: Map<string, json.Value>, mut wrong: string[]): json.Value uses files {
+  const command = extensionManifest.stringField(wrong, path, given, "command", false, 1)
+  const cwd = extensionManifest.stringField(wrong, path, given, "cwd", true, 0)
+  extensionManifest.stringList(wrong, path, given, "args", 0)
+  extensionManifest.stringRecord(wrong, path, given, "env")
+  const starts = command == null ? null : program(root, command)
+  if (command != null && starts == null) {
+    extensionManifest.issue(wrong, `${path}.command`, "must be the name of a program or a path in the plugin that begins with ./")
+  }
+  const folder = cwd == null ? ROOT : startFolder(root, cwd)
+  if (folder == null) {
+    extensionManifest.issue(wrong, `${path}.cwd`, "must be a folder in the plugin or in its data: ./NAME, ${PLUGIN_ROOT}/NAME or ${PLUGIN_DATA}/NAME")
+  }
+  let env: Map<string, json.Value> = new Map()
+  for (const [key, value] of jsonvalue.mapOf(given.get("env"))) {
+    if (["PLUGIN_ROOT", "PLUGIN_DATA"].includes(key.toUpperCase())) {
+      extensionManifest.issue(wrong, `${path}.env.${key}`, "Mercury sets this variable")
+    }
+    env.set(key, jsonvalue.text(ours(jsonvalue.textOf(value) ?? "")))
+  }
+  env.set("PLUGIN_ROOT", jsonvalue.text(ROOT))
+  env.set("PLUGIN_DATA", jsonvalue.text(DATA))
+  let made: Map<string, json.Value> = new Map()
+  made.set("type", jsonvalue.text("stdio"))
+  made.set("command", jsonvalue.text(starts ?? ""))
+  made.set("args", { kind: "list", list: jsonvalue.strings(given.get("args")).map(word => jsonvalue.text(ours(word))) })
+  made.set("env", { kind: "map", map: env })
+  made.set("cwd", jsonvalue.text(folder ?? ""))
+  return { kind: "map", map: made }
+}
+
+function addressProblem(url: string): string {
+  const parsed = webUrl.parse(url)
+  if (parsed == null || !["http:", "https:"].includes(parsed.protocol)) {
+    return "must be an https address"
+  }
+  if (parsed.username != "" || parsed.password != "" || parsed.hash != "") {
+    return "must have no user name and no fragment"
+  }
+  return parsed.protocol == "http:" && !regex.test(LOOPBACK, parsed.hostname) ? "must begin with https://, because the server is not on this computer" : ""
+}
+
+function addressServer(path: string, given: Map<string, json.Value>, transport: string, mut wrong: string[]): json.Value {
+  const url = extensionManifest.stringField(wrong, path, given, "url", false, 1)
+  const problem = url == null ? "" : addressProblem(url)
+  if (problem != "") {
+    extensionManifest.issue(wrong, `${path}.url`, problem)
+  }
+  extensionManifest.stringRecord(wrong, path, given, "headers")
+  let seen: string[] = []
+  for (const [name, value] of jsonvalue.mapOf(given.get("headers"))) {
+    if (!regex.test(HEADER_NAME, name) || !regex.test(HEADER_VALUE, jsonvalue.textOf(value) ?? "") || seen.includes(name.toLowerCase())) {
+      extensionManifest.issue(wrong, `${path}.headers.${name}`, "is not an HTTP header that can be sent")
+    }
+    seen.push(name.toLowerCase())
+  }
+  let made: Map<string, json.Value> = new Map()
+  made.set("type", jsonvalue.text(transport))
+  made.set("url", jsonvalue.text(url ?? ""))
+  made.set("headers", jsonvalue.map(jsonvalue.mapOf(given.get("headers"))))
+  return { kind: "map", map: made }
+}
+
+function serverOf(root: string, path: string, value: json.Value, mut wrong: string[]): json.Value uses files {
+  if (value == null || value.kind != "map") {
+    extensionManifest.expected(wrong, path, "object", value, true)
+    return null
+  }
+  const given = value.map
+  const type = extensionRecords.textOr(given, "type")
+  const transport = match (type) {
+    "stdio" => "stdio",
+    "streamable-http" => "http",
+    "sse" => "sse",
+    _ => "",
+  }
+  if (transport == "") {
+    extensionManifest.issue(wrong, `${path}.type`, "must be \"stdio\", \"streamable-http\" or \"sse\"")
+    return null
+  }
+  extensionManifest.strictKeys(wrong, path, given, transport == "stdio" ? ["type", "command", "args", "env", "cwd", "extensions"] : ["type", "url", "headers", "extensions"])
+  namespaces(wrong, path, given)
+  return transport == "stdio" ? programServer(root, path, given, wrong) : addressServer(path, given, transport, wrong)
+}
+
+function servers(root: string, version: string, mut defects: string[]): json.Value uses files {
+  const file = document(root, SERVERS_FILE)
+  let out: Map<string, json.Value> = new Map()
+  const problem = file.there && file.problem == "" ? outerProblem(file.fields, "mcp", "mcpServers", version) : file.problem
+  if (problem != "") {
+    defects.push(`${SERVERS_FILE}: ${problem}`)
+    return { kind: "map", map: out }
+  }
+  for (const [name, value] of jsonvalue.mapOf(file.fields.get("mcpServers"))) {
+    let wrong: string[] = []
+    const made = serverOf(root, `server ${name}`, value, wrong)
+    if (wrong.length == 0) {
+      out.set(name, made)
+    }
+    defects = defects.concat(wrong.slice(0, 1))
+  }
+  return { kind: "map", map: out }
+}
+
+function handlerOf(root: string, plugin: string, path: string, event: string, at: int, value: json.Value, mut wrong: string[]): json.Value uses files {
+  if (value == null || value.kind != "map") {
+    extensionManifest.expected(wrong, path, "object", value, true)
+    return null
+  }
+  extensionManifest.strictKeys(wrong, path, value.map, ["command", "args", "extensions"])
+  extensionManifest.stringList(wrong, path, value.map, "args", 0)
+  namespaces(wrong, path, value.map)
+  const command = extensionManifest.stringField(wrong, path, value.map, "command", false, 1)
+  const starts = command == null ? null : program(root, command)
+  if (command != null && starts == null) {
+    extensionManifest.issue(wrong, `${path}.command`, "must be the name of a program or a path in the plugin that begins with ./")
+  }
+  const args = jsonvalue.strings(value.map.get("args")).map(ours)
+  const words = [starts ?? "", ...args]
+  const script = words.find(word => word.startsWith(`${ROOT}/`)) ?? words[0]
+  let handler: Map<string, json.Value> = { event, command: starts ?? "", args: { kind: "list", list: args.map(jsonvalue.text) }, at }
+  let made: Map<string, json.Value> = { name: `${plugin} ${paths.basename("posix", script)}`, run: words.join(" "), handler: { kind: "map", map: handler } }
+  if (event == "SessionStart") {
+    made.set("match", "new")
+  }
+  return { kind: "map", map: made }
+}
+
+function hooks(root: string, plugin: string, version: string, mut defects: string[]): json.Value uses files {
+  const file = document(root, HOOKS_FILE)
+  let out: Map<string, json.Value> = new Map()
+  const problem = !file.there || file.problem != "" ? file.problem : version == "1.0.0" ? "Agent Plugins 1.0.0 has no hooks" : outerProblem(file.fields, "hooks", "hooks", version)
+  if (problem != "") {
+    defects.push(`${HOOKS_FILE}: ${problem}`)
+    return { kind: "map", map: out }
+  }
+  for (const [event, handlers] of jsonvalue.mapOf(file.fields.get("hooks"))) {
+    const here = pluginHooks.eventOf(event)
+    const list = handlers != null && handlers.kind == "list" ? handlers.list : []
+    if (here == "" || list.length == 0) {
+      defects.push(`hook ${event}: ${here == "" ? "not an event of Agent Plugins" : "must be a list with one command or more"}`)
+      continue
+    }
+    let kept: json.Value[] = []
+    let at = 0
+    for (const value of list) {
+      let wrong: string[] = []
+      const made = handlerOf(root, plugin, `hook ${event}[${at}]`, event, at, value, wrong)
+      if (wrong.length == 0) {
+        kept.push(made)
+      }
+      defects = defects.concat(wrong.slice(0, 1))
+      at += 1
+    }
+    out.set(here, { kind: "list", list: kept })
+  }
+  return { kind: "map", map: out }
+}
+
+function translated(root: string, fields: Map<string, json.Value>): json.Value uses files {
+  let defects: string[] = []
+  const version = versionIn(fields, "plugin")
+  let contributes: Map<string, json.Value> = new Map()
+  contributes.set("skills", skillFolders(root, defects))
+  contributes.set("servers", servers(root, version, defects))
+  contributes.set("hooks", hooks(root, extensionRecords.textOr(fields, "name"), version, defects))
+  const text = (key: string) => extensionRecords.textOr(fields, key).split("\n").join(" ").trim()
+  let made: Map<string, json.Value> = new Map()
+  made.set("name", fields.get("name"))
+  made.set("version", jsonvalue.text(text("version") != "" ? text("version") : extensionTree.hashTree(root).slice(7, 14)))
+  made.set("description", jsonvalue.text(text("description") != "" ? text("description") : text("displayName")))
+  made.set("homepage", jsonvalue.text(text("homepage") != "" ? text("homepage") : text("repository")))
+  made.set("license", jsonvalue.text(text("license")))
+  made.set("author", fields.get("author"))
+  made.set("contributes", { kind: "map", map: contributes })
+  made.set("defects", { kind: "list", list: defects.map(jsonvalue.text) })
+  return { kind: "map", map: made }
+}
+
+function read(root: string, strict: bool): extensionManifest.ManifestRead uses files {
+  const file = document(root, PLUGIN_FILE)
+  if (!file.there) {
+    return { status: "missing", manifest: null, errors: [], warnings: [] }
+  }
+  let errors: string[] = []
+  let warnings: string[] = []
+  if (file.problem != "") {
+    errors.push(`${PLUGIN_FILE}: ${file.problem}`)
+  } else {
+    checkFields(errors, file.fields)
+  }
+  for (const key of file.fields.keys().filter(key => !FIELDS.includes(key))) {
+    const line = `unknown top-level key "${key}"`
+    if (strict) {
+      errors.push(line)
+    } else {
+      warnings.push(line)
+    }
+  }
+  if (errors.length > 0) {
+    return { status: "invalid", manifest: null, errors, warnings }
+  }
+  return { status: "ok", manifest: translated(root, file.fields), errors, warnings }
+}

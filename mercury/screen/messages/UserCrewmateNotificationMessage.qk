@@ -27,7 +27,7 @@ function UserCrewmateNotificationMessage(tok: mercuryTokens.Tokens, zone: localt
   let runs: UserNoticeMessage.PlateRun[] = []
   if (block.folded) {
     for (const run of noticeRows.foldedSummaryRuns(block.plate)) {
-      runs.push({ text: run.text, color: runColor(tok, crewmate, run.status) })
+      runs.push({ text: run.text, color: runColor(tok, crewmate, run.status == "failed" ? block.status : run.status) })
     }
   } else {
     runs.push({ text: block.plate, color: block.outcome == "" && block.status == "failed" ? runColor(tok, crewmate, "failed") : null })

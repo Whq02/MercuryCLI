@@ -1,6 +1,4 @@
 const AGENT_IDENTITY_SCHEMA = 1
-const AGENT_BINDING_KINDS = ["native", "provider", "adapter", "principal"]
-const AGENT_ROLES = ["main", "party-seat", "workflow", "scribe", "implementer", "worker"]
 const MAX_SESSIONS = 200
 const MAX_ROLES = 500
 
@@ -26,7 +24,7 @@ type Binding = { bindingKind: AgentBindingKind, bindingId: string, adapterKind?:
 
 type EnsureAgentArgs = { displayName: string, binding: Binding, visualToken?: string }
 
-type BindReceipt = { ok: bool, binding?: AgentBindingV1, reason?: "unknown-agent" | "bound-to-other", boundTo?: string }
+type BindReceipt = { ok: bool, reason?: "unknown-agent" | "bound-to-other" }
 
 type SessionArgs = { sessionId: string, agentId: string, missionRef?: string, worktreeRef?: string, parentSessionId?: string }
 
@@ -46,12 +44,8 @@ door function bootFailed() {
   booted = false
 }
 
-function crewStoreRoot(): string uses files, shell {
-  return obligations.crewStoreRoot()
-}
-
 function storePath(): string uses files, shell {
-  return paths.join("posix", crewStoreRoot(), `${obligations.projectKey()}.json`)
+  return paths.join("posix", obligations.crewStoreRoot(), `${obligations.projectKey()}.json`)
 }
 
 function empty(): CrewIdentityFile {
@@ -122,22 +116,28 @@ function decode(text: string): CrewIdentityFile {
   return out
 }
 
+function heldStore(): CrewIdentityFile uses files, shell fails obligations.StoreUnread {
+  const text = obligations.storeText("the crew directory", storePath())
+  return text == null ? empty() : decode(text)
+}
+
 function readStore(): CrewIdentityFile uses files, shell {
-  const text = files.read(storePath()) catch {
+  return heldStore() catch {
     return empty()
   }
-  return decode(text)
 }
 
 function writeStore(file: CrewIdentityFile) uses files, shell {
-  ledger.ensured(crewStoreRoot())
+  ledger.ensured(obligations.crewStoreRoot())
   const migration = file.migration
   files.write(storePath(), migration == null ? json.stringify({ agents: file.agents, bindings: file.bindings, roles: file.roles, sessions: file.sessions, _v: AGENT_IDENTITY_SCHEMA }) : json.stringify({ agents: file.agents, bindings: file.bindings, roles: file.roles, sessions: file.sessions, migration, _v: AGENT_IDENTITY_SCHEMA }))
 }
 
-function underLock<T>(run: () => T uses files, shell, clock, random): T uses files, shell, clock, random fails storeLock.LockBusy {
-  ledger.ensured(crewStoreRoot())
-  return storeLock.withDaemonStoreLock("the crew directory", storePath(), run)
+function underLock<T>(run: () => T uses files, shell, clock, random fails obligations.StoreUnread): T uses files, shell, clock, random fails storeLock.LockBusy {
+  ledger.ensured(obligations.crewStoreRoot())
+  return storeLock.withDaemonStoreLock("the crew directory", storePath(), run) catch (e: obligations.StoreUnread) {
+    fail storeLock.LockBusy { path: e.path, words: e.words }
+  }
 }
 
 function bindingKeyOf(kind: AgentBindingKind, id: string): string {
@@ -171,8 +171,8 @@ function bindingRecord(agentId: string, binding: Binding, createdAt: int): Agent
   return record
 }
 
-function ensureAgentIdentityLocked(args: EnsureAgentArgs): AgentIdentityV1 uses files, shell, clock, random {
-  let current = readStore()
+function ensureAgentIdentityLocked(args: EnsureAgentArgs): AgentIdentityV1 uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   const key = bindingKeyOf(args.binding.bindingKind, args.binding.bindingId)
   const bound = current.bindings.get(key)
   const now = clock.now()
@@ -199,34 +199,25 @@ function ensureAgentIdentity(args: EnsureAgentArgs): AgentIdentityV1 uses files,
   return underLock(() => ensureAgentIdentityLocked(args))
 }
 
-function resolveAgent(ref: string): string | null uses files, shell {
-  const sep = ref.indexOf(":")
-  if (sep <= 0 || !AGENT_BINDING_KINDS.includes(ref.slice(0, sep))) {
-    return null
-  }
-  const bound = readStore().bindings.get(ref)
-  return bound == null ? null : bound.agentId
-}
-
 function resolveAgentBinding(bindingKind: AgentBindingKind, bindingId: string): string | null uses files, shell {
   const bound = readStore().bindings.get(bindingKeyOf(bindingKind, bindingId))
   return bound == null ? null : bound.agentId
 }
 
-function bindAgentLocked(agentId: string, binding: Binding): BindReceipt uses files, shell, clock, random {
-  let current = readStore()
+function bindAgentLocked(agentId: string, binding: Binding): BindReceipt uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   if (!current.agents.has(agentId)) {
     return { ok: false, reason: "unknown-agent" }
   }
   const key = bindingKeyOf(binding.bindingKind, binding.bindingId)
   const bound = current.bindings.get(key)
   if (bound != null && bound.agentId != agentId) {
-    return { ok: false, reason: "bound-to-other", boundTo: bound.agentId }
+    return { ok: false, reason: "bound-to-other" }
   }
   const record = bindingRecord(agentId, binding, bound == null ? clock.now() : bound.createdAt)
   current.bindings.set(key, record)
   writeStore(current)
-  return { ok: true, binding: record }
+  return { ok: true }
 }
 
 function bindAgent(agentId: string, binding: Binding): BindReceipt uses files, shell, clock, random fails Unbindable | storeLock.LockBusy {
@@ -234,8 +225,8 @@ function bindAgent(agentId: string, binding: Binding): BindReceipt uses files, s
   return underLock(() => bindAgentLocked(agentId, binding))
 }
 
-function linkAgentRoleLocked(agentId: string, role: AgentRole, ownerRef: string): AgentRoleLinkV1 uses files, shell, clock, random {
-  let current = readStore()
+function linkAgentRoleLocked(agentId: string, role: AgentRole, ownerRef: string): AgentRoleLinkV1 uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   for (const link of current.roles) {
     if (link.agentId == agentId && link.role == role && link.ownerRef == ownerRef && link.activeUntil == null) {
       return link
@@ -276,26 +267,14 @@ function linkAgentRole(agentId: string, role: AgentRole, ownerRef: string): Agen
   return underLock(() => linkAgentRoleLocked(agentId, role, ownerRef))
 }
 
-function registerAgentSessionLocked(args: SessionArgs): AgentSessionV1 uses files, shell, clock, random {
-  let current = readStore()
+function registerAgentSessionLocked(args: SessionArgs): AgentSessionV1 uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   const existing = current.sessions.get(args.sessionId)
   if (existing != null) {
     if (existing.endedAt == null) {
       return existing
     }
-    let reopened: AgentSessionV1 = { schema: existing.schema, sessionId: existing.sessionId, agentId: existing.agentId, startedAt: existing.startedAt }
-    const mission = existing.missionRef
-    if (mission != null) {
-      reopened.missionRef = mission
-    }
-    const worktree = existing.worktreeRef
-    if (worktree != null) {
-      reopened.worktreeRef = worktree
-    }
-    const parent = existing.parentSessionId
-    if (parent != null) {
-      reopened.parentSessionId = parent
-    }
+    const reopened = { ...existing, endedAt: null }
     current.sessions.set(args.sessionId, reopened)
     writeStore(current)
     return reopened
@@ -347,8 +326,8 @@ function registerAgentSession(args: SessionArgs): AgentSessionV1 uses files, she
   return underLock(() => registerAgentSessionLocked(args))
 }
 
-function endAgentSessionLocked(sessionId: string): bool uses files, shell, clock, random {
-  let current = readStore()
+function endAgentSessionLocked(sessionId: string): bool uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   const session = current.sessions.get(sessionId)
   if (session == null || session.endedAt != null) {
     return false
@@ -366,20 +345,8 @@ function agentOf(agentId: string): AgentIdentityV1 | null uses files, shell {
   return readStore().agents.get(agentId)
 }
 
-function listAgents(): AgentIdentityV1[] uses files, shell {
-  return readStore().agents.values()
-}
-
 function listAgentBindings(agentId: string): AgentBindingV1[] uses files, shell {
   return readStore().bindings.values().filter(binding => binding.agentId == agentId)
-}
-
-function listAgentRoles(agentId: string): AgentRoleLinkV1[] uses files, shell {
-  return readStore().roles.filter(link => link.agentId == agentId)
-}
-
-function listAgentSessions(): AgentSessionV1[] uses files, shell {
-  return readStore().sessions.values()
 }
 
 function displayLabelsOf(agents: AgentIdentityV1[]): Map<string, string> {
@@ -444,8 +411,12 @@ function bootCrewIdentity(sessionId: string, worktreeRef: string | null) uses fi
   }
 }
 
-function migrationKept(receipt: IdentityMigrationReceiptV1): bool uses files, shell, clock, random {
-  let current = readStore()
+door function bootBeside(sessionId: string, worktreeRef: string | null) uses files, shell, clock, random, screen, secrets {
+  jobs.kept(spawn bootCrewIdentity(sessionId, worktreeRef))
+}
+
+function migrationKept(receipt: IdentityMigrationReceiptV1): bool uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   current.migration = receipt
   writeStore(current)
   return true

@@ -32,6 +32,7 @@ const GT = 38
 const GE = 39
 const IN = 40
 const SHR = 42
+const PLUS = 43
 const MINUS = 44
 const POW = 48
 const IF = 49

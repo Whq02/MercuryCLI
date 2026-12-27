@@ -63,13 +63,15 @@ function flowFloorOf(tool: permissions.PermissionTool, input: json.Value, engine
 function decideUnderFlow(tool: permissions.PermissionTool, input: json.Value, engineDecision: permissions.PermissionResult, context: permissions.ToolPermissionContext, seat: string): FlowVerdict uses files, shell, clock, random, screen {
   const floor = flowFloorOf(tool, input, engineDecision)
   if (floor != null) {
-    return { stage: "flowFloors", floor, ask: null, decision: engineDecision }
+    return { stage: "flowFloors", floor, ask: null, decision: withWish(input, engineDecision) }
   }
-  const ask = flowLaw.flowAskFor(tool, input, context, seat)
+  const law = flowLaw.flowAskFor(tool, input, context, seat)
+  const ask = law != null && isWish(law) ? { ...law, why: wishes.asks() } : law
   if (ask != null) {
     const message = flowAsk.flowAskSentence(ask)
-    const rawSuggestions = engineDecision.suggestions ?? []
-    let decision: permissions.PermissionResult = { behavior: "ask", message, decisionReason: { type: "other", reason: message } }
+    const rawSuggestions = isWish(ask) ? [] : selfUpdate.named(ask.subject) ? selfUpdate.standingYes() : engineDecision.suggestions ?? []
+    const plain: permissions.PermissionResult = { behavior: "ask", message, decisionReason: { type: "other", reason: message } }
+    let decision = isWish(ask) ? plain : withWish(input, plain)
     if (rawSuggestions.length > 0) {
       decision.suggestions = rawSuggestions
     }
@@ -80,4 +82,33 @@ function decideUnderFlow(tool: permissions.PermissionTool, input: json.Value, en
     return { stage: "flowLaw", floor: null, ask, decision }
   }
   return { stage: "flowAllow", floor: null, ask: null, decision: { behavior: "allow", message: "", updatedInput: engineDecision.updatedInput ?? input, decisionReason: { type: "mode", mode: "flow" } } }
+}
+
+function isWish(ask: flowAsk.FlowAsk): bool {
+  return ask.subject.endsWith(flowLaw.WISH)
+}
+
+function withWish(input: json.Value, asked: permissions.PermissionResult): permissions.PermissionResult uses files, shell, clock {
+  if (asked.behavior != "ask" || !flowLaw.saysWish(input)) {
+    return asked
+  }
+  const message = `${asked.message} ${prompts.wishAskSentence(`${product.binaryName()} ${flowLaw.WISH}`, wishes.asks())}`.trim()
+  let told: permissions.PermissionResult = { ...asked, message, decisionReason: { type: "other", reason: message } }
+  told.suggestions = null
+  return told
+}
+
+function wishTold(tool: permissions.PermissionTool, input: json.Value, asked: permissions.PermissionResult, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const law = reasonCarriesAskRule(asked.decisionReason) ? null : flowLaw.flowAskFor(tool, input, context, seat)
+  if (law != null && selfUpdate.named(law.subject)) {
+    const why = prompts.wishAskSentence(law.subject, law.why)
+    return { ...asked, message: why, decisionReason: { type: "other", reason: why }, suggestions: selfUpdate.standingYes() }
+  }
+  if (law == null || !isWish(law)) {
+    return withWish(input, asked)
+  }
+  const message = prompts.wishAskSentence(law.subject, wishes.asks())
+  let told: permissions.PermissionResult = { ...asked, message, decisionReason: { type: "other", reason: message } }
+  told.suggestions = null
+  return told
 }

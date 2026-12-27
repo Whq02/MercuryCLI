@@ -1,10 +1,6 @@
 const QWEN_OBSERVED_AT = "2026-10-18"
 
-type QwenLongPrompt = { aboveInputTokens: int, costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok: float, cacheWritePerMtok: float }
-
 type QwenThinkingLimits = { maxInputTokens: int, outputMax: int }
-
-type QwenPriceTier = { costInPerMtok?: float, costOutPerMtok?: float, cachedInPerMtok?: float, cacheWritePerMtok?: float }
 
 type QwenDisplayPin = {
   id: string,
@@ -12,15 +8,10 @@ type QwenDisplayPin = {
   displayName: string,
   observedAt?: string,
   source?: string,
-  longPrompt?: QwenLongPrompt[],
   contextWindow?: int,
   outputMax?: int,
   maxInputTokens?: int,
   thinkingLimits?: QwenThinkingLimits,
-  costInPerMtok?: float,
-  costOutPerMtok?: float,
-  cachedInPerMtok?: float,
-  cacheWritePerMtok?: float,
   thinking: string,
   preservesThinking: bool,
   efforts: string[],
@@ -32,29 +23,78 @@ type QwenDisplayPin = {
 }
 
 const QWEN_DISPLAY_PINS: QwenDisplayPin[] = [
-  { contextWindow: 1_000_000, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: ["low", "medium", "xhigh"], images: true, id: "qwen3.8-max", displayName: "Qwen3.8 Max", costInPerMtok: 2, costOutPerMtok: 6, cachedInPerMtok: 0.25, cacheWritePerMtok: 2.5, codingPlan: true },
-  { contextWindow: 1_000_000, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: ["low", "high", "xhigh"], images: true, id: "qwen4-max", displayName: "Qwen4 Max", observedAt: "2026-12-12", maxInputTokens: 991_808, thinkingLimits: { maxInputTokens: 983_616, outputMax: 262_144 }, source: "https://www.alibabacloud.com/help/en/model-studio/qwen4-max", effortSteps: [["none", "low"], ["minimal", "low"], ["medium", "high"], ["max", "xhigh"]], defaultEffort: "high", costInPerMtok: 1.5, costOutPerMtok: 4.5, cachedInPerMtok: 0.075, cacheWritePerMtok: 1.875 },
-  { id: "qwen4-35b-a3b", displayName: "Qwen4 35B A3B", observedAt: "2026-12-12", source: "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b", contextWindow: 1_000_000, thinking: "hybrid", preservesThinking: true, efforts: [], images: true, costInPerMtok: 0.06, costOutPerMtok: 0.36, cachedInPerMtok: 0.003, cacheWritePerMtok: 0.075 },
-  { contextWindow: 1_000_000, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: [], images: false, id: "qwen3.7-max", displayName: "Qwen3.7 Max", costInPerMtok: 2.5, costOutPerMtok: 7.5, cachedInPerMtok: 0.25, cacheWritePerMtok: 3.125, codingPlan: true },
-  { contextWindow: 1_000_000, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: [], images: true, id: "qwen3.7-plus", displayName: "Qwen3.7 Plus", observedAt: "2026-10-25", source: "https://www.alibabacloud.com/help/en/model-studio/model-pricing", costInPerMtok: 0.4, costOutPerMtok: 1.6, cachedInPerMtok: 0.08, cacheWritePerMtok: 0.5, codingPlan: true, longPrompt: [{ aboveInputTokens: 256_000, costInPerMtok: 1.2, costOutPerMtok: 4.8, cachedInPerMtok: 0.24, cacheWritePerMtok: 1.5 }] },
-  { contextWindow: 1_000_000, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: ["low", "medium", "xhigh"], images: true, id: "qwen3.8-flash", displayName: "Qwen3.8 Flash", costInPerMtok: 0.15, costOutPerMtok: 0.47, cachedInPerMtok: 0.016, cacheWritePerMtok: 0.2, codingPlan: true },
-  { contextWindow: 1_000_000, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: ["low", "medium", "xhigh"], images: true, id: "qwen3.8-omni-flash", displayName: "Qwen3.8 Omni Flash", observedAt: "2026-12-12", source: "https://www.alibabacloud.com/help/en/model-studio/model-pricing#ea2cc071fdn3e", costInPerMtok: 0.15, costOutPerMtok: 0.47, cachedInPerMtok: 0.016, cacheWritePerMtok: 0.15 },
-  { contextWindow: 1_000_000, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: [], images: true, id: "qwen3.7-flash", displayName: "Qwen3.7 Flash", observedAt: "2026-10-25", source: "https://www.alibabacloud.com/help/en/model-studio/model-pricing", costInPerMtok: 0.03, costOutPerMtok: 0.13, cachedInPerMtok: 0.006, cacheWritePerMtok: 0.0375, longPrompt: [{ aboveInputTokens: 256_000, costInPerMtok: 0.2, costOutPerMtok: 0.8, cachedInPerMtok: 0.04, cacheWritePerMtok: 0.25 }, { aboveInputTokens: 32_000, costInPerMtok: 0.1, costOutPerMtok: 0.4, cachedInPerMtok: 0.02, cacheWritePerMtok: 0.125 }] },
-  { contextWindow: 1_000_000, outputMax: 65_536, thinking: "hybrid", preservesThinking: false, efforts: [], images: true, id: "qwen3.6-flash", displayName: "Qwen3.6 Flash", observedAt: "2026-10-25", source: "https://www.alibabacloud.com/help/en/model-studio/model-pricing", costInPerMtok: 0.25, costOutPerMtok: 1.5, cachedInPerMtok: 0.025, cacheWritePerMtok: 0.3125, codingPlan: true, longPrompt: [{ aboveInputTokens: 256_000, costInPerMtok: 1, costOutPerMtok: 4, cachedInPerMtok: 0.1, cacheWritePerMtok: 1.25 }] },
-  { id: "qwen3-coder-flash", displayName: "Qwen3 Coder Flash", observedAt: "2026-10-25", source: "https://www.alibabacloud.com/help/en/model-studio/text-generation-model", contextWindow: 1_000_000, outputMax: 65_536, costInPerMtok: 0.3, costOutPerMtok: 1.5, cachedInPerMtok: 0.06, cacheWritePerMtok: 0.375, thinking: "hybrid", preservesThinking: false, efforts: [], images: false },
+  { contextWindow: 1_000_000, maxInputTokens: 991_808, thinkingLimits: { maxInputTokens: 983_616, outputMax: 131_072 }, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: ["low", "medium", "xhigh"], images: true, id: "qwen3.8-max", displayName: "Qwen3.8 Max", codingPlan: true },
+  { contextWindow: 1_000_000, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: ["low", "high", "xhigh"], images: true, id: "qwen4-max", displayName: "Qwen4 Max", observedAt: "2026-12-12", maxInputTokens: 991_808, thinkingLimits: { maxInputTokens: 983_616, outputMax: 262_144 }, source: "https://www.alibabacloud.com/help/en/model-studio/qwen4-max", effortSteps: [["none", "low"], ["minimal", "low"], ["medium", "high"], ["max", "xhigh"]], defaultEffort: "high" },
+  { id: "qwen4-35b-a3b", displayName: "Qwen4 35B A3B", observedAt: "2026-12-12", source: "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b", contextWindow: 1_000_000, maxInputTokens: 991_000, thinkingLimits: { maxInputTokens: 983_000, outputMax: 256_000 }, outputMax: 128_000, thinking: "hybrid", preservesThinking: true, efforts: [], images: true },
+  { contextWindow: 1_000_000, maxInputTokens: 991_808, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: [], images: false, id: "qwen3.7-max", displayName: "Qwen3.7 Max", codingPlan: true },
+  { contextWindow: 1_000_000, maxInputTokens: 991_808, thinkingLimits: { maxInputTokens: 983_616, outputMax: 131_072 }, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: [], images: true, id: "qwen3.7-plus", displayName: "Qwen3.7 Plus", observedAt: "2026-10-25", source: "https://www.alibabacloud.com/help/en/model-studio/model-pricing", codingPlan: true },
+  { contextWindow: 1_000_000, maxInputTokens: 991_808, thinkingLimits: { maxInputTokens: 983_616, outputMax: 131_072 }, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: ["low", "medium", "xhigh"], images: true, id: "qwen3.8-flash", displayName: "Qwen3.8 Flash", codingPlan: true },
+  { contextWindow: 1_000_000, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: ["low", "medium", "xhigh"], images: true, id: "qwen3.8-omni-flash", displayName: "Qwen3.8 Omni Flash", observedAt: "2026-12-12", source: "https://www.alibabacloud.com/help/en/model-studio/model-pricing#ea2cc071fdn3e" },
+  { contextWindow: 1_000_000, maxInputTokens: 991_808, outputMax: 131_072, thinking: "hybrid", preservesThinking: true, efforts: [], images: true, id: "qwen3.7-flash", displayName: "Qwen3.7 Flash", observedAt: "2026-10-25", source: "https://www.alibabacloud.com/help/en/model-studio/model-pricing" },
+  { contextWindow: 1_000_000, maxInputTokens: 991_808, outputMax: 65_536, thinking: "hybrid", preservesThinking: false, efforts: [], images: true, id: "qwen3.6-flash", displayName: "Qwen3.6 Flash", observedAt: "2026-10-25", source: "https://www.alibabacloud.com/help/en/model-studio/model-pricing", codingPlan: true },
+  { id: "qwen3-coder-flash", displayName: "Qwen3 Coder Flash", observedAt: "2026-10-25", source: "https://www.alibabacloud.com/help/en/model-studio/text-generation-model", contextWindow: 1_000_000, maxInputTokens: 997_952, outputMax: 65_536, thinking: "hybrid", preservesThinking: false, efforts: [], images: false },
   { id: "qwen-auto", wireId: "auto", displayName: "Auto (the plan picks the model)", thinking: "hybrid", preservesThinking: false, efforts: [], images: false, codingPlan: true, codingPlanOnly: true },
 ]
 
 const HYBRID_THINKING = regex.compile("^(?:qwen3(?:\\.[0-9]+)?-(?:max|plus|flash|omni-flash)|qwen3(?:\\.[0-9]+)?-[0-9]+b|qwen-(?:plus|flash))(?:-|$)", "")
 const PRESERVES_THINKING = regex.compile("^(?:qwen3\\.8-(?:max|flash|omni-flash)|qwen3\\.7-(?:max|plus|flash)|qwen3\\.6-plus)(?:-|$)", "")
 const EFFORT_DIAL = regex.compile("^qwen3\\.8-(?:max|flash|omni-flash|2\\.4t-a95b|27b)(?:-|$)", "")
-const QWEN4 = regex.compile("^qwen4(?:\\.[0-9]+)?-(?:max|plus|flash|omni-flash|[0-9]+b)(?:-|$)", "")
-const SERVED_MARK = regex.compile("\\[(?:[0-9]+m|served)\\]", "i")
+const QWEN4_AND_LATER = regex.compile("^qwen(?:[4-9]|[1-9][0-9])(?:\\.[0-9]+)?-(?:max|plus|flash|omni-flash|[0-9]+b)(?:-|$)", "")
 const QWEN_ID = regex.compile("^(?:qwen|qwq|qvq)(?:[0-9.]|-)", "")
 const NOT_TEXT = regex.compile("(?:-tts|-asr|embedding|rerank|-image|-video|realtime|livetranslate|-ocr|-audio-|-mt-|wan[0-9])", "i")
 
-function bareId(id: string): string {
-  return regex.replace(SERVED_MARK, id.trim().toLowerCase(), "")
+const PROVIDER = "qwen/"
+const HOSTED_TEXT = regex.compile("^(?:deepseek-|kimi-|glm-|zhipu/glm-|minimax-m[0-9]|mindlab/macaron-)", "")
+
+type ModelProfile = { models: string[], contextWindow: int, outputMax?: int, images: bool, thinking: string, efforts?: string[], preservesThinking?: bool }
+
+const PROFILES: fallbackPins.Observation<ModelProfile[]> = {
+  source: "https://www.alibabacloud.com/help/en/model-studio/models",
+  observedAt: "2026-12-26",
+  value: [
+    { models: ["MiniMax-M2.5"], contextWindow: 200_000, outputMax: 32_000, images: false, thinking: "none" },
+    { models: ["ZHIPU/GLM-5.2", "ZHIPU/GLM-5.3"], contextWindow: 1_000_000, outputMax: 128_000, images: false, thinking: "none" },
+    { models: ["deepseek-r1-distill-llama-70b", "deepseek-r1-distill-qwen-1.5b"], contextWindow: 32_000, outputMax: 16_000, images: false, thinking: "none" },
+    { models: ["deepseek-v4-flash-0731", "deepseek-v4-pro-0813"], contextWindow: 1_000_000, outputMax: 384_000, images: false, thinking: "hybrid", efforts: ["low", "high", "max"] },
+    { models: ["deepseek-v4-pro"], contextWindow: 1_000_000, outputMax: 384_000, images: false, thinking: "hybrid", efforts: ["high", "max"] },
+    { models: ["deepseek-v4.1-flash", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214"], contextWindow: 1_000_000, outputMax: 384_000, images: true, thinking: "hybrid", efforts: ["low", "high", "max"] },
+    { models: ["glm-5"], contextWindow: 198_000, outputMax: 16_000, images: false, thinking: "hybrid" },
+    { models: ["glm-5.1"], contextWindow: 202_000, outputMax: 128_000, images: false, thinking: "hybrid", efforts: ["none", "minimal", "low", "medium", "high", "xhigh"] },
+    { models: ["glm-5.2", "glm-5.2-fast-preview"], contextWindow: 1_000_000, outputMax: 128_000, images: false, thinking: "hybrid", efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
+    { models: ["glm-5.3", "glm-5.3-prime"], contextWindow: 1_000_000, outputMax: 128_000, images: false, thinking: "always", efforts: ["low", "high", "max"] },
+    { models: ["glm-5.4"], contextWindow: 1_000_000, outputMax: 128_000, images: true, thinking: "hybrid", efforts: ["low", "high", "max"] },
+    { models: ["kimi-k2.5"], contextWindow: 256_000, outputMax: 16_000, images: true, thinking: "hybrid" },
+    { models: ["kimi-k2.6"], contextWindow: 256_000, outputMax: 16_000, images: true, thinking: "hybrid", preservesThinking: true },
+    { models: ["kimi-k2.7-code"], contextWindow: 256_000, outputMax: 16_000, images: true, thinking: "always" },
+    { models: ["kimi-k3", "kimi-k3.1-pro-prime"], contextWindow: 1_000_000, outputMax: 1_000_000, images: true, thinking: "hybrid" },
+    { models: ["kimi-k3.1-pro"], contextWindow: 1_000_000, outputMax: 1_000_000, images: true, thinking: "hybrid", efforts: ["low", "medium", "high", "max"] },
+    { models: ["mindlab/macaron-v1-tall"], contextWindow: 256_000, outputMax: 64_000, images: false, thinking: "hybrid" },
+    { models: ["mindlab/macaron-v1.1-coding-venti", "mindlab/macaron-v1.1-venti-max", "mindlab/macaron-v1.1-venti-pro", "mindlab/macaron-v1.1-venti-ultra"], contextWindow: 1_000_000, outputMax: 128_000, images: true, thinking: "hybrid" },
+    { models: ["mindlab/macaron-v1.1-venti"], contextWindow: 1_000_000, outputMax: 128_000, images: false, thinking: "hybrid" },
+    { models: ["qwen-flash", "qwen-flash-2025-07-28", "qwen-plus", "qwen-plus-2025-12-01", "qwen-plus-latest"], contextWindow: 1_000_000, outputMax: 32_000, images: false, thinking: "hybrid" },
+    { models: ["qwen-max"], contextWindow: 32_000, outputMax: 8_000, images: false, thinking: "none" },
+    { models: ["qwen-plus-2025-01-25", "qwen-plus-2025-04-28"], contextWindow: 128_000, outputMax: 8_000, images: false, thinking: "hybrid" },
+    { models: ["qwen-plus-2025-07-14"], contextWindow: 128_000, outputMax: 16_000, images: false, thinking: "hybrid" },
+    { models: ["qwen3-coder-flash-2025-07-28"], contextWindow: 1_000_000, outputMax: 64_000, images: false, thinking: "none" },
+    { models: ["qwen3-vl-plus"], contextWindow: 256_000, outputMax: 32_000, images: true, thinking: "hybrid" },
+    { models: ["qwen3.5-122b-a10b", "qwen3.5-27b", "qwen3.5-35b-a3b", "qwen3.5-397b-a17b", "qwen3.5-omni-flash", "qwen3.5-omni-flash-2026-03-15", "qwen3.5-omni-plus", "qwen3.5-omni-plus-2026-03-15", "qwen3.6-27b", "qwen3.6-35b-a3b"], contextWindow: 256_000, outputMax: 64_000, images: true, thinking: "hybrid" },
+    { models: ["qwen3.5-flash", "qwen3.5-flash-2026-02-23", "qwen3.5-plus", "qwen3.5-plus-2026-02-15", "qwen3.5-plus-2026-04-20", "qwen3.6-flash-2026-04-16"], contextWindow: 1_000_000, outputMax: 64_000, images: true, thinking: "hybrid" },
+    { models: ["qwen3.6-plus", "qwen3.6-plus-2026-04-02"], contextWindow: 1_000_000, outputMax: 64_000, images: true, thinking: "hybrid", preservesThinking: true },
+    { models: ["qwen3.7-flash-2026-07-15", "qwen3.7-max-2026-06-08", "qwen3.7-plus-2026-05-26"], contextWindow: 1_000_000, outputMax: 128_000, images: true, thinking: "hybrid", preservesThinking: true },
+    { models: ["qwen3.7-max-2026-05-17", "qwen3.7-max-2026-05-20", "qwen3.7-max-preview"], contextWindow: 1_000_000, outputMax: 128_000, images: false, thinking: "hybrid", preservesThinking: true },
+    { models: ["qwen3.8-2.4t-a95b"], contextWindow: 1_000_000, outputMax: 128_000, images: false, thinking: "hybrid", efforts: ["low", "medium", "xhigh"] },
+    { models: ["qwen3.8-27b"], contextWindow: 1_000_000, outputMax: 128_000, images: true, thinking: "hybrid", efforts: ["low", "medium", "xhigh"] },
+    { models: ["qwen3.8-max-0902"], contextWindow: 1_000_000, outputMax: 128_000, images: true, thinking: "hybrid", efforts: ["low", "medium", "xhigh"], preservesThinking: true }
+  ]
+}
+
+function wireName(id: string): string {
+  const name = id.trim()
+  return name.toLowerCase().startsWith(PROVIDER) ? name.slice(PROVIDER.length) : name
+}
+
+function selector(id: string): string {
+  return regex.test(QWEN_ID, id.toLowerCase()) ? id : `${PROVIDER}${id}`
 }
 
 function qwenPinsFor(scope: string): QwenDisplayPin[] {
@@ -65,46 +105,76 @@ function qwenPinsFor(scope: string): QwenDisplayPin[] {
 }
 
 function qwenDisplayPin(id: string): QwenDisplayPin | null {
-  const bare = bareId(id)
-  return QWEN_DISPLAY_PINS.find(pin => pin.id == bare)
+  const bare = bareFamilyWords.bareModelIdOf(id)
+  const pin = QWEN_DISPLAY_PINS.find(row => row.id == bare)
+  if (pin != null) return pin
+  for (const profile of PROFILES.value) {
+    const wire = profile.models.find(model => model.toLowerCase() == bare)
+    if (wire == null) continue
+    return { id: selector(wire), wireId: wire, displayName: liveModelName.deriveLiveModelName(wire, null), source: PROFILES.source, observedAt: PROFILES.observedAt, contextWindow: profile.contextWindow, outputMax: profile.outputMax, images: profile.images, thinking: profile.thinking, preservesThinking: profile.preservesThinking ?? false, efforts: profile.efforts ?? [] }
+  }
+  return null
+}
+
+type CacheScope = { regions: string[], models: string[], qianwen?: bool }
+
+const QWEN_CACHE_MARKS: fallbackPins.Observation<CacheScope[]> = {
+  source: "https://www.alibabacloud.com/help/en/model-studio/context-cache",
+  observedAt: "2026-12-26",
+  value: [
+    { regions: ["beijing", "frankfurt", "hongkong", "singapore", "tokyo", "virginia"], models: ["kimi-k3.1-pro", "qwen3.6-flash", "qwen3.6-plus", "qwen3.7-flash", "qwen3.7-flash-2026-07-15", "qwen3.7-max", "qwen3.7-max-2026-05-20", "qwen3.7-plus", "qwen3.7-plus-2026-05-26", "qwen3.8-flash", "qwen3.8-max", "qwen3.8-max-0902", "qwen4-35b-a3b", "qwen4-max"] },
+    { regions: ["beijing", "frankfurt", "hongkong", "tokyo", "virginia"], models: ["kimi-k2.7-code"] },
+    { regions: ["beijing", "frankfurt", "singapore", "tokyo", "virginia"], models: ["kimi-k3"] },
+    { regions: ["beijing", "frankfurt", "hongkong", "singapore", "virginia"], models: ["qwen-plus", "qwen3.5-flash", "qwen3.7-max-2026-06-08"] },
+    { regions: ["beijing", "frankfurt", "tokyo", "virginia"], models: ["glm-5.1", "kimi-k2.5"] },
+    { regions: ["beijing", "frankfurt", "singapore", "virginia"], models: ["qwen-flash", "qwen3-coder-flash", "qwen3.5-plus"] },
+    { regions: ["beijing", "singapore"], models: ["qwen3.5-plus-2026-04-20", "qwen3.8-2.4t-a95b", "qwen3.8-27b"] },
+    { regions: ["beijing"], models: ["kimi-k2.6", "qwen-doc-turbo"] },
+    { regions: ["hongkong"], models: ["kimi-k3"], qianwen: false },
+    { regions: ["singapore"], models: ["mindlab/macaron-v1-tall", "mindlab/macaron-v1.1-coding-venti", "mindlab/macaron-v1.1-venti", "mindlab/macaron-v1.1-venti-max", "mindlab/macaron-v1.1-venti-pro", "mindlab/macaron-v1.1-venti-ultra"], qianwen: false },
+    { regions: ["beijing"], models: ["qwen-plus-character"], qianwen: true },
+  ]
+}
+
+function qwenTakesCacheMarks(id: string, region: string, qianwen: bool): bool {
+  const model = bareFamilyWords.bareModelIdOf(id)
+  return QWEN_CACHE_MARKS.value.some(scope => (scope.qianwen == null || scope.qianwen == qianwen) && scope.regions.includes(region) && scope.models.includes(model))
 }
 
 function qwenPinWireId(id: string): string {
   const pin = qwenDisplayPin(id)
-  return pin == null ? bareId(id) : pin.wireId ?? pin.id
+  return pin == null ? bareFamilyWords.bareModelIdOf(id) : pin.wireId ?? pin.id
+}
+
+function qwenImages(id: string): bool {
+  return qwenDisplayPin(id)?.images ?? true
 }
 
 function isQwenModelId(model: string): bool {
-  const id = bareId(model)
-  return id == "qwen" || regex.test(QWEN_ID, id)
+  const id = bareFamilyWords.bareModelIdOf(model)
+  return id == "qwen" || model.trim().toLowerCase().startsWith(PROVIDER) || regex.test(QWEN_ID, id)
+}
+
+function otherEndpoint(model: string): bool {
+  return regex.test(NOT_TEXT, bareFamilyWords.bareModelIdOf(model))
 }
 
 function isQwenTextModelId(model: string): bool {
-  const id = bareId(model)
-  return regex.test(QWEN_ID, id) && !regex.test(NOT_TEXT, id)
-}
-
-function qwenPriceTierFor(pin: QwenDisplayPin, promptTokens: int | null): QwenPriceTier {
-  for (const tier of pin.longPrompt ?? []) {
-    if (promptTokens == null || !(promptTokens > tier.aboveInputTokens)) {
-      continue
-    }
-    return { costInPerMtok: tier.costInPerMtok, costOutPerMtok: tier.costOutPerMtok, cachedInPerMtok: tier.cachedInPerMtok, cacheWritePerMtok: tier.cacheWritePerMtok }
-  }
-  return { costInPerMtok: pin.costInPerMtok, costOutPerMtok: pin.costOutPerMtok, cachedInPerMtok: pin.cachedInPerMtok, cacheWritePerMtok: pin.cacheWritePerMtok }
+  const id = bareFamilyWords.bareModelIdOf(model)
+  return !otherEndpoint(model) && (regex.test(QWEN_ID, id) || regex.test(HOSTED_TEXT, id))
 }
 
 function qwenDisplayName(id: string): string {
-  return qwenDisplayPin(id)?.displayName ?? liveModelName.deriveLiveModelName(bareId(id), null)
+  return qwenDisplayPin(id)?.displayName ?? liveModelName.deriveLiveModelName(bareFamilyWords.bareModelIdOf(id), null)
 }
 
 function qwenThinkingDial(id: string): string {
-  const pin = qwenDisplayPin(id)
+  const pin = dialPin(id)
   if (pin != null) {
     return pin.thinking
   }
-  const bare = bareId(id)
-  return regex.test(HYBRID_THINKING, bare) || regex.test(QWEN4, bare) ? "hybrid" : "none"
+  const bare = bareFamilyWords.bareModelIdOf(id)
+  return regex.test(HYBRID_THINKING, bare) || regex.test(QWEN4_AND_LATER, bare) ? "hybrid" : "none"
 }
 
 function qwenPreservesThinking(id: string): bool {
@@ -112,25 +182,32 @@ function qwenPreservesThinking(id: string): bool {
   if (pin != null) {
     return pin.preservesThinking
   }
-  const bare = bareId(id)
-  return regex.test(PRESERVES_THINKING, bare) || regex.test(QWEN4, bare)
+  const bare = bareFamilyWords.bareModelIdOf(id)
+  return regex.test(PRESERVES_THINKING, bare) || regex.test(QWEN4_AND_LATER, bare)
+}
+
+function dialPin(id: string): QwenDisplayPin | null {
+  const pin = qwenDisplayPin(id)
+  if (pin != null) return pin
+  const bare = bareFamilyWords.bareModelIdOf(id)
+  if (regex.test(QWEN4_AND_LATER, bare)) return qwenDisplayPin(modelIds.QWEN4_MAX.value)
+  if (bare.startsWith("deepseek-v")) return qwenDisplayPin("deepseek-v4.1-flash")
+  if (bare.startsWith("kimi-k")) return qwenDisplayPin("kimi-k3.1-pro")
+  if (bare.startsWith("glm-")) return qwenDisplayPin("glm-5.4")
+  return null
 }
 
 function qwenEffortVocabulary(id: string): string[] {
-  const pin = qwenDisplayPin(id)
+  const pin = dialPin(id)
   if (pin != null) {
     return pin.efforts
   }
-  const bare = bareId(id)
-  return regex.test(EFFORT_DIAL, bare) || regex.test(QWEN4, bare) ? qwenTemplate.QWEN_TEMPLATE_EFFORTS : []
+  return regex.test(EFFORT_DIAL, bareFamilyWords.bareModelIdOf(id)) ? qwenTemplate.QWEN_TEMPLATE_EFFORTS : []
 }
 
 function qwenEffortSteps(id: string): string[][] {
-  return qwenDisplayPin(id)?.effortSteps ?? qwenTemplate.qwenTemplateSteps(qwenTemplate.QWEN_TEMPLATE_EFFORTS)
-}
-
-function qwenDefaultEffort(id: string): string {
-  return qwenDisplayPin(id)?.defaultEffort ?? "xhigh"
+  const pin = dialPin(id)
+  return pin?.effortSteps ?? qwenTemplate.qwenTemplateSteps(pin?.efforts ?? qwenTemplate.QWEN_TEMPLATE_EFFORTS)
 }
 
 function qwenWireEffort(id: string, effort: string): string | null {

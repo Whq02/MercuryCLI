@@ -1,0 +1,21 @@
+const YOUNG_4_MB = "--max-semi-space-size=4"
+
+const ALLOCATOR: Map<string, Map<string, string>> = {
+  macos: { MallocSpaceEfficient: "1" },
+  linux: { MALLOC_ARENA_MAX: "1", MALLOC_TRIM_THRESHOLD_: "131072" }
+}
+
+function crowded(): bool uses shell {
+  const machine = shell.machine()
+  return machine.free < machine.memory / 8
+}
+
+function allocator(mut env: Map<string, string>) uses files {
+  for (const [name, value] of ALLOCATOR.get(files.system()) ?? new Map()) {
+    if (!env.has(name)) env.set(name, value)
+  }
+}
+
+function typescript(mut env: Map<string, string>) {
+  env.set("GOGC", "50")
+}

@@ -22,17 +22,13 @@ function initialContextToggle(value: string): bool {
   return modelOptions.stripContext1m(value) != value
 }
 
-function targetOf(model: string): route.Target | null {
-  return callModelRouter.declaredRouteOf(model)
-}
-
 function supportsEffort(model: string): bool {
-  const target = targetOf(model)
+  const target = callModelRouter.declaredRouteOf(model)
   return model != "" && target != null && modelEffort.modelSupportsEffort(target)
 }
 
 function defaultEffort(model: string): string {
-  const target = targetOf(model)
+  const target = callModelRouter.declaredRouteOf(model)
   return target == null ? "" : modelEffort.toPersistableEffort(modelEffort.getDefaultEffortForModel(target))
 }
 
@@ -91,7 +87,7 @@ function chosen(s: State, value: string): string {
 }
 
 function pressed(s: State, key: keys.Key, columns: int): Pressed {
-  const target = targetOf(s.focused)
+  const target = callModelRouter.declaredRouteOf(s.focused)
   if ((key.name == "left" || key.name == "right") && target != null && modelEffort.modelSupportsEffort(target)) {
     return { state: { ...s, effort: modelEffort.cycleSelectableEffort(target, s.effort, key.name == "right" ? "right" : "left"), effortToggled: true }, order: "" }
   }
@@ -120,7 +116,7 @@ function panePressed(modal: panes.Modal, key: keys.Key, columns: int): panes.Pre
 }
 
 function effortRow(s: State): string | null {
-  const target = targetOf(s.focused)
+  const target = callModelRouter.declaredRouteOf(s.focused)
   if (s.focused == "" || target == null || !modelEffort.modelSupportsEffort(target)) {
     return null
   }

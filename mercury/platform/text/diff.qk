@@ -1,13 +1,8 @@
 const CONTEXT_LINES = 3
-const DIFF_TIMEOUT_MS = 5000
 
 type StructuredPatchHunk = { oldStart: int, oldLines: int, newStart: int, newLines: int, lines: string[] }
 
 type DisplayEdit = { old_string: string, new_string: string, replace_all: bool }
-
-function prepare(content: string): string {
-  return content.split("\r\n").join("\n").split("\r").join("\n")
-}
 
 function hunksBetween(filePath: string, before: string, after: string, context: int): StructuredPatchHunk[] {
   let out: StructuredPatchHunk[] = []
@@ -35,12 +30,12 @@ function hunksBetween(filePath: string, before: string, after: string, context: 
 }
 
 function getPatchFromContents(filePath: string, oldContent: string, newContent: string, singleHunk: bool): StructuredPatchHunk[] {
-  return hunksBetween(filePath, prepare(oldContent), prepare(newContent), singleHunk ? 100000 : CONTEXT_LINES)
+  return hunksBetween(filePath, strings.unixLines(oldContent), strings.unixLines(newContent), singleHunk ? 100000 : CONTEXT_LINES)
 }
 
 function applyDisplayEdit(text: string, edit: DisplayEdit): string {
-  const from = prepare(filesFile.convertLeadingTabsToSpaces(edit.old_string))
-  const to = prepare(filesFile.convertLeadingTabsToSpaces(edit.new_string))
+  const from = strings.unixLines(filesFile.convertLeadingTabsToSpaces(edit.old_string))
+  const to = strings.unixLines(filesFile.convertLeadingTabsToSpaces(edit.new_string))
   if (edit.replace_all) {
     return text.split(from).join(to)
   }
@@ -49,23 +44,12 @@ function applyDisplayEdit(text: string, edit: DisplayEdit): string {
 }
 
 function getPatchForDisplay(filePath: string, fileContents: string, edits: DisplayEdit[]): StructuredPatchHunk[] {
-  const before = prepare(filesFile.convertLeadingTabsToSpaces(fileContents))
+  const before = strings.unixLines(filesFile.convertLeadingTabsToSpaces(fileContents))
   let after = before
   for (const edit of edits) {
     after = applyDisplayEdit(after, edit)
   }
   return hunksBetween(filePath, before, after, CONTEXT_LINES)
-}
-
-function adjustHunkLineNumbers(hunks: StructuredPatchHunk[], offset: int): StructuredPatchHunk[] {
-  if (offset == 0) {
-    return hunks
-  }
-  let out: StructuredPatchHunk[] = []
-  for (const hunk of hunks) {
-    out.push({ ...hunk, oldStart: hunk.oldStart + offset, newStart: hunk.newStart + offset })
-  }
-  return out
 }
 
 function hunksJson(hunks: StructuredPatchHunk[]): string {

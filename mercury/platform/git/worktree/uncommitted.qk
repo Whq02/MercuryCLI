@@ -1,0 +1,266 @@
+const CLONED_FROM_BYTES = 8388608
+const COPIED_MOST_BYTES = 268435456
+const AT_LAUNCH_FILES = 200
+const AT_LAUNCH_BYTES = 33554432
+const LAYING = ".mercury-laying"
+const ABSENT_MODE = "000000"
+const SAYS = regex.compile("[\\p{L}\\p{N}]", "u")
+
+type Plan = { folder: string, copy: string, holds: delta.WorktreeDelta, leaves: delta.WorktreeDelta, cloned: string[], large: bool }
+
+type Work = { from: string, to: string, now: string, files: Set<string>, stays: string[], apart: string[] }
+
+type Own = { tree: string, stays: string[], apart: string[] }
+
+type Both = { path: string, uncommitted: foldGit.TreeChange, since: foldGit.TreeChange }
+
+function among(changes: delta.WorktreeDelta, takes: (name: string) => bool): delta.WorktreeDelta {
+  return { ...changes, tracked: changes.tracked.filter(takes), untrackedAuthored: changes.untrackedAuthored.filter(takes) }
+}
+
+function named(changes: delta.WorktreeDelta): string[] {
+  return changes.tracked.concat(changes.untrackedAuthored)
+}
+
+function plan(folder: string, copy: string, changes: delta.WorktreeDelta, heldUnder: worktreeClone.HeldUnder | null): Plan uses files, shell, clock fails shell.NotStarted {
+  const held = heldUnder == null ? null : heldUnder(folder)
+  let goes: Set<string> = new Set()
+  let cloned: string[] = []
+  let bytes = 0
+  for (const name of named(changes)) {
+    const from = filesPath.join(folder, name)
+    if (held != null && held(from)) {
+      continue
+    }
+    const entry = files.lstat(from) catch (e) {
+      if (e.kind == "NotFound") goes.add(name)
+      continue
+    }
+    if (entry.kind == "link") {
+      goes.add(name)
+    } else if (entry.kind == "file") {
+      if (entry.size >= CLONED_FROM_BYTES && !quietly.stands(filesPath.join(copy, name)) && !worktreeClone.cloneRefusedBetween(folder, copy)) {
+        cloned.push(name)
+        goes.add(name)
+      } else if (bytes + entry.size <= COPIED_MOST_BYTES) {
+        bytes += entry.size
+        goes.add(name)
+      }
+    }
+  }
+  return { folder, copy, holds: among(changes, name => goes.has(name)), leaves: among(changes, name => !goes.has(name)), cloned, large: goes.size > AT_LAUNCH_FILES || bytes > AT_LAUNCH_BYTES || cloned.length > 0 }
+}
+
+function gone(path: string): bool uses files {
+  files.remove(path) catch (e: files.NotFound | files.Denied) {
+    return !quietly.stands(path)
+  }
+  return true
+}
+
+function laid(from: string, at: string, makes: bool): bool uses files {
+  try {
+    const entry = files.lstat(from)
+    if (makes) {
+      folders.make(paths.dirname(filesPath.style(), at))
+    }
+    if (entry.kind == "link") {
+      const raw = files.readlink(from)
+      gone(at)
+      files.symlink(raw, at)
+      return true
+    }
+    if (!quietly.stands(at)) {
+      files.copy(from, at)
+      return true
+    }
+    const beside = `${at}${LAYING}`
+    files.copy(from, beside)
+    files.rename(beside, at)
+    return true
+  } catch (e: files.NotFound) {
+    return gone(at)
+  } catch (e: files.Denied) {
+    return false
+  }
+}
+
+function lay(plan: Plan) uses files, shell, clock, random, screen {
+  let made: Set<string> = new Set()
+  let stands: string[] = []
+  worktreeClone.carryEntries(plan.cloned, plan.folder, plan.copy, null)
+  for (const name of named(plan.holds)) {
+    const at = filesPath.join(plan.copy, name)
+    const parent = paths.dirname(filesPath.style(), at)
+    if (plan.cloned.includes(name) && quietly.stands(at) || laid(filesPath.join(plan.folder, name), at, !made.has(parent))) {
+      stands.push(name)
+      made.add(parent)
+    } else {
+      debugLog.logForDebugging(`the uncommitted file ${name} did not go into ${plan.copy}`, "warn")
+    }
+  }
+  if (stands.length > 0) {
+    recorded(plan.copy, stands)
+  }
+}
+
+function recorded(copy: string, names: string[]) uses files, shell, clock, random, screen {
+  const facts = foldGit.worktreeFacts(copy)
+  if (facts == null) {
+    return
+  }
+  const index = `${facts.indexPath}.uncommitted-${uuid.randomUUID()}`
+  try {
+    foldGit.copied(facts.indexPath, index)
+    foldGit.gitSaid(facts.root, ["update-index", "--add", "--remove", "-z", "--stdin"], { index, input: names.map(name => `${name}\0`).join("") })
+    baseline.recordSpawnTree(copy, foldGit.gitSaid(facts.root, ["write-tree"], { index }).trim())
+  } catch (e: foldContracts.Stopped | baseline.AdminUnreadable | files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`the uncommitted files of ${copy} are not on record: ${e}`, "warn")
+  }
+  foldGit.removed(index)
+}
+
+function tally(text: string): Map<string, int> {
+  let lines: Map<string, int> = new Map()
+  for (const line of text.split("\n")) {
+    if (regex.test(SAYS, line)) {
+      lines.set(line, (lines.get(line) ?? 0) + 1)
+    }
+  }
+  return lines
+}
+
+function mostlyStands(before: string, start: string, now: string): bool {
+  const was = tally(before)
+  const had = tally(start)
+  const has = tally(now)
+  let changed = 0
+  let stands = 0
+  for (const line of new Set([...was.keys(), ...had.keys()])) {
+    const base = was.get(line) ?? 0
+    const uncommitted = (had.get(line) ?? 0) - base
+    const here = (has.get(line) ?? 0) - base
+    changed += math.abs(uncommitted)
+    stands += uncommitted > 0 ? max(0, min(uncommitted, here)) : max(0, min(0 - uncommitted, 0 - here))
+  }
+  return stands * 2 > changed
+}
+
+function lacksNothingElse(facts: foldGit.WorktreeFacts, before: string, start: string, now: string): bool uses files, shell, random {
+  const at = filesPath.join(facts.gitDir, `work-${uuid.randomUUID()}`)
+  const sides = [`${at}.start`, `${at}.commit`, `${at}.now`]
+  try {
+    files.write(sides[0], start)
+    files.write(sides[1], before)
+    files.write(sides[2], now)
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+  const merged = worktreeGit.git(["merge-file", "-p", "--theirs", ...sides], facts.root)
+  for (const side of sides) {
+    gone(side)
+  }
+  return merged.code == 0 && merged.stdout == now
+}
+
+function goesOn(facts: foldGit.WorktreeFacts, both: Both): bool uses files, shell, random {
+  if (both.uncommitted.newMode == ABSENT_MODE || both.since.newMode == ABSENT_MODE) {
+    return false
+  }
+  const before = both.uncommitted.oldMode == ABSENT_MODE ? "" : foldGit.blobText(facts.root, both.uncommitted.oldBlob)
+  const start = foldGit.blobText(facts.root, both.uncommitted.newBlob)
+  const now = foldGit.blobText(facts.root, both.since.newBlob)
+  return before != null && start != null && now != null && mostlyStands(before, start, now) && lacksNothingElse(facts, before, start, now)
+}
+
+function ownOf(facts: foldGit.WorktreeFacts, cut: string, from: string, now: string): Own | null uses files, shell, random fails foldContracts.Stopped {
+  let since: Map<string, foldGit.TreeChange> = new Map()
+  for (const change of foldGit.changesBetween(facts.root, from, now)) {
+    since.set(change.path, change)
+  }
+  let stays: string[] = []
+  let shared: Both[] = []
+  for (const change of foldGit.changesBetween(facts.root, foldGit.treeOf(facts.root, cut), from)) {
+    const moved = since.get(change.path)
+    if (moved == null) {
+      continue
+    }
+    if (moved.newMode == change.oldMode && moved.newBlob == change.oldBlob) {
+      stays.push(change.path)
+    } else {
+      shared.push({ path: change.path, uncommitted: change, since: moved })
+    }
+  }
+  if (stays.length + shared.length == 0) {
+    return { tree: now, stays, apart: [] }
+  }
+  let tree = now
+  let joined: string[] = []
+  let written: Both[] = []
+  if (shared.length > 0) {
+    const start = foldGit.commitTree(facts.root, from, [cut], "the uncommitted changes")
+    const end = foldGit.commitTree(facts.root, now, [cut], "the changes of the crewmate")
+    const merged = foldGit.mergeTrees(facts.root, facts.commonDir, cut, start, end)
+    const whole = merged.kind == "unmergeable" ? null : merged.tree
+    const conflicts = merged.kind == "conflicts" ? merged.conflicts.map(conflict => conflict.path) : []
+    const differs = whole == null ? [] : foldGit.changesBetween(facts.root, now, whole).map(change => change.path)
+    written = whole == null ? shared : shared.filter(both => conflicts.includes(both.path))
+    joined = whole == null ? [] : shared.map(both => both.path).filter(path => !conflicts.includes(path) && differs.includes(path))
+    const made = whole == null || joined.length == 0 ? now : foldGit.treeWith(facts.root, facts.commonDir, now, whole, joined)
+    if (made == null) {
+      return null
+    }
+    tree = made
+    stays = stays.concat(joined)
+  }
+  const cleaned = stays.length > 0
+  const apart = written.filter(both => cleaned || !goesOn(facts, both)).map(both => both.path)
+  const kept = foldGit.treeWith(facts.root, facts.commonDir, tree, from, stays.filter(path => !joined.includes(path)).concat(apart))
+  return kept == null ? null : { tree: kept, stays, apart }
+}
+
+function work(copy: string): Work | null uses files, shell, random {
+  const facts = foldGit.worktreeFacts(copy)
+  if (facts == null) {
+    return null
+  }
+  try {
+    const start = baseline.readWorktreeSpawnTree(copy) ?? baseline.readWorktreeBaseline(copy)
+    if (start == null) {
+      return null
+    }
+    const cut = baseline.readWorktreeBaseline(copy)
+    const from = foldGit.treeOf(facts.root, start)
+    const now = foldGit.snapshotWorktree(facts, { spawnTree: null, baseTree: null }).tree
+    const own = cut == null ? null : ownOf(facts, cut, from, now)
+    if (own == null) {
+      return null
+    }
+    const names = foldGit.changesBetween(facts.root, from, own.tree).map(change => change.path)
+    return { from, to: own.tree, now, files: new Set(names.concat(own.apart)), stays: own.stays, apart: own.apart }
+  } catch (e: foldContracts.Stopped | baseline.AdminUnreadable) {
+    return null
+  }
+}
+
+function putIn(copy: string, folder: string): Work | null uses files, shell, clock, random, screen {
+  const done = work(copy)
+  const adminDir = baseline.resolveWorktreeAdminDir(copy)
+  if (done == null || done.apart.length > 0 || done.from == done.to || adminDir == null) {
+    return null
+  }
+  const patch = filesPath.join(adminDir, `work-${uuid.randomUUID()}.patch`)
+  const written = worktreeGit.git(["diff-tree", "-p", "--binary", `--output=${patch}`, done.from, done.to], folder)
+  const stands = written.code == 0 && worktreeGit.git(["apply", "--whitespace=nowarn", patch], folder).code == 0
+  gone(patch)
+  if (!stands) {
+    return null
+  }
+  baseline.advanceSpawnTree(copy, done.from, done.now)
+  return done
+}
+
+function beyondStart(copy: string, changes: delta.WorktreeDelta): delta.WorktreeDelta uses files, shell, random {
+  const done = work(copy)
+  return done == null ? changes : among(changes, name => done.files.has(name))
+}

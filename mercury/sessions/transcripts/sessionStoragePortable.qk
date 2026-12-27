@@ -1,42 +1,20 @@
 const MAX_SANITIZED_LENGTH = 200
 const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz"
 
-function base36(value: int): string {
-  if (value == 0) {
-    return "0"
-  }
-  let digits: string[] = []
-  let rest = value
-  while (rest > 0) {
-    digits.push(BASE36.slice(rest % 36, rest % 36 + 1))
-    rest = rest / 36
-  }
-  return digits.reverse().join("")
-}
-
 function capSanitizedName(sanitized: string, original: string): string {
   if (sanitized.length <= MAX_SANITIZED_LENGTH) {
     return sanitized
   }
   const digest = hash.djb2Hash(original)
-  return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${base36(digest < 0 ? -digest : digest)}`
-}
-
-function sanitizePath(name: string): string {
-  let sanitized = ""
-  for (let i = 0; i < name.length; i += 1) {
-    const c = name.charCodeAt(i)
-    sanitized += (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ? name[i] : "-"
-  }
-  return capSanitizedName(sanitized, name)
+  return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${numerals.toBase36(digest < 0 ? -digest : digest)}`
 }
 
 function getProjectsDir(home: string): string uses files {
-  return paths.join(gitRoot.style(), home, "projects")
+  return paths.join(filesPath.style(), home, "projects")
 }
 
 function shortProjectHash(canonical: string): string {
-  const digest = shash256.digest(canonical.bytes())
+  const digest = shash256.digestText(canonical)
   let hex = ""
   for (let i = 0; i < 4; i += 1) {
     hex += BASE36[digest[i] >> 4]
@@ -46,7 +24,7 @@ function shortProjectHash(canonical: string): string {
 }
 
 function projectSlug(canonical: string): string {
-  return `${sanitizePath(canonical)}-${shortProjectHash(canonical)}`
+  return `${cachePaths.sanitizeDirName(canonical)}-${shortProjectHash(canonical)}`
 }
 
 function projectSlugMatches(name: string, spelling: string): bool {
@@ -67,7 +45,7 @@ function projectSlugMatches(name: string, spelling: string): bool {
 }
 
 function foldProjectConfigHomeTail(dir: string): string uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const base = paths.basename(style, dir)
   if (!projectConfig.PROJECT_CONFIG_DIR_NAMES.includes(base)) {
     return dir
@@ -109,14 +87,6 @@ function validateUuid(maybe: string): string | null {
   return maybe
 }
 
-function unescapeJsonString(raw: string): string {
-  if (!raw.includes("\\")) {
-    return raw
-  }
-  const parsed = wirecore.parse(`"${raw}"`)
-  return parsed != null && parsed.kind == "string" ? parsed.string : raw
-}
-
 function scanQuotedValue(text: string, start: int): string | null {
   let index = start
   while (index < text.length) {
@@ -147,7 +117,7 @@ function extractJsonStringField(text: string, key: string): string | null {
     return null
   }
   const raw = scanQuotedValue(text, start)
-  return raw == null ? null : unescapeJsonString(raw)
+  return raw == null ? null : wirecore.unescaped(raw)
 }
 
 function extractLastJsonStringField(text: string, key: string): string | null {
@@ -164,7 +134,7 @@ function extractLastJsonStringField(text: string, key: string): string | null {
     return null
   }
   const raw = scanQuotedValue(text, valueStart)
-  return raw == null ? null : unescapeJsonString(raw)
+  return raw == null ? null : wirecore.unescaped(raw)
 }
 
 function scanTailForEndedOnError(tail: string): bool | null {
@@ -282,18 +252,6 @@ function startsTag(text: string): bool {
   return i + 1 < text.length && text[i] == "<" && text[i + 1] >= "a" && text[i + 1] <= "z"
 }
 
-function sliceHeadAtGrapheme(text: string, most: int): string {
-  let at = 0
-  while (at < text.length) {
-    const next = grapheme.next(text, at)
-    if (next > most) {
-      break
-    }
-    at = next
-  }
-  return text.slice(0, at)
-}
-
 function extractFirstPromptFromHead(head: string, promptsOnly: bool, builtIn: string[]): string {
   let commandNameFallback: string | null = null
   for (const line of head.split("\n")) {
@@ -338,7 +296,7 @@ function extractFirstPromptFromHead(head: string, promptsOnly: bool, builtIn: st
         continue
       }
       if (text.length > FIRST_PROMPT_MAX) {
-        return `${sliceHeadAtGrapheme(text, FIRST_PROMPT_MAX).trim()}\u{2026}`
+        return `${textSegments.sliceHeadAtGrapheme(text, FIRST_PROMPT_MAX).trim()}\u{2026}`
       }
       return text
     }

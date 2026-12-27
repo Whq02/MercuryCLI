@@ -1,5 +1,7 @@
 const SUBPROCESS_TIMEOUT_MS = 2000
 const POWERSHELL_TIMEOUT_MS = 5000
+const HELD_TRIES = 10
+const HELD_BEAT_MS = 10
 const SET_CLIPBOARD_SCRIPT = "$stdin = [Console]::OpenStandardInput(); $bytes = New-Object System.IO.MemoryStream; $stdin.CopyTo($bytes); Set-Clipboard -Value ([System.Text.Encoding]::UTF8.GetString($bytes.ToArray()))"
 
 const CLEAR_TERMINAL_TITLE = "\x1b]0;\x07"
@@ -9,28 +11,23 @@ const TITLE_INTERVAL_MS = 960
 const COPY_RECEIPT = "Copied to clipboard"
 const ESCAPE_TRANSFER_DETAIL = "check the terminal's clipboard settings if pasting fails"
 const NOTHING_COPIED = "Nothing copied: this terminal takes no copy from a program"
-const OWN_ROADS = "install wl-clipboard or xclip, or hold shift to select"
+const OWN_ROADS = "hold shift to select"
 const COPY_BEAT_MS = 5
-const LINUX_COPY = "for tool in wl-copy 'xclip -selection clipboard' 'xsel --clipboard --input'; do if $tool < \"$1\" > /dev/null 2>&1; then printf %s \"$tool\" > \"$1.by\"; break; fi; done; rm -f \"$1\""
 
 type ClipboardPath = "native" | "tmux-buffer" | "osc52" | "unsettled"
 
 type CopyReceipt = { text: string, detail: string }
 
-function named(name: string): bool uses shell {
-  return (shell.env(name) ?? "") != ""
-}
-
-function linuxCopier(): bool uses files, shell {
-  return named("WAYLAND_DISPLAY") && which.whichSync("wl-copy", "window") != null || named("DISPLAY") && (which.whichSync("xclip", "window") != null || which.whichSync("xsel", "window") != null)
+function onDesktop(): bool uses shell {
+  return environmentEnv.given("WAYLAND_DISPLAY") || environmentEnv.given("DISPLAY")
 }
 
 function dropsCopies(): bool uses shell {
-  return shell.env("TERM_PROGRAM") == "Apple_Terminal" || named("VTE_VERSION") && !named("TMUX")
+  return shell.env("TERM_PROGRAM") == "Apple_Terminal" || environmentEnv.given("VTE_VERSION") && !environmentEnv.given("TMUX")
 }
 
 function getClipboardPath(system: string): ClipboardPath uses files, shell {
-  if (shell.env("SSH_CONNECTION") == null && (system != "linux" || linuxCopier())) {
+  if (shell.env("SSH_CONNECTION") == null && (system != "linux" || onDesktop())) {
     return "native"
   }
   return shell.env("TMUX") != null ? "tmux-buffer" : "osc52"
@@ -73,20 +70,17 @@ function copyLinux(text: string): string uses files, shell, clock {
   const held = `${mercuryTempDir.getMercuryTempDir()}copy-${shell.self()}-${nextCopy()}`
   try {
     files.writeNew(held, text, 0o600)
-    shell.detach(["/bin/sh", "-c", LINUX_COPY, "copy", held], { env: shell.environ() })
+    const holder = shell.detach([shell.program(), "desktop-host", "clipboard", "hold", held], { env: shell.environ() })
+    const until = clock.awake() + SUBPROCESS_TIMEOUT_MS
+    while (folders.exists(held) && shell.process(holder) != null && clock.awake() < until) {
+      clock.sleep(COPY_BEAT_MS)
+    }
+    return folders.exists(held) ? "" : "clipboard"
   } catch {
+    return ""
+  } finally {
     files.remove(held) catch {}
-    return ""
   }
-  const until = clock.awake() + SUBPROCESS_TIMEOUT_MS
-  while (folders.exists(held) && clock.awake() < until) {
-    clock.sleep(COPY_BEAT_MS)
-  }
-  const by = files.read(`${held}.by`) catch {
-    return ""
-  }
-  files.remove(`${held}.by`) catch {}
-  return by.split(" ")[0]
 }
 
 function copyNative(text: string, system: string): string uses files, shell, clock {
@@ -97,11 +91,14 @@ function copyNative(text: string, system: string): string uses files, shell, clo
     return runNative(utf ? "pbcopy" : "LC_ALL=en_US.UTF-8 pbcopy", text, SUBPROCESS_TIMEOUT_MS) ? "pbcopy" : ""
   }
   if (system == "linux") {
-    return linuxCopier() ? copyLinux(text) : ""
+    return onDesktop() ? copyLinux(text) : ""
   }
-  const set = windowWin.clipboardSetText(text) catch { false }
-  if (set) {
-    return "clipboard"
+  for (let tries = 0; tries < HELD_TRIES; tries += 1) {
+    const set = windowWin.clipboardSetText(text) catch { false }
+    if (set) {
+      return "clipboard"
+    }
+    clock.sleep(HELD_BEAT_MS)
   }
   if (runNative(`powershell -NoProfile -NonInteractive -Command "${SET_CLIPBOARD_SCRIPT}"`, text, POWERSHELL_TIMEOUT_MS)) {
     return "powershell"

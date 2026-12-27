@@ -171,14 +171,35 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (plan.cloud != null) {
     return cloudGroup.launchAll([awayLaunch(callId, plan, allowed)])[0].done
   }
-  const { input, prompt, outputSchema, folder, isolation, asked, wanted, on } = plan
-  const named = input.name ?? ""
+  const named = plan.input.name ?? ""
   const agentId = taskBase.generateTaskId("a")
   const first = boardStore.wave() == ""
   boardSeam.opened()
-  boardStore.reserve(agentId, named != "" ? named : agentId, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
+  boardStore.reserve(agentId, named != "" ? named : agentId, plan.input.team ?? "", plan.input.captain == true, boardStore.LEAD, crew.liveAgents())
+  crew.settles(named)
+  if (named != "" && !crew.claimed(named)) {
+    boardStore.cancel(agentId)
+    fail crewResult.refusal(resultText.format(crewResultWords.SEAT_RUNNING, [["name", named]]))
+  }
+  let begun = false
+  try {
+    const done = seated(callId, plan, allowed, agentId, first, batch)
+    begun = true
+    return done
+  } finally {
+    if (!begun) {
+      boardStore.cancel(agentId)
+      crew.drop(named)
+    }
+  }
+}
+
+function seated(callId: string, plan: Prepared, allowed: bool, agentId: string, first: bool, batch?: int): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const { input, prompt, outputSchema, folder, isolation, asked, wanted, on } = plan
+  const named = input.name ?? ""
   let lane: worktree.CrewmateWorktree | null = null
   let notices: string[] = []
+  let start = ""
   if (isolation == "worktree") {
     let options: worktree.CrewmateWorktreeOptions = { foldersBehindLaunch: true }
     if (input.worktree_at != null) {
@@ -188,12 +209,23 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
       options.from = folder
     }
     const made = worktree.createCrewmateWorktree(`agent-${agentId.slice(0, 8)}`, options) catch (e: worktree.WorktreeError) {
-      boardStore.cancel(agentId)
       fail tools.Refused { why: e.message }
+    }
+    const own = gitResult.worktreeOwnCopy(made.cutFrom ?? "")
+    if (own != "") {
+      notices.push(own)
     }
     const head = made.headCommit ?? ""
     if (input.worktree_at != null && head != "") {
       notices.push(prompts.frozenWorktreeNotice(made.worktreePath, head))
+    }
+    const plan = made.start
+    if (plan != null) {
+      start = gitResult.worktreeStart(head, made.cutFrom ?? "", plan)
+      const told = gitResult.worktreeStartForCrewmate(head, made.cutFrom ?? "", plan)
+      if (told != "") {
+        notices.push(told)
+      }
     }
     const failure = made.prepareFailure ?? ""
     if (failure != "") {
@@ -209,17 +241,19 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     } catch (e: tools.Refused) {
       worktreeReadiness.worktreeReadyOf(lane.worktreePath)
       worktree.removeCrewmateWorktree(lane.worktreePath, lane.worktreeBranch, lane.gitRoot)
-      boardStore.cancel(agentId)
       fail e
     }
   }
   const seatFolder = lane == null ? folder : lane.worktreePath
   const name = named != "" ? named : crew.freeName(crew.brief(input.description))
+  if (named == "") {
+    crew.claimed(name)
+  }
   const label = named != "" ? crew.brief(input.description) : name
   const foreground = input.run_in_background != true
   crew.retire(name, agentId)
   crew.configure(name, {})
-  let admitted: crew.Agent = { id: agentId, name, description: label, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" }
+  let admitted: crew.Agent = { id: agentId, name, description: label, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), captain: input.captain == true, foreground, status: "running", stopReason: "" }
   if (input.leases != null) {
     admitted.leases = input.leases
   }
@@ -238,7 +272,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   crew.admit(admitted)
   runnerRows.taskStarted(agentId, callId, admitted.description, input.prompt, clock.now())
   const shown = crew.brief(engineModel.renderModelName(on.selector))
-  crew.keep(name, on, wanted, allowed, [])
+  crew.keep(name, on, wanted, allowed)
   filesCwd.seatIn(name, seatFolder)
   filesCwd.seatIn(agentId, seatFolder)
   crew.openWith(name, notices)
@@ -252,18 +286,20 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (batch != null && on.target.wire == "anthropic" && on.target.family == "anthropic") {
     messageStarts.include(batch, on.selector, name)
   }
+  boardSeam.running(agentId, name)
   crew.begin(name, prompt, "main")
   if (batch == null) {
     boardSeam.saved()
   }
-  const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.effort == "" ? { model: on.selector, name: shown, asked: on.adjustedFrom } : { model: on.selector, name: shown, asked: on.adjustedFrom, sent: on.effort })
+  const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.effort == "" ? { name: shown, asked: on.adjustedFrom } : { name: shown, asked: on.adjustedFrom, sent: on.effort })
   const engine = resultText.format(crewResultWords.ENGINE, [["provider", routeLaw.providerDisplayName(on.target.family)], ["model", on.selector]])
   const dispatch = asked.note != null ? ` — ${asked.note}` : ""
   const adjustment = stepped == "" ? "" : `\n${stepped}`
-  const note = engine.today + dispatch + adjustment
-  const modelNote = engine.text + dispatch + (on.adjustedFrom == on.effort ? "" : adjustment)
+  const lane = start == "" ? "" : `\n${start}`
+  const note = engine.today + dispatch + adjustment + lane
+  const modelNote = engine.text + dispatch + (on.adjustedFrom == on.effort ? "" : adjustment) + lane
   if (foreground) {
-    return { text: note, modelText: modelNote, failed: false, agentId, wait: true, prompt: input.prompt, output: null }
+    return { text: note, modelText: modelNote, failed: false, agentId, wait: true, prompt: input.prompt, output: null, start }
   }
   const launched: crewmateResultBlock.Launched = { agentId, agentName: named != "" || name != crew.brief(input.description) ? name : "", modelNote: note, modelEngine: modelNote, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "", turn: crewmateResultBlock.turnWait(name) }
   return crewmateResultBlock.launched(launched, input.description, input.prompt)
@@ -275,7 +311,8 @@ function waited(callId: string, done: crew.Launch): dialog.Part uses files, shel
     if (state.kind == "landed") {
       const outcome = state.outcome
       const agent = crew.agentNamed(crew.seatOf(done.agentId))
-      const kept = agent == null ? crewResult.words("") : crewWorktreeReminder.crewWorktreeResultLine(agent.worktreePath, agent.worktreeBranch, clock.now())
+      const stays = agent == null ? crewResult.words("") : crewWorktreeReminder.crewWorktreeResultLine(agent.worktreePath, agent.worktreeBranch, clock.now())
+      const kept = crewResult.join([crewResult.words(done.start ?? ""), stays].filter(each => each.today != ""), "\n")
       return crewmateResultBlock.finishedPart(callId, { kept, status: outcome.status == "completed" ? "completed" : "failed", agentId: done.agentId, prompt: done.prompt, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, costUSD: outcome.costUSD, billingSources: outcome.billingSources, unpricedTurns: outcome.unpriced, contextTokens: outcome.context, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, envelopeWhole: outcome.envelopeWhole, structuredBlock: outcome.structuredBlock, lastCalls: outcome.lastCalls })
     }
     if (state.kind == "handed") {
@@ -326,4 +363,3 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   }
   return { behavior: "allow", message: "", updatedInput: given }
 }
-

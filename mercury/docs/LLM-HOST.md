@@ -8,7 +8,7 @@ To select a row, move to it with `↑` and `↓`. Then press `↵`.
 
 ## Stop paying for a rented GPU
 
-The cost starts when you confirm the rental. It continues when you close the popup, close Mercury, stop your computer or remove the key. To end it:
+The cost starts when you confirm the rental. It continues when you close `/llmhost`, close Mercury, stop your computer or remove the key. To end it:
 
 1. Open `/llmhost`. The group `RUNNING` shows each machine, its price for one hour and the cost until now.
 2. Select `Machines I’m paying for →`. Then select the machine.
@@ -19,20 +19,20 @@ The screen says `Machine terminated   its disk is deleted   ~$0.01 + storage.` T
 | Row | What it does | Cost after it |
 | --- | --- | --- |
 | `Terminate` | Deletes the machine and its disk | None, but see the volumes below |
-| `Stop   keep the disk (storage still bills)` (Runpod, Vast.ai) | Stops the GPU. Mercury cannot start the machine again. The console of the provider can | The disk |
+| `Stop   keep the disk (storage still bills)` (Runpod, Vast.ai) | Stops the GPU. Mercury cannot start the machine again. The site of the provider can | The disk |
 | `Pause   end compute billing` (Hugging Face) | Stops the model. `Resume endpoint` starts it again | None |
-| `Keep running and close` | Closes the popup | The full price |
+| `Keep running and close` | Closes `/llmhost` | The full price |
 
 **A volume stays.** Weights that you kept on a volume at Runpod, Vast.ai or Modal have a cost each month until you delete the volume. `Machines I’m paying for →` lists each volume. Select the volume. Then confirm the deletion.
 
 **Mercury ends an unused rental itself, but only while a Mercury window is open.** It deletes the machine after 2 hours without a prompt to the model, or 2 hours after a setup paused. The chat then says `no model request reached it for 2 hours`. With all windows closed, nothing ends the rental. Before you close Mercury, select `Terminate`.
 
-If Mercury cannot read a provider, the list says `unread`. The console of the provider always shows each cost.
+If Mercury cannot read a provider, `Machines I’m paying for →` says `unread` for that provider. The site of the provider always shows each cost.
 
 ## Rent a GPU for a model
 
 1. Open `/llmhost`. Select the heading of a provider, for example `RUNPOD   no key — ↵ attaches one`.
-2. The card names the page that makes the key. Paste the key. Then press `↵`. Mercury checks the key with a request that rents nothing, and keeps it in a file that only you can read.
+2. The card names the page that makes the key. Paste the key. Then press `↵`. Mercury checks the key at the provider, and that rents nothing. Mercury keeps the key in a file that only you can read.
 3. The group shows the models that are available now, the lowest price first. Select a model.
 4. Select a row, for example `Rent   Runpod 1× H200   $3.99/hr   US-KS-2`.
 5. Read `Confirm the hourly price`. It shows the price, the disk, and what `Terminate` does.
@@ -63,8 +63,8 @@ To replace or remove a key, select `MORE` in `/llmhost`. Then select `Vendor key
 
 - The price is for all GPUs of the machine. The time of the setup also has a cost.
 - The cost until now, for example `~$1.25 so far + storage`, is an estimate: the price and the time, without the disk.
-- **Mercury has no spending limit for rentals.** `MORE`, `More options →`, `Rent a GPU` asks for an `Optional spending budget in USD`. That budget shows only how many hours you get. The machine does not stop when the budget is used.
-- If your provider has a spending limit, set it there.
+- **Mercury has no cost limit for rentals.** `MORE`, `More options →`, `Rent a GPU` asks for an `Optional spending budget in USD`. That budget shows only how many hours you get. The machine does not stop when the budget is used.
+- If your provider has a cost limit, set it there.
 
 ### Change the quality or the context
 
@@ -84,7 +84,7 @@ If a model is not available, select `No stock   watch` on its screen. If it is a
 
 ## Find a model that is not in the list
 
-The list contains models that have a recipe: the engine, the GPUs and the options. To find a different model, enter its name or its Hugging Face repository in `/llmhost`. The group `HUGGING FACE` shows a maximum of 20 results. When you select one, Mercury reads its files and makes a recipe.
+`/llmhost` shows models that have a recipe: the engine, the GPUs and the options. To find a different model, enter its name or its Hugging Face repository in `/llmhost`. The group `HUGGING FACE` shows a maximum of 20 results. When you select one, Mercury reads its files and makes a recipe.
 
 - GGUF files use llama.cpp. Safetensors files use vLLM.
 - `gated`: the owner of the model must give you access. Sign in with `/logins huggingface`. Then accept the terms on the page of the model.
@@ -172,7 +172,7 @@ Select `BANK`. Move to a model. Then press a key:
 
 | Key | What it does |
 | --- | --- |
-| `b` | Downloads the weights to the Bank. A download that stopped continues |
+| `b` | Downloads the weights to the Bank. If it stopped before, it continues from there |
 | `v` | Checks each file again |
 | `k` | Copies the weights to a different disk, or uploads them at the next rental |
 | `m` | Keeps the weights on a volume at Runpod or Vast.ai, with a cost each month |
@@ -180,7 +180,7 @@ Select `BANK`. Move to a model. Then press a key:
 
 To get disk space back, delete the folder of the model yourself. The Bank then shows `not banked` for the model. `Change folder` uses a different folder and moves no files.
 
-Without a volume, each rental downloads the weights again. A volume works only in its own location: one data center at Runpod, or one machine at Vast.ai.
+Without a volume, each rental downloads the weights again. A volume works only in its own location: one data centre at Runpod, or one machine at Vast.ai.
 
 ## When something fails
 
@@ -190,13 +190,13 @@ Without a volume, each rental downloads the weights again. A volume works only i
 | `key refused (HTTP 401) — ↵ replaces it` | Press `↵`. Then select `Replace key` |
 | `could not be read — ctrl+u tries again   ↵ shows why` | Press `ctrl+u`. The provider did not answer. Its machines continue to run |
 | `could not place … no pod was created   nothing bills` | Select a different row, or use `Watch stock`. The GPU is not available now |
-| `may exist; check Machines I’m paying for before retrying` | Before you rent again, read that list and the console of the provider. The answer of the provider was not clear |
+| `may exist; check Machines I’m paying for before retrying` | Before you rent again, read that list and the site of the provider. The answer of the provider was not clear |
 | `setup paused … still billing   Resume or Terminate in /llmhost` | Read the reason on the screen. Then select `Resume setup`, which tries again on the same machine, or `Terminate` |
 | `the shape was too small for this quality` | Select `Terminate`. Rent more GPU memory, or select a quality with less bits |
 | `the engine ran out of GPU memory at … tokens of context` | Select `Resume setup`. Then use a shorter conversation, or set a smaller context with `Tune` |
 | `The SSH tunnel to … dropped and 5 reconnects failed` | Select `Resume setup`. The network or the machine stopped |
 | `is no longer in the account — its model entry was removed` | Select a different model in `/model`. The machine ended at the provider |
-| `termination sent; … did not confirm` | Read the console of the provider. Then select `Terminate` again |
+| `termination sent; … did not confirm` | Read the site of the provider. Then select `Terminate` again |
 | `box studio   engine stopped — /llmhost starts it` | Run `mercury host restart studio` |
 | `Another engine answers on port 30000` | Stop the other program on that computer. Then start the model again |
 | `127.0.0.1:8000 is unreachable` | Start the server, or open the port in the firewall. If only its own machine can reach it, use a tunnel |

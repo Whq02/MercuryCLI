@@ -1,0 +1,116 @@
+const PATTERN_TOOLS = ["grep", "rg", "jq"]
+const READS_A_MODULE = regex.compile("\\b(?:import|include)\\b", "")
+const COPIES_ITS_INPUT = ["cat", "tee"]
+const WRITES_A_FILE = [">", ">>", ">|"]
+const QUOTE_MARKS = ["\"", "\$\""]
+const CONTENTS = ["string_content", "heredoc_content"]
+
+type Handed = { text: string, quotedScripts: uncPath.QuotedScript[] }
+
+type Reading = { from: int, patterns: commandSpans.Quoted[], scripts: commandSpans.Quoted[], text: string, spans: uncPath.QuotedScript[] }
+
+function scriptIndexes(argv: string[], patterns: bool): int[] {
+  if (argv.length == 0) {
+    return []
+  }
+  const scripts = bashPathValidation.scriptArgumentIndexes(argv[0], argv.slice(1)).map(index => index + 1)
+  return scripts.filter(index => (PATTERN_TOOLS.includes(argv[0]) && !(argv[0] == "jq" && regex.test(READS_A_MODULE, argv[index]))) == patterns)
+}
+
+function asWritten(text: string): string {
+  return text
+}
+
+function keepsItsInput(node: bashParser.TsNode): bool {
+  const command = bashParser.childOfType(node, "command")
+  const name = command == null ? null : bashParser.childOfType(command, "command_name")
+  return name != null && COPIES_ITS_INPUT.includes(name.text) && node.children.some(child => child.type == "file_redirect" && child.children.some(part => WRITES_A_FILE.includes(part.type)))
+}
+
+function parts(mut r: Reading, node: bashParser.TsNode, unescape: (text: string) => string, keeps: bool) {
+  let cursor = node.startIndex
+  const between = (to: int): string => unescape(node.text.slice(cursor - node.startIndex, to - node.startIndex))
+  for (const child of node.children) {
+    if (child.startIndex > cursor) {
+      r.text += between(child.startIndex)
+    }
+    cursor = child.endIndex
+    if (CONTENTS.includes(child.type)) {
+      r.text += unescape(child.text)
+    } else if (!QUOTE_MARKS.includes(child.type)) {
+      words(r, child, keeps)
+    }
+  }
+  r.text += between(node.endIndex)
+}
+
+function words(mut r: Reading, node: bashParser.TsNode, keeps: bool) {
+  const began = r.text.length
+  switch (node.type) {
+    case "comment":
+      return
+    case "word":
+      r.text += exactWords.unescapeWord(node.text)
+      return
+    case "ansi_c_string":
+      r.text += scripts.ansiC(node.text.slice(2, node.text.length - 1))
+      return
+    case "redirected_statement":
+      parts(r, node, asWritten, keepsItsInput(node))
+      return
+    case "heredoc_redirect": {
+      const delimiter = bashParser.childOfType(node, "heredoc_start")
+      const literal = delimiter == null || delimiter.text.includes("'") || delimiter.text.includes("\"") || delimiter.text.includes("\\")
+      let cursor = node.startIndex
+      for (const child of node.children) {
+        r.text += node.text.slice(cursor - node.startIndex, child.startIndex - node.startIndex)
+        cursor = child.endIndex
+        if (child.type != "heredoc_body") {
+          words(r, child, false)
+        } else if (keeps && child.children.length == 0) {
+          r.text += "\n".repeat(child.text.split("\n").length - 1)
+        } else {
+          parts(r, child, literal ? asWritten : exactWords.unescapeQuoted, false)
+        }
+      }
+      return
+    }
+    case "raw_string":
+      r.text += node.text.slice(1, node.text.length - 1)
+    case "string", "translated_string":
+      parts(r, node, exactWords.unescapeQuoted, false)
+    default: {
+      parts(r, node, asWritten, false)
+      return
+    }
+  }
+  const start = node.startIndex + 1 - r.from
+  if (r.patterns.some(pattern => pattern.start == start)) {
+    r.text = r.text.slice(0, began)
+  } else if (r.scripts.some(script => script.start == start)) {
+    r.spans.push({ start: began, end: r.text.length })
+  }
+}
+
+function handed(command: string): Handed uses files, random {
+  if (files.system() != "windows") {
+    return { text: command, quotedScripts: [] }
+  }
+  const read = parser.parseCommandRaw(command)
+  const root = read.kind == "tree" ? read.root : null
+  if (root == null || root.type == "ERROR") {
+    return { text: command, quotedScripts: [] }
+  }
+  let r: Reading = {
+    from: root.startIndex, text: "", spans: [],
+    patterns: commandSpans.quotedArguments(command, argv => scriptIndexes(argv, true)),
+    scripts: commandSpans.quotedArguments(command, argv => scriptIndexes(argv, false))
+  }
+  words(r, root, false)
+  return { text: r.text, quotedScripts: r.spans }
+}
+
+function uncRisk(command: string): uncPath.UncPathRisk uses files, shell, random {
+  const read = handed(command)
+  return uncPath.uncPathRisk(read.text, { command: true, powershell: false, quotedScripts: read.quotedScripts })
+}

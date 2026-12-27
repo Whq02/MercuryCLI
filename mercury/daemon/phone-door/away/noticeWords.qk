@@ -1,0 +1,81 @@
+const LETTERS = 150
+
+const TITLE_LETTERS = 60
+
+const SPACES = regex.compile("\\s+", "")
+
+const LINK = regex.compile("!?\\[([^\\]]*)\\]\\([^)]*\\)", "")
+
+const LEAD = regex.compile("^(?:#{1,6}\\s+|>\\s?|[-+*]\\s+|\\d+[.)]\\s+)+", "")
+
+const MARKS = regex.compile("\\*\\*|__|~~|`|</?[a-zA-Z][^>]*>", "")
+
+const RULE = regex.compile("^[-|:=*_\\s]+$", "")
+
+const HEADING = regex.compile("^#{1,6}\\s", "")
+
+const ENDED = regex.compile("[.:;!?]$", "")
+
+function cut(text: string, letters: int): string {
+  if (utf8.count(text) <= letters) {
+    return text
+  }
+  const head = utf8.slice(text, 0, letters)
+  const space = head.lastIndexOf(" ")
+  return `${(space > head.length / 2 ? head.slice(0, space) : head).trim()}\u{2026}`
+}
+
+function oneLine(text: string): string {
+  return cut(regex.replace(SPACES, text, " ").trim(), LETTERS)
+}
+
+function plain(markdown: string): string {
+  let lines: string[] = []
+  let fenced = false
+  for (const raw of markdown.split("\n")) {
+    const line = raw.trim()
+    if (line.startsWith("```") || line.startsWith("~~~")) {
+      fenced = !fenced
+      continue
+    }
+    if (fenced || line == "" || regex.test(RULE, line)) {
+      continue
+    }
+    const bare = regex.replace(MARKS, regex.replace(LINK, regex.replace(LEAD, line, ""), "$1"), "").split("|").join(" ").trim()
+    if (bare == "") {
+      continue
+    }
+    lines.push(regex.test(HEADING, line) && !regex.test(ENDED, bare) ? `${bare}.` : bare)
+  }
+  return oneLine(lines.join(" "))
+}
+
+function title(name: string): string {
+  return cut(regex.replace(SPACES, name, " ").trim(), TITLE_LETTERS)
+}
+
+function stopped(ended: chatKnown.Ending | null): string | null {
+  switch (ended?.status ?? "completed") {
+    case "completed":
+      return null
+    case "interrupted":
+      return "Stopped"
+    case "turn_limit", "budget_limit", "time_limit":
+      return "Stopped at its limit"
+  }
+  return ended?.error == "rate_limit" || ended?.error == "billing" ? "Out of usage" : "Stopped by an error"
+}
+
+function asked(ask: chatLog.LiveAsk): string {
+  const request = ask.request
+  const tool = wirecore.text(request, "tool_name")
+  const input = wirecore.at(request, "input")
+  if (tool == "AskUserQuestion") {
+    const questions = wirecore.at(input, "questions")
+    const first = questions != null && questions.kind == "list" && questions.list.length > 0 ? questions.list[0] : null
+    return plain(wirecore.text(first, "question"))
+  }
+  const command = wirecore.text(input, "command")
+  const file = wirecore.text(input, "file_path")
+  return oneLine(`Allow: ${command != "" ? command : file != "" ? `${tool} ${file}` : tool}`)
+}

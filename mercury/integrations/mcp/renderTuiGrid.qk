@@ -36,21 +36,16 @@ function open(cols: int, rows: int): Grid {
   return { cols, rows, cells, row: 0, col: 0, pen: PLAIN, wrap: false, top: 0, bottom: rows - 1, saved: null, carry: "" }
 }
 
-function hex2(n: int): string {
-  const digits = "0123456789abcdef"
-  return `${digits[(n >> 4) & 15]}${digits[n & 15]}`
-}
-
 function palette(n: int): string {
   if (n < 16) {
     return LOW16[n]
   }
   if (n < 232) {
     const k = n - 16
-    return `${hex2(CUBE[(k / 36) % 6])}${hex2(CUBE[(k / 6) % 6])}${hex2(CUBE[k % 6])}`
+    return `${numerals.hex([CUBE[(k / 36) % 6]])}${numerals.hex([CUBE[(k / 6) % 6]])}${numerals.hex([CUBE[k % 6]])}`
   }
   const level = 8 + (n - 232) * 10
-  return `${hex2(level)}${hex2(level)}${hex2(level)}`
+  return `${numerals.hex([level])}${numerals.hex([level])}${numerals.hex([level])}`
 }
 
 function numbers(params: string): int[] {
@@ -70,7 +65,7 @@ function extended(values: int[], at: int): [string, int] {
     return [palette(min(255, max(0, values[at + 2]))), at + 2]
   }
   if (mode == 2 && at + 4 < values.length) {
-    return [`${hex2(values[at + 2] & 255)}${hex2(values[at + 3] & 255)}${hex2(values[at + 4] & 255)}`, at + 4]
+    return [`${numerals.hex([values[at + 2] & 255])}${numerals.hex([values[at + 3] & 255])}${numerals.hex([values[at + 4] & 255])}`, at + 4]
   }
   return ["", values.length]
 }

@@ -6,6 +6,35 @@ function writable(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   return reach(t, b, s, id, true, "")
 }
 
+function standing(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    const found = scopes.local(t, s, ast.key(t, id))
+    return found < 0 ? 0 : t.nodes[found].ty
+  }
+  const owner = kind == tag.MEMBER || kind == tag.INDEX ? typekey.base(t, standing(t, b, s, t.nodes[id].kids[0])) : 0
+  if (owner == 0) {
+    return 0
+  }
+  if (t.forms[owner] == typekey.MAP) {
+    return typekey.value(t, owner)
+  }
+  return kind == tag.MEMBER ? fieldType(t, b, owner, t.nodes[id].text) : t.forms[owner] == typekey.LIST ? typekey.element(t, owner) : 0
+}
+
+function fieldType(t: schema.Tree, b: schema.Table, owner: int, name: string): int {
+  for (const decl of tagged.decls(t, b, t.types[typekey.base(t, owner)])) {
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      for (const each of t.nodes[arm].kids) {
+        if (t.nodes[each].text == name) {
+          return t.nodes[each].ty
+        }
+      }
+    }
+  }
+  return 0
+}
+
 function overlaps(t: schema.Tree, b: schema.Table, one: int, other: int): bool {
   const from = emitcall.root(t, b, one)
   if (from < 0 || from != emitcall.root(t, b, other)) {
@@ -40,6 +69,7 @@ function steps(t: schema.Tree, id: int): int[] {
 }
 
 function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, whole: bool, op: string): int {
+  casts.looked(t, id)
   const kind = t.nodes[id].tag
   if (kind == tag.NAME) {
     return root(t, b, s, id, whole, op)
@@ -55,6 +85,9 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (owner == 0) {
     if (kind == tag.MEMBER && op != "") { infer(t, s, id) }
     return 0
+  }
+  if (!nulls.sure(t, s, t.nodes[id].kids[0], owner)) {
+    return refuse(t, b, id, nulls.unsure(t, s, t.nodes[id].kids[0], owner, kind == tag.MEMBER ? `.${t.nodes[id].text}${op == "" ? "" : ` ${op} …`}` : "[…]", "", true))
   }
   if (kind == tag.MEMBER && t.forms[owner] == typekey.MAP && typekey.key(t, owner) == typekey.STRING) {
     t.nodes[id].tag = tag.INDEX

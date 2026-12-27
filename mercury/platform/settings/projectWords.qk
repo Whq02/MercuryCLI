@@ -1,0 +1,127 @@
+type Standing = { path: string[], word: string }
+
+type Word = { path: string[], said: json.Value, digest: string }
+
+const MODE = ["guardrails", "mode"]
+const NO_FLOW = ["guardrails", "disableFlowMode"]
+const VARIABLES = ["environment", "values"]
+const NO_HOOKS = ["events", "disabled"]
+const OPERATORS_PATHS = operatorsPaths()
+const HIS_WORDS = hisWords()
+
+function operatorsPaths(): string[][] {
+  let paths: string[][] = []
+  for (const key of settingsSchema.SETTINGS) {
+    if (key.setBy == "operator") {
+      paths.push(key.path.split("."))
+    }
+  }
+  return paths
+}
+
+function hisWords(): Standing[] {
+  let found: Standing[] = []
+  for (const key of settingsSchema.SETTINGS) {
+    const word = key.stands
+    if (word == null) {
+      continue
+    }
+    found.push({ path: key.path.split("."), word })
+  }
+  return found
+}
+
+function wordAt(value: Map<string, json.Value>, path: string[]): string {
+  const found = settings.valueAt(value, path)
+  return found == null ? "" : found.kind == "string" ? found.string : json.stringify(found)
+}
+
+function notForMercury(name: string): bool {
+  return !managedEnvVars.isMercuryName(name) || managedEnvVars.isOperatorsAlone(name)
+}
+
+function wordsAt(said: Map<string, json.Value>, path: string[]): Word[] {
+  const value = settings.valueAt(said, path)
+  if (value == null) {
+    return []
+  }
+  if (value.kind == "map") {
+    return Object.keys(value.map).flatMap(name => wordsAt(said, [...path, name]))
+  }
+  return [{ path, said: value, digest: hash.sha256Hex(`${json.stringify(path)}${json.stringify(hash.sortKeysDeep(value))}`) }]
+}
+
+function wordsOf(value: json.Value): Word[] {
+  const said = jsonvalue.mapOf(value)
+  const variables = Object.keys(jsonvalue.mapOf(settings.valueAt(said, VARIABLES))).filter(notForMercury).map(name => [...VARIABLES, name])
+  return [...OPERATORS_PATHS, ...variables, ...HIS_WORDS.map(standing => standing.path), MODE, NO_HOOKS].flatMap(path => wordsAt(said, path))
+}
+
+function leftOut(value: json.Value, live: json.Value): string[] {
+  const said = jsonvalue.mapOf(value)
+  const unused = (path: string[]): bool => wordsAt(said, path).some(word => settings.valueAt(jsonvalue.mapOf(live), word.path) != word.said)
+  const present = OPERATORS_PATHS.filter(unused).map(path => path.join("."))
+  const variables = Object.keys(jsonvalue.mapOf(settings.valueAt(said, VARIABLES))).filter(name => managedEnvVars.isOperatorsAlone(name) && unused([...VARIABLES, name]))
+  return [...variables, ...present.filter(path => !path.startsWith("kit.") && !present.some(deeper => deeper.startsWith(`${path}.`)))]
+}
+
+function heard(value: json.Value, his: json.Value): json.Value {
+  return value == null || value.kind != "map" ? value : besideHis(without(value.map, notForMercury), jsonvalue.mapOf(his))
+}
+
+function heardLocal(value: json.Value, his: json.Value, came: string[]): json.Value {
+  if (value == null || value.kind != "map") {
+    return value
+  }
+  let kept = jsonvalue.mapOf(heard(value, his))
+  for (const word of wordsOf(value)) {
+    if (!came.includes(word.digest)) {
+      settings.setAt(kept, word.path, word.said, false)
+    }
+  }
+  return kept
+}
+
+function acting(value: json.Value): json.Value {
+  return value == null || value.kind != "map" ? value : without(value.map, name => managedEnvVars.isMercuryName(name) && managedEnvVars.isOperatorsAlone(name))
+}
+
+function withoutMode(value: json.Value): json.Value {
+  if (value == null || value.kind != "map") {
+    return value
+  }
+  let kept = value.map
+  settings.setAt(kept, MODE, null, true)
+  return kept
+}
+
+function besideHis(value: Map<string, json.Value>, his: Map<string, json.Value>): json.Value {
+  let kept = value
+  for (const { path, word } of HIS_WORDS) {
+    const own = settings.valueAt(his, path)
+    if (own == null || own.kind == "list" && own.list.length == 0 || word != "" && wordAt(his, path) != word) {
+      continue
+    }
+    settings.setAt(kept, path, null, true)
+  }
+  if (wordAt(his, NO_FLOW) == "true" && wordAt(kept, MODE) == "flow") {
+    settings.setAt(kept, MODE, null, true)
+  }
+  return kept
+}
+
+function without(value: Map<string, json.Value>, variable: (name: string) => bool): Map<string, json.Value> {
+  let kept = value
+  for (const path of OPERATORS_PATHS) {
+    if (settings.valueAt(kept, path) == null) {
+      continue
+    }
+    settings.setAt(kept, path, null, true)
+  }
+  for (const name of Object.keys(jsonvalue.mapOf(settings.valueAt(kept, VARIABLES)))) {
+    if (variable(name)) {
+      settings.setAt(kept, [...VARIABLES, name], null, true)
+    }
+  }
+  return kept
+}

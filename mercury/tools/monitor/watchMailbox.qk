@@ -5,28 +5,48 @@ const REOPEN_GRACE_MS = 1000
 const MONITOR_BATCH_LINES_CAP = 40
 const MONITOR_BATCH_CHARS_CAP = 4000
 const MONITOR_LINE_CAP_CHARS = 400
-const HELD_LINES_CAP = 400
+const KEPT_LINES_CAP = 400
 
 type Delivery = { text: string, count: int, last: string }
 
+type Lines = { first: string[], more: int, last: string }
+
 type Mailbox = {
   outputPath: string, route: string,
-  burst: string[], burstAt: clock.Awake | null,
-  pending: string[], dueAt: clock.Awake | null,
-  held: string[], dropped: int, lastHeld: string, recheckAt: clock.Awake | null,
+  burst: Lines, burstAt: clock.Awake | null,
+  pending: Lines, dueAt: clock.Awake | null,
+  held: Lines, recheckAt: clock.Awake | null,
   deliveredTotal: int, lastDeliveredAt: clock.Awake | null,
   disposed: bool
 }
 
 function create(outputPath: string, route: string): Mailbox {
   return {
-    outputPath, route, burst: [], burstAt: null, pending: [], dueAt: null, held: [], dropped: 0, lastHeld: "", recheckAt: null,
+    outputPath, route, burst: noLines(), burstAt: null, pending: noLines(), dueAt: null, held: noLines(), recheckAt: null,
     deliveredTotal: 0, lastDeliveredAt: null, disposed: false
   }
 }
 
-function heldHeader(count: int): string {
-  return prompts.monitorHeldHeader(count)
+function noLines(): Lines {
+  return { first: [], more: 0, last: "" }
+}
+
+function countOf(lines: Lines): int {
+  return lines.first.length + lines.more
+}
+
+function add(mut to: Lines, line: string) {
+  if (to.first.length < KEPT_LINES_CAP) {
+    to.first.push(line)
+  } else {
+    to.more += 1
+  }
+  to.last = line
+}
+
+function joined(before: Lines, after: Lines): Lines {
+  const room = max(0, KEPT_LINES_CAP - before.first.length)
+  return { first: before.first.concat(after.first.slice(0, room)), more: before.more + after.more + max(0, after.first.length - room), last: countOf(after) == 0 ? before.last : after.last }
 }
 
 function listLines(lines: string[], dropped: int, startOffset: int, outputPath: string): string {
@@ -53,7 +73,7 @@ function listLines(lines: string[], dropped: int, startOffset: int, outputPath: 
   if (rest <= 0) {
     return kept.join("\n")
   }
-  const marker = cutOutput.formatCutMarker(`${prompts.grouped(rest)} ${rest == 1 ? "line" : "lines"}`, prompts.grouped(kept.length), prompts.grouped(totalInBatch), "watch log", outputPath == "" ? "" : cutOutput.readFileCall(outputPath, { offset: startOffset + kept.length + 1 }), "")
+  const marker = cutOutput.formatCutMarker(`${numerals.grouped(rest)} ${rest == 1 ? "line" : "lines"}`, numerals.grouped(kept.length), numerals.grouped(totalInBatch), "watch log", outputPath == "" ? "" : cutOutput.readFileCall(outputPath, { offset: startOffset + kept.length + 1 }), "")
   return `${kept.join("\n")}\n${marker}`
 }
 
@@ -82,43 +102,27 @@ function push(mut box: Mailbox, text: string, now: clock.Awake) {
   if (lines.length == 0) {
     return
   }
-  if (box.burst.length == 0 && box.burstAt == null) {
+  if (countOf(box.burst) == 0 && box.burstAt == null) {
     box.burstAt = now + BURST_WINDOW_MS
   }
   for (const line of lines) {
-    box.burst.push(line)
+    add(box.burst, line)
   }
 }
 
-function hold(mut box: Mailbox, lines: string[]) {
-  for (const line of lines) {
-    box.lastHeld = line
-    if (box.held.length < HELD_LINES_CAP) {
-      box.held.push(line)
-    } else {
-      box.dropped += 1
-    }
-  }
-}
-
-function deliverAll(mut box: Mailbox, fresh: string[], now: clock.Awake): Delivery | null {
-  const waited = box.held
-  const waitedDropped = box.dropped
-  box.held = []
-  box.dropped = 0
-  if (waited.length == 0 && fresh.length == 0) {
+function deliverAll(mut box: Mailbox, fresh: Lines, now: clock.Awake): Delivery | null {
+  const waited = countOf(box.held)
+  const all = joined(box.held, fresh)
+  const count = countOf(all)
+  box.held = noLines()
+  if (count == 0) {
     return null
   }
-  const batchCount = waited.length + waitedDropped + fresh.length
   const startOffset = box.deliveredTotal
-  box.deliveredTotal += batchCount
-  const last = fresh.length > 0 ? fresh[fresh.length - 1] : box.lastHeld
-  box.lastHeld = ""
+  box.deliveredTotal += count
   box.lastDeliveredAt = now
-  if (waited.length == 0) {
-    return { text: listLines(fresh, 0, startOffset, box.outputPath), count: batchCount, last }
-  }
-  return { text: `${heldHeader(waited.length + waitedDropped)}\n${listLines(waited.concat(fresh), waitedDropped, startOffset, box.outputPath)}`, count: batchCount, last }
+  const listed = listLines(all.first, all.more, startOffset, box.outputPath)
+  return { text: waited == 0 ? listed : `${prompts.monitorHeldHeader(waited)}\n${listed}`, count, last: all.last }
 }
 
 function armRecheck(mut box: Mailbox, wall: laneWall.WatchWall, now: clock.Awake) uses clock {
@@ -128,10 +132,8 @@ function armRecheck(mut box: Mailbox, wall: laneWall.WatchWall, now: clock.Awake
   box.recheckAt = now + wallRecheckDelayMs(wall, clock.now())
 }
 
-function deliverWhenDue(mut box: Mailbox, lines: string[], now: clock.Awake): Delivery | null uses clock {
-  for (const line of lines) {
-    box.pending.push(line)
-  }
+function deliverWhenDue(mut box: Mailbox, lines: Lines, now: clock.Awake): Delivery | null uses clock {
+  box.pending = joined(box.pending, lines)
   const last = box.lastDeliveredAt
   const due = last == null ? now : last + DELIVERY_INTERVAL_MS
   if (due > now) {
@@ -140,10 +142,10 @@ function deliverWhenDue(mut box: Mailbox, lines: string[], now: clock.Awake): De
   }
   box.dueAt = null
   const fresh = box.pending
-  box.pending = []
+  box.pending = noLines()
   const wall = laneWall.sessionLaneWall(box.route, clock.now())
   if (wall.closed) {
-    hold(box, fresh)
+    box.held = joined(box.held, fresh)
     armRecheck(box, wall, now)
     return null
   }
@@ -152,14 +154,13 @@ function deliverWhenDue(mut box: Mailbox, lines: string[], now: clock.Awake): De
 
 function flushBurst(mut box: Mailbox, now: clock.Awake): Delivery | null uses clock {
   box.burstAt = null
-  let lines = box.burst
-  box.burst = []
+  const lines = box.burst
+  box.burst = noLines()
   const wall = laneWall.sessionLaneWall(box.route, clock.now())
   if (wall.closed) {
-    lines = box.pending.concat(lines)
-    box.pending = []
+    box.held = joined(joined(box.held, box.pending), lines)
+    box.pending = noLines()
     box.dueAt = null
-    hold(box, lines)
     armRecheck(box, wall, now)
     return null
   }
@@ -183,7 +184,7 @@ function tick(mut box: Mailbox, now: clock.Awake): Delivery[] uses clock {
   }
   if (reached(box.dueAt, now)) {
     box.dueAt = null
-    const d = deliverWhenDue(box, [], now)
+    const d = deliverWhenDue(box, noLines(), now)
     if (d != null) {
       out.push(d)
     }
@@ -194,7 +195,7 @@ function tick(mut box: Mailbox, now: clock.Awake): Delivery[] uses clock {
     if (wall.closed) {
       armRecheck(box, wall, now)
     } else {
-      const d = deliverWhenDue(box, [], now)
+      const d = deliverWhenDue(box, noLines(), now)
       if (d != null) {
         out.push(d)
       }
@@ -203,12 +204,29 @@ function tick(mut box: Mailbox, now: clock.Awake): Delivery[] uses clock {
   return out
 }
 
-function idle(box: Mailbox): bool {
-  return box.disposed || box.burstAt == null && box.dueAt == null && box.recheckAt == null
+function dueIn(box: Mailbox, now: clock.Awake): int {
+  let soonest = clock.NO_DEADLINE
+  for (const at of [box.burstAt, box.dueAt, box.recheckAt]) {
+    if (at == null) continue
+    soonest = min(soonest, max(1, at - now))
+  }
+  return soonest
 }
 
-function heldCount(box: Mailbox): int {
-  return box.held.length + box.dropped
+function hurry(mut box: Mailbox, now: clock.Awake) {
+  box.lastDeliveredAt = null
+  box.burstAt = box.burstAt == null ? null : now
+  box.dueAt = box.dueAt == null ? null : now
+}
+
+function rest(mut box: Mailbox, now: clock.Awake): Delivery | null {
+  const fresh = joined(box.pending, box.burst)
+  dispose(box)
+  return deliverAll(box, fresh, now)
+}
+
+function idle(box: Mailbox): bool {
+  return box.disposed || box.burstAt == null && box.dueAt == null && box.recheckAt == null
 }
 
 function dispose(mut box: Mailbox) {
@@ -216,5 +234,6 @@ function dispose(mut box: Mailbox) {
   box.burstAt = null
   box.recheckAt = null
   box.dueAt = null
-  box.pending = []
+  box.pending = noLines()
+  box.burst = noLines()
 }

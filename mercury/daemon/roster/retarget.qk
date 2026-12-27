@@ -1,5 +1,3 @@
-const AUTO_CLEAR_CONTEXT_PCT = 85
-
 const DEFAULT_IDLE_WINDOW_MS = 15000
 
 function idleWindowMs(): int uses shell {
@@ -18,21 +16,6 @@ function seatIsIdle(ll: rosterTypes.LongLivedSeat): bool uses shell, clock {
 function shortIsIdle(short: string): bool uses shell, clock {
   const ll = roster.seatOf(short)
   return ll != null && seatIsIdle(ll)
-}
-
-function isWorkerBusy(short: string): bool uses shell, clock {
-  const ll = roster.seatOf(short)
-  return ll != null && !seatIsIdle(ll)
-}
-
-function autoClearIfContextFull(short: string): bool uses files, shell, screen, network, clock, random, secrets {
-  const ll = roster.seatOf(short)
-  if (ll == null || !roster.beginClear(short, AUTO_CLEAR_CONTEXT_PCT, seatIsIdle(ll))) {
-    return false
-  }
-  debugLog.logForDebugging(`[daemon] auto-clear: ${short} ctx ${ll.contextPct ?? 0}% >= ${AUTO_CLEAR_CONTEXT_PCT}% + idle — respawning (fresh transcript)`, "debug")
-  reconfigureLongLived(short, null, null)
-  return true
 }
 
 function respawnForReconfigure(short: string) uses files, shell, screen, network, clock, random, secrets {
@@ -154,10 +137,4 @@ function noteWorkerIdle(short: string) uses files, shell, screen, network, clock
     return
   }
   onIdle(short)
-}
-
-function onDispatchTick(short: string, delivered: int) uses files, shell, screen, network, clock, random, secrets {
-  if (roster.noteDispatchTick(short, delivered, clock.now())) {
-    applyQueuedRetargetIfIdle(short)
-  }
 }

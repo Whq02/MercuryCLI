@@ -7,16 +7,6 @@ function countsValue(counts: processSweep.ProcessSweepCounts): json.Value {
   return { kind: "map", map: fields }
 }
 
-function valueOf(text: string): json.Value {
-  return json.parse(text) catch {
-    return null
-  }
-}
-
-function lineList(lines: string[]): json.Value {
-  return { kind: "list", list: lines.map(line => ({ kind: "string", string: line })) }
-}
-
 function healthProcessesReport(census: processSweep.ProcessSweepCensus, ended: bool): Map<string, json.Value> {
   const counts = processSweep.processSweepCounts(census.entries)
   const listed = census.entries.filter(entry => entry.classification == "stale" || entry.classification == "cannot-end")
@@ -30,9 +20,9 @@ function healthProcessesReport(census: processSweep.ProcessSweepCensus, ended: b
   }
   report.set("counts", countsValue(counts))
   report.set("summary", { kind: "string", string: processSweep.countsWords(counts) })
-  report.set("lines", lineList(listed.map(entry => processSweep.processSweepLine(entry, census.readAt))))
-  report.set("entries", valueOf(json.stringify(census.entries)))
-  report.set("endings", valueOf(json.stringify(census.endings)))
+  report.set("lines", jsonvalue.texts(listed.map(entry => processSweep.processSweepLine(entry, census.readAt))))
+  report.set("entries", wirecore.parse(json.stringify(census.entries)))
+  report.set("endings", wirecore.parse(json.stringify(census.endings)))
   if (ended) {
     report.set("result", { kind: "string", string: processSweepRun.processSweepOutcomeLine(census) })
   }
@@ -48,7 +38,7 @@ function runHealthProcessesCli(endStale: bool): int uses files, shell, screen, n
   const reviewed = listing.entries.filter(entry => entry.classification == "stale")
   const after = processSweepRun.endStaleProcesses(reviewed)
   let report = healthProcessesReport(after, true)
-  report.set("reviewed", lineList(reviewed.map(entry => processSweep.processSweepLine(entry, listing.readAt))))
+  report.set("reviewed", jsonvalue.texts(reviewed.map(entry => processSweep.processSweepLine(entry, listing.readAt))))
   screen.print(machineJson.machineJsonFromText(slowOperations.jsonStringify({ kind: "map", map: report }, 2)))
   return after.endings.every(ending => ending.outcome == "ended") && after.complete ? 0 : 2
 }

@@ -43,7 +43,7 @@ door function takeQuiet(): advisorQuiet.AdvisorQuiet[] {
 function quietPart(quiet: advisorQuiet.AdvisorQuiet): dialog.Part {
   let fields: Map<string, json.Value> = new Map()
   fields.set("origin", noticeRows.advisorOriginValue(quiet.origin))
-  return { kind: "text", id: "", text: advisorQuiet.advisorQuietWords(quiet), meta: true, virtual: true, level: "info", attachment: noticeRows.ADVISOR_QUIET_ATTACHMENT, fields: entryCodec.value(fields) }
+  return { kind: "text", id: "", text: advisorQuiet.advisorQuietWords(quiet), meta: true, virtual: true, level: "info", attachment: noticeRows.ADVISOR_QUIET_ATTACHMENT, fields: jsonvalue.map(fields) }
 }
 
 function writeNote(start: NoteStart): int uses files, shell, screen, network, clock, random, secrets {
@@ -113,10 +113,6 @@ function advisorMainRound(rows: dialog.Turn[]) uses files, shell, screen, networ
   advisorRound(processState.getSessionId(), rows, "main")
 }
 
-function advisorMainTurnOpened(rows: dialog.Turn[]) uses files, shell, screen, network, clock, random, secrets {
-  advisorMainRound(rows)
-}
-
 function advisorMainTurnSettled(mut rows: dialog.Turn[], reachedModel: bool) uses files, shell, screen, network, clock, random, secrets {
   const quiets = takeQuiet()
   if (quiets.length > 0) {
@@ -132,7 +128,7 @@ function notePart(note: AdvisorNote): dialog.Part {
   fields.set("type", "queued_command")
   fields.set("prompt", note.text)
   fields.set("origin", noticeRows.advisorOriginValue(note.origin))
-  return { kind: "text", id: "", text: text.wrapInSystemReminder(text.wrapCommandText(note.text, "advisor")), meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }
+  return { kind: "text", id: "", text: text.wrapInSystemReminder(text.wrapCommandText(note.text, "advisor")), meta: true, attachment: "queued_command", fields: jsonvalue.map(fields) }
 }
 
 function advisorNoteParts(request: dialog.Request): dialog.Part[] uses files, shell, random {

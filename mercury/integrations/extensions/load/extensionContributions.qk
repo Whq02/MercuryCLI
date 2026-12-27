@@ -3,12 +3,12 @@ const SCRIPT_RUNNERS: string[] = ["sh", "bash", "zsh", "node", "bun", "python", 
 const FRONTMATTER_BLOCK = regex.compile("^---\\r?\\n([\\s\\S]*?)\\r?\\n---", "")
 const SKILL_NAME_HOSTILE = regex.compile("[\\x00-\\x1f\\x7f\\s/\\\\:]", "")
 
-type ResolvedSkill = { name: string, skillName: string, dir: string, file: string, body: string, frontmatter: Map<string, json.Value> }
+type ResolvedSkill = { name: string, dir: string, body: string, frontmatter: Map<string, json.Value> }
 
-type ResolvedCommand = { name: string, file: string, body: string, frontmatter: Map<string, json.Value> }
+type ResolvedCommand = { name: string, body: string, frontmatter: Map<string, json.Value> }
 
 
-type ResolvedHook = { event: string, hook: Map<string, json.Value>, commandLine: string, scriptPath: string | null }
+type ResolvedHook = { event: string, hook: Map<string, json.Value>, commandLine: string }
 
 type ResolvedServer = { key: string, runtimeName: string, config: Map<string, json.Value>, transport: string }
 
@@ -31,7 +31,7 @@ type Listed = { name: string, isDir: bool }
 
 type DirListing = { ok: bool, missing: bool, reason: string, entries: Listed[] }
 
-type MarkdownRead = { ok: bool, reason: string, body: string, frontmatter: Map<string, json.Value>, parsed: bool }
+type MarkdownRead = { ok: bool, reason: string, raw: string, body: string, frontmatter: Map<string, json.Value>, parsed: bool }
 
 type Content = { root: string, shipped: [string, string][] | null }
 
@@ -144,18 +144,18 @@ function executable(content: Content, path: string): bool uses files {
     return false
   }
   const found = catch files.stat(path)
-  return found.ok && found.value.kind == "file" && (found.value.mode & 0o111) != 0
+  return found.ok && found.value.kind == "file" && (files.system() == "windows" || (found.value.mode & 0o111) != 0)
 }
 
 function readMarkdown(content: Content, file: string): MarkdownRead uses files {
   const raw = readText(content, file) catch (e) {
-    return { ok: false, reason: `ENOENT: no such file or directory, open '${file}'`, body: "", frontmatter: new Map(), parsed: false }
+    return { ok: false, reason: `ENOENT: no such file or directory, open '${file}'`, raw: "", body: "", frontmatter: new Map(), parsed: false }
   }
   const md = frontmatterParser.parseFrontmatter(raw)
   const block = regex.find(FRONTMATTER_BLOCK, raw, 0)
   const blockText = block != null ? regex.group(block, raw, 1) ?? "" : ""
   const parsed = md.parseError == null && !(block != null && blockText.trim() != "" && md.frontmatter.size == 0)
-  return { ok: true, reason: "", body: md.content, frontmatter: md.frontmatter, parsed }
+  return { ok: true, reason: "", raw, body: md.content, frontmatter: md.frontmatter, parsed }
 }
 
 function tokenise(command: string): string[] {
@@ -205,6 +205,10 @@ function hookScriptPath(commandLine: string, root: string): ScriptPath | null us
   return null
 }
 
+function handlerProgram(raw: Map<string, json.Value>, root: string, id: string): string uses files, shell {
+  return extensionOptions.substituteRootAndData(wirecore.text(raw.get("handler") ?? null, "command"), root, id)
+}
+
 function onPath(binary: string): bool uses files, shell {
   if (binary == "") {
     return false
@@ -232,16 +236,17 @@ function declaredName(frontmatter: Map<string, json.Value>): string | null {
   return value != null && value.kind == "string" && value.string.trim() != "" ? value.string.trim() : null
 }
 
-function resolveContributions(manifest: json.Value, root: string, id: string, options: Map<string, json.Value>, shipped: [string, string][] | null): Resolution uses files, shell, secrets {
-  const name = extensionManifest.textOf(manifest, "name")
+function resolveContributions(manifest: json.Value, root: string, id: string, shipped: [string, string][] | null): Resolution uses files, shell {
+  const name = wirecore.text(manifest, "name")
   const given = extensionManifest.contributes(manifest)
   const wanted = extensionManifest.needsOf(manifest)
-  let result: Resolution = { skills: [], commands: [], hooks: [], servers: [], language: [], keybindings: [], defects: [], notes: [] }
+  let result: Resolution = { skills: [], commands: [], hooks: [], servers: [], language: [], keybindings: [], defects: jsonvalue.strings(wirecore.at(manifest, "defects")), notes: [] }
   const rootStands = catch files.stat(root)
   const content: Content = { root, shipped: rootStands.ok ? null : shipped }
   const style = filesPath.style()
 
-  for (const dir of extensionManifest.strings(given.get("skills"))) {
+  hiddenCharacterFindings.forgetHiddenCharacters("skill", null, id)
+  for (const dir of jsonvalue.strings(given.get("skills"))) {
     const abs = extensionManifest.resolveInsideRoot(root, dir)
     if (abs == null) {
       continue
@@ -256,26 +261,28 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     let candidates: Listed[] = own ? [{ name: paths.basename(style, abs), isDir: true }] : listed.entries.filter(entry => entry.isDir)
     for (const entry of candidates) {
       const skillDir = own ? abs : paths.join(style, abs, entry.name)
+      const shown = own ? dir : `${dir}/${entry.name}`
       const file = paths.join(style, skillDir, SKILL_FILE)
       if (!exists(content, file)) {
         continue
       }
       const md = readMarkdown(content, file)
       if (!md.ok) {
-        result.defects.push(`skill ${dir}/${entry.name}/${SKILL_FILE}: file unreadable: ${md.reason} \u{2014} skipped`)
+        result.defects.push(`skill ${shown}/${SKILL_FILE}: file unreadable: ${md.reason} \u{2014} skipped`)
         continue
       }
+      hiddenCharacterFindings.recordHiddenCharacters("skill", file, md.raw, id)
       if (!md.parsed) {
-        result.defects.push(`skill ${dir}/${entry.name}/${SKILL_FILE}: frontmatter did not parse \u{2014} skipped`)
+        result.defects.push(`skill ${shown}/${SKILL_FILE}: frontmatter did not parse \u{2014} skipped`)
         continue
       }
       const declared = declaredName(md.frontmatter)
       if (declared != null && !isLegalSkillName(declared)) {
-        result.defects.push(`skill ${dir}/${entry.name}/${SKILL_FILE}: name in frontmatter is not a legal skill name \u{2014} skipped`)
+        result.defects.push(`skill ${shown}/${SKILL_FILE}: name in frontmatter is not a legal skill name \u{2014} skipped`)
         continue
       }
       const skillName = declared ?? entry.name
-      result.skills.push({ name: `${name}:${skillName}`, skillName, dir: skillDir, file, body: md.body, frontmatter: md.frontmatter })
+      result.skills.push({ name: `${name}:${skillName}`, dir: skillDir, body: md.body, frontmatter: md.frontmatter })
       loaded += 1
     }
     if (loaded == 0) {
@@ -283,7 +290,7 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     }
   }
 
-  for (const dir of extensionManifest.strings(given.get("commands"))) {
+  for (const dir of jsonvalue.strings(given.get("commands"))) {
     const abs = extensionManifest.resolveInsideRoot(root, dir)
     if (abs == null) {
       continue
@@ -313,14 +320,18 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
         continue
       }
       const commandLine = extensionOptions.substituteRootAndData(extensionRecords.textOr(raw.map, "run"), root, id)
-      const script = hookScriptPath(commandLine, root)
+      const program = handlerProgram(raw.map, root, id)
+      const ofRoot: ScriptPath | null = paths.isAbsolute(style, program) ? { path: program, direct: true, escaped: "" } : null
+      const script = program == "" ? hookScriptPath(commandLine, root) : ofRoot
+      if (program != "" && ofRoot == null && !onPath(program)) {
+        result.defects.push(`hook ${extensionRecords.textOr(raw.map, "name")}: ${program} not on PATH (${event})`)
+        continue
+      }
       if (script != null && script.escaped != "") {
         result.defects.push(`hook ${event}: script ${script.escaped} escapes the extension root \u{2014} skipped`)
         continue
       }
-      let scriptPath: string | null = null
       if (script != null) {
-        scriptPath = script.path
         if (!exists(content, script.path)) {
           result.defects.push(`hook ${paths.basename(style, script.path)}: file missing (${event})`)
           continue
@@ -330,7 +341,7 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
           continue
         }
       }
-      result.hooks.push({ event, hook: raw.map, commandLine, scriptPath })
+      result.hooks.push({ event, hook: raw.map, commandLine })
     }
   }
 
@@ -338,7 +349,7 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     if (raw == null || raw.kind != "map") {
       continue
     }
-    const declaredType = extensionRecords.text(raw.map, "type")
+    const declaredType = jsonvalue.textOf(raw.map.get("type"))
     const transport = declaredType != null && declaredType != "" ? declaredType : "stdio"
     if (transport == "stdio") {
       const declaredCommand = extensionRecords.textOr(raw.map, "command")
@@ -373,21 +384,15 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     result.language.push({ key, runtimeName: extensionManifest.serverRuntimeName(name, key), config: raw.map })
   }
 
-  for (const binary of extensionManifest.strings(wanted.get("binaries"))) {
+  for (const binary of jsonvalue.strings(wanted.get("binaries"))) {
     if (!onPath(binary)) {
       result.defects.push(`${binary} not on PATH`)
     }
   }
-  for (const variable of extensionManifest.strings(wanted.get("env"))) {
+  for (const variable of jsonvalue.strings(wanted.get("env"))) {
     if (!envSet(variable)) {
       result.defects.push(`${variable} unset`)
     }
-  }
-  for (const [key, raw] of options) {
-    if (raw == null || raw.kind != "map" || !extensionRecords.flag(raw.map, "required") || raw.map.has("default") || extensionOptions.isOptionSet(id, options, key)) {
-      continue
-    }
-    result.defects.push(`option ${key} not set \u{2014} o edits`)
   }
 
   let ownTargets: string[] = []
@@ -465,6 +470,6 @@ function visitCommands(content: Content, dir: string, owner: string, folder: str
       continue
     }
     const commandName = [owner, ...namespace, entry.name.slice(0, entry.name.length - 3)].join(":")
-    result.commands.push({ name: commandName, file, body: md.body, frontmatter: md.frontmatter })
+    result.commands.push({ name: commandName, body: md.body, frontmatter: md.frontmatter })
   }
 }

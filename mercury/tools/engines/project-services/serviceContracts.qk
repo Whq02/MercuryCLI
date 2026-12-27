@@ -34,28 +34,54 @@ type ServiceRecord = {
   spec: ServiceSpec,
   state: ServiceState,
   pid: int | null,
+  serverPid?: int,
   startToken: string | null,
   startedAt: int | null,
   stoppedAt: int | null,
   lastExitCode: int | null,
+  lastSignal?: string,
   explicitStop: bool,
+  stoppedBy?: string,
   restartCount: int,
   readiness: ReadinessStatus[],
   logFile: string,
   ownerSessionId: string | null,
   logStartByte?: int,
+  unsavedBytes?: int,
   stopNote?: string,
   updatedAt: int
 }
 
+const RESTART_BACKOFF_BASE_MS = 500
+const RESTART_BACKOFF_MAX_MS = 15000
+const MAX_AUTO_RESTARTS = 5
 const SERVICE_NAME_RE = "/^[a-z0-9][a-z0-9_-]{0,63}$/"
 
 function projectOfService(spec: ServiceSpec): string {
   return spec.project ?? spec.cwd
 }
 
+function backoffMs(failures: int): int {
+  let backoff = RESTART_BACKOFF_BASE_MS
+  for (let i = 0; i < failures; i += 1) {
+    backoff *= 2
+  }
+  return min(backoff, RESTART_BACKOFF_MAX_MS)
+}
+
+function shownPid(record: ServiceRecord): string {
+  const pid = record.serverPid ?? record.pid ?? 0
+  return pid == 0 ? "" : ` (pid ${pid})`
+}
+
+function exitWords(record: ServiceRecord): string {
+  const signal = record.lastSignal
+  const code = record.lastExitCode
+  return signal != null ? `signal ${signal}` : code != null ? `exit ${code}` : ""
+}
+
 function servicesEnabled(): bool uses shell {
-  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SERVICES"))
+  return !flagOff.flagReadsOff(flagRegistry.flagEnv("MERCURY_SERVICES"))
 }
 
 function serviceNameValid(name: string): bool {

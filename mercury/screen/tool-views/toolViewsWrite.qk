@@ -1,13 +1,5 @@
 const MAX_LINES_TO_RENDER = 10
 
-function countActualLines(content: string): int {
-  if (content == "") {
-    return 0
-  }
-  const newlines = content.split("\n").length - 1
-  return content.endsWith("\n") ? newlines : newlines + 1
-}
-
 function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value, effectiveVerbose: bool, width: int): string[] {
   const filePath = wirecore.text(output, "filePath")
   switch (wirecore.text(output, "type")) {
@@ -34,11 +26,11 @@ function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, result: string, ve
 }
 
 function CreateResult(tok: mercuryTokens.Tokens, filePath: string, content: string, verbose: bool, width: int): string[] {
-  const lines = countActualLines(content)
+  const lines = cutOutput.lineCountOf(content)
   const connector = ThemedText.dimColor(`  ${rowGlyphs.OUTPUT_CONNECTOR}`)
   let body: string[] = []
   if (verbose) {
-    body.push(`${color.paint("Wrote", tok.failureText)} ${style.paint(`${lines}`, { ...style.plain(), bold: true })} ${lines == 1 ? "line" : "lines"} to ${wrap.plain(FilePathLink.getDisplayPath(filePath))}${sqliteRowTarget.isSqliteRowTarget(filePath) ? `${itemGap.GAP}not checkpointed` : ""}`)
+    body.push(`Wrote ${style.paint(`${lines}`, { ...style.plain(), bold: true })} ${lines == 1 ? "line" : "lines"} to ${wrap.plain(FilePathLink.getDisplayPath(filePath))}${sqliteRowTarget.isSqliteRowTarget(filePath) ? `${itemGap.GAP}not checkpointed` : ""}`)
   }
   if (content == "") {
     body.push(color.paint("(empty file)", tok.textMuted))

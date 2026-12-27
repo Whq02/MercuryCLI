@@ -32,7 +32,17 @@ function read(sources: string[], given: Map<string, string>, target: schema.Targ
   if (carrying) {
     t.catalog = t.catalog + inputs.packed(false)
   }
-  return settled(t, runtime, pack, front.compile(t, check, counting, timing))
+  const layers = given.get(moduleEdges.TABLE)
+  if (layers == null) {
+    return settled(t, runtime, pack, front.compile(t, check, counting, timing))
+  }
+  t.whole = true
+  let built = front.examine(t, check, counting, timing, { uses: [], review: false, seat: false, links: true })
+  const links = built.links
+  if (built.error == "" && links != null) {
+    built.error = arena moduleEdges.issue(layers, t.files, t.spaces, links)
+  }
+  return settled(t, runtime, pack, built)
 }
 
 function seats(sources: string[], target: schema.Target, runtime: string): front.Front uses files, clock fails NotFound | Denied {
@@ -62,7 +72,7 @@ function settled(mut t: schema.Tree, runtime: string, pack: int, built: front.Fr
   }
   let named: string[] = []
   inputs.settle(t, named, runtime, pack, false)
-  return { program: built.program, error: t.error, lacks: "", claims: true, meter: built.meter, doors: built.doors, origin: built.origin, copyNotes: built.copyNotes }
+  return { program: built.program, error: t.error, lacks: "", claims: true, meter: built.meter, doors: built.doors, uses: null, receipt: null, origin: built.origin, copyNotes: built.copyNotes, seat: null, partial: null, links: null }
 }
 
 function verdict(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, prior: freshcheck.Receipt | null): front.Front uses files, clock fails NotFound | Denied {
@@ -96,6 +106,10 @@ function reviewed(sources: string[], given: Map<string, string>, target: schema.
     let receipt = made
     receipt.door = door
     checked.receipt = receipt
+    const layers = given.get(moduleEdges.TABLE)
+    if (checked.error == "" && layers != null) {
+      checked.error = arena moduleEdges.issue(layers, receipt.files, t.spaces, receipt.links)
+    }
   }
   checked.uses = answer.uses
   return checked

@@ -75,7 +75,7 @@ function dormantWords(rule: instructionContracts.InstructionSourceEntry): string
   return `not loaded: ${rule.why ?? "its scope is not one Mercury reads"}`
 }
 
-function chainOutward(start: string): string[] uses files {
+function chainOutward(start: string): string[] uses files, shell {
   const inward = adaptersIndex.chainOf(start)
   let out: string[] = []
   for (let i = inward.length - 1; i >= 0; i -= 1) {
@@ -85,7 +85,7 @@ function chainOutward(start: string): string[] uses files {
 }
 
 function slashed(from: string, to: string): string uses files {
-  return (paths.relative(fsOperations.style(), from, to) ?? to).split(nativeSource.sep()).join("/")
+  return (paths.relative(filesPath.style(), from, to) ?? to).split(nativeSource.sep()).join("/")
 }
 
 function nearerName(convention: instructionContracts.InstructionConvention, holder: string, sources: string[]): string uses files {
@@ -101,9 +101,6 @@ function everyRuleOf(convention: instructionContracts.InstructionConvention, sou
 }
 
 function getInstructionListing(): InstructionListingRow[] uses files, shell {
-  if (checkoutInstructions.checkoutInstructionsHeld()) {
-    return []
-  }
   const found = instructionFiles.getInstructionFiles()
   const state = instructionFiles.getInstructionCompositionState()
   if (state.resolution.resolved != "auto") {
@@ -131,8 +128,8 @@ function getInstructionListing(): InstructionListingRow[] uses files, shell {
       }
     }
   }
-  const system = fsOperations.style()
-  const start = paths.normalize(system, processState.getOriginalCwd())
+  const system = filesPath.style()
+  const start = paths.normalize(system, filesCwd.getOriginalCwd())
   const own = adaptersIndex.folderSources(start)
   const decider = state.fallbackComposed ? null : adaptersIndex.decidingGuideOf(start)
   const decided = (path: string): string => `not loaded: MERCURY.md decides; import it with @${slashed(paths.dirname(system, decider ?? start), path)}`
@@ -141,7 +138,7 @@ function getInstructionListing(): InstructionListingRow[] uses files, shell {
       const tool = convention.label == "" ? convention.id : convention.label
       const nearer = convention.nearestOnly ? state.nearestHolders.get(convention.id) : null
       if (decider != null) {
-        for (const path of [...adaptersIndex.guides(own, convention, dir), ...adaptersIndex.within(own, convention, dir, nativeSource.localDirFiles(convention, dir))]) {
+        for (const path of [...adaptersIndex.guides(own, convention, dir), ...adaptersIndex.kept(own, convention, dir, nativeSource.localDirFiles(convention, dir))]) {
           if (adaptersIndex.isFile(path) && !nativeSource.isProjectInstructionExcluded(path, "Project")) {
             add(path, tool, decided(path), null, null)
           }
@@ -167,15 +164,12 @@ function getInstructionListing(): InstructionListingRow[] uses files, shell {
 
 function otherToolsImportLines(): ImportLines uses files, shell {
   let out: ImportLines = { project: [], aside: [] }
-  if (checkoutInstructions.checkoutInstructionsHeld()) {
-    return out
-  }
   instructionFiles.getInstructionFiles()
   const state = instructionFiles.getInstructionCompositionState()
   if (state.resolution.resolved != "auto" || !state.fallbackComposed) {
     return out
   }
-  const start = paths.normalize(fsOperations.style(), processState.getOriginalCwd())
+  const start = paths.normalize(filesPath.style(), filesCwd.getOriginalCwd())
   const own = adaptersIndex.folderSources(start)
   for (const dir of chainOutward(start)) {
     for (const convention of compositionOrder.conventionsForProfile("auto").filter(c => c.fallback)) {
@@ -192,7 +186,7 @@ function otherToolsImportLines(): ImportLines uses files, shell {
           }
         }
       }
-      for (const path of adaptersIndex.within(own, convention, dir, nativeSource.localDirFiles(convention, dir))) {
+      for (const path of adaptersIndex.kept(own, convention, dir, nativeSource.localDirFiles(convention, dir))) {
         if (folders.exists(path) && !nativeSource.isProjectInstructionExcluded(path, "Local")) {
           out.aside.push(`@${slashed(start, path)}`)
         }

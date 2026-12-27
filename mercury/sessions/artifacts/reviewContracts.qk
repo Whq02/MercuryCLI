@@ -53,6 +53,6 @@ type ReviewJournalEvent =
   | { v: int, at: int, type: "comment-state", commentId: string, state: ReviewCommentState, resolutionRef?: string, by?: string, authorRef?: ReviewActorRef }
   | { v: int, at: int, type: "comment-relocated", commentId: string, version: int, anchor: ReviewAnchor, outcome: "relocated" | "outdated" }
 
-type ReviewArtifactState = { id: string, kind: ReviewArtifactKind, title: string, versions: ReviewArtifactVersion[], statuses: Map<int, ReviewArtifactStatus>, comments: ReviewComment[], latestVersion: int, createdAt: int, updatedAt: int }
+type ReviewArtifactState = { id: string, kind: ReviewArtifactKind, title: string, versions: ReviewArtifactVersion[], statuses: Map<int, ReviewArtifactStatus>, comments: ReviewComment[], latestVersion: int, updatedAt: int }
 
-type ReviewArtifactHead = { id: string, kind: ReviewArtifactKind, title: string, latestVersion: int, status: ReviewArtifactStatus, treeDigest?: string, producerSessionId: string, openComments: int, updatedAt: int }
+type ReviewArtifactHead = { id: string, kind: ReviewArtifactKind, title: string, latestVersion: int, status: ReviewArtifactStatus, treeDigest?: string, openComments: int, updatedAt: int }

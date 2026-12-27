@@ -1,0 +1,26 @@
+const TEXTS = ["raw_string", "ansi_c_string", "comment"]
+const HOLDS_TEXT = ["string", "heredoc_body"]
+const EXPANSIONS = ["simple_expansion", "expansion", "command_substitution", "arithmetic_expansion"]
+
+function gather(node: bashParser.TsNode, shift: int, mut spans: unicodeSanitization.Span[]) {
+  const holds = HOLDS_TEXT.includes(node.type)
+  let from = node.startIndex
+  for (const child of TEXTS.includes(node.type) ? [] : node.children) {
+    if (holds && EXPANSIONS.includes(child.type)) {
+      spans.push({ from: from - shift, to: child.startIndex - shift })
+      from = child.endIndex
+    }
+    gather(child, shift, spans)
+  }
+  if (holds || TEXTS.includes(node.type)) {
+    spans.push({ from: from - shift, to: node.endIndex - shift })
+  }
+}
+
+function textSpans(root: bashParser.TsNode, shift: int): unicodeSanitization.Span[] {
+  let spans: unicodeSanitization.Span[] = []
+  if (root.type != "ERROR") {
+    gather(root, shift, spans)
+  }
+  return spans
+}

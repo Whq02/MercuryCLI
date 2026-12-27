@@ -1,8 +1,8 @@
-type McpInstructionsDelta = { addedNames: string[], addedBlocks: string[], removedNames: string[] }
+type McpInstructionsDelta = { addedNames: string[], addedBlocks: string[], removedNames: string[], offeredNames: string[] }
 
 type ClientSideInstruction = { serverName: string, block: string }
 
-function getMcpInstructionsDelta(told: string[], clientSideInstructions: ClientSideInstruction[]): McpInstructionsDelta | null {
+function getMcpInstructionsDelta(told: string[], offered: string[], clientSideInstructions: ClientSideInstruction[]): McpInstructionsDelta | null {
   let connected: string[] = []
   let blocks: Map<string, string> = new Map()
   for (const client of mcpClient.connections()) {
@@ -37,12 +37,13 @@ function getMcpInstructionsDelta(told: string[], clientSideInstructions: ClientS
     }
   }
   removedNames.sort()
-  if (addedNames.length == 0 && removedNames.length == 0) {
+  const offeredNames = mcpClient.connections().filter(client => client.config.offer != null && !offered.includes(client.name)).map(client => client.name)
+  if (addedNames.length == 0 && removedNames.length == 0 && offeredNames.length == 0) {
     return null
   }
   let addedBlocks: string[] = []
   for (const name of addedNames) {
     addedBlocks.push(blocks.get(name) ?? "")
   }
-  return { addedNames, addedBlocks, removedNames }
+  return { addedNames, addedBlocks, removedNames, offeredNames }
 }

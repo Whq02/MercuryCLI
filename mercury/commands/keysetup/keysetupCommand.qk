@@ -6,7 +6,11 @@ const VSCODE_FAMILY: [string, string][] = [["vscode", "Code"], ["cursor", "Curso
 
 const ESC_CR = "\u{1b}\r"
 
+const ALACRITTY_BINDINGS = "keyboard.bindings"
 const ALACRITTY_TABLE = "[[keyboard.bindings]]\nkey = \"Return\"\nmods = \"Shift\"\nchars = \"\\u001b\\r\"\n"
+const ALACRITTY_ITEM = "{ key = \"Return\", mods = \"Shift\", chars = \"\\u001b\\r\" }"
+const RETURN_KEY = regex.compile("\\bkey\\s*=\\s*[\"'](?:Return|Enter)[\"']", "i")
+const SHIFT_ALONE = regex.compile("\\bmods\\s*=\\s*[\"']Shift[\"']", "i")
 
 type Paint = { ok: int, warn: int, fail: int }
 
@@ -54,6 +58,14 @@ function isRemoteVscodeSession(): bool uses shell {
   return [".vscode-server", ".cursor-server", ".windsurf-server"].some(marker => askpass.includes(marker) || pathVar.includes(marker))
 }
 
+function bindingFile(path: string, failed: string): string uses files fails SetupFailed {
+  const place = personFile.resting(path, true)
+  folders.make(paths.dirname(filesPath.style(), place)) catch {
+    fail SetupFailed { message: failed }
+  }
+  return place
+}
+
 function readExistingText(path: string): string | null uses files fails SetupFailed {
   try {
     return files.read(path)
@@ -90,10 +102,8 @@ function setupVscodeFamily(terminal: string, paint: Paint): SetupResult uses fil
   }
   const style = filesPath.style()
   const filePath = paths.join(style, paths.join(style, paths.join(style, hostFiles.userConfigRoot(), folder), "User"), "keybindings.json")
-  folders.make(paths.dirname(style, filePath)) catch {
-    fail SetupFailed { message: failed }
-  }
-  const raw = readExistingText(filePath) catch {
+  const place = bindingFile(filePath, failed)
+  const raw = readExistingText(place) catch {
     fail SetupFailed { message: failed }
   }
   const content = raw ?? "[]"
@@ -111,7 +121,10 @@ function setupVscodeFamily(terminal: string, paint: Paint): SetupResult uses fil
     }
   }
   const entry: Map<string, json.Value> = { key: "shift+enter", command: "workbench.action.terminal.sendSequence", args: { text: ESC_CR }, when: "terminalFocus" }
-  files.write(filePath, jsonc.addItemToJSONCArray(content, entry)) catch {
+  files.update(place, text => {
+    const standing = jsonc.safeParseJSONC(text ?? "[]")
+    return standing == null || standing.kind != "list" || standing.list.some(isVscodeShiftEnterEntry) ? null : jsonc.addItemToJSONCArray(text ?? "[]", entry, "    ")
+  }) catch {
     fail SetupFailed { message: failed }
   }
   return { installed: true, message: [color.paint("Installed the Shift+Enter binding for newlines.", paint.ok), ThemedText.dimColor(linkedPath(filePath))].join("\n") }
@@ -185,6 +198,32 @@ function setupAppleTerminal(paint: Paint): string uses files, shell, clock fails
   return [color.paint("Configured Terminal:", paint.ok), color.paint(" - Option-as-Meta enabled", paint.ok), color.paint(" - Terminal's bell silenced", paint.ok), ThemedText.dimColor("Option+Enter now inserts a newline."), ThemedText.dimColor("Restart Terminal for the change to take effect.")].join("\n")
 }
 
+function alacrittyBindings(text: string, entries: toml.Entry[]): string[] {
+  const list = entries.find(entry => entry.name == ALACRITTY_BINDINGS)
+  if (list != null) {
+    return text.slice(list.at, toml.afterValue(text, list.at)).split("{")
+  }
+  let tables: Map<int, string> = new Map()
+  for (const entry of entries) {
+    if (entry.name.startsWith(`${ALACRITTY_BINDINGS}.`)) {
+      tables.set(entry.table, `${tables.get(entry.table) ?? ""} ${entry.name.slice(ALACRITTY_BINDINGS.length + 1)} = ${text.slice(entry.at, toml.afterValue(text, entry.at))}`)
+    }
+  }
+  return tables.values()
+}
+
+function withAlacrittyBinding(text: string, entries: toml.Entry[]): string | null {
+  if (entries.some(entry => entry.name == "keyboard")) {
+    return null
+  }
+  const list = entries.find(entry => entry.name == ALACRITTY_BINDINGS)
+  if (list == null) {
+    return `${text}${text == "" || text.endsWith("\n") ? "" : "\n"}${text == "" ? "" : "\n"}${ALACRITTY_TABLE}`
+  }
+  const span = text.charAt(list.at) == "[" ? listText.spanOf(text, list.at, toml.MARKS) : null
+  return span == null ? null : listText.withItem(text, span, ALACRITTY_ITEM, listText.indentOf(text, span, "  "))
+}
+
 function setupAlacritty(paint: Paint): SetupResult uses files, shell, random fails SetupFailed {
   const failed = "Failed to install the Alacritty Shift+Enter binding"
   const style = filesPath.style()
@@ -204,13 +243,14 @@ function setupAlacritty(paint: Paint): SetupResult uses files, shell, random fai
     existed = true
     break
   }
-  if (!existed) {
-    folders.make(paths.dirname(style, target)) catch {
-      fail SetupFailed { message: failed }
-    }
-  }
-  if (existed && content.includes("mods = \"Shift\"") && content.includes("key = \"Return\"")) {
+  const place = bindingFile(target, failed)
+  const entries = toml.entries(content)
+  if (alacrittyBindings(content, entries).some(binding => regex.test(RETURN_KEY, binding) && regex.test(SHIFT_ALONE, binding))) {
     return { installed: false, message: color.paint(`A Shift+Return binding already exists in ${linkedPath(target)} \u{2014} remove it first if you want it reinstalled.`, paint.warn) }
+  }
+  const changed = withAlacrittyBinding(content, entries)
+  if (changed == null) {
+    return { installed: false, message: color.paint(`To add the binding manually, add this entry to ${ALACRITTY_BINDINGS} in ${linkedPath(target)}:\n   ${ALACRITTY_ITEM}`, paint.warn) }
   }
   if (existed) {
     const backupError = backupExistingFile(target, paint)
@@ -218,11 +258,15 @@ function setupAlacritty(paint: Paint): SetupResult uses files, shell, random fai
       return { installed: false, message: backupError }
     }
   }
-  const base = content != "" && !content.endsWith("\n") ? `${content}\n` : content
-  files.write(target, `${base}\n${ALACRITTY_TABLE}`) catch {
+  files.write(place, changed) catch {
     fail SetupFailed { message: failed }
   }
   return { installed: true, message: [color.paint("Installed the Shift+Enter binding for Alacritty.", paint.ok), color.paint("A restart of Alacritty may be needed.", paint.ok), ThemedText.dimColor(linkedPath(target))].join("\n") }
+}
+
+function isZedShiftEnterEntry(entry: json.Value): bool {
+  const context = wirecore.text(entry, "context")
+  return (context == "" || context.includes("Terminal")) && wirecore.at(wirecore.at(entry, "bindings"), "shift-enter") != null
 }
 
 function setupZed(paint: Paint): SetupResult uses files, shell, random fails SetupFailed {
@@ -230,19 +274,17 @@ function setupZed(paint: Paint): SetupResult uses files, shell, random fails Set
   const style = filesPath.style()
   const folder = files.system() == "windows" ? paths.join(style, hostFiles.userConfigRoot(), "Zed") : paths.join(style, files.system() == "macos" ? paths.join(style, filesPath.homedir(), ".config") : hostFiles.userConfigRoot(), "zed")
   const filePath = paths.join(style, folder, "keymap.json")
-  folders.make(paths.dirname(style, filePath)) catch {
-    fail SetupFailed { message: failed }
-  }
-  const raw = readExistingText(filePath) catch {
+  const place = bindingFile(filePath, failed)
+  const raw = readExistingText(place) catch {
     fail SetupFailed { message: failed }
   }
   const content = raw ?? "[]"
-  if (raw != null && content.includes("shift-enter")) {
-    return { installed: false, message: color.paint(`A shift-enter binding already exists in ${linkedPath(filePath)} \u{2014} remove it first if you want it reinstalled.`, paint.warn) }
-  }
   const parsed = jsonc.safeParseJSONC(content)
   if (parsed == null || parsed.kind != "list") {
     fail SetupFailed { message: failed }
+  }
+  if (parsed.list.some(isZedShiftEnterEntry)) {
+    return { installed: false, message: color.paint(`A shift-enter binding already exists in ${linkedPath(filePath)} \u{2014} remove it first if you want it reinstalled.`, paint.warn) }
   }
   if (raw != null) {
     const backupError = backupExistingFile(filePath, paint)
@@ -250,9 +292,11 @@ function setupZed(paint: Paint): SetupResult uses files, shell, random fails Set
       return { installed: false, message: backupError }
     }
   }
-  let updated = parsed.list
-  updated.push({ context: "Terminal", bindings: { "shift-enter": ["terminal::SendText", ESC_CR] } })
-  files.write(filePath, `${slowOperations.jsonStringify({ kind: "list", list: updated }, 2)}\n`) catch {
+  const entry: Map<string, json.Value> = { context: "Terminal", bindings: { "shift-enter": ["terminal::SendText", ESC_CR] } }
+  files.update(place, text => {
+    const standing = jsonc.safeParseJSONC(text ?? "[]")
+    return standing == null || standing.kind != "list" || standing.list.some(isZedShiftEnterEntry) ? null : jsonc.addItemToJSONCArray(text ?? "[]", entry, "  ")
+  }) catch {
     fail SetupFailed { message: failed }
   }
   return { installed: true, message: [color.paint("Installed the shift-enter binding for Zed.", paint.ok), ThemedText.dimColor(linkedPath(filePath))].join("\n") }

@@ -1,0 +1,110 @@
+type ChatMode = { mode: permissionMode.PermissionMode, chosen: bool }
+
+type Said = { mode: string, chosen: bool }
+
+type Found = { own: ChatMode | null, before: ChatMode | null, windowed: bool }
+
+const OUR_TURN = "\"quicksilver\":{\"turn\":"
+const TOLD_MODE = "\"mode\":\""
+const OLDER_MODE = "\"permissionMode\":\""
+const NONE = "none"
+
+cache(8) let written: Map<string, ChatMode> = new Map()
+
+cache(8) let returned: Map<string, Said> = new Map()
+
+door function cameBack(record: string, said: Said | null) {
+  returned.set(record, said ?? { mode: NONE, chosen: false })
+}
+
+door function cameWith(record: string): Said | null {
+  return returned.get(record)
+}
+
+door function heard(record: string, kept: ChatMode | null) {
+  if (kept == null) {
+    return
+  }
+  written.set(record, kept)
+}
+
+door function forgotten(record: string) {
+  written.delete(record)
+}
+
+door function lastWritten(record: string): ChatMode | null {
+  return written.get(record)
+}
+
+function note(kept: ChatMode): string {
+  return `{"kind":"mode","mode":"${kept.mode}","chosen":${kept.chosen}}`
+}
+
+function due(record: string, now: ChatMode): bool {
+  const last = lastWritten(record)
+  return last == null || last.mode != now.mode || last.chosen != now.chosen
+}
+
+function changed(record: string, now: ChatMode) uses files, shell, clock, random {
+  if (lastWritten(record) == null || !due(record, now) || !transcriptsWriter.kept(record, note(now))) {
+    return
+  }
+  heard(record, now)
+}
+
+function ofFields(fields: json.Value, chosenIn: string = "chosen"): ChatMode | null {
+  const mode = wirecore.text(fields, "mode")
+  const chosen = wirecore.at(fields, chosenIn)
+  return mode is permissionMode.PermissionMode ? { mode, chosen: chosen != null && chosen.kind == "bool" && chosen.bool } : null
+}
+
+function ofOlderPrompt(mode: string): ChatMode | null {
+  return mode is permissionMode.PermissionMode && mode != "sovereign" ? { mode, chosen: mode != "flow" } : null
+}
+
+type Look = { id: string | null, found: Found, untold: bool, done: bool }
+
+function looking(record: string): Look uses files {
+  return { id: transcriptsPaths.sessionIdOf(record), found: { own: null, before: null, windowed: false }, untold: false, done: false }
+}
+
+function looked(look: Look, line: string): Look {
+  let next = { ...look, untold: false }
+  const told = transcriptDecode.head(line)
+  const named = told.kind == "session-meta" ? told.named : told.kind
+  if (named == "queue-operation" && look.untold) {
+    next.found.windowed = true
+    next.done = true
+    return next
+  }
+  const turn = named == "turn-start" && line.includes(OUR_TURN)
+  next.untold = turn && !line.includes(TOLD_MODE)
+  if (named != "mode" && (!turn || next.untold) && !(named == "input" && line.includes(OLDER_MODE))) {
+    return next
+  }
+  const row = wirecore.parse(line)
+  if (!transcriptDecode.validLine(line, row)) {
+    return next
+  }
+  const fields = wirecore.at(wirecore.at(row, "payload"), "fields")
+  const older = named == "input" ? wirecore.text(wirecore.at(row, "annotations"), "permissionMode") : ""
+  const opening = turn ? wirecore.at(fields, "quicksilver") : null
+  next.untold = turn && wirecore.at(opening, "mode") == null
+  const kept = turn ? ofFields(opening, "modeChosen") : named == "input" ? ofOlderPrompt(older) : ofFields(fields)
+  if (wirecore.text(row, "sessionId") == look.id) {
+    next.found.own = kept
+  } else {
+    next.found.before = kept
+  }
+  next.done = kept != null || older != "" || wirecore.text(opening, "mode") == NONE
+  return next
+}
+
+function read(record: string): Found uses files, clock {
+  let look = looking(record)
+  transcriptReader.scanTranscriptLinesBackward(record, line => {
+    look = looked(look, line)
+    return look.done
+  }, -1)
+  return look.found
+}

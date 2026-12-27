@@ -1,4 +1,3 @@
-const ANSWER_NAP_MOST = 40
 const ROW = "row"
 
 type PeerSide = "host" | "runner"
@@ -19,7 +18,7 @@ type Settled = { result: json.Value, error: wireErrors.RpcErrorShape | null, clo
 
 type Pending = { method: string, trackWrite: bool, settled: Settled | null, waiter: int }
 
-type InFlight = { method: string, answered: bool, aborted: bool, reason: string }
+type InFlight = { method: string, answered: bool }
 
 type Waiter = { id: int, method: string, params: json.Value, notification: bool }
 
@@ -57,12 +56,24 @@ type PeerState = {
   log: string[],
 }
 
+type Heed = { ticket: int }
+
 failure PeerClosed { method: string, reason: string, frameWritten: bool }
 
 failure PeerDeadline { method: string, id: int, deadlineMs: int }
 
 let peers: Map<int, PeerState> = new Map()
 let made = 0
+let leaves = 0
+
+door function leavesMoved() {
+  leaves += 1
+}
+
+door function leavesSeen(ticket: int): int {
+  jobs.heeds(ticket)
+  return leaves
+}
 
 function lineSplitter(maxLineBytes: int): LineSplitter {
   return { pieces: [], size: 0, skipping: false, skipped: 0, maxLineBytes }
@@ -125,16 +136,12 @@ function flushSplitter(mut s: LineSplitter): Line[] {
   return [{ kind: "line", text }]
 }
 
-function num(value: int): json.Value {
-  return { kind: "int", int: value }
-}
-
 function idValue(id: int): json.Value {
-  return id > 0 ? num(id) : null
+  return id > 0 ? jsonvalue.number(id) : null
 }
 
 function requestLine(id: int, method: string, params: json.Value): string {
-  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: jsonvalue.text("2.0"), id: num(id), method: jsonvalue.text(method), params } })
+  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: jsonvalue.text("2.0"), id: jsonvalue.number(id), method: jsonvalue.text(method), params } })
 }
 
 function notificationLine(method: string, params: json.Value): string {
@@ -214,16 +221,6 @@ door function closedWhy(p: int): string {
   return s == null ? "gone" : s.closedReason
 }
 
-door function initialized(p: int): bool {
-  const s = peers.get(p)
-  return s != null && s.initState == "done"
-}
-
-door function holdingOutput(p: int): bool {
-  const s = peers.get(p)
-  return s != null && s.holding
-}
-
 door function pendingCount(p: int): int {
   const s = peers.get(p)
   return s == null ? 0 : s.pending.size
@@ -241,11 +238,6 @@ door function withdrawnReason(p: int, id: int): string | null {
     peers.set(p, s)
   }
   return reason
-}
-
-door function inFlightCount(p: int): int {
-  const s = peers.get(p)
-  return s == null ? 0 : s.inFlight.size
 }
 
 function signalOutput(mut state: PeerState) {
@@ -292,11 +284,6 @@ door function takeOut(p: int): string[] {
   s.out = []
   peers.set(p, s)
   return lines
-}
-
-door function outputEnded(p: int): bool {
-  const s = peers.get(p)
-  return s == null || s.ended && s.out.length == 0
 }
 
 door function takeLog(p: int): string[] {
@@ -462,7 +449,7 @@ door function expire(p: int, id: int, trackWrite: bool): string {
   }
   s.pending.delete(id)
   if (!withdrawn) {
-    put(s, notificationLine("$/cancel_request", { kind: "map", map: { request_id: num(id), reason: jsonvalue.text("deadline") } }), 0, false)
+    put(s, notificationLine("$/cancel_request", { kind: "map", map: { request_id: jsonvalue.number(id), reason: jsonvalue.text("deadline") } }), 0, false)
   }
   peers.set(p, s)
   return "expired"
@@ -480,7 +467,7 @@ door function cancel(p: int, id: int, reason: string | null): bool {
   }
   if (!withdrawHeld(s, id)) {
     let params: Map<string, json.Value> = new Map()
-    params.set("request_id", num(id))
+    params.set("request_id", jsonvalue.number(id))
     if (reason != null) {
       params.set("reason", jsonvalue.text(reason))
     }
@@ -503,7 +490,7 @@ function requestTracked(p: int, method: string, params: json.Value, deadlineMs: 
   return answerOf(p, id, method, deadlineMs, trackWrite)
 }
 
-function requestUnless(p: int, method: string, params: json.Value, aborted: () => bool): json.Value uses clock fails PeerClosed | wireErrors.RpcError {
+function requestUnless(p: int, method: string, params: json.Value, aborted: (heed: Heed) => bool uses clock, rest: () => int uses clock): json.Value uses clock fails PeerClosed | wireErrors.RpcError {
   const id = send(p, method, params, false)
   if (id == 0) {
     fail PeerClosed { method, reason: closedWhy(p), frameWritten: false }
@@ -520,11 +507,11 @@ function requestUnless(p: int, method: string, params: json.Value, aborted: () =
       }
       return settled.result
     }
-    if (aborted()) {
+    const ticket = awaitSettled(p, id)
+    if (aborted({ ticket })) {
       cancel(p, id, "aborted")
     } else {
-      const ticket = awaitSettled(p, id)
-      if (ticket != 0) pace.within(ticket, ANSWER_NAP_MOST, "a runner's answer wakes the ticket; the nap bounds a lost wake")
+      clock.wait(ticket, rest())
     }
   }
   return null
@@ -600,8 +587,6 @@ function shutPeer(mut s: PeerState, reason: string) {
   }
   for (const [id, entry] of s.inFlight) {
     entry.answered = true
-    entry.aborted = true
-    entry.reason = reason
     s.inFlight.set(id, entry)
   }
   s.inFlight = new Map()
@@ -615,18 +600,6 @@ door function close(p: int, reason: string) {
   }
   let s: PeerState = found
   shutPeer(s, reason)
-  peers.set(p, s)
-}
-
-door function end(p: int, reason: string) {
-  const found = peers.get(p)
-  if (found == null) {
-    return
-  }
-  let s: PeerState = found
-  shutPeer(s, reason)
-  s.ended = true
-  s.held = []
   peers.set(p, s)
 }
 
@@ -651,6 +624,7 @@ function failProtocolIn(mut s: PeerState, error: wireErrors.RpcError) {
     }
   }
   shutPeer(s, error.message)
+  leavesMoved()
   s.ended = true
   s.held = []
   s.protocolError = wireErrors.shapeOf(error)
@@ -706,8 +680,19 @@ door function finish(p: int, reason: string): Dispatch[] {
   return out
 }
 
+function lastWords(mut s: PeerState, text: string, mut out: Dispatch[]) {
+  const value = json.parse(text) catch {
+    return
+  }
+  const method = wirecore.text(value, "method")
+  if (wireMethods.methodOf(method)?.afterClose == true) {
+    onNotificationLine(s, method, wirecore.at(value, "params"), out)
+  }
+}
+
 function onLine(mut s: PeerState, line: Line, mut out: Dispatch[]) {
   if (s.closed) {
+    lastWords(s, line.kind == "line" ? line.text : "", out)
     return
   }
   if (line.kind == "overlong") {
@@ -781,10 +766,9 @@ function onNotificationLine(mut s: PeerState, method: string, params: json.Value
       return
     }
     entry.answered = true
-    entry.aborted = true
-    entry.reason = reason ?? ""
     s.inFlight.delete(id)
     s.withdrawn.set(id, reason ?? "")
+    leavesMoved()
     answer(s, id, entry.method, null, wireErrors.shapeOf(wireErrors.cancelled(reason)))
     return
   }
@@ -852,14 +836,14 @@ function dispatch(mut s: PeerState, id: int, method: string, params: json.Value,
   const given = wireMethods.given(params)
   const protocol = wirecore.at(given, "protocol")
   if (method == "initialize" && protocol != null && protocol.kind == "int" && protocol.int != sessionVerbs.RUNNER_PROTOCOL) {
-    answer(s, id, method, null, wireErrors.shapeOf(wireErrors.refused(`runner protocol ${protocol.int} is not supported; expected ${sessionVerbs.RUNNER_PROTOCOL}`, "protocol", { protocol: num(sessionVerbs.RUNNER_PROTOCOL) })))
+    answer(s, id, method, null, wireErrors.shapeOf(wireErrors.refused(`runner protocol ${protocol.int} is not supported; expected ${sessionVerbs.RUNNER_PROTOCOL}`, "protocol", { protocol: jsonvalue.number(sessionVerbs.RUNNER_PROTOCOL) })))
     return
   }
   if (!wireMethods.paramsFit(method, given)) {
     answer(s, id, method, null, wireErrors.shapeOf(wireErrors.invalidParams(method, { kind: "list", list: [] })))
     return
   }
-  s.inFlight.set(id, { method, answered: false, aborted: false, reason: "" })
+  s.inFlight.set(id, { method, answered: false })
   const entry: Dispatch = { kind: "request", id, method, params: given, scope: spec.scope }
   if (spec.scope == "none") {
     out.push(entry)
@@ -937,7 +921,7 @@ function onResponseLine(mut s: PeerState, value: json.Value) {
   if (entry.method == "initialize" && (error == null || error.kind != "map")) {
     const protocol = wirecore.at(result, "protocol")
     if (result == null || result.kind != "map" || protocol == null || protocol.kind != "int" || protocol.int != sessionVerbs.RUNNER_PROTOCOL) {
-      failProtocolIn(s, wireErrors.refused(`runner protocol ${protocol == null ? "undefined" : json.stringify(protocol)} is not supported; expected ${sessionVerbs.RUNNER_PROTOCOL}`, "protocol", { protocol: num(sessionVerbs.RUNNER_PROTOCOL) }))
+      failProtocolIn(s, wireErrors.refused(`runner protocol ${protocol == null ? "undefined" : json.stringify(protocol)} is not supported; expected ${sessionVerbs.RUNNER_PROTOCOL}`, "protocol", { protocol: jsonvalue.number(sessionVerbs.RUNNER_PROTOCOL) }))
       return
     }
   }
@@ -1000,16 +984,6 @@ door function stillAsked(p: int, id: int): bool {
   let s: PeerState = found
   const entry = s.inFlight.get(id)
   return entry != null && !entry.answered
-}
-
-door function aborted(p: int, id: int): bool {
-  const found = peers.get(p)
-  if (found == null) {
-    return true
-  }
-  let s: PeerState = found
-  const entry = s.inFlight.get(id)
-  return entry == null || entry.aborted
 }
 
 door function settle(p: int, id: int, result: json.Value, error: wireErrors.RpcErrorShape | null) {
@@ -1158,8 +1132,4 @@ function deliver(p: int, dispatches: Dispatch[]) uses files, shell, screen, netw
       launch(p, d)
     }
   }
-}
-
-function deadlineFor(method: string): int | null {
-  return wireMethods.deadlineOf(method)
 }

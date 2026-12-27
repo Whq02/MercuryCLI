@@ -74,22 +74,16 @@ function withoutRedirections(command: string): string uses random {
   return bashCommands.extractOutputRedirections(command).commandWithoutRedirections
 }
 
-function addCandidate(mut candidates: string[], candidate: string) {
-  if (!candidates.includes(candidate)) {
-    candidates.push(candidate)
-  }
-}
-
 function generateCandidates(command: string, exact: bool, behavior: permissions.PermissionBehavior): string[] uses random {
   const trimmed = command.trim()
   const redirStripped = withoutRedirections(trimmed)
   const bases = exact ? [trimmed, redirStripped] : [redirStripped]
   let candidates: string[] = []
   for (const base of bases) {
-    addCandidate(candidates, base)
+    strings.addOnce(candidates, base)
     const wrapperStripped = safeWrappers.stripSafeWrappers(base)
     if (wrapperStripped != base) {
-      addCandidate(candidates, wrapperStripped)
+      strings.addOnce(candidates, wrapperStripped)
     }
   }
   if (behavior == "deny" || behavior == "ask") {

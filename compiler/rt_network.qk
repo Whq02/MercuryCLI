@@ -2,10 +2,21 @@ type Peer = { pid: int, uid: int, port: int, address: string }
 
 const CHUNK = 65536
 const LONGEST = 0x7fffffff
+const PACE = 20
 const LOOKUP_MS = 10000
 const NEVER = 0x7fffffffffffffff
 const LISTENER = 0x4000000000000000
 const NO_ADDRESS = -97
+const LOOKS_MS = 3000
+const ASKS_S = 15
+const ASKS = 40
+const DOUBT_ASKS_S = 10
+const DOUBT_ASKS = 4
+const GONE_ASKS_S = 1
+const GONE_ASKS = 5
+const HOME = 0
+const FAR = 1
+const ADRIFT = 2
 
 function pending(h: block): int {
   const state = load(h + layout.SCREEN)
@@ -145,12 +156,10 @@ function takeDial(h: block, host: text, port: number): int {
   return slot
 }
 
-function moveDial(h: block, heap: block, host: text, port: number): block {
-  const slot = takeDial(h, host, port)
-  if (slot == 0) return 0
-  const own = rt_heap.alloc(heap, 40)
+function lentDial(h: block, slot: block): block {
+  if (slot == 0) { return 0 }
+  const own = rt_heap.alloc(h, 40)
   rt_bytes.copy(own, slot, 40)
-  rt_heap.free(h, slot)
   return own
 }
 
@@ -207,31 +216,88 @@ function open(h: block, host: text, port: number, limit: number): int {
   return fd < 0 ? fd : rt_handles.open(h, fd)
 }
 
-function send(h: block, fd: handle, bytes: number, limit: number): int {
+function send(h: block, fd: handle, ask: list): int {
   const native = connection(h, fd)
+  const limit = rt_heap.unbox(rt_list.get(ask, 1))
   if (native < 0) {
     return native
   }
   if (limit < 1) {
     return -110
   }
-  const end = limit == NEVER ? 0 : rt_clock.deadline(h, limit < LONGEST ? limit : LONGEST)
-  const size = load(bytes + layout.LENGTH)
-  const words = load(bytes + layout.DATA)
+  const size = load(rt_list.get(ask, 0) + layout.LENGTH)
   const raw = rt_heap.alloc(h, size)
+  pack(ask, raw)
+  return rt_heap.freed(h, raw, deliver(h, native, raw, size, 0, limited(h, limit), 0, 0))
+}
+
+function pack(ask: list, raw: block) {
+  const bytes = rt_list.get(ask, 0)
+  const size = load(bytes + layout.LENGTH)
+  if (load(ask + layout.LENGTH) > 2) {
+    rt_bytes.copy(raw, bytes + layout.TEXT, size)
+    return
+  }
+  const words = load(bytes + layout.DATA)
   for (let i = 0; i < size; i += 1) {
     store8(raw + i, load(words + 8 * i))
   }
-  let done = 0
+}
+
+function limited(h: block, limit: number): int {
+  return limit == NEVER ? 0 : rt_clock.deadline(h, limit < LONGEST ? limit : LONGEST)
+}
+
+function deliver(h: block, native: handle, raw: block, size: number, from: number, end: int, stop: block, progress: block): int {
+  const paced = stop != 0
+  const bound = paced && end == 0 ? rt_os.sendBound(native) : 0
+  let until = bound > 0 ? rt_clock.deadline(h, bound) : end
+  let done = from
   while (done < size) {
+    if (stop != 0 && load(stop) != 0) {
+      return -9
+    }
     const piece = size - done < CHUNK ? size - done : CHUNK
-    const sent = limit == NEVER ? rt_os.netSend(native, raw + done, piece) : rt_os.netWrite(h, native, raw + done, piece, rt_clock.remaining(h, end))
-    if (sent < 0 || sent == 0 && limit == NEVER) {
-      return rt_heap.freed(h, raw, sent == 0 ? -9 : sent)
+    let sent = 0
+    if (end == 0 && !paced) {
+      sent = rt_os.netSend(native, raw + done, piece)
+      if (sent == 0) {
+        return -9
+      }
+    } else {
+      const left = until == 0 ? PACE : rt_clock.remaining(h, until)
+      sent = rt_os.netWrite(h, native, raw + done, piece, paced && left > PACE ? PACE : left)
+      if (sent == -110 && paced && (until == 0 || rt_clock.remaining(h, until) > 0)) {
+        sent = 0
+      } else if (sent > 0 && bound > 0) {
+        until = rt_clock.deadline(h, bound)
+      }
+    }
+    if (sent < 0) {
+      return sent
     }
     done += sent
+    if (progress != 0) {
+      store(progress, done)
+    }
   }
-  return rt_heap.freed(h, raw, size)
+  return size
+}
+
+function offered(h: block, native: handle, raw: block, size: number, progress: block): int {
+  let done = 0
+  while (done < size) {
+    const sent = rt_os.netWrite(h, native, raw + done, size - done < CHUNK ? size - done : CHUNK, 1)
+    if (sent == -110) {
+      return done
+    }
+    if (sent < 0) {
+      return sent
+    }
+    done += sent
+    store(progress, done)
+  }
+  return done
 }
 
 function receive(h: block, fd: handle, max: int, limit: number, packed: bool): int {
@@ -242,22 +308,22 @@ function receive(h: block, fd: handle, max: int, limit: number, packed: bool): i
   if (native < 0) {
     return native
   }
-  if (limit < 1) {
+  if (limit < 0) {
     return -110
   }
   const room = max < CHUNK ? max : CHUNK
   const raw = rt_heap.alloc(h, room < 64 ? 64 : room)
   const end = rt_clock.deadline(h, limit < LONGEST ? limit : LONGEST)
-  let left = rt_clock.remaining(h, end)
-  let wait = rt_job.slice(h, left)
-  while (wait < left && rt_os.arrived(h, raw, native, wait) == 0) {
+  let left = limit == 0 ? 0 : rt_clock.remaining(h, end)
+  let wait = left > 0 ? sliced(h, native, left) : left
+  while (wait < left && rt_os.arrived(h, native, wait) == 0) {
     left = rt_clock.remaining(h, end)
     if (left <= 0) {
       return rt_heap.freed(h, raw, -110)
     }
-    wait = rt_job.slice(h, left)
+    wait = sliced(h, native, left)
   }
-  const got = rt_os.netRead(h, native, raw, room, left > 0 ? left : 1)
+  const got = rt_os.netRead(h, native, raw, room, left > 0 ? left : 0)
   if (got < 0) {
     return rt_heap.freed(h, raw, got)
   }
@@ -273,13 +339,44 @@ function receive(h: block, fd: handle, max: int, limit: number, packed: bool): i
   return rt_heap.freed(h, raw, list)
 }
 
+function sliced(h: block, native: handle, left: number): number {
+  const wait = rt_job.slice(h, left)
+  return wait > LOOKS_MS && line(native, false) != HOME ? LOOKS_MS : wait
+}
+
+function line(native: handle, slept: bool): int {
+  const own = stackBytes(96)
+  const peer = own + 32
+  const now = own + 64
+  const size = rt_os.netNames(native, own, peer)
+  const at = size == 16 ? 4 : 8
+  const bytes = size == 16 ? 4 : 16
+  if (size == 0 || rt_bytes.compare(own + at, peer + at, bytes) == 0) {
+    return HOME
+  }
+  const way = rt_os.netWay(peer, size, now)
+  const moved = way && rt_bytes.compare(own + at, now + at, bytes) != 0
+  const asked = rt_os.netAsked(native)
+  const times = moved && rt_os.netGone(own, size) ? GONE_ASKS : moved || way && slept ? DOUBT_ASKS : asked == GONE_ASKS ? ASKS : asked
+  if (times != asked) {
+    rt_os.netAsks(native, times == GONE_ASKS ? GONE_ASKS_S : times == DOUBT_ASKS ? DOUBT_ASKS_S : ASKS_S, times)
+  }
+  return way ? FAR : ADRIFT
+}
+
 function close(h: block, fd: handle): int {
   const native = rt_handles.release(h, fd)
   return native < 0 ? native : shut(native)
 }
 
 function shut(native: handle): int {
-  if (native >= 0 && native < LISTENER) { rt_codec.detached(heap(), native) }
+  if (native >= 0 && native < LISTENER) {
+    rt_job.sendsCut(heap(), native)
+    rt_codec.detached(heap(), native)
+  }
+  if (native >= 0) {
+    rt_job.unwait(heap(), native < LISTENER ? native : native - LISTENER)
+  }
   return rt_os.netClose(native < LISTENER ? native : native - LISTENER)
 }
 
@@ -296,8 +393,8 @@ function listen(h: block, host: text, port: number): int {
   return fd < 0 ? fd : rt_handles.open(h, fd + LISTENER)
 }
 
-function extra(h: block): int {
-  const named = rt_os.variable(h, literal("NODE_EXTRA_CA_CERTS"))
+function extra(h: block, name: text): int {
+  const named = rt_os.variable(h, name)
   const text = named == 0 ? -1 : rt_files.raw(h, named)
   rt_share.lose(h, named)
   return text < 0 ? rt_text.make(h, 0) : text
@@ -438,21 +535,26 @@ function hex(c: int): int {
   return c >= 48 && c <= 57 ? c - 48 : lower >= 97 && lower <= 102 ? lower - 87 : -1
 }
 
-function accept(h: block, fd: handle, limit: number): int {
+function accept(h: block, fd: handle, limit: number, bound: number): int {
   const native = rt_handles.held(h, fd)
   if (native < LISTENER) {
     return native < 0 ? native : -9
   }
-  if (limit < 1) {
+  if (limit < 0) {
     return -110
   }
-  const peer = rt_os.netAccept(h, native - LISTENER, limit < LONGEST ? limit : LONGEST)
+  const peer = rt_os.netAccept(h, native - LISTENER, limit < LONGEST ? limit : LONGEST, bound < LONGEST ? bound : LONGEST)
   return peer < 0 ? peer : rt_handles.open(h, peer)
 }
 
 function listener(h: block, fd: handle): int {
   const native = rt_handles.held(h, fd)
   return native < LISTENER ? -9 : native - LISTENER
+}
+
+function source(h: block, fd: handle): int {
+  const native = connection(h, fd)
+  return native < 0 ? listener(h, fd) : native
 }
 
 function connection(h: block, fd: handle): int {
@@ -469,14 +571,16 @@ function serve(h: block, path: text): int {
 }
 
 function reach(h: block, path: text, limit: number): int {
-  if (!rt_fileops.plain(path)) {
-    return -22
-  }
-  if (limit < 1) {
-    return -110
-  }
-  const fd = rt_os.netReach(h, path, limit < LONGEST ? limit : LONGEST)
+  const fd = reached(h, path, limit)
   return fd < 0 ? fd : rt_handles.open(h, fd)
+}
+
+function reached(h: block, path: text, limit: number): int {
+  return beginReach(h, path, limit < LONGEST ? limit : LONGEST, limit, 0)
+}
+
+function beginReach(h: block, path: text, wait: number, limit: number, pending: block): int {
+  return !rt_fileops.plain(path) ? -22 : limit < 1 ? -110 : rt_os.netReach(h, path, wait, limit < LONGEST ? limit : LONGEST, pending)
 }
 
 function peer(h: block, fd: handle): text {

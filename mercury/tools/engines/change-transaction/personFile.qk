@@ -1,0 +1,188 @@
+const LINKS_FOLLOWED = 40
+
+failure Moved { path: string, now: string | null, modified: int }
+
+failure Apart { path: string }
+
+function kindAt(path: string): string uses files {
+  return files.lstat(path).kind catch {
+    return ""
+  }
+}
+
+function spelled(folder: string, path: string): string uses files {
+  const style = filesPath.style()
+  const name = paths.basename(style, path)
+  const known = files.realpath(path) catch {
+    return paths.join(style, folder, name)
+  }
+  const own = paths.dirname(style, known) == folder && paths.basename(style, known).toLowerCase() == name.toLowerCase()
+  return own ? known : paths.join(style, folder, name)
+}
+
+function onNetwork(path: string): bool uses files {
+  return files.system() == "windows" && fsOperations.isUncLikePath(path)
+}
+
+function resting(path: string, network: bool = false): string uses files {
+  const style = filesPath.style()
+  let at = path
+  let below: string[] = []
+  for (let links = 0; links < LINKS_FOLLOWED;) {
+    if (!network && onNetwork(at)) {
+      return below.length == 0 ? at : paths.join(style, at, below.join("/"))
+    }
+    const kind = kindAt(at)
+    const above = paths.dirname(style, at)
+    if (kind == "" && above != at) {
+      below = [paths.basename(style, at)].concat(below)
+      at = above
+      continue
+    }
+    try {
+      if (kind != "link") {
+        const real = kind == "folder" || above == at ? files.realpath(at) : spelled(files.realpath(above), at)
+        return below.length == 0 ? real : paths.join(style, real, below.join("/"))
+      }
+      const target = files.readlink(at)
+      at = paths.isAbsolute(style, target) ? target : paths.join(style, files.realpath(above), target)
+      links += 1
+    } catch (e: files.NotFound | files.Denied) {
+      return path
+    }
+  }
+  return path
+}
+
+function reached(place: string): string uses files {
+  return onNetwork(place) ? resting(place, true) : place
+}
+
+function moved(path: string, place: string): Moved uses files {
+  try {
+    const seen = files.stat(place)
+    return { path, now: files.read(place), modified: seen.modified }
+  } catch (e: files.NotFound | files.Denied) {
+    return { path, now: null, modified: 0 }
+  }
+}
+
+function denied(path: string, place: string, was: string | null, code: string): filesFile.AtomicWriteRefusal uses files, shell {
+  if (code == "ELOOP") {
+    return filesFile.ledElsewhere(path, place, resting(path))
+  }
+  if (code == "EIO" && quietly.read(place) != was) {
+    return filesFile.tornWrite(place)
+  }
+  const mayBeHeld = code == "EBUSY" || code == "EACCES" || code == "EPERM"
+  const reason = !mayBeHeld ? null : code != "EBUSY" && readOnlyMode(place) >= 0 ? filesFile.READ_ONLY_FILE : heldFiles.reasonFor(place)
+  return filesFile.refusedWrite(place, code, reason)
+}
+
+function placeFor(path: string, cleared: toolHooks.Cleared): string uses files fails filesFile.AtomicWriteRefusal {
+  const place = toolHooks.placeOf(cleared, path)
+  if (place == null) {
+    fail filesFile.unjudgedWrite(path)
+  }
+  const real = resting(path)
+  if (real != place) {
+    fail filesFile.ledElsewhere(path, place, real)
+  }
+  return reached(place)
+}
+
+function readOnlyMode(place: string): int uses files {
+  const mode = files.stat(place).mode catch {
+    return -1
+  }
+  return (mode & 0o200) == 0 ? mode & 0o7777 : -1
+}
+
+function swap(path: string, was: string | null, now: string | null, cleared: toolHooks.Cleared, mode: int = -1, changes: filesFile.EndingChange[] | null = null, overReadOnly: bool = false): int uses files, shell, clock, random fails Moved | filesFile.AtomicWriteRefusal {
+  const place = placeFor(path, cleared)
+  if (now == null && kindAt(path) == "link") {
+    fail filesFile.linkKept(path, place)
+  }
+  const locked = overReadOnly && was != null && now != null ? readOnlyMode(place) : -1
+  const leaving = fileHistory.before([{ path: place, was, now }])
+  const own = ownGround.beforeWrite(place, was == null)
+  let landed = false
+  try {
+    let modified = 0
+    if (locked >= 0) files.chmod(place, locked | 0o200)
+    try {
+      modified = files.swapAt(place, was, now, mode)
+    } finally {
+      if (locked >= 0) files.chmod(place, locked)
+    }
+    landed = true
+    fileHistory.left(leaving[0], modified)
+    ownGround.keepMade(own)
+    const seat = cleared.seat
+    if (seat != null && was != null && now != null) {
+      snapshotRing.wrote(seat, [path, place], was, now, changes)
+    }
+    return modified
+  } catch (e: files.Changed) {
+    fail moved(path, place)
+  } catch (e: files.NotFound) {
+    fail filesFile.refusedWrite(place, "ENOENT")
+  } catch (e: files.Denied) {
+    fail denied(path, place, was, e.code)
+  } finally {
+    if (!landed) fileHistory.notLeft(leaving)
+  }
+}
+
+function nowAt(path: string, cleared: toolHooks.Cleared): string uses files {
+  const place = toolHooks.placeOf(cleared, path) ?? path
+  try {
+    const { text } = judgedFile.whole(judgedFile.at(path, reached(place)))
+    return readFileInRange.wholeReadText(readFileInRange.decodeWhole(text))
+  } catch (e: files.NotFound | files.Denied) {
+    return ""
+  }
+}
+
+function carried(old: string, place: string, bytes: string | null) uses files fails files.NotFound | files.Denied | files.Exists | files.Changed | Apart {
+  try {
+    files.move(old, place)
+  } catch (e: files.Denied) {
+    if (e.code != "EXDEV") {
+      fail e
+    }
+    if (bytes == null) {
+      fail Apart { path: place }
+    }
+    files.swapAt(place, null, bytes, files.stat(old).mode)
+    files.swapAt(old, bytes, null, -1)
+  }
+}
+
+function move(from: string, to: string, cleared: toolHooks.Cleared) uses files, shell, clock, random fails Moved | Apart | filesFile.AtomicWriteRefusal {
+  const old = placeFor(from, cleared)
+  const place = placeFor(to, cleared)
+  if (kindAt(from) == "link") {
+    fail filesFile.linkKept(from, old)
+  }
+  const bytes = kindAt(old) == "file" ? quietly.read(old) : null
+  const leaving = bytes == null ? [] : fileHistory.before([{ path: place, was: null, now: bytes }, { path: old, was: bytes, now: null }])
+  let landed = false
+  try {
+    carried(old, place, bytes)
+    landed = true
+  } catch (e: files.Exists | files.Changed) {
+    fail moved(to, place)
+  } catch (e: files.NotFound) {
+    fail filesFile.refusedWrite(old, "ENOENT")
+  } catch (e: files.Denied) {
+    fail denied(from, old, bytes, e.code)
+  } finally {
+    if (leaving.length > 0 && landed) {
+      fileHistory.left(leaving[0], fileHistory.modifiedAt(place))
+      fileHistory.left(leaving[1], 0)
+    } else if (leaving.length > 0) {
+      fileHistory.notLeft(leaving)
+    }
+  }
+}

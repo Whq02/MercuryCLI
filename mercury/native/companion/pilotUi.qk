@@ -6,7 +6,7 @@ type Press = { start: canvas.Point, origin: canvas.Point, last: float, dragged: 
 type Shortcut = { down: int, at: float, first: int, last: float, repeated: bool }
 type Input = { key: string, text?: string, shift?: bool }
 type Scene = {
-  display: window.Display, trigger: string, hint: string, home: canvas.Point, above: bool,
+  display: window.Display, trigger: string, hint: string, rest: companionWire.CompanionRest, home: canvas.Point, above: bool,
   x: Slide, y: Slide, fold: Slide, glow: Slide, sent: Slide, notice: Slide, stopInk: Slide,
   active: bool, access: bool, open: bool, field: Field, drafts: Field[],
   newest: int, latest: int, until: float, outbox: Submission[], retry: canvas.Rect | null,
@@ -54,12 +54,21 @@ function dock(d: window.Display, edge: companionWire.CompanionEdge, fraction: fl
   }
 }
 
-function begin(pane: window.Pane, edge: companionWire.CompanionEdge, fraction: float, choice: string | null, access: bool): Scene {
-  const home = dock(pane.display, edge, fraction)
+function begin(pane: window.Pane, rest: companionWire.CompanionRest, choice: string | null, access: bool): Scene {
+  const home = dock(pane.display, rest.edge, rest.fraction)
   const mac = pane.platform == "macos"
   const trigger = choice ?? (mac ? "option" : "ctrl")
   const hint = trigger == "ctrl" ? (mac ? "⌃⌃" : "Ctrl Ctrl") : trigger == "option" && mac ? "⌥⌥" : ""
-  return { display: pane.display, trigger, hint, home, above: home.y > 316.0, x: at(home.x), y: at(home.y), fold: at(0.0), glow: at(0.0), sent: at(0.0), notice: at(0.0), stopInk: at(0.0), active: true, access, open: false, field: BLANK, drafts: [], newest: 0, latest: 0, until: 0.0, outbox: [], retry: null, lines: [], events: [], press: null, pointer: null, shortcut: RESET, keys: new Map(), changed: true, consumed: false, lastTick: 0.0 }
+  return { display: pane.display, trigger, hint, rest, home, above: home.y > 316.0, x: at(home.x), y: at(home.y), fold: at(0.0), glow: at(0.0), sent: at(0.0), notice: at(0.0), stopInk: at(0.0), active: false, access, open: false, field: BLANK, drafts: [], newest: 0, latest: 0, until: 0.0, outbox: [], retry: null, lines: [], events: [], press: null, pointer: null, shortcut: RESET, keys: new Map(), changed: true, consumed: false, lastTick: 0.0 }
+}
+
+function settle(mut s: Scene, display: window.Display) {
+  s.display = display
+  s.home = dock(display, s.rest.edge, s.rest.fraction)
+  s.above = s.home.y > 316.0
+  s.x = at(s.home.x)
+  s.y = at(s.home.y)
+  s.changed = true
 }
 
 function adjacent(text: string, pos: int, direction: int): int {
@@ -321,7 +330,7 @@ function release(mut s: Scene, press: Press, now: float) {
       case "off": s.events.push({ type: "off" })
       case "stop": s.stopInk.target = 0.0
       case "send": submit(s, now)
-      case "bar": open(s, false)
+      case "bar": if (s.access) { open(s, false) }
       case "recover": if (line != null && line.stage == "refused" && line.id == press.id) { open(s, true) }
       case "repeat": if (line != null && line.stage == "pending" && line.id == press.id) { s.events.push({ type: "send", id: line.id, text: line.text }) }
     }
@@ -336,11 +345,12 @@ function release(mut s: Scene, press: Press, now: float) {
   const gap = Math.min(Math.min(x, right), Math.min(y, bottom))
   const edge: companionWire.CompanionEdge = x == gap ? "left" : right == gap ? "right" : y == gap ? "top" : "bottom"
   const fraction = canvas.clamp(edge == "left" || edge == "right" ? (y + 22.0) / h : (x + 220.0) / w)
+  s.rest = { edge, fraction }
   s.home = dock(s.display, edge, fraction)
   s.above = s.home.y > 316.0
   s.x.target = s.home.x
   s.y.target = s.home.y
-  s.events.push({ type: "rest", rest: { edge, fraction } })
+  s.events.push({ type: "rest", rest: s.rest })
 }
 
 function near(s: Scene, p: canvas.Point): bool {
@@ -348,7 +358,7 @@ function near(s: Scene, p: canvas.Point): bool {
 }
 
 function pointer(mut s: Scene, kind: string, x: float, y: float, now: float): bool {
-  if (!s.active || !s.access) { return false }
+  if (!s.active) { return false }
   const d = s.display
   const p: canvas.Point = { x: (x - d.x) / d.unit, y: (y - d.y) / d.unit }
   if (kind != "move") { s.shortcut = RESET }

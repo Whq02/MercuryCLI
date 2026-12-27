@@ -3,51 +3,54 @@ type KeeperEpoch = { id: string, releases: int, pid: int }
 const ONCE = regex.compile("^[0-9a-f]{64}$", "")
 
 function once(raw: Map<string, json.Value>): bool {
-  return regex.test(ONCE, protocol.text(raw, "clientOpId"))
+  return regex.test(ONCE, jsonvalue.textAt(raw, "clientOpId"))
 }
 
 function phoneAct(raw: Map<string, json.Value>): bool {
-  const op = protocol.text(raw, "op")
+  const op = jsonvalue.textAt(raw, "op")
   if (op == sessionVerbs.daemonOp("sendWords")) {
-    const toward = protocol.text(raw, "workspaceDir") != "" || protocol.text(raw, "targetSessionId") != ""
-    return protocol.text(raw, "by").startsWith("operator:phone:") && protocol.text(raw, "clientMessageId") != "" && protocol.text(raw, "prompt") != "" && protocol.text(raw, "sentAt") != "" && toward
+    const toward = jsonvalue.textAt(raw, "workspaceDir") != "" || jsonvalue.textAt(raw, "targetSessionId") != ""
+    return jsonvalue.textAt(raw, "by").startsWith("operator:phone:") && jsonvalue.textAt(raw, "clientMessageId") != "" && jsonvalue.textAt(raw, "prompt") != "" && jsonvalue.textAt(raw, "sentAt") != "" && toward
   }
   if (op == sessionVerbs.daemonOp("sessionControl")) {
-    if (!protocol.text(raw, "by").startsWith("phone:") || protocol.text(raw, "sessionId") == "") {
+    if (!jsonvalue.textAt(raw, "by").startsWith("phone:") || jsonvalue.textAt(raw, "sessionId") == "") {
       return false
     }
-    const action = protocol.text(raw, "action")
+    const action = jsonvalue.textAt(raw, "action")
     if (action == sessionVerbs.daemonAction("withdrawSend")) {
-      return protocol.text(raw, "clientMessageId") != ""
+      return jsonvalue.textAt(raw, "clientMessageId") != ""
     }
     if (action == sessionVerbs.daemonAction("answerAsk")) {
       const answer = raw.get("answer")
-      return once(raw) && protocol.text(raw, "requestId") != "" && raw.get("allow")?.kind == "bool" && answer != null && answer.kind == "map"
+      return once(raw) && jsonvalue.textAt(raw, "requestId") != "" && raw.get("allow")?.kind == "bool" && answer != null && answer.kind == "map"
     }
     return once(raw) && [sessionVerbs.daemonAction("interrupt"), sessionVerbs.daemonAction("setModel"), sessionVerbs.daemonAction("archiveIdle")].includes(action)
   }
   if (op == sessionVerbs.daemonOp("concourseWithdraw")) {
-    return protocol.text(raw, "clientMessageId") != ""
+    return jsonvalue.textAt(raw, "clientMessageId") != ""
   }
-  return op == sessionVerbs.daemonOp("phoneDoor") && protocol.text(raw, "do") == "state"
+  if (op == sessionVerbs.daemonOp("signInAway")) {
+    return jsonvalue.textAt(raw, "by").startsWith("phone:") && jsonvalue.textAt(raw, "step") != ""
+  }
+  return op == sessionVerbs.daemonOp("phoneDoor") && jsonvalue.textAt(raw, "do") == "state"
 }
 
 function stillApplies(raw: Map<string, json.Value>): bool uses files, shell {
-  const op = protocol.text(raw, "op")
+  const op = jsonvalue.textAt(raw, "op")
   if (op == sessionVerbs.daemonOp("concourseWithdraw")) {
-    const id = protocol.text(raw, "clientMessageId")
+    const id = jsonvalue.textAt(raw, "clientMessageId")
     const held = concourseDispatch.readConcourseDispatches().get(id)
     return held != null && held.clientMessageId == id && held.sessionId == null && held.heldReason != null && wirecore.text(held.heldOp ?? null, "by").startsWith("operator:phone:")
   }
-  if (op != sessionVerbs.daemonOp("sessionControl") || protocol.text(raw, "action") != sessionVerbs.daemonAction("answerAsk") || !protocol.flag(raw, "allow")) {
+  if (op != sessionVerbs.daemonOp("sessionControl") || jsonvalue.textAt(raw, "action") != sessionVerbs.daemonAction("answerAsk") || !jsonvalue.isTrue(raw.get("allow"))) {
     return true
   }
-  const session = protocol.text(raw, "sessionId")
+  const session = jsonvalue.textAt(raw, "sessionId")
   const pending = seatProjections.readSessionAsks(session, null)
   if (pending == null || pending.sessionId != session) {
     return false
   }
-  const ask = pending.asks.find(entry => entry.requestId == protocol.text(raw, "requestId"))
+  const ask = pending.asks.find(entry => entry.requestId == jsonvalue.textAt(raw, "requestId"))
   if (ask == null) {
     return false
   }
@@ -79,24 +82,18 @@ function same(one: daemonHome.DaemonState | null, other: daemonHome.DaemonState 
   return one != null && other != null && json.stringify(one) == json.stringify(other)
 }
 
-function real(path: string): string uses files {
-  return files.realpath(path) catch {
-    return ""
-  }
-}
-
-function sameInstallation(tree: string, version: string, keeper: daemonHome.DaemonState, argv: string[]): bool uses files, shell {
+function sameInstallation(tree: string, version: string, keeper: daemonHome.DaemonState, program: string, argv: string[]): bool uses files, shell {
   const s = filesPath.style()
-  if (argv.length < 2 || argv[1] != "daemon" || !paths.isAbsolute(s, argv[0]) || verbs.parseDaemonVerb(argv.slice(2)).kind != "run") {
+  if (argv.length < 2 || argv[1] != "daemon" || !paths.isAbsolute(s, program) || verbs.parseDaemonVerb(argv.slice(2)).kind != "run") {
     return false
   }
-  const launched = real(argv[0])
-  const script = real(keeper.script ?? "")
+  const launched = keeperInstallation.real(program)
+  const script = keeperInstallation.real(keeper.script ?? "")
   const own = daemonBuild.selfScriptPath()
   if (script != "" && script == own && launched == script) {
     return true
   }
-  return keeperInstallation.sameManagedInstallation({ script: own, tree, version }, { script, tree: keeper.buildTree ?? "", version: keeper.version }, argv[0])
+  return keeperInstallation.sameManagedInstallation({ script: own, tree, version }, { script, tree: keeper.buildTree ?? "", version: keeper.version }, program)
 }
 
 function confirmsDaemonHost(dir: string, sock: string, peer: operatorCaller.PeerProcess, keeper: daemonHome.DaemonState, predecessor: int | null): bool uses files, shell, network, clock {
@@ -111,10 +108,10 @@ function confirmsDaemonHost(dir: string, sock: string, peer: operatorCaller.Peer
   asked.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
   const reply = controlSocket.rpcOnce(controlSocket.framed(asked), 2000, sock, { probe: true, host: peer })
   const fields = reply.fields
-  const proto = protocol.number(fields, "proto") ?? 0
-  return reply.ok && protocol.text(fields, "op") == sessionVerbs.daemonOp("hello") && protocol.flag(fields, "ready") && proto == (keeper.proto ?? -1) &&
-    proto >= protocol.verbBornAt(sessionVerbs.daemonOp("phoneDoorStandby"), "") && protocol.number(fields, "pid") == peer.pid &&
-    protocol.number(fields, "startedAt") == keeper.startedAt && protocol.text(fields, "buildTree") == (keeper.buildTree ?? "") && protocol.text(fields, "version") == keeper.version &&
+  const proto = jsonvalue.intOf(fields.get("proto")) ?? 0
+  return reply.ok && jsonvalue.textAt(fields, "op") == sessionVerbs.daemonOp("hello") && jsonvalue.isTrue(fields.get("ready")) && proto == (keeper.proto ?? -1) &&
+    proto >= protocol.verbBornAt(sessionVerbs.daemonOp("phoneDoorStandby"), "") && jsonvalue.intOf(fields.get("pid")) == peer.pid &&
+    jsonvalue.intOf(fields.get("startedAt")) == keeper.startedAt && jsonvalue.textAt(fields, "buildTree") == (keeper.buildTree ?? "") && jsonvalue.textAt(fields, "version") == keeper.version &&
     (predecessor == null || protocol.numbers(fields, "predecessorPids").includes(predecessor))
 }
 
@@ -144,12 +141,12 @@ function verifiedKeeper(peer: operatorCaller.PeerProcess, raw: Map<string, json.
   if (keeper == null) {
     return null
   }
-  const session = protocol.text(raw, "targetSessionId") != "" ? protocol.text(raw, "targetSessionId") : protocol.text(raw, "sessionId")
+  const session = jsonvalue.textAt(raw, "targetSessionId") != "" ? jsonvalue.textAt(raw, "targetSessionId") : jsonvalue.textAt(raw, "sessionId")
   const tree = artifactIdentity.runningBuildTree() ?? ""
   if (tree == "") {
     return null
   }
-  const ownDir = controlSocket.daemonDir()
+  const ownDir = daemonHome.daemonDir()
   const local = successor ? null : currentDaemon(ownDir, shell.self())
   const stillServing = (): bool => successor
     ? files.system() != "windows" && dir == ownDir && keeper.startedAt > startedAt && session != "" && roster.holdsSession(session)
@@ -157,14 +154,14 @@ function verifiedKeeper(peer: operatorCaller.PeerProcess, raw: Map<string, json.
   if (!stillServing()) {
     return null
   }
-  const argv = operatorCaller.processArgv(peer.pid)
+  const argv = shell.arguments(peer.pid)
   if (argv == null || otherEnd.listenerOf(doorPlace.doorPortOf(door)) != peer.pid) {
     return null
   }
   if (!confirmsDaemonHost(dir, host.sock, peer, keeper, successor ? shell.self() : null)) {
     return null
   }
-  if (!sameInstallation(tree, local?.version ?? controlSocket.currentVersion(), keeper, argv) || !stillApplies(raw)) {
+  if (!sameInstallation(tree, local?.version ?? controlSocket.currentVersion(), keeper, shell.program(peer.pid), argv) || !stillApplies(raw)) {
     return null
   }
   const again = record.readDoorRecord(folder) catch {

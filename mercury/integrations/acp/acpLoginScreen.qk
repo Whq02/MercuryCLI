@@ -8,11 +8,11 @@ function runAcpLoginScreen(): int uses files, shell, screen, network, clock, ran
   screen.write(compositor.enter())
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   const tokens = useMercuryTokens.tokens()
-  const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, soft: tokens.accentSoft, ramp: tokens.focalRamp, t256deep: 95 }
+  const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, ramp: tokens.focalRamp }
   const motion = motionGovernor.readMotion()
   const core = splashCore.create(false, accent, splashCore.groundOf(useMercuryTokens.themeName()))
   const moving = !motion.reducedMotion && motionGovernor.idleMotionLevel(motion, "glyphs", true) != "off"
-  const signedIn = BootLoginsScreen.BootLoginsScreen(core, moving, "", splashCore.gitTail(processState.getOriginalCwd()), "at-once").signedIn
+  const signedIn = BootLoginsScreen.BootLoginsScreen(core, moving, "", splashCore.gitTail(filesCwd.getOriginalCwd()), "at-once").signedIn
   screen.write(compositor.leave())
   oasisBg.finishTerminal()
   if (signedIn) {

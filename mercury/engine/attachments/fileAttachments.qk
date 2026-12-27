@@ -1,86 +1,96 @@
-type Moved = { key: string, path: string, previous: fileStateCache.FileState, windowed: bool }
+const MOST_ROWS_BYTES = 3072
+const MOST_OWN_ROWS_BYTES = 1024
+const MOST_RULES_BYTES = 32768
+const OWN_ROWS_AROUND = 1
+const MOST_PLACES = 4
+const COARSE_CLOCK_MS = 10
 
-function modifiedMs(path: string): int uses files fails NotFound | Denied {
-  return files.stat(path).modified / 1000000
+type Changed = { path: string, rows: string, places: readThrough.LineRange[], gone: bool }
+
+function during(span: fileHistory.Span | null, modified: int): bool {
+  return span != null && modified >= span.began - COARSE_CLOCK_MS && modified <= span.ended
 }
 
-function movedRead(seat: string, key: string, previous: fileStateCache.FileState): Moved | null uses files, shell {
-  if (target.isRemotePath(key) || paths.extname(filesPath.style(), key) == ".ipynb") {
-    return null
+function placed(path: string, places: readThrough.LineRange[]): string {
+  if (places.length == 0) {
+    return path
   }
-  const windowed = (previous.offset ?? 0) != 0 || previous.limit != null
-  if (windowed && previous.isPartialView) {
-    return null
-  }
-  const path = filesPath.expandPath(key, filesCwd.getCwd(seat))
-  if (fileReadDenied.isFileReadDenied(path, permissionDoor.toolPermissionContext())) {
+  const rest = places.length - MOST_PLACES
+  const one = places.length == 1 && places[0].start == places[0].end
+  return `${path} (${one ? "line" : "lines"} ${readThrough.spellLineRanges(places.slice(0, MOST_PLACES))}${rest > 0 ? ` and ${rest} more` : ""})`
+}
+
+function changed(seat: string, path: string, entry: fileStateCache.Saved, room: int, span: fileHistory.Span | null): Changed | null uses files, shell, clock, random {
+  if (path.endsWith(".ipynb") || target.isRemotePath(path)) {
     return null
   }
   try {
-    if (!fileStateCache.movedOnDisk(previous, modifiedMs(path))) {
+    const read = fileStateCache.changed(entry, files.stat(path).modified / 1000000)
+    if (read == null) {
       return null
     }
-    if (readTarget.isDirectoryTarget(path)) {
-      fileStateCache.delete(seat, key)
+    const held = readPieces.heldBy(read)
+    const file = held == null ? null : judgedReads.again(path, read.place)
+    if (file == null || held == null) {
       return null
     }
-  } catch (e: NotFound | Denied) {
-    return null
-  }
-  return { key, path, previous, windowed }
-}
-
-function readAgain(seat: string, own: route.Target | null, moved: Moved): readSchema.Output | null uses files, shell, clock, random, screen, network, secrets {
-  let input = `{"file_path":${json.stringify(moved.path)}`
-  const offset = moved.previous.offset ?? 0
-  if (moved.windowed && offset != 0) {
-    input += `,"offset":${offset}`
-  }
-  const limit = moved.previous.limit
-  if (moved.windowed && limit != null) {
-    input += `,"limit":${limit}`
-  }
-  try {
-    const read = readCall.readCall(wirecore.parse(`${input}}`), seat, own, "", [])
-    if (moved.windowed) {
-      fileStateCache.delete(seat, moved.path)
-    } else {
-      const now = fileStateCache.get(seat, moved.path)
-      if (now != null) {
-        fileStateCache.set(seat, moved.path, { ...now, offset: null })
-      }
+    if (file.stat.kind != "file") {
+      fileStateCache.delete(seat, path)
+      return null
     }
-    return read
-  } catch (e: textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
-    try {
-      files.stat(moved.path)
-    } catch (gone: NotFound) {
-      fileStateCache.delete(seat, moved.key)
-    } catch (denied: Denied) {
+    const now = readPieces.nowAt(file, held, fileFacts.isFullReadEntry(read))
+    if (now == null) {
+      fileStateCache.delete(seat, path)
+      return { path, rows: "", places: [], gone: false }
     }
+    const found = readPieces.moved(held, now)
+    const modified = file.stat.modified / 1000000
+    const own = during(span, modified)
+    const most = instructionFiles.isInstructionFilePath(path) ? MOST_RULES_BYTES : own ? math.min(room, MOST_OWN_ROWS_BYTES) : room
+    const news = readPieces.told(found, now, most, own ? OWN_ROWS_AROUND : editMatching.TWO_FILE_SNIPPET_CONTEXT_LINES)
+    readPieces.learned(seat, path, read, news, now, modified, file.place, "")
+    const unknown = read.folded == true && read.isPartialView
+    return found.owed.length == 0 && !unknown ? null : { path, rows: news.rows, places: found.owed, gone: false }
+  } catch (e: NotFound) {
+    if ((sqliteTargetPreview.parseRichFormatTarget(path)?.subtarget ?? "") != "") {
+      return null
+    }
+    fileStateCache.delete(seat, path)
+    return { path, rows: "", places: [], gone: true }
+  } catch (e: Denied) {
     return null
   }
 }
 
-function getChangedFiles(seat: string, own: route.Target | null): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, clock, random {
   let notes: contextCapsule.Raw[] = []
-  for (const key of fileStateCache.shownEntries(seat)) {
-    const previous = fileStateCache.shown(seat, key)
-    if (previous == null) {
+  let unshown: string[] = []
+  let missing: string[] = []
+  const span = fileHistory.takeSpan(seat)
+  let room = MOST_ROWS_BYTES
+  const states = fileStateCache.states(seat)
+  for (const key of states.keys().reverse()) {
+    const entry = states.get(key)
+    if (entry == null || fileStateCache.shownOf(entry.state) == null) {
       continue
     }
-    const moved = movedRead(seat, key, previous)
-    if (moved == null) {
+    const news = changed(seat, key, entry, room, span)
+    if (news == null) {
       continue
     }
-    const read = readAgain(seat, own, moved)
-    if (read == null || read.type != "text") {
-      continue
+    const { path, rows, places, gone } = news
+    if (gone) {
+      missing.push(path)
+    } else if (rows == "") {
+      unshown.push(placed(path, places))
+    } else {
+      room = math.max(0, room - rows.length)
+      notes.push({ type: "edited_text_file", text: attachmentText.reminder(attachmentNotes.editedTextFile(path, rows)), fields: wirecore.parse(json.stringify({ filename: path, snippet: rows })) })
     }
-    const snippet = editMatching.getSnippetForTwoFileDiff(previous.content, read.file.content, max(1, previous.offset ?? 1))
-    if (snippet != "") {
-      notes.push({ type: "edited_text_file", text: attachmentText.reminder(attachmentNotes.editedTextFile(moved.path, snippet)), fields: wirecore.parse(json.stringify({ filename: moved.path, snippet })) })
-    }
+  }
+  notes.reverse()
+  if (unshown.length > 0 || missing.length > 0) {
+    notes.push({ type: "changed_files", text: attachmentText.reminder(attachmentNotes.changedFiles(unshown, missing)), fields: wirecore.parse(json.stringify({ changed: unshown, gone: missing })) })
   }
   return notes
 }
@@ -98,12 +108,16 @@ function isImagePath(filename: string): bool uses files {
   return imagePath.isImageFilePath(filename, files.system() == "windows")
 }
 
-function mentionReadFailed(seat: string, filename: string, message: string): contextCapsule.Raw uses files, shell {
+function readFailed(message: string): resultText.Pair {
   let line = message.split("\n")[0].trim()
   while (line.endsWith(".")) {
     line = line.slice(0, line.length - 1)
   }
-  return droppedMention(seat, filename, attachmentNotes.mentionReadFailed(line), "refused")
+  return attachmentNotes.mentionReadFailed(line)
+}
+
+function mentionReadFailed(seat: string, filename: string, message: string): contextCapsule.Raw uses files, shell {
+  return droppedMention(seat, filename, readFailed(message), "refused")
 }
 
 function mentionPastCeiling(seat: string, filename: string, seconds: int): contextCapsule.Raw uses files, shell {
@@ -111,21 +125,9 @@ function mentionPastCeiling(seat: string, filename: string, seconds: int): conte
   return droppedMention(seat, filename, reason, isImagePath(filename) ? "" : "retry")
 }
 
-function mentionDeniedByRule(seat: string, filename: string, context: permissions.ToolPermissionContext): contextCapsule.Raw | null uses files, shell {
-  const rule = filesystem.matchingRuleForInput(filename, context, "read", "deny")
-  if (rule == null) {
-    return null
-  }
-  const reason = ruleReason.ruleSentence(`Reading ${filename}`, "deny", rule)
-  return droppedMention(seat, filename, { today: reason, text: reason }, "refused")
-}
-
-function tooLargeToMention(seat: string, filename: string): contextCapsule.Raw | null uses files, shell {
+function tooLargeToMention(seat: string, filename: string, size: int): contextCapsule.Raw | null uses files, shell {
   const limit = fileReadLimits.getDefaultFileReadingLimits().maxSizeBytes
   if (filename.toLowerCase().endsWith(".pdf") || isImagePath(filename)) {
-    return null
-  }
-  const size = files.stat(filename).size catch (e: NotFound | Denied) {
     return null
   }
   if (size <= limit) {
@@ -134,18 +136,13 @@ function tooLargeToMention(seat: string, filename: string): contextCapsule.Raw |
   return droppedMention(seat, filename, attachmentNotes.mentionTooLarge("file", textFormat.formatFileSize(size), textFormat.formatFileSize(limit)), "retry")
 }
 
-function reusableRead(seat: string, filename: string): bool uses files {
-  const cached = fileStateCache.shown(seat, filename)
-  if (cached == null || (cached.offset ?? 0) != 0 || cached.limit != null) {
-    return false
-  }
-  const modified = modifiedMs(filename) catch (e: NotFound | Denied) {
-    return false
-  }
-  return modified == cached.timestamp
+function reusableRead(seat: string, file: judgedFile.File): bool uses files {
+  const cached = fileStateCache.shown(seat, file.path)
+  return cached != null && cached.leftChat != true && (cached.offset ?? 0) == 0 && cached.limit == null && file.stat.modified / 1000000 == cached.timestamp
 }
 
-function fileRow(seat: string, own: route.Target | null, filename: string, offset: int | null, limit: int | null, clipped: bool, cut: int | null, model: string = ""): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function fileRow(seat: string, own: route.Target | null, file: judgedFile.File, offset: int | null, limit: int | null, clipped: bool, model: string = ""): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  const filename = file.path
   let input = `{"file_path":${json.stringify(filename)}`
   if (offset != null) {
     input += `,"offset":${offset}`
@@ -157,7 +154,7 @@ function fileRow(seat: string, own: route.Target | null, filename: string, offse
   if (readCall.validated(asked, seat) != "") {
     return null
   }
-  let read = readCall.readCall(asked, seat, own, model, [], null, "mention")
+  let read = readCall.readCall(asked, seat, own, model, [], null, "mention", file)
   if (read.type == "image") {
     let captions = [attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)]
     const caption = read.modelCaption ?? read.caption
@@ -171,8 +168,8 @@ function fileRow(seat: string, own: route.Target | null, filename: string, offse
     return null
   }
   if (read.type == "text") {
-    const lines = read.file.content.split("\n")
-    read = cut != null && cut < lines.length ? { ...read, file: { ...read.file, content: lines.slice(0, cut).join("\n"), numLines: cut, reminder: "" } } : { ...read, file: { ...read.file, reminder: "" } }
+    read = { ...read, file: { ...read.file, reminder: "" } }
+    fileStateCache.attachedToPrompt(seat, filename)
   }
   const answered = readCall.answer(read)
   let blocks = [attachmentText.reminder(attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)), attachmentText.reminder(attachmentNotes.toolReturned(namesRead.READ_TOOL_NAME, dialog.said(answered.text, answered.modelText)))]
@@ -181,27 +178,26 @@ function fileRow(seat: string, own: route.Target | null, filename: string, offse
     const file = read.file
     content = `{"type":"text","file":{"filePath":${json.stringify(file.filePath)},"content":${json.stringify(file.content)},"numLines":${file.numLines},"startLine":${file.startLine},"totalLines":${file.totalLines}}}`
     if (clipped) {
-      const shown = file.startLine > 1 ? resultText.fill(mentionWords.LINE_RANGE.text, [["start", `${file.startLine}`], ["end", `${file.startLine + file.numLines - 1}`]]) : mentionWords.FIRST_LINES.text.replace("{count}", `${file.numLines}`)
+      const shown = file.startLine > 1 ? resultText.fill(mentionWords.LINE_RANGE, [["start", `${file.startLine}`], ["end", `${file.startLine + file.numLines - 1}`]]) : mentionWords.FIRST_LINES.replace("{count}", `${file.numLines}`)
       blocks.push(attachmentText.reminder(attachmentNotes.fileTooLargeShown(filename, shown, namesRead.READ_TOOL_NAME)))
     }
   }
   return { type: "file", text: blocks.join(""), fields: wirecore.parse(`{"filename":${json.stringify(filename)},"content":${content},"displayPath":${json.stringify(displayOf(seat, filename))}${clipped ? ",\"truncated\":true" : ""}}`), blocks }
 }
 
-function pdfReference(seat: string, filename: string): contextCapsule.Raw | null uses files, shell {
-  const stats = files.stat(filename) catch {
-    return null
-  }
+function pdfReference(seat: string, file: judgedFile.File): contextCapsule.Raw | null uses files, shell, random {
+  const filename = file.path
+  const stats = file.stat
   if (stats.kind != "file") return null
   let pages: int | null = null
   if (stats.size <= mediaLimits.PDF_MAX_EXTRACT_SIZE) {
-    const bytes = files.read(filename) catch {
+    const bytes = judgedFile.whole(file).text catch {
       return null
     }
     pages = roughTokenEstimation.pdfPageCountOf(bytes)
   }
   if (pages == null) {
-    const measured = pdf.getPDFPageCount(filename)
+    const measured = pdf.getPDFPageCount(file)
     const perPage = roughTokenEstimation.PDF_BYTES_PER_PAGE
     pages = measured > 0 ? measured : (stats.size + perPage - 1) / perPage
   }
@@ -210,36 +206,34 @@ function pdfReference(seat: string, filename: string): contextCapsule.Raw | null
   return { type: "pdf_reference", text: attachmentText.pdfReference(fields), fields }
 }
 
-function generateFileAttachment(seat: string, filename: string, offset: int | null, limit: int | null, model: string): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
-  if (target.isRemotePath(filename) || fileReadDenied.isFileReadDenied(filename, permissionDoor.toolPermissionContext())) {
-    return null
-  }
+function generateFileAttachment(seat: string, file: judgedFile.File, offset: int | null, limit: int | null, model: string): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
+  const filename = file.path
   if (filename.toLowerCase().endsWith(".pdf")) {
-    const reference = pdfReference(seat, filename)
+    const reference = pdfReference(seat, file)
     if (reference != null) return reference
   }
-  const oversized = tooLargeToMention(seat, filename)
+  const oversized = tooLargeToMention(seat, filename, file.stat.size)
   if (oversized != null) {
     return oversized
   }
-  if (reusableRead(seat, filename)) {
+  if (reusableRead(seat, file)) {
     return null
   }
   try {
-    return fileRow(seat, route.pick(model), filename, offset, limit, false, null, model)
+    return fileRow(seat, route.pick(model), file, offset, limit, false, model)
   } catch (e: textLane.Failed) {
     if (isImagePath(filename)) return droppedMention(seat, filename, { today: e.message, text: e.message }, "")
-    return clippedRow(seat, route.pick(model), filename, offset, e.message)
+    return clippedRow(seat, route.pick(model), file, offset, e.message)
   } catch (e: readFileInRange.IsDirectory | regularFile.NotARegularFile) {
     return null
   }
 }
 
-function clippedRow(seat: string, own: route.Target | null, filename: string, offset: int | null, why: string): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
+function clippedRow(seat: string, own: route.Target | null, file: judgedFile.File, offset: int | null, why: string): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
   try {
-    return fileRow(seat, own, filename, offset ?? 1, namesRead.MAX_LINES_TO_READ, true, null)
+    return fileRow(seat, own, file, offset ?? 1, namesRead.MAX_LINES_TO_READ, true)
   } catch (e: textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
-    return standing(filename) ? mentionReadFailed(seat, filename, why) : null
+    return standing(file.path) ? mentionReadFailed(seat, file.path, why) : null
   }
 }
 
@@ -248,38 +242,4 @@ function standing(filename: string): bool uses files {
     return false
   }
   return stats.kind == "file"
-}
-
-function linesWithinTokenCeiling(lines: string[], maxTokens: int): int {
-  let shown = ""
-  for (let count = 0; count < lines.length; count += 1) {
-    shown += `${lines[count]}\n`
-    if (roughTokenEstimation.roughTokenCountEstimation(shown, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN) > maxTokens) {
-      return max(1, count)
-    }
-  }
-  return lines.length
-}
-
-function foldFileReference(seat: string, filename: string): contextCapsule.Raw uses files, shell {
-  return { type: "compact_file_reference", text: attachmentText.reminder(attachmentNotes.compactFileReference(filename, namesRead.READ_TOOL_NAME)), fields: wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename) })) }
-}
-
-function generateFoldFileAttachment(seat: string, own: route.Target | null, filename: string, maxTokens: int): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {
-  if (target.isRemotePath(filename) || fileReadDenied.isFileReadDenied(filename, permissionDoor.toolPermissionContext())) {
-    return null
-  }
-  try {
-    const whole = fileRow(seat, own, filename, null, namesRead.MAX_LINES_TO_READ, false, null)
-    if (whole == null) {
-      return null
-    }
-    const lines = wirecore.text(wirecore.at(wirecore.at(whole.fields, "content"), "file"), "content").split("\n")
-    const count = linesWithinTokenCeiling(lines, maxTokens)
-    return count >= lines.length ? whole : fileRow(seat, own, filename, null, namesRead.MAX_LINES_TO_READ, true, count)
-  } catch (e: textLane.Failed) {
-    return foldFileReference(seat, filename)
-  } catch (e: readFileInRange.IsDirectory | regularFile.NotARegularFile) {
-    return null
-  }
 }

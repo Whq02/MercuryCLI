@@ -1,27 +1,11 @@
 const SAFE = 9007199254740991
 
-const ESCAPE = regex.compile("\\\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[dD][89a-fA-F][0-9a-fA-F]{2}|.)", "")
+const LOOKED_BACK = 18
 
 function parse(data: string): json.Value | null {
-  try {
-    return json.parse(data)
-  } catch {
-    const whole = withoutHalves(data)
-    return whole == data ? null : parse(whole)
+  return json.parse(data) catch {
+    return json.parse(utf8.repair(data)) catch { return null }
   }
-}
-
-function withoutHalves(data: string): string {
-  let parts: string[] = []
-  let at = 0
-  for (const found of regex.all(ESCAPE, data)) {
-    if (found.end - found.start == 6) {
-      parts.push(data.slice(at, found.start))
-      parts.push("\\ufffd")
-      at = found.end
-    }
-  }
-  return at == 0 ? data : parts.join("") + data.slice(at)
 }
 
 function at(v: json.Value, key: string): json.Value {
@@ -90,19 +74,21 @@ function unknown(): dialog.Usage {
 }
 
 function statedCost(usage: json.Value): string | null {
+  const console = at(usage, "opencode")
+  const wallet = text(console, "billing_source")
   for (const name of ["cost_usd", "cost", "cost_in_usd_ticks"]) {
-    const value = at(usage, name)
+    const value = wallet == "go" || wallet == "go-plus" ? at(console, "list_cost") ?? at(usage, name) : at(usage, name)
     if (value == null || !(value.kind == "int" || value.kind == "decimal")) {
       continue
     }
-    return `{"${name == "cost_in_usd_ticks" ? "ticks" : "usd"}":${json.stringify(value)}}`
+    return `{"${name == "cost_in_usd_ticks" ? "ticks" : "usd"}":${json.stringify(value)}${wallet == "" ? "" : `,"wallet":${quote(wallet)}`}}`
   }
   const micros = number(usage, "cost_microdollars")
   if (micros >= 0) return '{"usd":' + json.stringify(micros / 1000000.0) + "}"
   return null
 }
 
-type CallIds = { stem: string, made: int, taken: Set<string> }
+type CallIds = { stem: string, made: int, history: dialog.Turn[], taken: Set<string> }
 
 type CallId = { id: string, providerId: string | null }
 
@@ -110,20 +96,15 @@ const PLAIN_ID = regex.compile("^[A-Za-z0-9_-]{8,}$", "")
 const COUNTED_ID = regex.compile("^[^0-9]*[0-9]{1,4}$", "")
 
 function callIds(history: dialog.Turn[], stem: string): CallIds {
-  let taken: Set<string> = new Set()
-  for (const turn of history) {
-    for (const part of turn.parts) {
-      if (part.kind == "call") {
-        taken.add(part.id)
-        taken.add(part.providerId ?? part.id)
-      }
-    }
-  }
-  return { stem, made: 0, taken }
+  return { stem, made: 0, history, taken: new Set() }
+}
+
+function taken(ids: CallIds, native: string): bool {
+  return ids.taken.has(native) || ids.history.some(turn => turn.parts.some(part => part.kind == "call" && (part.id == native || part.providerId == native)))
 }
 
 function callId(mut ids: CallIds, native: string): CallId {
-  const free = native != "" && !ids.taken.has(native)
+  const free = native != "" && !taken(ids, native)
   if (free) {
     ids.taken.add(native)
     if (regex.test(PLAIN_ID, native) && !regex.test(COUNTED_ID, native)) {
@@ -157,6 +138,108 @@ function fault(kind: string, message: string): dialog.Fault {
   return { kind: kind, message: message, retryMs: -1 }
 }
 
+function unreadable(words: string): dialog.Fault {
+  return { ...fault("cut_off", words), code: "read-failed", cut: { events: 0, blocks: 0, silentMs: 0, words } }
+}
+
 function isKind(v: json.Value, kind: "bool" | "int" | "string" | "list" | "map" | "decimal"): bool {
   return v != null && v.kind == kind
+}
+
+function textOrNull(v: json.Value, key: string): string | null {
+  return jsonvalue.textOf(at(v, key))
+}
+
+function intOrNull(v: json.Value, key: string): int | null {
+  return jsonvalue.intOf(at(v, key))
+}
+
+function boolOrNull(v: json.Value, key: string): bool | null {
+  return jsonvalue.boolOf(at(v, key))
+}
+
+function isTrue(v: json.Value, key: string): bool {
+  return jsonvalue.isTrue(at(v, key))
+}
+
+function has(v: json.Value, key: string): bool {
+  return v != null && v.kind == "map" && v.map.has(key)
+}
+
+function stated(v: json.Value): string | null {
+  return v != null && v.kind == "string" && v.string.trim() != "" ? v.string : null
+}
+
+function shown(v: json.Value): string {
+  return v == null ? "null" : v.kind == "string" ? v.string : json.stringify(v)
+}
+
+function withField(v: json.Value, key: string, field: json.Value): json.Value {
+  let map: Map<string, json.Value> = new Map()
+  if (v != null && v.kind == "map") {
+    for (const [name, item] of v.map) {
+      map.set(name, item)
+    }
+  }
+  map.set(key, field)
+  return { kind: "map", map }
+}
+
+function textBlock(words: string): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", jsonvalue.text("text"))
+  block.set("text", jsonvalue.text(words))
+  return { kind: "map", map: block }
+}
+
+function unquoted(text: string): string {
+  const value = parse(text)
+  return value != null && value.kind == "string" ? value.string : text
+}
+
+function unescaped(raw: string): string {
+  if (!raw.includes("\\")) {
+    return raw
+  }
+  const parsed = parse(`"${raw}"`)
+  return parsed != null && parsed.kind == "string" ? parsed.string : raw
+}
+
+function texts(v: json.Value, key: string): string[] {
+  return jsonvalue.strings(at(v, key))
+}
+
+function without(v: json.Value, key: string): json.Value {
+  if (v == null || v.kind != "map" || !v.map.has(key)) {
+    return v
+  }
+  let rest = v.map
+  rest.delete(key)
+  return { kind: "map", map: rest }
+}
+
+function filled(v: json.Value): string | null {
+  return v != null && v.kind == "string" && v.string != "" ? v.string : null
+}
+
+function textOfBlocks(content: json.Value): string | null {
+  if (content != null && content.kind == "string") {
+    return content.string
+  }
+  if (content == null || content.kind != "list") {
+    return null
+  }
+  let texts: string[] = []
+  for (const block of content.list) {
+    const words = at(block, "text")
+    if (text(block, "type") != "text" || words == null || words.kind != "string") {
+      continue
+    }
+    texts.push(words.string)
+  }
+  return texts.length == 0 ? null : texts.join("\n")
+}
+
+function words(value: json.Value): string {
+  return value != null && value.kind == "string" ? value.string : json.stringify(value)
 }

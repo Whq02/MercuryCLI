@@ -1,6 +1,8 @@
-const SHELLS = ["sh", "bash", "dash", "zsh", "ksh", "fish", "csh", "tcsh", "cmd", "powershell", "pwsh"]
+const SHELLS = [...scripts.POSIX_SHELLS, "cmd", "powershell", "pwsh"]
 const FETCHERS = ["curl", "wget", "nc", "ncat", "netcat", "socat", "invoke-webrequest", "invoke-restmethod", "iwr", "irm"]
-const EVALUATORS = ["sh", "bash", "dash", "zsh", "ksh", "fish", "csh", "tcsh", "cmd", "powershell", "pwsh", "eval", "iex", "invoke-expression"]
+const EVALUATORS = [...SHELLS, "eval", "iex", "invoke-expression"]
+const ASKERS = ["assume", "aws-okta", "aws-sso", "aws-vault", "bw", "doas", "gimme-aws-creds", "gopass", "gpg", "gpg2", "keepassxc-cli", "kinit", "lpass", "op", "pass", "rbw", "runas", "saml2aws", "secret-tool", "security", "sops", "ssh", "su", "sudo", "tsh", "vault"]
+const WORD_ENDS = regex.compile("[\\s\"'`;|&()$]+", "")
 
 function leaf(word: string): string {
   let name = word
@@ -15,19 +17,14 @@ function leaf(word: string): string {
   return name
 }
 
-function assignment(word: string): bool {
-  const eq = word.indexOf("=")
-  if (eq <= 0) {
-    return false
+function mayAskAPerson(config: mcpServerRecords.ServerConfig): bool {
+  if (ASKERS.includes(leaf(config.command))) {
+    return true
   }
-  for (let i = 0; i < eq; i += 1) {
-    const c = word.charCodeAt(i)
-    const letter = c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
-    if (!(letter || i > 0 && c >= 48 && c <= 57)) {
-      return false
-    }
-  }
-  return true
+  return config.args.some(arg => {
+    const words = regex.split(WORD_ENDS, arg)
+    return words.some(word => (words.length > 1 || !word.includes("/")) && ASKERS.includes(leaf(word)))
+  })
 }
 
 function shellFlag(word: string): bool {
@@ -78,7 +75,7 @@ function fetchPipedToShell(script: string): bool {
     const next = pending.pop() ?? ""
     for (const segment of destructiveCommandWarning.shellCommandSegments(next)) {
       let words = segment.words
-      while (words.length > 0 && assignment(words[0])) {
+      while (words.length > 0 && spawnArgs.assignment(words[0])) {
         words = words.slice(1)
       }
       if (words.length > 0 && (words[0] == "command" || words[0] == "exec")) {

@@ -2,6 +2,12 @@
 function buildHuggingfaceExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
   let extras: Map<string, json.Value> = new Map()
   extras.set("stream_options", compatWire.includeUsage())
+  const levels = huggingfaceCatalogue.huggingfaceEfforts(args.wireModel)
+  const asked = args.effortValue
+  const effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(levels) : asked != null ? gptPins.nearestSupportedWireEffort(asked, levels) : null
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
   const output = args.maxOutputTokensOverride
   if (output != null) {
     extras.set("max_tokens", output)
@@ -22,10 +28,6 @@ function huggingfaceHeaders(conversationKey: string, _sessionKey: string): Map<s
   }
   headers.set("X-HF-Session-Id", sessionId(conversationKey))
   return headers
-}
-
-function huggingfaceToolRefusal(model: string): string {
-  return huggingfaceCatalogue.huggingfaceLiveSupportsTools(model) == false ? `Hugging Face lists '${model}' without tool-call support on its reachable providers \u{2014} pick a tool-capable model for tool-bearing roles (the router catalogue marks supports_tools per provider).` : ""
 }
 
 function huggingfaceAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict {

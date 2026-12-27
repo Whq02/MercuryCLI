@@ -1,0 +1,202 @@
+type Proof = { skipped: Map<int, bool>, fixed: Map<int, bool> }
+
+type Facts = { calls: callers.Calls, empty: Map<int, bool>, absent: Map<string, int>, exposed: Map<int, bool>, indirect: Map<int, bool>, tests: int[], sets: int[] }
+
+function field(t: schema.Tree, id: int): string {
+  if (id < 0) { return "" }
+  if (t.nodes[id].tag == tag.NAME) {
+    const ref = t.nodes[id].ref
+    if (ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL) { return field(t, ast.initializer(t, ref, -1)) }
+  }
+  if (t.nodes[id].tag != tag.MEMBER) { return "" }
+  const ty = t.nodes[t.nodes[id].kids[0]].ty
+  return ty <= 0 ? "" : `${typekey.base(t, ty)}.${t.nodes[id].text}`
+}
+
+function unknown(t: schema.Tree, mut facts: Facts, ty: int) {
+  if (ty <= 0) { return }
+  const base = typekey.base(t, ty)
+  const form = t.forms[base]
+  if (form == typekey.NAMED) { facts.exposed.set(base, true) }
+  if (form == typekey.LIST) { unknown(t, facts, typekey.element(t, base)) }
+  if (form == typekey.MAP) { unknown(t, facts, typekey.value(t, base)) }
+}
+
+function test(t: schema.Tree, facts: Facts, id: int, focus: string): int {
+  if (id < 0) { return 0 }
+  const kind = t.nodes[id].tag
+  const op = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  if (kind == tag.UNARY && op == "!") { return -test(t, facts, kids[0], focus) }
+  if (kind == tag.BINARY && (op == "&&" || op == "||")) {
+    const first = test(t, facts, kids[0], focus)
+    const stop = op == "&&" ? -1 : 1
+    if (first == stop) { return stop }
+    const other = test(t, facts, kids[1], focus)
+    return other == stop || first == other ? other : 0
+  }
+  if (kind == tag.BINARY && (op == "==" || op == "!=")) {
+    const value = t.nodes[kids[0]].tag == tag.NONE_LIT ? kids[1] : t.nodes[kids[1]].tag == tag.NONE_LIT ? kids[0] : -1
+    const key = field(t, value)
+    if (key != "" && (focus != "" ? key == focus : facts.absent.has(key))) { return op == "==" ? 1 : -1 }
+  }
+  if (focus == "" && kind == tag.CALL) {
+    const ref = t.nodes[id].ref
+    const call = ref >= 0 && t.nodes[ref].tag == tag.FN ? readings.only(t, ref) : id
+    if (call >= 0 && t.nodes[call].tag == tag.CALL && t.nodes[call].target == builtin.HAS) {
+      const callee = t.nodes[call].kids[0]
+      if (t.nodes[callee].tag == tag.MEMBER && facts.empty.has(t.nodes[t.nodes[callee].kids[0]].ref)) { return -1 }
+    }
+  }
+  return 0
+}
+
+function requiresValue(t: schema.Tree, facts: Facts, site: int, key: string): bool {
+  let at = site
+  while (at >= 0) {
+    const parent = callers.above(facts.calls, at)
+    if (parent < 0) { break }
+    const kind = t.nodes[parent].tag
+    const kids = t.nodes[parent].kids
+    if (kind == tag.ARROW || kind == tag.FN) { return false }
+    if ((kind == tag.IF_STMT || kind == tag.TERNARY) && kids[0] != at) {
+      if (test(t, facts, kids[0], key) == (at == kids[1] ? -1 : 1)) { return true }
+    } else if (kind == tag.BLOCK) {
+      for (const before of kids) {
+        if (before == at) { break }
+        if (before < 0 || t.nodes[before].tag != tag.IF_STMT) { continue }
+        const branch = t.nodes[before].kids
+        if (growth.ends(t, branch[1]) && test(t, facts, branch[0], key) > 0) { return true }
+      }
+    }
+    at = parent
+  }
+  return false
+}
+
+function seed(t: schema.Tree, mut facts: Facts, key: string, value: int, site: int) {
+  if (!facts.absent.has(key) || value < 0 || t.nodes[value].tag == tag.NONE_LIT || field(t, value) == key) { return }
+  if (!requiresValue(t, facts, site, key)) { facts.absent.delete(key) }
+}
+
+function survey(t: schema.Tree, mut facts: Facts, fn: int, id: int, parent: int) {
+  if (id < 0) { return }
+  const kind = t.nodes[id].tag
+  if (kind == tag.FN || kind == tag.GENERIC) { return }
+  const kids = t.nodes[id].kids
+  const ref = t.nodes[id].ref
+  if ((kind == tag.NAME || kind == tag.MEMBER) && facts.empty.has(ref)) {
+    const call = callers.above(facts.calls, parent)
+    const query = parent >= 0 && t.nodes[parent].tag == tag.MEMBER && (t.nodes[parent].text == "size" || call >= 0 && t.nodes[call].target == builtin.HAS && t.nodes[call].kids[0] == parent)
+    if (!query) { facts.empty.delete(ref) }
+  }
+  if ((kind == tag.NAME || kind == tag.MEMBER) && ref >= 0 && t.nodes[ref].tag == tag.FN && (parent < 0 || t.nodes[parent].tag != tag.CALL || t.nodes[parent].ref != ref)) {
+    facts.indirect.set(ref, true)
+  }
+  if (kind == tag.RECORD_LIT && t.nodes[id].ty > 0) {
+    const ty = typekey.base(t, t.nodes[id].ty)
+    for (const entry of kids) {
+      if (entry < 0 || t.nodes[entry].tag != tag.ENTRY || t.nodes[entry].kids.length == 0) { continue }
+      seed(t, facts, `${ty}.${t.nodes[entry].text}`, t.nodes[entry].kids[0], id)
+    }
+  } else if (kind == tag.ASSIGN && t.nodes[kids[0]].tag == tag.MEMBER) {
+    seed(t, facts, field(t, kids[0]), kids[1], id)
+  } else if (kind == tag.IF_STMT || kind == tag.TERNARY || kind == tag.BINARY && (t.nodes[id].text == "&&" || t.nodes[id].text == "||")) {
+    facts.tests.push(id)
+  } else if (kind == tag.CALL) {
+    if (t.nodes[id].target == builtin.SET) {
+      facts.sets.push(fn)
+      facts.sets.push(id)
+    }
+    if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
+      const params = callers.paramsOf(t, ref)
+      for (let i = 0; i < params.length && i + 1 < kids.length; i += 1) {
+        if (t.nodes[params[i]].tag == tag.MUT_PARAM) { facts.absent.delete(field(t, kids[i + 1])) }
+      }
+    }
+    if (ref < 0 || t.nodes[id].target.startsWith("json.")) { unknown(t, facts, t.nodes[id].ty) }
+  }
+  for (const kid of kids) { survey(t, facts, fn, kid, id) }
+}
+
+function finite(t: schema.Tree, facts: Facts, live: Map<int, bool>, fn: int, id: int, trail: int[]): bool {
+  if (id < 0) { return false }
+  if (growth.literal(t, id)) { return true }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.MEMBER) { return facts.absent.has(field(t, id)) }
+  if (kind == tag.BINARY && t.nodes[id].text == "??") { return finite(t, facts, live, fn, kids[0], trail) && finite(t, facts, live, fn, kids[1], trail) }
+  if (kind != tag.NAME) { return false }
+  const ref = t.nodes[id].ref
+  if (ref < 0) { return false }
+  if (t.nodes[ref].tag == tag.CONST_DECL) { return finite(t, facts, live, fn, ast.initializer(t, ref, -1), trail) }
+  if (t.nodes[ref].tag != tag.PARAM || facts.indirect.has(fn) || trail.indexOf(ref) >= 0) { return false }
+  const param = callers.paramsOf(t, fn).indexOf(ref)
+  if (param < 0) { return false }
+  let sent = false
+  let path = trail
+  path.push(ref)
+  for (let i = callers.first(facts.calls, fn); i >= 0; i = facts.calls.links[i + 2]) {
+    const caller = facts.calls.links[i + 1]
+    if (!live.has(caller)) { continue }
+    const args = t.nodes[facts.calls.links[i]].kids
+    if (param + 1 >= args.length || !finite(t, facts, live, caller, args[param + 1], path)) { return false }
+    sent = true
+  }
+  return sent
+}
+
+function prove(t: schema.Tree, b: schema.Table): Proof {
+  let facts: Facts = { calls: callers.gathered(t, b), empty: new Map(), absent: new Map(), exposed: new Map(), indirect: new Map(), tests: [], sets: [] }
+  for (const param of callers.paramsOf(t, b.mains[0])) { unknown(t, facts, t.nodes[param].ty) }
+  for (const arm of t.arms) {
+    const ty = t.nodes[arm].ty
+    if (ty <= 0) { continue }
+    const decl = b.symbols.get(t.types[ty])
+    if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL || ast.typeDeclArms(t, decl).length != 1) { continue }
+    for (const each of t.nodes[arm].kids) {
+      if (each >= 0 && t.nodes[each].tag == tag.FIELD && typekey.absent(t, t.nodes[each].ty)) { facts.absent.set(`${ty}.${t.nodes[each].text}`, ty) }
+    }
+  }
+  for (const root of t.roots) {
+    if (t.nodes[root].tag != tag.MEMORY || !b.named.has(root)) { continue }
+    const value = t.nodes[root].kids[1]
+    if (value >= 0 && t.nodes[value].tag == tag.MAP_LIT && t.nodes[value].kids.length == 0) { facts.empty.set(root, true) }
+  }
+  for (const root of b.named.keys()) {
+    const fn = t.nodes[root].tag == tag.FN
+    if (fn && bindings.moduleOf(t, root).startsWith("rt_")) { continue }
+    const kids = t.nodes[root].kids
+    if (kids.length > (fn ? 3 : 1)) { survey(t, facts, root, kids[fn ? 3 : 1], -1) }
+  }
+  for (const key of facts.absent.keys()) {
+    const ty = facts.absent.get(key)
+    if (ty == null || facts.exposed.has(ty)) { facts.absent.delete(key) }
+  }
+  let proof: Proof = { skipped: new Map(), fixed: new Map() }
+  for (const id of facts.tests) {
+    const kids = t.nodes[id].kids
+    const value = test(t, facts, kids[0], "")
+    if (value == 0) { continue }
+    if (t.nodes[id].tag == tag.BINARY) {
+      if ((value < 0) == (t.nodes[id].text == "&&")) { proof.skipped.set(kids[1], true) }
+    } else {
+      const unused = value < 0 ? kids[1] : kids[2]
+      if (unused >= 0) { proof.skipped.set(unused, true) }
+      if (t.nodes[id].tag == tag.IF_STMT && growth.ends(t, value < 0 ? kids[2] : kids[1])) {
+        const block = callers.above(facts.calls, id)
+        if (block < 0 || t.nodes[block].tag != tag.BLOCK) { continue }
+        let after = false
+        for (const statement of t.nodes[block].kids) {
+          if (after) { proof.skipped.set(statement, true) }
+          if (statement == id) { after = true }
+        }
+      }
+    }
+  }
+  for (let i = 0; i < facts.sets.length; i += 2) {
+    const id = facts.sets[i + 1]
+    if (finite(t, facts, b.named, facts.sets[i], t.nodes[id].kids[1], [])) { proof.fixed.set(id, true) }
+  }
+  return proof
+}

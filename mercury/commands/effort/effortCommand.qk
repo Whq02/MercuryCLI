@@ -79,6 +79,9 @@ function executeEffort(args: string, stored: string, target: route.Target, model
   if (truth.wire == "") {
     return { message: `${model} applies its provider default this session (no live effort vocabulary to resolve against); ${level} was saved as your default for effort-capable models.`, changed: true, value: level }
   }
+  if (level == gptPins.PERSISTENT) {
+    return { message: sessionWords(level, model, target), changed: true, value: level }
+  }
   const trailing = truth.label != level ? ` (${model} runs ${truth.label}, the nearest tier in its effort vocabulary)` : ""
   return { message: `Effort set to ${level} \u{2014} saved as your default for future sessions.${trailing}`, changed: true, value: level }
 }
@@ -151,22 +154,37 @@ function seated(session: string, level: string, result: EffortCommandResult, mod
     return { text: `Effort settings cleared for future sessions \u{2014} this session keeps running ${focusedConnector.modelFacts().effort ?? "its own word"}; pick a level to change it.`, seat: true }
   }
   const receipt = dials.setEffort(session, level, clock.now())
+  const kept = level == gptPins.PERSISTENT ? "" : SAVED_FOR_LATER
   if (receipt.state == "refused") {
-    return { text: `${level} was not applied to this session: ${receipt.detail}.${SAVED_FOR_LATER}`, seat: true }
+    return { text: `${level} was not applied to this session: ${receipt.detail}.${kept}`, seat: true }
   }
   chatting.effort = result.value
   if (receipt.state == "no-op") {
     return { text: `Already on ${level} \u{2014} nothing to change.`, seat: true }
   }
   if (receipt.state == "queued") {
-    return { text: `Effort switch queued: ${level} applies when this session's turn settles \u{2014} the running turn keeps its effort.${SAVED_FOR_LATER}`, seat: true }
+    return { text: `Effort switch queued: ${level} applies when this session's turn settles \u{2014} the running turn keeps its effort.${kept}`, seat: true }
   }
+  return { text: `${sessionWords(level, model, target)}${kept}`, seat: true }
+}
+
+function sessionWords(level: string, model: string, target: route.Target): string {
   if (!modelEffort.modelSupportsEffort(target)) {
-    return { text: `${model} takes no effort setting \u{2014} ${level} is kept for the next model that takes one.${SAVED_FOR_LATER}`, seat: true }
+    return `${model} takes no effort setting \u{2014} ${level} is kept for the next model that takes one.`
   }
   const runs = modelEffort.resolveStampedEffortTruth(target, level, {}).label
-  const words = runs == level ? "its next request runs it" : `${model} has no ${level}, so its next request runs ${runs}`
-  return { text: `Effort set to ${level} for this session \u{2014} ${words}.${SAVED_FOR_LATER}`, seat: true }
+  return `Effort set to ${level} for this session \u{2014} ${runs == level ? "its next request runs it" : `${model} has no ${level}, so its next request runs ${runs}`}.`
+}
+
+function typedInSeat(want: string, model: string, target: route.Target, mut chatting: chat.Chatting): EffortReceipt {
+  if (want == "") {
+    return { text: `This session keeps running ${chatting.effort == "" ? "its own word" : chatting.effort}; pick a level to change it.`, seat: false }
+  }
+  if (want == chatting.effort) {
+    return { text: `Already on ${want} \u{2014} nothing to change.`, seat: false }
+  }
+  chatting.effort = want
+  return { text: sessionWords(want, model, target), seat: false }
 }
 
 function landingLabel(target: route.Target): string uses files, shell {
@@ -183,9 +201,9 @@ function adjustedWords(facts: connectorTypes.ModelFactsV1, runs: string): string
   }
   const name = engineModel.renderModelName(facts.effective)
   if (runs == "") {
-    return asked == typed && facts.effectiveSource == "live" ? modelEffort.effortAdjustedReceiptLine({ model: facts.effective, name, asked }) : ""
+    return asked == typed && facts.effectiveSource == "live" ? modelEffort.effortAdjustedReceiptLine({ name, asked }) : ""
   }
-  return effortLadder.isEffortLevel(runs) || runs == "none" ? modelEffort.effortAdjustedReceiptLine({ model: facts.effective, name, asked, sent: runs }) : ""
+  return effortLadder.isEffortLevel(runs) || runs == "none" ? modelEffort.effortAdjustedReceiptLine({ name, asked, sent: runs }) : ""
 }
 
 function applied(result: EffortCommandResult, mut chatting: chat.Chatting) uses files, shell, screen, secrets, clock, random {
@@ -207,7 +225,10 @@ function settle(args: string, mut chatting: chat.Chatting): EffortReceipt uses f
     levelsForSelection(target)
   }
   const want = wanted(args, target)
-  const trouble = want == null ? "" : settings.updateSettingsAt(["engine", "effort"], want == "" ? null : { kind: "string", string: want })
+  if (want != null && session == "" && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1") {
+    return typedInSeat(want == "" ? "" : modelEffort.toPersistableEffort(want), model, target, chatting)
+  }
+  const trouble = want == null || want == gptPins.PERSISTENT ? "" : settings.updateSettingsAt(["engine", "effort"], want == "" ? null : { kind: "string", string: want })
   const result = executeEffort(args, chatting.effort, target, model, trouble, modelEffort.describeEffortEnvOverride())
   if (result.changed && session != "" && want != null) {
     return seated(session, modelEffort.toPersistableEffort(want), result, model, target, chatting)

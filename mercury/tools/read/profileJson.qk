@@ -108,13 +108,13 @@ function delimiter(c: string): bool {
   return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "{" || c == "}" || c == "[" || c == "]" || c == "," || c == ":"
 }
 
-function profileJsonValues(path: string, wanted: (path: string[]) => string): Picked[] uses files fails ProfileSyntax {
+function profileJsonValues(file: judgedFile.File, wanted: (path: string[]) => string): Picked[] uses files fails ProfileSyntax {
   let w: Walk = { stack: [], root: false, capture: [], picked: [] }
   let buffer = ""
   let at = 0
   let offset = 0
   while (true) {
-    const chunk = files.part(path, offset, CHUNK) catch {
+    const chunk = judgedFile.part(file, offset, CHUNK) catch {
       fail ProfileSyntax { message: "Unreadable report" }
     }
     if (chunk == "") {

@@ -94,7 +94,7 @@ door function drop(key: string) {
   }
 }
 
-door function launch(name: string, serial: int, at: network.Target, headers: Map<string, string>, limitMs: int): int uses files, shell, network, clock, random, secrets {
+door function launch(name: string, serial: int, at: network.Target, headers: Map<string, string>, limitMs: int): int uses files, shell, network, clock, random, secrets, screen {
   return jobs.kept(spawn pump(name, serial, at, headers, limitMs))
 }
 
@@ -109,7 +109,7 @@ function failure(s: websocket.Socket): string {
   return s.error == "" ? "WebSocket closed" : s.error
 }
 
-function pump(name: string, serial: int, at: network.Target, headers: Map<string, string>, limitMs: int): int uses files, shell, network, clock, random, secrets {
+function pump(name: string, serial: int, at: network.Target, headers: Map<string, string>, limitMs: int): int uses files, shell, network, clock, random, secrets, screen {
   let s = websocket.dial(at.secure, at.host, at.port, at.path, headers, SUBPROTOCOL, limitMs, websocket.WS_DEFAULT_MAX_MIB)
   if (s.done) {
     ended(name, serial, failure(s))
@@ -132,7 +132,7 @@ function pump(name: string, serial: int, at: network.Target, headers: Map<string
   return 0
 }
 
-function dispatch(name: string, text: string) uses files, shell {
+function dispatch(name: string, text: string) uses files, shell, screen, network, clock, random, secrets {
   const message = wirecore.parse(text)
   if (message == null || message.kind != "map") {
     return
@@ -149,41 +149,42 @@ function dispatch(name: string, text: string) uses files, shell {
     mcpActor.notice({ server: name, kind: method, params: wirecore.at(message, "params") })
     return
   }
-  post(name, elicitationHandler.answered(method, json.stringify(id)))
+  const reply = elicitationHandler.heard(name, "", message)
+  if (reply == null) {
+    return
+  }
+  post(name, reply)
 }
 
 function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, halt: mcpClient.Halt): mcpClient.Answer uses clock {
   if (!post(conn.name, message)) {
-    return { kind: "closed", frame: null, code: -1, oversized: 0, status: 0 }
+    return { kind: "closed", frame: null, oversized: 0, status: 0 }
   }
   if (id == "") {
-    return { kind: "sent", frame: null, code: 0, oversized: 0, status: 0 }
+    return { kind: "sent", frame: null, oversized: 0, status: 0 }
   }
   const deadline = clock.awake() + limitMs
   const key = `${conn.name}\t${id}`
   while (true) {
     if (waiting(key)) {
-      return { kind: "frame", frame: takeReply(key), code: 0, oversized: 0, status: 0 }
+      return { kind: "frame", frame: takeReply(key), oversized: 0, status: 0 }
     }
     if (halt != null && crew.halted(halt.seat)) {
       drop(key)
-      return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
-    }
-    if (mcpProgress.idleOver(key)) {
-      drop(key)
-      return { kind: "idle", frame: null, code: -1, oversized: 0, status: 0 }
+      return { kind: "interrupted", frame: null, oversized: 0, status: 0 }
     }
     const now = linkOf(conn.name)
     if (now == null || now.ended) {
-      return { kind: "closed", frame: null, code: -1, oversized: 0, status: 0 }
+      return { kind: "closed", frame: null, oversized: 0, status: 0 }
     }
-    if (clock.awake() >= deadline) {
+    const { over } = mcpProgress.rest(key, deadline)
+    if (over != "") {
       drop(key)
-      return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+      return { kind: over, frame: null, oversized: 0, status: 0 }
     }
     clock.sleep(REPLY_POLL_MS)
   }
-  return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+  return { kind: "timeout", frame: null, oversized: 0, status: 0 }
 }
 
 function target(url: string): network.Target | null {
@@ -202,7 +203,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
   const deadline = clock.awake() + timeoutMs
   let conn = mcpClient.fresh(name, config, "pending")
   mcpClient.keep(conn)
-  const url = config.url ?? ""
+  const url = config.url
   const at = target(url)
   if (at == null) {
     mcpClient.keep(mcpClient.failedConn(name, config, `Invalid URL: ${url}`))

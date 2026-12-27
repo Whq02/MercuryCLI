@@ -1,0 +1,146 @@
+const ACCESSIBLE_PARENT = 7
+const ACCESSIBLE_PLACE = 22
+const PAGE_CLIMB = 80
+const INNER_CLIMB = 8
+const HOLDER_CLIMB = 4
+const LEGACY_SELECT = 3
+const TAKE_FOCUS = 1
+
+let below = 0
+
+door function belowNow(): int {
+  return below
+}
+
+door function keepBelow(element: int) uses shell {
+  winDesktop.comRelease(below)
+  below = element
+}
+
+door function pagesIn(window: int): int[] uses shell fails system.Missing {
+  if (winBackground.className(window) == winBackground.GECKO_CLASS) {
+    return [window]
+  }
+  return winRows.childWindows(window).filter(child => winBackground.className(child) == winBackground.PAGE_CLASS && system.call(winDesktop.fn("user32.dll", "IsWindowVisible"), "p>i", [child]) != 0)
+}
+
+door function pageAt(window: int, at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  return pagesIn(window).find(child => winBackground.holds(winDesktop.windowBounds(child), at)) ?? 0
+}
+
+door function viewOf(window: int, frame: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
+  const page = pagesIn(window).map(child => winDesktop.windowBounds(child)).find(view => view != null && frame.x < view.x + view.width && view.x < frame.x + frame.width && frame.y < view.y + view.height && view.y < frame.y + frame.height)
+  return page ?? winDesktop.windowBounds(window)
+}
+
+door function framesUp(element: int): desktopDriver.DesktopBounds[] uses shell fails system.Missing {
+  let frames: desktopDriver.DesktopBounds[] = []
+  let at = element
+  while (at != 0 && frames.length < PAGE_CLIMB) {
+    const frame = winDesktop.elementFrame(at)
+    if (frame != null) {
+      frames.push(frame)
+    }
+    const above = winDesktop.outInt(at, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) == winFields.KIND_DOCUMENT ? 0 : winDesktop.parentOf(at)
+    if (at != element) {
+      winDesktop.comRelease(at)
+    }
+    at = above
+  }
+  if (at != element) {
+    winDesktop.comRelease(at)
+  }
+  return frames
+}
+
+door function placeOf(holder: int, room: int): desktopDriver.DesktopBounds | null uses shell {
+  system.setWord(room, 2, winItems.VARIANT_INT)
+  system.setWord(room + 8, 8, 0)
+  const sides = system.memory(16)
+  const status = system.call(winDesktop.method(holder, ACCESSIBLE_PLACE), "pppppp>i", [holder, sides, sides + 4, sides + 8, sides + 12, room])
+  const [x, y, width, height] = [0, 4, 8, 12].map(step => (system.word(sides + step, 4) << 32) >> 32)
+  system.release(sides)
+  return status != 0 ? null : { x: 0.0 + x, y: 0.0 + y, width: 0.0 + width, height: 0.0 + height }
+}
+
+door function hitFrames(page: int, at: desktopDriver.DesktopPoint): desktopDriver.DesktopBounds[] uses shell fails system.Missing {
+  const id = winDesktop.guid(winBackground.IID_ACCESSIBLE)
+  const room = system.memory(winBackground.VARIANT_BYTES)
+  let frames: desktopDriver.DesktopBounds[] = []
+  let holder = system.call(winDesktop.fn(winBackground.OLEACC, "AccessibleObjectFromWindow"), "pppp>i", [page, winBackground.OBJID_CLIENT, id, room]) == 0 ? system.word(room, 8) : 0
+  for (let step = 0; holder != 0 && step < INNER_CLIMB; step += 1) {
+    system.setWord(room, 2, 0)
+    system.call(winDesktop.method(holder, winBackground.ACCESSIBLE_HIT_TEST), "pppp>i", [holder, Math.round(at.x), Math.round(at.y), room])
+    const found = system.word(room, 2) == winBackground.VARIANT_OBJECT ? system.word(room + 8, 8) : 0
+    const inner = found == 0 ? 0 : winDesktop.outPointer(found, 0, [id])
+    winDesktop.comRelease(found)
+    if (inner == 0) {
+      break
+    }
+    winDesktop.comRelease(holder)
+    holder = inner
+  }
+  while (holder != 0 && frames.length < PAGE_CLIMB) {
+    const frame = placeOf(holder, room)
+    if (frame != null) {
+      frames.push(frame)
+    }
+    const above = winDesktop.outPointer(holder, ACCESSIBLE_PARENT, [])
+    const parent = above == 0 ? 0 : winDesktop.outPointer(above, 0, [id])
+    winDesktop.comRelease(above)
+    winDesktop.comRelease(holder)
+    holder = parent
+  }
+  winDesktop.comRelease(holder)
+  system.release(room)
+  system.release(id)
+  return frames
+}
+
+door function underLayer(window: int, element: int, at: desktopDriver.DesktopPoint, turns: int): bool uses shell, clock fails system.Missing {
+  const page = pageAt(window, at)
+  const view = page == 0 ? null : winDesktop.windowBounds(page)
+  if (view == null) {
+    return false
+  }
+  const own = framesUp(element)
+  hitFrames(page, at)
+  let layer: desktopDriver.DesktopBounds | null = null
+  for (let turn = 0; turn < turns; turn += 1) {
+    clock.sleep(desktopCover.HIT_REST_MS)
+    layer = desktopCover.layerOver(own, hitFrames(page, at), view)
+  }
+  return layer != null
+}
+
+door function takesFocus(element: int): bool uses shell {
+  const legacy = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winBackground.UIA_LEGACY_PATTERN, winBackground.IID_LEGACY_PATTERN)
+  if (legacy == 0) {
+    return false
+  }
+  const status = system.call(winDesktop.method(legacy, LEGACY_SELECT), "pp>i", [legacy, TAKE_FOCUS])
+  winDesktop.comRelease(legacy)
+  return status >= 0
+}
+
+door function taken(element: int): bool uses shell fails system.Missing {
+  let at = element
+  let done = false
+  for (let step = 0; at != 0 && !done && step < HOLDER_CLIMB; step += 1) {
+    done = winBackground.actedByPattern(at)
+    const above = done || winDesktop.outInt(at, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) == winFields.KIND_DOCUMENT ? 0 : winDesktop.parentOf(at)
+    if (at != element) {
+      winDesktop.comRelease(at)
+    }
+    at = above
+  }
+  if (at != element) {
+    winDesktop.comRelease(at)
+  }
+  return done
+}
+
+door function reach(role: string): bool uses shell fails system.Missing {
+  const element = belowNow()
+  return element != 0 && (nativeHost.takesText(role) ? takesFocus(element) : taken(element))
+}

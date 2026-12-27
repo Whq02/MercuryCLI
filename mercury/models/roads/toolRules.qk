@@ -4,21 +4,13 @@ type NamedToolFacts = { model: string, thinking: bool, engine?: string }
 
 type NamedToolRule = { can: bool, allowedTools?: bool, why?: string }
 
-type ToolChoiceVerdict = { forced: bool, route: string, model?: string, why?: string }
-
 type StrictFacts = { model: string, schema: string }
 
 type StrictRule = { can: bool, why?: string }
 
-type StrictHeld = { model: string, strict: bool, why?: string }
-
 type StrictResend = { outcome: "accepted" | "refused" | "unrelated", words: string }
 
-type StrictToolAsk = { name: string, schema: string }
-
 type SettledChoice = { kind: "auto" | "none" | "named", name: string, allowedTools: bool, why?: string }
-
-type NotYet = { what: string }
 
 const UNPROBED_WHY = "strict tool arguments are not sent on this road until its live probe passes; the call is checked here"
 const STRICT_NODE_KEYS = ["type", "properties", "required", "additionalProperties", "items", "enum", "description", "title"]
@@ -39,10 +31,6 @@ door function noteStrictRefusal(model: string, words: string, schema: string | n
 
 door function strictRefusal(model: string, schema: string | null): string | null {
   return strictRefusals.get(refusalKey(model, schema))
-}
-
-door function noteNamedRefusal(route: string, model: string, words: string) {
-  namedRefusals.set(route + "\n" + model, words)
 }
 
 door function namedRefusal(route: string, model: string): string | null {
@@ -141,10 +129,6 @@ function strict(route: string, facts: StrictFacts): StrictRule uses files, shell
   }
 }
 
-function strictArgumentsOf(route: string, facts: StrictFacts): StrictRule uses files, shell {
-  return strict(route, facts)
-}
-
 function cannot(why: string): NamedToolRule {
   return { can: false, why }
 }
@@ -170,7 +154,7 @@ function anthropicNamed(facts: NamedToolFacts): NamedToolRule uses files, shell 
 }
 
 function moonshotNamed(facts: NamedToolFacts): NamedToolRule {
-  const thinks = facts.thinking || kimiPins.kimiDisplayPin(facts.model)?.thinking == "always-on"
+  const thinks = facts.thinking || kimiPins.kimiThinksAlways(facts.model)
   return thinks ? cannot("Kimi rejects a named tool choice while the model is thinking") : { can: true }
 }
 
@@ -227,28 +211,12 @@ function takesNone(route: string): bool {
   return route != "zai" && route != "meta" && route != "devin" && route != "bedrock"
 }
 
-function ownWords(route: string, phase: string): bool {
-  return route != "openai" || phase != "commentary"
-}
-
-function settlesOnCall(route: string): bool fails NotYet {
-  if (route == "gemini") {
-    fail NotYet { what: "a Gemini plan sign-in settles on its own words; that waits for the Gemini road's accounts (models/roads/gemini/geminiAccounts.ts)" }
-  }
-  return true
-}
-
 function answersInForm(route: string): bool {
   return route == "openai"
 }
 
 function routeOfModel(model: string): string {
   return routeLaw.declaredRouteOf(model) ?? "anthropic"
-}
-
-function answeringRoute(answered: string, launched: string | null): string {
-  const declared = answered != "" ? routeLaw.declaredRouteOf(answered) : null
-  return declared ?? (launched == null ? "anthropic" : routeOfModel(launched))
 }
 
 function settleToolChoice(route: string, ask: ToolChoiceAsk | null, facts: NamedToolFacts, cannotCarry: string | null): SettledChoice uses files, shell {

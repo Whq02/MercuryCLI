@@ -1,0 +1,210 @@
+type Ask = { t: int, ms: int, method: string, asked: json.Value, head: json.Value, is: json.Value, end: string, why: string, picture: string }
+
+type Mark = { t: int, ms: int, step: int, act: string, failed: bool }
+
+type Block = { process: int, at: int, asks: Ask[], marks: Mark[], ended: string, ms: int }
+
+type Deed = { id: string, who: string, at: int, over: int, given: json.Value, said: string, today: string, answered: bool, block: Block | null }
+
+type Job = { deeds: Deed[], rows: Map<int, desktopRecord.Row>, base: int, most: int }
+
+const PIECE = 4194304
+const GZIP_HEAD = 10
+const NAME_BYTES = 60
+const HIDDEN = "(hidden words)"
+
+function timeOf(row: json.Value): int {
+  const text = wirecore.text(row, "occurredAt")
+  const at = dates.parse(text) catch {
+    return 0
+  }
+  return at
+}
+
+function readsLine(mut job: Job, mut open: Map<string, int>, line: string, who: string) {
+  const lead = who == ""
+  const calls = line.includes("\"Computer\"") && line.includes(lead ? "\"tool-use\"" : "\"kind\":\"call\"")
+  const answers = !calls && open.size > 0 && line.includes(lead ? "\"tool-result\"" : "\"kind\":\"result\"") && open.keys().some(id => line.includes(id))
+  if (!calls && !answers) {
+    return
+  }
+  const row = wirecore.parse(line) ?? null
+  const at = lead ? timeOf(row) : wirecore.number(row, "at")
+  for (const part of lead ? wirecore.list(wirecore.at(row, "payload"), "content") : wirecore.list(row, "parts")) {
+    const id = wirecore.text(part, lead ? "callId" : "id")
+    if (wirecore.text(part, "kind") == (lead ? "tool-use" : "call") && wirecore.text(part, "name") == namesComputer.COMPUTER_TOOL_NAME && !open.has(id)) {
+      open.set(id, job.deeds.length)
+      job.deeds.push({ id, who, at, over: at, given: lead ? wirecore.at(part, "input") : wirecore.parse(wirecore.text(part, "text")) ?? null, said: "", today: "", answered: false, block: null })
+    }
+    const index = wirecore.text(part, "kind") == (lead ? "tool-result" : "result") ? open.get(id) : null
+    if (index == null) {
+      continue
+    }
+    const today = wirecore.text(part, lead ? "body" : "text")
+    const model = wirecore.text(lead ? wirecore.at(part, "extra") : part, "modelText")
+    job.deeds[index].today = today
+    job.deeds[index].said = model == "" ? today : model
+    job.deeds[index].over = at
+    job.deeds[index].answered = true
+    open.delete(id)
+  }
+}
+
+function eachLine(path: string, take: (line: string) => void) uses files fails files.NotFound | files.Denied {
+  let at = 0
+  let rest = ""
+  while (true) {
+    const piece = files.part(path, at, PIECE)
+    if (piece == "") {
+      break
+    }
+    at += piece.length
+    const lines = (rest + piece).split("\n")
+    rest = lines.pop() ?? ""
+    for (const line of lines) {
+      take(line)
+    }
+  }
+  if (rest != "") {
+    take(rest)
+  }
+}
+
+function shifted(tree: json.Value, base: int): json.Value {
+  const text = wirecore.text(tree, "rows")
+  if (base == 0 || text == "" || tree == null || tree.kind != "map") {
+    return tree
+  }
+  let out = new Map(tree.map)
+  out.set("rows", { kind: "string", string: text.split(",").map(part => part.split("-").map(each => `${(parseInt(each) ?? 0) + base}`).join("-")).join(",") })
+  return { kind: "map", map: out }
+}
+
+function askOf(row: json.Value, before: Ask[], base: int): Ask {
+  const as = wirecore.number(row, "as")
+  const same = as > 0 && as <= before.length ? before[as - 1] : null
+  return { t: wirecore.number(row, "t"), ms: wirecore.number(row, "ms"), method: wirecore.text(row, "do"), asked: wirecore.at(row, "with"), head: same == null ? wirecore.at(row, "head") : same.head, is: same == null ? shifted(wirecore.at(row, "is"), base) : same.is, end: wirecore.text(row, "end"), why: wirecore.text(row, "why"), picture: wirecore.text(row, "picture") }
+}
+
+function truth(value: json.Value, name: string): bool {
+  const at = wirecore.at(value, name)
+  return at != null && at.kind == "bool" && at.bool
+}
+
+function placed(mut job: Job, id: string, block: Block | null) {
+  if (block == null) {
+    return
+  }
+  const deed = job.deeds.findIndex(each => each.id == id)
+  if (deed < 0) {
+    return
+  }
+  const ms = block.ended != "" ? block.ms : block.asks.reduce((most, ask) => max(most, ask.t + ask.ms), block.ms)
+  job.deeds[deed].block = { ...block, ms }
+  if (!job.deeds[deed].answered) {
+    job.deeds[deed].over = max(job.deeds[deed].at, block.at + ms)
+  }
+}
+
+function takeSteps(mut job: Job, text: string) {
+  let block: Block | null = null
+  let id = ""
+  for (const line of text.split("\n")) {
+    const row = line == "" ? null : wirecore.parse(line) ?? null
+    if (row == null) {
+      continue
+    }
+    if (wirecore.at(row, "form") != null) {
+      placed(job, id, block)
+      if (truth(row, "fresh")) {
+        job.base = job.most
+      }
+      id = wirecore.text(row, "call")
+      block = { process: job.base, at: wirecore.number(row, "at"), asks: [], marks: [], ended: "", ms: 0 }
+      continue
+    }
+    if (wirecore.at(row, "row") != null) {
+      const read = json.parse<desktopRecord.Row>(json.stringify(wirecore.at(row, "is"))) catch { continue }
+      const number = job.base + wirecore.number(row, "row")
+      job.rows.set(number, read)
+      job.most = max(job.most, number)
+      continue
+    }
+    if (block == null) {
+      continue
+    }
+    if (wirecore.text(row, "do") != "") {
+      block.asks.push(askOf(row, block.asks, job.base))
+    } else if (wirecore.text(row, "act") != "") {
+      block.marks.push({ t: wirecore.number(row, "t"), ms: wirecore.number(row, "ms"), step: wirecore.number(row, "step"), act: wirecore.text(row, "act"), failed: truth(row, "failed") })
+    } else if (wirecore.text(row, "ended") != "") {
+      block = { ...block, ended: wirecore.text(row, "ended"), ms: wirecore.number(row, "ms") }
+    } else if (wirecore.at(row, "open") != null) {
+      block = { ...block, ms: wirecore.number(row, "open") }
+    }
+  }
+  placed(job, id, block)
+}
+
+function stepsFolder(path: string): string uses files {
+  return paths.join(filesPath.style(), path.endsWith(".jsonl") ? path.slice(0, path.length - 6) : path, toolResultStorage.TOOL_RESULTS_SUBDIR)
+}
+
+function stepTexts(path: string): string[] uses files {
+  const folder = stepsFolder(path)
+  const head = zlib.gzip("", "fast").slice(0, GZIP_HEAD)
+  let texts: string[] = []
+  for (const name of [desktopRecord.OLDER, desktopRecord.FILE]) {
+    const packed = files.read(paths.join(filesPath.style(), folder, name)) catch { continue }
+    let text = ""
+    for (const piece of packed.split(head).slice(1)) {
+      const more = zlib.gunzip(head + piece) catch { continue }
+      text += more
+    }
+    texts.push(text)
+  }
+  return texts
+}
+
+function stepped(path: string): bool uses files {
+  return [desktopRecord.FILE, desktopRecord.OLDER].some(name => folders.exists(paths.join(filesPath.style(), stepsFolder(path), name)))
+}
+
+function read(path: string): Job uses files fails files.NotFound | files.Denied {
+  let job: Job = { deeds: [], rows: new Map(), base: 0, most: 0 }
+  let open: Map<string, int> = new Map()
+  const head = historyParts.historyHead(path)
+  for (const part of [...historyParts.sealedExtents(head).map(extent => extent.path), path]) {
+    eachLine(part, line => readsLine(job, open, line, ""))
+  }
+  for (const seat of crewmateTranscriptReader.crewmateTranscriptFilesIn(path)) {
+    let calls: Map<string, int> = new Map()
+    eachLine(seat.path, line => readsLine(job, calls, line, seat.name))
+  }
+  for (const text of stepTexts(path)) {
+    takeSteps(job, text)
+  }
+  return job
+}
+
+function told(job: Job, deed: int, text: string): string {
+  const quoted = json.stringify(text)
+  const inside = quoted.slice(1, quoted.length - 1)
+  let known = desktopRecord.stringsIn(job.deeds[deed].given).some(each => each.includes(text))
+  let left = desktopRecord.EARLIER_BYTES
+  for (let at = deed; at >= 0 && left > 0 && !known; at -= 1) {
+    const said = job.deeds[at].said
+    known = said.includes(text) || said.includes(inside)
+    left -= said.length
+  }
+  return known ? json.stringify(utf8.clip(text, NAME_BYTES)) : HIDDEN
+}
+
+function next(job: Job, deed: int): Deed | null {
+  const it = job.deeds.at(deed + 1)
+  return it == null || it.who != job.deeds[deed].who ? null : it
+}
+
+function stepsOf(given: json.Value): json.Value[] {
+  return wirecore.text(given, "action") == "sequence" ? wirecore.list(given, "steps") : [given]
+}

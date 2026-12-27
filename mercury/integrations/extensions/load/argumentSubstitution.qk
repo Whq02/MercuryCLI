@@ -75,27 +75,6 @@ function parseArguments(args: string): string[] {
   return words
 }
 
-function parseArgumentNames(argumentNames: string[]): string[] {
-  return argumentNames.filter(name => name.trim() != "" && parseInt(name) == null)
-}
-
-function generateProgressiveArgumentHint(argNames: string[], typedArgs: string[]): string | null {
-  const hint = argNames.slice(typedArgs.length).map(name => `[${name}]`).join(" ")
-  return hint == "" ? null : hint
-}
-
-function wordChar(c: string): bool {
-  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_"
-}
-
-function digits(text: string, at: int): int {
-  let end = at
-  while (end < text.length && text[end] >= "0" && text[end] <= "9") {
-    end += 1
-  }
-  return end
-}
-
 function substituteArguments(content: string, args: string, appendIfNoPlaceholder: bool, argumentNames: string[]): string {
   const words = parseArguments(args)
   let result = content
@@ -111,7 +90,7 @@ function substituteArguments(content: string, args: string, appendIfNoPlaceholde
           break
         }
         const after = found + marker.length
-        if (after < result.length && (wordChar(result[after]) || result[after] == "[")) {
+        if (after < result.length && (asciiKinds.wordText(result[after]) || result[after] == "[")) {
           out += result.slice(at, after)
           at = after
           continue
@@ -128,7 +107,7 @@ function substituteArguments(content: string, args: string, appendIfNoPlaceholde
   while (at < result.length) {
     if (result[at] == "$") {
       if (result.startsWith("$ARGUMENTS[", at)) {
-        const end = digits(result, at + 11)
+        const end = strings.digitsEnd(result, at + 11)
         if (end > at + 11 && end < result.length && result[end] == "]") {
           const n = parseInt(result.slice(at + 11, end)) ?? 0
           out += n < words.length ? words[n] : ""
@@ -136,8 +115,8 @@ function substituteArguments(content: string, args: string, appendIfNoPlaceholde
           continue
         }
       }
-      const end = digits(result, at + 1)
-      if (end > at + 1 && (end >= result.length || !wordChar(result[end]))) {
+      const end = strings.digitsEnd(result, at + 1)
+      if (end > at + 1 && (end >= result.length || !asciiKinds.wordText(result[end]))) {
         const n = parseInt(result.slice(at + 1, end)) ?? 0
         out += n < words.length ? words[n] : ""
         at = end

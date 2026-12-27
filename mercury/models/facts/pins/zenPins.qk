@@ -1,11 +1,8 @@
 const ZEN_OBSERVED_AT = "2026-10-09"
 const ZEN_MODEL_PREFIX = "zen/"
-const ZEN_ANTHROPIC_SHAPES = ["claude-", "qwen3.5-plus", "qwen3.6-plus", "qwen3.7-", "qwen3.8-flash"]
 const ZEN_RESPONSES_SHAPES = ["gpt-", "grok-", "muse-spark-", "muse-wonder-"]
 
-type ZenWireShape = "chat" | "responses"
-
-type ZenServedShape = "chat" | "responses" | "anthropic" | "google" | "systemone"
+type ZenWireShape = "chat" | "responses" | "anthropic" | "google" | "interactions"
 
 type ZenLongContext = { costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float, cacheWritePerMtok?: float }
 
@@ -95,7 +92,10 @@ const ZEN_DISPLAY_PINS: ZenDisplayPin[] = [
   { id: "seaglass-alpha-free", displayName: "Seaglass Alpha Free", observedAt: "2026-12-11", source: "https://opencode.ai/docs/console/models/", limitsSource: "https://raw.githubusercontent.com/sst/models.dev/dev/providers/opencode/models/seaglass-alpha-free.toml", shape: "chat", contextWindow: 1_048_576, outputMax: 131_072, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, free: true },
   { id: "iceman-free", displayName: "Iceman Free", observedAt: "2026-12-11", source: "https://opencode.ai/docs/console/models/", limitsSource: "https://raw.githubusercontent.com/sst/models.dev/dev/providers/opencode/models/iceman-free.toml", shape: "chat", contextWindow: 262_144, outputMax: 131_072, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, free: true },
   { id: "hy4-flash-free", displayName: "Hy4 flash Free", observedAt: "2026-12-13", source: "https://opencode.ai/zen/v1/models", shape: "chat", costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, efforts: ["none", "high"], free: true },
-  { id: "subq-savant-1.4-free", displayName: "SubQ Savant 1.4 Free", observedAt: "2026-12-13", source: "https://opencode.ai/zen/v1/models", shape: "chat", costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, efforts: ["low", "high", "max"], free: true }
+  { id: "subq-savant-1.4-free", displayName: "SubQ Savant 1.4 Free", observedAt: "2026-12-13", source: "https://opencode.ai/zen/v1/models", shape: "chat", costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, efforts: ["low", "high", "max"], free: true },
+  { id: "qwen3.5-plus", displayName: "Qwen3.5 Plus", observedAt: "2026-12-26", source: "https://opencode.ai/inference/v1/models", shape: "anthropic", contextWindow: 262_144, outputMax: 65_536, costInPerMtok: 0.2, costOutPerMtok: 1.2, cachedInPerMtok: 0.02, cacheWritePerMtok: 0.25, efforts: [], thinkingToggle: true, tools: true, images: true },
+  { id: "qwen3.6-plus", displayName: "Qwen3.6 Plus", observedAt: "2026-12-26", source: "https://opencode.ai/inference/v1/models", shape: "anthropic", contextWindow: 262_144, outputMax: 65_536, costInPerMtok: 0.5, costOutPerMtok: 3, cachedInPerMtok: 0.05, cacheWritePerMtok: 0.625, efforts: [], thinkingToggle: true, tools: true, images: true },
+  { id: "qwen3.8-flash", displayName: "Qwen3.8 Flash", observedAt: "2026-12-26", source: "https://opencode.ai/inference/v1/models", shape: "anthropic", contextWindow: 1_000_000, outputMax: 131_072, costInPerMtok: 0.15, costOutPerMtok: 0.47, cachedInPerMtok: 0.016, cacheWritePerMtok: 0.2, efforts: ["low", "medium", "xhigh"], thinkingToggle: true, tools: true, images: true }
 ]
 
 function isZenModelId(model: string): bool {
@@ -124,25 +124,20 @@ function zenPinObservedAt(pin: ZenDisplayPin): string {
   return pin.observedAt ?? ZEN_OBSERVED_AT
 }
 
-function zenServedShapeOf(id: string): ZenServedShape {
+function zenWireShapeOf(id: string): ZenWireShape | null {
   const pin = zenDisplayPin(id)
   if (pin != null) {
     return pin.shape
   }
   const wire = zenWireId(id).toLowerCase()
-  if (ZEN_ANTHROPIC_SHAPES.some(prefix => wire.startsWith(prefix))) {
+  if (wire.startsWith("claude-")) {
     return "anthropic"
   }
   if (wire.startsWith("gemini-")) {
     return "google"
   }
   if (wire.startsWith("jev-")) {
-    return "systemone"
+    return null
   }
   return ZEN_RESPONSES_SHAPES.some(prefix => wire.startsWith(prefix)) ? "responses" : "chat"
-}
-
-function zenWireShapeOf(id: string): ZenWireShape | null {
-  const shape = zenServedShapeOf(id)
-  return shape == "chat" ? "chat" : shape == "responses" ? "responses" : null
 }

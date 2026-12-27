@@ -1,0 +1,46 @@
+const UPDATE = "configuration_update"
+
+ring(256) let refused: string[] = []
+
+door function refusedFor(model: string): bool {
+  return refused.includes(model)
+}
+
+door function noted(model: string) {
+  if (!refused.includes(model)) {
+    refused.push(model)
+  }
+}
+
+function refuse(model: string, fault: dialog.Fault): bool {
+  if (fault.status != 400 || refusedFor(model) || !(fault.wire ?? fault.message).includes(UPDATE)) {
+    return false
+  }
+  noted(model)
+  return true
+}
+
+function takes(live: openaiCatalogue.OpenaiLiveModel, subscription: bool, native: bool): bool {
+  if (!native || refusedFor(live.id)) {
+    return false
+  }
+  const identity = gptPins.parseGptModelId(live.id)
+  return live.supportsReasoningEffortUpdates ?? (!subscription && identity != null && identity.major >= 6)
+}
+
+function levels(model: string, subscription: bool, native: bool): Map<string, string> | null {
+  const live = openaiCatalogue.liveGptModel(model)
+  if (live == null || !takes(live, subscription, native)) {
+    return null
+  }
+  let served: Map<string, string> = new Map()
+  for (const word of ["", ...gptPins.WIRE_EFFORT_WORDS]) {
+    const level = openaiCatalogue.resolveGptReasoningProfile(word, live).wireEffort
+    if (level == null) {
+      continue
+    }
+    served.set(word, level)
+  }
+  if (subscription && live.supportedReasoningEfforts.includes(gptPins.PERSISTENT)) served.set(gptPins.PERSISTENT, gptPins.PERSISTENT_ON_A_PLAN)
+  return served
+}

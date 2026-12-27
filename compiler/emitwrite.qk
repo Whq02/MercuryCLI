@@ -14,17 +14,25 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
     } else if (t.nodes[id].target != "") {
       ilist.heap(p)
-      current(t, p, target)
-      emitexpr.value(t, b, p, source)
-      ilist.call(p, t.nodes[id].target, 3)
+      if (emitcall.overtaken(t, b, source, t.nodes[target].ref)) {
+        current(t, p, target)
+        holds.held(p)
+        const before = ilist.temp(p)
+        ilist.save(p, before)
+        emitexpr.value(t, b, p, source)
+        current(t, p, target)
+        ilist.load(p, before)
+        holds.taken(p)
+        ilist.call(p, "rt_text.extend", 4)
+      } else {
+        current(t, p, target)
+        emitexpr.value(t, b, p, source)
+        ilist.call(p, t.nodes[id].target, 3)
+      }
     } else {
       current(t, p, target)
-      if ((t.nodes[t.nodes[target].ref].m & 15) == builtin.SHARED) {
-        if (closures.shared(t, t.nodes[target].ref)) {
-          holds.held(p)
-        } else {
-          ilist.call(p, "rt_share.mark", 1)
-        }
+      if (typekey.heap(t.nodes[target].ty) && emitcall.overtaken(t, b, source, t.nodes[target].ref)) {
+        holds.held(p)
       }
       compound(t, b, p, target, source, operator, ty)
       if (typekey.heap(t.nodes[target].ty)) {
@@ -43,6 +51,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
     } else {
       const key = fetch(t, b, p, target, taken)
+      if (late && typekey.heap(stored(t, target))) { holds.held(p) }
       compound(t, b, p, target, source, operator, ty)
       if (!late) {
         install(t, b, p, target, key)
@@ -104,7 +113,7 @@ function moves(t: schema.Tree, b: schema.Table, id: int): bool {
   if (kind != tag.MEMBER && kind != tag.INDEX) {
     return false
   }
-  return kind == tag.INDEX && emitcall.writes(t, b, t.nodes[id].kids[1], emitcall.root(t, b, id)) || moves(t, b, t.nodes[id].kids[0])
+  return kind == tag.INDEX && emitcall.overtaken(t, b, t.nodes[id].kids[1], emitcall.root(t, b, id)) || moves(t, b, t.nodes[id].kids[0])
 }
 
 function first(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): int {
@@ -116,8 +125,11 @@ function first(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): i
 
 function quiet(t: schema.Tree, id: int): bool {
   const kind = t.nodes[id].tag
-  if (kind == tag.CALL || kind == tag.ARROW) {
+  if (kind == tag.CALL || kind == tag.ARROW || t.nodes[id].target.startsWith("json.t")) {
     return kind == tag.ARROW
+  }
+  if (kind == tag.UNARY && t.nodes[id].text == "await") {
+    return false
   }
   for (const kid of t.nodes[id].kids) {
     if (kid >= 0 && !quiet(t, kid)) {
@@ -175,6 +187,7 @@ function follow(mut p: schema.Piece, t: schema.Tree, id: int, taken: int): int {
 
 function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int) {
   const root = t.nodes[id].tag == tag.NAME
+  if (root) { seen(t, p, id) }
   if (root && !forwarded(t, id)) {
     ilist.heap(p)
     current(t, p, id)
@@ -222,7 +235,7 @@ function vacate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, s
   }
   ilist.dup(p)
   ilist.read(p)
-  holds.store(p, slot)
+  holds.declare(p, slot)
   ilist.number(p, 0)
   ilist.put(p)
 }
@@ -259,9 +272,25 @@ function commit(t: schema.Tree, mut p: schema.Piece, id: int, at: int) {
     holds.put(p)
   } else if (direct(t, id, at)) {
     ilist.put(p)
-  } else {
-    ilist.call(p, access(t, id, "set"), keyed(t, id) ? 4 : 3)
+  } else if (keyed(t, id)) {
+    ilist.swap(p)
+    holds.keep(t, p, t.nodes[id].kids[1])
+    ilist.swap(p)
+    entry(t, p, t.nodes[id].kids[0])
     ilist.drop(p)
+  } else {
+    ilist.call(p, "rt_record.set", 3)
+    ilist.drop(p)
+  }
+}
+
+function entry(t: schema.Tree, mut p: schema.Piece, map: int) {
+  const limit = retention.bound(t, map)
+  if (limit > 0) {
+    ilist.number(p, limit)
+    ilist.call(p, "rt_map.cached", 5)
+  } else {
+    ilist.call(p, "rt_map.set", 4)
   }
 }
 
@@ -306,7 +335,7 @@ function access(t: schema.Tree, id: int, verb: string): string {
   if (t.nodes[id].tag == tag.MEMBER) {
     return "rt_record." + verb
   }
-  return verb == "set" ? "rt_map.set" : verb == "get" ? "rt_lookup.at" : "rt_lookup.spot"
+  return verb == "get" ? "rt_lookup.at" : "rt_lookup.spot"
 }
 
 function keyed(t: schema.Tree, id: int): bool {
@@ -336,7 +365,7 @@ function current(t: schema.Tree, mut p: schema.Piece, id: int) {
 function bind(t: schema.Tree, mut p: schema.Piece, value: int, slot: int, ty: int) {
   if (typekey.heap(ty)) {
     holds.keep(t, p, value)
-    holds.store(p, slot)
+    holds.declare(p, slot)
   } else {
     ilist.save(p, slot)
   }
@@ -345,13 +374,14 @@ function bind(t: schema.Tree, mut p: schema.Piece, value: int, slot: int, ty: in
 function lend(mut p: schema.Piece, slot: int, ty: int) {
   if (typekey.heap(ty)) {
     holds.lent(p, ty)
-    holds.store(p, slot)
+    holds.declare(p, slot)
   } else {
     ilist.save(p, slot)
   }
 }
 
 function replace(t: schema.Tree, mut p: schema.Piece, id: int) {
+  seen(t, p, id)
   if (forwarded(t, id)) {
     pointer(t, p, id)
     ilist.swap(p)
@@ -361,7 +391,13 @@ function replace(t: schema.Tree, mut p: schema.Piece, id: int) {
   }
 }
 
+function seen(t: schema.Tree, mut p: schema.Piece, id: int) {
+  const decl = t.nodes[id].ref
+  if (t.nodes[decl].tag != tag.MEMORY && !t.written.has(closures.origin(t, decl))) { holds.unseen(p) }
+}
+
 function rebind(t: schema.Tree, mut p: schema.Piece, id: int) {
+  seen(t, p, id)
   if (forwarded(t, id)) {
     pointer(t, p, id)
     ilist.swap(p)

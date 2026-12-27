@@ -52,7 +52,7 @@ function transactionChanges(cwd: string): Changes uses files, shell, clock, rand
   for (const step of changes) {
     found = found.concat(step.paths ?? [])
   }
-  return { message: ideResult.verbatim(""), root: ideTransaction.resolveRoot(cwd), paths: importReach.unique(found), gaps, checked: last >= 0 }
+  return { message: ideResult.verbatim(""), root: ideTransaction.resolveRoot(cwd), paths: strings.unique(found), gaps, checked: last >= 0 }
 }
 
 function projectImpact(mut w: lspServerManager.World, input: lspSchemas.Input, explicit: string[], cwd: string, seat: string): Impact uses files, shell, network, clock, random, screen fails ideTransaction.TxFault {
@@ -102,7 +102,7 @@ function projectImpact(mut w: lspServerManager.World, input: lspSchemas.Input, e
   const position: semanticReach.Position | null = line != 0 && character != 0 ? { line: line - 1, character: character - 1 } : null
   let semantic = semanticReach.semanticReach(w, graph, investigated, position, scope)
   const uses = semantic.uses.values()
-  const used = importReach.unique(uses.map(row => row.file))
+  const used = strings.unique(uses.map(row => row.file))
   const found = affected.selectAffected(graph, investigated, used, scope, map)
   let owners: int[] = []
   for (const unit of workspaceGraph.ownersOfAll(graph, investigated)) {

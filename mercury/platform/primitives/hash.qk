@@ -9,35 +9,27 @@ function djb2Hash(str: string): int {
   return value
 }
 
-function hexOf(bytes: int[]): string {
+const HEX_PAIRS = hexPairs()
+
+function hexPairs(): string[] {
   const digits = "0123456789abcdef"
+  let pairs: string[] = []
+  for (let b = 0; b < 256; b += 1) {
+    pairs.push(digits[b >> 4] + digits[b & 15])
+  }
+  return pairs
+}
+
+function hexOf(bytes: int[]): string {
   let hex = ""
   for (const b of bytes) {
-    hex += digits[(b >> 4) & 15]
-    hex += digits[b & 15]
+    hex += HEX_PAIRS[b & 255]
   }
   return hex
 }
 
-const SHA256_PIECE = 65536
-
-function sha256Absorb(mid: shash256.Mid, data: string): shash256.Mid {
-  let state = mid
-  for (let at = 0; at < data.length; at += SHA256_PIECE) {
-    state = shash256.absorb(state, data.slice(at, at + SHA256_PIECE).bytes())
-  }
-  return state
-}
-
-function sha256Digest(data: string): int[] {
-  if (data.length <= SHA256_PIECE) {
-    return shash256.digest(data.bytes())
-  }
-  return shash256.finish(sha256Absorb(shash256.fresh(), data))
-}
-
 function sha256Hex(data: string): string {
-  return hexOf(sha256Digest(data))
+  return hexOf(shash256.digestText(data))
 }
 
 function rotl32(x: int, n: int): int {
@@ -128,14 +120,10 @@ function sha1Finish(mid: Sha1State): int[] {
   return out
 }
 
-function sha1Digest(message: int[]): int[] {
-  return sha1Finish(sha1Absorb(sha1Start(), message))
-}
-
 function sha1Hex(data: string): string {
   const digits = "0123456789abcdef"
   let hex = ""
-  for (const b of sha1Digest(data.bytes())) {
+  for (const b of shaone.digest(data.bytes())) {
     hex += digits[b >> 4]
     hex += digits[b & 15]
   }
@@ -164,4 +152,19 @@ function sortKeysDeep(value: json.Value): json.Value {
     return { kind: "map", map: out }
   }
   return value
+}
+
+function shortDigest(data: string): string {
+  return sha256Hex(data).slice(0, 16)
+}
+
+function sameDigest(given: string, wanted: string): bool {
+  if (given.length != wanted.length) {
+    return false
+  }
+  let differ = 0
+  for (let i = 0; i < wanted.length; i += 1) {
+    differ = differ | (given.charCodeAt(i) ^ wanted.charCodeAt(i))
+  }
+  return differ == 0
 }

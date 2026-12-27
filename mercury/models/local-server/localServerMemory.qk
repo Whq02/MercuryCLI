@@ -40,19 +40,8 @@ const SLIDING_WINDOW_PERIOD_BY_ARCHITECTURE: Map<string, int> = { gemma2: 2, gem
 
 type Split = { kvHeads: int, attentionLayers: int, sliding?: SlidingKvGeometry }
 
-function numberOf(v: json.Value): int | null {
-  if (v != null && v.kind == "int" && v.int > 0) {
-    return v.int
-  }
-  if (v != null && v.kind == "decimal") {
-    const n = parseFloat(v.literal)
-    return n > 0.0 && Number.isFinite(n) ? Math.round(n) : null
-  }
-  return null
-}
-
 function infoNumber(info: json.Value, key: string): int | null {
-  return numberOf(wirecore.at(info, key))
+  return setupIo.num(wirecore.at(info, key))
 }
 
 function slidingLayerMask(info: json.Value, arch: string, layers: int): bool[] | null {
@@ -63,7 +52,7 @@ function slidingLayerMask(info: json.Value, arch: string, layers: int): bool[] |
   if (patternRaw != null && patternRaw.kind == "list") {
     return patternRaw.list.length == layers ? patternRaw.list.map(v => (v != null && v.kind == "bool" && v.bool) || (v != null && v.kind == "int" && v.int == 1)) : null
   }
-  const period = numberOf(patternRaw) ?? SLIDING_WINDOW_PERIOD_BY_ARCHITECTURE.get(arch)
+  const period = setupIo.num(patternRaw) ?? SLIDING_WINDOW_PERIOD_BY_ARCHITECTURE.get(arch)
   if (period == null || period < 1) {
     return null
   }
@@ -121,9 +110,9 @@ function kvGeometryOf(info: json.Value): KvGeometry | null {
   }
   let split: Split = { kvHeads: 0, attentionLayers: 0 }
   if (kvRaw != null && kvRaw.kind == "list") {
-    split = splitSliding(kvRaw.list.map(v => numberOf(v) ?? 0))
+    split = splitSliding(kvRaw.list.map(v => setupIo.num(v) ?? 0))
   } else {
-    const perLayer = numberOf(kvRaw) ?? headCount
+    const perLayer = setupIo.num(kvRaw) ?? headCount
     if (perLayer == null) {
       return null
     }

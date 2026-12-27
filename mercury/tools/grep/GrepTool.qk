@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { validateInput: validated, name: "Grep", description: grepWords.DESCRIPTION.today, prompt: description, schema: prompts.grepSchema(), inputSchema: inputSchema, call: grepAnswer, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => grepCall.checkPermissions(given, context, seat), maxResultSizeChars: 20000 }
+const TOOL: tool.Tool = { validateInput: validated, name: "Grep", description: grepWords.DESCRIPTION.today, prompt: description, schema: prompts.grepSchema(), inputSchema: inputSchema, parseSchema: prompts.grepSchema(true), call: grepAnswer, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => grepCall.checkPermissions(given, context, seat), maxResultSizeChars: 20000 }
 
 function inputSchema(): string {
   return prompts.grepSchema()
@@ -21,8 +21,8 @@ type Input = {
 
 type Output = {
   mode: string, numFiles: int, filenames: string[], content: string, numLines: int, numMatches: int,
-  limited: bool, appliedLimit: int, appliedOffset: int, incomplete: string, engine: string, withheld: string, cappedFiles: string[], readElsewhere: string,
-  modelWithheld?: string, modelIncomplete?: string, modelReadElsewhere?: string, modelContent?: string
+  limited: bool, appliedLimit: int, appliedOffset: int, incomplete: string, engine: string, withheld: string, cappedFiles: string[], readElsewhere: string, leftOut: string,
+  modelWithheld?: string, modelIncomplete?: string, modelReadElsewhere?: string, modelContent?: string, modelLeftOut?: string
 }
 
 type Page = { items: string[], start: int, limited: bool, appliedLimit: int, appliedOffset: int }
@@ -42,7 +42,7 @@ function semanticNumber(args: Map<string, json.Value>, name: string): Count fail
   let literal = ""
   if (value.kind == "decimal") {
     literal = value.literal
-  } else if (value.kind == "string" && numeric(value.string)) {
+  } else if (value.kind == "string" && toolErrors.numeric(value.string)) {
     literal = value.string
   } else {
     fail tools.Refused { why: searchResultText.asWhole(name), modelWhy: searchResultText.asWhole(name, true) }
@@ -53,29 +53,6 @@ function semanticNumber(args: Map<string, json.Value>, name: string): Count fail
   }
   const down = Math.trunc(read)
   return { given: true, text: down == read ? `${down}` : `${read}`, whole: down }
-}
-
-function numeric(text: string): bool {
-  let i = text.startsWith("-") ? 1 : 0
-  const first = i
-  while (i < text.length && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) {
-    i += 1
-  }
-  if (i == first) {
-    return false
-  }
-  if (i == text.length) {
-    return true
-  }
-  if (text.charCodeAt(i) != 46) {
-    return false
-  }
-  i += 1
-  const fraction = i
-  while (i < text.length && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) {
-    i += 1
-  }
-  return i > fraction && i == text.length
 }
 
 function semanticBoolean(args: Map<string, json.Value>, name: string, otherwise: bool): bool fails tools.Refused {
@@ -116,7 +93,7 @@ function read(given: json.Value): Input uses shell fails tools.Refused {
     }
   }
   const mode = optional(args, "output_mode")
-  if (mode != "" && mode != "content" && mode != "files_with_matches" && mode != "count") {
+  if (mode != "" && mode != "content" && mode != "files_with_matches" && mode != "count" && mode != "places") {
     fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
   }
   return {
@@ -168,7 +145,7 @@ function paginate(items: string[], headLimit: Count, offset: Count): Page {
 }
 
 function blank(mode: string): Output {
-  return { mode, numFiles: 0, filenames: [], content: "", numLines: 0, numMatches: 0, limited: false, appliedLimit: 0, appliedOffset: 0, incomplete: "", engine: "", withheld: "", cappedFiles: [], readElsewhere: "" }
+  return { mode, numFiles: 0, filenames: [], content: "", numLines: 0, numMatches: 0, limited: false, appliedLimit: 0, appliedOffset: 0, incomplete: "", engine: "", withheld: "", cappedFiles: [], readElsewhere: "", leftOut: "" }
 }
 
 function mapGrepResultToBlock(output: Output, model?: bool): string {
@@ -182,14 +159,14 @@ function mapGrepResultToBlock(output: Output, model?: bool): string {
       text += `\n${searchResultText.cappedMatches(DEFAULT_PER_FILE_MATCHES, output.cappedFiles, model)}`
     }
   } else if (output.mode == "count") {
-    const body = output.content != "" ? output.content : grepResultWords.NO_MATCHES_FOUND.today
+    const body = output.content == "" ? grepResultWords.NO_MATCHES_FOUND.today : model == true ? pathList.grouped(output.content.split("\n")) : output.content
     const summary = searchResultText.countSummary(output.numMatches, output.numFiles, model)
     text = `${body}\n${output.limited ? searchResultText.pageMore(output.appliedOffset, summary, note, model) : `${summary}${note}`}`
   } else if (output.numFiles == 0) {
     text = grepResultWords.NO_FILES_FOUND.today
   } else {
     const header = output.limited ? searchResultText.pageMore(output.appliedOffset, prompts.filesOf(output.numFiles), note, model) : searchResultText.foundFiles(output.numFiles, note, model)
-    text = `${header}\n${output.filenames.join("\n")}`
+    text = model != true ? `${header}\n${output.filenames.join("\n")}` : output.limited || note != "" ? `${header}\n${pathList.grouped(output.filenames)}` : pathList.grouped(output.filenames)
   }
   if (output.engine != "") {
     text += `\n${prompts.bracketed(searchResultText.matchedWithPcre2(output.engine, model))}`
@@ -199,6 +176,10 @@ function mapGrepResultToBlock(output: Output, model?: bool): string {
   }
   if (output.readElsewhere != "") {
     text += `\n${prompts.bracketed(model == true ? output.modelReadElsewhere ?? output.readElsewhere : output.readElsewhere)}`
+  }
+  const leftOut = model == true ? output.modelLeftOut ?? output.leftOut : output.leftOut
+  if (leftOut != "") {
+    text += `\n${leftOut}`
   }
   if (output.incomplete != "") {
     text += `\n${searchResultText.incompleteSearch(model == true ? output.modelIncomplete ?? output.incomplete : output.incomplete, model)}`

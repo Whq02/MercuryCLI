@@ -14,16 +14,15 @@ const PDF_INVALID_PHRASE = "The PDF specified was not valid"
 const CREDIT_BALANCE_PROVIDER_PHRASE = "Your credit balance is too low"
 const LONG_CONTEXT_EXTRA_USAGE_PHRASE = "Extra usage is required for long context"
 const ANTHROPIC_WORKSPACE_FIX = "Open /logins \u{2192} Anthropic \u{2192} API key and enter the key\u{2019}s workspace ID from Console \u{2192} Settings \u{2192} Workspaces."
-const PDF_PAGES_PATTERN = regex.compile("maximum of \\d+ PDF pages", "")
+const PDF_PAGES_PATTERN = regex.compile("maximum of (\\d+) PDF pages", "")
 const MANY_IMAGES = regex.compile("many[- ]images?\\b", "i")
 const MANY_IMAGE_LIMIT = regex.compile("(\\d+)\\s*(?:px|pixels)", "i")
-const PROMPT_TOO_LONG_COUNTS = regex.compile("prompt is too long[\\s\\S]*?(\\d+)\\s*tokens\\s*>\\s*(\\d+)", "i")
 const MESSAGE_FIELD = regex.compile("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", "")
 const JSON_OPENING = regex.compile("\\{\\s*\"", "")
 const WORKSPACE_HEADER = regex.compile("anthropic-workspace-id", "i")
 const WORKSPACE_NEED = regex.compile("not scoped|must include|required", "i")
 
-type ApiErrorRow = { content: string, error: string, errorDetails?: string, failover?: string, providerWaitEndsAtMs?: int }
+type ApiErrorRow = { content: string, error: string, errorDetails?: string, failover?: string }
 
 type ProviderDetail = { text: string, providerSentence: bool }
 
@@ -34,8 +33,14 @@ function streamFaultRecoveryTailLine(replyText: string): resultText.Pair | null 
   if (settled == "") {
     return null
   }
-  const tail = settled.length > STREAM_FAULT_RECOVERY_TAIL_CHARS ? `\u{2026}${settled.slice(settled.length - STREAM_FAULT_RECOVERY_TAIL_CHARS)}` : settled
+  const tail = utf8.ending(settled, STREAM_FAULT_RECOVERY_TAIL_CHARS)
   return resultText.format(providerResultWords.STREAM_TAIL, [["tail", tail]])
+}
+
+const ASSISTANT_LAST_REFUSAL = regex.compile("assistant message prefill|must end with a user message", "i")
+
+function refusesAssistantLast(fault: dialog.Fault): bool {
+  return fault.status == 400 && regex.test(ASSISTANT_LAST_REFUSAL, fault.said ?? fault.message)
 }
 
 function streamFaultRecoveryContent(replyText: string): resultText.Pair[] {
@@ -64,24 +69,25 @@ function outputCeilingErrorLine(sentCap: int | null, setting: bool): string {
 
 const OWN_FAULT_HEAD = "A fault in Mercury stopped this turn: "
 
+function ownFault(what: string, at: string): string {
+  return `${OWN_FAULT_HEAD}${what} at ${at}.`
+}
+
 function ownFaultLine(what: string, at: string): string {
-  return `${OWN_FAULT_HEAD}${what} at ${at}. Send the prompt again. /bug makes a report of the fault.`
+  return `${ownFault(what, at)} Send the prompt again. /bug makes a report of the fault.`
 }
 
 function noWordsErrorLine(): string {
   return `${PREFIX}: the provider's reply held no words from the model \u{2014} the turn ends here with no answer.`
 }
 
-function malformedStreamFrameText(frameType: string, missingField: string): string {
-  return `the model stream returned a '${frameType}' frame without its '${missingField}' body \u{2014} the endpoint did not answer in the Anthropic stream shape this lane decodes, so the frame cannot be read`
-}
-
 function nonInteractiveWords(nonInteractive: bool, headless: string, interactive: string): string {
   return nonInteractive ? headless : interactive
 }
 
-function getPdfTooLargeErrorMessage(nonInteractive: bool): string {
-  const limit = "PDFs are limited to 100 pages and 20MB."
+function getPdfTooLargeErrorMessage(nonInteractive: bool, message: string): string {
+  const stated = regex.find(PDF_PAGES_PATTERN, message, 0)
+  const limit = `PDFs are limited to ${stated == null ? "" : regex.group(stated, message, 1) ?? ""} pages.`
   return nonInteractive ? `The PDF is too large for the API. ${limit} Try reading the file another way, e.g. extracting its text with a PDF-to-text tool.` : `The PDF is too large for the API. ${limit} Use /rewind (or shift+up) to edit your last message, then retry with a smaller PDF or convert it to text first.`
 }
 
@@ -95,10 +101,6 @@ function getPdfInvalidErrorMessage(nonInteractive: bool): string {
 
 function getImageTooLargeErrorMessage(nonInteractive: bool): string {
   return nonInteractiveWords(nonInteractive, "The image is too large for the API. Resize it or take another approach.", "The image is too large for the API. Use /rewind (or shift+up) to edit your last message, then retry with a smaller image.")
-}
-
-function getRequestTooLargeErrorMessage(nonInteractive: bool): string {
-  return nonInteractiveWords(nonInteractive, "The request is too large for the API (32 MB maximum). Use a smaller file.", "The request is too large for the API (32 MB maximum). Use /rewind (or shift+up) to edit your message and remove or shrink the attached content.")
 }
 
 function streamFaultAfterPartialText(provider: string, code: string, message: string): string {
@@ -139,33 +141,8 @@ function isStreamFaultRecoveryNudgeText(text: string): bool {
   return text == providerResultWords.STREAM_FAULT_RECOVERY_NUDGE.today || text == providerResultWords.STREAM_FAULT_RECOVERY_NUDGE.text
 }
 
-function isStreamFaultRecoveryNudgeEcho(text: string): bool {
-  const words = text.trim()
-  return words.startsWith(providerResultWords.STREAM_FAULT_RECOVERY_NUDGE.today) || words.startsWith(providerResultWords.STREAM_FAULT_RECOVERY_NUDGE.text)
-}
-
 function isInvalidCredentialWords(text: string): bool {
   return text == INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL || text.startsWith(`Invalid API key${itemGap.GAP}Fix `) || text.startsWith(`Invalid credential${itemGap.GAP}Fix `)
-}
-
-function getPromptTooLongTokenGap(text: string): int | null {
-  const found = regex.find(PROMPT_TOO_LONG_COUNTS, text, 0)
-  if (found == null) {
-    return null
-  }
-  const actual = parseInt(regex.group(found, text, 1) ?? "")
-  const limit = parseInt(regex.group(found, text, 2) ?? "")
-  if (actual == null || limit == null || actual <= limit) {
-    return null
-  }
-  return actual - limit
-}
-
-function unescapeJsonString(body: string): string {
-  const parsed = json.parse(`"${body}"`) catch {
-    return body
-  }
-  return parsed != null && parsed.kind == "string" ? parsed.string : body
 }
 
 function extractProviderDetail(status: int | null, message: string): ProviderDetail | null {
@@ -175,7 +152,7 @@ function extractProviderDetail(status: int | null, message: string): ProviderDet
   if (inner != null) {
     const text = regex.group(inner, stripped, 1) ?? ""
     if (text != "") {
-      return { text: unescapeJsonString(text), providerSentence: true }
+      return { text: wirecore.unescaped(text), providerSentence: true }
     }
   }
   if (stripped.trim() != "" && !regex.test(JSON_OPENING, stripped)) {
@@ -197,9 +174,7 @@ function needsAnthropicWorkspace(message: string): bool {
 }
 
 function requestIdOf(fault: dialog.Fault): string {
-  const space = (fault.wire ?? "").indexOf(" ")
-  const body = wirecore.parse(space < 0 ? "" : (fault.wire ?? "").slice(space + 1))
-  const direct = wirecore.text(body, "request_id")
+  const direct = wirecore.text(wirefault.answerOf(fault), "request_id")
   if (direct != "") {
     return direct
   }
@@ -212,10 +187,7 @@ door function wireCredentialSource(): string uses secrets, files, shell {
 }
 
 function invalidCredentialWords(source: string): string {
-  if (source == "ANTHROPIC_API_KEY") {
-    return `Invalid API key${itemGap.GAP}Fix ANTHROPIC_API_KEY`
-  }
-  return INVALID_API_KEY_ERROR_MESSAGE
+  return source == "none" ? INVALID_API_KEY_ERROR_MESSAGE : `Invalid API key${itemGap.GAP}Fix ${source == "ANTHROPIC_API_KEY" ? source : "it with /logins anthropic"}`
 }
 
 function anthropicWireCredential(model: string, status: int | null): credentialWall.WireCredentialKind | null uses secrets, files, shell {
@@ -233,7 +205,7 @@ function composeRateLimitErrorMessage(fault: dialog.Fault, model: string, messag
   const claim = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-representative-claim")
   const overageStatus = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-overage-status")
   if (isWindow && ((claim != null && claim != "") || (overageStatus != null && overageStatus != ""))) {
-    let limits: anthropicLimits.AnthropicLimits = { status: "rejected", unifiedRateLimitFallbackAvailable: false, isUsingOverage: false }
+    let limits: anthropicLimits.AnthropicLimits = { status: "rejected", isUsingOverage: false }
     const reset = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-reset")
     const overageReset = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-overage-reset")
     const disabled = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-overage-disabled-reason")
@@ -253,7 +225,7 @@ function composeRateLimitErrorMessage(fault: dialog.Fault, model: string, messag
       limits.overageDisabledReason = disabled
     }
     const text = rateLimitMessages.getRateLimitErrorMessage(limits, model, nowMs)
-    const content = text != null ? `${text}${rateLimitMessages.composeAnthropicWallRemedies(anthropicRefusal.anthropicCarryWords(limits, nowMs))}` : prompts.NO_RESPONSE_REQUESTED
+    const content = text != null ? `${text}${rateLimitMessages.composeAnthropicWallRemedies(anthropicRefusal.anthropicCarryWords(limits, model, nowMs))}` : prompts.NO_RESPONSE_REQUESTED
     return { content, error: "rate_limit" }
   }
   if (message.includes(LONG_CONTEXT_EXTRA_USAGE_PHRASE)) {
@@ -298,14 +270,14 @@ function composeAssistantMessageFromError(fault: dialog.Fault, model: string, no
     const waitMs = retryAfter.retryAfterHeaderMs(retryAfter.headerValue(fault.headers, "retry-after"), nowMs)
     if (waitMs != null) {
       const detail = extractProviderDetail(429, message)?.text ?? message
-      return { content: `${PREFIX}: Anthropic is rate limited (${recoveryBudget.providerWaitWords(waitMs)} wait): ${detail}`, error: "rate_limit", errorDetails: message, providerWaitEndsAtMs: nowMs + waitMs }
+      return { content: `${PREFIX}: Anthropic is rate limited (${responses.waitWords(waitMs)} wait): ${detail}`, error: "rate_limit", errorDetails: message }
     }
   }
   if ((refusal == "window" || refusal == "rate-limit") && oauthLifecycle.subscribed()) {
     return composeRateLimitErrorMessage(fault, model, message, nonInteractive, refusal == "window", nowMs)
   }
   if (regex.test(PDF_PAGES_PATTERN, message)) {
-    return { content: getPdfTooLargeErrorMessage(nonInteractive), error: "invalid_request", errorDetails: message }
+    return { content: getPdfTooLargeErrorMessage(nonInteractive, message), error: "invalid_request", errorDetails: message }
   }
   if (message.includes(PDF_PASSWORD_PHRASE)) {
     return { content: getPdfPasswordProtectedErrorMessage(nonInteractive), error: "invalid_request" }
@@ -359,7 +331,7 @@ function composeAssistantMessageFromError(fault: dialog.Fault, model: string, no
   if (anthropicRefusal.classifyAnthropicRefusal(anthropicRefusal.anthropicRefusalFactsOf(fault, oauthLifecycle.signInExpired(nowMs)), nowMs) == "sign-in") {
     return { content: `${PREFIX}: ${credentialWall.credentialWallLine(routeOfModel(model), "sign-in", nonInteractive, null, null)}`, error: "authentication_failed" }
   }
-  if (status == 401 || status == 403) {
+  if (status == 401 || (status == 403 && fault.kind == "auth")) {
     return composeAuthFailureMessage(status ?? 401, model, message, nonInteractive)
   }
   if (status == 404) {
@@ -400,22 +372,5 @@ function getAssistantMessageFromError(fault: dialog.Fault, model: string, nonInt
   if (row.error == "authentication_failed" && credentialWall.classifyCredentialWall(fault.status, fault.wire ?? fault.message, null) != "key-limit") {
     return row
   }
-  const asked = recoveryBudget.providerAskedWaitMs(fault, nowMs)
-  if (asked != null) {
-    row.providerWaitEndsAtMs = nowMs + asked
-  }
   return row
-}
-
-function getErrorMessageIfRefusal(stopReason: string, model: string, requestId: string | null, nonInteractive: bool): ApiErrorRow | null uses shell, files {
-  if (stopReason != "refusal") {
-    return null
-  }
-  let content = nonInteractive ? prompts.REFUSAL_HEADLESS : prompts.REFUSAL_INTERACTIVE
-  const route = routeLaw.declaredRouteOf(model)
-  const light = route == "anthropic" ? engineModel.getDefaultSonnetModel() : null
-  if (light != null && model != light) {
-    content = `${content} ${prompts.refusalLighter(light)}`
-  }
-  return { content, error: "invalid_request", errorDetails: `stop_reason: refusal${itemGap.GAP}model: ${model}${itemGap.GAP}request_id: ${requestId ?? "unknown"}` }
 }

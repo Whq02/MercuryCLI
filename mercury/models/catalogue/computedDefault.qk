@@ -1,8 +1,8 @@
 const NO_SIGN_IN_ROW = "no sign-in yet"
 const NO_SIGN_IN_REASON = "no sign-in yet \u{2014} /logins signs a provider in"
 const NO_USABLE_ROW = "no usable row yet"
-const KEY_LANES = ["zai", "moonshot", "deepseek", "xai", "meta", "mistral", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 const GATED_FAMILIES = ["huggingface", "openrouter", "gemini", "openai", "local", "nous"]
+const KEY_LANES = modelRegistry.without(modelRegistry.SIGN_IN_FAMILIES, ["anthropic", ...GATED_FAMILIES])
 
 const KIND_WORDS: Map<string, string> = {
   "oauth": "OAuth sign-in",
@@ -19,26 +19,22 @@ type LaneRowVerdict = { usable: bool, setting: string, row: string, why: string,
 
 type KeylessFact = { setting: string, why: string }
 
-type ConsideredCredential = { family: string, at: int | null, kind?: string, label?: string, timed: bool, recency: string, verdict: LaneRowVerdict }
+type ConsideredCredential = { family: string, at: int | null, label?: string, recency: string, verdict: LaneRowVerdict }
 
 type ComputedDefault = { setting: string, row: string, provider: string | null, source: ComputedDefaultSource, chosen: ConsideredCredential | null, considered: ConsideredCredential[], why: string }
 
-type KeyLaneList = { kind: "live" | "pin" | "unread", count?: int, reading?: bool, error?: string }
+type KeyLaneList = { kind: "live" | "pin" | "unread", reading?: bool, error?: string }
 
 function formatSignInTime(ms: int): string {
   const iso = dates.iso(ms)
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`
 }
 
-function named(a: string, b: string): int {
-  return a < b ? -1 : a > b ? 1 : 0
-}
-
 function orderCredentials(credentials: CredentialFact[], recorded: string | null, registryOrder: string[]): CredentialFact[] {
   const rank = (family: string): int => registryOrder.includes(family) ? registryOrder.indexOf(family) : registryOrder.length
   const untimedRank = (family: string): int => family == recorded ? -1 : rank(family)
-  const timed = credentials.filter(c => c.at != null).sorted((a, b) => (b.at ?? 0) != (a.at ?? 0) ? (b.at ?? 0) - (a.at ?? 0) : rank(a.family) != rank(b.family) ? rank(a.family) - rank(b.family) : named(a.family, b.family))
-  const untimed = credentials.filter(c => c.at == null).sorted((a, b) => untimedRank(a.family) != untimedRank(b.family) ? untimedRank(a.family) - untimedRank(b.family) : named(a.family, b.family))
+  const timed = credentials.filter(c => c.at != null).sorted((a, b) => (b.at ?? 0) != (a.at ?? 0) ? (b.at ?? 0) - (a.at ?? 0) : rank(a.family) != rank(b.family) ? rank(a.family) - rank(b.family) : strings.order(a.family, b.family))
+  const untimed = credentials.filter(c => c.at == null).sorted((a, b) => untimedRank(a.family) != untimedRank(b.family) ? untimedRank(a.family) - untimedRank(b.family) : strings.order(a.family, b.family))
   return timed.concat(untimed)
 }
 
@@ -79,36 +75,8 @@ function evaluateComputedDefault(considered: ConsideredCredential[], keyless: Ke
   }
 }
 
-function sourceWords(decision: ComputedDefault): string {
-  switch (decision.source) {
-    case "sign-in": {
-      const chosen = decision.chosen
-      return chosen != null && chosen.timed ? "the most recent sign-in" : chosen != null && chosen.recency.startsWith("the recorded default provider") ? "the recorded default provider" : "a sign-in with no recorded time"
-    }
-    case "fallthrough":
-      return "the most recent sign-in with a usable row"
-  }
-  return NO_SIGN_IN_ROW
-}
-
 function keylessReason(decision: ComputedDefault): string {
   return decision.considered.length == 0 ? NO_SIGN_IN_REASON : decision.why
-}
-
-function describeComputedDefaultRow(decision: ComputedDefault): string {
-  const provider = decision.provider
-  if (decision.source == "keyless" || provider == null) {
-    return `Default (${keylessReason(decision)})`
-  }
-  return `Default (${decision.row} \u{2014} ${routeLaw.providerDisplayName(provider)}, ${sourceWords(decision)})`
-}
-
-function describeComputedDefaultLabel(decision: ComputedDefault): string {
-  const provider = decision.provider
-  if (decision.source == "keyless" || provider == null) {
-    return decision.considered.length == 0 ? `${NO_SIGN_IN_ROW} (default \u{2014} /logins signs a provider in)` : `${NO_USABLE_ROW} (default \u{2014} ${decision.why})`
-  }
-  return `${decision.row} (default \u{2014} ${routeLaw.providerDisplayName(provider)}, ${sourceWords(decision)})`
 }
 
 function describeComputedDefault(decision: ComputedDefault): string {
@@ -156,7 +124,7 @@ function unusable(why: string, unfetched: bool): LaneRowVerdict {
 function keyLaneListState(family: string): KeyLaneList uses files, shell, secrets {
   const source = compatRoadCatalogue.rows(family).source
   if (source.kind == "live") {
-    return { kind: "live", count: source.count }
+    return { kind: "live" }
   }
   const gate = catalogueGate.catalogueTrafficVerdict(family)
   const error = !gate.allowed ? gate.reason : compatRoadCatalogue.getCached(family)?.lastError
@@ -283,6 +251,15 @@ function defaultListUnread(): bool uses files, shell, secrets {
   return engineModel.getUserSpecifiedModelSetting() == null && computedDefault().considered.at(0)?.verdict.unfetched == true
 }
 
+function defaultListUnkept(): bool uses files, shell, clock, random, screen, secrets {
+  if (!defaultListUnread()) {
+    return false
+  }
+  catalogueKeep.loadKept()
+  resetComputedDefaultMemo()
+  return defaultListUnread()
+}
+
 const MEMO_TTL_MS = 2000
 
 type Memo = { at: int, epoch: int, catalogue: int, decision: ComputedDefault }
@@ -315,7 +292,7 @@ function computedDefault(): ComputedDefault uses files, shell, secrets {
 }
 
 function unreadAnthropic(credentials: CredentialFact[]): CredentialFact | null uses files, shell, secrets {
-  if (!macOsKeychainStorage.keychainRefused() || credentials.some(c => c.family == "anthropic")) {
+  if (macOsKeychainStorage.troubleNow() == "" || credentials.some(c => c.family == "anthropic")) {
     return null
   }
   const record = signInLedger.readSignInLedger().get("anthropic")
@@ -333,7 +310,7 @@ function gatherComputedDefault(): ComputedDefault uses files, shell, secrets {
   let considered: ConsideredCredential[] = []
   for (let index = 0; index < ordered.length; index += 1) {
     const credential = ordered[index]
-    considered.push({ family: credential.family, at: credential.at, kind: credential.kind, label: credential.label, timed: credential.at != null, recency: recencyWords(credential, index, recorded), verdict: laneRow(credential.family, rows) })
+    considered.push({ family: credential.family, at: credential.at, label: credential.label, recency: recencyWords(credential, index, recorded), verdict: laneRow(credential.family, rows) })
   }
   return evaluateComputedDefault(considered, liveKeyless())
 }

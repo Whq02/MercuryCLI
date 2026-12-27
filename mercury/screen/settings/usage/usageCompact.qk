@@ -89,7 +89,7 @@ function compactWindowLine(w: providerUsage.UsageWindowView, title: string, zone
     return null
   }
   const reset = usageLines.resetLineOf(w.resetsAtMs, zone)
-  return `  ${title}${itemGap.GAP}${Math.floor(used)}%${reset != null ? `${itemGap.GAP}${reset}` : ""}`
+  return `  ${title}${itemGap.GAP}${usagePercent.whole(used)}%${reset != null ? `${itemGap.GAP}${reset}` : ""}`
 }
 
 function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look): UsageCompactLine[] {
@@ -107,6 +107,9 @@ function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look
     lines.push({ text: `${section.title}${itemGap.GAP}${usageLines.identitySentence(usage, section.family.identityLine)}`, heading: true })
     if (!usagePlan.credentialed(section)) {
       continue
+    }
+    for (const words of usageLines.limitLines(usage, look)) {
+      lines.push({ text: `  ${words}`, heading: false })
     }
     let windows: string[] = []
     if (section.id == "anthropic") {
@@ -146,14 +149,10 @@ function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look
       }
     }
     const credits = usageLines.usageCreditsLine(usage.credits, look.now)
-    if (credits != null) {
-      lines.push({ text: `  ${credits}`, heading: false })
-    }
-    const full = usageLines.fullWindowLine(usage, look)
-    if (full == null) {
+    if (credits == null) {
       continue
     }
-    lines.push({ text: `  ${full}`, heading: false })
+    lines.push({ text: `  ${credits}`, heading: false })
   }
   return lines
 }

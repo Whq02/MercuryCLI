@@ -2,12 +2,8 @@ const DOS_DEVICE_NAMES = ["con", "prn", "aux", "nul", "com1", "com2", "com3", "c
 
 const WINDOWS_DEVICE_PATH_MESSAGE = "A Windows device namespace can bypass ordinary path checks and requires manual approval."
 
-function windows(): bool uses files {
-  return files.system() == "windows"
-}
-
 function deviceNameStem(name: string): string uses files {
-  return windows() ? name.split(".")[0].trimEnd() : name
+  return files.system() == "windows" ? name.split(".")[0].trimEnd() : name
 }
 
 function hasShortName(path: string): bool {
@@ -17,16 +13,6 @@ function hasShortName(path: string): bool {
     }
   }
   return false
-}
-
-function lastSegment(path: string): string {
-  let cut = -1
-  for (let i = 0; i < path.length; i += 1) {
-    if (path[i] == "/" || path[i] == "\\") {
-      cut = i
-    }
-  }
-  return path.slice(cut + 1)
 }
 
 function dotRunSegment(path: string): bool {
@@ -53,7 +39,7 @@ function suspiciousWindowsPattern(path: string): string | null uses files {
   if (path.startsWith("\\\\?\\") || path.startsWith("\\\\.\\") || path.startsWith("//?/") || path.startsWith("//./")) {
     return "long-path or device prefix"
   }
-  const last = lastSegment(path)
+  const last = filesPath.lastName(path)
   const tail = path.length > 0 ? path[path.length - 1] : ""
   if (last != "." && last != ".." && (tail == "." || tail == " " || tail == "\t" || tail == "\n" || tail == "\r")) {
     return "trailing dot or whitespace"
@@ -68,7 +54,7 @@ function suspiciousWindowsPattern(path: string): string | null uses files {
 }
 
 function containsWindowsDevicePath(input: string): bool uses files {
-  if (!windows()) {
+  if (files.system() != "windows") {
     return false
   }
   for (let i = 0; i + 2 < input.length; i += 1) {
@@ -89,6 +75,6 @@ function containsWindowsDevicePath(input: string): bool uses files {
   return false
 }
 
-function windowsPathNeedsPermission(input: string): bool uses files {
+function windowsPathNeedsPermission(input: string): bool uses files, shell {
   return uncPath.uncPathRisk(input, uncPath.PLAIN).risky || containsWindowsDevicePath(input)
 }

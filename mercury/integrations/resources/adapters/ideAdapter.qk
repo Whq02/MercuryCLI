@@ -45,7 +45,7 @@ function python(cwd: string): resourceContracts.ResourceResult uses files, shell
   }
   const p = pythonProject.buildPythonProjectProfile(cwd)
   const it = p.interpreter
-  const summary = it.state == "ok" ? `${it.command} ${it.version} (${it.envKind}) · debugpy ${p.debugger.adapterSource} · pytest ${p.testFrameworks.pytest.detected ? "detected" : "—"} · pyright ${p.pyright.configured ? "configured" : "—"} · ruff ${p.ruff.available ? p.ruff.version ?? "available" : "—"}` : `no interpreter — ${it.detail.slice(0, 120)}`
+  const summary = it.state == "ok" ? `${it.command} ${it.version} (${it.envKind}) · debugpy ${p.debugger.adapterSource} · pytest ${p.testFrameworks.pytest.detected ? "detected" : "—"} · pyright ${p.pyright.configured ? "configured" : "—"} · ruff ${p.ruff.available ? p.ruff.version ?? "available" : "—"}` : `no interpreter — ${utf8.slice(it.detail, 0, 120)}`
   return project("python/project", `Python project · ${p.projectRoot}`, summary, json.stringify(p))
 }
 

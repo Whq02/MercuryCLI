@@ -77,7 +77,7 @@ function otherSourceTail(active: "muse-code" | "api-key"): string uses files, sh
   return ""
 }
 
-function activateMetaSource(kind: "muse-code" | "api-key"): compatRoadLogin.Stored uses files, shell, secrets {
+function activateMetaSource(kind: "muse-code" | "api-key"): compatRoadLogin.Stored uses files, shell, secrets, clock {
   const trouble = metaAccounts.writePreferredMetaSource(kind)
   if (trouble != "") {
     return { ok: false, stored: true, receipt: `Could not make it the active source: ${trouble}` }
@@ -90,11 +90,11 @@ function metaMuseCodeUsageReceiptLine(usage: metaAccounts.MetaSubsUsageRecord | 
   let parts: string[] = []
   const window = usage?.window?.usedPercent
   if (window != null) {
-    parts.push(`window ${Math.round(window)}%`)
+    parts.push(`window ${usagePercent.whole(window)}%`)
   }
   const weekly = usage?.weekly?.usedPercent
   if (weekly != null) {
-    parts.push(`weekly ${Math.round(weekly)}%`)
+    parts.push(`weekly ${usagePercent.whole(weekly)}%`)
   }
   return parts.join(itemGap.GAP)
 }

@@ -102,23 +102,6 @@ function unprobedOf(presences: providerUsage.FamilyPresence[], family: string): 
   return presence != null && (presence.reason ?? "").startsWith("discovery-pending:")
 }
 
-function describeSignInRead(family: string): string uses files, shell, clock, secrets {
-  const view = composeSignInView(false)
-  const where = `the daemon read the ${view.store} credential store in ${view.home}`
-  const entry = view.families.find(f => f.family == family)
-  if (entry == null) {
-    return where
-  }
-  const refused = entry.refused
-  if (refused != null) {
-    return `${where}; ${signInRefusal.signInRefusalWords({ status: refused.status, at: refused.at }, family)}`
-  }
-  if (entry.credentialed && !entry.usable) {
-    return `${where}; a credential is present for ${family} but no usable row (${entry.why ?? "no row"}) \u{2014} a catalogue fix, not a sign-in`
-  }
-  return where
-}
-
 function summarizeSignInView(view: DaemonSignInView): string {
   let words: string[] = []
   let unprobed: string[] = []

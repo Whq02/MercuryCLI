@@ -1,25 +1,34 @@
 const BURST_ENTRIES = 200
 const HELD_BYTES = 1048576
 const FEED_BEAT_MS = 400
+const LIVE_BEAT_MS = 100
 const IDLE_BEAT_MS = 2000
-const HELD_WAIT_MS = 5
+const HELD_WAIT_MS = 1
 const KNOWN_WITHIN_MS = 10000
 const KNOWN_LOOK_MS = 100
+const KEPT_AFTER_MS = 120000
+const STOOD_AFTER_MS = 10000
+const A_PEEK_BRINGS_ENTRIES = 300
 
 type ChatName = { profile: int, session: string }
 
 type Page = { next: int, last: int, before: int, start: chatLog.WindowStart }
 
-type Watcher = { from: int, device: string, start: chatLog.WindowStart, pages: Page[], sent: int, told: bool, left: bool, live: chatTail.Told | null }
+type Watcher = { from: int, device: string, start: chatLog.WindowStart, pages: Page[], sent: int, told: bool, left: bool, live: chatTail.Told | null, wait: chatTail.Wait | null }
+
+type Paused = { device: string, chat: string, after: int, live: chatTail.Told | null, wait: chatTail.Wait | null }
 
 type Sight = { full: json.Value, devices: string[], blind: int[] }
 
-type OpenChat = { id: string, name: ChatName, daemonDir: string, log: chatLog.ChatLog, watchers: Map<int, Watcher>, tail: seatProjections.SessionTailV1 | null, partials: int, transcriptStat: chatLog.Stat | null, tailStat: chatLog.Stat | null, nextLook: clock.Mark | null, draining: bool, firstRead: bool }
+type OpenChat = { id: string, name: ChatName, daemonDir: string, log: chatLog.ChatLog, watchers: Map<int, Watcher>, tail: seatProjections.SessionTailV1 | null, partials: int, tailStat: chatLog.Stat | null, looked: clock.Mark | null, nextLook: clock.Mark | null, draining: bool, firstRead: bool, leftAt: clock.Mark | null }
 
 type Spoke = { held: chatLog.LineFate | null, from: int, to: int }
 
+type Wanted = "facts" | "end" | "whole"
+
 let chats: Map<string, OpenChat> = new Map()
 let watching: Map<int, string> = new Map()
+let paused: Map<int, Paused> = new Map()
 let sights: Map<string, Sight> = new Map()
 let ended = true
 let folder = ""
@@ -49,6 +58,7 @@ door function begin(at: string) {
   folder = at
   chats = new Map()
   watching = new Map()
+  paused = new Map()
   sights = new Map()
   ended = false
 }
@@ -57,7 +67,12 @@ door function end() {
   ended = true
   chats = new Map()
   watching = new Map()
+  paused = new Map()
   sights = new Map()
+}
+
+function ofCrew(id: string): bool {
+  return id.includes(directory.MATE)
 }
 
 function markOf(chat: OpenChat): int | null {
@@ -65,6 +80,9 @@ function markOf(chat: OpenChat): int | null {
 }
 
 function remembered(mut chat: OpenChat) uses files, shell, clock, random {
+  if (ofCrew(chat.id)) {
+    return
+  }
   const moved = chatKnown.movedOf(chat.id)
   const mark = markOf(chat) ?? (moved == null ? chat.log.before : moved.every ? chat.log.count : chatLog.rebased(chat.log, moved.seen))
   const kept = chatLog.kept(chat.log, mark)
@@ -75,7 +93,7 @@ function remembered(mut chat: OpenChat) uses files, shell, clock, random {
 }
 
 function coveredTo(mut chat: OpenChat, n: int) uses files, shell, clock, random {
-  if (n <= (markOf(chat) ?? chat.log.before)) {
+  if (ofCrew(chat.id) || n <= (markOf(chat) ?? chat.log.before)) {
     return
   }
   const kept = chatLog.kept(chat.log, n)
@@ -89,22 +107,36 @@ function coveredTo(mut chat: OpenChat, n: int) uses files, shell, clock, random 
   }
 }
 
-function tellEntry(mut chat: OpenChat, mut sights: Map<string, Sight>, from: int, device: string, logged: chatLog.Logged) uses files, shell {
-  const entry = chatLines.dressed(logged.entry)
-  let out: Map<string, json.Value> = new Map()
-  out.set("kind", jsonvalue.text("entry"))
-  out.set("chat", jsonvalue.text(chat.id))
+function shownEntry(from: int, chat: string, logged: chatLog.Logged): json.Value uses files, shell {
+  const dressed = chatLines.dressed(logged.entry, machine.readsSignIns(from) ? chat : "")
+  return machine.readsChanges(from) ? chatShown.entry(dressed) : dressed
+}
+
+function lineIn(mut out: Map<string, json.Value>, logged: chatLog.Logged, entry: json.Value) {
   out.set("n", { kind: "int", int: logged.n })
   out.set("at", jsonvalue.text(logged.at))
   out.set("entry", entry)
-  const request = wirecore.at(entry, "request")
-  const agent = wirecore.at(request, "agent_id")
-  const id = wirecore.text(entry, "id")
-  const open = chatLog.openAsk(chat.log, id)
-  if (wirecore.text(entry, "is") != "ask" || agent == null || open == null || open.n != logged.n) {
+}
+
+function asksForAnAgent(chat: OpenChat, logged: chatLog.Logged): bool {
+  if (wirecore.text(logged.entry, "is") != "ask" || wirecore.at(wirecore.at(logged.entry, "request"), "agent_id") == null) {
+    return false
+  }
+  return chatLog.openAsk(chat.log, wirecore.text(logged.entry, "id"))?.n == logged.n
+}
+
+function tellEntry(mut chat: OpenChat, mut sights: Map<string, Sight>, from: int, device: string, logged: chatLog.Logged) uses files, shell {
+  const entry = shownEntry(from, chat.id, logged)
+  let out: Map<string, json.Value> = new Map()
+  out.set("kind", jsonvalue.text("entry"))
+  out.set("chat", jsonvalue.text(chat.id))
+  lineIn(out, logged, entry)
+  if (!asksForAnAgent(chat, logged)) {
     machine.tell(from, jsonvalue.map(out))
     return
   }
+  const request = wirecore.at(entry, "request")
+  const id = wirecore.text(entry, "id")
   const key = `${chat.id} ${id}`
   let sight = sights.get(key) ?? { full: null, devices: [], blind: [] }
   if (sight.blind.includes(from)) {
@@ -115,9 +147,9 @@ function tellEntry(mut chat: OpenChat, mut sights: Map<string, Sight>, from: int
     if (chatLog.missingInput(chat.log, id) == null) {
       sight.full = request
     } else {
-      const input = heldInput(chat, id, agent.kind == "string" ? agent.string : "", wirecore.text(request, "tool_use_id"), wirecore.text(request, "tool_name"))
+      const input = heldInput(chat, id, wirecore.text(request, "agent_id"), wirecore.text(request, "tool_use_id"), wirecore.text(request, "tool_name"))
       if (input != null) {
-        sight.full = { kind: "map", map: { kind: jsonvalue.text("tool"), agent_id: agent, tool_name: wirecore.at(request, "tool_name"), tool_use_id: wirecore.at(request, "tool_use_id"), input } }
+        sight.full = { kind: "map", map: { kind: jsonvalue.text("tool"), agent_id: wirecore.at(request, "agent_id"), tool_name: wirecore.at(request, "tool_name"), tool_use_id: wirecore.at(request, "tool_use_id"), input } }
       }
     }
   }
@@ -144,30 +176,46 @@ function heldInput(chat: OpenChat, requestId: string, agentId: string, callId: s
   return live && ask.input != null && ask.input.kind == "map" ? ask.input : null
 }
 
+function tellPartial(mut chat: OpenChat, from: int, partial: chatTail.LivePartial) uses files, shell {
+  chat.partials += 1
+  machine.tell(from, jsonvalue.map({ kind: jsonvalue.text("partial"), chat: jsonvalue.text(chat.id), offset: { kind: "int", int: partial.offset }, row: machine.readsChanges(from) ? chatShown.partial(partial.row) : partial.row }))
+}
+
+function tellWait(chat: OpenChat, mut watcher: Watcher) uses files, shell {
+  const wait = machine.readsWaits(watcher.from) && chatLog.startAt(chat.log, chat.log.count + 1).within != null ? chatTail.waitOf(chat.tail) : null
+  if (wait?.words == watcher.wait?.words && wait?.until == watcher.wait?.until) {
+    return
+  }
+  watcher.wait = wait
+  let told: Map<string, json.Value> = new Map()
+  if (wait != null) {
+    const until = wait.until
+    told.set("words", jsonvalue.text(wait.words))
+    if (until != null) told.set("until", jsonvalue.text(until))
+  }
+  machine.tell(watcher.from, jsonvalue.map({ kind: jsonvalue.text("waits"), chat: jsonvalue.text(chat.id), wait: wait == null ? null : jsonvalue.map(told) }))
+}
+
 function stream(mut chat: OpenChat, mut watcher: Watcher) uses files, shell {
   if (watcher.left || !watcher.told || watcher.sent < chat.log.count) {
     return
   }
   const retraction = chatTail.retractionOf(chat.name.session, watcher.live, chat.tail, chat.partials)
-  if (retraction != null) {
-    chat.partials += 1
-    machine.tell(watcher.from, jsonvalue.map({ kind: jsonvalue.text("partial"), chat: jsonvalue.text(chat.id), offset: { kind: "int", int: retraction.offset }, row: retraction.row }))
-  }
+  if (retraction != null) tellPartial(chat, watcher.from, retraction)
   const text = chatTail.liveTextOf(chat.tail)
-  const shown = text != null && chatLog.holdsText(chat.log, text.message, text.block) ? null : text
+  const shown = text != null && (chat.log.ended != null || chatLog.holdsText(chat.log, text.message, text.block)) ? null : text
   const next = chatTail.partialsOf(chat.name.session, retraction == null ? watcher.live : null, shown, chat.partials)
-  for (const partial of next.partials) {
-    chat.partials += 1
-    machine.tell(watcher.from, jsonvalue.map({ kind: jsonvalue.text("partial"), chat: jsonvalue.text(chat.id), offset: { kind: "int", int: partial.offset }, row: partial.row }))
-  }
+  for (const partial of next.partials) tellPartial(chat, watcher.from, partial)
   watcher.live = next.told
+  tellWait(chat, watcher)
 }
 
 function burst(mut chat: OpenChat, mut sights: Map<string, Sight>, watcher: Watcher, from: int, to: int): int uses files, shell {
+  const read = chatLog.reader(chat.log, from)
   let next = from
   let told = 0
   while (told < BURST_ENTRIES && next <= to) {
-    const logged = chatLog.entry(chat.log, next)
+    const logged = read(next)
     if (logged == null) {
       break
     }
@@ -199,6 +247,7 @@ function pumpOne(mut chat: OpenChat, mut sights: Map<string, Sight>, mut watcher
         break
       }
       watcher.told = true
+      coveredTo(chat, watcher.sent)
       let out: Map<string, json.Value> = new Map()
       out.set("kind", jsonvalue.text("watching"))
       out.set("chat", jsonvalue.text(chat.id))
@@ -233,29 +282,98 @@ function pumpOne(mut chat: OpenChat, mut sights: Map<string, Sight>, mut watcher
   stream(chat, watcher)
 }
 
-function refreshed(mut chat: OpenChat, now: int): int uses files, shell, clock, random {
-  const gained = chatLog.readAll(chat.log, now)
-  chat.transcriptStat = chatLog.statOf(chat.log.transcript)
+function neededBy(watchers: Map<int, Watcher>): int {
+  let needed = chatLog.NO_READER
+  for (const watcher of watchers.values()) {
+    needed = min(needed, watcher.sent + 1)
+    for (const page of watcher.pages) {
+      needed = min(needed, page.next)
+    }
+  }
+  return needed
+}
+
+function refreshed(mut chat: OpenChat, now: int): bool uses files, shell, clock, random {
+  const gained = chatLog.readAll(chat.log, now) > 0
   chat.firstRead = true
   remembered(chat)
-  if (gained > 0) {
-    directory.chatChanged()
-  }
+  if (gained && chat.watchers.size == 0) chat.leftAt = clock.mark()
   return gained
 }
 
-function opened(held: OpenChat | null, at: string, id: string, name: ChatName, transcript: string, whole: bool, daemonDir: string, now: int): OpenChat uses files, shell, clock, random {
-  if (held != null && (held.log.whole || !whole)) {
-    return held
+function rousedFor(mut chat: OpenChat) {
+  if (chat.watchers.size == 0) {
+    return
   }
-  const known = chatKnown.of(id)
-  const log = chatLog.openChatLog(id, name.session, transcript, record.joined(record.joined(record.joined(at, "chat"), "asks"), `${id}.jsonl`), daemonDir, whole, chatKnown.sinceOf(), known)
-  let chat: OpenChat = { id, name, daemonDir, log, watchers: held?.watchers ?? new Map(), tail: null, partials: 0, transcriptStat: null, tailStat: null, nextLook: null, draining: false, firstRead: false }
-  refreshed(chat, now)
+  chat.draining = true
+  for (const from of chat.watchers.keys()) machine.nudge(from)
+}
+
+function listTold(id: string, gained: bool) {
+  if (gained && !ofCrew(id)) directory.chatChanged()
+}
+
+function logOf(at: string, id: string, name: ChatName, transcript: string, whole: bool, daemonDir: string): chatLog.ChatLog uses files, shell {
+  return chatLog.openChatLog(id, name.session, transcript, filesPath.join(filesPath.join(filesPath.join(at, "chat"), "asks"), `${id}.jsonl`), daemonDir, whole, chatKnown.sinceOf(), chatKnown.of(id))
+}
+
+function openedWith(held: OpenChat | null, id: string, name: ChatName, daemonDir: string, log: chatLog.ChatLog): OpenChat uses files, shell, clock, random {
+  const watched = held != null && held.watchers.size > 0 ? held : null
+  let chat: OpenChat = { id, name, daemonDir, log, watchers: held?.watchers ?? new Map(), tail: watched?.tail ?? null, partials: watched?.partials ?? 0, tailStat: watched?.tailStat ?? null, looked: watched?.looked ?? null, nextLook: null, draining: watched != null, firstRead: false, leftAt: watched == null ? clock.mark() : null }
+  chat.log.needed = neededBy(chat.watchers)
+  listTold(id, refreshed(chat, clock.now()))
   return chat
 }
 
-function leave(mut chats: Map<string, OpenChat>, mut watching: Map<int, string>, from: int) {
+function opened(held: OpenChat | null, at: string, id: string, name: ChatName, transcript: string, whole: bool, daemonDir: string): OpenChat uses files, shell, clock, random {
+  if (held != null && (held.log.whole || !whole)) {
+    return held
+  }
+  return openedWith(held, id, name, daemonDir, logOf(at, id, name, transcript, whole, daemonDir))
+}
+
+door function toRead(id: string, wanted: Wanted): string | null uses files {
+  const log = chats.get(id)?.log ?? null
+  const serves = log != null && (log.whole || (wanted != "whole" && (log.standing == null || (wanted == "facts" && chatLog.sameStat(chatLog.statOf(log.transcript), log.stat)))))
+  return ended || serves ? null : folder
+}
+
+function pack(mut chat: OpenChat) {
+  if (!chatLog.packed(chat.log)) chatLog.pack(chat.log, markOf(chat) ?? chat.log.before)
+}
+
+door function taken(id: string, name: ChatName, daemonDir: string, log: chatLog.ChatLog): bool uses files, shell, clock, random {
+  const held = chats.get(id)
+  if (ended || held?.log.whole == true || (held != null && held.log.standing == null && !log.whole)) {
+    return true
+  }
+  if (!chatLog.journalStands(log)) {
+    return false
+  }
+  let chat = openedWith(held, id, name, daemonDir, log)
+  if (chat.watchers.size == 0 && !log.whole) pack(chat)
+  chats.set(id, chat)
+  listTold(id, true)
+  return true
+}
+
+function read(id: string, name: ChatName, transcript: string, wanted: Wanted, daemonDir: string) uses files, shell, clock, random {
+  const at = toRead(id, wanted)
+  if (at == null) {
+    return
+  }
+  while (true) {
+    let log = logOf(at, id, name, transcript, wanted == "whole", daemonDir)
+    log.active = wanted == "end"
+    chatLog.readAhead(log)
+    if (taken(id, name, daemonDir, log)) {
+      return
+    }
+  }
+}
+
+function leave(mut chats: Map<string, OpenChat>, mut watching: Map<int, string>, mut paused: Map<int, Paused>, from: int) uses clock {
+  paused.delete(from)
   const id = watching.get(from)
   if (id == null) {
     return
@@ -267,43 +385,170 @@ function leave(mut chats: Map<string, OpenChat>, mut watching: Map<int, string>,
   }
   let chat: OpenChat = held
   chat.watchers.delete(from)
+  chat.log.needed = neededBy(chat.watchers)
   if (chat.watchers.size == 0) {
     chat.tail = null
     chat.tailStat = null
+    chat.leftAt = clock.mark()
   }
   chats.set(id, chat)
 }
 
-door function unwatchSocket(from: int) {
-  leave(chats, watching, from)
+door function unwatchSocket(from: int) uses clock {
+  leave(chats, watching, paused, from)
 }
 
-door function watch(from: int, device: string, chat: string, after: int, least: int | null) uses files, shell, clock, random {
+door function pause(from: int): bool uses clock {
+  const id = watching.get(from)
+  const watcher = id == null ? null : chats.get(id)?.watchers.get(from) ?? null
+  if (id == null || watcher == null) {
+    return true
+  }
+  if (!watcher.told || watcher.pages.length > 0) {
+    return false
+  }
+  leave(chats, watching, paused, from)
+  paused.set(from, { device: watcher.device, chat: id, after: watcher.sent, live: watcher.live, wait: watcher.wait })
+  return true
+}
+
+door function endTells(id: string, after: int, least: int | null): bool uses files, shell {
+  const held = chats.get(id)
+  return held != null && chatLog.fromEnd(held.log, after, least, waitingIn(held)) != null
+}
+
+function readFor(chat: string, after: int, least: int | null) uses files, shell, clock, random {
+  const name = chatNameOf(chat)
+  const place = name == null ? null : directory.watched(chat)
+  if (name == null || place == null) {
+    return
+  }
+  const id = chatIdOf(name)
+  if (endTells(id, after, least)) {
+    return
+  }
+  read(id, name, place.transcript, "end", place.daemonDir)
+  if (!endTells(id, after, least)) read(id, name, place.transcript, "whole", place.daemonDir)
+}
+
+function watch(from: int, device: string, chat: string, after: int, least: int | null) uses files, shell, clock, random {
+  readFor(chat, after, least)
+  watches(from, device, chat, after, least, false)
+}
+
+function peek(from: int, chat: string, after: int, least: int | null) uses files, shell, clock, random {
+  readFor(chat, after, least)
+  tellAhead(from, chat, after, least)
+}
+
+door function tellAhead(from: int, chat: string, after: int, least: int | null) uses files, shell, clock, random {
   if (ended) {
     return
   }
-  leave(chats, watching, from)
   const name = chatNameOf(chat)
-  const place = name == null ? null : directory.place(chat)
+  const place = name == null ? null : directory.watched(chat)
+  let start: chatLog.WindowStart = { first: after + 1, within: null }
+  let lines: json.Value[] = []
+  if (name != null && place != null) {
+    const id = chatIdOf(name)
+    const held = chats.get(id)
+    const kept = held == null ? null : chatLog.fromEnd(held.log, after, least, waitingIn(held))
+    let open = held != null && kept != null ? held : opened(held, folder, id, name, place.transcript, true, place.daemonDir)
+    start = kept ?? chatLog.fromEnd(open.log, after, least, waitingIn(open)) ?? start
+    if (open.log.count - start.first < A_PEEK_BRINGS_ENTRIES) {
+      const read = chatLog.reader(open.log, start.first)
+      for (let n = start.first; n <= open.log.count; n += 1) {
+        const logged = read(n)
+        if (logged == null || asksForAnAgent(open, logged)) break
+        let line: Map<string, json.Value> = new Map()
+        lineIn(line, logged, shownEntry(from, open.id, logged))
+        lines.push(jsonvalue.map(line))
+      }
+    }
+    if (open.watchers.size == 0) open.leftAt = clock.mark()
+    chats.set(id, open)
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("kind", jsonvalue.text("peeked"))
+  out.set("chat", jsonvalue.text(chat))
+  windowFields(start, out)
+  out.set("entries", { kind: "list", list: lines })
+  machine.tell(from, jsonvalue.map(out))
+}
+
+function resume(from: int) uses files, shell, clock, random {
+  const was = pausedAt(from)
+  if (was == null) {
+    return
+  }
+  readFor(was.chat, was.after, null)
+  watches(from, was.device, was.chat, was.after, null, true)
+}
+
+door function pausedAt(from: int): Paused | null {
+  return paused.get(from)
+}
+
+door function watches(from: int, device: string, chat: string, after: int, least: int | null, resumes: bool) uses files, shell, clock, random {
+  const was = resumes ? paused.get(from) : null
+  if (ended || (resumes && was == null)) {
+    return
+  }
+  leave(chats, watching, paused, from)
+  const name = chatNameOf(chat)
+  const place = name == null ? null : directory.watched(chat)
   if (name == null || place == null) {
     machine.tell(from, jsonvalue.map({ kind: jsonvalue.text("gone"), chat: jsonvalue.text(chat) }))
     return
   }
   const id = chatIdOf(name)
-  let open = opened(chats.get(id), folder, id, name, place.transcript, true, place.daemonDir, clock.now())
+  const held = chats.get(id)
+  const kept = held == null ? null : chatLog.fromEnd(held.log, after, least, waitingIn(held))
+  let open = held != null && kept != null ? held : opened(held, folder, id, name, place.transcript, true, place.daemonDir)
   if (after > open.log.count) {
     machine.tell(from, jsonvalue.map({ kind: jsonvalue.text("gone"), chat: jsonvalue.text(chat) }))
     return
   }
-  const start: chatLog.WindowStart = after > 0 || least == null ? { first: after + 1, within: null } : chatLog.windowOf(open.log, least ?? 0, waitingIn(open))
-  let watcher: Watcher = { from, device, start, pages: [], sent: start.first - 1, told: false, left: false, live: null }
-  open.tail = open.daemonDir == "" ? null : seatProjections.readSessionTail(open.name.session, open.daemonDir)
+  const start: chatLog.WindowStart = kept ?? chatLog.fromEnd(open.log, after, least, waitingIn(open)) ?? { first: after + 1, within: null }
+  let watcher: Watcher = { from, device, start, pages: [], sent: start.first - 1, told: resumes, left: false, live: was?.live ?? null, wait: was?.wait ?? null }
   open.tailStat = open.daemonDir == "" ? null : chatLog.statOf(seatProjections.sessionTailPath(open.name.session, open.daemonDir))
+  open.tail = open.daemonDir == "" ? null : seatProjections.readSessionTail(open.name.session, open.daemonDir)
   pumpOne(open, sights, watcher)
   if (unfinished(open, watcher)) open.draining = true
   open.watchers.set(from, watcher)
+  open.log.needed = neededBy(open.watchers)
+  open.leftAt = null
   chats.set(id, open)
   watching.set(from, id)
+  doorClock.within(0)
+}
+
+door function watched(): string[] {
+  return watching.values()
+}
+
+door function watchedBy(from: int): string | null {
+  return watching.get(from)
+}
+
+door function letGo() uses clock {
+  const now = clock.mark()
+  for (const [id, held] of chats) {
+    const left = held.leftAt
+    if (left == null || now - left < (held.log.whole ? KEPT_AFTER_MS : STOOD_AFTER_MS)) {
+      continue
+    }
+    if (ofCrew(id)) {
+      chats.delete(id)
+      continue
+    }
+    if (chatLog.packed(held.log)) {
+      continue
+    }
+    let open: OpenChat = held
+    pack(open)
+    chats.set(id, open)
+  }
 }
 
 function waitingIn(chat: OpenChat): string[] uses files, shell {
@@ -319,7 +564,22 @@ function waitingIn(chat: OpenChat): string[] uses files, shell {
   return lines
 }
 
-door function earlier(from: int, chat: string, before: int, least: int) uses files, shell {
+door function pageLacks(from: int, chat: ChatName, before: int, least: int): bool {
+  const id = watching.get(from)
+  const held = id == null ? null : chats.get(id)
+  return held != null && !ended && held.id == chatIdOf(chat) && held.watchers.has(from) && before <= held.log.count + 1 && chatLog.pageFrom(held.log, before, least) == null
+}
+
+function earlier(from: int, chat: string, before: int, least: int) uses files, shell, clock, random {
+  const name = chatNameOf(chat)
+  const place = name == null ? null : directory.watched(chat)
+  if (name != null && place != null && pageLacks(from, name, before, least)) {
+    read(chatIdOf(name), name, place.transcript, "whole", place.daemonDir)
+  }
+  pages(from, chat, before, least)
+}
+
+door function pages(from: int, chat: string, before: int, least: int) uses files, shell, clock, random {
   if (ended) {
     return
   }
@@ -331,48 +591,65 @@ door function earlier(from: int, chat: string, before: int, least: int) uses fil
     machine.tell(from, jsonvalue.map({ kind: jsonvalue.text("gone"), chat: jsonvalue.text(chat) }))
     return
   }
-  let open: OpenChat = held
+  let open: OpenChat = chatLog.pageFrom(held.log, before, least) != null ? held : opened(held, folder, held.id, held.name, held.log.transcript, true, held.daemonDir)
   let paged: Watcher = watcher
   const start = chatLog.page(open.log, before, least)
   paged.pages.push({ next: start.first, last: before - 1, before, start })
   open.draining = true
   open.watchers.set(from, paged)
+  open.log.needed = neededBy(open.watchers)
   chats.set(open.id, open)
 }
 
-door function unwatch(from: int) {
+door function unwatch(from: int) uses clock {
   if (!ended) {
-    leave(chats, watching, from)
+    leave(chats, watching, paused, from)
+  }
+}
+
+function lookSoon(mut chats: Map<string, OpenChat>, sessionId: string, beatAt: clock.Mark | null) {
+  for (const [id, open] of chats) {
+    const stands = open.nextLook
+    if (open.name.session.split(directory.MATE)[0] != sessionId || open.watchers.size == 0 || stands == null) {
+      continue
+    }
+    const looked = open.looked
+    const next = beatAt == null || looked == null || beatAt - looked >= LIVE_BEAT_MS ? null : looked + LIVE_BEAT_MS
+    if (next != null && next >= stands) {
+      continue
+    }
+    chats.set(id, { ...open, nextLook: next })
+    for (const from of open.watchers.keys()) machine.nudge(from)
   }
 }
 
 door function changed(sessionId: string) {
-  if (ended) return
-  for (const [id, open] of chats) {
-    if (open.name.session == sessionId && open.watchers.size > 0) {
-      chats.set(id, { ...open, nextLook: null })
-    }
+  if (!ended) {
+    lookSoon(chats, sessionId, null)
   }
 }
 
-door function pump(from: int): bool uses files, shell, clock, random {
-  if (ended) {
-    return false
+door function streamed(tail: seatProjections.SessionTailV1) uses clock {
+  if (!ended) {
+    lookSoon(chats, tail.sessionId, chatTail.liveTextOf(tail) == null ? null : clock.mark())
   }
+}
+
+door function pump(from: int): int uses files, shell, clock, random {
   const id = watching.get(from)
-  const held = id == null ? null : chats.get(id)
+  const held = ended || id == null ? null : chats.get(id)
   if (held == null) {
-    return false
+    return doorClock.LONGEST_MS
   }
   let open: OpenChat = held
   const now = clock.mark()
-  const next = open.nextLook
-  const looks = next == null || now >= next
-  if (!looks && !open.draining) return false
+  let next = open.nextLook ?? now
+  const looks = now >= next
+  if (!looks && !open.draining) return next - now
   if (looks) {
-    let active = next == null
-    if (!chatLog.sameStat(chatLog.statOf(open.log.transcript), open.transcriptStat)) {
-      refreshed(open, clock.now())
+    let active = open.nextLook == null
+    if (!chatLog.sameStat(chatLog.statOf(open.log.transcript), open.log.stat)) {
+      listTold(open.id, refreshed(open, clock.now()))
       active = true
     }
     if (open.daemonDir != "") {
@@ -383,22 +660,37 @@ door function pump(from: int): bool uses files, shell, clock, random {
         open.tail = seatProjections.readSessionTail(open.name.session, open.daemonDir)
       }
     }
-    open.nextLook = now + (active || chatTail.liveTextOf(open.tail) != null ? FEED_BEAT_MS : IDLE_BEAT_MS)
+    open.looked = now
+    next = now + (active || chatTail.liveTextOf(open.tail) != null ? FEED_BEAT_MS : IDLE_BEAT_MS)
+    open.nextLook = next
   }
+  let owed = false
   open.draining = false
   for (const key of open.watchers.keys()) {
     const watcher = open.watchers.get(key)
     if (watcher == null) continue
     let w: Watcher = watcher
     pumpOne(open, sights, w)
-    if (unfinished(open, w)) open.draining = true
+    if (unfinished(open, w)) {
+      open.draining = true
+      if (key == from) owed = true
+    }
     open.watchers.set(key, w)
   }
+  open.log.needed = neededBy(open.watchers)
   chats.set(open.id, open)
-  return open.draining
+  return owed ? HELD_WAIT_MS : max(HELD_WAIT_MS, next - clock.mark())
 }
 
-door function listed(placed: directory.Placed[]) uses files, shell, clock, random {
+function listed(placed: directory.Placed[]) uses files, shell, clock, random {
+  for (const one of placed) {
+    const name: ChatName = { profile: one.profile, session: one.session }
+    read(chatIdOf(name), name, one.transcript, "facts", one.daemonDir)
+  }
+  looked(placed)
+}
+
+door function looked(placed: directory.Placed[]) uses files, shell, clock, random {
   if (ended) {
     return
   }
@@ -407,18 +699,44 @@ door function listed(placed: directory.Placed[]) uses files, shell, clock, rando
     const id = chatIdOf({ profile: one.profile, session: one.session })
     const held = chats.get(id)
     if (held == null) {
-      chats.set(id, opened(null, folder, id, { profile: one.profile, session: one.session }, one.transcript, false, one.daemonDir, now))
-    } else if (!chatLog.sameStat(chatLog.statOf(held.log.transcript), held.transcriptStat)) {
+      chats.set(id, opened(null, folder, id, { profile: one.profile, session: one.session }, one.transcript, false, one.daemonDir))
+    } else if (!chatLog.sameStat(chatLog.statOf(held.log.transcript), held.log.stat)) {
       let open: OpenChat = held
-      refreshed(open, now)
+      if (refreshed(open, now)) rousedFor(open)
       chats.set(id, open)
     }
   }
 }
 
+door function finished(chat: string): chatEntries.Finished | null {
+  const held = chats.get(chat)
+  return held == null ? null : chatLog.finished(held.log)
+}
+
+door function turnsOfCall(chat: string, call: string): string[] {
+  const held = chats.get(chat)
+  return held == null ? [] : chatLog.turnsOfCall(held.log, call)
+}
+
+door function picture(chat: string, id: string): chatPictures.Kept | null uses files, shell, clock, random {
+  const name = chatNameOf(chat)
+  const place = name == null || chatIdOf(name) != chat ? null : directory.place(chat)
+  if (ended || name == null || place == null) {
+    return null
+  }
+  const held = chats.get(chat)
+  const kept = held == null ? null : chatLog.picture(held.log, id)
+  if (kept != null) {
+    return kept
+  }
+  const open = opened(held, folder, chat, name, place.transcript, true, place.daemonDir)
+  chats.set(chat, open)
+  return chatLog.picture(open.log, id)
+}
+
 door function facts(chat: string): chatLog.Facts | null {
   const stored = chatKnown.of(chat)
-  const fallback: chatLog.Facts | null = stored == null ? null : { head: stored.head, last: null, unread: stored.unread }
+  const fallback: chatLog.Facts | null = stored == null ? null : { head: stored.head, last: null, unread: stored.unread, ended: stored.read?.ended ?? null, doing: null }
   const held = chats.get(chat)
   if (held == null) {
     return fallback
@@ -427,6 +745,13 @@ door function facts(chat: string): chatLog.Facts | null {
   const live = chatLog.factsAt(open.log, markOf(open) ?? open.log.before)
   chats.set(chat, open)
   return live == null || (fallback != null && live.head < fallback.head) ? fallback : live
+}
+
+function endingNow(chat: string): int | null uses files, shell, clock, random {
+  const name = chatNameOf(chat)
+  const place = directory.place(chat)
+  if (name != null && place != null) looked([{ ...name, transcript: place.transcript, daemonDir: place.daemonDir }])
+  return facts(chat)?.ended?.n
 }
 
 door function ready(): bool {
@@ -453,6 +778,11 @@ door function shownChildCall(from: int, device: string, chat: string, requestId:
   return sight != null && sight.devices.includes(device) && !sight.blind.includes(from) ? sight.full : null
 }
 
+door function refusedTurn(chat: string): chatLog.Refused | null uses files {
+  const held = chats.get(chat)
+  return held == null ? null : chatLog.refusedTurn(held.log)
+}
+
 door function readFromItsTranscript(chat: string): bool uses files, shell, clock, random {
   const name = chatNameOf(chat)
   const place = name == null ? null : directory.place(chat)
@@ -460,12 +790,15 @@ door function readFromItsTranscript(chat: string): bool uses files, shell, clock
   if (name == null || (held == null && (place == null || ended))) {
     return false
   }
-  let open: OpenChat = held ?? opened(null, folder, chat, name, place?.transcript ?? "", false, place?.daemonDir ?? "", clock.now())
+  let open: OpenChat = held ?? opened(null, folder, chat, name, place?.transcript ?? "", false, place?.daemonDir ?? "")
   let rounds = 0
   while (rounds < 4) {
     rounds += 1
     chatLog.fromItsTranscript(open.log)
-    refreshed(open, clock.now())
+    if (refreshed(open, clock.now())) {
+      rousedFor(open)
+      directory.chatChanged()
+    }
     if (chatLog.fromItsTranscript(open.log)) {
       break
     }
@@ -518,15 +851,14 @@ door function asks(chat: string, read: seatProjections.SessionAsksV1 | null) use
     return
   }
   let open: OpenChat = held
-  const gained = chatLog.asked(open.log, chatLog.asksHeard(chat, read), clock.now())
+  const gained = chatLog.asked(open.log, chatLog.asksHeard(chat, read), clock.now()) > 0
   remembered(open)
-  if (!open.log.whole) {
-    refreshed(open, clock.now())
-  }
-  chats.set(chat, open)
-  if (gained > 0) {
+  const read = !open.log.whole && refreshed(open, clock.now())
+  if (gained || read) {
+    rousedFor(open)
     directory.chatChanged()
   }
+  chats.set(chat, open)
 }
 
 door function left(chat: string) uses files, shell, clock, random {

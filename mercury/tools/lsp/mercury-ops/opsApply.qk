@@ -20,44 +20,6 @@ function refused(result: ideResult.Note, evidence: string, applyRefusal: bool): 
   return out
 }
 
-function planRefusalOf(env: opsTypes.OpEnv, token: string, planned: opsPreview.Planned[], plannedFiles: workspaceEditApply.FileEdits[], snapshots: Map<string, string>): opsTypes.OpOutput | null uses files, shell, network, random {
-  const givenPlan = (env.input.plan ?? "").trim()
-  if (env.input.plan != null && givenPlan != "") {
-    if (givenPlan != token) {
-      return refused(ideLspText.lspStalePlan(givenPlan, planned.length), "stale plan \u{2014} nothing written", true)
-    }
-    return null
-  }
-  let unread: string[] = []
-  for (const file of plannedFiles) {
-    if (file.create) {
-      continue
-    }
-    const abs = opsShared.uriToFilePath(file.uri)
-    const touched = opsReadKnowledge.touchedLinesOf(file)
-    if (opsReadKnowledge.readKnowledgeHolds(env.seat, abs, snapshots.get(abs) ?? "", touched)) {
-      continue
-    }
-    let first = touched[0].start
-    let last = touched[0].end
-    for (const range of touched) {
-      first = math.min(first, range.start)
-      last = math.max(last, range.end)
-    }
-    unread.push(`  ${opsShared.displayPathFor(env.cwd, abs)} (lines ${first == last ? String(first) : `${first}-${last}`})`)
-  }
-  if (unread.length == 0) {
-    return null
-  }
-  if (languageRefactor(env)) {
-    let preview = opsPreview.previewOf(env, env.operation, plannedFiles, snapshots, prompts.LSP_PURPOSE_SAME_CHANGE)
-    const header = ideResult.join(ideLspWords.APPLY_NEEDS, "\n", ideResult.verbatim(unread.join("\n") + "\n"))
-    opsTypes.decorate(preview, header, ideResult.verbatim(""))
-    return preview
-  }
-  return refused(ideLspText.lspReadBeforeEdit(unread.length, unread.join("\n")), "read-before-edit refusal \u{2014} nothing written", true)
-}
-
 function commitFailureOf(env: opsTypes.OpEnv, commit: changeSetCommit.CommitOutcome, planned: opsPreview.Planned[]): opsTypes.OpOutput | null uses files {
   if (commit.kind == "stale") {
     const first = commit.stalePaths.length > 0 ? commit.stalePaths[0] : planned[0].abs
@@ -74,13 +36,13 @@ function commitFailureOf(env: opsTypes.OpEnv, commit: changeSetCommit.CommitOutc
     for (const p of commit.divergedPaths) {
       diverged.push(opsShared.displayPathFor(env.cwd, p))
     }
-    let landed: string[] = []
-    for (const p of commit.landedPaths) {
-      landed.push(opsShared.displayPathFor(env.cwd, p))
+    let restored: string[] = []
+    for (const p of commit.restoredPaths) {
+      restored.push(opsShared.displayPathFor(env.cwd, p))
     }
-    let out = opsTypes.paired(ideLspText.lspApplyIndeterminate(commit.reason, diverged.join(", "), landed.join(", ")), commit.landedPaths.length, commit.landedPaths.length, "indeterminate", "commit indeterminate \u{2014} re-read before relying")
-    out.applied = commit.landedPaths.length > 0 ? 1 : 0
-    out.written = commit.landedPaths
+    let out = opsTypes.paired(ideLspText.lspApplyIndeterminate(commit.reason, diverged.join(", "), restored.join(", ")), commit.divergedPaths.length, commit.divergedPaths.length, "indeterminate", "commit indeterminate \u{2014} re-read before relying")
+    out.applied = 0
+    out.written = commit.divergedPaths
     return out
   }
   return null
@@ -131,17 +93,14 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
     return unchanged
   }
   const token = opsPreview.planTokenOf(planned)
-  const planRefusal = planRefusalOf(env, token, planned, plannedFiles, snapshots)
-  if (planRefusal != null) {
-    return planRefusal
+  const givenPlan = (env.input.plan ?? "").trim()
+  if (givenPlan != "" && givenPlan != token) {
+    return refused(ideLspText.lspStalePlan(givenPlan, planned.length), "stale plan \u{2014} nothing written", true)
   }
   const proof = toolHooks.proofFor(env.seat, useId, planned.map(file => file.abs))
   const cleared = proof.cleared
   if (cleared == null) {
     return opsTypes.unjudged(proof.unjudged)
-  }
-  for (const file of planned) {
-    fileHistory.fileHistoryTrackEdit(file.abs, useId)
   }
   let existing: string[] = []
   for (const file of planned) {
@@ -166,11 +125,7 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
   }
   let writes: afterWrite.Write[] = []
   for (const p of planned) {
-    try {
-      fileStateCache.set(env.seat, p.abs, fileStateCache.held(p.newText, files.stat(p.abs).modified / 1000000, null, null, false, false))
-    } catch (e: NotFound | Denied) {
-    }
-    snapshotRing.rememberAnchoredSnapshot(owner, snapshotAnchor.mintFileAnchor(p.newText), p.newText, p.abs, clock.now())
+    fileStateCache.wrote(env.seat, { path: p.abs, before: p.originalText, after: p.newText, modified: commit.modified.get(p.abs) ?? 0, changes: null, seen: null, stated: [] })
     seenLines.dropSeenLines(owner, p.abs)
     let before: string | null = null
     if (!p.create) {
@@ -193,7 +148,11 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
   let note = ""
   let stabilized = ""
   if (refactor) {
-    const summary = refactorFeedback.feedbackSummary(env.cwd, baseline, refactorFeedback.collectFeedback(w, written, true))
+    let summary = refactorFeedback.feedbackSummary(env.cwd, baseline, refactorFeedback.collectFeedback(w, written, true))
+    if (summary.errors > 0 && written.length > 1) {
+      refactorFeedback.quieted(w, written)
+      summary = refactorFeedback.feedbackSummary(env.cwd, baseline, refactorFeedback.collectFeedback(w, written, true))
+    }
     lead = `${summary.lead}${prefix}`
     note = summary.text
   } else {

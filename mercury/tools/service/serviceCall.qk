@@ -2,7 +2,7 @@ failure Needs { field: string }
 
 function describeRecord(r: serviceContracts.ServiceRecord): resultText.Pair {
   let lines: resultText.Pair[] = [
-    resultText.data(`${r.spec.name} — ${r.state}${r.pid != null && r.pid != 0 ? ` (pid ${r.pid})` : ""}`),
+    resultText.data(`${r.spec.name} — ${r.state}${serviceContracts.shownPid(r)}`),
     resultText.format(serviceResultWords.COMMAND, [["command", r.spec.command], ["args", r.spec.args.join(" ")]]),
     resultText.format(serviceResultWords.CWD, [["cwd", r.spec.cwd]]),
     resultText.format(serviceResultWords.DETAIL, [["life", r.spec.lifecycle], ["restart", r.spec.restart], ["count", `${r.restartCount}`], ["pty", r.spec.pty == true ? serviceResultWords.PTY.today : ""]])
@@ -13,9 +13,13 @@ function describeRecord(r: serviceContracts.ServiceRecord): resultText.Pair {
   }
   const stoppedAt = r.stoppedAt ?? 0
   if (stoppedAt != 0) {
-    lines.push(resultText.format(serviceResultWords.STOPPED_AT, [["time", dates.format(stoppedAt) ?? ""], ["exit", r.lastExitCode != null ? ` (exit ${r.lastExitCode})` : ""]]))
+    lines.push(resultText.format(serviceResultWords.STOPPED_AT, [["time", dates.format(stoppedAt) ?? ""], ["exit", ended(r, " (", ")")]]))
   }
   lines.push(resultText.format(serviceResultWords.LOG, [["file", r.logFile]]))
+  const unsaved = r.unsavedBytes ?? 0
+  if (unsaved > 0) {
+    lines.push(resultText.format(serviceResultWords.UNSAVED, [["count", `${unsaved}`]]))
+  }
   lines.push(resultText.format(serviceResultWords.REF, [["name", r.spec.name]]))
   if (r.spec.readiness.length > 0) {
     lines.push(resultText.format(serviceResultWords.CONDITIONS, [["mode", r.spec.readinessMode]]))
@@ -24,6 +28,20 @@ function describeRecord(r: serviceContracts.ServiceRecord): resultText.Pair {
     }
   }
   return resultText.join(lines, "\n")
+}
+
+function ended(r: serviceContracts.ServiceRecord, before: string, after: string): string {
+  const words = serviceContracts.exitWords(r)
+  return words == "" ? "" : `${before}${words}${after}`
+}
+
+function untilWhen(lifecycle: serviceContracts.ServiceLifecycle, seat: string): resultText.Pair {
+  const fork = crew.agentNamed(seat)?.fork == true
+  const run = (seat == "" || fork) && runnerPorts.state().inputClosed
+  if (lifecycle == "session" && (run || seat != "")) {
+    return run ? serviceResultWords.TURN : fork ? serviceResultWords.FORK : serviceResultWords.SEAT
+  }
+  return run ? resultText.data("") : serviceResultWords.NOTICE
 }
 
 function wanted(value: string | null, field: string): string fails Needs {
@@ -48,20 +66,27 @@ function logView(lines: string[], empty: resultText.Pair, logs: serviceManager.L
   return resultText.join([lines.length > 0 ? resultText.data(lines.join("\n")) : empty, cursor, more, bytes, resultText.data(state == "" ? "]" : ` · ${state}]`)], "")
 }
 
-function runOp(input: ServiceTool.Input, sessionId: string, owner: string): ServiceTool.Output uses files, shell, network, clock, random fails Needs {
+function programOf(use: tool.Use, spec: serviceContracts.ServiceSpec): commandRoad.Judged uses files, shell, network, clock, random, screen, secrets fails tools.Refused {
+  return commandRoad.program(use, [spec.command, ...spec.args], spec.cwd)
+}
+
+function runOp(input: ServiceTool.Input, sessionId: string, use: tool.Use): ServiceTool.Output uses files, shell, network, clock, random, screen, secrets fails Needs | tools.Refused {
+  const owner = use.seat
   const cwd = filesCwd.getCwd(owner)
   const project = filesCwd.getOriginalCwd()
   switch (input.op) {
     case "start": {
       const name = wanted(input.name, "name")
       const command = wanted(input.command, "command")
-      const started = serviceManager.startService({ name, command, args: input.args ?? [], cwd: input.cwd ?? cwd, project, env: input.env, readiness: input.readiness ?? [], readinessMode: input.readinessMode ?? "all", restart: input.restart ?? "never", lifecycle: input.lifecycle ?? "session", pty: input.pty == true ? true : null }, sessionId, owner)
+      const spec: serviceContracts.ServiceSpec = { name, command, args: input.args ?? [], cwd: input.cwd ?? cwd, project, env: input.env, readiness: input.readiness ?? [], readinessMode: input.readinessMode ?? "all", restart: input.restart ?? "never", lifecycle: input.lifecycle ?? "session", pty: input.pty == true ? true : null }
+      const started = serviceManager.startService(spec, sessionId, owner, programOf(use, spec))
       const record = started.record
       if (record == null) {
         return out("start", { today: started.error, text: started.modelError ?? started.error }, "failed", name)
       }
+      serviceTasks.began(project, record, owner, use.id)
       const hint = record.spec.readiness.length > 0 ? serviceResultWords.WAIT : serviceResultWords.NO_WAIT
-      return out("start", resultText.append(describeRecord(record), hint), record.state, name)
+      return out("start", resultText.join([describeRecord(record), hint, untilWhen(record.spec.lifecycle, owner)], ""), record.state, name)
     }
     case "list": {
       const listed = serviceManager.reconcileAllStrict(project)
@@ -73,7 +98,7 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
       }
       let lines: resultText.Pair[] = []
       for (const r of listed.records) {
-        lines.push(resultText.data(`${r.spec.name} — ${r.state}${r.pid != null && r.pid != 0 ? ` (pid ${r.pid})` : ""}${r.restartCount != 0 ? ` · ${r.restartCount} restart(s)` : ""} · mercury://service/${r.spec.name}`))
+        lines.push(resultText.data(`${r.spec.name} — ${r.state}${serviceContracts.shownPid(r)}${r.restartCount != 0 ? ` · ${r.restartCount} restart(s)` : ""} · mercury://service/${r.spec.name}`))
       }
       for (const u of listed.unreadable) {
         const today = resultText.fill(serviceResultWords.UNREAD.today, [["name", u.name], ["error", u.error]])
@@ -124,7 +149,7 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
           unmet.push(`  · ${s.detail}`)
         }
       }
-      const exited = record.state == "failed" ? resultText.format(serviceResultWords.EXIT, [["code", record.lastExitCode == null ? "?" : `${record.lastExitCode}`]]) : resultText.data("")
+      const exited = record.state == "failed" ? resultText.format(serviceResultWords.EXIT, [["code", record.lastSignal != null ? serviceContracts.exitWords(record) : record.lastExitCode == null ? "?" : `${record.lastExitCode}`]]) : resultText.data("")
       const head = resultText.format(serviceResultWords.UNMET, [["name", name], ["state", record.state]])
       return out("wait", resultText.join([head, resultText.data(unmet.join("\n")), exited, resultText.data(said)], ""), record.state, name)
     }
@@ -163,7 +188,7 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
       const record = answered.record
       let state = "absent"
       if (record != null) {
-        state = `${record.state}${record.pid == null && record.lastExitCode != null ? ` (exit ${record.lastExitCode})` : ""}`
+        state = `${record.state}${record.pid == null ? ended(record, " (", ")") : ""}`
       }
       if (logs.error != "") {
         return out("input", resultText.join([ack, { today: logs.error, text: logs.modelError ?? logs.error }, resultText.data(`[${state}]${said}`)], "\n"), "", name)
@@ -175,61 +200,59 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
     }
     case "stop": {
       const name = wanted(input.name, "name")
-      const result = serviceManager.stopService(project, name)
+      serviceTasks.hold(name, true)
+      const result = serviceManager.stopService(project, name, sessionId)
       const record = result.record
       if (result.error != "" || record == null) {
+        serviceTasks.hold(name, false)
         return out("stop", { today: result.error, text: result.modelError ?? result.error }, "", name)
       }
+      serviceTasks.stopped(project, name, owner)
       const note = result.note != "" ? result.note : record.stopNote ?? ""
-      const words = note != "" ? resultText.append(resultText.data(note), serviceResultWords.NO_AUTO) : resultText.format(serviceResultWords.STOPPED, [["name", name], ["exit", record.lastExitCode != null ? ` · exit ${record.lastExitCode}` : ""]])
+      const words = note != "" ? resultText.append(resultText.data(note), serviceResultWords.NO_AUTO) : resultText.format(serviceResultWords.STOPPED, [["name", name], ["exit", ended(record, " · ", "")]])
       return out("stop", words, record.state, name)
     }
     case "restart": {
       const name = wanted(input.name, "name")
-      const result = serviceManager.restartService(project, name, sessionId, owner)
+      const seat = serviceTasks.seatOf(name) ?? owner
+      serviceTasks.hold(name, true)
+      const result = serviceManager.restartService(project, name, sessionId, owner, spec => programOf(use, spec))
       const record = result.record
       if (record == null) {
+        if (serviceManager.readRecord(project, name)?.pid == null) {
+          serviceTasks.stopped(project, name, owner)
+        } else {
+          serviceTasks.hold(name, false)
+        }
         return out("restart", { today: result.error, text: result.modelError ?? result.error }, "", name)
       }
+      serviceTasks.began(project, record, seat, use.id)
       return out("restart", resultText.append(resultText.format(serviceResultWords.RESTARTED, [["name", name], ["count", `${record.restartCount}`]]), describeRecord(record)), record.state, name)
     }
   }
 }
 
-function argsOf(given: json.Value, key: string): string[] {
-  const v = wirecore.at(given, key)
-  let out: string[] = []
-  if (v != null && v.kind == "list") {
-    for (const item of v.list) {
-      if (item == null || item.kind != "string") {
-        continue
-      }
-      out.push(item.string)
-    }
-  }
-  return out
-}
-
-function textOf(given: json.Value, key: string): string | null {
-  const v = wirecore.at(given, key)
-  return v != null && v.kind == "string" ? v.string : null
-}
-
-function shellTextOf(given: json.Value): string | null uses files, shell {
-  if (wirecore.text(given, "op") != "input") {
-    return bashAst.startedCommandText(textOf(given, "command"), argsOf(given, "args"))
-  }
-  const name = textOf(given, "name")
-  const text = textOf(given, "text")
-  if (name == null || text == null || wirecore.text(given, "mode") == "eof") {
-    return null
+function startedCommands(given: json.Value, _seat: string): bashPermissions.StartedCommand[] uses files, shell {
+  const op = wirecore.text(given, "op")
+  if (op == "start") {
+    const command = bashAst.startedCommandText(wirecore.textOrNull(given, "command"), wirecore.texts(given, "args"))
+    return command == null ? [] : [{ command, cwd: wirecore.textOrNull(given, "cwd") }]
   }
   const project = filesCwd.getOriginalCwd()
-  const record = serviceManager.readRecord(project, name)
-  if (record == null) {
-    return null
+  const name = wirecore.textOrNull(given, "name")
+  const record = name == null || (op != "restart" && op != "input") ? null : serviceManager.readRecord(project, name)
+  if (name == null || record == null) {
+    return []
   }
-  return scripts.scriptSentToProgram([record.spec.command, ...record.spec.args], serviceInputHistory.serviceInputSoFar(serviceInputHistory.serviceInputKey(project, name), text, ServiceTool.runOf(record.pid, record.startedAt)))
+  const spec = record.spec
+  const text = wirecore.textOrNull(given, "text")
+  let command: string | null = null
+  if (op == "restart") {
+    command = bashAst.startedCommandText(spec.command, spec.args)
+  } else if (text != null && wirecore.text(given, "mode") != "eof") {
+    command = scripts.scriptSentToProgram([spec.command, ...spec.args], serviceInputHistory.serviceInputSoFar(serviceInputHistory.serviceInputKey(project, name), text, ServiceTool.runOf(record.pid, record.startedAt)))
+  }
+  return command == null ? [] : [{ command, cwd: spec.cwd }]
 }
 
 function homeMoved(started: string, home: string): string {
@@ -248,7 +271,7 @@ function homeMoved(started: string, home: string): string {
     if (tilde.startsWith("${HOME}", i)) {
       out += home
       i += 7
-    } else if (tilde.startsWith("$HOME", i) && (i + 5 == tilde.length || !wordChar(tilde.charCodeAt(i + 5)))) {
+    } else if (tilde.startsWith("$HOME", i) && (i + 5 == tilde.length || !asciiKinds.word(tilde.charCodeAt(i + 5)))) {
       out += home
       i += 5
     } else {
@@ -257,10 +280,6 @@ function homeMoved(started: string, home: string): string {
     }
   }
   return out
-}
-
-function wordChar(c: int): bool {
-  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
 }
 
 function startedUnderEnvironment(started: string, env: Map<string, string> | null): string[] {
@@ -314,10 +333,10 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     for (const reading of [started, ...startedUnderEnvironment(started, env)]) {
       commands.push({ command: reading, cwd: folder })
     }
-    return bashPermissions.startedCommandVerdict(commands, context, own, true, seat)
+    return bashPermissions.startedCommandVerdict(commands, context, own, "command", seat)
   }
   if (input.op == "input") {
-    const own: permissions.PermissionResult = { behavior: "ask", message: `Service input \u{2192} ${input.name ?? "?"}: ${input.mode == "eof" ? "(end of input)" : (input.text ?? "").slice(0, 80)}` }
+    const own: permissions.PermissionResult = { behavior: "ask", message: `Service input \u{2192} ${input.name ?? "?"}: ${input.mode == "eof" ? "(end of input)" : utf8.slice((input.text ?? ""), 0, 80)}` }
     const text = input.text
     if (input.mode == "eof" || text == null || text.trim() == "") {
       return own
@@ -327,7 +346,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     const folder = record == null ? null : record.spec.cwd
     const isShell = record == null || denyRuleReach.startedProgramIsShell(record.spec.command, record.spec.args)
     if (!isShell) {
-      const code = shellProtectedPaths.evalCodePermission(text, folder ?? filesCwd.getCwd(seat))
+      const code = shellProtectedPaths.typedCodePermission(text, folder ?? filesCwd.getCwd(seat), context.mode)
       if (code != null) {
         return code
       }
@@ -339,7 +358,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
         commands.push({ command: reading, cwd: folder })
       }
     }
-    return bashPermissions.startedCommandVerdict(commands, context, own, isShell, seat)
+    return bashPermissions.startedCommandVerdict(commands, context, own, isShell ? "command" : "text", seat)
   }
   return allow
 }
@@ -367,7 +386,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   const startedAt = clock.now()
   let output: ServiceTool.Output = { op: input.op, result: "", state: "", name: "" }
   try {
-    output = runOp(input, processState.getSessionId(), use.seat)
+    output = runOp(input, processState.getSessionId(), use)
   } catch (e: Needs) {
     output = out(input.op, resultText.format(serviceResultWords.NEED, [["op", input.op], ["field", e.field]]), "", "")
   }

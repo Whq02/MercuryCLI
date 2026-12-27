@@ -2,8 +2,6 @@ type BidiChar = { value: string, width: int, held: style.Style, link: string, at
 
 type Shaped = { cells: BidiChar[], caret: int }
 
-const LAM = 0x644
-
 const COLUMN_GAP = 3
 
 const FULL_BLOCK = "\u{2588}"
@@ -99,16 +97,6 @@ function blank(value: string): bool {
   return value == " " || value == "\u{2068} " || value == " \u{2069}" || value == "\u{2068} \u{2069}"
 }
 
-function pointsOf(text: string): int[] {
-  let out: int[] = []
-  let at = 0
-  while (at < text.length) {
-    out.push(utf8.point(text, at))
-    at = utf8.next(text, at)
-  }
-  return out
-}
-
 function joined(characters: BidiChar[]): string {
   let parts: string[] = []
   for (const ch of characters) {
@@ -128,7 +116,7 @@ function reorderStretch(characters: BidiChar[]): BidiChar[] | null {
   let offset = 0
   for (const ch of characters) {
     const level = embedding[offset] ?? 0
-    const points = pointsOf(ch.value)
+    const points = unicodeBidi.points(ch.value)
     let cell = ch
     if (level % 2 == 1 && points.length == 1 && unicodeBidi.mirrored(points[0]) != points[0]) {
       const value = utf8.char(unicodeBidi.mirrored(points[0])) catch (e: utf8.BadScalar) {
@@ -194,14 +182,14 @@ function shapeStretch(characters: BidiChar[], marks: bool, caret: int): Shaped |
     return null
   }
   const embedding = unicodeBidi.levels(text, "ltr")
-  const points = pointsOf(text)
+  const points = unicodeBidi.points(text)
   const shaped = arabic.formed(points)
   let out: BidiChar[] = []
   let levels: int[] = []
   let spares: int[] = []
   let pointIndex = 0
   for (const character of characters) {
-    const count = pointsOf(character.value).length
+    const count = unicodeBidi.points(character.value).length
     const level = embedding[pointIndex] ?? 0
     let emoji = false
     for (let j = pointIndex; j < pointIndex + count; j += 1) {

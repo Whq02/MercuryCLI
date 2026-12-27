@@ -50,7 +50,7 @@ function scanExtensions(mut scan: Scan, dir: string) uses files {
   }
 }
 
-function pathRenameClaimants(w: lspServerManager.World, oldPath: string, newPath: string, isDirectory: bool): string[] uses files {
+function pathRenameClaimants(mut w: lspServerManager.World, oldPath: string, newPath: string, isDirectory: bool): string[] uses files, shell {
   let out: string[] = []
   if (!isDirectory) {
     addAll(w, out, lspServerManager.getServersForFile(w, oldPath))
@@ -112,28 +112,8 @@ function coalesceWorkspaceEdits(names: string[], perServer: workspaceEditApply.F
   return { ok: true, files: merged, snapshots: new Map(), notes: overlapNotes, reason: "" }
 }
 
-function received(v: json.Value): string {
-  if (v == null) {
-    return "null"
-  }
-  if (v.kind == "list") {
-    return "array"
-  }
-  if (v.kind == "map") {
-    return "object"
-  }
-  if (v.kind == "int" || v.kind == "decimal") {
-    return "number"
-  }
-  return v.kind == "bool" ? "boolean" : "string"
-}
-
 function expected(path: string, want: string, v: json.Value): Issue {
-  return { path, message: prompts.lspZodExpected(want, received(v)) }
-}
-
-function at(path: string, key: string): string {
-  return path == "" ? key : `${path}.${key}`
+  return { path, message: prompts.lspZodExpected(want, jsonvalue.kindName(v)) }
 }
 
 function positionIssue(path: string, v: json.Value): Issue | null {
@@ -143,10 +123,10 @@ function positionIssue(path: string, v: json.Value): Issue | null {
   for (const key of ["line", "character"]) {
     const n = v.get(key) ?? null
     if (n == null || n.kind != "int") {
-      return expected(at(path, key), n != null && n.kind == "decimal" ? "int" : "number", n)
+      return expected(strings.dotted(path, key), n != null && n.kind == "decimal" ? "int" : "number", n)
     }
     if (n < 0) {
-      return { path: at(path, key), message: prompts.LSP_ZOD_NONNEGATIVE }
+      return { path: strings.dotted(path, key), message: prompts.LSP_ZOD_NONNEGATIVE }
     }
   }
   return null
@@ -158,26 +138,26 @@ function textEditIssue(path: string, v: json.Value): Issue | null {
   }
   const range = v.get("range") ?? null
   if (range == null || range.kind != "map") {
-    return expected(at(path, "range"), "object", range)
+    return expected(strings.dotted(path, "range"), "object", range)
   }
   const start = range.get("start") ?? null
   const end = range.get("end") ?? null
-  const startIssue = positionIssue(at(at(path, "range"), "start"), start)
+  const startIssue = positionIssue(strings.dotted(strings.dotted(path, "range"), "start"), start)
   if (startIssue != null) {
     return startIssue
   }
-  const endIssue = positionIssue(at(at(path, "range"), "end"), end)
+  const endIssue = positionIssue(strings.dotted(strings.dotted(path, "range"), "end"), end)
   if (endIssue != null) {
     return endIssue
   }
   const s = workspaceEditApply.position(start)
   const e = workspaceEditApply.position(end)
   if (!(e.line > s.line || e.line == s.line && e.character >= s.character)) {
-    return { path: at(path, "range"), message: prompts.LSP_ZOD_END_BEFORE_START }
+    return { path: strings.dotted(path, "range"), message: prompts.LSP_ZOD_END_BEFORE_START }
   }
   const newText = v.get("newText") ?? null
   if (newText == null || newText.kind != "string") {
-    return expected(at(path, "newText"), "string", newText)
+    return expected(strings.dotted(path, "newText"), "string", newText)
   }
   return null
 }
@@ -192,7 +172,7 @@ function editsIssue(path: string, v: json.Value): Issue | null {
     return expected(path, "array", v)
   }
   for (let i = 0; i < v.length; i += 1) {
-    const issue = textEditIssue(at(path, String(i)), v[i])
+    const issue = textEditIssue(strings.dotted(path, String(i)), v[i])
     if (issue == null) {
       continue
     }
@@ -215,9 +195,9 @@ function renameEditIssue(edit: json.Value): Issue | null uses files {
     }
     for (const [uri, edits] of changes) {
       if (!uriValid(uri)) {
-        return { path: at("changes", uri), message: prompts.LSP_ZOD_INVALID_URI }
+        return { path: strings.dotted("changes", uri), message: prompts.LSP_ZOD_INVALID_URI }
       }
-      const issue = editsIssue(at("changes", uri), edits)
+      const issue = editsIssue(strings.dotted("changes", uri), edits)
       if (issue == null) {
         continue
       }
@@ -231,7 +211,7 @@ function renameEditIssue(edit: json.Value): Issue | null uses files {
     }
     for (let i = 0; i < documentChanges.length; i += 1) {
       const entry = documentChanges[i]
-      const path = at("documentChanges", String(i))
+      const path = strings.dotted("documentChanges", String(i))
       const kind = wirecore.at(entry, "kind")
       if (entry != null && entry.kind == "map" && kind != null && kind.kind == "string") {
         continue
@@ -242,9 +222,9 @@ function renameEditIssue(edit: json.Value): Issue | null uses files {
         return { path, message: prompts.LSP_ZOD_INVALID_INPUT }
       }
       if (!uriValid(uri)) {
-        return { path: at(at(path, "textDocument"), "uri"), message: prompts.LSP_ZOD_INVALID_URI }
+        return { path: strings.dotted(strings.dotted(path, "textDocument"), "uri"), message: prompts.LSP_ZOD_INVALID_URI }
       }
-      const issue = editsIssue(at(path, "edits"), wirecore.at(entry, "edits"))
+      const issue = editsIssue(strings.dotted(path, "edits"), wirecore.at(entry, "edits"))
       if (issue == null) {
         continue
       }
@@ -309,6 +289,11 @@ function prepareApplyFanOut(mut w: lspServerManager.World, env: opsTypes.OpEnv, 
     }
   }
   return { ok: false, files: [], snapshots, notes, reason: prompts.lspFanOutDidNotStabilize(opsShared.PREPARE_ROUNDS) }
+}
+
+function pythonServer(w: lspServerManager.World, name: string): bool {
+  const i = lspServerManager.find(w, name)
+  return i >= 0 && lspTypes.kindOf(w.servers[i].name, w.servers[i].config) == pyrightLane.MERCURY_PYRIGHT_SERVER_NAME
 }
 
 function advertisesFileOperation(w: lspServerManager.World, name: string, op: string): bool {

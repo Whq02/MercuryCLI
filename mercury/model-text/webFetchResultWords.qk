@@ -8,9 +8,37 @@ const TEXT_NOT_EXTRACTED: resultText.Pair = { today: "Text was not extracted.", 
 
 const BINARY_UNSAVED: resultText.Pair = { today: "The binary document was received but could not be saved; no extracted text is available.", text: "Received the binary document. Save failed. No extracted text available." }
 
+const LONG_ADDRESSES: resultText.Pair = { today: "{count} address(es) of more than 300 characters are shown as (...); the Browser tool gives them whole", text: "Addresses of more than 300 characters show as (...): {count}. The Browser tool gives the full addresses." }
+
+const REFERENCE_MARKS: resultText.Pair = { today: "{count} reference mark(s) such as [1] are not shown; the Browser tool gives them", text: "Reference marks, for example [1], are not shown: {count}. The Browser tool gives them." }
+
+const MAIN_TEXT: resultText.Pair = { today: "Main text: {shown} of {total} characters; not shown: {parts}", text: "Main text: {shown} of {total} characters. Not shown: {parts}." }
+
+const LEFT_PART: resultText.Pair = { today: "{kind} {count}", text: "{kind} {count}" }
+
+const LEFT_NAVIGATION: resultText.Pair = { today: "navigation", text: "navigation" }
+
+const LEFT_BANNER: resultText.Pair = { today: "header", text: "header" }
+
+const LEFT_ASIDE: resultText.Pair = { today: "side notes", text: "side notes" }
+
+const LEFT_DIALOG: resultText.Pair = { today: "dialogs", text: "dialogs" }
+
+const LEFT_HIDDEN: resultText.Pair = { today: "hidden parts", text: "hidden parts" }
+
+const LEFT_FOOTER: resultText.Pair = { today: "footer", text: "footer" }
+
+const LEFT_OTHER: resultText.Pair = { today: "other parts", text: "other parts" }
+
+const NOT_REACHED_RULES: resultText.Pair = { today: "The robots rules could not be fetched: {cause}. This machine's own network did not answer; the host is not backed off.", text: "Cannot fetch the robots rules: {cause}. The network of this machine does not answer. You can try again." }
+
+const NOT_REACHED_PAGE: resultText.Pair = { today: "The page could not be fetched: {cause}. This machine's own network did not answer; the host is not backed off.", text: "Cannot fetch the page: {cause}. The network of this machine does not answer. You can try again." }
+
+const PAGE_TOO_LARGE: resultText.Pair = { today: "The page is larger than {limit} MB, so Mercury did not read it; download it with the shell.", text: "The page is larger than {limit} MB. Mercury did not read it. Download it with the shell." }
+
 const END_OF_PAGE: resultText.Pair = { today: "end of page", text: "end of page" }
 
-const READER_NOT_FAILURES: resultText.Pair = { today: "Hosted reader not attempted: it renders sparse successful HTML, not network failures or site refusals.", text: "No hosted reader request. The reader is for successful HTML with sparse text, not network errors or site refusals." }
+const READER_NOT_FAILURES: resultText.Pair = { today: "Hosted reader not attempted: it renders sparse successful HTML, not network failures or site refusals.", text: "" }
 
 const ROBOTS_DISALLOWS: resultText.Pair = { today: "robots.txt disallows this path for Mercury; the page was not fetched. Hosted reader not attempted: the path is disallowed. This tool has no geocoding or routing road. Search for another source; do not retry this URL.", text: "robots.txt blocks this path for Mercury. Mercury did not fetch the page or use the hosted reader because of this rule. This tool has no geocoding or routing. Find another source. Do not retry this URL." }
 
@@ -18,13 +46,13 @@ const PAYWALL_MESSAGE: resultText.Pair = { today: "this page is paywalled; searc
 
 const BROWSER_CHALLENGE: resultText.Pair = { today: "This page requires a browser challenge; search for another source — do not retry this URL.", text: "This page needs a browser challenge. Find another source. Do not retry this URL." }
 
-const READER_OFF: resultText.Pair = { today: "The page has little text before scripts run; the hosted reader is off (MERCURY_FETCH_READER=0). These are its sparse words.", text: "Sparse text before scripts run. Hosted reader off (MERCURY_FETCH_READER=0). This is the available text." }
+const READER_OFF: resultText.Pair = { today: "The page has little text before scripts run; the hosted reader is off (MERCURY_FETCH_READER=0). These are its sparse words.", text: "This page needs scripts to show its text." }
 
-const READER_PREAPPROVED: resultText.Pair = { today: "The page has little text before scripts run; preapproved documentation is never sent to the hosted reader. These are its sparse words.", text: "Sparse text before scripts run. Mercury never sends documentation with prior approval to the hosted reader. This is the available text." }
+const READER_PREAPPROVED: resultText.Pair = { today: "The page has little text before scripts run; preapproved documentation is never sent to the hosted reader. These are its sparse words.", text: "This page needs scripts to show its text." }
 
-const READER_NOT_SENT: resultText.Pair = { today: "The page has little text before scripts run; this address is not sent to a hosted reader. These are its sparse words.", text: "Sparse text before scripts run. Mercury does not send this address to a hosted reader. This is the available text." }
+const READER_NOT_SENT: resultText.Pair = { today: "The page has little text before scripts run; this address is not sent to a hosted reader. These are its sparse words.", text: "This page needs scripts to show its text." }
 
-const READER_TURNED_OFF: resultText.Pair = { today: "The hosted reader was turned off before the request; these are the page’s sparse words.", text: "Hosted reader off before the request. This is the sparse page text." }
+const READER_TURNED_OFF: resultText.Pair = { today: "The hosted reader was turned off before the request; these are the page’s sparse words.", text: "This page needs scripts to show its text." }
 
 const READER_COULD_NOT_SERVE: resultText.Pair = { today: "The hosted reader could not serve this page; search for another source — do not retry this URL.", text: "The hosted reader cannot return this page. Find another source. Do not retry this URL." }
 
@@ -40,13 +68,13 @@ const NO_TEXT_REPLY: resultText.Pair = { today: "the reply carried no text", tex
 
 const URL_OR_URLS: resultText.Pair = { today: "WebFetch failed (issue):\nPass either url or urls, not both", text: "WebFetch failed (issue):\nUse url or urls, not both." }
 
-const PRIVATE: resultText.Pair = { today: "Hosted reader not attempted: a private address is never sent to the hosted reader.", text: "No hosted reader request. Mercury never sends it a private address." }
+const PRIVATE: resultText.Pair = { today: "Hosted reader not attempted: a private address is never sent to the hosted reader.", text: "" }
 
 const WITHOUT_PROMPT: resultText.Pair = { today: "without a prompt", text: "without a prompt" }
 
 const SAME_PROMPT: resultText.Pair = { today: "and the same prompt: {prompt}", text: "and the same prompt: {prompt}" }
 
-const REDIRECT: resultText.Pair = { today: "CROSS-HOST REDIRECT: this URL redirects to a different host; WebFetch reports the redirect without following it.\n\nOriginal URL: {original}\nRedirect URL: {redirect}\nStatus: {status} {phrase}\n\nTo complete the request, call WebFetch again with url: \"{redirect}\" {clause}.", text: "CROSS-HOST REDIRECT: This URL redirects to another host. WebFetch reports the redirect but does not follow it.\n\nOriginal URL: {original}\nRedirect URL: {redirect}\nStatus: {status} {phrase}\n\nTo finish, call WebFetch again with url: \"{redirect}\" {clause}." }
+const REDIRECT: resultText.Pair = { today: "CROSS-HOST REDIRECT: this URL redirects to a different host; WebFetch reports the redirect without following it.\n\nOriginal URL: {original}\nRedirect URL: {redirect}\nStatus: {status} {phrase}\n\nTo complete the request, call WebFetch again with url: \"{redirect}\" {clause}.", text: "{original} goes to another host ({status} {phrase}): {redirect}. Call WebFetch with that URL {clause}." }
 
 const SOURCE: resultText.Pair = { today: "Source: {url}", text: "Source: {url}" }
 
@@ -58,25 +86,33 @@ const PDF_FAILED: resultText.Pair = { today: "PDF text extraction failed: {messa
 
 const PAGE_SLICE: resultText.Pair = { today: "[Page text: characters {from}–{end}; {shown} of {total} characters shown; about {estimate} tokens estimated from characters/4 (code runs higher); {continuation}.]", text: "[Page text: characters {from}–{end}. Shows {shown} of {total} characters. Estimate: {estimate} tokens (characters/4, higher for code). {continuation}.]" }
 
+const PAGE_FOLDED = "[{shown} of {total} characters]"
+
+const PAGE_NO_PART = "No part with this name. The parts: {names}"
+
+const PAGE_PART: resultText.Pair = { today: "", text: "[Characters {from}-{end} of {total}. Continue: `from: {end}`]" }
+
+const PAGE_LAST_PART: resultText.Pair = { today: "", text: "[Characters {from}-{end} of {total}]" }
+
 const PAGE_CONTINUES: resultText.Pair = { today: "the page continues; {end} of {total} characters reached — call again with from: {end}", text: "Page continues after {end} of {total} characters. Call again with from: {end}" }
 
 const FROM_RANGE: resultText.Pair = { today: "from must be a whole character offset from 0 through {total}.", text: "For from, use a whole character offset from 0 through {total}." }
 
 const FROM_SPLITS: resultText.Pair = { today: "from splits a character; use from: {at}.", text: "from splits a character. Use from: {at}." }
 
-const COOLING: resultText.Pair = { today: "This site is cooling down for {seconds}s, shared by agents in this session; no request was sent. {decision} Search for another source and do not retry before the wait ends.", text: "All agents in this session must wait {seconds}s for this site. No request sent. {decision} Find another source. Do not retry before then." }
+const COOLING: resultText.Pair = { today: "This site is cooling down for {seconds}s, shared by agents in this session; no request was sent. {decision} Search for another source and do not retry before the wait ends.", text: "All agents in this session must wait {seconds}s for this site. No request sent. Find another source. Do not retry before then.{decision}" }
 
 const ROBOTS_UNVERIFIED: resultText.Pair = { today: "{message} Mercury cannot verify robots.txt, so the page was not fetched.", text: "{message} Mercury cannot verify robots.txt. It did not fetch the page." }
 
-const ROBOTS_REDIRECT: resultText.Pair = { today: "robots.txt redirects to another host; Mercury cannot verify robots.txt, so the page was not fetched. {decision}", text: "robots.txt redirects to another host. Mercury cannot verify robots.txt. It did not fetch the page. {decision}" }
+const ROBOTS_REDIRECT: resultText.Pair = { today: "robots.txt redirects to another host; Mercury cannot verify robots.txt, so the page was not fetched. {decision}", text: "robots.txt redirects to another host. Mercury cannot verify robots.txt. It did not fetch the page.{decision}" }
 
-const ROBOTS_PAGE: resultText.Pair = { today: "robots.txt returned a web page instead of rules; Mercury cannot verify robots.txt, so the page was not fetched. {decision}", text: "robots.txt returned a web page, not rules. Mercury cannot verify robots.txt. It did not fetch the page. {decision}" }
+const ROBOTS_PAGE: resultText.Pair = { today: "robots.txt returned a web page instead of rules; Mercury cannot verify robots.txt, so the page was not fetched. {decision}", text: "robots.txt returned a web page, not rules. Mercury cannot verify robots.txt. It did not fetch the page.{decision}" }
 
-const TOO_MANY_REDIRECTS: resultText.Pair = { today: "This page redirects too many times. {decision} Search for another source.", text: "Page redirect limit reached. {decision} Find another source." }
+const TOO_MANY_REDIRECTS: resultText.Pair = { today: "This page redirects too many times. {decision} Search for another source.", text: "Page redirect limit reached. Find another source.{decision}" }
 
-const NO_DESTINATION: resultText.Pair = { today: "The site redirected without a destination. {decision} Search for another source.", text: "Redirect without a destination. {decision} Find another source." }
+const NO_DESTINATION: resultText.Pair = { today: "The site redirected without a destination. {decision} Search for another source.", text: "Redirect without a destination. Find another source.{decision}" }
 
-const BAD_DESTINATION: resultText.Pair = { today: "The site returned an invalid redirect destination. {decision} Search for another source.", text: "Invalid redirect destination. {decision} Find another source." }
+const BAD_DESTINATION: resultText.Pair = { today: "The site returned an invalid redirect destination. {decision} Search for another source.", text: "Invalid redirect destination. Find another source.{decision}" }
 
 const EGRESS_BLOCKED: resultText.Pair = { today: "Access to {domain} is blocked by the network egress proxy.", text: "The network egress proxy blocks access to {domain}." }
 
@@ -94,8 +130,6 @@ const ONE_ROAD: resultText.Pair = { today: "tried the utility model {model} ({re
 
 const TWO_ROADS: resultText.Pair = { today: "tried the utility model {model} ({reason}), then the session model {main} ({fallback})", text: "Tried utility model {model} ({reason}), then session model {main} ({fallback})" }
 
-const STRUCTURED_COOLING: resultText.Pair = { today: "{label} is cooling down for {seconds}s; no request was sent. Search for another source and do not retry before the wait ends.", text: "Wait {seconds}s for {label}. No request sent. Find another source. Do not retry before then." }
-
 const STRUCTURED_OVERSIZE: resultText.Pair = { today: "{label} returned a response larger than {limit} bytes; refused before decoding.", text: "{label} returned more than {limit} bytes. Mercury refused the response before it decoded the response." }
 
 const STRUCTURED_TOO_MANY_REDIRECTS: resultText.Pair = { today: "{label} redirected more than {limit} times; search for another source.", text: "{label} redirected more than {limit} times. Find another source." }
@@ -110,21 +144,31 @@ const STRUCTURED_SHAPE: resultText.Pair = { today: "{label} returned an unexpect
 
 const STRUCTURED_NO_FEED: resultText.Pair = { today: "{label} did not return an Atom XML feed; no structured content was guessed.", text: "{label} did not return an Atom XML feed. Mercury did not guess structured content." }
 
+const COMMENTS_ELSEWHERE = "[Comments {from} to {to} of {count} are not here. They are at {address}]"
+
+const FILE_ITSELF: resultText.Pair = { today: "the file itself, from {address}", text: "The file itself, from {address}" }
+
+const FILE_LINES: resultText.Pair = { today: "lines {from} to {to} of {count}, as the address names them; without #L in the address the answer has the full file, from {address}", text: "Lines {from} to {to} of {count}. For the full file, remove #L and the numbers from the address. The file is at {address}" }
+
+const FILE_GOES_ON = "[This file is longer. The full file is at {address}]"
+
+const LAST_OF_BOT = ". This account wrote {count} comments. This is the last one."
+
 const STRUCTURED_REFUSED: resultText.Pair = { today: "{label} refused the request ({why}); search for another source.", text: "{label} refused the request ({why}). Find another source." }
 
-const COULD_NOT_FETCH_RULES: resultText.Pair = { today: "The robots rules could not be fetched: {cause}. {decision} Backed off this host for {seconds}s across agents in this session; do not retry before the wait ends.", text: "Cannot fetch the robots rules: {cause}. {decision} All agents in this session wait {seconds}s for this host. Do not retry before then." }
+const COULD_NOT_FETCH_RULES: resultText.Pair = { today: "The robots rules could not be fetched: {cause}. {decision} Backed off this host for {seconds}s across agents in this session; do not retry before the wait ends.", text: "Cannot fetch the robots rules: {cause}. All agents in this session wait {seconds}s for this host. Do not retry before then.{decision}" }
 
-const COULD_NOT_FETCH_PAGE: resultText.Pair = { today: "The page could not be fetched: {cause}. {decision} Backed off this host for {seconds}s across agents in this session; do not retry before the wait ends.", text: "Cannot fetch the page: {cause}. {decision} All agents in this session wait {seconds}s for this host. Do not retry before then." }
+const COULD_NOT_FETCH_PAGE: resultText.Pair = { today: "The page could not be fetched: {cause}. {decision} Backed off this host for {seconds}s across agents in this session; do not retry before the wait ends.", text: "Cannot fetch the page: {cause}. All agents in this session wait {seconds}s for this host. Do not retry before then.{decision}" }
 
-const BACKOFF_REFUSED: resultText.Pair = { today: "HTTP {status}: this site refused the request; backed off for {seconds}s across agents in this session. {decision} Search for another source and do not retry before the wait ends.", text: "HTTP {status}: The site refused the request. All agents in this session wait {seconds}s. {decision} Find another source. Do not retry before then." }
+const BACKOFF_REFUSED: resultText.Pair = { today: "HTTP {status}: this site refused the request; backed off for {seconds}s across agents in this session. {decision} Search for another source and do not retry before the wait ends.", text: "HTTP {status}: The site refused the request. All agents in this session wait {seconds}s. Find another source. Do not retry before then.{decision}" }
 
-const BACKOFF_RATE: resultText.Pair = { today: "HTTP {status}: this site is rate-limiting requests; backed off for {seconds}s across agents in this session. {decision} Search for another source and do not retry before the wait ends.", text: "HTTP {status}: The site limits the request rate. All agents in this session wait {seconds}s. {decision} Find another source. Do not retry before then." }
+const BACKOFF_RATE: resultText.Pair = { today: "HTTP {status}: this site is rate-limiting requests; backed off for {seconds}s across agents in this session. {decision} Search for another source and do not retry before the wait ends.", text: "HTTP {status}: The site limits the request rate. All agents in this session wait {seconds}s. Find another source. Do not retry before then.{decision}" }
 
-const BACKOFF_ERROR: resultText.Pair = { today: "HTTP {status}: this site returned a server error; backed off for {seconds}s across agents in this session. {decision} Search for another source and do not retry before the wait ends.", text: "HTTP {status}: The site returned a server error. All agents in this session wait {seconds}s. {decision} Find another source. Do not retry before then." }
+const BACKOFF_ERROR: resultText.Pair = { today: "HTTP {status}: this site returned a server error; backed off for {seconds}s across agents in this session. {decision} Search for another source and do not retry before the wait ends.", text: "HTTP {status}: The site returned a server error. All agents in this session wait {seconds}s. Find another source. Do not retry before then.{decision}" }
 
-const CANNOT_SERVE_AUTH: resultText.Pair = { today: "The site could not serve this page (HTTP {status}, sign-in required). {decision} Search for another source; do not retry this URL.", text: "Site did not return this page (HTTP {status}, sign-in required). {decision} Find another source. Do not retry this URL." }
+const CANNOT_SERVE_AUTH: resultText.Pair = { today: "The site could not serve this page (HTTP {status}, sign-in required). {decision} Search for another source; do not retry this URL.", text: "HTTP {status}: the page needs a sign-in. Find another source.{decision}" }
 
-const CANNOT_SERVE_OTHER: resultText.Pair = { today: "The site could not serve this page (HTTP {status}). {decision} Search for another source; do not retry this URL.", text: "Site did not return this page (HTTP {status}). {decision} Find another source. Do not retry this URL." }
+const CANNOT_SERVE_OTHER: resultText.Pair = { today: "The site could not serve this page (HTTP {status}). {decision} Search for another source; do not retry this URL.", text: "HTTP {status}: no page. Find another source.{decision}" }
 
 const READER_REFUSED_REFUSED: resultText.Pair = { today: "r.jina.ai refused the reader request; backed off for {seconds}s. These are the page’s sparse words; search for another source and do not retry before the wait ends.", text: "r.jina.ai refused the reader request. Wait {seconds}s. This is the sparse page text. Find another source. Do not retry before then." }
 
@@ -138,21 +182,17 @@ const STRUCTURED_REDIRECTED_NO_HOST: resultText.Pair = { today: "{label} redirec
 
 const STRUCTURED_REDIRECTED_HOST: resultText.Pair = { today: "{label} redirected ({status} to {host}); structured API endpoints do not follow redirects. Search for another source.", text: "{label} redirected ({status} to {host}). Structured API endpoints do not follow redirects. Find another source." }
 
-const STRUCTURED_LIMITED_REFUSED: resultText.Pair = { today: "{label} refused or rate-limited requests; backed off for {seconds}s. Search for another source and do not retry before the wait ends.", text: "{label} refused requests or limited their rate. Wait {seconds}s. Find another source. Do not retry before then." }
+const TERMS_GITHUB: resultText.Pair = { today: "structured via GitHub REST API (keyless public metadata; repository content keeps its own licence)", text: "" }
 
-const STRUCTURED_LIMITED_RATE: resultText.Pair = { today: "{label} is rate-limiting requests; backed off for {seconds}s. Search for another source and do not retry before the wait ends.", text: "{label} limits the request rate. Wait {seconds}s. Find another source. Do not retry before then." }
+const TERMS_NPM: resultText.Pair = { today: "structured via npm registry API (keyless public metadata; https://docs.npmjs.com/policies/open-source-terms/)", text: "" }
 
-const TERMS_GITHUB: resultText.Pair = { today: "structured via GitHub REST API (keyless public metadata; repository content keeps its own licence)", text: "Structured via GitHub REST API: keyless public metadata. Repository content keeps its license." }
+const TERMS_PYPI: resultText.Pair = { today: "structured via PyPI JSON API (keyless public metadata; https://policies.python.org/pypi.org/Acceptable-Use-Policy/)", text: "" }
 
-const TERMS_NPM: resultText.Pair = { today: "structured via npm registry API (keyless public metadata; https://docs.npmjs.com/policies/open-source-terms/)", text: "Structured via npm registry API: keyless public metadata. https://docs.npmjs.com/policies/open-source-terms/" }
+const TERMS_CRATES: resultText.Pair = { today: "structured via crates.io API (keyless public metadata, 1 req/s; https://crates.io/data-access)", text: "" }
 
-const TERMS_PYPI: resultText.Pair = { today: "structured via PyPI JSON API (keyless public metadata; https://policies.python.org/pypi.org/Acceptable-Use-Policy/)", text: "Structured via PyPI JSON API: keyless public metadata. https://policies.python.org/pypi.org/Acceptable-Use-Policy/" }
+const TERMS_ARXIV: resultText.Pair = { today: "structured via arXiv export API (keyless OAI/Atom metadata; thank arXiv in derived work: https://info.arxiv.org/help/api/tou.html)", text: "Give credit to arXiv in derived work: https://info.arxiv.org/help/api/tou.html" }
 
-const TERMS_CRATES: resultText.Pair = { today: "structured via crates.io API (keyless public metadata, 1 req/s; https://crates.io/data-access)", text: "Structured via crates.io API: keyless public metadata, 1 req/s. https://crates.io/data-access" }
-
-const TERMS_ARXIV: resultText.Pair = { today: "structured via arXiv export API (keyless OAI/Atom metadata; thank arXiv in derived work: https://info.arxiv.org/help/api/tou.html)", text: "Structured via arXiv export API: keyless OAI/Atom metadata. Give credit to arXiv in derived work: https://info.arxiv.org/help/api/tou.html" }
-
-const TERMS_STACKOVERFLOW: resultText.Pair = { today: "structured via Stack Exchange API (keyless public Q&A; CC BY-SA attribution required: https://stackexchange.com/legal/api-terms-of-use)", text: "Structured via Stack Exchange API: keyless public Q&A. CC BY-SA requires attribution: https://stackexchange.com/legal/api-terms-of-use" }
+const TERMS_STACKOVERFLOW: resultText.Pair = { today: "structured via Stack Exchange API (keyless public Q&A; CC BY-SA attribution required: https://stackexchange.com/legal/api-terms-of-use)", text: "CC BY-SA requires attribution: https://stackexchange.com/legal/api-terms-of-use" }
 
 const UNSUPPORTED_ENCODING: resultText.Pair = { today: "The \"{label}\" encoding is not supported", text: "Unsupported character set: {label}" }
 

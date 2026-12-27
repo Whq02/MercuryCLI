@@ -1,0 +1,10 @@
+const OWN_MODE = 0o600
+
+function written(group: string, kind: string, name: string, text: string): string uses files, shell fails files.NotFound | files.Denied | files.Exists {
+  const style = filesPath.style()
+  const own = paths.join(style, paths.join(style, mercuryTempDir.getMercuryTempDir(), group), `${kind}-${shell.self()}-${hash.sha256Hex(name).slice(0, 6)}`)
+  folders.make(own)
+  const path = paths.join(style, own, name)
+  files.writeNew(path, text, OWN_MODE)
+  return path
+}

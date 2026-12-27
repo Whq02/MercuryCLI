@@ -1,0 +1,148 @@
+type Look = { calls: callers.Calls, owners: Map<int, int>, found: string[] }
+
+const MOST = 12
+
+const DEEP = 6
+
+const DOTS = ["…", "..."]
+
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
+  let look: Look = { calls: graph, owners: new Map(), found: [] }
+  for (const fn of b.functions) {
+    for (const param of callers.paramsOf(t, fn)) {
+      look.owners.set(param, fn)
+    }
+  }
+  for (const fn of b.functions) {
+    if (t.nodes[fn].text.indexOf("<") < 0) {
+      walk(t, look, t.nodes[fn].kids[3])
+    }
+  }
+  if (look.found.length > 0 && b.error == "") {
+    b.error = look.found.slice(0, MOST).join("\n")
+  }
+}
+
+function walk(t: schema.Tree, mut look: Look, id: int) {
+  if (id < 0) {
+    return
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.TEMPLATE) {
+    for (let i = 1; i + 1 < kids.length; i += 2) {
+      head(t, look, kids[i], dots(t, kids[i + 1], true))
+      tail(t, look, kids[i], dots(t, kids[i - 1], false))
+    }
+  } else if (joined(t, id)) {
+    head(t, look, joined(t, kids[0]) ? t.nodes[kids[0]].kids[1] : kids[0], dots(t, kids[1], true))
+    tail(t, look, kids[1], dots(t, joined(t, kids[0]) ? t.nodes[kids[0]].kids[1] : kids[0], false))
+  }
+  for (const kid of kids) {
+    walk(t, look, kid)
+  }
+}
+
+function joined(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "+"
+}
+
+function dots(t: schema.Tree, id: int, after: bool): string {
+  const node = t.nodes[id]
+  if (node.tag == tag.NAME && node.ref >= 0 && (t.nodes[node.ref].tag == tag.GLOBAL || t.nodes[node.ref].tag == tag.CONST_DECL)) {
+    return t.nodes[node.ref].kids[1] < 0 ? "" : dots(t, t.nodes[node.ref].kids[1], after)
+  }
+  if (node.tag == tag.TEMPLATE) {
+    return dots(t, node.kids[after ? 0 : node.kids.length - 1], after)
+  }
+  if (node.tag == tag.STRING_LIT) {
+    for (const mark of DOTS) {
+      if (after ? node.text.startsWith(mark) : node.text.endsWith(mark)) {
+        return mark
+      }
+    }
+  }
+  return ""
+}
+
+function cut(t: schema.Tree, id: int): int[] {
+  const callee = t.nodes[id].tag == tag.CALL ? t.nodes[id].kids[0] : -1
+  if (callee < 0 || t.nodes[callee].tag != tag.MEMBER || t.nodes[callee].text != "slice" || t.nodes[id].ref >= 0 || typekey.base(t, t.nodes[t.nodes[callee].kids[0]].ty) != typekey.STRING) {
+    return []
+  }
+  return ast.tail(t, id, 1)
+}
+
+function head(t: schema.Tree, mut look: Look, id: int, mark: string) {
+  const args = mark == "" ? [] : cut(t, id)
+  if (args.length != 2 || !limit(t, look, args[1], 0)) {
+    return
+  }
+  const text = said(t, t.nodes[t.nodes[id].kids[0]].kids[0], "text")
+  const most = said(t, args[1], "most")
+  const whole = mark == DOTS[0] && t.nodes[args[0]].text == "0"
+  look.found.push(diag.at(t, t.nodes[id].tok, whole ? `write utf8.clip(${text}, ${most}) in place of the slice and the three dots: ${text}.slice counts bytes and can cut a letter in two` : `write utf8.slice(${text}, ${said(t, args[0], "from")}, ${most}): ${text}.slice counts bytes and can cut a letter in two`))
+}
+
+function tail(t: schema.Tree, mut look: Look, id: int, mark: string) {
+  const args = mark == "" ? [] : cut(t, id)
+  if (args.length == 0 || !limit(t, look, args[0], 0)) {
+    return
+  }
+  const text = said(t, t.nodes[t.nodes[id].kids[0]].kids[0], "text")
+  look.found.push(diag.at(t, t.nodes[id].tok, `write ${text}.slice(utf8.start(${text}, from)), with the place from the start of ${text} as from: ${text}.slice counts bytes and can cut a letter in two`))
+}
+
+function said(t: schema.Tree, id: int, other: string): string {
+  const node = t.nodes[id]
+  if (node.tag == tag.INTEGER) {
+    return node.text
+  }
+  if (node.tag == tag.BINARY) {
+    const left = said(t, node.kids[0], "")
+    const right = said(t, node.kids[1], "")
+    return left == "" || right == "" ? other : `${left} ${node.text} ${right}`
+  }
+  const name = atoms.spelled(t, id)
+  return name == "" ? other : name
+}
+
+function limit(t: schema.Tree, look: Look, id: int, depth: int): bool {
+  const node = t.nodes[id]
+  if (depth > DEEP) {
+    return false
+  }
+  if (node.tag == tag.INTEGER) {
+    return node.text.length > 1 || node.text.charCodeAt(0) > 51
+  }
+  if (node.tag == tag.UNARY && node.text == "-") {
+    return limit(t, look, node.kids[0], depth + 1)
+  }
+  if (node.tag == tag.BINARY && (node.text == "+" || node.text == "-")) {
+    return limit(t, look, node.kids[0], depth + 1) || limit(t, look, node.kids[1], depth + 1)
+  }
+  if (node.ref < 0 || node.tag != tag.NAME && node.tag != tag.MEMBER) {
+    return false
+  }
+  const held = t.nodes[node.ref]
+  if (held.tag == tag.GLOBAL || held.tag == tag.CONST_DECL) {
+    return held.kids[1] >= 0 && limit(t, look, held.kids[1], depth + 1)
+  }
+  return held.tag == tag.PARAM && given(t, look, node.ref, depth + 1)
+}
+
+function given(t: schema.Tree, look: Look, param: int, depth: int): bool {
+  const fn = look.owners.get(param)
+  if (fn == null) {
+    return false
+  }
+  const place = callers.paramsOf(t, fn).indexOf(param)
+  let at = callers.first(look.calls, fn)
+  while (at >= 0) {
+    const args = ast.tail(t, look.calls.links[at], 1)
+    if (place < args.length && limit(t, look, args[place], depth)) {
+      return true
+    }
+    at = look.calls.links[at + 2]
+  }
+  return false
+}

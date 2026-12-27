@@ -1,7 +1,7 @@
 type Entry = { key: string, kind: string, said: string, slot: int }
 type Model = { id: string, root: string, projectId: string, model: string }
 type Stream = { log: Entry[], seen: Map<string, string>, said: Map<string, bool>, next: int, call: dialog.Part | null, stop: string, done: bool, approval: bool, fault: dialog.Fault | null }
-type Live = { key: string, start: string, at: route.Origin, headers: Map<string, string>, timeout: int, approvals: int, goalBytes: int, discard: (() => bool uses network) }
+type Live = { key: string, start: string, at: route.Origin, headers: Map<string, string>, timeout: int, approvals: int, discard: (() => bool uses network) }
 type Pending = { socket: websocket.Socket, requestId: string, live: Live, seen: Map<string, string>, said: Map<string, bool> }
 
 let held: Map<string, Pending> = new Map()
@@ -259,7 +259,7 @@ function grow(mut state: Stream, mut out: dialog.Event[], key: string, kind: str
     return
   }
   for (let i = 0; i < state.log.length; i += 1) {
-    if (state.log[i].key == key) {
+    if (state.log[i].key == key && state.log[i].kind == kind) {
       state.log[i].said += delta
       out.push(wirecore.event(kind, state.log[i].slot, "", "", delta))
       return
@@ -295,10 +295,10 @@ function failed(mut state: Stream, mut out: dialog.Event[], fault: dialog.Fault)
   out.push({ ...wirecore.event("error", -1, "", "", ""), fault: fault })
 }
 
-function finish(state: Stream, code: int): dialog.Reply {
+function finish(state: Stream, code: int, said: string): dialog.Reply {
   let reply: dialog.Reply = { parts: [], stop: state.stop, usage: wirecore.unknown(), fault: state.fault }
   if (!state.done) {
-    reply.fault = closed(code)
+    reply.fault = closed(code, said)
   }
   for (const entry of state.log) {
     switch (entry.kind) {
@@ -315,15 +315,33 @@ function finish(state: Stream, code: int): dialog.Reply {
   return reply
 }
 
-function closed(code: int): dialog.Fault {
+function closed(code: int, said: string): dialog.Fault {
+  const why = said == "" ? "." : `: ${said}`
   switch (code) {
     case 1008:
-      return wirecore.fault("rate_limit", "GitLab Duo closed the session because the usage quota is used up.")
+      return said.includes("quota exceeded") ? { ...refused(403, "GitLab Duo closed the session because the usage quota is used up."), code: "USAGE_QUOTA_EXCEEDED" } : refused(400, `GitLab Duo closed the session${why}`)
     case 1011:
     case 1013:
-      return wirecore.fault("overloaded", "GitLab Duo closed the session and asked to try again later.")
+      return refused(503, "GitLab Duo closed the session and asked to try again later.")
     case 4400:
-      return wirecore.fault("bad_request", "GitLab Duo refused the request.")
+      return refused(400, `GitLab Duo refused the request${why}`)
+    case 4403:
+      return refused(403, `GitLab Duo did not run the session${why}`)
+    case 4429:
+      return refused(429, "GitLab Duo closed the session because too many requests came in a short time.")
   }
   return wirefault.transport("cut_off")
+}
+
+function refusal(status: int, text: string, what: string): string {
+  const raw = text.trim()
+  const body = wirecore.parse(raw)
+  const named = [wirecore.text(body, "message"), wirecore.text(body, "error_description"), wirecore.text(wirecore.at(body, "error"), "message"), wirecore.text(body, "error"), utf8.slice(raw, 0, 300)]
+  const detail = (named.find(words => words.trim() != "") ?? "").trim()
+  return `GitLab did not ${what} (HTTP ${status}${detail == "" ? "" : `: ${detail}`}).`
+}
+
+function refused(status: int, words: string, retryMs: int = -1): dialog.Fault {
+  const kind = status == 401 ? "auth" : status == 429 ? "rate_limit" : status == 408 || status >= 500 ? "overloaded" : "bad_request"
+  return { kind, message: words, said: words, code: `http-${status}`, status, retryable: kind == "rate_limit" || kind == "overloaded", retryMs }
 }

@@ -24,7 +24,7 @@ function enterNormalMode(vim: Vim, text: string, offset: int): Pressed {
     recordChange(next, { ...vimState.change("insert", 0), text: next.inserted })
     next.inserted = ""
   }
-  const back = offset > 0 && text[offset - 1] != "\n" ? textCursor.prevOffset(text, offset) : offset
+  const back = offset > 0 && text[offset - 1] != "\n" ? grapheme.previous(text, offset) : offset
   return { kind: "done", vim: { ...next, command: vimState.idle(), mode: "NORMAL" }, text, offset: back }
 }
 
@@ -84,7 +84,7 @@ function press(vim: Vim, key: keys.Key, text: string, offset: int, columns: int)
   if (mapped == "") {
     return { kind: "done", vim, text, offset }
   }
-  let ctx: operators.OperatorContext = { text, offset, columns, mode: "NORMAL", inserted: "", persistent: vim.persistent, replaying: false, undo: false, help: false }
+  let ctx: operators.OperatorContext = { text, offset, columns, mode: "NORMAL", persistent: vim.persistent, replaying: false, undo: false }
   const next = transitions.transition(vim.command, mapped, ctx)
   const entered = ctx.mode == "INSERT"
   const settled: Vim = { ...vim, persistent: ctx.persistent, command: entered ? vimState.idle() : next, mode: ctx.mode, inserted: entered ? "" : vim.inserted }

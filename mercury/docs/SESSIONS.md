@@ -13,7 +13,8 @@ A session is one chat with the agent in one project folder. Mercury saves it whi
 | Get back a chat that is not on the screen | Press `shift+←`. The Session Manager shows it. See [Where did my chat go](#where-did-my-chat-go). |
 | Run two chats at once | Press `shift+←`, then `n`. The first chat continues. |
 | Close the terminal while the agent works | The agent stops. Mercury saves the chat, and you can open it again. See [What stops when you close a window](#what-stops-when-you-close-a-window). |
-| Delete a chat | Type `mercury sessions` to see the ids. Then type `mercury sessions delete <id>`. |
+| Delete a chat | Type `mercury sessions` to see the identifiers. Then type `mercury sessions delete <id>`. |
+| Find why a task on your screen failed | Type `mercury sessions why`. See [Computer use](COMPUTER-USE.md#when-something-goes-wrong). |
 | Stop all chats | Press `ctrl+c` two times in each Mercury window. |
 
 ## Start Mercury
@@ -49,7 +50,7 @@ These options apply to the home screen also:
 | --- | --- |
 | `--title "Parser port"` | Gives the first new chat this name. |
 | `--project ../site` | Starts in a different folder. |
-| `-w parser` | Starts in a copy of the project. See [Give a chat its own copy of the project](#give-a-chat-its-own-copy-of-the-project). |
+| `-w parser` | Starts in its own copy of the project. See [Give a chat its own copy of the project](#give-a-chat-its-own-copy-of-the-project). |
 | `--chat` | Starts without the Session Manager. |
 
 `mercury --help` lists all options.
@@ -57,16 +58,22 @@ These options apply to the home screen also:
 ## Open an earlier chat
 
 - **The last one:** type `mercury -c`, or select `Continue Last` on the home screen.
-- **From a list:** type `mercury -r`. `/` searches and `Enter` opens the chat. `ctrl+v` shows it before you open it. `ctrl+a` adds the chats of all projects.
-- **From a chat:** type `/sessions` and a part of the name. If the list that opens shows more than one chat, select one. Then press `Enter`.
+- **From the chats of this project:** type `mercury -r`. `/` finds a chat by its name, or by the words that you and the agent wrote in it. `Enter` opens it. `ctrl+v` shows it before you open it. `ctrl+a` adds the chats of all projects.
+- **From a chat:** type `/sessions` and a part of the name. If Mercury then shows more than one chat, select one. Then press `Enter`.
 - **In the Session Manager:** select the chat below `parked`. Then press `Enter`.
-- **By its id:** type `mercury -r <id>`. `mercury sessions` shows the ids.
+- **By its identifier:** type `mercury -r <id>`. `mercury sessions` shows the identifiers.
 
-The chat continues where it stopped, on its own model. If the card in it says `✓ resumed clean`, no tool call failed and no crash cut a command off. The card says this also after the window closed while a command ran. `The window closed` is then below that turn, and the command does not start again by itself. If crewmates worked in the chat, the chat and its crewmates continue by themselves. If not, write `continue`.
+The chat continues where it stopped, on its own model and in its own permission mode. If the card in it says `✓ resumed clean`, the last turn left nothing open. The card says this also when tool calls failed and the agent continued, and after the window closed while a command ran. `The window closed` is then below that turn, and the command does not start again by itself. If crewmates worked in the chat, the chat and its crewmates continue by themselves. If not, write `continue`.
 
-If the card says `▲ resumed — 1 tool call failed (Bash)`, a command failed, or a crash stopped Mercury while the command ran. The command does not start again by itself. Write `continue`. The agent then reads which command stopped.
+If the card says `▲ resumed — 1 tool call cut off (Bash)`, Mercury stopped while the command ran, for example in a crash. The command does not start again by itself. Write `continue`. The agent then reads which command stopped.
+
+If the card says `✕ prior run ended on an error`, the last turn stopped at an error. Write `continue`.
 
 If the chat is open in a different window, both windows show it and you can type in both.
+
+## Ask about an earlier chat
+
+You do not have to open an earlier chat to use what is in it. Ask the agent, for example `What did we decide about the retry last week?`. The agent then searches the earlier chats of this project and reads the parts that it needs. If you set `/memory off`, it does not search them.
 
 ## Where did my chat go
 
@@ -74,7 +81,7 @@ Mercury does not delete a chat by itself. These are the usual reasons:
 
 | Reason | Where the chat is |
 | --- | --- |
-| You typed `/clear` or `/handoff`. | In the Session Manager below `parked`. |
+| You entered `/clear` or `/handoff`. | In the Session Manager below `parked`. |
 | The chat is older than 7 days, or it is not one of the last ten. | In the Session Manager, select the row `older chats` or `history`. Then press `Enter`. |
 | You started Mercury in a different folder. | Type `mercury sessions list --all`. Each row ends with the folder of the chat. Go to that folder. Then type `mercury -c`. |
 | You worked in a worktree. | Start with the same name again, for example `mercury -w parser`. Then select `Continue Last`. |
@@ -92,7 +99,15 @@ You can also open a second terminal and type `mercury` there.
 
 Two chats in one folder work on the same files. To prevent this, [give a chat its own copy of the project](#give-a-chat-its-own-copy-of-the-project).
 
-The Session Manager shows how many sessions are live, for example `2/5 seats`. When all seats are taken, a new chat waits 20 seconds for one. The screen then says `every seat is taken`. Stop a chat, or type `/seats 8` for eight seats. `/seats auto` goes back to the number that Mercury chose for your computer.
+The Session Manager shows how many sessions are live, for example `2/5 seats`. After you leave a chat and its work is done, it can rest. The last three of these chats rest after 30 minutes, an earlier one within one minute. When a new chat needs a seat, one of them rests immediately. A chat at rest uses no memory and no seat. It keeps its row, and it continues when you open it or send it a message.
+
+A chat does not rest while its [sample](SAMPLES.md) is open in your browser. It also does not rest after the model used one of its [MCP servers](KIT.md). That server keeps what it holds, for example a page in a browser.
+
+A chat can also rest while a crewmate waits for a usage limit. Mercury wakes that chat at the time of the next try, and when you sign in to a different account. The crewmate then continues. When you select the chat in the Session Manager, its row says `waits until 06:16`, `waits for a sign-in` or `waits for the provider`.
+
+A chat with a [schedule](SATURN.md) can also rest, but not in the last hour before a run. Mercury starts it for the run.
+
+When all seats are taken, a new chat waits 20 seconds for one. The screen then says `every seat is taken`. Stop a chat, or type `/seats 8` for eight seats. `/seats auto` goes back to the number that Mercury chose for your computer.
 
 ## What stops when you close a window
 
@@ -112,9 +127,9 @@ A chat that your [phone](PHONE.md) holds also continues. For a task without a wi
 
 ## Use the Session Manager
 
-Press `shift+←` in a chat, or type `/sessions`. The list shows the sessions of this project. The live view beside it shows the selected session. In a window with less than 100 columns or 26 rows, the list is below the live view. The keys `m` and `s` then do nothing.
+Press `shift+←` in a chat, or type `/sessions`. The Session Manager shows the sessions of this project. The live view beside them shows the selected session. In a window with less than 100 columns or 26 rows, the sessions are below the live view. The keys `m` and `s` then do nothing.
 
-| Group in the list | Its sessions |
+| Group | Its sessions |
 | --- | --- |
 | `needs you` | They wait for your answer, or they `crashed`. Open the session. Then give your answer, or write `continue`. |
 | `ready to review` | Their turn is complete. |
@@ -137,31 +152,39 @@ Press `shift+←` in a chat, or type `/sessions`. The list shows the sessions of
 | `r` | Give the session a new name. |
 | `m`, `e` | Change the model or the effort of the session. |
 | `space` | Mark a session. A message then goes to all marked sessions. |
-| `/` | Show only the sessions with this word in the name. `esc` shows all. |
-| `s` | Show the chat beside the list. `s` again closes it. |
+| `/` | Show only the sessions with this word in the name. In the chats of this project, Mercury also finds the words that you and the agent wrote. `esc` shows all. |
+| `s` | Show the chat beside the sessions. `s` again closes it. |
 | `ctrl+g` | Select a different project. |
 | `?` | Show all keys. |
 | `esc` | Go back to the chat. |
 
-The first time, the Session Manager asks `may I run a one-time check of this machine`. The answer sets how many sessions can work at the same time. Press `y` to let it count the processor cores, the memory and other agent programs. Press `n` to use the estimate that it already has. It does not ask again.
+The first time, the Session Manager asks `may I run a one-time check of this machine`. The answer sets how many sessions can work at the same time. Press `y` to let it examine the processor cores, the memory and other agent programs. Press `n` to use the estimate that it already has. It does not ask again.
 
 To see the Session Manager first when you start Mercury, open `/config` and set `Session Manager at start` to `always`. With `auto`, it opens first when more than one chat is live or a chat waits for you. The row `Session Manager` in `/config` turns it off.
 
 ## Delete a chat
 
-1. In the project folder, type `mercury sessions`. It lists the chats with their ids.
-2. Type `mercury sessions delete` and the full id.
-3. Type `y`. Mercury deletes the chat, the prompts that you typed in it, its samples and the file copies for `/rewind`. You cannot undo this.
+1. In the project folder, type `mercury sessions`. It lists the chats with their identifiers.
+2. Type `mercury sessions delete` and the full identifier.
+3. Type `y`. You cannot undo this.
+
+Mercury deletes the chat with all its files: your prompts and drafts, pictures, screenshots, samples, the task list, outputs of commands and the file copies for `/rewind`. The files that the agent changed in your project stay. A branch of the chat keeps all files that it uses.
+
+If [a schedule](SATURN.md) or [your phone](PHONE.md) started the chat, the chat can have a git worktree of its own. Mercury deletes this worktree with the chat, and tells you what stays:
+
+- The commits of the chat stay on their branch, for example `mercury/night`.
+- Mercury moves files that git ignores to a folder in your project, for example `.mercury/worktrees/night.kept`, if they are new or changed.
+- If changes in the worktree are not committed, the worktree stays. It also stays if you lock it with `git worktree lock`.
 
 `--yes` deletes without a question. If the terminal says that the session `is live`, stop it in the Session Manager first.
 
 To delete all chats that are older than 30 days, open the Session Manager and select the row `older chats` or `history`. Press `Enter`, then `d`. The card shows what it deletes. `No` is selected.
 
-In the Session Manager, `ctrl+x ctrl+x` pressed two times removes a parked chat from the list only. The screen says `removed from the board — the transcript survives`.
+In the Session Manager, `ctrl+x ctrl+x` pressed two times removes only the row of a parked chat. The screen says `removed from the board — the transcript survives`.
 
 ## Stop everything
 
-Press `ctrl+c` two times in each Mercury window. When the last window closes, Mercury stops all chats, their crewmates and their commands. `mercury daemon status` then says `not running`.
+Press `ctrl+c` two times in each Mercury window. When the last window closes, Mercury stops all chats, their crewmates and their commands. `mercury daemon status` then says `not running`. If it shows a `next run`, the daemon continues for a [schedule](SATURN.md#run-schedules-without-an-open-window). `mercury daemon stop` stops it.
 
 If a window does not answer, open a terminal and type `mercury daemon stop`. It stops the sessions of all projects. Mercury saves the chats.
 
@@ -199,7 +222,11 @@ mercury -w parser
 
 Mercury makes the folder `.mercury/worktrees/parser` and the branch `worktree-parser`. The agent works there, and your own files do not change. The files that git ignores, for example `node_modules`, are also there. The project must be a git repository with one commit or more.
 
-When you type `/exit`, Mercury removes a worktree without changes. If something changed, it asks. With `Keep worktree`, the folder and the branch stay. With `Remove worktree`, Mercury deletes the folder, the branch and all changes in them. If you close Mercury with `ctrl+c`, the worktree stays.
+When you type `/exit`, Mercury removes a worktree without changes. Mercury moves files that git ignores to the folder `.mercury/worktrees/parser.kept` if they are new or changed, and names them. A new file replaces an older file with the same name there.
+
+If something else changed, Mercury asks. With `Keep worktree`, the folder and the branch stay. With `Remove worktree`, Mercury deletes the folder, the branch and all changes in them. If you close Mercury with `ctrl+c`, the worktree stays.
+
+If you lock the worktree with `git worktree lock`, it always stays.
 
 To continue later, type `mercury -w parser` and select `Continue Last`.
 
@@ -209,9 +236,13 @@ On macOS and Linux, `--multiplex` with `-w` also makes a tmux session in the wor
 
 ## Where Mercury keeps your chats
 
-Each chat is the file `<id>.jsonl` below `projects` in Mercury's home folder. After a compaction, the older part of the chat is in the folder `<id>/history` beside that file. To keep a copy of a chat, use `/export`, or copy the file and the folder. On macOS and Linux, this is `~/.quicksilver/projects`. On Windows, it is `%LOCALAPPDATA%\Quicksilver\projects`.
+Each chat is the file `<id>.jsonl` below `projects` in Mercury's home folder. After a compaction, the older part of the chat is in the folder `<id>/history` beside that file. To copy a chat, use `/export`, or copy the file and the folder. On macOS and Linux, this is `~/.quicksilver/projects`. On Windows, it is `%LOCALAPPDATA%\Quicksilver\projects`.
 
-Mercury keeps the chats until you delete them. After 30 days it deletes the long outputs of tools and the file copies for `/rewind`. `records.retentionDays` in `settings.json` changes this number. With `0`, Mercury does not save new chats, and you cannot open them again.
+Mercury keeps the chats until you delete them.
+
+When you do not use a chat for 30 days, Mercury deletes its long tool outputs, task list, pictures and file copies for `/rewind`. A day without Mercury is not one of the 30 days. `records.retentionDays` in `settings.json` changes this number. With `0`, Mercury does not save new chats, and you cannot open them again. When all pictures together use more than 2 GB, Mercury deletes the oldest pictures. When all file copies for `/rewind` use more than 500 MB, it deletes the oldest copies.
+
+If a chat has a git worktree of its own, Mercury also deletes that worktree after these 30 days. The commits stay on their branch, for example `mercury/night`. Files that are not committed go on a different branch, for example `mercury/lane/night`. When you open the chat again, it works in your project folder and tells you the branch.
 
 To make a file from a chat, type `/export notes.txt` in it. The file goes into the project folder. A name that ends with `.json` gives JSON. `/export` alone shows a card with the choices.
 
@@ -229,12 +260,12 @@ To remove a profile, select it and press `Backspace`. Mercury asks first. The co
 
 ## The daemon
 
-The daemon is the background process that runs your sessions. Mercury starts it when a session needs it. It stops when the last window closes.
+The daemon is the background process that runs your sessions. Mercury starts it when a session needs it. It stops when the last window closes. If a phone is paired or a schedule starts a new chat later, it continues without a window.
 
 | Command | Effect |
 | --- | --- |
-| `mercury daemon status` | Shows if the daemon runs, and for how long. |
+| `mercury daemon status` | Shows if the daemon runs, for how long, and the time until the next run of a schedule. |
 | `mercury daemon stop` | Stops the daemon and all sessions. Your next prompt in a window starts it again. |
 | `mercury daemon restart` | Starts the daemon again when its sessions are complete. |
 
-After an update, a chat that is open continues on the old version. `/restart` moves it to the new one and stops its background commands. If there is no new version, the screen says `no installed build to move onto`.
+When you update Mercury, each open chat continues in the new version between two of its steps. A chat that started a background command stays in its version until that command ends. `/restart` moves that chat immediately and stops its background commands. If there is no new version, the screen says `no installed build to move onto`.

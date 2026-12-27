@@ -1,0 +1,75 @@
+const PROJECTS = [".csproj", ".fsproj"]
+const MOST = 40
+const DEPTH = 4
+const MOST_FOLDERS = 400
+const PASSED = ["bin", "obj", "artifacts", "packages", "node_modules"]
+const MAKES_PROGRAM = regex.compile("<OutputType>\\s*(?:Exe|WinExe)\\s*</OutputType>|Sdk=\"Microsoft\\.NET\\.Sdk\\.(?:Web|Worker)", "i")
+const TESTS = regex.compile("Microsoft\\.NET\\.Test\\.Sdk|<IsTestProject>\\s*true|\"xunit\\.v3|\"TUnit\"", "i")
+const SETTINGS = "Properties/launchSettings.json"
+
+type Program = { project: string, name: string, args: string[], cwd: string, env: Map<string, string> | null, from: string }
+
+type Profile = { commandName?: string, commandLineArgs?: string, workingDirectory?: string, applicationUrl?: string, environmentVariables?: Map<string, string> }
+
+type Settings = { profiles?: Map<string, Profile> }
+
+function projectsIn(top: string): string[] uses files {
+  const style = filesPath.style()
+  let out: string[] = []
+  let level = [top]
+  for (let depth = 0; depth <= DEPTH; depth += 1) {
+    let below: string[] = []
+    for (const folder of level) {
+      const entries = files.list(folder) catch {
+        continue
+      }
+      for (const entry of entries) {
+        if (entry.kind == "folder" && !entry.name.startsWith(".") && !PASSED.includes(entry.name) && below.length < MOST_FOLDERS) {
+          below.push(paths.join(style, folder, entry.name))
+        } else if (entry.kind != "folder" && PROJECTS.some(ending => entry.name.endsWith(ending))) {
+          out.push(paths.join(style, folder, entry.name))
+        }
+      }
+    }
+    level = below
+  }
+  return out.sort().slice(0, MOST)
+}
+
+function settingsOf(folder: string): Map<string, Profile> uses files {
+  const text = files.read(paths.join(filesPath.style(), folder, SETTINGS)) catch {
+    return new Map()
+  }
+  const read = json.parse<Settings>(vscodeText.stripJsonc(text)) catch {
+    return new Map()
+  }
+  return read.profiles ?? new Map()
+}
+
+function programsIn(folder: string): Program[] uses files, shell {
+  const style = filesPath.style()
+  let out: Program[] = []
+  for (const project of projectsIn(folder)) {
+    const text = files.read(project) catch {
+      continue
+    }
+    if (!regex.test(MAKES_PROGRAM, text) || regex.test(TESTS, text)) {
+      continue
+    }
+    const cwd = paths.dirname(style, project)
+    const file = paths.basename(style, project)
+    const name = file.slice(0, file.lastIndexOf("."))
+    const own = settingsOf(cwd).entries().filter(entry => entry[1].commandName == "Project")
+    if (own.length == 0) {
+      out.push({ project, name, args: [], cwd, env: null, from: file })
+    }
+    for (const [label, profile] of own) {
+      let env: Map<string, string> = new Map(profile.environmentVariables ?? new Map())
+      if (profile.applicationUrl != null) {
+        env.set("ASPNETCORE_URLS", profile.applicationUrl)
+      }
+      out.push({ project, name: label == name ? name : `${name} (${label})`, args: spawnArgs.shellWords(profile.commandLineArgs ?? ""), cwd: filesPath.expandPath(profile.workingDirectory ?? "", cwd), env, from: SETTINGS })
+    }
+  }
+  return out
+}

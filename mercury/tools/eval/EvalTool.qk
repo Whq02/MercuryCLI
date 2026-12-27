@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Eval", description: evalPrompt.DESCRIPTION, manual: evalPrompt.manual, prompt: evalPrompt.prompt, schema: evalPrompt.SCHEMA, inputSchema: evalPrompt.schema, parseSchema: evalPrompt.SCHEMA, call: evalCall.call, checkPermissions: evalCall.checkPermissions, enabled: evalPrompt.enabled, searchHint: deferredWords.EVAL, maxResultSizeChars: 80000 }
+const TOOL: tool.Tool = { name: "Eval", description: evalPrompt.DESCRIPTION, manual: evalPrompt.manual, manualPage: evalPrompt.manualPage, prompt: evalPrompt.prompt, settling: evalPrompt.settling, schema: evalPrompt.SCHEMA, inputSchema: evalPrompt.schema, parseSchema: evalPrompt.SCHEMA, call: evalCall.call, checkPermissions: evalCall.checkPermissions, enabled: evalPrompt.enabled, searchHint: deferredWords.EVAL, maxResultSizeChars: 80000 }
 
 type Failure = { name: string, value: string, traceback: string }
 type Status = "ok" | "error" | "cancelled"
@@ -60,8 +60,8 @@ function cellResult(id: string, output: Outcome, model: string, modelNotes: stri
     const reason = e.kind == "NotFound" ? `ENOENT: no such file or directory, open '${path}'` : `EACCES: permission denied, open '${path}'`
     return result(id, output, null, modelNotes, errorText, resultText.format(evalResultWords.SHOT, [["path", path], ["reason", reason]]))
   }
-  const media = shot.inlinePath != null && shot.inlineMediaType == "image/jpeg" ? "image/jpeg" : "image/png"
-  return result(id, output, { media, data: wirebase64.encodeText(bytes) }, modelNotes, errorText)
+  const data = wirebase64.encodeText(bytes)
+  return result(id, output, { media: pictureLabels.labelOf(data, "image/png"), data }, modelNotes, errorText)
 }
 
 function result(id: string, output: Outcome, screenshot: dialog.Picture | null, modelNotes: string[], errorText?: string, note?: resultText.Pair): dialog.Part {
@@ -70,8 +70,8 @@ function result(id: string, output: Outcome, screenshot: dialog.Picture | null, 
     images.push(screenshot)
   }
   for (const d of output.displays) {
-    if (d.b64 && (d.mime == "image/png" || d.mime == "image/jpeg")) {
-      images.push({ media: d.mime, data: d.data })
+    if (d.b64 && pictureLabels.TAKEN.includes(d.mime)) {
+      images.push({ media: pictureLabels.labelOf(d.data, d.mime), data: d.data })
     }
   }
   const text = composeResultText(output) + (note == null ? "" : "\n" + note.today)

@@ -1,5 +1,9 @@
 const BUSY = -35
 const EXPOSED_RECORD = -4097
+const CLONE_AT = 517
+const CLONE_AS_OWN = 2
+const NOT_HERE = -95
+const OTHER_DISK = -18
 
 function readIn(h: block, root: text, relative: text): int {
   return rt_safeopen.read(h, 0, root, relative)
@@ -7,6 +11,35 @@ function readIn(h: block, root: text, relative: text): int {
 
 function writeIn(h: block, root: text, relative: text, text: text, exclusive: bool): int {
   return rt_safeopen.write(h, 0, root, relative, text, exclusive)
+}
+
+function base(path: text): int {
+  return rt_safeopen.base(path)
+}
+
+function atPlace(h: block, path: text): int {
+  return rt_safeopen.atPlace(h, 0, path)
+}
+
+function turnAt(h: block, path: text): int {
+  return rt_safeopen.turnAt(h, 0, path)
+}
+
+function exchange(h: block, path: text, was: text, now: text, asked: number, inPlace: bool): int {
+  return rt_safeopen.exchange(h, 0, path, was, now, asked, inPlace)
+}
+
+function move(h: block, from: text, to: text): int {
+  return rt_safeopen.move(h, 0, from, to)
+}
+
+function stands(h: block, fd: handle, temp: block, path: block): int {
+  const failed = rt_os.rename(h, temp, path)
+  return failed < 0 ? rt_files.shut(fd, failed) : fd + 1
+}
+
+function renewed(h: block, path: block, from: block, size: number): bool {
+  return false
 }
 
 function listIn(h: block, root: text, relative: text): int {
@@ -65,9 +98,8 @@ function fetch(h: block, dir: handle, path: block, cut: number, most: number, gu
   return rt_safeopen.fetch(h, 0, dir, path + cut, most, data)
 }
 
-function stopRead(h: block, handle: handle, stop: slot): int {
-  store(stop, 1)
-  return 0
+function stopRead(data: block) {
+  store(data + rt_job.READ_STOP, 1)
 }
 
 function abroad(h: block, path: text, whole: bool): bool {
@@ -78,8 +110,58 @@ function special(h: block, path: text): int {
   return rt_safeopen.special(h, 0, path + layout.TEXT)
 }
 
-function stands(h: block, path: text): bool {
-  return rt_safeopen.stands(h, 0, path + layout.TEXT)
+function cloneFolder(h: block, from: text, to: text): int {
+  const folder = rt_safeopen.rooted(h, 0, from + layout.TEXT)
+  if (folder < 0) {
+    return folder
+  }
+  const source = rt_safeopen.listing(h, 0, folder)
+  rt_os.close(folder)
+  if (source < 0) {
+    return source
+  }
+  const made = !abroad(h, to, false) || !storeless(h, source) ? rt_files.REFUSED : rt_os.linux(syscall(CLONE_AT, source, rt_safeopen.MAC_HERE, to + layout.TEXT, CLONE_AS_OWN, 0, 0))
+  rt_os.close(source)
+  return made == 0 ? 1 : made == NOT_HERE || made == OTHER_DISK ? 0 : made
+}
+
+function storeless(h: block, source: handle): bool {
+  const here = rt_safeopen.describe(h, 0, source)
+  const where = rt_safeopen.whereabouts(h, 0, source, 1024)
+  if (here < 0 || where < 0 || !rt_safeopen.outside(h, 0, source)) {
+    return false
+  }
+  const size = load(where + layout.LENGTH)
+  const own = rt_safeopen.joined(h, where + layout.TEXT, size, literal("secrets") + layout.TEXT, 7)
+  if (rt_safeopen.hidden(h, own, size + 8) && rt_safeopen.seen(h, 0, own, true) >= 0) {
+    return false
+  }
+  const pin = load(rt_safeopen.guard(h) + rt_safeopen.VAULT)
+  const vault = pin == 0 ? 0 : rt_safeopen.whereabouts(h, 0, pin - 1, 1024)
+  return vault >= 0 && elsewhere(h, here, vault) && elsewhere(h, here, load(h + rt_secrets.STORE)) && elsewhere(h, here, rt_safeopen.house(h)) && elsewhere(h, here, rt_safeopen.account(h, 0))
+}
+
+function elsewhere(h: block, here: block, store: text): bool {
+  const folder = store <= 0 ? rt_safeopen.MISSING : rt_safeopen.rooted(h, 0, store + layout.TEXT)
+  if (folder < 0) {
+    return folder == rt_safeopen.MISSING || folder == rt_safeopen.NOT_FOLDER
+  }
+  const where = rt_safeopen.whereabouts(h, 0, folder, 1024)
+  rt_os.close(folder)
+  if (where < 0 || !rt_safeopen.alone(h, 0, 0, where, -1)) {
+    return false
+  }
+  const path = where + layout.TEXT
+  for (let at = load(where + layout.LENGTH) - 1; at >= 0; at -= 1) {
+    if (load8(path + at) == 47) {
+      store8(path + (at == 0 ? 1 : at), 0)
+      const above = rt_safeopen.seen(h, 0, path, true)
+      if (above < 0 || rt_safeopen.device(0, above) == rt_safeopen.device(0, here) && rt_safeopen.inode(0, above) == rt_safeopen.inode(0, here)) {
+        return false
+      }
+    }
+  }
+  return true
 }
 
 function known(h: block) {
@@ -88,6 +170,14 @@ function known(h: block) {
 
 function lend(from: block, to: block) {
   rt_safeopen.lend(from, to)
+}
+
+function agrees(from: block, to: block): bool {
+  return rt_safeopen.agrees(from, to)
+}
+
+function owned(h: block, fd: handle, path: text) {
+  rt_safeopen.owned(h, 0, fd, rt_safeopen.MAC_HERE, path + layout.TEXT)
 }
 
 function through(h: block, path: text): int {

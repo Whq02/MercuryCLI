@@ -23,18 +23,21 @@ function notUniqueRefusal(currentContent: string, oldString: string, replaceAll:
 }
 
 function notFoundMessage(oldString: string, words: resultText.Words): resultText.Pair {
-  return resultText.compose([exactResultWords.ABSENT, words, exactResultWords.STRING, oldString])
+  const { today, text } = resultText.compose([exactResultWords.ABSENT, words])
+  return { today: `${today}\nString: ${oldString}`, text }
+}
+
+function provesItself(content: string, actual: string, replaceAll: bool, read: fileStateCache.FileState | null): bool {
+  const count = editResult.matchRangesOf(content, actual).length
+  return count == 1 || replaceAll && count > 0 && read != null && !read.isPartialView && fileFacts.isFullReadEntry(read) && editResult.matchRangesOf(read.content, actual).length == count
 }
 
 function matchExactEdit(path: string, content: string, edit: editMatching.FileEdit, words: resultText.Words, read: fileStateCache.FileState | null): ExactEditOutcome {
-  let oldString = ""
-  let newString = ""
-  try {
-    oldString = editMatching.stripSequentialReadPrefixes(edit.old_string, content, read, true)
-    newString = editMatching.stripSequentialReadPrefixes(edit.new_string, content, read, false)
-  } catch (e: editMatching.Refused) {
+  const texts = editMatching.editWithoutReadRows(edit.old_string, edit.new_string, content, read) catch (e: editMatching.Refused) {
     return { ok: false, message: e.message, actual: "", replacement: "" }
   }
+  const oldString = texts.old
+  const newString = texts.new
   if (oldString == newString) {
     return { ok: false, message: editResultWords.IDENTICAL.today, modelMessage: editResultWords.IDENTICAL.text, actual: "", replacement: "" }
   }
@@ -48,19 +51,4 @@ function matchExactEdit(path: string, content: string, edit: editMatching.FileEd
     return { ok: false, message: missing.today, modelMessage: missing.text, actual: "", replacement: "" }
   }
   return { ok: true, message: "", actual: located.actual, replacement: editMatching.preserveQuoteStyleForFile(path, oldString, located.actual, newString) }
-}
-
-function linesOfHunks(hunks: editHunks.EditHunkInput[]): readThrough.LineRange[] | null {
-  if (hunks.length == 0) {
-    return null
-  }
-  let ranges: readThrough.LineRange[] = []
-  for (const hunk of hunks) {
-    const range = editHunks.parseHunkRange(hunk.lines)
-    if (range == null) {
-      return null
-    }
-    ranges.push({ start: range.start, end: range.end })
-  }
-  return readThrough.coalesceLineRanges(ranges)
 }

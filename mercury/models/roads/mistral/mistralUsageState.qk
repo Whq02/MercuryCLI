@@ -2,7 +2,7 @@ const MISTRAL_ADMIN_KEY_HINT = `usage is read with an Admin API key (Enterprise 
 const MISTRAL_ADMIN_KEY_PAGE = `Optional Admin API key from ${providerPages.MISTRAL_ADMIN} (Enterprise plans) unlocks the organisation usage meter and spend limit.`
 const MISTRAL_READ_TIMEOUT_MS = 10000
 
-type MistralIdentity = { id: string, email?: string, name?: string, organization?: string, workspace?: string }
+type MistralIdentity = { email?: string, name?: string, organization?: string, workspace?: string }
 
 type MistralObservedLimits = {
   observedAtMs: int,
@@ -17,7 +17,7 @@ type MistralObservedLimits = {
   requestsPerSecond?: float
 }
 
-type MistralUsageFailure = { atMs: int, kind: "refused" | "unreachable" | "invalid", endpoint: "identity" | "admin", status?: int }
+type MistralUsageFailure = { kind: "refused" | "unreachable" | "invalid", endpoint: "identity" | "admin", status?: int }
 
 type MistralIdentityProbe = { state: "confirmed", identity: MistralIdentity } | { state: "failed", failure: MistralUsageFailure }
 
@@ -38,7 +38,7 @@ function money(value: json.Value): float | null {
     const read = parseFloat(value.string.trim())
     return Number.isNaN(read) ? null : read
   }
-  return catalogueBody.amount(value)
+  return jsonvalue.floatOf(value)
 }
 
 function decodeMistralIdentity(body: json.Value): MistralIdentity | null {
@@ -56,7 +56,7 @@ function decodeMistralIdentity(body: json.Value): MistralIdentity | null {
   const email = wirecore.text(body, "email").trim()
   const organization = wirecore.text(wirecore.at(body, "organization"), "name").trim()
   const workspace = wirecore.text(wirecore.at(body, "workspace"), "name").trim()
-  return { id, email: email != "" ? email : null, name: parts.length > 0 ? parts.join(" ") : null, organization: organization != "" ? organization : null, workspace: workspace != "" ? workspace : null }
+  return { email: email != "" ? email : null, name: parts.length > 0 ? parts.join(" ") : null, organization: organization != "" ? organization : null, workspace: workspace != "" ? workspace : null }
 }
 
 function decodeMistralSpendLimit(body: json.Value, observedAtMs: int): MistralObservedLimits | null {
@@ -83,7 +83,7 @@ function decodeMistralSpendLimit(body: json.Value, observedAtMs: int): MistralOb
 }
 
 function decodeMistralRateLimit(body: json.Value): float | null {
-  const rps = catalogueBody.amount(wirecore.at(body, "requests_per_second"))
+  const rps = jsonvalue.floatOf(wirecore.at(body, "requests_per_second"))
   return rps != null && rps >= 0.0 ? rps : null
 }
 
@@ -98,40 +98,38 @@ function mistralUsageFailureWords(failure: MistralUsageFailure): string {
   return `Mistral ${road} unavailable${failure.status != null ? ` (HTTP ${failure.status})` : ""} \u{2014} retry /usage`
 }
 
-function readJson(url: string, key: string, endpoint: "identity" | "admin", now: int): Read uses shell, network {
+function readJson(url: string, key: string, endpoint: "identity" | "admin"): Read uses shell, network {
   let headers = mistralAccounts.mistralKeyHeaders(key)
   headers.set("accept", "application/json")
   headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
   const got = fetchDeadline.fetchWithProviderDeadline("mistral", MISTRAL_READ_TIMEOUT_MS, "GET", url, headers, "")
   if (got.status < 200 || got.status > 299) {
-    return { body: null, failure: { kind: got.status == 401 || got.status == 403 ? "refused" : "unreachable", endpoint, atMs: now, status: got.status == 0 ? null : got.status } }
+    return { body: null, failure: { kind: got.status == 401 || got.status == 403 ? "refused" : "unreachable", endpoint, status: got.status == 0 ? null : got.status } }
   }
   const body = wirecore.parse(got.body)
-  return body == null ? { body: null, failure: { kind: "invalid", endpoint, atMs: now } } : { body, failure: null }
+  return body == null ? { body: null, failure: { kind: "invalid", endpoint } } : { body, failure: null }
 }
 
 function fetchMistralIdentity(apiKey: string): MistralIdentityProbe uses shell, network, clock {
-  const now = clock.now()
-  const read = readJson(`${compatRoadAccounts.apiBase("mistral")}/users/me`, apiKey, "identity", now)
+  const read = readJson(`${compatRoadAccounts.apiBase("mistral")}/users/me`, apiKey, "identity")
   if (read.failure != null) {
     return { state: "failed", failure: read.failure }
   }
   const identity = decodeMistralIdentity(read.body)
-  return identity == null ? { state: "failed", failure: { kind: "invalid", endpoint: "identity", atMs: now } } : { state: "confirmed", identity }
+  return identity == null ? { state: "failed", failure: { kind: "invalid", endpoint: "identity" } } : { state: "confirmed", identity }
 }
 
 function fetchMistralLimits(adminKey: string): MistralLimitsProbe uses shell, network, clock {
-  const now = clock.now()
   const base = `${compatRoadAccounts.apiBase("mistral")}/admin`
-  const read = readJson(`${base}/spend-limit`, adminKey, "admin", now)
+  const read = readJson(`${base}/spend-limit`, adminKey, "admin")
   if (read.failure != null) {
     return { state: "failed", failure: read.failure }
   }
   const limits = decodeMistralSpendLimit(read.body, clock.now())
   if (limits == null) {
-    return { state: "failed", failure: { kind: "invalid", endpoint: "admin", atMs: now } }
+    return { state: "failed", failure: { kind: "invalid", endpoint: "admin" } }
   }
-  const rate = readJson(`${base}/rate-limit`, adminKey, "admin", now)
+  const rate = readJson(`${base}/rate-limit`, adminKey, "admin")
   return { state: "confirmed", limits: { ...limits, requestsPerSecond: rate.failure == null ? decodeMistralRateLimit(rate.body) : null } }
 }
 
@@ -181,11 +179,6 @@ door function settled(id: string, who: MistralIdentityProbe, limits: MistralLimi
 function mistralObservedUsage(): MistralObservedUsage uses files, shell, secrets {
   synced(activeIdentity())
   return observed()
-}
-
-function mistralObservedIdentityWords(): string | null uses files, shell, secrets {
-  const who = mistralObservedUsage().identity
-  return who?.email ?? who?.name
 }
 
 function refreshMistralUsage(force: bool, reason: string): MistralObservedLimits | null uses files, shell, network, secrets, clock {

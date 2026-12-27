@@ -1,17 +1,15 @@
-door function managedKey(): string | null uses secrets, files, shell {
+type Managed = { key: string | null, unread: bool }
+
+door function managedKey(): Managed uses secrets, files, shell {
   try {
-    return secureStorage.get("anthropic")
+    return { key: secureStorage.get("anthropic"), unread: false }
   } catch {
-    return null
+    return { key: null, unread: signInLedger.readSignInRecord("anthropic")?.kind == "api-key" }
   }
 }
 
 door function environmentKey(): string | null uses files, shell, secrets {
-  try {
-    return credentialsAuth.environmentApiKey()
-  } catch {
-    return null
-  }
+  return credentialsAuth.environmentApiKey()
 }
 
 door function signInExpired(now: int | null): bool uses secrets, files, shell {
@@ -28,7 +26,8 @@ function anthropicSlots(email: string, now: int | null): accountSlots.AccountSlo
     if (!(authed || scope.unreadError != null || scope.email != null || scope.uuid != null || scope.foreignHarness)) {
       continue
     }
-    const own = authed && !scope.foreignHarness && scope.isCurrent ? (email != "" ? email : scope.email) : null
+    const saved = authed || (scope.isCurrent && !scope.foreignHarness && oauthLifecycle.unread())
+    const own = saved && !scope.foreignHarness && scope.isCurrent ? (email != "" ? email : scope.email) : null
     const expired = scope.isCurrent && authed && !scope.foreignHarness && signInExpired(now)
     const unread = scope.unreadError
     const unreadNote = !authed && !scope.foreignHarness && unread != null ? `credentials could not be read (${unread})` : null
@@ -43,7 +42,7 @@ function anthropicSlots(email: string, now: int | null): accountSlots.AccountSlo
       signInEmail: own,
       active: scope.foreignHarness ? scope.isCurrent : scope.isCurrent && subscriberSeat,
       envPinned: false,
-      signedIn: authed && !expired,
+      signedIn: saved && !expired,
       expired: expired ? true : null,
       stateNote: unreadNote,
       scope,
@@ -51,8 +50,9 @@ function anthropicSlots(email: string, now: int | null): accountSlots.AccountSlo
     })
   }
   const env = environmentKey()
-  const key = env ?? managedKey()
-  if (key != null) {
+  const managed = managedKey()
+  const key = env ?? managed.key
+  if (key != null || managed.unread) {
     slots.push({
       family: "anthropic",
       id: "anthropic:api-key",
@@ -64,6 +64,7 @@ function anthropicSlots(email: string, now: int | null): accountSlots.AccountSlo
       active: !subscriberSeat,
       envPinned: env != null,
       signedIn: true,
+      stateNote: key == null ? "credentials could not be read" : null,
       removal: env != null ? { kind: "env", envVar: "ANTHROPIC_API_KEY" } : { kind: "signed", route: "anthropic-managed-key" }
     })
   }

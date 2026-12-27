@@ -1,12 +1,15 @@
 const WIRE = 1
+const GREETS_IN = "hello"
 
 function phoneFrame(): wireShape.Shape {
   const chat = wireShape.field("chat", wireShape.id())
   const op = wireShape.field("op", wireShape.text())
   return wireShape.variants("kind", [
-    wireShape.arm("hello", [wireShape.field("wire", wireShape.count()), wireShape.field("device", wireShape.id()), wireShape.field("life", wireShape.text())]),
+    wireShape.arm("hello", [wireShape.field("wire", wireShape.count()), wireShape.field("device", wireShape.id()), wireShape.field("life", wireShape.text()), wireShape.field("holds", wireShape.maybe(wireShape.orNull(wireShape.record([wireShape.field("epoch", wireShape.text()), wireShape.field("rev", wireShape.count())])))), wireShape.field("shows", wireShape.maybe(wireShape.orNull(wireShape.record([wireShape.field("epoch", wireShape.text()), chat, wireShape.field("after", wireShape.count()), wireShape.field("least", wireShape.maybe(wireShape.count()))])))), wireShape.field("waits", wireShape.maybe(wireShape.flag())), wireShape.field("signs", wireShape.maybe(wireShape.flag())), wireShape.field("sleeps", wireShape.maybe(wireShape.flag())), wireShape.field("starts", wireShape.maybe(wireShape.flag())), wireShape.field("rouse", wireShape.maybe(wireShape.flag()))]),
+    wireShape.arm("hidden", []),
     wireShape.arm("ping", [wireShape.field("n", wireShape.count())]),
     wireShape.arm("watch", [chat, wireShape.field("after", wireShape.count()), wireShape.field("least", wireShape.maybe(wireShape.count()))]),
+    wireShape.arm("peek", [chat, wireShape.field("after", wireShape.count()), wireShape.field("least", wireShape.maybe(wireShape.count()))]),
     wireShape.arm("earlier", [chat, wireShape.field("before", wireShape.count()), wireShape.field("least", wireShape.count())]),
     wireShape.arm("unwatch", []),
     wireShape.arm("start", [op, wireShape.field("profile", wireShape.id()), wireShape.field("folder", wireShape.id()), wireShape.field("prompt", wireSession.sentPrompt())]),
@@ -18,7 +21,16 @@ function phoneFrame(): wireShape.Shape {
     wireShape.arm("set_mute", [op, chat, wireShape.field("muted", wireShape.flag())]),
     wireShape.arm("set_effort", [op, chat, wireShape.field("effort", wireShape.text())]),
     wireShape.arm("set_model", [op, chat, wireShape.field("model", wireShape.text())]),
+    wireShape.arm("set_mode", [op, chat, wireShape.field("mode", wireShape.text())]),
+    wireShape.arm("set_title", [op, chat, wireShape.field("title", wireShape.text())]),
+    wireShape.arm("send_now", [op, chat]),
+    wireShape.arm("stop_work", [op, chat, wireShape.field("work", wireShape.orNull(wireShape.id()))]),
+    wireShape.arm("resume_mate", [op, chat, wireShape.field("mate", wireShape.id())]),
+    wireShape.arm("set_schedule", [op, chat, wireShape.field("schedule", wireShape.id()), wireShape.field("to", wireShape.oneOf(["paused", "running", "removed"]))]),
+    wireShape.arm("sign_in", [op, chat, wireShape.field("way", wireShape.maybe(wireShape.oneOf(["sign_in", "key"])))]),
+    wireShape.arm("sign_code", [op, chat, wireShape.field("id", wireShape.text()), wireShape.field("code", wireShape.text())]),
     wireShape.arm("transcribe", [op, wireShape.field("audio", wireShape.record([wireShape.field("media_type", wireShape.text()), wireShape.field("data", wireShape.text())]))]),
     wireShape.arm("cancel", [op]),
+    wireShape.arm("part", [wireShape.field("id", wireShape.text()), wireShape.field("at", wireShape.count()), wireShape.field("of", wireShape.count()), wireShape.field("text", wireShape.text())]),
   ])
 }

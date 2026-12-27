@@ -49,10 +49,6 @@ function composeCritterFrame(def: critterData.CritterDef, o: Options): Frame {
   return { art: critterData.sleepZzzArt(swayed, sleepPhase, count), sleepSlots: critterData.sleepZzzSlots(swayed, count) }
 }
 
-function glowMix(base: int, toward: int, t: float): int {
-  return critterData.hexMix(base, toward, t)
-}
-
 function painted(def: critterData.CritterDef, o: Options, ch: string, c: int, gridCols: int): int | null {
   let base = o.legend.get(ch)
   if (base == null) {
@@ -64,7 +60,7 @@ function painted(def: critterData.CritterDef, o: Options, ch: string, c: int, gr
   }
   const at: float = c
   const cols: float = gridCols
-  return glowMix(base, toward, (at + 0.5) / cols * GLOW_MAX)
+  return color.mixed(base, toward, (at + 0.5) / cols * GLOW_MAX)
 }
 
 function cell(text: string, fg: int | null, bg: int | null, underline: bool): string {

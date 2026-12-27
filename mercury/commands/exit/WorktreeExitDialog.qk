@@ -1,7 +1,5 @@
 const ORDER = "worktree-exit:"
 
-type Choice = "keep" | "keep-with-tmux" | "keep-kill-tmux" | "remove" | "remove-with-tmux"
-
 type Phase = "asking" | "keeping" | "removing"
 
 type Probe = { changedFiles: int, commits: int, clean: bool }
@@ -149,7 +147,7 @@ function remove(held: session.WorktreeSession, withTmuxWord: bool, changedFiles:
     if (tmuxName(held) != "") {
       killTmuxSession(held)
     }
-    worktree.cleanupWorktree()
+    worktree.cleanupWorktree(false)
   } catch (e: worktree.WorktreeError) {
     return `Could not remove ${held.worktreePath}: ${e.message}. Fix the error and try again.`
   }
@@ -170,24 +168,26 @@ function remove(held: session.WorktreeSession, withTmuxWord: bool, changedFiles:
 }
 
 function removeClean(held: session.WorktreeSession): string uses files, shell, clock, random, screen {
-  try {
-    worktree.cleanupWorktree()
-  } catch (e: worktree.WorktreeError) {
+  const kept = worktree.cleanupWorktree(true) catch (e: worktree.WorktreeError) {
     return `Could not remove ${held.worktreePath}: ${e.message}. Fix the error and try again.`
   }
-  return appendRestoreNote("Removed the worktree \u{2014} there was nothing to keep.", restoreWorktreeDirectories(held))
+  const said = kept == null ? "Removed the worktree \u{2014} there was nothing to keep." : gitResult.withKept(resultText.data("Removed the worktree."), kept).today
+  return appendRestoreNote(said, restoreWorktreeDirectories(held))
 }
 
-function open(): string | null uses files, shell, clock, random, screen {
+function open(asks: bool): string | null uses files, shell, clock, random, screen {
   const held = session.getCurrentWorktreeSession()
   if (held == null) {
     return "No worktree session to exit."
+  }
+  if (worktree.lockWords(held.worktreePath) != "") {
+    return keep(held, tmuxName(held) != "" ? "keep" : "none")
   }
   const found = probe(held)
   if (found.clean) {
     return removeClean(held)
   }
-  if (chat.surface({ kind: "worktreeExit", worktreeExit: start(held, found) })) {
+  if (asks && chat.surface({ kind: "worktreeExit", worktreeExit: start(held, found) })) {
     return null
   }
   return keep(held, tmuxName(held) != "" ? "keep" : "none")

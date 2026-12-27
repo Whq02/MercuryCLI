@@ -89,7 +89,6 @@ function openKeys(mut c: MemoryCentreView.Centre, key: keys.Key): MemoryCentreVi
   if (page != null) {
     const path = page.path ?? ""
     if (typed == "e" && !key.ctrl && !key.alt && page.kind == "file" && path != "") {
-      c.editPath = path
       return { close: true, load: false }
     }
     return stay()
@@ -120,7 +119,7 @@ function openKeys(mut c: MemoryCentreView.Centre, key: keys.Key): MemoryCentreVi
       c.armed = ts
       c.note = { text: `retire this pending fact? x again strikes it before it consolidates${itemGap.GAP}any other key keeps it`, kind: "warn" }
     } else if (typed == "p" && !detail.pendingPinned) {
-      return asked(c, { ...MemoryCentreView.want("pin-pending"), ts })
+      return asked(c, { ...MemoryCentreView.want("pin"), ts })
     }
     return stay()
   }
@@ -163,7 +162,6 @@ function closeList(mut c: MemoryCentreView.Centre): MemoryCentreView.Done {
     c.view = "overview"
     return viewChanged(c)
   }
-  c.closed = true
   return { close: true, load: false }
 }
 
@@ -196,6 +194,9 @@ function primary(mut c: MemoryCentreView.Centre, row: centreRefs.CentreRow): Mem
   }
   if (section.id == "intake" && section.action != null) {
     return asked(c, MemoryCentreView.want("intake"))
+  }
+  if (section.id == "earlier") {
+    return asked(c, MemoryCentreView.want("earlier"))
   }
   if (section.id == "files") {
     return asked(c, MemoryCentreView.want("files"))

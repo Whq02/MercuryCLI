@@ -1,16 +1,21 @@
-
-type MalformedLine = { line: int, snippet: string }
-
-type InvalidShape = { index: int, kind: string, reason: string }
-
-type Decoded = { entries: Map<string, json.Value>[], malformed: MalformedLine[], invalid: InvalidShape[], totalLines: int, refusal: string }
-
-type Parsed = { values: json.Value[], skipped: int }
-
 const TRANSCRIPT_FORMAT_REFUSAL = "this session file uses a retired format and cannot be opened"
 
 const CHECK_TAG = `"journalChecksum":"`
 const VERIFIED_FROM = 4096
+const HEAD_BYTES = 1024
+const OWN_START = "{\"schemaVersion\":"
+const PART_START = "{\"annotations\":{\"historyPart\":1,"
+const PAYLOAD_KIND = "\"payload\":{\"kind\":\""
+const META_KIND = "\",\"metaKind\":\""
+const ATTACHED_KIND = "\",\"attachmentType\":\""
+
+type Fault = "" | "blank" | "malformed" | "foreign" | "non-object" | "record-invalid" | "body-invalid" | "untyped" | "user" | "assistant"
+
+type Judged = { entry: Map<string, json.Value> | null, fault: Fault }
+
+type Head = { kind: string, named: string }
+
+type Damage = { malformed: int, invalid: int, lines: int, refused: bool }
 
 cache(8192) let verified: Map<string, int> = new Map()
 
@@ -48,70 +53,10 @@ function validLine(line: string, parsed: json.Value): bool {
   return true
 }
 
-function parseJSONL(data: string): Parsed {
-  const text = utf8.unmarked(data)
-  const lines = text.split("\n")
-  const endsWithNewline = text.endsWith("\n")
-  let values: json.Value[] = []
-  let skipped = 0
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i].trim()
-    if (line != "") {
-      try {
-        const value = json.parse(line)
-        if (validLine(line, value)) {
-          values.push(value)
-        } else {
-          skipped += 1
-        }
-      } catch (e: json.BadJson) {
-        if (endsWithNewline || i != lines.length - 1) {
-          skipped += 1
-        }
-      }
-    }
-  }
-  return { values, skipped }
-}
-
-function countNonEmptyLines(data: string): int {
-  let count = 0
-  let sawContent = false
-  for (let i = 0; i < data.length; i += 1) {
-    const c = data.charCodeAt(i)
-    if (c == 10) {
-      if (sawContent) {
-        count += 1
-      }
-      sawContent = false
-    } else if (!sawContent && c > 32) {
-      sawContent = true
-    }
-  }
-  return sawContent ? count + 1 : count
-}
-
-function classifyMalformed(data: string): MalformedLine[] {
-  let out: MalformedLine[] = []
-  const lines = data.split("\n")
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i].trim()
-    if (line != "") {
-      try {
-        const value = json.parse(line)
-        if (!validLine(line, value)) out.push({ line: i + 1, snippet: line.slice(0, 120) })
-      } catch (e: json.BadJson) {
-        out.push({ line: i + 1, snippet: line.slice(0, 120) })
-      }
-    }
-  }
-  return out
-}
-
 function isRecordLine(o: Map<string, json.Value>): bool {
   const version = o.get("schemaVersion")
   const id = o.get("recordId")
-  const payload = entryCodec.object(o.get("payload"))
+  const payload = jsonvalue.fieldsOf(o.get("payload"))
   if (payload == null) {
     return false
   }
@@ -119,65 +64,132 @@ function isRecordLine(o: Map<string, json.Value>): bool {
   return version != null && (version.kind == "int" || version.kind == "decimal") && id != null && id.kind == "string" && kind != null && kind.kind == "string"
 }
 
-function firstParsedIsForeign(values: json.Value[]): bool {
-  if (values.length == 0) {
-    return false
-  }
-  const first = entryCodec.object(values[0])
-  return first != null && !isRecordLine(first)
+function trimmed(raw: string): string {
+  return raw.length > 1 && raw.charCodeAt(0) == 123 && raw.charCodeAt(raw.length - 1) == 125 ? raw : raw.trim()
 }
 
-function issuesText(issues: fabricValidate.Issue[]): string {
-  let parts: string[] = []
-  for (const issue of issues.slice(0, 3)) {
-    parts.push(`${issue.path}: ${issue.message}`)
+function head(raw: string): Head {
+  if (!raw.startsWith(OWN_START) && !raw.startsWith(PART_START)) {
+    return { kind: "", named: "" }
   }
-  return parts.join("; ")
+  const opening = raw.length > HEAD_BYTES ? raw.slice(0, HEAD_BYTES) : raw
+  const at = opening.indexOf(PAYLOAD_KIND)
+  if (at < 0) {
+    return { kind: "", named: "" }
+  }
+  const from = at + PAYLOAD_KIND.length
+  const end = opening.indexOf("\"", from)
+  if (end < 0) {
+    return { kind: "", named: "" }
+  }
+  const kind = opening.slice(from, end)
+  const naming = kind == "session-meta" ? META_KIND : kind == "attachment" ? ATTACHED_KIND : ""
+  if (naming == "" || !opening.startsWith(naming, end)) {
+    return { kind, named: "" }
+  }
+  const start = end + naming.length
+  const close = opening.indexOf("\"", start)
+  return { kind, named: close < 0 ? "" : opening.slice(start, close) }
 }
 
-function decodeTranscriptBuffer(data: string): Decoded {
-  const parsed = parseJSONL(data)
-  const totalLines = countNonEmptyLines(data)
-  if (firstParsedIsForeign(parsed.values)) {
-    return { entries: [], malformed: [], invalid: [], totalLines, refusal: TRANSCRIPT_FORMAT_REFUSAL }
+function refused(fault: Fault): Judged {
+  return { entry: null, fault }
+}
+
+function judged(raw: string, proven: bool = false): Judged {
+  const line = trimmed(raw)
+  if (line == "") {
+    return refused("blank")
   }
-  let malformed: MalformedLine[] = []
-  if (parsed.skipped != 0 || parsed.values.length != totalLines) {
-    malformed = classifyMalformed(data)
+  const value = json.parse(line) catch {
+    return refused("malformed")
   }
-  let entries: Map<string, json.Value>[] = []
-  let invalid: InvalidShape[] = []
-  for (let i = 0; i < parsed.values.length; i += 1) {
-    const o = entryCodec.object(parsed.values[i])
-    if (o == null) {
-      invalid.push({ index: i, kind: "non-object", reason: "transcript line is not an object record" })
-      continue
-    }
-    if (!isRecordLine(o)) {
-      invalid.push({ index: i, kind: "not-a-record", reason: "line is not a MercuryRecord envelope" })
-      continue
-    }
-    const checked = fabricValidate.validateRecord(parsed.values[i])
-    if (!checked.ok) {
-      invalid.push({ index: i, kind: "record-invalid", reason: `record failed validation: ${issuesText(checked.issues)}` })
-      continue
-    }
-    const body = fabricValidate.bodyShapeIssue(checked.record)
-    if (body != null) {
-      invalid.push({ index: i, kind: "body-invalid", reason: `record body failed its shape: ${body.path}: ${body.message}` })
-      continue
-    }
-    const entry = entryCodec.recordToEntry(checked.record)
-    const named = entry.get("type")
-    if (named == null || named.kind != "string") {
-      invalid.push({ index: i, kind: "untyped", reason: "record carries no string `type`" })
-      continue
-    }
-    if ((entryCodec.str(named) == "user" || entryCodec.str(named) == "assistant") && entryCodec.object(entry.get("message")) == null) {
-      invalid.push({ index: i, kind: entryCodec.str(named), reason: "`message` is not an object" })
-      continue
-    }
-    entries.push(entry)
+  return proven || validLine(line, value) ? shaped(value) : refused("malformed")
+}
+
+function weighed(raw: string, proven: bool): Judged {
+  const line = trimmed(raw)
+  if (line == "") {
+    return refused("blank")
   }
-  return { entries, malformed, invalid, totalLines, refusal: "" }
+  const value = json.parse(line) catch {
+    return refused("malformed")
+  }
+  return proven || sealed(line, value) ? shaped(value) : refused("malformed")
+}
+
+function accepted(raw: string): Map<string, json.Value> | null {
+  const value = json.parse(trimmed(raw)) catch {
+    return null
+  }
+  const record = jsonvalue.fieldsOf(value)
+  const version = record?.get("schemaVersion")
+  if (record == null || version == null || version.kind != "int" || version > entryCodec.SCHEMA_VERSION) {
+    return shaped(value).entry
+  }
+  return entryCodec.recordToEntry(record)
+}
+
+function sealed(line: string, parsed: json.Value): bool {
+  const check = wirecore.at(wirecore.at(parsed, "annotations"), "journalChecksum")
+  if (check == null) return true
+  if (check.kind != "string" || check.string.length != 64) return false
+  const at = line.lastIndexOf(CHECK_TAG)
+  return at > 0 && line.endsWith(`${CHECK_TAG}${check.string}"}}`) && hash.sha256Hex(line.slice(0, at)) == check.string
+}
+
+function intact(raw: string): bool {
+  const line = trimmed(raw)
+  const value = json.parse(line) catch { return false }
+  return sealed(line, value)
+}
+
+function shaped(value: json.Value): Judged {
+  const o = jsonvalue.fieldsOf(value)
+  if (o == null) {
+    return refused("non-object")
+  }
+  if (!isRecordLine(o)) {
+    return refused(o.has("schemaVersion") ? "record-invalid" : "foreign")
+  }
+  const checked = fabricValidate.validateRecord(value)
+  if (!checked.ok) {
+    return refused("record-invalid")
+  }
+  const body = fabricValidate.bodyShapeIssue(checked.record)
+  if (body != null) {
+    return refused("body-invalid")
+  }
+  const entry = entryCodec.recordToEntry(checked.record)
+  const named = entry.get("type")
+  if (named == null || named.kind != "string") {
+    return refused("untyped")
+  }
+  if (named.string == "user" && jsonvalue.fieldsOf(entry.get("message")) == null) {
+    return refused("user")
+  }
+  if (named.string == "assistant" && jsonvalue.fieldsOf(entry.get("message")) == null) {
+    return refused("assistant")
+  }
+  return { entry, fault: "" }
+}
+
+function entry(raw: string, proven: bool = false): Map<string, json.Value> | null {
+  return judged(raw, proven).entry
+}
+
+function entries(text: string): Map<string, json.Value>[] {
+  let out: Map<string, json.Value>[] = []
+  let from = 0
+  while (from < text.length) {
+    const nl = text.indexOf("\n", from)
+    const end = nl < 0 ? text.length : nl
+    const found = entry(text.slice(from, end))
+    from = end + 1
+    if (found == null) {
+      continue
+    }
+    out.push(found)
+  }
+  return out
 }

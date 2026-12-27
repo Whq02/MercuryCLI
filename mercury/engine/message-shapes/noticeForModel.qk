@@ -1,0 +1,44 @@
+const OPENING = "<task-notification>\n<task-id>"
+const USAGE = [["tokens", "total_tokens"], ["chat tokens", "chat_tokens"], ["tool calls", "tool_uses"], ["ms", "duration_ms"]]
+
+function between(text: string, open: string, close: string, from: int): string | null {
+  const at = text.indexOf(open, from)
+  const end = at < 0 ? -1 : text.indexOf(close, at + open.length)
+  return end < 0 ? null : text.slice(at + open.length, end)
+}
+
+function withShortUsage(rest: string): string {
+  const usage = between(rest, "\n<usage>", "</usage>", rest.lastIndexOf("\n<usage>"))
+  if (usage == null) {
+    return rest
+  }
+  let counts: string[] = []
+  for (const [name, tag] of USAGE) {
+    const count = between(usage, `<${tag}>`, `</${tag}>`, 0)
+    if (count == null) {
+      continue
+    }
+    counts.push(`${name}: ${count}`)
+  }
+  return rest.split(`\n<usage>${usage}</usage>`).join(`\n<usage>${counts.join(", ")}</usage>`)
+}
+
+function words(raw: string): string | null {
+  const id = raw.startsWith(OPENING) ? between(raw, "<task-id>", "</task-id>", 0) : null
+  if (id == null || id.startsWith("host-") || agentMessage.isAgentMessageNotice(raw)) {
+    return null
+  }
+  const command = between(raw, "\n<command>", "</command>\n", 0)
+  const at = raw.indexOf("\n<summary>", command == null ? 0 : raw.indexOf("</command>\n"))
+  const summary = at < 0 ? null : between(raw, "\n<summary>", "</summary>", at)
+  if (summary == null) {
+    return null
+  }
+  const what = command == null || summary.includes("\"") ? "" : `: ${command}`
+  return `<task-notification>\n${summary}${what} (id ${id})${withShortUsage(raw.slice(raw.indexOf("</summary>", at) + "</summary>".length))}`
+}
+
+function reminder(raw: string): string | null {
+  const short = words(raw)
+  return short == null ? null : text.wrapInSystemReminder(short)
+}

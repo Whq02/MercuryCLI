@@ -31,12 +31,12 @@ const GLM_DISPLAY_PINS: GlmDisplayPin[] = [
   { id: "glm-4.7-flashx", displayName: "GLM-4.7-FlashX", observedAt: "2026-10-05", contextWindow: 200_000 },
   { id: "glm-4.7-flash", displayName: "GLM-4.7-Flash", observedAt: "2026-10-05", contextWindow: 200_000 },
   { id: "glm-4.6", displayName: "GLM-4.6", observedAt: "2026-10-05", contextWindow: 200_000, outputMax: 131_072 },
-  { id: "glm-4.5", displayName: "GLM-4.5", observedAt: "2026-10-05", contextWindow: 128_000 },
-  { id: "glm-4.5-x", displayName: "GLM-4.5-X", observedAt: "2026-10-05", contextWindow: 128_000 },
-  { id: "glm-4.5-air", displayName: "GLM-4.5-Air", observedAt: "2026-10-05", contextWindow: 128_000 },
-  { id: "glm-4.5-airx", displayName: "GLM-4.5-AirX", observedAt: "2026-10-05", contextWindow: 128_000 },
-  { id: "glm-4.5-flash", displayName: "GLM-4.5-Flash", observedAt: "2026-10-05", contextWindow: 200_000 },
-  { id: "glm-4-32b-0414-128k", displayName: "GLM-4-32B-0414-128K", observedAt: "2026-10-05", contextWindow: 128_000 }
+  { id: "glm-4.5", displayName: "GLM-4.5", observedAt: "2026-12-24", source: "https://docs.z.ai/guides/llm/glm-4.5", contextWindow: 128_000, outputMax: 96_000 },
+  { id: "glm-4.5-x", displayName: "GLM-4.5-X", observedAt: "2026-12-24", source: "https://docs.z.ai/guides/llm/glm-4.5", contextWindow: 128_000, outputMax: 96_000 },
+  { id: "glm-4.5-air", displayName: "GLM-4.5-Air", observedAt: "2026-12-24", source: "https://docs.z.ai/guides/llm/glm-4.5", contextWindow: 128_000, outputMax: 96_000 },
+  { id: "glm-4.5-airx", displayName: "GLM-4.5-AirX", observedAt: "2026-12-24", source: "https://docs.z.ai/guides/llm/glm-4.5", contextWindow: 128_000, outputMax: 96_000 },
+  { id: "glm-4.5-flash", displayName: "GLM-4.5-Flash", observedAt: "2026-12-24", source: "https://docs.z.ai/guides/llm/glm-4.5", contextWindow: 128_000, outputMax: 96_000 },
+  { id: "glm-4-32b-0414-128k", displayName: "GLM-4-32B-0414-128K", observedAt: "2026-12-24", source: "https://docs.z.ai/guides/llm/glm-4-32b-0414-128k", contextWindow: 128_000, outputMax: 16_000 }
 ]
 
 const GLM_STATIC_FLOOR_IDS = ["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.2"]
@@ -67,7 +67,8 @@ const GLM_PRICE_PINS: GlmPricePin[] = [
 ]
 
 function glmEffortsFor(model: string): string[] | null {
-  return GLM_MODEL_EFFORTS.get(model.trim().toLowerCase())
+  const id = model.trim().toLowerCase()
+  return GLM_MODEL_EFFORTS.get(glmDisplayPin(id) == null && isGlmModelId(id) ? GLM_DISPLAY_PINS[0].id : id)
 }
 
 function isGlmModelId(model: string): bool {
@@ -104,7 +105,8 @@ function visionId(lower: string): bool {
 }
 
 function glmTakesImages(model: string): bool {
-  return (glmDisplayPin(model)?.images ?? false) || visionId(model.trim().toLowerCase())
+  const pin = glmDisplayPin(model)
+  return pin == null || pin.images == true || visionId(model.trim().toLowerCase())
 }
 
 function glmAcceptsEffort(model: string, effort: string): bool {

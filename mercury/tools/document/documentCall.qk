@@ -33,30 +33,26 @@ function validate(input: documentSchema.Input, cwd: string) uses files, shell fa
   }
 }
 
-function readFor(cwd: string, path: string): string uses files, shell fails documentSchema.DocumentError {
+function readFor(use: tool.Use, cwd: string, path: string): string uses files, shell, random fails documentSchema.DocumentError {
   const file = documentFiles.documentPath(path, cwd)
-  try {
-    const denied = filesystem.matchingRuleForInput(file, permissionDoor.toolPermissionContext(), "read", "deny")
-    if (denied != null) {
-      fail documentSchema.DocumentError { message: ruleReason.ruleSentence(`Reading ${file}`, "deny", denied) }
-    }
-  } catch (e: files.Denied) {
-  }
   const max = documentCreate.extensionOf(file) == ".pdf" ? mediaLimits.PDF_MAX_EXTRACT_SIZE : sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES
   let bytes = ""
   try {
-    const info = files.stat(file)
+    const source = judgedReads.opened(use, file, false)
+    const info = source.stat
     if (info.kind != "file") {
       fail documentSchema.DocumentError { message: documentResultText.documentNotRegular(file), modelMessage: documentResultText.documentNotRegular(file, true) }
     }
     if (info.size > max) {
       fail documentSchema.DocumentError { message: documentResultText.documentOverSizeLimit(file, max / 1048576), modelMessage: documentResultText.documentOverSizeLimit(file, max / 1048576, true) }
     }
-    bytes = files.read(file)
+    bytes = judgedFile.whole(source).text
   } catch (e: files.NotFound) {
     fail documentSchema.DocumentError { message: prompts.lspNoSuchFile("stat", file) }
   } catch (e: files.Denied) {
     fail documentSchema.DocumentError { message: prompts.lspNoAccess("open", file) }
+  } catch (e: tools.Refused) {
+    fail documentSchema.DocumentError { message: e.why, modelMessage: e.modelWhy }
   }
   if (bytes.length > max) {
     fail documentSchema.DocumentError { message: documentResultText.documentOverLimitShort(file, max / 1048576), modelMessage: documentResultText.documentOverLimitShort(file, max / 1048576, true) }
@@ -121,7 +117,7 @@ function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files,
     if (checked.behavior == "deny") {
       fail tools.Refused { why: checked.message }
     }
-    const io: documentCreate.Io = { seat: use.seat, cwd, read: path => readFor(cwd, path) }
+    const io: documentCreate.Io = { seat: use.seat, cwd, read: path => readFor(use, cwd, path) }
     const targets = documentFiles.captureDestinations(input, cwd)
     let product: documentSchema.Product = { files: [], road: "", detail: null }
     try {
@@ -138,7 +134,7 @@ function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       let entry: Map<string, json.Value> = new Map()
       entry.set("path", { kind: "string", string: file.path })
       entry.set("bytes", { kind: "int", int: file.bytes.length })
-      entry.set("sha256", { kind: "string", string: documentFiles.digest(file.bytes) })
+      entry.set("sha256", { kind: "string", string: hash.sha256Hex(file.bytes) })
       written.push({ kind: "map", map: entry })
     }
     let data: Map<string, json.Value> = new Map()

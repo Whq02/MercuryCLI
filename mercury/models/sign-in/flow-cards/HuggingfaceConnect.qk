@@ -94,10 +94,6 @@ door function stored(note: string) {
   card = { ...card, storing: false, note }
 }
 
-door function noted(note: string) {
-  card.note = note
-}
-
 door function copying(): string {
   const text = card.copy
   card.copy = ""

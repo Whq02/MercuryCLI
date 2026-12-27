@@ -6,8 +6,8 @@ function absentWords(signIn: signInList.SignIn): string {
   return `${signIn.label} is not signed in: ${signInDoor(signIn.id)} signs in.`
 }
 
-function endedWords(signIn: signInList.SignIn, reason: string): string {
-  return `${signIn.label} ended this sign-in${reason != "" ? ` (${reason})` : ""}: ${signInDoor(signIn.id)} signs in again.`
+function endedWords(signIn: signInList.SignIn): string {
+  return `${signIn.label} ended this sign-in: ${signInDoor(signIn.id)} signs in again.`
 }
 
 function offWords(signIn: signInList.SignIn): string uses files, shell {

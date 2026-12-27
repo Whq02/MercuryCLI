@@ -64,9 +64,9 @@ function ctxColorOf(ctx: contextUsageLive.LiveContextUsage, tok: mercuryTokens.T
   switch (autoFoldWindow.calculateTokenWarningState(used, autoFoldWindow.ofWindow(ctx.window), null, due).level) {
     case "ok":
       return mercuryPalette.TEAL
-    case "warn":
+    case "warn", "compact":
       return mercuryPalette.AMBER
-    case "compact", "blocked":
+    case "blocked":
       return mercuryPalette.CRIMSON
   }
 }
@@ -259,7 +259,7 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
     }
     usageRows = fewer.concat(usageRows.slice(at + 2))
   }
-  const healthBuilt = commands.isBuilt("/health")
+  const healthBuilt = commands.hasCommand("/health")
   const healthShed = healthBuilt && usageRows.length + healthRows.length + 2 * RAIL_PANEL_CHROME > shedCeiling
   let shedPointers: string[] = healthShed ? ["/health"] : []
   let sections: VitalsSectionSpec[] = [{ key: "usage", glyph: glyphs.GLYPH.usage, label: "usage", count: "", open: "/usage", rows: aligned(usageRows) }]

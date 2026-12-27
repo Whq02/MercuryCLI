@@ -18,6 +18,10 @@ function checkNoChecker(path: string): ideResult.Note {
   return ideResult.fill(ideWorkspaceWords.checkNoChecker, { path: path })
 }
 
+function checkMoreProjects(dirs: string[]): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.checkMoreProjects, { count: `${dirs.length}`, dirs: dirs.join(", ") })
+}
+
 function checkFailedSilently(label: string): ideResult.Note {
   return ideResult.fill(ideWorkspaceWords.checkFailedSilently, { label: label })
 }

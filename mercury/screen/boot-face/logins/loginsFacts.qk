@@ -20,8 +20,6 @@ type LoginsArm = { row: loginFamilyRows.LoginFamilyRow, familyId: string }
 
 type LoginsRowState = { chip: string, loud: bool, signedIn: bool }
 
-type LoginsSummaryRow = { key: string, value: string, tone: string }
-
 function unavailableReasonWords(reason: string): string {
   if (reason == "") {
     return "unavailable"
@@ -101,21 +99,6 @@ function loginsFamilyCounts(facts: LoginsScreenFacts): FamilyCounts {
   }
   const signed = familyIds.filter(id => arms.some(a => a.familyId == id && armSignedIn(a, facts))).length
   return { familyIds, signed }
-}
-
-function loginsGlance(facts: LoginsScreenFacts): string {
-  for (const g of facts.groups) {
-    if (g.slots.some(s => s.expired == true && !s.signedIn)) {
-      return `${routeLaw.providerDisplayName(g.id)} sign-in expired \u{2014} sign in again`
-    }
-  }
-  const counts = loginsFamilyCounts(facts)
-  const others = loginsCatalogue().filter(a => namesItself(a.row) && armSignedIn(a, facts))
-  const named = others.length == 0 ? null : others.length == 1 ? loginFamilyRows.loginFamilyNameOf(others[0].row) : `${loginFamilyRows.loginFamilyNameOf(others[0].row)} and ${others.length - 1} more`
-  if (counts.signed == 0) {
-    return named == null ? "not signed in \u{2014} sign in to providers" : `${named} signed in`
-  }
-  return `${counts.signed} of ${counts.familyIds.length} signed in${named == null ? "" : `${itemGap.GAP}${named}`}`
 }
 
 function loginsSwitchableFamily(arm: LoginsArm, facts: LoginsScreenFacts): string | null {
@@ -261,10 +244,6 @@ function loginsDetailLines(arm: LoginsArm, facts: LoginsScreenFacts): string[] {
     lines = [...lines, ...BootHealthScreen.wrapPlain("both slots signed in \u{2014} s switches the active slot (the next turn rides it)", DETAIL_W)]
   }
   return lines
-}
-
-function lateSettleNotice(familyId: string): string {
-  return `${slotSwitch.familyDisplayName(familyId)} sign-in completed after cancel \u{2014} the approval landed while the flow was closing, so the account IS signed in. \u{232b} on its row (or /accounts) signs it out.`
 }
 
 function loginsSummaryRows(facts: LoginsScreenFacts, notice: string | null): splashCore.BootMenuSummaryRow[] {

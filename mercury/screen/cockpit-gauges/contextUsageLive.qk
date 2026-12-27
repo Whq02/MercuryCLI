@@ -27,13 +27,16 @@ function measured(context: connectorTypes.ContextFactsV1): LiveContextUsage {
   }
 }
 
-function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContextUsage uses files, shell {
-  const context = focusedConnector.usage().context
+function getLiveContextUsage(history: dialog.Turn[], model: string, before: int = 0): LiveContextUsage uses files, shell {
+  return usageFrom(focusedConnector.usage().context, history, model, before)
+}
+
+function usageFrom(context: connectorTypes.ContextFactsV1 | null, history: dialog.Turn[], model: string, before: int): LiveContextUsage uses files, shell {
   const observed = context != null && context.model == model && context.window > 0 ? context : null
   if (observed != null && observed.usedPct != null && observed.fillSource == "usage") {
     return measured(observed)
   }
-  const fill = messageContextFill.messageContextFill(history)
+  const fill = messageContextFill.messageContextFill(history, before)
   if (observed != null && observed.usedPct != null && fill.source != "usage") {
     return measured(observed)
   }

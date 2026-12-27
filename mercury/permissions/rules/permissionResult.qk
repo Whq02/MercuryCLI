@@ -12,14 +12,3 @@ function uncheckedReason(result: permissions.PermissionResult): string | null {
   }
   return null
 }
-
-function getRuleBehaviorDescription(behavior: "allow" | "deny" | "ask" | "passthrough"): string {
-  switch (behavior) {
-    case "allow":
-      return "allowed"
-    case "deny":
-      return "denied"
-    case "ask", "passthrough":
-      return "asked for confirmation for"
-  }
-}

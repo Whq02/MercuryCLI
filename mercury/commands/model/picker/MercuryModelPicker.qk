@@ -33,7 +33,6 @@ type State = {
   ctxNotice: string | null,
   context1m: bool,
   windowTyping: string | null,
-  windowStamp: int,
   touched: bool,
   top: int
 }
@@ -81,7 +80,7 @@ type View = {
   focusedNative1m: bool
 }
 
-type Drawn = { rows: string[], width: int }
+type Drawn = { rows: string[] }
 
 type Pressed = { state: State, events: Event[] }
 
@@ -361,7 +360,7 @@ function marked(props: Props, state: State): State {
 }
 
 function closed(): State {
-  return { engineWindows: new Map(), engineRowMarks: new Map(), stopConfirm: null, folds: new Map(), filter: "", filterFocus: false, cursor: 0, ctxNotice: null, context1m: false, windowTyping: null, windowStamp: 0, touched: false, top: -1 }
+  return { engineWindows: new Map(), engineRowMarks: new Map(), stopConfirm: null, folds: new Map(), filter: "", filterFocus: false, cursor: 0, ctxNotice: null, context1m: false, windowTyping: null, touched: false, top: -1 }
 }
 
 function open(props: Props, slot: Slot): State uses files, shell {
@@ -408,7 +407,7 @@ function refreshed(state: State, before: Props, after: Props, slot: Slot): State
     }
   }
   let view = derive(after, next, slot)
-  if (prior.lines != view.lines && prior.listed != view.listed) {
+  if (prior.lines != view.lines) {
     const priorLine = lineAt(prior.lines, min(state.cursor, max(0, prior.lines.length - 1)))
     const priorKey = stopKey(priorLine)
     let moved = -1
@@ -553,7 +552,7 @@ function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Toke
   }
   const frame = props.frame
   if (frame != null) {
-    return { rows: modelPickerFrame.FramedPickerBody(frame, v.inner, state.filter, state.filterFocus, tokens.accent, v.compact, g.markersOn, g.win, pinned, g.slack, body), width: v.inner }
+    return { rows: modelPickerFrame.FramedPickerBody(frame, v.inner, state.filter, state.filterFocus, tokens.accent, v.compact, g.markersOn, g.win, pinned, g.slack, body) }
   }
   let matched = 0
   for (const line of v.lines) {
@@ -620,7 +619,7 @@ function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Toke
   if (!g.shedPageHint && hint == null) {
     rows.push(color.paint(wrap.clip(popupList.POPUP_PAGE_HINT, v.inner, "\u{2026}"), faint))
   }
-  return { rows: compositor.box(rows, v.panelWidth, rows.length + 2, color.ink(tokens.borderStrong), 1), width: v.panelWidth }
+  return { rows: compositor.box(rows, v.panelWidth, rows.length + 2, color.ink(tokens.borderStrong), 1) }
 }
 
 function truthWanted(v: View): compatWire.LocalServerKind | null {
@@ -697,4 +696,8 @@ function clicked(props: Props, state: State, action: string, slot: Slot): Presse
   }
   landed(props, v, s, events, slot)
   return { state: s, events }
+}
+
+function slotIn(geometry: settingsPopup.SettingsPopupGeometry): Slot {
+  return { rows: max(1, geometry.rowBudget), columns: max(1, geometry.inner), width: max(1, geometry.inner) }
 }

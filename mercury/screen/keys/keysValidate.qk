@@ -1,8 +1,8 @@
-type KeybindingWarning = { type: "parse_error" | "duplicate" | "reserved" | "invalid_context" | "invalid_action", severity: "error" | "warning", message: string, key?: string, context?: string, action?: string, suggestion?: string }
+type KeybindingWarning = { type: "parse_error" | "duplicate" | "reserved" | "invalid_context" | "invalid_action", severity: "error" | "warning", message: string, key?: string, context?: string }
 
 type Token = { value: string, end: int }
 
-const VALID_CONTEXTS = ["Global", "Chat", "Autocomplete", "Confirmation", "Help", "Transcript", "HistorySearch", "Task", "ThemePicker", "Settings", "Tabs", "Attachments", "Footer", "MessageSelector", "DiffDialog", "ModelPicker", "Select", "Extensions", "Atlas", "Scroll"]
+const VALID_CONTEXTS = [...keysSchema.KEYBINDING_CONTEXTS, "Scroll"]
 
 const RECOGNISED_MODIFIERS = ["ctrl", "control", "alt", "opt", "option", "shift", "meta"]
 
@@ -12,10 +12,6 @@ const CASE_KEPT_CONTEXTS = ["Extensions"]
 
 function isValidContext(context: string): bool {
   return VALID_CONTEXTS.includes(context)
-}
-
-function isUserConfigContext(context: string): bool {
-  return isValidContext(context)
 }
 
 function isCommandBinding(action: string): bool {
@@ -38,7 +34,7 @@ function validateKeystroke(keystroke: string, context: string | null): Keybindin
   for (const rawPart of keystroke.split("+")) {
     const part = rawPart.trim().toLowerCase()
     if (part == "") {
-      return [{ type: "parse_error", severity: "error", key: keystroke, context, message: `Invalid keystroke "${keystroke}": empty key part`, suggestion: "Remove extra \"+\" characters" }]
+      return [{ type: "parse_error", severity: "error", key: keystroke, context, message: `Invalid keystroke "${keystroke}": empty key part` }]
     }
     if (RECOGNISED_MODIFIERS.includes(part)) {
       hasModifier = true
@@ -65,9 +61,9 @@ function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
   } else {
     context = named.string
     if (!isValidContext(named.string)) {
-      warnings.push({ type: "invalid_context", severity: "error", context, message: `Unknown context "${named.string}" in block ${blockNumber}`, suggestion: `Valid contexts: ${VALID_CONTEXTS.filter(name => !actionGraph.fixedContext(name)).join(", ")}` })
+      warnings.push({ type: "invalid_context", severity: "error", context, message: `Unknown context "${named.string}" in block ${blockNumber}` })
     } else if (actionGraph.fixedContext(named.string)) {
-      warnings.push({ type: "invalid_context", severity: "warning", context, message: `The keys of "${named.string}" are fixed: block ${blockNumber} has no effect`, suggestion: "Remove the block" })
+      warnings.push({ type: "invalid_context", severity: "warning", context, message: `The keys of "${named.string}" are fixed: block ${blockNumber} has no effect` })
       return warnings
     }
   }
@@ -90,14 +86,14 @@ function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
     }
     if (action.string.startsWith("command:")) {
       if (!isCommandBinding(action.string)) {
-        warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, action: action.string, message: `Invalid command binding "${action.string}": only letters, digits, ":", "-" and "_" are allowed after "command:"` })
+        warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, message: `Invalid command binding "${action.string}": only letters, digits, ":", "-" and "_" are allowed after "command:"` })
       } else if (context != null && context != "Chat" && context != "Global") {
-        warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, action: action.string, message: `Command binding "${action.string}" is declared in the ${context} context but commands only run from the chat input (a Chat or Global binding)`, suggestion: "Move it into a \"Chat\" or \"Global\" block" })
+        warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, message: `Command binding "${action.string}" is declared in the ${context} context but commands only run from the chat input (a Chat or Global binding)` })
       }
     } else if (actionGraph.metaOf(action.string) == null) {
-      warnings.push({ type: "invalid_action", severity: "error", key: keystroke, context, action: action.string, message: `Unknown action "${action.string}" for "${keystroke}"`, suggestion: "/keys lists the actions" })
+      warnings.push({ type: "invalid_action", severity: "error", key: keystroke, context, message: `Unknown action "${action.string}" for "${keystroke}"` })
     } else if (actionGraph.fixedAction(action.string)) {
-      warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, action: action.string, message: `The key of "${action.string}" is fixed: "${keystroke}" has no effect`, suggestion: "/keys lists the actions that take a different key" })
+      warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, message: `The key of "${action.string}" is fixed: "${keystroke}" has no effect` })
     }
   }
   return warnings
@@ -105,7 +101,7 @@ function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
 
 function validateUserConfig(userBlocks: json.Value): KeybindingWarning[] {
   if (userBlocks == null || userBlocks.kind != "list") {
-    return [{ type: "parse_error", severity: "error", message: "The keybindings file must contain an array of binding blocks", suggestion: "Wrap the blocks in brackets: \"bindings\": [ ... ]" }]
+    return [{ type: "parse_error", severity: "error", message: "The keybindings file must contain an array of binding blocks" }]
   }
   let warnings: KeybindingWarning[] = []
   for (let index = 0; index < userBlocks.list.length; index += 1) {
@@ -251,7 +247,7 @@ function checkDuplicates(blocks: keysTypes.KeybindingBlock[]): KeybindingWarning
       if (seen.has(normalized)) {
         const previous = seen.get(normalized)
         if (previous != action) {
-          warnings.push({ type: "duplicate", severity: "warning", key, context: block.context, action, message: `"${key}" in ${block.context} was already bound to ${previous ?? "(unbind)"}; only the last binding is used` })
+          warnings.push({ type: "duplicate", severity: "warning", key, context: block.context, message: `"${key}" in ${block.context} was already bound to ${previous ?? "(unbind)"}; only the last binding is used` })
         }
       }
       seen.set(normalized, action)
@@ -263,7 +259,7 @@ function checkDuplicates(blocks: keysTypes.KeybindingBlock[]): KeybindingWarning
 
 function checkReservedShortcuts(bindings: keysTypes.ParsedBinding[], system: string): KeybindingWarning[] {
   let reservedByKey: Map<string, reservedShortcuts.ReservedShortcut> = new Map()
-  for (const entry of reservedShortcuts.getReservedShortcuts(system)) {
+  for (const entry of reservedShortcuts.reservedShortcutsFor(system)) {
     reservedByKey.set(reservedShortcuts.normalizeKeyForComparison(entry.key), entry)
   }
   let warnings: KeybindingWarning[] = []
@@ -273,13 +269,9 @@ function checkReservedShortcuts(bindings: keysTypes.ParsedBinding[], system: str
     if (entry == null) {
       continue
     }
-    warnings.push({ type: "reserved", severity: entry.severity, key: rendered, context: binding.context, action: binding.action, message: `"${rendered}" is reserved: ${entry.reason}` })
+    warnings.push({ type: "reserved", severity: entry.severity, key: rendered, context: binding.context, message: `"${rendered}" is reserved: ${entry.reason}` })
   }
   return warnings
-}
-
-function userBindingsForValidation(blocks: keysTypes.KeybindingBlock[]): keysTypes.ParsedBinding[] {
-  return keysParser.parseBindings(blocks)
 }
 
 function validateBindings(userBlocks: json.Value, blocks: keysTypes.KeybindingBlock[] | null, system: string): KeybindingWarning[] {
@@ -288,7 +280,7 @@ function validateBindings(userBlocks: json.Value, blocks: keysTypes.KeybindingBl
     for (const found of checkDuplicates(blocks)) {
       warnings.push(found)
     }
-    for (const found of checkReservedShortcuts(userBindingsForValidation(blocks), system)) {
+    for (const found of checkReservedShortcuts(keysParser.parseBindings(blocks), system)) {
       warnings.push(found)
     }
   }

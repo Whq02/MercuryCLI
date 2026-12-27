@@ -39,7 +39,7 @@ function userInstructionPath(): string uses files, shell {
 }
 
 function projectInstructionPath(): string uses files, shell {
-  return paths.join(filesPath.style(), processState.getOriginalCwd(), "MERCURY.md")
+  return paths.join(filesPath.style(), filesCwd.getOriginalCwd(), "MERCURY.md")
 }
 
 function rowsOf(mnemeOn: bool): Row[] uses files, shell {
@@ -122,10 +122,6 @@ door function snapshot(): Selector | null {
 
 door function lastSelectedOf(): string | null {
   return lastSelectedPath
-}
-
-door function chosen(value: string) {
-  lastSelectedPath = value
 }
 
 door function measured(width: int, rowBudget: int) {
@@ -218,7 +214,7 @@ function openMemoryFolder(dir: string): string | null uses files, shell {
 }
 
 function openInstructionFile(path: string): string uses files, shell, screen, clock, random {
-  const home = envUtils.getMercuryHome()
+  const home = settings.home()
   if (home != null && path.includes(home)) {
     folders.make(home) catch {}
   }

@@ -1,14 +1,14 @@
 type TerminalResponse =
   | { type: "osc", code: int, data: string }
   | { type: "xtversion", name: string }
-  | { type: "decrqss", setting: string }
-  | { type: "da1", params: int[] }
-  | { type: "da2", params: int[] }
-  | { type: "kittyKeyboard", flags: int }
+  | { type: "decrqss" }
+  | { type: "da1" }
+  | { type: "da2" }
+  | { type: "kittyKeyboard" }
   | { type: "decrpm", mode: int, status: int }
   | { type: "cursorPosition", row: int, col: int }
 
-type TerminalQuery = { request: string, want: string, mode: int, code: int, row: int, stringReply: bool }
+type TerminalQuery = { request: string, want: string, mode: int, code: int, row: int }
 
 type PendingQuery = { id: string, query: TerminalQuery }
 
@@ -47,7 +47,7 @@ const XTVERSION_RE = regex.compile("^\\x1bP>\\|([\\s\\S]*)(?:\\x07|\\x1b\\\\)$",
 const DECRQSS_RE = regex.compile("^\\x1bP[01](?:\\$r([\\s\\S]*))?(?:\\x07|\\x1b\\\\)$", "")
 
 function query(request: string, want: string): TerminalQuery {
-  return { request, want, mode: 0, code: 0, row: 0, stringReply: false }
+  return { request, want, mode: 0, code: 0, row: 0 }
 }
 
 function decrqm(mode: int): TerminalQuery {
@@ -60,11 +60,11 @@ function kittyKeyboard(): TerminalQuery {
 
 function oscColor(code: int): TerminalQuery uses shell, screen {
   const terminator = environmentEnv.terminalName() == "kitty" ? "\x1b\\" : "\x07"
-  return { ...query(`\x1b]${code};?${terminator}`, "osc"), code, stringReply: true }
+  return { ...query(`\x1b]${code};?${terminator}`, "osc"), code }
 }
 
 function xtversion(): TerminalQuery {
-  return { ...query("\x1b[>0q", "xtversion"), stringReply: true }
+  return { ...query("\x1b[>0q", "xtversion") }
 }
 
 function cursorPosition(request: string, row: int): TerminalQuery {
@@ -99,10 +99,6 @@ function create(): Querier {
 
 function settled(q: Querier): bool {
   return q.batches.every(batch => !batch.flushed)
-}
-
-function stringReplyOwed(q: Querier): bool {
-  return q.batches.some(batch => batch.flushed && batch.queries.some(pending => pending.query.stringReply))
 }
 
 function whenSettled(q: Querier, now: int): QuerySettleOutcome uses shell {
@@ -182,43 +178,32 @@ function closePlainCursorWindows(mut q: Querier) {
   q.windows = []
 }
 
-function numbers(raw: string): int[] {
-  if (raw == "") {
-    return []
-  }
-  return raw.split(";").map(part => parseInt(part, 10) ?? 0)
-}
-
-function group(m: regex.Match, text: string, n: int): string {
-  return regex.group(m, text, n) ?? ""
-}
-
 function interpretResponse(mut q: Querier, s: string, now: int): TerminalResponse | null {
   if (s.startsWith("\x1b[")) {
     const decrpm = regex.find(DECRPM_RE, s, 0)
     if (decrpm != null) {
-      return { type: "decrpm", mode: parseInt(group(decrpm, s, 1), 10) ?? 0, status: parseInt(group(decrpm, s, 2), 10) ?? 0 }
+      return { type: "decrpm", mode: parseInt(strings.captured(s, decrpm, 1), 10) ?? 0, status: parseInt(strings.captured(s, decrpm, 2), 10) ?? 0 }
     }
     const da1 = regex.find(DA1_RE, s, 0)
     if (da1 != null) {
-      return { type: "da1", params: numbers(group(da1, s, 1)) }
+      return { type: "da1" }
     }
     const da2 = regex.find(DA2_RE, s, 0)
     if (da2 != null) {
-      return { type: "da2", params: numbers(group(da2, s, 1)) }
+      return { type: "da2" }
     }
     const kitty = regex.find(KITTY_KB_RE, s, 0)
     if (kitty != null) {
-      return { type: "kittyKeyboard", flags: parseInt(group(kitty, s, 1), 10) ?? 0 }
+      return { type: "kittyKeyboard" }
     }
     const privateCpr = regex.find(PRIVATE_CPR_RE, s, 0)
     if (privateCpr != null) {
-      return { type: "cursorPosition", row: parseInt(group(privateCpr, s, 1), 10) ?? 0, col: parseInt(group(privateCpr, s, 2), 10) ?? 0 }
+      return { type: "cursorPosition", row: parseInt(strings.captured(s, privateCpr, 1), 10) ?? 0, col: parseInt(strings.captured(s, privateCpr, 2), 10) ?? 0 }
     }
     const plainCpr = regex.find(PLAIN_CPR_RE, s, 0)
     if (plainCpr != null) {
-      const row = parseInt(group(plainCpr, s, 1), 10) ?? 0
-      const col = parseInt(group(plainCpr, s, 2), 10) ?? 0
+      const row = parseInt(strings.captured(s, plainCpr, 1), 10) ?? 0
+      const col = parseInt(strings.captured(s, plainCpr, 2), 10) ?? 0
       q.windows = q.windows.filter(win => now < win.until)
       if (col > 0 && q.windows.some(win => win.rows.includes(row))) {
         return { type: "cursorPosition", row, col }
@@ -228,15 +213,15 @@ function interpretResponse(mut q: Querier, s: string, now: int): TerminalRespons
   }
   const osc = regex.find(OSC_RE, s, 0)
   if (osc != null) {
-    return { type: "osc", code: parseInt(group(osc, s, 1), 10) ?? 0, data: group(osc, s, 2) }
+    return { type: "osc", code: parseInt(strings.captured(s, osc, 1), 10) ?? 0, data: strings.captured(s, osc, 2) }
   }
   const version = regex.find(XTVERSION_RE, s, 0)
   if (version != null) {
-    return { type: "xtversion", name: group(version, s, 1) }
+    return { type: "xtversion", name: strings.captured(s, version, 1) }
   }
   const decrqss = regex.find(DECRQSS_RE, s, 0)
   if (decrqss != null) {
-    return { type: "decrqss", setting: group(decrqss, s, 1) }
+    return { type: "decrqss" }
   }
   return null
 }
@@ -326,7 +311,7 @@ function applyGroundReply() uses screen, shell {
   if (data == null) {
     return
   }
-  warmBackground.applyWarmBackground(data)
+  oasisBg.noteOriginalGroundReply(data)
 }
 
 door function closeProbeWindows() {
@@ -348,9 +333,10 @@ function settleTerminalProbe(mut s: chat.Screen, now: int) uses screen, files, s
     if (plan != null && plan.background) {
       oasisBg.markOriginalGroundQuerySent()
     }
-    screen.write(wire)
+    const probing = widthProbe.activeProbe() != null
+    screen.write(probing && capabilities.syncDeliveryNow() ? compositor.held(wire) : wire)
     let reader = s.reader
-    keys.asking(reader, widthProbe.activeProbe() != null)
+    keys.asking(reader, probing)
     s.reader = reader
   }
   for (const answer of takeAnswers(now)) {
@@ -403,6 +389,13 @@ function finishWidthProbe(mut s: chat.Screen) {
   let reader = s.reader
   keys.asking(reader, false)
   s.reader = reader
+  const measured = widthProbe.readTerminalWidthMeasurements()
+  if (measured.zwj == 5 && measured.skin == 4 && measured.flag == 4 && measured.combining == 2) {
+    wrap.joinWith(cells.SEPARATE_UNITS)
+    s.previous = compositor.start()
+    s.standing = null
+    return
+  }
   let previous = s.previous
   for (const row of rows) {
     if (row >= 1 && row <= previous.rows.length) {

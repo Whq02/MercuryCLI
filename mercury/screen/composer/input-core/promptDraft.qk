@@ -1,7 +1,6 @@
 const MAX_DRAFTS = 20
 const MAX_DRAFT_BYTES = 262144
 const SAVE_DEBOUNCE_MS = 400
-const HEX = "0123456789abcdef"
 
 type PromptDraft = { text: string, cursorOffset: int, mode: string, pastedContents: Map<int, configSchema.PastedContent>, missingPastes: string[], savedAt: int }
 
@@ -27,45 +26,25 @@ door function place(): [string, string] {
   return [home, cwd]
 }
 
-function projectKey(root: string): string {
-  const bytes = shash256.digest(root.bytes())
-  let hex = ""
-  for (let i = 0; i < 8; i += 1) {
-    hex += HEX[bytes[i] >> 4]
-    hex += HEX[bytes[i] & 15]
-  }
-  return hex
-}
-
 function draftFilePath(folder: string, root: string, windows: bool): string {
-  return windows ? `${folder}\\drafts\\${projectKey(root)}.json` : `${folder}/drafts/${projectKey(root)}.json`
-}
-
-function text(v: json.Value, key: string): string | null {
-  const got = wirecore.at(v, key)
-  return got != null && got.kind == "string" ? got.string : null
-}
-
-function number(v: json.Value, key: string): int | null {
-  const got = wirecore.at(v, key)
-  return got != null && got.kind == "int" ? got.int : null
+  return windows ? `${folder}\\drafts\\${hash.shortDigest(root)}.json` : `${folder}/drafts/${hash.shortDigest(root)}.json`
 }
 
 function pasteOf(v: json.Value): configSchema.PastedContent | null {
-  const id = number(v, "id")
-  const kind = text(v, "type")
+  const id = wirecore.intOrNull(v, "id")
+  const kind = wirecore.textOrNull(v, "type")
   if (id == null || (kind != "text" && kind != "image")) {
     return null
   }
-  return { id, type: kind == "image" ? "image" : "text", content: text(v, "content") ?? "", contentHash: text(v, "contentHash"), mediaType: text(v, "mediaType"), filename: text(v, "filename"), sourcePath: text(v, "sourcePath") }
+  return { id, type: kind == "image" ? "image" : "text", content: wirecore.textOrNull(v, "content") ?? "", contentHash: wirecore.textOrNull(v, "contentHash"), mediaType: wirecore.textOrNull(v, "mediaType"), filename: wirecore.textOrNull(v, "filename"), sourcePath: wirecore.textOrNull(v, "sourcePath") }
 }
 
 function sanitizeDraft(raw: json.Value): PromptDraft | null {
   if (raw == null || raw.kind != "map") {
     return null
   }
-  const body = text(raw, "text")
-  const savedAt = number(raw, "savedAt")
+  const body = wirecore.textOrNull(raw, "text")
+  const savedAt = wirecore.intOrNull(raw, "savedAt")
   if (body == null || savedAt == null) {
     return null
   }
@@ -81,6 +60,16 @@ function sanitizeDraft(raw: json.Value): PromptDraft | null {
       pastes.set(id, paste)
     }
   }
+  const pictures = wirecore.at(raw, "pictures")
+  if (pictures != null && pictures.kind == "map") {
+    for (const [key, stored] of pictures.map) {
+      const id = int(key)
+      if (id == null) {
+        continue
+      }
+      pastes.set(id, { ...pastes.get(id) ?? { id, type: "image", content: "" }, stored })
+    }
+  }
   let missing: string[] = []
   const listed = wirecore.at(raw, "missingPastes")
   if (listed != null && listed.kind == "list") {
@@ -91,7 +80,7 @@ function sanitizeDraft(raw: json.Value): PromptDraft | null {
       missing.push(item.string)
     }
   }
-  return { text: body, cursorOffset: number(raw, "cursorOffset") ?? body.length, mode: text(raw, "mode") ?? "prompt", pastedContents: pastes, missingPastes: missing, savedAt }
+  return { text: body, cursorOffset: wirecore.intOrNull(raw, "cursorOffset") ?? body.length, mode: wirecore.textOrNull(raw, "mode") ?? "prompt", pastedContents: pastes, missingPastes: missing, savedAt }
 }
 
 function pasteValue(p: configSchema.PastedContent): json.Value {
@@ -120,14 +109,24 @@ function pasteValue(p: configSchema.PastedContent): json.Value {
 
 function draftValue(d: PromptDraft): json.Value {
   let pastes: Map<string, json.Value> = new Map()
+  let pictures: Map<string, json.Value> = new Map()
   for (const [id, paste] of d.pastedContents) {
-    pastes.set(String(id), pasteValue(paste))
+    if (paste.content != "" || paste.type == "text") {
+      pastes.set(String(id), pasteValue(paste))
+    }
+    if (paste.stored == null) {
+      continue
+    }
+    pictures.set(String(id), paste.stored)
   }
   let fields: Map<string, json.Value> = new Map()
   fields.set("text", d.text)
   fields.set("cursorOffset", d.cursorOffset)
   fields.set("mode", d.mode)
   fields.set("pastedContents", { kind: "map", map: pastes })
+  if (pictures.size > 0) {
+    fields.set("pictures", { kind: "map", map: pictures })
+  }
   if (d.missingPastes.length > 0) {
     fields.set("missingPastes", { kind: "list", list: d.missingPastes.map(m => ({ kind: "string", string: m })) })
   }
@@ -147,6 +146,10 @@ function boundDraft(d: PromptDraft): PromptDraft {
       kept.set(k, { id: p.id, type: "text", content: "", contentHash: hash })
       continue
     }
+    if (p.stored != null) {
+      kept.set(k, { ...p, content: "" })
+      continue
+    }
     missing.push(p.type == "image" ? `pasted image #${k}` : `pasted text #${k}`)
   }
   return { ...d, pastedContents: kept, missingPastes: missing }
@@ -158,16 +161,18 @@ function isEmptyDraft(d: PromptDraft): bool {
 
 function readFile(path: string): Map<string, json.Value> | null uses files {
   const raw = files.read(path) catch {
-    return new Map()
+    files.NotFound => return new Map()
+    files.Denied => return null
   }
-  const parsed = json.parse(raw) catch {
-    return null
-  }
-  return parsed != null && parsed.kind == "map" ? parsed.map : null
+  return jsonvalue.fieldsOf(wirecore.parse(raw))
 }
 
 function readDraftSync(sessionId: string): PromptDraft | null uses files {
   const [folder, root] = place()
+  return readDraftIn(folder, root, sessionId)
+}
+
+function readDraftIn(folder: string, root: string, sessionId: string): PromptDraft | null uses files {
   if (sessionId == "" || folder == "") {
     return null
   }
@@ -186,25 +191,10 @@ function writePage(sessionId: string, d: PromptDraft) uses files {
   }
   const windows = files.system() == "windows"
   const path = draftFilePath(folder, root, windows)
-  const current = readFile(path)
-  if (current == null) {
+  const empty = isEmptyDraft(d)
+  if (empty && !folders.exists(path)) {
     return
   }
-  let next = current
-  if (isEmptyDraft(d)) {
-    if (!next.has(sessionId)) {
-      return
-    }
-    next.delete(sessionId)
-  } else {
-    next.delete(sessionId)
-    next.set(sessionId, draftValue(boundDraft(d)))
-    const order = [...next.keys()].filter(key => key != "_v")
-    for (const key of order.slice(0, max(0, order.length - MAX_DRAFTS))) {
-      next.delete(key)
-    }
-  }
-  next.set("_v", 1)
   try {
     files.mkdir(folder)
   } catch {
@@ -213,18 +203,22 @@ function writePage(sessionId: string, d: PromptDraft) uses files {
     files.mkdir(windows ? `${folder}\\drafts` : `${folder}/drafts`)
   } catch {
   }
-  try {
-    files.writeNew(path, "", 0o600) catch {
-      files.Exists => {}
+  const page = draftValue(boundDraft(d))
+  files.update(path, text => {
+    let next = jsonvalue.fieldsOf(wirecore.parse(text ?? "{}"))
+    if (next == null || !next.delete(sessionId) && empty) {
+      return null
     }
-    files.write(path, json.stringify({ kind: "map", map: next }))
-  } catch {
-    return
-  }
-}
-
-function saveDraft(sessionId: string, d: PromptDraft) uses files {
-  writePage(sessionId, d)
+    if (!empty) {
+      next.set(sessionId, page)
+      const order = [...next.keys()].filter(key => key != "_v")
+      for (const key of order.slice(0, max(0, order.length - MAX_DRAFTS))) {
+        next.delete(key)
+      }
+    }
+    next.set("_v", 1)
+    return json.stringify({ kind: "map", map: next })
+  }, 0o600) catch {}
 }
 
 function deleteDraft(sessionId: string) uses files {
@@ -271,19 +265,39 @@ function migrateOrphanedDraft(sessionId: string) uses files, shell {
   if (orphans.length != 1) {
     return
   }
-  const page = current.get(orphans[0])
-  if (page == null) {
+  const orphan = orphans[0]
+  files.update(path, text => {
+    let next = jsonvalue.fieldsOf(wirecore.parse(text ?? "{}"))
+    const page = next?.get(orphan)
+    const mine = next?.get(sessionId)
+    if (next == null || page == null || mine != null && sanitizeDraft(mine) != null) {
+      return null
+    }
+    next.set(sessionId, page)
+    next.delete(orphan)
+    return json.stringify({ kind: "map", map: next })
+  }, 0o600) catch {}
+}
+
+function forgetSessions(folder: string, gone: Map<string, bool>) uses files {
+  const entries: files.Entry[] = files.list(folder) catch {
     return
   }
-  let next = current
-  next.set(sessionId, page)
-  next.delete(orphans[0])
-  try {
-    files.writeNew(path, "", 0o600) catch {
-      files.Exists => {}
+  for (const entry of entries) {
+    files.update(`${folder}/${entry.name}`, text => {
+      const held = jsonvalue.fieldsOf(wirecore.parse(text ?? "{}"))
+      if (held == null || !held.keys().some(id => gone.has(id))) {
+        return null
+      }
+      let kept: Map<string, json.Value> = new Map()
+      for (const [id, draft] of held) {
+        if (!gone.has(id)) {
+          kept.set(id, draft)
+        }
+      }
+      return json.stringify({ kind: "map", map: kept })
+    }) catch {
+      continue
     }
-    files.write(path, json.stringify({ kind: "map", map: next }))
-  } catch {
-    return
   }
 }

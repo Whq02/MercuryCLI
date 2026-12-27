@@ -1,7 +1,9 @@
 type Edit = { at: int, cut: int, put: string }
 
 const GIVE = "give"
+const LOOP = "loop"
 const FINALLY = "finally"
+const STOP = "[stop "
 const LAST = 1
 const EACH = 2
 const WHOLE = 3
@@ -246,7 +248,7 @@ function form(mut t: schema.Tree): int {
         return ast.at(t, tag.CALL_STMT, GIVE, at, [value])
       }
     }
-    diag.bad(t, at, "start the statement with a keyword or a name")
+    diag.bad(t, at, syntax.at(t, at) == "[" ? "write const [c, d] = [b, a], then a = c and b = d: a statement does not start with [" : "start the statement with a keyword or a name")
     return -1
   }
   if (syntax.text(t) == "do" && (t.tokens[t.cursor + 1] & 16777215) == lex.LC) {
@@ -298,6 +300,21 @@ function local(mut t: schema.Tree): int {
   if (!fixed) {
     syntax.want(t, lex.LET)
   }
+  const at = t.cursor
+  const only = named(t, fixed)
+  if (!syntax.sees(t, lex.COMMA)) {
+    return only
+  }
+  let items: int[] = []
+  pairs.spill(t, items, only)
+  while (t.error == "" && syntax.eat(t, lex.COMMA)) {
+    const next = named(t, fixed)
+    pairs.spill(t, items, next)
+  }
+  return ast.branch(t, tag.BLOCK, at, items)
+}
+
+function named(mut t: schema.Tree, fixed: bool): int {
   const word = (t.tokens[t.cursor] & 16777215)
   if (word == lex.LB) {
     return pairs.declare(t, fixed)
@@ -340,17 +357,102 @@ function repeat(mut t: schema.Tree): int {
 function iteration(mut t: schema.Tree): int {
   const at = syntax.take(t)
   syntax.want(t, lex.LP)
-  if (syntax.eat(t, lex.CONST)) {
+  if (syntax.sees(t, lex.CONST) || syntax.sees(t, lex.LET) && over(t)) {
+    syntax.advance(t, 1)
     return each(t)
   }
   const init = syntax.sees(t, lex.SEMI) ? -1 : local(t)
   syntax.want(t, lex.SEMI)
   const condition = syntax.sees(t, lex.SEMI) ? -1 : exprparse.expr(t, 0)
   syntax.want(t, lex.SEMI)
-  const step = syntax.sees(t, lex.RP) ? -1 : simple(t)
+  let steps: int[] = []
+  while (t.error == "" && !syntax.sees(t, lex.RP)) {
+    steps.push(simple(t))
+    if (!syntax.eat(t, lex.COMMA)) { break }
+  }
+  const step = steps.length == 0 ? -1 : steps.length == 1 ? steps[0] : ast.branch(t, tag.BLOCK, at, steps)
   syntax.want(t, lex.RP)
   const body = early(t, clause(t), "continue")
-  return ast.branch(t, tag.FOR_STMT, at, [init, condition, step, body])
+  const several = init >= 0 && t.nodes[init].tag == tag.BLOCK
+  const parts = [several ? -1 : init, condition, step, body]
+  return several ? beside(t, at, init, steps, parts) : ast.branch(t, tag.FOR_STMT, at, parts)
+}
+
+function over(mut t: schema.Tree): bool {
+  const pattern = ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.PUNCT
+  const next = pattern ? atoms.beyond(t, t.cursor + 1) : t.cursor + 2
+  const after = t.tokens[next] & 16777215
+  return after == lex.OF || after == lex.IN
+}
+
+function beside(mut t: schema.Tree, at: int, init: int, steps: int[], parts: int[]): int {
+  let turns = parts
+  let outer: int[] = []
+  for (const item of t.nodes[init].kids) {
+    const name = t.nodes[item].text
+    let changed = false
+    for (const step of steps) {
+      changed = changed || changes(t, step, name)
+    }
+    if (changed && turns[0] < 0) {
+      turns[0] = item
+      continue
+    }
+    outer.push(item)
+    if (turns[0] >= 0 && mentions(t, t.nodes[item].kids[1], t.nodes[turns[0]].text)) {
+      diag.located(t, t.nodes[item].tok, `write let ${name} on a line above the loop: it reads ${t.nodes[turns[0]].text}, which each turn of the loop has anew`)
+    } else if ((changed || changes(t, parts[3], name)) && keeps(t, parts[3], name)) {
+      diag.located(t, t.nodes[item].tok, `write const now = ${name} at the start of the loop's body and use now in the function made there: the turns of this loop share one ${name}`)
+    }
+  }
+  outer.push(ast.branch(t, tag.FOR_STMT, at, turns))
+  return ast.at(t, tag.IF_STMT, LOOP, at, [ast.leaf(t, tag.BOOL_LIT, "true", at), ast.branch(t, tag.BLOCK, at, outer), -1])
+}
+
+function changes(t: schema.Tree, id: int, name: string): bool {
+  if (id < 0) {
+    return false
+  }
+  const target = t.nodes[id].tag == tag.ASSIGN ? t.nodes[id].kids[0] : -1
+  if (target >= 0 && t.nodes[target].tag == tag.NAME && t.nodes[target].text == name) {
+    return true
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (changes(t, kid, name)) {
+      return true
+    }
+  }
+  return false
+}
+
+function keeps(t: schema.Tree, id: int, name: string): bool {
+  if (id < 0) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.ARROW || t.nodes[id].tag == tag.FN) {
+    return mentions(t, id, name)
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (keeps(t, kid, name)) {
+      return true
+    }
+  }
+  return false
+}
+
+function mentions(t: schema.Tree, id: int, name: string): bool {
+  if (id < 0) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.NAME && t.nodes[id].text == name) {
+    return true
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (mentions(t, kid, name)) {
+      return true
+    }
+  }
+  return false
 }
 
 function each(mut t: schema.Tree): int {
@@ -458,7 +560,13 @@ function caught(mut t: schema.Tree, at: int, body: int, many: bool): int {
     return ast.branch(t, tag.TRY_STMT, at, children)
   }
   children[0] = t.nodes[body].kids[1]
-  t.nodes[body].kids[1] = ast.branch(t, tag.TRY_STMT, at, children)
+  const tried = ast.branch(t, tag.TRY_STMT, at, children)
+  if (kind == tag.ASSIGN && t.nodes[body].text != "=") {
+    const name = `[caught ${at}]`
+    t.nodes[body].kids[1] = ast.leaf(t, tag.NAME, name, at)
+    return ast.branch(t, tag.BLOCK, at, [ast.at(t, tag.CONST_DECL, name, at, [-1, tried]), body])
+  }
+  t.nodes[body].kids[1] = tried
   return body
 }
 
@@ -466,13 +574,36 @@ function finished(mut t: schema.Tree, at: int, inner: int, last: int): int {
   if (t.error != "") {
     return inner
   }
+  sparing(t, last)
   leaving(t, inner, last, at, 0, 0)
   const name = `[${FINALLY} ${at}]`
   let again = t.nodes[ast.copy(t, last)].kids
   again.push(ast.branch(t, tag.FAIL_STMT, at, [ast.leaf(t, tag.TYPE_NAME, name, at), ast.branch(t, tag.RECORD_LIT, at, []), ast.leaf(t, tag.NAME, name, at)]))
   const handler = ast.makeCatch(t, at, name, [], ast.branch(t, tag.BLOCK, at, again))
-  const whole = ast.branch(t, tag.TRY_STMT, at, [ast.branch(t, tag.BLOCK, at, [inner]), handler])
+  const whole = ast.branch(t, tag.TRY_STMT, at, [ast.branch(t, tag.BLOCK, at, [inner]), stopped(t, at, last), handler])
   return ast.branch(t, tag.BLOCK, at, [whole, last])
+}
+
+function sparing(mut t: schema.Tree, id: int) {
+  if (id < 0) {
+    return
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0 && t.nodes[id].tag == tag.BINARY && t.nodes[kid].tag == tag.NONE_LIT) {
+      t.nodes[id].target = FINALLY
+    }
+    sparing(t, kid)
+  }
+}
+
+function stopped(mut t: schema.Tree, at: int, last: int): int {
+  const name = `${STOP}${at}]`
+  let again = t.nodes[ast.copy(t, last)].kids
+  const what = ast.at(t, tag.MEMBER, "what", at, [ast.leaf(t, tag.NAME, name, at)])
+  const place = ast.at(t, tag.MEMBER, "at", at, [ast.leaf(t, tag.NAME, name, at)])
+  const raised = ast.put(t, tag.CALL, "", -1, t.tokens[at] >> 24, [ast.at(t, tag.MEMBER, "broken", at, [ast.leaf(t, tag.NAME, "vow", at)]), what, place])
+  again.push(ast.at(t, tag.CALL_STMT, vows.MARK, at, [raised]))
+  return ast.makeCatch(t, at, name, [ast.leaf(t, tag.TYPE_NAME, "rt_job.Fault", at)], ast.branch(t, tag.BLOCK, at, again))
 }
 
 function leaving(mut t: schema.Tree, id: int, last: int, at: int, loops: int, switches: int) {
@@ -573,11 +704,30 @@ function headed(mut t: schema.Tree): bool {
   return false
 }
 
+function dropped(mut t: schema.Tree): int {
+  const at = syntax.take(t)
+  const place = exprparse.expr(t, 0)
+  if (t.error != "") {
+    return place
+  }
+  const kind = t.nodes[place].tag
+  const kids = t.nodes[place].kids
+  if (kind != tag.MEMBER && kind != tag.INDEX) {
+    diag.bad(t, at, "name the key to remove, as in delete m[key]")
+    return place
+  }
+  const key = kind == tag.INDEX ? kids[1] : ast.put(t, tag.STRING_LIT, t.nodes[place].text, -1, t.nodes[place].tok, t.emptyKids)
+  return ast.at(t, tag.CALL_STMT, "", at, [ast.at(t, tag.CALL, "", at, [ast.at(t, tag.MEMBER, "delete", at, [kids[0]]), key])])
+}
+
 function simple(mut t: schema.Tree): int {
   const start = t.cursor
   const giving = t.giving
   t.giving = 0
   const next = t.tokens[start + 1]
+  if (syntax.text(t) == "delete" && ((next >> 24) & 7) == tokenkind.ID) {
+    return dropped(t)
+  }
   const instead = syntax.kind(t) == tokenkind.ID && (((next >> 24) & 7) == tokenkind.ID || (next & 16777215) == lex.LC) ? syntax.foreign(syntax.text(t)) : ""
   if (instead != "") {
     diag.bad(t, start, instead)

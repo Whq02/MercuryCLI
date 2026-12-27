@@ -113,7 +113,7 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   }
   call(a, "rt_heap.begin")
   word(a, 0xaa0003fc)
-  if (callbackAbi.present(program) || target.system == "windows") { callbackAbi.armBind(a, target) }
+  if (callbackAbi.rooted(program) || target.system == "windows") { callbackAbi.armBind(a, target) }
   word(a, 0x910003e9)
   word(a, 0xf9000000 | (layout.FLOOR >> 3) << 10 | 28 << 5 | 9)
   word(a, 0xaa1c03e0)
@@ -139,6 +139,44 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   call(a, "main.main")
   call(a, "rt_segment.exit")
   word(a, 0xd4200000)
+}
+
+function checkedFrame(mut a: schema.Code, name: string, need: int): bool {
+  if (!stackUse.frame(a, name, need)) { return false }
+  word(a, 0xf9400390 | ((layout.STACK_LOW >> 3) << 10))
+  word(a, 0xd10003f1 | ((need & 4095) << 10))
+  if (need >= 4096) { word(a, 0xd1400231 | ((need >> 12) << 10)) }
+  word(a, 0xeb10023f)
+  word(a, 0x54000042)
+  fixup(a, assembly.BRANCH26, assembly.named(a, "rt_fault.overflow"), 0x14000000)
+  return true
+}
+
+function dispatch(mut a: schema.Code, entries: string[]) {
+  if (!checkedFrame(a, jobs.STEP, 16)) { return }
+  word(a, 0xa9bf7bfd)
+  word(a, 0xf9400001)
+  move(a, 2, entries.length - 1)
+  for (const step of [0xf100003f, 0x9a9fa021, 0xeb02003f, 0x9a82d021, 0x100000e2, 0x8b010841, 0xd63f0020, 0xaa1f03e1, 0xaa1f03e0, 0xa8c17bfd, 0xd65f03c0]) { word(a, step) }
+  for (const entry of entries) { fixup(a, assembly.BRANCH26, assembly.named(a, entry), 0x14000000) }
+}
+
+function buffer(mut a: schema.Code, zero: bool) {
+  if (zero) {
+    for (const step of [
+      0xf1000421, 0x5400020d, 0xaa0003e2, 0x36180041, 0xf800845f, 0x6f00e400, 0x36200041,
+      0x3c810440, 0x36280041, 0xac810040, 0xd346fc21, 0xb40000c1, 0xad000040, 0xad010040,
+      0x91010042, 0xf1000421, 0x54ffff81, 0xaa1f03e1, 0xd65f03c0
+    ]) { word(a, step) }
+  } else {
+    for (const step of [
+      0xaa0003e3, 0xf100205f, 0x5400028b, 0xd1002042, 0xf8626824, 0xf100805f, 0x5400012b,
+      0xcb010005, 0xf10080bf, 0x540000c3, 0xacc10420, 0xac810460, 0xd1008042, 0xf100805f,
+      0x54ffff82, 0xb40000a2, 0xf8408425, 0xf8008465, 0xf1002042, 0x54ffffac, 0xf8226864,
+      0x14000007, 0xf100005f, 0x540000ad, 0x38401425, 0x38001465, 0xf1000442, 0x54ffffac,
+      0xaa1f03e1, 0xd65f03c0
+    ]) { word(a, step) }
+  }
 }
 
 function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], own: bool) {
@@ -198,12 +236,12 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   if (p.name == "rt_segment.tick" && p.argc == 0) {
     word(a, 0xd53be040)
     word(a, 0xd65f03c0)
+    return
   }
   const start = a.size
   const patches = a.patches.length
   const sites = a.trace.sites.length
   const marks = a.trace.marks.length
-  const guards = a.trace.guards.length
   const rows = a.rows.length
   const steps = a.steps.length
   if (!body(a, p, target, codes, a.debug)) {
@@ -214,7 +252,6 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
     while (a.patches.length > patches) { a.patches.pop() }
     while (a.trace.sites.length > sites) { a.trace.sites.pop() }
     while (a.trace.marks.length > marks) { a.trace.marks.pop() }
-    while (a.trace.guards.length > guards) { a.trace.guards.pop() }
     while (a.rows.length > rows) { a.rows.pop() }
     while (a.steps.length > steps) { a.steps.pop() }
     for (let k = 0; k < p.labels; k += 1) { a.labels[assembly.local(a, k)] = -1 }
@@ -240,12 +277,13 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     } else if (code == opcode.ADDR) {
       s.homes[n] = LOST
     } else if (code >= opcode.LABEL && code != opcode.RETURN && code != opcode.RAISE && code != opcode.LINE) {
-      if ((code == opcode.INTR && p.texts[op >> 8 & 0xffffff] == "syscall") || (code == opcode.CALL && p.texts[op >> 8 & 0xffffff].startsWith("rt_vector."))) { limit = 9 }
+      if ((code == opcode.INTR && p.texts[op >> 8 & 0xffffff] == "syscall") || (code == opcode.CALL && x64.clobbers(p.texts[op >> 8 & 0xffffff]))) { limit = 9 }
       if (leaf && (code > opcode.INTR || code > opcode.ZERO && arm64fast.takes(code, n, p.texts[op >> 8 & 0xffffff]))) { leaf = false }
       entry = entry && leaf && code > opcode.ZERO
     }
   }
   const order = p.slots > 20 ? weights(p, s.homes) : []
+  const armed = landing.armed(p)
   let named: bool[] = []
   for (let k = 0; a.debug && k < p.slots; k += 1) { named.push(false) }
   for (const each of p.locals) { named[each.slot] = true }
@@ -270,7 +308,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     } else if (seen > 0 && pins < (leaf ? 4 : 3) && k >= p.argc && leaf && free >= p.argc) {
       to = free
       free -= 1
-    } else if (seen > 0 && weight > (k < p.argc ? 1 : 2) && s.kept < room) {
+    } else if (seen > 0 && weight > (k < p.argc ? 1 : 2) && s.kept < room && !(armed && (seen & SAVED) != 0)) {
       to = preserved(s.kept)
       s.kept += 1
     }
@@ -298,13 +336,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     s.frame = 16 * (p.slots - s.above + cells(s.kept, s.base))
     if (!p.name.startsWith("rt_")) {
       const need = s.frame + 16 * jobs.peak(p)
-      if (!stackUse.frame(a, p.name, need)) { return true }
-      word(a, 0xf9400390 | ((layout.STACK_LOW >> 3) << 10))
-      word(a, 0xd10003f1 | ((need & 4095) << 10))
-      if (need >= 4096) { word(a, 0xd1400231 | ((need >> 12) << 10)) }
-      word(a, 0xeb10023f)
-      word(a, 0x54000042)
-      fixup(a, assembly.BRANCH26, assembly.named(a, "rt_fault.overflow"), 0x14000000)
+      if (!checkedFrame(a, p.name, need)) { return true }
     } else {
       a.frameBytes.set(p.name, s.frame)
     }
@@ -386,14 +418,11 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
         else if (s.homes[n] >= 0) { assign(a, s, s.homes[n]) }
         else { slot(a, 0xf9000000, operand(a, s, take(a, s, 0), 0), home(s, n)) }
       case opcode.ZERO:
-        if (!a.trace.active && i + 2 < p.ops.length && (p.ops[i + 1] & 127) == opcode.JUMP && (p.ops[i + 2] & 127) == opcode.LABEL && p.ops[i + 2] >> 32 == n) {
+        if (i + 2 < p.ops.length && (p.ops[i + 1] & 127) == opcode.JUMP && (p.ops[i + 2] & 127) == opcode.LABEL && p.ops[i + 2] >> 32 == n) {
           invert(a, s, s.to[p.ops[i + 1] >> 32])
           i += 1
         } else {
-          const patch = a.patches.length
-          const start = a.size
           branch(a, s, s.to[n])
-          if (a.trace.active) { relink.guard(a, i > 0 ? p.ops[i - 1] : 0, patch, i > 1 ? p.ops[i - 2] : 0, start) }
         }
       case opcode.DROP: drop(a, s)
       case opcode.DUP: dup(a, s)
@@ -1473,8 +1502,8 @@ function exitGroup(mut a: schema.Code, status: int) {
 }
 
 function native(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
-  if (p.name == "rt_native.call" && p.argc == 2) {
-    for (const w of [0xa9ba7bfd, 0x910003fd, 0xa90153f3, 0xa90227e8, 0xa9032fea, 0xa90437ec, 0xa9053fee, 0xaa0103f3, 0xaa0003f0, 0xf9404669, 0xf9404a6a, 0xd37df12b, 0x91003d6b, 0x927ced6b, 0xcb2b63ff, 0x910003ec, 0xb40000a9, 0xf840854d, 0xf800858d, 0xf1000529, 0x54ffffa1, 0x6d448660, 0x6d458e62, 0x6d469664, 0x6d479e66, 0xa9400660, 0xa9410e62, 0xa9421664, 0xa9431e66, 0xf9402268, 0xd63f0200, 0xa9098660, 0x6d0a8660, 0x6d0b8e62, 0x910003bf, 0xa94227e8, 0xa9432fea, 0xa94437ec, 0xa9453fee, 0xa94153f3, 0xa8c67bfd, 0xd65f03c0]) { word(a, w) }
+  if (p.name == "rt_native.enter" && p.argc == 2) {
+    for (const w of [0xa9ba7bfd, 0x910003fd, 0xa90153f3, 0xa90227e8, 0xa9032fea, 0xa90437ec, 0xa9053fee, 0xaa0103f3, 0xaa0003f0, 0xf9400394 | (layout.NATIVE >> 3) << 10, 0xf900039d | (layout.NATIVE >> 3) << 10, 0xf9404669, 0xf9404a6a, 0xd37df12b, 0x91003d6b, 0x927ced6b, 0xcb2b63ff, 0x910003ec, 0xb40000a9, 0xf840854d, 0xf800858d, 0xf1000529, 0x54ffffa1, 0x6d448660, 0x6d458e62, 0x6d469664, 0x6d479e66, 0xa9400660, 0xa9410e62, 0xa9421664, 0xa9431e66, 0xf9402268, 0xd63f0200, 0xf9000394 | (layout.NATIVE >> 3) << 10, 0xa9098660, 0x6d0a8660, 0x6d0b8e62, 0x910003bf, 0xa94227e8, 0xa9432fea, 0xa94437ec, 0xa9453fee, 0xa94153f3, 0xa8c67bfd, 0xd65f03c0]) { word(a, w) }
   } else if (p.name == "rt_native.image" && p.argc == 0 && target.system == "macos") {
     const pages = 0 - (a.size >> 12)
     word(a, 0x90000000 | (pages & 3) << 29 | (pages >> 2 & 0x7ffff) << 5)
@@ -1486,11 +1515,16 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
   if (p.name == "rt_fault.able" && p.argc == 0) {
     word(a, 0xd2800020)
     word(a, 0xd65f03c0)
+  } else if (p.name == "rt_fault.shared" && p.argc == 0 && a.names.has(callbackAbi.ROOT)) {
+    locate(a, assembly.named(a, callbackAbi.ROOT), 0)
+    word(a, 0xd65f03c0)
   } else if (p.name == "rt_fault.sp" && p.argc == 0) {
     word(a, 0x910003e0)
     word(a, 0xd65f03c0)
   } else if (p.name == "rt_fault.here" && p.argc == 1) {
     for (const w of [0x910003e1, 0xa900041e, 0xd2800000, 0xd65f03c0]) { word(a, w) }
+  } else if (p.name == "rt_fault.anchor" && p.argc == 1) {
+    for (const w of [0xaa0003fc, 0xd2800000, 0xd65f03c0]) { word(a, w) }
   } else if (p.name == "rt_fault.arm" && p.argc == 1) {
     for (let k = 0; k < 6; k += 1) { word(a, 0xa9000000 | (2 * k) << 15 | (20 + 2 * k) << 10 | (19 + 2 * k)) }
     for (const w of [0x910003e1, 0xf9000000 | 12 << 10 | 1, 0xd2800000, 0xd65f03c0]) { word(a, w) }
@@ -1511,7 +1545,7 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
     call(a, "rt_fault.signalled")
     word(a, 0xd4200000)
   } else if (p.name == "rt_fault.caught" && p.argc == 0 && target.system == "windows") {
-    const away = assembly.fresh(a, 1)
+    const away = assembly.fresh(a, 2)
     word(a, 0xf940040a)
     word(a, 0xf9400000 | 33 << 10 | 10 << 5 | 1)
     locate(a, assembly.named(a, places.key()), 11)
@@ -1524,6 +1558,11 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
     call(a, "rt_fault.signalled")
     word(a, 0xd4200000)
     assembly.place(a, away)
+    for (const w of [0xf9400009, 0xb940012a, 0x52806e8b, 0x72b8000b, 0x6b0b015f]) { word(a, w) }
+    fixup(a, assembly.BRANCH19, away + 1, 0x54000001)
+    call(a, "rt_os.strayed")
+    word(a, 0xd4200000)
+    assembly.place(a, away + 1)
     word(a, 0xd2800000)
     word(a, 0xd65f03c0)
   } else if (p.name == "rt_os.unwound" && p.argc == 0 && target.system == "windows") {

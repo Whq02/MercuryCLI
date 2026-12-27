@@ -4,7 +4,7 @@ type HeldBack = (path: string) => bool uses files, shell fails shell.NotStarted
 
 type HeldUnder = (root: string) => HeldBack uses files, shell fails shell.NotStarted
 
-type ClonePair = { source: string, target: string, leaveOut?: bool }
+type ClonePair = { source: string, target: string, kind: "dependency" | "ignored" }
 
 type AdmittedPair = { index: int, source: string, target: string, staged: string, volumes: string, leaveOut: bool }
 
@@ -82,24 +82,12 @@ door function nextStaging(): int {
   return stagings - 1
 }
 
-function style(): paths.Style uses files {
-  return gitRoot.style()
-}
-
-function join(base: string, tail: string): string uses files {
-  return paths.join(style(), base, tail)
-}
-
 function dirname(path: string): string uses files {
-  return paths.dirname(style(), path)
+  return paths.dirname(filesPath.style(), path)
 }
 
 function basename(path: string): string uses files {
-  return paths.basename(style(), path)
-}
-
-function q(text: string): string {
-  return shellQuote.quoteOne(text)
+  return paths.basename(filesPath.style(), path)
 }
 
 function base36(n: int): string {
@@ -126,7 +114,7 @@ function cloneRoad(): string | null uses files, shell {
   if (files.system() == "linux") {
     return "cp"
   }
-  return null
+  return "copy"
 }
 
 function canCloneHere(): bool uses files, shell {
@@ -144,17 +132,8 @@ function machineCpTakesReflink(): bool uses files, shell {
   return asked.code == 0
 }
 
-function pathPresent(path: string): bool uses files {
-  try {
-    files.lstat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function pathWithin(path: string, root: string): bool uses files {
-  const sep = style() == "windows" ? "\\" : "/"
+  const sep = filesPath.style() == "windows" ? "\\" : "/"
   return path.startsWith(root.endsWith(sep) ? root : root + sep)
 }
 
@@ -163,8 +142,8 @@ function placeInCheckout(path: string, scope: CloneScope): string | null uses fi
     if (path == root) {
       return ""
     }
-    if (pathWithin(path, root)) {
-      return paths.relative(style(), root, path)
+    if (paths.within(filesPath.style(), root, path)) {
+      return paths.relative(filesPath.style(), root, path)
     }
   }
   return null
@@ -173,18 +152,18 @@ function placeInCheckout(path: string, scope: CloneScope): string | null uses fi
 function linkTargetInCopy(raw: string, linkInSource: string, linkInCopy: string, scope: CloneScope): string uses files {
   const pointed = git.resolved(dirname(linkInSource), raw)
   const place = placeInCheckout(pointed, scope)
-  const absolute = paths.isAbsolute(style(), raw)
+  const absolute = paths.isAbsolute(filesPath.style(), raw)
   if (place == null) {
     return absolute ? raw : pointed
   }
-  const wanted = place == "" ? scope.worktree : join(scope.worktree, place)
+  const wanted = place == "" ? scope.worktree : filesPath.join(scope.worktree, place)
   if (absolute) {
     return wanted
   }
   if (git.resolved(dirname(linkInCopy), raw) == wanted) {
     return raw
   }
-  const back = paths.relative(style(), dirname(linkInCopy), wanted) ?? ""
+  const back = paths.relative(filesPath.style(), dirname(linkInCopy), wanted) ?? ""
   return back == "" ? "." : back
 }
 
@@ -193,7 +172,7 @@ function staysBehind(entries: files.Entry[], leaveOut: bool): bool {
 }
 
 function makeLink(target: string, at: string): bool uses files {
-  if (pathPresent(at)) {
+  if (quietly.stands(at)) {
     return false
   }
   files.symlink(target, at) catch {
@@ -221,10 +200,11 @@ function admitPair(pair: ClonePair, index: int, checkout: string, road: string, 
   const entries = files.list(source) catch {
     return { pair: null, outcome: "failed" }
   }
-  if (staysBehind(entries, pair.leaveOut == true)) {
+  const leaveOut = pair.kind == "ignored"
+  if (staysBehind(entries, leaveOut)) {
     return { pair: null, outcome: "held" }
   }
-  if (pathPresent(pair.target)) {
+  if (quietly.stands(pair.target)) {
     return { pair: null, outcome: "present" }
   }
   folders.make(dirname(pair.target)) catch {}
@@ -244,10 +224,10 @@ function admitPair(pair: ClonePair, index: int, checkout: string, road: string, 
     return { pair: null, outcome: "unsupported" }
   }
   const volumes = `${sourceStat.device}:${device}`
-  if (cannotClone(volumes)) {
+  if (cannotClone(volumes) && leaveOut) {
     return { pair: null, outcome: "unsupported" }
   }
-  return { pair: { index, source, target: pair.target, staged: join(stage, String(index)), volumes, leaveOut: pair.leaveOut == true }, outcome: "failed" }
+  return { pair: { index, source, target: pair.target, staged: filesPath.join(stage, String(index)), volumes, leaveOut }, outcome: "failed" }
 }
 
 function planCloneCalls(source: string, held: HeldBack | null, leaveOut: bool): CloneCalls uses files, shell {
@@ -394,7 +374,7 @@ function clonefileBatch(jobs: HelperJob[], answerBoundMs: int): int[] | null use
   if (parsed != null && parsed.kind == "list" && parsed.list.length == jobs.length && parsed.list.every(code => code != null && code.kind == "int")) {
     return parsed.list.map(code => code != null && code.kind == "int" ? code.int : -1)
   }
-  debugLog.logForDebugging(`worktree clone: osascript answered something else than its codes: ${answer.slice(0, 120)}`, "warn")
+  debugLog.logForDebugging(`worktree clone: osascript answered something else than its codes: ${utf8.slice(answer, 0, 120)}`, "warn")
   return null
 }
 
@@ -411,7 +391,7 @@ function openFolders(folder: string) uses files {
   }
   for (const child of entries) {
     if (child.kind == "folder") {
-      openFolders(join(folder, child.name))
+      openFolders(filesPath.join(folder, child.name))
     }
   }
 }
@@ -427,7 +407,7 @@ function removeTree(path: string) uses files {
 
 function removeStaging(stage: string) uses files, shell, clock, random, screen {
   removeTree(stage)
-  if (pathPresent(stage)) {
+  if (quietly.stands(stage)) {
     debugLog.logForDebugging(`worktree clone: what was staged at ${stage} could not be removed: Error: ENOTEMPTY`, "warn")
   }
 }
@@ -457,16 +437,16 @@ function settleFolder(stage: Stage, pair: AdmittedPair, scope: CloneScope): Stag
   }
   for (const entry of entries) {
     if (entry.kind == "folder") {
-      below.push({ from: join(stage.from, entry.name), at: join(stage.at, entry.name), to: join(stage.to, entry.name) })
+      below.push({ from: filesPath.join(stage.from, entry.name), at: filesPath.join(stage.at, entry.name), to: filesPath.join(stage.to, entry.name) })
     }
     if (entry.kind != "link") {
       continue
     }
-    const link = join(stage.at, entry.name)
+    const link = filesPath.join(stage.at, entry.name)
     const raw = files.readlink(link) catch {
       return null
     }
-    const wanted = linkTargetInCopy(raw, join(stage.from, entry.name), join(stage.to, entry.name), scope)
+    const wanted = linkTargetInCopy(raw, filesPath.join(stage.from, entry.name), filesPath.join(stage.to, entry.name), scope)
     if (wanted == raw) {
       continue
     }
@@ -572,7 +552,31 @@ function reflinkFile(from: string, at: string, boundMs: int): string uses files,
   return copied.code == -1 ? "quiet" : "refused"
 }
 
-function reflinkTree(pair: AdmittedPair, scope: CloneScope, held: HeldBack | null, quietBoundMs: int): string uses files, shell, clock, random, screen {
+function linkInTree(stage: Stage, scope: CloneScope): bool uses files, shell {
+  const raw = files.readlink(stage.from) catch {
+    return false
+  }
+  const wanted = linkTargetInCopy(raw, stage.from, stage.to, scope)
+  if (files.system() != "windows") {
+    makeLink(wanted, stage.at)
+    return true
+  }
+  const target = git.resolved(dirname(stage.to), wanted)
+  const found = files.stat(stage.from) catch {
+    return makeLink(target, stage.at)
+  }
+  if (found.kind == "folder") {
+    return worktreeJunction.make(target, stage.at) || makeLink(target, stage.at)
+  }
+  if (!makeLink(target, stage.at)) {
+    files.copy(stage.from, stage.at) catch {
+      return false
+    }
+  }
+  return true
+}
+
+function populateTree(pair: AdmittedPair, scope: CloneScope, held: HeldBack | null, quietBoundMs: int, method: "copy" | "reflink"): string uses files, shell, clock, random, screen {
   let folders: FolderStamp[] = []
   let pending: Stage[] = [{ from: pair.source, at: pair.staged, to: pair.target }]
   while (pending.length > 0) {
@@ -584,10 +588,9 @@ function reflinkTree(pair: AdmittedPair, scope: CloneScope, held: HeldBack | nul
       if (stage.at == pair.staged || folder.kind != "link") {
         return "failed"
       }
-      const raw = files.readlink(stage.from) catch {
+      if (!linkInTree(stage, scope)) {
         return "failed"
       }
-      makeLink(linkTargetInCopy(raw, stage.from, stage.to, scope), stage.at)
       continue
     }
     const entries = files.list(stage.from) catch {
@@ -607,7 +610,7 @@ function reflinkTree(pair: AdmittedPair, scope: CloneScope, held: HeldBack | nul
     folders.push({ path: stage.at, mode: folder.mode & 0o7777, accessed: folder.accessed, modified: folder.modified })
     let copies: Stage[] = []
     for (const entry of entries) {
-      const child: Stage = { from: join(stage.from, entry.name), at: join(stage.at, entry.name), to: join(stage.to, entry.name) }
+      const child: Stage = { from: filesPath.join(stage.from, entry.name), at: filesPath.join(stage.at, entry.name), to: filesPath.join(stage.to, entry.name) }
       if (held != null && held(child.from)) {
         if (!pair.leaveOut) {
           makeLink(child.from, child.at)
@@ -615,13 +618,20 @@ function reflinkTree(pair: AdmittedPair, scope: CloneScope, held: HeldBack | nul
       } else if (entry.kind == "folder") {
         pending.push(child)
       } else if (entry.kind == "link") {
-        const raw = files.readlink(child.from) catch {
+        if (!linkInTree(child, scope)) {
           return "failed"
         }
-        makeLink(linkTargetInCopy(raw, child.from, child.to, scope), child.at)
       } else if (entry.kind == "file") {
         copies.push(child)
       }
+    }
+    if (method == "copy") {
+      for (const file of copies) {
+        files.copy(file.from, file.at) catch {
+          return "failed"
+        }
+      }
+      continue
     }
     for (let first = 0; first < copies.length; first += REFLINKS_AT_ONCE) {
       let copying = []
@@ -665,7 +675,7 @@ function holdsAtMost(folder: string, limit: int): bool uses files {
         return false
       }
       if (entry.kind == "folder") {
-        pending.push(join(here, entry.name))
+        pending.push(filesPath.join(here, entry.name))
       }
     }
   }
@@ -680,7 +690,7 @@ function firstFileOf(folder: string, held: HeldBack | null): string | null uses 
       continue
     }
     for (const entry of entries) {
-      const path = join(here, entry.name)
+      const path = filesPath.join(here, entry.name)
       if (held != null && held(path)) {
         continue
       }
@@ -703,7 +713,7 @@ function reflinkRefused(pair: AdmittedPair, held: HeldBack | null, quietBoundMs:
   files.part(file, 0, 1) catch {
     return "failed"
   }
-  const probe = join(pair.staged, `.clone-probe-${shell.self()}`)
+  const probe = filesPath.join(pair.staged, `.clone-probe-${shell.self()}`)
   const refused = reflinkFile(file, probe, quietBoundMs)
   files.remove(probe) catch {}
   return refused == "" ? "no" : refused == "quiet" ? "quiet" : "yes"
@@ -719,25 +729,29 @@ function cpTree(pair: AdmittedPair, scope: CloneScope, answerBoundMs: int): Clon
 }
 
 function reflinkPair(pair: AdmittedPair, scope: CloneScope, road: string, answerBoundMs: int, held: HeldBack | null): string uses files, shell, clock, random, screen {
-  if (cannotClone(pair.volumes)) {
+  if (cannotClone(pair.volumes) && pair.leaveOut) {
     return "unsupported"
   }
   const quietBoundMs = min(answerBoundMs, WALK_QUIET_BOUND_MS)
   let outcome = "failed"
   try {
     files.mkdir(pair.staged)
-    const refused = clones(pair.volumes) ? "no" : reflinkRefused(pair, held, quietBoundMs)
+    if (road == "copy") {
+      return populateTree(pair, scope, held, quietBoundMs, "copy")
+    }
+    const refused = cannotClone(pair.volumes) ? "yes" : clones(pair.volumes) ? "no" : reflinkRefused(pair, held, quietBoundMs)
     if (refused == "no") {
       noteClones(pair.volumes)
     }
     if (refused == "quiet") {
       outcome = "quiet"
     } else if (refused == "yes") {
-      outcome = "unsupported"
+      noteCannotClone(pair.volumes)
+      outcome = pair.leaveOut ? "unsupported" : populateTree(pair, scope, held, quietBoundMs, "copy")
     } else if (road == "cp" && refused == "no" && !(pair.leaveOut && holdsAtMost(pair.source, SMALL_FOLDER_ENTRIES)) && machineCpTakesReflink() && !((held != null || pair.leaveOut) && planCloneCalls(pair.source, held, pair.leaveOut).links.length > 0)) {
       outcome = cpTree(pair, scope, answerBoundMs)
     } else if (refused != "failed") {
-      outcome = reflinkTree(pair, scope, held, quietBoundMs)
+      outcome = populateTree(pair, scope, held, quietBoundMs, "reflink")
     }
   } catch (e: NotFound | Denied | shell.NotStarted) {
     debugLog.logForDebugging(`worktree clone: ${pair.source} was not cloned (${e}); the folder is linked as before`, "warn")
@@ -777,7 +791,7 @@ function reflinkAdmitted(admitted: AdmittedPair[], mut outcomes: CloneOutcome[],
 }
 
 function moveIntoCopy(pair: AdmittedPair): CloneOutcome uses files, shell, clock, random, screen {
-  if (pathPresent(pair.target)) {
+  if (quietly.stands(pair.target)) {
     return "present"
   }
   try {
@@ -804,7 +818,7 @@ function cloneIntoWorktree(pairs: ClonePair[], checkoutRoot: string, worktreeRoo
   const worktree = git.resolved(worktreeRoot, ".")
   const plain = git.resolved(checkoutRoot, ".")
   const scope: CloneScope = { spellings: checkout == plain ? [checkout] : [checkout, plain], worktree }
-  const stage = join(dirname(worktree), `${STAGING_MARK}${basename(worktree)}-${shell.self()}-${base36(clock.now())}${base36(nextStaging())}`)
+  const stage = filesPath.join(dirname(worktree), `${STAGING_MARK}${basename(worktree)}-${shell.self()}-${base36(clock.now())}${base36(nextStaging())}`)
   const held = heldUnder == null ? null : heldUnder(checkout)
   let admitted: AdmittedPair[] = []
   for (let index = 0; index < pairs.length; index += 1) {
@@ -840,6 +854,9 @@ function cloneIntoWorktree(pairs: ClonePair[], checkoutRoot: string, worktreeRoo
 }
 
 function cloneRefusedBetween(checkoutRoot: string, worktreeRoot: string): bool uses files, shell, clock {
+  if (cloneRoad() == "copy") {
+    return true
+  }
   let volumes = ""
   try {
     volumes = `${files.stat(checkoutRoot).device}:${files.stat(worktreeRoot).device}`
@@ -852,8 +869,8 @@ function cloneRefusedBetween(checkoutRoot: string, worktreeRoot: string): bool u
   if (clones(volumes) || cloneRoad() == "clonefile") {
     return false
   }
-  const probe = join(dirname(git.resolved(worktreeRoot, ".")), `${STAGING_MARK}probe-${shell.self()}-${base36(nextStaging())}`)
-  for (const known of [join(checkoutRoot, ".git/HEAD"), join(checkoutRoot, ".git")]) {
+  const probe = filesPath.join(dirname(git.resolved(worktreeRoot, ".")), `${STAGING_MARK}probe-${shell.self()}-${base36(nextStaging())}`)
+  for (const known of [filesPath.join(checkoutRoot, ".git/HEAD"), filesPath.join(checkoutRoot, ".git")]) {
     const refused = reflinkFile(known, probe, 30000)
     files.remove(probe) catch {}
     if (refused == "") {
@@ -882,7 +899,7 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
   let links: string[] = []
   for (const listed of relPaths) {
     const rel = listed.endsWith("/") ? listed.slice(0, listed.length - 1) : listed
-    const source = join(checkout, rel)
+    const source = filesPath.join(checkout, rel)
     if (held != null && held(source)) {
       continue
     }
@@ -897,7 +914,7 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
       fileRels.push(rel)
     }
   }
-  const outcomes = cloneIntoWorktree(folderRels.map(rel => ClonePair { source: join(checkout, rel), target: join(worktree, rel), leaveOut: true }), checkoutRoot, worktreeRoot, heldUnder, null)
+  const outcomes = cloneIntoWorktree(folderRels.map(rel => ClonePair { source: filesPath.join(checkout, rel), target: filesPath.join(worktree, rel), kind: "ignored" }), checkoutRoot, worktreeRoot, heldUnder, null)
   let carried: string[] = []
   for (let index = 0; index < folderRels.length; index += 1) {
     if (outcomes[index] == "cloned") {
@@ -908,12 +925,12 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
     return carried
   }
   for (const rel of links) {
-    const target = join(worktree, rel)
+    const target = filesPath.join(worktree, rel)
     folders.make(dirname(target)) catch {}
-    const raw = files.readlink(join(checkout, rel)) catch {
+    const raw = files.readlink(filesPath.join(checkout, rel)) catch {
       continue
     }
-    if (!pathPresent(target) && !makeLink(linkTargetInCopy(raw, join(checkout, rel), target, scope), target)) {
+    if (!quietly.stands(target) && !makeLink(linkTargetInCopy(raw, filesPath.join(checkout, rel), target, scope), target)) {
       debugLog.logForDebugging(`worktree carry: the link ${rel} was not made`, "warn")
     }
   }
@@ -922,7 +939,7 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
   }
   let parents: string[] = []
   for (const rel of fileRels) {
-    const parent = dirname(join(worktree, rel))
+    const parent = dirname(filesPath.join(worktree, rel))
     if (!parents.includes(parent)) {
       parents.push(parent)
       folders.make(parent) catch {}
@@ -942,10 +959,10 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
     return carried
   }
   for (let first = 0; first < fileRels.length; first += REFLINKS_AT_ONCE) {
-    const batch = fileRels.slice(first, first + REFLINKS_AT_ONCE).filter(rel => !pathPresent(join(worktree, rel)))
+    const batch = fileRels.slice(first, first + REFLINKS_AT_ONCE).filter(rel => !quietly.stands(filesPath.join(worktree, rel)))
     let copying = []
     for (const rel of batch) {
-      copying.push(spawn reflinkFile(join(checkout, rel), join(worktree, rel), CLONE_ANSWER_BOUND_MS))
+      copying.push(spawn reflinkFile(filesPath.join(checkout, rel), filesPath.join(worktree, rel), CLONE_ANSWER_BOUND_MS))
     }
     const answers = copyAnswers(copying)
     for (let i = 0; i < batch.length; i += 1) {
@@ -958,7 +975,7 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
 }
 
 function worktreeAdminDir(worktreePath: string): string | null uses files {
-  const pointer = files.read(join(worktreePath, ".git")) catch {
+  const pointer = files.read(filesPath.join(worktreePath, ".git")) catch {
     return null
   }
   const trimmed = pointer.trim()
@@ -971,15 +988,10 @@ function recordWorktreeClones(worktreePath: string, relPaths: string[]) uses fil
     return
   }
   try {
-    files.append(join(adminDir, CLONES_FILENAME), relPaths.map(rel => `${rel}\n`).join(""))
+    files.append(filesPath.join(adminDir, CLONES_FILENAME), relPaths.map(rel => `${rel}\n`).join(""))
   } catch (e: NotFound | Denied) {
     debugLog.logForDebugging(`worktree clone: the record of what ${worktreePath} holds as clones was not written: ${e}`, "warn")
   }
-}
-
-function worktreeHoldsClones(worktreePath: string): bool uses files {
-  const adminDir = worktreeAdminDir(worktreePath)
-  return adminDir != null && pathPresent(join(adminDir, CLONES_FILENAME))
 }
 
 function recordWorktreeJunctions(worktreePath: string, relPaths: string[]) uses files, shell, clock, random, screen {
@@ -988,7 +1000,7 @@ function recordWorktreeJunctions(worktreePath: string, relPaths: string[]) uses 
     return
   }
   try {
-    files.append(join(adminDir, JUNCTIONS_FILENAME), relPaths.map(rel => `${rel}\n`).join(""))
+    files.append(filesPath.join(adminDir, JUNCTIONS_FILENAME), relPaths.map(rel => `${rel}\n`).join(""))
   } catch (e: NotFound | Denied) {
     debugLog.logForDebugging(`worktree junctions: the record of the junctions ${worktreePath} holds was not written: ${e}`, "warn")
   }
@@ -1010,7 +1022,7 @@ function linksUnder(folder: string): string[] uses files fails LinksKept {
       fail LinksKept { message: `${dir} could not be read for the junctions in it (EACCES), so the worktree ${folder} is left in place` }
     }
     for (const entry of entries) {
-      const path = join(dir, entry.name)
+      const path = filesPath.join(dir, entry.name)
       if (entry.kind == "link") {
         links.push(path)
       } else if (entry.kind == "folder") {
@@ -1023,9 +1035,15 @@ function linksUnder(folder: string): string[] uses files fails LinksKept {
 
 function junctionsIn(folder: string): string[] uses files fails LinksKept {
   const adminDir = worktreeAdminDir(folder)
-  if (adminDir != null) {
+  if (adminDir != null && !quietly.stands(filesPath.join(adminDir, CLONES_FILENAME))) {
     try {
-      return files.read(join(adminDir, JUNCTIONS_FILENAME)).split("\n").filter(rel => rel != "").map(rel => join(folder, rel))
+      let junctions: string[] = []
+      for (const rel of files.lines(filesPath.join(adminDir, JUNCTIONS_FILENAME))) {
+        if (rel != "") {
+          junctions.push(filesPath.join(folder, rel))
+        }
+      }
+      return junctions
     } catch (e: NotFound) {
     } catch (e: Denied) {
       fail LinksKept { message: `the record of the junctions in the worktree ${folder} could not be read (EACCES), so the worktree is left in place` }
@@ -1060,7 +1078,7 @@ function isWorktreeDebris(path: string): bool uses files {
 }
 
 function setWorktreeAside(worktreePath: string): string | null uses files, shell, clock, random, screen {
-  const aside = join(dirname(worktreePath), `${SET_ASIDE_MARK}${basename(worktreePath)}-${shell.self()}-${base36(clock.now())}`)
+  const aside = filesPath.join(dirname(worktreePath), `${SET_ASIDE_MARK}${basename(worktreePath)}-${shell.self()}-${base36(clock.now())}`)
   if (!isWorktreeDebris(aside)) {
     return null
   }
@@ -1095,7 +1113,7 @@ function discardSetAside(aside: string) uses files, shell, clock, random, screen
     files.setTimes(aside, clock.now() * 1000000, clock.now() * 1000000)
   } catch (e: NotFound | Denied) {
   }
-  const quoted = q(aside)
+  const quoted = shellQuote.quoteOne(aside)
   try {
     shell.detach(`if [ -d ${quoted} ]; then rm -rf ${quoted} 2>/dev/null || { find ${quoted} -type d -exec chmod 700 {} + 2>/dev/null; rm -rf ${quoted}; }; else rm -f ${quoted}; fi`, { env: subprocessEnv.subprocessEnv("own", false) })
   } catch (e: shell.NotStarted) {
@@ -1109,7 +1127,7 @@ function sweepSetAside(home: string): int uses files, shell, clock, random, scre
   }
   let swept = 0
   for (const entry of entries) {
-    const path = join(home, entry.name)
+    const path = filesPath.join(home, entry.name)
     if (!isWorktreeDebris(path)) {
       continue
     }

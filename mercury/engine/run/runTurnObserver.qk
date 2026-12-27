@@ -1,12 +1,5 @@
 type RootRequest = { id: string | null, text: string }
 
-function turnOwningSource(querySource: string | null): bool {
-  if (querySource == null) {
-    return false
-  }
-  return querySource.startsWith("main_thread") || querySource == "sdk" || querySource.startsWith("agent:")
-}
-
 function commandTyped(turn: dialog.Turn): string | null {
   if (turn.role != "user" || !operatorTurns.fromAsker(turn)) {
     return null
@@ -42,13 +35,8 @@ function lastRealUserMessage(history: dialog.Turn[]): RootRequest | null {
   return null
 }
 
-function objectiveFromRequest(text: string): string {
-  const flat = strings.collapseWhitespace(text)
-  return flat.length > 240 ? `${flat.slice(0, 237)}\u{2026}` : flat
-}
-
 function observeTurnStart(history: dialog.Turn[], querySource: string | null, seat: string) uses files, shell, clock, random, screen {
-  if (!turnOwningSource(querySource)) {
+  if (!modelEffort.isTurnOwningQuerySource(querySource)) {
     return
   }
   const root = lastRealUserMessage(history)
@@ -56,12 +44,13 @@ function observeTurnStart(history: dialog.Turn[], querySource: string | null, se
     return
   }
   const owner = resolveOwner.processOwnerForLane(seat)
-  runCoordinator.acceptUserRequest(owner, objectiveFromRequest(root.text), root.id)
-  canonicalStream.beginModelTurnExecution(owner, objectiveFromRequest(root.text))
+  const objective = strings.collapseAndClip(root.text, 240)
+  runCoordinator.acceptUserRequest(owner, objective, root.id)
+  canonicalStream.beginModelTurnExecution(owner, objective)
 }
 
 function observeTurnEnd(querySource: string | null, seat: string, reason: string, aborted: bool) uses files, shell, clock, random, screen {
-  if (!turnOwningSource(querySource)) {
+  if (!modelEffort.isTurnOwningQuerySource(querySource)) {
     return
   }
   const owner = resolveOwner.processOwnerForLane(seat)

@@ -1,4 +1,4 @@
-type Call = { id: string, name: string, target: string, at: int, done: int, failed: bool }
+type Call = { id: string, name: string, target: string, failed: bool }
 type Live = { start: int, limit: int, tail: string, count: int, recent: Call[], last: int, tick: int }
 
 let live: Map<string, Live> = new Map()
@@ -22,29 +22,28 @@ door function output(id: string, text: string) {
     return
   }
   const tail = state.tail + text
-  state.tail = tail.slice(outputSink.after(tail, max(0, tail.length - 2000)))
+  state.tail = tail.slice(utf8.ahead(tail, tail.length - 2000))
   live.set(id, state)
 }
 
-door function called(id: string, nested: string, name: string, target: string, now: int) {
+door function called(id: string, nested: string, name: string, target: string) {
   const state = live.get(id)
   if (state == null) {
     return
   }
   state.count += 1
-  state.recent.push({ id: nested, name, target, at: now, done: 0, failed: false })
+  state.recent.push({ id: nested, name, target, failed: false })
   state.recent = state.recent.slice(-4)
   live.set(id, state)
 }
 
-door function settled(id: string, nested: string, failed: bool, now: int) {
+door function settled(id: string, nested: string, failed: bool) {
   const state = live.get(id)
   if (state == null) {
     return
   }
   for (let i = 0; i < state.recent.length; i += 1) {
     if (state.recent[i].id == nested) {
-      state.recent[i].done = now
       state.recent[i].failed = failed
     }
   }

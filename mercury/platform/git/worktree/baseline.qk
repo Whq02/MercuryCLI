@@ -1,15 +1,16 @@
 const BASELINE_FILENAME = "WORKTREE_BASE"
 const TARGET_FILENAME = "WORKTREE_TARGET"
+const WORDS_FILENAME = "WORKTREE_WORDS"
 const SPAWN_TREE_FILENAME = "WORKTREE_SPAWN_TREE"
+const READY_FILENAME = "WORKTREE_READY"
+const MAKER_FILENAME = "WORKTREE_MAKER"
 const OBJECT_ID = regex.compile("^[0-9a-fA-F]{7,64}$", "")
 
 type SpawnedBy = { prepared: bool, placed: string[] }
 
-failure AdminUnreadable { path: string }
+type Maker = { pid: int, at: int }
 
-function join(base: string, tail: string): string uses files {
-  return paths.join(gitRoot.style(), base, tail)
-}
+failure AdminUnreadable { path: string }
 
 function resolveWorktreeAdminDir(worktreePath: string): string | null uses files {
   try {
@@ -20,7 +21,7 @@ function resolveWorktreeAdminDir(worktreePath: string): string | null uses files
 }
 
 function adminDirOrFail(worktreePath: string): string | null uses files fails AdminUnreadable {
-  const dotGit = join(worktreePath, ".git")
+  const dotGit = filesPath.join(worktreePath, ".git")
   try {
     if (files.stat(dotGit).kind == "folder") {
       return null
@@ -43,11 +44,11 @@ function readAdminFact(worktreePath: string, name: string): string | null uses f
     return null
   }
   try {
-    return files.read(join(adminDir, name)).trim()
+    return files.read(filesPath.join(adminDir, name)).trim()
   } catch (e: NotFound) {
     return null
   } catch (e: Denied) {
-    fail AdminUnreadable { path: join(adminDir, name) }
+    fail AdminUnreadable { path: filesPath.join(adminDir, name) }
   }
 }
 
@@ -57,8 +58,8 @@ function writeWorktreeBaseline(worktreePath: string, sha: string) uses files, sh
     debugLog.logForDebugging(`worktree baseline not written: no admin dir for ${worktreePath}`, "debug")
     return
   }
-  files.write(join(adminDir, BASELINE_FILENAME), sha) catch {
-    fail AdminUnreadable { path: join(adminDir, BASELINE_FILENAME) }
+  files.write(filesPath.join(adminDir, BASELINE_FILENAME), sha) catch {
+    fail AdminUnreadable { path: filesPath.join(adminDir, BASELINE_FILENAME) }
   }
 }
 
@@ -72,14 +73,48 @@ function writeWorktreeTarget(worktreePath: string, branch: string) uses files fa
   if (adminDir == null) {
     return
   }
-  files.write(join(adminDir, TARGET_FILENAME), `${branch}\n`) catch {
-    fail AdminUnreadable { path: join(adminDir, TARGET_FILENAME) }
+  files.write(filesPath.join(adminDir, TARGET_FILENAME), `${branch}\n`) catch {
+    fail AdminUnreadable { path: filesPath.join(adminDir, TARGET_FILENAME) }
   }
 }
 
 function readWorktreeTarget(worktreePath: string): string | null uses files fails AdminUnreadable {
   const recorded = readAdminFact(worktreePath, TARGET_FILENAME)
   return recorded == null || recorded == "" ? null : recorded
+}
+
+function writeWorktreeWords(worktreePath: string, head: string, words: string) uses files fails AdminUnreadable {
+  const adminDir = adminDirOrFail(worktreePath)
+  if (adminDir == null) {
+    return
+  }
+  files.write(filesPath.join(adminDir, WORDS_FILENAME), `${head}\n${words}`) catch {
+    fail AdminUnreadable { path: filesPath.join(adminDir, WORDS_FILENAME) }
+  }
+}
+
+function readWorktreeWords(worktreePath: string, head: string): string uses files {
+  try {
+    const kept = readAdminFact(worktreePath, WORDS_FILENAME) ?? ""
+    return head == "" || !kept.startsWith(head) ? "" : kept.slice(kept.indexOf("\n") + 1)
+  } catch (e: AdminUnreadable) {
+    return ""
+  }
+}
+
+function worktreeSetUpAt(worktreePath: string): int uses files {
+  const adminDir = resolveWorktreeAdminDir(worktreePath)
+  let at = 0
+  if (adminDir == null) {
+    return at
+  }
+  for (const name of [READY_FILENAME, BASELINE_FILENAME, SPAWN_TREE_FILENAME, worktreeClone.CLONES_FILENAME]) {
+    const facts = files.stat(filesPath.join(adminDir, name)) catch {
+      continue
+    }
+    at = max(at, facts.modified)
+  }
+  return at
 }
 
 function isPlacedEntry(path: string): bool uses files {
@@ -94,17 +129,47 @@ function isPlacedEntry(path: string): bool uses files {
 function placedAndTracked(worktreePath: string, placed: string[]): string[] uses files, shell {
   let seen: string[] = []
   for (const path of placed) {
-    if (isPlacedEntry(join(worktreePath, path)) && worktreeGit.git(["check-ignore", "-q", "--", path], worktreePath).code != 0) {
+    if (isPlacedEntry(filesPath.join(worktreePath, path)) && worktreeGit.git(["check-ignore", "-q", "--", path], worktreePath).code != 0) {
       seen.push(path)
     }
   }
   return seen
 }
 
-function writeWorktreeSpawnTree(worktreePath: string, spawned: SpawnedBy, beside: bool) uses files, shell, clock, random, screen {
+function noteWorktreeMaker(worktreePath: string) uses files, shell, clock, random, screen {
   const adminDir = resolveWorktreeAdminDir(worktreePath)
   if (adminDir == null) {
     return
+  }
+  files.write(filesPath.join(adminDir, MAKER_FILENAME), `${shell.self()}`) catch (e) {
+    debugLog.logForDebugging(`the process that sets up ${worktreePath} was not written: ${e}`, "warn")
+  }
+}
+
+function worktreeMaker(worktreePath: string): Maker | null uses files {
+  const adminDir = resolveWorktreeAdminDir(worktreePath)
+  if (adminDir == null) {
+    return null
+  }
+  const mark = filesPath.join(adminDir, MAKER_FILENAME)
+  try {
+    const state = files.stat(mark)
+    return { pid: parseInt(files.read(mark).trim()) ?? 0, at: state.modified / 1000000 }
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function writeWorktreeSpawnTree(worktreePath: string, spawned: SpawnedBy) uses files, shell, clock, random, screen {
+  const adminDir = resolveWorktreeAdminDir(worktreePath)
+  if (adminDir == null) {
+    return
+  }
+  files.write(filesPath.join(adminDir, READY_FILENAME), "") catch (e) {
+    debugLog.logForDebugging(`the end of the set-up of ${worktreePath} was not written: ${e}`, "warn")
+  }
+  files.remove(filesPath.join(adminDir, MAKER_FILENAME)) catch (e) {
+    debugLog.logForDebugging(`the mark of the process that set up ${worktreePath} was not removed: ${e}`, "debug")
   }
   let placed: string[] = []
   if (!spawned.prepared) {
@@ -113,25 +178,21 @@ function writeWorktreeSpawnTree(worktreePath: string, spawned: SpawnedBy, beside
   if (!spawned.prepared && placed.length == 0) {
     return
   }
-  const asSpawned = join(adminDir, `index.spawn-${boardSeam.uuid()}`)
+  const asSpawned = filesPath.join(adminDir, `index.spawn-${uuid.randomUUID()}`)
   let env: Map<string, string> = new Map()
   env.set("GIT_INDEX_FILE", asSpawned)
   try {
     if (spawned.prepared) {
-      files.copy(join(adminDir, "index"), asSpawned)
+      files.copy(filesPath.join(adminDir, "index"), asSpawned)
     } else {
-      let base: string | null = null
-      if (beside) {
-        base = readWorktreeSpawnTree(worktreePath)
-      }
-      worktreeGit.runGit(["read-tree", base ?? "HEAD"], worktreePath, false, env)
+      worktreeGit.runGit(["read-tree", readWorktreeSpawnTree(worktreePath) ?? "HEAD"], worktreePath, false, env)
     }
     const staged = worktreeGit.runGit(spawned.prepared ? ["add", "--all"] : ["add", "--all", "--", ...placed], worktreePath, false, env)
     const tree = staged.code == 0 ? worktreeGit.runGit(["write-tree"], worktreePath, false, env) : staged
     if (tree.code != 0 || regex.find(OBJECT_ID, tree.stdout.trim(), 0) == null) {
       debugLog.logForDebugging(`worktree spawn tree not written for ${worktreePath}: ${tree.stderr.trim()}`, "debug")
     } else {
-      files.write(join(adminDir, SPAWN_TREE_FILENAME), `${tree.stdout.trim()}\n`)
+      recordSpawnTree(worktreePath, tree.stdout.trim())
     }
   } catch (e: NotFound | Denied | AdminUnreadable) {
     debugLog.logForDebugging(`worktree spawn tree not written for ${worktreePath}: ${e}`, "debug")
@@ -139,6 +200,24 @@ function writeWorktreeSpawnTree(worktreePath: string, spawned: SpawnedBy, beside
   try {
     files.remove(asSpawned)
   } catch (e: NotFound | Denied) {
+  }
+}
+
+function recordSpawnTree(worktreePath: string, tree: string) uses files fails AdminUnreadable | files.NotFound | files.Denied {
+  const adminDir = adminDirOrFail(worktreePath)
+  if (adminDir == null) {
+    return
+  }
+  files.write(filesPath.join(adminDir, SPAWN_TREE_FILENAME), `${tree}\n`)
+}
+
+function advanceSpawnTree(worktreePath: string, from: string, to: string) uses files, shell, clock, random, screen {
+  const adminDir = resolveWorktreeAdminDir(worktreePath)
+  if (adminDir == null) {
+    return
+  }
+  files.update(filesPath.join(adminDir, SPAWN_TREE_FILENAME), held => held == null || held.trim() == from ? `${to}\n` : held) catch (e) {
+    debugLog.logForDebugging(`the spawn tree of ${worktreePath} did not move on: ${e}`, "warn")
   }
 }
 

@@ -1,0 +1,17 @@
+const TOOLS = "/Library/Developer/CommandLineTools"
+
+function behindStandIn(name: string): string uses files, shell {
+  const developer = (shell.env("DEVELOPER_DIR") ?? "").trim()
+  const directories = developer.startsWith("/") ? [developer] : ["/var/db/xcode_select_link", TOOLS, "/Applications/Xcode.app/Contents/Developer"]
+  for (const directory of directories) {
+    const base = directory.endsWith(".app") ? `${directory}/Contents/Developer` : directory
+    const candidate = `${base}/usr/bin/${name}`
+    const found = files.stat(candidate) catch (e: files.NotFound | files.Denied) {
+      continue
+    }
+    if (found.kind == "file") {
+      return candidate
+    }
+  }
+  return `${TOOLS}/usr/bin/${name}`
+}

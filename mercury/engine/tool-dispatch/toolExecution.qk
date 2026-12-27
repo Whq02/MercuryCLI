@@ -119,10 +119,70 @@ function unknownToolWords(requestedName: string, offered: dialog.Tool[], history
 }
 
 function showsSourceRows(name: string): bool {
-  return name == GrepTool.TOOL.name || name == namesAstSearch.AST_SEARCH_TOOL_NAME
+  return name == GrepTool.TOOL.name || name == namesAstSearch.AST_SEARCH_TOOL_NAME || name == lspTools.LSP_READ.name
 }
 
-const WRITERS = ["Write", "Edit", "ChangeSet", "NotebookEdit", "AstEdit", "Bash", "PowerShell", "Eval"]
+const WORD_ENDS = regex.compile("[\\s\"'<>|;&()=,]+", "")
+const HELD_FILE_BYTES = 1000000
+const HELD_WORDS = 64
+
+type Held = { path: string, places: storedKeys.Place[] }
+
+function heldBy(name: string, text: string, seat: string): Held[] uses files, shell, secrets {
+  if (!text.includes(storedKeys.MARK)) {
+    return []
+  }
+  const input = wirecore.parse(text)
+  if (offeredInput.FILE_CHANGES.includes(name)) {
+    const named = wirecore.textOrNull(input, "file_path")
+    const places = named == null ? [] : placesAt(filesPath.expandPath(named, filesCwd.getCwd(seat)))
+    return named == null || places.length == 0 ? [] : [{ path: filesPath.expandPath(named, filesCwd.getCwd(seat)), places }]
+  }
+  if (!shellTools.SHELL_TOOL_NAMES.includes(name) && name != "Eval") {
+    return []
+  }
+  const said = wirecore.textOrNull(input, "command") ?? wirecore.textOrNull(input, "code") ?? ""
+  const folder = filesPath.expandPath(wirecore.textOrNull(input, "cwd") ?? ".", filesCwd.getCwd(seat))
+  let held: Held[] = []
+  let seen: string[] = []
+  for (const word of regex.split(WORD_ENDS, said)) {
+    if (word == "" || seen.includes(word) || seen.length >= HELD_WORDS) {
+      continue
+    }
+    seen.push(word)
+    const path = filesPath.expandPath(word, folder)
+    const places = placesAt(path)
+    if (places.length > 0) {
+      held.push({ path, places })
+    }
+  }
+  return held
+}
+
+function placesAt(path: string): storedKeys.Place[] uses files, secrets {
+  try {
+    const stat = files.stat(path)
+    return stat.kind == "file" && stat.size <= HELD_FILE_BYTES ? storedKeys.placesOf(files.read(path)) : []
+  } catch (e: NotFound) {
+    return []
+  } catch (e: Denied) {
+    return []
+  }
+}
+
+function keysBack(held: Held[]) uses files, shell, secrets, clock, random, screen {
+  for (const one of held) {
+    try {
+      files.update(one.path, text => {
+        const back = text == null ? null : storedKeys.restoredText(text, one.places)
+        return back == text ? null : back
+      })
+    } catch (e: NotFound) {
+    } catch (e: Denied) {
+      debugLog.logForDebugging(`stored keys: ${one.path} cannot be read or written (${e.code}), so its key is not put back`, "error")
+    }
+  }
+}
 
 function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], inRound: bool = false): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
@@ -134,35 +194,36 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   const named = tool.findToolByName(tools.records(names, seat), part.name)
   if (named == null) {
     const message = unknownToolWords(part.name, offered, history, seat)
-    return dialog.result(part.id, prompts.toolUseError(message.today), true, prompts.toolUseError(message.text))
+    return tools.refusedWith(part.id, message.today, message.text)
   }
-  if (WRITERS.includes(named.name) && storedKeys.marked(part.text, history)) {
-    return dialog.result(part.id, prompts.toolUseError(prompts.STORED_KEY_NOT_WRITTEN), true)
-  }
-  const started = clock.now()
+  const started = clock.awake()
   let result = dialog.result(part.id, prompts.interrupted(part.name), true)
   const showing = showsSourceRows(named.name)
   if (showing) seenLines.openShownRows(seat, part.id)
   const learning = keychainKeys.learning(clock.awake())
+  const held = heldBy(named.name, part.text, seat)
   const call = spawn tools.invoke(named.name == part.name ? part : { ...part, name: named.name }, seat, allowed, target, model, names, history)
   try {
     result = await call
   } catch (e: Interrupted) {
     result = dialog.result(part.id, prompts.interrupted(part.name), true)
   } catch (e: Fault) {
-    result = dialog.result(part.id, prompts.toolUseError(tools.errorWords(`${e.what} at ${e.at}`)), true)
+    result = tools.refusedWith(part.id, tools.errorWords(`${e.what} at ${e.at}`))
   }
   if (result.kind == "result" && !result.failed && result.effect?.outcome == "failed") {
     result = { ...result, failed: true }
   }
   keychainKeys.learned(learning)
+  keysBack(held)
   result = storedKeys.resultWithoutKeys(result)
   if (invocationTrace.isInvocationTraceEnabled()) {
-    invocationTrace.emitInvocationTrace(manifest.deriveCapabilityDescriptor(toolSearchCall.capabilityToolOf(named, model)), { durationMs: clock.now() - started, ok: result.kind == "result" && !result.failed })
+    invocationTrace.emitInvocationTrace(manifest.deriveCapabilityDescriptor(toolSearchCall.capabilityToolOf(named, model)), { durationMs: clock.awake() - started, ok: result.kind == "result" && !result.failed })
   }
-  result = dialog.lean(toolResultStorage.processToolResult(result, named.name, named.maxResultSizeChars ?? toolLimits.DEFAULT_MAX_RESULT_SIZE_CHARS, model, resultRoom.shareFor(seat, part.id)))
+  const stored = toolResultStorage.processToolResult(result, named.name, named.maxResultSizeChars ?? toolLimits.DEFAULT_MAX_RESULT_SIZE_CHARS, model, resultRoom.shareFor(seat, part.id))
+  const external = named.mcpInfo != null || named.name == namesBrowser.BROWSER_TOOL_NAME || shellTools.SHELL_TOOL_NAMES.includes(named.name)
+  result = dialog.lean(external ? text.literalResult(stored) : stored)
   if (result.kind == "result") {
-    resultRoom.settle(seat, part.id, resultRoom.tokensOfResultText(result.text))
+    resultRoom.settle(seat, part.id, roughTokenEstimation.estimateContentTokens(result.text))
   }
   if (showing) {
     if (result.kind != "result" || result.failed) {
@@ -171,20 +232,20 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
       seenLines.shownRowsDelivered(seat, part.id, dialog.said(result.text, result.modelText))
     }
   }
-  observeSettled(seat, named.name, part, result, started)
+  observeSettled(seat, named.name, part, result)
   if (seat == "") {
     noteCallSettled(part.id, named.name, result.kind == "result" && !result.failed)
   }
   return result
 }
 
-function observeSettled(seat: string, name: string, part: dialog.Part, result: dialog.Part, started: int) uses files, shell, screen, network, clock, random, secrets
+function observeSettled(seat: string, name: string, part: dialog.Part, result: dialog.Part) uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   const effect = result.kind == "result" ? result.effect ?? null : null
   const data = result.kind == "result" ? result.toolUseResult ?? null : null
   const shell = name == BashTool.TOOL.name || name == "PowerShell"
-  const terminal: effectObserver.ToolTerminalEvent = { owner: resolveOwner.processOwnerForLane(seat), toolName: name, toolUseId: part.id, input: wirecore.parse(part.text), ok: result.kind == "result" && !result.failed && effect?.outcome != "failed", durationMs: clock.now() - started, effect, cwd: filesCwd.getCwd(seat) }
+  const terminal: effectObserver.ToolTerminalEvent = { owner: resolveOwner.processOwnerForLane(seat), toolName: name, toolUseId: part.id, input: wirecore.parse(part.text), ok: result.kind == "result" && !result.failed && effect?.outcome != "failed", effect, cwd: filesCwd.getCwd(seat) }
   const outcome = shell ? shellOutcomeOf(data) : null
   if (outcome != null) {
     terminal.shellOutcome = outcome
@@ -203,7 +264,7 @@ function observeCut(seat: string, id: string) uses files, shell, screen, network
     return
   }
   const now = clock.now()
-  effectObserver.observeToolTerminal({ owner, toolName: started.toolName, toolUseId: id, input: null, ok: false, durationMs: now - started.at, effect: { outcome: "indeterminate", operation: started.toolName.toLowerCase(), changedPaths: [], evidence: "cut when its cell ended", startedAt: started.at, completedAt: now }, cwd: filesCwd.getCwd(seat) })
+  effectObserver.observeToolTerminal({ owner, toolName: started.toolName, toolUseId: id, input: null, ok: false, effect: { outcome: "indeterminate", operation: started.toolName.toLowerCase(), changedPaths: [], evidence: "cut when its cell ended", startedAt: started.at, completedAt: now }, cwd: filesCwd.getCwd(seat) })
 }
 
 function shellOutcomeOf(data: json.Value): effectObserver.ShellOutcome | null {
@@ -234,12 +295,116 @@ function followShownMode() uses files, shell, clock, random, screen {
   runtimePosture.noteOperatorMode(shown)
 }
 
-function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null = null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  const decided = askedCall(t, given, use, permissionAfterHooks(t, given, use, said), { tool: t, given, use, said, freed: null }) catch {
-    return { behavior: "deny", message: "Tool permission request failed: the permission check could not run", decisionReason: { type: "other", reason: "permission request failed" } }
+const UNDECIDED: permissions.PermissionResult = { behavior: "deny", message: "Tool permission request failed: the permission check could not run", decisionReason: { type: "other", reason: "permission request failed" } }
+const UNANSWERED: permissions.PermissionResult = { behavior: "deny", message: "Nobody answered in time", unanswered: true, decisionReason: { type: "other", reason: "nobody answered" } }
+
+function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null = null, limitMs: int | null = null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+  let looked = UNDECIDED
+  let decided = UNDECIDED
+  try {
+    const granted = use.granted
+    looked = permissionAfterHooks(t, given, use, said, granted ?? [])
+    decided = granted != null ? looked : askedCall(t, given, use, looked, commandsAsked(t, given, use, looked), { tool: t, given, use, said, starts: [], until: (limitMs ?? 0) > 0 ? clock.awake() + (limitMs ?? 0) : null, forced: false, freed: null })
+  } catch {
+    return UNDECIDED
+  }
+  if (decided.behavior == "allow") {
+    toolHooks.allowedBy(use.seat, use.id, decided.judgement ?? looked.judgement ?? "")
+  }
+  if (limitMs == null) {
+    noteDecision(t, given, use, decided)
+  } else {
+    toolHooks.permissionDecided(t.name, given, use, decided)
+  }
+  return decided
+}
+
+function commandsAsked(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): string[] uses files, shell, screen, clock, random, secrets, network {
+  const starts = toolList.startsOf(t.name)
+  if (decided.behavior != "ask" || starts.kind != "resolved") {
+    return []
+  }
+  const own = t.checkPermissions(given, skillTurn.permissionContext(use.seat), use.seat)
+  return json.stringify(own.decisionReason) == json.stringify(decided.decisionReason) ? [] : starts.of(given, use.seat).map(one => one.command)
+}
+
+function canStart(t: tool.Tool, given: json.Value, use: tool.Use, starts: bashPermissions.StartedCommand[], said: toolHooks.HookPermissionOutcome | null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+  const decided = askedCall(t, given, use, startGranting(t, starts, use, said), starts.map(one => one.command), { tool: t, given, use, said, starts, until: null, forced: false, freed: null }) catch {
+    return UNDECIDED
   }
   noteDecision(t, given, use, decided)
   return decided
+}
+
+function canWrite(t: tool.Tool, given: json.Value, use: tool.Use, paths: string[]): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+  const judgement = toolHooks.judging(use.seat, use.id)
+  const context = withoutToolAsk(contextOf(use, judgement), t.name)
+  let decided = UNDECIDED
+  try {
+    const view: permissions.PermissionTool = { ...tool.permissionView(t, use.model, use.seat), checkPermissions: (_given, context) => toolHooks.verdictOn(t.name, paths, context, use.seat) }
+    decided = askedCall(t, given, use, decisionDoor.hasPermissionsToUseTool({ tool: view, input: given, seat: use.seat }, () => context), [], null)
+  } catch {
+    return UNDECIDED
+  }
+  if (decided.behavior == "allow") {
+    toolHooks.allowedBy(use.seat, use.id, judgement)
+  }
+  noteDecision(t, given, use, decided)
+  return decided
+}
+
+function contextOf(use: tool.Use, judgement: string): permissions.ToolPermissionContext {
+  return { ...skillTurn.permissionContext(use.seat), invocationHistory: use.history, judgement }
+}
+
+function withoutToolAsk(context: permissions.ToolPermissionContext, name: string): permissions.ToolPermissionContext {
+  let asks: Map<string, string[]> = new Map()
+  for (const [source, entries] of context.alwaysAskRules) {
+    asks.set(source, entries.filter(entry => rules.getAskRuleForTool({ mode: context.mode, alwaysAllowRules: new Map(), alwaysDenyRules: new Map(), alwaysAskRules: { [source]: [entry] }, isBypassPermissionsModeAvailable: false }, name, null) == null))
+  }
+  return { ...context, alwaysAskRules: asks }
+}
+
+function rulesAlone(t: tool.Tool): bool {
+  return toolList.startsOf(t.name).kind == "resolved"
+}
+
+function byRule(decided: permissions.PermissionResult): bool {
+  const reason = decided.decisionReason
+  return reason != null && (reason.type == "rule" || reason.type == "subcommandResults" && reason.reasons.values().some(byRule))
+}
+
+function shellCall(t: tool.Tool, starts: bashPermissions.StartedCommand[], use: tool.Use): wrapper.Call uses files, clock, shell, screen, random, secrets {
+  const bash = startedCommands.shellTool() == BashTool.TOOL.name
+  const command = starts.map(one => one.command).join("\n")
+  const view: permissions.PermissionTool = { ...tool.permissionView(bash ? BashTool.TOOL : PowerShellTool.TOOL, use.model, use.seat), checkPermissions: (given, context) => bashPermissions.startedCommandVerdict(starts, context, { behavior: "allow", message: "", updatedInput: given }, rulesAlone(t) ? "rules alone" : "command", use.seat), shellCommandOf: _given => command }
+  return { tool: view, input: { kind: "map", map: { command } }, seat: use.seat }
+}
+
+function startGranting(t: tool.Tool, starts: bashPermissions.StartedCommand[], use: tool.Use, said: toolHooks.HookPermissionOutcome | null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+  const context: permissions.ToolPermissionContext = { ...skillTurn.permissionContext(use.seat), invocationHistory: use.history }
+  const judged = decisionDoor.hasPermissionsToUseTool(shellCall(t, starts, use), () => rulesAlone(t) && context.mode == "flow" ? { ...context, mode: "default" } : context)
+  const standing: permissions.PermissionResult = rulesAlone(t) && !byRule(judged) ? { behavior: "allow", message: "" } : judged
+  return said == null ? standing : askedByHook(standing, use, said)
+}
+
+function withStarted(t: tool.Tool, given: json.Value, use: tool.Use, own: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+  const commands = own.behavior == "deny" ? [] : startedCommands.apart(t.name, given, use.seat)
+  if (commands.length == 0) {
+    return own
+  }
+  const started = startGranting(t, commands, use, null)
+  if (started.behavior != "ask") {
+    return started.behavior == "deny" ? started : own
+  }
+  return { ...started, message: own.behavior == "ask" ? `${own.message}\n${started.message}` : started.message, judgement: own.judgement }
+}
+
+function askedByHook(standing: permissions.PermissionResult, use: tool.Use, said: toolHooks.HookPermissionOutcome): permissions.PermissionResult {
+  if (said.behavior != "ask" || standing.behavior != "allow" || permissionMode.modeBypassesPermissions(skillTurn.permissionContext(use.seat).mode)) {
+    return standing
+  }
+  return { behavior: "ask", message: said.message, decisionReason: { type: "hook", hookName: said.names, reason: said.message }, judgement: standing.judgement }
 }
 
 function permissionWithoutPrompt(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
@@ -247,31 +412,59 @@ function permissionWithoutPrompt(t: tool.Tool, given: json.Value, use: tool.Use)
 }
 
 function permissionGranting(t: tool.Tool, given: json.Value, use: tool.Use, granted: string[]): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  const call: wrapper.Call = { tool: tool.permissionView(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat }
-  return decisionDoor.hasPermissionsToUseTool(call, () => ({ ...crewmatePermissionPosture.withAllowedCommandRules(skillTurn.permissionContext(use.seat), granted), invocationHistory: use.history }))
+  const judgement = toolHooks.judging(use.seat, use.id)
+  return { ...withStarted(t, given, use, ownGranting(t, given, use, granted, judgement)), judgement }
 }
 
-function permissionAfterHooks(t: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+function ownGranting(t: tool.Tool, given: json.Value, use: tool.Use, granted: string[], judgement: string): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+  const call: wrapper.Call = { tool: tool.permissionView(t, use.model, use.seat), input: given, seat: use.seat }
+  const read: engine.ContextRead = () => crewmatePermissionPosture.withAllowedCommandRules(contextOf(use, judgement), granted)
+  const decided = decisionDoor.hasPermissionsToUseTool(call, read)
+  const reason = decided.decisionReason
+  if (decided.behavior != "ask" || reason == null || reason.type != "rule" || reason.rule.ruleValue.ruleContent != null || toolList.writesOf(t.name).kind != "named") {
+    return decided
+  }
+  const context = withoutToolAsk(read(), t.name)
+  const files = decisionDoor.hasPermissionsToUseTool(call, () => context)
+  return files.behavior == "ask" && toolHooks.worded(judgement) ? files : decided
+}
+
+function permissionAfterHooks(t: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null, granted: string[] = []): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   if (said == null) {
-    return permissionWithoutPrompt(t, given, use)
+    return permissionGranting(t, given, use, granted)
   }
-  if (said.behavior == "allow" && decisionDoor.checkRuleBasedPermissions(tool.permissionView(t, use.model, use.seat), given, () => ({ ...skillTurn.permissionContext(use.seat), invocationHistory: use.history })) == null) {
-    return { behavior: "allow", message: "", updatedInput: given, decisionReason: { type: "hook", hookName: said.names, reason: "" } }
+  if (said.behavior == "allow") {
+    const judgement = toolHooks.judging(use.seat, use.id)
+    const context = contextOf(use, judgement)
+    const commands = startedCommands.apart(t.name, given, use.seat)
+    const started = commands.length == 0 ? null : shellCall(t, commands, use)
+    const objected = started == null ? null : decisionDoor.checkRuleBasedPermissions(started.tool, started.input, () => context)
+    if (decisionDoor.checkRuleBasedPermissions(tool.permissionView(t, use.model, use.seat), given, () => context) == null && (objected == null || rulesAlone(t) && !byRule(objected))) {
+      return { behavior: "allow", message: "", updatedInput: given, decisionReason: { type: "hook", hookName: said.names, reason: "" }, judgement }
+    }
   }
-  const standing = permissionWithoutPrompt(t, given, use)
-  if (said.behavior != "ask" || standing.behavior != "allow" || permissionMode.modeBypassesPermissions(skillTurn.permissionContext(use.seat).mode)) {
-    return standing
+  return askedByHook(permissionGranting(t, given, use, granted), use, said)
+}
+
+function denialAfterYes(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult | null uses files, shell, screen, clock, random, secrets, network {
+  const judgement = toolHooks.judging(use.seat, use.id)
+  const context = contextOf(use, judgement)
+  const decided = decisionDoor.checkRuleBasedPermissions(tool.permissionView(t, use.model, use.seat), given, () => context)
+  if (decided != null && decided.behavior == "deny") {
+    return decided
   }
-  return { behavior: "ask", message: said.message, decisionReason: { type: "hook", hookName: said.names, reason: said.message } }
+  toolHooks.allowedBy(use.seat, use.id, judgement)
+  return null
 }
 
 function canUseToolDecided(t: tool.Tool, given: json.Value, use: tool.Use, forced: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  const decided = askedCall(t, given, use, forced, null)
+  const decided = askedCall(t, given, use, forced, [], null)
   noteDecision(t, given, use, decided)
   return decided
 }
 
-function noteDecision(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult) {
+function noteDecision(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult) uses files, shell, screen, clock, random, secrets, network {
+  toolHooks.permissionDecided(t.name, given, use, decided)
   if (use.seat != "") {
     return
   }
@@ -283,22 +476,27 @@ function noteDecision(t: tool.Tool, given: json.Value, use: tool.Use, decided: p
   }
 }
 
-function askedCall(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult, open: OpenAsk | null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+function askedCall(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult, commands: string[], open: OpenAsk | null): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   if (decided.behavior != "ask") {
     return decided
   }
   if (runnerAsks.armed()) {
     const began = clock.awake()
     crewmateWatch.asking(use.seat, 1)
-    const answer = answeredByHost(t, given, use, decided, open)
+    const answer = answeredByHost(t, given, use, decided, commands, open)
     crewmateWatch.asking(use.seat, -1)
     waited(use.seat, clock.awake() - began)
     return answer
   }
+  const yes = yesOfHooks(t, given, use, decided)
+  if (yes != null) {
+    granted(yes.rules)
+    return yes.decision
+  }
   if (chat.alive()) {
     const began = clock.awake()
     crewmateWatch.asking(use.seat, 1)
-    const answer = answeredOnCard(t, given, use, decided)
+    const answer = answeredOnCard(t, given, use, decided, commands)
     crewmateWatch.asking(use.seat, -1)
     waited(use.seat, clock.awake() - began)
     return answer
@@ -315,7 +513,36 @@ door function askedMs(seat: string): int {
   return askWaits.get(seat) ?? 0
 }
 
-type OpenAsk = { tool: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null, freed: permissions.PermissionResult | null }
+type HookYes = { decision: permissions.PermissionResult, rules: permissions.PermissionUpdate[] }
+
+function yesOfHooks(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): HookYes | null uses files, shell, screen, clock, random, secrets, network {
+  const heard = toolHooks.permissionAsked(t.name, given, use, decided.suggestions ?? [])
+  if (heard == null || heard.answer.permission != "allow") {
+    return null
+  }
+  const changed = heard.answer.input
+  const input: json.Value = changed == null ? given : { kind: "map", map: changed }
+  const context = contextOf(use, "")
+  if (changed != null && decisionDoor.checkRuleBasedPermissions(tool.permissionView(t, use.model, use.seat), input, () => context) != null) {
+    return null
+  }
+  const names = heard.outcomes.map(outcome => outcome.name).join(", ")
+  return { decision: { behavior: "allow", message: "", updatedInput: input, decisionReason: { type: "hook", hookName: names, reason: "" } }, rules: permissionUpdateSchema.permissionUpdatesOf(heard.answer.rules ?? []) }
+}
+
+function hooksAnswer(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): int uses files, shell, screen, clock, random, secrets, network {
+  const yes = yesOfHooks(t, given, use, decided)
+  if (yes != null && free(use.id, yes.decision)) {
+    granted(yes.rules)
+  }
+  return 0
+}
+
+door function hooksHear(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult) uses files, shell, screen, clock, random, secrets, network {
+  jobs.kept(spawn hooksAnswer(t, given, use, decided))
+}
+
+type OpenAsk = { tool: tool.Tool, given: json.Value, use: tool.Use, said: toolHooks.HookPermissionOutcome | null, starts: bashPermissions.StartedCommand[], until: clock.Awake | null, forced: bool, freed: permissions.PermissionResult | null }
 
 let openAsks: Map<string, OpenAsk> = new Map()
 
@@ -327,27 +554,35 @@ door function standing(): OpenAsk[] {
   return [...openAsks.values()]
 }
 
-door function free(id: string, decided: permissions.PermissionResult) {
+door function free(id: string, decided: permissions.PermissionResult): bool {
   const ask = openAsks.get(id)
-  if (ask == null) {
-    return
+  if (ask == null || ask.freed != null) {
+    return false
   }
   openAsks.set(id, { ...ask, freed: decided })
+  return true
 }
 
-door function freed(id: string): bool {
-  return openAsks.get(id)?.freed != null
+door function freed(id: string, ticket: int): bool uses clock {
+  jobs.heeds(ticket)
+  const ask = openAsks.get(id)
+  return ask != null && (ask.freed != null || over(ask))
 }
 
-door function closed(id: string): permissions.PermissionResult | null {
+function over(ask: OpenAsk): bool uses clock {
+  const until = ask.until
+  return until != null && clock.awake() >= until
+}
+
+door function closed(id: string): permissions.PermissionResult | null uses clock {
   const ask = openAsks.get(id)
   openAsks.delete(id)
-  return ask == null ? null : ask.freed
+  return ask == null ? null : ask.freed ?? (over(ask) ? UNANSWERED : null)
 }
 
 function decideOpenAsks() uses files, shell, screen, clock, random, secrets, network {
-  for (const ask of standing()) {
-    const decided = permissionAfterHooks(ask.tool, ask.given, ask.use, ask.said) catch {
+  for (const ask of standing().filter(ask => !ask.forced)) {
+    const decided = (ask.starts.length > 0 ? startGranting(ask.tool, ask.starts, ask.use, ask.said) : permissionAfterHooks(ask.tool, ask.given, ask.use, ask.said)) catch {
       continue
     }
     if (decided.behavior == "allow") {
@@ -364,13 +599,12 @@ function granted(updates: permissions.PermissionUpdate[]) uses files, shell, clo
   const before = permissionDoor.toolPermissionContext()
   const after = permissionUpdate.applyPermissionUpdates(before, updates, "permission-answer")
   permissionDoor.setToolPermissionContext(after)
+  runnerGrants.given(updates)
   onChangeAppState.permissionModeChanged(before.mode, after.mode)
   for (const update of updates) {
     if (update.type == "setMode") {
-      runtimePosture.noteOperatorMode(update.mode)
       chat.moded(update.mode)
-      runnerPorts.moded(update.mode)
-      runnerRows.moded(update.mode, clock.now())
+      runnerModel.applySeatMode(update.mode)
     }
   }
   decideOpenAsks()
@@ -385,11 +619,10 @@ function answerWire(outcome: string, message: string): json.Value {
   return fields
 }
 
-function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult, open: OpenAsk | null): permissions.PermissionResult uses files, shell, clock, random, screen, secrets, network {
-  if (open != null) {
-    opened(open)
-  }
-  const answer = runnerAsks.askPermission(t, use.id, given, decided, use.seat, () => freed(use.id))
+function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult, commands: string[], open: OpenAsk | null): permissions.PermissionResult uses files, shell, clock, random, screen, secrets, network {
+  opened(open ?? { tool: t, given, use, said: null, starts: [], until: null, forced: true, freed: null })
+  hooksHear(t, given, use, decided)
+  const answer = runnerAsks.askPermission(t, use, given, decided, commands, heed => freed(use.id, heed.ticket), open?.until)
   const allowed = closed(use.id)
   if (allowed != null && answer.failed) {
     return allowed
@@ -409,8 +642,9 @@ function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided:
   return answer.unanswered ? { ...denied, unanswered: true } : denied
 }
 
-function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  const answer = QuestionPermissionRequest.settle(useChatAsks.wait(PermissionRequest.askFor(t, given, use, decided)), given)
+function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult, commands: string[]): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
+  const shown = toolList.startsOf(t.name).kind != "resolved" ? t : { ...t, shellCommandOf: _given => commands.length == 0 ? null : commands.join("\n") }
+  const answer = QuestionPermissionRequest.settle(useChatAsks.wait(PermissionRequest.askFor(shown, given, use, decided)), given)
   if (answer.outcome == "deny") {
     const message = rejection(use.seat, answer.feedback)
     return { behavior: "deny", message, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("deny", message) } }

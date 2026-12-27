@@ -1,0 +1,214 @@
+type Point = { x: int[], y: int[], z: int[] }
+
+const LIMBS = 19
+const BITS = 28
+const MASK = 0xfffffff
+const TOP = 17
+const TOP_MASK = 0x1ffff
+const WIDTH = 66
+const P = [MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, TOP_MASK]
+const N = [0x1386409, 0x6fb71e9, 0xc47aebb, 0xc9b8899, 0x5d03bb5, 0x48f709a, 0xb7fcc01, 0xbf2f966, 0x1868783, 0xfffffa5,
+  MASK, MASK, MASK, MASK, MASK, MASK, MASK, MASK, TOP_MASK]
+const N_FACTOR = 0x9a995c7
+const N_SQUARE = [0x603fb63, 0x69c815c, 0xf1cfbba, 0x38a6efa, 0xde5cd23, 0x1524db6, 0xd09706c, 0xeaaa8ea, 0xb4ace7f, 0xd142b76,
+  0x7bccff3, 0x61a8e56, 0x55bcc6d, 0x492d0d4, 0xd8e03d1, 0x44383d2, 0xa3afe8c, 0xa39a5b5, 0x391]
+const P_SQUARE = [0x400000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+const ONE = [0x800, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+const B = [0x1f80146, 0xfea35a8, 0x78f7a28, 0x41e961a, 0x9ab9efc, 0xdd8df83, 0x29605e9, 0xf49bd8b, 0x9ca8f63, 0x4f0ab0c,
+  0xc8c7788, 0x9dc5a44, 0xccd98af, 0x16d392d, 0x42a0775, 0xd10d05b, 0x4d0fc94, 0xcb0c70e, 0xa9f5]
+const GX = [0xdeb331a, 0xf18e172, 0x4dfcbf3, 0xc2b521, 0x19a459e, 0x17fd46f, 0xee093d, 0x3ac947f, 0xaf3bf7f, 0xedd50a5,
+  0xb035a69, 0xfc1457, 0x829fda9, 0xe32409c, 0xcada214, 0xf65b311, 0x74e6cf1, 0x35b8202, 0x2c70]
+const GY = [0xb328460, 0xa3b4fe8, 0x20445f4, 0x3513961, 0x9a9e384, 0xfd683b0, 0xa85c809, 0xa132062, 0x394caf7, 0x3164bf7,
+  0x8b939f3, 0x40bd7de, 0xabcda23, 0xc7aa224, 0x3e8decc, 0x52fda16, 0xe0022e4, 0x53c4d1d, 0x1c94b]
+
+function verify(point: int[], digest: int[], signature: int[]): bool {
+  const q = decode(point)
+  const pair = der.read(signature, 0, signature.length)
+  if (q == null || digest.length > 64 || pair == null || pair.tag != 0x30 || pair.end != signature.length) {
+    return false
+  }
+  const first = der.read(signature, pair.start, pair.end)
+  const second = first == null ? null : der.read(signature, first.end, pair.end)
+  if (first == null || second == null || second.end != pair.end) {
+    return false
+  }
+  const r = scalar(signature, first)
+  const s = scalar(signature, second)
+  if (r == null || s == null) {
+    return false
+  }
+  const w = inverse(s)
+  const u = multiply(limbs(digest), w, N, N_FACTOR)
+  const v = multiply(r, w, N, N_FACTOR)
+  const g: Point = { x: GX, y: GY, z: ONE }
+  const both = add(g, q)
+  let sum: Point = { x: ONE, y: ONE, z: repeat(0, LIMBS) }
+  for (let at = LIMBS * BITS - 1; at >= 0; at -= 1) {
+    sum = double(sum)
+    const a = bit(u, at)
+    const b = bit(v, at)
+    if (a + b > 0) {
+      sum = add(sum, a == 0 ? q : b == 0 ? g : both)
+    }
+  }
+  const square = times(sum.z, sum.z)
+  if (zero(sum.z)) {
+    return false
+  }
+  const wrapped = carried(r.map((limb, i) => limb + N[i]))
+  return zero(join(sum.x, 1, times(times(r, P_SQUARE), square), -1)) ||
+    (below(wrapped, P) && zero(join(sum.x, 1, times(times(wrapped, P_SQUARE), square), -1)))
+}
+
+function validPoint(point: int[]): bool {
+  return decode(point) != null
+}
+
+function decode(point: int[]): Point | null {
+  if (point.length != 2 * WIDTH + 1 || point[0] != 4 || point.some(octet => octet >> 8 != 0)) {
+    return null
+  }
+  const x = limbs(point.slice(1, WIDTH + 1))
+  const y = limbs(point.slice(WIDTH + 1))
+  if (!below(x, P) || !below(y, P)) {
+    return null
+  }
+  const mx = times(x, P_SQUARE)
+  const my = times(y, P_SQUARE)
+  const right = join(times(times(mx, mx), mx), 1, join(mx, -3, B, 1), 1)
+  return zero(join(times(my, my), 1, right, -1)) ? { x: mx, y: my, z: ONE } : null
+}
+
+function scalar(bytes: int[], item: der.Item): int[] | null {
+  const magnitude = der.uint(bytes, item)
+  if (magnitude == null || magnitude.length > WIDTH) {
+    return null
+  }
+  const value = limbs(magnitude)
+  return below(value, N) && value.some(limb => limb != 0) ? value : null
+}
+
+function limbs(bytes: int[]): int[] {
+  let out = repeat(0, LIMBS)
+  for (let i = 0; i < bytes.length; i += 1) {
+    const at = 8 * (bytes.length - 1 - i)
+    const spread = (bytes[i] & 255) << (at % BITS)
+    out[at / BITS] = out[at / BITS] | (spread & MASK)
+    if (spread > MASK) {
+      out[at / BITS + 1] = out[at / BITS + 1] | (spread >> BITS)
+    }
+  }
+  return out
+}
+
+function below(a: int[], m: int[]): bool {
+  for (let i = LIMBS - 1; i >= 0; i -= 1) {
+    if (a[i] != m[i]) {
+      return a[i] < m[i]
+    }
+  }
+  return false
+}
+
+function bit(value: int[], at: int): int {
+  return (value[at / BITS] >> (at % BITS)) & 1
+}
+
+function inverse(s: int[]): int[] {
+  const base = multiply(s, N_SQUARE, N, N_FACTOR)
+  let exponent = N
+  exponent[0] = exponent[0] - 2
+  let out = base
+  for (let at = 8 * WIDTH - 9; at >= 0; at -= 1) {
+    out = multiply(out, out, N, N_FACTOR)
+    if (bit(exponent, at) == 1) {
+      out = multiply(out, base, N, N_FACTOR)
+    }
+  }
+  return out
+}
+
+function multiply(a: int[], b: int[], m: int[], factor: int): int[] {
+  let t = repeat(0, LIMBS + 1)
+  for (let i = 0; i < LIMBS; i += 1) {
+    const d = a[i]
+    const low = t[0] + d * b[0]
+    const q = (low * factor) & MASK
+    let carry = (low + q * m[0]) >> BITS
+    for (let j = 1; j < LIMBS; j += 1) {
+      const sum = t[j] + d * b[j] + q * m[j] + carry
+      t[j - 1] = sum & MASK
+      carry = sum >> BITS
+    }
+    const high = t[LIMBS] + carry
+    t[LIMBS - 1] = high & MASK
+    t[LIMBS] = high >> BITS
+  }
+  return t.slice(0, LIMBS)
+}
+
+function times(a: int[], b: int[]): int[] {
+  return multiply(a, b, P, 1)
+}
+
+function join(a: int[], ka: int, b: int[], kb: int): int[] {
+  const lift = 2 * ((ka < 0 ? 0 - ka : 0) + (kb < 0 ? 0 - kb : 0))
+  let out = repeat(0, LIMBS)
+  for (let i = 0; i < LIMBS; i += 1) {
+    out[i] = ka * a[i] + kb * b[i] + lift * P[i]
+  }
+  out = carried(out)
+  const high = out[LIMBS - 1] >> TOP
+  out[LIMBS - 1] = out[LIMBS - 1] & TOP_MASK
+  out[0] = out[0] + high
+  return carried(out)
+}
+
+function carried(value: int[]): int[] {
+  let out = value
+  let carry = 0
+  for (let i = 0; i < LIMBS; i += 1) {
+    carry += out[i]
+    out[i] = carry & MASK
+    carry = carry >> BITS
+  }
+  return out
+}
+
+function zero(a: int[]): bool {
+  return a.every(limb => limb == 0) || a == P
+}
+
+function double(a: Point): Point {
+  const delta = times(a.z, a.z)
+  const gamma = times(a.y, a.y)
+  const beta = times(a.x, gamma)
+  const alpha = times(join(a.x, 3, delta, -3), join(a.x, 1, delta, 1))
+  const x = join(times(alpha, alpha), 1, beta, -8)
+  const y = join(times(alpha, join(beta, 4, x, -1)), 1, times(gamma, gamma), -8)
+  return { x, y, z: join(times(a.y, a.z), 2, delta, 0) }
+}
+
+function add(a: Point, b: Point): Point {
+  if (zero(a.z)) {
+    return b
+  }
+  if (zero(b.z)) {
+    return a
+  }
+  const za = times(a.z, a.z)
+  const zb = times(b.z, b.z)
+  const ua = times(a.x, zb)
+  const sa = times(times(a.y, b.z), zb)
+  const h = join(times(b.x, za), 1, ua, -1)
+  const r = join(times(times(b.y, a.z), za), 1, sa, -1)
+  if (zero(h)) {
+    return zero(r) ? double(a) : { x: ONE, y: ONE, z: repeat(0, LIMBS) }
+  }
+  const hh = times(h, h)
+  const hhh = times(h, hh)
+  const v = times(ua, hh)
+  const x = join(join(times(r, r), 1, hhh, -1), 1, v, -2)
+  const y = join(times(r, join(v, 1, x, -1)), 1, times(sa, hhh), -1)
+  return { x, y, z: times(times(a.z, b.z), h) }
+}

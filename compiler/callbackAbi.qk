@@ -1,18 +1,23 @@
 const PREFIX = "@callback:"
-const SYNC = "@callback:rt_job.flushWorker"
+const SYNC = "@callback:rt_job.serve"
 const WATCH_EVENTS = "@callback:rt_os.watchEvents"
 const WATCH_TAKE = "@callback:rt_os.watchTake"
+const INPUT_HEARD = "@callback:rt_os.inputHeard"
 
 function watchEntry(name: string): bool {
-  return name == WATCH_EVENTS || name == WATCH_TAKE
+  return name == WATCH_EVENTS || name == WATCH_TAKE || name == INPUT_HEARD
 }
 
 function trampoline(name: string, argc: int): schema.Piece {
   let p = lower.piece(name, argc, argc)
-  for (let k = 0; k < argc; k += 1) { ilist.load(p, k) }
-  ilist.call(p, name.slice(PREFIX.length, name.length), argc)
-  ilist.finish(p)
+  through(p)
   return p
+}
+
+function through(mut p: schema.Piece) {
+  for (let k = 0; k < p.argc; k += 1) { ilist.load(p, k) }
+  ilist.call(p, p.name.slice(PREFIX.length, p.name.length), p.argc)
+  ilist.finish(p)
 }
 
 function syncEntry(): schema.Piece {
@@ -21,11 +26,21 @@ function syncEntry(): schema.Piece {
 const ROOT = "@callbackContext"
 const EPOCH = "@callback:@epoch"
 const CONSOLE = "@callback:@console"
-const SIZE = 40
+const MAIL = "@callback:@mail"
+const PUT = "rt_epoch.put"
+const SIZE = 80
 const BIND = SIZE
 
 function observer(name: string): bool {
-  return name == EPOCH || name == CONSOLE
+  return name == EPOCH || name == CONSOLE || name == MAIL
+}
+
+function mail(): schema.Piece {
+  let p = lower.piece(MAIL, 7, 7)
+  for (let k = 0; k < 7; k += 1) { ilist.load(p, k) }
+  ilist.call(p, PUT, 7)
+  ilist.finish(p)
+  return p
 }
 const SIGNATURE = "pass the name of a door function to system.callback: take up to six int arguments, return int and catch every failure before returning to the system"
 
@@ -56,7 +71,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   return typekey.INT
 }
 
-function lowerEntries(mut functions: schema.Piece[]) {
+function lowerEntries(t: schema.Tree, mut functions: schema.Piece[]) {
   let wanted: Map<string, bool> = new Map()
   for (const p of functions) {
     for (const op of p.ops) {
@@ -66,15 +81,37 @@ function lowerEntries(mut functions: schema.Piece[]) {
     }
   }
   if (wanted.size == 0) { return }
+  let sites: Map<string, int> = new Map()
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN) { sites.set(t.nodes[root].target, root) }
+  }
   const count = functions.length
   for (let i = 0; i < count; i += 1) {
     const target = functions[i].name
     const name = PREFIX + target
     if (wanted.has(name)) {
-      const argc = functions[i].argc
-      functions.push(trampoline(name, argc))
+      let entry = lower.piece(name, functions[i].argc, functions[i].argc)
+      const site = sites.get(target)
+      if (site != null) { dwarf.mark(t, entry, t.nodes[site].tok) }
+      through(entry)
+      functions.push(entry)
     }
   }
+}
+
+function rowed(mut a: schema.Code, p: schema.Piece): int {
+  const rows = a.rows.length
+  for (const op of p.ops) {
+    if ((op & 127) == opcode.LINE) { dwarf.row(a, p, op) }
+  }
+  return rows
+}
+
+function rooted(program: schema.Program): bool {
+  for (const f of program.functions) {
+    if (f.name == "rt_native.made") { return true }
+  }
+  return present(program)
 }
 
 function present(program: schema.Program): bool {
@@ -133,6 +170,17 @@ function armEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
     arm64.word(a, 0xd65f03c0)
     return
   }
+  if (p.name == MAIL) {
+    for (let k = 0; k < layout.MAILBOXES; k += 1) {
+      for (const code of [0xd2800010 | (k << 5), 0x14000000 | (layout.MAILBOXES * 4 - 4 * k - 1), 0xd503201f, 0xd503201f]) { arm64.word(a, code) }
+    }
+    for (const code of [0xa9be7bfd, 0xf9000bfc]) { arm64.word(a, code) }
+    arm64.locate(a, assembly.named(a, ROOT), 17)
+    for (const code of [0xf9401e3c, 0xaa1003e6]) { arm64.word(a, code) }
+    arm64.call(a, PUT)
+    for (const code of [0xf9400bfc, 0xa8c27bfd, 0xd65f03c0]) { arm64.word(a, code) }
+    return
+  }
   if (observer(p.name)) {
     arm64.locate(a, assembly.named(a, ROOT), 17)
     if (p.name == EPOCH) {
@@ -142,18 +190,22 @@ function armEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
     }
     return
   }
-  const other = assembly.fresh(a, 1)
+  const own = assembly.fresh(a, 1)
+  const rows = rowed(a, p)
   for (const op of [0xa9be7bfd, 0x910003fd, 0xa90103fc]) { arm64.word(a, op) }
   armThread(a, target)
   arm64.locate(a, assembly.named(a, ROOT), 17)
   arm64.word(a, 0xa940463c)
   arm64.word(a, 0xeb11021f)
-  arm64.word(a, 0xd2800000)
-  arm64.fixup(a, assembly.BRANCH19, other, 0x54000001)
+  arm64.fixup(a, assembly.BRANCH19, own, 0x54000000)
+  arm64.locate(a, assembly.named(a, p.name), 9)
+  arm64.locate(a, assembly.named(a, ROOT), 17)
+  for (const op of [0xf9001a29, 0x9100a231, 0xc85f7e2a, 0x9100054a, 0xc80bfe2a, 0x35ffffab, 0xd2800000, 0xf9400bfc, 0xa8c27bfd, 0xd65f03c0]) { arm64.word(a, op) }
+  assembly.place(a, own)
   arm64.word(a, 0xf9400fe0)
   arm64.call(a, destination(p))
-  assembly.place(a, other)
   for (const op of [0xf9400bfc, 0xa8c27bfd, 0xd65f03c0]) { arm64.word(a, op) }
+  places.close(a, rows)
 }
 
 function xThread(mut a: schema.Code, target: schema.Target) {
@@ -172,7 +224,12 @@ function xBind(mut a: schema.Code, target: schema.Target) {
 }
 
 function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
-  if (observer(p.name)) {
+  if (p.name == MAIL) {
+    for (let k = 0; k < layout.MAILBOXES; k += 1) {
+      const on = 16 * (layout.MAILBOXES - k) - 11
+      for (const code of [0x41, 0xbb, k, 0, 0, 0, 0xe9, on & 255, on >> 8, 0, 0, 0x90, 0x90, 0x90, 0x90, 0x90]) { a.stage.push(code) }
+    }
+  } else if (observer(p.name)) {
     x64.rel(a, 0x11d8d4c, assembly.named(a, ROOT))
     if (p.name == EPOCH) {
       for (const code of [0xf0, 0x49, 0xff, 0x43, 0x10, 0x31, 0xc0, 0xc3]) { a.stage.push(code) }
@@ -182,11 +239,13 @@ function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
     }
     return
   }
+  const rows = rowed(a, p)
   const windows = target.system == "windows"
   const params = windows ? [1, 2, 8, 9] : [7, 6, 2, 1, 8, 9]
   const saved = [3, 5, 6, 7, 12, 13, 14, 15]
   for (const reg of saved) { x64.out(a, reg >= 8 ? 0x15041 + ((reg - 8) << 8) : 0x150 + reg) }
-  for (let k = 0; k < p.argc; k += 1) {
+  const words = p.name == MAIL ? 6 : p.argc
+  for (let k = 0; k < words; k += 1) {
     if (k < params.length) {
       const reg = params[k]
       x64.out(a, reg >= 8 ? 0x15041 + ((reg - 8) << 8) : 0x150 + reg)
@@ -195,7 +254,12 @@ function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
       x64.out(a, 0x150)
     }
   }
-  if (p.name == SYNC || watchEntry(p.name)) {
+  if (p.name == MAIL) {
+    x64.rel(a, 0x1058d48, assembly.named(a, ROOT))
+    x64.out(a, 0x138788b4c)
+    x64.out(a, 0x15341)
+    x64call.direct(a, PUT)
+  } else if (p.name == SYNC || watchEntry(p.name)) {
     if (p.name == SYNC) { x64.move(a, 0x18b, 15, params[0], 80) }
     x64call.direct(a, destination(p))
   } else {
@@ -207,6 +271,9 @@ function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
     x64call.direct(a, destination(p))
     x64.rel(a, 0x1e9, other + 1)
     assembly.place(a, other)
+    x64.rel(a, 0x1058d48, assembly.named(a, p.name))
+    x64.out(a, 0x130438949)
+    x64.out(a, 0x12843ff49f0)
     x64.stack(a, p.argc * 8)
     x64.out(a, 0x1c031)
     assembly.place(a, other + 1)
@@ -216,4 +283,5 @@ function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
     x64.out(a, reg >= 8 ? 0x15841 + ((reg - 8) << 8) : 0x158 + reg)
   }
   x64.out(a, 0x1c3)
+  places.close(a, rows)
 }

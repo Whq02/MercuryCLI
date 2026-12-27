@@ -1,4 +1,4 @@
-type RemovalOutcome = { note: string, mutated: bool, refused?: bool }
+type RemovalOutcome = { note: string, mutated: bool, terminal?: string }
 
 type AnthropicSignOut = { loginLeft: bool, refused: string | null }
 
@@ -44,7 +44,7 @@ door function heldLogin(): bool uses secrets, files, shell {
   try {
     return secureStorage.get(oauthLifecycle.ACCESS) != null
   } catch {
-    return false
+    return oauthLifecycle.unread()
   }
 }
 
@@ -83,7 +83,7 @@ function signOutAnthropicSlot(dir: string): AnthropicSignOut uses files, shell, 
   signInLedger.noteCredentialChange()
   anthropicLimits.resetLimitsForCredentialSwitch()
   if (refreshToken != null) {
-    oauthClient.revokeInBackground(refreshToken)
+    oauthClient.revokeInBackground("anthropic", refreshToken)
   }
   return { loginLeft, refused: null }
 }
@@ -112,7 +112,7 @@ function afterCredentialLeft(slot: accountSlots.AccountSlot) uses files, shell, 
 }
 
 function forgot(outcome: signin.Outcome, note: string): RemovalOutcome {
-  return outcome.mutated ? { note, mutated: true } : { note: outcome.note, mutated: false, refused: true }
+  return outcome.mutated ? { note, mutated: true } : { note: outcome.note, mutated: false }
 }
 
 function routeSlotRemoval(slot: accountSlots.AccountSlot): RemovalOutcome uses files, shell, network, clock, random, screen, secrets {
@@ -133,9 +133,9 @@ function routeSlotRemoval(slot: accountSlots.AccountSlot): RemovalOutcome uses f
       const out = signOutAnthropicSlot(removal.dir)
       const refused = out.refused
       if (refused != null) {
-        return { note: `Could not sign out: ${refused}`, mutated: false, refused: true }
+        return { note: `Could not sign out: ${refused}`, mutated: false }
       }
-      return out.loginLeft ? { note: `signing out this Claude login \u{2014} tokens ${slot.signedIn ? "revoked and dropped" : "dropped"}; the home, transcripts, and config stay (/logout stays the global verb)`, mutated: true } : { note: "no Claude login was stored here \u{2014} the stale identity snapshot cleared; the home, transcripts, and config stay (\u{21b5} signs in)", mutated: true }
+      return out.loginLeft ? { note: `signing out this Claude login \u{2014} tokens ${slot.signedIn ? "revoked and dropped" : "dropped"}; the home, transcripts, and config stay (/logout stays the global verb)`, mutated: true, terminal: "Signed out of the Claude subscription." } : { note: "no Claude login was stored here \u{2014} the stale identity snapshot cleared; the home, transcripts, and config stay (\u{21b5} signs in)", mutated: true }
     case "stored":
       return forgot(signin.forgot(removal.store, "api-key"), STORED_NOTES.get(removal.route) ?? "")
     case "compat-stored-key":
@@ -144,7 +144,7 @@ function routeSlotRemoval(slot: accountSlots.AccountSlot): RemovalOutcome uses f
       try {
         slotStore.forgetSignIn(removal.id)
       } catch (e: slotSignIn.Failed) {
-        return { note: `Could not sign out: ${e.message}`, mutated: false, refused: true }
+        return { note: `Could not sign out: ${e.message}`, mutated: false }
       }
       return { note: `${signInList.signInOf(removal.id)?.label ?? removal.id} sign-in forgotten locally; its provider's account page ends it there`, mutated: true }
     case "signed":
@@ -157,9 +157,10 @@ function signedRemoval(route: accountSlotsShapes.SignInRoute): RemovalOutcome us
     case "anthropic-managed-key":
       return forgot(signin.forgot("anthropic", "api-key"), "clearing the /logins managed key (config + keychain)")
     case "openai-subscription":
+      const revoked = openaiAccounts.revoked()
       const left = signin.forgot("openai", "subscription")
       const source = openaiKeySource()
-      return forgot(left, `ChatGPT subscription disconnected \u{2014} tokens dropped.${source != null ? ` The OpenAI API key (${source}) still resolves as the api-key source.` : ""}`)
+      return forgot(left, `ChatGPT subscription disconnected \u{2014} tokens dropped.${revoked ? "" : " OpenAI did not confirm the end of the sign-in: end it in ChatGPT\u{2019}s settings."}${source != null ? ` The OpenAI API key (${source}) still resolves as the api-key source.` : ""}`)
     case "openrouter-oauth-key":
       return forgot(signin.forgot("openrouter", "oauth"), "OAuth-minted OpenRouter key dropped locally \u{2014} revoke it at openrouter.ai \u{2192} Settings \u{2192} Keys to kill it server-side")
     case "gemini-oauth":

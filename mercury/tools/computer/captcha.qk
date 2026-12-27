@@ -19,7 +19,7 @@ function shown(tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTr
   if (bounds != null && !(frame.x < bounds.x + bounds.width && frame.x + frame.width > bounds.x && frame.y < bounds.y + bounds.height && frame.y + frame.height > bounds.y)) {
     return false
   }
-  return fastRoad.clippedWords(tree, element, bounds, null) == null
+  return fastRoad.inView(tree, element, bounds)
 }
 
 function treeSight(tree: desktopDriver.DesktopTree, bounds: desktopDriver.DesktopBounds | null): CaptchaSight {

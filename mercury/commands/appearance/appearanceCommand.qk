@@ -169,7 +169,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   noteMotion("")
   CliHighlightedCode.holdSyntaxOff(viewFlag("syntaxOff"))
   if (!chat.popup(settingsPopup.inputCard(VIEW))) {
-    chat.note("/appearance opens in the chat screen.")
+    processSlashCommand.refuseOutsideTheWindow("appearance")
   }
   return "done"
 }

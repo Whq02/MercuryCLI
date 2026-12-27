@@ -1,7 +1,7 @@
-type SerialCoalescer = { name: string, token: int, dirty: bool, accepted: int, released: bool }
+type SerialCoalescer = { token: int, dirty: bool, accepted: int, released: bool }
 
-function serialCoalescer(name: string): SerialCoalescer {
-  return { name, token: -1, dirty: false, accepted: 0, released: false }
+function serialCoalescer(): SerialCoalescer {
+  return { token: -1, dirty: false, accepted: 0, released: false }
 }
 
 function poke(c: SerialCoalescer): SerialCoalescer {
@@ -18,14 +18,6 @@ function started(c: SerialCoalescer, token: int): SerialCoalescer {
 
 function finished(c: SerialCoalescer): SerialCoalescer {
   return { ...c, token: -1 }
-}
-
-function settled(c: SerialCoalescer): bool {
-  return c.token < 0 && (c.released || !c.dirty)
-}
-
-function release(c: SerialCoalescer): SerialCoalescer {
-  return { ...c, released: true, dirty: false }
 }
 
 function generation(c: SerialCoalescer): int {

@@ -1,11 +1,11 @@
-function read(t: schema.Tree, b: schema.Table, module: string, spelling: string): string[] {
+function read(t: schema.Tree, mut b: schema.Table, module: string, spelling: string): string[] {
   let found: string[] = []
   let opened: Map<string, bool> = new Map()
   gather(t, b, module, module, spelling, found, opened)
   return found
 }
 
-function gather(t: schema.Tree, b: schema.Table, user: string, home: string, spelling: string, mut found: string[], mut opened: Map<string, bool>) {
+function gather(t: schema.Tree, mut b: schema.Table, user: string, home: string, spelling: string, mut found: string[], mut opened: Map<string, bool>) {
   const kin = typekey.failures(b, home, spelling)
   if (kin.length > 1) {
     for (const each of kin) {
@@ -19,6 +19,7 @@ function gather(t: schema.Tree, b: schema.Table, user: string, home: string, spe
     found.push(home == user ? spelling : key)
     return
   }
+  b.unnamed.delete(decl)
   if (opened.has(key)) {
     return
   }

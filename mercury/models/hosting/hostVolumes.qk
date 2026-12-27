@@ -27,14 +27,14 @@ type KeptVolume = {
 }
 
 function directory(): string uses files, shell {
-  return hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "volumes"))
+  return hostStore.ensureDirectory(filesPath.join(hostStore.hostDirectory(), "volumes"))
 }
 
 function pathOf(id: string): string uses files, shell fails hostStore.HostFailed {
-  if (!hostStore.idFits(id)) {
+  if (!strings.idShaped(id)) {
     fail hostStore.HostFailed { message: "Invalid volume id" }
   }
-  return hostStore.joined(directory(), `${id}.json`)
+  return filesPath.join(directory(), `${id}.json`)
 }
 
 function volumeModel(recipe: recipes.HostRecipe): string {
@@ -47,7 +47,7 @@ function matchesVolume(volume: KeptVolume, recipe: recipes.HostRecipe): bool {
 
 function readRecord(path: string, text: string): KeptVolume fails hostStore.HostFailed {
   const read = catch json.parse<KeptVolume>(text)
-  if (!read.ok || !hostStore.idFits(read.value.id) || read.value.size <= 0 || read.value.price < 0.0) {
+  if (!read.ok || !strings.idShaped(read.value.id) || read.value.size <= 0 || read.value.price < 0.0) {
     fail hostStore.HostFailed { message: `The weights disk record ${path} cannot be read (record: not a weights disk record); repair or move that file, then try again.` }
   }
   return read.value
@@ -63,7 +63,7 @@ function keptVolumes(): KeptVolume[] uses files, shell fails hostStore.HostFaile
     if (!entry.name.endsWith(".json")) {
       continue
     }
-    const path = hostStore.joined(dir, entry.name)
+    const path = filesPath.join(dir, entry.name)
     const text = files.read(path) catch {
       continue
     }
@@ -235,7 +235,7 @@ function createKeptVolumeLocked(client: runpod.RunpodClient, recipe: recipes.Hos
 }
 
 function createKeptVolume(client: runpod.RunpodClient, recipe: recipes.HostRecipe, kind: "network" | "global" | "vast", dataCenter: string, now: int): KeptVolume uses files, shell, clock, network, random fails hostVendors.VendorFailure {
-  const path = hostStore.joined(directory(), `${hash.sha256Hex(volumeModel(recipe))}.lock`)
+  const path = filesPath.join(directory(), `${hash.sha256Hex(volumeModel(recipe))}.lock`)
   const lock = files.lock(path) catch {
     fail hostStore.HostFailed { message: "Another fast-load creation is in progress for this model. Refresh the catalogue; do not create another disk." }
   }
@@ -302,4 +302,10 @@ function recipeEstimate(recipe: recipes.HostRecipe, kept: bool): string {
 
 function fastLoadEstimate(recipe: recipes.HostRecipe, volume: KeptVolume | null): string {
   return recipeEstimate(recipe, volume?.state == "kept")
+}
+
+function keptOrNull(id: string): KeptVolume | null uses files, shell {
+  return readKeptVolume(id) catch {
+    return null
+  }
 }

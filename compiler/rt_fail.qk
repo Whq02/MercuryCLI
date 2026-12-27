@@ -75,6 +75,19 @@ function unread(text: text): int {
   return rt_fault.raise(h, rt_text.joined(h, literal("not a number: "), rt_text.quote(h, text)))
 }
 
+function fraction(text: text): int {
+  const h = heap()
+  return rt_fault.raise(h, rt_text.joined(h, rt_text.joined(h, literal("not a whole number: "), rt_text.quote(h, text)), literal("; parseFloat(text) reads a fraction")))
+}
+
+function shape(value: int, want: text): int {
+  if (value != 0) {
+    return value
+  }
+  const h = heap()
+  return rt_fault.raise(h, rt_text.join(h, literal("not of type "), want))
+}
+
 function unset(value: int, name: text): int {
   if (value != 0) {
     return value

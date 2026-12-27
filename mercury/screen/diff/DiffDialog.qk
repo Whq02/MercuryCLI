@@ -5,13 +5,17 @@ const WORKSPACE: diffSources.WorkspaceDiffSource[] = [{ type: "current" }, { typ
 
 type Loaded = { key: string, data: useDiffData.DiffData }
 
-type Model = { here: string, turns: useTurnDiffs.TurnDiff[], loaded: Loaded[], extras: diffSources.WorkspaceDiffSource[], sourceIndex: int, selectedPath: string | null, lastIndex: int, viewMode: "list" | "detail", hunkIndex: int, note: string | null, editorConfigured: bool, composer: input.Input | null, comment: string }
+type Model = { here: string, before: useTurnDiffs.Diffing, origin: string, from: int, turns: useTurnDiffs.TurnDiff[], loaded: Loaded[], extras: diffSources.WorkspaceDiffSource[], sourceIndex: int, selectedPath: string | null, lastIndex: int, viewMode: "list" | "detail", hunkIndex: int, note: string | null, editorConfigured: bool, composer: input.Input | null, comment: string }
 
 let held: Model | null = null
 let reading = 0
 
 door function keep(model: Model) {
   held = model
+}
+
+door function letGo() {
+  held = null
 }
 
 door function kept(): Model | null {
@@ -105,7 +109,8 @@ door function found(entry: Loaded) {
   if (held == null) {
     return
   }
-  held = { ...held, loaded: held.loaded.filter(l => l.key != entry.key).concat([entry]) }
+  const only = held.loaded.length == 0 && entry.data.files.length == 1
+  held = { ...held, loaded: held.loaded.filter(l => l.key != entry.key).concat([entry]), viewMode: only ? "detail" : held.viewMode }
 }
 
 door function enumerated(extras: diffSources.WorkspaceDiffSource[]) {
@@ -148,14 +153,27 @@ door function load(here: string) uses files, shell, screen, clock {
 door function cancelLoad() {
   if (reading != 0) {
     jobs.cancel(reading)
+    jobs.release(reading)
     reading = 0
   }
 }
 
-function open(initialPath: string | null, history: dialog.Turn[]) uses files, shell {
+function following(model: Model, book: chatBook.Book, history: dialog.Turn[]): Model uses files, clock {
+  const origin = chatBook.origin(book)
+  let out: Model = origin != model.origin || book.from < model.from ? { ...model, before: useTurnDiffs.noDiffs(), origin, from: 0 } : model
+  while (out.from < book.from) {
+    out.before = useTurnDiffs.diffed(out.before, chatBook.light(book, out.from))
+    out.from += 1
+  }
+  out.turns = useTurnDiffs.turnDiffs(useTurnDiffs.diffed(out.before, history))
+  return out
+}
+
+function open(initialPath: string | null, book: chatBook.Book, history: dialog.Turn[]) uses files, shell, clock {
   const here = filesCwd.getCwd("")
   cancelLoad()
-  keep({ here, turns: useTurnDiffs.useTurnDiffs(history), loaded: [], extras: [], sourceIndex: 0, selectedPath: initialPath == null ? null : displayPathFor(here, initialPath), lastIndex: 0, viewMode: "list", hunkIndex: 0, note: null, editorConfigured: externalEditor.getExternalEditor() != null, composer: null, comment: "" })
+  const blank: Model = { here, before: useTurnDiffs.noDiffs(), origin: "", from: 0, turns: [], loaded: [], extras: [], sourceIndex: 0, selectedPath: initialPath == null ? null : displayPathFor(here, initialPath), lastIndex: 0, viewMode: "list", hunkIndex: 0, note: null, editorConfigured: externalEditor.getExternalEditor() != null, composer: null, comment: "" }
+  keep(following(blank, book, history))
 }
 
 type Pressed = { open: bool, order: string }
@@ -165,12 +183,12 @@ function bodyGeometry(slot: settingsPopup.SettingsPopupGeometry): settingsPopup.
   return { ...elevated, rowBudget: max(1, slot.rowBudget - 8) }
 }
 
-function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
+function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell, clock {
   const held = kept()
   if (held == null) {
     return { rows: [] }
   }
-  const model = { ...held, turns: useTurnDiffs.useTurnDiffs(state.history) }
+  const model = following(held, state.book, state.history)
   keep(model)
   const now = seen(model)
   const g: LiveGlyphs.Glyphs = { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused), reducedMotion: state.motion.reducedMotionSetting, typing: false, now: state.now }
@@ -185,6 +203,7 @@ function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStat
   }
   if (!workspace.open) {
     cancelLoad()
+    letGo()
   }
   return { position: request.position, close: !workspace.open }
 }
@@ -306,7 +325,7 @@ function press(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry): Pr
   switch (action) {
     case "diff:dismiss": {
       next.note = null
-      if (model.viewMode == "detail") {
+      if (model.viewMode == "detail" && files.length > 1) {
         next.viewMode = "list"
       } else {
         return { open: false, order: "" }
@@ -380,7 +399,7 @@ function press(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry): Pr
       order = `${ORDER}sendAll`
   }
   if (model.viewMode == "list" && files.length > 0) {
-    const target = popupList.usePopupListPaging(key, now.selectedIndex, files.length, diffDialogViews.listRowsOf(geometry))
+    const target = popupList.usePopupListPaging(key, now.selectedIndex, files.length, diffDialogViews.bodyBudgetOf(geometry))
     if (target != null) {
       next.selectedPath = files[target].path
       next.hunkIndex = 0

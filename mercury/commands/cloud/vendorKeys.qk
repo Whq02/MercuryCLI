@@ -1,6 +1,6 @@
 type Checked = { client?: hostVendors.HostVendor, refusal?: string }
 
-type Entered = { key: string, client: hostVendors.HostVendor }
+type Entered = { key: string }
 
 function vendorKeyRows(): llmHost.LlmHostRow[] uses files, shell, secrets {
   let rows: llmHost.LlmHostRow[] = []
@@ -35,7 +35,7 @@ function setupVendorTool(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostA
   return true
 }
 
-function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked uses files, shell, clock, network, secrets, random {
+function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked uses files, shell, clock, network, secrets, random, screen {
   const client = catch hostVendors.vendorClient(vendor, key, null)
   if (!client.ok) {
     return { refusal: hostVendors.failureWords(() => {
@@ -60,7 +60,7 @@ function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked 
 
 type Pasted = { entered?: Entered, half: string, words: string }
 
-function pasted(vendor: hostVendors.HostVendorId, typed: string, half: string): Pasted uses files, shell, clock, network, secrets, random {
+function pasted(vendor: hostVendors.HostVendorId, typed: string, half: string): Pasted uses files, shell, clock, network, secrets, random, screen {
   let key = typed
   const joined = hostVendor.joinKey(vendor, typed, half == "" ? null : half)
   if (joined != null) {
@@ -71,7 +71,7 @@ function pasted(vendor: hostVendors.HostVendorId, typed: string, half: string): 
   }
   const checked = checkVendorKey(vendor, key)
   const client = checked.client
-  return client == null ? { half: "", words: checked.refusal ?? "" } : { entered: { key, client }, half: "", words: "" }
+  return client == null ? { half: "", words: checked.refusal ?? "" } : { entered: { key }, half: "", words: "" }
 }
 
 function keepVendorKey(vendor: hostVendors.HostVendorId, typed: string, half: string): Pasted uses files, shell, clock, network, secrets, random, screen {
@@ -113,10 +113,61 @@ function askVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk,
   return null
 }
 
+function connect(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, id: hostVendors.HostVendorId): bool uses files, shell, clock, network, screen, secrets, random {
+  if (!setupVendorTool(id, ask, emit)) {
+    return false
+  }
+  if (hostVendors.vendorKey(id) != null) {
+    return true
+  }
+  const entered = askVendorKey(id, ask, false, null)
+  if (entered == null) {
+    return false
+  }
+  hostVendors.saveVendorKey(id, entered.key) catch (e: hostStore.HostFailed) {
+    emit({ words: e.message })
+    return false
+  }
+  return true
+}
+
+type LinkRunner = (vendor: "box" | "modal" | "vast") => bool uses files, shell, clock, network, screen, secrets, random
+
+function terminalAnswer(question: llmHost.LlmHostQuestion, help: string): string | null uses screen {
+  screen.error(question.found)
+  if (question.secret == true) {
+    if (question.found == help) {
+      screen.error(cloudWords.KEY_STORED)
+    }
+    screen.writeError(`${question.title}: `)
+    const line = screen.readHidden()
+    screen.error("")
+    return line == null || line.trim() == "" ? null : line
+  }
+  if (question.rows?.at(0)?.value == "install") {
+    return installerUpgrade.askYesNo("Install?") ? "install" : null
+  }
+  screen.error(question.willRun)
+  return null
+}
+
+function linkRunner(vendor: "box" | "modal" | "vast"): bool uses files, shell, clock, network, screen, secrets, random {
+  if (vendor == "box" || operatorCaller.callerInsideMercury() != null) {
+    return true
+  }
+  const id: hostVendors.HostVendorId = vendor == "modal" ? "modal" : "vast"
+  const help = hostVendor.vendorInfo(id).keyHelp
+  if (connect(question => terminalAnswer(question, help), event => screen.error(event.words), id)) {
+    return true
+  }
+  screen.error("Nothing was started.")
+  return false
+}
+
 function manageVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): bool uses files, shell, clock, network, screen, secrets, random {
   const signIn = hostVendor.vendorInfo(vendor).signIn
   if (signIn != null) {
-    emit({ title: hostVendors.vendorLabel(vendor), words: signIn.manage })
+    emit({ words: signIn.manage })
     return false
   }
   const title = `${hostVendors.vendorLabel(vendor)} ${hostVendor.vendorInfo(vendor).keyWord}`
@@ -127,7 +178,7 @@ function manageVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostA
       return false
     }
     hostVendors.saveVendorKey(vendor, null) catch (e: hostStore.HostFailed) {
-      emit({ title, words: e.message })
+      emit({ words: e.message })
       return false
     }
     return true
@@ -140,7 +191,7 @@ function manageVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostA
     return false
   }
   hostVendors.saveVendorKey(vendor, entered.key) catch (e: hostStore.HostFailed) {
-    emit({ title, words: e.message })
+    emit({ words: e.message })
     return false
   }
   return true

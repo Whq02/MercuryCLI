@@ -4,26 +4,21 @@ let claimed: int | null = null
 let fallback: int | null = null
 
 function epochPath(): string | null uses files, shell {
-  const home = envUtils.getMercuryHome()
-  return home == null ? null : paths.join(durablePublish.style(), home, "writer-epoch.json")
+  const home = settings.home()
+  return home == null ? null : paths.join(filesPath.style(), home, "writer-epoch.json")
 }
 
-function claimNext(at: int): int uses files, shell, clock, random {
+function claimNext(at: int): int uses files, shell, clock {
   const path = epochPath()
   if (path == null) {
     return at
   }
-  let current = 0
-  try {
-    const record = json.parse<EpochRecord>(files.read(path))
-    current = record.epoch
-  } catch (e: NotFound) {
-    current = 0
-  } catch {
-    return at
-  }
-  const next = current + 1
-  durablePublish.durableAtomicPublishSync(path, json.stringify({ epoch: next }), {}) catch {
+  let next = at
+  durablePublish.changed(path, text => {
+    const held: EpochRecord = text == null ? { epoch: 0 } : json.parse<EpochRecord>(text)
+    next = held.epoch + 1
+    return json.stringify({ epoch: next })
+  }, {}) catch {
     return at
   }
   return next
@@ -39,14 +34,4 @@ door function writerEpoch(): int uses files, shell, clock, random {
   const next = claimNext(at)
   claimed = next
   return next
-}
-
-door function currentWriterEpoch(): int uses clock {
-  const held = claimed
-  if (held != null) {
-    return held
-  }
-  const at = fallback ?? clock.now()
-  fallback = at
-  return at
 }

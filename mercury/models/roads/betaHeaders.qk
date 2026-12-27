@@ -6,3 +6,5 @@ const THINKING_BINDING_CONTROLS_BETA_HEADER = "thinking-binding-controls-2026-08
 const THINKING_DISPLAY_UPDATES_BETA_HEADER = "thinking-display-updates-2026-08-18"
 const CONTEXT_MANAGEMENT_BETA_HEADER = "context-management-2025-06-27"
 const MESSAGE_EFFORT_BETA_HEADER = "mid-conversation-output-config-2026-07-01"
+const MESSAGE_THREADS_BETA_HEADER = "message-threads-2026-08-12"
+const SERVER_SIDE_FALLBACK_BETA_HEADER = "server-side-fallback-2026-07-01"

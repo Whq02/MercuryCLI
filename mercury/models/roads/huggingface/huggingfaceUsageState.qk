@@ -1,7 +1,7 @@
 const HUGGINGFACE_USAGE_ABSENCE_NOTE = `no spend or credit API is documented for Inference Providers \u{2014} the Hub states the plan and a payment method to the token (whoami-v2), not the credits used or left; ${providerPages.HUGGINGFACE_BILLING} is the view (monthly credits apply first, then pay-as-you-go at provider rates, no markup)`
 const FACTS_PROBE_TIMEOUT_MS = 10000
 
-type HuggingfaceAccountFacts = { observedAtMs: int, accountType: string, isPro?: bool, canPay?: bool, periodEndMs?: int, billingMode?: string }
+type HuggingfaceAccountFacts = { observedAtMs: int, isPro?: bool, canPay?: bool, periodEndMs?: int }
 
 type HuggingfaceAccountFactsFailure = { kind: "refused" | "unreachable", atMs: int, status?: int, message?: string }
 
@@ -64,26 +64,26 @@ function decodeHuggingfaceAccountFacts(body: json.Value, nowMs: int): Huggingfac
   const pro = wirecore.at(body, "isPro")
   const pays = wirecore.at(body, "canPay")
   const ends = wirecore.number(body, "periodEnd")
-  const mode = wirecore.text(body, "billingMode")
-  return { observedAtMs: nowMs, accountType: kind, isPro: pro != null && pro.kind == "bool" ? pro.bool : null, canPay: pays != null && pays.kind == "bool" ? pays.bool : null, periodEndMs: ends > 0 ? (ends > 100000000000 ? ends : ends * 1000) : null, billingMode: mode.trim() != "" ? mode : null }
+  return { observedAtMs: nowMs, isPro: pro != null && pro.kind == "bool" ? pro.bool : null, canPay: pays != null && pays.kind == "bool" ? pays.bool : null, periodEndMs: ends > 0 ? (ends > 100000000000 ? ends : ends * 1000) : null }
 }
 
-function fetchHuggingfaceAccountFacts(token: string, identity: string) uses shell, network, clock {
+function fetchHuggingfaceAccountFacts(token: string, identity: string): int uses shell, network, clock {
   const now = clock.now()
   const got = fetchDeadline.fetchWithProviderDeadline("huggingface", FACTS_PROBE_TIMEOUT_MS, "GET", `${huggingfaceAccounts.huggingfaceHubBase()}/api/whoami-v2`, { authorization: `Bearer ${token}`, accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
   if (got.status == 0) {
     settled(null, { kind: "unreachable", atMs: now, message: got.error }, identity)
-    return
+    return 0
   }
   const decoded = got.status >= 200 && got.status <= 299 ? decodeHuggingfaceAccountFacts(wirecore.parse(got.body), now) : null
   if (decoded == null) {
     settled(null, { kind: "refused", atMs: now, status: got.status }, identity)
-    return
+    return got.status
   }
   settled(decoded, null, identity)
+  return got.status
 }
 
-function refreshHuggingfaceAccountFacts(force: bool): bool uses files, shell, network, clock, secrets {
+function refreshHuggingfaceAccountFacts(force: bool): bool uses files, shell, network, clock, secrets, random, screen {
   const now = clock.now()
   const identity = activeCredentialIdentity()
   const seen = held(identity)
@@ -92,11 +92,13 @@ function refreshHuggingfaceAccountFacts(force: bool): bool uses files, shell, ne
     return false
   }
   if (huggingfaceAccounts.subscribed()) {
-    huggingfaceAccounts.currentTokens(now)
+    refreshTurn.fresh(huggingfaceAccounts.RENEWAL)
     const token = huggingfaceAccounts.accessToken() catch {
       return false
     }
-    fetchHuggingfaceAccountFacts(token, identity)
+    if (fetchHuggingfaceAccountFacts(token, activeCredentialIdentity()) == 401 && refreshTurn.good(refreshTurn.taken(huggingfaceAccounts.RENEWAL, token))) {
+      fetchHuggingfaceAccountFacts(huggingfaceAccounts.heldToken(), activeCredentialIdentity())
+    }
     return true
   }
   const key = compatRoadAccounts.resolveApiKey("huggingface")

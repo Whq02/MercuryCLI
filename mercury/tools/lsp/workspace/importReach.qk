@@ -2,7 +2,7 @@ const SCAN_LIMIT = 8000
 const PARSE_LIMIT = 4000
 const WAVE = 64
 const SOURCES = regex.compile("\\.(?:[cm]?[jt]sx?|pyi?)$", "")
-const SCRIPTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".d.ts"]
+const SCRIPTS = [...tsFacility.SOURCE_EXTENSIONS, ".d.ts"]
 const OUTPUTS = ["dist", "build", "lib", "out", "esm", "cjs", "es", "types"]
 const GRAMMARS = ["javascript", "typescript", "tsx", "python"]
 const ENTRY_FIELDS = ["source", "module", "main", "types", "typings"]
@@ -63,18 +63,6 @@ type Reach = {
   grown: bool
 }
 
-function unique(items: string[]): string[] {
-  let out: string[] = []
-  let seen: Set<string> = new Set()
-  for (const item of items) {
-    if (!seen.has(item)) {
-      seen.add(item)
-      out.push(item)
-    }
-  }
-  return out
-}
-
 function pythonNames(list: string): string[] {
   let out: string[] = []
   for (const item of regex.replace(PARENS, regex.replace(HASH_COMMENT, list, ""), "").split(",")) {
@@ -133,34 +121,26 @@ function unescaped(text: string): string {
   }
 }
 
-function nodeText(tree: treesitter.Tree, i: int): string {
-  return workspaceSyntax.nodeText(tree, i)
-}
-
-function namedKids(tree: treesitter.Tree, i: int): int[] {
-  return workspaceSyntax.namedKids(tree, i)
-}
-
 function quoted(tree: treesitter.Tree, i: int): string | null {
   if (i < 0) {
     return null
   }
   if (tree.nodes[i].type == "template_string") {
-    const text = nodeText(tree, i)
+    const text = grammarParser.nodeText(tree, i)
     return text.includes("${") ? null : text.slice(1, text.length - 1)
   }
   if (tree.nodes[i].type != "string") {
     return null
   }
   let out = ""
-  for (const part of namedKids(tree, i)) {
-    out += tree.nodes[part].type == "escape_sequence" ? unescaped(nodeText(tree, part)) : nodeText(tree, part)
+  for (const part of grammarParser.namedKids(tree, i)) {
+    out += tree.nodes[part].type == "escape_sequence" ? unescaped(grammarParser.nodeText(tree, part)) : grammarParser.nodeText(tree, part)
   }
   return out
 }
 
 function firstOfType(tree: treesitter.Tree, i: int, type: string): int {
-  for (const child of namedKids(tree, i)) {
+  for (const child of grammarParser.namedKids(tree, i)) {
     if (tree.nodes[child].type == type) {
       return child
     }
@@ -197,17 +177,17 @@ function scriptImports(tree: treesitter.Tree, i: int, mut found: string[]) {
     }
   }
   if (!node.error && node.type == "call_expression") {
-    const kids = namedKids(tree, i)
-    if (kids.length > 0 && regex.test(SCRIPT_CALL, nodeText(tree, kids[0]))) {
-      const args = kids.length > 1 ? namedKids(tree, kids[1]) : []
+    const kids = grammarParser.namedKids(tree, i)
+    if (kids.length > 0 && regex.test(SCRIPT_CALL, grammarParser.nodeText(tree, kids[0]))) {
+      const args = kids.length > 1 ? grammarParser.namedKids(tree, kids[1]) : []
       const name = quoted(tree, args[0] ?? -1)
       if (name != null) {
         found.push(name)
       }
     }
   }
-  for (const child of namedKids(tree, i)) {
-    if (regex.test(IMPORT_WORD, nodeText(tree, child))) {
+  for (const child of grammarParser.namedKids(tree, i)) {
+    if (regex.test(IMPORT_WORD, grammarParser.nodeText(tree, child))) {
       scriptImports(tree, child, found)
     }
   }
@@ -220,22 +200,22 @@ function pythonImports(tree: treesitter.Tree, i: int, mut found: string[]) {
   }
   if (node.type == "import_statement" || node.type == "import_from_statement") {
     if (!node.error) {
-      for (const name of pythonSpecifiers(nodeText(tree, i))) {
+      for (const name of pythonSpecifiers(grammarParser.nodeText(tree, i))) {
         found.push(name)
       }
     }
     return
   }
-  const kids = namedKids(tree, i)
-  const typing = node.type == "if_statement" && kids.length > 0 && regex.test(TYPE_CHECKING, nodeText(tree, kids[0]))
+  const kids = grammarParser.namedKids(tree, i)
+  const typing = node.type == "if_statement" && kids.length > 0 && regex.test(TYPE_CHECKING, grammarParser.nodeText(tree, kids[0]))
   for (let index = 0; index < kids.length; index += 1) {
-    if (!(typing && index == 1) && regex.test(PYTHON_IMPORT_WORD, nodeText(tree, kids[index]))) {
+    if (!(typing && index == 1) && regex.test(PYTHON_IMPORT_WORD, grammarParser.nodeText(tree, kids[index]))) {
       pythonImports(tree, kids[index], found)
     }
   }
 }
 
-function importsOf(file: string, text: string): string[] | null uses files, shell, network, clock {
+function importsOf(file: string, text: string): string[] | null uses clock {
   const language = grammarFacility.languageForFile(file)
   if (language == null || !GRAMMARS.includes(language.name)) {
     return null
@@ -250,7 +230,7 @@ function importsOf(file: string, text: string): string[] | null uses files, shel
   } else {
     scriptImports(tree, 0, found)
   }
-  return unique(found)
+  return strings.unique(found)
 }
 
 function starred(pattern: string, value: string): string | null {
@@ -586,7 +566,7 @@ function python(r: Resolver, graph: workspaceGraph.Graph, from: string, specifie
   }
   roots.push(paths.join(style, graph.root, "src"))
   roots.push(graph.root)
-  for (const root of unique(roots)) {
+  for (const root of strings.unique(roots)) {
     const files = pythonModule(r, root, name)
     if (files == null) {
       continue
@@ -614,7 +594,7 @@ function named(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: workspac
       files.push(file)
     }
   }
-  return { files: unique(files), unit: units[0] }
+  return { files: strings.unique(files), unit: units[0] }
 }
 
 function internal(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, from: string, name: string): Resolved uses files, shell, random {
@@ -647,7 +627,7 @@ function internal(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: works
       files = files.concat(row.files)
     }
   }
-  return { files: unique(files), unit }
+  return { files: strings.unique(files), unit }
 }
 
 function resolveImport(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, from: string, specifier: string): Resolved uses files, shell, random {
@@ -716,7 +696,7 @@ function importReach(graph: workspaceGraph.Graph, mut scope: workspaceScope.Read
     hops: new Map(),
     grown: false
   }
-  let queue = unique(starts)
+  let queue = strings.unique(starts)
   let queued: Set<string> = new Set(queue)
   let at = 0
   while (at < math.min(queue.length, SCAN_LIMIT)) {
@@ -750,7 +730,7 @@ function scan(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspac
     return []
   }
   let found: Resolved[] = []
-  for (const specifier of unique(likelyImports(file, text))) {
+  for (const specifier of strings.unique(likelyImports(file, text))) {
     found.push(resolveImport(reach.resolver, graph, scope, file, specifier))
   }
   let units: int[] = []
@@ -768,7 +748,7 @@ function scan(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspac
   for (const row of found) {
     all = all.concat(row.files)
   }
-  const targets = unique(all.concat(conftests(reach, graph, file))).filter(target => target != file)
+  const targets = strings.unique(all.concat(conftests(reach, graph, file))).filter(target => target != file)
   for (const target of targets) {
     let callers = reach.importers.get(target) ?? []
     callers.push(file)
@@ -777,7 +757,7 @@ function scan(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspac
   return targets
 }
 
-function confirmed(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): Fact uses files, shell, random, network, clock {
+function confirmed(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): Fact uses files, shell, random, clock {
   const known = reach.facts.get(file)
   if (known != null) {
     return known
@@ -845,7 +825,7 @@ function grow(reach: Reach, graph: workspaceGraph.Graph): Map<string, Hop> {
   return next
 }
 
-function link(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): Link | null uses files, shell, random, network, clock {
+function link(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): Link | null uses files, shell, random, clock {
   while (true) {
     if (!reach.grown) {
       reach.hops = grow(reach, graph)

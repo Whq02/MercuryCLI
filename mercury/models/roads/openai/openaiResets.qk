@@ -1,0 +1,62 @@
+const LIST = "rate-limit-reset-credits"
+const SPENT_WITHIN_MS = 10000
+const PLAN_WINDOWS = "plan"
+
+function listed(body: json.Value): planResets.PlanReset[] {
+  let resets: planResets.PlanReset[] = []
+  for (const credit of wirecore.list(body, "credits")) {
+    const id = wirecore.text(credit, "id")
+    if (id == "" || wirecore.text(credit, "status") != "available") {
+      continue
+    }
+    resets.push({ id, kind: "full", eases: [PLAN_WINDOWS], left: 1, usable: true, untilMs: anthropicResets.timeOf(credit, "expires_at") })
+  }
+  return resets
+}
+
+function follow(usage: openaiUsageFetch.Fetched, now: int) uses files, shell, clock, network, secrets, random, screen {
+  if (usage.kind != "ok") {
+    return
+  }
+  const count = wirecore.number(wirecore.at(wirecore.parse(usage.body), "rate_limit_reset_credits"), "available_count")
+  if (count <= 0) {
+    planResets.noted("openai", [])
+    return
+  }
+  const known = planResets.live(planResets.holds("openai"), now)
+  if (known.length == count && known.every(reset => reset.id != "")) {
+    return
+  }
+  const read = openaiUsageFetch.fetched(LIST, "", planResets.READ_WITHIN_MS, now)
+  const resets = read.kind == "ok" ? listed(wirecore.parse(read.body)) : []
+  planResets.noted("openai", resets.length > 0 ? resets : [{ id: "", kind: "full", eases: [PLAN_WINDOWS], left: count, usable: true }])
+}
+
+function notUsed(why: string): planResets.Outcome {
+  return planResets.outcome("openai", "kept", 0, why)
+}
+
+function spend(due: planResets.Question, now: int): planResets.Outcome uses files, shell, clock, network, secrets, random, screen {
+  let body: Map<string, json.Value> = { redeem_request_id: due.requestId }
+  if (due.reset.id != "") {
+    body.set("credit_id", due.reset.id)
+  }
+  const answered = openaiUsageFetch.fetched(`${LIST}/consume`, json.stringify({ kind: "map", map: body }), SPENT_WITHIN_MS, now)
+  if (answered.kind == "ok") {
+    switch (wirecore.text(wirecore.parse(answered.body), "code")) {
+      case "reset":
+        return planResets.outcome("openai", "used", due.tries, "")
+      case "already_redeemed":
+        return planResets.outcome("openai", "already", due.tries, "")
+      case "nothing_to_reset":
+        return notUsed("OpenAI says no window needs it yet")
+      case "no_credit":
+        return notUsed("OpenAI says none is left")
+    }
+    return planResets.heard("openai", 200, answered.body)
+  }
+  if (answered.kind == "token") {
+    return notUsed("the sign-in has ended")
+  }
+  return answered.kind == "http" ? planResets.heard("openai", answered.status, answered.body) : planResets.unsure("openai")
+}

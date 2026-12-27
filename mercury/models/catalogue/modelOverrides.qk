@@ -50,29 +50,15 @@ function modelHasRecordedFacts(model: string, pins: string[][]): bool uses files
   return false
 }
 
-function strings(value: json.Value): string[] | null {
-  if (value == null || value.kind != "list") {
-    return null
-  }
-  let out: string[] = []
-  for (const item of value.list) {
-    if (item == null || item.kind != "string") {
-      continue
-    }
-    out.push(item.string)
-  }
-  return out
-}
-
 function pricesOf(value: json.Value): OperatorPrices | null {
   if (value == null || value.kind != "map") {
     return null
   }
-  return { input: catalogueBody.amount(wirecore.at(value, "input")), output: catalogueBody.amount(wirecore.at(value, "output")), cacheRead: catalogueBody.amount(wirecore.at(value, "cacheRead")), cacheWrite: catalogueBody.amount(wirecore.at(value, "cacheWrite")) }
+  return { input: jsonvalue.floatOf(wirecore.at(value, "input")), output: jsonvalue.floatOf(wirecore.at(value, "output")), cacheRead: jsonvalue.floatOf(wirecore.at(value, "cacheRead")), cacheWrite: jsonvalue.floatOf(wirecore.at(value, "cacheWrite")) }
 }
 
 function factsOf(value: json.Value): OperatorModelFacts {
-  return { contextWindow: catalogueBody.whole(wirecore.at(value, "contextWindow")), maxOutputTokens: catalogueBody.whole(wirecore.at(value, "maxOutputTokens")), prices: pricesOf(wirecore.at(value, "prices")), efforts: strings(wirecore.at(value, "efforts")), images: catalogueBody.flag(value, "images"), reasoning: catalogueBody.flag(value, "reasoning"), thinkingBudget: catalogueBody.whole(wirecore.at(value, "thinkingBudget")) }
+  return { contextWindow: catalogueBody.whole(wirecore.at(value, "contextWindow")), maxOutputTokens: catalogueBody.whole(wirecore.at(value, "maxOutputTokens")), prices: pricesOf(wirecore.at(value, "prices")), efforts: jsonvalue.stringsOrNull(wirecore.at(value, "efforts")), images: catalogueBody.flag(value, "images"), reasoning: catalogueBody.flag(value, "reasoning"), thinkingBudget: catalogueBody.whole(wirecore.at(value, "thinkingBudget")) }
 }
 
 function operatorModelFacts(model: string, recorded: OperatorModelFacts, given: Snapshot | null = null): OperatorModelFacts | null uses files, shell {

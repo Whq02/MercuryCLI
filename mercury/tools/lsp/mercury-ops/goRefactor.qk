@@ -21,14 +21,6 @@ type Located = { line: int, message: string }
 
 failure GoRefused { message: string }
 
-function key(path: string): string uses files {
-  return changeSetPlan.canonicalPathKey(path)
-}
-
-function posix(root: string, path: string): string uses files {
-  return (paths.relative(filesPath.style(), root, path) ?? path).split("\\").join("/")
-}
-
 function entries(table: regex.Regex, source: string): string[] {
   const m = regex.find(table, source, 0)
   const body = m != null ? regex.group(m, source, 1) ?? "" : ""
@@ -105,14 +97,10 @@ function packageOf(text: string): string {
   return m != null ? regex.group(m, text, 1) ?? "" : ""
 }
 
-function uriOf(path: string): string uses files, shell {
-  return hostPaths.pathToFileURL(path)
-}
-
 function errorsOf(mut w: lspServerManager.World, name: string, path: string): Located[] uses files, shell, network, clock {
   let out: Located[] = []
   try {
-    const report = confinedCodeAction.request(w, name, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uriOf(path))}}}`)
+    const report = confinedCodeAction.request(w, name, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(hostPaths.pathToFileURL(path))}}}`)
     for (const item of wirecore.list(report, "items")) {
       const severity = wirecore.at(item, "severity")
       if (severity == null || (severity.kind == "int" && severity.int == 1)) {
@@ -126,7 +114,7 @@ function errorsOf(mut w: lspServerManager.World, name: string, path: string): Lo
 }
 
 function symbolsOf(mut w: lspServerManager.World, name: string, path: string): string[] uses files, shell, network, clock fails lspServerManager.LspError {
-  const found = confinedCodeAction.request(w, name, "textDocument/documentSymbol", `{"textDocument":{"uri":${json.stringify(uriOf(path))}}}`)
+  const found = confinedCodeAction.request(w, name, "textDocument/documentSymbol", `{"textDocument":{"uri":${json.stringify(hostPaths.pathToFileURL(path))}}}`)
   let names: string[] = []
   if (found != null && found.kind == "list") {
     for (const symbol of found.list) {
@@ -147,20 +135,20 @@ function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.Go
   }
   let folders: string[] = []
   for (const file of changed.values()) {
-    folders.push(key(paths.dirname(filesPath.style(), file.path)))
+    folders.push(filesPath.caseKey(paths.dirname(filesPath.style(), file.path)))
   }
   let watched: goSnapshot.CopiedFile[] = []
   for (const file of s.copied.values()) {
-    if (file.copy.endsWith(".go") && (folders.includes(key(paths.dirname(filesPath.style(), file.copy))) || imports.some(path => file.text.includes(path)))) {
+    if (file.copy.endsWith(".go") && (folders.includes(filesPath.caseKey(paths.dirname(filesPath.style(), file.copy))) || imports.some(path => file.text.includes(path)))) {
       watched.push(file)
     }
   }
   for (const file of watched) {
-    confinedCodeAction.notify(w, name, "textDocument/didOpen", `{"textDocument":{"uri":${json.stringify(uriOf(file.copy))},"languageId":"go","version":1,"text":${json.stringify(file.text)}}}`)
+    confinedCodeAction.notify(w, name, "textDocument/didOpen", `{"textDocument":{"uri":${json.stringify(hostPaths.pathToFileURL(file.copy))},"languageId":"go","version":1,"text":${json.stringify(file.text)}}}`)
   }
   let before: Map<string, string[]> = new Map()
   for (const file of watched) {
-    before.set(key(file.copy), errorsOf(w, name, file.copy).map(error => error.message))
+    before.set(filesPath.caseKey(file.copy), errorsOf(w, name, file.copy).map(error => error.message))
   }
   let declared: Map<string, string[]> = new Map()
   for (const [k, file] of changed) {
@@ -169,7 +157,7 @@ function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.Go
     }
   }
   for (const file of changed.values()) {
-    const document = `"uri":${json.stringify(uriOf(file.path))},"version":${file.create ? 1 : 2}`
+    const document = `"uri":${json.stringify(hostPaths.pathToFileURL(file.path))},"version":${file.create ? 1 : 2}`
     if (file.create) {
       confinedCodeAction.notify(w, name, "textDocument/didOpen", `{"textDocument":{${document},"languageId":"go","text":${json.stringify(file.text)}}}`)
     } else {
@@ -205,13 +193,13 @@ function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.Go
   const origin = goSnapshot.fileOf(s, from)
   const home = packageOf(origin != null ? origin.text : "")
   const platforms = platformNames()
-  if (key(paths.dirname(filesPath.style(), from)) != key(paths.dirname(filesPath.style(), to))) {
+  if (filesPath.caseKey(paths.dirname(filesPath.style(), from)) != filesPath.caseKey(paths.dirname(filesPath.style(), to))) {
     for (const file of watched) {
-      if (changed.has(key(file.copy)) || (filenameSuffix(file.copy, platforms) == "" && buildConstraint(file.text) == prompts.GO_NO_CONSTRAINT)) {
+      if (changed.has(filesPath.caseKey(file.copy)) || (filenameSuffix(file.copy, platforms) == "" && buildConstraint(file.text) == prompts.GO_NO_CONSTRAINT)) {
         continue
       }
       const code = regex.replace(GO_COMMENTS, file.text, "")
-      const local = key(paths.dirname(filesPath.style(), file.copy)) == key(paths.dirname(filesPath.style(), from)) && packageOf(code) == home
+      const local = filesPath.caseKey(paths.dirname(filesPath.style(), file.copy)) == filesPath.caseKey(paths.dirname(filesPath.style(), from)) && packageOf(code) == home
       let alias: string | null = null
       let named = false
       if (source != null) {
@@ -235,14 +223,14 @@ function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.Go
           continue
         }
         if (regex.test(use, code)) {
-          fail GoRefused { message: prompts.goConstrainedStillNames(posix(s.root, file.copy), `${qualifier}${symbol}`) }
+          fail GoRefused { message: prompts.goConstrainedStillNames(filesPath.posixRelative(s.root, file.copy), `${qualifier}${symbol}`) }
         }
       }
     }
   }
   let checked: Map<string, string> = new Map()
   for (const file of watched) {
-    checked.set(key(file.copy), file.copy)
+    checked.set(filesPath.caseKey(file.copy), file.copy)
   }
   for (const [k, file] of changed) {
     checked.set(k, file.path)
@@ -255,7 +243,7 @@ function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.Go
       if (seen >= 0) {
         earlier = earlier.slice(0, seen).concat(earlier.slice(seen + 1))
       } else {
-        found.push(`${posix(s.root, path)}:${error.line}: ${error.message}`)
+        found.push(`${filesPath.posixRelative(s.root, path)}:${error.line}: ${error.message}`)
       }
     }
   }
@@ -263,7 +251,7 @@ function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.Go
 }
 
 function declarationRange(mut w: lspServerManager.World, name: string, from: string, position: workspaceEditApply.Position): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
-  const found = confinedCodeAction.request(w, name, "textDocument/selectionRange", `{"textDocument":{"uri":${json.stringify(uriOf(from))}},"positions":[${json.stringify(position)}]}`)
+  const found = confinedCodeAction.request(w, name, "textDocument/selectionRange", `{"textDocument":{"uri":${json.stringify(hostPaths.pathToFileURL(from))}},"positions":[${json.stringify(position)}]}`)
   let around: json.Value = found != null && found.kind == "list" && found.length > 0 ? found[0] : null
   let declaration = wirecore.at(around, "range")
   while (wirecore.at(around, "parent") != null) {
@@ -276,7 +264,7 @@ function declarationRange(mut w: lspServerManager.World, name: string, from: str
 function moveEdit(mut w: lspServerManager.World, name: string, from: string, to: string, position: workspaceEditApply.Position, extraction: bool): json.Value uses files, shell, network, clock fails GoRefused | lspServerManager.LspError {
   if (extraction) {
     const declaration = json.stringify(declarationRange(w, name, from, position))
-    const actions = confinedCodeAction.request(w, name, "textDocument/codeAction", `{"textDocument":{"uri":${json.stringify(uriOf(from))}},"range":${declaration},"context":{"diagnostics":[],"only":["refactor.extract.toNewFile"]}}`)
+    const actions = confinedCodeAction.request(w, name, "textDocument/codeAction", `{"textDocument":{"uri":${json.stringify(hostPaths.pathToFileURL(from))}},"range":${declaration},"context":{"diagnostics":[],"only":["refactor.extract.toNewFile"]}}`)
     let commands: json.Value[] = []
     if (actions != null && actions.kind == "list") {
       for (const action of actions.list) {
@@ -303,7 +291,7 @@ function moveEdit(mut w: lspServerManager.World, name: string, from: string, to:
     fail GoRefused { message: prompts.goplsNoMoveDeclaration(prompts.GOPLS_MOVE_LATER) }
   }
   const at = json.stringify(position)
-  const command = json.parse(`{"command":"gopls.move_declaration","arguments":[{"Locations":[{"uri":${json.stringify(uriOf(from))},"range":{"start":${at},"end":${at}}}],"Destination":${json.stringify(uriOf(to))}}]}`) catch {
+  const command = json.parse(`{"command":"gopls.move_declaration","arguments":[{"Locations":[{"uri":${json.stringify(hostPaths.pathToFileURL(from))},"range":{"start":${at},"end":${at}}}],"Destination":${json.stringify(hostPaths.pathToFileURL(to))}}]}`) catch {
     fail GoRefused { message: prompts.GOPLS_NO_SINGLE_EXTRACT }
   }
   try {
@@ -366,7 +354,7 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
     }
     const from = goSnapshot.copyOf(copy, env.absolutePath)
     const to = goSnapshot.copyOf(copy, target)
-    const extraction = key(paths.dirname(filesPath.style(), from)) == key(paths.dirname(filesPath.style(), to)) && goSnapshot.fileOf(copy, to) == null && from.endsWith("_test.go") == to.endsWith("_test.go")
+    const extraction = filesPath.caseKey(paths.dirname(filesPath.style(), from)) == filesPath.caseKey(paths.dirname(filesPath.style(), to)) && goSnapshot.fileOf(copy, to) == null && from.endsWith("_test.go") == to.endsWith("_test.go")
     const session = confinedCodeAction.openSnapshotSession(w, w.servers[server].name, copy)
     let files: workspaceEditApply.FileEdits[] = []
     let moving: Changed | null = null
@@ -378,27 +366,27 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
         fail GoRefused { message: normalized.reason }
       }
       const created = normalized.files.filter(file => file.create)
-      if (extraction && (created.length != 1 || key(paths.dirname(filesPath.style(), opsShared.uriToFilePath(created[0].uri))) != key(paths.dirname(filesPath.style(), from)))) {
+      if (extraction && (created.length != 1 || filesPath.caseKey(paths.dirname(filesPath.style(), opsShared.uriToFilePath(created[0].uri))) != filesPath.caseKey(paths.dirname(filesPath.style(), from)))) {
         fail GoRefused { message: prompts.GOPLS_NOT_ONE_NEW_FILE }
       }
       for (const file of normalized.files) {
-        files.push(extraction && file.create ? { uri: uriOf(to), edits: file.edits, create: true } : file)
+        files.push(extraction && file.create ? { uri: hostPaths.pathToFileURL(to), edits: file.edits, create: true } : file)
       }
       let changed: Map<string, Changed> = new Map()
       for (const file of files) {
         const path = opsShared.uriToFilePath(file.uri)
         const copied = goSnapshot.fileOf(copy, path)
-        if (file.create ? key(path) != key(to) || copied != null : copied == null) {
+        if (file.create ? filesPath.caseKey(path) != filesPath.caseKey(to) || copied != null : copied == null) {
           fail GoRefused { message: prompts.goplsEditedOutside(path) }
         }
         const applied = workspaceEditApply.applyEditsToText(copied != null ? copied.text : "", file.edits)
         if (!applied.ok) {
           fail GoRefused { message: applied.reason }
         }
-        changed.set(key(path), { path, text: applied.text, create: file.create })
+        changed.set(filesPath.caseKey(path), { path, text: applied.text, create: file.create })
       }
-      moving = changed.get(key(to))
-      if (!changed.has(key(from)) || moving == null) {
+      moving = changed.get(filesPath.caseKey(to))
+      if (!changed.has(filesPath.caseKey(from)) || moving == null) {
         fail GoRefused { message: prompts.GOPLS_DID_NOT_MOVE }
       }
       const check = checkMove(w, session.name, copy, changed, from, to)
@@ -421,9 +409,6 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
       fail e
     }
     const target_ = moving
-    if (target_ == null) {
-      fail GoRefused { message: prompts.GOPLS_DID_NOT_MOVE }
-    }
     const constrained = donors.some(donor => filenameSuffix(donor.real, null) != filenameSuffix(target, null))
     const platforms = constrained ? platformNames() : null
     const offeredSuffix = filenameSuffix(target, platforms)
@@ -443,16 +428,16 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
     let ordered = files.filter(file => file.create).concat(files.filter(file => !file.create))
     for (const file of ordered) {
       const copied = goSnapshot.fileOf(copy, opsShared.uriToFilePath(file.uri))
-      const real = copied == null ? target : key(copied.real) == key(env.absolutePath) ? env.absolutePath : copied.real
+      const real = copied == null ? target : filesPath.caseKey(copied.real) == filesPath.caseKey(env.absolutePath) ? env.absolutePath : copied.real
       const placed = copied != null && copied.text.includes("\r\n") ? crlfFile(file) : file
-      changes.set(uriOf(real), editsValue(placed))
+      changes.set(hostPaths.pathToFileURL(real), editsValue(placed))
     }
     let edit: Map<string, json.Value> = new Map()
     edit.set("changes", { kind: "map", map: changes })
     if (target_.create) {
       let made: Map<string, json.Value> = new Map()
       made.set("kind", "create")
-      made.set("uri", uriOf(target))
+      made.set("uri", hostPaths.pathToFileURL(target))
       edit.set("documentChanges", { kind: "list", list: [{ kind: "map", map: made }] })
     }
     let shas: Map<string, string> = new Map()

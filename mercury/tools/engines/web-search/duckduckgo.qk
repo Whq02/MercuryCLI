@@ -16,10 +16,6 @@ type KeylessDoor = "duckduckgo" | "duckduckgo-lite"
 
 type DuckDuckGoPage = { kind: "results" | "challenge" | "unrecognised", hits: searchContract.SearchHit[], reason: resultText.Pair }
 
-function group(found: regex.Match, text: string, k: int): string {
-  return regex.group(found, text, k) ?? ""
-}
-
 function resolveDuckDuckGoHref(href: string | null): string | null {
   if (href == null || href == "") {
     return null
@@ -79,7 +75,7 @@ function parseDuckDuckGoHtml(html: string): DuckDuckGoPage {
   let hits: searchContract.SearchHit[] = []
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index]
-    if (regex.test(AD_RE, group(block, html, 1))) {
+    if (regex.test(AD_RE, strings.captured(html, block, 1))) {
       continue
     }
     const end = index + 1 < blocks.length ? blocks[index + 1].start : html.length
@@ -88,12 +84,12 @@ function parseDuckDuckGoHtml(html: string): DuckDuckGoPage {
     if (title == null) {
       continue
     }
-    const url = resolveDuckDuckGoHref(htmlText.readAttribute(group(title, chunk, 1), "href"))
+    const url = resolveDuckDuckGoHref(htmlText.readAttribute(strings.captured(chunk, title, 1), "href"))
     if (url == null) {
       continue
     }
     const snippet = regex.find(SNIPPET_RE, chunk, 0)
-    hits.push({ title: htmlText.htmlToText(group(title, chunk, 2)), url, snippet: snippet == null ? "" : htmlText.htmlToText(group(snippet, chunk, 2)), source_type: "duckduckgo" })
+    hits.push({ title: htmlText.htmlToText(strings.captured(chunk, title, 2)), url, snippet: snippet == null ? "" : htmlText.htmlToText(strings.captured(chunk, snippet, 2)), source_type: "duckduckgo" })
   }
   return { kind: "results", hits, reason: webResultText.raw("") }
 }
@@ -112,9 +108,9 @@ function parseDuckDuckGoLite(html: string): DuckDuckGoPage {
       if (url == null) {
         continue
       }
-      hits.push({ title: htmlText.htmlToText(group(row, html, 2)), url, snippet: "", source_type: "duckduckgo" })
+      hits.push({ title: htmlText.htmlToText(strings.captured(html, row, 2)), url, snippet: "", source_type: "duckduckgo" })
     } else if (hits.length > 0 && hits[hits.length - 1].snippet == "") {
-      hits[hits.length - 1] = { ...hits[hits.length - 1], snippet: htmlText.htmlToText(group(row, html, 3)) }
+      hits[hits.length - 1] = { ...hits[hits.length - 1], snippet: htmlText.htmlToText(strings.captured(html, row, 3)) }
     }
   }
   if (!sawLink) {
@@ -135,7 +131,7 @@ function attemptDoor(door: KeylessDoor, url: string, request: searchContract.Sea
   if (door == "duckduckgo") {
     pairs.push(["b", ""])
   }
-  const response = ddgAnswered(url, searchContract.searchUserAgent(), searchContract.formBody(pairs))
+  const response = ddgAnswered(url, webUserAgent.webUserAgent(), percent.query(pairs))
   if (response.status == 0) {
     return searchContract.searchFailure("network", door, webSearchResultWords.REQUEST)
   }

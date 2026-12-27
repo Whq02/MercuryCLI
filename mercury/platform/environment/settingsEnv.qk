@@ -1,35 +1,19 @@
-const TRUSTED_SOURCES_BEFORE_POLICY: settingSources.SettingSource[] = ["userSettings", "flagSettings"]
+const SOURCES_ABOVE_THE_PROJECT: settingSources.SettingSource[] = ["flagSettings", "policySettings"]
 
 type EnvEntry = { key: string, value: string }
 
-function envText(value: json.Value): string {
-  if (value == null) {
-    return "null"
-  }
-  if (value.kind == "string") {
-    return value.string
-  }
-  if (value.kind == "list") {
-    return value.list.map(item => item == null ? "" : envText(item)).join(",")
-  }
-  if (value.kind == "map") {
-    return "[object Object]"
-  }
-  return json.stringify(value)
-}
-
 function environmentValues(settings: json.Value): EnvEntry[] {
-  const top = entryCodec.object(settings)
+  const top = jsonvalue.fieldsOf(settings)
   const environment = top == null ? null : top.get("environment") ?? null
-  const holder = entryCodec.object(environment)
-  const fields = entryCodec.object(holder == null ? null : holder.get("values") ?? null)
+  const holder = jsonvalue.fieldsOf(environment)
+  const fields = jsonvalue.fieldsOf(holder == null ? null : holder.get("values") ?? null)
   if (fields == null) {
     return []
   }
   let out: EnvEntry[] = []
   for (const key of fields.keys()) {
     if (["QUICKSILVER_CONFIG_DIR", "QUICKSILVER_WRITES_HOME", "MERCURY_CONFIG_DIR", "MERCURY_CLOUD_HOME", "MERCURY_VERSIONS_DIR"].includes(key.toUpperCase())) continue
-    out.push({ key, value: envText(fields.get(key) ?? null) })
+    out.push({ key, value: jsonvalue.scriptText(fields.get(key) ?? null) })
   }
   return out
 }
@@ -41,55 +25,51 @@ function filterProviderManaged(env: EnvEntry[]): EnvEntry[] uses shell {
   return env.filter(entry => !managedEnvVars.isProviderManagedEnvVar(entry.key))
 }
 
-function applyFiltered(env: EnvEntry[]) uses shell {
-  for (const entry of filterProviderManaged(env)) {
-    shell.setenv(entry.key, entry.value)
+function settingsVariables(): Map<string, string> uses files, shell {
+  let said: Map<string, string> = new Map()
+  for (const entry of filterProviderManaged(environmentValues(settings.getInitialSettings()))) {
+    said.set(entry.key, entry.value)
   }
+  return said
 }
 
-function applySafeConfigEnvironmentVariables() uses files, shell {
-  for (const source of TRUSTED_SOURCES_BEFORE_POLICY) {
-    if (settingSources.isSettingSourceEnabled(source)) {
-      applyFiltered(environmentValues(settings.getSettingsForSource(source)))
-    }
-  }
-  applyFiltered(environmentValues(settings.getSettingsForSource("policySettings")))
-  applyFiltered(environmentValues(settings.getInitialSettings()).filter(entry => managedEnvVars.isSafeEnvVar(entry.key)))
+function heldFor(window: Map<string, string> | null, folder: string): hostEnv.Held uses files, shell {
+  return { window, settings: settingsVariables(), project: trust.isPathTrusted(folder) ? projectVariables(folder) : new Map() }
 }
 
-function settingsEnvironmentValues(): EnvEntry[] uses files, shell {
-  let values = environmentValues(settings.getInitialSettings()).filter(entry => !managedEnvVars.isOwnSourceEnvVar(entry.key))
-  let sources = TRUSTED_SOURCES_BEFORE_POLICY.filter(source => settingSources.isSettingSourceEnabled(source))
-  sources.push("policySettings")
-  for (const source of sources) {
-    for (const entry of environmentValues(settings.getSettingsForSource(source))) {
-      if (managedEnvVars.isOwnSourceEnvVar(entry.key)) {
-        values = values.filter(kept => kept.key != entry.key)
-        values.push(entry)
+function projectVariables(folder: string): Map<string, string> uses files, shell {
+  let said: Map<string, string> = new Map()
+  for (const written of settings.projectSettingsAsWritten(folder)) {
+    for (const entry of environmentValues(written)) {
+      if (!managedEnvVars.isMercuryName(entry.key)) {
+        said.set(entry.key, entry.value)
       }
     }
   }
-  return values
+  for (const source of SOURCES_ABOVE_THE_PROJECT) {
+    for (const entry of environmentValues(settings.getSettingsForSource(source))) {
+      said.delete(entry.key)
+    }
+  }
+  return said
 }
 
 function applyConfigEnvironmentVariables() uses files, shell {
-  applyFiltered(settingsEnvironmentValues())
-}
-
-function applyStartupConfigEnvironment() uses files, shell {
-  applySafeConfigEnvironmentVariables()
-  if (trust.checkHasTrustDialogAccepted()) {
-    applyConfigEnvironmentVariables()
+  const own = settingsVariables()
+  for (const [name, value] of own) {
+    shell.setenv(name, value)
   }
+  hostEnv.settingsTaken(own)
+  hostEnv.projectTaken(projectVariables(""))
 }
 
 function configEnvironmentIsApplied(): bool uses files, shell {
   const env = subprocessEnv.subprocessEnv("own", false)
-  return settingsEnvironmentValues().every(entry => env.get(entry.key) == entry.value)
+  return environmentValues(settings.getInitialSettings()).every(entry => env.get(entry.key) == entry.value) && hostEnv.projectHeld() == projectVariables("")
 }
 
 function applyMergedConfigEnv() uses files, shell {
-  for (const entry of settingsEnvironmentValues()) {
+  for (const entry of environmentValues(settings.getInitialSettings())) {
     shell.setenv(entry.key, entry.value)
   }
 }

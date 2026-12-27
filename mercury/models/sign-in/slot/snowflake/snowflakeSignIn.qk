@@ -1,5 +1,4 @@
 const CLIENT_ID = "LOCAL_APPLICATION"
-const REPLY_CEILING = 16384
 
 function tokenUrl(host: string): string {
   return `https://${host}/oauth/token-request`
@@ -42,11 +41,6 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
     return login
   }
   fail slotSignIn.Ended { message: "Snowflake gave this sign-in no refresh token" }
-}
-
-function shape(_login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped {
-  const claude = wirecore.text(wirecore.parse(sent.body), "model").startsWith("claude-")
-  return { body: claude ? openrouterCache.claudeChatCache(sent.body) : sent.body, headers: new Map() }
 }
 
 function wire(login: slotSignIn.Login): slotSignIn.SignInWire {

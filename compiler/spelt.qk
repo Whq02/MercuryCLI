@@ -11,11 +11,7 @@ function pad(count: int, fill: string): string {
   if (count <= 0 || fill == "") {
     return ""
   }
-  let parts: string[] = []
-  for (let size = 0; size < count; size += fill.length) {
-    parts.push(fill)
-  }
-  return parts.join("").slice(0, count)
+  return fill.length == 1 ? fill.repeat(count) : fill.repeat(count / fill.length + 1).slice(0, count)
 }
 
 function padStart(text: string, width: int, fill: string): string {
@@ -32,14 +28,6 @@ function padLeft(text: string, width: int): string {
 
 function padRight(text: string, width: int): string {
   return text + pad(width - text.length, " ")
-}
-
-function times(text: string, count: int): string {
-  let parts: string[] = []
-  for (let i = 0; i < count; i += 1) {
-    parts.push(text)
-  }
-  return parts.join("")
 }
 
 function substring(text: string, a: int, b: int): string {
@@ -80,7 +68,7 @@ function rounded(x: float): string {
 }
 
 function whole(n: int, digits: int): string {
-  return digits > 0 ? `${n}.${times("0", digits)}` : `${n}`
+  return digits > 0 ? `${n}.${"0".repeat(digits)}` : `${n}`
 }
 
 function scaled(mut limbs: int[], by: int) {
@@ -128,7 +116,7 @@ function fixed(x: float, digits: int): string {
   const places = power < 0 ? 0 - power : 0
   const count = digits < 0 ? 0 : digits
   if (count >= places) {
-    text += times("0", count - places)
+    text += "0".repeat(count - places)
   } else {
     const drop = places - count
     const kept = text.length - drop
@@ -147,7 +135,7 @@ function raised(text: string): string {
   while (at >= 0 && text.charCodeAt(at) == 57) {
     at -= 1
   }
-  const zeros = times("0", text.length - 1 - at)
+  const zeros = "0".repeat(text.length - 1 - at)
   return at < 0 ? "1" + zeros : text.slice(0, at) + char(text.charCodeAt(at) + 1) + zeros
 }
 
@@ -166,6 +154,63 @@ function mapped<K, V>(pairs: [K, V][]): Map<K, V> {
     made.set(key, value)
   }
   return made
+}
+
+function merged<K, V>(base: Map<K, V>, more: Map<K, V>): Map<K, V> {
+  let made = base
+  for (const [key, value] of more) {
+    made.set(key, value)
+  }
+  return made
+}
+
+function pour<K, V>(mut base: Map<K, V>, more: Map<K, V>) {
+  for (const [key, value] of more) {
+    base.set(key, value)
+  }
+}
+
+function emptied<K, V>(mut m: Map<K, V>) {
+  m = new Map()
+}
+
+function pairs<K, V>(m: Map<K, V>): [K, V][] {
+  let out: [K, V][] = []
+  for (const [key, value] of m) {
+    out.push([key, value])
+  }
+  return out
+}
+
+function numbered<T>(xs: T[]): [int, T][] {
+  let out: [int, T][] = []
+  for (let i = 0; i < xs.length; i += 1) {
+    out.push([i, xs[i]])
+  }
+  return out
+}
+
+function letters(text: string): string[] {
+  let out: string[] = []
+  for (const letter of text) {
+    out.push(letter)
+  }
+  return out
+}
+
+function present<T>(xs: (T | null)[]): T[] {
+  let out: T[] = []
+  for (const x of xs) {
+    if (x != null) {
+      out.push(x)
+    }
+  }
+  return out
+}
+
+function numeral(text: string): int | null {
+  const n = Number(text)
+  return Number.isNaN(n) ? null : n
 }
 
 function flat<T>(xs: T[][]): T[] {
@@ -332,4 +377,88 @@ function ran2<A, B, T, D, F>(run: (a: A, b: B) => T uses D fails F, a: A, b: B):
 
 function ran3<A, B, C, T, D, F>(run: (a: A, b: B, c: C) => T uses D fails F, a: A, b: B, c: C): T uses D fails F {
   return run(a, b, c)
+}
+
+function swap(path: string, was: string | null, now: string | null, mode: int = -1): bool uses files fails files.NotFound | files.Denied {
+  const given = [now == null ? "-2" : `${mode}`, now ?? ""]
+  return files.exchange(path, was == null ? given : [...given, was])
+}
+
+const TURNS = 1000
+
+const BUFFERED = -3
+
+function update<F>(path: string, change: (text: string | null) => string | null fails F, mode: int = -1): bool uses files fails files.NotFound | files.Denied | F {
+  for (const _ of range(TURNS)) {
+    const was = standing(path)
+    const now = change(was)
+    if (now == null || now == was) {
+      return false
+    }
+    if (swap(path, was, now, mode)) {
+      return true
+    }
+  }
+  fail files.Denied { path, code: "EBUSY" }
+}
+
+function bufferedUpdate<F>(path: string, change: (text: string | null) => string | null fails F): bool uses files fails files.NotFound | files.Denied | F {
+  return update(path, change, BUFFERED)
+}
+
+function standing(path: string): string | null uses files fails files.Denied {
+  return files.read(path) catch (e: files.NotFound) {
+    return null
+  }
+}
+
+type Lines = { path: string, inode: int, size: int, at: int, rest: string[], rows: string[], row: int, done: bool }
+
+const PIECE = 262144
+
+function lines(path: string): Lines {
+  return { path, inode: 0, size: 0, at: 0, rest: [], rows: [], row: 0, done: false }
+}
+
+function next(mut it: Lines): string | null uses files fails files.NotFound | files.Denied {
+  while (it.row == it.rows.length && !it.done) {
+    filled(it)
+  }
+  if (it.row == it.rows.length) {
+    return null
+  }
+  it.row += 1
+  return it.rows[it.row - 1]
+}
+
+function filled(mut it: Lines) uses files fails files.NotFound | files.Denied {
+  const facts = files.stat(it.path)
+  if (it.at == 0) {
+    it.inode = facts.inode
+    it.size = facts.size
+  } else if (facts.inode != it.inode) {
+    fail files.NotFound { path: it.path }
+  }
+  const left = it.size - it.at
+  const piece = files.part(it.path, it.at, it.size > 0 && left < PIECE ? left : PIECE)
+  it.at += piece.length
+  it.row = 0
+  it.rows = []
+  it.done = piece == "" || it.at == it.size
+  if (it.done) {
+    it.rest.push(piece)
+    it.rows = it.rest.join("").split("\n")
+    if (it.rows[it.rows.length - 1] == "") {
+      it.rows.pop()
+    }
+    return
+  }
+  const cut = piece.lastIndexOf("\n")
+  if (cut < 0) {
+    it.rest.push(piece)
+    return
+  }
+  it.rest.push(piece.slice(0, cut))
+  it.rows = it.rest.join("").split("\n")
+  it.rest = [piece.slice(cut + 1)]
 }

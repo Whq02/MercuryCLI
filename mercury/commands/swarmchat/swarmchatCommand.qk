@@ -2,7 +2,7 @@ const USAGE = "usage: /swarmchat [all|team <name>|main]"
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const said = runSwarmchatCommand(args)
-  chat.boarded(crew.boardLines())
+  chat.boarded(boardStore.lines())
   return processSlashCommand.answered("swarmchat", args, said, chatting)
 }
 

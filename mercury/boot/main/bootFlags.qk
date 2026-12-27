@@ -8,6 +8,11 @@ function refuseResumeClashes(opts: Map<string, string[]>, runMode: bool): string
   if (commandLine.on(opts, "fork") && !runMode) {
     return `--fork requires ${product.binaryName()} run: a managed resume continues the session as itself`
   }
+  for (const [name, flag] of [["allowKey", "--allow-key"], ["allowSignIn", "--allow-sign-in"]]) {
+    if (commandLine.on(opts, name) && !runMode) {
+      return `${flag} requires ${product.binaryName()} run: in a chat, /logins changes the account`
+    }
+  }
   if (commandLine.on(opts, "advise") && !runMode) {
     return `--advise requires ${product.binaryName()} run: in a chat, /advise on turns the advisor on for that chat`
   }

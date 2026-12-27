@@ -7,13 +7,13 @@ const EVIDENCE = "Asked which model runs you, answer from this reference: the id
 type SeatReference = { model: string, effort: string | null, posture: string, engines: ledger.Engine[] }
 
 function asks(): string {
-  if (processState.getAskChannel() == "operator") {
+  if (!runtimePosture.isSessionMarkedNonInteractive()) {
     return "interactive: a permission ask or a question reaches the operator at the prompt"
   }
-  if (!processState.canAnswerAsks()) {
+  if (runtimePosture.isUnattendedRun()) {
     return "headless, non-interactive: no host answers an ask, so a call that would need an interactive approval is denied; that denial is policy, not tool failure"
   }
-  if (processState.getSessionKind() == "oculus") {
+  if (runtimePosture.sessionKindOf() == "oculus") {
     return "oculus: a screen belongs to this session \u{2014} a permission ask or a question travels to the operator on the screen and waits for their answer, however long they are away; nothing expires it"
   }
   return "headless, a host holds the asks: a permission ask or a question travels to the connected client, which answers allow or deny"

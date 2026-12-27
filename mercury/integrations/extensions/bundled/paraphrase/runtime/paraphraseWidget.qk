@@ -131,7 +131,7 @@ function pageUrl(w: sessionShapes.World, t: int): string {
 
 function evaluated(mut w: sessionShapes.World, t: int, fn: string, args: string[]): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = spot(w, t)
-  return cdp.field(cdpPage.evaluate(w, at.h, at.target, at.frame, "main", fn, args, true, clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), "value")
+  return wirecore.at(cdpPage.evaluate(w, at.h, at.target, at.frame, "main", fn, args, true, clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), "value")
 }
 
 function rest(mut w: sessionShapes.World, t: int, ms: int) uses files, network, shell, clock, random, secrets fails cdp.Halted {
@@ -168,7 +168,7 @@ function humanCheckShown(mut w: sessionShapes.World, t: int): bool uses files, n
 
 function selectFluency(mut w: sessionShapes.World, t: int): Selected uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const picked = evaluated(w, t, SELECT_FLUENCY, [])
-  return { ok: cdp.flag(picked, "ok"), changed: cdp.flag(picked, "changed") }
+  return { ok: wirecore.isTrue(picked, "ok"), changed: wirecore.isTrue(picked, "changed") }
 }
 
 function loadScribbrWidget(mut w: sessionShapes.World, t: int, url: string, loadTimeoutMs: int): ParaphraseReply uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
@@ -249,7 +249,7 @@ function fillInput(mut w: sessionShapes.World, t: int, chunk: string): bool uses
     if (!clearAndFocusInput(w, t)) {
       return false
     }
-    evaluated(w, t, PASTE, [cdpPage.value(cdp.quote(chunk))])
+    evaluated(w, t, PASTE, [cdpPage.value(wirecore.quote(chunk))])
     rest(w, t, SETTLE_MS)
     if (normalizeWhitespace(readInputText(w, t)) == want) {
       return true
@@ -259,7 +259,7 @@ function fillInput(mut w: sessionShapes.World, t: int, chunk: string): bool uses
     }
     rest(w, t, SETTLE_MS)
     const at = spot(w, t)
-    cdpInput.typeText(w, at.h, at.p, chunk)
+    cdpInput.typeText(w, at.h, at.p, chunk, "enter")
     rest(w, t, SETTLE_MS)
     if (normalizeWhitespace(readInputText(w, t)) == want) {
       return true
@@ -270,7 +270,7 @@ function fillInput(mut w: sessionShapes.World, t: int, chunk: string): bool uses
 
 function clickSubmit(mut w: sessionShapes.World, t: int): Submitted | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const clicked = evaluated(w, t, CLICK_SUBMIT, [])
-  return clicked == null || clicked.kind != "map" ? null : { before: cdp.text(clicked, "before") }
+  return clicked == null || clicked.kind != "map" ? null : { before: wirecore.text(clicked, "before") }
 }
 
 function pollSubmission(mut w: sessionShapes.World, t: int, before: string): WatchPollResult uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {

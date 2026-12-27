@@ -1,15 +1,15 @@
 function get(h: block, ptr: block, key: text, scalar: int): int {
-  const entry = load(rt_hash.find(ptr, key, 0))
-  if (entry == 0) {
+  const entry = rt_hash.index(ptr, key)
+  if (entry < 0) {
     return 0
   }
-  const value = load(load(ptr + layout.VALUES) + (entry & 4294967295) * 8 - 8)
+  const value = load(load(ptr + layout.VALUES) + entry * 8)
   return scalar == 0 ? value : rt_heap.box(h, value)
 }
 
 function slot(ptr: block, key: text): int {
-  const entry = load(rt_hash.find(ptr, key, 0))
-  return entry == 0 ? 0 : load(ptr + layout.VALUES) + (entry & 4294967295) * 8 - 8
+  const entry = rt_hash.index(ptr, key)
+  return entry < 0 ? 0 : load(ptr + layout.VALUES) + entry * 8
 }
 
 function value(ptr: block, at: number): int {
@@ -17,11 +17,11 @@ function value(ptr: block, at: number): int {
 }
 
 function spot(ptr: block, key: text): int {
-  const entry = load(rt_hash.find(ptr, key, 0))
-  if (entry == 0) {
+  const entry = rt_hash.index(ptr, key)
+  if (entry < 0) {
     return rt_fault.raise(heap(), literal("missing key"))
   }
-  return load(ptr + layout.VALUES) + (entry & 4294967295) * 8 - 8
+  return load(ptr + layout.VALUES) + entry * 8
 }
 
 function at(ptr: block, key: text): int {
@@ -29,7 +29,7 @@ function at(ptr: block, key: text): int {
 }
 
 function has(ptr: block, key: text): int {
-  return load(rt_hash.find(ptr, key, 0)) == 0 ? 0 : 1
+  return rt_hash.index(ptr, key) < 0 ? 0 : 1
 }
 
 function keys(h: block, ptr: map): list {

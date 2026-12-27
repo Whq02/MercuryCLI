@@ -16,14 +16,12 @@ function copyNotice(why: string, error: bool): resultText.Pair {
   return why == "" ? same("") : resultText.format(error ? shellResultWords.ERROR_COPY_FAILED : shellResultWords.COPY_FAILED, [["why", why]])
 }
 
-function persisted(size: int, path: string, chars: int, preview: string): resultText.Pair {
-  const road = cutOutput.readFileCall(path, { bytes: size })
-  const header = resultText.format(shellResultWords.PERSISTED, [["size", textFormat.formatFileSize(size)], ["path", path], ["road", road]])
-  const label = resultText.format(shellResultWords.PREVIEW, [["chars", String(chars)]])
-  return join([same("<persisted-output>\n"), header, same("\n\n"), label, same(`\n${preview}\n</persisted-output>`)], "")
+function ended(code: int, explained: bool): string {
+  const words = explained ? prompts.exitSignal(code) : ""
+  return words == "" ? resultText.fill(shellResultWords.EXIT, [["code", String(code)]]) : words
 }
 
-function mapResultToBlock(output: BashTool.Out, stdout: resultText.Pair, exit: resultText.Pair, clamp: resultText.Pair, notes: Notices, env: resultText.Pair): resultText.Pair {
+function mapResultToBlock(output: BashTool.Out, stdout: resultText.Pair, exit: resultText.Pair, clamp: resultText.Pair, notes: Notices, env: resultText.Pair, sleeps: bool, slept: bool): resultText.Pair {
   let shown = stdout
   if (output.persistedOutputPath != "") {
     let o = cutOutput.options(cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
@@ -31,10 +29,12 @@ function mapResultToBlock(output: BashTool.Out, stdout: resultText.Pair, exit: r
     o.totalBytes = output.persistedOutputSize
     o.noun = "output"
     o.path = output.persistedOutputPath
-    shown = persisted(output.persistedOutputSize, output.persistedOutputPath, cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.cut(stdout.today, o).text)
+    const road = cutOutput.readFileCall(output.persistedOutputPath, { bytes: output.persistedOutputSize })
+    shown.today = prompts.largeToolResult(textFormat.formatFileSize(output.persistedOutputSize), "", output.persistedOutputPath, road, cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.cut(stdout.today, o).text)
   }
-  const background = output.backgroundTaskId == "" ? same("") : backgroundNoticeFor(output)
-  const block = join([shown, same(wrap.plain(output.stderr).trimEnd()), exit, clamp, notes.budget, notes.copy, background, env], "\n")
+  const background = output.backgroundTaskId == "" ? same("") : join([backgroundNoticeFor(output), sleeps ? shellResultWords.WAIT : same("")], "")
+  const waited = sleeps && slept && output.backgroundTaskId == "" ? shellResultWords.SLEPT : same("")
+  const block = join([shown, same(wrap.plain(output.stderr).trimEnd()), exit, clamp, notes.budget, notes.copy, background, waited, env], "\n")
   if (block.today != "" && block.text != "") {
     return block
   }
@@ -72,7 +72,6 @@ function backgroundNoticeFor(output: BashTool.Out): resultText.Pair {
     if (lifetime == "turn" && output.serviceOffered) {
       parts.push(shellResultWords.SERVICE)
     }
-    parts.push(output.sleepOffered ? shellResultWords.WAIT : shellResultWords.WAIT_NO_SLEEP)
   } else {
     parts.push(shellResultWords.CONTINUE)
   }
@@ -82,28 +81,19 @@ function backgroundNoticeFor(output: BashTool.Out): resultText.Pair {
   return join(parts, "")
 }
 
-function failedOutput(out: resultText.Pair, budget: outputLimits.OutputBudget, windowed: bool, path: string, size: int): resultText.Pair {
-  const first = failedBlock(out.today, budget, windowed, path, size)
-  if (out.text == out.today) {
-    return first
-  }
-  return { today: first.today, text: failedBlock(out.text, budget, windowed, path, size).text }
-}
-
-function failedBlock(out: string, budget: outputLimits.OutputBudget, windowed: bool, path: string, size: int): resultText.Pair {
+function failedOutput(out: string, budget: outputLimits.OutputBudget, windowed: bool, path: string, size: int): string {
   if (budget.requested != null) {
-    return same(windowed ? shellOutput.formatOutput(out, false, budget.effective) : shellOutput.formatExcerpt(out, budget.effective))
+    return windowed ? shellOutput.formatOutput(out, false, budget.effective) : shellOutput.formatExcerpt(out, budget.effective)
   }
   if (path == "") {
-    return same(out)
+    return out
   }
   let o = cutOutput.options(cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
   o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
   o.totalBytes = size
   o.noun = "error output"
   o.path = path
-  const header = resultText.format(shellResultWords.SAVED, [["path", path], ["road", cutOutput.readFileCall(path, { bytes: size })]])
-  return join([header, same("\n\n" + cutOutput.cut(out, o).text)], "")
+  return `${prompts.fullOutputSaved(path, cutOutput.readFileCall(path, { bytes: size }))}\n\n${cutOutput.cut(out, o).text}`
 }
 
 function failureText(combined: string, windowed: bool): string {
@@ -115,13 +105,11 @@ function failureText(combined: string, windowed: bool): string {
   return prompts.toolUseError(cutOutput.cut(combined, o).text)
 }
 
-function failure(id: string, code: int, body: resultText.Pair, windowed: bool, notice: resultText.Pair, cut: string): dialog.Part {
-  const headline = cut != "" || code == 0 ? shellResultWords.FAILED : resultText.format(shellResultWords.EXIT, [["code", String(code)]])
-  const combined = join([headline, same(cut), body, notice], "\n")
-  const text = failureText(combined.today.trim(), windowed)
-  return dialog.result(id, text, true, resultText.changed(text, failureText(combined.text.trim(), windowed)))
+function failure(id: string, code: int, body: string, windowed: bool, notice: string, cut: string, model: string): dialog.Part {
+  const headline = cut != "" || code == 0 ? prompts.SHELL_FAILED : prompts.shellFailed(code)
+  return dialog.result(id, failureText(strings.filledLines([headline, cut, body, notice]).trim(), windowed), true, model)
 }
 
 function refused(id: string, code: int, body: resultText.Pair): dialog.Part {
-  return { ...failure(id, code, body, false, same(""), ""), toolUseResult: BashTool.failedValue(code, body.today, false) }
+  return { ...failure(id, code, body.today, false, "", "", body.text), toolUseResult: BashTool.failedValue(code, body.today, false) }
 }

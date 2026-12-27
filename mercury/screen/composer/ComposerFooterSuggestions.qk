@@ -2,12 +2,12 @@ const OVERLAY_MAX_ITEMS = 5
 
 function StandardRow(displayText: string, description: string, value: string, columns: int, nameColumn: int, selected: bool, tokens: mercuryTokens.Tokens, theme: themeTheme.Theme): string {
   const nameLimit = max(0, nameColumn - 2)
-  const trimmedName = glyphs.displayWidth(displayText) > nameLimit ? glyphs.truncateToWidth(displayText, nameLimit) : displayText
-  const paddedName = glyphs.padTo(trimmedName, max(nameColumn, glyphs.displayWidth(trimmedName)))
+  const trimmedName = wrap.width(displayText) > nameLimit ? glyphs.truncateToWidth(displayText, nameLimit) : displayText
+  const paddedName = glyphs.padTo(trimmedName, max(nameColumn, wrap.width(trimmedName)))
   const collapsedValue = strings.collapseWhitespace(value)
   const valueText = collapsedValue != "" ? `${glyphs.truncateToWidth(collapsedValue, 24)}  ` : ""
   const shownValue = valueText == "" ? "" : style.paint(valueText, color.ink(theme.suggestion))
-  const descriptionBudget = max(0, columns - nameColumn - glyphs.displayWidth(valueText) - 4)
+  const descriptionBudget = max(0, columns - nameColumn - wrap.width(valueText) - 4)
   const collapsed = description.split("\n").join(" ").trim()
   const descriptionText = collapsed != "" && descriptionBudget > 0 ? glyphs.truncateToWidth(collapsed, descriptionBudget) : ""
   const quiet = ThemedText.dim()
@@ -32,7 +32,7 @@ function ComposerFooterSuggestions(suggestions: commandSuggestions.CommandSugges
   const start = max(0, min(anchor - visibleCount / 2, maxStart))
   let widestName = 0
   for (const item of suggestions) {
-    widestName = max(widestName, glyphs.displayWidth(item.displayText))
+    widestName = max(widestName, wrap.width(item.displayText))
   }
   const nameColumn = min(columns * 2 / 5, widestName + 5)
   let rows: string[] = []
@@ -50,7 +50,7 @@ function UnifiedRow(item: fileSuggestions.SuggestionItem, columns: int, selected
   const quiet = ThemedText.dim()
   const display = truncate.truncatePathMiddle(item.displayText, max(8, columns - 2 - 4 - 3 - (item.description == "" ? 0 : 20)))
   const collapsed = item.description.split("\n").join(" ").trim()
-  const description = collapsed == "" ? "" : style.paint(` \u{2013} ${glyphs.truncateToWidth(collapsed, max(0, columns - 2 - glyphs.displayWidth(display) - 3 - 4))}`, quiet)
+  const description = collapsed == "" ? "" : style.paint(` \u{2013} ${glyphs.truncateToWidth(collapsed, max(0, columns - 2 - wrap.width(display) - 3 - 4))}`, quiet)
   const mark = item.id.startsWith("agent-") ? glyphs.GLYPH.spark : glyphs.GLYPH.read
   const text = `${mark} ${display}`
   if (!selected) {
@@ -70,7 +70,7 @@ function UnifiedSuggestions(suggestions: fileSuggestions.SuggestionItem[], selec
   const start = max(0, min(max(0, selected) - visibleCount / 2, max(0, suggestions.length - visibleCount)))
   let widestName = 0
   for (const item of suggestions) {
-    widestName = max(widestName, glyphs.displayWidth(item.displayText))
+    widestName = max(widestName, wrap.width(item.displayText))
   }
   const nameColumn = min(columns * 2 / 5, widestName + 5)
   let rows: string[] = []

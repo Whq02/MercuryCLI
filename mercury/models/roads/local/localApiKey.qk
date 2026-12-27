@@ -1,4 +1,4 @@
-type LocalKey = { key: string, source: "env" | "stored" }
+type LocalKey = { key: string }
 
 type GivenKey = { key: string, addresses: string[] }
 
@@ -15,14 +15,14 @@ door function envKey(): string | null uses secrets {
 function resolveLocalApiKey(): LocalKey | null uses files, shell, clock, random, screen, secrets {
   const env = envKey()
   if (env != null) {
-    return { key: env, source: "env" }
+    return { key: env }
   }
   const fromCommand = providerKeyCommand.resolveProviderKeyCommand("local")
   if (fromCommand != null) {
-    return { key: fromCommand, source: "stored" }
+    return { key: fromCommand }
   }
   const stored = providerSecrets.readStoredLocalApiKey()
-  return stored == null ? null : { key: stored, source: "stored" }
+  return stored == null ? null : { key: stored }
 }
 
 function addressOf(url: string): string {

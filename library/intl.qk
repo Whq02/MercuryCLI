@@ -133,8 +133,8 @@ function format(ms: int, zone: localtime.Zone, locale: string, style: string): s
   const profile = profiled(locale)
   const cut = profile.indexOf(":")
   const end = profile.indexOf(":", cut + 1)
-  const zero = base36(profile.slice(1, cut))
-  const pattern = line(PATTERNS, base36(profile.slice(cut + 1, end).split(",")[which]))
+  const zero = numerals.fromBase36(profile.slice(1, cut))
+  const pattern = line(PATTERNS, numerals.fromBase36(profile.slice(cut + 1, end).split(",")[which]))
   let year = at.year
   let month = at.month
   let day = at.day
@@ -160,7 +160,7 @@ function format(ms: int, zone: localtime.Zone, locale: string, style: string): s
       next = end + 1
       parts.push(names[code == 78 ? month - 1 : code == 69 ? dates.weekday(at) : names.length == 2 ? at.hour < 12 ? 0 : 1 : at.hour * 2 + (exact ? 0 : 1)])
     } else if (code == 90) {
-      parts.push(zoned(zone.name, localtime.offset(zone, ms) / 60, base36(profile.slice(end + 1, profile.indexOf(":", end + 1)))))
+      parts.push(zoned(zone.name, localtime.offset(zone, ms) / 60, numerals.fromBase36(profile.slice(end + 1, profile.indexOf(":", end + 1)))))
     } else if (code == 121) {
       parts.push(digits(year, 1, zero))
     } else if (code == 89) {
@@ -185,8 +185,8 @@ function format(ms: int, zone: localtime.Zone, locale: string, style: string): s
 function number(n: int, locale: string): string {
   const profile = profiled(locale)
   const cut = profile.indexOf(":", profile.indexOf(":", profile.indexOf(":") + 1) + 1)
-  const fields = line(NUMBERS, base36(profile.slice(cut + 1, profile.length))).split("\u{2}")
-  const zero = base36(fields[0])
+  const fields = line(NUMBERS, numerals.fromBase36(profile.slice(cut + 1, profile.length))).split("\u{2}")
+  const zero = numerals.fromBase36(fields[0])
   const primary = Number(fields[2])
   const text = String(n < 0 ? 0 - n : n)
   let groups: string[] = []
@@ -218,7 +218,7 @@ function native(text: string, zero: int): string {
 
 function zoned(name: string, minutes: int, id: int): string {
   const fields = line(ZONE_NAMES, id).split("\u{2}")
-  const zero = base36(fields[0])
+  const zero = numerals.fromBase36(fields[0])
   const at = name == "" ? -1 : ZONES.indexOf("\n" + name + "\n")
   if (at >= 0) {
     let index = 0
@@ -278,11 +278,11 @@ function profiled(locale: string): string {
   let chosen = groups[region == "" ? 0 : 1]
   for (let g = 2; g < groups.length && region != ""; g += 1) {
     const cut = groups[g].indexOf(":")
-    if (line(SETS, base36(groups[g].slice(0, cut))).indexOf(" " + region + " ") >= 0) {
+    if (line(SETS, numerals.fromBase36(groups[g].slice(0, cut))).indexOf(" " + region + " ") >= 0) {
       chosen = groups[g].slice(cut + 1, groups[g].length)
     }
   }
-  return line(PROFILES, base36(chosen))
+  return line(PROFILES, numerals.fromBase36(chosen))
 }
 
 function listed(base: string): string {
@@ -338,13 +338,4 @@ function first(year: int): int {
 function floored(a: int, b: int): int {
   const q = a / b
   return a % b != 0 && a < 0 ? q - 1 : q
-}
-
-function base36(text: string): int {
-  let n = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    n = n * 36 + (c <= 57 ? c - 48 : c - 87)
-  }
-  return n
 }

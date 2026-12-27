@@ -1,0 +1,157 @@
+function digitsIn(text: string, digits: string): bool {
+  return text != "" && text.toLowerCase().split("").every(c => digits.includes(c))
+}
+
+function numberOf(part: string): int | null {
+  if (part.length > 2 && (part.startsWith("0x") || part.startsWith("0X")) && digitsIn(part.slice(2), "0123456789abcdef")) {
+    let value = 0
+    for (const c of part.slice(2).toLowerCase().split("")) {
+      value = value * 16 + "0123456789abcdef".indexOf(c)
+    }
+    return value
+  }
+  if (part.startsWith("0") && digitsIn(part, "01234567")) {
+    let value = 0
+    for (const c of part.split("")) {
+      value = value * 8 + "01234567".indexOf(c)
+    }
+    return value
+  }
+  if (part != "" && part[0] != "0" && digitsIn(part, "0123456789")) {
+    let value = 0
+    for (const c of part.split("")) {
+      value = value * 10 + "0123456789".indexOf(c)
+    }
+    return value
+  }
+  return null
+}
+
+function ipv4Of(text: string): int | null {
+  const parts = text.split(".")
+  if (parts.length < 1 || parts.length > 4) {
+    return null
+  }
+  let values: int[] = []
+  for (const part of parts) {
+    const value = numberOf(part)
+    if (value == null) {
+      return null
+    }
+    values.push(value)
+  }
+  const last = values[values.length - 1]
+  const leading = values.slice(0, values.length - 1)
+  if (leading.some(value => value > 255) || last >= 1 << (8 * (5 - values.length))) {
+    return null
+  }
+  let sum = 0
+  for (let index = 0; index < leading.length; index += 1) {
+    sum += leading[index] << (8 * (3 - index))
+  }
+  return sum + last
+}
+
+function ipv6Words(side: string): int[] | null {
+  if (side == "") {
+    return []
+  }
+  let out: int[] = []
+  const groups = side.split(":")
+  for (let index = 0; index < groups.length; index += 1) {
+    const group = groups[index]
+    if (index == groups.length - 1 && group.includes(".")) {
+      const dotted = group.split(".")
+      const v4 = dotted.length == 4 && dotted.every(part => digitsIn(part, "0123456789")) ? ipv4Of(group) : null
+      if (v4 == null) {
+        return null
+      }
+      out.push(v4 / 65536, v4 % 65536)
+      continue
+    }
+    if (group.length < 1 || group.length > 4 || !digitsIn(group, "0123456789abcdef")) {
+      return null
+    }
+    let value = 0
+    for (const c of group.toLowerCase().split("")) {
+      value = value * 16 + "0123456789abcdef".indexOf(c)
+    }
+    out.push(value)
+  }
+  return out
+}
+
+function ipv6Of(text: string): int[] | null {
+  const percent = text.indexOf("%")
+  const bare = percent < 0 ? text : text.slice(0, percent)
+  if (!bare.includes(":")) {
+    return null
+  }
+  const halves = bare.split("::")
+  if (halves.length > 2) {
+    return null
+  }
+  const head = ipv6Words(halves[0])
+  const tail = halves.length == 2 ? ipv6Words(halves[1]) : []
+  if (head == null || tail == null) {
+    return null
+  }
+  if (halves.length == 1) {
+    return head.length == 8 ? head : null
+  }
+  if (head.length + tail.length > 7) {
+    return null
+  }
+  return head.concat(repeat(0, 8 - head.length - tail.length), tail)
+}
+
+function hexOf(word: int): string {
+  if (word == 0) {
+    return "0"
+  }
+  const digits = "0123456789abcdef"
+  let out = ""
+  let value = word
+  while (value > 0) {
+    out = digits[value % 16] + out
+    value = value / 16
+  }
+  return out
+}
+
+function ipv6Text(words: int[]): string {
+  let bestAt = -1
+  let bestLength = 0
+  let at = 0
+  while (at < words.length) {
+    if (words[at] != 0) {
+      at += 1
+      continue
+    }
+    let end = at
+    while (end < words.length && words[end] == 0) {
+      end += 1
+    }
+    if (end - at > bestLength) {
+      bestAt = at
+      bestLength = end - at
+    }
+    at = end
+  }
+  if (bestLength < 2) {
+    return words.map(hexOf).join(":")
+  }
+  return `${words.slice(0, bestAt).map(hexOf).join(":")}::${words.slice(bestAt + bestLength).map(hexOf).join(":")}`
+}
+
+function urlHost(form: string): string {
+  if (form.startsWith("[") && form.endsWith("]")) {
+    const words = ipv6Of(form.slice(1, form.length - 1))
+    return words == null ? form : `[${ipv6Text(words)}]`
+  }
+  const v4 = ipv4Of(form)
+  if (v4 == null) {
+    return form
+  }
+  return `${(v4 >> 24) & 255}.${(v4 >> 16) & 255}.${(v4 >> 8) & 255}.${v4 & 255}`
+}

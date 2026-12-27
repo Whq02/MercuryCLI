@@ -4,22 +4,23 @@ function writeFacts(given: json.Value, deletion?: SqliteDeletePermissionRequest.
     return SqliteDeletePermissionRequest.facts(path, deletion)
   }
   const content = wirecore.text(given, "content")
+  const full = filesPath.expandPath(path, filesCwd.getCwd(""))
   let exists = true
   let old = ""
   try {
-    old = files.read(filesPath.expandPath(path, filesCwd.getCwd("")))
+    old = otherComputer.closed(full) ? "" : files.read(full)
   } catch (e: files.NotFound) {
     exists = false
   } catch (e: files.Denied) {
     old = ""
   }
-  const name = FilePermissionDialog.basename(path)
+  const name = filesPath.lastName(path)
   const body: FilePermissionDialog.FileBody = exists
     ? { kind: "write", path, hunks: diff.getPatchForDisplay(path, old, [{ old_string: old, new_string: content, replace_all: false }]), lines: [], text: "" }
     : { kind: "lines", path, hunks: [], lines: [], text: content }
   const target = sqliteTargetPreview.parseStructuredWriteTarget(path, filesCwd.getCwd(""))
   const row = target != null && target.kind == "sqlite-row"
-  return FilePermissionDialog.facts(path, "write", row ? "Write SQLite row" : exists ? "Overwrite file" : "Create file", FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question(row ? "Write this row?" : `Do you want to ${exists ? "overwrite" : "create"} ${name}?`), body)
+  return FilePermissionDialog.facts(path, "write", row ? "Write SQLite row" : exists ? "Overwrite file" : "Create file", FilePermissionDialog.relativeSubtitle(path), style.bold(row ? "Write this row?" : `Do you want to ${exists ? "overwrite" : "create"} ${name}?`), body)
 }
 
 function numbered(lines: string[], paintWidth: int, path: string): string[] {

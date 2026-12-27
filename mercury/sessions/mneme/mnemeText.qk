@@ -27,15 +27,6 @@ function wordByte(c: int): bool {
   return lower(c) || (c >= 48 && c <= 57)
 }
 
-function letters(word: string): bool {
-  for (let i = 0; i < word.length; i += 1) {
-    if (!lower(word.charCodeAt(i))) {
-      return false
-    }
-  }
-  return true
-}
-
 function vowelled(word: string, vowels: string): bool {
   for (let i = 0; i < word.length; i += 1) {
     if (among(word.charCodeAt(i), vowels)) {
@@ -68,7 +59,7 @@ function measure(word: string): int {
 }
 
 function stemLookupToken(token: string): string {
-  if (token.length < 4 || !letters(token)) {
+  if (token.length < 4 || !asciiKinds.lowerText(token)) {
     return token
   }
   let stem = token
@@ -111,7 +102,7 @@ function stemLookupToken(token: string): string {
 
 function stem(raw: string): string {
   const word = stemLookupToken(raw.toLowerCase())
-  if (!word.endsWith("e") || word.length < 3 || !letters(word)) {
+  if (!word.endsWith("e") || word.length < 3 || !asciiKinds.lowerText(word)) {
     return word
   }
   const base = word.slice(0, word.length - 1)
@@ -151,20 +142,10 @@ function wordsOf(text: string): string[] {
   return out
 }
 
-function isNumberWord(word: string): bool {
-  for (let i = 0; i < word.length; i += 1) {
-    const c = word.charCodeAt(i)
-    if (c < 48 || c > 57) {
-      return false
-    }
-  }
-  return word != ""
-}
-
 function contentStems(words: string[]): string[] {
   let out: string[] = []
   for (const word of words) {
-    if (GLUE.includes(word) || isNumberWord(word)) {
+    if (GLUE.includes(word) || strings.digits(word)) {
       continue
     }
     out.push(stem(word))

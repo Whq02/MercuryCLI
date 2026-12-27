@@ -1,6 +1,24 @@
-type Shelf = { history: dialog.Turn[], reads: fileStateCache.Cache | null, snapshots: Map<string, snapshotRing.RingEntry> | null }
+type Packed = { text: string, length: int }
+
+type Read = { key: string, state: fileStateCache.FileState, packed?: Packed }
+
+type Original = { text: string | null, packed?: Packed }
+
+type Evidence = { seen: seenLines.LedgerState | null, written: Map<string, seenLines.FileLedger> | null, originals: Map<string, Original>, bytes: int }
+
+type Snapshot = { key: string, entry: snapshotRing.RingEntry }
+
+type Alive = { turns: string, reads: string | null, bytes: int, snapshots: string | null, evidence?: string }
+
+type Mark = { path: string, size: int, at: int }
+
+type Laid = { text: string, tail: int, live: int }
+
+const DIGEST = 16
+const SLACK = 65536
 
 let used = false
+let marks: Map<string, Mark> = new Map()
 
 function root(): string uses files, shell {
   return paths.join(filesPath.style(), settings.home() ?? "", "crew-shelf")
@@ -10,50 +28,230 @@ function own(): string uses files, shell {
   return paths.join(filesPath.style(), root(), `${shell.self()}`)
 }
 
-door function firstUse(): bool {
-  const first = !used
+door function prepare(folder: string) uses files {
+  if (used) {
+    return
+  }
+  daemonHome.ensureDaemonHomeDir(folder)
+  cleanupRegistry.registerCleanup(() => quietly.removeFolder(folder))
   used = true
-  return first
 }
 
-function put(seat: string, history: dialog.Turn[]): string | null uses files, shell {
-  const folder = own()
-  const path = paths.join(filesPath.style(), folder, `${crewmateTranscriptReader.seatFileName(seat)}.json`)
-  const shelf: Shelf = { history, reads: fileStateCache.cacheOf(seat), snapshots: snapshotRing.ringOf(seat) }
-  if (firstUse()) {
-    daemonHome.ensureDaemonHomeDir(folder)
-    cleanupRegistry.registerCleanup(() => clear(folder))
+door function marked(seat: string): Mark | null {
+  return marks.get(seat)
+}
+
+door function mark(seat: string, held: Mark | null) {
+  if (held == null) {
+    marks.delete(seat)
+  } else {
+    marks.set(seat, held)
   }
-  files.write(path, json.stringify(shelf)) catch {
+}
+
+function standing(had: Mark | null): Set<string> uses files {
+  let on: Set<string> = new Set()
+  if (had == null) {
+    return on
+  }
+  const last = files.notesFrom(had.path, had.at) catch {
+    return on
+  }
+  const alive = json.parse<Alive>(last.text.slice(1)) catch {
+    return on
+  }
+  for (const [kind, digests] of [["t", alive.turns], ["r", alive.reads ?? ""], ["s", alive.snapshots ?? ""], ["e", alive.evidence ?? ""]]) {
+    for (let i = 0; i < digests.length; i += DIGEST) {
+      on.add(`${kind}${digests.slice(i, i + DIGEST)}`)
+    }
+  }
+  return on
+}
+
+function piece(mut lines: string[], on: Set<string>, kind: string, text: string): string {
+  const digest = hash.sha256Hex(text).slice(0, DIGEST)
+  if (!on.has(`${kind}${digest}`)) {
+    lines.push(`${kind}${digest}${text}`)
+  }
+  return digest
+}
+
+function encoded(packed: fileStateCache.Packed | null): Packed | null {
+  return packed == null ? null : { text: wirebase64.encodeText(packed.frame), length: packed.length }
+}
+
+function decoded(packed: Packed | null): fileStateCache.Packed | null {
+  if (packed == null) {
     return null
   }
+  const bytes = wirebase64.decode(packed.text)
+  return bytes == null ? null : { frame: String.fromCharCode(...bytes), length: packed.length }
+}
+
+function evidenceOf(seat: string, owner: string, lane: string): string | null {
+  const seen = seenLines.peekState(seat)
+  const written = seenLines.laneWritesOf(lane)
+  const held = observedLedger.held(owner)
+  if (seen == null && written == null && (held?.baselines.size ?? 0) == 0) {
+    return null
+  }
+  let originals: Map<string, Original> = new Map()
+  for (const [file, before] of held?.baselines ?? new Map()) {
+    originals.set(file, { text: before.text, packed: encoded(before.packed) })
+  }
+  const evidence: Evidence = { seen, written, originals, bytes: held?.baselineBytes ?? 0 }
+  return json.stringify(evidence)
+}
+
+function restoreEvidence(seat: string, text: string): bool uses files, shell, random {
+  const evidence = json.parse<Evidence>(text) catch { return false }
+  let baselines: Map<string, observedLedger.Baseline> = new Map()
+  for (const [file, before] of evidence.originals) {
+    const packed = decoded(before.packed)
+    if (before.packed != null && packed == null) {
+      return false
+    }
+    baselines.set(file, { text: before.text, packed })
+  }
+  seenLines.returned(seat, seenLines.laneOf(seat), evidence.seen, evidence.written)
+  observedLedger.returned(resolveOwner.processOwnerForLane(seat), baselines, evidence.bytes)
+  return true
+}
+
+function laid(seat: string, history: dialog.Turn[], known: string | null, on: Set<string>): Laid {
+  let lines: string[] = []
+  let live = 0
+  let turns = ""
+  for (const turn of history) {
+    const text = json.stringify(turn)
+    turns += piece(lines, on, "t", text)
+    live += text.length
+  }
+  const cache = fileStateCache.cacheOf(seat)
+  let reads: string | null = cache == null ? null : ""
+  for (const [key, entry] of cache?.states ?? new Map()) {
+    const read: Read = { key, state: entry.state, packed: encoded(entry.packed) }
+    const text = json.stringify(read)
+    reads = `${reads ?? ""}${piece(lines, on, "r", text)}`
+    live += text.length
+  }
+  const ring = snapshotRing.ringOf(seat)
+  let snapshots: string | null = ring == null ? null : ""
+  for (const [key, entry] of ring ?? new Map()) {
+    const snapshot: Snapshot = { key, entry }
+    const text = json.stringify(snapshot)
+    snapshots = `${snapshots ?? ""}${piece(lines, on, "s", text)}`
+    live += text.length
+  }
+  const evidence = known == null ? null : piece(lines, on, "e", known)
+  live += known?.length ?? 0
+  const alive: Alive = { turns, reads, bytes: cache?.bytes ?? 0, snapshots, evidence }
+  const last = `a${json.stringify(alive)}`
+  lines.push(last)
+  return { text: `${lines.join("\n")}\n`, tail: last.length + 1, live: live + last.length }
+}
+
+function put(seat: string, history: dialog.Turn[], owner: string, lane: string): string | null uses files, shell {
+  const folder = own()
+  const path = paths.join(filesPath.style(), folder, `${crewmateTranscriptReader.seatFileName(seat)}.jsonl`)
+  prepare(folder)
+  const on = standing(marked(seat))
+  let had = on.size == 0 ? null : marked(seat)
+  const known = evidenceOf(seat, owner, lane)
+  let next = laid(seat, history, known, on)
+  if (had != null && had.size + next.text.length > 2 * next.live + SLACK) {
+    had = null
+    next = laid(seat, history, known, new Set())
+  }
+  try {
+    if (had == null) {
+      files.bufferedWrite(path, next.text)
+    } else {
+      files.append(path, next.text)
+    }
+  } catch {
+    forget(seat)
+    return null
+  }
+  const size = (had?.size ?? 0) + next.text.length
+  mark(seat, { path, size, at: size - next.tail })
   return path
 }
 
-function release(seat: string) {
+function release(seat: string, owner: string, lane: string) {
+  seenLines.shelved(seat, lane)
+  observedLedger.shelved(owner)
   fileStateCache.clear(seat)
   snapshotRing.clear(seat)
 }
 
-function drop(path: string) uses files {
+function forget(seat: string) uses files {
+  const had = marked(seat)
+  if (had == null) {
+    return
+  }
+  lost(seat, had.path)
+}
+
+function lost(seat: string, path: string): dialog.Turn[] | null uses files {
+  mark(seat, null)
   files.remove(path) catch {}
+  return null
 }
 
-function take(seat: string, path: string): dialog.Turn[] | null uses files {
-  const text = files.read(path) catch {
-    return null
+function take(seat: string, path: string): dialog.Turn[] | null uses files, shell, random {
+  let pieces: Map<string, string> = new Map()
+  let last: Alive | null = null
+  try {
+    for (const line of files.lines(path)) {
+      if (line.slice(0, 1) == "a") {
+        last = json.parse<Alive>(line.slice(1))
+      } else {
+        last = null
+        pieces.set(line.slice(0, 1 + DIGEST), line.slice(1 + DIGEST))
+      }
+    }
+  } catch {
+    return lost(seat, path)
   }
-  drop(path)
-  const shelf = json.parse<Shelf>(text) catch {
-    return null
+  const alive = last
+  if (alive == null) {
+    return lost(seat, path)
   }
-  fileStateCache.restore(seat, shelf.reads)
-  snapshotRing.restore(seat, shelf.snapshots)
-  return shelf.history
-}
-
-function clear(folder: string) uses files {
-  folders.remove(folder) catch {}
+  let history: dialog.Turn[] = []
+  for (let i = 0; i < alive.turns.length; i += DIGEST) {
+    const turn = json.parse<dialog.Turn>(pieces.get(`t${alive.turns.slice(i, i + DIGEST)}`) ?? "") catch {
+      return lost(seat, path)
+    }
+    history.push(turn)
+  }
+  const reads = alive.reads ?? ""
+  let states: Map<string, fileStateCache.Saved> = new Map()
+  for (let i = 0; i < reads.length; i += DIGEST) {
+    const read = json.parse<Read>(pieces.get(`r${reads.slice(i, i + DIGEST)}`) ?? "") catch {
+      return lost(seat, path)
+    }
+    const packed = decoded(read.packed)
+    if (read.packed != null && packed == null) {
+      return lost(seat, path)
+    }
+    states.set(read.key, { state: read.state, packed })
+  }
+  const snapshots = alive.snapshots ?? ""
+  let ring: Map<string, snapshotRing.RingEntry> = new Map()
+  for (let i = 0; i < snapshots.length; i += DIGEST) {
+    const snapshot = json.parse<Snapshot>(pieces.get(`s${snapshots.slice(i, i + DIGEST)}`) ?? "") catch {
+      return lost(seat, path)
+    }
+    ring.set(snapshot.key, snapshot.entry)
+  }
+  const evidence = alive.evidence
+  if (evidence != null && !restoreEvidence(seat, pieces.get(`e${evidence}`) ?? "")) {
+    return lost(seat, path)
+  }
+  fileStateCache.restore(seat, alive.reads == null ? null : { states, bytes: alive.bytes })
+  snapshotRing.restore(seat, alive.snapshots == null ? null : ring)
+  return history
 }
 
 function sweep() uses files, shell {
@@ -65,6 +263,6 @@ function sweep() uses files, shell {
     if (pid == null || pid != shell.self() && pidAlive.pidAlive(pid)) {
       continue
     }
-    clear(paths.join(filesPath.style(), root(), entry.name))
+    quietly.removeFolder(paths.join(filesPath.style(), root(), entry.name))
   }
 }

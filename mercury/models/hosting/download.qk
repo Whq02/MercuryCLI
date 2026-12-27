@@ -128,5 +128,5 @@ function downloadFailure(text: string, recipe: recipes.HostRecipe): DownloadFail
     return { words: `Download did not finish in ${keptRunMs(recipe) / 60000} min`, bytes }
   }
   const last = text.split("\n").map(row => row.trim()).filter(row => row != "" && !row.includes("MERCURY_")).at(-1) ?? text
-  return { words: `${text.includes("Kept weights failed pinned SHA256/sizes verification") ? "Downloaded weights failed verification" : "Download failed"}${at}: ${last.slice(0, 240)}`, bytes }
+  return { words: `${text.includes("Kept weights failed pinned SHA256/sizes verification") ? "Downloaded weights failed verification" : "Download failed"}${at}: ${utf8.slice(last, 0, 240)}`, bytes }
 }

@@ -43,11 +43,11 @@ function tokenPlanCluster(run: slotSignIn.Run, key: string): string uses network
       fail slotSignIn.Failed { message: `Xiaomi's ${clusterWords(cluster)} cluster did not take the key (HTTP ${status}); nothing was stored.` }
     }
   }
-  fail slotSignIn.Failed { message: unanswered == null ? "Xiaomi refused this Token Plan key in Singapore, Europe and China: copy it again from your Token Plan page and sign in again." : `Xiaomi's Token Plan clusters did not take the key, and one did not answer (${unanswered ?? ""}); nothing was stored.` }
+  fail slotSignIn.Failed { message: unanswered == null ? "Xiaomi refused this Token Plan key in Singapore, Europe and China: copy it again from your Token Plan page and sign in again." : `Xiaomi's Token Plan clusters did not take the key, and one did not answer (${unanswered}); nothing was stored.` }
 }
 
 function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
-  slotRun.open(run, KEYS_PAGE, "")
+  slotRun.openBeside(run, KEYS_PAGE)
   const key = slotRun.ask(run, { name: "key", label: "Xiaomi MiMo API key", hint: "sk-\u{2026} pay-as-you-go, or tp-\u{2026} / ttp-\u{2026} from your Token Plan page", secret: "masked" })
   if (tokenPlanKey(key)) {
     const cluster = tokenPlanCluster(run, key)

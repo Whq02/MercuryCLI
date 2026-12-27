@@ -118,11 +118,11 @@ function localMedia(): healthReport.CheckResult uses files, shell {
 function resources(): healthReport.CheckResult uses files, shell, clock {
   const sample = capacityCheck.freshSample()
   if (sample.availableBytes <= 0) {
-    return { status: "unknown", evidence: `${sample.read} unreadable \u{2014} no evidence either way` }
+    return { status: "unknown", evidence: "the free memory cannot be read \u{2014} no evidence either way" }
   }
-  const load = processes.loadAverageSupported() ? processes.loadAverageOne() : null
+  const load = shell.machine().load
   const loadText = load == null ? "load n/a" : `load ${(load / sample.cores).toFixed(2)}/core`
-  return { status: "ok", evidence: `${sample.availableBytes / 1048576}MB available${itemGap.GAP}${loadText} (${sample.cores} cores) (${sample.read})` }
+  return { status: "ok", evidence: `${sample.availableBytes / 1048576}MB available${itemGap.GAP}${loadText} (${sample.cores} cores)` }
 }
 
 function boxLockRow(): healthReport.CheckResult uses files, shell, clock fails files.Denied {
@@ -157,7 +157,7 @@ function crashReports(): healthReport.CheckResult uses files, shell, clock {
     where.push(`in ${newest.cwd}`)
   }
   const at = where.join(" ")
-  return { status: "info", evidence: `${reports.length} recent${itemGap.GAP}newest: ${entryPage.stampLocalIso(localtime.load(), newest.at)} ${newest.origin}${newest.component != null ? ` in ${newest.component}` : ""} \u{2014} ${newest.message.slice(0, 60)}${at != "" ? `${itemGap.GAP}${at}` : ""}${itemGap.GAP}${crashReport.crashReportDirDisplay()}` }
+  return { status: "info", evidence: `${reports.length} recent${itemGap.GAP}newest: ${entryPage.stampLocalIso(localtime.load(), newest.at)} ${newest.origin}${newest.component != null ? ` in ${newest.component}` : ""} \u{2014} ${utf8.slice(newest.message, 0, 60)}${at != "" ? `${itemGap.GAP}${at}` : ""}${itemGap.GAP}${crashReport.crashReportDirDisplay()}` }
 }
 
 function nodeCheck(): healthReport.CheckResult uses files, shell {
@@ -185,7 +185,7 @@ function ideHands(): healthReport.CheckResult uses files, shell, network, clock,
   }
   const invalidEnv = builtinServers.mercuryLspServersInvalidNote()
   const invalid = invalidEnv != null ? `${invalidEnv}${itemGap.GAP}` : ""
-  const facts = lspFacts.sessionLspFacts()
+  const facts = lspActor.facts()
   if (facts.manager == "not-started") {
     return { status: invalidEnv != null ? "warn" : "info", evidence: `${invalid}bridge armed${itemGap.GAP}${tsEvidence}${itemGap.GAP}${lane}${itemGap.GAP}manager ${facts.manager} (probe: builtinServers.probeBuiltinTsServer)` }
   }
@@ -198,7 +198,7 @@ function ideHands(): healthReport.CheckResult uses files, shell, network, clock,
   if (errored.length > 0) {
     const first = errored[0]
     const error = first.error
-    return { status: "warn", evidence: `${invalid}${roster} \u{2014} ${first.name}: ${error != null ? failureWords.startFailureCause(first.name, error).slice(0, 160) : "error"}`, fix: "Server errored; it restarts on next use up to maxRestarts. MERCURY_LSP_DEBUG=1 for sidecar stderr.", link: "/trace" }
+    return { status: "warn", evidence: `${invalid}${roster} \u{2014} ${first.name}: ${error != null ? utf8.slice(failureWords.startFailureCause(first.name, error), 0, 160) : "error"}`, fix: "Server errored; it restarts on next use up to maxRestarts. MERCURY_LSP_DEBUG=1 for sidecar stderr.", link: "/trace" }
   }
   return { status: invalidEnv != null ? "warn" : "ok", evidence: `${invalid}${roster}${itemGap.GAP}${tsEvidence}${itemGap.GAP}${lane}${itemGap.GAP}post-edit diagnostics armed (servers lazy-start on first use)`, link: "/trace" }
 }
@@ -216,7 +216,7 @@ function editorDoor(): healthReport.CheckResult uses files, shell {
 function substrateTrace(): healthReport.CheckResult uses files, shell, network, clock {
   const s = substrateSnapshot.substrateSnapshot()
   const data = s.data
-  if (s.state != "live" || data == null) {
+  if (s.state != "live") {
     return { status: "unknown", evidence: s.reason ?? "substrate gates unreadable" }
   }
   return { status: "info", evidence: `${data.active}/${data.total} capabilities on`, link: "/capabilities" }

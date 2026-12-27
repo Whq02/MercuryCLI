@@ -1,7 +1,7 @@
 const INPUT_REFUSED_CODE = "input_refused"
 
 function reader(p: int): int uses files, shell, screen, network, clock, random, secrets {
-  const holder = watchBuildBehind.concourseWorker() ? controlSocket.readDaemonState()?.pid : null
+  const holder = watchBuildBehind.concourseWorker() ? daemonHome.readDaemonState()?.pid : null
   let desync = 0
   while (desync == 0 || screen.ready()) {
     const line = screen.readLine()
@@ -19,17 +19,17 @@ function reader(p: int): int uses files, shell, screen, network, clock, random, 
     runnerPorts.endWith(1, shell.here())
     return 1
   }
-  if (holder != null && !ownerWatch.isProcessAlive(holder)) {
+  if (holder != null && !pidAlive.pidAlive(holder)) {
     shell.signal(shell.self(), "KILL")
   }
   peer.deliver(p, peer.finish(p, "input ended"))
-  runnerPorts.closeInput()
   if (watchBuildBehind.concourseWorker()) {
     const left = hostCut.hostCutWords(true)
     interruptArm.haltHostedCrew(left)
     runnerPorts.interrupt(left)
     runnerPorts.endWith(0, shell.here())
   }
+  runnerPorts.closeInput()
   return 0
 }
 
@@ -106,8 +106,12 @@ function rowReader(): int uses files, shell, screen, network, clock, random, sec
       runnerRows.noticed("error", refusal, INPUT_REFUSED_CODE, clock.now())
       continue
     }
-    inputDoor.acceptInputRow(row) catch (e: wireErrors.RpcError) {
+    const answer = inputDoor.acceptInputRow(row) catch (e: wireErrors.RpcError) {
       debugLog.logForDebugging(`input refused: ${e.message}`, "debug")
+      continue
+    }
+    if (wirecore.text(answer, "reason") == wireMethods.DUPLICATE_ROW) {
+      runnerRows.noticed("error", `input refused: this chat already has a row with the id '${wirecore.text(row, "id")}' \u{2014} give each row an id of its own, or leave the id out`, INPUT_REFUSED_CODE, clock.now())
     }
   }
   return 0
@@ -132,8 +136,9 @@ function flush(p: int) uses screen, clock {
   for (const row of runnerRows.take()) {
     peer.notify(p, "row", row)
   }
-  if (runnerRows.takeFactsMoved()) {
-    peer.notify(p, "session/facts_moved", { kind: "map", map: new Map() })
+  const moved = runnerRows.takeFactsMoved()
+  if (moved != "") {
+    peer.notify(p, "session/facts_moved", { kind: "map", map: moved == "numbers" ? { numbers: { kind: "bool", bool: true } } : new Map() })
   }
   for (const params of runnerRows.takeApplied()) {
     peer.notify(p, "session/applied", params)
@@ -164,14 +169,7 @@ function writer(p: int): int uses files, shell, screen, network, clock, random, 
     flush(p)
     const ticket = waitForOutput(p)
     if (ticket != 0) {
-      let wait = min(min(hostAskLiveness.remainingMs(), watchMission.remainingMs()), budgetGuard.msToDeadline(clock.awake()))
-      const deadline = idleRefresh.toolDeadline()
-      if (deadline != 0) {
-        const now = clock.now()
-        if (deadline <= now) idleRefresh.idle(now, false, true)
-        else wait = min(wait, deadline - now)
-      }
-      clock.wait(ticket, wait)
+      clock.wait(ticket, min(min(hostAskLiveness.remainingMs(), watchMission.remainingMs()), budgetGuard.msToDeadline(clock.awake())))
     }
   }
   return 0
@@ -245,7 +243,7 @@ door function writeDocument(status: int): int uses screen, clock, random {
   } else {
     screen.print(ndjsonSafeStringify.ndjsonSafeStringify(last))
   }
-  return status != 0 ? status : ended == "completed" ? 0 : 1
+  return status != 0 ? status : runnerRows.exitCode()
 }
 
 door function openRows(p: int, input: bool, written: "rows" | "json" | "text"): int uses files, shell, screen, network, clock, random, secrets {

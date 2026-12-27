@@ -2,6 +2,9 @@ const MAC_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 const TAILSCALE_UNREAD = "Check that Tailscale is installed, running and signed in, then type /phone on again."
 const EARLIER_DOOR = "Tailscale still points this computer\u{2019}s address at an earlier phone door: type /phone off, then /phone on again."
 const SERVE_FILE = "serve.json"
+const LOOKS_FOR_MS = 900
+const WAITS_FOR_MS = 5000
+const WAITS_IN_ALL_MS = 12000
 const ADDRESS = regex.compile("^https://[a-z0-9-]+\\.[a-z0-9-]+\\.ts\\.net(?::[0-9]+)?$", "")
 const TARGET = regex.compile("^http://127\\.0\\.0\\.1:\\d+$", "")
 const DIGEST = regex.compile("^[a-f0-9]{64}$", "")
@@ -37,6 +40,8 @@ let ended = true
 let last: phoneDoorGlance.PhoneGlance | null = null
 let busy = false
 let idle: clock.Mark | null = null
+let found = ""
+let rest = 0
 let folder = ""
 let localOrigin = ""
 let servePort = 443
@@ -81,8 +86,19 @@ function run(args: string[], timeout: int): Ran uses files, shell fails Lacking 
   }
 }
 
-function statusOf(args: string[]): json.Value uses files, shell fails Lacking {
-  const result = run(args.concat(["status", "--json"]), 900)
+function patience(): clock.Mark uses clock {
+  return clock.mark() + WAITS_IN_ALL_MS
+}
+
+function statusOf(args: string[], until: clock.Mark | null): json.Value uses files, shell, clock fails Lacking {
+  const asked = args.concat(["status", "--json"])
+  let result = run(asked, until == null ? LOOKS_FOR_MS : WAITS_FOR_MS)
+  if (result.timedOut && until != null && until > clock.mark()) {
+    result = run(asked, max(LOOKS_FOR_MS, min(WAITS_FOR_MS, until - clock.mark())))
+  }
+  if (result.timedOut) {
+    fail Lacking { lacks: "answer", why: "Tailscale did not answer." }
+  }
   if (result.code != 0) {
     fail Lacking { lacks: "running", why: "Tailscale is not running." }
   }
@@ -91,13 +107,9 @@ function statusOf(args: string[]): json.Value uses files, shell fails Lacking {
   }
 }
 
-function tailscaleStatus(): json.Value uses files, shell fails Lacking {
-  return statusOf([])
-}
-
-function tailscaleRunning(): bool uses files, shell {
+function tailscaleRunning(): bool uses files, shell, clock {
   try {
-    return wirecore.text(tailscaleStatus(), "BackendState") == "Running"
+    return wirecore.text(statusOf([], null), "BackendState") == "Running"
   } catch (e: Lacking) {
     return false
   }
@@ -107,8 +119,8 @@ function loginOf(read: json.Value, user: int): string {
   return wirecore.text(wirecore.at(wirecore.at(read, "User"), String(user)), "LoginName")
 }
 
-function selfOf(port: int): Self uses files, shell fails Lacking {
-  const read = tailscaleStatus()
+function selfOf(port: int, until: clock.Mark | null): Self uses files, shell, clock fails Lacking {
+  const read = statusOf([], until)
   const backend = wirecore.text(read, "BackendState")
   if (backend == "NeedsMachineAuth") fail Lacking { lacks: "approval", why: "Tailscale needs approval for this computer." }
   if (backend == "NeedsLogin") fail Lacking { lacks: "sign-in", why: "Tailscale is not signed in." }
@@ -141,7 +153,7 @@ function identify(sourcePort: int): Forwarder uses files, shell {
     return { kind: "refused" }
   }
   try {
-    const reply = run(["whois", "--json", "--proto=tcp", `127.0.0.1:${sourcePort}`], 900)
+    const reply = run(["whois", "--json", "--proto=tcp", `127.0.0.1:${sourcePort}`], WAITS_FOR_MS)
     if (reply.timedOut) {
       return { kind: "retry" }
     }
@@ -255,8 +267,8 @@ function funnels(part: json.Value, port: string): bool {
   return false
 }
 
-function mapping(address: string | null, target: string): Mapping uses files, shell fails Lacking {
-  const read = statusOf(["serve"])
+function mapping(address: string | null, target: string, until: clock.Mark | null): Mapping uses files, shell, clock fails Lacking {
+  const read = statusOf(["serve"], until)
   if (read == null || read.kind != "map") {
     return { kind: "free" }
   }
@@ -321,7 +333,8 @@ function saveIn(at: string, owned: Owned | null) uses files, shell fails phoneSt
   phoneState.writeAway(at, SERVE_FILE, { kind: "map", map: m })
 }
 
-function removeMapping(at: string, vacantPort: int): Status uses files, shell, network {
+function removeMapping(at: string, vacantPort: int): Status uses files, shell, clock, network {
+  const until = patience()
   const previous = savedIn(at)
   if (previous == null && vacantPort <= 0) {
     return status("off", "")
@@ -330,12 +343,12 @@ function removeMapping(at: string, vacantPort: int): Status uses files, shell, n
   try {
     const target = previous?.target ?? `http://${doorPlace.DOOR_HOST}:${vacantPort}`
     if (address == "") {
-      const candidate = mapping(null, target)
+      const candidate = mapping(null, target, until)
       if (candidate.kind == "free") return status("off", "")
       if (candidate.kind == "occupied") return leftAlone(candidate.occupied, false)
-      address = selfOf(443).address
+      address = selfOf(443, until).address
     }
-    const current = mapping(address, target)
+    const current = mapping(address, target, until)
     if (current.kind == "occupied") return leftAlone(current.occupied, previous != null)
     if (previous == null && current.kind == "free") return status("off", "")
     if (current.kind != "free") {
@@ -343,7 +356,7 @@ function removeMapping(at: string, vacantPort: int): Status uses files, shell, n
         return status("busy", `The phone\u{2019}s address is still published, but another program answers on port ${vacantPort}, so Mercury left it alone.`)
       }
       const answer = run(serveCommand(current.kind, address, target, true), 900)
-      const remaining = mapping(address, target)
+      const remaining = mapping(address, target, until)
       if (remaining.kind != "free") {
         if (remaining.kind == "occupied") return leftAlone(remaining.occupied, previous != null)
         if (remaining.kind != current.kind) return status("busy", `The service on ${address} changed. Check tailscale serve status, then type /phone off again.`)
@@ -369,17 +382,13 @@ function rememberedPhoneReach(at: string): string | null uses files {
   return savedIn(at)?.address ?? null
 }
 
-function closePhoneReach(at: string, vacantPort: int): string uses files, shell, network {
+function closePhoneReach(at: string, vacantPort: int): string uses files, shell, clock, network {
   const result = removeMapping(at, vacantPort)
   if (result.state == "off" || result.state == "busy") {
     return result.reason
   }
   const reason = result.reason != "" ? result.reason : `Mercury could not confirm whether Tailscale removed ${result.address}. Check Tailscale, then type /phone off again.`
   return `The door is closed on this computer. ${reason}`
-}
-
-function loginDigest(login: string): string {
-  return numerals.hex(shash256.digest(login.bytes()))
 }
 
 door function begin(at: string, origin: string, port: int) {
@@ -395,6 +404,7 @@ door function begin(at: string, origin: string, port: int) {
   last = null
   busy = false
   idle = null
+  found = ""
 }
 
 door function seed(saved: Owned | null) {
@@ -433,9 +443,9 @@ door function lastGlance(): phoneDoorGlance.PhoneGlance | null {
 }
 
 door function note(changes: { transport?: string, localId?: string, owner?: string, enabled?: bool, clearOwner?: bool }) {
-  if (changes.transport != null) transport = changes.transport ?? ""
-  if (changes.localId != null) localId = changes.localId ?? ""
-  if (changes.owner != null) owner = changes.owner ?? ""
+  if (changes.transport != null) transport = changes.transport
+  if (changes.localId != null) localId = changes.localId
+  if (changes.owner != null) owner = changes.owner
   if (changes.clearOwner == true) owner = ""
   if (changes.enabled == null) {
     return
@@ -443,9 +453,31 @@ door function note(changes: { transport?: string, localId?: string, owner?: stri
   enabled = changes.enabled ?? false
 }
 
+door function restsAfter(now: string) {
+  const most = now == "ready" ? phoneDoorGlance.PHONE_READY_MS : phoneDoorGlance.PHONE_IDLE_MS
+  rest = now == found ? min(rest * 2, most) : phoneDoorGlance.PHONE_GLANCE_MS
+  found = now
+  idle = !ended && enabled ? clock.mark() + rest : null
+}
+
 door function settled(glance: phoneDoorGlance.PhoneGlance) {
   last = glance
-  idle = !ended && enabled ? clock.mark() + phoneDoorGlance.PHONE_IDLE_MS : null
+  restsAfter(glance.reach)
+}
+
+door function unanswered(now: int) {
+  if (active != null) last = { at: now, reach: "ready" }
+  restsAfter("silent")
+}
+
+door function soon() {
+  if (!ended && enabled) idle = clock.mark()
+}
+
+door function standing(): phoneDoorGlance.PhoneGlance | null uses clock {
+  const seen = last
+  const due = idle
+  return seen != null && due != null && clock.mark() < due ? { at: clock.now(), reach: seen.reach } : null
 }
 
 door function idleDue(): bool {
@@ -467,7 +499,7 @@ door function swapped(next: Serve | null): Serve | null {
   return was ?? { address: "", login: "", addresses: [], id: "", kind: "web" }
 }
 
-function switchTo(next: Serve | null) uses files, shell, clock, random, network {
+function switchTo(next: Serve | null) uses files, shell, clock {
   const was = swapped(next)
   if (was == null) {
     return
@@ -490,7 +522,7 @@ function forwarderOf(sourcePort: int): Forwarder uses files, shell {
   return peer.kind == "device" && peer.id == now.localId ? { kind: "self" } : peer
 }
 
-function update(action: "on" | "off" | "look"): Status uses files, shell, clock, random, network fails Lacking | phoneState.Unwritten {
+function update(action: "on" | "off" | "look", until: clock.Mark | null): Status uses files, shell, clock, network fails Lacking | phoneState.Unwritten {
   const at = facts()
   if (action == "off") {
     return removeMapping(at.folder, 0)
@@ -499,9 +531,9 @@ function update(action: "on" | "off" | "look"): Status uses files, shell, clock,
   if (action == "look" && (!at.enabled || previous == null)) {
     return status("off", "")
   }
-  const node = selfOf(at.port)
+  const node = selfOf(at.port, until)
   note({ localId: node.id })
-  const login = loginDigest(node.login)
+  const login = hash.sha256Hex(node.login)
   if (previous != null && previous.address != node.address) {
     return status("busy", `Tailscale no longer points ${previous.address} at the phone\u{2019}s door: type /phone off, then /phone on again.`)
   }
@@ -509,7 +541,7 @@ function update(action: "on" | "off" | "look"): Status uses files, shell, clock,
     return status("busy", "Tailscale is signed in to a different account: sign back in, or type /phone off and then /phone on to use the new account.")
   }
   const target = previous?.target ?? at.origin
-  const now = mapping(node.address, target)
+  const now = mapping(node.address, target, until)
   if (now.kind == "occupied") return blockedOn(now.occupied)
   if (now.kind != "free" && target != at.origin) return status("busy", EARLIER_DOOR)
   if (action == "look" && now.kind == "free") return status("lost", "Tailscale no longer publishes the phone\u{2019}s address: type /phone on again.")
@@ -522,7 +554,7 @@ function update(action: "on" | "off" | "look"): Status uses files, shell, clock,
       switchTo(null)
       note({ transport: "" })
       run(serveCommand("web", address, local, true), 900)
-      const left = mapping(address, local)
+      const left = mapping(address, local, until)
       if (left.kind != "free") {
         if (left.kind == "occupied") return blockedOn(left.occupied)
         return left.kind == "web" ? webRemains(previous, node, login, at.origin) : status("busy", "The address changed. Type /phone on again.")
@@ -530,11 +562,11 @@ function update(action: "on" | "off" | "look"): Status uses files, shell, clock,
     }
     note({ transport: "tcp" })
     const result = run(serveCommand("tcp", address, local, false), 5000)
-    const published = mapping(address, local)
+    const published = mapping(address, local, until)
     if (published.kind != "tcp") {
       if (published.kind == "free" && now.kind == "web") {
         run(serveCommand("web", address, local, false), 5000)
-        if (mapping(address, local).kind == "web") return webRemains(previous, node, login, at.origin)
+        if (mapping(address, local, until).kind == "web") return webRemains(previous, node, login, at.origin)
       }
       const message = `${result.stdout}\n${result.stderr}`
       const consent = regex.find(CONSENT, message, 0)
@@ -559,7 +591,7 @@ function update(action: "on" | "off" | "look"): Status uses files, shell, clock,
   return { ...status("on", ""), address: node.address }
 }
 
-function webRemains(previous: Owned | null, node: Self, login: string, origin: string): Status uses files, shell, clock, random, network fails phoneState.Unwritten {
+function webRemains(previous: Owned | null, node: Self, login: string, origin: string): Status uses files, shell, clock fails phoneState.Unwritten {
   if (previous == null) {
     saveIn(facts().folder, { kind: "", login, address: node.address, target: origin })
   }
@@ -568,10 +600,18 @@ function webRemains(previous: Owned | null, node: Self, login: string, origin: s
   return { ...status("on", "The earlier address still works. Each browser needs its own code until Tailscale can identify the phone."), address: node.address }
 }
 
-function request(action: "on" | "off" | "look"): Status uses files, shell, clock, random, network {
+function awaitTurn() uses clock {
   while (!take()) {
     pace.beat(20, "the away reach waits for its turn")
   }
+}
+
+function request(action: "on" | "off" | "look", awaited: bool): Status uses files, shell, clock, network {
+  awaitTurn()
+  return asked(action, awaited)
+}
+
+function asked(action: "on" | "off" | "look", awaited: bool): Status uses files, shell, clock, network {
   if (facts().ended) {
     give()
     return status("off", "")
@@ -581,10 +621,13 @@ function request(action: "on" | "off" | "look"): Status uses files, shell, clock
     switchTo(null)
   }
   let state = status("unavailable", TAILSCALE_UNREAD)
+  let silent = false
   try {
-    state = update(action)
+    state = update(action, awaited ? patience() : null)
   } catch (e: Lacking) {
-    state = { ...status("lacking", e.why), lacks: e.lacks }
+    silent = e.lacks == "answer"
+    const stands = silent ? current() : null
+    state = stands == null ? { ...status("lacking", e.why), lacks: e.lacks } : { ...status("on", ""), address: stands.address }
   } catch (e: phoneState.Unwritten) {
     state = status("unavailable", TAILSCALE_UNREAD)
   }
@@ -595,36 +638,50 @@ function request(action: "on" | "off" | "look"): Status uses files, shell, clock
     if (state.state != "on") switchTo(null)
   }
   if (action == "off" && savedIn(at) == null) note({ clearOwner: true })
-  settled({ at: clock.now(), reach: reachAtGlance(state) })
+  if (silent) {
+    unanswered(clock.now())
+  } else {
+    settled({ at: clock.now(), reach: reachAtGlance(state) })
+  }
   give()
   return state
 }
 
-function glance(): phoneDoorGlance.PhoneGlance | null uses files, shell, clock, random, network {
+function fresh(): phoneDoorGlance.PhoneGlance | null uses clock {
   const seen = lastGlance()
   const now = clock.now()
-  if (seen == null || now < seen.at || now - seen.at >= phoneDoorGlance.PHONE_GLANCE_MS) {
-    request("look")
+  return seen != null && now >= seen.at && now - seen.at < phoneDoorGlance.PHONE_GLANCE_MS ? seen : null
+}
+
+function glance(anew: bool): phoneDoorGlance.PhoneGlance | null uses files, shell, clock, network {
+  const stands = anew ? null : standing()
+  if (stands != null) {
+    return stands
+  }
+  if (fresh() == null) {
+    awaitTurn()
+    if (fresh() == null) asked("look", current() == null)
+    else give()
   }
   return lastGlance()
 }
 
-function approach(host: string) uses files, shell, clock, random, network {
+function approach(host: string) uses files, shell, clock, network {
   const at = facts()
   const previous = savedIn(at.folder)
   if (!at.enabled || previous == null || previous.target != at.origin || hostOfUrl(previous.address) != host) {
     return
   }
-  glance()
+  if (glance(true)?.reach != "ready") soon()
 }
 
-function startReach(at: string, origin: string, port: int) uses files, shell, clock, random, network {
+function startReach(at: string, origin: string, port: int) uses files, shell, clock, network {
   begin(at, origin, port)
   seed(savedIn(at))
-  refresh()
+  refresh(false)
 }
 
-function endReach(why: string): string uses files, shell, clock, random, network {
+function endReach(why: string): string uses files, shell, clock, network {
   finish()
   const until = clock.awake() + door.END_WAIT_MS
   while (!take()) {
@@ -636,22 +693,29 @@ function endReach(why: string): string uses files, shell, clock, random, network
   return why == "off" ? closePhoneReach(facts().folder, 0) : ""
 }
 
-function refresh(): Serve | null uses files, shell, clock, random, network {
+function refresh(awaited: bool): Serve | null uses files, shell, clock, network {
   if (!facts().enabled) {
     return null
   }
-  const state = request("look")
+  const state = request("look", awaited)
   return state.state == "on" ? current() : null
 }
 
-function confirmPairing(): bool uses files, shell, clock, random, network {
+function confirmPairing(): bool uses files, shell, clock {
+  const same = pairingStands()
+  if (!same) soon()
+  return same
+}
+
+function pairingStands(): bool uses files, shell, clock {
   const expected = current()
   if (expected == null) {
     return false
   }
   try {
-    const node = selfOf(facts().port)
-    const same = node.address == expected.address && node.login == expected.login && node.id == expected.id && mapping(node.address, facts().origin).kind == expected.kind
+    const until = patience()
+    const node = selfOf(facts().port, until)
+    const same = node.address == expected.address && node.login == expected.login && node.id == expected.id && mapping(node.address, facts().origin, until).kind == expected.kind
     const now = current()
     if (now == null || now.address != expected.address || now.kind != expected.kind) {
       return false
@@ -661,17 +725,4 @@ function confirmPairing(): bool uses files, shell, clock, random, network {
   } catch (e: Lacking) {
     return false
   }
-}
-
-function forSetup(): phoneDoorGlance.PhoneReach | null uses clock {
-  const at = facts()
-  if (!at.enabled) {
-    return "off"
-  }
-  const seen = lastGlance()
-  const now = clock.now()
-  if (seen != null && now >= seen.at && now - seen.at < phoneDoorGlance.PHONE_GLANCE_MS) {
-    return seen.reach
-  }
-  return null
 }

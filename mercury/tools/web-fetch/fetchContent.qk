@@ -1,6 +1,9 @@
 const URL_CACHE_TTL_MS = 900000
 const URL_CACHE_MAX_SIZE = 52428800
 const MAX_URL_LENGTH = 2000
+const LINES_AROUND = 10
+const MAIN_SHARE_UNSAID = 25
+const NAMED_LINES = regex.compile("^#L(\\d+)(?:C\\d+)?(?:-L?(\\d+)(?:C\\d+)?)?$", "")
 
 type FetchedContent = {
   bytes: int,
@@ -51,7 +54,7 @@ door function remember(key: string, page: FetchedContent) {
 }
 
 function parseValidUrl(raw: string): webUrl.Url | null {
-  if (extractHtml.units(raw) > MAX_URL_LENGTH) {
+  if (utf8.count(raw) > MAX_URL_LENGTH) {
     return null
   }
   let start = 0
@@ -92,7 +95,7 @@ function parseValidUrl(raw: string): webUrl.Url | null {
       labels += 1
     }
   }
-  return labels < 2 ? null : parsed
+  return labels < 2 && !privateHost.thisComputer(parsed.hostname) ? null : parsed
 }
 
 function isPreapprovedUrl(raw: string): bool {
@@ -105,17 +108,17 @@ function parseCharset(contentType: string): string {
   let at = lower.indexOf(";")
   while (at != -1) {
     let j = at + 1
-    while (j < lower.length && jsSpace.ascii(lower.charCodeAt(j))) {
+    while (j < lower.length && asciiKinds.blank(lower.charCodeAt(j))) {
       j += 1
     }
     if (lower.startsWith("charset", j)) {
       j += 7
-      while (j < lower.length && jsSpace.ascii(lower.charCodeAt(j))) {
+      while (j < lower.length && asciiKinds.blank(lower.charCodeAt(j))) {
         j += 1
       }
       if (j < lower.length && lower[j] == "=") {
         j += 1
-        while (j < lower.length && jsSpace.ascii(lower.charCodeAt(j))) {
+        while (j < lower.length && asciiKinds.blank(lower.charCodeAt(j))) {
           j += 1
         }
         let value = ""
@@ -124,7 +127,7 @@ function parseCharset(contentType: string): string {
           value = lower.slice(j + 1, close == -1 ? lower.length : close)
         } else {
           let k = j
-          while (k < lower.length && lower[k] != ";" && !jsSpace.ascii(lower.charCodeAt(k))) {
+          while (k < lower.length && lower[k] != ";" && !asciiKinds.blank(lower.charCodeAt(k))) {
             k += 1
           }
           value = lower.slice(j, k)
@@ -138,8 +141,40 @@ function parseCharset(contentType: string): string {
   return "utf-8"
 }
 
+function written(bytes: string): string {
+  const head = bytes.slice(0, 2048).toLowerCase()
+  let at = head.indexOf("<meta")
+  while (at != -1) {
+    const close = head.indexOf(">", at)
+    const tag = head.slice(at, close == -1 ? head.length : close)
+    let j = tag.indexOf("charset")
+    if (j != -1) {
+      j += 7
+      while (j < tag.length && asciiKinds.blank(tag.charCodeAt(j))) {
+        j += 1
+      }
+      if (j < tag.length && tag[j] == "=") {
+        j += 1
+        while (j < tag.length && (asciiKinds.blank(tag.charCodeAt(j)) || tag[j] == "\"" || tag[j] == "'")) {
+          j += 1
+        }
+        let k = j
+        while (k < tag.length && !asciiKinds.blank(tag.charCodeAt(k)) && tag[k] != "\"" && tag[k] != "'" && tag[k] != ";" && tag[k] != "/") {
+          k += 1
+        }
+        if (k > j) {
+          return tag.slice(j, k)
+        }
+      }
+    }
+    at = close == -1 ? -1 : head.indexOf("<meta", close)
+  }
+  return ""
+}
+
 function decodeText(bytes: string, contentType: string): string fails fetchTransport.Egress {
-  const label = parseCharset(contentType)
+  const named = contentType.toLowerCase().includes("charset") ? "" : encodingIndexes.encoding(written(bytes))
+  const label = named == "" || named == "replacement" || named.startsWith("utf-16") ? parseCharset(contentType) : named
   const name = encodingIndexes.encoding(label)
   if (name == "" || name == "replacement") {
     fail fetchTransport.Egress { message: resultText.format(webFetchResultWords.UNSUPPORTED_ENCODING, [["label", label]]) }
@@ -161,10 +196,11 @@ function binary(bytes: string, contentType: string, response: fetchTransport.Fet
   let content = ""
   if (contentType.includes("application/pdf")) {
     try {
-      const doc = pdfText.extractPdfText(persisted.filepath, mediaLimits.PDF_MAX_EXTRACT_SIZE)
+      const saved = judgedFile.own(persisted.filepath)
+      const doc = pdfText.extractPdfText(saved, mediaLimits.PDF_MAX_EXTRACT_SIZE)
       const page = doc.pages.find(p => p.pageNumber == 1) ?? doc.pages.at(0)
       if (page != null && !page.hasTextLayer) {
-        const recognised = ocr.recognisePdfPage(persisted.filepath, bytes, 1)
+        const recognised = ocr.recognisePdfPages(saved, bytes, [1], true)[0]
         if (recognised.ok) content = ocr.renderOcr(recognised)
         else notice = webResultText.raw(recognised.message)
       } else if (page != null) {
@@ -187,14 +223,19 @@ function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shel
     fail fetchTransport.Egress { message: webFetchResultWords.INVALID_URL }
   }
   const key = cacheKey(url)
-  const hit = cached(key)
+  const own = privateHost.thisComputer(parsed.hostname)
+  const hit = own ? null : cached(key)
   if (hit != null) {
     return { redirect: null, page: hit }
   }
-  let fetchUrl = webUrl.href(parsed.protocol == "http:" ? { ...parsed, protocol: "https:", port: parsed.port == "443" ? "" : parsed.port } : parsed)
+  let fetchUrl = webUrl.href(parsed.protocol == "http:" && !own ? { ...parsed, protocol: "https:", port: parsed.port == "443" ? "" : parsed.port } : parsed)
   const arxiv = structuredHosts.arxivPaperUrl(fetchUrl)
   if (arxiv != "") {
     fetchUrl = arxiv
+  }
+  const file = structuredHosts.plainFileUrl(fetchUrl)
+  if (file != "") {
+    fetchUrl = file
   }
   const structured = structuredHosts.tryStructuredFetch(fetchUrl)
   if (structured != null) {
@@ -210,25 +251,32 @@ function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shel
   const contentType = pdf ? "application/pdf" : fetchTransport.header(response.headers, "content-type").toLowerCase()
   if (mcpOutputStorage.isBinaryContentType(contentType)) {
     const page = binary(raw, contentType, response)
-    remember(key, page)
+    if (!own) {
+      remember(key, page)
+    }
     return { redirect: null, page }
   }
   const decoded = decodeText(raw, contentType)
   let content = decoded
   let notice = webResultText.raw("")
-  let cacheable = true
-  if (contentType.includes("text/html")) {
+  let cacheable = !own
+  if (contentType.includes("text/html") || contentType.includes("application/xhtml+xml")) {
     const access = pageAccess.pageAccessNotice(decoded)
     if (access != null) {
       fail fetchErrors.FetchRefused { code: response.status, message: access }
     }
     const extracted = extractHtml.extractMainHtml(decoded)
-    content = jsSpace.trim(turndown.turndown(extracted.html))
+    const turned = turndown.turndown(extracted.html, response.url, turndown.tongueOf(decoded))
+    content = jsSpace.trim(turned.text)
+    const main = fetchResultText.webFetchMainText(extracted.shown, extracted.total, extracted.left)
+    notice = fetchResultText.webFetchNotes([extracted.shown * 100 >= extracted.total * MAIN_SHARE_UNSAID ? { today: main.today, text: "" } : main, ...fetchResultText.webFetchLeftOut(turned)])
     if (extracted.sparse) {
       const rendered = chromiumRead.read(response.url, use, webFetchResultWords.CHROMIUM_RENDER, 1)
       const shown = rendered.page
       if (shown != null) {
-        remember(key, shown)
+        if (cacheable) {
+          remember(key, shown)
+        }
         return { redirect: null, page: shown }
       }
       const page = webUrl.parse(response.url)
@@ -243,6 +291,14 @@ function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shel
       }
     }
   }
+  if (file != "") {
+    const part = namedLines(content, parsed.hash)
+    content = part.content
+    notice = part.count == 0 ? fetchResultText.webFetchFile(file) : fetchResultText.webFetchFileLines(part.from, part.to, part.count, file)
+  }
+  if (own && (response.status < 200 || response.status >= 300)) {
+    notice = webResultText.raw(`HTTP ${response.status}`)
+  }
   const page: FetchedContent = { bytes: raw.length, code: response.status, codeText: response.statusText, content, contentType, notice, persistedPath: "", persistedSize: 0 }
   if (cacheable) {
     remember(key, page)
@@ -250,25 +306,46 @@ function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shel
   return { redirect: null, page }
 }
 
+type NamedLines = { content: string, from: int, to: int, count: int }
+
+function namedLines(content: string, hash: string): NamedLines {
+  const named = regex.find(NAMED_LINES, hash, 0)
+  const lines = content.split("\n")
+  const first = named == null ? 0 : parseInt(regex.group(named, hash, 1) ?? "") ?? 0
+  if (named == null || first < 1 || first > lines.length) {
+    return { content, from: 0, to: 0, count: 0 }
+  }
+  const last = max(first, parseInt(regex.group(named, hash, 2) ?? "") ?? first)
+  const from = max(1, first - LINES_AROUND)
+  const to = min(lines.length, last + LINES_AROUND)
+  return { content: lines.slice(from - 1, to).map((line, k) => `${from + k}\t${line}`).join("\n"), from, to, count: lines.length }
+}
+
 function blankPage(): FetchedContent {
   return { bytes: 0, code: 0, codeText: "", content: "", contentType: "", notice: webResultText.raw(""), persistedPath: "", persistedSize: 0 }
 }
 
-function attempt(call: utilityModel.UtilityCall, userPrompt: string): string uses files, shell, screen, network, clock, random, secrets fails Unanswered {
+function attempt(call: utilityModel.UtilityCall, userPrompt: string): resultText.Pair uses files, shell, screen, network, clock, random, secrets fails Unanswered {
   const opened = callModelRouter.open(call.model, call.effortValue ?? "") catch (e: callModelRouter.Refused) {
     fail Unanswered { reason: webResultText.raw(callModelRouter.words(e)) }
   }
   const request: dialog.Request = { model: opened.selector, systemPrompt: [], history: [{ role: "user", parts: [dialog.text(userPrompt)] }], tools: [], maxOutput: call.maxOutputTokensOverride ?? 0, effort: call.effortValue ?? "", querySource: "web_fetch_apply", enablePromptCaching: false, thinking: call.thinkingConfig.type == "disabled" ? "" : "session" }
-  const reply = sideQuestion.sent(opened.target, request)
-  const text = sideQuestion.textOf(reply)
+  let text = ""
+  let cut = false
+  try {
+    text = sideQuestion.ask(opened.target, request)
+  } catch (e: sideQuestion.Cut) {
+    text = e.text
+    cut = true
+  } catch (e: sideQuestion.Refused) {
+    const said = e.fault.message != "" ? e.fault.message : jsSpace.trim(e.text)
+    fail Unanswered { reason: said == "" ? webFetchResultWords.NO_TEXT_REPLY : webResultText.raw(said) }
+  }
   if (jsSpace.trim(text) == "") {
-    const fault = reply.fault
-    fail Unanswered { reason: fault != null && fault.message != "" ? webResultText.raw(fault.message) : webFetchResultWords.NO_TEXT_REPLY }
+    fail Unanswered { reason: webFetchResultWords.NO_TEXT_REPLY }
   }
-  if (reply.fault != null) {
-    fail Unanswered { reason: webResultText.raw(text) }
-  }
-  return text
+  const reading = fetchResultText.webFetchModelReading(text)
+  return cut ? webResultText.join([reading, providerResultWords.CUT_TEXT], "\n\n") : reading
 }
 
 failure Unanswered { reason: resultText.Pair }
@@ -282,7 +359,7 @@ function applyPromptToMarkdown(ownModel: string, prompt: string, markdown: strin
   const primary = utilityModel.utilityCallFor(ownModel, false)
   let primaryReason = webResultText.raw("")
   try {
-    return fetchResultText.webFetchModelReading(attempt(primary, userPrompt))
+    return attempt(primary, userPrompt)
   } catch (e: Unanswered) {
     primaryReason = e.reason
   }
@@ -291,7 +368,7 @@ function applyPromptToMarkdown(ownModel: string, prompt: string, markdown: strin
   }
   let fallbackReason = webResultText.raw("")
   try {
-    return fetchResultText.webFetchModelReading(attempt(utilityModel.utilityCallFor(ownModel, true), userPrompt))
+    return attempt(utilityModel.utilityCallFor(ownModel, true), userPrompt)
   } catch (e: Unanswered) {
     fallbackReason = e.reason
   }

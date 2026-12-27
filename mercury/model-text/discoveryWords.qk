@@ -1,26 +1,28 @@
-const DEFERRED_TOOLS_ANNOUNCEMENT_HEAD: resultText.Pair = { today: "Deferred tools: offered in this session, but their definitions are not loaded. To call one, first load it with ToolSearch — query \"select:<name>\", or \"select:<name>,<name>\" for several — then call it.", text: "Deferred tools: available in this session but not loaded. First use ToolSearch with query \"select:<name>\" or \"select:<name>,<name>\" for more than one. Then call the tool." }
+const DEFERRED_TOOLS_ANNOUNCEMENT_HEAD = "You can load these tools with ToolSearch, query `select:<name>,<name>`, and then call them:"
 
-const DEFERRED_TOOLS_REMOVED_HEAD: resultText.Pair = { today: "The following deferred tools are no longer available in this session (their server disconnected or the operator turned them off). Do not search for them — ToolSearch will return no match:", text: "These deferred tools are not available now. The server connection closed or the operator disabled them. Do not search for them. ToolSearch gives no match:" }
+const DEFERRED_TOOLS_REMOVED_HEAD = "These deferred tools are not available now. The server connection closed or the operator disabled them. Do not search for them. ToolSearch gives no match:"
 
-const DEFERRED_TOOLS_GONE_HEAD: resultText.Pair = { today: "The following tools are no longer available in this session:", text: "These tools are no longer available in this session:" }
+const SERVER_LISTED_TOOLS = "A tool without its parameters is available but not loaded. Before the first call, load it with the tool-search tool. Use the tool name as the pattern, for example WebFetch. The pattern matches the name and description together. Do not use ^ or $. Then call the tool as usual.\n\nSearch results stay loaded. Call those tools directly. No result for a tool means it is already loaded, not gone."
 
-const SERVER_SEARCH_ANNOUNCEMENT_HEAD: resultText.Pair = { today: "The following tools are available in this session but their definitions are not loaded yet. Before the first call to one, load it with the tool-search tool: pass the tool name as the pattern (a plain unanchored name such as WebFetch — the pattern is matched against the name and description together, so never use ^ or $), then call the tool as usual. A tool the search has returned stays loaded: call it directly from then on. A later search that returns nothing for it means it is already loaded, not that it is gone. The tools:", text: "These tools are available but not loaded. Before the first call, load the tool with the tool-search tool. Use the tool name as the pattern, for example WebFetch. The pattern matches the name and description together. Do not use ^ or $. Then call the tool as usual.\n\nSearch results stay loaded. Call those tools directly. No result for one of these tools means it is already loaded, not gone. Tools:" }
+const SERVER_SEARCH_ANNOUNCEMENT_HEAD = "These tools are available but not loaded. Before the first call, load the tool with the tool-search tool. Use the tool name as the pattern, for example WebFetch. The pattern matches the name and description together. Do not use ^ or $. Then call the tool as usual.\n\nSearch results stay loaded. Call those tools directly. No result for one of these tools means it is already loaded, not gone. Tools:"
 
-const HARNESS_MAP_ADDED_HEAD: resultText.Pair = { today: "Mercury harness update — the following surfaces just became AVAILABLE in this session:", text: "Mercury harness update: these functions are now available in this session:" }
+const HARNESS_MAP_ADDED_HEAD = "Mercury harness update: these functions are now available in this session:"
 
-const HARNESS_MAP_REMOVED_HEAD: resultText.Pair = { today: "Mercury harness update — the following surfaces are no longer available (their harness-map lines no longer apply):", text: "Mercury harness update: these functions are no longer available. Their harness map entries no longer apply:" }
+const HARNESS_MAP_REMOVED_HEAD = "Mercury harness update: these functions are no longer available. Their harness map entries no longer apply:"
 
-const MCP_INSTRUCTIONS_HEAD: resultText.Pair = { today: "# MCP server instructions\n\nEach server below says how its tools and resources are used:", text: "# MCP server instructions\n\nEach server specifies how to use its tools and resources:" }
+const MCP_INSTRUCTIONS_HEAD = "# MCP server instructions\n\nEach server specifies how to use its tools and resources:"
 
-const MCP_INSTRUCTIONS_REMOVED_HEAD: resultText.Pair = { today: "MCP servers gone from this session; their instructions above no longer hold:", text: "These MCP servers left this session. Their previous instructions no longer apply:" }
+const MCP_INSTRUCTIONS_REMOVED_HEAD = "These MCP servers left this session. Their previous instructions no longer apply:"
 
-const DIAGNOSTICS: resultText.Pair = { today: "<new-diagnostics>New diagnostics from the language server:\n\n{summary}</new-diagnostics>", text: "<new-diagnostics>New language server diagnostics:\n\n{summary}</new-diagnostics>" }
+const MCP_SERVERS_OFFERED = "The project also has these MCP servers. They are off. The operator can enable them in `/mcp`: "
 
-const DIAGNOSTICS_SILENT: resultText.Pair = { today: "<new-diagnostics>\n\nThe language server {server} gives no answer. There are no diagnostics for this change now. You get them after the server answers.\n\n</new-diagnostics>", text: "<new-diagnostics>\n\nThe language server {server} gives no answer. There are no diagnostics for this change now. You get them after the server answers.\n\n</new-diagnostics>" }
+const DIAGNOSTICS = "New diagnostics:\n{summary}"
 
-const TASKS: resultText.Pair = { today: "Task list idle: if tracked progress helps here, use {createTool} and {updateTool} (in_progress on start, completed on finish); clean up stale items.\n", text: "Task list idle. If you need progress records, use {createTool} and {updateTool} (`in_progress` at start, `completed` at finish). Remove stale items.\n" }
+const DIAGNOSTICS_SILENT = "The language server {server} gives no answer. There are no diagnostics for this change now. You get them after the server answers."
 
-const TASK_LIST: resultText.Pair = { today: "\n\nCurrent tasks:\n\n", text: "\n\nCurrent tasks:\n\n" }
+const TASKS = "Task list idle. If you need progress records, use {createTool} and {updateTool} (`in_progress` at start, `completed` at finish). Remove stale items.\n"
+
+const TASK_LIST = "\n\nCurrent tasks:\n\n"
 
 const TOOL_MISS: resultText.Pair = { today: "Nothing was loaded: this session has no tool named {misses}. Retry with the names as the \"Deferred tools:\" list spells them.", text: "No tool named {misses} in this session. No tool loaded. Retry with the exact names in \"Deferred tools:\"." }
 

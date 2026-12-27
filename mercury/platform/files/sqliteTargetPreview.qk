@@ -11,13 +11,8 @@ type Classified = { kind: RichFormatKind, ext: string }
 
 type ContainerRefusal = { message: string }
 
-function lowerName(filePath: string): string {
-  const parts = filePath.split("\\").join("/").split("/")
-  return parts[parts.length - 1].toLowerCase()
-}
-
 function classifyRichFormatExtension(filePath: string): Classified | null {
-  const name = lowerName(filePath)
+  const name = filesPath.lastName(filePath).toLowerCase()
   if (name.endsWith(".tar.gz")) {
     return { kind: "archive", ext: "tar.gz" }
   }
@@ -32,7 +27,7 @@ function classifyRichFormatExtension(filePath: string): Classified | null {
   if (["sqlite", "sqlite3", "db"].includes(ext)) {
     return { kind: "sqlite", ext }
   }
-  if (["docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "rtf"].includes(ext)) {
+  if (ext != "pdf" && documentText.SEARCHABLE_DOCUMENT_EXTENSIONS.includes(ext)) {
     return { kind: "document", ext }
   }
   return null
@@ -61,6 +56,10 @@ function statBoundedContainer(filePath: string, maximum: int): int uses files fa
   const st = files.stat(filePath) catch {
     fail ContainerRefusal { message: prompts.notRegularFileAt(filePath) }
   }
+  return boundedContainer(filePath, st, maximum)
+}
+
+function boundedContainer(filePath: string, st: files.Stat, maximum: int): int fails ContainerRefusal {
   if (st.kind != "file") {
     fail ContainerRefusal { message: prompts.notRegularFileAt(filePath) }
   }
@@ -121,36 +120,8 @@ const ZIP_NAME_EMPTY_SEGMENT = regex.compile("(?:^|\\/)\\.?(?:\\/|$)", "")
 
 type StructuredWriteTarget = { kind: "zip-entry" | "sqlite-row" | "refused", hostPath: string, hostPart: string, rawPath: string, canonicalPath: string, entryName: string, table: string, selector: SqliteRowSelector, deleting: bool, reason: string, modelReason?: string }
 
-function hexValue(c: int): int {
-  if (c >= 48 && c <= 57) {
-    return c - 48
-  }
-  if (c >= 65 && c <= 70) {
-    return c - 55
-  }
-  if (c >= 97 && c <= 102) {
-    return c - 87
-  }
-  return -1
-}
-
-function percentDecoded(name: string): string {
-  let out = ""
-  let i = 0
-  while (i < name.length) {
-    if (name[i] == "%" && i + 2 < name.length && hexValue(name.charCodeAt(i + 1)) >= 0 && hexValue(name.charCodeAt(i + 2)) >= 0) {
-      out += String.fromCharCode(hexValue(name.charCodeAt(i + 1)) * 16 + hexValue(name.charCodeAt(i + 2)))
-      i += 3
-    } else {
-      out += name[i]
-      i += 1
-    }
-  }
-  return out
-}
-
 function zipEntryNameRefusal(name: string): resultText.Pair | null {
-  const decoded = percentDecoded(name)
+  const decoded = percent.decoded(name)
   if (regex.test(ZIP_NAME_CONTROL, name) || regex.test(ZIP_NAME_CONTROL, decoded)) {
     return writeResult.zipNameControl(name)
   }
@@ -244,11 +215,6 @@ function parseStructuredWriteTarget(rawPath: string, cwd: string): StructuredWri
     return { ...refused, kind: "sqlite-row", table: parsed.table, selector, deleting }
   }
   return null
-}
-
-function hostPathOfWriteTarget(rawPath: string, cwd: string): string uses files, shell {
-  const parsed = parseStructuredWriteTarget(rawPath, cwd)
-  return parsed == null ? filesPath.expandPath(rawPath, cwd) : parsed.hostPath
 }
 
 function expandStructuredTargetPath(rawPath: string, cwd: string): string uses files, shell {

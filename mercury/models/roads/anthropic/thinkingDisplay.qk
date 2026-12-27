@@ -24,8 +24,8 @@ function resolveThinkingDisplaySetting(raw: string | null): ThinkingDisplaySetti
   return { display: "summarized", explicit: false }
 }
 
-function summaryRoute(road: anthropicClient.Road): string uses shell {
-  return `${shell.env("ANTHROPIC_BASE_URL") ?? ""} ${road.kind == "claude" ? "subscription" : "key"}`
+function summaryRoute(target: route.Target, road: anthropicClient.Road): string uses shell {
+  return `${messagesDoor.home(target) ? shell.env("ANTHROPIC_BASE_URL") ?? "" : target.host} ${road.kind == "claude" ? "subscription" : "key"}`
 }
 
 door function applyThinkingDisplay(target: route.Target, road: anthropicClient.Road, summaries: bool): ThinkingDisplay | null uses shell, files {
@@ -33,16 +33,16 @@ door function applyThinkingDisplay(target: route.Target, road: anthropicClient.R
   if (setting.display == null) {
     return null
   }
-  if (setting.display == "updates") {
+  if (setting.display == "updates" && messagesDoor.home(target)) {
     return factsCapabilities.modelNarratesInThinkingBlocks(target.model) ? "updates" : null
   }
   if (!summaries || !factsCapabilities.modelThinkingDisplayDefaultsOmitted(target.model)) {
     return null
   }
-  if (!setting.explicit && !providers.isFirstPartyAnthropicBaseUrl()) {
+  if (!setting.explicit && messagesDoor.home(target) && !providers.isFirstPartyAnthropicBaseUrl()) {
     return null
   }
-  if (refusedRoutes.includes(summaryRoute(road))) {
+  if (refusedRoutes.includes(summaryRoute(target, road))) {
     return null
   }
   return "summarized"
@@ -73,8 +73,8 @@ function wordByte(c: int): bool {
   return (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || c == 95
 }
 
-door function noteThinkingSummariesRefused(road: anthropicClient.Road) uses shell {
-  const key = summaryRoute(road)
+door function noteThinkingSummariesRefused(target: route.Target, road: anthropicClient.Road) uses shell {
+  const key = summaryRoute(target, road)
   if (!refusedRoutes.includes(key)) {
     refusedRoutes.push(key)
   }

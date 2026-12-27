@@ -6,7 +6,6 @@ const LATEST_PROTOCOL_VERSION = "2025-11-25"
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"]
 const CLIENT_INFO = `{"name":"mercury","title":"Mercury","version":"${product.MERCURY_VERSION}","description":"Mercury, an agentic coding harness"}`
 const CLIENT_CAPABILITIES = "{\"roots\":{},\"elicitation\":{\"form\":{},\"url\":{}}}"
-const UNSUPPORTED_PROTOCOL_VERSION = -32004
 const METHOD_NOT_FOUND = -32601
 const URL_ELICITATION_REQUIRED = -32042
 
@@ -85,7 +84,7 @@ function answerServerRequest(method: string, id: string): string uses files, she
 }
 
 function rootsList(): string uses files, shell {
-  let roots: string[] = [fileUrl(filesCwd.getOriginalCwd())]
+  let roots: string[] = [hostPaths.pathToFileURL(processState.getProjectRoot())]
   if (flagRegistry.flagEnabled("MERCURY_MCP_ROOTS_WIDE")) {
     add(roots, filesCwd.getCwd(""))
     for (const root of tempRoots()) {
@@ -99,12 +98,9 @@ function rootsList(): string uses files, shell {
   return `{"roots":[${items.join(",")}]}`
 }
 
-function add(mut roots: string[], path: string) uses files {
-  let stripped = path
-  while (stripped.length > 0 && (stripped.endsWith("/") || stripped.endsWith("\\"))) {
-    stripped = stripped.slice(0, stripped.length - 1)
-  }
-  const uri = fileUrl(stripped == "" ? path : stripped)
+function add(mut roots: string[], path: string) uses files, shell {
+  const whole = hostPaths.pathToFileURL(path)
+  const uri = whole.endsWith("/") && !whole.endsWith(":/") && whole != "file:///" ? whole.slice(0, whole.length - 1) : whole
   if (!roots.includes(uri)) {
     roots.push(uri)
   }
@@ -119,25 +115,6 @@ function tempRoots(): string[] uses files, shell {
     tmp = tmp.slice(0, tmp.length - 1)
   }
   return [tmp, "/tmp", "/private/tmp"]
-}
-
-function fileUrl(path: string): string uses files {
-  const HEX = "0123456789ABCDEF"
-  const windows = files.system() == "windows"
-  let shaped = windows ? path.split("\\").join("/") : path
-  if (windows && !shaped.startsWith("/")) {
-    shaped = `/${shaped}`
-  }
-  let out = "file://"
-  for (const b of shaped.bytes()) {
-    const c = String.fromCharCode(b)
-    if (b <= 32 || b >= 127 || c == "\"" || c == "#" || c == "%" || c == "<" || c == ">" || c == "?" || c == "`" || c == "{" || c == "}" || (!windows && c == "\\")) {
-      out += `%${HEX[b >> 4]}${HEX[b & 15]}`
-    } else {
-      out += c
-    }
-  }
-  return out
 }
 
 function withoutNullKeys(value: json.Value): json.Value {

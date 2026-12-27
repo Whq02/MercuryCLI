@@ -86,7 +86,8 @@ function buildSessionOption(filePath: string, operation: string): SessionOption 
   if (!remote && operation != "read") {
     const home = settings.home() ?? ""
     if (home != "" && strictlyInside(filePath, home)) {
-      return ownSettings(editGrant(`${filesPath.toTildePath(home).split("\\").join("/")}/**`))
+      const own = filesystem.pathPattern(filesPath.toTildePath(home))
+      return own == null ? null : ownSettings(editGrant(`${own}/**`))
     }
     const configHome = projectConfigHomeOf(filePath)
     if (configHome != "") {

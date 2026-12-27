@@ -1,0 +1,52 @@
+const WITHIN_MS = 3000
+const LEAST_MS = 300
+const IN_HAND_MS = 6000
+const AWAKE_AGAIN_MS = 300000
+
+let told = false
+let backAt: clock.Awake | null = null
+
+door function may(now: clock.Awake): bool {
+  const back = backAt
+  return !told || (back != null && now >= back + AWAKE_AGAIN_MS)
+}
+
+door function sent() {
+  told = true
+  backAt = null
+}
+
+door function back(now: clock.Awake) {
+  backAt = now
+}
+
+door function phoneCame() {
+  told = false
+}
+
+function knows(push: json.Value): bool {
+  const mark = wirecore.at(push, "asleep")
+  return mark != null && mark.kind == "bool" && mark.bool
+}
+
+function inHand(device: string, now: clock.Mark): bool {
+  return machine.all().some(socket => socket.greeted?.device == device && socket.hiddenAt == null && now - socket.heardAt < IN_HAND_MS)
+}
+
+function tell() uses files, shell, network, clock, random {
+  if (!may(clock.awake()) || !directory.worksOrWaits()) {
+    return
+  }
+  const computer = door.machine()
+  const end = clock.mark() + WITHIN_MS
+  for (const phone of pairing.saved()) {
+    const push = phone.push
+    const to = push == null || !knows(push) ? null : webPush.subscriptionOf(push)
+    const left = end - clock.mark()
+    if (to == null || left < LEAST_MS || inHand(phone.device, clock.mark())) {
+      continue
+    }
+    sent()
+    webPush.sendAsleep(door.folderOf(), to, `${noticeWords.title(computer.name)} is asleep`, `/m/${computer.id}`, left)
+  }
+}

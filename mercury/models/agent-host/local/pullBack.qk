@@ -4,17 +4,22 @@ type PulledCommit = { id: string, subject: string }
 
 type PulledLink = { path: string, target: string, kind: "symlink" | "gitlink" }
 
+type Rest = { ref: string, commit: string, files: int, left: int }
+
 type PulledBack = {
   ref: string,
   head: string,
   commits: int,
   log: PulledCommit[],
+  rest?: Rest,
   steers?: string[],
   links?: PulledLink[],
   collides?: string[][],
   controlChars?: string[],
   uninspected?: string
 }
+
+type Pull = { back: PulledBack | null, kept: bool }
 
 type Inspected = { log: PulledCommit[], steers: string[], links: PulledLink[], collides: string[][], controlChars: string[] }
 
@@ -40,7 +45,21 @@ const MAX_INSPECT_BYTES = 67108864
 
 const GIT_MS = 120000
 
+const NO_FETCH_HEAD_FROM = [2, 29]
+
 const BUNDLE_HEADERS = ["# v2 git bundle\n", "# v3 git bundle\n"]
+
+const REST_REF = "refs/mercury/rest"
+
+const LAST_PULL_MS = 10000
+
+const REST_SECONDS = 6
+
+const REST_FILES = 3000
+
+const REST_FILE_KB = 4096
+
+const REST_LOST = 9
 
 function stripControlChars(text: string): string {
   return regex.replace(CONTROL_RUNS, text, " ").trim()
@@ -95,7 +114,7 @@ function isSteeringPath(path: string, referenced: string[], hooksDir: string | n
 }
 
 function gitRaw(repo: string, args: string[]): string uses files, shell fails Uninspectable {
-  const ran = shell.run(["git", ...args], { timeout: GIT_MS, env: computeTransport.cloudGitEnv(), cwd: repo }) catch {
+  const ran = shell.run(spawnArgs.ownGit(args, repo), { timeout: GIT_MS, env: computeTransport.cloudGitEnv(), cwd: repo }) catch {
     fail Uninspectable { message: "git failed" }
   }
   if (ran.stdout.length > MAX_INSPECT_BYTES) {
@@ -137,10 +156,6 @@ function parseLsTree(text: string): TreeEntry[] {
   return out
 }
 
-function parseNulPaths(text: string): string[] {
-  return text.split("\u{0}").filter(path => path != "")
-}
-
 function referencedCommandPaths(entries: TreeEntry[], contents: string[]): string[] {
   let known: string[] = []
   for (const entry of entries) {
@@ -160,8 +175,8 @@ function referencedCommandPaths(entries: TreeEntry[], contents: string[]): strin
 }
 
 function inspectPulled(repo: string, base: string, ref: string, told: string[]): Inspected uses files, shell fails Uninspectable {
-  const logText = gitRaw(repo, ["log", "-z", "--format=%H%x1f%s", ...told])
-  const changed = parseNulPaths(gitRaw(repo, ["diff", "--name-only", "-z", "--no-renames", base, ref]))
+  const logText = told.length == 0 ? "" : gitRaw(repo, ["log", "-z", "--format=%H%x1f%s", ...told])
+  const changed = strings.nulParts(gitRaw(repo, ["diff", "--name-only", "-z", "--no-renames", base, ref]))
   const refEntries = parseLsTree(gitRaw(repo, ["ls-tree", "-r", "-z", ref]))
   const baseEntries = parseLsTree(gitRaw(repo, ["ls-tree", "-r", "-z", base]))
   const hooksDir = repoHooksDir(repo)
@@ -252,6 +267,37 @@ function pullBackRef(lease: string): string {
   return `refs/mercury/cloud/${lease}/head`
 }
 
+function restRef(lease: string): string {
+  return `refs/mercury/cloud/${lease}/rest`
+}
+
+function restAt(repo: string, lease: string, stopped: () => bool): Rest | null uses files, shell {
+  const ref = restRef(lease)
+  const run: computeTransport.RunInput = { cwd: repo, inputFile: null, outputFile: null }
+  try {
+    const commit = computeTransport.checked("git", ["rev-parse", "--verify", "--quiet", ref], run, stopped)
+    const files = strings.nulParts(computeTransport.checked("git", ["diff", "--name-only", "-z", "--no-renames", `${ref}^`, ref], run, stopped)).length
+    return { ref, commit, files, left: int(computeTransport.checked("git", ["log", "-1", "--format=%b", ref], run, stopped)) ?? 0 }
+  } catch (e: computeTransport.ComputeFailed | computeTransport.ComputeStopped) {
+    return null
+  }
+}
+
+function restOnMachine(target: hostSsh.SshTarget): string {
+  const inner = `g=$(git rev-parse --absolute-git-dir); export GIT_INDEX_FILE="$g/mercury-rest"
+names() { git ls-files -o --exclude-standard -z; }
+count() { names | tr -dc '\\000' | wc -c; }
+cp "$g/index" "$GIT_INDEX_FILE" 2>/dev/null || git read-tree HEAD
+git add -u .
+n=$(count)
+if [ "$n" -gt 0 ] && [ "$n" -le ${REST_FILES} ]; then
+  names | tr '\\000\\n' '\\n\\000' | sed 's,^,./,' | tr '\\000\\n' '\\n\\000' | xargs -0 sh -c 'find "$@" -maxdepth 0 ! -type d -size -${REST_FILE_KB + 1}k -print0' sh | git update-index --add -z --stdin
+fi
+tree=$(git write-tree); left=$(count)
+if [ "$tree" != "$(git rev-parse 'HEAD^{tree}')" ] || [ "$left" -gt 0 ]; then git commit-tree "$tree" -p HEAD -m 'Work that was not committed' -m "$left"; fi`
+  return `rest=$(${runnerWorkspace.within(target, `${REST_SECONDS}`, 0)} sh -ec ${shellQuoting.posixSingleQuote(inner)}) || lost=${REST_LOST}`
+}
+
 function assertBundleHeader(bundle: string) uses files fails computeTransport.ComputeFailed {
   const head = files.part(bundle, 0, 16) catch {
     ""
@@ -261,9 +307,13 @@ function assertBundleHeader(bundle: string) uses files fails computeTransport.Co
   }
 }
 
+function follows(repo: string, older: string, newer: string, stopped: () => bool): bool uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  return computeTransport.execute("git", ["merge-base", "--is-ancestor", older, newer], { cwd: repo, inputFile: null, outputFile: null }, stopped).code == 0
+}
+
 function baseUnder(repo: string, base: string, ref: string, sent: string[], stopped: () => bool): string uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
   for (let at = sent.length - 1; at >= 0; at -= 1) {
-    if (computeTransport.execute("git", ["merge-base", "--is-ancestor", sent[at], ref], { cwd: repo, inputFile: null, outputFile: null }, stopped).code == 0) {
+    if (follows(repo, sent[at], ref, stopped)) {
       return sent[at]
     }
   }
@@ -272,18 +322,25 @@ function baseUnder(repo: string, base: string, ref: string, sent: string[], stop
 
 function fetchRunnerBundle(repo: string, bundle: string, lease: string, base: string, since: string, sent: string[] | null, stopped: () => bool): PulledBack uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
   assertBundleHeader(bundle)
-  const ref = pullBackRef(lease)
   const run: computeTransport.RunInput = { cwd: repo, inputFile: null, outputFile: null }
-  computeTransport.checked("git", ["-c", "fetch.fsckObjects=true", "-c", "transfer.fsckObjects=true", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--end-of-options", bundle, `+HEAD:${ref}`], run, stopped)
-  const head = computeTransport.checked("git", ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], run, stopped)
+  const heads = computeTransport.checked("git", ["bundle", "list-heads", bundle], run, stopped).split("\n")
+  const made = heads.some(line => line.endsWith(" HEAD"))
+  const unfinished = heads.some(line => line.endsWith(` ${REST_REF}`))
+  const ref = pullBackRef(lease)
+  const rest = restRef(lease)
+  const tip = unfinished ? rest : ref
+  computeTransport.checked("git", ["-c", "fetch.fsckObjects=true", "-c", "transfer.fsckObjects=true", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", ...(foldGit.gitOlderThan(NO_FETCH_HEAD_FROM) == null ? ["--no-write-fetch-head"] : []), bundle, ...(made ? [`+HEAD:${ref}`] : []), ...(unfinished ? [`+${REST_REF}:${rest}`] : [])], run, stopped)
+  const head = computeTransport.checked("git", ["rev-parse", "--verify", "--end-of-options", made ? `${ref}^{commit}` : `${rest}^`], run, stopped)
   const theirs = sent ?? []
   const own = [ref, `^${base}`, ...theirs.map(each => `^${each}`)]
-  const commits = int(computeTransport.checked("git", ["rev-list", "--count", "--end-of-options", ...own], run, stopped)) ?? 0
-  const inspected = inspectPulled(repo, baseUnder(repo, base, ref, theirs, stopped), ref, sent == null ? [`${since}..${ref}`] : own) catch (e: Uninspectable) {
-    const cause = e.message.toLowerCase().includes("maxbuffer") ? "it is too large" : stripControlChars(e.message).slice(0, 120)
-    return { ref, head, commits, log: [], uninspected: `what came back could not be inspected (${cause != "" ? cause : "git failed"}); nothing in it has been checked, so read every file before you merge` }
+  const commits = made ? int(computeTransport.checked("git", ["rev-list", "--count", ...own], run, stopped)) ?? 0 : 0
+  let pulled: PulledBack = { ref: made ? ref : "", head, commits, log: [], rest: unfinished ? restAt(repo, lease, stopped) : null }
+  const inspected = inspectPulled(repo, baseUnder(repo, base, tip, theirs, stopped), tip, !made ? [] : sent == null ? [`${since}..${ref}`] : own) catch (e: Uninspectable) {
+    const cause = e.message.toLowerCase().includes("maxbuffer") ? "it is too large" : utf8.slice(stripControlChars(e.message), 0, 120)
+    pulled.uninspected = `what came back could not be inspected (${cause != "" ? cause : "git failed"}); nothing in it has been checked, so read every file before you merge`
+    return pulled
   }
-  let pulled: PulledBack = { ref, head, commits, log: inspected.log }
+  pulled.log = inspected.log
   if (inspected.steers.length > 0) {
     pulled.steers = inspected.steers
   }
@@ -299,24 +356,38 @@ function fetchRunnerBundle(repo: string, bundle: string, lease: string, base: st
   return pulled
 }
 
-function pullBack(source: PullBackSource, repo: string, lease: string, held: string, stopped: () => bool): PulledBack | null uses files, shell, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
-  const q = boxExecution.shQuote
+function pullBack(source: PullBackSource, repo: string, lease: string, held: string, last: bool, stopped: () => bool): Pull uses files, shell, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  machineLine.sure(source.target)
+  const q = shellQuoting.posixSingleQuote
   const style = filesPath.style()
   const scratch = paths.join(style, filesPath.tmpdir(), `runner-pullback-${hash.hexOf(random.bytes(6))}`)
   folders.make(scratch) catch {
     fail computeTransport.ComputeFailed { message: `Could not make ${scratch} for the runner's commits.` }
   }
   const bundle = paths.join(style, scratch, "head.bundle")
-  let pulled: PulledBack | null = null
+  let pulled: Pull = { back: null, kept: last }
   try {
     const branch = source.branch
     const not = `${q(`^${source.base}`)}${branch == null ? "" : ` ${q(`^refs/remotes/origin/${branch}`)}`}`
-    computeTransport.remote(source.target, `set -eu; cd ${q(source.worktree)}; head=$(git rev-parse --verify HEAD); [ "$head" = ${q(held)} ] || [ -z "$(git rev-list -n 1 HEAD ${not})" ] || git bundle create --quiet - HEAD ${not}`, { cwd: null, inputFile: null, outputFile: bundle }, stopped)
+    const script = `set -eu; cd ${q(source.worktree)}; head=$(git rev-parse --verify HEAD); rest=; lost=0
+${last ? restOnMachine(source.target) : ""}
+if [ -n "$rest" ]; then git update-ref ${REST_REF} "$rest"; git bundle create - HEAD ${REST_REF} ${not}
+elif [ "$head" != ${q(held)} ] && [ -n "$(git rev-list -n 1 HEAD ${not})" ]; then git bundle create - HEAD ${not}; fi
+exit $lost`
+    const ran = computeTransport.execute("ssh", [...computeTransport.runnerSshArgs(source.target), computeTransport.onMachine(source.target, script)], { cwd: null, inputFile: null, outputFile: bundle }, stopped)
+    if (ran.code == REST_LOST) {
+      pulled.kept = false
+    } else {
+      computeTransport.answerOf("ssh", ran)
+    }
     const size = files.stat(bundle).size catch {
       0
     }
     if (size > 0) {
-      pulled = fetchRunnerBundle(repo, bundle, lease, source.base, held, source.sent?.(), stopped)
+      pulled.back = fetchRunnerBundle(repo, bundle, lease, source.base, held, source.sent?.(), stopped)
+    }
+    if (pulled.kept && pulled.back?.rest == null && restAt(repo, lease, stopped) != null) {
+      computeTransport.checked("git", ["update-ref", "-d", restRef(lease)], { cwd: repo, inputFile: null, outputFile: null }, stopped)
     }
   } finally {
     files.remove(bundle) catch {

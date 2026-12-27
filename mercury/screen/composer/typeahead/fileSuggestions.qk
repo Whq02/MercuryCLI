@@ -1,15 +1,24 @@
 type SuggestionItem = { id: string, displayText: string, description: string, score?: float }
 
+type Walked = { paths: string[], cut: bool }
+
 const RESULT_CAP = 15
 const GIT_TRACKED_TIMEOUT_MS = 5000
 const GIT_UNTRACKED_TIMEOUT_MS = 10000
 const WALK_TIMEOUT_MS = 10000
 const WALK_MAX_BUFFER = 67108864
 const REFRESH_FLOOR_MS = 5000
+const REFRESH_FLOOR_AFTER_CUT_MS = 600000
+const REFRESH_FLOOR_BY_FOLDER_MS = 60000
+const WALK_GRACE_MS = 500
+const REST_BETWEEN_BUILDS = 5
 const FILE_SUGGESTER_TIMEOUT_MS = 5000
 
 let index: fileIndex.FileIndex | null = null
 let indexedFiles: string[] = []
+let indexCut = false
+let byFolder = false
+let searchedByName = false
 let wanted = true
 let refreshInFlight = false
 let lastRefreshAt = 0
@@ -45,7 +54,7 @@ function topLevel(paths: string[], windows: bool): SuggestionItem[] {
       continue
     }
     seen.set(top, true)
-    items.push({ id: `file-${top}`, displayText: displaySuggestionPath(top, windows), description: "" })
+    items.push({ id: `file-${top}`, displayText: displaySuggestionPath(unicodeNormalize.normalize(top, "NFC"), windows), description: "" })
     if (items.length >= RESULT_CAP) {
       break
     }
@@ -62,6 +71,29 @@ function searched(held: fileIndex.FileIndex, partialPath: string, windows: bool,
     query = canonicalizeSuggestionPath(home, windows) + query.slice(1)
   }
   return fileIndex.search(held, query, RESULT_CAP).map(result => ({ id: `file-${result.path}`, displayText: displaySuggestionPath(result.path, windows), description: "", score: result.score }))
+}
+
+door function readsByFolder(): bool {
+  return byFolder
+}
+
+function suggestions(query: string, showOnEmpty: bool, windows: bool, home: string, now: int): SuggestionItem[] {
+  searchByName()
+  if (!readsByFolder()) {
+    return generateFileSuggestions(query, showOnEmpty, windows, home)
+  }
+  const listed = pathCompletion.getPathCompletions(query, RESULT_CAP, windows, home, now).map(item => ({ ...item, displayText: displaySuggestionPath(item.displayText, windows) }))
+  const known = listed.map(item => item.displayText)
+  return query == "" ? listed : [...listed, ...generateFileSuggestions(query, showOnEmpty, windows, home).filter(item => !known.includes(item.displayText))].slice(0, RESULT_CAP)
+}
+
+door function searchByName(): bool {
+  if (!searchedByName) {
+    searchedByName = true
+    wanted = true
+    chat.workDue()
+  }
+  return index == null
 }
 
 door function generateFileSuggestions(partialPath: string, showOnEmpty: bool, windows: bool, home: string): SuggestionItem[] {
@@ -134,7 +166,7 @@ function runFileSuggester(command: string, query: string): SuggestionItem[] uses
   fields.set("query", { kind: "string", string: query })
   const payload: json.Value = { kind: "map", map: fields }
   const run: commandRunner.CommandHookRun = { command, shell: "bash", name: "files.suggester", event: "files.suggester", index: 0, payloadJson: json.stringify(payload), timeoutMs: FILE_SUGGESTER_TIMEOUT_MS, source: { kind: "settings", layer: "", name: "", id: "", root: "" }, cwd: filesCwd.getCwd("") }
-  const end = commandRunner.finishCommandHook(commandRunner.startCommandHook(run, sessionId))
+  const end = commandRunner.runCommandHook(run, sessionId, () => false, 0)
   if (end.kind != "exited" || end.code != 0) {
     if (end.ending.detail != null) {
       debugLog.logForDebugging(`files.suggester failed: ${end.ending.detail}`, "error")
@@ -155,6 +187,11 @@ door function scanning(): bool {
   return index == null
 }
 
+door function growing(ticket: int): bool {
+  jobs.heeds(ticket)
+  return index == null || byFolder && refreshInFlight
+}
+
 door function files(): string[] {
   return indexedFiles
 }
@@ -163,7 +200,7 @@ function stamp(dir: string | null): int | null uses files {
   if (dir == null) {
     return null
   }
-  const info = files.stat(gitFilesystem.under(dir, "index")) catch {
+  const info = files.stat(filesPath.join(dir, "index")) catch {
     return null
   }
   return info.modified
@@ -171,6 +208,10 @@ function stamp(dir: string | null): int | null uses files {
 
 door function entered() {
   wanted = true
+}
+
+door function refreshWanted(): bool {
+  return wanted && (searchedByName || !byFolder) && !refreshInFlight
 }
 
 door function startBackgroundCacheRefresh(now: int): bool uses files, shell {
@@ -185,13 +226,20 @@ door function startBackgroundCacheRefresh(now: int): bool uses files, shell {
     indexHome = home
     index = null
     indexedFiles = []
+    indexCut = false
+    byFolder = projectBoundary.isHomeDirectory(cwd) || projectBoundary.isFilesystemRoot(cwd)
+    searchedByName = false
     cachedItems = []
     cachedBuild = -1
     suggesterQuery = null
     suggesterItems = []
   }
-  const due = index == null || now - lastRefreshAt >= REFRESH_FLOOR_MS
-  if (due) {
+  const due = index == null || now - lastRefreshAt >= (indexCut ? REFRESH_FLOOR_AFTER_CUT_MS : byFolder ? REFRESH_FLOOR_BY_FOLDER_MS : REFRESH_FLOOR_MS)
+  if (byFolder && !(searchedByName && due)) {
+    wanted = false
+    return false
+  }
+  if (due && !byFolder) {
     gitDirectory = gitFilesystem.resolveGitDir(cwd)
   }
   const current = stamp(gitDirectory)
@@ -229,7 +277,7 @@ function configFiles(windows: bool): string[] uses files, shell {
   return out
 }
 
-function buildIndexFrom(paths: string[], extra: string[], now: int) uses clock {
+function buildIndexFrom(paths: string[], extra: string[], cut: bool, now: int) uses clock {
   let seen: Map<string, bool> = new Map()
   let directories: string[] = []
   let started = clock.ticks()
@@ -245,12 +293,13 @@ function buildIndexFrom(paths: string[], extra: string[], now: int) uses clock {
     started = fileIndex.yieldIfDue(i, started)
   }
   const fresh = fileIndex.loadFromFileList([...paths, ...directories, ...extra])
-  publishIndex(fresh, paths, now)
+  publishIndex(fresh, paths, cut, now)
 }
 
-door function publishIndex(fresh: fileIndex.FileIndex, paths: string[], now: int) {
+door function publishIndex(fresh: fileIndex.FileIndex, paths: string[], cut: bool, now: int) {
   index = fresh
   indexedFiles = paths
+  indexCut = cut
   lastRefreshAt = now
   builds += 1
 }
@@ -327,7 +376,7 @@ function honourGitignore(): bool uses files, shell {
   return flag == null || flag.kind != "bool" || flag.bool
 }
 
-function walkFiles(windows: bool): string[] uses files, shell, clock {
+function walkFiles(windows: bool, from: string, limitMs: int): Walked uses files, shell, clock {
   let args = ["--files", "--follow", "--hidden"]
   for (const dir of [".git/", ".svn/", ".hg/", ".bzr/", ".jj/", ".sl/"]) {
     args.push("--glob", `!${dir}`)
@@ -335,10 +384,13 @@ function walkFiles(windows: bool): string[] uses files, shell, clock {
   if (!honourGitignore()) {
     args.push("--no-ignore-vcs")
   }
-  const found = ripgrep.ripGrepAnswer(args, ".", WALK_TIMEOUT_MS, "", [], null, null, WALK_MAX_BUFFER) catch {
-    return []
+  if (from != ".") {
+    args.push("--glob", `!{${folderWalk.LEFT_OUT.join(",")}}/`)
   }
-  return found.complete || found.refused == true ? found.lines.map(line => canonicalizeSuggestionPath(line.slice(2), windows)) : []
+  const found = ripgrep.ripGrepAnswer(args, from, limitMs, "", [], null, null, null, WALK_MAX_BUFFER) catch {
+    return { paths: [], cut: true }
+  }
+  return { paths: found.lines.map(line => canonicalizeSuggestionPath(from == "." ? line.slice(2) : line, windows)), cut: !found.complete && found.refused != true }
 }
 
 function repositoryTop(): string | null uses files, shell {
@@ -348,34 +400,69 @@ function repositoryTop(): string | null uses files, shell {
   if (shell.env("GIT_DIR") == null && gitRoot.walk(here) == null) {
     return null
   }
-  const root = shell.run(["git", "rev-parse", "--show-toplevel"], { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
+  const root = shell.run(spawnArgs.ownGit(["rev-parse", "--show-toplevel"], here), { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
     return null
   }
   return root.code == 0 ? root.stdout.trim() : null
 }
 
-function refresh() uses files, shell, clock {
+function walked(windows: bool, patterns: regex.Regex[], extra: string[]) uses files, shell, clock {
+  const found = walkFiles(windows, ".", WALK_TIMEOUT_MS)
+  buildIndexFrom(surviving(found.paths, patterns), extra, found.cut, clock.now())
+  settled()
+}
+
+function walkedByFolder(extra: string[]) uses files, shell, clock, screen {
+  const end = clock.awake() + WALK_TIMEOUT_MS
+  const last = end + WALK_GRACE_MS
+  const mine = folderWalk.begin()
+  let paths: string[] = []
+  while (true) {
+    const change = jobs.signal()
+    const late = clock.awake() >= last
+    const stand = folderWalk.standing(mine, change, end)
+    const over = stand.left == 0 || late
+    const began = clock.awake()
+    if (stand.paths.length > 0 || over) {
+      paths.push(...stand.paths)
+      buildIndexFrom(paths, extra, stand.left > 0, clock.now())
+      chat.repaint(clock.now())
+    }
+    if (over) {
+      break
+    }
+    clock.sleep((clock.awake() - began) * REST_BETWEEN_BUILDS)
+    clock.wait(change, last - clock.awake())
+  }
+  folderWalk.over()
+  settled()
+}
+
+function refresh() uses files, shell, clock, screen {
   const windows = files.system() == "windows"
+  const here = filesCwd.getCwd("")
   const extra = configFiles(windows)
+  if (readsByFolder()) {
+    walkedByFolder(extra)
+    return
+  }
   const top = repositoryTop()
   if (top == null) {
-    buildIndexFrom(surviving(walkFiles(windows), ignorePatterns(["."])), extra, clock.now())
-    settled()
+    walked(windows, ignorePatterns(["."]), extra)
     return
   }
   let patterns = ignorePatterns(top == "" ? ["."] : [top, "."])
-  const tracked = shell.run(["git", "-c", "core.quotepath=false", "ls-files", "--recurse-submodules"], { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
+  const tracked = shell.run(spawnArgs.ownGit(["-c", "core.quotepath=false", "ls-files", "--recurse-submodules"], here), { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
     settled()
     return
   }
   if (tracked.code != 0) {
-    buildIndexFrom(surviving(walkFiles(windows), patterns), extra, clock.now())
-    settled()
+    walked(windows, patterns, extra)
     return
   }
   const trackedOnly = surviving(listed(tracked.stdout, windows), patterns)
-  buildIndexFrom(trackedOnly, extra, clock.now())
-  const others = shell.run(["git", "-c", "core.quotepath=false", "ls-files", "--others", ...(honourGitignore() ? ["--exclude-standard"] : [])], { timeout: GIT_UNTRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
+  buildIndexFrom(trackedOnly, extra, false, clock.now())
+  const others = shell.run(spawnArgs.ownGit(["-c", "core.quotepath=false", "ls-files", "--others", ...(honourGitignore() ? ["--exclude-standard"] : [])], here), { timeout: GIT_UNTRACKED_TIMEOUT_MS, env: shell.environ() }) catch {
     settled()
     return
   }
@@ -392,7 +479,7 @@ function refresh() uses files, shell, clock {
         merged.push(path)
       }
     }
-    buildIndexFrom(merged, extra, clock.now())
+    buildIndexFrom(merged, extra, false, clock.now())
   }
   settled()
 }

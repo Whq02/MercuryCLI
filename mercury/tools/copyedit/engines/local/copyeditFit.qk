@@ -7,7 +7,7 @@ const COPYEDIT_ROOM_SHARE = 0.5
 const COPYEDIT_PROMPT_CACHE_MAX_MIB = 0
 
 function copyeditLoad(row: copyeditEngine.CopyeditEngineRow): localFitEvaluate.LocalFitLoad {
-  let load: localFitEvaluate.LocalFitLoad = { name: row.label, weightsBytes: row.bytes, kv: { bytesPerToken: row.kvBytesPerToken }, window: COPYEDIT_WINDOW, promptCacheMaxMib: COPYEDIT_PROMPT_CACHE_MAX_MIB }
+  let load: localFitEvaluate.LocalFitLoad = { weightsBytes: row.bytes, kv: { bytesPerToken: row.kvBytesPerToken }, window: COPYEDIT_WINDOW, promptCacheMaxMib: COPYEDIT_PROMPT_CACHE_MAX_MIB }
   const onGpu = row.onGpu
   if (onGpu != null) {
     load.gpu = { weightsBytes: onGpu.weightsBytes, computeBytes: onGpu.computeBytes, hostBytes: onGpu.hostBytes }
@@ -16,7 +16,7 @@ function copyeditLoad(row: copyeditEngine.CopyeditEngineRow): localFitEvaluate.L
 }
 
 function readCopyeditMachine(): CopyeditMachine uses files, shell, clock, screen {
-  const platform = localEngineIdentity.nodePlatform()
+  const platform = hostPaths.nodePlatform()
   const llama = platform != "darwin" ? localEngineMain.readLlamaFacts(null) : null
   const llamaGpu = llama == null ? null : llama.gpu
   const local = localFitMachine.readLocalMachineHardware(llamaGpu == null ? null : { backend: llamaGpu.backend, name: llamaGpu.name, totalBytes: llamaGpu.totalBytes, usableBytes: llamaGpu.usableBytes, freeBytes: llamaGpu.freeBytes })

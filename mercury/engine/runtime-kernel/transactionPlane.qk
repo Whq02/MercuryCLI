@@ -10,10 +10,6 @@ type TransactionTransitionOptions = { effectRef?: string, evidenceRefs?: string[
 let owners: Map<string, OwnerTransactions> = new Map()
 let installed = false
 
-door function ownerKeys(): string[] {
-  return owners.keys()
-}
-
 door function peek(owner: string): OwnerTransactions | null {
   return owners.get(owner)
 }
@@ -26,18 +22,10 @@ door function put(owner: string, owned: OwnerTransactions) {
   }
 }
 
-function hex(bytes: int[]): string {
-  let out = ""
-  for (const b of bytes) {
-    out += "0123456789abcdef"[b / 16] + "0123456789abcdef"[b % 16]
-  }
-  return out
-}
-
 function beginTransaction(input: BeginTransactionInput): transaction.TransactionRecord uses clock, random {
   let owned = peek(input.owner) ?? { records: new Map(), order: [] }
   const now = clock.now()
-  let record: transaction.TransactionRecord = { version: transaction.TRANSACTION_CONTRACT_VERSION, id: input.id ?? `txn-${hex(random.bytes(6))}`, owner: input.owner, kind: input.kind, state: "created", createdAt: now, updatedAt: now, inputRefs: input.inputRefs ?? [], expectedVersions: input.expectedVersions ?? [], evidenceRefs: [], resultRefs: [] }
+  let record: transaction.TransactionRecord = { id: input.id ?? `txn-${numerals.hex(random.bytes(6))}`, kind: input.kind, state: "created", createdAt: now, updatedAt: now, inputRefs: input.inputRefs ?? [], expectedVersions: input.expectedVersions ?? [], evidenceRefs: [], resultRefs: [] }
   const execution = input.executionRef
   if (execution != null) {
     record.executionRef = execution
@@ -84,12 +72,9 @@ function fileRef(path: string): string {
 
 function ingestReceipt(receipt: changeContracts.ChangeReceipt) uses clock, random {
   const versions = receipt.intent.targetVersions
-  const anchor = receipt.intent.expectedAnchor
   let begin: BeginTransactionInput = { owner: receipt.owner, kind: receipt.effect.operation, id: `txn-${receipt.id}`, inputRefs: receipt.intent.targetPaths.map(fileRef) }
   if (versions != null) {
     begin.expectedVersions = versions.map(v => `${v.path}@${v.version}`)
-  } else if (anchor != null) {
-    begin.expectedVersions = [anchor]
   }
   const record = beginTransaction(begin)
   const effectRef = `mercury://receipt/${receipt.id}`
@@ -100,7 +85,7 @@ function ingestReceipt(receipt: changeContracts.ChangeReceipt) uses clock, rando
     transitionTransaction(receipt.owner, record.id, "settled", {})
     return
   }
-  transitionTransaction(receipt.owner, record.id, "failed", { effectRef, resultRefs, failure: { code: receipt.effect.outcome == "failed" ? "effect-failed" : "indeterminate", message: receipt.effect.evidence.slice(0, 300), recoverable: true } })
+  transitionTransaction(receipt.owner, record.id, "failed", { effectRef, resultRefs, failure: { code: receipt.effect.outcome == "failed" ? "effect-failed" : "indeterminate", message: utf8.slice(receipt.effect.evidence, 0, 300), recoverable: true } })
 }
 
 door function claimInstall(): bool {
@@ -131,9 +116,4 @@ function transactionsFor(owner: string): transaction.TransactionRecord[] {
     out.push(record)
   }
   return out
-}
-
-function transactionById(owner: string, id: string): transaction.TransactionRecord | null {
-  const owned = peek(owner)
-  return owned == null ? null : owned.records.get(id)
 }

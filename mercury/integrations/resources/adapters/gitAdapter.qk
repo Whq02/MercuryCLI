@@ -1,10 +1,5 @@
 const ADAPTER: resourceContracts.ResourceAdapter = { kind: "git", describe: prompts.RESOURCE_GIT_DESCRIBE, resolve: (ref, ctx) => resolveGit(ref, ctx) }
 const REGION_REF = regex.compile("^(gc-[a-f0-9]+)/(gr-[a-f0-9]+)$", "")
-const SOURCE_LINE = regex.compile("[^\\n]*\\n|[^\\n]+$", "g")
-
-function record(text: string): json.Value {
-  return wirecore.parse(text)
-}
 
 function unavailable(note: string): resourceContracts.ResourceResult {
   return resourceContracts.missing("unavailable", note)
@@ -13,10 +8,6 @@ function unavailable(note: string): resourceContracts.ResourceResult {
 function denied(named: string, cwd: string): bool uses files, shell, random {
   const verdict = referencePaths.repositoryReadDecision("Read", named, { kind: "map", map: new Map() }, permissionDoor.toolPermissionContext(), cwd)
   return verdict != null && verdict.behavior == "deny"
-}
-
-function sourceLines(text: string): string[] {
-  return regex.all(SOURCE_LINE, text).map(m => text.slice(m.start, m.end))
 }
 
 function resolveGit(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
@@ -45,7 +36,7 @@ function resolveGit(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Res
     structured.set("behind", s.behind)
     structured.set("head", s.head)
     structured.set("digest", s.digest)
-    structured.set("files", record(json.stringify(s.files.slice(0, 100))))
+    structured.set("files", wirecore.parse(json.stringify(s.files.slice(0, 100))))
     return resourceContracts.found({ ref: "mercury://git/status", kind: "git", title: `${s.branch} @ ${s.head.slice(0, 8)}`, summary: s.clean ? "clean" : `${s.files.length} changed file(s) \u{b7} digest ${s.digest}`, version: s.digest, mutable: true, structured: { kind: "map", map: structured } })
   }
   if (sub == "diff") {
@@ -67,7 +58,7 @@ function resolveGit(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Res
     }
     let structured: Map<string, json.Value> = new Map()
     structured.set("scope", scope)
-    structured.set("files", record(json.stringify(d.files)))
+    structured.set("files", wirecore.parse(json.stringify(d.files)))
     structured.set("hunks", hunks)
     structured.set("truncated", d.truncated)
     return resourceContracts.found({ ref: `mercury://git/diff${scope == "staged" ? "?child=staged" : ""}`, kind: "git", title: `${scope} diff`, summary: `${d.files.length} file(s) \u{b7} ${d.hunks.length} hunk(s)${d.truncated ? " \u{b7} TRUNCATED" : ""}`, mutable: true, structured: { kind: "map", map: structured } })
@@ -103,7 +94,7 @@ function resolveGit(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Res
     t.entries = entries
     let lines = entries.map(e => `${e.type}\t${e.name}${e.size != null ? `\t${e.size}` : ""}`)
     lines = lines.concat(referencePaths.withheldLine(whole.entries.length - entries.length, "entry", "entries"))
-    return resourceContracts.found({ ref: `mercury://git/tree/${split.ref}${subPath != "" ? `/${subPath}` : ""}`, kind: "git", title: `${split.ref}${subPath != "" ? `:${subPath}` : ""}`, summary: `${entries.length} entr${entries.length == 1 ? "y" : "ies"}${t.truncated ? " \u{b7} TRUNCATED" : ""}`, version: split.ref, mutable: false, structured: record(json.stringify(t)), text: lines.join("\n") })
+    return resourceContracts.found({ ref: `mercury://git/tree/${split.ref}${subPath != "" ? `/${subPath}` : ""}`, kind: "git", title: `${split.ref}${subPath != "" ? `:${subPath}` : ""}`, summary: `${entries.length} entr${entries.length == 1 ? "y" : "ies"}${t.truncated ? " \u{b7} TRUNCATED" : ""}`, version: split.ref, mutable: false, structured: wirecore.parse(json.stringify(t)), text: lines.join("\n") })
   }
   if (sub == "compare") {
     const dots = rest.indexOf("...")
@@ -115,13 +106,13 @@ function resolveGit(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Res
     if (c == null) {
       return unavailable(read.unavailable?.note ?? "")
     }
-    return resourceContracts.found({ ref: `mercury://git/compare/${rest}`, kind: "git", title: `${c.base}...${c.head}`, summary: `+${c.ahead} / -${c.behind} \u{b7} merge-base ${c.mergeBase.slice(0, 8)} \u{b7} ${c.files.length} file(s)`, mutable: false, structured: record(json.stringify(c)) })
+    return resourceContracts.found({ ref: `mercury://git/compare/${rest}`, kind: "git", title: `${c.base}...${c.head}`, summary: `+${c.ahead} / -${c.behind} \u{b7} merge-base ${c.mergeBase.slice(0, 8)} \u{b7} ${c.files.length} file(s)`, mutable: false, structured: wirecore.parse(json.stringify(c)) })
   }
   if (sub == "file") {
     if (rest == "") {
       return resourceContracts.missing("absent", "git/file needs a path")
     }
-    const read = observe.gitStatus(root)
+    const read = observe.gitChanges(root)
     const s = read.status
     if (s == null) {
       return unavailable(read.unavailable?.note ?? "")
@@ -134,11 +125,11 @@ function resolveGit(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Res
       let row: Map<string, json.Value> = new Map()
       row.set("id", h.id)
       row.set("header", h.header)
-      row.set("lines", record(json.stringify(h.lines)))
+      row.set("lines", wirecore.parse(json.stringify(h.lines)))
       hunkRows.push({ kind: "map", map: row })
     }
     let structured: Map<string, json.Value> = new Map()
-    structured.set("state", entry == null ? null : record(json.stringify(entry)))
+    structured.set("state", entry == null ? null : wirecore.parse(json.stringify(entry)))
     structured.set("hunks", hunkRows)
     const summary = entry == null ? "unchanged in the work graph" : `${entry.kind}${entry.staged != "" ? ` staged:${entry.staged}` : ""}${entry.unstaged != "" ? ` unstaged:${entry.unstaged}` : ""} \u{b7} ${hunks.length} hunk(s)`
     return resourceContracts.found({ ref: `mercury://git/file/${rest}`, kind: "git", title: rest, summary, mutable: true, structured: { kind: "map", map: structured } })
@@ -152,7 +143,7 @@ function resolveGit(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Res
     if (c == null) {
       return resourceContracts.missing("absent", read.unavailable?.note ?? "")
     }
-    return resourceContracts.found({ ref: `mercury://git/commit/${c.sha}`, kind: "git", title: `${c.sha.slice(0, 8)} ${c.subject.slice(0, 60)}`, summary: `${c.author} \u{b7} ${c.date} \u{b7} ${c.files.length} file(s)`, version: c.sha, mutable: false, structured: record(json.stringify(c)) })
+    return resourceContracts.found({ ref: `mercury://git/commit/${c.sha}`, kind: "git", title: `${c.sha.slice(0, 8)} ${utf8.slice(c.subject, 0, 60)}`, summary: `${c.author} \u{b7} ${c.date} \u{b7} ${c.files.length} file(s)`, version: c.sha, mutable: false, structured: wirecore.parse(json.stringify(c)) })
   }
   if (sub == "worktree") {
     const read = observe.gitWorktrees(root)
@@ -161,7 +152,7 @@ function resolveGit(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Res
       return unavailable(read.unavailable?.note ?? "")
     }
     let structured: Map<string, json.Value> = new Map()
-    structured.set("worktrees", record(json.stringify(w)))
+    structured.set("worktrees", wirecore.parse(json.stringify(w)))
     return resourceContracts.found({ ref: "mercury://git/worktree", kind: "git", title: "worktrees", summary: `${w.length} worktree(s)`, mutable: false, structured: { kind: "map", map: structured } })
   }
   if (sub == "conflict") {
@@ -182,7 +173,7 @@ function conflict(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resou
   }
   const all = observed.filter(c => !denied(c.path, root))
   if (rest == "") {
-    return resourceContracts.found({ ref: "mercury://git/conflict", kind: "git", title: "conflicts", summary: `${all.length} unmerged path(s)`, mutable: true, children: all.map(c => ({ ref: `mercury://git/conflict/${c.id}`, title: c.path, summary: `ours ${c.ours.length}L \u{b7} theirs ${c.theirs.length}L` })) })
+    return resourceContracts.found({ ref: "mercury://git/conflict", kind: "git", title: "conflicts", summary: `${all.length} unmerged path(s)`, mutable: true, children: all.map(c => ({ ref: `mercury://git/conflict/${c.id}`, title: c.path, summary: `ours ${c.lines.ours}L \u{b7} theirs ${c.lines.theirs}L` })) })
   }
   const regionMatches = regex.all(REGION_REF, rest)
   if (regionMatches.length > 0) {
@@ -202,7 +193,7 @@ function conflict(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resou
     if (part == null) {
       return resourceContracts.missing("absent", `region ${region.id} has no base section`)
     }
-    const lines = sourceLines(part.text)
+    const lines = difference.lines(part.text)
     let numbered: string[] = []
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i]
@@ -219,7 +210,7 @@ function conflict(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resou
   let bare = hit
   bare.regions = null
   const view = resourceContracts.boundedTextView((hit.regions ?? []).map(r => `${r.id} lines ${r.startLine}-${r.endLine} \u{2014} mercury://git/conflict/${hit.id}/${r.id}`).join("\n"), ref.selectors, 80, false)
-  return resourceContracts.found({ ref: `mercury://git/conflict/${hit.id}`, kind: "git", title: hit.path, summary: `base ${hit.base.length}L \u{b7} ours ${hit.ours.length}L \u{b7} theirs ${hit.theirs.length}L (bounded heads)`, mutable: true, structured: record(json.stringify(bare)), text: view.text, page: view.page })
+  return resourceContracts.found({ ref: `mercury://git/conflict/${hit.id}`, kind: "git", title: hit.path, summary: `base ${hit.lines.base}L \u{b7} ours ${hit.lines.ours}L \u{b7} theirs ${hit.lines.theirs}L (bounded heads)`, mutable: true, structured: wirecore.parse(json.stringify(bare)), text: view.text, page: view.page })
 }
 
 function plan(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext, rest: string): resourceContracts.ResourceResult {
@@ -237,18 +228,18 @@ function plan(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceC
   structured.set("state", p.state)
   structured.set("head", p.head)
   structured.set("digest", p.digest)
-  structured.set("groups", record(json.stringify(p.groups)))
+  structured.set("groups", wirecore.parse(json.stringify(p.groups)))
   const original = p.originalGroups
   if (original != null) {
-    structured.set("originalGroups", record(json.stringify(original)))
+    structured.set("originalGroups", wirecore.parse(json.stringify(original)))
     structured.set("verification", "applicability/tree evidence only; checks recorded, not run")
   }
   const recovery = p.recovery
   if (recovery != null) {
-    structured.set("recovery", record(json.stringify(recovery)))
+    structured.set("recovery", wirecore.parse(json.stringify(recovery)))
   }
-  structured.set("exclusions", record(json.stringify(p.exclusions)))
-  structured.set("ambiguous", record(json.stringify(p.ambiguous)))
+  structured.set("exclusions", wirecore.parse(json.stringify(p.exclusions)))
+  structured.set("ambiguous", wirecore.parse(json.stringify(p.ambiguous)))
   const note = p.note
   if (note != null) {
     structured.set("note", note)
@@ -260,7 +251,7 @@ function plan(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceC
       let row: Map<string, json.Value> = new Map()
       row.set("sha", c.sha)
       row.set("message", c.message)
-      row.set("files", record(json.stringify(c.files)))
+      row.set("files", wirecore.parse(json.stringify(c.files)))
       row.set("transactionRef", `mercury://transaction/${c.transactionId}`)
       row.set("commitRef", `mercury://git/commit/${c.sha}`)
       rows.push({ kind: "map", map: row })

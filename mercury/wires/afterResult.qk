@@ -1,0 +1,34 @@
+function joined(before: dialog.Part, part: dialog.Part): dialog.Part | null {
+  if (before.kind != "result" || part.kind != "text") {
+    return null
+  }
+  return part.text == "" ? before : { ...before, text: before.text == "" ? part.text : `${before.text}\n\n${part.text}` }
+}
+
+function inResults(history: dialog.Turn[], heldTo: string): dialog.Turn[] {
+  const held = heldTo == "" ? -1 : history.findIndex(turn => turn.id == heldTo)
+  let out: dialog.Turn[] = history.slice(0, held + 1)
+  for (const turn of history.slice(held + 1)) {
+    if (turn.role != "user" || !turn.parts.some(part => part.kind == "text")) {
+      out.push(turn)
+      continue
+    }
+    const last = out.length - 1
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      const held = parts.length > 0 ? parts : last >= 0 && out[last].role == "user" ? out[last].parts : []
+      const one = held.length == 0 ? null : joined(held[held.length - 1], part)
+      if (one == null) {
+        parts.push(part)
+      } else if (parts.length > 0) {
+        parts[parts.length - 1] = one
+      } else {
+        out[last] = { ...out[last], parts: [...held.slice(0, held.length - 1), one] }
+      }
+    }
+    if (parts.length > 0 || turn.parts.length == 0) {
+      out.push({ ...turn, parts })
+    }
+  }
+  return out
+}

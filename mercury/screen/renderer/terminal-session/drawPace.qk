@@ -13,10 +13,10 @@ type Pace = { asked: int, armed: int, again: int, crossing: int, listening: int,
 
 let pace: Pace = { asked: 0, armed: 0, again: 0, crossing: 1000, listening: 0, until: 0, cut: 0, heard: 0 }
 
-door function write(frame: string) uses screen, clock {
+door function write(changed: string, width: int, height: int): bool uses screen, clock {
+  const frame = terminalExperience.cursorStays() ? changed + shutdownRestoration.SHOW_CURSOR : changed
   if (pace.armed == 0) {
-    screen.write(frame)
-    return
+    return screen.write(frame, width, height)
   }
   const begun = pace.armed + BEGUN_US
   let now = clock.ticks() / 1000
@@ -25,13 +25,14 @@ door function write(frame: string) uses screen, clock {
     now = clock.ticks() / 1000
   }
   if (now < begun) {
-    screen.write(frame)
+    if (!screen.write(frame, width, height)) return false
     pace.crossing = (pace.crossing * 3 + clock.ticks() / 1000 - now) / 4
-    return
+    return true
   }
   const held = PopupGutter.held()
-  screen.write(held ? ASK + frame : frame)
+  if (!screen.write(held ? ASK + frame : frame, width, height)) return false
   pace = { ...pace, asked: held ? now : 0, armed: 0 }
+  return true
 }
 
 door function listening(most: int): int uses screen, shell {

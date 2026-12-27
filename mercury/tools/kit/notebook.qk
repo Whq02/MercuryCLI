@@ -5,10 +5,6 @@ type NotFound = { id: string }
 
 type InvalidNotebook = { at: int, message: string }
 
-function at(value: json.Value, key: string): json.Value {
-  return value != null && value.kind == "map" ? value.map.get(key) ?? null : null
-}
-
 function joinSource(source: json.Value): string {
   if (source == null) {
     return ""
@@ -45,35 +41,35 @@ function withoutSpace(text: string): string {
 }
 
 function extractImage(data: json.Value): dialog.Picture | null {
-  const png = at(data, "image/png")
-  if (png != null) {
-    return { media: "image/png", data: withoutSpace(joinSource(png)) }
-  }
-  const jpeg = at(data, "image/jpeg")
-  if (jpeg != null) {
-    return { media: "image/jpeg", data: withoutSpace(joinSource(jpeg)) }
+  for (const media of ["image/png", "image/jpeg"]) {
+    const source = wirecore.at(data, media)
+    if (source == null) {
+      continue
+    }
+    const picture = withoutSpace(joinSource(source))
+    return { media: pictureLabels.labelOf(picture, media), data: picture }
   }
   return null
 }
 
 function processOutput(output: json.Value, maxLength: int): readSchema.NotebookOutput {
-  const outputType = joinSource(at(output, "output_type"))
+  const outputType = joinSource(wirecore.at(output, "output_type"))
   if (outputType == "stream") {
-    return { output_type: outputType, text: processText(joinSource(at(output, "text")), maxLength), image: null }
+    return { output_type: outputType, text: processText(joinSource(wirecore.at(output, "text")), maxLength), image: null }
   }
   if (outputType == "display_data" || outputType == "execute_result") {
-    const data = at(output, "data")
-    const plain = at(data, "text/plain")
+    const data = wirecore.at(output, "data")
+    const plain = wirecore.at(data, "text/plain")
     return { output_type: outputType, text: plain == null ? null : processText(joinSource(plain), maxLength), image: data == null ? null : extractImage(data) }
   }
-  const traceback = at(output, "traceback")
+  const traceback = wirecore.at(output, "traceback")
   let lines: string[] = []
   if (traceback != null && traceback.kind == "list") {
     for (const line of traceback.list) {
       lines.push(joinSource(line))
     }
   }
-  const text = lines.length > 0 ? lines.join("\n") : `${joinSource(at(output, "ename"))}: ${joinSource(at(output, "evalue"))}`
+  const text = lines.length > 0 ? lines.join("\n") : `${joinSource(wirecore.at(output, "ename"))}: ${joinSource(wirecore.at(output, "evalue"))}`
   return { output_type: outputType, text: processText(text, maxLength), image: null }
 }
 
@@ -83,18 +79,18 @@ function outputWeight(output: readSchema.NotebookOutput): int {
 }
 
 function processCell(cell: json.Value, index: int, language: string, includeLargeOutputs: bool, maxLength: int): readSchema.NotebookCell {
-  const id = at(cell, "id")
-  const cellType = joinSource(at(cell, "cell_type"))
-  let out: readSchema.NotebookCell = { cellType, source: joinSource(at(cell, "source")), cell_id: id != null && id.kind == "string" ? id.string : `cell-${index}`, language: "", execution_count: null, outputs: [] }
+  const id = wirecore.at(cell, "id")
+  const cellType = joinSource(wirecore.at(cell, "cell_type"))
+  let out: readSchema.NotebookCell = { cellType, source: joinSource(wirecore.at(cell, "source")), cell_id: id != null && id.kind == "string" ? id.string : `cell-${index}`, language: "", execution_count: null, outputs: [] }
   if (cellType != "code") {
     return out
   }
   out.language = language
-  const count = at(cell, "execution_count")
+  const count = wirecore.at(cell, "execution_count")
   if (count != null && count.kind == "int" && count.int != 0) {
     out.execution_count = count.int
   }
-  const outputs = at(cell, "outputs")
+  const outputs = wirecore.at(cell, "outputs")
   if (outputs != null && outputs.kind == "list" && outputs.list.length > 0) {
     let processed: readSchema.NotebookOutput[] = []
     let total = 0
@@ -108,20 +104,20 @@ function processCell(cell: json.Value, index: int, language: string, includeLarg
   return out
 }
 
-function readNotebook(notebookPath: string, cellId: string): readSchema.NotebookCell[] uses files, shell fails InvalidNotebook | NotFound {
-  const source = utf8.repair(files.read(notebookPath))
+function readNotebook(file: judgedFile.File, cellId: string): readSchema.NotebookCell[] uses files, shell fails InvalidNotebook | NotFound {
+  const source = utf8.repair(judgedFile.whole(file).text)
   const notebook = json.parse(source) catch (e: json.BadJson) {
     fail InvalidNotebook { at: e.at, message: jsonfault.message(source) ?? readResultText.notebookUnreadable(e.at) }
   }
-  const languageName = at(at(at(notebook, "metadata"), "language_info"), "name")
+  const languageName = wirecore.at(wirecore.at(wirecore.at(notebook, "metadata"), "language_info"), "name")
   const language = languageName != null && languageName.kind == "string" ? languageName.string : DEFAULT_LANGUAGE
-  const cells = at(notebook, "cells")
+  const cells = wirecore.at(notebook, "cells")
   const list = cells != null && cells.kind == "list" ? cells.list : []
   const maxLength = outputLimits.getMaxOutputLength()
   let out: readSchema.NotebookCell[] = []
   if (cellId != "") {
     for (let index = 0; index < list.length; index += 1) {
-      const id = at(list[index], "id")
+      const id = wirecore.at(list[index], "id")
       if ((id != null && id.kind == "string" ? id.string : `cell-${index}`) == cellId) {
         return [processCell(list[index], index, language, true, maxLength)]
       }

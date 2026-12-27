@@ -90,13 +90,10 @@ function memoryLifecycle(): healthReport.CheckResult uses files, shell, clock {
   }
   const last = st.lastConsolidatedAt
   const evidence = [
-    `memory: ${st.entryCount} current${itemGap.GAP}${st.buffered + st.pendingConsuming} recent${itemGap.GAP}${st.historyCount} history${itemGap.GAP}${st.topicCount} topics`,
-    st.running ? "maintenance running" : st.due ? `maintenance DUE (${st.dueReason ?? ""})` : "maintenance idle",
+    `memory: ${st.entryCount} current${itemGap.GAP}${st.buffered} recent${itemGap.GAP}${st.historyCount} history${itemGap.GAP}${st.topicCount} topics`,
+    st.due ? `maintenance DUE (${st.dueReason ?? ""})` : "maintenance idle",
     last != null && last != "" ? `last ${entryPage.stampLocalIso(localtime.load(), last)}` : "never consolidated",
   ].join(itemGap.GAP)
-  if (st.degraded.length > 0) {
-    return { status: "warn", evidence, detail: st.degraded.join(itemGap.GAP), fix: "Run maintenance from /memory (the maintenance row) \u{2014} it recovers stranded observations." }
-  }
   return { status: "ok", evidence }
 }
 
@@ -163,7 +160,7 @@ function keybindings(): healthReport.CheckResult uses files, shell {
   if (warnings.length == 0) {
     return { status: "ok", evidence: "no keybinding-file warnings this session" }
   }
-  return { status: "warn", evidence: `${warnings.length} keybinding warning(s) \u{2014} first: ${warnings[0].message.slice(0, 140)}`, fix: "Fix the named binding in the keybindings settings file." }
+  return { status: "warn", evidence: `${warnings.length} keybinding warning(s) \u{2014} first: ${utf8.slice(warnings[0].message, 0, 140)}`, fix: "Fix the named binding in the keybindings settings file." }
 }
 
 function hiddenCharacters(): healthReport.CheckResult uses files, shell {
@@ -278,8 +275,9 @@ function settingsRow(): healthReport.CheckResult uses files, shell {
   } else if (lock != null && lock.kind == "list" && lock.list.length > 0) {
     lockLine = `${itemGap.GAP}managed extension-only lock: ${lock.list.map(item => wirecore.text(item, "")).join(", ")}`
   }
+  const waits = projectLeftOut.waiting()
   if (errors.length == 0) {
-    return { status: "ok", evidence: `${sourcesLine}${lockLine}${itemGap.GAP}0 validation errors (getSettingsWithAllErrors)` }
+    return { status: waits.length == 0 ? "ok" : "info", evidence: [`${sourcesLine}${lockLine}`, "0 validation errors (getSettingsWithAllErrors)", ...waits].join(itemGap.GAP) }
   }
   const first = errors[0]
   let parts: string[] = []
@@ -288,7 +286,7 @@ function settingsRow(): healthReport.CheckResult uses files, shell {
       parts.push(part)
     }
   }
-  return { status: "warn", evidence: `${errors.length} settings validation error(s) \u{2014} first: ${parts.join(itemGap.GAP).slice(0, 120)}`, fix: "Fix the named settings file; run /health again for the refreshed list." }
+  return { status: "warn", evidence: [`${errors.length} settings validation error(s) \u{2014} first: ${utf8.slice(parts.join(itemGap.GAP), 0, 120)}`, ...waits].join(itemGap.GAP), fix: "Fix the named settings file; run /health again for the refreshed list." }
 }
 
 function envLimits(): healthReport.CheckResult uses shell {
@@ -339,8 +337,8 @@ function envOverrides(): healthReport.CheckResult uses shell {
     if (spec.selfStamped == true) {
       stamped.push(shortValue(spec.env, value))
     } else {
-      overrides.push(`${spec.env}=${value.length > 12 ? `${value.slice(0, 12)}\u{2026}` : value}`)
-      detail.push(`${spec.env}=${value.slice(0, 40)} (${spec.kind})`)
+      overrides.push(`${spec.env}=${utf8.clip(value, 12)}`)
+      detail.push(`${spec.env}=${utf8.slice(value, 0, 40)} (${spec.kind})`)
     }
   }
   const stampNote = stamped.length > 0 ? `${itemGap.GAP}self-stamped (not an override): ${stamped.join(", ")}` : ""

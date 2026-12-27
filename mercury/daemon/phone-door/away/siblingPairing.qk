@@ -6,15 +6,8 @@ type Vouch = { device: string | null, pairedAt: string, unpaired: string | null 
 
 type Unpairing = { node: string, at: string }
 
-function instantMs(text: string): int | null {
-  const parsed = dates.parse(text) catch {
-    return null
-  }
-  return parsed
-}
-
 function agreeable(text: string, now: int): bool {
-  const at = instantMs(text)
+  const at = instants.read(text)
   return at != null && at <= now + CLOCKS_AGREE_WITHIN_MS
 }
 
@@ -22,12 +15,16 @@ function unpairingsIn(folder: string): Unpairing[] uses files {
   const read = phoneState.readAway(folder, UNPAIRED_FILE) catch {
     return []
   }
+  return unpairingsOf(read)
+}
+
+function unpairingsOf(read: json.Value): Unpairing[] {
   let rows: Unpairing[] = []
   if (read != null && read.kind == "list") {
     for (const row of read.list) {
       const node = wirecore.text(row, "node")
       const at = wirecore.text(row, "at")
-      if (!regex.test(reach.DIGEST, node) || instantMs(at) == null) {
+      if (!regex.test(reach.DIGEST, node) || instants.read(at) == null) {
         continue
       }
       rows.push({ node, at })
@@ -41,28 +38,29 @@ function unpairedAt(folder: string, id: string): string | null uses files {
 }
 
 function markUnpaired(folder: string, id: string, when: string): string uses files, shell {
-  const known = unpairedAt(folder, id)
-  if (known != null && (instantMs(known) ?? 0) >= (instantMs(when) ?? 0)) {
-    return known
-  }
-  let list: json.Value[] = []
-  for (const row of unpairingsIn(folder)) {
-    if (row.node != id) {
-      list.push({ kind: "map", map: { node: { kind: "string", string: row.node }, at: { kind: "string", string: row.at } } })
+  let marked = when
+  phoneState.changeAway(folder, UNPAIRED_FILE, held => {
+    const rows = unpairingsOf(held)
+    const known = rows.find(row => row.node == id)?.at
+    if (known != null && (instants.read(known) ?? 0) >= (instants.read(when) ?? 0)) {
+      marked = known
+      return held
     }
-  }
-  list.push({ kind: "map", map: { node: { kind: "string", string: id }, at: { kind: "string", string: when } } })
-  try {
-    phoneState.writeAway(folder, UNPAIRED_FILE, { kind: "list", list })
-  } catch (e: phoneState.Unwritten) {
+    marked = when
+    return { kind: "list", list: [...rows.filter(row => row.node != id), { node: id, at: when }].map(row => rowJson(row)) }
+  }) catch {
     return when
   }
-  return when
+  return marked
+}
+
+function rowJson(row: Unpairing): json.Value {
+  return { kind: "map", map: { node: { kind: "string", string: row.node }, at: { kind: "string", string: row.at } } }
 }
 
 function ask(door: siblings.SiblingDoor, path: string, body: json.Value): network.Response | null uses network {
   try {
-    return network.request({ method: "POST", url: door.origin + path, headers: { "Content-Type": "application/json" }, body: json.stringify(body), timeoutMs: ANSWERS_WITHIN_MS })
+    return network.request({ method: "POST", url: door.origin + path, headers: { "Content-Type": "application/json" }, body: json.stringify(body), wholeMs: ANSWERS_WITHIN_MS })
   } catch (e: NetFailure) {
     return null
   }

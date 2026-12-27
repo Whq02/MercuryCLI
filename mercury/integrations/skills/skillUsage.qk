@@ -1,5 +1,4 @@
 const RECORD_DEBOUNCE_MS = 60000
-const HALF_LIFE_MS = 604800000
 const RECENCY_FACTOR_FLOOR = 0.1
 
 type Recorded = { name: string, at: clock.Awake }

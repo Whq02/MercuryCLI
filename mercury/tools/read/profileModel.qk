@@ -30,12 +30,8 @@ function profileNumber(value: float): string {
   return `${back / 1000000.0}`
 }
 
-function quoted(text: string): string {
-  return json.stringify({ kind: "string", string: text })
-}
-
 function frameKey(frame: ProfileFrame): string {
-  return `[${quoted(frame.function)},${quoted(frame.file)},${frame.line == null ? "null" : `${frame.line}`},${frame.column == null ? "null" : `${frame.column}`},${quoted(frame.module)}]`
+  return `[${json.stringify(frame.function)},${json.stringify(frame.file)},${frame.line == null ? "null" : `${frame.line}`},${frame.column == null ? "null" : `${frame.column}`},${json.stringify(frame.module)}]`
 }
 
 function sourceFile(file: string): string | null uses files {
@@ -188,9 +184,9 @@ function profileRows(reading: ProfileReading, summary: Summary): string[] uses f
     const frame = hot.frame
     const local = sourceFile(frame.file)
     const share = summary.cpu != 0.0 ? hot.self / summary.cpu * 100.0 : 0.0
-    const display = frame.display != null && frame.display != frame.function ? ` \u{b7} display=${quoted(frame.display)}` : ""
-    const source = local != null && frame.line != null ? ` \u{b7} source: Read(file_path: ${quoted(local)}, offset: ${frame.line}, limit: 1)` : " \u{b7} source: unresolved"
-    rows.push(`self=${profileNumber(hot.self)} ${unit} \u{b7} inclusive=${profileNumber(hot.inclusive)} ${unit} \u{b7} CPU-share=${profileNumber(share)}% \u{b7} function=${quoted(frame.function)}${display} \u{b7} file=${quoted(frame.file)} \u{b7} line=${frame.line == null ? "unresolved" : `${frame.line}`} \u{b7} column=${frame.column == null ? "unresolved" : `${frame.column}`} \u{b7} module=${quoted(frame.module)}${source}`)
+    const display = frame.display != null && frame.display != frame.function ? ` \u{b7} display=${json.stringify(frame.display)}` : ""
+    const source = local != null && frame.line != null ? ` \u{b7} source: Read(file_path: ${json.stringify(local)}, offset: ${frame.line}, limit: 1)` : " \u{b7} source: unresolved"
+    rows.push(`self=${profileNumber(hot.self)} ${unit} \u{b7} inclusive=${profileNumber(hot.inclusive)} ${unit} \u{b7} CPU-share=${profileNumber(share)}% \u{b7} function=${json.stringify(frame.function)}${display} \u{b7} file=${json.stringify(frame.file)} \u{b7} line=${frame.line == null ? "unresolved" : `${frame.line}`} \u{b7} column=${frame.column == null ? "unresolved" : `${frame.column}`} \u{b7} module=${json.stringify(frame.module)}${source}`)
   }
   let paths: [string, float][] = []
   for (const [chain, weight] of summary.paths) {

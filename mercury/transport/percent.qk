@@ -39,3 +39,42 @@ function query(pairs: string[][]): string {
   }
   return out.join("&")
 }
+
+function component(text: string): string {
+  let out: string[] = []
+  let start = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 33 || (c >= 39 && c <= 42) || c == 45 || c == 46 || c == 95 || c == 126)) {
+      if (i > start) out.push(text.slice(start, i))
+      out.push(ESCAPED.slice(c * 3, c * 3 + 3))
+      start = i + 1
+    }
+  }
+  if (start < text.length) out.push(text.slice(start))
+  return out.join("")
+}
+
+function hexValue(c: int): int {
+  return c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1
+}
+
+function decoded(text: string): string {
+  let out: string[] = []
+  let start = 0
+  let i = 0
+  while (i < text.length) {
+    const high = i + 2 < text.length && text.charCodeAt(i) == 37 ? hexValue(text.charCodeAt(i + 1)) : -1
+    const low = high < 0 ? -1 : hexValue(text.charCodeAt(i + 2))
+    if (low < 0) {
+      i += 1
+      continue
+    }
+    if (i > start) out.push(text.slice(start, i))
+    out.push(String.fromCharCode(high * 16 + low))
+    i += 3
+    start = i
+  }
+  if (start < text.length) out.push(text.slice(start))
+  return out.join("")
+}

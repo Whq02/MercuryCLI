@@ -23,7 +23,7 @@ const UPLOAD_NEEDS: resultText.Pair = { today: "upload requires selector and fil
 
 const FRAME_NEEDS: resultText.Pair = { today: "frame requires a selector act/read, a type target, or a selector/text wait", text: "Use frame for a selector action or read, a type target, or a selector or text wait." }
 
-const FORCE_NEEDS: resultText.Pair = { today: "force requires click with a selector", text: "Use force with click and a selector." }
+const FORCE_NEEDS: resultText.Pair = { today: "force requires a plain click with a selector", text: "Use force with click and a selector, not with button, doubleClick or modifiers." }
 
 const CLICK_NEEDS: resultText.Pair = { today: "click requires selector, or both x and y", text: "click needs selector or both x and y." }
 
@@ -32,6 +32,10 @@ const TEXT_OR_SECRET: resultText.Pair = { today: "type takes text OR secretRef, 
 const SECRET_NEEDS_SELECTOR: resultText.Pair = { today: "secretRef requires an explicit selector target (secrets are never aimed at \"whatever is focused\")", text: "secretRef needs an explicit selector. Secrets never go to the current focus." }
 
 const TYPE_NEEDS: resultText.Pair = { today: "type requires text (the characters to type) or secretRef", text: "type needs text (characters to type) or secretRef." }
+
+const DIALOG_NEEDS: resultText.Pair = { today: "dialog requires click, press, type, select, script or drag", text: "Use dialog with click, press, type, select, script or drag." }
+
+const DIALOG_TEXT_NEEDS: resultText.Pair = { today: "dialogText requires dialog:\"accept\"", text: "Use dialogText with dialog:\"accept\"." }
 
 const CLEAR_NEEDS: resultText.Pair = { today: "clear requires a selector target", text: "clear needs a selector target." }
 
@@ -43,6 +47,10 @@ const STATE_NEEDS_SELECTOR: resultText.Pair = { today: "waitFor state requires a
 
 const SELECT_NEEDS: resultText.Pair = { today: "select requires selector and values (option values, or visible labels as the fallback)", text: "select needs selector and values. Use option values or, as a fallback, visible labels." }
 
+const DRAG_NEEDS: resultText.Pair = { today: "drag requires selector (or x and y) and to", text: "drag needs selector (or x and y) and to." }
+
+const SCRIPT_NEEDS: resultText.Pair = { today: "script requires script, the JavaScript to run", text: "script needs script: The JavaScript for the page." }
+
 const HOVER_NEEDS: resultText.Pair = { today: "hover requires selector", text: "hover needs selector." }
 
 const EMULATION_NEEDS_VIEWPORT: resultText.Pair = { today: "emulation requires op viewport", text: "For emulation, use op viewport." }
@@ -50,8 +58,6 @@ const EMULATION_NEEDS_VIEWPORT: resultText.Pair = { today: "emulation requires o
 const VIEWPORT_NEEDS: resultText.Pair = { today: "viewport requires width and height (CSS px)", text: "viewport needs width and height (CSS px)." }
 
 const SECRET_GRAMMAR: resultText.Pair = { today: "{field} \"{ref}\" does not match the name grammar (UPPER_SNAKE, letter-led, up to 64 chars)", text: "Invalid {field} \"{ref}\". Use UPPER_SNAKE with a letter first and at most 64 characters." }
-
-const PRESS_ALLOWLIST: resultText.Pair = { today: "press takes a key from the allowlist [{keys}] — printable characters go through op:\"type\" (where credential fields refuse)", text: "For press, use a key from the allowlist [{keys}]. Use op:\"type\" for printable characters, except in credential fields that refuse them." }
 
 const NO_SCHEME: resultText.Pair = { today: "open requires an http(s) url — \"{url}\" has no scheme", text: "open needs an http(s) url. \"{url}\" has no scheme." }
 

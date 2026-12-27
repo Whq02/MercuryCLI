@@ -4,13 +4,14 @@ const RUST_WALK_CAP = 400
 const RUST_SKIP_DIRS = ["target", "node_modules", ".git"]
 const GO_WALK_CAP = 400
 const GO_SKIP_DIRS = ["vendor", "node_modules", "testdata", ".git"]
+const COMPILE_ERRORS_SHOWN = 5
 const DLV_INSTALL_REMEDY = "install delve: go install github.com/go-delve/delve/cmd/dlv@latest"
 const WHITESPACE = regex.compile("\\s", "")
 const RUST_TEST_ATTRIBUTE = regex.compile("#\\[[\\w:]*test[^\\]]*\\]", "")
 const GO_TEST_NAME = regex.compile("^Test\\w*$", "")
 const NAME_SEGMENT = regex.compile("[^/]+", "g")
 
-type TestStop = { file: string, line: int, column?: int }
+type TestStop = { file: string, line: int }
 
 type Located = { file: string, line: int }
 
@@ -22,11 +23,13 @@ type GoLaunchExtras = { mode: "test" }
 
 type GoTestDebugPlan = { state: "ok", framework: "go", program: string, args: string[], cwd: string, launchExtras: GoLaunchExtras, stop: TestStop, note: string } | { state: "unavailable", reason: string, remedy: string, debuggerMissing?: string }
 
-type NodeRunnerDebugShim = { state: "ok", framework: "vitest" | "jest", program: string, args: string[], cwd: string, stop: TestStop | null, note: string } | { state: "unavailable", reason: string, remedy: string, debuggerMissing?: string }
+type NodeRunnerDebugShim = { state: "ok", program: string, args: string[], cwd: string, stop: TestStop | null, note: string } | { state: "unavailable", reason: string, remedy: string }
 
 type CargoBinary = { executable: string, target: string }
 
-type CargoArtifact = { reason?: string, executable?: string, profile?: CargoProfileFacts, target?: CargoTarget }
+type CargoArtifact = { reason?: string, executable?: string, profile?: CargoProfileFacts, target?: CargoTarget, message?: CargoMessage }
+
+type CargoMessage = { level?: string, rendered?: string }
 
 type CargoProfileFacts = { test?: bool }
 
@@ -34,16 +37,26 @@ type CargoTarget = { name?: string }
 
 type SplitNode = { file: string | null, name: string }
 
-type SourceTest = { nameParts: string[], line: int, column?: int }
+type SourceTest = { nameParts: string[], line: int }
 
 type RunnerPackage = { bin?: json.Value }
 
-function capture(bin: string, args: string[], cwd: string, timeoutMs: int): Captured uses files, shell, clock {
+function capture(program: commandRoad.Judged, cwd: string, timeoutMs: int): Captured uses files, shell, clock {
   let env = subprocessEnv.subprocessEnv("window", false)
   env.set("NO_COLOR", "1")
-  const run = childSettle.settleChildRun({ argv: [bin, ...args], cwd, env, timeoutMs, headCap: 0, tailCap: 0, apart: true })
-  const ended = run.spawnError != null ? run.spawnError : run.timedOut ? `timed out after ${Math.round(timeoutMs / 1000)}s` : null
+  const run = childSettle.settleChildRun({ program, cwd, env, timeoutMs, headCap: 0, tailCap: 0, apart: true })
+  const ended = run.spawnError != null ? run.spawnError : run.timedOut ? `timed out after ${Math.round(timeoutMs / 1000.0)}s` : null
   return { code: run.code, stdout: run.stdout, stderr: run.stderr, ended }
+}
+
+function bodyLine(lines: string[], declared: int): int {
+  const opens = lines.slice(declared).findIndex(line => line.trimEnd().endsWith("{"))
+  if (opens < 0) {
+    return declared + 1
+  }
+  const from = declared + opens + 1
+  const code = lines.slice(from).findIndex(line => line.trim() != "" && !line.trim().startsWith("//"))
+  return code < 0 || lines[from + code].trim().startsWith("}") ? declared + 1 : from + code + 1
 }
 
 function rustSourceFiles(dir: string, depth: int, mut out: string[]) uses files {
@@ -85,20 +98,31 @@ function locateRustTest(root: string, testPath: string): Located[] uses files {
       }
       const above = lines.slice(Math.max(0, i - 4), i).join("\n")
       if (regex.test(RUST_TEST_ATTRIBUTE, above)) {
-        hits.push({ file, line: i + 1 })
+        hits.push({ file, line: bodyLine(lines, i) })
       }
     }
   }
   return hits
 }
 
-function realpathOrSelf(p: string): string uses files {
-  return files.realpath(p) catch {
-    return p
+function compileErrors(stdout: string): string[] {
+  let errors: string[] = []
+  for (const line of stdout.split("\n")) {
+    if (!line.startsWith("{") || errors.length >= COMPILE_ERRORS_SHOWN) {
+      continue
+    }
+    const row = json.parse<CargoArtifact>(line) catch {
+      continue
+    }
+    const rendered = (row.message?.rendered ?? "").trim()
+    if (row.reason == "compiler-message" && row.message?.level == "error" && rendered.includes("-->") && !errors.includes(rendered)) {
+      errors.push(rendered)
+    }
   }
+  return errors
 }
 
-function buildCargoTestDebugPlan(nodeId: string, from: string): CargoTestDebugPlan uses files, shell, clock {
+function buildCargoTestDebugPlan(nodeId: string, from: string, use: tool.Use): CargoTestDebugPlan uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   const root = projectRunners.findRunnerRoot(from) ?? filesPath.expandPath(from, filesCwd.getCwd(""))
   const cargo = projectRunners.resolveRunnerBinary("cargo")
   if (cargo == null) {
@@ -111,10 +135,11 @@ function buildCargoTestDebugPlan(nodeId: string, from: string): CargoTestDebugPl
   if (name.length == 0 || regex.test(WHITESPACE, name)) {
     return { state: "unavailable", reason: `node '${nodeId}' is not a cargo test path`, remedy: "spell the node as cargo lists it (module::path::test_name) \u{2014} op:\"run\" records the failing names" }
   }
-  const build = capture(cargo, ["test", "--no-run", "--message-format=json"], root, CARGO_BUILD_TIMEOUT_MS)
+  const build = capture(commandRoad.program(use, [cargo, "test", "--no-run", "--message-format=json"], root), root, CARGO_BUILD_TIMEOUT_MS)
   if (build.ended != null || build.code != 0) {
     const lines = build.stderr.trim().split("\n")
-    const tail = lines.slice(lines.length > 6 ? lines.length - 6 : 0).join("\n")
+    const errors = compileErrors(build.stdout)
+    const tail = errors.length > 0 ? errors.join("\n") : lines.slice(lines.length > 6 ? lines.length - 6 : 0).join("\n")
     return { state: "unavailable", reason: `cargo test --no-run ${build.ended ?? `exited ${build.code == null ? "null" : String(build.code)}`}${tail != "" ? `:\n${tail}` : ""}`, remedy: "fix the build (cargo test --no-run), then debug again" }
   }
   let binaries: CargoBinary[] = []
@@ -135,7 +160,7 @@ function buildCargoTestDebugPlan(nodeId: string, from: string): CargoTestDebugPl
   }
   let selected: CargoBinary | null = null
   for (const binary of binaries) {
-    const listing = capture(binary.executable, ["--list", "--format", "terse"], root, CARGO_LIST_TIMEOUT_MS)
+    const listing = capture(commandRoad.program(use, [binary.executable, "--list", "--format", "terse"], root), root, CARGO_LIST_TIMEOUT_MS)
     if (listing.stdout.split("\n").some(l => l.trim() == `${name}: test`)) {
       selected = binary
       break
@@ -145,8 +170,8 @@ function buildCargoTestDebugPlan(nodeId: string, from: string): CargoTestDebugPl
     return { state: "unavailable", reason: `no test named '${name}' in the ${binaries.length} test binar${binaries.length == 1 ? "y" : "ies"} cargo built (${binaries.map(b => b.target).join(", ")})`, remedy: "spell the node as cargo lists it (module::path::test_name) \u{2014} op:\"run\" records the failing names" }
   }
   const hits = locateRustTest(root, name)
-  const stop: TestStop | null = hits.length > 0 ? { file: realpathOrSelf(hits[0].file), line: hits[0].line } : null
-  const realRoot = realpathOrSelf(root)
+  const stop: TestStop | null = hits.length > 0 ? { file: quietly.real(hits[0].file), line: hits[0].line } : null
+  const realRoot = quietly.real(root)
   return {
     state: "ok",
     framework: "cargo",
@@ -192,7 +217,7 @@ function locateGoTest(root: string, dir: string | null, topLevel: string): Locat
     const lines = text.split("\n")
     for (let i = 0; i < lines.length; i += 1) {
       if (regex.test(decl, lines[i])) {
-        hits.push({ file, line: i + 1 })
+        hits.push({ file, line: bodyLine(lines, i) })
         break
       }
     }
@@ -215,7 +240,7 @@ function buildGoTestDebugPlan(nodeId: string, from: string): GoTestDebugPlan use
   if (projectRunners.resolveRunnerBinary("go") == null) {
     return { state: "unavailable", reason: "'go' not on PATH \u{2014} Go tests build and run through the Go toolchain", remedy: `install the Go toolchain, then ${DLV_INSTALL_REMEDY}` }
   }
-  if (projectRunners.resolveRunnerBinary("dlv") == null) {
+  if (projectRunners.resolveRunnerBinary("dlv") == null && optionalAdapters.carriedPack("go") == null) {
     return { state: "unavailable", reason: "'dlv' not on PATH \u{2014} Go tests debug through delve's DAP server", remedy: DLV_INSTALL_REMEDY, debuggerMissing: "Go debugger (dlv)" }
   }
   const split = splitNode(nodeId)
@@ -267,7 +292,7 @@ function fileFromLatestRun(root: string, framework: string, name: string): strin
 function stringText(tree: treesitter.Tree, i: int): string | null {
   const node = tree.nodes[i]
   if (node.type == "string") {
-    return tsFacility.cooked(tsFacility.textOf(tree, i))
+    return tsFacility.cooked(grammarParser.nodeText(tree, i))
   }
   if (node.type == "template_string") {
     for (const c of node.children) {
@@ -275,7 +300,7 @@ function stringText(tree: treesitter.Tree, i: int): string | null {
         return null
       }
     }
-    return tsFacility.cooked(tsFacility.textOf(tree, i))
+    return tsFacility.cooked(grammarParser.nodeText(tree, i))
   }
   return null
 }
@@ -289,10 +314,7 @@ function sourceJsTest(file: string, name: string): SourceTest | null uses files,
   const text = files.read(file) catch {
     return null
   }
-  let engine = grammarFacility.loadGrammarEngine() catch {
-    return null
-  }
-  const parsed = tsFacility.parseSource(engine, file, text) catch {
+  const parsed = tsFacility.parseSource(file, text) catch {
     return null
   }
   if (parsed.parseErrors.length > 0) {
@@ -307,7 +329,7 @@ function sourceJsTest(file: string, name: string): SourceTest | null uses files,
       while (callee >= 0 && (tree.nodes[callee].type == "member_expression" || tree.nodes[callee].type == "call_expression")) {
         callee = tree.nodes[callee].type == "member_expression" ? tsFacility.field(tree, callee, "object") : tsFacility.field(tree, callee, "function")
       }
-      const kind = callee >= 0 && tree.nodes[callee].type == "identifier" ? tsFacility.textOf(tree, callee) : ""
+      const kind = callee >= 0 && tree.nodes[callee].type == "identifier" ? grammarParser.nodeText(tree, callee) : ""
       const argsAt = tsFacility.field(tree, at, "arguments")
       let args: int[] = []
       if (argsAt >= 0) {
@@ -352,7 +374,7 @@ function sourceJsTest(file: string, name: string): SourceTest | null uses files,
             }
           }
           const where = tree.nodes[initializer >= 0 ? initializer : first]
-          tests.push({ nameParts: parts, line: where.startRow + 1, column: initializer >= 0 ? where.startColumn + 1 : null })
+          tests.push({ nameParts: parts, line: where.startRow + 1 })
           return
         }
       }
@@ -365,6 +387,79 @@ function sourceJsTest(file: string, name: string): SourceTest | null uses files,
   const exact = tests.filter(test => test.nameParts.join(" ") == name || test.nameParts.join(" > ") == name)
   const matches = exact.length > 0 ? exact : tests.filter(test => test.nameParts[test.nameParts.length - 1] == name)
   return matches.length == 1 ? matches[0] : null
+}
+
+function nodeTestStop(file: string, node: string): TestStop | null uses files, shell, network, clock {
+  const source = sourceJsTest(file, splitNode(node).name)
+  return source == null ? null : { file, line: source.line }
+}
+
+type PythonNode = { file: string, names: string[] }
+
+function pythonNode(root: string, node: string): PythonNode | null uses files {
+  const plain = node.split("[")[0]
+  const parts = plain.split("::")
+  if (parts.length > 1) {
+    return { file: paths.isAbsolute(filesPath.style(), parts[0]) ? parts[0] : paths.join(filesPath.style(), root, parts[0]), names: parts.slice(1).flatMap(part => part.split(".")) }
+  }
+  const words = plain.split(".")
+  for (let k = words.length - 1; k > 0; k -= 1) {
+    const file = paths.join(filesPath.style(), root, `${words.slice(0, k).join("/")}.py`)
+    if (folders.exists(file)) {
+      return { file, names: words.slice(k) }
+    }
+  }
+  return null
+}
+
+function dottedPython(root: string, node: string): string uses files {
+  const named = node.includes("::") ? pythonNode(root, node) : null
+  const rel = named == null ? null : paths.relative(filesPath.style(), root, named.file)
+  return named == null || rel == null || !rel.endsWith(".py") ? node : [...rel.slice(0, rel.length - 3).split("\\").join("/").split("/"), ...named.names].join(".")
+}
+
+function pytestNode(root: string, node: string): string uses files {
+  const named = node.includes("::") || node.includes("/") || node.endsWith(".py") ? null : pythonNode(root, node)
+  return named == null ? node : [paths.relative(filesPath.style(), root, named.file) ?? named.file, ...named.names].join("::")
+}
+
+function sourcePythonTest(root: string, node: string): TestStop | null uses files {
+  const named = pythonNode(root, node)
+  if (named == null || named.names.length == 0) {
+    return null
+  }
+  const text = files.read(named.file) catch {
+    return null
+  }
+  const lines = text.split("\n")
+  let at = 0
+  for (const [k, name] of named.names.entries()) {
+    const kind = k == named.names.length - 1 ? "(?:async\\s+)?def" : "class"
+    const declared = regex.compile(`^\\s*${kind}\\s+${regex.escape(name)}\\b`, "") catch {
+      return null
+    }
+    const found = lines.slice(at).findIndex(line => regex.test(declared, line))
+    if (found < 0) {
+      return null
+    }
+    at += found
+  }
+  while (at < lines.length && !lines[at].split("#")[0].trimEnd().endsWith(":")) {
+    at += 1
+  }
+  let quote = ""
+  for (let i = at + 1; i < lines.length; i += 1) {
+    const line = lines[i].trim()
+    const opens = ["\"\"\"", "'''"].find(mark => quote == "" && line.startsWith(mark))
+    if (quote != "") {
+      quote = line.includes(quote) ? "" : quote
+    } else if (opens != null) {
+      quote = line.slice(3).includes(opens) ? "" : opens
+    } else if (line != "" && !line.startsWith("#")) {
+      return { file: named.file, line: i + 1 }
+    }
+  }
+  return null
 }
 
 function runnerEntryScript(root: string, runner: string): string | null uses files {
@@ -437,12 +532,11 @@ function buildNodeRunnerDebugShim(runner: string, nodeId: string, from: string):
   const hit = recorded.length == 1 ? recorded[0] : null
   const source = sourceJsTest(testFile, hit?.id ?? name)
   const anchored = runnerReporters.jsTestNamePattern(runner, hit?.id ?? name, hit?.nameParts ?? source?.nameParts)
-  const stop: TestStop | null = source == null ? null : { file: testFile, line: source.line, column: source.column }
+  const stop: TestStop | null = source == null ? null : { file: testFile, line: source.line }
   const relativeFile = paths.relative(filesPath.style(), root, testFile) ?? testFile
   const args = runner == "vitest" ? ["run", relativeFile, "-t", anchored, "--no-file-parallelism", "--test-timeout=0"] : ["--runInBand", relativeFile, "-t", anchored]
   return {
     state: "ok",
-    framework: runner == "vitest" ? "vitest" : "jest",
     program,
     args,
     cwd: root,

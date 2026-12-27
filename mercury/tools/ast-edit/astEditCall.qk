@@ -1,13 +1,17 @@
 const WHITESPACE = regex.compile("\\s+", "")
 
+const KEPT_MS = 60000
+const LINES_NAMED = 12
+const FILES_NAMED = 30
+const ROWS_PROPOSED = 160
+
+type Writes = { matches: int, files: { abs: string, rel: string }[] }
+
 type Input = { pattern: string | null, rewrite: string | null, rules: astRewriteParts.AstRewriteRule[] | null, path: string | null, glob: string | null, lang: string | null, apply: bool, plan: string | null }
 
 type Planned = { scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan }
 
-function text(args: Map<string, json.Value>, key: string): string | null {
-  const v = args.get(key)
-  return v != null && v.kind == "string" ? v.string : null
-}
+let kept: { id: string, planned: Planned } | null = null
 
 function read(given: json.Value): Input fails tools.Refused {
   if (given == null || given.kind != "map") {
@@ -24,7 +28,7 @@ function read(given: json.Value): Input fails tools.Refused {
     rules = made
   }
   const apply = args.get("apply")
-  return { pattern: text(args, "pattern"), rewrite: text(args, "rewrite"), rules, path: text(args, "path"), glob: text(args, "glob"), lang: text(args, "lang"), apply: apply != null && apply.kind == "bool" && apply.bool, plan: text(args, "plan") }
+  return { pattern: jsonvalue.textOf(args.get("pattern")), rewrite: jsonvalue.textOf(args.get("rewrite")), rules, path: jsonvalue.textOf(args.get("path")), glob: jsonvalue.textOf(args.get("glob")), lang: jsonvalue.textOf(args.get("lang")), apply: apply != null && apply.kind == "bool" && apply.bool, plan: jsonvalue.textOf(args.get("plan")) }
 }
 
 function validateInput(input: Input, cwd: string) uses files, shell fails tools.Refused {
@@ -63,9 +67,6 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
     }
   }
   const plan = input.plan
-  if (input.apply && (plan == null || plan.trim() == "")) {
-    fail ideResult.refusal(ideResultWords.AST_EDIT_APPLY_NEEDS_PLAN)
-  }
   if (!input.apply && plan != null && plan.trim() != "") {
     fail ideResult.refusal(ideResultWords.AST_EDIT_PLAN_WITHOUT_APPLY)
   }
@@ -96,6 +97,56 @@ function validated(given: json.Value, use: tool.Use): tool.Validation uses files
   return ""
 }
 
+function completed(given: json.Value, use: tool.Use, _granted: bool): tool.Completed uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted {
+  const asked: tool.Completed = { input: given, refusal: "", waits: false }
+  const input = catch read(given)
+  if (given == null || given.kind != "map" || !input.ok || !input.value.apply) {
+    return asked
+  }
+  const planned = catch planFor(input.value, filesCwd.getCwd(use.seat))
+  const named = (input.value.plan ?? "").trim()
+  if (!planned.ok || planned.value.plan.files.length == 0 || named != "" && named != planned.value.plan.token) {
+    return asked
+  }
+  const plan = planned.value.plan
+  keepPlan(use.id, planned.value)
+  let filled = given.map
+  filled.set("plan", plan.token)
+  const writes: Writes = { matches: plan.matchCount, files: plan.files.map(f => ({ abs: f.abs, rel: f.rel })) }
+  filled.set("writes", wirecore.parse(json.stringify(writes)))
+  const full: json.Value = { kind: "map", map: filled }
+  const decided = toolExecution.permissionWithoutPrompt(AstEditTool.TOOL, full, use) catch (e: files.Denied) {
+    return asked
+  }
+  return { ...asked, input: named == "" && decided.behavior == "ask" ? previewed(given) : full }
+}
+
+door function keepPlan(id: string, planned: Planned) uses clock {
+  kept = { id, planned }
+  jobs.kept(spawn forgets(id))
+}
+
+door function keptPlan(id: string): Planned | null {
+  const found = kept
+  if (found?.id == id) {
+    kept = null
+    return found?.planned
+  }
+  return null
+}
+
+function forgets(id: string): int uses clock {
+  clock.sleep(KEPT_MS)
+  return keptPlan(id) == null ? 0 : 1
+}
+
+function writesIn(given: json.Value): Writes {
+  const nothing: Writes = { matches: 0, files: [] }
+  return json.parse<Writes>(json.stringify(wirecore.at(given, "writes"))) catch {
+    return nothing
+  }
+}
+
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen, network {
   const cwd = filesCwd.getCwd(seat)
   const named = wirecore.text(given, "path")
@@ -103,23 +154,13 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   if (applies == null || applies.kind != "bool" || !applies.bool) {
     return filesystem.checkReadPermissionForTool({ name: namesAstEdit.AST_EDIT_TOOL_NAME, path: named == "" ? cwd : filesystem.seatPath(named, seat), seat }, given, context)
   }
-  let planned: Planned | null = null
-  try {
-    planned = planFor(read(given), cwd)
-  } catch (e: tools.Refused) {
-    return { behavior: "allow", message: "", updatedInput: given }
-  }
-  const plan = planned.plan
-  const targets = plan.files
-  if (targets.length == 0 || wirecore.text(given, "plan").trim() != plan.token) {
-    return { behavior: "allow", message: "", updatedInput: given }
-  }
+  const { matches, files: targets } = writesIn(given)
   let needsAsk = false
   let safetyAsk: permissions.PermissionResult | null = null
   for (const f of targets) {
     let fileInput: Map<string, json.Value> = new Map()
     fileInput.set("file_path", { kind: "string", string: f.abs })
-    let decision = filesystem.checkWritePermissionForTool({ name: namesAstEdit.AST_EDIT_TOOL_NAME, path: f.abs, seat }, { kind: "map", map: fileInput }, context, null)
+    let decision = toolHooks.judgedWrite({ name: namesAstEdit.AST_EDIT_TOOL_NAME, path: f.abs, seat }, { kind: "map", map: fileInput }, context)
     const reason = decision.decisionReason
     if (decision.behavior == "deny") {
       if (reason != null && reason.type == "rule") {
@@ -147,7 +188,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   const more = targets.length > 3 ? ` and ${targets.length - 3} more` : ""
   const rules = wirecore.list(given, "rules")
   const safetyWords = safetyAsk != null ? ` ${safetyAsk.message}` : ""
-  const message = rules.length > 0 ? prompts.astEditAskRules(plan.matchCount, rules.length, targets.length, `${shownFiles.join(", ")}${more}`, safetyWords) : prompts.astEditAskPattern(plan.matchCount, json.stringify({ kind: "string", string: wirecore.text(given, "pattern") }), targets.length, `${shownFiles.join(", ")}${more}`, safetyWords)
+  const message = rules.length > 0 ? prompts.astEditAskRules(matches, rules.length, targets.length, `${shownFiles.join(", ")}${more}`, safetyWords) : prompts.astEditAskPattern(matches, json.stringify({ kind: "string", string: wirecore.text(given, "pattern") }), targets.length, `${shownFiles.join(", ")}${more}`, safetyWords)
   const safetyReason = safetyAsk?.decisionReason
   return safetyReason != null ? { behavior: "ask", message, decisionReason: safetyReason } : { behavior: "ask", message }
 }
@@ -155,7 +196,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
 function planFor(input: Input, cwd: string): Planned uses files, shell, random, network, clock fails tools.Refused {
   const context = permissionDoor.toolPermissionContext()
   const path = input.path
-  let scope: astScope.AstScope = astScope.resolveAstScope(path == null ? null : filesPath.expandPath(path, cwd), input.glob, input.lang, cwd, astSearchCall.readableFor(cwd), filesystem.ruleMatcherFor(context, "read", "deny", null) != null) catch (e: astScope.AstRefused) {
+  let scope: astScope.AstScope = astScope.resolveAstScope(path == null ? null : filesPath.expandPath(path, cwd), input.glob, input.lang, cwd, judgedReads.readable(cwd), filesystem.ruleMatcherFor(context, "read", "deny", null) != null) catch (e: astScope.AstRefused) {
     fail ideResult.refusal(e.refused)
   }
   scope.display = path == null || path == "" ? "." : path
@@ -168,13 +209,16 @@ function planFor(input: Input, cwd: string): Planned uses files, shell, random, 
   return { scope, plan }
 }
 
-function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell, random, network, clock {
-  const input = catch read(given)
-  if (!input.ok || !input.value.apply) {
-    return []
+function previewed(given: json.Value): json.Value {
+  let asked: Map<string, json.Value> = given != null && given.kind == "map" ? given.map : new Map()
+  for (const key of ["apply", "plan", "writes"]) {
+    asked.delete(key)
   }
-  const planned = catch planFor(input.value, filesCwd.getCwd(seat))
-  return planned.ok && (input.value.plan ?? "").trim() == planned.value.plan.token ? planned.value.plan.files.map(f => writtenFiles.file(f.abs)) : []
+  return { kind: "map", map: asked }
+}
+
+function filesWritten(given: json.Value, _seat: string): writtenFiles.File[] {
+  return writesIn(given).files.map(file => writtenFiles.file(file.abs))
 }
 
 function joined(values: int[], sep: string): string {
@@ -186,7 +230,7 @@ function joined(values: int[], sep: string): string {
 }
 
 function squeezedClip(text: string): string {
-  return json.stringify(strings.clipWithEllipsis(regex.replace(WHITESPACE, text, " "), 50))
+  return json.stringify(utf8.clip(regex.replace(WHITESPACE, text, " "), 50))
 }
 
 function renderBatchSummaryLines(plan: astRewriteParts.AstRewritePlan): string[] {
@@ -215,7 +259,78 @@ function renderBatchSummaryLines(plan: astRewriteParts.AstRewritePlan): string[]
   return lines
 }
 
-function dryRunText(scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan): ideResult.Note {
+function changedRows(file: astRewriteParts.AstRewriteFile): string[] {
+  let rows: string[] = []
+  for (const hunk of file.hunks) {
+    let before = hunk.oldStart
+    let after = hunk.newStart
+    for (const line of hunk.lines) {
+      const sign = line.slice(0, 1)
+      if (sign == "-" || sign == "+") {
+        rows.push(`${sign == "-" ? before : after}${line}`)
+      }
+      before += sign == "+" ? 0 : 1
+      after += sign == "-" ? 0 : 1
+    }
+  }
+  return rows
+}
+
+function placesOf(file: astRewriteParts.AstRewriteFile): string {
+  let lines: int[] = []
+  for (const hunk of file.hunks) {
+    let after = hunk.newStart
+    let changing = false
+    for (const line of hunk.lines) {
+      const same = line.startsWith(" ")
+      if (!same && !changing) {
+        lines.push(after)
+      }
+      changing = !same
+      after += line.startsWith("-") ? 0 : 1
+    }
+  }
+  const more = lines.length - LINES_NAMED
+  return `${joined(lines.slice(0, LINES_NAMED), ", ")}${more > 0 || file.omittedHunks > 0 ? ", \u{2026}" : ""}`
+}
+
+function rulesRow(plan: astRewriteParts.AstRewritePlan): string[] {
+  const batch = plan.batch
+  return batch == null ? [] : [ideAstText.astByRule(batch.rules.map(r => `${r.ruleIndex}: ${r.changedMatches}`).join(", "))]
+}
+
+function leftRow(plan: astRewriteParts.AstRewritePlan): string[] {
+  return astRender.renderLeftOut(plan.leftOut).map(note => note.text)
+}
+
+function proposedText(scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan, cwd: string): string uses files {
+  let rows = [ideAstText.astProposed(plan.matchCount, plan.files.length)].concat(rulesRow(plan))
+  let shown = 0
+  let more = 0
+  for (const f of plan.files) {
+    const changed = changedRows(f)
+    const room = math.max(0, ROWS_PROPOSED - shown)
+    if (room > 0) {
+      rows.push(lspFormatters.displayPath(f.abs, cwd))
+      rows = rows.concat(changed.slice(0, room))
+    }
+    shown += math.min(room, changed.length)
+    more += math.max(0, changed.length - room)
+  }
+  if (more > 0) {
+    rows.push(ideAstText.astMoreLines(more))
+  }
+  return rows.concat([ideAstText.astPlanLine(plan.token).text]).concat(leftRow(plan)).concat(astRender.hidden(scope, plan.search, true)).join("\n")
+}
+
+function writtenText(scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan, cwd: string): string uses files {
+  const named = plan.files.slice(0, FILES_NAMED).map(f => `${lspFormatters.displayPath(f.abs, cwd)} ${placesOf(f)}`)
+  const more = plan.files.length - named.length
+  const places = named.concat(more > 0 ? [`+${more} ${prompts.astEditFiles(more)}`] : []).join("; ")
+  return [ideAstText.astWritten(plan.matchCount, places)].concat(rulesRow(plan)).concat(leftRow(plan)).concat(astRender.hidden(scope, plan.search, true)).join("\n")
+}
+
+function dryRunText(scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan, cwd: string): ideResult.Note uses files {
   const batch = plan.batch
   const head = ideAstText.astDryRunHead(plan.matchCount, plan.files.length, batch == null ? 0 : batch.rules.length, plan.unchangedMatches)
   let lines = renderBatchSummaryLines(plan)
@@ -240,7 +355,7 @@ function dryRunText(scope: astScope.AstScope, plan: astRewriteParts.AstRewritePl
   lines.push("")
   const changes = ideResult.join(head, "\n", ideResult.verbatim(lines.join("\n")))
   const tail = [ideAstText.astPlanLine(plan.token)].concat(astRender.renderSearchTrailer(scope, plan.search)).concat(astRender.renderLeftOut(plan.leftOut))
-  return ideResult.join(changes, "\n", ideResult.lines(tail))
+  return { today: ideResult.join(changes, "\n", ideResult.lines(tail)).today, text: proposedText(scope, plan, cwd) }
 }
 
 function hunkJson(h: diff.StructuredPatchHunk): json.Value {
@@ -336,7 +451,7 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   const startedAt = clock.now()
   const input = read(given)
   const cwd = filesCwd.getCwd(use.seat)
-  const planned = planFor(input, cwd)
+  const planned = keptPlan(use.id) ?? planFor(input, cwd)
   const scope = planned.scope
   const plan = planned.plan
   const rules = input.rules
@@ -350,15 +465,17 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     const head = emptyScope ? ideAstText.astNothingToRewrite(where) : already ? ideAstText.astAlreadyRewritten(plan.unchangedMatches, targetLabel) : ideResult.fill(ideResultWords.astNoMatchesToRewrite, { target: targetLabel })
     const trailer = astRender.renderSearchTrailer(scope, plan.search)
     const rest = renderBatchSummaryLines(plan).map(row => ideResult.verbatim(row)).concat(emptyScope ? trailer.slice(1) : trailer).concat(astRender.renderLeftOut(plan.leftOut))
-    const body = ideResult.lines([head].concat(rest))
+    const model = already || emptyScope ? [head.text].concat(astRender.hidden(scope, plan.search, already)) : [astRender.nothingFound(scope, plan.search, targetLabel)]
+    const body: ideResult.Note = { today: ideResult.lines([head].concat(rest)).today, text: model.concat(leftRow(plan)).join("\n") }
     return answered(use, input, scope, plan, already ? "no-change" : "no-matches", body, null, [], null, { outcome: "no-change", operation: "ast.preview", changedPaths: [], evidence: already ? `${plan.unchangedMatches} match(es) already in the rewritten form` : `no structural matches in ${scope.files.length} file(s)`, startedAt, completedAt: clock.now() })
   }
-  if (!input.apply) {
-    return answered(use, input, scope, plan, "dry-run", dryRunText(scope, plan), plan.token, [], changeViewOf(plan, "proposed"), { outcome: "succeeded", operation: "ast.preview", changedPaths: [], evidence: `dry run: ${plan.matchCount} match(es) in ${plan.files.length} file(s), plan ${plan.token}`, startedAt, completedAt: clock.now() })
+  const givenPlan = (input.plan ?? "").trim()
+  if (!input.apply || givenPlan == "") {
+    return answered(use, input, scope, plan, "dry-run", dryRunText(scope, plan, cwd), plan.token, [], changeViewOf(plan, "proposed"), { outcome: "succeeded", operation: "ast.preview", changedPaths: [], evidence: `dry run: ${plan.matchCount} match(es) in ${plan.files.length} file(s), plan ${plan.token}`, startedAt, completedAt: clock.now() })
   }
-  const givenPlan = input.plan ?? ""
-  if (givenPlan.trim() != plan.token) {
-    fail ideResult.refusal(ideAstText.astPlanMismatch(givenPlan, plan.token, rules != null, dryRunText(scope, plan)))
+  const named = writesIn(given).files.map(file => file.abs)
+  if (givenPlan != plan.token || named.length != plan.files.length || plan.files.some((f, k) => f.abs != named[k])) {
+    fail ideResult.refusal(ideAstText.astPlanMismatch(givenPlan, plan.token, rules != null, dryRunText(scope, plan, cwd)))
   }
   const context = permissionDoor.toolPermissionContext()
   let denied: string[] = []
@@ -375,9 +492,6 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     fail ideResult.refusal(ideAstText.astApplyRefused(denied, ruled))
   }
   const cleared = toolHooks.clearance(use, plan.files.map(f => writtenFiles.file(f.abs)))
-  for (const f of plan.files) {
-    fileHistory.fileHistoryTrackEdit(f.abs, use.id)
-  }
   const owner = use.seat
   let commits: changeSetCommit.VerbatimCommitFile[] = []
   for (const f of plan.files) {
@@ -408,31 +522,21 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   }
   const servers = lspActor.landed(writes, [], owner)
   let syncFailures: string[] = []
-  let anchors: Map<string, string> = new Map()
   for (let i = 0; i < plan.files.length; i += 1) {
     const f = plan.files[i]
-    let modified = clock.now()
-    try {
-      modified = files.stat(f.abs).modified / 1000000
-    } catch (e: files.NotFound | files.Denied) {
-    }
-    fileStateCache.set(owner, f.abs, fileStateCache.held(f.after, modified, null, null, false, false))
+    fileStateCache.wrote(owner, { path: f.abs, before: f.before, after: f.after, modified: outcome.modified.get(f.abs) ?? 0, changes: null, seen: null, stated: [] })
     if (!target.isRemotePath(f.abs)) {
       nestedInstructions.trigger(owner, f.abs)
     }
     if (i < servers.syncs.length && !servers.syncs[i].ok) {
       syncFailures.push(`${f.rel}: ${servers.syncs[i].reason}`)
     }
-    const anchor = snapshotAnchor.mintFileAnchor(f.after)
-    anchors.set(f.abs, anchor)
-    snapshotRing.rememberAnchoredSnapshot(owner, anchor, f.after, f.abs, clock.now())
     seenLines.dropSeenLines(owner, f.abs)
   }
   const applied = ideAstText.astApplied(plan.matchCount, plan.files.length)
   let lines: string[] = []
   const batch = plan.batch
   for (const f of plan.files) {
-    const anchor = anchors.get(f.abs) ?? ""
     if (batch != null) {
       let ruleSet: int[] = []
       for (const c of batch.fileChanges.get(f.rel) ?? []) {
@@ -443,14 +547,18 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
         }
       }
       ruleSet.sort((a, b) => a - b)
-      lines.push(prompts.astAppliedRow(f.rel, f.matchCount, ` (rule${ruleSet.length == 1 ? "" : "s"} ${joined(ruleSet, ", ")})`, anchor))
+      lines.push(prompts.astAppliedRow(f.rel, f.matchCount, ` (rule${ruleSet.length == 1 ? "" : "s"} ${joined(ruleSet, ", ")})`))
     } else {
-      lines.push(prompts.astAppliedRow(f.rel, f.matchCount, "", anchor))
+      lines.push(prompts.astAppliedRow(f.rel, f.matchCount, ""))
     }
   }
+  const written = writtenText(scope, plan, cwd)
   let notes = [applied].concat(lines.concat(renderBatchSummaryLines(plan)).map(row => ideResult.verbatim(row))).concat(astRender.renderLeftOut(plan.leftOut))
+  let model = written
   if (syncFailures.length > 0) {
-    notes.push(ideAstText.astSyncFailed(syncFailures.join("; ")))
+    const failed = ideAstText.astSyncFailed(syncFailures.join("; "))
+    notes.push(failed)
+    model = `${written}\n${failed.text}`
   }
-  return answered(use, input, scope, plan, "applied", ideResult.lines(notes), plan.token, outcome.changedPaths, changeViewOf(plan, "applied"), { outcome: syncFailures.length > 0 ? "indeterminate" : "succeeded", operation: "file.astEdit", changedPaths: outcome.changedPaths, evidence: syncFailures.length > 0 ? `wrote ${outcome.changedPaths.length} file(s), re-read verified; editor sync failed for ${syncFailures.length}` : `applied ${plan.matchCount} structural rewrite(s) in ${plan.files.length} file(s), re-read verified`, startedAt, completedAt: clock.now() })
+  return answered(use, input, scope, plan, "applied", { today: ideResult.lines(notes).today, text: model }, plan.token, outcome.changedPaths, changeViewOf(plan, "applied"), { outcome: syncFailures.length > 0 ? "indeterminate" : "succeeded", operation: "file.astEdit", changedPaths: outcome.changedPaths, evidence: syncFailures.length > 0 ? `wrote ${outcome.changedPaths.length} file(s), re-read verified; editor sync failed for ${syncFailures.length}` : `applied ${plan.matchCount} structural rewrite(s) in ${plan.files.length} file(s), re-read verified`, startedAt, completedAt: clock.now() })
 }

@@ -4,9 +4,12 @@ function packFacts(): desktopDriver.DesktopDriverFacts uses files {
   return { kind: "native", version: DESKTOP_PACK_VERSION, platform: optionalAdapters.hostPlatform(), source: "vendored" }
 }
 
-type HostApp = { observedCursor?: CursorRead, identity: string, name: string | null, pid: int | null, title: string | null, bounds: desktopDriver.DesktopBounds | null, windowId: string | null, tty: string | null, bundlePath: string | null }
+type HostApp = { observedCursor?: CursorRead, identity: string, name: string | null, pid: int | null, title: string | null, bounds: desktopDriver.DesktopBounds | null, windowId: string | null, tty: string | null, bundlePath: string | null, tab?: string | null, owner?: string | null, opened?: bool, flashed?: desktopDriver.DesktopFlash, system?: bool, list?: bool, zoom?: float, seen?: bool, focus?: desktopDriver.DesktopFocus | null }
 
-type HostTree = { displays?: desktopDriver.DesktopDisplay[], elements: desktopDriver.DesktopTreeElement[], focused: desktopDriver.DesktopTreeElement | null, truncated: bool, reason: string | null, scope: string | null, webContent: string | null, webAccessibility: bool | null, webSurface: bool | null, windowId: string | null }
+type HostTree = { displays?: desktopDriver.DesktopDisplay[], elements: desktopDriver.DesktopTreeElement[], cells?: bool, focused: desktopDriver.DesktopTreeElement | null, truncated: bool, reason: string | null, scope: string | null, webContent: string | null, webAccessibility: bool | null, webSurface: bool | null, windowId: string | null, seen?: bool, panel?: bool | null }
+
+const FRAME_BUTTON = "AXButton (AX"
+const OWN_QUESTION = "AXGroup (AXApplication"
 
 type ElementText = { text: string, role: string, title: string | null, truncated: bool }
 
@@ -14,9 +17,9 @@ type ScrollRead = { scrolled: bool, road: string | null, frame: desktopDriver.De
 
 type ValueRead = { set: bool, value: string | null, reason: string | null }
 
-type ClickRead = { x: float | null, y: float | null, road: string | null, reason: string | null }
+type ClickRead = { x: float | null, y: float | null, road: string | null, reason: string | null, disabled?: bool }
 
-type CaptureRead = { png?: string, photo: bool, width: int, height: int, scale: float, display: int, displayId: string, originX: float, originY: float }
+type CaptureRead = { png?: string, photo: bool, width: int, height: int, scale: float, display: int, displayId: string, originX: float, originY: float, area?: desktopDriver.DesktopBounds, capturedAt: int }
 
 type CursorRead = { x: float, y: float, display: int | null }
 
@@ -26,20 +29,56 @@ type Hidden = { x: int, y: int }
 
 type Gate = "none" | "session" | "capture" | "input"
 
-type HostAsk = { method: string, waitMs?: int, withLayout?: bool, held: desktopDriver.DesktopHeld, request: bool, display: int, region: desktopDriver.DesktopBounds | null, pid: int, depth: int, count: int, scope: string, web: bool, observation: bool, element: desktopDriver.DesktopTreeElement | null, text: string, name: string, identity: string, tty: string, front: int | null, from: desktopDriver.DesktopPoint | null, to: desktopDriver.DesktopPoint | null, button: string, clicks: int, key: string, modifiers: string[], gapMs: int | null, deltaX: int, deltaY: int, wheel: bool }
+type Carrier = { pid: int, across: bool }
 
-type HostHead = { reason: string | null, error: string | null, refused: desktopDriver.DesktopPermissions | null, held: desktopDriver.DesktopHeld | null }
+type Carried = { question: HostApp | null, stays: bool }
 
-failure HostFault { note: string }
+type HostAsk = { method: string, queued?: bool, sight?: bool, waitMs?: int, withLayout?: bool, rows?: string, names?: string[], window?: int, tab?: string, via?: string, width?: int, height?: int, awaitChange?: bool, held: desktopDriver.DesktopHeld, request: bool, display: int, region: desktopDriver.DesktopBounds | null, pid: int, depth: int, count: int, scope: string, web: bool, observation: bool, element: desktopDriver.DesktopTreeElement | null, text: string, name: string, identity: string, tty: string, front: int | null, from: desktopDriver.DesktopPoint | null, to: desktopDriver.DesktopPoint | null, points?: desktopDriver.DesktopPoint[], capturedAt?: int, button: string, clicks: int, key: string, modifiers: string[], gapMs: int | null, deltaX: int, deltaY: int, wheel: bool }
 
-const DRAG_STEPS = 16
-const DRAG_STEP_MS = 8
-const DRAG_HOLD_MS = 60
+type HostHead = { reason: string | null, error: string | null, refused: desktopDriver.DesktopPermissions | null, held: desktopDriver.DesktopHeld | null, road?: string, now?: HostApp, at?: desktopDriver.DesktopPoint | null, scrolled?: bool, waits?: bool, stays?: bool, took?: HostApp | null }
+
+type Frame = { width: int, height: int, bytes: string, each?: int }
+
+type Baseline = { window: int, frame: Frame }
+
+type Done = { window: int, pointer: bool, words: bool, at: clock.Awake, spot: desktopDriver.DesktopPoint | null }
+
+type Act = { window: int, frame: Frame | null, watched: bool, painted: bool }
+
+type Stilled = { changed: bool, quiet: bool, unsure: bool }
+
+type Seen = { window: int, bounds: desktopDriver.DesktopBounds, frame: Frame, at: clock.Awake }
+
+type Aimed = { road: string, refusal: string | null }
+
+type Placed = { at: desktopDriver.DesktopPoint, scrolled: bool, road: string, covered?: bool }
+
+const DRAG_PACE = { hold: 150, steps: 30, gap: 10, dwell: 250 }
+const CARRY_PACE = { hold: 40, steps: 16, gap: 8, dwell: 24 }
+const CARRY_STEPS = [3.0, 2.0, 1.0, 0.0]
+const CARRY_STEP_MS = 60
+const CARRY_USUAL_MS = 150
+const CARRY_LATE_MOST = 8
+const CARRY_ACROSS_MS = 1500
+const DROP_TAKEN_MS = 300
+const DROP_POLL_MS = 10
+const POINT_REST_MS = 50
+const POINT_STEPS = [2.0, 1.0]
+const BLIND_AFTER_MS = 1000
+const BLIND_FOR_NS = 10000000000
 const DRAG_NUDGE_PT = 0.05
+const EVENT_BYTES = 16
 const TYPE_GAP_DEFAULT_MS = 4
+const TYPE_GAP_SLOW_MS = 12
+const TYPE_GAP_LINE_MS = 60
+const TYPE_GAP_CODE_MS = 6
 const TYPE_GAP_CAP_MS = 1000
 const ELEMENT_TEXT_CHARS = 20000
+const FOCUS_TEXT_CHARS = 4000
 const ELEMENT_NOT_UNIQUE = "the element is no longer unique in a complete window tree \u{2014} read tree again"
+const NO_TEXT = "the element has no text to read"
+const NONE_RUNNING = "0 running applications named"
+const ELEMENT_OFF = "the application does not offer this now (it is grey on the screen)"
 const SCROLL_UNSUPPORTED = "the element does not scroll into view through the accessibility API \u{2014} scroll with the wheel instead"
 const VALUE_UNSUPPORTED = "the element does not accept a value through the accessibility API \u{2014} type into it instead"
 const SECURE_NOT_READ_BACK = "a secure field is not read back"
@@ -52,22 +91,75 @@ const SCROLL_SETTLE_READS = 5
 const SCROLL_WHEEL_STEPS = 24
 const SCROLL_WHEEL_LINES = 5
 const OWNER_TIMEOUT_MS = 1000
+const MISSING_CALL = "the system call is missing"
+const UNSUPPORTED = "unsupported on this platform"
 const NO_TREE_READER = "the controls of a window are read through the accessibility library libatspi.so.0, which is not on this machine \u{2014} install the package at-spi2-core"
 const NO_TERMINAL_IDENTITY = "no terminal application identity on this platform"
-const NO_SCROLL_ACTIONS = "scrolling an element into view is unsupported on this platform (no accessibility actions in this release)"
-const NO_VALUE_ACTIONS = "setting an element's value is unsupported on this platform (no accessibility actions in this release)"
-const CLICKABLE_POINT_WINDOWS = "the clickable point is read on Windows only"
-
-function charCount(text: string): int {
-  let count = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const byte = text.charCodeAt(i)
-    if (byte < 128 || byte >= 192) {
-      count += 1
-    }
-  }
-  return count
-}
+const WINDOW_GONE = "the window is gone"
+const NOT_ANSWERED = "the application answered no accessibility element (no such process, or it is not responding)"
+const TAB_CHANGED = "the window shows another tab"
+const NO_BACKGROUND_ROAD = "this platform has no road to a window that is not in front"
+const NOT_RAISED = "the window did not come to the front"
+const NO_PICTURE = "the window has no picture"
+const NO_ANSWER = "the application does not answer: it is busy or it stands still \u{2014} wait, then read the window again"
+const TURN_HELD = "another agent uses the pointer and the keyboard of this desktop now \u{2014} wait, then do this again"
+const HIGHER_RIGHTS = "this application runs as administrator, and Windows lets no other program operate its window \u{2014} ask the user to do this step"
+const WARM_AFTER_MS = 60
+const WARM_POLL_MS = 5
+const FOREVER = -1
+const ANSWER_MS = 8000
+const BOX_ROLES = ["AXCheckBox", "AXRadioButton"]
+const BOX_SILENT = ""
+const BOX_BEFORE_MS = 1000
+const BOX_AFTER_MS = 300
+const BOX_TURN_MS = 1000
+const BOX_POLL_MS = 15
+const SHOWN_KEPT = 4
+const AHEAD_ANSWER_MS = 50
+const NEEDS_NO_ANSWER = ["window", "releaseAll", "captureWindow"]
+const SHOWS_NOTHING = ["window", "releaseAll"]
+const WHOLE_ACTS = ["bringForward", "scrollToVisible", "setValue", "mouseMove", "mouseDown", "mouseUp", "click", "drag", "scroll", "keyTap", "keyDown", "keyUp", "typeText", "press", "captureWindow"]
+const QUEUED_ACTS = ["click", "scroll", "press", "typeText"]
+const COVERED = "the point is covered by a window of"
+const KEYS_MOVED = "the keyboard of the application went to a different window"
+const DISABLED = "the element is disabled and takes no press now"
+const READY_MS = 3000
+const READY_POLL_MS = 100
+const KEYS_IN_USE = "a person uses a different window of the application, and its keyboard is there"
+const DROP_ELSEWHERE = "the end of the drag is not in sight in the target window, and the drop would fall into"
+const ITEM_DRAG = "this application moves an item by a drag only with the real pointer \u{2014} cut the item and paste it with the keys"
+const DROP_REFUSED = "the place did not take the item, so the item went back"
+const DROP_REMEDY = "move the item with the keys: copy, then paste"
+const SEATED_METHODS = ["typeText", "keyTap", "keyDown"]
+const KEY_METHODS = [...SEATED_METHODS, "keyUp"]
+const ENDING_METHODS = ["keyUp", "mouseUp"]
+const LINE_KEYS = ["\n", "\r"]
+const TYPE_CHECK = 16
+const CARET_POLL_MS = 2
+const CARET_POLL_MOST_MS = 60
+const CARET_STARTS_MS = 60
+const CARET_STILL_MS = 200
+const NO_PRESS = "the element takes no press through accessibility"
+const NOT_IN_VIEW = "the element is outside what its window shows and did not scroll into view"
+const SETTLE_NARROW = 256
+const SETTLE_WIDE = 1024
+const SETTLE_POLL_MS = 40
+const STILL_MS = 40
+const ARRIVE_MS = 120
+const CHOICE_MS = 250
+const STIR_POLL_MS = 8
+const STIR_MS = 120
+const NOISE_LEVELS = 2
+const FRONT_POLL_MS = 1
+const SEEN_MS = 250
+const AHEAD_DEPTH = 30
+const AHEAD_COUNT = 2000
+const CARET_WIDE = 3
+const CARET_HIGH = 32
+const TYPE_GAP_PROCESS_MS = 0
+const ROAD_PROCESS = "process"
+const ROAD_ACCESSIBILITY = "accessibility"
+const ROAD_POINTER = "pointer"
 
 function firstChars(text: string, cap: int): string {
   let count = 0
@@ -93,6 +185,36 @@ function characters(text: string): string[] {
     }
   }
   return out
+}
+
+function childrenIn(elements: desktopDriver.DesktopTreeElement[], at: int): int[] {
+  let found: int[] = []
+  for (let i = at + 1; i < elements.length && elements[i].depth > elements[at].depth; i += 1) {
+    if (elements[i].depth == elements[at].depth + 1 && !elements[i].role.startsWith(FRAME_BUTTON)) {
+      found.push(i)
+    }
+  }
+  return found
+}
+
+function questionAlone(elements: desktopDriver.DesktopTreeElement[]): bool {
+  let at = elements.findIndex(element => element.depth == 1)
+  for (let level = 0; level < 2 && at >= 0; level += 1) {
+    const under = childrenIn(elements, at)
+    if (under.length != 1) {
+      return false
+    }
+    at = under[0]
+    const { role, title } = elements[at]
+    if (role.startsWith("AXWindow") || role.startsWith(OWN_QUESTION) || (level == 1 && role == "AXGroup" && (title ?? "") != "")) {
+      return true
+    }
+  }
+  return false
+}
+
+function takesText(role: string): bool {
+  return ["AXTextField", "AXTextArea", "AXSearchField", "AXSecureTextField", "AXComboBox"].some(prefix => role.startsWith(prefix))
 }
 
 function sameFrame(a: desktopDriver.DesktopBounds | null, b: desktopDriver.DesktopBounds | null): bool {
@@ -148,64 +270,6 @@ function onLinux(): bool uses files {
   return files.system() == "linux"
 }
 
-function onWindows(): bool uses files {
-  return files.system() == "windows"
-}
-
-function missingNote(e: system.Missing): string {
-  return `the system call is missing: ${e}`
-}
-
-function winRead<T>(run: () => T uses shell fails winDesktop.WinFault | system.Missing): T uses shell fails HostFault {
-  try {
-    return run()
-  } catch (e: winDesktop.WinFault) {
-    fail HostFault { note: e.note }
-  } catch (e: system.Missing) {
-    fail HostFault { note: missingNote(e) }
-  }
-}
-
-function winQuery<T>(run: () => T uses shell, clock fails winDesktop.WinFault | system.Missing): T uses shell, clock fails HostFault {
-  try {
-    return run()
-  } catch (e: winDesktop.WinFault) {
-    fail HostFault { note: e.note }
-  } catch (e: system.Missing) {
-    fail HostFault { note: missingNote(e) }
-  }
-}
-
-function winAct(run: () => void uses shell fails winDesktop.WinFault | system.Missing) uses shell fails HostFault {
-  try {
-    run()
-  } catch (e: winDesktop.WinFault) {
-    fail HostFault { note: e.note }
-  } catch (e: system.Missing) {
-    fail HostFault { note: missingNote(e) }
-  }
-}
-
-function backendPermissions(request: bool): desktopDriver.DesktopPermissions uses files, shell, network {
-  if (onMac()) {
-    const read = macDesktop.permissions(request) catch (e: system.Missing) {
-      return { session: "unknown", screenCapture: "unknown", input: "unknown", reason: missingNote(e) }
-    }
-    return read
-  }
-  if (onLinux()) {
-    return x11Desktop.permissions()
-  }
-  return windowsPermissions()
-}
-
-function windowsPermissions(): desktopDriver.DesktopPermissions uses shell {
-  const read = winDesktop.permissions() catch (e: system.Missing) {
-    return { session: "unknown", screenCapture: "unknown", input: "unknown", reason: missingNote(e) }
-  }
-  return read
-}
-
 function ordered(list: desktopDriver.DesktopDisplay[]): desktopDriver.DesktopDisplay[] {
   let sorted = list.slice(0).sort((a, b) => {
     if (a.primary != b.primary) {
@@ -225,302 +289,14 @@ function ordered(list: desktopDriver.DesktopDisplay[]): desktopDriver.DesktopDis
   return sorted
 }
 
-function backendDisplays(): desktopDriver.DesktopDisplay[] uses files, shell, network fails HostFault {
-  if (onMac()) {
-    try {
-      return ordered(macDesktop.displays())
-    } catch (e: macDesktop.MacFault) {
-      fail HostFault { note: e.note }
-    } catch (e: system.Missing) {
-      fail HostFault { note: missingNote(e) }
-    }
-  }
-  if (onLinux()) {
-    const list = x11Desktop.displays() catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
-    }
-    return ordered(list.map(d => ({ index: 0, id: d.id, originX: d.x, originY: d.y, width: d.width, height: d.height, scale: 1.0, primary: d.primary })))
-  }
-  return ordered(winRead(() => winDesktop.displays()))
-}
-
-function backendCapture(display: desktopDriver.DesktopDisplay, region: desktopDriver.DesktopBounds | null): png.Pixels32 uses files, shell, network fails HostFault {
-  if (onMac()) {
-    try {
-      return region == null ? macDesktop.capture(display) : macDesktop.captureRegion(display, region)
-    } catch (e: macDesktop.MacFault) {
-      fail HostFault { note: e.note }
-    } catch (e: system.Missing) {
-      fail HostFault { note: missingNote(e) }
-    }
-  }
-  const area: desktopDriver.DesktopDisplay = region == null ? display : { ...display, originX: region.x, originY: region.y, width: region.width, height: region.height }
-  if (onLinux()) {
-    const image = x11Desktop.capture({ id: display.id, x: area.originX, y: area.originY, width: area.width, height: area.height, primary: display.primary }, display.index) catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
-    }
-    return image
-  }
-  return winRead(() => winDesktop.capture(area))
-}
-
-function backendFrontmost(): HostApp uses files, shell, network fails HostFault {
-  if (onMac()) {
-    try {
-      return macDesktop.frontmostApplication(ownerTimeout())
-    } catch (e: macDesktop.MacFault) {
-      fail HostFault { note: e.note }
-    } catch (e: system.Missing) {
-      fail HostFault { note: missingNote(e) }
-    }
-  }
-  if (onLinux()) {
-    const window = x11Desktop.frontmost() catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
-    }
-    return fromXWindow(window)
-  }
-  return winRead(() => winDesktop.frontmostApplication())
-}
-
-function fromXWindow(window: x11Desktop.X11Window): HostApp {
-  return { identity: window.identity, name: window.identity, pid: window.pid, title: window.title, bounds: window.bounds, windowId: window.windowId, tty: null, bundlePath: null }
-}
-
-function xTerminal(id: int): HostApp uses files, shell, network fails HostFault {
-  const window = x11Desktop.ownWindow(id) catch (e: x11Desktop.X11Fault) {
-    fail HostFault { note: e.note }
-  }
-  return fromXWindow(window)
-}
-
-function xTerminalAbove(): HostApp uses files, shell, network fails HostFault {
-  const windows = x11Desktop.windowsAbove() catch (e: x11Desktop.X11Fault) {
-    fail HostFault { note: e.note }
-  }
-  if (windows.length == 0 || windows.some(window => window.identity != windows[0].identity)) {
-    fail HostFault { note: NO_TERMINAL_IDENTITY }
-  }
-  const found = fromXWindow(windows[0])
-  return windows.length == 1 ? found : { ...found, title: null, bounds: null, windowId: null }
-}
-
 function ownerTimeout(): int uses shell {
   const text = flagRegistry.flagEnv("MERCURY_DESKTOP_OWNER_TIMEOUT_MS") ?? ""
   const set = text.toNumber() catch { return OWNER_TIMEOUT_MS }
   return set > 0 && set <= 5000 ? set : OWNER_TIMEOUT_MS
 }
 
-function backendOwnTerminal(identity: string, tty: string, front: int | null): HostApp uses files, shell fails HostFault {
-  if (onWindows()) {
-    return winRead(() => winDesktop.ownTerminalApplication())
-  }
-  if (!onMac()) {
-    fail HostFault { note: NO_TERMINAL_IDENTITY }
-  }
-  try {
-    if (identity != "" && tty != "") {
-      return macDesktop.terminalWindowApplication(identity, tty, front)
-    }
-    return macDesktop.ownTerminalApplication(shell.env("TERM_PROGRAM") ?? "")
-  } catch (e: macDesktop.MacFault) {
-    fail HostFault { note: e.note }
-  } catch (e: system.Missing) {
-    fail HostFault { note: missingNote(e) }
-  }
-}
-
 function refusedTree(reason: string): HostTree {
   return { elements: [], focused: null, truncated: false, reason, scope: null, webContent: null, webAccessibility: null, webSurface: null, windowId: null }
-}
-
-function backendTree(ask: HostAsk): HostTree uses files, shell, clock {
-  if (onWindows()) {
-    try {
-      return winDesktop.accessibilityTree(ask.pid, ask.depth, ask.count, ask.scope, ask.observation)
-    } catch (e: winDesktop.WinFault) {
-      return refusedTree(e.note)
-    } catch (e: system.Missing) {
-      return refusedTree(missingNote(e))
-    }
-  }
-  if (onLinux()) {
-    return atspiDesktop.tree(ask) catch (e: system.Missing) {
-      return refusedTree(NO_TREE_READER)
-    }
-  }
-  try {
-    return ask.observation ? macDesktop.accessibilityObservation(ask.pid) : macDesktop.accessibilityTree(ask.pid, ask.depth, ask.count, ask.scope, ask.web)
-  } catch (e: system.Missing) {
-    return refusedTree(missingNote(e))
-  }
-}
-
-function macOnly<T>(run: () => T uses shell, clock fails macDesktop.MacFault | system.Missing): T uses files, shell, clock fails HostFault {
-  if (!onMac()) {
-    fail HostFault { note: "unsupported on this platform" }
-  }
-  try {
-    return run()
-  } catch (e: macDesktop.MacFault) {
-    fail HostFault { note: e.note }
-  } catch (e: system.Missing) {
-    fail HostFault { note: missingNote(e) }
-  }
-}
-
-function backendCursor(): desktopDriver.DesktopPoint uses files, shell, network fails HostFault {
-  if (onMac()) {
-    try {
-      return macDesktop.cursor()
-    } catch (e: macDesktop.MacFault) {
-      fail HostFault { note: e.note }
-    } catch (e: system.Missing) {
-      fail HostFault { note: missingNote(e) }
-    }
-  }
-  if (onLinux()) {
-    const at = x11Desktop.cursor() catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
-    }
-    return at
-  }
-  return winRead(() => winDesktop.cursor())
-}
-
-function backendMove(at: desktopDriver.DesktopPoint) uses files, shell, network fails HostFault {
-  if (onMac()) {
-    try {
-      macDesktop.mouseMove(at)
-    } catch (e: macDesktop.MacFault) {
-      fail HostFault { note: e.note }
-    } catch (e: system.Missing) {
-      fail HostFault { note: missingNote(e) }
-    }
-    return
-  }
-  if (onLinux()) {
-    x11Desktop.mouseMove(at) catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
-    }
-    return
-  }
-  winAct(() => winDesktop.mouseMove(at))
-}
-
-function backendDrag(button: desktopDriver.DesktopButton, at: desktopDriver.DesktopPoint) uses files, shell, network fails HostFault {
-  if (onMac()) {
-    try {
-      macDesktop.mouseDrag(button, at)
-    } catch (e: macDesktop.MacFault) {
-      fail HostFault { note: e.note }
-    } catch (e: system.Missing) {
-      fail HostFault { note: missingNote(e) }
-    }
-    return
-  }
-  if (onLinux()) {
-    x11Desktop.mouseMove(at) catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
-    }
-    return
-  }
-  winAct(() => winDesktop.mouseMove(at))
-}
-
-function backendButton(button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint, count: int) uses files, shell, network fails HostFault {
-  if (onMac()) {
-    try {
-      macDesktop.mouseButton(button, down, at, count)
-    } catch (e: macDesktop.MacFault) {
-      fail HostFault { note: e.note }
-    } catch (e: system.Missing) {
-      fail HostFault { note: missingNote(e) }
-    }
-    return
-  }
-  if (onLinux()) {
-    x11Desktop.mouseButton(button, down) catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
-    }
-    return
-  }
-  winAct(() => winDesktop.mouseButton(button, down))
-}
-
-function backendScroll(at: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) uses files, shell, network fails HostFault {
-  if (onLinux()) {
-    x11Desktop.scroll(at, deltaX, deltaY) catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
-    }
-    return
-  }
-  backendMove(at)
-  if (onMac()) {
-    try {
-      macDesktop.scroll(deltaX, deltaY)
-    } catch (e: macDesktop.MacFault) {
-      fail HostFault { note: e.note }
-    } catch (e: system.Missing) {
-      fail HostFault { note: missingNote(e) }
-    }
-    return
-  }
-  winAct(() => winDesktop.scroll(deltaX, deltaY))
-}
-
-function backendKey(key: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses files, shell, network fails HostFault {
-  if (onMac()) {
-    try {
-      macDesktop.key(key, down, shifted, active)
-    } catch (e: macDesktop.MacFault) {
-      fail HostFault { note: e.note }
-    } catch (e: system.Missing) {
-      fail HostFault { note: missingNote(e) }
-    }
-    return
-  }
-  if (onLinux()) {
-    x11Desktop.key(key, down, shifted, active) catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
-    }
-    return
-  }
-  winAct(() => winDesktop.key(key, down, shifted, active))
-}
-
-function backendTypeChar(character: string) uses files, shell, network fails HostFault {
-  if (onMac()) {
-    try {
-      macDesktop.typeChar(character)
-    } catch (e: macDesktop.MacFault) {
-      fail HostFault { note: e.note }
-    } catch (e: system.Missing) {
-      fail HostFault { note: missingNote(e) }
-    }
-    return
-  }
-  if (onLinux()) {
-    x11Desktop.typeChar(character) catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
-    }
-    return
-  }
-  winAct(() => winDesktop.typeChar(character))
-}
-
-function cursorOr(fallback: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint uses files, shell, network {
-  const at = backendCursor() catch {
-    return fallback
-  }
-  return at
-}
-
-function displayHolding(at: desktopDriver.DesktopPoint): desktopDriver.DesktopDisplay | null uses files, shell, network {
-  const list = backendDisplays() catch {
-    return null
-  }
-  return holdingPoint(at, list)
 }
 
 function holdingPoint(at: desktopDriver.DesktopPoint, list: desktopDriver.DesktopDisplay[]): desktopDriver.DesktopDisplay | null {
@@ -530,14 +306,6 @@ function holdingPoint(at: desktopDriver.DesktopPoint, list: desktopDriver.Deskto
     }
   }
   return null
-}
-
-function nudgeTowardOrigin(at: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint uses files, shell, network {
-  const holding = displayHolding(at)
-  if (holding == null) {
-    return { x: at.x - DRAG_NUDGE_PT, y: at.y - DRAG_NUDGE_PT }
-  }
-  return { x: Math.max(at.x - DRAG_NUDGE_PT, holding.originX), y: Math.max(at.y - DRAG_NUDGE_PT, holding.originY) }
 }
 
 function heldModifiers(held: desktopDriver.DesktopHeld): desktopDriver.DesktopModifier[] {
@@ -566,21 +334,63 @@ function activeWithout(held: desktopDriver.DesktopHeld, modifier: desktopDriver.
   return heldModifiers(held).filter(m => m != modifier)
 }
 
-function tryKey(key: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]): string | null uses files, shell, network {
-  backendKey(key, down, shifted, active) catch (e: HostFault) {
-    return e.note
+function editorOf(p: desktopPlatform.Platform, ask: HostAsk): codeKeys.Editor | null uses files, shell, network, clock {
+  const read = p.editor
+  if (read == null || ask.text.length < 2) {
+    return null
   }
-  return null
+  const act = doneNow()
+  const code = codeKeys.needed(bodyOf(ask.text))
+  const editor = read(ask.pid, targetOf(ask), act != null && act.window == targetOf(ask) ? act.spot : null, code ? codeKeys.CLIMB : codeKeys.RICH_CLIMB) catch (e: desktopPlatform.Fault) { return null }
+  return editor == "code" && !code ? null : editor
 }
 
-function tryButton(button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint, count: int): string | null uses files, shell, network {
-  backendButton(button, down, at, count) catch (e: HostFault) {
-    return e.note
+function typedIn(text: string): string[] uses files {
+  let out: string[] = []
+  for (const letter of characters(text)) {
+    const last = out[out.length - 1] ?? ""
+    if (onMac() && last != "" && last.length < EVENT_BYTES && letter != "\t" && last != "\t") {
+      out[out.length - 1] = `${last}${letter}`
+    } else {
+      out.push(letter)
+    }
   }
-  return null
+  return out
 }
 
-function keyTap(mut held: desktopDriver.DesktopHeld, key: string, modifiers: string[]) uses files, shell, network fails HostFault | desktopKeys.NoSuchKey {
+function editorIn(p: desktopPlatform.Platform, ask: HostAsk, from: int | null, letters: int): codeKeys.Editor | null uses files, shell, network, clock, screen fails desktopPlatform.Fault {
+  if (from != null) {
+    lettersIn(p, ask.pid, from, letters)
+  }
+  actPause(TYPE_GAP_LINE_MS)
+  return editorOf(p, ask) == "slow" ? "slow" : null
+}
+
+function gapOf(ask: HostAsk, editor: codeKeys.Editor | null, road: string): int {
+  return min(ask.gapMs ?? (editor == "slow" ? TYPE_GAP_SLOW_MS : editor == "code" ? TYPE_GAP_CODE_MS : road == ROAD_PROCESS ? TYPE_GAP_PROCESS_MS : TYPE_GAP_DEFAULT_MS), TYPE_GAP_CAP_MS)
+}
+
+function bodyOf(text: string): string {
+  return text.endsWith("\n") ? text.slice(0, text.length - 1) : text
+}
+
+function codeTyped(p: desktopPlatform.Platform, ask: HostAsk, mut held: desktopDriver.DesktopHeld, gap: int) uses files, shell, network, clock, screen fails desktopPlatform.Fault | desktopKeys.NoSuchKey {
+  for (const stroke of codeKeys.strokesOf(bodyOf(ask.text))) {
+    for (const letters of typedIn(stroke.text)) {
+      p.typeChar(letters)
+      actPause(gap)
+    }
+    for (let time = 0; time < stroke.times && stroke.key != ""; time += 1) {
+      keyTap(p, held, stroke.key, stroke.shift ? ["shift"] : [])
+      actPause(gap)
+    }
+  }
+  if (bodyOf(ask.text) != ask.text) {
+    keyTap(p, held, "enter", [])
+  }
+}
+
+function keyTap(p: desktopPlatform.Platform, mut held: desktopDriver.DesktopHeld, key: string, modifiers: string[]) uses files, shell, network, clock fails desktopPlatform.Fault | desktopKeys.NoSuchKey {
   const parsed = desktopKeys.parseKey(key)
   let chord: desktopDriver.DesktopModifier[] = []
   for (const name of modifiers) {
@@ -601,20 +411,23 @@ function keyTap(mut held: desktopDriver.DesktopHeld, key: string, modifiers: str
     }
     held.keys.push(modifier)
     pressed.push(modifier)
-    outcome = tryKey(modifier, true, false, active)
+    outcome = tryKey(p, modifier, true, false, active)
     if (outcome == null) {
       continue
     }
     break
   }
-  if (outcome == null) {
+  const stroke = held.keys.includes(parsed.key) ? null : p.stroke
+  if (outcome == null && stroke != null) {
+    outcome = tried(() => stroke(parsed.key, parsed.shifted, active))
+  } else if (outcome == null) {
     const alreadyHeld = held.keys.includes(parsed.key)
     if (!alreadyHeld) {
       held.keys.push(parsed.key)
     }
-    outcome = tryKey(parsed.key, true, parsed.shifted, active)
+    outcome = tryKey(p, parsed.key, true, parsed.shifted, active)
     if (!alreadyHeld) {
-      const released = tryKey(parsed.key, false, parsed.shifted, activeWithout(held, desktopKeys.modifierOf(parsed.key)))
+      const released = tryKey(p, parsed.key, false, parsed.shifted, activeWithout(held, desktopKeys.modifierOf(parsed.key)))
       if (released == null) {
         held.keys = held.keys.filter(k => k != parsed.key)
       }
@@ -623,7 +436,7 @@ function keyTap(mut held: desktopDriver.DesktopHeld, key: string, modifiers: str
   }
   for (let i = pressed.length - 1; i >= 0; i -= 1) {
     const modifier = pressed[i]
-    const released = tryKey(modifier, false, false, activeWithout(held, modifier))
+    const released = tryKey(p, modifier, false, false, activeWithout(held, modifier))
     if (released == null) {
       held.keys = held.keys.filter(k => k != modifier)
     }
@@ -632,95 +445,134 @@ function keyTap(mut held: desktopDriver.DesktopHeld, key: string, modifiers: str
   if (outcome == null) {
     return
   }
-  fail HostFault { note: outcome }
+  fail desktopPlatform.Fault { note: outcome }
 }
 
-function click(mut held: desktopDriver.DesktopHeld, at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses files, shell, network, clock fails HostFault {
-  if (count < 1 || count > 3) {
-    fail HostFault { note: `a click count is 1, 2 or 3 (got ${count})` }
-  }
-  if (onLinux() || onWindows()) {
-    if (!held.buttons.includes(button)) held.buttons.push(button)
-    if (onWindows()) {
-      winAct(() => winDesktop.click(at, button, count))
-    } else {
-      x11Desktop.click(at, button, count) catch (e: x11Desktop.X11Fault) {
-        fail HostFault { note: e.note }
-      }
-    }
-    held.buttons = held.buttons.filter(b => b != button)
-    return
-  }
-  backendMove(at)
-  for (let n = 1; n <= count; n += 1) {
-    if (!held.buttons.includes(button)) {
-      held.buttons.push(button)
-    }
-    const down = tryButton(button, true, at, n)
-    const up = tryButton(button, false, at, n)
-    if (up == null) {
-      held.buttons = held.buttons.filter(b => b != button)
-    }
-    if (down != null) {
-      fail HostFault { note: down }
-    }
-    if (up == null) {
-      continue
-    }
-    fail HostFault { note: up }
-  }
-}
-
-function actPause(ms: int) uses screen, clock fails HostFault {
+function actPause(ms: int) uses screen, clock fails desktopPlatform.Fault {
   if (!listening()) {
     clock.sleep(ms)
   } else if (screen.keys(ms) != "") {
-    fail HostFault { note: "aborted" }
+    fail desktopPlatform.Fault { note: "aborted" }
   }
 }
 
-function dragSteps(button: desktopDriver.DesktopButton, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint uses files, shell, network, clock, screen fails HostFault {
-  backendButton(button, true, from, 1)
-  actPause(DRAG_HOLD_MS)
-  backendDrag(button, nudgeTowardOrigin(from))
-  actPause(DRAG_STEP_MS)
-  let last = from
-  for (let step = 1; step <= DRAG_STEPS; step += 1) {
-    const t: float = step / DRAG_STEPS
-    last = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }
-    backendDrag(button, last)
-    actPause(DRAG_STEP_MS)
+function carrierOf(p: desktopPlatform.Platform, ask: HostAsk, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint): Carrier uses files, shell, network, clock {
+  if (p.carries == null || targetOf(ask) != 0) {
+    return { pid: ask.pid, across: false }
   }
-  return last
+  const pid = standing(p, from)?.pid ?? ask.pid
+  return { pid, across: (standing(p, to)?.pid ?? pid) != pid }
 }
 
-function drag(mut held: desktopDriver.DesktopHeld, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton) uses files, shell, network, clock, screen fails HostFault {
-  backendMove(from)
+function carriesItem(p: desktopPlatform.Platform, pid: int, waitMs: int): bool uses files, shell, network, clock {
+  const carries = p.carries
+  return carries != null && carries(pid, waitMs)
+}
+
+function dropPlace(p: desktopPlatform.Platform, ask: HostAsk, to: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint uses files, shell, network, clock fails desktopPlatform.Fault {
+  const taker = dropTaker(p, ask)
+  if (taker == null) {
+    return to
+  }
+  const room = p.room
+  const place = room == null ? null : room(ask.pid, targetOf(ask), to)
+  if (place == null) {
+    fail desktopPlatform.Fault { note: `${DROP_ELSEWHERE} ${taker.name ?? taker.identity} \u{2014} ${DROP_REMEDY}` }
+  }
+  return place
+}
+
+function dragSteps(p: desktopPlatform.Platform, ask: HostAsk, carrier: Carrier, button: desktopDriver.DesktopButton, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint, mut reached: desktopDriver.DesktopPoint): bool uses files, shell, network, clock, screen fails desktopPlatform.Fault {
+  const pace = p.carries == null ? DRAG_PACE : CARRY_PACE
+  const pressed = clock.awake()
+  p.button(button, true, from, 1)
+  actPause(carrier.across ? DRAG_PACE.hold : pace.hold)
+  if (carrier.across) {
+    carriesItem(p, carrier.pid, DRAG_PACE.dwell)
+  }
+  p.drag(button, nudgeTowardOrigin(p, from))
+  actPause(pace.gap)
+  let carried = false
+  for (let step = 1; step <= pace.steps && !carried; step += 1) {
+    const t = (0.0 + step) / (0.0 + pace.steps)
+    reached.x = from.x + (to.x - from.x) * t
+    reached.y = from.y + (to.y - from.y) * t
+    p.drag(button, { x: reached.x, y: reached.y })
+    actPause(pace.gap)
+    carried = carriesItem(p, carrier.pid, 0)
+  }
+  let taken = clock.awake() - pressed
+  if (!carried) {
+    actPause(pace.dwell)
+    carried = carriesItem(p, carrier.pid, DRAG_PACE.dwell)
+    taken = onMac() ? clock.awake() - pressed : taken
+  }
+  const late = max(1, min(CARRY_LATE_MOST, taken / CARRY_USUAL_MS))
+  const end = clock.awake() + (carrier.across ? CARRY_ACROSS_MS : p.carries == null ? 0 : (late - 1) * DRAG_PACE.dwell)
+  while (!carried && clock.awake() < end) {
+    actPause(pace.dwell)
+    carried = carriesItem(p, carrier.pid, 0)
+  }
+  if (!carried) {
+    return false
+  }
+  const place = dropPlace(p, ask, to)
+  for (const short of CARRY_STEPS) {
+    reached.x = place.x - short
+    reached.y = place.y
+    p.drag(button, { x: reached.x, y: reached.y })
+    actPause(CARRY_STEP_MS * late)
+  }
+  return true
+}
+
+function wentBack(p: desktopPlatform.Platform, carrier: int): bool uses files, shell, network, clock {
+  const end = clock.awake() + DROP_TAKEN_MS
+  while (carriesItem(p, carrier, 0)) {
+    if (clock.awake() >= end) {
+      return true
+    }
+    clock.sleep(DROP_POLL_MS)
+  }
+  return false
+}
+
+function drag(p: desktopPlatform.Platform, ask: HostAsk, mut held: desktopDriver.DesktopHeld, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton) uses files, shell, network, clock, screen fails desktopPlatform.Fault {
+  const carrier = carrierOf(p, ask, from, to)
+  p.move(from)
   if (!held.buttons.includes(button)) {
     held.buttons.push(button)
   }
   let failed: string | null = null
-  let at = from
+  let carried = false
+  let at: desktopDriver.DesktopPoint = { x: from.x, y: from.y }
   try {
-    at = dragSteps(button, from, to)
-  } catch (e: HostFault) {
+    carried = dragSteps(p, ask, carrier, button, from, to, at)
+  } catch (e: desktopPlatform.Fault) {
     failed = e.note
-    at = cursorOr(from)
   }
-  const up = tryButton(button, false, at, 1)
+  if (failed != null && carriesItem(p, carrier.pid, 0)) {
+    for (const down of [true, false]) {
+      failed = tryKey(p, "escape", down, false, []) ?? failed
+    }
+  }
+  const up = tryButton(p, button, false, at, 1)
   if (up == null) {
     held.buttons = held.buttons.filter(b => b != button)
   }
   if (failed != null) {
-    fail HostFault { note: failed }
+    fail desktopPlatform.Fault { note: failed }
   }
   if (up == null) {
+    if (carried && onMac() && wentBack(p, carrier.pid)) {
+      fail desktopPlatform.Fault { note: DROP_REFUSED }
+    }
     return
   }
-  fail HostFault { note: up }
+  fail desktopPlatform.Fault { note: up }
 }
 
-function releaseAll(mut held: desktopDriver.DesktopHeld): desktopDriver.DesktopHeld uses files, shell, network {
+function releaseAll(p: desktopPlatform.Platform, mut held: desktopDriver.DesktopHeld): desktopDriver.DesktopHeld uses files, shell, network, clock {
   let released: desktopDriver.DesktopHeld = { buttons: [], keys: [] }
   let order: string[] = []
   for (let i = held.keys.length - 1; i >= 0; i -= 1) {
@@ -735,15 +587,15 @@ function releaseAll(mut held: desktopDriver.DesktopHeld): desktopDriver.DesktopH
     order.push(held.keys[i])
   }
   for (const key of order) {
-    if (tryKey(key, false, false, activeWithout(held, desktopKeys.modifierOf(key))) == null) {
+    if (tryKey(p, key, false, false, activeWithout(held, desktopKeys.modifierOf(key))) == null) {
       held.keys = held.keys.filter(k => k != key)
       released.keys.push(key)
     }
   }
   if (held.buttons.length == 0) return released
-  const at = cursorOr({ x: 0.0, y: 0.0 })
+  const at = cursorOr(p, { x: 0.0, y: 0.0 })
   for (const button of held.buttons) {
-    if (tryButton(button, false, at, 1) == null) {
+    if (tryButton(p, button, false, at, 1) == null) {
       released.buttons.push(button)
     }
   }
@@ -753,15 +605,16 @@ function releaseAll(mut held: desktopDriver.DesktopHeld): desktopDriver.DesktopH
 
 function gateOf(method: string): Gate {
   switch (method) {
-    case "capture": return "capture"
+    case "capture", "captureWindow", "settled", "spots": return "capture"
+    case "window": return "session"
     case "focusedText": return "input"
     case "tree", "waitForChange": return "input"
     case "readElement": return "input"
     case "scrollToVisible": return "input"
     case "setValue": return "input"
-    case "activateApplication": return "input"
+    case "bringForward": return "input"
     case "readClipboard": return "session"
-    case "findApplication": return "session"
+    case "findApplication", "installedApplication", "startApplication": return "session"
     case "clickablePoint": return "session"
     case "mouseMove": return "input"
     case "mouseDown": return "input"
@@ -772,7 +625,7 @@ function gateOf(method: string): Gate {
     case "keyTap": return "input"
     case "keyDown": return "input"
     case "keyUp": return "input"
-    case "typeText": return "input"
+    case "typeText", "press": return "input"
   }
   return "none"
 }
@@ -797,263 +650,347 @@ function refusedBy(permissions: desktopDriver.DesktopPermissions): string {
   return reply({ reason: null, error: null, refused: permissions, held: null }, "null")
 }
 
-function acted(held: desktopDriver.DesktopHeld): string {
-  return reply({ reason: null, error: null, refused: null, held }, "true")
+function acted(held: desktopDriver.DesktopHeld, road: string, at: desktopDriver.DesktopPoint | null = null, scrolled: bool = false, took: HostApp | null = null, waits: bool = false, stays: bool = false): string {
+  return reply({ reason: null, error: null, refused: null, held, road, at, scrolled, took, waits, stays }, "true")
 }
 
-function captureReply(ask: HostAsk): string uses files, shell, network fails HostFault {
-  let display: desktopDriver.DesktopDisplay | null = null
-  for (const d of backendDisplays()) {
-    if (d.index == ask.display) {
-      display = d
+let warmed = false
+let baseline: Baseline | null = null
+let seen: Seen | null = null
+let fresh = true
+let blindUntil = 0
+
+door function isNew(): bool {
+  const first = fresh
+  fresh = false
+  return first
+}
+
+door function blind(): bool {
+  return clock.ticks() < blindUntil
+}
+
+door function keepBlind() {
+  blindUntil = clock.ticks() + BLIND_FOR_NS
+}
+
+let pointed: desktopDriver.DesktopPoint | null = null
+let done: Done | null = null
+let lastAct: Act | null = null
+
+door function baselineOf(window: int): Frame | null {
+  return baseline != null && baseline.window == window ? baseline.frame : null
+}
+
+door function keepBaseline(window: int, frame: Frame | null) {
+  baseline = frame == null ? null : { window, frame }
+  seen = null
+}
+
+door function keepSeen(next: Seen | null) {
+  seen = next
+}
+
+door function seenServes(window: int, bounds: desktopDriver.DesktopBounds): bool uses clock {
+  if (seen == null || seen.window != window || seen.bounds != bounds || clock.awake() - seen.at >= SEEN_MS) {
+    return false
+  }
+  baseline = { window, frame: seen.frame }
+  seen = null
+  return true
+}
+
+door function pointedAt(): desktopDriver.DesktopPoint | null {
+  return pointed
+}
+
+door function actNow(window: int): Act | null {
+  return lastAct != null && lastAct.window == window ? lastAct : null
+}
+
+door function keepAct(next: Act) {
+  lastAct = next
+}
+
+door function doneNow(): Done | null {
+  return done
+}
+
+door function keepDone(next: Done) {
+  done = next
+}
+
+door function keepPointed(at: desktopDriver.DesktopPoint | null) {
+  pointed = at
+}
+
+function targetOf(ask: HostAsk): int {
+  const window = ask.window ?? 0
+  return window > 0 && ask.pid > 0 ? window : 0
+}
+
+function settleWidth(bounds: desktopDriver.DesktopBounds): int {
+  return min(SETTLE_WIDE, max(SETTLE_NARROW, Math.trunc(bounds.width / 2.0)))
+}
+
+function alike(a: string, b: string, from: int, to: int): bool {
+  if (a.slice(from, to) == b.slice(from, to)) {
+    return true
+  }
+  for (let i = from; i < to; i += 1) {
+    const gap = a.charCodeAt(i) - b.charCodeAt(i)
+    if (gap > NOISE_LEVELS || gap < -NOISE_LEVELS) {
+      return false
     }
   }
-  if (display == null) {
-    fail HostFault { note: `no display ${ask.display}` }
+  return true
+}
+
+function changedRows(a: Frame, b: Frame): desktopDriver.DesktopBounds | null {
+  if (a.width != b.width || a.height != b.height) {
+    return { x: 0.0, y: 0.0, width: 0.0 + b.width, height: 0.0 + b.height }
   }
-  const region = ask.region
-  if (region != null) {
-    const inside = region.width > 0.0 && region.height > 0.0 && region.x >= display.originX && region.y >= display.originY && region.x + region.width <= display.originX + display.width && region.y + region.height <= display.originY + display.height
-    if (!inside) {
-      fail HostFault { note: "capture region is outside the display" }
+  if (a.bytes == b.bytes) {
+    return null
+  }
+  const each = a.each ?? 4
+  const row = a.width * each
+  let top = 0
+  while (top < a.height && alike(a.bytes, b.bytes, top * row, top * row + row)) {
+    top += 1
+  }
+  let bottom = a.height - 1
+  while (bottom > top && alike(a.bytes, b.bytes, bottom * row, bottom * row + row)) {
+    bottom -= 1
+  }
+  let left = a.width
+  let right = -1
+  for (let y = top; y <= bottom; y += 1) {
+    const from = y * row
+    let x = 0
+    while (x < left && alike(a.bytes, b.bytes, from + x * each, from + x * each + each)) {
+      x += 1
     }
-  }
-  const image = backendCapture(display, region)
-  const photo = desktopPreview.photographic(image)
-  const encoded = desktopPng.encode(image, photo)
-  const pointWidth = region == null ? display.width : region.width
-  const wide: float = image.width
-  const read: CaptureRead = { photo, width: image.width, height: image.height, scale: pointWidth > 0.0 ? wide / pointWidth : display.scale, display: display.index, displayId: display.id, originX: region == null ? display.originX : region.x, originY: region == null ? display.originY : region.y }
-  if (listening()) {
-    return replied(`${json.stringify(read)}\n${encoded}`)
-  }
-  const single: CaptureRead = { ...read, png: wirebase64.encodeText(encoded) }
-  return replied(json.stringify(single))
-}
-
-function readCursor(): CursorRead uses files, shell, network fails HostFault {
-  const at = backendCursor()
-  const holding = displayHolding(at)
-  return { x: at.x, y: at.y, display: holding == null ? null : holding.index }
-}
-
-function cursorReply(): string uses files, shell, network {
-  const read = readCursor() catch (e: HostFault) {
-    return reasoned(e.note)
-  }
-  return replied(json.stringify(read))
-}
-
-function frontWithCursor(): HostApp uses files, shell, network fails HostFault {
-  const app = backendFrontmost()
-  const observedCursor = readCursor() catch { return app }
-  return { ...app, observedCursor }
-}
-
-function actReply(ask: HostAsk): string uses files, shell, network, clock, screen {
-  let held = ask.held
-  try {
-    switch (ask.method) {
-      case "mouseMove": {
-        backendMove(ask.to ?? { x: 0.0, y: 0.0 })
-      }
-      case "mouseDown": {
-        const button = desktopKeys.parseButton(ask.button)
-        const at = backendCursor()
-        if (!held.buttons.includes(button)) {
-          held.buttons.push(button)
-        }
-        backendButton(button, true, at, 1)
-      }
-      case "mouseUp": {
-        const button = desktopKeys.parseButton(ask.button)
-        const at = backendCursor()
-        backendButton(button, false, at, 1)
-        held.buttons = held.buttons.filter(b => b != button)
-      }
-      case "click": {
-        click(held, ask.to ?? { x: 0.0, y: 0.0 }, desktopKeys.parseButton(ask.button), ask.clicks)
-      }
-      case "drag": {
-        drag(held, ask.from ?? { x: 0.0, y: 0.0 }, ask.to ?? { x: 0.0, y: 0.0 }, desktopKeys.parseButton(ask.button))
-      }
-      case "scroll": {
-        backendScroll(ask.to ?? { x: 0.0, y: 0.0 }, ask.deltaX, ask.deltaY)
-      }
-      case "keyTap": {
-        keyTap(held, ask.key, ask.modifiers)
-      }
-      case "keyDown": {
-        const parsed = desktopKeys.parseKey(ask.key)
-        if (!held.keys.includes(parsed.key)) {
-          held.keys.push(parsed.key)
-        }
-        backendKey(parsed.key, true, parsed.shifted, activeWith(held, []))
-      }
-      case "keyUp": {
-        const parsed = desktopKeys.parseKey(ask.key)
-        backendKey(parsed.key, false, parsed.shifted, activeWithout(held, desktopKeys.modifierOf(parsed.key)))
-        held.keys = held.keys.filter(k => k != parsed.key)
-      }
-      case "typeText": {
-        const gap = min(ask.gapMs ?? TYPE_GAP_DEFAULT_MS, TYPE_GAP_CAP_MS)
-        const list = characters(ask.text)
-        for (let i = 0; i < list.length; i += 1) {
-          backendTypeChar(list[i])
-          if (i + 1 < list.length) {
-            actPause(gap)
-          }
-        }
-      }
-      case "releaseAll": {
-        const released = releaseAll(held)
-        return reply({ reason: null, error: null, refused: null, held }, json.stringify(released))
-      }
+    left = min(left, x)
+    x = a.width - 1
+    while (x > right && alike(a.bytes, b.bytes, from + x * each, from + x * each + each)) {
+      x -= 1
     }
-  } catch (e: HostFault) {
-    releaseAll(held)
-    return erred(e.note, held)
-  } catch (e: desktopKeys.NoSuchKey) {
-    releaseAll(held)
-    return erred(e.note, held)
+    right = max(right, x)
   }
-  return acted(held)
-}
-
-function appReply(run: () => HostApp uses files, shell, network, clock fails HostFault): string uses files, shell, network, clock {
-  const app = run() catch (e: HostFault) {
-    return reasoned(e.note)
+  const grain = each == 1 ? 2 : 1
+  if (right - left < CARET_WIDE * grain && bottom - top < CARET_HIGH * grain) {
+    return null
   }
-  return replied(json.stringify(app))
-}
-
-function queryReply(ask: HostAsk): string uses files, shell, network, clock {
-  const element = ask.element
-  try {
-    switch (ask.method) {
-      case "focusedText": return replied(json.stringify(macOnly(() => macDesktop.focusedText(ask.pid))))
-      case "readElement": return replied(json.stringify(macOnly(() => macDesktop.readElement(ask.pid, element ?? emptyElement()))))
-      case "readClipboard": return replied(json.stringify(macOnly(() => macDesktop.readClipboard())))
-      case "activateApplication": {
-        activate(ask.pid, ask.identity)
-        return replied("true")
-      }
-      case "scrollToVisible": {
-        if (onWindows()) {
-          return replied(json.stringify(winQuery(() => winDesktop.scrollToVisible(ask.pid, element ?? emptyElement(), ask.wheel))))
-        }
-        if (!onMac()) {
-          fail HostFault { note: NO_SCROLL_ACTIONS }
-        }
-        return replied(json.stringify(macOnly(() => macDesktop.scrollToVisible(ask.pid, element ?? emptyElement(), ask.wheel))))
-      }
-      case "setValue": {
-        if (onWindows()) {
-          return replied(json.stringify(winQuery(() => winDesktop.setValue(ask.pid, element ?? emptyElement(), ask.text))))
-        }
-        if (!onMac()) {
-          fail HostFault { note: NO_VALUE_ACTIONS }
-        }
-        return replied(json.stringify(macOnly(() => macDesktop.setValue(ask.pid, element ?? emptyElement(), ask.text))))
-      }
-      case "clickablePoint": {
-        if (onWindows()) {
-          return replied(json.stringify(winRead(() => winDesktop.clickablePoint(ask.pid, element ?? emptyElement()))))
-        }
-        const read: ClickRead = { x: null, y: null, road: null, reason: CLICKABLE_POINT_WINDOWS }
-        return replied(json.stringify(read))
-      }
-    }
-  } catch (e: HostFault) {
-    return erred(e.note, null)
-  }
-  return erred(`no such desktop host method: ${ask.method}`, null)
-}
-
-function activate(pid: int, identity: string) uses files, shell fails HostFault {
-  if (!onMac()) {
-    fail HostFault { note: "unsupported on this platform" }
-  }
-  try {
-    macDesktop.activateApplication(pid, identity)
-  } catch (e: macDesktop.MacFault) {
-    fail HostFault { note: e.note }
-  } catch (e: system.Missing) {
-    fail HostFault { note: missingNote(e) }
-  }
+  return { x: 0.0 + left, y: 0.0 + top, width: 0.0 + (right - left + 1), height: 0.0 + (bottom - top + 1) }
 }
 
 function emptyElement(): desktopDriver.DesktopTreeElement {
   return { depth: 0, role: "", title: null, value: null, frame: null }
 }
 
-function inputGateReady(gate: Gate): bool uses files, shell {
-  if (!onMac() || gate == "capture") {
-    return false
+function boxNow(p: desktopPlatform.Platform, ask: HostAsk, held: desktopDriver.DesktopHeld, limitMs: int): string | null uses files, shell, network, clock {
+  const box = p.box
+  const element = ask.element
+  const at = ask.to
+  if (box == null || element == null || at == null || ask.button != "left" || ask.clicks != 1 || held.keys.length > 0 || !BOX_ROLES.some(role => element.role.startsWith(role))) {
+    return null
   }
-  return macDesktop.gateAllowed(gate) catch (e: system.Missing) {
-    return false
-  }
+  return box(ask.pid, targetOf(ask), element, at, limitMs) catch { return null }
 }
 
-function answer(ask: HostAsk): string uses files, shell, network, clock, screen {
-  const gate = gateOf(ask.method)
-  if (gate != "none" && !inputGateReady(gate)) {
-    const permissions = backendPermissions(false)
-    if (!gateHolds(gate, permissions)) {
-      return refusedBy(permissions)
-    }
+function boxStays(p: desktopPlatform.Platform, ask: HostAsk, held: desktopDriver.DesktopHeld, was: string | null): bool uses files, shell, network, clock, screen fails desktopPlatform.Fault {
+  if (was == null || was == BOX_SILENT || (was == "1" && ask.element?.role.startsWith("AXRadioButton") == true)) {
+    return false
   }
-  switch (ask.method) {
-    case "permissions": return replied(json.stringify(backendPermissions(ask.request)))
-    case "displays": {
-      const list = backendDisplays() catch (e: HostFault) {
-        const empty: DisplaysRead = { displays: [], reason: e.note }
-        return replied(json.stringify(empty))
-      }
-      const read: DisplaysRead = { displays: list, reason: null }
-      return replied(json.stringify(read))
+  const end = clock.awake() + BOX_TURN_MS
+  let seen = false
+  while (true) {
+    const now = boxNow(p, ask, held, BOX_AFTER_MS)
+    if (now != was && now != BOX_SILENT) {
+      return false
     }
-    case "capture": {
-      return captureReply(ask) catch (e: HostFault) {
-        return erred(e.note, null)
-      }
+    seen = seen || now == was
+    if (clock.awake() >= end) {
+      return seen
     }
-    case "frontmost": return appReply(() => backendFrontmost())
-    case "frontWithCursor": return appReply(() => frontWithCursor())
-    case "ownTerminal": {
-      if (onLinux()) {
-        const id = ask.front ?? 0
-        return appReply(() => id > 0 ? xTerminal(id) : xTerminalAbove())
-      }
-      return appReply(() => backendOwnTerminal(ask.identity, ask.tty, ask.front))
-    }
-    case "findApplication": return appReply(() => macOnly(() => macDesktop.findApplication(ask.name)))
-    case "tree": {
-      const tree = desktopObserver.tree(ask)
-      if (ask.withLayout == true && tree.elements.length > 0) {
-        const displays = backendDisplays() catch (e: HostFault) {
-          return replied(json.stringify(tree))
+    actPause(BOX_POLL_MS)
+  }
+  return false
+}
+
+function actedOn(p: desktopPlatform.Platform, ask: HostAsk, mut held: desktopDriver.DesktopHeld, road: string, scrolled: bool = false): string uses files, shell, network, clock, screen {
+  const place = pointedAt()
+  let stays = false
+  try {
+    switch (ask.method) {
+      case "mouseMove": {
+        const to = ask.to ?? { x: 0.0, y: 0.0 }
+        if (road == ROAD_POINTER) {
+          for (const short of POINT_STEPS) {
+            p.move({ x: to.x - short, y: to.y })
+            actPause(POINT_REST_MS)
+          }
         }
-        const located: HostTree = { ...tree, displays }
-        return replied(json.stringify(located))
+        p.move(to)
       }
-      return replied(json.stringify(tree))
+      case "mouseDown": {
+        const button = desktopKeys.parseButton(ask.button)
+        const at = road == ROAD_PROCESS && place != null ? place : p.cursor()
+        if (!held.buttons.includes(button)) {
+          held.buttons.push(button)
+        }
+        p.button(button, true, at, 1)
+      }
+      case "mouseUp": {
+        const button = desktopKeys.parseButton(ask.button)
+        const at = road == ROAD_PROCESS && place != null ? place : p.cursor()
+        p.button(button, false, at, 1)
+        held.buttons = held.buttons.filter(b => b != button)
+      }
+      case "click": {
+        const was = boxNow(p, ask, held, BOX_BEFORE_MS)
+        click(p, held, ask.to ?? { x: 0.0, y: 0.0 }, desktopKeys.parseButton(ask.button), ask.clicks)
+        stays = boxStays(p, ask, held, was)
+      }
+      case "drag": {
+        const grip = p.grip
+        const place = ask.from ?? { x: 0.0, y: 0.0 }
+        const from = grip == null || targetOf(ask) == 0 ? place : grip(targetOf(ask), place)
+        const to = ask.to ?? { x: 0.0, y: 0.0 }
+        try {
+          drag(p, ask, held, from, to, desktopKeys.parseButton(ask.button))
+        } catch (e: desktopPlatform.Fault) {
+          if (e.note != ITEM_DRAG) {
+            fail e
+          }
+          releaseAll(p, held)
+          road = lent(p, ask, held) ?? fail e
+          drag(p, ask, held, from, to, desktopKeys.parseButton(ask.button))
+        }
+      }
+      case "scroll": {
+        p.scroll(ask.to ?? { x: 0.0, y: 0.0 }, ask.deltaX, ask.deltaY)
+      }
+      case "keyTap": {
+        const shortcut = p.shortcut
+        if (shortcut == null || !shortcut(ask.pid, ask.key, ask.modifiers)) {
+          keyTap(p, held, ask.key, ask.modifiers)
+        }
+      }
+      case "keyDown": {
+        const parsed = desktopKeys.parseKey(ask.key)
+        if (!held.keys.includes(parsed.key)) {
+          held.keys.push(parsed.key)
+        }
+        p.key(parsed.key, true, parsed.shifted, activeWith(held, []))
+      }
+      case "keyUp": {
+        const parsed = desktopKeys.parseKey(ask.key)
+        p.key(parsed.key, false, parsed.shifted, activeWithout(held, desktopKeys.modifierOf(parsed.key)))
+        held.keys = held.keys.filter(k => k != parsed.key)
+      }
+      case "typeText": {
+        let editor = editorOf(p, ask)
+        const code = editor == "code"
+        const list = code ? [] : characters(ask.text)
+        const turn = editor == null ? list.findIndex((letter, at) => at > 0 && at + 1 < list.length && LINE_KEYS.includes(letter)) : -1
+        const whole = road == ROAD_POINTER && ask.gapMs == null && editor == null ? p.typeWords : null
+        const from = caretNow(p, ask.pid)
+        let words = ""
+        let inField = false
+        let typed = 0
+        if (whole != null) {
+          typed = turn < 0 ? list.length : turn
+          whole(list.slice(0, typed).join(""))
+          editor = turn < 0 ? null : editorIn(p, ask, from, typed)
+          if (turn >= 0 && editor == null) {
+            whole(list.slice(typed).join(""))
+            typed = list.length
+          }
+        }
+        if (code) {
+          codeTyped(p, ask, held, gapOf(ask, editor, road))
+        }
+        for (let i = typed; i < list.length; i += 1) {
+          if (i > 0 && road == ROAD_PROCESS && keysGone(p, ask, LINE_KEYS.includes(list[i - 1]) ? 0 : i)) {
+            road = lent(p, ask, held) ?? fail desktopPlatform.Fault { note: `${KEYS_MOVED} after ${i} of ${list.length} characters` }
+          }
+          const ends = LINE_KEYS.includes(list[i])
+          const line = i + 1 < list.length && ends ? p.typeLine : null
+          if (inField && ends) {
+            lineTaken(p, ask.pid, words)
+          }
+          if (line != null) {
+            inField = line(ask.pid, list[i])
+          } else {
+            p.typeChar(list[i])
+          }
+          words = ends ? "" : `${words}${list[i]}`
+          if (i + 1 == turn) {
+            editor = editorIn(p, ask, from, turn)
+          } else if (i + 1 < list.length) {
+            actPause(editor == "slow" && (ends || LINE_KEYS.includes(list[i + 1])) ? TYPE_GAP_LINE_MS : gapOf(ask, editor, road))
+          }
+        }
+        if (inField) {
+          lineTaken(p, ask.pid, words)
+        }
+        if (from != null && code) {
+          caretRests(p, ask.pid)
+        } else if (from != null) {
+          lettersIn(p, ask.pid, from, list.length - (LINE_KEYS.includes(list[list.length - 1] ?? "") ? 1 : 0))
+        }
+        const landed = p.landed
+        if (landed != null) {
+          landed()
+        }
+      }
+      case "press": {
+        const press = p.press
+        const centre = press == null ? elementCentre(ask) : press(ask.pid, targetOf(ask), ask.element ?? emptyElement())
+        if (centre == null || reachedBelow(p, ask)) {
+          return acted(held, ROAD_ACCESSIBILITY)
+        }
+        if (road == ROAD_ACCESSIBILITY) {
+          if (ask.via == ROAD_ACCESSIBILITY) {
+            fail desktopPlatform.Fault { note: NO_PRESS }
+          }
+          if (!p.raise(ask.pid, targetOf(ask))) {
+            fail desktopPlatform.Fault { note: NOT_RAISED }
+          }
+          const other = covering(p, ask, centre)
+          if (other != null) {
+            fail desktopPlatform.Fault { note: `${COVERED} ${other.name ?? other.identity}` }
+          }
+          road = ROAD_POINTER
+        }
+        click(p, held, centre, "left", 1)
+      }
+      case "releaseAll": {
+        const released = releaseAll(p, held)
+        return reply({ reason: null, error: null, refused: null, held }, json.stringify(released))
+      }
     }
-    case "waitForChange": return replied(json.stringify(desktopObserver.changed(ask.pid, ask.waitMs ?? 0)))
-    case "cursor": return cursorReply()
-    case "held": return replied(json.stringify(ask.held))
+  } catch (e: desktopPlatform.Fault) {
+    releaseAll(p, held)
+    return erred(e.note, held)
+  } catch (e: desktopKeys.NoSuchKey) {
+    releaseAll(p, held)
+    return erred(e.note, held)
   }
-  if (gate == "input" || ask.method == "releaseAll") {
-    if (ask.method != "focusedText" && ask.method != "readElement") {
-      desktopObserver.clearTrees()
-    }
-    if (["focusedText", "tree", "readElement", "scrollToVisible", "setValue", "activateApplication"].includes(ask.method)) {
-      return queryReply(ask)
-    }
-    return actReply(ask)
+  if (road == ROAD_PROCESS) {
+    keepPointed(ask.to ?? place)
   }
-  return queryReply(ask)
+  const landed = road == ROAD_POINTER ? pressPoint(p, ask) : null
+  return acted(held, road, ask.to, scrolled, landed == null ? null : standing(p, landed), ask.queued == true, stays)
+}
+
+function appReply(run: () => HostApp uses files, shell, network, clock fails desktopPlatform.Fault): string uses files, shell, network, clock {
+  const app = run() catch (e: desktopPlatform.Fault) {
+    return reasoned(e.note)
+  }
+  return replied(json.stringify(app))
 }
 
 let streaming = false
@@ -1066,58 +1003,1112 @@ door function listening(): bool {
   return streaming
 }
 
-type StreamClick = { held: desktopDriver.DesktopHeld, to: desktopDriver.DesktopPoint | null, button: string, clicks: int }
-
-type StreamTree = { pid: int, depth: int, count: int, scope: string, web: bool, observation: bool, withLayout?: bool }
-
-function plainRead(method: string): bool {
-  return method == "frontmost" || method == "frontWithCursor" || method == "cursor" || method == "displays" || method == "readClipboard" || method == "permissions"
-}
-
 function streamRequest(ask: HostAsk): string {
-  if (plainRead(ask.method) && !ask.request) return ask.method
-  if (ask.method == "click") {
-    const click: StreamClick = { held: ask.held, to: ask.to, button: ask.button, clicks: ask.clicks }
-    return `click ${json.stringify(click)}`
-  }
-  if (ask.method == "tree") {
-    const tree: StreamTree = { pid: ask.pid, depth: ask.depth, count: ask.count, scope: ask.scope, web: ask.web, observation: ask.observation, withLayout: ask.withLayout }
-    return `tree ${json.stringify(tree)}`
-  }
   return json.stringify(ask)
 }
 
-function readRequest(line: string, stream: bool): HostAsk | null {
-  if (stream) {
-    if (plainRead(line)) return nativeDriver.hostAsk(line)
-    if (line.startsWith("click ")) {
-      const click = json.parse<StreamClick>(line.slice(6)) catch { return null }
-      return { ...nativeDriver.hostAsk("click"), held: click.held, to: click.to, button: click.button, clicks: click.clicks }
+function readRequest(line: string): HostAsk | null {
+  return json.parse<HostAsk>(line) catch { return null }
+}
+
+type Picture = { pixels: png.Pixels32, area: desktopDriver.DesktopBounds }
+
+type Sent = { capturedAt: int, window: int, picture: Picture | null }
+
+type Shown = { capturedAt: int, area: desktopDriver.DesktopBounds, plane: desktopSpot.Gray }
+
+let sent: Sent | null = null
+let shown: Shown[] = []
+
+door function shownAt(capturedAt: int): Shown | null {
+  return shown.find(each => each.capturedAt == capturedAt)
+}
+
+door function keepSent(next: Sent | null): Sent | null {
+  const last = sent
+  sent = next
+  return last
+}
+
+door function keepShown(next: Shown) {
+  shown = [next, ...shown].slice(0, SHOWN_KEPT)
+}
+
+function planeSent(p: desktopPlatform.Platform) uses files, shell, network, clock {
+  const last = keepSent(null)
+  if (last == null) {
+    return
+  }
+  const picture = last.picture
+  const plane = p.plane
+  const area = (picture == null ? windowBounds(p, last.window) : picture.area) catch {
+    return
+  }
+  const seen = (picture == null ? planeNow(p, last.window, area, 1.0) : plane == null ? desktopSpot.planeOf(picture.pixels) : plane(last.window, area, "sent")) catch {
+    return
+  }
+  if (seen == null) {
+    return
+  }
+  keepShown({ capturedAt: last.capturedAt, area, plane: seen })
+}
+
+function tried(act: () => void uses files, shell, network, clock fails desktopPlatform.Fault): string | null uses files, shell, network, clock {
+  act() catch (e: desktopPlatform.Fault) {
+    return e.note
+  }
+  return null
+}
+
+function tryKey(p: desktopPlatform.Platform, key: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]): string | null uses files, shell, network, clock {
+  return tried(() => p.key(key, down, shifted, active))
+}
+
+function tryButton(p: desktopPlatform.Platform, button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint, count: int): string | null uses files, shell, network, clock {
+  return tried(() => p.button(button, down, at, count))
+}
+
+function cursorOr(p: desktopPlatform.Platform, fallback: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint uses files, shell, network, clock {
+  const at = p.cursor() catch {
+    return fallback
+  }
+  return at
+}
+
+function displayHolding(p: desktopPlatform.Platform, at: desktopDriver.DesktopPoint): desktopDriver.DesktopDisplay | null uses files, shell, network, clock {
+  const list = p.displays() catch {
+    return null
+  }
+  return holdingPoint(at, ordered(list))
+}
+
+function nudgeTowardOrigin(p: desktopPlatform.Platform, at: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint uses files, shell, network, clock {
+  const holding = displayHolding(p, at)
+  if (holding == null) {
+    return { x: at.x - DRAG_NUDGE_PT, y: at.y - DRAG_NUDGE_PT }
+  }
+  return { x: Math.max(at.x - DRAG_NUDGE_PT, holding.originX), y: Math.max(at.y - DRAG_NUDGE_PT, holding.originY) }
+}
+
+function click(p: desktopPlatform.Platform, mut held: desktopDriver.DesktopHeld, at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses files, shell, network, clock fails desktopPlatform.Fault {
+  if (count < 1 || count > 3) {
+    fail desktopPlatform.Fault { note: `a click count is 1, 2 or 3 (got ${count})` }
+  }
+  const whole = p.click
+  if (whole != null) {
+    if (!held.buttons.includes(button)) {
+      held.buttons.push(button)
     }
-    if (line.startsWith("tree ")) {
-      const tree = json.parse<StreamTree>(line.slice(5)) catch { return null }
-      return { ...nativeDriver.hostAsk("tree"), pid: tree.pid, depth: tree.depth, count: tree.count, scope: tree.scope, web: tree.web, observation: tree.observation, withLayout: tree.withLayout }
+    whole(at, button, count)
+    held.buttons = held.buttons.filter(b => b != button)
+    return
+  }
+  p.move(at)
+  for (let n = 1; n <= count; n += 1) {
+    if (!held.buttons.includes(button)) {
+      held.buttons.push(button)
+    }
+    const down = tryButton(p, button, true, at, n)
+    const up = tryButton(p, button, false, at, n)
+    if (up == null) {
+      held.buttons = held.buttons.filter(b => b != button)
+    }
+    if (down != null) {
+      fail desktopPlatform.Fault { note: down }
+    }
+    if (up == null) {
+      continue
+    }
+    fail desktopPlatform.Fault { note: up }
+  }
+}
+
+function centreOf(bounds: desktopDriver.DesktopBounds): desktopDriver.DesktopPoint {
+  return { x: bounds.x + bounds.width / 2.0, y: bounds.y + bounds.height / 2.0 }
+}
+
+function sizeless(frame: desktopDriver.DesktopBounds | null): bool {
+  return frame == null || frame.width < 1.0 || frame.height < 1.0
+}
+
+function elementPlace(ask: HostAsk): desktopDriver.DesktopPoint | null {
+  const frame = ask.element?.frame
+  return frame == null ? null : centreOf(frame)
+}
+
+function elementCentre(ask: HostAsk): desktopDriver.DesktopPoint fails desktopPlatform.Fault {
+  return elementPlace(ask) ?? fail desktopPlatform.Fault { note: "the element has no frame to click" }
+}
+
+function pictureOf(p: desktopPlatform.Platform, window: int, bounds: desktopDriver.DesktopBounds, part: desktopDriver.DesktopBounds | null, width: int, height: int): Picture uses files, shell, network, clock fails desktopPlatform.Fault {
+  const area = part ?? bounds
+  const picture = p.picture
+  if (picture != null) {
+    return { pixels: picture(window, bounds, part, width, height), area }
+  }
+  const display = holdingPoint(centreOf(area), ordered(p.displays()))
+  const seen = display == null ? null : desktopPlatform.region(display, area)
+  if (display == null || seen == null) {
+    fail desktopPlatform.Fault { note: NO_PICTURE }
+  }
+  return { pixels: desktopPlatform.scaled(p.capture(display, seen, width, height), width, height), area: seen }
+}
+
+function frameOf(p: desktopPlatform.Platform, window: int, bounds: desktopDriver.DesktopBounds): Frame | null uses files, shell, network, clock {
+  if (bounds.width < 1.0 || bounds.height < 1.0) {
+    return null
+  }
+  const plane = p.look == null ? p.plane : null
+  if (plane != null) {
+    const seen = plane(window, bounds, "now") catch { return null }
+    return seen == null ? null : { ...seen, each: 1 }
+  }
+  const width = settleWidth(bounds)
+  const height = max(1, Math.trunc(bounds.height * width / bounds.width))
+  const look = p.look
+  const pixels = (look != null ? look(window, width, height) : pictureOf(p, window, bounds, null, width, height).pixels) catch {
+    return null
+  }
+  if (pixels.stride == pixels.width * 4) {
+    return { width: pixels.width, height: pixels.height, bytes: pixels.bytes }
+  }
+  let rows: string[] = []
+  for (let y = 0; y < pixels.height; y += 1) {
+    rows.push(pixels.bytes.slice(y * pixels.stride, y * pixels.stride + pixels.width * 4))
+  }
+  return { width: pixels.width, height: pixels.height, bytes: rows.join("") }
+}
+
+function movedReply(p: desktopPlatform.Platform, note: string, ask: HostAsk): string uses files, shell, network, clock {
+  const now = p.window(ask.pid, note == TAB_CHANGED ? targetOf(ask) : 0) catch {
+    const front = p.frontmost() catch {
+      return reasoned(note)
+    }
+    return reply({ reason: note, error: null, refused: null, held: null, now: front }, "null")
+  }
+  return reply({ reason: note, error: null, refused: null, held: null, now }, "null")
+}
+
+function barredBy(p: desktopPlatform.Platform, window: int, ms: int): string | null uses files, shell, network, clock {
+  const barred = p.barred
+  if (barred == null || window == 0) {
+    return null
+  }
+  return barred(window, ms) catch { return null }
+}
+
+function opened(p: desktopPlatform.Platform, window: int): bool uses files, shell, network, clock {
+  const show = p.show
+  if (show == null || window == 0) {
+    return false
+  }
+  return show(window) catch { return false }
+}
+
+function waited(p: desktopPlatform.Platform, window: int, ms: int): string | null uses files, shell, network, clock, screen {
+  const end = clock.awake() + ms
+  while (true) {
+    const bar = barredBy(p, window, AHEAD_ANSWER_MS)
+    if (bar != NO_ANSWER || clock.awake() >= end || screen.ready()) {
+      return bar
+    }
+    rests(p, SETTLE_POLL_MS)
+  }
+  return null
+}
+
+function queued(ask: HostAsk): HostAsk {
+  const at = ask.to ?? elementPlace(ask)
+  return ask.method == "typeText" ? { ...ask, queued: true } : ask.method == "press" ? { ...ask, queued: true, method: "click", to: at, element: null, button: "left", clicks: 1 } : { ...ask, queued: true, to: at, element: null }
+}
+
+function seeAhead(p: desktopPlatform.Platform, window: int) uses files, shell, network, clock {
+  if (barredBy(p, window, AHEAD_ANSWER_MS) != null) {
+    return
+  }
+  const bounds = p.owner(window).bounds catch (e: desktopPlatform.Fault) {
+    return
+  }
+  const at = clock.awake()
+  const frame = bounds == null || blind() ? null : frameOf(p, window, bounds)
+  keepSeen(bounds == null || frame == null ? null : { window, bounds, frame, at })
+}
+
+function aimAt(p: desktopPlatform.Platform, ask: HostAsk, held: desktopDriver.DesktopHeld, events: bool = true): Aimed uses files, shell, network, clock {
+  const window = targetOf(ask)
+  if (window == 0) {
+    return { road: ROAD_POINTER, refusal: null }
+  }
+  try {
+    returned(p, ask.pid)
+    const owner = p.owner(window)
+    const bounds = owner.bounds
+    if (owner.pid != ask.pid || bounds == null) {
+      return { road: ROAD_POINTER, refusal: WINDOW_GONE }
+    }
+    const wanted = ask.tab ?? ""
+    const shown = wanted == "" ? null : p.window(ask.pid, window).tab
+    if (shown != null && shown != wanted) {
+      return { road: ROAD_POINTER, refusal: TAB_CHANGED }
+    }
+    const began = clock.awake()
+    if (stirOf(p, window) == null && !seenServes(window, bounds)) {
+      keepBaseline(window, !blind() && grantOk(p.permissions(false).screenCapture) ? frameOf(p, window, bounds) : null)
+    }
+    if (clock.awake() - began > BLIND_AFTER_MS) {
+      keepBlind()
+    }
+    if (ask.via == ROAD_ACCESSIBILITY) {
+      return { road: ROAD_ACCESSIBILITY, refusal: null }
+    }
+    if (ask.via != ROAD_POINTER && (p.proven || ask.via == ROAD_PROCESS) && p.aim(ask, bounds, heldModifiers(held), ask.to ?? elementPlace(ask) ?? pointedAt() ?? centreOf(bounds))) {
+      return { road: ROAD_PROCESS, refusal: null }
+    }
+    if (ask.via == ROAD_PROCESS) {
+      return { road: ROAD_POINTER, refusal: NO_BACKGROUND_ROAD }
+    }
+    if (!events) {
+      return { road: ROAD_ACCESSIBILITY, refusal: null }
+    }
+    const kept = KEY_METHODS.includes(ask.method) ? keysKept(p, ask) : null
+    if (kept != null && kept.dialog) {
+      return { road: ROAD_POINTER, refusal: dialogFirst(kept.name) }
+    }
+    return { road: ROAD_POINTER, refusal: p.raise(ask.pid, window) ? null : NOT_RAISED }
+  } catch (e: desktopPlatform.Fault) {
+    return { road: ROAD_POINTER, refusal: e.note }
+  }
+}
+
+function pictured(read: CaptureRead, encoded: string): string {
+  if (listening()) {
+    return replied(`${json.stringify(read)}\n${encoded}`)
+  }
+  const single: CaptureRead = { ...read, png: wirebase64.encodeText(encoded) }
+  return replied(json.stringify(single))
+}
+
+function captureReply(p: desktopPlatform.Platform, ask: HostAsk): string uses files, shell, network, clock fails desktopPlatform.Fault {
+  const display = ordered(p.displays()).find(d => d.index == ask.display)
+  if (display == null) {
+    fail desktopPlatform.Fault { note: `no display ${ask.display}` }
+  }
+  const region = ask.region
+  if (region != null && (region.width <= 0.0 || region.height <= 0.0 || desktopPlatform.region(display, region) != region)) {
+    fail desktopPlatform.Fault { note: "capture region is outside the display" }
+  }
+  const image = p.capture(display, region, ask.width ?? 0, ask.height ?? 0)
+  const capturedAt = clock.now()
+  const beside = targetOf(ask)
+  if (beside != 0) {
+    keepSent({ capturedAt, window: beside, picture: null })
+  }
+  const photo = desktopPreview.photographic(image)
+  const pointWidth = region == null ? display.width : region.width
+  const wide: float = image.width
+  return pictured({ photo, width: image.width, height: image.height, scale: pointWidth > 0.0 ? wide / pointWidth : display.scale, display: display.index, displayId: display.id, originX: region == null ? display.originX : region.x, originY: region == null ? display.originY : region.y, capturedAt }, desktopPng.encode(image, photo))
+}
+
+function windowBounds(p: desktopPlatform.Platform, window: int): desktopDriver.DesktopBounds uses files, shell, network, clock fails desktopPlatform.Fault {
+  const bounds = p.owner(window).bounds
+  if (bounds == null) {
+    fail desktopPlatform.Fault { note: WINDOW_GONE }
+  }
+  return bounds
+}
+
+function spreadOf(p: desktopPlatform.Platform, window: int, bounds: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds uses files, shell, network, clock fails desktopPlatform.Fault {
+  const spread = p.spread
+  return spread == null ? bounds : spread(window, bounds)
+}
+
+function pictureReply(p: desktopPlatform.Platform, ask: HostAsk): string uses files, shell, network, clock fails desktopPlatform.Fault {
+  const window = targetOf(ask)
+  const drawn = p.drawn
+  if (drawn != null) {
+    drawn(window)
+  }
+  const frame = windowBounds(p, window)
+  const bounds = spreadOf(p, window, frame)
+  const shot = pictureOf(p, window, bounds, ask.region, Math.round((ask.width ?? 0) * bounds.width / frame.width), Math.round((ask.height ?? 0) * bounds.height / frame.height))
+  const capturedAt = clock.now()
+  if (ask.region == null) {
+    keepSent({ capturedAt, window, picture: shot })
+  }
+  const holding = displayHolding(p, centreOf(shot.area))
+  const photo = desktopPreview.photographic(shot.pixels)
+  const wide: float = shot.pixels.width
+  return pictured({ photo, width: shot.pixels.width, height: shot.pixels.height, scale: shot.area.width > 0.0 ? wide / shot.area.width : 1.0, display: holding == null ? 0 : holding.index, displayId: holding == null ? "" : holding.id, originX: shot.area.x, originY: shot.area.y, area: bounds == frame || ask.region != null ? null : bounds, capturedAt }, desktopPng.encode(shot.pixels, photo))
+}
+
+function spotsReply(p: desktopPlatform.Platform, ask: HostAsk): string uses files, shell, network, clock fails desktopPlatform.Fault {
+  const was = shownAt(ask.capturedAt ?? 0)
+  if (was == null || blind()) {
+    return replied("null")
+  }
+  const window = targetOf(ask)
+  const bounds = spreadOf(p, window, windowBounds(p, window))
+  const scale = was.plane.width / was.area.width
+  const at = clock.awake()
+  const now = planeNow(p, window, bounds, scale)
+  if (p.plane != null && p.look == null) {
+    keepSeen({ window, bounds, frame: { ...now, each: 1 }, at })
+  }
+  const asked = ask.points ?? []
+  if (asked.length == 0) {
+    const whole: desktopDriver.DesktopSpot = { state: desktopSpot.unchanged(was.plane, now, scale) ? "same" : "gone", dx: 0.0, dy: 0.0 }
+    return replied(json.stringify([whole]))
+  }
+  const points = asked.map(point => ({ x: Math.round(point.x * scale), y: Math.round(point.y * scale) }))
+  const between = points.every(point => desktopSpot.stands(was.plane, now, point.x, point.y)) ? null : planeBetween(p, window, bounds)
+  let spots: desktopDriver.DesktopSpot[] = []
+  for (const point of points) {
+    const spot = desktopSpot.find(was.plane, now, between, point.x, point.y)
+    spots.push({ state: spot.state, dx: (spot.x - point.x) / scale, dy: (spot.y - point.y) / scale })
+  }
+  return replied(json.stringify(spots))
+}
+
+function planeNow(p: desktopPlatform.Platform, window: int, bounds: desktopDriver.DesktopBounds, scale: float): desktopSpot.Gray uses files, shell, network, clock fails desktopPlatform.Fault {
+  const plane = p.plane
+  if (plane == null) {
+    return desktopSpot.planeOf(pictureOf(p, window, bounds, null, Math.round(bounds.width * scale), Math.round(bounds.height * scale)).pixels)
+  }
+  return plane(window, bounds, "now") ?? fail desktopPlatform.Fault { note: NO_PICTURE }
+}
+
+function planeBetween(p: desktopPlatform.Platform, window: int, bounds: desktopDriver.DesktopBounds): desktopSpot.Gray | null uses files, shell, network, clock {
+  const plane = p.plane
+  if (plane == null) {
+    return null
+  }
+  return plane(window, bounds, "between") catch { return null }
+}
+
+function stirOf(p: desktopPlatform.Platform, window: int): desktopPlatform.Stir | null uses files, shell, network, clock {
+  const stirred = p.stirred
+  if (stirred == null || window == 0) {
+    return null
+  }
+  const seen = stirred(window) catch { return null }
+  painted(window, seen.painted)
+  return seen
+}
+
+function painted(window: int, now: bool) {
+  const act = actNow(window)
+  if (!now || act == null) {
+    return
+  }
+  keepAct({ ...act, painted: true })
+}
+
+function looksActed(window: int, last: Frame | null): bool | null {
+  const act = actNow(window)
+  if (act == null) {
+    return null
+  }
+  if (act.painted || (act.frame != null && last != null && changedRows(act.frame, last) != null)) {
+    return true
+  }
+  return act.watched || (act.frame != null && last != null) ? false : null
+}
+
+function actsOnChoice(ask: HostAsk): bool {
+  return ask.method != "typeText" && !(ask.key == "a" && ask.modifiers.length > 0)
+}
+
+function arrived(p: desktopPlatform.Platform, ask: HostAsk) uses files, shell, network, clock {
+  const window = targetOf(ask)
+  const act = doneNow()
+  if (act == null || (act.window != 0 && act.window != window)) {
+    return
+  }
+  const focuses = p.focuses
+  if (focuses != null && ask.method == "typeText" && !act.words) {
+    rests(p, max(0, act.at + focuses(ask.pid) - clock.awake()))
+  }
+  if (!act.pointer) {
+    return
+  }
+  const end = act.at + ARRIVE_MS
+  let seen = stirOf(p, window)
+  while (seen != null && (seen.last ?? act.at) <= act.at && clock.awake() < end) {
+    desktopObserver.pump(STIR_POLL_MS) catch {}
+    seen = stirOf(p, window)
+  }
+  const left = act.at + CHOICE_MS - clock.awake()
+  if (left > 0 && actsOnChoice(ask)) {
+    rests(p, left)
+  }
+}
+
+function stilled(p: desktopPlatform.Platform, pid: int, window: int, end: clock.Awake, awaits: bool): Stilled | null uses files, shell, network, clock, screen {
+  const act = doneNow()
+  let seen = stirOf(p, window)
+  let changed = false
+  let since: clock.Awake | null = null
+  while (seen != null) {
+    changed = changed || seen.painted
+    const now = clock.awake()
+    const quiet = seen.stillMs >= STILL_MS && (act == null || now - act.at >= STILL_MS)
+    if ((quiet && (changed || !awaits)) || now >= end || screen.ready()) {
+      return { changed, quiet, unsure: false }
+    }
+    since = quiet ? null : since ?? now
+    if (since != null && now - since >= STIR_MS) {
+      return { changed, quiet, unsure: true }
+    }
+    desktopObserver.pump(min(end - now, STIR_POLL_MS)) catch {}
+    returned(p, pid)
+    seen = stirOf(p, window)
+  }
+  return null
+}
+
+function settledWords(p: desktopPlatform.Platform, ask: HostAsk, changed: bool, quiet: bool, last: Frame | null): string uses files, shell, network, clock {
+  if (changed) {
+    desktopObserver.clearTrees()
+  }
+  returned(p, ask.pid)
+  const window = targetOf(ask)
+  painted(window, changed)
+  let settle: desktopDriver.DesktopSettle = { changed, quiet }
+  const acted = looksActed(window, last)
+  if (acted != null) {
+    settle.acted = acted
+  }
+  return replied(json.stringify(settle))
+}
+
+function settledReply(p: desktopPlatform.Platform, ask: HostAsk): string uses files, shell, network, clock, screen fails desktopPlatform.Fault {
+  const window = targetOf(ask)
+  const bounds = windowBounds(p, window)
+  const end = clock.awake() + max(0, ask.waitMs ?? 0)
+  const still = stilled(p, ask.pid, window, end, ask.awaitChange == true)
+  if (still != null && !still.unsure) {
+    return settledWords(p, ask, still.changed, still.quiet, null)
+  }
+  const first = frameOf(p, window, bounds)
+  if (first == null) {
+    fail desktopPlatform.Fault { note: NO_PICTURE }
+  }
+  const base = baselineOf(window) ?? first
+  let last = first
+  let quiet = false
+  let rect = changedRows(base, last)
+  while (!quiet || (rect == null && ask.awaitChange == true)) {
+    const left = end - clock.awake()
+    if (left <= 0 || screen.ready()) {
+      break
+    }
+    desktopObserver.pump(min(left, SETTLE_POLL_MS)) catch {}
+    returned(p, ask.pid)
+    const next = frameOf(p, window, bounds)
+    if (next == null) {
+      break
+    }
+    quiet = changedRows(last, next) == null
+    last = next
+    rect = changedRows(base, last)
+  }
+  keepBaseline(window, last)
+  return settledWords(p, ask, rect != null || still?.changed == true, quiet, last)
+}
+
+function readCursor(p: desktopPlatform.Platform): CursorRead uses files, shell, network, clock fails desktopPlatform.Fault {
+  const at = p.cursor()
+  const holding = displayHolding(p, at)
+  return { x: at.x, y: at.y, display: holding == null ? null : holding.index }
+}
+
+function frontWithCursor(p: desktopPlatform.Platform): HostApp uses files, shell, network, clock fails desktopPlatform.Fault {
+  const app = p.frontmost()
+  const observedCursor = readCursor(p) catch {
+    return app
+  }
+  return { ...app, observedCursor }
+}
+
+function refusedReply(p: desktopPlatform.Platform, refusal: string, ask: HostAsk, held: desktopDriver.DesktopHeld): string uses files, shell, network, clock {
+  if (refusal == WINDOW_GONE || refusal == TAB_CHANGED) {
+    return movedReply(p, refusal, ask)
+  }
+  if (refusal != NOT_RAISED) {
+    return erred(refusal, held)
+  }
+  const front = p.frontmost() catch (e: desktopPlatform.Fault) {
+    return erred(refusal, held)
+  }
+  return front.pid == ask.pid ? erred(refusal, held) : reply({ reason: `${COVERED} ${front.name ?? front.identity}`, error: null, refused: null, held: null, now: front }, "null")
+}
+
+function reachedReply(ask: HostAsk, held: desktopDriver.DesktopHeld, at: desktopDriver.DesktopPoint, scrolled: bool): string uses clock {
+  keepDone({ window: targetOf(ask), pointer: false, words: false, at: clock.awake(), spot: at })
+  return acted(held, ROAD_ACCESSIBILITY, at, scrolled)
+}
+
+function actReply(p: desktopPlatform.Platform, ask: HostAsk): string uses files, shell, network, clock, screen {
+  let held = ask.held
+  if (ask.method == "releaseAll") {
+    const answer = actedOn(p, ask, held, ROAD_POINTER)
+    desktopObserver.leave(0)
+    const passive = p.passive
+    if (passive != null && targetOf(ask) > 0) {
+      passive(ask.pid, targetOf(ask)) catch (e: desktopPlatform.Fault) {}
+    }
+    p.rest() catch (e: desktopPlatform.Fault) {
+      return erred(e.note, held)
+    }
+    return answer
+  }
+  if (KEY_METHODS.includes(ask.method)) {
+    arrived(p, ask)
+  }
+  const aimed = aimAt(p, ask, held, ask.method != "press")
+  const refusal = aimed.refusal
+  if (refusal != null) {
+    return refusedReply(p, refusal, ask, held)
+  }
+  const carried = aimed.road == ROAD_POINTER ? carriedBy(p, ask, held) : null
+  if (carried != null) {
+    p.unaim()
+    return acted(held, ROAD_PROCESS, ask.to, false, carried.question, false, carried.stays)
+  }
+  if (!ENDING_METHODS.includes(ask.method)) {
+    const window = targetOf(ask)
+    keepAct({ window, frame: baselineOf(window), watched: p.stirred != null, painted: false })
+  }
+  let sent = ask
+  let scrolled = false
+  let road = aimed.road
+  const element = ask.element
+  if (element != null && ask.to == null && ["click", "scroll", "mouseMove"].includes(ask.method)) {
+    const place = placeOf(p, ask, element, held, road) catch (e: desktopPlatform.Fault) {
+      p.unaim()
+      return refusedReply(p, e.note, ask, held)
+    }
+    if (place.covered == true && reached(p, ask, element)) {
+      p.unaim()
+      return reachedReply(ask, held, place.at, place.scrolled)
+    }
+    sent.to = place.at
+    scrolled = place.scrolled
+    road = place.road
+  }
+  const press = road == ROAD_POINTER ? pressPoint(p, sent) : null
+  const other = press == null ? null : covering(p, sent, press)
+  if (other != null) {
+    p.unaim()
+    if (press != null && element != null && other.list == true && other.pid == ask.pid && reached(p, ask, element)) {
+      return reachedReply(ask, held, press, scrolled)
+    }
+    return reply({ reason: `${COVERED} ${other.name ?? other.identity}`, error: null, refused: null, held: null, now: other }, "null")
+  }
+  if (road == ROAD_PROCESS && KEY_METHODS.includes(sent.method) && inUse(p, sent)) {
+    const open = lent(p, sent, held)
+    if (open == null) {
+      p.unaim()
+      return erred(KEYS_IN_USE, held)
+    }
+    road = open
+  }
+  const kept = road == ROAD_PROCESS && KEY_METHODS.includes(sent.method) && sent.method != "keyUp" ? keysKept(p, sent) : null
+  if (kept != null) {
+    p.unaim()
+    if (kept.dialog || !frontKeys(p, sent)) {
+      return erred(kept.dialog ? dialogFirst(kept.name) : `${KEYS_MOVED}${kept.name == null ? "" : ` ${json.stringify(kept.name)}`}`, held)
+    }
+    road = ROAD_POINTER
+  }
+  const seat = p.seat
+  if (seat != null && SEATED_METHODS.includes(sent.method)) {
+    seat(sent.pid, targetOf(sent))
+  }
+  const answer = actedOn(p, sent, held, road, scrolled)
+  p.unaim()
+  const keys = KEY_METHODS.includes(ask.method)
+  keepDone({ window: targetOf(ask), pointer: !keys, words: ask.method == "typeText", at: clock.awake(), spot: keys ? doneNow()?.spot : ask.method == "click" ? sent.to : null })
+  return answer
+}
+
+function dialogFirst(title: string | null): string {
+  const dialog = title == null || title == "" ? "a dialog of its program" : `the dialog ${json.stringify(title)} of its program`
+  return `this window takes no input while ${dialog} is open \u{2014} answer the dialog if you opened it; if not, leave it to the user`
+}
+
+function keysKept(p: desktopPlatform.Platform, ask: HostAsk): desktopPlatform.KeysHeld | null uses files, shell, network, clock {
+  const brought = p.keysBrought
+  if (brought == null) {
+    return null
+  }
+  return brought(ask.pid, targetOf(ask)) catch { return null }
+}
+
+function frontKeys(p: desktopPlatform.Platform, ask: HostAsk): bool uses files, shell, network, clock {
+  return p.raise(ask.pid, targetOf(ask)) catch { return false }
+}
+
+function carriedBy(p: desktopPlatform.Platform, ask: HostAsk, held: desktopDriver.DesktopHeld): Carried | null uses files, shell, network, clock {
+  const carry = p.carry
+  const from = ask.from
+  const to = ask.to
+  if (carry == null || ask.method != "drag" || from == null || to == null || ask.button != "left" || ask.modifiers.length > 0 || held.keys.length > 0) {
+    return null
+  }
+  return carry(targetOf(ask), from, to) catch { return null }
+}
+
+function lent(p: desktopPlatform.Platform, ask: HostAsk, held: desktopDriver.DesktopHeld): string | null uses files, shell, network, clock {
+  p.unaim()
+  if (ask.via == ROAD_PROCESS) {
+    return null
+  }
+  const window = targetOf(ask)
+  const lend = p.lend
+  try {
+    const road = lend == null ? (p.raise(ask.pid, window) ? ROAD_POINTER : null) : lend(ask.pid, window, KEY_METHODS.includes(ask.method))
+    if (road != ROAD_PROCESS) {
+      return road
+    }
+    const bounds = windowBounds(p, window)
+    return p.aim(ask, bounds, heldModifiers(held), centreOf(bounds)) ? road : null
+  } catch (e: desktopPlatform.Fault) {
+    return null
+  }
+}
+
+function caretNow(p: desktopPlatform.Platform, pid: int): int | null uses files, shell, network, clock {
+  const caret = p.caret
+  if (caret == null) {
+    return null
+  }
+  return caret(pid) catch (e: desktopPlatform.Fault) { return null }
+}
+
+function lettersIn(p: desktopPlatform.Platform, pid: int, from: int, letters: int) uses files, shell, network, clock {
+  let last = from
+  let since = clock.awake()
+  while (clock.awake() - since < (last == from ? CARET_STARTS_MS : CARET_STILL_MS)) {
+    const now = caretNow(p, pid)
+    if (now == null || now >= from + letters) {
+      return
+    }
+    if (now != last) {
+      last = now
+      since = clock.awake()
+    }
+    clock.sleep(min(CARET_POLL_MS + (from + letters - now), CARET_POLL_MOST_MS))
+  }
+}
+
+function lineTaken(p: desktopPlatform.Platform, pid: int, words: string) uses files, shell, network, clock fails desktopPlatform.Fault {
+  const lineLeft = p.lineLeft
+  const left = lineLeft == null || words.trim() == "" ? null : lineLeft(pid, words)
+  if (left == null) {
+    return
+  }
+  fail desktopPlatform.Fault { note: `the field did not take all of the line ${json.stringify(words)}. It holds ${json.stringify(left)}` }
+}
+
+function caretRests(p: desktopPlatform.Platform, pid: int) uses files, shell, network, clock {
+  let last = caretNow(p, pid)
+  let since = clock.awake()
+  while (clock.awake() - since < CARET_STILL_MS) {
+    clock.sleep(CARET_POLL_MOST_MS)
+    const now = caretNow(p, pid)
+    if (now == last) {
+      continue
+    }
+    last = now
+    since = clock.awake()
+  }
+}
+
+function keysGone(p: desktopPlatform.Platform, ask: HostAsk, typed: int): bool uses files, shell, network, clock fails desktopPlatform.Fault {
+  const wanted = p.wanted
+  const keyed = p.keyed
+  return (wanted != null && wanted()) || (keyed != null && typed % TYPE_CHECK == 0 && !keyed(ask.pid, targetOf(ask)))
+}
+
+function inUse(p: desktopPlatform.Platform, ask: HostAsk): bool uses files, shell, network, clock {
+  const keyed = p.keyed
+  if (keyed == null) {
+    return false
+  }
+  try {
+    return !keyed(ask.pid, targetOf(ask)) && p.frontmost().pid == ask.pid
+  } catch (e: desktopPlatform.Fault) {
+    return false
+  }
+}
+
+function dropTaker(p: desktopPlatform.Platform, ask: HostAsk): HostApp | null uses files, shell, network, clock {
+  const end = ask.to
+  const target = targetOf(ask)
+  const top = end == null || target == 0 ? null : standing(p, end)
+  if (top == null || top.windowId == `${target}`) {
+    return null
+  }
+  const number = top.pid == ask.pid ? parseInt(top.windowId ?? "") : null
+  if (number == null) {
+    return top
+  }
+  const facts = p.window(ask.pid, number) catch (e: desktopPlatform.Fault) {
+    return top
+  }
+  return facts.owner == `${target}` ? null : top
+}
+
+function pressPoint(p: desktopPlatform.Platform, ask: HostAsk): desktopDriver.DesktopPoint | null uses files, shell, network, clock {
+  switch (ask.method) {
+    case "click": return ask.to
+    case "drag": return ask.from
+    case "scroll": return ask.to ?? cursorOr(p, { x: 0.0, y: 0.0 })
+    case "mouseDown": return cursorOr(p, { x: 0.0, y: 0.0 })
+  }
+  return null
+}
+
+function returned(p: desktopPlatform.Platform, pid: int) uses files, shell, network, clock {
+  const back = p.frontBack
+  if (back == null) {
+    return
+  }
+  back(pid) catch (e: desktopPlatform.Fault) {}
+}
+
+function standing(p: desktopPlatform.Platform, at: desktopDriver.DesktopPoint): HostApp | null uses files, shell, network, clock {
+  const under = p.under
+  if (under == null) {
+    return null
+  }
+  return under(at) catch (e: desktopPlatform.Fault) {
+    return null
+  }
+}
+
+function covering(p: desktopPlatform.Platform, ask: HostAsk, at: desktopDriver.DesktopPoint): HostApp | null uses files, shell, network, clock {
+  const top = standing(p, at)
+  if (top == null) {
+    return null
+  }
+  if (targetOf(ask) > 0) {
+    return top.pid == ask.pid && top.list != true ? null : top
+  }
+  return top.system == true ? top : null
+}
+
+function placeOf(p: desktopPlatform.Platform, ask: HostAsk, element: desktopDriver.DesktopTreeElement, held: desktopDriver.DesktopHeld, road: string): Placed uses files, shell, network, clock, screen fails desktopPlatform.Fault {
+  const point = p.point
+  const window = targetOf(ask)
+  let pointed: desktopPlatform.Pointed = point == null ? { at: elementCentre(ask), scrolled: false } : point(ask.pid, window, element)
+  const pressed = ask.method == "click" && ask.button == "left"
+  const end = clock.awake() + READY_MS
+  while (point != null && pressed && pointed.disabled == true && clock.awake() < end) {
+    actPause(READY_POLL_MS)
+    pointed = point(ask.pid, window, element)
+  }
+  if (pressed && pointed.disabled == true) {
+    fail desktopPlatform.Fault { note: DISABLED }
+  }
+  if (road != ROAD_PROCESS || p.aim(ask, windowBounds(p, window), heldModifiers(held), pointed.at)) {
+    return { at: pointed.at, scrolled: pointed.scrolled, road, covered: pointed.covered }
+  }
+  if (ask.via == ROAD_PROCESS) {
+    fail desktopPlatform.Fault { note: NO_BACKGROUND_ROAD }
+  }
+  if (!p.raise(ask.pid, window)) {
+    fail desktopPlatform.Fault { note: NOT_RAISED }
+  }
+  return { at: pointed.at, scrolled: pointed.scrolled, road: ROAD_POINTER, covered: pointed.covered }
+}
+
+function reachedBelow(p: desktopPlatform.Platform, ask: HostAsk): bool uses files, shell, network, clock {
+  const point = p.point
+  const reach = p.reach
+  const element = ask.element
+  if (point == null || reach == null || element == null) {
+    return false
+  }
+  const place = point(ask.pid, targetOf(ask), element) catch { return false }
+  if (place.covered != true) {
+    return false
+  }
+  return reach(element) catch { return false }
+}
+
+function reached(p: desktopPlatform.Platform, ask: HostAsk, element: desktopDriver.DesktopTreeElement): bool uses files, shell, network, clock {
+  const reach = p.reach
+  if (reach == null || ask.method != "click" || ask.button != "left" || ask.clicks != 1 || ask.modifiers.length > 0 || ask.held.keys.length > 0) {
+    return false
+  }
+  return reach(element) catch { return false }
+}
+
+function unsupported(method: string): string {
+  return `${method} is ${UNSUPPORTED}`
+}
+
+function queryReply(p: desktopPlatform.Platform, ask: HostAsk): string uses files, shell, network, clock {
+  const element = ask.element ?? emptyElement()
+  const window = targetOf(ask)
+  try {
+    switch (ask.method) {
+      case "focusedText": {
+        const read = p.focusedText ?? fail desktopPlatform.Fault { note: unsupported(ask.method) }
+        return replied(json.stringify(read(ask.pid)))
+      }
+      case "readElement": {
+        const read = p.readElement ?? fail desktopPlatform.Fault { note: unsupported(ask.method) }
+        return replied(json.stringify(read(ask.pid, window, element)))
+      }
+      case "readClipboard": {
+        const read = p.readClipboard ?? fail desktopPlatform.Fault { note: unsupported(ask.method) }
+        return replied(json.stringify(read()))
+      }
+      case "bringForward": {
+        return replied(json.stringify(p.forward(ask.pid, window)))
+      }
+      case "scrollToVisible": {
+        const scroll = p.scrollToVisible ?? fail desktopPlatform.Fault { note: unsupported(ask.method) }
+        return replied(json.stringify(scroll(ask.pid, window, element, ask.wheel)))
+      }
+      case "setValue": {
+        const set = p.setValue ?? fail desktopPlatform.Fault { note: unsupported(ask.method) }
+        return replied(json.stringify(set(ask.pid, window, element, ask.text)))
+      }
+      case "clickablePoint": {
+        const point = p.clickablePoint
+        const read: ClickRead = point == null ? { x: null, y: null, road: null, reason: unsupported(ask.method) } : point(ask.pid, element)
+        return replied(json.stringify(read))
+      }
+    }
+  } catch (e: desktopPlatform.Fault) {
+    return erred(e.note, null)
+  }
+  return erred(`no such desktop host method: ${ask.method}`, null)
+}
+
+function elementReply(p: desktopPlatform.Platform, ask: HostAsk): string uses files, shell, network, clock {
+  const refusal = aimAt(p, ask, ask.held, false).refusal
+  if (refusal != null) {
+    return refusedReply(p, refusal, ask, ask.held)
+  }
+  const answer = queryReply(p, ask)
+  p.unaim()
+  return answer
+}
+
+function found(p: desktopPlatform.Platform, name: string): HostApp uses files, shell, clock, network fails desktopPlatform.Fault {
+  const find = p.findApplication ?? fail desktopPlatform.Fault { note: unsupported("findApplication") }
+  return find(name)
+}
+
+function programBy(by: ((name: string) => HostApp | null uses files, shell, network, clock fails desktopPlatform.Fault) | null, name: string): HostApp uses files, shell, network, clock fails desktopPlatform.Fault {
+  const known = by ?? fail desktopPlatform.Fault { note: unsupported("startApplication") }
+  return known(name) ?? fail desktopPlatform.Fault { note: `${NONE_RUNNING} ${name}` }
+}
+
+function answer(p: desktopPlatform.Platform, ask: HostAsk): string uses files, shell, network, clock, screen {
+  const gate = gateOf(ask.method)
+  if (gate != "none" && !p.gateReady(gate)) {
+    const permissions = p.permissions(false)
+    if (!gateHolds(gate, permissions)) {
+      return refusedBy(permissions)
     }
   }
-  return json.parse<HostAsk>(line) catch { return null }
+  if (!SHOWS_NOTHING.includes(ask.method) && opened(p, targetOf(ask))) {
+    desktopObserver.clearTrees()
+  }
+  const bar = NEEDS_NO_ANSWER.includes(ask.method) ? null : waited(p, targetOf(ask), ask.method == "settled" ? min(ANSWER_MS, ask.waitMs ?? 0) : ANSWER_MS)
+  if (bar == NO_ANSWER && QUEUED_ACTS.includes(ask.method) && ask.modifiers.length == 0 && !screen.ready()) {
+    return actReply(p, queued(ask))
+  }
+  if (bar != null && (bar == NO_ANSWER || (gate == "input" && ask.method != "tree"))) {
+    return ask.method == "tree" ? replied(json.stringify(refusedTree(bar))) : erred(bar, ask.held)
+  }
+  switch (ask.method) {
+    case "permissions": return replied(json.stringify(p.permissions(ask.request)))
+    case "displays": {
+      const list = p.displays() catch (e: desktopPlatform.Fault) {
+        const empty: DisplaysRead = { displays: [], reason: e.note }
+        return replied(json.stringify(empty))
+      }
+      const read: DisplaysRead = { displays: ordered(list), reason: null }
+      return replied(json.stringify(read))
+    }
+    case "capture": {
+      return captureReply(p, ask) catch (e: desktopPlatform.Fault) {
+        return erred(e.note, null)
+      }
+    }
+    case "captureWindow": {
+      return pictureReply(p, ask) catch (e: desktopPlatform.Fault) {
+        return erred(e.note, null)
+      }
+    }
+    case "spots": {
+      return spotsReply(p, ask) catch (e: desktopPlatform.Fault) {
+        return erred(e.note, null)
+      }
+    }
+    case "settled": {
+      return settledReply(p, ask) catch (e: desktopPlatform.Fault) {
+        return erred(e.note, null)
+      }
+    }
+    case "frontmost": return appReply(() => p.frontmost())
+    case "frontWithCursor": return appReply(() => frontWithCursor(p))
+    case "window": return appReply(() => p.window(ask.pid, ask.window ?? 0))
+    case "ownTerminal": return appReply(() => p.ownTerminal(ask.identity, ask.tty, ask.front))
+    case "findApplication": return appReply(() => found(p, ask.name))
+    case "installedApplication": return appReply(() => programBy(p.installed, ask.name))
+    case "startApplication": return appReply(() => programBy(p.start, ask.name))
+    case "tree": {
+      const tree = desktopObserver.tree(ask)
+      if (ask.withLayout == true && tree.elements.length > 0) {
+        const displays = p.displays() catch {
+          return replied(json.stringify(tree))
+        }
+        const located: HostTree = { ...tree, displays: ordered(displays) }
+        return replied(json.stringify(located))
+      }
+      return replied(json.stringify(tree))
+    }
+    case "waitForChange": return replied(json.stringify(desktopObserver.changed(ask.pid, ask.waitMs ?? 0)))
+    case "cursor": {
+      const read = readCursor(p) catch (e: desktopPlatform.Fault) {
+        return reasoned(e.note)
+      }
+      return replied(json.stringify(read))
+    }
+    case "held": return replied(json.stringify(ask.held))
+  }
+  if (gate == "input" || ask.method == "releaseAll") {
+    if (ask.method != "focusedText" && ask.method != "readElement") {
+      desktopObserver.clearTrees()
+    }
+    if (["focusedText", "readElement", "bringForward"].includes(ask.method)) {
+      return queryReply(p, ask)
+    }
+    if (ask.method == "scrollToVisible" || ask.method == "setValue") {
+      return elementReply(p, ask)
+    }
+    return actReply(p, ask)
+  }
+  return queryReply(p, ask)
 }
 
 function desktopHostMain(rest: string[]): int uses files, shell, screen, network, clock {
   if (rest.length == 1 && rest[0] == "pilot") { return pilotBar.start() }
+  if (rest.length == 1 && rest[0] == "view") { return screenView.serve() }
+  if (rest.length == 2 && rest[0] == "mark") { return watchMark.start(rest[1]) }
+  if (rest.length > 1 && rest[0] == "clipboard") { return clipboardHost.clipboardMain(rest.slice(1)) }
+  const p = hostTrail.over(desktopPlatform.here())
   try {
-    return serveDesktop(rest.length > 0 && rest[0] == "stream")
+    return serveDesktop(p, rest.length > 0 && rest[0] == "stream")
   } finally {
-    if (onWindows()) {
-      winDesktop.closeAutomation() catch {}
+    p.rest() catch (e: desktopPlatform.Fault) {
+      screen.error(e.note)
     }
   }
 }
 
-function serveDesktop(stream: bool): int uses files, shell, screen, network, clock {
+function foretold(p: desktopPlatform.Platform, ask: HostAsk) uses files, shell, screen, network, clock {
+  try {
+    prepared(p)
+    if (isNew()) {
+      frontWithCursor(p)
+    }
+    const window = ask.pid > 0 ? parseInt(p.window(ask.pid, ask.window ?? 0).windowId ?? "") ?? 0 : 0
+    if (p.readsAhead != true) {
+      return
+    }
+    const end = clock.awake() + ANSWER_MS
+    while (barredBy(p, window, AHEAD_ANSWER_MS) != null) {
+      if (screen.ready() || clock.awake() >= end) {
+        return
+      }
+    }
+    if (window != 0 && desktopObserver.keeps(window)) {
+      desktopObserver.ahead({ ...ask, method: "tree", window, depth: AHEAD_DEPTH, count: AHEAD_COUNT, scope: "window", rows: "view" })
+    }
+  } catch (e: desktopPlatform.Fault) {}
+}
+
+door function isCold(): bool {
+  return !warmed
+}
+
+door function warms(): bool {
+  const first = !warmed
+  warmed = true
+  return first
+}
+
+function prepared(p: desktopPlatform.Platform) uses files, shell, network, clock {
+  const prepare = p.prepare
+  if (prepare == null || !warms()) {
+    return
+  }
+  prepare() catch (e: desktopPlatform.Fault) {}
+}
+
+function rested(p: desktopPlatform.Platform) uses files, shell, network, clock {
+  desktopObserver.leave(0)
+  p.rest() catch (e: desktopPlatform.Fault) {}
+}
+
+function rests(p: desktopPlatform.Platform, ms: int) uses files, shell, network, clock {
+  const waits = p.waits
+  if (waits == null) {
+    clock.sleep(ms)
+    return
+  }
+  waits(ms) catch (e: desktopPlatform.Fault) {
+    clock.sleep(FRONT_POLL_MS)
+  }
+}
+
+function betweenAsks(p: desktopPlatform.Platform, first: bool) uses files, shell, screen, network, clock {
+  const watch = p.watch
+  const warm = clock.awake() + WARM_AFTER_MS
+  let cold = !first && p.prepare != null && isCold()
+  while (true) {
+    const asked = screen.ready()
+    const watches = watch != null && watch(asked)
+    if (asked) {
+      return
+    }
+    if (cold && clock.awake() >= warm) {
+      cold = false
+      prepared(p)
+      continue
+    }
+    if (!watches && !cold && p.waits == null) {
+      return
+    }
+    if (!screen.ready()) {
+      rests(p, watches ? FRONT_POLL_MS : cold ? WARM_POLL_MS : FOREVER)
+    }
+  }
+}
+
+function withTrail(result: string): string {
+  const told = hostTrail.taken()
+  const end = result.indexOf("\n")
+  return told.length == 0 || end < 1 ? result : `${result.slice(0, end - 1)},"trail":${json.stringify(told)}}${result.slice(end)}`
+}
+
+function serveDesktop(p: desktopPlatform.Platform, stream: bool): int uses files, shell, screen, network, clock {
   if (stream) {
     listen()
   }
+  let first = true
   while (true) {
+    betweenAsks(p, first)
+    first = false
     const line = screen.readLine()
     if (line == null) {
       return 0
@@ -1125,21 +2116,40 @@ function serveDesktop(stream: bool): int uses files, shell, screen, network, clo
     if (stream && line == "stop") {
       continue
     }
-    const ask = readRequest(line, stream)
+    const ask = readRequest(line)
     if (ask == null) {
       screen.write(erred("the desktop host read no request", null))
       return 1
     }
-    const result = answer(ask)
+    if (ask.method == "ahead") {
+      foretold(p, ask)
+      continue
+    }
+    if (ask.method == "rest") {
+      rested(p)
+      continue
+    }
+    const turn = p.turn
+    const whole = WHOLE_ACTS.includes(ask.method)
+    const mine = turn == null || !whole || turn(true)
+    hostTrail.begins()
+    const result = withTrail(mine ? answer(p, ask) : erred(TURN_HELD, null))
+    if (turn != null && whole && mine) {
+      turn(false)
+    }
     if (!stream) {
       screen.write(result)
       return 0
     }
-    if (ask.method == "capture") {
+    if (ask.method == "capture" || ask.method == "captureWindow") {
       screen.print(`${result.length}`)
       screen.write(result)
     } else {
       screen.write(`${result.length}\n${result}`)
+    }
+    planeSent(p)
+    if (p.readsAhead == true && ask.method == "tree" && !ask.observation && targetOf(ask) != 0 && !screen.ready()) {
+      seeAhead(p, targetOf(ask))
     }
   }
   return 0

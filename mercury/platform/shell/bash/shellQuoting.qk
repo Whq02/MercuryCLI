@@ -9,7 +9,7 @@ function digitShift(command: string): bool {
     while (after < command.length && blankAt(command, after)) {
       after += 1
     }
-    if (before >= 0 && digit(command[before]) && after < command.length && digit(command[after])) {
+    if (before >= 0 && parser.digit(command[before]) && after < command.length && parser.digit(command[after])) {
       return true
     }
     at = command.indexOf("<<", at + 1)
@@ -22,14 +22,6 @@ function blankAt(text: string, at: int): bool {
   return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\x0b" || c == "\x0c"
 }
 
-function digit(c: string): bool {
-  return c >= "0" && c <= "9"
-}
-
-function word(c: string): bool {
-  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || digit(c) || c == "_"
-}
-
 function arithTestShift(command: string): bool {
   let at = command.indexOf("[[")
   while (at >= 0) {
@@ -38,7 +30,7 @@ function arithTestShift(command: string): bool {
       i += 1
     }
     const first = i
-    while (i < command.length && digit(command[i])) {
+    while (i < command.length && parser.digit(command[i])) {
       i += 1
     }
     if (i > first) {
@@ -51,7 +43,7 @@ function arithTestShift(command: string): bool {
           i += 1
         }
         const second = i
-        while (i < command.length && digit(command[i])) {
+        while (i < command.length && parser.digit(command[i])) {
           i += 1
         }
         if (i > second) {
@@ -95,7 +87,7 @@ function heredocAt(command: string): bool {
     if (i < command.length && (command[i] == "'" || command[i] == "\"")) {
       const mark = command[i]
       let j = i + 1
-      while (j < command.length && word(command[j])) {
+      while (j < command.length && asciiKinds.wordText(command[j])) {
         j += 1
       }
       if (j > i + 1 && j < command.length && command[j] == mark) {
@@ -105,7 +97,7 @@ function heredocAt(command: string): bool {
       if (i < command.length && command[i] == "\\") {
         i += 1
       }
-      if (i < command.length && word(command[i])) {
+      if (i < command.length && asciiKinds.wordText(command[i])) {
         return true
       }
     }

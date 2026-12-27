@@ -80,7 +80,7 @@ function computerToolRecord(): ReadinessRecord uses files, shell, clock, screen 
     return timed(record("tool:computer", "tool", label, "unavailable", `${strings.collapseAndClip(resolution.note, 180)} \u{2014} Computer tool absent from the catalog`, source, resolution.remedy), t0)
   }
   const facts = resolution.driver.describe()
-  let permissions = resolveDriver.lastDesktopPermissions()
+  let permissions: desktopDriver.DesktopPermissions | null = null
   const asked = resolution.driver.permissionsNow
   if (asked != null) {
     const now = asked()
@@ -93,7 +93,7 @@ function computerToolRecord(): ReadinessRecord uses files, shell, clock, screen 
     const reason = permissions?.reason
     return timed(record("tool:computer", "tool", label, "degraded", `driver ${resolution.source} resolved \u{2014} ${denied} denied${reason != null && reason != "" ? `: ${strings.collapseAndClip(reason, 140)}` : ""}`, source), t0)
   }
-  const own = desktopSession.desktopSnapshot()
+  const own = desktopSession.heldSnapshot()
   const driving = own.phase == "driving" ? own : desktopClaim.desktopClaimFileSnapshot()
   if (driving.phase == "driving") {
     return timed(record("tool:computer", "tool", label, "ready", `driving ${driving.app ?? "the desktop"} since ${drivingAgeWords(driving.startedAt)}`, source), t0)
@@ -158,7 +158,7 @@ function mcpRecords(): ReadinessRecord[] uses files, shell, clock, secrets {
 function lspLaneRecords(): ReadinessRecord[] uses files, shell, clock, network, random {
   const label = "LSP bridge"
   const source = "LSP manager"
-  const facts = lspFacts.sessionLspFacts()
+  const facts = lspActor.facts()
   if (facts.manager == "not-started") {
     return [record("lane:lsp", "lane", label, "configured", "manager not initialized (no session here, or a bare run)", source)]
   }
@@ -327,10 +327,6 @@ function engineRecords(): ReadinessRecord[] uses files, shell, clock, random, sc
   return [idePlaneRecord()]
 }
 
-function extensionRecords(): ReadinessRecord[] uses files, shell, clock, random, secrets {
-  return extensionBoot.extensionReadinessRows()
-}
-
 function skillRecords(): ReadinessRecord[] uses files, shell, clock {
   const bundled = bundledSkills.getBundledSkills()
   return [record("skill:registry", "skill", "skills", bundled.length > 0 ? "ready" : "disabled", bundled.length > 0 ? `${bundled.length} bundled skill(s) registered in this process${itemGap.GAP}user/project/extension skills load per session` : "no bundled skills registered in this process", "bundled skill registry (in-process)")]
@@ -378,7 +374,7 @@ function collectReadiness(includeEnv: bool = true): ReadinessReport uses files, 
   records.push(...guardedSection("servers", "mcp", "MCP servers", () => mcpRecords()))
   records.push(...guardedSection("lanes", "lane", "language & debug lanes", () => laneRecords()))
   records.push(...guardedSection("engines", "engine", "engines", () => engineRecords()))
-  records.push(...guardedSection("health", "extension", "extensions", () => extensionRecords()))
+  records.push(...guardedSection("health", "extension", "extensions", () => extensionBoot.extensionReadinessRows()))
   records.push(...guardedSection("registry", "skill", "skills", () => skillRecords()))
   if (includeEnv) {
     records.push(...guardedSection("flags", "env", "environment (flag registry)", () => envReadinessProjection()))

@@ -24,10 +24,6 @@ function openParseScope() {
   }
 }
 
-function closeParseScope() {
-  parser.closeParseScope()
-}
-
 function rememberCommands(commands: reading.SimpleCommand[]) {
   for (const command of commands) {
     rememberCommandText(command.text, command)

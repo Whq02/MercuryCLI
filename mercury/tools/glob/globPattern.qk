@@ -1,49 +1,36 @@
-function normalizeGlobPattern(pattern: string): string uses files {
-  return files.system() == "windows" ? pattern.split("\\").join("/") : pattern
-}
-
-function blank(c: int): bool {
-  return c == 32 || c >= 9 && c <= 13
-}
-
 function splitGrepGlobField(field: string): string[] uses files {
   let values: string[] = []
   let at = 0
   while (at < field.length) {
-    while (at < field.length && blank(field.charCodeAt(at))) {
+    while (at < field.length && asciiKinds.blank(field.charCodeAt(at))) {
       at += 1
     }
     let end = at
-    while (end < field.length && !blank(field.charCodeAt(end))) {
+    while (end < field.length && !asciiKinds.blank(field.charCodeAt(end))) {
       end += 1
     }
     if (end > at) {
       const token = field.slice(at, end)
       if (token.includes("{") && token.includes("}")) {
-        values.push(normalizeGlobPattern(token))
+        values.push(filesPath.posixSeparators(token))
       } else {
         for (const piece of token.split(",")) {
           if (piece != "") {
-            values.push(normalizeGlobPattern(piece))
+            values.push(filesPath.posixSeparators(piece))
           }
         }
       }
     }
     at = end
   }
-  return values
+  return values.length > 1 && !values.some(value => value.startsWith("!")) ? [...values, filesPath.posixSeparators(field.trim())] : values
 }
+
+const MIXED_SETS = 3
+const MOST_SPELLINGS = 8
 
 function magic(part: string): bool {
   return part.includes("*") || part.includes("?") || part.includes("{") || part.includes("\\")
-}
-
-function kindOf(path: string): string uses files {
-  try {
-    return files.stat(path).kind
-  } catch (e: NotFound | Denied) {
-    return ""
-  }
 }
 
 function join(folder: string, name: string): string {
@@ -66,7 +53,7 @@ function globSync(pattern: string, root: string): string[] uses files {
     for (const folder of found) {
       const here = join(root, folder)
       if (!wild) {
-        if (kindOf(join(here, part)) != "") {
+        if (quietly.kind(join(here, part)) != "") {
           next.push(folder == "" ? part : `${folder}/${part}`)
         }
         continue
@@ -91,33 +78,86 @@ function globSync(pattern: string, root: string): string[] uses files {
   return found.length == 1 && found[0] == "" ? [] : found
 }
 
-function resolveSearchGlob(pattern: string, root: string, intoMixed: bool): string[] uses files {
-  if (pattern.startsWith("!")) {
+function named(part: string): string {
+  return part.split("[").join("\0").split("]").join("[]]").split("\0").join("[[]")
+}
+
+function readings(parts: string[], from: int): string[] {
+  let sets: int[] = []
+  for (let i = from; i < parts.length; i += 1) {
+    if (parts[i].includes("[")) {
+      sets.push(i)
+    }
+  }
+  const whole = sets.length > MIXED_SETS
+  const mixes = sets.length == 0 ? 1 : whole ? 2 : 1 << sets.length
+  let found: string[] = []
+  for (let mix = 0; mix < mixes; mix += 1) {
+    let read = parts
+    for (let k = 0; k < sets.length; k += 1) {
+      if (whole ? mix == 1 : (mix >> k & 1) == 1) {
+        read[sets[k]] = named(parts[sets[k]])
+      }
+    }
+    found.push(read.join("/"))
+  }
+  return found
+}
+
+function spellings(pattern: string): string[] {
+  const whole = [...new Set([unicodeNormalize.normalize(pattern, "NFC"), unicodeNormalize.normalize(pattern, "NFD")])]
+  if (whole.length == 1) {
     return [pattern]
   }
-  let parts = pattern.split("/")
-  let prefix = root
-  for (let i = 0; i < parts.length; i += 1) {
-    const part = parts[i]
-    if (magic(part)) {
-      break
-    }
-    prefix = join(prefix, part)
-    if (part.includes("[")) {
-      if (kindOf(prefix) == "") {
-        break
-      }
-      parts[i] = part.split("[").join("\0").split("]").join("[]]").split("\0").join("[[]")
+  let found: string[] = []
+  for (const part of pattern.split("/")) {
+    const forms = [...new Set([unicodeNormalize.normalize(part, "NFC"), unicodeNormalize.normalize(part, "NFD")])]
+    found = found.length == 0 ? forms : found.flatMap(head => forms.map(form => `${head}/${form}`))
+    if (found.length > MOST_SPELLINGS) {
+      return whole
     }
   }
-  const escaped = parts.join("/")
+  return found
+}
+
+function resolveSearchGlob(pattern: string, root: string, intoMixed: bool): string[] uses files {
+  return [...new Set(spellings(pattern).flatMap(spelled => spelled.startsWith("!") ? [spelled] : resolvedGlobs(spelled, root, intoMixed)))]
+}
+
+function resolvedGlobs(pattern: string, root: string, intoMixed: bool): string[] uses files {
+  let parts = pattern.split("/")
+  let prefix = root
+  let known = 0
+  while (known < parts.length && !magic(parts[known])) {
+    const part = parts[known]
+    prefix = join(prefix, part)
+    if (part.includes("[")) {
+      if (quietly.kind(prefix) == "") {
+        break
+      }
+      parts[known] = named(part)
+    }
+    known += 1
+  }
+  let found: string[] = []
+  for (const reading of readings(parts, known)) {
+    for (const value of reached(reading, root, intoMixed)) {
+      if (!found.includes(value)) {
+        found.push(value)
+      }
+    }
+  }
+  return found
+}
+
+function reached(escaped: string, root: string, intoMixed: bool): string[] uses files {
   if (escaped.includes("**")) {
     return [escaped]
   }
   const matches = globSync(escaped, root)
   let directories = 0
   for (const path of matches) {
-    if (kindOf(join(root, path)) == "folder") {
+    if (quietly.kind(join(root, path)) == "folder") {
       directories += 1
     }
   }
@@ -126,6 +166,63 @@ function resolveSearchGlob(pattern: string, root: string, intoMixed: bool): stri
   }
   const recursive = `${escaped.endsWith("/") ? escaped.slice(0, escaped.length - 1) : escaped}/**`
   return directories == matches.length ? [recursive] : [escaped, recursive]
+}
+
+function linksOf(files: string[], links: ripgrep.Link[]): Map<string, bool> {
+  let known: Map<string, bool> = new Map()
+  for (const link of links) {
+    known.set(link.path, link.deep)
+  }
+  let found: Map<string, bool> = new Map()
+  for (const file of files) {
+    if (known.has(file)) {
+      found.set(file, true)
+    }
+    let cut = file.length
+    while (cut > 0) {
+      const slash = file.lastIndexOf("/", cut - 1)
+      const back = file.lastIndexOf("\\", cut - 1)
+      cut = slash > back ? slash : back
+      if (cut > 0 && known.get(file.slice(0, cut)) == true) {
+        found.set(file.slice(0, cut), true)
+        found.set(file, true)
+      }
+    }
+  }
+  return found
+}
+
+function above(files: string[]): Map<string, bool> {
+  let found: Map<string, bool> = new Map()
+  for (const file of files) {
+    let cut = file.length
+    while (cut > 0 && !found.has(file.slice(0, cut))) {
+      found.set(file.slice(0, cut), true)
+      const slash = file.lastIndexOf("/", cut - 1)
+      const back = file.lastIndexOf("\\", cut - 1)
+      cut = slash > back ? slash : back
+    }
+  }
+  return found
+}
+
+function nameOnly(pattern: string): bool {
+  const rest = pattern.startsWith("!") ? pattern.slice(1) : pattern
+  const name = rest.startsWith("**/") ? rest.slice(3) : rest
+  return !name.includes("/") && !name.includes("\\")
+}
+
+function linkPolicy(root: string, free: bool, shut: (path: string, real: string) => bool uses files, shell): ripgrep.Links uses files, shell {
+  let roots: string[] = []
+  for (const folder of [root, ...filesystem.allWorkingDirectories()]) {
+    const real = files.realpath(folder) catch {
+      folder
+    }
+    if (!roots.includes(real)) {
+      roots.push(real)
+    }
+  }
+  return { inside: real => roots.some(root => filesystem.pathInWorkingPath(real, root)), shut, free }
 }
 
 function globSearchDepth(patterns: string[]): int | null {
@@ -190,9 +287,10 @@ function extractGlobBaseDirectory(pattern: string): string[] uses files {
   if (sepIndex < 0) {
     return [meta < 0 ? paths.dirname(windows ? "windows" : "posix", pattern) : "", pattern]
   }
+  const system: paths.Style = windows ? "windows" : "posix"
   if (sepIndex == 0) {
-    return [pattern.slice(0, 1), pattern.slice(1)]
+    return [paths.normalize(system, pattern.slice(0, 1)), pattern.slice(1)]
   }
   const base = pattern.slice(0, sepIndex)
-  return [windows && base.length == 2 && base.endsWith(":") ? base + "\\" : base, pattern.slice(sepIndex + 1)]
+  return [windows && base.length == 2 && base.endsWith(":") ? base + "\\" : paths.normalize(system, base), pattern.slice(sepIndex + 1)]
 }

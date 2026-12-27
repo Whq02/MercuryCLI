@@ -42,7 +42,7 @@ function imageOfOutput(stdout: string): dialog.Picture | null {
   return { media: text.slice(5, semi), data }
 }
 
-function resizeShellImageOutput(stdout: string, outputFilePath: string, outputFileSize: int, model: string): string | null uses files fails imageResizer.ImageResizeError {
+function resizeShellImageOutput(stdout: string, outputFilePath: string, outputFileSize: int, model: string): string | null uses files, shell fails imageResizer.ImageResizeError {
   let raw = stdout
   if (outputFilePath != "") {
     if (outputFileSize > MAX_IMAGE_SPILL_BYTES) {
@@ -56,14 +56,9 @@ function resizeShellImageOutput(stdout: string, outputFilePath: string, outputFi
   if (image == null) {
     return null
   }
-  const buffer = readImage.textOf(wirebase64.fromUrl(image.data) ?? [])
-  const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(buffer, buffer.length, mediaSubtype(image.media), { model: model == "" ? null : model, imagesInRequest: 0, role: "tool-result" })
-  return `data:image/${mediaSubtype(resized.mediaType)};base64,${wirebase64.encodeText(resized.buffer)}`
-}
-
-function mediaSubtype(mediaType: string): string {
-  const parts = mediaType.split("/")
-  return parts.length > 1 ? parts[1] : "png"
+  const buffer = utf8.joined(wirebase64.fromUrl(image.data) ?? [])
+  const resized = pictureFit.forModel(buffer, { model: model == "" ? null : model, imagesInRequest: 0, role: "tool-result" })
+  return `data:image/${resized.mediaType};base64,${wirebase64.encodeText(resized.buffer)}`
 }
 
 function formatOutput(content: string, preExcerpted: bool, maxLength: int): string {

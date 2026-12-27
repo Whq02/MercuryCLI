@@ -1,14 +1,15 @@
-type RefusedMediaBlockType = "image" | "document"
-
-type MediaRefusal = { blockTypes: RefusedMediaBlockType[], detail?: string }
-
 const DETAIL_MAX_CHARS = 240
 
 const IMAGE_REFUSAL_NEEDLE = regex.compile("\\b(images?|image_url|input_image|vision|multimodal|modalit(?:y|ies))\\b|\\bcontent\\.type\\b[^\\n]*\\ballowed values?\\b[^\\n]*\\btext\\b", "i")
+const TAKES_NONE = regex.compile("\\b(?:not|n't|cannot|no endpoints? found that)\\b[^.]{0,40}\\b(?:support|accept|take|allow|have)[a-z]*\\b[^.]{0,30}\\b(?:images?|image[_ ]url|vision|multimodal)\\b|\\bimages? (?:inputs? )?(?:is|are) not (?:supported|accepted|allowed)\\b|\\btext[- ]only\\b", "i")
 const SPACES = regex.compile("\\s+", "")
 
 function providerRefusedImage(faultMessage: string): bool {
   return regex.test(IMAGE_REFUSAL_NEEDLE, faultMessage)
+}
+
+function takesNoImages(faultMessage: string): bool {
+  return regex.test(TAKES_NONE, faultMessage)
 }
 
 function bounded(text: string): string | null {
@@ -16,10 +17,10 @@ function bounded(text: string): string | null {
   if (flat == "") {
     return null
   }
-  return flat.length > DETAIL_MAX_CHARS ? `${flat.slice(0, DETAIL_MAX_CHARS - 1)}\u{2026}` : flat
+  return utf8.clip(flat, DETAIL_MAX_CHARS)
 }
 
-function classifyImageRefusalFault(fault: dialog.Fault, requestCarriedImage: bool): MediaRefusal | null {
+function classifyImageRefusalFault(fault: dialog.Fault, requestCarriedImage: bool): dialog.MediaRefusal | null {
   if (!requestCarriedImage || fault.status != 400 || !providerRefusedImage(fault.message)) {
     return null
   }
@@ -27,7 +28,7 @@ function classifyImageRefusalFault(fault: dialog.Fault, requestCarriedImage: boo
   return detail == null ? { blockTypes: ["image"] } : { blockTypes: ["image"], detail }
 }
 
-function mediaRefusalOf(turn: dialog.Turn | null): MediaRefusal | null {
+function mediaRefusalOf(turn: dialog.Turn | null): dialog.MediaRefusal | null {
   if (turn == null || turn.role != "assistant") {
     return null
   }

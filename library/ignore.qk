@@ -18,6 +18,21 @@ function parse(text: string, base: string): Rules {
   return rules
 }
 
+function literal(path: string): string | null {
+  const line = `/${glob.literal(path)}`
+  if (names(line, path)) {
+    return line
+  }
+  const last = line.length - 1
+  const held = `${line.slice(0, last)}[${line.slice(last)}]`
+  return names(held, path) ? held : null
+}
+
+function names(line: string, path: string): bool {
+  const rules = parse(line, "")
+  return rules.lines.length == 1 && rules.lines[0].pattern.literal == path
+}
+
 function add(mut rules: Rules, line: string) {
   let text = trim(line)
   const negate = text.startsWith("!")

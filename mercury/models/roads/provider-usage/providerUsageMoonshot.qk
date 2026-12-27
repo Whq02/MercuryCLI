@@ -17,10 +17,10 @@ function view(w: moonshotUsageState.KimiUsageWindow, fallbackLabel: string, obse
   const used = w.used
   const limit = w.limit
   if (ratio != null) {
-    usedPct = ratio * hundred
+    usedPct = usagePercent.ofShare(ratio)
   } else if (used != null && limit != null && limit > 0) {
     const share: float = used
-    usedPct = share / limit * hundred
+    usedPct = usagePercent.ofShare(share / limit)
   }
   return { key: count == 1 ? label : `${label}#${count}`, label, state: "live", usedPct: usedPct == null ? null : min(hundred, max(zero, usedPct)), resetsAtMs: w.resetsAtMs, observedAtMs, source: "endpoint" }
 }

@@ -1,4 +1,4 @@
-type Globbed = { files: string[], truncated: bool, ignored: int, incomplete: string, modelIncomplete?: string }
+type Globbed = { files: string[], truncated: bool, ignored: int, incomplete: string, modelIncomplete?: string, links: ripgrep.Link[], outside: int, outsides: ripgrep.Link[], inners: ripgrep.Link[], sames: ripgrep.Link[] }
 
 type Span = { from: int, end: int }
 
@@ -70,9 +70,13 @@ function dated(list: string[], span: Span): Dated[] uses files {
   return rows
 }
 
-function answered(args: string[], target: string, seat: string): ripgrep.RipgrepAnswer uses files, shell, clock fails tools.Refused {
+function answered(args: string[], target: string, seat: string, rules: permissions.ToolPermissionContext | null, free: bool): ripgrep.RipgrepAnswer uses files, shell, clock fails tools.Refused {
   try {
-    return ripgrep.ripGrepAnswer(args, target, 0, seat, [])
+    if (rules == null) {
+      return ripgrep.ripGrepAnswer(args, target, 0, seat, [])
+    }
+    const denial = filesystem.readDenial(rules, target)
+    return ripgrep.ripGrepAnswer(args, target, 0, seat, [], null, null, globPattern.linkPolicy(target, free, (path, real) => filesystem.readDeniedBy(denial, real)))
   } catch (e: ripgrep.RipgrepUsageError) {
     fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
   } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
@@ -82,9 +86,9 @@ function answered(args: string[], target: string, seat: string): ripgrep.Ripgrep
 
 type Searched = { answer: ripgrep.RipgrepAnswer, refused: tools.Refused | null }
 
-function searched(args: string[], target: string, seat: string): Searched uses files, shell, clock {
+function searched(args: string[], target: string, seat: string, rules: permissions.ToolPermissionContext | null, free: bool): Searched uses files, shell, clock {
   try {
-    return { answer: answered(args, target, seat), refused: null }
+    return { answer: answered(args, target, seat, rules, free), refused: null }
   } catch (e: tools.Refused) {
     return { answer: { lines: [], complete: false, reason: null }, refused: e }
   }
@@ -100,19 +104,9 @@ function answerOf(search: Searched): ripgrep.RipgrepAnswer fails tools.Refused {
 
 function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: string, rules?: permissions.ToolPermissionContext): Globbed uses files, shell, clock fails tools.Refused {
   const system = filesPath.style()
-  let searchDir = cwd
-  let rawPattern = filePattern
-  if (paths.isAbsolute(system, rawPattern)) {
-    const extracted = globPattern.extractGlobBaseDirectory(rawPattern)
-    if (extracted[0] != "") {
-      searchDir = extracted[0]
-      rawPattern = extracted[1] == "" ? "**/*" : extracted[1]
-    }
-  }
-  const normalized = globPattern.normalizeGlobPattern(rawPattern)
-  const prefixed = globPrefix.resolveRelativePatternPrefix(searchDir, normalized.startsWith("./") ? normalized.slice(2) : normalized)
-  searchDir = prefixed.searchDir
-  const isFileTarget = globPattern.kindOf(searchDir) == "file"
+  const prefixed = globPrefix.placed(cwd, filePattern)
+  const searchDir = prefixed.searchDir
+  const isFileTarget = quietly.kind(searchDir) == "file"
   const rgCwd = isFileTarget ? paths.dirname(system, searchDir) : searchDir
   const resolvedGlobs = globPattern.resolveSearchGlob(prefixed.pattern, rgCwd, false)
   const maxDepth = globPattern.globSearchDepth(resolvedGlobs)
@@ -136,24 +130,62 @@ function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: s
     matchArgs.push("--glob")
     matchArgs.push(resolvedGlob)
   }
-  const matching = spawn searched([...matchArgs, ...sharedExcludes], searchDir, seat)
-  const universe = searched([...sharedPrefix, ...sharedExcludes], searchDir, seat)
+  const context = rules ?? permissionDoor.toolPermissionContext()
+  const free = globPattern.nameOnly(prefixed.pattern)
+  const matching = spawn searched([...matchArgs, ...sharedExcludes], searchDir, seat, null, free)
+  const universe = searched([...sharedPrefix, ...sharedExcludes], searchDir, seat, context, free)
   const matched = await matching catch (e: Fault) {
-    searched([...matchArgs, ...sharedExcludes], searchDir, seat)
+    searched([...matchArgs, ...sharedExcludes], searchDir, seat, null, free)
   }
   const matchAnswer = answerOf(matched)
   const universeAnswer = answerOf(universe)
-  const denial = filesystem.readDenial(rules ?? permissionDoor.toolPermissionContext(), searchDir)
-  const readableMatches = matchAnswer.lines.filter(file => !filesystem.readDeniedBy(denial, file))
-  const wanted = new Set(readableMatches)
-  const seen = new Set(universeAnswer.lines.filter(file => wanted.has(file)))
-  const visible = newestFirst(readableMatches.filter(file => seen.has(file)))
+  const left = universeAnswer.left ?? ripgrep.nothing()
+  const denial = filesystem.readDenial(context, searchDir)
+  const own = matchAnswer.lines.filter(file => !filesystem.readDeniedBy(denial, file))
+  const matching = new Set(own)
+  const seen = new Set(universeAnswer.lines.filter(file => matching.has(file)))
+  const sep = system == "windows" ? "\\" : "/"
+  const realRoot = quietly.real(searchDir)
+  const under = realRoot.endsWith(sep) ? realRoot : realRoot + sep
+  let showers: Map<string, string> = new Map()
+  let copies: Map<string, string> = new Map()
+  let through: string[] = []
+  for (const each of ripgrep.taken(matchArgs, searchDir, left.reached)) {
+    if (filesystem.readDeniedBy(denial, each.path)) {
+      continue
+    }
+    const ownPath = each.real.startsWith(under) ? searchDir + each.real.slice(realRoot.length) : ""
+    const shower = seen.has(ownPath) ? ownPath : showers.get(each.real) ?? ""
+    if (shower == "") {
+      showers.set(each.real, each.path)
+      through.push(each.path)
+    } else {
+      copies.set(each.path, shower)
+    }
+  }
+  const visible = newestFirst([...own.filter(file => seen.has(file)), ...through])
   const complete = matchAnswer.complete && universeAnswer.complete
   const truncated = visible.length > offset + limit
+  const listed = visible.length > limit ? sampleAcrossTopLevel(visible, searchDir, limit, offset) : visible.slice(offset, offset + limit)
+  const shown = globPattern.linksOf(listed, left.links)
+  const inList = new Set(listed)
+  let leftOut: string[] = []
+  for (const [path, shower] of copies) {
+    if (inList.has(shower)) {
+      leftOut.push(path)
+    }
+  }
+  const same = globPattern.linksOf(leftOut, left.links)
+  const held = globPattern.above(listed)
   return {
-    files: visible.length > limit ? sampleAcrossTopLevel(visible, searchDir, limit, offset) : visible.slice(offset, offset + limit),
+    files: listed,
+    links: left.links.filter(link => shown.has(link.path)),
+    outside: left.outside,
+    outsides: left.outsides,
+    inners: left.inners.filter(link => !free || link.at == ""),
+    sames: [...left.links.filter(link => same.has(link.path) && !shown.has(link.path)), ...[...left.sames, ...left.inners.filter(link => free && link.at != "")].filter(link => held.has(link.at))],
     truncated,
-    ignored: complete ? readableMatches.length - visible.length : 0,
+    ignored: complete ? own.length - seen.size : 0,
     incomplete: complete ? "" : matchAnswer.reason ?? universeAnswer.reason ?? "",
     modelIncomplete: matchAnswer.reason == null ? universeAnswer.modelReason : matchAnswer.modelReason
   }

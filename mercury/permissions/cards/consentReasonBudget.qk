@@ -4,6 +4,19 @@ function drawnRows(text: string, width: int): int {
   return max(1, wrap.lines(text, width).length)
 }
 
+function commandReason(decided: permissions.PermissionResult): string {
+  const reason = decided.decisionReason
+  return reason != null && reason.type == "other" && startedCommands.namesCommand(reason.reason) ? reason.reason : ""
+}
+
+function rowsWithin(text: string, width: int, room: int): string[] {
+  if (text == "" || room <= 0) {
+    return []
+  }
+  const drawn = wrap.lines(text, width)
+  return drawn.length <= room ? drawn : [...drawn.slice(0, room - 1), `${wrap.clip(drawn[room - 1], max(1, width - 1), "")}\u{2026}`]
+}
+
 function reasonCutToFit(reason: permissions.PermissionDecisionReason | null, width: int, budget: int): permissions.PermissionDecisionReason | null {
   if (reason == null || reason.type != "safetyCheck") {
     return null

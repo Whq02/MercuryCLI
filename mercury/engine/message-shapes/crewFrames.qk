@@ -25,7 +25,7 @@ function spelledAt(text: string, at: int, word: string): int {
     if (k > 0) {
       i = skipInvisible(text, i)
     }
-    if (i >= text.length || text[i].toLowerCase() != word[k].toLowerCase()) {
+    if (i >= text.length || asciiKinds.lower(text.charCodeAt(i)) != asciiKinds.lower(word.charCodeAt(k))) {
       return -1
     }
     i += 1
@@ -53,17 +53,19 @@ function gapAt(text: string, at: int): int {
 
 function withoutRecordHeads(prose: string): string {
   let out = ""
+  let start = 0
   let i = 0
   while (i < prose.length) {
+    const code = prose.charCodeAt(i)
     let matched = false
-    if (prose[i] == "[") {
+    if (code == 91) {
       for (const name of RECORDS) {
         const end = spelledAt(prose, i + 1, name)
         if (end >= 0 && prose.slice(i + 1, end).toLowerCase() == name) {
           const gap = gapAt(prose, end)
           const after = gap < 0 ? -1 : spelledAt(prose, gap, "observed")
-          if (after >= 0 && (after >= prose.length || !word(prose.charCodeAt(after)))) {
-            out += `[${prose.slice(i + 1, end)} (prose) observed`
+          if (after >= 0 && (after >= prose.length || !asciiKinds.word(prose.charCodeAt(after)))) {
+            out += `${prose.slice(start, end)} (prose) observed`
             i = after
             matched = true
             break
@@ -71,28 +73,25 @@ function withoutRecordHeads(prose: string): string {
         }
       }
     }
-    if (!matched && (prose[i] == "r" || prose[i] == "R") && (i == 0 || !word(prose.charCodeAt(i - 1)))) {
+    if (asciiKinds.lower(code) == 114 && (i == 0 || !asciiKinds.word(prose.charCodeAt(i - 1)))) {
       const end = spelledAt(prose, i, "records")
       const gap = end < 0 ? -1 : gapAt(prose, end)
       const mid = gap < 0 ? -1 : spelledAt(prose, gap, "mercury")
       const gap2 = mid < 0 ? -1 : gapAt(prose, mid)
       const last = gap2 < 0 ? -1 : spelledAt(prose, gap2, "observed")
-      if (last >= 0 && (last >= prose.length || !word(prose.charCodeAt(last)))) {
-        out += "records (prose) Mercury observed"
+      if (last >= 0 && (last >= prose.length || !asciiKinds.word(prose.charCodeAt(last)))) {
+        out += `${prose.slice(start, i)}records (prose) Mercury observed`
         i = last
         matched = true
       }
     }
-    if (!matched) {
-      out += prose[i]
+    if (matched) {
+      start = i
+    } else {
       i += 1
     }
   }
-  return out
-}
-
-function word(c: int): bool {
-  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+  return start == 0 ? prose : out + prose.slice(start)
 }
 
 function tagEnd(text: string, at: int): bool {
@@ -104,87 +103,55 @@ function tagEnd(text: string, at: int): bool {
 }
 
 function proseForCaller(prose: string): string {
-  const text = withoutRecordHeads(prose)
-  let out = ""
-  let i = 0
-  while (i < text.length) {
-    let matched = false
-    for (const head of HEADS) {
-      const end = spelledAt(text, i, head)
-      if (end >= 0 && !out.endsWith(PROSE)) {
-        out += PROSE + text.slice(i, end)
-        i = end
-        matched = true
-        break
-      }
-    }
-    if (!matched && text[i] == "<") {
-      let j = skipInvisible(text, i + 1)
-      const slash = j < text.length && text[j] == "/"
-      if (slash) {
-        j = skipInvisible(text, j + 1)
-      }
-      for (const tag of TAGS) {
-        const end = spelledAt(text, j, tag)
-        if (end >= 0 && tagEnd(text, end)) {
-          out += text.slice(i, j) + PROSE + text.slice(j, end)
-          i = end
-          matched = true
-          break
-        }
-      }
-    }
-    if (!matched) {
-      out += text[i]
-      i += 1
-    }
-  }
-  return out
+  return quoted(withoutRecordHeads(prose), false)
 }
 
 function crewFrameJson(value: json.Value): string {
-  const text = json.stringify(value)
+  return quoted(json.stringify(value), true)
+}
+
+function quoted(text: string, encoded: bool): string {
   let out = ""
+  let start = 0
   let i = 0
   while (i < text.length) {
+    const first = text.charCodeAt(i)
     let matched = false
     for (const head of HEADS) {
+      if (asciiKinds.lower(first) != asciiKinds.lower(head.charCodeAt(0))) continue
       const end = spelledAt(text, i, head)
-      if (end >= 0) {
-        const first = text.charCodeAt(i)
-        out += `\\u${hex4(first)}${text.slice(i + 1, end)}`
-        i = end
-        matched = true
-        break
-      }
+      if (end < 0) continue
+      out += text.slice(start, i)
+      start = i
+      if (!encoded && out.endsWith(PROSE)) break
+      out += encoded ? `\\u${lineAnchors.digitsOf(first)}${text.slice(i + 1, end)}` : PROSE + text.slice(i, end)
+      i = end
+      matched = true
+      break
     }
-    if (!matched && text[i] == "<") {
-      let j = skipInvisible(text, i + 1)
+    if (!matched && first == 60) {
+      const j = skipInvisible(text, i + 1)
       const slash = j < text.length && text[j] == "/"
       const from = slash ? skipInvisible(text, j + 1) : j
       for (const tag of TAGS) {
         const end = spelledAt(text, from, tag)
-        if (end >= 0 && tagEnd(text, end)) {
+        if (end < 0 || !tagEnd(text, end)) continue
+        out += text.slice(start, i)
+        if (encoded) {
           out += slash ? `<${text.slice(i + 1, j)}\\/${text.slice(j + 1, end)}` : `\\u003c${text.slice(i + 1, end)}`
-          i = end
-          matched = true
-          break
+        } else {
+          out += text.slice(i, from) + PROSE + text.slice(from, end)
         }
+        i = end
+        matched = true
+        break
       }
     }
-    if (!matched) {
-      out += text[i]
+    if (matched) {
+      start = i
+    } else {
       i += 1
     }
   }
-  return out
-}
-
-function hex4(code: int): string {
-  const digits = "0123456789abcdef"
-  return `${digits[(code >> 12) & 15]}${digits[(code >> 8) & 15]}${digits[(code >> 4) & 15]}${digits[code & 15]}`
-}
-
-function crewElement(tag: string, body: string): string {
-  return `<${tag}>${body}</${tag}>`
+  return start == 0 ? text : out + text.slice(start)
 }

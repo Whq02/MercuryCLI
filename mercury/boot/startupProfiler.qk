@@ -1,10 +1,6 @@
-type Launch = { entered: int, routed: int, ready: int, surface: string, platform: string, entry: string, terminal: bool }
+type Launch = { entered: int, ready: int }
 
-let launch: Launch = { entered: 0, routed: 0, ready: 0, surface: "", platform: "", entry: "", terminal: false }
-
-door function dispatch(surface: string, platform: string, entry: string, terminal: bool, now: int) {
-  launch = { ...launch, routed: now, surface, platform, entry, terminal }
-}
+let launch: Launch = { entered: 0, ready: 0 }
 
 door function currentLaunch(): Launch {
   return launch

@@ -16,16 +16,8 @@ function warnAtBoot(wire: bool) uses files, shell, screen, clock, random {
   if (wire) {
     return
   }
-  for (const line of projectConsent.projectChangeNotices(true).lines) {
+  for (const line of [...projectLeftOut.untoldLines(), ...projectConsent.projectChangeNotices(true).lines]) {
     warn(line)
-  }
-  const skippedHooks = hooksConfigSnapshot.hooksSkippedForTrustLine()
-  if (skippedHooks != null) {
-    warn(skippedHooks)
-  }
-  const skippedServers = serverConfigs.mcpServersSkippedForTrustLine()
-  if (skippedServers != null) {
-    warn(skippedServers)
   }
   for (const withheld of tools.toolsWithheldByDeny(permissionDoor.toolPermissionContext())) {
     warn(ruleReason.withheldByRuleWords(withheld.tool, withheld.rule))

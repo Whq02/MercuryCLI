@@ -1,4 +1,9 @@
-type McpPromptCommand = { name: string, description: string, hasUserSpecifiedDescription: bool, argNames: string[], userFacingName: string, server: string, prompt: string }
+const MARK = "(MCP)"
+const MOST_LISTED = 100
+const DESCRIPTION_CHARS = 240
+const BLANK = regex.compile("\\s", "")
+
+type Found = { server: string, prompt: connectorTypes.McpPromptV1 | null }
 
 function sanitized(value: json.Value): json.Value {
   return unicodeSanitization.recursivelySanitizeUnicode(value) catch {
@@ -6,64 +11,126 @@ function sanitized(value: json.Value): json.Value {
   }
 }
 
-function fetchCommandsForClient(server: string): McpPromptCommand[] uses files, network, shell, clock, random, secrets {
-  const conn = mcpClient.connection(server)
-  if (conn == null || conn.type != "connected" || !mcpClient.capable(conn, "prompts")) {
-    return []
+function line(text: string): string {
+  return strings.collapseWhitespace(strings.stripTerminalControls(text)).trim()
+}
+
+function promptOf(raw: json.Value): connectorTypes.McpPromptV1 {
+  const prompt = sanitized(raw)
+  const args = wirecore.list(prompt, "arguments").map(arg => ({ name: wirecore.text(arg, "name"), required: jsonvalue.isTrue(wirecore.at(arg, "required")) }))
+  return { name: wirecore.text(prompt, "name"), description: textSegments.sliceHeadAtGrapheme(line(wirecore.text(prompt, "description")), DESCRIPTION_CHARS), args }
+}
+
+function promptsOf(server: string): connectorTypes.McpPromptV1[] {
+  return mcpClient.promptsOf(server).map(promptOf)
+}
+
+function listed(server: string): connectorTypes.McpPromptV1[] {
+  return promptsOf(server).slice(0, MOST_LISTED)
+}
+
+function shortName(server: string, prompt: string): string {
+  return `${normalization.normalizeNameForMCP(server)}:${normalization.normalizeNameForMCP(prompt)}`
+}
+
+function commandOf(server: string, prompt: connectorTypes.McpPromptV1): commands.Command {
+  const short = shortName(server, prompt.name)
+  return {
+    type: "prompt",
+    name: `mcp__${normalization.normalizeNameForMCP(server)}__${normalization.normalizeNameForMCP(prompt.name)}`,
+    displayName: `${short} ${MARK}`,
+    aliases: [short],
+    description: prompt.description,
+    argumentHint: prompt.args.map(arg => arg.required ? `<${line(arg.name)}>` : `[${line(arg.name)}]`).join(" "),
+    argNames: prompt.args.map(arg => line(arg.name)),
+    immediate: false,
+    isHidden: false,
+    source: "mcp"
   }
-  let commands: McpPromptCommand[] = []
-  for (const raw of mcpClient.promptsOf(server)) {
-    const prompt = sanitized(raw)
-    const promptName = wirecore.text(prompt, "name")
-    let argNames: string[] = []
-    for (const arg of wirecore.list(prompt, "arguments")) {
-      argNames.push(wirecore.text(arg, "name"))
+}
+
+function inChat(session: string): commands.Command[] {
+  let out: commands.Command[] = []
+  for (const client of daemonConnector.mcpRoster(session).clients) {
+    for (const prompt of client.prompts ?? []) {
+      out.push(commandOf(client.name, prompt))
     }
-    const described = wirecore.at(prompt, "description")
-    commands.push({
-      name: `mcp__${normalization.normalizeNameForMCP(server)}__${normalization.normalizeNameForMCP(promptName)}`,
-      description: described != null && described.kind == "string" ? described.string : "",
-      hasUserSpecifiedDescription: described != null && described.kind == "string",
-      argNames,
-      userFacingName: `${server}:${promptName} (MCP)`,
-      server,
-      prompt: promptName
-    })
   }
-  return commands
+  return out
 }
 
-function mcpPromptCommands(): McpPromptCommand[] uses files, network, shell, clock, random, secrets {
-  let all: McpPromptCommand[] = []
+function names(): string[] {
+  let out: string[] = []
   for (const conn of mcpClient.connections()) {
-    all = all.concat(fetchCommandsForClient(conn.name))
+    out.push(...promptsOf(conn.name).map(prompt => commandOf(conn.name, prompt).name))
   }
-  return all
+  return out
 }
 
-function getPromptForCommand(command: McpPromptCommand, args: string): dialog.Block[] uses files, network, shell, clock, random, secrets, screen fails mcpClient.Failed {
-  const values = args.split(" ")
-  let named: Map<string, json.Value> = new Map()
-  for (let i = 0; i < command.argNames.length && i < values.length; i += 1) {
-    named.set(command.argNames[i], values[i])
-  }
-  const config = mcpClient.configOf(command.server)
-  if (config == null) {
-    fail mcpClient.Failed { message: prompts.mcpNotConnected(command.server) }
-  }
-  mcpClient.ensureConnectedClient(command.server, config)
-  let params: Map<string, json.Value> = new Map()
-  params.set("name", command.prompt)
-  params.set("arguments", { kind: "map", map: named })
-  const response = mcpClient.request(command.server, "prompts/get", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), null)
-  let blocks: dialog.Block[] = []
-  for (const message of wirecore.list(response, "messages")) {
-    const content = wirecore.at(message, "content")
-    if (content == null) {
+function belongs(name: string, server: string): bool {
+  const own = normalization.normalizeNameForMCP(server)
+  return name.startsWith(`mcp__${own}__`) || name.startsWith(`${own}:`)
+}
+
+function mayBe(name: string, args: string, session: string): bool {
+  return name.startsWith("mcp__") || args.startsWith(MARK) || daemonConnector.mcpRoster(session).clients.some(client => belongs(name, client.name))
+}
+
+function typed(name: string): Found | null uses clock {
+  let away: string | null = null
+  for (const conn of mcpClient.connections()) {
+    if (!belongs(name, conn.name)) {
       continue
     }
-    const items: json.Value[] = content.kind == "list" ? content.list : [content]
-    blocks = blocks.concat(mcpResults.transformResultContent(items, command.server))
+    mcpClient.awaitStart(conn.name, { seat: "" })
+    const prompt = promptsOf(conn.name).find(each => commands.findCommand(name, [commandOf(conn.name, each)]) != null)
+    if (prompt != null) {
+      return { server: conn.name, prompt }
+    }
+    if (mcpClient.connection(conn.name)?.type != "connected") {
+      away = conn.name
+    }
   }
-  return blocks
+  return away == null ? null : { server: away, prompt: null }
+}
+
+function wordsAfter(args: string): string {
+  return args.startsWith(MARK) ? args.slice(MARK.length).trim() : args.trim()
+}
+
+function quotedTo(text: string): int {
+  const end = text.startsWith("\"") || text.startsWith("'") ? text.indexOf(text[0], 1) + 1 : 0
+  return end == text.length || end > 0 && regex.test(BLANK, text[end]) ? end : 0
+}
+
+function given(prompt: connectorTypes.McpPromptV1, words: string): Map<string, json.Value> {
+  let values: Map<string, json.Value> = new Map()
+  let left = words
+  for (let i = 0; i < prompt.args.length && left != ""; i += 1) {
+    const last = i == prompt.args.length - 1
+    const quoted = quotedTo(left)
+    const whole = quoted > 0 && (!last || quoted == left.length)
+    const cut = whole ? quoted : last ? left.length : regex.find(BLANK, left, 0)?.start ?? left.length
+    values.set(prompt.args[i].name, whole ? left.slice(1, cut - 1) : left.slice(0, cut))
+    left = left.slice(cut).trim()
+  }
+  return values
+}
+
+function written(server: string, prompt: connectorTypes.McpPromptV1, words: string, model: string): dialog.Part[] uses files, network, shell, clock, random, secrets, screen fails mcpClient.Failed {
+  const config = mcpClient.configOf(server)
+  if (config == null) {
+    fail mcpClient.Failed { message: prompts.mcpNotConnected(server) }
+  }
+  mcpClient.ensureConnectedClient(server, config, { seat: "" })
+  const response = mcpClient.request(server, "prompts/get", { kind: "map", map: { name: prompt.name, arguments: { kind: "map", map: given(prompt, words) } } }, mcpLimits.toolTimeoutMs(), { seat: "" })
+  let parts: dialog.Part[] = []
+  for (const message of wirecore.list(response, "messages")) {
+    const content = wirecore.at(message, "content")
+    const items: json.Value[] = content == null ? [] : content.kind == "list" ? content.list : [content]
+    for (const block of mcpResults.transformResultContent(items, server, model).blocks) {
+      parts.push(block.kind == "text" ? { kind: "text", id: "", text: block.text, meta: true } : { kind: "image", media: block.media, data: block.data })
+    }
+  }
+  return parts
 }

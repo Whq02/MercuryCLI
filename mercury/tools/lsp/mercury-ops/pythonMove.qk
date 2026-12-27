@@ -1,0 +1,345 @@
+const PACKAGE_FILES = ["__init__.py", "__init__.pyi"]
+const ENDINGS = [".py", ".pyi"]
+const SEARCH_MS = 10000
+const BINDERS = ["parameters", "lambda_parameters", "typed_parameter", "pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern", "dictionary_splat_pattern", "as_pattern_target", "global_statement", "nonlocal_statement", "delete_statement", "type_parameter"]
+const BINDING_FIELDS = ["left", "name", "alias"]
+
+type Move = { from: string, to: string, folder: bool }
+
+type Site = { path: string, folder: string, next: string, text: string, tree: treesitter.Tree }
+
+type Patch = { start: int, end: int, text: string }
+
+type Asks = { server: string, answers: Map<string, string> }
+
+function isPython(path: string): bool {
+  return ENDINGS.some(ending => path.endsWith(ending))
+}
+
+function stemOf(path: string): string {
+  const plain = filesPath.slashed(path)
+  if (PACKAGE_FILES.includes(filesPath.afterSlash(plain))) {
+    return fileTree.parentPath(plain)
+  }
+  const ending = ENDINGS.find(each => plain.endsWith(each)) ?? ""
+  return plain.slice(0, plain.length - ending.length)
+}
+
+function under(path: string, folder: string): bool {
+  return path.startsWith(`${folder}/`)
+}
+
+function moved(move: Move, stem: string): string | null {
+  return stem == move.from ? move.to : move.folder && under(stem, move.from) ? `${move.to}${stem.slice(move.from.length)}` : null
+}
+
+function isPackage(folder: string): bool uses files {
+  return PACKAGE_FILES.some(name => folders.exists(`${folder}/${name}`))
+}
+
+function absoluteName(stem: string): string uses files {
+  let root = fileTree.parentPath(stem)
+  while (root != "" && isPackage(root)) {
+    root = fileTree.parentPath(root)
+  }
+  return stem.slice(root.length + 1).split("/").join(".")
+}
+
+function relativeName(folder: string, stem: string, level: int): string uses files {
+  let at = folder
+  let dots = "."
+  while (at != "" && stem != at && !under(stem, at)) {
+    at = fileTree.parentPath(at)
+    dots += "."
+  }
+  if (at == "" || dots.length > level && !isPackage(at)) {
+    return absoluteName(stem)
+  }
+  return stem == at ? dots : `${dots}${stem.slice(at.length + 1).split("/").join(".")}`
+}
+
+function renamedAs(name: string, from: string, to: string): string uses files {
+  const root = from.slice(0, from.length - name.length)
+  return under(to, fileTree.parentPath(`${root}x`)) ? to.slice(root.length).split("/").join(".") : absoluteName(to)
+}
+
+function held(site: Site, i: int): string {
+  return site.tree.text.slice(site.tree.nodes[i].start, site.tree.nodes[i].end)
+}
+
+function field(site: Site, i: int, name: string): int[] {
+  return site.tree.nodes[i].children.filter(child => site.tree.nodes[child].named && site.tree.nodes[child].field == name)
+}
+
+function targetOf(mut w: lspServerManager.World, mut asks: Asks, site: Site, i: int): string uses files, shell, network, clock {
+  const node = site.tree.nodes[i]
+  const last = site.tree.nodes[i].children.length > 0 ? site.tree.nodes[i].children[site.tree.nodes[i].children.length - 1] : i
+  const key = `${site.folder} ${held(site, i)} ${held(site, node.parent < 0 ? i : node.parent).split(" import ")[0]}`
+  const known = asks.answers.get(key)
+  if (known != null) {
+    return known
+  }
+  const uri = hostPaths.documentUri(site.path)
+  const server = lspServerManager.find(w, asks.server)
+  if (server < 0) {
+    return ""
+  }
+  const opens = !lspServerManager.isTrackedCurrent(w, uri, server)
+  const place = placeAt(site.text, site.tree.nodes[last].start)
+  let found = ""
+  try {
+    if (opens) {
+      lspServerManager.openQuietly(w, server, site.path, site.text)
+    }
+    const answer = lspServerInstance.sendRequest(w, server, "textDocument/definition", `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${place.line},"character":${place.character}}}`)
+    if (opens) {
+      lspServerManager.closeFile(w, site.path)
+    }
+    for (const row of answer != null && answer.kind == "list" ? answer.list : []) {
+      const range = lspFormatters.locationRange(row)
+      const path = hostPaths.fileURLToPath(lspFormatters.locationUri(row)) ?? ""
+      if (found == "" && lspFormatters.startLine(range) == 0 && lspFormatters.startCharacter(range) == 0) {
+        found = stemOf(path)
+      }
+    }
+  } catch (e: lspServerManager.LspError) {
+    return ""
+  }
+  asks.answers.set(key, found)
+  return found
+}
+
+function placeAt(text: string, offset: int): workspaceEditApply.Position {
+  const line = text.slice(0, offset).split("\n").length - 1
+  const start = text.lastIndexOf("\n", offset - 1) + 1
+  return { line, character: workspaceEditApply.bytesToUnits(text, offset == 0 ? 0 : start, offset) }
+}
+
+function endsAs(stem: string, name: string): bool {
+  return stem.endsWith(`/${name.split(".").join("/")}`)
+}
+
+function absoluteStem(mut w: lspServerManager.World, mut asks: Asks, site: Site, i: int, move: Move): string uses files, shell, network, clock {
+  const name = held(site, i)
+  const parts = name.split(".")
+  if (!parts.includes(filesPath.afterSlash(move.from)) && parts[parts.length - 1] != filesPath.afterSlash(fileTree.parentPath(move.from))) {
+    return ""
+  }
+  for (const stem of [move.from, fileTree.parentPath(move.from)]) {
+    if (parts.length > 1 && endsAs(stem, name) && !isPackage(stem.slice(0, stem.length - name.length - 1))) {
+      return stem
+    }
+  }
+  return targetOf(w, asks, site, i)
+}
+
+function levelOf(site: Site, i: int): int {
+  const text = held(site, i)
+  let level = 0
+  while (level < text.length && text[level] == ".") {
+    level += 1
+  }
+  return level
+}
+
+function relativeStem(site: Site, i: int): string {
+  const level = levelOf(site, i)
+  const rest = held(site, i).slice(level).trim()
+  let folder = site.folder
+  for (let k = 1; k < level; k += 1) {
+    folder = fileTree.parentPath(folder)
+  }
+  return rest == "" ? folder : `${folder}/${rest.split(".").join("/")}`
+}
+
+function usesOf(site: Site, name: string, next: string): int[] | null {
+  let out: int[] = []
+  for (let i = 0; i < site.tree.nodes.length; i += 1) {
+    const node = site.tree.nodes[i]
+    if (node.type != "identifier" || node.parent < 0) {
+      continue
+    }
+    const word = held(site, i)
+    if (word == next) {
+      return null
+    }
+    const parent = site.tree.nodes[node.parent]
+    if (word != name || parent.type == "dotted_name" || parent.type == "attribute" && node.field == "attribute" || parent.type == "keyword_argument" && node.field == "name") {
+      continue
+    }
+    if (BINDERS.includes(parent.type) || BINDING_FIELDS.includes(node.field)) {
+      return null
+    }
+    out.push(i)
+  }
+  return out
+}
+
+function renamed(site: Site, name: int, next: string, mut patches: Patch[]) {
+  const node = site.tree.nodes[name]
+  const uses = usesOf(site, held(site, name), next)
+  patches.push({ start: node.start, end: node.end, text: uses == null ? `${next} as ${held(site, name)}` : next })
+  for (const i of uses ?? []) {
+    patches.push({ start: site.tree.nodes[i].start, end: site.tree.nodes[i].end, text: next })
+  }
+}
+
+function chains(site: Site, name: string, next: string, mut patches: Patch[]) {
+  for (const node of site.tree.nodes) {
+    if (node.type == "attribute" && site.tree.text.slice(node.start, node.end) == name) {
+      patches.push({ start: node.start, end: node.end, text: next })
+    }
+  }
+}
+
+function takenOut(site: Site, statement: int, name: int, mut patches: Patch[]) {
+  const names = field(site, statement, "name")
+  const k = names.indexOf(name)
+  const node = site.tree.nodes[name]
+  const next = names[k + 1]
+  const start = next == null && k > 0 ? site.tree.nodes[names[k - 1]].end : node.start
+  patches.push({ start, end: next == null ? node.end : site.tree.nodes[next].start, text: "" })
+}
+
+function fromPatches(mut w: lspServerManager.World, mut asks: Asks, site: Site, statement: int, move: Move, mut patches: Patch[]) uses files, shell, network, clock {
+  const module = field(site, statement, "module_name")[0]
+  if (module == null) {
+    return
+  }
+  const relative = site.tree.nodes[module].type == "relative_import"
+  const base = relative ? relativeStem(site, module) : absoluteStem(w, asks, site, module, move)
+  const level = relative ? levelOf(site, module) : 0
+  const node = site.tree.nodes[module]
+  const next = base == "" ? null : moved(move, base)
+  const target = next ?? base
+  if (relative && (next != null || site.next != site.folder)) {
+    patches.push({ start: node.start, end: node.end, text: relativeName(site.next, target, level) })
+  } else if (next != null) {
+    patches.push({ start: node.start, end: node.end, text: renamedAs(held(site, module), base, next) })
+  }
+  if (next != null || base == "" || fileTree.parentPath(move.from) != base) {
+    return
+  }
+  for (const name of field(site, statement, "name")) {
+    const aliased = site.tree.nodes[name].type == "aliased_import"
+    const own = aliased ? field(site, name, "name")[0] ?? name : name
+    if (held(site, own) != filesPath.afterSlash(move.from) || PACKAGE_FILES.some(file => bindsName(`${base}/${file}`, filesPath.afterSlash(move.from))) && targetOf(w, asks, site, own) != move.from) {
+      continue
+    }
+    if (fileTree.parentPath(move.to) == base) {
+      if (aliased) {
+        const same = field(site, name, "alias").some(alias => held(site, alias) == filesPath.afterSlash(move.to))
+        patches.push({ start: site.tree.nodes[own].start, end: site.tree.nodes[same ? name : own].end, text: filesPath.afterSlash(move.to) })
+      } else {
+        renamed(site, own, filesPath.afterSlash(move.to), patches)
+      }
+      continue
+    }
+    const home = relative ? relativeName(site.next, fileTree.parentPath(move.to), level) : absoluteName(fileTree.parentPath(move.to))
+    const line = `${absoluteName(move.to).includes(".") ? `from ${home} ` : ""}import ${filesPath.afterSlash(move.to)}${aliased ? held(site, name).slice(held(site, own).length) : filesPath.afterSlash(move.to) == filesPath.afterSlash(move.from) ? "" : ` as ${filesPath.afterSlash(move.from)}`}`
+    const whole = site.tree.nodes[statement]
+    if (field(site, statement, "name").length == 1) {
+      patches.push({ start: whole.start, end: whole.end, text: line })
+      return
+    }
+    takenOut(site, statement, name, patches)
+    const start = site.text.lastIndexOf("\n", whole.start) + 1
+    patches.push({ start: whole.end, end: whole.end, text: `\n${site.text.slice(start, whole.start)}${line}` })
+  }
+}
+
+function bindsName(file: string, name: string): bool uses files {
+  const text = files.read(file) catch {
+    return false
+  }
+  return symbolPlace.wordAt(text, name, 0) >= 0
+}
+
+function importPatches(mut w: lspServerManager.World, mut asks: Asks, site: Site, statement: int, move: Move, mut patches: Patch[]) uses files, shell, network, clock {
+  for (const name of field(site, statement, "name")) {
+    const aliased = site.tree.nodes[name].type == "aliased_import"
+    const own = aliased ? field(site, name, "name")[0] ?? name : name
+    const base = absoluteStem(w, asks, site, own, move)
+    const next = base == "" ? null : moved(move, base)
+    if (next == null) {
+      continue
+    }
+    const text = renamedAs(held(site, own), base, next)
+    if (!aliased && !held(site, own).includes(".")) {
+      renamed(site, own, text, patches)
+      continue
+    }
+    patches.push({ start: site.tree.nodes[own].start, end: site.tree.nodes[own].end, text })
+    if (!aliased) {
+      const name = held(site, own).slice(0, held(site, own).length - (base.length - move.from.length))
+      chains(site, name, renamedAs(name, move.from, move.to), patches)
+    }
+  }
+}
+
+function patchesOf(mut w: lspServerManager.World, mut asks: Asks, site: Site, move: Move): Patch[] uses files, shell, network, clock {
+  const whole = absoluteName(move.from)
+  let patches: Patch[] = []
+  for (let i = 0; i < site.tree.nodes.length; i += 1) {
+    if (site.tree.nodes[i].type == "import_from_statement") {
+      fromPatches(w, asks, site, i, move, patches)
+    } else if (site.tree.nodes[i].type == "import_statement") {
+      importPatches(w, asks, site, i, move, patches)
+      if (whole.includes(".") && field(site, i, "name").some(name => held(site, name).split(".")[0] == whole.split(".")[0])) {
+        chains(site, whole, absoluteName(move.to), patches)
+      }
+    }
+  }
+  const changed = patches.filter(patch => site.tree.text.slice(patch.start, patch.end) != patch.text)
+  return changed.filter((patch, k) => changed.findIndex(each => each.start == patch.start && each.end == patch.end) == k).sorted((a, b) => a.start - b.start)
+}
+
+function inside(folder: string): string[] uses files {
+  let out: string[] = []
+  const entries = files.list(folder) catch {
+    return out
+  }
+  for (const entry of entries) {
+    const path = paths.join(filesPath.style(), folder, entry.name)
+    if (entry.kind == "folder") {
+      out = [...out, ...inside(path)]
+    } else if (isPython(entry.name)) {
+      out.push(path)
+    }
+  }
+  return out
+}
+
+function naming(w: lspServerManager.World, root: string, word: string): string[] uses files, shell, clock {
+  const denial = filesystem.readDenial(permissionDoor.toolPermissionContext(), root)
+  const args = ["-l", "--type-add", "served:*.{py,pyi}", "--type", "served", "-e", `\\b${regex.escape(word)}\\b`]
+  const answer = ripgrep.ripGrepAnswer(args, root, SEARCH_MS, w.seat, [], null, null, globPattern.linkPolicy(root, false, (path, real) => filesystem.readDeniedBy(denial, real))) catch {
+    return []
+  }
+  return answer.lines.map(line => filesPath.expandPath(line, root)).filter(path => !filesystem.readDeniedBy(denial, path))
+}
+
+function importEdits(mut w: lspServerManager.World, server: string, oldPath: string, newPath: string, folder: bool): workspaceEditApply.FileEdits[] uses files, shell, network, clock {
+  const move: Move = folder ? { from: filesPath.slashed(oldPath), to: filesPath.slashed(newPath), folder } : { from: stemOf(oldPath), to: stemOf(newPath), folder }
+  const i = lspServerManager.find(w, server)
+  const root = i < 0 ? w.cwd : w.servers[i].config.workspaceFolder
+  const own = folder ? inside(oldPath) : [oldPath]
+  const others = naming(w, root, filesPath.afterSlash(move.from)).filter(path => !own.includes(path))
+  let asks: Asks = { server, answers: new Map() }
+  let out: workspaceEditApply.FileEdits[] = []
+  for (const path of [...own, ...others]) {
+    const text = files.read(path) catch {
+      continue
+    }
+    const tree = refactorSyntax.parsed("python", text) catch {
+      continue
+    }
+    const at = fileTree.parentPath(filesPath.slashed(path))
+    const next = own.includes(path) ? folder ? `${move.to}${at.slice(move.from.length)}` : fileTree.parentPath(filesPath.slashed(newPath)) : at
+    const patches = patchesOf(w, asks, { path, folder: at, next, text, tree }, move)
+    if (patches.length > 0) {
+      out.push({ uri: hostPaths.pathToFileURL(path), edits: patches.map(patch => ({ range: { start: placeAt(text, patch.start), end: placeAt(text, patch.end) }, newText: patch.text })), create: false })
+    }
+  }
+  return out
+}

@@ -2,20 +2,17 @@ const KEY_PROBE_TIMEOUT_MS = 10000
 const OPENROUTER_LOW_BALANCE_FLOOR_USD = 10
 const BUDGET_SCOPES = ["workspace_default_member", "workspace_default_key", "member", "api_key", "workspace", "key_limit"]
 
-type OpenrouterBudget = { scope: string, guardrailId?: string, budgetId?: string, limitUsd: float, spendUsd: float, remainingUsd: float, resetInterval?: string, resetsAt?: string, includeByok?: bool }
+type OpenrouterBudget = { scope: string, limitUsd: float, remainingUsd: float, resetInterval?: string, resetsAt?: string }
 
 type OpenrouterFreeRequests = { used: float, limit?: float, remaining?: float }
 
 type OpenrouterKeyUsage = {
   label?: string,
   usage?: float,
-  usageDaily?: float,
   usageWeekly?: float,
-  usageMonthly?: float,
   limit?: float,
   limitRemaining?: float,
   limitReset?: string,
-  budgets?: OpenrouterBudget[],
   effectiveBudget?: OpenrouterBudget,
   freeModelDailyRequests?: OpenrouterFreeRequests,
   isFreeTier?: bool,
@@ -23,10 +20,6 @@ type OpenrouterKeyUsage = {
 }
 
 type OpenrouterKeyProbe = { state: "accepted", usage: OpenrouterKeyUsage } | { state: "refused", status: int, message: string } | { state: "unreachable", message: string }
-
-function num(v: json.Value): float | null {
-  return v != null && (v.kind == "int" || v.kind == "decimal") ? catalogueBody.amount(v) : null
-}
 
 function openrouterLowBalanceNote(usage: OpenrouterKeyUsage | null): string | null {
   const remaining = usage?.limitRemaining
@@ -41,19 +34,18 @@ function decodeBudget(row: json.Value): OpenrouterBudget | null {
   if (scope == null || !BUDGET_SCOPES.includes(scope)) {
     return null
   }
-  const limitUsd = num(wirecore.at(row, "limit_usd"))
-  const spendUsd = num(wirecore.at(row, "spend_usd"))
-  const remainingUsd = num(wirecore.at(row, "remaining_usd"))
+  const limitUsd = jsonvalue.floatOf(wirecore.at(row, "limit_usd"))
+  const spendUsd = jsonvalue.floatOf(wirecore.at(row, "spend_usd"))
+  const remainingUsd = jsonvalue.floatOf(wirecore.at(row, "remaining_usd"))
   if (limitUsd == null || spendUsd == null || remainingUsd == null) {
     return null
   }
-  const byok = wirecore.at(row, "include_byok")
-  return { scope, limitUsd, spendUsd, remainingUsd, guardrailId: jsonvalue.textOf(wirecore.at(row, "guardrail_id")), budgetId: jsonvalue.textOf(wirecore.at(row, "budget_id")), resetInterval: jsonvalue.textOf(wirecore.at(row, "reset_interval")), resetsAt: jsonvalue.textOf(wirecore.at(row, "resets_at")), includeByok: byok != null && byok.kind == "bool" ? byok.bool : null }
+  return { scope, limitUsd, remainingUsd, resetInterval: jsonvalue.textOf(wirecore.at(row, "reset_interval")), resetsAt: jsonvalue.textOf(wirecore.at(row, "resets_at")) }
 }
 
 function decodeFreeRequests(row: json.Value): OpenrouterFreeRequests | null {
-  const used = num(wirecore.at(row, "used"))
-  return used == null ? null : { used, limit: num(wirecore.at(row, "limit")), remaining: num(wirecore.at(row, "remaining")) }
+  const used = jsonvalue.floatOf(wirecore.at(row, "used"))
+  return used == null ? null : { used, limit: jsonvalue.floatOf(wirecore.at(row, "limit")), remaining: jsonvalue.floatOf(wirecore.at(row, "remaining")) }
 }
 
 function decodeKeyPayload(parsed: json.Value, now: int): OpenrouterKeyUsage | null {
@@ -61,31 +53,24 @@ function decodeKeyPayload(parsed: json.Value, now: int): OpenrouterKeyUsage | nu
   if (d == null || d.kind != "map") {
     return null
   }
-  let budgets: OpenrouterBudget[] | null = null
   const listed = wirecore.at(d, "budgets")
   if (listed != null && listed.kind == "list") {
-    let read: OpenrouterBudget[] = []
     for (const row of listed.list) {
       const budget = decodeBudget(row)
       if (budget == null) {
         continue
       }
-      read.push(budget)
     }
-    budgets = read
   }
   const label = jsonvalue.textOf(wirecore.at(d, "label"))
   const free = wirecore.at(d, "is_free_tier")
   return {
     label: label != null && label != "" ? label : null,
-    usage: num(wirecore.at(d, "usage")),
-    usageDaily: num(wirecore.at(d, "usage_daily")),
-    usageWeekly: num(wirecore.at(d, "usage_weekly")),
-    usageMonthly: num(wirecore.at(d, "usage_monthly")),
-    limit: num(wirecore.at(d, "limit")),
-    limitRemaining: num(wirecore.at(d, "limit_remaining")),
+    usage: jsonvalue.floatOf(wirecore.at(d, "usage")),
+    usageWeekly: jsonvalue.floatOf(wirecore.at(d, "usage_weekly")),
+    limit: jsonvalue.floatOf(wirecore.at(d, "limit")),
+    limitRemaining: jsonvalue.floatOf(wirecore.at(d, "limit_remaining")),
     limitReset: jsonvalue.textOf(wirecore.at(d, "limit_reset")),
-    budgets,
     effectiveBudget: decodeBudget(wirecore.at(d, "effective_budget")),
     freeModelDailyRequests: decodeFreeRequests(wirecore.at(d, "free_model_daily_requests")),
     isFreeTier: free != null && free.kind == "bool" ? free.bool : null,
@@ -124,7 +109,7 @@ function probeOpenrouterKey(key: string): OpenrouterKeyProbe uses shell, network
 
 const KEY_USAGE_FAILURE_RETRY_MS = 10000
 
-type OpenrouterObserved = { usage: OpenrouterKeyUsage | null, lastError?: string, errorSource?: string, errorStatus?: int }
+type OpenrouterObserved = { usage: OpenrouterKeyUsage | null, lastError?: string, errorSource?: string }
 
 type OpenrouterLimit = { resetsAtMs: int, observedAtMs: int }
 
@@ -133,7 +118,6 @@ type OpenrouterLimitWindow = { state: "limited" | "clear", resetsAtMs?: int, obs
 let observedKeyUsage: OpenrouterKeyUsage | null = null
 let lastError: string | null = null
 let lastErrorSource: string | null = null
-let lastErrorStatus: int | null = null
 let lastAttemptAtMs = 0
 let observedIdentity = "none"
 let observedLimit: OpenrouterLimit | null = null
@@ -143,11 +127,10 @@ door function heldFor(identity: string): OpenrouterObserved {
     observedKeyUsage = null
     lastError = null
     lastErrorSource = null
-    lastErrorStatus = null
     lastAttemptAtMs = 0
     observedIdentity = identity
   }
-  return { usage: observedKeyUsage, lastError, errorSource: lastErrorSource, errorStatus: lastErrorStatus }
+  return { usage: observedKeyUsage, lastError, errorSource: lastErrorSource }
 }
 
 door function lastAttempt(): int {
@@ -162,13 +145,11 @@ door function answered(usage: OpenrouterKeyUsage) {
   observedKeyUsage = usage
   lastError = null
   lastErrorSource = null
-  lastErrorStatus = null
 }
 
-door function failedWith(error: string, source: string, status: int | null) {
+door function failedWith(error: string, source: string) {
   lastError = error
   lastErrorSource = source
-  lastErrorStatus = status
 }
 
 door function forgetUsage() {
@@ -193,7 +174,7 @@ function openrouterObservedKeyUsage(): OpenrouterObserved uses files, shell, sec
   if (seen.lastError == null) {
     const refused = openrouterAccounts.openrouterKeyRefusal()
     if (refused != null) {
-      return { usage: seen.usage, lastError: refused.message, errorSource: refused.source, errorStatus: refused.status }
+      return { usage: seen.usage, lastError: refused.message, errorSource: refused.source }
     }
   }
   return seen
@@ -221,12 +202,12 @@ function refreshOpenrouterKeyUsage(force: bool, now: int): OpenrouterKeyUsage | 
     attempted(now)
     const got = fetchDeadline.fetchWithProviderDeadline("openrouter", KEY_PROBE_TIMEOUT_MS, "GET", openrouterAccounts.openrouterApiBase() + "/key", { authorization: "Bearer " + key.key, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
     if (got.status == 0) {
-      failedWith(got.error.split(key.key).join("[redacted]"), key.source, null)
+      failedWith(got.error.split(key.key).join("[redacted]"), key.source)
       return heldFor(keyIdentity()).usage
     }
     if (got.status < 200 || got.status > 299) {
       const error = keyErrorMessage(got.status, got.body)
-      failedWith(error, key.source, got.status)
+      failedWith(error, key.source)
       if (got.status == 401 || got.status == 403) {
         openrouterAccounts.markOpenrouterKeyRefused(key, got.status, error, now)
       }
@@ -240,7 +221,7 @@ function refreshOpenrouterKeyUsage(force: bool, now: int): OpenrouterKeyUsage | 
     }
     const decoded = decodeKeyPayload(wirecore.parse(got.body), now)
     if (decoded == null) {
-      failedWith("key endpoint payload undecodable", key.source, null)
+      failedWith("key endpoint payload undecodable", key.source)
       return heldFor(keyIdentity()).usage
     }
     answered(decoded)

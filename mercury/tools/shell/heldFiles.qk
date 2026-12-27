@@ -1,0 +1,93 @@
+const HELD = ["resource busy", "ebusy", "used by another process", "os error 32", "winerror 32", "sharing violation"]
+const PERHAPS_HELD = ["access is denied", "permission denied", "os error 5", "winerror 5", "eperm", "operation not permitted", "invalid argument", "directory not empty", "lnk1104", "text file busy"]
+const NAMES = regex.compile("'([^']+)'|\"([^\"]+)\"|`([^`]+)`|([^\\s'\"`]+)", "")
+const DRIVE_PATHS = regex.compile("[A-Za-z]:\\\\[^:*?<>|'\"`]+", "")
+const EDGES = regex.compile("^[(\\[]+|[:;,.)\\]]+$", "g")
+const BLANKS = regex.compile("\\s+", "g")
+const BEFORE = 700
+const AFTER = 200
+const READ_LAST = 40000
+const MOST_NAMES = 40
+const MOST_FILES = 3
+
+type Held = { path: string, holder: fileHolders.Holder, task: string | null }
+
+function added(name: string, mut names: string[]) {
+  if (name != "" && names.length < MOST_NAMES && !names.includes(name)) {
+    names.push(name)
+  }
+}
+
+function namesIn(text: string, mut names: string[]) {
+  for (const found of regex.all(DRIVE_PATHS, text)) {
+    added(text.slice(found.groups[0], found.groups[1]).trim(), names)
+  }
+  for (const found of regex.all(NAMES, text)) {
+    for (let group = 1; group < 5; group += 1) {
+      if (found.groups[2 * group] >= 0) {
+        const name = text.slice(found.groups[2 * group], found.groups[2 * group + 1])
+        added(group == 4 ? regex.replace(EDGES, name, "") : name, names)
+      }
+    }
+  }
+}
+
+function refusedNames(output: string, failed: bool): string[] {
+  const text = regex.replace(BLANKS, output.slice(-READ_LAST), " ")
+  const lower = text.toLowerCase()
+  let names: string[] = []
+  for (const words of failed ? HELD.concat(PERHAPS_HELD) : HELD) {
+    for (let at = lower.indexOf(words); at != -1; at = lower.indexOf(words, at + words.length)) {
+      namesIn(text.slice(max(0, at - BEFORE), at + AFTER), names)
+    }
+  }
+  return names
+}
+
+function heldBy(path: string): Held | null uses files, shell {
+  const holders = fileHolders.holdersOf(path)
+  if (holders.length == 0) {
+    return null
+  }
+  const table = shell.processes()
+  const running = shellTaskState.all().filter(each => each.status == "running")
+  for (const holder of holders) {
+    const task = running.find(each => processGroup.standsInTree(table, each.pid, holder.pid))
+    if (task == null) {
+      continue
+    }
+    return { path, holder, task: task.id }
+  }
+  return { path, holder: holders[0], task: null }
+}
+
+function heldIn(output: string, folder: string, failed: bool): Held[] uses files, shell {
+  let all: Held[] = []
+  for (const name of refusedNames(output, failed)) {
+    const path = paths.join("windows", folder, hostPaths.msysDrivePathToNative(name, true))
+    const held = all.length < MOST_FILES && folders.exists(path) ? heldBy(path) : null
+    if (held == null) {
+      continue
+    }
+    all.push(held)
+  }
+  return all
+}
+
+function linesFor(output: string, folder: string, code: int): resultText.Pair[] uses files, shell {
+  if (files.system() != "windows") {
+    return []
+  }
+  return heldIn(output, folder, code != 0).map(held => {
+    const values: resultText.Slots = [["file", held.path], ["program", held.holder.name], ["pid", String(held.holder.pid)]]
+    return resultBlock.join([resultText.format(shellResultWords.HELD, values), held.task == null ? resultBlock.same("") : resultText.format(shellResultWords.HELD_BY_TASK, [["id", held.task]])], "")
+  })
+}
+
+function reasonFor(path: string): string | null uses files, shell {
+  const held = heldBy(path)
+  if (held == null) {
+    return null
+  }
+  return `\`${held.holder.name}\` (process ${held.holder.pid}) has it open. ${held.task == null ? "Try again, or ask the user to close it there" : `Stop your background task ${held.task} first`}`
+}

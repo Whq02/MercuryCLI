@@ -1,46 +1,73 @@
 type Expanded = { expanded: string, missingVars: string[] }
 
-function expandEnvVarsInString(value: string): Expanded uses files, shell {
-  let out = ""
-  let missing: string[] = []
+type Piece = { text: string, asked: string | null }
+
+function piecesOf(value: string): Piece[] {
+  let pieces: Piece[] = []
   let i = 0
   while (i < value.length) {
     const open = value.indexOf("${", i)
     if (open < 0) {
-      out += value.slice(i)
+      pieces.push({ text: value.slice(i), asked: null })
       break
     }
     const close = value.indexOf("}", open + 2)
     if (close < 0 || close == open + 2) {
-      out += value.slice(i, open + 2)
+      pieces.push({ text: value.slice(i, open + 2), asked: null })
       i = open + 2
       continue
     }
-    out += value.slice(i, open)
-    const expr = value.slice(open + 2, close)
-    out += resolve(expr, value.slice(open, close + 1), missing)
+    pieces.push({ text: value.slice(i, open), asked: null })
+    pieces.push({ text: value.slice(open, close + 1), asked: value.slice(open + 2, close) })
     i = close + 1
+  }
+  return pieces
+}
+
+function variableOf(asked: string): string {
+  const defaultAt = asked.indexOf(":-")
+  const name = defaultAt < 0 ? asked : asked.slice(0, defaultAt)
+  return name.startsWith("env:") ? name.slice(4) : name
+}
+
+function variablesIn(value: string): string[] {
+  let names: string[] = []
+  for (const piece of piecesOf(value)) {
+    const asked = piece.asked
+    if (asked == null || asked == "workspaceFolder" || asked == "userHome") {
+      continue
+    }
+    names.push(variableOf(asked))
+  }
+  return names
+}
+
+function expandEnvVarsInString(value: string, ofProject: bool): Expanded uses files, shell {
+  let missing: string[] = []
+  let out = ""
+  for (const piece of piecesOf(value)) {
+    const asked = piece.asked
+    out += asked == null ? piece.text : resolve(asked, piece.text, ofProject, missing)
   }
   return { expanded: out, missingVars: missing }
 }
 
-function resolve(expr: string, match: string, mut missing: string[]): string uses files, shell {
-  if (expr == "workspaceFolder") {
+function resolve(asked: string, match: string, ofProject: bool, mut missing: string[]): string uses files, shell {
+  if (asked == "workspaceFolder") {
     return filesCwd.getCwd("")
   }
-  if (expr == "userHome") {
+  if (asked == "userHome") {
     return shell.env("HOME") ?? ""
   }
-  const defaultAt = expr.indexOf(":-")
-  const rawName = defaultAt < 0 ? expr : expr.slice(0, defaultAt)
-  const varName = rawName.startsWith("env:") ? rawName.slice(4) : rawName
-  const resolved = shell.env(varName)
+  const defaultAt = asked.indexOf(":-")
+  const name = variableOf(asked)
+  const resolved = (ofProject ? hostEnv.projectHeld().get(name) : null) ?? hostEnv.personVar(name)
   if (resolved != null) {
     return resolved
   }
   if (defaultAt >= 0) {
-    return expr.slice(defaultAt + 2)
+    return asked.slice(defaultAt + 2)
   }
-  missing.push(varName)
+  missing.push(name)
   return match
 }

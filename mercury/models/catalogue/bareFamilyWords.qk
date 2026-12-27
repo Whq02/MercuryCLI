@@ -90,7 +90,7 @@ function pinnedDefault(word: BareFamilyWord): BareFamilyWordRow | null uses file
     }
     case "minimax": {
       const pin = minimaxPins.MINIMAX_DISPLAY_PINS.at(0)
-      return pin == null ? null : rowOf(pin.wireId, pin.displayName)
+      return pin == null ? null : rowOf(minimaxPins.selector(pin.wireId), pin.displayName)
     }
     case "cohere": {
       const pin = coherePins.COHERE_DISPLAY_PINS.at(0)
@@ -156,7 +156,7 @@ function knownRows(word: BareFamilyWord): BareFamilyWordRow[] {
     case "mistral":
       return mistralPins.MISTRAL_DISPLAY_PINS.map(pin => rowOf(pin.id, pin.displayName))
     case "minimax":
-      return minimaxPins.MINIMAX_DISPLAY_PINS.map(pin => rowOf(pin.wireId, pin.displayName))
+      return minimaxPins.MINIMAX_DISPLAY_PINS.map(pin => rowOf(minimaxPins.selector(pin.wireId), pin.displayName))
     case "cohere":
       return coherePins.COHERE_DISPLAY_PINS.map(pin => rowOf(pin.id, pin.displayName))
     case "qwen":
@@ -194,7 +194,7 @@ function knownRow(word: BareFamilyWord, id: string): BareFamilyWordRow | null {
     }
     case "minimax": {
       const pin = minimaxPins.minimaxDisplayPin(bare)
-      return pin == null ? null : rowOf(pin.wireId, pin.displayName)
+      return pin == null ? null : rowOf(minimaxPins.selector(pin.wireId), pin.displayName)
     }
     case "cohere": {
       const pin = coherePins.cohereDisplayPin(bare)
@@ -229,23 +229,6 @@ function bareFamilyListWords(word: BareFamilyWord, providerName: string): string
   }
   const error = state.error
   return `the ${providerName} model list could not be read${error != null ? ` (${error})` : ""}`
-}
-
-function bareFamilyWordOf(word: string): BareFamilyWord | null uses files, shell {
-  const lowered = word.trim().toLowerCase()
-  const entry = BARE_FAMILY_WORDS.find(item => item.word == lowered)
-  if (entry != null && disabled(entry.route)) {
-    return null
-  }
-  return entry
-}
-
-function resolveBareFamilyWord(word: string): string | null uses files, shell, clock, random, screen, secrets {
-  const entry = bareFamilyWordOf(word)
-  if (entry == null) {
-    return null
-  }
-  return headRow(entry)?.id ?? entry.word
 }
 
 function heldHeadId(word: string): string | null {

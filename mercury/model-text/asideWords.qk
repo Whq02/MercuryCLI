@@ -1,0 +1,3 @@
+const ASK = "The user has a side question. Give the answer from this conversation. Do not use a tool. The answer does not go into the conversation, and the task continues after it.\n\n{question}"
+
+const NO_TOOLS = "No tool is available for this question. Give the answer from this conversation."

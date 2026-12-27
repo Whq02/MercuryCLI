@@ -2,17 +2,17 @@ const MINIMAX_BALANCE_NOTE = `a pay-as-you-go key draws the Open Platform balanc
 const MINIMAX_PLAN_ABSENT_NOTE = "no M Plan window on this key \u{2014} turns draw the pay-as-you-go balance"
 const PROBE_TIMEOUT_MS = 10000
 
-type MinimaxPlanWindow = { model: string, name: "5 hour" | "weekly", usedPercent: float, status?: string, startsAtMs?: int, resetsAtMs?: int, total?: int, used?: int }
+type MinimaxPlanWindow = { model: string, name: "5 hour" | "weekly", usedPercent: float, resetsAtMs?: int }
 
 type MinimaxPlanUsage = { observedAtMs: int, windows: MinimaxPlanWindow[] }
 
 type MinimaxPlanProbe = { state: "confirmed", usage: MinimaxPlanUsage } | { state: "no-plan" } | { state: "refused", status: int, detail?: string } | { state: "invalid" } | { state: "unreachable", message: string }
 
-type MinimaxPlanFailure = { atMs: int, kind: "refused" | "unreachable" | "invalid", status?: int, message?: string }
+type MinimaxPlanFailure = { kind: "refused" | "unreachable" | "invalid", status?: int, message?: string }
 
 type MinimaxPlanObservation = { usage: MinimaxPlanUsage | null, plan: "m-plan" | "none" | "unknown", failure: MinimaxPlanFailure | null }
 
-type Decoded = { usage: MinimaxPlanUsage | null, noPlan: bool }
+type Decoded = { usage: MinimaxPlanUsage | null }
 
 let observation: MinimaxPlanObservation = { usage: null, plan: "unknown", failure: null }
 let observedIdentity = "none"
@@ -42,7 +42,7 @@ door function held(identity: string): MinimaxPlanObservation {
   return observation
 }
 
-door function noted(probe: MinimaxPlanProbe, key: string, identity: string, nowMs: int) {
+door function noted(probe: MinimaxPlanProbe, key: string, identity: string) {
   observedIdentity = identity
   switch (probe.state) {
     case "confirmed":
@@ -50,11 +50,11 @@ door function noted(probe: MinimaxPlanProbe, key: string, identity: string, nowM
     case "no-plan":
       observation = { usage: null, plan: "none", failure: null }
     case "refused":
-      observation = { usage: null, plan: observation.plan, failure: { atMs: nowMs, kind: "refused", status: probe.status, message: probe.detail != null ? probe.detail.split(key).join("[redacted]") : null } }
+      observation = { usage: null, plan: observation.plan, failure: { kind: "refused", status: probe.status, message: probe.detail != null ? probe.detail.split(key).join("[redacted]") : null } }
     case "invalid":
-      observation = { usage: null, plan: observation.plan, failure: { atMs: nowMs, kind: "invalid" } }
+      observation = { usage: null, plan: observation.plan, failure: { kind: "invalid" } }
     case "unreachable":
-      observation = { usage: observation.usage, plan: observation.plan, failure: { atMs: nowMs, kind: "unreachable" } }
+      observation = { usage: observation.usage, plan: observation.plan, failure: { kind: "unreachable" } }
   }
 }
 
@@ -88,7 +88,7 @@ function percent(value: json.Value): float | null {
     const read = parseFloat(stated.endsWith("%") ? stated.slice(0, stated.length - 1) : stated)
     return Number.isNaN(read) ? null : read
   }
-  return catalogueBody.amount(value)
+  return jsonvalue.floatOf(value)
 }
 
 function count(value: json.Value): int | null {
@@ -115,20 +115,20 @@ function windowReset(row: json.Value, prefix: string, nowMs: int): int | null {
 
 function decodeMinimaxPlanUsage(body: json.Value, nowMs: int): Decoded | null {
   if (body == null) {
-    return { usage: null, noPlan: true }
+    return { usage: null }
   }
   if (body.kind != "map") {
     return null
   }
   const remains = wirecore.at(body, "model_remains")
   if (remains == null) {
-    return { usage: null, noPlan: true }
+    return { usage: null }
   }
   if (remains.kind != "list") {
     return null
   }
   if (remains.list.length == 0) {
-    return { usage: null, noPlan: true }
+    return { usage: null }
   }
   let windows: MinimaxPlanWindow[] = []
   for (const row of remains.list) {
@@ -144,16 +144,14 @@ function decodeMinimaxPlanUsage(body: json.Value, nowMs: int): Decoded | null {
       return null
     }
     if (interval != null) {
-      const status = wirecore.at(row, "current_interval_status")
-      windows.push({ model, name: "5 hour", usedPercent: interval, status: status != null && status.kind == "string" ? status.string : null, startsAtMs: epochMs(wirecore.at(row, "start_time")), resetsAtMs: windowReset(row, "", nowMs), total: count(wirecore.at(row, "current_interval_total_count")), used: count(wirecore.at(row, "current_interval_usage_count")) })
+      windows.push({ model, name: "5 hour", usedPercent: interval, resetsAtMs: windowReset(row, "", nowMs) })
     }
     if (weekly == null) {
       continue
     }
-    const status = wirecore.at(row, "current_weekly_status")
-    windows.push({ model, name: "weekly", usedPercent: weekly, status: status != null && status.kind == "string" ? status.string : null, startsAtMs: epochMs(wirecore.at(row, "weekly_start_time")), resetsAtMs: windowReset(row, "weekly_", nowMs) })
+    windows.push({ model, name: "weekly", usedPercent: weekly, resetsAtMs: windowReset(row, "weekly_", nowMs) })
   }
-  return { usage: { observedAtMs: nowMs, windows }, noPlan: false }
+  return { usage: { observedAtMs: nowMs, windows } }
 }
 
 function fetchMinimaxPlanUsage(key: string): MinimaxPlanProbe uses shell, network, clock {
@@ -187,7 +185,7 @@ function fetchMinimaxPlanUsage(key: string): MinimaxPlanProbe uses shell, networ
       }
     }
   }
-  noted(probe, key, credentialIdentity.credentialFingerprint(key), nowMs)
+  noted(probe, key, credentialIdentity.credentialFingerprint(key))
   return probe
 }
 
@@ -204,7 +202,7 @@ function minimaxPlanFailureWords(failure: MinimaxPlanFailure): string {
 function minimaxPlanWindowLine(window: MinimaxPlanWindow, zone: localtime.Zone): string {
   const reset = window.resetsAtMs != null ? `${itemGap.GAP}resets ${usageLines.stampWords(window.resetsAtMs, zone)}` : ""
   const limited = window.usedPercent >= 100.0 ? " (limit reached)" : ""
-  return `${window.model} ${window.name} ${Math.round(window.usedPercent)}%${limited}${reset}`
+  return `${window.model} ${window.name} ${usagePercent.whole(window.usedPercent)}%${limited}${reset}`
 }
 
 function refreshMinimaxPlanUsage(force: bool): MinimaxPlanObservation uses shell, network, clock, secrets, files {

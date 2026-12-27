@@ -1,4 +1,6 @@
-type PinRecord = { seq: int, at: string, asked?: bool, applicability?: memoryApplicability.MemoryApplicability }
+type PinRecord = { seq: int, at: string, asked?: bool, applicability?: memoryApplicability.MemoryApplicability, row?: Map<string, json.Value> }
+
+type Pins = { list: PinRecord[], odd: json.Value[] }
 
 type UsageRecord = { last: string, count: int }
 
@@ -6,6 +8,8 @@ const PINNED_TEXT_LIMIT_DEFAULT = 8000
 const PINNED_TEXT_LIMIT_MIN = 1000
 const START_TEXT_LIMIT_DEFAULT = 4000
 const START_TEXT_LIMIT_MIN = 1000
+const NOT_PINS = "it holds no list of rules"
+const MOST_HOPS = 100
 
 function limitIn(raw: json.Value | null, min: int, fallback: int): int {
   if (raw != null && raw.kind == "int" && raw >= min) {
@@ -26,61 +30,195 @@ function startTextLimit(): int uses files, shell {
   return limitSetting("startLimit", START_TEXT_LIMIT_MIN, START_TEXT_LIMIT_DEFAULT)
 }
 
-function readPins(dir: string): PinRecord[] uses files {
-  const raw = files.read(paths.join(gitRoot.style(), dir, "pins.json")) catch {
-    return []
-  }
+function pinsIn(raw: string): Pins | null {
   const parsed = json.parse(raw) catch {
-    return []
+    return null
   }
-  const pins = wirecore.at(parsed, "pins")
-  let out: PinRecord[] = []
-  if (pins == null || pins.kind != "list") {
-    return out
+  const listed = wirecore.at(parsed, "pins")
+  if (listed == null || listed.kind != "list") {
+    return null
   }
-  for (const each of pins.list) {
-    const row = entryCodec.object(each)
-    if (row == null) {
+  let out: Pins = { list: [], odd: [] }
+  for (const each of listed.list) {
+    const row = jsonvalue.fieldsOf(each)
+    const seq = row?.get("seq")
+    const at = row?.get("at")
+    if (row == null || seq == null || seq.kind != "int" || seq <= 0 || at == null || at.kind != "string") {
+      out.odd.push(each)
       continue
     }
-    const seq = row.get("seq")
-    const at = row.get("at")
-    if (seq == null || seq.kind != "int" || seq <= 0 || at == null || at.kind != "string") {
-      continue
-    }
-    let pin: PinRecord = { seq, at }
-    if (entryCodec.yes(row.get("asked"))) {
+    let pin: PinRecord = { seq, at, row }
+    if (jsonvalue.isTrue(row.get("asked"))) {
       pin.asked = true
     }
     const applicability = memoryApplicability.validatedApplicability(row.get("applicability"))
     if (applicability != null) {
       pin.applicability = applicability
     }
-    out.push(pin)
+    out.list.push(pin)
   }
   return out
 }
 
-function readUsage(dir: string): Map<string, UsageRecord> uses files {
-  let out: Map<string, UsageRecord> = new Map()
-  const raw = files.read(paths.join(gitRoot.style(), dir, "usage.json")) catch {
-    return out
+function pinsText(pins: Pins): string from mnemeStore {
+  let file: Map<string, json.Value> = new Map()
+  file.set("version", 1)
+  file.set("pins", jsonvalue.list(pins.list.map(pinValue).concat(pins.odd)))
+  return json.stringify(jsonvalue.map(file), null, 1)
+}
+
+function pinValue(pin: PinRecord): json.Value {
+  let row: Map<string, json.Value> = pin.row ?? new Map()
+  row.set("seq", pin.seq)
+  row.set("at", pin.at)
+  if (pin.asked ?? false) {
+    row.set("asked", true)
   }
+  const applies = pin.applicability
+  if (applies != null) {
+    row.set("applicability", wirecore.parse(json.stringify(applies)))
+  }
+  return jsonvalue.map(row)
+}
+
+function readPins(dir: string): PinRecord[] uses files {
+  const path = paths.join(filesPath.style(), dir, mnemeStore.PINS_FILE)
+  const raw = mnemeLibrary.readKept(path, true)
+  if (raw == null) {
+    return []
+  }
+  const pins = pinsIn(raw)
+  if (pins == null) {
+    mnemeUnread.recordMnemeUnread(path, NOT_PINS, true)
+    return []
+  }
+  return pins.list
+}
+
+function pinned(pins: Pins, seq: int, at: string, asked: bool, applicability: memoryApplicability.MemoryApplicability | null): Pins {
+  let out = pins
+  let pin: PinRecord = pins.list.find(one => one.seq == seq) ?? { seq, at }
+  if (asked) {
+    pin.asked = true
+  }
+  if (applicability != null) {
+    pin.applicability = applicability
+  }
+  out.list = pins.list.some(one => one.seq == seq) ? pins.list.map(one => one.seq == seq ? pin : one) : [...pins.list, pin]
+  return out
+}
+
+function unpinned(pins: Pins, seq: int): Pins {
+  return { ...pins, list: pins.list.filter(one => one.seq != seq) }
+}
+
+function moved(pins: Pins, from: int, to: int, asked: bool): Pins {
+  const pin = pins.list.find(one => one.seq == from)
+  if (pin == null) {
+    return pins
+  }
+  let next: PinRecord = pins.list.find(one => one.seq == to) ?? { ...pin, seq: to }
+  if ((pin.asked ?? false) || asked) {
+    next.asked = true
+  }
+  return { ...pins, list: pins.list.filter(one => one.seq != to).map(one => one.seq == from ? next : one) }
+}
+
+function successor(seq: int, docs: mnemeTopicDocs.MnemeTopicDoc[]): int {
+  let at = seq
+  for (let hop = 0; hop < MOST_HOPS; hop += 1) {
+    if (docs.some(doc => mnemeTopicDocs.liveSeqs(doc).includes(at))) {
+      return at
+    }
+    let by: int | null = null
+    for (const doc of docs) {
+      by = by ?? doc.history.find(entry => entry.seq == at)?.supersededBy
+    }
+    if (by == null) {
+      return docs.some(doc => doc.history.some(entry => entry.seq == at)) ? 0 : -1
+    }
+    at = by
+  }
+  return -1
+}
+
+function following(pins: PinRecord[], docs: mnemeTopicDocs.MnemeTopicDoc[]): PinRecord[] {
+  let out: Pins = { list: pins, odd: [] }
+  for (const pin of pins) {
+    const seq = successor(pin.seq, docs)
+    if (seq == 0) {
+      out = unpinned(out, pin.seq)
+    } else if (seq > 0 && seq != pin.seq) {
+      out = moved(out, pin.seq, seq, false)
+    }
+  }
+  return out.list
+}
+
+function usageIn(raw: string): Map<string, json.Value> | null {
   const parsed = json.parse(raw) catch {
-    return out
+    return null
   }
-  const rows = entryCodec.object(wirecore.at(parsed, "rows"))
+  return jsonvalue.fieldsOf(wirecore.at(parsed, "rows"))
+}
+
+function readUsage(dir: string): Map<string, UsageRecord> uses files {
+  return usesIn(dir) ?? new Map()
+}
+
+function usesIn(dir: string): Map<string, UsageRecord> | null uses files {
+  let out: Map<string, UsageRecord> = new Map()
+  const path = usagePath(dir)
+  const raw = files.read(path) catch {
+    files.NotFound => return out
+    files.Denied => return null
+  }
+  const rows = usageIn(raw)
   if (rows == null) {
-    return out
+    return null
   }
   for (const [key, value] of rows) {
-    const row = entryCodec.object(value)
+    const row = jsonvalue.fieldsOf(value)
     if (row == null) {
       continue
     }
-    out.set(key, { last: entryCodec.str(row.get("last")), count: transcriptMessages.number(row.get("count")) })
+    out.set(key, { last: entryCodec.str(row.get("last")), count: jsonvalue.intOf(row.get("count")) ?? 0 })
   }
   return out
+}
+
+function usagePath(dir: string): string uses files {
+  return paths.join(filesPath.style(), dir, "usage.json")
+}
+
+function bumpUsage(seqs: int[], dir: string, now: int, opened: bool) uses files {
+  const distinct = [...new Set(seqs.filter(seq => seq > 0))]
+  if (distinct.length == 0) {
+    return
+  }
+  const stamp = dates.iso(now)
+  mnemeStore.noted(usagePath(dir), text => {
+    let rows: Map<string, json.Value> | null = text == null ? new Map() : usageIn(text)
+    if (rows == null) {
+      return null
+    }
+    for (const seq of distinct) {
+      const prior = jsonvalue.fieldsOf(rows.get(String(seq)))
+      const last = entryCodec.str(prior?.get("last"))
+      rows.set(String(seq), usageValue({ last: last > stamp ? last : stamp, count: (jsonvalue.intOf(prior?.get("count")) ?? 0) + (opened ? 1 : 0) }))
+    }
+    let file: Map<string, json.Value> = new Map()
+    file.set("version", 1)
+    file.set("rows", jsonvalue.map(rows))
+    return json.stringify(jsonvalue.map(file))
+  })
+}
+
+function usageValue(row: UsageRecord): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("last", row.last)
+  out.set("count", row.count)
+  return jsonvalue.map(out)
 }
 
 function formatTextSize(chars: int): string {
@@ -93,136 +231,6 @@ function formatTextSize(chars: int): string {
   const tenths = (chars + 50) / 100
   return tenths % 10 == 0 ? `${tenths / 10}k` : `${tenths / 10}.${tenths % 10}k`
 }
-
-type PinOutcome = { ok: bool, pinned: int }
-
-function pinValue(pin: PinRecord): json.Value {
-  let row: Map<string, json.Value> = new Map()
-  row.set("seq", pin.seq)
-  row.set("at", pin.at)
-  if (pin.asked ?? false) {
-    row.set("asked", true)
-  }
-  const applies = pin.applicability
-  if (applies != null) {
-    const shaped = json.parse(json.stringify(applies)) catch {
-      return entryCodec.value(row)
-    }
-    row.set("applicability", shaped)
-  }
-  return entryCodec.value(row)
-}
-
-function writePins(pins: PinRecord[], dir: string): bool uses files, shell, clock, random {
-  let file: Map<string, json.Value> = new Map()
-  file.set("version", 1)
-  file.set("pins", entryCodec.list(pins.map(pinValue)))
-  return mnemeLibrary.publishLibraryFile(paths.join(gitRoot.style(), dir, "pins.json"), json.stringify(entryCodec.value(file), null, 1))
-}
-
-function isPinned(seq: int, dir: string): bool uses files {
-  return readPins(dir).some(p => p.seq == seq)
-}
-
-function pinFact(seq: int, dir: string, now: int, asked: bool, applicability: memoryApplicability.MemoryApplicability | null): PinOutcome uses files, shell, clock, random {
-  let pins = readPins(dir)
-  for (let i = 0; i < pins.length; i += 1) {
-    if (pins[i].seq != seq) {
-      continue
-    }
-    let existing = pins[i]
-    const changed = applicability != null || (asked && !(existing.asked ?? false))
-    if (applicability != null) {
-      existing.applicability = applicability
-    }
-    if (asked) {
-      existing.asked = true
-    }
-    pins[i] = existing
-    return { ok: !changed || writePins(pins, dir), pinned: pins.length }
-  }
-  let pin: PinRecord = { seq, at: dates.iso(now) }
-  if (asked) {
-    pin.asked = true
-  }
-  if (applicability != null) {
-    pin.applicability = applicability
-  }
-  pins.push(pin)
-  const saved = writePins(pins, dir)
-  return { ok: saved, pinned: saved ? pins.length : pins.length - 1 }
-}
-
-function unpinFact(seq: int, dir: string): PinOutcome uses files, shell, clock, random {
-  const pins = readPins(dir)
-  const kept = pins.filter(p => p.seq != seq)
-  if (kept.length != pins.length) {
-    if (!writePins(kept, dir)) return { ok: false, pinned: pins.length }
-  }
-  return { ok: true, pinned: kept.length }
-}
-
-function movePin(fromSeq: int, toSeq: int, dir: string, asked: bool): bool uses files, shell, clock, random {
-  const pins = readPins(dir)
-  const from = pins.find(p => p.seq == fromSeq)
-  if (from == null) {
-    return false
-  }
-  const already = pins.find(p => p.seq == toSeq)
-  const keepAsked = (from.asked ?? false) || (already != null && (already.asked ?? false)) || asked
-  let kept: PinRecord[] = []
-  for (const pin of pins) {
-    if (pin.seq == fromSeq) {
-      let moved: PinRecord = { ...pin, seq: toSeq }
-      if (keepAsked) {
-        moved.asked = true
-      }
-      kept.push(moved)
-    } else if (pin.seq != toSeq) {
-      kept.push(pin)
-    }
-  }
-  return writePins(kept, dir)
-}
-
-function bumpUsage(seqs: int[], dir: string, now: int, opened: bool) uses files, shell, clock, random {
-  let distinct: int[] = []
-  for (const seq of seqs) {
-    if (seq > 0 && !distinct.includes(seq)) {
-      distinct.push(seq)
-    }
-  }
-  if (distinct.length == 0) {
-    return
-  }
-  const usage = readUsage(dir)
-  const stamp = dates.iso(now)
-  let rows: Map<string, json.Value> = new Map()
-  for (const key of usage.keys()) {
-    const row = usage.get(key)
-    if (row == null) {
-      continue
-    }
-    rows.set(key, usageValue(row))
-  }
-  for (const seq of distinct) {
-    const prior = usage.get(String(seq))
-    const last = prior != null && prior.last > stamp ? prior.last : stamp
-    rows.set(String(seq), usageValue({ last, count: (prior == null ? 0 : prior.count) + (opened ? 1 : 0) }))
-  }
-  let file: Map<string, json.Value> = new Map()
-  file.set("version", 1)
-  file.set("rows", entryCodec.value(rows))
-  mnemeLibrary.publishLibraryFile(paths.join(gitRoot.style(), dir, "usage.json"), json.stringify(entryCodec.value(file)))
-}
-
-function usageValue(row: UsageRecord): json.Value {
-  let out: Map<string, json.Value> = new Map()
-  out.set("last", row.last)
-  out.set("count", row.count)
-  return entryCodec.value(out)
-}
-
 
 function lastUsedMs(seq: int, observedIso: string, usage: Map<string, UsageRecord>): int {
   const row = usage.get(String(seq))

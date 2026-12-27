@@ -55,7 +55,7 @@ function readEngineRefusal(stderr: string, window: int | null, ladder: localEngi
   }
   if (regex.test(OVER_LIMIT, line)) {
     const gibs = gibsOf(line)
-    const rung = ladder == null ? null : (ladder ?? []).find(r => r.window == window)
+    const rung = ladder == null ? null : ladder.find(r => r.window == window)
     const room: CacheRoom = regex.test(GPU_HAS, line) ? cacheRoom(gibs, rung == null ? null : rung.fit.parts.cacheGib) : { needGib: gibs.at(0), leftGib: gibs.at(1) }
     const tokenWindow = regex.find(TOKEN_WINDOW, line, 0)
     const said = tokenWindow == null ? null : int(regex.group(tokenWindow, line, 1) ?? "")
@@ -109,7 +109,7 @@ function nextWindowUnder(ladder: localEngineContracts.EngineLadderRung[] | null,
   if (ladder == null || window == null || leftGib == null) {
     return null
   }
-  const below = (ladder ?? []).filter(rung => rung.window < (window ?? 0) && rung.fit.parts.cacheGib <= (leftGib ?? 0.0))
+  const below = ladder.filter(rung => rung.window < (window ?? 0) && rung.fit.parts.cacheGib <= (leftGib ?? 0.0))
   const pick = below.at(-1)
   return pick == null ? null : { window: pick.window, cacheGib: pick.fit.parts.cacheGib }
 }

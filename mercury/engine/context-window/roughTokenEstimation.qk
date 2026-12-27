@@ -30,25 +30,40 @@ function pdfPageCountOf(bytes: string): int | null {
   return pages > 0 ? pages : null
 }
 
-door function pdfDocumentTokenWeight(data: string): int {
+function pdfDocumentTokenWeight(data: string): int {
+  const pages = pdfDocumentPages(data)
+  return pages == null ? MEDIA_BLOCK_TOKENS : pages * PDF_PAGE_TOKENS
+}
+
+door function pdfDocumentPages(data: string): int | null {
   const key = hash.sha256Hex(data)
   const cached = pdfPageCountMemo.get(key)
-  if (cached != null) return cached * PDF_PAGE_TOKENS
+  if (cached != null) return cached
   const decoded = wirebase64.decode(data)
-  if (decoded == null) return MEDIA_BLOCK_TOKENS
+  if (decoded == null) return null
   const bytes = String.fromCharCode(...decoded)
   const pages = pdfPageCountOf(bytes) ?? max(1, min(PDF_FALLBACK_PAGE_CAP, (bytes.length + PDF_FALLBACK_BYTES_PER_PAGE / 2) / PDF_FALLBACK_BYTES_PER_PAGE))
   if (pdfPageCountMemo.size >= PDF_PAGE_COUNT_MEMO_LIMIT) {
     pdfPageCountMemo.delete(pdfPageCountMemo.keys()[0])
   }
   pdfPageCountMemo.set(key, pages)
-  return pages * PDF_PAGE_TOKENS
+  return pages
 }
 
 function textQuarterTokens(text: string): int {
+  return spanQuarterTokens(text, 0, text.length)
+}
+
+function saidQuarterTokens(text: string, model: string | dialog.Lent | null): int {
+  if (model == null) return textQuarterTokens(text)
+  if (typeof model == "string") return textQuarterTokens(model)
+  return textQuarterTokens(model.head) + spanQuarterTokens(model.base, model.from, model.from + model.count) + textQuarterTokens(model.tail)
+}
+
+function spanQuarterTokens(text: string, from: int, to: int): int {
   let ascii = 0
   let wide = 0
-  for (let i = 0; i < text.length; i += 1) {
+  for (let i = from; i < to; i += 1) {
     const c = text.charCodeAt(i)
     if (c < 0x80) {
       ascii += 1
@@ -67,8 +82,12 @@ function estimateContentTokens(text: string): int {
 
 function partQuarterTokens(part: dialog.Part): int {
   switch (part.kind) {
-    case "text", "thinking", "result":
-      return textQuarterTokens(dialog.textOf(part))
+    case "text":
+      return saidQuarterTokens(part.text, part.modelText)
+    case "thinking":
+      return textQuarterTokens(part.text)
+    case "result":
+      return saidQuarterTokens(part.text, part.modelText) + (part.inRecord?.bytes ?? 0)
     case "call":
       return textQuarterTokens(part.name) + textQuarterTokens(part.text)
     case "server":

@@ -1,8 +1,8 @@
 type EngineCell = { text: string, tone: RowCard.CardTone }
 
 type EngineRowAct =
-  | { phase: "pulling", percent?: int, words?: string }
-  | { phase: "starting", seconds?: int }
+  | { phase: "pulling", percent?: int, words?: string, window?: int }
+  | { phase: "starting" }
   | { phase: "refused", line: string, window?: int, asked?: int, strip?: string }
 
 type EngineInstallFacts = { state?: "installing" | "unavailable", commands: string[], progress?: string, needs?: string, replaces?: string }
@@ -27,7 +27,7 @@ type EnginePickerFacts = {
 }
 
 type EngineAct =
-  | { kind: "serve", row: localEngineContracts.EngineModelRow, window: int }
+  | { kind: "serve", row: localEngineContracts.EngineModelRow, window: int, chosen: bool }
   | { kind: "stop", row: localEngineContracts.EngineModelRow }
   | { kind: "install" }
   | { kind: "switch", id: string }
@@ -63,16 +63,8 @@ function lit(text: string, tone: RowCard.CardTone): RowCard.CardSeg {
   return { text, tone, bold: true }
 }
 
-function tok(window: int): string {
-  return localServerMemory.tokensWords(window)
-}
-
-function gibBytes(value: float): int {
-  return Math.round(value * 1073741824.0)
-}
-
 function gib(value: float): string {
-  return localServerMemory.gibWords(gibBytes(value))
+  return localServerMemory.gibWords(engineFacts.gibBytes(value))
 }
 
 function one(value: float): string {
@@ -210,7 +202,7 @@ function strip(row: localEngineContracts.EngineModelRow, at: int, tail: string, 
   for (const window of rungsOf(row)) {
     const fit = fitAt(row, window)
     const short = fit != null && fit.verdict != "fits"
-    segs.push(window == at ? lit(`[${tok(window)}] `, short ? "amber" : "accent") : seg(`${tok(window)} `, short ? "amber" : "faint"))
+    segs.push(window == at ? lit(`[${localServerMemory.tokensWords(window)}] `, short ? "amber" : "accent") : seg(`${localServerMemory.tokensWords(window)} `, short ? "amber" : "faint"))
   }
   segs.push(seg(`  ${tail}`, tailTone))
   return { kind: "line", segs }
@@ -259,24 +251,24 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
   if (row.outside != true) {
     if (chosen != null) {
       at = chosen
-    } else if (act != null && act.phase == "refused") {
+    } else if (act != null && (act.phase == "refused" || act.phase == "pulling")) {
       at = act.window ?? row.window
     }
   }
   const fit = fitAt(row, at)
   const current = row.state == "serving" && ui.current == id
   const window: EngineWindow = { rungs: rungsOf(row), at, repo: row.repo }
-  const base: modelPickerChoice.ModelChoice = { id, name: row.label, tag: "", ctx: at > 0 ? `${tok(at)} ctx` : "", group: localCatalogue.LOCAL_MODEL_GROUP, rest }
+  const base: modelPickerChoice.ModelChoice = { id, name: row.label, tag: "", ctx: at > 0 ? `${localServerMemory.tokensWords(at)} ctx` : "", group: localCatalogue.LOCAL_MODEL_GROUP, rest }
   const memory = (tone: RowCard.CardTone): EngineCell => unqualified ? { text: "unqualified", tone: "faint" } : { text: fit == null || fit.memoryGib <= 0.0 ? "" : gib(fit.memoryGib), tone }
   const fitTone: RowCard.CardTone = fit == null || fit.verdict == "fits" ? "faint" : "amber"
   const portNote = facts.port
   const portLines: CardPart[] = portNote == null ? [] : [kvPart("port", `${portNote.port}${itemGap.GAP}${portNote.taken} answers as ${portNote.by}${itemGap.GAP}Mercury remembers it`, "faint")]
   const stop: EngineAct = { kind: "stop", row }
-  const serve: EngineAct = { kind: "serve", row, window: at }
+  const serve: EngineAct = { kind: "serve", row, window: at, chosen: chosen != null || at != row.window }
   if (act != null && act.phase == "pulling") {
     const percent = pulledPercent(row, act)
     const filled = ((percent ?? 0) * PULL_CELLS + 50) / 100
-    let card: CardPart[] = [{ kind: "line", segs: [seg(pad("pull"), "faint"), seg(repeat("\u{2588}", filled).join(""), "info"), seg(repeat("\u{2591}", PULL_CELLS - filled).join(""), "faint"), seg(`  then serves at ${tok(at)} and switches`, "secondary")] }]
+    let card: CardPart[] = [{ kind: "line", segs: [seg(pad("pull"), "faint"), seg(repeat("\u{2588}", filled).join(""), "info"), seg(repeat("\u{2591}", PULL_CELLS - filled).join(""), "faint"), seg(`  then serves at ${localServerMemory.tokensWords(at)} and switches`, "secondary")] }]
     const words = act.words
     if (words != null) {
       card.push(kvPart("", words, "secondary"))
@@ -289,7 +281,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
     return { ...base, engine: { state: { text: "starting", tone: "info" }, memory: memory(fitTone), card: [runPart(lines.slice(max(0, lines.length - 1)), "\u{280b}")], keys: { stop: { words: STOP_WORDS, act: stop, confirm: false }, legend: [STOP_WORDS, "esc closes, it keeps starting"] } } }
   }
   if (act != null && act.phase == "refused") {
-    return { ...base, engine: { state: { text: "refused", tone: "failure" }, memory: memory("faint"), card: [kvPart("refused", act.line, "failure"), strip(row, at, act.strip ?? "\u{2190}\u{2192} changes it", "faint"), runPart(willRunOf(facts, row, at), "")], keys: { enter: { words: `\u{21b5} serve at ${tok(at)} and switch`, act: serve }, window } } }
+    return { ...base, engine: { state: { text: "refused", tone: "failure" }, memory: memory("faint"), card: [kvPart("refused", act.line, "failure"), strip(row, at, act.strip ?? "\u{2190}\u{2192} changes it", "faint"), runPart(willRunOf(facts, row, at), "")], keys: { enter: { words: `\u{21b5} serve at ${localServerMemory.tokensWords(at)} and switch`, act: serve }, window } } }
   }
   if (row.state == "serving" && row.outside == true) {
     const keys: EngineKeys = current ? {} : { enter: { words: "\u{21b5} switch", act: { kind: "switch", id } } }
@@ -303,7 +295,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
     const placement = restart ? fit?.placement : served?.placement ?? fit?.placement
     let card = [kvPart("serving", `on ${servingAt(row)}`, "secondary")]
     if (restart) {
-      card.push(strip(row, at, `\u{21b5} restarts it at ${tok(at)}`, "faint"))
+      card.push(strip(row, at, `\u{21b5} restarts it at ${localServerMemory.tokensWords(at)}`, "faint"))
       card = [...card, ...memoryLine(fit), runPart(willRunOf(facts, row, at), "")]
     } else {
       card.push(strip(row, at, "\u{2190}\u{2192} restarts it at another window", "faint"))
@@ -315,7 +307,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
     }
     let keys: EngineKeys = { window, stop: { words: STOP_WORDS, act: stop, confirm: current } }
     if (restart) {
-      keys.enter = { words: `\u{21b5} restart at ${tok(at)}`, act: serve }
+      keys.enter = { words: `\u{21b5} restart at ${localServerMemory.tokensWords(at)}`, act: serve }
     } else if (!current) {
       keys.enter = { words: "\u{21b5} switch", act: { kind: "switch", id } }
     }
@@ -337,7 +329,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
           : { text: download != null ? `\u{2193} ${hostBank.bytesWords(download)}` : "", tone: "faint" }
   if (fit != null && fit.verdict == "too-big") {
     const room = rungsOf(row).reverse().find(rung => rung < at && fitAt(row, rung)?.verdict == "fits")
-    return { ...base, engine: { state, memory: memory(fitTone), card: [...note, strip(row, at, `${tok(at)} needs ${gib(fit.neededGib)}, ${gib(fit.availableGib)} usable${itemGap.GAP}${room != null ? `\u{2190} ${tok(room)} fits` : "no window fits this machine"}`, "amber"), ...memoryLine(fit)], keys: { window } } }
+    return { ...base, engine: { state, memory: memory(fitTone), card: [...note, strip(row, at, `${localServerMemory.tokensWords(at)} needs ${gib(fit.neededGib)}, ${gib(fit.availableGib)} usable${itemGap.GAP}${room != null ? `\u{2190} ${localServerMemory.tokensWords(room)} fits` : "no window fits this machine"}`, "amber"), ...memoryLine(fit)], keys: { window } } }
   }
   let card = [...note, strip(row, at, "\u{2190}\u{2192} changes it", "faint"), ...memoryLine(fit)]
   if (fit != null && fit.placement == "gpu-cpu") {
@@ -348,7 +340,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
   }
   const free = facts.free
   if (fit != null && fit.tight == true && free != null) {
-    card.push(kvPart("now", `${gib(fit.baseMemoryGib)} needed${itemGap.GAP}${localServerMemory.gibWords(free.bytes)} free on ${free.on}${itemGap.GAP}${localFitEvaluate.freeMemoryGapWords(gibBytes(fit.baseMemoryGib), free.bytes)}${itemGap.GAP}${localFitEvaluate.START_REFUSED_WORDS}`, "amber"))
+    card.push(kvPart("now", `${gib(fit.baseMemoryGib)} needed${itemGap.GAP}${localServerMemory.gibWords(free.bytes)} free on ${free.on}${itemGap.GAP}${localFitEvaluate.freeMemoryGapWords(engineFacts.gibBytes(fit.baseMemoryGib), free.bytes)}${itemGap.GAP}${localFitEvaluate.START_REFUSED_WORDS}`, "amber"))
   }
   card = [...card, ...engineLines(row, fit?.backend, fit?.placement, fit?.contextAllowanceMib, fit != null && fit.estimatedGpu == true)]
   const disk = facts.disk

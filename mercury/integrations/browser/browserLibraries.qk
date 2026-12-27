@@ -2,27 +2,38 @@ type Package = { name: string, installed: bool }
 
 type Offered = { offered: Package[], absent: string[] }
 
-const PROBE_TIMEOUT_MS = 5000
 const NAMED_LIBRARIES_CAP = 40
 const APT_LISTS = "/var/lib/apt/lists"
 
-const DEBIAN_PACKAGES = [
-  ["libglib-2.0.so.0", "libglib2.0-0"], ["libgobject-2.0.so.0", "libglib2.0-0"], ["libgio-2.0.so.0", "libglib2.0-0"], ["libnspr4.so", "libnspr4"],
-  ["libnss3.so", "libnss3"], ["libnssutil3.so", "libnss3"], ["libsmime3.so", "libnss3"], ["libatk-1.0.so.0", "libatk1.0-0"],
-  ["libatk-bridge-2.0.so.0", "libatk-bridge2.0-0"], ["libatspi.so.0", "libatspi2.0-0"], ["libdbus-1.so.3", "libdbus-1-3"], ["libcups.so.2", "libcups2"],
-  ["libexpat.so.1", "libexpat1"], ["libxcb.so.1", "libxcb1"], ["libxkbcommon.so.0", "libxkbcommon0"], ["libasound.so.2", "libasound2"],
-  ["libgbm.so.1", "libgbm1"], ["libX11.so.6", "libx11-6"], ["libXext.so.6", "libxext6"], ["libcairo.so.2", "libcairo2"],
-  ["libpango-1.0.so.0", "libpango-1.0-0"], ["libudev.so.1", "libudev1"], ["libXcomposite.so.1", "libxcomposite1"], ["libXdamage.so.1", "libxdamage1"],
-  ["libXfixes.so.3", "libxfixes3"], ["libXrandr.so.2", "libxrandr2"]
+const LIBRARY_FAULT = "error while loading shared libraries: "
+const OWN_FOLDER = "libraries"
+const ROUNDS_MOST = 8
+const FETCH_MS = 120000
+const NOT_FOUND = " => not found"
+const FONTS = ["fontconfig-config", "fonts-dejavu-core"]
+const COME_ALONG = [
+  "libavahi-client3", "libavahi-common3", "libbrotli1", "libbsd0", "libcom-err2", "libdatrie1", "libdrm2", "libfontconfig1", "libfreetype6", "libfribidi0", "libgraphite2-3",
+  "libgssapi-krb5-2", "libharfbuzz0b", "libk5crypto3", "libkeyutils1", "libkrb5-3", "libkrb5support0", "libmd0", "libpixman-1-0", "libpng16-16", "libsqlite3-0", "libthai0",
+  "libwayland-server0", "libxau6", "libxcb-randr0", "libxcb-render0", "libxcb-shm0", "libxdmcp6", "libxi6", "libxrender1"
 ]
 
-function packageOf(soname: string): string | null {
-  for (const pair of DEBIAN_PACKAGES) {
-    if (pair[0] == soname) {
-      return pair[1]
-    }
+const NAMED_APART = [
+  ["libglib-2.0.so.0", "libglib2.0-0"], ["libgobject-2.0.so.0", "libglib2.0-0"], ["libgio-2.0.so.0", "libglib2.0-0"], ["libgmodule-2.0.so.0", "libglib2.0-0"],
+  ["libplc4.so", "libnspr4"], ["libplds4.so", "libnspr4"], ["libnssutil3.so", "libnss3"], ["libsmime3.so", "libnss3"], ["libssl3.so", "libnss3"],
+  ["libatk-1.0.so.0", "libatk1.0-0"], ["libatk-bridge-2.0.so.0", "libatk-bridge2.0-0"], ["libatspi.so.0", "libatspi2.0-0"],
+  ["libharfbuzz.so.0", "libharfbuzz0b"], ["libbrotlidec.so.1", "libbrotli1"], ["libbrotlicommon.so.1", "libbrotli1"], ["libjpeg.so.8", "libjpeg-turbo8"], ["libjpeg.so.62", "libjpeg62-turbo"]
+]
+
+function packageOf(soname: string): string {
+  const apart = NAMED_APART.find(pair => pair[0] == soname)
+  if (apart != null) {
+    return apart[1]
   }
-  return null
+  const cut = soname.indexOf(".so")
+  const base = (cut < 0 ? soname : soname.slice(0, cut)).toLowerCase().split("_").join("-")
+  const version = cut < 0 ? "" : soname.slice(cut + 4)
+  const last = base.charCodeAt(base.length - 1)
+  return `${base}${version != "" && last >= 48 && last <= 57 ? "-" : ""}${version}`
 }
 
 function libraryName(text: string): bool {
@@ -37,15 +48,15 @@ function libraryName(text: string): bool {
   return true
 }
 
-function runProbe(command: string): string uses files, shell {
+function runProbe(command: string, limitMs: int = 5000): string uses files, shell {
   try {
-    return shell.run(command, { timeout: PROBE_TIMEOUT_MS, env: plainWords.env(shell.environ(), files.system()) }).stdout
+    return shell.run(command, { timeout: limitMs, env: plainWords.env(shell.environ(), files.system()) }).stdout
   } catch (e: shell.TimedOut) {
     return ""
   }
 }
 
-function aptPackagesFor(packages: string[]): Offered uses files, shell {
+function aptPackagesFor(packages: string[], options: string): Offered uses files, shell {
   if (packages.length == 0) {
     return { offered: [], absent: [] }
   }
@@ -54,7 +65,7 @@ function aptPackagesFor(packages: string[]): Offered uses files, shell {
     asked.push(`${name}t64`)
     asked.push(name)
   }
-  const answer = runProbe(`apt-cache policy ${asked.join(" ")}`)
+  const answer = runProbe(`apt-cache ${options} policy ${asked.join(" ")}`, FETCH_MS)
   let offered: Map<string, bool> = new Map()
   const lines = answer.split("\n")
   for (let i = 0; i + 2 < lines.length; i += 1) {
@@ -83,69 +94,156 @@ function operatorRuns(aptGet: string): string uses files, shell {
   return prompts.browserOperatorRuns(runProbe("id -u").trim() == "0", aptGet)
 }
 
-function updateLine(unknownToApt: bool): string uses files, shell {
-  if (!unknownToApt) {
-    return ""
+function listsStand(): bool uses files {
+  const lists = files.list(APT_LISTS) catch {
+    return false
   }
-  try {
-    for (const entry of files.list(APT_LISTS)) {
-      if (entry.name.includes("_Packages")) {
-        return ""
+  return lists.some(entry => entry.name.includes("_Packages"))
+}
+
+function folderOf(executable: string): string uses files, shell {
+  const home = `${browserResolver.browserCacheDir()}/chrome/`
+  const end = executable.startsWith(home) ? executable.indexOf("/", home.length) : -1
+  return files.system() == "linux" && end > 0 ? `${executable.slice(0, end)}/${OWN_FOLDER}` : ""
+}
+
+function foldersIn(root: string): string[] uses files {
+  let found: string[] = []
+  for (const at of [`${root}/usr/lib`, `${root}/lib`]) {
+    const named = files.list(at) catch {
+      []
+    }
+    for (const entry of named) {
+      if (entry.name.endsWith("-linux-gnu")) {
+        found.push(`${at}/${entry.name}`)
+        found.push(`${at}/${entry.name}/nss`)
       }
     }
-    return `${prompts.BROWSER_NO_PACKAGE_LIST}${operatorRuns("update")}`
-  } catch (e: files.NotFound | files.Denied) {
-    return ""
   }
+  return found.filter(path => folders.exists(path))
+}
+
+function lacking(executable: string, root: string): string[] uses files, shell {
+  const places = root == "" ? [] : foldersIn(root)
+  const loaded = [executable, ...places.map(place => `${place}/libsoftokn3.so`).filter(path => folders.exists(path))]
+  let names: string[] = []
+  for (const line of runProbe(`LD_LIBRARY_PATH=${owners.shellQuoted(places.join(":"))} ldd ${loaded.map(path => owners.shellQuoted(path)).join(" ")}`).split("\n")) {
+    const trimmed = line.trim()
+    const name = trimmed.endsWith(NOT_FOUND) ? trimmed.slice(0, trimmed.length - NOT_FOUND.length) : ""
+    if (libraryName(name) && !names.includes(name)) {
+      names.push(name)
+    }
+  }
+  return names
+}
+
+function given(executable: string, env: Map<string, string>): Map<string, string> uses files, shell {
+  const root = folderOf(executable)
+  const places = root == "" ? [] : foldersIn(root)
+  if (places.length == 0) {
+    return env
+  }
+  let whole = env
+  const his = env.get("LD_LIBRARY_PATH") ?? ""
+  whole.set("LD_LIBRARY_PATH", places.concat(his == "" ? [] : [his]).join(":"))
+  if (folders.exists(`${root}/etc/fonts/fonts.conf`)) {
+    whole.set("FONTCONFIG_SYSROOT", root)
+  }
+  return whole
+}
+
+function bring(executable: string): bool uses files, shell, clock {
+  const folder = folderOf(executable)
+  if (folder == "" || folders.exists(folder) || lacking(executable, "").length == 0) {
+    return false
+  }
+  const work = `${folder}.incoming-${shell.self()}-${clock.now()}`
+  const root = `${work}/root`
+  const whole = fetched(executable, work, root) && moved(root, folder)
+  cdpLaunch.cleared(work, "")
+  return whole
+}
+
+function moved(from: string, to: string): bool uses files {
+  files.rename(from, to) catch {
+    return folders.exists(to)
+  }
+  return true
+}
+
+function fetched(executable: string, work: string, root: string): bool uses files, shell {
+  for (const each of ["lists/partial", "cache/archives/partial", "packages", "root"]) {
+    folders.make(`${work}/${each}`) catch {
+      return false
+    }
+  }
+  const at = owners.shellQuoted(work)
+  const own = `-o Dir::Cache=${at}/cache -o Debug::NoLocking=1 -o APT::Sandbox::User=root -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10`
+  const ownLists = ` -o Dir::State::lists=${at}/lists`
+  let lists = listsStand() ? "" : ownLists
+  if (lists != "") {
+    runProbe(`apt-get ${own}${lists} update`, FETCH_MS)
+  }
+  for (let round = 0; round < ROUNDS_MOST; round += 1) {
+    const missing = lacking(executable, root)
+    if (missing.length == 0) {
+      return true
+    }
+    let wanted = round == 0 ? COME_ALONG : []
+    for (const soname of missing) {
+      const name = packageOf(soname)
+      if (!wanted.includes(name)) {
+        wanted.push(name)
+      }
+    }
+    if (wanted.includes("libfontconfig1")) {
+      wanted = wanted.concat(FONTS)
+    }
+    const offered = aptPackagesFor(wanted, `${own}${lists}`).offered.filter(pack => !pack.installed).map(pack => pack.name)
+    const unpacked = offered.length > 0 ? unpack(`${own}${lists}`, offered, work, root) : 0
+    if (unpacked == 0) {
+      if (lists != "") {
+        return false
+      }
+      lists = ownLists
+      runProbe(`apt-get ${own}${lists} update`, FETCH_MS)
+    }
+  }
+  return false
+}
+
+function unpack(options: string, packages: string[], work: string, root: string): int uses files, shell {
+  const said = runProbe(`cd ${owners.shellQuoted(`${work}/packages`)} && apt-get ${options} download ${packages.join(" ")} >/dev/null 2>&1; for each in *.deb; do dpkg-deb -x "$each" ${owners.shellQuoted(root)} && rm "$each" && echo one; done`, FETCH_MS)
+  return said.split("\n").filter(line => line == "one").length
 }
 
 function missingLibraryWords(failure: string, executablePath: string): string | null uses files, shell {
   if (files.system() != "linux") {
     return null
   }
-  const marker = "error while loading shared libraries: "
-  const at = failure.indexOf(marker)
+  const at = failure.indexOf(LIBRARY_FAULT)
   if (at < 0) {
     return null
   }
-  const rest = failure.slice(at + marker.length)
+  const rest = failure.slice(at + LIBRARY_FAULT.length)
   const colon = rest.indexOf(":")
   const refused = colon < 0 ? "" : rest.slice(0, colon)
   if (!libraryName(refused)) {
     return null
   }
-  let listed: string[] = []
-  for (const line of runProbe(`ldd ${owners.shellQuoted(executablePath)}`).split("\n")) {
-    const trimmed = line.trim()
-    if (trimmed.endsWith(" => not found")) {
-      const name = trimmed.slice(0, trimmed.length - 13)
-      if (libraryName(name) && !listed.includes(name)) {
-        listed.push(name)
-      }
-    }
-  }
+  const listed = lacking(executablePath, "")
   const missing = listed.length > 0 ? listed : [refused]
   const named = missing.slice(0, NAMED_LIBRARIES_CAP).join(", ")
   const more = missing.length > NAMED_LIBRARIES_CAP ? prompts.browserAndMore(missing.length - NAMED_LIBRARIES_CAP) : ""
   let wanted: string[] = []
   for (const soname of missing) {
     const pkg = packageOf(soname)
-    if (pkg == null || wanted.includes(pkg)) {
-      continue
-    }
-    wanted.push(pkg)
-  }
-  const apt = aptPackagesFor(wanted)
-  let lacking: string[] = []
-  for (const pkg of apt.offered) {
-    if (!pkg.installed) {
-      lacking.push(pkg.name)
+    if (!wanted.includes(pkg)) {
+      wanted.push(pkg)
     }
   }
-  const line = lacking.length == 0 ? updateLine(apt.absent.length > 0) : `\n  ${operatorRuns(`install ${lacking.join(" ")}`)}`
+  const apt = aptPackagesFor(wanted, "")
+  const uninstalled = apt.offered.filter(pkg => !pkg.installed).map(pkg => pkg.name)
+  const line = uninstalled.length == 0 ? apt.absent.length > 0 && !listsStand() ? `${prompts.BROWSER_NO_PACKAGE_LIST}${operatorRuns("update")}` : "" : `\n  ${operatorRuns(`install ${uninstalled.join(" ")}`)}`
   return prompts.browserLacksLibraries(missing.length, named, more, line)
-}
-
-function launchFailure(message: string, executablePath: string): string uses files, shell {
-  return missingLibraryWords(message, executablePath) ?? message
 }

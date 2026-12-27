@@ -18,20 +18,24 @@ function runSidecarPath(owner: string): string | null uses files, shell {
   if (transcript == null) {
     return null
   }
-  const dir = paths.dirname(durablePublish.style(), transcript)
+  const dir = paths.dirname(filesPath.style(), transcript)
   if (id.lane == ownerKey.MAIN_LANE) {
-    return paths.join(durablePublish.style(), dir, `${id.sessionId}.run.json`)
+    return paths.join(filesPath.style(), dir, `${id.sessionId}.run.json`)
   }
   const stem = ownerKey.ownerKeyFileStem(owner) catch {
     return null
   }
-  return paths.join(durablePublish.style(), dir, `${stem}.run.json`)
+  return paths.join(filesPath.style(), dir, `${stem}.run.json`)
 }
 
 function priorWriteSeq(path: string): int uses files {
   const raw = files.read(path) catch {
     return 0
   }
+  return writeSeqIn(raw)
+}
+
+function writeSeqIn(raw: string): int {
   const head = json.parse<SidecarHead>(raw) catch {
     return 0
   }
@@ -65,8 +69,14 @@ function saveRunSidecar(owner: string, snapshot: runKernel.RunSnapshot, context:
   if (path == null) {
     return
   }
-  const record: SidecarFile = { schema: runKernel.RUN_SCHEMA_VERSION, writeSeq: nextWriteSeq(owner, path), writerEpoch: context.epoch, writerId: context.writerId, operationId: oauthLifecycle.uuid(random.bytes(16)), committedAt: dates.iso(clock.now()), snapshot }
-  durablePublish.durableAtomicPublish(path, json.stringify(record, 2), {})
+  let writeSeq = nextWriteSeq(owner, path)
+  const record: SidecarFile = { schema: runKernel.RUN_SCHEMA_VERSION, writeSeq, writerEpoch: context.epoch, writerId: context.writerId, operationId: uuid.formatted(random.bytes(16)), committedAt: dates.iso(clock.now()), snapshot }
+  durablePublish.changed(path, text => {
+    writeSeq = max(writeSeq, text == null ? 0 : writeSeqIn(text) + 1)
+    const next: SidecarFile = { ...record, writeSeq }
+    return json.stringify(next, 2)
+  }, {})
+  noteWriteSeq(owner, writeSeq)
 }
 
 function loadRunSidecar(owner: string): RunSidecarLoad uses files, shell {

@@ -26,7 +26,7 @@ function configured(repo: string, key: string): string uses files, shell {
     }
     env.set(name, value)
   }
-  const ran = shell.run(["git", "config", "--get", key], { timeout: CONFIG_READ_MS, env, cwd: repo }) catch {
+  const ran = shell.run(spawnArgs.ownGit(["config", "--get", key], repo), { timeout: CONFIG_READ_MS, env, cwd: repo }) catch {
     return ""
   }
   return ran.code == 0 ? ran.stdout.trim() : ""
@@ -67,47 +67,75 @@ function cleared(folder: string, names: string[]) uses files {
   }
 }
 
+function committedRepo(cwd: string, stopped: () => bool): string uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const run = computeTransport.execute("git", ["rev-parse", "--show-toplevel", "--verify", "--quiet", "--end-of-options", "HEAD^{commit}"], { cwd, inputFile: null, outputFile: null }, stopped)
+  if (run.code == 1 && run.stderr.trim() == "") {
+    fail computeTransport.ComputeFailed { message: "Make a commit on this branch before you start a runner. Nothing was rented." }
+  }
+  const reply = computeTransport.answerOf("git", run)
+  const split = reply.lastIndexOf("\n")
+  if (split < 1 || !regex.test(COMMIT_ID, reply.slice(split + 1))) {
+    fail computeTransport.ComputeFailed { message: "Git did not name the project and its commit. Nothing was rented." }
+  }
+  return reply.slice(0, split).trimEnd()
+}
+
 function snapshot(spec: Selection, scratch: string, stopped: () => bool): Snapshot uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
   const run: computeTransport.RunInput = { cwd: spec.repo, inputFile: null, outputFile: null }
   const commit = computeTransport.checked("git", ["rev-parse", "--verify", "--end-of-options", `${spec.commit}^{commit}`], run, stopped)
   if (!regex.test(COMMIT_ID, commit)) {
     fail computeTransport.ComputeFailed { message: "Git did not return a commit id for the runner." }
   }
-  const root = computeTransport.checked("git", ["rev-parse", "--show-toplevel"], run, stopped)
   const style = filesPath.style()
   const shallow = paths.join(style, scratch, "shallow")
   const pack = paths.join(style, scratch, "pack")
   const patch = paths.join(style, scratch, "patch")
+  let changes: string | null = null
+  if (spec.trackedPatch) {
+    computeTransport.checked("git", [...checkoutLineEndings(spec.repo), "diff", "--no-textconv", "--no-ext-diff", "--no-renames", "--submodule=short", "--binary", "--full-index", commit, "--"], { cwd: spec.repo, inputFile: null, outputFile: patch }, stopped)
+    const size = files.stat(patch).size catch {
+      0
+    }
+    if (size > 0) {
+      changes = patch
+    }
+  }
   files.write(shallow, `${commit}\n`) catch {
     fail computeTransport.ComputeFailed { message: `Could not write ${shallow} for the runner's commit.` }
   }
   computeTransport.checked("git", ["--shallow-file", shallow, "pack-objects", "--revs", "--stdout"], { cwd: spec.repo, inputFile: shallow, outputFile: pack }, stopped)
-  if (!spec.trackedPatch) {
-    return { commit, pack, patch: null }
-  }
-  computeTransport.checked("git", [...checkoutLineEndings(root), "diff", "--no-textconv", "--no-ext-diff", "--no-renames", "--submodule=short", "--binary", "--full-index", commit, "--"], { cwd: root, inputFile: null, outputFile: patch }, stopped)
-  const size = files.stat(patch).size catch {
-    0
-  }
-  return { commit, pack, patch: size > 0 ? patch : null }
+  return { commit, pack, patch: changes }
 }
 
-function syncCommit(target: hostSsh.SshTarget, workdir: string, spec: Selection, stopped: () => bool): Synced uses files, shell, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
-  const worktree = `${workdir}/repo`
+type Upload = { data: Snapshot, close: () => void uses files }
+
+function prepare(repo: string, trackedPatch: bool, stopped: () => bool): Upload uses files, shell, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
   const scratch = scratchFolder()
-  try {
-    const taken = snapshot(spec, scratch, stopped)
-    const cd = `cd ${boxExecution.shQuote(worktree)} && `
-    computeTransport.remote(target, `set -eu; mkdir -m 700 ${boxExecution.shQuote(worktree)}; ${cd}git init -q${taken.commit.length == 64 ? " --object-format=sha256" : ""}; printf '%s\\n' ${taken.commit} > .git/shallow; git index-pack --stdin >/dev/null; git checkout -q --detach ${taken.commit}`, { cwd: null, inputFile: taken.pack, outputFile: null }, stopped)
-    const patch = taken.patch
-    if (patch != null) {
-      computeTransport.remote(target, `${cd}git apply --binary --whitespace=nowarn -`, { cwd: null, inputFile: patch, outputFile: null }, stopped)
+  let pending = true
+  const close = () => {
+    if (pending) {
+      pending = false
+      cleared(scratch, ["shallow", "pack", "patch"])
     }
-    const synced: Synced = { worktree, commit: taken.commit }
-    return synced
-  } finally {
-    cleared(scratch, ["shallow", "pack", "patch"])
   }
+  const data = snapshot({ repo, commit: "HEAD", trackedPatch }, scratch, stopped) catch (e) {
+    close()
+    fail e
+  }
+  return { data, close }
+}
+
+function syncCommit(target: hostSsh.SshTarget, workdir: string, upload: Upload, stopped: () => bool): Synced uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const worktree = `${workdir}/repo`
+  const taken = upload.data
+  const cd = `cd ${shellQuoting.posixSingleQuote(worktree)} && `
+  computeTransport.remote(target, `set -eu; mkdir -m 700 ${shellQuoting.posixSingleQuote(worktree)}; ${cd}git init -q${taken.commit.length == 64 ? " --object-format=sha256" : ""}; printf '%s\\n' ${taken.commit} > .git/shallow; git index-pack --stdin >/dev/null; git checkout -q --detach ${taken.commit}`, { cwd: null, inputFile: taken.pack, outputFile: null }, stopped)
+  const patch = taken.patch
+  if (patch != null) {
+    computeTransport.remote(target, `${cd}git apply --binary --whitespace=nowarn -`, { cwd: null, inputFile: patch, outputFile: null }, stopped)
+  }
+  upload.close()
+  return { worktree, commit: taken.commit }
 }
 
 function syncHub(target: hostSsh.SshTarget, workdir: string, repo: string, commit: string, branch: string, stopped: () => bool): Hub uses files, shell, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
@@ -115,8 +143,8 @@ function syncHub(target: hostSsh.SshTarget, workdir: string, repo: string, commi
   const scratch = scratchFolder()
   try {
     const taken = snapshot({ repo, commit, trackedPatch: false }, scratch, stopped)
-    const at = boxExecution.shQuote(path)
-    const head = boxExecution.shQuote(`refs/heads/${branch}`)
+    const at = shellQuoting.posixSingleQuote(path)
+    const head = shellQuoting.posixSingleQuote(`refs/heads/${branch}`)
     computeTransport.remote(target, `set -eu; umask 077; git init -q --bare${taken.commit.length == 64 ? " --object-format=sha256" : ""} ${at}; cd ${at}; git config gc.auto 0; printf '%s\\n' ${taken.commit} > shallow; git index-pack --stdin >/dev/null; git update-ref ${head} ${taken.commit}; git symbolic-ref HEAD ${head}`, { cwd: null, inputFile: taken.pack, outputFile: null }, stopped)
     return { path, branch, commit: taken.commit }
   } finally {
@@ -134,16 +162,16 @@ function syncMore(target: hostSsh.SshTarget, hub: Hub, repo: string, commit: str
       fail computeTransport.ComputeFailed { message: `Could not write ${revs} for the machine's commits.` }
     }
     computeTransport.checked("git", ["pack-objects", "--revs", "--thin", "--stdout", "--quiet"], { cwd: repo, inputFile: revs, outputFile: pack }, stopped)
-    computeTransport.remote(target, `set -eu; umask 077; cd ${boxExecution.shQuote(hub.path)}; git index-pack --stdin --fix-thin >/dev/null; git update-ref ${boxExecution.shQuote(ref)} ${commit}`, { cwd: null, inputFile: pack, outputFile: null }, stopped)
+    computeTransport.remote(target, `set -eu; umask 077; cd ${shellQuoting.posixSingleQuote(hub.path)}; git index-pack --stdin --fix-thin >/dev/null; git update-ref ${shellQuoting.posixSingleQuote(ref)} ${commit}`, { cwd: null, inputFile: pack, outputFile: null }, stopped)
   } finally {
     cleared(scratch, ["revs", "pack"])
   }
 }
 
-function checkoutOf(target: hostSsh.SshTarget, workdir: string, hub: Hub, commit: string, stopped: () => bool): Synced uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
-  const q = boxExecution.shQuote
+function checkoutOf(target: hostSsh.SshTarget, workdir: string, hub: Hub, commit: string, rest: string, stopped: () => bool): Synced uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const q = shellQuoting.posixSingleQuote
   const worktree = `${workdir}/repo`
   const branch = q(hub.branch)
-  computeTransport.remote(target, `set -eu; umask 077; mkdir -m 700 ${q(worktree)}; cd ${q(worktree)}; git init -q${hub.commit.length == 64 ? " --object-format=sha256" : ""}; printf '%s\\n' ${q(`${hub.path}/objects`)} > .git/objects/info/alternates; cp ${q(`${hub.path}/shallow`)} .git/shallow; git config gc.auto 0; git remote add origin ${q(hub.path)}; git fetch -q origin; git checkout -q -b ${branch} --track ${q(`origin/${hub.branch}`)}; git reset -q --hard ${commit}`, { cwd: null, inputFile: null, outputFile: null }, stopped)
+  computeTransport.remote(target, `set -eu; umask 077; mkdir -m 700 ${q(worktree)}; cd ${q(worktree)}; git init -q${hub.commit.length == 64 ? " --object-format=sha256" : ""}; printf '%s\\n' ${q(`${hub.path}/objects`)} > .git/objects/info/alternates; cp ${q(`${hub.path}/shallow`)} .git/shallow; git config gc.auto 0; git remote add origin ${q(hub.path)}; git fetch -q origin; git checkout -q -b ${branch} --track ${q(`origin/${hub.branch}`)}; git reset -q --hard ${rest == "" ? commit : `${rest}; git reset -q ${commit}`}`, { cwd: null, inputFile: null, outputFile: null }, stopped)
   return { worktree, commit }
 }

@@ -1,5 +1,3 @@
-type Pair = { publicKey: int[], privateKey: int[] }
-
 type Session = { publicKey: int[], work: int[], hash: int[], seed: int[], matrix: int[][], vector: int[][] }
 
 const Q = 3329
@@ -35,23 +33,6 @@ const ROOTS = [
   2804, 525, 1092, 2237, 403, 2926, 1026, 2303, 1143, 2186, 2150, 1179, 2775, 554, 886, 2443,
   1722, 1607, 1212, 2117, 1874, 1455, 1029, 2300, 2110, 1219, 2935, 394, 885, 2444, 2154, 1175
 ]
-
-function keygen(seed: int[]): Pair | null {
-  const session = generate(seed)
-  if (session == null) {
-    return null
-  }
-  let w = session.work
-  let privateKey: int[] = []
-  for (let n = 0; n < 3; n += 1) {
-    pack12(privateKey, w, TEMP + n * 128)
-  }
-  wipe(w)
-  for (const b of session.publicKey) privateKey.push(b)
-  for (const b of session.hash) privateKey.push(b)
-  for (const b of session.seed) privateKey.push(b)
-  return { publicKey: session.publicKey, privateKey }
-}
 
 function generate(seed: int[]): Session | null {
   if (seed.length != 64 || !octets(seed)) {
@@ -90,22 +71,6 @@ function generate(seed: int[]): Session | null {
     w[TEMP + j] = partial - ((partial + 0x72ff000072ff) >> 15 & 0x100000001) * Q
   }
   return { publicKey, work: w, hash: keccak.sha256(publicKey), seed: seed.slice(32, 64), matrix, vector }
-}
-
-function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
-  if (privateKey.length != 2400 || ciphertext.length != 1088 || !octets(privateKey) || !octets(ciphertext)) {
-    return null
-  }
-  const publicKey = privateKey.slice(1152, 2336)
-  const h = privateKey.slice(2336, 2368)
-  if (differs(keccak.sha256(publicKey), h) != 0) {
-    return null
-  }
-  let w = workspace()
-  for (let i = 0; i < 3; i += 1) {
-    unpack12(w, TEMP + i * 128, privateKey, i * 384)
-  }
-  return accept(w, publicKey, h, privateKey.slice(2368, 2400), ciphertext, [], [])
 }
 
 function open(session: Session, ciphertext: int[]): int[] | null {
@@ -154,12 +119,6 @@ function decrypt(mut w: int[], roots: int[], ciphertext: int[]): int[] {
     message.push(bits)
   }
   return message
-}
-
-function encrypt(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[]): int[] {
-  let out: int[] = []
-  seal(w, roots, publicKey, message, r, [], [], [], out)
-  return out
 }
 
 function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[], matrix: int[][], vector: int[][], check: int[], mut out: int[]): int {

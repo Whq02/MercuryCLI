@@ -7,6 +7,8 @@ const SCP_URL = regex.compile("^[^@\\s/]+@[^:\\s]+:.+", "")
 const SHORT_NAME = regex.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "")
 const CREDENTIALS = regex.compile("(\\w+://)[^@\\s/]+@", "")
 const DRIVE = regex.compile("^[A-Za-z]:[\\\\/]", "")
+const COMMIT = regex.compile("^[0-9a-f]{7,64}$", "i")
+const NO_SUCH_REF = regex.compile("remote branch .* not found|did not match any|not a tree|unable to read tree", "i")
 
 type SourceInput = { kind: "git" | "folder" | "archive" | "refused", where: string, ref: string | null, remote: bool, format: string, reason: string }
 
@@ -20,7 +22,7 @@ type Update = { id: string, from: string, to: string }
 
 type Compared = { updates: Update[], delisted: string[] }
 
-type RefreshOutcome = { ok: bool, label: string, catalogue: extensionCatalogue.Catalogue | null, updates: Update[], delisted: string[], reason: string }
+type RefreshOutcome = { ok: bool, catalogue: extensionCatalogue.Catalogue | null, updates: Update[], delisted: string[], reason: string }
 
 type SourceRow = { label: string, record: Map<string, json.Value>, state: string, reason: string | null, offered: int, installed: int, updates: int, catalogue: extensionCatalogue.Catalogue | null }
 
@@ -50,18 +52,12 @@ function absolute(path: string): string uses files, shell {
   return paths.join(style, filesCwd.getCwd(""), paths.expandHome(style, filesPath.homedir(), path))
 }
 
-function unquoted(text: string): string {
-  const last = text.length - 1
-  const edge = text.slice(0, 1)
-  return last > 0 && (edge == "\"" || edge == "'") && text.slice(last) == edge ? text.slice(1, last) : text
-}
-
 function namesPath(text: string): bool uses files, shell {
   return regex.test(PATHLIKE, text) || folders.exists(absolute(text))
 }
 
 function classifySourceInput(raw: string): SourceInput uses files, shell {
-  const text = unquoted(raw.trim())
+  const text = strings.unwrapQuotes(raw.trim())
   if (text == "") {
     return refused("nothing typed \u{2014} a git URL, a folder or an archive")
   }
@@ -94,19 +90,14 @@ function scrubCredentials(text: string): string {
   return regex.replace(CREDENTIALS, text, "$1")
 }
 
-function exists(path: string): bool uses files {
-  const found = catch files.stat(path)
-  return found.ok
-}
-
 function sourceState(record: Map<string, json.Value>, now: int): string uses files {
-  if (extensionRecords.text(record, "lastError") != null) {
+  if (jsonvalue.textOf(record.get("lastError")) != null) {
     return "unreachable"
   }
   if (extensionRecords.textOr(record, "kind") == "folder") {
-    return exists(extensionRecords.textOr(record, "where")) ? "ok" : "unreachable"
+    return folders.exists(extensionRecords.textOr(record, "where")) ? "ok" : "unreachable"
   }
-  const checked = extensionRecords.text(record, "checkedAt")
+  const checked = jsonvalue.textOf(record.get("checkedAt"))
   if (checked == null) {
     return "unchecked"
   }
@@ -117,12 +108,12 @@ function sourceState(record: Map<string, json.Value>, now: int): string uses fil
 }
 
 function sourceStateReason(record: Map<string, json.Value>): string | null uses files {
-  const lastError = extensionRecords.text(record, "lastError")
+  const lastError = jsonvalue.textOf(record.get("lastError"))
   if (lastError != null) {
     return lastError
   }
   const where = extensionRecords.textOr(record, "where")
-  if (extensionRecords.textOr(record, "kind") == "folder" && !exists(where)) {
+  if (extensionRecords.textOr(record, "kind") == "folder" && !folders.exists(where)) {
     return `folder missing${itemGap.GAP}${where}`
   }
   return null
@@ -134,7 +125,7 @@ function sourceRoot(label: string, record: Map<string, json.Value>): string uses
 
 function readSourceCatalogue(label: string, record: Map<string, json.Value>): CatalogueRead uses files, shell {
   const root = sourceRoot(label, record)
-  if (!exists(root)) {
+  if (!folders.exists(root)) {
     return { ok: false, catalogue: null, root, error: extensionRecords.textOr(record, "kind") == "folder" ? `folder missing${itemGap.GAP}${extensionRecords.textOr(record, "where")}` : "not fetched yet" }
   }
   const read = extensionCatalogue.readSourceRoot(root, false)
@@ -164,7 +155,7 @@ function gitFailureLine(stderr: string, url: string): string {
   if (text.includes("could not resolve host") || text.includes("unable to access") || text.includes("connection refused") || text.includes("network is unreachable") || text.includes("timed out")) {
     return `unreachable host ${hostLabel(url)} \u{2014} check the network and the URL ${shown}`
   }
-  if (text.includes("not found") || text.includes("does not exist") || text.includes("repository not found")) {
+  if (text.includes("not found") || text.includes("does not exist") || text.includes("not appear to be a git repository")) {
     return `no repository at ${shown}`
   }
   const lines = stderr.split("\n").map(line => line.trim()).filter(line => line != "")
@@ -179,29 +170,35 @@ function gitEnv(): Map<string, string> uses files, shell {
   return env
 }
 
+function git(words: string[]): shell.Output uses files, shell fails shell.TimedOut {
+  const long = files.system() == "windows" ? ["-c", "core.longpaths=true"] : []
+  return shell.run([gitExe.gitExe(), ...long, ...words], { timeout: SOURCE_FETCH_TIMEOUT_MS, env: gitEnv() })
+}
+
+function cloned(url: string, ref: string | null, into: string): shell.Output uses files, shell fails shell.TimedOut {
+  const shallow = git(["clone", "--depth", "1", "--quiet", ...(ref == null ? [] : ["--branch", ref]), "--", url, into])
+  if (shallow.code == 0 || ref == null || !regex.test(COMMIT, ref) || !regex.test(NO_SUCH_REF, shallow.stderr)) {
+    return shallow
+  }
+  const whole = git(["clone", "--quiet", "--no-checkout", "--filter=blob:none", "--", url, into])
+  return whole.code == 0 ? git(["-C", into, "checkout", "--quiet", "--detach", ref]) : whole
+}
+
 function cloneGit(url: string, ref: string | null, into: string): Materialised uses files, shell {
-  const probe = catch shell.run(["git", "--version"], { timeout: 10000, env: shell.environ() })
+  const probe = catch git(["--version"])
   if (!probe.ok || probe.value.code != 0) {
     return { ok: false, root: "", commit: null, step: "git", reason: "git is not on PATH \u{2014} install git, or add a folder or archive source" }
   }
-  let args = files.system() == "windows" ? ["git", "-c", "core.longpaths=true"] : ["git"]
-  args.push("clone")
-  args.push("--depth")
-  args.push("1")
-  args.push("--quiet")
-  if (ref != null) {
-    args.push("--branch")
-    args.push(ref)
-  }
-  const cloned = catch shell.run([...args, "--", url, into], { timeout: SOURCE_FETCH_TIMEOUT_MS, env: gitEnv() })
-  if (!cloned.ok || cloned.value.code != 0) {
+  const made = catch cloned(url, ref, into)
+  if (!made.ok || made.value.code != 0) {
     folders.remove(into) catch {}
-    if (!cloned.ok) {
+    if (!made.ok) {
       return { ok: false, root: "", commit: null, step: "clone", reason: `the clone timed out after ${SOURCE_FETCH_TIMEOUT_MS / 1000}s \u{2014} check the network and retry` }
     }
-    return { ok: false, root: "", commit: null, step: "clone", reason: gitFailureLine(cloned.value.stderr, url) }
+    const said = made.value.stderr
+    return { ok: false, root: "", commit: null, step: "clone", reason: ref != null && regex.test(NO_SUCH_REF, said) ? `no branch, tag or commit ${ref} at ${scrubCredentials(url)}` : gitFailureLine(said, url) }
   }
-  const head = catch shell.run(["git", "rev-parse", "HEAD"], { cwd: into, timeout: 10000, env: gitEnv() })
+  const head = catch git(["-C", into, "rev-parse", "HEAD"])
   return { ok: true, root: into, commit: head.ok && head.value.code == 0 ? head.value.stdout.trim() : null, step: "", reason: "" }
 }
 
@@ -213,32 +210,24 @@ function cloneRepository(url: string, ref: string | null, into: string): Materia
   return made
 }
 
-function u16(data: string, at: int): int {
-  return data.charCodeAt(at) | (data.charCodeAt(at + 1) << 8)
-}
-
-function u32(data: string, at: int): int {
-  return u16(data, at) | (u16(data, at + 2) << 16)
-}
-
 function unzipInto(bytes: string, into: string) uses files fails zlib.BadData | files.NotFound | files.Denied {
   let end = bytes.length - 22
-  while (end >= 0 && u32(bytes, end) != 0x06054b50) {
+  while (end >= 0 && byteWords.u32(bytes, end) != 0x06054b50) {
     end -= 1
   }
   if (end < 0) {
     fail zlib.BadData { at: 0 }
   }
-  const count = u16(bytes, end + 10)
-  let at = u32(bytes, end + 16)
+  const count = byteWords.u16(bytes, end + 10)
+  let at = byteWords.u32(bytes, end + 16)
   for (let i = 0; i < count; i += 1) {
-    const method = u16(bytes, at + 10)
-    const compressed = u32(bytes, at + 20)
-    const nameLength = u16(bytes, at + 28)
-    const extraLength = u16(bytes, at + 30)
-    const commentLength = u16(bytes, at + 32)
-    const external = u32(bytes, at + 38)
-    const local = u32(bytes, at + 42)
+    const method = byteWords.u16(bytes, at + 10)
+    const compressed = byteWords.u32(bytes, at + 20)
+    const nameLength = byteWords.u16(bytes, at + 28)
+    const extraLength = byteWords.u16(bytes, at + 30)
+    const commentLength = byteWords.u16(bytes, at + 32)
+    const external = byteWords.u32(bytes, at + 38)
+    const local = byteWords.u32(bytes, at + 42)
     const name = bytes.slice(at + 46, at + 46 + nameLength)
     at += 46 + nameLength + extraLength + commentLength
     if (name.includes("..") || name.startsWith("/")) {
@@ -249,7 +238,7 @@ function unzipInto(bytes: string, into: string) uses files fails zlib.BadData | 
       extensionRecords.makeFolder(target)
       continue
     }
-    const dataAt = local + 30 + u16(bytes, local + 26) + u16(bytes, local + 28)
+    const dataAt = local + 30 + byteWords.u16(bytes, local + 26) + byteWords.u16(bytes, local + 28)
     const raw = bytes.slice(dataAt, dataAt + compressed)
     extensionRecords.makeFolder(paths.dirname(filesPath.style(), target))
     files.write(target, method == 8 ? zlib.inflateRaw(raw) : raw)
@@ -263,7 +252,7 @@ function unzipInto(bytes: string, into: string) uses files fails zlib.BadData | 
 function extractArchive(where: string, remote: bool, format: string, into: string): Materialised uses files, shell, network {
   let bytes = ""
   if (remote) {
-    const got = catch network.request({ method: "GET", url: where, headers: { "user-agent": requestHeaders.getMercuryUserAgent() }, timeoutMs: SOURCE_FETCH_TIMEOUT_MS })
+    const got = catch network.request({ method: "GET", url: where, headers: { "user-agent": requestHeaders.getMercuryUserAgent() }, wholeMs: SOURCE_FETCH_TIMEOUT_MS })
     if (!got.ok) {
       return { ok: false, root: "", commit: null, step: "download", reason: `unreachable ${hostLabel(where)} \u{2014} the request failed` }
     }
@@ -365,8 +354,8 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
     return failed("blocklist", extensionBlocklist.blockReason(blocked))
   }
   if (label != null) {
-    if (!regex.test(extensionManifest.NAME_PATTERN, label)) {
-      return failed("label", `label "${label}" \u{2014} lowercase letters, digits and hyphens only`)
+    if (!extensionManifest.isOffered(label)) {
+      return failed("label", `label "${label}" \u{2014} lowercase letters, digits, hyphens and periods only`)
     }
     if (extensionManifest.isReservedLabel(label)) {
       return failed("label", `"${label}" is a reserved label`)
@@ -377,7 +366,7 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
     return failed("records", `sources.json is ${sourcesRead.error} \u{2014} fix or remove it first`)
   }
   for (const [known, record] of sourcesRead.data) {
-    if (extensionRecords.text(record, "where") == where) {
+    if (jsonvalue.textOf(record.get("where")) == where) {
       return failed("duplicate", `already added as ${known}`)
     }
   }
@@ -425,10 +414,10 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
   let record: Map<string, json.Value> = new Map()
   record.set("kind", input.kind)
   record.set("where", where)
-  record.set("ref", input.kind == "git" ? extensionCatalogue.textValue(input.ref) : null)
+  record.set("ref", input.kind == "git" ? jsonvalue.textOrNull(input.ref) : null)
   record.set("addedAt", now)
   record.set("checkedAt", now)
-  record.set("commit", extensionCatalogue.textValue(made.commit))
+  record.set("commit", jsonvalue.textOrNull(made.commit))
   record.set("lastError", null)
   const error = extensionRecords.updateSources(current => {
     let next = current
@@ -516,13 +505,14 @@ function listSources(now: int): SourceRow[] uses files, shell {
   return rows
 }
 
-function copyTree(from: string, to: string) uses files fails files.NotFound | files.Denied {
+function copyTree(from: string, to: string, root: string) uses files fails files.NotFound | files.Denied {
   const stat = files.stat(from)
   if (stat.kind == "folder") {
     extensionRecords.makeFolder(to)
     for (const entry of files.list(from)) {
-      if (entry.name != ".git") {
-        copyTree(paths.join(filesPath.style(), from, entry.name), paths.join(filesPath.style(), to, entry.name))
+      const path = paths.join(filesPath.style(), from, entry.name)
+      if (entry.name != ".git" && !extensionTree.leaves(root, entry, path)) {
+        copyTree(path, paths.join(filesPath.style(), to, entry.name), root)
       }
     }
     return
@@ -532,7 +522,7 @@ function copyTree(from: string, to: string) uses files fails files.NotFound | fi
   files.chmod(to, stat.mode & 0o777)
 }
 
-function refreshFailed(label: string, record: Map<string, json.Value>, reason: string): RefreshOutcome uses files, shell {
+function refreshFailed(label: string, record: Map<string, json.Value>, reason: string): RefreshOutcome uses files, shell, clock {
   extensionRecords.updateSources(current => {
     let next = current
     let failed: Map<string, json.Value> = new Map()
@@ -543,29 +533,29 @@ function refreshFailed(label: string, record: Map<string, json.Value>, reason: s
     next.set(label, failed)
     return next
   })
-  return { ok: false, label, catalogue: null, updates: [], delisted: [], reason }
+  return { ok: false, catalogue: null, updates: [], delisted: [], reason }
 }
 
 function refreshSource(label: string, progress: (line: string) => void uses screen): RefreshOutcome uses files, shell, network, clock, screen {
   const record = extensionRecords.sourcesOrEmpty().get(label)
   if (record == null) {
-    return { ok: false, label, catalogue: null, updates: [], delisted: [], reason: `no source named ${label}` }
+    return { ok: false, catalogue: null, updates: [], delisted: [], reason: `no source named ${label}` }
   }
   const where = extensionRecords.textOr(record, "where")
   const blocked = extensionBlocklist.matchBlock([label, where])
   if (blocked != null) {
-    return { ok: false, label, catalogue: null, updates: [], delisted: [], reason: extensionBlocklist.blockReason(blocked) }
+    return { ok: false, catalogue: null, updates: [], delisted: [], reason: extensionBlocklist.blockReason(blocked) }
   }
   const kind = extensionRecords.textOr(record, "kind")
   let root = where
-  let commit = extensionRecords.text(record, "commit")
+  let commit = jsonvalue.textOf(record.get("commit"))
   if (kind == "folder") {
-    if (!exists(where)) {
+    if (!folders.exists(where)) {
       return refreshFailed(label, record, `folder missing${itemGap.GAP}${where}`)
     }
   } else {
     const format = archiveFormat(where)
-    const input: SourceInput = kind == "git" ? { kind: "git", where, ref: extensionRecords.text(record, "ref"), remote: true, format: "", reason: "" } : { kind: "archive", where, ref: null, remote: regex.test(REMOTE, where), format: format != "" ? format : "zip", reason: "" }
+    const input: SourceInput = kind == "git" ? { kind: "git", where, ref: jsonvalue.textOf(record.get("ref")), remote: true, format: "", reason: "" } : { kind: "archive", where, ref: null, remote: regex.test(REMOTE, where), format: format != "" ? format : "zip", reason: "" }
     const staging = paths.join(filesPath.style(), extensionPaths.getSourcesDir(), `.refreshing-${shell.self()}-${clock.now()}`)
     progress(kind == "git" ? "fetching\u{2026}" : "downloading\u{2026}")
     const made = materialise(input, staging)
@@ -583,7 +573,7 @@ function refreshSource(label: string, progress: (line: string) => void uses scre
     const old = `${cache}.previous`
     folders.remove(old) catch {}
     try {
-      if (exists(cache)) {
+      if (folders.exists(cache)) {
         files.rename(cache, old)
       }
       files.rename(staging, cache)
@@ -605,7 +595,7 @@ function refreshSource(label: string, progress: (line: string) => void uses scre
     next.set(key, value)
   }
   next.set("checkedAt", dates.iso(clock.now()))
-  next.set("commit", extensionCatalogue.textValue(commit))
+  next.set("commit", jsonvalue.textOrNull(commit))
   next.set("lastError", null)
   extensionRecords.updateSources(current => {
     let all = current
@@ -614,5 +604,5 @@ function refreshSource(label: string, progress: (line: string) => void uses scre
   })
   const count = compared.updates.length
   extensionRecords.logAct(`source checked: ${label} (${count} update${count == 1 ? "" : "s"})`)
-  return { ok: true, label, catalogue, updates: compared.updates, delisted: compared.delisted, reason: "" }
+  return { ok: true, catalogue, updates: compared.updates, delisted: compared.delisted, reason: "" }
 }

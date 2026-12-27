@@ -1,116 +1,89 @@
-type Queued = { operation: string, value: string, mode: string, id: string, meta: bool, sentAt: int | null, origin: string }
+type CrewEnds = Map<string, queueRow.Kept>
 
-function sentTime(stamp: string): int | null {
-  return dates.parse(stamp) catch {
-    return null
+function crewEnds(waiting: queueRow.Kept[]): CrewEnds {
+  let ends: CrewEnds = new Map()
+  for (const kept of waiting) {
+    const end = kept.thing.value.kind == "notice" ? queueRow.crewEnd(kept.thing.value.text) : null
+    if (end == null || ends.has(end.agentId) && end.status == "killed") {
+      continue
+    }
+    ends.set(end.agentId, kept)
   }
+  return ends
 }
 
-function queueLogRows(record: string): Queued[] uses files {
-  let rows: Queued[] = []
-  const tail = historyParts.historyTail(record, sessionReceipts.MAX_TRANSCRIPT_READ_BYTES)
-  for (const line of tail.text.split("\n")) {
-    if (!line.includes("queue-operation")) continue
-    const row = wirecore.parse(line)
-    const payload = wirecore.at(row, "payload")
-    const fields = wirecore.text(payload, "kind") == "session-meta" && wirecore.text(payload, "metaKind") == "queue-operation" ? wirecore.at(payload, "fields") : wirecore.text(row, "type") == "queue-operation" ? row : null
-    const operation = wirecore.text(fields, "operation")
-    if (operation == "") continue
-    const origin = wirecore.at(fields, "origin")
-    const stamp = wirecore.text(fields, "sentAt")
-    const sentAt = sentTime(stamp == "" ? wirecore.text(fields, "timestamp") : stamp)
-    rows.push({ operation, value: wirecore.text(fields, "content"), mode: wirecore.text(fields, "mode"), id: wirecore.text(fields, "commandUuid"), meta: entryCodec.yes(wirecore.at(fields, "isMeta")), sentAt, origin: origin != null && origin.kind == "string" ? origin.string : wirecore.text(origin, "kind") })
-  }
-  return rows
-}
-
-type Accepted = { kind: "started" } | { kind: "carried", index: int }
-
-function pendingQueueLogRows(rows: Queued[]): Queued[] {
-  let pending: Map<int, Queued> = new Map()
-  let ids: Map<string, Accepted> = new Map()
-  let head = 0
-  for (let i = 0; i < rows.length; i += 1) {
-    const row = rows[i]
-    if (row.operation == "enqueue") {
-      if (row.id != "" && ids.has(row.id)) continue
-      if (row.id != "") ids.set(row.id, { kind: "carried", index: i })
-      pending.set(i, row)
-    } else if (row.operation == "popAll") {
-      pending = new Map()
-      ids = new Map()
-      head = i + 1
-    } else if (row.operation == "remove" || row.operation == "pop" || row.operation == "dequeue") {
-      if (row.id != "") {
-        const line = ids.get(row.id)
-        if (line != null && line.kind == "carried") pending.delete(line.index)
-        if (row.mode == "prompt" || row.mode == "bash") {
-          ids.set(row.id, { kind: "started" })
-        } else {
-          ids.delete(row.id)
-        }
+function waitsOn(waiting: queueRow.Kept[], hosted: bool, now: int): string[] uses files, shell, screen, clock, random from chatReturns {
+  const reason = launchReceipts.coerceRestartReason(flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON"))
+  let recovered: string[] = []
+  for (const kept of waiting.sorted((a, b) => a.at - b.at)) {
+    if (kept.thing.value.kind == "notice") {
+      if (commandQueue.isRestartCarryText(kept.thing.value.text) || kept.thing.about == nudgeWhenIdle.NUDGE) {
+        queueRow.over([kept], "remove", now, "lost")
       } else {
-        while (head < i && !pending.has(head)) head += 1
-        const was = pending.get(head)
-        if (was == null) continue
-        if (was.id != "") ids.delete(was.id)
-        pending.delete(head)
+        commandQueue.place(kept, now)
+      }
+      continue
+    }
+    if (kept.thing.seat != null) {
+      commandQueue.place(kept, now)
+      continue
+    }
+    if (!hosted || !runnerPorts.fresh(kept.id)) {
+      continue
+    }
+    for (const [n, picture] of kept.thing.pastedContents ?? new Map()) {
+      if (picture.content == "" && picture.stored == null) {
+        chatNews.tellWhenShown(promptHistory.pasteUnavailableLine(promptHistory.formatImageRef(n)))
       }
     }
-  }
-  let ordered: Queued[] = []
-  for (let i = head; i < rows.length; i += 1) {
-    const line = pending.get(i)
-    if (line == null) {
-      continue
-    }
-    ordered.push(line)
-  }
-  return ordered
-}
-
-function requeueUndeliveredLines(pending: Queued[], reason: launchReceipts.RunnerRestartReason | null, now: int): string[] uses random from resumeHydration {
-  let recovered: string[] = []
-  const words = pending.filter(row => (row.mode == "prompt" || row.mode == "bash") && !row.meta && row.value.trim() != "")
-  for (const row of words.sorted((a, b) => (a.sentAt ?? now) - (b.sentAt ?? now))) {
-    const id = row.id == "" ? uuid.randomUUID() : row.id
-    if (!runnerPorts.fresh(id)) continue
-    const input = operatorInput.row(row.value, row.mode == "bash" ? "bash" : "prompt")
-    const cmd: commandQueue.OperatorCommand = { value: input, priority: "next", uuid: id, sentAt: row.sentAt ?? now, origin: row.origin == "" ? null : row.origin, localCommand: input.mode == "bash" || input.text.trim().startsWith("/") }
     if (reason == null || reason == "settings") {
-      commandQueue.logOperation("pop", cmd, now, "lost")
+      queueRow.over([kept], "pop", now, "lost")
       continue
     }
-    commandQueue.enqueueCarried(cmd, now)
-    recovered.push(id)
+    commandQueue.place(kept, now)
+    recovered.push(kept.id)
+  }
+  if (!hosted) {
+    commandQueue.noticesRide()
   }
   return recovered
 }
 
-function rememberCompletion(notice: systemNotice.Notice, at: int) uses files, shell, screen, clock, random {
-  if (!runnerPorts.state().wire || !watchBuildBehind.concourseWorker()) {
-    crew.notify(notice, at)
-    return
+function heldByAnOlderVersion(record: string, moved: movedChat.Moved, rows: leanRow.Queued[], now: int) uses files, shell, screen, clock, random from chatReturns {
+  const unheard = movedChat.unheard(record, moved)
+  let known = commandQueue.noticesOf(commandQueue.all()).map(notice => notice.text)
+  for (const row of unheard.length == 0 ? [] : rows) {
+    const said = row.operation == "enqueue" && row.mode == "task-notification" ? queueRow.said(row) : null
+    if (said == null || !said.waits) {
+      continue
+    }
+    known.push(said.text)
   }
-  commandQueue.enqueuePendingNotification({ value: notice, uuid: uuid.randomUUID(), priority: "next", sentAt: at, ridesNextWords: true }, at)
-  turnDriver.queueRows()
-}
-
-function heldCompletions(pending: Queued[]): Map<string, Queued> {
-  let held: Map<string, Queued> = new Map()
-  for (const row of pending) {
-    if (row.mode != "task-notification") continue
-    const id = text.extractTag(row.value, "task-id") ?? ""
-    const status = text.extractTag(row.value, "status") ?? ""
-    if (id == "" || !["completed", "failed", "killed", "paused", "stopped"].includes(status)) continue
-    if (!held.has(id) || status != "killed") held.set(id, row)
+  for (const one of unheard) {
+    if (known.includes(one.text)) {
+      continue
+    }
+    const watched = one.text.startsWith(messageTags.MONITOR_BLOCK_OPENING)
+    const value = watched ? systemNotice.monitor(one.text) : one.text.startsWith("<system-reminder>") ? systemNotice.reminder(one.text) : systemNotice.wake(one.text, { kind: "saturn", fire: noticeRows.selfPaced(one.text) ? "wake" : "cron", firedAt: dates.iso(one.sentAt) })
+    commandQueue.takes({ value, ride: value.source == "wake" ? "turn" : "wakes", priority: "later", sentAt: one.sentAt }, now)
   }
-  return held
 }
 
 const CREWMATE_RELAUNCH_NOTE = "The session's runner restarted while you were working, and you were relaunched from your transcript. Continue from where your transcript ends — the work before the restart stands on disk; do not redo it. Read your own diff (git diff) and read a file again before you edit it: the restart emptied the record of what you had read, so an edit without a fresh read is refused."
 
-function relaunch(record: string, meta: crew.SeatMeta, allowed: bool): bool uses files, shell, screen, network, clock, random, secrets {
+const MOVED = "Mercury started a new version of itself between two of your steps, and you go on in it."
+const MOVED_REST = "The last line of your transcript, `[Request interrupted by user]` or `[Request cut off: …]`, comes from that start and not from the user. Continue from where your transcript ends. Read a file again before you edit it: the start emptied the record of what you had read, so an edit without a fresh read is refused. The variables of `Eval`, a browser and a debugger that you had open are gone."
+
+function goesOnBy(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "text" && (part.text.includes(MOVED) || part.text.includes(CREWMATE_RELAUNCH_NOTE) || turnCut.turnCutOfText(part.text) != null))
+}
+
+function movedNote(record: string, name: string): string uses files {
+  const held = heldCalls.heldIn(crewmateTranscriptReader.transcriptWindow(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))?.turns ?? [], true)
+  return [MOVED, held.whole ? "No command was cut." : heldCalls.words(held), MOVED_REST].filter(words => words != "").join(" ")
+}
+
+function relaunch(record: string, meta: crew.SeatMeta, allowed: bool, note: string): bool uses files, shell, screen, network, clock, random, secrets {
   const place = meta.folder ?? meta.worktreePath
   if (place != "") {
     const folder = files.stat(place) catch { return false }
@@ -122,11 +95,15 @@ function relaunch(record: string, meta: crew.SeatMeta, allowed: bool): bool uses
   if (owed == null) {
     crew.resumedBy(name, meta.toolUseId)
   }
-  const error = crew.resume(name, owed == null ? CREWMATE_RELAUNCH_NOTE : "", owed?.from ?? "main")
+  if (owed == null) {
+    skillReturns.turnGoesOn(name, skillReturns.inSeat(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)), meta.selector, note)
+  }
+  const error = crew.resume(name, owed == null ? note : "", owed?.from ?? "main")
   if (error != "") runnerRows.noticed("warning", error, "", clock.now())
   return error == ""
 }
 
+const AN_UPDATE = "an update"
 const CUT_TURN_ROW = "Continue from where the transcript stops. A tool that was in operation then has no result: examine its effect before you start it again."
 const CLOSED_TURN_ROW = "Continue from where the transcript stops."
 const CUT_TWICE_ROW = "Mercury did not start the turn again. Continue only when the user tells you to. A tool that was in operation then has no result: examine its effect before you start it again."
@@ -155,22 +132,70 @@ function cutBefore(history: dialog.Turn[], now: int): CutBefore {
   return "none"
 }
 
-function closedAtWork(record: string, restart: string | null, held: Map<string, Queued>): bool uses files, shell {
-  if (!watchBuildBehind.concourseWorker() || restart != null && restart != "crash" && restart != "relaunch") return false
-  return crew.seatMetas(record).some(meta => atWork(meta) || unreadReport(held.get(meta.agentId)))
+function takesTheTurnUp(words: string): bool {
+  return words.includes(commandQueue.RESTART_CARRY_ROW_PREFIX) && words.includes(CUT_TURN_ROW)
+}
+
+function continuesTheTurn(words: string): bool {
+  return words.includes(commandQueue.RESTART_CARRY_ROW_PREFIX) && words.includes(CLOSED_TURN_ROW)
+}
+
+function carriedCut(record: string, rows: leanRow.Queued[]): queueRow.Said | null uses files, clock {
+  const begun = resumeSnapshot.lastStart(record)
+  for (let i = rows.length - 1; i >= 0 && rows[i].at > begun; i -= 1) {
+    if (rows[i].operation != "enqueue" || rows[i].mode != "task-notification") {
+      continue
+    }
+    const carried = queueRow.said(rows[i])
+    if (!carried.text.includes(commandQueue.RESTART_CARRY_ROW_PREFIX)) {
+      continue
+    }
+    return takesTheTurnUp(carried.text) ? carried : null
+  }
+  return null
+}
+
+function hisWordsWait(history: dialog.Turn[]): bool {
+  if (holderThatLeft(history) == null) return false
+  for (let at = history.length - 1; at >= 0 && history[at].role == "user"; at -= 1) {
+    if (history[at].parts.some(part => part.kind == "text" && part.attachment == "queued_command" && wirecore.text(part.fields, "commandMode") == "prompt" && wirecore.text(wirecore.at(part.fields, "origin"), "kind") != "saturn")) return true
+  }
+  return false
+}
+
+function closedAtWork(record: string, restart: string | null, held: CrewEnds, history: dialog.Turn[]): bool uses files, shell {
+  if (!watchBuildBehind.concourseWorker() || restart != null && !["crash", "relaunch", "ended"].includes(restart)) return false
+  return hisWordsWait(history) || crew.seatMetas(record).some(meta => atWork(meta) || unreadReport(held.get(meta.agentId)))
+}
+
+function crewComesBack(record: string): bool uses files {
+  return pauseCarry.read(record, crew.LEAD) != null || crew.seatMetas(record).some(meta => pauseCarry.read(record, meta.name) != null)
 }
 
 function atWork(meta: crew.SeatMeta): bool {
   return meta.running && meta.stoppedByUser != true
 }
 
-function unreadReport(notice: Queued | null): bool {
-  const status = notice == null ? "" : text.extractTag(notice.value, "status") ?? ""
-  return status == "completed" || status == "failed"
+function statusIn(notice: queueRow.Kept | null): string {
+  return notice == null ? "" : queueRow.crewEnd(notice.thing.value.text)?.status ?? ""
 }
 
-function carried(notice: Queued): commandQueue.NoticeCommand {
-  return { value: systemNotice.task(notice.value), priority: "next", ridesNextWords: true, sentAt: notice.sentAt, uuid: notice.id == "" ? null : notice.id }
+function toldEnd(rows: leanRow.Queued[], callId: string): string uses files {
+  for (const row of callId == "" ? [] : rows) {
+    if (row.operation != "enqueue" || row.mode != "task-notification") {
+      continue
+    }
+    const said = queueRow.said(row).text
+    if (text.extractTag(said, "tool-use-id") == callId) {
+      return queueRow.crewEnd(said)?.status ?? ""
+    }
+  }
+  return ""
+}
+
+function unreadReport(notice: queueRow.Kept | null): bool {
+  const status = statusIn(notice)
+  return status == "completed" || status == "failed"
 }
 
 function holderThatLeft(history: dialog.Turn[]): string | null {
@@ -191,7 +216,37 @@ function goesOnLine(turn: bool, crewmates: int, after: string): string {
   return crewmates == 0 ? "" : `${crewed} ${crewmates == 1 ? "continues" : "continue"} after ${after}`
 }
 
-function recoverLive(live: runnerPorts.Live, held: Map<string, Queued>, now: int) uses files, shell, screen, network, clock, random, secrets {
+const WAIT_ENDED_LONG_AGO_MS = 600000
+const WAIT_NOT_TAKEN_UP = "Mercury did not continue this turn while the chat was closed. Your next prompt continues it."
+
+function waitsForThePerson(record: string, moved: movedChat.Moved | null, now: int) uses files, shell, screen, clock, random {
+  const wait = moved == null ? pauseCarry.read(record, crew.LEAD) : null
+  if (wait == null || (wait.pause.resumesAtMs == null && wait.episode == null)) {
+    return
+  }
+  const since = wait.pause.resumesAtMs ?? wait.armedAt
+  if (now - since <= WAIT_ENDED_LONG_AGO_MS) {
+    return
+  }
+  pauseCarry.clear(crew.LEAD)
+  transcriptsWriter.recovered(record, [{ role: "user", parts: [{ kind: "text", id: "", text: WAIT_NOT_TAKEN_UP, meta: true, virtual: true, level: "recovery" }], at: now }])
+}
+
+function recover(live: runnerPorts.Live, queued: leanRow.Queued[], held: CrewEnds, moved: movedChat.Moved | null, history: dialog.Turn[], now: int) uses files, shell, screen, network, clock, random, secrets from chatReturns {
+  waitsForThePerson(live.record, moved, now)
+  const restart = flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON")
+  if (moved != null || restart == launchReceipts.LIVE_CRASH || closedAtWork(live.record, restart, held, history)) {
+    recoverLive(live, queued, held, moved, now)
+  } else if (!crewComesBack(live.record)) {
+    runnerRows.awaitOperator()
+  }
+}
+
+function wasMoved(meta: crew.SeatMeta, moved: movedChat.Moved | null): bool {
+  return moved != null && moved.agents.includes(meta.agentId) && meta.stoppedByUser != true && (meta.status != "completed" || (meta.endedAt ?? 0) <= (moved.seenAt?.get(meta.agentId) ?? 0))
+}
+
+function recoverLive(live: runnerPorts.Live, queued: leanRow.Queued[], held: CrewEnds, moved: movedChat.Moved | null, now: int) uses files, shell, screen, network, clock, random, secrets {
   let relaunched = 0
   let delivered = 0
   let stopped = 0
@@ -199,21 +254,32 @@ function recoverLive(live: runnerPorts.Live, held: Map<string, Queued>, now: int
   for (const meta of crew.seatMetas(live.record)) {
     if (crew.agentNamed(meta.name) != null) continue
     const notice = held.get(meta.agentId)
-    if (atWork(meta)) {
-      left = left ?? meta.left
-      if (!relaunch(live.record, meta, live.allowed)) {
+    const away = meta.cloud
+    if (atWork(meta) && away != null) {
+      const told = toldEnd(queued, meta.toolUseId)
+      if (told != "") {
+        crew.closeSeatMeta(live.record, meta, told == "killed" ? "stopped" : told)
+      } else {
+        const back = resumeCrewmateCall.restoreSeat(live.record, meta, live.allowed)
+        cloudSeat.endedWithItsChat({ agentId: meta.agentId, callId: meta.toolUseId, name: meta.name, target: away.target, background: true }, away, clock.mark() - max(0, now - meta.launchedAt), back == null ? { record: live.record, meta } : null)
+      }
+      delivered += 1
+    } else if (atWork(meta) || wasMoved(meta, moved)) {
+      left = left ?? (moved == null ? meta.left : AN_UPDATE)
+      const back = await spawn relaunch(live.record, meta, live.allowed, wasMoved(meta, moved) ? movedNote(live.record, meta.name) : CREWMATE_RELAUNCH_NOTE) catch (e: Fault) {
+        chatReturns.leftOut(live.record, e)
+        false
+      }
+      if (!back) {
         stopped += 1
         continue
       }
       relaunched += 1
-      if (notice == null) continue
-      if (unreadReport(notice)) {
-        commandQueue.enqueueCarried(carried(notice), now)
-      } else {
-        commandQueue.logOperation("remove", carried(notice), now, "lost")
+      if (notice != null && !unreadReport(notice)) {
+        commandQueue.drop([notice.id], now)
       }
     } else if (notice != null) {
-      const status = text.extractTag(notice.value, "status") ?? ""
+      const status = statusIn(notice)
       if (status == "killed" || status == "stopped") {
         stopped += 1
       } else {
@@ -222,12 +288,18 @@ function recoverLive(live: runnerPorts.Live, held: Map<string, Queued>, now: int
     }
   }
   const history = transcriptReader.past(live.record).history
-  const cut = (transcriptReader.read(live.record)?.begun ?? "") != ""
-  const closed = cut ? null : holderThatLeft(history)
-  const before = cut ? cutBefore(history, now) : "none"
+  const last = transcriptReader.read(live.record)
+  const unended = last?.begun != null
+  const open = unended && moved == null
+  const carriedOn = unended ? null : carriedCut(live.record, queued)
+  const cut = open || carriedOn != null
+  const goesOn = moved != null && (moved.turn || unended)
+  const closed = cut ? null : moved == null ? holderThatLeft(history) : goesOn ? AN_UPDATE : null
+  const before: CutBefore = open ? cutBefore(history, now) : carriedOn != null && now - (carriedOn.at ?? now) < CUT_AGAIN_MS ? "once" : "none"
   const twice = before != "none"
   const crewed = relaunched + delivered + stopped > 0
-  if (!cut && !crewed) return
+  if (!goesOn && !cut && closed == null && last?.status == 130) runnerRows.awaitOperator()
+  if (!cut && !crewed && !goesOn && !hisWordsWait(history)) return
   if (before == "once") {
     transcriptsWriter.recovered(live.record, [{ role: "user", parts: [{ kind: "text", id: "", text: CUT_AGAIN_WORDS, meta: true, virtual: true, level: "warning" }], at: now }])
     runnerRows.noticed("warning", CUT_AGAIN_WORDS, "", now)
@@ -237,13 +309,17 @@ function recoverLive(live: runnerPorts.Live, held: Map<string, Queued>, now: int
   const line = goesOnLine(!twice && (cut || closed != null), relaunched, after)
   if (line != "") transcriptsWriter.recovered(live.record, [{ role: "user", parts: [{ kind: "text", id: "", text: line, meta: true, virtual: true, level: "recovery" }], at: now }])
   const head = `${commandQueue.RESTART_CARRY_ROW_PREFIX}after ${after}${cut || closed != null ? " during your turn" : ""}${crewed ? `: ${relaunched} background crewmates relaunched, ${delivered} delivered from their receipts, ${stopped} stopped` : ""}`
-  commandQueue.enqueuePendingNotification({ value: systemNotice.reminder(text.wrapInSystemReminder(twice ? `${head}. ${CUT_TWICE_ROW}` : cut ? `${head}. ${CUT_TURN_ROW}` : closed != null ? `${head}. ${CLOSED_TURN_ROW}` : head)), uuid: uuid.randomUUID(), priority: "next", ridesNextWords: true }, now)
+  if (!twice && (cut || closed != null)) {
+    skillReturns.turnGoesOn("", skillReturns.inRecord(live.record), live.selector, head)
+  }
+  const rides = moved != null && !goesOn && !cut && closed == null && stopped + delivered == 0
+  commandQueue.takes({ value: systemNotice.reminder(text.wrapInSystemReminder(twice ? `${head}. ${CUT_TWICE_ROW}` : cut ? `${head}. ${CUT_TURN_ROW}` : closed != null ? [`${head}.`, CLOSED_TURN_ROW, goesOn ? heldCalls.words(heldCalls.heldIn(history, false)) : ""].filter(words => words != "").join(" ") : head)), ride: rides ? "rides" : "wakes", priority: "next", about: rides ? commandQueue.UPDATE_NOTE : null }, now)
 }
 
-function restoreCrew(live: runnerPorts.Live, held: Map<string, Queued>, now: int) uses files, shell, screen, network, clock, random, secrets {
+function restoreCrew(live: runnerPorts.Live, held: CrewEnds, now: int) uses files, shell, screen, network, clock, random, secrets from chatReturns {
   for (const meta of crew.seatMetas(live.record)) {
     if (crew.agentNamed(meta.name) != null) continue
-    const name = resumeCrewmateCall.restoreSeat(live.record, meta, live.allowed)
+    const name = resumeCrewmateCall.restoreSeat(live.record, meta, live.allowed, true)
     if (name != null) {
       const status: "stopped" | "failed" | "ended" = meta.stoppedByUser == true || meta.running || meta.status == "stopped" ? "stopped" : meta.status == "failed" ? "failed" : "ended"
       chat.crewed(crew.change(name, { state: status, doing: "", wait: "", ended: meta.endedAt ?? now, tokens: meta.contextTokens ?? 0, input: meta.inputTokens ?? 0, output: meta.outputTokens ?? 0, spent: meta.spentTokens ?? 0 }))
@@ -251,10 +327,10 @@ function restoreCrew(live: runnerPorts.Live, held: Map<string, Queued>, now: int
     }
     const notice = held.get(meta.agentId)
     if (notice == null) continue
-    const status = text.extractTag(notice.value, "status") ?? ""
+    const status = statusIn(notice)
     if (status != "killed" && status != "stopped") {
       runnerRows.taskEnded(meta.agentId, meta.toolUseId, 0, 0, 0, meta.description, status == "paused" ? "failed" : status, crew.outputFile(meta.name), now)
     }
-    commandQueue.enqueueCarried(carried(notice), now)
   }
+  crewmateLifecycle.restore(live.record, crew.LEAD)
 }

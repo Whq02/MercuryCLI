@@ -70,6 +70,7 @@ door function begun(flow: CompatFlow, work: string): int uses files, shell, netw
 
 door function stopped(token: int) {
   jobs.cancel(token)
+  jobs.release(token)
 }
 
 door function landed(token: int): CompatTurn | null uses files, shell, network, clock, random, screen, secrets {

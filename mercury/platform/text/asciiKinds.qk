@@ -1,0 +1,67 @@
+function blank(c: int): bool {
+  return c == 32 || (c >= 9 && c <= 13)
+}
+
+function digit(c: int): bool {
+  return c >= 48 && c <= 57
+}
+
+function letter(c: int): bool {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+function word(c: int): bool {
+  return letter(c) || digit(c) || c == 95
+}
+
+function letterText(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+}
+
+function wordText(c: string): bool {
+  return letterText(c) || (c >= "0" && c <= "9") || c == "_"
+}
+
+function dnsLabel(label: string): bool {
+  if (label == "" || label.length > 63 || label.startsWith("-") || label.endsWith("-")) {
+    return false
+  }
+  for (let i = 0; i < label.length; i += 1) {
+    const c = label[i]
+    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "-")) {
+      return false
+    }
+  }
+  return true
+}
+
+function lower(c: int): int {
+  return c >= 65 && c <= 90 ? c + 32 : c
+}
+
+function lowerText(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 97 || c > 122) {
+      return false
+    }
+  }
+  return true
+}
+
+function lettersOnly(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    if (!letter(text.charCodeAt(i))) {
+      return false
+    }
+  }
+  return true
+}
+
+function wordByte(c: int): bool {
+  return digit(c) || letter(c) || c == 95 || c == 45
+}
+
+function lowerHex(c: int): bool {
+  return digit(c) || (c >= 97 && c <= 102)
+}

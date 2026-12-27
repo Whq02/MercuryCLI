@@ -1,18 +1,7 @@
 const WIN32_COMPILE_CACHE_DIR_MAX = 200
 
-function utf16Length(text: string): int {
-  let n = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const b = text.charCodeAt(i)
-    if (b < 0x80 || b >= 0xc0) {
-      n += b >= 0xf0 ? 2 : 1
-    }
-  }
-  return n
-}
-
 function compileCacheDirUsable(dir: string): bool uses files {
-  return files.system() != "windows" || dir.startsWith("\\\\?\\") || utf16Length(dir) <= WIN32_COMPILE_CACHE_DIR_MAX
+  return files.system() != "windows" || dir.startsWith("\\\\?\\") || utf8.count(dir) <= WIN32_COMPILE_CACHE_DIR_MAX
 }
 
 function owned(): string | null uses files, shell {

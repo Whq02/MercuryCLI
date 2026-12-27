@@ -1,41 +1,55 @@
+const NEAR = 4
+
+type Hit = { item: int, count: int }
+
+type Place = { scroll: int, hold: pointer.Hold | null }
+
+type Found = { match: matchPositions.MatchPosition, width: int }
+
 type Search = {
   bar: bool,
   query: input.Input,
   committed: string,
-  counts: int[],
-  prefix: int[],
+  hits: Hit[],
   total: int,
   pointer: int,
   ordinal: int,
-  anchor: int,
-  armed: bool,
+  anchor: Place | null,
+  found: Found | null,
   lit: string,
 }
 
-type Transcript = { frozen: int, openedAt: int, before: int, search: Search, exporting: bool, status: string, statusAt: int }
-
-type Layout = { tops: int[], total: int }
+type Transcript = { frozen: int, openedAt: int, before: Place, search: Search, exporting: bool, status: string, statusAt: int }
 
 const EDITOR_STATUS_MS = 4000
 
 const BAR: useSearchInput.Options = { cancels: true, backspaceExitsOnEmpty: false, passthroughCtrlKeys: [], passthroughKeys: [] }
 
 function idle(): Search {
-  return { bar: false, query: input.create(history.create(0)), committed: "", counts: [], prefix: [], total: 0, pointer: -1, ordinal: 0, anchor: -1, armed: false, lit: "" }
+  return { bar: false, query: input.create(history.create(0)), committed: "", hits: [], total: 0, pointer: -1, ordinal: 0, anchor: null, found: null, lit: "" }
 }
 
 function start(): Transcript {
-  return { frozen: -1, openedAt: 0, before: 0, search: idle(), exporting: false, status: "", statusAt: 0 }
+  return { frozen: -1, openedAt: 0, before: { scroll: 0, hold: null }, search: idle(), exporting: false, status: "", statusAt: 0 }
+}
+
+function place(state: AppStateStore.AppState): Place {
+  return { scroll: state.messages.scroll, hold: state.pointer.hold }
+}
+
+function goBack(mut state: AppStateStore.AppState, to: Place) {
+  state.messages.scroll = to.scroll
+  state.pointer.hold = to.hold
 }
 
 function enter(mut state: AppStateStore.AppState) {
-  state.transcript = { ...start(), frozen: CrewmateTranscript.TranscriptSwap(state).history.length, openedAt: state.now, before: state.messages.scroll }
+  state.transcript = { ...start(), frozen: Messages.standing(CrewmateTranscript.TranscriptSwap(state)), openedAt: state.now, before: place(state) }
   state.messages.expanded = true
 }
 
 function exit(mut state: AppStateStore.AppState) {
   state.messages.expanded = false
-  state.messages.scroll = state.transcript.before
+  goBack(state, state.transcript.before)
   state.transcript = start()
 }
 
@@ -54,140 +68,205 @@ function resized(mut state: AppStateStore.AppState) {
   }
 }
 
+function sought(search: Search): string {
+  return search.bar ? search.query.text : search.committed
+}
+
+function rebooked(mut state: AppStateStore.AppState, was: AppStateStore.AppState, width: int, height: int) uses files, clock {
+  Messages.renumbered(state, was, width)
+  const search = state.transcript.search
+  if (sought(search) == "" || CrewmateTranscript.swaps(state)) {
+    return
+  }
+  const before = was.book
+  const standing = Messages.standing(state)
+  const stood = Messages.standing(was)
+  if (!chatBook.sameReading(state.book, before) || standing < stood) {
+    setSearchQuery(state, sought(search), width, height)
+    return
+  }
+  const closed = chatBook.newest(before)
+  if (standing == stood && chatBook.newest(state.book) == closed && state.book.from == before.from && state.busy == was.busy) {
+    return
+  }
+  let desk = Messages.openDesk(state, width)
+  renewed(state, desk, before.from, search.pointer >= 0 && search.pointer < search.hits.length ? Messages.carried(desk, { closed, opening: [] }, search.hits[search.pointer].item) : -1)
+}
+
+function renewed(mut state: AppStateStore.AppState, mut desk: Messages.Desk, first: int, was: int) uses files, clock {
+  const search = state.transcript.search
+  const floor = first * Messages.SPAN_ROWS
+  const hits = search.hits.filter(hit => hit.item < floor).concat(hitsOf(desk, transcriptSearch.parseSearchQuery(sought(search)), first))
+  let total = 0
+  for (const hit of hits) {
+    total += hit.count
+  }
+  const at = hits.findIndex(hit => hit.item >= was)
+  const pointer = at < 0 ? hits.length - 1 : at
+  const stays = pointer >= 0 && hits[pointer].item == was
+  state.transcript.search = { ...search, hits, total, pointer, ordinal: stays ? min(search.ordinal, hits[pointer].count - 1) : 0, found: stays ? search.found : null }
+}
+
 function highlightTextOf(query: string): string {
   return transcriptSearch.parseSearchQuery(query).text
 }
 
-function layout(state: AppStateStore.AppState, width: int): Layout {
-  const tok = useMercuryTokens.tokens()
-  const theme = useMercuryTokens.theme()
-  const list = Messages.rows(state)
-  let tops: int[] = []
-  let total = 0
-  for (let i = 0; i < list.length; i += 1) {
-    tops.push(total)
-    total += Messages.draw(tok, theme, state, list, i, width).length
-  }
-  return { tops, total }
-}
-
-function topOf(scroll: int, total: int, height: int): int {
-  return scroll <= 0 || height < 2 ? max(0, total - height - max(0, scroll)) : max(0, total - scroll - (height - 1))
-}
-
-function scrollFor(top: int, total: int, height: int): int {
-  if (top >= total - height) {
+function current(search: Search): int {
+  if (search.total == 0 || search.pointer < 0) {
     return 0
   }
-  return height < 2 ? total - height - max(0, top) : total - max(0, top) - (height - 1)
+  let before = 0
+  for (const hit of search.hits.slice(0, search.pointer)) {
+    before += hit.count
+  }
+  return min(search.total, before + search.ordinal + 1)
 }
 
-function current(search: Search): int {
-  return search.total == 0 || search.pointer < 0 ? 0 : min(search.total, search.prefix[search.pointer] + search.ordinal + 1)
-}
-
-function seekToMessage(mut state: AppStateStore.AppState, laid: Layout, index: int, ordinal: int, height: int) {
-  if (index < 0 || index >= laid.tops.length) {
+function seekToMessage(mut state: AppStateStore.AppState, mut desk: Messages.Desk, index: int, ordinal: int, height: int) uses files, clock {
+  if (index < 0 || index >= state.transcript.search.hits.length) {
     return
   }
-  state.transcript.search = { ...state.transcript.search, pointer: index, ordinal, armed: true }
-  state.messages.scroll = scrollFor(laid.tops[index], laid.total, height)
+  const last = state.pointer.hold?.last ?? Messages.lastItem(desk)
+  const item = state.transcript.search.hits[index].item
+  const match = matchPositions.placeOf(Messages.linesOf(desk, item), state.transcript.search.lit, ordinal)
+  state.transcript.search = { ...state.transcript.search, pointer: index, ordinal, found: match == null ? null : { match, width: desk.width } }
+  pane.show(desk, state, item, match?.row ?? 0, height, last)
 }
 
-function setSearchQuery(mut state: AppStateStore.AppState, raw: string, width: int, height: int) {
-  const query = transcriptSearch.parseSearchQuery(raw)
-  const counts = transcriptSearch.counts(Messages.rows(state), query)
-  let prefix: int[] = []
+type Hunt = { reach: Messages.Reach, query: transcriptSearch.SearchQuery }
+
+function tallied(hunt: Hunt, number: int): int[] uses files, clock {
+  return chatBook.mayHold(hunt.reach.book, number, hunt.query) ? transcriptSearch.counts(Messages.rowsRead(hunt.reach, number), hunt.query, null) : []
+}
+
+function hitsOf(mut desk: Messages.Desk, query: transcriptSearch.SearchQuery, first: int = 0): Hit[] uses files, clock {
+  if (query.text == "" && !query.structured) {
+    return []
+  }
+  const hunt: Hunt = { reach: Messages.reachOf(desk), query }
+  const older = range(first, max(first, min(desk.last, desk.state.book.from)))
+  let found: int[][] = []
+  for (const number of older) {
+    found.push(arena tallied(hunt, number))
+  }
+  for (let number = first + older.length; number <= desk.last; number += 1) {
+    found.push(transcriptSearch.counts(Messages.sheetOf(desk, number).rows, query, desk.state.book.contents))
+  }
+  let hits: Hit[] = []
+  for (let at = 0; at < found.length; at += 1) {
+    for (let i = 0; i < found[at].length; i += 1) {
+      if (found[at][i] > 0) hits.push({ item: (first + at) * Messages.SPAN_ROWS + i, count: found[at][i] })
+    }
+  }
+  return hits
+}
+
+function nearestHit(mut desk: Messages.Desk, hits: Hit[], from: pane.Spot): int uses files, clock {
+  const below = hits.findIndex(hit => hit.item > from.item)
+  const above = below < 0 ? hits.length - 1 : below - 1
+  if (below < 0 || above < 0) {
+    return max(below, above)
+  }
+  const own = from.item / Messages.SPAN_ROWS
+  const over = own - hits[above].item / Messages.SPAN_ROWS
+  const under = hits[below].item / Messages.SPAN_ROWS - own
+  if (max(over, under) > NEAR) {
+    return under <= over ? below : above
+  }
+  let up = from.item
+  let climbed = from.line
+  let down = Messages.itemAfter(desk, from.item)
+  let descended = Messages.linesOf(desk, from.item).length - from.line
+  while (true) {
+    if (down == hits[below].item && descended <= climbed) {
+      return below
+    }
+    if (up == hits[above].item && climbed < descended) {
+      return above
+    }
+    if (up != hits[above].item && climbed <= descended || down == hits[below].item) {
+      up = Messages.itemBefore(desk, up)
+      climbed += Messages.linesOf(desk, up).length
+    } else {
+      descended += Messages.linesOf(desk, down).length
+      down = Messages.itemAfter(desk, down)
+    }
+  }
+  return above
+}
+
+function setSearchQuery(mut state: AppStateStore.AppState, raw: string, width: int, height: int) uses files, clock {
+  let desk = Messages.openDesk(state, width)
+  const hits = hitsOf(desk, transcriptSearch.parseSearchQuery(raw))
   let total = 0
-  for (const count of counts) {
-    prefix.push(total)
-    total += count
+  for (const hit of hits) {
+    total += hit.count
   }
+  state.transcript.search = { ...state.transcript.search, hits, total, pointer: -1, ordinal: 0, found: null, lit: highlightTextOf(raw) }
+  seekNearest(state, desk, height)
+}
+
+function seekNearest(mut state: AppStateStore.AppState, mut desk: Messages.Desk, height: int) uses files, clock {
+  const hits = state.transcript.search.hits
   const anchor = state.transcript.search.anchor
-  state.transcript.search = { ...state.transcript.search, counts, prefix, total, pointer: -1, ordinal: 0, armed: false }
-  if (total == 0) {
-    if (anchor >= 0) {
-      state.messages.scroll = anchor
-    }
+  if (hits.length == 0) {
+    if (anchor != null) goBack(state, anchor)
     return
   }
-  const laid = layout(state, width)
-  const reference = topOf(anchor >= 0 ? anchor : state.messages.scroll, laid.total, height)
-  let best = -1
-  let bestDistance = Messages.TOP
-  for (let i = 0; i < counts.length && i < laid.tops.length; i += 1) {
-    const distance = Math.abs(laid.tops[i] - reference)
-    if (counts[i] > 0 && distance <= bestDistance) {
-      bestDistance = distance
-      best = i
-    }
-  }
-  if (best >= 0) {
-    seekToMessage(state, laid, best, max(0, counts[best] - 1), height)
-  }
+  const from = anchor ?? place(state)
+  const best = nearestHit(desk, hits, pane.topOf(desk, from.scroll, from.hold, height))
+  seekToMessage(state, desk, best, max(0, hits[best].count - 1), height)
 }
 
-function step(mut state: AppStateStore.AppState, direction: int, width: int, height: int) {
+function step(mut state: AppStateStore.AppState, direction: int, width: int, height: int) uses files, clock {
+  const stood = state.transcript.search
+  let desk = Messages.openDesk(state, width)
+  if (state.busy || CrewmateTranscript.swaps(state)) {
+    renewed(state, desk, state.book.from, stood.pointer >= 0 && stood.pointer < stood.hits.length ? stood.hits[stood.pointer].item : -1)
+  }
   const search = state.transcript.search
-  if (search.total == 0) {
+  if (search.hits.length == 0) {
     return
   }
-  const laid = layout(state, width)
-  const count = search.pointer >= 0 && search.pointer < search.counts.length ? search.counts[search.pointer] : 0
+  const count = search.pointer >= 0 && search.pointer < search.hits.length ? search.hits[search.pointer].count : 0
   const next = search.ordinal + direction
-  if (search.pointer >= 0 && next >= 0 && next < count) {
-    seekToMessage(state, laid, search.pointer, next, height)
+  if (next >= 0 && next < count) {
+    seekToMessage(state, desk, search.pointer, next, height)
     return
   }
-  const many = min(search.counts.length, laid.tops.length)
-  let pointer = search.pointer
-  for (let tries = 0; tries < many; tries += 1) {
-    pointer = (pointer + direction + many) % many
-    if (search.counts[pointer] > 0) {
-      seekToMessage(state, laid, pointer, direction < 0 ? max(0, search.counts[pointer] - 1) : 0, height)
-      return
-    }
-  }
-  state.transcript.search = { ...search, armed: false }
+  const pointer = (search.pointer + direction + search.hits.length) % search.hits.length
+  seekToMessage(state, desk, pointer, direction < 0 ? max(0, search.hits[pointer].count - 1) : 0, height)
 }
 
-function preview(mut state: AppStateStore.AppState, raw: string, width: int, height: int) {
-  setSearchQuery(state, raw, width, height)
-  state.transcript.search.lit = highlightTextOf(raw)
-}
-
-function commit(mut state: AppStateStore.AppState, raw: string, width: int, height: int) {
-  const found = state.transcript.search.total
+function commit(mut state: AppStateStore.AppState, raw: string, width: int, height: int) uses files, clock {
   state.transcript.search.bar = false
-  if (raw == "" || found == 0) {
+  if (raw == "" || state.transcript.search.total == 0) {
     state.transcript.search.committed = ""
     setSearchQuery(state, "", width, height)
-    state.transcript.search.lit = ""
     return
   }
   state.transcript.search.committed = raw
-  setSearchQuery(state, raw, width, height)
-  state.transcript.search.lit = highlightTextOf(raw)
+  let desk = Messages.openDesk(state, width)
+  seekNearest(state, desk, height)
 }
 
-function cancel(mut state: AppStateStore.AppState, width: int, height: int) {
+function cancel(mut state: AppStateStore.AppState, width: int, height: int) uses files, clock {
   const committed = state.transcript.search.committed
   state.transcript.search.bar = false
   setSearchQuery(state, "", width, height)
   if (committed != "") {
     setSearchQuery(state, committed, width, height)
   }
-  state.transcript.search.lit = highlightTextOf(committed)
 }
 
 function scrolled(mut state: AppStateStore.AppState, key: keys.Key): bool {
   if (key.name == "pageup" || key.name == "pagedown" || (key.ctrl && (key.name == "home" || key.name == "end")) || (key.alt && key.name == "down") || Messages.notch(key) != 0) {
-    state.transcript.search.armed = false
+    state.transcript.search.found = null
   }
   return false
 }
 
-function searching(mut state: AppStateStore.AppState, key: keys.Key, width: int, height: int): bool {
+function searching(mut state: AppStateStore.AppState, key: keys.Key, width: int, height: int): bool uses files, clock {
   if (key.name == "pageup" || key.name == "pagedown" || key.name == "mouse" || key.name == "focus" || key.name == "blur") {
     return scrolled(state, key)
   }
@@ -201,13 +280,13 @@ function searching(mut state: AppStateStore.AppState, key: keys.Key, width: int,
       cancel(state, width, height)
     case "edit":
       if (typed.input.text != before) {
-        preview(state, typed.input.text, width, height)
+        setSearchQuery(state, typed.input.text, width, height)
       }
   }
   return true
 }
 
-function press(mut state: AppStateStore.AppState, key: keys.Key, width: int, height: int): bool {
+function press(mut state: AppStateStore.AppState, key: keys.Key, width: int, height: int): bool uses files, clock {
   const search = state.transcript.search
   if (search.bar) {
     return searching(state, key, width, height)
@@ -223,18 +302,18 @@ function press(mut state: AppStateStore.AppState, key: keys.Key, width: int, hei
     case "escape":
       exit(state)
     case "up":
-      state.transcript.search.armed = false
+      state.transcript.search.found = null
       state.messages.scroll = min(Messages.TOP, state.messages.scroll + 1)
     case "down":
-      state.transcript.search.armed = false
+      state.transcript.search.found = null
       state.messages.scroll = max(0, state.messages.scroll - 1)
     case "pageup", "pagedown", "mouse", "focus", "blur":
       return scrolled(state, key)
     case "text":
       switch (key.text) {
         case "/":
-          state.transcript.search = { ...search, bar: true, query: { ...input.create(history.create(0)), cut: state.composer.input.cut }, anchor: state.messages.scroll }
-          preview(state, "", width, height)
+          state.transcript.search = { ...search, bar: true, query: { ...input.create(history.create(0)), cut: state.composer.input.cut }, anchor: place(state) }
+          setSearchQuery(state, "", width, height)
         case "n", "N":
           if (search.committed != "" && search.total > 0) {
             step(state, key.text == "n" ? 1 : -1, width, height)
@@ -254,24 +333,24 @@ function press(mut state: AppStateStore.AppState, key: keys.Key, width: int, hei
   return true
 }
 
-function highlighted(rows: string[], zones: click.Zone[], state: AppStateStore.AppState, view: pane.Pane, columns: int): string[] {
+function highlighted(rows: string[], zones: click.Zone[], state: AppStateStore.AppState, view: pane.Pane, columns: int): string[] uses files, clock {
   const search = state.transcript.search
   if (!state.messages.expanded || search.lit == "") {
     return rows
   }
   const out = searchHighlight.applySearchHighlight(rows, zones, search.lit)
-  const list = Messages.rows(state)
-  if (!search.armed || search.pointer < 0 || search.pointer >= list.length) {
+  const found = search.found
+  const wanted = found != null && search.pointer >= 0 && search.pointer < search.hits.length ? search.hits[search.pointer].item : -1
+  if (found == null || !view.items.includes(wanted)) {
     return out
   }
-  const item = click.read(Messages.draw(useMercuryTokens.tokens(), useMercuryTokens.theme(), state, list, search.pointer, view.width))
-  const positions = matchPositions.scanPositions(item.rows, item.zones, search.lit)
-  if (positions.length == 0) {
+  let desk = Messages.openDesk(state, view.width)
+  const match = found.width == view.width ? found.match : matchPositions.placeOf(Messages.linesOf(desk, wanted), search.lit, search.ordinal)
+  if (match == null) {
     return out
   }
-  const match = positions[min(search.ordinal, positions.length - 1)]
   for (let r = 0; r < view.items.length; r += 1) {
-    if (view.items[r] == search.pointer && view.lines[r] == match.row) {
+    if (view.items[r] == wanted && view.lines[r] == match.row) {
       return matchPositions.applyPositionedHighlight(out, columns, { ...match, row: 0 }, view.top + view.lead + r, view.left, colorize.paintDepth(state.depth) == "none" || colorize.paintDepth(state.depth) == "mono")
     }
   }
@@ -292,25 +371,49 @@ function TranscriptSearchBar(search: Search, columns: int): string[] {
   return [click.unselectable(color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderSubtle)), click.unselectable(row)]
 }
 
-function plainTranscript(state: AppStateStore.AppState, width: int): string {
-  const whole = { ...state, transcript: { ...state.transcript, frozen: -1 } }
-  const tok = useMercuryTokens.tokens()
-  const theme = useMercuryTokens.theme()
-  const list = Messages.rows(whole)
+type Written = { path: string, failure: string }
+
+function writtenTranscript(state: AppStateStore.AppState, width: int, now: int): Written uses files, shell, clock {
+  const path = privateCopies.written("transcripts", "text", `mercury-transcript-${now}.md`, "") catch (e) {
+    return { path: "", failure: `render failed: ${e}` }
+  }
+  let desk = Messages.openDesk({ ...state, transcript: { ...state.transcript, frozen: -1 } }, width)
   let lines: string[] = []
-  for (let i = 0; i < list.length; i += 1) {
-    for (const row of click.read(Messages.draw(tok, theme, whole, list, i, width)).rows) {
+  let begun = false
+  let item = Messages.firstItem(desk)
+  let own = item / Messages.SPAN_ROWS
+  while (item >= 0) {
+    const drawn = click.read(Messages.linesOf(desk, item)).rows
+    const number = item / Messages.SPAN_ROWS
+    if (number != own) {
+      if (lines.length > 0) {
+        files.append(path, (begun ? "\n" : "") + lines.join("\n")) catch (e) {
+          return { path, failure: `render failed: ${e}` }
+        }
+        begun = true
+        lines = []
+      }
+      for (let left = own; left < number; left += 1) {
+        Messages.forget(desk, left)
+      }
+      own = number
+    }
+    for (const row of drawn) {
       lines.push(wrap.plain(row).trimEnd())
     }
+    item = Messages.itemAfter(desk, item)
   }
-  return lines.join("\n")
+  files.append(path, (begun ? "\n" : "") + lines.join("\n")) catch (e) {
+    return { path, failure: `render failed: ${e}` }
+  }
+  return { path, failure: "" }
 }
 
-function exportTranscriptToEditor(text: string, now: int): string uses files, shell, screen, clock, random {
-  const filePath = paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-transcript-${now}.md`)
-  files.write(filePath, text) catch (e) {
-    return `render failed: ${e}`
+function exportTranscriptToEditor(written: Written): string uses files, shell, screen, clock, random {
+  if (written.failure != "") {
+    return written.failure
   }
+  const filePath = written.path
   if (externalEditor.openFileInExternalEditor(filePath, null)) {
     return `opening ${filePath}`
   }

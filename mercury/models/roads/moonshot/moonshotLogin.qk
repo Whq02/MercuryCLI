@@ -1,9 +1,3 @@
-function figure(value: float): string {
-  const whole = Math.round(value)
-  const back: float = whole
-  return back == value ? `${whole}` : `${value}`
-}
-
 function storeMoonshotApiKeyLogin(key: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
   const probe = moonshotUsageState.fetchMoonshotBalance(key)
   if (probe.state == "refused") {
@@ -15,7 +9,7 @@ function storeMoonshotApiKeyLogin(key: string): compatRoadLogin.Stored uses file
   }
   const shadowNote = signin.shadowOf(["MOONSHOT_API_KEY"]) != "" ? " NOTE: MOONSHOT_API_KEY is set in the environment and WINS over the store this session." : moonshotAccounts.connected() ? " NOTE: the Kimi sign-in outranks the stored key \u{2014} \u{232b} on the Kimi slot in /accounts makes the key the active source." : ""
   if (probe.state == "confirmed") {
-    return { ok: true, stored: true, receipt: `Moonshot API key stored (auth-scoped, mode 600)${itemGap.GAP}balance USD ${figure(probe.balance.availableBalance)} (provider-stated). Requests ride api.moonshot.ai under usage-based billing; the Kimi rows join /model.${shadowNote}` }
+    return { ok: true, stored: true, receipt: `Moonshot API key stored (auth-scoped, mode 600)${itemGap.GAP}balance USD ${`${probe.balance.availableBalance}`} (provider-stated). Requests ride api.moonshot.ai under usage-based billing; the Kimi rows join /model.${shadowNote}` }
   }
   return { ok: true, stored: true, receipt: `Moonshot API key stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the platform could not confirm it (${probe.message}); the first turn refuses if the key is wrong.${shadowNote}` }
 }
@@ -34,7 +28,7 @@ function kimiUsageReceiptLine(usage: moonshotUsageState.KimiManagedUsage, zone: 
   const reset = resets != null ? `${itemGap.GAP}resets ${usageLines.stampWords(resets, zone)}` : ""
   const ratio = window.usedRatio
   if (ratio != null) {
-    return `usage ${window.name ?? "window"} ${Math.round(ratio * 100.0)}%${reset}`
+    return `usage ${window.name ?? "window"} ${usagePercent.whole(usagePercent.ofShare(ratio))}%${reset}`
   }
   const used = window.used
   const limit = window.limit
@@ -42,7 +36,7 @@ function kimiUsageReceiptLine(usage: moonshotUsageState.KimiManagedUsage, zone: 
     return "usage endpoint answered (no figures stated)"
   }
   const share: float = used
-  const pct = limit > 0 ? ` (${Math.round(share * 100.0 / limit)}%)` : ""
+  const pct = limit > 0 ? ` (${usagePercent.whole(usagePercent.ofShare(share / limit))}%)` : ""
   const name = window.name
   return `usage ${name != null ? `${name} ` : ""}${used}/${limit}${pct}${reset}`
 }

@@ -33,21 +33,10 @@ const NAMED: Map<string, int> = {
   brightblack: 0x5e6d68, brightred: 0xde4a35, brightgreen: 0x2ecc71, brightyellow: 0xf1c40f, brightbrown: 0xf1c40f, brightblue: 0x5dade2, brightmagenta: 0xbb8fce, brightcyan: 0x7fd6e6, brightwhite: 0xffffff
 }
 
-function join(base: string, tail: string): string uses files {
-  return paths.join(filesPath.style(), base, tail)
-}
-
-function isFile(path: string): bool uses files {
-  const stat = files.stat(path) catch {
-    return false
-  }
-  return stat.kind == "file"
-}
-
 function checkoutRoot(from: string): string | null uses files {
   let dir = from
   for (let depth = 0; depth < CHECKOUT_WALK_DEPTH; depth += 1) {
-    if (isFile(join(dir, CHECKOUT_MARKER)) && folders.folder(join(dir, "mercury"))) {
+    if (quietly.isFile(filesPath.join(dir, CHECKOUT_MARKER)) && folders.folder(filesPath.join(dir, "mercury"))) {
       return dir
     }
     const parent = paths.dirname(filesPath.style(), dir)
@@ -78,7 +67,7 @@ function scratchHome(): string uses files, shell, random fails Failed {
       for (const b of random.bytes(8)) {
         suffix += NAME_LETTERS[b % NAME_LETTERS.length]
       }
-      const path = join(base, `render-tui-${suffix}`)
+      const path = filesPath.join(base, `render-tui-${suffix}`)
       if (!folders.exists(path)) {
         files.mkdir(path)
         files.chmod(path, 0o700)
@@ -92,7 +81,7 @@ function scratchHome(): string uses files, shell, random fails Failed {
 }
 
 function configHome(home: string): string uses files {
-  return files.system() == "windows" ? join(home, "Quicksilver") : join(home, ".quicksilver")
+  return files.system() == "windows" ? filesPath.join(home, "Quicksilver") : filesPath.join(home, ".quicksilver")
 }
 
 function trustKeys(root: string): string[] uses files {
@@ -126,7 +115,7 @@ function seedConfig(home: string, root: string) uses files, shell fails Failed {
   const folder = configHome(home)
   try {
     folders.make(folder)
-    files.write(join(folder, ".mercury.json"), json.stringify({ kind: "map", map: config }))
+    files.write(filesPath.join(folder, ".mercury.json"), json.stringify({ kind: "map", map: config }))
   } catch (e: files.NotFound | files.Denied) {
     fail Failed { message: `${e.path} could not be written` }
   }

@@ -1,0 +1,99 @@
+type Records = { arms: int[], first: Map<int, int>, private: Map<int, bool> }
+
+function scalar(t: schema.Tree, arm: int): bool {
+  if (t.nodes[arm].tag != tag.ARM || t.nodes[arm].target != "") { return false }
+  for (const field of t.nodes[arm].kids) {
+    if (!typekey.primitive(t.nodes[field].ty) || t.nodes[t.nodes[field].kids[0]].tag != tag.TYPE_NAME) { return false }
+  }
+  return true
+}
+
+function whole(t: schema.Tree, mut seen: Records, ty: int) {
+  if (ty > 0) { seen.arms[typekey.base(t, ty)] = -1 }
+}
+
+function elsewhere(t: schema.Tree, mut seen: Records, id: int) {
+  if (id < 0) { return }
+  whole(t, seen, t.nodes[id].ty)
+  for (const kid of t.nodes[id].kids) { elsewhere(t, seen, kid) }
+}
+
+function recordsOf(t: schema.Tree, b: schema.Table): Records {
+  let seen: Records = { arms: [], first: new Map(), private: b.private }
+  if (b.mains.length == 0 || t.verified.size > 0) { return seen }
+  const home = statements.home(t, b)
+  for (let i = 0; i < t.types.length; i += 1) { seen.arms.push(-1) }
+  for (const id of t.roots) {
+    if (t.nodes[id].tag != tag.TYPE_DECL || t.nodes[id].kids.length != 1 || t.nodes[id].target != "" || !b.private.has(id) || !uncalled.owned(t, home, id)) { continue }
+    const arm = t.nodes[id].kids[0]
+    const ty = t.nodes[id].ty
+    if (ty > 0 && arm >= 0 && scalar(t, arm)) { seen.arms[ty] = arm }
+  }
+  for (let ty = 1; ty < t.types.length; ty += 1) {
+    if (t.forms[ty] == typekey.LIST) { whole(t, seen, typekey.element(t, ty)) }
+    if (t.forms[ty] == typekey.MAP) { whole(t, seen, typekey.value(t, ty)) }
+    if (t.forms[ty] == typekey.JOB) { whole(t, seen, typekey.find(t, jobtypes.result(t.types[ty]))) }
+  }
+  for (const sig of t.sigs) {
+    whole(t, seen, sig.result)
+    for (const param of sig.params) { whole(t, seen, param) }
+  }
+  for (const arm of t.arms) {
+    for (const field of t.nodes[arm].kids) { whole(t, seen, t.nodes[field].ty) }
+  }
+  for (const id of t.roots) {
+    const kind = t.nodes[id].tag
+    if (kind == tag.GLOBAL || kind == tag.MEMORY) { elsewhere(t, seen, id) }
+    if (kind != tag.FN) { continue }
+    if (!b.private.has(id)) { whole(t, seen, t.nodes[id].ty) }
+    for (const param of callers.paramsOf(t, id)) { elsewhere(t, seen, param) }
+  }
+  return seen
+}
+
+function constructor(t: schema.Tree, mut seen: Records, arm: int, id: int) {
+  for (const entry of t.nodes[id].kids) {
+    const field = records.find(t, t.nodes[arm].kids, t.nodes[entry].text)
+    if (field < 0 || t.nodes[entry].kids.length != 1) { continue }
+    const value = t.nodes[entry].kids[0]
+    if (!unused.quiet(t, value)) { seen.first.set(field, -1) }
+    else if (!seen.first.has(field)) { seen.first.set(field, entry) }
+  }
+}
+
+function value(t: schema.Tree, mut seen: Records, fn: int, id: int, parent: int) {
+  const ty = t.nodes[id].ty
+  const kind = t.nodes[id].tag
+  if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.TYPE_NAME) { return }
+  const arm = seen.arms[ty]
+  if (parent < 0 || !seen.private.has(fn) || (t.nodes[id].m & 15) != 0) { whole(t, seen, ty); return }
+  if (kind == tag.RECORD_LIT && t.nodes[id].ref == arm) {
+    constructor(t, seen, arm, id)
+  } else if (kind != tag.NAME && !(kind == tag.CALL && seen.private.has(t.nodes[id].ref))) {
+    whole(t, seen, ty)
+    return
+  }
+  const up = t.nodes[parent].tag
+  if ((up == tag.LET_DECL || up == tag.CONST_DECL) && t.nodes[parent].ty == ty && t.nodes[parent].kids[1] == id) { return }
+  if (up == tag.RETURN_STMT && t.nodes[fn].ty == ty) { return }
+  if (up == tag.MEMBER && t.nodes[parent].kids[0] == id) {
+    const field = records.find(t, t.nodes[arm].kids, t.nodes[parent].text)
+    if (field >= 0) { seen.first.set(field, -1); return }
+  }
+  whole(t, seen, ty)
+}
+
+function errors(t: schema.Tree, seen: Records): string[] {
+  let errors: string[] = []
+  for (const arm of seen.arms) {
+    if (arm < 0) { continue }
+    for (const field of t.nodes[arm].kids) {
+      const at = seen.first.get(field)
+      if (at == null || at < 0) { continue }
+      if (errors.length >= uncalled.MOST) { return errors }
+      const place = diag.where(t, t.nodes[at].tok)
+      errors.push(diag.at(t, t.nodes[field].tok, `remove field ${t.nodes[field].text} and its value from ${t.types[t.nodes[arm].ty]}: ${place} writes it and nothing reads it`))
+    }
+  }
+  return errors
+}

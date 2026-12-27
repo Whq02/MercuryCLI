@@ -9,8 +9,10 @@ const SCHEMA_PATH = regex.compile("(?:^|[\\s'\"`.])((?:properties|items|prefixIt
 const SERVER_REFUSALS_MOST = 8
 const PROVIDER_WORDS_MOST = 100
 
+type Told = { line: string, leftOut?: string[] }
+
 cache(1024) let refused: Map<string, string> = new Map()
-cache(64) let untold: Map<string, string[]> = new Map()
+cache(64) let untold: Map<string, Told[]> = new Map()
 
 function keyOf(model: string, name: string): string {
   return `${engineModel.parseUserSpecifiedModel(model)} ${name}`
@@ -24,11 +26,11 @@ door function takeOut(model: string, tool: dialog.Tool) {
   refused.set(keyOf(model, tool.name), tool.schema)
 }
 
-door function tell(seat: string, line: string) {
-  untold.set(seat, [...(untold.get(seat) ?? []), line])
+door function tell(seat: string, line: string, leftOut?: string[]) {
+  untold.set(seat, [...(untold.get(seat) ?? []), { line, leftOut }])
 }
 
-door function takeUntold(seat: string): string[] {
+door function takeUntold(seat: string): Told[] {
   const lines = untold.get(seat) ?? []
   untold.delete(seat)
   return lines
@@ -86,7 +88,7 @@ function namesRefused(request: dialog.Request, words: string): string[] uses fil
   return toolEconomy.toolsOnTheWire(plan).filter(tool => holds(wirecore.parse(tool.schema), steps)).map(tool => tool.name).reverse()
 }
 
-function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fault): bool uses files, shell, clock, random, screen {
+function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fault): bool uses files, shell, clock, random, screen, secrets {
   if (fault.inStream != true && !REFUSED_STATUSES.includes(fault.status ?? 0)) {
     return false
   }
@@ -107,7 +109,7 @@ function leftOut(target: route.Target, request: dialog.Request, fault: dialog.Fa
       takeOut(request.model, each)
     }
   }
-  const provider = routeLaw.providerDisplayName(target.family)
+  const provider = compatChatCallModel.providerName(target)
   const lost = whole ? `more than ${SERVER_REFUSALS_MOST - 1} tools of the MCP server ${server}. The chat goes on without this server.` : `the tool ${info?.toolName ?? tool.name} of the MCP server ${server}. The chat goes on without this tool.`
   tell(request.seat ?? "", `${provider} refuses ${lost} ${provider} said: ${truncate.truncate(words, PROVIDER_WORDS_MOST, true)}`)
   return true

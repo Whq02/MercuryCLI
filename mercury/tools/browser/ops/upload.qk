@@ -84,23 +84,19 @@ door function takeChecked(owner: string): Checked | null {
   return noted
 }
 
-function fileCount(n: int): string {
-  return prompts.browserFileCount(n)
-}
-
 function heldWords(held: HeldFile[]): string {
   let shown: string[] = []
   for (const file of held.slice(0, 5)) {
     shown.push(prompts.browserHeldFile(file.name, page.bytesWords(file.size), file.type))
   }
-  return prompts.browserHeldWords(fileCount(held.length), shown, held.length - shown.length)
+  return prompts.browserHeldWords(prompts.browserFileCount(held.length), shown, held.length - shown.length)
 }
 
 function heldOf(value: json.Value): HeldFile[] {
   let out: HeldFile[] = []
   if (value != null && value.kind == "list") {
     for (const item of value.list) {
-      out.push({ name: cdp.text(item, "name"), size: cdp.whole(item, "size"), type: cdp.text(item, "type") })
+      out.push({ name: wirecore.text(item, "name"), size: cdp.whole(item, "size"), type: wirecore.text(item, "type") })
     }
   }
   return out
@@ -109,9 +105,9 @@ function heldOf(value: json.Value): HeldFile[] {
 function uploadCall(input: opsSchema.Input): string {
   let given: string[] = []
   for (const file of input.files ?? []) {
-    given.push(cdp.quote(file))
+    given.push(wirecore.quote(file))
   }
-  return `[${cdp.quote(input.tab ?? sessionShapes.MAIN_TAB)},${opsSchema.frameJson(input)},${cdp.quote(input.selector ?? "")},[${given.join(",")}]]`
+  return `[${wirecore.quote(input.tab ?? sessionShapes.MAIN_TAB)},${opsSchema.frameJson(input)},${wirecore.quote(input.selector ?? "")},[${given.join(",")}]]`
 }
 
 function takeCheckedUpload(owner: string, input: opsSchema.Input): browserUploads.UploadSource[] | null {
@@ -141,23 +137,24 @@ function judgeUploadSources(owner: string, input: opsSchema.Input, cwd: string, 
     }
   }
   const resolved = browserUploads.resolveUploadSources(resolvable, cwd)
-  if (resolved.refusal.today == "") {
-    let judged: permissions.PermissionResult[] = []
-    for (const source of resolved.sources) {
-      for (const member of source.members) {
-        judged.push(filesystem.checkReadPermissionForTool({ name: "Read", path: member.path }, null, context))
-      }
+  if (resolved.refusal.today != "") {
+    return { deny: browserActionText.uploadRefused(resolved.refusal).text, ask: null }
+  }
+  let judged: permissions.PermissionResult[] = []
+  for (const source of resolved.sources) {
+    for (const member of source.members) {
+      judged.push(judgedReads.decided(member.path, member.real, context))
     }
-    for (const decision of judged) {
-      if (decision.behavior == "deny") {
-        return { deny: decision.message, ask: null }
-      }
+  }
+  for (const decision of judged) {
+    if (decision.behavior == "deny") {
+      return { deny: decision.message, ask: null }
     }
-    noteCheckedUpload(owner, { call: uploadCall(input), sources: resolved.sources })
-    for (const decision of judged) {
-      if (decision.behavior == "ask") {
-        asks.push(decision)
-      }
+  }
+  noteCheckedUpload(owner, { call: uploadCall(input), sources: resolved.sources })
+  for (const decision of judged) {
+    if (decision.behavior == "ask") {
+      asks.push(decision)
     }
   }
   if (asks.length == 0) {
@@ -194,7 +191,7 @@ function pollHeld(mut w: sessionShapes.World, s: int, found: opsTargets.Found, w
   const until = clock.awake() + (deadline < 5000 ? deadline : 5000)
   let held: HeldFile[] = []
   while (true) {
-    held = heldOf(cdp.field(opsTargets.onFound(w, s, found, HELD_OF, []), "value"))
+    held = heldOf(wirecore.at(opsTargets.onFound(w, s, found, HELD_OF, []), "value"))
     if (held.length >= wanted || clock.awake() >= until) {
       return held
     }
@@ -211,56 +208,50 @@ function frameSession(w: sessionShapes.World, s: int, frame: string): string {
 function setInputFiles(mut w: sessionShapes.World, s: int, found: opsTargets.Found, staged: string[]) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const at = page.where(w, s)
   const session = frameSession(w, s, found.frame)
-  const described = cdp.call(w, at.h, session, "DOM.describeNode", `{"objectId":${cdp.quote(found.object)}}`)
+  const described = cdp.call(w, at.h, session, "DOM.describeNode", `{"objectId":${wirecore.quote(found.object)}}`)
   let quoted: string[] = []
   for (const path of staged) {
-    quoted.push(cdp.quote(path))
+    quoted.push(wirecore.quote(path))
   }
-  cdp.call(w, at.h, session, "DOM.setFileInputFiles", `{"objectId":${cdp.quote(found.object)},"files":[${quoted.join(",")}],"backendNodeId":${cdp.whole(cdp.field(described, "node"), "backendNodeId")}}`)
+  cdp.call(w, at.h, session, "DOM.setFileInputFiles", `{"objectId":${wirecore.quote(found.object)},"files":[${quoted.join(",")}],"backendNodeId":${cdp.whole(wirecore.at(described, "node"), "backendNodeId")}}`)
 }
 
 function stagingRoot(w: sessionShapes.World): string uses files, shell, random {
-  return paths.join(browserUploads.style(), scratchpad.ensureScratchpadDir(owners.agentOf(w)), "browser-uploads")
+  return paths.join(filesPath.style(), scratchpad.ensureScratchpadDir(owners.agentOf(w)), "browser-uploads")
+}
+
+function cleared(given: string[], cwd: string, checked: browserUploads.UploadSource[] | null): browserUploads.Resolved uses files, shell, random {
+  const resolved = browserUploads.resolveUploadSources(given, cwd)
+  if (resolved.refusal.today != "") {
+    return resolved
+  }
+  const context = permissionDoor.toolPermissionContext()
+  for (const source of resolved.sources) {
+    for (const member of source.members) {
+      const decision = judgedReads.decided(member.path, member.real, context)
+      if (decision.behavior == "deny") {
+        return { sources: [], refusal: webResultText.raw(decision.message) }
+      }
+    }
+  }
+  const known = (checked ?? []).map(judged => judged.given)
+  const changed = checked == null && given.length > 0 ? browserSessionText.uploadUnjudged(given[0]) : browserUploads.uploadSourcesChanged(checked ?? [], resolved.sources.filter(source => known.includes(source.given)))
+  return changed.today == "" ? resolved : { sources: [], refusal: browserActionText.uploadRejudge(changed) }
 }
 
 function sendUpload(mut w: sessionShapes.World, s: int, input: opsSchema.Input, checked: browserUploads.UploadSource[] | null, judgedOrigin: string | null): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const selector = input.selector ?? ""
   const given = input.files ?? []
-  const cwd = owners.cwdOf(w)
-  const resolved = browserUploads.resolveUploadSources(given, cwd)
+  const resolved = cleared(given, owners.cwdOf(w), checked)
   if (resolved.refusal.today != "") {
     return refused(resolved.refusal)
-  }
-  const context = permissions.getEmptyToolPermissionContext()
-  for (const source of resolved.sources) {
-    for (const member of source.members) {
-      const decision = filesystem.checkReadPermissionForTool({ name: "Read", path: member.path }, null, context)
-      if (decision.behavior == "deny") {
-        return refused(webResultText.raw(decision.message))
-      }
-    }
-  }
-  if (checked != null) {
-    let seen: browserUploads.UploadSource[] = []
-    for (const source of resolved.sources) {
-      for (const judged of checked) {
-        if (judged.given == source.given) {
-          seen.push(source)
-          break
-        }
-      }
-    }
-    const changed = browserUploads.uploadSourcesChanged(checked, seen)
-    if (changed.today != "") {
-      return refused(browserActionText.uploadRejudge(changed))
-    }
   }
   pointerOps.seen(w, s)
   const marks = opsSettle.markAct(w, s)
   const deadline = opsTargets.actDeadline(input)
   const target = opsTargets.resolveReadTarget(w, s, selector, deadline, input)
-  const factsValue = cdp.field(opsTargets.onFound(w, s, target, FILE_FACTS, []), "value")
-  const facts: Facts = { file: cdp.flag(factsValue, "file"), multiple: cdp.flag(factsValue, "multiple"), folder: cdp.flag(factsValue, "folder"), disabled: cdp.flag(factsValue, "disabled"), held: cdp.whole(factsValue, "held") }
+  const factsValue = wirecore.at(opsTargets.onFound(w, s, target, FILE_FACTS, []), "value")
+  const facts: Facts = { file: wirecore.isTrue(factsValue, "file"), multiple: wirecore.isTrue(factsValue, "multiple"), folder: wirecore.isTrue(factsValue, "folder"), disabled: wirecore.isTrue(factsValue, "disabled"), held: cdp.whole(factsValue, "held") }
   let folder: browserUploads.UploadSource | null = null
   for (const source of resolved.sources) {
     if (folder == null && source.folder) {
@@ -273,7 +264,7 @@ function sendUpload(mut w: sessionShapes.World, s: int, input: opsSchema.Input, 
     }
     if (given.length == 0) {
       opsTargets.onFound(w, s, target, CLEAR_FILES, [])
-      return after(w, s, deadline, marks, browserActionText.uploadCleared(selector, page.pageWhere(w, s), facts.held == 0 ? prompts.BROWSER_NO_FILE : fileCount(facts.held)))
+      return after(w, s, deadline, marks, browserActionText.uploadCleared(selector, page.pageWhere(w, s), facts.held == 0 ? prompts.BROWSER_NO_FILE : prompts.browserFileCount(facts.held)))
     }
     if (folder != null && !facts.folder) {
       return refused(browserActionText.uploadNotFolderInput(folder.given, selector))
@@ -285,7 +276,7 @@ function sendUpload(mut w: sessionShapes.World, s: int, input: opsSchema.Input, 
     try {
       setInputFiles(w, s, target, staged.paths)
     } catch (e: cdp.Protocol | cdp.Halted) {
-      browserUploads.dropStagedUpload(staged.dir)
+      quietly.removeFolder(staged.dir)
       fail e
     }
     const held = pollHeld(w, s, target, staged.files, deadline)
@@ -304,11 +295,11 @@ function sendUpload(mut w: sessionShapes.World, s: int, input: opsSchema.Input, 
     const done = deliver(w, s, handle, selector, staged, resolved.sources, folder, deadline, marks, judgedOrigin)
     delivered = done.delivered
     if (!delivered) {
-      browserUploads.dropStagedUpload(staged.dir)
+      quietly.removeFolder(staged.dir)
     }
     return done.answer
   } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed) {
-    browserUploads.dropStagedUpload(staged.dir)
+    quietly.removeFolder(staged.dir)
     fail e
   }
 }
@@ -316,17 +307,17 @@ function sendUpload(mut w: sessionShapes.World, s: int, input: opsSchema.Input, 
 type Delivered = { delivered: bool, answer: browserOps.OpDone }
 
 function sourceName(source: browserUploads.UploadSource): string uses files {
-  const base = paths.basename(browserUploads.style(), source.path)
-  return source.folder ? prompts.browserDroppedFolder(base, fileCount(source.members.length)) : prompts.browserDroppedFile(base, page.bytesWords(source.members[0].size))
+  const base = paths.basename(filesPath.style(), source.path)
+  return source.folder ? prompts.browserDroppedFolder(base, prompts.browserFileCount(source.members.length)) : prompts.browserDroppedFile(base, page.bytesWords(source.members[0].size))
 }
 
 function deliver(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, selector: string, staged: browserUploads.StagedUpload, sources: browserUploads.UploadSource[], folder: browserUploads.UploadSource | null, deadline: int, marks: opsSettle.ActMarks, judgedOrigin: string | null): Delivered uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
-  const point = human.pickTargetPoint(w, s, handle, opsTargets.protocolUntil())
+  const point = human.pickTarget(w, s, handle, opsTargets.protocolUntil()).point
   let at = page.where(w, s)
-  const probe = cdp.text(cdpPage.evaluate(w, at.h, at.target, handle.frame, "utility", DROP_PROBE, [], false, opsTargets.protocolUntil()), "objectId")
+  const probe = wirecore.text(cdpPage.evaluate(w, at.h, at.target, handle.frame, "utility", DROP_PROBE, [], false, opsTargets.protocolUntil()), "objectId")
   let quoted: string[] = []
   for (const path of staged.paths) {
-    quoted.push(cdp.quote(path))
+    quoted.push(wirecore.quote(path))
   }
   const data = `{"items":[],"files":[${quoted.join(",")}],"dragOperationsMask":1}`
   let accepted = ""
@@ -359,7 +350,7 @@ function deliver(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, s
     for (const source of sources) {
       names.push(sourceName(source))
     }
-    return { delivered: true, answer: after(w, s, deadline, marks, browserActionText.uploadDropped(fileCount(staged.files), selector, page.pageWhere(w, s), names)) }
+    return { delivered: true, answer: after(w, s, deadline, marks, browserActionText.uploadDropped(prompts.browserFileCount(staged.files), selector, page.pageWhere(w, s), names)) }
   }
   const covered = opsTargets.clickGate(w, s, handle)
   if (covered.words.today != "") {
@@ -393,7 +384,7 @@ function interceptOff(mut w: sessionShapes.World, s: int, own: string) uses file
 }
 
 function flagOf(got: json.Value): string {
-  const value = cdp.field(got, "value")
+  const value = wirecore.at(got, "value")
   if (value == null || value.kind != "bool") {
     return ""
   }
@@ -407,19 +398,18 @@ function stopProbe(mut w: sessionShapes.World, s: int, handle: opsTargets.Found,
   }
   try {
     cdpElement.onElement(w, at.h, at.target, handle.frame, probe, DROP_STOP, [], true, opsTargets.protocolUntil())
-    cdp.call(w, at.h, frameSession(w, s, handle.frame), "Runtime.releaseObject", `{"objectId":${cdp.quote(probe)}}`)
+    cdp.call(w, at.h, frameSession(w, s, handle.frame), "Runtime.releaseObject", `{"objectId":${wirecore.quote(probe)}}`)
   } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
   }
 }
 
 function drag(mut w: sessionShapes.World, s: int, kind: string, point: sessionShapes.Point, data: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const at = page.where(w, s)
-  cdp.call(w, at.h, w.holds[at.h].pages[at.p].session, "Input.dispatchDragEvent", `{"type":${cdp.quote(kind)},"x":${cdp.floatText(point.x)},"y":${cdp.floatText(point.y)},"data":${data}}`)
+  cdp.call(w, at.h, w.holds[at.h].pages[at.p].session, "Input.dispatchDragEvent", `{"type":${wirecore.quote(kind)},"x":${`${point.x}`},"y":${`${point.y}`},"data":${data}}`)
 }
 
 function chooser(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, own: string, selector: string, staged: browserUploads.StagedUpload, sources: browserUploads.UploadSource[], folder: browserUploads.UploadSource | null, deadline: int, marks: opsSettle.ActMarks, judgedOrigin: string | null): Delivered uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
-  const point = human.pickTargetPoint(w, s, handle, opsTargets.protocolUntil())
-  human.humanClickPoint(w, s, point.x, point.y, null)
+  human.humanClick(w, s, selector, handle, false, human.PLAIN)
   const until = clock.awake() + (deadline < CHOOSER_WAIT_MS ? deadline : CHOOSER_WAIT_MS)
   let at = page.where(w, s)
   while (at.p >= 0 && w.holds[at.h].pages[at.p].chooser == null && clock.awake() < until) {
@@ -430,13 +420,13 @@ function chooser(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, o
   if (opened == null) {
     return { delivered: false, answer: { result: browserActionText.uploadNoChooser(selector), outcome: "failed" } }
   }
-  const backend = cdp.field(opened, "backendNodeId")
+  const backend = wirecore.at(opened, "backendNodeId")
   if (backend == null || backend.kind != "int") {
     return { delivered: false, answer: { result: browserActionText.uploadOwnPicker(selector), outcome: "failed" } }
   }
   const node = cdp.call(w, at.h, own, "DOM.resolveNode", `{"backendNodeId":${backend.int}}`)
-  const objectId = cdp.text(cdp.field(node, "object"), "objectId")
-  const frameId = cdp.text(opened, "frameId")
+  const objectId = wirecore.text(wirecore.at(node, "object"), "objectId")
+  const frameId = wirecore.text(opened, "frameId")
   let chooserOrigin: string | null = null
   if (cdpPage.frameAt(w, at.h, at.p, frameId) >= 0) {
     chooserOrigin = owners.originOf(cdpPage.frameUrl(w, at.h, at.p, frameId))
@@ -445,8 +435,8 @@ function chooser(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, o
     cancelChooser(w, s, own, objectId)
     return { delivered: false, answer: refused(browserActionText.uploadForeignChooser(selector, chooserOrigin ?? prompts.BROWSER_ANOTHER_PAGE)) }
   }
-  const fieldValue = cdp.field(cdp.field(cdp.call(w, at.h, own, "Runtime.callFunctionOn", `{"objectId":${cdp.quote(objectId)},"functionDeclaration":${cdp.quote(CHOOSER_FIELD)},"returnByValue":true}`), "result"), "value")
-  const field: Field = { multiple: cdp.flag(fieldValue, "multiple"), folder: cdp.flag(fieldValue, "folder"), desc: cdp.text(fieldValue, "desc") }
+  const fieldValue = wirecore.at(wirecore.at(cdp.call(w, at.h, own, "Runtime.callFunctionOn", `{"objectId":${wirecore.quote(objectId)},"functionDeclaration":${wirecore.quote(CHOOSER_FIELD)},"returnByValue":true}`), "result"), "value")
+  const field: Field = { multiple: wirecore.isTrue(fieldValue, "multiple"), folder: wirecore.isTrue(fieldValue, "folder"), desc: wirecore.text(fieldValue, "desc") }
   if (folder != null && !field.folder) {
     cancelChooser(w, s, own, objectId)
     return { delivered: false, answer: refused(browserActionText.uploadChooserNotFolder(folder.given, field.desc, selector)) }
@@ -457,14 +447,14 @@ function chooser(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, o
   }
   let quoted: string[] = []
   for (const path of staged.paths) {
-    quoted.push(cdp.quote(path))
+    quoted.push(wirecore.quote(path))
   }
   cdp.call(w, at.h, own, "DOM.setFileInputFiles", `{"files":[${quoted.join(",")}],"backendNodeId":${backend.int}}`)
   const limit = clock.awake() + (deadline < 5000 ? deadline : 5000)
   let held: HeldFile[] = []
   while (true) {
     const now = page.where(w, s)
-    held = heldOf(cdp.field(cdp.field(cdp.call(w, now.h, own, "Runtime.callFunctionOn", `{"objectId":${cdp.quote(objectId)},"functionDeclaration":${cdp.quote(HELD_FILES)},"returnByValue":true}`), "result"), "value"))
+    held = heldOf(wirecore.at(wirecore.at(cdp.call(w, now.h, own, "Runtime.callFunctionOn", `{"objectId":${wirecore.quote(objectId)},"functionDeclaration":${wirecore.quote(HELD_FILES)},"returnByValue":true}`), "result"), "value"))
     if (held.length >= staged.files || clock.awake() >= limit) {
       break
     }
@@ -479,7 +469,7 @@ function cancelChooser(mut w: sessionShapes.World, s: int, own: string, objectId
     return
   }
   try {
-    cdp.call(w, at.h, own, "Runtime.callFunctionOn", `{"objectId":${cdp.quote(objectId)},"functionDeclaration":${cdp.quote(CHOOSER_CANCEL)},"returnByValue":true}`)
+    cdp.call(w, at.h, own, "Runtime.callFunctionOn", `{"objectId":${wirecore.quote(objectId)},"functionDeclaration":${wirecore.quote(CHOOSER_CANCEL)},"returnByValue":true}`)
   } catch (e: cdp.Protocol | cdp.Halted) {
   }
 }

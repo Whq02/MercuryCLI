@@ -1,29 +1,46 @@
 const BLOCK = ["ADDRESS", "ARTICLE", "ASIDE", "AUDIO", "BLOCKQUOTE", "BODY", "CANVAS", "CENTER", "DD", "DIR", "DIV", "DL", "DT", "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "FRAMESET", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HGROUP", "HR", "HTML", "ISINDEX", "LI", "MAIN", "MENU", "NAV", "NOFRAMES", "NOSCRIPT", "OL", "OUTPUT", "P", "PRE", "SECTION", "TABLE", "TBODY", "TD", "TFOOT", "TH", "THEAD", "TR", "UL"]
-const VOID = ["AREA", "BASE", "BR", "COL", "COMMAND", "EMBED", "HR", "IMG", "INPUT", "KEYGEN", "LINK", "META", "PARAM", "SOURCE", "TRACK", "WBR"]
+const VOID = [...htmlDom.VOID, "COMMAND"]
 const MEANINGFUL_WHEN_BLANK = ["A", "TABLE", "THEAD", "TBODY", "TFOOT", "TH", "TD", "IFRAME", "SCRIPT", "AUDIO", "VIDEO"]
 const SECTIONS = ["THEAD", "TBODY", "TFOOT"]
 
+const MARKS = ["", "\u{b6}", "\u{a7}", "#", "\u{1f517}", "\u{2693}", "^"]
+const SOURCE = ["source", "[source]", "src"]
+const DECORATION = regex.compile("(?:^|[^a-z])(?:icon|badge|avatar|logo)s?(?:[^a-z]|$)|shields\\.io", "")
+const DECORATION_JOINED = regex.compile("[a-z](?:Icon|Badge|Avatar|Logo)s?(?:[^a-z]|$)", "")
+const TONGUE = regex.compile("<html\\b[^>]*?\\blang\\s*=\\s*[\"']?([a-z]{2,3})", "i")
+const NOT_FOR_READING = ["editsection", "baseline-indicator", "language-name", "article-footer", "page-footer"]
+const PLAIN = ["none", "text", "plain", "plaintext", "default"]
+const LONGEST_TARGET = 300
+const LANGUAGE = regex.compile("(?:^|\\s)(?:language-|lang-|highlight-|brush: ?)([\\w+#-]+)", "")
+
 type Flank = { leading: string, trailing: string }
 
-function turndown(html: string): string {
-  if (html == "") {
-    return ""
-  }
-  let dom = htmlDom.parse(html, "X-TURNDOWN")
-  return convert(dom, 0, false)
+type Gap = { text: int, loose: bool }
+
+type Page = { origin: string, path: string, tongue: string, tongues: Map<int, int>, linked: Set<string>, named: Set<string>, cut: int, marks: int }
+
+function tongueOf(source: string): string {
+  const head = source.slice(0, 4000)
+  const found = regex.find(TONGUE, head, 0)
+  return found == null ? "" : (regex.group(found, head, 1) ?? "").toLowerCase()
 }
 
-function turndownDocument(html: string): string {
+type Turned = { text: string, cut: int, marks: int }
+
+function turndown(html: string, url: string, tongue: string): Turned {
   if (html == "") {
-    return ""
+    return { text: "", cut: 0, marks: 0 }
   }
   let dom = htmlDom.parse(html, "X-TURNDOWN")
-  return convert(dom, 0, true)
+  const at = webUrl.parse(url)
+  let page: Page = { origin: at == null ? "" : `${at.protocol}//${at.hostname}${at.port == "" ? "" : `:${at.port}`}`, path: at == null ? "" : `${at.pathname}${at.search}`, tongue, tongues: new Map(), linked: new Set(), named: new Set(), cut: 0, marks: 0 }
+  const text = convert(dom, 0, page)
+  return { text, cut: page.cut, marks: page.marks }
 }
 
-function convert(mut dom: htmlDom.Dom, root: int, doc: bool): string {
+function convert(mut dom: htmlDom.Dom, root: int, mut page: Page): string {
   collapse(dom, root)
-  return postProcess(process(dom, root, false, doc))
+  return postProcess(process(dom, root, page))
 }
 
 function isBlock(dom: htmlDom.Dom, at: int): bool {
@@ -46,29 +63,8 @@ function trimLeadingNewlines(text: string): string {
   return text.slice(at)
 }
 
-function trimTrailingNewlines(text: string): string {
-  let end = text.length
-  while (end > 0 && text[end - 1] == "\n") {
-    end -= 1
-  }
-  return text.slice(0, end)
-}
-
 function trimNewlines(text: string): string {
-  return trimTrailingNewlines(trimLeadingNewlines(text))
-}
-
-function stepFrom(dom: htmlDom.Dom, prev: int, current: int): int {
-  if (prev != -1 && dom.nodes[prev].parent == current || isPre(dom, current)) {
-    const next = htmlDom.nextSibling(dom, current)
-    return next != -1 ? next : dom.nodes[current].parent
-  }
-  const first = htmlDom.firstChild(dom, current)
-  if (first != -1) {
-    return first
-  }
-  const next = htmlDom.nextSibling(dom, current)
-  return next != -1 ? next : dom.nodes[current].parent
+  return strings.trimTrailing(trimLeadingNewlines(text), "\n")
 }
 
 function squeeze(text: string): string {
@@ -90,47 +86,60 @@ function squeeze(text: string): string {
 }
 
 function collapse(mut dom: htmlDom.Dom, root: int) {
-  if (dom.nodes[root].children.length == 0 || isPre(dom, root)) {
+  if (isPre(dom, root)) {
     return
   }
-  let prevText = -1
-  let keepLeadingWs = false
-  let prev = -1
-  let node = stepFrom(dom, prev, root)
-  while (node != root && node != -1) {
-    const here = dom.nodes[node]
-    if (!here.element) {
-      let value = squeeze(here.data)
-      if ((prevText == -1 || dom.nodes[prevText].data.endsWith(" ")) && !keepLeadingWs && value.startsWith(" ")) {
-        value = value.slice(1)
-      }
-      if (value == "") {
-        node = htmlDom.remove(dom, node)
-        continue
-      }
-      dom.nodes[node].data = value
-      prevText = node
-    } else if (isBlock(dom, node) || here.name == "BR") {
-      if (prevText != -1) {
-        dom.nodes[prevText].data = withoutTrailingSpace(dom.nodes[prevText].data)
-      }
-      prevText = -1
-      keepLeadingWs = false
-    } else if (isVoid(dom, node) || isPre(dom, node)) {
-      prevText = -1
-      keepLeadingWs = true
-    } else if (prevText != -1) {
-      keepLeadingWs = false
-    }
-    const next = stepFrom(dom, prev, node)
-    prev = node
-    node = next
+  let gap: Gap = { text: -1, loose: false }
+  gather(dom, root, gap)
+  if (gap.text == -1) {
+    return
   }
-  if (prevText != -1) {
-    dom.nodes[prevText].data = withoutTrailingSpace(dom.nodes[prevText].data)
-    if (dom.nodes[prevText].data == "") {
-      htmlDom.remove(dom, prevText)
+  dom.nodes[gap.text].data = withoutTrailingSpace(dom.nodes[gap.text].data)
+  if (dom.nodes[gap.text].data == "") {
+    htmlDom.remove(dom, gap.text)
+  }
+}
+
+function gather(mut dom: htmlDom.Dom, root: int, mut gap: Gap) {
+  const given = dom.nodes[root].children
+  let kept: int[] = []
+  for (const at of given) {
+    if (dom.nodes[at].element) {
+      passed(dom, at, gap)
+      if (dom.nodes[at].children.length > 0 && !isPre(dom, at)) {
+        gather(dom, at, gap)
+        passed(dom, at, gap)
+      }
+      kept.push(at)
+      continue
     }
+    let value = squeeze(dom.nodes[at].data)
+    if ((gap.text == -1 || dom.nodes[gap.text].data.endsWith(" ")) && !gap.loose && value.startsWith(" ")) {
+      value = value.slice(1)
+    }
+    if (value == "") {
+      dom.nodes[at].parent = -1
+      continue
+    }
+    dom.nodes[at].data = value
+    gap.text = at
+    kept.push(at)
+  }
+  if (kept.length < given.length) {
+    dom.nodes[root].children = kept
+  }
+}
+
+function passed(mut dom: htmlDom.Dom, at: int, mut gap: Gap) {
+  if (isBlock(dom, at) || dom.nodes[at].name == "BR") {
+    if (gap.text != -1) {
+      dom.nodes[gap.text].data = withoutTrailingSpace(dom.nodes[gap.text].data)
+    }
+    gap = { text: -1, loose: false }
+  } else if (isVoid(dom, at)) {
+    gap = { text: -1, loose: true }
+  } else if (gap.text != -1) {
+    gap.loose = false
   }
 }
 
@@ -138,49 +147,44 @@ function withoutTrailingSpace(text: string): string {
   return text.endsWith(" ") ? text.slice(0, text.length - 1) : text
 }
 
-function process(mut dom: htmlDom.Dom, at: int, code: bool, doc: bool): string {
+function process(mut dom: htmlDom.Dom, at: int, mut page: Page): string {
   let out = ""
+  let ending = 0
   for (const child of dom.nodes[at].children.slice()) {
-    let piece = ""
-    if (!dom.nodes[child].element) {
-      piece = code ? dom.nodes[child].data : doc ? escapeBase(dom.nodes[child].data) : escape(dom.nodes[child].data)
-    } else {
-      piece = replacementFor(dom, child, code || dom.nodes[child].name == "CODE", doc)
+    const piece = dom.nodes[child].element ? replacementFor(dom, child, page) : dom.nodes[child].data
+    const words = trimLeadingNewlines(piece)
+    const between = min(2, max(ending, piece.length - words.length))
+    if (words == "") {
+      ending = between
+      continue
     }
-    out = join(out, piece)
+    const last = strings.trimTrailing(words, "\n")
+    out += "\n\n".slice(0, between)
+    out += last
+    ending = words.length - last.length
   }
-  return out
-}
-
-function join(output: string, replacement: string): string {
-  const left = trimTrailingNewlines(output)
-  const right = trimLeadingNewlines(replacement)
-  const a = output.length - left.length
-  const b = replacement.length - right.length
-  const separation = a > b ? a : b
-  return left + "\n\n".slice(0, separation > 2 ? 2 : separation) + right
+  return out + repeat("\n", ending).join("")
 }
 
 function postProcess(text: string): string {
-  const joined = join(text, "")
   let start = 0
-  while (start < joined.length && (joined[start] == "\t" || joined[start] == "\r" || joined[start] == "\n")) {
+  while (start < text.length && (text[start] == "\t" || text[start] == "\r" || text[start] == "\n")) {
     start += 1
   }
-  let end = joined.length
+  let end = text.length
   while (end > start) {
-    const c = joined.charCodeAt(end - 1)
+    const c = text.charCodeAt(end - 1)
     if (c == 9 || c == 13 || c == 10) {
       end -= 1
       continue
     }
-    const w = jsSpace.spaceBefore(joined, end)
+    const w = jsSpace.spaceBefore(text, end)
     if (w == 0) {
       break
     }
     end -= w
   }
-  return joined.slice(start, end)
+  return text.slice(start, end)
 }
 
 function isBlank(dom: htmlDom.Dom, at: int): bool {
@@ -233,33 +237,41 @@ function flankedBySpace(dom: htmlDom.Dom, at: int, left: bool): bool {
   return false
 }
 
-function replacementFor(mut dom: htmlDom.Dom, at: int, code: bool, doc: bool): string {
-  let content = process(dom, at, code, doc)
+function replacementFor(mut dom: htmlDom.Dom, at: int, mut page: Page): string {
   const flank = flanking(dom, at)
-  if (flank.leading != "" || flank.trailing != "") {
-    content = jsSpace.trim(content)
-  }
-  return flank.leading + rule(dom, at, content, doc) + flank.trailing
+  return flank.leading + rule(dom, at, flank.leading != "" || flank.trailing != "", page) + flank.trailing
 }
 
-function rule(mut dom: htmlDom.Dom, at: int, content: string, doc: bool): string {
+function rule(mut dom: htmlDom.Dom, at: int, flanked: bool, mut page: Page): string {
   const name = dom.nodes[at].name
   const block = isBlock(dom, at)
-  if (doc && ["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "LINK", "META"].includes(name)) {
-    return ""
-  }
-  if (isBlank(dom, at)) {
+  const names = htmlDom.attribute(dom, at, "class") ?? ""
+  if (isBlank(dom, at) || htmlDom.attribute(dom, at, "aria-hidden") == "true" || NOT_FOR_READING.some(name => names.includes(name))) {
     return block ? "\n\n" : ""
   }
+  if (name == "TABLE") {
+    return table(dom, at, page)
+  }
+  if (name == "PRE") {
+    return fenced(dom, at)
+  }
+  const inner = process(dom, at, page)
+  const content = flanked ? jsSpace.trim(inner) : inner
   switch (name) {
-    case "TABLE":
-      return doc ? documentTable(dom, at) : table(dom, at)
     case "P":
       return `\n\n${content}\n\n`
     case "BR":
-      return "  \n"
+      return "\n"
     case "H1", "H2", "H3", "H4", "H5", "H6":
-      return `\n\n${repeat("#", Number(name.slice(1))).join("")} ${content}\n\n`
+      return heading(Number(name.slice(1)), content)
+    case "DT": {
+      const id = htmlDom.attribute(dom, at, "id") ?? ""
+      return id == "" ? `\n\n${content}\n\n` : heading(3 + listsAbove(dom, at), content)
+    }
+    case "MATH": {
+      const tex = htmlDom.attribute(dom, at, "alttext") ?? ""
+      return tex == "" ? content : `$${tex}$`
+    }
     case "BLOCKQUOTE":
       return `\n\n${quoted(trimNewlines(content))}\n\n`
     case "UL", "OL": {
@@ -274,40 +286,116 @@ function rule(mut dom: htmlDom.Dom, at: int, content: string, doc: bool): string
     }
     case "LI":
       return listItem(dom, at, content)
-    case "PRE": {
-      const first = htmlDom.firstChild(dom, at)
-      if (first != -1 && dom.nodes[first].name == "CODE") {
-        return fenced(dom, first)
-      }
-    }
     case "HR":
-      return "\n\n* * *\n\n"
-    case "A": {
-      const href = htmlDom.attribute(dom, at, "href")
-      if (href != null && href != "") {
-        const title = quoteless(lines(htmlDom.attribute(dom, at, "title")))
-        return `[${content}](${destination(href)}${title == "" ? "" : ` "${title}"`})`
-      }
-    }
-    case "EM", "I":
-      return jsSpace.trim(content) == "" ? "" : `_${content}_`
+      return "\n\n---\n\n"
+    case "A":
+      return linked(dom, at, content, page)
+    case "BUTTON":
+      return content.trim().toLowerCase().startsWith("copy") ? "" : content
     case "STRONG", "B":
       return jsSpace.trim(content) == "" ? "" : `**${content}**`
-    case "CODE": {
-      const parent = dom.nodes[at].parent
-      const alone = htmlDom.previousSibling(dom, at) == -1 && htmlDom.nextSibling(dom, at) == -1
-      if (!(parent >= 0 && dom.nodes[parent].name == "PRE" && alone)) {
-        return inlineCode(content)
-      }
-    }
-    case "IMG": {
-      const alt = escapeBase(lines(htmlDom.attribute(dom, at, "alt")))
-      const src = destination(htmlDom.attribute(dom, at, "src") ?? "")
-      const title = lines(htmlDom.attribute(dom, at, "title"))
-      return src == "" ? "" : `![${alt}](${src}${title == "" ? "" : ` "${quoteless(title)}"`})`
-    }
+    case "SUP":
+      return content == "" ? "" : `^${content}`
+    case "CODE":
+      return inlineCode(content)
+    case "IMG":
+      return pictured(dom, at)
   }
   return block ? `\n\n${content}\n\n` : content
+}
+
+function heading(level: int, content: string): string {
+  return `\n\n${repeat("#", min(level, 6)).join("")} ${jsSpace.trim(jsSpace.collapse(content))}\n\n`
+}
+
+function listsAbove(dom: htmlDom.Dom, at: int): int {
+  let count = 0
+  let above = dom.nodes[at].parent
+  while (above >= 0) {
+    count += dom.nodes[above].name == "DL" ? 1 : 0
+    above = dom.nodes[above].parent
+  }
+  return count
+}
+
+function spokenBy(dom: htmlDom.Dom, at: int): string {
+  return jsSpace.trim(htmlDom.attribute(dom, at, "hreflang") ?? "").toLowerCase().split("-")[0]
+}
+
+function otherTongues(dom: htmlDom.Dom, top: int, mut page: Page): int {
+  const known = page.tongues.get(top)
+  if (known != null) {
+    return known
+  }
+  let seen: Set<string> = new Set()
+  for (let at = 0; at < dom.nodes.length; at += 1) {
+    if (dom.nodes[at].name != "A") {
+      continue
+    }
+    const spoken = spokenBy(dom, at)
+    if (spoken == "" || spoken == page.tongue || seen.has(spoken)) {
+      continue
+    }
+    let above = dom.nodes[at].parent
+    while (above >= 0 && above != top) {
+      above = dom.nodes[above].parent
+    }
+    if (above == top) {
+      seen.add(spoken)
+    }
+  }
+  page.tongues.set(top, seen.size)
+  return seen.size
+}
+
+function linked(dom: htmlDom.Dom, at: int, content: string, mut page: Page): string {
+  const href = jsSpace.trim(htmlDom.attribute(dom, at, "href") ?? "")
+  const words = jsSpace.trim(content)
+  const here = href.startsWith("#") || href.startsWith(`${page.path}#`) || href.startsWith(`${page.origin}${page.path}#`)
+  if (here && (MARKS.includes(words) || dom.nodes[dom.nodes[at].parent].name == "SUP")) {
+    if (!MARKS.includes(words)) {
+      page.marks += 1
+    }
+    return ""
+  }
+  const said = words.toLowerCase()
+  if (SOURCE.includes(said)) {
+    if (page.named.has(said)) {
+      return ""
+    }
+    page.named.add(said)
+  }
+  const picture = htmlDom.elementChildren(dom, at).find(child => dom.nodes[child].name == "IMG")
+  const label = picture == null || !words.startsWith("![") ? words : lines(htmlDom.attribute(dom, picture, "alt"))
+  const target = page.origin != "" && href.startsWith(`${page.origin}/`) ? href.slice(page.origin.length) : href
+  const spoken = spokenBy(dom, at)
+  const parent = dom.nodes[at].parent
+  const foreign = spoken != "" && page.tongue != "" && spoken != page.tongue
+  const alone = foreign && jsSpace.trim(htmlDom.textContent(dom, parent)) == jsSpace.trim(htmlDom.textContent(dom, at))
+  const choice = foreign && otherTongues(dom, alone && dom.nodes[parent].parent >= 0 ? dom.nodes[parent].parent : parent, page) > 1
+  if (choice && alone) {
+    return ""
+  }
+  if (label == "" || href == "" || here || choice || page.linked.has(target) || href.startsWith("javascript:") || href.startsWith("data:")) {
+    return label == words ? content : label
+  }
+  if (target.length > LONGEST_TARGET) {
+    page.cut += 1
+    return label.includes("\n") ? `${label}\n(...)` : `[${label}](...)`
+  }
+  page.linked.add(target)
+  return label == target ? label : label.includes("\n") ? `${label}\n(${target})` : `[${label}](${target})`
+}
+
+function pictured(dom: htmlDom.Dom, at: int): string {
+  const alt = lines(htmlDom.attribute(dom, at, "alt"))
+  const source = htmlDom.attribute(dom, at, "src") ?? ""
+  if (alt.includes("\\")) {
+    return `$${alt}$`
+  }
+  const lower = source.toLowerCase()
+  const plain = source == "" || source.startsWith("data:") || source.length > LONGEST_TARGET || regex.test(DECORATION, lower) || regex.test(DECORATION_JOINED, source) || alt == "" && lower.endsWith(".svg")
+  return plain ? alt : `![${alt}](${source})`
 }
 
 function quoted(text: string): string {
@@ -315,41 +403,48 @@ function quoted(text: string): string {
 }
 
 function listItem(dom: htmlDom.Dom, at: int, content: string): string {
-  let prefix = "*   "
+  let prefix = "- "
   const parent = dom.nodes[at].parent
   if (parent >= 0 && dom.nodes[parent].name == "OL") {
     const start = htmlDom.attribute(dom, parent, "start")
     const index = htmlDom.elementChildren(dom, parent).indexOf(at)
-    if (start != null && start != "") {
-      const read = parseNumber(jsSpace.trim(start))
-      prefix = read == null ? "NaN.  " : `${numberText(read + index)}.  `
-    } else {
-      prefix = `${index + 1}.  `
-    }
+    const read = start == null ? null : parseNumber(jsSpace.trim(start))
+    prefix = `${read == null ? `${index + 1}` : `${read + index}`}. `
   }
   const ended = content.endsWith("\n")
   let body = trimNewlines(content) + (ended ? "\n" : "")
-  body = body.split("\n").join(`\n${repeat(" ", prefix.length).join("")}`)
+  if (jsSpace.trim(body) == "") {
+    return ""
+  }
+  body = body.split("\n").map((line, i) => i == 0 || line == "" ? line : `${repeat(" ", prefix.length).join("")}${line}`).join("\n")
   return prefix + body + (htmlDom.nextSibling(dom, at) != -1 ? "\n" : "")
 }
 
-function numberText(value: float): string {
-  const whole = Math.trunc(value)
-  return whole == value ? `${whole}` : `${value}`
+function languageOf(dom: htmlDom.Dom, pre: int): string {
+  const code = htmlDom.elementChildren(dom, pre).find(child => dom.nodes[child].name == "CODE")
+  const parent = dom.nodes[pre].parent
+  const above = parent < 0 ? -1 : dom.nodes[parent].parent
+  for (const at of [code ?? pre, pre, parent, above]) {
+    const names = at < 0 ? "" : htmlDom.attribute(dom, at, "class") ?? ""
+    const found = regex.find(LANGUAGE, names, 0)
+    const language = found == null ? "" : regex.group(found, names, 1) ?? ""
+    if (language != "") {
+      return PLAIN.includes(language) ? "" : language
+    }
+  }
+  return ""
 }
 
-function fenced(dom: htmlDom.Dom, code: int): string {
-  const className = htmlDom.attribute(dom, code, "class") ?? ""
-  let language = ""
-  const marked = className.indexOf("language-")
-  if (marked != -1) {
-    let end = marked + 9
-    while (end < className.length && jsSpace.spaceAt(className, end) == 0) {
-      end += 1
-    }
-    language = end > marked + 9 ? className.slice(marked + 9, end) : ""
+function codeText(dom: htmlDom.Dom, at: int): string {
+  const node = dom.nodes[at]
+  if (!node.element) {
+    return node.data
   }
-  const text = htmlDom.textContent(dom, code)
+  return node.name == "BUTTON" ? "" : node.name == "BR" ? "\n" : node.children.map(child => codeText(dom, child)).join("")
+}
+
+function fenced(dom: htmlDom.Dom, pre: int): string {
+  const text = trimNewlines(codeText(dom, pre))
   let size = 3
   for (const line of text.split("\n")) {
     let run = 0
@@ -361,8 +456,7 @@ function fenced(dom: htmlDom.Dom, code: int): string {
     }
   }
   const fence = repeat("`", size).join("")
-  const body = text.endsWith("\n") ? text.slice(0, text.length - 1) : text
-  return `\n\n${fence}${language}\n${body}\n${fence}\n\n`
+  return jsSpace.trim(text) == "" ? "" : `\n\n${fence}${languageOf(dom, pre)}\n${text}\n${fence}\n\n`
 }
 
 function inlineCode(content: string): string {
@@ -417,111 +511,8 @@ function lines(value: string | null): string {
   return out
 }
 
-function destination(href: string): string {
-  let out = ""
-  for (let i = 0; i < href.length; i += 1) {
-    const c = href[i]
-    out += c == "<" || c == ">" || c == "(" || c == ")" ? `\\${c}` : c
-  }
-  return out.includes(" ") ? `<${out}>` : out
-}
-
-function quoteless(title: string): string {
-  return title.split("\"").join("\\\"")
-}
-
-function escapeBase(text: string): string {
-  let s = text.split("\\").join("\\\\")
-  s = s.split("*").join("\\*")
-  if (s.startsWith("-")) {
-    s = `\\${s}`
-  }
-  if (s.startsWith("+ ")) {
-    s = `\\${s}`
-  }
-  if (s.startsWith("=")) {
-    s = `\\${s}`
-  }
-  let hashes = 0
-  while (hashes < s.length && s[hashes] == "#") {
-    hashes += 1
-  }
-  if (hashes >= 1 && hashes <= 6 && hashes < s.length && s[hashes] == " ") {
-    s = `\\${s}`
-  }
-  s = s.split("`").join("\\`")
-  if (s.startsWith("~~~")) {
-    s = `\\${s}`
-  }
-  s = s.split("[").join("\\[").split("]").join("\\]")
-  if (s.startsWith(">")) {
-    s = `\\${s}`
-  }
-  s = s.split("_").join("\\_")
-  let digits = 0
-  while (digits < s.length && s.charCodeAt(digits) >= 48 && s.charCodeAt(digits) <= 57) {
-    digits += 1
-  }
-  if (digits > 0 && s.startsWith(". ", digits)) {
-    s = `${s.slice(0, digits)}\\${s.slice(digits)}`
-  }
-  return s
-}
-
-function escape(text: string): string {
-  const s = escapeBase(text)
-  if (!s.includes("\\_")) {
-    return s
-  }
-  let out = ""
-  let at = 0
-  while (at < s.length) {
-    const run = s.indexOf("\\_", at)
-    if (run == -1) {
-      out += s.slice(at)
-      break
-    }
-    let end = run
-    while (s.startsWith("\\_", end)) {
-      end += 2
-    }
-    const before = run > 0 && wordy(s, previousPoint(s, run))
-    const after = end < s.length && wordy(s, end)
-    out += s.slice(at, run)
-    out += before && after ? repeat("_", (end - run) / 2).join("") : s.slice(run, end)
-    at = end
-  }
-  return out
-}
-
-function previousPoint(text: string, end: int): int {
-  let start = end - 1
-  while (start > 0 && end - start < 4 && text.charCodeAt(start) >= 0x80 && text.charCodeAt(start) < 0xc0) {
-    start -= 1
-  }
-  return start
-}
-
-function wordy(text: string, at: int): bool {
-  const c = text.charCodeAt(at)
-  if (c < 0x80) {
-    return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122
-  }
-  const cp = text.codePointAt(at)
-  if (cp == 0xaa || cp == 0xb5 || cp == 0xba || cp == 0xb2 || cp == 0xb3 || cp == 0xb9 || cp >= 0xbc && cp <= 0xbe) {
-    return true
-  }
-  if (cp < 0xc0 || cp == 0xd7 || cp == 0xf7) {
-    return false
-  }
-  if (cp >= 0x2000 && cp <= 0x2bff || cp >= 0x3000 && cp <= 0x303f || cp >= 0xfe30 && cp <= 0xfe4f || cp >= 0xff00 && cp <= 0xff0f || cp >= 0xff1a && cp <= 0xff20 || cp >= 0x1f000 || cp == 0xfeff || cp >= 0xe000 && cp <= 0xf8ff) {
-    return false
-  }
-  return !jsSpace.point(cp)
-}
-
-function cellText(mut dom: htmlDom.Dom, cell: int): string {
-  return jsSpace.trim(jsSpace.collapse(convert(dom, cell, false)))
+function cellText(mut dom: htmlDom.Dom, cell: int, mut page: Page): string {
+  return jsSpace.trim(jsSpace.collapse(convert(dom, cell, page)))
 }
 
 function rowsOf(dom: htmlDom.Dom, at: int): int[][] {
@@ -567,7 +558,7 @@ function spans(dom: htmlDom.Dom, cell: int): bool {
   return false
 }
 
-function table(mut dom: htmlDom.Dom, at: int): string {
+function table(mut dom: htmlDom.Dom, at: int, mut page: Page): string {
   const rows = rowsOf(dom, at)
   if (rows.length == 0) {
     return ""
@@ -575,7 +566,7 @@ function table(mut dom: htmlDom.Dom, at: int): string {
   let lead = ""
   for (const child of htmlDom.elementChildren(dom, at)) {
     if (dom.nodes[child].name == "CAPTION") {
-      lead = `${cellText(dom, child)}\n\n`
+      lead = `${cellText(dom, child, page)}\n\n`
       break
     }
   }
@@ -603,20 +594,20 @@ function table(mut dom: htmlDom.Dom, at: int): string {
   }
   let out: string[] = []
   if (simple) {
-    out.push(piped(dom, rows[0]))
+    out.push(piped(dom, rows[0], page))
     let rule: string[] = []
     for (const _ of rows[0]) {
       rule.push("---")
     }
     out.push(`| ${rule.join(" | ")} |`)
     for (const row of rows.slice(1)) {
-      out.push(piped(dom, row))
+      out.push(piped(dom, row, page))
     }
   } else {
     for (const row of rows) {
       let cells: string[] = []
       for (const cell of row) {
-        cells.push(cellText(dom, cell))
+        cells.push(cellText(dom, cell, page))
       }
       out.push(cells.join(" \u{b7} "))
     }
@@ -624,48 +615,10 @@ function table(mut dom: htmlDom.Dom, at: int): string {
   return `\n\n${lead}${out.join("\n")}\n\n`
 }
 
-function piped(mut dom: htmlDom.Dom, row: int[]): string {
+function piped(mut dom: htmlDom.Dom, row: int[], mut page: Page): string {
   let cells: string[] = []
   for (const cell of row) {
-    cells.push(cellText(dom, cell).split("|").join("\\|"))
+    cells.push(cellText(dom, cell, page).split("|").join("\\|"))
   }
   return `| ${cells.join(" | ")} |`
-}
-
-function documentRows(dom: htmlDom.Dom, at: int, mut rows: int[]) {
-  for (const child of htmlDom.elementChildren(dom, at)) {
-    if (dom.nodes[child].name == "TR") {
-      rows.push(child)
-    }
-    documentRows(dom, child, rows)
-  }
-}
-
-function documentCells(dom: htmlDom.Dom, at: int, mut cells: int[]) {
-  for (const child of htmlDom.elementChildren(dom, at)) {
-    if (dom.nodes[child].name == "TH" || dom.nodes[child].name == "TD") {
-      cells.push(child)
-    }
-    documentCells(dom, child, cells)
-  }
-}
-
-function documentTable(dom: htmlDom.Dom, at: int): string {
-  let rows: int[] = []
-  documentRows(dom, at, rows)
-  let lines: string[] = []
-  for (let i = 0; i < rows.length; i += 1) {
-    let cells: int[] = []
-    documentCells(dom, rows[i], cells)
-    let texts: string[] = []
-    for (const cell of cells) {
-      texts.push(jsSpace.trim(htmlDom.textContent(dom, cell)).split("|").join("\\|").split("\n").join(" "))
-    }
-    let line = `| ${texts.join(" | ")} |`
-    if (i == 0) {
-      line += `\n| ${repeat("---", texts.length).join(" | ")} |`
-    }
-    lines.push(line)
-  }
-  return `\n\n${lines.join("\n")}\n\n`
 }

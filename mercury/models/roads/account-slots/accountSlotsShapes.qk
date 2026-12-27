@@ -6,7 +6,6 @@ type NotedRoute = "settings" | "owner" | "excluded"
 
 type SlotRemoval = { kind: "anthropic-oauth", dir: string } | { kind: "stored", route: StoredKeyRoute, store: string } | { kind: "signed", route: SignInRoute } | { kind: "compat-stored-key", store: string, endpoint?: string } | { kind: "sign-in", id: string } | { kind: "env", envVar: string } | { kind: "noted", route: NotedRoute, note: string }
 
-const STORED_KEY_FAMILIES = ["openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock", "huggingface", "local", "mistral", "nous"]
 
 function storedKeyRemoval(family: string, store: string): SlotRemoval {
   switch (family) {

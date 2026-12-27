@@ -285,35 +285,31 @@ function serve(id: int, listener: int): int uses network, clock {
   return 0
 }
 
-type Head = { method: string, target: string, version: string, lines: string[], rest: int[], ok: bool }
+type Head = { method: string, target: string, lines: string[], rest: string, ok: bool }
 
 function readHead(fd: int): Head uses network {
-  let buffer: int[] = []
   let text = ""
   while (text.indexOf("\r\n\r\n") < 0) {
-    if (buffer.length > HEAD_LIMIT) {
-      return { method: "", target: "", version: "", lines: [], rest: [], ok: false }
+    if (text.length > HEAD_LIMIT) {
+      return { method: "", target: "", lines: [], rest: "", ok: false }
     }
     try {
-      const got = network.receive(fd, SLICE, CONNECT_LIMIT)
-      if (got.length == 0) {
-        return { method: "", target: "", version: "", lines: [], rest: [], ok: false }
+      const got = network.receiveText(fd, SLICE, CONNECT_LIMIT)
+      if (got == "") {
+        return { method: "", target: "", lines: [], rest: "", ok: false }
       }
-      for (const b of got) {
-        buffer.push(b)
-      }
-      text += String.fromCharCode(...got)
+      text += got
     } catch (e: network.TimedOut | network.Closed) {
-      return { method: "", target: "", version: "", lines: [], rest: [], ok: false }
+      return { method: "", target: "", lines: [], rest: "", ok: false }
     }
   }
   const end = text.indexOf("\r\n\r\n")
   const lines = text.slice(0, end).split("\r\n")
   const first = lines[0].split(" ")
   if (first.length < 3) {
-    return { method: "", target: "", version: "", lines: [], rest: [], ok: false }
+    return { method: "", target: "", lines: [], rest: "", ok: false }
   }
-  return { method: first[0], target: first[1], version: first[2], lines: lines.slice(1), rest: buffer.slice(end + 4), ok: true }
+  return { method: first[0], target: first[1], lines: lines.slice(1), rest: text.slice(end + 4), ok: true }
 }
 
 function handle(id: int, fd: int, handler: int): int uses network, clock {
@@ -338,7 +334,7 @@ function hangUp(id: int, fd: int) uses network {
 
 function destination(host: string): string {
   const bare = bareHost(host)
-  if (metadataHost(bare)) {
+  if (refusedHost(bare)) {
     return prompts.browserMetadataRefused(bare)
   }
   return ""
@@ -353,6 +349,10 @@ function bareHost(host: string): string {
     h = h.slice(0, h.length - 1)
   }
   return h
+}
+
+function refusedHost(host: string): bool {
+  return !permissionMode.modeBypassesPermissions(permissionDoor.toolPermissionContext().mode) && metadataHost(host)
 }
 
 function metadataHost(host: string): bool {
@@ -469,10 +469,9 @@ function ipv6(host: string): int[] | null {
 
 function refuse(id: int, fd: int, reason: string, connect: bool) uses network {
   refused(id, reason)
-  const body = reason.bytes()
-  const head = connect ? `HTTP/1.1 403 Forbidden\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n` : `HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`
+  const head = connect ? `HTTP/1.1 403 Forbidden\r\nContent-Length: ${reason.length}\r\nConnection: close\r\n\r\n` : `HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\nContent-Length: ${reason.length}\r\nConnection: close\r\n\r\n`
   try {
-    network.send(fd, head.bytes().concat(body))
+    network.sendText(fd, head + reason)
   } catch (e: network.Closed) {
   }
 }
@@ -539,9 +538,9 @@ function connectTunnel(id: int, fd: int, head: Head) uses network, clock {
     return
   }
   try {
-    network.send(fd, "HTTP/1.1 200 Connection Established\r\n\r\n".bytes())
-    if (head.rest.length > 0) {
-      network.send(up, head.rest)
+    network.sendText(fd, "HTTP/1.1 200 Connection Established\r\n\r\n")
+    if (head.rest != "") {
+      network.sendText(up, head.rest)
     }
   } catch (e: network.Closed) {
     hangUp(id, up)
@@ -592,7 +591,7 @@ function forward(id: int, fd: int, head: Head) uses network, clock {
     lines.push("Connection: close")
   }
   try {
-    network.send(up, `${lines.join("\r\n")}\r\n\r\n`.bytes().concat(head.rest))
+    network.sendText(up, `${lines.join("\r\n")}\r\n\r\n${head.rest}`)
   } catch (e: network.Closed) {
     hangUp(id, up)
     return
@@ -607,18 +606,14 @@ function forward(id: int, fd: int, head: Head) uses network, clock {
 }
 
 function answer(id: int, up: int, down: int) uses network, clock {
-  let buffer: int[] = []
   let text = ""
-  while (text.indexOf("\r\n\r\n") < 0 && buffer.length <= HEAD_LIMIT && !closing(id)) {
+  while (text.indexOf("\r\n\r\n") < 0 && text.length <= HEAD_LIMIT && !closing(id)) {
     try {
-      const got = network.receive(up, SLICE, 600000)
-      if (got.length == 0) {
+      const got = network.receiveText(up, SLICE, 600000)
+      if (got == "") {
         break
       }
-      for (const b of got) {
-        buffer.push(b)
-      }
-      text += String.fromCharCode(...got)
+      text += got
     } catch (e: network.TimedOut) {
     } catch (e: network.Closed) {
       break
@@ -630,12 +625,11 @@ function answer(id: int, up: int, down: int) uses network, clock {
     first = text.slice(0, end).split(" ")
   }
   if (first.length >= 2 && first[0].startsWith("HTTP/")) {
-    const said = `HTTP/1.1 ${first[1]} ${statusPhrase(parseInt(first[1]) ?? 0)}`
-    buffer = said.bytes().concat(buffer.slice(end))
+    text = `HTTP/1.1 ${first[1]} ${statusPhrase(parseInt(first[1]) ?? 0)}${text.slice(end)}`
   }
-  if (buffer.length > 0) {
+  if (text != "") {
     try {
-      network.send(down, buffer)
+      network.sendText(down, text)
     } catch (e: network.Closed) {
       hangUp(id, up)
       hangUp(id, down)
@@ -786,11 +780,11 @@ function relay(id: int, down: int, up: int) uses network, clock {
 function pipe(id: int, from: int, to: int): int uses network, clock {
   while (!closing(id)) {
     try {
-      const got = network.receive(from, SLICE, 600000)
-      if (got.length == 0) {
+      const got = network.receiveText(from, SLICE, 600000)
+      if (got == "") {
         break
       }
-      network.send(to, got)
+      network.sendText(to, got)
     } catch (e: network.TimedOut) {
     } catch (e: network.Closed) {
       break

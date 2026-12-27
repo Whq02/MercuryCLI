@@ -49,7 +49,7 @@ function missing(state: ResourceState, note: string): ResourceResult {
 }
 
 function mercuryRefsEnabled(): bool uses shell {
-  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_REFS"))
+  return !flagOff.flagReadsOff(flagRegistry.flagEnv("MERCURY_REFS"))
 }
 
 function formatRef(kind: string, id: string): string {
@@ -68,19 +68,6 @@ function kindShaped(kind: string): bool {
     const c = kind.charCodeAt(i)
     const lower = c >= 97 && c <= 122
     if (i == 0 ? !lower : !(lower || (c >= 48 && c <= 57) || c == 45)) {
-      return false
-    }
-  }
-  return true
-}
-
-function digitsOnly(text: string): bool {
-  if (text == "") {
-    return false
-  }
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    if (c < 48 || c > 57) {
       return false
     }
   }
@@ -112,7 +99,7 @@ function parseMercuryRef(raw: string): ParsedRef | null {
       const value = webUrl.decodeURIComponent(pair.slice(eq + 1)) ?? pair.slice(eq + 1)
       if (key == "lines") {
         const dash = value.indexOf("-")
-        if (dash > 0 && digitsOnly(value.slice(0, dash)) && digitsOnly(value.slice(dash + 1))) {
+        if (dash > 0 && strings.digits(value.slice(0, dash)) && strings.digits(value.slice(dash + 1))) {
           const start = Number(value.slice(0, dash))
           const end = Number(value.slice(dash + 1))
           if (start >= 1 && end >= start) {
@@ -121,19 +108,19 @@ function parseMercuryRef(raw: string): ParsedRef | null {
         }
       } else if (key == "q") {
         if (value.length > 0) {
-          selectors.q = value.slice(0, 200)
+          selectors.q = utf8.slice(value, 0, 200)
         }
       } else if (key == "cursor") {
-        if (digitsOnly(value)) {
+        if (strings.digits(value)) {
           selectors.cursor = Number(value)
         }
       } else if (key == "limit") {
-        if (digitsOnly(value) && Number(value) >= 1) {
+        if (strings.digits(value) && Number(value) >= 1) {
           selectors.limit = min(Number(value), 500)
         }
       } else if (key == "child") {
         if (value.length > 0) {
-          selectors.child = value.slice(0, 100)
+          selectors.child = utf8.slice(value, 0, 100)
         }
       }
     }

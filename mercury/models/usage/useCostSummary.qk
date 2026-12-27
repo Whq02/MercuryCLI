@@ -1,8 +1,5 @@
 function useCostSummary() {
   cleanupRegistry.registerCleanup(() => {
-    try {
-      sessionCost.saveCurrentSessionCosts()
-    } catch (e: shell.NotStarted) {
-    }
+    sessionCost.saveCurrentSessionCosts()
   })
 }

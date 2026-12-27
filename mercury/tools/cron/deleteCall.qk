@@ -3,10 +3,21 @@ function idOf(args: Map<string, json.Value>): string {
   return v != null && v.kind == "string" ? v.string : ""
 }
 
-function cronDeleteCall(id: string): resultText.Pair fails tools.Refused {
-  const submitted = sessionScheduleBridge.submitSessionScheduleEdit({ op: "remove", scheduleId: id })
-  if (submitted.road == "refused") {
-    fail cronResult.refused(cronResult.cronDeleteRefused(submitted.reason))
+const CRON_DELETE_ANSWER_DEADLINE_MS = 10000
+
+function cronDeleteCall(id: string): resultText.Pair uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const sent = sessionScheduleBridge.sentEdit({ op: "remove", scheduleId: id }, CRON_DELETE_ANSWER_DEADLINE_MS)
+  if (sent.road == "refused") {
+    fail cronResult.refused(cronResult.cronDeleteRefused(sent.reason))
   }
-  return cronResultWords.REMOVAL
+  if (sent.road == "unconfirmed") {
+    fail cronResult.refused(cronResult.cronDeleteUnconfirmed(cronResult.unconfirmedWhy(sent.why), id))
+  }
+  if (sent.road == "queued") {
+    return cronResultWords.REMOVAL
+  }
+  if (sent.answer.outcome != "applied") {
+    fail cronResult.refused(cronResult.cronDeleteRefused(sent.answer.detail ?? cronResultWords.NO_CHANGE.today))
+  }
+  return cronResultWords.REMOVED
 }

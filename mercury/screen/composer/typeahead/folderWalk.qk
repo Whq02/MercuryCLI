@@ -1,0 +1,122 @@
+type Place = { path: string, depth: int }
+
+type Stand = { paths: string[], left: int }
+
+const WALKERS = 8
+const DEEP = 2
+const VCS = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"]
+const OWN_RULES = [".git", ".gitignore", ".ignore", ".rgignore"]
+const LEFT_OUT = ["node_modules", "*.photoslibrary", "*.musiclibrary", "*.tvlibrary", "*.imovielibrary"]
+const OF_THE_HOME: Map<string, string[]> = { macos: ["Library", "Applications"], linux: ["snap"], windows: ["AppData"] }
+const OF_THE_SYSTEM: Map<string, string[]> = { macos: ["Library", "Applications", "System", "Volumes", "private", "cores"], linux: ["proc", "sys", "dev", "run", "snap"], windows: ["Windows", "$Recycle.Bin", "System Volume Information"] }
+
+let places: Place[] = []
+let landed: string[] = []
+let left = 0
+let round = 0
+let change = 0
+let running = 0
+let walkers: int[] = []
+
+door function begin(): int {
+  round += 1
+  places = [{ path: ".", depth: 0 }, { path: ".config", depth: DEEP }]
+  landed = []
+  left = places.length
+  return round
+}
+
+door function standing(mine: int, ticket: int, end: clock.Awake): Stand uses files, shell, clock {
+  change = ticket
+  while (running < WALKERS && running < left) {
+    running += 1
+    walkers.push(jobs.kept(spawn walking(mine, end)))
+  }
+  const stand: Stand = { paths: landed, left }
+  landed = []
+  return stand
+}
+
+door function taken(mine: int): Place | null {
+  return mine == round ? places.shift() : null
+}
+
+door function put(mine: int, paths: string[], more: Place[]) {
+  if (mine != round) {
+    return
+  }
+  landed.push(...paths)
+  places.push(...more)
+  left += more.length - 1
+  jobs.wake(change)
+}
+
+door function ended(mine: int) {
+  if (mine == round) {
+    running -= 1
+    jobs.wake(change)
+  }
+}
+
+door function over() {
+  round += 1
+  for (const walker of walkers) {
+    jobs.cancel(walker)
+    jobs.release(walker)
+  }
+  walkers = []
+  running = 0
+}
+
+function walking(mine: int, end: clock.Awake): int uses files, shell, clock {
+  while (clock.awake() < end) {
+    const place = taken(mine)
+    if (place == null) {
+      break
+    }
+    walked(mine, place, end - clock.awake())
+  }
+  ended(mine)
+  return 0
+}
+
+function walked(mine: int, place: Place, limitMs: int) uses files, shell, clock {
+  const kind = files.stat(place.path).kind catch {
+    put(mine, [], [])
+    return
+  }
+  if (kind != "folder") {
+    put(mine, kind == "file" ? [place.path] : [], [])
+    return
+  }
+  const entries = place.depth >= DEEP ? [] : files.listUnsorted(place.path) catch {
+    put(mine, [], [])
+    return
+  }
+  if (place.depth >= DEEP || place.depth > 0 && entries.some(entry => OWN_RULES.includes(entry.name))) {
+    put(mine, fileSuggestions.walkFiles(files.system() == "windows", place.path, limitMs).paths, [])
+    return
+  }
+  let paths: string[] = []
+  let more: Place[] = []
+  for (const entry of entries) {
+    const path = place.path == "." ? entry.name : `${place.path}/${entry.name}`
+    if (entry.kind == "file") {
+      paths.push(path)
+    } else if (["folder", "link"].includes(entry.kind) && !leftOut(entry.name, place.depth)) {
+      more.push({ path, depth: place.depth + 1 })
+    }
+  }
+  put(mine, paths, more)
+}
+
+function leftOut(name: string, depth: int): bool uses files, shell {
+  if (LEFT_OUT.some(each => each.startsWith("*") ? name.endsWith(each.slice(1)) : name == each)) {
+    return true
+  }
+  if (depth > 0) {
+    return VCS.includes(name)
+  }
+  const own = projectBoundary.isFilesystemRoot(filesCwd.getCwd("")) ? OF_THE_SYSTEM : OF_THE_HOME
+  return name.startsWith(".") || (own.get(files.system()) ?? []).includes(name)
+}

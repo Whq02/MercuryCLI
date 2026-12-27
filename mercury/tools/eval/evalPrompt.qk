@@ -1,10 +1,8 @@
 const DESCRIPTION = evalWords.SHORT_DESCRIPTION.text
 
-const SCHEMA = `{"type":"object","properties":{"language":{"type":"string","enum":["py","js"],"description":${json.stringify(evalWords.FIELD_LANGUAGE.text)}},"code":{"type":"string","minLength":1,"description":${json.stringify(evalWords.FIELD_CODE.text)}},"title":{"description":${json.stringify(evalWords.FIELD_TITLE.text)},"type":"string"},"timeoutSeconds":{"description":${json.stringify(evalWords.FIELD_TIMEOUT_SECONDS.text)},"type":"integer","minimum":0,"maximum":9007199254740991},"reset":{"description":${json.stringify(evalWords.FIELD_RESET.text)},"type":"boolean"}},"required":["language","code"],"additionalProperties":false}`
+const SCHEMA = `{"type":"object","properties":{"language":{"type":"string","enum":["py","js"]},"code":{"type":"string","minLength":1},"title":{"description":${json.stringify(evalWords.FIELD_TITLE)},"type":"string"},"timeoutSeconds":{"description":${json.stringify(evalWords.FIELD_TIMEOUT_SECONDS)},"type":"integer","minimum":0,"maximum":9007199254740991},"reset":{"description":${json.stringify(evalWords.FIELD_RESET)},"type":"boolean"}},"required":["language","code"],"additionalProperties":false}`
 
-const WIRE = evalWords.DESCRIPTION.text
-
-const WIRE_SAMPLES = evalWords.SAMPLES.text
+const WIRE = evalWords.DESCRIPTION + evalWords.SAMPLES + "\n"
 
 function command(row: interpreters.Availability): string uses files {
   if (row.carried != true) {
@@ -14,28 +12,77 @@ function command(row: interpreters.Availability): string uses files {
   return name.toLowerCase().endsWith(".exe") ? name.slice(0, name.length - 4) : name
 }
 
-function languages(): string uses files, shell {
+function languages(rows: interpreters.Availability[]): string uses files {
   let lines: string[] = []
-  for (const row of interpreters.evalAvailability(filesCwd.getCwd(""))) {
+  for (const row of rows) {
     const text = row.pending ?? (!row.available ? `unavailable: ${row.whyNot}` : row.language == "js" ? `Node ${row.version}` : `${row.carried == true ? row.version.split("+")[0] : row.version} (${command(row)})`)
     lines.push(`- \`${row.language}\` — ${text}`)
   }
   return lines.join("\n")
 }
 
-function enabled(): bool uses files, shell {
-  return evalContracts.evalEnabled() && interpreters.evalAvailability(filesCwd.getCwd("")).some(row => row.available)
+function pending(rows: interpreters.Availability[]): bool {
+  return rows.some(row => row.pending != null)
 }
 
-function schema(): string uses files, shell {
-  const allowed = interpreters.evalAvailability(filesCwd.getCwd("")).filter(row => row.available).map(row => row.language)
+function settling(cwd: string): bool uses files, shell {
+  return pending(interpreters.evalAvailability(cwd))
+}
+
+function available(rows: interpreters.Availability[]): bool {
+  return rows.some(row => row.available)
+}
+
+function enabled(): bool uses files, shell {
+  return evalContracts.evalEnabled() && available(interpreters.evalAvailability(filesCwd.getCwd("")))
+}
+
+function schemaFor(allowed: string[]): string {
   return SCHEMA.replace('["py","js"]', json.stringify(allowed))
 }
 
-function prompt(): string uses files, shell {
-  return WIRE + WIRE_SAMPLES + "\n" + languages()
+function schemaOf(rows: interpreters.Availability[]): string {
+  return schemaFor(rows.filter(row => row.available).map(row => row.language))
 }
 
-function manual(): string uses files, shell {
-  return manualWords.INTRO.text + languages() + manualWords.HELPERS.text + manualWords.SAMPLES.text + manualWords.NOTES.text
+function schema(): string uses files, shell {
+  return schemaOf(interpreters.evalAvailability(filesCwd.getCwd("")))
+}
+
+function promptOf(rows: interpreters.Availability[]): string uses files {
+  return WIRE + languages(rows)
+}
+
+function kernelRecord(definition: string): json.Value {
+  const tool = wirecore.parse(definition)
+  const description = wirecore.text(tool, "description")
+  if (!description.startsWith(WIRE)) return null
+  const fields = wirecore.at(wirecore.at(tool, "input_schema"), "properties")
+  const allowed = wirecore.at(wirecore.at(fields, "language"), "enum")
+  return jsonvalue.map({ lines: description.slice(WIRE.length), allowed })
+}
+
+function fromKernels(record: json.Value): dialog.Tool | null {
+  const lines = wirecore.text(record, "lines")
+  const allowed = jsonvalue.strings(wirecore.at(record, "allowed"))
+  if (lines == "" || allowed.length == 0) return null
+  return { name: EvalTool.TOOL.name, description: WIRE + lines, schema: toldSchema.compact(schemaFor(allowed)), searchHint: deferredWords.EVAL.text }
+}
+
+function prompt(): string uses files, shell {
+  return promptOf(interpreters.evalAvailability(filesCwd.getCwd("")))
+}
+
+function listed(t: tool.Tool): tool.Tool uses files, shell {
+  if (!evalContracts.evalEnabled()) return t
+  const rows = interpreters.evalAvailability(filesCwd.getCwd(""))
+  return { ...t, enabled: () => available(rows), prompt: () => promptOf(rows), inputSchema: () => schemaOf(rows), settling: _cwd => pending(rows) }
+}
+
+function manual(): string {
+  return manualWords.EVAL
+}
+
+function manualPage(): string uses files, shell {
+  return manualWords.INTRO + languages(interpreters.evalAvailability(filesCwd.getCwd(""))) + manualWords.HELPERS + manualWords.SAMPLES + manualWords.NOTES
 }

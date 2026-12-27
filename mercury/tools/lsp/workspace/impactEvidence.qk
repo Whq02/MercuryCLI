@@ -27,8 +27,7 @@ type Measure = {
   first: Map<string, Stamp>,
   quieted: bool,
   late: Map<string, Stamp>,
-  ecosystems: Map<string, Inputs>,
-  layout: Inputs | null
+  ecosystems: Map<string, Inputs>
 }
 
 type Cursor = { count: int, digest: string }
@@ -91,10 +90,6 @@ function digestOf(rows: [string, Stamp | null][]): string {
   return hash.sha256Hex(lines.join("\n"))
 }
 
-function sortedUnique(list: string[]): string[] {
-  return importReach.unique(list).sorted()
-}
-
 function measuring(graph: workspaceGraph.Graph, investigated: string[], mut scope: workspaceScope.ReadScope): Measure uses files, shell, random, clock {
   const style = filesPath.style()
   let kinds: string[] = []
@@ -153,8 +148,8 @@ function measuring(graph: workspaceGraph.Graph, investigated: string[], mut scop
   for (const kind of kinds) {
     tracked = tracked.concat(pinned.get(kind) ?? [])
   }
-  tracked = importReach.unique(tracked.concat(investigated))
-  let m: Measure = { files: found.sorted(), sealedDirs, blind: blind.sorted(), pinned, started: clock.now(), stamps: stampsOf(tracked), first: new Map(), quieted: false, late: new Map(), ecosystems: new Map(), layout: null }
+  tracked = strings.unique(tracked.concat(investigated))
+  let m: Measure = { files: found.sorted(), sealedDirs, blind: blind.sorted(), pinned, started: clock.now(), stamps: stampsOf(tracked), first: new Map(), quieted: false, late: new Map(), ecosystems: new Map() }
   let moving = false
   for (const stamp of m.stamps.values()) {
     if (stamp.sig != "" && !old(m, stamp)) {
@@ -183,7 +178,7 @@ function settled(m: Measure, path: string): bool {
 }
 
 function inputsOf(m: Measure, list: string[], listed: string | null): Inputs {
-  const sorted = sortedUnique(list)
+  const sorted = strings.unique(list).sorted()
   let rows: [string, Stamp | null][] = []
   let keepable = listed == null || m.blind.length == 0
   for (const path of sorted) {
@@ -217,19 +212,6 @@ function ecosystem(mut m: Measure, file: string): Inputs uses files {
   return made
 }
 
-function layout(mut m: Measure): Inputs uses files {
-  const known = m.layout
-  if (known != null) {
-    return known
-  }
-  const style = filesPath.style()
-  const nodeFiles = listing(m, "node")
-  const manifestsOnly = nodeFiles.filter(file => paths.basename(style, file) == "package.json")
-  const made = inputsOf(m, manifestsOnly.concat(m.pinned.get("node") ?? [], m.sealedDirs), `${m.blind.join("\n")}\x00${nodeFiles.join("\n")}`)
-  m.layout = made
-  return made
-}
-
 function filesDigest(mut m: Measure, list: string[]): string uses files {
   let rows: [string, Stamp | null][] = []
   for (const path of list) {
@@ -247,7 +229,7 @@ function filesDigest(mut m: Measure, list: string[]): string uses files {
 }
 
 function afterRead(m: Measure, cited: string[], reads: string[]): Proof uses files {
-  const inputs = sortedUnique(reads.concat(cited))
+  const inputs = strings.unique(reads.concat(cited)).sorted()
   const now = stampsOf(inputs)
   let rows: [string, Stamp | null][] = []
   let keepable = true
@@ -259,7 +241,7 @@ function afterRead(m: Measure, cited: string[], reads: string[]): Proof uses fil
       keepable = false
     }
   }
-  return { inputs, cited: sortedUnique(cited), digest: digestOf(rows), keepable }
+  return { inputs, cited: strings.unique(cited).sorted(), digest: digestOf(rows), keepable }
 }
 
 function toolchainOf(w: lspServerManager.World, i: int): string | null {

@@ -17,7 +17,7 @@ function appended(existing: string, added: string): string {
 }
 
 function quoteArgv(element: string): string {
-  if (element != "" && !element.split("").some(c => NEEDS_QUOTING.includes(c))) {
+  if (element != "" && !element.split("").some(c => NEEDS_QUOTING.includes(c)) && !unicodeSanitization.holdsWideSpace(element)) {
     return element
   }
   return `'${element.split("'").join("'\\''")}'`
@@ -48,11 +48,6 @@ function assign(mut scope: Map<string, string>, assignment: exactWords.Assignmen
   }
 }
 
-function integerText(text: string): bool {
-  const digits = text.startsWith("-") ? text.slice(1) : text
-  return digits != "" && digits.split("").every(c => c >= "0" && c <= "9")
-}
-
 function intOf(text: string): int {
   const negative = text.startsWith("-")
   let value = 0
@@ -71,7 +66,7 @@ function sequenceItems(commands: reading.SimpleCommand[]): string[] | null {
     return null
   }
   const numbers = command.argv.slice(1)
-  if (numbers.length == 0 || numbers.length > 3 || !numbers.every(integerText)) {
+  if (numbers.length == 0 || numbers.length > 3 || !numbers.every(strings.integer)) {
     return null
   }
   const values = numbers.map(intOf)
@@ -102,7 +97,7 @@ function sequenceItems(commands: reading.SimpleCommand[]): string[] | null {
 }
 
 function commandMayWriteVariables(node: bashParser.TsNode): bool {
-  const nameNode = exactWords.childOfKind(node, "command_name")
+  const nameNode = bashParser.childOfType(node, "command_name")
   if (nameNode == null || nameNode.children.length != 1) {
     return true
   }
@@ -565,7 +560,7 @@ function invalidateAssignments(node: bashParser.TsNode, mut scope: Map<string, s
     return
   }
   if (node.type == "variable_assignment") {
-    const nameNode = exactWords.childOfKind(node, "variable_name")
+    const nameNode = bashParser.childOfType(node, "variable_name")
     let value: bashParser.TsNode[] = []
     for (const child of node.children) {
       if (value.length == 0 && child.type != "variable_name" && child.type != "=" && child.type != "+=") {
@@ -588,7 +583,7 @@ function invalidateAssignments(node: bashParser.TsNode, mut scope: Map<string, s
     }
   }
   if (node.type == "for_statement") {
-    const nameNode = exactWords.childOfKind(node, "variable_name")
+    const nameNode = bashParser.childOfType(node, "variable_name")
     if (nameNode != null) {
       scope.set(nameNode.text, exactWords.UNKNOWN_VALUE)
     }

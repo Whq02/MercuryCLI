@@ -13,17 +13,17 @@ Open `/config` in a chat. `/settings` opens the same window.
 3. Press `→` or `←` until the row shows the value that you want.
 4. Press `↵`. Mercury saves the changes and closes the window. The chat says what changed, for example `set turn duration to off`.
 
-To go back to the old values, press `esc` before you save. The first `esc` undoes all changes. The next `esc` closes the window. A click outside the window also undoes the changes.
+To go back to the old values, press `esc` before you save. The first `esc` undoes all changes. The next `esc` closes the window. If you click outside the window, that also undoes the changes.
 
-You can also ask for it in a chat, for example `never ask me before npm test, in all projects`. The agent then edits the file. In Flow and in Default mode, Mercury shows you the edit first. In Sovereign mode it does not.
+You can also ask for it in a chat, for example `never ask me before npm test, in all projects`. The agent then edits the file. In Flow and in Default mode, Mercury shows you the change first. In Sovereign mode it does not.
 
 ## Where the settings are
 
 | File | What it contains |
 | --- | --- |
 | `~/.quicksilver/settings.json` | Your settings for all projects |
-| `~/.quicksilver/.mercury.json` | Rows of `/config` that have no key in `settings.json`, for example `Theme` and `Crewmates at once`. The list of the folders that you trust is also there. |
-| `.mercury/settings.json` in a project | Settings for all users of the project. Commit this file. |
+| `~/.quicksilver/.mercury.json` | Rows of `/config` that have no key in `settings.json`, for example `Theme` and `Crewmates at once`. The folders that you trust are also there. |
+| `.mercury/settings.json` in a project | Settings for all users of the project. Add this file to a commit. |
 | `.mercury/settings.local.json` in a project | Your own settings for this project. Git ignores this file. |
 
 On Windows, `~/.quicksilver` is `%LOCALAPPDATA%\Quicksilver`. You cannot move this folder. Mercury ignores `MERCURY_CONFIG_DIR`. If the variable `QUICKSILVER_CONFIG_DIR` names a folder that is not a profile, Mercury does not start and says `Set QUICKSILVER_CONFIG_DIR to ..., or unset it.`
@@ -56,9 +56,41 @@ mercury --config '{"engine": {"model": "claude-sonnet-5-6"}}'
 
 `mercury --config-layers user` starts without the settings of the project.
 
+## What a project cannot set
+
+Your own files, your shell and your administrator decide where your prompts and your keys go. A project cannot. Mercury ignores these settings in `.mercury/settings.json` of a project, also after you trust the folder:
+
+| Setting | Examples |
+| --- | --- |
+| the address of a provider | `ANTHROPIC_BASE_URL`, `MERCURY_OPENAI_API_BASE`, `compatProvider` |
+| a key, or a command that gives a key | `OPENAI_API_KEY`, `credentials.keyCommands` |
+| the account that a run or a chat can change to | `credentials.allowKey`, `credentials.allowSignIn` |
+| a proxy or a certificate | `HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` |
+| your home folder, or the folder of Mercury | `HOME`, `MERCURY_CONFIG_DIR` |
+| your approval of the MCP servers of the project | `kit.trustProjectServers` |
+
+If you need them for one project only, write them in its `.mercury/settings.local.json`. Mercury also ignores them there in two cases:
+
+- Git tracks the file.
+- The file was already in the project when you first started Mercury in it, and you trust only a folder above the project.
+
+If Mercury ignores one of these settings, it says so one time in each chat, for example `ANTHROPIC_BASE_URL of shop not used`. If all users of a project need the same address or proxy, each user writes it in `~/.quicksilver/settings.json`.
+
+The commands, the hooks and the MCP servers of the project still get its variables, for example `HTTPS_PROXY`. They do not get a variable from this table that starts with `MERCURY_`.
+
+`records.retentionDays` in a project applies only to the chats of that project.
+
+If you write one of these values in your own settings, it also applies in a project that has a different value:
+
+- `true` for `guardrails.disableSovereignMode`, `guardrails.disableFlowMode`, `turns.loopGuard` or `crew.leases.requireOwned`
+- the servers in `kit.permit`, or the models in `engine.roster`
+- `deny` for `routing.openrouter.dataCollection`, or `true` for `routing.openrouter.zeroDataRetention`
+- `false` for `routing.anthropic.messageThreads`
+- `false` for `view.accountIdentity`
+
 ## Edit a file yourself
 
-A name with a dot is a key inside a key. `engine.effort` is:
+A name with `.` is a key inside a key. `engine.effort` is:
 
 ```json
 { "engine": { "effort": "high" } }
@@ -87,12 +119,12 @@ A change that you make in `/config`, in `/permissions` or on a permission card n
 
 ## Give the agent instructions: `MERCURY.md`
 
-`MERCURY.md` contains instructions for each chat: the commands of the project, its rules, and where files are. Mercury sends it to the model at the start of a chat. `/orient` lets the model read the project and write the file.
+`MERCURY.md` contains instructions for each chat: the commands of the project, its rules, and where files are. Mercury sends it to the model when a chat starts. `/orient` lets the model read the project and write the file.
 
 | File | Who uses it |
 | --- | --- |
 | `MERCURY.md` or `.mercury/MERCURY.md` in the project | all users of the project |
-| `MERCURY.local.md` in the project | only you |
+| `.mercury/MERCURY.local.md` or `MERCURY.local.md` in the project | only you. Git ignores this file. |
 | `~/.quicksilver/MERCURY.md` | you, in all projects |
 | `.mercury/rules/*.md` in the project, `~/.quicksilver/rules/*.md` | the same, with one file for each subject |
 
@@ -147,14 +179,14 @@ A deny rule wins over an ask rule, and an ask rule wins over an allow rule. The 
 | --- | --- |
 | `Bash(npm test)` | only this command, with no more words |
 | `Bash(npm *)` | `npm` with any words after it, or with none |
-| `Read(secret.txt)` | each file with this name, in the start folder and below it |
+| `Read(secret.txt)` | each file with this name, in the folder where Mercury started and below it |
 | `Read(~/notes/**)` | all files below `notes` in your home folder |
 | `Read(//etc/hosts)` | `/etc/hosts`. A path from the root of the disk starts with `//`. |
 | `Read(/docs/**)` | files below `docs` in the project, if the rule is in a file of the project |
 
-CAUTION: Write `Bash(npm *)`, not `Bash(npm:*)`. Mercury ignores a rule with `:*` and tells you at the start.
+CAUTION: Write `Bash(npm *)`, not `Bash(npm:*)`. Mercury ignores a rule with `:*` and tells you when it starts.
 
-[Trust and permissions](TRUST.md) has more forms. It also tells which commands Mercury refuses in each mode.
+[Trust and permissions](TRUST.md) has more forms. It also tells which commands Mercury refuses in Flow and in Default mode.
 
 ## The theme, the motion and the side cards
 
@@ -190,7 +222,7 @@ The screens of Mercury are only in English. The language of your voice is a diff
 
 ## The sound at the end of a turn
 
-When a turn ends while you are in a different window, Mercury rings the bell of the terminal. To stop that, set `Ping` to `off` in `/config`. In `settings.json`:
+When a turn ends while you are in a different window, Mercury uses the bell of the terminal. To stop that, set `Ping` to `off` in `/config`. In `settings.json`:
 
 ```json
 { "view": { "ping": false } }
@@ -205,13 +237,26 @@ Before the context is full, Mercury makes a summary of the older part of the cha
 
 See [The chat](CHAT.md#the-context-is-full).
 
+## A limit for the cost of a chat
+
+Two keys in your `settings.json` watch what a chat costs on an API key, in US dollars. The cost includes its crewmates. Without them, there is no limit.
+
+```json
+{ "session": { "warnCost": 5, "maxCost": 20 } }
+```
+
+- `session.warnCost`: when the cost of the chat reaches this value, the chat says so one time.
+- `session.maxCost`: when the cost of the chat reaches this value, the chat sends no more requests. To go on, write a higher value and send your message again.
+
+The chat stops after the reply that reaches the limit, so the cost can be a little higher. For a run, you can also use [`--budget`](AUTOMATION.md).
+
 ## Crewmates at once
 
-`Crewmates at once` in `/config` is 8 by default. If the agent starts more crewmates, they wait. See [Crewmates](CREW.md#how-many-crewmates-can-work-at-once).
+`Crewmates at once` in `/config` is 16 by default, and less on a computer with less than 16 GB of memory. If the agent starts more crewmates, they wait. See [Crewmates](CREW.md#how-many-crewmates-can-work-at-once).
 
 ## Variables for Mercury and its commands
 
-`environment.values` sets variables for Mercury and for each command that the agent runs:
+`environment.values` in your own settings sets variables for Mercury and for each command that the agent runs. In the settings of a project, a variable applies only to the commands, the hooks and the MCP servers of that project. Only a variable that starts with `MERCURY_` can also apply to Mercury, and [not all of them](#what-a-project-cannot-set).
 
 ```json
 { "environment": { "values": { "NODE_ENV": "test" } } }
@@ -229,7 +274,7 @@ Mercury starts also with an error in a settings file. A card shows the file, the
 
 | Error | What Mercury does |
 | --- | --- |
-| The file is not correct JSON, for example a comma is missing. | It ignores this file. The other files apply. |
+| The file is not correct JSON, for example `,` is missing. | It ignores this file. The other files apply. |
 | A value is incorrect, for example `"ping": "no"`. | It ignores that value. The rest of the file applies. |
 | A key does not exist. | It ignores that key. `Remove these fields, then continue` deletes the key from the file. |
 | A permission rule is incorrect, for example `bash(ls)`. | It ignores that rule. The other rules apply. |

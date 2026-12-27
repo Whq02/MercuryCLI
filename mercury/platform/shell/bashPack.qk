@@ -2,11 +2,7 @@ const BASH_PACK_PATH = "vendor/bash"
 
 const BASH_PACK_NAME = "bash"
 
-const BASH_PACK_BINARY = "bash"
-
 const BASH_PACK_MANIFEST_FILE = ".vendor-manifest.json"
-
-const BASH_PACK_PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "win-x64", "win-arm64"]
 
 const HEX64 = regex.compile("^[0-9a-f]{64}$", "")
 
@@ -125,13 +121,13 @@ function checkBashPackDir(dir: string, digest: bool, tree: bool, platform: strin
       return { state: "mismatch", binaryPath: "", manifest, note: `${manifest.binary} could not be read` }
     }
     if (actual != manifest.binarySha256) {
-      return { state: "mismatch", binaryPath: "", manifest, note: `${manifest.binary} does not match the manifest digest (expected ${manifest.binarySha256.slice(0, 12)}\u{2026}, got ${actual.slice(0, 12)}\u{2026})` }
+      return { state: "mismatch", binaryPath: "", manifest, note: `${manifest.binary} does not match the manifest digest (expected ${utf8.clip(manifest.binarySha256, 13)}, got ${utf8.clip(actual, 13)})` }
     }
   }
   if (tree) {
     const found = bashPackTreeDigest(dir)
     if (found.fileCount != manifest.fileCount || found.treeDigest != manifest.treeDigest) {
-      return { state: "mismatch", binaryPath: "", manifest, note: `the files at ${dir} are not the ones its record counts (${found.fileCount} files, tree digest ${found.treeDigest.slice(0, 12)}\u{2026}; the record says ${manifest.fileCount} and ${manifest.treeDigest.slice(0, 12)}\u{2026})` }
+      return { state: "mismatch", binaryPath: "", manifest, note: `the files at ${dir} are not the ones its record counts (${found.fileCount} files, tree digest ${utf8.clip(found.treeDigest, 13)}; the record says ${manifest.fileCount} and ${utf8.clip(manifest.treeDigest, 13)})` }
     }
   }
   return { state: "ok", binaryPath, manifest, note: "" }

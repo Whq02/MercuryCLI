@@ -26,7 +26,7 @@ function describeAnthropicClientContract(): AnthropicClientContract uses files, 
   const ignored = override == "" ? null : override
   const learned = clientContractLearned.learnedClientContract()
   if (learned != null && clientContractLearned.compareClientContractVersions(learned.version, ANTHROPIC_CLIENT_CONTRACT_VERSION) > 0) {
-    return { presented: learned.version, asOf: clientContractLearned.isoDay(learned.learnedAtMs), source: "learned", ignoredOverride: ignored }
+    return { presented: learned.version, asOf: instants.day(learned.learnedAtMs), source: "learned", ignoredOverride: ignored }
   }
   return { presented: ANTHROPIC_CLIENT_CONTRACT_VERSION, asOf: ANTHROPIC_CLIENT_CONTRACT_AS_OF, source: "constant", ignoredOverride: ignored }
 }

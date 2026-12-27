@@ -1,7 +1,7 @@
 const SLOT_HINT = "no server is registered for this model: when a rental ends or a server is removed, its models go with it. Pick another model with /model, connect a server in /llmhost, or set MERCURY_COMPAT_BASE_URL (and MERCURY_COMPAT_API_KEY if the server needs a key)."
 const SLOT_AUTH_REMEDY = "set MERCURY_COMPAT_API_KEY to the key this endpoint expects; a keyless endpoint needs neither."
 
-type Road = { endpoint: compatEndpoints.CompatEndpoint, wireId: string, dialect: string, baseUrl: string, signIn: signInList.SignIn | null, bearer: bool }
+type Road = { endpoint: compatEndpoints.CompatEndpoint, wireId: string, dialect: string, baseUrl: string, path: string | null, signIn: signInList.SignIn | null, bearer: bool }
 
 type Key = { key: string | null, refusal: string }
 
@@ -11,11 +11,6 @@ function refused(words: string, kind: string, target: route.Target): compatChatC
 
 function machineRefused(words: string, target: route.Target): compatChatCallModel.Admitted {
   return { refusal: words, kind: "server_error", target, worded: true }
-}
-
-function wiredSignIn(name: string): signInList.SignIn | null {
-  const signIn = signInList.signInOf(name)
-  return signIn == null || !signIn.wired || signIn.into != null ? null : signIn
 }
 
 function slotHint(): string uses files, shell {
@@ -31,18 +26,20 @@ function roadNamed(name: string, wireId: string): Road | null uses files, shell,
   if (endpoint == null) {
     return null
   }
-  const signIn = endpoint.builtIn ?? false ? wiredSignIn(name) : null
+  const signIn = endpoint.builtIn ?? false ? slotRoad.wiredSignIn(name) : null
   const wire = signIn == null ? null : slotStore.wireOf(signIn)
   let dialect = endpoint.dialect ?? "chat-completions"
   let baseUrl = endpoint.baseUrl
+  let path: string | null = null
   let bearer = true
   if (signIn != null && wire != null) {
     const routed = slotRoad.routed(signIn, wireId)
-    dialect = routed?.dialect ?? wire.dialect
+    dialect = compatCatalogue.displayedModel(`${name}/${wireId}`).capabilities?.dialect ?? routed?.dialect ?? wire.dialect
     baseUrl = routed?.baseUrl ?? wire.baseUrl
+    path = routed?.path
     bearer = routed?.bearer ?? true
   }
-  return { endpoint, wireId, dialect, baseUrl, signIn, bearer }
+  return { endpoint, wireId, dialect, baseUrl, path, signIn, bearer }
 }
 
 function roadOf(target: route.Target): Road | null uses files, shell, secrets {
@@ -50,12 +47,17 @@ function roadOf(target: route.Target): Road | null uses files, shell, secrets {
   return name == null ? null : roadNamed(name, target.model)
 }
 
+function renewing(target: route.Target): refreshTurn.Road | null uses files, shell, clock, secrets {
+  const road = roadOf(target)
+  const signIn = road?.signIn
+  return signIn == null ? hostStore.rentalSignIn(road?.endpoint.hostPodId) : slotRefresh.renewing(signIn)
+}
+
 function keyOf(road: Road): Key uses files, shell, network, clock, random, screen, secrets {
   const signIn = road.signIn
   if (signIn != null) {
-    const fresh = slotRefresh.freshSignIn(signIn, false)
-    const login = fresh.login
-    return login == null || fresh.refusal != "" ? { key: null, refusal: fresh.refusal } : { key: login.accessToken, refusal: "" }
+    const held = slotRefresh.heldSignIn(signIn)
+    return { key: held.login?.accessToken, refusal: held.refusal }
   }
   const name = road.endpoint.name
   const key = compatAccounts.resolveCompatApiKey(name) catch (e: compatEndpoints.CompatSettingsError) {
@@ -72,7 +74,7 @@ function keyOf(road: Road): Key uses files, shell, network, clock, random, scree
 
 function preservedReasoning(road: Road): bool uses files, shell, secrets {
   const id = road.wireId.toLowerCase()
-  return road.dialect == "vllm" || road.dialect == "sglang" || road.dialect == "llamacpp" || kimiReplay.isKimiK3WireModel(id) || hostRequest.hostNeedsReasoningBack(hostRequest.hostRequestFacts(road.endpoint), road.wireId)
+  return road.dialect == "vllm" || road.dialect == "sglang" || road.dialect == "llamacpp" || kimiPins.isKimiK3(id) || hostRequest.hostNeedsReasoningBack(hostRequest.hostRequestFacts(road.endpoint), road.wireId)
 }
 
 function imagesSupported(model: string): bool uses files, shell, secrets {
@@ -145,20 +147,21 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     return refused(compatRefusals.compatToolSupportRefusal(road.dialect, road.wireId), "bad_request", target)
   }
   const responses = road.dialect == "responses"
+  const messages = road.dialect == "messages"
   const kiro = road.dialect == "kiro"
   const duo = road.dialect == "duowire"
   const cursor = road.dialect == "cursor"
   const gemini = road.dialect == "generatecontent"
-  const at = route.address(`${road.baseUrl}${gemini ? "" : duo ? "/ws" : kiro ? "/" : cursor ? cursorIdentity.RUN_ROUTE : responses ? "/responses" : "/chat/completions"}`)
+  const at = route.address(`${road.baseUrl}${road.path ?? (duo ? "/ws" : kiro ? "/" : cursor ? cursorIdentity.RUN_ROUTE : responses ? "/responses" : messages ? "/v1/messages" : "/chat/completions")}`)
   if (at == null) {
     return refused(`${slotHint()} Model '${modelId}' cannot run.`, "auth", target)
   }
   let words: string[] = []
-  if (road.endpoint.named && road.endpoint.name == "litellm" && road.dialect == "chat-completions") {
-    const leaf = road.wireId.toLowerCase().split("/").at(-1) ?? ""
-    if (leaf.startsWith("claude-") || leaf.startsWith("anthropic.claude-")) {
-      words.push("claude-cache")
-    }
+  const leaf = road.wireId.toLowerCase().split("/").at(-1) ?? ""
+  const litellm = road.endpoint.named && road.endpoint.name == "litellm" && (leaf.startsWith("claude-") || leaf.startsWith("anthropic.claude-"))
+  const snowflake = road.signIn?.id == "snowflake" && road.wireId.startsWith("claude-")
+  if (road.dialect == "chat-completions" && (litellm || snowflake)) {
+    words.push("claude-cache")
   }
   if (!imagesSupported(modelId)) {
     words.push("noimage")
@@ -166,7 +169,11 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   if (preservedReasoning(road)) {
     words.push("replay")
   }
-  if (road.dialect != "responses" && kimiReplay.isKimiK3WireModel(road.wireId)) {
+  const takes = compatCatalogue.displayedModel(`${road.endpoint.name}/${road.wireId}`).capabilities?.takes
+  if (takes != null) {
+    words.push(takes)
+  }
+  if (road.dialect != "responses" && kimiPins.isKimiK3(road.wireId)) {
     words.push("provider-calls")
   }
   let idSlot: int | null = null
@@ -201,7 +208,12 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     }
   }
   keepTurned(`${road.endpoint.name}|${road.wireId}`, { idSlot, prefill: compatPrefill.readCompatPrefillSpeed(road.endpoint, road.wireId, key.key, now), dialect: road.dialect, sentMs: now })
-  return { refusal: "", kind: "", target: { family: "openai-compat", wire: duo ? "duowire" : kiro ? "kirowire" : cursor ? "cursor" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null || !road.bearer ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name, guarded: road.signIn == null }, notes }
+  return { refusal: "", kind: "", target: { family: "openai-compat", wire: duo ? "duowire" : kiro ? "kirowire" : cursor ? "cursor" : gemini ? "generatecontent" : responses ? "responses" : messages ? "anthropic" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null || !road.bearer ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name, guarded: road.signIn == null }, notes }
+}
+
+function capabilitiesOf(target: route.Target): compatProbe.Caps | null uses files, shell, clock, random, screen, secrets {
+  const road = roadOf(target)
+  return road == null ? null : compatCatalogue.cachedCompatCatalogue(road.endpoint)?.capabilities.get(road.wireId)
 }
 
 function outputCeiling(road: Road, modelId: string): int | null uses files, shell, secrets {
@@ -219,7 +231,7 @@ function outputCeiling(road: Road, modelId: string): int | null uses files, shel
 
 function extras(road: Road, args: compatWire.LaneExtrasArgs, vocabulary: string[], idSlot: int | null): Map<string, json.Value> uses files, shell, clock, random, screen, secrets {
   const facts = hostRequest.hostRequestFacts(road.endpoint)
-  if (road.dialect != "responses" && kimiReplay.isKimiK3WireModel(road.wireId)) {
+  if (road.dialect != "responses" && kimiPins.isKimiK3(road.wireId)) {
     let kimi = compatWire.buildCompatSlotExtras(args)
     if (road.dialect == "llamacpp") {
       kimi.set("cache_prompt", true)
@@ -251,29 +263,34 @@ function extras(road: Road, args: compatWire.LaneExtrasArgs, vocabulary: string[
   return hostRequest.shapeHostExtras(facts, road.wireId, road.dialect, hosted)
 }
 
+function ownHeaders(road: Road): Map<string, string> uses random {
+  let headers = road.endpoint.headers ?? new Map()
+  const affinity = road.endpoint.sessionAffinityHeader
+  if (affinity != null) {
+    headers.set(affinity, processState.getSessionId())
+  }
+  return headers
+}
+
 function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {
   const road = roadOf(target)
   if (road == null) {
     return request
+  }
+  if (road.dialect == "messages") {
+    return { ...request, extraHeaders: ownHeaders(road) }
   }
   const model = road.endpoint.named ? `${idSpaces.COMPAT_MODEL_PREFIX}${road.endpoint.name}/${road.wireId}` : `${idSpaces.COMPAT_MODEL_PREFIX}${road.wireId}`
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
   const cacheDomainKey = compatChatCallModel.cacheDomainKeyOf(target, request)
   const asked = request.maxOutput > 0 ? request.maxOutput : outputCeiling(road, model)
   const vocabulary = compatEffort.compatModelEfforts(model)
-  let built = extras(road, { wireModel: road.wireId, effortValue: request.effort == "" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: asked, conversationKey: cacheDomainKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: null }, vocabulary, turnedOf(`${road.endpoint.name}|${road.wireId}`)?.idSlot)
+  let built = extras(road, { wireModel: road.wireId, effortValue: request.effort == "" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: asked, conversationKey: cacheDomainKey, session: processState.getSessionId(), owner, cacheDomainKey, headKey: cacheDomainKey, policy: null }, vocabulary, turnedOf(`${road.endpoint.name}|${road.wireId}`)?.idSlot)
   built.set("prompt_cache_key", cacheDomainKey)
   for (const name of hostRequest.hostRequestFacts(road.endpoint)?.neverSend ?? []) {
     built.delete(name)
   }
-  let headers: Map<string, string> = new Map()
-  for (const [name, value] of road.endpoint.headers ?? new Map()) {
-    headers.set(name, value)
-  }
-  const affinity = road.endpoint.sessionAffinityHeader
-  if (affinity != null) {
-    headers.set(affinity, processState.getSessionId())
-  }
+  const headers = ownHeaders(road)
   const selected = built.get("reasoning_effort")
   const useSelection = road.dialect == "responses" || (road.dialect == "generatecontent" && vocabulary.length > 0)
   const effort = useSelection ? selected != null && selected.kind == "string" ? selected.string : "" : request.effort
@@ -303,6 +320,10 @@ function remedy(target: route.Target): compatChatCallModel.Remedy uses files, sh
   }
   if (road.signIn != null) {
     return { auth: `/logins compat/${road.endpoint.name} signs in again.` }
+  }
+  const rental = hostStore.rentalSignIn(road.endpoint.hostPodId)
+  if (rental != null) {
+    return { auth: `${rental.door} signs in again.` }
   }
   const variable = compatAccounts.compatKeyEnvName(road.endpoint.name) catch {
     return { auth: SLOT_AUTH_REMEDY }

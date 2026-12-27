@@ -1,0 +1,428 @@
+type Screen = { display: desktopDriver.DesktopDisplay, stream: string, picture: pipewireScreen.Stream }
+
+type Session = { bus: busWire.Bus, remote: string, screens: Screen[] }
+
+type Sight = { screen: Screen, shown: pipewireScreen.Shown }
+
+type Stretch = { by: float, at: clock.Awake }
+
+type Told = { member: string, args: busWire.Arg[] }
+
+const REMOTE = "org.gnome.Mutter.RemoteDesktop"
+const REMOTE_PATH = "/org/gnome/Mutter/RemoteDesktop"
+const REMOTE_SESSION = "org.gnome.Mutter.RemoteDesktop.Session"
+const CAST = "org.gnome.Mutter.ScreenCast"
+const CAST_PATH = "/org/gnome/Mutter/ScreenCast"
+const CAST_SESSION = "org.gnome.Mutter.ScreenCast.Session"
+const CAST_STREAM = "org.gnome.Mutter.ScreenCast.Stream"
+const CONFIG = "org.gnome.Mutter.DisplayConfig"
+const CONFIG_PATH = "/org/gnome/Mutter/DisplayConfig"
+const ADDED = "PipeWireStreamAdded"
+const SHELL = "org.gnome.Shell"
+const SHELL_PATH = "/org/gnome/Shell"
+const OVERVIEW = "OverviewActive"
+const LOGICAL = 1
+const STRETCH_MS = 2000
+const NO_CURSOR = 0
+const PICTURE_MS = 3000
+const FIRST_MS = [600, 1000]
+const FRAME_MS = 34
+const OVERVIEW_MS = 1500
+const OVERVIEW_POLL_MS = 15
+const DOZE_MS = 400
+const UNKNOWN = "org.freedesktop.DBus.Error.ServiceUnknown"
+const NO_LIBRARY = "the screen of a wayland desktop is read through the library libpipewire-0.3.so.0, which is not on this machine"
+const BUTTONS: Map<desktopDriver.DesktopButton, int> = { left: 0x110, right: 0x111, middle: 0x112 }
+
+let session: Session | null = null
+let place: desktopDriver.DesktopPoint | null = null
+let used: clock.Awake | null = null
+let stretched: Stretch | null = null
+
+door function noteUse() uses clock {
+  used = clock.awake()
+}
+
+door function noteDoze() {
+  used = null
+}
+
+door function usedAgo(): int uses clock {
+  return used == null ? -1 : clock.awake() - used
+}
+
+door function stretchKept(): Stretch | null {
+  return stretched
+}
+
+door function keepStretch(next: Stretch) {
+  stretched = next
+}
+
+door function pointed(): desktopDriver.DesktopPoint | null {
+  return place
+}
+
+door function keepPointed(at: desktopDriver.DesktopPoint | null) {
+  place = at
+}
+
+door function borrowed(): Session | null {
+  const last = session
+  session = null
+  return last
+}
+
+door function kept(next: Session) {
+  session = next
+}
+
+door function standing(): bool {
+  return session != null
+}
+
+function text(value: string): busWire.Arg {
+  return { kind: "text", text: value }
+}
+
+function real(value: float): busWire.Arg {
+  return { kind: "real", real: value }
+}
+
+function options(list: busWire.Option[]): busWire.Arg {
+  return { kind: "options", options: list }
+}
+
+function said(bag: busWire.Datum, name: string): int {
+  return bag.items.find(pair => pair.items[0].text == name)?.items[1].int ?? 0
+}
+
+function displaysOf(state: busWire.Datum[]): desktopDriver.DesktopDisplay[] {
+  const logical = said(state[3], "layout-mode") == LOGICAL
+  let out: desktopDriver.DesktopDisplay[] = []
+  for (const each of state[2].items) {
+    const connector = each.items[5].items.at(0)?.items[0].text ?? ""
+    const monitor = state[1].items.find(one => one.items[0].items[0].text == connector)
+    const mode = monitor?.items[1].items.find(one => said(one.items[6], "is-current") == 1)
+    if (mode == null) {
+      continue
+    }
+    const scale = each.items[2].real
+    const share = logical ? scale : 1.0
+    const turned = each.items[3].int % 2 == 1
+    const width = mode.items[turned ? 2 : 1].int / share
+    const height = mode.items[turned ? 1 : 2].int / share
+    out.push({ index: 0, id: connector, originX: 0.0 + each.items[0].int, originY: 0.0 + each.items[1].int, width, height, scale: share, primary: each.items[4].int == 1 })
+  }
+  return out
+}
+
+function stretchSaid(): float uses shell, network fails busWire.BusFault {
+  let bus = busWire.connect()
+  try {
+    const state = busWire.call(bus, CONFIG, CONFIG_PATH, CONFIG, "GetCurrentState", [])
+    return said(state[3], "layout-mode") == LOGICAL ? 1.0 : state[2].items.at(0)?.items[2].real ?? 1.0
+  } finally {
+    network.close(bus.fd)
+  }
+}
+
+function stretch(): float uses shell, network, clock {
+  const held = stretchKept()
+  if (held != null && clock.awake() - held.at < STRETCH_MS) {
+    return held.by
+  }
+  const by = stretchSaid() catch { return held?.by ?? 1.0 }
+  keepStretch({ by, at: clock.awake() })
+  return by
+}
+
+function begun(limitMs: int): Session uses shell, network fails busWire.BusFault | pipewireScreen.PictureFault | system.Missing {
+  let bus = busWire.connect()
+  try {
+    const displays = displaysOf(busWire.call(bus, CONFIG, CONFIG_PATH, CONFIG, "GetCurrentState", []))
+    const remote = busWire.call(bus, REMOTE, REMOTE_PATH, REMOTE, "CreateSession", [])[0].text
+    const id = busWire.property(bus, REMOTE, remote, REMOTE_SESSION, "SessionId").text
+    const cast = busWire.call(bus, CAST, CAST_PATH, CAST, "CreateSession", [options([{ name: "remote-desktop-session-id", value: text(id) }])])[0].text
+    let streams: string[] = []
+    for (const display of displays) {
+      streams.push(busWire.call(bus, CAST, cast, CAST_SESSION, "RecordMonitor", [text(display.id), options([{ name: "cursor-mode", value: { kind: "uint", int: NO_CURSOR } }])])[0].text)
+    }
+    busWire.listen(bus, `interface='${CAST_STREAM}',member='${ADDED}'`)
+    busWire.call(bus, REMOTE, remote, REMOTE_SESSION, "Start", [])
+    let screens: Screen[] = []
+    for (let i = 0; i < displays.length; i += 1) {
+      const added = busWire.heard(bus, ADDED, streams[i], limitMs) ?? fail pipewireScreen.PictureFault { note: "GNOME gives no picture of its screen" }
+      screens.push({ display: displays[i], stream: streams[i], picture: pipewireScreen.open(added.body[0].int) })
+    }
+    return { bus, remote, screens }
+  } catch (e: busWire.BusFault | pipewireScreen.PictureFault | system.Missing) {
+    network.close(bus.fd)
+    fail e
+  }
+}
+
+function ended(s: Session) uses shell, network {
+  for (const screen of s.screens) {
+    pipewireScreen.close(screen.picture) catch { continue }
+  }
+  network.close(s.bus.fd)
+}
+
+function faulted<T>(run: () => T uses shell, network, clock fails busWire.BusFault | pipewireScreen.PictureFault | system.Missing): T uses shell, network, clock fails desktopPlatform.Fault {
+  try {
+    return run()
+  } catch (e: busWire.BusFault) {
+    fail desktopPlatform.Fault { note: e.name == UNKNOWN ? `Mercury can use a Wayland desktop of GNOME or KDE Plasma, and this one is ${shell.env("XDG_CURRENT_DESKTOP") ?? "neither"}` : e.note }
+  } catch (e: pipewireScreen.PictureFault) {
+    fail desktopPlatform.Fault { note: e.note }
+  } catch (e: system.Missing) {
+    fail desktopPlatform.Fault { note: NO_LIBRARY }
+  }
+}
+
+function dozes(asked: bool): bool uses shell, network, clock {
+  if (asked) {
+    noteUse()
+    return false
+  }
+  if (!standing() || usedAgo() < 0) {
+    return false
+  }
+  if (usedAgo() < DOZE_MS) {
+    return true
+  }
+  noteDoze()
+  outdated()
+  return false
+}
+
+function outdated() uses shell, network, clock {
+  if (!standing()) {
+    return
+  }
+  const all = screens() catch { return }
+  for (const screen of all) {
+    pipewireScreen.doze(screen.picture) catch { return }
+  }
+}
+
+function shownOf(pick: (s: Session) => Screen | null): Sight | null uses shell, network, clock fails busWire.BusFault | pipewireScreen.PictureFault | system.Missing {
+  const end = clock.awake() + PICTURE_MS
+  let tries = 0
+  while (true) {
+    const left = end - clock.awake()
+    const wait = min(left, FIRST_MS.at(tries) ?? left)
+    tries += 1
+    let s = borrowed()
+    if (s == null) {
+      s = begun(wait) catch (e: pipewireScreen.PictureFault) {
+        if (end - clock.awake() <= 0) {
+          fail e
+        }
+        continue
+      }
+    }
+    const screen = pick(s)
+    if (screen == null) {
+      kept(s)
+      return null
+    }
+    const shown = pipewireScreen.latest(screen.picture, wait) catch (e: pipewireScreen.PictureFault | system.Missing) {
+      ended(s)
+      if (end - clock.awake() <= 0 || e is system.Missing) {
+        fail e
+      }
+      continue
+    }
+    kept(s)
+    return { screen, shown }
+  }
+  return null
+}
+
+function paintedAt(at: desktopDriver.DesktopPoint): clock.Awake | null uses shell, network, clock fails desktopPlatform.Fault {
+  return faulted(() => shownOf(s => holds(s.screens, at))?.shown.at ?? null)
+}
+
+function holds(all: Screen[], at: desktopDriver.DesktopPoint): Screen | null {
+  return all.find(each => at.x >= each.display.originX && at.x < each.display.originX + each.display.width && at.y >= each.display.originY && at.y < each.display.originY + each.display.height) ?? null
+}
+
+function holding(at: desktopDriver.DesktopPoint): Screen | null uses shell, network, clock fails desktopPlatform.Fault {
+  return holds(screens(), at)
+}
+
+function overview(): bool uses shell, network, clock fails desktopPlatform.Fault {
+  return asked(_remote => busWire.reading(SHELL, SHELL_PATH, SHELL, OVERVIEW)).at(0)?.int == 1
+}
+
+function showOverview(on: bool) uses shell, network, clock fails desktopPlatform.Fault {
+  asked(_remote => ({ place: SHELL, path: SHELL_PATH, face: busWire.PROPERTIES, member: "Set", args: [text(SHELL), text(OVERVIEW), { kind: "variant", held: { kind: "bool", bool: on } }] }))
+}
+
+function leaveOverview() uses shell, network, clock fails desktopPlatform.Fault {
+  showOverview(false)
+  const end = clock.awake() + OVERVIEW_MS
+  while (overview() && clock.awake() < end) {
+    clock.sleep(OVERVIEW_POLL_MS)
+  }
+}
+
+function asked(ask: (remote: string) => busWire.Ask): busWire.Datum[] uses shell, network, clock fails desktopPlatform.Fault {
+  return faulted(() => {
+    let s = borrowed() ?? begun(PICTURE_MS)
+    const one = ask(s.remote)
+    try {
+      const said = busWire.call(s.bus, one.place, one.path, one.face, one.member, one.args)
+      kept(s)
+      return said
+    } catch (e: busWire.BusFault) {
+      ended(s)
+      fail e
+    }
+  })
+}
+
+function rest() uses shell, network {
+  const s = borrowed()
+  keepPointed(null)
+  if (s == null) {
+    return
+  }
+  ended(s)
+}
+
+function screens(): Screen[] uses shell, network, clock fails desktopPlatform.Fault {
+  return faulted(() => {
+    const s = borrowed() ?? begun(PICTURE_MS)
+    kept(s)
+    return s.screens
+  })
+}
+
+function capture(display: desktopDriver.DesktopDisplay, region: desktopDriver.DesktopBounds | null): png.Pixels32 uses shell, network, clock fails desktopPlatform.Fault {
+  return faulted(() => {
+    const seen = shownOf(s => s.screens.find(each => each.display.id == display.id) ?? null) ?? fail pipewireScreen.PictureFault { note: `no screen ${display.id}` }
+    return pipewireScreen.cut(seen.shown.frame, seen.screen.display, region)
+  })
+}
+
+function told(events: Told[]) uses shell, network, clock fails desktopPlatform.Fault {
+  faulted(() => {
+    let s = borrowed() ?? begun(PICTURE_MS)
+    try {
+      for (let i = 0; i < events.length; i += 1) {
+        const event = events[i]
+        if (i + 1 < events.length) {
+          busWire.posted(s.bus, REMOTE, s.remote, REMOTE_SESSION, event.member, event.args)
+        } else {
+          busWire.call(s.bus, REMOTE, s.remote, REMOTE_SESSION, event.member, event.args)
+        }
+      }
+      kept(s)
+      return events.length
+    } catch (e: busWire.BusFault) {
+      ended(s)
+      fail e
+    }
+  })
+}
+
+function cursor(): desktopDriver.DesktopPoint uses shell fails desktopPlatform.Fault {
+  return pointed() ?? fail desktopPlatform.Fault { note: "a wayland desktop tells no program where the pointer is" }
+}
+
+function motion(at: desktopDriver.DesktopPoint): Told uses shell, network, clock fails desktopPlatform.Fault {
+  const screen = holding(at) ?? fail desktopPlatform.Fault { note: `no display holds the point (${at.x.toFixed(0)}, ${at.y.toFixed(0)})` }
+  const display = screen.display
+  keepPointed(at)
+  return { member: "NotifyPointerMotionAbsolute", args: [text(screen.stream), real((at.x - display.originX) * display.scale), real((at.y - display.originY) * display.scale)] }
+}
+
+function pressed(button: desktopDriver.DesktopButton, down: bool): Told {
+  return { member: "NotifyPointerButton", args: [{ kind: "int", int: BUTTONS[button] }, { kind: "bool", bool: down }] }
+}
+
+function wheeled(axis: int, steps: int): Told {
+  return { member: "NotifyPointerAxisDiscrete", args: [{ kind: "uint", int: axis }, { kind: "int", int: steps }] }
+}
+
+function struck(keysym: int, down: bool): Told {
+  return { member: "NotifyKeyboardKeysym", args: [{ kind: "uint", int: keysym }, { kind: "bool", bool: down }] }
+}
+
+function move(at: desktopDriver.DesktopPoint) uses shell, network, clock fails desktopPlatform.Fault {
+  told([motion(at)])
+  clock.sleep(FRAME_MS)
+}
+
+function reach(at: desktopDriver.DesktopPoint) uses shell, network, clock fails desktopPlatform.Fault {
+  move(at)
+  if (overview()) {
+    leaveOverview()
+    move(at)
+  }
+}
+
+function pick(at: desktopDriver.DesktopPoint): bool uses shell, network, clock fails desktopPlatform.Fault {
+  move(at)
+  if (!overview()) {
+    return false
+  }
+  told([pressed("left", true), pressed("left", false)])
+  return true
+}
+
+function button(button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint) uses shell, network, clock fails desktopPlatform.Fault {
+  if (down) {
+    reach(at)
+  } else {
+    move(at)
+  }
+  told([pressed(button, down)])
+}
+
+function click(at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses shell, network, clock fails desktopPlatform.Fault {
+  let events: Told[] = []
+  reach(at)
+  for (let n = 0; n < count; n += 1) {
+    events.push(pressed(button, true), pressed(button, false))
+  }
+  told(events)
+}
+
+function scroll(at: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) uses shell, network, clock fails desktopPlatform.Fault {
+  let events: Told[] = []
+  reach(at)
+  if (deltaY != 0) {
+    events.push(wheeled(0, deltaY))
+  }
+  if (deltaX != 0) {
+    events.push(wheeled(1, deltaX))
+  }
+  told(events)
+}
+
+function key(name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses shell, network, clock fails desktopPlatform.Fault {
+  told([struck(x11Desktop.keysymOf(name, shifted && !active.includes("shift")), down)])
+}
+
+function step(windows: int, settleMs: int) uses shell, network, clock fails desktopPlatform.Fault {
+  const alt = x11Desktop.keysymOf("alt", false)
+  const next = [struck(x11Desktop.KEYSYM_ESCAPE, true), struck(x11Desktop.KEYSYM_ESCAPE, false)]
+  told([struck(alt, true), ...next])
+  if (windows > 1) {
+    clock.sleep(settleMs)
+  }
+  told([...range(windows - 1).flatMap(_ => next), struck(alt, false)])
+}
+
+function layout(): string uses shell, network, clock {
+  const bag = asked(remote => busWire.reading(REMOTE, remote, REMOTE_SESSION, "CurrentKeymap")).at(0) catch { return "" }
+  return bag?.items.find(pair => pair.items[0].text == "name")?.items[1].text ?? ""
+}
+
+function strike(keysyms: int[]) uses shell, network, clock fails desktopPlatform.Fault {
+  told(keysyms.flatMap(keysym => [struck(keysym, true), struck(keysym, false)]))
+}

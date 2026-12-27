@@ -13,16 +13,7 @@ type ReactivateArgs = {
   kind: sessionKind.SessionKind | null,
   restartReason: "update" | null,
   atRest: bool,
-  environment: Map<string, string> | null,
-}
-
-function stampTakenBackAtRest(rec: concourseRecord.ConcourseWorkerRecordV1, now: int): concourseRecord.ConcourseWorkerRecordV1 {
-  const rested: concourseRecord.ConcourseWorkerRecordV1 = { ...rec, resumedAtRestAt: now }
-  if (!concourseRecord.turnInFlightOf(rec)) {
-    return rested
-  }
-  const settled = rec.lastDeliveryAt
-  return { ...rested, lastTurnSettledAt: settled, activity: concourseRecord.sessionActivityOf(false, [], 0, settled) }
+  environment: windowEnvironments.Held | null,
 }
 
 function recordsTakeNoWrite(words: string): admit.ConcourseAdmitResult {
@@ -35,7 +26,7 @@ function refuseReactivate(rec: concourseRecord.ConcourseWorkerRecordV1, code: st
     concourseStore.updateConcourseWorkers(held => {
       let workers = held
       const w = workers.get(rec.runnerId)
-      if (w != null && w.endedAt == null) {
+      if (w != null && w.endedAt == null && !concourseRecord.atRest(w)) {
         workers.set(rec.runnerId, w.parkedAt == null ? concourseRecord.stampParked(w, "daemon:reactivate", error, now) : { ...w, parkReason: error })
       }
       return workers
@@ -68,10 +59,15 @@ function reactivateConcourseSession(rec: concourseRecord.ConcourseWorkerRecordV1
   }
   const environment = args.environment
   if (environment != null) {
-    windowEnvironments.keep(rec.sessionId, args.by, environment)
+    windowEnvironments.keep(rec.sessionId, environment)
   }
   const claimIsolation: concourseAdmission.WorkspaceIsolation = rec.isolation == "exclusive" && rec.worktreePath == null ? "shared" : rec.isolation
-  const decision = concourseAdmission.evaluateConcourseAdmission(live, { workspaceId: rec.workspaceId, isolation: claimIsolation }, concourseAdmission.effectiveSeatCeiling())
+  const seats = capacityCheck.resolveSeatCeiling()
+  const rests = concourseRecord.atRest(rec)
+  if (rests && live.length >= seats) {
+    concourseRest.restOne()
+  }
+  const decision = concourseAdmission.evaluateConcourseAdmission(live, { workspaceId: rec.workspaceId, isolation: claimIsolation }, rests ? live.length + 1 : seats)
   if (decision.kind == "refuse") {
     return refuseReactivate(rec, decision.code, `parked \u{2014} ${decision.reason}${itemGap.GAP}\u{21b5} again retries`, decision.moves)
   }
@@ -104,7 +100,7 @@ function reactivateConcourseSession(rec: concourseRecord.ConcourseWorkerRecordV1
   }
   let revived: revive.ConcourseReviveOutcome = { outcome: "refused", runnerId: "", pid: null, reason: "respawn-failed", detail: "" }
   try {
-    revived = revive.reviveConcourseWorker(rec.sessionId, args.by, { allowStopped: true, clearCrash: true, kitOverride: kit, modelOverride: null, permissionMode: args.permissionMode, permissionModeTyped: args.permissionModeTyped, bypassConsent: args.bypassConsent, kind, restartReason: args.restartReason })
+    revived = revive.reviveConcourseWorker(rec.sessionId, args.by, { allowStopped: true, clearCrash: true, kitOverride: kit, kitSource, atRest: args.atRest, modelOverride: null, permissionMode: args.permissionMode, permissionModeTyped: args.permissionModeTyped, bypassConsent: args.bypassConsent, kind, restartReason: args.restartReason })
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     return recordsTakeNoWrite(e.words)
   }
@@ -114,23 +110,6 @@ function reactivateConcourseSession(rec: concourseRecord.ConcourseWorkerRecordV1
       : refuseReactivate(rec, "spawn-failed", `parked \u{2014} ${revived.detail == "" ? revived.reason : revived.detail}${itemGap.GAP}\u{21b5} again retries`, null)
   }
   const applied = revived.outcome == "applied"
-  if (applied) {
-    const now = clock.now()
-    try {
-      concourseStore.updateConcourseWorkers(records => {
-        let workers = records
-        const found = workers.get(rec.runnerId)
-        if (found != null && found.endedAt == null) {
-          let w = found
-          sessionKit.restampSessionKit(w, kit, kitSource, args.by)
-          workers.set(rec.runnerId, args.atRest ? stampTakenBackAtRest(w, now) : w)
-        }
-        return workers
-      })
-    } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
-      screen.error(`[daemon] ${rec.runnerId}: the kit of the reactivated session was not stamped on its session record: ${e.words}`)
-    }
-  }
   const pid = applied ? revived.pid : rec.pid
   daemonLogStamp.say(`[daemon] concourse worker admitted: ${rec.runnerId} (pid ${pid ?? 0}) \u{2014} ${workerModels.foldLegacyWorkerModelKey(args.modelKey)}@${effort}, cwd ${rec.worktreePath ?? rec.workspaceId}`)
   daemonRunState.markHosted()

@@ -1,0 +1,621 @@
+const BOX_CLASS = "edit"
+const RICH_CLASS = "richedit"
+const DATE_CLASS = "sysdatetimepick32"
+const SLIDER_CLASS = "msctls_trackbar32"
+const KIND_COMBO_BOX = 50003
+const KIND_SLIDER = 50015
+const KIND_SPINNER = 50016
+const KIND_GROUP = 50026
+const KIND_DOCUMENT = 50030
+const KIND_PANE = 50033
+const BOXED_KINDS = [KIND_COMBO_BOX, winDesktop.KIND_EDIT, KIND_SPINNER, KIND_DOCUMENT]
+const WM_GETTEXT = 0x000d
+const WM_GETTEXTLENGTH = 0x000e
+const WM_HSCROLL = 0x0114
+const WM_VSCROLL = 0x0115
+const EM_SETSEL = 0x00b1
+const EM_REPLACESEL = 0x00c2
+const ES_READONLY = 0x0800
+const TBS_VERTICAL = 0x0002
+const TBM_GETPOS = 0x0400
+const TBM_SETPOS = 0x0405
+const TB_THUMB_PLACED = 4
+const TB_TRACK_ENDS = 8
+const RANGE_SET = 3
+const RANGE_CURRENT_VALUE = 4
+const MONTHS = 12
+const MONTH_TURNS = 3
+const MONTH_MS = 200
+const RANGE_CURRENT_MOST = 6
+const RANGE_CURRENT_LEAST = 7
+const SELECTION_IS_SELECTED = 6
+const OPENED_MS = 1500
+const SLOW_OPEN_MS = 2500
+const PICKED_BY_PRESS = ["Qt", "Gecko"]
+const PICKED_MS = 1000
+const SPELLED_MS = 1000
+const HALF_LETTERS = ["a".charCodeAt(0), "p".charCodeAt(0)]
+const PICK_POLL_MS = 15
+const TEXT_MOST = 1048576
+const FIRST_PART_PX = 6
+const EMPTY_PLACE = "_"
+const BACKSPACE = 0x08
+const VK_RIGHT = 0x27
+const DTM_GETSYSTEMTIME = 0x1001
+const DTM_SETSYSTEMTIME = 0x1002
+const MOMENT_WORDS = 8
+const PROBE = [2031, 11, 5, 28, 22, 43, 57, 0]
+const MONTH_START = 3
+const WORD_CHARS = 80
+
+type Moment = { unset: bool, numbers: int[] }
+
+door function kindOf(window: int): string uses shell fails system.Missing {
+  return winBackground.baseClass(winBackground.className(window))
+}
+
+door function boxIn(window: int): int uses shell fails system.Missing {
+  for (const child of winRows.childWindows(window)) {
+    const name = kindOf(child)
+    if ((name == BOX_CLASS || name.startsWith(RICH_CLASS)) && system.call(winBackground.user("IsWindowVisible"), "p>i", [child]) != 0) {
+      return child
+    }
+  }
+  return 0
+}
+
+door function textIn(box: int): string | null uses shell fails system.Missing | winDesktop.WinFault {
+  const size = min(TEXT_MOST, winRows.word(box, WM_GETTEXTLENGTH, 0, 0))
+  const room = system.memory((size + 1) * 2)
+  try {
+    const got = winRows.word(box, WM_GETTEXT, size + 1, room)
+    return got == 0 ? null : strings.unixLines(winDesktop.readWide(room, got))
+  } finally {
+    system.release(room)
+  }
+}
+
+door function isDate(kind: int, window: int): bool uses shell fails system.Missing {
+  return window != 0 && (kind == KIND_GROUP || kind == KIND_PANE) && kindOf(window) == DATE_CLASS
+}
+
+door function isTrack(kind: int, window: int): bool uses shell fails system.Missing {
+  return window != 0 && kind == KIND_SLIDER && kindOf(window) == SLIDER_CLASS
+}
+
+door function valueIn(kind: int, window: int): string | null uses shell fails system.Missing {
+  try {
+    return isDate(kind, window) ? textIn(window) : isTrack(kind, window) ? `${winRows.ask(window, TBM_GETPOS, 0, 0)}` : null
+  } catch (e: winDesktop.WinFault) {
+    return null
+  }
+}
+
+function typed(text: string): winBackground.Message[] {
+  return text.split("").map(letter => {
+    const message: winBackground.Message = { code: winBackground.WM_CHAR, wide: letter.codePointAt(0), long: 1, down: [] }
+    return message
+  })
+}
+
+door function written(box: int, text: string, secure: bool): nativeHost.ValueRead uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const style = system.call(winBackground.user("GetWindowLongPtrW"), "pp>p", [box, winBackground.GWL_STYLE])
+  if ((style & ES_READONLY) != 0 || system.call(winBackground.user("IsWindowEnabled"), "p>i", [box]) == 0) {
+    return { set: false, value: secure ? null : textIn(box), reason: nativeHost.VALUE_UNSUPPORTED }
+  }
+  const masked = !secure && (textIn(box) ?? "").includes(EMPTY_PLACE)
+  winBackground.told(box, EM_SETSEL, 0, -1)
+  if (masked) {
+    winBackground.delivered(box, [{ code: winBackground.WM_CHAR, wide: BACKSPACE, long: 1, down: [] }], false)
+    winBackground.told(box, EM_SETSEL, 0, 0)
+    winBackground.delivered(box, typed(text), false)
+  } else {
+    const units = winDesktop.wide(strings.unixLines(text).split("\n").join("\r\n"))
+    try {
+      winBackground.told(box, EM_REPLACESEL, 1, units)
+    } finally {
+      system.release(units)
+    }
+  }
+  return secure ? { set: true, value: null, reason: nativeHost.SECURE_NOT_READ_BACK } : { set: true, value: textIn(box) ?? "", reason: null }
+}
+
+door function heldMoment(reader: winRows.Reader): Moment uses shell fails system.Missing | winDesktop.WinFault {
+  const unset = winRows.ask(reader.list, DTM_GETSYSTEMTIME, 0, reader.room) != 0
+  const bytes = system.memory(MOMENT_WORDS * 2)
+  try {
+    winRows.got(reader, bytes, MOMENT_WORDS * 2)
+    return { unset, numbers: winRows.span(0, MOMENT_WORDS).map(at => system.word(bytes + at * 2, 2)) }
+  } finally {
+    system.release(bytes)
+  }
+}
+
+door function momentBytes(numbers: int[]): int uses shell {
+  const bytes = system.memory(MOMENT_WORDS * 2)
+  for (let at = 0; at < MOMENT_WORDS; at += 1) {
+    system.setWord(bytes + at * 2, 2, numbers[at])
+  }
+  return bytes
+}
+
+door function keepMoment(reader: winRows.Reader, moment: Moment): bool uses shell fails system.Missing | winDesktop.WinFault {
+  const bytes = momentBytes(moment.numbers)
+  try {
+    winRows.put(reader, bytes, MOMENT_WORDS * 2)
+    return winRows.ask(reader.list, DTM_SETSYSTEMTIME, moment.unset ? 1 : 0, reader.room) != 0
+  } finally {
+    system.release(bytes)
+  }
+}
+
+door function saidBy(call: string, numbers: int[], picture: string): string uses shell fails system.Missing {
+  const bytes = momentBytes(numbers)
+  const form = winDesktop.wide(picture)
+  const room = system.memory(WORD_CHARS * 2)
+  const args = [0, 0, bytes, form, room, WORD_CHARS]
+  const length = system.call(winDesktop.fn(winDesktop.KERNEL32, call), call == "GetDateFormatEx" ? "ppppppp>i" : "pppppp>i", call == "GetDateFormatEx" ? [...args, 0] : args)
+  const words = length > 1 ? winDesktop.readWide(room, length - 1) : ""
+  system.release(bytes)
+  system.release(form)
+  system.release(room)
+  return words.toLowerCase()
+}
+
+door function monthStarts(): string[] uses shell fails system.Missing {
+  return winRows.span(1, 13).map(month => saidBy("GetDateFormatEx", [PROBE[0], month, 0, 1, 0, 0, 0, 0], "MMMM").slice(0, MONTH_START))
+}
+
+door function partsOf(shown: string, months: string[]): int[] uses shell fails system.Missing {
+  const half = saidBy("GetTimeFormatEx", PROBE, "tt")
+  return dateParts.piecesOf(shown).map(piece => {
+    const number = parseInt(piece)
+    if (number != null) {
+      const at = PROBE.indexOf(number)
+      return at >= 0 ? at : number == PROBE[dateParts.YEAR] % 100 ? dateParts.YEAR : number == PROBE[dateParts.HOUR] - 12 ? dateParts.HOUR : dateParts.NO_PART
+    }
+    const word = piece.toLowerCase()
+    return word == half ? dateParts.HALF : months[PROBE[dateParts.MONTH] - 1] != "" && word.startsWith(months[PROBE[dateParts.MONTH] - 1]) ? dateParts.MONTH : dateParts.NO_PART
+  })
+}
+
+function heldBy(numbers: int[], parts: int[]): Map<int, int> {
+  let held: Map<int, int> = new Map()
+  for (const part of parts) {
+    if (part != dateParts.NO_PART && part != dateParts.HALF) {
+      held.set(part, numbers[part])
+    }
+  }
+  return dateParts.clocked(held, parts)
+}
+
+door function partKeys(box: int, parts: int[], values: Map<int, int>): winBackground.Message[] uses shell fails system.Missing {
+  const bounds = winDesktop.windowBounds(box)
+  const place = winBackground.placed({ window: box, x: FIRST_PART_PX, y: bounds == null ? FIRST_PART_PX : Math.round(bounds.height / 2.0) })
+  let keys: winBackground.Message[] = [{ code: winBackground.buttonMessage("left", true, false), wide: winBackground.MK_LBUTTON, long: place, down: [winBackground.VK_LBUTTON] }, { code: winBackground.buttonMessage("left", false, false), wide: 0, long: place, down: [] }]
+  for (const part of parts) {
+    const number = values.get(part)
+    if (number == null) {
+      continue
+    }
+    keys = keys.concat(typed(part == dateParts.HALF ? String.fromCharCode(number) : `${number}`))
+    keys.push({ code: winBackground.WM_KEYDOWN, wide: VK_RIGHT, long: 1, down: [VK_RIGHT] }, { code: winBackground.WM_KEYUP, wide: VK_RIGHT, long: 0xc0000001, down: [] })
+  }
+  return keys
+}
+
+door function parted(box: int, reader: winRows.Reader, parts: int[], values: Map<int, int>): bool uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const keys = partKeys(box, parts, values)
+  for (let turn = 0; turn < 2; turn += 1) {
+    winBackground.delivered(box, keys, false)
+    const held = heldBy(heldMoment(reader).numbers, parts)
+    if (parts.every(part => part == dateParts.NO_PART || (held.get(part) ?? 0) % 100 == (values.get(part) ?? 0) % 100)) {
+      return true
+    }
+  }
+  return false
+}
+
+door function dated(box: int, text: string): nativeHost.ValueRead uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const now = textIn(box) ?? ""
+  const reader = winRows.opened(box)
+  try {
+    const before = heldMoment(reader)
+    const months = monthStarts()
+    const tried = keepMoment(reader, { unset: false, numbers: PROBE })
+    const parts = tried ? partsOf(textIn(box) ?? "", months) : []
+    keepMoment(reader, before)
+    const wanted = dateParts.wantedOf(text.trim(), now, parts, months)
+    if (wanted == null) {
+      fail winDesktop.WinFault { note: `this date field shows ${json.stringify(now)} \u{2014} give the new date in the same form, or as 2026-12-31` }
+    }
+    if (!parted(box, reader, parts, wanted)) {
+      parted(box, reader, parts, heldBy(before.numbers, parts))
+      fail winDesktop.WinFault { note: `this date field does not take ${json.stringify(text)}: it shows ${json.stringify(textIn(box) ?? "")}` }
+    }
+    const shown = textIn(box) ?? ""
+    return shown == text ? { set: true, value: shown, reason: null } : { set: true, value: null, reason: `the field shows ${json.stringify(shown)}` }
+  } finally {
+    winRows.closed(reader)
+  }
+}
+
+door function tracked(window: int, number: float): nativeHost.ValueRead uses shell fails system.Missing | winDesktop.WinFault {
+  winBackground.told(window, TBM_SETPOS, 1, Math.round(number))
+  const held = winRows.ask(window, TBM_GETPOS, 0, 0)
+  const upright = (system.call(winBackground.user("GetWindowLongPtrW"), "pp>p", [window, winBackground.GWL_STYLE]) & TBS_VERTICAL) != 0
+  const parent = system.call(winBackground.user("GetAncestor"), "pp>p", [window, winBackground.GA_PARENT])
+  for (const word of [((held & 0xffff) << 16) | TB_THUMB_PLACED, TB_TRACK_ENDS]) {
+    system.call(winBackground.user("PostMessageW"), "pppp>i", [parent, upright ? WM_VSCROLL : WM_HSCROLL, word, window])
+  }
+  return { set: true, value: `${held}`, reason: null }
+}
+
+door function inside(box: int, kind: int): int[] uses shell fails system.Missing {
+  const reader = winDesktop.automationClient() catch (e: winDesktop.WinFault) {
+    return []
+  }
+  const wanted = system.memory(winBackground.VARIANT_BYTES)
+  system.setWord(wanted, 2, winItems.VARIANT_INT)
+  system.setWord(wanted + 8, 4, kind)
+  const same = winDesktop.outPointer(reader.api, winBackground.AUTOMATION_PROPERTY_CONDITION, [winDesktop.UIA_CONTROL_TYPE, wanted])
+  system.release(wanted)
+  const found = same == 0 ? 0 : winDesktop.outPointer(box, winDesktop.ELEMENT_FIND_ALL_CACHED, [winDesktop.TREE_SCOPE_SUBTREE, same, reader.request])
+  winDesktop.comRelease(same)
+  return winDesktop.listOf(found)
+}
+
+door function choiceNamed(box: int, text: string): int uses shell fails system.Missing {
+  let item = 0
+  for (const element of inside(box, winShell.KIND_LIST_ITEM)) {
+    const named = item == 0 && winDesktop.outBstr(element, winDesktop.ELEMENT_CACHED_NAME) == text
+    item = named ? element : item
+    if (!named) {
+      winDesktop.comRelease(element)
+    }
+  }
+  return item
+}
+
+door function choiceShown(window: int, box: int, text: string): int uses shell fails system.Missing {
+  let item = choiceNamed(box, text)
+  const reader = winDesktop.automationClient() catch (e: winDesktop.WinFault) {
+    return item
+  }
+  for (const list of item != 0 ? [] : winBackground.popups(window)) {
+    const shown = item != 0 ? 0 : winDesktop.outPointer(reader.api, winDesktop.AUTOMATION_FROM_HANDLE_CACHED, [list, reader.request])
+    item = shown == 0 ? item : choiceNamed(shown, text)
+    winDesktop.comRelease(shown)
+  }
+  return item
+}
+
+door function offers(box: int, text: string): bool uses shell fails system.Missing {
+  if (winDesktop.outInt(box, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) != KIND_COMBO_BOX) {
+    return false
+  }
+  const item = choiceNamed(box, text)
+  winDesktop.comRelease(item)
+  return item != 0 || (frameworkOf(box) == "Chrome" && !winDesktop.hasPattern(box, winBackground.UIA_TEXT_PATTERN))
+}
+
+door function frameworkOf(element: int): string uses shell fails system.Missing {
+  return winDesktop.outBstr(element, winDesktop.ELEMENT_CACHED_FRAMEWORK) ?? ""
+}
+
+door function shownBy(box: int): string | null uses shell fails system.Missing {
+  const value = winDesktop.patternAs(box, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winDesktop.UIA_VALUE_PATTERN, winDesktop.IID_VALUE_PATTERN)
+  const held = value == 0 ? null : winDesktop.currentValueOf(value)
+  winDesktop.comRelease(value)
+  return held
+}
+
+door function isPicked(box: int, item: int, text: string): bool uses shell fails system.Missing {
+  const held = shownBy(box)
+  if (held != null) {
+    return held == text
+  }
+  const selection = winDesktop.patternAs(item, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winDesktop.UIA_SELECTION_ITEM_PATTERN, winDesktop.IID_SELECTION_ITEM_PATTERN)
+  const chosen = selection != 0 && winDesktop.outBool(selection, SELECTION_IS_SELECTED) == true
+  winDesktop.comRelease(selection)
+  return chosen
+}
+
+door function settledPick(box: int, item: int, text: string): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + PICKED_MS
+  while (!isPicked(box, item, text)) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    winHands.pause(PICK_POLL_MS)
+  }
+  return true
+}
+
+door function picked(pid: int, window: int, box: int, text: string): nativeHost.ValueRead | null uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  const kind = winDesktop.outInt(box, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) ?? 0
+  const opens = kind != KIND_COMBO_BOX ? 0 : winDesktop.patternAs(box, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winBackground.UIA_EXPAND_COLLAPSE_PATTERN, winBackground.IID_EXPAND_COLLAPSE_PATTERN)
+  if (opens == 0) {
+    return null
+  }
+  if (shownBy(box) == text) {
+    winDesktop.comRelease(opens)
+    return { set: true, value: text, reason: null }
+  }
+  try {
+    winBackground.guard(pid, window)
+    winBackground.roused(window)
+    winBackground.borrow(pid, window, false)
+    if (winDesktop.outBool(box, winDesktop.ELEMENT_CACHED_OFFSCREEN) == true) {
+      const before = winDesktop.elementFrame(box)
+      winDesktop.intoView(box)
+      winDesktop.settledFrame(box, before)
+    }
+    return pickedFrom(pid, window, box, opens, text)
+  } finally {
+    winBackground.unaim()
+    winDesktop.comRelease(opens)
+  }
+}
+
+door function pickedFrom(pid: int, window: int, box: int, opens: int, text: string): nativeHost.ValueRead | null uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  system.call(winDesktop.method(opens, winBackground.PATTERN_ACT), "p>i", [opens])
+  let end = clock.awake() + SLOW_OPEN_MS
+  let open = false
+  let item = choiceShown(window, box, text)
+  while (item == 0 && clock.awake() < end) {
+    winHands.pause(PICK_POLL_MS)
+    if (!open && winBackground.popups(window).length > 0) {
+      open = true
+      end = min(end, clock.awake() + OPENED_MS)
+    }
+    item = choiceShown(window, box, text)
+  }
+  const pressed = PICKED_BY_PRESS.includes(frameworkOf(box))
+  let done = false
+  if (item != 0) {
+    done = !pressed && winBackground.acted(item) && settledPick(box, item, text)
+    const frame = done ? null : winDesktop.elementFrame(item)
+    done = done || (frame != null && winBackground.tapped(pid, window, nativeHost.centreOf(frame)) && settledPick(box, item, text))
+    winDesktop.comRelease(item)
+  }
+  if (!done || !pressed) {
+    system.call(winDesktop.method(opens, winBackground.EXPAND_COLLAPSE), "p>i", [opens])
+  }
+  return done ? { set: true, value: text, reason: null } : null
+}
+
+door function rangeOf(part: int, slot: int): int uses shell fails system.Missing {
+  const range = winDesktop.patternAs(part, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winDesktop.UIA_RANGE_VALUE_PATTERN, winDesktop.IID_RANGE_VALUE_PATTERN)
+  if (range == 0) {
+    return 0
+  }
+  const out = system.memory(8)
+  const number = system.call(winDesktop.method(range, slot), "pp>i", [range, out]) == 0 ? system.real(out, 8) : 0.0
+  system.release(out)
+  winDesktop.comRelease(range)
+  return dateParts.wholeOf(number)
+}
+
+door function spelled(pid: int, window: int, box: int, text: string): nativeHost.ValueRead | null uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  const pieces = [...inside(box, KIND_SPINNER), ...inside(box, winDesktop.KIND_EDIT)]
+  try {
+    const spinners = pieces.filter(piece => winDesktop.outInt(piece, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) == KIND_SPINNER || winDesktop.isGeckoDatePart(piece))
+    if (spinners.length < 2) {
+      return null
+    }
+    try {
+      return spelledIn(pid, window, box, spinners, text)
+    } finally {
+      winBackground.unaim()
+    }
+  } finally {
+    for (const piece of pieces) {
+      winDesktop.comRelease(piece)
+    }
+  }
+}
+
+door function heldIn(spinners: int[], parts: int[]): Map<int, int> uses shell fails system.Missing {
+  let held: Map<int, int> = new Map()
+  for (let at = 0; at < parts.length; at += 1) {
+    const word = (shownBy(spinners[at]) ?? "").toLowerCase()
+    held.set(parts[at], parts[at] == dateParts.HALF ? word.charCodeAt(0) : parseInt(word) ?? rangeOf(spinners[at], RANGE_CURRENT_VALUE))
+  }
+  return held
+}
+
+function holdsAll(parts: int[], held: Map<int, int>, wanted: Map<int, int>): bool {
+  return parts.every(part => {
+    const own = held.get(part) ?? 0
+    return own == wanted.get(part) || (part == dateParts.HALF && own != 0 && !HALF_LETTERS.includes(own))
+  })
+}
+
+door function keysTo(pid: int, window: int, part: int, keys: string[]): bool uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  const frame = winDesktop.elementFrame(part)
+  if (frame == null || !winBackground.tapped(pid, window, nativeHost.centreOf(frame))) {
+    return false
+  }
+  winBackground.takeAim({ pid, window, into: window, to: 0, flags: 0, element: 0, wheel: null })
+  try {
+    for (const key of keys) {
+      winBackground.key(key, true, false, [])
+      winBackground.key(key, false, false, [])
+    }
+  } finally {
+    winBackground.takeAim(null)
+  }
+  return true
+}
+
+door function shows(part: int, empty: bool): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + PICKED_MS
+  while (((shownBy(part) ?? "") == "") != empty) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    winHands.pause(PICK_POLL_MS)
+  }
+  return true
+}
+
+door function endsOf(pid: int, window: int, spinners: int[]): string[] uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  let ends: string[] = []
+  for (const part of spinners) {
+    if (dateParts.isYear(ends)) {
+      ends.push("")
+      continue
+    }
+    keysTo(pid, window, part, ["delete"])
+    shows(part, true)
+    keysTo(pid, window, part, ["end"])
+    shows(part, false)
+    ends.push(shownBy(part) ?? "")
+    keysTo(pid, window, part, ["delete"])
+    shows(part, true)
+  }
+  return ends
+}
+
+door function monthStands(pid: int, window: int, part: int, month: int): bool uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  for (let turn = 0; turn < MONTH_TURNS; turn += 1) {
+    const end = clock.awake() + MONTH_MS
+    while (rangeOf(part, RANGE_CURRENT_VALUE) != month && clock.awake() < end) {
+      winHands.pause(PICK_POLL_MS)
+    }
+    const held = rangeOf(part, RANGE_CURRENT_VALUE)
+    if (held == month) {
+      return true
+    }
+    if (!keysTo(pid, window, part, range((month - held + MONTHS) % MONTHS == 0 ? MONTHS : (month - held + MONTHS) % MONTHS).map(_ => "up"))) {
+      return false
+    }
+  }
+  return true
+}
+
+door function inPage(window: int, part: int): bool uses shell fails system.Missing {
+  const frame = winDesktop.elementFrame(part)
+  const view = frame == null ? null : winCover.viewOf(window, frame)
+  return frame != null && view != null && winDesktop.outBool(part, winDesktop.ELEMENT_CURRENT_OFFSCREEN) != true && !desktopCover.barely(desktopCover.within(frame, view), frame, view)
+}
+
+door function spelledIn(pid: int, window: int, box: int, spinners: int[], text: string): nativeHost.ValueRead | null uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  winBackground.guard(pid, window)
+  winBackground.borrow(pid, window, false)
+  const stands = winDesktop.elementFrame(box)
+  if (!spinners.every(spinner => inPage(window, spinner)) && winDesktop.intoView(box) == 0) {
+    winDesktop.settledFrame(box, stands)
+  }
+  const shown = shownBy(box) ?? spinners.map(spinner => shownBy(spinner) ?? "").join("/")
+  if (!dateParts.hasNumber(text)) {
+    fail winDesktop.WinFault { note: dateParts.shownNote(shown) }
+  }
+  const mosts = winDesktop.isGeckoDatePart(spinners[0]) ? dateParts.mostsBy(endsOf(pid, window, spinners)) : spinners.map(spinner => rangeOf(spinner, RANGE_CURRENT_MOST))
+  const parts = dateParts.partsBy(mosts)
+  if (parts.includes(dateParts.NO_PART)) {
+    return null
+  }
+  const asked = text.trim()
+  const wanted = dateParts.wantedOf(asked, dateParts.isPlain(asked) ? "" : asked, parts, monthStarts())
+  if (wanted == null) {
+    fail winDesktop.WinFault { note: dateParts.shownNote(shown) }
+  }
+  for (let at = 0; at < parts.length; at += 1) {
+    const number = wanted.get(parts[at]) ?? 0
+    if (!keysTo(pid, window, spinners[at], dateParts.partText(parts[at], number).split("")) || (parts[at] == dateParts.MONTH && !monthStands(pid, window, spinners[at], number))) {
+      return null
+    }
+  }
+  const end = clock.awake() + SPELLED_MS
+  let held = heldIn(spinners, parts)
+  while (!holdsAll(parts, held, wanted) && clock.awake() < end) {
+    winHands.pause(PICK_POLL_MS)
+    held = heldIn(spinners, parts)
+  }
+  return holdsAll(parts, held, wanted) ? { set: true, value: text, reason: null } : { set: false, value: shownBy(box), reason: nativeHost.VALUE_UNSUPPORTED }
+}
+
+door function slid(element: int, number: float): nativeHost.ValueRead | null uses shell, clock fails system.Missing {
+  const pattern = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winDesktop.UIA_RANGE_VALUE_PATTERN, winDesktop.IID_RANGE_VALUE_PATTERN)
+  if (pattern == 0) {
+    return null
+  }
+  const status = system.call(winDesktop.method(pattern, RANGE_SET), "pd>i", [pattern], [number])
+  const out = system.memory(8)
+  const end = clock.awake() + PICKED_MS
+  let held = number
+  while (system.call(winDesktop.method(pattern, RANGE_CURRENT_VALUE), "pp>i", [pattern, out]) == 0) {
+    held = system.real(out, 8)
+    if (held == number || clock.awake() >= end) {
+      break
+    }
+    winHands.pause(PICK_POLL_MS)
+  }
+  system.release(out)
+  winDesktop.comRelease(pattern)
+  const set = status == 0 && held == number
+  return { set, value: winDesktop.numberWords(held), reason: set ? null : nativeHost.VALUE_UNSUPPORTED }
+}
+
+door function numberIn(element: int, slot: int): float uses shell fails system.Missing {
+  const pattern = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winDesktop.UIA_RANGE_VALUE_PATTERN, winDesktop.IID_RANGE_VALUE_PATTERN)
+  if (pattern == 0) {
+    return 0.0
+  }
+  const out = system.memory(8)
+  const number = system.call(winDesktop.method(pattern, slot), "pp>i", [pattern, out]) == 0 ? system.real(out, 8) : 0.0
+  system.release(out)
+  winDesktop.comRelease(pattern)
+  return number
+}
+
+function slider(pid: int, window: int, element: int, goal: float): nativeHost.ValueRead | null uses files, shell, network, clock fails system.Missing | winDesktop.WinFault {
+  const own = slid(element, goal)
+  if (own != null && window != 0 && winDesktop.outBool(element, winDesktop.ELEMENT_CURRENT_OFFSCREEN) == true) {
+    const before = winDesktop.elementFrame(element)
+    winDesktop.intoView(element)
+    winDesktop.broughtBy(element, before)
+  }
+  const frame = winDesktop.elementFrame(element)
+  if (own == null || window == 0 || frame == null || winCover.pageAt(window, nativeHost.centreOf(frame)) == 0) {
+    return own
+  }
+  winBackground.guard(pid, window)
+  winBackground.borrow(pid, window, false)
+  const read = (): float => {
+    return numberIn(element, RANGE_CURRENT_VALUE) catch { return 0.0 }
+  }
+  const press = (key: string): bool => {
+    winBackground.key(key, true, false, []) catch { return false }
+    winBackground.key(key, false, false, []) catch { return false }
+    return true
+  }
+  const least = numberIn(element, RANGE_CURRENT_LEAST)
+  try {
+    if (!winCover.takesFocus(element)) {
+      return own
+    }
+    winBackground.takeAim({ pid, window, into: window, to: 0, flags: 0, element: 0, wheel: null })
+    const there = own.set ? sliderKeys.told(read, press, goal, least) : sliderKeys.steppedTo(read, press, goal)
+    return own.set && !there ? slid(element, goal) : { set: there, value: winDesktop.numberWords(read()), reason: there ? null : nativeHost.VALUE_UNSUPPORTED }
+  } finally {
+    winBackground.takeAim(null)
+    winBackground.unaim()
+  }
+}
+
+door function filled(pid: int, target: int, element: int, text: string, secure: bool): nativeHost.ValueRead | null uses files, shell, network, clock fails system.Missing | winDesktop.WinFault {
+  const kind = winDesktop.outInt(element, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) ?? 0
+  const window = winDesktop.cachedHandle(element)
+  const number = kind == KIND_SLIDER ? parseFloat(text.trim()) : null
+  if (number != null) {
+    return isTrack(kind, window) ? tracked(window, number) : slider(pid, target, element, number)
+  }
+  if (isDate(kind, window)) {
+    return dated(window, text)
+  }
+  const box = window != 0 && BOXED_KINDS.includes(kind) ? boxIn(window) : 0
+  return box == 0 ? null : written(box, text, secure)
+}

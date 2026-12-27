@@ -1,0 +1,562 @@
+type Screen = { display: desktopDriver.DesktopDisplay, node: int, picture: pipewireScreen.Stream }
+
+type Session = { line: int, screens: Screen[], asksAgain: bool }
+
+type Told = { member: string, args: string[] }
+
+type Held = { bus: busWire.Bus, handle: string }
+
+type Waiting = { held: Held, request: string }
+
+const FLAG = "--desktop-portal"
+
+const PORTAL = "org.freedesktop.portal.Desktop"
+const PORTAL_PATH = "/org/freedesktop/portal/desktop"
+const REMOTE = "org.freedesktop.portal.RemoteDesktop"
+const CAST = "org.freedesktop.portal.ScreenCast"
+const REQUEST = "org.freedesktop.portal.Request"
+const ANSWER = "Response"
+const KEYS_AND_POINTER = 3
+const MONITORS = 1
+const NO_CURSOR = 1
+const UNTIL_REVOKED = 2
+const DENIED = 1
+const ANSWER_MS = 8000
+const PERSON_MS = 120000
+const STILL_MS = 300
+const PICTURE_MS = 3000
+const FRAME_MS = 34
+const DOZE_MS = 400
+const TOKEN_FILE = "desktop-portal.token"
+const KEYBOARD = "org.kde.keyboard"
+const KEYBOARD_PATH = "/Layouts"
+const KEYBOARD_FACE = "org.kde.KeyboardLayouts"
+const NO_LIBRARY = "the screen of a wayland desktop is read through the library libpipewire-0.3.so.0, which is not on this machine"
+const NOT_ANSWERED = "the desktop asks on its screen whether Mercury can see the screen and use the pointer and the keyboard. Nobody answered in 2 minutes. Approve it there, then do this again."
+const NO_LINE = "the part of Mercury that speaks to the desktop's portal did not start"
+const LINE_GONE = "the part of Mercury that speaks to the desktop's portal ended"
+const NO_SESSION = "the desktop's session is not open"
+const STILL_ASKED = "the desktop still asks on its screen whether Mercury can see the screen and use the pointer and the keyboard. Approve it there, then do this again."
+const NOT_KEPT = "the desktop's yes could not be kept in Mercury's home: the desktop asks again at the next session"
+const NOT_ALLOWED = "the desktop asked on its screen whether Mercury can see the screen and use the pointer and the keyboard, and the answer was no"
+const BUTTONS: Map<desktopDriver.DesktopButton, int> = { left: 0x110, right: 0x111, middle: 0x112 }
+
+let session: Session | null = null
+let refusal: string | null = null
+let asking: int | null = null
+let place: desktopDriver.DesktopPoint | null = null
+let used: clock.Awake | null = null
+
+door function noteUse() uses clock {
+  used = clock.awake()
+}
+
+door function noteDoze() {
+  used = null
+}
+
+door function usedAgo(): int uses clock {
+  return used == null ? -1 : clock.awake() - used
+}
+
+door function pointed(): desktopDriver.DesktopPoint | null {
+  return place
+}
+
+door function keepPointed(at: desktopDriver.DesktopPoint | null) {
+  place = at
+}
+
+door function borrowed(): Session | null {
+  const last = session
+  session = null
+  return last
+}
+
+door function kept(next: Session) {
+  session = next
+}
+
+door function standing(): bool {
+  return session != null
+}
+
+door function refusedNow(): string | null {
+  return refusal
+}
+
+door function keepRefused(note: string | null) {
+  refusal = note
+}
+
+door function askingStill(): int | null {
+  const line = asking
+  asking = null
+  return line
+}
+
+door function keepAsking(line: int) {
+  asking = line
+}
+
+door function asksAgain(): bool {
+  return session?.asksAgain == true
+}
+
+function text(value: string): busWire.Arg {
+  return { kind: "text", text: value }
+}
+
+function path(value: string): busWire.Arg {
+  return { kind: "path", text: value }
+}
+
+function uint(value: int): busWire.Arg {
+  return { kind: "uint", int: value }
+}
+
+function whole(value: int): busWire.Arg {
+  return { kind: "int", int: value }
+}
+
+function real(value: float): busWire.Arg {
+  return { kind: "real", real: value }
+}
+
+function found(bag: busWire.Datum, name: string): busWire.Datum | null {
+  return bag.items.find(pair => pair.items[0].text == name)?.items[1] ?? null
+}
+
+function tokenPath(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? "", TOKEN_FILE)
+}
+
+function keptToken(): string uses files, shell {
+  const read = files.read(tokenPath()) catch {
+    return ""
+  }
+  return read.trim()
+}
+
+function keepToken(token: string): bool uses files, shell {
+  const at = tokenPath()
+  try {
+    folders.make(paths.dirname(filesPath.style(), at))
+    files.update(at, _ => `${token}\n`, 0o600)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function asked(mut bus: busWire.Bus, face: string, member: string, before: busWire.Arg[], options: busWire.Option[]): busWire.Datum uses shell, network fails busWire.BusFault {
+  const named = [...options, { name: "handle_token", value: text(`mercury${bus.serial}`) }]
+  const request = busWire.call(bus, PORTAL, PORTAL_PATH, face, member, [...before, { kind: "options", options: named }])[0].text
+  const answer = busWire.heard(bus, ANSWER, request, ANSWER_MS)
+  if (answer == null) {
+    busWire.posted(bus, PORTAL, request, REQUEST, "Close", [])
+    fail busWire.refused(`the desktop did not answer ${member}`)
+  }
+  if ((answer.body.at(0)?.int ?? 0) != 0) {
+    fail busWire.refused(`the desktop refused ${member}`)
+  }
+  return answer.body[1]
+}
+
+function rowOf(stream: busWire.Datum): string {
+  const said = stream.items[1]
+  const at = found(said, "position")?.items ?? []
+  const size = found(said, "size")?.items ?? []
+  const id = (found(said, "mapping_id")?.text ?? "").replaceAll(" ", "_").replaceAll("\t", "_")
+  return `${stream.items[0].int} ${at.at(0)?.int ?? 0} ${at.at(1)?.int ?? 0} ${size.at(0)?.int ?? 0} ${size.at(1)?.int ?? 0} ${id}`
+}
+
+function opened(token: string): Waiting uses shell, network fails busWire.BusFault {
+  let bus = busWire.connect()
+  try {
+    busWire.listen(bus, `interface='${REQUEST}',member='${ANSWER}'`)
+    const session = asked(bus, REMOTE, "CreateSession", [], [{ name: "session_handle_token", value: text(`mercury${shell.self()}`) }])
+    const handle = found(session, "session_handle")?.text ?? fail busWire.refused("the desktop opened no session")
+    const restore: busWire.Option[] = token == "" ? [] : [{ name: "restore_token", value: text(token) }]
+    asked(bus, REMOTE, "SelectDevices", [path(handle)], [{ name: "types", value: uint(KEYS_AND_POINTER) }, { name: "persist_mode", value: uint(UNTIL_REVOKED) }, ...restore])
+    asked(bus, CAST, "SelectSources", [path(handle)], [{ name: "types", value: uint(MONITORS) }, { name: "multiple", value: { kind: "bool", bool: true } }, { name: "cursor_mode", value: uint(NO_CURSOR) }])
+    const named: busWire.Option[] = [{ name: "handle_token", value: text(`mercury${bus.serial}`) }]
+    const request = busWire.call(bus, PORTAL, PORTAL_PATH, REMOTE, "Start", [path(handle), text(""), { kind: "options", options: named }])[0].text
+    return { held: { bus, handle }, request }
+  } catch (e: busWire.BusFault) {
+    network.close(bus.fd)
+    fail e
+  }
+}
+
+function granted(mut waiting: Waiting, limitMs: int): string | null uses shell, network fails busWire.BusFault {
+  const answer = busWire.heard(waiting.held.bus, ANSWER, waiting.request, limitMs)
+  if (answer == null) {
+    return null
+  }
+  const code = answer.body.at(0)?.int ?? 0
+  if (code != 0) {
+    fail busWire.refused(code == DENIED ? NOT_ALLOWED : "the desktop refused Start")
+  }
+  const streams = found(answer.body[1], "streams")?.items ?? []
+  return [found(answer.body[1], "restore_token")?.text ?? "", ...streams.map(rowOf)].join("\t")
+}
+
+function argOf(word: string): busWire.Arg {
+  const value = word.slice(1)
+  if (word.startsWith("u")) {
+    return uint(parseInt(value) ?? 0)
+  }
+  if (word.startsWith("i")) {
+    return whole(parseInt(value) ?? 0)
+  }
+  return real(float(value) ?? 0.0)
+}
+
+function passed(mut held: Held, events: string[]) uses shell, network fails busWire.BusFault {
+  for (const event of events) {
+    const words = event.split(" ")
+    busWire.call(held.bus, PORTAL, PORTAL_PATH, REMOTE, words[0], [path(held.handle), { kind: "options", options: [] }, ...words.slice(1).map(argOf)])
+  }
+}
+
+function lineMain(): int uses shell, screen, network {
+  let held: Held | null = null
+  let waiting: Waiting | null = null
+  while (true) {
+    const line = screen.readLine()
+    if (line == null) {
+      break
+    }
+    const words = line.split("\t")
+    try {
+      if (words[0] == "begin") {
+        if (held != null) {
+          network.close(held.bus.fd)
+          held = null
+        }
+        const first = waiting == null
+        let asked = waiting ?? opened(words.at(1) ?? "")
+        waiting = null
+        const said = granted(asked, first ? PERSON_MS : STILL_MS) catch (e: busWire.BusFault) {
+          network.close(asked.held.bus.fd)
+          fail e
+        }
+        if (said == null) {
+          waiting = asked
+          screen.write(`no\t${first ? NOT_ANSWERED : STILL_ASKED}\n`)
+        } else {
+          held = asked.held
+          screen.write(`ok\t${said}\n`)
+        }
+      } else if (held == null) {
+        screen.write(`no\t${NO_SESSION}\n`)
+      } else {
+        passed(held, words.slice(1))
+        screen.write("ok\n")
+      }
+    } catch (e: busWire.BusFault) {
+      screen.write(`no\t${e.note.replaceAll("\n", " ").replaceAll("\t", " ")}\n`)
+    }
+  }
+  if (held != null) {
+    network.close(held.bus.fd)
+  }
+  if (waiting != null) {
+    network.close(waiting.held.bus.fd)
+  }
+  return 0
+}
+
+function spoken(line: int, words: string, limitMs: int): string[] uses shell, clock fails busWire.BusFault {
+  try {
+    shell.write(line, `${words}\n`)
+    const end = clock.awake() + limitMs
+    let text = ""
+    while (!text.includes("\n")) {
+      const left = end - clock.awake()
+      if (left <= 0) {
+        fail busWire.refused(LINE_GONE)
+      }
+      try {
+        const piece = shell.read(line, left)
+        if (piece.code != -1) {
+          fail busWire.refused(LINE_GONE)
+        }
+        text += piece.stdout
+      } catch (e: shell.TimedOut) {
+        continue
+      }
+    }
+    const said = text.slice(0, text.indexOf("\n")).split("\t")
+    if (said[0] != "ok") {
+      fail busWire.refused(said.at(1) ?? LINE_GONE)
+    }
+    return said.slice(1)
+  } catch (e: shell.Closed) {
+    fail busWire.refused(LINE_GONE)
+  }
+}
+
+function screenOf(row: string, index: int): Screen uses shell, clock fails pipewireScreen.PictureFault | system.Missing {
+  const words = row.split(" ")
+  const numbers = words.slice(0, 5).map(word => parseInt(word) ?? 0)
+  const node = numbers[0]
+  const picture = pipewireScreen.open(node)
+  const frame = pipewireScreen.latest(picture, PICTURE_MS).frame
+  pipewireScreen.doze(picture)
+  const pixels = frame.stride / 4
+  const width = numbers[3] > 0 ? 0.0 + numbers[3] : 0.0 + pixels
+  const height = numbers[4] > 0 ? 0.0 + numbers[4] : 0.0 + frame.height
+  const id = words.at(5) ?? ""
+  const display: desktopDriver.DesktopDisplay = { index, id: id == "" ? `screen-${index}` : id, originX: 0.0 + numbers[1], originY: 0.0 + numbers[2], width, height, scale: (0.0 + pixels) / width, primary: index == 0 }
+  return { display, node, picture }
+}
+
+function begun(): Session uses files, shell, clock fails busWire.BusFault | pipewireScreen.PictureFault | system.Missing {
+  const still = askingStill()
+  const line = still ?? shell.start([shell.program(), FLAG], { env: shell.environ() }) catch {
+    fail busWire.refused(NO_LINE)
+  }
+  try {
+    const token = keptToken()
+    const said = spoken(line, `begin\t${token}`, still == null ? PERSON_MS + 4 * ANSWER_MS : ANSWER_MS)
+    const next = said.at(0) ?? ""
+    const asksAgain = next == "" || (next != token && !keepToken(next))
+    let screens: Screen[] = []
+    for (const row of said.slice(1)) {
+      screens.push(screenOf(row, screens.length))
+    }
+    if (screens.length == 0) {
+      fail pipewireScreen.PictureFault { note: "the desktop gives no picture of its screen" }
+    }
+    return { line, screens, asksAgain }
+  } catch (e: busWire.BusFault) {
+    if (e.note == NOT_ANSWERED || e.note == STILL_ASKED) {
+      keepAsking(line)
+    } else {
+      shell.stop(line)
+    }
+    fail e
+  } catch (e: pipewireScreen.PictureFault | system.Missing) {
+    shell.stop(line)
+    fail e
+  }
+}
+
+function stood(): Session uses files, shell, clock fails busWire.BusFault | pipewireScreen.PictureFault | system.Missing {
+  const no = refusedNow()
+  if (no != null) {
+    fail busWire.refused(no)
+  }
+  try {
+    return begun()
+  } catch (e: busWire.BusFault) {
+    if (e.note == NOT_ALLOWED) {
+      keepRefused(e.note)
+    }
+    fail e
+  }
+}
+
+function ended(s: Session) uses shell {
+  for (const screen of s.screens) {
+    pipewireScreen.close(screen.picture) catch { continue }
+  }
+  shell.stop(s.line)
+}
+
+function faulted<T>(run: () => T uses files, shell, network, clock fails busWire.BusFault | pipewireScreen.PictureFault | system.Missing): T uses files, shell, network, clock fails desktopPlatform.Fault {
+  try {
+    return run()
+  } catch (e: busWire.BusFault) {
+    fail desktopPlatform.Fault { note: e.note }
+  } catch (e: pipewireScreen.PictureFault) {
+    fail desktopPlatform.Fault { note: e.note }
+  } catch (e: system.Missing) {
+    fail desktopPlatform.Fault { note: NO_LIBRARY }
+  }
+}
+
+function answered(note: string): bool {
+  return note == NOT_ANSWERED || note == STILL_ASKED || note == NOT_ALLOWED
+}
+
+function dozes(asked: bool): bool uses files, shell, network, clock {
+  if (asked) {
+    noteUse()
+    return false
+  }
+  if (!standing() || usedAgo() < 0) {
+    return false
+  }
+  if (usedAgo() < DOZE_MS) {
+    return true
+  }
+  noteDoze()
+  outdated()
+  return false
+}
+
+function outdated() uses files, shell, network, clock {
+  if (!standing()) {
+    return
+  }
+  const all = screens() catch { return }
+  for (const screen of all) {
+    pipewireScreen.doze(screen.picture) catch { return }
+  }
+}
+
+function paintedAt(at: desktopDriver.DesktopPoint): clock.Awake | null uses files, shell, network, clock fails desktopPlatform.Fault {
+  const screen = holding(at)
+  if (screen == null) {
+    return null
+  }
+  return faulted(() => {
+    return pipewireScreen.latest(screen.picture, PICTURE_MS).at catch (e: pipewireScreen.PictureFault) {
+      dropped()
+      fail e
+    }
+  })
+}
+
+function dropped() uses shell, network {
+  const s = borrowed()
+  if (s == null) {
+    return
+  }
+  ended(s)
+}
+
+function holding(at: desktopDriver.DesktopPoint): Screen | null uses files, shell, network, clock fails desktopPlatform.Fault {
+  return screens().find(each => at.x >= each.display.originX && at.x < each.display.originX + each.display.width && at.y >= each.display.originY && at.y < each.display.originY + each.display.height) ?? null
+}
+
+function rest() uses shell, network {
+  const s = borrowed()
+  keepPointed(null)
+  if (s == null) {
+    return
+  }
+  ended(s)
+}
+
+function screens(): Screen[] uses files, shell, network, clock fails desktopPlatform.Fault {
+  return faulted(() => {
+    const s = borrowed() ?? stood()
+    kept(s)
+    return s.screens
+  })
+}
+
+function capture(display: desktopDriver.DesktopDisplay, region: desktopDriver.DesktopBounds | null): png.Pixels32 uses files, shell, network, clock fails desktopPlatform.Fault {
+  return faulted(() => {
+    const s = borrowed() ?? stood()
+    const screen = s.screens.find(each => each.display.id == display.id)
+    try {
+      const frame = screen == null ? null : pipewireScreen.latest(screen.picture, PICTURE_MS).frame
+      if (screen == null || frame == null) {
+        fail pipewireScreen.PictureFault { note: `no screen ${display.id}` }
+      }
+      kept(s)
+      return pipewireScreen.cut(frame, screen.display, region)
+    } catch (e: pipewireScreen.PictureFault | system.Missing) {
+      ended(s)
+      fail e
+    }
+  })
+}
+
+function told(events: Told[]) uses files, shell, network, clock fails desktopPlatform.Fault {
+  faulted(() => {
+    let s = borrowed() ?? stood()
+    try {
+      let rows: string[] = []
+      for (let i = 0; i < events.length; i += 1) {
+        const event = events[i]
+        rows.push([event.member, ...event.args].join(" "))
+      }
+      spoken(s.line, `tell\t${rows.join("\t")}`, ANSWER_MS)
+      kept(s)
+      return events.length
+    } catch (e: busWire.BusFault) {
+      ended(s)
+      fail e
+    }
+  })
+}
+
+function cursor(): desktopDriver.DesktopPoint uses shell fails desktopPlatform.Fault {
+  return pointed() ?? fail desktopPlatform.Fault { note: "a wayland desktop tells no program where the pointer is" }
+}
+
+function motion(at: desktopDriver.DesktopPoint): Told uses files, shell, network, clock fails desktopPlatform.Fault {
+  const screen = holding(at) ?? fail desktopPlatform.Fault { note: `no display holds the point (${at.x.toFixed(0)}, ${at.y.toFixed(0)})` }
+  keepPointed(at)
+  return { member: "NotifyPointerMotionAbsolute", args: [`u${screen.node}`, `d${at.x - screen.display.originX}`, `d${at.y - screen.display.originY}`] }
+}
+
+function pressed(button: desktopDriver.DesktopButton, down: bool): Told {
+  return { member: "NotifyPointerButton", args: [`i${BUTTONS[button]}`, down ? "u1" : "u0"] }
+}
+
+function wheeled(axis: int, steps: int): Told {
+  return { member: "NotifyPointerAxisDiscrete", args: [`u${axis}`, `i${steps}`] }
+}
+
+function struck(keysym: int, down: bool): Told {
+  return { member: "NotifyKeyboardKeysym", args: [`i${keysym}`, down ? "u1" : "u0"] }
+}
+
+function move(at: desktopDriver.DesktopPoint) uses files, shell, network, clock fails desktopPlatform.Fault {
+  told([motion(at)])
+  clock.sleep(FRAME_MS)
+}
+
+function button(button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint) uses files, shell, network, clock fails desktopPlatform.Fault {
+  move(at)
+  told([pressed(button, down)])
+}
+
+function click(at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses files, shell, network, clock fails desktopPlatform.Fault {
+  let events: Told[] = []
+  move(at)
+  for (let n = 0; n < count; n += 1) {
+    events.push(pressed(button, true), pressed(button, false))
+  }
+  told(events)
+}
+
+function scroll(at: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) uses files, shell, network, clock fails desktopPlatform.Fault {
+  let events: Told[] = []
+  move(at)
+  if (deltaY != 0) {
+    events.push(wheeled(0, deltaY))
+  }
+  if (deltaX != 0) {
+    events.push(wheeled(1, deltaX))
+  }
+  told(events)
+}
+
+function key(name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses files, shell, network, clock fails desktopPlatform.Fault {
+  told([struck(x11Desktop.keysymOf(name, shifted && !active.includes("shift")), down)])
+}
+
+function layout(): string uses shell, network {
+  let bus = busWire.connect() catch { return "" }
+  try {
+    const at = busWire.call(bus, KEYBOARD, KEYBOARD_PATH, KEYBOARD_FACE, "getLayout", []).at(0)?.int ?? 0
+    const names = busWire.call(bus, KEYBOARD, KEYBOARD_PATH, KEYBOARD_FACE, "getLayoutsList", []).at(0)?.items ?? []
+    return names.at(at)?.items[2].text ?? ""
+  } catch (e: busWire.BusFault) {
+    return ""
+  } finally {
+    network.close(bus.fd)
+  }
+}
+
+function strike(keysyms: int[]) uses files, shell, network, clock fails desktopPlatform.Fault {
+  told(keysyms.flatMap(keysym => [struck(keysym, true), struck(keysym, false)]))
+}

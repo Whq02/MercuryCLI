@@ -84,7 +84,33 @@ const WORKTREE_NO_SESSION: resultText.Pair = { today: "No active worktree sessio
 
 const worktreeUnverified: resultText.Pair = { today: "Could not verify the state of the worktree at {path} — refusing to remove it without explicit confirmation. Either re-invoke with discard_changes: true after confirming with the user, or use action: \"keep\" to preserve it.", text: "Cannot verify worktree {path}. Removal needs explicit confirmation. Confirm with the user before you repeat with discard_changes: true. Or use action: \"keep\" to keep it." }
 
+const WORKTREE_GONE: resultText.Pair = { today: "", text: "The worktree {path} of this session is gone." }
+
+const WORKTREE_GONE_LOST: resultText.Pair = { today: "", text: "Each change in it that was not committed is also gone." }
+
+const WORKTREE_GONE_KEPT: resultText.Pair = { today: "", text: "Its changes that were not committed are on the branch {branch}." }
+
+const WORKTREE_GONE_NOW: resultText.Pair = { today: "", text: "The session now works in {cwd}. This is the user's own copy of the project, and it can contain work of the user that is not committed. Commit only the changes that you make in this folder." }
+
+const WORKTREE_GONE_BRANCH: resultText.Pair = { today: "", text: "The branch {branch} of the worktree still exists." }
+
+const WORKTREE_GONE_WHOLE: resultText.Pair = { today: "", text: "The branch {branch} of the worktree is also gone." }
+
+const WORKTREE_LEFT: resultText.Pair = { today: "", text: "An earlier version of Mercury moved the session out of the worktree {path}. The session now works in {cwd}. This is the user's own copy of the project, and it can contain work of the user that is not committed. Commit only the changes that you make in this folder." }
+
+const WORKTREE_HOLDS: resultText.Pair = { today: "", text: "The worktree starts at {commit} with the uncommitted changes of {files} in {folder}: {names}." }
+
+const WORKTREE_HOLDS_OTHERS = "The lead or the user made these changes. Commit only your own changes."
+
+const WORKTREE_OWN_COPY = "Your folder is a git worktree, your own copy of {folder}. A path in this prompt that begins with {folder} means the same file in your copy."
+
+const WORKTREE_LEAVES_OUT: resultText.Pair = { today: "The worktree starts at {commit}. The uncommitted changes of {files} in {folder} are not in it: {names}.", text: "The worktree starts at {commit}. The uncommitted changes of {files} in {folder} are not in it: {names}." }
+
 const ENTERED: resultText.Pair = { today: "Created worktree {location}.", text: "Created worktree {location}." }
+
+const TAKEN_UP: resultText.Pair = { today: "Took up the existing worktree {location}: {standing}.", text: "The worktree {location} existed before: {standing}." }
+
+const TAKEN_UP_CLEAN: resultText.Pair = { today: "Took up the existing worktree {location}. It has your current commit and no changes.", text: "The worktree {location} existed before. It has the current commit of the project and no changes." }
 
 const PREPARE: resultText.Pair = { today: "{error}; the worktree is used anyway.", text: "{error}. The session still uses the worktree." }
 
@@ -103,6 +129,14 @@ const HAS_WORK: resultText.Pair = { today: "The worktree has {parts}. Removing i
 const STAYS: resultText.Pair = { today: "The session stays in the worktree at {path}.", text: "Session stays in worktree {path}." }
 
 const AFTER_FOLD: resultText.Pair = { today: "The worktree is removed and the session is back in {cwd}.", text: "Worktree removed. Session back in {cwd}." }
+
+const IGNORED_KEPT: resultText.Pair = { today: "These files that git ignores are now in {folder}: {names}.", text: "These files that git ignores are now in {folder}: {names}." }
+
+const IGNORED_REPLACED: resultText.Pair = { today: "They replace the older files there: {names}.", text: "They replace the older files there: {names}." }
+
+const NOT_REMOVED: resultText.Pair = { today: "The worktree at {path} was not removed: {why}. The session is still in it.", text: "Worktree {path} not removed: {why}. The session still uses it." }
+
+const STANDS_AFTER_FOLD: resultText.Pair = { today: "The worktree at {path} is still there: {why}. The session is back in {cwd}.", text: "Worktree {path} still exists: {why}. Session back in {cwd}." }
 
 const UNREADABLE: resultText.Pair = { today: "The worktree could not be read after the fold, so it is kept", text: "Cannot read the worktree after the fold. Worktree kept" }
 

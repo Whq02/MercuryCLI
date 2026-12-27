@@ -4,7 +4,7 @@ type Asked = { ok: bool, result: json.Value, failure: DoorFailure, id: int }
 
 type SeatVerbOutcome = { outcome: "applied" | "queued" | "noop" | "refused", detail: string, respawned: bool }
 
-type SeatVerbAnswer = { at: string, model: string, id: int, refused: string, silent: bool }
+type SeatVerbAnswer = { at: string, model: string, refused: string, silent: bool }
 
 const NO_DOOR_DETAIL = "the session has no live runner door"
 
@@ -58,10 +58,10 @@ function runnerAnswered(asked: Asked): bool {
 
 function seatVerbAnswerOf(asked: Asked): SeatVerbAnswer {
   if (asked.ok) {
-    return { at: wirecore.text(asked.result, "at"), model: wirecore.text(asked.result, "model"), id: asked.id, refused: "", silent: false }
+    return { at: wirecore.text(asked.result, "at"), model: wirecore.text(asked.result, "model"), refused: "", silent: false }
   }
   if (asked.failure.kind == "left" || asked.failure.kind == "silent") {
-    return { at: "", model: "", id: asked.id, refused: "", silent: true }
+    return { at: "", model: "", refused: "", silent: true }
   }
-  return { at: "", model: "", id: asked.id, refused: asked.failure.words, silent: false }
+  return { at: "", model: "", refused: asked.failure.words, silent: false }
 }

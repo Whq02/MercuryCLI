@@ -18,7 +18,7 @@ function opened(action: string): Open | null {
 }
 
 function files(query: string, facts: useComposerState.Facts): fileSuggestions.SuggestionItem[] {
-  return fileSuggestions.generateFileSuggestions(query, true, facts.system == "windows", facts.home)
+  return fileSuggestions.suggestions(query, true, facts.system == "windows", facts.home, facts.now)
 }
 
 function inserted(pressed: MercuryFileOpen.Pressed): Pressed {
@@ -52,7 +52,7 @@ function press(open: Open, key: keys.Key, facts: useComposerState.Facts, columns
       return { surface: state == null ? null : { kind: "cloudSeatAsk", cloudSeatAsk: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order }
     }
     case "worktreeExit": {
-      const pressed = WorktreeExitDialog.press(open.worktreeExit, key, rows)
+      const pressed = WorktreeExitDialog.press(open.worktreeExit, key, columns)
       return { surface: { kind: "worktreeExit", worktreeExit: pressed[0] }, act: pressed[1] == "" ? "none" : "order", text: pressed[1] }
     }
   }
@@ -77,7 +77,7 @@ function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed
 function externalEditorBox(facts: useComposerState.Facts, columns: int, rows: int): Surface {
   const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, "prompt", "x", composerFrame.compactBudgetOf(facts, rows, columns), false)
   const words = glyphs.truncateToWidth(EXTERNAL_EDITOR_TEXT, columns)
-  const pad = max(0, (columns - glyphs.displayWidth(words)) / 2)
+  const pad = max(0, (columns - wrap.width(words)) / 2)
   const line = repeat(" ", pad).join("") + style.paint(words, { ...ThemedText.dim(), italic: true })
   if (!geometry.bordered) {
     return { rows: [line], row: -1, column: 0 }

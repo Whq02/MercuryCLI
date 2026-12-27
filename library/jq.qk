@@ -1,10 +1,10 @@
-type Engine = { m: wasm.Machine, hosts: string[], ctors: int, main: int, room: int }
+type Engine = { m: wasm.Machine, hosts: string[] }
 
 type Setting = { lang: string, zone: localtime.Zone }
 
 type Io = { read: (most: int) => string uses files, clock, write: (channel: int, bytes: string) => bool uses files, clock }
 
-type Job = { m: wasm.Machine, hosts: string[], room: int, setting: Setting, words: string[], open: int[], io: Io, ended: bool, code: int }
+type Job = { m: wasm.Machine, hosts: string[], setting: Setting, words: string[], open: int[], io: Io, ended: bool, code: int }
 
 type Outcome = { code: int, memory: int }
 
@@ -15,7 +15,7 @@ type Found = { kind: int, id: int, mode: int, device: int }
 type Wanted = { year: int, month: int, day: int, hour: int, min: int, sec: int, gmtoff: int }
 
 const BINARY = carried("vendor/json-query/dist/build/jq.wasm")
-const FIRST_PAGES = 256
+const FIRST_PAGES = 24
 const MOST_PAGES = 32768
 const DAY = 86400000
 const FAR = 8640000000000000
@@ -39,7 +39,7 @@ const ZONE_MARK = regex.compile("^((?:\\-|\\+)\\d\\d):?(\\d\\d)?", "")
 
 function load(): Engine fails wasm.BadModule | wasm.Trap {
   const mod = wasm.parse(BINARY)
-  let e: Engine = { m: wasm.machine(FIRST_PAGES, MOST_PAGES, 0), hosts: [], ctors: -1, main: -1, room: -1 }
+  let e: Engine = { m: wasm.machine(FIRST_PAGES, MOST_PAGES, 0), hosts: [] }
   let binds: int[] = []
   for (const each of mod.imports) {
     if (each.kind != 0) {
@@ -48,18 +48,15 @@ function load(): Engine fails wasm.BadModule | wasm.Trap {
     e.hosts.push(each.name)
     binds.push(wasm.host(e.m, e.hosts.length - 1, mod.params[each.sig], mod.results[each.sig], mod.keys[each.sig]))
   }
-  const made = wasm.link(e.m, mod, binds)
-  e.ctors = made.functions.get("G") ?? -1
-  e.main = made.functions.get("H") ?? -1
-  e.room = made.functions.get("K") ?? -1
-  if (e.ctors < 0 || e.main < 0 || e.room < 0) {
+  const made = wasm.place(e.m, mod, binds)
+  if (!["G", "H", "K"].every(name => made.functions.has(name))) {
     fail wasm.BadModule { at: 0, reason: "the query engine's doors differ from its pin" }
   }
   return e
 }
 
 function run(e: Engine, expression: string, flags: string[], setting: Setting, io: Io): Outcome uses files, clock fails wasm.Trap {
-  let job: Job = { m: e.m, hosts: e.hosts, room: e.room, setting, words: ["./this.program"], open: [0, 1, 2], io, ended: false, code: 0 }
+  let job: Job = { m: e.m, hosts: e.hosts, setting, words: ["./this.program"], open: [0, 1, 2], io, ended: false, code: 0 }
   if (!flags.includes("-M")) {
     job.words.push("-M")
   }
@@ -70,7 +67,7 @@ function run(e: Engine, expression: string, flags: string[], setting: Setting, i
   job.words.push(expression)
   job.words.push("/dev/stdin")
   try {
-    jqWasm.call(job, e.ctors, [])
+    jqWasm.G(job)
     const list = held(job, (job.words.length + 1) * 4)
     for (let i = 0; i < job.words.length; i += 1) {
       const at = held(job, job.words[i].length + 1)
@@ -79,7 +76,7 @@ function run(e: Engine, expression: string, flags: string[], setting: Setting, i
       wasm.write(job.m, list + 4 * i, 4, at)
     }
     wasm.write(job.m, list + 4 * job.words.length, 4, 0)
-    job.code = jqWasm.call(job, e.main, [job.words.length, list]) & 0xff
+    job.code = jqWasm.H(job, job.words.length, list) & 0xff
   } catch (t: wasm.Trap) {
     if (!job.ended) {
       fail t
@@ -89,7 +86,7 @@ function run(e: Engine, expression: string, flags: string[], setting: Setting, i
 }
 
 function held(mut job: Job, size: int): int uses files, clock fails wasm.Trap {
-  return jqWasm.call(job, job.room, [size])
+  return jqWasm.K(job, size)
 }
 
 function native(mut job: Job, id: int, args: int[]): int uses files, clock fails wasm.Trap {

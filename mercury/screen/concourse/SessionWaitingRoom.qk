@@ -2,11 +2,10 @@ const TICK = 80
 
 const IDLE = 500
 
-const HELD = 30
 
 const PASTE = 1048576
 
-type Record = { state: string, heldReason: string | null, heldByTitle: string | null, reason: string | null, sessionId: string | null }
+type Record = { state: string, heldReason: string | null, heldByTitle: string | null, reason: string | null }
 
 type Room = {
   dispatchId: string,
@@ -14,7 +13,6 @@ type Room = {
   project: string,
   system: string,
   newlineShift: bool,
-  motion: motionGovernor.Motion,
   draft: lineDraft.LineDraft,
   stack: concourseSnapshot.QueuedEntry[],
   brief: string | null,
@@ -33,7 +31,7 @@ type Room = {
 
 function load(mut r: Room) uses files, shell {
   const rec = concourseDispatch.readConcourseDispatches().get(r.dispatchId)
-  r.record = rec == null ? null : { state: rec.state, heldReason: rec.heldReason ?? null, heldByTitle: rec.heldByTitle ?? null, reason: rec.reason ?? null, sessionId: rec.sessionId ?? null }
+  r.record = rec == null ? null : { state: rec.state, heldReason: rec.heldReason ?? null, heldByTitle: rec.heldByTitle ?? null, reason: rec.reason ?? null }
   const sessionId = rec?.sessionId
   if (rec != null && sessionId != null && rec.state != "queued" && rec.state != "failed") {
     r.admitted = sessionId
@@ -146,7 +144,6 @@ function paint(mut r: Room, now: clock.Awake) uses files, shell, screen {
     bandRows: lineDraft.draftWindow(r.draft, 5).bandRows,
     focused: true,
     draft: r.draft,
-    pending: false,
     note: null,
     restHint: "add a message \u{2014} it delivers when the session starts",
     contextLine: failed ? null : { tone: "info", text: `${glyphs.GLYPH.squareOpen} queued \u{2014} ${contracts.concourseWaitCopy(record?.heldReason ?? null, record?.heldByTitle ?? null)}` },
@@ -176,7 +173,7 @@ function paint(mut r: Room, now: clock.Awake) uses files, shell, screen {
   r.previous = next
 }
 
-function SessionWaitingRoom(dispatchId: string, title: string, project: string, system: string, newlineShift: bool, motion: motionGovernor.Motion): Left uses files, shell, screen, clock {
+function SessionWaitingRoom(dispatchId: string, title: string, project: string, system: string, newlineShift: bool): Left uses files, shell, screen, clock {
   const now = clock.awake()
   const tokens = useMercuryTokens.tokens()
   const depth = colorize.paintDepth(colorize.depth())
@@ -186,7 +183,6 @@ function SessionWaitingRoom(dispatchId: string, title: string, project: string, 
     project,
     system,
     newlineShift,
-    motion,
     draft: { text: "", caret: 0 },
     stack: [],
     brief: null,
@@ -206,7 +202,7 @@ function SessionWaitingRoom(dispatchId: string, title: string, project: string, 
   let loadedAt = now
   while (r.admitted == null && !r.back) {
     paint(r, clock.awake())
-    const bytes = screen.keys(r.reader.pending != "" ? HELD : TICK * 6)
+    const bytes = screen.keys(r.reader.pending != "" ? keys.hold(r.reader) : TICK * 6)
     if (bytes == null) {
       break
     }
@@ -215,7 +211,7 @@ function SessionWaitingRoom(dispatchId: string, title: string, project: string, 
     if (bytes != "") {
       found = keys.feed(reader, bytes)
       r.fed = clock.awake()
-    } else if (clock.awake() - r.fed >= HELD) {
+    } else if (clock.awake() - r.fed >= keys.hold(reader)) {
       found = keyCarry.expire(reader)
       if (reader.pending != "" || reader.pasting) r.fed = clock.awake()
     }

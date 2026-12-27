@@ -1,15 +1,12 @@
 const TOOL_RESULTS_SUBDIR = "tool-results"
 const PERSISTED_OUTPUT_TAG = "<persisted-output>"
-const PERSISTED_OUTPUT_CLOSING_TAG = "</persisted-output>"
 const TOOL_RESULT_CLEARED_MESSAGE = "[stale tool result pruned \u{2014} content cleared]"
 const PREVIEW_SIZE_CHARS = 4000
 const UNBOUNDED = -1
 
-type PersistedToolResult = { filepath: string, originalSize: int, isJson: bool, preview: string, hasMore: bool }
+type PersistedToolResult = { filepath: string, originalSize: int, preview: string }
 
 type Persisting = { kind: "saved", saved: PersistedToolResult } | { kind: "error", error: string }
-
-type ToolResultReplacementRecord = { kind: "tool-result", toolUseId: string, replacement: string }
 
 type ContentReplacementState = { seenIds: Map<string, bool>, replacements: Map<string, string>, budgetChars?: int }
 
@@ -29,6 +26,9 @@ door function heldBudgetState(seat: string): ContentReplacementState | null {
 
 door function budgetApplied(seat: string, history: dialog.Turn[], kept: bool, skipToolNames: string[], model: string): BudgetApplied uses files, shell, random, clock, screen {
   let state = budgetStates.get(seat) ?? createContentReplacementState()
+  if (!kept && state.replacements.size == 0) {
+    return { view: history, replaced: 0, standing: 0 }
+  }
   if (!kept) {
     state.budgetChars = UNBOUNDED
   }
@@ -57,12 +57,12 @@ function getPersistenceThreshold(declared: int, model: string, size: int): int u
 
 function getToolResultsDir(): string | null uses files, shell, random {
   const project = transcriptsPaths.activeProjectDir()
-  return project == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), project, processState.getSessionId()), TOOL_RESULTS_SUBDIR)
+  return project == null ? null : paths.join(filesPath.style(), paths.join(filesPath.style(), project, processState.getSessionId()), TOOL_RESULTS_SUBDIR)
 }
 
 function getToolResultPath(id: string, isJson: bool): string | null uses files, shell, random {
   const dir = getToolResultsDir()
-  return dir == null ? null : paths.join(gitRoot.style(), dir, `${id}${isJson ? ".json" : ".txt"}`)
+  return dir == null ? null : paths.join(filesPath.style(), dir, `${id}${isJson ? ".json" : ".txt"}`)
 }
 
 function ensureToolResultsDir() uses files, shell, random {
@@ -76,10 +76,10 @@ function ensureToolResultsDir() uses files, shell, random {
 function buildPersistedPreview(content: string, filepath: string, maxChars: int, outputBytes: int): Persisted {
   const bytes = outputBytes >= 0 ? outputBytes : content.length
   const cut = cutOutput.cut(content, { maxChars, headShare: cutOutput.PERSISTED_PREVIEW_HEAD_SHARE, maxLineChars: cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS, noun: "output", path: filepath, road: "", note: "", totalBytes: bytes })
-  return { preview: cut.text, hasMore: cut.cut }
+  return { preview: cut.text }
 }
 
-type Persisted = { preview: string, hasMore: bool }
+type Persisted = { preview: string }
 
 function textBlocksJson(blocks: dialog.Block[]): string {
   let shaped: TextBlockLike[] = []
@@ -117,32 +117,7 @@ function persistToolResult(content: string, isJson: bool, toolUseId: string): Pe
     }
   }
   const shown = buildPersistedPreview(content, filePath, PREVIEW_SIZE_CHARS, sizeBytes)
-  return { kind: "saved", saved: { filepath: filePath, originalSize: sizeBytes, isJson, preview: shown.preview, hasMore: shown.hasMore } }
-}
-
-function readPersistedToolResult(toolUseId: string): string | null uses files, shell, random {
-  const textPath = getToolResultPath(toolUseId, false)
-  if (textPath != null) {
-    const text = files.read(textPath) catch {
-      return readPersistedJson(toolUseId)
-    }
-    return text
-  }
-  return null
-}
-
-function readPersistedJson(toolUseId: string): string | null uses files, shell, random {
-  const jsonPath = getToolResultPath(toolUseId, true)
-  if (jsonPath == null) {
-    return null
-  }
-  const raw = files.read(jsonPath) catch {
-    return null
-  }
-  const blocks = json.parse<TextBlockLike[]>(raw) catch {
-    return null
-  }
-  return blocks.filter(block => block.type == "text" && block.text != "").map(block => block.text).join("\n")
+  return { kind: "saved", saved: { filepath: filePath, originalSize: sizeBytes, preview: shown.preview } }
 }
 
 function buildLargeToolResultMessage(result: PersistedToolResult, cutWords: string): string {
@@ -162,7 +137,7 @@ function contentSizeOf(part: dialog.Part): int {
   }
   const blocks = part.blocks ?? []
   if (blocks.length == 0) {
-    return part.text.length
+    return dialog.said(part.text, part.modelText).length
   }
   let size = 0
   for (const block of blocks) {
@@ -240,7 +215,8 @@ function processToolResult(part: dialog.Part, toolName: string, maxResultSizeCha
   const size = contentSizeOf(part)
   const threshold = getPersistenceThreshold(maxResultSizeChars, model, size)
   const limit = threshold == UNBOUNDED ? size : room == null ? threshold : min(threshold, room.shareChars)
-  if (size <= limit) {
+  const own = part.modelText
+  if (size <= limit && (own == null || (part.blocks ?? []).length > 0 || part.text.length <= limit)) {
     return part
   }
   if (threshold == UNBOUNDED) {
@@ -265,7 +241,8 @@ function processToolResult(part: dialog.Part, toolName: string, maxResultSizeCha
   if (toolName == "Computer") {
     words.push("narrow with root or find")
   }
-  return saved(replaced(part, buildLargeToolResultMessage(persisting.saved, words.join("; "))), persisting.saved.filepath)
+  const lean = saved(replaced(part, buildLargeToolResultMessage(persisting.saved, words.join("; "))), persisting.saved.filepath)
+  return size > limit || lean.kind != "result" ? lean : { ...lean, modelText: own }
 }
 
 function createContentReplacementState(): ContentReplacementState {
@@ -393,36 +370,4 @@ function applyToolResultBudget(history: dialog.Turn[], mut state: ContentReplace
       return replacement == null || part.text == replacement ? part : replaced(part, replacement)
     }) }
   })
-}
-
-function reconstructContentReplacementState(history: dialog.Turn[], records: ToolResultReplacementRecord[], inherited: Map<string, string>): ContentReplacementState {
-  let state = createContentReplacementState()
-  for (const turn of history) {
-    for (const candidate of candidatesOf(turn)) {
-      state.seenIds.set(candidate.id, true)
-    }
-  }
-  for (const record of records) {
-    if (state.seenIds.has(record.toolUseId)) {
-      state.replacements.set(record.toolUseId, record.replacement)
-    }
-  }
-  for (const [id, text] of inherited) {
-    if (state.seenIds.has(id) && !state.replacements.has(id)) {
-      state.replacements.set(id, text)
-    }
-  }
-  return state
-}
-
-function reconstructForCrewmateResume(parentState: ContentReplacementState | null, resumed: dialog.Turn[], records: ToolResultReplacementRecord[]): ContentReplacementState | null {
-  if (parentState == null) {
-    return null
-  }
-  let state = reconstructContentReplacementState(resumed, records, parentState.replacements)
-  const budget = parentState.budgetChars
-  if (budget != null) {
-    state.budgetChars = budget
-  }
-  return state
 }

@@ -4,7 +4,7 @@ const GENERATIONS_KEPT = 4096
 
 type RemoteAuthority = { user: string | null, host: string, port: int | null }
 
-type RemoteTarget = { authority: RemoteAuthority, home: string | null, path: string, folder: bool }
+type RemoteTarget = { authority: RemoteAuthority, home: string | null, path: string }
 
 type RemoteAuthorityFacts = { hostname: string, user: string | null, port: int | null }
 
@@ -21,15 +21,6 @@ function isRemotePath(value: string): bool {
 
 function afterScheme(text: string): string {
   return text.toLowerCase().startsWith("ssh://") ? text.slice(6) : text
-}
-
-function control(text: string): bool {
-  for (const c of text) {
-    if (c.length == 1 && (c.charCodeAt(0) < 32 || c.charCodeAt(0) == 127)) {
-      return true
-    }
-  }
-  return false
 }
 
 function anyOf(text: string, chars: string): bool {
@@ -95,10 +86,10 @@ function splitAuthority(text: string): Parts {
 }
 
 function nameFault(host: string, user: string | null, whole: string): string | null {
-  if (host == "" || host.startsWith(".") || blank(host) || host.includes("/") || host.includes("@") || control(host)) {
+  if (host == "" || host.startsWith(".") || blank(host) || host.includes("/") || host.includes("@") || filesPath.hasControlCharacter(host)) {
     return `${whole} names no host.`
   }
-  if (user != null && (user == "" || control(user))) {
+  if (user != null && (user == "" || filesPath.hasControlCharacter(user))) {
     return `${whole} names no user before the @.`
   }
   if (host.startsWith("-") || (user != null && user.startsWith("-"))) {
@@ -119,18 +110,6 @@ function dashAfterBlank(text: string): bool {
   return false
 }
 
-function allDigits(text: string): bool {
-  if (text == "") {
-    return false
-  }
-  for (const c of text) {
-    if (c < "0" || c > "9") {
-      return false
-    }
-  }
-  return true
-}
-
 function withoutPassword(whole: string): string {
   const start = whole.length - afterScheme(whole).length
   const slash = whole.indexOf("/", start)
@@ -144,7 +123,7 @@ function withoutPassword(whole: string): string {
     return `${whole.slice(0, start + colon)}${whole.slice(start + at)}`
   }
   const later = whole.lastIndexOf("@")
-  return at == -1 && later > start + colon && !(authority.slice(colon + 1) == "" || allDigits(authority.slice(colon + 1))) ? `${whole.slice(0, start + colon)}${whole.slice(later)}` : whole
+  return at == -1 && later > start + colon && !(authority.slice(colon + 1) == "" || strings.digits(authority.slice(colon + 1))) ? `${whole.slice(0, start + colon)}${whole.slice(later)}` : whole
 }
 
 function passwordWords(whole: string): string {
@@ -170,7 +149,7 @@ function parseAuthority(text: string, whole: string): RemoteAuthority fails Remo
   if (writtenPort == null) {
     return { user, host, port: null }
   }
-  const port = writtenPort.length <= 5 && allDigits(writtenPort) ? parseInt(writtenPort, 10) ?? 0 : 0
+  const port = writtenPort.length <= 5 && strings.digits(writtenPort) ? parseInt(writtenPort, 10) ?? 0 : 0
   if (port < 1 || port > 65535) {
     fail RemotePathError { message: withoutPassword(whole) == whole ? `${whole} has a port that is not a number from 1 to 65535.` : passwordWords(whole) }
   }
@@ -209,12 +188,11 @@ function parseRemotePath(raw: string): RemoteTarget | null fails RemotePathError
     fail RemotePathError { message: `${whole} holds a null byte.` }
   }
   const segments = decoded.split("/").filter(segment => segment != "" && segment != ".")
-  const folder = written.length > 1 && written.endsWith("/")
   if (formEnd == -1) {
-    return { authority, home: null, path: `/${segments.join("/")}`, folder }
+    return { authority, home: null, path: `/${segments.join("/")}` }
   }
   const name = written.slice(2, written[formEnd - 1] == "/" ? formEnd - 1 : formEnd)
-  return { authority, home: name, path: segments.join("/"), folder }
+  return { authority, home: name, path: segments.join("/") }
 }
 
 function escapeBytes(text: string, chars: string): string {
@@ -289,7 +267,7 @@ door function remoteGeneration(path: string): string | null {
 
 function remoteChild(target: RemoteTarget, name: string): RemoteTarget {
   const base = target.home == null ? (target.path == "/" ? "" : target.path) : target.path
-  return { ...target, path: base == "" && target.home != null ? name : `${base}/${name}`, folder: false }
+  return { ...target, path: base == "" && target.home != null ? name : `${base}/${name}` }
 }
 
 door function noteResolvedAuthority(authority: RemoteAuthority, facts: RemoteAuthorityFacts) {
@@ -300,7 +278,7 @@ door function resolvedAuthority(authority: RemoteAuthority): RemoteAuthorityFact
   return resolvedAuthorities.get(authorityText(authority))
 }
 
-function remoteShellPath(path: string): { host: string, path: string } | null {
+function remoteShellPath(path: string): { host: string } | null {
   if (!isRemotePath(path)) {
     return null
   }
@@ -312,10 +290,9 @@ function remoteShellPath(path: string): { host: string, path: string } | null {
   }
   const home = target.home
   if (home == null) {
-    return { host: authorityText(target.authority), path: target.path }
+    return { host: authorityText(target.authority) }
   }
-  const named = home == "" ? "$HOME" : `~${home}`
-  return { host: authorityText(target.authority), path: target.path == "" ? named : `${named}/${target.path}` }
+  return { host: authorityText(target.authority) }
 }
 
 function remoteHostLabel(path: string): string | null {
@@ -329,8 +306,8 @@ function remoteHostLabel(path: string): string | null {
 }
 
 function remoteSessionRule(path: string): string | null {
-  const host = remoteHostLabel(path)
-  return host == null ? null : `ssh://${host}/**`
+  const hostPattern = remoteHostLabel(path)
+  return hostPattern == null ? null : `ssh://${hostPattern}/**`
 }
 
 type RuleParts = { authority: string, rest: string }

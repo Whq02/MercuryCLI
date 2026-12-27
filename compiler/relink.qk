@@ -1,50 +1,120 @@
 type Origin = { files: schema.Source[], starts: int[], carried: Map<string, string>, stamp: int }
-type Trace = { active: bool, stamp: int, sites: int[], marks: int[], guards: int[] }
+type Trace = { active: bool, stamp: int, sites: int[], marks: int[] }
 type ObjectFile = { active: bool, stamp: int, base: int, relocation: int[], literals: string[], header: int[], mark: int, table: int, callbacks: bool, start: int, iat: int, slots: int }
 
 function trace(active: bool, stamp: int): Trace {
-  return { active: active, stamp: stamp, sites: [], marks: [], guards: [] }
+  return { active: active, stamp: stamp, sites: [], marks: [] }
 }
 
 function empty(active: bool, stamp: int): ObjectFile {
   return { active: active, stamp: stamp, base: 0, relocation: [], literals: [], header: [], mark: -1, table: -1, callbacks: false, start: 0, iat: 0, slots: 0 }
 }
 
-function guard(mut a: schema.Code, test: int, patch: int, operand: int, adjacent: int) {
-  const site = test >> 32
-  if ((test & 127) == opcode.BINARY && site != 0 && a.patches.length == patch + 1) {
-    const limit = site < 0 && (operand & 255) == opcode.CONST && a.patches[patch] >> 32 == adjacent ? operand >> 32 : 0
-    a.trace.guards.push(site < 0 ? -site : site)
-    a.trace.guards.push(patch)
-    a.trace.guards.push(limit)
+function saved(p: schema.Piece, flags: int, mut pool: Map<string, int>): string {
+  let out: int[] = []
+  shelf.put(out, flags)
+  shelf.put(out, shelf.intern(pool, p.name))
+  shelf.put(out, p.argc)
+  shelf.put(out, p.slots)
+  shelf.put(out, p.labels)
+  for (const word of p.ops) {
+    const n = ilist.value(p, word)
+    const text = ilist.text(p, word)
+    shelf.put(out, ((word & 127) << 2) | (n != 0 ? 1 : 0) | (text != "" ? 2 : 0))
+    if (n != 0) { shelf.put(out, n) }
+    if (text != "") { shelf.put(out, shelf.intern(pool, text)) }
   }
+  return arena shelf.bytesText(out)
 }
 
-function guards(mut object: ObjectFile, a: schema.Code, arm: bool) {
-  for (let i = 0; i < a.trace.guards.length; i += 3) {
-    const patch = a.patches[a.trace.guards[i + 1]]
-    const kind = patch & 7
-    const at = (patch >> 32) - (arm ? 0 : 1)
-    if (at < 0 || at >= object.base) { continue }
-    const byte = (a.words[at >> 2] >> (8 * (at & 3))) & 255
-    if (arm) {
-      if (kind != assembly.BRANCH19 || (a.words[at >> 2] & 0xff000010) != 0x54000000 || (byte & 15) < 10 || (byte & 15) > 13) { continue }
-    } else if ((kind != assembly.REL32 && kind != assembly.REL8) || (byte & 15) < 12 || (byte >> 4) != (kind == assembly.REL8 ? 7 : 8)) {
-      continue
+function expressions(mut object: ObjectFile, a: schema.Code, program: schema.Program) {
+  let pool: Map<string, int> = new Map()
+  for (const text of object.literals) { shelf.intern(pool, text) }
+  if (pool.size != object.literals.length) { return }
+  const common = (a.counts ? 1 : 0) | (a.names.has(parallel.START) ? 2 : 0)
+  for (const p of program.functions) {
+    let index = -1
+    let at = 0
+    for (const word of p.ops) {
+      if ((word & 127) != opcode.BINARY || word >> 32 == 0) { continue }
+      if (index < 0) {
+        const label = a.names.get(p.name)
+        if (label == null || a.labels[label] < 0) { break }
+        at = a.labels[label]
+        const flags = common | (a.checked.has("") || a.checked.has(p.name) ? 4 : 0)
+        const data = saved(p, flags, pool)
+        index = shelf.intern(pool, data)
+      }
+      object.relocation.push(at)
+      object.relocation.push(-2 - index)
+      object.relocation.push(word >> 32)
     }
-    object.relocation.push(at)
-    object.relocation.push(-2 - byte)
-    object.relocation.push(a.trace.guards[i])
-    const limit = a.trace.guards[i + 2]
-    if (limit <= 0 || limit >= 4096) { continue }
-    const immediate = arm ? at - 4 : at - (kind == assembly.REL8 ? 0 : 1) - (limit < 128 ? 1 : 4)
-    if (immediate < 0) { continue }
-    const bits = assembly.fetch(a, immediate)
-    if (arm ? (bits & 0xfffffc1f) != (0xf100001f | (limit << 10)) : (bits & (limit < 128 ? 255 : 0xffffffff)) != limit) { continue }
-    object.relocation.push(immediate)
-    object.relocation.push(-258 - limit)
-    object.relocation.push(a.trace.guards[i])
   }
+  object.literals = pool.keys()
+}
+
+function emitted(object: ObjectFile, index: int, changes: Map<int, string>, prior: bool, target: schema.Target): assemblyBatch.Part | null {
+  let r: shelf.Reader = { data: object.literals[index], at: 0 }
+  const flags = shelf.get(r)
+  const name = object.literals[shelf.get(r)]
+  const argc = shelf.get(r)
+  let p = lower.piece(name, argc, shelf.get(r))
+  p.labels = shelf.get(r)
+  while (r.at < r.data.length) {
+    const packed = shelf.get(r)
+    const code = packed >> 2
+    const n = (packed & 1) == 0 ? 0 : shelf.get(r)
+    let text = (packed & 2) == 0 ? "" : object.literals[shelf.get(r)]
+    if (code == opcode.BINARY && n != 0) {
+      const site = n < 0 ? -n : n
+      const change = changes.get(prior ? site : -site)
+      if (change != null) {
+        if (change == "") {
+          if (text != "<" && text != "<=" && text != ">" && text != ">=") { return null }
+          text = text.length == 1 ? text + "=" : text.slice(0, 1)
+        } else {
+          const next = parseInt(change)
+          const last = p.ops.length - 1
+          if (n >= 0 || last < 0 || (p.ops[last] & 255) != opcode.CONST || next == null || next <= 0 || next > 0x7fffffff) { return null }
+          p.ops[last] = opcode.CONST | (next << 32)
+        }
+      }
+    }
+    ilist.op(p, code, n, text)
+  }
+  let checked: Map<string, bool> = new Map()
+  if ((flags & 4) != 0) { checked.set(name, true) }
+  const program: schema.Program = { functions: [p], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+  const input: assemblyBatch.Input = { program: program, target: target, checked: checked, counts: (flags & 1) != 0, workers: (flags & 2) != 0, trace: true, stamp: object.stamp }
+  return assemblyBatch.part(input, { first: 0, end: 1 })
+}
+
+function same(x: int[], y: int[]): bool {
+  if (x.length != y.length) { return false }
+  for (let i = 0; i < x.length; i += 1) { if (x[i] != y[i]) { return false } }
+  return true
+}
+
+function replace(mut a: schema.Code, object: ObjectFile, index: int, at: int, changes: Map<int, string>, target: schema.Target): bool {
+  const previous = emitted(object, index, changes, true, target)
+  const next = emitted(object, index, changes, false, target)
+  if (previous == null || next == null || previous.specs.length != next.specs.length || !same(previous.stubs, next.stubs)) { return false }
+  for (let i = 0; i < previous.specs.length; i += 1) { if (previous.specs[i] != next.specs[i]) { return false } }
+  const old = previous.code
+  const now = next.code
+  if (old.error != "" || now.error != "" || old.size != now.size || at + old.size > object.base || !same(old.labels, now.labels) || !same(old.patches, now.patches) || !same(old.rows, now.rows) || !same(old.trace.marks, now.trace.marks)) { return false }
+  if (old.frameBytes.size != now.frameBytes.size) { return false }
+  for (const name of old.frameBytes.keys()) { if (old.frameBytes[name] != now.frameBytes.get(name)) { return false } }
+  for (let i = 0; i < old.words.length; i += 1) {
+    const delta = old.words[i] ^ now.words[i]
+    if (delta == 0) { continue }
+    const position = at + i * 4
+    if (position + 4 > object.base) { return false }
+    const current = assembly.fetch(a, position)
+    if (((current ^ old.words[i]) & delta) != 0) { return false }
+    assembly.put(a, position, current ^ delta)
+  }
+  return true
 }
 
 function wide(stamp: int, arm: bool): bool {
@@ -56,7 +126,8 @@ function wide(stamp: int, arm: bool): bool {
   return true
 }
 
-function capture(mut object: ObjectFile, a: schema.Code, scheduled: bool, target: schema.Target, plan: pe.Plan | null, bound: stackUse.Bound) {
+function capture(mut object: ObjectFile, a: schema.Code, program: schema.Program, target: schema.Target, plan: pe.Plan | null, bound: stackUse.Bound) {
+  const scheduled = program.scheduled
   if (a.trace.marks.length != (scheduled ? 1 : 0) || a.texts.length == 0) { return }
   if (scheduled) {
     if (!wide(a.trace.stamp, target.chip == "arm64")) { return }
@@ -101,7 +172,7 @@ function capture(mut object: ObjectFile, a: schema.Code, scheduled: bool, target
   object.callbacks = callback != null
   object.literals = a.texts
   object.base = a.labels[a.pooled[first]]
-  guards(object, a, target.chip == "arm64")
+  expressions(object, a, program)
 }
 
 function restore(mut a: schema.Code, mark: int, stamp: int, arm: bool) {
@@ -144,25 +215,17 @@ function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp
   if (object.callbacks) { root = assembly.named(a, callbackAbi.ROOT) }
   const faults = assembly.named(a, places.key())
   const fingerprint = String(stamp)
+  let changed: Map<int, bool> = new Map()
   for (let i = 0; i < object.relocation.length; i += 3) {
     const at = object.relocation[i]
     const index = object.relocation[i + 1]
     const source = object.relocation[i + 2]
     if (index < -1) {
-      const change = changes.get(-source)
-      if (index < -258) {
-        const original = -258 - index
-        const value = change == null || change == "" ? original : parseInt(change)
-        if (value == null || value <= 0 || value >= 4096 || (value < 128) != (original < 128)) { return null }
-        const mask = arm ? 0x3ffc00 : original < 128 ? 255 : 0xffffffff
-        const bits = arm ? value << 10 : value
-        assembly.put(a, at, (assembly.fetch(a, at) & (0xffffffff ^ mask)) | bits)
-        continue
+      const site = source < 0 ? -source : source
+      if (!changed.has(at) && (changes.has(-site) || changes.has(site))) {
+        if (!replace(a, object, -2 - index, at, changes, target)) { return null }
+        changed.set(at, true)
       }
-      const shift = (at & 3) << 3
-      const original = -2 - index
-      const byte = change == "" ? original ^ (arm ? 6 : 2) : original
-      a.words[at >> 2] = (a.words[at >> 2] & (0xffffffff ^ (255 << shift))) | (byte << shift)
       continue
     }
     let label = root

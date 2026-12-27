@@ -34,6 +34,8 @@ A `deny` rule works in every mode, and also for documentation sites. [Trust and 
 | `All agents in this session wait 27s` | Mercury sends nothing more to this site before that time ends, because the site refused or failed. |
 | `Invalid URL` | Part of the address is missing. An address with only `localhost` as its host is also not valid. |
 
+In Sovereign mode, Mercury does not read `robots.txt`. It reads the page.
+
 `WebFetch` has no cookies and no sign-in. If a page needs your account, use the [Browser](BROWSER.md).
 
 `WebFetch` always uses `https`. It cannot read a server on your machine that has only `http`. Ask for `curl` in the shell, or use the Browser.
@@ -54,7 +56,9 @@ Mercury saves a PDF file in the folder of the session and shows its first page. 
 
 One call can read up to three pages. Each page needs its own permission. If one page fails, the answer still has the other pages.
 
-For pages of GitHub, npm, PyPI, crates.io, arXiv and Stack Overflow, Mercury uses the public API of the site if it has the data. The answer says so, for example `Structured via PyPI JSON API`.
+For pages of GitHub, npm, PyPI, crates.io, arXiv and Stack Overflow, Mercury uses the public API of the site if it has the data. The answer says so, for example `Structured via PyPI JSON API`. The answer for a GitHub issue also has its comments. If an issue has more than 200 comments, the answer gives the address of the comments that it does not show.
+
+From GitHub and Hugging Face, Mercury reads a source file as the file itself, not as a web page. If the address names lines, for example `#L100-L140`, the answer shows those lines with their numbers. For a folder on GitHub, the answer shows the names of its files.
 
 Mercury keeps a page for 15 minutes. If you read it again in that time, you get the same text.
 

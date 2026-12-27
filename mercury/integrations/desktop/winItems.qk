@@ -1,0 +1,335 @@
+type Walk = winDesktop.WinWalk
+
+type Row = desktopDriver.DesktopTreeElement
+
+type Under = { shown: Row[], held: int[], hidden: Row[], ahead: int }
+
+type Far = { ahead: string[], behind: string[], late: bool }
+
+const HOLDER_ROLES = ["AXList", "AXTable"]
+const UIA_ITEM_CONTAINER_PATTERN = 10019
+const UIA_VIRTUALIZED_ITEM_PATTERN = 10020
+const UIA_HOLDS_ITEMS = 30108
+const UIA_SIZE_OF_SET = 30153
+const IID_ITEM_CONTAINER_PATTERN = "c690fdb2-27a8-423c-812d-429773c9084e"
+const IID_VIRTUALIZED_ITEM_PATTERN = "6ba3d7a6-04cf-4f11-8793-a8d1cde9969f"
+const ELEMENT_CURRENT_PROPERTY = 10
+const ELEMENT_CURRENT_OFFSCREEN = 38
+const ELEMENT_CACHED_PROPERTY = 12
+const UIA_IS_FAR = 30109
+const FIND_ITEM = 3
+const REALIZE = 3
+const VARIANT_INT = 3
+const TREE_CLASS = "systreeview32"
+const TVM_ENSURE_VISIBLE = 0x1114
+const ELEMENT_RUNTIME_ID = 4
+const ID_OF_WINDOW = 0x2a
+const ID_OF_PART = 4
+const TREE_ITEM_ID = 5
+const VARIANT_BSTR = 8
+const EVERY_ITEM_MS = 10000
+const BROUGHT_MS = 400
+const BROUGHT_POLL_MS = 8
+
+door function holderOf(element: int): int uses shell {
+  return winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, UIA_ITEM_CONTAINER_PATTERN, IID_ITEM_CONTAINER_PATTERN)
+}
+
+door function itemAfter(holder: int, after: int): int uses shell {
+  const any = system.memory(winBackground.VARIANT_BYTES)
+  const found = winDesktop.outPointer(holder, FIND_ITEM, [after, 0, any])
+  system.release(any)
+  return found
+}
+
+door function itemNamed(holder: int, after: int, name: string): int uses shell fails system.Missing {
+  const text = winDesktop.bstrOf(name)
+  const wanted = system.memory(winBackground.VARIANT_BYTES)
+  system.setWord(wanted, 2, VARIANT_BSTR)
+  system.setWord(wanted + 8, 8, text)
+  const found = winDesktop.outPointer(holder, FIND_ITEM, [after, winDesktop.UIA_NAME, wanted])
+  system.release(wanted)
+  system.call(winDesktop.fn(winDesktop.OLEAUT32, "SysFreeString"), "p>v", [text])
+  return found
+}
+
+door function numberOf(element: int, property: int): int uses shell {
+  const out = system.memory(winBackground.VARIANT_BYTES)
+  const status = system.call(winDesktop.method(element, ELEMENT_CURRENT_PROPERTY), "ppp>i", [element, property, out])
+  const number = status == 0 && system.word(out, 2) == VARIANT_INT ? winDesktop.signed32(system.word(out + 8, 4)) : 0
+  system.release(out)
+  return number
+}
+
+door function numbersIn(list: int): int[] uses shell fails system.Missing {
+  const out = system.memory(8)
+  let numbers: int[] = []
+  system.setWord(out, 4, 0xffffffff)
+  system.call(winDesktop.fn(winDesktop.OLEAUT32, "SafeArrayGetUBound"), "ppp>i", [list, 1, out])
+  const last = winDesktop.signed32(system.word(out, 4))
+  if (system.call(winDesktop.fn(winDesktop.OLEAUT32, "SafeArrayAccessData"), "pp>i", [list, out]) == 0) {
+    const data = system.word(out, 8)
+    for (let at = 0; at <= last; at += 1) {
+      numbers.push(system.word(data + at * 4, 4))
+    }
+    system.call(winDesktop.fn(winDesktop.OLEAUT32, "SafeArrayUnaccessData"), "p>i", [list])
+  }
+  system.call(winDesktop.fn(winDesktop.OLEAUT32, "SafeArrayDestroy"), "p>i", [list])
+  system.release(out)
+  return numbers
+}
+
+door function broughtInTree(element: int): bool uses shell fails system.Missing {
+  const list = winDesktop.outPointer(element, ELEMENT_RUNTIME_ID, [])
+  const id = list == 0 ? [] : numbersIn(list)
+  if (id.length != TREE_ITEM_ID || id[0] != ID_OF_WINDOW || id[2] != ID_OF_PART || winBackground.baseClass(winBackground.className(id[1])) != TREE_CLASS) {
+    return false
+  }
+  winRows.word(id[1], TVM_ENSURE_VISIBLE, 0, (id[4] << 32) | id[3]) catch (e: winDesktop.WinFault) {
+    return false
+  }
+  return true
+}
+
+door function isFar(read: int): bool uses shell {
+  const out = system.memory(winBackground.VARIANT_BYTES)
+  const status = system.call(winDesktop.method(read, ELEMENT_CACHED_PROPERTY), "ppp>i", [read, UIA_IS_FAR, out])
+  const far = status == 0 && system.word(out, 2) == winBackground.VARIANT_BOOL && system.word(out + 8, 2) != 0
+  system.release(out)
+  return far
+}
+
+function isPlaced(row: Row): bool {
+  return row.role == "AXRow" && row.frame != null
+}
+
+door function parted(rows: Row[], elements: int[]): Under uses shell {
+  let shown: Row[] = []
+  let held: int[] = []
+  let hidden: Row[] = []
+  let ahead = 0
+  let below = -1
+  for (let at = 0; at < rows.length; at += 1) {
+    const row = rows[at]
+    if (below >= 0 && row.depth > below) {
+      winDesktop.comRelease(elements[at])
+      continue
+    }
+    below = -1
+    if (row.role == "AXRow" && row.frame == null) {
+      below = row.depth
+      hidden.push(row)
+      if (!shown.some(isPlaced)) {
+        ahead = hidden.length
+      }
+      winDesktop.comRelease(elements[at])
+      continue
+    }
+    shown.push(row)
+    held.push(elements[at])
+  }
+  return { shown, held, hidden, ahead }
+}
+
+door function goesOn(holder: int, under: Under): bool uses shell {
+  let last = under.shown.length - 1
+  while (last >= 0 && !(isPlaced(under.shown[last]) && under.held[last] != 0)) {
+    last -= 1
+  }
+  if (last < 0) {
+    return false
+  }
+  const next = itemAfter(holder, under.held[last])
+  if (next != 0) {
+    winDesktop.comRelease(next)
+    return true
+  }
+  const first = itemAfter(holder, 0)
+  const away = first != 0 && winDesktop.elementFrame(first) == null
+  winDesktop.comRelease(first)
+  return away
+}
+
+door function countOf(under: Under): int uses shell {
+  const placed = under.shown.filter(isPlaced).length
+  const first = under.shown.findIndex(isPlaced)
+  const size = first < 0 || under.held[first] == 0 ? 0 : numberOf(under.held[first], UIA_SIZE_OF_SET)
+  return size > placed ? size : under.hidden.length > 0 ? placed + under.hidden.length : 0
+}
+
+door function calledItems(holder: int, names: string[]): Far uses shell fails system.Missing {
+  let behind: string[] = []
+  for (const name of names) {
+    let item = itemNamed(holder, 0, name)
+    while (item != 0) {
+      if (winDesktop.elementFrame(item) == null) {
+        behind.push(name)
+      }
+      const next = itemNamed(holder, item, name)
+      winDesktop.comRelease(item)
+      item = next
+    }
+  }
+  return { ahead: [], behind, late: false }
+}
+
+door function everyItem(walk: Walk, holder: int, most: int): Far uses shell, clock fails system.Missing {
+  const request = winDesktop.outPointer(walk.reader.api, winDesktop.AUTOMATION_CACHE_REQUEST, [])
+  if (request == 0) {
+    return { ahead: [], behind: [], late: false }
+  }
+  for (const property of [winDesktop.UIA_NAME, UIA_IS_FAR]) {
+    system.call(winDesktop.method(request, winDesktop.CACHE_ADD_PROPERTY), "pp>i", [request, property])
+  }
+  const started = clock.awake()
+  let ahead: string[] = []
+  let behind: string[] = []
+  let met = false
+  let late = false
+  let item = itemAfter(holder, 0)
+  while (item != 0 && !late) {
+    const read = winDesktop.outPointer(item, winDesktop.ELEMENT_UPDATED, [request])
+    const name = read == 0 ? null : winDesktop.outBstr(read, winDesktop.ELEMENT_CACHED_NAME)
+    if (read != 0 && !isFar(read)) {
+      met = true
+    } else if (met) {
+      behind.push(name ?? "")
+    } else {
+      ahead.push(name ?? "")
+    }
+    winDesktop.comRelease(read)
+    const next = itemAfter(holder, item)
+    winDesktop.comRelease(item)
+    item = next
+    late = ahead.length + behind.length >= most || clock.awake() - started > EVERY_ITEM_MS
+  }
+  winDesktop.comRelease(item)
+  winDesktop.comRelease(request)
+  return { ahead, behind, late: late && item != 0 }
+}
+
+function farRows(names: string[], depth: int, from: desktopDriver.DesktopBounds | null, step: float): Row[] {
+  return names.map((name, at) => {
+    const away: float = at + 1
+    const frame = from == null ? null : { ...from, y: from.y + step * away }
+    const row: Row = { depth, role: "AXRow", title: name == "" ? null : toolViewsBrowser.clip(name, winDesktop.TREE_VALUE_CHARS), value: null, frame, offscreen: true }
+    return row
+  })
+}
+
+door function filled(walk: Walk, at: int): Walk uses shell, clock fails system.Missing {
+  const began = clock.awake()
+  let state = walk
+  const holder = holderOf(state.kept[at])
+  if (holder == 0) {
+    return state
+  }
+  const list = state.elements[at]
+  const under = parted(state.elements.slice(at + 1), state.kept.slice(at + 1))
+  let ahead: Row[] = []
+  let behind: Row[] = []
+  if (state.viewOnly) {
+    if (under.hidden.length > 0 || goesOn(holder, under)) {
+      state.elements[at] = { ...list, rows: countOf(under) }
+    }
+  } else {
+    const names = under.hidden.map(row => row.title ?? "")
+    const called = under.hidden.length > 0 ? null : calledItems(holder, state.names)
+    const far: Far = under.hidden.length > 0 ? { ahead: names.slice(0, under.ahead), behind: names.slice(under.ahead), late: false } : called != null && called.behind.length > 0 ? called : everyItem(state, holder, state.maxCount - state.elements.length)
+    const placed = under.shown.filter(isPlaced)
+    const first = placed.length == 0 ? list.frame : placed[0].frame
+    const last = placed.length == 0 ? list.frame : placed[placed.length - 1].frame
+    const step = first == null || last == null ? 0.0 : placed.length > 1 && last.y > first.y ? (last.y - first.y) / (0.0 + placed.length - 1) : last.height
+    const depth = placed.length == 0 ? list.depth + 1 : placed[0].depth
+    ahead = farRows(far.ahead.reverse(), depth, first, -step).reverse()
+    behind = farRows(far.behind, depth, last, step)
+    state.truncated = state.truncated || far.late
+  }
+  winDesktop.comRelease(holder)
+  state.elements = state.elements.slice(0, at + 1).concat(ahead).concat(under.shown).concat(behind)
+  state.kept = state.kept.slice(0, at + 1).concat(ahead.map(_row => 0)).concat(under.held).concat(behind.map(_row => 0))
+  state.started = state.started + (clock.awake() - began)
+  return state
+}
+
+door function nthNamed(holder: int, name: string, before: int): { item: int, passed: int } uses shell fails system.Missing {
+  let item = itemNamed(holder, 0, name)
+  let passed = 0
+  while (item != 0 && passed < before) {
+    const next = itemNamed(holder, item, name)
+    winDesktop.comRelease(item)
+    item = next
+    passed += 1
+  }
+  return { item, passed }
+}
+
+door function comesInSight(item: int): bool uses shell, clock {
+  const end = clock.awake() + BROUGHT_MS
+  while (winDesktop.elementFrame(item) == null || winDesktop.outBool(item, ELEMENT_CURRENT_OFFSCREEN) == true) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    clock.sleep(BROUGHT_POLL_MS)
+  }
+  return true
+}
+
+door function carriedTo(window: int, view: desktopDriver.DesktopBounds | null, wanted: desktopDriver.DesktopBounds | null) uses shell fails system.Missing | winDesktop.WinFault {
+  if (view == null || wanted == null) {
+    return
+  }
+  const middle: desktopDriver.DesktopPoint = { x: view.x + view.width / 2.0, y: view.y + view.height / 2.0 }
+  const scroller = winBackground.scrollable(window, middle)
+  if (scroller == 0) {
+    return
+  }
+  try {
+    winBackground.scrolled(scroller, 0, Math.round((wanted.y + wanted.height / 2.0 - middle.y) / winBackground.NOTCH_PX))
+  } finally {
+    winDesktop.comRelease(scroller)
+  }
+}
+
+door function brought(window: int, wanted: Row, before: int): int uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const name = wanted.title
+  if (wanted.role != "AXRow" || name == null) {
+    return 0
+  }
+  const lists = winBackground.elementsWith(window, UIA_HOLDS_ITEMS, winBackground.VARIANT_BOOL, winBackground.TRUE_WORD)
+  let left = before
+  try {
+    for (const list of lists) {
+      const holder = holderOf(list)
+      const found = nthNamed(holder, name, left)
+      if (found.item != 0) {
+        const item = madeReal(holder, found.item, name, left)
+        winDesktop.comRelease(holder)
+        winDesktop.intoView(item)
+        if (!comesInSight(item)) {
+          carriedTo(window, winDesktop.elementFrame(list), wanted.frame)
+          comesInSight(item)
+        }
+        const fresh = winDesktop.outPointer(item, winDesktop.ELEMENT_UPDATED, [winDesktop.automationClient().request])
+        winDesktop.comRelease(item)
+        return fresh
+      }
+      left -= found.passed
+      winDesktop.comRelease(holder)
+    }
+  } finally {
+    winDesktop.released(lists)
+  }
+  return 0
+}
+
+door function madeReal(holder: int, item: int, name: string, before: int): int uses shell fails system.Missing {
+  const far = winDesktop.patternAs(item, winDesktop.ELEMENT_CURRENT_PATTERN_AS, UIA_VIRTUALIZED_ITEM_PATTERN, IID_VIRTUALIZED_ITEM_PATTERN)
+  if (far == 0) {
+    return item
+  }
+  system.call(winDesktop.method(far, REALIZE), "p>i", [far])
+  winDesktop.comRelease(far)
+  winDesktop.comRelease(item)
+  return nthNamed(holder, name, before).item
+}

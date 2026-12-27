@@ -14,7 +14,7 @@ type Opening = { ephemeral: bool, mode: string, host: string, resume: string, ti
 
 type Child = { key: string, peer: int, sessionId: string, rows: json.Value[], prompts: Map<string, string>, correlated: bool, outcomes: Map<string, json.Value>, dead: bool, closing: bool, exit: string }
 
-type Live = { key: string, client: string, mode: string, busy: bool }
+type Live = { key: string, mode: string, busy: bool }
 
 failure Failed { message: string, issues: string[] }
 
@@ -50,14 +50,6 @@ door function liveOf(id: string): Live | null {
 
 door function keepLive(id: string, held: Live) {
   live.set(id, held)
-}
-
-door function dropLive(id: string) {
-  live.delete(id)
-}
-
-door function liveIds(): string[] {
-  return live.keys()
 }
 
 door function readerOf(client: string): string | null {
@@ -431,7 +423,7 @@ function prompt(key: string, text: string, call: string): json.Value uses clock,
   if (c == null || c.dead || c.closing) {
     fail failedOf("session is closing or closed; connect a new session before sending requests")
   }
-  const id = oauthLifecycle.uuid(random.bytes(16))
+  const id = uuid.formatted(random.bytes(16))
   expect(key, id)
   let row: Map<string, json.Value> = new Map()
   row.set("type", jsonvalue.text("prompt"))
@@ -540,11 +532,6 @@ function number(input: Map<string, json.Value>, key: string, fallback: int): int
   return value != null && value.kind == "int" ? value.int : fallback
 }
 
-function text(input: Map<string, json.Value>, key: string): string {
-  const value = input.get(key)
-  return value != null && value.kind == "string" ? value.string : ""
-}
-
 function reader(o: Options, reach: automationAccess.Reach): string uses files, shell, screen, network, clock, random, secrets fails Failed {
   const held = readerOf(reach.name)
   if (held != null) {
@@ -560,13 +547,13 @@ function reader(o: Options, reach: automationAccess.Reach): string uses files, s
 }
 
 function query(o: Options, reach: automationAccess.Reach, input: Map<string, json.Value>): json.Value uses files, shell, screen, network, clock, random, secrets fails Failed | automationAccess.Refusal {
-  const op = text(input, "op")
-  const sid = text(input, "session_id")
+  const op = jsonvalue.textAt(input, "op")
+  const sid = jsonvalue.textAt(input, "session_id")
   if (op == "send") {
     if (sid == "" || !reach.send.includes(sid)) {
       fail automationAccess.Refusal { message: "Permission denied: this client may not send to that session" }
     }
-    if (text(input, "sender") != reach.name) {
+    if (jsonvalue.textAt(input, "sender") != reach.name) {
       fail automationAccess.Refusal { message: "Permission denied: the sender must be this client\u{2019}s name" }
     }
     const held = liveOf(sid)
@@ -574,9 +561,9 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
       let report: Map<string, json.Value> = new Map()
       report.set("type", jsonvalue.text("outside-report"))
       report.set("sender", jsonvalue.text(reach.name))
-      report.set("content", jsonvalue.text(text(input, "message")))
-      if (text(input, "message_id") != "") {
-        report.set("id", jsonvalue.text(text(input, "message_id")))
+      report.set("content", jsonvalue.text(jsonvalue.textAt(input, "message")))
+      if (jsonvalue.textAt(input, "message_id") != "") {
+        report.set("id", jsonvalue.text(jsonvalue.textAt(input, "message_id")))
       }
       const accepted = request(held.key, "queue/add", jsonvalue.map(report))
       let out: Map<string, json.Value> = accepted != null && accepted.kind == "map" ? accepted.map : new Map()
@@ -597,9 +584,10 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
     out.set("source", jsonvalue.text("stream"))
     return jsonvalue.map(out)
   }
-  const ref = text(input, "ref")
-  if (op == "resource" && ref.startsWith("mercury://transcript/")) {
-    const id = (ref.split("/").at(4) ?? "").split("?")[0]
+  const ref = jsonvalue.textAt(input, "ref")
+  const asked = op == "resource" ? resourceContracts.parseMercuryRef(ref) : null
+  if (asked != null && asked.kind == "transcript") {
+    const id = asked.id.split("/").at(1) ?? ""
     if (id == "" || !canRead(o, reach, id)) {
       fail automationAccess.Refusal { message: "Permission denied: this transcript is outside the client\u{2019}s reach" }
     }
@@ -656,13 +644,13 @@ function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.
   if (!reach.run) {
     fail automationAccess.Refusal { message: "Permission denied: this client may not run sessions" }
   }
-  const asked = text(input, "mode")
+  const asked = jsonvalue.textAt(input, "mode")
   const ceiling = o.mode != "" ? o.mode : "default"
   const mode = asked != "" ? asked : ceiling
   if (!automationAccess.modeWithinCeiling(mode, ceiling)) {
     fail automationAccess.Refusal { message: "Permission denied: the requested mode exceeds the server\u{2019}s --max-mode" }
   }
-  const sid = text(input, "session_id")
+  const sid = jsonvalue.textAt(input, "session_id")
   if (sid != "" && !owns(o, reach, sid)) {
     fail automationAccess.Refusal { message: "Permission denied: this client did not create that session" }
   }
@@ -698,8 +686,8 @@ function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.
           fail automationAccess.Refusal { message: "Permission denied: this client session is unavailable or already live" }
         }
       }
-      const title = text(input, "title")
-      key = open(o, { ephemeral: false, mode, host: "mercury-mcp", resume: sid, title: title != "" ? `${reach.name}: ${title}` : reach.name, model: text(input, "model"), briefAdd: `This session belongs to the outside MCP client ${json.stringify(jsonvalue.text(reach.name))}, not the operator. ${outsideReport.OUTSIDE_REPORT_RULE}`, asks: true })
+      const title = jsonvalue.textAt(input, "title")
+      key = open(o, { ephemeral: false, mode, host: "mercury-mcp", resume: sid, title: title != "" ? `${reach.name}: ${title}` : reach.name, model: jsonvalue.textAt(input, "model"), briefAdd: `This session belongs to the outside MCP client ${json.stringify(jsonvalue.text(reach.name))}, not the operator. ${outsideReport.OUTSIDE_REPORT_RULE}`, asks: true })
       const c = childOf(key)
       id = c == null ? "" : c.sessionId
       if (sid == "") {
@@ -710,20 +698,20 @@ function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.
           fail failedOf(`EEXIST: file already exists, open '${id}.json'`)
         }
       }
-      keepLive(id, { key, client: reach.name, mode, busy: true })
+      keepLive(id, { key, mode, busy: true })
     } else {
       key = current.key
       takeTurn(sid)
-      if (text(input, "model") != "") {
+      if (jsonvalue.textAt(input, "model") != "") {
         let change: Map<string, json.Value> = new Map()
-        change.set("model", jsonvalue.text(text(input, "model")))
+        change.set("model", jsonvalue.text(jsonvalue.textAt(input, "model")))
         request(key, "session/set_model", jsonvalue.map(change))
       }
     }
     let report: Map<string, json.Value> = new Map()
     report.set("type", jsonvalue.text("outside-report"))
     report.set("sender", jsonvalue.text(reach.name))
-    report.set("content", jsonvalue.text(text(input, "prompt")))
+    report.set("content", jsonvalue.text(jsonvalue.textAt(input, "prompt")))
     request(key, "queue/add", jsonvalue.map(report))
     const outcome = prompt(key, ACKNOWLEDGE, call)
     const rows = rowsOf(key)

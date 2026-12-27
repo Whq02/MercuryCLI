@@ -73,7 +73,7 @@ door function inFlight(file: string, seq: int): bool {
 }
 
 function foldStoreFolder(commonDir: string): string uses files {
-  return paths.join(gitRoot.style(), commonDir, foldContracts.FOLD_STORE_FOLDER)
+  return paths.join(filesPath.style(), commonDir, foldContracts.FOLD_STORE_FOLDER)
 }
 
 function folderMade(dir: string) uses files fails foldContracts.Stopped {
@@ -93,7 +93,7 @@ function openFoldStore(commonDir: string): FoldStore uses files fails foldContra
     files.chmod(folder, 0o700) catch {
     }
   }
-  return { file: paths.join(gitRoot.style(), folder, foldContracts.FOLD_STORE_FILE), commonDir }
+  return { file: paths.join(filesPath.style(), folder, foldContracts.FOLD_STORE_FILE), commonDir }
 }
 
 function readQueue(file: string): Queue uses files fails foldContracts.Stopped {
@@ -122,7 +122,7 @@ function writeQueue(file: string, queue: Queue) uses files fails foldContracts.S
 }
 
 function transaction(store: FoldStore, change: (queue: Queue) => Changed): int uses files, clock fails foldContracts.Stopped {
-  const until = clock.now() + BUSY_PATIENCE_MS
+  const until = clock.awake() + BUSY_PATIENCE_MS
   while (true) {
     try {
       const lock = files.lock(`${store.file}.lock`)
@@ -133,7 +133,7 @@ function transaction(store: FoldStore, change: (queue: Queue) => Changed): int u
       }
       return outcome.value
     } catch (e: files.Locked) {
-      if (clock.now() >= until) {
+      if (clock.awake() >= until) {
         fail foldContracts.Stopped { words: "database is locked" }
       }
       clock.sleep(BUSY_STEP_MS)
@@ -177,7 +177,7 @@ function one(store: FoldStore, seq: int): StoredLane | null uses files fails fol
 }
 
 function ownStartToken(): string | null uses files, shell, clock {
-  const token = leaseHolders.startTokenOf(shell.self())
+  const token = processLiveness.startToken(shell.self())
   return token == "" ? null : token
 }
 

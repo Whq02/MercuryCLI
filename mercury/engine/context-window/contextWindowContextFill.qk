@@ -19,10 +19,6 @@ function resolveDisplayedContextWindow(model: string): factsCapabilities.Context
   return resolution
 }
 
-function displayedContextWindowOf(model: string): int uses files, shell {
-  return resolveDisplayedContextWindow(model).effectiveWindow
-}
-
 function contextFillView(history: dialog.Turn[], model: string): ContextFillView uses files, shell {
   return displayedFill(model, contextTokenCount.contextFill(history, model), history.some(turn => turn.role == "assistant"))
 }

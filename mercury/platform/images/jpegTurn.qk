@@ -1,0 +1,117 @@
+const UPRIGHT = 1
+
+const EXIF = "Exif\0\0"
+
+const ORIENTATION_TAG = 0x0112
+
+const SHORT = 3
+
+type Segment = { marker: int, start: int, end: int }
+
+type Placing = { across: bool, flipX: bool, flipY: bool }
+
+function segments(jpeg: string): Segment[] {
+  let found: Segment[] = []
+  let at = 2
+  while (at + 4 <= jpeg.length && jpeg.charCodeAt(at) == 0xff) {
+    const marker = jpeg.charCodeAt(at + 1)
+    const end = at + 2 + ((jpeg.charCodeAt(at + 2) << 8) | jpeg.charCodeAt(at + 3))
+    if (marker == 0xda || end < at + 4) {
+      break
+    }
+    found.push({ marker, start: at, end: min(end, jpeg.length) })
+    at = end
+  }
+  return found
+}
+
+function isExif(jpeg: string, one: Segment): bool {
+  return one.marker == 0xe1 && jpeg.startsWith(EXIF, one.start + 4)
+}
+
+function turnIn(tiff: string): int {
+  if (tiff.length < 14 || (!tiff.startsWith("II") && !tiff.startsWith("MM"))) {
+    return UPRIGHT
+  }
+  const little = tiff.startsWith("II")
+  const u16 = (at: int): int => little ? tiff.charCodeAt(at) | (tiff.charCodeAt(at + 1) << 8) : (tiff.charCodeAt(at) << 8) | tiff.charCodeAt(at + 1)
+  const u32 = (at: int): int => little ? u16(at) | (u16(at + 2) << 16) : (u16(at) << 16) | u16(at + 2)
+  const rows = u32(4)
+  if (rows + 2 > tiff.length) {
+    return UPRIGHT
+  }
+  const count = u16(rows)
+  for (let i = 0; i < count; i += 1) {
+    const at = rows + 2 + i * 12
+    if (at + 12 > tiff.length) {
+      break
+    }
+    if (u16(at) == ORIENTATION_TAG && u16(at + 2) == SHORT) {
+      const turn = u16(at + 8)
+      return turn >= 1 && turn <= 8 ? turn : UPRIGHT
+    }
+  }
+  return UPRIGHT
+}
+
+function of(bytes: string): int {
+  if (!bytes.startsWith("\xff\xd8\xff")) {
+    return UPRIGHT
+  }
+  for (const one of segments(bytes)) {
+    if (isExif(bytes, one)) {
+      return turnIn(bytes.slice(one.start + 4 + EXIF.length, one.end))
+    }
+  }
+  return UPRIGHT
+}
+
+function onItsSide(turn: int): bool {
+  return turn >= 5
+}
+
+function placing(turn: int): Placing {
+  return { across: onItsSide(turn), flipX: [2, 3, 7, 8].includes(turn), flipY: [3, 4, 6, 7].includes(turn) }
+}
+
+function storedBox(box: int[], turn: int, width: int, height: int): int[] {
+  const way = placing(turn)
+  const from = way.across ? [box[1], box[0], box[3], box[2]] : box
+  return [way.flipX ? width - from[2] : from[0], way.flipY ? height - from[3] : from[1], way.flipX ? width - from[0] : from[2], way.flipY ? height - from[1] : from[3]]
+}
+
+function standing(pixels: imageProcessor.Pixels, turn: int): imageProcessor.Pixels {
+  if (turn == UPRIGHT) {
+    return pixels
+  }
+  const way = placing(turn)
+  const width = way.across ? pixels.height : pixels.width
+  const height = way.across ? pixels.width : pixels.height
+  let rows: string[] = []
+  for (let row = 0; row < height; row += 1) {
+    let out: int[] = []
+    for (let column = 0; column < width; column += 1) {
+      const x = way.across ? row : column
+      const y = way.across ? column : row
+      const at = ((way.flipY ? pixels.height - 1 - y : y) * pixels.width + (way.flipX ? pixels.width - 1 - x : x)) * 4
+      out.push(pixels.rgba.charCodeAt(at), pixels.rgba.charCodeAt(at + 1), pixels.rgba.charCodeAt(at + 2), pixels.rgba.charCodeAt(at + 3))
+    }
+    rows.push(String.fromCharCode(...out))
+  }
+  return { width, height, rgba: rows.join("") }
+}
+
+function turned(jpeg: string, turn: int): string {
+  if (turn == UPRIGHT) {
+    return jpeg
+  }
+  let kept = `${jpeg.slice(0, 2)}\xff\xe1\x00\x22${EXIF}MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00${String.fromCharCode(turn)}\x00\x00\x00\x00\x00\x00`
+  let at = 2
+  for (const one of segments(jpeg)) {
+    if (!isExif(jpeg, one)) {
+      kept += jpeg.slice(one.start, one.end)
+    }
+    at = one.end
+  }
+  return kept + jpeg.slice(at)
+}

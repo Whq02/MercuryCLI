@@ -3,6 +3,35 @@ const STATIC_SET = "static-composition"
 
 type Section = { name: string, key: string | null, value: string | null }
 
+type Heard = { model: string, told: behaviourContract.Told, sections: Section[], context: string[][] }
+
+let heard: Heard | null = null
+
+door function hear(next: Heard | null) {
+  heard = next
+}
+
+door function heardBy(model: string): Heard | null {
+  return heard != null && heard.model == model ? heard : null
+}
+
+function stands(section: Section): bool {
+  const now = processState.getSystemPromptSectionCacheEntry(section.name)
+  return section.name == STATIC_SET || now == null || (now.key == section.key && now.value == section.value)
+}
+
+function asTold(model: string, own: string[], context: string[][]): string[] {
+  const kept = heardBy(model)
+  if (kept == null) {
+    return own
+  }
+  if (kept.context != context || !kept.sections.every(stands)) {
+    hear(null)
+    return own
+  }
+  return behaviourContract.asTold(own, kept.told, false)
+}
+
 function staticSet(law: string): string {
   return json.stringify(["product-project-session", law])
 }

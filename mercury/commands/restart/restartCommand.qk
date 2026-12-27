@@ -4,18 +4,18 @@ const STOP_SETTLE_MS = 20000
 
 const INSTALLED_DAEMON_WAIT_ROUNDS = 40
 
-type Outcome = { ok: bool, line: string }
+type Outcome = { line: string }
 
 function restartAlreadyCurrentWords(build: string): string {
   return `This chat already uses the installed Mercury build (${build.slice(0, 12)}). Nothing needs restarting.`
 }
 
 function refused(reason: string): Outcome {
-  return { ok: false, line: reason }
+  return { line: reason }
 }
 
 function startInstalledDaemon(installed: handover.DeployedRuntimeV1): handshake.DaemonHandshakeVerdict uses files, shell, network, clock, random, screen, secrets {
-  ownedDaemon.spawnOwnedDaemonHandle(filesCwd.getCwd(""), "switchboard", false, new Map(), [], installed.script)
+  ownedDaemon.spawnOwnedDaemonHandle(filesCwd.getCwd(""), "switchboard", "beat", new Map(), [], installed.script)
   let rounds = 0
   while (true) {
     const verdict = handshake.handshakeDaemon(500)
@@ -31,19 +31,15 @@ function startInstalledDaemon(installed: handover.DeployedRuntimeV1): handshake.
   }
 }
 
-function standing(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
-  return concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
-}
-
 function runnerAlive(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses shell {
   const pid = rec.pid
-  return pid != null && ownerWatch.isProcessAlive(pid)
+  return pid != null && pidAlive.pidAlive(pid)
 }
 
 function stopped(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell, clock {
   const deadline = clock.awake() + STOP_SETTLE_MS
   while (clock.awake() < deadline) {
-    const now = standing(sessionId)
+    const now = concourseStore.liveRecordOf(sessionId)
     if (now == null) {
       return null
     }
@@ -52,7 +48,7 @@ function stopped(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | n
     }
     clock.sleep(100)
   }
-  return standing(sessionId)
+  return concourseStore.liveRecordOf(sessionId)
 }
 
 function moved(installed: handover.DeployedRuntimeV1): handshake.DaemonMoveReceipt uses files, shell, network, clock, secrets, random, screen {
@@ -81,7 +77,7 @@ function restartSessionOnInstalledBuild(sessionId: string, turnActive: bool, wor
   if (installed == null || tree == null) {
     return refused(`no installed build to move onto \u{2014} /restart moves a session onto the build that \`${product.binaryName()} update\` or a deploy installed`)
   }
-  const rec = standing(sessionId)
+  const rec = concourseStore.liveRecordOf(sessionId)
   const pid = rec?.pid
   const script = pid == null ? null : runnerScript.runnerScriptOf(pid)
   const recordedTree = facts?.buildTree ?? rec?.buildTree
@@ -116,7 +112,7 @@ function restartSessionOnInstalledBuild(sessionId: string, turnActive: bool, wor
     if (!fresh.ok) {
       return refused(`this chat has not started yet and stays as it is \u{2014} a fresh chat could not open on the installed build (${tree}): ${fresh.reason}`)
     }
-    return { ok: true, line: `This chat had not started yet, so nothing was moved: a fresh chat opened on the installed build (${tree}) in its place` }
+    return { line: `This chat had not started yet, so nothing was moved: a fresh chat opened on the installed build (${tree}) in its place` }
   }
   const ending = watchReceipts.endingWorkWords(work)
   seatReceipts.mintImmediateReceipt(`Restarting this session on the installed build (${tree}) \u{2014} this ends ${ending}`, "warning", null)
@@ -126,8 +122,8 @@ function restartSessionOnInstalledBuild(sessionId: string, turnActive: bool, wor
     ask.set("sessionId", { kind: "string", string: sessionId })
     ask.set("by", { kind: "string", string: `operator:${shell.self()}` })
     const stop = controlSocket.daemonControlRpc(ask, { timeoutMs: 15000 })
-    if (!stop.ok || protocol.text(stop.fields, "outcome") == "refused") {
-      const detail = stop.ok ? protocol.text(stop.fields, "detail") : stop.error
+    if (!stop.ok || jsonvalue.textAt(stop.fields, "outcome") == "refused") {
+      const detail = stop.ok ? jsonvalue.textAt(stop.fields, "detail") : stop.error
       return refused(`the session was not stopped, so it stays as it is \u{2014} ${detail == "" ? "the daemon refused the stop" : detail}`)
     }
     const settled = stopped(sessionId)
@@ -152,7 +148,7 @@ function restartSessionOnInstalledBuild(sessionId: string, turnActive: bool, wor
   if (refusal != null) {
     return refused(`the session stopped but did not resume on the installed build \u{2014} ${refusal}; the board's \u{21b5} resumes it`)
   }
-  return { ok: true, line: `Restarted on the installed build (${tree}) \u{2014} ended: ${ending}${itemGap.GAP}restart any watches or background commands you still need` }
+  return { line: `Restarted on the installed build (${tree}) \u{2014} ended: ${ending}${itemGap.GAP}restart any watches or background commands you still need` }
 }
 
 function workRows(id: string): watchReceipts.WorkRow[] {

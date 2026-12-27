@@ -116,3 +116,8 @@ function fromUrl(text: string): int[] | null {
   }
   return decode(String.fromCharCode(...codes))
 }
+
+function decodedLength(data: string): int {
+  const pad = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0
+  return data.length / 4 * 3 - pad
+}

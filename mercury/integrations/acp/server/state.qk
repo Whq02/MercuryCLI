@@ -3,7 +3,6 @@ type RunnerModels = { known: bool, models: childSession.ModelRow[] | null, fresh
 type AcpSessionState = {
   id: string,
   childKey: string,
-  cwd: string,
   modeId: string,
   modePath: string,
   offer: childSession.ModelOffer | null,
@@ -23,7 +22,6 @@ type ClientFacts = { elicitation: bool, formElicitation: bool, urlElicitation: b
 
 let sessions: Map<string, AcpSessionState> = new Map()
 let aliases: Map<string, string> = new Map()
-let loading: string[] = []
 let transportClosed = false
 let client: ClientFacts = { elicitation: false, formElicitation: false, urlElicitation: false, fsReadTextFile: false, fsWriteTextFile: false, terminal: false }
 let authFacts: acpSignIn.AcpClientAuthFacts = { terminalAuth: false }
@@ -210,25 +208,6 @@ door function addCost(id: string, amount: float): float {
   s.costTotalUsd += amount
   sessions.set(s.id, s)
   return s.costTotalUsd
-}
-
-door function startLoading(id: string): bool {
-  if (loading.includes(id)) {
-    return false
-  }
-  loading.push(id)
-  return true
-}
-
-door function stillLoading(id: string): bool {
-  return loading.includes(id)
-}
-
-door function doneLoading(id: string) {
-  const at = loading.indexOf(id)
-  if (at >= 0) {
-    loading = loading.slice(0, at).concat(loading.slice(at + 1))
-  }
 }
 
 door function childKeyOf(id: string): string {

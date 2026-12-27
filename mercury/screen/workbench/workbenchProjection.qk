@@ -6,7 +6,7 @@ const HEARTBEAT_MS = 20000
 const EXECUTIONS_MAX = 100
 
 let snapshot: workbenchContracts.WorkbenchSnapshot | null = null
-let lane = serialCoalescer.serialCoalescer("workbench")
+let lane = serialCoalescer.serialCoalescer()
 let beat = 0
 let seenEvents = -1
 let refreshAt = 0
@@ -46,11 +46,8 @@ function crewmateMetaFor(agent: crew.Agent): workbenchSelectors.CrewmateMetaFact
   }
   const seat = crew.seatFacts(agent.name)
   let fact: workbenchSelectors.CrewmateMetaFact = {}
-  if (agent.agentType != "") {
-    fact.agentType = agent.agentType
-  }
   if (agent.worktreePath != "") {
-    fact.worktreePath = installProvenance.realpathSafe(agent.worktreePath)
+    fact.worktreePath = quietly.real(agent.worktreePath)
   }
   if (seat != null && seat.model != "") {
     fact.model = seat.model
@@ -63,15 +60,9 @@ function crewmateMetaFor(agent: crew.Agent): workbenchSelectors.CrewmateMetaFact
 }
 
 function richTaskOf(agent: crew.Agent): workbenchSelectors.RichTaskFact {
-  let fact: workbenchSelectors.RichTaskFact = { id: agent.id, taskType: "local_agent", agentId: agent.id, crewmateName: agent.name }
+  let fact: workbenchSelectors.RichTaskFact = { taskType: "local_agent", agentId: agent.id }
   if (agent.description != "") {
     fact.description = agent.description
-  }
-  if (agent.status != "") {
-    fact.status = agent.status
-  }
-  if (agent.agentType != "") {
-    fact.agentType = agent.agentType
   }
   const seat = crew.seatFacts(agent.name)
   if (seat != null && seat.model != "") {
@@ -109,7 +100,7 @@ function listGitWorktreeLanes(cwd: string): sourceState.SourceState<workbenchSel
     if (lanes.length >= 20) {
       break
     }
-    let fact: workbenchSelectors.GitWorktreeLaneFact = { path: installProvenance.realpathSafe(w.path), head: w.head }
+    let fact: workbenchSelectors.GitWorktreeLaneFact = { path: quietly.real(w.path), head: w.head }
     const branch = w.branch
     if (branch != null) {
       fact.branch = branch
@@ -126,7 +117,7 @@ function listGitWorktreeLanes(cwd: string): sourceState.SourceState<workbenchSel
 function listArtifactHeadFacts(cwd: string): sourceState.SourceState<workbenchSelectors.ArtifactHeadFact[]> uses files, shell, clock {
   let facts: workbenchSelectors.ArtifactHeadFact[] = []
   for (const h of reviewStore.listReviewArtifactHeads({ root: cwd })) {
-    let fact: workbenchSelectors.ArtifactHeadFact = { id: h.id, kind: `${h.kind}`, title: h.title, latestVersion: h.latestVersion, status: `${h.status}`, openComments: h.openComments, updatedAt: h.updatedAt }
+    let fact: workbenchSelectors.ArtifactHeadFact = { id: h.id, kind: `${h.kind}`, title: h.title, latestVersion: h.latestVersion, status: `${h.status}`, openComments: h.openComments }
     const digest = h.treeDigest
     if (digest != null) {
       fact.treeDigest = digest
@@ -206,7 +197,7 @@ door function remembered(g: Gathered): workbenchSelectors.WorkbenchSourceInputs 
   } else if (artifacts.state == "empty") {
     lastArtifacts = null
   } else if (lastArtifacts != null) {
-    const kept = lastArtifacts ?? []
+    const kept = lastArtifacts
     inputs.artifacts = kept
     inputs.sources.artifacts = sourceState.healthOf(sourceState.sourceStale(kept, artifacts.reason))
   }
@@ -216,7 +207,7 @@ door function remembered(g: Gathered): workbenchSelectors.WorkbenchSourceInputs 
   } else if (worktrees.state == "empty") {
     lastWorktrees = null
   } else if (lastWorktrees != null) {
-    const kept = lastWorktrees ?? []
+    const kept = lastWorktrees
     inputs.gitWorktreeLanes = kept
     inputs.sources.gitWorktrees = sourceState.healthOf(sourceState.sourceStale(kept, worktrees.reason))
   }

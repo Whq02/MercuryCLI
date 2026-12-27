@@ -8,30 +8,6 @@ const LOST_TURN = "This request was in flight when the chat stopped"
 
 const LOST_REQUEST = "The request was: "
 
-function isTurnCutRow(parts: dialog.Part[]): bool {
-  if (parts.length == 0) {
-    return false
-  }
-  const first = parts[0]
-  return first.kind == "text" && turnCut.isTurnCutText(first.text)
-}
-
-function textOf(parts: dialog.Part[]): string | null {
-  if (isTurnCutRow(parts)) {
-    return null
-  }
-  let out: string[] = []
-  for (const part of parts) {
-    if (part.kind == "result") {
-      return null
-    }
-    if (part.kind == "text") {
-      out.push(part.text)
-    }
-  }
-  return out.join("\n")
-}
-
 function firstLineOf(text: string): string {
   for (const line of text.split("\n")) {
     const t = line.trim()
@@ -234,7 +210,7 @@ function drainedPromptTextOf(parts: dialog.Part[]): string | null {
   for (const part of parts) {
     if (part.kind == "text" && part.attachment == "queued_command") {
       const fields = part.fields
-      if (fields == null || entryCodec.yes(wirecore.at(fields, "isMeta")) || wirecore.at(fields, "origin") != null) {
+      if (fields == null || jsonvalue.isTrue(wirecore.at(fields, "isMeta")) || wirecore.at(fields, "origin") != null) {
         return null
       }
       const mode = wirecore.at(fields, "commandMode")
@@ -282,20 +258,6 @@ function promptRows(records: dialog.Turn[], queued: string[]): PromptRow[] {
   return rows
 }
 
-function inputOf(text: string): json.Value {
-  return json.parse(text) catch {
-    return null
-  }
-}
-
-function unescapeAttr(s: string): string {
-  return s.split("&quot;").join("\"").split("&apos;").join("'").split("&lt;").join("<").split("&gt;").join(">").split("&amp;").join("&")
-}
-
-function wordChar(c: string): bool {
-  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_"
-}
-
 function attr(attrs: string, name: string): string | null {
   const key = `${name}="`
   let from = 0
@@ -304,9 +266,9 @@ function attr(attrs: string, name: string): string | null {
     if (at < 0) {
       return null
     }
-    if (at == 0 || !wordChar(attrs.slice(at - 1, at))) {
+    if (at == 0 || !asciiKinds.wordText(attrs.slice(at - 1, at))) {
       const end = attrs.indexOf("\"", at + key.length)
-      return end < 0 ? null : unescapeAttr(attrs.slice(at + key.length, end))
+      return end < 0 ? null : xml.unescaped(attrs.slice(at + key.length, end))
     }
     from = at + 1
   }
@@ -339,11 +301,6 @@ function messageWords(input: json.Value): string {
   return parts.join(" ")
 }
 
-function stringAt(input: json.Value, key: string): string | null {
-  const v = wirecore.at(input, key)
-  return v != null && v.kind == "string" ? v.string : null
-}
-
 function postReceipts(records: dialog.Turn[]): Map<string, PostReceipt> {
   let receipts: Map<string, PostReceipt> = new Map()
   let calls: string[] = []
@@ -371,7 +328,7 @@ function postReceipts(records: dialog.Turn[]): Map<string, PostReceipt> {
         receipts.set(part.id, { ok: false, unknown: [] })
         continue
       }
-      const receipt = inputOf(part.text)
+      const receipt = wirecore.parse(part.text)
       const ok = wirecore.at(receipt, "ok")
       if (ok == null || ok.kind != "bool") {
         continue
@@ -427,23 +384,23 @@ function callRows(part: dialog.Part, at: int, posts: bool, receipts: Map<string,
   if (part.kind != "call") {
     return []
   }
-  const input = inputOf(part.text)
-  const to = (stringAt(input, "to") ?? "").trim()
+  const input = wirecore.parse(part.text)
+  const to = (wirecore.textOrNull(input, "to") ?? "").trim()
   if ((part.name == RECORDED_NOTE_TOOL || part.name == "ResumeCrewmate") && to != "") {
     const text = messageWords(input)
-    const summary = (stringAt(input, "summary") ?? "").trim()
+    const summary = (wirecore.textOrNull(input, "summary") ?? "").trim()
     const first = firstLineOf(text)
     return [{ kind: "crew", key: `crew:${part.id}`, at, agent: to, dir: "to", via: "message", firstLine: first != "" ? first : summary != "" ? summary : "(no text)", text, summary }]
   }
-  const posted = stringAt(input, "text")
-  if (posts && part.name == "CrewBoard" && stringAt(input, "op") == "post" && posted != null) {
+  const posted = wirecore.textOrNull(input, "text")
+  if (posts && part.name == "CrewBoard" && wirecore.textOrNull(input, "op") == "post" && posted != null) {
     const first = firstLineOf(posted)
     return seatsNamedBy(input, posted, receipts.get(part.id)).map(seat => ({ kind: "crew", key: `crew:${part.id}:${seat}`, at, agent: seat, dir: "to", via: "message", firstLine: first != "" ? first : "(no text)", text: posted, summary: "" }))
   }
-  const prompt = stringAt(input, "prompt")
+  const prompt = wirecore.textOrNull(input, "prompt")
   if (part.name == "Crewmate" && prompt != null) {
-    const name = (stringAt(input, "name") ?? "").trim()
-    const description = (stringAt(input, "description") ?? "").trim()
+    const name = (wirecore.textOrNull(input, "name") ?? "").trim()
+    const description = (wirecore.textOrNull(input, "description") ?? "").trim()
     const first = firstLineOf(prompt)
     return [{ kind: "crew", key: `crew:${part.id}`, at, agent: name != "" ? name : description != "" ? description : "crewmate", dir: "to", via: "launch", firstLine: first != "" ? first : "(empty brief)", text: prompt, summary: description }]
   }
@@ -462,12 +419,12 @@ function replyRows(m: Message): CrewRow[] {
     const after = text.slice(open + CREWMATE_OPEN.length, open + CREWMATE_OPEN.length + 1)
     const head = text.indexOf(">", open + CREWMATE_OPEN.length)
     const close = head < 0 ? -1 : text.indexOf(CREWMATE_CLOSE, head + 1)
-    if (wordChar(after) || head < 0 || close < 0) {
+    if (asciiKinds.wordText(after) || head < 0 || close < 0) {
       from = open + 1
       continue
     }
     const attrs = text.slice(open + CREWMATE_OPEN.length, head)
-    const body = unescapeAttr(text.slice(head + 1, close).trim())
+    const body = xml.unescaped(text.slice(head + 1, close).trim())
     const summary = attr(attrs, "summary") ?? ""
     const first = firstLineOf(body)
     rows.push({ kind: "crew", key: `crew:${m.id}:${rows.length}`, at: m.at, agent: attr(attrs, "crewmate_id") ?? "crewmate", dir: "from", via: "reply", firstLine: first != "" ? first : summary != "" ? summary : "(no text)", text: body, summary })

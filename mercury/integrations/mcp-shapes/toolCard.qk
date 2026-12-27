@@ -1,3 +1,9 @@
+const SENTENCE_END = regex.compile("[.!?](?=\\s|$)|\\n", "")
+const CLAUSE_END = regex.compile("[,;:](?=\\s)| \\(| \u{2014} | - ", "")
+const LEAST_WORDS = 3
+const LINE_LETTERS = 48
+const LITTLE_WORDS = ["a", "an", "the", "of", "to", "from", "as", "with", "in", "into", "on", "at", "by", "for", "and", "or", "that", "which", "this", "its", "it", "is", "are", "be"]
+
 type Annotations = { title: string | null, readOnlyHint: bool | null, destructiveHint: bool | null, openWorldHint: bool | null }
 
 function noAnnotations(): Annotations {
@@ -9,12 +15,7 @@ function annotationsOf(v: json.Value): Annotations | null {
     return null
   }
   const title = v.map.get("title")
-  return { title: title != null && title.kind == "string" ? title.string : null, readOnlyHint: hint(v, "readOnlyHint"), destructiveHint: hint(v, "destructiveHint"), openWorldHint: hint(v, "openWorldHint") }
-}
-
-function hint(v: json.Value, name: string): bool | null {
-  const found = wirecore.at(v, name)
-  return found != null && found.kind == "bool" ? found.bool : null
+  return { title: title != null && title.kind == "string" ? title.string : null, readOnlyHint: wirecore.boolOrNull(v, "readOnlyHint"), destructiveHint: wirecore.boolOrNull(v, "destructiveHint"), openWorldHint: wirecore.boolOrNull(v, "openWorldHint") }
 }
 
 function isTrustedMcpServer(serverName: string): bool uses shell {
@@ -57,4 +58,25 @@ function withoutMcpToolCardHeader(serverName: string, text: string, annotations:
   }
   const rest = text.slice(header.length)
   return rest.startsWith("\n\n") ? rest.slice(2) : rest
+}
+
+function upTo(text: string, end: regex.Regex, least: int): string {
+  let found = regex.find(end, text, 0)
+  while (found != null && text.slice(0, found.start).split(" ").length < least) {
+    found = regex.find(end, text, found.end)
+  }
+  return found == null ? text : text.slice(0, found.start)
+}
+
+function shortLine(body: string): string {
+  const said = upTo(upTo(body.trim(), SENTENCE_END, 1), CLAUSE_END, LEAST_WORDS)
+  const cut = utf8.slice(said, 0, LINE_LETTERS + 1)
+  if (cut.length == said.length && utf8.count(said) <= LINE_LETTERS) {
+    return said
+  }
+  let words = cut.split(" ").slice(0, -1)
+  while (words.length > 0 && LITTLE_WORDS.includes(words[words.length - 1].toLowerCase())) {
+    words = words.slice(0, -1)
+  }
+  return words.length > 0 ? words.join(" ") : utf8.slice(said, 0, LINE_LETTERS)
 }

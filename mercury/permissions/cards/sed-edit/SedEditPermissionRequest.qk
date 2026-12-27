@@ -16,6 +16,6 @@ function facts(command: string, cwd: string): FilePermissionDialog.FileFacts | n
     }
     body = { kind: "edit", path, hunks: patch.patch, lines: [], text: "" }
   }
-  const question = FilePermissionDialog.question("Do you want to edit " + FilePermissionDialog.basename(path) + "?")
+  const question = style.bold("Do you want to edit " + filesPath.lastName(path) + "?")
   return FilePermissionDialog.facts(path, "write", "Edit file", FileEditPermissionRequest.editSubtitle(path), question, body)
 }

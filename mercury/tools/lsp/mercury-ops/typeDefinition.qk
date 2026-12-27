@@ -1,4 +1,4 @@
-function opTypeDefinition(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network, clock fails lspServerManager.LspError {
+function opTypeDefinition(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network, clock, random fails lspServerManager.LspError {
   const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
   opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
   const uri = hostPaths.documentUri(env.absolutePath)
@@ -22,6 +22,7 @@ function opTypeDefinition(mut w: lspServerManager.World, env: opsTypes.OpEnv): o
   }
   const snippets = lspFormatters.readLocationSourceLines(list)
   let rows: string[] = []
+  let places: lspRows.Place[] = []
   let displays: string[] = []
   let total = 0
   for (let i = 0; i < list.length; i += 1) {
@@ -37,7 +38,9 @@ function opTypeDefinition(mut w: lspServerManager.World, env: opsTypes.OpEnv): o
     total += 1
     if (total <= 50) {
       rows.push(`  ${locationDisplay}:${lspFormatters.startLine(range) + 1}:${lspFormatters.startCharacter(range) + 1}`)
-      const source = snippets.get(i) ?? ""
+      const line = snippets.get(i) ?? ""
+      const source = lspFormatters.snippetOf(line)
+      places.push(lspRows.placeOf(list[i], locationDisplay, line))
       if (source != "") {
         rows.push(`    ${source}`)
       }
@@ -46,5 +49,6 @@ function opTypeDefinition(mut w: lspServerManager.World, env: opsTypes.OpEnv): o
   if (total > 50) {
     rows.push(prompts.lspMoreTypeDefinitions(total - 50))
   }
-  return opsTypes.out(prompts.lspTypeDefinitions(total, rows.join("\n")), total, displays.length, "succeeded", `${total} location(s)`)
+  const text = total > 50 ? `${lspRows.placed(places)}\n${prompts.lspMorePlaces(total - 50)}` : lspRows.placed(places)
+  return opsTypes.paired({ today: prompts.lspTypeDefinitions(total, rows.join("\n")), text }, total, displays.length, "succeeded", `${total} location(s)`)
 }

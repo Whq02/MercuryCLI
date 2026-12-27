@@ -76,9 +76,10 @@ function withoutNullOptionals(args: json.Value, inputSchema: json.Value): json.V
     required.push(key.string)
   }
   const properties = wirecore.at(schema, "properties")
+  const unnamed = wirecore.at(schema, "additionalProperties")
   let out: Map<string, json.Value> = new Map()
   for (const [key, value] of args.map) {
-    const property = wirecore.at(properties, key)
+    const property = wirecore.at(properties, key) ?? unnamed
     if (value == null && !required.includes(key) && !schemaAllowsNull(property)) {
       continue
     }

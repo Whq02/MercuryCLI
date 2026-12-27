@@ -28,7 +28,7 @@ function sweepNeedsYou(snap: contracts.ConcourseSnapshotV1) uses files, shell, c
       const drow = ledger.get(sid.slice(9))
       stale = drow != null && (drow.sessionId != null || (drow.reason ?? "").startsWith("withdrawn"))
     } else {
-      stale = workerRecs.some(r => r.sessionId == sid && r.endedAt != null) && !workerRecs.some(r => r.sessionId == sid && r.endedAt == null)
+      stale = !workerRecs.some(r => r.sessionId == sid && r.endedAt == null) && (workerRecs.some(r => r.sessionId == sid) || concourseStore.older(sid)?.endedAt != null)
     }
     if (stale) {
       obligations.resolveObligation(ny.obligationId, { kind: "superseded", by: "board-sweep", scope: "switchboard" }, null) catch (e: storeLock.LockBusy) {
@@ -39,7 +39,7 @@ function sweepNeedsYou(snap: contracts.ConcourseSnapshotV1) uses files, shell, c
 
 function blockCleared(reason: string | null, rec: concourseDispatch.ConcourseDispatchRecordV1, snap: contracts.ConcourseSnapshotV1): bool uses files, shell, clock {
   if (reason == "seat") {
-    return snap.counts.live < concourseAdmission.effectiveSeatCeiling()
+    return snap.counts.live < capacityCheck.resolveSeatCeiling()
   }
   if (reason == "repo-held") {
     let rows: contracts.ConcourseRowV1[] = []
@@ -95,9 +95,9 @@ function admitHeld(snap: contracts.ConcourseSnapshotV1, now: int, mut out: Pumpe
     return
   }
   concourseSnapshot.writeConcourseHeldDispatch(null, now)
-  const branch = protocol.text(reply.fields, "branchName")
+  const branch = jsonvalue.textAt(reply.fields, "branchName")
   out.note = { state: "applied", reason: branch != "" ? `the queued session started on worktree ${branch}` : "the queued session started \u{2014} its block cleared" }
-  const sessionId = protocol.text(reply.fields, "sessionId")
+  const sessionId = jsonvalue.textAt(reply.fields, "sessionId")
   if (sessionId != "") {
     out.drains.push({ dispatchId: held.clientMessageId, sessionId })
   }

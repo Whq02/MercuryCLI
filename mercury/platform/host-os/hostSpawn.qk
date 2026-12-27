@@ -4,10 +4,6 @@ type PromptEditorSpawnSpec = { shell: bool, file: string, args: string[], comman
 
 type ExternalEditorSpawnSpec = { shell: bool, command: string, file: string, args: string[] }
 
-function hostScriptDialect(): string uses files {
-  return files.system() == "windows" ? "powershell" : "posix-sh"
-}
-
 function parseWindowsCommandArgs(raw: string): string[] {
   let tokens: string[] = []
   let cur = ""
@@ -244,41 +240,62 @@ function headlessGitDefaults(platform: string): Map<string, string> {
   return platform == "windows" ? WINDOWS_HEADLESS_GIT_DEFAULTS : new Map()
 }
 
-function mergeLoginPath(own: string, carried: Map<string, string> | null, platform: string): string {
-  let exported = ""
-  if (carried != null) {
-    for (const [name, value] of carried) {
-      if (toolShellEnvKey(name, platform) == "PATH") {
-        exported = value
-        break
-      }
+function pathKeyOf(env: Map<string, string>, platform: string): string {
+  for (const name of env.keys()) {
+    if (envVarKey(name, platform) == "PATH") {
+      return name
     }
   }
-  const held = distinct(own.split(":"))
-  const login = distinct(exported.split(":")).filter(entry => entry != "")
-  const added = login.filter(entry => !held.includes(entry))
-  if (added.length == 0) {
-    return own
-  }
+  return "PATH"
+}
+
+function mergeLoginPath(own: string, exported: string, platform: string): string {
   if (platform == "windows") {
-    return (own == "" ? added : [own, ...added]).join(":")
+    return withLoginFolders(own, exported)
+  }
+  const held = strings.unique(own.split(":"))
+  const login = strings.unique(exported.split(":")).filter(entry => entry != "")
+  if (login.every(entry => held.includes(entry))) {
+    return own
   }
   const front = held.filter(entry => entry != "" && !(login.includes(entry) && SYSTEM_PROGRAM_FOLDERS.includes(entry)))
   return [...front, ...login.filter(entry => !front.includes(entry))].join(":")
 }
 
-function distinct(entries: string[]): string[] {
-  let out: string[] = []
-  for (const entry of entries) {
-    if (!out.includes(entry)) {
-      out.push(entry)
+function withLoginFolders(own: string, exported: string): string {
+  const held = own.split(";").filter(folder => folder != "")
+  let known = held.map(foldedFolder)
+  let before: string[] = []
+  let after: string[] = []
+  let pastWindows = false
+  for (const entry of exported.split(":")) {
+    const folder = hostPaths.posixToWin32Path(entry)
+    const folded = foldedFolder(folder)
+    pastWindows = pastWindows || ofWindows(folded)
+    if (folded == "" || folder.startsWith("\\") && !folder.startsWith("\\\\") || known.includes(folded)) {
+      continue
+    }
+    known.push(folded)
+    if (pastWindows) {
+      after.push(folder)
+    } else {
+      before.push(folder)
     }
   }
-  return out
+  if (known.length == held.length) {
+    return own
+  }
+  const windows = held.findIndex(folder => ofWindows(foldedFolder(folder)))
+  const at = windows == -1 ? held.length : windows
+  return [...held.slice(0, at), ...before, ...held.slice(at), ...after].join(";")
 }
 
-function loginPathOverride(own: string, carried: Map<string, string> | null, platform: string): string | null {
-  return platform == "windows" ? null : mergeLoginPath(own, carried, platform)
+function foldedFolder(folder: string): string {
+  return (folder.endsWith("\\") ? folder.slice(0, folder.length - 1) : folder).toLowerCase()
+}
+
+function ofWindows(folded: string): bool {
+  return `${folded.slice(1)}\\`.startsWith(":\\windows\\") || folded.endsWith("\\microsoft\\windowsapps")
 }
 
 function decodeShellScriptBytes(bytes: string, platform: string): string {

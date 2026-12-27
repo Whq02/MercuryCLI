@@ -103,7 +103,7 @@ function refused(note: resultText.Pair): tools.Refused {
 }
 
 function unavailable(note: resultText.Pair): gitShapes.GitUnavailable {
-  return { state: "unavailable", note: note.today, modelNote: note.text }
+  return { note: note.today, modelNote: note.text }
 }
 
 function unavailableText(problem: gitShapes.GitUnavailable | null): resultText.Pair {
@@ -123,12 +123,59 @@ function gitPrDiffHead(total: int, shown: int, bounded: bool): resultText.Pair {
   return row
 }
 
-function worktreeEntered(path: string, branch: string, prepareFailure: string): resultText.Pair {
+function uncommittedNamed(words: resultText.Pair, commit: string, folder: string, changes: delta.WorktreeDelta): string {
+  const names = changes.untrackedAuthored.map(name => `${name} (new)`).concat(changes.tracked)
+  if (names.length == 0) {
+    return ""
+  }
+  const shown = names.slice(0, 5).map(observedPayloads.oneLine).join(", ")
+  const more = names.length > 5 ? ` and ${names.length - 5} more` : ""
+  return resultText.format(words, [["commit", commit.slice(0, 7)], ["files", numerals.plural(names.length, "file")], ["folder", folder], ["names", `${shown}${more}`]]).text
+}
+
+function worktreeLeavesOut(commit: string, folder: string, changes: delta.WorktreeDelta): string {
+  return uncommittedNamed(gitResultWords.WORKTREE_LEAVES_OUT, commit, folder, changes)
+}
+
+function worktreeStart(commit: string, folder: string, plan: uncommitted.Plan): string {
+  return [uncommittedNamed(gitResultWords.WORKTREE_HOLDS, commit, folder, plan.holds), worktreeLeavesOut(commit, folder, plan.leaves)].filter(said => said != "").join("\n")
+}
+
+function worktreeStartForCrewmate(commit: string, folder: string, plan: uncommitted.Plan): string {
+  const start = worktreeStart(commit, folder, plan)
+  return uncommitted.named(plan.holds).length == 0 ? start : `${start}\n${gitResultWords.WORKTREE_HOLDS_OTHERS}`
+}
+
+function worktreeOwnCopy(folder: string): string {
+  return folder == "" ? "" : resultText.fill(gitResultWords.WORKTREE_OWN_COPY, [["folder", folder]])
+}
+
+function newWorktreeLeavesOut(made: session.WorktreeSession): string uses files, shell {
+  const head = made.originalHeadCommit
+  const folder = gitRoot.findGitRoot(made.originalCwd)
+  return made.creationDurationMs == null || head == null || folder == null ? "" : worktreeLeavesOut(head, folder, delta.readWorktreeDelta(folder))
+}
+
+function worktreeTakenUp(location: string, standing: string): resultText.Pair {
+  return resultText.format(standing == "" ? gitResultWords.TAKEN_UP_CLEAN : gitResultWords.TAKEN_UP, [["location", location], ["standing", standing]])
+}
+
+function worktreeEntered(path: string, branch: string, takenUp: string | null, prepareFailure: string): resultText.Pair {
   const location = branch == "" ? path : `${path} on branch ${branch}`
-  let notes = [resultText.format(gitResultWords.ENTERED, [["location", location]])]
+  let notes = [takenUp == null ? resultText.format(gitResultWords.ENTERED, [["location", location]]) : worktreeTakenUp(location, takenUp)]
   if (prepareFailure != "") notes.push(resultText.format(gitResultWords.PREPARE, [["error", prepareFailure]]))
   notes.push(gitResultWords.WORKING)
   return resultText.join(notes, " ")
+}
+
+function worktreeGone(path: string, branch: string, branchStays: bool, work: string, cwd: string): resultText.Pair {
+  const lost = work == "" ? gitResultWords.WORKTREE_GONE_LOST : resultText.format(gitResultWords.WORKTREE_GONE_KEPT, [["branch", work]])
+  const gone = join(resultText.format(gitResultWords.WORKTREE_GONE, [["path", path]]), " ", join(lost, " ", resultText.format(gitResultWords.WORKTREE_GONE_NOW, [["cwd", cwd]])))
+  return branch == "" ? gone : join(gone, " ", resultText.format(branchStays ? gitResultWords.WORKTREE_GONE_BRANCH : gitResultWords.WORKTREE_GONE_WHOLE, [["branch", branch]]))
+}
+
+function worktreeLeft(path: string, cwd: string): resultText.Pair {
+  return resultText.format(gitResultWords.WORKTREE_LEFT, [["path", path], ["cwd", cwd]])
 }
 
 function worktreeKept(path: string, branch: string, originalCwd: string, tmux: string): resultText.Pair {
@@ -137,10 +184,31 @@ function worktreeKept(path: string, branch: string, originalCwd: string, tmux: s
   return tmux == "" ? head : join(head, " ", resultText.format(gitResultWords.TMUX, [["tmux", tmux]]))
 }
 
-function worktreeRemoved(path: string, branch: string, discarded: string[], originalCwd: string): resultText.Pair {
+function named(files: string[]): string {
+  return `${files.slice(0, 3).map(observedPayloads.oneLine).join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}`
+}
+
+function withKept(said: resultText.Pair, kept: worktree.Kept | null): resultText.Pair {
+  if (kept == null) {
+    return said
+  }
+  const told = join(said, " ", resultText.format(gitResultWords.IGNORED_KEPT, [["folder", kept.folder], ["names", named(kept.files)]]))
+  return kept.replaced.length == 0 ? told : join(told, " ", resultText.format(gitResultWords.IGNORED_REPLACED, [["names", named(kept.replaced)]]))
+}
+
+function worktreeAfterFold(path: string, stands: string, kept: worktree.Kept | null, originalCwd: string): resultText.Pair {
+  const said = resultText.format(stands == "" ? gitResultWords.AFTER_FOLD : gitResultWords.STANDS_AFTER_FOLD, [["path", path], ["why", stands], ["cwd", originalCwd]])
+  return withKept(said, kept)
+}
+
+function worktreeNotRemoved(path: string, why: string): resultText.Pair {
+  return resultText.format(gitResultWords.NOT_REMOVED, [["path", path], ["why", why]])
+}
+
+function worktreeRemoved(path: string, branch: string, discarded: string[], kept: worktree.Kept | null, originalCwd: string): resultText.Pair {
   const location = branch == "" ? path : `${path} (branch ${branch})`
   const pair = discarded.length == 0 ? gitResultWords.REMOVED : gitResultWords.DISCARDED
-  return resultText.format(pair, [["location", location], ["lost", discarded.join(" and ")], ["cwd", originalCwd]])
+  return withKept(resultText.format(pair, [["location", location], ["lost", discarded.join(" and ")], ["cwd", originalCwd]]), kept)
 }
 
 function worktreeHasWork(parts: string[]): resultText.Pair {

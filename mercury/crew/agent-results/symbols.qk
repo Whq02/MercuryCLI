@@ -15,28 +15,12 @@ type Shape = { kind: string, holds?: bool, named?: string, inside?: string }
 
 type Sink = { tree: tsNative.Source, lines: int[], found: SymbolFact[] }
 
-let grammarEngine: grammarFacility.LoadedEngine | null = null
-
 function tidy(text: string): string {
   return regex.replace(BLANKS, text, " ").trim()
 }
 
 function header(text: string): string {
   return regex.replace(HEAD_TAIL, tidy(text), "")
-}
-
-function lineOf(lines: int[], at: int): int {
-  let low = 0
-  let high = lines.length - 1
-  while (low < high) {
-    const middle = (low + high + 1) >> 1
-    if (lines[middle] <= at) {
-      low = middle
-    } else {
-      high = middle - 1
-    }
-  }
-  return low + 1
 }
 
 function added(mut sink: Sink, node: int, name: string, kind: string, headEnd: int, whole: bool) {
@@ -48,7 +32,7 @@ function added(mut sink: Sink, node: int, name: string, kind: string, headEnd: i
   const all = sink.tree.text.slice(start, end)
   const valued = (kind == "constant" || kind == "variable") && utf8.count(tidy(all)) <= SHORT_VALUE
   const head = headEnd < 0 || headEnd <= start || valued ? all : sink.tree.text.slice(start, headEnd)
-  sink.found.push({ name, kind, signature: header(head), text: header(whole ? all : head), lineRange: [lineOf(sink.lines, start), lineOf(sink.lines, max(start, end - 1))] })
+  sink.found.push({ name, kind, signature: header(head), text: header(whole ? all : head), lineRange: [strings.lineAt(sink.lines, start), strings.lineAt(sink.lines, max(start, end - 1))] })
 }
 
 function startOf(tree: tsNative.Source, node: int): int {
@@ -204,12 +188,8 @@ function fieldChild(tree: treesitter.Tree, node: int, field: string): int {
   return -1
 }
 
-function namedChildren(tree: treesitter.Tree, node: int): int[] {
-  return tree.nodes[node].children.filter(child => tree.nodes[child].named)
-}
-
 function firstNamed(tree: treesitter.Tree, node: int): int {
-  for (const child of namedChildren(tree, node)) {
+  for (const child of grammarParser.namedKids(tree, node)) {
     if (regex.test(NAMES, tree.nodes[child].type)) {
       return child
     }
@@ -223,7 +203,7 @@ function grammarName(tree: treesitter.Tree, node: int, shape: Shape): string | n
   if (at < 0) {
     at = firstNamed(tree, node)
   }
-  for (let depth = 0; at >= 0 && depth < 6 && !regex.test(NAMES, tree.nodes[at].type) && namedChildren(tree, at).length > 0; depth += 1) {
+  for (let depth = 0; at >= 0 && depth < 6 && !regex.test(NAMES, tree.nodes[at].type) && grammarParser.namedKids(tree, at).length > 0; depth += 1) {
     let next = fieldChild(tree, at, "declarator")
     if (next < 0) {
       next = fieldChild(tree, at, "name")
@@ -231,14 +211,14 @@ function grammarName(tree: treesitter.Tree, node: int, shape: Shape): string | n
     if (next < 0) {
       next = firstNamed(tree, at)
     }
-    at = next >= 0 ? next : namedChildren(tree, at)[0]
+    at = next >= 0 ? next : grammarParser.namedKids(tree, at)[0]
   }
-  const text = at < 0 ? "" : tidy(tsFacility.textOf(tree, at))
+  const text = at < 0 ? "" : tidy(grammarParser.nodeText(tree, at))
   return text == "" || text.length > 160 ? null : text
 }
 
 function grammarWalk(tree: treesitter.Tree, shapes: Map<string, Shape>, mut found: SymbolFact[], node: int, scope: string, within: string | null, depth: int) {
-  for (const child of namedChildren(tree, node)) {
+  for (const child of grammarParser.namedKids(tree, node)) {
     if (found.length >= SYMBOLS_PER_FILE_LIMIT) {
       return
     }
@@ -255,16 +235,16 @@ function grammarWalk(tree: treesitter.Tree, shapes: Map<string, Shape>, mut foun
     }
     let body = fieldChild(tree, child, "body")
     if (body < 0) {
-      for (const inner of namedChildren(tree, child)) {
+      for (const inner of grammarParser.namedKids(tree, child)) {
         if (body < 0 && BODIES.includes(tree.nodes[inner].type)) {
           body = inner
         }
       }
     }
     const from = shape.named == "receiver" ? fieldChild(tree, child, "receiver") : -1
-    const receiver = from < 0 ? "" : regex.replace(RECEIVER_NOISE, tsFacility.textOf(tree, from), "")
+    const receiver = from < 0 ? "" : regex.replace(RECEIVER_NOISE, grammarParser.nodeText(tree, from), "")
     const name = `${receiver != "" ? `${receiver}.` : scope}${label}`
-    const all = tsFacility.textOf(tree, child)
+    const all = grammarParser.nodeText(tree, child)
     const head = body < 0 ? all : all.slice(0, max(0, tree.nodes[body].start - tree.nodes[child].start))
     const inside = shape.inside
     if (shape.named != "type") {
@@ -276,11 +256,8 @@ function grammarWalk(tree: treesitter.Tree, shapes: Map<string, Shape>, mut foun
   }
 }
 
-door function grammarFacts(language: grammarRegistry.GrammarRegistryEntry, shapes: Map<string, Shape>, text: string): SymbolFact[] uses files, shell, network, clock fails grammarFacility.Unavailable {
-  if (grammarEngine == null) {
-    grammarEngine = grammarFacility.loadGrammarEngine()
-  }
-  const parsed = grammarFacility.parsePolyglot(grammarEngine, language, text, false)
+function grammarFacts(language: grammarRegistry.GrammarRegistryEntry, shapes: Map<string, Shape>, text: string): SymbolFact[] uses clock fails grammarFacility.Unavailable {
+  const parsed = grammarFacility.parsePolyglot(language, text, false)
   let found: SymbolFact[] = []
   grammarWalk(parsed.tree, shapes, found, 0, "", null, 0)
   return found
@@ -292,6 +269,9 @@ function symbolsOf(path: string, text: string): SymbolFact[] | null uses files, 
   }
   try {
     if (tsFacility.isSupportedSourceFile(path)) {
+      if (optionalAdapters.carriedNow("typescript") == null) {
+        return null
+      }
       const source = tsNative.read(path, text) catch (e: lspServerManager.LspError) {
         return null
       }

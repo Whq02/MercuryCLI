@@ -1,0 +1,51 @@
+type Rest = { untilMs: int | null, signedAt: int }
+
+let rests: Map<string, Rest> = new Map()
+growing with providers let used: Map<string, string> = new Map()
+let untold = ""
+
+door function aside(family: string, kind: string, rest: Rest) {
+  rests.set(`${family} ${kind}`, rest)
+}
+
+door function resting(family: string): bool {
+  return [...rests.keys()].some(slot => slot.startsWith(`${family} `))
+}
+
+door function ended(family: string, nowMs: int, signedAt: int) {
+  for (const [slot, rest] of rests) {
+    if (slot.startsWith(`${family} `) && (rest.signedAt != signedAt || (rest.untilMs != null && (rest.untilMs ?? 0) <= nowMs))) {
+      rests.delete(slot)
+    }
+  }
+}
+
+door function back(family: string) {
+  for (const slot of rests.keys()) {
+    if (slot.startsWith(`${family} `)) {
+      rests.delete(slot)
+    }
+  }
+}
+
+door function isAside(family: string, kind: string): bool {
+  return rests.has(`${family} ${kind}`)
+}
+
+door function last(family: string): string {
+  return used.get(family) ?? ""
+}
+
+door function use(family: string, kind: string) {
+  used.set(family, kind)
+}
+
+door function tell(line: string) {
+  untold = line
+}
+
+door function takeUntold(): string {
+  const line = untold
+  untold = ""
+  return line
+}

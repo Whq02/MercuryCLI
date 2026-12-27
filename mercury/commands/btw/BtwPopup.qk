@@ -1,0 +1,167 @@
+const BTW_POPUP_VIEW = "btw"
+const CHROME_ROWS = 8
+const QUESTION_ROWS = 2
+const HINT = "esc or click outside closes"
+const SCROLL_HINT = `\u{2191}\u{2193} scroll${itemGap.GAP}pgup/pgdn page${itemGap.GAP}esc or click outside closes`
+
+type Aside = { question: string, answer: string, failed: bool }
+
+type Held = { question: string, answer: string | null, failed: bool, top: int, shown: int, total: int, done: bool, address: string, token: int, ticket: int, since: int }
+
+type Outcome = { order: bool }
+
+type Laid = { width: int, ink: int, text: string, rows: string[] }
+
+let held: Held | null = null
+let last: Aside | null = null
+let laid: Laid | null = null
+let asking = ""
+let tickets = 0
+
+function btwPopupShape(): commandPopup.CommandPopupShape {
+  return { view: BTW_POPUP_VIEW, cap: modelPickerGroups.MODEL_PICKER_PANEL_CAP, reserve: modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, least: modelPickerGroups.MODEL_PICKER_PANEL_MIN, rows: CHROME_ROWS + 2 }
+}
+
+door function raise(question: string, address: string, token: int, now: int): int {
+  tickets += 1
+  asking = question
+  held = { question, answer: null, failed: false, top: 0, shown: 1, total: 1, done: false, address, token, ticket: tickets, since: now }
+  return tickets
+}
+
+door function reopen(address: string, token: int, now: int): bool {
+  if (last == null) {
+    return false
+  }
+  held = { question: last.question, answer: last.answer, failed: last.failed, top: 0, shown: 1, total: 1, done: false, address, token, ticket: 0, since: now }
+  return true
+}
+
+door function answered(ticket: int, text: string, failed: bool) {
+  if (ticket != tickets) {
+    return
+  }
+  last = { question: asking, answer: text, failed }
+  if (held == null || held.ticket != ticket) {
+    return
+  }
+  held.answer = text
+  held.failed = failed
+}
+
+door function known(): bool {
+  return last != null
+}
+
+door function lower(): int {
+  const token = held == null ? 0 : held.token
+  held = null
+  laid = null
+  return token
+}
+
+door function scoped(address: string): bool {
+  return held != null && held.address == address
+}
+
+door function view(): Held | null {
+  return held
+}
+
+door function laidOut(width: int, ink: int, text: string): string[] | null {
+  return laid != null && laid.width == width && laid.ink == ink && laid.text == text ? laid.rows : null
+}
+
+door function layOut(width: int, ink: int, text: string, rows: string[]) {
+  laid = { width, ink, text, rows }
+}
+
+door function measured(shown: int, total: int) {
+  if (held == null) {
+    return
+  }
+  held.shown = shown
+  held.total = total
+  held.top = max(0, min(held.top, total - shown))
+}
+
+function asked(h: Held, inner: int, tok: mercuryTokens.Tokens): string[] {
+  return wrap.lines(h.question, inner).slice(0, QUESTION_ROWS).map(line => color.paint(line, tok.textMuted))
+}
+
+function body(h: Held, inner: int, now: int, tok: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] {
+  const answer = h.answer
+  if (answer == null) {
+    return [color.paint(Spinner.glyphAt(max(0, now - h.since) / Spinner.ORBIT_TICK_MS, false), tok.accent)]
+  }
+  if (h.failed) {
+    return wrap.lines(answer, inner).map(line => color.paint(line, tok.warning))
+  }
+  const had = laidOut(inner, tok.textPrimary, answer)
+  if (had != null) {
+    return had
+  }
+  const rows = messagesMarkdown.Markdown(theme, answer, "", tok.textPrimary, inner)
+  layOut(inner, tok.textPrimary, answer, rows)
+  return rows
+}
+
+function wanted(width: int, now: int, tok: mercuryTokens.Tokens, theme: themeTheme.Theme): int {
+  const h = view()
+  if (h == null) {
+    return 0
+  }
+  const inner = max(8, width - 4)
+  return CHROME_ROWS - QUESTION_ROWS + asked(h, inner, tok).length + body(h, inner - 1, now, tok, theme).length
+}
+
+function drawn(width: int, frameRows: int, now: int, plain: bool, tok: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] {
+  const h = view()
+  if (h == null) {
+    return []
+  }
+  const inner = max(8, width - 4)
+  const question = asked(h, inner, tok)
+  const all = body(h, inner - 1, now, tok, theme)
+  const room = max(1, frameRows - (CHROME_ROWS - QUESTION_ROWS) - question.length)
+  const shown = min(room, all.length)
+  measured(shown, all.length)
+  const top = max(0, min(h.top, all.length - shown))
+  const scrolls = all.length > shown
+  let rows = [widgetsComponents.ProductLockup(BTW_POPUP_VIEW, "", itemGap.GAP, plain, tok), ...question, ""]
+  for (const line of popupList.PopupListViewport(all.slice(top, top + shown), inner, top, all.length - top - shown)) {
+    rows.push(line)
+  }
+  rows.push("")
+  rows.push(color.paint(menuFold.cutToWidth(scrolls ? SCROLL_HINT : HINT, inner + 1), tok.textMuted))
+  return compositor.box(rows, width, rows.length + 2, color.ink(tok.borderStrong), 1)
+}
+
+door function pressed(key: keys.Key): Outcome {
+  if (held == null) {
+    return { order: false }
+  }
+  if (held.done) {
+    return { order: false }
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel" || action == "activate" || (key.name == "text" && key.text == " ")) {
+    held.done = true
+    return { order: true }
+  }
+  const end = max(0, held.total - held.shown)
+  if (action == "movePrevious") {
+    held.top = max(0, held.top - 1)
+  } else if (action == "moveNext") {
+    held.top = min(end, held.top + 1)
+  } else if (action == "pagePrevious") {
+    held.top = max(0, held.top - held.shown)
+  } else if (action == "pageNext") {
+    held.top = min(end, held.top + held.shown)
+  } else if (action == "first") {
+    held.top = 0
+  } else if (action == "last") {
+    held.top = end
+  }
+  return { order: false }
+}

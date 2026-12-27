@@ -46,7 +46,7 @@ function announcesNextStep(reply: string): bool {
 
 type StopDecision =
   | { kind: "complete", satisfied: string[] }
-  | { kind: "continue", nextAction: string, reason: string }
+  | { kind: "continue", reason: string }
   | { kind: "blocked", blocker: string, ownedBy: "operator", resumeCondition: string }
   | { kind: "pause", cause: string }
   | { kind: "cancel", cause: string }
@@ -127,7 +127,7 @@ function evaluateStop(input: StopEvaluationInput): StopDecision {
   }
   if (snap == null || !snap.substantive) {
     if (input.wordingUnfinished) {
-      return { kind: "continue", nextAction: "do the promised/planned work now with tool calls", reason: "the last paragraph is a promise, plan, or self-answerable question" }
+      return { kind: "continue", reason: "the last paragraph is a promise, plan, or self-answerable question" }
     }
     return { kind: "complete", satisfied: ["no active implementation run; tail is a finished status"] }
   }
@@ -140,30 +140,29 @@ function evaluateStop(input: StopEvaluationInput): StopDecision {
     return { kind: "pause", cause: snap.phaseReason != "" ? snap.phaseReason : "run paused" }
   }
   if (open.length > 0) {
-    const next = open[0]
-    return { kind: "continue", nextAction: `work the open deliverable: ${next.title != "" ? next.title : next.id}`, reason: recordedCompleteWithOpenWork ? `${open.length} deliverable(s) still open on a run recorded as completed` : `${open.length} deliverable(s) still open` }
+    return { kind: "continue", reason: recordedCompleteWithOpenWork ? `${open.length} deliverable(s) still open on a run recorded as completed` : `${open.length} deliverable(s) still open` }
   }
   const oneShot = input.terminalPolicy == "one-shot" || (input.terminalPolicy == null && (input.surface == "print" || input.surface == "worker"))
   if (oneShot && snap.pendingTools.length == 0 && snap.unresolvedBadEffects == 0) {
     return { kind: "complete", satisfied: [...satisfiedConditions(input), "one-shot surface: requested effects settled; no further verification requested"] }
   }
   if (snap.unresolvedBadEffects > 0) {
-    return { kind: "continue", nextAction: "inspect the failed/indeterminate operation and reconcile its real state", reason: `${snap.unresolvedBadEffects} mutating effect(s) failed or ended indeterminate` }
+    return { kind: "continue", reason: `${snap.unresolvedBadEffects} mutating effect(s) failed or ended indeterminate` }
   }
   if (snap.pendingTools.length > 0) {
-    return { kind: "continue", nextAction: `resolve the in-flight tool call (${snap.pendingTools[0].toolName})`, reason: "a tool started without a terminal effect" }
+    return { kind: "continue", reason: "a tool started without a terminal effect" }
   }
   if (verification != null && verification.receipt.mutationsSinceEvidence > 0) {
     if (verification.workspaceVerifiable == false) {
-      return { kind: "continue", nextAction: "read each changed file back (Read) to confirm the written content \u{2014} this workspace has no verification machinery, so read-back is the evidence", reason: `${verification.receipt.mutationsSinceEvidence} mutation(s) with no gate to run here` }
+      return { kind: "continue", reason: `${verification.receipt.mutationsSinceEvidence} mutation(s) with no gate to run here` }
     }
-    return { kind: "continue", nextAction: "run the smallest real verification covering the changed behavior", reason: `${verification.receipt.mutationsSinceEvidence} mutation(s) after the last evidence` }
+    return { kind: "continue", reason: `${verification.receipt.mutationsSinceEvidence} mutation(s) after the last evidence` }
   }
   if (verification != null && verification.receipt.state == "failed") {
-    return { kind: "continue", nextAction: "fix the failing verification and re-run it", reason: "the newest shell verification failed" }
+    return { kind: "continue", reason: "the newest shell verification failed" }
   }
   if (input.pendingIdeFeedback) {
-    return { kind: "continue", nextAction: "drain the pending post-edit diagnostics once (bounded), then finish", reason: "IDE feedback for the last edit is still stabilizing" }
+    return { kind: "continue", reason: "IDE feedback for the last edit is still stabilizing" }
   }
   return { kind: "complete", satisfied: satisfiedConditions(input) }
 }

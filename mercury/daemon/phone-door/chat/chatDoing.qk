@@ -1,0 +1,24 @@
+const AIM_SHOWN = 120
+
+function aimed(verb: string, aim: string, tool: string): string {
+  const line = utf8.slice(aim.trim().split("\n")[0], 0, AIM_SHOWN)
+  return line == "" ? `Using ${tool}` : `${verb} ${line}`
+}
+
+function words(tool: string, input: json.Value): string {
+  switch (tool) {
+    case "Bash", "PowerShell":
+      return aimed("Running", wirecore.text(input, "command"), tool)
+    case "Read":
+      return aimed("Reading", filesPath.nameOf(wirecore.text(input, "file_path")), tool)
+    case "Edit":
+      return aimed("Editing", filesPath.nameOf(wirecore.text(input, "file_path")), tool)
+    case "Write":
+      return aimed("Writing", filesPath.nameOf(wirecore.text(input, "file_path")), tool)
+    case "Grep", "Glob":
+      return aimed("Searching for", wirecore.text(input, "pattern"), tool)
+    case "Crewmate":
+      return aimed("Waiting for", wirecore.text(input, "name"), tool)
+  }
+  return `Using ${tool}`
+}

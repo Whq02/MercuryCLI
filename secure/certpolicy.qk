@@ -1,3 +1,18 @@
+type Name = { tag: int, bytes: int[] }
+
+const TLS_USES = 0xa8
+const EMAIL = 0x81
+const DNS = 0x82
+const URI = 0x86
+const ADDRESS = 0x87
+const DIRECTORY = 0xa4
+const NAMES = "2.5.29.17"
+const LIMITS = "2.5.29.30"
+const COMMON = [0x55, 0x04, 0x03]
+const MAX_PAIRS = 65_536
+const MALFORMED = "malformed name constraints"
+const FORBIDDEN = "its authority may not sign for its names"
+
 function check(cert: x509.Certificate, ca: bool, below: int): string {
   if (below < 0 || (!ca && below != 0)) {
     return "invalid certificate path depth"
@@ -6,8 +21,7 @@ function check(cert: x509.Certificate, ca: bool, below: int): string {
   if (name == null) {
     return "malformed certificate subject"
   }
-  const empty = name.start == name.end
-  if (ca && empty) {
+  if (ca && name.start == name.end) {
     return "CA certificate has an empty subject"
   }
   let seen: Map<string, bool> = new Map()
@@ -24,10 +38,6 @@ function check(cert: x509.Certificate, ca: bool, below: int): string {
   if (ca && !seen.has("2.5.29.19")) {
     return "CA certificate lacks basic constraints"
   }
-  const san = seen.get("2.5.29.17")
-  if (empty && (san == null || !san)) {
-    return "empty subject without critical subject alternative names"
-  }
   return ""
 }
 
@@ -39,20 +49,11 @@ function extension(ext: x509.Extension, ca: bool, below: int): string {
       return usage(ext.value, ca)
     case "2.5.29.37":
       return purposes(ext.value)
-    case "2.5.29.17":
+    case NAMES:
       const names = whole(ext.value, 0x30)
-      if (names == null || names.start == names.end) {
-        return "malformed subject alternative names"
-      }
-      return ca && ext.critical ? "unsupported critical subject alternative names on a CA" : ""
-    case "2.5.29.30":
-      return "unsupported name constraints"
-    case "2.5.29.33":
-      return "unsupported policy mappings"
-    case "2.5.29.36":
-      return "unsupported policy constraints"
-    case "2.5.29.54":
-      return "unsupported inhibit any policy"
+      return names == null || names.start == names.end ? "malformed subject alternative names" : ""
+    case LIMITS, "2.5.29.31", "2.5.29.32", "2.5.29.33", "2.5.29.36", "2.5.29.54":
+      return ""
   }
   return ext.critical ? `unsupported critical extension ${ext.id}` : ""
 }
@@ -77,10 +78,7 @@ function constraints(bytes: int[], ca: bool, below: int): string {
   if (flag == null || flag.tag != 1 || bytes[flag.start] != 255) {
     return "malformed basic constraints"
   }
-  if (!ca) {
-    return "server certificate is a CA"
-  }
-  if (flag.end == list.end) {
+  if (!ca || flag.end == list.end) {
     return ""
   }
   const size = der.read(bytes, flag.end, list.end)
@@ -115,10 +113,7 @@ function usage(bytes: int[], ca: bool): string {
   if (ca) {
     return (flags & 4) == 0 ? "CA key usage lacks keyCertSign" : ""
   }
-  if ((flags & 4) != 0) {
-    return "server key usage asserts keyCertSign"
-  }
-  return (flags & 128) == 0 ? "server key usage lacks digitalSignature" : ""
+  return (flags & TLS_USES) == 0 ? "server key usage names no use in TLS" : ""
 }
 
 function purposes(bytes: int[]): string {
@@ -141,4 +136,174 @@ function purposes(bytes: int[]): string {
     at = purpose.end
   }
   return seen.has("1.3.6.1.5.5.7.3.1") ? "" : "extended key usage lacks serverAuth"
+}
+
+function permits(issuer: x509.Certificate, cert: x509.Certificate, server: bool): string {
+  const ext = issuer.extensions.find(each => each.id == LIMITS)
+  if (ext == null) {
+    return ""
+  }
+  const list = whole(ext.value, 0x30)
+  if (list == null || list.start == list.end) {
+    return MALFORMED
+  }
+  let allowed: Name[] = []
+  let barred: Name[] = []
+  let at = list.start
+  while (at < list.end) {
+    const part = der.read(ext.value, at, list.end)
+    if (part == null || (part.tag != 0xa0 && part.tag != 0xa1)) {
+      return MALFORMED
+    }
+    let next = part.start
+    while (next < part.end) {
+      const tree = der.read(ext.value, next, part.end)
+      const base = tree == null || tree.tag != 0x30 ? null : der.read(ext.value, tree.start, tree.end)
+      if (tree == null || base == null || base.end != tree.end) {
+        return MALFORMED
+      }
+      const name: Name = { tag: base.tag, bytes: ext.value.slice(base.start, base.end) }
+      if (part.tag == 0xa0) {
+        allowed.push(name)
+      } else {
+        barred.push(name)
+      }
+      next = tree.end
+    }
+    at = part.end
+  }
+  let names = held(cert)
+  if (names == null) {
+    return "malformed subject alternative names"
+  }
+  for (const name of server ? commonNames(cert) : []) {
+    names.push({ tag: DNS, bytes: name })
+  }
+  if (names.length * (allowed.length + barred.length) > MAX_PAIRS) {
+    return "too many name constraints"
+  }
+  for (const name of names) {
+    const within = allowed.filter(base => base.tag == name.tag)
+    const without = barred.filter(base => base.tag == name.tag)
+    if (within.length + without.length > 0 && ![EMAIL, DNS, URI, ADDRESS, DIRECTORY].includes(name.tag)) {
+      return "unsupported name constraints"
+    }
+    if ((within.length > 0 && !within.some(base => covers(base, name.bytes))) || without.some(base => covers(base, name.bytes) || reaches(base, name.bytes))) {
+      return FORBIDDEN
+    }
+  }
+  return ""
+}
+
+function held(cert: x509.Certificate): Name[] | null {
+  let out: Name[] = cert.subject.length > 2 ? [{ tag: DIRECTORY, bytes: cert.subject }] : []
+  const ext = cert.extensions.find(each => each.id == NAMES)
+  if (ext == null) {
+    return out
+  }
+  const list = whole(ext.value, 0x30)
+  if (list == null) {
+    return null
+  }
+  let at = list.start
+  while (at < list.end) {
+    const entry = der.read(ext.value, at, list.end)
+    if (entry == null) {
+      return null
+    }
+    out.push({ tag: entry.tag, bytes: ext.value.slice(entry.start, entry.end) })
+    at = entry.end
+  }
+  return out
+}
+
+function covers(base: Name, bytes: int[]): bool {
+  if (base.tag == ADDRESS) {
+    const size = bytes.length
+    return base.bytes.length == 2 * size && bytes.every((octet, i) => ((octet ^ base.bytes[i]) & base.bytes[size + i]) == 0)
+  }
+  if (base.tag == DIRECTORY) {
+    return leads(base.bytes, bytes)
+  }
+  const limit = String.fromCharCode(...base.bytes).toLowerCase()
+  const said = String.fromCharCode(...bytes)
+  const name = said.toLowerCase()
+  if (base.tag == DNS) {
+    return limit == "" || name == limit || name.endsWith(limit.startsWith(".") ? limit : `.${limit}`)
+  }
+  if (base.tag == EMAIL && limit.includes("@")) {
+    const at = limit.indexOf("@")
+    return name == limit && said.slice(0, at) == String.fromCharCode(...base.bytes.slice(0, at))
+  }
+  const from = base.tag == EMAIL ? name.lastIndexOf("@") + 1 : name.indexOf("://") + 3
+  const rest = name.slice(from)
+  const host = base.tag == EMAIL ? rest : rest.split("/")[0].split(":")[0]
+  return from > (base.tag == EMAIL ? 0 : 2) && (limit.startsWith(".") ? host.endsWith(limit) : host == limit)
+}
+
+function reaches(base: Name, bytes: int[]): bool {
+  const name = String.fromCharCode(...bytes).toLowerCase()
+  return base.tag == DNS && name.startsWith("*.") && String.fromCharCode(...base.bytes).toLowerCase().endsWith(name.slice(1))
+}
+
+function commonNames(cert: x509.Certificate): int[][] {
+  let out: int[][] = []
+  const names = held(cert)
+  const subject = whole(cert.subject, 0x30)
+  if (names == null || subject == null || names.some(name => name.tag == DNS)) {
+    return out
+  }
+  let next = subject.start
+  while (next < subject.end) {
+    const set = der.read(cert.subject, next, subject.end)
+    const pair = set == null ? null : der.read(cert.subject, set.start, set.end)
+    const id = pair == null ? null : der.read(cert.subject, pair.start, pair.end)
+    const value = pair == null || id == null ? null : der.read(cert.subject, id.end, pair.end)
+    if (set == null || id == null || value == null) {
+      return out
+    }
+    const name = cert.subject.slice(value.start, value.end)
+    if (cert.subject.slice(id.start, id.end) == COMMON && (certnames.host(String.fromCharCode(...name)) != null || name[0] == 42)) {
+      out.push(name)
+    }
+    next = set.end
+  }
+  return out
+}
+
+function leads(base: int[], name: int[]): bool {
+  const first = whole(base, 0x30)
+  const second = whole(name, 0x30)
+  if (first == null || second == null) {
+    return false
+  }
+  let at = first.start
+  let from = second.start
+  while (at < first.end) {
+    const wanted = der.read(base, at, first.end)
+    const found = der.read(name, from, second.end)
+    if (wanted == null || found == null || spoken(base, wanted) != spoken(name, found)) {
+      return false
+    }
+    at = wanted.end
+    from = found.end
+  }
+  return true
+}
+
+function spoken(bytes: int[], set: der.Item): string {
+  let out = ""
+  let at = set.start
+  while (at < set.end) {
+    const pair = der.read(bytes, at, set.end)
+    const id = pair == null ? null : der.read(bytes, pair.start, pair.end)
+    const value = pair == null || id == null ? null : der.read(bytes, id.end, pair.end)
+    if (pair == null || id == null || value == null) {
+      return ""
+    }
+    const words = String.fromCharCode(...bytes.slice(value.start, value.end)).toLowerCase().split(" ").filter(word => word != "")
+    out += `${bytes.slice(id.start, id.end).join(".")}=${words.join(" ")}/`
+    at = pair.end
+  }
+  return out
 }

@@ -1,14 +1,18 @@
 const HOOKS_BEHIND_THE_GATE = ["tool.before", "tool.after", "permission.ask", "permission.decided", "session.start", "session.end", "session.state", "file.changed"]
 
-type Preparation = { root: string, path: string, base: string, rules: worktree.SessionRules, carry: bool }
+type Preparation = { root: string, path: string, base: string, rules: worktree.SessionRules, carry: bool, lays: uncommitted.Plan | null }
 
 let holds: Map<string, int> = new Map()
 
 function placeFoldersBehindLaunch(p: Preparation): bool uses files, shell, clock, random, screen {
+  const lays = p.lays
+  if (lays != null) {
+    uncommitted.lay(lays)
+  }
   const links = worktree.placeCheckoutFolders(p.root, p.path, p.base, false, p.rules, p.carry)
   if (links != null) {
-    worktree.setWorktreeHooksPath(p.root, p.path)
-    baseline.writeWorktreeSpawnTree(p.path, { prepared: false, placed: links }, true)
+    worktree.restoreHooksPath(p.root)
+    baseline.writeWorktreeSpawnTree(p.path, { prepared: false, placed: links })
   }
   return links != null
 }

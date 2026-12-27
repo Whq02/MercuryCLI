@@ -4,7 +4,7 @@ function read(): Account uses shell, files {
   const uid = shell.uid()
   const system = files.system()
   if (system == "windows") {
-    return { name: last(said(["whoami"]), "\\"), uid: -1, home: shell.env("USERPROFILE") ?? "", shell: null }
+    return { name: windowNative.accountName(), uid: -1, home: shell.env("USERPROFILE") ?? "", shell: null }
   }
   let row = system == "macos" ? directory(said(["/usr/bin/dscacheutil", "-q", "user", "-a", "uid", String(uid)])) : listed(passwd(), uid)
   if (row.length < 7 && system == "linux") {
@@ -56,10 +56,4 @@ function directory(text: string): string[] {
     }
   }
   return seen == 3 ? row : []
-}
-
-function last(text: string, mark: string): string {
-  const line = text.trim()
-  const at = line.lastIndexOf(mark)
-  return at < 0 ? line : line.slice(at + 1, line.length)
 }

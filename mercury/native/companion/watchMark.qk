@@ -1,0 +1,98 @@
+const WORDS = "Your phone sees this screen"
+const HEIGHT = 44.0
+const LEFT = 16.0
+const WORDS_AT = 38.0
+const STOP_WIDTH = 72.0
+const STOP_HEIGHT = 32.0
+const STOP_FROM_END = 78.0
+const EDGE_GAP = 12.0
+const LOOKS_MS = 30
+
+type Mark = { pane: window.Pane, frame: canvas.Frame, stop: canvas.Rect }
+
+type Ended = "asked" | "stopped" | "moved"
+
+function drawn(edge: string): Mark uses files, shell fails system.Missing {
+  const pane = window.open({ input: true, private: true, work: { x: 8.0, y: 8.0 } })
+  const words = window.measure(pane.platform, WORDS, pilotPaint.BODY)
+  const width = WORDS_AT + words + 16.0 + STOP_FROM_END
+  const pad = pilotPaint.PAD
+  const frame = canvas.create(width + pad * 2.0, HEIGHT + pad * 2.0, pane.display.scale)
+  const x = Math.round((pane.display.width - width) * 0.5) - pad
+  const y = edge == "bottom" ? pane.display.height - HEIGHT - EDGE_GAP - pad : EDGE_GAP - pad
+  const p: pilotPaint.Painting = { frame, pane, x, y, next: null }
+  const middle = pad + HEIGHT * 0.5
+  const stop: canvas.Rect = { x: pad + width - STOP_FROM_END, y: middle - STOP_HEIGHT * 0.5, width: STOP_WIDTH, height: STOP_HEIGHT }
+  pilotPaint.glass(p, pad, pad, width, HEIGHT, HEIGHT * 0.5, 1.0)
+  pilotPaint.mark(p, pad + LEFT, middle, 1.0)
+  pilotPaint.label(p, WORDS, pilotPaint.BODY, pad + WORDS_AT, middle, 1.0)
+  pilotPaint.stopButton(p, stop.x, middle, 0.0)
+  window.present(pane, frame, x, y)
+  return { pane, frame, stop }
+}
+
+function inside(area: canvas.Rect, x: float, y: float): bool {
+  return x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height
+}
+
+function pressed(mark: Mark): bool uses files, shell fails system.Missing {
+  let event = window.next(mark.pane)
+  while (event != null) {
+    if (event.kind == "pointer" && event.action == "down" && event.button == 1 && inside(mark.stop, event.x, event.y)) {
+      return true
+    }
+    event = window.next(mark.pane)
+  }
+  return false
+}
+
+function standing(mark: Mark): Ended uses files, shell, screen, clock fails system.Missing {
+  const watched = mark.pane.platform == "macos" ? pilotMonitor.mac() : null
+  const displays = pilotMonitor.told(watched)
+  try {
+    while (true) {
+      if (screen.ready() && screen.readLine() == null) {
+        return "asked"
+      }
+      if (pressed(mark)) {
+        return "stopped"
+      }
+      if (displays != pilotMonitor.told(watched)) {
+        return "moved"
+      }
+      clock.sleep(LOOKS_MS)
+    }
+  } finally {
+    if (watched != null) {
+      pilotMonitor.end(watched)
+    }
+  }
+  return "asked"
+}
+
+function start(edge: string): int uses files, shell, screen, clock {
+  try {
+    while (true) {
+      const mark = drawn(edge)
+      screen.print("shown")
+      let ended: Ended = "asked"
+      try {
+        ended = standing(mark)
+      } finally {
+        canvas.drop(mark.frame)
+        window.close(mark.pane)
+      }
+      if (ended == "asked") {
+        return 0
+      }
+      screen.print(ended)
+      if (ended == "stopped") {
+        return 0
+      }
+    }
+  } catch (e: system.Missing) {
+    screen.error(`${e}`)
+    return 1
+  }
+  return 0
+}

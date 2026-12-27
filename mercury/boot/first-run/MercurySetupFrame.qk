@@ -1,6 +1,6 @@
-type SetupRailStep = { key: string, label: string, state: "done" | "current" | "pending" }
+type SetupRailStep = { label: string, state: "done" | "current" | "pending" }
 
-type Placed = { lines: string[], top: int, left: int, width: int, notesRow: int }
+type Placed = { lines: string[], top: int, notesRow: int }
 
 function setupFrameBodyRows(rows: int, bootNoteRows: int): int {
   const frameCap = max(8, rows - 1)
@@ -98,5 +98,5 @@ function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone
   const centred = centredByDesign && width <= columns && rows >= 28 && lines.length <= frameCap
   const top = centred ? max(0, (frameCap - lines.length + 1) / 2) : 0
   const leftAt = centred ? max(0, (columns - width + 1) / 2) : 0
-  return { lines: lines.map(line => `${" ".repeat(leftAt)}${line}`), top, left: leftAt, width, notesRow: notesRow < 0 ? -1 : top + notesRow }
+  return { lines: lines.map(line => `${" ".repeat(leftAt)}${line}`), top, notesRow: notesRow < 0 ? -1 : top + notesRow }
 }

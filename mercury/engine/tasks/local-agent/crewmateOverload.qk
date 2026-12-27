@@ -4,30 +4,56 @@ const OVERLOAD_PROBE_EARLY_WINDOW_MS = 10 * 60000
 const OVERLOAD_PROBE_LATE_MS = 5 * 60000
 const OVERLOAD_PROBE_WINDOW_MS = 60 * 60000
 const OVERLOAD_PROBE_REQUEST_MS = 30000
+const LIMIT_PROBE_MS = 10 * 60000
+const LIMIT_PROBE_WINDOW_MS = 32 * 24 * 60 * 60000
 const CREWMATE_OVERLOAD_RESUME_NOTE = "The provider is answering again and you were resumed by yourself after it was overloaded and paused you. Continue from where your transcript ends — the work before the pause stands; do not redo it."
+const CREWMATE_ANSWERED_RESUME_NOTE = "The provider is answering again and you were resumed by yourself after it refused your requests or gave no answer. Continue from where your transcript ends — the work before the pause stands; do not redo it."
 
 type Episode = { openedAtMs: int, deaths: int }
 
-function nextOverloadProbeDelayMs(elapsed: int, afterDeath: bool): int | null {
-  const left = OVERLOAD_PROBE_WINDOW_MS - elapsed
+function patient(why: string): bool {
+  return why == "usage limit" || why == crewmatePause.OUT_OF_CREDIT
+}
+
+function probeWindowMs(why: string): int {
+  return patient(why) ? LIMIT_PROBE_WINDOW_MS : OVERLOAD_PROBE_WINDOW_MS
+}
+
+function nextOverloadProbeDelayMs(elapsed: int, afterDeath: bool, why: string): int | null {
+  const left = probeWindowMs(why) - elapsed
   if (left <= 0) {
     return null
   }
-  return min(left, afterDeath ? OVERLOAD_PROBE_FIRST_MS : elapsed < OVERLOAD_PROBE_EARLY_WINDOW_MS ? OVERLOAD_PROBE_EARLY_MS : OVERLOAD_PROBE_LATE_MS)
+  const early = elapsed < OVERLOAD_PROBE_EARLY_WINDOW_MS
+  const beat = patient(why) ? (early && why == crewmatePause.OUT_OF_CREDIT ? OVERLOAD_PROBE_EARLY_MS : LIMIT_PROBE_MS) : afterDeath ? OVERLOAD_PROBE_FIRST_MS : early ? OVERLOAD_PROBE_EARLY_MS : OVERLOAD_PROBE_LATE_MS
+  return min(left, beat)
 }
 
 function isOverloadAnswerText(text: string): bool {
   return text.includes("\"type\":\"overloaded_error\"") || text.startsWith("API Error: 529") || text.includes("(HTTP 529, overloaded)")
 }
 
-function who(model: string, status: int | null): string {
-  return `${engineModel.getMarketingNameForModel(model) ?? model} is overloaded${status == null ? "" : ` (HTTP ${status})`}`
+function unreachable(fault: dialog.Fault): bool {
+  return fault.kind == "timeout" || fault.kind == "cut_off" || fault.kind == "transport" || fault.kind == "unreachable" || fault.kind == "outage" || (fault.status ?? 0) >= 500
 }
 
-function overloadPauseWords(model: string, status: int | null): string {
-  return `${who(model, status)} — Mercury probes it for up to ${crewmatePause.pauseCountdownWords(OVERLOAD_PROBE_WINDOW_MS)} and resumes the crewmate when it answers`
+function nameOf(model: string): string {
+  return engineModel.getMarketingNameForModel(model) ?? model
 }
 
-function overloadNoticeWords(description: string, model: string, status: int | null): string {
-  return `Crewmate "${description}" paused — ${who(model, status)}; its work so far is kept and rides below; Mercury probes the provider for up to ${crewmatePause.pauseCountdownWords(OVERLOAD_PROBE_WINDOW_MS)} and resumes the crewmate by itself when it answers — a message resumes it sooner; the crew view stops it`
+function overloadedWords(model: string, status: int | null): string {
+  return `${nameOf(model)} is overloaded${status == null ? "" : ` (HTTP ${status})`}`
+}
+
+function unreachableWords(model: string, fault: dialog.Fault): string {
+  const status = fault.status
+  return `${nameOf(model)} gives no answer (${status != null ? `HTTP ${status}` : fault.kind == "timeout" ? "timeout" : fault.kind == "cut_off" ? "each reply is cut off" : "no connection"})`
+}
+
+function probeWords(why: string): string {
+  return why == crewmatePause.OUT_OF_CREDIT ? "Mercury asks the provider again at intervals and resumes the crewmate by itself when the account has credit" : why == "usage limit" ? `Mercury asks the provider every ${crewmatePause.pauseCountdownWords(LIMIT_PROBE_MS)} and resumes the crewmate by itself when it answers` : `Mercury probes the provider for up to ${crewmatePause.pauseCountdownWords(OVERLOAD_PROBE_WINDOW_MS)} and resumes the crewmate by itself when it answers`
+}
+
+function probedNoticeWords(description: string, cause: string, why: string): string {
+  return `Crewmate "${description}"${crewmatePause.PAUSED}${cause}; ${crewmatePause.WORK_KEPT}; ${probeWords(why)} — a message resumes it sooner; the crew view stops it`
 }

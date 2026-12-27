@@ -47,14 +47,9 @@ function keysPage(): string uses files {
   return lines.concat(keybindings.buildActionTable(files.system(), false), "", "## Where a key works", "", keybindings.buildContextTable(false), "").join("\n")
 }
 
-function words(shape: Map<string, json.Value>, name: string): string {
-  const value = shape.get(name)
-  return value != null && value.kind == "string" ? value.string : ""
-}
-
 function valuesOf(shape: Map<string, json.Value>): string {
   const listed = shape.get("enum")
-  if (listed == null || listed.kind != "list") return KINDS.get(words(shape, "type")) ?? "text or map"
+  if (listed == null || listed.kind != "list") return KINDS.get(jsonvalue.textAt(shape, "type")) ?? "text or map"
   let names: string[] = []
   for (const one of listed.list) {
     if (one == null || one.kind != "string") continue
@@ -69,8 +64,8 @@ function settingsPage(): string {
   let group = ""
   for (const key of settingsSchema.SETTINGS) {
     const shape = schemaOutput.shapeOf(key)
-    const said = words(shape, "description")
-    if (key.path == "" || key.path.startsWith("$") || words(shape, "type") == "object" && said == "") continue
+    const said = jsonvalue.textAt(shape, "description")
+    if (key.path == "" || key.path.startsWith("$") || jsonvalue.textAt(shape, "type") == "object" && said == "") continue
     const first = key.path.split(".")[0]
     if (first != group) {
       group = first

@@ -11,7 +11,7 @@ type Detail = {
   correctText: string
 }
 
-type WantKind = "reload" | "open" | "maintenance" | "intake" | "pin" | "unpin" | "correct" | "retire" | "retire-pending" | "pin-pending" | "edit" | "files"
+type WantKind = "reload" | "open" | "maintenance" | "intake" | "earlier" | "pin" | "unpin" | "correct" | "retire" | "retire-pending" | "edit" | "files"
 
 type Want = { kind: WantKind, rowId: string, seq: int, ts: string, text: string }
 
@@ -32,7 +32,6 @@ type Centre = {
   top: bool,
   at: string | null,
   note: centreRefs.Note | null,
-  busy: bool,
   pins: mnemeUsage.PinRecord[],
   unread: string | null,
   heading: string,
@@ -41,14 +40,11 @@ type Centre = {
   sessionId: string,
   wants: Want[],
   width: int,
-  rowBudget: int,
-  closed: bool,
-  editPath: string
+  rowBudget: int
 }
 
 type Done = { close: bool, load: bool }
 
-const VIEW = "memory"
 const ORDER = "memory-centre"
 const MEMORY_DEFAULT_INNER = 76
 const MEMORY_DEFAULT_ROWS = 30
@@ -56,7 +52,7 @@ const MEMORY_DEFAULT_ROWS = 30
 let centre: Centre | null = null
 
 function fresh(zone: localtime.Zone): Centre {
-  return { view: "overview", query: "", searchFocus: false, detail: null, page: null, pageOffset: 0, correcting: null, armed: "", cameFrom: null, rows: null, loadError: null, sel: 0, selKey: null, top: true, at: null, note: null, busy: false, pins: [], unread: null, heading: "", zone, enabled: true, sessionId: "", wants: [{ kind: "reload", rowId: "", seq: 0, ts: "", text: "" }], width: MEMORY_DEFAULT_INNER, rowBudget: MEMORY_DEFAULT_ROWS, closed: false, editPath: "" }
+  return { view: "overview", query: "", searchFocus: false, detail: null, page: null, pageOffset: 0, correcting: null, armed: "", cameFrom: null, rows: null, loadError: null, sel: 0, selKey: null, top: true, at: null, note: null, pins: [], unread: null, heading: "", zone, enabled: true, sessionId: "", wants: [{ kind: "reload", rowId: "", seq: 0, ts: "", text: "" }], width: MEMORY_DEFAULT_INNER, rowBudget: MEMORY_DEFAULT_ROWS }
 }
 
 door function opening(zone: localtime.Zone, sessionId: string) {

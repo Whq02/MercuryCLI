@@ -79,18 +79,9 @@ function bare(fd: int, status: int, extra: [string, string][]) uses network, clo
   send(fd, status, headers, "", "GET")
 }
 
-function hex(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (const b of bytes) {
-    out = out + digits[b >> 4] + digits[b & 15]
-  }
-  return out
-}
-
 function redirect(mut s: Slot, fd: int, input: signInPage.SignInPageInput, terminal: bool) uses network, clock, random {
   const page = signInPage.renderSignInPage(input)
-  const path = `${RESULT_PATH}/${hex(random.bytes(8))}`
+  const path = `${RESULT_PATH}/${numerals.hex(random.bytes(8))}`
   if (terminal && s.last == "") {
     s.last = path
   }

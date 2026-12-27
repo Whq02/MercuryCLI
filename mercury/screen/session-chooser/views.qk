@@ -91,6 +91,8 @@ function sessionBrowserView(b: SessionBrowser.Browser, columns: int, nowMs: int)
   }
   if (b.renameTarget != null) {
     body.push(color.paint("Rename: ", t.info) + caretInput(b.rename))
+  } else if (groups.length == 0 && b.listens) {
+    body.push("")
   } else if (groups.length == 0) {
     const reasons = b.query.text.trim() != "" ? [...parts, `search: ${b.query.text.trim()}`] : parts
     body.push(style.paint(`no sessions match${reasons.length > 0 ? ` \u{2014} ${reasons.join(itemGap.GAP)}` : ""}`, quiet))
@@ -98,7 +100,7 @@ function sessionBrowserView(b: SessionBrowser.Browser, columns: int, nowMs: int)
     body = [...body, ...listRows(b, rows, inner)]
   }
   const hint = SessionBrowser.expandHint(b, groups)
-  const footer = b.exitUntil > nowMs ? ExitChordNotice.exitChordNoticeText(b.exitKey) : footerHint.packFooter([...SessionBrowser.hints(b), ...(hint != null ? [hint] : [])].join(itemGap.GAP), inner)
+  const footer = b.exitUntil > nowMs ? ExitChordNotice.exitChordNoticeText(b.exitKey) : footerHint.packFooter([...SessionBrowser.hints(b, rows.length), ...(hint != null ? [hint] : [])].join(itemGap.GAP), inner)
   body.push(style.paint(footer, quiet))
   let out = framed(body, columns, 0)
   const error = b.renameError

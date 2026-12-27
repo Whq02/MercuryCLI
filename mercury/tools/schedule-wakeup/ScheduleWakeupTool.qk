@@ -1,6 +1,7 @@
 const SCHEDULE_WAKEUP_TOOL_NAME = "ScheduleWakeup"
 const WAKEUP_MIN_DELAY_SECONDS = 60
 const WAKEUP_MAX_DELAY_SECONDS = 3600
+const WAKEUP_ANSWER_DEADLINE_MS = 10000
 
 const TOOL: tool.Tool = { checkPermissions: tool.allows, name: SCHEDULE_WAKEUP_TOOL_NAME, maxResultSizeChars: 100000, description: deferredPrompts.SCHEDULE_WAKEUP_DESCRIPTION, modelDescription: scheduleWakeupWords.DESCRIPTION.text, schema: deferredPrompts.SCHEDULE_WAKEUP_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: deferredWords.SCHEDULE_WAKEUP, isReadOnly: (_given, _seat) => false }
 
@@ -35,7 +36,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (secretReason != null) {
     fail tools.Refused { why: prompts.scheduleWakeupRefused(secretReason) }
   }
-  const clamped = clampDelaySeconds(toolErrors.number(wirecore.at(given, "delaySeconds")))
+  const clamped = clampDelaySeconds(jsonvalue.floatOf(wirecore.at(given, "delaySeconds")))
   const nowMs = clock.now()
   const fireAtMs = nextWakeInstantMs(clamped, nowMs)
   const safeReason = reason != "" && detectSecrets.detectSecrets(reason).length == 0 ? reason : null
@@ -48,12 +49,19 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     if (safeReason != null) {
       schedule.set("note", safeReason)
     }
-    const submitted = sessionScheduleBridge.submitSessionScheduleEdit({ op: "add", schedule })
-    if (submitted.road == "refused") {
-      fail tools.Refused { why: prompts.scheduleWakeupRefused(submitted.reason) }
+    const sent = sessionScheduleBridge.sentEdit({ op: "add", schedule }, WAKEUP_ANSWER_DEADLINE_MS)
+    if (sent.road == "refused") {
+      fail tools.Refused { why: prompts.scheduleWakeupRefused(sent.reason) }
+    }
+    if (sent.road == "unconfirmed") {
+      const why = sent.why == "no-answer" ? cronResultWords.WHY_0 : sent.why == "closed" ? cronResultWords.WHY_1 : cronResultWords.WHY_2
+      fail tools.Refused { why: prompts.scheduleWakeupUnconfirmed(why.today, humanSchedule), modelWhy: prompts.scheduleWakeupUnconfirmed(why.text, humanSchedule) }
+    }
+    if (sent.road == "answered" && sent.answer.outcome != "applied") {
+      fail tools.Refused { why: prompts.scheduleWakeupRefused(sent.answer.detail ?? prompts.SCHEDULE_WAKEUP_NOT_APPLIED) }
     }
     out.set("road", "session")
-    return { ...tool.answer(use, prompts.scheduleWakeupArmed(clamped, humanSchedule, true)), toolUseResult: out }
+    return { ...tool.answer(use, sent.road == "queued" ? prompts.scheduleWakeupQueued(clamped, humanSchedule) : prompts.scheduleWakeupArmed(clamped, humanSchedule, true)), toolUseResult: out }
   }
   if (!sessionScheduleBridge.localWakeAvailable()) {
     fail tools.Refused { why: prompts.SCHEDULE_WAKEUP_NO_QUEUE }

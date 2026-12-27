@@ -2,10 +2,6 @@ type CredentialStrike = { held: string[], redactor: redactSecrets.Redactor | nul
 
 const SHORTEST_CREDENTIAL = 8
 
-const AUTH_NAME = regex.compile("auth|cookie", "i")
-
-const SPACES = regex.compile("\\s+", "")
-
 function credentialStrike(): CredentialStrike {
   return { held: [], redactor: null }
 }
@@ -16,18 +12,6 @@ function hold(mut strike: CredentialStrike, value: string) {
   }
   strike.held.push(value)
   strike.redactor = redactSecrets.createKnownSecretRedactor(strike.held)
-}
-
-function hear(mut strike: CredentialStrike, headers: Map<string, string>) {
-  for (const [name, value] of headers) {
-    if (!redactSecrets.isSecretEnvName(name) && !regex.test(AUTH_NAME, name)) {
-      continue
-    }
-    hold(strike, value)
-    for (const word of regex.split(SPACES, value)) {
-      hold(strike, word)
-    }
-  }
 }
 
 function clean(strike: CredentialStrike, text: string): string {

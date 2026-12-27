@@ -142,12 +142,6 @@ const GEMINI_AI_PLAN_OUTPUT_TOKENS: fallbackPins.Observation<int> = {
   value: 65536
 }
 
-const GEMINI_REASONING_EFFORTS: fallbackPins.Observation<string[]> = {
-  source: "src/models/roads/gemini/geminiCallModel.ts",
-  observedAt: "2026-12-19",
-  value: ["low", "medium", "high"]
-}
-
 const GEMINI_TIER_SUFFIXES: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/gemini/geminiCatalogue.ts",
   observedAt: "2026-12-19",
@@ -170,6 +164,12 @@ const DEPRECATED_GPT_IDS: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/openai/openaiAdapter.ts",
   observedAt: "2026-12-19",
   value: ["gpt-5.3-chat-latest", "gpt-5.2-chat-latest", "gpt-5.2-codex", "gpt-5.1-codex", "gpt-5.1-codex-max", "gpt-5.1-codex-mini", "gpt-5-codex", "gpt-5.1-chat-latest", "gpt-5-chat-latest"]
+}
+
+const ORCAROUTER_DIRECT_NAMES: fallbackPins.Observation<string[]> = {
+  source: "https://api.orcarouter.ai/v1/models",
+  observedAt: "2026-12-26",
+  value: ["codex-auto-review", "gpt-5.6-luna", "oc-glm-5-4-economy", "oc-minimax-m4-economy"]
 }
 
 const ORCAROUTER_DISPLAY_PINS: fallbackPins.Observation<string[][]> = {

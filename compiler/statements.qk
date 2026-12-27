@@ -66,6 +66,11 @@ function revisit(tree: schema.Tree, mut table: schema.Table, retry: int[], float
     t.error = ""
     lexer.body(t, unit, first)
     const again = stmtparse.routine(t)
+    let taken: int[] = []
+    for (const item of t.nodes[body].kids) {
+      if (t.nodes[item].tok < tok) { taken.push(item) }
+    }
+    atoms.lead(t, again, taken)
     t.nodes[fn].kids[3] = again
     if (t.error != "") { continue }
     for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
@@ -90,11 +95,20 @@ function revisit(tree: schema.Tree, mut table: schema.Table, retry: int[], float
 function passed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, item: int, mark: int, held: int): bool {
   const kind = t.nodes[item].tag
   const named = (kind == tag.LET_DECL || kind == tag.CONST_DECL) && t.nodes[item].kids[0] != -1 && scopes.local(t, s, ast.key(t, item)) == item
-  const plain = kind == tag.CALL_STMT || kind == tag.ASSIGN || kind == tag.RETURN_STMT || kind == tag.FAIL_STMT
+  const plain = kind == tag.CALL_STMT || kind == tag.ASSIGN || kind == tag.FAIL_STMT || kind == tag.RETURN_STMT && t.nodes[s.fn].ty != 0
   if (!named && !plain || b.pending.length > 0 || b.deferred >= 0 || b.more.length >= 8) {
     return false
   }
-  b.more.push(b.error)
+  floats.keep(t, b)
+  if (b.error != "") { b.more.push(b.error) }
+  retract(b, mark, b.more.length)
+  if (plain) {
+    s.top = held
+  }
+  return true
+}
+
+function retract(mut b: schema.Table, mark: int, told: int) {
   b.error = ""
   b.misfit = -1
   b.wanted = 0
@@ -103,10 +117,9 @@ function passed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, item: 
   while (b.needed.length > mark) {
     b.needed.pop()
   }
-  if (plain) {
-    s.top = held
+  while (b.more.length > told) {
+    b.more.pop()
   }
-  return true
 }
 
 function aimless(t: schema.Tree, id: int): string {
@@ -123,6 +136,7 @@ function judge(mut t: schema.Tree, mut b: schema.Table, id: int) {
   t.heeding = t.vowing.size > 0 && vows.heeds(t, body)
   const out = walk(t, b, s, body)
   if (b.locals.length > count && b.error == "") {
+    closures.unpacked(t, b, body)
     b.locals = remaining(t, b)
   }
   if (b.error != "" && b.pending.length > 0) {
@@ -278,7 +292,19 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       if ((value == -1) != (t.nodes[s.fn].ty == typekey.VOID)) {
         diag.reject(t, b, id, value == -1 ? `return a value: ${t.nodes[s.fn].text} gives ${t.types[t.nodes[s.fn].ty]}` : `return no value, or give ${t.nodes[s.fn].text} a result type: it gives nothing`)
       } else if (value != -1) {
+        const clean = b.error == ""
+        const narrow = s.narrow
+        const start = b.needed.length
         expressions.infer(t, b, s, value, t.nodes[s.fn].ty)
+        if (clean && b.error != "" && b.misfit >= 0 && closures.asks(t, s.fn)) {
+          expressions.settled(b)
+          s.narrow = narrow
+          while (b.needed.length > start) { b.needed.pop() }
+          const tok = t.nodes[value].tok
+          t.nodes[id].kids = [ast.add(t, tag.UNARY, "!", tok, [ast.add(t, tag.UNARY, "!", tok, [value])])]
+          expressions.infer(t, b, s, t.nodes[id].kids[0], typekey.BOOL)
+        }
+        fold.widened(t, b, s.fn, value)
         proves(t, b, s, value)
       }
       return 0
@@ -343,11 +369,18 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const annotation = t.nodes[id].kids[0]
   const value = t.nodes[id].kids[1]
   const declared = annotation != -1 ? typekey.resolve(t, b, annotation, s.module) : id != s.fn && floats.fallen(t, id, s.fn) ? t.nulls[typekey.STRING] : floats.local(t, id, given)
+  if (t.forms[declared] == typekey.OPTIONAL && !asked(t, id, t.plains[typekey.base(t, declared)] != typekey.BOOL)) { there(t, value) }
   const bare = declared == 0 && id != s.fn && t.nodes[value].tag == tag.LIST_LIT && t.nodes[value].kids.length == 0
   if (bare) {
     t.nodes[value].ty = typekey.list(t, typekey.NONE)
   }
-  const actual = bare ? t.nodes[value].ty : t.nodes[value].tag == tag.UNARY && t.nodes[value].text == "catch" ? outcomes.declare(t, b, s, value, annotation) : records.initial(t, b, s, value, declared)
+  let actual = bare ? t.nodes[value].ty : t.nodes[value].tag == tag.UNARY && t.nodes[value].text == "catch" ? outcomes.declare(t, b, s, value, annotation) : records.initial(t, b, s, value, declared)
+  const read = t.nodes[value].tag == tag.CALL && t.nodes[value].target == builtin.NUMBER
+  if (declared == 0 && (read || t.nodes[value].tag == tag.INDEX) && id != s.fn && asked(t, id, read || t.plains[actual] != typekey.BOOL || emitwrite.keyed(t, value))) {
+    actual = read ? methods.numeral(t, value, actual) : expressions.missing(t, value, actual)
+  } else if (declared == 0 && id != s.fn && forks(t, value) && typekey.heap(actual) && t.forms[actual] != typekey.OPTIONAL && asked(t, id, false) && gone(t, value, actual)) {
+    actual = t.nulls[actual]
+  }
   const ty = declared == 0 ? actual : declared
   if (id == s.fn) {
     t.nodes[id].ty = ty
@@ -371,6 +404,201 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     ast.convert(t, id, typekey.heap(ty) ? builtin.SHARED : 0)
   }
   hold(t, s, id, declared, value)
+}
+
+function forks(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.TERNARY || t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "??"
+}
+
+function gone(mut t: schema.Tree, id: int, whole: int): bool {
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.INDEX) {
+    const held = t.nodes[kids[0]].ty
+    return (t.forms[held] != typekey.LIST || typekey.element(t, held) == whole) && expressions.missing(t, id, whole) != whole
+  }
+  if (!forks(t, id)) {
+    return false
+  }
+  const first = t.nodes[id].tag == tag.TERNARY && gone(t, kids[1], whole)
+  const either = gone(t, kids[kids.length - 1], whole) || first
+  if (either) {
+    t.nodes[id].ty = t.plains[t.nulls[whole]]
+  }
+  return either
+}
+
+const THERE = "there"
+
+function there(mut t: schema.Tree, id: int) {
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.INDEX) {
+    t.nodes[id].text = THERE
+  } else if (t.nodes[id].tag == tag.TERNARY) {
+    there(t, kids[1])
+    there(t, kids[2])
+  } else if (t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "??") {
+    there(t, kids[1])
+  }
+}
+
+function asked(t: schema.Tree, id: int, truth: bool): bool {
+  const block = t.nodes[id].ref
+  const name = t.nodes[id].text
+  if (block < 0 || after(t, block, id, name, false) == ASKED) {
+    return block >= 0
+  }
+  let rest: int[] = []
+  let begun = false
+  for (const item of t.nodes[block].kids) {
+    if (begun) { rest.push(item) }
+    begun = begun || item == id
+  }
+  return truth && after(t, block, id, name, true) == ASKED && !loose(t, rest, name)
+}
+
+function loose(t: schema.Tree, items: int[], name: string): bool {
+  for (const item of items) {
+    if (bare(t, item, name)) {
+      return true
+    }
+    const kids = t.nodes[item].kids
+    if (t.nodes[item].tag == tag.IF_STMT) {
+      const told = holds(t, kids[0], name)
+      if (told == ABSENT && leaves(t, kids[1]) || told == PRESENT && leaves(t, kids[2])) {
+        return false
+      }
+    }
+    if ((t.nodes[item].tag == tag.LET_DECL || t.nodes[item].tag == tag.CONST_DECL) && t.nodes[item].text == name) {
+      return false
+    }
+  }
+  return false
+}
+
+function bare(t: schema.Tree, id: int, name: string): bool {
+  if (id < 0) {
+    return false
+  }
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  const both = kind == tag.BINARY && (text == "&&" || text == "||")
+  if (kind == tag.NAME || kind == tag.BLOCK) {
+    return kind == tag.NAME ? text == name : loose(t, kids, name)
+  }
+  if (both || kind == tag.IF_STMT || kind == tag.TERNARY || kind == tag.WHILE_STMT) {
+    const told = holds(t, kids[0], name)
+    const taken = both && text == "||" ? ABSENT : PRESENT
+    return !spells(t, kids[0], name) && bare(t, kids[0], name) || told != taken && !(both && spells(t, kids[1], name)) && bare(t, kids[1], name) || kids.length > 2 && told != ABSENT && bare(t, kids[2], name)
+  }
+  if (holds(t, id, name) != 0) {
+    return false
+  }
+  const tested = (kind == tag.BINARY && text == "??" || kind == tag.LIFT || kind == tag.ASSIGN) && spells(t, kids[0], name)
+  for (let i = tested ? 1 : 0; i < kids.length; i += 1) {
+    if (bare(t, kids[i], name)) {
+      return true
+    }
+  }
+  return false
+}
+
+const PRESENT = 1
+const ABSENT = -1
+
+function holds(t: schema.Tree, id: int, name: string): int {
+  const kids = t.nodes[id].kids
+  const text = t.nodes[id].text
+  if (spells(t, id, name)) {
+    return PRESENT
+  }
+  if (t.nodes[id].tag == tag.UNARY && text == "!") {
+    return 0 - holds(t, kids[0], name)
+  }
+  if (t.nodes[id].tag != tag.BINARY) {
+    return 0
+  }
+  if (text == "&&" || text == "||") {
+    const told = text == "&&" ? PRESENT : ABSENT
+    return holds(t, kids[0], name) == told || holds(t, kids[1], name) == told ? told : 0
+  }
+  const asks = (text == "==" || text == "!=") && (spells(t, kids[0], name) && stmtparse.nothing(t, kids[1]) || spells(t, kids[1], name) && stmtparse.nothing(t, kids[0]))
+  return asks ? text == "!=" ? PRESENT : ABSENT : 0
+}
+
+function leaves(t: schema.Tree, id: int): bool {
+  if (id < 0) {
+    return false
+  }
+  const kids = t.nodes[id].kids
+  const kind = t.nodes[id].tag
+  return kind == tag.BLOCK ? kids.length > 0 && leaves(t, kids[kids.length - 1]) : kind == tag.RETURN_STMT || kind == tag.FAIL_STMT || kind == tag.BREAK_STMT || kind == tag.CONTINUE_STMT
+}
+
+const PASSED = 1
+const ASKED = 2
+
+function after(t: schema.Tree, id: int, goal: int, name: string, truth: bool): int {
+  if (id < 0 || id == goal) {
+    return id < 0 ? 0 : PASSED
+  }
+  const kind = t.nodes[id].tag
+  let found = 0
+  for (const kid of t.nodes[id].kids) {
+    if (found == PASSED && kind == tag.BLOCK && asks(t, kid, name, truth)) {
+      return ASKED
+    }
+    found = found == 0 ? after(t, kid, goal, name, truth) : found
+    if (found == ASKED) {
+      return ASKED
+    }
+  }
+  const again = kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF
+  return found == PASSED && again && asks(t, id, name, truth) ? ASKED : found
+}
+
+function asks(t: schema.Tree, id: int, name: string, truth: bool): bool {
+  if (id < 0) {
+    return false
+  }
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  const both = kind == tag.BINARY && (text == "&&" || text == "||")
+  if (kind == tag.BINARY && (text == "==" || text == "!=") && (spells(t, kids[0], name) && stmtparse.nothing(t, kids[1]) || spells(t, kids[1], name) && stmtparse.nothing(t, kids[0]))) {
+    return true
+  }
+  if ((kind == tag.BINARY && text == "??" || kind == tag.LIFT) && spells(t, kids[0], name)) {
+    return true
+  }
+  if (truth && (kind == tag.IF_STMT || kind == tag.TERNARY || kind == tag.WHILE_STMT || kind == tag.UNARY && text == "!" || both) && (spells(t, kids[0], name) || both && spells(t, kids[1], name))) {
+    return true
+  }
+  if (kind == tag.CALL && kids.length == 2 && spells(t, kids[1], name)) {
+    const verb = t.nodes[kids[0]].text
+    if (verb == "isNaN" || verb == "isFinite" || verb == "isInteger") { return true }
+  }
+  if (kind == tag.FOR_OF && text == name) {
+    return asks(t, kids[0], name, truth)
+  }
+  if (kind == tag.ARROW || kind == tag.FN) {
+    for (const param of t.nodes[kids[0]].kids) {
+      if (t.nodes[param].text == name) { return false }
+    }
+  }
+  for (const kid of kids) {
+    if (asks(t, kid, name, truth)) {
+      return true
+    }
+    if (kind == tag.BLOCK && (t.nodes[kid].tag == tag.LET_DECL || t.nodes[kid].tag == tag.CONST_DECL) && t.nodes[kid].text == name) {
+      return false
+    }
+  }
+  return false
+}
+
+function spells(t: schema.Tree, id: int, name: string): bool {
+  return id >= 0 && t.nodes[id].tag == tag.NAME && t.nodes[id].text == name
 }
 
 function consumer(t: schema.Tree, mut b: schema.Table, s: schema.Scope, items: int[], at: int): int {
@@ -472,15 +700,19 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       ast.convert(t, destination, typekey.scalar(operand) ? builtin.UNBOX : 0)
     }
   }
-  const real = typekey.real(operand) && (op == "+=" || op == "-=" || op == "*=" || op == "/=")
+  const real = typekey.real(operand) && (op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "%=")
   const moved = typekey.moment(operand) && (op == "+=" || op == "-=")
   if (op != "=" && !real && !moved && operand != typekey.INT && (op != "+=" || operand != typekey.STRING)) {
-    const arithmetic = op == "+=" || op == "-=" || op == "*=" || op == "/="
+    const arithmetic = op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "%="
     const fix = t.forms[operand] == typekey.LIST && op == "+=" ? ": add to a list with xs.push(x), or xs.push(...ys) for a whole list" : ""
     const takes = op == "+=" ? "an int, a float or a string" : arithmetic ? "an int or a float" : "an int"
     diag.reject(t, b, id, `use ${op} on ${takes}, not ${t.types[operand]}${fix}`)
   }
   let value = t.nodes[id].kids[1]
+  if (op == "=" && t.forms[operand] == typekey.OPTIONAL && t.nodes[destination].tag == tag.NAME && t.nodes[s.fn].tag != tag.GLOBAL) {
+    const within = t.nodes[s.fn].kids[t.nodes[s.fn].tag == tag.FN ? 3 : 1]
+    if (after(t, within, id, t.nodes[destination].text, t.plains[typekey.base(t, operand)] != typekey.BOOL) != ASKED) { there(t, value) }
+  }
   const bare = op == "=" && operand == typekey.list(t, typekey.NONE)
   const given = expressions.infer(t, b, s, value, bare || op == "+=" && operand == typekey.STRING ? 0 : moved ? typekey.INT : operand)
   if (bare && b.error == "" && (t.forms[given] != typekey.LIST || !lists.settle(t, destination, given))) {
@@ -492,8 +724,13 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   } else if (op == "+=" && operand == typekey.STRING) {
     expressions.fit(t, b, value, given, operand)
   }
-  if (op == "/=" && !real) {
-    expressions.dividing(t, b, value)
+  if (op == "/=" && operand == typekey.INT && atoms.pointed(t, value) != "") {
+    const site = floats.holder(t, b, destination, syntax.INT, 0)
+    if (floats.fresh(t, site)) {
+      b.floating.set(site, t.nodes[value].tok)
+    } else if (b.divided < 0) {
+      b.divided = value
+    }
   }
   if (t.nodes[destination].tag == tag.NAME) {
     const decl = t.nodes[destination].ref
@@ -551,16 +788,6 @@ function fork(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   expressions.test(t, b, s, condition)
   if (vows.marked(t, id)) {
     vows.pure(t, b, condition)
-  } else if (b.error == "" && t.nodes[condition].tag == tag.BINARY) {
-    const op = t.nodes[condition].text
-    const pair = t.nodes[condition].kids
-    if ((op == "<" || op == "<=" || op == ">" || op == ">=") && t.nodes[pair[0]].ty == typekey.INT && t.nodes[pair[1]].ty == typekey.INT) {
-      const tok = t.nodes[condition].tok
-      const unit = syntax.unit(t, tok)
-      if (t.files[unit].supplied && t.files[unit].path.endsWith(".qk")) {
-        t.orderedTests.set(id, s.fn)
-      }
-    }
   }
   const top = s.top
   const before = s.narrow
@@ -721,6 +948,9 @@ function rescued(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       t.nodes[each].ref = arm
       keys.push(t.types[t.nodes[arm].ty])
     }
+    if (listed.length > 0 && b.error == "") {
+      meets(t, b, handler, keys, needs.gathered(t, b, start, limit))
+    }
     if (listed.length == 0) {
       for (const key of needs.gathered(t, b, start, limit).keys()) {
         if (key.indexOf(".") > 0 && !caught.has(typekey.id(t, b, key))) {
@@ -750,6 +980,17 @@ function rescued(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   s.top = top
   s.narrow = settled
   return ty
+}
+
+function meets(t: schema.Tree, mut b: schema.Table, handler: int, keys: string[], raised: Map<string, bool>) {
+  const at = t.nodes[handler].tok
+  for (const key of keys) {
+    if (raised.has(key) || key.endsWith("Fault") || key.endsWith("Interrupted")) {
+      b.unmet.set(at, false)
+      return
+    }
+  }
+  if (!b.unmet.has(at)) { b.unmet.set(at, true) }
 }
 
 function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
@@ -784,6 +1025,9 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       t.nodes[each].ref = arm
       keys.push(t.types[t.nodes[arm].ty])
     }
+    if (listed.length > 0 && b.error == "") {
+      meets(t, b, handler, keys, needs.gathered(t, b, start, limit))
+    }
     if (listed.length == 0) {
       for (const key of needs.gathered(t, b, start, limit).keys()) {
         if (key.indexOf(".") > 0 && !caught.has(typekey.id(t, b, key))) {
@@ -793,7 +1037,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       last = true
     }
     if (keys.length == 0 && t.nodes[handler].text.startsWith(`[${stmtparse.FINALLY}`)) {
-      t.nodes[id].kids = [body]
+      t.nodes[id].kids = t.nodes[id].kids.slice(0, t.nodes[id].kids.length - 1)
       break
     }
     s.top = top
@@ -802,7 +1046,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     t.nodes[handler].ref = body
     const handled = ast.catchBody(t, handler)
     const clean = b.error == ""
-    const out = walk(t, b, s, handled)
+    const out = walk(t, b, s, handled) & (t.nodes[handler].text.startsWith(stmtparse.STOP) ? -2 : -1)
     if (clean && b.error != "" && keys.length == 0 && b.pending.length == 0) {
       b.deferred = b.deferred < 0 ? handler : b.deferred
       b.empties.push(handler)
@@ -977,8 +1221,17 @@ function firm(t: schema.Tree, decl: int, narrowed: int): bool {
   return t.forms[t.nodes[decl].ty] == typekey.OPTIONAL && narrowed != typekey.NONE && t.forms[narrowed] != typekey.OPTIONAL
 }
 
+function home(t: schema.Tree, b: schema.Table): string | null {
+  return b.mains.length > 0 ? folder(t.files[syntax.unit(t, t.nodes[b.mains[0]].tok)].path) : null
+}
+
+function own(root: string | null, path: string): bool {
+  const dir = folder(path)
+  return root == null || (root == "" ? !dir.startsWith("../") && !dir.startsWith("/") && dir.indexOf(":/") < 0 : dir.startsWith(root))
+}
+
 function remaining(t: schema.Tree, b: schema.Table): int[] {
-  const root: string | null = b.mains.length > 0 ? folder(t.files[syntax.unit(t, t.nodes[b.mains[0]].tok)].path) : null
+  const root = home(t, b)
   let best = -1
   for (const id of b.locals) {
     const n = t.nodes[id]
@@ -986,11 +1239,8 @@ function remaining(t: schema.Tree, b: schema.Table): int[] {
       continue
     }
     const file = t.files[syntax.unit(t, n.tok)]
-    if (file.supplied && file.path.endsWith(".qk")) {
-      const dir = folder(file.path)
-      if (root == null || (root == "" ? !dir.startsWith("../") && !dir.startsWith("/") && dir.indexOf(":/") < 0 : dir.startsWith(root))) {
-        best = id
-      }
+    if (file.supplied && file.path.endsWith(".qk") && own(root, file.path)) {
+      best = id
     }
   }
   return best < 0 ? [] : [best]

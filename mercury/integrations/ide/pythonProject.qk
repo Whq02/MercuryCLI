@@ -15,9 +15,9 @@ type PythonRoot = { root: string, markers: string[] }
 
 type PythonEnvKind = "explicit" | "active-venv" | "conda" | "project-venv" | "system" | "bundled"
 
-type PythonInterpreterResult = { state: "ok", command: string, version: string, envKind: PythonEnvKind, prefix: string, source: string } | { state: "unavailable", detail: string, remedy: string }
+type PythonInterpreterResult = { state: "ok", command: string, version: string, envKind: PythonEnvKind, prefix: string, source: string, unstarted?: bool } | { state: "unavailable", detail: string, remedy: string }
 
-type InterpreterCandidate = { command: string, envKind: PythonEnvKind, source: string }
+type InterpreterCandidate = { command: string, envKind: PythonEnvKind, source: string, unstarted?: bool }
 
 type InterpreterProbe = { ok: bool, version?: string, prefix?: string, command?: string, detail: string }
 
@@ -67,26 +67,61 @@ function stands(dir: string, name: string): bool uses files {
   return true
 }
 
+function marked(dir: string): bool uses files {
+  return [...PROJECT_MARKERS, ".venv", "venv"].some(m => stands(dir, m))
+}
+
+function markersOf(dir: string): string[] uses files {
+  let markers = PROJECT_MARKERS.filter(m => stands(dir, m))
+  if (stands(dir, ".venv")) {
+    markers.push(".venv")
+  } else if (stands(dir, "venv")) {
+    markers.push("venv")
+  }
+  return markers
+}
+
+function belowHome(dir: string, roams: bool): bool uses files, shell {
+  const style = filesPath.style()
+  const home = filesPath.homedir()
+  return roams || (paths.within(style, home, dir) && !paths.within(style, dir, home))
+}
+
 function findPythonProjectRoot(from: string): PythonRoot uses files, shell {
+  const style = filesPath.style()
   const start = filesPath.expandPath(from, filesCwd.getCwd(""))
+  const top = gitRoot.findGitRoot(start)
+  const roams = !paths.within(style, filesPath.homedir(), start)
   let dir = start
   for (let depth = 0; depth < ROOT_WALK_LIMIT; depth += 1) {
-    const parent = paths.dirname(filesPath.style(), dir)
-    if (parent == dir) {
+    const parent = paths.dirname(style, dir)
+    if (parent == dir || (depth > 0 && !(belowHome(dir, roams) && (top == null || paths.within(style, top, dir))))) {
       break
     }
-    let markers = PROJECT_MARKERS.filter(m => stands(dir, m))
-    if (stands(dir, ".venv")) {
-      markers.push(".venv")
-    } else if (stands(dir, "venv")) {
-      markers.push("venv")
-    }
+    const markers = markersOf(dir)
     if (markers.length > 0) {
       return { root: dir, markers }
     }
     dir = parent
   }
   return { root: start, markers: [] }
+}
+
+function markedAbove(root: string): string | null uses files, shell {
+  const style = filesPath.style()
+  const roams = !paths.within(style, filesPath.homedir(), root)
+  let dir = paths.dirname(style, root)
+  for (let depth = 1; depth < ROOT_WALK_LIMIT; depth += 1) {
+    const parent = paths.dirname(style, dir)
+    if (parent == dir || !belowHome(dir, roams)) {
+      return null
+    }
+    if (marked(dir)) {
+      return dir
+    }
+    dir = parent
+  }
+  return null
 }
 
 function findPythonTestFiles(root: string, skipDirs: string[]): string[] uses files {
@@ -172,7 +207,7 @@ function parseInterpreterProbe(command: string, behindShim: bool, ok: bool, stdo
     }
   }
   const lines = stderr.trim().split("\n")
-  const tail = (lines[lines.length - 1] ?? "").slice(0, 160)
+  const tail = utf8.slice((lines[lines.length - 1] ?? ""), 0, 160)
   return { ok: false, detail: `${command}: ${tail != "" ? tail : `probe exited ${status == null ? "null" : String(status)}`}` }
 }
 
@@ -199,8 +234,55 @@ function probeInterpreter(command: string): InterpreterProbe uses files, shell {
   }
 }
 
+function readEnvironment(command: string): InterpreterProbe uses files {
+  const style = filesPath.style()
+  const folder = paths.dirname(style, paths.dirname(style, command))
+  const about = paths.join(style, folder, "pyvenv.cfg")
+  const text = files.read(about) catch {
+    return { ok: false, detail: `${command}: no ${about}` }
+  }
+  let version = ""
+  for (const line of text.split("\n")) {
+    const at = max(0, line.indexOf("="))
+    if (["version", "version_info"].includes(line.slice(0, at).trim())) {
+      version = line.slice(at + 1).trim().split(".").slice(0, 3).join(".")
+    }
+  }
+  return version == "" || !programs.isExecutableFile(command) ? { ok: false, detail: `${command}: ${about} names no Python` } : { ok: true, version, prefix: folder, command, detail: `read ${about} \u{2192} ${version}` }
+}
+
+function sitePackages(prefix: string): string | null uses files {
+  const style = filesPath.style()
+  if (files.system() == "windows") {
+    return paths.join(style, prefix, "Lib\\site-packages")
+  }
+  const versions = files.list(paths.join(style, prefix, "lib")) catch {
+    return null
+  }
+  const named = versions.find(entry => entry.name.startsWith("python3"))
+  return named == null ? null : paths.join(style, prefix, `lib/${named.name}/site-packages`)
+}
+
 function selectionKey(root: string): string uses files, shell {
-  return [root, optionalAdapters.installedOptionalAdapter("python") ?? "", flagRegistry.flagEnv("MERCURY_PYTHON") ?? "", hostEnv.windowVar("VIRTUAL_ENV") ?? "", hostEnv.windowVar("CONDA_PREFIX") ?? "", hostEnv.windowVar("PATH") ?? ""].join("\x00")
+  return [root, trust.hasYes(root) ? "started" : "read", optionalAdapters.installedOptionalAdapter("python") ?? "", flagRegistry.flagEnv("MERCURY_PYTHON") ?? "", hostEnv.windowVar("VIRTUAL_ENV") ?? "", hostEnv.windowVar("CONDA_PREFIX") ?? "", hostEnv.windowVar("PATH") ?? ""].join("\x00")
+}
+
+function environmentFolders(root: string): string[] uses files, shell {
+  const style = filesPath.style()
+  const cwd = filesCwd.getCwd("")
+  let out = [root]
+  let dir = root
+  while (dir != cwd && paths.within(style, cwd, dir)) {
+    dir = paths.dirname(style, dir)
+    out.push(dir)
+  }
+  const above = marked(root) ? null : markedAbove(root)
+  if (above != null && !out.includes(above)) {
+    out.push(above)
+  }
+  const top = gitRoot.findGitRoot(root)
+  const whole = top == null ? null : git.findCanonicalGitRoot(top)
+  return top == null || whole == null || whole == top ? out : [...out, paths.join(style, whole, paths.relative(style, top, root) ?? "."), whole]
 }
 
 function pythonEnvironmentInterpreters(root: string): InterpreterCandidate[] uses files, shell {
@@ -213,10 +295,12 @@ function pythonEnvironmentInterpreters(root: string): InterpreterCandidate[] use
   if (condaPrefix != "") {
     candidates.push({ command: venvPythonPath(condaPrefix), envKind: "conda", source: `$CONDA_PREFIX (${condaPrefix})` })
   }
-  for (const name of [".venv", "venv"]) {
-    const envDir = paths.join(filesPath.style(), root, name)
-    if (stands(envDir, ".")) {
-      candidates.push({ command: venvPythonPath(envDir), envKind: "project-venv", source: `project ${name}/` })
+  for (const folder of environmentFolders(root)) {
+    for (const name of [".venv", "venv"]) {
+      const envDir = paths.join(filesPath.style(), folder, name)
+      if (stands(envDir, ".")) {
+        candidates.push({ command: venvPythonPath(envDir), envKind: "project-venv", source: `project ${name}/`, unstarted: !trust.hasYes(folder) })
+      }
     }
   }
   return candidates
@@ -255,9 +339,9 @@ function selectPythonInterpreter(from: string): PythonInterpreterResult uses fil
   let failures: string[] = []
   let result: PythonInterpreterResult | null = null
   for (const c of interpreterCandidatesFor(root, pin)) {
-    const probe = probeInterpreter(c.command)
+    const probe = c.unstarted == true ? readEnvironment(c.command) : probeInterpreter(c.command)
     if (probe.ok && probe.version && probe.prefix && probe.command) {
-      result = { state: "ok", command: probe.command, version: probe.version, envKind: c.envKind, prefix: probe.prefix, source: c.source }
+      result = { state: "ok", command: probe.command, version: probe.version, envKind: c.envKind, prefix: probe.prefix, source: c.source, unstarted: c.unstarted }
       break
     }
     failures.push(probe.detail)
@@ -268,6 +352,34 @@ function selectPythonInterpreter(from: string): PythonInterpreterResult uses fil
   const chosen = result ?? unavailableInterpreter(pin, failures)
   keepSelection(key, chosen)
   return chosen
+}
+
+function worktreeTwins(root: string, selection: PythonInterpreterResult): string[] uses files, shell {
+  const style = filesPath.style()
+  const top = gitRoot.findGitRoot(root)
+  const main = top == null ? null : git.findCanonicalGitRoot(top)
+  const site = selection.state != "ok" ? null : sitePackages(selection.prefix)
+  if (top == null || main == null || main == top || site == null) {
+    return []
+  }
+  const whole = files.realpath(main) catch { return [] }
+  const entries = files.list(site) catch { return [] }
+  let twins: string[] = []
+  for (const entry of entries.filter(each => each.name.endsWith(".pth"))) {
+    const text = files.read(paths.join(style, site, entry.name)) catch { continue }
+    for (const line of text.split("\n").map(each => each.trim())) {
+      if (line == "" || line.startsWith("#") || line.startsWith("import ") || line.startsWith("import\t")) {
+        continue
+      }
+      const named = files.realpath(line) catch { continue }
+      const twin = paths.within(style, whole, named) ? paths.join(style, top, paths.relative(style, whole, named) ?? ".") : null
+      if (twin == null || !stands(twin, ".") || twins.includes(twin)) {
+        continue
+      }
+      twins.push(twin)
+    }
+  }
+  return twins
 }
 
 function projectPythonDebugAdapter(from: string): dapAdapters.Python uses files, shell {

@@ -8,19 +8,18 @@ type CompanionPoint = { x: float, y: float }
 
 type ToBar = { type: "hello", edge: CompanionEdge, fraction: float, work: CompanionPoint | null, shortcut: string | null } | { type: "lines", items: CompanionLine[] } | { type: "avoid", x: float, y: float } | { type: "pending", id: int } | { type: "accepted", id: int } | { type: "refused", id: int } | { type: "stopped", applied: bool } | { type: "held", active: bool } | { type: "ended" } | { type: "close" }
 
-type FromBar = { type: "ready", input: bool, x: float, y: float } | { type: "invalidated" } | { type: "send", id: int, text: string } | { type: "stop" } | { type: "off" } | { type: "rest", rest: CompanionRest }
+type FromBar = { type: "ready" } | { type: "invalidated" } | { type: "send", id: int, text: string } | { type: "stop" } | { type: "off" } | { type: "rest", rest: CompanionRest }
 
 type BarRead = { kind: "frame", frame: FromBar } | { kind: "refused", refused: string }
 
-const COMPANION_WIRE_VERSION = 5
+const COMPANION_WIRE_VERSION = 6
 const COMPANION_MAX_FRAME_BYTES = 65536
 const COMPANION_MAX_TEXT_BYTES = 4096
-const COMPANION_EDGES = ["top", "bottom", "left", "right"]
 const COMPANION_REST_DEFAULT: CompanionRest = { edge: "bottom", fraction: 0.5 }
 
 function fieldsFromBar(type: string): string[] | null {
   switch (type) {
-    case "ready": return ["input", "x", "y"]
+    case "ready": return []
     case "invalidated": return []
     case "send": return ["id", "text"]
     case "stop": return []
@@ -31,28 +30,10 @@ function fieldsFromBar(type: string): string[] | null {
 }
 
 function sampleKind(type: string, field: string): string {
-  if (field == "input") {
-    return "bool"
-  }
   if (field == "text" || field == "edge") {
     return "string"
   }
   return type == "" ? "" : "number"
-}
-
-function numberOf(value: json.Value): float | null {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "int") {
-    const whole: float = value.int
-    return whole
-  }
-  if (value.kind == "decimal") {
-    const read = parseFloat(value.literal)
-    return read == read && Math.abs(read) < 1e308 ? read : null
-  }
-  return null
 }
 
 function sameKind(kind: string, value: json.Value): bool {
@@ -60,7 +41,7 @@ function sameKind(kind: string, value: json.Value): bool {
     return false
   }
   if (kind == "number") {
-    return numberOf(value) != null
+    return jsonvalue.finiteOf(value) != null
   }
   return value.kind == kind
 }
@@ -80,7 +61,7 @@ function restOf(edge: json.Value, fraction: json.Value): CompanionRest | null {
     return null
   }
   const named = edgeOf(edge.string)
-  const share = numberOf(fraction)
+  const share = jsonvalue.finiteOf(fraction)
   if (named == null || share == null || !(share >= 0.0 && share <= 1.0)) {
     return null
   }
@@ -125,10 +106,7 @@ function readFromBar(line: string): BarRead {
     return { kind: "refused", refused: `${type} carries ${fields.length == 0 ? "nothing" : fields.join(", ")}; it carries ${sample.length == 0 ? "nothing" : sample.join(", ")}` }
   }
   switch (type) {
-    case "ready": {
-      const input = frame.get("input")
-      return { kind: "frame", frame: { type: "ready", input: input != null && input.kind == "bool" && input.bool, x: numberOf(frame.get("x") ?? null) ?? 0.0, y: numberOf(frame.get("y") ?? null) ?? 0.0 } }
-    }
+    case "ready": return { kind: "frame", frame: { type: "ready" } }
     case "invalidated": return { kind: "frame", frame: { type: "invalidated" } }
     case "stop": return { kind: "frame", frame: { type: "stop" } }
     case "off": return { kind: "frame", frame: { type: "off" } }
@@ -150,19 +128,6 @@ function readFromBar(line: string): BarRead {
     return { kind: "refused", refused: "rest names no edge or a fraction outside 0 to 1" }
   }
   return { kind: "frame", frame: { type: "rest", rest } }
-}
-
-function cutToBytes(text: string, bytes: int): string {
-  if (text.length <= bytes) {
-    return text
-  }
-  let end = 0
-  for (let i = 0; i <= bytes && i <= text.length; i += 1) {
-    if (i == text.length || text.charCodeAt(i) < 128 || text.charCodeAt(i) >= 192) {
-      end = i
-    }
-  }
-  return text.slice(0, end)
 }
 
 function point(at: CompanionPoint): json.Value {
@@ -194,7 +159,7 @@ function frameOf(message: ToBar): string {
       for (const item of message.items) {
         let line: Map<string, json.Value> = new Map()
         line.set("mine", { kind: "bool", bool: item.mine })
-        line.set("text", { kind: "string", string: cutToBytes(item.text, COMPANION_MAX_TEXT_BYTES) })
+        line.set("text", { kind: "string", string: strings.head(item.text, COMPANION_MAX_TEXT_BYTES) })
         items.push({ kind: "map", map: line })
       }
       fields.set("items", { kind: "list", list: items })

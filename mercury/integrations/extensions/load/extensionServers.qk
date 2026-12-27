@@ -8,9 +8,9 @@ function substitute(ext: activeExtensions.ActiveExtension, text: string): string
 function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Loaded uses files, shell, random {
   let out: Map<string, mcpServerRecords.ServerConfig> = new Map()
   let warnings: string[] = []
-  for (const ext of active.filter(each => extensionRecords.flag(each.switches, "servers"))) {
+  for (const ext of active.filter(each => jsonvalue.isTrue(each.switches.get("servers")))) {
     const id = ext.entry.id
-    const name = extensionManifest.textOf(ext.manifest, "name")
+    const name = wirecore.text(ext.manifest, "name")
     if (id == mediaSettings.MEDIA_EXTENSION_ID) {
       const media = mediaSettings.readMediaSettings()
       if (!(media.enabled ?? false)) {
@@ -60,7 +60,10 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
         let env: Map<string, string> = new Map()
         env.set("MERCURY_EXTENSION_ROOT", ext.root)
         env.set("MERCURY_EXTENSION_DATA", dataDir)
-        for (const [key, value] of extensionOptions.optionEnv(ext.options)) {
+        const declared = extensionRecords.textOr(server.config, "command")
+        const own = declared == extensionContributions.PROGRAM_TEMPLATE
+        const shipped = own && ext.entry.home == "bundled"
+        for (const [key, value] of shipped ? new Map<string, string>() : extensionOptions.optionEnv(ext.options)) {
           env.set(key, value)
         }
         for (const [key, value] of jsonvalue.mapOf(server.config.get("env"))) {
@@ -69,7 +72,6 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
           }
           env.set(key, substitute(ext, value.string))
         }
-        const declared = extensionRecords.textOr(server.config, "command")
         const carried = declared == "${MERCURY_NODE}"
         if (carried) {
           const libraries = optionalAdapters.nodeLibraryPath()
@@ -78,9 +80,16 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
           }
         }
         config.type = "stdio"
-        config.command = carried ? extensionContributions.nodeCommand() : declared == extensionContributions.PROGRAM_TEMPLATE ? shell.program() : substitute(ext, declared)
-        config.args = extensionManifest.strings(server.config.get("args")).map(arg => substitute(ext, arg))
+        config.command = carried ? extensionContributions.nodeCommand() : own ? shell.program() : substitute(ext, declared)
+        config.args = jsonvalue.strings(server.config.get("args")).map(arg => substitute(ext, arg))
         config.env = env
+        if (server.config.has("cwd")) {
+          config.cwd = substitute(ext, extensionRecords.textOr(server.config, "cwd"))
+        }
+        if (shipped) {
+          config.shipped = true
+          config.bundledBootstrap = bundledServers.manifest(config.args.at(0) ?? "")
+        }
       } else {
         let headers: Map<string, string> = new Map()
         for (const [key, value] of jsonvalue.mapOf(server.config.get("headers"))) {
@@ -94,10 +103,6 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
         config.headers = headers.size > 0 ? headers : null
       }
       config.extensionSource = id
-      const bootstrap = ext.entry.home == "bundled" ? bundledContent.BUNDLED_METADATA.find(each => each.name == name)?.bootstrap ?? "" : ""
-      if (bootstrap != "") {
-        config.bundledBootstrap = bootstrap
-      }
       out.set(server.runtimeName, config)
     }
   }

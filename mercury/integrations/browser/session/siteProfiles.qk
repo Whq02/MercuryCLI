@@ -1,0 +1,552 @@
+type Given = { state: Map<string, string>, from: Map<string, string>, own: Map<string, string> }
+
+type Left = { folder: string, lock: int, later: bool }
+
+type Seat = { folder: string, from: string | null, held: Entry[], made: bool, given: Given, left: Left[] }
+
+type Entry = { key: string, value: string, cookie: json.Value }
+
+const BUSY = -2
+const UNHELD = -1
+const STARTING_MS = 5000
+const KNOCK_MS = 1000
+const FURNISH_MS = 10000
+const UNREAD_MS = 86400000
+const COPIES = 3
+const LOCK = "mercury-in-use"
+const GIVEN = "mercury-given"
+const PORT = "DevToolsActivePort"
+const DATABASES = "IndexedDB"
+const STORED = ["LocalStorage", "LocalStorage-wal", "Local Storage", DATABASES]
+const EARLIER = ["Sessions", "Sessions_Encrypted", "Current Session", "Current Tabs", "Last Session", "Last Tabs"]
+const DOWNLOADED = ["History", "History-journal", "History-wal", "History-shm"]
+const COOKIE = ["name", "value", "domain", "path", "httpOnly", "secure", "sameSite", "priority", "sourceScheme", "sourcePort", "partitionKey"]
+const BLANK_ORIGIN = "null"
+const EMPTY_PAGE = "<link rel=\"icon\" href=\"data:,\">"
+const READ_ITEMS = "JSON.stringify(Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at)).map((key) => [JSON.stringify(key), JSON.stringify(localStorage.getItem(key))]))"
+const WRITE_ITEMS = "((items) => { for (const [key, value] of items) { try { localStorage.setItem(JSON.parse(key), JSON.parse(value)); } catch {} } return 'written'; })"
+
+function folderOf(urlOrOrigin: string): string | null uses files, shell {
+  if (urlOrOrigin.trim() == "") {
+    return null
+  }
+  for (const c of urlOrOrigin.bytes()) {
+    if (c == 32 || c == 9 || c == 10 || c == 13 || c == 12 || c == 11 || c == 59 || c == 34 || c == 39 || c == 92) {
+      return null
+    }
+  }
+  const origin = owners.originOf(urlOrOrigin)
+  if (!origin.startsWith("http://") && !origin.startsWith("https://")) {
+    return null
+  }
+  const u = owners.parseUrl(origin)
+  if (u == null || owners.originOf(origin) != origin || u.host == "" || u.host.includes("..")) {
+    return null
+  }
+  const scheme = u.scheme == "https" ? "https" : "http"
+  let host = ""
+  let run = false
+  for (const piece of u.host.toLowerCase()) {
+    const c = piece.charCodeAt(0)
+    const kept = piece.length == 1 && (c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 46 || c == 45)
+    if (kept) {
+      host += piece
+      run = false
+    } else if (!run) {
+      host += "_"
+      run = true
+    }
+  }
+  while (host.startsWith(".")) {
+    host = host.slice(1)
+  }
+  while (host.endsWith(".")) {
+    host = host.slice(0, host.length - 1)
+  }
+  if (host == "") {
+    return null
+  }
+  const port = u.port == "" ? "" : `-${u.port}`
+  return filesPath.join(filesPath.join(settings.home() ?? ".", "browser-profiles"), `${scheme}-${host}${port}`.slice(0, 100))
+}
+
+function mineAlone(folder: string): bool uses files {
+  if (files.system() == "windows") {
+    return true
+  }
+  try {
+    files.chmod(folder, 0o700)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function held(folder: string): int uses files {
+  try {
+    folders.make(folder)
+    mineAlone(paths.dirname(filesPath.style(), folder))
+    mineAlone(folder)
+    return files.lock(filesPath.join(folder, LOCK))
+  } catch (e: files.Locked) {
+    return BUSY
+  } catch (e: files.NotFound | files.Denied) {
+    return UNHELD
+  }
+}
+
+function unhold(lock: int) uses files {
+  if (lock >= 0) {
+    files.unlock(lock)
+  }
+}
+
+function take(owner: string, base: string, origin: string): Seat uses files, network, clock, random, secrets {
+  const made = !folders.exists(base)
+  const until = clock.awake() + STARTING_MS
+  let lock = held(base)
+  let there: Entry[] | null = null
+  while (lock == BUSY && there == null && clock.awake() < until) {
+    there = running(base, origin)
+    if (there == null) {
+      clock.sleep(20)
+      lock = held(base)
+    }
+  }
+  const left = leftBeside(base, lastUse(base))
+  if (lock != BUSY) {
+    browserActor.holdProfile(owner, base, lock)
+    databasesBack(base, base, left)
+    return { folder: base, from: null, held: [], made, given: nothing(), left }
+  }
+  let n = 2
+  while (true) {
+    const folder = `${base}+${n}`
+    n += 1
+    const own = held(folder)
+    if (own == BUSY) {
+      continue
+    }
+    if (folders.exists(filesPath.join(folder, GIVEN)) || !emptied(folder)) {
+      unhold(own)
+      continue
+    }
+    browserActor.holdProfile(owner, folder, own)
+    stored(base, folder)
+    const given: Given = { ...nothing(), from: databases(base), own: databases(folder) }
+    databasesBack(folder, base, left)
+    return { folder, from: base, held: there ?? [], made: true, given, left }
+  }
+}
+
+function nothing(): Given {
+  return { state: new Map(), from: new Map(), own: new Map() }
+}
+
+function databases(folder: string): Map<string, string> uses files {
+  const root = filesPath.join(filesPath.join(folder, "Default"), DATABASES)
+  let marks: Map<string, string> = new Map()
+  for (const name of named(root)) {
+    marks.set(name, facts(filesPath.join(root, name)))
+  }
+  return marks
+}
+
+function databasesBack(folder: string, base: string, left: Left[]) uses files {
+  const target = filesPath.join(filesPath.join(folder, "Default"), DATABASES)
+  let taken: string[] = []
+  for (const each of left) {
+    const given = givenTo(each.folder)
+    const now = databases(base)
+    for (const [name, mark] of databases(each.folder)) {
+      if (mark == given.own.get(name) || now.get(name) != given.from.get(name) || taken.includes(name)) {
+        continue
+      }
+      taken.push(name)
+      if (made(target) && cleared(filesPath.join(target, name))) {
+        copied(filesPath.join(filesPath.join(filesPath.join(each.folder, "Default"), DATABASES), name), filesPath.join(target, name))
+      }
+    }
+  }
+}
+
+function named(folder: string): string[] uses files {
+  const entries = files.list(folder) catch {
+    return []
+  }
+  return entries.map(entry => entry.name)
+}
+
+function cleared(path: string): bool uses files {
+  try {
+    folders.remove(path)
+    return true
+  } catch (e: files.Denied) {
+    return false
+  }
+}
+
+function emptied(folder: string): bool uses files {
+  return named(folder).filter(name => name != LOCK && !cleared(filesPath.join(folder, name))).length == 0
+}
+
+function vanished(folder: string): bool uses files {
+  try {
+    files.remove(filesPath.join(folder, LOCK))
+    files.remove(folder)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function gone(folder: string, lock: int) uses files {
+  const empty = cleared(filesPath.join(folder, GIVEN)) && emptied(folder)
+  const away = empty && vanished(folder)
+  unhold(lock)
+  if (empty && !away) {
+    vanished(folder)
+  }
+}
+
+function facts(path: string): string uses files {
+  const stat = files.stat(path) catch {
+    return ""
+  }
+  if (stat.kind != "folder") {
+    return stat.size == 0 ? "" : `${stat.modified} ${stat.size}`
+  }
+  let said: string[] = []
+  for (const name of named(path)) {
+    const each = name.endsWith("-shm") || name == "LOCK" ? "" : facts(filesPath.join(path, name))
+    if (each != "") {
+      said.push(`${name} ${each}`)
+    }
+  }
+  return said.join("\n")
+}
+
+function made(folder: string): bool uses files {
+  try {
+    folders.make(folder)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function copied(from: string, to: string): bool uses files {
+  if (folders.folder(from)) {
+    return made(to) && named(from).every(name => name == "LOCK" || copied(filesPath.join(from, name), filesPath.join(to, name)))
+  }
+  try {
+    files.copy(from, to)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function stored(from: string, to: string) uses files {
+  const source = filesPath.join(from, "Default")
+  const target = filesPath.join(to, "Default")
+  if (!made(target)) {
+    return
+  }
+  for (let copy = 0; copy < COPIES; copy += 1) {
+    const before = STORED.map(name => facts(filesPath.join(source, name))).join("\n")
+    for (const name of STORED) {
+      if (cleared(filesPath.join(target, name)) && !copied(filesPath.join(source, name), filesPath.join(target, name))) {
+        cleared(filesPath.join(target, name))
+      }
+    }
+    if (STORED.map(name => facts(filesPath.join(source, name))).join("\n") == before) {
+      return
+    }
+  }
+}
+
+function readied(folder: string, downloads: bool) uses files {
+  owners.removeSocket(owners.socketOf(folder))
+  for (const lock of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+    browserTransfers.removeQuietly(filesPath.join(folder, lock))
+  }
+  for (const name of downloads ? EARLIER.concat(DOWNLOADED) : EARLIER) {
+    cleared(filesPath.join(filesPath.join(folder, "Default"), name))
+  }
+}
+
+function onSite(mut line: cdpLine.Line, page: string, origin: string): string uses network, clock, random, secrets {
+  const session = page == "" ? "" : cdpLine.sessionOn(line, page)
+  if (session == "") {
+    return ""
+  }
+  cdpLine.ask(line, session, "Network.enable", "{}")
+  cdpLine.ask(line, session, "Network.setBypassServiceWorker", `{"bypass":true}`)
+  cdpLine.ask(line, session, "Fetch.enable", "{}")
+  const request = cdpLine.hear(line, cdpLine.send(line, session, "Page.navigate", `{"url":${wirecore.quote(`${origin}/`)}}`), session).paused
+  if (request != "") {
+    cdpLine.ask(line, session, "Fetch.fulfillRequest", `{"requestId":${wirecore.quote(request)},"responseCode":200,"responseHeaders":[{"name":"Content-Type","value":"text/html"}],"body":${wirecore.quote(wirebase64.encode(EMPTY_PAGE.bytes()))}}`)
+  }
+  if (request != "" && arrived(line, session, origin)) {
+    return session
+  }
+  offSite(line, session)
+  return ""
+}
+
+function arrived(mut line: cdpLine.Line, session: string, origin: string): bool uses network, clock, random, secrets {
+  const until = min(line.until, clock.awake() + cdpLine.ANSWER_MS)
+  while (line.wire.open && clock.awake() < until) {
+    if (cdpLine.evaluated(line, session, "location.origin") == origin) {
+      return true
+    }
+    clock.sleep(2)
+  }
+  return false
+}
+
+function offSite(mut line: cdpLine.Line, session: string) uses network, clock, random, secrets {
+  if (session == "") {
+    return
+  }
+  cdpLine.ask(line, session, "Fetch.disable", "{}")
+  cdpLine.ask(line, session, "Page.navigate", `{"url":"about:blank"}`)
+  if (arrived(line, session, BLANK_ORIGIN)) {
+    cdpLine.ask(line, session, "Page.resetNavigationHistory", "{}")
+  }
+  cdpLine.ask(line, "", "Target.detachFromTarget", `{"sessionId":${wirecore.quote(session)}}`)
+}
+
+function itemsOn(mut line: cdpLine.Line, session: string): Entry[] | null uses network, clock, random, secrets {
+  const items = json.parse<string[][]>(session == "" ? "" : cdpLine.evaluated(line, session, READ_ITEMS)) catch {
+    return null
+  }
+  return items.filter(item => item.length == 2).map(item => ({ key: item[0], value: item[1], cookie: null }))
+}
+
+function itemsAt(mut line: cdpLine.Line, origin: string): Entry[] | null uses network, clock, random, secrets {
+  const there = cdpLine.pages(line).find(info => owners.originOf(wirecore.text(info, "url")) == origin)
+  return there == null ? null : itemsOn(line, cdpLine.sessionOn(line, wirecore.text(there, "targetId")))
+}
+
+function cookiesOf(answer: json.Value): Entry[] {
+  let out: Entry[] = []
+  for (const cookie of cdp.list(answer, "cookies")) {
+    let fields: Map<string, json.Value> = new Map()
+    for (const name of COOKIE) {
+      const value = wirecore.at(cookie, name)
+      if (value == null) {
+        continue
+      }
+      fields.set(name, value)
+    }
+    const ends = wirecore.at(cookie, "expires")
+    if (ends != null && !wirecore.isTrue(cookie, "session")) {
+      fields.set("expires", ends)
+    }
+    const key = ["name", "domain", "path"].map(name => wirecore.text(cookie, name)).concat([json.stringify(wirecore.at(cookie, "partitionKey"))])
+    out.push({ key: `cookie ${json.stringify(key)}`, value: wirecore.text(cookie, "value"), cookie: { kind: "map", map: fields } })
+  }
+  return out
+}
+
+function cookies(mut line: cdpLine.Line): Entry[] | null uses network, clock, random, secrets {
+  const answer = cdpLine.ask(line, "", "Storage.getCookies", "{}")
+  return answer == null ? null : cookiesOf(answer)
+}
+
+function whole(cookies: Entry[] | null, items: Entry[] | null): Entry[] | null {
+  return cookies == null || items == null ? null : cookies.concat(items)
+}
+
+function give(mut line: cdpLine.Line, session: string, entries: Entry[]) uses network, clock, random, secrets {
+  const cookies = entries.filter(entry => entry.cookie != null).map(entry => json.stringify(entry.cookie))
+  if (cookies.length > 0 && cdpLine.ask(line, "", "Storage.setCookies", `{"cookies":[${cookies.join(",")}]}`) == null) {
+    for (const cookie of cookies) {
+      cdpLine.ask(line, "", "Storage.setCookies", `{"cookies":[${cookie}]}`)
+    }
+  }
+  const items = entries.filter(entry => entry.cookie == null).map(entry => json.stringify([entry.key, entry.value]))
+  if (items.length > 0 && session != "") {
+    cdpLine.evaluated(line, session, `${WRITE_ITEMS}([${items.join(",")}])`)
+  }
+}
+
+function mark(text: string): string {
+  return numerals.hex(shash256.digestText(text)).slice(0, 32)
+}
+
+function marksOf(entries: Entry[]): Map<string, string> {
+  let marks: Map<string, string> = new Map()
+  for (const entry of entries) {
+    marks.set(mark(entry.key), mark(entry.value))
+  }
+  return marks
+}
+
+function noted(folder: string, given: Given): bool uses files {
+  try {
+    files.write(filesPath.join(folder, GIVEN), json.stringify(given))
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function givenTo(folder: string): Given uses files {
+  try {
+    return json.parse<Given>(files.read(filesPath.join(folder, GIVEN)))
+  } catch {
+    return nothing()
+  }
+}
+
+function running(folder: string, origin: string): Entry[] | null uses files, network, clock, random, secrets {
+  const text = files.read(filesPath.join(folder, PORT)) catch {
+    return null
+  }
+  const named = text.split("\n")
+  if (named.length < 2) {
+    return null
+  }
+  let line: cdpLine.Line = { wire: cdpSocket.open(parseInt(named[0].trim()) ?? 0, named[1].trim(), KNOCK_MS), next: 1, until: clock.awake() + cdpLine.ANSWER_MS }
+  const held = cookies(line)
+  const items = held == null ? null : itemsAt(line, origin)
+  let wire = line.wire
+  cdpSocket.close(wire)
+  return held == null ? null : held.concat(items ?? [])
+}
+
+function lastUse(folder: string): int uses files {
+  let last = 0
+  for (const name of ["Default/Cookies", "Default/Network/Cookies"]) {
+    const used = files.stat(filesPath.join(folder, name)).modified catch {
+      continue
+    }
+    last = max(last, used)
+  }
+  return last
+}
+
+function leftBeside(base: string, used: int): Left[] uses files {
+  const root = paths.dirname(filesPath.style(), base)
+  const head = `${paths.basename(filesPath.style(), base)}+`
+  let out: Left[] = []
+  for (const name of named(root)) {
+    if (!name.startsWith(head)) {
+      continue
+    }
+    const folder = filesPath.join(root, name)
+    const lock = held(folder)
+    if (lock == BUSY) {
+      continue
+    }
+    if (folders.exists(filesPath.join(folder, GIVEN))) {
+      out.push({ folder, lock, later: lastUse(folder) > used })
+    } else {
+      gone(folder, lock)
+    }
+  }
+  return out
+}
+
+function readLeft(folder: string, origin: string, executable: string, args: string[], until: clock.Awake): Entry[] | null uses files, network, shell, clock, random, secrets {
+  const left = until - clock.awake()
+  if (left <= 0) {
+    return null
+  }
+  readied(folder, false)
+  const launched = cdpLaunch.launch(executable, args, sessionLaunch.IGNORED_DEFAULTS, folder, "", true, left) catch (e: cdpLaunch.LaunchFailed) {
+    return null
+  }
+  let line: cdpLine.Line = { wire: launched.wire, next: 1, until }
+  const state = whole(cookies(line), itemsOn(line, onSite(line, cdpLine.firstPage(line), origin)))
+  let wire = line.wire
+  shell.stop(launched.child)
+  cdpSocket.gone(wire)
+  cdpLaunch.cleared(launched.tempDir, launched.logFile)
+  return state
+}
+
+function furnish(mut line: cdpLine.Line, page: string, seat: Seat, origin: string, executable: string, args: string[]) uses files, network, shell, clock, random, secrets {
+  const from = seat.from
+  if (from == null && seat.left.length == 0) {
+    return
+  }
+  line.until = clock.awake() + FURNISH_MS
+  const session = onSite(line, page, origin)
+  give(line, session, seat.held)
+  const state = whole(cookies(line), itemsOn(line, session))
+  let mine = marksOf(state ?? [])
+  if (from != null) {
+    noted(seat.folder, { ...seat.given, state: mine })
+  }
+  for (const each of seat.left) {
+    const theirs = state == null ? null : readLeft(each.folder, origin, executable, args, line.until)
+    if (theirs == null) {
+      if (state == null || lastUse(each.folder) > clock.now() - UNREAD_MS) {
+        unhold(each.lock)
+      } else {
+        gone(each.folder, each.lock)
+      }
+      continue
+    }
+    const given = givenTo(each.folder).state
+    const brought = theirs.filter(entry => comesOver(entry, mine, given, each.later))
+    give(line, session, brought)
+    for (const entry of brought) {
+      mine.set(mark(entry.key), mark(entry.value))
+    }
+    gone(each.folder, each.lock)
+  }
+  offSite(line, session)
+}
+
+function comesOver(entry: Entry, mine: Map<string, string>, given: Map<string, string>, later: bool): bool {
+  const key = mark(entry.key)
+  const theirs = mark(entry.value)
+  const was = given.get(key) ?? ""
+  const own = mine.get(key) ?? ""
+  return theirs != was && theirs != own && (own == was || later)
+}
+
+function unchanged(mut w: sessionShapes.World, h: int): bool uses files, network, clock, random, secrets
+  requires h >= 0 && h < w.holds.length
+{
+  const folder = w.holds[h].profileDir
+  const origin = w.holds[h].profileOrigin
+  if (folder == null || origin == null || !w.holds[h].connected || !folders.exists(filesPath.join(folder, GIVEN))) {
+    return false
+  }
+  let line: cdpLine.Line = { wire: w.holds[h].wire, next: w.holds[h].seq, until: clock.awake() + cdpLine.ANSWER_MS }
+  const now = whole(cookies(line), itemsAt(line, origin))
+  w.holds[h].wire = line.wire
+  w.holds[h].seq = line.next
+  if (now == null) {
+    return false
+  }
+  const given = givenTo(folder).state
+  return now.every(entry => given.get(mark(entry.key)) == mark(entry.value))
+}
+
+function leave(owner: string, folder: string, same: bool) uses files {
+  const lock = browserActor.releaseProfile(owner, folder)
+  const own = givenTo(folder).own
+  let kept = !same
+  for (const [name, mark] of databases(folder)) {
+    kept = kept || own.get(name) != mark
+  }
+  if (kept) {
+    unhold(lock)
+  } else {
+    gone(folder, lock)
+  }
+}
+
+function dropped(owner: string, seat: Seat) uses files {
+  leave(owner, seat.folder, seat.from != null)
+  for (const each of seat.left) {
+    unhold(each.lock)
+  }
+}

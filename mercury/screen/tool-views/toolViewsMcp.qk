@@ -62,6 +62,22 @@ function trySlackSendCompact(raw: string | null, count: int, input: json.Value):
 
 const SLACK_PERMALINK = regex.compile("^https://[a-z0-9-]+\\.slack\\.com/archives/([A-Z0-9]+)/p\\d+$", "")
 
+function shownResult(blocks: dialog.Block[]): json.Value {
+  let parts: json.Value[] = []
+  for (const block of blocks) {
+    parts.push({ kind: "map", map: block.kind == "text" ? { type: "text", text: block.text } : { type: "image" } })
+  }
+  return { kind: "map", map: { shown: { kind: "list", list: parts } } }
+}
+
+function renderShown(parts: json.Value[], verbose: bool, width: int): string[] {
+  let rows: string[] = []
+  for (const part of parts) {
+    rows.push(...(wirecore.text(part, "type") == "image" ? MessageResponse.MessageResponse("[Image]", width, 1) : OutputLine.OutputLine(wirecore.text(part, "text"), verbose, -1, width)))
+  }
+  return rows
+}
+
 function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, text: string, blocks: dialog.Block[], input: json.Value, verbose: bool, width: int): string[] {
   const raw = candidateText(output, text, blocks)
   if (!verbose) {

@@ -2,13 +2,13 @@ const MAX_CAUSE_HOPS = 5
 const RING_MAX = 8
 const RECENT_WINDOW_MS = 20000
 
-type Detail = { code: string, syscall: string, errno: int | null }
+type Detail = { code: string, syscall: string }
 type Failure = { detail: Detail, ts: int }
 
 let failures: Failure[] = []
 
 function deepestErrorDetail(fault: dialog.Fault): Detail {
-  let detail: Detail = { code: fault.code ?? "", syscall: "", errno: null }
+  let detail: Detail = { code: fault.code ?? "", syscall: "" }
   const reason = fault.reason ?? ""
   if (!reason.startsWith("{")) { return detail }
   let cause = wirecore.parse(reason)
@@ -19,7 +19,7 @@ function deepestErrorDetail(fault: dialog.Fault): Detail {
     const errno = wirecore.at(cause, "errno")
     if (code != "") { detail.code = code }
     if (syscall != "") { detail.syscall = syscall }
-    if (errno != null && errno.kind == "int") { detail.errno = errno.int }
+    if (errno != null && errno.kind == "int") { }
     cause = wirecore.at(cause, "cause")
   }
   return detail
@@ -41,4 +41,3 @@ const STALE_SOCKET_CODES = ["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CL
 function isStaleSocketCode(code: string | null): bool {
   return code != null && STALE_SOCKET_CODES.includes(code)
 }
-

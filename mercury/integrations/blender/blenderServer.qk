@@ -32,11 +32,11 @@ const CHANGES = "{\"readOnlyHint\":false,\"destructiveHint\":false,\"openWorldHi
 
 const DESTROYS = "{\"readOnlyHint\":false,\"destructiveHint\":true,\"openWorldHint\":false}"
 
-const BLEND = `"blend":{"type":"string","description":${json.stringify(jsonvalue.text(blenderWords.FIELD_BLEND.text))}}`
+const BLEND = `"blend":{"type":"string","description":${json.stringify(jsonvalue.text(blenderWords.FIELD_BLEND))}}`
 
-const SHOW_PICTURES = `"show":{"type":"array","maxItems":4,"items":{"anyOf":[{"type":"string"},{"type":"object","properties":{"path":{"type":"string"},"crop":{"type":"array","items":{"type":"integer"},"minItems":4,"maxItems":4},"scale":{"type":"number","minimum":1}},"required":["path"],"additionalProperties":false}]},"description":${json.stringify(jsonvalue.text(blenderWords.FIELD_SHOW_PICTURES.text))}}`
+const SHOW_PICTURES = `"show":{"type":"array","maxItems":4,"items":{"anyOf":[{"type":"string"},{"type":"object","properties":{"path":{"type":"string"},"crop":{"type":"array","items":{"type":"integer"},"minItems":4,"maxItems":4},"scale":{"type":"number","minimum":1}},"required":["path"],"additionalProperties":false}]},"description":${json.stringify(jsonvalue.text(blenderWords.FIELD_SHOW_PICTURES))}}`
 
-const SHOW_RENDER = `"show":{"type":"boolean","description":${json.stringify(jsonvalue.text(blenderWords.FIELD_SHOW_RENDER.text))}}`
+const SHOW_RENDER = `"show":{"type":"boolean","description":${json.stringify(jsonvalue.text(blenderWords.FIELD_SHOW_RENDER))}}`
 
 function specs(): Spec[] uses shell, files, clock, random, screen {
   return [
@@ -61,16 +61,6 @@ function schemaOf(spec: Spec): json.Value {
 function argText(args: Map<string, json.Value> | null, key: string): string | null {
   const value = args?.get(key)
   return value != null && value.kind == "string" ? value.string : null
-}
-
-function numberOf(value: json.Value): float | null {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "int") {
-    return value.int
-  }
-  return value.kind == "decimal" ? float(value.literal) : null
 }
 
 function entryOf(value: json.Value): ShowEntry | null {
@@ -99,7 +89,7 @@ function entryOf(value: json.Value): ShowEntry | null {
   }
   const scale = value.map.get("scale")
   if (scale != null) {
-    const given = numberOf(scale)
+    const given = jsonvalue.floatOf(scale)
     if (given == null || given < 1.0) {
       return null
     }
@@ -156,20 +146,20 @@ function readShown(entries: ShowEntry[], before: (Stamp | null)[]): Shown[] uses
   for (let index = 0; index < targets.length; index += 1) {
     const file = targets[index]
     const entry = entries[index]
-    let after: Stamp | null = null
+    let written: judgedFile.File | null = null
     try {
-      const stat = files.stat(file)
-      after = stat.kind == "file" ? { modified: stat.modified, changed: stat.changed, size: stat.size } : null
+      written = judgedFile.own(file)
     } catch (e: files.NotFound) {
     } catch (e: files.Denied) {
       parts.push({ kind: "note", text: `show: ${entry.path}: ${readCall.deniedWords(e)}` })
       continue
     }
-    if (after == null) {
+    if (written == null || written.stat.kind != "file") {
       parts.push({ kind: "note", text: `show: ${entry.path} was not written` })
       continue
     }
-    if (!readCallTarget.hasImageSignature(file)) {
+    const after = written.stat
+    if (!readCallTarget.imageHeader(written.head)) {
       parts.push({ kind: "note", text: `show: ${entry.path} is not a picture (png, jpeg, gif or webp)` })
       continue
     }
@@ -178,17 +168,14 @@ function readShown(entries: ShowEntry[], before: (Stamp | null)[]): Shown[] uses
     let crop = entry.crop
     const asked = entry.scale
     if (crop.length == 0 && asked != null && asked != 1.0) {
-      const bytes = files.read(file) catch {
-        ""
-      }
-      const header = imageProcessorJs.imageDimensionsFromHeader(bytes)
+      const header = imageProcessorJs.imageDimensionsFromHeader(judgedFile.whole(written).text)
       if (header != null) {
         crop = [0, 0, header.width, header.height]
       }
     }
     const scale = crop.length == 0 ? 1.0 : asked ?? 1.0
     try {
-      const read = readImage.readImageWithTokenBudget(file, fileReadLimits.getDefaultFileReadingLimits().maxTokens, crop, scale, "", null)
+      const read = readImage.readImageWithTokenBudget(written, fileReadLimits.getDefaultFileReadingLimits().maxTokens, crop, scale, "", null)
       let captions = readImage.imageReadCaptions(file, read.dimensions, read.cropped, scale)
       if (captions.length == 0) {
         captions.push(`[Image source: ${file}]`)
@@ -299,7 +286,7 @@ function scriptAsBridgeSource(script: string, argv: string[]): string {
   return [
     "def _mercury_run_script():",
     "    import sys, types",
-    `    script = ${blenderProtocol.quoted(script)}`,
+    `    script = ${json.stringify(script)}`,
     "    saved = sys.argv",
     "    saved_main = sys.modules.get(\"__main__\")",
     "    main = types.ModuleType(\"__main__\")",
@@ -409,7 +396,7 @@ function runOp(op: string, args: Map<string, json.Value> | null, mut trace: Trac
   const events = blenderBridge.drainEvents()
   if (events.length > 0) {
     const shown = events.slice(max(0, events.length - 8))
-    text += `\n\nevents (${events.length}):\n${shown.map(e => `  ${e.event}: ${blenderProtocol.formatResult(e.data).slice(0, 200)}`).join("\n")}`
+    text += `\n\nevents (${events.length}):\n${shown.map(e => `  ${e.event}: ${utf8.slice(blenderProtocol.formatResult(e.data), 0, 200)}`).join("\n")}`
   }
   return `road: bridge (127.0.0.1:${port})\n${text}`
 }
@@ -422,13 +409,6 @@ function shownAfter(op: string, entries: ShowEntry[], before: (Stamp | null)[], 
     return trace.taken ? [{ kind: "note", text: `show: the picture is not written yet; it will land at ${showTargets(entries)[0]}` }] : []
   }
   return readShown(entries, before)
-}
-
-function textBlock(text: string): json.Value {
-  let block: Map<string, json.Value> = new Map()
-  block.set("type", jsonvalue.text("text"))
-  block.set("text", jsonvalue.text(text))
-  return jsonvalue.map(block)
 }
 
 function imageBlock(media: string, data: string): json.Value {
@@ -465,7 +445,7 @@ function call(params: json.Value): Served uses files, shell, network, clock, ran
   if (op == "python_run") {
     const problem = pythonRunShapeProblem(args)
     if (problem != "") {
-      return toolAnswer([textBlock(problem)], true)
+      return toolAnswer([wirecore.textBlock(problem)], true)
     }
   }
   const entries = showEntriesOf(op, args)
@@ -479,12 +459,12 @@ function call(params: json.Value): Served uses files, shell, network, clock, ran
   } catch (e: files.Denied) {
     text = `${op} failed: ${readCall.deniedWords(e)}\nhint: ${blenderBridge.hint(blenderProject.bridgePort())}`
   }
-  let content = [textBlock(text)]
+  let content = [wirecore.textBlock(text)]
   for (const part of shownAfter(op, entries, before, trace)) {
     match (part) {
-      { kind: "note", text } => content.push(textBlock(text))
+      { kind: "note", text } => content.push(wirecore.textBlock(text))
       { kind: "picture", caption, media, data } => {
-        content.push(textBlock(caption))
+        content.push(wirecore.textBlock(caption))
         content.push(imageBlock(media, data))
       }
     }
@@ -518,7 +498,7 @@ function initialized(params: json.Value): json.Value {
   result.set("protocolVersion", jsonvalue.text(protocolClient.SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : protocolClient.LATEST_PROTOCOL_VERSION))
   result.set("capabilities", jsonvalue.map(caps))
   result.set("serverInfo", jsonvalue.map(info))
-  result.set("instructions", jsonvalue.text(blenderWords.INSTRUCTIONS.text))
+  result.set("instructions", jsonvalue.text(blenderWords.INSTRUCTIONS))
   return jsonvalue.map(result)
 }
 

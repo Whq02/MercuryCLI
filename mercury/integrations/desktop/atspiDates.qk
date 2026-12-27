@@ -1,0 +1,238 @@
+const DATE_KIND = "date editor"
+const PART_KIND = "spin button"
+const DATE_NAME = "AXDateField"
+const CLOCK_PARTS = [dateParts.HOUR, dateParts.MINUTE, dateParts.SECOND]
+const PARTS_DEEP = 6
+const HELD_WAIT_MS = 600
+const HELD_POLL_MS = 10
+const NOON = 12
+const PART_WORDS = "valuetext"
+const HALF_KIND = "entry"
+const HALF_CLASS = "datetime-edit-field"
+const HALF_BLANK = "--"
+const INPUT_KIND = "text-input-type"
+const CLOCK_KIND = "time"
+const CLOCK_NAME = "AXGroup"
+const CLOCK_MOST = 8
+
+type Hands = { type: (words: string) => void uses files, shell, network, clock fails atspiDesktop.SpiFault, press: (key: string) => void uses files, shell, network, clock fails atspiDesktop.SpiFault, front: () => void uses files, shell, network, clock fails atspiDesktop.SpiFault }
+
+function wordsOf(mosts: int[], own: int[]): string | null {
+  const kinds = dateParts.partsBy(mosts)
+  const whole = (!kinds.includes(dateParts.YEAR) || kinds.includes(dateParts.MONTH) || kinds.includes(dateParts.WEEK)) && kinds.includes(dateParts.HOUR) == kinds.includes(dateParts.MINUTE)
+  if (!whole || kinds.includes(dateParts.NO_PART) || own.every(number => number == 0) || kinds.some((kind, at) => own[at] == 0 && !CLOCK_PARTS.includes(kind))) {
+    return null
+  }
+  const half = kinds.indexOf(dateParts.HALF)
+  const later = half >= 0 && own[half] == mosts[half] ? NOON : 0
+  return dateParts.isoOf(kinds, kinds.map((kind, at) => kind == dateParts.HOUR && half >= 0 ? own[at] % NOON + later : own[at]))
+}
+
+door function partsIn(ref: int, depth: int = 0): int[] uses shell fails system.Missing {
+  let parts: int[] = []
+  for (let i = 0; i < atspiDesktop.size(ref); i += 1) {
+    const child = atspiDesktop.item(ref, i)
+    const kind = child == 0 ? "" : kindOf(child)
+    if (kind == PART_KIND || (kind == HALF_KIND && attributeOf(child, "class") == HALF_CLASS)) {
+      parts.push(child)
+      continue
+    }
+    if (child != 0 && depth < PARTS_DEEP) {
+      parts = [...parts, ...partsIn(child, depth + 1)]
+    }
+    atspiDesktop.unref(child)
+  }
+  return parts
+}
+
+door function numberOf(part: int, name: string): int uses shell fails system.Missing {
+  const value = system.call(atspiDesktop.spi("accessible_get_value_iface"), "p>p", [part])
+  if (value == 0) {
+    return 0
+  }
+  const number = system.reals(atspiDesktop.spi(name), "pp>d", [value, 0], [])[0] ?? 0.0
+  atspiDesktop.unref(value)
+  return dateParts.wholeOf(number)
+}
+
+function held(part: int): int uses shell fails system.Missing {
+  return numberOf(part, "value_get_current_value")
+}
+
+door function kindOf(ref: int): string uses shell fails system.Missing {
+  return atspiDesktop.takeText(system.call(atspiDesktop.spi("accessible_get_role_name"), "pp>p", [ref, 0]))
+}
+
+door function attributeOf(ref: int, attribute: string): string uses shell fails system.Missing {
+  const table = system.call(atspiDesktop.spi("accessible_get_attributes"), "pp>p", [ref, 0])
+  if (table == 0) {
+    return ""
+  }
+  const name = macDesktop.cString(attribute)
+  const held = system.call(winDesktop.fn(atspiDesktop.GLIB, "g_hash_table_lookup"), "pp>p", [table, name])
+  const words = held == 0 ? "" : system.text(held)
+  system.release(name)
+  system.call(winDesktop.fn(atspiDesktop.GLIB, "g_hash_table_unref"), "p>v", [table])
+  return words
+}
+
+function wordsOn(part: int): string uses shell, clock fails system.Missing {
+  if (kindOf(part) == PART_KIND) {
+    return attributeOf(part, PART_WORDS)
+  }
+  const words = atspiDesktop.textOf(part, "", dateParts.HALF_MOST) ?? ""
+  return words == HALF_BLANK ? "" : words
+}
+
+door function isParted(ref: int): bool uses shell fails system.Missing {
+  const count = atspiDesktop.size(ref)
+  let parts = 0
+  for (let i = 0; count <= CLOCK_MOST && i < count; i += 1) {
+    const child = atspiDesktop.item(ref, i)
+    parts += child != 0 && kindOf(child) == PART_KIND ? 1 : 0
+    atspiDesktop.unref(child)
+  }
+  return parts > 1
+}
+
+function inputOf(ref: int, role: string): string uses shell, clock fails system.Missing {
+  if (role != DATE_NAME && (role != CLOCK_NAME || !isParted(ref))) {
+    return ""
+  }
+  const end = clock.awake() + HELD_WAIT_MS
+  let kind = attributeOf(ref, INPUT_KIND)
+  while (kind == "" && clock.awake() < end) {
+    clock.sleep(HELD_POLL_MS)
+    kind = attributeOf(ref, INPUT_KIND)
+  }
+  return kind
+}
+
+function shows(part: int, wanted: (words: string) => bool): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + HELD_WAIT_MS
+  while (!wanted(wordsOn(part))) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    clock.sleep(HELD_POLL_MS)
+  }
+  return true
+}
+
+function endOf(part: int, hands: Hands): string | null uses files, shell, network, clock fails system.Missing | atspiDesktop.SpiFault {
+  const press = hands.press
+  if (!atspiDesktop.focused(part)) {
+    return null
+  }
+  press("delete")
+  if (!shows(part, words => words == "")) {
+    return null
+  }
+  press("end")
+  shows(part, words => words != "")
+  const last = wordsOn(part)
+  press("delete")
+  return shows(part, words => words == "") ? last : null
+}
+
+function putByKeys(parts: int[], text: string, hands: Hands): bool uses files, shell, network, clock fails system.Missing | atspiDesktop.SpiFault {
+  const type = hands.type
+  const front = hands.front
+  front()
+  const before = parts.map(wordsOn).join("/")
+  if (!dateParts.hasNumber(text)) {
+    fail atspiDesktop.SpiFault { note: dateParts.shownNote(before) }
+  }
+  let lasts: string[] = []
+  for (const part of parts) {
+    const last = dateParts.isYear(lasts) ? "" : endOf(part, hands)
+    if (last == null) {
+      return false
+    }
+    lasts.push(last)
+  }
+  const kinds = dateParts.partsBy(dateParts.mostsBy(lasts))
+  if (kinds.length < 2 || kinds.includes(dateParts.NO_PART)) {
+    return false
+  }
+  const wanted = wantedFor(text, kinds, before)
+  for (let at = 0; at < parts.length; at += 1) {
+    const number = wanted.get(kinds[at]) ?? 0
+    if (!atspiDesktop.focused(parts[at])) {
+      return false
+    }
+    type(dateParts.partText(kinds[at], number))
+    if (!shows(parts[at], words => kinds[at] == dateParts.HALF ? words != "" : parseInt(words) == number)) {
+      fail atspiDesktop.SpiFault { note: `the date field holds ${parts.map(wordsOn).join("/")}` }
+    }
+  }
+  return true
+}
+
+function wantedFor(text: string, kinds: int[], shown: string): Map<int, int> uses files, shell, network, clock fails atspiDesktop.SpiFault {
+  const asked = text.trim()
+  const wanted = dateParts.wantedOf(asked, dateParts.isPlain(asked) ? "" : asked, kinds, [])
+  if (wanted == null) {
+    fail atspiDesktop.SpiFault { note: dateParts.shownNote(shown) }
+  }
+  return wanted
+}
+
+function holdsParts(ref: int): bool uses shell fails system.Missing {
+  const parts = partsIn(ref)
+  released(parts)
+  return parts.length > 1
+}
+
+function putIn(parts: int[], text: string, hands: Hands): bool uses files, shell, network, clock fails system.Missing | atspiDesktop.SpiFault {
+  const mosts = parts.map(part => numberOf(part, "value_get_maximum_value"))
+  if (mosts.every(most => most == 0)) {
+    return putByKeys(parts, text, hands)
+  }
+  const type = hands.type
+  const kinds = dateParts.partsBy(mosts)
+  if (kinds.length < 2 || kinds.includes(dateParts.NO_PART)) {
+    return false
+  }
+  const wanted = wantedFor(text, kinds, parts.map(held).join("/"))
+  const goals = kinds.map((kind, at) => macDates.goalOf(kind, mosts[at], wanted))
+  for (let at = 0; at < parts.length; at += 1) {
+    if (!atspiDesktop.focused(parts[at])) {
+      return false
+    }
+    type(dateParts.partText(kinds[at], wanted.get(kinds[at]) ?? 0))
+    const end = clock.awake() + HELD_WAIT_MS
+    while (held(parts[at]) != goals[at] && clock.awake() < end) {
+      clock.sleep(HELD_POLL_MS)
+    }
+  }
+  const now = parts.map(held)
+  if (now.join("/") != goals.join("/")) {
+    fail atspiDesktop.SpiFault { note: `the date field holds ${now.join("/")}` }
+  }
+  return true
+}
+
+function released(parts: int[]) uses shell fails system.Missing {
+  for (const part of parts) {
+    atspiDesktop.unref(part)
+  }
+}
+
+function toldBy(ref: int): string | null uses shell fails system.Missing {
+  const parts = partsIn(ref)
+  try {
+    return wordsOf(parts.map(part => numberOf(part, "value_get_maximum_value")), parts.map(held))
+  } finally {
+    released(parts)
+  }
+}
+
+function put(ref: int, text: string, hands: Hands): bool uses files, shell, network, clock fails system.Missing | atspiDesktop.SpiFault {
+  const parts = partsIn(ref)
+  try {
+    return putIn(parts, text, hands)
+  } finally {
+    released(parts)
+  }
+}

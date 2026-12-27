@@ -1,0 +1,54 @@
+const CUTS = ["SIG", "control:shutdown", "control:processSweep", "home-gone"]
+
+const LOOK_MS = 50
+
+let running = 0
+
+door function standing(): int {
+  return running
+}
+
+door function begin(short: string, hook: commandRunner.HandedOn) uses files, shell, clock, random, screen, secrets {
+  running += 1
+  jobs.kept(spawn ran(short, hook))
+}
+
+door function over() {
+  running -= 1
+}
+
+function taken(short: string, params: json.Value) uses files, shell, clock, random, screen, secrets {
+  if (!(params is wireMethods.EndHooksParams)) {
+    return
+  }
+  for (const hook of params.hooks) {
+    begin(short, hook)
+  }
+}
+
+function awaitLast(leaving: string) uses files, shell, screen, clock {
+  if (standing() == 0) {
+    return
+  }
+  daemonLogStamp.say(`[daemon] ${standing()} session.end hook(s) still run: the daemon serves nothing any more and ends after them`)
+  let until: clock.Awake | null = CUTS.some(word => leaving.startsWith(word)) ? clock.awake() + contract.HOOK_CUT_BUDGET_MS : null
+  while (standing() > 0 && (until == null || clock.awake() < until)) {
+    if (until == null && shell.asked() != null) {
+      until = clock.awake() + contract.HOOK_CUT_BUDGET_MS
+    }
+    clock.sleep(LOOK_MS)
+  }
+}
+
+function ran(short: string, hook: commandRunner.HandedOn): int uses files, shell, clock, random, screen, secrets {
+  try {
+    const end = commandRunner.withoutKeys(commandRunner.runPrepared(hook, () => false, 0))
+    const state = hookFire.endedState(hook.run.event, hook.run.name, end, false)
+    if (state.kind == "failed") {
+      daemonLogStamp.say(`[daemon] ${short}: ${state.text}`)
+    }
+  } finally {
+    over()
+  }
+  return 0
+}

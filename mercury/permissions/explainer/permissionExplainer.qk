@@ -14,6 +14,10 @@ function isPermissionExplainerEnabled(): bool uses files, shell {
   return globalConfig.getGlobalConfig().permissionExplainerEnabled != false
 }
 
+function saidEnough(history: dialog.Turn[]): bool {
+  return history.filter(turn => turn.role == "assistant").length >= 3
+}
+
 function extractConversationContext(history: dialog.Turn[]): string {
   let assistantTexts: string[] = []
   for (const turn of history) {
@@ -55,7 +59,7 @@ function generatePermissionExplanation(seed: ExplainSeed): PermissionExplanation
   }
   sections.push("Explain this command in context.")
   const request: dialog.Request = { model: seed.model, systemPrompt: [EXPLAINER_SYSTEM_PROMPT], history: [{ role: "user", parts: [dialog.text(sections.join("\n\n"))] }], tools: [{ name: EXPLAIN_COMMAND_TOOL_NAME, description: "Reports an explanation of a shell command.", schema: EXPLAIN_COMMAND_SCHEMA }], maxOutput: 1024, effort: "", thinking: "", querySource: "permission_explainer", maxRetries: 2, toolChoice: EXPLAIN_COMMAND_TOOL_NAME, enablePromptCaching: false }
-  const reply = sideQuestion.sent(seed.target, request)
+  const reply = withRetry.sent(seed.target, request)
   if (reply.fault != null) {
     return null
   }

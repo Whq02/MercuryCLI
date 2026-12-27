@@ -1,0 +1,85 @@
+type Look = { words: resultText.Pair, picture: dialog.Picture | null }
+
+const ASKED = "{\"action\":\"screenshot\",\"full\":true}"
+const RUNNING = "running: "
+
+cache(8) let looks: Map<string, Look> = new Map()
+
+door function keep(owner: string, look: Look) {
+  looks.set(owner, look)
+}
+
+door function taken(owner: string): Look | null {
+  const look = looks.get(owner)
+  looks.delete(owner)
+  return look
+}
+
+function ownerOf(seat: string): string uses files, shell, random {
+  return resolveOwner.processOwnerForLane(seat == "" ? null : seat)
+}
+
+function take(use: tool.Use) uses files, shell, screen, network, clock, random, secrets {
+  look(use) catch { return }
+}
+
+function look(use: tool.Use) uses files, shell, screen, network, clock, random, secrets fails network.Closed | files.Denied | network.TimedOut | shell.NotStarted {
+  nativeDriver.prepare()
+  const owner = ownerOf(use.seat)
+  if (desktopSession.pictureOf(owner, true) != null || desktopSession.targetOf(owner) != null) {
+    return
+  }
+  const given = json.parse(ASKED) catch {
+    return
+  }
+  const resolution = resolveDriver.resolveDesktopDriver()
+  if (resolution.state != "ok" || toolExecution.canUseTool(ComputerTool.TOOL, given, use).behavior != "allow") {
+    return
+  }
+  nativeDriver.drives(owner)
+  const driver = resolution.driver
+  if (ownInFront(driver)) {
+    const find = driver.findApplication
+    const missed = find == null ? null : find(" ")
+    const note = missed == null || missed.state == "ok" ? "" : missed.error.note
+    const at = note.indexOf(RUNNING)
+    if (at >= 0) {
+      keep(owner, { words: resultText.format(computerResultWords.FIRST_NAMES, [["names", note.slice(at + RUNNING.length)]]), picture: null })
+    }
+    return
+  }
+  const answer = computerCall.computerAnswer(given, { ...use, id: "", history: [] }) catch (e: json.Mismatch) {
+    return
+  }
+  const path = answer.data.imagePath
+  if (path == null && answer.data.outcome == "succeeded") {
+    keep(owner, { words: resultText.format(computerResultWords.FIRST_LOOK, [["result", answer.modelText ?? answer.data.result]]), picture: null })
+  }
+  const bytes = path == null ? null : files.read(path) catch { return }
+  if (bytes == null) {
+    return
+  }
+  const data = wirebase64.encodeText(bytes)
+  keep(owner, { words: resultText.format(computerResultWords.FIRST_LOOK, [["result", answer.modelText ?? answer.data.result]]), picture: { media: pictureLabels.labelOf(data, "image/png"), data } })
+}
+
+function ownInFront(driver: desktopDriver.DesktopDriver): bool uses files, shell, clock, screen, random, network {
+  const front = driver.front()
+  if (front.state != "ok") {
+    return false
+  }
+  const own = driver.ownTerminalApplication(front.value)
+  return own.state == "ok" && own.value != null && computerSight.sameWindow(own.value, front.value)
+}
+
+function attachments(seat: string): contextCapsule.Raw[] uses files, shell, random {
+  const look = taken(ownerOf(seat))
+  if (look == null) {
+    return []
+  }
+  const content = look.words.text
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("content", { kind: "string", string: content })
+  fields.set("media", { kind: "string", string: look.picture?.media ?? "" })
+  return [{ type: "first_look", text: attachmentText.reminder(content), fields: { kind: "map", map: fields }, picture: look.picture }]
+}

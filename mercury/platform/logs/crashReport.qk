@@ -23,9 +23,7 @@ type CrashReportRead = { origin?: string, at?: string, message?: string, compone
 
 type CrashReportSummary = { file: string, origin: string, at: string, message: string, component: string | null, sessionId: string | null, cwd: string | null, pid: int | null, transcriptPath: string | null }
 
-type CrashTranscriptRoad = "recorded" | "report" | "registry" | "moved" | "project"
-
-type CrashTranscriptResolution = { sessionId: string, transcriptPath: string, road: CrashTranscriptRoad }
+type CrashTranscriptResolution = { sessionId: string, transcriptPath: string }
 
 type CrashTranscriptOptions = {
   projectDirOf: (cwd: string) => string | null uses files, shell,
@@ -44,39 +42,16 @@ const KEEP = 20
 
 const NOTICE_MARKER = ".boot-noticed"
 
+const SURVIVED = ["message-boundary", "surface"]
+
 const TRANSCRIPT_NAME = regex.compile("^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.jsonl$", "i")
 
 const COMPONENT_LINE = regex.compile("^(?:in|at)\\s+([A-Za-z0-9_$.]+)", "")
 
-let lastReportPath: string | null = null
-
-let lastReportRefusal: string | null = null
-
 let conversationLocator: (() => CrashConversation | null uses files, shell, random) | null = null
-
-door function lastCrashReportPath(): string | null {
-  return lastReportPath
-}
-
-door function lastCrashReportRefusal(): string | null {
-  return lastReportRefusal
-}
-
-door function setCrashConversationLocator(locator: (() => CrashConversation | null uses files, shell, random) | null) {
-  conversationLocator = locator
-}
 
 door function crashConversationLocator(): (() => CrashConversation | null uses files, shell, random) | null {
   return conversationLocator
-}
-
-door function noteWritten(file: string) {
-  lastReportPath = file
-  lastReportRefusal = null
-}
-
-door function noteRefused(why: string) {
-  lastReportRefusal = why
 }
 
 function crashReportDir(): string uses files, shell {
@@ -140,10 +115,8 @@ function persistCrashReport(what: string, where: string, origin: CrashOrigin, su
     folders.make(dir)
     files.write(file, slowOperations.jsonStringify(json.parse(json.stringify(report)), 2))
   } catch (e) {
-    noteRefused(`${e}`)
     return
   }
-  noteWritten(file)
   const all = reportNames(dir, now) catch (listErr) {
     debugLog.logForDebugging(`[crashReport] prune listing failed: ${listErr}`, "debug")
     return
@@ -196,13 +169,6 @@ function transcriptIfPresent(dir: string, sessionId: string): string | null uses
     return null
   }
   return s.kind == "file" ? candidate : null
-}
-
-function transcriptIfPresentAt(path: string): bool uses files {
-  const s = files.stat(path) catch {
-    return false
-  }
-  return s.kind == "file"
 }
 
 function projectDirsOf(cwd: string | null, opts: CrashTranscriptOptions): string[] uses files, shell {
@@ -266,8 +232,8 @@ function resolveCrashTranscript(report: CrashReportSummary, opts: CrashTranscrip
   const recorded = report.transcriptPath
   const reportedId = report.sessionId
   if (recorded != null && reportedId != null && !opts.excludeSessionIds.includes(reportedId)) {
-    if (transcriptIfPresentAt(recorded)) {
-      return { sessionId: reportedId, transcriptPath: recorded, road: "recorded" }
+    if (quietly.isFile(recorded)) {
+      return { sessionId: reportedId, transcriptPath: recorded }
     }
   }
   const dirs = projectDirsOf(report.cwd, opts)
@@ -279,7 +245,7 @@ function resolveCrashTranscript(report: CrashReportSummary, opts: CrashTranscrip
       if (path == null) {
         continue
       }
-      const found: CrashTranscriptResolution = { sessionId: reportedId, transcriptPath: path, road: "report" }
+      const found: CrashTranscriptResolution = { sessionId: reportedId, transcriptPath: path }
       if (clearedAtMs == null) {
         return found
       }
@@ -311,7 +277,7 @@ function resolveCrashTranscript(report: CrashReportSummary, opts: CrashTranscrip
         fromMs = nextMs
       }
       if (moved != null) {
-        return { sessionId: moved.sessionId, transcriptPath: moved.transcriptPath, road: "moved" }
+        return { sessionId: moved.sessionId, transcriptPath: moved.transcriptPath }
       }
       if (cleared != null) {
         return cleared
@@ -329,7 +295,7 @@ function resolveCrashTranscript(report: CrashReportSummary, opts: CrashTranscrip
         if (path == null) {
           continue
         }
-        return { sessionId: registeredId, transcriptPath: path, road: "registry" }
+        return { sessionId: registeredId, transcriptPath: path }
       }
     }
   }
@@ -342,7 +308,7 @@ function resolveCrashTranscript(report: CrashReportSummary, opts: CrashTranscrip
   for (const dir of crashProject) {
     const newest = transcriptsIn(dir, opts).filter(c => crashedAtMs < 0 || c.bornMs <= crashedAtMs + 60000).sorted((a, b) => b.mtimeMs - a.mtimeMs)
     if (newest.length > 0) {
-      return { sessionId: newest[0].sessionId, transcriptPath: newest[0].transcriptPath, road: "project" }
+      return { sessionId: newest[0].sessionId, transcriptPath: newest[0].transcriptPath }
     }
   }
   return null
@@ -354,7 +320,7 @@ function unnoticedCrashReports(): CrashReportSummary[] uses files, shell, clock 
     told = files.read(paths.join(filesPath.style(), crashReportDir(), NOTICE_MARKER)).split("\n")
   } catch (e: files.NotFound) {
   }
-  return readCrashReportsStrict(KEEP).filter(report => !told.includes(paths.basename(filesPath.style(), report.file)))
+  return readCrashReportsStrict(KEEP).filter(report => !SURVIVED.includes(report.origin) && !told.includes(paths.basename(filesPath.style(), report.file)))
 }
 
 function markCrashReportsNoticed() uses files, shell, clock {

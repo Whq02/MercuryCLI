@@ -48,7 +48,7 @@ door function formReminder(model: string): contextCapsule.Raw[] {
   if (schema == null || !inForm(model)) {
     return []
   }
-  const content = `${structuredOutputWords.ANSWER_FORM.text}\n\n${json.stringify(schema)}`
+  const content = `${structuredOutputWords.ANSWER_FORM}\n\n${json.stringify(schema)}`
   return [{ type: "critical_system_reminder", text: attachmentText.reminder(content), fields: { kind: "map", map: { content: { kind: "string", string: content } } } }]
 }
 
@@ -99,7 +99,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part {
   }
   const settled = checked(schema, given)
   if (settled.issues != "") {
-    return dialog.result(use.id, prompts.toolUseError(settled.issues), true)
+    return tools.refusedWith(use.id, settled.issues)
   }
   if (required != null) recordResult(settled.value)
   return { kind: "result", id: use.id, text: prompts.STRUCTURED_OUTPUT_PROVIDED, failed: false, toolUseResult: settled.value }

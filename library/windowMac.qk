@@ -164,7 +164,7 @@ door function open(options: window.Options): window.Mac uses files, shell fails 
   set(panel, "setOpaque:", 0)
   set(panel, "setHasShadow:", 0)
   set(panel, "setBackgroundColor:", get(cls("NSColor"), "clearColor"))
-  set(panel, "setIgnoresMouseEvents:", options.input == true ? 0 : 1)
+  if (options.input != true) { set(panel, "setIgnoresMouseEvents:", 1) }
   set(panel, "setExcludedFromWindowsMenu:", 1)
   set(panel, "setAccessibilityElement:", 0)
   set(panel, "setLevel:", options.above == false ? 0 : 3)

@@ -36,7 +36,6 @@ const LANGUAGE_LABELS: Map<string, string> = {
   zig: "Zig"
 }
 
-const TS_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
 
 type Unclaimed = { cause: string, remedy: string }
 
@@ -48,7 +47,7 @@ function languageLabel(id: string): string {
 }
 
 function serverLanguage(s: lspServerManager.Server, path: string): string uses files {
-  const ext = lspServerManager.extensionOf(path)
+  const ext = filesPath.extname(path)
   let first = ""
   for (const [key, language] of s.config.extensionToLanguage) {
     if (first == "") {
@@ -100,20 +99,12 @@ function mentionsMissingTypescript(message: string): bool {
   return lower.includes("typescript") && (lower.includes("no resolvable") || lower.includes("not found") || lower.includes("cannot find") || lower.includes("does not exist") || lower.includes("missing"))
 }
 
-function digitsAt(text: string, at: int): int {
-  let i = at
-  while (i < text.length && text[i] >= "0" && text[i] <= "9") {
-    i += 1
-  }
-  return i
-}
-
 function startFailureCause(serverName: string, message: string): string {
   const raw = message.trim()
   const timeoutAt = raw.indexOf("did not initialize within ")
   if (timeoutAt >= 0) {
     const from = timeoutAt + 26
-    const to = digitsAt(raw, from)
+    const to = strings.digitsEnd(raw, from)
     if (to > from && raw.slice(to, to + 2) == "ms") {
       const ms = parseInt(raw.slice(from, to)) ?? 0
       return prompts.lspDidNotStartWithin(secondsOf(ms))
@@ -122,7 +113,7 @@ function startFailureCause(serverName: string, message: string): string {
   const repeatedAt = raw.indexOf("did not start (")
   if (repeatedAt >= 0) {
     const from = repeatedAt + 15
-    const to = digitsAt(raw, from)
+    const to = strings.digitsEnd(raw, from)
     const rest = raw.slice(to)
     for (const tail of [" attempts this session): ", " attempt this session): "]) {
       if (to > from && rest.startsWith(tail)) {
@@ -167,10 +158,10 @@ function remedyForLanguageServer(s: lspServerManager.Server, path: string, cause
 }
 
 function unclaimedCause(extension: string, cwd: string): Unclaimed uses files, shell {
-  if (TS_EXTENSIONS.includes(extension)) {
+  if (tsFacility.SOURCE_EXTENSIONS.includes(extension)) {
     const typecheck = typecheckCommand(cwd)
     const probe = builtinServers.probeBuiltinTsServer(cwd)
     return { cause: probe.reason, remedy: prompts.lspRemedyInstallTypescript(typecheck) }
   }
-  return { cause: prompts.lspNoClaimant(extension), remedy: "" }
+  return serverCatalogue.unoffered(extension, cwd) ?? serverCatalogue.absent(extension) ?? { cause: prompts.lspNoClaimant(extension), remedy: "" }
 }

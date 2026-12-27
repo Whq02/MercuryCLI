@@ -1,9 +1,9 @@
-type ModelCatalogueEntry = { value: string, display_name: string, description: string, unavailable: string }
+type ModelCatalogueEntry = { value: string, display_name: string, unavailable: string }
 
 function buildModelCatalogue(): ModelCatalogueEntry[] {
   let out: ModelCatalogueEntry[] = []
   for (const option of modelOptions.getModelOptions()) {
-    out.push({ value: option.value, display_name: option.label, description: option.description, unavailable: option.unavailable ?? "" })
+    out.push({ value: option.value, display_name: option.label, unavailable: option.unavailable ?? "" })
   }
   return out
 }

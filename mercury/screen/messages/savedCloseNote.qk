@@ -1,4 +1,3 @@
-const SAVED_TAG = "mercury-envelope"
 const DRAWN_OPEN = "<mercury-envelope drawn>"
 const SAVED_OPEN = "<mercury-envelope>"
 const SAVED_CLOSE = "</mercury-envelope>"
@@ -13,35 +12,12 @@ type Parsed = { declared: SavedCloseNote | null, malformedRaw: string | null, pr
 
 type Read = { ok: bool, note: SavedCloseNote }
 
-function cutTo(most: int, text: string): string {
-  return splashCore.jsLength(text) <= most ? text : `${textSegments.sliceHeadAtGrapheme(text, most - 1)}\u{2026}`
-}
-
-function strings(items: string[]): json.Value {
-  let list: json.Value[] = []
-  for (const item of items) {
-    list.push({ kind: "string", string: item })
-  }
-  return { kind: "list", list }
-}
-
-function savedCloseNoteOf(summary: string, findings: string[], unresolved: string[], recommendedNextAction: string, checks: string[]): string {
-  let fields: Map<string, json.Value> = new Map()
-  fields.set("summary", { kind: "string", string: cutTo(SUMMARY_MOST, summary) })
-  fields.set("findings", strings(findings.map(entry => cutTo(ENTRY_MOST, entry))))
-  fields.set("unresolved", strings(unresolved.map(entry => cutTo(ENTRY_MOST, entry))))
-  fields.set("recommendedNextAction", { kind: "string", string: cutTo(ENTRY_MOST, recommendedNextAction) })
-  fields.set("checks", strings(checks.map(entry => cutTo(CHECK_MOST, entry))))
-  const written = json.stringify({ kind: "map", map: fields })
-  return `${DRAWN_OPEN}${written.split(`<${SAVED_TAG}`).join(`\\u003c${SAVED_TAG}`).split(`</${SAVED_TAG}`).join(`\\u003c/${SAVED_TAG}`)}${SAVED_CLOSE}`
-}
-
 function holdsSavedCloseNote(text: string): bool {
   return text.includes(SAVED_OPEN) || text.includes(DRAWN_OPEN)
 }
 
 function word(value: json.Value, most: int): string | null {
-  return value != null && value.kind == "string" && splashCore.jsLength(value.string) <= most ? value.string : null
+  return value != null && value.kind == "string" && utf8.count(value.string) <= most ? value.string : null
 }
 
 function words(value: json.Value, most: int, entries: int): string[] | null {

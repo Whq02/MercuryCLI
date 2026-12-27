@@ -114,10 +114,6 @@ function meshSummary(mesh: MemoryMesh): string {
   ].join(" \u{b7} ")
 }
 
-function escapeHtml(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;").replaceAll("'", "&#39;")
-}
-
 function meshAnchor(id: string): string {
   return `rec-${regex.replace(NOT_WORD, id, "-")}`
 }
@@ -172,17 +168,17 @@ function renderMemoryMeshPage(mesh: MemoryMesh): string {
   const lines = mesh.edges.map(edge => {
     const a = place.get(edge.from) ?? { x: 0, y: 0 }
     const b = place.get(edge.to) ?? { x: 0, y: 0 }
-    return `<line class="edge ${edge.kind}" data-edge="${escapeHtml(`${edge.from}|${edge.to}|${edge.kind}`)}" x1="${a.x + BOX_W / 2}" y1="${a.y + BOX_H / 2}" x2="${b.x + BOX_W / 2}" y2="${b.y + BOX_H / 2}" marker-end="url(#arrow-${edge.kind})"/>`
+    return `<line class="edge ${edge.kind}" data-edge="${xml.escapeHtml(`${edge.from}|${edge.to}|${edge.kind}`)}" x1="${a.x + BOX_W / 2}" y1="${a.y + BOX_H / 2}" x2="${b.x + BOX_W / 2}" y2="${b.y + BOX_H / 2}" marker-end="url(#arrow-${edge.kind})"/>`
   })
   const boxes = mesh.nodes.map(node => {
     const p = place.get(node.id) ?? { x: 0, y: 0 }
     const marks = marksOf(node)
     const tally = `offered ${node.counts.offered} \u{b7} opened ${node.counts.opened} \u{b7} cited ${node.counts.cited}`
     return [
-      `<a href="#${meshAnchor(node.id)}"><g class="node ${node.kind}${node.pinned ? " pinned" : ""}${node.stale ? " stale" : ""}" data-node="${escapeHtml(node.id)}" data-kind="${node.kind}" data-pinned="${node.pinned}" data-stale="${node.stale}">`,
+      `<a href="#${meshAnchor(node.id)}"><g class="node ${node.kind}${node.pinned ? " pinned" : ""}${node.stale ? " stale" : ""}" data-node="${xml.escapeHtml(node.id)}" data-kind="${node.kind}" data-pinned="${node.pinned}" data-stale="${node.stale}">`,
       `<rect x="${p.x}" y="${p.y}" width="${BOX_W}" height="${BOX_H}" rx="7"/>`,
-      `<text x="${p.x + 9}" y="${p.y + 17}" class="id">${escapeHtml(node.id)}${marks != "" ? ` \u{b7} ${escapeHtml(marks)}` : ""}</text>`,
-      `<text x="${p.x + 9}" y="${p.y + 34}" class="words">${escapeHtml(strings.clipWithEllipsis(node.firstWords, 40))}</text>`,
+      `<text x="${p.x + 9}" y="${p.y + 17}" class="id">${xml.escapeHtml(node.id)}${marks != "" ? ` \u{b7} ${xml.escapeHtml(marks)}` : ""}</text>`,
+      `<text x="${p.x + 9}" y="${p.y + 34}" class="words">${xml.escapeHtml(utf8.clip(node.firstWords, 40))}</text>`,
       node.kind == "session" ? "" : `<text x="${p.x + 9}" y="${p.y + 50}" class="tally">${tally}</text>`,
       "</g></a>"
     ].join("")
@@ -193,7 +189,7 @@ function renderMemoryMeshPage(mesh: MemoryMesh): string {
   }
   const link = (id: string): string => {
     const target = byId.get(id)
-    return `<a href="#${meshAnchor(id)}">${escapeHtml(id)}</a>${target != null ? ` <span class="muted">${escapeHtml(target.firstWords)}</span>` : ""}`
+    return `<a href="#${meshAnchor(id)}">${xml.escapeHtml(id)}</a>${target != null ? ` <span class="muted">${xml.escapeHtml(target.firstWords)}</span>` : ""}`
   }
   const records = mesh.nodes.map(node => {
     let rows: string[] = []
@@ -210,9 +206,9 @@ function renderMemoryMeshPage(mesh: MemoryMesh): string {
     const marks = [node.pinned ? "<span class=\"mark pin\">pinned</span>" : "", node.stale ? "<span class=\"mark stale\">stale</span>" : "", node.kind == "history" ? "<span class=\"mark\">history</span>" : "", node.kind == "pending" ? "<span class=\"mark\">pending</span>" : ""].join("")
     return [
       `<section class="record" id="${meshAnchor(node.id)}">`,
-      `<h3>${escapeHtml(node.id)} <span class="kind">${node.kind}</span>${marks}</h3>`,
-      `<blockquote>${escapeHtml(node.text)}</blockquote>`,
-      `<p class="meta">${escapeHtml([node.topic, entryPage.stampLocalIso(mesh.zone, node.time), node.source].filter(part => part != "").join(" \u{b7} "))}${node.kind == "session" ? "" : ` \u{b7} offered ${node.counts.offered} \u{b7} opened ${node.counts.opened} \u{b7} cited ${node.counts.cited}`}</p>`,
+      `<h3>${xml.escapeHtml(node.id)} <span class="kind">${node.kind}</span>${marks}</h3>`,
+      `<blockquote>${xml.escapeHtml(node.text)}</blockquote>`,
+      `<p class="meta">${xml.escapeHtml([node.topic, entryPage.stampLocalIso(mesh.zone, node.time), node.source].filter(part => part != "").join(" \u{b7} "))}${node.kind == "session" ? "" : ` \u{b7} offered ${node.counts.offered} \u{b7} opened ${node.counts.opened} \u{b7} cited ${node.counts.cited}`}</p>`,
       rows.length > 0 ? `<ul>${rows.join("")}</ul>` : "",
       "</section>"
     ].join("")
@@ -220,7 +216,7 @@ function renderMemoryMeshPage(mesh: MemoryMesh): string {
   return [
     "<!doctype html>",
     "<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"dark\">",
-    `<title>${escapeHtml(MESH_PAGE_TITLE)}</title>`,
+    `<title>${xml.escapeHtml(MESH_PAGE_TITLE)}</title>`,
     "<style>",
     `:root{color-scheme:dark;${sampleLook.PAGE_LOOK}}`,
     "body{margin:0;padding:20px 24px 48px;font:14px/1.45 var(--font-ui);color:var(--cream);background:var(--bg)}",
@@ -239,9 +235,9 @@ function renderMemoryMeshPage(mesh: MemoryMesh): string {
     ".record blockquote{margin:6px 0;padding:0 0 0 10px;border-left:3px solid var(--panel-line);white-space:pre-wrap}.record ul{margin:6px 0 0;padding-left:18px}",
     ".kind{font-weight:400;color:var(--muted);margin-left:6px}.mark{font-size:11px;font-weight:600;border:1px solid var(--slot-line);border-radius:9px;padding:0 6px;margin-left:6px}.mark.pin{border-color:var(--cream);color:var(--cream)}.mark.stale{border-color:var(--accent);color:var(--accent)}",
     "</style></head><body>",
-    `<h1>${escapeHtml(MESH_PAGE_TITLE)}</h1>`,
-    `<p class="summary">${escapeHtml(meshSummary(mesh))}${mesh.outside > 0 ? ` \u{b7} ${mesh.outside} link(s) point outside the library` : ""}</p>`,
-    `<p class="muted">Drawn ${escapeHtml(entryPage.stampLocalIso(mesh.zone, mesh.at))} from ${escapeHtml(mesh.library)}. The page reads the library and writes nothing back; open a node for its record.</p>`,
+    `<h1>${xml.escapeHtml(MESH_PAGE_TITLE)}</h1>`,
+    `<p class="summary">${xml.escapeHtml(meshSummary(mesh))}${mesh.outside > 0 ? ` \u{b7} ${mesh.outside} link(s) point outside the library` : ""}</p>`,
+    `<p class="muted">Drawn ${xml.escapeHtml(entryPage.stampLocalIso(mesh.zone, mesh.at))} from ${xml.escapeHtml(mesh.library)}. The page reads the library and writes nothing back; open a node for its record.</p>`,
     "<p class=\"legend\"><span class=\"supersedes\"><i></i>supersedes</span><span class=\"ruling\"><i></i>made under a ruling</span><span class=\"session\"><i></i>made in a session</span></p>",
     `<div class="mesh"><svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="the memory library as a graph">`,
     "<defs>",

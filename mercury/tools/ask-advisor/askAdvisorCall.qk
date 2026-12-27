@@ -10,5 +10,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (result.ok) {
     output.set("model", result.model)
   }
-  return { ...dialog.result(use.id, said, false, refusal?.text), toolUseResult: entryCodec.value(output) }
+  return { ...dialog.result(use.id, said, false, refusal?.text), toolUseResult: jsonvalue.map(output) }
 }

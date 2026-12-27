@@ -25,6 +25,10 @@ function shaped(o: createAnswer.CreateOutput): json.Value {
     out.set("nextFireLocal", { kind: "string", string: o.nextFireLocal })
     out.set("nextFireUtc", { kind: "string", string: o.nextFireUtc })
     out.set("timeZone", { kind: "string", string: o.timeZone })
+    const watch = o.watch
+    if (watch != null) {
+      out.set("watch", { kind: "string", string: watch.command })
+    }
     if (o.warnings.length > 0) {
       let list: json.Value[] = []
       for (const w of o.warnings) {
@@ -47,7 +51,7 @@ function validateInput(given: json.Value, _use: tool.Use): tool.Validation uses 
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const args = given != null && given.kind == "map" ? given.map : new Map()
-  const output = createCall.cronCreateCall(args)
+  const output = createCall.cronCreateCall(args, use)
   const words = createAnswer.createResultText(output, clock.now())
   return { ...dialog.result(use.id, words.today, false, resultText.changed(words.today, words.text)), toolUseResult: shaped(output) }
 }

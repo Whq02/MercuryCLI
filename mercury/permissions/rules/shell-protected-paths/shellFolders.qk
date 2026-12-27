@@ -10,13 +10,17 @@ const UNSETTLED_TARGET = regex.compile("[\$`\\s]", "")
 const DRIVE_ROOTED = regex.compile("^[A-Za-z]:\\/", "")
 const UNCERTAIN_PLACE_WORDS = regex.compile("\\b(?:OLDPWD|DIRSTACK|CDPATH|trap)\\b", "")
 const UNCERTAIN_SYNTAX = regex.compile("(?:^|[\\s;|&{(])(?:function|export|declare|typeset|local|readonly|unset)(?=\$|[ \\t\\r\\n])|(?:^|[\\s;|&(])(?:HOME|PWD)\\+?=|[A-Za-z_][\\w.-]*\\s*\\(\\s*\\)|\\\$\\{[^}]*:?=", "")
+const ROOTED_TARGET = regex.compile("^(?:[/~\\\\]|[A-Za-z]:)", "")
 const UNCERTAIN_MOVE_WORD = regex.compile("[`\$*?[\\]{}\\\\<>()!'\"]", "")
+const FOLDER_MAKERS = ["mkdir", "md", "install", "git", "cp", "rsync", "unzip", "new-item", "ni"]
 const PLAIN_SEP = regex.compile("^[ \\t]*(?:;|\\r?\\n)[ \\t]*", "")
 const AFTER_RETURN = regex.compile("^[ \\t]*(?:\$|;(?!;)|\\r?\\n|&&(?!&))", "")
 const PRINTF_ASSIGNS = regex.compile("^-[A-Za-z]*v", "")
 const SHELL_BUILTINS = [".", "alias", "autoload", "bg", "bind", "bindkey", "break", "builtin", "caller", "cd", "chdir", "command", "compgen", "complete", "compopt", "continue", "coproc", "declare", "dirs", "disable", "disown", "emulate", "enable", "eval", "exec", "exit", "export", "fc", "fg", "float", "functions", "getopts", "hash", "help", "history", "integer", "jobs", "kill", "let", "local", "logout", "mapfile", "noglob", "popd", "print", "pushd", "read", "readarray", "readonly", "rehash", "return", "set", "setopt", "shift", "shopt", "source", "suspend", "times", "trap", "type", "typeset", "ulimit", "umask", "unalias", "unfunction", "unhash", "unset", "unsetopt", "wait", "whence", "zmodload"]
 
 type FoldersReached = { folders: string[], lost: bool }
+
+type Stand = { here: string, stayed: bool }
 
 type NamedFolders = { at: clock.Awake, folders: string[] }
 
@@ -65,7 +69,7 @@ function protectedFormsOf(path: string | null): string[] uses files, shell {
 function foldersOnDisk(pattern: string): string[] uses files, shell, clock, random, screen {
   let mercury: string[] | null = null
   let home: string[] = []
-  let parts = regex.split(PATH_BREAK, shellWordPaths.spelling(pattern)).filter(part => part != "")
+  let parts = regex.split(PATH_BREAK, protectedPaths.spelling(pattern)).filter(part => part != "")
   let found: string[] = ["/"]
   if (parts.length > 0 && regex.test(DRIVE_PART, parts[0])) {
     found = [`${parts[0]}/`]
@@ -99,11 +103,11 @@ function foldersOnDisk(pattern: string): string[] uses files, shell, clock, rand
     }
     if (next.length > FOLDER_CAP) {
       if (mercury == null) {
-        mercury = storeHomes.mercuryHomes().concat(protectedFormsOf(envUtils.getMercuryHome()))
+        mercury = storeHomes.mercuryHomes().concat(protectedFormsOf(settings.home()))
         const env = hostEnv.hostEnv("window")
         home = protectedFormsOf(env.get("HOME")).concat(protectedFormsOf(env.get("USERPROFILE")), protectedFormsOf(filesPath.homedir()))
       }
-      const ways: string[] = mercury == null ? [] : mercury
+      const ways = mercury
       const guarded = next.filter(folder => onGuardedWay(folder, ways, home))
       found = guarded.concat(next.filter(folder => !guarded.includes(folder)).slice(0, FOLDER_CAP))
     } else {
@@ -117,16 +121,23 @@ function foldersOnDisk(pattern: string): string[] uses files, shell, clock, rand
 }
 
 function canBeEntered(path: string): bool uses files, shell {
-  const seen = files.stat(path) catch (e: NotFound | Denied) {
-    return false
-  }
-  if (seen.kind != "folder") {
+  const seen = fsOperations.target(path)
+  if (seen == null || seen.kind != "folder") {
     return false
   }
   if (files.system() == "windows") {
     return true
   }
   return seen.owner == shell.uid() ? (seen.mode & 0o100) != 0 : (seen.mode & 0o011) != 0
+}
+
+function madeBefore(read: reading.ShellRead, index: int, folder: string): bool uses files, shell {
+  return read.layered.slice(0, index).some((layered, k) => layered.some(layer => FOLDER_MAKERS.includes(layer.program) && layer.argv.slice(1).some(word => {
+    const stands = read.commands[k].cwd
+    const made = word.startsWith("-") || !layers.wordKnown(word) ? null : layers.absolutePath(word, stands, storeHomes.floorsWorld(stands ?? "/"))
+    const name = paths.basename("posix", folder)
+    return made != null && (made == folder || made.startsWith(`${folder}/`) || (layer.program == "git" && [name, `${name}.git`].includes(paths.basename("posix", made))))
+  })))
 }
 
 function ranBefore(simple: reading.ReadCommand, turn: reading.ReadCommand, index: int): bool {
@@ -137,7 +148,7 @@ function insideGates(gates: int[][] | null, index: int): bool {
   return (gates ?? []).some(gate => index >= gate[0] && index < gate[1])
 }
 
-function foldersAfter(read: reading.ShellRead, at: int, cwd: string): FoldersReached uses files, shell, clock, random, screen {
+function foldersAfter(read: reading.ShellRead, at: int, cwd: string, waitsOnly: bool = false): FoldersReached uses files, shell, clock, random, screen {
   const reached = foldersRead(read, at, cwd)
   if (at < 0 || at >= read.commands.length) {
     return reached
@@ -150,7 +161,7 @@ function foldersAfter(read: reading.ShellRead, at: int, cwd: string): FoldersRea
   let stayed: string[] = []
   for (let index = at - 1; index >= 0; index -= 1) {
     const turn = read.commands[index]
-    const move = layers.moveOf(turn.argv, turn.dialect)
+    const move = read.moves[index]
     const turnCwd = turn.cwd
     if (move == null || !CD_PROGRAMS.includes(move.program) || turnCwd == null) {
       continue
@@ -172,7 +183,8 @@ function foldersAfter(read: reading.ShellRead, at: int, cwd: string): FoldersRea
     }
     const gated = insideGates(simple.gates, index)
     const ran = ranBefore(simple, turn, index)
-    const moved = bare == null && (gated || ((operands.length == 1 || switched) && (regex.test(storeHomes.GLOB_PART, named) ? foldersNamedBy(named).length > 0 : canBeEntered(named))))
+    const there = (operands.length == 1 || switched) && (regex.test(storeHomes.GLOB_PART, named) ? foldersNamedBy(named).length > 0 : canBeEntered(named) || madeBefore(read, index, named))
+    const moved = bare == null && (waitsOnly ? gated && there : gated || there)
     if (ran && moved) {
       continue
     }
@@ -194,7 +206,7 @@ function foldersAfter(read: reading.ShellRead, at: int, cwd: string): FoldersRea
       if (body == null || !called.includes(body) || turnCwd == null) {
         continue
       }
-      const move = layers.moveOf(turn.argv, turn.dialect)
+      const move = read.moves[index]
       if (move == null || !CD_PROGRAMS.includes(move.program) || move.operands.length == 0) {
         continue
       }
@@ -221,15 +233,51 @@ function foldersAfter(read: reading.ShellRead, at: int, cwd: string): FoldersRea
   return { folders, lost: reached.lost }
 }
 
+function waitsForItsMoves(read: reading.ShellRead, at: int): bool {
+  const gates = read.commands[at].gates
+  for (let index = 0; index < at; index += 1) {
+    const move = read.moves[index]
+    if (move == null || !CD_PROGRAMS.includes(move.program) || insideGates(gates, index)) {
+      continue
+    }
+    return false
+  }
+  return true
+}
+
+function standsOf(read: reading.ShellRead, text: string, argv: string[], cwd: string): Stand[] uses files, shell, clock, random, screen {
+  let stands: Stand[] = []
+  if (placesCertain(read, text, false)) {
+    for (let at = 0; at < read.commands.length; at += 1) {
+      const simple = read.commands[at]
+      if (simple.argv.length != argv.length || simple.argv.some((word, k) => word != argv[k])) {
+        continue
+      }
+      const after = foldersAfter(read, at, cwd, true)
+      const named = foldersRead(read, at, cwd).folders
+      const unjoined = !after.lost && simple.dialect != "powershell" && !waitsForItsMoves(read, at)
+      for (const here of after.lost ? after.folders.concat([cwd]) : after.folders) {
+        if (!stands.some(stand => stand.here == here)) {
+          stands.push({ here, stayed: unjoined && !named.includes(here) })
+        }
+      }
+    }
+  }
+  return stands.length > 0 ? stands : [{ here: cwd, stayed: false }]
+}
+
 function foldersRead(read: reading.ShellRead, at: int, cwd: string): FoldersReached uses files, shell, clock, random, screen {
   if (at < 0 || at >= read.commands.length) {
     return { folders: [cwd], lost: false }
   }
   const simple = read.commands[at]
   const simpleCwd = simple.cwd
+  if (simpleCwd != null && simpleCwd.includes("{}")) {
+    return { folders: [cwd], lost: true }
+  }
   if (simpleCwd != null) {
     const envAt = regex.find(ENV_STANDING, simpleCwd, 0)
-    const standing = envAt != null ? shellWordPaths.spelling(simpleCwd.slice(envAt.start)) : simpleCwd
+    const standing = envAt != null ? protectedPaths.spelling(simpleCwd.slice(envAt.start)) : simpleCwd
     if (!regex.test(storeHomes.GLOB_PART, standing)) {
       return { folders: [standing], lost: false }
     }
@@ -237,7 +285,7 @@ function foldersRead(read: reading.ShellRead, at: int, cwd: string): FoldersReac
   }
   for (let index = at - 1; index >= 0; index -= 1) {
     const turn = read.commands[index]
-    const move = layers.moveOf(turn.argv, turn.dialect)
+    const move = read.moves[index]
     if (move == null || !CD_PROGRAMS.includes(move.program)) {
       continue
     }
@@ -253,22 +301,19 @@ function foldersRead(read: reading.ShellRead, at: int, cwd: string): FoldersReac
         target = printed.trim()
       }
     }
-    if (target == null || target == "-" || target.includes(reading.UNREAD_PART) || regex.test(UNSETTLED_TARGET, shellWordPaths.spelling(target))) {
+    if (target == null || target == "-" || target.includes(reading.UNREAD_PART) || regex.test(UNSETTLED_TARGET, protectedPaths.spelling(target))) {
       return { folders: [before], lost: true }
     }
-    const spelled = shellWordPaths.spelling(target)
-    const placed = runtimeProtection.placedUnder(target, before)
-    const pattern = regex.test(DRIVE_ROOTED, spelled) ? spelled : (placed != target ? placed : filesPath.expandPath(spelled, before))
-    const named = regex.test(storeHomes.GLOB_PART, pattern) ? foldersNamedBy(pattern) : (canBeEntered(pattern) ? [pattern] : [])
-    const gated = insideGates(simple.gates, index)
-    let folders = named
-    if (!named.includes(pattern)) {
-      folders.push(pattern)
+    const spelled = protectedPaths.spelling(target)
+    const from: FoldersReached = turn.cwd == null && !regex.test(ROOTED_TARGET, spelled) ? foldersRead(read, index, cwd) : { folders: [before], lost: false }
+    let folders: string[] = []
+    for (const base of from.lost ? [] : from.folders) {
+      const placed = runtimeProtection.placedUnder(target, base)
+      const pattern = regex.test(DRIVE_ROOTED, spelled) ? spelled : (placed != target ? placed : filesPath.expandPath(spelled, base))
+      const named = regex.test(storeHomes.GLOB_PART, pattern) ? foldersNamedBy(pattern) : (canBeEntered(pattern) ? [pattern] : [])
+      folders = folders.concat(named, named.includes(pattern) ? [] : [pattern], named.length == 0 && !insideGates(simple.gates, index) ? [base] : [])
     }
-    if (named.length == 0 && !gated) {
-      folders.push(before)
-    }
-    return { folders, lost: false }
+    return from.lost ? { folders: [before], lost: true } : { folders, lost: false }
   }
   return { folders: [cwd], lost: true }
 }
@@ -292,12 +337,12 @@ function plainLiteralOperand(arg: string): bool {
   return !(arg.startsWith("~") && arg != "~" && !arg.startsWith("~/"))
 }
 
-function plainMoveKind(turn: reading.ReadCommand): string {
+function plainMoveKind(turn: reading.ReadCommand, ungated: bool): string {
   const move = layers.moveOf(turn.argv, turn.dialect)
   if (move == null) {
     return ""
   }
-  if ((turn.gates ?? []).length > 0 || (turn.maybes ?? []).length > 0 || turn.background || turn.stages.length > 0 || turn.substituted) {
+  if (ungated && (turn.gates ?? []).length > 0 || (turn.maybes ?? []).length > 0 || turn.background || turn.stages.length > 0 || turn.substituted) {
     return "uncertain"
   }
   if (turn.redirects.length > 0 || turn.env.length > 0) {
@@ -347,7 +392,7 @@ function startsWithReturnPair(text: string, prevText: string, turnText: string):
   return text.startsWith(turnText, turnAt) && regex.test(AFTER_RETURN, text.slice(turnAt + turnText.length))
 }
 
-function placesCertain(read: reading.ShellRead, text: string): bool {
+function placesCertain(read: reading.ShellRead, text: string, ungated: bool = true): bool {
   if (regex.test(UNCERTAIN_PLACE_WORDS, text) || regex.test(UNCERTAIN_SYNTAX, text) || read.exported.size > 0) {
     return false
   }
@@ -358,7 +403,7 @@ function placesCertain(read: reading.ShellRead, text: string): bool {
     if (turn.body != null) {
       return false
     }
-    const kind = plainMoveKind(turn)
+    const kind = plainMoveKind(turn, ungated)
     if (kind == "uncertain") {
       return false
     }
@@ -423,7 +468,7 @@ function returnedFolders(back: oldFolder.OldFolderReturn, read: reading.ShellRea
       if (word == "" || word.includes(reading.UNREAD_PART) || filesPath.hasNulByte(word)) {
         continue
       }
-      const folder = filesPath.expandPath(shellWordPaths.spelling(word), cwd ?? home ?? "/")
+      const folder = filesPath.expandPath(protectedPaths.spelling(word), cwd ?? home ?? "/")
       if (folder != "" && !out.includes(folder)) {
         out.push(folder)
       }
@@ -436,5 +481,5 @@ function returnedFolders(back: oldFolder.OldFolderReturn, read: reading.ShellRea
     }
     out.push(folder)
   }
-  return out.slice(0, 8)
+  return out
 }

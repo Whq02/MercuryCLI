@@ -1,5 +1,3 @@
-const NATIVE_ORDER = carried("mercury/boot/launch.qkorder")
-
 function enroll(): bool uses files, screen {
   try {
     files.enroll(".")
@@ -10,9 +8,13 @@ function enroll(): bool uses files, screen {
   return true
 }
 
-const STARTS_NOTHING = ["auth", "cloud", "health", "help", "host", "install", "models", "sessions", "trust", "usage", "version"]
+const NATIVE_ORDER = carried("mercury/boot/launch.qkorder")
 
-const OUTLIVES_ITS_CALLER = ["update", "upgrade"]
+const STARTS_NOTHING = ["auth", "cloud", "health", "help", "host", "install", "models", "sessions", "trust", "update", "upgrade", "usage", "version", "wish"]
+
+const ASKS_THE_DAEMON = ["restart", "status", "stop"]
+
+const ASKS_NO_ACCOUNT = ["desktop-host", "sessions", "trust"]
 
 const TAKES_OVER = ["acp", "auth", "extensions", "health", "mcp-server", "models", "runner", "usage"]
 
@@ -114,6 +116,14 @@ function stampEntrypoint(argv: string[]) uses shell, screen {
   shell.setenv("MERCURY_ENTRYPOINT", at >= 0 && at + 1 < argv.length && argv[at + 1] == "serve" ? "mcp" : nonInteractive ? "headless" : "cli")
 }
 
+function warned(words: string, windowed: bool) uses screen {
+  if (windowed) {
+    bootNotes.addBootNote("warn", words)
+  } else {
+    screen.error(words)
+  }
+}
+
 function missingExtensions(given: Map<string, string[]>): string uses files {
   let missing: string[] = []
   for (const entry of commandLine.list(given, "extension")) {
@@ -140,41 +150,75 @@ function configureHttp() uses shell {
   httpagent.configure(connections, connect)
 }
 
+function applySettingsEnvironment() uses files, shell, network, clock, random, screen {
+  settingsEnv.applyConfigEnvironmentVariables()
+  caCertsConfig.applyExtraCACertsFromConfig()
+  caCerts.lendCarriedRoots()
+  mtls.configureGlobalMTLS()
+  configureHttp()
+}
+
 const CHECKED_RECURSION = true
 
 function main(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  if (given.at(0) == serviceHost.HOST_FLAG) {
+    return serviceHost.serviceHostMain(given.slice(1))
+  }
+  if (given.at(0) == portalDesktop.FLAG) {
+    return portalDesktop.lineMain()
+  }
+  if (files.system() == "windows" && given.at(0) == sessionJobName.HOLD_SESSION_JOB) {
+    holdSessionJob.keepSessionJob(given.at(1))
+    return 0
+  }
+  if (given.at(0) == shutIn.FLAG) {
+    return shutIn.run(given.slice(1))
+  }
+  if (files.system() == "windows" && given.at(0) == consoleProbe.FLAG) {
+    return consoleProbe.mainOfWorker(given.slice(1))
+  }
   const profileExit = profileCarry.prepare(given)
   if (profileExit != null) return profileExit
   const code = launched(given)
   syncExit.runSyncExit(code)
-  return code
+  return windowStep.over(code)
 }
 
 function launched(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
   modelRefusal.noteTime(clock.now())
   const relayStamps = relayArm.stampsOf(flagRegistry.takeFlag("MERCURY_CLOUD_RELAY_SOCKET"), flagRegistry.takeFlag("MERCURY_CLOUD_RELAY_FD"))
   lastGoodSettings.take(flagRegistry.takeFlag("MERCURY_SETTINGS_HANDED"))
+  windowEnvironments.takeHanded(flagRegistry.takeFlag("MERCURY_WINDOW_HANDED"))
   hostEnv.began(shell.environ())
+  codePage.settle()
   storedKeys.guardKeysOf(shell.environ())
   envUtils.nameSecretsFolder(theirStore.namedFolder())
   product.startedAs(shell.program(), files.system() == "windows")
-  if (files.system() == "windows" && given.at(0) == sessionJobName.HOLD_SESSION_JOB) {
-    holdSessionJob.keepSessionJob(given.at(1))
-    return 0
-  }
   const managed = installLayout.managedCommand(shell.program())
   if (managed != null) { product.calledAs(managed) }
   if (given.at(0) == listen.FLAG) {
     return listen.mainOfWorker(given.slice(1))
   }
+  if (given.at(0) == downDoor.FLAG) {
+    return downDoor.run(given.slice(1))
+  }
+  if (given.at(0) == bringChats.FLAG) {
+    return bringChats.run(given.slice(1))
+  }
   if (given.at(0) == imageWorker.FLAG) {
     return imageWorker.mainOfWorker(given.slice(1))
+  }
+  if (given.at(0) == filmFrames.FLAG) {
+    return filmFrames.mainOfWorker(given.slice(1))
+  }
+  if (given.at(0) == pictureFit.FLAG) {
+    return pictureFit.mainOfWorker(given.slice(1))
   }
   if (given.at(0) == readImageProcess.FLAG) {
     return readImageProcess.mainOfWorker(given.slice(1))
   }
-  if (given.at(0) == blenderServer.SERVER_MARK) {
-    return blenderServer.serve(given.slice(1))
+  if (bundledServers.serves(given.at(0) ?? "")) {
+    return bundledServers.serve(given)
   }
   startupProfiler.profileCheckpoint("cli_entry")
   wrap.joinWith(terminalTextCells.terminalTextCells().joinerCells)
@@ -229,16 +273,24 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     }
   }
   const dispatched = found == null ? "" : commandHelp.nameOf(found.term)
-  const homeRefused = writesHome.settleWritableHome(dispatched == "install" || dispatched == "update")
+  if (!own && ["", "desktop-host", "install", "run", "runner"].includes(dispatched)) {
+    ownLine.shows(dispatched == "" ? [] : dispatched.split("-"))
+  }
+  const homeRefused = writesHome.settleWritableHome(dispatched == "install" || dispatched == "update", found == null && screen.isTerminal())
   if (homeRefused != null) {
     screen.error(homeRefused)
     return 1
   }
   debugLog.noteLaunchArgs(argv)
-  if (takesOver(parsed, argv)) {
+  const carries = takesOver(parsed, argv)
+  if (carries) {
     takeOver.takeOver()
   }
+  trust.settleAnswers()
   mdmSettings.ensureMdmSettingsLoaded()
+  if (carries) {
+    bundledCarry.carry()
+  }
   const desktopReader = files.system() == "windows" && argv.length == 2 && argv[0] == "desktop-host" && argv[1] == "stream"
   const roadRefused = windowsShellRoad.armWindowsShellRoad(!desktopReader)
   if (roadRefused != null) {
@@ -268,13 +320,14 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   const waitedBy = flagRegistry.takeFlag("MERCURY_WAITED_BY")
   const command = parsed.operands.at(0) ?? ""
   const lean = commandLine.on(parsed.given, "lean") || command == "run" && commandLine.on(commandLine.parse(sessionDoors.runOptions(), [], parsed.unknown).given, "lean")
-  if (files.system() == "windows" && !argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0])) && !STARTS_NOTHING.includes(command)) {
+  const startsNothing = STARTS_NOTHING.includes(command) || command == "daemon" && ASKS_THE_DAEMON.includes(parsed.operands.at(1) ?? "")
+  if (files.system() == "windows" && !argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0])) && !startsNothing) {
     const refused = holdSessionJob.holdSessionJob()
     if (refused != null) {
       screen.error(`Mercury did not start: it could not put itself in a process job of its own (${refused}). On Windows that job is how ${product.binaryName()} trust and the cloud's yes tell this session's tool shells from your own terminal.`)
       return 1
     }
-    if (waitedBy != null && !OUTLIVES_ITS_CALLER.includes(command) && !holdSessionJob.endWithWaiters(waitedBy)) {
+    if (waitedBy != null && !holdSessionJob.endWithWaiters(waitedBy)) {
       return 1
     }
   }
@@ -283,28 +336,34 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     screen.error(refused.message)
     return refused.code
   }
-  settingsEnv.applyStartupConfigEnvironment()
+  applySettingsEnvironment()
   if (lean) {
     shell.setenv("MERCURY_BARE", "1")
   }
-  caCertsConfig.applyExtraCACertsFromConfig()
-  mtls.configureGlobalMTLS()
-  configureHttp()
   pipePage.notePipePage()
   authFileDescriptor.readFileDescriptorCredentials()
   credentialsAuth.noteEnvironmentApiKeyChoice()
-  if (!loadSkillsDir.isBareMode()) {
+  const windowed = found == null && screen.isTerminal()
+  if (!envUtils.bareMode() && !windowed && !ASKS_NO_ACCOUNT.includes(dispatched)) {
     oauthClient.startPopulateOAuthAccountInfo()
   }
-  localSchema.startLocalSettingsSchema()
+  if (windowed) {
+    localSchema.startLocalSettingsSchema()
+  }
   modelEffort.noteSessionEffortFacts()
+  const effort = modelEffort.describeEffortEnvOverride().sentence
+  if (effort != "" && (windowed || dispatched == "run")) {
+    warned(effort, windowed)
+  }
   stampEntrypoint(argv)
   startupProfiler.profileCheckpoint("main_before_run")
-  const surface = dispatched == "run" ? "print" : dispatched == "sdk" ? "sdk" : dispatched == "" ? "interactive" : `verb:${dispatched}`
-  startupProfiler.dispatch(surface, files.system(), paths.basename(filesPath.style(), shell.program()), screen.isTerminal("out"), clock.now())
   const broken = globalConfig.configParseFailure()
   if (broken != null) {
-    return InvalidConfigDialog.showInvalidConfigDialog(broken, shell.env("MERCURY_ENTRYPOINT") == "cli" && screen.isTerminal())
+    const recovered = globalConfig.recovered(broken)
+    if (recovered == "") {
+      return InvalidConfigDialog.showInvalidConfigDialog(broken, shell.env("MERCURY_ENTRYPOINT") == "cli" && screen.isTerminal())
+    }
+    warned(recovered, windowed)
   }
   const missing = missingExtensions(parsed.given)
   if (missing != "") {
@@ -315,7 +374,14 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
     processState.setSessionExtensions(commandLine.list(parsed.given, "extension"))
     return commanded(found, parsed.unknown, parsed.given)
   }
-  return defaultAction.defaultAction(parsed.operands.at(0), parsed.given, false, argv)
+  const before = wishVerb.startsBefore(argv)
+  if (before != null) {
+    return before
+  }
+  windowStep.under(parsed.given)
+  const code = defaultAction.defaultAction(parsed.operands.at(0), parsed.given, false, argv)
+  wishes.stands()
+  return code
 }
 
 function commanded(found: commandLine.Verb, rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
@@ -341,6 +407,9 @@ function armInteractiveWindow() uses files, shell, network, clock, random, scree
   if (!bornSession.firstBirthPending() && !focusedConnector.hasFocusedSession()) mcpClient.startConnecting()
   lspActor.request()
   optionalAdapters.layOutCarriedBehind()
+  if (!envUtils.bareMode()) {
+    oauthClient.startPopulateOAuthAccountInfo()
+  }
   deferredPrefetches.startDeferredPrefetches()
   processSweepRun.startCockpitRegistry()
   startupProfiler.profileCheckpoint("before_chat_opens")

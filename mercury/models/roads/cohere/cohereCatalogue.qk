@@ -1,11 +1,15 @@
 type CohereModelFacts = { contextWindow?: int, outputMax?: int, reasoning?: bool, images?: bool, tools?: bool, efforts: string[] }
 
+const PAGES: laneRoad.ModelPages = { url: "https://api.cohere.com/v1/models?endpoint=chat&page_size=1000", rows: "models", next: "next_page_token", parameter: "page_token" }
+
 function decodeCohereModel(raw: json.Value): compatRoadCatalogue.Live | null {
-  const id = wirecore.text(raw, "id")
-  if (!coherePins.isCohereChatModelId(id)) {
+  const id = catalogueBody.str(wirecore.at(raw, "id")) ?? wirecore.text(raw, "name").trim()
+  const endpoints = wirecore.list(raw, "endpoints")
+  if (!coherePins.isCohereChatModelId(id) || (endpoints.length > 0 && !endpoints.some(endpoint => catalogueBody.str(endpoint) == "chat"))) {
     return null
   }
-  return { id: id.trim(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
+  const features = wirecore.list(raw, "features").map(item => catalogueBody.str(item) ?? "")
+  return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), contextWindow: catalogueBody.positive(raw, "context_length"), vision: features.includes("vision") ? true : null, tools: features.includes("tools") ? true : null, reasoning: features.includes("reasoning") ? true : null }
 }
 
 function cohereRank(model: compatRoadCatalogue.Live): int {
@@ -20,7 +24,7 @@ function cohereRank(model: compatRoadCatalogue.Live): int {
 
 function cohereRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = coherePins.cohereDisplayPin(model.id)
-  return { id: model.id, displayName: coherePins.cohereDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
+  return { id: coherePins.selector(model.id), displayName: coherePins.cohereDisplayName(model.id), observedAt: pin?.observedAt ?? instants.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
 function coherePin(id: string): compatRoadCatalogue.Pin | null {
@@ -29,11 +33,16 @@ function coherePin(id: string): compatRoadCatalogue.Pin | null {
 }
 
 function cohereModelFacts(id: string): CohereModelFacts {
+  const listed = compatRoadCatalogue.listedModel("cohere", compatRoadCatalogue.held("cohere"), id)
   const pin = coherePins.cohereDisplayPin(id)
-  if (pin == null) {
-    return { efforts: [] }
-  }
-  return { contextWindow: pin.contextWindow, outputMax: pin.outputMax, reasoning: pin.reasoning, images: pin.images, tools: pin.tools, efforts: pin.reasoning ? pin.efforts : [] }
+  const newest = coherePins.COHERE_DISPLAY_PINS[0]
+  const reasoning = listed?.reasoning ?? pin?.reasoning ?? newest.reasoning
+  const dial = pin != null && pin.reasoning ? pin : newest
+  return { contextWindow: listed?.contextWindow ?? pin?.contextWindow, outputMax: pin?.outputMax, reasoning, images: listed?.vision ?? pin?.images, tools: listed?.tools ?? pin?.tools, efforts: reasoning ? dial.efforts : [] }
+}
+
+function chatOnly(id: string): bool {
+  return coherePins.cohereDisplayPin(id)?.nativeChatOnly == true && cohereModelFacts(id).tools != true
 }
 
 function cohereEfforts(id: string): string[] {
@@ -41,9 +50,5 @@ function cohereEfforts(id: string): string[] {
 }
 
 function cohereImages(id: string): bool {
-  return cohereModelFacts(id).images ?? false
-}
-
-function cohereWireId(model: string): string {
-  return model.trim()
+  return cohereModelFacts(id).images ?? true
 }

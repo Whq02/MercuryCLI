@@ -9,19 +9,17 @@ type GgufSource = hfCache.GgufSource
 
 type EngineOnGpu = { weightsBytes: int, contextBytes: int, computeBytes: int, computeBytesPerToken: int, computeBytesPerTokenByKv?: Map<string, int> }
 
-type EngineDraft = { type: "draft-mtp", depth: int, sinceBuild: int, kvBytesPerToken: int, weightsBytes: int, contextBytes: int } | { type: "draft-dflash2", depth: int, sinceBuild: int, repo: string, weightsBytes: int, kvBytes: int, gguf: GgufSource }
+type EngineDraft = { type: "draft-mtp", depth: int, sinceBuild: int, kvBytesPerToken: int, weightsBytes: int, contextBytes: int } | { type: "draft-dflash2", depth: int, sinceBuild: int, weightsBytes: int, kvBytes: int, gguf: GgufSource }
 
 type Drafter = { type: "draft-dflash2", depth: int, sinceBuild: int, repo: string, weightsBytes: int, kvBytes: int, gguf: GgufSource }
 
-type EngineCheckpoint = { repo: string, label: string, shortName: string, family: string, architecture: string, weightsBytes: int, downloadBytes: int, kvBytesPerToken: int, onGpu: EngineOnGpu, kvCache: EngineKv[], draft?: EngineDraft, drafters?: Drafter[], trainedMax: int, promptCacheGib: int, qualified: bool, gguf: GgufSource }
+type EngineCheckpoint = { repo: string, label: string, shortName: string, family: string, weightsBytes: int, downloadBytes: int, kvBytesPerToken: int, onGpu: EngineOnGpu, kvCache: EngineKv[], draft?: EngineDraft, drafters?: Drafter[], trainedMax: int, promptCacheGib: int, qualified: bool, gguf: GgufSource }
 
 const QWEN_2B_GGUF: EngineCheckpoint = checkpointPins.QWEN_2B_GGUF.value
 
 const QWEN_4B_GGUF: EngineCheckpoint = checkpointPins.QWEN_4B_GGUF.value
 
-const LIGHTNING_GGUF: EngineCheckpoint = { repo: "unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF", label: "Nemotron Lightning", shortName: "nemotron-lightning", family: "nemotron_h", architecture: "nemotron_h", weightsBytes: 25_266_255_936, downloadBytes: 25_266_255_936, kvBytesPerToken: 6_144, onGpu: { weightsBytes: 23_903_338_496, contextBytes: 51_380_224, computeBytes: 82_837_504, computeBytesPerToken: 2_048 }, kvCache: ["f16"], trainedMax: 262_144, promptCacheGib: 1, qualified: false, gguf: { repo: "unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF", file: "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf", quant: "UD-Q4_K_M", revision: "f2d3fe3694501008786e81e5f20360cbf715496a", sha256: "edcb5d4650796ed2fb412498de6f83b585862312c747ddb74f0ea04b22206181", bytes: 25_266_255_936 } }
-
-const QWEN_27B_DFLASH2: Drafter = checkpointPins.QWEN_27B_DFLASH2.value
+const LIGHTNING_GGUF: EngineCheckpoint = { repo: "unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF", label: "Nemotron Lightning", shortName: "nemotron-lightning", family: "nemotron_h", weightsBytes: 25_266_255_936, downloadBytes: 25_266_255_936, kvBytesPerToken: 6_144, onGpu: { weightsBytes: 23_903_338_496, contextBytes: 51_380_224, computeBytes: 82_837_504, computeBytesPerToken: 2_048 }, kvCache: ["f16"], trainedMax: 262_144, promptCacheGib: 1, qualified: false, gguf: { repo: "unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF", file: "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf", quant: "UD-Q4_K_M", revision: "f2d3fe3694501008786e81e5f20360cbf715496a", sha256: "edcb5d4650796ed2fb412498de6f83b585862312c747ddb74f0ea04b22206181", bytes: 25_266_255_936 } }
 
 const QWEN_27B_GGUF: EngineCheckpoint = checkpointPins.QWEN_27B_GGUF.value
 
@@ -60,7 +58,7 @@ type EngineGpu = { backend: "metal" | "cuda" | "vulkan", name: string, totalByte
 
 type EngineParts = { weights: int, cache: int, promptCache: int, runtime: int }
 
-type EnginePlacement = { backend: EngineBackend, placement: localFitEvaluate.LocalPlacement, fitTargetMib?: int, gpuAllocatedBytes?: int, hostMemoryBytes?: int, baseMemoryBytes: int, promptCacheGib: float, kv: EngineKv, draft?: EngineDraft, needBytes: int, limitBytes: int, memoryBytes: int, parts: EngineParts, fits: bool, refused?: bool, cpuFallback?: bool, estimatedGpu?: bool, contextAllowanceBytes?: int }
+type EnginePlacement = { backend: EngineBackend, placement: localFitEvaluate.LocalPlacement, fitTargetMib?: int, gpuAllocatedBytes?: int, baseMemoryBytes: int, promptCacheGib: float, kv: EngineKv, draft?: EngineDraft, needBytes: int, limitBytes: int, memoryBytes: int, parts: EngineParts, fits: bool, refused?: bool, cpuFallback?: bool, estimatedGpu?: bool, contextAllowanceBytes?: int }
 
 type EngineSeat = { backend: EngineBackend, placement?: localFitEvaluate.LocalPlacement, fitTargetMib?: int, kv: EngineKv, draft?: EngineDraft }
 
@@ -70,7 +68,6 @@ type EngineLimits = { cpuBytes: int, availableRamBytes?: int, promptCacheExplici
 
 type EngineLoad = { weightsBytes: int, kvBytesPerToken: int, onGpu: EngineOnGpu, kvCache: EngineKv[], promptCacheGib: float, draft?: EngineDraft }
 
-const MIB = 1048576
 const ENGINE_ADMISSION_SHARE = 0.7
 const ENGINE_BACKEND_WORDS: Map<string, string> = { metal: "Metal", cuda: "CUDA", vulkan: "Vulkan", cpu: "CPU" }
 const ALL_MEMORY = 4611686018427387904
@@ -151,6 +148,5 @@ function placeEngine(load: EngineLoad, window: int, limits: EngineLimits): Engin
   const refused = said != null && localEngineProjection.llamaProjectionRefuses(said)
   const fits = (res.verdict == "fits" || res.verdict == "close-apps") && !refused
   const estimated = res.estimatedGpu == true
-  const promptGib: float = res.promptCacheMib
-  return { backend: res.backend, placement: res.placement, fitTargetMib: res.fitTargetMib, gpuAllocatedBytes: res.gpuAllocatedBytes, hostMemoryBytes: res.placement == "gpu-cpu" ? res.hostBytes : null, baseMemoryBytes: res.baseMemoryBytes, promptCacheGib: promptGib / 1024.0, kv, draft: seatDraft, needBytes: res.deviceNeedBytes, limitBytes: res.limitBytes, memoryBytes: res.totalMemoryBytes, parts: { weights: res.parts.weightsBytes + res.parts.draftBytes, cache: res.parts.cacheBytes, promptCache: res.parts.promptCacheBytes, runtime: res.parts.computeBytes }, fits, refused: refused ? true : null, cpuFallback: res.cpuFallback ? true : null, estimatedGpu: estimated ? true : null, contextAllowanceBytes: estimated ? res.contextAllowanceBytes : null }
+  return { backend: res.backend, placement: res.placement, fitTargetMib: res.fitTargetMib, gpuAllocatedBytes: res.gpuAllocatedBytes, baseMemoryBytes: res.baseMemoryBytes, promptCacheGib: (0.0 + res.promptCacheMib) / 1024, kv, draft: seatDraft, needBytes: res.deviceNeedBytes, limitBytes: res.limitBytes, memoryBytes: res.totalMemoryBytes, parts: { weights: res.parts.weightsBytes + res.parts.draftBytes, cache: res.parts.cacheBytes, promptCache: res.parts.promptCacheBytes, runtime: res.parts.computeBytes }, fits, refused: refused ? true : null, cpuFallback: res.cpuFallback ? true : null, estimatedGpu: estimated ? true : null, contextAllowanceBytes: estimated ? res.contextAllowanceBytes : null }
 }

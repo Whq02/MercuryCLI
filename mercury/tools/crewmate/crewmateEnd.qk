@@ -15,6 +15,7 @@ function stepsOfRun(history: dialog.Turn[], began: int): int {
 }
 
 function fireCrewmateEnd(name: string, agent: crew.Agent, outcome: crew.Outcome, history: dialog.Turn[], began: int, now: int) uses files, shell, clock, random, screen, network, secrets {
+  fileHistory.programsOver(name)
   const usage = vocabulary.usageOf(usageOfRun(history, began))
   const answer = outcome.status == "completed" ? outcome.report : ""
   const interrupted = outcome.status == "stopped"
@@ -64,5 +65,5 @@ function fireCrewmateEnd(name: string, agent: crew.Agent, outcome: crew.Outcome,
   fields.set("crewmate_transcript_path", record == "" ? "" : crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
   fields.set("usage", usage)
   const ended = hookFire.fireHooks("crewmate.end", fields, { scope: { sessionId: hookFire.scopeOf("").sessionId, crewmateId: "", cwd: "" }, budgetMs: 0, permissionMode: hookFire.modeOf("") })
-  background.bankHookOutcomes(ended.outcomes)
+  background.heard(ended.outcomes)
 }

@@ -11,7 +11,7 @@ type SetupAnswer = { kind: "stop" } | { kind: "value", value: string, text?: str
 type ChecklistEvent =
   | { type: "line", line: SetupLine, state: SetupLineState, words: string }
   | { type: "note", words: string }
-  | { type: "done", reason: "finished" | "stopped" | "ended", words: string, ready?: setupTypes.LocalSelection }
+  | { type: "done", reason: "finished" | "stopped" | "ended", words: string }
 
 type ChecklistRun = {
   ask: (ask: SetupAsk) => SetupAnswer uses clock, screen, files, shell,
@@ -142,7 +142,7 @@ function pickedModel(run: ChecklistRun, ready: setupTypes.LocalSelection, window
     return
   }
   run.emit(line("pick", "done", ready.words))
-  run.emit({ type: "done", reason: "finished", words: `ready${itemGap.GAP}${ready.model}${window != null ? `${itemGap.GAP}${localServerMemory.tokensWords(window)} window` : ""}`, ready })
+  run.emit({ type: "done", reason: "finished", words: `ready${itemGap.GAP}${ready.model}${window != null ? `${itemGap.GAP}${localServerMemory.tokensWords(window)} window` : ""}` })
 }
 
 function tooLargeOn(run: ChecklistRun, machine: ggufFit.GgufMachine, serving: llamaEngine.LlamaEngine | null, headers: ggufHeader.GgufHeader[], recipe: recipes.HostRecipe): bool uses clock, screen {
@@ -278,8 +278,8 @@ function engineFound(run: ChecklistRun, headers: ggufHeader.GgufHeader[], engine
 }
 
 function bankedModel(run: ChecklistRun, pick: GgufPick, recipe: recipes.HostRecipe, folder: string) : ggufModels.GgufModel | null uses files, shell, network, clock, random, screen, secrets fails RoadFailed {
-  const machineBytes = availableMemory.totalmem()
-  const platform = localEngineIdentity.nodePlatform()
+  const machineBytes = shell.machine().memory
+  const platform = hostPaths.nodePlatform()
   try {
     if (pick.kind == "found") {
       const model = ggufModels.folderGgufModel(recipe, pick.found.directory, { machineBytes, platform })
@@ -310,15 +310,8 @@ function bankedModel(run: ChecklistRun, pick: GgufPick, recipe: recipes.HostReci
         }
         said(`pulling ${size} into ${hostBank.shortFolder(folder)}`)
         const tokenRead = hfRecipes.huggingFaceTokenRead()
-        let token: string | null = null
-        match (tokenRead) {
-          { state: "ok", token: key } => {
-            token = key
-          },
-          _ => {}
-        }
         try {
-          bankPull.pullIntoBank(recipe, folder, token, said, run.stopped)
+          bankPull.pullIntoBank(recipe, folder, () => ggufModels.ggufHubOptions().token, said, run.stopped)
         } catch (e: hostStore.HostFailed) {
           match (tokenRead) {
             { state: "unread", error } => {
@@ -355,7 +348,7 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
   for (const at of SETUP_LINES) {
     run.emit(line(at, "waiting", waiting(at)))
   }
-  const folder = hostBank.bankFolder() ?? paths.join(filesPath.style(), hostBank.homeDirectory(), "mercury-model-bank")
+  const folder = hostBank.bankFolder() ?? paths.join(filesPath.style(), filesPath.homedir(), "mercury-model-bank")
   const machine = ggufFit.readGgufMachine()
   let recipe: recipes.HostRecipe = match (pick) {
     { kind: "bank", recipe: banked } => banked,
@@ -378,7 +371,7 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
       }
     }
     run.emit(line("model", "running", waiting("model")))
-    const read = ggufModels.hubGgufModel(pick.repo, pick.revision, recipe, ggufModels.ggufHubOptions(), { machineBytes: availableMemory.totalmem(), platform: localEngineIdentity.nodePlatform() })
+    const read = ggufModels.hubGgufModel(pick.repo, pick.revision, recipe, ggufModels.ggufHubOptions(), { machineBytes: shell.machine().memory, platform: hostPaths.nodePlatform() })
     checkStopped(run)
     picked = read
     const error = read.error
@@ -419,7 +412,7 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
     let sized = picked
     if (stub != null) {
       sized = ggufSizing.sizeGgufModel(stub.model, folder, engine, device.limitBytes, false, null)
-      ggufSizing.clearStub(stub.folder)
+      quietly.removeFolder(stub.folder)
     }
     checkStopped(run)
     if (ggufModels.ggufChoices(sized).length == 0) {
@@ -433,7 +426,7 @@ function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServe
     return
   }
   held.current = "window"
-  const free = engine.card == null ? availableMemory.readAvailableRamBytes() + ggufServers.ggufHeldBytes(false) : null
+  const free = engine.card == null ? shell.machine().free + ggufServers.ggufHeldBytes(false) : null
   const model = ggufSizing.sizeGgufModel(banked, folder, engine, device.limitBytes, false, free)
   checkStopped(run)
   const choices = ggufModels.ggufChoices(model)

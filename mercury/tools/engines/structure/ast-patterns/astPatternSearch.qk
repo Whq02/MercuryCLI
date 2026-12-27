@@ -5,19 +5,36 @@ const NOTE_TAIL = regex.compile("\\)$", "")
 
 type AstCapture = { key: string, text: string, startIndex: int, endIndex: int }
 
-type AstMatch = { rel: string, abs: string, lang: string, startIndex: int, endIndex: int, startLine: int, startCol: int, endLine: int, endCol: int, nodeType: string, text: string, captures: AstCapture[], hasSyntaxError: bool }
+type AstMatch = { rel: string, abs: string, startIndex: int, endIndex: int, startLine: int, startCol: int, endLine: int, endCol: int, nodeType: string, text: string, captures: AstCapture[], hasSyntaxError: bool }
 
 type ParseFailure = { rel: string, message: string }
 
-type Recovered = { rel: string, lang: string, source: string | null, errors: grammarFacility.ParseErrorRegion[], diagnostics: int, notes: string[] }
+type Recovered = { rel: string, lang: string, errors: grammarFacility.ParseErrorRegion[], diagnostics: int, notes: string[] }
 
 type PatternRefusal = { lang: string, files: int, note: string, textOnly: bool }
 
-type AstSearchResult = { matches: AstMatch[], total: int, counts: Map<string, int>, capped: bool, filesParsed: int, filesWithMatches: int, parseFailures: ParseFailure[], recovered: Recovered[], patternRefusals: PatternRefusal[], captureNamesByLang: Map<string, string[]>, skippedLarge: int, truncatedParse: bool, languagesSearched: astScope.Count[], compiledSomewhere: bool }
+type AstSearchResult = { matches: AstMatch[], total: int, counts: Map<string, int>, capped: bool, filesParsed: int, filesWithMatches: int, parseFailures: ParseFailure[], recovered: Recovered[], patternRefusals: PatternRefusal[], captureNamesByLang: Map<string, string[]>, skippedLarge: int, truncatedParse: bool, languagesSearched: astScope.Count[], compiledSomewhere: bool, sources: Map<string, string>, parsers: Map<string, grammarParser.Parser> }
+
+const HOLDING_FILES = 64
+const ROUND_FILES = 512
+const ROUND_BYTES = 16777216
+const SHARE_BYTES = 262144
+const RETAINED_BYTES = 16777216
+const EMPTY: AstSearchResult = { matches: [], total: 0, counts: new Map(), capped: false, filesParsed: 0, filesWithMatches: 0, parseFailures: [], recovered: [], patternRefusals: [], captureNamesByLang: new Map(), skippedLarge: 0, truncatedParse: false, languagesSearched: [], compiledSomewhere: false, sources: new Map(), parsers: new Map() }
+
+type Piece = { at: int, source: string }
+
+type Reader = { parser: grammarParser.Parser, pattern: structurePattern.CompiledPattern, kinds: string[] }
+
+type Share = { parser: grammarParser.Parser, pattern: structurePattern.CompiledPattern, kinds: string[], pieces: Piece[] }
+
+type Reading = { at: int, trap: string, errors: string[], regions: grammarFacility.ParseErrorRegion[], matches: AstMatch[], count: int, capped: bool, source: string, tree: treesitter.Tree | null }
+
+type Sum = { cap: int, apart: int, retained: int, result: AstSearchResult }
 
 type SearchOptions = { pattern: string, matchCap: int, recover: bool, retainSource: bool, recoveredApart: bool, countOnly?: bool }
 
-let grammarEngine: grammarFacility.LoadedEngine | null = null
+type Scan = { files: astScope.AstScopeFile[], opts: SearchOptions, most: int, word: string }
 
 function preFilterToken(pattern: string): string | null {
   let tokens: string[] = []
@@ -32,14 +49,14 @@ function preFilterToken(pattern: string): string | null {
   return tokens.length > 0 ? tokens[0] : null
 }
 
-function materialise(rel: string, abs: string, lang: string, tree: treesitter.Tree, m: structurePattern.PatternMatch): AstMatch {
+function materialise(rel: string, abs: string, tree: treesitter.Tree, m: structurePattern.PatternMatch): AstMatch {
   const n = tree.nodes[m.node]
   const last = tree.nodes[m.last]
   let held: AstCapture[] = []
   for (const c of m.captures) {
     held.push({ key: c.key, text: c.text, startIndex: c.startIndex, endIndex: c.endIndex })
   }
-  return { rel, abs, lang, startIndex: n.start, endIndex: m.end, startLine: n.startRow + 1, startCol: n.startColumn + 1, endLine: last.endRow + 1, endCol: last.endColumn + 1 + m.end - last.end, nodeType: m.last == m.node ? n.type : "expression", text: tree.text.slice(n.start, m.end), captures: held, hasSyntaxError: false }
+  return { rel, abs, startIndex: n.start, endIndex: m.end, startLine: n.startRow + 1, startCol: n.startColumn + 1, endLine: last.endRow + 1, endCol: last.endColumn + 1 + m.end - last.end, nodeType: m.last == m.node ? n.type : "expression", text: tree.text.slice(n.start, m.end), captures: held, hasSyntaxError: false }
 }
 
 function farOverSizeBound(abs: string): bool uses files {
@@ -50,179 +67,271 @@ function farOverSizeBound(abs: string): bool uses files {
   }
 }
 
-function readSource(abs: string): string uses files fails ParseFailure {
+function readSource(tree: judgedReads.Tree, file: astScope.AstScopeFile): string uses files, shell fails ParseFailure {
+  const abs = file.abs
   try {
-    return files.read(abs)
+    return judgedFile.whole(judgedReads.inTree(tree, file.rel, file.throughLink)).text
   } catch (e: files.NotFound) {
-    fail ParseFailure { rel: "", message: `unreadable: ${polyglotQuery.nodeFailure(false, "open", abs)}` }
+    fail ParseFailure { rel: "", message: `unreadable: ${structureQuery.nodeFailure(false, "open", abs)}` }
   } catch (e: files.Denied) {
-    fail ParseFailure { rel: "", message: `unreadable: ${polyglotQuery.nodeFailure(true, "open", abs)}` }
+    fail ParseFailure { rel: "", message: `unreadable: ${structureQuery.nodeFailure(true, "open", abs)}` }
   }
 }
 
-function bump(mut counts: Map<string, int>, key: string) {
-  counts.set(key, (counts.get(key) ?? 0) + 1)
-}
-
-door function searchAstPattern(scope: astScope.AstScope, opts: SearchOptions): AstSearchResult uses files, shell, network, clock fails astScope.AstRefused {
-  if (grammarEngine == null) {
-    grammarEngine = grammarFacility.loadGrammarEngine() catch (e: grammarFacility.Unavailable) {
-      fail astScope.AstRefused { refused: ideResult.verbatim(e.note) }
+function holding(needs: string, group: string[]): int[] uses files {
+  let parts: files.Part[] = []
+  try {
+    parts = files.parts(group.join("\0"), astLanguages.AST_BOUNDS.maxFileBytes, needs)
+  } catch (e: files.NotFound | files.Denied) {
+    parts = []
+  }
+  let held: int[] = []
+  for (let k = 0; k < group.length; k += 1) {
+    if (k >= parts.length || !parts[k].read || parts[k].text != "") {
+      held.push(k)
     }
   }
-  let trees: Map<string, treesitter.Tree> = new Map()
-  return searchWith(grammarEngine, scope, opts, trees)
+  return held
 }
 
-function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, opts: SearchOptions, mut trees: Map<string, treesitter.Tree>): AstSearchResult uses files, shell, network, clock {
-  let retained = 0
-  const cap = math.max(1, opts.matchCap)
+function holders(scope: astScope.AstScope, token: string): bool[] uses files {
+  const word = regex.compile(token, "") catch {
+    return scope.files.map(_file => true)
+  }
+  const needs = regexscan.needs(regexscan.configured(word, true))
+  let groups: string[][] = []
+  for (let from = 0; from < scope.files.length; from += HOLDING_FILES) {
+    groups.push(scope.files.slice(from, from + HOLDING_FILES).map(file => file.abs))
+  }
+  let held: int[][] = []
+  for (const group of groups) {
+    held.push(arena holding(needs, group))
+  }
+  let marks = scope.files.map(_file => false)
+  for (let g = 0; g < held.length; g += 1) {
+    for (const k of held[g]) {
+      marks[g * HOLDING_FILES + k] = true
+    }
+  }
+  return marks
+}
+
+function parsedShare(scan: Scan, share: Share): Reading[] {
+  let parser = share.parser
+  let out: Reading[] = []
+  for (const piece of share.pieces) {
+    const file = scan.files[piece.at]
+    let reading: Reading = { at: piece.at, trap: "", errors: [], regions: [], matches: [], count: 0, capped: false, source: "", tree: null }
+    const tree = treesitter.parseWhere(parser.engine, parser.lang, grammarFacility.sourceOf(file.lang, piece.source), share.kinds, scan.word) catch (e: wasm.Trap) {
+      parser = share.parser
+      out.push({ ...reading, trap: grammarParser.trapped(file.lang.name, e.reason) })
+      continue
+    }
+    const judged = grammarFacility.judged(tree, scan.opts.recover)
+    reading.errors = judged.parseErrors
+    reading.regions = judged.errorRegions
+    if (reading.errors.length == 0 || scan.opts.recover) {
+      const found = structurePattern.findPatternMatches(share.pattern, tree, piece.source, scan.most, scan.opts.retainSource, scan.opts.countOnly == true)
+      reading.count = found.count
+      reading.capped = found.capped
+      for (const m of found.matches) {
+        const n = tree.nodes[m.node]
+        reading.matches.push({ ...materialise(file.rel, file.abs, tree, m), hasSyntaxError: reading.errors.length > 0 && (n.type == "ERROR" || n.missing || n.error) })
+      }
+      if (found.count > 0 && scan.opts.retainSource) {
+        reading.source = piece.source
+        reading.tree = tree
+      }
+    }
+    out.push(reading)
+  }
+  return out
+}
+
+function sharesOf(scope: astScope.AstScope, round: Piece[], readers: Map<string, Reader>): Share[] {
+  let shares: Share[] = []
+  for (const [name, reader] of readers) {
+    let pieces: Piece[] = []
+    let weight = 0
+    for (const piece of round) {
+      if (scope.files[piece.at].lang.name != name) {
+        continue
+      }
+      pieces.push(piece)
+      weight += piece.source.length
+      if (weight >= SHARE_BYTES) {
+        shares.push({ ...reader, pieces })
+        pieces = []
+        weight = 0
+      }
+    }
+    if (pieces.length > 0) {
+      shares.push({ ...reader, pieces })
+    }
+  }
+  return shares
+}
+
+function readRound(scope: astScope.AstScope, round: Piece[], readers: Map<string, Reader>, opts: SearchOptions, most: int): Reading[] {
+  const scan: Scan = { files: scope.files, opts, most, word: preFilterToken(opts.pattern) ?? "" }
+  const shares = sharesOf(scope, round, readers)
+  let read: Reading[][] = []
+  for (const share of shares) {
+    read.push(arena parsedShare(scan, share))
+  }
+  return read.flat().sorted((a, b) => a.at - b.at)
+}
+
+function searchAstPattern(scope: astScope.AstScope, opts: SearchOptions): AstSearchResult uses files, shell, network, clock {
+  let trees: Map<string, treesitter.Tree> = new Map()
+  return searchWith(scope, opts, trees)
+}
+
+function searchWith(scope: astScope.AstScope, opts: SearchOptions, mut trees: Map<string, treesitter.Tree>): AstSearchResult uses files, shell, network, clock {
+  const tree = judgedReads.tree(scope.root)
+  const until = clock.awake() + astLanguages.AST_BOUNDS.searchMs
   const encoded = structurePattern.encodePattern(opts.pattern)
-  const preToken = preFilterToken(opts.pattern)
+  const token = preFilterToken(opts.pattern)
+  const held = token == null ? null : holders(scope, token)
   let compileCache: Map<string, polyglotQuery.Compiled> = new Map()
   let refusedLangs: Map<string, PatternRefusal> = new Map()
-  let captureNamesByLang: Map<string, string[]> = new Map()
   let langFiles: Map<string, int> = new Map()
-  let matches: AstMatch[] = []
-  let counts: Map<string, int> = new Map()
-  let total = 0
-  let parseFailures: ParseFailure[] = []
-  let recovered: Recovered[] = []
-  let filesParsed = 0
-  let filesWithMatches = 0
-  let skippedLarge = 0
-  let capped = false
-  let truncatedParse = false
-  let compiledSomewhere = false
-  let apart = 0
-  for (const file of scope.files) {
-    if (total - apart >= cap) {
-      capped = true
-      break
+  let readers: Map<string, Reader> = new Map()
+  let sum: Sum = { cap: math.max(1, opts.matchCap), apart: 0, retained: 0, result: { ...EMPTY } }
+  let round: Piece[] = []
+  let weight = 0
+  for (let at = 0; at < scope.files.length && !sum.result.capped && !sum.result.truncatedParse; at += 1) {
+    const file = scope.files[at]
+    const name = file.lang.name
+    if (held != null && !held[at] && !compileCache.has(name)) {
+      strings.bump(langFiles, name)
+      continue
     }
-    if (filesParsed >= astLanguages.AST_BOUNDS.maxFilesParsed) {
-      truncatedParse = true
-      break
-    }
-    const patternOnly = file.lang.patternOnly ?? false
-    let text: string | null = null
-    if (patternOnly && preToken != null && !compileCache.has(file.lang.name)) {
-      if (farOverSizeBound(file.abs)) {
-        skippedLarge += 1
-        continue
-      }
-      try {
-        text = readSource(file.abs)
-      } catch (e: ParseFailure) {
-        parseFailures.push({ rel: file.rel, message: e.message })
-        continue
-      }
-      if (text.length > astLanguages.AST_BOUNDS.maxFileBytes) {
-        skippedLarge += 1
-        continue
-      }
-      if (!text.includes(preToken)) {
-        bump(langFiles, file.lang.name)
-        continue
-      }
-    }
-    const compiled = polyglotQuery.compileFor(engine, file.lang, encoded, compileCache)
+    const compiled = polyglotQuery.compileFor(file.lang, encoded, compileCache)
     const pattern = compiled.pattern
     if (pattern == null) {
-      let entry = refusedLangs.get(file.lang.name) ?? { lang: file.lang.name, files: langFiles.get(file.lang.name) ?? 0, note: compiled.note, textOnly: compiled.textOnly }
+      let entry = refusedLangs.get(name) ?? { lang: name, files: langFiles.get(name) ?? 0, note: compiled.note, textOnly: compiled.textOnly }
       entry.files += 1
-      refusedLangs.set(file.lang.name, entry)
-      langFiles.delete(file.lang.name)
+      refusedLangs.set(name, entry)
+      langFiles.delete(name)
       continue
     }
-    compiledSomewhere = true
-    if (!captureNamesByLang.has(file.lang.name)) {
-      captureNamesByLang.set(file.lang.name, pattern.captureNames)
-    }
-    let source = ""
-    if (text == null) {
-      if (patternOnly && farOverSizeBound(file.abs)) {
-        skippedLarge += 1
-        continue
-      }
-      try {
-        source = readSource(file.abs)
-      } catch (e: ParseFailure) {
-        parseFailures.push({ rel: file.rel, message: e.message })
-        continue
-      }
-      if (source.length > astLanguages.AST_BOUNDS.maxFileBytes) {
-        skippedLarge += 1
-        continue
-      }
-    } else {
-      source = text
-    }
-    bump(langFiles, file.lang.name)
-    if (preToken != null && !source.includes(preToken)) {
+    sum.result.compiledSomewhere = true
+    sum.result.captureNamesByLang.set(name, pattern.captureNames)
+    if (held != null && !held[at]) {
+      strings.bump(langFiles, name)
       continue
     }
-    filesParsed += 1
-    let parsed: grammarFacility.PolyglotParse = { tree: { text: "", nodes: [] }, parseErrors: [], errorRegions: [] }
-    try {
-      parsed = grammarFacility.parsePolyglot(engine, file.lang, source, opts.recover, structurePattern.candidateTypes(pattern))
-    } catch (e: grammarFacility.Unavailable) {
-      parseFailures.push({ rel: file.rel, message: e.note })
+    if (farOverSizeBound(file.abs)) {
+      sum.result.skippedLarge += 1
       continue
     }
-    const broken = parsed.parseErrors.length > 0
-    if (broken) {
-      if (!opts.recover) {
-        parseFailures.push({ rel: file.rel, message: `does not parse as ${file.lang.name}: ${parsed.parseErrors[0]}` })
+    const source = readSource(tree, file) catch (e: ParseFailure) {
+      sum.result.parseFailures.push({ rel: file.rel, message: e.message })
+      continue
+    }
+    if (source.length > astLanguages.AST_BOUNDS.maxFileBytes) {
+      sum.result.skippedLarge += 1
+      continue
+    }
+    strings.bump(langFiles, name)
+    if (token != null && !source.includes(token)) {
+      continue
+    }
+    if (!readers.has(name)) {
+      const parser = grammarParser.lent(file.lang) catch (e: grammarFacility.Unavailable) {
+        sum.result.parseFailures.push({ rel: file.rel, message: e.note })
         continue
       }
-      recovered.push({ rel: file.rel, lang: file.lang.name, source: null, errors: [], diagnostics: parsed.errorRegions.length, notes: parsed.parseErrors })
+      readers.set(name, { parser, pattern, kinds: structurePattern.candidateTypes(pattern) })
+      sum.result.parsers.set(name, parser)
+    }
+    round.push({ at, source })
+    weight += source.length
+    if (round.length >= ROUND_FILES || weight >= ROUND_BYTES) {
+      gathered(sum, trees, scope, readRound(scope, round, readers, opts, sum.cap), opts)
+      round = []
+      weight = 0
+      sum.result.truncatedParse = clock.awake() > until
+    }
+  }
+  if (round.length > 0) {
+    gathered(sum, trees, scope, readRound(scope, round, readers, opts, sum.cap), opts)
+  }
+  if (!sum.result.compiledSomewhere && refusedLangs.size == 0) {
+    refusedLangs = refusals(scope, encoded, compileCache, langFiles)
+    for (const lang of refusedLangs.keys()) {
+      langFiles.delete(lang)
+    }
+  }
+  sum.result.patternRefusals = refusedLangs.values().sorted((a, b) => (a.textOnly ? 1 : 0) - (b.textOnly ? 1 : 0))
+  sum.result.languagesSearched = langFiles.keys().map(lang => ({ key: lang, count: langFiles.get(lang) ?? 0 })).sorted((a, b) => b.count != a.count ? b.count - a.count : polyglotQuery.localeCompare(a.key, b.key))
+  return sum.result
+}
+
+function refusals(scope: astScope.AstScope, encoded: string, mut cache: Map<string, polyglotQuery.Compiled>, langFiles: Map<string, int>): Map<string, PatternRefusal> uses files, shell, network, clock {
+  let out: Map<string, PatternRefusal> = new Map()
+  for (const file of scope.files) {
+    const name = file.lang.name
+    if (cache.has(name) || (file.lang.patternOnly ?? false)) {
+      continue
+    }
+    const compiled = polyglotQuery.compileFor(file.lang, encoded, cache)
+    if (compiled.pattern != null) {
+      return new Map()
+    }
+    out.set(name, { lang: name, files: langFiles.get(name) ?? 0, note: compiled.note, textOnly: compiled.textOnly })
+  }
+  return out
+}
+
+function gathered(mut sum: Sum, mut trees: Map<string, treesitter.Tree>, scope: astScope.AstScope, readings: Reading[], opts: SearchOptions) {
+  for (const reading of readings) {
+    if (sum.result.total - sum.apart >= sum.cap) {
+      sum.result.capped = true
+      return
+    }
+    const file = scope.files[reading.at]
+    sum.result.filesParsed += 1
+    if (reading.trap != "") {
+      sum.result.parseFailures.push({ rel: file.rel, message: reading.trap })
+      continue
+    }
+    const broken = reading.errors.length > 0
+    if (broken && !opts.recover) {
+      sum.result.parseFailures.push({ rel: file.rel, message: `does not parse as ${file.lang.name}: ${reading.errors[0]}` })
+      continue
     }
     const own = opts.recoveredApart && broken
-    const spent = own && total >= cap
-    const found = structurePattern.findPatternMatches(pattern, parsed.tree, source, own ? math.max(1, cap - total) : cap - (total - apart), opts.retainSource, opts.countOnly == true)
-    total += found.count
-    if (found.count > 0) {
-      if (opts.countOnly == true) counts.set(file.rel, (counts.get(file.rel) ?? 0) + found.count)
-      filesWithMatches += 1
-      if (opts.retainSource && !spent) {
-        const weight = source.length + parsed.tree.nodes.length * 192
-        if (retained + weight <= 16777216) {
-          trees.set(file.rel, parsed.tree)
-          retained += weight
-        }
-      }
-      if (broken && opts.retainSource && !spent) {
-        recovered[recovered.length - 1].source = source
-        recovered[recovered.length - 1].errors = parsed.errorRegions
-      }
+    const spent = own && sum.result.total >= sum.cap
+    const most = own ? math.max(1, sum.cap - sum.result.total) : sum.cap - (sum.result.total - sum.apart)
+    const count = math.min(reading.count, most)
+    const keeps = broken && opts.retainSource && count > 0 && !spent
+    if (broken) {
+      sum.result.recovered.push({ rel: file.rel, lang: file.lang.name, errors: keeps ? reading.regions : [], diagnostics: reading.regions.length, notes: reading.errors })
     }
-    if (own) {
-      apart += found.count
+    sum.result.total += count
+    sum.apart += own ? count : 0
+    sum.result.capped = sum.result.capped || reading.capped || reading.count > most
+    sum.result.matches = sum.result.matches.concat(reading.matches.slice(0, most))
+    if (count == 0) {
+      continue
     }
-    for (const m of found.matches) {
-      let match = materialise(file.rel, file.abs, file.lang.name, parsed.tree, m)
-      if (broken) {
-        const n = parsed.tree.nodes[m.node]
-        match.hasSyntaxError = n.type == "ERROR" || n.missing || n.error
-      }
-      matches.push(match)
+    sum.result.filesWithMatches += 1
+    if (opts.countOnly == true) {
+      sum.result.counts.set(file.rel, (sum.result.counts.get(file.rel) ?? 0) + count)
     }
-    if (found.capped) {
-      capped = true
+    if (opts.retainSource) {
+      sum.result.sources.set(file.rel, reading.source)
     }
+    const kept = reading.tree
+    const size = kept == null ? 0 : reading.source.length + kept.nodes.length * 192
+    if (kept == null || spent || sum.retained + size > RETAINED_BYTES) {
+      continue
+    }
+    trees.set(file.rel, kept)
+    sum.retained += size
   }
-  let refusals: PatternRefusal[] = []
-  for (const entry of refusedLangs.values()) {
-    refusals.push(entry)
-  }
-  refusals.sort((a, b) => (a.textOnly ? 1 : 0) - (b.textOnly ? 1 : 0))
-  let searched: astScope.Count[] = []
-  for (const lang of langFiles.keys()) {
-    searched.push({ key: lang, count: langFiles.get(lang) ?? 0 })
-  }
-  searched.sort((a, b) => b.count != a.count ? b.count - a.count : polyglotQuery.localeCompare(a.key, b.key))
-  return { matches, total, counts, capped, filesParsed, filesWithMatches, parseFailures, recovered, patternRefusals: refusals, captureNamesByLang, skippedLarge, truncatedParse, languagesSearched: searched, compiledSomewhere }
 }
 
 function patternRefusedEverywhere(scope: astScope.AstScope, result: AstSearchResult): bool {
@@ -236,7 +345,7 @@ function patternErrorText(pattern: string, result: AstSearchResult): ideResult.N
   for (const r of result.patternRefusals.slice(1)) {
     others.push(r.lang)
   }
-  const shown = json.stringify(pattern.length > 120 ? `${pattern.slice(0, 117)}\u{2026}` : pattern)
+  const shown = json.stringify(utf8.clip(pattern, 120))
   const own = first == null ? null : astLanguages.LANGUAGE_PATTERN_EXAMPLES.get(first.lang)
   let lines: ideResult.Note[] = [ideResult.fill(others.length == 0 ? ideAstWords.NOT_PARSED : ideAstWords.OTHER_LANGUAGES, { shown: shown, where: where, others: others.join(", ") })]
   if (first != null && own != null) {

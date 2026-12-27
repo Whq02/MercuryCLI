@@ -1,4 +1,4 @@
-type SeatHandshakeResult = { protocol: string, revision: string, externalSessionId?: string, declared: Map<string, crewCapabilities.Declared>, raw?: json.Value }
+type SeatHandshakeResult = { protocol: string, revision: string, externalSessionId?: string, declared: Map<string, crewCapabilities.Declared> }
 
 type SeatAttachment = { attachmentId: string, kind: string, ref: string, label: string }
 
@@ -15,7 +15,6 @@ type SeatEvent = { sourceEventId: string, kind: string, payload: json.Value, atM
 
 type SeatTurnSettlement = {
   seatId: string,
-  sessionId?: string,
   clientMessageId: string,
   status: "completed" | "cancelled" | "failed" | "exited",
   stopReason?: string,
@@ -26,8 +25,7 @@ type SeatTurnSettlement = {
   replyOmittedChars?: int,
   replyTruncated?: bool,
   replyOverflowPath?: string,
-  replySaveError?: string,
-  atMs: int
+  replySaveError?: string
 }
 
 type SeatLifecycle = "connected" | "disconnected" | "exited"
@@ -37,7 +35,6 @@ error TransportFailed { message: string }
 type ExternalSeatTransport = {
   adapterKind: string,
   displayName: string,
-  mercuryOwnsProcess: bool,
   declaresIdempotentDelivery?: bool,
   handshake: (() => SeatHandshakeResult uses files, shell, screen, network, clock, random, secrets fails TransportFailed),
   bindSeat?: ((seatId: string, agentId: string) => void uses files, shell, screen, network, clock, random, secrets),
@@ -179,14 +176,6 @@ door function lastSeatTurn(seatId: string): SeatTurnSettlement | null {
   return lastTurns.get(seatId)
 }
 
-function hex(bytes: int[]): string {
-  let out = ""
-  for (const byte of bytes) {
-    out += "0123456789abcdef"[byte >> 4] + "0123456789abcdef"[byte & 15]
-  }
-  return out
-}
-
 function note(words: string) uses files, shell, clock, random, screen {
   debugLog.logForDebugging(`[crew/seatBridge] ${words}`, "debug")
 }
@@ -201,7 +190,7 @@ function seatEvent(seatId: string, evt: SeatEvent) {
     return
   }
   const named = wirecore.at(evt.payload, "sessionId")
-  activity.ingestActivity({ event: evt, agentId: held.seat.agentId, sessionId: named != null && named.kind == "string" && named.string != "" ? named.string : sessionOf(held.seat), adapterKind: held.seat.adapterKind })
+  activity.ingestActivity({ event: evt, sessionId: named != null && named.kind == "string" && named.string != "" ? named.string : sessionOf(held.seat), adapterKind: held.seat.adapterKind })
 }
 
 function seatLifecycle(seatId: string, state: SeatLifecycle) uses files, shell, clock, random, screen {
@@ -260,15 +249,11 @@ function seatSessionIdentity(seatId: string, externalSessionId: string) uses fil
   }
 }
 
-function seatTurnSettled(settlement: SeatTurnSettlement) {
-  turnSettled(settlement)
-}
-
 function attachExternalSeat(transport: ExternalSeatTransport, displayNameGiven: string | null): AttachedSeat uses files, shell, screen, network, clock, random, secrets fails AttachRefused {
   const handshake = transport.handshake() catch (e: TransportFailed) {
     fail AttachRefused { message: e.message }
   }
-  const seatId = `seat-${hex(random.bytes(6))}`
+  const seatId = `seat-${numerals.hex(random.bytes(6))}`
   const external = handshake.externalSessionId
   const stableId = external != null && external != "" ? `${transport.adapterKind}:${external}` : `${transport.adapterKind}:${seatId}`
   const displayName = displayNameGiven ?? transport.displayName
@@ -297,7 +282,7 @@ function attachExternalSeat(transport: ExternalSeatTransport, displayNameGiven: 
   } catch (e: storeLock.LockBusy) {
     note("descriptor publish failed (ignored): the crew directory is busy")
   }
-  const capabilities = crewCapabilities.recordCapabilities(seatId, transport.adapterKind, handshake.revision, handshake.declared)
+  const capabilities = crewCapabilities.recordCapabilities(seatId, transport.adapterKind, handshake.declared)
   let seat: AttachedSeat = { seatId, agentId, adapterKind: transport.adapterKind, displayName, protocol: handshake.protocol, revision: handshake.revision, capabilities, attachedAt: clock.now(), lifecycle: "connected", declaresIdempotentDelivery: transport.declaresIdempotentDelivery == true }
   if (external != null) {
     seat.externalSessionId = external
@@ -318,7 +303,7 @@ function renegotiateSeat(seatId: string): AttachedSeat | null uses files, shell,
   withdrawSeatAsks(seatId)
   crewCapabilities.invalidateCapabilities(seatId, "renegotiation")
   const handshake = held.transport.handshake()
-  const capabilities = crewCapabilities.recordCapabilities(seatId, held.seat.adapterKind, handshake.revision, handshake.declared)
+  const capabilities = crewCapabilities.recordCapabilities(seatId, held.seat.adapterKind, handshake.declared)
   seatRenegotiated(seatId, handshake.protocol, handshake.revision, capabilities)
   const seat: AttachedSeat = { ...held.seat, revision: handshake.revision, protocol: handshake.protocol, capabilities, lifecycle: "connected" }
   const sessionId = seat.externalSessionId
@@ -343,7 +328,7 @@ function deliverToSeat(seatId: string, req: SeatDeliveryRequest): SeatDeliveryOu
     return { result: "rejected", reason: `${held.seat.adapterKind} declares no delivery operation` }
   }
   return deliver(req) catch (e: TransportFailed) {
-    return { result: "unknown", reason: `delivery outcome unobservable (${e.message.slice(0, 120)}) \u{2014} not confirmed, not refuted` }
+    return { result: "unknown", reason: `delivery outcome unobservable (${utf8.slice(e.message, 0, 120)}) \u{2014} not confirmed, not refuted` }
   }
 }
 
@@ -361,7 +346,7 @@ function cancelSeatTurn(seatId: string): SeatDeliveryOutcome uses files, shell, 
     return { result: "rejected", reason: auth.reason }
   }
   return cancel() catch (e: TransportFailed) {
-    return { result: "unknown", reason: `cancel outcome unobservable (${e.message.slice(0, 120)})` }
+    return { result: "unknown", reason: `cancel outcome unobservable (${utf8.slice(e.message, 0, 120)})` }
   }
 }
 

@@ -1,0 +1,67 @@
+const ASKING = ["MousePosition", "GetCursorPos", "GetMessagePos"]
+const PLACE_READ = "get_Position"
+const CURSOR_TYPE = "Cursor"
+const LIBRARY = ".dll"
+const SYSTEM_FOLDER = ":\\windows\\"
+const PART_BYTES = 4000000
+const PART_OVERLAP = 32
+const READ_MOST = 200000000
+const PROGRAMS_KEPT = 16
+
+type Program = { image: string, asks: bool }
+
+let programs: Program[] = []
+
+door function knownProgram(image: string): Program | null {
+  return programs.find(program => program.image == image)
+}
+
+door function keepProgram(next: Program) {
+  programs = [next, ...programs].slice(0, PROGRAMS_KEPT)
+}
+
+function namesPointer(text: string): bool {
+  return ASKING.some(word => text.includes(word)) || (text.includes(PLACE_READ) && text.includes(CURSOR_TYPE))
+}
+
+function partOf(path: string, at: int): string | null uses files {
+  const part = files.partAt(path, at, PART_BYTES) catch { return null }
+  return part.text
+}
+
+function librariesIn(folder: string): string[] uses files {
+  const entries = files.listUnsorted(folder) catch { return [] }
+  return entries.filter(entry => entry.name.toLowerCase().endsWith(LIBRARY)).map(entry => `${folder}\\${entry.name}`)
+}
+
+door function programAsks(pid: int, scripted: bool): bool uses files, shell {
+  const image = winDesktop.processImage(pid) catch { return true }
+  if (image == null) {
+    return true
+  }
+  const known = knownProgram(image)
+  if (known != null) {
+    return known.asks
+  }
+  const system = image.toLowerCase().includes(SYSTEM_FOLDER)
+  let asks = system && scripted
+  let left = READ_MOST
+  const own = asks || system ? [] : librariesIn(image.slice(0, image.lastIndexOf("\\")))
+  for (const path of asks ? [] : [image, ...own]) {
+    for (let at = 0; !asks && left > 0; at += PART_BYTES - PART_OVERLAP) {
+      const text = partOf(path, at)
+      if (text == null) {
+        asks = path == image
+        break
+      }
+      left -= text.length
+      asks = namesPointer(text)
+      if (text.length < PART_BYTES) {
+        break
+      }
+    }
+  }
+  asks = asks || left <= 0
+  keepProgram({ image, asks })
+  return asks
+}

@@ -6,13 +6,14 @@ const STABILITY_THRESHOLD_MS = 500
 
 const POLL_INTERVAL_MS = 200
 const STALE_MS = 5000
+const QUIET_MS = 3600000
 
 let initialized = false
 let currentCwd = ""
 let dynamicWatchPaths: string[] = []
-let dynamicWatchPathsSorted: string[] = []
+let watched = ""
 let generation = 0
-let watching = false
+let moved = 0
 
 door function claim(cwd: string): bool {
   if (initialized) {
@@ -39,38 +40,26 @@ door function generationNow(): int {
   return generation
 }
 
-door function bump() {
-  generation += 1
-}
-
-door function setDynamic(paths: string[]): bool {
-  if (!initialized) {
-    return false
-  }
-  let nextSorted = paths.slice()
-  nextSorted.sort()
-  if (nextSorted.join("\n") == dynamicWatchPathsSorted.join("\n") && nextSorted.length == dynamicWatchPathsSorted.length) {
-    return false
-  }
+door function setDynamic(paths: string[]) {
   dynamicWatchPaths = paths.slice()
-  dynamicWatchPathsSorted = nextSorted
+}
+
+door function nextMove(): int {
+  moved = jobs.signal()
+  return moved
+}
+
+door function movedNow() {
+  jobs.wake(moved)
+}
+
+door function takeWatched(paths: string[]): bool {
+  const next = paths.join("\n")
+  if (!initialized || next == watched) {
+    return false
+  }
+  watched = next
   generation += 1
-  return true
-}
-
-door function claimWatching(): bool {
-  if (watching) {
-    return false
-  }
-  watching = true
-  return true
-}
-
-door function release(seen: int): bool {
-  if (initialized && generation != seen) {
-    return false
-  }
-  watching = false
   return true
 }
 
@@ -78,12 +67,17 @@ door function disposeFileChangedWatcher() {
   initialized = false
   currentCwd = ""
   dynamicWatchPaths = []
-  dynamicWatchPathsSorted = []
+  watched = ""
   generation += 1
+  jobs.wake(moved)
 }
 
-door function keep(): int uses files, shell, clock, random, screen, network, secrets {
-  return jobs.kept(spawn watchLoop())
+door function keep(paths: string[]) uses files, shell, clock, random, screen, network, secrets {
+  jobs.kept(spawn watch(paths, generation))
+}
+
+door function follow() uses files, shell, clock, random, screen, network, secrets {
+  jobs.kept(spawn followSettings())
 }
 
 function scope(): sessionHooks.HookScope uses random {
@@ -119,6 +113,17 @@ function resolveWatchPaths(): string[] uses files, shell, random {
   return found
 }
 
+function covers(style: paths.Style, watchedPath: string, path: string): bool {
+  return watchedPath == path || paths.dirname(style, path) == watchedPath
+}
+
+function wakes(entry: hookSchema.HookEntry, path: string): bool uses files {
+  const own = entry.watch
+  const cwd = cwdNow()
+  const at = resolved(cwd, path)
+  return own == null || own.concat(dynamicNow()).some(name => covers(filesPath.style(), resolved(cwd, name.trim()), at))
+}
+
 function changeWords(event: string): string {
   return match (event) {
     "change" => "changed",
@@ -129,8 +134,7 @@ function changeWords(event: string): string {
 
 function handleWatchEvent(event: string, path: string, watchedPaths: string[]) uses files, shell, clock, random, screen, network, secrets {
   const style = filesPath.style()
-  const known = watchedPaths.includes(path) || watchedPaths.some(watched => paths.basename(style, watched) == paths.basename(style, path))
-  if (!known) {
+  if (!watchedPaths.some(one => covers(style, one, path))) {
     return
   }
   const cwd = cwdNow()
@@ -143,12 +147,12 @@ function handleWatchEvent(event: string, path: string, watchedPaths: string[]) u
   if (result.outcomes.length > 0) {
     sessionEnvironment.invalidateSessionEnvCache()
   }
-  background.bankHookOutcomes(result.outcomes)
+  background.heard(result.outcomes)
   const watch = result.answer.watch
   if (watch == null || !(watch.length > 0)) {
     return
   }
-  updateWatchPaths(watch.map(entry => resolved(cwd, entry)))
+  updateWatchPaths(watch)
 }
 
 function fileSize(path: string): int | null uses files {
@@ -294,49 +298,44 @@ function watchArm(arm: Arm, seen: int, watchedPaths: string[]): int uses files, 
   return 0
 }
 
-function watchLoop(): int uses files, shell, clock, random, screen, network, secrets {
-  while (true) {
-    const seen = generationNow()
-    const watchedPaths = initializedNow() ? resolveWatchPaths() : []
-    const arms = watchedPaths.length > 0 ? armed(watchedPaths) : []
-    let running: Job<int fails files.Denied>[] = []
-    for (const arm of arms) {
-      running.push(spawn watchArm(arm, seen, watchedPaths))
-    }
-    await running
-    if (release(seen)) {
-      return 0
-    }
+function watch(paths: string[], seen: int): int uses files, shell, clock, random, screen, network, secrets {
+  let running: Job<int fails files.Denied>[] = []
+  for (const arm of armed(paths)) {
+    running.push(spawn watchArm(arm, seen, paths))
+  }
+  await running
+  return 0
+}
+
+function refresh() uses files, shell, clock, random, screen, network, secrets {
+  const paths = resolveWatchPaths()
+  if (takeWatched(paths) && paths.length > 0) {
+    keep(paths)
   }
 }
 
-function queueRestart() uses files, shell, clock, random, screen, network, secrets {
-  bump()
-  if (claimWatching()) {
-    keep()
+function followSettings(): int uses files, shell, clock, random, screen, network, secrets {
+  while (initializedNow()) {
+    const ticket = nextMove()
+    refresh()
+    pace.within(ticket, QUIET_MS, "a change of the settings")
   }
+  return 0
 }
 
 function initializeFileChangedWatcher(cwd: string) uses files, shell, clock, random, screen, network, secrets {
   if (!claim(cwd)) {
     return
   }
-  if (hookMatching.hooksFor("file.changed", scope()).length == 0) {
-    return
-  }
+  const token = changeDetector.addListener(_source => movedNow())
   cleanupRegistry.registerCleanup(() => {
+    changeDetector.unsubscribe(token)
     disposeFileChangedWatcher()
   })
-  if (resolveWatchPaths().length > 0) {
-    queueRestart()
-  }
+  follow()
 }
 
-function updateWatchPaths(paths: string[]) uses files, shell, clock, random, screen, network, secrets {
-  if (!setDynamic(paths)) {
-    return
-  }
-  if (claimWatching()) {
-    keep()
-  }
+function updateWatchPaths(paths: string[]) {
+  setDynamic(paths)
+  movedNow()
 }

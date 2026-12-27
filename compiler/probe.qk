@@ -1,4 +1,4 @@
-type Ask = { uses: string[], review: bool, seat: bool }
+type Ask = { uses: string[], review: bool, seat: bool, links?: bool }
 
 type Uses = { path: string, rows: int[], homes: string[], shown: string[] }
 
@@ -177,38 +177,69 @@ function failing(names: string[]): string {
   return names.length == 0 ? "" : ` fails ${names.join(" | ")}`
 }
 
-function links(t: schema.Tree, parsed: int): string[] {
-  let seen: Map<int, bool> = new Map()
-  let found: string[] = []
+function homes(t: schema.Tree, b: schema.Table, id: int, text: string): int[] {
+  let found: int[] = []
+  let start = 0
+  for (let i = 0; i < text.length; i += 1) {
+    if (word(text.charCodeAt(i))) { continue }
+    if (i > start && i + 1 < text.length && text.charCodeAt(i) == 46 && word(text.charCodeAt(i + 1))) {
+      let end = i + 2
+      while (end < text.length && word(text.charCodeAt(end))) { end += 1 }
+      const name = typekey.qualifiedName(t, b, bindings.moduleOf(t, id), text.slice(start, end))
+      const decl = bindings.found(b, name)
+      if (decl >= 0) { found.push(syntax.unit(t, t.nodes[decl].tok)) }
+    }
+    start = i + 1
+  }
+  return found
+}
+
+function links(t: schema.Tree, b: schema.Table, parsed: int, count: int): int[][] {
+  let seen: int[] = []
+  let names: Map<string, int[]> = new Map()
+  let found: int[][] = []
+  for (let i = 0; i < count; i += 1) {
+    seen.push(-1)
+    found.push(t.currentFiles.has(i) ? t.retainedLinks[i] : [])
+  }
+  let from = 0
+  let start = 0
+  let end = 0
   for (let id = 0; id < t.nodes.length; id += 1) {
     const ref = t.nodes[id].ref
-    if (ref >= 0 && ref < t.nodes.length && ref != id && (declares(t.nodes[ref].tag) || t.nodes[ref].tag == tag.GENERIC)) {
-      link(t, seen, found, id, syntax.unit(t, t.nodes[ref].tok), t.nodes[ref].text)
+    const bound = ref >= 0 && ref < t.nodes.length && ref != id && (rooted(t.nodes[ref].tag) || t.nodes[ref].tag == tag.FIELD)
+    const typed = id < parsed && (t.nodes[id].tag == tag.TYPE_NAME || t.nodes[id].tag == tag.CALL && t.nodes[id].text != "")
+    if (!bound && !typed) { continue }
+    const at = t.nodes[id].tok >> 3
+    if (at < start || at >= end) {
+      from = syntax.unit(t, t.nodes[id].tok)
+      start = t.starts[from]
+      end = start + t.files[from].text.length + 1
     }
-    if (id < parsed && (t.nodes[id].tag == tag.TYPE_NAME || t.nodes[id].tag == tag.CALL && t.nodes[id].text != "")) {
+    if (from >= count || t.currentFiles.has(from)) { continue }
+    if (bound) {
+      const target = t.nodes[ref].tok >> 3
+      if (target < start || target >= end) { link(t, seen, found, from, syntax.unit(t, t.nodes[ref].tok), at - start) }
+    }
+    if (typed) {
       const text = t.nodes[id].text
-      let start = 0
-      for (let i = 0; i <= text.length; i += 1) {
-        if (i == text.length || !word(text.charCodeAt(i))) {
-          const space = i > start && i + 1 < text.length && text.charCodeAt(i) == 46 && word(text.charCodeAt(i + 1)) ? t.spaces.get(text.slice(start, i)) : null
-          if (space != null) {
-            link(t, seen, found, id, space, text)
-          }
-          start = i + 1
-        }
-      }
+      if (text.indexOf(".") < 0) { continue }
+      if (!names.has(text)) { names.set(text, homes(t, b, id, text)) }
+      for (const to of names[text]) { link(t, seen, found, from, to, at - start) }
     }
   }
   return found
 }
 
-function link(t: schema.Tree, mut seen: Map<int, bool>, mut found: string[], id: int, to: int, name: string) {
-  const from = syntax.unit(t, t.nodes[id].tok)
-  const key = from * 1048576 + to
-  if (from != to && !seen.has(key)) {
-    seen.set(key, true)
-    found.push(String(from) + "\t" + t.files[from].path + "\t" + String(to) + "\t" + t.files[to].path + "\t" + String((t.nodes[id].tok >> 3) - t.starts[from]) + "\t" + name)
+function link(t: schema.Tree, mut seen: int[], mut found: int[][], from: int, target: int, at: int) {
+  const to = target < found.length ? target : bindings.unit(t, t.files[target].name)
+  if (to < 0 || to >= found.length || from == to || seen[to] == from) { return }
+  seen[to] = from
+  for (let i = 0; i < found[from].length; i += 2) {
+    if (found[from][i] == to) { return }
   }
+  found[from].push(to)
+  found[from].push(at)
 }
 
 function word(c: int): bool {

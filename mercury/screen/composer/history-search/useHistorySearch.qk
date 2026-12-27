@@ -1,17 +1,17 @@
 type OriginalDraft = { input: string, cursorOffset: int, mode: textInput.InputMode, pastedContents: Map<int, configSchema.PastedContent> }
 
-type HistorySearch = { searching: bool, query: string, match: configSchema.HistoryEntry | null, failed: bool, seen: string[], scanned: int, original: OriginalDraft | null }
+type HistorySearch = { searching: bool, query: string, match: configSchema.HistoryEntry | null, failed: bool, seen: string[], reach: promptHistory.Reach, original: OriginalDraft | null }
 
 type Executed = { composer: useComposerState.Composer, submit: configSchema.HistoryEntry | null }
 
 function idle(): HistorySearch {
-  return { searching: false, query: "", match: null, failed: false, seen: [], scanned: 0, original: null }
+  return { searching: false, query: "", match: null, failed: false, seen: [], reach: promptHistory.NEWEST, original: null }
 }
 
 function cursorForPreview(display: string, query: string): int {
-  const stripped = inputModes.getValueFromInput(display)
-  const idx = stripped.lastIndexOf(query)
-  return idx >= 0 ? idx : max(0, display.lastIndexOf(query))
+  const words = letterFold.sought(query)
+  const exact = inputModes.getValueFromInput(display).lastIndexOf(query)
+  return exact >= 0 ? exact : letterFold.places(inputModes.getValueFromInput(display), words).at(-1)?.start ?? letterFold.places(display, words).at(-1)?.start ?? 0
 }
 
 function written(c: useComposerState.Composer, text: string, at: int): useComposerState.Composer {
@@ -26,17 +26,17 @@ function handleStartSearch(c: useComposerState.Composer): useComposerState.Compo
   return { ...c, search: { ...idle(), searching: true, original: { input: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents } } }
 }
 
-function runScan(c: useComposerState.Composer, query: string, continueScan: bool): useComposerState.Composer {
+function runScan(c: useComposerState.Composer, query: string, continueScan: bool): useComposerState.Composer uses files, clock {
   const scanned = scan.scanOf(c.search, query, continueScan)
   const match = scanned.match
   const next = { ...c, search: scanned.search }
   return match == null ? next : applyMatch(next, match, query)
 }
 
-function setHistoryQuery(c: useComposerState.Composer, query: string): useComposerState.Composer {
+function setHistoryQuery(c: useComposerState.Composer, query: string): useComposerState.Composer uses files, clock {
   const s = { ...c.search, query }
   if (query == "") {
-    const cleared = { ...c, search: { ...s, match: null, seen: [], scanned: 0, failed: false } }
+    const cleared = { ...c, search: { ...s, match: null, seen: [], reach: promptHistory.NEWEST, failed: false } }
     const orig = s.original
     if (orig == null) {
       return cleared
@@ -46,7 +46,7 @@ function setHistoryQuery(c: useComposerState.Composer, query: string): useCompos
   return runScan({ ...c, search: s }, query, false)
 }
 
-function handleNext(c: useComposerState.Composer): useComposerState.Composer {
+function handleNext(c: useComposerState.Composer): useComposerState.Composer uses files, clock {
   if (c.search.query == "") {
     return c
   }
@@ -89,7 +89,7 @@ function handleExecute(c: useComposerState.Composer): Executed {
   return { composer: { ...next, mode: inputModes.getModeFromInput(match.display) }, submit: { display: inputModes.getValueFromInput(match.display), pastedContents: match.pastedContents } }
 }
 
-function typed(c: useComposerState.Composer, key: keys.Key, width: int, shape: drawinput.Look): useComposerState.Composer {
+function typed(c: useComposerState.Composer, key: keys.Key, width: int, shape: drawinput.Look): useComposerState.Composer uses files, clock {
   if (c.search.query == "" && key.name == "backspace") {
     return handleCancel(c)
   }

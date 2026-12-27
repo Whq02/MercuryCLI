@@ -29,13 +29,13 @@ function walk(): Walk {
 }
 
 function normalizePathForComparison(filePath: string): string uses files {
-  const system = fsOperations.style()
+  const system = filesPath.style()
   const normal = paths.normalize(system, filePath)
   return system == "windows" ? normal.toLowerCase() : normal
 }
 
 function shareRooted(path: string): bool uses files {
-  return fsOperations.style() == "windows" && (path.startsWith("\\\\") || path.startsWith("//") || path.startsWith("\\/") || path.startsWith("/\\"))
+  return filesPath.style() == "windows" && (path.startsWith("\\\\") || path.startsWith("//") || path.startsWith("\\/") || path.startsWith("/\\"))
 }
 
 function withinInstructionDir(path: string, dir: string): bool uses files {
@@ -43,7 +43,7 @@ function withinInstructionDir(path: string, dir: string): bool uses files {
 }
 
 function pathInInstructionRoots(path: string): bool uses files, shell {
-  return withinInstructionDir(fsOperations.safeResolvePath(path).resolvedPath, fsOperations.safeResolvePath(processState.getOriginalCwd()).resolvedPath)
+  return withinInstructionDir(fsOperations.safeResolvePath(path).resolvedPath, fsOperations.safeResolvePath(filesCwd.getOriginalCwd()).resolvedPath)
 }
 
 door function holdLink(resolved: fsOperations.Resolved, link: HeldInstructionLink) {
@@ -83,9 +83,9 @@ door function freshHeldLinks(): HeldInstructionLink[] {
 }
 
 function untoldHeldInstructionLinkLines(): string[] uses files, shell {
-  const cwd = processState.getOriginalCwd()
+  const cwd = filesCwd.getOriginalCwd()
   const shown = (path: string): string => {
-    const relative = paths.relative(fsOperations.style(), cwd, path)
+    const relative = paths.relative(filesPath.style(), cwd, path)
     return hiddenCodePoints.escapeControlCharacters(relative == null || relative == "" ? path : relative, false)
   }
   const fresh = freshHeldLinks()
@@ -102,7 +102,7 @@ function untoldHeldInstructionLinkLines(): string[] uses files, shell {
 
 function configHomes(): string[] uses files, shell {
   let homes = nativeSource.userHomes()
-  for (const home of [settings.home(), envUtils.getMercuryHome()]) {
+  for (const home of [settings.home(), settings.home()]) {
     if (home == null || home == "" || homes.includes(home)) {
       continue
     }
@@ -111,39 +111,34 @@ function configHomes(): string[] uses files, shell {
   return homes
 }
 
+function inConfigHome(resolvedPath: string): bool uses files, shell {
+  const within = (home: string): bool => withinInstructionDir(resolvedPath, fsOperations.safeResolvePath(home).resolvedPath)
+  return configHomes().some(within) && !within(concourseWorktrees.workerWorktreeRoot())
+}
+
 function instructionPathHeld(filePath: string, resolved: fsOperations.Resolved, fileType: instructionFileType.InstructionFileType, external: External, mut w: Walk): bool uses files, shell {
   if (fileType == "User" || fileType == "Managed") {
     return false
   }
   const resolvedPath = resolved.resolvedPath
-  for (const home of configHomes()) {
-    if (withinInstructionDir(resolvedPath, fsOperations.safeResolvePath(home).resolvedPath)) {
-      w.diagnostics.push({ kind: "external-import-blocked", path: resolvedPath, parent: filePath, detail: "inside the Mercury config folder \u{2014} never composed as project instructions" })
-      holdLink(resolved, { link: filePath, target: resolvedPath, inConfigFolder: true })
-      return true
-    }
+  if (inConfigHome(resolvedPath)) {
+    w.diagnostics.push({ kind: "external-import-blocked", path: resolvedPath, parent: filePath })
+    holdLink(resolved, { link: filePath, target: resolvedPath, inConfigFolder: true })
+    return true
   }
   if (external == "yes" || !resolved.isSymlink) {
     return false
   }
-  const ownFolder = fsOperations.safeResolvePath(paths.dirname(fsOperations.style(), filePath)).resolvedPath
+  const ownFolder = fsOperations.safeResolvePath(paths.dirname(filesPath.style(), filePath)).resolvedPath
   if (pathInInstructionRoots(resolvedPath) || withinInstructionDir(resolvedPath, ownFolder)) {
     return false
   }
-  w.diagnostics.push({ kind: "external-import-blocked", path: resolvedPath, parent: filePath, detail: "outside the instruction roots \u{2014} composed only after operator approval" })
+  w.diagnostics.push({ kind: "external-import-blocked", path: resolvedPath, parent: filePath })
   holdLink(resolved, { link: filePath, target: resolvedPath, inConfigFolder: false })
   if (external == "hold" && !w.heldShares.some(row => row.path == resolvedPath)) {
     w.heldShares.push({ path: resolvedPath, parent: filePath })
   }
   return true
-}
-
-function kindOf(path: string): string uses files {
-  try {
-    return files.stat(path).kind
-  } catch (e: NotFound | Denied) {
-    return ""
-  }
 }
 
 function readInstructionText(filePath: string, fileType: instructionFileType.InstructionFileType, resolved: fsOperations.Resolved, external: External, mut w: Walk): string | null uses files, shell {
@@ -153,12 +148,11 @@ function readInstructionText(filePath: string, fileType: instructionFileType.Ins
   if (instructionPathHeld(filePath, resolved, fileType, external, w)) {
     return null
   }
-  if (!(resolved.isCanonical && !resolved.isSymlink) && kindOf(resolved.resolvedPath) != "file") {
+  if (!(resolved.isCanonical && !resolved.isSymlink) && quietly.kind(resolved.resolvedPath) != "file") {
     return null
   }
   try {
-    const bytes = files.read(resolved.resolvedPath)
-    return syncFileRead.detectEncodingOf(bytes) == "utf16le" ? readFileInRange.decodeUtf16le(bytes) : bytes
+    return readFileInRange.decodeWhole(files.read(resolved.resolvedPath))
   } catch (e: NotFound | Denied) {
     return null
   }
@@ -177,7 +171,7 @@ function normalizeExcludePattern(raw: string): string uses files, shell {
 }
 
 function globMatches(patterns: string[], path: string): bool uses files {
-  const caseless = fsOperations.style() == "windows"
+  const caseless = filesPath.style() == "windows"
   const absolute = caseless ? path.toLowerCase() : path
   const belowAnyRoot = `\u{0}${absolute}`
   for (const pattern of patterns) {
@@ -189,25 +183,16 @@ function globMatches(patterns: string[], path: string): bool uses files {
   return false
 }
 
-function firstGlobIndex(pattern: string): int {
-  for (let i = 0; i < pattern.length; i += 1) {
-    if ("*?{[".includes(pattern[i])) {
-      return i
-    }
-  }
-  return -1
-}
-
 function canonicalExcludeTwin(pattern: string): string | null uses files {
   let root = ""
   if (pattern.startsWith("/")) {
     root = "/"
-  } else if (fsOperations.style() == "windows" && pattern.length >= 3 && pattern[1] == ":" && pattern[2] == "/") {
+  } else if (filesPath.style() == "windows" && pattern.length >= 3 && pattern[1] == ":" && pattern[2] == "/") {
     root = pattern.slice(0, 3)
   } else {
     return null
   }
-  const globIndex = firstGlobIndex(pattern)
+  const globIndex = worktree.globIndex(pattern)
   let staticPrefix = pattern
   let tail = ""
   if (globIndex != -1) {
@@ -258,22 +243,14 @@ function matchesInstructionExcludes(filePath: string, patterns: string[]): bool 
 }
 
 function importedRuleAnchorOf(owner: string): string uses files, shell {
-  const cwd = processState.getOriginalCwd()
+  const cwd = filesCwd.getOriginalCwd()
   const resolvedOwner = fsOperations.safeResolvePath(owner).resolvedPath
   const resolvedCwd = fsOperations.safeResolvePath(cwd).resolvedPath
   return withinInstructionDir(resolvedCwd, resolvedOwner) || withinInstructionDir(resolvedOwner, resolvedCwd) ? owner : cwd
 }
 
-function withoutTrailingSeparators(path: string): string {
-  let end = path.length
-  while (end > 0 && (path[end - 1] == "/" || path[end - 1] == "\\")) {
-    end -= 1
-  }
-  return end == 0 ? path : path.slice(0, end)
-}
-
 function tryImportRecognizedRule(includePath: string, parentPath: string, external: External, fileType: instructionFileType.InstructionFileType, mut w: Walk): instructionContracts.InstructionSourceEntry[] | null uses files, shell {
-  const cleanPath = withoutTrailingSeparators(includePath)
+  const cleanPath = worktreePaths.stripTrailingSeparators(includePath)
   let matchedFormat: instructionContracts.InstructionConvention | null = null
   let matchedLoc: nativeSource.RulePlace | null = null
   for (const format of compositionOrder.sharedRuleFormats()) {
@@ -288,7 +265,7 @@ function tryImportRecognizedRule(includePath: string, parentPath: string, extern
   if (matchedFormat == null || matchedLoc == null) {
     return null
   }
-  const kind = kindOf(cleanPath)
+  const kind = quietly.kind(cleanPath)
   if (kind == "") {
     return null
   }
@@ -352,21 +329,21 @@ function processInstructionFile(convention: instructionContracts.InstructionConv
   if (resolved.isSymlink) {
     nextAncestors.push(normalizePathForComparison(resolvedPath))
   }
-  const holderDir = paths.dirname(fsOperations.style(), resolvedPath)
+  const holderDir = paths.dirname(filesPath.style(), resolvedPath)
   const existingBarePaths = parsed.bareMentionPaths.filter(barePath => folders.exists(barePath))
   for (const includePath of [...parsed.includePaths, ...existingBarePaths]) {
     const normalizedInclude = normalizePathForComparison(includePath)
     const targetResolved = fsOperations.safeResolvePath(includePath).resolvedPath
     if (nextAncestors.includes(normalizedInclude) || nextAncestors.includes(normalizePathForComparison(targetResolved))) {
-      w.diagnostics.push({ kind: "import-cycle", path: includePath, parent: filePath, detail: "the @import names one of its own ancestors" })
+      w.diagnostics.push({ kind: "import-cycle", path: includePath, parent: filePath })
       continue
     }
     const isExternal = fileType != "User" && fileType != "Managed" && !pathInInstructionRoots(targetResolved) && !withinInstructionDir(targetResolved, holderDir)
     if (isExternal) {
-      const inConfig = configHomes().some(home => withinInstructionDir(targetResolved, fsOperations.safeResolvePath(home).resolvedPath))
+      const inConfig = inConfigHome(targetResolved)
       if (inConfig || external != "yes") {
         holdImport(filePath, targetResolved, inConfig)
-        w.diagnostics.push({ kind: "external-import-blocked", path: includePath, parent: filePath, detail: "outside the instruction roots \u{2014} composed only after operator approval" })
+        w.diagnostics.push({ kind: "external-import-blocked", path: includePath, parent: filePath })
         if (external == "hold" && !inConfig && !w.heldShares.some(entry => entry.path == targetResolved && entry.parent == filePath)) {
           w.heldShares.push({ path: targetResolved, parent: filePath })
         }
@@ -374,7 +351,7 @@ function processInstructionFile(convention: instructionContracts.InstructionConv
       }
     }
     if (depth + 1 >= MAX_INCLUDE_DEPTH) {
-      w.diagnostics.push({ kind: "import-depth-exceeded", path: includePath, parent: filePath, detail: `include depth limit is ${MAX_INCLUDE_DEPTH}` })
+      w.diagnostics.push({ kind: "import-depth-exceeded", path: includePath, parent: filePath })
       continue
     }
     const recognized = tryImportRecognizedRule(includePath, filePath, external, fileType, w)
@@ -382,20 +359,20 @@ function processInstructionFile(convention: instructionContracts.InstructionConv
       results = results.concat(recognized)
       continue
     }
-    const ext = paths.extname(fsOperations.style(), includePath).toLowerCase()
+    const ext = paths.extname(filesPath.style(), includePath).toLowerCase()
     const unsupportedExt = ext != "" && !sourceText.textExtension(ext)
     if (!w.processed.has(normalizedInclude)) {
-      const kind = kindOf(includePath)
+      const kind = quietly.kind(includePath)
       if (kind == "folder") {
-        w.diagnostics.push({ kind: "import-target-is-directory", path: includePath, parent: filePath, detail: "the @import names a directory, not a file \u{2014} an instruction file inside it must be named" })
+        w.diagnostics.push({ kind: "import-target-is-directory", path: includePath, parent: filePath })
         continue
       }
       if (kind == "" && !folders.exists(includePath)) {
-        w.diagnostics.push({ kind: "missing-import-target", path: includePath, parent: filePath, detail: "the @import target does not exist" })
+        w.diagnostics.push({ kind: "missing-import-target", path: includePath, parent: filePath })
         continue
       }
       if (kind != "" && unsupportedExt) {
-        w.diagnostics.push({ kind: "unsupported-import-type", path: includePath, parent: filePath, detail: `the @import target exists but '${ext}' is not a composable text type \u{2014} nothing was composed` })
+        w.diagnostics.push({ kind: "unsupported-import-type", path: includePath, parent: filePath })
         continue
       }
     }
@@ -412,7 +389,7 @@ function vendorGlobMatches(globs: string[], spelling: string): bool uses files {
 }
 
 function targetSpellingUnder(anchor: string, targetPath: string): string | null uses files {
-  const system = fsOperations.style()
+  const system = filesPath.style()
   const spelling = paths.isAbsolute(system, targetPath) ? paths.relative(system, anchor, targetPath) ?? targetPath : targetPath
   const judgeable = spelling != "" && !spelling.startsWith("..") && !paths.isAbsolute(system, spelling)
   return judgeable ? spelling : null
@@ -453,9 +430,9 @@ function processRuleFile(convention: instructionContracts.InstructionConvention,
   const source = sourceText.readRuleSource(rawText, filePath, fileType, format, alone)
   const reading = source.reading
   if (source.unreadable) {
-    w.diagnostics.push({ kind: "unreadable-rule-header", path: filePath, detail: `the header between the --- lines is not YAML: the rule ${reading == null ? "is not loaded" : "loads whole, as its tool loads it"}` })
+    w.diagnostics.push({ kind: "unreadable-rule-header", path: filePath })
   } else if (reading != null && reading.kind == "unsupported") {
-    w.diagnostics.push({ kind: "unsupported-rule-activation", path: filePath, detail: reading.detail })
+    w.diagnostics.push({ kind: "unsupported-rule-activation", path: filePath })
   }
   if (source.info.content.trim() == "") {
     return []
@@ -488,7 +465,7 @@ function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w:
     return []
   }
   visited.set(normalizedDir, true)
-  const style = fsOperations.style()
+  const style = filesPath.style()
   if (adaptersIndex.absentAt(paths.dirname(style, rulesDir), paths.basename(style, rulesDir))) {
     return []
   }
@@ -504,9 +481,9 @@ function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w:
     visited.set(normalizedResolvedDir, true)
   }
   const format = convention.rules
-  const entries = kindOf(rulesDir) == "folder" ? listing(rulesDir) : null
+  const entries = quietly.kind(rulesDir) == "folder" ? listing(rulesDir) : null
   if (entries == null) {
-    if (format != null && kindOf(rulesDir) == "file") {
+    if (format != null && quietly.kind(rulesDir) == "file") {
       const read = processRuleFile(convention, rulesDir, asked.type, true, asked.external, w)
       return asked.every ? read : read.filter(entry => entry.dormant == null && matchesConditionSplit(entry, asked.conditionalRule))
     }
@@ -524,7 +501,7 @@ function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w:
         continue
       }
       targetPath = resolvedEntry.resolvedPath
-      const kind = kindOf(targetPath)
+      const kind = quietly.kind(targetPath)
       if (kind == "") {
         continue
       }
@@ -549,9 +526,9 @@ function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w:
 
 function ruleAnchorOf(convention: instructionContracts.InstructionConvention, fileType: instructionFileType.InstructionFileType, rulesDir: string): string uses files, shell {
   if (fileType != "Project") {
-    return processState.getOriginalCwd()
+    return filesCwd.getOriginalCwd()
   }
-  const system = fsOperations.style()
+  const system = filesPath.style()
   return nativeSource.ruleAnchor(convention, rulesDir) ?? paths.dirname(system, paths.dirname(system, rulesDir))
 }
 

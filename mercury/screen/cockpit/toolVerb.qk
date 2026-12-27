@@ -6,7 +6,7 @@ type ToolKind = "reading" | "editing" | "shell" | "web" | "crew"
 
 function clip(s: string): string {
   const flat = regex.replace(SPACE_RUN, s.trim(), " ")
-  return utf8.count(flat) > MAX_DETAIL ? `${utf8.slice(flat, 0, MAX_DETAIL - 1)}\u{2026}` : flat
+  return utf8.clip(flat, MAX_DETAIL)
 }
 
 function host(url: string): string {

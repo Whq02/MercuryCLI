@@ -10,7 +10,7 @@ type MissionFingerprint = { available: bool, workspace: string, treeDigest: stri
 
 type MissionMemoryRef = { refId: string, status: string, why: string }
 
-type MissionPolicy = { model: string | null, source: "session-model" }
+type MissionPolicy = { model: string | null }
 
 type MissionExecutionRef = { kind: string, id: string, state: string }
 
@@ -34,5 +34,5 @@ type MissionView = {
 }
 
 function missionEnabled(): bool uses shell {
-  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_MISSION"))
+  return !flagOff.flagReadsOff(flagRegistry.flagEnv("MERCURY_MISSION"))
 }

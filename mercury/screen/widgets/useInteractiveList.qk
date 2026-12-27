@@ -142,7 +142,3 @@ function hints<Row>(spec: ListSpec<Row>, s: ListState): string {
   }
   return out.join(itemGap.GAP)
 }
-
-function motionHint(orientation: navSemantics.NavOrientation): string {
-  return orientation == "vertical" ? "\u{2191}\u{2193}" : orientation == "horizontal" ? "\u{2190}\u{2192}" : "\u{2190}\u{2192} \u{2191}\u{2193}"
-}

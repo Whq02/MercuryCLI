@@ -1,10 +1,6 @@
-const FOLD_INDEX_PAGE = 40
-
 type OperatorRow = { sourceId: string, epoch: int, bytes: int, sha256: string }
 
 type ToolRow = { id: string, sourceId: string, epoch: int, name: string, argumentDigest: string, command?: string, file?: string, resultId: string | null, resultBytes: int, outcome: "pending" | "background" | "ok" | "error", rc: int | null }
-
-type FileRow = { sourceId: string, epoch: int, file: string, anchor: string, startLine: int | null, lines: int | null, freshness: "observed-not-rechecked" }
 
 type OperatorTotals = { messages: int, bytes: int }
 
@@ -18,7 +14,7 @@ type FoldLedger = {
   sourceDigest: string,
   operator: OperatorRow[],
   tools: ToolRow[],
-  files: FileRow[],
+  files: json.Value[],
   carriedTools: ToolRow[],
   keptRecordIds: string[],
   keptSteerIds?: string[],
@@ -27,31 +23,12 @@ type FoldLedger = {
   boundary: string,
 }
 
-type ByTool = { calls: int, failed: int, unknownRc: int }
-
-type Receipt = { id: string, sourceId: string, name: string, command?: string, resultId: string | null, resultBytes: int, outcome: string, rc: int | null, file?: string }
-
-type FileReceipt = { sourceId: string, file: string, anchor: string, startLine: int | null, lines: int | null, freshness: string }
-
-type Index = {
-  version: int,
-  epoch: int,
-  stretch: { records: int, first?: string, last?: string, sha256: string, tools: int, files: int, byTool: Map<string, ByTool> },
-  page: { newestTools: int, olderToolsOmitted: int, newestFiles: int, olderFilesOmitted: int, carriedBy: string },
-  earlierFolds: { records: int, operatorMessages: int, tools: int, files: int, carriedBy: string },
-  operator: OperatorTotals,
-  tools: Receipt[],
-  files: FileReceipt[],
-  run: json.Value,
-  witnessesInBoundary: { sourceIds: int, operatorHashes: int, argumentHashes: int, deniedFilePaths: int },
-}
-
 function totalsThrough(ledger: FoldLedger | null): Totals {
   return ledger == null ? { records: 0, operator: { messages: 0, bytes: 0 }, tools: 0, files: 0, deniedFilePaths: 0 } : ledger.totals
 }
 
 function rowsOf(history: dialog.Turn[]): Map<string, json.Value>[] uses random {
-  let chain: transcriptMessages.Chain = { parent: "", source: "", sessionId: "", cwd: "", model: "", now: 0 }
+  let chain: transcriptMessages.Chain = { parent: "", source: "", sessionId: "", place: { folder: "", shell: "" }, model: "", now: 0 }
   let rows: Map<string, json.Value>[] = []
   for (const turn of history) {
     let entries = transcriptMessages.entriesOfTurn(chain, turn)
@@ -93,7 +70,7 @@ function isTerminalOutputText(text: string): bool {
 }
 
 function isOperatorRow(row: Map<string, json.Value>): bool {
-  if (entryCodec.yes(row.get("isMeta")) || entryCodec.yes(row.get("isCompactSummary")) || entryCodec.yes(row.get("isVisibleInTranscriptOnly"))) {
+  if (jsonvalue.isTrue(row.get("isMeta")) || jsonvalue.isTrue(row.get("isCompactSummary")) || jsonvalue.isTrue(row.get("isVisibleInTranscriptOnly"))) {
     return false
   }
   const content = rowGraph.messageOf(row).get("content")
@@ -122,7 +99,7 @@ function isOperatorRow(row: Map<string, json.Value>): bool {
 }
 
 function operatorTextOf(row: Map<string, json.Value>): string | null {
-  if (rowGraph.typeOf(row) != "user" || entryCodec.yes(row.get("isVirtual")) || !isHumanOrigin(row.get("origin")) || !isOperatorRow(row)) {
+  if (rowGraph.typeOf(row) != "user" || jsonvalue.isTrue(row.get("isVirtual")) || !isHumanOrigin(row.get("origin")) || !isOperatorRow(row)) {
     return null
   }
   const text = textOfContent(rowGraph.messageOf(row).get("content"))
@@ -130,7 +107,7 @@ function operatorTextOf(row: Map<string, json.Value>): string | null {
 }
 
 function steerTextOf(attachment: json.Value): string | null {
-  if (wirecore.text(attachment, "type") != "queued_command" || entryCodec.yes(wirecore.at(attachment, "isMeta")) || !isHumanOrigin(wirecore.at(attachment, "origin"))) {
+  if (wirecore.text(attachment, "type") != "queued_command" || jsonvalue.isTrue(wirecore.at(attachment, "isMeta")) || !isHumanOrigin(wirecore.at(attachment, "origin"))) {
     return null
   }
   const mode = wirecore.text(attachment, "commandMode")
@@ -230,7 +207,6 @@ function buildFoldLedger(rows: Map<string, json.Value>[], prior: FoldLedger | nu
   }
   let operator: Map<string, OperatorRow> = new Map()
   let tools: Map<string, ToolRow> = new Map()
-  let files: Map<string, FileRow> = new Map()
   for (const row of rows) {
     const uuid = rowGraph.uuidOf(row)
     if (seen.has(uuid)) {
@@ -258,8 +234,8 @@ function buildFoldLedger(rows: Map<string, json.Value>[], prior: FoldLedger | nu
           continue
         }
         const name = wirecore.text(block, "name")
-        const input = entryCodec.object(wirecore.at(block, "input")) ?? new Map()
-        let tool: ToolRow = { id, sourceId: uuid, epoch, name, argumentDigest: hash.sha256Hex(json.stringify(entryCodec.value(input))), resultId: null, resultBytes: 0, outcome: "pending", rc: null }
+        const input = jsonvalue.fieldsOf(wirecore.at(block, "input")) ?? new Map()
+        let tool: ToolRow = { id, sourceId: uuid, epoch, name, argumentDigest: hash.sha256Hex(json.stringify(jsonvalue.map(input))), resultId: null, resultBytes: 0, outcome: "pending", rc: null }
         const command = input.get("command")
         if (name == "Bash" && command != null && command.kind == "string") {
           tool.command = command
@@ -275,7 +251,7 @@ function buildFoldLedger(rows: Map<string, json.Value>[], prior: FoldLedger | nu
       continue
     }
     const results = content.list.filter(block => wirecore.text(block, "type") == "tool_result")
-    const data = (results.length == 1 ? entryCodec.object(row.get("toolUseResult")) : null) ?? new Map()
+    const data = (results.length == 1 ? jsonvalue.fieldsOf(row.get("toolUseResult")) : null) ?? new Map()
     for (const result of results) {
       const id = wirecore.text(result, "tool_use_id")
       const own = tools.get(id)
@@ -287,8 +263,8 @@ function buildFoldLedger(rows: Map<string, json.Value>[], prior: FoldLedger | nu
       const background = data.get("backgroundTaskId")
       const code = data.get("code")
       tool.resultId = uuid
-      tool.resultBytes = (body != null && body.kind == "string" ? body : json.stringify(body ?? entryCodec.list([]))).length
-      tool.outcome = entryCodec.yes(wirecore.at(result, "is_error")) ? "error" : background != null && background.kind == "string" ? "background" : "ok"
+      tool.resultBytes = (body != null && body.kind == "string" ? body : json.stringify(body ?? jsonvalue.list([]))).length
+      tool.outcome = jsonvalue.isTrue(wirecore.at(result, "is_error")) ? "error" : background != null && background.kind == "string" ? "background" : "ok"
       if (tool.name == "Bash" && code != null && code.kind == "int") {
         tool.rc = code
       }
@@ -297,15 +273,6 @@ function buildFoldLedger(rows: Map<string, json.Value>[], prior: FoldLedger | nu
       } else {
         tools.set(id, tool)
       }
-      const file = data.get("file") ?? null
-      const anchor = wirecore.text(file, "anchor")
-      const filePath = wirecore.text(file, "filePath")
-      if (tool.name != "Read" || anchor == "" || filePath == "" || snapshotAnchor.parseAnchor(anchor) == null) {
-        continue
-      }
-      const startLine = wirecore.at(file, "startLine")
-      const numLines = wirecore.at(file, "numLines")
-      files.set(uuid, { sourceId: uuid, epoch, file: filePath, anchor, startLine: startLine != null && startLine.kind == "int" ? startLine : null, lines: numLines != null && numLines.kind == "int" ? numLines : null, freshness: "observed-not-rechecked" })
     }
   }
   const asks = [...operator.values()]
@@ -323,70 +290,17 @@ function buildFoldLedger(rows: Map<string, json.Value>[], prior: FoldLedger | nu
     sourceDigest: digestOf(rows, prior == null ? null : prior.sourceDigest),
     operator: asks,
     tools: calls,
-    files: [...files.values()],
+    files: [],
     carriedTools,
     keptRecordIds: [],
     totals: {
       records: earlier.records + sourceRecordIds.length,
       operator: { messages: earlier.operator.messages + asks.length, bytes },
       tools: earlier.tools + calls.length,
-      files: earlier.files + files.size,
+      files: earlier.files,
       deniedFilePaths: earlier.deniedFilePaths + denied(calls) + denied(carriedTools)
     },
     run: runOf(owner),
     boundary
   }
-}
-
-function receiptOf(tool: ToolRow): Receipt {
-  let receipt: Receipt = { id: tool.id, sourceId: tool.sourceId, name: tool.name, resultId: tool.resultId, resultBytes: tool.resultBytes, outcome: tool.outcome, rc: tool.rc }
-  const command = tool.command
-  if (command != null) {
-    receipt.command = command
-  }
-  const file = tool.file
-  if (file != null && file != "" && tool.outcome != "error") {
-    receipt.file = file
-  }
-  return receipt
-}
-
-function renderFoldLedger(ledger: FoldLedger): string {
-  const records = ledger.sourceRecordIds
-  const totals = ledger.totals
-  const toolPage = ledger.tools.slice(max(0, ledger.tools.length - FOLD_INDEX_PAGE))
-  const filePage = ledger.files.slice(max(0, ledger.files.length - FOLD_INDEX_PAGE))
-  let byTool: Map<string, ByTool> = new Map()
-  for (const tool of ledger.tools) {
-    let row = byTool.get(tool.name) ?? { calls: 0, failed: 0, unknownRc: 0 }
-    row.calls += 1
-    if (tool.outcome == "error") {
-      row.failed += 1
-    }
-    if (tool.name == "Bash" && tool.rc == null) {
-      row.unknownRc += 1
-    }
-    byTool.set(tool.name, row)
-  }
-  let bytes = 0
-  for (const row of ledger.operator) {
-    bytes += row.bytes
-  }
-  let index: Index = {
-    version: 1,
-    epoch: ledger.epoch,
-    stretch: { records: records.length, sha256: ledger.sourceDigest, tools: ledger.tools.length, files: ledger.files.length, byTool },
-    page: { newestTools: toolPage.length, olderToolsOmitted: ledger.tools.length - toolPage.length, newestFiles: filePage.length, olderFilesOmitted: ledger.files.length - filePage.length, carriedBy: "this epoch's boundary record, whole" },
-    earlierFolds: { records: ledger.priorRecords, operatorMessages: totals.operator.messages - ledger.operator.length, tools: totals.tools - ledger.tools.length, files: totals.files - ledger.files.length, carriedBy: "their own boundary records, whole" },
-    operator: { messages: ledger.operator.length, bytes },
-    tools: toolPage.map(tool => receiptOf(tool)),
-    files: filePage.map(file => ({ sourceId: file.sourceId, file: file.file, anchor: file.anchor, startLine: file.startLine, lines: file.lines, freshness: file.freshness })),
-    run: ledger.run,
-    witnessesInBoundary: { sourceIds: totals.records, operatorHashes: totals.operator.messages, argumentHashes: totals.tools, deniedFilePaths: totals.deniedFilePaths }
-  }
-  if (records.length > 0) {
-    index.stretch.first = records[0]
-    index.stretch.last = records[records.length - 1]
-  }
-  return prompts.foldLedger(FOLD_INDEX_PAGE, json.stringify(index))
 }

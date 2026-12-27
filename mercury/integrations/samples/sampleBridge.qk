@@ -1,4 +1,4 @@
-type SampleSpec = { name: string, title: string | null, html: string, ask: string | null, source: sampleContracts.SampleHtmlSource }
+type SampleSpec = { name: string, title: string | null, html: string, ask: string | null }
 
 const SAMPLE_DOC_REFUSAL = "sample() takes doc: { parts: [...] } \u{2014} raw html is retired"
 
@@ -43,7 +43,7 @@ function docInputOf(spec: Map<string, json.Value>): json.Value {
     }
     out.set(key, value)
   }
-  return entryCodec.value(out)
+  return jsonvalue.map(out)
 }
 
 function specOf(payload: json.Value): SampleSpec fails renderDoc.SampleRefused {
@@ -82,5 +82,5 @@ function specOf(payload: json.Value): SampleSpec fails renderDoc.SampleRefused {
     fail renderDoc.SampleRefused { message: cap }
   }
   const asked = ask != null && ask.kind == "string" ? utf8.slice(regex.replace(SPACES, ask.string, " ").trim(), 0, 400) : ""
-  return { name: utf8.slice(name.string, 0, 120), title: kept, html, ask: asked != "" ? asked : null, source: "doc" }
+  return { name: utf8.slice(name.string, 0, 120), title: kept, html, ask: asked != "" ? asked : null }
 }

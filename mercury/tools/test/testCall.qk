@@ -8,6 +8,9 @@ type TestOperation = { result: string, modelResult?: string, outcome: dialog.Too
 
 type Input = { op: string, framework?: string, path?: string, node?: string, changed?: bool, profile?: string, session?: string, file?: string, lines?: int[], runId?: string, baseline?: string, name?: string, example?: reproducers.BehaviourExample }
 
+const HOST_STOP_MS = 30000
+const SCRIPT_RUNNERS = ["node-test", "vitest", "jest"]
+const SCRIPT_FILE = regex.compile("\\.[cm]?[jt]sx?\\z", "")
 const PATH_SHAPED = regex.compile("\\A(?:[A-Za-z]:)?[\\\\/]|\\A\\.\\.?[\\\\/]|\\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|cs)\\z", "")
 const PYTHON_TEST_FILE = regex.compile("(\\A|/)(test_[^/]*|[^/]*_test)\\.py\\z", "")
 
@@ -17,15 +20,29 @@ function isUnder(target: string, root: string): bool uses files {
 }
 
 function projectRootOf(dir: string): string uses files, shell {
-  return projectRunners.findRunnerRoot(dir) ?? pythonProject.findPythonProjectRoot(dir).root
+  const runner = projectRunners.findRunnerRoot(dir)
+  const python = pythonProject.findPythonProjectRoot(dir)
+  return runner == null || python.markers.length > 0 && isUnder(python.root, runner) ? python.root : runner
 }
 
-function folder(path: string): bool uses files {
-  try {
-    return files.stat(path).kind == "folder"
-  } catch (e: files.NotFound | files.Denied) {
-    return false
-  }
+function testKinds(dir: string): string[] uses files, shell {
+  const lane = projectRunners.resolveTestLane(dir, "")
+  const own = lane.lane == "runner" ? [lane.profile] : lane.lane == "python" ? lane.also ?? [] : []
+  const scripts = own.some(p => SCRIPT_RUNNERS.includes(p.runner)) ? ["script"] : []
+  return lane.lane == "python" ? ["python", ...scripts] : scripts
+}
+
+function sameKind(here: string, part: string): bool uses files, shell {
+  const kinds = testKinds(part)
+  return kinds.length > 0 && testKinds(here).some(kind => kinds.includes(kind))
+}
+
+function laneOf(anchor: Anchor, framework: string, node: string | null): projectRunners.TestLane uses files, shell {
+  const lane = projectRunners.resolveTestLane(anchor.from, framework)
+  const file = anchor.selection ?? (node ?? "").split("::")[0]
+  const runners = regex.test(SCRIPT_FILE, file) ? SCRIPT_RUNNERS : file.endsWith(".rs") ? ["cargo"] : file.endsWith(".go") ? ["go"] : dotnetTests.ends(file, dotnetTests.SOURCES) ? ["dotnet"] : []
+  const profile = lane.lane == "python" ? (lane.also ?? []).find(p => runners.includes(p.runner)) : null
+  return profile == null ? lane : { lane: "runner", profile }
 }
 
 function anchorOf(path: string | null, here: string): Anchor uses files, shell {
@@ -34,11 +51,13 @@ function anchorOf(path: string | null, here: string): Anchor uses files, shell {
   }
   const target = filesPath.expandPath(path, here)
   const sessionRoot = projectRootOf(here)
-  if (isUnder(target, here) || isUnder(target, sessionRoot)) {
+  const dir = folders.folder(target) ? target : paths.dirname(filesPath.style(), target)
+  const python = pythonProject.findPythonProjectRoot(dir)
+  const root = target.endsWith(".py") ? python.root : projectRootOf(dir)
+  const apart = root == python.root && python.markers.length > 0 && !isUnder(sessionRoot, root) && !projectRunners.hasPythonMarker(sessionRoot)
+  if (!apart && (isUnder(target, here) || isUnder(target, sessionRoot)) && (isUnder(sessionRoot, root) || sameKind(here, root))) {
     return { from: here, root: sessionRoot, selection: target, outside: false }
   }
-  const dir = folder(target) ? target : paths.dirname(filesPath.style(), target)
-  const root = projectRootOf(dir)
   return { from: dir, root, selection: paths.normalize(filesPath.style(), target) == paths.normalize(filesPath.style(), root) ? null : target, outside: true }
 }
 
@@ -78,13 +97,15 @@ function summarize(record: pythonTests.TestRunRecord, here: string): resultText.
     }
     const where = x.file != null && x.file != "" ? ` (${x.file}${x.line != null && x.line != 0 ? `:${x.line}` : ""})` : ""
     const said = (x.message ?? "").split("\n").filter(l => l.trim() != "")
-    failures.push(`  ${x.id}${where}\n    ${said.slice(max(0, said.length - 2), said.length).join(pythonTests.JOINER).slice(0, 200)}`)
+    failures.push(`  ${x.id}${where}\n    ${utf8.slice(said.slice(max(0, said.length - 2), said.length).join(pythonTests.JOINER), 0, 200)}`)
   }
   let lines: resultText.Pair[] = [resultText.format(testResultWords.RAN, [["command", record.command.join(" ")], ["where", ranIn(record, here)]]), head]
   if (noMatch) lines.push(resultText.append(testResultWords.COUNT_LINE, counts))
   if (failures.length > 0) {
     lines.push(testResultWords.FAILURES)
     lines = lines.concat(failures.map(resultText.data))
+    const more = record.failures.length - failures.length
+    if (more > 0) lines.push(resultText.data(`  (+${more} more: mercury://test/failures)`))
   }
   if (note != null && note != "" && !noMatch) lines.push(resultText.format(testResultWords.NOTE, [["note", note]]))
   const diagnostics = record.diagnosticsNote
@@ -127,6 +148,16 @@ function subPackageWords(packages: projectRunners.SubPackage[], runner: string |
   return resultText.format(testResultWords.SUBPACKAGES, [["root", anchor.outside ? anchor.root : "this root"], ["runner", runner], ["list", names]])
 }
 
+function besideWords(lane: projectRunners.TestLane): resultText.Pair {
+  if (lane.lane != "python") {
+    return resultText.data("")
+  }
+  const also = (lane.also ?? []).map(p => `this project (${p.source}: ${p.runner})`)
+  const beside = lane.beside ?? []
+  const names = [...also, ...(beside.length > 0 ? [subPackageList(beside)] : [])]
+  return names.length == 0 ? resultText.data("") : resultText.format(testResultWords.BESIDE, [["list", names.join(", ")]])
+}
+
 function runnerMissingWords(runner: string, below: projectRunners.SubPackage[] | null, anchor: Anchor): resultText.Pair uses files, shell {
   const found = projectRunners.discoverRunnerProfiles(anchor.from)
   const manifestError = found.manifestError
@@ -138,37 +169,6 @@ function runnerMissingWords(runner: string, below: projectRunners.SubPackage[] |
 
 function ambiguousWords(options: string[], anchor: Anchor): resultText.Pair {
   return resultText.format(testResultWords.AMBIGUOUS, [["root", projectNoun(anchor)], ["options", options.join(", ")]])
-}
-
-function latestRunHere(from: string): pythonTests.TestRunRecord | null uses files, shell, clock, random, screen fails pythonTests.TestRecordFault {
-  const own = pythonTests.latestRun(from)
-  if (own != null || projectRunners.findRunnerRoot(from) != null) {
-    return own
-  }
-  let newest: pythonTests.TestRunRecord | null = null
-  for (const sub of projectRunners.discoverSubPackages(from)) {
-    const record = pythonTests.latestRun(paths.join(filesPath.style(), from, sub.dir))
-    if (record == null || !(newest == null || record.startedAt > newest.startedAt)) {
-      continue
-    }
-    newest = record
-  }
-  return newest
-}
-
-function runHere(id: string, from: string): pythonTests.TestRunRecord | null uses files, shell, clock, random, screen fails pythonTests.TestRecordFault {
-  const own = pythonTests.getRun(id, from)
-  if (own != null || projectRunners.findRunnerRoot(from) != null) {
-    return own
-  }
-  for (const sub of projectRunners.discoverSubPackages(from)) {
-    const record = pythonTests.getRun(id, paths.join(filesPath.style(), from, sub.dir))
-    if (record == null) {
-      continue
-    }
-    return record
-  }
-  return null
 }
 
 function noRunWords(from: string): resultText.Pair uses files, shell, clock, random, screen {
@@ -202,18 +202,10 @@ function provenanceOf(input: Input, anchor: Anchor, seat: string, cases: Cases):
   return {
     owner: { sessionId: processState.getSessionId(), agentId: seat == "" ? "main" : seat },
     tree: root => {
-      try {
-        return verificationState.computeWorkingTreeDigest(root, true)
-      } catch (e: shell.NotStarted) {
-        return null
-      }
+      return verificationState.computeWorkingTreeDigest(root, true)
     },
     sources: root => {
-      try {
-        return pinned(input, anchor, root)
-      } catch (e: shell.NotStarted) {
-        return new Map()
-      }
+      return pinned(input, anchor, root)
     },
     cases
   }
@@ -248,7 +240,7 @@ function runnerOutcome(out: projectRunners.RunnerRunOutcome, here: string, label
   }
 }
 
-function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.RunnerProfile, provenance: pythonTests.TestRunProvenance, here: string, seat: string): Operation uses files, shell, clock, random, screen, network {
+function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.RunnerProfile, provenance: pythonTests.TestRunProvenance, here: string, use: tool.Use): Operation uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   if (input.op == "discover") {
     const rel = paths.relative(filesPath.style(), paths.normalize(filesPath.style(), anchor.from), paths.normalize(filesPath.style(), profile.root)) ?? ""
     const below = rel != "" && rel != "." && !rel.startsWith("..") && !paths.isAbsolute(filesPath.style(), rel) ? `${rel.split("\\").join("/")}/` : null
@@ -271,26 +263,26 @@ function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.Runne
     if (sel.state == "unavailable") {
       return unavailable("changed-file selection", sel.reason, sel.remedy)
     }
-    return runnerOutcome(projectRunners.runRunnerProfile("", profile, { from: anchor.from, argvOverride: sel.argv, selectionLabel: sel.label, provenance, seat }), here, "test run")
+    return runnerOutcome(projectRunners.runRunnerProfile("", profile, { from: anchor.from, argvOverride: sel.argv, selectionLabel: sel.label, provenance, use }), here, "test run")
   }
-  const node = input.node
-  const selection = node ?? anchor.selection
-  const label = node != null ? `nodes:${node}` : anchor.selection != null ? `file:${input.path ?? ""}` : "all"
-  let opts: projectRunners.RunnerRunOptions = { from: anchor.from, provenance, seat }
-  if (selection != null) {
-    opts.selection = selection
-    opts.selectionKind = node != null ? "node" : "path"
-    opts.selectionLabel = label
-  }
-  return runnerOutcome(projectRunners.runRunnerProfile("", profile, opts), here, "test run")
+  const asked = runnerAsked(input, anchor)
+  return runnerOutcome(projectRunners.runRunnerProfile("", profile, { from: anchor.from, selection: asked.selection, selectionKind: asked.selectionKind, selectionLabel: asked.selectionLabel, provenance, use }), here, "test run")
 }
 
-function pythonOutcome(out: pythonTests.TestRunOutcome, here: string, explicit: string | null, from: string): Operation uses files, shell, clock {
+function runnerAsked(input: Input, anchor: Anchor): projectRunners.RunnerAsked {
+  const node = input.node
+  if (node != null) {
+    return { selection: node, selectionKind: "node", selectionLabel: `nodes:${node}` }
+  }
+  return anchor.selection == null ? {} : { selection: anchor.selection, selectionKind: "path", selectionLabel: `file:${input.path ?? ""}` }
+}
+
+function pythonOutcome(out: pythonTests.TestRunOutcome, here: string, explicit: string | null, from: string, beside: resultText.Pair, whole: bool): Operation uses files, shell, clock {
   switch (out.state) {
     case "unavailable":
       return unavailable("test run", out.reason, out.remedy)
     case "ok":
-      return recorded(out.record, here, outcomeOf(out.record, pythonRan(out.record)), fallbackNoteSuffix(explicit, out.record.framework, from, out.record.verdict == null ? "" : `${out.record.verdict}`, null))
+      return { ...said(resultText.compose([summarize(out.record, here), fallbackNoteSuffix(explicit, out.record.framework, from, out.record.verdict == null ? "" : `${out.record.verdict}`, null), whole || out.record.verdict == "no-match" ? beside : ""]), outcomeOf(out.record, pythonRan(out.record))), record: out.record }
   }
 }
 
@@ -306,9 +298,9 @@ function pythonFramework(framework: string | null): pythonTests.TestFramework | 
   return framework == "pytest" ? "pytest" : framework == "unittest" ? "unittest" : null
 }
 
-function runOp(input: Input, here: string, seat: string, cases: Cases): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
-  const anchor = anchorOf(input.path, here)
-  const provenance = provenanceOf(input, anchor, seat, cases)
+function runOp(input: Input, here: string, use: tool.Use, cases: Cases): Operation uses files, shell, clock, random, screen, network, secrets fails pythonTests.TestRecordFault | tools.Refused {
+  let anchor = anchorOf(input.path, here)
+  let provenance = provenanceOf(input, anchor, use.seat, cases)
   const profileId = input.profile
   if (profileId != null && input.op == "run") {
     const found = projectRunners.discoverRunnerProfiles(anchor.from)
@@ -322,11 +314,11 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
     if (profile.kind != "test") {
       return failedOp(resultText.format(testResultWords.BUILD, [["id", profileId], ["kind", `${profile.kind}`]]))
     }
-    return runRunnerOp(input, anchor, profile, provenance, here, seat)
+    return runRunnerOp(input, anchor, profile, provenance, here, use)
   }
   const framework = input.framework ?? ""
   const listing = input.op == "discover" || input.op == "run"
-  const lane = projectRunners.resolveTestLane(anchor.from, framework)
+  const lane = laneOf(anchor, framework, input.node)
   if (listing) {
     switch (lane.lane) {
       case "manifest-error":
@@ -338,21 +330,27 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
       case "runner-missing":
         return failedOp(runnerMissingWords(lane.runner, lane.below ?? null, anchor))
       case "runner":
-        return runRunnerOp(input, anchor, lane.profile, provenance, here, seat)
+        return runRunnerOp(input, anchor, lane.profile, provenance, here, use)
       default:
     }
   }
-  let pythonRecordBelow: string | null = null
+  const starts = listing || input.op == "debug"
+  const below = starts && lane.lane == "python" && anchor.selection == null ? lane.root ?? null : null
+  if (below != null) {
+    anchor = { ...anchor, from: below, root: below }
+    provenance = provenanceOf(input, anchor, use.seat, cases)
+  }
+  let latest: pythonTests.TestRunRecord | null = null
   if (input.op == "rerunFailed") {
-    const latest = latestRunHere(anchor.from)
-    if (latest != null && (latest.framework == "pytest" || latest.framework == "unittest") && paths.normalize(filesPath.style(), latest.cwd) != paths.normalize(filesPath.style(), anchor.from)) {
-      pythonRecordBelow = latest.cwd
-    }
+    latest = pythonTests.latestRun(anchor.from)
     if (latest != null && latest.framework != "pytest" && latest.framework != "unittest") {
       if (latest.verdict == "no-match") {
         return said(pythonTests.noMatchRerunNote(latest), "no-change")
       }
-      const out = projectRunners.rerunRunnerFailures(latest, anchor.from, provenance, seat)
+      if (latest.failures.length == 0 && latest.exitCode == 0) {
+        return said(pythonTests.greenRerunNote(latest), "no-change")
+      }
+      const out = projectRunners.rerunRunnerFailures(latest, provenance, use)
       switch (out.state) {
         case "unavailable":
           return unavailable("rerun", out.reason, out.remedy)
@@ -366,7 +364,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
   const explicit = pythonFramework(input.framework ?? null)
   switch (input.op) {
     case "discover": {
-      const out = pythonTests.discoverPythonTests(anchor.from, explicit, seat)
+      const out = pythonTests.discoverPythonTests(anchor.from, explicit, use)
       if (out.state != "ok") {
         return unavailable("test discovery", out.reason, out.remedy)
       }
@@ -384,37 +382,38 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
         lines.push(`\n${shown.join("\n")}`)
         if (out.tests.length > shown.length) lines.push(resultText.format(testResultWords.MORE, [["count", `${out.tests.length - shown.length}`]]))
       }
+      lines.push(besideWords(lane))
       const text = resultText.compose(lines)
       return said(text, "no-change")
     }
     case "run": {
       if (input.changed == true) {
-        const read = observe.gitStatus(anchor.from)
+        const read = observe.gitChanges(anchor.from)
         const status = read.status
         if (status == null) {
           return failedOp(resultText.format(testResultWords.CHANGED, [["reason", read.unavailable?.note ?? ""]]))
         }
         const testFiles = status.files.map(f => f.path).filter(p => regex.test(PYTHON_TEST_FILE, p))
         if (testFiles.length == 0) {
-          return said(testResultWords.NO_CHANGED, "no-change")
+          return said(resultText.append(testResultWords.NO_CHANGED, besideWords(lane)), "no-change")
         }
-        let opts: pythonTests.RunOptions = { from: anchor.from, selection: testFiles, selectionLabel: `changed (${testFiles.length} file(s))`, provenance, seat }
+        let opts: pythonTests.RunOptions = { from: anchor.from, selection: testFiles, selectionLabel: `changed (${testFiles.length} file(s))`, provenance, use }
         if (explicit != null) {
           opts.framework = explicit
         }
-        return pythonOutcome(pythonTests.runPythonTests(opts), here, input.framework ?? null, anchor.from)
+        return pythonOutcome(pythonTests.runPythonTests(opts), here, input.framework ?? null, anchor.from, besideWords(lane), true)
       }
       const node = input.node
-      const selection = node != null ? [node] : anchor.selection != null ? [anchor.selection ?? ""] : []
+      const selection = node != null ? [node] : anchor.selection != null ? [anchor.selection] : []
       const label = node != null ? `nodes:${node}` : anchor.selection != null ? `file:${input.path ?? ""}` : "all"
-      let opts: pythonTests.RunOptions = { from: anchor.from, selection, selectionLabel: label, provenance, seat }
+      let opts: pythonTests.RunOptions = { from: anchor.from, selection, selectionLabel: label, provenance, use }
       if (explicit != null) {
         opts.framework = explicit
       }
-      return pythonOutcome(pythonTests.runPythonTests(opts), here, input.framework ?? null, anchor.from)
+      return pythonOutcome(pythonTests.runPythonTests(opts), here, input.framework ?? null, anchor.from, besideWords(lane), selection.length == 0)
     }
     case "rerunFailed": {
-      const out = pythonTests.rerunFailedTests(pythonRecordBelow ?? anchor.from, provenance, seat)
+      const out = pythonTests.rerunFailedTests(latest, provenance, use)
       switch (out.state) {
         case "nothing-to-rerun":
           return said(out.note, "no-change")
@@ -425,10 +424,10 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
       }
     }
     case "debug":
-      return debugOp(input, anchor, here, seat, framework)
+      return debugOp(input, anchor, here, use, framework)
     default: {
       const runId = input.runId
-      const record = runId != null ? runHere(runId, anchor.from) : latestRunHere(anchor.from)
+      const record = runId != null ? pythonTests.getRun(runId, anchor.from) : pythonTests.latestRun(anchor.from)
       if (record == null) {
         return said(noRunWords(anchor.from), "no-change")
       }
@@ -471,17 +470,14 @@ function adapterUnavailable(message: string): Missing | null {
   return { debuggerMissing, remedy: spelled }
 }
 
-function debugOwner(seat: string): string {
-  return seat == "" ? "main" : seat
-}
-
 function lineSpecs(lines: int[]): dapClient.BreakSpec[] {
   return lines.map(line => ({ line, condition: null, hitCondition: null, logMessage: null }))
 }
 
 function stopState(stop: dapSessions.StopOutcome, labelled: bool): resultText.Pair {
   if (stop.state == "stopped") {
-    return resultText.format(testResultWords.PAUSE, [["label", labelled ? ` in '${stop.label}'` : ""], ["reason", stop.reason], ["thread", stop.threadId >= 0 ? `, threadId ${stop.threadId}` : ""]])
+    const paused = resultText.format(testResultWords.PAUSE, [["label", labelled ? ` in '${stop.label}'` : ""], ["reason", stop.reason], ["thread", stop.threadId >= 0 ? `, threadId ${stop.threadId}` : ""]])
+    return stop.where == "" ? paused : { today: paused.today, text: `\n${stop.where}` }
   }
   if (stop.state == "terminated") {
     return resultText.format(testResultWords.TERMINATED, [["ended", `${stop.ended}`]])
@@ -493,13 +489,13 @@ function continueWords(session: string): resultText.Pair {
   return resultText.format(testResultWords.CONTINUE, [["session", session]])
 }
 
-function ranWithoutStop(input: Input, here: string, seat: string, missing: Missing): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
-  const ran = runOp({ ...input, op: "run" }, here, seat, (_passed, _failed) => {})
+function ranWithoutStop(input: Input, here: string, use: tool.Use, missing: Missing): Operation uses files, shell, clock, random, screen, network, secrets fails pythonTests.TestRecordFault | tools.Refused {
+  const ran = runOp({ ...input, op: "run" }, here, use, (_passed, _failed) => {})
   const before = debuggerMissingLine(missing.debuggerMissing, missing.remedy)
   return { ...ran, result: `${before.today}\n${ran.result}`, modelResult: `${before.text}\n${ran.modelResult ?? ran.result}` }
 }
 
-function launchRunnerDebug(plan: RunnerDebugPlan, input: Input, here: string, seat: string): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
+function launchRunnerDebug(plan: RunnerDebugPlan, input: Input, here: string, use: tool.Use): Operation uses files, shell, clock, random, screen, network, secrets fails pythonTests.TestRecordFault | tools.Refused {
   const session = input.session ?? "test"
   let breakpoints: Map<string, dapClient.BreakSpec[]> = new Map()
   const file = input.file ?? ""
@@ -510,49 +506,104 @@ function launchRunnerDebug(plan: RunnerDebugPlan, input: Input, here: string, se
   } else if (stop != null) {
     breakpoints.set(stop.file, lineSpecs([stop.line]))
   }
-  let spec: dapSessions.SessionSpec = { owner: debugOwner(seat), id: session, adapterKey: plan.adapterKey, program: plan.program, args: plan.args, cwd: plan.cwd, stopOnEntry: breakpoints.size == 0, breakpoints, noDebug: false }
+  let spec: dapSessions.SessionSpec = { owner: tool.ownerOf(use.seat), id: session, adapterKey: plan.adapterKey, program: plan.program, args: plan.args, cwd: plan.cwd, stopOnEntry: breakpoints.size == 0, breakpoints, noDebug: false }
   const extras = plan.launchExtras
   if (extras != null) {
     spec.launchExtras = extras
   }
-  const created = dapActor.createSession(spec, seat)
+  const created = dapActor.createSession(spec, use.seat, commandRoad.program(use, [plan.program, ...plan.args], plan.cwd))
   if (!created.ok) {
     const missing = adapterUnavailable(created.error)
-    return missing != null ? ranWithoutStop(input, here, seat, missing) : failedOp(resultText.format(testResultWords.DEBUG_ERROR, [["error", created.error]]))
+    return missing != null ? ranWithoutStop(input, here, use, missing) : failedOp(resultText.format(testResultWords.DEBUG_ERROR, [["error", created.error]]))
   }
-  const stopped = dapActor.waitForStopOutcome(debugOwner(seat), session, 20000, seat)
+  const stopped = dapActor.waitForStopOutcome(tool.ownerOf(use.seat), session, 20000, use.seat)
   const head = resultText.format(testResultWords.DEBUG, [["node", input.node ?? ""], ["framework", plan.runner], ["session", session]])
-  return said(resultText.compose([head, stopState(stopped, true), stopped.state == "stopped" ? `\n${plan.note}` : "", "\n", continueWords(session)]), stopped.state == "terminated" ? "failed" : "succeeded")
+  return said(resultText.compose([head, stopState(stopped, true), stopped.state == "stopped" ? `\n${plan.note}` : "", created.note == "" ? "" : `\n${created.note}`, "\n", continueWords(session)]), stopped.state == "terminated" ? "failed" : "succeeded")
 }
 
-function sessionDebug(input: Input, here: string, seat: string, adapterKey: string, program: string, runtimeArgs: string[] | null, cwd: string, framework: string, labelled: bool): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
+function sessionDebug(input: Input, here: string, use: tool.Use, judged: commandRoad.Judged, adapterKey: string, program: string, runtimeArgs: string[] | null, cwd: string, framework: string, labelled: bool, stop: testDebugPlans.TestStop | null): Operation uses files, shell, clock, random, screen, network, secrets fails pythonTests.TestRecordFault | tools.Refused {
   const session = input.session ?? "test"
   let breakpoints: Map<string, dapClient.BreakSpec[]> = new Map()
   const file = input.file ?? ""
   const lines = input.lines ?? []
   if (file != "" && lines.length > 0) {
     breakpoints.set(filesPath.expandPath(file, here), lineSpecs(lines))
+  } else if (stop != null) {
+    breakpoints.set(stop.file, lineSpecs([stop.line]))
   }
-  let spec: dapSessions.SessionSpec = { owner: debugOwner(seat), id: session, adapterKey, program, args: [], cwd, stopOnEntry: breakpoints.size == 0, breakpoints, noDebug: false }
+  let spec: dapSessions.SessionSpec = { owner: tool.ownerOf(use.seat), id: session, adapterKey, program, args: [], cwd, stopOnEntry: breakpoints.size == 0, breakpoints, noDebug: false }
   if (runtimeArgs != null) {
     spec.runtimeArgs = runtimeArgs
   }
-  const created = dapActor.createSession(spec, seat)
+  const created = dapActor.createSession(spec, use.seat, judged)
   if (!created.ok) {
     const missing = adapterUnavailable(created.error)
-    return missing != null ? ranWithoutStop(input, here, seat, missing) : failedOp(resultText.format(testResultWords.DEBUG_ERROR, [["error", created.error]]))
+    return missing != null ? ranWithoutStop(input, here, use, missing) : failedOp(resultText.format(testResultWords.DEBUG_ERROR, [["error", created.error]]))
   }
-  const stopped = dapActor.waitForStopOutcome(debugOwner(seat), session, 20000, seat)
+  const stopped = dapActor.waitForStopOutcome(tool.ownerOf(use.seat), session, 20000, use.seat)
   const head = resultText.format(testResultWords.DEBUG, [["node", input.node ?? ""], ["framework", framework], ["session", session]])
-  return said(resultText.compose([head, stopState(stopped, labelled), "\n", continueWords(session)]), "succeeded")
+  return said(resultText.compose([head, stopState(stopped, labelled), created.note == "" ? "" : `\n${created.note}`, "\n", continueWords(session)]), "succeeded")
 }
 
-function debugOp(input: Input, anchor: Anchor, here: string, seat: string, framework: string): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
+function dotnetDebug(node: string, profile: projectRunners.RunnerProfile, input: Input, here: string, use: tool.Use): Operation uses files, shell, clock, random, screen, network, secrets fails pythonTests.TestRecordFault | tools.Refused {
+  const made = projectRunners.runnerCommand(profile, { selection: node, selectionKind: "node" })
+  if (made.state == "unavailable") {
+    return unavailable("debug", made.reason, made.remedy)
+  }
+  const session = input.session ?? "test"
+  const file = input.file ?? ""
+  const lines = input.lines ?? []
+  const first = file != "" && lines.length > 0 ? null : dotnetTests.firstLine(profile.root, node)
+  if (first == null && (file == "" || lines.length == 0)) {
+    return unavailable("debug", `no test ${node} was found in the source files`, "give the name of the test method, or file and lines")
+  }
+  const judged = commandRoad.program(use, made.argv, profile.root)
+  const host = dotnetTestHost.started(judged, profile.root, use.seat)
+  if (host.pid == 0) {
+    const errors = dotnetTests.buildErrors(host.said, profile.root).slice(0, 10).map(row => `${row.file ?? ""}:${row.line ?? 0} ${row.message ?? ""} [${row.id}]`)
+    const why = errors.length > 0 ? errors.join("\n") : projectRunners.runnerNoMatchWords("dotnet", host.said) ?? host.said.trim().split("\n").slice(-6).join("\n")
+    return failedOp(resultText.format(testResultWords.DEBUG_ERROR, [["error", why]]))
+  }
+  let breakpoints: Map<string, dapClient.BreakSpec[]> = new Map()
+  breakpoints.set(first?.file ?? filesPath.expandPath(file, here), lineSpecs(first == null ? lines : [first.line]))
+  const spec: dapSessions.SessionSpec = { owner: tool.ownerOf(use.seat), id: session, adapterKey: "dotnet", program: `pid:${host.pid}`, args: [], cwd: profile.root, stopOnEntry: false, breakpoints, noDebug: false, pid: host.pid }
+  const created = dapActor.createSession(spec, use.seat, judged)
+  if (!created.ok) {
+    shell.stop(host.child)
+    const missing = adapterUnavailable(created.error)
+    return missing != null ? ranWithoutStop(input, here, use, missing) : failedOp(resultText.format(testResultWords.DEBUG_ERROR, [["error", created.error]]))
+  }
+  const stopped = dapActor.waitForStopOutcome(tool.ownerOf(use.seat), session, HOST_STOP_MS, use.seat)
+  const head = resultText.format(testResultWords.DEBUG, [["node", node], ["framework", "dotnet"], ["session", session]])
+  return said(resultText.compose([head, stopState(stopped, true), created.note == "" ? "" : `\n${created.note}`, "\n", continueWords(session)]), stopped.state == "terminated" ? "failed" : "succeeded")
+}
+
+function nodeInProject(node: string, root: string, from: string): string uses files {
+  const sep = node.indexOf("::")
+  if (sep < 1) {
+    return node
+  }
+  const file = node.slice(0, sep)
+  if (paths.isAbsolute(filesPath.style(), file) || folders.exists(paths.join(filesPath.style(), root, file))) {
+    return node
+  }
+  const seen = paths.join(filesPath.style(), from, file)
+  if (!folders.exists(seen)) {
+    return node
+  }
+  const rel = paths.relative(filesPath.style(), root, seen)
+  if (rel == null || rel.startsWith("..") || paths.isAbsolute(filesPath.style(), rel)) {
+    return `${seen}${node.slice(sep)}`
+  }
+  return `${rel.split("\\").join("/")}${node.slice(sep)}`
+}
+
+function debugOp(input: Input, anchor: Anchor, here: string, use: tool.Use, framework: string): Operation uses files, shell, clock, random, screen, network, secrets fails pythonTests.TestRecordFault | tools.Refused {
   const node = input.node ?? ""
   if (node == "") {
     return failedOp(testResultWords.DEBUG_NODE)
   }
-  const lane = projectRunners.resolveTestLane(anchor.from, framework)
+  const lane = laneOf(anchor, framework, node)
   switch (lane.lane) {
     case "manifest-error":
       return failedOp(lane.error)
@@ -564,55 +615,60 @@ function debugOp(input: Input, anchor: Anchor, here: string, seat: string, frame
       return failedOp(runnerMissingWords(lane.runner, lane.below ?? null, anchor))
     case "runner": {
       const runner = lane.profile.runner
+      const root = lane.profile.root
+      const test = runner == "cargo" ? node : nodeInProject(node, root, anchor.from)
       if (runner == "vitest" || runner == "jest") {
-        const shim = testDebugPlans.buildNodeRunnerDebugShim(runner, node, anchor.from)
+        const shim = testDebugPlans.buildNodeRunnerDebugShim(runner, test, root)
         switch (shim.state) {
           case "unavailable":
             return unavailable("debug", shim.reason, shim.remedy)
           case "ok":
-            return launchRunnerDebug({ runner, adapterKey: "js", program: shim.program, args: shim.args, cwd: shim.cwd, stop: shim.stop ?? null, note: shim.note, launchExtras: null }, input, here, seat)
+            return launchRunnerDebug({ runner, adapterKey: "js", program: shim.program, args: shim.args, cwd: shim.cwd, stop: shim.stop ?? null, note: shim.note, launchExtras: null }, input, here, use)
         }
       }
       if (runner == "go") {
-        const plan = testDebugPlans.buildGoTestDebugPlan(node, anchor.from)
+        const plan = testDebugPlans.buildGoTestDebugPlan(test, root)
         switch (plan.state) {
           case "unavailable": {
             const missing = plan.debuggerMissing
-            return missing != null ? ranWithoutStop(input, here, seat, { debuggerMissing: missing, remedy: plan.remedy }) : unavailable("debug", plan.reason, plan.remedy)
+            return missing != null ? ranWithoutStop(input, here, use, { debuggerMissing: missing, remedy: plan.remedy }) : unavailable("debug", plan.reason, plan.remedy)
           }
           case "ok": {
             let extras: Map<string, json.Value> = new Map()
             extras.set("mode", plan.launchExtras.mode)
-            return launchRunnerDebug({ runner: "go", adapterKey: "go", program: plan.program, args: plan.args, cwd: plan.cwd, stop: plan.stop, note: plan.note, launchExtras: extras }, input, here, seat)
+            return launchRunnerDebug({ runner: "go", adapterKey: "go", program: plan.program, args: plan.args, cwd: plan.cwd, stop: plan.stop, note: plan.note, launchExtras: extras }, input, here, use)
           }
         }
       }
+      if (runner == "dotnet") {
+        return dotnetDebug(test, lane.profile, input, here, use)
+      }
       if (runner == "cargo") {
-        const plan = testDebugPlans.buildCargoTestDebugPlan(node, anchor.from)
+        const plan = testDebugPlans.buildCargoTestDebugPlan(test, root, use)
         switch (plan.state) {
           case "unavailable": {
             const missing = plan.debuggerMissing
-            return missing != null ? ranWithoutStop(input, here, seat, { debuggerMissing: missing, remedy: plan.remedy }) : unavailable("debug", plan.reason, plan.remedy)
+            return missing != null ? ranWithoutStop(input, here, use, { debuggerMissing: missing, remedy: plan.remedy }) : unavailable("debug", plan.reason, plan.remedy)
           }
           case "ok":
-            return launchRunnerDebug({ runner: "cargo", adapterKey: plan.adapterKey, program: plan.program, args: plan.args, cwd: plan.cwd, stop: plan.stop ?? null, note: plan.note, launchExtras: null }, input, here, seat)
+            return launchRunnerDebug({ runner: "cargo", adapterKey: plan.adapterKey, program: plan.program, args: plan.args, cwd: plan.cwd, stop: plan.stop ?? null, note: plan.note, launchExtras: null }, input, here, use)
         }
       }
-      const shim = projectRunners.buildNodeTestDebugShim(node, anchor.from)
+      const shim = projectRunners.buildNodeTestDebugShim(test, root)
       switch (shim.state) {
         case "unavailable":
           return unavailable("debug", shim.reason, shim.remedy)
         case "ok":
-          return sessionDebug(input, here, seat, "js", shim.program, shim.runtimeArgs, shim.cwd, "node-test", true)
+          return sessionDebug(input, here, use, commandRoad.program(use, ["node", ...shim.runtimeArgs, shim.program], shim.cwd), "js", shim.program, shim.runtimeArgs, shim.cwd, "node-test", true, testDebugPlans.nodeTestStop(shim.program, test))
       }
     }
     default: {
-      const shim = pythonTests.buildDebugTestShim(node, anchor.from, pythonFramework(input.framework ?? null))
+      const shim = pythonTests.buildDebugTestShim(node, anchor.from, pythonFramework(input.framework ?? null), use)
       switch (shim.state) {
         case "unavailable":
           return unavailable("debug", shim.reason, shim.remedy)
         case "ok":
-          return sessionDebug(input, here, seat, "python", shim.program, null, shim.cwd, `${shim.framework}`, false)
+          return sessionDebug(input, here, use, shim.judged, "python", shim.program, null, shim.cwd, `${shim.framework}`, false, testDebugPlans.sourcePythonTest(shim.cwd, node))
       }
     }
   }
@@ -781,18 +837,10 @@ function namelessWords(title: string): resultText.Pair {
   return resultText.format(testResultWords.NO_NAME, [["title", title]])
 }
 
-function folderAt(path: string): bool uses files {
-  try {
-    return files.stat(path).kind == "folder"
-  } catch (e: files.NotFound | files.Denied) {
-    return false
-  }
-}
-
 function keptFolder(root: string, dirs: string[]): string | null uses files {
   for (const dir of dirs) {
     const path = paths.join(filesPath.style(), root, dir)
-    if (folderAt(path)) {
+    if (folders.folder(path)) {
       return path
     }
   }
@@ -815,7 +863,7 @@ function writerDraft(writer: reproducers.ReproducerWriter, input: Input, module:
   let home = ""
   if (!framed) {
     home = keptFolder(root, ["tests", "test"]) ?? paths.join(filesPath.style(), root, writer == "unittest" ? "tests" : "test")
-  } else if (folderAt(paths.join(filesPath.style(), beside, "__tests__"))) {
+  } else if (folders.folder(paths.join(filesPath.style(), beside, "__tests__"))) {
     home = paths.join(filesPath.style(), beside, "__tests__")
   } else {
     let named = false
@@ -868,7 +916,7 @@ function unwritten(words: resultText.Words, use: tool.Use, startedAt: int): dial
   fields.set("op", "reproduce")
   fields.set("result", shown(result))
   fields.set("outcome", "failed")
-  return { ...dialog.result(use.id, result, false, resultText.changed(result, answer.text)), toolUseResult: { kind: "map", map: fields }, effect: { outcome: "failed", operation: "test.reproduce", changedPaths: [], evidence: result.slice(0, 160), startedAt, completedAt: clock.now() } }
+  return { ...dialog.result(use.id, result, false, resultText.changed(result, answer.text)), toolUseResult: { kind: "map", map: fields }, effect: { outcome: "failed", operation: "test.reproduce", changedPaths: [], evidence: utf8.slice(result, 0, 160), startedAt, completedAt: clock.now() } }
 }
 
 function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -877,7 +925,7 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
     return unwritten(testResultWords.NO_EXAMPLE, use, startedAt)
   }
   const module = filesPath.expandPath(example.module, here)
-  if (!folders.exists(module) || folderAt(module)) {
+  if (!folders.exists(module) || folders.folder(module)) {
     return unwritten(resultText.format(testResultWords.MISSING_MODULE, [["module", example.module]]), use, startedAt)
   }
   const kind = reproducers.sourceKind(module)
@@ -940,12 +988,12 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
   if (error.today != "") {
     return unwritten(error, use, startedAt)
   }
-  toolHooks.clearance(use, [{ path: draft.file, input: asked, lands: draft.file }])
+  toolHooks.heard(use, [{ path: draft.file, input: asked, lands: draft.file }])
   const decision = toolExecution.canUseTool(WriteTool.TOOL, asked, use)
   if (decision.behavior != "allow") {
     fail tools.Refused { why: decision.message }
   }
-  const written = WriteTool.TOOL.call(decision.updatedInput ?? asked, use)
+  const written = writeCall.call(decision.updatedInput ?? asked, use)
   const outcomeOfWrite = written.kind == "result" ? written.toolUseResult ?? null : null
   const filePath = outcomeOfWrite == null ? draft.file : wirecore.text(outcomeOfWrite, "filePath")
   const path = shownPath(filePath, here)
@@ -992,14 +1040,6 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
   fields.set("outcome", "succeeded")
   fields.set("written", filePath)
   return { ...dialog.result(use.id, result, false, resultText.changed(result, answer.text)), toolUseResult: { kind: "map", map: fields }, effect: written.kind == "result" ? written.effect ?? null : null }
-}
-
-function stringList(items: string[]): json.Value {
-  let out: json.Value[] = []
-  for (const each of items) {
-    out.push(each)
-  }
-  return { kind: "list", list: out }
 }
 
 function selectionCall(framework: string, key: string, value: string): string {
@@ -1098,10 +1138,10 @@ function checkOf(input: Input, op: Operation, names: pythonTests.CaseIdentities 
     let tests: Map<string, json.Value> = new Map()
     tests.set("framework", record.framework)
     tests.set("all", all)
-    tests.set("passed", stringList(names.passed))
-    tests.set("failed", stringList(names.failed))
+    tests.set("passed", jsonvalue.texts(names.passed))
+    tests.set("failed", jsonvalue.texts(names.failed))
     if (selections.length > 0) {
-      tests.set("selections", stringList(selections))
+      tests.set("selections", jsonvalue.texts(selections))
     }
     tests.set("complete", names.passed.length == record.counts.passed && names.failed.length == record.counts.failed && record.counts.errored == 0 && record.exitCode != null)
     check.set("tests", { kind: "map", map: tests })
@@ -1112,7 +1152,7 @@ function checkOf(input: Input, op: Operation, names: pythonTests.CaseIdentities 
 function compareCall(input: Input, here: string): Operation uses files, shell, clock, random, screen fails pythonTests.TestRecordFault {
   const anchor = anchorOf(input.path, here)
   const runId = input.runId
-  const later = runId != null ? runHere(runId, anchor.from) : latestRunHere(anchor.from)
+  const later = runId != null ? pythonTests.getRun(runId, anchor.from) : pythonTests.latestRun(anchor.from)
   if (later == null) {
     return said(noRunWords(anchor.from), "no-change")
   }
@@ -1133,7 +1173,7 @@ function compareCall(input: Input, here: string): Operation uses files, shell, c
     }
     baseline = picked.baseline
   } else {
-    baseline = runHere(asked, later.cwd)
+    baseline = pythonTests.getRun(asked, later.cwd)
   }
   if (baseline == null) {
     return said(noRunWords(later.cwd), "no-change")
@@ -1188,6 +1228,33 @@ function validateInput(given: json.Value, use: tool.Use): tool.Validation uses f
   return ""
 }
 
+type Chosen = { anchor: Anchor, lane: projectRunners.TestLane | null, profile: projectRunners.RunnerProfile | null }
+
+function chosenRunner(input: Input, seat: string): Chosen uses files, shell {
+  const anchor = anchorOf(input.path, filesCwd.getCwd(seat))
+  const id = input.profile
+  if (id != null) {
+    return { anchor, lane: null, profile: projectRunners.discoverRunnerProfiles(anchor.from).profiles.find(p => p.id == id) }
+  }
+  const lane = laneOf(anchor, input.framework ?? "", input.node)
+  return { anchor, lane, profile: lane.lane == "runner" ? lane.profile : null }
+}
+
+function startedCommands(given: json.Value, seat: string): bashPermissions.StartedCommand[] uses files, shell {
+  const input = parsed(given) catch (e: tools.Refused) {
+    return []
+  }
+  if (input.op != "run" || input.changed == true) {
+    return []
+  }
+  const { anchor, profile } = chosenRunner(input, seat)
+  if (profile == null || profile.kind != "test" || profile.availability.state == "unavailable") {
+    return []
+  }
+  const made = projectRunners.runnerCommand(profile, runnerAsked(input, anchor))
+  return made.state == "ok" ? [{ command: bashAst.shellCommandText(made.argv), cwd: profile.root }] : []
+}
+
 function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied {
   const input = parsed(given) catch (e: tools.Refused) {
     return { behavior: "allow", message: "", updatedInput: given }
@@ -1197,28 +1264,18 @@ function checkPermissions(given: json.Value, _context: permissions.ToolPermissio
   }
   let resolved = ""
   if (input.op == "run") {
-    const anchor = anchorOf(input.path, filesCwd.getCwd(seat))
-    const found = projectRunners.discoverRunnerProfiles(anchor.from)
-    const profileId = input.profile
-    const lane: projectRunners.TestLane | null = profileId != null ? null : projectRunners.resolveTestLane(anchor.from, input.framework ?? "")
-    let profile: projectRunners.RunnerProfile | null = null
-    if (profileId != null) {
-      profile = found.profiles.find(p => p.id == profileId)
-    } else if (lane != null && lane.lane == "runner") {
-      profile = lane.profile
-    }
+    const { anchor, lane, profile } = chosenRunner(input, seat)
     const where = anchor.outside ? ` (in ${profile != null ? paths.normalize(filesPath.style(), profile.root) : anchor.root})` : ""
     if (lane != null && lane.lane != "runner" && lane.lane != "python") {
       resolved = ` (no single test runner at ${anchor.outside ? anchor.root : "this root"} \u{2014} the call names the options and runs nothing)`
     } else if (profile != null) {
       if (input.changed == true) {
-        resolved = ` \u{2014} will run: ${profile.command.join(" ")} + changed-file focus (targets resolve against the tree at execution)${where}`
+        resolved = startedCommands.willRun(`${profile.command.join(" ")} + changed-file focus (targets resolve against the tree at execution)${where}`)
       } else {
-        const node = input.node
-        const extra = node != null ? profile.selection == "node-pattern" ? ` --test-name-pattern ${node}` : ` ${node}` : anchor.selection != null ? ` ${input.path ?? ""}` : ""
-        resolved = ` \u{2014} will run: ${profile.command.join(" ")}${extra}${where}`
+        const made = projectRunners.runnerCommand(profile, runnerAsked(input, anchor))
+        resolved = made.state == "ok" ? startedCommands.willRun(`${bashAst.shellCommandText(made.argv)}${where}`) : ` \u{2014} runs nothing: ${made.reason}`
       }
-    } else if (profileId == null) {
+    } else if (input.profile == null) {
       resolved = ` (python lane: the shared project interpreter${where})`
     }
   }
@@ -1228,10 +1285,10 @@ function checkPermissions(given: json.Value, _context: permissions.ToolPermissio
   return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
 }
 
-function runTestOperation(input: Input, here: string, seat: string): TestOperation uses files, shell, clock, random, screen, network {
+function runTestOperation(input: Input, here: string, use: tool.Use): TestOperation uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   let names: pythonTests.CaseIdentities | null = null
   try {
-    const op = runOp(input, here, seat, (passed, failed) => {
+    const op = runOp(input, here, use, (passed, failed) => {
       names = { passed, failed }
     })
     return { result: op.result, modelResult: op.modelResult, outcome: op.outcome, record: op.record, check: checkOf(input, op, names, here) }
@@ -1256,7 +1313,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   } else if (input.op == "reproduce") {
     return reproduceCall(input, use, here, startedAt)
   } else {
-    const ran = runTestOperation(input, here, use.seat)
+    const ran = runTestOperation(input, here, use)
     const taken = ran.record
     if (taken != null && input.op != "report") {
       observedLedger.noteObservedTestRun(use.seat, taken)
@@ -1291,7 +1348,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     counts.set("skipped", record.counts.skipped)
     counts.set("errored", record.counts.errored)
     run.set("counts", { kind: "map", map: counts })
-    run.set("failures", stringList(record.failures.slice(0, 20)))
+    run.set("failures", jsonvalue.texts(record.failures.slice(0, 20)))
     let details: Map<string, json.Value> = new Map()
     details.set("testRun", { kind: "map", map: run })
     effect = { ...effect, details: { kind: "map", map: details } }

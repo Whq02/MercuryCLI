@@ -3,7 +3,7 @@ type ToolActivity = { toolName: string, input: string }
 const SHOWN_BYTES = 400
 
 function activityOf(toolName: string, input: string): ToolActivity {
-  return { toolName, input: input.length <= SHOWN_BYTES ? input : json.stringify(shown(toolViewsRegistry.parsed(input))) }
+  return { toolName, input: input.length <= SHOWN_BYTES ? input : json.stringify(shown(wirecore.parse(input))) }
 }
 
 function shown(value: json.Value): json.Value {
@@ -26,7 +26,7 @@ function shown(value: json.Value): json.Value {
 }
 
 function renderToolActivity(activity: ToolActivity): string {
-  const input = toolViewsRegistry.parsed(activity.input)
+  const input = wirecore.parse(activity.input)
   const displayName = toolViewsRegistry.userFacingName(activity.toolName, input)
   if (displayName == "") {
     return activity.toolName

@@ -8,14 +8,18 @@ const LABEL_WIDTH = 8
 const OUTPUT_UNREPORTED = "output not reported by the runner"
 const OUTPUT_ABSENT = "output file not found on this box"
 
-type ShellCardFacts = { id: string, kind: "bash" | "monitor", command: string, description: string, status: string, outputFile: string, cwd: string, startTime: int, endTime: int, exitCode: int | null }
+type ShellCardFacts = { kind: "bash" | "monitor" | "service", command: string, description: string, status: string, outputFile: string, cwd: string, startTime: int, endTime: int, exitCode: int | null }
+
+function runs(shell: ShellCardFacts): bool {
+  return shell.status == "running" || shell.status == "starting" || shell.status == "pending"
+}
 
 function shellCardFactsOf(shell: shellTaskState.LocalShellTaskState): ShellCardFacts {
-  return { id: shell.id, kind: shell.kind, command: shell.command, description: shell.description, status: shell.status, outputFile: shell.outputFile, cwd: shell.seat == "" ? filesCwd.known() : "", startTime: shell.startTime, endTime: shell.endTime, exitCode: shell.code }
+  return { kind: shell.kind, command: shell.command, description: shell.description, status: shell.status, outputFile: shell.outputFile, cwd: shell.seat == "" ? filesCwd.known() : "", startTime: shell.startTime, endTime: shell.endTime, exitCode: shell.code }
 }
 
 function shellCardFactsOfRow(row: connectorTypes.WorkRowV1): ShellCardFacts {
-  return { id: row.id, kind: row.kind == "monitor" ? "monitor" : "bash", command: row.command ?? row.name, description: row.description ?? "", status: row.status, outputFile: row.outputFile ?? "", cwd: row.cwd ?? "", startTime: row.startTime, endTime: row.endTime ?? 0, exitCode: row.exitCode }
+  return { kind: row.kind == "monitor" ? "monitor" : row.kind == "service" ? "service" : "bash", command: row.command ?? row.name, description: row.kind == "service" ? row.name : row.description ?? "", status: row.status, outputFile: row.outputFile ?? "", cwd: row.cwd ?? "", startTime: row.startTime, endTime: row.endTime ?? 0, exitCode: row.exitCode }
 }
 
 type Tail = { path: string, content: string, totalBytes: int, totalLines: int, present: bool, scanned: int, open: bool }
@@ -70,9 +74,9 @@ function stateWord(status: string): string {
 }
 
 function ShellDetailDialog(tok: mercuryTokens.Tokens, shell: ShellCardFacts, tail: Tail, g: LiveGlyphs.Glyphs, width: int, rows: int): settingsPopup.Body {
-  const running = shell.status == "running" || shell.status == "starting" || shell.status == "pending"
-  const ended = shell.endTime > 0 ? shell.endTime : g.now
-  const elapsed = textFormat.formatDuration(max(0, ended - shell.startTime), false)
+  const running = runs(shell)
+  const ended = shell.endTime > 0 ? shell.endTime : running ? g.now : 0
+  const elapsed = ended == 0 ? "" : `${itemGap.GAP}${textFormat.formatDuration(max(0, ended - shell.startTime), false)}`
   const commandWidth = max(20, width - LABEL_WIDTH)
   const command = wrap.flowed(ThemedText.dimColor(wrap.plain(shell.command)), commandWidth)
   let out: string[] = []
@@ -84,10 +88,10 @@ function ShellDetailDialog(tok: mercuryTokens.Tokens, shell: ShellCardFacts, tai
     out.push(ThemedText.dimColor(glyphs.padTo("cwd", LABEL_WIDTH)) + ThemedText.dimColor(DiffDetailView.middleTruncatePath(wrap.plain(cwd), commandWidth)))
   }
   if (running) {
-    out.push(`${HelmLanesRail.runMark(tok, g, true)} running${itemGap.GAP}${elapsed}`)
+    out.push(`${HelmLanesRail.runMark(tok, g, true)} running${elapsed}`)
   } else {
     const tone = shell.status == "completed" ? tok.success : shell.status == "killed" ? tok.warning : tok.failure
-    out.push(color.paint(`${stateWord(shell.status)}${shell.exitCode != null ? ` (exit ${shell.exitCode})` : ""}`, tone) + ThemedText.dimColor(`${itemGap.GAP}${elapsed}`))
+    out.push(color.paint(`${stateWord(shell.status)}${shell.exitCode != null ? ` (exit ${shell.exitCode})` : ""}`, tone) + ThemedText.dimColor(elapsed))
   }
   out.push("")
   out.push(widgetsComponents.SectionHeader("Output", -1, width, tok))

@@ -2,7 +2,7 @@ type CredentialKind = "oauth" | "api-key" | "keyless" | "none"
 
 type FamilyCredentialPresenceV1 = { credentialed: bool, kind: CredentialKind, unread?: string }
 
-type AnthropicOauthDetailV1 = { subscriber: bool, scopeDir: string, identity?: string, knownExpiresAt: int | null, refreshable: bool }
+type AnthropicOauthDetailV1 = { scopeDir: string, identity?: string, knownExpiresAt: int | null, refreshable: bool }
 
 type LiveAccountFactsV1 = { credentialed: bool, stranded: bool, expiresAt: int | null, refreshable: bool }
 
@@ -49,15 +49,7 @@ function accountPresenceOf(id: string): FamilyCredentialPresenceV1 uses files, s
 }
 
 function productionAnthropicDetail(): AnthropicOauthDetailV1 uses files, shell, secrets {
-  let refreshable = false
-  let subscriber = false
-  try {
-    refreshable = oauthLifecycle.subscribed()
-    subscriber = refreshable
-  } catch (e: secrets.Exposed | secrets.Denied) {
-    refreshable = false
-  }
-  return { subscriber, scopeDir: settings.home() ?? "", knownExpiresAt: null, refreshable }
+  return { scopeDir: settings.home() ?? "", knownExpiresAt: null, refreshable: oauthLifecycle.subscribed() }
 }
 
 function noCredentialRefusal(family: string): string {

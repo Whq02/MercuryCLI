@@ -1,4 +1,4 @@
-const PROFILE_CAP = 80
+const VSCODE_WALK_LIMIT = 12
 const VSCODE_PY_TYPES = ["python", "debugpy"]
 const VSCODE_TYPE_FAMILIES: TypeFamily[] = [
   { types: ["python", "debugpy"], adapter: "python", language: "python" },
@@ -17,7 +17,7 @@ const BLEND_PROFILE_FILE_CAP = 10
 const BLENDER_ORDER_NOTE = "blender arguments execute IN ORDER (output is set before the frame renders \u{2014} reversed, the render lands in the wrong place); runs are yours to start: these profiles are printed, never run for you (the blender server starts Blender itself, with no window)."
 const BLENDER_HERMETIC_NOTE = "hermetic run: --factory-startup skips the user startup.blend; --python-exit-code 1 makes a raised Python exception exit 1 (zero disables \u{2014} the doc string). Runs are yours to start."
 
-type LaunchProfileSource = "vscode" | "python-tests" | "cmake" | "blender" | "runners"
+type LaunchProfileSource = "vscode" | "python-tests" | "cmake" | "blender" | "runners" | "dotnet"
 
 type LaunchProfileKind = "debug" | "run" | "test" | "build"
 
@@ -61,20 +61,6 @@ function launchProfilesEnabled(): bool uses shell {
 
 function profileId(source: string, kind: string, payload: string): string {
   return `lp-${hash.sha256Hex(`${source}\n${kind}\n${payload}`).slice(0, 12)}`
-}
-
-function shown(v: json.Value): string {
-  if (v == null) {
-    return "null"
-  }
-  if (v.kind == "string") {
-    return v.string
-  }
-  return json.stringify(v)
-}
-
-function fieldsOf(config: json.Value): Map<string, json.Value> {
-  return config != null && config.kind == "map" ? config.map : new Map()
 }
 
 function parseEnvFile(text: string): Map<string, string> {
@@ -222,6 +208,22 @@ function dropped(fields: Map<string, json.Value>, kept: string[]): string[] | nu
   return out.length > 0 ? out : null
 }
 
+function vscodeRoot(from: string): string uses files, shell {
+  const style = filesPath.style()
+  let dir = filesPath.expandPath(from, filesCwd.getCwd(""))
+  for (let depth = 0; depth < VSCODE_WALK_LIMIT; depth += 1) {
+    if (folders.exists(paths.join(style, dir, ".vscode/launch.json"))) {
+      return dir
+    }
+    const parent = paths.dirname(style, dir)
+    if (parent == dir || folders.exists(paths.join(style, dir, ".git"))) {
+      break
+    }
+    dir = parent
+  }
+  return pythonProject.findPythonProjectRoot(from).root
+}
+
 function vscodeProfiles(root: string): VsCodeRead uses files, shell fails ConfigFault {
   const style = filesPath.style()
   const file = paths.join(style, paths.join(style, root, ".vscode"), "launch.json")
@@ -246,11 +248,11 @@ function vscodeProfiles(root: string): VsCodeRead uses files, shell fails Config
     if (config == null) {
       fail ConfigFault { message: "Cannot read properties of null (reading 'name')" }
     }
-    const fields = fieldsOf(config)
+    const fields = jsonvalue.mapOf(config)
     const nameField = fields.get("name") ?? null
-    const name = nameField != null ? shown(nameField) : "(unnamed)"
+    const name = nameField != null ? wirecore.shown(nameField) : "(unnamed)"
     const typeField = fields.get("type") ?? null
-    const type = typeField != null ? shown(typeField) : ""
+    const type = typeField != null ? wirecore.shown(typeField) : ""
     const typeName = jsonvalue.textOf(typeField) ?? ""
     let family: TypeFamily | null = null
     for (const f of VSCODE_TYPE_FAMILIES) {
@@ -274,7 +276,7 @@ function vscodeProfiles(root: string): VsCodeRead uses files, shell fails Config
       continue
     }
     if (jsonvalue.textOf(request) != "launch") {
-      skipped.push({ name, reason: prompts.launchRequestNeither(request != null ? shown(request) : "(none)") })
+      skipped.push({ name, reason: prompts.launchRequestNeither(request != null ? wirecore.shown(request) : "(none)") })
       continue
     }
     const isPy = VSCODE_PY_TYPES.includes(typeName)
@@ -319,7 +321,7 @@ function vscodeProfiles(root: string): VsCodeRead uses files, shell fails Config
     if (fields.has("preLaunchTask")) {
       const given = fields.get("preLaunchTask") ?? null
       const label = jsonvalue.textOf(given)
-      preLaunchTask = label != null && label != "" ? launchTasks.resolvePreLaunchTask(label, root) : { label: shown(given), refused: prompts.LAUNCH_PRE_TASK_NOT_LABEL }
+      preLaunchTask = label != null && label != "" ? launchTasks.resolvePreLaunchTask(label, root) : { label: wirecore.shown(given), refused: prompts.LAUNCH_PRE_TASK_NOT_LABEL }
     }
     let idPayload = json.stringify(payload)
     if (preLaunchTask != null) {
@@ -346,7 +348,7 @@ function pythonTestProfiles(from: string, mut profiles: LaunchProfile[]) uses fi
   const framework: pythonTests.TestFramework = pytest.detected && pythonTests.probePytest(from).available ? "pytest" : "unittest"
   const runAll: LaunchTest = { framework, selection: [], selectionLabel: "all" }
   profiles.push({ id: profileId("python-tests", "test", json.stringify(runAll)), source: "python-tests", kind: "test", label: prompts.launchRunAllTests(framework), language: "python", test: runAll, provenance: prompts.launchDetectedTests(framework, pytest.evidence, interpreter.command) })
-  const latest = pythonTests.latestRun(from)
+  const latest = pythonTests.latestRunAtRoot(pyProfile.projectRoot)
   if (latest == null || !(latest.failures.length > 0) || !(latest.framework == "pytest" || latest.framework == "unittest")) {
     return
   }
@@ -354,22 +356,21 @@ function pythonTestProfiles(from: string, mut profiles: LaunchProfile[]) uses fi
   profiles.push({ id: profileId("python-tests", "test", json.stringify(rerun)), source: "python-tests", kind: "test", label: prompts.launchRerunFailures(latest.failures.length, latest.id), language: "python", test: rerun, provenance: `mercury://test/run/${latest.id}` })
 }
 
-function cmakeProfiles(from: string, mut profiles: LaunchProfile[], mut sourceErrors: SourceError[]) uses files, shell, clock {
-  const cpp = cppProjectProfile.buildCppProjectProfile(from)
-  const lists = cpp.cmake.lists
+function cmakeProfiles(cmake: cppProjectProfile.CppCmake, mut profiles: LaunchProfile[], mut sourceErrors: SourceError[]) {
+  const lists = cmake.lists
   if (lists == null || lists == "") {
     return
   }
-  if (cpp.cmake.presets.length > 0) {
-    for (const preset of cpp.cmake.presets) {
+  if (cmake.presets.length > 0) {
+    for (const preset of cmake.presets) {
       const payload: LaunchBuild = { preset: preset.name }
-      profiles.push({ id: profileId("cmake", "build", json.stringify(payload)), source: "cmake", kind: "build", label: prompts.launchCmakePreset(preset.displayName ?? preset.name), language: "cpp", build: payload, provenance: prompts.launchPresetProvenance(cpp.cmake.presetsFile ?? "CMakePresets.json", preset.name) })
+      profiles.push({ id: profileId("cmake", "build", json.stringify(payload)), source: "cmake", kind: "build", label: prompts.launchCmakePreset(preset.displayName ?? preset.name), language: "cpp", build: payload, provenance: prompts.launchPresetProvenance(cmake.presetsFile ?? "CMakePresets.json", preset.name) })
     }
   } else {
     const payload: LaunchBuild = { conventional: true }
     profiles.push({ id: profileId("cmake", "build", json.stringify(payload)), source: "cmake", kind: "build", label: prompts.LAUNCH_CMAKE_CONVENTIONAL, language: "cpp", build: payload, provenance: prompts.launchConventionalProvenance(lists) })
   }
-  const presetsError = cpp.cmake.presetsError
+  const presetsError = cmake.presetsError
   if (presetsError == null || presetsError == "") {
     return
   }
@@ -409,13 +410,19 @@ function runnerProfiles(from: string, mut profiles: LaunchProfile[]) uses files,
   }
 }
 
+function dotnetProfiles(from: string, mut profiles: LaunchProfile[]) uses files, shell {
+  for (const program of dotnetPrograms.programsIn(from)) {
+    const debug: LaunchDebug = { adapter: "dotnet", program: program.project, args: program.args, cwd: program.cwd, env: program.env, envSource: program.env == null ? null : program.from }
+    profiles.push({ id: profileId("dotnet", "debug", json.stringify(debug)), source: "dotnet", kind: "debug", label: program.name, language: "dotnet", debug, provenance: program.from })
+  }
+}
+
 function discoverLaunchProfiles(from: string): LaunchDiscovery uses files, shell, clock, random, screen {
   let profiles: LaunchProfile[] = []
   let skipped: Skipped[] = []
   let sourceErrors: SourceError[] = []
-  const pyRoot = pythonProject.findPythonProjectRoot(from).root
   try {
-    const vs = vscodeProfiles(pyRoot)
+    const vs = vscodeProfiles(vscodeRoot(from))
     profiles = profiles.concat(vs.profiles)
     skipped = skipped.concat(vs.skipped)
     const error = vs.error
@@ -430,10 +437,23 @@ function discoverLaunchProfiles(from: string): LaunchDiscovery uses files, shell
   } catch (e: pythonTests.TestRecordFault) {
     sourceErrors.push({ source: "python-tests", error: e.message })
   }
-  cmakeProfiles(from, profiles, sourceErrors)
+  cmakeProfiles(cppProjectProfile.buildCppProjectProfile(from).cmake, profiles, sourceErrors)
   blenderProfiles(from, profiles, sourceErrors)
   runnerProfiles(from, profiles)
-  return { profiles: profiles.slice(0, PROFILE_CAP), skipped, sourceErrors, collectedAt: clock.now() }
+  dotnetProfiles(from, profiles)
+  return { profiles, skipped, sourceErrors, collectedAt: clock.now() }
+}
+
+function startingProfile(id: string, from: string): LaunchProfile | null uses files, shell {
+  const read: VsCodeRead = vscodeProfiles(vscodeRoot(from)) catch (e: ConfigFault) {
+    { profiles: [], skipped: [], error: e.message }
+  }
+  let profiles = read.profiles
+  let unread: SourceError[] = []
+  runnerProfiles(from, profiles)
+  dotnetProfiles(from, profiles)
+  cmakeProfiles(cppProjectProfile.cmakeOf(from, cppProjectProfile.findCppProjectRoot(from).root), profiles, unread)
+  return profiles.find(p => p.id == id)
 }
 
 function getLaunchProfile(id: string, from: string): LaunchProfile | null uses files, shell, clock, random, screen {

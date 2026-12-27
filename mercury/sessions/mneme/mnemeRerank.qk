@@ -35,17 +35,17 @@ function turnsJson(turns: mnemeSignal.SignalTurn[]): string {
     for (const q of turn.queries) {
       let row: Map<string, json.Value> = new Map()
       row.set("query", q.query)
-      row.set("offered", entryCodec.list(q.offered.map(id => mnemeSignal.idValue(id))))
-      row.set("features", entryCodec.value(mnemeSignal.featuresValue(q.features)))
-      queries.push(entryCodec.value(row))
+      row.set("offered", jsonvalue.list(q.offered.map(id => mnemeSignal.idValue(id))))
+      row.set("features", jsonvalue.map(mnemeSignal.featuresValue(q.features)))
+      queries.push(jsonvalue.map(row))
     }
     let out: Map<string, json.Value> = new Map()
-    out.set("queries", entryCodec.list(queries))
-    out.set("opened", entryCodec.list(turn.opened.map(id => mnemeSignal.idValue(id))))
-    out.set("cited", entryCodec.list(turn.cited.map(id => mnemeSignal.idValue(id))))
-    rows.push(entryCodec.value(out))
+    out.set("queries", jsonvalue.list(queries))
+    out.set("opened", jsonvalue.list(turn.opened.map(id => mnemeSignal.idValue(id))))
+    out.set("cited", jsonvalue.list(turn.cited.map(id => mnemeSignal.idValue(id))))
+    rows.push(jsonvalue.map(out))
   }
-  return json.stringify(entryCodec.list(rows))
+  return json.stringify(jsonvalue.list(rows))
 }
 
 function digestOf(turns: mnemeSignal.SignalTurn[]): string {
@@ -106,7 +106,7 @@ function readOrFitSignalWeights(dir: string, turns: mnemeSignal.SignalTurn[]): S
   }
   const fit = fitSignalWeights(turns)
   if (turns.length > 0) {
-    mnemeLibrary.publishLibraryFile(signalWeightsPath(dir), json.stringify(fit))
+    mnemeLibrary.remade(signalWeightsPath(dir), json.stringify(fit))
   }
   return fit
 }

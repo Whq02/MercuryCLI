@@ -1,34 +1,23 @@
 type ContextPolicyClass = "preserve-all" | "bounded-optional"
 
-type SelectionBudget = { maxOptionalItems: int, maxTotalItems?: int }
+type SelectionBudget = { maxOptionalItems: int }
 
 type SelectionBudgetResolution = { budget: SelectionBudget | null, source: "flag" | "caller" | "none", note?: string }
 
 type RequiredReason = "required:operator-request" | "required:instruction" | "required:decision-accepted" | "required:continuation-tail" | "required:tool-pair" | "required:unresolved-tool" | "required:dependency"
 
-type SourceSpanRef = { recordUuid: string, viewIndex: int }
+type SourceSpanRef = { recordUuid: string }
 
-type SelectionReduction = { reasonCode: string, span: SourceSpanRef, itemType: string, pointer: string }
-
-type SelectionOverflow = "none" | "closure-exceeds-budget"
+type SelectionReduction = { reasonCode: string, span: SourceSpanRef }
 
 type ContextSelectionPlan = {
-  version: int,
-  policy: ContextPolicyClass,
-  candidateCount: int,
   requiredCount: int,
-  optionalCount: int,
   excluded: SelectionReduction[],
-  exclusionsCapped: bool,
-  overflow: SelectionOverflow,
-  indexVisited: int,
-  indexMode: "incremental" | "rebase" | "noop",
-  digest: string,
 }
 
-type CandidateMeta = { viewIndex: int, itemType: string, chars: int, score: float }
+type CandidateMeta = { score: float }
 
-type CandidateIndexState = { watermarkCount: int, firstUuid: string | null, lastUuid: string | null, candidates: Map<string, CandidateMeta>, order: string[], folds: int }
+type CandidateIndexState = { watermarkCount: int, firstUuid: string | null, lastUuid: string | null, candidates: Map<string, CandidateMeta>, order: string[] }
 
 type SelectionStageResult = { view: dialog.Turn[], selection: ContextSelectionPlan, index: CandidateIndexState }
 
@@ -36,7 +25,6 @@ type Scored = { i: int, score: float }
 
 type ToolUse = { id: string, input: json.Value }
 
-const CONTEXT_SELECTION_VERSION = 1
 const MAX_CANDIDATES = 4096
 const MAX_RECORDED_EXCLUSIONS = 200
 const MAX_FILE_EDGES = 32
@@ -56,23 +44,19 @@ function resolveSelectionPolicy(profileRequest: ContextPolicyClass | null): Cont
   return profileRequest == "bounded-optional" ? "bounded-optional" : "preserve-all"
 }
 
-function digitsOnly(text: string): bool {
-  return text != "" && text.split("").every(ch => ch >= "0" && ch <= "9")
-}
-
 function resolveSelectionBudget(callerBudget: SelectionBudget | null): SelectionBudgetResolution uses shell {
   const raw = flagRegistry.flagEnv("MERCURY_SELECTION_BUDGET") ?? ""
   if (raw != "") {
     const pieces = raw.trim().split(",")
-    if (pieces.length <= 2 && pieces.every(digitsOnly)) {
+    if (pieces.length <= 2 && pieces.every(strings.digits)) {
       const maxOptionalItems = min(10000, max(0, int(pieces[0]) ?? 0))
       const total = pieces.length == 2 ? int(pieces[1]) : null
       if (total != null && total >= maxOptionalItems) {
-        return { budget: { maxOptionalItems, maxTotalItems: total }, source: "flag" }
+        return { budget: { maxOptionalItems }, source: "flag" }
       }
       return { budget: { maxOptionalItems }, source: "flag", note: total == null ? null : `selection budget flag maxTotalItems ${total} below maxOptionalItems \u{2014} total bound ignored` }
     }
-    return { budget: callerBudget, source: callerBudget != null ? "caller" : "none", note: `selection budget flag malformed ('${raw.slice(0, 40)}') \u{2014} ignored` }
+    return { budget: callerBudget, source: callerBudget != null ? "caller" : "none", note: `selection budget flag malformed ('${utf8.slice(raw, 0, 40)}') \u{2014} ignored` }
   }
   if (callerBudget != null) {
     return { budget: callerBudget, source: "caller" }
@@ -86,23 +70,6 @@ function uuidOf(turn: dialog.Turn): string {
 
 function isMetaTurn(turn: dialog.Turn): bool {
   return turn.role == "user" && turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && (part.meta == true || (part.attachment ?? "") != ""))
-}
-
-function typeOf(turn: dialog.Turn): string {
-  return turn.role == "assistant" ? "assistant" : turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && (part.attachment ?? "") != "") ? "attachment" : "user"
-}
-
-function charsOf(turn: dialog.Turn): int {
-  let chars = 0
-  for (const part of turn.parts) {
-    chars += match (part) {
-      { kind: "server", block } => block.length,
-      { kind: "image", data } => data.length,
-      { kind: "document", data } => data.length,
-      { text } => text.length
-    }
-  }
-  return chars
 }
 
 function toolUsesOf(turn: dialog.Turn): ToolUse[] {
@@ -149,7 +116,7 @@ function isRealUserMessage(turn: dialog.Turn): bool {
 }
 
 function emptyIndex(): CandidateIndexState {
-  return { watermarkCount: 0, firstUuid: null, lastUuid: null, candidates: new Map(), order: [], folds: 0 }
+  return { watermarkCount: 0, firstUuid: null, lastUuid: null, candidates: new Map(), order: [] }
 }
 
 door function candidateIndexFor(owner: string): CandidateIndexState {
@@ -189,7 +156,7 @@ function updateCandidateIndex(mut state: CandidateIndexState, view: dialog.Turn[
     if (!state.candidates.has(uuid)) {
       state.order.push(uuid)
     }
-    state.candidates.set(uuid, { viewIndex: i, itemType: typeOf(view[i]), chars: charsOf(view[i]), score: 1.0 })
+    state.candidates.set(uuid, { score: 1.0 })
   }
   if (state.candidates.size > MAX_CANDIDATES) {
     const overflow = state.candidates.size - MAX_CANDIDATES
@@ -201,7 +168,6 @@ function updateCandidateIndex(mut state: CandidateIndexState, view: dialog.Turn[
   state.watermarkCount = view.length
   state.firstUuid = first
   state.lastUuid = last
-  state.folds += 1
   return { visited, mode: prefixIntact ? "incremental" : "rebase" }
 }
 
@@ -298,21 +264,6 @@ function computeRequiredClosure(view: dialog.Turn[]): Map<int, RequiredReason> {
   return required
 }
 
-function exclusionPointer(uuid: string, viewIndex: int): string {
-  return `${toolResultStorage.PERSISTED_OUTPUT_TAG}\nExcluded from request context by selection (reason: excluded:scored-out). Full source: session transcript record ${uuid} (view position ${viewIndex}). Retrieve byte-true from the transcript by record uuid (timeline / materialize).\n${toolResultStorage.PERSISTED_OUTPUT_CLOSING_TAG}`
-}
-
-function selectionDigest(policy: ContextPolicyClass, retained: string[], excluded: SelectionReduction[]): string {
-  let text = `v${CONTEXT_SELECTION_VERSION}:${policy}`
-  for (const uuid of retained) {
-    text += ` r${uuid}`
-  }
-  for (const e of excluded) {
-    text += ` x${e.span.recordUuid}:${e.reasonCode}`
-  }
-  return hash.sha256Hex(text)
-}
-
 function before(a: Scored, b: Scored): bool {
   return a.score < b.score || (a.score == b.score && a.i < b.i)
 }
@@ -337,7 +288,7 @@ function lowestK(items: Scored[], k: int): Scored[] {
 
 function runSelectionStage(view: dialog.Turn[], policy: ContextPolicyClass, given: CandidateIndexState, budget: SelectionBudget | null): SelectionStageResult {
   let index = given
-  const updated = updateCandidateIndex(index, view)
+  updateCandidateIndex(index, view)
   const required = computeRequiredClosure(view)
   let optionalIdx: int[] = []
   for (let i = 0; i < view.length; i += 1) {
@@ -347,16 +298,9 @@ function runSelectionStage(view: dialog.Turn[], policy: ContextPolicyClass, give
   }
   let outView = view
   let excluded: SelectionReduction[] = []
-  let exclusionsCapped = false
-  let overflow: SelectionOverflow = "none"
-  const totalBound = budget == null ? null : budget.maxTotalItems
-  if (totalBound != null && required.size > totalBound) {
-    overflow = "closure-exceeds-budget"
-  }
   if (policy == "bounded-optional" && budget != null && optionalIdx.length > budget.maxOptionalItems) {
     const wantDrop = optionalIdx.length - budget.maxOptionalItems
     const dropTarget = min(wantDrop, MAX_RECORDED_EXCLUSIONS)
-    exclusionsCapped = wantDrop > dropTarget
     let scored: Scored[] = []
     for (const i of optionalIdx) {
       const meta = index.candidates.get(uuidOf(view[i]))
@@ -397,7 +341,7 @@ function runSelectionStage(view: dialog.Turn[], policy: ContextPolicyClass, give
     dropSet.sort((a, b) => a - b)
     for (const i of dropSet) {
       const uuid = uuidOf(view[i])
-      excluded.push({ reasonCode: "excluded:scored-out", span: { recordUuid: uuid, viewIndex: i }, itemType: typeOf(view[i]), pointer: exclusionPointer(uuid, i) })
+      excluded.push({ reasonCode: "excluded:scored-out", span: { recordUuid: uuid } })
     }
     if (dropSet.length > 0) {
       let kept: dialog.Turn[] = []
@@ -410,17 +354,8 @@ function runSelectionStage(view: dialog.Turn[], policy: ContextPolicyClass, give
     }
   }
   const selection: ContextSelectionPlan = {
-    version: CONTEXT_SELECTION_VERSION,
-    policy,
-    candidateCount: view.length,
     requiredCount: required.size,
-    optionalCount: optionalIdx.length,
     excluded,
-    exclusionsCapped,
-    overflow,
-    indexVisited: updated.visited,
-    indexMode: updated.mode,
-    digest: selectionDigest(policy, outView.map(uuidOf), excluded),
   }
   return { view: outView, selection, index }
 }

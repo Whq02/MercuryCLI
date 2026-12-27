@@ -1,4 +1,4 @@
-type SettingKey = { path: string, shape: string }
+type SettingKey = { path: string, setBy: flagSetBy.SetBy, stands?: string, shape: string }
 
 function shapeOf(key: SettingKey): Map<string, json.Value> {
   const parsed = json.parse(key.shape) catch {

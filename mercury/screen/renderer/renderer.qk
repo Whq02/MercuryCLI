@@ -1,13 +1,11 @@
-
-type Draw = { text: string, suffix: string, renderNs: int, diffNs: int, changedRows: int, full: bool, initial: bool }
+type Draw = { text: string, suffix: string, width: int, height: int, renderNs: int, diffNs: int, changedRows: int }
 
 function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   clock.budget(16)
   const draw = prepare(s, now)
-  if (draw == null) {
+  if (draw == null || !present(draw)) {
     return
   }
-  present(draw, now)
   const asking = s.state.composer.permission
   if (asking != null && asking.painted == null) {
     s.state.composer.permission = { ...asking, painted: cardArrival.arrived() }
@@ -19,28 +17,45 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   projectOnboarding.noteProjectOnboardingShown(hint.cwd)
 }
 
-function present(draw: Draw, now: int) uses screen, clock {
+function tick(mut s: chat.Screen, asked: int, edited: bool = false): bool uses screen, clock, files, shell {
+  const now = max(max(asked, clock.now()), s.painted)
+  const held = s.standing
+  if (s.away || held == null || held.result.frame != s.previous || screen.columns() != s.columns || screen.rows() != s.rows) {
+    return false
+  }
+  clock.budget(16)
+  const began = clock.ticks()
+  if (edited) useBlink.observe(drawsCaret(s), now)
+  const next = frame.ticked({ ...s.state, now }, held, edited) catch (e: Fault) { null }
+  if (next == null) {
+    return false
+  }
+  s.state.now = now
+  s.standing = next
+  return present(laid(s, next.result, began, now))
+}
+
+function present(draw: Draw): bool uses screen, clock {
   const changed = draw.text
   const diffed = clock.ticks()
   const composed = diffed - draw.diffNs
   const began = composed - draw.renderNs
   const patches = draw.changedRows
-  const whole = draw.full
-  if (changed != "") {
-    drawPace.write(changed)
-  }
+  const sent = changed == "" || drawPace.write(changed, draw.width, draw.height)
   const written = clock.ticks()
   motionGovernor.noteFrameCost((written - began) / 1000000, (written - diffed) / 1000000)
   const total: float = written - began
-  const composing: float = composed - began
-  const diffing: float = diffed - composed
-  const writing: float = written - diffed
-  const at: float = written / 1000
+  const micros = written / 1000
+  const at: float = micros
+  if (draw.suffix != "") screen.write(draw.suffix)
+  if (!sent) return false
   fpsTracker.record(total / 1000000.0, at / 1000.0)
-  frameTrace.recordFrameTrace({ durationMs: total / 1000000.0, phases: { renderer: composing / 1000000.0, diff: diffing / 1000000.0, optimize: 0.0, write: writing / 1000000.0, patches, yoga: 0.0, commit: 0.0 }, flickers: whole && changed != "" ? [draw.initial ? "clear" : "resize"] : [], wireBytes: changed.length }, now)
-  if (draw.suffix != "") {
-    screen.write(draw.suffix)
-  }
+  frameTrace.recordFrameTrace({ phases: { patches }, wireBytes: changed.length })
+  return true
+}
+
+function drawsCaret(s: chat.Screen): bool {
+  return s.state.pointer.focused && !terminalExperience.cursorStays()
 }
 
 function shrinkErase(previous: compositor.Frame, next: compositor.Frame): string uses shell {
@@ -54,8 +69,6 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
   if (columns < 1 || rows < 1 || s.away) {
     return null
   }
-  const last = s.previous
-  s.previous = terminalBidiFrame.standing(last, columns, rows)
   s.state.now = now
   s.state.zone = localtime.load()
   if (s.state.busy) {
@@ -64,7 +77,7 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
     s.state.live = live
   }
   critterSleep.observe(s.state.busy, now)
-  useBlink.observe(s.state.pointer.focused, now)
+  useBlink.observe(drawsCaret(s), now)
   s.state.composer = composer.parked(composerEffortNotice.useComposerEffortNotice(s.state.composer, s.state.effort, now), now)
   s.state.composer.notifications = notificationQueue.settled(s.state.composer.notifications, now)
   oasisBg.syncPainted(useMercuryTokens.themeName())
@@ -80,10 +93,15 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
     s.noted = ""
   }
   s.state.chrome = useLayoutTier.latched(s.state.chrome, columns, rows)
-  if (columns != s.columns || rows != s.rows || s.state.history.length < s.turns) {
+  const standing = Messages.standing(s.state)
+  if (columns != s.columns || rows != s.rows || standing < s.turns) {
     s.state.pointer.selection = selection.idle()
   }
-  s.turns = s.state.history.length
+  const last = s.state.history.length > 0 ? s.state.history[s.state.history.length - 1] : null
+  if (standing != s.turns && last != null && useChatScroll.humanTurn(last) && s.state.transcriptSwap.shown == CrewmateTranscript.LEAD_VIEW_KEY) {
+    s.state.messages.scroll = 0
+  }
+  s.turns = standing
   if (s.state.composer.model && !mercuryModel.scoped(selectors.pickerAddress(s.state) ?? "")) {
     s.state.composer = composer.modelled(s.state.composer, false)
   }
@@ -94,39 +112,12 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
   CrewmateTranscript.placed(placing)
   s.state = placing
   const began = clock.ticks()
-  let visible = s.state
-  for (const line of s.lines) {
-    if (line.landingId == null && !s.renewing) {
-      continue
-    }
-    visible.queued.push(operatorInput.line(line.input))
+  const page = FullscreenLayout.screen({ ...s.state, queued: chat.waiting(s) }, columns, rows) catch (e: Fault) {
+    s.standing = null
+    return laid(s, stalled(s, RowErrorBoundary.RowErrorBoundary(e, columns), columns, rows), began, now)
   }
-  const shown = FullscreenLayout.screen(visible, columns, rows)
-  const composed = clock.ticks()
-  const whole = s.previous.width != shown.frame.width || s.previous.height != shown.frame.height
-  let patches = 0
-  for (let i = 0; i < shown.frame.rows.length; i += 1) {
-    if (whole || i >= s.previous.rows.length || s.previous.rows[i] != shown.frame.rows[i]) {
-      patches += 1
-    }
-  }
-  let changed = ""
-  if (patches > 0 || whole || s.previous.row != shown.frame.row || s.previous.column != shown.frame.column) {
-    const measured = widthProbe.readTerminalWidthMeasurements()
-    const before = terminalBidiFrame.terminalBidiFrame(s.previous)
-    const after = terminalBidiFrame.terminalBidiFrame(shown.frame)
-    changed = shrinkErase(s.previous, shown.frame) + terminalBidiFrame.unmarked(before, after, last) + terminalBidiFrame.unorderedByTerminal(capabilities.syncDeliveryNow() ? compositor.draw(before, after, measured) : compositor.compose(before, after, measured), s.previous, shown.frame)
-  }
-  const diffed = clock.ticks()
-  const initial = s.previous.width == 0
-  let suffix = ""
-  const shape = s.capture && s.pointerShape && s.state.pointer.row >= 0 ? pointer.shape(s.state.pointer, shown.zones, composer.covered(s.state.composer) ? pane.idle() : shown.pane) : ""
-  if (shape != s.shape) {
-    suffix = suffix + (shape == "" ? pointer.POINTER_SHAPE_RESET : pointer.pointerShapeSeq(shape))
-    s.shape = shape
-  }
-  s.previous = shown.frame
-  s.zones = shown.zones
+  s.standing = page.standing
+  const shown = page.result
   s.pane = shown.pane
   s.popup = shown.popup
   if (shown.popup == null) {
@@ -141,6 +132,44 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
   s.state.pointer.hold = shown.pane.hold
   s.columns = columns
   s.rows = rows
+  s.rail = shown.rail
+  s.glows = shown.glows
+  s.built += 1
+  return laid(s, shown, began, now)
+}
+
+function stalled(s: chat.Screen, told: string[], columns: int, rows: int): frame.Shown {
+  const depth = colorize.paintDepth(s.state.depth)
+  const ground = mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth)
+  const last = s.previous.width == columns && s.previous.height == rows ? s.previous : compositor.frame([], columns, rows, -1, 0, ground, depth)
+  const foot = compositor.frame(told, columns, min(rows, told.length), -1, 0, ground, depth)
+  return { frame: { ...last, rows: [...last.rows.slice(0, rows - foot.rows.length), ...foot.rows], row: -1 }, zones: s.zones, pane: s.pane, popup: s.popup, unfit: false, slot: s.slot, helm: { lanes: [], vitals: [], cockpit: false, modalUp: false, vitalsAvailable: false }, rail: "still", glows: false }
+}
+
+function laid(mut s: chat.Screen, shown: frame.Shown, began: int, now: int): Draw uses screen, clock, files, shell {
+  const last = s.previous
+  s.previous = terminalBidiFrame.standing(last, shown.frame.width, shown.frame.height)
+  const composed = clock.ticks()
+  const whole = s.previous.width != shown.frame.width || s.previous.height != shown.frame.height
+  let patches = 0
+  for (let i = 0; i < shown.frame.rows.length; i += 1) {
+    if (whole || i >= s.previous.rows.length || s.previous.rows[i] != shown.frame.rows[i]) {
+      patches += 1
+    }
+  }
+  let changed = ""
+  if (patches > 0 || whole || s.previous.row != shown.frame.row || s.previous.column != shown.frame.column) {
+    changed = terminalBidiFrame.update(s.previous, shown.frame, last, shrinkErase(s.previous, shown.frame), widthProbe.readTerminalWidthMeasurements(), capabilities.syncDeliveryNow())
+  }
+  const diffed = clock.ticks()
+  let suffix = ""
+  const shape = s.capture && s.pointerShape && s.state.pointer.row >= 0 ? pointer.shape(s.state.pointer, shown.zones, composer.covered(s.state.composer) ? pane.idle() : shown.pane) : ""
+  if (shape != s.shape) {
+    suffix = suffix + (shape == "" ? pointer.POINTER_SHAPE_RESET : pointer.pointerShapeSeq(shape))
+    s.shape = shape
+  }
+  s.previous = shown.frame
+  s.zones = shown.zones
   s.painted = now
   const mark = useChatTitle.titleMark(useChatTitle.titleAnimating(s.state.busy, useChatTitle.focusedInputDialogOf(s.state)), s.state.pointer.focused, now)
   if (mark != s.mark && terminalExperience.titles()) {
@@ -151,5 +180,5 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
   if (ring != "") {
     suffix = suffix + (ring)
   }
-  return { text: changed, suffix, renderNs: composed - began, diffNs: diffed - composed, changedRows: patches, full: whole, initial }
+  return { text: changed, suffix, width: shown.frame.width, height: shown.frame.height, renderNs: composed - began, diffNs: diffed - composed, changedRows: patches }
 }

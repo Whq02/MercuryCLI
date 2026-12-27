@@ -2,7 +2,7 @@ const WRITES_OLD_FOLDER = regex.compile("(?<![\$\\w{])OLDPWD\\b|\\\$\\{OLDPWD:?=
 const NAMES_OLD_FOLDER = regex.compile("\\bOLDPWD\\b|~-", "")
 const WRITTEN_WORD = regex.compile("(?<![\$\\w{])OLDPWD=(['\"]?)([^\\s;|&()<>`\$'\"\\\\*?[\\]{}!]+)\\1(?=[\\s;|&)]|\$)", "")
 
-type OldFolderReturn = { from: int, written: string[] | null }
+type OldFolderReturn = { written: string[] | null }
 
 function oldFolderReturn(commands: reading.ReadCommand[], text: string): OldFolderReturn | null {
   const writes = regex.test(WRITES_OLD_FOLDER, text)
@@ -28,11 +28,11 @@ function oldFolderReturn(commands: reading.ReadCommand[], text: string): OldFold
     return null
   }
   if (!writes) {
-    return { from, written: null }
+    return { written: null }
   }
   let written: string[] = []
   for (const found of regex.all(WRITTEN_WORD, text)) {
     written.push(text.slice(found.groups[4], found.groups[5]))
   }
-  return { from, written }
+  return { written }
 }

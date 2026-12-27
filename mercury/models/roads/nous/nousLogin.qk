@@ -3,18 +3,12 @@ const NOUS_CONNECT_TITLE = "Connect Nous Portal (browser approval)"
 const NOUS_CANCELLED_RECEIPT = "Nous Portal sign-in cancelled \u{2014} nothing stored. /logins nous retries the sign-in or stores an API key."
 const NOUS_LATE_RECEIPT = "Nous Portal sign-in completed after cancel \u{2014} the approved sign-in is stored; /accounts removes it."
 
-function wholeOr(value: float): string {
-  const whole = Math.round(value)
-  const back: float = whole
-  return back == value ? `${whole}` : `${value}`
-}
-
 function nousAccountReceiptLine(account: nousUsageState.NousObservedAccount): string {
   let parts: string[] = []
   const plan = account.subscription?.plan
   if (plan != null) {
     const tier = account.subscription?.tier
-    parts.push(`plan ${plan}${tier != null ? ` (tier ${wholeOr(tier)})` : ""}`)
+    parts.push(`plan ${plan}${tier != null ? ` (tier ${`${tier}`})` : ""}`)
   }
   const credits = nousUsageState.nousCreditsDisplay(account)
   if (credits != null) {

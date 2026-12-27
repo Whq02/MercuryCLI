@@ -1,21 +1,23 @@
 const PATH_MOST = 46
 
+function folderOfRule(content: string): string {
+  const cut = content.endsWith("/**") ? content.slice(0, content.length - 3) : content
+  const named = glob.compile(cut, { braces: true, dot: true }).literal
+  return named == "" ? cut : named
+}
+
 function displayFolderOfRule(cleaned: string, windows: bool): string {
   const anchored = cleaned.startsWith("//") ? cleaned.slice(1) : cleaned
   if (!windows) {
     return anchored
   }
-  const slashed = anchored.length >= 2 && anchored[0] == "/" && letter(anchored[1]) && (anchored.length == 2 || anchored[2] == "/")
-  const coloned = anchored.length >= 3 && letter(anchored[0]) && anchored[1] == ":" && anchored[2] == "/"
+  const slashed = anchored.length >= 2 && anchored[0] == "/" && asciiKinds.letterText(anchored[1]) && (anchored.length == 2 || anchored[2] == "/")
+  const coloned = anchored.length >= 3 && asciiKinds.letterText(anchored[0]) && anchored[1] == ":" && anchored[2] == "/"
   if (!slashed && !coloned) {
     return trimmedBack(anchored.split("/").join("\\"))
   }
   const drive = slashed ? anchored[1] : anchored[0]
   return `${drive.toUpperCase()}:\\${trimmedBack(anchored.slice(3).split("/").join("\\"))}`
-}
-
-function letter(c: string): bool {
-  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
 }
 
 function trimmedBack(text: string): string {
@@ -32,7 +34,7 @@ function pathDisplayName(path: string, windows: bool): string {
 }
 
 function singlePathDisplay(path: string): string {
-  const units = splashCore.jsLength(path)
+  const units = utf8.count(path)
   if (units <= PATH_MOST) {
     return path
   }
@@ -55,7 +57,7 @@ function formatPathList(rulePaths: string[], namesOnly: bool, windows: bool): st
 }
 
 function commandsPhrase(commands: string[]): string {
-  if (splashCore.jsLength(commands.join(", ")) > 50) {
+  if (utf8.count(commands.join(", ")) > 50) {
     return "similar commands"
   }
   if (commands.length == 1) {
@@ -101,13 +103,12 @@ function generateShellSuggestionsLabel(suggestions: permissions.PermissionUpdate
         continue
       }
       if (rule.toolName == "Read") {
-        const at = content.indexOf("/**")
-        const cleaned = at < 0 ? content : content.slice(0, at) + content.slice(at + 3)
+        const cleaned = folderOfRule(content)
         if (cleaned != "" && !readPaths.includes(cleaned)) {
           readPaths.push(cleaned)
         }
       } else if (rule.toolName == "Edit") {
-        const cut = content.endsWith("/**") ? content.slice(0, content.length - 3) : content
+        const cut = folderOfRule(content)
         const cleaned = cut.startsWith("//") ? cut.slice(1) : cut
         if (cleaned != "" && !directories.includes(cleaned)) {
           directories.push(cleaned)

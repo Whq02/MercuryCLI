@@ -13,7 +13,7 @@ function isLocalModelId(model: string): bool {
 
 function helperRouteName(record: localDiscovery.LocalModelRecord): string {
   let hex = ""
-  for (const byte of shash256.digest(`${record.server}:${record.baseUrl}`.bytes())) {
+  for (const byte of shash256.digestText(`${record.server}:${record.baseUrl}`)) {
     hex += HEX[byte >> 4]
     hex += HEX[byte & 15]
   }

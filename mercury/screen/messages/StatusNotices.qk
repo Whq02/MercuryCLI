@@ -1,4 +1,4 @@
-function read(model: string): statusNoticeDefinitions.NoticeLine[] uses files, shell, secrets, clock {
+function read(model: string): statusNoticeDefinitions.NoticeLine[] uses files, shell, secrets, clock, random {
   const context: statusNoticeDefinitions.StatusNoticeContext = {
     memoryFiles: instructionFiles.getInstructionFiles(),
     model

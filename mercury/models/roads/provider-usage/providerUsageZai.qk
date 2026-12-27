@@ -37,7 +37,7 @@ function zaiQuotaFigures(quota: zaiUsageState.ZaiObservedQuota | null): provider
     }
     const used = w.used
     const limit = w.limit
-    figures.push({ key: "tool-calls", label: "MCP tool calls this month", value: used != null && limit != null ? `${used} of ${limit}` : `${Math.round(w.usedPct)}% used`, resetsAtMs: w.resetsAtMs, observedAtMs: quota.observedAtMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() })
+    figures.push({ key: "tool-calls", label: "MCP tool calls this month", value: used != null && limit != null ? `${used} of ${limit}` : `${usagePercent.whole(w.usedPct)}% used`, resetsAtMs: w.resetsAtMs, observedAtMs: quota.observedAtMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() })
   }
   return figures
 }
@@ -70,7 +70,7 @@ function zaiUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets, fi
     windows: zaiQuotaWindowViews(quota),
     pools: [],
     spend: providerUsage.noSpend(),
-    tier: level != null && level != "" ? "GLM Coding " + providerUsageShared.planWord(level) : "GLM Coding Plan",
+    tier: level != null && level != "" ? "GLM Coding " + strings.capitalize(level) : "GLM Coding Plan",
     figures: figures.length > 0 ? figures : null,
     readerNote: note,
     readerNoteCompact: note

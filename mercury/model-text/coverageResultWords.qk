@@ -1,14 +1,14 @@
-const CHANGED: resultText.Pair = { today: "it changed after the lines you read, which may be another session's work; ", text: "The file changed after your read. Another session possibly changed it. " }
+const CHANGED: resultText.Pair = { today: "it changed after the lines you read, which may be another session's work; ", text: "It changed after your read. " }
 
-const UNREAD: resultText.Pair = { today: "it exists and was not read in this session, so it may be another session's work; ", text: "This session did not read the file. It exists and can contain changes from another session. " }
+const UNREAD: resultText.Pair = { today: "it exists and was not read in this session, so it may be another session's work; ", text: "You did not read it. " }
 
-const NEED: resultText.Pair = { today: "a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands)", text: "a read of the current content (Read the lines to change or use `expected_anchor` from a full Read of the current file)" }
+const NEED: resultText.Pair = { today: "the edit needs a prior read of the current content (a Read of the lines it touches).", text: "" }
 
-const GENERATION: resultText.Pair = { today: "File generation check failed: the current generation could not be read.", text: "File generation check failed. Cannot read the current generation." }
+const GENERATION: resultText.Pair = { today: "File generation check failed: the current generation could not be read.", text: "" }
 
-const EARLIER: resultText.Pair = { today: "File generation check failed: earlier read coverage belongs to the file before it changed.", text: "File generation check failed. The earlier read coverage is for the file before the change." }
+const EARLIER: resultText.Pair = { today: "File generation check failed: earlier read coverage belongs to the file before it changed.", text: "" }
 
-const COVERAGE: resultText.Pair = { today: "Read ownership/coverage check failed: neither a recorded Read nor the current owner's ledger covers all addressed lines.", text: "Read ownership and coverage check failed. Neither a recorded Read nor the current owner ledger covers all specified lines." }
+const COVERAGE: resultText.Pair = { today: "Read ownership/coverage check failed: neither a recorded Read nor the current owner's ledger covers all addressed lines.", text: "" }
 
 const SHOWS: resultText.Pair = { today: "shows them in one read", text: "shows all these lines in one read" }
 
@@ -34,9 +34,7 @@ const FIRST: resultText.Pair = { today: "covers the first gap (unread: {ranges})
 
 const CLIPPED: resultText.Pair = { today: "Line {line} was clipped; {call} shows it before replacement.", text: "Line {line} not shown in full. Use `{call}` before replacement to see the line." }
 
-const NOT_FROM_READ: resultText.Pair = { today: "Anchor check failed: expected_anchor is not from a Read of {path} as it stands.", text: "Anchor check failed. `expected_anchor` is not from a Read of the current file {path}." }
-
-const READ: resultText.Pair = { today: "Lines of {path} read this session: {ranges}", text: "Lines of {path} read in this session: {ranges}" }
+const READ: resultText.Pair = { today: "Lines of {path} read this session: {ranges}", text: "You read lines {ranges} of {path}" }
 
 const RANGE: resultText.Pair = { today: " (and {rest} more range)", text: " (plus {rest} range)" }
 
@@ -51,16 +49,6 @@ const LINE: resultText.Pair = { today: "; the edit touches line {ranges} — Rea
 const LINES: resultText.Pair = { today: "; the edit touches lines {ranges} — Read(offset: {offset}, limit: {limit}) ", text: ". The edit applies to lines {ranges}. `Read(offset: {offset}, limit: {limit})` " }
 
 const BEFORE: resultText.Pair = { today: "Read the file before editing it — ", text: "Read the file before you edit it. " }
-
-const EDIT: resultText.Pair = { today: "the edit needs ", text: "The edit requires " }
-
-const MISMATCH: resultText.Pair = { today: "expected_anchor does not match the file as it stands — Read the lines the edit touches again and carry the anchor that Read returns. ", text: "`expected_anchor` is not for the current file. Read the lines to change again. Use the anchor from that Read. " }
-
-const BOUND: resultText.Pair = { today: "expected_anchor covers lines {ranges} only, not every line the edit touches — Read the lines outside it, then edit again. ", text: "`expected_anchor` covers only lines {ranges}, not all lines to change. Read the other lines. Then edit again. " }
-
-const CHECK: resultText.Pair = { today: "Anchor check failed: ", text: "Anchor check failed: " }
-
-const NEEDS: resultText.Pair = { today: "The edit needs ", text: "The edit requires " }
 
 const REFUSED: resultText.Pair = { today: "ChangeSet refused ({code}): ", text: "ChangeSet refused ({code}): " }
 

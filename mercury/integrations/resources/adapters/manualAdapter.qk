@@ -1,0 +1,12 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "manual", describe: prompts.RESOURCE_MANUAL_DESCRIBE, resolve: (ref, _ctx) => resolveManual(ref) }
+
+function resolveManual(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell fails FileError | ShellError {
+  const written = tools.builtins().filter(t => t.manual != null)
+  const found = written.find(t => tool.toolMatchesFoldedName(t, ref.id.toLowerCase()))
+  const page = found?.manualPage ?? found?.manual
+  if (found == null || page == null) {
+    return resourceContracts.missing("absent", prompts.resourceManualForms(written.map(t => t.name)))
+  }
+  const text = page()
+  return resourceContracts.found({ ref: resourceContracts.formatRef("manual", found.name), kind: "manual", title: `the manual of ${found.name}`, summary: `${text.split("\n").length} lines`, mutable: false, text })
+}

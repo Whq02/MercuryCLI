@@ -1,10 +1,10 @@
 type SavedPromptV1 = { id: string, text: string, createdAt: string, updatedAt: string }
 
-type SavedPromptsReceipt = { ok: bool, id: string, reason: string }
+type SavedPromptsReceipt = { ok: bool, reason: string }
 
 type Updated = { next: SavedPromptV1[], receipt: SavedPromptsReceipt }
 
-type Read = { drafts: SavedPromptV1[], problem: string | null, raw: string | null }
+type Read = { drafts: SavedPromptV1[], problem: string | null, raw: string | null, denied?: bool }
 
 const MAX_SAVED_PROMPTS = 200
 const MAX_SAVED_PROMPT_CHARS = 4000
@@ -13,7 +13,7 @@ const SPACES = regex.compile("[ \\t]{2,}", "")
 
 function savedPromptsRoot(): string | null uses files, shell {
   const home = settings.home()
-  return home == null ? null : paths.join(gitRoot.style(), home, "saved-prompts")
+  return home == null ? null : paths.join(filesPath.style(), home, "saved-prompts")
 }
 
 function savedPromptsPath(projectPath: string): string | null uses files, shell {
@@ -21,12 +21,12 @@ function savedPromptsPath(projectPath: string): string | null uses files, shell 
   if (root == null) {
     return null
   }
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const hashed = paths.join(style, root, `${sessionStoragePortable.projectSlug(projectPath)}.json`)
   if (folders.exists(hashed)) {
     return hashed
   }
-  const legacy = paths.join(style, root, `${sessionStoragePortable.sanitizePath(projectPath)}.json`)
+  const legacy = paths.join(style, root, `${cachePaths.sanitizeDirName(projectPath)}.json`)
   if (folders.exists(legacy)) {
     files.rename(legacy, hashed) catch {
       return folders.exists(hashed) ? hashed : legacy
@@ -44,15 +44,16 @@ function sanitizeDraft(raw: json.Value): SavedPromptV1 | null {
   const created = wirecore.at(raw, "createdAt")
   const createdAt = created != null && created.kind == "string" && created != "" ? created : "1970-01-01T00:00:00.000Z"
   const updated = wirecore.at(raw, "updatedAt")
-  return { id, text: text.slice(0, MAX_SAVED_PROMPT_CHARS), createdAt, updatedAt: updated != null && updated.kind == "string" && updated != "" ? updated : createdAt }
+  return { id, text: utf8.slice(text, 0, MAX_SAVED_PROMPT_CHARS), createdAt, updatedAt: updated != null && updated.kind == "string" && updated != "" ? updated : createdAt }
 }
 
 function readResult(path: string): Read uses files {
   if (!folders.exists(path)) {
     return { drafts: [], problem: null, raw: null }
   }
-  const raw = files.read(path) catch (e) {
-    return { drafts: [], problem: `store unreadable: ${e}`, raw: null }
+  const raw = files.read(path) catch {
+    files.NotFound => return { drafts: [], problem: null, raw: null }
+    e => return { drafts: [], problem: `store unreadable: ${e}`, raw: null, denied: true }
   }
   const parsed = json.parse(raw) catch {
     return { drafts: [], problem: `store invalid: SyntaxError: ${jsonfault.message(raw) ?? "JSON Parse error"}`, raw }
@@ -99,7 +100,7 @@ function radix16(n: int): string {
 }
 
 function normalizeSavedPromptText(raw: string): string {
-  return regex.replace(SPACES, regex.replace(NEWLINES, raw, " "), " ").trim().slice(0, MAX_SAVED_PROMPT_CHARS)
+  return utf8.slice(regex.replace(SPACES, regex.replace(NEWLINES, raw, " "), " ").trim(), 0, MAX_SAVED_PROMPT_CHARS)
 }
 
 function takeLock(path: string): int | null uses files, clock {
@@ -118,14 +119,18 @@ function takeLock(path: string): int | null uses files, clock {
 function update(projectPath: string, change: (drafts: SavedPromptV1[]) => Updated uses clock, random): SavedPromptsReceipt uses files, shell, clock, random, screen {
   const path = savedPromptsPath(projectPath)
   if (path == null) {
-    return { ok: false, id: "", reason: "no home folder for the saved prompts" }
+    return { ok: false, reason: "no home folder for the saved prompts" }
   }
-  ledger.ensured(paths.dirname(gitRoot.style(), path))
+  ledger.ensured(paths.dirname(filesPath.style(), path))
   const lock = takeLock(path)
   if (lock == null) {
-    return { ok: false, id: "", reason: "the saved prompts are busy \u{2014} try again" }
+    return { ok: false, reason: "the saved prompts are busy \u{2014} try again" }
   }
   const read = readResult(path)
+  if (read.denied == true) {
+    files.unlock(lock)
+    return { ok: false, reason: "the saved prompts are busy \u{2014} try again" }
+  }
   const problem = read.problem
   if (problem != null) {
     storeRecovery.quarantineDamagedStore("saved-prompts", path, read.raw, problem, "empty")
@@ -137,7 +142,7 @@ function update(projectPath: string, change: (drafts: SavedPromptV1[]) => Update
     const file: { drafts: SavedPromptV1[], _v: int } = { drafts: done.next, _v: 1 }
     durablePublish.durableAtomicPublishSync(path, `${json.stringify(file, null, 2)}\n`, {}) catch {
       files.unlock(lock)
-      return { ok: false, id: "", reason: "the saved prompts could not be written" }
+      return { ok: false, reason: "the saved prompts could not be written" }
     }
   }
   files.unlock(lock)
@@ -147,25 +152,25 @@ function update(projectPath: string, change: (drafts: SavedPromptV1[]) => Update
 function addSavedPrompt(projectPath: string, rawText: string): SavedPromptsReceipt uses files, shell, clock, random, screen {
   const text = normalizeSavedPromptText(rawText)
   if (text.length == 0) {
-    return { ok: false, id: "", reason: "an empty prompt is nothing to save" }
+    return { ok: false, reason: "an empty prompt is nothing to save" }
   }
   return update(projectPath, drafts => {
     if (drafts.length >= MAX_SAVED_PROMPTS) {
-      return { next: drafts, receipt: { ok: false, id: "", reason: `the list holds ${MAX_SAVED_PROMPTS} prompts \u{2014} delete one first` } }
+      return { next: drafts, receipt: { ok: false, reason: `the list holds ${MAX_SAVED_PROMPTS} prompts \u{2014} delete one first` } }
     }
     const now = dates.iso(clock.now())
     let id = newSavedPromptId()
     while (drafts.some(d => d.id == id)) {
       id = newSavedPromptId()
     }
-    return { next: drafts.concat([{ id, text, createdAt: now, updatedAt: now }]), receipt: { ok: true, id, reason: "" } }
+    return { next: drafts.concat([{ id, text, createdAt: now, updatedAt: now }]), receipt: { ok: true, reason: "" } }
   })
 }
 
 function editSavedPrompt(projectPath: string, id: string, rawText: string): SavedPromptsReceipt uses files, shell, clock, random, screen {
   const text = normalizeSavedPromptText(rawText)
   if (text.length == 0) {
-    return { ok: false, id: "", reason: "an empty prompt is nothing to keep \u{2014} d deletes it" }
+    return { ok: false, reason: "an empty prompt is nothing to keep \u{2014} d deletes it" }
   }
   return update(projectPath, drafts => {
     let next = drafts
@@ -174,24 +179,24 @@ function editSavedPrompt(projectPath: string, id: string, rawText: string): Save
         continue
       }
       if (next[i].text == text) {
-        return { next: drafts, receipt: { ok: true, id, reason: "" } }
+        return { next: drafts, receipt: { ok: true, reason: "" } }
       }
       next[i] = { id, text, createdAt: next[i].createdAt, updatedAt: dates.iso(clock.now()) }
-      return { next, receipt: { ok: true, id, reason: "" } }
+      return { next, receipt: { ok: true, reason: "" } }
     }
-    return { next: drafts, receipt: { ok: false, id: "", reason: "that saved prompt is gone" } }
+    return { next: drafts, receipt: { ok: false, reason: "that saved prompt is gone" } }
   })
 }
 
 function deleteSavedPrompt(projectPath: string, id: string): SavedPromptsReceipt uses files, shell, clock, random, screen {
-  return update(projectPath, drafts => drafts.some(d => d.id == id) ? { next: drafts.filter(d => d.id != id), receipt: { ok: true, id, reason: "" } } : { next: drafts, receipt: { ok: false, id: "", reason: "that saved prompt is gone" } })
+  return update(projectPath, drafts => drafts.some(d => d.id == id) ? { next: drafts.filter(d => d.id != id), receipt: { ok: true, reason: "" } } : { next: drafts, receipt: { ok: false, reason: "that saved prompt is gone" } })
 }
 
 function clearSavedPrompts(projectPath: string): int uses files, shell, clock, random, screen {
   let cleared = 0
   update(projectPath, drafts => {
     cleared = drafts.length
-    return { next: [], receipt: { ok: true, id: "", reason: "" } }
+    return { next: [], receipt: { ok: true, reason: "" } }
   })
   return cleared
 }
@@ -205,16 +210,16 @@ function moveSavedPrompt(projectPath: string, id: string, delta: int): SavedProm
       }
     }
     if (i < 0) {
-      return { next: drafts, receipt: { ok: false, id: "", reason: "that saved prompt is gone" } }
+      return { next: drafts, receipt: { ok: false, reason: "that saved prompt is gone" } }
     }
     const j = i + delta
     if (j < 0 || j >= drafts.length) {
-      return { next: drafts, receipt: { ok: true, id, reason: "" } }
+      return { next: drafts, receipt: { ok: true, reason: "" } }
     }
     let next = drafts
     const moved = next[i]
     next[i] = next[j]
     next[j] = moved
-    return { next, receipt: { ok: true, id, reason: "" } }
+    return { next, receipt: { ok: true, reason: "" } }
   })
 }

@@ -26,7 +26,7 @@ type WireRefused = { road: string, reprobeAfter: string }
 
 type FieldRejected = { server: string, field: string }
 
-type EffortAdjustedV1 = { model: string, name: string, asked: string, sent?: string, wireRefused?: WireRefused, fieldRejected?: FieldRejected }
+type EffortAdjustedV1 = { name: string, asked: string, sent?: string, wireRefused?: WireRefused, fieldRejected?: FieldRejected }
 
 type SessionEffortFacts = { env: EffortEnvOverrideView, thinkingEnabled: bool, unpins: json.Value }
 
@@ -99,7 +99,7 @@ function describeEffortEnvOverride(): EffortEnvOverrideView uses shell {
   if (level != null) {
     return { state: "level", raw, level, sentence: "" }
   }
-  return { state: "ignored", raw, level: "", sentence: `MERCURY_EFFORT_LEVEL='${raw}' is not on the effort ladder and is ignored \u{2014} effort resolves as if it were unset. Valid values: ${effortLadder.EFFORT_LEVELS.join(", ")}; unset or auto defers to the model default.` }
+  return { state: "ignored", raw, level: "", sentence: `MERCURY_EFFORT_LEVEL='${raw}' is ignored \u{2014} its levels are ${effortLadder.EFFORT_LEVELS.join(", ")}` }
 }
 
 function overrides(view: EffortEnvOverrideView): bool {
@@ -157,7 +157,8 @@ function effortVocabularyFor(target: route.Target): EffortVocabularyView {
       return unserved()
     }
     const steps = road.effortSteps
-    const off = road.effortOff
+    const apart = road.thinksApart
+    const off = apart != null && apart(target.model) ? null : road.effortOff
     return { kind: "provider", vocabulary, thinkingGated: off != null, thinkingOffWire: off == "floor" ? compatWire.thinkingOffWireEffort(vocabulary) : null, steps: steps == null ? new Map() : steps(target.model) }
   }
   const vocabulary = wireWords(target.variant)
@@ -187,14 +188,9 @@ function gptListDefault(model: string): string | null {
   return gptPins.gptDisplayPin(model)?.defaultReasoningEffort ?? null
 }
 
-function unpinned(unpins: json.Value, flag: string): bool {
-  const value = wirecore.at(unpins, flag)
-  return value != null && value.kind == "bool" && value.bool
-}
-
 function allLaunchEffortUnpinned(): bool {
   const unpins = sessionEffortFacts().unpins
-  return LAUNCH_FAMILIES.every(family => unpinned(unpins, family.flag))
+  return LAUNCH_FAMILIES.every(family => wirecore.isTrue(unpins, family.flag))
 }
 
 function digit(text: string, at: int): bool {
@@ -222,7 +218,7 @@ function isLaunchEffortPinned(model: string): bool {
   const lowered = launchFamilySpelling(model)
   for (const family of LAUNCH_FAMILIES) {
     if (lowered.includes(family.substring)) {
-      return !unpinned(sessionEffortFacts().unpins, family.flag)
+      return !wirecore.isTrue(sessionEffortFacts().unpins, family.flag)
     }
   }
   return false
@@ -265,13 +261,19 @@ function getDefaultEffortForModel(target: route.Target): string {
 }
 
 function stepDown(view: EffortVocabularyView, value: string): string {
-  for (let at = effortLadder.EFFORT_LEVELS.indexOf(value); at >= 0; at -= 1) {
+  const asked = gptPins.BEYOND_THE_LADDER.includes(value) ? effortLadder.EFFORT_LEVELS.length - 1 : effortLadder.EFFORT_LEVELS.indexOf(value)
+  for (let at = asked; at >= 0; at -= 1) {
     const level = effortLadder.EFFORT_LEVELS[at]
     if (view.vocabulary.includes(level)) {
       return level
     }
   }
   return value
+}
+
+function providerWireEffort(asked: string, vocabulary: string[], steps: Map<string, string>): string | null {
+  const stepped = steps.get(asked)
+  return vocabulary.includes(asked) ? asked : stepped != null && vocabulary.includes(stepped) ? stepped : gptPins.nearestSupportedWireEffort(asked, vocabulary)
 }
 
 function convertEffortValueToLevel(v: string): string {
@@ -312,8 +314,7 @@ function resolveEffortTruthWithEnv(target: route.Target, sessionEffortValue: str
     if (thinkingOff) {
       wire = floor ?? ""
     } else if (rawRequest != "") {
-      const stepped = view.steps.get(rawRequest)
-      wire = vocabulary.includes(rawRequest) ? rawRequest : stepped != null && vocabulary.includes(stepped) ? stepped : gptPins.nearestSupportedWireEffort(rawRequest, vocabulary) ?? ""
+      wire = providerWireEffort(rawRequest, vocabulary, view.steps) ?? ""
     }
     let truth: EffortResolution = { supportsEffort: true, selectable: vocabulary, requested: rawRequest, requestedSource, wire, label: wire == "" ? EXTERNAL_DEFAULT_LABEL : wire, adjustedFrom: !thinkingOff && stated != wire ? stated : "" }
     if (thinkingOff && floor == null) {
@@ -351,11 +352,19 @@ function requestEffort(target: route.Target, appStateEffortValue: string): strin
 
 function forRequest(target: route.Target, truth: EffortResolution): string {
   const pending = !truth.supportsEffort && compatChatCallModel.road(target.family)?.efforts != null
-  return pending || target.family == "openai" || target.family == "openai-compat" || target.family == "local" ? truth.requested : truth.wire
+  return pending || agyModel.isAgyModel(target.model) || target.family == "openai" || target.family == "openai-compat" || target.family == "local" ? truth.requested : truth.wire
 }
 
 function resolveStampedEffortTruth(target: route.Target, stamped: string, context: EffortTruthContext): EffortResolution {
   return resolveEffortTruthWithEnv(target, stamped, null, context)
+}
+
+function servedLevels(target: route.Target): Map<string, string> {
+  let levels: Map<string, string> = new Map()
+  for (const level of effortLadder.EFFORT_LEVELS) {
+    levels.set(level, resolveStampedEffortTruth(target, level, {}).wire)
+  }
+  return levels
 }
 
 function effortAdjustedReceiptLine(adjusted: EffortAdjustedV1): string {
@@ -372,17 +381,8 @@ function effortAdjustedReceiptLine(adjusted: EffortAdjustedV1): string {
   return given != null ? `effort ${adjusted.asked} is not served on ${adjusted.name} today \u{2014} sent ${given}` : `effort ${adjusted.asked} is not served on ${adjusted.name} today \u{2014} no effort key was sent (the model default applies)`
 }
 
-function resolveAppliedEffort(target: route.Target, appStateEffortValue: string, context: EffortTruthContext): string {
-  const truth = resolveEffortTruthIn(target, appStateEffortValue, context)
-  return truth.wire
-}
-
 function selectableEffortLevels(target: route.Target): string[] {
   return resolveEffortTruth(target, "").selectable
-}
-
-function resolveWireRequestedEffort(target: route.Target, appStateEffortValue: string, context: EffortTruthContext): string {
-  return resolveEffortTruthIn(target, appStateEffortValue, context).requested
 }
 
 function getDisplayedEffortLevel(target: route.Target, appStateEffort: string): string {
@@ -391,14 +391,6 @@ function getDisplayedEffortLevel(target: route.Target, appStateEffort: string): 
 
 function getDisplayedEffortLabel(target: route.Target, appStateEffort: string): string {
   return resolveEffortTruth(target, appStateEffort).label
-}
-
-function getEffortSuffix(target: route.Target, effortValue: string): string {
-  if (effortValue == "") {
-    return ""
-  }
-  const resolution = resolveEffortTruth(target, effortValue)
-  return resolution.wire == "" ? "" : ` with ${resolution.label} effort`
 }
 
 function cycleSelectableEffort(target: route.Target, current: string, direction: "left" | "right"): string {
@@ -438,6 +430,7 @@ function getEffortLevelDescription(level: string): string {
     case "high": return "Thorough \u{2014} implementation with substantial test coverage and written documentation"
     case "xhigh": return `Extra depth of reasoning \u{2014} the right pick for difficult coding and long agentic runs${itemGap.GAP}${effortFamiliesLabel()}`
     case "max": return "The model's fullest capability and deepest reasoning"
+    case gptPins.PERSISTENT: return "Keeps working on long-running tasks"
   }
   return ""
 }

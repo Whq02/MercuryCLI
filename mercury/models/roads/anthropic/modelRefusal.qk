@@ -36,9 +36,7 @@ function modelRefusalId(id: string): string {
 }
 
 function modelRefusalErrorType(fault: dialog.Fault): string | null {
-  const wire = fault.wire ?? ""
-  const space = wire.indexOf(" ")
-  const body = wirecore.parse(space < 0 ? wire : wire.slice(space + 1))
+  const body = wirefault.answerOf(fault)
   const nested = wirecore.text(wirecore.at(body, "error"), "type")
   if (nested != "") {
     return nested
@@ -237,18 +235,4 @@ function forgetModelRefusals(): int uses files, shell {
     removed += 1
   }
   return removed
-}
-
-function modelRefusalWords(id: string): string | null uses files, shell, secrets {
-  const door = activeModelRefusalDoor()
-  if (door == null) {
-    return null
-  }
-  const wanted = modelRefusalId(id)
-  for (const row of standingModelRefusals()) {
-    if (row.door == door && row.id == wanted) {
-      return row.words
-    }
-  }
-  return null
 }

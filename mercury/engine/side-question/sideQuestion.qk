@@ -1,9 +1,26 @@
-type Answered = { text: string, reply: dialog.Reply, asked: dialog.Turn[] }
+type Answered = { reply: dialog.Reply, asked: dialog.Turn[] }
+
+failure Cut { text: string }
+
+failure Refused { fault: dialog.Fault, text: string }
 
 type Runner = (part: dialog.Part) => dialog.Part uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted
 
-function sent(target: route.Target, request: dialog.Request): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
-  return withRetry.receive(target, request, false)
+function whole(reply: dialog.Reply): string fails Cut | Refused {
+  const text = textOf(reply)
+  const fault = reply.fault
+  if (fault != null) {
+    fail Refused { fault, text }
+  }
+  if (dialog.ranOut(reply.stop)) {
+    fail Cut { text }
+  }
+  return text
+}
+
+function half(text: string, why: string = ""): string | null {
+  const said = why.trim() == "" ? providerResultWords.CUT_TEXT.text : `[The reply stopped before its end (${why.trim()}). This text is not complete.]`
+  return text.trim() == "" ? null : `${text.trim()}\n\n${said}`
 }
 
 function textOf(reply: dialog.Reply): string {
@@ -19,14 +36,18 @@ function textOf(reply: dialog.Reply): string {
   return parts.join("\n")
 }
 
-function ask(target: route.Target, request: dialog.Request, refusal: string, maxTurns: int, rules: string): Answered uses files, shell, screen, network, clock, random, secrets {
-  return askWith(target, request, refusal, maxTurns, rules, [], part => dialog.result(dialog.idOf(part), refusal, true))
+function ask(target: route.Target, request: dialog.Request): string uses files, shell, screen, network, clock, random, secrets fails Cut | Refused {
+  return whole(withRetry.sent(target, request))
+}
+
+function askApart(target: route.Target, request: dialog.Request): string uses files, shell, screen, network, clock, random, secrets fails Cut | Refused {
+  return whole(await spawn withRetry.sent(target, request))
 }
 
 function askWith(target: route.Target, request: dialog.Request, refusal: string, maxTurns: int, rules: string, allowed: string[], run: Runner): Answered uses files, shell, screen, network, clock, random, secrets {
   let asking = request
   const before = asking.history.length
-  let reply = await spawn sent(target, operatorRules.tailed(asking, rules))
+  let reply = await spawn withRetry.sent(target, operatorRules.tailed(asking, rules))
   for (let turn = 1; turn < maxTurns && reply.fault == null && !chat.stopped(); turn += 1) {
     let refused: dialog.Part[] = []
     for (const part of reply.parts) {
@@ -39,7 +60,7 @@ function askWith(target: route.Target, request: dialog.Request, refusal: string,
     }
     asking.history.push({ role: "assistant", parts: reply.parts })
     asking.history.push({ role: "user", parts: refused })
-    reply = await spawn sent(target, operatorRules.tailed(asking, rules))
+    reply = await spawn withRetry.sent(target, operatorRules.tailed(asking, rules))
   }
-  return { text: textOf(reply), reply, asked: asking.history.slice(before) }
+  return { reply, asked: asking.history.slice(before) }
 }

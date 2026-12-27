@@ -1,5 +1,3 @@
-type EngineCarrierKind = "in-process" | "daemon"
-
 type SendReceiptV1 =
   | { state: "accepted", note?: string }
   | { state: "pending", detail: string }
@@ -7,12 +5,11 @@ type SendReceiptV1 =
 
 type SendWordsOptions = {
   pastedContents?: Map<int, configSchema.PastedContent>,
-  fromKeybinding?: bool,
   metaFrom?: string,
   clientMessageId?: string
 }
 
-type EngineConnectorV1 = { carrier: EngineCarrierKind, sessionId: string }
+type EngineConnectorV1 = { sessionId: string }
 
 type RecallableSendV1 = { clientMessageId: string, text: string }
 
@@ -21,7 +18,6 @@ type WithdrawReceiptV1 = {
   text?: string,
   mode?: string,
   pastedContents?: Map<int, configSchema.PastedContent>,
-  reason?: "taken" | "unknown" | "refused",
   detail?: string,
   retired?: bool
 }
@@ -30,9 +26,7 @@ type SessionAskV1 = {
   id: string,
   ask: seatProjections.SessionAskProjectionV1,
   toolName: string,
-  agentId?: string,
-  askedAt: int,
-  limitMs?: int
+  agentId?: string
 }
 
 type AskAnswerV1 =
@@ -44,11 +38,6 @@ type AskReceiptV1 = { ok: bool, detail?: string }
 
 type BoardPostReceiptV1 = {
   ok: bool,
-  eventId?: string,
-  seq?: int,
-  replay?: bool,
-  address?: string,
-  recipients?: string[],
   reason?: string,
   candidates?: string[]
 }
@@ -57,7 +46,6 @@ type ModelFactsV1 = {
   effective: string,
   effectiveSource?: "live" | "record" | "ambient",
   main: string,
-  setting: string | null,
   sessionPin: string | null,
   effort?: string | null,
   effortSent?: string | null,
@@ -66,13 +54,13 @@ type ModelFactsV1 = {
 
 type McpToolEntryV1 = { name: string, registeredAs: string, description: string, descriptionCut?: bool, inputSchema: Map<string, json.Value>, schemaWithheldBytes?: int, loading: string }
 
-type McpToolsV1 = { server: string, state: string, tools: McpToolEntryV1[], omitted: int, detail?: string }
+type McpToolsV1 = { state: string, tools: McpToolEntryV1[], omitted: int, detail?: string }
 
-type CheckpointFactsV1 = { capture: "on" | "off" | "unknown", restorable: string[], files?: string[], undo?: string }
+type CheckpointFactsV1 = { capture: "on" | "off" | "unknown", restorable: string[], files?: string[], undo?: string, commands?: fileHistory.CommandFacts[] }
 
 type RewindRequestV1 = { userMessageId: string, mode: string, instructions?: string, dryRun?: bool, filePath?: string, undo?: bool }
 
-type RewindReceiptV1 = { outcome: string, mode: string, refusal?: string, detail?: string, dryRun?: bool, code?: rewindStats.CodeStats, conversation?: json.Value }
+type RewindReceiptV1 = { outcome: string, refusal?: string, detail?: string, dryRun?: bool, code?: rewindStats.CodeStats, conversation?: json.Value }
 
 type CrewmateControlReceiptV1 = { outcome: "applied" | "refused", detail?: string }
 
@@ -145,25 +133,6 @@ type OpenaiCreditsV1 = { hasCredits: bool, unlimited: bool, balance?: string, ob
 
 type OpenaiObservedUsageV1 = { windowsAtMs?: int, primary?: OpenaiObservedBandV1, secondary?: OpenaiObservedBandV1, credits?: OpenaiCreditsV1 }
 
-type JevFailureV1 = { status?: int, detail: string, requestId?: string }
-
-type JevFactsV1 = {
-  road?: "official" | "openrouter",
-  lastCostUsd?: float | null,
-  lastRequestId?: string | null,
-  lastFailure?: JevFailureV1,
-  spendUsd: float,
-  calls: int,
-  attempts: int,
-  inputTokens: int,
-  unconfirmedCharges: int,
-  holdUntilMs: int,
-  refusals: int,
-  lastAnsweredAtMs: int | null,
-  lastModel: string | null,
-  status: { kind: string, words: string }
-}
-
 type UsageFactsV1 = {
   totalCostUSD: float,
   totalAPIDurationMs: int,
@@ -180,13 +149,13 @@ type UsageFactsV1 = {
   context?: ContextFactsV1,
   limitWarning?: LimitWarningFactV1 | null,
   openaiObserved?: OpenaiObservedUsageV1,
+  slotsObserved?: providerUsageSlots.SlotReading[],
   anthropicWindow?: AnthropicWindowFactV1,
   anthropicObserved?: AnthropicObservedUsageV1,
   openaiWindow?: OpenaiWindowFactV1,
   geminiWindow?: LaneWindowFactV1,
   openrouterWindow?: LaneWindowFactV1,
-  huggingfaceWindow?: LaneWindowFactV1,
-  jev?: JevFactsV1
+  huggingfaceWindow?: LaneWindowFactV1
 }
 
 type LspServerFactV1 = { name: string, state: string, error?: string, restarts: int, generation: int }
@@ -197,7 +166,7 @@ type LspFactsV1 =
   | { manager: "pending", servers: LspServerFactV1[], startError?: string }
   | { manager: "success", servers: LspServerFactV1[], startError?: string }
 
-type OpenaiWindowFactV1 = { source: "chatgpt-subscription" | "api-key", resetsAtMs: int, observedAtMs: int, state?: "clear" }
+type OpenaiWindowFactV1 = { source: "chatgpt-subscription" | "api-key", resetsAtMs: int, observedAtMs: int, state?: "clear", limit?: string }
 
 type LaneWindowFactV1 = { resetsAtMs: int, observedAtMs: int }
 
@@ -207,7 +176,11 @@ type SkillsRosterEntryV1 = { name: string, description: string, state?: "invocab
 
 type SkillsRosterV1 = { skills: SkillsRosterEntryV1[] }
 
-type McpRosterEntryV1 = { name: string, type: string, proxy?: bool, toolCount?: int, addedAt?: int, signingIn?: bool, authorizationUrl?: string, error?: string }
+type McpPromptV1 = { name: string, description: string, args: { name: string, required: bool }[] }
+
+type McpResourceV1 = { uri: string, name: string }
+
+type McpRosterEntryV1 = { name: string, type: string, proxy?: bool, toolCount?: int, prompts?: McpPromptV1[], resources?: McpResourceV1[], addedAt?: int, signingIn?: bool, authorizationUrl?: string, error?: string, offer?: mcpServerRecords.Offer }
 
 type McpRosterV1 = { clients: McpRosterEntryV1[] }
 
@@ -232,9 +205,10 @@ type WorkRowV1 = {
   pause?: crewmatePause.Pause,
   id: string,
   agentId?: string,
-  kind: "workflow" | "agent" | "shell" | "monitor",
+  kind: "workflow" | "agent" | "shell" | "monitor" | "service",
   name: string,
   status: string,
+  endsWithChat?: bool,
   startTime: int,
   endTime?: int,
   restedMs?: int,
@@ -320,11 +294,9 @@ type WorkRosterV1 = {
   missionCard?: MissionCardFactV1 | null,
   samples?: SampleRowV1[],
   machines?: MachinesFactV1,
-  reported?: bool,
-  gone?: bool,
   pauseGate?: PauseGateFactsV1
 }
 
 type WorkspaceFactsV1 = { cwd: string, originalCwd: string, projectRoot: string }
 
-type PermissionModeReceiptV1 = { outcome: "applied" | "refused" | "noop", detail?: string }
+type PermissionModeReceiptV1 = { outcome: "applied" | "refused" | "noop" }

@@ -26,7 +26,7 @@ door function now(): float uses clock {
 
 function typed(value: string): pilotUi.Input {
   for (const c of value) {
-    const code = c.codePointAt(0) ?? 0
+    const code = c.codePointAt(0)
     if (code < 32 || (code >= 127 && code <= 159) || (code >= 0xf700 && code <= 0xf8ff)) { return { key: "other" } }
   }
   return value == "" ? { key: "other" } : { key: "text", text: value }

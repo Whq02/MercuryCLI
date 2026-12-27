@@ -1,0 +1,100 @@
+type Mentioned = { kind: "open", file: judgedFile.File } | { kind: "denied", why: string }
+
+type Tree = { root: string, place: string }
+
+function decided(path: string, place: string, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell, random {
+  return filesystem.checkReadPermissionForTool({ name: namesRead.READ_TOOL_NAME, path }, null, context, [path, place])
+}
+
+function decidedNow(path: string, place: string): permissions.PermissionResult uses files, shell, random {
+  return decided(path, place, permissionDoor.toolPermissionContext())
+}
+
+function judged(tool: filesystem.ToolLike, given: json.Value, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell, random {
+  const path = tool.path
+  if (path == null || target.isRemotePath(path)) {
+    return filesystem.checkReadPermissionForTool(tool, given, context)
+  }
+  const place = personFile.resting(path)
+  const decision = filesystem.checkReadPermissionForTool(tool, given, context, place == path ? [] : [path, place])
+  if (decision.behavior != "deny") {
+    toolHooks.seenAt(context.judgement ?? "", path, place)
+  }
+  return decision
+}
+
+function opened(use: tool.Use, path: string, additional: bool): judgedFile.File uses files, shell, random fails tools.Refused {
+  const held = toolHooks.heldPlace(use.seat, use.id, path)
+  const place = personFile.resting(path)
+  if (held != place) {
+    const decision = decidedNow(path, place)
+    if (decision.behavior == "deny" || decision.behavior == "ask" && (additional || held != null)) {
+      fail tools.Refused { why: held == null ? decision.message : filesFile.readElsewhere(path, held, place) }
+    }
+  }
+  return judgedFile.at(path, personFile.reached(place))
+}
+
+function allowed(path: string): judgedFile.File | null uses files, shell, random {
+  const place = personFile.resting(path)
+  return decidedNow(path, place).behavior == "allow" ? judgedFile.at(path, personFile.reached(place)) : null
+}
+
+function readable(cwd: string): astScope.Readable uses files, shell {
+  const context = permissionDoor.toolPermissionContext()
+  const denied = filesystem.ruleMatcherFor(context, "read", "deny", null)
+  const open = permissionMode.modeBypassesPermissions(context.mode)
+  if (denied == null) {
+    return (abs, _throughLink) => (open || protectedPaths.mercurySecretPath(abs, cwd) == null) && filesystem.matchingRuleForInput(abs, context, "read", "deny") == null
+  }
+  const rules = filesystem.ruleMatcherFor(context, "read", "deny", filesystem.getResolvedWorkingDirPaths(cwd)) ?? denied
+  return (abs, throughLink) => (open || protectedPaths.mercurySecretPath(abs, cwd) == null) && filesystem.matchRules(rules, abs, false).length == 0 && (!throughLink || decided(abs, personFile.resting(abs), context).behavior != "deny")
+}
+
+function tree(root: string): Tree uses files {
+  return { root, place: personFile.resting(root) }
+}
+
+function inTree(tree: Tree, rel: string, throughLink: bool): judgedFile.File uses files, shell {
+  const style = filesPath.style()
+  const path = paths.join(style, tree.root, rel)
+  const place = throughLink ? personFile.resting(path) : paths.join(style, tree.place, rel)
+  if (throughLink && denial(path, place) != null) {
+    fail files.Denied { path, code: "EACCES" }
+  }
+  return judgedFile.at(path, place)
+}
+
+function beside(file: judgedFile.File, ending: string): judgedFile.File | null uses files, shell, random fails tools.Refused {
+  const path = `${file.place}${ending}`
+  if (!folders.exists(path)) {
+    return null
+  }
+  const place = personFile.resting(path)
+  const decision = place == path ? null : decidedNow(path, place)
+  if (decision != null && decision.behavior != "allow") {
+    fail tools.Refused { why: decision.message }
+  }
+  return judgedFile.at(path, place)
+}
+
+function denial(path: string, place: string): permissions.PermissionRule | null uses files, shell {
+  const context = permissionDoor.toolPermissionContext()
+  const rules = [path, place].concat(fsOperations.getPathsForPermissionCheck(path, null)).map(form => filesystem.matchingRuleForInput(form, context, "read", "deny"))
+  return rules.find(rule => rule != null)
+}
+
+function mentioned(path: string): Mentioned uses files, shell {
+  const place = personFile.resting(path)
+  const rule = denial(path, place)
+  return rule == null ? { kind: "open", file: judgedFile.at(path, place) } : { kind: "denied", why: ruleReason.ruleSentence(`Reading ${path}`, "deny", rule) }
+}
+
+function again(path: string, before: string | null): judgedFile.File | null uses files, shell, random {
+  const place = personFile.resting(path)
+  const led = before != null && before != place
+  if (denial(path, place) != null || led && decidedNow(path, place).behavior != "allow") {
+    return null
+  }
+  return judgedFile.at(path, personFile.reached(place))
+}

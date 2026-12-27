@@ -1,8 +1,8 @@
 const REFUSED_LINGER_MS = 2000
 const HEAD_CAP_BYTES = 16384
 const KEEP_ALIVE_MS = 5000
-const STOP_CHECK_MS = 250
 const RECEIVE_BYTES = 65536
+const SEND_BYTES = 65536
 const SEND_WITHIN_MS = 30000
 
 type Wire = { fd: int, held: int[], ended: bool }
@@ -60,7 +60,7 @@ function refusalBytes(status: string, words: string): string {
 function refuse(fd: int, status: string, words: string, port: int) uses files, shell, random, screen, network, clock {
   debugLog.logForDebugging(`[phone-door] refused a connection from port ${port}: ${words}`, "debug")
   try {
-    network.send(fd, refusalBytes(status, words).bytes(), REFUSED_LINGER_MS)
+    network.sendText(fd, refusalBytes(status, words), REFUSED_LINGER_MS)
     const until = clock.awake() + REFUSED_LINGER_MS
     while (clock.awake() < until) {
       const heard = network.receive(fd, RECEIVE_BYTES, until - clock.awake())
@@ -82,16 +82,28 @@ function headEnd(bytes: int[]): int {
   return -1
 }
 
-function more(mut w: Wire, limitMs: int, stopped?: () => bool): bool uses network, clock {
+function more(mut w: Wire, limitMs: int, open?: (ticket: int) => bool): bool uses network, clock {
   const had = w.held.length
   const until = clock.awake() + limitMs
   while (!w.ended && w.held.length == had) {
     const left = until - clock.awake()
-    if (left <= 0 || (stopped != null && stopped())) {
+    if (left <= 0) {
       w.ended = true
       return false
     }
-    moreWithin(w, stopped != null && left > STOP_CHECK_MS ? STOP_CHECK_MS : left)
+    if (open == null) {
+      moreWithin(w, left)
+      continue
+    }
+    const ticket = jobs.signal()
+    if (!open(ticket) || !network.wakes(ticket, w.fd)) {
+      w.ended = true
+      return false
+    }
+    moreWithin(w, 0)
+    if (!w.ended && w.held.length == had) {
+      clock.wait(ticket, left)
+    }
   }
   return !w.ended
 }
@@ -140,14 +152,14 @@ function all(r: Request, name: string): string[] {
   return found
 }
 
-function readRequest(mut w: Wire, idleMs: int, bodyCap: int, stopped?: () => bool): Read uses network, clock {
+function readRequest(mut w: Wire, idleMs: int, bodyCap: int, open?: (ticket: int) => bool): Read uses network, clock {
   let end = headEnd(w.held)
   const until = clock.awake() + idleMs
   while (end < 0) {
     if (w.held.length > HEAD_CAP_BYTES) {
       return { kind: "bad", status: 431 }
     }
-    if (clock.awake() >= until || !more(w, until - clock.awake(), stopped)) {
+    if (clock.awake() >= until || !more(w, until - clock.awake(), open)) {
       return { kind: "ended" }
     }
     end = headEnd(w.held)
@@ -184,22 +196,25 @@ function readRequest(mut w: Wire, idleMs: int, bodyCap: int, stopped?: () => boo
     while (true) {
       let line = lineEnd(w.held)
       while (line < 0) {
-        if (!more(w, idleMs, stopped)) return { kind: "ended" }
+        if (w.held.length > HEAD_CAP_BYTES) return { kind: "bad", status: 400 }
+        if (!more(w, idleMs, open)) return { kind: "ended" }
         line = lineEnd(w.held)
       }
       const size = int(String.fromCharCode(...w.held.slice(0, line - 2)).split(";")[0].trim(), 16) ?? -1
       if (size < 0) {
         return { kind: "bad", status: 400 }
       }
+      if (size > bodyCap - body.length) {
+        r.oversize = true
+        r.close = true
+        w.held = []
+        return { kind: "request", request: r }
+      }
       w.held = w.held.slice(line)
       while (w.held.length < size + 2) {
-        if (!more(w, idleMs, stopped)) return { kind: "ended" }
+        if (!more(w, idleMs, open)) return { kind: "ended" }
       }
-      if (body.length + size <= bodyCap) {
-        for (const b of w.held.slice(0, size)) body.push(b)
-      } else {
-        r.oversize = true
-      }
+      for (const b of w.held.slice(0, size)) body.push(b)
       w.held = w.held.slice(size + 2)
       if (size == 0) {
         break
@@ -207,7 +222,7 @@ function readRequest(mut w: Wire, idleMs: int, bodyCap: int, stopped?: () => boo
     }
   } else {
     while (w.held.length < length) {
-      if (!more(w, idleMs, stopped)) return { kind: "ended" }
+      if (!more(w, idleMs, open)) return { kind: "ended" }
       if (w.held.length > bodyCap && w.held.length < length) {
         r.oversize = true
         w.held = []
@@ -274,8 +289,11 @@ function written(fd: int, a: Answer, method: string, now: int): bool uses networ
   }
   const head = headOf(a.status, headers)
   const body = !chunked ? a.body : a.body.length == 0 ? "0\r\n\r\n" : `${a.body.length.toString(16)}\r\n${a.body}\r\n0\r\n\r\n`
+  const bytes = method == "HEAD" || bodiless ? head : head + body
   try {
-    network.send(fd, (method == "HEAD" || bodiless ? head : head + body).bytes(), SEND_WITHIN_MS)
+    for (let at = 0; at < bytes.length; at += SEND_BYTES) {
+      network.sendText(fd, bytes.slice(at, at + SEND_BYTES), SEND_WITHIN_MS)
+    }
     return true
   } catch (e: Closed | TimedOut) {
     return false

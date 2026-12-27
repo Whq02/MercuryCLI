@@ -43,7 +43,7 @@ function projectActivity(rows: contracts.ConcourseRowV1[], current: bootCardFact
     }
     out.push(p)
   }
-  return out.sort((a, b) => activityOf(b) != activityOf(a) ? activityOf(b) - activityOf(a) : contracts.localeCompare(a.name, b.name))
+  return out.sort((a, b) => activityOf(b) != activityOf(a) ? activityOf(b) - activityOf(a) : tools.localeOrder(a.name, b.name))
 }
 
 function elsewhereLine(p: contracts.ConcourseElsewhereV1): string {

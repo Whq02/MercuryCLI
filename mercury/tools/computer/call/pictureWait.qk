@@ -1,0 +1,70 @@
+type Watch = { engine: ocr.OcrEngine | null, words: string, begunAt: clock.Awake, changedAt: clock.Awake, lookedAt: clock.Awake | null, stale: bool, silent: bool, calm: bool, stirs: int }
+
+const READ_MS = 1500
+const READ_MOST_MS = 6000
+const READ_GAP_MS = 1000
+const FIRST_ROUND_MS = 400
+const FIRST_READ_MS = 1500
+const LONG_WAIT_MS = 10000
+const STILL_LEAST_MS = 5000
+const STILL_PART = 0.1
+const STIRS = 3
+
+function begun(): Watch uses clock {
+  return { engine: null, words: "", begunAt: clock.awake(), changedAt: clock.awake(), lookedAt: null, stale: true, silent: false, calm: false, stirs: 0 }
+}
+
+function noted(mut watch: Watch, tree: desktopDriver.DesktopTree, changed: bool) uses clock {
+  const words = tree.elements.map(element => `${element.title ?? ""} ${element.value ?? ""}`).join(" ")
+  if (changed) {
+    watch.stale = true
+    watch.stirs += 1
+    watch.silent = watch.silent || (words == watch.words && (watch.calm || watch.stirs >= STIRS))
+    watch.changedAt = clock.awake()
+  }
+  watch.words = words
+}
+
+function rounded(mut watch: Watch, changed: bool) {
+  watch.calm = watch.calm || !changed
+}
+
+function roundMs(watch: Watch | null, most: int): int {
+  return watch == null || watch.lookedAt != null ? most : FIRST_ROUND_MS
+}
+
+function shows(mut watch: Watch, driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, until: waitCondition.WaitCondition, left: int): bool uses files, shell, clock, screen, random {
+  const last = watch.lookedAt
+  const from = clock.awake()
+  const early = last == null && !watch.calm && left > 0 && from - watch.begunAt < FIRST_READ_MS
+  if (!watch.stale || early || (last != null && from - last < READ_GAP_MS)) {
+    return false
+  }
+  const most = max(READ_MS, min(READ_MOST_MS, left + READ_MS))
+  const engine = watch.engine ?? ocr.resolveOcrEngine(ocr.millis() + most)
+  if (watch.engine == null) {
+    desktopRecord.fact("reader", json.stringify(engine.kind), from)
+  }
+  watch.engine = engine
+  if (engine.kind == "unavailable") {
+    return false
+  }
+  const shot = driver.captureWindow(app, null, 0, 0)
+  if (shot.state != "ok") {
+    return false
+  }
+  watch.stale = false
+  const reads = clock.awake()
+  const text = ocr.wordsIn(engine, shot.value.png, most)
+  desktopRecord.fact("words", json.stringify(text), reads)
+  watch.lookedAt = clock.awake()
+  let lines: desktopDriver.DesktopTreeElement[] = []
+  for (const title of text.split("\n")) {
+    lines.push({ depth: 0, role: "AXStaticText", title, value: null, frame: null })
+  }
+  return waitCondition.waitConditionPassed(until, app, { elements: lines, truncated: false, reason: null })
+}
+
+function over(watch: Watch, app: desktopDriver.DesktopApplication, limit: int): bool uses clock {
+  return watch.silent && limit >= LONG_WAIT_MS && watch.engine?.kind == "unavailable" && !fastRoad.isBrowserApplication(app) && clock.awake() - watch.changedAt >= max(STILL_LEAST_MS, Math.trunc(limit * STILL_PART))
+}

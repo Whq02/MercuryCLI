@@ -93,7 +93,7 @@ function press(s: State, key: keys.Key, columns: int, termRows: int, now: int): 
       return { state: { ...s, filterMode: false }, rescan: false }
     }
     if (key.name == "backspace" || key.name == "delete") {
-      return { state: { ...s, filter: s.filter.slice(0, -1) }, rescan: false }
+      return { state: { ...s, filter: s.filter.slice(0, grapheme.previous(s.filter, s.filter.length)) }, rescan: false }
     }
     if (typed != "" || (key.name == "paste" && key.text != "")) {
       return { state: { ...s, filter: s.filter + key.text }, rescan: false }

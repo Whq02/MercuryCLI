@@ -1,12 +1,11 @@
 const SIZED_IMAGE_CACHE_BYTES = 64 * 1024 * 1024
 const LEFT_OUT_MEMO_CAP = 2048
-const HEADER_PREFIX_CHARS = 96 * 1024
 const MANY = regex.compile("many[- ]images?", "i")
 const SIDE = regex.compile(">\\s*(\\d{3,5})(?:\\s*x\\s*(\\d{3,5}))?\\s*(?:px|pixels)\\b", "i")
 const STATED = regex.compile(":\\s*(\\d{3,5})\\s*(?:px|pixels)\\b", "i")
 
 type Fit = { history: dialog.Turn[], images: int, sized: int, leftOut: int, sidePx: int }
-type Context = { model: string, owner: string, images: int, limits: mediaLimits.ImageLimits, sidePx: int | null }
+type Context = { model: string, owner: string, images: int, limits: mediaLimits.ImageLimits, sidePx: int | null, toolCaps: imageResizer.Caps, inputCaps: imageResizer.Caps }
 type Edit = { block: dialog.Block, side: int }
 
 let sized: Map<string, dialog.Picture> = new Map()
@@ -66,8 +65,7 @@ function statedManyImageLimit(sentence: string): int | null {
 
 function statedIn(turns: dialog.Turn[]): int | null {
   let smallest: int | null = null
-  for (const turn of turns) {
-    if (turn.role != "assistant" || turn.apiError != true) continue
+  for (const turn of stepMemory.those("replies that failed", turns, turn => turn.role == "assistant" && turn.apiError == true)) {
     const stated = turn.imageSidePx
     if (stated == null || !(smallest == null || stated < smallest)) {
       continue
@@ -89,18 +87,13 @@ function resultCount(part: dialog.Part): int {
 
 function countImages(turns: dialog.Turn[]): int {
   let count = 0
-  for (const turn of turns) {
-    if (turn.role != "user") continue
-    for (const part of turn.parts) {
+  for (const at of imageRequestFit.picturePlaces(turns)) {
+    if (turns[at].role != "user") continue
+    for (const part of turns[at].parts) {
       count += part.kind == "image" ? 1 : resultCount(part)
     }
   }
   return count
-}
-
-function dimensions(data: string): imageResizer.Size | null {
-  const head = wirebase64.decode(data.slice(0, HEADER_PREFIX_CHARS))
-  return head == null ? null : imageResizer.readDimensions(fromCharCode(...head))
 }
 
 function sizeImage(ctx: Context, image: dialog.Picture, tool: bool): Edit | null uses shell {
@@ -108,19 +101,19 @@ function sizeImage(ctx: Context, image: dialog.Picture, tool: bool): Edit | null
   let side = ctx.sidePx
   let digest = ""
   if (knownLength(data.length)) {
-    digest = hash.sha256Hex(data)
+    digest = pictureFacts.digest(data)
     const held = remembered(ctx.owner, digest)
     if (held != null && (side == null || held < side)) side = held
   }
   const options: imageResizer.ResizeOptions = { model: ctx.model, imagesInRequest: ctx.images, role: tool ? "tool-result" : "input", sidePx: side }
-  const caps = imageResizer.resolveCaps(options)
-  const dims = dimensions(data)
+  const caps = side == ctx.sidePx ? (tool ? ctx.toolCaps : ctx.inputCaps) : imageResizer.resolveCaps(options)
+  const dims = pictureFacts.size(data)
   if (dims == null) {
     if (side == null || ctx.limits.manyImages == null || ctx.images <= ctx.limits.manyImages.threshold) return null
     return { block: { kind: "text", text: attachmentNotes.unreadableRequestImage(image.media, side, ctx.images) }, side }
   }
   if (imageResizer.fitDimensions(dims.width, dims.height, caps) == null && data.length <= (caps.rawBytes / 3) * 4) return null
-  if (digest == "") digest = hash.sha256Hex(data)
+  if (digest == "") digest = pictureFacts.digest(data)
   const edge = side ?? max(dims.width, dims.height)
   const patches = caps.patches == null ? "none" : `${caps.patches.patchPx}x${caps.patches.count}`
   const key = `${ctx.limits.family}:${edge}:${caps.longEdgePx}:${caps.rawBytes}:${patches}:${data.length}:${digest}`
@@ -134,7 +127,7 @@ function sizeImage(ctx: Context, image: dialog.Picture, tool: bool): Edit | null
     if (bytes != null) {
       const raw = fromCharCode(...bytes)
       try {
-        const output = nativeImage.fitted(raw, image.media.split("/").at(1) ?? "png", options)
+        const output = pictureFit.forModel(raw, options)
         const picture: dialog.Picture = { media: `image/${output.mediaType}`, data: wirebase64.encodeText(output.buffer) }
         rememberSized(key, picture)
         remember(ctx.owner, digest, data.length, edge)
@@ -190,8 +183,8 @@ function toolImages(ctx: Context, part: dialog.Part, mut fit: Fit): dialog.Part 
     blocks.push(sizedBlock)
     if (sizedBlock.kind == "image") {
       images.push({ media: sizedBlock.media, data: sizedBlock.data })
-      const original = dimensions(block.data)
-      const displayed = dimensions(sizedBlock.data)
+      const original = pictureFacts.size(block.data)
+      const displayed = pictureFacts.size(sizedBlock.data)
       if (original != null && displayed != null) {
         const note = imageResizer.createImageMetadataText({ originalWidth: original.width, originalHeight: original.height, displayWidth: displayed.width, displayHeight: displayed.height }, "", { index: ordinal, count })
         if (note != "") notes.push(note)
@@ -213,7 +206,7 @@ function fitImagesToRequestCap(history: dialog.Turn[], model: string, owner: str
   if (images == 0) return fit
   const limits = imageResizer.imageLimitsForModel(model)
   const side = imageResizer.requestImageSidePx(limits, images, stated)
-  const ctx: Context = { owner, model, images, limits, sidePx: side }
+  const ctx: Context = { owner, model, images, limits, sidePx: side, toolCaps: imageResizer.resolveCaps({ model, imagesInRequest: images, role: "tool-result", sidePx: side }), inputCaps: imageResizer.resolveCaps({ model, imagesInRequest: images, role: "input", sidePx: side }) }
   for (let i = 0; i < history.length; i += 1) {
     const turn = history[i]
     if (turn.role != "user") continue
@@ -241,7 +234,7 @@ function leftOutReceipt(fit: Fit): dialog.Part {
   fields.set("count", fit.leftOut)
   fields.set("images", fit.images)
   fields.set("sidePx", fit.sidePx)
-  return { kind: "text", id: "", text: "", meta: true, attachment: "images_left_out", fields: entryCodec.value(fields) }
+  return { kind: "text", id: "", text: "", meta: true, attachment: "images_left_out", fields: jsonvalue.map(fields) }
 }
 
 function leftOutMarked(history: dialog.Turn[]): bool {

@@ -1,3 +1,4 @@
+const PROJECTS_CHECKED = 8
 const CRLF_RUN = regex.compile("[\\r\\n]+", "g")
 
 type CheckOutcome = { result: ideResult.Note, outcome: string, resultCount: int, fileCount: int }
@@ -26,12 +27,17 @@ function projectCheck(given: string[], root: string, use: tool.Use): CheckOutcom
   let lines: ideResult.Note[] = []
   let failures: ideResult.Note[] = []
   let shown: string[] = []
+  let told: Map<string, bool> = new Map()
   let errors = 0
   let warnings = 0
   let partial = 0
   let failed = false
   let scope = workspaceScope.scopeFor(use.seat, given)
-  for (const path of given.length > 0 ? given : [root]) {
+  const found = given.length > 0 ? [] : checkPlans.projectsIn(root, scope)
+  if (found.length > PROJECTS_CHECKED) {
+    skipped.push(ideWorkspaceText.checkMoreProjects(found.slice(PROJECTS_CHECKED).map(dir => keyOrDot(root, dir))))
+  }
+  for (const path of given.length > 0 ? given : found.length > 0 ? found.slice(0, PROJECTS_CHECKED) : [root]) {
     try {
       const before = skipped.length
       const real = files.realpath(path) catch {
@@ -52,7 +58,7 @@ function projectCheck(given: string[], root: string, use: tool.Use): CheckOutcom
   }
   for (const plan of plans.values()) {
     const command = checkPlans.commandLine(plan)
-    const label = `${keyOrDot(root, plan.cwd)}: ${command}`
+    const label = `${keyOrDot(root, plan.cwd)}: ${plan.own ?? command}`
     const missingTool = plan.missing
     if (missingTool != null) {
       skipped.push(ideResult.join(ideResult.verbatim(label), " \u{2014} ", missingTool))
@@ -63,7 +69,7 @@ function projectCheck(given: string[], root: string, use: tool.Use): CheckOutcom
       skipped.push(ideResult.verbatim(`${label} \u{2014} ${fault}`))
       continue
     }
-    const result = checkCommand.checkCommand(command, plan.cwd, use)
+    const result = plan.own != null ? checkCommand.ownCheck(plan, use.seat) : checkCommand.checkCommand(command, plan.cwd, use)
     const code = result.code
     if (code == null) {
       const missing = result.incomplete
@@ -90,10 +96,17 @@ function projectCheck(given: string[], root: string, use: tool.Use): CheckOutcom
     let anyError = false
     for (const row of found.rows) {
       const display = opsShared.displayPathFor(root, resolvedFrom(origin, row.file))
+      const severity = wirecore.number(row.item, "severity")
+      const line = opsShared.formatDiagnosticLine(display, row.item)
+      const finding = json.stringify([display, wirecore.at(row.item, "range"), wirecore.at(row.item, "message")])
+      if (told.has(finding)) {
+        anyError = anyError || severity == 1
+        continue
+      }
+      told.set(finding, true)
       if (!shown.includes(display)) {
         shown.push(display)
       }
-      const severity = wirecore.number(row.item, "severity")
       if (severity == 2) {
         warnings += 1
       }
@@ -101,7 +114,7 @@ function projectCheck(given: string[], root: string, use: tool.Use): CheckOutcom
         errors += 1
         anyError = true
       }
-      lines.push(ideResult.verbatim(`  ${opsShared.formatDiagnosticLine(display, row.item)}`))
+      lines.push(ideResult.verbatim(`  ${line}`))
     }
     const missing = result.incomplete ?? found.incomplete
     if (missing != null) {

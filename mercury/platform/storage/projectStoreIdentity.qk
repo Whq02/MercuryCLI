@@ -1,20 +1,28 @@
 type StoreDirectoryIdentity = { canonical: string, key: string, exists: bool }
 
-function resolveDirectoryIdentity(dir: string): StoreDirectoryIdentity uses files {
-  const canonical = paths.normalize(gitRoot.style(), dir)
+function directoryAt(canonical: string): StoreDirectoryIdentity uses files {
   return { canonical, key: `path:${canonical}`, exists: folders.folder(canonical) }
 }
 
+function resolveDirectoryIdentity(dir: string): StoreDirectoryIdentity uses files {
+  return directoryAt(paths.normalize(filesPath.style(), dir))
+}
+
+function projectPath(dir: string, fold: (dir: string) => string uses files): string uses files {
+  const first = paths.normalize(filesPath.style(), fold(dir))
+  const canonical = fold(first)
+  return canonical == first ? first : paths.normalize(filesPath.style(), canonical)
+}
+
 function projectDirectoryIdentity(dir: string, fold: (dir: string) => string uses files): StoreDirectoryIdentity uses files {
-  const first = resolveDirectoryIdentity(fold(dir))
-  const canonical = fold(first.canonical)
-  return canonical == first.canonical ? first : resolveDirectoryIdentity(canonical)
+  return directoryAt(projectPath(dir, fold))
 }
 
 type StoreSpellingRules = {
   fold: ((dir: string) => string uses files),
   slugMatches: ((name: string, spelling: string) => bool),
   ownBody: bool,
+  descendantsOnly?: bool,
 }
 
 const TRANSCRIPT_NAME = regex.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jsonl$", "i")
@@ -25,7 +33,7 @@ const CWD_HEAD_BYTES = 65536
 const CARD_FILE = "project.json"
 
 function cardDir(store: string): string | null uses files {
-  const text = files.read(paths.join(gitRoot.style(), store, CARD_FILE)) catch {
+  const text = files.read(paths.join(filesPath.style(), store, CARD_FILE)) catch {
     return null
   }
   const card = json.parse(text) catch {
@@ -35,39 +43,51 @@ function cardDir(store: string): string | null uses files {
   return dir == "" ? null : dir
 }
 
-function newestTranscriptCwd(store: string): string | null uses files {
+type Address = { spelling: string, file: string, stamp: string, folder: string }
+
+function newestTranscript(store: string, folder: string): Address | null uses files {
   const names = files.list(store) catch {
     return null
   }
   let newest = ""
   let newestAt = 0
+  let marked = ""
+  let chats = 0
+  let single = true
   for (const entry of names) {
+    if (entry.name == CARD_FILE) single = false
     if (!regex.test(TRANSCRIPT_NAME, entry.name)) {
       continue
     }
-    const file = paths.join(gitRoot.style(), store, entry.name)
+    chats += 1
+    const file = paths.join(filesPath.style(), store, entry.name)
     const facts = files.stat(file) catch {
       continue
     }
     if (facts.size > 0 && (newest == "" || facts.modified > newestAt)) {
-      newest = file
+      newest = entry.name
       newestAt = facts.modified
+      marked = fileStamp.of(facts)
     }
   }
   if (newest == "") {
     return null
   }
-  const fast = files.part(newest, 0, CWD_HEAD_FAST_BYTES) catch {
+  const spelling = transcriptCwd(paths.join(filesPath.style(), store, newest))
+  return spelling == null ? null : { spelling, file: newest, stamp: marked, folder: single && chats == 1 ? folder : "" }
+}
+
+function transcriptCwd(newest: string): string | null uses files {
+  let head = files.part(newest, 0, CWD_HEAD_FAST_BYTES) catch {
     return null
   }
-  let head = fast
-  if (regex.find(CWD_FIELD, head, 0) == null && fast.length >= CWD_HEAD_FAST_BYTES) {
-    const full = files.part(newest, 0, CWD_HEAD_BYTES) catch {
+  let m = regex.find(CWD_FIELD, head, 0)
+  if (m == null && head.length >= CWD_HEAD_FAST_BYTES) {
+    head = files.part(newest, 0, CWD_HEAD_BYTES) catch {
       return null
     }
-    head = full
+    m = regex.find(CWD_FIELD, head, 0)
   }
-  const m = regex.find(CWD_FIELD, head, 0)
   if (m == null) {
     return null
   }
@@ -77,15 +97,24 @@ function newestTranscriptCwd(store: string): string | null uses files {
   return (quoted != null && quoted.kind == "string") ? quoted : null
 }
 
+function addressAt(store: string): Address | null uses files {
+  const card = fileStamp.at(`${store}/${CARD_FILE}`)
+  const spelling = cardDir(store)
+  return spelling == null ? newestTranscript(store, fileStamp.at(store)) : { spelling, file: CARD_FILE, stamp: card, folder: "" }
+}
+
+function verified(store: string, prior: Address): bool uses files {
+  if (prior.file != CARD_FILE && (prior.folder == "" || !regex.test(TRANSCRIPT_NAME, prior.file) || fileStamp.at(store) != prior.folder)) {
+    return false
+  }
+  return prior.stamp != "" && fileStamp.at(`${store}/${prior.file}`) == prior.stamp
+}
+
 function spellingBody(name: string, rules: StoreSpellingRules): string | null {
   if (rules.ownBody) {
     return name
   }
   return regex.test(SLUG_TAIL, name) ? name.slice(0, name.length - 9) : null
-}
-
-function letter(c: string): bool {
-  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
 }
 
 function caseVariantSpelling(name: string, canonical: string, rules: StoreSpellingRules): string | null {
@@ -97,7 +126,7 @@ function caseVariantSpelling(name: string, canonical: string, rules: StoreSpelli
   for (let i = 0; i < canonical.length; i += 1) {
     const own = canonical[i]
     const theirs = body[i]
-    if (letter(own)) {
+    if (asciiKinds.letterText(own)) {
       if (theirs.toLowerCase() != own.toLowerCase()) {
         return null
       }
@@ -125,63 +154,63 @@ function sameIdentity(spelling: string, identity: StoreDirectoryIdentity, rules:
   if (spelling == identity.canonical) {
     return true
   }
-  return projectDirectoryIdentity(spelling, rules.fold).key == identity.key
+  if (rules.descendantsOnly == true && !paths.normalize(filesPath.style(), spelling).startsWith(identity.canonical)) {
+    return false
+  }
+  return projectPath(spelling, rules.fold) == identity.canonical
 }
 
-function storeOwnsIdentity(store: string, name: string, identity: StoreDirectoryIdentity, rules: StoreSpellingRules): bool uses files {
-  const recorded = cardDir(store)
-  if (recorded != null) {
-    return sameIdentity(recorded, identity, rules)
+function ownsAddress(address: Address | null, name: string, identity: StoreDirectoryIdentity, rules: StoreSpellingRules): bool uses files {
+  if (address != null && address.file == CARD_FILE) {
+    return sameIdentity(address.spelling, identity, rules)
   }
   const variant = caseVariantSpelling(name, identity.canonical, rules)
-  if (variant != null && keyedBySpelling(name, variant, rules) && sameIdentity(variant, identity, rules)) {
+  if (variant != null && sameIdentity(variant, identity, rules) && keyedBySpelling(name, variant, rules)) {
     return true
   }
-  const cwd = newestTranscriptCwd(store)
-  return cwd != null && keyedBySpelling(name, cwd, rules) && sameIdentity(cwd, identity, rules)
+  return address != null && sameIdentity(address.spelling, identity, rules) && keyedBySpelling(name, address.spelling, rules)
 }
 
 function olderSpellingStore(projects: string, identity: StoreDirectoryIdentity, candidate: string, rules: StoreSpellingRules): string | null uses files {
-  const entries = files.list(projects) catch {
-    return null
-  }
+  let publishing = true
   let chosen = ""
   let chosenAt = 0
-  for (const entry of entries) {
-    const name = entry.name
-    if (name == candidate || spellingBody(name, rules) == null) {
-      continue
-    }
-    if (entry.kind != "folder" && entry.kind != "link") {
-      continue
-    }
-    const store = paths.join(gitRoot.style(), projects, name)
-    if (entry.kind == "link") {
-      const target = files.stat(store) catch {
+  for (const group of projectLookups.groups(projects, "address")) {
+    let known: Map<string, Address> = new Map()
+    projectLookups.read(group, known)
+    let next: Map<string, Address> = new Map()
+    for (const name of group.names) {
+      const prior = known.get(name)
+      if (name == candidate || spellingBody(name, rules) == null) {
+        if (prior != null) next.set(name, prior)
         continue
       }
-      if (target.kind != "folder") {
+      const store = paths.join(filesPath.style(), projects, name)
+      const hit = prior != null && verified(store, prior)
+      const address = hit ? prior : addressAt(store)
+      if (address != null && address.stamp != "" && (address.file == CARD_FILE || address.folder != "")) {
+        next.set(name, address)
+      }
+      if (!ownsAddress(address, name, identity, rules) || hit && !ownsAddress(addressAt(store), name, identity, rules)) {
         continue
       }
+      const facts = files.stat(store) catch {
+        continue
+      }
+      if (facts.kind == "folder" && (chosen == "" || facts.modified > chosenAt || (facts.modified == chosenAt && name < chosen))) {
+        chosen = name
+        chosenAt = facts.modified
+      }
     }
-    if (!storeOwnsIdentity(store, name, identity, rules)) {
-      continue
-    }
-    const facts = files.stat(store) catch {
-      continue
-    }
-    if (chosen == "" || facts.modified > chosenAt || (facts.modified == chosenAt && name < chosen)) {
-      chosen = name
-      chosenAt = facts.modified
-    }
+    publishing = publishing && projectLookups.save(group, known, next)
   }
-  return chosen == "" ? null : paths.join(gitRoot.style(), projects, chosen)
+  return chosen == "" ? null : paths.join(filesPath.style(), projects, chosen)
 }
 
 const FOLDER_FILE = "folder.json"
 
 function folderOf(store: string): string | null uses files {
-  const text = files.read(paths.join(gitRoot.style(), store, FOLDER_FILE)) catch {
+  const text = files.read(paths.join(filesPath.style(), store, FOLDER_FILE)) catch {
     return cardDir(store)
   }
   const mark = json.parse(text) catch {
@@ -191,10 +220,27 @@ function folderOf(store: string): string | null uses files {
   return dir == "" ? cardDir(store) : dir
 }
 
+function foldersWithChats(projects: string): string[] uses files {
+  let found: string[] = []
+  const stores = files.list(projects) catch {
+    return found
+  }
+  for (const entry of stores) {
+    const store = paths.join(filesPath.style(), projects, entry.name)
+    const cwd = newestTranscript(store, "")?.spelling
+    const folder = cwd == null ? null : folderOf(store) ?? cwd
+    if (folder == null || found.includes(folder)) {
+      continue
+    }
+    found.push(folder)
+  }
+  return found
+}
+
 function storeIsOf(store: string, identity: StoreDirectoryIdentity, claims: bool): bool uses files {
   const recorded = folderOf(store)
   if (recorded == null && claims) {
-    files.writeNew(paths.join(gitRoot.style(), store, FOLDER_FILE), json.stringify({ schema: 1, dir: identity.canonical }) + "\n") catch {
+    files.writeNew(paths.join(filesPath.style(), store, FOLDER_FILE), json.stringify({ schema: 1, dir: identity.canonical }) + "\n") catch {
       files.Exists => return storeIsOf(store, identity, false)
       _ => return true
     }
@@ -206,7 +252,7 @@ function storeIsOf(store: string, identity: StoreDirectoryIdentity, claims: bool
 }
 
 function resolveProjectStore(projects: string, identity: StoreDirectoryIdentity, candidate: string, rules: StoreSpellingRules): string uses files {
-  const own = paths.join(gitRoot.style(), projects, candidate)
+  const own = paths.join(filesPath.style(), projects, candidate)
   if (!identity.exists || gitRoot.kindOf(projects, candidate) == "folder") {
     return own
   }

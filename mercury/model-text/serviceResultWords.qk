@@ -12,6 +12,8 @@ const STOPPED_AT: resultText.Pair = { today: "  stopped: {time}{exit}", text: " 
 
 const LOG: resultText.Pair = { today: "  log: {file}", text: "  log: {file}" }
 
+const UNSAVED: resultText.Pair = { today: "  not in the log: {count} bytes (the write failed)", text: "  not in the log: {count} bytes (write failure)" }
+
 const REF: resultText.Pair = { today: "  ref: mercury://service/{name}", text: "  ref: mercury://service/{name}" }
 
 const CONDITIONS: resultText.Pair = { today: "  readiness ({mode}):", text: "  readiness ({mode}):" }
@@ -19,6 +21,14 @@ const CONDITIONS: resultText.Pair = { today: "  readiness ({mode}):", text: "  r
 const WAIT: resultText.Pair = { today: "\nop:\"wait\" blocks until readiness; op:\"logs\" follows output.", text: "\n`op:\"wait\"` waits for readiness. `op:\"logs\"` follows output." }
 
 const NO_WAIT: resultText.Pair = { today: "\nop:\"logs\" follows output; no readiness conditions were declared.", text: "\n`op:\"logs\"` follows output. No readiness conditions specified." }
+
+const NOTICE: resultText.Pair = { today: "\nYou get a message when it ends.", text: "\nYou get a message when it ends." }
+
+const SEAT: resultText.Pair = { today: "\nIt is stopped when you finish; lifecycle \"project\" keeps it up.", text: "\nIt stops when you finish. With `lifecycle: project` it continues." }
+
+const FORK: resultText.Pair = { today: "\nIt continues after you finish.", text: "\nIt continues after you finish." }
+
+const TURN: resultText.Pair = { today: "\nIt is stopped when this run ends; lifecycle \"project\" keeps it up.", text: "\nIt stops when this run ends. With `lifecycle: project` it continues." }
 
 const EMPTY: resultText.Pair = { today: "no services in this project (start one with op:\"start\")", text: "No services in this project. To start one, use `op:\"start\"`." }
 
@@ -74,7 +84,7 @@ const NEED: resultText.Pair = { today: "{op} failed: {op} needs {field}", text: 
 
 const BAD_RECORD: resultText.Pair = { today: "invalid service record at {file}", text: "Invalid service record at {file}" }
 
-const BUSY: resultText.Pair = { today: "service '{name}' is already {state} (pid {pid}) — stop or restart it instead", text: "Service '{name}' already {state} (pid {pid}). Stop or restart it instead." }
+const BUSY: resultText.Pair = { today: "service '{name}' is already {state}{pid} — stop or restart it instead", text: "Service '{name}' already {state}{pid}. Stop or restart it instead." }
 
 const OPEN: resultText.Pair = { today: "cannot open log file {file}: EACCES: permission denied, open '{file}'", text: "Cannot open log file {file}: EACCES: permission denied, open '{file}'" }
 

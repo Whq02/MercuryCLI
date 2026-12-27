@@ -112,7 +112,7 @@ function registered(recipe: recipes.HostRecipe, target: Destination): json.Value
   }
   try {
     hostBank.verifyBank(recipe, target.folder, (_text: string) => {}, () => false)
-    hostBank.writeBankRegistry({ ...hostBank.readBankRegistry(), folder: target.folder })
+    hostBank.changeBankRegistry(held => ({ ...held, folder: target.folder }))
   } catch (e: hostStore.HostFailed) {
     fail externalFailed.ExternalFailed { message: e.message }
   }

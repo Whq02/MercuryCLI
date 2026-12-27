@@ -2,15 +2,13 @@ type HostTunePreferences = { quality: string, conversations: int | null, context
 
 type HostRetune = { pid: int, at: int, from: HostTunePreferences, to: HostTunePreferences }
 
-type TuneCandidate = { conversations: int | null, contextPerConversation: int | null, totalTokens: int | null, requiredGb: float | null, needsCount: int | null, larger: bool, fits: bool, measured: bool, label: string, offer: runpod.HostOffer | null }
+type TuneCandidate = { conversations: int | null, contextPerConversation: int | null, fits: bool, label: string }
 
-type TuneBudget = { weightsGb: float | null, kvBytesPerToken: int | null, totalTokens: int | null, words: string, candidates: TuneCandidate[] }
+type TuneBudget = { totalTokens: int | null, words: string, candidates: TuneCandidate[] }
 
 type RentalDecor = { willRun?: string, lines?: string[], confirmLabel?: string, rows?: llmHost.LlmHostRow[] }
 
 failure TuneRefused { message: string }
-
-failure TuneFailed { message: string }
 
 type TuneResult = { ok: bool, words: string }
 
@@ -27,10 +25,6 @@ const CLAIM_LIFETIME_MS = 7200000
 const RUNPOD_ONLY_RELOAD = "Tune reload is Runpod-only. Nothing was changed on this instance."
 const SPLITS = [[1, 1048576], [2, 524288], [4, 262144], [4, 131072], [8, 65536], [8, 131072], [4, 524288], [8, 1048576]]
 
-function titleOf(recipe: recipes.HostRecipe): string {
-  return recipe.label.split(itemGap.GAP)[0]
-}
-
 function tokens(n: int): string {
   return n >= MEBI && n % MEBI == 0 ? `${n / MEBI}M` : n % KIBI == 0 ? `${n / KIBI}k` : `${n}`
 }
@@ -44,16 +38,6 @@ function about(n: int): string {
   const whole: float = n
   const mebi: float = MEBI
   return n >= MEBI ? `${oneDecimal(whole / mebi)}M` : `${n / KIBI}k`
-}
-
-function rate(n: float): string {
-  return `$${spendSpelling.fixed(n, 2)}/hr`
-}
-
-function plain(n: float): string {
-  const whole = Math.round(n)
-  const back: float = whole
-  return back == n ? `${whole}` : `${n}`
 }
 
 function flag(recipe: recipes.HostRecipe, name: string): string | null {
@@ -109,7 +93,7 @@ function statedEffort(recipe: recipes.HostRecipe): string | null {
   if (!parsed.ok) {
     return null
   }
-  return hostHttp.str(parsed.value, "reasoning_effort")
+  return wirecore.textOrNull(parsed.value, "reasoning_effort")
 }
 
 function defaultTune(recipe: recipes.HostRecipe, now: int): HostTunePreferences {
@@ -134,18 +118,13 @@ function tuneSummary(prefs: HostTunePreferences, recipe: recipes.HostRecipe): st
 }
 
 function preferencesPath(): string uses files, shell {
-  return hostStore.joined(hostStore.hostDirectory(), "preferences.json")
+  return filesPath.join(hostStore.hostDirectory(), "preferences.json")
 }
 
 function validPreferences(prefs: HostTunePreferences): bool {
   const conversations = prefs.conversations
   const window = prefs.contextPerConversation
-  return (conversations == null || conversations > 0) && (window == null || window > 0) && (THINKING_RANK.includes(prefs.effort) || prefs.effort == "default") && dated(prefs.updatedAt)
-}
-
-function dated(text: string): bool {
-  const at = catch dates.parse(text)
-  return at.ok
+  return (conversations == null || conversations > 0) && (window == null || window > 0) && (THINKING_RANK.includes(prefs.effort) || prefs.effort == "default") && instants.read(prefs.updatedAt) != null
 }
 
 function entryOf(value: json.Value): HostTunePreferences | null {
@@ -166,6 +145,10 @@ function preferencesFile(): Map<string, json.Value> | null uses files, shell fai
   } catch (e) {
     fail hostStore.HostFailed { message: `Host preferences could not be read: ${e}` }
   }
+  return preferencesIn(text)
+}
+
+function preferencesIn(text: string): Map<string, json.Value> fails hostStore.HostFailed {
   try {
     const all: Map<string, json.Value> = json.parse(text)
     return all
@@ -183,30 +166,25 @@ function readTunePreferences(modelTitle: string): HostTunePreferences | null use
   return entry == null ? null : entryOf(entry)
 }
 
-function jsonInt(value: int | null): json.Value {
-  if (value == null) {
-    return null
-  }
-  return value
-}
-
-function saveTunePreferences(modelTitle: string, prefs: HostTunePreferences) uses files, shell, clock, random fails hostStore.HostFailed {
+function saveTunePreferences(modelTitle: string, prefs: HostTunePreferences) uses files, shell, clock fails hostStore.HostFailed {
   const saved: HostTunePreferences = { ...prefs, updatedAt: dates.format(clock.now()) ?? "" }
   if (!validPreferences(saved)) {
     fail hostStore.HostFailed { message: "The tune could not be saved: its values are out of range." }
   }
-  let all = preferencesFile() ?? new Map()
   let entry: Map<string, json.Value> = new Map()
   entry.set("quality", saved.quality)
-  entry.set("conversations", jsonInt(saved.conversations))
-  entry.set("contextPerConversation", jsonInt(saved.contextPerConversation))
+  entry.set("conversations", jsonvalue.numberOrNull(saved.conversations))
+  entry.set("contextPerConversation", jsonvalue.numberOrNull(saved.contextPerConversation))
   entry.set("effort", saved.effort)
   entry.set("updatedAt", saved.updatedAt)
-  all.set(modelTitle, entry)
   try {
-    fileStore.publishAtomicSync(preferencesPath(), `${json.stringify(all)}\n`, { mode: 384 })
-  } catch {
-    fail hostStore.HostFailed { message: "Host preferences could not be written." }
+    durablePublish.changed(preferencesPath(), text => {
+      let all: Map<string, json.Value> = text == null ? new Map() : preferencesIn(text)
+      all.set(modelTitle, entry)
+      return `${json.stringify(all)}\n`
+    }, { mode: 0o600 })
+  } catch (e: durablePublish.DurablePublishError) {
+    fail hostStore.HostFailed { message: e.phase == "read" ? `Host preferences could not be read: ${e.fsCode}` : "Host preferences could not be written." }
   }
 }
 
@@ -278,9 +256,9 @@ function tuneBudget(recipe: recipes.HostRecipe, gpuMemory: int, count: int, offe
     const offer = larger ? null : offers.filter(row => row.recipe.id == recipe.id && row.recipe.count >= (needsCount ?? count)).sort(cheapestFirst).at(0)
     const split = window != null ? `${conversations != null ? `${conversations} \u{d7} ` : ""}${tokens(window)}` : "engine default"
     const verdict = !known || fits ? "" : larger ? `${itemGap.GAP}choose a larger shape` : `${itemGap.GAP}needs ${needsCount}\u{d7} ${recipe.gpu}`
-    candidates.push({ conversations, contextPerConversation: window, totalTokens, requiredGb, needsCount, larger, fits, measured, offer, label: split + verdict + (offer != null ? `${itemGap.GAP}${rate(offer.price)}` : "") })
+    candidates.push({ conversations, contextPerConversation: window, fits, label: split + verdict + (offer != null ? `${itemGap.GAP}${hostDoorList.hourly(offer.price)}` : "") })
   }
-  return { weightsGb, kvBytesPerToken: known ? kv?.bytes : null, totalTokens: capacity, words, candidates }
+  return { totalTokens: capacity, words, candidates }
 }
 
 function withFlag(flags: string[], name: string, value: string): string[] {
@@ -351,10 +329,10 @@ function refusalOf(recipe: recipes.HostRecipe, prefs: HostTunePreferences): stri
 
 function runTune(modelTitle: string, listed: recipes.HostRecipe[], offers: runpod.HostOffer[], initial: HostTunePreferences | null, given: hostStore.HostRecord | null, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): HostTunePreferences | null uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
   if (given != null && given.vendor != null && given.vendor != "runpod") {
-    emit({ title: "Tune", words: RUNPOD_ONLY_RELOAD })
+    emit({ words: RUNPOD_ONLY_RELOAD })
     return null
   }
-  const rows = listed.filter(row => titleOf(row) == modelTitle)
+  const rows = listed.filter(row => hostDoorList.doorTitle(row) == modelTitle)
   if (rows.length == 0) {
     fail hostStore.HostFailed { message: `No recipes for ${modelTitle}` }
   }
@@ -365,7 +343,7 @@ function runTune(modelTitle: string, listed: recipes.HostRecipe[], offers: runpo
   for (const row of rows) {
     const cheapest = offers.filter(offer => offer.recipe.id == row.id).sort(cheapestFirst).at(0)
     const window = defaultTune(row, 0).contextPerConversation
-    qualityRows.push({ value: row.id, label: `${qualityWords(row)}${itemGap.GAP}${row.count}\u{d7} ${row.gpu}${cheapest != null ? `${itemGap.GAP}from ${rate(cheapest.price)}` : ""}${window != null ? `${itemGap.GAP}${tokens(window)}/conversation` : ""}` })
+    qualityRows.push({ value: row.id, label: `${qualityWords(row)}${itemGap.GAP}${row.count}\u{d7} ${row.gpu}${cheapest != null ? `${itemGap.GAP}from ${hostDoorList.hourly(cheapest.price)}` : ""}${window != null ? `${itemGap.GAP}${tokens(window)}/conversation` : ""}` })
   }
   const quality = ask({ step: "tune-quality", title: `QUALITY${itemGap.GAP}${modelTitle}`, found: tuneBudget(recipe, recipe.vramGb, recipe.count, offers).words, willRun: pod != null ? "Different quality applies at the next rental." : "", initial: recipe.id, rows: qualityRows })
   if (quality == null || quality == "") {
@@ -391,7 +369,7 @@ function runTune(modelTitle: string, listed: recipes.HostRecipe[], offers: runpo
   }
   const candidate = budget.candidates.at(int(choice) ?? -1)
   if (candidate == null || !candidate.fits) {
-    emit({ title: "Tune", words: candidate?.label ?? llmhostWords.word("inputError") })
+    emit({ words: candidate?.label ?? llmhostWords.word("inputError") })
     return null
   }
   const levels = thinkingLevels(recipe)
@@ -413,12 +391,12 @@ function runTune(modelTitle: string, listed: recipes.HostRecipe[], offers: runpo
       fail hostStore.HostFailed { message: `Permission denied: ${e.path}` }
     }
     if (!result.ok) {
-      emit({ title: "Tune failed", words: result.words })
+      emit({ words: result.words })
       return null
     }
   }
   saveTunePreferences(modelTitle, prefs)
-  emit({ title: "Tune", words: `${modelTitle}${itemGap.GAP}${tuneSummary(prefs, recipe)}${inPlace ? `${itemGap.GAP}ready` : `${itemGap.GAP}saved for next rental; no pod changed`}` })
+  emit({ words: `${modelTitle}${itemGap.GAP}${tuneSummary(prefs, recipe)}${inPlace ? `${itemGap.GAP}ready` : `${itemGap.GAP}saved for next rental; no pod changed`}` })
   return prefs
 }
 
@@ -434,7 +412,7 @@ type RentalDecorate = (offer: runpod.HostOffer) => RentalDecor uses files, shell
 type RentalChoose = (offer: runpod.HostOffer, value: string) => void uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure
 
 function confirmTunedRental(initial: runpod.HostOffer, offers: runpod.HostOffer[], budget: float | null, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, decorate: RentalDecorate, choose: RentalChoose): runpod.HostOffer | null uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
-  const title = titleOf(initial.recipe)
+  const title = hostDoorList.doorTitle(initial.recipe)
   let offer = initial
   const previous = readTunePreferences(title)
   let preferences: HostTunePreferences | null = previous == null ? null : { ...previous, quality: initial.recipe.id }
@@ -447,7 +425,7 @@ function confirmTunedRental(initial: runpod.HostOffer, offers: runpod.HostOffer[
     if (saved != null) {
       const preferred = preferredOffer(offer, offers, saved.quality)
       if (preferred == null) {
-        emit({ title: "Tune", words: "Saved quality has no stock. Choose another quality in Tune; no pod created." })
+        emit({ words: "Saved quality has no stock. Choose another quality in Tune; no pod created." })
       } else {
         offer = preferred
       }
@@ -462,11 +440,11 @@ function confirmTunedRental(initial: runpod.HostOffer, offers: runpod.HostOffer[
     const window = prefs.contextPerConversation
     const decor = decorate(offer)
     const kind = offer.hostingType
-    const found = `${recipe.label}${itemGap.GAP}${hostCluster.hostShape(recipe)}${itemGap.GAP}${rate(offer.price)}${offer.dataCenter != null ? `${itemGap.GAP}${offer.dataCenter ?? ""}` : ""}${kind != null ? `${itemGap.GAP}${kind}` : ""}${budget != null ? `${itemGap.GAP}~${spendSpelling.fixed(budget / offer.price, 1)}h for $${plain(budget)}` : ""}`
+    const found = `${recipe.label}${itemGap.GAP}${hostCluster.hostShape(recipe)}${itemGap.GAP}${hostDoorList.hourly(offer.price)}${offer.dataCenter != null ? `${itemGap.GAP}${offer.dataCenter}` : ""}${kind != null ? `${itemGap.GAP}${kind}` : ""}${budget != null ? `${itemGap.GAP}~${spendSpelling.fixed(budget / offer.price, 1)}h for $${`${budget}`}` : ""}`
     const willRun = refusal != "" ? refusal : decor.willRun ?? `${window != null ? `${numerals.grouped(window)} context${itemGap.GAP}` : ""}${recipe.diskGb} GB disk (extra). Billing starts now.`
     let rows: llmHost.LlmHostRow[] = [{ value: "tune", label: `Tune: ${tuneSummary(prefs, recipe)} \u{2014} change` }, ...(decor.rows ?? [])]
     if (refusal == "") {
-      rows.push({ value: "rent", label: decor.confirmLabel ?? `Confirm ${rate(offer.price)} + storage${itemGap.GAP}create this pod` })
+      rows.push({ value: "rent", label: decor.confirmLabel ?? `Confirm ${hostDoorList.hourly(offer.price)} + storage${itemGap.GAP}create this pod` })
     }
     rows.push({ value: "cancel", label: llmhostWords.word("cancel") })
     let question: llmHost.LlmHostQuestion = { step: "rent-confirm", title: llmhostWords.word("rentalConfirm"), found, willRun, rows }
@@ -515,7 +493,7 @@ function hostRetuneLive(record: hostStore.HostRecord): bool uses shell, clock {
   if (claim == null || claim.pid <= 0 || !(clock.now() - claim.at < CLAIM_LIFETIME_MS)) {
     return false
   }
-  return claim.pid == shell.self() ? retuningHere(record.id) : ownerWatch.isProcessAlive(claim.pid)
+  return claim.pid == shell.self() ? retuningHere(record.id) : pidAlive.pidAlive(claim.pid)
 }
 
 function modelIds(endpoint: compatEndpoints.CompatEndpoint, models: string[]): string[] {
@@ -568,15 +546,15 @@ function reconcileHostTune(id: string): hostStore.HostRecord | null uses files, 
     return patched(id, row => ({ ...row, step: "engine starting after an interrupted reload" })) ?? record
   }
   if (conversations == null || context == null) {
-    const back = claim?.from ?? record.tune
+    const back = claim?.from
     return patched(id, row => ({ ...row, retuning: null, tune: back, step: "engine reload interrupted", error: `Mercury stopped during an engine reload and the engine is not answering${itemGap.GAP}Tune again, or Resume setup` })) ?? record
   }
   const effort = engine.effort
-  const base = claim?.from ?? record.tune ?? defaultTune(recipe, clock.now())
+  const base = claim?.from
   const same = (tune: HostTunePreferences | null): bool => tune != null && tune.conversations == conversations && tune.contextPerConversation == context && (effort == null || tune.effort == effort)
   const observed: HostTunePreferences = { ...base, conversations, contextPerConversation: context, effort: effort ?? base.effort, updatedAt: dates.iso(clock.now()) }
   const to = claim?.to
-  const tune = same(to) && to != null ? to : same(base) ? base : observed
+  const tune = same(to) ? to : same(base) ? base : observed
   const endpoints: compatEndpoints.CompatEndpoint[] = compatAccounts.configuredCompatEndpoints() catch {
     []
   }
@@ -661,7 +639,7 @@ function retuneHostEngine(record: hostStore.HostRecord, prefs: HostTunePreferenc
 
 function reload(id: string, recipe: recipes.HostRecipe, next: recipes.HostRecipe, target: hostSsh.SshTarget, endpoint: compatEndpoints.CompatEndpoint, key: string | null, prefs: HostTunePreferences, before: string | null, emit: llmHost.LlmHostEmit): TuneResult uses files, shell, network, clock, random, screen, secrets {
   const token = uuid.randomUUID()
-  emit({ title: "Tune", words: `${titleOf(recipe)} retuned: ${tuneSummary(prefs, recipe)}${itemGap.GAP}reloading the engine; it answers again once the weights are loaded` })
+  emit({ words: `${hostDoorList.doorTitle(recipe)} retuned: ${tuneSummary(prefs, recipe)}${itemGap.GAP}reloading the engine; it answers again once the weights are loaded` })
   let unchanged = ""
   let failure = ""
   try {
@@ -679,7 +657,7 @@ function reload(id: string, recipe: recipes.HostRecipe, next: recipes.HostRecipe
     failure = reloaded(id, next, target, endpoint, key, prefs)
   }
   if (failure == "") {
-    return { ok: true, words: `${titleOf(recipe)} retuned${itemGap.GAP}ready` }
+    return { ok: true, words: `${hostDoorList.doorTitle(recipe)} retuned${itemGap.GAP}ready` }
   }
   let restored = false
   let untouched = false

@@ -8,30 +8,22 @@ const UNMEASURED_NAME = "Unmeasured (recorded usage)"
 
 type Category = { name: string, tokens: int, tint: int, isDeferred: bool }
 
-type GridSquare = { tint: int, isFilled: bool, categoryName: string, tokens: int, percentage: int, squareFullness: float }
-
-type SystemPromptSectionDetail = { name: string, tokens: int }
+type GridSquare = { tint: int, categoryName: string, squareFullness: float }
 
 type MemoryFile = { path: string, type: string, tokens: int }
 
 type McpToolDetail = { name: string, serverName: string, tokens: int, isLoaded: bool }
 
 
-type SlashCommands = { totalCommands: int, includedCommands: int, tokens: int }
-
 type SkillFrontmatter = { name: string, source: string, tokens: int }
 
-type ListingTruncation = { budgetChars: int, nameOnly: int, withheld: int }
+type ListingTruncation = { nameOnly: int, withheld: int }
 
-type Skills = { totalSkills: int, includedSkills: int, tokens: int, skillFrontmatter: SkillFrontmatter[], listingTruncation: ListingTruncation | null }
+type Skills = { tokens: int, skillFrontmatter: SkillFrontmatter[], listingTruncation: ListingTruncation | null }
 
 type ToolCallsByType = { name: string, callTokens: int, resultTokens: int }
 
-type NamedTokens = { name: string, tokens: int }
-
-type MessageBreakdown = { toolCallTokens: int, toolResultTokens: int, attachmentTokens: int, assistantMessageTokens: int, userMessageTokens: int, toolCallsByType: ToolCallsByType[], attachmentsByType: NamedTokens[] }
-
-type ApiUsage = { input_tokens: int, output_tokens: int, cache_creation_input_tokens: int, cache_read_input_tokens: int }
+type MessageBreakdown = { toolCallsByType: ToolCallsByType[] }
 
 type ContextData = {
   categories: Category[],
@@ -42,17 +34,13 @@ type ContextData = {
   gridRows: GridSquare[][],
   model: string,
   memoryFiles: MemoryFile[],
-  systemPromptSections: SystemPromptSectionDetail[],
   mcpTools: McpToolDetail[],
-  slashCommands: SlashCommands | null,
   skills: Skills | null,
   isAutoFoldEnabled: bool,
-  autoFoldThreshold: int | null,
   countsAvailable: bool,
   toolDefinitionsUnmeasured: bool,
   messageBlocksUnmeasured: bool,
-  messageBreakdown: MessageBreakdown | null,
-  apiUsage: ApiUsage | null
+  messageBreakdown: MessageBreakdown | null
 }
 
 type Counter = { own: route.Target, down: bool }
@@ -202,7 +190,7 @@ function sectionDisplayName(part: string): string {
     }
   }
   const firstLine = part.split("\n").find(line => line.trim().length > 0) ?? ""
-  return firstLine.length > 40 ? `${firstLine.slice(0, 40)}\u{2026}` : firstLine
+  return utf8.clip(firstLine, 40)
 }
 
 function systemSections(effectiveSystemPrompt: string[], systemContext: string[][]): string[][] {
@@ -223,7 +211,7 @@ function systemSections(effectiveSystemPrompt: string[], systemContext: string[]
 function requestSystemOf(history: dialog.Turn[], model: string, fullSystemPrompt: string[]): dialog.TextBlockParam[] uses files, shell, secrets, random {
   const road = signin.road("anthropic", "")
   const attribution = road.kind == "claude" ? attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(history), road.entrypoint, road.contract) : ""
-  return cacheAndUsage.buildTurnSystemBlocks(attribution, fullSystemPrompt, requestParams.getPromptCachingEnabled(model), null)
+  return cacheAndUsage.buildTurnSystemBlocks(attribution, fullSystemPrompt, requestParams.getPromptCachingEnabled(model), false)
 }
 
 function injectedInstructionFiles(): instructionContracts.InstructionSourceEntry[] uses files, shell {
@@ -243,7 +231,7 @@ function gridDimensions(contextWindow: int, terminalWidth: int): Grid {
 
 function roughBlockTokens(part: dialog.Part, role: string): int {
   let out: string[] = []
-  anthropic.wire(part, role, true, "", "", out)
+  anthropic.wire(part, role, true, "", anthropic.UNDECLARED, out)
   return roughTokenEstimation.roughTokenCountEstimation(out.join(""), roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
 }
 
@@ -261,8 +249,6 @@ function computeMessageBreakdown(history: dialog.Turn[]): MessageBreakdown {
   let toolOrder: string[] = []
   let resultOrder: string[] = []
   let attachmentOrder: string[] = []
-  let assistantMessageTokens = 0
-  let userMessageTokens = 0
   let toolNameByUseId: Map<string, string> = new Map()
   for (const turn of history) {
     if (turn.role == "assistant") {
@@ -280,14 +266,12 @@ function computeMessageBreakdown(history: dialog.Turn[]): MessageBreakdown {
         if (part.kind == "call") {
           added(callTokens, toolOrder, part.name == "" ? UNKNOWN_NAME : part.name, tokens)
         } else {
-          assistantMessageTokens += tokens
         }
       } else if (part.kind == "result") {
         added(resultTokens, resultOrder, toolNameByUseId.get(part.id) ?? UNKNOWN_NAME, tokens)
       } else if (part.kind == "text" && (part.attachment ?? "") != "") {
         added(attachmentTokens, attachmentOrder, part.attachment ?? UNKNOWN_NAME, tokens)
       } else {
-        userMessageTokens += tokens
       }
     }
   }
@@ -301,35 +285,13 @@ function computeMessageBreakdown(history: dialog.Turn[]): MessageBreakdown {
   for (const name of names) {
     toolCallsByType.push({ name, callTokens: callTokens.get(name) ?? 0, resultTokens: resultTokens.get(name) ?? 0 })
   }
-  let attachmentsByType: NamedTokens[] = []
-  for (const name of attachmentOrder) {
-    attachmentsByType.push({ name, tokens: attachmentTokens.get(name) ?? 0 })
-  }
-  let toolCallTotal = 0
-  for (const name of toolOrder) {
-    toolCallTotal += callTokens.get(name) ?? 0
-  }
-  let toolResultTotal = 0
-  for (const name of resultOrder) {
-    toolResultTotal += resultTokens.get(name) ?? 0
-  }
-  let attachmentTotal = 0
-  for (const name of attachmentOrder) {
-    attachmentTotal += attachmentTokens.get(name) ?? 0
-  }
   return {
-    toolCallTokens: toolCallTotal,
-    toolResultTokens: toolResultTotal,
-    attachmentTokens: attachmentTotal,
-    assistantMessageTokens,
-    userMessageTokens,
-    toolCallsByType: toolCallsByType.sorted((a, b) => b.callTokens + b.resultTokens - (a.callTokens + a.resultTokens)),
-    attachmentsByType: attachmentsByType.sorted((a, b) => b.tokens - a.tokens)
+    toolCallsByType: toolCallsByType.sorted((a, b) => b.callTokens + b.resultTokens - (a.callTokens + a.resultTokens))
   }
 }
 
-function square(tint: int, name: string, tokens: int, percentage: int, fullness: float): GridSquare {
-  return { tint, isFilled: true, categoryName: name, tokens, percentage, squareFullness: fullness }
+function square(tint: int, name: string, fullness: float): GridSquare {
+  return { tint, categoryName: name, squareFullness: fullness }
 }
 
 function isReserveName(name: string): bool {
@@ -362,30 +324,26 @@ function buildContextGrid(categories: Category[], contextWindow: int, terminalWi
     }
     const exactSquares = fraction(category.tokens, safeWindow) * totalSquares
     const count = max(1, Math.round(exactSquares))
-    const percentage = Math.round(fraction(category.tokens, safeWindow) * 100)
     const fractionalIndex = Math.floor(exactSquares)
     const fractionalValue = exactSquares - fractionalIndex
     for (let i = 0; i < count && squares.length < totalSquares; i += 1) {
-      squares.push(square(category.tint, category.name, category.tokens, percentage, i == fractionalIndex && fractionalValue > 0 ? fractionalValue : 1))
+      squares.push(square(category.tint, category.name, i == fractionalIndex && fractionalValue > 0 ? fractionalValue : 1))
     }
   }
   const reserveTokens = reserveCategory == null ? 0 : reserveCategory.tokens
   const reserveCount = reserveTokens > 0 ? max(1, Math.round(fraction(reserveTokens, safeWindow) * totalSquares)) : 0
   const freeTarget = max(squares.length, totalSquares - reserveCount)
-  const freeTokens = freeCategory == null ? 0 : freeCategory.tokens
   const freeColor = freeCategory == null ? freeTint : freeCategory.tint
-  const freePct = Math.round(fraction(freeTokens, safeWindow) * 100)
   while (squares.length < freeTarget && squares.length < totalSquares) {
-    squares.push(square(freeColor, FREE_SPACE_NAME, freeTokens, freePct, 1))
+    squares.push(square(freeColor, FREE_SPACE_NAME, 1))
   }
   if (reserveCategory != null) {
-    const reservePct = Math.round(fraction(reserveCategory.tokens, safeWindow) * 100)
     while (squares.length < totalSquares) {
-      squares.push(square(reserveCategory.tint, reserveCategory.name, reserveCategory.tokens, reservePct, 1))
+      squares.push(square(reserveCategory.tint, reserveCategory.name, 1))
     }
   } else {
     while (squares.length < totalSquares) {
-      squares.push(square(freeColor, FREE_SPACE_NAME, freeTokens, freePct, 1))
+      squares.push(square(freeColor, FREE_SPACE_NAME, 1))
     }
   }
   let rows: GridSquare[][] = []
@@ -393,17 +351,6 @@ function buildContextGrid(categories: Category[], contextWindow: int, terminalWi
     rows.push(squares.slice(row * grid.width, (row + 1) * grid.width))
   }
   return rows
-}
-
-function getCurrentUsage(history: dialog.Turn[]): ApiUsage | null {
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const usage = history[i].usage
-    if (history[i].role != "assistant" || usage == null) {
-      continue
-    }
-    return { input_tokens: max(0, usage.fresh), output_tokens: usage.output, cache_creation_input_tokens: usage.written, cache_read_input_tokens: usage.cached }
-  }
-  return null
 }
 
 function servedContextWindow(model: string, now: int): int | null uses shell, network, clock, files, random, screen, secrets {
@@ -430,7 +377,7 @@ function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request:
   }
   const served = local ? servedContextWindow(model, clock.now()) : null
   const contextWindow = served ?? factsCapabilities.getContextWindowForModel(model)
-  const pruned = pruneToolResults.pruneMessages(history, true, pruneToolResults.timeBased(), clock.now())
+  const pruned = pruneToolResults.pruneMessages(history, "", pruneToolResults.timeBased(), model, clock.now())
   const prunedMessages = storedKeys.historyWithoutKeys(pruned == null ? history : pruned.messages, true)
   const countedMessages = apiPlan.requestConversationPlan(prunedMessages)
   const requestSystem = requestSystemOf(history, model, request.systemPrompt)
@@ -466,7 +413,6 @@ function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request:
   if (mcpAt >= 0) {
     asks.push(toolsAsk(mcpTools))
   }
-  const skillAt = skillTool == null ? -1 : asks.length
   if (skillTool != null) {
     asks.push(toolsAsk([skillTool]))
   }
@@ -478,11 +424,9 @@ function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request:
     asks.push(requestAsk([], [], []))
   }
   const counts = countAll(counter, asks)
-  let systemPromptSections: SystemPromptSectionDetail[] = []
   let systemTokens = 0
   for (let i = 0; i < sections.length; i += 1) {
     const counted = counts[i] ?? 0
-    systemPromptSections.push({ name: sections[i][0], tokens: counted })
     systemTokens += counted
   }
   let memoryFiles: MemoryFile[] = []
@@ -507,7 +451,6 @@ function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request:
     builtinLoadedTokens += counts[deferredAt] ?? 0
   }
   const mcp = measureMcpTools(mcpAt < 0 ? 0 : counts[mcpAt] ?? 0, mcpTools, usedToolNames, toolSearchActive)
-  const skillToolTokens = skillAt < 0 ? 0 : counts[skillAt] ?? 0
   const messageBreakdown = computeMessageBreakdown(prunedMessages)
   let messageTokens = 0
   if (requestAt >= 0) {
@@ -523,10 +466,8 @@ function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request:
   }
   let skills: Skills | null = null
   let skillsTokens = 0
-  let skillCommandCount = 0
   if (skillTool != null) {
     const limited = loadSkillsDir.getSkillToolCommands(filesCwd.getCwd(""))
-    skillCommandCount = limited.length
     let frontmatter: SkillFrontmatter[] = []
     for (const skill of limited) {
       const tokens = loadSkillsDir.estimateSkillFrontmatterTokens(skill)
@@ -534,7 +475,7 @@ function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request:
       skillsTokens += tokens
     }
     const listing = skillListingFormat.formatCommandsWithinBudgetDetailed(limited, contextWindow)
-    skills = { totalSkills: limited.length, includedSkills: limited.length, tokens: skillsTokens, skillFrontmatter: frontmatter, listingTruncation: listing.truncated ? { budgetChars: listing.budgetChars, nameOnly: listing.nameOnly, withheld: listing.withheld } : null }
+    skills = { tokens: skillsTokens, skillFrontmatter: frontmatter, listingTruncation: listing.truncated ? { nameOnly: listing.nameOnly, withheld: listing.withheld } : null }
   }
   const systemToolsTokens = max(0, builtinLoadedTokens - skillsTokens)
   let categories: Category[] = []
@@ -560,7 +501,7 @@ function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request:
     }
   }
   const usageMessages = originalHistory ?? history
-  const fill = contextTokenCount.contextFill(usageMessages, model)
+  const fill = contextTokenCount.contextFill(usageMessages, model, false)
   const totalTokens = fill.source == "usage" ? fill.tokens : measuredTokens
   if (totalTokens - measuredTokens > 0) {
     categories.push({ name: UNMEASURED_NAME, tokens: totalTokens - measuredTokens, tint: theme.inactive, isDeferred: false })
@@ -582,16 +523,12 @@ function analyzeContextUsage(own: route.Target, history: dialog.Turn[], request:
     gridRows: buildContextGrid(categories, contextWindow, terminalWidth, theme.promptBorder),
     model,
     memoryFiles,
-    systemPromptSections,
     mcpTools: mcp.mcpToolDetails,
-    slashCommands: skillToolTokens > 0 ? { totalCommands: skillCommandCount, includedCommands: skillCommandCount, tokens: skillToolTokens } : null,
     skills: skills != null && skills.tokens > 0 ? skills : null,
     isAutoFoldEnabled: autoFoldOn,
-    autoFoldThreshold,
     countsAvailable: systemTokens > 0 || builtinLoadedTokens > 0 || messageTokens > 0,
     toolDefinitionsUnmeasured: mcp.unmeasured,
     messageBlocksUnmeasured: false,
-    messageBreakdown,
-    apiUsage: getCurrentUsage(usageMessages)
+    messageBreakdown
   }
 }

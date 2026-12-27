@@ -1,10 +1,6 @@
 type ConcourseSessionState = "draft" | "queued" | "starting" | "working" | "needs-you" | "stalled" | "ready-to-review" | "paused" | "completed" | "failed" | "cancelled"
 
-type ConcourseEntryProof = "local-draft-identity" | "durable-queue-receipt" | "start-attempt-receipt" | "worker-start-receipt" | "attention-event" | "typed-stall-reason" | "evidence-receipt" | "pause-settlement-receipt" | "settlement-receipt"
-
-type TransitionDecision = { legal: bool, entryProof: ConcourseEntryProof | null, reason: "" | "terminal-immutable" | "illegal-transition" | "idempotent-noop" }
-
-const CONCOURSE_SESSION_STATES: ConcourseSessionState[] = ["draft", "queued", "starting", "working", "needs-you", "stalled", "ready-to-review", "paused", "completed", "failed", "cancelled"]
+type TransitionDecision = { legal: bool, reason: "" | "terminal-immutable" | "illegal-transition" | "idempotent-noop" }
 
 function transitionsOf(from: ConcourseSessionState): ConcourseSessionState[] {
   switch (from) {
@@ -22,31 +18,15 @@ function transitionsOf(from: ConcourseSessionState): ConcourseSessionState[] {
   }
 }
 
-function entryProofOf(to: ConcourseSessionState): ConcourseEntryProof {
-  switch (to) {
-    case "draft": return "local-draft-identity"
-    case "queued": return "durable-queue-receipt"
-    case "starting": return "start-attempt-receipt"
-    case "working": return "worker-start-receipt"
-    case "needs-you": return "attention-event"
-    case "stalled": return "typed-stall-reason"
-    case "ready-to-review": return "evidence-receipt"
-    case "paused": return "pause-settlement-receipt"
-    case "completed": return "settlement-receipt"
-    case "failed": return "settlement-receipt"
-    case "cancelled": return "settlement-receipt"
-  }
-}
-
 function decideTransition(from: ConcourseSessionState, to: ConcourseSessionState): TransitionDecision {
   if (from == to) {
-    return { legal: false, entryProof: null, reason: "idempotent-noop" }
+    return { legal: false, reason: "idempotent-noop" }
   }
   if (from == "completed" || from == "failed" || from == "cancelled") {
-    return { legal: false, entryProof: null, reason: "terminal-immutable" }
+    return { legal: false, reason: "terminal-immutable" }
   }
   if (!transitionsOf(from).includes(to)) {
-    return { legal: false, entryProof: null, reason: "illegal-transition" }
+    return { legal: false, reason: "illegal-transition" }
   }
-  return { legal: true, entryProof: entryProofOf(to), reason: "" }
+  return { legal: true, reason: "" }
 }

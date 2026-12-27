@@ -4,7 +4,9 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   switch (t.nodes[id].tag) {
     case tag.BLOCK:
+      holds.open(t, p)
       block(t, b, p, t.nodes[id].kids)
+      holds.close(t, p)
     case tag.LET_DECL:
     case tag.CONST_DECL:
       if ((t.nodes[id].m & 15) == builtin.FOUND) {
@@ -90,14 +92,6 @@ function branch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const skip = ilist.label(p)
   const test = t.nodes[id].kids[0]
   emitop.test(t, b, p, test, skip, false)
-  const owner = t.orderedTests.get(id)
-  const site = (t.nodes[test].tok >> 3) + 1
-  const at = p.ops.length - 2
-  if (owner != null && !t.vowCalls.has(owner) && site > 0 && site < 0x80000000 && at >= 0 && (p.ops[at] & 127) == opcode.BINARY && ilist.text(p, p.ops[at]) == t.nodes[test].text) {
-    const kids = t.nodes[test].kids
-    const literal = at >= 2 && t.nodes[kids[0]].tag == tag.NAME && t.nodes[kids[1]].tag == tag.INTEGER && (p.ops[at - 2] & 127) == opcode.LOAD && (p.ops[at - 1] & 255) == opcode.CONST
-    p.ops[at] = p.ops[at] | ((literal ? -site : site) << 32)
-  }
   walk(t, b, p, t.nodes[id].kids[1])
   const other = t.nodes[id].kids[2]
   if (other == -1) {
@@ -447,11 +441,12 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const shape = ilist.temp(p)
   const outer = p.handler
   const from = p.ops.length
-  p.handler = handler
+  const region = landing.open(t, p, id, handler)
   const held = p.caught.length
   catching(t, p, id)
   walk(t, b, p, t.nodes[id].kids[0])
   p.caught = p.caught.slice(0, held)
+  landing.close(p, region)
   p.handler = outer
   if (!reached(p, handler, from)) {
     return
@@ -477,8 +472,10 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
       }
     }
     ilist.zero(p, next)
-    holds.store(p, ast.home(t, clause))
+    holds.open(t, p)
+    holds.declare(p, ast.home(t, clause))
     walk(t, b, p, ast.catchBody(t, clause))
+    holds.close(t, p)
     ilist.jump(p, done)
     ilist.here(p, next)
   }
@@ -500,12 +497,13 @@ function rescued(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const shape = ilist.temp(p)
   const outer = p.handler
   const from = p.ops.length
-  p.handler = handler
+  const region = landing.open(t, p, id, handler)
   const held = p.caught.length
   catching(t, p, id)
   emitexpr.value(t, b, p, t.nodes[id].kids[0])
   emitop.settle(t, p, id, t.nodes[id].kids[0])
   p.caught = p.caught.slice(0, held)
+  landing.close(p, region)
   p.handler = outer
   if (!reached(p, handler, from)) {
     return
@@ -531,8 +529,8 @@ function rescued(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
       }
     }
     ilist.zero(p, next)
-    holds.store(p, ast.home(t, clause))
-    walk(t, b, p, ast.catchBody(t, clause))
+    holds.declare(p, ast.home(t, clause))
+    block(t, b, p, t.nodes[ast.catchBody(t, clause)].kids)
     if (stmtparse.gave(t, clause)) {
       ilist.jump(p, done)
     }

@@ -1,0 +1,125 @@
+const ASIDE = " \u{2014} "
+
+type Listed = { rows: Map<string, json.Value[]>, unlisted: Map<string, string> }
+
+let keptRead = false
+let readAt: clock.Mark | null = null
+let readFor = ""
+
+door function firstRead(): bool {
+  const first = !keptRead
+  keptRead = true
+  return first
+}
+
+door function readDue(signIns: string, everyMs: int): bool {
+  const last = readAt
+  if (last != null && readFor == signIns && clock.mark() - last < everyMs) {
+    return false
+  }
+  readAt = clock.mark()
+  readFor = signIns
+  return true
+}
+
+function readLists(families: string[], attended: bool, now: int) uses files, shell, network, clock, random, screen, secrets {
+  if (firstRead()) {
+    catalogueKeep.loadKept()
+  }
+  if (!readDue(`${accountSlots.signInLedgerEpoch()} ${families.join(" ")}`, attended ? catalogueKeep.KEPT_MS : catalogueKeep.LIVE_MS)) {
+    return
+  }
+  for (const family of families) {
+    if (family == "local") {
+      contextWindowWarmup.discoveryBehind(false, now)
+    } else {
+      contextWindowWarmup.sourceBehind(family, now)
+    }
+  }
+}
+
+function isVersion(word: string): bool {
+  const digit = (at: int): bool => at < word.length && word.charCodeAt(at) >= 48 && word.charCodeAt(at) <= 57
+  return digit(0) || digit(1)
+}
+
+function reasonIn(words: string): string {
+  return words.split(ASIDE)[0]
+}
+
+function newsIn(label: string): string {
+  const at = label.indexOf(ASIDE)
+  const news = at < 0 ? label : label.slice(at + ASIDE.length)
+  return news.slice(0, 1).toUpperCase() + news.slice(1)
+}
+
+function lineOf(name: string): string {
+  return name.toLowerCase().split("-").join(" ").split(" ").filter(word => word != "" && !isVersion(word)).join(" ")
+}
+
+function listed(signedIn: string[], attended: bool, now: int): Listed uses files, shell, screen, network, clock, random, secrets {
+  mercuryModel.facts()
+  readLists(signedIn, attended, now)
+  modelOptions.readCompatChoices()
+  const options = modelOptions.getModelOptions()
+  const no1m = factsCapabilities.is1mContextDisabled()
+  let families: Map<string, string> = new Map()
+  let out: Listed = { rows: new Map(), unlisted: new Map() }
+  for (const option of options) {
+    const family = modelOptions.providerOfModelOption(option)
+    if (family == null) {
+      continue
+    }
+    if (modelOptions.isProviderActionRow(option.value)) {
+      out.unlisted.set(family, newsIn(option.label))
+    } else {
+      families.set(option.value, family)
+    }
+  }
+  let seen: string[] = []
+  let lines: string[] = []
+  for (const choice of pickerRows.orderedModelChoices(options.map(option => pickerRows.modelChoiceOf(option, no1m)), "", new Map())) {
+    const family = families.get(choice.id)
+    if (family == null || seen.includes(choice.id)) {
+      continue
+    }
+    const unavailable = choice.gatedReason
+    if (unavailable != null && family == "openai" && openaiCatalogue.liveGptModel(choice.id) == null) {
+      continue
+    }
+    seen.push(choice.id)
+    const line = `${family} ${lineOf(choice.name)}`
+    const rest = unavailable != null || lines.includes(line)
+    if (!rest) {
+      lines.push(line)
+    }
+    let row: Map<string, json.Value> = new Map()
+    row.set("id", jsonvalue.text(choice.id))
+    row.set("name", jsonvalue.text(choice.name))
+    if (choice.ctx != "") row.set("context", jsonvalue.text(choice.ctx))
+    if (unavailable != null) {
+      row.set("unavailable", jsonvalue.text(reasonIn(unavailable)))
+    } else {
+      row.set("efforts", { kind: "list", list: modelsAdapter.effortsOf(engineModel.normalizeModelStringForAPI(choice.id)).map(level => jsonvalue.text(level)) })
+    }
+    if (rest) row.set("rest", { kind: "bool", bool: true })
+    out.rows.set(family, (out.rows.get(family) ?? []).concat([{ kind: "map", map: row }]))
+  }
+  for (const family of out.rows.keys()) {
+    out.unlisted.delete(family)
+  }
+  return out
+}
+
+function rowIn(logins: json.Value[], family: string, model: string): string uses shell {
+  const login = logins.find(each => wirecore.text(each, "id") == family)
+  if (login == null) {
+    return model
+  }
+  const models = wirecore.list(login, "models")
+  if (models.some(row => wirecore.text(row, "id") == model)) {
+    return model
+  }
+  const rows = models.map((row: json.Value): modelPickerChoice.ModelChoice => ({ id: wirecore.text(row, "id"), name: wirecore.text(row, "name"), tag: "", ctx: "", group: "", gated: wirecore.at(row, "unavailable") != null }))
+  return pickerRows.resolveCurrentRowId(rows, model, factsCapabilities.is1mContextDisabled())
+}

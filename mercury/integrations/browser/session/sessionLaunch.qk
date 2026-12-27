@@ -1,5 +1,3 @@
-type LaunchArgs = { launchArgs: string[], sandboxDowngraded: bool }
-
 type Closed = { outcome: string, closed: string[], open: string[] }
 
 const IGNORED_DEFAULTS = ["--enable-automation", "--disable-extensions", "--disable-default-apps", "--disable-component-extensions-with-background-pages"]
@@ -8,99 +6,8 @@ function refused(state: string, note: resultText.Pair): sessionShapes.Ensured {
   return { tab: -1, state, note: note.today, modelNote: note.text }
 }
 
-function browserProfileDirForOrigin(w: sessionShapes.World, urlOrOrigin: string): string | null uses files, shell {
-  if (urlOrOrigin.trim() == "") {
-    return null
-  }
-  for (const c of urlOrOrigin.bytes()) {
-    if (c == 32 || c == 9 || c == 10 || c == 13 || c == 12 || c == 11 || c == 59 || c == 34 || c == 39 || c == 92) {
-      return null
-    }
-  }
-  const origin = owners.originOf(urlOrOrigin)
-  if (!origin.startsWith("http://") && !origin.startsWith("https://")) {
-    return null
-  }
-  const u = owners.parseUrl(origin)
-  if (u == null || owners.originOf(origin) != origin || u.host == "" || u.host.includes("..")) {
-    return null
-  }
-  const scheme = u.scheme == "https" ? "https" : "http"
-  let host = ""
-  let run = false
-  for (const piece of u.host.toLowerCase()) {
-    const c = piece.charCodeAt(0)
-    const kept = piece.length == 1 && (c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 46 || c == 45)
-    if (kept) {
-      host += piece
-      run = false
-    } else if (!run) {
-      host += "_"
-      run = true
-    }
-  }
-  while (host.startsWith(".")) {
-    host = host.slice(1)
-  }
-  while (host.endsWith(".")) {
-    host = host.slice(0, host.length - 1)
-  }
-  if (host == "") {
-    return null
-  }
-  const port = u.port == "" ? "" : `-${u.port}`
-  const slug = `${scheme}-${host}${port}`.slice(0, 100)
-  const sep = files.system() == "windows" ? "\\" : "/"
-  const root = `${settings.home() ?? "."}${sep}browser-profiles`
-  let candidate = `${root}${sep}${slug}`
-  if (browserActor.profileHeldElsewhere(w.owner, candidate)) {
-    let lane = ""
-    let dashed = false
-    for (const piece of owners.ownerLane(w)) {
-      const c = piece.charCodeAt(0)
-      const kept = piece.length == 1 && (c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95 || c == 45)
-      if (kept) {
-        lane += piece
-        dashed = false
-      } else if (!dashed) {
-        lane += "_"
-        dashed = true
-      }
-    }
-    lane = lane.slice(0, 32)
-    candidate = `${root}${sep}${slug}--${lane == "" ? "lane" : lane}`
-  }
-  return candidate
-}
-
-function readyProfileDir(w: sessionShapes.World, profileDir: string, downloads: bool) uses files, shell {
-  const sep = files.system() == "windows" ? "\\" : "/"
-  const root = profileDir.slice(0, profileDir.lastIndexOf(sep))
-  folders.make(profileDir) catch {}
-  if (files.system() != "windows") {
-    files.chmod(root, 0o700) catch {}
-    files.chmod(profileDir, 0o700) catch {}
-  }
-  if (browserActor.profileHeldElsewhere(w.owner, profileDir)) {
-    return
-  }
-  owners.removeSocket(owners.socketOf(profileDir))
-  for (const lock of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
-    browserTransfers.removeQuietly(`${profileDir}${sep}${lock}`)
-  }
-  let earlier = ["Sessions", "Sessions_Encrypted", "Current Session", "Current Tabs", "Last Session", "Last Tabs"]
-  if (downloads) {
-    for (const name of ["History", "History-journal", "History-wal", "History-shm"]) {
-      earlier.push(name)
-    }
-  }
-  for (const name of earlier) {
-    folders.remove(`${profileDir}${sep}Default${sep}${name}`) catch {}
-  }
-}
-
-function launchArgsFor(port: int, primary: string): LaunchArgs uses files, shell {
-  let launchArgs = [
+function launchArgsFor(port: int, primary: string): string[] {
+  return [
     `--proxy-server=http://127.0.0.1:${port}`,
     "--proxy-bypass-list=<-loopback>",
     "--disable-quic",
@@ -113,17 +20,6 @@ function launchArgsFor(port: int, primary: string): LaunchArgs uses files, shell
     "--window-size=1280,800",
     `--lang=${primary}`
   ]
-  let downgraded = false
-  if (files.system() == "linux") {
-    try {
-      downgraded = shell.run("id -u", { timeout: 5000, env: shell.environ() }).stdout.trim() == "0"
-    } catch (e: shell.TimedOut) {
-    }
-  }
-  if (downgraded) {
-    launchArgs.push("--no-sandbox")
-  }
-  return { launchArgs, sandboxDowngraded: downgraded }
 }
 
 function identityOf(resolution: sessionShapes.Resolution, versionStr: string, cleanUa: string, hostLang: stealth.Languages): sessionShapes.PageIdentity uses files {
@@ -228,33 +124,55 @@ function ensureBrowserSession(mut w: sessionShapes.World, opts: sessionShapes.En
   return placeTab(w, tab, opts)
 }
 
+function pageStands(mut w: sessionShapes.World, holdId: int, target: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  const until = clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+  while (true) {
+    const at = cdp.hold(w, holdId)
+    if (at < 0) {
+      fail cdp.Protocol { method: "Target.createTarget", message: prompts.browserDriverConnectionClosed("Target.createTarget") }
+    }
+    if (cdpPage.pageAt(w, at, target) >= 0) {
+      return
+    }
+    if (clock.awake() >= until) {
+      fail cdp.Protocol { method: "Target.createTarget", message: prompts.browserDriverTimedOut("Target.createTarget") }
+    }
+    if (!w.holds[at].watched) {
+      armLate(w, at, target)
+      return
+    }
+    cdp.pump(w, at, clock.awake() + 50)
+  }
+}
+
+function pageSilent(mut w: sessionShapes.World, holdId: int, target: string): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const at = cdp.hold(w, holdId)
+  const p = at < 0 ? -1 : cdpPage.pageAt(w, at, target)
+  if (p < 0) {
+    return false
+  }
+  try {
+    cdp.callWithin(w, at, w.holds[at].pages[p].session, "Runtime.evaluate", `{"expression":"1"}`, cdpLine.ANSWER_MS)
+    return false
+  } catch (e: cdp.Protocol) {
+    return e.message.includes("timed out")
+  }
+}
+
 function newHoldPage(mut w: sessionShapes.World, h: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   w.holds[h].creating += 1
   const holdId = w.holds[h].id
+  const attached = w.holds[h].attached
+  const fresh = `{"url":"about:blank"${attached != null && attached.opensBehind ? ",\"background\":true" : ""}}`
   let made = ""
   try {
-    const attached = w.holds[h].attached
-    const background = attached != null && attached.opensBehind
-    const result = cdp.call(w, h, "", "Target.createTarget", `{"url":"about:blank"${background ? ",\"background\":true" : ""}}`)
-    made = cdp.text(result, "targetId")
-    const until = clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
-    while (true) {
-      const at = cdp.hold(w, holdId)
-      if (at < 0) {
-        fail cdp.Protocol { method: "Target.createTarget", message: prompts.browserDriverConnectionClosed("Target.createTarget") }
-      }
-      const p = cdpPage.pageAt(w, at, made)
-      if (p >= 0) {
-        break
-      }
-      if (clock.awake() >= until) {
-        fail cdp.Protocol { method: "Target.createTarget", message: prompts.browserDriverTimedOut("Target.createTarget") }
-      }
-      if (!w.holds[at].watched) {
-        armLate(w, at, made)
-        break
-      }
-      cdp.pump(w, at, clock.awake() + 50)
+    made = wirecore.text(cdp.call(w, h, "", "Target.createTarget", fresh), "targetId")
+    pageStands(w, holdId, made)
+    for (let tries = 1; tries < cdpLine.PAGE_TRIES && pageSilent(w, holdId, made); tries += 1) {
+      const silent = made
+      made = wirecore.text(cdp.call(w, cdp.hold(w, holdId), "", "Target.createTarget", fresh), "targetId")
+      pageStands(w, holdId, made)
+      owners.closePage(w, cdp.hold(w, holdId), silent)
     }
     const at = cdp.hold(w, holdId)
     const p = cdpPage.pageAt(w, at, made)
@@ -293,9 +211,9 @@ function attachClaimed(mut w: sessionShapes.World, h: int, target: string): stri
   const holdId = w.holds[h].id
   w.holds[h].claiming.push(target)
   try {
-    const attachedTo = cdp.call(w, h, "", "Target.attachToTarget", `{"targetId":${cdp.quote(target)},"flatten":true}`)
+    const attachedTo = cdp.call(w, h, "", "Target.attachToTarget", `{"targetId":${wirecore.quote(target)},"flatten":true}`)
     unclaim(w, holdId, target)
-    return cdp.text(attachedTo, "sessionId")
+    return wirecore.text(attachedTo, "sessionId")
   } catch (e: cdp.Protocol | cdp.Halted) {
     unclaim(w, holdId, target)
     fail e
@@ -323,13 +241,12 @@ function armLate(mut w: sessionShapes.World, h: int, target: string) uses files,
   const p = births.newPage(w, h, target, session, "about:blank", kit, null)
   births.initPage(w, h, p)
   stealth.prepareDocuments(w, h, p, baseline.languages)
-  cdp.post(w, h, session, "Network.enable", "{}")
   if (w.holds[h].downloads == null) {
     cdp.post(w, h, session, "Browser.setDownloadBehavior", `{"behavior":"deny","eventsEnabled":true}`)
   }
   cdp.post(w, h, session, "Emulation.setAutomationOverride", `{"enabled":false}`)
   if (baseline.timeZone != "") {
-    cdp.post(w, h, session, "Emulation.setTimezoneOverride", `{"timezoneId":${cdp.quote(baseline.timeZone)}}`)
+    cdp.post(w, h, session, "Emulation.setTimezoneOverride", `{"timezoneId":${wirecore.quote(baseline.timeZone)}}`)
   }
   const identity = baseline.identity
   if (identity != null) {
@@ -359,7 +276,7 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
   let resolution: sessionShapes.Resolution | null = null
   if (home < 0) {
     const cap = sessionCap.browserSessionCap()
-    const others = browserActor.report({ owner: w.owner, lane: owners.ownerLane(w), url: null, live: true }, cap)
+    const others = browserActor.report({ owner: w.owner, lane: owners.ownerLane(w), live: true }, cap)
     if (cap != null && others.length >= cap) {
       return refused("at-capacity", browserPageText.atCapacity(others.length, cap, others.join(", ")))
     }
@@ -391,72 +308,69 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
       strayHold = w.holds[h].id
       strayTarget = target
     } else {
-      const chosen = resolution ?? { state: "ok", source: "", family: "", label: "", executablePath: "", buildId: "" }
+      const chosen = resolution ?? { source: "", label: "", executablePath: "", buildId: "" }
       proxy = metadataProxy.startMetadataProxy()
       const hostLang = stealth.resolveHostLanguages()
       const hostTimeZone = localtime.load().name
-      let profileDir: string | null = null
-      if (profileOrigin != null) {
-        profileDir = browserProfileDirForOrigin(w, profileOrigin)
-      }
-      const madeProfile = profileDir == null || !folders.exists(profileDir)
-      if (profileDir != null) {
+      const site = profileOrigin == null ? null : siteProfiles.folderOf(profileOrigin)
+      let seat: siteProfiles.Seat | null = null
+      if (site != null) {
         for (let i = 0; i < w.holds.length; i += 1) {
-          if (!w.holds[i].gone && w.holds[i].profileDir == profileDir) {
+          if (!w.holds[i].gone && w.holds[i].profileOrigin == profileOrigin) {
             owners.holdGone(w, i, prompts.BROWSER_RESTARTED)
             owners.closeChild(w, i)
             owners.dropHold(w, i)
           }
         }
-        readyProfileDir(w, profileDir, opts.downloads != null)
+        seat = siteProfiles.take(w.owner, site, profileOrigin ?? "")
+        siteProfiles.readied(seat.folder, opts.downloads != null)
       }
+      const profileDir = seat?.folder
       const args = launchArgsFor(metadataProxy.portOf(proxy), hostLang.primary)
-      const launched = cdpLaunch.launch(chosen.executablePath, args.launchArgs, IGNORED_DEFAULTS, profileDir, headless) catch (e: cdpLaunch.LaunchFailed) {
+      const launched = cdpLaunch.launch(chosen.executablePath, args, IGNORED_DEFAULTS, profileDir, opts.downloads?.home ?? "", headless, cdpLaunch.LAUNCH_TIMEOUT) catch (e: cdpLaunch.LaunchFailed) {
         metadataProxy.close(proxy)
         proxy = -1
-        fail cdp.Protocol { method: "launch", message: browserLibraries.launchFailure(e.message, chosen.executablePath) }
+        if (seat != null) {
+          siteProfiles.dropped(w.owner, seat)
+        }
+        fail cdp.Protocol { method: "launch", message: browserLibraries.missingLibraryWords(e.message, chosen.executablePath) ?? e.message }
+      }
+      let line: cdpLine.Line = { wire: launched.wire, next: 1, until: clock.awake() + cdpLaunch.LAUNCH_TIMEOUT }
+      target = cdpLine.firstPage(line)
+      if (seat != null && profileOrigin != null) {
+        siteProfiles.furnish(line, target, seat, profileOrigin, chosen.executablePath, args)
       }
       const id = w.nextHold
       w.nextHold += 1
       w.holds.push({
-        id, wire: launched.wire, seq: 1, child: launched.child, connected: true, gone: false, attached: null, resolution: chosen,
-        sandboxDowngraded: args.sandboxDowngraded, profileOrigin, profileDir, tempDir: launched.tempDir, logFile: launched.logFile, headless,
-        proxy, networkRefusal: { count: 0, last: null }, baseline: { identity: null, languages: hostLang.languages, timeZone: hostTimeZone, locale: null, headers: null, touch: false },
-        pages: [], front: "", watched: false, birthsAsked: opts.births, downloads: null, arriving: [], unwanted: [], launchArrivals: { origins: [], madeProfile },
-        creating: 0, product: "", userAgent: "", waits: [], frameTrees: [], claiming: [], grantHolders: [], rememberedAuth: []
+        id, wire: line.wire, seq: line.next, child: launched.child, connected: true, gone: false, attached: null, resolution: chosen,
+        sandboxDowngraded: launched.sandbox == "none", profileOrigin, profileDir, tempDir: launched.tempDir, logFile: launched.logFile, headless,
+        proxy, baseline: { identity: null, languages: hostLang.languages, timeZone: hostTimeZone, locale: null, headers: null, touch: false },
+        pages: [], front: "", watched: false, birthsAsked: opts.births, downloads: null, arriving: [], unwanted: [], launchArrivals: { origins: [], madeProfile: seat?.made ?? true },
+        creating: 0, product: "", userAgent: "", waits: [], claiming: [], grantHolders: [], rememberedAuth: [], comesBack: opts.comesBack
       })
       h = w.holds.length - 1
       launchedHold = id
-      if (profileDir != null) {
-        browserActor.holdProfile(w.owner, profileDir)
-      }
       cdp.call(w, h, "", "Browser.setDownloadBehavior", `{"behavior":"deny"}`)
       cdp.call(w, h, "", "Target.setDiscoverTargets", `{"discover":true}`)
       const version = cdp.call(w, h, "", "Browser.getVersion", "{}")
-      w.holds[h].product = cdp.text(version, "product")
-      w.holds[h].userAgent = cdp.text(version, "userAgent")
-      const targets = cdp.call(w, h, "", "Target.getTargets", "{}")
-      for (const info of cdp.list(targets, "targetInfos")) {
-        if (target == "" && cdp.text(info, "type") == "page") {
-          target = cdp.text(info, "targetId")
-        }
-      }
+      w.holds[h].product = wirecore.text(version, "product")
+      w.holds[h].userAgent = wirecore.text(version, "userAgent")
       if (target == "") {
         const created = cdp.call(w, h, "", "Target.createTarget", `{"url":"about:blank"}`)
-        target = cdp.text(created, "targetId")
+        target = wirecore.text(created, "targetId")
       }
       const session = attachClaimed(w, h, target)
       const kit: sessionShapes.PageKit = { session, identity: null, languages: hostLang.languages, timeZone: hostTimeZone, presented: null, born: null, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
       const p = births.newPage(w, h, target, session, "about:blank", kit, null)
       births.initPage(w, h, p)
       stealth.prepareDocuments(w, h, p, hostLang.languages)
-      cdp.post(w, h, session, "Network.enable", "{}")
       if (opts.downloads == null || !opts.births) {
         cdp.post(w, h, session, "Browser.setDownloadBehavior", `{"behavior":"deny","eventsEnabled":true}`)
       }
       cdp.post(w, h, session, "Emulation.setAutomationOverride", `{"enabled":false}`)
       if (hostTimeZone != "") {
-        cdp.post(w, h, session, "Emulation.setTimezoneOverride", `{"timezoneId":${cdp.quote(hostTimeZone)}}`)
+        cdp.post(w, h, session, "Emulation.setTimezoneOverride", `{"timezoneId":${wirecore.quote(hostTimeZone)}}`)
       }
       const cleanUa = w.holds[h].userAgent.split("HeadlessChrome/").join("Chrome/")
       if (cleanUa != "") {
@@ -525,7 +439,7 @@ function finishPlacing(mut w: sessionShapes.World, landed: int, moving: string) 
   if (landed < 0 && moving != "" && owners.liveTabs(w) > 0) {
     owners.noteEnded(w, moving, prompts.BROWSER_MOVE_FAILED)
   }
-  if (owners.liveTabs(w) == 0) {
+  if (owners.liveTabs(w) == 0 && w.resting.length == 0) {
     w.approvedOrigins = []
     w.approvedSecretPairings = []
   }
@@ -542,34 +456,27 @@ function closeBrowserSessionDetailed(mut w: sessionShapes.World, tab: string | n
   } else {
     owners.noteEmulatedPage(w, null, tab)
   }
-  if (tab != null && owners.liveTabs(w) > 0) {
+  const names = owners.tabNames(w)
+  if (tab != null && names.length > 0 && (names.length > 1 || names[0] != tab)) {
     const t = owners.activeSession(w, tab)
-    if (t < 0 || owners.liveTabs(w) > 1) {
-      let outcome = "none"
-      if (t >= 0) {
-        owners.forgetEnded(w, tab)
-        outcome = owners.leaveHold(w, t, false)
-      }
-      owners.armIdleLease(w)
-      let open: string[] = []
-      for (const i of owners.browserTabs(w)) {
-        open.push(w.tabs[i].tab)
-      }
-      let closed: string[] = []
-      if (t >= 0) {
-        closed.push(tab)
-      }
-      return { outcome, closed, open }
+    let outcome = names.includes(tab) ? "closed" : "none"
+    restingTabs.forget(w, tab)
+    if (t >= 0) {
+      owners.forgetEnded(w, tab)
+      outcome = owners.leaveHold(w, t, false)
     }
+    owners.armIdleLease(w)
+    return { outcome, closed: names.filter(name => name == tab), open: owners.tabNames(w) }
   }
-  if (owners.liveTabs(w) == 0) {
+  if (names.length == 0) {
     if (w.goneAt == null) {
       return { outcome: "none", closed: [], open: [] }
     }
     w.goneAt = null
     return { outcome: "gone", closed: [], open: [] }
   }
-  let closed: string[] = []
+  let closed = w.resting.map(each => each.tab)
+  w.resting = []
   for (const i of owners.browserTabs(w)) {
     closed.push(w.tabs[i].tab)
     w.tabs[i].left = true
@@ -579,10 +486,6 @@ function closeBrowserSessionDetailed(mut w: sessionShapes.World, tab: string | n
     if (!w.holds[h].gone) {
       owners.closeHoldNetwork(w, h)
       browserTransfers.endDownloads(w, h)
-      const dir = w.holds[h].profileDir
-      if (dir != null) {
-        browserActor.releaseProfile(w.owner, dir)
-      }
       outcomes.push(owners.endHold(w, h))
     }
   }
@@ -594,6 +497,6 @@ function closeBrowserSessionDetailed(mut w: sessionShapes.World, tab: string | n
   w.approvedSecretPairings = []
   w.checkedActOrigin = null
   owners.clearIdleLease(w)
-  const outcome = outcomes.includes("killed") ? "killed" : outcomes.includes("unfinished") ? "unfinished" : outcomes.includes("closed") ? "closed" : outcomes.includes("detached") ? "detached" : "gone"
+  const outcome = outcomes.includes("killed") ? "killed" : outcomes.includes("unfinished") ? "unfinished" : outcomes.includes("closed") ? "closed" : outcomes.includes("detached") ? "detached" : outcomes.length == 0 ? "closed" : "gone"
   return { outcome, closed, open: [] }
 }

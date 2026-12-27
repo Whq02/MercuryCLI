@@ -1,0 +1,72 @@
+const HEAD_BYTES = 12
+const STAT_BYTES = 40
+const MODIFIED_AT = 8
+const MODE_AT = 24
+const SIZE_AT = 36
+const EXTENDED = 0x4000
+
+type Entry = { id: string, mode: int, size: int, modified: int }
+
+function idBytes(config: string): int {
+  const text = config.toLowerCase()
+  return text.includes("objectformat") && text.includes("sha256") ? 32 : 20
+}
+
+function splitFrom(bytes: string, from: int, id: int): bool {
+  let at = from
+  while (at + 8 <= bytes.length - id) {
+    if (bytes.slice(at, at + 4) == "link") {
+      return true
+    }
+    at += 8 + byteWords.u32be(bytes, at + 4)
+  }
+  return false
+}
+
+function entries(bytes: string, id: int): Map<string, Entry> | null {
+  if (bytes.length < HEAD_BYTES + id || !bytes.startsWith("DIRC")) {
+    return null
+  }
+  const version = byteWords.u32be(bytes, 4)
+  const count = byteWords.u32be(bytes, 8)
+  if (version < 2 || version > 4) {
+    return null
+  }
+  let found: Map<string, Entry> = new Map()
+  let previous = ""
+  let at = HEAD_BYTES
+  for (let i = 0; i < count; i += 1) {
+    const flagsAt = at + STAT_BYTES + id
+    if (flagsAt + 4 > bytes.length) {
+      return null
+    }
+    const flags = bytes.charCodeAt(flagsAt) << 8 | bytes.charCodeAt(flagsAt + 1)
+    let from = flagsAt + ((flags & EXTENDED) == 0 ? 2 : 4)
+    let kept = ""
+    if (version == 4) {
+      let byte = bytes.charCodeAt(from)
+      let drop = byte & 127
+      from += 1
+      while (byte >= 128 && from < bytes.length) {
+        byte = bytes.charCodeAt(from)
+        drop = (drop + 1 << 7) + (byte & 127)
+        from += 1
+      }
+      if (drop > previous.length) {
+        return null
+      }
+      kept = previous.slice(0, previous.length - drop)
+    }
+    const end = bytes.indexOf("\0", from)
+    if (end < 0) {
+      return null
+    }
+    const path = kept + bytes.slice(from, end)
+    if ((flags >> 12 & 3) == 0) {
+      found.set(path, { id: bytes.slice(at + STAT_BYTES, flagsAt), mode: byteWords.u32be(bytes, at + MODE_AT), size: byteWords.u32be(bytes, at + SIZE_AT), modified: byteWords.u32be(bytes, at + MODIFIED_AT) })
+    }
+    previous = path
+    at = version == 4 ? end + 1 : at + (end - at + 8) / 8 * 8
+  }
+  return splitFrom(bytes, at, id) ? null : found
+}

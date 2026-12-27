@@ -1,7 +1,10 @@
 function reissueAtServedEffort(model: string, sentEffort: string, requestedEffort: string, fault: dialog.Fault, sourceKind: openaiCatalogue.OpenaiAccountSourceKind, now: int): string | null uses files, shell {
   const refusal = openaiFaults.effortVocabularyRefusalOf(fault, sentEffort)
-  const candidate = openaiCatalogue.evaluateGptCandidate(model, sourceKind).candidate
-  if (refusal == null || candidate == null) {
+  if (refusal == null) {
+    return null
+  }
+  const candidate = openaiCatalogue.evaluateGptCandidate(model, sourceKind).candidate ?? openaiCatalogue.namedGptCandidate(model, sourceKind)
+  if (candidate == null) {
     return null
   }
   qualificationStore.recordWireEffortRefusal(model, sourceKind, refusal.refused, refusal.levels, now)

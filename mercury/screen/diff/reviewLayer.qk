@@ -4,7 +4,7 @@ type Annotated = { ok: bool, commentId: string, reason: string }
 
 type Sent = { ok: bool, sent: int, reason: string }
 
-type FileReviewMarks = { byHunk: Map<int, reviewContracts.ReviewComment[]>, open: int, resolved: int, outdated: int, olderVersion: int }
+type FileReviewMarks = { byHunk: Map<int, reviewContracts.ReviewComment[]>, olderVersion: int }
 
 type ReviewCounts = { open: int, resolved: int, outdated: int }
 
@@ -16,7 +16,7 @@ const SEND_MAX_BODY = 400
 cache(256) let sourceArtifacts: Map<string, string> = new Map()
 
 function diffLine(path: string, side: "old" | "new", content: string, hunkIndex: int, line: int): reviewContracts.ReviewAnchor {
-  return { t: "diff-line", path, side, lineDigest: anchors.contentDigest(content), hunkIndex, line }
+  return { t: "diff-line", path, side, lineDigest: hash.shortDigest(content), hunkIndex, line }
 }
 
 function buildAnchorForHunk(path: string, hunk: diff.StructuredPatchHunk, hunkIndex: int): reviewContracts.ReviewAnchor | null {
@@ -99,7 +99,7 @@ function boundArtifactId(sourceKey: string): string | null uses files, shell {
 }
 
 function reviewMarksForFile(artifactId: string | null, path: string): FileReviewMarks uses files, shell {
-  let marks: FileReviewMarks = { byHunk: new Map(), open: 0, resolved: 0, outdated: 0, olderVersion: 0 }
+  let marks: FileReviewMarks = { byHunk: new Map(), olderVersion: 0 }
   if (artifactId == null || artifactId == "") {
     return marks
   }
@@ -122,11 +122,8 @@ function reviewMarksForFile(artifactId: string | null, path: string): FileReview
     list.push(c)
     marks.byHunk.set(anchor.hunkIndex, list)
     if (c.state == "open") {
-      marks.open += 1
     } else if (c.state == "resolved") {
-      marks.resolved += 1
     } else {
-      marks.outdated += 1
     }
   }
   return marks
@@ -203,7 +200,7 @@ function where(anchor: reviewContracts.ReviewAnchor): string {
 function buildReviewTurnMessage(state: reviewContracts.ReviewArtifactState, comments: reviewContracts.ReviewComment[]): string {
   let lines = [`Review comments on '${state.title}' (mercury://artifact/${state.id}/comments):`]
   for (const c of comments.slice(0, SEND_MAX_COMMENTS)) {
-    lines.push(`- [${c.id}] ${where(c.anchor)}: ${c.body.slice(0, SEND_MAX_BODY)}`)
+    lines.push(`- [${c.id}] ${where(c.anchor)}: ${utf8.slice(c.body, 0, SEND_MAX_BODY)}`)
   }
   if (comments.length > SEND_MAX_COMMENTS) {
     lines.push(`\u{2026} ${comments.length - SEND_MAX_COMMENTS} more \u{2014} read the comments ref above.`)
@@ -212,7 +209,7 @@ function buildReviewTurnMessage(state: reviewContracts.ReviewArtifactState, comm
   return lines.join("\n")
 }
 
-function sendComments(artifactId: string, scope: SendScope, now: int): Sent uses files, shell, random {
+function sendComments(artifactId: string, scope: SendScope, now: int): Sent uses files, shell {
   const state = reviewStore.readReviewArtifactState(artifactId)
   if (state == null) {
     return { ok: false, sent: 0, reason: `no review artifact '${artifactId}'` }
@@ -226,6 +223,6 @@ function sendComments(artifactId: string, scope: SendScope, now: int): Sent uses
   if (pool.length == 0) {
     return { ok: false, sent: 0, reason: "no open comments to send" }
   }
-  commandQueue.enqueue({ value: operatorInput.prompt(buildReviewTurnMessage(state, pool)), priority: "later", uuid: oauthLifecycle.uuid(random.bytes(16)) }, now)
+  commandQueue.windowHolds({ value: operatorInput.prompt(buildReviewTurnMessage(state, pool)), ride: "wakes", priority: "later" }, now)
   return { ok: true, sent: pool.length, reason: "" }
 }

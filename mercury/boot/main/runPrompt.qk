@@ -1,16 +1,27 @@
-function readStdinWithPeek(timeoutMs: int): string | null uses screen {
+const MOST_INPUT = 67108864
+const SILENT_MS = 10000
+
+failure InputTooLarge { message: string }
+
+function readStdinWithPeek(timeoutMs: int): string | null uses screen, clock fails InputTooLarge {
+  const began = clock.awake()
+  let told = false
   let chunks = ""
   while (true) {
-    const more = screen.keys(timeoutMs < 0 ? 60000 : timeoutMs)
+    const more = screen.keys(timeoutMs < 0 ? SILENT_MS : timeoutMs)
     if (more != null && more.length > 0) {
       chunks += more
-      continue
-    }
-    if (screen.ready()) {
+      if (chunks.length > MOST_INPUT) {
+        fail InputTooLarge { message: `The text on standard input is larger than ${MOST_INPUT / 1048576} MB.` }
+      }
+    } else if (screen.ready()) {
       return utf8.unmarked(chunks)
-    }
-    if (timeoutMs >= 0) {
+    } else if (timeoutMs >= 0) {
       return chunks == "" ? null : utf8.unmarked(chunks)
+    }
+    if (!told && clock.awake() - began >= SILENT_MS) {
+      told = true
+      screen.error("Mercury still reads its standard input. It continues when the input ends.")
     }
   }
 }

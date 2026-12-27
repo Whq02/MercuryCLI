@@ -30,13 +30,6 @@ function deepseekDisplayPin(id: string): DeepseekDisplayPin | null {
   return DEEPSEEK_DISPLAY_PINS.find(p => p.id == current)
 }
 
-function deepseekEfforts(model: string, served: string[] | null): string[] {
-  if (served != null) {
-    return served
-  }
-  return deepseekDisplayPin(model) != null ? DEEPSEEK_EFFORTS : []
-}
-
 function deepseekDisplayName(id: string): string {
   const pin = deepseekDisplayPin(id)
   if (pin != null) {

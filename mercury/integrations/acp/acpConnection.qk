@@ -11,7 +11,6 @@ type Incoming = { kind: "request" | "notification" | "response" | "invalid", id:
 let nextRequestId = 0
 let pendingIds: int[] = []
 let answers: Map<int, Answer> = new Map()
-let cancelledIncoming: string[] = []
 let closedNow = false
 
 door function emit(line: string) uses screen {
@@ -57,16 +56,6 @@ function parseError(): RequestError {
 
 function invalidRequest(data: json.Value): RequestError {
   return { code: -32600, message: "Invalid request", data }
-}
-
-function methodNotFound(method: string): RequestError {
-  let data: Map<string, json.Value> = new Map()
-  data.set("method", jsonvalue.text(method))
-  return { code: -32601, message: `"Method not found": ${method}`, data: { kind: "map", map: data } }
-}
-
-function invalidParams(sentence: string): RequestError {
-  return { code: -32602, message: sentence, data: null }
 }
 
 function details(message: string): json.Value {
@@ -141,23 +130,6 @@ door function withdraw(id: int) {
   const at = pendingIds.indexOf(id)
   if (at >= 0) {
     pendingIds = pendingIds.slice(0, at).concat(pendingIds.slice(at + 1))
-  }
-}
-
-door function cancelIncoming(id: string) {
-  if (!cancelledIncoming.includes(id)) {
-    cancelledIncoming.push(id)
-  }
-}
-
-door function incomingCancelled(id: string): bool {
-  return cancelledIncoming.includes(id)
-}
-
-door function forgetIncoming(id: string) {
-  const at = cancelledIncoming.indexOf(id)
-  if (at >= 0) {
-    cancelledIncoming = cancelledIncoming.slice(0, at).concat(cancelledIncoming.slice(at + 1))
   }
 }
 

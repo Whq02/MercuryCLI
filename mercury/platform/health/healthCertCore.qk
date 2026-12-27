@@ -34,7 +34,7 @@ type LastCertSummary = { verdict: CertVerdict, ranAt: string, head: CertHead, ve
 
 type CertChip = { verdict: CertVerdict | null, ageMs: int | null, ageLabel: string, stale: bool }
 
-type NextAction = { label: string, fix: string, status: HealthStatus }
+type NextAction = { fix: string, status: HealthStatus }
 
 const ACTION_SEVERITY: HealthStatus[] = ["fail", "stale", "warn", "unknown"]
 const ATTENTION_SEVERITY: HealthStatus[] = ["fail", "stale", "warn"]
@@ -97,7 +97,7 @@ function nextActions(checks: HealthCheck[], most: int): NextAction[] {
   for (const sev of ACTION_SEVERITY) {
     for (const c of checks) {
       if (c.status == sev && (c.fix ?? "") != "") {
-        ranked.push({ label: c.label, fix: c.fix ?? "", status: c.status })
+        ranked.push({ fix: c.fix ?? "", status: c.status })
       }
     }
   }
@@ -206,19 +206,12 @@ function chipFromLastCert(summary: LastCertSummary | null, nowMs: int): CertChip
   return { verdict: summary.verdict, ageMs, ageLabel: formatAge(ageMs), stale: ageMs < 0 || ageMs > CERT_CHIP_STALE_MS }
 }
 
-function text(value: string | null): json.Value {
-  if (value == null) {
-    return null
-  }
-  return value
-}
-
 function checkJson(c: HealthCheck): json.Value {
   let out: Map<string, json.Value> = new Map()
   out.set("id", c.id)
   out.set("label", c.label)
-  out.set("probe", text(c.probe))
-  out.set("depth", text(c.depth))
+  out.set("probe", jsonvalue.textOrNull(c.probe))
+  out.set("depth", jsonvalue.textOrNull(c.depth))
   if (c.durationMs != null) {
     out.set("durationMs", c.durationMs)
   }
@@ -253,8 +246,8 @@ function certJson(cert: HealthCertificate): json.Value {
     sections.push({ kind: "map", map: one })
   }
   let head: Map<string, json.Value> = new Map()
-  head.set("sha", text(cert.head.sha))
-  head.set("branch", text(cert.head.branch))
+  head.set("sha", jsonvalue.textOrNull(cert.head.sha))
+  head.set("branch", jsonvalue.textOrNull(cert.head.branch))
   const dirty = cert.head.dirty
   head.set("dirty", dirty == null ? null : { kind: "bool", bool: dirty })
   let out: Map<string, json.Value> = new Map()
@@ -264,11 +257,11 @@ function certJson(cert: HealthCertificate): json.Value {
   out.set("head", { kind: "map", map: head })
   out.set("version", cert.version)
   out.set("durationMs", cert.durationMs)
-  out.set("depth", text(cert.depth))
+  out.set("depth", jsonvalue.textOrNull(cert.depth))
   const node = cert.nodeRuntime
   if (node != null) {
     let runtime: Map<string, json.Value> = new Map()
-    runtime.set("observed", text(node.observed))
+    runtime.set("observed", jsonvalue.textOrNull(node.observed))
     runtime.set("label", node.label)
     runtime.set("range", node.range)
     runtime.set("verdict", node.verdict)

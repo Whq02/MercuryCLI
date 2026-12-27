@@ -1,4 +1,5 @@
 const SETTLE_MS = 1000
+const QUIET_LOOK_MS = 30000
 
 function childZombies(): string[] uses files {
   let zombies: string[] = []
@@ -28,14 +29,16 @@ function childZombies(): string[] uses files {
 
 function sweeping(): int uses files, shell, clock {
   let seen: string[] = []
+  let rest = SETTLE_MS
   while (true) {
-    clock.sleep(SETTLE_MS)
+    clock.sleep(rest)
     let zombies = childZombies()
     for (const zombie of seen) {
       if (zombies.includes(zombie) && shell.reap(int(zombie.split(":")[0]) ?? 0)) {
         zombies = zombies.filter(each => each != zombie)
       }
     }
+    rest = zombies.length > 0 || seen.length > 0 ? SETTLE_MS : min(rest * 2, QUIET_LOOK_MS)
     seen = zombies
   }
   return 0

@@ -3,7 +3,6 @@ const ERROR_PCT = 90
 const FULL_BAR_MIN_WIDTH = 62
 const FULL_BAR_WIDTH = 50
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 const INACTIVE_SLOT_LINE = "not the active billing source this session"
 
@@ -13,7 +12,7 @@ const ADVISOR_SPEND_LABEL = "Advisor"
 const MODEL_ROW_INDENT = "  "
 const AT_API_RATES = "at API rates"
 
-type Look = { colW: int, meterW: int, zone: localtime.Zone, now: int, model: string, effort?: string, quotaExpanded?: bool, tok: mercuryTokens.Tokens }
+type Look = { colW: int, meterW: int, zone: localtime.Zone, now: int, model: string, effort?: string, quotaExpanded?: bool, resetKey?: planResets.KeyPlace, tok: mercuryTokens.Tokens }
 
 function dim(text: string, look: Look): string[] {
   return wrap.lines(text, look.colW).map(line => style.paint(line, ThemedText.dim()))
@@ -38,7 +37,7 @@ function resetLineOf(resetsAtMs: int | null, zone: localtime.Zone): string | nul
 }
 
 function Meter(title: string, usedPct: float, resetsAtMs: int | null, subtext: string | null, look: Look): string[] {
-  const pct = Math.floor(usedPct)
+  const pct = usagePercent.whole(usedPct)
   const available = max(1, min(look.meterW, 80))
   const barWidth = available >= FULL_BAR_MIN_WIDTH ? FULL_BAR_WIDTH : available
   const fill = fillFor(pct, look.tok)
@@ -112,7 +111,7 @@ function workloadLines(spend: providerUsage.ProviderSessionSpend, withCost: bool
   return lines
 }
 
-function apartLines(spend: providerUsage.ProviderSessionSpend): string[] {
+function apartLines(route: string, spend: providerUsage.ProviderSessionSpend): string[] {
   let lines: string[] = []
   const apart = spend.apart
   if (apart == null) {
@@ -120,7 +119,8 @@ function apartLines(spend: providerUsage.ProviderSessionSpend): string[] {
   }
   const signIn = apart.signIn
   if (signIn != null) {
-    lines.push(`${tokensLine("Sign-in", signIn, true)} ${AT_API_RATES}, not billed to a key`)
+    const priced = signIn.costUSD > 0.0
+    lines.push(`${tokensLine(route == "zen" ? "OpenCode Go" : "Sign-in", signIn, priced)}${priced ? ` ${AT_API_RATES}` : ""}, not billed to a key`)
   }
   const keys = apart.keys
   if (keys != null) {
@@ -143,10 +143,10 @@ function sessionSpendLines(route: string, spend: providerUsage.ProviderSessionSp
     return workloadLines(spend, withCost)
   }
   if (spend.models == 0) {
-    return [`${SESSION_SPEND_LABEL}: 0 tokens.`, ...workloadLines(spend, withCost), ...apartLines(spend)]
+    return [`${SESSION_SPEND_LABEL}: 0 tokens.`, ...workloadLines(spend, withCost), ...apartLines(route, spend)]
   }
   const perModel = providerUsageSpend.sessionSpendByModel(modelSpend, route).map(entry => `${MODEL_ROW_INDENT}${tokensLine(engineModel.renderModelName(entry.model), entry.spend, withCost)}`)
-  return [tokensLine(SESSION_SPEND_LABEL, spend, withCost), ...perModel, ...workloadLines(spend, withCost), ...apartLines(spend)]
+  return [tokensLine(SESSION_SPEND_LABEL, spend, withCost), ...perModel, ...workloadLines(spend, withCost), ...apartLines(route, spend)]
 }
 
 function SlotSpend(active: bool, route: string, spend: providerUsage.ProviderSessionSpend, withCost: bool, look: Look): string[] {
@@ -225,7 +225,7 @@ function ApiKeySlot(presentLabel: string | null, isActive: bool, route: string, 
 
 function carryTail(usage: providerUsage.ActiveSourceUsage, now: int): string {
   const carry = usage.carry
-  if (carry == null) {
+  if (carry == null || (carry.state == "nothing" && planResets.next(usage.resets ?? [], now) != null)) {
     return ""
   }
   const facts: usageFreshness.UsageFreshnessFacts = { source: carry.source, observedAtMs: carry.observedAtMs, freshForMs: carry.freshForMs }
@@ -235,7 +235,7 @@ function carryTail(usage: providerUsage.ActiveSourceUsage, now: int): string {
 
 function dayWords(ms: int, zone: localtime.Zone): string {
   const at = localtime.civil(zone, ms)
-  return at == null ? "" : `${MONTHS[at.month - 1]} ${at.day}, ${at.year}`
+  return at == null ? "" : `${textFormat.MONTHS[at.month - 1]} ${at.day}, ${at.year}`
 }
 
 function stampWords(ms: int, zone: localtime.Zone): string {
@@ -262,9 +262,29 @@ function fullWindowLine(usage: providerUsage.ActiveSourceUsage, look: Look): str
   if (reached == "wall" && limited != null) {
     const name = limited.windowName
     const window = name != null ? `The ${name}` : "A usage window"
-    return `${window} is reached \u{2014} resets ${stampWords(limited.resetsAtMs, look.zone)}${itemGap.GAP}${providerUsage.limitBindsWords(limited.claim, look.model)}${carryTail(usage, look.now)}.`
+    return `${window} is reached \u{2014} resets ${stampWords(limited.resetsAtMs, look.zone)}${itemGap.GAP}${providerUsage.limitBindsWords(limited, look.model)}${carryTail(usage, look.now)}.`
   }
   return reached == "full" ? `A usage window reads 100%${carryTail(usage, look.now)}.` : null
+}
+
+function resetsLine(usage: providerUsage.ActiveSourceUsage, look: Look): string | null {
+  return planResets.rowWords(usage.provider, usage.resets ?? [], look.resetKey ?? "last", look.now, ms => stampWords(ms, look.zone))
+}
+
+function limitLines(usage: providerUsage.ActiveSourceUsage, look: Look): string[] {
+  let lines: string[] = []
+  for (const words of [fullWindowLine(usage, look), resetsLine(usage, look)]) {
+    if (words == null) {
+      continue
+    }
+    lines.push(words)
+  }
+  return lines
+}
+
+function LimitRows(usage: providerUsage.ActiveSourceUsage, look: Look): string[] {
+  const lines = limitLines(usage, look)
+  return lines.length == 0 ? [] : dim(lines.join("\n"), look)
 }
 
 function ObservedWindowMeter(w: providerUsage.UsageWindowView, title: string, look: Look): string[] {

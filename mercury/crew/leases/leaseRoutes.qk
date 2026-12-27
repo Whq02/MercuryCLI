@@ -29,14 +29,6 @@ door function rememberFacts(absolute: string, facts: PathFacts) {
   pathFacts.set(absolute, facts)
 }
 
-door function forgetPathFacts(absolute: string | null) {
-  if (absolute == null) {
-    pathFacts = new Map()
-  } else {
-    pathFacts.delete(absolute)
-  }
-}
-
 door function plainRootsNow(): string[] {
   return plainRoots
 }
@@ -57,12 +49,12 @@ door function rememberCase(root: string, folded: bool) {
 }
 
 function routeOf(root: string, top: string, git: bool): StoreRoute uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   return { root, top, git, file: paths.join(style, paths.join(style, root, projectConfig.MERCURY_PROJECT_DIR), leaseKeys.LEASE_FILENAME) }
 }
 
 function within(root: string, file: string): bool uses files {
-  return paths.within(gitRoot.style(), root, file)
+  return paths.within(filesPath.style(), root, file)
 }
 
 function realOf(file: string): string | null uses files {
@@ -80,7 +72,7 @@ function kindOf(path: string): string | null uses files {
 }
 
 function realThroughMissing(file: string): string uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let tail: string[] = []
   let current = file
   while (true) {
@@ -107,7 +99,7 @@ function isDirectoryOnDisk(real: string): bool uses files {
 }
 
 function gitRoutes(realDir: string): StoreRoute[] uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let routes: StoreRoute[] = []
   let from: string | null = realDir
   while (from != null) {
@@ -126,7 +118,7 @@ function gitRoutes(realDir: string): StoreRoute[] uses files {
 }
 
 function sessionPlainRoot(): string | null uses files, shell {
-  const real = realOf(processState.getOriginalCwd())
+  const real = realOf(filesCwd.getOriginalCwd())
   return real != null && gitRoot.findGitRoot(real) == null ? real : null
 }
 
@@ -152,7 +144,7 @@ function factsOf(absolute: string): PathFacts uses files, shell, clock {
   }
   const real = realThroughMissing(absolute)
   const standing = isDirectoryOnDisk(real)
-  const facts: PathFacts = { real, directory: standing || absolute.endsWith("/"), routes: routesUnder(standing ? real : paths.dirname(gitRoot.style(), real)) }
+  const facts: PathFacts = { real, directory: standing || absolute.endsWith("/"), routes: routesUnder(standing ? real : paths.dirname(filesPath.style(), real)) }
   rememberFacts(absolute, facts)
   return facts
 }
@@ -166,7 +158,7 @@ function realLeasePath(absolute: string): string uses files, shell, clock {
 }
 
 function pathsNamedIn(text: string, root: string): string[] uses files, shell {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let named: string[] = []
   for (const m of regex.all(PATH_IN_TEXT, text)) {
     const word = text.slice(m.start, m.end)
@@ -201,7 +193,7 @@ function caseInsensitiveStore(root: string): bool uses files {
 }
 
 function spell(route: StoreRoute, top: string, real: string, directory: bool): string uses files {
-  const relative = paths.relative(gitRoot.style(), top, real) ?? ""
+  const relative = paths.relative(filesPath.style(), top, real) ?? ""
   const posix = relative.split("\\").join("/")
   if (posix == "" || posix == ".") {
     return leaseKeys.WHOLE_TREE
@@ -210,7 +202,7 @@ function spell(route: StoreRoute, top: string, real: string, directory: bool): s
 }
 
 function topWithin(route: StoreRoute, real: string): string uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let from: string | null = real
   while (from != null) {
     const top = gitRoot.findGitRoot(from)
@@ -227,7 +219,7 @@ function topWithin(route: StoreRoute, real: string): string uses files {
 }
 
 function leaseTargetsOf(absolute: string): LeaseTarget[] uses files, shell, clock {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const facts = factsOf(absolute)
   let targets: LeaseTarget[] = []
   for (const route of facts.routes) {
@@ -260,12 +252,12 @@ function workspaceViewOf(projectDir: string, workspaceDir: string): string uses 
   if (project == null || workspace == null || project.root != workspace.root || project.top == workspace.top) {
     return projectDir
   }
-  const style = gitRoot.style()
+  const style = filesPath.style()
   return paths.join(style, workspace.top, paths.relative(style, project.top, realThroughMissing(projectDir)) ?? "")
 }
 
 function canonicalProjectLeasePath(projectRoot: string, input: string, route: StoreRoute): string uses files fails LeasePathRefused {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const root = files.realpath(projectRoot) catch {
     fail LeasePathRefused { words: `${projectRoot} names no project folder` }
   }

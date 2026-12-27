@@ -12,12 +12,12 @@ type SpanName = { text: string, rest: string, ansiC: bool, node: bashParser.TsNo
 
 type CommandSpan = { declaration: bool, start: int, end: int, text: string, node: bashParser.TsNode, name: SpanName | null }
 
-type ClosingStatement = { at: int, after: string, stage: string }
+type ClosingStatement = { at: int, after: "&&" | "||" | ";", stages: string[] }
 
-type Quoted = { start: int, end: int }
+type Quoted = { start: int }
 
 function spanOf(node: bashParser.TsNode): CommandSpan {
-  const name = exactWords.childOfKind(node, "command_name")
+  const name = bashParser.childOfType(node, "command_name")
   if (name == null) {
     return { declaration: node.type == "declaration_command", start: node.startIndex, end: node.endIndex, text: node.text, node, name: null }
   }
@@ -78,26 +78,28 @@ function preparedCommandSpans(command: string): CommandSpan[] | null {
   return commandSpans(root, false)
 }
 
-function lastStageOf(node: bashParser.TsNode): bashParser.TsNode | null {
-  if (node.type == "command" || (node.type == "test_command" && node.children.length > 0 && node.children[0].type == "[")) {
-    return node
-  }
+function stagesOf(node: bashParser.TsNode): string[] {
   if (node.type == "pipeline") {
-    return node.children.length == 0 ? null : lastStageOf(node.children[node.children.length - 1])
+    let stages: string[] = []
+    for (const child of node.children) {
+      if (child.type != "|" && child.type != "|&") {
+        stages = stages.concat(stagesOf(child))
+      }
+    }
+    return stages
   }
-  if (node.type != "redirected_statement") {
-    return null
+  if (node.type != "redirected_statement" || node.children.length == 0) {
+    return [node.text]
   }
-  let piped: bashParser.TsNode[] = []
+  let stages = stagesOf(node.children[0])
   for (const child of node.children) {
     if (child.type == "heredoc_redirect") {
-      piped = piped.concat(child.children.filter(inner => inner.type == "pipeline"))
+      for (const inner of child.children) {
+        stages = inner.type == "pipeline" ? stages.concat(stagesOf(inner)) : stages
+      }
     }
   }
-  if (piped.length > 0) {
-    return lastStageOf(piped[piped.length - 1])
-  }
-  return node.children.length == 0 ? null : lastStageOf(node.children[0])
+  return stages
 }
 
 function goesOnAfter(node: bashParser.TsNode): bashParser.TsNode[] {
@@ -126,7 +128,7 @@ function placeIn(command: string, node: bashParser.TsNode): int {
   if (command.endsWith(node.text)) {
     return command.length - node.text.length
   }
-  return node.text.startsWith(command) ? 0 : -1
+  return node.text.startsWith(command) ? 0 : command.indexOf(node.text)
 }
 
 function closingStatement(command: string, root: bashParser.TsNode | null): ClosingStatement | null {
@@ -143,7 +145,7 @@ function closingStatement(command: string, root: bashParser.TsNode | null): Clos
       current = [root.children[i]]
     }
   }
-  let after = ";"
+  let after: "&&" | "||" | ";" = ";"
   let onward: bashParser.TsNode[] = current.length == 0 ? [] : goesOnAfter(current[0])
   while (onward.length > 0) {
     const operator = onward[0].type
@@ -157,11 +159,7 @@ function closingStatement(command: string, root: bashParser.TsNode | null): Clos
   if (current.length == 0) {
     return null
   }
-  const stage = lastStageOf(current[0])
-  if (stage == null) {
-    return null
-  }
-  return { at: current[0].startIndex + at - root.startIndex, after, stage: stage.text }
+  return { at: current[0].startIndex + at - root.startIndex, after, stages: stagesOf(current[0]) }
 }
 
 function collectRuns(node: bashParser.TsNode, mut commands: bashParser.TsNode[], mut said: bashParser.TsNode[], mut own: string[]) {
@@ -174,7 +172,7 @@ function collectRuns(node: bashParser.TsNode, mut commands: bashParser.TsNode[],
     return
   }
   if (node.type == "function_definition") {
-    const word = exactWords.childOfKind(node, "word")
+    const word = bashParser.childOfType(node, "word")
     own.push(word == null ? "" : word.text)
   }
   for (const child of node.children) {
@@ -203,7 +201,7 @@ function whatTheShellMayRun(root: bashParser.TsNode): string | null {
     blanked(kept, node.startIndex - root.startIndex, node.endIndex - root.startIndex)
   }
   for (const node of commands) {
-    const name = exactWords.childOfKind(node, "command_name")
+    const name = bashParser.childOfType(node, "command_name")
     if (name == null) {
       continue
     }
@@ -225,7 +223,7 @@ function readsTheStatusItIsHanded(node: bashParser.TsNode): bool {
   if (node.type == "expansion") {
     return node.children.length > 1 && node.children[1].type == "!"
   }
-  const name = node.type == "command" ? exactWords.childOfKind(node, "command_name") : null
+  const name = node.type == "command" ? bashParser.childOfType(node, "command_name") : null
   return name != null && regex.test(RUNS_TEXT_THE_TREE_DOES_NOT_HOLD, node.text.slice(name.startIndex - node.startIndex))
 }
 
@@ -263,7 +261,7 @@ function quotedIn(node: bashParser.TsNode, shift: int, wanted: (argv: string[]) 
     if (read.kind == "simple" && read.commands.length == 1 && read.commands[0].argv.length == words.length) {
       for (const index of wanted(read.commands[0].argv)) {
         if (index >= 0 && index < words.length && QUOTED_WORDS.includes(words[index].type)) {
-          found.push({ start: words[index].startIndex + 1 + shift, end: words[index].endIndex - 1 + shift })
+          found.push({ start: words[index].startIndex + 1 + shift })
         }
       }
     }

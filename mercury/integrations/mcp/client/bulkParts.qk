@@ -1,4 +1,4 @@
-type McpPrefixCollision = { name: string, config: mcpServerRecords.ServerConfig, winner: string, error: string }
+type McpPrefixCollision = { name: string, config: mcpServerRecords.ServerConfig, error: string }
 
 type Fenced = { survivors: Map<string, mcpServerRecords.ServerConfig>, collided: McpPrefixCollision[] }
 
@@ -14,7 +14,7 @@ function fenceMcpPrefixCollisions(configs: Map<string, mcpServerRecords.ServerCo
       survivors.set(name, config)
       continue
     }
-    collided.push({ name, config, winner, error: `its tool prefix collides with '${winner}' (both normalise to mcp__${folded}__) \u{2014} rename one server; only '${winner}' was connected` })
+    collided.push({ name, config, error: `its tool prefix collides with '${winner}' (both normalise to mcp__${folded}__) \u{2014} rename one server; only '${winner}' was connected` })
   }
   return { survivors, collided }
 }

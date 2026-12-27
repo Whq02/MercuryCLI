@@ -8,7 +8,7 @@ type HeadLine = { schema: int, kind: string, agentId: string }
 
 type AdvisorContext = { agentId: string, cursor: string | null, rows: AdvisorRow[], path: string, openedAt: int, lookedAt: int | null }
 
-type AdvisorFoldResult = { compacted: int, refused: string | null }
+type AdvisorFoldResult = { refused: string | null }
 
 const ADVISOR_CONTEXT_SCHEMA = 1
 const ADVISOR_CONTEXT_DIR = "advisor"
@@ -26,7 +26,7 @@ function advisorContextPath(agentId: string): string uses files, shell, random {
   if (projectDir == null) {
     return ""
   }
-  const style = gitRoot.style()
+  const style = filesPath.style()
   return paths.join(style, paths.join(style, paths.join(style, projectDir, processState.getSessionId()), ADVISOR_CONTEXT_DIR), `${agentId}.jsonl`)
 }
 
@@ -108,7 +108,7 @@ function appended(path: string, text: string) uses files, shell, clock, random, 
     return
   }
   try {
-    ledger.ensured(paths.dirname(gitRoot.style(), path))
+    ledger.ensured(paths.dirname(filesPath.style(), path))
     files.append(path, text)
   } catch (e: NotFound | Denied) {
     debugLog.logForDebugging(`advisor: could not append to ${path} \u{2014} ${e.path}`, "debug")
@@ -183,7 +183,7 @@ function renderAdvisorFoldTranscript(rows: AdvisorRow[]): string {
 
 function foldAdvisorContext(context: AdvisorContext, model: string): AdvisorFoldResult uses files, shell, screen, network, clock, random, secrets {
   if (context.rows.length <= ADVISOR_FOLD_KEEP) {
-    return { compacted: 0, refused: null }
+    return { refused: null }
   }
   const count = context.rows.length - ADVISOR_FOLD_KEEP
   const fold = context.rows.slice(0, count)
@@ -192,12 +192,12 @@ function foldAdvisorContext(context: AdvisorContext, model: string): AdvisorFold
   try {
     summary = advisorProjection.clipAdvisorText(advisorSummarizer.liveAdvisorSummarizer(prompts.advisorFoldSummaryPrompt(), renderAdvisorFoldTranscript(fold), model).trim(), ADVISOR_SUMMARY_MAX_CHARS)
   } catch (e: advisorSummarizer.SummaryFailed) {
-    return { compacted: 0, refused: e.message == "the summarizer returned no text" ? "the summarizer returned no text \u{2014} nothing was folded" : `the summary call failed \u{2014} ${e.message}; nothing was folded` }
+    return { refused: e.message == "the summarizer returned no text" ? "the summarizer returned no text \u{2014} nothing was folded" : `the summary call failed \u{2014} ${e.message}; nothing was folded` }
   }
   const keepCursor = context.cursor != null && !tail.some(row => row.cursor != null)
   const marker: AdvisorRow = { kind: "summary", at: dates.iso(clock.now()), text: summary, folded: fold.length, cursor: keepCursor ? context.cursor : null }
   commitFold(context.agentId, marker, fold.length)
-  return { compacted: fold.length, refused: null }
+  return { refused: null }
 }
 
 function maybeFoldAdvisorContext(agentId: string, model: string) uses files, shell, screen, network, clock, random, secrets {

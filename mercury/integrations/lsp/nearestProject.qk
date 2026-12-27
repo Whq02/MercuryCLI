@@ -1,0 +1,84 @@
+const CARRIED = ["node_modules", "site-packages", ".venv", "venv", "vendor", "target"]
+
+type Named = { name: string, config: lspTypes.ServerConfig }
+
+function groundOf(folder: string, cwd: string): string | null uses files {
+  const style = filesPath.style()
+  const top = gitRoot.findGitRoot(folder)
+  if (!paths.within(style, cwd, folder)) {
+    return top
+  }
+  return top != null && top != cwd && paths.within(style, cwd, top) && git.findCanonicalGitRoot(top) != top ? top : cwd
+}
+
+function ownFolder(filePath: string, cwd: string): string uses files {
+  const style = filesPath.style()
+  const folder = paths.dirname(style, filePath)
+  const names = paths.within(style, cwd, folder) ? paths.parse(style, folder).names : []
+  const at = names.findIndex((name, i) => i >= paths.parse(style, cwd).names.length && CARRIED.includes(name))
+  return at < 0 ? folder : paths.format(style, { ...paths.parse(style, folder), names: names.slice(0, at) })
+}
+
+function marked(filePath: string, cwd: string, holds: (dir: string) => bool uses files): string[] uses files {
+  const style = filesPath.style()
+  let dir = ownFolder(filePath, cwd)
+  const ground = groundOf(dir, cwd)
+  let out: string[] = []
+  while (true) {
+    if (holds(dir)) {
+      out.push(dir)
+    }
+    const parent = paths.dirname(style, dir)
+    if (dir == ground || parent == dir || ground == null && out.length > 0) {
+      return out
+    }
+    dir = parent
+  }
+}
+
+function around(cwd: string, holds: (dir: string) => bool uses files): string | null uses files {
+  const style = filesPath.style()
+  const top = gitRoot.findGitRoot(cwd)
+  let dir = cwd
+  while (top != null && dir != top) {
+    dir = paths.dirname(style, dir)
+    if (holds(dir)) {
+      return dir
+    }
+  }
+  return null
+}
+
+function folderFor(filePath: string, cwd: string, holds: (dir: string) => bool uses files): string | null uses files, shell {
+  const style = filesPath.style()
+  const found = marked(filePath, cwd, holds)
+  const folder = found.length > 0 ? found[found.length - 1] : paths.within(style, cwd, filePath) ? around(cwd, holds) : null
+  return folder == null || paths.within(style, cwd, folder) || trust.hasYes(folder) ? folder : null
+}
+
+function nameIn(kind: string, folder: string, cwd: string): string uses files {
+  const style = filesPath.style()
+  if (folder == cwd) {
+    return kind
+  }
+  const shown = paths.within(style, cwd, folder) ? paths.relative(style, cwd, folder) ?? folder : folder
+  return `${kind}@${shown.split("\\").join("/")}`
+}
+
+function placed(row: Named, folder: string, cwd: string): Named uses files {
+  if (folder == cwd) {
+    return row
+  }
+  return {
+    name: nameIn(row.name, folder, cwd),
+    config: { ...row.config, workspaceFolder: folder, projectOf: row.name, idleTimeoutMs: lspTypes.IDLE_STOP_MS, memoryBudget: lspTypes.PROJECT_MEMORY_BUDGET }
+  }
+}
+
+function serves(config: lspTypes.ServerConfig, filePath: string): bool uses files {
+  return config.projectOf == "" || paths.within(filesPath.style(), config.workspaceFolder, filePath)
+}
+
+function closer(a: lspTypes.ServerConfig, b: lspTypes.ServerConfig): bool {
+  return a.projectOf != "" && (b.projectOf == "" || a.workspaceFolder.length > b.workspaceFolder.length)
+}

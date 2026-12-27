@@ -2,7 +2,7 @@ type LlamaServerVersion = { version?: string, build?: string, commit?: string }
 
 type LlamaRefusal = { binary: string, words: string, old: bool }
 
-type LlamaResolution = { found: bool, binary: string, pinned: bool, version?: string, build?: string, commit?: string, gpu?: localEngineModels.EngineGpu, refused?: string, refusals?: LlamaRefusal[] }
+type LlamaResolution = { found: bool, binary: string, version?: string, build?: string, commit?: string, gpu?: localEngineModels.EngineGpu, refused?: string, refusals?: LlamaRefusal[] }
 
 type LlamaNeed = { flag: string, word?: string }
 
@@ -16,13 +16,14 @@ type LlamaFetched = { binary: string, kept?: string, placed?: int }
 
 type LlamaKept = { server: string, kept: string, already: bool }
 
-type LlamaServerFound = { binary: string, version?: string, build?: string, commit?: string }
+type LlamaServerFound = { binary: string, build?: string, commit?: string }
 
 type GpuDevice = { backend: string, name: string, totalBytes: int, freeBytes: int }
 
-failure LlamaInstallError { message: string }
+failure LlamaInstallError { message: string, broke?: bool }
 
 const STATUS_DLL_NOT_FOUND = 3221225781
+const OTHER_INSTALL_MS = 500
 const MIB = 1048576
 const VERSION_LINE = regex.compile("version:", "i")
 const VERSION_WORD = regex.compile("version:\\s*([^\\s(]+)", "i")
@@ -65,7 +66,7 @@ function llamaRuntimeBin(): string uses files, shell {
 }
 
 function platformWord(): string uses files {
-  return localEngineIdentity.nodePlatform() == "win32" ? "windows" : localEngineIdentity.nodePlatform()
+  return hostPaths.nodePlatform() == "win32" ? "windows" : hostPaths.nodePlatform()
 }
 
 function llamaServerCandidates(): string[] uses files, shell {
@@ -221,8 +222,8 @@ function resolveLlamaServer(needs: LlamaNeed[], backend: string, onAsk: ((asked:
     }
     onAsk(asked)
   }
-  const platform = localEngineIdentity.nodePlatform()
-  const runtimes = llamaRuntimeBins()
+  const platform = hostPaths.nodePlatform()
+  llamaRuntimeBins()
   let refusals: LlamaRefusal[] = []
   for (const binary of llamaServerCandidates().filter(localEngineIdentity.executable)) {
     ask(`${binary} --version`)
@@ -240,7 +241,7 @@ function resolveLlamaServer(needs: LlamaNeed[], backend: string, onAsk: ((asked:
         ask(`${binary} --list-devices`)
       }
       const gpu = backend == "cpu" ? null : readLlamaGpu(binary)
-      let found: LlamaResolution = { found: true, binary, pinned: runtimes.some(runtime => binary.startsWith(runtime)) && standing == "pin" }
+      let found: LlamaResolution = { found: true, binary }
       if (version.version != null) {
         found.version = version.version
       }
@@ -264,9 +265,9 @@ function resolveLlamaServer(needs: LlamaNeed[], backend: string, onAsk: ((asked:
     refusals.push({ binary, old: standing == "old", words })
   }
   if (refusals.length > 0) {
-    return { found: false, binary: "", pinned: false, refused: llamaRefusalWords(refusals), refusals }
+    return { found: false, binary: "", refused: llamaRefusalWords(refusals), refusals }
   }
-  return { found: false, binary: "", pinned: false }
+  return { found: false, binary: "" }
 }
 
 function llamaNoFetchWords(platform: string, arch: string): string {
@@ -293,7 +294,7 @@ function untarInto(archive: string, into: string): string | null uses shell {
 }
 
 function pickLlamaRelease(): localEngineIdentity.LlamaReleaseAsset | null uses files, shell {
-  const platform = localEngineIdentity.nodePlatform()
+  const platform = hostPaths.nodePlatform()
   let drivers: localEngineIdentity.GraphicsDrivers | null = null
   if (platform != "darwin") {
     drivers = driversOnce()
@@ -304,11 +305,6 @@ function pickLlamaRelease(): localEngineIdentity.LlamaReleaseAsset | null uses f
     }
   }
   return localEngineIdentity.llamaReleasePick(platform, localEngineIdentity.nodeArch(), drivers)
-}
-
-function keptDay(ms: int): string {
-  const day = dates.iso(ms).slice(0, 10)
-  return day
 }
 
 function sameBytes(a: string, b: string): bool uses files {
@@ -336,13 +332,13 @@ function keptLlamaServer(): LlamaKept | null uses files, shell {
   const said = readLlamaServerVersion(server)
   let tags: string[] = []
   if (said.build != null) {
-    tags.push(`b${said.build ?? ""}`)
+    tags.push(`b${said.build}`)
   }
   const commit = (said.commit ?? "").slice(0, 7)
   if (commit != "") {
     tags.push(commit)
   }
-  const tag = tags.length > 0 ? tags.join("-") : keptDay(modified)
+  const tag = tags.length > 0 ? tags.join("-") : instants.day(modified)
   for (let copy = 1; ; copy += 1) {
     const kept = paths.join(filesPath.style(), bin, programs.executableName(`llama-server.${tag}${copy > 1 ? `-${copy}` : ""}`, platform))
     let exists = true
@@ -401,11 +397,11 @@ function fetchFiles(wanted: localEngineIdentity.LlamaReleaseFile[], stage: strin
     const watcher = spawn watchPart(part, got, of, onStep)
     let fetched: pinnedDownload.PinnedDownload | null = null
     try {
-      fetched = pinnedDownload.downloadPinnedFile(row, stage, 43200000, true)
+      fetched = pinnedDownload.downloadPinnedFile(row, stage)
     } catch (e: pinnedDownload.PinnedDownloadFailed) {
       fetchingNow("")
       got = await watcher
-      fail LlamaInstallError { message: e.message.replace(`the download of ${file.name}`, file.name) }
+      fail LlamaInstallError { message: e.message.replace(`the download of ${file.name}`, file.name), broke: e.broke }
     }
     fetchingNow("")
     const watched = await watcher
@@ -428,10 +424,63 @@ function placeLibraries(server: string, stage: string, onStep: (step: LlamaFetch
   }
 }
 
+function staleStage(path: string, word: string): bool uses files, shell, clock, random, screen {
+  const pid = int(word)
+  if (pid != null) {
+    return !shell.alive(pid)
+  }
+  return word.startsWith("b") && int(word.slice(1)) != null && pidLock.probePidLock(`${path}.lock`, "assume-alive") == null
+}
+
+function clearOlderStages(stage: string) uses files, shell, clock, random, screen {
+  const folder = paths.dirname(filesPath.style(), stage)
+  const own = paths.basename(filesPath.style(), stage)
+  const stem = own.slice(0, own.lastIndexOf("-") + 1)
+  const entries = files.list(folder) catch {
+    return
+  }
+  for (const entry of entries) {
+    const path = paths.join(filesPath.style(), folder, entry.name)
+    if (entry.kind == "folder" && entry.name != own && entry.name.startsWith(stem) && staleStage(path, entry.name.slice(stem.length))) {
+      removeTree(path)
+    }
+  }
+}
+
 function fetchLlamaRelease(asset: localEngineIdentity.LlamaReleaseAsset, onStep: (step: LlamaFetchStep) => void uses clock, screen): LlamaFetched uses files, shell, network, clock, random, screen fails LlamaInstallError {
-  const platform = localEngineIdentity.nodePlatform()
   const bin = llamaRuntimeBin()
-  const stage = `${paths.dirname(filesPath.style(), paths.dirname(filesPath.style(), bin))}.fetch-${shell.self()}`
+  const stage = `${paths.dirname(filesPath.style(), paths.dirname(filesPath.style(), bin))}.fetch-${localEngineIdentity.LLAMACPP_RELEASE.build}`
+  const lockPath = `${stage}.lock`
+  const owner = `install ${uuid.randomUUID()}`
+  let waited = false
+  while (true) {
+    const lock = pidLock.acquirePidLock(lockPath, owner, "assume-alive")
+    if (lock.held) {
+      break
+    }
+    if (lock.by == null) {
+      fail LlamaInstallError { message: `the lock ${lockPath} could not be taken` }
+    }
+    waited = true
+    pace.beat(OTHER_INSTALL_MS, "another process of Mercury fetches llama.cpp, and a lock file wakes nobody")
+  }
+  try {
+    const server = paths.join(filesPath.style(), bin, programs.executableName("llama-server", platformWord()))
+    if (waited && localEngineIdentity.executable(server)) {
+      const stands = readLlamaServerVersion(server)
+      if (localEngineIdentity.llamaStanding(stands.build, stands.commit) == "pin") {
+        return { binary: server }
+      }
+    }
+    clearOlderStages(stage)
+    return unpackedRelease(asset, stage, bin, server, onStep)
+  } finally {
+    pidLock.noteLockRelease(`install lock ${lockPath}`, pidLock.releasePidLock(lockPath, owner))
+  }
+}
+
+function unpackedRelease(asset: localEngineIdentity.LlamaReleaseAsset, stage: string, bin: string, server: string, onStep: (step: LlamaFetchStep) => void uses clock, screen): LlamaFetched uses files, shell, network, clock, random, screen fails LlamaInstallError {
+  const platform = hostPaths.nodePlatform()
   const releaseFiles = localEngineIdentity.llamaReleaseFiles(asset)
   try {
     fetchFiles(releaseFiles, stage, onStep)
@@ -455,7 +504,7 @@ function fetchLlamaRelease(asset: localEngineIdentity.LlamaReleaseAsset, onStep:
         reread = ""
       }
       if (reread != file.sha256) {
-        fail LlamaInstallError { message: `${file.name} changed on disk after its sha256 was verified (${reread.slice(0, 12)}\u{2026} for ${file.sha256.slice(0, 12)}\u{2026})` }
+        fail LlamaInstallError { message: `${file.name} changed on disk after its sha256 was verified (${utf8.clip(reread, 13)} for ${utf8.clip(file.sha256, 13)})` }
       }
       if (file.name.endsWith(".zip")) {
         const zipped = files.read(archive) catch {
@@ -492,7 +541,6 @@ function fetchLlamaRelease(asset: localEngineIdentity.LlamaReleaseAsset, onStep:
         }
       }
     }
-    const server = paths.join(filesPath.style(), bin, programs.executableName("llama-server", platformWord()))
     if (platform == "linux" && runLlamaServer(server, ["--version"], 15000).code != 0) {
       placeLibraries(server, stage, onStep)
     }
@@ -506,7 +554,9 @@ function fetchLlamaRelease(asset: localEngineIdentity.LlamaReleaseAsset, onStep:
     }
     return out
   } catch (e: LlamaInstallError) {
-    removeTree(stage)
+    if (e.broke != true) {
+      removeTree(stage)
+    }
     fail e
   }
 }
@@ -517,7 +567,7 @@ function megabytes(bytes: int): string {
 }
 
 function installLlamaServer(onLine: (line: string) => void uses clock, screen): LlamaServerFound uses files, shell, network, clock, random, screen fails LlamaInstallError {
-  const platform = localEngineIdentity.nodePlatform()
+  const platform = hostPaths.nodePlatform()
   const asset = pickLlamaRelease()
   if (asset == null) {
     fail LlamaInstallError { message: llamaNoFetchWords(platform, localEngineIdentity.nodeArch()) }
@@ -531,7 +581,7 @@ function installLlamaServer(onLine: (line: string) => void uses clock, screen): 
     } else if (step.step == "libraries") {
       onLine(LLAMA_LIBRARIES_WORDS)
     } else if (file != null) {
-      onLine(`sha256 verified${itemGap.GAP}${file.sha256.slice(0, 12)}\u{2026}`)
+      onLine(`sha256 verified${itemGap.GAP}${utf8.clip(file.sha256, 13)}`)
     }
   }
   const bin = llamaRuntimeBin()
@@ -551,9 +601,6 @@ function installLlamaServer(onLine: (line: string) => void uses clock, screen): 
   }
   const version = parseLlamaServerVersion(ran.said)
   let found: LlamaServerFound = { binary: fetched.binary }
-  if (version.version != null) {
-    found.version = version.version
-  }
   if (version.build != null) {
     found.build = version.build
   }

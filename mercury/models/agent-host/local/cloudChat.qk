@@ -1,0 +1,76 @@
+const AGAIN_EVERY_MS = 1000
+
+const LAY_TRIES = 3
+
+function holds(runner: string): bool uses files, shell {
+  try {
+    files.stat(runnerLease.pathOf(runner, "chat"))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function gone(path: string): bool uses files {
+  files.remove(path) catch (e: files.NotFound | files.Denied) {
+    return e.kind == "NotFound"
+  }
+  return true
+}
+
+function replaced(runner: string, before: string) uses files, shell {
+  if (before != "" && before != runner && holds(runner)) {
+    const old = runnerLease.pathOf(before, "chat") catch {
+      return
+    }
+    gone(old)
+  }
+}
+
+function there(workdir: string): string {
+  return `${workdir}/chat.jsonl`
+}
+
+function bring(target: hostSsh.SshTarget, workdir: string, runner: string, until: clock.Mark, stopped: () => bool): bool uses files, shell, clock {
+  while (!stopped()) {
+    const brought = catch bringOnce(target, workdir, runner, stopped)
+    if (brought.ok) {
+      return brought.value
+    }
+    if (clock.mark() >= until) {
+      return false
+    }
+    clock.sleep(AGAIN_EVERY_MS)
+  }
+  return false
+}
+
+function bringOnce(target: hostSsh.SshTarget, workdir: string, runner: string, stopped: () => bool): bool uses files, shell, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | files.NotFound | files.Denied {
+  machineLine.sure(target)
+  const file = runnerLease.pathOf(runner, "chat")
+  const part = `${file}.part`
+  try {
+    computeTransport.remote(target, `cd ${shellQuoting.posixSingleQuote(workdir)}; f=chat.jsonl; [ -f "$f" ] || f=$(ls -t home/projects/*/*.jsonl 2>/dev/null | head -n 1); [ ! -s "$f" ] || gzip -c "$f"`, { cwd: null, inputFile: null, outputFile: part }, stopped)
+    if (files.stat(part).size > 0) {
+      files.chmod(part, 0o600)
+      files.rename(part, file)
+      return true
+    }
+  } finally {
+    gone(part)
+  }
+  return false
+}
+
+function lay(target: hostSsh.SshTarget, workdir: string, runner: string, stopped: () => bool): bool uses files, shell, clock fails computeTransport.ComputeStopped {
+  const at = shellQuoting.posixSingleQuote(there(workdir))
+  for (let tried = 0; tried < LAY_TRIES; tried += 1) {
+    try {
+      computeTransport.remote(target, `set -e; umask 077; gzip -dc > ${at}.part; mv ${at}.part ${at}`, { cwd: null, inputFile: runnerLease.pathOf(runner, "chat"), outputFile: null }, stopped)
+      return true
+    } catch (e: computeTransport.ComputeFailed) {
+      clock.sleep(AGAIN_EVERY_MS)
+    }
+  }
+  return false
+}

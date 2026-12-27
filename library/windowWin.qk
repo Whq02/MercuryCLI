@@ -27,6 +27,32 @@ door function clipboardBytes(format: int): string | null uses shell fails system
   return bytes
 }
 
+door function clipboardFormat(name: string): int uses shell fails system.Missing {
+  const wide = windowNative.wide(name)
+  const format = system.call(user("RegisterClipboardFormatW"), "p>u", [wide])
+  system.release(wide)
+  return format
+}
+
+door function clipboardFiles(): string[] uses shell fails system.Missing {
+  if (system.call(user("OpenClipboard"), "p>i", [0]) == 0) {
+    return []
+  }
+  const drop = system.call(user("GetClipboardData"), "p>p", [15])
+  const query = windowNative.symbol("shell32.dll", "DragQueryFileW")
+  const count = drop == 0 ? 0 : system.call(query, "pppp>u", [drop, 0xffffffff, 0, 0])
+  let paths: string[] = []
+  for (let i = 0; i < count; i += 1) {
+    const units = system.call(query, "pppp>u", [drop, i, 0, 0]) + 1
+    const room = system.memory(2 * units)
+    system.call(query, "pppp>u", [drop, i, room, units])
+    paths.push(windowNative.unicode(room, units))
+    system.release(room)
+  }
+  system.call(user("CloseClipboard"), ">i", [])
+  return paths
+}
+
 door function clipboardSetText(text: string): bool uses shell fails system.Missing {
   if (system.call(user("OpenClipboard"), "p>i", [0]) == 0) {
     return false
@@ -157,9 +183,10 @@ door function show(pane: window.Win, frame: canvas.Frame, x: float, y: float) us
   if (system.call(user("IsWindowVisible"), "p>i", [pane.handle]) == 0) { system.call(user("ShowWindow"), "pp>i", [pane.handle, 4]) }
 }
 
-door function wait(ms: int) uses shell fails system.Missing {
-  system.call(user("MsgWaitForMultipleObjectsEx"), "ppppp>u", [0, 0, ms, 0x04ff, 4])
+door function wait(ms: int, bell: int = 0) uses shell fails system.Missing {
   const message = system.memory(48)
+  system.setWord(message, 8, bell)
+  system.call(user("MsgWaitForMultipleObjectsEx"), "ppppp>u", [bell == 0 ? 0 : 1, message, ms, 0x04ff, 4])
   while (system.call(user("PeekMessageW"), "ppppp>i", [message, 0, 0, 0, 1]) > 0) {
     system.call(user("TranslateMessage"), "p>i", [message])
     system.call(user("DispatchMessageW"), "p>p", [message])

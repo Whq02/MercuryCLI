@@ -1,0 +1,335 @@
+const FIRST_WAITS_MS = 250
+const STEP_WAITS_MS = 3000
+const END_WAITS_MS = 6000
+const LOOKS = 2
+const MOST = 64
+
+type Cold = {
+  server: string,
+  uri: string,
+  path: string,
+  before: string | null,
+  after: string | null,
+  sent: string | null,
+  seat: string,
+  stage: "waits" | "before" | "after",
+  asked: int,
+  askedAt: clock.Awake,
+  life: int,
+  version: int,
+  writtenAt: clock.Awake,
+  looks: int,
+  checked: bool,
+  fault: string
+}
+
+function placeOf(w: lspServerManager.World, server: string, uri: string): int {
+  return w.cold.findIndex(each => each.server == server && each.uri == uri)
+}
+
+function holds(w: lspServerManager.World, server: string, uri: string): bool {
+  return placeOf(w, server, uri) >= 0
+}
+
+function has(w: lspServerManager.World, path: string): bool uses files, shell {
+  const uri = hostPaths.documentUri(path)
+  return w.cold.some(each => each.uri == uri)
+}
+
+function full(w: lspServerManager.World, path: string): bool uses files, shell {
+  return w.cold.length >= MOST && !has(w, path)
+}
+
+function owes(w: lspServerManager.World, seat: string): bool {
+  return w.cold.some(each => each.seat == seat && each.after != null)
+}
+
+function starts(s: lspServerManager.Server, within: int): bool uses clock {
+  const now = clock.awake()
+  return s.state == "starting" && s.initFailures == 0 && now - (s.began ?? now) < within
+}
+
+function answers(s: lspServerManager.Server, cold: Cold): bool uses clock {
+  return s.state == "running" && s.pulse == null && (cold.stage == "waits" || clock.awake() - cold.askedAt < lspActor.WRITE_PULL_MS)
+}
+
+function tells(s: lspServerManager.Server): bool uses clock {
+  return s.state == "running" && !s.confined && s.pulse == null && !lspServerInstance.loading(s) && publishedDiagnostics.pullPublishes(s) && publishedDiagnostics.pullable(s)
+}
+
+function tellsBefore(s: lspServerManager.Server): bool uses clock {
+  return tells(s) || s.state == "running" && s.config.dynamicPull && !s.confined && s.pulse == null && !lspServerInstance.loading(s)
+}
+
+function keeps(mut w: lspServerManager.World, i: int, path: string, action: string, text: string): bool uses files, shell, network, clock fails lspServerManager.LspError {
+  const server = w.servers[i].name
+  if (w.patient) {
+    if (w.cold.some(each => each.server == server)) {
+      lspServerManager.readyFor(w, i)
+    }
+    return false
+  }
+  const uri = hostPaths.documentUri(path)
+  const at = placeOf(w, server, uri)
+  if (action == "close") {
+    w.cold = w.cold.filter(each => each.server != server || each.uri != uri)
+    return false
+  }
+  if (action == "save") {
+    return at >= 0
+  }
+  if (at >= 0 && action == "open") {
+    if (w.cold[at].after == null && w.cold[at].stage == "waits") {
+      w.cold[at].before = text
+    }
+    return true
+  }
+  if (at < 0) {
+    const s = w.servers[i]
+    if (s.state == "running" && (s.slowest > 0 || !tells(s))) {
+      return false
+    }
+    if (s.state != "running") {
+      lspServerManager.readyFor(w, i, false) catch (e: lspServerManager.LspError) {
+        if (!e.aborted) {
+          fail e
+        }
+      }
+    }
+    w.cold.push({ server, uri, path, before: action == "open" ? text : null, after: null, sent: null, seat: w.seat, stage: "waits", asked: -1, askedAt: clock.awake(), life: 0, version: -1, writtenAt: clock.awake(), looks: 0, checked: false, fault: "" })
+  }
+  if (action == "change") {
+    w.cold[placeOf(w, server, uri)].after = text
+  }
+  return true
+}
+
+function writtenBy(mut w: lspServerManager.World, path: string, seat: string) uses files, shell, clock {
+  const uri = hostPaths.documentUri(path)
+  for (let k = 0; k < w.cold.length; k += 1) {
+    if (w.cold[k].uri != uri || w.cold[k].after == null) {
+      continue
+    }
+    w.cold[k] = { ...w.cold[k], seat, writtenAt: clock.awake(), looks: 0, checked: false }
+  }
+}
+
+function introduced(cold: Cold): string | null uses files, shell, network, clock {
+  const after = cold.after
+  if (after == null || parseCheck.checkIntroducedParseError(cold.path, cold.before, after, true) != null) {
+    return null
+  }
+  return parseCheck.checkIntroducedParseError(cold.path, cold.before, after, false)
+}
+
+function dropped(mut w: lspServerManager.World, server: string, uri: string) {
+  w.cold = w.cold.filter(each => each.server != server || each.uri != uri)
+  const held = lspServerManager.tracking(w, uri, server)
+  if (held == null) {
+    return
+  }
+  lspServerManager.setTracking(w, uri, server, { ...held, disk: false })
+}
+
+function advanced(mut w: lspServerManager.World) uses files, shell, network, clock {
+  for (const { name } of w.servers.filter(s => s.greeting >= 0)) {
+    lspServerInstance.greeted(w, lspServerManager.find(w, name))
+  }
+  if (w.cold.length == 0) {
+    return
+  }
+  if (!lspServerInstance.layingOut()) {
+    for (const { name } of w.servers.filter(s => s.state == "stopped" && w.cold.some(each => each.server == s.name))) {
+      lspServerInstance.start(w, lspServerManager.find(w, name), false) catch (e: lspServerManager.LspError) {
+        w.servers[lspServerManager.find(w, name)].note = e.message
+      }
+    }
+  }
+  const patient = w.patient
+  w.patient = true
+  for (const { server, uri } of w.cold.slice()) {
+    const i = lspServerManager.find(w, server)
+    if (i >= 0 && w.servers[i].state == "running") {
+      served(w, i, uri)
+    }
+  }
+  w.patient = patient
+}
+
+function served(mut w: lspServerManager.World, i: int, uri: string) uses files, shell, network, clock {
+  const at = placeOf(w, w.servers[i].name, uri)
+  if (at < 0) {
+    return
+  }
+  const { server, path, before, stage, life } = w.cold[at]
+  if (stage != "waits" && life == w.servers[i].generation) {
+    answered(w, i, at)
+    return
+  }
+  w.cold[at].stage = "waits"
+  if (before != null && !lspServerManager.isTrackedCurrent(w, uri, i)) {
+    lspServerManager.openOnServer(w, i, path, before) catch (e: lspServerManager.LspError) {
+      dropped(w, server, uri)
+      return
+    }
+    if (tellsBefore(w.servers[lspServerManager.find(w, server)])) {
+      asks(w, server, uri, "before")
+      return
+    }
+  }
+  written(w, server, uri, null)
+}
+
+function asks(mut w: lspServerManager.World, server: string, uri: string, stage: "before" | "after") uses files, shell, network, clock {
+  const at = placeOf(w, server, uri)
+  const i = lspServerManager.find(w, server)
+  if (at < 0) {
+    return
+  }
+  w.servers[i].publications.delete(uri)
+  const asked = lspClient.post(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
+  w.cold[at] = { ...w.cold[at], stage, asked, askedAt: clock.awake(), life: w.servers[i].generation, version: lspServerManager.tracking(w, uri, server)?.version ?? -1 }
+}
+
+function answered(mut w: lspServerManager.World, i: int, at: int) uses files, shell, network, clock {
+  const cold = w.cold[at]
+  const { server, uri, stage, asked, askedAt } = cold
+  const reply = lspClient.taken(w, i, asked)
+  if (reply == null) {
+    if (clock.awake() - askedAt < lspActor.WRITE_PULL_MS) {
+      return
+    }
+    serverPulse.unanswered(w, i, askedAt)
+    if (stage == "after") {
+      return
+    }
+    lspClient.cancel(w, i, asked)
+  } else {
+    w.servers[i].hangs = 0
+    w.servers[i].silent = 0
+    w.servers[i].slowest = math.max(w.servers[i].slowest, math.max(1, clock.awake() - askedAt))
+  }
+  const report = lspServerInstance.sourced(w.servers[i].config, wirecore.at(reply, "result"))
+  const items = wirecore.text(report, "kind") == "full" ? wirecore.list(report, "items") : null
+  if (stage == "before" || cold.after != cold.sent) {
+    written(w, server, uri, stage == "before" ? items : null)
+    return
+  }
+  w.cold = w.cold.filter(each => each.server != server || each.uri != uri)
+  if (items == null || lspServerManager.tracking(w, uri, server)?.version != cold.version) {
+    w.servers[i].publications.set(uri, clock.awake())
+    return
+  }
+  if (cold.fault != "") {
+    const line = parseCheck.lineOf(cold.fault) - 1
+    lspDiagnosticRegistry.noteDiagnosticsShown(w, cold.seat, cold.path, publishedDiagnostics.convertDiagnostics(items).filter(d => d.range.start.line == line && brokenElsewhere.ofSyntax(d)))
+  }
+  publishedDiagnostics.publish(w, i, uri, cold.version, items)
+}
+
+function written(mut w: lspServerManager.World, server: string, uri: string, before: json.Value[] | null) uses files, shell, network, clock {
+  const at = placeOf(w, server, uri)
+  if (at < 0) {
+    return
+  }
+  const cold = w.cold[at]
+  const after = cold.after
+  const version = lspServerManager.tracking(w, uri, server)?.version ?? -1
+  if (before != null) {
+    lspDiagnosticRegistry.reported(w, server, { uri: hostPaths.documentPath(cold.path), diagnostics: publishedDiagnostics.convertDiagnostics(before) }, version)
+  }
+  if (after == null) {
+    w.cold.splice(at, 1)
+    matched(w, server, uri, cold.path, cold.before ?? "")
+    return
+  }
+  if (cold.stage != "after") {
+    lspDiagnosticRegistry.snapshotBehind(w, server, cold.path, cold.before, after, version, cold.seat, before != null)
+  }
+  w.cold[at].sent = after
+  const now = clock.awake()
+  try {
+    lspServerManager.act(w, lspServerManager.find(w, server), cold.path, "change", after)
+    lspServerManager.act(w, lspServerManager.find(w, server), cold.path, "save", "")
+  } catch (e: lspServerManager.LspError) {
+    dropped(w, server, uri)
+    return
+  }
+  projectCheck.asked(w, cold.path, cold.seat, now)
+  matched(w, server, uri, cold.path, after)
+  if (tells(w.servers[lspServerManager.find(w, server)])) {
+    asks(w, server, uri, "after")
+  } else {
+    w.cold = w.cold.filter(each => each.server != server || each.uri != uri)
+  }
+}
+
+function matched(mut w: lspServerManager.World, server: string, uri: string, path: string, text: string) uses files {
+  const held = lspServerManager.tracking(w, uri, server)
+  const now = files.read(path) catch { text }
+  if (held == null || now == text) {
+    return
+  }
+  lspServerManager.setTracking(w, uri, server, { ...held, disk: false })
+}
+
+function settled(mut w: lspServerManager.World) uses files, shell, network, clock {
+  while (!lspServerInstance.halted(w)) {
+    advanced(w)
+    const cold = w.cold.find(each => w.servers.some(s => s.name == each.server && answers(s, each)))
+    if (cold == null) {
+      return
+    }
+    lspClient.pump(w, lspServerManager.find(w, cold.server), lspClient.STEP_MS)
+  }
+}
+
+function hopes(w: lspServerManager.World, cold: Cold, last: bool): bool uses clock {
+  const i = lspServerManager.find(w, cold.server)
+  if (i < 0) {
+    return false
+  }
+  const s = w.servers[i]
+  if (last) {
+    return answers(s, cold) || starts(s, END_WAITS_MS)
+  }
+  if (cold.looks == 0) {
+    const now = clock.awake()
+    const quick = answers(s, cold) || starts(s, STEP_WAITS_MS) && lspTypes.kindOf(s.name, s.config) == builtinServers.MERCURY_TS_SERVER_NAME
+    return quick && now - cold.writtenAt < FIRST_WAITS_MS && now - cold.askedAt < FIRST_WAITS_MS
+  }
+  return cold.looks <= LOOKS && (answers(s, cold) || starts(s, STEP_WAITS_MS))
+}
+
+function awaited(w: lspServerManager.World, seat: string, last: bool): bool uses clock {
+  return w.cold.some(each => each.seat == seat && each.after != null && hopes(w, each, last))
+}
+
+function passed(mut w: lspServerManager.World, seat: string, last: bool) uses files, shell, network, clock {
+  for (const cold of w.cold.filter(each => each.seat == seat && each.after != null)) {
+    const at = placeOf(w, cold.server, cold.uri)
+    const i = lspServerManager.find(w, cold.server)
+    const failed = i < 0 || w.servers[i].state == "error"
+    const looks = !cold.checked && !parseCheck.coveredByLsp(w, cold.path) && (last || failed || !starts(w.servers[i], STEP_WAITS_MS))
+    const fault = looks ? introduced(cold) : null
+    w.cold[at] = { ...w.cold[at], looks: cold.looks + 1, checked: cold.checked || looks, fault: looks ? fault ?? "" : cold.fault }
+    if (fault != null && parseCheck.normalizeParseError(fault) != parseCheck.normalizeParseError(cold.fault)) {
+      lspDiagnosticRegistry.noteParseError(w, cold.server, cold.path, fault, parseCheck.lineOf(fault), seat)
+    }
+    if (failed) {
+      dropped(w, cold.server, cold.uri)
+    }
+  }
+}
+
+function due(w: lspServerManager.World): int uses clock {
+  const now = clock.awake()
+  let soonest = clock.NO_DEADLINE
+  for (const each of w.cold) {
+    const left = each.askedAt + lspActor.WRITE_PULL_MS - now
+    if (each.stage != "waits" && left > 0) {
+      soonest = math.min(soonest, left)
+    }
+  }
+  return soonest
+}

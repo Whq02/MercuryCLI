@@ -1,7 +1,6 @@
 const CATALOGUE_FETCH_TIMEOUT_MS = 15000
 const ANTHROPIC_VERSION = "2023-06-01"
 const ANTHROPIC_PAGE_LIMIT = 1000
-const ANTHROPIC_MAX_PAGES = 5
 
 const ANTHROPIC_DOORS: AnthropicDoor[] = ["subscription", "api-key"]
 
@@ -11,7 +10,7 @@ type AnthropicLiveModel = { id: string, displayName?: string, createdAt?: string
 
 type AnthropicDoorSnapshot = { door: AnthropicDoor, label: string, models: AnthropicLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, lastStatus?: int, kept?: bool }
 
-type AnthropicLiveRow = { id: string, displayName?: string, createdAt?: string, line?: string, maxInputTokens?: int, maxTokens?: int, doors: string[] }
+type AnthropicLiveRow = { id: string, displayName?: string, createdAt?: string, line?: string, doors: string[] }
 
 type AnthropicListState = { models: int, readAtMs: int, error: string | null }
 
@@ -37,7 +36,7 @@ function decodeAnthropicModel(raw: json.Value): AnthropicLiveModel | null {
 }
 
 function ask(after: string, headers: Map<string, string>): fetchDeadline.Answered uses shell, network {
-  const page = after == "" ? "" : `&after_id=${after}`
+  const page = after == "" ? "" : `&after_id=${percent.encode(after)}`
   return fetchDeadline.fetchWithProviderDeadline("anthropic", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${oauth.anthropicAccountApiBase()}/v1/models?limit=${ANTHROPIC_PAGE_LIMIT}${page}`, headers, "")
 }
 
@@ -45,16 +44,17 @@ function common(): Map<string, string> {
   return { accept: "application/json", "anthropic-version": ANTHROPIC_VERSION, "user-agent": requestHeaders.getMercuryUserAgent() }
 }
 
-door function page(door: AnthropicDoor, after: string, now: int): fetchDeadline.Answered uses files, shell, network, secrets, clock {
+door function page(door: AnthropicDoor, after: string): fetchDeadline.Answered uses files, shell, network, secrets, clock, random, screen {
   let headers = common()
   if (door == "subscription") {
+    refreshTurn.fresh(oauthLifecycle.RENEWAL)
     const token = oauthLifecycle.accessToken() catch {
       return { status: 0, body: "", error: "no claude.ai sign-in", headers: new Map() }
     }
     headers.set("authorization", `Bearer ${token}`)
     headers.set("anthropic-beta", oauth.OAUTH_BETA_HEADER)
     const answered = ask(after, headers)
-    if (answered.status != 401 || oauthLifecycle.handleOAuth401Error(now) != "") {
+    if (answered.status != 401 || !refreshTurn.good(refreshTurn.taken(oauthLifecycle.RENEWAL, token))) {
       return answered
     }
     const renewed = oauthLifecycle.accessToken() catch {
@@ -72,11 +72,13 @@ door function page(door: AnthropicDoor, after: string, now: int): fetchDeadline.
   return ask(after, headers)
 }
 
-function fetchAnthropicLiveModels(door: AnthropicDoor, now: int): Listed uses files, shell, network, secrets, clock {
+function fetchAnthropicLiveModels(door: AnthropicDoor): Listed uses files, shell, network, secrets, clock, random, screen {
   let models: AnthropicLiveModel[] = []
   let after = ""
-  for (const _ of range(ANTHROPIC_MAX_PAGES)) {
-    const answered = page(door, after, now)
+  let pages: Map<string, bool> = new Map()
+  let seen: Map<string, bool> = new Map()
+  while (catalogueBody.first(pages, after)) {
+    const answered = page(door, after)
     if (answered.status == 0) {
       return { models: [], error: answered.error, status: 0 }
     }
@@ -90,17 +92,11 @@ function fetchAnthropicLiveModels(door: AnthropicDoor, now: int): Listed uses fi
     }
     for (const raw of data.list) {
       const model = decodeAnthropicModel(raw)
-      if (model == null) {
-        continue
-      }
+      if (model == null || !catalogueBody.first(seen, model.id)) continue
       models.push(model)
     }
-    const more = wirecore.at(parsed, "has_more")
-    const lastId = wirecore.text(parsed, "last_id")
-    if (more == null || more.kind != "bool" || !more.bool || lastId.trim() == "") {
-      break
-    }
-    after = lastId
+    after = catalogueBody.afterId(parsed)
+    if (after == "") break
   }
   if (models.length == 0) {
     return { models: [], error: "anthropic models endpoint listed no model", status: 200 }
@@ -160,7 +156,7 @@ door function forget() {
 
 door function prime(shot: AnthropicDoorSnapshot) {
   if (cache.get(shot.door) == null && shot.models.length > 0) {
-    cache.set(shot.door, { door: shot.door, label: doorLabel(shot.door), models: shot.models, fetchedAtMs: shot.fetchedAtMs, lastAttemptAtMs: shot.fetchedAtMs, kept: true })
+    cache.set(shot.door, { ...shot, label: doorLabel(shot.door), lastAttemptAtMs: shot.fetchedAtMs, lastError: null, lastStatus: null, kept: true })
   }
 }
 
@@ -194,20 +190,25 @@ function anthropicDoors(): AnthropicDoor[] {
   let doors: AnthropicDoor[] = []
   for (const slot of accountSlots.familySlotGroup("anthropic")?.slots ?? []) {
     const door: AnthropicDoor = slot.kind == "api-key" ? "api-key" : "subscription"
-    if (slot.signedIn && !doors.includes(door)) {
+    if (slot.signedIn && (slot.active || !runtimePosture.isUnattendedRun()) && !doors.includes(door)) {
       doors.push(door)
     }
   }
   return ANTHROPIC_DOORS.filter(door => doors.includes(door))
 }
 
-function refreshAnthropicCatalogue(door: AnthropicDoor, force: bool, now: int): bool uses files, shell, network, secrets, clock {
+function refreshAnthropicCatalogue(door: AnthropicDoor, force: bool, now: int): bool uses files, shell, network, secrets, clock, random, screen {
+  catalogueAccount.settle()
+  const account = accountSlots.accountMark("anthropic")
   primedDoor(door)
   if (!claimed(door, force, now)) {
     return false
   }
   const elsewhere = force ? null : shotOf(catalogueKeep.readByAnother(`anthropic-${door}`, getCachedAnthropicDoorCatalogue(door)?.fetchedAtMs ?? 0, now))
-  const listed: Listed = elsewhere == null ? fetchAnthropicLiveModels(door, now) : { models: elsewhere.models, error: "", status: 200 }
+  const listed: Listed = elsewhere == null ? fetchAnthropicLiveModels(door) : { models: elsewhere.models, error: "", status: 200 }
+  if (catalogueAccount.moved("anthropic", account)) {
+    return refreshAnthropicCatalogue(door, true, clock.now())
+  }
   const changed = settled(door, listed, elsewhere?.fetchedAtMs ?? now, now)
   if (elsewhere == null && listed.error == "") {
     const shot: AnthropicDoorSnapshot = { door, label: doorLabel(door), models: listed.models, fetchedAtMs: now }
@@ -271,7 +272,7 @@ function anthropicLiveUnion(): AnthropicLiveRow[] {
         }
         continue
       }
-      rows.push({ id: model.id.trim(), displayName: model.displayName, createdAt: model.createdAt, line: model.line, maxInputTokens: model.maxInputTokens, maxTokens: model.maxTokens, doors: [snapshot.label] })
+      rows.push({ id: model.id.trim(), displayName: model.displayName, createdAt: model.createdAt, line: model.line, doors: [snapshot.label] })
     }
   }
   return rows

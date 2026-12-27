@@ -59,6 +59,8 @@ type Normalized = { schema: json.Value, renamed: RenameTree | null }
 
 type Walked = { value: json.Value, tree: RenameTree, changed: bool }
 
+const CONSTRAINED_LANES = ["responses", "llama-grammar"]
+
 function schemaLaneFor(route: string): string {
   if (route == "anthropic") {
     return "anthropic-strict"
@@ -86,10 +88,6 @@ function legalPropertyKey(key: string, taken: string[]): string {
     n += 1
   }
   return candidate
-}
-
-function isMap(node: json.Value): bool {
-  return node != null && node.kind == "map"
 }
 
 function emptyTree(): RenameTree {
@@ -160,7 +158,7 @@ function walkLane(lane: string, node: json.Value, track: bool, depth: int): Walk
       out = split
       changed = true
     }
-    if (wirecore.text({ kind: "map", map: out }, "type") == "object" && !isMap(out.get("properties"))) {
+    if (wirecore.text({ kind: "map", map: out }, "type") == "object" && !jsonvalue.isMap(out.get("properties"))) {
       out.set("properties", { kind: "map", map: new Map() })
       changed = true
     }
@@ -272,7 +270,7 @@ function objectBranches(branches: json.Value, intersection: bool): Map<string, j
     return null
   }
   for (const branch of kept) {
-    if (wirecore.text({ kind: "map", map: branch }, "type") != "object" && !isMap(branch.get("properties"))) {
+    if (wirecore.text({ kind: "map", map: branch }, "type") != "object" && !jsonvalue.isMap(branch.get("properties"))) {
       return null
     }
   }
@@ -611,19 +609,19 @@ function normalizeToolSchemaFor(lane: string, schema: json.Value): Normalized {
   }
   const strict = lane == "anthropic-strict"
   const walked = walkLane(lane, { kind: "map", map: rootForLane(lane, schema.map) }, strict, 0)
-  return { schema: isMap(walked.value) ? walked.value : schema, renamed: strict && treeUsed(walked.tree) ? walked.tree : null }
+  return { schema: jsonvalue.isMap(walked.value) ? walked.value : schema, renamed: strict && treeUsed(walked.tree) ? walked.tree : null }
 }
 
 function wireSchema(t: tool.Tool, model: string): string uses files, shell fails FileError | ShellError {
-  const shape = tool.shape(t)
-  if (t.mcpInfo == null) {
-    return shape
-  }
-  const parsed = wirecore.parse(shape)
-  if (!isMap(parsed)) {
-    return shape
-  }
   const lane = schemaLaneFor(routeLaw.declaredRouteOf(model) ?? "anthropic")
+  if (t.mcpInfo == null) {
+    return CONSTRAINED_LANES.includes(lane) ? tool.shape(t) : toldSchema.compact(tool.declared(t))
+  }
+  const shape = tool.shape(t)
+  const parsed = wirecore.parse(shape)
+  if (!jsonvalue.isMap(parsed)) {
+    return shape
+  }
   const normalized = normalizeToolSchemaFor(lane, standardForm(lane, inlineSchemaRefs.inlineLocalSchemaRefs(parsed, shape), 0))
   if (lane == "anthropic-strict") {
     rememberRenamedArgumentKeys(t.name, normalized.renamed)

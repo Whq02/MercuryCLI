@@ -1,0 +1,110 @@
+const MODIFIERS = ["public", "private", "protected", "internal", "static", "readonly", "sealed", "abstract", "virtual", "override", "async", "partial", "extern", "unsafe", "new", "const", "volatile", "required", "file", "event", "implicit", "explicit", "ref", "delegate"]
+const KINDS = ["class", "struct", "interface", "enum", "record", "namespace"]
+const STATEMENTS = ["return", "if", "else", "for", "foreach", "while", "do", "switch", "case", "default", "break", "continue", "throw", "try", "catch", "finally", "using", "global", "lock", "yield", "await", "goto", "checked", "unchecked", "var", "base", "this", "get", "set", "init", "add", "remove", "where"]
+const ENDS = "({=;:,"
+const OPEN_KIND = regex.compile("\\b(interface|abstract)\\b", "")
+
+type Word = { text: string, inner: bool }
+
+type Head = { words: Word[], end: string, rest: string }
+
+type Owner = { line: string, inside: bool }
+
+function headOf(line: string): Head {
+  let words: Word[] = []
+  let deep = 0
+  let i = 0
+  while (i < line.length) {
+    const char = line[i]
+    if (symbolPlace.nameByte(line.charCodeAt(i))) {
+      let end = i
+      while (end < line.length && symbolPlace.nameByte(line.charCodeAt(end))) {
+        end += 1
+      }
+      if (deep == 0) {
+        words.push({ text: line.slice(i, end), inner: i > 0 && line[i - 1] == "." })
+      }
+      i = end
+      continue
+    }
+    if (char == "<" || char == "[") {
+      deep += 1
+    } else if (char == ">" || char == "]") {
+      deep -= 1
+    } else if (deep == 0 && ENDS.includes(char)) {
+      return { words, end: char, rest: line.slice(i + 1) }
+    }
+    i += 1
+  }
+  return { words, end: "", rest: "" }
+}
+
+function kindOf(line: string): string {
+  return headOf(line).words.find(word => !MODIFIERS.includes(word.text))?.text ?? ""
+}
+
+function declaredOn(line: string): string[] {
+  const { words, end } = headOf(line.trim())
+  const own = words.filter(word => !MODIFIERS.includes(word.text))
+  if (own.length == 0 || STATEMENTS.includes(own[0].text)) {
+    return []
+  }
+  if (KINDS.includes(own[0].text)) {
+    const named = own.find(word => !KINDS.includes(word.text))
+    return named == null ? [] : [named.text]
+  }
+  const last = own[own.length - 1].text
+  if (own.filter(word => !word.inner).length > 1) {
+    return last == "operator" ? [own[0].text] : STATEMENTS.includes(last) ? [] : [last]
+  }
+  return own.length == 1 && (words.length > 1 || end == "," || end == "=" || end == "") ? [last] : []
+}
+
+function parametersOf(line: string): string[] {
+  const { rest } = headOf(line.trim())
+  return kindOf(line) == "record" ? rest.split(")")[0].split(",").map(each => each.trim()).filter(each => each != "") : []
+}
+
+function unmatched(line: string): bool {
+  return line.split("(").length > line.split(")").length
+}
+
+function ownersOf(lines: string[], at: int, depth: int): Owner[] {
+  let out: Owner[] = []
+  let within = depth
+  let inside = false
+  for (let i = min(at, lines.length) - 1; i >= 0 && within > 0; i -= 1) {
+    const line = lines[i]
+    if (line.trim() == "") {
+      continue
+    }
+    if (line.trim() == "{" && strings.indent(line) < within) {
+      within = strings.indent(line) + 1
+      inside = true
+    } else if (strings.indent(line) < within) {
+      within = strings.indent(line)
+      out.push({ line, inside: inside || !unmatched(line) })
+      inside = false
+    }
+  }
+  return out
+}
+
+function reached(now: string[], at: int, removed: string[], added: string[]): string[] {
+  const changed = [...removed, ...added]
+  const depth = changed.reduce((least, line) => min(least, strings.indent(line)), strings.indent(changed[0]))
+  const owner = ownersOf(now, at, depth)[0]
+  if (owner != null && !owner.inside) {
+    const own = kindOf(owner.line) == "record" ? changed.flatMap(line => headOf(line.trim()).words.map(word => word.text).slice(-1)) : []
+    return [...declaredOn(owner.line), ...own]
+  }
+  if (owner != null && !KINDS.includes(kindOf(owner.line))) {
+    return []
+  }
+  const members = changed.filter(line => strings.indent(line) == depth)
+  const were = removed.flatMap(parametersOf)
+  const are = added.flatMap(parametersOf)
+  const parameters = [...were.filter(each => !are.includes(each)), ...are.filter(each => !were.includes(each))].flatMap(declaredOn)
+  const implementers = owner != null && removed.length == 0 && regex.test(OPEN_KIND, owner.line) ? declaredOn(owner.line) : []
+  return [...implementers, ...members.flatMap(declaredOn), ...parameters]
+}

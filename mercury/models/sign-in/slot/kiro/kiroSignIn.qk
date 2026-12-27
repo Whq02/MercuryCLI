@@ -6,12 +6,8 @@ type Answer = { ok: bool, status: int, data: json.Value }
 
 type Tokens = { accessToken: string, refreshToken: string, expiresAtMs: int }
 
-function hosts(fields: Map<string, string>): string[] {
-  return kiroAddresses.kiroHosts(fields)
-}
-
-function post(run: slotSignIn.Run, url: string, body: string, headers: Map<string, string>): Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
-  const answer = slotIo.fetch(run, "POST", url, headers, body)
+function post(run: slotSignIn.Run, url: string, body: string, headers: Map<string, string>, ms?: int): Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const answer = slotIo.fetchWithin(run, "POST", url, headers, body, ms ?? slotIo.REQUEST_DEADLINE_MS)
   const parsed = wirecore.parse(answer.text)
   return { ok: answer.status >= 200 && answer.status <= 299, status: answer.status, data: parsed != null && parsed.kind == "map" ? parsed : null }
 }
@@ -47,7 +43,7 @@ function tokensOf(data: json.Value, now: int, standing: string | null): Tokens f
     at = 0
   }
   const expiresAtMs = lasts != null && lasts.kind == "int" && lasts.int > 0 ? now + lasts.int * 1000 : at > now ? at : now + TOKEN_LIFETIME_MS
-  return { accessToken, refreshToken: refreshToken ?? "", expiresAtMs }
+  return { accessToken, refreshToken: refreshToken, expiresAtMs }
 }
 
 function pickProfile(run: slotSignIn.Run, profiles: kiroManagement.KiroProfile[]): kiroManagement.KiroProfile uses clock, screen, files, shell fails slotSignIn.Failed | slotSignIn.Stopped {
@@ -216,12 +212,12 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
     fail slotSignIn.Ended { message: "Kiro refused this API key" }
   }
   if (method == "google" || method == "github") {
-    const answer = post(run, `${kiroAddresses.SOCIAL_AUTH}/refreshToken`, `{"refreshToken":${wirecore.quote(standing ?? "")}}`, kiroIdentity.socialHeaders())
+    const answer = post(run, `${kiroAddresses.SOCIAL_AUTH}/refreshToken`, `{"refreshToken":${wirecore.quote(standing)}}`, kiroIdentity.socialHeaders(), refreshTurn.DEADLINE_MS)
     if (answer.status == 400 || answer.status == 401) {
       fail slotSignIn.Ended { message: `Kiro answered HTTP ${answer.status} to the renewal` }
     }
     if (!answer.ok) {
-      fail slotSignIn.Failed { message: `Kiro did not renew the sign-in (HTTP ${answer.status})` }
+      fail slotSignIn.Failed { message: `Kiro did not renew the sign-in (HTTP ${answer.status})`, status: answer.status }
     }
     const offered = wirecore.text(answer.data, "profileArn")
     const profileArn = kiroAddresses.profileRegion(offered) != null ? offered : login.fields?.get("profileArn") ?? ""
@@ -232,7 +228,7 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
     const tokens = tokensOf(answer.data, slotIo.now(), standing)
     let fields = login.fields ?? new Map()
     fields.set("profileArn", profileArn)
-    fields.set("region", region ?? "")
+    fields.set("region", region)
     return { ...login, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAtMs: tokens.expiresAtMs, fields }
   }
   const clientId = login.fields?.get("clientId")
@@ -241,7 +237,7 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
   if (clientId == null || clientSecret == null || !kiroAddresses.isRegion(oidcRegion)) {
     fail slotSignIn.Ended { message: "this sign-in was stored without what renews it" }
   }
-  const answer = post(run, `${kiroAddresses.oidcBase(oidcRegion ?? "")}/token`, `{"grantType":"refresh_token","refreshToken":${wirecore.quote(standing ?? "")},"clientId":${wirecore.quote(clientId ?? "")},"clientSecret":${wirecore.quote(clientSecret ?? "")}}`, kiroIdentity.oidcHeaders())
+  const answer = post(run, `${kiroAddresses.oidcBase(oidcRegion ?? "")}/token`, `{"grantType":"refresh_token","refreshToken":${wirecore.quote(standing)},"clientId":${wirecore.quote(clientId)},"clientSecret":${wirecore.quote(clientSecret)}}`, kiroIdentity.oidcHeaders(), refreshTurn.DEADLINE_MS)
   if (!answer.ok) {
     const named = wirecore.text(answer.data, "error")
     const typed = wirecore.text(answer.data, "__type")
@@ -250,7 +246,7 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
     if (ENDED_BY_AWS.includes(code)) {
       fail slotSignIn.Ended { message: `AWS answered ${code} to the renewal` }
     }
-    fail slotSignIn.Failed { message: `AWS did not renew the sign-in (HTTP ${answer.status})` }
+    fail slotSignIn.Failed { message: `AWS did not renew the sign-in (HTTP ${answer.status})`, status: answer.status }
   }
   const tokens = tokensOf(answer.data, slotIo.now(), standing)
   return { ...login, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAtMs: tokens.expiresAtMs }

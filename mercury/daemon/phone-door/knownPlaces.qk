@@ -1,0 +1,98 @@
+const READ_EVERY_MS = 120000
+const STORES_READ = 64
+const PLACES_HELD = 24
+
+type Place = { dir: string, at: int }
+
+type Read = { places: Place[], since: clock.Mark }
+
+type Store = { path: string, at: int }
+
+let reads: Map<string, Read> = new Map()
+
+door function heldFor(home: string, everyMs: int | null): Place[] | null {
+  const read = reads.get(home)
+  return read != null && (everyMs == null || clock.mark() - read.since < everyMs) ? read.places : null
+}
+
+door function keep(homes: string[], home: string, places: Place[]) {
+  for (const other of reads.keys()) {
+    if (!homes.includes(other)) reads.delete(other)
+  }
+  reads.set(home, { places, since: clock.mark() })
+}
+
+function newestStores(root: string): Store[] uses files {
+  const entries = files.list(root) catch {
+    return []
+  }
+  let stores: Store[] = []
+  for (const entry of entries) {
+    const path = filesPath.join(root, entry.name)
+    const found = files.stat(path) catch {
+      continue
+    }
+    if (found.kind == "folder") {
+      stores.push({ path, at: found.modified / 1000000 })
+    }
+  }
+  return stores.sorted((a, b) => b.at - a.at).slice(0, STORES_READ)
+}
+
+function placeIn(store: Store, now: int): Place | null uses files, shell, clock {
+  const facts = bootCardFacts.readStoreDirFacts(store.path, "", false, null, false, [], now)
+  const newest = facts?.newest ?? null
+  const dir: string | null = facts?.card?.dir ?? (newest == null ? null : bootCardFacts.transcriptCwd(newest.file))
+  if (dir == null || dir == "" || !folders.folder(dir)) {
+    return null
+  }
+  return { dir, at: max(newest?.mtime ?? 0, facts?.card?.firstChatAt ?? 0) }
+}
+
+function readIn(home: string, now: int): Place[] uses files, shell, clock {
+  const root = sessionStoragePortable.getProjectsDir(home)
+  const tmp = shell.env("TMPDIR") ?? ""
+  const homeIsTmp = bootCardFacts.isTmpPath(`${root}/`, tmp)
+  const offered = (dir: string, places: Place[]): bool => !dir.startsWith(`${home}/`) && (homeIsTmp || !bootCardFacts.isTmpPath(dir, tmp)) && !places.some(one => one.dir == dir)
+  let places: Place[] = []
+  for (const store of newestStores(root)) {
+    const place = placeIn(store, now)
+    if (place == null || !offered(place.dir, places)) {
+      continue
+    }
+    places.push(place)
+  }
+  places = places.sorted((a, b) => b.at - a.at).slice(0, PLACES_HELD)
+  for (const dir of trust.foldersWithYes(profiles.storedJson(globalConfig.globalConfigFileIn(home)))) {
+    if (places.length == PLACES_HELD) {
+      break
+    }
+    if (offered(dir, places) && folders.folder(dir)) places.push({ dir, at: 0 })
+  }
+  return places
+}
+
+function placesOf(homes: string[], home: string, attended: bool, now: int): Place[] uses files, shell, clock {
+  const held = heldFor(home, attended ? READ_EVERY_MS : null)
+  if (held != null && (held.length > 0 || !attended)) {
+    return held
+  }
+  const places = readIn(home, now)
+  keep(homes, home, places)
+  return places
+}
+
+function rows(profile: directory.Profile, homes: string[], listed: string[], attended: bool, now: int): json.Value uses files, shell, clock {
+  let out: json.Value[] = []
+  for (const place of placesOf(homes, profile.home, attended, now)) {
+    if (listed.includes(place.dir)) {
+      continue
+    }
+    out.push({ kind: "map", map: { id: jsonvalue.text(directory.folderIdOf(profile.id, place.dir)), name: jsonvalue.text(directory.folderNameOf(place.dir)), path: jsonvalue.text(filesPath.toTildePath(place.dir)) } })
+  }
+  return { kind: "list", list: out }
+}
+
+function workspaceOf(profile: directory.Profile, folder: string): string | null {
+  return (heldFor(profile.home, null) ?? []).find(place => directory.folderIdOf(profile.id, place.dir) == folder)?.dir
+}

@@ -1,6 +1,6 @@
 type ConcoursePauseOutcome = { outcome: "applied" | "noop" | "refused", reason: "" | "already-paused" | "not-paused" | "unknown-worker" | "terminal-immutable" | "not-pausable-yet" }
 
-type ConcourseReconcileReceipt = { settled: string[], live: string[], newbornsReleased: string[], parked: string[], left: string[] }
+type ConcourseReconcileReceipt = { settled: string[], live: string[], newbornsReleased: string[], left: string[] }
 
 const CRASHED_WORDS = "crashed \u{2014} ended unexpectedly; enter to resume, or x x releases it"
 
@@ -64,13 +64,13 @@ function resumeConcourseWorker(runnerId: string): ConcoursePauseOutcome uses fil
 function reapSettledWorktree(rec: concourseRecord.ConcourseWorkerRecordV1) uses files, shell, clock, random, screen fails storeLock.LockBusy {
   const path = rec.worktreePath
   if (path == null) return
-  const result = concourseWorktrees.reapWorkerWorktree(rec.workspaceId, rec.runnerId, rec.branchName, path)
+  const result = concourseWorktrees.reapWorkerWorktree(rec.workspaceId, rec.branchName, path, "open")
   if (result.outcome != "retained") return
   const filesHeld = result.files
-  const ahead = result.committedAhead ?? 0
-  const branch = rec.branchName
+  const ahead = result.commits
+  const branch = result.branch
   const extra = filesHeld.length == 0 ? "" : ` + ${filesHeld.length} uncommitted file(s)`
-  const detail = ahead > 0 ? `fork retained at settle \u{2014} ${ahead} commit(s) ahead on ${branch ?? "its branch"}${extra}` : `worktree retained at settle \u{2014} authored work present (${filesHeld.length} file(s)) at ${path}`
+  const detail = ahead > 0 ? `fork retained at settle \u{2014} ${ahead} commit(s) ahead on ${branch == "" ? "its branch" : branch}${extra}` : `worktree retained at settle \u{2014} authored work present (${filesHeld.length} file(s)) at ${path}`
   const holder: collisions.Holder = { workerId: rec.runnerId, sessionId: rec.sessionId, isolation: rec.isolation }
   collisions.recordCollisionEvidence({ schema: 1, kind: "authored-work-retained", workspaceId: rec.workspaceId, holders: [holder], observedAt: clock.now(), detail, files: filesHeld.slice(0, 20), branchName: branch })
 }
@@ -106,8 +106,35 @@ function settleConcourseWorker(runnerId: string): bool uses files, shell, clock,
   return true
 }
 
-function reconcileConcourseWorkers(rosterLiveShorts: string[], afterDeath: bool): ConcourseReconcileReceipt uses files, shell, clock, random, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
-  let receipt: ConcourseReconcileReceipt = { settled: [], live: [], newbornsReleased: [], parked: [], left: [] }
+function endWhatADeathCut(runnerId: string) uses files, shell, clock, random, screen, network, secrets {
+  const rec = concourseStore.readSessionWorkers().get(runnerId)
+  if (rec == null || rec.endedAt != null || workerIdentity.workerPidAlive(rec) || roster.has(runnerId).alive) {
+    return
+  }
+  const record = revive.concourseTranscriptPath(rec)
+  const tail = seatProjections.readSessionTail(rec.sessionId, null)
+  const words = tail?.text
+  const message = tail?.messageId
+  if (record != null && folders.exists(record) && !conversationRecovery.closedAfterADeath(record, rec.modelKey, words == null || message == null ? null : { message, text: words })) {
+    daemonLogStamp.say(`[daemon] ${runnerId}: its record still says that its turn runs, because the end of the turn was not written`)
+  }
+  if (record != null) {
+    boardSeam.wholeAfterADeath(record)
+  }
+  permissionAsks.withdrawAsksOfADeadProcess(rec.sessionId)
+  try {
+    seatProjections.restSeatProjections(rec.sessionId, clock.now())
+  } catch (e: files.NotFound | files.Denied) {
+    daemonLogStamp.say(`[daemon] ${runnerId}: its facts still say that it works, because ${e.path} was not written`)
+  }
+  if (concourseRecord.turnInFlightOf(rec)) {
+    concourseMarks.markConcourseWorkerTurnSettled(runnerId)
+  }
+  phoneDoor.factsPublished(rec.sessionId, seatProjections.readSessionFacts(rec.sessionId, null))
+}
+
+function reconcileConcourseWorkers(rosterLiveShorts: string[], afterDeath: bool, aPhoneWaits: string[]): ConcourseReconcileReceipt uses files, shell, clock, random, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let receipt: ConcourseReconcileReceipt = { settled: [], live: [], newbornsReleased: [], left: [] }
   const now = clock.now()
   const windows = afterDeath ? concourseWindowHold.openWindows(null) : []
   concourseStore.updateConcourseWorkers(held => {
@@ -119,14 +146,13 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[], afterDeath: bool)
       }
       if (rec.focusedAt != null) {
         const seatPid = concourseRecord.stampedTerminalPid(rec.focusedBy)
-        if (seatPid == null || !ownerWatch.isProcessAlive(seatPid)) {
+        if (seatPid == null || !pidAlive.pidAlive(seatPid)) {
           debugLog.logForDebugging(`[concourse] focus stamp healed off ${rec.runnerId} (terminal ${rec.focusedBy ?? "unnamed"} is gone)`, "debug")
           rec = concourseFocus.handFocusBack(rec)
           workers.set(rec.runnerId, rec)
         }
       }
       if (rec.parkedAt != null) {
-        receipt.parked.push(rec.runnerId)
         continue
       }
       const rosterLive = rosterLiveShorts.includes(rec.runnerId)
@@ -134,7 +160,6 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[], afterDeath: bool)
       if (intent != null || rec.parkRequestedAt != null) {
         if (!rosterLive && !workerIdentity.workerPidAlive(rec)) {
           workers.set(rec.runnerId, concourseRecord.stampParked(rec, intent?.by ?? rec.parkRequestedBy ?? "daemon:reconcile", intent?.reason ?? rec.parkRequestedReason, now))
-          receipt.parked.push(rec.runnerId)
           continue
         }
         if (intent != null && rec.pid != intent.pid) {
@@ -159,13 +184,16 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[], afterDeath: bool)
       }
       const ownTree = artifactIdentity.runningBuildTree()
       const before = rec.buildTree
-      const returns = afterDeath && (before == null || ownTree == null || before == ownTree) && concourseWindowHold.heldByAWindow(rec, windows, null, "")
-      if (rec.bornBlankAt != null && rec.lastDeliveryAt == null && !returns) {
+      const returns = aPhoneWaits.includes(rec.sessionId) || (afterDeath && (before == null || ownTree == null || before == ownTree) && concourseWindowHold.heldByAWindow(rec, windows, null, ""))
+      if (rec.lastDeliveryAt == null && !returns && (rec.bornBlankAt != null || !revive.hasItsTranscript(rec))) {
         receipt.newbornsReleased.push(rec.runnerId)
         continue
       }
       const crash = rec.crash
       if (crash != null && !crash.respawning) {
+        if (concourseRecord.turnInFlightOf(rec)) {
+          receipt.settled.push(rec.runnerId)
+        }
         continue
       }
       if (returns) {

@@ -4,7 +4,7 @@ type RunnerHooks = {
   onRow: ((short: string, row: json.Value) => void uses files, shell, screen, network, clock, random, secrets),
   onAsk: ((short: string, params: json.Value, requestId: int) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError),
   onApplied: ((short: string, params: json.Value) => void uses files, shell, screen, network, clock, random, secrets),
-  onFactsMoved: ((short: string) => void uses files, shell, screen, network, clock, random, secrets),
+  onFactsMoved: ((short: string, numbers: bool) => void uses files, shell, screen, network, clock, random, secrets),
   onScheduleEdit: ((short: string, params: json.Value) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError) | null,
   onCloudSeatAsk: ((short: string, params: json.Value, requestId: int) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError) | null,
   onProtocolError: ((short: string, error: wireErrors.RpcErrorShape) => void uses files, shell, screen, network, clock, random, secrets),
@@ -15,7 +15,7 @@ type RunnerHooks = {
 
 type BootMark = { since: int, wait: string, marks: int }
 
-type Connection = { short: string, peer: int, child: int, startedAt: int, initialized: json.Value, initState: "waiting" | "done" | "failed", loaded: "unknown" | "waiting" | "yes" | "no", loadStartedAt: int, exited: int, closed: bool, mark: BootMark | null, logs: string[] }
+type Connection = { short: string, peer: int, startedAt: int, initialized: json.Value, initState: "waiting" | "done" | "failed", loaded: "unknown" | "waiting" | "yes" | "no", closed: bool, mark: BootMark | null, logs: string[] }
 
 type QueueAck = { accepted: bool, reason: string, pending: bool }
 
@@ -42,28 +42,25 @@ door function initializedAs(short: string, result: json.Value, ok: bool) {
   connections.set(short, c)
 }
 
-door function loadedAs(short: string, state: "waiting" | "yes" | "no", now: int) {
+door function loadedAs(short: string, state: "waiting" | "yes" | "no") {
   const found = connections.get(short)
   if (found == null) {
     return
   }
   let c: Connection = found
   c.loaded = state
-  if (state == "waiting") {
-    c.loadStartedAt = now
-  }
   connections.set(short, c)
 }
 
-door function exitedAs(short: string, code: int) {
+door function exitedAs(short: string) {
   const found = connections.get(short)
   if (found == null) {
     return
   }
   let c: Connection = found
-  c.exited = code
   c.closed = true
   connections.set(short, c)
+  peer.leavesMoved()
   peer.wakeOutput(c.peer)
 }
 
@@ -71,6 +68,7 @@ door function forget(short: string) {
   const old = connections.get(short)
   if (old != null) peer.wakeOutput(old.peer)
   connections.delete(short)
+  peer.leavesMoved()
 }
 
 door function noteLog(short: string, line: string) {
@@ -152,7 +150,7 @@ function reader(short: string, p: int, child: int, hooks: RunnerHooks): int uses
       seen = shell.read(child)
     } catch (e: shell.Closed) {
       peer.deliver(p, peer.finish(p, "the runner's output closed"))
-      exitedAs(short, -1)
+      exitedAs(short)
       hooks.onExit(short, -1)
       return -1
     }
@@ -171,7 +169,7 @@ function reader(short: string, p: int, child: int, hooks: RunnerHooks): int uses
     }
     if (seen.code >= 0) {
       peer.deliver(p, peer.finish(p, `the runner exited with code ${seen.code}`))
-      exitedAs(short, seen.code)
+      exitedAs(short)
       hooks.onExit(short, seen.code)
       return seen.code
     }
@@ -179,30 +177,38 @@ function reader(short: string, p: int, child: int, hooks: RunnerHooks): int uses
   return 0
 }
 
-function writer(short: string, p: int, child: int, hooks: RunnerHooks): int uses files, shell, screen, network, clock, random, secrets {
+function writer(short: string, p: int, child: int, handed: string[], hooks: RunnerHooks): int uses files, shell, screen, network, clock, random, secrets {
+  writeOut(short, p, child, handed, hooks)
+  shell.endInput(child)
+  return 0
+}
+
+function writeOut(short: string, p: int, child: int, handed: string[], hooks: RunnerHooks) uses files, shell, screen, network, clock, random, secrets {
+  let first = handed
   while (true) {
-    for (const line of peer.takeOut(p)) {
+    for (const line of first.concat(peer.takeOut(p))) {
       shell.write(child, `${line}\n`) catch {
         peer.close(p, "the runner's input closed")
-        return 0
+        return
       }
     }
+    first = []
     for (const line of takeLogs(short)) {
       hooks.log(short, line)
     }
     const c = connectionOf(short)
     if (c == null || c.closed) {
-      return 0
+      return
     }
     const due = dueMark(short, clock.now())
     if (due != null) {
       hooks.log(short, due)
     }
     const ticket = peer.listenForOutput(p)
-    if (ticket < 0) return 0
+    if (ticket < 0) return
     if (ticket > 0) {
       const current = connectionOf(short)
-      if (current == null || current.peer != p || current.closed) return 0
+      if (current == null || current.peer != p || current.closed) return
       const mark = current.mark
       if (current.logs.length == 0) {
         const wait = mark == null ? clock.NO_DEADLINE : min(clock.NO_DEADLINE, max(1, mark.since + slowBootMarkMs(mark.marks) - clock.now()))
@@ -210,7 +216,6 @@ function writer(short: string, p: int, child: int, hooks: RunnerHooks): int uses
       }
     }
   }
-  return 0
 }
 
 function initialize(short: string, p: int, capabilities: wireMethods.Capabilities, hooks: RunnerHooks): int uses files, shell, screen, network, clock, random, secrets {
@@ -219,10 +224,9 @@ function initialize(short: string, p: int, capabilities: wireMethods.Capabilitie
   params.set("host", { kind: "map", map: { name: { kind: "string", string: "mercury-daemon" }, version: { kind: "string", string: product.MERCURY_VERSION } } })
   params.set("capabilities", capabilitiesValue(capabilities))
   try {
-    const result = peer.request(p, "initialize", { kind: "map", map: params }, peer.deadlineFor("initialize"))
+    const result = peer.request(p, "initialize", { kind: "map", map: params }, wireMethods.deadlineOf("initialize"))
     clearBootMark(short)
     initializedAs(short, result, true)
-    windowEnvironments.handOnTo(short)
   } catch (e: peer.PeerClosed) {
     hooks.log(short, `the runner did not answer initialize: ${e.method}: the peer closed (${e.reason})`)
     clearBootMark(short)
@@ -239,17 +243,23 @@ function initialize(short: string, p: int, capabilities: wireMethods.Capabilitie
   return 0
 }
 
-door function start(short: string, p: int, child: int, capabilities: wireMethods.Capabilities, hooks: RunnerHooks): int uses files, shell, screen, network, clock, random, secrets {
+door function start(short: string, p: int, child: int, handed: string[], capabilities: wireMethods.Capabilities, hooks: RunnerHooks): int uses files, shell, screen, network, clock, random, secrets {
   jobs.kept(spawn reader(short, p, child, hooks))
-  jobs.kept(spawn writer(short, p, child, hooks))
+  jobs.kept(spawn writer(short, p, child, handed, hooks))
   return jobs.kept(spawn initialize(short, p, capabilities, hooks))
 }
 
-function connect(short: string, child: int, capabilities: wireMethods.Capabilities, hooks: RunnerHooks, now: int): int uses files, shell, screen, network, clock, random, secrets {
+function onlyNumbers(params: json.Value): bool {
+  const said = wirecore.at(params, "numbers")
+  return said != null && said.kind == "bool" && said.bool
+}
+
+function connect(short: string, child: int, handed: string[], capabilities: wireMethods.Capabilities, hooks: RunnerHooks, now: int): int uses files, shell, screen, network, clock, random, secrets {
   const p = peer.open("host", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   peer.onNotification(p, "row", params => hooks.onRow(short, params))
   peer.onNotification(p, "session/applied", params => hooks.onApplied(short, params))
-  peer.onNotification(p, "session/facts_moved", _ => hooks.onFactsMoved(short))
+  peer.onNotification(p, "session/facts_moved", params => hooks.onFactsMoved(short, onlyNumbers(params)))
+  peer.onNotification(p, "session/end_hooks", params => sessionEndHooks.taken(short, params))
   peer.onRequest(p, "permission/request", asked => hooks.onAsk(short, asked.params, asked.id))
   const scheduleEdit = hooks.onScheduleEdit
   if (scheduleEdit != null) {
@@ -259,8 +269,8 @@ function connect(short: string, child: int, capabilities: wireMethods.Capabiliti
   if (cloudSeatAsk != null) {
     peer.onRequest(p, "cloud_seat/ask", asked => cloudSeatAsk(short, asked.params, asked.id))
   }
-  track({ short, peer: p, child, startedAt: now, initialized: null, initState: "waiting", loaded: "unknown", loadStartedAt: 0, exited: -1, closed: false, mark: { since: now, wait: "answered initialize", marks: 0 }, logs: [] })
-  start(short, p, child, capabilities, hooks)
+  track({ short, peer: p, startedAt: now, initialized: null, initState: "waiting", loaded: "unknown", closed: false, mark: { since: now, wait: "answered initialize", marks: 0 }, logs: [] })
+  start(short, p, child, handed, capabilities, hooks)
   return p
 }
 
@@ -298,7 +308,7 @@ function sessionLoaded(short: string): bool uses clock {
     return false
   }
   const since = clock.now()
-  loadedAs(short, "waiting", since)
+  loadedAs(short, "waiting")
   markBoot(short, since, "loaded its claimed session")
   let failed = ""
   try {
@@ -313,16 +323,11 @@ function sessionLoaded(short: string): bool uses clock {
   clearBootMark(short)
   if (failed != "") {
     noteLog(short, `the runner did not load its claimed session: ${failed}`)
-    loadedAs(short, "no", clock.now())
+    loadedAs(short, "no")
     return false
   }
-  loadedAs(short, "yes", clock.now())
+  loadedAs(short, "yes")
   return true
-}
-
-function loadMs(short: string, now: int): int {
-  const c = connectionOf(short)
-  return c == null || c.loadStartedAt == 0 ? 0 : now - c.loadStartedAt
 }
 
 function request(short: string, method: string, params: json.Value, deadlineMs: int | null): json.Value uses clock fails peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError {
@@ -353,7 +358,7 @@ function deliver(short: string, row: json.Value, confirmWritten: bool): QueueAck
     return { accepted: false, reason: "the runner did not load the session", pending: false }
   }
   try {
-    const answer = peer.requestTracked(c.peer, "queue/add", row, peer.deadlineFor("queue/add"), confirmWritten && wirecore.text(row, "id") != "")
+    const answer = peer.requestTracked(c.peer, "queue/add", row, wireMethods.deadlineOf("queue/add"), confirmWritten && wirecore.text(row, "id") != "")
     const accepted = wirecore.at(answer, "accepted")
     if (accepted != null && accepted.kind == "bool" && accepted.bool) {
       return { accepted: true, reason: "", pending: false }

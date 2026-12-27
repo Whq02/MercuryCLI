@@ -2,6 +2,7 @@ const WHIMSY_ROTATE_MS = 15000
 const LONG_TURN_TIP_MS = 1800000
 const LONG_TURN_TIP = "This turn has been running a while \u{2014} esc interrupts it, not its crewmates."
 const WORK_TICK_MS = liveGlyphs.WORK_TICK_MS
+const ORBIT_TICK_MS = WORK_TICK_MS / 4
 const SLOW_TICK_MS = 320
 const PI = 3.141592653589793
 const SHIMMER_ROLL_FRAMES = 40
@@ -11,6 +12,7 @@ const QUICKSILVER_SWING = [0, 0, 1, 2, 2, 3, 4, 5]
 const MID_STREAM_STILL_WAITING_MS = 10000
 const STILL_WAITING_MAX_INTENSITY = 50
 const VERB_CLICK = "berth"
+const TEXT_STANDS_MS = 200
 
 type Glow = { frameMs: int, pulseMs: int, stepMs: int }
 
@@ -135,15 +137,14 @@ function messageFor(l: streamToScreen.Live, elapsedMs: int): string {
 }
 
 function quietFrameWait(l: streamToScreen.Live, now: int, smooth: int): int {
-  const tick = motionGovernor.frameWait(now, liveGlyphs.FOCAL_TICK_MS)
-  if (l.mode == "tool-use") return tick
-  if (l.mode != "requesting" || l.retry != null) return smooth
+  if (l.mode == "tool-use") return motionGovernor.frameWait(now, liveGlyphs.FOCAL_TICK_MS)
+  if (l.mode == "responding") return textActive(l) ? motionGovernor.frameWait(now, ORBIT_TICK_MS) : smooth
   const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
   const cycle = elapsedMs % SHIMMER_ROLL_INTERVAL_MS
   if (elapsedMs >= SHIMMER_ROLL_INTERVAL_MS && cycle < shimmerRollDurationMs(wrap.width(messageFor(l, elapsedMs)), LEAD_GLOW.frameMs)) {
     return smooth
   }
-  return min(tick, SHIMMER_ROLL_INTERVAL_MS - cycle)
+  return min(motionGovernor.frameWait(now, WORK_TICK_MS), min(SHIMMER_ROLL_INTERVAL_MS - cycle, 1000 - elapsedMs % 1000))
 }
 
 function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, compact: bool, inWorkCapsule: bool, reduced: bool, tail: SpinnerTail | null): string[] {
@@ -214,7 +215,8 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
 }
 
 function pulse(now: int, glow: Glow): int {
-  const turn: float = now / glow.stepMs * glow.stepMs % glow.pulseMs
+  const steps = now / glow.stepMs
+  const turn: float = steps * glow.stepMs % glow.pulseMs
   return Math.round((1.0 + Math.sin(turn / glow.pulseMs * 2.0 * PI)) / 2.0 * 100.0)
 }
 
@@ -222,17 +224,32 @@ function textActive(l: streamToScreen.Live): bool {
   return l.mode == "responding" && l.blocks.length > 0 && l.blocks[l.blocks.length - 1].kind == "text"
 }
 
+function textStands(l: streamToScreen.Live, now: int): bool {
+  return textActive(l) || l.mode == "thinking" && l.textAt > 0 && now - l.textAt < TEXT_STANDS_MS
+}
+
+type Counter = { time: string, count: string, rate: int, ink: int, joiner: int }
+
+let lastCounter: { key: Counter, text: string, width: int } | null = null
+
+door function counter(key: Counter): { text: string, width: int } {
+  const last = lastCounter
+  if (last != null && last.key == key) return { text: last.text, width: last.width }
+  let text = color.paint(` ${key.time}`, key.ink)
+  if (key.count != "") text += color.paint(`${itemGap.before(key.count)}${key.count}`, key.ink)
+  if (key.rate >= 1) text += color.paint(`${itemGap.GAP}~${key.rate} tok/s`, key.ink)
+  const width = wrap.width(text)
+  lastCounter = { key, text, width }
+  return { text, width }
+}
+
 function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): string[] {
   const tok = useMercuryTokens.tokens()
   const words = liveCounterWords.liveCounterWords(l, now)
-  let row = color.paint(glyphs.ORBIT[(now / (WORK_TICK_MS / 4)) % glyphs.ORBIT.length], tok.textSecondary) + color.paint(` ${words.clock}`, tok.textMuted)
-  if (words.count != "") {
-    row += color.paint(`${itemGap.before(words.count)}${words.count}`, tok.textMuted)
-  }
-  if (l.rate >= 1) {
-    row += color.paint(`${itemGap.GAP}~${l.rate} tok/s`, tok.textMuted)
-  }
-  let rows = [wrap.clip(row, columns, "\u{2026}")]
+  const shown = counter({ time: words.clock, count: words.count, rate: l.rate, ink: tok.textMuted, joiner: wrap.joinerCells() })
+  const glyph = glyphs.ORBIT[(now / ORBIT_TICK_MS) % glyphs.ORBIT.length]
+  const row = color.paint(glyph, tok.textSecondary) + shown.text
+  let rows = [wrap.width(glyph) + shown.width <= columns ? row : wrap.clip(row, columns, "\u{2026}")]
   for (let i = 1; i < stripHeight.turnStripLines(l.began, 1); i += 1) {
     rows.push("")
   }

@@ -47,17 +47,8 @@ function shown(value: json.Value): string {
   return json.stringify(value)
 }
 
-function stringAt(input: json.Value, key: string): string | null {
-  const value = wirecore.at(input, key)
-  return value != null && value.kind == "string" ? value.string : null
-}
-
-function given(input: json.Value, key: string): bool {
-  return input != null && input.kind == "map" && input.map.has(key)
-}
-
 function mediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value, catalogue: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig, cwd: string): string uses files fails mediaSettings.MediaFailed {
-  const id = stringAt(input, "model") ?? (kind == "image" ? config.imageModel : config.videoModel)
+  const id = wirecore.textOrNull(input, "model") ?? (kind == "image" ? config.imageModel : config.videoModel)
   const model = catalogue.models.find(row => row.id == id && row.kind == kind && row.control == null && row.upscaler == null)
   if (model == null) {
     fail mediaSettings.MediaFailed { message: `No ${kind} model selected.` }
@@ -65,7 +56,7 @@ function mediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value
   const minimax = (model.recipe ?? model.id) == modelIds.MINIMAX_H3_FL2VA.value
   const width: json.Value = wirecore.at(input, "width") ?? model.width ?? (kind == "image" ? 1024 : minimax ? 864 : 1280)
   const height: json.Value = wirecore.at(input, "height") ?? model.height ?? (kind == "image" ? 1024 : minimax ? 480 : 704)
-  const output = config.outputs ?? paths.join(filesPath.style(), stringAt(input, "cwd") ?? cwd, "media")
+  const output = config.outputs ?? paths.join(filesPath.style(), wirecore.textOrNull(input, "cwd") ?? cwd, "media")
   let length = ""
   if (kind == "video") {
     const seconds = wirecore.at(input, "seconds")
@@ -82,12 +73,12 @@ function mediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value
     const savedHeight = Math.floor(jsNumber(height) / downsize) * upscale
     saved = `${itemGap.GAP}saved at ${savedWidth}\u{d7}${savedHeight}`
   }
-  let lines = [`${model.id}${given(input, "model") ? "" : `${itemGap.GAP}default ${kind}`}`, `${shown(width)}\u{d7}${shown(height)}${itemGap.GAP}${shown(wirecore.at(input, "steps") ?? model.steps)} steps${length}${saved}`, `Output: ${output}`]
+  let lines = [`${model.id}${wirecore.has(input, "model") ? "" : `${itemGap.GAP}default ${kind}`}`, `${shown(width)}\u{d7}${shown(height)}${itemGap.GAP}${shown(wirecore.at(input, "steps") ?? model.steps)} steps${length}${saved}`, `Output: ${output}`]
   if (reference != null && reference.kind == "string") {
-    const mask = stringAt(input, "mask")
+    const mask = wirecore.textOrNull(input, "mask")
     lines.push(`Reference: ${reference.string}${kind == "image" ? `${itemGap.GAP}strength ${shown(wirecore.at(input, "strength") ?? { kind: "decimal", literal: "0.75" })}${mask != null ? `${itemGap.GAP}mask ${mask}` : ""}` : ""}`)
   }
-  const prompt = stringAt(input, "prompt")
+  const prompt = wirecore.textOrNull(input, "prompt")
   if (prompt != null) {
     lines.push(`Prompt: ${prompt}`)
   }

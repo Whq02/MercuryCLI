@@ -8,9 +8,9 @@ door function stillRunning(): string {
   return running
 }
 
-function armed() uses files, shell {
+function armed() uses files, shell, clock {
   const counts = exitCommand.liveWorkAtExit()
-  const sessions = concourseWindowHold.workingWhereNoWindowStays(shell.self(), "")
+  const sessions = concourseWindowHold.workingWhereNoWindowStays(shell.self(), focusedConnector.focusedSessionId())
   let parts: string[] = []
   if (counts.total > 0) {
     parts.push(taskRegistry.liveWorkWords(counts))

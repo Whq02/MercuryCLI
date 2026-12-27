@@ -16,7 +16,7 @@ function opMoveSymbol(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     return failedMove(ideLspText.lspMoveIntoItself(display), "target is the source")
   }
   const claimant = lspServerManager.getServerForFile(w, env.absolutePath)
-  const extension = lspServerManager.extensionOf(env.absolutePath)
+  const extension = filesPath.extname(env.absolutePath)
   if (claimant < 0) {
     return opsTypes.paired(ideLspText.lspMoveUnclaimed(display, extension, opsPull.remedyForUnclaimedExtension(extension, env.cwd)), 0, 0, "no-change", `no language server claims '${extension}'`)
   }

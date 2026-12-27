@@ -1,0 +1,291 @@
+const LEAST_CHARS = 10000
+const UNIT = 700
+const MOST_UNIT = 1600
+const WHOLE_SECTION = 3000
+const MOST_OPEN = 8000
+const LEAD = 900
+const MOST_PART = 8000
+const EARLIER_WEIGHT = 0.2
+const TITLE_WEIGHT = 2.5
+const LEAST_WORTH = 0.15
+const LONGEST_NAME = 60
+const MOST_NAMES = 24
+const HEAD = regex.compile("^(#{1,6}) (.+)$", "")
+const FENCE = regex.compile("^\\s*(`{3,})", "")
+const LINK = regex.compile("\\[([^\\]]*)\\]\\([^)]*\\)", "")
+const DECLARED = regex.compile("^(?:(?:pub|const|unsafe|async|static|final|fn|func|class|exception|def|type|method|attribute|struct|enum|trait|impl(?:<[^>]*>)?) )+(?:\\([^)]*\\) )?", "")
+const SIGNATURE = regex.compile("^[\\w.:$-]+(?=[(<\\[])", "")
+const ADDED = regex.compile("\\s+added in \\S+$|\\s+where\\s.*$", "")
+const GENERIC = regex.compile("^(?:basic |more )?(?:examples?|notes?|parameters?|arguments?|returns?|return values?|panics?|safety|errors?|exceptions?|see also|usage|description|remarks?|syntax|value|default|throws|warnings?)\\b.{0,12}$", "i")
+
+type Heading = { level: int, title: string, name: string, at: int, owner: int }
+
+type Unit = { heading: int, from: int, to: int }
+
+type Page = { headings: Heading[], units: Unit[] }
+
+type View = { text: string, shown: int }
+
+type Name = { label: string, level: int }
+
+function parted(text: string): Page {
+  let headings: Heading[] = [{ level: 0, title: "", name: "", at: 0, owner: 0 }]
+  let units: Unit[] = []
+  let fence = ""
+  let start = 0
+  let at = 0
+  let blank = true
+  for (const line of text.split("\n")) {
+    const inside = fence != ""
+    fence = fenceAfter(line, fence)
+    const head = inside || fence != "" ? null : regex.find(HEAD, line, 0)
+    const size = at - start
+    if (head != null || blank && !inside && line != "" && (size >= MOST_UNIT || size >= UNIT && !line.startsWith(" "))) {
+      if (size > 0) {
+        units.push({ heading: headings.length - 1, from: start, to: at })
+      }
+      start = at
+    }
+    if (head != null) {
+      headings.push(headed(headings, (regex.group(head, line, 1) ?? "").length, regex.group(head, line, 2) ?? "", at))
+    }
+    blank = line == ""
+    at += line.length + 1
+  }
+  units.push({ heading: headings.length - 1, from: start, to: text.length })
+  return { headings, units: joined(units).flatMap(unit => unit.to - unit.from > MOST_OPEN ? cut(text, unit) : [unit]) }
+}
+
+function cut(text: string, unit: Unit): Unit[] {
+  let out: Unit[] = []
+  let { from } = unit
+  while (unit.to - from > MOST_UNIT) {
+    const piece = text.slice(from, from + MOST_UNIT)
+    const line = piece.lastIndexOf("\n")
+    const end = line >= 0 ? line : piece.lastIndexOf(" ")
+    const to = end > 0 ? from + end + 1 : utf8.start(text, from + MOST_UNIT)
+    out.push({ ...unit, from, to })
+    from = to
+  }
+  out.push({ ...unit, from })
+  return out
+}
+
+function fenceAfter(text: string, given: string): string {
+  let fence = given
+  for (const line of text.split("\n")) {
+    const mark = regex.find(FENCE, line, 0)
+    if (mark == null) {
+      continue
+    }
+    fence = fence == "" ? regex.group(mark, line, 1) ?? "" : line.trim() == fence ? "" : fence
+  }
+  return fence
+}
+
+function joined(units: Unit[]): Unit[] {
+  let sizes: Map<int, int> = new Map()
+  for (const { heading, from, to } of units) {
+    sizes.set(heading, (sizes.get(heading) ?? 0) + to - from)
+  }
+  let out: Unit[] = []
+  for (const unit of units) {
+    const last = out.length - 1
+    if (last >= 0 && out[last].heading == unit.heading && (sizes.get(unit.heading) ?? 0) <= WHOLE_SECTION) {
+      out[last].to = unit.to
+    } else {
+      out.push(unit)
+    }
+  }
+  return out
+}
+
+function labelsOf(headings: Heading[]): string[] {
+  let seen: Map<string, int> = new Map()
+  return headings.map((heading, i) => {
+    if (heading.owner != i || heading.name == "") {
+      return ""
+    }
+    const count = (seen.get(heading.name) ?? 0) + 1
+    seen.set(heading.name, count)
+    return count == 1 ? heading.name : `${heading.name} (${count})`
+  })
+}
+
+function headed(headings: Heading[], level: int, title: string, at: int): Heading {
+  const before = headings[headings.length - 1]
+  const name = nameOf(title)
+  const owned = headings.length > 2 && regex.test(GENERIC, name) && level > headings[before.owner].level
+  return { level, title, name, at, owner: owned ? before.owner : headings.length }
+}
+
+function nameOf(title: string): string {
+  const plain = regex.replace(ADDED, regex.replace(LINK, title, "$1").split("`").join("").split("*").join("").trim(), "")
+  const declared = regex.replace(DECLARED, plain, "")
+  const signature = regex.find(SIGNATURE, declared, 0)
+  const name = signature == null ? declared : regex.group(signature, declared, 0) ?? declared
+  return utf8.count(name) <= LONGEST_NAME ? name : `${utf8.slice(name, 0, LONGEST_NAME - 1)}\u{2026}`
+}
+
+function addWords(text: string, mut words: Set<string>) {
+  outline.addWords(text, words)
+  let at = 0
+  while (at < text.length) {
+    const start = at
+    while (at < text.length && asciiKinds.word(text.charCodeAt(at))) {
+      at += 1
+    }
+    if (at - start > 1 && asciiKinds.digit(text.charCodeAt(start))) {
+      words.add(text.slice(start, at))
+    }
+    at += 1
+  }
+}
+
+function askedOf(history: dialog.Turn[], call: string): Set<string> {
+  let asked: Set<string> = new Set()
+  addWords(call, asked)
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    let prompt = false
+    for (const part of history[i].parts) {
+      if (part.kind == "thinking" || part.kind == "text" && part.meta != true && part.system != true && part.attachment == null) {
+        addWords(part.text.slice(max(0, part.text.length - outline.MOST_OF_AN_ANSWER)), asked)
+        prompt = prompt || part.kind == "text" && history[i].role == "user"
+      }
+    }
+    if (prompt) {
+      break
+    }
+  }
+  return asked
+}
+
+function worthOf(page: Page, text: string, asked: Set<string>, earlier: Set<string>): float[] {
+  let titles: Set<string>[] = []
+  for (const heading of page.headings) {
+    let words: Set<string> = new Set()
+    addWords(heading.title, words)
+    titles.push(words)
+  }
+  let holders: Map<string, int> = new Map()
+  let owns: string[][] = []
+  for (const unit of page.units) {
+    let words: Set<string> = new Set()
+    addWords(text.slice(unit.from, unit.to), words)
+    addWords(page.headings[page.headings[unit.heading].owner].title, words)
+    for (const word of words) {
+      holders.set(word, (holders.get(word) ?? 0) + 1)
+    }
+    owns.push([...words])
+  }
+  return page.units.map((unit, i) => {
+    let worth = 0.0
+    for (const word of owns[i]) {
+      const weight = asked.has(word) ? 1.0 : earlier.has(word) ? EARLIER_WEIGHT : 0.0
+      if (weight > 0.0) {
+        const titled = titles[unit.heading].has(word) || titles[page.headings[unit.heading].owner].has(word)
+        worth += weight * Math.log(1.0 + (0.0 + page.units.length) / (holders.get(word) ?? 1)) * (word.startsWith("~") ? 1.0 : 1.5) * (titled ? TITLE_WEIGHT : 1.0)
+      }
+    }
+    return worth / Math.sqrt((0.0 + unit.to - unit.from) / 100.0 + 6.0)
+  })
+}
+
+function openedIn(page: Page, worth: float[]): Set<int> {
+  const order = range(worth.length).sorted((a, b) => worth[b] > worth[a] ? 1 : worth[b] < worth[a] ? -1 : a - b)
+  let open: Set<int> = new Set()
+  let size = 0
+  for (const i of order) {
+    const own = page.units[i].to - page.units[i].from
+    if (worth[i] < worth[order[0]] * LEAST_WORTH) {
+      break
+    }
+    if (size + own <= MOST_OPEN) {
+      open.add(i)
+      size += own
+    } else if (worth[i] == 0.0) {
+      break
+    }
+  }
+  for (let i = 0; i < page.units.length && (page.units[i].to <= LEAD || i == 0 && page.units[0].to <= 2 * LEAD); i += 1) {
+    open.add(i)
+  }
+  return open
+}
+
+function view(text: string, history: dialog.Turn[], call: string): View {
+  const page = parted(text)
+  let earlier: Set<string> = new Set()
+  addWords(outline.said(history).asked, earlier)
+  const open = openedIn(page, worthOf(page, text, askedOf(history, call), earlier))
+  const labels = labelsOf(page.headings)
+  let out = ""
+  let folded: Name[] = []
+  let place = 0
+  let counted = 0
+  let shown = 0
+  let last = -1
+  let told = -1
+  let fence = ""
+  for (let i = 0; i < page.units.length; i += 1) {
+    const { heading, from, to } = page.units[i]
+    const { level, title, at, owner } = page.headings[heading]
+    place += utf8.count(text.slice(counted, from))
+    counted = from
+    const piece = text.slice(from, to)
+    const begun = fence
+    fence = fenceAfter(piece, begun)
+    if (!open.has(i)) {
+      if (owner != told) {
+        folded.push(from == at && title != "" ? { label: labels[owner], level: page.headings[owner].level } : { label: `from ${place}`, level: 0 })
+        told = owner
+      }
+      continue
+    }
+    if (folded.length > 0) {
+      out += `${listed(folded)}\n\n`
+      folded = []
+    }
+    told = -1
+    out += `${from != at && last != heading && title != "" ? `${repeat("#", level).join("")} ${title}\n\n` : ""}${begun == "" || open.has(i - 1) ? "" : `${begun}\n`}${piece}${fence == "" || open.has(i + 1) ? "" : `${piece.endsWith("\n") ? "" : "\n"}${fence}\n\n`}`
+    shown += utf8.count(piece)
+    last = heading
+  }
+  return { text: folded.length == 0 ? out.trimEnd() : `${out}${listed(folded)}`, shown }
+}
+
+function listed(names: Name[]): string {
+  let level = 6
+  while (level > 2 && names.filter(name => name.level <= level).length > MOST_NAMES) {
+    level -= 1
+  }
+  return `[${names.filter(name => name.level <= level).map(name => name.label).join(", ")}]`
+}
+
+function partNamed(text: string, wanted: string): Unit | string[] {
+  const { headings } = parted(text)
+  const labels = labelsOf(headings)
+  const name = nameOf(wanted).toLowerCase()
+  const exact = labels.findIndex(label => label != "" && label.toLowerCase() == name)
+  const found = exact >= 0 ? exact : labels.findIndex(label => name != "" && label.toLowerCase().includes(name))
+  if (found < 0) {
+    return labels.filter(label => label != "")
+  }
+  const next = headings.findIndex(heading => heading.at > headings[found].at && heading.level <= headings[found].level)
+  return { heading: found, from: headings[found].at, to: next < 0 ? text.length : headings[next].at }
+}
+
+function within(text: string, part: Unit): int {
+  let end = part.from
+  for (const { from, to } of parted(text).units) {
+    if (to > part.from && from < part.to && (end == part.from || to - part.from <= MOST_PART)) {
+      end = to
+    }
+  }
+  return min(end, part.to)
+}
+
+function worthIt(text: string, view: View, history: dialog.Turn[], model: string): bool uses files, shell {
+  const saved = (text.length - view.text.length) / 4
+  return saved >= max(outline.LEAST_SAVED_TOKENS, messageContextFill.messageContextFillFor(history, model).tokens / outline.CONTEXT_SHARE_OF_A_CALL)
+}

@@ -19,7 +19,7 @@ function sanitizePingMessage(message: string): string {
     }
     out += message[i]
   }
-  return (gap ? out + " " : out).trim().slice(0, MAX_PING_MESSAGE)
+  return utf8.slice((gap ? out + " " : out).trim(), 0, MAX_PING_MESSAGE)
 }
 
 function wrapForMultiplexer(sequence: string): string uses shell {

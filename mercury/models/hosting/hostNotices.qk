@@ -1,4 +1,5 @@
 const LOOK_EVERY_MS = 10000
+const QUIET_LOOK_MS = 300000
 
 type NoticeRow = { id: string, sessionId: string, words: string }
 
@@ -77,7 +78,7 @@ function delivered(path: string): bool uses files {
 }
 
 function deliverHostNotices(sessionId: string, now: int) uses files, shell, clock, random, screen {
-  const waiting = commandQueue.getCommandQueueSnapshot().map(command => command.value.text)
+  const waiting = commandQueue.all().map(kept => kept.thing.value.text)
   let still: Queued[] = []
   for (const row of queuedNotices()) {
     if (waiting.includes(row.words)) {
@@ -107,7 +108,7 @@ function deliverHostNotices(sessionId: string, now: int) uses files, shell, cloc
       continue
     }
     still.push({ path, words: row.words })
-    commandQueue.enqueuePendingNotification({ value: systemNotice.task(row.words), priority: "next" }, now)
+    commandQueue.takes({ value: systemNotice.task(row.words), ride: "wakes", priority: "next" }, now)
   }
   keepQueued(still)
 }
@@ -119,11 +120,26 @@ door function stopHostNotices() uses files {
   watchRoot.stopWatch(dir)
 }
 
-door function directoryMoved(): bool uses files, clock {
+door function watched(): bool {
+  return directory != null
+}
+
+door function directoryRead(ticket: int): watchRoot.WatchRead | null uses files, clock {
+  jobs.heeds(ticket)
   const dir = directory
-  if (dir == null) return false
-  const read = watchRoot.readWatch(dir, 0)
-  if (read.gone) directory = null
+  if (dir == null) return null
+  files.wakes(ticket, dir.watch)
+  return watchRoot.readWatch(dir, 0)
+}
+
+door function directoryGone() {
+  directory = null
+}
+
+function directoryMoved(ticket: int): bool uses files, clock {
+  const read = directoryRead(ticket)
+  if (read == null) return false
+  if (read.gone) directoryGone()
   return read.gone || read.changes.length > 0
 }
 
@@ -144,12 +160,12 @@ door function keepDirectory(found: watchRoot.WatchedRoot | null) {
   opening = false
 }
 
-function watchHostNotices(mut watch: NoticeWatch, sessionId: string, now: int) uses files, shell, clock, random, screen {
-  if (!directoryMoved() && sessionId == watch.sessionId && now < watch.nextLook) {
-    return
+function watchHostNotices(mut watch: NoticeWatch, sessionId: string, now: int, ticket: int): int uses files, shell, clock, random, screen {
+  if (directoryMoved(ticket) || sessionId != watch.sessionId || now >= watch.nextLook) {
+    if (!watched()) openDirectory(hostStore.ensureDirectory(noticesDirectory()))
+    watch.sessionId = sessionId
+    deliverHostNotices(sessionId, now)
+    watch.nextLook = now + (watched() && queuedNotices().length == 0 ? QUIET_LOOK_MS : LOOK_EVERY_MS)
   }
-  openDirectory(hostStore.ensureDirectory(noticesDirectory()))
-  watch.sessionId = sessionId
-  watch.nextLook = now + LOOK_EVERY_MS
-  deliverHostNotices(sessionId, now)
+  return watch.nextLook - now
 }

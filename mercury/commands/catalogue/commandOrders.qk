@@ -2,15 +2,13 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order == mercuryModel.ORDER) return mercuryModel.obey(chatting)
   if (order.startsWith(ModelPicker.ORDER)) return ModelPicker.obey(order, chatting)
   if (order == EffortPopup.EFFORT_POPUP_VIEW) return effortCommand.obey(chatting)
+  if (order == BtwPopup.BTW_POPUP_VIEW) return btwCommand.obey()
   if (order.startsWith(ExportDialog.ORDER)) return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
   if (order.startsWith(keysCommand.ORDER)) return keysCommand.obey(order.slice(keysCommand.ORDER.length))
   if (order.startsWith(SubModelPicker.ORDER)) return submodelsCommand.obey(order.slice(SubModelPicker.ORDER.length), chatting)
   if (order == Config.ORDER) return Config.obey(chatting)
-  if (order.startsWith(Jev.ORDER)) {
-    jevCommand.obey(order.slice(Jev.ORDER.length))
-    return "done"
-  }
   if (order == exitCommand.ORDER) return exitCommand.quit()
+  if (order == exitCommand.TYPED) return exitCommand.call(false)
   if (order == SurfaceRouter.HOP) return "close"
   if (order.startsWith(appearanceCommand.ORDER)) return appearanceCommand.obey(order.slice(appearanceCommand.ORDER.length))
   if (order.startsWith(WorktreeExitDialog.ORDER)) return exitCommand.obeyWorktree(order.slice(WorktreeExitDialog.ORDER.length))

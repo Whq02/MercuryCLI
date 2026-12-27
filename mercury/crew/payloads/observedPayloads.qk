@@ -31,59 +31,12 @@ type Failing = { id: string, message: string, file: string, line: int }
 
 type FileKept = { path: string, sha256: string | null, since?: string, symbols: symbols.SymbolChangeFact[], omitted: int }
 
-function unitsOf(each: string): int {
-  return each.codePointAt(0) > 0xffff ? 2 : 1
-}
-
-function headOf(text: string, limit: int): string {
-  let kept: string[] = []
-  let total = 0
-  for (const each of text) {
-    total += unitsOf(each)
-    if (total > limit) {
-      break
-    }
-    kept.push(each)
-  }
-  return kept.join("")
-}
-
-function tailOf(text: string, limit: int): string {
-  let all: string[] = []
-  for (const each of text) {
-    all.push(each)
-  }
-  let from = all.length
-  let total = 0
-  while (from > 0 && total + unitsOf(all[from - 1]) <= limit) {
-    from -= 1
-    total += unitsOf(all[from])
-  }
-  return all.slice(from).join("")
-}
-
-function clip(text: string, limit: int): string {
-  return text.length <= limit || payloadContracts.units(text) <= limit ? text : `${headOf(text, limit - 1)}\u{2026}`
-}
-
-function clipTail(text: string, limit: int): string {
-  return text.length <= limit || payloadContracts.units(text) <= limit ? text : `\u{2026}${tailOf(text, limit - 1)}`
-}
-
 function oneLine(text: string): string {
   return regex.replace(BLANKS, text, " ").trim()
 }
 
 function bytesOf(value: json.Value): int {
   return json.stringify(value).length
-}
-
-function listOf(texts: string[]): json.Value {
-  let items: json.Value[] = []
-  for (const each of texts) {
-    items.push(each)
-  }
-  return { kind: "list", list: items }
 }
 
 function stamp(kind: string, source: string[], fields: Map<string, json.Value>): json.Value fails Unfit {
@@ -103,19 +56,19 @@ function stamp(kind: string, source: string[], fields: Map<string, json.Value>):
     payload.set(key, value)
   }
   payload.set("origin", "observed")
-  payload.set("source", listOf(source.slice(0, crewPayloads.SOURCES_BOUND).map(ref => clip(ref, 200))))
+  payload.set("source", jsonvalue.texts(source.slice(0, crewPayloads.SOURCES_BOUND).map(ref => utf8.clip(ref, 200))))
   return { kind: "map", map: payload }
 }
 
 function repositoryPath(root: string, file: string): string | null uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const spelled = paths.isAbsolute(style, file) ? paths.relative(style, root, file) : file
   if (spelled == null) {
     return null
   }
   const slashed = style == "windows" ? spelled.split("\\").join("/") : spelled
   const posix = slashed.startsWith("./") ? slashed.slice(2) : slashed
-  return posix == "" || posix.startsWith("../") || posix == ".." || paths.isAbsolute(style, posix) || payloadContracts.units(posix) > 512 ? null : posix
+  return posix == "" || posix.startsWith("../") || posix == ".." || paths.isAbsolute(style, posix) || utf8.count(posix) > 512 ? null : posix
 }
 
 function observedOf(agentId: string, records: json.Value[]): json.Value[] {
@@ -127,7 +80,7 @@ function observedOf(agentId: string, records: json.Value[]): json.Value[] {
         own.set(key, value)
       }
     }
-    own.set("agent", clip(agentId, 160))
+    own.set("agent", utf8.clip(agentId, 160))
     stamped.push({ kind: "map", map: own })
   }
   return stamped
@@ -143,7 +96,7 @@ function failureWords(message: string, root: string): string {
     }
   }
   const whole = lines.join(itemGap.GAP)
-  return payloadContracts.units(whole) <= 300 ? whole : `${headOf(whole, 190)} \u{2026} ${clipTail(lines.length == 0 ? "" : lines[lines.length - 1], 100)}`
+  return utf8.count(whole) <= 300 ? whole : `${utf8.slice(whole, 0, 190)} \u{2026} ${utf8.ending(lines.length == 0 ? "" : lines[lines.length - 1], 100)}`
 }
 
 function failureLine(message: string, file: string): int {
@@ -165,8 +118,8 @@ function failureLine(message: string, file: string): int {
 function testResultsWith(record: pythonTests.TestRunRecord, root: string, all: Failing[], keep: int, dropped: int): json.Value uses files fails Unfit {
   const shown = all.slice(0, max(0, keep - dropped))
   let fields: Map<string, json.Value> = new Map()
-  fields.set("runId", clip(record.id, 120))
-  fields.set("framework", clip(record.framework, 40))
+  fields.set("runId", utf8.clip(record.id, 120))
+  fields.set("framework", utf8.clip(record.framework, 40))
   fields.set("passed", record.counts.passed)
   fields.set("failed", record.counts.failed)
   fields.set("skipped", record.counts.skipped)
@@ -183,8 +136,8 @@ function testResultsWith(record: pythonTests.TestRunRecord, root: string, all: F
   if (verdict != null) {
     fields.set("verdict", verdict)
   }
-  if (record.command.length <= COMMAND_BOUND && record.command.every(word => payloadContracts.units(word) <= 400) && dropped * 2 <= keep) {
-    fields.set("command", listOf(record.command))
+  if (record.command.length <= COMMAND_BOUND && record.command.every(word => utf8.count(word) <= 400) && dropped * 2 <= keep) {
+    fields.set("command", jsonvalue.texts(record.command))
   }
   const tree = record.tree
   if (tree != null) {
@@ -195,9 +148,9 @@ function testResultsWith(record: pythonTests.TestRunRecord, root: string, all: F
   let failures: json.Value[] = []
   for (const entry of shown) {
     let failure: Map<string, json.Value> = new Map()
-    failure.set("node", clip(entry.id, 400))
+    failure.set("node", utf8.clip(entry.id, 400))
     if (entry.file != "") {
-      failure.set("file", repositoryPath(root, entry.file) ?? clip(entry.file, 512))
+      failure.set("file", repositoryPath(root, entry.file) ?? utf8.clip(entry.file, 512))
     }
     const line = entry.line >= 1 ? entry.line : failureLine(entry.message, entry.file)
     if (line >= 1) {
@@ -258,19 +211,19 @@ function changedSymbolsWith(receipts: string[], base: string | null, files: File
     let entries: json.Value[] = []
     for (const entry of file.symbols) {
       let symbol: Map<string, json.Value> = new Map()
-      symbol.set("name", clip(entry.name, 200))
+      symbol.set("name", utf8.clip(entry.name, 200))
       symbol.set("kind", entry.kind)
-      symbol.set("signature", clip(oneLine(entry.signature), 400))
+      symbol.set("signature", utf8.clip(oneLine(entry.signature), 400))
       symbol.set("action", entry.action)
       const range: json.Value[] = [entry.lineRange[0], entry.lineRange[1]]
       symbol.set("lineRange", { kind: "list", list: range })
       const previousName = entry.previousName
       if (previousName != null) {
-        symbol.set("previousName", clip(previousName, 200))
+        symbol.set("previousName", utf8.clip(previousName, 200))
       }
       const previousSignature = entry.previousSignature
       if (previousSignature != null) {
-        symbol.set("previousSignature", clip(oneLine(previousSignature), 400))
+        symbol.set("previousSignature", utf8.clip(oneLine(previousSignature), 400))
       }
       entries.push({ kind: "map", map: symbol })
     }
@@ -325,13 +278,13 @@ function diagnosticsWith(source: string[], errors: DiagnosticFact[], checked: in
     one.set("line", max(1, error.line))
     const code = error.code
     if (code != null && code != "") {
-      one.set("code", clip(code, 80))
+      one.set("code", utf8.clip(code, 80))
     }
-    const message = clip(oneLine(error.message), 400)
+    const message = utf8.clip(oneLine(error.message), 400)
     one.set("message", message == "" ? "no message" : message)
     const from = error.source
     if (from != null && from != "") {
-      one.set("source", clip(from, 80))
+      one.set("source", utf8.clip(from, 80))
     }
     found.push({ kind: "map", map: one })
   }
@@ -341,7 +294,7 @@ function diagnosticsWith(source: string[], errors: DiagnosticFact[], checked: in
   }
   fields.set("checked", checked)
   if (listed.length > 0) {
-    fields.set("unchecked", listOf(listed))
+    fields.set("unchecked", jsonvalue.texts(listed))
   }
   if (unchecked.length > listed.length) {
     fields.set("omittedUnchecked", unchecked.length - listed.length)
@@ -376,7 +329,7 @@ function observedLeaseHandoffs(transfer: LeaseHandoffFact): crewPayloads.LeaseHa
   if (open.length > 0) {
     groups.push(open)
   }
-  return groups.map(paths => ({ schema: crewPayloads.CREW_PAYLOAD_SCHEMA, kind: "lease_handoff", paths, fromAgent: transfer.fromAgent, toAgent: transfer.toAgent, commitSha: transfer.commitSha, origin: "observed", source: [clip(transfer.record, 200)] }))
+  return groups.map(paths => ({ schema: crewPayloads.CREW_PAYLOAD_SCHEMA, kind: "lease_handoff", paths, fromAgent: transfer.fromAgent, toAgent: transfer.toAgent, commitSha: transfer.commitSha, source: [utf8.clip(transfer.record, 200)] }))
 }
 
 function citedSourceWith(record: string, cited: CitationFact[], keep: int, dropped: int): json.Value fails Unfit {
@@ -386,17 +339,17 @@ function citedSourceWith(record: string, cited: CitationFact[], keep: int, dropp
   let citations: json.Value[] = []
   for (const citation of shown) {
     let one: Map<string, json.Value> = new Map()
-    one.set("path", clip(citation.path, 512))
+    one.set("path", utf8.clip(citation.path, 512))
     const range: json.Value[] = [citation.lineRange[0], citation.lineRange[1]]
     one.set("lineRange", { kind: "list", list: range })
     const unresolved = citation.unresolved
     if (unresolved != null) {
-      one.set("unresolved", clip(oneLine(unresolved), 200))
+      one.set("unresolved", utf8.clip(oneLine(unresolved), 200))
     } else {
       const lines = citation.lines.slice(0, room)
       const omitted = citation.omittedLines + citation.lines.length - lines.length
       one.set("sha256", citation.sha256)
-      one.set("text", lines.map(line => clip(regex.replace(LINE_END, line, ""), CITED_LINE_CHARS)).join("\n"))
+      one.set("text", lines.map(line => utf8.clip(regex.replace(LINE_END, line, ""), CITED_LINE_CHARS)).join("\n"))
       if (omitted > 0) {
         one.set("omittedLines", omitted)
       }

@@ -2,10 +2,6 @@ const ADAPTER: resourceContracts.ResourceAdapter = { kind: "test", describe: pro
 
 const NO_RUN = "no recorded test run yet \u{2014} Test op:\"run\" first"
 
-function valueOf(text: string): json.Value {
-  return wirecore.parse(text)
-}
-
 function countsWords(c: pythonTests.TestCounts): string {
   return `${c.passed}\u{2713} ${c.failed}\u{2717} ${c.errored}${glyphs.GLYPH.warn}`
 }
@@ -15,8 +11,8 @@ function recordResource(record: pythonTests.TestRunRecord, ref: string, selector
   const verdict = record.verdict
   const verdictWords = verdict == "no-match" ? "no test matched \u{b7} " : verdict == "zero-run" ? "test files found, 0 ran \u{b7} " : verdict == "uncollected" ? "test files not collected \u{b7} " : ""
   const summary = `${record.framework} ${record.selection} \u{2014} ${verdictWords}${c.passed}\u{2713} ${c.failed}\u{2717} ${c.errored}${glyphs.GLYPH.warn} ${c.skipped}\u{2192} (${record.durationMs}ms)`
-  const view = resourceContracts.boundedTextView(jsonPretty.pretty(valueOf(json.stringify(record))), selectors, 200, false)
-  return resourceContracts.found({ ref, kind: "test", title: `test run ${record.id}`, summary, version: record.id, mutable: false, structured: valueOf(json.stringify(record)), text: view.text, page: view.page })
+  const view = resourceContracts.boundedTextView(jsonPretty.pretty(wirecore.parse(json.stringify(record))), selectors, 200, false)
+  return resourceContracts.found({ ref, kind: "test", title: `test run ${record.id}`, summary, version: record.id, mutable: false, structured: wirecore.parse(json.stringify(record)), text: view.text, page: view.page })
 }
 
 function caseLine(x: pythonTests.TestCaseResult): string {
@@ -49,8 +45,8 @@ function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resour
       const failing = record.cases.filter(x => x.outcome == "failed" || x.outcome == "errored")
       let structured: Map<string, json.Value> = new Map()
       structured.set("runId", record.id)
-      structured.set("failures", valueOf(json.stringify(record.failures)))
-      structured.set("cases", valueOf(json.stringify(failing)))
+      structured.set("failures", wirecore.parse(json.stringify(record.failures)))
+      structured.set("cases", wirecore.parse(json.stringify(failing)))
       return resourceContracts.found({ ref: "mercury://test/failures", kind: "test", title: `failures of ${record.id}`, summary: `${record.failures.length} failing node(s)`, version: record.id, mutable: false, structured: { kind: "map", map: structured }, text: failing.map(caseLine).join("\n") })
     }
     if (ref.id.startsWith("run/")) {

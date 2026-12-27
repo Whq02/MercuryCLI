@@ -1,8 +1,3 @@
-function flag(value: json.Value, key: string): bool {
-  const data = wirecore.at(value, key)
-  return data != null && data.kind == "bool" && data.bool
-}
-
 function mediaHostChoices(): hostStore.HostRecord[] uses files, shell fails hostStore.HostFailed {
   return hostStore.hostRecords().filter(record => record.target != null && record.cluster == null && record.jobState == "ready" && record.status == "RUNNING")
 }
@@ -116,10 +111,10 @@ function readMediaHostSnapshot(given: mediaSettings.MediaSettings): mediaSetup.M
   const freeBytes = wirecore.number(snapshot, "freeBytes")
   const rows = mediaSetup.mediaRows(catalogue, root, { totalMemoryBytes, usableMemoryBytes }, freeBytes, wirecore.list(snapshot, "files"))
   const active = wirecore.at(snapshot, "runtime")
-  const runtimeInstalled = flag(active, "installed")
+  const runtimeInstalled = wirecore.isTrue(active, "installed")
   const variant = wirecore.text(active, "variant")
   const runtime = mediaSetup.mediaRuntimeChoice(catalogue, "nvidia", null, "linux-x64", runtimeInstalled ? variant : "")
-  return { root, host: given.host, location: mediaHostLocation(given), runtimeInstalled, runtime, catalogue, config, totalMemoryBytes, usableMemoryBytes, freeBytes, rows }
+  return { root, host: given.host, location: mediaHostLocation(given), runtimeInstalled, runtime, catalogue, config, totalMemoryBytes, freeBytes, rows }
 }
 
 function refreshMediaHostActivity(id: string) uses files, shell fails mediaSettings.MediaFailed {

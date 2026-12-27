@@ -22,7 +22,7 @@ function fillSourceWords(source: contextUsageLive.ContextFillSource): string {
 }
 
 function windowFigure(view: contextWindowContextFill.ContextFillView): string {
-  return `${view.windowSource == "fallback" ? "~" : ""}${prompts.grouped(view.window)}`
+  return `${view.windowSource == "fallback" ? "~" : ""}${numerals.grouped(view.window)}`
 }
 
 function windowWords(view: contextWindowContextFill.ContextFillView): string {
@@ -47,27 +47,23 @@ function contextLeftText(view: contextWindowContextFill.ContextFillView): string
   }
   const source = fillSourceWords(fillSource)
   const pct = view.usedPct == null ? "" : ` (${view.usedPct}%)`
-  let lines = [prompts.contextLeftUsed(prompts.grouped(used), windowFigure(view), pct, source), prompts.contextLeftWindowLine(windowWords(view))]
+  let lines = [prompts.contextLeftUsed(numerals.grouped(used), windowFigure(view), pct, source), prompts.contextLeftWindowLine(windowWords(view))]
   const left = leftUntilFoldTokens(view)
   const leftPct = view.leftUntilCompactPct
   if (left == null || leftPct == null) {
     lines.push(prompts.CONTEXT_LEFT_NO_FOLD_LINE)
   } else {
-    lines.push(prompts.contextLeftUntilFold(prompts.grouped(left), leftPct, source))
+    lines.push(prompts.contextLeftUntilFold(numerals.grouped(left), leftPct, source))
   }
   return lines.join("\n")
-}
-
-function number(value: int | null): json.Value {
-  return value == null ? null : { kind: "int", int: value }
 }
 
 function contextLeftCall(use: tool.Use): dialog.Part uses files, shell {
   const view = contextWindowContextFill.contextFillView(contextOnlyTool.priorHistory(use), use.model)
   const text = contextLeftText(view)
   let out: Map<string, json.Value> = new Map()
-  out.set("usedTokens", number(view.usedTokens))
-  out.set("usedPct", number(view.usedPct))
+  out.set("usedTokens", jsonvalue.numberOrNull(view.usedTokens))
+  out.set("usedPct", jsonvalue.numberOrNull(view.usedPct))
   const fillSource = view.fillSource
   out.set("fillSource", fillSource == null ? null : { kind: "string", string: fillSource })
   out.set("window", { kind: "int", int: view.window })
@@ -78,8 +74,8 @@ function contextLeftCall(use: tool.Use): dialog.Part uses files, shell {
   }
   const compactAtPct = view.compactAtPct
   out.set("compactAtPct", compactAtPct == null ? null : { kind: "decimal", literal: `${compactAtPct}` })
-  out.set("leftUntilCompactPct", number(view.leftUntilCompactPct))
-  out.set("leftUntilCompactTokens", number(leftUntilFoldTokens(view)))
+  out.set("leftUntilCompactPct", jsonvalue.numberOrNull(view.leftUntilCompactPct))
+  out.set("leftUntilCompactTokens", jsonvalue.numberOrNull(leftUntilFoldTokens(view)))
   out.set("text", { kind: "string", string: text })
   return { kind: "result", id: use.id, text, failed: false, toolUseResult: { kind: "map", map: out } }
 }

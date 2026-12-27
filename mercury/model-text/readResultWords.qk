@@ -2,11 +2,11 @@ const CYBER_RISK_MITIGATION_REMINDER: resultText.Pair = { today: "\n\n<system-re
 
 const EMPTY_FILE_REMINDER: resultText.Pair = { today: "<system-reminder>Warning: the file exists but has empty contents.</system-reminder>", text: "<system-reminder>Warning: The file exists but is empty.</system-reminder>" }
 
-const FILE_UNCHANGED_STUB: resultText.Pair = { today: "This file is unchanged since it was last read. The earlier result above remains current — lean on it rather than reading again.", text: "The file has not changed since the last read. Use the current result above instead of another read." }
+const FILE_UNCHANGED_STUB = "The file has not changed since the last read. Use the current result above instead of another read."
 
 const LOSSLESS_REQUIRES: resultText.Pair = { today: "lossless requires offset + limit or ranges, without outline.", text: "Use \`lossless\` with \`offset\` and \`limit\`, or with \`ranges\`. Do not use \`outline\`." }
 
-const SCALE_AT_LEAST_ONE: resultText.Pair = { today: "scale must be a finite number of at least 1.", text: "Set \`scale\` to a finite number of 1 or more." }
+const SCALE_AT_LEAST_ONE = "Set \`scale\` to a finite number of 1 or more."
 
 const SCALE_REQUIRES_CROP: resultText.Pair = { today: "scale requires an image crop.", text: "\`scale\` needs an image crop." }
 
@@ -20,6 +20,8 @@ const CROP_CAPTION: resultText.Pair = { today: "This image is the crop {box} of 
 
 const CROP_CLAMPED_NOTE: resultText.Pair = { today: " (the box asked for, {asked}, passed the image's edge and was cut to it)", text: " (requested box {asked} was outside the image edge. The crop stops at the image edge.)" }
 
+const CROP_FOR_DETAIL = "For more detail, use \`crop\`. The box is in pixels of the original image."
+
 const CROP_IGNORED: resultText.Pair = { today: "crop ignored — {kind} is not an image; the file was read as usual. Send crop only for an image file.", text: "Read ignored crop: {kind} is not an image. Read used the usual file operation. Send crop only for an image file." }
 
 const CROP_INVERTED: resultText.Pair = { today: "crop refused: {box} is inverted or empty — x2 must exceed x1 and y2 must exceed y1", text: "Read refused crop: {box} is inverted or empty. x2 must exceed x1. y2 must exceed y1." }
@@ -32,15 +34,13 @@ const CROP_SCALE_NOTE: resultText.Pair = { today: " and scaled by {scale}", text
 
 const CROP_SIZE_UNKNOWN: resultText.Pair = { today: "crop refused: the size of {path} could not be read, so {box} cannot be checked against it", text: "Read refused crop: cannot read the size of {path} to verify {box}." }
 
-const CUT_MARK_CONTINUES: resultText.Pair = { today: "\n[{span} of {total} — Read({outline}offset: {offset}, limit: {limit}) continues from there]", text: "\n[{span} of {total} — Continue: Read({outline}offset: {offset}, limit: {limit})]" }
-
-const CUT_MARK_END: resultText.Pair = { today: "\n[{span} of {total} — the end of the file]", text: "\n[{span} of {total} — end of file]" }
+const CUT_MARK: resultText.Pair = { today: "\n[{span} of {total}{next}]", text: "\n[{span} of {total}{next}]" }
 
 const DEVICE_REFUSAL: resultText.Pair = { today: "Reading {path} is not allowed: it is a device file that would hang or produce infinite output.", text: "Cannot read {path}. This device file blocks the read or gives output without end." }
 
-const DIRECTORY_HEAD: resultText.Pair = { today: "(target: directory · owner: Read · entries: {shown} shown of {total})", text: "(target: directory · owner: Read · entries: {shown} shown of {total})" }
+const DIRECTORY_HEAD: resultText.Pair = { today: "(target: directory · owner: Read · entries: {shown} shown of {total})", text: "{shown} of {total} entries" }
 
-const DIRECTORY_OMITTED: resultText.Pair = { today: "… {omitted} more entries omitted — next action: narrow with Glob(pattern: \"{fullPath}/<pattern>\")", text: "… {omitted} more entries omitted. Narrow the search with Glob(pattern: \"{fullPath}/<pattern>\")." }
+const DIRECTORY_OMITTED: resultText.Pair = { today: "… {omitted} more entries omitted — next action: narrow with Glob(pattern: \"{fullPath}/<pattern>\")", text: "{omitted} entries left out. Use Glob, for example `{fullPath}/<pattern>`." }
 
 const EMPTY_IMAGE_FILE: resultText.Pair = { today: "Empty image file (zero bytes): {path}", text: "Empty image file (0 bytes): {path}" }
 
@@ -55,6 +55,8 @@ const MAX_TOKENS_EXCEEDED: resultText.Pair = { today: "File content ({tokens} to
 const NO_LINES_RETURNED: resultText.Pair = { today: "no lines were returned (the file has {total} {unit}); ", text: "No lines returned. File length: {total} {unit}. " }
 
 const SINGLE_LINE: resultText.Pair = { today: " A single line exceeds the cap; offset and limit cannot split it, so search for the needed content instead of repeating that Read.", text: " One line exceeds the token limit. \`offset\` and \`limit\` cannot split it. Search for the content instead of another Read." }
+
+const NOT_AN_IMAGE: resultText.Pair = { today: "{path} is not a PNG, JPEG, GIF or WebP image. It starts with: {start}", text: "{path} is not a PNG, JPEG, GIF or WebP image. It starts with: {start}" }
 
 const NOT_REGULAR_FILE_AT: resultText.Pair = { today: "Not a regular file: {path}", text: "Not a regular file: {path}" }
 
@@ -88,7 +90,11 @@ const PAGES_IGNORED: resultText.Pair = { today: "pages ignored — {kind} is not
 
 const PAGES_TOO_WIDE: resultText.Pair = { today: "The requested page range spans more than the {most}-page per-request maximum. Request at most {most} pages at a time.", text: "The range exceeds {most} pages per request. Request no more than {most} pages at a time." }
 
-const READ_NOT_FOUND: resultText.Pair = { today: "There is no file at that path. Note: your current working directory is {cwd}.", text: "No file at that path. Current working directory: {cwd}." }
+const NO_FILE = "No file."
+
+const NO_FILE_IN = "No file in {cwd}."
+
+const NO_FILE_NEAR = "No file. Near: {name}"
 
 const RESOLVED_NEAR_MISS: resultText.Pair = { today: "(resolved near-miss filename to {name})\n", text: "(Resolved a similar file name to {name})\n" }
 
@@ -135,8 +141,6 @@ const PDF_READING_CANCELLED: resultText.Pair = { today: "PDF reading was cancell
 const PDF_READING_FAILED: resultText.Pair = { today: "PDF text extraction failed.", text: "PDF text extraction failed." }
 
 const PDF_READING_LIMIT: resultText.Pair = { today: "PDF reading exceeded 60 seconds. Split the PDF into smaller files and read one at a time.", text: "PDF read exceeded 60 seconds. Split the PDF into smaller files. Read one at a time." }
-
-const PDF_RENDERER_NO_IMAGES: resultText.Pair = { today: "The PDF renderer produced no page images.", text: "The PDF renderer returned no page images." }
 
 const PDF_TRUNCATED: resultText.Pair = { today: "The PDF is truncated: its end marker is missing.", text: "Partial PDF: no end marker." }
 
@@ -238,7 +242,7 @@ const JSON_QUERY_NO_RESOURCE_TEXT: resultText.Pair = { today: "the resource has 
 
 const JSON_QUERY_OUT_OF_MEMORY: resultText.Pair = { today: "jq: error: cannot allocate memory\nThe query needed more memory than the bundled engine can use (2 GiB). It holds each input document whole, a JSONL source one record at a time, and everything the filter gathers at once.", text: "jq: error: cannot allocate memory\nThe query needed more than the 2 GiB available to the supplied engine. It keeps each full input document, one JSONL record at a time and all data from the filter at once." }
 
-const JSON_QUERY_PROVENANCE: resultText.Pair = { today: "A query's result, not the file's bytes: it gives no edit anchor and does not count as reading the file.", text: "Query result, not file bytes. No edit anchor. This does not count as a file read." }
+const JSON_QUERY_PROVENANCE: resultText.Pair = { today: "A query's result, not the file's bytes: it does not count as reading the file.", text: "Query result, not file bytes. This does not count as a file read." }
 
 const JSON_QUERY_RANGE: resultText.Pair = { today: "JSON query offset plus limit is outside the integer range.", text: "JSON query offset plus limit exceeds the integer range." }
 
@@ -303,3 +307,11 @@ const PROFILE_UNAVAILABLE: resultText.Pair = { today: "(target: profile · sourc
 const PROFILE_WEIGHTED: resultText.Pair = { today: "weighted samples: {weighted} {unit} · on-CPU estimate: {cpu} {unit} · idle: {idle} {unit}; CPU-share uses the on-CPU estimate.", text: "weighted samples: {weighted} {unit} · on-CPU estimate: {cpu} {unit} · idle: {idle} {unit}. CPU-share uses the on-CPU estimate." }
 
 const READ_VIEW_MORE: resultText.Pair = { today: "[rows {first}-{end} — Read(file_path: {target}) continues from there]", text: "[rows {first}-{end} — Continue: Read(file_path: {target})]" }
+
+const PAGE_PICTURES = "\n\n(`pages: \"2-6\"` gives pictures of these pages.)"
+
+const PICTURE_SHOWN = "{width}x{height} px, shown smaller. Multiply its coordinates by {factor}, also for `crop` (a part at full size)."
+
+const PICTURE_CROP = "Crop{box} from the {width}x{height} px original, at {x}x + {left}, {y}y + {top}."
+
+const PICTURE_CLEAR = " Clear parts are {colour}."

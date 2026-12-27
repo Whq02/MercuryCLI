@@ -182,7 +182,7 @@ function renderImageForTerminal(filePath: string, maxCols: int, maxRows: int, pi
         return { protocol, payload: encodeKittyImage(bytes) }
       }
       try {
-        return { protocol, payload: encodeKittyImage(imageProcessor.encodePng(imageProcessor.decodeImage(bytes), false)) }
+        return { protocol, payload: encodeKittyImage(imageProcessor.encodePng(imageProcessor.decodeImage(bytes))) }
       } catch (e: imageProcessor.ProcessorFault) {
         return { protocol: "link", payload: imageLinkLine(filePath, e.message) }
       }

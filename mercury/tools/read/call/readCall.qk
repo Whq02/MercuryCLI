@@ -2,17 +2,13 @@ type Answer = { text: string, modelText?: string | dialog.Lent, images: dialog.P
 
 const PROFILE_NAME = regex.compile("\\.(?:cpuprofile|sample\\.txt)$", "i")
 
-function field(args: Map<string, json.Value>, name: string): json.Value {
-  return args.get(name) ?? null
-}
-
 function flag(args: Map<string, json.Value>, name: string): bool {
-  const v = field(args, name)
+  const v = args.get(name)
   return v != null && ((v.kind == "bool" && v.bool) || (v.kind == "string" && v.string == "true"))
 }
 
 function whole(args: Map<string, json.Value>, name: string): int | null {
-  const v = field(args, name)
+  const v = args.get(name)
   if (v == null) {
     return null
   }
@@ -22,22 +18,8 @@ function whole(args: Map<string, json.Value>, name: string): int | null {
   return v.kind == "string" ? int(v.string.trim()) : null
 }
 
-function strings(args: Map<string, json.Value>, name: string): string[] {
-  const v = field(args, name)
-  let out: string[] = []
-  if (v != null && v.kind == "list") {
-    for (const item of v.list) {
-      if (item == null || item.kind != "string") {
-        continue
-      }
-      out.push(item.string)
-    }
-  }
-  return out
-}
-
 function ints(args: Map<string, json.Value>, name: string): int[] {
-  const v = field(args, name)
+  const v = args.get(name)
   let out: int[] = []
   if (v != null && v.kind == "list") {
     for (const item of v.list) {
@@ -53,9 +35,9 @@ function ints(args: Map<string, json.Value>, name: string): int[] {
 
 function input(given: json.Value): readSchema.Input {
   const args = given != null && given.kind == "map" ? given.map : new Map()
-  const path = field(args, "file_path")
-  const pages = field(args, "pages")
-  const scale = field(args, "scale")
+  const path = args.get("file_path")
+  const pages = args.get("pages")
+  const scale = args.get("scale")
   let scaled: float | null = null
   if (scale != null && scale.kind == "int") {
     scaled = scale.int
@@ -64,11 +46,11 @@ function input(given: json.Value): readSchema.Input {
   } else if (scale != null && scale.kind == "string") {
     scaled = float(scale.string)
   }
-  return { file_path: path != null && path.kind == "string" ? path.string : "", ocr: flag(args, "ocr"), lossless: flag(args, "lossless"), offset: whole(args, "offset"), limit: whole(args, "limit"), ranges: strings(args, "ranges"), pages: pages != null && pages.kind == "string" ? pages.string : "", scale: scaled, crop: ints(args, "crop"), outline: flag(args, "outline"), line_anchors: flag(args, "line_anchors") }
+  return { file_path: path != null && path.kind == "string" ? path.string : "", ocr: flag(args, "ocr"), lossless: flag(args, "lossless"), offset: whole(args, "offset"), limit: whole(args, "limit"), ranges: jsonvalue.strings(args.get("ranges")), pages: pages != null && pages.kind == "string" ? pages.string : "", scale: scaled, crop: ints(args, "crop"), outline: flag(args, "outline"), line_anchors: flag(args, "line_anchors") }
 }
 
 function rendered(file: string, content: string, numLines: int, modelContent?: string): readSchema.Output {
-  return { type: "text", file: readSchema.textFile(file, content, numLines, 1, numLines), shown: { ...readSchema.plain(), modelContent } }
+  return { type: "text", file: readSchema.textFile(file, content, numLines, 1, numLines), shown: { ...readSchema.plain(), modelContent: modelContent ?? content } }
 }
 
 function settle(lane: readSchema.Output, history: dialog.Turn[], model: string, parent: string): readSchema.Output uses files, shell {
@@ -80,19 +62,21 @@ function settle(lane: readSchema.Output, history: dialog.Turn[], model: string, 
   return { type: "text", file, shown: lane.shown }
 }
 
-function unchanged(entry: fileStateCache.FileState | null, given: readSchema.Input, fullFilePath: string): bool uses files {
-  if (entry == null || entry.offset == null || entry.isPartialView || given.ranges.length > 0 || given.line_anchors || given.lossless || given.outline) {
+function keepRead(seat: string, path: string, state: fileStateCache.FileState, request: readSchema.Input) uses files {
+  const id = request.toolUseId
+  if (id != null && earlyStarts.holdRead(seat, id, path, state)) return
+  fileStateCache.put(seat, path, state, request.calledByProgram == true)
+}
+
+function unchanged(entry: fileStateCache.FileState | null, given: readSchema.Input, file: judgedFile.File): bool {
+  if (entry == null || entry.offset == null || entry.leftChat == true || entry.isPartialView || entry.folded == true || given.moment != null || given.ranges.length > 0 || given.line_anchors || given.lossless || given.outline) {
     return false
   }
   const offset = given.offset
   if ((offset != null && offset < 0) || entry.offset != (offset ?? 0) || entry.limit != given.limit) {
     return false
   }
-  try {
-    return files.stat(fullFilePath).modified / 1000000 == entry.timestamp
-  } catch (e: NotFound | Denied) {
-    return false
-  }
+  return file.stat.modified / 1000000 == entry.timestamp
 }
 
 function validated(given: json.Value, seat: string): string uses files, shell {
@@ -109,12 +93,16 @@ function checkedInput(given: json.Value, seat: string): tool.Validation uses fil
   return ""
 }
 
-function readCall(given: json.Value, seat: string, own: route.Target | null, model: string, history: dialog.Turn[], use?: tool.Use, origin: "tool" | "mention" = "tool"): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, own: route.Target | null, model: string, history: dialog.Turn[], use?: tool.Use, origin: "tool" | "mention" = "tool", known?: judgedFile.File): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   const id = use?.id
   let room: fileReadLimits.Reservation = { id, own }
   let request = input(given)
   request.calledByProgram = use?.program != null
+  if (use != null && use.program == null && origin == "tool") {
+    request.toolUseId = use.id
+    request.chat = { history, model }
+  }
   let query = readQueryTarget.parseReadQueryTarget(request.file_path, cwd)
   if (query != null && query.parameters.get("view") == "raw") {
     request = { ...request, file_path: query.source, offset: request.offset ?? 1 }
@@ -150,16 +138,16 @@ function readCall(given: json.Value, seat: string, own: route.Target | null, mod
   if (origin == "mention" && imagePath.isImageFilePath(request.file_path, files.system() == "windows")) {
     const available = fileReadLimits.reserve(seat, room)
     const caps = imageResizer.resolveCaps({ model, imagesInRequest: 0, role: "input" })
-    room.granted = { ...available, maxTokens: (imageResizer.base64LengthOf(caps.rawBytes) + 7) / 8 }
+    room.granted = { ...available, maxTokens: (imageResizer.base64LengthOf(caps.rawBytes) + 7) / 8, pictures: "input" }
   }
-  const out = readFile(request, cwd, seat, model, history, room)
+  const out = readFile(request, cwd, seat, model, history, room, use, known)
   if (summaryFoundNone && out.type == "text") {
     return { type: "text", file: out.file, shown: { ...out.shown, withoutProfileHint: true } }
   }
   return out
 }
 
-function readFile(given: readSchema.Input, cwd: string, seat: string, model: string, history: dialog.Turn[], mut room: fileReadLimits.Reservation): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readFile(given: readSchema.Input, cwd: string, seat: string, model: string, history: dialog.Turn[], mut room: fileReadLimits.Reservation, use: tool.Use | null, known: judgedFile.File | null): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const id = room.id
   let request = given
   if (readTarget.readTargetsEnabled()) {
@@ -181,27 +169,33 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
   if (split.ranges.length > 0 && request.ranges.length == 0) {
     request = { ...request, file_path: effectiveRawPath, ranges: split.ranges }
   }
-  const ext = readCallTarget.extensionOf(effectiveRawPath)
-  if (readTarget.readTargetsEnabled() && readTarget.isDirectoryTarget(fullFilePath)) {
-    ignoredParameterNotes(seat, request, ext, false)
-    const target = readTarget.renderDirectoryTarget(fullFilePath)
-    return settle(rendered(request.file_path, target.content, target.numLines, target.modelContent), history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
+  if (split.moment != null) {
+    request = { ...request, file_path: effectiveRawPath, moment: split.moment }
   }
+  const ext = filesPath.extension(effectiveRawPath)
+  let file: judgedFile.File | null = null
   try {
-    const stats = files.stat(fullFilePath)
-    if (stats.kind != "file" && stats.kind != "folder") {
-      fail textLane.Failed { message: regularFile.notAFileRefusal(split.rawPath, regularFile.notAFileKind(stats)) }
-    }
+    file = known ?? readValidate.opened(use, fullFilePath, false)
   } catch (e: files.Denied) {
-    if (e.code == "ELOOP" || e.code == "ENAMETOOLONG") {
+    if (!readTarget.readTargetsEnabled() || !folders.folder(fullFilePath)) {
       fail textLane.Failed { message: deniedWords(e) }
     }
+    const unread = readTarget.renderDirectoryUnavailable(paths.basename(filesPath.style(), fullFilePath), prompts.directoryDenied(e.path))
+    return settle(rendered(request.file_path, unread.content, unread.numLines), history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
   } catch (e: files.NotFound) {
   }
+  const kind = file == null ? "" : file.stat.kind
+  if (file != null && kind == "folder" && readTarget.readTargetsEnabled()) {
+    ignoredParameterNotes(seat, request, ext, false)
+    const target = readTarget.renderDirectoryTarget(file)
+    return settle(rendered(request.file_path, target.content, target.numLines, target.modelContent), history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
+  }
+  if (file != null && kind != "file" && kind != "folder") {
+    fail textLane.Failed { message: prompts.notAFileRefusal(split.rawPath, regularFile.notAFileKind(file.stat)) }
+  }
   const entry = fileStateCache.shown(seat, fullFilePath)
-  if (request.calledByProgram != true && !ideToolBridge.ideReadTextAvailable() && unchanged(entry, request, fullFilePath)) {
-    const anchor = entry != null && entry.offset == 0 && entry.limit == null ? snapshotAnchor.mintFileAnchor(entry.content) : ""
-    return { type: "file_unchanged", filePath: fullFilePath, anchor }
+  if (file != null && request.calledByProgram != true && !ideToolBridge.ideReadTextAvailable() && unchanged(entry, request, file)) {
+    return { type: "file_unchanged", filePath: fullFilePath }
   }
   let parsedRanges: readCallTarget.ParsedLineRange[] = []
   if (request.ranges.length > 0) {
@@ -212,23 +206,13 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
     parsedRanges = parsed.ranges
   }
   try {
-    return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, room, model, richTarget), history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
+    let lane = dispatch(file ?? readValidate.opened(use, readCallTarget.nearPath(fullFilePath), true), split.rawPath, request, parsedRanges, ext, seat, room, model, richTarget)
+    if (file == null && lane.type == "text") {
+      lane = { type: "text", file: lane.file, shown: { ...lane.shown, resolvedName: paths.basename(filesPath.style(), lane.file.filePath) } }
+    }
+    return settle(lane, history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
   } catch (e: files.NotFound) {
-    let alternate = readCallTarget.resolveCanonicalNearMissPath(fullFilePath)
-    if (alternate == "") {
-      alternate = readCallTarget.alternateScreenshotPath(fullFilePath)
-    }
-    if (alternate != "") {
-      try {
-        let lane = dispatch(alternate, split.rawPath, request, parsedRanges, ext, seat, room, model, richTarget)
-        if (alternate != fullFilePath && lane.type == "text") {
-          lane = { type: "text", file: lane.file, shown: { ...lane.shown, resolvedName: paths.basename(filesPath.style(), alternate) } }
-        }
-        return settle(lane, history, model, request.calledByProgram == true && id != null ? id : readReminder.roundOf(seat, history))
-      } catch (again: files.NotFound) {
-      }
-    }
-    const missing = readCallTarget.missingFile(fullFilePath, cwd)
+    const missing = readCallTarget.missingFile(split.rawPath, fullFilePath, cwd)
     fail textLane.Failed { message: missing.today, modelMessage: missing.text }
   } catch (e: files.Denied) {
     fail textLane.Failed { message: deniedWords(e) }
@@ -240,6 +224,7 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
 function denialReason(code: string): string {
   switch (code) {
     case "EACCES": return "permission denied"
+    case "ENOENT": return "no such file or directory"
     case "EPERM": return "operation not permitted"
     case "ELOOP": return "too many symbolic links encountered"
     case "ENAMETOOLONG": return "name too long"
@@ -260,7 +245,10 @@ function denialReason(code: string): string {
   return "unknown error"
 }
 
-function deniedWords(e: files.Denied): string {
+function deniedWords(e: files.Denied): string uses files {
+  if (e.code == "ELOOP" && folders.exists(e.path)) {
+    return filesFile.readElsewhere(e.path, "", "")
+  }
   return `${e.code}: ${denialReason(e.code)}, open '${e.path}'`
 }
 
@@ -286,51 +274,50 @@ function ignoredParameterNotes(seat: string, request: readSchema.Input, ext: str
   }
 }
 
-function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, mut room: fileReadLimits.Reservation, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null, key?: string): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
-  files.stat(resolvedPath)
-  const keyPath = key ?? resolvedPath
-  const image = readCallTarget.IMAGE_EXTENSIONS.includes(ext) || (ext == "" && readCallTarget.hasImageSignature(resolvedPath))
+function dispatch(file: judgedFile.File, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, mut room: fileReadLimits.Reservation, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  const path = file.path
+  const modified = file.stat.modified / 1000000
+  const image = readCallTarget.IMAGE_EXTENSIONS.includes(ext) || (ext == "" && file.stat.kind == "file" && readCallTarget.imageHeader(file.head))
   ignoredParameterNotes(seat, request, ext, image)
   if (ext == "ipynb") {
-    return readNotebook.readNotebookLane(resolvedPath, keyPath, request, seat, room)
+    return readNotebook.readNotebookLane(file, request, seat, room)
   }
   const declared = fileReadLimits.reserve(seat, room)
-  const media = fileTranscript.mediaFileFormat(resolvedPath)
+  const media = fileTranscript.mediaFileFormat(file)
   if (media != null) {
-    const text = fileTranscript.extractMediaTranscript(resolvedPath, media, () => crew.halted(seat)) catch (e: fileTranscript.MediaTranscriptFailed) {
-      fail textLane.Failed { message: e.message }
-    }
-    return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text, ownBytes: false, identity: null })
+    const text = recordingLane.wordsOf(file, media, request.moment ?? null, seat, model, request.chat != null && factsCapabilities.modelReceivesImageBlocks(model))
+    return richFormatLane.readRichFormatLane(path, "", request, parsedRanges, seat, declared, { text, ownBytes: false, identity: null }, modified)
   }
   if (ext != "" && binaryExtensions.hasBinaryExtension(richTarget != null ? richTarget.containerPath : rawPath) && ext != "pdf" && !image && sqliteTargetPreview.parseRichFormatTarget(rawPath) == null) {
     fail textLane.Failed { message: readResultText.binaryRefusal(ext), modelMessage: readResultText.binaryRefusal(ext, true) }
   }
   if (image) {
-    if (request.ocr || !factsCapabilities.modelReceivesImageBlocks(model)) {
+    if (request.ocr || !factsCapabilities.modelReceivesImageBlocks(model) || desktopSession.imageRefusalOf(engineModel.normalizeModelStringForAPI(model)) != null) {
+      readImage.checkPicture(file)
       const crop = readSchema.selectedCrop(request.crop)
-      let bytes = files.read(resolvedPath)
+      let bytes = pictureFit.readable(judgedFile.whole(file).text)
       if (crop.length > 0) {
-        bytes = readImage.cropImageBuffer(bytes, crop, resolvedPath, request.scale ?? 1.0).buffer
+        bytes = readImage.cropImageBuffer(bytes, crop, path, request.scale ?? 1.0).buffer
       }
       const recognised = ocr.recogniseImage(bytes, ocr.RECOGNITION_MS)
       if (!recognised.ok) {
         fail textLane.Failed { message: recognised.message, modelMessage: recognised.modelMessage }
       }
-      return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text: ocr.renderOcr(recognised), ownBytes: false, identity: null })
+      return richFormatLane.readRichFormatLane(path, "", request, parsedRanges, seat, declared, { text: ocr.renderOcr(recognised), ownBytes: false, identity: null, ocrHead: ocr.headOf(recognised) }, modified)
     }
-    return readImage.readImageLane(resolvedPath, keyPath, request, seat, declared, model)
+    return readImage.readImageLane(file, request, seat, declared, model)
   }
   if (ext == "pdf") {
-    return pdfLane.readPdfLane(resolvedPath, keyPath, request, parsedRanges, seat, declared, model)
+    return pdfLane.readPdfLane(file, request, parsedRanges, seat, declared, model)
   }
   if (richTarget != null) {
-    const lane = richFormatLane.readRichFormatLane(resolvedPath, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(resolvedPath, richTarget, request, parsedRanges, declared, seat))
+    const lane = richFormatLane.readRichFormatLane(path, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(file, richTarget, request, parsedRanges, declared, seat), modified)
     return richTarget.subtarget != "" && lane.type == "text" ? { type: "text", file: lane.file, shown: { ...lane.shown, withoutProfileHint: true } } : lane
   }
   if (parsedRanges.length > 0) {
-    return multiRangeLane.readMultiRangeTextLane(resolvedPath, resolvedPath, request, parsedRanges, ext, seat, declared)
+    return multiRangeLane.readMultiRangeTextLane(path, file, request, parsedRanges, ext, seat, declared)
   }
-  return textLane.readTextLane(resolvedPath, resolvedPath, request, ext, seat, declared)
+  return textLane.readTextLane(path, file, request, ext, seat, declared)
 }
 
 function answer(data: readSchema.Output): Answer {
@@ -349,10 +336,8 @@ function answer(data: readSchema.Output): Answer {
       const size = textFormat.formatFileSize(data.originalSize)
       return { text: readResultText.pdfPagesAnswer(data.count, data.filePath, size), modelText: readResultText.pdfPagesAnswer(data.count, data.filePath, size, true), images: [] }
     }
-    case "file_unchanged": {
-      const anchor = data.anchor == "" ? "" : `\n(anchor: ${data.anchor})`
-      return { text: prompts.FILE_UNCHANGED_STUB + anchor, modelText: readResultWords.FILE_UNCHANGED_STUB.text + anchor, images: [] }
-    }
+    case "file_unchanged":
+      return { text: prompts.FILE_UNCHANGED_STUB, modelText: readResultWords.FILE_UNCHANGED_STUB, images: [] }
     case "text": {
       const body = readSerialize.serializeTextResult(data.file, data.shown)
       const reminder = data.file.content == "" ? "" : data.file.reminder ?? readResultWords.CYBER_RISK_MITIGATION_REMINDER.today
@@ -368,25 +353,21 @@ function answer(data: readSchema.Output): Answer {
   return { text: "", images: [] }
 }
 
-function quoted(text: string): string {
-  return json.stringify({ kind: "string", string: text })
-}
-
 function toolUseResult(data: readSchema.Output): json.Value {
   let body = ""
   switch (data.type) {
     case "image":
-      body = `{"type":"image","file":{"base64":${quoted(data.base64)},"type":${quoted(data.media)},"originalSize":${data.originalSize}${dimensionsJson(data.dimensions)}}}`
+      body = `{"type":"image","file":{"base64":${json.stringify(data.base64)},"type":${json.stringify(data.media)},"originalSize":${data.originalSize}${dimensionsJson(data.dimensions)}}}`
     case "notebook":
-      body = `{"type":"notebook","file":{"filePath":${quoted(data.filePath)},"cells":${notebook.cellsJson(data.cells)}}}`
+      body = `{"type":"notebook","file":{"filePath":${json.stringify(data.filePath)},"cells":${notebook.cellsJson(data.cells)}}}`
     case "file_unchanged":
-      body = `{"type":"file_unchanged","file":{"filePath":${quoted(data.filePath)}${data.anchor == "" ? "" : `,"anchor":${quoted(data.anchor)}`}}}`
+      body = `{"type":"file_unchanged","file":{"filePath":${json.stringify(data.filePath)}}}`
     case "pdf":
-      body = `{"type":"pdf","file":{"filePath":${quoted(data.filePath)},"base64":${quoted(data.base64)},"originalSize":${data.originalSize}}}`
+      body = `{"type":"pdf","file":{"filePath":${json.stringify(data.filePath)},"base64":${json.stringify(data.base64)},"originalSize":${data.originalSize}}}`
     case "parts":
-      body = `{"type":"parts","file":{"filePath":${quoted(data.filePath)},"originalSize":${data.originalSize},"count":${data.count},"outputDir":${quoted(data.outputDir)}}}`
+      body = `{"type":"parts","file":{"filePath":${json.stringify(data.filePath)},"originalSize":${data.originalSize},"count":${data.count},"outputDir":${json.stringify(data.outputDir)}}}`
     case "text":
-      body = `{"type":"text","file":{"filePath":${quoted(data.file.filePath)},"content":${quoted(data.file.content)},"numLines":${data.file.numLines},"startLine":${data.file.startLine},"totalLines":${data.file.totalLines}${data.file.anchor == "" ? "" : `,"anchor":${quoted(data.file.anchor)}`}${data.file.reminder == null ? "" : `,"reminder":${quoted(data.file.reminder ?? "")}`}}}`
+      body = `{"type":"text","file":{"filePath":${json.stringify(data.file.filePath)},"content":${json.stringify(data.file.content)},"numLines":${data.file.numLines},"startLine":${data.file.startLine},"totalLines":${data.file.totalLines}${data.file.reminder == null ? "" : `,"reminder":${json.stringify(data.file.reminder)}`}}}`
   }
   const value = json.parse(body) catch {
     return null
@@ -417,4 +398,3 @@ function dimensionsJson(dims: imageResizer.ImageDimensions | null): string {
   }
   return `,"dimensions":{${parts.join(",")}}`
 }
-

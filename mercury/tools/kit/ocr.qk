@@ -55,19 +55,19 @@ function native(bytes: string, page: int, deadline: int): string uses files, she
 }
 
 function resolveOcrEngine(deadline: int): OcrEngine uses files, shell {
-  const platform = defaultSystemPrompt.platformName()
+  const platform = hostPaths.nodePlatform()
   const known = nativeLanguages(deadline)
   if (known.length > 0) {
     return { kind: "native", name: textreader.name(), languages: known, message: "" }
   }
-  const version = shell.run(["tesseract", "--version"], { timeout: left(deadline, PROBE_MS), env: shell.environ() }) catch {
+  const version = shell.run(["tesseract", "--version"], { timeout: left(deadline, PROBE_MS), env: hostEnv.hostEnv("window") }) catch {
     return { kind: "unavailable", name: "", languages: [], message: ocrInstallHint(platform), modelMessage: ocrInstallHint(platform, true) }
   }
   if (version.code != 0) {
     return { kind: "unavailable", name: "", languages: [], message: ocrInstallHint(platform), modelMessage: ocrInstallHint(platform, true) }
   }
   let languages: string[] = []
-  const listed = shell.run(["tesseract", "--list-langs"], { timeout: left(deadline, PROBE_MS), env: shell.environ() }) catch {
+  const listed = shell.run(["tesseract", "--list-langs"], { timeout: left(deadline, PROBE_MS), env: hostEnv.hostEnv("window") }) catch {
     return { kind: "unavailable", name: "", languages: [], message: readResultWords.OCR_NO_LANGUAGES.today, modelMessage: readResultWords.OCR_NO_LANGUAGES.text }
   }
   if (listed.code == 0) {
@@ -89,7 +89,7 @@ function failed(message: string, modelMessage?: string): OcrResult {
 }
 
 function tesseract(bytes: string, languages: string[], deadline: int): string uses shell fails OcrFailed {
-  const child = shell.start(["tesseract", "stdin", "stdout", "-l", languages.join("+")], { env: shell.environ() }) catch {
+  const child = shell.start(["tesseract", "stdin", "stdout", "-l", languages.join("+")], { env: hostEnv.hostEnv("window") }) catch {
     fail OcrFailed { message: readResultWords.TESSERACT_FAILED.today, modelMessage: readResultWords.TESSERACT_FAILED.text }
   }
   try {
@@ -109,13 +109,9 @@ function tesseract(bytes: string, languages: string[], deadline: int): string us
 
 type OcrFailed = { message: string, modelMessage?: string }
 
-function cachedOcr(bytes: string, engine: OcrEngine, page: int, path: string, deadline: int): OcrResult uses files, shell, random {
-  if (engine.kind == "unavailable") {
-    return failed(engine.message, engine.modelMessage)
-  }
-  const digest = hash.sha256Hex(`${bytes}${engine.name}:v2:${engine.languages.join("+")}:${page > 0 ? `${page}` : "image"}`)
+function cachedOcr(engine: OcrEngine, digest: string, page: int, recognised: () => string uses files, shell, random fails OcrFailed): OcrResult uses files, shell, random {
   const dir = toolResultStorage.getToolResultsDir()
-  const cached = dir == null ? "" : paths.join(filesPath.style(), dir, `ocr-${digest}.txt`)
+  const cached = dir == null ? "" : paths.join(filesPath.style(), dir, `ocr-${hash.sha256Hex(`${digest}${engine.name}:v3:${engine.languages.join("+")}:${page > 0 ? `${page}` : "image"}`)}.txt`)
   if (cached != "") {
     try {
       return { ok: true, engine: engine.name, languages: engine.languages, text: files.read(cached), message: "" }
@@ -124,64 +120,83 @@ function cachedOcr(bytes: string, engine: OcrEngine, page: int, path: string, de
   }
   let text = ""
   try {
-    text = engine.kind == "native" ? native(bytes, page, deadline) : page > 0 ? pageText(path, page, engine.languages, deadline) : tesseract(bytes, engine.languages, deadline)
+    text = recognised()
   } catch (e: OcrFailed) {
     return failed(readResultText.ocrFailed(engine.name, e.message), readResultText.ocrFailed(engine.name, e.modelMessage ?? e.message, true))
   }
   if (cached != "") {
     toolResultStorage.ensureToolResultsDir()
+    const stage = `${cached}.${uuid.randomUUID()}`
     try {
-      files.writeNew(cached, text, 0o600)
+      files.writeNew(stage, text, 0o600)
+      files.rename(stage, cached)
     } catch (e: files.NotFound | files.Denied) {
+      files.remove(stage) catch {}
       if (!folders.exists(cached)) return failed(readResultText.ocrFailed(engine.name, prompts.lspNoAccess("open", cached)))
     }
   }
   return { ok: true, engine: engine.name, languages: engine.languages, text, message: "" }
 }
 
-function pageText(path: string, page: int, languages: string[], deadline: int): string uses files, shell, random fails OcrFailed {
-  let rendered: pdf.PDFExtractPages = { filePath: path, originalSize: 0, count: 0, outputDir: "" }
-  try {
-    rendered = pdf.extractPDFPages(path, page, page)
-  } catch (e: pdf.PDFError) {
+function pageText(rendering: pdf.Rendering, page: int, languages: string[], deadline: int): string uses files, shell fails OcrFailed {
+  const names = pdf.renderPages(rendering, page, page, `page${page}`) catch (e: pdf.PDFError) {
     fail OcrFailed { message: e.message, modelMessage: e.modelMessage }
   }
-  const dir = rendered.outputDir
-  const names = pdf.pageImages(dir)
-  if (names.length == 0) {
-    pdf.removePDFPages(dir)
-    fail OcrFailed { message: readResultWords.PDF_RENDERER_NO_IMAGES.today, modelMessage: readResultWords.PDF_RENDERER_NO_IMAGES.text }
+  const path = `${rendering.folder}/${names[0]}`
+  const image = files.read(path) catch {
+    fail OcrFailed { message: prompts.lspNoSuchFile("open", path) }
   }
-  let image = ""
-  try {
-    image = files.read(`${dir}/${names[0]}`)
-  } catch (e: files.NotFound | files.Denied) {
-    pdf.removePDFPages(dir)
-    fail OcrFailed { message: prompts.lspNoSuchFile("open", `${dir}/${names[0]}`) }
+  for (const name of names) {
+    files.remove(`${rendering.folder}/${name}`) catch {}
   }
-  try {
-    const text = tesseract(image, languages, deadline)
-    pdf.removePDFPages(dir)
-    return text
-  } catch (e: OcrFailed) {
-    pdf.removePDFPages(dir)
-    fail OcrFailed { message: e.message, modelMessage: e.modelMessage }
-  }
+  return tesseract(image, languages, deadline)
 }
 
 function recogniseImage(bytes: string, timeoutMs: int): OcrResult uses files, shell, random {
   const deadline = millis() + timeoutMs
   const engine = resolveOcrEngine(deadline)
   if (millis() >= deadline) return failed("")
-  const result = cachedOcr(bytes, engine, 0, "", deadline)
+  if (engine.kind == "unavailable") return failed(engine.message, engine.modelMessage)
+  const result = cachedOcr(engine, hash.sha256Hex(bytes), 0, () => engine.kind == "native" ? native(bytes, 0, deadline) : tesseract(bytes, engine.languages, deadline))
   return result.ok && millis() >= deadline ? failed("") : result
 }
 
-function recognisePdfPage(path: string, bytes: string, page: int): OcrResult uses files, shell, random {
-  const deadline = millis() + RECOGNITION_MS
-  return cachedOcr(bytes, resolveOcrEngine(deadline), page, path, deadline)
+function recognisePdfPages(file: judgedFile.File, bytes: string, pages: int[], untilFailure: bool): OcrResult[] uses files, shell, random {
+  if (pages.length == 0) return []
+  const engine = resolveOcrEngine(millis() + RECOGNITION_MS)
+  if (engine.kind == "unavailable") return pages.map(_page => failed(engine.message, engine.modelMessage))
+  const digest = hash.sha256Hex(bytes)
+  let rendering: pdf.Rendering | null = null
+  let out: OcrResult[] = []
+  try {
+    for (const page of pages) {
+      const deadline = millis() + RECOGNITION_MS
+      const result = cachedOcr(engine, digest, page, () => {
+        if (engine.kind == "native") return native(bytes, page, deadline)
+        const opened = rendering ?? pdf.openRendering(file) catch (e: pdf.PDFError) {
+          fail OcrFailed { message: e.message, modelMessage: e.modelMessage }
+        }
+        rendering = opened
+        return pageText(opened, page, engine.languages, deadline)
+      })
+      out.push(result)
+      if (untilFailure && !result.ok) break
+    }
+  } finally {
+    if (rendering != null) pdf.removePDFPages(rendering.folder)
+  }
+  return out
+}
+
+function wordsIn(engine: OcrEngine, bytes: string, timeoutMs: int): string uses files, shell {
+  const deadline = millis() + timeoutMs
+  return (engine.kind == "native" ? native(bytes, 0, deadline) : tesseract(bytes, engine.languages, deadline)) catch { return "" }
+}
+
+function headOf(result: OcrResult): string {
+  return prompts.ocrHead(result.engine, result.languages.join(", "))
 }
 
 function renderOcr(result: OcrResult): string {
-  return prompts.ocrRendered(result.engine, result.languages.join(", "), result.text != "" ? result.text : readResultWords.NO_TEXT_RECOGNISED.today)
+  return `${headOf(result)}\n${result.text != "" ? result.text : readResultWords.NO_TEXT_RECOGNISED.today}`
 }

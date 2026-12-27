@@ -2,11 +2,11 @@ type Mode = "prompt" | "bash"
 
 sealed type Input = { kind: "operator", mode: Mode, text: string, sentAt?: int }
 
-function prompt(text: string): Input from ChatKeys, runLaunch, sampleListener, reviewLayer {
+function prompt(text: string): Input from ChatKeys, runLaunch, sampleListener, reviewLayer, crew {
   return { kind: "operator", mode: "prompt", text }
 }
 
-function row(text: string, mode: Mode): Input from inputDoor, restartCarry {
+function row(text: string, mode: Mode): Input from inputDoor, queueRow {
   return { kind: "operator", mode, text }
 }
 
@@ -32,7 +32,7 @@ function expanded(input: Input, pasted: Map<int, configSchema.PastedContent>): I
 }
 
 function phone(row: json.Value): Input from chatActs {
-  return prompt(chatEntries.wordsAloneOf(row))
+  return prompt(roster.rowText(row))
 }
 
 function feedback(answer: connectorTypes.AskAnswerV1): Input from daemonConnector {
@@ -49,6 +49,10 @@ function goal(words: string): Input from missionCommand {
 
 function confirmed(command: "/compact" | "/handoff"): Input from mercuryModel, handoffCommand {
   return prompt(command)
+}
+
+function fold(instructions: string): Input from controlHandlers {
+  return prompt(instructions)
 }
 
 function prepared(input: Input, pasted: Map<int, configSchema.PastedContent>): Input from daemonDelivery {

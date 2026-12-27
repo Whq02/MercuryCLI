@@ -4,11 +4,43 @@ const SAY_WHEN: resultText.Pair = { today: "Say when: pass exactly one of delayM
 
 const RECURRING_NEEDS_CRON: resultText.Pair = { today: "recurring: true needs cron; at and delayMinutes always schedule a single run. For a repeating schedule pass cron; for a single run leave recurring out. Nothing was scheduled.", text: "`recurring: true` requires `cron`. `at` and `delayMinutes` always schedule one run. Use `cron` for a recurring schedule. Omit `recurring` for one run. Nothing was scheduled." }
 
+const WATCH_NEEDS_CRON: resultText.Pair = { today: "watch needs a repeating schedule: pass cron and leave recurring out. Nothing was scheduled.", text: "`watch` requires a recurring schedule. Use `cron`. Omit `recurring`. Nothing was scheduled." }
+
+const WATCH_SHAPE: resultText.Pair = { today: "watch must be a shell command of at most {cap} characters. Nothing was scheduled.", text: "`watch` must be a shell command of a maximum of {cap} characters. Nothing was scheduled." }
+
+const WATCH_FAILED: resultText.Pair = { today: "CronCreate: the watch command did not run now ({fault}), so it could never report a change. Fix the command, then call CronCreate again. Nothing was scheduled.", text: "CronCreate: the `watch` command failed: {fault}. Correct the command. Then call CronCreate again. Nothing was scheduled." }
+
+const WATCH_NOT_KEPT: resultText.Pair = { today: "CronCreate: the daemon hosting this session cannot keep a watch, and without it the prompt would run at every cron time. Tell the user to restart Mercury. Nothing was scheduled.", text: "CronCreate: the daemon for this session cannot keep `watch`. Tell the user to start Mercury again. Nothing was scheduled." }
+
+const WATCHED: resultText.Pair = { today: "Watch: the prompt runs only when `{command}` prints something different. It prints now:\n{output}", text: "Watch: the prompt runs only when the output of `{command}` changes. Output now:\n{output}" }
+
+const WATCHED_SILENT: resultText.Pair = { today: "Watch: the prompt runs only when `{command}` prints something different. It prints nothing now.", text: "Watch: the prompt runs only when the output of `{command}` changes. The command prints nothing now." }
+
+const WATCH_CHANGED = "A hook changed the `watch` command. Mercury did not run it."
+
+const WATCH_NEWS: resultText.Pair = { today: "The watch command now prints:\n{output}", text: "The output of the `watch` command changed. New output:\n{output}" }
+
+const WATCH_NEWS_CUT: resultText.Pair = { today: "The watch command now prints (its start):\n{output}", text: "The output of the `watch` command changed. This is the start of the new output:\n{output}" }
+
+const WATCH_SLOW = "the command did not end in {seconds} seconds"
+
+const WATCH_EXIT = "exit code {code}"
+
+const WATCH_SILENT = "the command gave no result"
+
+const WATCH_ROW: resultText.Pair = { today: " · watch: {command}", text: " · watch: {command}" }
+
+const WATCH_ROW_FAULT: resultText.Pair = { today: " · its last run failed: {fault}", text: " · last run failed: {fault}" }
+
 const NO_SEAT: resultText.Pair = { today: "CronCreate: nothing was scheduled. This run has no session record on the Mercury daemon, and schedules live on that record (sessions the daemon hosts have one; this run does not). Tell the user. Inside this run, ScheduleWakeup may still arm one wake of 1 to 60 minutes that ends with the run. Nothing was scheduled.", text: "CronCreate: the Mercury daemon has no session record for this run. Schedules require that record. Sessions on the daemon have one. Tell the user.\n\nScheduleWakeup can still set one wake time in 1 to 60 minutes. It ends with this run. Nothing was scheduled." }
 
 const EDITS_WAITING: resultText.Pair = { today: "CronCreate: nothing was scheduled. 20 schedule edits are already waiting for the daemon; wait a few seconds, then call CronCreate again. Nothing was scheduled.", text: "CronCreate: 20 schedule edits already wait for the daemon. Wait a few seconds. Then call CronCreate again. Nothing was scheduled." }
 
 const BAD_ID: resultText.Pair = { today: "A schedule id is eight hex characters — CronList shows them.", text: "A schedule id has eight hex characters. CronList shows the ids." }
+
+const REMOVED: resultText.Pair = { today: "Removed \u{2014} the daemon applied it; the session receipt confirms.", text: "Removed. The daemon applied the removal. The session receipt confirms it." }
+
+const DELETE_UNCONFIRMED: resultText.Pair = { today: "CronDelete: NOT confirmed. {reason}, so this call cannot tell whether schedule {id} was removed. Call CronList next: call CronDelete again only if a row with that id still stands.", text: "CronDelete: NOT confirmed. {reason}. The status of schedule {id} is unknown.\n\nCall CronList next. Only if a row with that id is still there, call CronDelete again." }
 
 const REMOVAL: resultText.Pair = { today: "Removal submitted — the daemon applies it at the facts beat; the session receipt confirms.", text: "Removal submitted. The daemon applies it at the facts beat. The session receipt confirms removal." }
 

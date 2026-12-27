@@ -46,11 +46,18 @@ function validateBrowserInput(asked: opsSchema.Input): resultText.Pair uses shel
   }
   const selector = input.selector
   const hasSelector = selector != null && selector != ""
-  if (opsSchema.frameGiven(input) && (!["click", "type", "scroll", "waitFor", "select", "hover", "extract", "screenshot", "upload"].includes(input.op) || ["click", "scroll", "screenshot"].includes(input.op) && !hasSelector || input.op == "waitFor" && !hasSelector && input.text == null)) {
+  if (opsSchema.frameGiven(input) && (!["click", "type", "scroll", "waitFor", "select", "hover", "extract", "screenshot", "upload", "script", "drag"].includes(input.op) || ["click", "scroll", "screenshot", "drag"].includes(input.op) && !hasSelector || input.op == "waitFor" && !hasSelector && input.text == null)) {
     return browserValidationResultWords.FRAME_NEEDS
   }
-  if ((input.force ?? false) && (input.op != "click" || !hasSelector)) {
+  const way = human.wayOf(input)
+  if ((input.force ?? false) && (input.op != "click" || !hasSelector || way.button != "left" || way.count > 1 || way.modifiers.length > 0)) {
     return browserValidationResultWords.FORCE_NEEDS
+  }
+  if (input.dialog != null && !sessionShapes.DIALOG_ACTS.includes(input.op)) {
+    return browserValidationResultWords.DIALOG_NEEDS
+  }
+  if (input.dialogText != null && input.dialog == null) {
+    return browserValidationResultWords.DIALOG_TEXT_NEEDS
   }
   if (input.op == "click" && !hasSelector && !(input.x != null && input.y != null)) {
     return browserValidationResultWords.CLICK_NEEDS
@@ -86,9 +93,14 @@ function validateBrowserInput(asked: opsSchema.Input): resultText.Pair uses shel
   if (input.op == "select" && (!hasSelector || values == null || values.length == 0)) {
     return browserValidationResultWords.SELECT_NEEDS
   }
-  const key = input.key
-  if (input.op == "press" && (key == null || key == "" || !opsSchema.PRESS_KEYS.includes(key))) {
-    return browserValidationText.pressAllowlist(opsSchema.PRESS_KEYS)
+  if (input.op == "press" && pressKeys.pressOf(input) == null) {
+    return browserActionText.pressUnknown(input.key ?? "")
+  }
+  if (input.op == "drag" && ((input.to ?? "").trim() == "" || !hasSelector && !(input.x != null && input.y != null))) {
+    return browserValidationResultWords.DRAG_NEEDS
+  }
+  if (input.op == "script" && (input.script ?? "").trim() == "") {
+    return browserValidationResultWords.SCRIPT_NEEDS
   }
   if (input.op == "hover" && !hasSelector) {
     return browserValidationResultWords.HOVER_NEEDS
@@ -101,7 +113,7 @@ function validateBrowserInput(asked: opsSchema.Input): resultText.Pair uses shel
     if (parsed.refusal.today != "") {
       return parsed.refusal
     }
-    const ref = cdp.maybe(cdp.field(input.emulation, "credentials"), "secret")
+    const ref = cdp.maybe(wirecore.at(input.emulation, "credentials"), "secret")
     if (ref != null && !browserSecrets.secretRefShaped(ref)) {
       return browserValidationText.secretGrammar("emulation.credentials.secret", ref)
     }

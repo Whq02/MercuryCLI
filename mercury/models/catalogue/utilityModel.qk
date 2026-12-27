@@ -1,6 +1,6 @@
 type LabelCall = { target: route.Target, selector: string, effort: string, thinks: bool, maxOutput: int }
 
-type UtilityCall = { model: string, effortValue: string | null, effortPinned: bool, thinkingConfig: thinking.ThinkingConfig, maxOutputTokensOverride: int | null }
+type UtilityCall = { model: string, effortValue: string | null, thinkingConfig: thinking.ThinkingConfig, maxOutputTokensOverride: int | null }
 
 const AGY_COMPACT_WORDS = "agy manages this session's context, so Mercury did not compact it."
 
@@ -16,10 +16,6 @@ function focusedTranscriptModel(fallback: string | null): string uses files, she
     return facts.effective
   }
   return fallback ?? engineModel.getEngineModel()
-}
-
-function agyOwnsTranscript(ownerModel: string): bool {
-  return agyModel.isAgyModel(ownerModel)
 }
 
 function effortRank(word: string): int {
@@ -46,20 +42,16 @@ function floorEffort(vocabulary: string[]): string | null {
   return vocabulary.length > 0 ? vocabulary[0] : null
 }
 
-function servingLocalHelper(): string | null uses files, shell, screen, network, clock, random, secrets {
-  return helperModel.activeHelperModelId()
-}
-
 function floorOn(target: route.Target): string | null uses files, shell, secrets, screen, network, clock, random {
   const view = modelEffort.effortVocabularyFor(target)
   return view.kind == "ladder" || view.kind == "provider" ? floorEffort(view.vocabulary) : null
 }
 
 function utilityCallFor(seat: string, named: bool): UtilityCall uses files, shell, secrets, screen, network, clock, random {
-  const model = !named ? (servingLocalHelper() ?? seat) : seat
+  const model = !named ? (helperModel.activeHelperModelId() ?? seat) : seat
   const target = callModelRouter.declaredRouteOf(model)
   const thinkingConfig: thinking.ThinkingConfig = target == null || target.family == "anthropic" ? { type: "disabled" } : { type: "adaptive" }
-  return { model, effortValue: target == null ? null : floorOn(target), effortPinned: true, thinkingConfig, maxOutputTokensOverride: null }
+  return { model, effortValue: target == null ? null : floorOn(target), thinkingConfig, maxOutputTokensOverride: null }
 }
 
 function labelOn(target: route.Target, selector: string): LabelCall uses files, shell, secrets, screen, network, clock, random {
@@ -67,16 +59,38 @@ function labelOn(target: route.Target, selector: string): LabelCall uses files, 
   return { target, selector, effort: floorOn(target) ?? "", thinks: !local && target.family != "anthropic", maxOutput: local ? LOCAL_LABEL_MAX_TOKENS : 0 }
 }
 
-function labelCallFor(own: route.Target, selector: string): LabelCall | null uses files, shell, clock, random, screen, secrets, network {
-  if (agyModel.isAgyModel(selector)) {
+function rateOf(model: string): float | null uses files, shell, clock, random, screen, secrets {
+  const priced = modelCost.resolveModelPricing(model, null, null) catch {
     return null
   }
-  const helper = servingLocalHelper()
-  if (helper == null) {
-    return labelOn(own, selector)
+  return priced.costs.inputTokens + priced.costs.outputTokens
+}
+
+function lightOn(own: route.Target): route.Target | null uses files, shell, clock, random, screen, secrets {
+  const named = lightPins.LIGHT_MODELS.value.get(own.family)
+  if (named == null || !modelAllowlist.isModelAllowed(named)) {
+    return null
   }
-  const opened = callModelRouter.open(helper, "") catch (e: callModelRouter.Refused) {
-    return labelOn(own, selector)
+  const light = route.pick(named)
+  const rate = rateOf(named)
+  const ownRate = rateOf(own.model)
+  if (light == null || light.host != own.host || light.auth != own.auth || rate == null || ownRate == null || rate >= ownRate) {
+    return null
   }
-  return labelOn(opened.target, opened.selector)
+  return { ...light, account: own.account }
+}
+
+function labelCallsFor(own: route.Target, selector: string): LabelCall[] uses files, shell, clock, random, screen, secrets, network {
+  if (agyModel.isAgyModel(selector)) {
+    return []
+  }
+  const helper = helperModel.activeHelperModelId()
+  if (helper != null) {
+    const opened = callModelRouter.open(helper, "") catch (e: callModelRouter.Refused) {
+      return [labelOn(own, selector)]
+    }
+    return [labelOn(opened.target, opened.selector)]
+  }
+  const light = lightOn(own)
+  return light == null ? [labelOn(own, selector)] : [labelOn(light, light.model), labelOn(own, selector)]
 }

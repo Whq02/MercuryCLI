@@ -21,21 +21,23 @@ function textCarriesReminder(text: string): bool {
   return text.trimEnd().endsWith(readResultWords.CYBER_RISK_MITIGATION_REMINDER.today.trimEnd())
 }
 
-function contextCarriesReminder(history: dialog.Turn[]): bool {
-  for (const turn of checkpointRewind.projectRewoundWindows(systemMessages.getMessagesAfterFoldBoundary(history))) {
-    for (const part of turn.parts) {
-      if (part.kind == "text" && part.attachment == "file") {
-        const content = wirecore.at(part.fields ?? null, "content")
-        if (wirecore.text(content, "type") == "text" && wirecore.text(wirecore.at(content, "file"), "content") != "") {
-          return true
-        }
-      }
-      if (part.kind == "result" && (textCarriesReminder(part.text) || (part.blocks ?? []).some(block => block.kind == "text" && textCarriesReminder(block.text)))) {
+function turnCarriesReminder(turn: dialog.Turn): bool {
+  for (const part of turn.parts) {
+    if (part.kind == "text" && part.attachment == "file") {
+      const content = wirecore.at(part.fields ?? null, "content")
+      if (wirecore.text(content, "type") == "text" && wirecore.text(wirecore.at(content, "file"), "content") != "") {
         return true
       }
     }
+    if (part.kind == "result" && (textCarriesReminder(part.text) || (part.blocks ?? []).some(block => block.kind == "text" && textCarriesReminder(block.text)))) {
+      return true
+    }
   }
   return false
+}
+
+function contextCarriesReminder(history: dialog.Turn[]): bool {
+  return stepMemory.any("read reminder", checkpointRewind.projectRewoundWindows(systemMessages.getMessagesAfterFoldBoundary(history)), turnCarriesReminder)
 }
 
 function roundOf(seat: string, history: dialog.Turn[]): string {

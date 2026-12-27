@@ -40,12 +40,12 @@ function getLaunchSettingSources(): SettingSource[] {
 }
 
 function isCheckoutSourceHeldForTrust(source: SettingSource): bool uses files, shell {
-  return CHECKOUT_SOURCES.includes(source) && trust.untrustedWorkspaceHeadless()
+  return CHECKOUT_SOURCES.includes(source) && trust.projectHeld()
 }
 
 function getEnabledSettingSources(): SettingSource[] uses files, shell {
   const launch = getLaunchSettingSources()
-  if (!trust.untrustedWorkspaceHeadless()) {
+  if (!trust.projectHeld()) {
     return launch
   }
   let out: SettingSource[] = []
@@ -98,9 +98,4 @@ function getSettingSourceDisplayNameLowercase(source: string): string {
     "mcpServerPolicy" => "MCP server policy",
     _ => source
   }
-}
-
-function getSettingSourceDisplayNameCapitalized(source: string): string {
-  const words = getSettingSourceDisplayNameLowercase(source)
-  return words == "" ? words : words.slice(0, 1).toUpperCase() + words.slice(1)
 }

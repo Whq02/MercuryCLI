@@ -39,7 +39,7 @@ function suggestWorkSplit(workspace: string, tasks: string[]): WorkSplitSuggesti
       }
     }
     if (assembled != null && assembled.caps.omitted.count > 0) {
-      omissions.push(`task '${task.slice(0, 40)}\u{2026}': ${assembled.caps.omitted.count} capsule candidate(s) omitted`)
+      omissions.push(`task '${utf8.clip(task, 40)}': ${assembled.caps.omitted.count} capsule candidate(s) omitted`)
     }
     perTask.push({ task, files: files.sorted(), tests: tests.sorted() })
   }

@@ -51,7 +51,8 @@ door function bound(listener: int, path: string) {
   listenedPath = path
 }
 
-door function listenerNow(): int {
+door function listenerNow(ticket: int = 0): int {
+  jobs.heeds(ticket)
   return listening
 }
 
@@ -81,15 +82,11 @@ function sweepDeadPidSockets(own: string) uses files, shell fails controlSocket.
     return
   }
   const dir = paths.dirname(filesPath.style(), plane)
-  const names = files.list(dir) catch {
-    return
-  }
-  for (const entry of names) {
-    const pid = controlSocket.predecessorSockPidOf(entry.name, plane)
-    if (pid == null || pid == shell.self() || shell.alive(pid)) {
+  for (const { name, pid } of controlSocket.predecessorSockets(plane)) {
+    if (pid == shell.self() || shell.alive(pid)) {
       continue
     }
-    daemonHome.removed(paths.join(filesPath.style(), dir, entry.name))
+    daemonHome.removed(paths.join(filesPath.style(), dir, name))
   }
 }
 
@@ -111,7 +108,7 @@ function startControlServer(): int uses files, shell, network, clock, random, sc
 function planeTakeRefusal(): string | null uses files, shell {
   const record = planeRecords.readPlaneRecordSync()
   if (record.state == "unreadable") {
-    return `the daemon record ${controlSocket.daemonStatePath()} could not be read (${record.why}), so a live owner of the plane cannot be ruled out`
+    return `the daemon record ${daemonHome.daemonStatePath()} could not be read (${record.why}), so a live owner of the plane cannot be ruled out`
   }
   if (record.state == "read" && record.owner.pid != shell.self() && record.owner.alive) {
     return "a live foreign pid owns the plane"
@@ -161,7 +158,7 @@ function unpublishOwnPlane() uses files, shell, clock, random, screen {
   }
   const own = boundAt()
   if (own == plane) {
-    if (!controlSocket.planeShared() && controlSocket.ownsControlPlaneSync()) {
+    if (files.system() != "windows" && controlSocket.ownsControlPlaneSync()) {
       daemonHome.removed(plane)
     }
     return
@@ -186,20 +183,18 @@ function closeListener() uses network {
 }
 
 function readControlFrame(conn: int): string | null uses network {
-  let collected: int[] = []
+  let collected = ""
   while (collected.length <= protocol.CONTROL_FRAME_CAP) {
-    const chunk = network.receive(conn, 65536, SOCKET_IDLE_MS) catch {
+    const chunk = network.receiveText(conn, 65536, SOCKET_IDLE_MS) catch {
       return ""
     }
-    if (chunk.length == 0) {
+    if (chunk == "") {
       return ""
     }
-    const end = chunk.indexOf(10)
-    for (const b of end < 0 ? chunk : chunk.slice(0, end)) {
-      collected.push(b)
-    }
+    const end = chunk.indexOf("\n")
+    collected += end < 0 ? chunk : chunk.slice(0, end)
     if (end >= 0) {
-      return String.fromCharCode(...collected)
+      return collected
     }
   }
   return null
@@ -207,7 +202,7 @@ function readControlFrame(conn: int): string | null uses network {
 
 function sent(conn: int, reply: string) uses network {
   try {
-    network.send(conn, `${reply}\n`.bytes(), SOCKET_IDLE_MS)
+    network.sendText(conn, `${reply}\n`, SOCKET_IDLE_MS)
   } catch (e: Closed | TimedOut) {
     return
   }
@@ -247,8 +242,18 @@ door function serve(conn: int) uses files, shell, screen, network, clock, random
   serving.set(served, jobs.kept(spawn answered(conn, served)))
 }
 
+door function servedSoFar(ticket: int): int {
+  jobs.heeds(ticket)
+  return served
+}
+
 door function settle(id: int) {
   settled.push(id)
+}
+
+door function anySettled(ticket: int): bool {
+  jobs.heeds(ticket)
+  return settled.length > 0
 }
 
 door function settledTokens(): int[] {
@@ -273,26 +278,22 @@ door function ended(token: int) uses files, shell, screen, network, clock, rando
   await job
 }
 
-function reap() uses files, shell, screen, network, clock, random, secrets {
+function reap(ticket: int = 0) uses files, shell, screen, network, clock, random, secrets {
+  if (!anySettled(ticket)) return
   for (const token of settledTokens()) {
     ended(token)
   }
 }
 
-function serveOne(limitMs: int) uses files, shell, screen, network, clock, random, secrets {
-  const listener = listenerNow()
-  if (listener < 0) {
-    clock.sleep(limitMs)
-    reap()
-    return
+function serveOne(ticket: int) uses files, shell, screen, network, clock, random, secrets {
+  const listener = listenerNow(ticket)
+  if (listener >= 0 && network.wakes(ticket, listener)) {
+    const caller = catch network.accept(listener, 0)
+    if (caller.ok) {
+      serve(caller.value)
+    }
   }
-  try {
-    serve(network.accept(listener, limitMs))
-  } catch (e: TimedOut | Closed) {
-    reap()
-    return
-  }
-  reap()
+  reap(ticket)
 }
 
 function routeControlRequest(conn: int, line: string): string uses files, shell, screen, network, clock, random, secrets {
@@ -303,7 +304,7 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     return protocol.refusal("EUNKNOWN", "bad json")
   }
   const raw = parsed.map
-  const op = controlGate.canonicalOp(protocol.text(raw, "op"))
+  const op = controlGate.canonicalOp(jsonvalue.textAt(raw, "op"))
   if (!controlGate.isServedOp(op)) {
     return protocol.refusal("EUNKNOWN", `unknown op: ${op == "" ? "undefined" : op}`)
   }
@@ -314,7 +315,7 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     return json.stringify(pong)
   }
   if (op == "hello") {
-    debugLog.logForDebugging(`[daemon] hello from client v${protocol.text(raw, "clientVersion") == "" ? "?" : protocol.text(raw, "clientVersion")} proto ${protocol.number(raw, "proto") ?? -1} (this daemon v${controlSocket.currentVersion()} proto ${protocol.MERCURY_DAEMON_PROTO})`, "debug")
+    debugLog.logForDebugging(`[daemon] hello from client v${jsonvalue.textAt(raw, "clientVersion") == "" ? "?" : jsonvalue.textAt(raw, "clientVersion")} proto ${jsonvalue.intOf(raw.get("proto")) ?? -1} (this daemon v${controlSocket.currentVersion()} proto ${protocol.MERCURY_DAEMON_PROTO})`, "debug")
     const predecessors = handover.predecessorPids()
     const hello: Hello = {
       ok: true, op: "hello", proto: protocol.MERCURY_DAEMON_PROTO, minProto: protocol.MIN_PROTO, ready: daemonRunState.isReady(), version: controlSocket.currentVersion(), buildTree: boot.bootBuildTree,
@@ -331,13 +332,17 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     const leases: Leases = { ok: true, op: "leases", clients: [] }
     return json.stringify(leases)
   }
-  const proto = protocol.number(raw, "proto")
+  const proto = jsonvalue.intOf(raw.get("proto"))
   if (proto == null || proto < protocol.MIN_PROTO || proto > protocol.MERCURY_DAEMON_PROTO) {
     return protocol.protoRefusal(proto, controlSocket.currentVersion())
   }
   const verdict = controlGate.gateControlRequest(daemonRunState.key(), conn, op, raw)
   if (!verdict.admit) {
     if (verdict.code == "EREDIRECT") {
+      const there = windowEnvironments.heldIn(raw) == null ? null : handover.heldOf(raw)
+      if (there != null && controlGate.standingOfPeer(peerProcess.readPeerProcess(conn)).kind == "outside") {
+        windowEnvironments.heard(there.sessionId, raw)
+      }
       let redirect = protocol.refusalFields(verdict.code, verdict.error)
       redirect.set("host", { kind: "int", int: verdict.host })
       return json.stringify({ kind: "map", map: redirect })
@@ -345,13 +350,13 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     return protocol.refusal(verdict.code, verdict.error)
   }
   if (op == "shutdown") {
-    const done = shutdown.stopVerb(protocol.flag(raw, "reapWorkers"))
+    const done = shutdown.stopVerb(jsonvalue.isTrue(raw.get("reapWorkers")))
     const stopped: Shutdown = { ok: true, op: "shutdown", reaped: done.reaped, workers: done.workers }
     return json.stringify(stopped)
   }
   if (op == "restart-when-idle") {
-    const by = protocol.text(raw, "by")
-    const answered = restart.restartWhenIdle(by == "" ? "client" : by.slice(0, 64))
+    const by = jsonvalue.textAt(raw, "by")
+    const answered = restart.restartWhenIdle(by == "" ? "client" : utf8.slice(by, 0, 64))
     let fields: Map<string, json.Value> = new Map()
     fields.set("ok", { kind: "bool", bool: true })
     fields.set("op", { kind: "string", string: op })
@@ -363,26 +368,31 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     return json.stringify({ kind: "map", map: fields })
   }
   if (op == "screen-presence") {
-    const kind = clientPresence.clientPresenceKindOf(protocol.text(raw, "clientKind"))
+    const kind = clientPresence.clientPresenceKindOf(jsonvalue.textAt(raw, "clientKind"))
     if (kind == null || verdict.passagePid <= 0) {
       return protocol.refusal("EUNKNOWN", "screen-presence needs clientKind screen or client")
     }
-    clientPresence.noteClientPresence(verdict.passagePid, kind, clock.now())
+    clientPresence.noteClientPresence(verdict.passagePid, clock.now())
     const noted: Noted = { ok: true, op: "screen-presence" }
     return json.stringify(noted)
   }
   if (!daemonRunState.isReady()) {
     return protocol.refusal("ESTARTING", op == "list" || op == "has" || op == "status" || op == "sessionList" ? "daemon starting (adoption / lock acquisition in progress)" : `daemon starting (adoption / lock acquisition in progress) \u{2014} held ${ESTARTING_HOLD_MS}ms for readiness; retry`)
   }
-  if (handover.handoverRoadOf(raw) == "predecessor") {
-    return handover.forward(line, raw)
+  const there = handover.stayingOf(raw)
+  if (there != null) {
+    windowEnvironments.heard(there.sessionId, raw)
+    const far = handover.toHost(there.owner, line)
+    if (far != null) {
+      return far
+    }
   }
   if (op == "list") {
     const listed: Listed = { ok: true, op: "list", jobs: roster.list() }
     return json.stringify(listed)
   }
   if (op == "has") {
-    const presence = roster.has(protocol.text(raw, "short"))
+    const presence = roster.has(jsonvalue.textAt(raw, "short"))
     const had: Has = { ok: true, op: "has", alive: presence.alive, present: presence.present, ready: presence.ready }
     return json.stringify(had)
   }

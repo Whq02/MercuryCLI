@@ -1,0 +1,162 @@
+const LOCALS = 14
+const VALUE_CHARS = 200
+const FRAMES = 4
+const SOURCE_BYTES = 4194304
+const OUTER_SCOPES = regex.compile("^(global|static|register|module|closure|script|return|super|user defined)", "i")
+const TOP_SCOPES = regex.compile("^(module|script)", "i")
+const PLAIN_STOPS = ["breakpoint", "step", "entry", "pause", "goto", "function breakpoint", "instruction breakpoint"]
+const OUTPUT_LINES = 4
+const ADAPTER_TALK = regex.compile("^(\\[adapter\\] )?(You are debugging a Release build of |DAP server listening at|Debug server listening at|Type 'dlv help'|Console is in '|Loading Rust formatters from |Launching: |Launched process |\\[INFO\\] +(main|async\\d+|eventBus) |Connect(ing|ed) to (the )?VM Service|Stop reason: |note: run with .RUST_BACKTRACE|DEBUGGER: |Ruby REPL: |Note that output to the STDOUT|\\[experimental\\]|  `,|Building \\S+$|Process exited with code|Process \\d+ (launched|exited)|\\S*[/\\\\]node(\\.exe)? |\\s*--- await ---)|node_internals|node:internal", "")
+const ADDRESS = regex.compile("\\(\\*\"[^\"]*\"\\)\\(0x[0-9a-f]+\\)|0x[0-9a-fA-F]{6,}", "")
+const INNER_NAME = regex.compile("^(\\[\\[|__|~|\\d+$|_.*@\\d+$)", "")
+const NO_OBJECT = ["undefined", "global", "main"]
+const VARIABLE_GROUPS = ["special variables", "function variables", "class variables", "protected variables", "private variables", "return values"]
+
+function shownPath(path: string, cwd: string): string uses files {
+  return path == "" ? "?" : lspFormatters.displayPath(path, cwd)
+}
+
+function frameText(frame: json.Value, cwd: string): string uses files {
+  return `${symbolPlace.withoutArguments(wirecore.text(frame, "name").trim())} ${shownPath(dapClient.framePath(frame), cwd)}:${wirecore.number(frame, "line")}`
+}
+
+function framesText(frames: json.Value[], own: int, cwd: string): string uses files {
+  let out: string[] = []
+  if (own > 0 && !wirecore.text(frames[0], "name").includes("panic") && !dapClient.framePath(frames[0]).startsWith("@")) {
+    out.push(`#0 ${frameText(frames[0], cwd)}`)
+  }
+  for (let n = own; n < frames.length && out.length < FRAMES; n += 1) {
+    if (n == own || dapClient.inProject(dapClient.framePath(frames[n]), cwd)) {
+      out.push(`#${n} ${frameText(frames[n], cwd)}`)
+    }
+  }
+  return out.join("\n")
+}
+
+function sourceLine(frame: json.Value): string uses files {
+  const path = dapClient.framePath(frame)
+  const line = wirecore.number(frame, "line")
+  const stat = files.stat(path) catch {
+    return ""
+  }
+  if (line < 1 || stat.size > SOURCE_BYTES) {
+    return ""
+  }
+  const body = files.read(path) catch {
+    return ""
+  }
+  const rows = body.split("\n")
+  return line <= rows.length ? `${line}\t${rows[line - 1].trim()}` : ""
+}
+
+function valueText(value: string): string {
+  const flat = regex.replace(ADDRESS, strings.collapseWhitespace(value), "\u{2026}")
+  return utf8.count(flat) > VALUE_CHARS ? `${utf8.slice(flat, 0, VALUE_CHARS)}\u{2026}` : flat
+}
+
+function scopeRows(mut w: dapClient.World, at: dotnetValues.Place, scope: json.Value): string[] uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
+  let rows: string[] = []
+  const k = dapClient.find(w, at.serial)
+  const reference = wirecore.number(scope, "variablesReference")
+  if (k < 0 || reference <= 0) {
+    return rows
+  }
+  const dotnet = w.sessions[k].adapterKey == "dotnet"
+  for (const v of wirecore.list(dapClient.request(w, k, "variables", `{"variablesReference":${reference}}`, dapClient.REQUEST_TIMEOUT_MS), "variables")) {
+    const name = wirecore.text(v, "name")
+    const value = wirecore.text(v, "value")
+    const loop = name == "iter" && value.includes("_marker")
+    const bare = (name == "this" || name == "%self") && NO_OBJECT.includes(value)
+    if (name == "" || loop || bare || regex.test(INNER_NAME, name) || VARIABLE_GROUPS.includes(name) || wirecore.text(wirecore.at(v, "presentationHint"), "visibility") == "internal") {
+      continue
+    }
+    if (dotnet && name == "$exception") {
+      const cause = dotnetValues.cause(w, at)
+      rows = cause == "" ? rows : rows.concat([valueText(cause)])
+      continue
+    }
+    rows.push(`${name} = ${valueText(dotnet ? dotnetValues.shown(w, at, { name, text: value, expression: name, reference: wirecore.number(v, "variablesReference") }, false) : value)}`)
+  }
+  return rows
+}
+
+function locals(mut w: dapClient.World, serial: int, frameId: int): string[] uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
+  const scopes = wirecore.list(dapClient.request(w, dapClient.find(w, serial), "scopes", `{"frameId":${frameId}}`, dapClient.REQUEST_TIMEOUT_MS), "scopes")
+  const cheap = scopes.filter(scope => {
+    const expensive = wirecore.at(scope, "expensive")
+    return !(expensive != null && expensive.kind == "bool" && expensive.bool) && wirecore.text(scope, "presentationHint") != "registers"
+  })
+  const at = dotnetValues.place(serial, frameId)
+  let rows: string[] = []
+  for (const scope of cheap) {
+    if (regex.test(OUTER_SCOPES, wirecore.text(scope, "name"))) {
+      break
+    }
+    rows = rows.concat(scopeRows(w, at, scope))
+  }
+  if (rows.length == 0) {
+    const top = cheap.filter(scope => regex.test(TOP_SCOPES, wirecore.text(scope, "name")))
+    if (top.length > 0) {
+      rows = scopeRows(w, at, top[0])
+    }
+  }
+  return rows.length > LOCALS ? rows.slice(0, LOCALS).concat([`+${rows.length - LOCALS}`]) : rows
+}
+
+function ownLines(lines: string[]): string[] {
+  return lines.filter(line => line.trim() != "" && !regex.test(ADAPTER_TALK, line)).map(line => line.startsWith("[adapter] ") ? line.slice(10) : line)
+}
+
+function namesOf(rows: string[]): string[] {
+  return rows.map(row => row.slice(0, max(0, row.indexOf(" = "))))
+}
+
+function changed(mut w: dapClient.World, serial: int, place: string, rows: string[], stack: string): string[] {
+  const k = dapClient.find(w, serial)
+  if (k < 0) {
+    return rows.concat([stack])
+  }
+  const before = w.sessions[k].told
+  w.sessions[k].told = { place, rows, stack }
+  if (before == null || before.place != place) {
+    return rows.concat([stack])
+  }
+  const stood = (row: string) => before.rows.includes(row) && !regex.test(dotnetValues.UNOPENED, row)
+  const same = namesOf(rows.filter(stood)).filter(name => name != "")
+  const kept = before.stack == stack ? same.concat(["stack"]) : same
+  const fresh = rows.filter(row => !stood(row)).concat(before.stack == stack ? [] : [stack])
+  return kept.length == 0 ? fresh : fresh.concat([`unchanged: ${kept.join(", ")}`])
+}
+
+function stopText(mut w: dapClient.World, i: int, thread: int, reason: string, detail: string): string uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
+  const serial = w.sessions[i].serial
+  const cwd = w.sessions[i].cwd
+  let out = [`stopped: ${reason}${detail != "" && !PLAIN_STOPS.includes(reason) ? ` (${detail})` : ""}`]
+  if (thread < 0) {
+    return out[0]
+  }
+  try {
+    const frames = dapClient.stackOf(w, i, thread)
+    if (frames.length == 0) {
+      return out[0]
+    }
+    const own = dapClient.projectFrame(frames, cwd)
+    if (wirecore.text(frames[0], "name").includes("rust_panic")) {
+      out[0] = "stopped: panic"
+    }
+    if (own > 0 || reason == "exception") {
+      const said = ownLines(w.sessions[dapClient.rootOf(w, dapClient.find(w, serial))].output)
+      out = out.concat(said.slice(max(0, said.length - OUTPUT_LINES)))
+    }
+    const line = sourceLine(frames[own])
+    if (line != "") {
+      out.push(line)
+    }
+    const id = wirecore.at(frames[own], "id")
+    const rows = id != null && id.kind == "int" ? locals(w, serial, id) : []
+    out = out.concat(changed(w, serial, `${wirecore.text(frames[own], "name")} ${dapClient.framePath(frames[own])}`, rows, framesText(frames, own, cwd)))
+  } catch (e: dapClient.DapFailed) {
+    out.push(prompts.dapStackUnavailable(e.message))
+  }
+  return out.join("\n")
+}

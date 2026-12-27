@@ -11,7 +11,7 @@ type ArtifactMeta = { id: string, name: string, kind: string, createdAt: string,
 
 type StoreArtifactInput = { scope: string, name: string, content: string, kind?: string, metadata?: Map<string, json.Value> }
 
-type StoreArtifactResult = { id: string | null, path: string | null }
+type StoreArtifactResult = { id: string | null }
 
 type RetrievedArtifact = { meta: ArtifactMeta, content: string }
 
@@ -67,14 +67,6 @@ function redactMetadata(meta: Map<string, json.Value> | null): Map<string, json.
   return red != null && red.kind == "map" ? red.map : new Map()
 }
 
-function hex(bytes: int[]): string {
-  let out = ""
-  for (const b of bytes) {
-    out += "0123456789abcdef"[(b >> 4) & 15] + "0123456789abcdef"[b & 15]
-  }
-  return out
-}
-
 function storeArtifact(input: StoreArtifactInput): StoreArtifactResult uses files, shell, clock, random {
   const scope = slug(input.scope, "default")
   const name = slug(input.name, "artifact")
@@ -104,17 +96,17 @@ function storeArtifact(input: StoreArtifactInput): StoreArtifactResult uses file
       made = true
       break
     }
-    id = `${clock.now()}-${sha8}-${hex(random.bytes(2))}`
+    id = `${clock.now()}-${sha8}-${numerals.hex(random.bytes(2))}`
     blobPath = paths.join(filesPath.style(), dir, id)
   }
   if (!made) {
-    return { id: null, path: null }
+    return { id: null }
   }
   try {
     files.write(blobPath, content)
     files.chmod(blobPath, 0o600)
   } catch {
-    return { id: null, path: null }
+    return { id: null }
   }
   const meta: ArtifactMeta = { id, name, kind, createdAt: dates.format(clock.now()) ?? "", sizeBytes: content.length, sha256: sha, truncated: truncated ? true : null, metadata: redactMetadata(input.metadata) }
   try {
@@ -124,10 +116,10 @@ function storeArtifact(input: StoreArtifactInput): StoreArtifactResult uses file
       files.remove(blobPath)
     } catch {
     }
-    return { id: null, path: null }
+    return { id: null }
   }
   pruneArtifacts(scope, envInt("MERCURY_ARTIFACT_KEEP", 200), id)
-  return { id, path: blobPath }
+  return { id }
 }
 
 function validMeta(raw: string): ArtifactMeta | null {

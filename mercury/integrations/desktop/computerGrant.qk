@@ -1,6 +1,6 @@
 type ComputerGrantRecord = { version: int, kind: "timed", hours: int, grantedAt: int, until: int } | { version: int, kind: "session", grantedAt: int }
 
-type ChallengeGrant = { window: string, seen: bool, until: clock.Mark }
+type ChallengeGrant = { seen: bool, until: clock.Mark }
 
 type CountedGrant = { grantedAt: int, end: clock.Mark }
 
@@ -8,19 +8,13 @@ type ChallengeWindow = { identity: string, windowId: string | null, title: strin
 
 const COMPUTER_GRANT_FILE = "computer-grant.json"
 const HOUR_MS = 3600000
-const UNSAFE_SEGMENT = regex.compile("[^A-Za-z0-9_.:-]+", "")
 
 let challengeGrants: Map<string, ChallengeGrant> = new Map()
 cache(16) let countedGrants: Map<string, CountedGrant> = new Map()
 
-function sessionSegment(sessionId: string): string {
-  const cleaned = regex.replace(UNSAFE_SEGMENT, sessionId, "-")
-  return cleaned == "" ? "session" : cleaned
-}
-
 function computerGrantPath(sessionId: string, home: string): string uses files {
   const style = filesPath.style()
-  return paths.join(style, paths.join(style, paths.join(style, home, "sessions"), sessionSegment(sessionId)), COMPUTER_GRANT_FILE)
+  return paths.join(style, paths.join(style, paths.join(style, home, "sessions"), filesPath.sessionFolder(sessionId)), COMPUTER_GRANT_FILE)
 }
 
 function timedComputerGrant(hours: int, now: int): ComputerGrantRecord {
@@ -32,7 +26,7 @@ function sessionComputerGrant(now: int): ComputerGrantRecord {
 }
 
 function writeComputerGrant(sessionId: string, record: ComputerGrantRecord) uses files, shell fails files.NotFound | files.Denied {
-  const path = computerGrantPath(sessionId, envUtils.getMercuryHome() ?? "")
+  const path = computerGrantPath(sessionId, settings.home() ?? "")
   folders.make(paths.dirname(filesPath.style(), path)) catch {}
   const temporary = `${path}.${shell.self()}.tmp`
   files.write(temporary, `${json.stringify(record)}\n`)
@@ -77,7 +71,7 @@ door function timedGrantOver(path: string, grantedAt: int, until: int, now: int)
 }
 
 function readComputerGrant(sessionId: string): ComputerGrantRecord | null uses files, shell, clock, random, screen {
-  const path = computerGrantPath(sessionId, envUtils.getMercuryHome() ?? "")
+  const path = computerGrantPath(sessionId, settings.home() ?? "")
   const raw = files.read(path) catch {
     return null
   }
@@ -119,7 +113,7 @@ door function dropChallenge(key: string) {
 }
 
 function grantChallenge(sessionId: string, app: ChallengeWindow, seen: bool): ChallengeGrant uses clock {
-  const grant: ChallengeGrant = { window: challengeWindow(app), seen, until: clock.mark() + HOUR_MS }
+  const grant: ChallengeGrant = { seen, until: clock.mark() + HOUR_MS }
   keepChallenge(challengeKey(sessionId, app), grant)
   return grant
 }

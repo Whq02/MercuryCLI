@@ -4,7 +4,7 @@ function keepChildStderr(short: string, generation: int, text: string) uses scre
 }
 
 function completeIntentionalStop(short: string) uses files, shell, screen, network, clock, random, secrets {
-  if (!rosterSpawn.concourse(short)) {
+  if (!concourseAdmission.isConcourse(short)) {
     return
   }
   try {
@@ -16,6 +16,21 @@ function completeIntentionalStop(short: string) uses files, shell, screen, netwo
     screen.error(`[daemon] ${short}: the stop was not stamped on its session record, which still reads stopping: ${e}`)
   }
   roster.stopSettled(short)
+  reapEnded()
+}
+
+const ENDED_KEPT = 32
+
+function reapEnded() {
+  for (const short of roster.settledBeyond(ENDED_KEPT)) {
+    const connection = runnerConnection.connectionOf(short)
+    if (connection != null) {
+      peer.forget(connection.peer)
+    }
+    runnerConnection.forget(short)
+    seatState.dropSeat(short)
+    roster.dropSettled(short)
+  }
 }
 
 function tellCrashed(short: string) uses files, shell, screen, network, clock, random, secrets {
@@ -27,7 +42,7 @@ function tellCrashed(short: string) uses files, shell, screen, network, clock, r
 }
 
 function stampCrash(short: string, reason: string, respawning: bool) uses files, shell, clock, screen {
-  if (rosterSpawn.concourse(short)) {
+  if (concourseAdmission.isConcourse(short)) {
     concourseMarks.markConcourseWorkerCrash(short, reason, respawning)
   }
 }
@@ -48,7 +63,7 @@ function crashWords(code: int | null, signal: string | null, keptText: string, r
 
 function degrade(short: string, reason: string) uses files, shell, screen, network, clock, random, secrets {
   stampCrash(short, `crashed — respawns exhausted (${reason})`, false)
-  rosterSpawn.log(`[daemon] ${glyphs.GLYPH.warn} DEGRADED — ${short}: ${reason}`)
+  debugLog.logForDebugging(`[daemon] ${glyphs.GLYPH.warn} DEGRADED — ${short}: ${reason}`, "debug")
   tellCrashed(short)
   const degraded = roster.rosterOptions().onDegraded
   if (degraded == null) {
@@ -72,27 +87,26 @@ function handleExit(short: string, generation: int, exitCode: int) uses files, s
   if (plan.kind == "none") {
     return
   }
-  admitWarm.left(short)
   runnerConnection.close(short, "the runner exited")
   if (plan.kind == "stopped") {
     daemonLogStamp.say(`[daemon] ${short} ended as asked (code=${code == null ? "null" : statusWords(code)} sig=${signal == null ? "null" : `SIG${signal}`})${plan.keptText != "" ? ` \u{2014} ${plan.keptText}` : ""}`)
     completeIntentionalStop(short)
     return
   }
-  if (plan.turnWasActive && rosterSpawn.concourse(short)) {
+  if (plan.turnWasActive && concourseAdmission.isConcourse(short)) {
     concourseMarks.markConcourseWorkerTurnSettled(short)
   }
   const signalWords = signal == null ? "null" : `SIG${signal}`
   const codeWords = code == null ? "null" : statusWords(code)
   if (plan.kind == "respawn" && plan.reconfigure) {
     const ll = roster.seatOf(short)
-    rosterSpawn.log(`[daemon] long-lived ${short} reconfiguring → immediate respawn (${ll == null ? "" : ll.spec.model}@${ll == null ? "" : ll.spec.effort}, no ceiling increment)`)
+    debugLog.logForDebugging(`[daemon] long-lived ${short} reconfiguring → immediate respawn (${ll == null ? "" : ll.spec.model}@${ll == null ? "" : ll.spec.effort}, no ceiling increment)`, "debug")
     respawnLater(short, plan.token, 0)
     return
   }
   const action = plan.kind == "respawn" ? "respawn" : "degrade"
   const crashed = `[daemon] long-lived ${short} crashed (code=${codeWords} sig=${signalWords}); ${action} (${plan.respawns}/${plan.maxRespawns})`
-  rosterSpawn.log(crashed)
+  debugLog.logForDebugging(crashed, "debug")
   daemonLogStamp.say(`${crashed}${plan.keptText != "" ? ` \u{2014} ${plan.keptText}` : ""}`)
   if (plan.kind == "degraded") {
     degrade(short, plan.reason)

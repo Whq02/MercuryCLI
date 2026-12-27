@@ -1,0 +1,104 @@
+failure Fault { note: string }
+
+type Owned = { pid: int, bounds: desktopDriver.DesktopBounds | null, title?: string | null }
+
+type Pointed = { at: desktopDriver.DesktopPoint, scrolled: bool, disabled?: bool, covered?: bool }
+
+type Stir = { painted: bool, last: clock.Awake | null, stillMs: int }
+
+type KeysHeld = { dialog: bool, name: string | null }
+
+type Platform = {
+  proven: bool,
+  readsAhead?: bool,
+  prepare?: (() => void uses files, shell, network, clock fails Fault),
+  waits?: ((ms: int) => void uses files, shell, network, clock fails Fault),
+  permissions: ((request: bool) => desktopDriver.DesktopPermissions uses files, shell, network, clock),
+  gateReady: ((gate: nativeHost.Gate) => bool uses files, shell, network, clock),
+  displays: (() => desktopDriver.DesktopDisplay[] uses files, shell, network, clock fails Fault),
+  capture: ((display: desktopDriver.DesktopDisplay, region: desktopDriver.DesktopBounds | null, width: int, height: int) => png.Pixels32 uses files, shell, network, clock fails Fault),
+  frontmost: (() => nativeHost.HostApp uses files, shell, network, clock fails Fault),
+  window: ((pid: int, window: int) => nativeHost.HostApp uses files, shell, network, clock fails Fault),
+  owner: ((window: int) => Owned uses files, shell, network, clock fails Fault),
+  barred?: ((window: int, ms: int) => string | null uses files, shell, network, clock fails Fault),
+  show?: ((window: int) => bool uses files, shell, network, clock fails Fault),
+  unheard?: ((window: int) => bool uses files, shell, network, clock),
+  drawn?: ((window: int) => void uses files, shell, network, clock),
+  spread?: ((window: int, bounds: desktopDriver.DesktopBounds) => desktopDriver.DesktopBounds uses files, shell, network, clock fails Fault),
+  picture?: ((window: int, bounds: desktopDriver.DesktopBounds, part: desktopDriver.DesktopBounds | null, width: int, height: int) => png.Pixels32 uses files, shell, network, clock fails Fault),
+  stirred?: ((window: int) => Stir uses files, shell, network, clock fails Fault),
+  look?: ((window: int, width: int, height: int) => png.Pixels32 uses files, shell, network, clock fails Fault),
+  plane?: ((window: int, bounds: desktopDriver.DesktopBounds, of: desktopSpot.PlaneOf) => desktopSpot.Gray | null uses files, shell, network, clock fails Fault),
+  mark?: ((window: int) => string uses files, shell, network, clock fails Fault),
+  ownTerminal: ((identity: string, tty: string, front: int | null) => nativeHost.HostApp uses files, shell, network, clock fails Fault),
+  tree: ((ask: nativeHost.HostAsk) => nativeHost.HostTree uses files, shell, network, clock),
+  cursor: (() => desktopDriver.DesktopPoint uses files, shell, network, clock fails Fault),
+  move: ((at: desktopDriver.DesktopPoint) => void uses files, shell, network, clock fails Fault),
+  button: ((button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint, count: int) => void uses files, shell, network, clock fails Fault),
+  click?: ((at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) => void uses files, shell, network, clock fails Fault),
+  drag: ((button: desktopDriver.DesktopButton, at: desktopDriver.DesktopPoint) => void uses files, shell, network, clock fails Fault),
+  scroll: ((at: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) => void uses files, shell, network, clock fails Fault),
+  key: ((key: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) => void uses files, shell, network, clock fails Fault),
+  stroke?: ((key: string, shifted: bool, active: desktopDriver.DesktopModifier[]) => void uses files, shell, network, clock fails Fault),
+  typeChar: ((character: string) => void uses files, shell, network, clock fails Fault),
+  typeLine?: ((pid: int, key: string) => bool uses files, shell, network, clock fails Fault),
+  lineLeft?: ((pid: int, line: string) => string | null uses files, shell, network, clock fails Fault),
+  shortcut?: ((pid: int, key: string, modifiers: string[]) => bool uses files, shell, network, clock fails Fault),
+  typeWords?: ((text: string) => void uses files, shell, network, clock, screen fails Fault),
+  seat?: ((pid: int, window: int) => void uses files, shell, network, clock),
+  editor?: ((pid: int, window: int, spot: desktopDriver.DesktopPoint | null, climb: int) => codeKeys.Editor | null uses files, shell, network, clock fails Fault),
+  focuses?: ((pid: int) => int uses files),
+  landed?: (() => void uses files, shell, network, clock),
+  box?: ((pid: int, window: int, element: desktopDriver.DesktopTreeElement, at: desktopDriver.DesktopPoint, limitMs: int) => string | null uses files, shell, network, clock fails Fault),
+  caret?: ((pid: int) => int | null uses files, shell, network, clock fails Fault),
+  under?: ((at: desktopDriver.DesktopPoint) => nativeHost.HostApp | null uses files, shell, network, clock fails Fault),
+  frontBack?: ((pid: int) => void uses files, shell, network, clock fails Fault),
+  watch?: ((asked: bool) => bool uses files, shell, network, clock),
+  keyed?: ((pid: int, window: int) => bool uses files, shell, network, clock fails Fault),
+  keysBrought?: ((pid: int, window: int) => KeysHeld | null uses files, shell, network, clock fails Fault),
+  aim: ((ask: nativeHost.HostAsk, bounds: desktopDriver.DesktopBounds, held: desktopDriver.DesktopModifier[], at: desktopDriver.DesktopPoint) => bool uses files, shell, network, clock fails Fault),
+  unaim: (() => void uses files, shell, network, clock),
+  turn?: ((on: bool) => bool uses files, shell, network, clock),
+  raise: ((pid: int, window: int) => bool uses files, shell, network, clock fails Fault),
+  carries?: ((pid: int, waitMs: int) => bool uses files, shell, network, clock),
+  room?: ((pid: int, window: int, at: desktopDriver.DesktopPoint) => desktopDriver.DesktopPoint | null uses files, shell, network, clock fails Fault),
+  lend?: ((pid: int, window: int, keys: bool) => string | null uses files, shell, network, clock fails Fault),
+  wanted?: (() => bool uses files, shell, network, clock),
+  grip?: ((window: int, at: desktopDriver.DesktopPoint) => desktopDriver.DesktopPoint uses files, shell, network, clock fails Fault),
+  carry?: ((window: int, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint) => nativeHost.Carried | null uses files, shell, network, clock fails Fault),
+  rest: (() => void uses files, shell, network, clock fails Fault),
+  press?: ((pid: int, window: int, element: desktopDriver.DesktopTreeElement) => desktopDriver.DesktopPoint | null uses files, shell, network, clock fails Fault),
+  point?: ((pid: int, window: int, element: desktopDriver.DesktopTreeElement) => Pointed uses files, shell, network, clock fails Fault),
+  scrollToVisible?: ((pid: int, window: int, element: desktopDriver.DesktopTreeElement, wheel: bool) => nativeHost.ScrollRead uses files, shell, network, clock fails Fault),
+  reach?: ((element: desktopDriver.DesktopTreeElement) => bool uses files, shell, network, clock fails Fault),
+  setValue?: ((pid: int, window: int, element: desktopDriver.DesktopTreeElement, text: string) => nativeHost.ValueRead uses files, shell, network, clock fails Fault),
+  readElement?: ((pid: int, window: int, element: desktopDriver.DesktopTreeElement) => nativeHost.ElementText uses files, shell, network, clock fails Fault),
+  clickablePoint?: ((pid: int, element: desktopDriver.DesktopTreeElement) => nativeHost.ClickRead uses files, shell, network, clock fails Fault),
+  focusedText?: ((pid: int) => desktopDriver.DesktopFocusedText | null uses files, shell, network, clock fails Fault),
+  passive?: ((pid: int, window: int) => void uses files, shell, network, clock fails Fault),
+  readClipboard?: (() => string uses files, shell, network, clock fails Fault),
+  installed?: ((name: string) => nativeHost.HostApp | null uses files, shell, network, clock fails Fault),
+  start?: ((name: string) => nativeHost.HostApp | null uses files, shell, network, clock fails Fault),
+  findApplication?: ((name: string) => nativeHost.HostApp uses files, shell, network, clock fails Fault),
+  forward: ((pid: int, window: int) => bool uses files, shell, network, clock fails Fault),
+}
+
+function here(): Platform uses files, shell {
+  const system = files.system()
+  return system == "macos" ? macDesktop.platform() : system == "windows" ? winDesktop.platform() : x11Desktop.wayland() ? waylandDesktop.platform() : x11Desktop.platform()
+}
+
+function scaled(pixels: png.Pixels32, width: int, height: int): png.Pixels32 {
+  if (width <= 0 || height <= 0 || (width == pixels.width && height == pixels.height)) {
+    return pixels
+  }
+  return { width, height, bytes: screenView.shrunk(pixels, width, height, 0, height).join(""), stride: width * 4, red: 0, green: 1, blue: 2 }
+}
+
+function region(display: desktopDriver.DesktopDisplay, bounds: desktopDriver.DesktopBounds): desktopDriver.DesktopBounds | null {
+  const left = max(bounds.x, display.originX)
+  const top = max(bounds.y, display.originY)
+  const right = min(bounds.x + bounds.width, display.originX + display.width)
+  const bottom = min(bounds.y + bounds.height, display.originY + display.height)
+  return right - left < 1.0 || bottom - top < 1.0 ? null : { x: left, y: top, width: right - left, height: bottom - top }
+}

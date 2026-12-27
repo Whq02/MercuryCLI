@@ -62,6 +62,6 @@ function hookRowsOfResult(result: hookFire.HookFireResult): dialog.HookRow[] {
   return rows
 }
 
-function hookProgressMessage(event: string, name: string, state: "running" | "ran" | "waiting", count: int, timeoutS: int | null, elapsedS: int | null, line: string | null): hookProgress.HookProgress {
-  return { type: "hook_progress", event, name, state, count, timeoutS, elapsedS, line }
+function hookProgressMessage(state: "running" | "ran" | "waiting", line: string | null): hookProgress.HookProgress {
+  return { state, line }
 }

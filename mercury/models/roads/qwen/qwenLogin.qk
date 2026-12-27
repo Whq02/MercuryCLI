@@ -1,34 +1,5 @@
-const QWEN_CODING_PLAN_FALLBACK_MODEL = cataloguePins.QWEN_CODING_PLAN_FALLBACK_MODEL.value
 const QWEN_KEY_PAGE_WORDS = `${providerPages.QWENCLOUD} (API Keys) or ${providerPages.MODEL_STUDIO} (API-KEY, in the region the key is for)`
 const QWEN_KEY_KINDS_LINE = `A QwenCloud (${providerPages.QWENCLOUD}) or Model Studio API key (pay-as-you-go or Token Plan), or a QwenCloud Token Plan or Coding Plan key (sk-sp-\u{2026}): each binds to the endpoint that accepts it.`
-const QWEN_KEY_KINDS_SHORT = "Model Studio, QwenCloud or Coding Plan (sk-sp-\u{2026}) key"
-
-function authenticateQwenCodingKey(baseUrl: string, key: string, model: string | null) uses shell, network fails qwenCatalogue.QwenHttp, qwenCatalogue.QwenUnread {
-  const label = qwenAccounts.qwenEndpointWhere(baseUrl)
-  let headers: Map<string, string> = new Map()
-  headers.set("accept", "application/json")
-  headers.set("content-type", "application/json")
-  headers.set("authorization", `Bearer ${key}`)
-  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
-  const body = `{"model":${wirecore.quote(model ?? QWEN_CODING_PLAN_FALLBACK_MODEL)},"messages":[{"role":"user","content":"hi"}],"max_tokens":1,"stream":false}`
-  const got = fetchDeadline.fetchWithProviderDeadline("qwen", 15000, "POST", `${qwenAccounts.untrailed(baseUrl)}/chat/completions`, headers, body)
-  if (got.status == 0) {
-    fail qwenCatalogue.QwenUnread { message: `${label} chat endpoint could not be reached (${got.error})` }
-  }
-  if ((got.status >= 200 && got.status <= 299) || got.status == 429) {
-    return
-  }
-  const failed = qwenCatalogue.httpFailure(got.status, label, "chat", catalogueBody.serviceWordsOf(wirecore.parse(got.body)), key)
-  fail qwenCatalogue.QwenHttp { status: failed.status, refused: failed.refused, said: failed.said, message: failed.message }
-}
-
-function listForSignIn(baseUrl: string, key: string, now: int): qwenCatalogue.Listed uses shell, network fails qwenCatalogue.QwenHttp, qwenCatalogue.QwenUnread {
-  const result = qwenCatalogue.fetchQwenLiveModels(baseUrl, key, now)
-  if (qwenAccounts.qwenListAnswersEveryCaller(baseUrl)) {
-    authenticateQwenCodingKey(baseUrl, key, result.models.length > 0 ? result.models[0].id : null)
-  }
-  return result
-}
 
 function qwenKeyReceiptTail(origin: string | null): string {
   return `Text models only; the key is bound to the region and plan it was minted in, so requests ride that endpoint alone. Usage and balance are shown in the ${qwenAccounts.qwenConsoleWords(origin)} console (no endpoint states them to an API key).`
@@ -39,7 +10,6 @@ function listedWords(count: int, otherLines: int): string {
 }
 
 function storeQwenApiKeyLogin(raw: string): compatRoadLogin.Stored uses files, shell, network, clock, random, screen, secrets {
-  const now = clock.now()
   const key = raw.trim()
   if (key == "") {
     return { ok: false, stored: false, receipt: `Paste a non-empty ${qwenAccounts.QWEN_CONSOLES} API key.` }
@@ -50,7 +20,7 @@ function storeQwenApiKeyLogin(raw: string): compatRoadLogin.Stored uses files, s
   const override = qwenAccounts.qwenBaseOverride()
   if (override != null) {
     try {
-      const result = listForSignIn(override, key, now)
+      const result = qwenCatalogue.listForSignIn(override, key)
       boundBase = override
       note = `bound to ${qwenAccounts.qwenEndpointLabelOf(override)} (${qwenAccounts.bareHost(override)}, from ${qwenAccounts.QWEN_BASE_OVERRIDE_ENV})${itemGap.GAP}${listedWords(result.models.length, result.otherLines)}`
     } catch (e: qwenCatalogue.QwenHttp) {
@@ -62,7 +32,7 @@ function storeQwenApiKeyLogin(raw: string): compatRoadLogin.Stored uses files, s
       note = `UNVERIFIED \u{2014} the model list at ${qwenAccounts.bareHost(override)} could not confirm the key (${safe(e.message)})`
     }
   } else {
-    const probe = qwenCatalogue.probeQwenEndpoints(key, (baseUrl: string) => listForSignIn(baseUrl, key, now), now)
+    const probe = qwenCatalogue.probeQwenEndpoints(key, true)
     const endpoint = probe.endpoint
     const baseUrl = probe.baseUrl
     if (probe.kind == "refused") {

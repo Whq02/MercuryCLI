@@ -22,13 +22,7 @@ const REFUSED: resultText.Pair = { today: "- item {index}: REFUSED — {reason} 
 
 const REPLACED: resultText.Pair = { today: "- item {index}: stored → {id}, in place of seq {seq}; the old wording is kept in history and the pin follows the new one.", text: "- Item {index}: stored as {id} in place of seq {seq}. History keeps the old text. The pin moves to the new text." }
 
-const REPLACED_DRAFT: resultText.Pair = { today: "the draft was replaced by {newId}, which keeps the old draft's words as its history (read it with Recall read:\"{newId}\") until consolidation files the fact", text: "{newId} replaces the draft and keeps the old text in history until consolidation stores the fact. Use Recall `read:\"{newId}\"`" }
-
-const REMOVED_DRAFT: resultText.Pair = { today: "the draft was struck; a draft that is struck is gone, it leaves no history and its bytes are gone from the buffer", text: "Mercury removed the draft and its bytes from the buffer. No history" }
-
-const SUPERSEDED_DRAFT: resultText.Pair = { today: "the draft was struck and seq {replacedBy} carries the truth; a draft that is struck is gone, it leaves no history and its bytes are gone from the buffer", text: "Seq {replacedBy} has the new fact. Mercury removed the draft and its bytes from the buffer. No history" }
-
-const PENDING: resultText.Pair = { today: "{op} landed on the pending row {id}: {tail}.", text: "{op} complete on pending row {id}: {tail}." }
+const STRUCK: resultText.Pair = { today: "{op} landed on the pending row {id}: the draft was struck; a draft that is struck is gone, it leaves no history and its bytes are gone from the buffer.", text: "{op} complete on pending row {id}: Mercury removed the draft and its bytes from the buffer. No history." }
 
 const SAVED: resultText.Pair = { today: "{op} landed: seq {old} → {new} in topic-{slug}. The old record is retained under history.", text: "{op} complete: seq {old} → {new} in `topic-{slug}`. History keeps the old record." }
 

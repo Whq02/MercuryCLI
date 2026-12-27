@@ -1,0 +1,77 @@
+type Menu = { window: int, left: int, top: int, right: int, bottom: int }
+
+const KINDS = ["_NET_WM_WINDOW_TYPE_MENU", "_NET_WM_WINDOW_TYPE_POPUP_MENU", "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU"]
+const MAP_VIEWABLE = 2
+const FURTHER_WAIT_MS = 120
+const FURTHER_POLL_MS = 8
+
+function answered(mut x: x11Desktop.X11, sent: x11Desktop.Sent): x11Desktop.X11Reply | null uses network fails x11Desktop.X11Fault {
+  return x11Desktop.receiveReply(x, sent) catch (e: x11Desktop.X11Fault) {
+    if (e.refused != true) {
+      fail e
+    }
+    return null
+  }
+}
+
+function open(mut x: x11Desktop.X11): Menu[] uses network fails x11Desktop.X11Fault {
+  const kind = x11Desktop.atom(x, "_NET_WM_WINDOW_TYPE")
+  let kinds: int[] = []
+  for (const name of KINDS) {
+    kinds.push(x11Desktop.atom(x, name))
+  }
+  const tree = x11Desktop.reply(x, x11Desktop.request(15, 0, x11Desktop.words([x.root])))
+  let children: int[] = []
+  for (let i = 0; i < x11Desktop.u16(tree.head, 16); i += 1) {
+    children.push(x11Desktop.u32(tree.body, i * 4))
+  }
+  const attributes = x11Desktop.issue(x, children.map(child => x11Desktop.request(3, 0, x11Desktop.words([child]))))
+  let shown: int[] = []
+  for (let i = 0; i < children.length; i += 1) {
+    const read = answered(x, attributes[i])
+    if (read == null || read.head[26] != MAP_VIEWABLE || read.head[27] == 0) {
+      continue
+    }
+    shown.push(children[i])
+  }
+  let menus: Menu[] = []
+  for (const window of shown) {
+    const asked = x11Desktop.issue(x, [x11Desktop.propertyRequest(window, kind, x11Desktop.ATOM_ATOM, 8), x11Desktop.request(14, 0, x11Desktop.words([window]))])
+    const typed = answered(x, asked[0])
+    const place = answered(x, asked[1])
+    if (typed == null || place == null) {
+      continue
+    }
+    const types = x11Desktop.propertyBytes(typed)
+    let menu = false
+    for (let at = 0; at + 4 <= types.length; at += 4) {
+      menu = menu || kinds.includes(x11Desktop.u32(types, at))
+    }
+    if (!menu) {
+      continue
+    }
+    const left = x11Desktop.i16(place.head, 12)
+    const top = x11Desktop.i16(place.head, 14)
+    menus.push({ window, left, top, right: left + x11Desktop.u16(place.head, 16), bottom: top + x11Desktop.u16(place.head, 18) })
+  }
+  return menus
+}
+
+function inside(menus: Menu[], at: desktopDriver.DesktopPoint): bool {
+  return menus.some(menu => at.x >= menu.left && at.y >= menu.top && at.x < menu.right && at.y < menu.bottom)
+}
+
+function further(mut x: x11Desktop.X11, menus: Menu[]): bool uses network, clock fails x11Desktop.X11Fault {
+  const end = clock.awake() + FURTHER_WAIT_MS
+  while (clock.awake() < end) {
+    clock.sleep(FURTHER_POLL_MS)
+    const now = open(x)
+    if (now.some(menu => !menus.some(held => held.window == menu.window))) {
+      return true
+    }
+    if (!menus.every(held => now.some(menu => menu.window == held.window))) {
+      return false
+    }
+  }
+  return false
+}

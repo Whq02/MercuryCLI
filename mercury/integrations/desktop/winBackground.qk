@@ -1,0 +1,3329 @@
+type Borrower = { pid: int, input: int }
+type Aim = { pid: int, window: int, into: int, to: int, flags: int, element: int, wheel: desktopDriver.DesktopPoint | null, queued?: bool, lifted?: bool, whole?: bool, shuts?: bool, before?: nativeHost.Frame | null }
+
+type Hover = { window: int, into: int, buttons: int }
+
+type Field = { window: int, focus: int }
+
+type Spot = { window: int, x: int, y: int }
+
+type Due = { window: int, known: int[], at: desktopDriver.DesktopPoint, until: clock.Awake }
+
+type Pointed = { his: desktopDriver.DesktopPoint, at: desktopDriver.DesktopPoint, until: clock.Awake, input: int, seen: clock.Awake }
+
+type Seat = { active: int, focus: int, capture: int, menu: bool }
+
+type Message = { code: int, wide: int, long: int, down: int[], whenHeld?: int, behind?: Message[] }
+
+type Wish = { pid: int, window: int }
+
+type Person = { front: int, pid: int, window: int, above: int, acted: int, guarded: bool, until: clock.Awake | null, given: int, opened: clock.Awake | null }
+type Stood = { pid: int, windows: int[] }
+
+type Strike = { covered: int, down: int[] }
+
+type Rank = { window: int, above: bool }
+
+type Loan = { window: int, front: int, above: int, cursor: desktopDriver.DesktopPoint | null, came: bool, input: int, keys: bool, items: int, known: int[] | null, carries?: bool, points?: bool, island?: int }
+
+type Sheet = { memory: int, bitmap: int, previous: int }
+
+type Whole = { sheet: Sheet, size: Size }
+
+type Area = { x: int, y: int, width: int, height: int }
+
+type Size = { width: int, height: int }
+
+type Surface = { window: int, within: int, own: bool }
+
+type Drawn = { window: int, stands: desktopDriver.DesktopBounds, whole: Sheet, at: clock.Awake }
+
+type Hands = { input: int, x: int, y: int, typed: clock.Awake | null, unsure: bool, pointed: bool, turned: bool, locked: bool, bid: clock.Awake | null, seen: clock.Awake | null }
+
+const FORMS_PREFIX = "windowsforms10."
+const HELD_PREFIX = "hwndwrapper["
+const CHROMIUM_PREFIX = "chrome_"
+const DRAWS_AT_ONCE = [FORMS_PREFIX, HELD_PREFIX, QT_PREFIX]
+const FIREFOX_PREFIX = "mozilla"
+const INFO_BYTES = 40
+const TONES = 256
+const OLEACC = "oleacc.dll"
+const OBJID_CLIENT = 0xfffffffc
+const IID_ACCESSIBLE = "618736E0-3C3D-11CF-810C-00AA00389B71"
+const VARIANT_OBJECT = 9
+const ACCESSIBLE_HIT_TEST = 24
+const ACCESSIBLE_DEFAULT_ACT = 25
+const COVERED_SLEEPERS = [CHROMIUM_PREFIX, FIREFOX_PREFIX]
+const PAGE_CLIMB = 64
+const KIND_DOCUMENT = 50030
+const KIND_PICTURE = 50006
+const DRAWN_KINDS = [50004, 50014, 50015, 50027]
+const ITEM_KINDS = [50000, 50005, 50007, 50019, 50024, 50029]
+const THUMBNAIL_CLASS = "TaskListThumbnailWnd"
+const WINDOW_CLASS_BYTES = 72
+const HWND_MESSAGE = -3
+const EVENT_OBJECT_SHOW = 0x8002
+const EVENT_OBJECT_HIDE = 0x8003
+const FIRST_DRAWN_MS = 100
+const PAINTED_KEPT = 16
+const PAGE_ROWS_MS = 500
+const PAGE_ROWS_POLL_MS = 40
+const AUTOMATION_RAW_CONDITION = 17
+const AUTOMATION_PROPERTY_CONDITION = 23
+const CACHE_PUT_FILTER = 9
+const UIA_SCROLLS = 30034
+const VARIANT_BYTES = 24
+const TRUE_WORD = 0xffff
+const VARIANT_BOOL = 11
+const KEYLESS = ["applicationframe", "windows.ui."]
+const SILENT = ["microsoft.ui.", "windows.ui.", "inputsitewindowclass", "inputnonclientpointersource", "applicationframe"]
+const ISLAND_PREFIX = "microsoft.ui.content."
+const STANDARD = ["button", "edit", "static", "listbox", "combobox", "combolbox", "scrollbar", "#32768", "#32770", "syslistview32", "systreeview32", "systabcontrol32", "sysheader32", "toolbarwindow32", "msctls_trackbar32", "msctls_updown32", "scintilla"]
+const HOVERED = ["window", "static", "listbox"]
+const MENU_CLASS = "#32768"
+const MENU_CLASSES = [MENU_CLASS, "combolbox"]
+const TOOLTIP_CLASS = "tooltips_class32"
+const SYSTEM_DRAG_CLASS = "clipbrdwndclass"
+const EXPLORER_CLASS = "cabinetwclass"
+const FILES_CLASS = "directuihwnd"
+const FILE_NAME_IDS = [1001, 1148]
+const CHOICE_STEPS = 4
+const SYSTEM_PROGRAMS = ["consent.exe", "credentialuibroker.exe", "logonui.exe", "lockapp.exe"]
+const TAB_ROLE = "TabItem"
+const CARRIED_ROLES = ["AXRow", "AXCell", "AXImage", TAB_ROLE]
+const UNPROXIED_FRAMEWORKS = ["WPF", "XAML", "Chrome", "Gecko", "Qt", "DirectUI", "InternetExplorer", "Silverlight"]
+const IID_INVOKE_PATTERN = "fb377fbe-8ea6-46d5-9c73-6499642d3059"
+const IID_EXPAND_COLLAPSE_PATTERN = "619be086-1f4e-4ee4-bafa-210128738730"
+const IID_LEGACY_PATTERN = "828055ad-355b-4435-86d5-3b51c14a9b1b"
+const IID_TEXT_PATTERN = "32eba289-3583-42c9-9c59-3b6d9a1e9b6a"
+const UIA_INVOKE_PATTERN = 10000
+const UIA_EXPAND_COLLAPSE_PATTERN = 10005
+const UIA_TEXT_PATTERN = 10014
+const UIA_LEGACY_PATTERN = 10018
+const ACTIONS = [UIA_INVOKE_PATTERN, winDesktop.UIA_TOGGLE_PATTERN, winDesktop.UIA_SELECTION_ITEM_PATTERN, UIA_EXPAND_COLLAPSE_PATTERN]
+const PATTERN_ACT = 3
+const EXPAND_COLLAPSE = 4
+const EXPAND_CURRENT_STATE = 5
+const LEGACY_DEFAULT_ACTION = 4
+const TEXT_DOCUMENT_RANGE = 7
+const RANGE_TEXT = 12
+const SCROLL_TO = 4
+const SCROLL_CURRENT = 5
+const SCROLL_CURRENT_VIEW = 7
+const SCROLL_CURRENT_SCROLLABLE = 9
+const NO_SCROLL = -1.0
+const NOTCH_PX = 100.0
+const CLIMB = 6
+const GRIP_PX = 24.0
+const SIGHT_PARTS = [0.5, 0.1, 0.9, 0.3, 0.7]
+const TOOLBAR_PX = 130.0
+const WM_NULL = 0x0000
+const WM_NCHITTEST = 0x0084
+const HIT_TRANSPARENT = -1
+const WM_KEYDOWN = 0x0100
+const WM_KEYUP = 0x0101
+const WM_CHAR = 0x0102
+const WM_SYSKEYDOWN = 0x0104
+const WM_SYSKEYUP = 0x0105
+const WM_MOUSEMOVE = 0x0200
+const WM_MOUSEWHEEL = 0x020a
+const WM_MOUSEHWHEEL = 0x020e
+const BM_CLICK = 0x00f5
+const MK_LBUTTON = 0x0001
+const MK_RBUTTON = 0x0002
+const MK_SHIFT = 0x0004
+const MK_CONTROL = 0x0008
+const MK_MBUTTON = 0x0010
+const VK_LBUTTON = 0x01
+const VK_RBUTTON = 0x02
+const VK_MBUTTON = 0x04
+const VK_PACKET = 0xe7
+const SMTO_ABORTIFHUNG = 0x0002
+const ADVAPI32 = "advapi32.dll"
+const TOKEN_QUERY = 0x0008
+const TOKEN_INTEGRITY = 25
+const TOKEN_LABEL_BYTES = 128
+const STEP_MS = 20
+const LIVE_MS = 250
+const AGAIN_MS = 10
+const QT_PREFIX = "qt"
+const QT_POPUP = "popup"
+const JAVA_PREFIX = "sunawt"
+const SPI_FRONT_LOCK_MS = 0x2000
+const POINTED_MOST_MS = 60
+const STEP_REST_MS = 1
+const STEP_LATE_MS = 8
+const STEP_WATCH_MS = 40
+const RETURN_WATCH_MS = 250
+const RETURN_GAP_MS = 12
+const STEP_FAR_PX = 80.0
+const STEP_LEAP_PX = 160.0
+const MENU_DUE_MS = 1500
+const HAND_WAIT_MS = 1500
+const BUTTON_WAIT_MS = 2000
+const EVENT_READERS = [CHROMIUM_PREFIX, FIREFOX_PREFIX, QT_PREFIX, JAVA_PREFIX, HELD_PREFIX, "sal"]
+const FLASH_BYTES = 32
+const ACTIVE_ONLY = [JAVA_PREFIX, FIREFOX_PREFIX, CHROMIUM_PREFIX]
+const PAGE_CLASS = "chrome_renderwidgethosthwnd"
+const GECKO_CLASS = "mozillawindowclass"
+const LINE_KEYS = ["\n", "\r", "\t"]
+const EDIT_KEYS = ["a", "c", "v", "x", "z"]
+const REST_MS = 40
+const HEARD_MS = 250
+const GHOST_CLASS = "ghost"
+const BUSY_MS = 2000
+const QUEUE_MARK = 0x4d455243
+const QUICK_TURNS = 40
+const LOOP_TURNS = 6
+const QUIET_TURNS = 20
+const QUIET_ASKS = 3
+const KEY_STATE_BYTES = 256
+const KEY_DOWN_BIT = 0x80
+const KEY_TOGGLED_BIT = 0x01
+const KEY_HELD_NOW = 0x8000
+const GUI_THREAD_INFO_SIZE = 72
+const GUI_ACTIVE = 8
+const GUI_MENU_MODE = 4
+const GUI_FOCUS = 16
+const GUI_CAPTURE = 24
+const GA_ROOT = 2
+const GA_PARENT = 1
+const WM_COMMAND = 0x0111
+const WM_NEXTDLGCTL = 0x0028
+const CBS_KIND = 0x0003
+const CBS_DROPDOWNLIST = 0x0003
+const CBN_SELCHANGE = 1
+const CBN_SELENDOK = 9
+const GW_CHILD = 5
+const GW_HWNDNEXT = 2
+const GW_HWNDPREV = 3
+const GW_ENABLEDPOPUP = 6
+const SWP_IN_PLACE = 0x4013
+const SWP_LIFT = 0x0613
+const SWP_MOVE = 0x4015
+const MONITOR_BYTES = 40
+const MENU_MS = 250
+const ANY_ITEMS = -1
+const KIND_MENU_ITEM = 50011
+const ROW_KINDS = [winShell.KIND_LIST_ITEM, 50024, 50029]
+const PRESSED_KINDS = [50000, 50002, 50005, KIND_MENU_ITEM, 50013, 50019, 50031]
+const IID_ELEMENT3 = "8471df34-aee0-4a01-a7de-7db9af12c296"
+const SHOW_MENU = 91
+const PULL_FIRST = 8
+const PULL_MOST = 256
+const PULL_MS = 25
+const ON_TOP = -1
+const NOT_ON_TOP = -2
+const LIFT_MOST_MS = 40
+const CALM_MS = 60
+const CALM_WAIT_MS = 400
+const GWL_STYLE = -16
+const GWL_EXSTYLE = -20
+const WS_POPUP = 0x80000000
+const WS_VISIBLE = 0x10000000
+const WS_DISABLED = 0x08000000
+const WS_CAPTION = 0x00c00000
+const WS_EX_TOPMOST = 0x8
+const WS_EX_TRANSPARENT = 0x20
+const WS_EX_TOOLWINDOW = 0x80
+const WS_EX_NOACTIVATE = 0x08000000
+const OWNERS_UP = 8
+const WINDOWS_WALKED = 4096
+const COLOUR_BYTES = 3
+const DRAWN_MS = 100
+const PW_RENDERFULLCONTENT = 2
+const COLORONCOLOR = 3
+const HALFTONE = 4
+const SRCCOPY_CAPTUREBLT = 0x40cc0020
+const SRCCOPY = 0x00cc0020
+const WHITENESS = 0x00ff0062
+const EXTENDED_KEYS = [0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2d, 0x2e, 0x5b]
+const LAST_INPUT_SIZE = 8
+const SW_RESTORE = 9
+const SW_SHOWNOACTIVATE = 4
+const UNFOLDED_MS = 1500
+const RAISE_WAIT_MS = 400
+const HANDS_REST_MS = 300
+const HANDS_WAIT_MS = 2000
+const HANDS_PAUSE_MS = 500
+const LAST_KEY_MS = 100
+const LAST_KEY_TAKEN_MS = 40
+const HELD_DOWN = [0x01, 0x02, 0x04, 0x10, 0x11, 0x12, 0x5b, 0x5c]
+const TAKEN_MS = 500
+const ISLAND_FOCUS_MS = 300
+const ISLAND_STEP_MS = 4
+const KEYS_READ_MS = 250
+const LETTERS_KEPT = 12
+const PAGE_READS_MS = 500
+const PAGE_BLIND_MS = 80
+const FOCUS_SET_MS = 150
+const FOCUS_SHARED_MS = 1000
+const VK_UNASSIGNED = 0xe8
+const OWN_INPUT_MS = 30
+const RAISE_POLL_MS = 2
+const ATTACHED_WAIT_MS = 12
+const BACK_WAIT_MS = 80
+const GUARD_MS = 300
+const LATE_MS = 3000
+const LATE_POLL_MS = 8
+const LOCK_ASKS = 8
+const LETTER_KEYS = [0x08, 0x10, 0x25, 0x26, 0x27, 0x28, 0x2e, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0xa0, 0xa1, 0xba, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf, 0xc0, 0xdb, 0xdc, 0xdd, 0xde, 0xe2]
+const OTHER_KEYS = [0x05, 0x06, 0x09, 0x0d, 0x11, 0x13, 0x14, 0x1b, 0x20, 0x21, 0x22, 0x23, 0x24, 0x2c, 0x2d, 0x2f, 0x5d, 0x5f, 0x6a, 0x6b, 0x6d, 0x6e, 0x6f, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x7b, 0x7c, 0x7d, 0x7e, 0x7f, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab, 0xac, 0xb4, 0xb5, 0xb6, 0xb7]
+const TYPING_MS = 2000
+const AT_KEYS_MS = 300
+const SURE_MS = 60
+const LSFW_LOCK = 1
+const LSFW_UNLOCK = 2
+const GIVEN_MOST = 4
+const LATE_BIT_MS = 5
+const KEY_SINCE = 0x8001
+const POINTER_KEYS = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+const SWITCH_KEYS = [0x12, 0x5b, 0x5c]
+const BID_KEYS = [0x0d, 0x11]
+const BID_MS = 1500
+const BID_FIRST_MS = 300
+const OPENS_NOTHING = ["typeText", "scroll", "mouseMove"]
+const SWITCHER_CLASSES = ["shell_traywnd", "shell_secondarytraywnd", "taskswitcherwnd", "xamlexplorerhostislandwindow"]
+
+let target: Aim | null = null
+let hover: Hover | null = null
+let field: Field | null = null
+let wished: Wish | null = null
+const STOOD_KEPT = 64
+const NOBODY: Person = { front: 0, pid: 0, window: 0, above: 0, acted: 0, guarded: false, until: null, given: 0, opened: null }
+
+let person: Person = NOBODY
+let stood: Stood | null = null
+let hands: Hands = { input: 0, x: 0, y: 0, typed: null, unsure: false, pointed: false, turned: false, locked: false }
+let woken: int[] = []
+let herald: int = 0
+let painted: int[] = []
+let surface: Surface | null = null
+let rank: Rank | null = null
+let wheeled: int = 0
+let loan: Loan | null = null
+let drawn: Drawn | null = null
+
+door function aimed(): bool {
+  return target != null
+}
+
+door function takeAim(next: Aim | null) uses shell {
+  const before = target?.element ?? 0
+  target = next
+  if (before != 0 && before != (next?.element ?? 0)) {
+    winDesktop.comRelease(before)
+  }
+}
+
+door function fieldNow(): Field | null {
+  return field
+}
+
+door function keepField(next: Field | null) {
+  field = next
+}
+
+door function hoverNow(): Hover | null {
+  return hover
+}
+
+door function keepHover(next: Hover | null) {
+  hover = next
+}
+
+door function personNow(): Person {
+  return person
+}
+
+door function keepPerson(next: Person) {
+  person = next
+}
+
+door function heraldNow(): int {
+  return herald
+}
+
+door function keepHerald(next: int) {
+  herald = next
+}
+
+door function paintedNow(): int[] {
+  return painted
+}
+
+door function keepPainted(next: int[]) {
+  painted = next
+}
+
+door function surfaceNow(): Surface | null {
+  return surface
+}
+
+door function keepDrawn(next: Drawn | null) uses shell fails system.Missing {
+  const last = drawn
+  drawn = next
+  if (last == null) {
+    return
+  }
+  sheetGone(last.whole)
+}
+
+door function drawnOf(window: int, stands: desktopDriver.DesktopBounds): Sheet | null uses clock {
+  return drawn != null && drawn.window == window && drawn.stands == stands && clock.awake() - drawn.at < DRAWN_MS ? drawn.whole : null
+}
+
+door function keepSurface(next: Surface | null) {
+  surface = next
+}
+
+door function loanNow(): Loan | null {
+  return loan
+}
+
+door function keepLoan(next: Loan | null) {
+  loan = next
+}
+
+door function wheeledNow(): int {
+  return wheeled
+}
+
+door function keepWheeled(window: int) {
+  wheeled = window
+}
+
+door function rankNow(): Rank | null {
+  return rank
+}
+
+door function keepRank(next: Rank | null) {
+  rank = next
+}
+
+door function handsNow(): Hands {
+  return hands
+}
+
+door function keepHands(next: Hands) {
+  hands = next
+}
+
+door function wokenNow(): int[] {
+  return woken
+}
+
+door function keepWoken(next: int[]) {
+  woken = next
+}
+
+door function user(name: string): int uses shell fails system.Missing {
+  return winDesktop.fn(winDesktop.USER32, name)
+}
+
+door function className(window: int): string uses shell fails system.Missing {
+  const text = system.memory(520)
+  const length = system.call(user("GetClassNameW"), "ppp>i", [window, text, 256])
+  const name = length > 0 ? winDesktop.readWide(text, length) : ""
+  system.release(text)
+  return name.toLowerCase()
+}
+
+function baseClass(name: string): string {
+  return name.startsWith(FORMS_PREFIX) ? name.split(".")[1] ?? "" : name
+}
+
+function standard(name: string): bool {
+  const base = baseClass(name)
+  return STANDARD.includes(base) || base.startsWith("richedit")
+}
+
+function takes(name: string): bool {
+  return name != "" && !SILENT.some(prefix => name.startsWith(prefix))
+}
+
+door function threadOf(window: int): int uses shell fails system.Missing {
+  return system.call(user("GetWindowThreadProcessId"), "pp>u", [window, 0])
+}
+
+door function frontWindow(): int uses shell fails system.Missing {
+  return system.call(user("GetForegroundWindow"), ">p", [])
+}
+
+door function standing(window: int): bool uses shell fails system.Missing {
+  return window != 0 && system.call(user("IsWindow"), "p>i", [window]) != 0
+}
+
+door function seatOf(thread: int): Seat uses shell fails system.Missing {
+  const info = system.memory(GUI_THREAD_INFO_SIZE)
+  system.setWord(info, 4, GUI_THREAD_INFO_SIZE)
+  const read = system.call(user("GetGUIThreadInfo"), "pp>i", [thread, info]) != 0
+  const seat: Seat = { active: read ? system.word(info + GUI_ACTIVE, 8) : 0, focus: read ? system.word(info + GUI_FOCUS, 8) : 0, capture: read ? system.word(info + GUI_CAPTURE, 8) : 0, menu: read && (system.word(info + 4, 4) & GUI_MENU_MODE) != 0 }
+  system.release(info)
+  return seat
+}
+
+door function within(window: int, child: int): bool uses shell fails system.Missing {
+  return child != 0 && (child == window || system.call(user("IsChild"), "pp>i", [window, child]) != 0)
+}
+
+door function inside(window: int, at: desktopDriver.DesktopPoint): Spot uses shell fails system.Missing {
+  const point = system.memory(8)
+  system.setWord(point, 4, Math.round(at.x) & 0xffffffff)
+  system.setWord(point + 4, 4, Math.round(at.y) & 0xffffffff)
+  system.call(user("ScreenToClient"), "pp>i", [window, point])
+  const spot: Spot = { window, x: winDesktop.signed32(system.word(point, 4)), y: winDesktop.signed32(system.word(point + 4, 4)) }
+  system.release(point)
+  return spot
+}
+
+door function hitAt(window: int, at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  const result = system.memory(8)
+  const point = ((Math.round(at.y) & 0xffff) << 16) | (Math.round(at.x) & 0xffff)
+  const answered = system.call(user("SendMessageTimeoutW"), "ppppppp>p", [window, WM_NCHITTEST, 0, point, SMTO_ABORTIFHUNG, STEP_MS, result]) != 0
+  const hit = winDesktop.signed32(system.word(result, 4))
+  system.release(result)
+  return answered ? hit : winFrame.HIT_CLIENT
+}
+
+door function inClient(window: int, at: desktopDriver.DesktopPoint): bool uses shell fails system.Missing {
+  const spot = inside(window, at)
+  const area = system.memory(16)
+  const told = system.call(user("GetClientRect"), "pp>i", [window, area]) != 0
+  const [width, height] = [8, 12].map(word => winDesktop.signed32(system.word(area + word, 4)))
+  system.release(area)
+  return !told || (spot.x >= 0 && spot.y >= 0 && spot.x < width && spot.y < height)
+}
+
+door function touched(window: int, at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  let child = inClient(window, at) ? system.call(user("GetWindow"), "pp>p", [window, GW_CHILD]) : 0
+  while (child != 0) {
+    const style = system.call(user("GetWindowLongPtrW"), "pp>p", [child, GWL_STYLE])
+    const extra = system.call(user("GetWindowLongPtrW"), "pp>p", [child, GWL_EXSTYLE])
+    const open = (style & WS_VISIBLE) != 0 && (style & WS_DISABLED) == 0 && (extra & WS_EX_TRANSPARENT) == 0
+    const under = open && holds(winDesktop.windowBounds(child), at) ? touched(child, at) : 0
+    if (under != 0) {
+      return under
+    }
+    child = system.call(user("GetWindow"), "pp>p", [child, GW_HWNDNEXT])
+  }
+  return hitAt(window, at) == HIT_TRANSPARENT ? 0 : window
+}
+
+door function childAt(window: int, at: desktopDriver.DesktopPoint): Spot uses shell fails system.Missing {
+  const under = touched(window, at)
+  return inside(under == 0 ? window : under, at)
+}
+
+door function rootAt(at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  const hit = system.call(user("WindowFromPoint"), "p>p", [(Math.round(at.y) << 32) | (Math.round(at.x) & 0xffffffff)])
+  return hit == 0 ? 0 : system.call(user("GetAncestor"), "pp>p", [hit, GA_ROOT])
+}
+
+door function ownedBy(popup: int, window: int): bool uses shell fails system.Missing {
+  let owner = popup
+  for (let step = 0; step < OWNERS_UP && owner != 0; step += 1) {
+    owner = system.call(user("GetWindow"), "pp>p", [owner, winDesktop.GW_OWNER])
+    if (owner == window) {
+      return true
+    }
+  }
+  return false
+}
+
+door function popupOf(shown: int, window: int): bool uses shell fails system.Missing {
+  const name = className(shown)
+  if (MENU_CLASSES.includes(name)) {
+    return threadOf(shown) == threadOf(window)
+  }
+  const style = system.call(user("GetWindowLongPtrW"), "pp>p", [shown, GWL_STYLE])
+  const extra = system.call(user("GetWindowLongPtrW"), "pp>p", [shown, GWL_EXSTYLE])
+  const theirs = ownedBy(shown, window) || (threadOf(shown) == threadOf(window) && ((extra & WS_EX_TOPMOST) != 0 || (name.startsWith(QT_PREFIX) && name.includes(QT_POPUP))))
+  return theirs && name != TOOLTIP_CLASS && (style & WS_POPUP) != 0 && (style & WS_CAPTION) != WS_CAPTION && (extra & WS_EX_TRANSPARENT) == 0
+}
+
+door function popups(window: int): int[] uses shell fails system.Missing {
+  let found: int[] = []
+  let shown = system.call(user("GetTopWindow"), "p>p", [0])
+  for (let walked = 0; shown != 0 && shown != window && walked < WINDOWS_WALKED; walked += 1) {
+    if (system.call(user("IsWindowVisible"), "p>i", [shown]) != 0 && popupOf(shown, window)) {
+      found.push(shown)
+    }
+    shown = system.call(user("GetWindow"), "pp>p", [shown, GW_HWNDNEXT])
+  }
+  return found
+}
+
+function holds(bounds: desktopDriver.DesktopBounds | null, at: desktopDriver.DesktopPoint): bool {
+  return bounds != null && at.x >= bounds.x && at.y >= bounds.y && at.x < bounds.x + bounds.width && at.y < bounds.y + bounds.height
+}
+
+door function overlay(window: int, at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  for (const shown of popups(window)) {
+    if (holds(winDesktop.windowBounds(shown), at)) {
+      return shown
+    }
+  }
+  return window
+}
+
+door function answersWithin(window: int, ms: int): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + ms
+  while (!answers(window, STEP_MS)) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    winHands.pause(STEP_MS)
+  }
+  return true
+}
+
+door function rightsOf(pid: int): int uses shell fails system.Missing {
+  const process = system.call(winDesktop.fn(winDesktop.KERNEL32, "OpenProcess"), "ppp>p", [winDesktop.PROCESS_QUERY_LIMITED_INFORMATION, 0, pid])
+  if (process == 0) {
+    return 0
+  }
+  const out = system.memory(TOKEN_LABEL_BYTES)
+  let rights = 0
+  if (system.call(winDesktop.fn(ADVAPI32, "OpenProcessToken"), "ppp>i", [process, TOKEN_QUERY, out]) != 0) {
+    const token = system.word(out, 8)
+    if (system.call(winDesktop.fn(ADVAPI32, "GetTokenInformation"), "ppppp>i", [token, TOKEN_INTEGRITY, out + 8, TOKEN_LABEL_BYTES - 8, out]) != 0) {
+      const id = system.word(out + 8, 8)
+      rights = system.word(id + 4 + system.word(id + 1, 1) * 4, 4)
+    }
+    system.call(winDesktop.fn(winDesktop.KERNEL32, "CloseHandle"), "p>i", [token])
+  }
+  system.call(winDesktop.fn(winDesktop.KERNEL32, "CloseHandle"), "p>i", [process])
+  system.release(out)
+  return rights
+}
+
+door function outranked(window: int): bool uses shell fails system.Missing {
+  const known = rankNow()
+  if (known != null && known.window == window) {
+    return known.above
+  }
+  const above = rightsOf(winDesktop.ownerOf(window)) > rightsOf(shell.self())
+  keepRank({ window, above })
+  return above
+}
+
+door function barred(window: int, ms: int): string | null uses shell fails system.Missing {
+  return outranked(window) ? nativeHost.HIGHER_RIGHTS : answers(window, ms) ? null : nativeHost.NO_ANSWER
+}
+
+door function answers(window: int, ms: int): bool uses shell fails system.Missing {
+  const result = system.memory(8)
+  const answered = system.call(user("SendMessageTimeoutW"), "ppppppp>p", [window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, ms, result]) != 0 || !standing(window)
+  system.release(result)
+  return answered
+}
+
+door function posted(to: int, code: int, wide: int, long: int) uses shell fails system.Missing | winDesktop.WinFault {
+  if (system.call(user("PostMessageW"), "pppp>i", [to, code, wide, long]) == 0) {
+    fail winDesktop.WinFault { note: winDesktop.lastError("PostMessage") }
+  }
+}
+
+door function taken(to: int, code: int, wide: int, long: int, behind: Message[] = []): bool uses shell, clock fails system.Missing | winDesktop.WinFault {
+  system.call(user("SetMessageExtraInfo"), "p>p", [QUEUE_MARK])
+  posted(to, code, wide, long)
+  for (const next of behind) {
+    posted(to, next.code, next.wide, next.long)
+  }
+  const end = clock.awake() + BUSY_MS
+  for (let turn = 0; system.call(user("GetMessageExtraInfo"), ">p", []) == QUEUE_MARK; turn += 1) {
+    if (!standing(to)) {
+      return true
+    }
+    if (clock.awake() >= end) {
+      return false
+    }
+    if (answers(to, STEP_MS) && turn >= QUICK_TURNS) {
+      winHands.pause(1)
+    }
+    pointedLong()
+    if (turn >= QUICK_TURNS) {
+      if (itemDrags(threadOf(to))) {
+        return true
+      }
+      sense()
+    }
+  }
+  return true
+}
+
+door function quiet(to: int) uses shell, clock fails system.Missing {
+  for (let turn = 0; turn < QUIET_TURNS; turn += 1) {
+    const turned = taken(to, WM_NULL, 0, 0) catch (e: winDesktop.WinFault) {
+      return
+    }
+    system.call(user("SetMessageExtraInfo"), "p>p", [QUEUE_MARK])
+    for (let ask = 0; ask < QUIET_ASKS; ask += 1) {
+      answers(to, STEP_MS)
+    }
+    if (!turned || system.call(user("GetMessageExtraInfo"), ">p", []) == QUEUE_MARK) {
+      return
+    }
+  }
+}
+
+door function handled(to: int) uses shell, clock fails system.Missing {
+  for (let turn = 0; turn < LOOP_TURNS; turn += 1) {
+    const more = taken(to, WM_NULL, 0, 0) catch (e: winDesktop.WinFault) {
+      return
+    }
+    if (!more) {
+      return
+    }
+  }
+}
+
+function activeOnly(name: string): bool {
+  return ACTIVE_ONLY.some(prefix => name.startsWith(prefix))
+}
+
+door function roused(window: int) uses shell, clock fails system.Missing {
+  if (activeOnly(className(window))) {
+    wake(window)
+  }
+}
+
+door function wake(window: int) uses shell, clock fails system.Missing {
+  const thread = threadOf(window)
+  const front = frontWindow()
+  const own = system.call(winDesktop.fn(winDesktop.KERNEL32, "GetCurrentThreadId"), ">u", [])
+  if ((front != 0 && threadOf(front) == thread) || seatOf(thread).active == window || system.call(user("IsWindowEnabled"), "p>i", [window]) == 0 || !answersWithin(window, TAKEN_MS)) {
+    return
+  }
+  if (system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 1]) == 0) {
+    return
+  }
+  lock()
+  system.call(user("SetActiveWindow"), "p>p", [window])
+  unlock()
+  system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 0])
+  if (seatOf(threadOf(personNow().front)).active == window) {
+    focusCame(window, FOCUS_SHARED_MS)
+  }
+  if (!wokenNow().includes(window)) {
+    nameFocused(window)
+  }
+  frontBack()
+  keepWoken([...wokenNow().filter(held => held != window), window])
+}
+
+door function nameFocused(window: int) uses shell fails system.Missing {
+  if (className(window) != winDesktop.DIALOG_CLASS || className(seatOf(threadOf(window)).focus) != FILES_CLASS) {
+    return
+  }
+  const name = winRows.childWindows(window).find(child => className(child) == "edit" && FILE_NAME_IDS.includes(system.call(user("GetDlgCtrlID"), "p>i", [child]) & 0xffff) && shows(child))
+  if (name == null) {
+    return
+  }
+  told(window, WM_NEXTDLGCTL, name, 1) catch (e: winDesktop.WinFault) {
+    return
+  }
+}
+
+door function focusCame(window: int, limit: int) uses shell, clock fails system.Missing {
+  const thread = threadOf(window)
+  const passes = className(window) == EXPLORER_CLASS
+  const end = clock.awake() + limit
+  let seat = seatOf(thread)
+  while (seat.active == window && (!within(window, seat.focus) || (passes && seat.focus == window)) && clock.awake() < end) {
+    winHands.pause(STEP_MS)
+    seat = seatOf(thread)
+  }
+  if (passes && seat.focus == window) {
+    fieldAgain(window)
+  }
+}
+
+door function fieldAgain(window: int) uses shell fails system.Missing {
+  const field = fieldNow()
+  if (field == null || field.window != window || !within(window, field.focus)) {
+    return
+  }
+  const thread = threadOf(window)
+  const own = system.call(winDesktop.fn(winDesktop.KERNEL32, "GetCurrentThreadId"), ">u", [])
+  if (system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 1]) == 0) {
+    return
+  }
+  system.call(user("SetFocus"), "p>p", [field.focus])
+  system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 0])
+}
+
+function staysInField(ask: nativeHost.HostAsk): bool {
+  return ask.method == "typeText" ? !LINE_KEYS.some(end => ask.text.includes(end)) : ask.modifiers.includes("control") && EDIT_KEYS.includes(ask.key)
+}
+
+door function asleep(window: int) uses shell fails system.Missing {
+  const thread = threadOf(window)
+  const front = frontWindow()
+  const own = system.call(winDesktop.fn(winDesktop.KERNEL32, "GetCurrentThreadId"), ">u", [])
+  if (!standing(window) || (front != 0 && threadOf(front) == thread) || seatOf(thread).active != window || !answers(window, STEP_MS) || system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 1]) == 0) {
+    return
+  }
+  system.call(user("SetActiveWindow"), "p>p", [0])
+  system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 0])
+}
+
+door function onTop(window: int): bool uses shell fails system.Missing {
+  return (system.call(user("GetWindowLongPtrW"), "pp>p", [window, GWL_EXSTYLE]) & WS_EX_TOPMOST) != 0
+}
+
+door function neighbour(window: int): int uses shell fails system.Missing {
+  const band = onTop(window)
+  let above = system.call(user("GetWindow"), "pp>p", [window, GW_HWNDPREV])
+  for (let walked = 0; above != 0 && (onTop(above) != band || ownedBy(above, window)) && walked < WINDOWS_WALKED; walked += 1) {
+    above = system.call(user("GetWindow"), "pp>p", [above, GW_HWNDPREV])
+  }
+  return above != 0 ? above : band ? ON_TOP : NOT_ON_TOP
+}
+
+door function putBack(window: int, place: int, band: bool) uses shell fails system.Missing {
+  for (let turn = 0; turn < 2; turn += 1) {
+    if (system.call(user("SetWindowPos"), "ppppppp>i", [window, place, 0, 0, 0, 0, SWP_LIFT]) == 0) {
+      system.call(user("SetWindowPos"), "ppppppp>i", [window, personNow().front, 0, 0, 0, 0, SWP_LIFT])
+    }
+    if (onTop(window) == band) {
+      return
+    }
+    system.call(user("SetWindowPos"), "ppppppp>i", [window, band ? ON_TOP : NOT_ON_TOP, 0, 0, 0, 0, SWP_LIFT])
+  }
+}
+
+door function calm(window: int) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const end = clock.awake() + CALM_WAIT_MS
+  while (ticks() - lastInput() < CALM_MS && holds(winDesktop.windowBounds(window), winDesktop.cursor()) && clock.awake() < end) {
+    winHands.pause(RAISE_POLL_MS)
+  }
+}
+
+let pointed: Pointed | null = null
+
+door function pointedNow(): Pointed | null {
+  return pointed
+}
+
+door function keepPointed(next: Pointed | null) {
+  pointed = next
+}
+
+let returned: Pointed | null = null
+
+door function returnedNow(): Pointed | null {
+  return returned
+}
+
+door function keepReturned(next: Pointed | null) {
+  returned = next
+}
+
+door function buttonHeld(): bool uses shell fails system.Missing {
+  return POINTER_KEYS.some(key => (system.call(user("GetAsyncKeyState"), "p>i", [key]) & KEY_HELD_NOW) != 0)
+}
+
+door function handRests() uses shell, clock fails system.Missing {
+  const rests = clock.awake() + HAND_WAIT_MS
+  const free = clock.awake() + BUTTON_WAIT_MS
+  while ((ticks() - lastInput() < CALM_MS && clock.awake() < rests) || (buttonHeld() && clock.awake() < free)) {
+    winHands.pause(RAISE_POLL_MS)
+  }
+}
+
+function apart(one: desktopDriver.DesktopPoint, other: desktopDriver.DesktopPoint): float {
+  return max(Math.abs(one.x - other.x), Math.abs(one.y - other.y))
+}
+
+function stepped(own: desktopDriver.DesktopPoint, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint {
+  return { x: own.x + to.x - from.x, y: own.y + to.y - from.y }
+}
+
+door function pointerTo(at: desktopDriver.DesktopPoint) uses shell fails system.Missing {
+  system.call(user("SetCursorPos"), "pp>i", [Math.round(at.x), Math.round(at.y)])
+}
+
+door function lateMs(input: int): int uses shell fails system.Missing {
+  return lastInput() != input || ticks() - input < CALM_MS ? STEP_LATE_MS : STEP_REST_MS
+}
+
+door function pointKept(): bool uses shell fails system.Missing | winDesktop.WinFault {
+  const held = pointedNow()
+  if (held == null) {
+    return false
+  }
+  const now = winDesktop.cursor()
+  if (now.x == held.at.x && now.y == held.at.y) {
+    return false
+  }
+  const late = apart(now, held.his) < apart(now, held.at)
+  keepPointed({ ...held, his: late ? now : stepped(held.his, held.at, now) })
+  pointerTo(held.at)
+  return late
+}
+
+door function pointAt(at: desktopDriver.DesktopPoint) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  pointReturned(STEP_LEAP_PX)
+  keepReturned(null)
+  const input = lastInput()
+  const place = { x: Math.round(at.x) + 0.0, y: Math.round(at.y) + 0.0 }
+  keepPointed({ his: winDesktop.cursor(), at: place, until: clock.awake() + POINTED_MOST_MS, input, seen: clock.awake() })
+  pointerTo(place)
+  const most = clock.awake() + STEP_WATCH_MS
+  let end = clock.awake() + lateMs(input)
+  while (clock.awake() < min(end, most)) {
+    if (pointKept()) {
+      end = clock.awake() + STEP_LATE_MS
+    }
+  }
+}
+
+door function pointReturned(leap: float): bool uses shell, clock fails system.Missing {
+  const last = returnedNow()
+  if (last == null) {
+    return false
+  }
+  if (clock.awake() >= last.until || clock.awake() - last.seen > RETURN_GAP_MS) {
+    keepReturned(null)
+    return false
+  }
+  const now = winDesktop.cursor() catch (e: winDesktop.WinFault) {
+    return false
+  }
+  if (apart(now, last.his) <= max(leap, apart(now, last.at)) || apart(now, last.at) > STEP_FAR_PX) {
+    keepReturned({ ...last, his: now, seen: clock.awake() })
+    return false
+  }
+  const his = stepped(last.his, last.at, now)
+  keepReturned({ ...last, his, at: now, until: clock.awake() + RETURN_WATCH_MS, seen: clock.awake() })
+  pointerTo(his)
+  return true
+}
+
+door function pointBack() uses shell, clock fails system.Missing {
+  const held = pointedNow()
+  if (held == null) {
+    return
+  }
+  keepPointed(null)
+  const now = winDesktop.cursor() catch (e: winDesktop.WinFault) {
+    pointerTo(held.his)
+    return
+  }
+  const back = apart(now, held.his) < apart(now, held.at)
+  const his = back ? now : stepped(held.his, held.at, now)
+  if (!back) {
+    pointerTo(his)
+  }
+  keepReturned({ ...held, his, at: back ? held.at : now, until: clock.awake() + RETURN_WATCH_MS, seen: clock.awake() })
+  const most = clock.awake() + STEP_WATCH_MS
+  let end = clock.awake() + lateMs(held.input)
+  while (clock.awake() < min(end, most)) {
+    if (pointReturned(0.0)) {
+      end = clock.awake() + lateMs(held.input)
+    }
+  }
+}
+
+door function pointedLong() uses shell, clock fails system.Missing {
+  const held = pointedNow()
+  if (held == null || !(clock.awake() >= held.until)) {
+    return
+  }
+  pointBack()
+}
+
+door function asksPointer(pid: int, window: int, name: string): bool uses files, shell fails system.Missing {
+  const base = baseClass(name)
+  const forms = name.startsWith(FORMS_PREFIX)
+  if (forms && (base == winItems.TREE_CLASS || base == winRows.LIST_CLASS)) {
+    return true
+  }
+  if (!takes(name) || EVENT_READERS.some(prefix => name.startsWith(prefix)) || (standard(name) && !forms && base != winItems.TREE_CLASS) || className(window) == EXPLORER_CLASS) {
+    return false
+  }
+  return winAsks.programAsks(pid, forms)
+}
+
+door function struck(to: int, messages: Message[], covered: int): string uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const place = covered == 0 ? 0 : neighbour(covered)
+  const band = covered != 0 && onTop(covered)
+  if (covered != 0) {
+    calm(covered)
+    system.call(user("SetWindowPos"), "ppppppp>i", [covered, ON_TOP, 0, 0, 0, 0, SWP_LIFT])
+  }
+  system.call(user("SetMessageExtraInfo"), "p>p", [QUEUE_MARK])
+  let failed = ""
+  for (const message of messages) {
+    if (failed == "" && system.call(user("PostMessageW"), "pppp>i", [to, message.code, message.wide, message.long]) == 0) {
+      failed = winDesktop.lastError("PostMessage")
+    }
+  }
+  const end = clock.awake() + LIFT_MOST_MS
+  for (let left = failed == "" ? messages.length : 0; left > 0 && clock.awake() < end;) {
+    if (system.call(user("GetMessageExtraInfo"), ">p", []) != QUEUE_MARK) {
+      system.call(user("SetMessageExtraInfo"), "p>p", [QUEUE_MARK])
+      left -= 1
+    }
+  }
+  if (covered != 0) {
+    winHands.pause(1)
+    putBack(covered, place, band)
+  }
+  handled(to)
+  return failed
+}
+
+door function delivered(to: int, messages: Message[], held: bool, strike: Strike | null = null, point: desktopDriver.DesktopPoint | null = null) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  if (target?.queued == true) {
+    for (const message of messages) {
+      posted(to, message.code, message.wide, message.long)
+    }
+    return
+  }
+  const own = system.call(winDesktop.fn(winDesktop.KERNEL32, "GetCurrentThreadId"), ">u", [])
+  const thread = threadOf(to)
+  if (point != null) {
+    handRests()
+  }
+  if (system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 1]) == 0) {
+    fail winDesktop.WinFault { note: winDesktop.lastError("AttachThreadInput") }
+  }
+  const before = system.memory(KEY_STATE_BYTES)
+  const next = system.memory(KEY_STATE_BYTES)
+  const marked = system.call(user("GetMessageExtraInfo"), ">p", [])
+  system.call(user("GetKeyboardState"), "p>i", [before])
+  if (held) {
+    system.call(user("SetCapture"), "p>p", [to])
+  }
+  let failed = ""
+  waitForKey()
+  sense()
+  quiet(to)
+  if (point != null) {
+    pointAt(point) catch (e: winDesktop.WinFault) {
+      failed = e.note
+    }
+  }
+  if (strike != null) {
+    for (let key = 0; key < KEY_STATE_BYTES; key += 1) {
+      system.setWord(next + key, 1, (system.word(before + key, 1) & KEY_TOGGLED_BIT) | (strike.down.includes(key) ? KEY_DOWN_BIT : 0))
+    }
+    system.call(user("SetKeyboardState"), "p>i", [next])
+    failed = struck(to, messages, strike.covered)
+  }
+  for (const message of strike == null ? messages : []) {
+    for (let key = 0; key < KEY_STATE_BYTES; key += 1) {
+      system.setWord(next + key, 1, (system.word(before + key, 1) & KEY_TOGGLED_BIT) | (message.down.includes(key) ? KEY_DOWN_BIT : 0))
+    }
+    system.call(user("SetKeyboardState"), "p>i", [next])
+    const whenHeld = message.whenHeld
+    const long = whenHeld != null && seatOf(thread).capture == to ? whenHeld : message.long
+    pointKept()
+    const took = taken(to, message.code, message.wide, long, message.behind ?? []) catch (e: winDesktop.WinFault) {
+      failed = standing(to) ? e.note : ""
+      break
+    }
+    if (!took) {
+      failed = nativeHost.NO_ANSWER
+      break
+    }
+    handled(to)
+  }
+  pointBack()
+  if (held && system.call(user("GetCapture"), ">p", []) == to) {
+    system.call(user("ReleaseCapture"), ">i", [])
+  }
+  const front = frontWindow()
+  if (front != 0 && threadOf(front) == thread) {
+    for (let key = 1; key < KEY_STATE_BYTES; key += 1) {
+      const now = (system.call(user("GetAsyncKeyState"), "p>i", [key]) & KEY_HELD_NOW) != 0
+      system.setWord(before + key, 1, (system.word(before + key, 1) & KEY_TOGGLED_BIT) | (now ? KEY_DOWN_BIT : 0))
+    }
+  }
+  system.call(user("SetKeyboardState"), "p>i", [before])
+  system.call(user("SetMessageExtraInfo"), "p>p", [marked])
+  system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 0])
+  system.release(before)
+  system.release(next)
+  frontBack()
+  if (failed != "") {
+    fail winDesktop.WinFault { note: failed }
+  }
+}
+
+function placed(spot: Spot): int {
+  return ((spot.y & 0xffff) << 16) | (spot.x & 0xffff)
+}
+
+function flagsOf(held: desktopDriver.DesktopModifier[]): int {
+  return (held.includes("shift") ? MK_SHIFT : 0) | (held.includes("control") ? MK_CONTROL : 0)
+}
+
+function buttonFlag(button: desktopDriver.DesktopButton): int {
+  return button == "left" ? MK_LBUTTON : button == "right" ? MK_RBUTTON : MK_MBUTTON
+}
+
+function heldKeys(flags: int): int[] {
+  let down: int[] = []
+  if ((flags & MK_SHIFT) != 0) {
+    down.push(0x10, 0xa0)
+  }
+  if ((flags & MK_CONTROL) != 0) {
+    down.push(0x11, 0xa2)
+  }
+  if ((flags & MK_LBUTTON) != 0) {
+    down.push(VK_LBUTTON)
+  }
+  if ((flags & MK_RBUTTON) != 0) {
+    down.push(VK_RBUTTON)
+  }
+  if ((flags & MK_MBUTTON) != 0) {
+    down.push(VK_MBUTTON)
+  }
+  return down
+}
+
+function buttonMessage(button: desktopDriver.DesktopButton, down: bool, again: bool): int {
+  const base = button == "left" ? 0x0201 : button == "right" ? 0x0204 : 0x0207
+  return down ? (again ? base + 2 : base) : base + 1
+}
+
+function mouse(code: int, flags: int, spot: Spot): Message {
+  return { code, wide: flags, long: placed(spot), down: heldKeys(flags) }
+}
+
+door function aimOf(): Aim uses shell fails winDesktop.WinFault {
+  return target ?? fail winDesktop.WinFault { note: nativeHost.NO_BACKGROUND_ROAD }
+}
+
+door function spotFor(aim: Aim, at: desktopDriver.DesktopPoint): Spot uses shell fails system.Missing {
+  const held = hoverNow()
+  const spot = held != null && held.window == aim.window && held.buttons != 0 && standing(held.into) ? inside(held.into, at) : childAt(aim.into, at)
+  const name = className(spot.window)
+  return name == MENU_CLASS || name.startsWith(JAVA_PREFIX) ? { ...spot, x: Math.round(at.x), y: Math.round(at.y) } : spot
+}
+
+door function inBounds(at: desktopDriver.DesktopPoint, size: desktopDriver.DesktopBounds): desktopDriver.DesktopPoint uses shell fails system.Missing {
+  const monitor = system.call(user("MonitorFromPoint"), "pp>p", [(Math.round(at.y) << 32) | (Math.round(at.x) & 0xffffffff), winDesktop.MONITOR_NEAREST])
+  const info = system.memory(MONITOR_BYTES)
+  system.setWord(info, 4, MONITOR_BYTES)
+  const told = system.call(user("GetMonitorInfoW"), "pp>i", [monitor, info]) != 0
+  const [left, top, right, bottom] = [20, 24, 28, 32].map(word => 0.0 + winDesktop.signed32(system.word(info + word, 4)))
+  system.release(info)
+  return told ? { x: max(left, min(at.x, right - size.width)), y: max(top, min(at.y, bottom - size.height)) } : at
+}
+
+door function itemsIn(window: int): int uses shell fails system.Missing {
+  const items = elementsWith(window, winDesktop.UIA_CONTROL_TYPE, winItems.VARIANT_INT, KIND_MENU_ITEM)
+  for (const item of items) {
+    winDesktop.comRelease(item)
+  }
+  return items.length
+}
+
+door function menuOpens(window: int, before: int): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + MENU_MS
+  while (itemsIn(window) <= before) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    winHands.pause(STEP_MS)
+  }
+  return true
+}
+
+door function menuAsked(aim: Aim): bool uses shell, clock fails system.Missing {
+  const before = itemsIn(aim.window)
+  const id = winDesktop.guid(IID_ELEMENT3)
+  const wide = winDesktop.outPointer(aim.element, 0, [id])
+  system.release(id)
+  const asked = wide != 0 && system.call(winDesktop.method(wide, SHOW_MENU), "p>i", [wide]) >= 0
+  winDesktop.comRelease(wide)
+  if (asked && menuOpens(aim.window, before)) {
+    return true
+  }
+  takeAim(null)
+  lend(aim.pid, aim.window)
+  const loan = loanNow()
+  keepLoan(loan == null ? null : { ...loan, items: before })
+  return false
+}
+
+door function shutsOnPress(into: int, window: int): bool uses shell fails system.Missing {
+  return into != window && className(into).startsWith(FIREFOX_PREFIX)
+}
+
+door function pressedInside(list: int, at: desktopDriver.DesktopPoint): bool uses shell fails system.Missing {
+  const id = winDesktop.guid(IID_ACCESSIBLE)
+  const out = system.memory(VARIANT_BYTES)
+  let holder = system.call(winDesktop.fn(OLEACC, "AccessibleObjectFromWindow"), "pppp>i", [list, OBJID_CLIENT, id, out]) == 0 ? system.word(out, 8) : 0
+  let inner = holder
+  for (let step = 0; inner != 0 && step < CLIMB; step += 1) {
+    system.setWord(out, 2, 0)
+    system.call(winDesktop.method(holder, ACCESSIBLE_HIT_TEST), "pppp>i", [holder, Math.round(at.x), Math.round(at.y), out])
+    const found = system.word(out, 2) == VARIANT_OBJECT ? system.word(out + 8, 8) : 0
+    inner = found == 0 ? 0 : winDesktop.outPointer(found, 0, [id])
+    winDesktop.comRelease(found)
+    if (inner != 0) {
+      winDesktop.comRelease(holder)
+      holder = inner
+    }
+  }
+  const pressed = holder != 0 && system.word(out, 2) == winItems.VARIANT_INT && system.call(winDesktop.method(holder, ACCESSIBLE_DEFAULT_ACT), "pp>i", [holder, out]) == 0
+  winDesktop.comRelease(holder)
+  system.release(out)
+  system.release(id)
+  return pressed
+}
+
+door function menuHome(window: int, known: int[], at: desktopDriver.DesktopPoint) uses shell, clock fails system.Missing {
+  const end = clock.awake() + MENU_MS
+  let menu: int | null = null
+  while (menu == null && clock.awake() < end) {
+    winHands.pause(STEP_MS)
+    menu = popups(window).find(shown => !known.includes(shown))
+  }
+  if (menu == null) {
+    return
+  }
+  broughtHome(menu, at)
+}
+
+let due: Due | null = null
+
+door function dueNow(): Due | null {
+  return due
+}
+
+door function keepDue(next: Due | null) {
+  due = next
+}
+
+door function menuDue() uses shell, clock fails system.Missing {
+  const last = dueNow()
+  if (last == null) {
+    return
+  }
+  if (clock.awake() >= last.until || handsNow().pointed) {
+    keepDue(null)
+    return
+  }
+  const menu = popups(last.window).find(shown => !last.known.includes(shown))
+  if (menu == null) {
+    return
+  }
+  keepDue(null)
+  broughtHome(menu, last.at)
+}
+
+door function broughtHome(menu: int, at: desktopDriver.DesktopPoint) uses shell fails system.Missing {
+  const bounds = winDesktop.windowBounds(menu)
+  const cursor = winDesktop.cursor() catch (e: winDesktop.WinFault) {
+    return
+  }
+  if (bounds == null || !holds(bounds, cursor) || holds(bounds, at)) {
+    return
+  }
+  const place = inBounds({ x: bounds.x + at.x - cursor.x, y: bounds.y + at.y - cursor.y }, bounds)
+  system.call(user("SetWindowPos"), "ppppppp>i", [menu, 0, Math.round(place.x), Math.round(place.y), 0, 0, SWP_MOVE])
+}
+
+door function tapped(pid: int, window: int, at: desktopDriver.DesktopPoint): bool uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  guard(pid, window)
+  draws(window)
+  const into = overlay(window, at)
+  const spot = childAt(into, at)
+  if (!takes(className(spot.window))) {
+    return false
+  }
+  roused(window)
+  if (shutsOnPress(into, window)) {
+    return pressedInside(into, at)
+  }
+  takeAim({ pid, window, into, to: spot.window, flags: 0, element: 0, wheel: null })
+  try {
+    click(at, "left", 1)
+  } finally {
+    takeAim(null)
+  }
+  return true
+}
+
+door function holdsPage(window: int): bool uses shell fails system.Missing {
+  return className(window).startsWith(CHROMIUM_PREFIX) && winRows.childWindows(window).some(child => className(child) == PAGE_CLASS && system.call(user("IsWindowVisible"), "p>i", [child]) != 0)
+}
+
+door function sent(spot: Spot, messages: Message[]) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  delivered(spot.window, messages, className(spot.window).startsWith(HELD_PREFIX))
+}
+
+let pull: Message[] = []
+
+door function pullNow(): Message[] {
+  return pull
+}
+
+door function keepPull(next: Message[]) {
+  pull = next
+}
+
+door function pulled(to: int, messages: Message[]) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  keepPull([])
+  delivered(to, messages.slice(0, PULL_FIRST), false)
+  winHands.pause(PULL_MS)
+  itemLeft()
+  delivered(to, messages.slice(PULL_FIRST), false)
+}
+
+door function move(at: desktopDriver.DesktopPoint) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const aim = aimOf()
+  const spot = spotFor(aim, at)
+  const held = hoverNow()
+  if (winFrame.shiftedTo(at)) {
+    return
+  }
+  const message = mouse(WM_MOUSEMOVE, aim.flags | (held == null ? 0 : held.buttons), spot)
+  if (pullNow().length > 0) {
+    keepPull([...pullNow(), message].slice(0, PULL_MOST))
+  } else {
+    sent(spot, [message])
+  }
+}
+
+door function drag(at: desktopDriver.DesktopPoint) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  move(at)
+  itemLeft()
+}
+
+door function itemDrags(thread: int): bool uses shell fails system.Missing {
+  const capture = seatOf(thread).capture
+  return capture != 0 && className(capture) == SYSTEM_DRAG_CLASS
+}
+
+door function itemHeldBy(held: Hover): int uses shell fails system.Missing {
+  const thread = threadOf(held.into)
+  return itemDrags(thread) ? seatOf(thread).capture : 0
+}
+
+door function carries(waitMs: int): bool uses shell, clock fails system.Missing {
+  const held = target == null ? null : hoverNow()
+  if (held == null || held.buttons == 0) {
+    winHands.pause(waitMs)
+    return false
+  }
+  const name = className(held.into)
+  const end = clock.awake() + (target?.whole == true || DRAWS_AT_ONCE.some(prefix => name.startsWith(prefix)) ? 0 : waitMs)
+  while (itemHeldBy(held) == 0) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    winHands.pause(STEP_MS)
+  }
+  return true
+}
+
+door function itemLeft() uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const held = hoverNow()
+  if (held == null || held.buttons == 0) {
+    return
+  }
+  const capture = itemHeldBy(held)
+  if (capture != 0) {
+    delivered(capture, [{ code: WM_KEYDOWN, wide: winDesktop.VK_ESCAPE, long: 1, down: [winDesktop.VK_ESCAPE] }], false)
+    keepHover({ window: held.window, into: held.into, buttons: 0 })
+    fail winDesktop.WinFault { note: nativeHost.ITEM_DRAG }
+  }
+}
+
+door function button(which: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint, count: int) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const aim = aimOf()
+  const spot = spotFor(aim, at)
+  const before = hoverNow()
+  const buttons = before != null && before.window == aim.window ? before.buttons : 0
+  const flag = buttonFlag(which)
+  if (!down && (buttons & flag) == 0) {
+    return
+  }
+  const after = down ? buttons | flag : buttons & ~flag
+  const hit = down && which == "left" ? winFrame.partAt(spot.window, at) : 0
+  const shifts = down ? winFrame.ownPart(hit) && winFrame.grabbed(spot.window, hit, at) : winFrame.shiftedTo(at)
+  if (shifts) {
+    if (!down) {
+      winFrame.keepShift(null)
+    }
+    keepHover({ window: aim.window, into: spot.window, buttons: after })
+    return
+  }
+  const messages = [mouse(WM_MOUSEMOVE, aim.flags | buttons, spot), mouse(buttonMessage(which, down, count % 2 == 0), aim.flags | after, spot)]
+  if (!down && pullNow().length > 0) {
+    pulled(spot.window, [...pullNow(), ...messages])
+  } else if (down && aim.whole == true) {
+    keepPull(messages)
+  } else {
+    sent(spot, messages)
+  }
+  keepHover({ window: aim.window, into: spot.window, buttons: after })
+}
+
+function asksWhere(name: string, which: desktopDriver.DesktopButton): bool {
+  const base = baseClass(name)
+  return base == winItems.TREE_CLASS || (base == winRows.LIST_CLASS && which == "left")
+}
+
+door function click(at: desktopDriver.DesktopPoint, which: desktopDriver.DesktopButton, count: int): bool uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  const aim = aimOf()
+  if (aim.element != 0 && which == "right") {
+    return menuAsked(aim)
+  }
+  if (aim.element != 0) {
+    mustBeEnabled(aim.element)
+    unlock()
+    if (asksPointer(aim.pid, aim.window, className(aim.to))) {
+      handRests()
+      pointAt(at)
+    }
+    const took = acted(aim.element)
+    pointBack()
+    frontBack()
+    if (!took) {
+      fail winDesktop.WinFault { note: "the element did not take the press" }
+    }
+    return true
+  }
+  if (aim.shuts == true) {
+    const took = which == "left" && count == 1 && pressedInside(aim.into, at)
+    if (!took) {
+      takeAim(null)
+      lend(aim.pid, aim.window)
+    }
+    return took
+  }
+  const spot = spotFor(aim, at)
+  const hit = winFrame.partAt(spot.window, at)
+  if (winFrame.ownPart(hit) && winFrame.pressed(spot.window, hit, at, which, count)) {
+    keepHover({ window: aim.window, into: aim.into, buttons: 0 })
+    return true
+  }
+  const name = className(spot.window)
+  const asks = asksPointer(aim.pid, aim.window, name)
+  if (which == "left" && count == 1 && aim.flags == 0 && name.startsWith(FORMS_PREFIX) && baseClass(name) == "button" && rootAt(at) != aim.into) {
+    delivered(spot.window, [{ code: BM_CLICK, wide: 0, long: 0, down: [] }], false, null, asks ? at : null)
+  } else {
+    const flag = buttonFlag(which)
+    let release = mouse(buttonMessage(which, false, false), aim.flags, spot)
+    if (asksWhere(name, which) && !name.startsWith(FORMS_PREFIX)) {
+      release.whenHeld = placed({ window: spot.window, x: Math.round(at.x), y: Math.round(at.y) })
+    }
+    const hovered = name.startsWith(FORMS_PREFIX) && HOVERED.includes(baseClass(name))
+    const covered = hovered && rootAt(at) != aim.into ? aim.into : 0
+    const known = popups(aim.window)
+    for (let n = 1; n <= count; n += 1) {
+      const press = [mouse(WM_MOUSEMOVE, aim.flags, spot), mouse(buttonMessage(which, true, n % 2 == 0), aim.flags | flag, spot), release]
+      winHands.pause(n == 1 ? 0 : AGAIN_MS)
+      const strike = hovered || name.startsWith(QT_PREFIX) ? { covered, down: heldKeys(aim.flags | flag) } : null
+      delivered(spot.window, press, strike == null && name.startsWith(HELD_PREFIX), strike, asks ? at : null)
+    }
+    if (which == "right") {
+      menuHome(aim.window, known, at)
+    } else {
+      keepDue({ window: aim.window, known, at, until: clock.awake() + MENU_DUE_MS })
+    }
+  }
+  keepHover({ window: aim.window, into: spot.window, buttons: 0 })
+  return true
+}
+
+door function scroll(at: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const aim = aimOf()
+  if (aim.element != 0) {
+    scrolled(aim.element, deltaX, deltaY)
+    return
+  }
+  const spot = spotFor(aim, at)
+  const seen = aim.wheel ?? at
+  const screen = ((Math.round(seen.y) & 0xffff) << 16) | (Math.round(seen.x) & 0xffff)
+  const turns = desktopWheel.turnsOf(deltaX, deltaY)
+  for (let turn = 0; turn < turns.length; turn += 1) {
+    const { x, y } = turns[turn]
+    let messages: Message[] = []
+    if (y != 0) {
+      messages.push({ code: WM_MOUSEWHEEL, wide: (((-y * winDesktop.WHEEL_DELTA) & 0xffff) << 16) | aim.flags, long: screen, down: heldKeys(aim.flags) })
+    }
+    if (x != 0) {
+      messages.push({ code: WM_MOUSEHWHEEL, wide: (((x * winDesktop.WHEEL_DELTA) & 0xffff) << 16) | aim.flags, long: screen, down: heldKeys(aim.flags) })
+    }
+    if (aim.lifted == true) {
+      delivered(spot.window, messages, false, { covered: aim.into, down: heldKeys(aim.flags) })
+    } else {
+      sent(spot, messages)
+    }
+    if (turn + 1 < turns.length) {
+      winHands.pause(desktopWheel.GAP_MS)
+    }
+  }
+}
+
+door function keysTo(window: int): int uses shell fails system.Missing {
+  const seat = seatOf(threadOf(window))
+  const held = hoverNow()
+  const last = className(window) == EXPLORER_CLASS ? null : fieldNow()
+  if (within(window, seat.focus) || (seat.focus != 0 && popups(window).some(shown => within(shown, seat.focus)))) {
+    return seat.focus
+  }
+  if (held != null && held.window == window && shows(held.into)) {
+    return held.into
+  }
+  return last != null && last.window == window && shows(last.focus) ? last.focus : window
+}
+
+door function shows(control: int): bool uses shell fails system.Missing {
+  return standing(control) && system.call(user("IsWindowVisible"), "p>i", [control]) != 0
+}
+
+function stateKeys(active: desktopDriver.DesktopModifier[]): int[] {
+  let keys: int[] = []
+  for (const modifier of active) {
+    if (modifier == "shift") {
+      keys.push(0x10, 0xa0)
+    } else if (modifier == "control") {
+      keys.push(0x11, 0xa2)
+    } else if (modifier == "alt") {
+      keys.push(0x12, 0xa4)
+    } else {
+      keys.push(0x5b)
+    }
+  }
+  return keys
+}
+
+door function keyMessage(code: int, down: bool, alt: bool, held: int[]): Message uses shell fails system.Missing {
+  const scan = system.call(user("MapVirtualKeyW"), "pp>u", [code, 0]) & 0xff
+  const long = 1 | (scan << 16) | (EXTENDED_KEYS.includes(code) ? 1 << 24 : 0) | (alt ? 1 << 29 : 0) | (down ? 0 : 0xc0000000)
+  return { code: alt ? (down ? WM_SYSKEYDOWN : WM_SYSKEYUP) : (down ? WM_KEYDOWN : WM_KEYUP), wide: code, long, down: down ? [...held, code] : held }
+}
+
+door function atRest(window: int): nativeHost.Frame | null uses shell, clock fails system.Missing {
+  try {
+    const stands = pictured(window)
+    const width = nativeHost.settleWidth(stands)
+    const height = max(1, Math.trunc(stands.height * width / stands.width))
+    const first = look(window, width, height)
+    winHands.pause(REST_MS)
+    const second = look(window, width, height)
+    return first.bytes == second.bytes ? { width, height, bytes: first.bytes } : null
+  } catch (e: winDesktop.WinFault) {
+    return null
+  }
+}
+
+door function heard(aim: Aim): bool uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const before = aim.before
+  if (before == null) {
+    return true
+  }
+  const end = clock.awake() + HEARD_MS
+  while (clock.awake() < end) {
+    winHands.pause(STEP_MS)
+    if (nativeHost.changedRows(before, { ...before, bytes: look(aim.window, before.width, before.height).bytes }) == null) {
+      continue
+    }
+    takeAim({ ...aim, before: null })
+    return true
+  }
+  takeAim(null)
+  lend(aim.pid, aim.window, true)
+  return false
+}
+
+door function key(name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const aim = aimOf()
+  if (!down && !standing(aim.window)) {
+    return
+  }
+  const found = winDesktop.virtualKey(name)
+  const own = desktopKeys.modifierOf(name)
+  let state = active.filter(modifier => modifier != own)
+  if ((shifted || found[1] == 1) && own == null && !state.includes("shift")) {
+    state.push("shift")
+  }
+  delivered(keysTo(aim.window), [keyMessage(found[0], down, state.includes("alt") && own == null, stateKeys(state))], false)
+}
+
+door function typeChar(character: string): bool uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const aim = aimOf()
+  const to = aim.to == 0 ? keysTo(aim.window) : aim.to
+  const lines = winDesktop.multiline(to) && !baseClass(className(to)).startsWith("richedit")
+  if (!lines && LINE_KEYS.includes(character)) {
+    const code = character == "\t" ? winDesktop.VK_TAB : winDesktop.VK_RETURN
+    delivered(to, [keyMessage(code, true, false, []), keyMessage(code, false, false, [])], false)
+    return true
+  }
+  const point = character == "\n" ? 0x0d : character.codePointAt(0)
+  const units = point > 0xffff ? [0xd800 + ((point - 0x10000) >> 10), 0xdc00 + ((point - 0x10000) & 0x3ff)] : [point]
+  if (!className(to).startsWith(CHROMIUM_PREFIX)) {
+    const halves: Message[] = units.map(unit => ({ code: WM_CHAR, wide: unit, long: 1, down: [] }))
+    const whole: Message = { code: WM_KEYDOWN, wide: VK_PACKET, long: 1, down: [], behind: [...halves, { code: WM_KEYUP, wide: VK_PACKET, long: 0xc0000001, down: [] }] }
+    delivered(to, halves.length > 1 && className(to) == GECKO_CLASS ? [whole] : halves, false)
+    return heard(aim)
+  }
+  keepLetters(`${lettersNow()}${character}`.slice(-LETTERS_KEPT))
+  for (const unit of units) {
+    told(to, WM_KEYDOWN, VK_PACKET, 1)
+    told(to, WM_CHAR, unit, 1)
+    told(to, WM_KEYUP, VK_PACKET, 0xc0000001)
+  }
+  return true
+}
+
+door function choiceTold(box: int) uses shell fails system.Missing {
+  if (box == 0 || baseClass(className(box)) != "combobox" || (system.call(user("GetWindowLongPtrW"), "pp>p", [box, GWL_STYLE]) & CBS_KIND) != CBS_DROPDOWNLIST) {
+    return
+  }
+  const parent = system.call(user("GetAncestor"), "pp>p", [box, GA_PARENT])
+  const id = system.call(user("GetDlgCtrlID"), "p>i", [box]) & 0xffff
+  for (const word of [CBN_SELENDOK, CBN_SELCHANGE]) {
+    system.call(user("PostMessageW"), "pppp>i", [parent, WM_COMMAND, (word << 16) | id, box])
+  }
+}
+
+door function told(to: int, code: int, wide: int, long: int) uses shell fails system.Missing | winDesktop.WinFault {
+  const result = system.memory(8)
+  const answered = system.call(user("SendMessageTimeoutW"), "ppppppp>p", [to, code, wide, long, SMTO_ABORTIFHUNG, BUSY_MS, result]) != 0
+  system.release(result)
+  if (!answered) {
+    fail winDesktop.WinFault { note: nativeHost.NO_ANSWER }
+  }
+}
+
+door function blockedBy(window: int): string uses shell fails system.Missing {
+  const dialog = system.call(user("GetWindow"), "pp>p", [window, GW_ENABLEDPOPUP])
+  const title = dialog == 0 || dialog == window ? null : winDesktop.windowTitle(dialog)
+  return nativeHost.dialogFirst(title)
+}
+
+door function aimQueue(ask: nativeHost.HostAsk, window: int, place: desktopDriver.DesktopPoint): bool uses shell fails system.Missing {
+  const into = overlay(window, place)
+  const to = ask.method == "typeText" ? keysTo(window) : childAt(into, place).window
+  if (!takes(className(to))) {
+    return false
+  }
+  takeAim({ pid: ask.pid, window, into, to, flags: 0, element: 0, wheel: ask.method == "scroll" ? place : null, queued: true })
+  return true
+}
+
+door function aim(ask: nativeHost.HostAsk, held: desktopDriver.DesktopModifier[], place: desktopDriver.DesktopPoint): bool uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  const pid = ask.pid
+  const window = ask.window ?? 0
+  if (ask.queued == true) {
+    return aimQueue(ask, window, place)
+  }
+  if (!standing(window) || winDesktop.ownerOf(window) != pid || system.call(user("IsIconic"), "p>i", [window]) != 0 || system.call(user("IsHungAppWindow"), "p>i", [window]) != 0) {
+    return false
+  }
+  if (system.call(user("IsWindowEnabled"), "p>i", [window]) == 0) {
+    fail winDesktop.WinFault { note: blockedBy(window) }
+  }
+  winDesktop.enterDpi()
+  guard(pid, window)
+  if (!OPENS_NOTHING.includes(ask.method)) {
+    keepPerson({ ...personNow(), opened: clock.awake() })
+  }
+  draws(window)
+  if (nativeHost.KEY_METHODS.includes(ask.method)) {
+    const own = className(window)
+    const to = keysTo(window)
+    if (own == EXPLORER_CLASS || (activeOnly(own) && (to == window || within(window, to))) || to == window || ask.modifiers.includes("alt") || ask.key == "f10" || (own.startsWith(QT_PREFIX) && (held.length > 0 || ask.modifiers.length > 0))) {
+      wake(window)
+      focusCame(window, FOCUS_SET_MS)
+    }
+    if (own == EXPLORER_CLASS && !staysInField(ask)) {
+      keepField(null)
+    }
+    const name = className(keysTo(window))
+    if (KEYLESS.some(prefix => name.startsWith(prefix))) {
+      const core = winNames.coreOf(window)
+      const before = core == 0 || ask.method != "typeText" || held.length > 0 || LINE_KEYS.some(end => ask.text.includes(end)) || hasField(core) ? null : atRest(window)
+      if (before == null) {
+        lend(pid, window, true)
+        return false
+      }
+      takeAim({ pid, window, into: window, to: core, flags: 0, element: 0, wheel: null, queued: true, before })
+      return true
+    }
+    takeAim({ pid, window, into: window, to: 0, flags: 0, element: 0, wheel: null })
+    return true
+  }
+  if (ask.method == "mouseMove") {
+    lend(pid, window)
+    const loan = loanNow()
+    keepLoan(loan == null ? null : { ...loan, points: true })
+    return false
+  }
+  const flags = flagsOf(held)
+  const pressed = hoverNow()
+  if (pressed != null && pressed.window == window && pressed.buttons != 0) {
+    takeAim({ pid, window, into: window, to: pressed.into, flags, element: 0, wheel: null })
+    return true
+  }
+  const at = ask.method == "drag" ? ask.from ?? place : place
+  const over = overlay(window, at)
+  const into = over != window && beneath(ask, window, over, at) ? window : over
+  const spot = islandOr(ask, into, at, childAt(into, at))
+  const name = className(spot.window)
+  if (name == FILES_CLASS || activeOnly(name) || (ask.method != "scroll" && into == window && standard(name) && !name.startsWith(FORMS_PREFIX))) {
+    wake(window)
+  }
+  if (ask.method == "scroll") {
+    const wheel = wheelPlace(name, into, at)
+    const page = name.startsWith(CHROMIUM_PREFIX)
+    const element = wheel != null ? 0 : page ? scrollableSoon(into, at) : scrollable(into, at)
+    if (wheel == null && element == 0) {
+      const lifted = takes(name) && !name.startsWith(HELD_PREFIX)
+      if (lifted) {
+        takeAim({ pid, window, into, to: spot.window, flags, element, wheel: at, lifted })
+      }
+      return lifted
+    }
+    takeAim({ pid, window, into, to: spot.window, flags, element, wheel })
+    return true
+  }
+  const part = ask.method == "drag" || (ask.method == "click" && inPersonsThread(window)) ? hitAt(spot.window, at) : 0
+  const lent = ask.method == "drag" ? part == winFrame.HIT_UPRIGHT || part == winFrame.HIT_ACROSS || (COVERED_SLEEPERS.some(prefix => name.startsWith(prefix)) ? pullsPart(into, at) || pullsTab(into, at, ask.to, name.startsWith(CHROMIUM_PREFIX)) : !winFrame.ownPart(part) && (carriedAt(into, at) != null || asksPointer(pid, window, name))) : part == winFrame.HIT_MENU_BAR
+  if (lent) {
+    lend(pid, window)
+    const loan = loanNow()
+    keepLoan(loan == null ? null : { ...loan, carries: ask.method == "drag" })
+    return false
+  }
+  const single = ask.method == "click" && ask.clicks == 1 && held.length == 0
+  const plain = single && ask.button == "left"
+  const shuts = shutsOnPress(into, window)
+  const shared = takes(name) && inPersonsThread(window)
+  const touched = plain && (!takes(name) || name.startsWith(HELD_PREFIX) || shared) ? touchable(ask, into, at) : single && ask.button == "right" && !takes(name) ? pointedOut(ask, into, at) : 0
+  const opens = ask.button == "right" || (touched != 0 && winDesktop.hasPattern(touched, UIA_EXPAND_COLLAPSE_PATTERN))
+  const element = shared && touched != 0 && !pressable(touched, opens) ? 0 : touched
+  if (element == 0) {
+    winDesktop.comRelease(touched)
+  }
+  if (element == 0 && (!takes(name) || (shuts && ask.method != "click")) && !(ask.method == "drag" && winFrame.shifts(part))) {
+    lend(pid, window)
+    const loan = loanNow()
+    keepLoan(loan == null ? null : { ...loan, island: plain && name.startsWith(ISLAND_PREFIX) ? spot.window : null })
+    return false
+  }
+  if (element == 0) {
+    borrow(pid, window, opens)
+  } else if (shared) {
+    winHands.hold()
+  }
+  takeAim({ pid, window, into, to: spot.window, flags, element, wheel: null, whole: ask.method == "drag" && name.startsWith(JAVA_PREFIX), shuts })
+  return true
+}
+
+door function inPersonsThread(window: int): bool uses shell fails system.Missing {
+  const front = frontWindow()
+  return front != 0 && front != window && threadOf(front) == threadOf(window)
+}
+
+door function pressable(element: int, opens: bool): bool uses shell {
+  const kind = winDesktop.outInt(element, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) ?? 0
+  return ROW_KINDS.includes(kind) || (PRESSED_KINDS.includes(kind) && !opens)
+}
+
+door function mustBeEnabled(element: int) uses shell, clock fails winDesktop.WinFault {
+  const end = clock.awake() + nativeHost.READY_MS
+  while (winDesktop.outBool(element, winDesktop.ELEMENT_CURRENT_ENABLED) == false) {
+    if (clock.awake() >= end) {
+      fail winDesktop.WinFault { note: nativeHost.DISABLED }
+    }
+    winHands.pause(nativeHost.READY_POLL_MS)
+  }
+}
+
+door function acts(element: int): bool uses shell {
+  return ACTIONS.some(pattern => winDesktop.hasPattern(element, pattern))
+}
+
+door function pointedOut(ask: nativeHost.HostAsk, into: int, at: desktopDriver.DesktopPoint): int uses shell, clock fails system.Missing {
+  const wanted = ask.element
+  if (wanted == null) {
+    return winDesktop.elementAt(into, at)
+  }
+  return winDesktop.uniqueElement(ask.pid, wanted, ask.window ?? 0) catch (e: winDesktop.WinFault) {
+    return 0
+  }
+}
+
+door function islandAt(into: int, at: desktopDriver.DesktopPoint, below: int): int uses shell fails system.Missing {
+  let child = system.call(user("GetWindow"), "pp>p", [into, GW_CHILD])
+  while (child != 0) {
+    const shown = system.call(user("IsWindowVisible"), "p>i", [child]) != 0 && className(child).startsWith(ISLAND_PREFIX)
+    if (shown && !within(child, below) && holds(winDesktop.windowBounds(child), at)) {
+      return child
+    }
+    child = system.call(user("GetWindow"), "pp>p", [child, GW_HWNDNEXT])
+  }
+  return 0
+}
+
+door function islandOr(ask: nativeHost.HostAsk, into: int, at: desktopDriver.DesktopPoint, spot: Spot): Spot uses shell, clock fails system.Missing {
+  const island = islandAt(into, at, spot.window)
+  let element = island == 0 ? 0 : pointedOut(ask, into, at)
+  let own = 0
+  for (let step = 0; element != 0 && own == 0 && step < CLIMB; step += 1) {
+    own = winDesktop.outPointer(element, winDesktop.ELEMENT_CACHED_WINDOW_HANDLE, [])
+    const above = own == 0 ? winDesktop.parentOf(element) : 0
+    winDesktop.comRelease(element)
+    element = above
+  }
+  winDesktop.comRelease(element)
+  return own != 0 && within(island, own) ? inside(island, at) : spot
+}
+
+door function beneath(ask: nativeHost.HostAsk, window: int, over: int, at: desktopDriver.DesktopPoint): bool uses shell, clock fails system.Missing {
+  const wanted = ask.element
+  if (wanted == null || ask.method != "click") {
+    return false
+  }
+  const shown = winDesktop.elementAt(over, at)
+  const name = shown == 0 ? null : winDesktop.outBstr(shown, winDesktop.ELEMENT_CACHED_NAME)
+  winDesktop.comRelease(shown)
+  if ((name ?? "").trim() == (wanted.title ?? wanted.value ?? "").trim()) {
+    return false
+  }
+  let element = winDesktop.uniqueElement(ask.pid, wanted, window) catch (e: winDesktop.WinFault) {
+    return false
+  }
+  const found = element != 0
+  let choice = false
+  for (let step = 0; element != 0 && !choice && step < CHOICE_STEPS; step += 1) {
+    const above = winDesktop.parentOf(element)
+    winDesktop.comRelease(element)
+    element = above
+    choice = element != 0 && winDesktop.outInt(element, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) == winFields.KIND_COMBO_BOX
+  }
+  winDesktop.comRelease(element)
+  return found && !choice
+}
+
+door function touchable(ask: nativeHost.HostAsk, into: int, at: desktopDriver.DesktopPoint): int uses shell, clock fails system.Missing {
+  let element = pointedOut(ask, into, at)
+  for (let step = 0; element != 0 && step < CLIMB; step += 1) {
+    if (acts(element)) {
+      return element
+    }
+    const kind = winDesktop.outInt(element, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) ?? 0
+    const above = winDesktop.UNTOUCHED_KINDS.includes(kind) ? 0 : winDesktop.parentOf(element)
+    winDesktop.comRelease(element)
+    element = above
+  }
+  winDesktop.comRelease(element)
+  return 0
+}
+
+door function placeInSight(window: int): desktopDriver.DesktopPoint | null uses shell fails system.Missing {
+  const bounds = winDesktop.windowBounds(window)
+  if (bounds == null) {
+    return null
+  }
+  for (const row of SIGHT_PARTS) {
+    for (const column of SIGHT_PARTS) {
+      const place = { x: bounds.x + bounds.width * column, y: bounds.y + TOOLBAR_PX + (bounds.height - TOOLBAR_PX) * row }
+      if (rootAt(place) == window) {
+        return place
+      }
+    }
+  }
+  return null
+}
+
+door function wheelPlace(name: string, into: int, at: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint | null uses shell fails system.Missing {
+  if (!takes(name) || name.startsWith(HELD_PREFIX)) {
+    return null
+  }
+  return standard(name) || name.startsWith(QT_PREFIX) || name.startsWith(JAVA_PREFIX) || rootAt(at) == into ? at : null
+}
+
+door function announce(event: int) uses shell fails system.Missing {
+  if (heraldNow() == 0) {
+    const name = winDesktop.wide(THUMBNAIL_CLASS)
+    const made = system.memory(WINDOW_CLASS_BYTES)
+    system.setWord(made + 8, 8, user("DefWindowProcW"))
+    system.setWord(made + 64, 8, name)
+    system.call(user("RegisterClassW"), "p>u", [made])
+    keepHerald(system.call(user("CreateWindowExW"), "pppppppppppp>p", [0, name, 0, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, 0, 0]))
+    system.release(made)
+    system.release(name)
+  }
+  system.call(user("NotifyWinEvent"), "pppp>v", [event, heraldNow(), 0, 0])
+}
+
+door function draws(window: int) uses shell, clock fails system.Missing {
+  const name = className(window)
+  if (!COVERED_SLEEPERS.some(prefix => name.startsWith(prefix)) || frontWindow() == window || placeInSight(window) != null) {
+    return
+  }
+  announce(EVENT_OBJECT_SHOW)
+  if (!paintedNow().includes(window)) {
+    keepPainted([window, ...paintedNow()].slice(0, PAINTED_KEPT))
+    winHands.pause(FIRST_DRAWN_MS)
+  }
+}
+
+door function elementsWith(into: int, property: int, kind: int, value: int): int[] uses shell fails system.Missing {
+  const reader = winDesktop.automationClient() catch (e: winDesktop.WinFault) {
+    return []
+  }
+  const request = winDesktop.outPointer(reader.api, winDesktop.AUTOMATION_CACHE_REQUEST, [])
+  const every = winDesktop.outPointer(reader.api, AUTOMATION_RAW_CONDITION, [])
+  if (request != 0) {
+    system.call(winDesktop.method(request, winDesktop.CACHE_ADD_PROPERTY), "pp>i", [request, winDesktop.UIA_BOUNDING_RECTANGLE])
+    system.call(winDesktop.method(request, CACHE_PUT_FILTER), "pp>i", [request, every])
+  }
+  const yes = system.memory(VARIANT_BYTES)
+  system.setWord(yes, 2, kind)
+  system.setWord(yes + 8, 4, value)
+  const condition = winDesktop.outPointer(reader.api, AUTOMATION_PROPERTY_CONDITION, [property, yes])
+  system.release(yes)
+  const root = request == 0 ? 0 : winDesktop.outPointer(reader.api, winDesktop.AUTOMATION_FROM_HANDLE_CACHED, [into, request])
+  const found = root == 0 || condition == 0 ? 0 : winDesktop.outPointer(root, winDesktop.ELEMENT_FIND_ALL_CACHED, [winDesktop.TREE_SCOPE_SUBTREE, condition, request])
+  for (const used of [root, condition, every, request]) {
+    winDesktop.comRelease(used)
+  }
+  return winDesktop.listOf(found)
+}
+
+door function hasField(window: int): bool uses shell fails system.Missing {
+  const fields = elementsWith(window, winDesktop.UIA_CONTROL_TYPE, winItems.VARIANT_INT, winDesktop.KIND_EDIT)
+  for (const field of fields) {
+    winDesktop.comRelease(field)
+  }
+  return fields.length > 0
+}
+
+door function moves(element: int): bool uses shell {
+  const pattern = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winDesktop.UIA_SCROLL_PATTERN, winDesktop.IID_SCROLL_PATTERN)
+  const free = pattern != 0 && ((winDesktop.outBool(pattern, SCROLL_CURRENT_SCROLLABLE) ?? false) || (winDesktop.outBool(pattern, SCROLL_CURRENT_SCROLLABLE + 1) ?? false))
+  winDesktop.comRelease(pattern)
+  return free
+}
+
+door function scrollable(into: int, at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  let best = 0
+  let size = 0.0
+  for (const element of elementsWith(into, UIA_SCROLLS, VARIANT_BOOL, TRUE_WORD)) {
+    const frame = winDesktop.rectFrame(winDesktop.outRect(element, winDesktop.ELEMENT_CACHED_BOUNDS))
+    const area = frame == null ? 0.0 : frame.width * frame.height
+    if (holds(frame, at) && (best == 0 || area < size) && moves(element)) {
+      winDesktop.comRelease(best)
+      best = element
+      size = area
+    } else {
+      winDesktop.comRelease(element)
+    }
+  }
+  return best
+}
+
+door function scrollableSoon(into: int, at: desktopDriver.DesktopPoint): int uses shell, clock fails system.Missing {
+  let element = scrollable(into, at)
+  if (element != 0 || wheeledNow() == into) {
+    return element
+  }
+  const reader = winDesktop.automationClient() catch (e: winDesktop.WinFault) {
+    return 0
+  }
+  winDesktop.comRelease(winDesktop.outPointer(reader.api, winDesktop.AUTOMATION_FROM_HANDLE_CACHED, [into, reader.whole]))
+  const end = clock.awake() + PAGE_ROWS_MS
+  while (element == 0 && clock.awake() < end) {
+    winHands.pause(PAGE_ROWS_POLL_MS)
+    element = scrollable(into, at)
+  }
+  keepWheeled(element == 0 ? into : 0)
+  return element
+}
+
+door function real(object: int, slot: int): float uses shell {
+  const out = system.memory(8)
+  const status = system.call(winDesktop.method(object, slot), "pp>i", [object, out])
+  const value = status == 0 ? system.real(out, 8) : NO_SCROLL
+  system.release(out)
+  return value
+}
+
+function scrolledTo(now: float, view: float, side: float, delta: int): float {
+  const whole = view <= 0.0 || view >= 100.0 ? 0.0 : side * 100.0 / view - side
+  return whole <= 0.0 || delta == 0 ? NO_SCROLL : Math.min(Math.max(now + (0.0 + delta) * NOTCH_PX * 100.0 / whole, 0.0), 100.0)
+}
+
+door function scrolled(element: int, deltaX: int, deltaY: int) uses shell fails system.Missing | winDesktop.WinFault {
+  const pattern = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winDesktop.UIA_SCROLL_PATTERN, winDesktop.IID_SCROLL_PATTERN)
+  const frame = winDesktop.elementFrame(element)
+  if (pattern == 0 || frame == null) {
+    winDesktop.comRelease(pattern)
+    fail winDesktop.WinFault { note: nativeHost.SCROLL_UNSUPPORTED }
+  }
+  const across = scrolledTo(real(pattern, SCROLL_CURRENT), real(pattern, SCROLL_CURRENT_VIEW), frame.width, deltaX)
+  const down = scrolledTo(real(pattern, SCROLL_CURRENT + 1), real(pattern, SCROLL_CURRENT_VIEW + 1), frame.height, deltaY)
+  const status = system.call(winDesktop.method(pattern, SCROLL_TO), "pdd>i", [pattern], [across, down])
+  winDesktop.comRelease(pattern)
+  if (status < 0) {
+    fail winDesktop.WinFault { note: `the scroll was refused: ${winDesktop.systemMessage(status)}` }
+  }
+}
+
+door function carriedElement(into: int, at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  let element = winDesktop.elementAt(into, at)
+  for (let step = 0; element != 0 && step < CLIMB; step += 1) {
+    if (CARRIED_ROLES.includes(winDesktop.treeRow(element, 0).role)) {
+      return element
+    }
+    const above = winDesktop.parentOf(element)
+    winDesktop.comRelease(element)
+    element = above
+  }
+  winDesktop.comRelease(element)
+  return 0
+}
+
+door function carriedAt(into: int, at: desktopDriver.DesktopPoint): desktopDriver.DesktopTreeElement | null uses shell fails system.Missing {
+  const element = carriedElement(into, at)
+  const row = element == 0 ? null : winDesktop.treeRow(element, 0)
+  winDesktop.comRelease(element)
+  return row
+}
+
+door function pullsPart(into: int, at: desktopDriver.DesktopPoint): bool uses shell fails system.Missing {
+  const page = winRows.childWindows(into).find(child => className(child) == PAGE_CLASS && system.call(user("IsWindowVisible"), "p>i", [child]) != 0 && holds(winDesktop.windowBounds(child), at))
+  let element = winDesktop.elementAt(page ?? into, at)
+  let web = page != null
+  let item = false
+  let drawn = false
+  for (let step = 0; element != 0 && !item && step < PAGE_CLIMB; step += 1) {
+    const kind = winDesktop.outInt(element, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) ?? 0
+    if (DRAWN_KINDS.includes(kind)) {
+      winDesktop.comRelease(element)
+      return false
+    }
+    item = web && ITEM_KINDS.includes(kind)
+    drawn = drawn || kind == KIND_PICTURE
+    if (kind == KIND_DOCUMENT) {
+      web = true
+      break
+    }
+    const above = winDesktop.parentOf(element)
+    winDesktop.comRelease(element)
+    element = above
+  }
+  winDesktop.comRelease(element)
+  return web && (item || !drawn)
+}
+
+door function pullsTab(into: int, at: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint | null, sorts: bool): bool uses shell fails system.Missing {
+  const row = to == null ? null : carriedAt(into, at)
+  const frame = row == null || row.role != TAB_ROLE ? null : row.frame
+  return frame != null && to != null && (!sorts || to.y < frame.y - frame.height || to.y >= frame.y + frame.height * 2.0)
+}
+
+door function gripped(window: int, at: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint uses shell fails system.Missing {
+  const row = carriedAt(overlay(window, at), at)
+  const frame = row == null || row.role != "AXRow" ? null : row.frame
+  return frame == null || at.x - frame.x <= GRIP_PX ? at : { x: frame.x + GRIP_PX, y: at.y }
+}
+
+door function unaim() uses shell, clock {
+  takeAim(null)
+  wished = null
+  givenBack() catch {
+    keepLoan(null)
+  }
+  handsBack() catch {
+    keepLoan(null)
+  }
+}
+
+door function lentTo(owed: Loan, front: int): bool uses shell fails system.Missing {
+  return front == owed.window || ownedBy(front, owed.window)
+}
+
+door function broughtBy(owed: Loan, front: int): bool uses shell, clock fails system.Missing {
+  return front == 0 || lentTo(owed, front) || (front != owed.front && winDesktop.ownerOf(front) == winDesktop.ownerOf(owed.window) && !tookOver(owed) && !hisOwn(front, owed.front))
+}
+
+door function hisFront(): int uses shell, clock fails system.Missing {
+  const front = frontWindow()
+  const theirs = personNow()
+  if (front == 0) {
+    return standing(theirs.front) ? theirs.front : 0
+  }
+  return theirs.guarded && front != theirs.front && tookIt(front, theirs) ? theirs.front : front
+}
+
+door function lend(pid: int, window: int, keys: bool = false): bool uses shell, clock fails system.Missing {
+  const front = hisFront()
+  const cursor = winDesktop.cursor() catch (e: winDesktop.WinFault) {
+    return wish(pid, window)
+  }
+  const owed = loanNow()
+  if (owed == null || !owed.came || owed.window != window || !broughtBy(owed, front)) {
+    keepLoan(front == window ? null : { window, front, above: neighbour(window), cursor, came: false, input: 0, keys, items: ANY_ITEMS, known: null })
+  }
+  return wish(pid, window)
+}
+
+door function borrow(pid: int, window: int, opens: bool) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const known = opens ? popups(window) : null
+  if (inPersonsThread(window) && lend(pid, window)) {
+    summon(false)
+  }
+  const loan = loanNow()
+  keepLoan(loan == null ? null : { ...loan, known: known ?? loan.known })
+}
+
+door function lentRoad(pid: int, window: int, keys: bool): string | null uses shell, clock fails system.Missing | winDesktop.WinFault {
+  if (keys && inPersonsThread(window)) {
+    borrow(pid, window, false)
+    return nativeHost.ROAD_PROCESS
+  }
+  return lend(pid, window, keys) ? nativeHost.ROAD_POINTER : null
+}
+
+door function listOpens(window: int, known: int[]): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + MENU_MS
+  while (!popups(window).some(shown => !known.includes(shown))) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    winHands.pause(STEP_MS)
+  }
+  return true
+}
+
+door function lentOpen(): bool uses shell fails system.Missing {
+  const owed = loanNow()
+  return owed != null && owed.came && lentTo(owed, frontWindow())
+}
+
+door function lentInput() uses shell, clock fails system.Missing {
+  const owed = loanNow()
+  if (owed == null) {
+    return
+  }
+  const bid = handsNow().bid
+  noticed()
+  pressedSince([...POINTER_KEYS, ...BID_KEYS])
+  keepHands({ ...handsNow(), pointed: false, bid })
+  keepLoan({ ...owed, input: lastInput() })
+}
+
+door function tookOver(owed: Loan | null): bool uses shell, clock fails system.Missing {
+  noticed()
+  return handsNow().pointed && lastInput() - (owed?.input ?? 0) > OWN_INPUT_MS
+}
+
+door function handsRest() uses shell, clock fails system.Missing {
+  const soon = clock.awake() + HANDS_PAUSE_MS
+  const end = clock.awake() + HANDS_WAIT_MS
+  while (ticks() - lastInput() < HANDS_REST_MS && clock.awake() < end) {
+    noticed()
+    frontBack()
+    if (clock.awake() >= soon && HELD_DOWN.every(key => (system.call(user("GetAsyncKeyState"), "p>i", [key]) & 0x8000) == 0)) {
+      return
+    }
+    clock.sleep(RAISE_POLL_MS)
+  }
+}
+
+door function handsBack() uses shell, clock fails system.Missing | winDesktop.WinFault {
+  if (winHands.holding() && !lentOpen()) {
+    frontBack()
+    winHands.letGo()
+    calmed(personNow().window)
+  }
+}
+
+door function marked(down: bool): bool uses shell, clock fails system.Missing {
+  winDesktop.send([winDesktop.keyInput(VK_UNASSIGNED, 0, down ? 0 : winDesktop.KEY_UP)]) catch (e: winDesktop.WinFault) {
+    return false
+  }
+  const end = clock.awake() + TAKEN_MS
+  while (((system.call(user("GetKeyState"), "p>i", [VK_UNASSIGNED]) & 0x8000) != 0) != down) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    winHands.pause(1)
+  }
+  return true
+}
+
+door function keysRead(window: int): bool uses shell, clock fails system.Missing {
+  const own = system.call(winDesktop.fn(winDesktop.KERNEL32, "GetCurrentThreadId"), ">u", [])
+  const thread = threadOf(window)
+  if (system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 1]) == 0) {
+    return false
+  }
+  const down = marked(true)
+  const up = marked(false)
+  system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 0])
+  return down && up
+}
+
+door function dropped(owed: Loan): int uses shell, clock fails system.Missing {
+  const thread = threadOf(owed.window)
+  const end = clock.awake() + BUSY_MS
+  let input = owed.input
+  while (clock.awake() < end && (!answers(owed.window, STEP_MS) || itemDrags(thread))) {
+    winHands.pause(STEP_MS)
+    const his = lastInput() - input > OWN_INPUT_MS
+    nudge()
+    input = his ? input : lastInput()
+  }
+  return input
+}
+
+door function lettersRead(window: int) uses shell, clock fails system.Missing {
+  if (!keysRead(window)) {
+    winHands.pause(KEYS_READ_MS)
+  }
+}
+
+door function focusIn(window: int, island: int): int uses shell, clock fails system.Missing {
+  const thread = threadOf(window)
+  const end = clock.awake() + ISLAND_FOCUS_MS
+  let focus = seatOf(thread).focus
+  while (!within(island, focus) && clock.awake() < end) {
+    winHands.pause(ISLAND_STEP_MS)
+    focus = seatOf(thread).focus
+  }
+  return focus
+}
+
+door function givenBack() uses shell, clock fails system.Missing {
+  const owed = loanNow()
+  const known = owed?.known
+  if (owed != null && owed.came && owed.points == true) {
+    return
+  }
+  if (owed != null && owed.came && (owed.items >= 0 || known != null)) {
+    keepLoan({ ...owed, items: ANY_ITEMS, known: null })
+    if ((known != null ? listOpens(owed.window, known) : menuOpens(owed.window, owed.items)) && !winHands.anyHeld()) {
+      return
+    }
+  }
+  keepLoan(null)
+  keepLetters("")
+  if (owed == null || !owed.came) {
+    return
+  }
+  if (owed.keys && broughtBy(owed, frontWindow())) {
+    lettersRead(owed.window)
+  }
+  answersWithin(winNames.coreOf(owed.window) == 0 ? owed.window : winNames.coreOf(owed.window), TAKEN_MS)
+  const island = owed.island ?? 0
+  const focus = island != 0 ? focusIn(owed.window, island) : className(owed.window) == EXPLORER_CLASS ? seatOf(threadOf(owed.window)).focus : 0
+  if (focus != 0 && focus != owed.window) {
+    keepField({ window: owed.window, focus })
+  }
+  const input = owed.carries == true ? dropped(owed) : owed.input
+  const front = frontWindow()
+  const ours = broughtBy({ ...owed, input }, front)
+  if (ours && !lentTo(owed, front)) {
+    answersWithin(front, TAKEN_MS)
+  }
+  const cursor = owed.cursor
+  if (cursor != null && lastInput() - input <= OWN_INPUT_MS) {
+    system.call(user("SetCursorPos"), "pp>i", [Math.round(cursor.x), Math.round(cursor.y)])
+  }
+  if (!standing(owed.front) || (!ours && front != owed.front)) {
+    return
+  }
+  keepPerson({ ...personNow(), front: owed.front, acted: ticks(), guarded: true, until: null, given: 0 })
+  if (front != owed.front && returnedTo(owed.front, front)) {
+    system.call(user("SetWindowPos"), "ppppppp>i", [owed.window, owed.above, 0, 0, 0, 0, SWP_IN_PLACE])
+    keepBorrower({ pid: winDesktop.ownerOf(owed.window), input: lastInput() })
+  }
+}
+
+let letters = ""
+let borrower: Borrower | null = null
+let sentWhole: Whole | null = null
+
+door function lettersNow(): string {
+  return letters
+}
+
+door function keepLetters(next: string) {
+  letters = next
+}
+
+door function borrowerNow(): Borrower | null {
+  return borrower
+}
+
+door function keepBorrower(next: Borrower | null) {
+  borrower = next
+}
+
+door function anyStepsForward(): bool uses shell fails system.Missing {
+  const most = system.memory(8)
+  const known = system.call(user("SystemParametersInfoW"), "pppp>i", [SPI_FRONT_LOCK_MS, 0, most, 0]) != 0
+  const ms = system.word(most, 4)
+  system.release(most)
+  return known && ticks() - lastInput() >= ms
+}
+
+door function mayStepForward(pid: int): bool uses shell fails system.Missing {
+  const last = borrowerNow()
+  return (last != null && last.pid == pid && last.input == lastInput()) || anyStepsForward()
+}
+
+door function rest() uses shell, clock fails system.Missing | winDesktop.WinFault {
+  givenBack()
+  handsBack()
+  takeAim(null)
+  keepPull([])
+  winFrame.keepShift(null)
+  hover = null
+  wished = null
+  for (const window of wokenNow()) {
+    asleep(window)
+  }
+  keepWoken([])
+  unlock()
+  if (paintedNow().length > 0) {
+    announce(EVENT_OBJECT_HIDE)
+    keepPainted([])
+  }
+  keepPerson(NOBODY)
+  keepSurface(null)
+  keepRank(null)
+  keepWheeled(0)
+  keepDrawn(null)
+  const sent = keepWhole(null)
+  if (sent != null) {
+    sheetGone(sent.sheet)
+  }
+  winDesktop.keepShown(null)
+}
+
+door function wish(pid: int, window: int): bool {
+  wished = { pid, window }
+  return true
+}
+
+door function wishNow(): Wish | null {
+  const held = wished
+  wished = null
+  return held
+}
+
+door function settledLoan(): Loan | null uses shell, clock fails system.Missing {
+  handsRest()
+  winHands.hold()
+  const owed = loanNow()
+  if (ticks() - lastInput() < LAST_KEY_MS) {
+    if (owed != null && inPersonsThread(owed.window)) {
+      lettersRead(frontWindow())
+    }
+    winHands.pause(LAST_KEY_TAKEN_MS)
+  }
+  const front = frontWindow()
+  const cursor = winDesktop.cursor() catch (e: winDesktop.WinFault) {
+    return owed
+  }
+  return owed == null || owed.came ? owed : { ...owed, front: broughtBy(owed, front) ? owed.front : front, cursor }
+}
+
+door function raised(pid: int, window: int): bool uses shell, clock fails system.Missing {
+  if (!standing(window) || winDesktop.ownerOf(window) != pid) {
+    return false
+  }
+  if (frontWindow() == window) {
+    return true
+  }
+  const owed = loanNow()?.window == window ? settledLoan() : null
+  unlock()
+  keepPerson({ ...personNow(), guarded: false })
+  if (system.call(user("IsIconic"), "p>i", [window]) != 0) {
+    system.call(user("ShowWindow"), "pp>i", [window, SW_RESTORE])
+  }
+  let came = cameForward(window, BACK_WAIT_MS)
+  if (!came) {
+    nudge()
+    came = cameForward(window, RAISE_WAIT_MS)
+  }
+  if (came) {
+    keepPerson({ ...personNow(), front: window })
+    keysReach(winNames.coreOf(window))
+  }
+  if (owed != null) {
+    keepLoan({ ...owed, came: true, input: lastInput() })
+  }
+  return came
+}
+
+door function heldBy(core: int): bool uses shell fails system.Missing {
+  const reader = winDesktop.automationClient() catch (e: winDesktop.WinFault) {
+    return true
+  }
+  const element = winDesktop.outPointer(reader.api, winDesktop.AUTOMATION_FOCUSED_CACHED, [reader.request])
+  const kind = element == 0 ? 0 : winDesktop.outInt(element, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) ?? 0
+  const own = element != 0 && winDesktop.outInt(element, winDesktop.ELEMENT_CACHED_PROCESS_ID) == winDesktop.ownerOf(core)
+  winDesktop.comRelease(element)
+  return own && kind != winDesktop.KIND_WINDOW
+}
+
+door function keysReach(core: int) uses shell, clock fails system.Missing {
+  if (core == 0) {
+    return
+  }
+  const end = clock.awake() + RAISE_WAIT_MS
+  while (seatOf(threadOf(core)).focus != core && clock.awake() < end) {
+    winHands.pause(1)
+  }
+  const settled = clock.awake() + FOCUS_SET_MS
+  while (!heldBy(core) && clock.awake() < settled) {
+    winHands.pause(STEP_MS)
+  }
+}
+
+door function cameForward(window: int, limit: int): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + limit
+  while (clock.awake() < end) {
+    system.call(user("SetForegroundWindow"), "p>i", [window])
+    if (frontWindow() == window) {
+      return true
+    }
+    winHands.pause(RAISE_POLL_MS)
+  }
+  return false
+}
+
+door function ticks(): int uses shell fails system.Missing {
+  return system.call(winDesktop.fn(winDesktop.KERNEL32, "GetTickCount"), ">u", [])
+}
+
+door function lastInput(): int uses shell fails system.Missing {
+  const info = system.memory(LAST_INPUT_SIZE)
+  system.setWord(info, 4, LAST_INPUT_SIZE)
+  system.call(user("GetLastInputInfo"), "p>i", [info])
+  const at = system.word(info + 4, 4)
+  system.release(info)
+  return at
+}
+
+door function pressedSince(keys: int[]): bool uses shell fails system.Missing {
+  return keys.filter(key => (system.call(user("GetAsyncKeyState"), "p>i", [key]) & KEY_SINCE) != 0).length > 0
+}
+
+door function nudge() uses shell fails system.Missing {
+  const input = system.memory(winDesktop.INPUT_SIZE)
+  system.call(user("SendInput"), "ppp>u", [1, input, winDesktop.INPUT_SIZE])
+  system.release(input)
+}
+
+door function lock() uses shell, clock fails system.Missing {
+  for (let ask = 0; ask < LOCK_ASKS && system.call(user("LockSetForegroundWindow"), "p>i", [LSFW_LOCK]) == 0; ask += 1) {
+    if (ask == 0) {
+      nudge()
+    }
+    winHands.pause(1)
+  }
+  keepHands({ ...handsNow(), input: lastInput(), locked: true })
+}
+
+door function unlock() uses shell fails system.Missing {
+  if (handsNow().locked) {
+    system.call(user("LockSetForegroundWindow"), "p>i", [LSFW_UNLOCK])
+    keepHands({ ...handsNow(), locked: false })
+  }
+}
+
+door function noticed() uses shell, clock fails system.Missing {
+  const before = handsNow()
+  const input = lastInput()
+  const pointed = pressedSince(POINTER_KEYS)
+  const bids = pressedSince(BID_KEYS) || pointed
+  if (input != before.input || bids) {
+    const letters = pressedSince(LETTER_KEYS)
+    const turned = pressedSince(SWITCH_KEYS)
+    const others = pressedSince(OTHER_KEYS) || bids || turned
+    const seen = before.seen
+    const at = winDesktop.cursor() catch (e: winDesktop.WinFault) {
+      return
+    }
+    const x = Math.round(at.x)
+    const y = Math.round(at.y)
+    const moved = others || x != before.x || y != before.y
+    const fresh = letters && ticks() - input < TYPING_MS
+    const timed = (seen != null && clock.awake() - seen < BID_FIRST_MS) || (x == before.x && y == before.y)
+    keepHands({ ...before, input, x, y, typed: moved ? null : fresh ? clock.awake() : before.typed, unsure: moved && fresh, pointed: before.pointed || pointed, turned: before.turned || turned, bid: bids && timed ? clock.awake() - (ticks() - input) : before.bid, seen: clock.awake() })
+  } else {
+    keepHands({ ...before, seen: clock.awake() })
+  }
+}
+
+door function waitForKey() uses shell, clock fails system.Missing {
+  const end = clock.awake() + SURE_MS
+  while (handsNow().unsure && personNow().guarded && ticks() - lastInput() < AT_KEYS_MS && clock.awake() < end) {
+    winHands.pause(RAISE_POLL_MS)
+    noticed()
+  }
+}
+
+door function late(): bool uses shell fails system.Missing {
+  return ticks() - personNow().acted > GUARD_MS
+}
+
+door function sense() uses shell, clock fails system.Missing {
+  noticed()
+  const now = handsNow()
+  const typed = now.typed
+  const typing = typed != null && clock.awake() - typed < TYPING_MS
+  const forward = mayStepForward(personNow().pid)
+  const locks = personNow().guarded && !late() && (typing || forward)
+  if (locks && !now.locked) {
+    lock()
+    keepBorrower(forward ? { pid: personNow().pid, input: lastInput() } : borrowerNow())
+  } else if (!locks) {
+    unlock()
+  }
+}
+
+door function stoodNow(): Stood | null {
+  return stood
+}
+
+door function keepStood(now: Stood) {
+  stood = now
+}
+
+door function standsFor(window: int, pid: int): bool uses shell fails system.Missing {
+  if (winDesktop.ownerOf(window) == pid) {
+    return true
+  }
+  const owner = system.call(user("GetWindow"), "pp>p", [window, winDesktop.GW_OWNER])
+  return owner != 0 && winDesktop.ownerOf(owner) == pid && system.call(user("IsWindowEnabled"), "p>i", [owner]) == 0
+}
+
+door function shownOf(pid: int): int[] uses shell fails system.Missing {
+  let shown: int[] = []
+  let hwnd = system.call(user("GetTopWindow"), "p>p", [0])
+  for (let walked = 0; hwnd != 0 && walked < WINDOWS_WALKED; walked += 1) {
+    if (system.call(user("IsWindowVisible"), "p>i", [hwnd]) != 0 && standsFor(hwnd, pid)) {
+      shown.push(hwnd)
+    }
+    hwnd = system.call(user("GetWindow"), "pp>p", [hwnd, GW_HWNDNEXT])
+  }
+  return shown
+}
+
+door function stands(pid: int, window: int) uses shell fails system.Missing {
+  const held = stoodNow()
+  const windows = held != null && held.pid == pid ? held.windows : shownOf(pid)
+  keepStood({ pid, windows: window == 0 || windows.includes(window) ? windows : [window, ...windows].slice(0, STOOD_KEPT) })
+}
+
+door function cameUp(pid: int, window: int): bool uses shell, clock fails system.Missing {
+  const held = stoodNow()
+  if (held == null || held.pid != pid || held.windows.includes(window)) {
+    return false
+  }
+  noticed()
+  const { pointed, bid } = handsNow()
+  const acted = personNow().opened
+  return !(pointed || (bid != null && (acted == null || bid > acted))) || !standsFor(hisFront(), pid)
+}
+
+door function guard(pid: int, asked: int) uses shell, clock fails system.Missing {
+  stands(pid, asked)
+  const loan = loanNow()
+  if (loan != null && loan.points == true) {
+    keepLoan({ ...loan, points: false })
+  }
+  const front = hisFront()
+  const last = personNow()
+  const window = asked == 0 && last.pid == pid ? last.window : asked
+  const theirs = front != 0 && (winDesktop.ownerOf(front) != pid || (window != 0 && front != window && !ownedBy(front, window) && !ownedBy(window, front)))
+  unlock()
+  noticed()
+  keepHands({ ...handsNow(), pointed: false, turned: false })
+  keepPerson({ front, pid, window, above: window == 0 ? 0 : neighbour(window), acted: ticks(), guarded: theirs, until: null, given: 0, opened: last.opened })
+}
+
+door function hisOwn(taker: int, his: int): bool uses shell, clock fails system.Missing {
+  const bid = handsNow().bid
+  const opened = personNow().opened
+  return bid != null && clock.awake() - bid < BID_MS && (opened == null || opened - bid < BID_FIRST_MS) && winDesktop.ownerOf(taker) == winDesktop.ownerOf(his)
+}
+
+door function switched(taker: int): bool uses shell, clock fails system.Missing {
+  noticed()
+  const theirs = personNow()
+  const bid = handsNow().bid
+  const since = handsNow().pointed || (bid != null && (theirs.opened == null || bid > theirs.opened))
+  if (handsNow().turned || hisOwn(taker, theirs.front) || (since && late())) {
+    return true
+  }
+  const at = winDesktop.cursor() catch (e: winDesktop.WinFault) {
+    return handsNow().pointed
+  }
+  const under = rootAt(at)
+  if (under != taker && !SWITCHER_CLASSES.includes(className(under))) {
+    return false
+  }
+  if (!handsNow().pointed) {
+    winHands.pause(LATE_BIT_MS)
+    noticed()
+  }
+  return handsNow().pointed
+}
+
+door function tookIt(front: int, theirs: Person): bool uses shell, clock fails system.Missing {
+  if (theirs.given >= GIVEN_MOST || !standsFor(front, theirs.pid) || !standing(theirs.front) || system.call(user("IsIconic"), "p>i", [theirs.front]) != 0) {
+    return false
+  }
+  return theirs.guarded ? !switched(front) : lastInput() <= theirs.acted
+}
+
+door function returnedTo(window: int, taker: int): bool uses shell, clock fails system.Missing {
+  const focus = seatOf(threadOf(taker)).focus
+  if (personNow().window == taker && className(taker) != EXPLORER_CLASS && focus != taker && within(taker, focus)) {
+    keepField({ window: taker, focus })
+  }
+  const own = system.call(winDesktop.fn(winDesktop.KERNEL32, "GetCurrentThreadId"), ">u", [])
+  const thread = threadOf(taker)
+  const attached = answers(taker, STEP_MS) && system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 1]) != 0
+  const back = cameForward(window, ATTACHED_WAIT_MS)
+  if (attached) {
+    system.call(user("AttachThreadInput"), "ppp>i", [own, thread, 0])
+  }
+  if (back) {
+    return true
+  }
+  nudge()
+  return cameForward(window, BACK_WAIT_MS)
+}
+
+door function calmed(window: int) uses shell fails system.Missing {
+  if (window == 0 || winHands.holding() || frontWindow() == window || !standing(window) || !answers(window, STEP_MS)) {
+    return
+  }
+  const ends = system.memory(FLASH_BYTES)
+  system.setWord(ends, 4, FLASH_BYTES)
+  system.setWord(ends + 8, 8, window)
+  system.call(user("FlashWindowEx"), "p>i", [ends])
+  system.release(ends)
+}
+
+door function frontBack() uses shell, clock fails system.Missing {
+  const theirs = personNow()
+  const front = frontWindow()
+  if (front == 0 || front == theirs.front) {
+    calmed(theirs.window)
+    return
+  }
+  if (!tookIt(front, theirs)) {
+    keepPerson({ ...theirs, front })
+    return
+  }
+  if (!returnedTo(theirs.front, front)) {
+    return
+  }
+  keepPerson({ ...theirs, acted: ticks(), given: theirs.given + 1 })
+  keepBorrower({ pid: theirs.pid, input: lastInput() })
+  if (standing(theirs.above) && theirs.above != theirs.front) {
+    system.call(user("SetWindowPos"), "ppppppp>i", [theirs.window, theirs.above, 0, 0, 0, 0, SWP_IN_PLACE])
+  }
+}
+
+door function frontSeen(pid: int) uses shell, clock fails system.Missing {
+  frontBack()
+  guard(pid, 0)
+}
+
+door function drawnFor(): int | null uses clock {
+  return drawn == null ? null : clock.awake() - drawn.at
+}
+
+door function watching(asked: bool): bool uses shell, clock fails system.Missing | winDesktop.WinFault {
+  pointReturned(STEP_LEAP_PX)
+  menuDue()
+  if (lentOpen()) {
+    if (winHands.holding()) {
+      winHands.takeIn()
+    }
+    if (tookOver(loanNow())) {
+      keepLoan(null)
+    } else if (asked || !winHands.anyHeld()) {
+      return true
+    }
+  }
+  givenBack()
+  handsBack()
+  const age = drawnFor()
+  const fades = age != null && age < DRAWN_MS
+  if (age != null && !fades) {
+    keepDrawn(null)
+  }
+  if (asked || !personNow().guarded) {
+    unlock()
+    return fades
+  }
+  sense()
+  frontBack()
+  const theirs = personNow()
+  const opened = theirs.opened
+  const soon = clock.awake() + GUARD_MS
+  const until = theirs.until ?? (opened == null || opened + LATE_MS < soon ? soon : opened + LATE_MS)
+  const over = clock.awake() >= until
+  if (over) {
+    unlock()
+  }
+  keepPerson({ ...theirs, guarded: !over, until })
+  if (!over && late()) {
+    winHands.pause(LATE_POLL_MS)
+  }
+  return !over || fades
+}
+
+door function keyed(window: int): bool uses shell fails system.Missing {
+  const seat = seatOf(threadOf(window))
+  return !inPersonsThread(window) || within(window, seat.focus)
+}
+
+door function summon(release: bool) uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const held = wishNow()
+  const owed = loanNow()
+  const front = frontWindow()
+  if (held == null && !release && owed != null && owed.came && !(owed.keys ? lentTo(owed, front) : broughtBy(owed, front))) {
+    fail winDesktop.WinFault { note: nativeHost.KEYS_MOVED }
+  }
+  if (held == null || raised(held.pid, held.window) || release) {
+    return
+  }
+  fail winDesktop.WinFault { note: nativeHost.NOT_RAISED }
+}
+
+door function gdi(name: string): int uses shell fails system.Missing {
+  return winDesktop.fn(winDesktop.GDI32, name)
+}
+
+door function sheetOf(screen: int, width: int, height: int): Sheet uses shell fails system.Missing {
+  const memory = system.call(gdi("CreateCompatibleDC"), "p>p", [screen])
+  const bitmap = system.call(gdi("CreateCompatibleBitmap"), "ppp>p", [screen, width, height])
+  return { memory, bitmap, previous: system.call(gdi("SelectObject"), "pp>p", [memory, bitmap]) }
+}
+
+door function sheetGone(sheet: Sheet) uses shell fails system.Missing {
+  system.call(gdi("SelectObject"), "pp>p", [sheet.memory, sheet.previous])
+  system.call(gdi("DeleteObject"), "p>i", [sheet.bitmap])
+  system.call(gdi("DeleteDC"), "p>i", [sheet.memory])
+}
+
+function rowBytes(width: int, wide: int): int {
+  return (width * wide + 3) & ~3
+}
+
+door function pixelsAt(sheet: Sheet, width: int, height: int, wide: int = 4): int uses shell fails system.Missing {
+  const info = system.memory(44)
+  system.setWord(info, 4, 40)
+  system.setWord(info + 4, 4, width)
+  system.setWord(info + 8, 4, (-height) & 0xffffffff)
+  system.setWord(info + 12, 2, 1)
+  system.setWord(info + 14, 2, wide * 8)
+  const pixels = system.memory(rowBytes(width, wide) * height)
+  system.call(gdi("SelectObject"), "pp>p", [sheet.memory, sheet.previous])
+  const read = system.call(gdi("GetDIBits"), "ppppppp>i", [sheet.memory, sheet.bitmap, 0, height, pixels, info, 0]) == height
+  system.release(info)
+  if (read) {
+    return pixels
+  }
+  system.release(pixels)
+  return 0
+}
+
+door function pixelsOf(sheet: Sheet, width: int, height: int): string uses shell fails system.Missing {
+  const pixels = pixelsAt(sheet, width, height)
+  if (pixels == 0) {
+    return ""
+  }
+  const bytes = system.read(pixels, width * height * 4)
+  system.release(pixels)
+  return bytes
+}
+
+function sizeOf(bounds: desktopDriver.DesktopBounds | null): Size {
+  return bounds == null ? { width: 0, height: 0 } : { width: Math.round(bounds.width), height: Math.round(bounds.height) }
+}
+
+function areaOf(bounds: desktopDriver.DesktopBounds): Area {
+  return { x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height) }
+}
+
+door function ownSize(window: int): Size uses shell fails system.Missing {
+  system.call(user("SetThreadDpiAwarenessContext"), "p>p", [system.call(user("GetWindowDpiAwarenessContext"), "p>p", [window])])
+  const bounds = winDesktop.windowBounds(window)
+  winDesktop.enterDpi()
+  return sizeOf(bounds)
+}
+
+door function stretch(window: int): float uses shell fails system.Missing {
+  const own = ownSize(window)
+  const bounds = winDesktop.windowBounds(window)
+  return bounds == null || own.height < 1 ? 1.0 : bounds.height / own.height
+}
+
+door function laid(to: int, place: Area, from: int, part: Area, whole: bool = false): bool uses shell fails system.Missing {
+  system.call(gdi("SetStretchBltMode"), "pp>i", [to, place.width == part.width && place.height == part.height ? COLORONCOLOR : HALFTONE])
+  return system.call(gdi("StretchBlt"), "ppppppppppp>i", [to, place.x, place.y, place.width, place.height, from, part.x, part.y, part.width, part.height, whole ? SRCCOPY_CAPTUREBLT : SRCCOPY]) != 0
+}
+
+door function drawnBy(window: int, sheet: Sheet, size: Size, own: bool): bool uses shell fails system.Missing {
+  if (!own) {
+    return system.call(user("PrintWindow"), "ppp>i", [window, sheet.memory, PW_RENDERFULLCONTENT]) != 0
+  }
+  const from = system.call(user("GetWindowDC"), "p>p", [window])
+  const read = from != 0 && system.call(gdi("BitBlt"), "ppppppppp>i", [sheet.memory, 0, 0, size.width, size.height, from, 0, 0, SRCCOPY]) != 0
+  system.call(user("ReleaseDC"), "pp>i", [window, from])
+  return read
+}
+
+door function drawnAt(screen: int, window: int, sheet: Sheet, size: Size, own: bool): bool uses shell fails system.Missing {
+  const drawn = ownSize(window)
+  if (drawn == size || drawn.width < 1 || drawn.height < 1) {
+    return drawnBy(window, sheet, size, own)
+  }
+  const plain = sheetOf(screen, drawn.width, drawn.height)
+  const read = drawnBy(window, plain, drawn, own) && laid(sheet.memory, { x: 0, y: 0, width: size.width, height: size.height }, plain.memory, { x: 0, y: 0, width: drawn.width, height: drawn.height })
+  sheetGone(plain)
+  return read
+}
+
+door function laidOver(screen: int, whole: Sheet, bounds: desktopDriver.DesktopBounds, popup: int) uses shell fails system.Missing {
+  const place = winDesktop.windowBounds(popup)
+  if (place == null || place.x >= bounds.x + bounds.width || place.y >= bounds.y + bounds.height || place.x + place.width <= bounds.x || place.y + place.height <= bounds.y) {
+    return
+  }
+  const size = ownSize(popup)
+  const sheet = sheetOf(screen, size.width, size.height)
+  const drawn = drawnBy(popup, sheet, size, false) ? seenIn(sheet, size.width, size.height) : null
+  if (drawn != null) {
+    const across = place.width / size.width
+    const down = place.height / size.height
+    system.call(gdi("SelectObject"), "pp>p", [sheet.memory, sheet.bitmap])
+    const shown = areaOf({ x: place.x - bounds.x + drawn.x * across, y: place.y - bounds.y + drawn.y * down, width: drawn.width * across, height: drawn.height * down })
+    laid(whole.memory, shown, sheet.memory, areaOf(drawn))
+  }
+  sheetGone(sheet)
+}
+
+door function seenIn(sheet: Sheet, width: int, height: int): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
+  const size = width * height * 4
+  const clear = system.memory(size)
+  for (let at = 3; at < size; at += 4) {
+    system.setWord(clear + at, 1, 0xff)
+  }
+  const unseen = system.read(clear, size)
+  system.release(clear)
+  return nativeHost.changedRows({ width, height, bytes: unseen }, { width, height, bytes: pixelsOf(sheet, width, height) })
+}
+
+door function placeOf(window: int): desktopDriver.DesktopBounds uses shell fails system.Missing | winDesktop.WinFault {
+  winDesktop.enterDpi()
+  const stands = standing(window) ? winDesktop.windowBounds(window) : null
+  if (stands == null) {
+    fail winDesktop.WinFault { note: nativeHost.WINDOW_GONE }
+  }
+  if (system.call(user("IsIconic"), "p>i", [window]) != 0) {
+    fail winDesktop.WinFault { note: "the window is minimised: it has no picture" }
+  }
+  return stands
+}
+
+door function folded(window: int): bool uses shell fails system.Missing {
+  return standing(window) && system.call(user("IsIconic"), "p>i", [window]) != 0
+}
+
+door function unfolded(window: int): bool uses shell, clock fails system.Missing {
+  if (!folded(window) || system.call(user("ShowWindowAsync"), "pp>i", [window, SW_SHOWNOACTIVATE]) == 0) {
+    return false
+  }
+  const end = clock.awake() + UNFOLDED_MS
+  while (clock.awake() < end && (folded(window) || winNames.coreless(window) || atRest(window) == null)) {
+    winHands.pause(STEP_MS)
+  }
+  return true
+}
+
+door function pictured(window: int): desktopDriver.DesktopBounds uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const stands = placeOf(window)
+  if (!live(window)) {
+    fail winDesktop.WinFault { note: nativeHost.NO_ANSWER }
+  }
+  draws(window)
+  return stands
+}
+
+door function live(window: int): bool uses shell fails system.Missing {
+  return !outranked(window) && answers(window, LIVE_MS)
+}
+
+function plain(bytes: string, count: int): bool {
+  return bytes == bytes.slice(0, 4).repeat(count)
+}
+
+door function inSight(window: int, stands: desktopDriver.DesktopBounds, parts: float[]): bool uses shell fails system.Missing {
+  for (const row of parts) {
+    for (const column of parts) {
+      const top = rootAt({ x: stands.x + stands.width * column, y: stands.y + stands.height * row })
+      if (top != window && className(top) != GHOST_CLASS) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+door function fromScreen(screen: int, full: Sheet, stands: desktopDriver.DesktopBounds): bool uses shell fails system.Missing {
+  return system.call(gdi("BitBlt"), "ppppppppp>i", [full.memory, 0, 0, Math.round(stands.width), Math.round(stands.height), screen, Math.round(stands.x), Math.round(stands.y), SRCCOPY]) != 0
+}
+
+door function lastDrawn(screen: int, full: Sheet, window: int, stands: desktopDriver.DesktopBounds): bool uses shell fails system.Missing {
+  if (inSight(window, stands, SIGHT_PARTS)) {
+    return fromScreen(screen, full, stands)
+  }
+  const size = sizeOf(stands)
+  const part = interior(window, stands)
+  const own = sheetOf(screen, size.width, size.height)
+  const read = drawnAt(screen, window, own, size, true)
+  system.call(gdi("PatBlt"), "pppppp>i", [full.memory, 0, 0, size.width, size.height, WHITENESS])
+  laid(full.memory, part, own.memory, part)
+  sheetGone(own)
+  const inside = sheetOf(screen, part.width, part.height)
+  system.call(gdi("BitBlt"), "ppppppppp>i", [inside.memory, 0, 0, part.width, part.height, full.memory, part.x, part.y, SRCCOPY])
+  const drawn = read && !plain(pixelsOf(inside, part.width, part.height), part.width * part.height)
+  sheetGone(inside)
+  return drawn || (inSight(window, stands, [0.5]) && fromScreen(screen, full, stands))
+}
+
+door function printedWhole(screen: int, full: Sheet, window: int, stands: desktopDriver.DesktopBounds): bool uses shell, clock fails system.Missing {
+  draws(window)
+  if (!drawnAt(screen, window, full, sizeOf(stands), false)) {
+    return false
+  }
+  for (const popup of popups(window).reverse()) {
+    laidOver(screen, full, stands, popup)
+  }
+  return true
+}
+
+door function screenOf(): int uses shell fails system.Missing | winDesktop.WinFault {
+  const screen = system.call(user("GetDC"), "p>p", [0])
+  if (screen == 0) {
+    fail winDesktop.WinFault { note: nativeHost.NO_PICTURE }
+  }
+  return screen
+}
+
+door function shrunk(screen: int, whole: Sheet, area: Area, width: int, height: int): png.Pixels32 uses shell fails system.Missing {
+  const part = sheetOf(screen, width, height)
+  const bytes = laid(part.memory, { x: 0, y: 0, width, height }, whole.memory, area) ? pixelsOf(part, width, height) : ""
+  sheetGone(part)
+  return { width, height, bytes, stride: width * 4, red: 2, green: 1, blue: 0 }
+}
+
+door function picture(window: int, bounds: desktopDriver.DesktopBounds, area: desktopDriver.DesktopBounds | null, width: int, height: int): png.Pixels32 uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const stands = placeOf(window)
+  const whole = { wide: Math.round(stands.width), high: Math.round(stands.height) }
+  const part: Area = area == null ? { x: 0, y: 0, width: whole.wide, height: whole.high } : { x: Math.round(area.x - bounds.x), y: Math.round(area.y - bounds.y), width: Math.round(area.width), height: Math.round(area.height) }
+  if (part.width < 1 || part.height < 1 || part.x < 0 || part.y < 0 || part.x + part.width > whole.wide || part.y + part.height > whole.high) {
+    fail winDesktop.WinFault { note: "the part is outside the window" }
+  }
+  const screen = screenOf()
+  const full = wholeOf(screen, window, stands)
+  const sized = width > 0 && height > 0
+  const made = full == null ? null : shrunk(screen, full.sheet, part, sized ? width : part.width, sized ? height : part.height)
+  const done = area == null ? keepWhole(full) : full
+  if (done != null) {
+    sheetGone(done.sheet)
+  }
+  system.call(user("ReleaseDC"), "pp>i", [0, screen])
+  if (made == null || made.bytes == "") {
+    fail winDesktop.WinFault { note: barred(window, LIVE_MS) ?? nativeHost.NO_PICTURE }
+  }
+  return made
+}
+
+door function wholeOf(screen: int, window: int, stands: desktopDriver.DesktopBounds): Whole | null uses shell, clock fails system.Missing {
+  const size = sizeOf(stands)
+  const sheet = sheetOf(screen, size.width, size.height)
+  if (live(window) ? printedWhole(screen, sheet, window, stands) : lastDrawn(screen, sheet, window, stands) || (!outranked(window) && answersWithin(window, nativeHost.ANSWER_MS) && printedWhole(screen, sheet, window, stands))) {
+    return { sheet, size }
+  }
+  sheetGone(sheet)
+  return null
+}
+
+door function keepWhole(next: Whole | null): Whole | null {
+  const last = sentWhole
+  sentWhole = next
+  return last
+}
+
+door function plane(window: int, of: desktopSpot.PlaneOf): desktopSpot.Gray | null uses shell, clock fails system.Missing | winDesktop.WinFault {
+  if (of == "between") {
+    return null
+  }
+  const screen = screenOf()
+  const whole = of == "sent" ? keepWhole(null) : wholeOf(screen, window, placeOf(window))
+  const bytes = whole == null ? "" : tonesOf(screen, whole)
+  if (whole != null) {
+    sheetGone(whole.sheet)
+  }
+  system.call(user("ReleaseDC"), "pp>i", [0, screen])
+  return whole == null || bytes == "" ? null : { width: whole.size.width, height: whole.size.height, bytes }
+}
+
+door function tonesOf(screen: int, whole: Whole): string uses shell fails system.Missing {
+  const width = whole.size.width
+  const height = whole.size.height
+  const pixels = pixelsAt(whole.sheet, width, height)
+  if (pixels == 0) {
+    return ""
+  }
+  const info = system.memory(INFO_BYTES + TONES * 4)
+  for (const word of [[0, 4, INFO_BYTES], [4, 4, width], [8, 4, (-height) & 0xffffffff], [12, 2, 1], [14, 2, 8]]) {
+    system.setWord(info + word[0], word[1], word[2])
+  }
+  for (let tone = 0; tone < TONES; tone += 1) {
+    system.setWord(info + INFO_BYTES + tone * 4, 4, tone * 0x010101)
+  }
+  const room = system.memory(8)
+  const memory = system.call(gdi("CreateCompatibleDC"), "p>p", [screen])
+  const bitmap = system.call(gdi("CreateDIBSection"), "pppppp>p", [memory, info, 0, room, 0, 0])
+  const sheet = { memory, bitmap, previous: system.call(gdi("SelectObject"), "pp>p", [memory, bitmap]) }
+  system.call(gdi("SetStretchBltMode"), "pp>i", [memory, COLORONCOLOR])
+  system.setWord(info + 4, 4, width * 4)
+  const drawn = system.call(gdi("StretchDIBits"), "ppppppppppppp>i", [memory, 0, 0, width, height, 0, 0, width * 4, height, pixels, info, 0, SRCCOPY]) > 0
+  system.call(gdi("GdiFlush"), ">i", [])
+  const bits = system.word(room, 8)
+  const bytes = drawn ? winRows.span(0, height).map(row => system.read(bits + row * rowBytes(width, 1), width)).join("") : ""
+  sheetGone(sheet)
+  for (const block of [pixels, info, room]) {
+    system.release(block)
+  }
+  return bytes
+}
+
+door function descendants(window: int): int uses shell fails system.Missing {
+  let count = 0
+  let child = system.call(user("GetWindow"), "pp>p", [window, GW_CHILD])
+  while (child != 0) {
+    count += 1 + descendants(child)
+    child = system.call(user("GetWindow"), "pp>p", [child, GW_HWNDNEXT])
+  }
+  return count
+}
+
+door function interior(window: int, stands: desktopDriver.DesktopBounds): Area uses shell fails system.Missing {
+  const rect = system.memory(16)
+  system.call(user("GetClientRect"), "pp>i", [window, rect])
+  const width = winDesktop.signed32(system.word(rect + 8, 4))
+  const height = winDesktop.signed32(system.word(rect + 12, 4))
+  system.release(rect)
+  const corner = inside(window, { x: stands.x, y: stands.y })
+  return { x: -corner.x, y: -corner.y, width, height }
+}
+
+door function drawnInside(screen: int, window: int, stands: desktopDriver.DesktopBounds, own: bool): Sheet | null uses shell fails system.Missing {
+  const size = sizeOf(stands)
+  const part = interior(window, stands)
+  const whole = sheetOf(screen, size.width, size.height)
+  const drawn = own && ownSize(window) == size ? null : sheetOf(screen, size.width, size.height)
+  const from = drawn == null ? system.call(user("GetWindowDC"), "p>p", [window]) : drawnAt(screen, window, drawn, size, own) ? drawn.memory : 0
+  if (from != 0) {
+    system.call(gdi("BitBlt"), "ppppppppp>i", [whole.memory, part.x, part.y, part.width, part.height, from, part.x, part.y, SRCCOPY])
+  }
+  if (drawn != null) {
+    sheetGone(drawn)
+  } else if (from != 0) {
+    system.call(user("ReleaseDC"), "pp>i", [window, from])
+  }
+  if (from == 0) {
+    sheetGone(whole)
+    return null
+  }
+  for (const popup of popups(window).reverse()) {
+    laidOver(screen, whole, stands, popup)
+  }
+  return whole
+}
+
+door function insideOf(screen: int, window: int, stands: desktopDriver.DesktopBounds, own: bool, width: int, height: int): png.Pixels32 uses shell fails system.Missing {
+  const whole = drawnInside(screen, window, stands, own)
+  if (whole == null) {
+    return { width, height, bytes: "", stride: width * 4, red: 2, green: 1, blue: 0 }
+  }
+  const made = shrunk(screen, whole, { x: 0, y: 0, width: Math.round(stands.width), height: Math.round(stands.height) }, width, height)
+  sheetGone(whole)
+  return made
+}
+
+door function drawsItself(window: int): bool uses shell fails system.Missing {
+  const known = surfaceNow()
+  return known != null && known.window == window && known.own && known.within == descendants(window)
+}
+
+door function owned(window: int): int[] uses shell fails system.Missing {
+  let found: int[] = []
+  let shown = system.call(user("GetTopWindow"), "p>p", [0])
+  for (let walked = 0; shown != 0 && shown != window && walked < WINDOWS_WALKED; walked += 1) {
+    if (system.call(user("GetWindow"), "pp>p", [shown, winDesktop.GW_OWNER]) == window && system.call(user("IsWindowVisible"), "p>i", [shown]) != 0) {
+      found.push(shown)
+    }
+    shown = system.call(user("GetWindow"), "pp>p", [shown, GW_HWNDNEXT])
+  }
+  return found
+}
+
+door function sumOf(window: int, stands: desktopDriver.DesktopBounds, own: bool): int | null uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const width = Math.round(stands.width)
+  const height = Math.round(stands.height)
+  const screen = screenOf()
+  const whole = drawnInside(screen, window, stands, own)
+  system.call(user("ReleaseDC"), "pp>i", [0, screen])
+  if (whole == null) {
+    return null
+  }
+  const pixels = pixelsAt(whole, width, height, COLOUR_BYTES)
+  system.call(gdi("SelectObject"), "pp>p", [whole.memory, whole.bitmap])
+  keepDrawn({ window, stands, whole, at: clock.awake() })
+  if (pixels == 0) {
+    return null
+  }
+  const sum = system.call(winDesktop.fn("ntdll.dll", "RtlComputeCrc32"), "ppp>u", [0, pixels, rowBytes(width, COLOUR_BYTES) * height])
+  system.release(pixels)
+  return sum
+}
+
+door function sumNow(window: int, stands: desktopDriver.DesktopBounds): int | null uses shell, clock fails system.Missing | winDesktop.WinFault {
+  if (surfaceNow()?.window == window) {
+    return sumOf(window, stands, drawsItself(window))
+  }
+  const within = descendants(window)
+  const own = sumOf(window, stands, true)
+  const seen = sumOf(window, stands, false)
+  keepSurface({ window, within, own: own != null && own == seen })
+  return seen
+}
+
+door function mark(window: int): string uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const stands = pictured(window)
+  const sum = sumNow(window, stands) ?? fail winDesktop.WinFault { note: nativeHost.NO_PICTURE }
+  const enabled = system.call(user("IsWindowEnabled"), "p>i", [window]) != 0
+  return `${sum} ${stands.x} ${stands.y} ${stands.width} ${stands.height} ${descendants(window)} ${seatOf(threadOf(window)).focus} ${enabled} ${owned(window).join(",")} ${winDesktop.windowTitle(window) ?? ""}`
+}
+
+door function look(window: int, width: int, height: int): png.Pixels32 uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const stands = pictured(window)
+  const screen = screenOf()
+  const within = descendants(window)
+  const known = surfaceNow()
+  const sure = known != null && known.window == window && known.within == within
+  const last = sure ? drawnOf(window, stands) : null
+  let seen = last == null ? insideOf(screen, window, stands, sure && known != null && known.own, width, height) : shrunk(screen, last, { x: 0, y: 0, width: Math.round(stands.width), height: Math.round(stands.height) }, width, height)
+  keepDrawn(null)
+  if (!sure) {
+    const own = insideOf(screen, window, stands, true, width, height)
+    const draws = own.bytes != "" && (seen.bytes == "" || nativeHost.changedRows({ width, height, bytes: seen.bytes }, { width, height, bytes: own.bytes }) == null)
+    keepSurface({ window, within, own: draws })
+    seen = seen.bytes == "" ? own : seen
+  }
+  system.call(user("ReleaseDC"), "pp>i", [0, screen])
+  if (seen.bytes == "") {
+    fail winDesktop.WinFault { note: nativeHost.NO_PICTURE }
+  }
+  return seen
+}
+
+door function under(at: desktopDriver.DesktopPoint): nativeHost.HostApp | null uses shell, clock fails system.Missing | winDesktop.WinFault {
+  winDesktop.enterDpi()
+  const held = wishNow()
+  const came = held != null && raised(held.pid, held.window) && holds(winDesktop.windowBounds(held.window), at)
+  const end = clock.awake() + (came ? RAISE_WAIT_MS : 0)
+  let root = rootAt(at)
+  while (held != null && root != held.window && clock.awake() < end) {
+    winHands.pause(RAISE_POLL_MS)
+    root = rootAt(at)
+  }
+  return root == 0 ? null : winDesktop.applicationOf(root)
+}
+
+door function isTool(window: int): bool uses shell fails system.Missing {
+  const extra = system.call(user("GetWindowLongPtrW"), "pp>p", [window, GWL_EXSTYLE])
+  return (extra & WS_EX_TOOLWINDOW) != 0 || ((extra & WS_EX_NOACTIVATE) != 0 && system.call(user("GetWindow"), "pp>p", [window, winDesktop.GW_OWNER]) != 0)
+}
+
+door function keyWindow(pid: int): int uses shell fails system.Missing | winDesktop.WinFault {
+  let put = 0
+  let hwnd = system.call(user("GetTopWindow"), "p>p", [0])
+  for (let walked = 0; hwnd != 0 && walked < WINDOWS_WALKED; walked += 1) {
+    if (!isTool(hwnd) && system.call(user("IsWindowVisible"), "p>i", [hwnd]) != 0 && standsFor(hwnd, pid) && (winDesktop.windowTitle(hwnd) != null || system.call(user("GetWindow"), "pp>p", [hwnd, winDesktop.GW_OWNER]) == 0)) {
+      if (!folded(hwnd)) {
+        return hwnd
+      }
+      put = put == 0 ? hwnd : put
+    }
+    hwnd = system.call(user("GetWindow"), "pp>p", [hwnd, GW_HWNDNEXT])
+  }
+  if (put == 0) {
+    fail winDesktop.WinFault { note: nativeHost.WINDOW_GONE }
+  }
+  return put
+}
+
+door function actedByPattern(element: int): bool uses shell {
+  const invoke = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, UIA_INVOKE_PATTERN, IID_INVOKE_PATTERN)
+  if (invoke != 0) {
+    const status = system.call(winDesktop.method(invoke, PATTERN_ACT), "p>i", [invoke])
+    winDesktop.comRelease(invoke)
+    return status >= 0
+  }
+  const toggle = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winDesktop.UIA_TOGGLE_PATTERN, winDesktop.IID_TOGGLE_PATTERN)
+  if (toggle != 0) {
+    const status = system.call(winDesktop.method(toggle, PATTERN_ACT), "p>i", [toggle])
+    winDesktop.comRelease(toggle)
+    return status >= 0
+  }
+  const selection = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winDesktop.UIA_SELECTION_ITEM_PATTERN, winDesktop.IID_SELECTION_ITEM_PATTERN)
+  if (selection != 0) {
+    const status = system.call(winDesktop.method(selection, PATTERN_ACT), "p>i", [selection])
+    winDesktop.comRelease(selection)
+    return status >= 0
+  }
+  const expand = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, UIA_EXPAND_COLLAPSE_PATTERN, IID_EXPAND_COLLAPSE_PATTERN)
+  if (expand != 0) {
+    const open = (winDesktop.outInt(expand, EXPAND_CURRENT_STATE) ?? 0) != 0
+    const status = system.call(winDesktop.method(expand, open ? EXPAND_COLLAPSE : PATTERN_ACT), "p>i", [expand])
+    winDesktop.comRelease(expand)
+    return status >= 0
+  }
+  return false
+}
+
+door function acted(element: int): bool uses shell {
+  if (actedByPattern(element)) {
+    return true
+  }
+  const legacy = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, UIA_LEGACY_PATTERN, IID_LEGACY_PATTERN)
+  if (legacy != 0) {
+    const status = system.call(winDesktop.method(legacy, LEGACY_DEFAULT_ACTION), "p>i", [legacy])
+    winDesktop.comRelease(legacy)
+    return status >= 0
+  }
+  return false
+}
+
+door function press(pid: int, window: int, wanted: desktopDriver.DesktopTreeElement): desktopDriver.DesktopPoint | null uses files, shell, clock fails system.Missing | winDesktop.WinFault {
+  winDesktop.enterDpi()
+  guard(pid, window)
+  keepPerson({ ...personNow(), opened: clock.awake() })
+  const found = winDesktop.uniqueElement(pid, wanted, window)
+  const framework = winDesktop.outBstr(found, winDesktop.ELEMENT_CACHED_FRAMEWORK) ?? ""
+  const handle = winDesktop.cachedHandle(found)
+  const stands = winDesktop.elementFrame(found)
+  let pressed = false
+  try {
+    mustBeEnabled(found)
+    const button = handle != 0 && baseClass(className(handle)) == "button"
+    if (UNPROXIED_FRAMEWORKS.includes(framework)) {
+      pressed = acted(found)
+    } else if (button && stands != null && asksPointer(pid, window, className(handle))) {
+      wake(window)
+      delivered(handle, [{ code: BM_CLICK, wide: 0, long: 0, down: [] }], false, null, nativeHost.centreOf(stands))
+      pressed = true
+    } else if (button) {
+      wake(window)
+      pressed = system.call(user("PostMessageW"), "pppp>i", [handle, BM_CLICK, 0, 0]) != 0
+    }
+  } catch (e: winDesktop.WinFault) {
+    winDesktop.comRelease(found)
+    fail e
+  }
+  frontBack()
+  const frame = pressed ? null : winDesktop.elementFrame(found)
+  winDesktop.comRelease(found)
+  if (pressed) {
+    return null
+  }
+  if (frame == null) {
+    fail winDesktop.WinFault { note: "the element did not take the press" }
+  }
+  return { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 }
+}
+
+door function textIn(element: int): string | null uses shell {
+  let text: string | null = null
+  const pattern = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, UIA_TEXT_PATTERN, IID_TEXT_PATTERN)
+  const range = pattern == 0 ? 0 : winDesktop.outPointer(pattern, TEXT_DOCUMENT_RANGE, [])
+  if (range != 0) {
+    const out = system.memory(8)
+    if (system.call(winDesktop.method(range, RANGE_TEXT), "ppp>i", [range, nativeHost.ELEMENT_TEXT_CHARS + 1, out]) >= 0) {
+      text = winDesktop.takeBstr(system.word(out, 8)) ?? ""
+    }
+    system.release(out)
+  }
+  winDesktop.comRelease(range)
+  winDesktop.comRelease(pattern)
+  if (text == null || text == "") {
+    const value = winDesktop.patternAs(element, winDesktop.ELEMENT_CURRENT_PATTERN_AS, winDesktop.UIA_VALUE_PATTERN, winDesktop.IID_VALUE_PATTERN)
+    text = (value == 0 ? null : winDesktop.outBstr(value, winDesktop.VALUE_CURRENT)) ?? text
+    winDesktop.comRelease(value)
+  }
+  return text
+}
+
+door function focusedText(pid: int): string | null uses shell fails system.Missing {
+  const reader = winDesktop.automationClient() catch (e: winDesktop.WinFault) {
+    return null
+  }
+  const focused = winDesktop.outPointer(reader.api, winDesktop.AUTOMATION_FOCUSED_CACHED, [reader.request])
+  const text = focused == 0 || winDesktop.outInt(focused, winDesktop.ELEMENT_CACHED_PROCESS_ID) != pid ? null : textIn(focused)
+  winDesktop.comRelease(focused)
+  return text
+}
+
+door function landed() uses shell, clock fails system.Missing {
+  const owed = loanNow()
+  const last = lettersNow()
+  keepLetters("")
+  if (owed == null || !owed.came || last == "") {
+    return
+  }
+  const pid = winDesktop.ownerOf(owed.window)
+  const end = clock.awake() + PAGE_READS_MS
+  let held = focusedText(pid)
+  while (held != null && !held.replaceAll("\u{a0}", " ").includes(last) && clock.awake() < end) {
+    winHands.pause(STEP_MS)
+    held = focusedText(pid)
+  }
+  if (held == null) {
+    winHands.pause(PAGE_BLIND_MS)
+  }
+}
+
+door function readElement(pid: int, window: int, wanted: desktopDriver.DesktopTreeElement): nativeHost.ElementText uses shell, clock fails system.Missing | winDesktop.WinFault {
+  winDesktop.enterDpi()
+  const found = winDesktop.uniqueElement(pid, wanted, window)
+  const text = wanted.role.includes("Secure") ? null : textIn(found)
+  winDesktop.comRelease(found)
+  if (text == null && nativeHost.takesText(wanted.role)) {
+    fail winDesktop.WinFault { note: nativeHost.NO_TEXT }
+  }
+  const whole = strings.characters(text ?? "")
+  return { text: nativeHost.firstChars(text ?? "", nativeHost.ELEMENT_TEXT_CHARS), role: wanted.role, title: wanted.title, truncated: whole > nativeHost.ELEMENT_TEXT_CHARS }
+}

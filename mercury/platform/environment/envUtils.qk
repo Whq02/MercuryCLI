@@ -6,18 +6,6 @@ function isEnvTruthy(v: string | null): bool {
   return folded == "1" || folded == "true" || folded == "yes" || folded == "on"
 }
 
-function isEnvDefinedFalsy(v: string | null): bool {
-  if (v == null) {
-    return false
-  }
-  const folded = v.trim().toLowerCase()
-  return folded == "0" || folded == "false" || folded == "no" || folded == "off"
-}
-
-function getMercuryHome(): string | null uses files, shell {
-  return settings.home()
-}
-
 function homesGuarded(): string[] uses files, shell {
   let guarded: string[] = []
   for (const home of [settings.home() ?? "", profileCarry.sourceHome() ?? "", ...profileCarry.homesBeside(settings.primaryHome()), ...profileCarry.homesBeside(profileCarry.legacyBase())]) {
@@ -46,19 +34,15 @@ door function getAuthScope(): string | null {
   return authScope == "" ? null : authScope
 }
 
-door function setAuthScope(dir: string) {
-  authScope = dir
-}
-
-door function clearAuthScope() {
-  authScope = ""
-}
-
 function rawConfigHomePinSpelling(): string | null uses files, shell {
   const pin = settings.homePin()
   return pin == null ? null : unicodeNormalize.normalize(pin, "NFC")
 }
 
 function getAuthConfigHomeDir(): string uses files, shell {
-  return getAuthScope() ?? getMercuryHome() ?? ""
+  return getAuthScope() ?? settings.home() ?? ""
+}
+
+function bareMode(): bool uses shell {
+  return isEnvTruthy(shell.env("MERCURY_BARE"))
 }

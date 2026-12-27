@@ -1,0 +1,191 @@
+const LOOK_MS = 5000
+const GLANCE_MS = 300
+const ASK_MS = 120000
+const ASK_FLOOD_MS = 10000
+const QUIET_MS = 30000
+const BUSY_SHARE = 20
+const TIMERS = ["sleep", "sleep.exe", "timeout.exe"]
+const SLEEPS = regex.compile("\\bsleep\\s", "i")
+const LOOP = regex.compile("\\bwhile\\s*(?:true\\b|:(?=[\\s;])|\\(?\\s*\\$?(?:true|1)\\s*(?:[:;{]|\\)\\s*(?:[:;{]|$))|\\[+\\s*1\\s*\\]+)|\\buntil\\s*(?:false\\b|\\(\\s*\\$false\\s*\\))|\\bfor\\s*\\(\\(?\\s*;\\s*;\\s*\\)?\\)", "i")
+const LEAVES_LOOP = regex.compile("\\b(?:break|exit|return)\\b", "")
+const FOLLOWS = regex.compile("^(?:watch\\s|(?:tail|journalctl)\\s(?:.*\\s)?(?:-\\w*[fF]\\w*|--follow\\S*)(?:\\s|$)|(?:kubectl|tsc|rollup|webpack|sass)\\s(?:.*\\s)?-w(?:\\s|$))|\\s--watch(?:\\s|$)|\\slogs\\s(?:.*\\s)?(?:-\\w*f|--follow)(?:\\s|$)", "")
+const FOLLOWS_POWERSHELL = regex.compile("^(?:get-content|gc|cat|type)\\s(?:.*\\s)?-wait\\b|^test-connection\\s(?:.*\\s)?-(?:continuous|repeat)\\b", "i")
+const PING = regex.compile("^ping(?:\\.exe)?\\s", "i")
+const PING_ENDS = regex.compile("\\s-\\w*c\\s*\\d", "")
+const PING_GOES_ON = regex.compile("\\s[-/]t(?:\\s|$)", "")
+const COMPOSE_UP = regex.compile("\\bcompose\\s(?:.*\\s)?up(?:\\s|$)", "")
+const COMPOSE_ENDS = regex.compile("\\s(?:-d|--detach|--wait|--abort-on-container-(?:exit|failure)|--exit-code-from)\\b", "")
+const LIMITED = regex.compile("^g?timeout\\s", "")
+const PIPE_ENDS = regex.compile("\\|\\s*(?:head\\b|grep\\s(?:.*\\s)?-\\w*[mq]|sed\\s.*q|awk\\s.*exit)", "")
+
+type Standing = { used: int, size: int, looked: clock.Awake, movedAt: clock.Awake, looks: int }
+
+type Look = { waits: "on" | "ask" | "over", nextMs: int, floods: bool }
+
+cache(256) let told: Map<string, bool> = new Map()
+
+door function tell(ids: string[]) {
+  for (const id of ids) {
+    told.set(id, true)
+  }
+}
+
+door function wasTold(id: string): bool {
+  return told.has(id)
+}
+
+function pings(words: string): bool {
+  return regex.test(PING, words) && (files.system() == "windows" ? regex.test(PING_GOES_ON, words) : !regex.test(PING_ENDS, words))
+}
+
+function rests(command: string, pids: int[], table: shell.Process[]): bool uses files {
+  return files.system() == "windows" && regex.test(SLEEPS, command) || table.some(row => TIMERS.includes(row.name) && pids.includes(row.pid))
+}
+
+function endless(command: string): bool {
+  if (regex.test(LOOP, command) && !regex.test(LEAVES_LOOP, command)) {
+    return true
+  }
+  if (regex.test(PIPE_ENDS, command)) {
+    return false
+  }
+  return verificationState.splitShellControlOps(command).some(segment => {
+    const words = segment.text.trim()
+    if (regex.test(LIMITED, words)) {
+      return false
+    }
+    return regex.test(FOLLOWS, words) || regex.test(FOLLOWS_POWERSHELL, words) || pings(words) || regex.test(COMPOSE_UP, words) && !regex.test(COMPOSE_ENDS, words)
+  })
+}
+
+function awaited(seat: string): shellTaskState.LocalShellTaskState[] {
+  let out: shellTaskState.LocalShellTaskState[] = []
+  for (const id of shellTaskState.owned(seat)) {
+    const task = shellTaskState.look(id)
+    if (task == null || task.kind != "bash" || !task.backgrounded || wasTold(id) || endless(task.command)) {
+      continue
+    }
+    out.push(task)
+  }
+  return out
+}
+
+function stood(task: shellTaskState.LocalShellTaskState, before: Standing | null, used: int, timed: bool, now: clock.Awake): Standing uses files, clock {
+  const file = files.stat(task.outputFile) catch {
+    return { used, size: 0, looked: now, movedAt: before?.movedAt ?? now, looks: (before?.looks ?? 0) + 1 }
+  }
+  if (before == null) {
+    const printedAt = file.size == 0 ? task.startTime : max(task.startTime, file.modified / 1000000)
+    return { used, size: file.size, looked: now, movedAt: timed ? now : now - max(0, clock.now() - printedAt), looks: 1 }
+  }
+  const moved = timed || file.size != before.size || (used - before.used) * BUSY_SHARE > now - before.looked
+  return { used, size: file.size, looked: now, movedAt: moved ? now : before.movedAt, looks: before.looks + 1 }
+}
+
+function look(mut standings: Map<string, Standing>, seat: string, now: clock.Awake): Look uses files, shell, clock {
+  let found: Look = { waits: "over", nextMs: LOOK_MS, floods: false }
+  for (const task of awaited(seat)) {
+    const table = shell.processes()
+    const pids = processGroup.collected(table, [task.pid], processGroup.groupOf(table, task.pid), shell.self())
+    if (task.verificationStart == null && listeners.any(pids)) {
+      continue
+    }
+    found.floods = found.floods || boundedOutput.cutOf(task.outputFile) != null
+    let used = 0
+    for (const pid of pids) {
+      used += shell.usage(pid)?.worked ?? 0
+    }
+    const standing = stood(task, standings.get(task.id), used, rests(task.command, pids, table), now)
+    standings.set(task.id, standing)
+    if (now - standing.movedAt < (task.capAt == null ? QUIET_MS : min(QUIET_MS, task.timeout))) {
+      found.waits = "on"
+    } else if (standing.looks > 1) {
+      return { ...found, waits: "ask" }
+    } else {
+      found = { ...found, waits: "on", nextMs: GLANCE_MS }
+    }
+  }
+  return found
+}
+
+function heard(seat: string, seen: string[]): "heard" | "ask" | "over" uses files, shell, clock {
+  const began = clock.awake()
+  let standings: Map<string, Standing> = new Map()
+  let looksAt = began
+  while (true) {
+    const ticket = sleepCall.sleepTicket()
+    sleepCall.heeds(seat, ticket)
+    if (crew.halted(seat, ticket)) {
+      return "over"
+    }
+    if (newInputWatch.newInputForTurn(seat) || newInputWatch.noticeForSeat(seat, seen)) {
+      return "heard"
+    }
+    const now = clock.awake()
+    if (budgetGuard.overdue(now) != null) {
+      return "over"
+    }
+    if (now >= looksAt && !shellTaskState.owed(seat)) {
+      const glance = look(standings, seat, now)
+      if (glance.waits == "over") {
+        return "over"
+      }
+      if (glance.waits == "ask" || now - began >= (glance.floods ? ASK_FLOOD_MS : ASK_MS)) {
+        return "ask"
+      }
+      looksAt = now + glance.nextMs
+      hostAskLiveness.promised(2 * LOOK_MS, seat)
+      crewmateWatch.touched(seat, 0, 0)
+    }
+    clock.wait(ticket, min(max(1, looksAt - clock.awake()), budgetGuard.msToDeadline(now)))
+  }
+  return "over"
+}
+
+function shown(seat: string) uses files, screen, clock, random {
+  const task = awaited(seat)[0] ?? null
+  if (seat == "" || task == null) {
+    return
+  }
+  let input: Map<string, json.Value> = new Map()
+  input.set("command", task.command)
+  input.set("description", task.description)
+  chat.crewed(crew.worked(seat, crew.activity({ kind: "call", id: task.toolUseId, name: "Bash", text: json.stringify({ kind: "map", map: input }) }), false, clock.now(), null))
+}
+
+function stillRuns(tasks: shellTaskState.LocalShellTaskState[], sleeps: bool): string uses clock {
+  const now = clock.now()
+  const named = tasks.map(task => `\`${cutOutput.cutLine(strings.oneLine(task.command), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text}\` (${task.id}, ${textFormat.formatTimeLimit((now - task.startTime) / 1000 * 1000)})`).join(", ")
+  return resultText.format(sleeps ? shellResultWords.STILL_RUNS : shellResultWords.STILL_RUNS_NO_SLEEP, [["commands", named]]).text
+}
+
+function goesOn(mut request: dialog.Request, session: chat.Session, mut awaitingReply: json.Value[]): bool uses files, shell, screen, network, clock, random, secrets {
+  const seat = request.seat ?? ""
+  const live = runnerPorts.state()
+  if (seat == "" && (live.wire || !live.inputClosed || structuredOutputCall.turnResult() != null)) {
+    return false
+  }
+  if (awaited(seat).length == 0 && !shellTaskState.owed(seat) && !commandQueue.waitsBeside(seat)) {
+    return false
+  }
+  shown(seat)
+  const seen = boardSeam.seenIds(request.history)
+  const end = heard(seat, seen)
+  if (end == "over") {
+    return false
+  }
+  let parts = attachmentDrain.atToolBoundary(seat, false, request.model, awaitingReply).concat(attachmentDrain.noticeParts(boardSeam.boundaryParts(seat, () => seen), clock.now()))
+  if (end == "ask") {
+    const tasks = awaited(seat)
+    tell(tasks.map(task => task.id))
+    parts = parts.concat(attachmentDrain.noticeParts([systemNotice.reminder(stillRuns(tasks, request.tools.some(tool => tool.name == namesSleep.SLEEP_TOOL_NAME)))], clock.now()))
+  }
+  if (parts.length == 0) {
+    return false
+  }
+  if (seat == "") {
+    runnerRows.answerGoesOn("\n\n")
+  }
+  noToolReply.pushed(request, session, parts)
+  return true
+}

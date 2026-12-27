@@ -91,7 +91,7 @@ function editorNamed(variable: externalEditor.EditorVariable, value: string, exe
 
 function tempFilePath(): string uses files, shell, random {
   const folder = shell.env(files.system() == "windows" ? "TEMP" : "TMPDIR") ?? (files.system() == "windows" ? "." : "/tmp")
-  const name = `mercury-prompt-${oauthLifecycle.uuid(random.bytes(16))}.md`
+  const name = `mercury-prompt-${uuid.formatted(random.bytes(16))}.md`
   const sep = files.system() == "windows" ? "\\" : "/"
   return folder.endsWith(sep) ? `${folder}${name}` : `${folder}${sep}${name}`
 }

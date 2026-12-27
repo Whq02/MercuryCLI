@@ -1,0 +1,79 @@
+const TARGETS = ["command", "file_path", "pattern", "name"]
+const OUTPUT_SHOWN = 4000
+const LINE_SHOWN = 1002
+const UNDRAWN: json.Value = { kind: "map", map: { type: { kind: "string", string: "undrawn" } } }
+
+function picked(row: json.Value, keys: string[]): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  for (const key of keys) {
+    const value = wirecore.at(row, key)
+    if (value == null) {
+      continue
+    }
+    out.set(key, value)
+  }
+  return out
+}
+
+function aimOf(input: json.Value): json.Value {
+  return { kind: "map", map: picked(input, TARGETS.filter(key => wirecore.at(input, key)?.kind == "string")) }
+}
+
+function drawn(row: json.Value): json.Value {
+  if (wirecore.at(row, "parent_call_id") != null) {
+    return UNDRAWN
+  }
+  switch (wirecore.text(row, "type")) {
+    case "turn":
+      return { kind: "map", map: picked(row, ["type", "state", "turn_id"]) }
+    case "text":
+      return { kind: "map", map: picked(row, ["type", "message_id", "block", "text"]) }
+    case "tool_call": {
+      let call = picked(row, ["type", "call_id", "tool"])
+      call.set("input", aimOf(wirecore.at(row, "input")))
+      return { kind: "map", map: call }
+    }
+    case "tool_result":
+      return { kind: "map", map: picked(row, ["type", "call_id", "status"]) }
+    case "task":
+      return { kind: "map", map: picked(row, ["type", "state", "status", "call_id", "name", "summary"]) }
+    case "told":
+      return { kind: "map", map: picked(row, ["type", "who", "text", "bad", "mate", "way"]) }
+    case "outcome": {
+      let outcome = picked(row, ["type", "turn_id", "status"])
+      const error = wirecore.at(row, "error")
+      if (error != null) outcome.set("error", { kind: "map", map: picked(error, ["message", "way"]) })
+      return { kind: "map", map: outcome }
+    }
+    case "command_output": {
+      let output = picked(row, ["type", "command"])
+      output.set("text", { kind: "string", string: utf8.slice(wirecore.text(row, "text"), 0, OUTPUT_SHOWN) })
+      return { kind: "map", map: output }
+    }
+    case "compaction":
+      return { kind: "map", map: picked(row, ["type", "trigger", "exit", "tokens_before"]) }
+  }
+  return UNDRAWN
+}
+
+function entry(whole: json.Value): json.Value {
+  if (whole == null || whole.kind != "map" || wirecore.text(whole, "is") != "row") {
+    return whole
+  }
+  let out = whole.map
+  out.set("row", drawn(wirecore.at(whole, "row")))
+  return { kind: "map", map: out }
+}
+
+function partial(row: json.Value): json.Value {
+  return { kind: "map", map: picked(row, ["type", "of", "message_id", "block", "text"]) }
+}
+
+function lastLine(last: json.Value, resting: bool): json.Value {
+  if (last == null || last.kind != "map") {
+    return null
+  }
+  let out = last.map
+  out.set("text", { kind: "string", string: resting ? utf8.slice(wirecore.text(last, "text"), 0, LINE_SHOWN) : "" })
+  return { kind: "map", map: out }
+}

@@ -1,6 +1,6 @@
 type ModeTransitionRoad = "boot" | "claim" | "control-door" | "carousel" | "screen-mirror" | "review-approval" | "permission-answer" | "bypass-disabled" | "crew-lead" | "unnamed"
 
-type ModeTransition = { from: permissionMode.PermissionMode | null, to: permissionMode.PermissionMode, road: ModeTransitionRoad, detail?: string, held?: bool, atMs: int }
+type ModeTransition = { from: permissionMode.PermissionMode | null, to: permissionMode.PermissionMode, road: ModeTransitionRoad, detail?: string, held?: bool }
 
 const RECORD_CAP = 200
 
@@ -24,10 +24,6 @@ door function takeAnnounced(): ModeTransition | null {
   return pending
 }
 
-door function kept(): ModeTransition[] {
-  return record
-}
-
 function push(entry: ModeTransition): ModeTransition uses files, shell, clock, random, screen {
   keep(entry)
   const detail = entry.detail ?? ""
@@ -37,7 +33,7 @@ function push(entry: ModeTransition): ModeTransition uses files, shell, clock, r
 }
 
 function recordModeTransition(from: permissionMode.PermissionMode | null, to: permissionMode.PermissionMode, road: ModeTransitionRoad, detail: string | null): ModeTransition uses files, shell, clock, random, screen {
-  let stamped: ModeTransition = { from, to, road, atMs: clock.now() }
+  let stamped: ModeTransition = { from, to, road }
   if (detail != null) {
     stamped.detail = detail
   }
@@ -48,7 +44,7 @@ function recordModeTransition(from: permissionMode.PermissionMode | null, to: pe
 }
 
 function holdModeTransition(from: permissionMode.PermissionMode, to: permissionMode.PermissionMode, road: ModeTransitionRoad, detail: string | null): ModeTransition uses files, shell, clock, random, screen {
-  let held: ModeTransition = { from, to, road, held: true, atMs: clock.now() }
+  let held: ModeTransition = { from, to, road, held: true }
   if (detail != null) {
     held.detail = detail
   }
@@ -60,50 +56,5 @@ function auditModeChange(from: permissionMode.PermissionMode, to: permissionMode
   if (pending != null && pending.from == from && pending.to == to) {
     return pending
   }
-  return push({ from, to, road: "unnamed", atMs: clock.now() })
-}
-
-function lastModeTransitionFrom(mode: permissionMode.PermissionMode): ModeTransition | null {
-  const entries = kept()
-  for (let i = entries.length - 1; i >= 0; i -= 1) {
-    const entry = entries[i]
-    if (entry.held != true && entry.from == mode) {
-      return entry
-    }
-  }
-  return null
-}
-
-function bootModeTransition(): ModeTransition | null {
-  for (const entry of kept()) {
-    if (entry.road == "boot") {
-      return entry
-    }
-  }
-  return null
-}
-
-function describeModeRoad(road: ModeTransitionRoad): string {
-  switch (road) {
-    case "boot":
-      return "the launch (the flag or the saved default)"
-    case "claim":
-      return "the session's admission (the posture it was born with)"
-    case "control-door":
-      return "the operator's mode change (shift+tab)"
-    case "carousel":
-      return "the operator's mode change (shift+tab)"
-    case "screen-mirror":
-      return "the screen mirroring the focused chat's mode"
-    case "review-approval":
-      return "the review card's approval"
-    case "permission-answer":
-      return "a consent answer's mode change (a consent card's session tier, a hook, or the host)"
-    case "bypass-disabled":
-      return "the organisation's bypass kill"
-    case "crew-lead":
-      return "the lead's mode request"
-    case "unnamed":
-      return "an unnamed road (no writer announced the change)"
-  }
+  return push({ from, to, road: "unnamed" })
 }

@@ -1,0 +1,323 @@
+type Gray = { width: int, height: int, bytes: string }
+
+type PlaneOf = "sent" | "now" | "between"
+
+type SpotState = "same" | "moved" | "gone"
+
+type Spot = { state: SpotState, x: float, y: float }
+
+type Patch = { wide: int, high: int }
+
+type Edge = { x: int, y: int, step: int }
+
+type Shift = { x: int, y: int, half: bool, misses: int }
+
+type CellState = "blank" | "kept" | "other"
+
+type Side = "own" | "above" | "below"
+
+type Cell = { x: int, y: int, side: Side, near: float, was: CellState, counts: bool }
+
+type Ground = { cells: Cell[], unlike: float, placed: float, restyled: bool, core: bool }
+
+type Tally = { speaks: int, against: int, top: int, bottom: int }
+
+type Move = { shift: Shift, states: CellState[], clean: bool, own: int, sideMoves: bool, leaves: bool }
+
+const STEP = 28
+const APART_MOST = 28
+const BORDER = 4
+const CELL_WIDE = 8
+const CELL_HIGH = 8
+const CELL_EDGES = 5
+const CELL_KEPT = 0.85
+const OWN_HIGH = 12
+const OWN_NEAR = 100
+const CORE = 28
+const AROUND = 148
+const REACH = 80.0
+const PATCHES: Patch[] = [{ wide: 60, high: 12 }, { wide: 140, high: 16 }, { wide: 320, high: 24 }]
+const EDGES = 36
+const FEATURES = 24
+const MISSES = 5
+const SHIFTS = 24
+const NEARER = 5
+const UNLIKE_MOST = 0.55
+const RESTYLED = 0.7
+const PLACED_RESTYLED = 0.65
+const PLACED_LEAST = 0.4
+const OWN_LEAST = 2
+const SIDE_LEAST = 3
+const SIDE_CLEAR = 3
+const SIDE_ROWS = 24
+const ASIDES = [-110, -44, 44, 110]
+const SCROLLER = 24
+const PART_NEAR = 160
+const AHEAD_LEAST = 0.15
+const TABS_HIGH = 90.0
+const CARET_CELLS = 4
+
+function planeOf(p: png.Pixels32): Gray {
+  let rows: string[] = []
+  for (let y = 0; y < p.height; y += 1) {
+    let row = ""
+    for (let at = y * p.stride + p.green; at < y * p.stride + p.width * 4; at += 4) {
+      row += String.fromCharCode(p.bytes.charCodeAt(at))
+    }
+    rows.push(row)
+  }
+  return { width: p.width, height: p.height, bytes: rows.join("") }
+}
+
+function stepAt(g: Gray, x: int, y: int): int {
+  return x < 0 || y < 0 || x + 1 >= g.width || y >= g.height ? 0 : g.bytes.charCodeAt(y * g.width + x + 1) - g.bytes.charCodeAt(y * g.width + x)
+}
+
+function alike(was: int, is: int): bool {
+  const apart = Math.abs(was - is)
+  return apart <= APART_MOST || (was * is > 0 && apart * 2 <= Math.max(Math.abs(was), Math.abs(is)))
+}
+
+function atBorder(g: Gray, x: int, y: int): bool {
+  return x < BORDER || y < BORDER || x >= g.width - BORDER || y >= g.height - BORDER
+}
+
+function cellAt(old: Gray, now: Gray, x: int, y: int, dx: int, dy: int): CellState {
+  let edges = 0
+  let kept = 0
+  for (let down = 0; down < CELL_HIGH; down += 1) {
+    for (let across = 0; across < CELL_WIDE; across += 1) {
+      const was = stepAt(old, x + across, y + down)
+      const is = stepAt(now, x + across + dx, y + down + dy)
+      if ((Math.abs(was) >= STEP || Math.abs(is) >= STEP) && !atBorder(old, x + across, y + down)) {
+        edges += 1
+        kept += alike(was, is) ? 1 : 0
+      }
+    }
+  }
+  return edges < CELL_EDGES ? "blank" : (0.0 + kept) / edges >= CELL_KEPT ? "kept" : "other"
+}
+
+function placedIn(old: Gray, now: Gray, x: int, y: int): float {
+  let edges = 0
+  let placed = 0
+  for (let down = -OWN_HIGH; down < OWN_HIGH; down += 1) {
+    for (let across = -OWN_NEAR; across < OWN_NEAR; across += 1) {
+      const was = Math.abs(stepAt(old, x + across, y + down))
+      const is = Math.abs(stepAt(now, x + across, y + down))
+      if ((was >= STEP || is >= STEP) && !atBorder(old, x + across, y + down)) {
+        edges += 1
+        placed += Math.min(was, is) * 3 >= Math.max(was, is) ? 1 : 0
+      }
+    }
+  }
+  return edges == 0 ? 1.0 : (0.0 + placed) / edges
+}
+
+function stands(old: Gray, now: Gray, x: int, y: int): bool {
+  const sized = old.width == now.width && old.height == now.height
+  let kept = 0
+  for (let cy = y - OWN_HIGH; cy < y + OWN_HIGH; cy += CELL_HIGH) {
+    for (let cx = x % CELL_WIDE - CELL_WIDE / 2; cx < old.width; cx += CELL_WIDE) {
+      const was = cellAt(old, now, cx, cy, 0, 0)
+      if (was == "other") {
+        return false
+      }
+      kept += was == "kept" ? 1 : 0
+    }
+  }
+  return sized || kept > 0
+}
+
+function unchanged(old: Gray, now: Gray, scale: float): bool {
+  if (old.width != now.width || old.height != now.height) {
+    return false
+  }
+  let others = 0
+  for (let y = Math.round(TABS_HIGH * scale); y < old.height; y += CELL_HIGH) {
+    for (let x = 0; x < old.width; x += CELL_WIDE) {
+      others += cellAt(old, now, x, y, 0, 0) == "other" ? 1 : 0
+    }
+    if (others > CARET_CELLS) {
+      return false
+    }
+  }
+  return true
+}
+
+function groundOf(old: Gray, now: Gray, x: int, y: int): Ground {
+  let cells: Cell[] = []
+  let unlike = 0.0
+  let all = 0.0
+  let nearOther = 0
+  let coreKept = 0
+  let coreOther = 0
+  let nearAll = 0
+  const sized = old.width == now.width && old.height == now.height
+  const top = y - OWN_HIGH - AROUND / CELL_HIGH * CELL_HIGH
+  for (let cy = top; cy < y + OWN_HIGH + AROUND; cy += CELL_HIGH) {
+    const side: Side = cy < y - OWN_HIGH ? "above" : cy < y + OWN_HIGH ? "own" : "below"
+    for (let cx = x % CELL_WIDE - CELL_WIDE / 2; cx < old.width; cx += CELL_WIDE) {
+      const was = cellAt(old, now, cx, cy, 0, 0)
+      if (was == "blank") {
+        continue
+      }
+      const wide = Math.abs(cx + CELL_WIDE / 2 - x)
+      const away = (wide + 2 * Math.abs(cy + CELL_HIGH / 2 - y)) / REACH
+      const near = 1.0 / (1.0 + away * away)
+      cells.push({ x: cx, y: cy, side, near, was, counts: cx < old.width - SCROLLER && (sized || wide <= PART_NEAR) })
+      all += near
+      unlike += was == "other" ? near : 0.0
+      if (side == "own") {
+        nearAll += wide <= OWN_NEAR ? 1 : 0
+        nearOther += wide <= OWN_NEAR && was == "other" ? 1 : 0
+        coreKept += wide <= CORE && was == "kept" ? 1 : 0
+        coreOther += wide <= CORE && was == "other" ? 1 : 0
+      }
+    }
+  }
+  const placed = placedIn(old, now, x, y)
+  return { cells, unlike: all == 0.0 ? 0.0 : unlike / all, placed, restyled: nearAll > 0 && (0.0 + nearOther) >= RESTYLED * nearAll && placed >= PLACED_RESTYLED, core: coreKept > 0 && coreOther == 0 }
+}
+
+function moveOf(old: Gray, now: Gray, between: Gray | null, ground: Ground, shift: Shift): Move {
+  const plane = shift.half ? between ?? now : now
+  let states: CellState[] = []
+  let clean = true
+  let own = 0
+  let above: Tally = { speaks: 0, against: 0, top: 0, bottom: 0 }
+  let below = above
+  for (const cell of ground.cells) {
+    const is = cellAt(old, plane, cell.x, cell.y, shift.x, shift.y)
+    states.push(is)
+    const speaks = is == "kept" && cell.was == "other"
+    const against = is == "other" && cell.was == "kept"
+    if (cell.side == "own") {
+      clean = clean && !(cell.counts && is == "other" && cell.was == "other")
+      own += speaks ? 1 : 0
+    } else if (cell.side == "above") {
+      tally(above, cell, speaks, against)
+    } else {
+      tally(below, cell, speaks, against)
+    }
+  }
+  return { shift, states, clean, own, sideMoves: moves(above, 1) || moves(below, 1), leaves: (moves(above, SIDE_CLEAR) && above.bottom - above.top >= SIDE_ROWS) || (moves(below, SIDE_CLEAR) && below.bottom - below.top >= SIDE_ROWS) }
+}
+
+function tally(mut side: Tally, cell: Cell, speaks: bool, against: bool) {
+  if (speaks) {
+    side.top = side.speaks == 0 ? cell.y : side.top
+    side.bottom = cell.y
+    side.speaks += 1
+  }
+  side.against += against ? 1 : 0
+}
+
+function moves(side: Tally, times: int): bool {
+  return side.speaks >= SIDE_LEAST && side.speaks > side.against * times
+}
+
+function ahead(ground: Ground, a: Move, b: Move): float {
+  let more = 0.0
+  for (let i = 0; i < ground.cells.length; i += 1) {
+    const one = a.states[i]
+    const other = b.states[i]
+    more += one == "kept" && other == "other" ? ground.cells[i].near : one == "other" && other == "kept" ? -ground.cells[i].near : 0.0
+  }
+  return more
+}
+
+function edgesIn(g: Gray, x: int, y: int, patch: Patch): Edge[] {
+  let edges: Edge[] = []
+  for (let down = -patch.high; down <= patch.high; down += 1) {
+    for (let across = -patch.wide; across < patch.wide; across += 1) {
+      const step = atBorder(g, x + across, y + down) ? 0 : stepAt(g, x + across, y + down)
+      if (Math.abs(step) >= STEP) {
+        edges.push({ x: across, y: down, step })
+      }
+    }
+  }
+  return edges
+}
+
+function featuresAt(old: Gray, x: int, y: int): Edge[] {
+  for (const patch of PATCHES) {
+    const edges = edgesIn(old, x, y, patch)
+    if (edges.length >= EDGES) {
+      let some: Edge[] = []
+      for (let i = 0; i < FEATURES; i += 1) {
+        some.push(edges[(i * 7 % FEATURES) * (edges.length - 1) / (FEATURES - 1)])
+      }
+      return some
+    }
+  }
+  return []
+}
+
+function missesAt(now: Gray, x: int, y: int, features: Edge[]): int {
+  let misses = 0
+  for (const each of features) {
+    misses += alike(each.step, stepAt(now, x + each.x, y + each.y)) ? 0 : 1
+    if (misses > MISSES) {
+      return misses
+    }
+  }
+  return misses
+}
+
+function shiftsOf(now: Gray, between: Gray | null, x: int, y: int, features: Edge[], columnOnly: bool, known: Shift[]): Shift[] {
+  let shifts = known
+  if (features.length == 0) {
+    return shifts
+  }
+  for (const half of between == null ? [false] : [false, true]) {
+    const plane = half ? between ?? now : now
+    for (let ny = 0; ny < plane.height; ny += 1) {
+      for (let nx = columnOnly ? x : 0; nx < (columnOnly ? x + 1 : plane.width); nx += 1) {
+        const misses = missesAt(plane, nx, ny, features)
+        if (misses > MISSES || (nx == x && ny == y && !half)) {
+          continue
+        }
+        const at = shifts.findIndex(each => Math.abs(each.x - (nx - x)) < NEARER && Math.abs(each.y - (ny - y)) < NEARER)
+        if (at < 0 && shifts.length < SHIFTS) {
+          shifts.push({ x: nx - x, y: ny - y, half, misses })
+        } else if (at >= 0 && misses < shifts[at].misses) {
+          shifts[at] = { x: nx - x, y: ny - y, half, misses }
+        }
+      }
+    }
+  }
+  return shifts
+}
+
+function find(old: Gray, now: Gray, between: Gray | null, x: int, y: int): Spot {
+  const same: Spot = { state: "same", x: 0.0 + x, y: 0.0 + y }
+  const gone: Spot = { state: "gone", x: 0.0 + x, y: 0.0 + y }
+  if (stands(old, now, x, y)) {
+    return same
+  }
+  const ground = groundOf(old, now, x, y)
+  const features = featuresAt(old, x, y)
+  for (const columnOnly of [true, false]) {
+    let shifts = shiftsOf(now, between, x, y, features, columnOnly, [])
+    if (columnOnly) {
+      for (const aside of ASIDES) {
+        shifts = shiftsOf(now, between, x, y + aside, featuresAt(old, x, y + aside), true, shifts)
+      }
+    }
+    const all = shifts.map(shift => moveOf(old, now, between, ground, shift))
+    const clean = all.filter(move => move.clean && move.own >= OWN_LEAST)
+    const could = clean.filter(move => move.sideMoves || (!ground.restyled && clean.length == 1))
+    const best = could.find(move => could.every(other => other.shift == move.shift || ahead(ground, move, other) >= AHEAD_LEAST))
+    if (best != null) {
+      return { state: "moved", x: 0.0 + x + best.shift.x, y: 0.0 + y + best.shift.y + (best.shift.half ? 0.5 : 0.0) }
+    }
+    if ((!ground.restyled && could.length > 0) || all.some(move => move.leaves)) {
+      return gone
+    }
+  }
+  if (ground.restyled || ground.core) {
+    return same
+  }
+  return ground.unlike > UNLIKE_MOST || ground.placed < PLACED_LEAST ? gone : same
+}

@@ -18,7 +18,7 @@ function sessionKindWords(kind: SessionKind): string {
   return kind == "oculus" ? "oculus — a screen belongs to this session: the operator is there and may switch away and come back; an ask waits for the screen without expiry" : "headless — unattended: an ask nobody answers expires on its clock, and a question nobody can answer ends the run as blocked"
 }
 
-type SessionKindPin = { kind: SessionKind | null, raw: string | null }
+type SessionKindPin = { kind: SessionKind | null }
 
 let consumed: SessionKindPin | null = null
 
@@ -34,5 +34,5 @@ door function keptPin(fresh: SessionKindPin): SessionKindPin {
 function consumeSessionKindPin(): SessionKindPin uses shell {
   const raw = flagRegistry.flagEnv("MERCURY_SESSION_KIND")
   shell.setenv(SESSION_KIND_ENV, null)
-  return keptPin({ kind: parseSessionKind(raw), raw })
+  return keptPin({ kind: parseSessionKind(raw) })
 }

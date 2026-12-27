@@ -27,7 +27,7 @@ door function storedZaiKeyPlan(): string uses secrets, files, shell {
   }
 }
 
-door function keepStoredZaiKeyPlan(plan: ZaiApiPlan) uses secrets, files, shell {
+door function keepStoredZaiKeyPlan(plan: ZaiApiPlan) uses secrets, files, shell, clock {
   try {
     if (plan == "coding") {
       secrets.mark(ZAI_KEY_PLAN_SECRET)
@@ -50,6 +50,9 @@ door function storedKeyOnly(): bool uses secrets, files, shell {
 function zaiPlan(): Plan uses shell, secrets, files {
   const word = (shell.env(ZAI_KEY_PLAN_ENV) ?? "").trim().toLowerCase()
   const unknown = word == "" || word == "general" || word == "coding" ? "" : `${ZAI_KEY_PLAN_ENV}=${word} is not a plan Mercury knows \u{2014} coding (a GLM Coding Plan key) or general; unset it and the plan is read from the key's own models list`
+  if (setAside.isAside("zai", "plan")) {
+    return { plan: "general", source: "learned", unknown }
+  }
   if (storedKeyOnly()) {
     return { plan: storedZaiKeyPlan() == "coding" ? "coding" : "general", source: "stored", unknown }
   }
@@ -142,7 +145,7 @@ function zaiList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalo
 function zaiRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const id = model.id.toLowerCase()
   const pin = glmPins.glmDisplayPin(id)
-  return { id, displayName: pin?.displayName ?? glmPins.glmDisplayName(id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
+  return { id, displayName: pin?.displayName ?? glmPins.glmDisplayName(id), observedAt: pin?.observedAt ?? instants.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
 }
 
 function zaiPin(id: string): compatRoadCatalogue.Pin | null {

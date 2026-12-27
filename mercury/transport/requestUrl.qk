@@ -1,9 +1,5 @@
 type Pairs = [string, string][]
 
-function hexValue(c: int): int {
-  return c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1
-}
-
 function formDecoded(text: string): string {
   let bytes: int[] = []
   let i = 0
@@ -12,8 +8,8 @@ function formDecoded(text: string): string {
     if (c == 43) {
       bytes.push(32)
       i += 1
-    } else if (c == 37 && i + 2 < text.length && hexValue(text.charCodeAt(i + 1)) >= 0 && hexValue(text.charCodeAt(i + 2)) >= 0) {
-      bytes.push(hexValue(text.charCodeAt(i + 1)) * 16 + hexValue(text.charCodeAt(i + 2)))
+    } else if (c == 37 && i + 2 < text.length && percent.hexValue(text.charCodeAt(i + 1)) >= 0 && percent.hexValue(text.charCodeAt(i + 2)) >= 0) {
+      bytes.push(percent.hexValue(text.charCodeAt(i + 1)) * 16 + percent.hexValue(text.charCodeAt(i + 2)))
       i += 3
     } else {
       bytes.push(c)

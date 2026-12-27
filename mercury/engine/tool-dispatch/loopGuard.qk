@@ -1,10 +1,11 @@
-const IDENTICAL_CALL_REMINDER_STEPS = [3, 5, 8]
+const IDENTICAL_CALL_REMINDER_STEPS = [3, 5, 8, 13, 21, 34, 55, 89]
 const CYCLE_WINDOW = 25
 const CYCLE_MAX_LENGTH = 5
 const CYCLE_REPEATS = 5
 const ARGUMENT_PREVIEW_CHARS = 160
 const LOOP_GUARD_STOP_SETTING = "turns.loopGuard"
-const FAILED_CALL_LIMIT = 3
+const FAILED_CALL_LIMIT = 25
+const FAILED_CALL_PACE_MS = 10000
 const BOOKKEEPING_PREFIXES = ["Task", "Todo"]
 const BOOKKEEPING_NAMES = ["Checkpoint", "Rewind", "Sleep", "Monitor"]
 const KEY_SEPARATOR = "\u{0000}"
@@ -21,7 +22,6 @@ type RoundEntry = {
   digest: string,
   unchangedRead: bool,
   preview: string,
-  failureKey: string | null,
   errorText: resultText.Pair | null,
   bookkeeping: bool,
 }
@@ -37,6 +37,7 @@ type LoopGuardState = {
   run: int,
   failureKey: string | null,
   failureRun: int,
+  failingSince: clock.Awake | null,
   ring: string[],
   roundID: string | null,
   roundEntries: RoundEntry[],
@@ -46,13 +47,11 @@ type LoopGuardState = {
 
 type CycleDetection = { length: int, tools: string[], detection: int }
 
-type FoundCycle = { length: int, keys: string[] }
+type FoundCycle = { keys: string[] }
 
-type Walked = { ringEntry: string, step: int | null }
+type Walked = { step: int | null }
 
 type LoopGuardVerdict = {
-  run: int,
-  step: int | null,
   cycle: CycleDetection | null,
   endTurn: bool,
   reminder: string,
@@ -80,6 +79,7 @@ function freshState(boundary: string): LoopGuardState {
     run: 0,
     failureKey: null,
     failureRun: 0,
+    failingSince: null,
     ring: [],
     roundID: null,
     roundEntries: [],
@@ -111,12 +111,8 @@ function canonicalArguments(value: json.Value): string {
   return json.stringify(value)
 }
 
-function shortHash(material: string): string {
-  return requestGauge.sha(material).slice(0, 16)
-}
-
 function toolCallKey(toolName: string, args: json.Value): string {
-  return `${toolName}${KEY_SEPARATOR}${shortHash(canonicalArguments(args))}`
+  return `${toolName}${KEY_SEPARATOR}${hash.shortDigest(canonicalArguments(args))}`
 }
 
 function toolOfKey(key: string): string {
@@ -127,11 +123,11 @@ function resultDigest(result: dialog.Part | null, toolUseID: string): string {
   let content = "null"
   let error = false
   if (result != null && result.kind == "result") {
-    content = json.stringify(result.text)
     error = result.failed
+    content = json.stringify(error ? dialog.said(result.text, result.modelText) : result.text)
   }
   const material = `{"content":${content},"error":${error}}`
-  return shortHash(toolUseID.length > 0 ? material.split(toolUseID).join("") : material)
+  return hash.shortDigest(toolUseID.length > 0 ? material.split(toolUseID).join("") : material)
 }
 
 function failureText(result: dialog.Part | null): resultText.Pair | null {
@@ -174,7 +170,7 @@ function argumentPreview(args: json.Value): string {
     return `${json.stringify(key)}: ${shown}`
   })
   const whole = `{${parts.join(", ")}}`
-  return whole.length <= ARGUMENT_PREVIEW_CHARS ? whole : `${whole.slice(0, ARGUMENT_PREVIEW_CHARS)}...`
+  return utf8.count(whole) <= ARGUMENT_PREVIEW_CHARS ? whole : `${utf8.slice(whole, 0, ARGUMENT_PREVIEW_CHARS)}...`
 }
 
 function detectCycle(ring: string[]): FoundCycle | null {
@@ -192,7 +188,7 @@ function detectCycle(ring: string[]): FoundCycle | null {
       }
     }
     if (repeats) {
-      return { length, keys: tail.slice(0, length) }
+      return { keys: tail.slice(0, length) }
     }
   }
   return null
@@ -232,8 +228,8 @@ function rowText(cycle: CycleDetection, endTurn: bool, stopEnabled: bool): strin
   return `Loop check: ${shape} repeated five more times with identical arguments and results (detection ${cycle.detection}); the turn continues (${LOOP_GUARD_STOP_SETTING} is off)`
 }
 
-function quiet(run: int): LoopGuardVerdict {
-  return { run, step: null, cycle: null, endTurn: false, reminder: "", stopText: "", stopToolUseID: "", row: "", rowLevel: "info" }
+function quiet(): LoopGuardVerdict {
+  return { cycle: null, endTurn: false, reminder: "", stopText: "", stopToolUseID: "", row: "", rowLevel: "info" }
 }
 
 function canonicalCycleID(keys: string[]): string {
@@ -286,7 +282,7 @@ function walkEntry(mut state: LoopGuardState, entry: RoundEntry, mut seen: strin
   if (state.ring.length > CYCLE_WINDOW) {
     state.ring = state.ring.slice(state.ring.length - CYCLE_WINDOW)
   }
-  return { ringEntry, step: IDENTICAL_CALL_REMINDER_STEPS.includes(state.run) ? state.run : null }
+  return { step: IDENTICAL_CALL_REMINDER_STEPS.includes(state.run) ? state.run : null }
 }
 
 function stateFor(known: LoopGuardState | null, boundary: string): LoopGuardState {
@@ -302,7 +298,6 @@ door function recordToolCall(owner: string, boundary: string, roundID: string, o
     state.roundEntries = []
     state.roundID = roundID
   }
-  const errorText = failureText(result)
   state.roundEntries.push({
     ordinal,
     toolName,
@@ -311,8 +306,7 @@ door function recordToolCall(owner: string, boundary: string, roundID: string, o
     digest: resultDigest(result, toolUseID),
     unchangedRead: isUnchangedReadAnswer(result),
     preview: argumentPreview(args),
-    failureKey: errorText == null ? null : `${toolName}${KEY_SEPARATOR}${canonicalArguments(args)}`,
-    errorText,
+    errorText: failureText(result),
     bookkeeping: isBookkeepingTool(toolName),
   })
   states.set(owner, state)
@@ -327,7 +321,7 @@ function earlierResultStillWhole(history: dialog.Turn[], toolUseID: string, dige
   for (let at = seen.length - 1; at >= 0; at -= 1) {
     for (const part of seen[at].parts) {
       if (part.kind == "result" && part.id == toolUseID) {
-        return !part.failed && requestGauge.sha(json.stringify(part.text)) == digest
+        return !part.failed && hash.sha256Hex(json.stringify(part.text)) == digest
       }
     }
   }
@@ -344,7 +338,7 @@ door function repeatedResultPointer(owner: string, boundary: string, roundID: st
   }
   let state = stateFor(states.get(owner), boundary)
   const key = toolCallKey(toolName, args)
-  const digest = requestGauge.sha(json.stringify(said))
+  const digest = hash.sha256Hex(json.stringify(said))
   const known = state.results.get(key)
   if (known == null || known.toolUseID == toolUseID || known.digest != digest || known.roundID != roundID && !earlierResultStillWhole(history, known.toolUseID, digest)) {
     state.results.delete(key)
@@ -365,10 +359,15 @@ door function repeatedResultPointer(owner: string, boundary: string, roundID: st
   return { earlier: known.toolUseID, words, modelWords }
 }
 
-door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, stopEnabled: bool): LoopGuardVerdict {
+function failsWithoutPause(state: LoopGuardState, now: clock.Awake): bool {
+  const since = state.failingSince
+  return since != null && state.failureRun >= FAILED_CALL_LIMIT && now - since < state.failureRun * FAILED_CALL_PACE_MS
+}
+
+door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, stopEnabled: bool, now: clock.Awake): LoopGuardVerdict {
   const held = states.get(owner)
   if (held == null || held.roundID != roundID) {
-    return quiet(held == null ? 0 : held.run)
+    return quiet()
   }
   let state = held
   const entries = state.roundEntries.sort((a, b) => a.ordinal - b.ordinal)
@@ -376,7 +375,7 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
   state.roundID = null
   if (entries.length == 0) {
     states.set(owner, state)
-    return quiet(state.run)
+    return quiet()
   }
   let seen: string[] = []
   let reminders: resultText.Pair[] = []
@@ -384,10 +383,15 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
   let step: int | null = null
   let last = entries[0]
   let failing: RoundEntry | null = null
+  let failures = 0
   let failureReminder = false
   for (const entry of entries) {
-    state.failureRun = entry.failureKey == null ? 0 : state.failureKey == entry.failureKey ? state.failureRun + 1 : 1
-    state.failureKey = entry.failureKey
+    const failureKey = entry.errorText == null ? null : `${entry.key}${KEY_SEPARATOR}${entry.digest}`
+    state.failureRun = failureKey == null ? 0 : state.failureKey == failureKey ? state.failureRun + 1 : 1
+    state.failureKey = failureKey
+    if (state.failureRun <= 1) {
+      state.failingSince = failureKey == null ? null : now
+    }
     if (state.failureRun == 2) {
       const lead = resultText.format(loopResultWords.FAILED, [["tool", entry.toolName], ["preview", entry.preview]])
       const message = resultText.append(lead, entry.errorText ?? resultText.data(""))
@@ -395,8 +399,9 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
       rows.push(message.today)
       failureReminder = true
     }
-    if (stopFailedCalls && state.failureRun >= FAILED_CALL_LIMIT && failing == null) {
+    if (stopFailedCalls && failing == null && failsWithoutPause(state, now)) {
       failing = entry
+      failures = state.failureRun
     }
     const walked = walkEntry(state, entry, seen)
     if (walked == null) {
@@ -413,10 +418,10 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
   }
   const failed = failing
   if (failed != null) {
-    const lead = resultText.format(loopResultWords.STOPPED, [["limit", `${FAILED_CALL_LIMIT}`], ["tool", failed.toolName], ["preview", failed.preview]])
+    const lead = resultText.format(loopResultWords.STOPPED, [["limit", `${failures}`], ["tool", failed.toolName], ["preview", failed.preview]])
     const message = resultText.append(lead, failed.errorText ?? resultText.data(""))
     states.set(owner, freshState(state.boundary))
-    return { run: FAILED_CALL_LIMIT, step, cycle: { length: 1, tools: [failed.toolName], detection: 1 }, endTurn: true, reminder: "", stopText: message.today, modelStopText: message.text, stopToolUseID: failed.toolUseID, row: message.today, rowLevel: "warning" }
+    return { cycle: { length: 1, tools: [failed.toolName], detection: 1 }, endTurn: true, reminder: "", stopText: message.today, modelStopText: message.text, stopToolUseID: failed.toolUseID, row: message.today, rowLevel: "warning" }
   }
   const found = detectCycle(state.ring)
   let cycle: CycleDetection | null = null
@@ -426,14 +431,13 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
   }
   if (step == null && cycle == null && !failureReminder) {
     states.set(owner, state)
-    return quiet(state.run)
+    return quiet()
   }
   const detected = cycle
   if (detected != null && detected.length > 1 && detected.detection >= 2 && stopEnabled) {
-    const run = state.run
     states.set(owner, freshState(state.boundary))
     const ended = resultText.format(loopResultWords.ENDED, [["shape", cycleShape(detected)]])
-    return { run, step, cycle: detected, endTurn: true, reminder: "", stopText: ended.today, modelStopText: ended.text, stopToolUseID: last.toolUseID, row: rowText(detected, true, stopEnabled), rowLevel: "warning" }
+    return { cycle: detected, endTurn: true, reminder: "", stopText: ended.today, modelStopText: ended.text, stopToolUseID: last.toolUseID, row: rowText(detected, true, stopEnabled), rowLevel: "warning" }
   }
   let parts = [...reminders]
   if (detected != null && !(detected.length == 1 && step != null)) {
@@ -448,5 +452,5 @@ door function closeRound(owner: string, roundID: string, stopFailedCalls: bool, 
   }
   states.set(owner, state)
   const words = resultText.join(parts, " ")
-  return { run: state.run, step, cycle: detected, endTurn: false, reminder: words.today, modelReminder: words.text, stopText: "", stopToolUseID: "", row: rows.join("; "), rowLevel: failureReminder ? "warning" : "info" }
+  return { cycle: detected, endTurn: false, reminder: words.today, modelReminder: words.text, stopText: "", stopToolUseID: "", row: rows.join("; "), rowLevel: failureReminder ? "warning" : "info" }
 }

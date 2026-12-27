@@ -101,7 +101,7 @@ function activityText(view: crewmateTranscriptReader.CrewmateTranscriptView, run
   let lines: string[] = []
   const brief = view.prompt
   if (brief != null) {
-    lines.push(prompts.resourceAgentBrief(crewmateTranscriptReader.clip(strings.collapseWhitespace(brief).trim(), AGENT_BRIEF_SHOWN_BYTES)))
+    lines.push(prompts.resourceAgentBrief(utf8.clip(strings.collapseWhitespace(brief).trim(), AGENT_BRIEF_SHOWN_BYTES)))
   }
   const calls = view.toolCalls.slice(max(0, view.toolCalls.length - AGENT_STEPS_SHOWN))
   lines.push(prompts.resourceAgentSteps(view.toolCallsTotal, calls.length))
@@ -167,7 +167,7 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
   if (ref.id == "") {
     let children: resourceContracts.ResourceChild[] = []
     for (const task of tasks.slice(0, 50)) {
-      children.push({ ref: resourceContracts.formatRef("agent", task.id), title: `${task.id} (${task.type})`, summary: `${agentStatusWord.agentStatusWord(task.status)} \u{b7} ${task.description.slice(0, 80)}` })
+      children.push({ ref: resourceContracts.formatRef("agent", task.id), title: `${task.id} (${task.type})`, summary: `${agentStatusWord.agentStatusWord(task.status)} \u{b7} ${utf8.slice(task.description, 0, 80)}` })
     }
     return resourceContracts.found({ ref: "mercury://agent", kind: "agent", title: prompts.RESOURCE_AGENT_LIST_TITLE, summary: prompts.resourceAgentListSummary(tasks.length, tasks.filter(task => task.status == "running").length), mutable: false, children })
   }
@@ -261,7 +261,7 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
   if (task != null) {
     const elapsed = max(0, (task.endTime ?? clock.now()) - task.startTime)
     structured.set("elapsedMs", { kind: "int", int: elapsed })
-    summary = `${status} \u{b7} ${(elapsed + 500) / 1000}s \u{b7} ${task.description.slice(0, 100)}`
+    summary = `${status} \u{b7} ${(elapsed + 500) / 1000}s \u{b7} ${utf8.slice(task.description, 0, 100)}`
     const endTime = task.endTime
     version = `${status}-${endTime == null ? "live" : `${endTime}`}`
   }

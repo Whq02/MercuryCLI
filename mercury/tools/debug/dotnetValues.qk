@@ -1,0 +1,115 @@
+const TYPE_ALONE = regex.compile("^\\{[\\w.+`<>, \\[\\]]+\\}$", "")
+const UNREADABLE = "not readable at this line"
+const UNOPENED = regex.compile(`= \\{[\\w.+\`<>, \\[\\]]+\\}|${UNREADABLE}`, "")
+const ARRAY = regex.compile("\\[\\d+\\]$", "")
+const LIBRARY = regex.compile("\\bSystem\\.(Collections\\.(Generic\\.|Concurrent\\.|Immutable\\.)?)?", "g")
+const NOT_MEMBERS = ["Static members", "Raw View", "EqualityContract"]
+const HOLDERS = ["_items", "_array", "_entries"]
+const MEMBERS = 8
+const ELEMENTS = 5
+const BUDGET_MS = 1500
+
+type Place = { serial: int, frameId: int, until: clock.Awake }
+
+type Value = { name: string, text: string, expression: string, reference: int }
+
+function place(serial: int, frameId: int): Place uses clock {
+  return { serial, frameId, until: clock.awake() + BUDGET_MS }
+}
+
+function plain(type: string): string {
+  return regex.replace(LIBRARY, type, "")
+}
+
+function inside(mut w: dapClient.World, at: Place, reference: int): Value[] uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
+  const k = dapClient.find(w, at.serial)
+  if (k < 0) {
+    return []
+  }
+  const rows = wirecore.list(dapClient.request(w, k, "variables", `{"variablesReference":${reference}}`, dapClient.REQUEST_TIMEOUT_MS), "variables")
+  return rows.map(row => ({ name: wirecore.text(row, "name"), text: wirecore.text(row, "value"), expression: wirecore.text(row, "evaluateName"), reference: wirecore.number(row, "variablesReference") }))
+}
+
+function asked(mut w: dapClient.World, at: Place, expression: string): string uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
+  const k = dapClient.find(w, at.serial)
+  if (k < 0) {
+    return ""
+  }
+  const said = dapClient.request(w, k, "evaluate", `{"expression":${json.stringify(expression)},"context":"watch","frameId":${at.frameId}}`, dapClient.REQUEST_TIMEOUT_MS) catch (e: dapClient.DapFailed) {
+    return ""
+  }
+  const text = wirecore.text(said, "result")
+  return text.startsWith("\"") && text.endsWith("\"") && text.length > 1 ? text.slice(1, text.length - 1) : ""
+}
+
+function ownText(mut w: dapClient.World, at: Place, expression: string, type: string): string uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
+  const text = expression == "" ? "" : asked(w, at, `${expression}.ToString()`)
+  return text == type || text.includes("\u{60}") ? "" : text
+}
+
+function cause(mut w: dapClient.World, at: Place): string uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
+  const inner = "$exception.InnerException"
+  const message = asked(w, at, `${inner}.Message`)
+  return message == "" ? "" : `caused by ${asked(w, at, `${inner}.GetType().Name`)}: ${message}`
+}
+
+function elements(mut w: dapClient.World, at: Place, holder: Value, count: int): string uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
+  let out: string[] = []
+  for (const element of inside(w, at, holder.reference).slice(0, min(count, ELEMENTS))) {
+    if (holder.name != "_entries") {
+      out.push(shown(w, at, element, true))
+      continue
+    }
+    const entry = inside(w, at, element.reference)
+    const key = entry.find(field => field.name == "key")
+    const held = entry.find(field => field.name.toLowerCase() == "value")
+    if (held == null) {
+      continue
+    }
+    out.push(`${key == null ? "" : `[${shown(w, at, key, true)}] = `}${shown(w, at, held, true)}`)
+  }
+  return `[${out.join(", ")}${count > ELEMENTS ? `, +${count - ELEMENTS}` : ""}]`
+}
+
+function shown(mut w: dapClient.World, at: Place, value: Value, nested: bool): string uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
+  if (value.reference <= 0 || !regex.test(TYPE_ALONE, value.text) || clock.awake() >= at.until) {
+    return value.text
+  }
+  return opened(w, at, value, nested) catch (e: dapClient.DapFailed) {
+    return nested ? value.text : `${plain(value.text.slice(1, value.text.length - 1))} {${UNREADABLE}}`
+  }
+}
+
+function opened(mut w: dapClient.World, at: Place, value: Value, nested: bool): string uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
+  const type = value.text.slice(1, value.text.length - 1)
+  if (regex.test(ARRAY, type)) {
+    const count = parseInt(type.slice(type.lastIndexOf("[") + 1, type.length - 1)) ?? 0
+    return `${plain(type)} ${elements(w, at, value, count)}`
+  }
+  const collection = type.startsWith("System.Collections.")
+  if (!collection && (nested || type.startsWith("System."))) {
+    const own = ownText(w, at, value.expression, type)
+    if (own != "" || nested) {
+      return own != "" ? own : value.text
+    }
+  }
+  const members = inside(w, at, value.reference).filter(member => member.name != "" && !member.name.includes(".") && !NOT_MEMBERS.includes(member.name))
+  const boxed = members.find(member => member.name == "m_value")
+  if (boxed != null) {
+    return boxed.text
+  }
+  const message = members.find(member => member.name == "_message")
+  if (message != null && members.some(member => member.name == "_innerException")) {
+    return `${plain(type)}: ${message.text}`
+  }
+  if (collection) {
+    const count = members.find(member => member.name == "Count")?.text ?? ""
+    const holder = members.find(member => HOLDERS.includes(member.name) && member.reference > 0)
+    return `${plain(type)} Count = ${count}${holder == null || count == "0" ? "" : ` ${elements(w, at, holder, parseInt(count) ?? 0)}`}`
+  }
+  const unread = members.filter(member => member.text == "<error>").map(member => member.name)
+  const read = members.filter(member => member.text != "<error>")
+  const said = read.slice(0, MEMBERS).map(member => `${member.name} = ${shown(w, at, member, true)}`)
+  const rest = [...(read.length > MEMBERS ? [`+${read.length - MEMBERS}`] : []), ...(unread.length > 0 ? [`${unread.slice(0, MEMBERS).join(", ")} ${UNREADABLE}`] : [])]
+  return `${plain(type)} {${said.concat(rest).join(", ")}}`
+}

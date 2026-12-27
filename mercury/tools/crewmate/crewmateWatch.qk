@@ -1,12 +1,13 @@
 const DEFAULT_CREWMATE_IDLE_MINUTES = 15
-const GUARD_STEP_MS = 1000
 const DECLARED_RECOVERY_CAP_MS = 600000
 const PROGRESS_TOOLS = ["Bash", "PowerShell", "Skill", "Crewmate", "WebSearch", "Eval"]
 
-type Run = { turn: int, limitMs: int, startedAt: clock.Awake, touchedAt: clock.Awake, eventsSeen: int, toolUsesSeen: int, lively: int, inFlight: bool, produced: bool, retried: bool, stoppedAfterRetry: bool, resend: bool, stalled: bool }
+type Run = { turn: int, limitMs: int, startedAt: clock.Awake, touchedAt: clock.Awake, eventsSeen: int, toolUsesSeen: int, lively: int, inFlight: bool, produced: bool, retried: bool, stoppedAfterRetry: bool, stalled: bool }
 
 let runs: Map<string, Run> = new Map()
+let resends: Map<string, bool> = new Map()
 let turns = 0
+let guards = 0
 
 function crewmateIdleLimitMs(): int uses shell {
   return deadline.minutesKnobToMs(flagRegistry.flagEnv("MERCURY_AGENT_IDLE_MINUTES"), DEFAULT_CREWMATE_IDLE_MINUTES)
@@ -20,13 +21,15 @@ function crewmateStalledWords(agentType: string, agentId: string, limitMs: int, 
 door function armed(name: string, limitMs: int): int {
   const now = clock.awake()
   turns += 1
-  runs.set(name, { turn: turns, limitMs, startedAt: now, touchedAt: now, eventsSeen: 0, toolUsesSeen: 0, lively: 0, inFlight: false, produced: false, retried: false, stoppedAfterRetry: false, resend: false, stalled: false })
+  runs.set(name, { turn: turns, limitMs, startedAt: now, touchedAt: now, eventsSeen: 0, toolUsesSeen: 0, lively: 0, inFlight: false, produced: false, retried: false, stoppedAfterRetry: false, stalled: false })
   return turns
 }
 
 door function disarmed(name: string): Run | null {
   const run = runs.get(name)
   runs.delete(name)
+  owes(name, false)
+  guardsMoved()
   return run
 }
 
@@ -67,7 +70,8 @@ door function opened(name: string, again: bool) {
   if (run == null) {
     return
   }
-  runs.set(name, { ...run, inFlight: true, produced: false, retried: again && run.retried, stoppedAfterRetry: false, resend: false })
+  runs.set(name, { ...run, inFlight: true, produced: false, retried: again && run.retried, stoppedAfterRetry: false })
+  owes(name, false)
 }
 
 door function produced(name: string) {
@@ -83,12 +87,21 @@ door function closed(name: string) {
   if (run == null) {
     return
   }
-  runs.set(name, { ...run, inFlight: false, resend: false })
+  runs.set(name, { ...run, inFlight: false })
+  owes(name, false)
 }
 
-door function resendOwed(name: string): bool {
-  const run = runs.get(name)
-  return run != null && run.resend
+door function owes(name: string, resend: bool) {
+  if (resend) {
+    resends.set(name, true)
+  } else {
+    resends.delete(name)
+  }
+}
+
+door function resendOwed(name: string, ticket: int): bool {
+  jobs.heeds(ticket)
+  return resends.has(name)
 }
 
 door function due(name: string, turn: int): int {
@@ -109,7 +122,8 @@ door function due(name: string, turn: int): int {
     return left
   }
   if (run.inFlight && !run.produced && !run.retried) {
-    runs.set(name, { ...run, retried: true, resend: true, touchedAt: now })
+    runs.set(name, { ...run, retried: true, touchedAt: now })
+    owes(name, true)
     return run.limitMs
   }
   runs.set(name, { ...run, stalled: true, stoppedAfterRetry: run.inFlight && run.retried })
@@ -120,8 +134,23 @@ door function held(name: string): Run | null {
   return runs.get(name)
 }
 
+door function guardsMoved() {
+  guards += 1
+}
+
+door function guardTicket(): int {
+  return jobs.signal()
+}
+
+door function guardsSeen(ticket: int): int {
+  jobs.heeds(ticket)
+  return guards
+}
+
 function guard(name: string, turn: int): int uses files, shell, clock, random, screen {
   while (true) {
+    const ticket = guardTicket()
+    guardsSeen(ticket)
     const left = due(name, turn)
     if (left < 0) {
       return 0
@@ -131,13 +160,13 @@ function guard(name: string, turn: int): int uses files, shell, clock, random, s
       const run = held(name)
       if (agent != null && run != null) {
         const words = crewmateStalledWords(agent.agentType, agent.id, run.limitMs, clock.awake() - run.startedAt, run.eventsSeen, run.toolUsesSeen, run.stoppedAfterRetry)
-        debugLog.logForDebugging(`runAgent: ${agent.id} stalled${run.stoppedAfterRetry ? " on the first and second attempts" : ""} \u{2014} ${words}`, "debug")
         crew.blame(name, words)
         crew.halt(name)
+        debugLog.logForDebugging(`runAgent: ${agent.id} stalled${run.stoppedAfterRetry ? " on the first and second attempts" : ""} \u{2014} ${words}`, "debug")
       }
       return 0
     }
-    clock.sleep(min(left, GUARD_STEP_MS))
+    clock.wait(ticket, left)
   }
   return 0
 }

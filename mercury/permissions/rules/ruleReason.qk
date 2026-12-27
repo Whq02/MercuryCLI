@@ -1,17 +1,13 @@
-function ruleSpelling(value: permissions.PermissionRuleValue): string {
-  return permissionRuleParser.permissionRuleValueToString(value)
-}
-
 function writtenByUntrustedFolder(source: permissions.PermissionRuleSource): bool uses files, shell {
   return (source == "projectSettings" || source == "localSettings") && settingSources.isCheckoutSourceHeldForTrust(source)
 }
 
 function ruleWords(rule: permissions.PermissionRule): string uses files, shell {
-  return prompts.ruleWords(ruleSpelling(rule.ruleValue), rule.source, writtenByUntrustedFolder(rule.source))
+  return prompts.ruleWords(permissionRuleParser.permissionRuleValueToString(rule.ruleValue), rule.source, writtenByUntrustedFolder(rule.source))
 }
 
 function withheldByRuleWords(toolName: string, rule: permissions.PermissionRule): string uses files, shell {
-  return prompts.withheldByRuleWords(toolName, ruleSpelling(rule.ruleValue), rule.source, writtenByUntrustedFolder(rule.source))
+  return prompts.withheldByRuleWords(toolName, permissionRuleParser.permissionRuleValueToString(rule.ruleValue), rule.source, writtenByUntrustedFolder(rule.source))
 }
 
 function ruleSentence(subject: string, verdict: permissions.PermissionBehavior, rule: permissions.PermissionRule): string uses files, shell {
@@ -47,7 +43,7 @@ function normaliseRuleReasons(raw: json.Value): Map<string, string> {
     if (words == "") {
       continue
     }
-    out.set(ruleSpelling(permissionRuleParser.permissionRuleValueFromString(key)), words)
+    out.set(permissionRuleParser.permissionRuleValueToString(permissionRuleParser.permissionRuleValueFromString(key)), words)
   }
   return out
 }
@@ -62,11 +58,11 @@ function reasonForRule(context: permissions.ToolPermissionContext, rule: permiss
     return null
   }
   const forSource = reasons.get(rule.source)
-  return forSource == null ? null : forSource.get(ruleSpelling(rule.ruleValue))
+  return forSource == null ? null : forSource.get(permissionRuleParser.permissionRuleValueToString(rule.ruleValue))
 }
 
 function ruleSpecificity(value: permissions.PermissionRuleValue): int {
-  const spelling = ruleSpelling(value)
+  const spelling = permissionRuleParser.permissionRuleValueToString(value)
   const star = spelling.indexOf("*")
   return star == -1 ? spelling.length : star
 }
@@ -96,16 +92,12 @@ function withRuleReason(context: permissions.ToolPermissionContext, decided: per
   return { ...decided, ruleValue: { ...decided.ruleValue, reason } }
 }
 
-function endsSentence(text: string): bool {
-  return text.endsWith(".") || text.endsWith("!") || text.endsWith("?")
-}
-
 function refusalWithReason(sentence: string, reason: string | null): string {
   if (reason == null) {
     return sentence
   }
   const head = sentence.endsWith(".") ? sentence.slice(0, sentence.length - 1) : sentence
-  return `${head}: ${endsSentence(reason) ? reason : `${reason}.`}`
+  return `${head}: ${strings.endsSentence(reason) ? reason : `${reason}.`}`
 }
 
 function wholeToolDenyRulesCovering(context: permissions.ToolPermissionContext, name: string, mcpInfo: permissions.McpInfo | null): permissions.PermissionRule[] {

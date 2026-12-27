@@ -64,7 +64,6 @@ function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resour
       row.set("edits", f.edits.length)
       row.set("before", wirecore.parse(json.stringify(f.before)))
       row.set("after", wirecore.parse(json.stringify(f.after)))
-      row.set("anchor", f.anchor)
       row.set("changedLines", f.changedLines)
       rows.push({ kind: "map", map: row })
     }

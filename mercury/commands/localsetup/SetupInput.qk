@@ -31,7 +31,7 @@ function SetupInput(f: Field, width: int, tokens: mercuryTokens.Tokens): setting
 
 function cleaned(text: string): string {
   const flat = text.replaceAll("\r", "").replaceAll("\n", "").replaceAll("\t", "")
-  return flat.length > SETUP_INPUT_MAX ? flat.slice(0, SETUP_INPUT_MAX) : flat
+  return utf8.slice(flat, 0, SETUP_INPUT_MAX)
 }
 
 function pressed(f: Field, key: keys.Key, width: int): Step {

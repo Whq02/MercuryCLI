@@ -1,4 +1,4 @@
-type DirectoryIdentity = { canonical: string, key: string, exists: bool }
+type DirectoryIdentity = { canonical: string, key: string }
 
 function directoryIdentityKey(canonical: string, device: int, inode: int): string uses files {
   if (inode != 0) {
@@ -27,10 +27,10 @@ function directoryIdentity(dir: string): DirectoryIdentity uses files {
     const canonical = unicodeNormalize.normalize(files.realpath(dir), "NFC")
     const facts = files.stat(canonical)
     if (facts.kind == "folder") {
-      return { canonical, key: directoryIdentityKey(canonical, facts.device, facts.inode), exists: true }
+      return { canonical, key: directoryIdentityKey(canonical, facts.device, facts.inode) }
     }
   } catch (e: NotFound | Denied) {
   }
   const canonical = unicodeNormalize.normalize(dir, "NFC")
-  return { canonical, key: directoryIdentityKey(canonical, 0, 0), exists: false }
+  return { canonical, key: directoryIdentityKey(canonical, 0, 0) }
 }

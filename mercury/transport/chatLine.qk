@@ -1,0 +1,300 @@
+const CONNECT_MS = 15000
+const REST_MS = 5 * 60000
+const LOOK_MS = 10000
+const PING_MS = 20000
+const PONG_MS = 5000
+const SLOWEST_BYTES_A_MS = 16
+const FRESH_MS = 40000
+const BARRED_MS = 5 * 60000
+const WAIT_MS = 1000
+const LOSSES = 3
+const UNKEPT = 2
+const LASTS_MS = 50 * 60000
+const MOST = 16 * 1024 * 1024
+const MOST_HEADER = "x-codex-websocket-max-message-bytes"
+const BETA = "responses_websockets=2026-02-06"
+const NOT_KEPT = "previous_response_not_found"
+const LIMIT_REACHED = "websocket_connection_limit_reached"
+const NOT_KEPT_WORDS = ["previous_response_id", "Response with id="]
+const ONE_REQUEST = ["content-type", "accept", "accept-language", "sec-fetch-mode"]
+
+type Way = { seat: string, plain: bool, host: string, port: int, path: string, headers: Map<string, string> }
+
+type Line = { way: Way, socket: websocket.Socket, most: int, since: clock.Mark, told: clock.Mark, asked: clock.Mark | null, grace: int, proven: bool, chain: responses.Held | null }
+
+type Seat = { line: Line | null, handle: int, opening: Way | null, barred: Way | null, until: clock.Mark | null, losses: int, tended: bool, waiting: int, rests: clock.Mark | null }
+
+type Found = { line: Line | null, waits: bool }
+
+type Borrowed = { line: Line, over: bool }
+
+type Loss = "cut" | "refused" | "over" | "unkept"
+
+let seats: Map<string, Seat> = new Map()
+cache(16) let refusals: Map<string, int> = new Map()
+cache(16) let keepers: Set<string> = new Set()
+let tending = false
+
+function way(seat: string, at: route.Origin, joined: Map<string, string>): Way {
+  let headers: Map<string, string> = new Map()
+  for (const [name, value] of joined) {
+    if (!ONE_REQUEST.includes(name.toLowerCase())) headers.set(name, value)
+  }
+  if (at.host == openaiClient.OPENAI_CHATGPT_HOST) headers.set("OpenAI-Beta", BETA)
+  return { seat, plain: at.plain, host: at.host, port: at.port, path: at.path, headers }
+}
+
+function blank(): Seat {
+  return { line: null, handle: -1, opening: null, barred: null, until: null, losses: 0, tended: false, waiting: 0, rests: null }
+}
+
+function withFd(line: Line, fd: int): Line {
+  const tls = line.socket.tls
+  return tls == null ? { ...line, socket: { ...line.socket, fd } } : { ...line, socket: { ...line.socket, tls: { ...tls, fd } } }
+}
+
+function fdOf(line: Line): int {
+  return line.socket.tls?.fd ?? line.socket.fd
+}
+
+function ready(way: Way): Line | null uses clock, network, random, secrets {
+  const ticket = jobs.signal()
+  let found = claim(way, ticket)
+  if (found.waits) {
+    clock.wait(ticket, WAIT_MS)
+    found = claim(way, 0)
+  }
+  const claimed = found.line
+  if (claimed != null) {
+    let line = claimed
+    if (clock.mark() - line.socket.heard < FRESH_MS && still(line)) {
+      line.asked = null
+      line.told = clock.mark()
+      return line
+    }
+    websocket.leave(line.socket)
+  }
+  prepare(way)
+  return null
+}
+
+function still(mut line: Line): bool uses clock, network, random {
+  const now = jobs.signal()
+  jobs.wake(now)
+  return websocket.poll(line.socket, 0, now).length == 0 && !line.socket.done
+}
+
+door function claim(way: Way, ticket: int): Found uses clock, network {
+  const seat = seats.get(way.seat)
+  if (seat == null) return { line: null, waits: false }
+  if (seat.tended) {
+    seats.set(way.seat, { ...seat, waiting: ticket, rests: null })
+    return { line: null, waits: ticket != 0 }
+  }
+  const line = seat.line
+  if (line == null) return { line: null, waits: false }
+  seats.set(way.seat, { ...seat, line: null, handle: -1, rests: null })
+  const fd = network.take(seat.handle)
+  if (fd >= 0 && line.way == way && clock.mark() - line.since < LASTS_MS) return { line: withFd(line, fd), waits: false }
+  if (fd >= 0) network.close(fd)
+  return { line: null, waits: false }
+}
+
+door function prepare(way: Way) uses clock, network, random, secrets {
+  const seat = seats.get(way.seat) ?? blank()
+  const until = seat.until
+  if (seat.opening == way || seat.line != null || seat.tended || (refusals.get(way.host) ?? 0) >= UNKEPT || (seat.barred == way && (until == null || clock.mark() < until))) return
+  seats.set(way.seat, { ...seat, opening: way, barred: null, until: null, rests: null })
+  jobs.kept(spawn dial(way))
+}
+
+function dial(way: Way): int uses clock, network, random, secrets {
+  let socket = websocket.dial(!way.plain, way.host, way.port, way.path, way.headers, "", CONNECT_MS, null, true)
+  if (socket.done) {
+    refused(way, socket.status)
+    return 0
+  }
+  websocket.ping(socket)
+  const now = clock.mark()
+  const stated = parseInt(socket.headers.get(MOST_HEADER) ?? "") ?? 0
+  if (!settled({ way, socket, most: stated > 0 ? stated : MOST, since: now, told: now, asked: now, grace: PONG_MS, proven: false, chain: null })) websocket.leave(socket)
+  return 0
+}
+
+door function refused(way: Way, status: int) uses clock {
+  const seat = seats.get(way.seat)
+  if (seat == null || seat.opening != way) return
+  const never = status == 404 || status == 405 || status == 426 || status == 501
+  seats.set(way.seat, { ...seat, opening: null, barred: way, until: never ? null : clock.mark() + BARRED_MS })
+}
+
+door function settled(line: Line): bool uses clock, network, random {
+  const seat = seats.get(line.way.seat)
+  if (seat == null || seat.opening != line.way || seat.line != null) return false
+  const handle = network.keep(fdOf(line))
+  if (handle < 0) return false
+  seats.set(line.way.seat, { ...seat, opening: null, line, handle })
+  begin()
+  return true
+}
+
+function lossOf(told: json.Value): Loss {
+  const error = wirecore.at(told, "error")
+  const code = wirecore.text(error, "code")
+  const words = wirecore.text(error, "message")
+  if (code == LIMIT_REACHED) return "over"
+  return code == NOT_KEPT || code == "" && NOT_KEPT_WORDS.some(word => words.includes(word)) ? "unkept" : "refused"
+}
+
+door function chained(host: string) {
+  keepers.add(host)
+  refusals.delete(host)
+}
+
+function say(mut line: Line, text: string) uses clock, network, random {
+  websocket.send(line.socket, text)
+  asks(line, PONG_MS + text.length / SLOWEST_BYTES_A_MS)
+  line.told = clock.mark()
+}
+
+function asks(mut line: Line, grace: int) uses clock, network, random {
+  websocket.ping(line.socket)
+  line.asked = clock.mark()
+  line.grace = grace
+}
+
+door function rests(name: string) uses clock {
+  const seat = seats.get(name)
+  if (seat == null) return
+  seats.set(name, { ...seat, rests: clock.mark() })
+}
+
+door function park(line: Line) uses clock, network, random {
+  const seat = seats.get(line.way.seat) ?? blank()
+  const handle = seat.line == null ? network.keep(fdOf(line)) : -1
+  if (handle < 0) {
+    network.close(fdOf(line))
+    return
+  }
+  seats.set(line.way.seat, { ...seat, line, handle, losses: 0 })
+  begin()
+}
+
+function lost(given: Line, loss: Loss) uses clock, network, random, secrets {
+  let line = given
+  websocket.leave(line.socket)
+  if (counted(line.way, loss)) prepare(line.way)
+}
+
+function stopped(given: Line) uses clock, network, random, secrets {
+  let line = given
+  websocket.leave(line.socket)
+  prepare(line.way)
+}
+
+door function counted(way: Way, loss: Loss): bool uses clock {
+  if (loss == "unkept" && !keepers.has(way.host)) refusals.set(way.host, (refusals.get(way.host) ?? 0) + 1)
+  const seat = seats.get(way.seat) ?? blank()
+  const losses = seat.losses + (loss == "over" ? 0 : 1)
+  const barred = loss == "refused" || losses >= LOSSES
+  seats.set(way.seat, barred ? { ...seat, losses: 0, barred: way, until: clock.mark() + BARRED_MS } : { ...seat, losses })
+  return !barred
+}
+
+function left(name: string) uses network {
+  const fd = gone(name)
+  if (fd >= 0) network.close(fd)
+}
+
+door function gone(name: string): int uses network {
+  const seat = seats.get(name)
+  if (seat == null) return -1
+  seats.delete(name)
+  return seat.line == null ? -1 : network.take(seat.handle)
+}
+
+door function begin() uses clock, network, random {
+  if (tending) return
+  tending = true
+  jobs.kept(spawn tend())
+}
+
+function tend(): int uses clock, network, random {
+  while (true) {
+    clock.sleep(LOOK_MS)
+    const names = resting()
+    if (names.length == 0) return 0
+    for (const name of names) {
+      const borrowed = borrow(name)
+      if (borrowed == null) {
+        continue
+      }
+      let line = borrowed.line
+      const kept = !borrowed.over && still(line) && alive(line)
+      if (!kept) websocket.leave(line.socket)
+      giveBack(name, kept ? line : null)
+    }
+  }
+  return 0
+}
+
+door function resting(): string[] {
+  const names = [...seats.keys()].filter(name => seats.get(name)?.line != null)
+  tending = names.length > 0
+  return names
+}
+
+door function borrow(name: string): Borrowed | null uses clock, network {
+  const seat = seats.get(name)
+  const line = seat?.line
+  if (seat == null || line == null) return null
+  const fd = network.take(seat.handle)
+  if (fd < 0) {
+    seats.set(name, { ...seat, line: null, handle: -1 })
+    return null
+  }
+  seats.set(name, { ...seat, line: null, handle: -1, tended: true })
+  const now = clock.mark()
+  const rests = seat.rests
+  return { line: withFd(line, fd), over: now - line.since >= LASTS_MS || rests != null && now - rests >= REST_MS }
+}
+
+door function giveBack(name: string, line: Line | null) uses network {
+  const seat = seats.get(name)
+  if (seat == null) {
+    if (line != null) network.close(fdOf(line))
+    return
+  }
+  const handle = line == null ? -1 : network.keep(fdOf(line))
+  const next: Seat = { ...seat, line: handle < 0 ? null : line, handle, tended: false, waiting: 0 }
+  if (next.line == null && next.opening == null && next.barred == null) {
+    seats.delete(name)
+  } else {
+    seats.set(name, next)
+  }
+  if (seat.waiting != 0) jobs.wake(seat.waiting)
+}
+
+function alive(mut line: Line): bool uses clock, network, random {
+  const now = clock.mark()
+  const heard = line.socket.heard
+  const asked = line.asked
+  if (line.socket.ponged) line.proven = true
+  if (asked != null && asked > heard) return !line.proven || now - asked < line.grace
+  if (now - heard >= PING_MS) asks(line, PONG_MS)
+  return !line.socket.done
+}
+
+function read(mut line: Line, cap: int, ticket: int): string[] uses clock, network, random {
+  if (!alive(line)) {
+    websocket.leave(line.socket)
+    return []
+  }
+  const now = clock.mark()
+  const asked = line.asked
+  const heard = line.socket.heard
+  const next = asked != null && asked > heard ? line.grace - (now - asked) : PING_MS - (now - heard)
+  const found = websocket.poll(line.socket, max(1, min(cap > 0 ? cap : PING_MS, next)), ticket)
+  if (found.length > 0) line.told = clock.mark()
+  return found
+}

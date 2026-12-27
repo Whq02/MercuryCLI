@@ -20,7 +20,7 @@ function unpack(bytes: string, folder: string) uses files, shell, clock fails Fa
   const stage = `${folder}.${shell.self()}.${clock.ticks()}`
   try {
     folders.make(stage)
-    optionalAdapters.extractTarGz(bytes, stage, { platform: "any", archive: "", url: "", bytes: bytes.length, sha256: "", sha512: "", unpack: "tgz", strip: 0 })
+    optionalAdapters.extractTarGz(zlib.unpackingText(bytes), stage, { platform: "any", archive: "", url: "", bytes: bytes.length, sha256: "", sha512: "", unpack: "tgz", strip: 0 })
     files.rename(stage, folder) catch (e) {
       if (!folders.folder(folder)) fail e
     }

@@ -4,7 +4,6 @@ const IDLE = 500
 
 const RUNNING = 250
 
-const HELD = 30
 
 const PASTE = 1048576
 
@@ -22,11 +21,9 @@ type Logins = {
   copiedAt: int,
   work: int,
   notice: string | null,
-  hover: int,
   entryAt: Map<int, int>,
   began: int,
   motion: bool,
-  info: int,
   mainModel: string,
   dirTail: string,
   reader: keys.Reader,
@@ -453,8 +450,8 @@ function press(mut l: Logins, key: keys.Key, now: int) uses files, shell, screen
       pressFlow(l, flow, key, now)
     } else if (flow.kind == "pick") {
       const m = key.mouse
-      const index = m == null ? null : l.entryAt.get(m.row)
-      if (m != null && m.action == "press" && m.button == "left" && index != null) {
+      const index = l.entryAt.get(m.row)
+      if (m.action == "press" && m.button == "left" && index != null) {
         if (index == l.pickSel) {
           pressFlow(l, flow, { name: "enter", text: "", ctrl: false, alt: false, shift: false }, now)
         } else {
@@ -468,7 +465,6 @@ function press(mut l: Logins, key: keys.Key, now: int) uses files, shell, screen
   const mouse = key.mouse
   if (mouse != null) {
     const index = l.entryAt.get(mouse.row)
-    l.hover = index ?? -1
     if (mouse.action == "press" && mouse.button == "left" && index != null) {
       if (index == l.sel && index < shown.length) {
         openFlow(l, shown[index])
@@ -521,8 +517,8 @@ function paint(mut l: Logins, now: int) uses files, shell, screen {
     return
   }
   const glow = l.motion ? splashCore.glowPhaseAt(now - l.began, splashCore.WORD_W) : null
-  const environment = bootEnvironment.bootEnvironment(l.mainModel, processState.getOriginalCwd(), l.dirTail)
-  const data = loginsMenuModel.loginsMenuModelOf(l.facts, l.sel, environment, glow, l.notice, l.flow, l.pickSel, splashCore.jsLength(l.draft), l.copied, now, l.search, columns - 4)
+  const environment = bootEnvironment.bootEnvironment(l.mainModel, filesCwd.getOriginalCwd(), l.dirTail)
+  const data = loginsMenuModel.loginsMenuModelOf(l.facts, l.sel, environment, glow, l.notice, l.flow, l.pickSel, utf8.count(l.draft), l.copied, now, l.search, columns - 4)
   const menu = splashCore.composeBootMenu(l.core, columns, rows, data)
   const placed = splashCore.placeBlock(menu.lines, rows)
   let entryAt: Map<int, int> = new Map()
@@ -547,7 +543,7 @@ function paint(mut l: Logins, now: int) uses files, shell, screen {
 
 type Close = "stay" | "at-once" | "after-receipt"
 
-function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, dirTail: string, close: Close = "stay"): Left uses files, shell, screen, network, clock, random, secrets {
+function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, dirTail: string, close: Close = "stay", straight: bool = false): Left uses files, shell, screen, network, clock, random, secrets {
   const now = clock.now()
   const tokens = useMercuryTokens.tokens()
   const depth = colorize.paintDepth(colorize.depth())
@@ -566,11 +562,9 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     copiedAt: 0,
     work: 0,
     notice: null,
-    hover: -1,
     entryAt: new Map(),
     began: now,
     motion,
-    info: tokens.info,
     mainModel: engineModel.getEngineModel(),
     dirTail,
     reader: keys.start(PASTE),
@@ -589,12 +583,16 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
       l.sel = i
     }
   }
+  if (straight && l.sel < shown.length && shown[l.sel].row.value == focus) {
+    openFlow(l, shown[l.sel])
+  }
+  const direct = l.flow != null
   paint(l, clock.now())
   let signedIn = false
   while (!l.done) {
     const running = l.flow?.kind == "run" || l.work != 0
     const shimmering = l.motion && !splashCore.glowSettled(clock.now() - l.began)
-    const bytes = screen.keys(l.reader.pending != "" ? HELD : shimmering ? TICK : running ? RUNNING : IDLE)
+    const bytes = screen.keys(l.reader.pending != "" ? keys.hold(l.reader) : shimmering ? TICK : running ? RUNNING : IDLE)
     if (bytes == null) {
       break
     }
@@ -603,7 +601,7 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     if (bytes != "") {
       found = keys.feed(reader, bytes)
       l.fed = clock.now()
-    } else if (clock.now() - l.fed >= HELD) {
+    } else if (clock.now() - l.fed >= keys.hold(reader)) {
       found = keyCarry.expire(reader)
       if (reader.pending != "" || reader.pasting) l.fed = clock.now()
     }
@@ -617,6 +615,9 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     settleRun(l, clock.now())
     settleSignIn(l, clock.now())
     settleWork(l)
+    if (direct && l.flow == null && l.work == 0) {
+      l.done = true
+    }
     if (l.copied != "" && clock.now() - l.copiedAt >= signInCopy.SIGN_IN_COPY_ACK_MS) {
       l.copied = ""
     }

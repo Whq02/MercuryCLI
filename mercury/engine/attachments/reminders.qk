@@ -59,6 +59,6 @@ function getTaskReminderAttachments(history: dialog.Turn[], offered: dialog.Tool
 }
 
 function taskReminder(createTool: string, updateTool: string, lines: string[]): string {
-  const head = resultText.fill(discoveryWords.TASKS.text, [["createTool", createTool], ["updateTool", updateTool]])
-  return lines.length == 0 ? head : head + discoveryWords.TASK_LIST.text + lines.join("\n")
+  const head = resultText.fill(discoveryWords.TASKS, [["createTool", createTool], ["updateTool", updateTool]])
+  return lines.length == 0 ? head : head + discoveryWords.TASK_LIST + lines.join("\n")
 }

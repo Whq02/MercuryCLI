@@ -14,7 +14,7 @@ function matches(pattern: string, text: string): bool {
 }
 
 function isRegion(value: string | null): bool {
-  return value != null && matches("^[a-z]{2}(?:-[a-z0-9]+)+-\\d+$", value ?? "")
+  return value != null && matches("^[a-z]{2}(?:-[a-z0-9]+)+-\\d+$", value)
 }
 
 function profileRegion(arn: string | null): string | null {
@@ -42,7 +42,7 @@ function managementUrl(region: string): string {
 }
 
 function portalHost(startUrl: string | null): string | null {
-  const url = startUrl == null ? null : webUrl.parse(startUrl ?? "")
+  const url = startUrl == null ? null : webUrl.parse(startUrl)
   if (url == null) {
     return null
   }
@@ -63,8 +63,8 @@ function kiroHosts(fields: Map<string, string>): string[] {
     oidcRegions.push(oidcRegion ?? "")
   }
   const portal = portalHost(fields.get("startUrl"))
-  if (portal != null && !portals.includes(portal ?? "")) {
-    portals.push(portal ?? "")
+  if (portal != null && !portals.includes(portal)) {
+    portals.push(portal)
   }
   let hosts = ["prod.us-east-1.auth.desktop.kiro.dev", "app.kiro.dev", ...portals]
   for (const each of oidcRegions) {

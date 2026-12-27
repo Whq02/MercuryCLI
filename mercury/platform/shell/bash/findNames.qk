@@ -1,0 +1,140 @@
+const NO = 0
+const MAYBE = 1
+const YES = 2
+const LEADS = ["-H", "-L", "-P"]
+const FOLLOWS = "-follow"
+const TYPES: Map<string, string> = { folder: "d", file: "f", link: "l" }
+const ACTS = ["-print", "-print0", "-ls", "-delete"]
+const ACTS_ON_FILE = ["-fprint", "-fprint0", "-fls", "-printf"]
+const RUNS = ["-exec", "-execdir", "-ok", "-okdir"]
+const ALWAYS = ["-true", "-depth", "-d", "-mount", "-xdev", "-x", "-daystart", "-noleaf", "-ignore_readdir_race", "-noignore_readdir_race", "-warn", "-nowarn", "-follow", "-s", "-X", "-E"]
+const PRUNES_NOTHING = ["-depth", "-d", "-delete"]
+const BARE_TESTS = ["-empty", "-executable", "-readable", "-writable", "-nouser", "-nogroup"]
+
+type Found = { path: string, name: string, kind: string }
+
+type Judged = { words: string[], at: int, found: Found, acts: bool, acted: int, pruned: int }
+
+function both(left: int, right: int): int {
+  return left < right ? left : right
+}
+
+function closes(word: string): bool {
+  return word == ")" || word == "\\)"
+}
+
+function anyOf(mut judged: Judged, reached: int): int {
+  let truth = allOf(judged, reached)
+  while (judged.at < judged.words.length && ["-o", "-or", ","].includes(judged.words[judged.at])) {
+    const comma = judged.words[judged.at] == ","
+    judged.at += 1
+    const next = allOf(judged, comma ? reached : both(reached, YES - truth))
+    truth = comma ? next : max(truth, next)
+  }
+  return truth
+}
+
+function allOf(mut judged: Judged, reached: int): int {
+  let truth = YES
+  while (judged.at < judged.words.length) {
+    const word = judged.words[judged.at]
+    if (closes(word) || ["-o", "-or", ","].includes(word)) {
+      break
+    }
+    if (word == "-a" || word == "-and") {
+      judged.at += 1
+      continue
+    }
+    truth = both(truth, one(judged, both(reached, truth)))
+  }
+  return truth
+}
+
+function one(mut judged: Judged, reached: int): int {
+  const word = judged.words[judged.at]
+  judged.at += 1
+  if (word == "!" || word == "-not") {
+    return judged.at < judged.words.length ? YES - one(judged, reached) : MAYBE
+  }
+  if (word == "(" || word == "\\(") {
+    const inside = anyOf(judged, reached)
+    judged.at += 1
+    return inside
+  }
+  if (word == "-prune") {
+    judged.pruned = max(judged.pruned, reached)
+    return YES
+  }
+  if (ACTS.includes(word) || ACTS_ON_FILE.includes(word) || RUNS.includes(word)) {
+    judged.acts = true
+    judged.acted = max(judged.acted, reached)
+    while (RUNS.includes(word) && judged.at < judged.words.length && ![";", "\\;", "+"].includes(judged.words[judged.at])) {
+      judged.at += 1
+    }
+    judged.at += ACTS.includes(word) ? 0 : 1
+    return RUNS.includes(word) ? MAYBE : YES
+  }
+  if (ALWAYS.includes(word) || BARE_TESTS.includes(word) || word == "-false") {
+    return ALWAYS.includes(word) ? YES : (word == "-false" ? NO : MAYBE)
+  }
+  const value = judged.at < judged.words.length ? judged.words[judged.at] : ""
+  judged.at += 1
+  return tested(word, value, judged.found)
+}
+
+function tested(test: string, value: string, found: Found): int {
+  switch (test) {
+    case "-name":
+      return regex.test(searchNames.segmentPattern(value), found.name) ? YES : NO
+    case "-iname":
+      return regex.test(searchNames.segmentPattern(value.toLowerCase()), found.name.toLowerCase()) ? YES : NO
+    case "-path", "-wholename":
+      return regex.test(searchNames.segmentPattern(value), found.path) ? YES : NO
+    case "-ipath", "-iwholename":
+      return regex.test(searchNames.segmentPattern(value.toLowerCase()), found.path.toLowerCase()) ? YES : NO
+    case "-type": {
+      const letter = TYPES.get(found.kind)
+      return letter == null ? MAYBE : (value.includes(letter) ? YES : NO)
+    }
+    case "-maxdepth", "-mindepth":
+      return YES
+  }
+  return MAYBE
+}
+
+function judgedAt(expression: string[], root: string, inside: string[], kind: string): Judged {
+  const path = inside.length == 0 ? root : (root.endsWith("/") ? root : root + "/") + inside.join("/")
+  const name = inside.length == 0 ? root.slice(root.lastIndexOf("/") + 1) : inside[inside.length - 1]
+  let judged: Judged = { words: expression, at: 0, found: { path, name, kind: kind == "link" && follows(expression) ? "" : kind }, acts: false, acted: NO, pruned: NO }
+  const truth = expression.length == 0 ? YES : anyOf(judged, YES)
+  judged.acted = judged.acts ? judged.acted : truth
+  return judged
+}
+
+function expressionOf(words: string[]): string[] {
+  const at = words.findIndex(word => (word.startsWith("-") && !LEADS.includes(word)) || word == "!" || word == "(" || word == "\\(")
+  const lead = words.slice(0, at < 0 ? words.length : at).includes("-L") ? [FOLLOWS] : []
+  return at < 0 ? lead : lead.concat(words.slice(at))
+}
+
+function follows(expression: string[]): bool {
+  return expression.includes(FOLLOWS)
+}
+
+function depthNamed(expression: string[], option: string, otherwise: int): int {
+  const at = expression.lastIndexOf(option)
+  return at < 0 || at + 1 >= expression.length ? otherwise : parseInt(expression[at + 1]) ?? otherwise
+}
+
+function mayList(expression: string[], root: string, inside: string[], kind: string): bool {
+  const least = depthNamed(expression, "-mindepth", 0)
+  if (inside.length < least || inside.length > depthNamed(expression, "-maxdepth", inside.length)) {
+    return false
+  }
+  for (let i = expression.some(word => PRUNES_NOTHING.includes(word)) ? inside.length : least; i < inside.length; i += 1) {
+    if (judgedAt(expression, root, inside.slice(0, i), "folder").pruned == YES) {
+      return false
+    }
+  }
+  return judgedAt(expression, root, inside, kind).acted != NO
+}

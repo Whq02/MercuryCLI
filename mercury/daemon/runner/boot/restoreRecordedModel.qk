@@ -1,9 +1,8 @@
-function restoreRecordedModel(history: dialog.Turn[], wire: bool): string uses files, shell, screen, network, clock, random, secrets {
+function restoreRecordedModel(recorded: string, wire: bool): string uses files, shell, screen, network, clock, random, secrets {
   const live = runnerPorts.state()
   if (live.modelPinned) {
     return ""
   }
-  const recorded = claimSession.recordedModelOf(history)
   if (recorded == "") {
     return ""
   }

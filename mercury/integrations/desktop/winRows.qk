@@ -1,0 +1,268 @@
+type Reader = { list: int, process: int, room: int, narrow: bool, left: int, top: int, stretch: float }
+
+type Rows = { rows: desktopDriver.DesktopTreeElement[], cut: bool }
+
+type Place = { at: desktopDriver.DesktopPoint, scrolled: bool }
+
+const LIST_CLASS = "syslistview32"
+const BULKY_ROWS = 64
+const CHILDREN_WALKED = 1024
+const PROCESS_VM = 0x0038
+const MEM_COMMIT = 0x1000
+const MEM_RELEASE = 0x8000
+const PAGE_READWRITE = 0x04
+const MACHINES_NARROW = [0x014c, 0x01c4]
+const LVM_GETITEMCOUNT = 0x1004
+const LVM_GETITEMRECT = 0x100e
+const LVM_ENSUREVISIBLE = 0x1013
+const LVM_GETHEADER = 0x101f
+const LVM_GETTOPINDEX = 0x1027
+const LVM_GETCOUNTPERPAGE = 0x1028
+const LVM_GETITEMSTATE = 0x102c
+const LVM_GETSUBITEMRECT = 0x1038
+const LVM_GETITEMTEXTW = 0x1073
+const HDM_GETITEMCOUNT = 0x1200
+const LVIS_SELECTED = 0x0002
+const LVIF_TEXT = 0x0001
+const BATCH = 32
+const ITEM_BYTES = 88
+const TEXT_CHARS = 260
+const SLOT_BYTES = 624
+const RECT_BYTES = 16
+const COLUMNS_MOST = 12
+const ASK_MS = 500
+
+door function word(window: int, message: int, wide: int, long: int): int uses shell fails system.Missing | winDesktop.WinFault {
+  const result = system.memory(8)
+  const answered = system.call(winBackground.user("SendMessageTimeoutW"), "ppppppp>p", [window, message, wide, long, winBackground.SMTO_ABORTIFHUNG, ASK_MS, result]) != 0
+  const value = system.word(result, 8)
+  system.release(result)
+  if (!answered) {
+    fail winDesktop.WinFault { note: nativeHost.NO_ANSWER }
+  }
+  return value
+}
+
+door function ask(window: int, message: int, wide: int, long: int): int uses shell fails system.Missing | winDesktop.WinFault {
+  return winDesktop.signed32(word(window, message, wide, long) & 0xffffffff)
+}
+
+door function childWindows(window: int): int[] uses shell fails system.Missing {
+  let all = [window]
+  for (let at = 0; at < all.length && all.length < CHILDREN_WALKED; at += 1) {
+    let child = system.call(winBackground.user("GetWindow"), "pp>p", [all[at], winBackground.GW_CHILD])
+    while (child != 0 && all.length < CHILDREN_WALKED) {
+      all.push(child)
+      child = system.call(winBackground.user("GetWindow"), "pp>p", [child, winBackground.GW_HWNDNEXT])
+    }
+  }
+  return all
+}
+
+door function isList(window: int): bool uses shell fails system.Missing {
+  return window != 0 && winBackground.baseClass(winBackground.className(window)) == LIST_CLASS
+}
+
+door function count(list: int): int uses shell fails system.Missing {
+  return ask(list, LVM_GETITEMCOUNT, 0, 0) catch (e: winDesktop.WinFault) {
+    return 0
+  }
+}
+
+door function lists(window: int): int[] uses shell fails system.Missing {
+  let found: int[] = []
+  for (const child of childWindows(window)) {
+    if (isList(child) && system.call(winBackground.user("IsWindowVisible"), "p>i", [child]) != 0 && count(child) > BULKY_ROWS) {
+      found.push(child)
+    }
+  }
+  return found
+}
+
+door function narrow(process: int): bool uses shell fails system.Missing {
+  const own = system.memory(2)
+  const native = system.memory(2)
+  const read = system.call(winDesktop.fn(winDesktop.KERNEL32, "IsWow64Process2"), "ppp>i", [process, own, native]) != 0
+  const machine = system.word(own, 2)
+  system.release(own)
+  system.release(native)
+  return read && MACHINES_NARROW.includes(machine)
+}
+
+door function opened(list: int): Reader uses shell fails system.Missing | winDesktop.WinFault {
+  const pid = system.memory(4)
+  system.call(winBackground.user("GetWindowThreadProcessId"), "pp>u", [list, pid])
+  const process = system.call(winDesktop.fn(winDesktop.KERNEL32, "OpenProcess"), "ppp>p", [PROCESS_VM | winDesktop.PROCESS_QUERY_LIMITED_INFORMATION, 0, system.word(pid, 4)])
+  system.release(pid)
+  if (process == 0) {
+    fail winDesktop.WinFault { note: winDesktop.lastError("OpenProcess") }
+  }
+  const room = system.call(winDesktop.fn(winDesktop.KERNEL32, "VirtualAllocEx"), "ppppp>p", [process, 0, BATCH * SLOT_BYTES, MEM_COMMIT, PAGE_READWRITE])
+  if (room == 0) {
+    const note = winDesktop.lastError("VirtualAllocEx")
+    system.call(winDesktop.fn(winDesktop.KERNEL32, "CloseHandle"), "p>i", [process])
+    fail winDesktop.WinFault { note }
+  }
+  const corner = system.memory(8)
+  system.setWord(corner, 8, 0)
+  system.call(winBackground.user("ClientToScreen"), "pp>i", [list, corner])
+  const reader: Reader = { list, process, room, narrow: narrow(process), left: winDesktop.signed32(system.word(corner, 4)), top: winDesktop.signed32(system.word(corner + 4, 4)), stretch: winBackground.stretch(list) }
+  system.release(corner)
+  return reader
+}
+
+door function closed(reader: Reader) uses shell fails system.Missing {
+  system.call(winDesktop.fn(winDesktop.KERNEL32, "VirtualFreeEx"), "pppp>i", [reader.process, reader.room, 0, MEM_RELEASE])
+  system.call(winDesktop.fn(winDesktop.KERNEL32, "CloseHandle"), "p>i", [reader.process])
+}
+
+door function put(reader: Reader, bytes: int, size: int) uses shell fails system.Missing | winDesktop.WinFault {
+  if (system.call(winDesktop.fn(winDesktop.KERNEL32, "WriteProcessMemory"), "ppppp>i", [reader.process, reader.room, bytes, size, 0]) == 0) {
+    fail winDesktop.WinFault { note: winDesktop.lastError("WriteProcessMemory") }
+  }
+}
+
+door function got(reader: Reader, bytes: int, size: int) uses shell fails system.Missing | winDesktop.WinFault {
+  if (system.call(winDesktop.fn(winDesktop.KERNEL32, "ReadProcessMemory"), "ppppp>i", [reader.process, reader.room, bytes, size, 0]) == 0) {
+    fail winDesktop.WinFault { note: winDesktop.lastError("ReadProcessMemory") }
+  }
+}
+
+door function texts(reader: Reader, rows: int[], column: int): string[] uses shell fails system.Missing | winDesktop.WinFault {
+  const bytes = system.memory(BATCH * SLOT_BYTES)
+  let said: string[] = []
+  try {
+    for (let from = 0; from < rows.length; from += BATCH) {
+      const batch = rows.slice(from, from + BATCH)
+      for (let n = 0; n < batch.length; n += 1) {
+        const at = bytes + n * SLOT_BYTES
+        const text = reader.room + n * SLOT_BYTES + ITEM_BYTES
+        system.setWord(at, 4, LVIF_TEXT)
+        system.setWord(at + 4, 4, batch[n])
+        system.setWord(at + 8, 4, column)
+        system.setWord(at + 12, 8, 0)
+        system.setWord(at + (reader.narrow ? 20 : 24), reader.narrow ? 4 : 8, text)
+        system.setWord(at + (reader.narrow ? 24 : 32), 4, TEXT_CHARS)
+        system.setWord(at + ITEM_BYTES, 2, 0)
+      }
+      put(reader, bytes, batch.length * SLOT_BYTES)
+      for (let n = 0; n < batch.length; n += 1) {
+        ask(reader.list, LVM_GETITEMTEXTW, batch[n], reader.room + n * SLOT_BYTES)
+      }
+      got(reader, bytes, batch.length * SLOT_BYTES)
+      for (let n = 0; n < batch.length; n += 1) {
+        said.push(winDesktop.readWide(bytes + n * SLOT_BYTES + ITEM_BYTES, TEXT_CHARS))
+      }
+    }
+  } finally {
+    system.release(bytes)
+  }
+  return said
+}
+
+door function frames(reader: Reader, rows: int[], column: int): desktopDriver.DesktopBounds[] uses shell fails system.Missing | winDesktop.WinFault {
+  const bytes = system.memory(BATCH * RECT_BYTES)
+  let found: desktopDriver.DesktopBounds[] = []
+  try {
+    for (let from = 0; from < rows.length; from += BATCH) {
+      const batch = rows.slice(from, from + BATCH)
+      for (let n = 0; n < batch.length; n += 1) {
+        system.setWord(bytes + n * RECT_BYTES, 8, column << 32)
+      }
+      put(reader, bytes, batch.length * RECT_BYTES)
+      for (let n = 0; n < batch.length; n += 1) {
+        ask(reader.list, column == 0 ? LVM_GETITEMRECT : LVM_GETSUBITEMRECT, batch[n], reader.room + n * RECT_BYTES)
+      }
+      got(reader, bytes, batch.length * RECT_BYTES)
+      for (let n = 0; n < batch.length; n += 1) {
+        const box = winDesktop.rectAt(bytes + n * RECT_BYTES)
+        found.push({ x: reader.left + reader.stretch * box.left, y: reader.top + reader.stretch * box.top, width: reader.stretch * (box.right - box.left), height: reader.stretch * (box.bottom - box.top) })
+      }
+    }
+  } finally {
+    system.release(bytes)
+  }
+  return found
+}
+
+function span(from: int, to: int): int[] {
+  let rows: int[] = []
+  for (let row = from; row < to; row += 1) {
+    rows.push(row)
+  }
+  return rows
+}
+
+function overlaps(frame: desktopDriver.DesktopBounds, view: desktopDriver.DesktopBounds): bool {
+  return frame.x < view.x + view.width && view.x < frame.x + frame.width && frame.y + frame.height / 2.0 >= view.y && frame.y + frame.height / 2.0 < view.y + view.height
+}
+
+door function rowsOf(list: int, depth: int, viewOnly: bool, most: int, deep: bool): Rows uses shell fails system.Missing | winDesktop.WinFault {
+  const total = count(list)
+  const view = winDesktop.windowBounds(list)
+  const first = viewOnly ? max(0, ask(list, LVM_GETTOPINDEX, 0, 0)) : 0
+  const last = min(total, first + (viewOnly ? ask(list, LVM_GETCOUNTPERPAGE, 0, 0) + 1 : most))
+  const header = ask(list, LVM_GETHEADER, 0, 0) & 0xffffffff
+  const columns = !deep || header == 0 ? 1 : min(COLUMNS_MOST, max(1, ask(header, HDM_GETITEMCOUNT, 0, 0)))
+  const reader = opened(list)
+  let out: desktopDriver.DesktopTreeElement[] = []
+  try {
+    const rows = span(first, last)
+    const words = span(0, columns).map(column => texts(reader, rows, column))
+    const places = span(0, columns).map(column => frames(reader, rows, column))
+    for (let n = 0; n < rows.length && out.length < most; n += 1) {
+      const frame = places[0][n]
+      const chosen = (ask(list, LVM_GETITEMSTATE, rows[n], LVIS_SELECTED) & LVIS_SELECTED) != 0
+      out.push({ depth, role: "AXRow", title: words[0][n] == "" ? null : words[0][n], value: chosen ? "1" : "0", frame, offscreen: view == null || !overlaps(frame, view) })
+      for (let column = 1; column < columns; column += 1) {
+        if (words[column][n] != "" && out.length < most) {
+          out.push({ depth: depth + 1, role: "AXStaticText", title: null, value: words[column][n], frame: places[column][n] })
+        }
+      }
+    }
+  } finally {
+    closed(reader)
+  }
+  return { rows: out, cut: !viewOnly && last < total }
+}
+
+door function under(list: int, depth: int, viewOnly: bool, most: int, deep: bool): Rows uses shell fails system.Missing {
+  return rowsOf(list, depth, viewOnly, most, deep) catch (e: winDesktop.WinFault) {
+    return { rows: [], cut: true }
+  }
+}
+
+door function placeOf(window: int, wanted: desktopDriver.DesktopTreeElement): Place | null uses shell fails system.Missing | winDesktop.WinFault {
+  const title = wanted.title
+  if (wanted.role != "AXRow" || title == null) {
+    return null
+  }
+  for (const list of lists(window)) {
+    const reader = opened(list)
+    try {
+      const rows = span(0, count(list))
+      const words = texts(reader, rows, 0)
+      const same = rows.filter(row => words[row] == title)
+      const places = frames(reader, same, 0)
+      const exact = same.filter((_row, n) => nativeHost.sameFrame(places[n], wanted.frame))
+      const matches = exact.length > 0 ? exact : same
+      const nth = wanted.nth ?? 0
+      if (matches.length == 0 || nth >= matches.length || (wanted.nth == null && matches.length > 1)) {
+        continue
+      }
+      const row = matches[nth]
+      const view = winDesktop.windowBounds(list)
+      const before = frames(reader, [row], 0)[0]
+      const shown = view != null && overlaps(before, view)
+      if (!shown) {
+        ask(list, LVM_ENSUREVISIBLE, row, 0)
+      }
+      const frame = shown ? before : frames(reader, [row], 0)[0]
+      const right = view == null ? frame.x + frame.width : min(frame.x + frame.width, view.x + view.width)
+      return { at: { x: (frame.x + right) / 2.0, y: frame.y + frame.height / 2.0 }, scrolled: !shown }
+    } finally {
+      closed(reader)
+    }
+  }
+  return null
+}

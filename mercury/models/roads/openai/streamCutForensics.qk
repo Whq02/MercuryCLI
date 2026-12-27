@@ -57,7 +57,7 @@ function edgeHeadersOf(headers: Map<string, string>): Map<string, string> {
   for (const name of EDGE_HEADER_NAMES) {
     const value = headers.get(name) ?? ""
     if (value != "") {
-      out.set(name, value.length > HEADER_VALUE_CAP ? `${value.slice(0, HEADER_VALUE_CAP)}\u{2026}` : value)
+      out.set(name, utf8.clip(value, HEADER_VALUE_CAP))
     }
   }
   return out
@@ -128,10 +128,6 @@ function streamCutForensicsWords(forensics: StreamCutForensicsV1): string {
 }
 
 function streamCutForensicsLine(road: string, code: string, message: string, words: string): string {
-  const sent = message.length > SENT_WORDS_CAP ? `${message.slice(0, SENT_WORDS_CAP)}\u{2026}` : message
+  const sent = utf8.clip(message, SENT_WORDS_CAP)
   return `[openai] stream fault forensics, road=${road}, code=${code}, sent=${sent}, ${words}`
-}
-
-function streamCutForensicsDetail(code: string, words: string): string {
-  return `${code}, ${words}`
 }

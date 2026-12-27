@@ -16,7 +16,7 @@ function expand(mut t: schema.Tree, mut b: schema.Table) {
   }
 }
 
-function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, generic: int): int {
+function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, generic: int, expected: int): int {
   const fn = t.nodes[generic].kids[0]
   const module = bindings.moduleOf(t, generic)
   const key = syntax.named(module, t.nodes[generic].text)
@@ -38,12 +38,22 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   const names = params(t, generic)
   const start = b.needed.length
   let f: Frame = { module: module, given: new Map(), from: s.fn, names: names }
+  let wished: Frame = { module: module, given: new Map(), from: s.fn, names: names }
+  const plain = typekey.base(t, expected)
+  const result = expected != 0 && t.nodes[fn].kids[1] >= 0 ? flat(t, t.nodes[t.nodes[fn].kids[1]].text) : ""
+  const lone = syntax.form(result) == syntax.OPTIONAL ? syntax.base(result) : result
+  if (!among(names, lone)) {
+    wish(t, result, t.types[plain], wished)
+  }
   for (let i = 0; i < actual.length; i += 1) {
     if (i == t.nodes[list].ref) { break }
     const ty = flat(t, t.nodes[t.nodes[formal[i]].kids[0]].text)
-    if (mentions([ty], names) && !loose(t, actual[i])) {
-      const found = expressions.infer(t, b, s, actual[i], 0)
-      if (b.error != "" || !unify(t, b, actual[i], ty, t.types[found], f)) {
+    pairs.marked(t, actual[i], ty)
+    if (mentions([ty], names) && !loose(t, actual[i]) && !(ty == lone && leans(t, b, actual[i], plain))) {
+      const known = wished.given.size == 0 ? ty : canon(t, b, actual[i], t.nodes[t.nodes[formal[i]].kids[0]].text, wished)
+      const want = mentions([flat(t, known)], names) ? 0 : typekey.qualify(t, b, actual[i], module, known)
+      const found = expressions.infer(t, b, s, actual[i], want)
+      if (b.error != "" || want == 0 && !unify(t, b, actual[i], ty, t.types[found], f)) {
         return -1
       }
     } else if (mentions([ty], names) && t.nodes[actual[i]].tag == tag.RECORD_LIT && !fields(t, b, s, actual[i], ty, f)) {
@@ -60,7 +70,9 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   }
   let args: string[] = []
   for (const name of names) {
-    const found = f.given.get(name)
+    const inferred = f.given.get(name)
+    const wanted = name != lone ? wished.given.get(name) : t.types[inferred == null && lone == result ? expected : plain]
+    const found = wanted != null && (inferred == null || takes(t, b, wanted, inferred)) ? wanted : inferred
     if (found == null) {
       diag.reject(t, b, callee, `pass ${key} a typed value for ${name}, not a bare literal`)
       return -1
@@ -81,6 +93,29 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   typekey.settle(t, b)
   const made = b.symbols.get(name)
   return made == null ? -1 : made
+}
+
+function wish(t: schema.Tree, ty: string, wanted: string, mut f: Frame) {
+  if (among(f.names, ty)) {
+    if (!f.given.has(ty)) { f.given.set(ty, wanted) }
+    return
+  }
+  const want = parts(ty)
+  const have = parts(wanted)
+  if (want.length == 0 || want.length != have.length || head(ty, f.module) != head(wanted, f.module)) { return }
+  for (let i = 0; i < want.length; i += 1) {
+    wish(t, want[i], have[i], f)
+  }
+}
+
+function leans(t: schema.Tree, b: schema.Table, id: int, wanted: int): bool {
+  return t.nodes[id].tag == tag.STRING_LIT ? typekey.allows(t, b, wanted, t.nodes[id].text) : t.nodes[id].tag == tag.INTEGER && wanted == typekey.FLOAT
+}
+
+function takes(mut t: schema.Tree, b: schema.Table, wide: string, narrow: string): bool {
+  const w = typekey.id(t, b, wide)
+  const n = typekey.id(t, b, narrow)
+  return w != n && (w == t.nulls[n] || w == typekey.FLOAT && n == typekey.INT || w == typekey.STRING && t.plains[n] == typekey.STRING || typekey.within(t, b, n, w))
 }
 
 function fields(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string, mut f: Frame): bool {
@@ -144,16 +179,41 @@ function arrow(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (!closures.arity(t, b, id, sig.params.length)) {
     return false
   }
+  const own = t.nodes[t.nodes[id].kids[0]].kids
   let params: int[] = []
-  for (const param of sig.params) {
-    const known = canon(t, b, id, param, f)
+  for (let i = 0; i < sig.params.length; i += 1) {
+    const written = i < own.length ? t.nodes[own[i]].kids[0] : -1
+    let known = canon(t, b, id, sig.params[i], f)
+    if (written >= 0 && mentions([flat(t, known)], f.names)) {
+      const given = typekey.qualify(t, b, written, s.module, t.nodes[written].text)
+      if (given == 0 || !unify(t, b, written, flat(t, sig.params[i]), t.types[given], f)) {
+        return false
+      }
+      known = canon(t, b, id, sig.params[i], f)
+    }
     if (mentions([flat(t, known)], f.names)) {
       return true
     }
     params.push(typekey.qualify(t, b, id, f.module, known))
   }
+  const known = canon(t, b, id, sig.result, f)
+  const want = known == "void" || mentions([flat(t, known)], f.names) ? 0 : typekey.qualify(t, b, id, f.module, known)
   const start = b.needed.length
-  const result = closures.result(t, b, s, id, params)
+  const told = b.more.length
+  let result = want
+  if (want != 0) {
+    closures.check(t, b, s, id, params, want)
+  }
+  const labels = want != 0 && want != typekey.STRING && t.plains[want] == typekey.STRING && mentions([flat(t, sig.result)], f.names)
+  if (want == 0 || labels && (b.error != "" || b.more.length > told)) {
+    statements.retract(b, start, told)
+    result = closures.result(t, b, s, id, params)
+  }
+  if (b.more.length > told) {
+    const first = b.more[told]
+    statements.retract(b, start, told)
+    b.error = first
+  }
   if (b.error != "") {
     return false
   }
@@ -231,7 +291,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
     return
   }
   const kind = t.nodes[id].tag
-  if (kind == tag.TYPE_NAME || kind == tag.CALL && t.nodes[id].text != "") {
+  if (kind == tag.TYPE_NAME || (kind == tag.CALL || kind == tag.MAP_LIT) && t.nodes[id].text != "") {
     const text = canon(t, b, id, t.nodes[id].text, f)
     t.nodes[id].text = text
   } else if (kind == tag.FN && f.given.size > 0) {
@@ -578,6 +638,13 @@ function bind(mut t: schema.Tree, mut b: schema.Table, site: int, name: string, 
   }
   if (prior == "int" && actual == "float" || prior == "float" && actual == "int") {
     f.given.set(name, "float")
+    return true
+  }
+  if (takes(t, b, prior, actual)) {
+    return true
+  }
+  if (takes(t, b, actual, prior)) {
+    f.given.set(name, actual)
     return true
   }
   if (syntax.optional(prior) != syntax.optional(actual)) {

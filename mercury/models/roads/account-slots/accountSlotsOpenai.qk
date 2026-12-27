@@ -1,19 +1,11 @@
 const OPENAI_EXPIRED_NOTE = "sign-in expired \u{2014} /logins openai signs in again"
 
-door function subscriptionExpired(): bool uses secrets, files, shell {
-  try {
-    return secureStorage.get(openaiAccounts.ACCESS) != null && secureStorage.get(openaiAccounts.REFRESH) == null
-  } catch {
-    return false
-  }
-}
-
 function openaiSlots(slots: accountSlots.AccountSlot[]): accountSlots.AccountSlot[] uses files, shell, secrets {
   let ordered: accountSlots.AccountSlot[] = []
   const subscription = slots.find(slot => slot.kind == "subscription")
   if (subscription != null) {
     ordered.push(subscription)
-  } else if (subscriptionExpired()) {
+  } else if (openaiAccounts.expired()) {
     const file = openaiAccounts.readAuthFile()
     const plan = file.planType ?? ""
     ordered.push({ family: "openai", id: "openai:subscription", name: "chatgpt", kind: "subscription", kindLabel: plan == "" ? "subscription" : `${plan} subscription`, identity: file.email ?? "ChatGPT sign-in", active: false, envPinned: false, signedIn: false, stateNote: OPENAI_EXPIRED_NOTE, removal: { kind: "signed", route: "openai-subscription" } })

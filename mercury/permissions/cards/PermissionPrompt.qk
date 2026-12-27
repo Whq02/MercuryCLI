@@ -138,14 +138,14 @@ function optionRows(s: State, options: Option[], i: int, width: int, t: mercuryT
   const focused = i == s.focused
   const mark = `${focused ? glyphs.GLYPH.prompt : " "} `
   const ordinal = `${i + 1}. `
-  const indent = repeat(" ", glyphs.displayWidth(mark) + glyphs.displayWidth(ordinal)).join("")
-  const room = max(1, width - glyphs.displayWidth(mark) - glyphs.displayWidth(ordinal))
+  const indent = repeat(" ", wrap.width(mark) + wrap.width(ordinal)).join("")
+  const room = max(1, width - wrap.width(mark) - wrap.width(ordinal))
   const label = wrap.plain(option.label)
   let out: string[] = []
   if (edits(option)) {
     const head = focused || s.edited.text != "" ? `${label}:` : label
-    const together = glyphs.displayWidth(head) + 1 + glyphs.displayWidth(s.edited.text) <= room
-    const fieldRoom = together ? max(1, room - glyphs.displayWidth(head) - 1) : room
+    const together = wrap.width(head) + 1 + wrap.width(s.edited.text) <= room
+    const fieldRoom = together ? max(1, room - wrap.width(head) - 1) : room
     const field = focused
       ? BaseTextInput.BaseTextInput(s.edited.text, s.edited.at, fieldRoom, 1, option.placeholder ?? "", "", BaseTextInput.OWN_INK, true, null, [], null).rows
       : [wrap.clip(s.edited.text, fieldRoom, "\u{2026}")]
@@ -162,9 +162,9 @@ function optionRows(s: State, options: Option[], i: int, width: int, t: mercuryT
     const typed = BaseTextInput.BaseTextInput(field.text, field.at, max(1, room - wrap.width(head)), 1, labelled ? "" : option.placeholder ?? (option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER), "", BaseTextInput.OWN_INK, true, null, [], null)
     out.push(color.ground(glyphs.padTo(color.paint(mark, t.accent) + color.paint(ordinal, t.textMuted) + head + (typed.rows.length > 0 ? typed.rows[0] : ""), width), t.selectionBand))
   } else {
-    const lines = wrap.lines(ordinal + (focused ? label : option.label), max(1, width - glyphs.displayWidth(mark)))
+    const lines = wrap.lines(ordinal + (focused ? label : option.label), max(1, width - wrap.width(mark)))
     for (let k = 0; k < lines.length; k += 1) {
-      const lead = k == 0 ? mark : repeat(" ", glyphs.displayWidth(mark)).join("")
+      const lead = k == 0 ? mark : repeat(" ", wrap.width(mark)).join("")
       out.push(focused ? color.ground(glyphs.padTo(color.paint(lead + lines[k], t.accent), width), t.selectionBand) : lead + lines[k])
     }
   }

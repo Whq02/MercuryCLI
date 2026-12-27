@@ -1,0 +1,488 @@
+const FILES_A_CALL = 16
+const FILES_A_ROUND = 2048
+const MOST_FILE_BYTES = 1048576
+const SEARCH_MS = 8000
+const MOST_TERMS = 15
+const WINDOW_LINES = 80
+const PARAGRAPH_LINES = 40
+const WIDTH = 8
+const COMPARED = 120
+const PLACES_A_FILE = 3
+const MODEL_MS = 900
+const TEXTS_A_TURN = 24
+const PLAIN_WORDS = 70
+const PLAIN_LINES = 40
+const LINE_BYTES = 160
+const NAME_WEIGHT: float = 5
+const OWNER_WEIGHT: float = 1.5
+const PATH_WEIGHT: float = 2
+const FILE_PATH_WEIGHT: float = 6
+const FILE_SHARE: float = 0.6
+const SATURATION: float = 1.2
+const LENGTH_SHARE: float = 0.6
+const RANK_BASE = 5
+const ASIDE: float = 0.75
+const PASSED = ["a", "an", "the", "of", "to", "in", "on", "for", "and", "or", "is", "are", "was", "were", "be", "been", "being", "it", "its", "this", "that", "these", "those", "with", "as", "by", "at", "from", "into", "if", "when", "where", "which", "who", "whom", "whose", "what", "how", "than", "then", "so", "such", "can", "could", "may", "might", "must", "shall", "should", "will", "would", "do", "does", "did", "done", "no", "not", "nor", "but", "also", "any", "all", "each", "every", "some", "other", "another", "same", "only", "own", "just", "between", "after", "before", "during", "while", "about", "against", "via", "per", "again", "more", "most", "less", "least", "very", "one", "two", "used", "using", "use", "uses", "gives", "give", "returns", "return", "function", "method", "class", "code", "place", "there", "their", "they", "them", "he", "she", "his", "her", "we", "our", "you", "your", "find"]
+const TURNED = [["hidden", "hide"], ["drawn", "draw"], ["sent", "send"], ["written", "write"], ["wrote", "write"], ["built", "build"], ["kept", "keep"], ["held", "hold"], ["broken", "break"], ["chosen", "choose"], ["taken", "take"], ["shown", "show"], ["lost", "lose"], ["thrown", "throw"], ["frozen", "freeze"], ["began", "begin"], ["begun", "begin"], ["ran", "run"]]
+const ENDINGS = [["ization", "ize"], ["ations", "ate"], ["ation", "ate"], ["ators", "ate"], ["ator", "ate"], ["ities", "ity"], ["iness", "y"], ["ments", "ment"], ["ingly", ""], ["ings", ""], ["ing", ""], ["edly", ""], ["ied", "y"], ["ies", "y"], ["ers", ""], ["er", ""], ["ed", ""], ["es", ""], ["ly", ""], ["s", ""]]
+
+type Asked = { root: string, stems: string[], starts: int[] }
+
+type Group = { at: int, paths: string[] }
+
+type Piece = { first: int, last: int, head: int, name: string, owner: string }
+
+type Spot = { file: int, first: int, last: int, head: int, score: float }
+
+type Place = { path: string, first: int, last: int, text: string }
+
+type Found = { places: Place[], whole: bool }
+
+function stemOf(word: string): string {
+  let out = word
+  for (const [ending, instead] of ENDINGS) {
+    if (word.endsWith(ending) && word.length - ending.length >= 3) {
+      out = word.slice(0, word.length - ending.length) + instead
+      break
+    }
+  }
+  if (out.length > 3 && out[out.length - 1] == out[out.length - 2] && !"sl".includes(out[out.length - 1])) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out.length > 3 && out.endsWith("e") ? out.slice(0, out.length - 1) : out
+}
+
+function upper(code: int): bool {
+  return code >= 65 && code <= 90
+}
+
+function lower(code: int): bool {
+  return code >= 97 && code <= 122 || code >= 128
+}
+
+function wordEnd(text: string, from: int, limit: int): int {
+  let i = from
+  while (i < limit && upper(text.charCodeAt(i))) {
+    i += 1
+  }
+  if (i - from > 1) {
+    return i < limit && lower(text.charCodeAt(i)) ? i - 1 : i
+  }
+  while (i < limit && lower(text.charCodeAt(i))) {
+    i += 1
+  }
+  return i
+}
+
+function wordsOf(text: string): string[] {
+  let out: string[] = []
+  let i = 0
+  while (i < text.length) {
+    const code = text.charCodeAt(i)
+    if (!upper(code) && !lower(code)) {
+      i += 1
+      continue
+    }
+    const end = wordEnd(text, i, text.length)
+    if (end - i > 1) {
+      out.push(text.slice(i, end).toLowerCase())
+    }
+    i = end
+  }
+  return out
+}
+
+function stemsOf(words: string): string[] {
+  let out: string[] = []
+  for (const word of wordsOf(words)) {
+    const stem = stemOf(TURNED.find(pair => pair[0] == word)?.at(1) ?? word)
+    if (!PASSED.includes(word) && !out.includes(stem) && out.length < MOST_TERMS) {
+      out.push(stem)
+    }
+  }
+  return out
+}
+
+function anyWord(words: string): string {
+  return stemsOf(words).map(stem => stem.endsWith("y") ? stem.slice(0, stem.length - 1) : stem).join("|")
+}
+
+function startOf(first: int, second: int): int {
+  return first < 97 || first > 122 || second < 97 || second > 122 ? 676 : (first - 97) * 26 + second - 97
+}
+
+function asking(root: string, stems: string[]): Asked {
+  let starts: int[] = []
+  for (let i = 0; i <= 676; i += 1) {
+    starts.push(0)
+  }
+  for (const stem of stems) {
+    starts[startOf(stem.charCodeAt(0), stem.charCodeAt(1))] = 1
+  }
+  return { root, stems, starts }
+}
+
+function tally(asked: Asked, text: string, from: int, limit: int, mut counts: int[]): int {
+  let words = 0
+  let i = from
+  while (i < limit) {
+    const code = text.charCodeAt(i)
+    if (!upper(code) && !lower(code)) {
+      i += 1
+      continue
+    }
+    const end = wordEnd(text, i, limit)
+    if (end - i > 1) {
+      words += 1
+      if (asked.starts[startOf(asciiKinds.lower(code), asciiKinds.lower(text.charCodeAt(i + 1)))] == 1) {
+        const k = asked.stems.indexOf(stemOf(text.slice(i, end).toLowerCase()))
+        if (k >= 0) {
+          counts[k] += 1
+        }
+      }
+    }
+    i = end
+  }
+  return words
+}
+
+function packed(counts: int[]): int {
+  let out = 0
+  for (const count of counts) {
+    out = out * 16 + min(count, 15)
+  }
+  return out
+}
+
+function unpacked(value: int, count: int): int[] {
+  let out: int[] = []
+  let left = value
+  for (let i = 0; i < count; i += 1) {
+    out.unshift(left % 16)
+    left = left / 16
+  }
+  return out
+}
+
+function zeros(count: int): int[] {
+  let out: int[] = []
+  for (let i = 0; i < count; i += 1) {
+    out.push(0)
+  }
+  return out
+}
+
+function holder(part: outline.Part): bool {
+  let inside = 0
+  for (const inner of part.inner) {
+    inside += inner.last - inner.first + 1
+  }
+  const lines = part.last - part.first + 1
+  return part.inner.length > 0 && (lines > WINDOW_LINES || inside * 2 > lines)
+}
+
+function gathered(parts: outline.Part[], from: int, limit: int, head: int, name: string, owner: string, mut pieces: Piece[]) {
+  let at = from
+  for (const part of parts) {
+    if (part.first > at) {
+      pieces.push({ first: at, last: part.first - 1, head, name, owner })
+    }
+    if (holder(part)) {
+      gathered(part.inner, part.first, part.last + 1, part.head, part.name, name, pieces)
+    } else if (part.name != "imports") {
+      pieces.push({ first: part.first, last: part.last, head: part.head, name: part.name, owner: name })
+    }
+    at = part.last + 1
+  }
+  if (at < limit) {
+    pieces.push({ first: at, last: limit - 1, head, name, owner })
+  }
+}
+
+function paragraphs(lines: string[], piece: Piece): Piece[] {
+  let out: Piece[] = []
+  let first = piece.first
+  for (let i = piece.first; i <= piece.last; i += 1) {
+    if (i > first && (lines[i].trim() == "" || i - first >= PARAGRAPH_LINES)) {
+      out.push({ ...piece, first, last: i - 1 })
+      first = i
+    }
+    if (lines[i].trim() == "" && first == i) {
+      first = i + 1
+    }
+  }
+  if (first <= piece.last) {
+    out.push({ ...piece, first, last: piece.last })
+  }
+  return out
+}
+
+function piecesOf(path: string, lines: string[]): Piece[] uses files {
+  const extension = outline.extensionOf(path)
+  let pieces: Piece[] = []
+  if (outline.CODE.includes(extension)) {
+    const rows = outline.rowsOf(lines, extension)
+    gathered(outline.partsOf(rows, 0, lines.length, false), 0, lines.length, -1, "", "", pieces)
+  } else {
+    pieces.push({ first: 0, last: lines.length - 1, head: -1, name: "", owner: "" })
+  }
+  let out: Piece[] = []
+  for (const piece of pieces) {
+    if (piece.name == "") {
+      out = out.concat(paragraphs(lines, piece).filter(each => !regex.test(outline.IMPORTED, lines[each.first])))
+      continue
+    }
+    for (let first = piece.first; first <= piece.last; first += WINDOW_LINES) {
+      out.push({ ...piece, first, last: min(piece.last, first + WINDOW_LINES - 1) })
+    }
+  }
+  return out
+}
+
+function counted(asked: Asked, group: Group): int[] uses files {
+  const terms = asked.stems.length
+  const blank = zeros(terms)
+  let rows: int[] = []
+  let parts: files.Part[] = []
+  try {
+    parts = files.parts(group.paths.join("\0"), MOST_FILE_BYTES, "")
+  } catch (e: files.NotFound | files.Denied) {
+    parts = []
+  }
+  for (let k = 0; k < parts.length; k += 1) {
+    if (!parts[k].read) {
+      continue
+    }
+    const text = parts[k].text
+    const lines = text.split("\n")
+    let starts = [0]
+    for (const line of lines) {
+      starts.push(starts[starts.length - 1] + line.length + 1)
+    }
+    let placed = blank
+    tally(asked, group.paths[k].slice(asked.root.length), 0, group.paths[k].length - asked.root.length, placed)
+    const inPath = packed(placed)
+    let all = 0
+    const pieces = piecesOf(group.paths[k], lines)
+    for (const piece of pieces) {
+      let body = blank
+      let named = blank
+      let owned = blank
+      const words = tally(asked, text, starts[piece.first], min(text.length, starts[piece.last + 1]), body)
+      tally(asked, piece.name, 0, piece.name.length, named)
+      tally(asked, piece.owner, 0, piece.owner.length, owned)
+      all += words
+      if (body == blank && named == blank && owned == blank) {
+        continue
+      }
+      rows = rows.concat([group.at + k, piece.first, piece.last, words, packed(body), packed(named), packed(owned), piece.head])
+    }
+    rows = rows.concat([group.at + k, -1, pieces.length, all, inPath, 0, 0, -1])
+  }
+  return rows
+}
+
+function saturated(count: float, words: int, usual: float): float {
+  return count * (SATURATION + 1) / (count + SATURATION * (1 - LENGTH_SHARE + LENGTH_SHARE * (words + 5) / usual))
+}
+
+function rarity(all: int, holding: int): float {
+  return math.log(1 + (all - holding + 0.5) / (holding + 0.5))
+}
+
+function asideOf(path: string, stems: string[]): float uses files {
+  if (stems.includes("test") || stems.includes("spec")) {
+    return 1
+  }
+  return testCollection.testFile(path) || !outline.CODE.includes(outline.extensionOf(path)) ? ASIDE : 1
+}
+
+function scored(rows: int[], paths: string[], stems: string[]): Spot[] uses files {
+  const terms = stems.length
+  let pieces = 0
+  let words = 0
+  let filesRead = 0
+  let inPath: Map<int, int[]> = new Map()
+  let fileWords: Map<int, int> = new Map()
+  let fileCounts: Map<int, int[]> = new Map()
+  let fileHolding: Map<int, int[]> = new Map()
+  let holding = zeros(terms)
+  let filesHolding = zeros(terms)
+  for (let at = 0; at < rows.length; at += WIDTH) {
+    const file = rows[at]
+    if (rows[at + 1] < 0) {
+      filesRead += 1
+      pieces += rows[at + 2]
+      words += rows[at + 3]
+      const path = unpacked(rows[at + 4], terms)
+      const counts = fileCounts.get(file) ?? zeros(terms)
+      const held = fileHolding.get(file) ?? zeros(terms)
+      for (let k = 0; k < terms; k += 1) {
+        holding[k] += path[k] > 0 ? rows[at + 2] : held[k]
+        filesHolding[k] += path[k] + counts[k] > 0 ? 1 : 0
+      }
+      inPath.set(file, path)
+      fileWords.set(file, rows[at + 3])
+      continue
+    }
+    const body = unpacked(rows[at + 4], terms)
+    const named = unpacked(rows[at + 5], terms)
+    const owned = unpacked(rows[at + 6], terms)
+    let counts = fileCounts.get(file) ?? zeros(terms)
+    let held = fileHolding.get(file) ?? zeros(terms)
+    for (let k = 0; k < terms; k += 1) {
+      counts[k] += body[k]
+      held[k] += body[k] + named[k] + owned[k] > 0 ? 1 : 0
+    }
+    fileCounts.set(file, counts)
+    fileHolding.set(file, held)
+  }
+  if (filesRead == 0) {
+    return []
+  }
+  const usual: float = words / max(1, pieces) + 5.0
+  const usualFile: float = words / filesRead + 5.0
+  const rare = holding.map(count => rarity(pieces, count))
+  let fileScores: Map<int, float> = new Map()
+  let aside: Map<int, float> = new Map()
+  for (const [file, path] of inPath) {
+    const counts = fileCounts.get(file) ?? zeros(terms)
+    let score: float = 0
+    for (let k = 0; k < terms; k += 1) {
+      const count = counts[k] + FILE_PATH_WEIGHT * path[k]
+      if (count > 0) {
+        score += rarity(filesRead, filesHolding[k]) * saturated(count, fileWords.get(file) ?? 0, usualFile)
+      }
+    }
+    fileScores.set(file, score)
+    aside.set(file, asideOf(paths[file], stems))
+  }
+  let spots: Spot[] = []
+  for (let at = 0; at < rows.length; at += WIDTH) {
+    const file = rows[at]
+    if (rows[at + 1] < 0) {
+      continue
+    }
+    const path = inPath.get(file) ?? zeros(terms)
+    const body = unpacked(rows[at + 4], terms)
+    const named = unpacked(rows[at + 5], terms)
+    const owned = unpacked(rows[at + 6], terms)
+    let score = FILE_SHARE * (fileScores.get(file) ?? 0)
+    for (let k = 0; k < terms; k += 1) {
+      const count = body[k] + NAME_WEIGHT * named[k] + OWNER_WEIGHT * owned[k] + PATH_WEIGHT * path[k]
+      if (count > 0) {
+        score += rare[k] * saturated(count, rows[at + 3], usual)
+      }
+    }
+    spots.push({ file, first: rows[at + 1], last: rows[at + 2], head: rows[at + 7], score: score * (aside.get(file) ?? 1) })
+  }
+  return spots.sorted((a, b) => a.score != b.score ? (a.score > b.score ? -1 : 1) : a.file != b.file ? a.file - b.file : a.first - b.first)
+}
+
+function sharedOut(spots: Spot[], most: int): Spot[] {
+  let shares: Map<int, int> = new Map()
+  return spots.filter(spot => {
+    const share = (shares.get(spot.file) ?? 0) + 1
+    shares.set(spot.file, share)
+    return share <= most
+  })
+}
+
+function plainly(text: string, most: int): string {
+  return wordsOf(text).slice(0, most).join(" ")
+}
+
+function ordered(words: string, texts: string[]): int[] uses files, shell, clock {
+  const engine = mnemeIndex.loadEmbedIndexEngine()
+  const byWords = texts.map((_text, k) => k)
+  if (engine == null) {
+    return byWords
+  }
+  const until = clock.awake() + MODEL_MS
+  let near: float[] = []
+  try {
+    const asked = mnemeIndex.embedTexts(engine, [words], true)[0]
+    for (let from = 0; from < texts.length && clock.awake() < until; from += TEXTS_A_TURN) {
+      for (const row of mnemeIndex.embedTexts(engine, texts.slice(from, from + TEXTS_A_TURN), false)) {
+        near.push(mnemeIndex.cosine(asked, row))
+      }
+    }
+  } catch (e: embedWorker.EmbedFailed) {
+    return byWords
+  }
+  const read = near.length
+  const byMeaning = byWords.slice(0, read).sorted((a, b) => near[a] != near[b] ? (near[a] > near[b] ? -1 : 1) : a - b)
+  let place = zeros(texts.length)
+  for (let k = 0; k < byMeaning.length; k += 1) {
+    place[byMeaning[k]] = k
+  }
+  const worth = (k: int) => 1.0 / (RANK_BASE + k) + 1.0 / (RANK_BASE + place[k])
+  return [...byWords.slice(0, read).sorted((a, b) => worth(a) != worth(b) ? (worth(a) > worth(b) ? -1 : 1) : a - b), ...byWords.slice(read)]
+}
+
+function shownLine(asked: Asked, lines: string[], first: int, last: int): int {
+  let best = first
+  let most = -1
+  for (let i = first; i <= last && i < lines.length; i += 1) {
+    let counts = zeros(asked.stems.length)
+    tally(asked, lines[i], 0, lines[i].length, counts)
+    const held = counts.filter(count => count > 0).length
+    if (held > most) {
+      most = held
+      best = i
+    }
+  }
+  return best
+}
+
+function shownText(asked: Asked, lines: string[], spot: Spot): string {
+  if (spot.head >= spot.first && spot.head <= spot.last) {
+    return utf8.clip(lines[spot.head].trim(), LINE_BYTES)
+  }
+  const line = lines[shownLine(asked, lines, spot.first, spot.last)].trim()
+  return utf8.clip(spot.head < 0 ? line : `${utf8.clip(lines[spot.head].trim(), LINE_BYTES / 2)} … ${line}`, LINE_BYTES)
+}
+
+function searched(root: string, paths: string[], words: string, most: int): Found uses files, shell, clock {
+  const stems = stemsOf(words)
+  if (stems.length == 0) {
+    return { places: [], whole: true }
+  }
+  const asked = asking(root, stems)
+  const until = clock.awake() + SEARCH_MS
+  let rows: int[] = []
+  let read = 0
+  while (read < paths.length && (read == 0 || clock.awake() < until)) {
+    let groups: Group[] = []
+    const end = min(paths.length, read + FILES_A_ROUND)
+    for (let at = read; at < end; at += FILES_A_CALL) {
+      groups.push({ at, paths: paths.slice(at, min(end, at + FILES_A_CALL)) })
+    }
+    let counts: int[][] = []
+    for (const group of groups) {
+      counts.push(arena counted(asked, group))
+    }
+    rows = rows.concat(counts.flat())
+    read = end
+  }
+  const best = scored(rows, paths, stems).slice(0, COMPARED)
+  let texts: Map<int, string[]> = new Map()
+  for (const spot of best) {
+    if (!texts.has(spot.file)) {
+      const text = files.read(paths[spot.file]) catch {
+        continue
+      }
+      texts.set(spot.file, text.split("\n"))
+    }
+  }
+  const spots = best.filter(spot => spot.last < (texts.get(spot.file) ?? []).length)
+  const said = spots.map(spot => {
+    const lines = texts.get(spot.file) ?? []
+    return `${plainly(paths[spot.file].slice(root.length), PLAIN_WORDS)}: ${plainly(lines.slice(spot.first, min(spot.last + 1, spot.first + PLAIN_LINES)).join("\n"), PLAIN_WORDS)}`
+  })
+  const places = sharedOut(ordered(words, said).map(k => spots[k]), PLACES_A_FILE).slice(0, most).map(spot => {
+    const lines = texts.get(spot.file) ?? []
+    return { path: paths[spot.file], first: spot.first + 1, last: spot.last + 1, text: shownText(asked, lines, spot) }
+  })
+  return { places, whole: read == paths.length }
+}

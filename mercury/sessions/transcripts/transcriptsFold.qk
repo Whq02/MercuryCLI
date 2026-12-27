@@ -1,4 +1,7 @@
 const ONLY_ADDED = "onlyAdded"
+const FILES = "trackedFileBackups"
+const COMMAND_FILES = "commandFiles"
+const ROWS = ["user", "assistant", "system", "attachment"]
 
 type Ask = { turn: int, line: string, own: bool }
 
@@ -6,29 +9,27 @@ type Folded = { past: transcriptReader.Past, own: bool, prefix?: string[], tip?:
 
 type FoldState = {
   past: transcriptReader.Past,
-  rows: Map<string, Map<string, json.Value>>,
+  rows: Map<string, leanRow.Row>,
   order: string[],
+  texts: Map<string, string>,
   bridge: Map<string, string>,
-  prunes: pruneToolResults.Replaced[][],
+  prunes: pruneToolResults.Note[],
   asking: Ask | null,
   turns: int,
   ownLast: bool,
   snapshots: Map<string, Map<string, json.Value>>,
   turnEnd: conversationRecovery.TurnEnded | null,
   turnOpen: bool,
+  elected: leanRow.Row[] | null,
 }
 
 
 function own(entry: Map<string, json.Value>): Map<string, json.Value> | null {
-  return entryCodec.object(entry.get("quicksilver"))
-}
-
-function number(v: json.Value): int {
-  return v != null && v.kind == "int" ? v : 0
+  return jsonvalue.fieldsOf(entry.get("quicksilver"))
 }
 
 function promptText(row: Map<string, json.Value>): string | null {
-  if (rowGraph.typeOf(row) != "user" || entryCodec.yes(row.get("isMeta")) || entryCodec.yes(row.get("isCompactSummary")) || entryCodec.yes(row.get("isVirtual")) || conversationEnd.isToolUseResultMessage(row)) {
+  if (rowGraph.typeOf(row) != "user" || jsonvalue.isTrue(row.get("isMeta")) || jsonvalue.isTrue(row.get("isCompactSummary")) || jsonvalue.isTrue(row.get("isVirtual")) || conversationEnd.isToolUseResultMessage(row)) {
     return null
   }
   const content = rowGraph.messageOf(row).get("content")
@@ -37,180 +38,289 @@ function promptText(row: Map<string, json.Value>): string | null {
   }
   if (content != null && content.kind == "list") {
     for (const block of content.list) {
-      const b = entryCodec.object(block)
-      if (b == null || rowGraph.str(b.get("type")) != "text") {
+      const b = jsonvalue.fieldsOf(block)
+      if (b == null || entryCodec.str(b.get("type")) != "text") {
         continue
       }
-      return rowGraph.str(b.get("text"))
+      return entryCodec.str(b.get("text"))
     }
   }
   return null
 }
 
 function freshFold(): FoldState {
-  return { past: transcriptReader.empty(), rows: new Map(), order: [], bridge: new Map(), prunes: [], asking: null, turns: 0, ownLast: false, snapshots: new Map(), turnEnd: null, turnOpen: false }
+  return { past: transcriptReader.empty(), rows: new Map(), order: [], texts: new Map(), bridge: new Map(), prunes: [], asking: null, turns: 0, ownLast: false, snapshots: new Map(), turnEnd: null, turnOpen: false, elected: null }
 }
 
-function fold(text: string, until?: string): Folded uses clock fails json.BadJson | json.Mismatch {
+function fold(text: string, until?: string): Folded uses clock {
   let st = freshFold()
   stepAll(st, text)
   return finished(st, until)
 }
 
-function stepAll(mut st: FoldState, text: string) fails json.BadJson | json.Mismatch {
-  for (const entry of transcriptDecode.decodeTranscriptBuffer(text).entries) {
+function stepAll(mut st: FoldState, text: string) {
+  for (const entry of transcriptDecode.entries(text)) {
     step(st, entry)
   }
 }
 
-function step(mut st: FoldState, entry: Map<string, json.Value>) fails json.BadJson | json.Mismatch {
+function step(mut st: FoldState, entry: Map<string, json.Value>) {
+  if (ROWS.includes(rowGraph.typeOf(entry))) {
+    placed(st, leanRow.kept(entry))
+  } else {
+    marked(st, entry)
+  }
+}
+
+function take(mut st: FoldState, row: leanRow.Row) {
+  if (ROWS.includes(row.type)) {
+    placed(st, row)
+  } else {
+    marked(st, leanRow.mapOf(row))
+  }
+}
+
+function placed(mut st: FoldState, given: leanRow.Row) {
+  const uuid = given.uuid
+  if (uuid == "") {
+    return
+  }
+  const kind = given.type
+  const bridged = given.parent == "" ? null : st.bridge.get(given.parent)
+  const row = bridged == null ? leanRow.recorded(given) : leanRow.withParent(leanRow.recorded(given), bridged)
+  const known = st.rows.has(uuid)
+  if (!known && !leanRow.sidechain(row)) {
+    const ended = st.turnEnd
+    if (ended != null && kind == "attachment") {
+      st.turnEnd = { status: ended.status, trailing: ended.trailing.concat([uuid]) }
+    } else if (ended != null && (kind == "user" || (kind == "assistant" && !leanRow.failed(row)))) {
+      st.turnEnd = null
+      st.turnOpen = true
+    }
+  }
+  if (!known) {
+    st.order.push(uuid)
+  }
+  const above = row.parent == "" ? null : st.rows.get(row.parent)
+  st.rows.set(uuid, leanRow.sharing(row, above, st.texts))
+  st.elected = null
+  const entry = row.entry
+  if (entry == null) {
+    return
+  }
+  if (leanRow.fence(row)) {
+    st.prunes = []
+    const fields = own(entry)
+    if (fields != null) {
+      let noted: Map<string, json.Value> = new Map()
+      for (const [key, value] of fields) {
+        noted.set(key, value)
+      }
+      const ledger = wirecore.at(entry.get("compactMetadata") ?? null, "ledger")
+      if (ledger != null) {
+        noted.set("ledger", ledger)
+      }
+      const note = catch json.parse<transcriptEntries.Note>(json.stringify(jsonvalue.map(noted)))
+      if (note.ok) {
+        foldResult.recalled(st.past, note.value, rowGraph.keepsHead(entry))
+      }
+    }
+  }
+  const asking = st.asking
+  const said = asking == null ? null : promptText(entry)
+  if (asking == null || said == null) {
+    return
+  }
+  st.past.asked.push({ turn: asking.turn, at: leanRow.stampOf(row) ?? 0, line: asking.own ? asking.line : said })
+  st.asking = null
+}
+
+function rulesIn(entry: Map<string, json.Value>): operatorRules.Rule[] {
+  let rules: operatorRules.Rule[] = []
+  for (const each of wirecore.list(jsonvalue.map(entry), "rules")) {
+    const rule: operatorRules.Rule = json.parse(json.stringify(each)) catch { continue }
+    rules.push(rule)
+  }
+  return rules
+}
+
+function replacementsIn(entry: Map<string, json.Value>): pruneToolResults.Replaced[] {
+  let replacements: pruneToolResults.Replaced[] = []
+  for (const each of wirecore.list(jsonvalue.map(entry), "replacements")) {
+    const replaced: pruneToolResults.Replaced = json.parse(json.stringify(each)) catch { continue }
+    replacements.push(replaced)
+  }
+  return replacements
+}
+
+function marked(mut st: FoldState, entry: Map<string, json.Value>) {
   const kind = rowGraph.typeOf(entry)
   const fields = own(entry)
   switch (kind) {
-    case "user", "assistant", "system", "attachment":
-      const uuid = rowGraph.uuidOf(entry)
-      if (uuid == "") {
-        return
-      }
-      const parent = rowGraph.parentOf(entry)
-      let row = transcriptMessages.recordedRow(entry)
-      if (parent != "" && st.bridge.has(parent)) {
-        const bridged = st.bridge.get(parent) ?? ""
-        row = rowGraph.withParent(row, bridged)
-      }
-      if (!st.rows.has(uuid) && !entryCodec.yes(entry.get("isSidechain"))) {
-        const ended = st.turnEnd
-        if (ended != null && kind == "attachment") {
-          st.turnEnd = { status: ended.status, trailing: ended.trailing.concat([uuid]) }
-        } else if (ended != null && (kind == "user" || (kind == "assistant" && !entryCodec.yes(entry.get("isApiErrorMessage"))))) {
-          st.turnEnd = null
-          st.turnOpen = true
-        }
-      }
-      if (!st.rows.has(uuid)) {
-        st.order.push(uuid)
-      }
-      st.rows.set(uuid, row)
-      if (rowGraph.isFoldBoundary(row)) {
-        st.prunes = []
-        if (fields != null) {
-          let noted: Map<string, json.Value> = new Map()
-          for (const [key, value] of fields) {
-            noted.set(key, value)
-          }
-          const ledger = wirecore.at(row.get("compactMetadata") ?? null, "ledger")
-          if (ledger != null) {
-            noted.set("ledger", ledger)
-          }
-          const note: transcriptEntries.Note = json.parse(json.stringify(entryCodec.value(noted)))
-          foldResult.recalled(st.past, note)
-        }
-      }
-      const said: string | null = st.asking == null ? null : promptText(row)
-      if (st.asking != null && said != null) {
-        st.past.asked.push({ turn: st.asking.turn, at: transcriptMessages.stamp(row) ?? 0, line: st.asking.own ? st.asking.line : said })
-        st.asking = null
-      }
     case "progress":
       const parent = rowGraph.parentOf(entry)
       st.bridge.set(rowGraph.uuidOf(entry), parent != "" && st.bridge.has(parent) ? st.bridge.get(parent) ?? "" : parent)
     case "custom-title":
-      st.past.title = rowGraph.str(entry.get("customTitle"))
+      st.past.title = entryCodec.str(entry.get("customTitle"))
     case "turn-start":
       st.turnOpen = true
-      st.turns = fields == null ? st.turns + 1 : number(fields.get("turn"))
-      st.asking = { turn: st.turns, line: fields == null ? "" : rowGraph.str(fields.get("line")), own: fields != null }
+      st.turns = fields == null ? st.turns + 1 : jsonvalue.intOf(fields.get("turn")) ?? 0
+      st.asking = { turn: st.turns, line: fields == null ? "" : entryCodec.str(fields.get("line")), own: fields != null }
       st.ownLast = fields != null
     case "turn-end", "turn-part":
       if (fields != null && fields.has("user")) {
-        st.past.user = number(fields.get("user"))
-        st.past.model = number(fields.get("model"))
+        st.past.user = jsonvalue.intOf(fields.get("user")) ?? 0
+        st.past.model = jsonvalue.intOf(fields.get("model")) ?? 0
       }
       if (kind == "turn-end") {
         st.ownLast = fields != null
-        st.turnEnd = { status: rowGraph.str(entry.get("status")), trailing: [] }
+        st.turnEnd = { status: entryCodec.str(entry.get("status")), trailing: [] }
         st.turnOpen = false
       }
     case "clear":
-      st.past = { ...transcriptReader.empty(), began: number(entry.get("at")) }
+      st.past = { ...transcriptReader.empty(), began: jsonvalue.intOf(entry.get("at")) ?? 0 }
       st.rows = new Map()
       st.order = []
       st.prunes = []
+      st.elected = null
     case "rules":
-      st.past.rules = json.parse(json.stringify(entryCodec.orList(entry.get("rules"))))
+      st.past.rules = rulesIn(entry)
     case "prune":
-      const replaced: pruneToolResults.Replaced[] = json.parse(json.stringify(entryCodec.orList(entry.get("replacements"))))
-      st.prunes.push(replaced)
+      st.prunes.push({ at: jsonvalue.intOf(entry.get("at")) ?? 0, replacements: replacementsIn(entry) })
     case "file-history-snapshot":
       const named = wirecore.text(entry.get("snapshot"), "messageId")
-      const id = named == "" ? rowGraph.str(entry.get("messageId")) : named
+      const id = named == "" ? entryCodec.str(entry.get("messageId")) : named
       let taken = st.snapshots.get(id) ?? entry
-      if (entryCodec.yes(entry.get(ONLY_ADDED)) && st.snapshots.has(id)) {
+      if (jsonvalue.isTrue(entry.get(ONLY_ADDED)) && st.snapshots.has(id)) {
         taken.set("snapshot", withAdded(taken.get("snapshot") ?? null, entry.get("snapshot") ?? null))
       } else {
         const ids = st.snapshots.keys()
         const before = ids.length == 0 ? null : st.snapshots.get(ids[ids.length - 1])?.get("snapshot") ?? null
         taken = entry
         taken.set("snapshot", sharing(before, entry.get("snapshot") ?? null))
+        st.past.fileHistoryUndo = null
       }
       st.snapshots.set(id, taken)
+    case "file-history-undo":
+      st.past.fileHistoryUndo = entry.get("undo") ?? null
   }
 }
 
-function finished(st: FoldState, until?: string): Folded uses clock fails json.BadJson | json.Mismatch {
-  let past = st.past
+const SLICE_NS = 1000000
+
+function sharedTime(start: int): int uses clock {
+  if (clock.ticks() - start < SLICE_NS) return start
+  clock.sleep(0)
+  return clock.ticks()
+}
+
+function chainEndingAt(st: FoldState, tip: string): leanRow.Row[] uses clock {
+  const start = clock.ticks()
   let g = rowGraph.build(st.rows, st.order)
-  clock.sleep(0)
+  const built = sharedTime(start)
   rowGraph.finish(g)
-  clock.sleep(0)
-  const elected = conversationEnd.electConversationEnd(g)
-  clock.sleep(0)
-  let chain: Map<string, json.Value>[] = []
-  if (elected != null) {
-    chain = elected.rows
+  sharedTime(built)
+  return tip != "" ? conversationEnd.rowsEndingAt(g, tip) : conversationEnd.electConversationEnd(g)?.rows ?? []
+}
+
+function recapOf(past: transcriptReader.Past): dialog.Part | null {
+  return past.entries.length == 0 ? null : foldConversation.recapTurn(past.entries, past.now, past.closes, [], null, past.ledger).parts[0]
+}
+
+function turnsOfChain(chain: leanRow.Row[], recap: dialog.Part | null, first: int): dialog.Turn[] uses clock {
+  return shaped(transcriptMessages.turnsOfRows(chain.map(leanRow.mapOf)), chain, recap, first)
+}
+
+function shaped(turns: dialog.Turn[], chain: leanRow.Row[], recap: dialog.Part | null, first: int): dialog.Turn[] uses clock {
+  const start = clock.ticks()
+  let history = resultPairing.distinctCalls(turns)
+  sharedTime(start)
+  const summary = chain.find(row => row.type == "user" && !leanRow.virtual(row))
+  const newest = chain.findLast(row => leanRow.summary(row))
+  if (first == 0 && recap != null && history.length > 0 && summary != null && newest != null && summary.uuid == newest.uuid && history[0].parts.length > 0) {
+    const row = summary.uuid
+    const rest = history[0].parts.filter(part => dialog.rowOf(part) != row)
+    history[0].parts = [recap, ...rest.filter(part => !headFirst.constant(part)), ...rest.filter(headFirst.constant)]
   }
+  return history
+}
+
+type Chosen = { past: transcriptReader.Past, chain: leanRow.Row[], own: bool, prunes: pruneToolResults.Note[] }
+
+function withOpening(st: FoldState, chain: leanRow.Row[], opening: leanRow.Row[]): leanRow.Row[] {
+  if (opening.length == 0 || chain.length == 0) {
+    return chain
+  }
+  const landed = leanRow.stampOf(chain[0]) ?? 0
+  const behind = st.order.slice(st.order.indexOf(chain[0].uuid) + 1)
+  const next = behind.find(id => stampAt(st, id) > landed)
+  const at = next == null ? chain.length : chain.findIndex(row => row.uuid == next)
+  return at < 0 ? chain : chain.slice(0, at).concat(opening, chain.slice(at))
+}
+
+function stampAt(st: FoldState, id: string): int {
+  const row = st.rows.get(id)
+  return row == null ? 0 : leanRow.stampOf(row) ?? 0
+}
+
+function elect(mut st: FoldState) uses clock {
+  if (st.elected == null) {
+    st.elected = chainEndingAt(st, "")
+  }
+}
+
+function chosen(st: FoldState, opening: leanRow.Row[] = []): Chosen uses clock {
+  const start = clock.ticks()
+  let past = st.past
+  let chain = st.elected ?? chainEndingAt(st, "")
+  const picked = sharedTime(start)
   if (!st.ownLast) {
     chain = conversationRecovery.deserializeMessages(chain, st.turnEnd, st.turnOpen)
   }
-  clock.sleep(0)
+  chain = withOpening(st, chain, opening)
+  const opened = sharedTime(picked)
   past.fileHistorySnapshots = fileHistorySnapshotChain(st.snapshots, chain)
   chain = withoutOperatorRewinds(chain)
-  clock.sleep(0)
-  let history = resultPairing.distinctCalls(transcriptMessages.turnsOfRows(chain))
-  clock.sleep(0)
-  const summary = chain.find(row => rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isVirtual")))
-  if (past.entries.length > 0 && history.length > 0 && summary != null && entryCodec.yes(summary.get("isCompactSummary")) && history[0].parts.length > 0) {
-    history[0].parts[0] = foldConversation.recapTurn(past.entries, past.now, past.closes, [], null, past.ledger).parts[0]
+  sharedTime(opened)
+  return { past, chain, own: st.ownLast, prunes: st.prunes }
+}
+
+function closed(picked: Chosen, turns: dialog.Turn[], until?: string): Folded uses clock {
+  let past = picked.past
+  const chain = picked.chain
+  past.history = shaped(turns, chain, recapOf(past), 0)
+  for (const note of picked.prunes) {
+    past.history = pruneToolResults.pruned(past.history, note)
   }
-  for (const replaced of st.prunes) {
-    history = pruneToolResults.pruned(history, replaced)
-  }
-  past.history = history
   if (until != null) {
     let prefix: string[] = []
     for (const row of chain) {
-      const id = rowGraph.uuidOf(row)
-      if (id == until) {
-        return { past, own: st.ownLast, prefix }
+      if (row.uuid == until) {
+        return { past, own: picked.own, prefix }
       }
-      if (id != "" && !rowGraph.isFoldBoundary(row)) {
-        prefix.push(id)
+      if (row.uuid != "" && !leanRow.fence(row)) {
+        prefix.push(row.uuid)
       }
     }
   }
   const end = chain.length == 0 ? null : chain[chain.length - 1]
-  const tip = end == null ? "" : rowGraph.uuidOf(end)
-  const lastId = end == null || rowGraph.typeOf(end) != "assistant" ? "" : rowGraph.messageIdOf(end)
-  return { past, own: st.ownLast, tip, lastId }
+  return { past, own: picked.own, tip: end == null ? "" : end.uuid, lastId: end == null ? "" : leanRow.reply(end) }
 }
 
-function withoutOperatorRewinds(chain: Map<string, json.Value>[]): Map<string, json.Value>[] uses clock {
-  let excluded: int[] = []
+function finished(st: FoldState, until?: string): Folded uses clock {
+  const picked = chosen(st)
+  const rows = picked.chain.map(leanRow.mapOf)
+  attachedText.notedRows(rows)
+  return closed(picked, transcriptMessages.turnsOfRows(rows), until)
+}
+
+function withoutOperatorRewinds(chain: leanRow.Row[]): leanRow.Row[] uses clock {
+  let excluded: Set<int> = new Set()
   for (let at = 0; at < chain.length; at += 1) {
-    if (rowGraph.typeOf(chain[at]) != "user" || !entryCodec.yes(chain[at].get("isMeta"))) {
+    if (chain[at].type != "user" || !leanRow.meta(chain[at])) {
       continue
     }
-    const said = transcriptMessages.turnsOfRows([chain[at]])
+    const said = transcriptMessages.turnsOfRows([leanRow.mapOf(chain[at])])
     const record = said.length == 0 ? "" : checkpointRewind.textOf(said[0])
     const turnId = record.startsWith(`<${prompts.REWIND_RECORD_TAG}`) ? checkpointRewind.attributeOf(record, "turn") : ""
     if (turnId == "") {
@@ -218,87 +328,105 @@ function withoutOperatorRewinds(chain: Map<string, json.Value>[]): Map<string, j
     }
     let from = at
     for (let i = 0; i < at; i += 1) {
-      if (rowGraph.uuidOf(chain[i]) == turnId) {
+      if (chain[i].uuid == turnId) {
         from = i
         break
       }
     }
     for (let i = from; i <= at; i += 1) {
-      excluded.push(i)
+      excluded.add(i)
     }
   }
-  if (excluded.length == 0) {
+  if (excluded.size == 0) {
     return chain
   }
-  let kept: Map<string, json.Value>[] = []
+  let kept: leanRow.Row[] = []
   for (let i = 0; i < chain.length; i += 1) {
-    if (!excluded.includes(i)) {
+    if (!excluded.has(i)) {
       kept.push(chain[i])
     }
   }
   return kept
 }
 
-function recall(before: string): transcriptReader.Past uses clock fails json.BadJson | json.Mismatch {
+function recall(before: string): transcriptReader.Past uses clock {
   return fold(before).past
 }
 
-function recovery(text: string): dialog.Turn[] uses clock fails json.BadJson | json.Mismatch {
-  let st = freshFold()
-  stepAll(st, text)
-  let g = rowGraph.build(st.rows, st.order)
-  rowGraph.finish(g)
-  const elected = conversationEnd.electConversationEnd(g)
-  if (elected == null || elected.rows.length == 0) {
+function recovery(st: FoldState): dialog.Turn[] uses clock {
+  const elected = st.elected ?? chainEndingAt(st, "")
+  if (elected.length == 0) {
     return []
   }
-  const last = rowGraph.uuidOf(elected.rows[elected.rows.length - 1])
-  const settled = conversationRecovery.deserializeMessages(elected.rows, st.turnEnd, st.turnOpen)
+  const last = elected[elected.length - 1].uuid
+  const settled = conversationRecovery.deserializeMessages(elected, st.turnEnd, st.turnOpen)
   let at = settled.length
-  while (at > 0 && rowGraph.uuidOf(settled[at - 1]) != last) {
+  while (at > 0 && settled[at - 1].uuid != last) {
     at -= 1
   }
-  return at == 0 ? [] : transcriptMessages.turnsOfRows(settled.slice(at))
+  return at == 0 ? [] : transcriptMessages.turnsOfRows(settled.slice(at).map(leanRow.mapOf))
 }
 
-function snapshotTaken(mut out: json.Value[], entry: Map<string, json.Value>) {
+function snapshotTaken(mut past: transcriptReader.Past, entry: Map<string, json.Value>) {
   const snapshot = entry.get("snapshot") ?? null
-  if (entryCodec.yes(entry.get("isSnapshotUpdate"))) {
-    const messageId = rowGraph.str(wirecore.at(snapshot, "messageId"))
-    for (let i = out.length - 1; i >= 0; i -= 1) {
-      if (rowGraph.str(wirecore.at(out[i], "messageId")) == messageId) {
-        out[i] = entryCodec.yes(entry.get(ONLY_ADDED)) ? withAdded(out[i], snapshot) : snapshot
+  if (jsonvalue.isTrue(entry.get("isSnapshotUpdate"))) {
+    const messageId = entryCodec.str(wirecore.at(snapshot, "messageId"))
+    for (let i = past.fileHistorySnapshots.length - 1; i >= 0; i -= 1) {
+      const had = past.fileHistorySnapshots[i]
+      if (entryCodec.str(wirecore.at(had, "messageId")) == messageId) {
+        past.fileHistorySnapshots[i] = jsonvalue.isTrue(entry.get(ONLY_ADDED)) ? withAdded(had, snapshot) : snapshot
         return
       }
     }
   }
-  out.push(sharing(out.at(-1) ?? null, snapshot))
+  past.fileHistoryUndo = null
+  past.fileHistorySnapshots.push(sharing(past.fileHistorySnapshots.at(-1) ?? null, snapshot))
 }
 
-function filesOf(snapshot: json.Value): Map<string, json.Value> {
-  return entryCodec.object(wirecore.at(snapshot, "trackedFileBackups")) ?? new Map()
+function filesOf(snapshot: json.Value, name: string): Map<string, json.Value> {
+  return jsonvalue.fieldsOf(wirecore.at(snapshot, name)) ?? new Map()
+}
+
+function copiesOf(snapshot: json.Value): string[] {
+  return [FILES, COMMAND_FILES].flatMap(name => filesOf(snapshot, name).values()).map(row => wirecore.text(row, "backupFileName")).filter(name => name != "")
 }
 
 function withFiles(snapshot: json.Value, files: Map<string, json.Value>): json.Value {
-  let fields = entryCodec.object(snapshot) ?? new Map()
-  fields.set("trackedFileBackups", entryCodec.value(files))
-  return entryCodec.value(fields)
+  let fields = jsonvalue.fieldsOf(snapshot) ?? new Map()
+  fields.set(FILES, jsonvalue.map(files))
+  return jsonvalue.map(fields)
+}
+
+function joined(had: Map<string, json.Value>, added: Map<string, json.Value>, elsewhere: Map<string, json.Value>): json.Value {
+  let rows = had
+  for (const key of elsewhere.keys()) {
+    rows.delete(key)
+  }
+  for (const [key, row] of added) {
+    rows.set(key, row)
+  }
+  return jsonvalue.map(rows)
 }
 
 function withAdded(snapshot: json.Value, note: json.Value): json.Value {
-  let files = filesOf(snapshot)
-  for (const [key, file] of filesOf(note)) {
-    if (!files.has(key)) {
-      files.set(key, file)
-    }
+  const files = filesOf(note, FILES)
+  const commandFiles = filesOf(note, COMMAND_FILES)
+  let fields = jsonvalue.fieldsOf(snapshot) ?? new Map()
+  fields.set(FILES, joined(filesOf(snapshot, FILES), files, commandFiles))
+  if (commandFiles.size > 0 || fields.has(COMMAND_FILES)) {
+    fields.set(COMMAND_FILES, joined(filesOf(snapshot, COMMAND_FILES), commandFiles, files))
   }
-  return withFiles(snapshot, files)
+  const ran = wirecore.at(note, "ran")
+  if (ran != null) {
+    fields.set("ran", ran)
+  }
+  return jsonvalue.map(fields)
 }
 
 function sharing(before: json.Value, snapshot: json.Value): json.Value {
-  const own = filesOf(snapshot)
+  const own = filesOf(snapshot, FILES)
   let files: Map<string, json.Value> = new Map()
-  for (const [key, file] of filesOf(before)) {
+  for (const [key, file] of filesOf(before, FILES)) {
     const mine = own.get(key) ?? null
     if (mine == null) {
       continue
@@ -316,17 +444,17 @@ function sharing(before: json.Value, snapshot: json.Value): json.Value {
   return withFiles(snapshot, files)
 }
 
-function fileHistorySnapshotChain(snapshots: Map<string, Map<string, json.Value>>, conversation: Map<string, json.Value>[]): json.Value[] {
+function fileHistorySnapshotChain(snapshots: Map<string, Map<string, json.Value>>, conversation: leanRow.Row[]): json.Value[] {
   let out: json.Value[] = []
   let indexByMessageId: Map<string, int> = new Map()
   for (const row of conversation) {
-    const entry = snapshots.get(rowGraph.uuidOf(row))
+    const entry = snapshots.get(row.uuid)
     if (entry == null) {
       continue
     }
     const snapshot = entry.get("snapshot")
-    const messageId = rowGraph.str(wirecore.at(snapshot, "messageId"))
-    if (entryCodec.yes(entry.get("isSnapshotUpdate"))) {
+    const messageId = entryCodec.str(wirecore.at(snapshot, "messageId"))
+    if (jsonvalue.isTrue(entry.get("isSnapshotUpdate"))) {
       const existing = indexByMessageId.get(messageId)
       if (existing != null) {
         out[existing] = snapshot

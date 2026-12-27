@@ -39,7 +39,7 @@ type InstructionRuleReading =
   | { kind: "offered", description: string }
   | { kind: "manual" }
   | { kind: "off" }
-  | { kind: "unsupported", detail: string, row?: string }
+  | { kind: "unsupported", row?: string }
 
 type InstructionRuleFormat = {
   failsOpen: bool,
@@ -67,29 +67,19 @@ type InstructionProfileResolution = {
   resolved: InstructionProfile,
 }
 
-type InstructionDiagnostic = { kind: string, path: string, parent?: string, detail?: string }
+type InstructionDiagnostic = { kind: string, path: string, parent?: string }
 
 type SkippedDuplicate = { path: string, family: InstructionFamily }
 
 type InstructionBundleEntry = {
   path: string,
-  type: instructionFileType.InstructionFileType,
   family: InstructionFamily,
-  origin: InstructionOrigin,
   contentDigest: string,
   contentLength: int,
-  parent?: string,
-  globs?: string[],
-  root?: string,
   convention?: string,
 }
 
 type InstructionBundle = {
-  resolution: InstructionProfileResolution,
-  adapterId: string,
   entries: InstructionBundleEntry[],
   bundleDigest: string,
-  composedCount: int,
-  skippedDuplicates: SkippedDuplicate[],
-  diagnostics: InstructionDiagnostic[],
 }

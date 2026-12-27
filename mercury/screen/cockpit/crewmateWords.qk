@@ -24,21 +24,6 @@ function crewmateStillMainWords(name: string): string {
   return `m in ${CREW_VIEW_DOOR} gives you ${LEAD_ROW_NAME} back \u{2014} what you type still goes to ${name}`
 }
 
-function crewmateNextTurnWords(model: string | null, effort: string | null): string {
-  let words: string[] = []
-  if (model != null && model != "") {
-    words.push(model)
-  }
-  if (effort != null && effort != "") {
-    words.push(effort)
-  }
-  return words.length == 0 ? "" : ` \u{2192} ${words.join(itemGap.GAP)} next turn`
-}
-
-function crewmateFoldNothingWords(name: string, line: string): string {
-  return `${name} \u{2014} the crew view's /compact folded nothing: ${line}`
-}
-
 function crewmateModelSwitchWords(name: string, label: string, running: bool): string {
   return running ? `${name} switches to ${label} at its next turn` : `${label} recorded for ${name}'s next resume`
 }
@@ -89,12 +74,6 @@ function crewmateCommandUnreachableWords(name: string, command: string): string 
   return `/${command} could not reach ${name}'s record \u{2014} nothing changed`
 }
 
-const CREWMATE_BETWEEN_TURNS_DETAIL = "it is between turns and nothing drains a queued line \u{2014} r in /crewmates resumes it from its transcript"
-
-function crewmateInterruptRefusedWords(name: string, detail: string): string {
-  return `${name} did not take the interrupt: ${detail}`
-}
-
 function crewmatePlaceholder(name: string): string {
   return `message ${name}`
 }
@@ -112,7 +91,7 @@ function operatorLinePlate(name: string): string {
 }
 
 function crewmateQueuedWords(name: string): string {
-  return `queued to ${name} \u{2014} it lands at the end of its turn`
+  return `queued to ${name} \u{2014} it lands at its next step`
 }
 
 function crewmateLineRefusedNote(name: string, why: string): string {

@@ -1,10 +1,10 @@
 const LINK = "../runtime/current/quicksilver"
 
 function roots(home: string): installLayout.LayoutRoots uses files {
-  const runtime = installLayout.join(home, "runtime")
-  const binDir = installLayout.join(home, "bin")
+  const runtime = filesPath.join(home, "runtime")
+  const binDir = filesPath.join(home, "bin")
   const isWindows = files.system() == "windows"
-  return { versionsDir: installLayout.join(runtime, "builds"), binDir, shimPath: installLayout.join(binDir, isWindows ? "quicksilver.exe" : "quicksilver"), isWindows, sourceRoot: runtime }
+  return { versionsDir: filesPath.join(runtime, "builds"), binDir, shimPath: filesPath.join(binDir, isWindows ? "quicksilver.exe" : "quicksilver"), isWindows, sourceRoot: runtime }
 }
 
 function activeRoot(program: string): string | null uses files, shell {

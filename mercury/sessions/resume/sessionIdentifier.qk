@@ -1,4 +1,4 @@
-type ParsedSessionIdentifier = { sessionId: string, jsonlFile: string | null, isJsonlFile: bool }
+type ParsedSessionIdentifier = { sessionId: string, jsonlFile: string | null }
 
 const SESSION_ID_PREFIX = regex.compile("^[0-9a-f-]{8,36}$", "i")
 
@@ -29,12 +29,12 @@ function resolveSessionIdPrefix(word: string, dirs: string[]): string | null use
 
 function resolveSessionIdentifier(resumeIdentifier: string, dirs: string[]): ParsedSessionIdentifier | null uses files, random {
   if (resumeIdentifier.toLowerCase().endsWith(".jsonl")) {
-    return { sessionId: transcriptMessages.mint(), jsonlFile: resumeIdentifier, isJsonlFile: true }
+    return { sessionId: transcriptMessages.mint(), jsonlFile: resumeIdentifier }
   }
   const valid = sessionStoragePortable.validateUuid(resumeIdentifier)
   if (valid != null) {
-    return { sessionId: valid, jsonlFile: null, isJsonlFile: false }
+    return { sessionId: valid, jsonlFile: null }
   }
   const resolved = resolveSessionIdPrefix(resumeIdentifier, dirs)
-  return resolved == null ? null : { sessionId: resolved, jsonlFile: null, isJsonlFile: false }
+  return resolved == null ? null : { sessionId: resolved, jsonlFile: null }
 }

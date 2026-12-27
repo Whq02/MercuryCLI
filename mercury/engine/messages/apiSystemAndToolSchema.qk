@@ -4,7 +4,7 @@ function joinGroup(blocks: string[]): string {
   return blocks.filter(block => block != "").join("\n\n")
 }
 
-function splitSystemPromptBlocks(systemPrompt: string[], crewSession: string | null): SystemPromptBlock[] {
+function splitSystemPromptBlocks(systemPrompt: string[], crewmate: bool): SystemPromptBlock[] {
   if (recordedComposition.isWholeRecordedComposition(systemPrompt)) {
     let whole: SystemPromptBlock[] = []
     for (const text of systemPrompt) {
@@ -29,8 +29,7 @@ function splitSystemPromptBlocks(systemPrompt: string[], crewSession: string | n
     blocks.push({ text: attribution, cached: false })
   }
   const contract = behaviourContract.resolveBehaviourContract(others)
-  const prefix = crewSession == null ? null : behaviourContract.withCrewmatePrefix(contract, crewSession)
-  const split = behaviourContract.splitContractByPrefix(prefix ?? contract, "anthropic")
+  const split = behaviourContract.splitContractByPrefix(crewmate ? behaviourContract.withCrewmatePrefix(contract) : contract, "anthropic")
   if (split.shared != "") {
     blocks.push({ text: split.shared, cached: true })
     if (split.session != "") {
@@ -48,7 +47,7 @@ function splitSystemPromptBlocks(systemPrompt: string[], crewSession: string | n
   return blocks
 }
 
-function appendSystemContext(systemPrompt: string[], context: string[][]): string[] {
+function appendSystemContext(guards: workGuards.Guards, systemPrompt: string[], context: string[][]): string[] {
   if (recordedComposition.isWholeRecordedComposition(systemPrompt)) {
     return systemPrompt
   }
@@ -58,14 +57,6 @@ function appendSystemContext(systemPrompt: string[], context: string[][]): strin
       behaviourContract.registerComposedContract(base)
     }
   }
-  let projectLines: string[] = []
-  let sessionLines: string[] = []
-  for (const [name, value] of context) {
-    if (name == "gitRules") {
-      projectLines.push(`${name}: ${value}`)
-    } else {
-      sessionLines.push(`${name}: ${value}`)
-    }
-  }
-  return [...systemPrompt, projectLines.join("\n"), prompts.CHECK_AFTER_CHANGE, sessionLines.join("\n")].filter(segment => segment != "")
+  const lines = workGuards.besides(context).map(pair => `${pair[0]}: ${pair[1]}`)
+  return [...systemPrompt, workGuards.segment(guards), prompts.CHECK_AFTER_CHANGE, lines.join("\n")].filter(segment => segment != "")
 }

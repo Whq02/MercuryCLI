@@ -45,7 +45,7 @@ door function endedToken(): int {
   return token
 }
 
-door function taken(): Map<string, accountIdentity.ScopeIdentityState> | null uses files, shell, network, clock, random, screen, secrets {
+door function taken(): Map<string, accountIdentity.ScopeIdentityState> | null {
   const token = endedToken()
   if (token < 0) {
     return null
@@ -57,7 +57,7 @@ door function taken(): Map<string, accountIdentity.ScopeIdentityState> | null us
   return await job
 }
 
-function tick(now: int) uses files, shell, network, clock, random, screen, secrets {
+function tick(now: int) uses files, shell, clock, random, screen, secrets {
   const found = taken()
   if (found == null) {
     return

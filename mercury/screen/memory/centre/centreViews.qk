@@ -30,6 +30,7 @@ function listRow(row: centreRefs.CentreRow, active: bool, inner: int, accent: in
     tone = centreRefs.statusTone(ref.status)
   } else if (row.kind == "convention") {
     tone = { glyph: "\u{a7}", color: tok.textInstruction }
+  } else if (row.kind == "overview" || row.kind == "missing-pin" || row.kind == "topic" || row.kind == "session" || row.kind == "journal") {
   }
   const label = glyphs.truncateToWidth(row.label, inner - (tone != null ? 4 : 2))
   return lead(active, accent, tok) + (tone != null ? color.paint(`${tone.glyph} `, tone.color) : "") + (active ? color.bold(label, tok.textPrimary) : color.paint(label, tok.textSecondary))
@@ -123,6 +124,7 @@ function footerOf(c: MemoryCentreView.Centre, pageRows: int): string {
       open = "read the entry"
     } else if (selected != null && selected.kind == "topic") {
       open = "open the page"
+    } else if (selected != null && (selected.kind == "overview" || selected.kind == "ref" || selected.kind == "pin" || selected.kind == "missing-pin" || selected.kind == "convention")) {
     }
     return memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("list"), empty: rows.length == 0 && c.rows != null, open })
   }
@@ -155,7 +157,7 @@ function centreView(c: MemoryCentreView.Centre, width: int): Drawn {
     out.push("")
   }
   if (correcting != null && detail != null) {
-    out.push(color.paint(glyphs.truncateToWidth(correcting.seq == null ? "correcting the pending fact \u{2014} retype it; the wording below is struck:" : `correcting seq ${correcting.seq} \u{2014} retype it; the wording below goes to history:`, inner), mercuryPalette.AMBER))
+    out.push(color.paint(glyphs.truncateToWidth(`correcting ${correcting.seq == null ? "the pending fact" : `seq ${correcting.seq}`} \u{2014} retype it; the wording below goes to history:`, inner), mercuryPalette.AMBER))
     if (detail.pinned) {
       out.push(color.paint("the pin and its asked-for mark follow the new wording", mercuryPalette.AMBER))
     }
@@ -163,7 +165,10 @@ function centreView(c: MemoryCentreView.Centre, width: int): Drawn {
     for (let i = 0; i < lines.length; i += 1) {
       out.push(color.paint(glyphs.truncateToWidth(`${i == 0 ? "now: " : "     "}${lines[i]}`, inner), tok.textSecondary))
     }
-    out.push(color.paint(`> ${correcting.buffer}`, tok.textPrimary) + color.paint("\u{2581}", accent))
+    const typed = correcting.buffer.split("\n")
+    for (let i = 0; i < typed.length; i += 1) {
+      out.push(color.paint(`${i == 0 ? "> " : "  "}${typed[i]}`, tok.textPrimary) + (i == typed.length - 1 ? color.paint("\u{2581}", accent) : ""))
+    }
   } else if (detail != null) {
     const badge = widgetsTheme.stateStyleOf(tok, detail.ref.status == "current" ? "live" : "gated")
     out.push(color.paint(badge.glyph, badge.color) + color.paint(` ${centreRefs.statusWordsOf(detail.ref, c.zone)}`, badge.color) + color.paint(`  ${centreRefs.refHeader(detail.ref, detail.pinned, detail.asked)}`, tok.textMuted))
@@ -194,7 +199,7 @@ function centreView(c: MemoryCentreView.Centre, width: int): Drawn {
       out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} ${centreRefs.viewWords("lineage")}${itemGap.GAP}${subHeading(c, list.length)}`, inner), tok.textMuted))
       out.push(color.paint(glyphs.truncateToWidth(`  ${memoryCentreLayout.tableLine(columns, widths)}`, inner), tok.textInstruction))
     } else if (searching) {
-      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} matches for \u{201c}${c.query}\u{201d}${itemGap.GAP}${memoryCentreLayout.plural(list.length, "match", "matches")}`, inner), tok.textMuted))
+      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} matches for \u{201c}${c.query}\u{201d}${itemGap.GAP}${strings.counted(list.length, "match", "matches")}`, inner), tok.textMuted))
     } else {
       out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} ${centreRefs.viewWords(c.view)}${itemGap.GAP}${subHeading(c, list.length)}`, inner), tok.textMuted))
     }

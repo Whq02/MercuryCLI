@@ -1,6 +1,6 @@
 const MAX_DOCUMENTS = 20
 
-type Found = { lines: string[], paths: string[], note: string, modelNote?: string, engine: string }
+type Found = { lines: string[], note: string, modelNote?: string, engine: string }
 
 function documentTypeArgs(): string[] {
   let args: string[] = []
@@ -95,7 +95,7 @@ function content(mut lines: string[], rows: string[], path: string, text: string
     while (number < lead.line && at < text.length) {
       const end = text.indexOf("\n", at)
       const line = text.slice(at, end < 0 ? text.length : end)
-      if (line.startsWith("--- page ") && line.endsWith(" ---") && grepCall.digits(line.slice(9, line.length - 4))) {
+      if (line.startsWith("--- page ") && line.endsWith(" ---") && strings.digits(line.slice(9, line.length - 4))) {
         section = line.slice(4, line.length - 4)
       } else if (line.startsWith("## ") && line.length > 3) {
         section = line.slice(3)
@@ -121,7 +121,7 @@ function discover(listed: string[], root: string, directory: bool, rules: permis
 
 function searchDocuments(walked: ripgrep.RipgrepAnswer, root: string, args: string[], pattern: string, directory: bool, seat: string, mode: string, rules: permissions.ToolPermissionContext): Found uses files, shell, clock, random, network fails tools.Refused {
   if (directory ? !listsDocuments(discoveryArgs(args, pattern)) : !documentText.isSearchableDocument(root)) {
-    return { lines: [], paths: [], note: "", engine: "" }
+    return { lines: [], note: "", engine: "" }
   }
   const listed = directory ? walked.documents ?? [] : [root]
   const complete = !directory || walked.complete || walked.refused == true
@@ -136,11 +136,12 @@ function searchDocuments(walked: ripgrep.RipgrepAnswer, root: string, args: stri
       if (crew.halted(seat)) {
         fail tools.Refused { why: grepResultWords.SEARCH_INTERRUPTED.today, modelWhy: grepResultWords.SEARCH_INTERRUPTED.text }
       }
-      if (filesPath.controlCharacterPathRefusal(path) != null || filesystem.checkReadPermissionForTool({ name: "Read", path }, { file_path: path }, rules).behavior != "allow") {
+      const file = filesPath.controlCharacterPathRefusal(path) != null ? null : judgedReads.allowed(path)
+      if (file == null) {
         skipped += 1
         continue
       }
-      const extracted = documentText.extractWithReader(reader, path, seat) catch (e: documentText.DocumentRefusal) {
+      const extracted = documentText.extractWithReader(reader, file, seat) catch (e: documentText.DocumentRefusal) {
         skipped += 1
         continue
       }
@@ -165,7 +166,7 @@ function searchDocuments(walked: ripgrep.RipgrepAnswer, root: string, args: stri
   if (crew.halted(seat)) {
     fail tools.Refused { why: grepResultWords.SEARCH_INTERRUPTED.today, modelWhy: grepResultWords.SEARCH_INTERRUPTED.text }
   }
-  return { lines, paths: candidates, note: coverage(candidates.length, complete, skipped, false), modelNote: coverage(candidates.length, complete, skipped, true), engine }
+  return { lines, note: coverage(candidates.length, complete, skipped, false), modelNote: coverage(candidates.length, complete, skipped, true), engine }
 }
 
 function coverage(candidates: int, complete: bool, skipped: int, model: bool): string {

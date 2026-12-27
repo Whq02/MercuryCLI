@@ -36,10 +36,6 @@ function parseToolName(name: string): NameParts {
   return { parts, full: parts.join(" ") }
 }
 
-function wordChar(c: int): bool {
-  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
-}
-
 function hasWord(text: string, term: string): bool {
   if (term == "") {
     return false
@@ -47,8 +43,8 @@ function hasWord(text: string, term: string): bool {
   let at = text.indexOf(term)
   while (at >= 0) {
     const end = at + term.length
-    const leftEdge = at == 0 || wordChar(text.charCodeAt(at - 1)) != wordChar(term.charCodeAt(0))
-    const rightEdge = end == text.length || wordChar(text.charCodeAt(end)) != wordChar(term.charCodeAt(term.length - 1))
+    const leftEdge = at == 0 || asciiKinds.word(text.charCodeAt(at - 1)) != asciiKinds.word(term.charCodeAt(0))
+    const rightEdge = end == text.length || asciiKinds.word(text.charCodeAt(end)) != asciiKinds.word(term.charCodeAt(term.length - 1))
     if (leftEdge && rightEdge) {
       return true
     }
@@ -240,7 +236,7 @@ function matchLinesFor(names: string[], all: tool.Tool[]): string[] {
 }
 
 function pendingMcpServerNames(): string[] {
-  return mcpClient.connections().filter(conn => conn.type == "pending").map(conn => conn.name)
+  return mcpClient.connections().filter(conn => conn.type == "pending" || mcpClient.unsure(conn.name)).map(conn => conn.name)
 }
 
 function qualifiedTool(query: string, pool: tool.Tool[]): string {
@@ -259,6 +255,17 @@ function searchNative(query: string, pool: tool.Tool[], limit: int, model: strin
   return searchToolsWithKeywords(asked, pool, pool, limit, model)
 }
 
+function selectedNames(selection: string): string[] {
+  const open = selection.indexOf("{")
+  const close = selection.indexOf("}", open)
+  if (open < 0 || close < 0) {
+    return selection.split(",")
+  }
+  const start = selection.lastIndexOf(",", open) + 1
+  const prefix = selection.slice(start, open).trim()
+  return [...selection.slice(0, start).split(","), ...selection.slice(open + 1, close).split(",").map(name => prefix + name.trim()), ...selectedNames(selection.slice(close + 1))]
+}
+
 function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses files, clock, shell, screen, random, secrets {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const queryValue = args.get("query")
@@ -267,7 +274,7 @@ function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses
     const refused = refusedTools.refusedSchema(use.model, t.name)
     return refused == null || refused != normalizeToolSchema.wireSchema(t, use.model)
   })
-  const form = deferralWire.deferralWireFormFor(use.model).form
+  const form = deferralWire.deferralWireFormFor(use.model, use.history).form
   const native = form == "openai-native"
   let deferred: tool.Tool[] = []
   for (const t of all) {
@@ -280,7 +287,7 @@ function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses
   if (query.toLowerCase().startsWith("select:") && query.length > 7) {
     let resolved: string[] = []
     let unresolved: string[] = []
-    for (const raw of query.slice(7).split(",")) {
+    for (const raw of selectedNames(query.slice(7))) {
       const name = raw.trim()
       if (name == "") {
         continue

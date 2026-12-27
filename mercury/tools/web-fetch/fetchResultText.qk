@@ -22,6 +22,45 @@ function webFetchPageSlice(from: int, end: int, shown: int, total: int, estimate
   return webResultText.compose(webFetchResultWords.PAGE_SLICE, [["from", webResultText.raw(`${from}`)], ["end", webResultText.raw(`${end}`)], ["shown", webResultText.raw(`${shown}`)], ["total", webResultText.raw(`${total}`)], ["estimate", webResultText.raw(`${estimate}`)], ["continuation", continuation]])
 }
 
+function webFetchMainText(shown: int, total: int, left: extractHtml.Left[]): resultText.Pair {
+  if (left.length == 0) {
+    return webResultText.raw("")
+  }
+  let parts: resultText.Pair[] = []
+  for (const part of left) {
+    const kind = part.kind == "navigation" ? webFetchResultWords.LEFT_NAVIGATION : part.kind == "banner" ? webFetchResultWords.LEFT_BANNER : part.kind == "aside" ? webFetchResultWords.LEFT_ASIDE : part.kind == "dialog" ? webFetchResultWords.LEFT_DIALOG : part.kind == "hidden" ? webFetchResultWords.LEFT_HIDDEN : part.kind == "footer" ? webFetchResultWords.LEFT_FOOTER : webFetchResultWords.LEFT_OTHER
+    parts.push(webResultText.compose(webFetchResultWords.LEFT_PART, [["kind", kind], ["count", webResultText.raw(numerals.grouped(part.text))]]))
+  }
+  return webResultText.compose(webFetchResultWords.MAIN_TEXT, [["shown", webResultText.raw(numerals.grouped(shown))], ["total", webResultText.raw(numerals.grouped(total))], ["parts", webResultText.join(parts, ", ")]])
+}
+
+function webFetchLeftOut(turned: turndown.Turned): resultText.Pair[] {
+  let notes: resultText.Pair[] = []
+  if (turned.cut > 0) {
+    notes.push(resultText.format(webFetchResultWords.LONG_ADDRESSES, [["count", `${turned.cut}`]]))
+  }
+  if (turned.marks > 0) {
+    notes.push(resultText.format(webFetchResultWords.REFERENCE_MARKS, [["count", `${turned.marks}`]]))
+  }
+  return notes
+}
+
+function webFetchNotes(notes: resultText.Pair[]): resultText.Pair {
+  return { today: notes.map(note => note.today).filter(said => said != "").join(" "), text: notes.map(note => note.text).filter(said => said != "").join(" ") }
+}
+
+function pageFolded(shown: int, total: int): string {
+  return resultText.fill(webFetchResultWords.PAGE_FOLDED, [["shown", `${shown}`], ["total", `${total}`]])
+}
+
+function pageNoPart(names: string[]): string {
+  return resultText.fill(webFetchResultWords.PAGE_NO_PART, [["names", names.join(", ")]])
+}
+
+function pagePart(from: int, end: int, total: int): string {
+  return resultText.fill((end < total ? webFetchResultWords.PAGE_PART : webFetchResultWords.PAGE_LAST_PART).text, [["from", `${from}`], ["end", `${end}`], ["total", `${total}`]])
+}
+
 function webFetchPageContinues(end: int, total: int): resultText.Pair {
   return resultText.format(webFetchResultWords.PAGE_CONTINUES, [["end", `${end}`], ["total", `${total}`]])
 }
@@ -94,10 +133,6 @@ function webFetchTwoRoads(model: string, reason: resultText.Pair, main: string, 
   return webResultText.compose(webFetchResultWords.TWO_ROADS, [["model", webResultText.raw(model)], ["reason", reason], ["main", webResultText.raw(main)], ["fallback", fallback]])
 }
 
-function structuredCooling(label: string, seconds: int): resultText.Pair {
-  return resultText.format(webFetchResultWords.STRUCTURED_COOLING, [["label", label], ["seconds", `${seconds}`]])
-}
-
 function structuredOversize(label: string, limit: int): resultText.Pair {
   return resultText.format(webFetchResultWords.STRUCTURED_OVERSIZE, [["label", label], ["limit", `${limit}`]])
 }
@@ -126,12 +161,40 @@ function structuredNoFeed(label: string): resultText.Pair {
   return resultText.format(webFetchResultWords.STRUCTURED_NO_FEED, [["label", label]])
 }
 
+function commentsElsewhere(from: int, to: int, count: int, address: string): string {
+  return resultText.fill(webFetchResultWords.COMMENTS_ELSEWHERE, [["from", `${from}`], ["to", `${to}`], ["count", `${count}`], ["address", address]])
+}
+
+function webFetchFile(address: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.FILE_ITSELF, [["address", address]])
+}
+
+function webFetchFileLines(from: int, to: int, count: int, address: string): resultText.Pair {
+  return resultText.format(webFetchResultWords.FILE_LINES, [["from", `${from}`], ["to", `${to}`], ["count", `${count}`], ["address", address]])
+}
+
+function fileGoesOn(address: string): string {
+  return resultText.fill(webFetchResultWords.FILE_GOES_ON, [["address", address]])
+}
+
+function lastOfBot(count: int): string {
+  return resultText.fill(webFetchResultWords.LAST_OF_BOT, [["count", `${count}`]])
+}
+
 function structuredRefused(label: string, why: string): resultText.Pair {
   return resultText.format(webFetchResultWords.STRUCTURED_REFUSED, [["label", label], ["why", why]])
 }
 
 function webFetchCouldNotFetch(robots: bool, cause: string, decision: resultText.Pair, seconds: int): resultText.Pair {
   return webResultText.compose(robots ? webFetchResultWords.COULD_NOT_FETCH_RULES : webFetchResultWords.COULD_NOT_FETCH_PAGE, [["cause", webResultText.raw(cause)], ["decision", decision], ["seconds", webResultText.raw(`${seconds}`)]])
+}
+
+function webFetchNotReached(robots: bool, cause: string): resultText.Pair {
+  return resultText.format(robots ? webFetchResultWords.NOT_REACHED_RULES : webFetchResultWords.NOT_REACHED_PAGE, [["cause", cause]])
+}
+
+function webFetchTooLarge(limit: int): resultText.Pair {
+  return resultText.format(webFetchResultWords.PAGE_TOO_LARGE, [["limit", `${limit}`]])
 }
 
 function webFetchBackoff(status: int, seconds: int, decision: resultText.Pair): resultText.Pair {
@@ -152,10 +215,6 @@ function webFetchNoSummariser(preapproved: bool, road: resultText.Pair, markdown
 
 function structuredRedirected(label: string, status: int, host: string): resultText.Pair {
   return resultText.format(host == "" ? webFetchResultWords.STRUCTURED_REDIRECTED_NO_HOST : webFetchResultWords.STRUCTURED_REDIRECTED_HOST, [["label", label], ["status", `${status}`], ["host", host]])
-}
-
-function structuredLimited(label: string, status: int, seconds: int): resultText.Pair {
-  return resultText.format(status == 403 ? webFetchResultWords.STRUCTURED_LIMITED_REFUSED : webFetchResultWords.STRUCTURED_LIMITED_RATE, [["label", label], ["seconds", `${seconds}`]])
 }
 
 function webFetchPaywalled(decision: resultText.Pair): resultText.Pair {

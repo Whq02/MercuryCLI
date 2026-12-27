@@ -1,0 +1,16 @@
+const SYSTEM_FOLDER = "/mnt/c/Windows/System32"
+
+function program(file: string): string | null uses files, shell {
+  if (!environmentEnv.isWslEnvironment()) {
+    return null
+  }
+  const usual = `${SYSTEM_FOLDER}/${file}`
+  return which.whichSync(paths.basename("posix", file), "window") ?? (folders.exists(usual) ? usual : null)
+}
+
+function pathThere(path: string): string | null uses shell {
+  const said = shell.run(["wslpath", "-w", path], { timeout: 2000, env: shell.environ() }) catch {
+    return null
+  }
+  return said.code == 0 ? said.stdout.trimEnd() : null
+}

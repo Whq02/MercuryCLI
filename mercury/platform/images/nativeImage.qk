@@ -1,33 +1,38 @@
 const IMAGE_IO = "/System/Library/Frameworks/ImageIO.framework/ImageIO"
 const CODECS = "windowscodecs.dll"
 const OLE = "ole32.dll"
+const QUARTER_TURN = 1.5707963267948966
+const PHOTO_QUALITY = 92
+const JPEG_FILE = "19e4a5aa-5662-4fc5-a0c0-1758028e1057"
+const PNG_FILE = "1b7cfaf4-713f-473c-bbcd-6137425faeaf"
+const BGR24 = "6fddc324-4e03-4bfe-b185-3d77768dc90c"
+const BGR32 = "6fddc324-4e03-4bfe-b185-3d77768dc90e"
+const BGRA32 = "6fddc324-4e03-4bfe-b185-3d77768dc90f"
+const PREMULTIPLIED = "6fddc324-4e03-4bfe-b185-3d77768dc910"
+const WIC_TURNS = [0, 0, 8, 2, 16, 11, 1, 9, 3]
+const GLANCE_SIDE = 64
 
-function fitted(buffer: string, ext: string, options: imageResizer.ResizeOptions): imageResizer.ResizeResult uses shell fails imageResizer.ImageResizeError {
-  const resized = fit(buffer, options)
-  if (resized != null) return resized
-  return imageResizer.maybeResizeAndDownsampleImageBuffer(buffer, buffer.length, ext, options)
-}
+type Finish = { paper: int | null, quality: int, turn: int }
 
-function fit(buffer: string, options: imageResizer.ResizeOptions): imageResizer.ResizeResult | null uses shell {
-  const header = imageProcessorJs.imageDimensionsFromHeader(buffer)
-  if (header == null || header.width <= 0 || header.height <= 0) return null
-  const caps = imageResizer.resolveCaps(options)
-  const box = imageResizer.fitDimensions(header.width, header.height, caps)
-  if (box == null) return null
-  const fitted = imageProcessor.insideSize(header.width, header.height, box.width, box.height) ?? box
-  const bytes = resize(buffer, fitted.width, fitted.height, header.format)
-  if (bytes == null || bytes.length > caps.rawBytes) return null
-  const sized = imageProcessorJs.imageDimensionsFromHeader(bytes)
-  if (sized == null || sized.width != fitted.width || sized.height != fitted.height) return null
-  return { buffer: bytes, mediaType: sized.format, dimensions: { originalWidth: header.width, originalHeight: header.height, displayWidth: sized.width, displayHeight: sized.height } }
-}
-
-function resize(buffer: string, width: int, height: int, subtype: string, input?: string, keep?: bool): string | null uses shell {
+function resize(buffer: string, width: int, height: int, subtype: string, input?: string, keep?: bool, finish: Finish | null = null): string | null uses shell {
+  const paper = finish?.paper ?? null
+  const turn = finish?.turn ?? jpegTurn.UPRIGHT
   if (subtype != "jpeg" && subtype != "png") return null
   try {
-    if (files.system() == "linux") return pixbuf(buffer, width, height, keep ?? false, subtype == "jpeg", input ?? subtype)
-    if (files.system() == "macos") return imageIO(buffer, width, height, subtype == "jpeg")
-    if (files.system() == "windows") return wic(buffer, width, height, subtype == "jpeg")
+    if (files.system() == "linux") return pixbuf(buffer, width, height, keep ?? false, subtype == "jpeg", input ?? subtype, { paper, quality: finish?.quality ?? 80, turn })
+    if (files.system() == "macos") return imageIO(buffer, width, height, subtype == "jpeg", { paper, quality: finish?.quality ?? 85, turn })
+    if (files.system() == "windows") return wic(buffer, width, height, subtype == "jpeg", null, { paper, quality: finish?.quality ?? 85, turn })
+  } catch (e: system.Missing) {
+    return null
+  }
+  return null
+}
+
+function photo(buffer: string, kind: string): string | null uses shell {
+  try {
+    if (files.system() == "macos") return uprightPhoto(buffer)
+    if (files.system() == "linux") return pixbuf(buffer, 0, 0, true, true, `image/${kind}`, { paper: null, quality: PHOTO_QUALITY, turn: jpegTurn.UPRIGHT })
+    if (files.system() == "windows") return wic(buffer, 0, 0, null, null, { paper: null, quality: PHOTO_QUALITY, turn: jpegTurn.turnIn(buffer) })
   } catch (e: system.Missing) {
     return null
   }
@@ -38,9 +43,9 @@ door function io(name: string): int uses shell fails system.Missing {
   return macDesktop.symbol(IMAGE_IO, name)
 }
 
-door function jpegOptions(): int uses shell fails system.Missing {
+door function jpegOptions(quality: int): int uses shell fails system.Missing {
   const value = system.memory(24)
-  system.setReal(value, 8, 0.85)
+  system.setReal(value, 8, quality / 100.0)
   const number = system.call(macDesktop.cf("CFNumberCreate"), "ppp>p", [0, 6, value])
   system.setWord(value + 8, 8, system.word(io("kCGImageDestinationLossyCompressionQuality"), 8))
   system.setWord(value + 16, 8, number)
@@ -50,7 +55,26 @@ door function jpegOptions(): int uses shell fails system.Missing {
   return options
 }
 
-door function imageIO(buffer: string, width: int, height: int, jpegOut: bool): string | null uses shell fails system.Missing {
+door function stand(context: int, turn: int, width: float, height: float) uses shell fails system.Missing {
+  const move = macDesktop.cg("CGContextTranslateCTM")
+  const rotate = macDesktop.cg("CGContextRotateCTM")
+  if (turn == 3 || turn == 4) {
+    system.call(move, "pdd>v", [context], [width, height])
+    system.call(rotate, "pd>v", [context], [QUARTER_TURN * 2.0])
+  } else if (turn == 5 || turn == 8) {
+    system.call(move, "pdd>v", [context], [width, 0.0])
+    system.call(rotate, "pd>v", [context], [QUARTER_TURN])
+  } else if (turn == 6 || turn == 7) {
+    system.call(move, "pdd>v", [context], [0.0, height])
+    system.call(rotate, "pd>v", [context], [0.0 - QUARTER_TURN])
+  }
+  if (turn == 2 || turn == 4 || turn == 5 || turn == 7) {
+    system.call(move, "pdd>v", [context], [jpegTurn.onItsSide(turn) ? height : width, 0.0])
+    system.call(macDesktop.cg("CGContextScaleCTM"), "pdd>v", [context], [-1.0, 1.0])
+  }
+}
+
+door function imageIO(buffer: string, width: int, height: int, jpegOut: bool, finish: Finish): string | null uses shell fails system.Missing {
   let refs: int[] = []
   const memory = system.memory(buffer.length)
   if (memory == 0) return null
@@ -69,23 +93,66 @@ door function imageIO(buffer: string, width: int, height: int, jpegOut: bool): s
     if (space == 0) return null
     refs.push(space)
     const alpha = system.call(macDesktop.cg("CGImageGetAlphaInfo"), "p>u", [original])
-    const opaque = jpegOut || alpha == 0 || alpha == 5 || alpha == 6
+    const opaque = jpegOut || finish.paper != null || alpha == 0 || alpha == 5 || alpha == 6
     const context = system.call(macDesktop.cg("CGBitmapContextCreate"), "ppppppp>p", [0, width, height, 8, width * 4, space, opaque ? 5 : 1])
     if (context == 0) return null
     refs.push(context)
     system.call(macDesktop.cg("CGContextSetInterpolationQuality"), "pp>v", [context, 3])
-    system.call(macDesktop.cg("CGContextDrawImage"), "p4p>v", [context, original], [0.0, 0.0, width * 1.0, height * 1.0])
+    const paper = finish.paper
+    if (paper != null) {
+      system.call(macDesktop.cg("CGContextSetGrayFillColor"), "pdd>v", [context], [paper / 255.0, 1.0])
+      system.call(macDesktop.cg("CGContextFillRect"), "p4>v", [context], [0.0, 0.0, width * 1.0, height * 1.0])
+    }
+    const across = jpegTurn.onItsSide(finish.turn)
+    stand(context, finish.turn, width * 1.0, height * 1.0)
+    system.call(macDesktop.cg("CGContextDrawImage"), "p4p>v", [context, original], [0.0, 0.0, (across ? height : width) * 1.0, (across ? width : height) * 1.0])
     const picture = system.call(macDesktop.cg("CGBitmapContextCreateImage"), "p>p", [context])
     if (picture == 0) return null
     refs.push(picture)
-    return pictureData(picture, jpegOut)
+    return pictureData(picture, jpegOut, finish.quality)
   } finally {
     for (let i = refs.length - 1; i >= 0; i -= 1) macDesktop.release(refs[i])
     system.release(memory)
   }
 }
 
-door function pictureData(picture: int, jpegOut: bool): string | null uses shell fails system.Missing {
+door function uprightPhoto(buffer: string): string | null uses shell fails system.Missing {
+  let refs: int[] = []
+  const memory = system.memory(buffer.length)
+  if (memory == 0) return null
+  const fields = system.memory(32)
+  try {
+    system.write(memory, buffer)
+    const input = system.call(macDesktop.cf("CFDataCreateWithBytesNoCopy"), "pppp>p", [0, memory, buffer.length, system.word(macDesktop.cf("kCFAllocatorNull"), 8)])
+    if (input == 0) return null
+    refs.push(input)
+    const source = system.call(io("CGImageSourceCreateWithData"), "pp>p", [input, 0])
+    if (source == 0) return null
+    refs.push(source)
+    const original = system.call(io("CGImageSourceCreateImageAtIndex"), "ppp>p", [source, 0, 0])
+    if (original == 0) return null
+    refs.push(original)
+    const alpha = system.call(macDesktop.cg("CGImageGetAlphaInfo"), "p>u", [original])
+    const yes = system.word(macDesktop.cf("kCFBooleanTrue"), 8)
+    system.setWord(fields, 8, system.word(io("kCGImageSourceCreateThumbnailFromImageAlways"), 8))
+    system.setWord(fields + 8, 8, system.word(io("kCGImageSourceCreateThumbnailWithTransform"), 8))
+    system.setWord(fields + 16, 8, yes)
+    system.setWord(fields + 24, 8, yes)
+    const options = system.call(macDesktop.cf("CFDictionaryCreate"), "pppppp>p", [0, fields, fields + 16, 2, macDesktop.cf("kCFTypeDictionaryKeyCallBacks"), macDesktop.cf("kCFTypeDictionaryValueCallBacks")])
+    if (options == 0) return null
+    refs.push(options)
+    const picture = system.call(io("CGImageSourceCreateThumbnailAtIndex"), "ppp>p", [source, 0, options])
+    if (picture == 0) return null
+    refs.push(picture)
+    return pictureData(picture, alpha == 0 || alpha == 5 || alpha == 6, PHOTO_QUALITY)
+  } finally {
+    for (let i = refs.length - 1; i >= 0; i -= 1) macDesktop.release(refs[i])
+    system.release(fields)
+    system.release(memory)
+  }
+}
+
+door function pictureData(picture: int, jpegOut: bool, quality: int = 85): string | null uses shell fails system.Missing {
   let refs: int[] = []
   try {
     const output = system.call(macDesktop.cf("CFDataCreateMutable"), "pp>p", [0, 0])
@@ -95,7 +162,7 @@ door function pictureData(picture: int, jpegOut: bool): string | null uses shell
     const destination = system.call(io("CGImageDestinationCreateWithData"), "pppp>p", [output, format, 1, 0])
     if (destination == 0) return null
     refs.push(destination)
-    const options = jpegOut ? jpegOptions() : 0
+    const options = jpegOut ? jpegOptions(quality) : 0
     refs.push(options)
     system.call(io("CGImageDestinationAddImage"), "ppp>v", [destination, picture, options])
     if (system.call(io("CGImageDestinationFinalize"), "p>b", [destination]) == 0) return null
@@ -111,63 +178,78 @@ door function result(object: int, index: int, args: int[]): bool uses shell {
   return system.call(winDesktop.method(object, index), `${"p".repeat(args.length + 1)}>i`, [object, ...args]) >= 0
 }
 
-door function writeQuality(properties: int) uses shell {
+door function writeQuality(properties: int, quality: int) uses shell {
   if (properties == 0) return
   const fields = system.memory(80)
   const name = system.memory(26)
   system.write(name, "I\0m\0a\0g\0e\0Q\0u\0a\0l\0i\0t\0y\0\0\0")
   system.setWord(fields + 16, 8, name)
   system.setWord(fields + 40, 2, 4)
-  system.setReal(fields + 48, 4, 0.85)
+  system.setReal(fields + 48, 4, quality / 100.0)
   result(properties, 4, [1, fields, fields + 40])
   system.release(name)
   system.release(fields)
 }
 
-door function wic(buffer: string, width: int, height: int, jpegOut: bool, rawStride?: int): string | null uses shell fails system.Missing {
+door function wic(buffer: string, width: int, height: int, asJpeg: bool | null, rawStride: int | null = null, finish: Finish | null = null): string | null uses shell fails system.Missing {
   const started = system.call(winDesktop.fn(OLE, "CoInitializeEx"), "pp>i", [0, 2])
-  const factoryId = winDesktop.guid("cacaf262-9370-4615-a13b-9f5539da4c0a")
-  const factoryInterface = winDesktop.guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70")
-  const container = winDesktop.guid(jpegOut ? "19e4a5aa-5662-4fc5-a0c0-1758028e1057" : "1b7cfaf4-713f-473c-bbcd-6137425faeaf")
-  const pixelFormat = winDesktop.guid(jpegOut || rawStride != null ? "6fddc324-4e03-4bfe-b185-3d77768dc90c" : "6fddc324-4e03-4bfe-b185-3d77768dc90f")
   const temp = system.memory(32)
   const bytes = system.memory(buffer.length)
+  let owned = [temp, bytes]
   let refs: int[] = []
   try {
     if (temp == 0 || bytes == 0) return null
-    if (system.call(winDesktop.fn(OLE, "CoCreateInstance"), "ppppp>i", [factoryId, 0, 1, factoryInterface, temp]) < 0) return null
+    if (system.call(winDesktop.fn(OLE, "CoCreateInstance"), "ppppp>i", [named("cacaf262-9370-4615-a13b-9f5539da4c0a", owned), 0, 1, named("ec5ec8a9-c395-4314-9c77-54d7a935ff70", owned), temp]) < 0) return null
     const factory = system.word(temp, 8)
     refs.push(factory)
     system.write(bytes, buffer)
+    const turn = finish?.turn ?? jpegTurn.UPRIGHT
+    const paper = finish?.paper ?? null
+    const across = jpegTurn.onItsSide(turn)
     let source = 0
     if (rawStride != null) {
-      const bgr = winDesktop.guid("6fddc324-4e03-4bfe-b185-3d77768dc90e")
-      source = winDesktop.outPointer(factory, 20, [width, height, bgr, rawStride, buffer.length, bytes])
-      system.release(bgr)
+      source = made(factory, 20, [width, height, named(BGR32, owned), rawStride, buffer.length, bytes], refs)
       if (source == 0) return null
-      refs.push(source)
     } else {
       const input = system.call(winDesktop.fn("shlwapi.dll", "SHCreateMemStream"), "pp>p", [bytes, buffer.length])
       if (input == 0) return null
       refs.push(input)
-      const decoder = winDesktop.outPointer(factory, 4, [input, 0, 0])
-      if (decoder == 0) return null
-      refs.push(decoder)
-      const frame = winDesktop.outPointer(decoder, 13, [0])
-      if (frame == 0) return null
-      refs.push(frame)
-      const scaler = winDesktop.outPointer(factory, 11, [])
-      if (scaler == 0) return null
-      refs.push(scaler)
-      if (!result(scaler, 8, [frame, width, height, 3])) return null
-      source = scaler
+      const decoder = made(factory, 4, [input, 0, 0], refs)
+      const frame = decoder == 0 ? 0 : made(decoder, 13, [0], refs)
+      source = frame == 0 ? 0 : width == 0 ? made(factory, 18, [frame, 2], refs) : paper != null ? converted(frame, PREMULTIPLIED, temp, owned, refs) : frame
+      if (source == 0) return null
+      if (width > 0) {
+        source = scaled(factory, source, across ? height : width, across ? width : height, refs)
+      }
+      if (source != 0 && turn != jpegTurn.UPRIGHT) {
+        const whole = width == 0 ? source : made(factory, 18, [source, 2], refs)
+        const turner = whole == 0 ? 0 : made(factory, 13, [], refs)
+        source = turner != 0 && result(turner, 8, [whole, WIC_TURNS[turn]]) ? turner : 0
+      }
+      if (source == 0) return null
     }
-    if (system.call(winDesktop.fn(CODECS, "WICConvertBitmapSource"), "ppp>i", [pixelFormat, source, temp]) < 0) return null
-    const converted = system.word(temp, 8)
-    refs.push(converted)
-    const encoder = winDesktop.outPointer(factory, 8, [container, 0])
+    if (!result(source, 3, [temp, temp + 4])) return null
+    const wide = system.word(temp, 4)
+    const high = system.word(temp + 4, 4)
+    const laid = paper == null ? 0 : system.memory(wide * high * 4)
+    owned.push(laid)
+    if (paper != null) {
+      if (laid == 0 || !result(source, 7, [0, wide * 4, wide * high * 4, laid])) return null
+      onPaper(laid, wide * high * 4, paper)
+      source = made(factory, 20, [wide, high, named(BGR32, owned), wide * 4, wide * high * 4, laid], refs)
+      if (source == 0) return null
+    }
+    let jpegOut = asJpeg ?? true
+    if (asJpeg == null) {
+      const little = scaled(factory, source, min(wide, GLANCE_SIDE), min(high, GLANCE_SIDE), refs)
+      const glance = little == 0 ? 0 : converted(little, BGRA32, temp, owned, refs)
+      jpegOut = glance == 0 || !seeThrough(glance, min(wide, GLANCE_SIDE) * min(high, GLANCE_SIDE) * 4, min(wide, GLANCE_SIDE) * 4)
+    }
+    const pixels = jpegOut || paper != null || rawStride != null ? BGR24 : BGRA32
+    const rows = converted(source, pixels, temp, owned, refs)
+    if (rows == 0) return null
+    const encoder = made(factory, 8, [named(jpegOut ? JPEG_FILE : PNG_FILE, owned), 0], refs)
     if (encoder == 0) return null
-    refs.push(encoder)
     if (system.call(winDesktop.fn(OLE, "CreateStreamOnHGlobal"), "ppp>i", [0, 1, temp]) < 0) return null
     const stream = system.word(temp, 8)
     refs.push(stream)
@@ -175,24 +257,69 @@ door function wic(buffer: string, width: int, height: int, jpegOut: bool, rawStr
     const output = system.word(temp, 8)
     const properties = system.word(temp + 8, 8)
     refs.push(output, properties)
-    if (jpegOut) writeQuality(properties)
-    if (!result(output, 3, [properties]) || !result(output, 4, [width, height]) || !result(output, 6, [pixelFormat])) return null
-    if (!result(output, 11, [converted, 0]) || !result(output, 12, []) || !result(encoder, 11, [])) return null
+    if (jpegOut) writeQuality(properties, finish?.quality ?? 85)
+    if (!result(output, 3, [properties]) || !result(output, 4, [wide, high]) || !result(output, 6, [named(pixels, owned)])) return null
+    if (!result(output, 11, [rows, 0]) || !result(output, 12, []) || !result(encoder, 11, [])) return null
     if (!result(stream, 5, [0, 2, temp])) return null
     const length = system.word(temp, 8)
     if (length == 0 || !result(stream, 5, [0, 0, 0])) return null
     const payload = system.memory(length)
-    if (payload == 0) return null
-    try {
-      if (!result(stream, 3, [payload, length, temp]) || system.word(temp, 4) != length) return null
-      return system.read(payload, length)
-    } finally {
-      system.release(payload)
-    }
+    owned.push(payload)
+    if (payload == 0 || !result(stream, 3, [payload, length, temp]) || system.word(temp, 4) != length) return null
+    return system.read(payload, length)
   } finally {
     for (let i = refs.length - 1; i >= 0; i -= 1) winDesktop.comRelease(refs[i])
-    for (const pointer of [factoryId, factoryInterface, container, pixelFormat, temp, bytes]) system.release(pointer)
+    for (const pointer of owned) system.release(pointer)
     if (started >= 0) system.call(winDesktop.fn(OLE, "CoUninitialize"), ">v", [])
+  }
+}
+
+function named(id: string, mut owned: int[]): int uses shell {
+  const pointer = winDesktop.guid(id)
+  owned.push(pointer)
+  return pointer
+}
+
+function made(object: int, index: int, args: int[], mut refs: int[]): int uses shell {
+  const out = winDesktop.outPointer(object, index, args)
+  if (out != 0) refs.push(out)
+  return out
+}
+
+door function convert(id: int, source: int, temp: int): int uses shell fails system.Missing {
+  return system.call(winDesktop.fn(CODECS, "WICConvertBitmapSource"), "ppp>i", [id, source, temp]) < 0 ? 0 : system.word(temp, 8)
+}
+
+function converted(source: int, pixels: string, temp: int, mut owned: int[], mut refs: int[]): int uses shell fails system.Missing {
+  const out = convert(named(pixels, owned), source, temp)
+  if (out != 0) refs.push(out)
+  return out
+}
+
+function scaled(factory: int, source: int, width: int, height: int, mut refs: int[]): int uses shell {
+  const scaler = made(factory, 11, [], refs)
+  return scaler != 0 && result(scaler, 8, [source, width, height, 3]) ? scaler : 0
+}
+
+door function seeThrough(source: int, size: int, stride: int): bool uses shell {
+  const seen = system.memory(size)
+  let found = false
+  if (seen != 0 && result(source, 7, [0, stride, size, seen])) {
+    for (let at = 3; at < size && !found; at += 4) {
+      found = system.word(seen + at, 1) < 255
+    }
+  }
+  system.release(seen)
+  return found
+}
+
+door function onPaper(pixels: int, size: int, paper: int) uses shell {
+  for (let at = 0; at < size; at += 4) {
+    const word = system.word(pixels + at, 4)
+    const clear = 255 - (word >> 24 & 255)
+    if (clear > 0) {
+      system.setWord(pixels + at, 4, word + clear * paper / 255 * 0x010101)
+    }
   }
 }
 
@@ -200,32 +327,33 @@ door function gdk(name: string): int uses shell fails system.Missing {
   return windowNative.symbol("libgdk_pixbuf-2.0.so.0", name)
 }
 
-door function save(pixels: int, encoder: int, free: int, photo: bool): string | null uses shell {
+door function save(pixels: int, encoder: int, free: int, photo: bool, quality: int): string | null uses shell {
   const format = windowNative.bytes(photo ? "jpeg" : "png")
   const key = windowNative.bytes("quality")
-  const quality = windowNative.bytes("80")
+  const level = windowNative.bytes(`${quality}`)
   const out = system.memory(48)
   system.setWord(out + 16, 8, photo ? key : 0)
   system.setWord(out + 24, 8, 0)
-  system.setWord(out + 32, 8, photo ? quality : 0)
+  system.setWord(out + 32, 8, photo ? level : 0)
   system.setWord(out + 40, 8, 0)
   const ok = system.call(encoder, "ppppppp>i", [pixels, out, out + 8, format, out + 16, out + 32, 0])
   const data = ok == 0 ? 0 : system.word(out, 8)
   const bytes = data == 0 ? null : system.read(data, system.word(out + 8, 8))
   if (data != 0) { system.call(free, "p>v", [data]) }
   system.release(out)
-  system.release(quality)
+  system.release(level)
   system.release(key)
   system.release(format)
   return bytes
 }
 
-door function pixbuf(original: string, width: int, height: int, keep: bool, photo: bool, input: string): string | null uses shell fails system.Missing {
-  const create = gdk("gdk_pixbuf_loader_new_with_type")
+door function pixbuf(original: string, width: int, height: int, keep: bool, photo: bool, input: string, wanted: Finish): string | null uses shell fails system.Missing {
+  const create = gdk(input.includes("/") ? "gdk_pixbuf_loader_new_with_mime_type" : "gdk_pixbuf_loader_new_with_type")
   const write = gdk("gdk_pixbuf_loader_write")
   const finish = gdk("gdk_pixbuf_loader_close")
   const image = gdk("gdk_pixbuf_loader_get_pixbuf")
   const resize = gdk("gdk_pixbuf_scale_simple")
+  const lay = gdk("gdk_pixbuf_composite_color_simple")
   const encoder = gdk("gdk_pixbuf_save_to_bufferv")
   const unref = windowNative.symbol("libgobject-2.0.so.0", "g_object_unref")
   const free = windowNative.symbol("libglib-2.0.so.0", "g_free")
@@ -234,20 +362,36 @@ door function pixbuf(original: string, width: int, height: int, keep: bool, phot
   system.release(kind)
   if (loader == 0) { return null }
   let scaled = 0
+  let stood = 0
   try {
     const data = windowNative.bytes(original)
     const written = system.call(write, "pppp>i", [loader, data, original.length, 0])
     system.release(data)
     const closed = system.call(finish, "pp>i", [loader, 0])
     if (written == 0 || closed == 0) { return null }
-    const source = system.call(image, "p>p", [loader])
-    if (source == 0) { return null }
-    if (!keep) { scaled = system.call(resize, "pppp>p", [source, width, height, 2]) }
+    const loaded = system.call(image, "p>p", [loader])
+    if (loaded == 0) { return null }
+    if (wanted.turn != jpegTurn.UPRIGHT) {
+      stood = system.call(gdk("gdk_pixbuf_apply_embedded_orientation"), "p>p", [loaded])
+      if (stood == 0) { return null }
+      const wide = system.call(gdk("gdk_pixbuf_get_width"), "p>i", [stood])
+      const high = system.call(gdk("gdk_pixbuf_get_height"), "p>i", [stood])
+      if ((wide > high) != (width > height) && wide != high) { return null }
+    }
+    const source = stood == 0 ? loaded : stood
+    const paper = wanted.paper
+    if (paper != null) {
+      const colour = paper * 0x10101
+      scaled = system.call(lay, "pppppppp>p", [source, width, height, 2, 255, 16, colour, colour])
+    } else if (!keep) {
+      scaled = system.call(resize, "pppp>p", [source, width, height, 2])
+    }
     const frame = keep ? source : scaled
     if (frame == 0) { return null }
-    return save(frame, encoder, free, photo)
+    return save(frame, encoder, free, photo, wanted.quality)
   } finally {
     if (scaled != 0) { system.call(unref, "p>v", [scaled]) }
+    if (stood != 0) { system.call(unref, "p>v", [stood]) }
     system.call(unref, "p>v", [loader])
   }
 }

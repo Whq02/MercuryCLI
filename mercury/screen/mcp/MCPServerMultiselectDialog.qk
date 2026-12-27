@@ -1,20 +1,20 @@
-function multiProps(serverNames: string[]): SelectMulti.Props {
-  return { ...SelectMulti.props(serverNames.map(name => optionMap.textOption(name, name, ""))), submits: true }
+function multiProps(serverNames: string[], does: Map<string, string>): SelectMulti.Props {
+  return { ...SelectMulti.props(serverNames.map(name => optionMap.textOption(name, name, does.get(name) ?? ""))), submits: true }
 }
 
-function multiCard(select: SelectMulti.State, serverNames: string[], columns: int): string[] {
+function multiCard(select: SelectMulti.State, p: SelectMulti.Props, warning: string, columns: int): string[] {
   const t = useMercuryTokens.tokens()
   const body = columns - 4
   let content: string[] = []
-  for (const line of wrap.lines(color.bold(`${serverNames.length} new MCP servers found in this project's ${serverConfigs.PROJECT_MCP_FILE_SPELLING}`, t.textPrimary), body)) {
+  for (const line of wrap.lines(color.bold(`${p.options.length} new MCP servers found in this project's ${serverConfigs.PROJECT_MCP_FILE_SPELLING}`, t.textPrimary), body)) {
     content.push(line)
   }
   content.push("")
-  for (const line of wrap.lines("Select the servers you want to use in this project. MCP servers may execute code or access external systems.", body)) {
+  for (const line of wrap.lines(`Select the servers you want to use in this project. ${warning}`, body)) {
     content.push(line)
   }
   content.push("")
-  for (const line of SelectMulti.view(select, multiProps(serverNames), columns, body)) {
+  for (const line of SelectMulti.view(select, p, columns, body)) {
     content.push(line)
   }
   content.push("")
@@ -23,7 +23,7 @@ function multiCard(select: SelectMulti.State, serverNames: string[], columns: in
 }
 
 function commit(enabled: string[], disabled: string[], configs: Map<string, mcpServerRecords.ServerConfig>) uses files, shell, screen, clock, random {
-  let approved: mcpUtils.ApprovedServer[] = []
+  let approved: serverChoices.ApprovedServer[] = []
   for (const name of enabled) {
     const config = configs.get(name)
     if (config == null) {
@@ -31,14 +31,19 @@ function commit(enabled: string[], disabled: string[], configs: Map<string, mcpS
     }
     approved.push({ name, config })
   }
-  mcpUtils.recordProjectMcpServerChoices(approved, disabled, false, "localSettings")
+  serverChoices.record(approved, disabled, false)
 }
 
 function MCPServerMultiselectDialog(serverNames: string[], configs: Map<string, mcpServerRecords.ServerConfig>) uses files, shell, screen, clock, random {
-  const p = multiProps(serverNames)
+  let does: Map<string, string> = new Map()
+  for (const [name, config] of configs) {
+    does.set(name, serverEntry.words(config).join(itemGap.GAP))
+  }
+  const p = multiProps(serverNames, does)
+  const warning = serverEntry.warning(configs.values())
   let select = SelectMulti.start(p.options, 5, serverNames, null)
   let reader = keys.start(1048576)
-  let previous = setupScreens.paintCard(multiCard(select, serverNames, screen.columns()), compositor.start())
+  let previous = setupScreens.paintCard(multiCard(select, p, warning, screen.columns()), compositor.start())
   while (true) {
     const found = setupScreens.nextKeys(reader)
     if (found == null) {
@@ -60,6 +65,6 @@ function MCPServerMultiselectDialog(serverNames: string[], configs: Map<string, 
         return
       }
     }
-    previous = setupScreens.paintCard(multiCard(select, serverNames, screen.columns()), previous)
+    previous = setupScreens.paintCard(multiCard(select, p, warning, screen.columns()), previous)
   }
 }

@@ -7,12 +7,12 @@ const SETTLED_FIELDS = ["capture", "full", "pixels", "scale", "label", "settleMs
 
 const ACTION_FIELDS: Map<string, string[]> = {
   screenshot: ["display", "label", "region", "full", "pixels", "scale"],
-  click: ["x", "y", "modifiers", "count", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
-  doubleClick: ["x", "y", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
-  rightClick: ["x", "y", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
-  move: ["x", "y", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
-  drag: ["x", "y", "toX", "toY", "toTarget", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
-  scroll: ["x", "y", "dx", "dy", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
+  click: ["x", "y", "modifiers", "count", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify", "full"],
+  doubleClick: ["x", "y", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify", "full"],
+  rightClick: ["x", "y", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify", "full"],
+  move: ["x", "y", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify", "full"],
+  drag: ["x", "y", "toX", "toY", "toTarget", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify", "full"],
+  scroll: ["x", "y", "dx", "dy", "modifiers", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify", "full"],
   type: ["text", "settleMs", "capture", "region", "label", "verify"],
   key: ["key", "settleMs", "capture", "region", "label", "verify"],
   hold: ["key", "durationMs", "settleMs", "capture", "region", "label", "verify"],
@@ -25,22 +25,18 @@ const ACTION_FIELDS: Map<string, string[]> = {
   tree: ["depth", "limit", "scope", "pixels", "root", "all", "points"],
   find: ["target", "depth", "limit", "scope", "root", "all", "points"],
   sequence: ["steps", "settleMs", "capture", "region", "scale", "label", "full"],
-  file: ["x", "y", "path", "durationMs", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
+  file: ["x", "y", "path", "durationMs", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify", "full"],
   fill: ["text", "target", "ref", "depth", "limit", "settleMs", "capture", "region", "label", "verify"],
   fields: ["depth", "limit", "scope", "root", "all", "points"],
 }
 
-function fieldsOf(given: json.Value): Map<string, json.Value> {
-  return given != null && given.kind == "map" ? given.map : new Map()
-}
-
 function permissionAction(given: json.Value): string {
   const action = wirecore.text(given, "action")
-  return action == "read" || action == "find" || action == "fields" || (action == "wait" && fieldsOf(given).has("until")) ? "tree" : action
+  return action == "read" || action == "find" || action == "fields" || (action == "wait" && jsonvalue.mapOf(given).has("until")) ? "tree" : action
 }
 
 function settledInput(given: json.Value): Settled {
-  let input = fieldsOf(given)
+  let input = jsonvalue.mapOf(given)
   const action = wirecore.text(given, "action")
   let named: string[] = []
   for (const key of ["role", "name", "text"]) {
@@ -65,10 +61,8 @@ function settledInput(given: json.Value): Settled {
   const taken = ACTION_FIELDS.get(action) ?? []
   const until = input.has("until")
   const capture = input.get("capture")
-  const capturesTrue = capture != null && capture.kind == "bool" && capture.bool
-  const capturesFalse = capture != null && capture.kind == "bool" && !capture.bool
+  const waitCaptures = capture != null && capture.kind == "bool" && capture.bool
   const walks = action != "screenshot" && !FACT_ACTIONS.includes(action) && (action != "wait" || until)
-  const waitCaptures = capturesTrue || (until && !capturesFalse)
   for (const field of SETTLED_FIELDS) {
     if (!input.has(field)) {
       continue
@@ -117,24 +111,39 @@ function targetWords(target: fastRoad.ElementTarget): string {
 function waitConditionWords(until: waitCondition.WaitCondition): string {
   const title = until.title
   if (title != null) {
-    return `title ${json.stringify(title)}`
+    return `title ${json.stringify(title)}${until.gone == true ? " gone" : ""}`
   }
   const url = until.url
   if (url != null) {
-    return `url ${json.stringify(url)}`
+    return `url ${json.stringify(url)}${until.gone == true ? " gone" : ""}`
   }
   if (until.dialog == true) {
     return until.gone == true ? "dialog gone" : "dialog open"
   }
   const focus = until.focus
   if (focus != null) {
-    return `focus ${focus}`
+    return `focus ${focus}${until.gone == true ? " gone" : ""}`
   }
   return `${until.gone == true ? "gone" : "found"} ${targetWords({ role: until.role, name: until.name, text: until.text })}`
 }
 
-function userFacingName(): string {
-  return "Computer"
+function waitMissedWords(until: waitCondition.WaitCondition): string {
+  const title = until.title
+  if (title != null) {
+    return `${until.gone == true ? "still " : "no "}title ${json.stringify(title)}`
+  }
+  const url = until.url
+  if (url != null) {
+    return `${until.gone == true ? "still " : "no "}url ${json.stringify(url)}`
+  }
+  if (until.dialog == true) {
+    return until.gone == true ? "the dialog is still open" : "no dialog"
+  }
+  const focus = until.focus
+  if (focus != null) {
+    return `the focus is ${until.gone == true ? "still" : "not"} ${focus}`
+  }
+  return `${targetWords({ role: until.role, name: until.name, text: until.text })} ${until.gone == true ? "still there" : "not found"}`
 }
 
 function isReadOnly(given: json.Value): bool {

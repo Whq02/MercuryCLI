@@ -1,6 +1,6 @@
-type RunnerSpec = { vendor: "box" | "modal" | "vast", maxMs: int, idleMs: int, name: string, image?: string, capUsd?: float, cacheVolume?: string, askId?: int, maxNetworkUsd?: float, cores?: int, memoryGb?: int, startMs?: int }
+type RunnerSpec = { vendor: "box" | "modal" | "vast", maxMs: int, idleMs: int, name: string, image?: string, registryImage?: string, capUsd?: float, cacheVolume?: string, askId?: int, maxNetworkUsd?: float, cores?: int, memoryGb?: int, startMs?: int }
 
-type RunnerOptions = { idleMs?: int, maxMs?: int, capUsd?: float, cacheVolume?: string, maxNetworkUsd?: float }
+type RunnerOptions = { image?: string, idleMs?: int, maxMs?: int, capUsd?: float, cacheVolume?: string, maxNetworkUsd?: float }
 
 type Refused = { message: string }
 
@@ -54,9 +54,9 @@ function runnerSpec(target: string, options: RunnerOptions): RunnerSpec fails Re
       fail Refused { message: "Give a positive dollar amount for --max-network-usd (for example --max-network-usd 1). Nothing was rented." }
     }
     if (target == "vast") {
-      return { vendor: "vast", maxMs, idleMs, name: "", maxNetworkUsd }
+      return { vendor: "vast", maxMs, idleMs, name: "", image: options.image, maxNetworkUsd }
     }
-    return { vendor: "vast", maxMs, idleMs, name: "", askId: Number(target.slice(5)), maxNetworkUsd }
+    return { vendor: "vast", maxMs, idleMs, name: "", image: options.image, askId: Number(target.slice(5)), maxNetworkUsd }
   }
   if (options.maxNetworkUsd != null) {
     fail Refused { message: "--max-network-usd applies only to --target vast." }
@@ -73,8 +73,8 @@ function runnerSpec(target: string, options: RunnerOptions): RunnerSpec fails Re
   if (volume != null && volume != "" && !regex.test(CACHE_VOLUME, volume)) {
     fail Refused { message: "Give an existing Modal cache volume name." }
   }
-  let spec: RunnerSpec = { vendor: "modal", maxMs, idleMs, name: "", capUsd, cacheVolume: volume }
-  if (target != "modal") {
+  let spec: RunnerSpec = { vendor: "modal", maxMs, idleMs, name: "", capUsd, cacheVolume: volume, registryImage: options.image }
+  if (target != "modal" && options.image == null) {
     spec.image = target.slice(6)
   }
   return spec

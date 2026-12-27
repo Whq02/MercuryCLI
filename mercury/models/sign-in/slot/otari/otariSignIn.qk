@@ -33,20 +33,12 @@ function notOwnHost(url: webUrl.Url): bool {
   return url.protocol == "http:" || url.port != "" || host == "localhost" || host.endsWith(".localhost") || host.startsWith("[") || !host.includes(".") || dottedQuad(host)
 }
 
-function trimmedSlashes(text: string): string {
-  let out = text
-  while (out.endsWith("/")) {
-    out = out.slice(0, out.length - 1)
-  }
-  return out
-}
-
 function routed(path: string): bool {
   return path.endsWith("/chat/completions") || path.endsWith("/responses") || path.endsWith("/models")
 }
 
 function gatewayOf(raw: string | null): string | null {
-  const address = trimmedSlashes((raw ?? "").trim())
+  const address = strings.trimTrailing((raw ?? "").trim(), "/")
   const url = address == "" ? null : webUrl.parse(address)
   if (url == null) {
     return null
@@ -98,7 +90,7 @@ function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network
     }
   }
   if (!fields.has("baseUrl")) {
-    slotRun.open(run, DASHBOARD, "")
+    slotRun.openBeside(run, DASHBOARD)
   }
   const key = slotRun.ask(run, { name: "key", label: "Otari workspace API key", hint: "otk_\u{2026}, made on your workspace's API keys page", secret: "masked" })
   const region = fields.get("region") == "eu" ? "eu" : "us"
@@ -134,21 +126,6 @@ function ambient(env: Map<string, string>): slotStore.Ambient | null {
   return gateway == null ? { login: null, envName: "OTARI_API_KEY", lacks: "OTARI_BASE_URL as the https address of an Otari gateway" } : { login: { accessToken, fields: { baseUrl: gateway } }, envName: "OTARI_API_KEY", lacks: "" }
 }
 
-function count(value: json.Value): int {
-  return value != null && value.kind == "int" && value.int > 0 ? value.int : 0
-}
-
-function words(values: json.Value[]): string[] {
-  let out: string[] = []
-  for (const value of values) {
-    if (value == null || value.kind != "string") {
-      continue
-    }
-    out.push(value.string)
-  }
-  return out
-}
-
 function modelOf(row: json.Value): slotSignIn.SignInModel | null {
   const id = wirecore.text(row, "id").trim()
   if (id == "") {
@@ -156,19 +133,19 @@ function modelOf(row: json.Value): slotSignIn.SignInModel | null {
   }
   const architecture = wirecore.at(row, "architecture")
   const output = wirecore.at(architecture, "output_modalities")
-  if (output != null && output.kind == "list" && output.list.length > 0 && !words(output.list).includes("text")) {
+  if (output != null && output.kind == "list" && output.list.length > 0 && !jsonvalue.stringsOf(output.list).includes("text")) {
     return null
   }
-  const window = count(wirecore.at(row, "context_window"))
-  const reply = count(wirecore.at(row, "max_output_tokens"))
+  const window = jsonvalue.positive(wirecore.at(row, "context_window")) ?? 0
+  const reply = jsonvalue.positive(wirecore.at(row, "max_output_tokens")) ?? 0
   const input = wirecore.at(architecture, "input_modalities")
   const efforts = wirecore.at(wirecore.at(row, "reasoning"), "supported_efforts")
   return {
     id,
     contextWindow: window > 0 ? window : null,
     maxOutputTokens: reply > 0 && (window == 0 || reply <= window) ? reply : null,
-    images: input != null && input.kind == "list" ? words(input.list).includes("image") : null,
-    efforts: efforts != null && efforts.kind == "list" ? words(efforts.list) : null
+    images: input != null && input.kind == "list" ? jsonvalue.stringsOf(input.list).includes("image") : null,
+    efforts: efforts != null && efforts.kind == "list" ? jsonvalue.stringsOf(efforts.list) : null
   }
 }
 

@@ -1,18 +1,5 @@
-function rowReceiptClock(zone: localtime.Zone, now: int): string {
-  return concourseSnapshot.clockOf(zone, now)
-}
-
 function rowReceipt(what: string, zone: localtime.Zone, now: int): string {
-  return `${what} \u{2014} you${itemGap.GAP}${rowReceiptClock(zone, now)}`
-}
-
-function field(reply: protocol.DaemonReply, key: string): string | null {
-  const v = reply.fields.get(key)
-  return v != null && v.kind == "string" ? v.string : null
-}
-
-function lost(reply: protocol.DaemonReply): bool {
-  return reply.code == "ETIMEOUT" || reply.code == "ENOCONN"
+  return `${what} \u{2014} you${itemGap.GAP}${concourseSnapshot.clockOf(zone, now)}`
 }
 
 const CONTROL_RETRY_WINDOW_MS = 15000
@@ -48,18 +35,12 @@ function requestControl(action: string, sessionId: string, fields: Map<string, j
   let asked = fields
   asked.set("clientOpId", jsonvalue.text(id))
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs })
-  if (!lost(reply)) clearControlOp(action, sessionId, id)
+  if (!boardControl.lost(reply)) clearControlOp(action, sessionId, id)
   return reply
 }
 
 function ask(fields: Map<string, json.Value>): protocol.DaemonReply uses files, shell, network, clock {
   return controlSocket.daemonControlRpc(fields, { timeoutMs: 15000 })
-}
-
-function noteFromReceipt(reply: protocol.DaemonReply): contracts.ControlNote {
-  const outcome = reply.ok ? field(reply, "outcome") ?? "applied" : lost(reply) ? "failed" : "refused"
-  const detail = reply.ok ? field(reply, "detail") : reply.error != "" ? reply.error : lost(reply) ? "the daemon did not answer" : "daemon refused"
-  return noteOf(outcome, detail)
 }
 
 function noteOf(outcome: string, detail: string | null): contracts.ControlNote {
@@ -80,7 +61,7 @@ function pauseOrResume(sessionId: string, pause: bool, zone: localtime.Zone): co
   if (receipt.outcome != "failed") clearControlOp(action, sessionId, clientOpId)
   boardControl.noteBoardControl(receipt, clientOpId)
   if (receipt.outcome == "applied") {
-    return { state: "applied", reason: pause ? `paused by you${itemGap.GAP}${rowReceiptClock(zone, clock.now())}` : rowReceipt("resumed", zone, clock.now()) }
+    return { state: "applied", reason: pause ? `paused by you${itemGap.GAP}${concourseSnapshot.clockOf(zone, clock.now())}` : rowReceipt("resumed", zone, clock.now()) }
   }
   return noteOf(receipt.outcome, receipt.detail)
 }
@@ -88,10 +69,10 @@ function pauseOrResume(sessionId: string, pause: bool, zone: localtime.Zone): co
 function interruptSession(sessionId: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock, random {
   const reply = requestControl("interrupt", sessionId, { op: "concourseControl", action: "interrupt", sessionId, by: "operator" })
   if (!reply.ok) {
-    return { state: lost(reply) ? "failed" : "refused", reason: reply.error != "" ? reply.error : "the interrupt did not reach the daemon", next: "i retries" }
+    return { state: boardControl.lost(reply) ? "failed" : "refused", reason: reply.error != "" ? reply.error : "the interrupt did not reach the daemon", next: "i retries" }
   }
-  const outcome = field(reply, "outcome") ?? "applied"
-  return outcome == "applied" ? { state: "applied", reason: rowReceipt(`interrupted${itemGap.GAP}idle`, zone, clock.now()) } : outcome == "noop" ? { state: "applied", reason: field(reply, "detail") ?? "no turn to interrupt" } : { state: "refused", reason: field(reply, "detail") ?? "the session refused the interrupt" }
+  const outcome = jsonvalue.textOf(reply.fields.get("outcome")) ?? "applied"
+  return outcome == "applied" ? { state: "applied", reason: rowReceipt(`interrupted${itemGap.GAP}idle`, zone, clock.now()) } : outcome == "noop" ? { state: "applied", reason: jsonvalue.textOf(reply.fields.get("detail")) ?? "no turn to interrupt" } : { state: "refused", reason: jsonvalue.textOf(reply.fields.get("detail")) ?? "the session refused the interrupt" }
 }
 
 function redirectSession(sessionId: string, instruction: string, clientMessageId: string): contracts.ControlNote uses files, shell, network, clock, random {
@@ -105,8 +86,8 @@ function redirectSession(sessionId: string, instruction: string, clientMessageId
 
 function setSessionModel(sessionId: string, modelId: string, spoken: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock {
   const reply = ask({ op: "concourseControl", action: "set-model", sessionId, by: "operator", model: modelId })
-  const outcome = field(reply, "outcome")
-  const detail = field(reply, "detail")
+  const outcome = jsonvalue.textOf(reply.fields.get("outcome"))
+  const detail = jsonvalue.textOf(reply.fields.get("detail"))
   const now = clock.now()
   if (reply.ok && outcome == "applied") {
     return { state: "applied", reason: rowReceipt(`model \u{2192} ${spoken}`, zone, now) }
@@ -117,13 +98,13 @@ function setSessionModel(sessionId: string, modelId: string, spoken: string, zon
   if (reply.ok && outcome == "noop") {
     return { state: "applied", reason: detail ?? `already on ${spoken}` }
   }
-  return { state: lost(reply) ? "failed" : "refused", reason: (reply.ok ? detail : reply.error != "" ? reply.error : null) ?? "the model was not switched", next: "m retries" }
+  return { state: boardControl.lost(reply) ? "failed" : "refused", reason: (reply.ok ? detail : reply.error != "" ? reply.error : null) ?? "the model was not switched", next: "m retries" }
 }
 
 function setSessionEffort(sessionId: string, effort: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock {
   const reply = ask({ op: "concourseControl", action: "set-effort", sessionId, by: "operator", effort })
-  const outcome = field(reply, "outcome")
-  const detail = field(reply, "detail")
+  const outcome = jsonvalue.textOf(reply.fields.get("outcome"))
+  const detail = jsonvalue.textOf(reply.fields.get("detail"))
   const now = clock.now()
   if (reply.ok && outcome == "applied") {
     return { state: "applied", reason: rowReceipt(`effort \u{2192} ${effort}`, zone, now) }
@@ -134,7 +115,7 @@ function setSessionEffort(sessionId: string, effort: string, zone: localtime.Zon
   if (reply.ok && outcome == "noop") {
     return { state: "applied", reason: detail ?? `already at ${effort}` }
   }
-  return { state: lost(reply) ? "failed" : "refused", reason: (reply.ok ? detail : reply.error != "" ? reply.error : null) ?? "the effort was not set", next: "e retries" }
+  return { state: boardControl.lost(reply) ? "failed" : "refused", reason: (reply.ok ? detail : reply.error != "" ? reply.error : null) ?? "the effort was not set", next: "e retries" }
 }
 
 type RowResult = { control: string, note: contracts.ControlNote }

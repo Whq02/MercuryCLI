@@ -26,7 +26,7 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, lab
 }
 
 function settle(t: schema.Tree, mut p: schema.Piece, whole: int, branch: int) {
-  if ((t.nodes[whole].m & 15) == builtin.WRAP ? fresh.bare(t, whole) : fresh.owned(t, whole)) {
+  if (fresh.bare(t, whole)) {
     holds.keep(t, p, branch)
   }
 }
@@ -41,6 +41,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     return
   }
   if (t.nodes[id].tag == tag.UNARY) {
+    if (casts.stands(t, id)) {
+      casts.emit(t, b, p, id)
+      return
+    }
     if (op == "typeof") {
       identify(t, b, p, t.nodes[id].kids[0], false)
       return
@@ -154,6 +158,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const right = t.nodes[id].kids[1]
     const lt = t.nodes[left].ty
     const rt = t.nodes[right].ty
+    if (op == "/" && typekey.real(t.nodes[id].ty)) {
+      emitexpr.value(t, b, p, left)
+      emitexpr.value(t, b, p, right)
+      binary(t, p, op, t.nodes[id].ty)
+      return
+    }
     if (op == "/" && lt == typekey.INT && rt == typekey.INT && t.nodes[right].tag == tag.INTEGER) {
       const d = emitexpr.integer(t.nodes[right].text)
       if (d > 0 && (d & (d - 1)) == 0) {
@@ -199,6 +209,15 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
     const absent = typekey.absent(t, lt) ? rt != typekey.NONE : typekey.absent(t, rt) && lt != typekey.NONE
     binary(t, p, op, absent ? t.nulls[typekey.STRING] : rt == typekey.NONE ? rt : typekey.real(rt) && (typekey.real(lt) || lt == typekey.INT) ? precision.wider(lt, rt) : lt)
+    const owner = t.editable.get(id)
+    if (owner != null && !t.vowCalls.has(owner) && !b.recheck.has(t.nodes[id].tok)) {
+      const site = (t.nodes[id].tok >> 3) + 1
+      const at = p.ops.length - 1
+      if (site > 0 && site < 0x80000000 && at >= 0 && (p.ops[at] & 127) == opcode.BINARY && ilist.text(p, p.ops[at]) == op) {
+        const literal = at >= 2 && t.nodes[left].tag == tag.NAME && t.nodes[right].tag == tag.INTEGER && (p.ops[at - 2] & 127) == opcode.LOAD && (p.ops[at - 1] & 255) == opcode.CONST
+        if (literal || (op != "+" && op != "-")) { p.ops[at] = p.ops[at] | ((literal ? -site : site) << 32) }
+      }
+    }
   }
 }
 
@@ -422,6 +441,9 @@ function binary(t: schema.Tree, mut p: schema.Piece, op: string, ty: int) {
   } else if (typekey.real(ty)) {
     if (op == "+" || op == "-" || op == "*" || op == "/") {
       ilist.intr(p, "f" + op, 2)
+      precision.round(p, ty)
+    } else if (op == "%") {
+      ilist.call(p, "rt_num.modulo", 2)
       precision.round(p, ty)
     } else {
       ilist.number(p, op == "<" ? 1 : op == "==" ? 2 : op == "<=" ? 3 : op == ">" ? 4 : op == ">=" ? 6 : 13)

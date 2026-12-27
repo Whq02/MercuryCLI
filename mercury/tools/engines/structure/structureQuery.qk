@@ -7,13 +7,15 @@ const MAX_SOURCE_BYTES = 2000000
 const SKIP_DIRS = ["node_modules", ".git", "dist", "build", "out", "coverage", ".venv", "venv", "__pycache__", ".next", ".cache", "vendor"]
 const LINE_BREAKS = ["\n", "\r", "\u{2028}", "\u{2029}"]
 
-type Seen = { at: int, kind: string, start: int, end: int, startRow: int, startColumn: int, endRow: int, endColumn: int, synthetic: bool }
+type Seen = { at: int, kind: string, start: int, end: int }
 
 type Verdict = { matched: bool, name: string | null }
 
 type Found = { match: structureContracts.StructureMatch, seen: Seen }
 
-type Discovered = { files: string[], scanned: int, truncatedWalk: bool, readFailures: structureContracts.ParseFailure[] }
+type Source = { rel: string, throughLink: bool }
+
+type Discovered = { files: Source[], scanned: int, truncatedWalk: bool, skippedDenied: int, readFailures: structureContracts.ParseFailure[] }
 
 type Scan = { matches: structureContracts.StructureMatch[], parsed: int, parseFailures: structureContracts.ParseFailure[], truncated: bool }
 
@@ -22,10 +24,6 @@ type Located = { id: string, edits: structureTransform.Edit[], refuse: ideResult
 type Plan = { parseError: string, located: Located[] }
 
 type Explained = { parseError: string, ancestry: string[] | null }
-
-type Opening = { parseError: string, opens: bool, start: int, end: int, startLine: int, endLine: int, kind: string }
-
-let grammarEngine: grammarFacility.LoadedEngine | null = null
 
 function matchesGlob(value: string, glob: string): bool {
   if (!glob.includes("*")) {
@@ -73,7 +71,7 @@ function nodeFailure(denied: bool, call: string, path: string): string {
   return denied ? `EACCES: permission denied, ${call} '${path}'` : `ENOENT: no such file or directory, ${call} '${path}'`
 }
 
-function walk(mut found: Discovered, root: string, dir: string, prefix: string, globs: string[] | null) uses files {
+function walk(mut found: Discovered, root: string, dir: string, prefix: string, globs: string[] | null, throughLink: bool, readable: astScope.Readable) uses files, shell, random {
   if (found.truncatedWalk) {
     return
   }
@@ -99,8 +97,9 @@ function walk(mut found: Discovered, root: string, dir: string, prefix: string, 
     }
     let kind = entry.kind
     const rel = prefix + entry.name
+    const linked = throughLink || kind == "link"
+    const full = paths.join(filesPath.style(), dir, entry.name)
     if (kind == "link") {
-      const full = paths.join(filesPath.style(), dir, entry.name)
       try {
         kind = files.stat(full).kind
       } catch (e: files.NotFound) {
@@ -115,7 +114,7 @@ function walk(mut found: Discovered, root: string, dir: string, prefix: string, 
     }
     if (kind == "folder") {
       if (!SKIP_DIRS.includes(entry.name)) {
-        walk(found, root, paths.join(filesPath.style(), dir, entry.name), `${rel}/`, globs)
+        walk(found, root, full, `${rel}/`, globs, linked, readable)
       }
     } else if (kind == "file") {
       found.scanned += 1
@@ -126,17 +125,22 @@ function walk(mut found: Discovered, root: string, dir: string, prefix: string, 
       if (!tsFacility.isSupportedSourceFile(entry.name)) {
         continue
       }
-      if (admitsScannedFile(rel, globs)) {
-        found.files.push(rel)
+      if (!admitsScannedFile(rel, globs)) {
+        continue
+      }
+      if (astScope.admits(readable, full, linked)) {
+        found.files.push({ rel, throughLink: linked })
+      } else {
+        found.skippedDenied += 1
       }
     }
   }
 }
 
-function discoverSourceFiles(root: string, fileGlobs: string[] | null): Discovered uses files {
-  let found: Discovered = { files: [], scanned: 0, truncatedWalk: false, readFailures: [] }
-  walk(found, root, root, "", structureScanPaths.normalizeFileGlobs(fileGlobs))
-  found.files.sort()
+function discoverSourceFiles(root: string, fileGlobs: string[] | null): Discovered uses files, shell, random {
+  let found: Discovered = { files: [], scanned: 0, truncatedWalk: false, skippedDenied: 0, readFailures: [] }
+  walk(found, root, root, "", structureScanPaths.normalizeFileGlobs(fileGlobs), false, judgedReads.readable(root))
+  found.files.sort((a, b) => a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)
   return found
 }
 
@@ -153,60 +157,8 @@ function preFilterToken(query: structureContracts.StructureQuery): string | null
   return null
 }
 
-function units(text: string): int {
-  let count = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const b = text.charCodeAt(i)
-    if ((b & 0xc0) != 0x80) {
-      count += b >= 0xf0 ? 2 : 1
-    }
-  }
-  return count
-}
-
-function prefix(text: string, limit: int): string {
-  let count = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const b = text.charCodeAt(i)
-    if ((b & 0xc0) != 0x80) {
-      count += b >= 0xf0 ? 2 : 1
-      if (count > limit) {
-        return text.slice(0, i)
-      }
-    }
-  }
-  return text
-}
-
-function seen(tree: treesitter.Tree, i: int): Seen | null {
-  const n = tree.nodes[i]
-  const parent = n.parent < 0 ? "" : tree.nodes[n.parent].type
-  if (n.field == "left" && parent == "for_in_statement" && tsFacility.field(tree, n.parent, "kind") >= 0) {
-    return { at: i, kind: "VariableDeclaration", start: n.start, end: n.end, startRow: n.startRow, startColumn: n.startColumn, endRow: n.endRow, endColumn: n.endColumn, synthetic: true }
-  }
-  if (n.field == "parameter" && parent == "catch_clause") {
-    const typed = tsFacility.field(tree, n.parent, "type")
-    const last = typed < 0 ? n : tree.nodes[typed]
-    return { at: i, kind: "VariableDeclaration", start: n.start, end: last.end, startRow: n.startRow, startColumn: n.startColumn, endRow: last.endRow, endColumn: last.endColumn, synthetic: true }
-  }
-  const kind = tsFacility.kindOf(tree, i)
-  if (kind == "") {
-    return null
-  }
-  const first = tree.nodes[tsFacility.outermost(tree, i)]
-  let last = n
-  if ((n.type == "function_signature" || n.type == "abstract_method_signature" || n.type == "method_signature") && n.parent >= 0) {
-    const siblings = tree.nodes[n.parent].children
-    const next = siblings.indexOf(i) + 1
-    if (next < siblings.length && !tree.nodes[siblings[next]].named && tree.nodes[siblings[next]].type == ";") {
-      last = tree.nodes[siblings[next]]
-    }
-  }
-  return { at: i, kind, start: first.start, end: last.end, startRow: first.startRow, startColumn: first.startColumn, endRow: last.endRow, endColumn: last.endColumn, synthetic: false }
-}
-
 function matchId(relFile: string, start: int, end: int, kind: string, text: string): string {
-  return `sm-${hash.sha1Hex(`${relFile}:${start}:${end}:${kind}:${prefix(text, 200)}`).slice(0, 12)}`
+  return `sm-${hash.sha1Hex(`${relFile}:${start}:${end}:${kind}:${utf8.slice(text, 0, 200)}`).slice(0, 12)}`
 }
 
 function nodeName(t: tsNative.Source, i: int): string | null {
@@ -267,7 +219,7 @@ function matchNode(t: tsNative.Source, i: int, q: structureContracts.StructureQu
   }
   if (select == "string" && (k == "StringLiteral" || k == "NoSubstitutionTemplateLiteral")) {
     const value = tsFacility.cooked(tsNative.code(t, i))
-    return { matched: value.includes(q.value ?? "") && (wanted == "" || matchesGlob(value, wanted)), name: prefix(value, 40) }
+    return { matched: value.includes(q.value ?? "") && (wanted == "" || matchesGlob(value, wanted)), name: utf8.slice(value, 0, 40) }
   }
   if (select == "jsx-element" && (k == "JsxElement" || k == "JsxSelfClosingElement")) {
     const tag = k == "JsxElement" ? tsNative.child(t, i, "openingElement") : i
@@ -306,7 +258,6 @@ function withinOk(t: tsNative.Source, i: int, within: string): bool {
 }
 
 function queryMatches(tree: tsNative.Source, text: string, rel: string, query: structureContracts.StructureQuery, limit: int, wanted: string[]): Found[] {
-  const anchor = snapshotAnchor.mintFileAnchor(text)
   let remaining: Set<string> = new Set()
   for (const id of wanted) remaining.add(id)
   let found: Found[] = []
@@ -332,9 +283,9 @@ function queryMatches(tree: tsNative.Source, text: string, rel: string, query: s
     }
     const p = tsNative.position(tree, n.start)
     const endPos = tsNative.position(tree, n.end)
-    const s: Seen = { at: i, kind, start: n.start, end: n.end, startRow: p.line, startColumn: p.character, endRow: endPos.line, endColumn: endPos.character, synthetic: false }
+    const s: Seen = { at: i, kind, start: n.start, end: n.end }
     const name = verdict.name ?? ""
-    found.push({ match: { id, file: rel, range: { startLine: p.line + 1, startCol: p.character + 1, endLine: endPos.line + 1, endCol: endPos.character + 1 }, kind, text: length > MAX_MATCH_TEXT ? `${prefix(nodeText, MAX_MATCH_TEXT)}\u{2026}` : nodeText, context: `${name != "" ? `${name} \u{2014} ` : ""}${prefix(nodeText.split("\n")[0].trim(), 160)}`, anchor }, seen: s })
+    found.push({ match: { id, file: rel, range: { startLine: p.line + 1, startCol: p.character + 1, endLine: endPos.line + 1, endCol: endPos.character + 1 }, kind, text: length > MAX_MATCH_TEXT ? `${utf8.slice(nodeText, 0, MAX_MATCH_TEXT)}\u{2026}` : nodeText, context: `${name != "" ? `${name} \u{2014} ` : ""}${utf8.slice(nodeText.split("\n")[0].trim(), 0, 160)}` }, seen: s })
     if (wanted.length > 0 && remaining.size == 0) break
   }
   return found
@@ -407,13 +358,28 @@ function acquire(root: string): Compiler uses files, shell, network, clock fails
   return { root, session, parsed: new Map(), weight: 0 }
 }
 
-door function park(compiler: Compiler) uses shell, network {
+door function park(compiler: Compiler) uses shell, network, clock {
   let old = parked
   parked = compiler
+  if (!restingHelpers.parked("structure compiler", compiler.session.channel.child, () => rested())) {
+    let over = compiler
+    parked = null
+    rpcChild.close(over.session.channel)
+  }
   if (old == null) {
     return
   }
   rpcChild.close(old.session.channel)
+}
+
+door function rested(): bool uses shell {
+  const compiler = parked
+  parked = null
+  if (compiler == null) {
+    return false
+  }
+  shell.stop(compiler.session.channel.child)
+  return true
 }
 
 function nativeFile(root: string, fileName: string, text: string): Parsed uses files, shell, network, clock fails grammarFacility.Unavailable {
@@ -426,9 +392,9 @@ function nativeFile(root: string, fileName: string, text: string): Parsed uses f
   return parsed
 }
 
-function scan(root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails grammarFacility.Unavailable {
+function scan(root: string, sources: Source[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails grammarFacility.Unavailable {
   let compiler = acquire(root)
-  const result = scanWith(compiler, rels, query, limit) catch (e: lspServerManager.LspError) {
+  const result = scanWith(compiler, sources, query, limit) catch (e: lspServerManager.LspError) {
     rpcChild.close(compiler.session.channel)
     fail grammarFacility.Unavailable { note: e.message }
   }
@@ -436,10 +402,11 @@ function scan(root: string, rels: string[], query: structureContracts.StructureQ
   return result
 }
 
-function scanWith(mut compiler: Compiler, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails lspServerManager.LspError {
+function scanWith(mut compiler: Compiler, sources: Source[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails lspServerManager.LspError {
   const preToken = preFilterToken(query)
   let made: Scan = { matches: [], parsed: 0, parseFailures: [], truncated: false }
-  for (const rel of rels) {
+  const tree = judgedReads.tree(compiler.root)
+  for (const { rel, throughLink } of sources) {
     if (made.matches.length >= limit || made.parsed >= MAX_FILES_PARSED) {
       made.truncated = true
       break
@@ -447,7 +414,7 @@ function scanWith(mut compiler: Compiler, rels: string[], query: structureContra
     const full = paths.join(filesPath.style(), compiler.root, rel)
     let text = ""
     try {
-      text = files.read(full)
+      text = judgedFile.whole(judgedReads.inTree(tree, rel, throughLink)).text
     } catch (e: files.NotFound) {
       made.parseFailures.push({ file: rel, message: nodeFailure(false, "open", full) })
       continue
@@ -455,7 +422,7 @@ function scanWith(mut compiler: Compiler, rels: string[], query: structureContra
       made.parseFailures.push({ file: rel, message: nodeFailure(true, "open", full) })
       continue
     }
-    if (text.length > MAX_SOURCE_BYTES && units(text) > MAX_SOURCE_BYTES || (preToken != null && !text.includes(preToken))) {
+    if (text.length > MAX_SOURCE_BYTES && utf8.count(text) > MAX_SOURCE_BYTES || (preToken != null && !text.includes(preToken))) {
       continue
     }
     made.parsed += 1
@@ -471,15 +438,8 @@ function scanWith(mut compiler: Compiler, rels: string[], query: structureContra
   return made
 }
 
-door function parseErrorsOf(fileName: string, text: string): string[] uses files, shell, network, clock fails grammarFacility.Unavailable {
-  if (grammarEngine == null) {
-    grammarEngine = grammarFacility.loadGrammarEngine()
-  }
-  return parseErrorsWith(grammarEngine, fileName, text)
-}
-
-function parseErrorsWith(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string): string[] uses files, shell, network, clock fails grammarFacility.Unavailable {
-  return tsFacility.parseSource(engine, fileName, text).parseErrors
+function parseErrorsOf(fileName: string, text: string): string[] uses clock fails grammarFacility.Unavailable {
+  return tsFacility.parseSource(fileName, text).parseErrors
 }
 
 function plan(root: string, rel: string, text: string, query: structureContracts.StructureQuery, wanted: string[], transform: structureContracts.StructureTransform): Plan uses files, shell, network, clock fails grammarFacility.Unavailable {
@@ -509,40 +469,6 @@ function explain(root: string, rel: string, text: string, query: structureContra
     return { parseError: "", ancestry: chain }
   }
   return { parseError: "", ancestry: null }
-}
-
-door function blockAt(fileName: string, text: string, line: int): Opening uses files, shell, network, clock fails grammarFacility.Unavailable {
-  if (grammarEngine == null) {
-    grammarEngine = grammarFacility.loadGrammarEngine()
-  }
-  return blockWith(grammarEngine, fileName, text, line)
-}
-
-function blockWith(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string, line: int): Opening uses files, shell, network, clock fails grammarFacility.Unavailable {
-  const parsed = tsFacility.parseSource(engine, fileName, text)
-  let made: Opening = { parseError: parsed.parseErrors.length > 0 ? parsed.parseErrors[0] : "", opens: false, start: 0, end: 0, startLine: 0, endLine: 0, kind: "" }
-  if (made.parseError != "") {
-    return made
-  }
-  let stack = [0]
-  while (stack.length > 0) {
-    const i = stack[stack.length - 1]
-    stack.pop()
-    const s = seen(parsed.tree, i)
-    if (s != null) {
-      if (s.startRow + 1 == line) {
-        return { parseError: "", opens: true, start: s.start, end: s.end, startLine: s.startRow + 1, endLine: s.endRow + 1, kind: s.kind }
-      }
-      if (s.startRow + 1 > line) {
-        continue
-      }
-    }
-    const children = parsed.tree.nodes[i].children
-    for (let k = children.length - 1; k >= 0; k -= 1) {
-      stack.push(children[k])
-    }
-  }
-  return made
 }
 
 function queryJson(query: structureContracts.StructureQuery): string {
@@ -582,7 +508,7 @@ function queryJson(query: structureContracts.StructureQuery): string {
   return `{${fields.join(",")}}`
 }
 
-function runStructureQuery(root: string, query: structureContracts.StructureQuery): structureContracts.StructureQueryResult uses files, shell, network, clock fails grammarFacility.Unavailable {
+function runStructureQuery(root: string, query: structureContracts.StructureQuery): structureContracts.StructureQueryResult uses files, shell, network, clock, random fails grammarFacility.Unavailable {
   const started = clock.awake()
   const limit = math.min(math.max(query.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT)
   const discovered = discoverSourceFiles(root, query.files ?? null)
@@ -594,9 +520,10 @@ function runStructureQuery(root: string, query: structureContracts.StructureQuer
     root,
     scanned: discovered.scanned,
     parsed: made.parsed,
-    parseFailures: discovered.readFailures.concat(made.parseFailures).slice(0, 10),
+    parseFailures: discovered.readFailures.concat(made.parseFailures),
     matches: made.matches,
     truncated: discovered.truncatedWalk || made.truncated,
+    skippedDenied: discovered.skippedDenied,
     elapsedMs: clock.awake() - started
   }
 }

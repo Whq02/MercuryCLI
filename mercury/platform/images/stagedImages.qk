@@ -14,18 +14,13 @@ function folderOf(home: string, line: string): string uses files {
   return paths.join(filesPath.style(), imageStore.imageCacheDir(home), hash.sha256Hex(line))
 }
 
-function textField(value: json.Value, name: string): string | null {
-  const field = value[name]
-  return field != null && field.kind == "string" ? field.string : null
-}
-
 function stagedImageOf(block: json.Value): StagedImageBlock | null {
   const source = block["source"]
-  if (textField(block, "type") != "image" || textField(source, "type") != STAGED_IMAGE_SOURCE) {
+  if (wirecore.textOrNull(block, "type") != "image" || wirecore.textOrNull(source, "type") != STAGED_IMAGE_SOURCE) {
     return null
   }
-  const mediaType = textField(source, "media_type")
-  const sha = textField(source, "sha256")
+  const mediaType = wirecore.textOrNull(source, "media_type")
+  const sha = wirecore.textOrNull(source, "sha256")
   if (mediaType == null || sha == null || !regex.test(STAGED_IMAGE_SHA256, sha)) {
     return null
   }

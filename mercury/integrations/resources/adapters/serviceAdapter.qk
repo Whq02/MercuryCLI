@@ -1,19 +1,5 @@
 const ADAPTER: resourceContracts.ResourceAdapter = { kind: "service", describe: prompts.RESOURCE_SERVICE_DESCRIBE, resolve: (ref, _ctx) => resolveService(ref) }
 
-function serviceNamed(name: string): bool {
-  if (name == "" || name.length > 64) {
-    return false
-  }
-  for (let i = 0; i < name.length; i += 1) {
-    const c = name.charCodeAt(i)
-    const alnum = (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
-    if (i == 0 ? !alnum : !(alnum || c == 95 || c == 45)) {
-      return false
-    }
-  }
-  return true
-}
-
 function live(state: string): bool {
   return state == "ready" || state == "running" || state == "starting"
 }
@@ -22,7 +8,7 @@ function resolveService(ref: resourceContracts.ParsedRef): resourceContracts.Res
   if (!serviceContracts.servicesEnabled()) {
     return resourceContracts.missing("unavailable", prompts.RESOURCE_SERVICES_DISABLED)
   }
-  const cwd = processState.getOriginalCwd()
+  const cwd = filesCwd.getOriginalCwd()
   if (ref.id == "") {
     const listed = serviceManager.reconcileAllStrict(cwd)
     if (!listed.ok) {
@@ -34,8 +20,7 @@ function resolveService(ref: resourceContracts.ParsedRef): resourceContracts.Res
       if (live(r.state)) {
         liveCount += 1
       }
-      const pid = r.pid
-      children.push({ ref: resourceContracts.formatRef("service", r.spec.name), title: r.spec.name, summary: `${r.state}${pid != null && pid != 0 ? ` (pid ${pid})` : ""}` })
+      children.push({ ref: resourceContracts.formatRef("service", r.spec.name), title: r.spec.name, summary: `${r.state}${serviceContracts.shownPid(r)}` })
     }
     const unreadable = listed.unreadable
     let resource: resourceContracts.Resource = { ref: "mercury://service", kind: "service", title: prompts.RESOURCE_SERVICES_TITLE, summary: prompts.resourceServicesSummary(listed.records.length, liveCount, unreadable.length), mutable: true, children }
@@ -44,7 +29,7 @@ function resolveService(ref: resourceContracts.ParsedRef): resourceContracts.Res
     }
     return resourceContracts.found(resource)
   }
-  if (!serviceNamed(ref.id)) {
+  if (!serviceContracts.serviceNameValid(ref.id)) {
     return resourceContracts.missing("absent", prompts.resourceNoService(ref.id))
   }
   const loaded = serviceManager.reconcileRecordStrict(cwd, ref.id)
@@ -71,7 +56,7 @@ function resolveService(ref: resourceContracts.ParsedRef): resourceContracts.Res
     }
     return resourceContracts.found({ ref: `${ref.canonical}?child=logs`, kind: "service", title: `${record.spec.name} logs`, summary: `${logs.totalBytes} bytes \u{b7} cursor ${logs.nextCursor}${logs.eof ? " (end)" : ""}`, mutable: false, text: logs.lines.join("\n"), page: { cursor: logs.nextCursor, hasMore: !logs.eof, total: null } })
   }
-  const pid = record.pid
+  const pid = record.serverPid ?? record.pid
   const hasPid = pid != null && pid != 0
   let lines = [`command: ${record.spec.command} ${record.spec.args.join(" ")}`, `state: ${record.state}`]
   const lastExit = record.lastExitCode

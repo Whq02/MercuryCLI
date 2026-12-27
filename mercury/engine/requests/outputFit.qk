@@ -1,27 +1,37 @@
 const OUTPUT_FIT_HEADWAY_TOKENS = 1000
 const OUTPUT_FIT_FLOOR_TOKENS = 3000
+const CALL_ROOM_TOKENS = 20000
 
 type OutputFit = { tokens: int, asked: int, room: int, clamped: bool }
 
 type PromptRoom = { window: int, promptTokens: int }
+
+type CallRoom = { tokens: int, limit: int }
+
+function callRoomAt(window: int): int {
+  return min(CALL_ROOM_TOKENS, max(OUTPUT_FIT_FLOOR_TOKENS, window / 8))
+}
 
 function fitOutputTokens(asked: int, room: PromptRoom, least: int): OutputFit {
   const left = room.window - room.promptTokens - OUTPUT_FIT_HEADWAY_TOKENS
   if (asked <= 0 || room.window <= 0 || room.promptTokens <= 0 || asked <= left) {
     return { tokens: asked, asked, room: left, clamped: false }
   }
-  const tokens = min(asked, max(left, max(OUTPUT_FIT_FLOOR_TOKENS, least)))
+  const tokens = min(asked, max(left, max(callRoomAt(room.window), least)))
   return { tokens, asked, room: left, clamped: tokens < asked }
 }
 
 function promptRoomOf(history: dialog.Turn[], model: string, fixedTokens: int, resolved: int | null = null): PromptRoom uses files, shell {
   const window = resolved ?? factsCapabilities.getContextWindowForModel(model)
   const gauge = requestGauge.readRequestGauge(history, model)
-  if (gauge != null) {
+  if (gauge != null && gauge.source == "usage") {
     return { window, promptTokens: gauge.tokens }
   }
   const fill = messageContextFill.messageContextFillFor(history, model)
-  return { window, promptTokens: fill.source == "usage" ? fill.tokens : fill.tokens + fixedTokens }
+  if (fill.source == "usage") {
+    return { window, promptTokens: fill.tokens }
+  }
+  return { window, promptTokens: gauge == null ? fill.tokens + fixedTokens : gauge.tokens }
 }
 
 function outputRoomOf(history: dialog.Turn[], model: string, fixedTokens: int): int uses files, shell {
@@ -29,17 +39,21 @@ function outputRoomOf(history: dialog.Turn[], model: string, fixedTokens: int): 
   return room.window - room.promptTokens - OUTPUT_FIT_HEADWAY_TOKENS
 }
 
+function callRoomOf(history: dialog.Turn[], model: string, fixedTokens: int): CallRoom uses files, shell {
+  const room = promptRoomOf(history, model, fixedTokens)
+  return { tokens: room.promptTokens, limit: room.window - OUTPUT_FIT_HEADWAY_TOKENS - callRoomAt(room.window) }
+}
+
 function fitOutputTokensForRequest(asked: int, history: dialog.Turn[], model: string, fixedTokens: int, least: int, resolved: int | null = null): OutputFit uses files, shell {
   return fitOutputTokens(asked, promptRoomOf(history, model, fixedTokens, resolved), least)
 }
 
 function requestFixedTokens(request: dialog.Request): int {
-  let tools: string[] = []
-  for (const tool of request.tools) {
-    tools.push(`{"type":"function","function":{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"parameters":${tool.schema == "" ? "{}" : tool.schema}}}`)
-  }
-  const system = dialog.instructions(request)
-  return requestGauge.requestGaugeFixed(`[[${system == "" ? "" : `{"role":"system","content":${json.stringify(system)}}`}],[${tools.join(",")}]]`).tokens
+  return fixedPrefix.tokensOf("completions", request.systemPrompt, request.tools, () => {
+    const tools = request.tools.map(tool => `{"type":"function","function":{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"parameters":${tool.schema == "" ? "{}" : tool.schema}}}`)
+    const system = dialog.instructions(request)
+    return roughTokenEstimation.estimateContentTokens(`[[${system == "" ? "" : `{"role":"system","content":${json.stringify(system)}}`}],[${tools.join(",")}]]`)
+  })
 }
 
 function outputFitWords(fit: OutputFit, model: string): string {

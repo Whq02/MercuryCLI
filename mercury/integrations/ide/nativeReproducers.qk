@@ -1,5 +1,4 @@
 const IDENTIFIER = regex.compile("^[a-zA-Z_][a-zA-Z0-9_]*$", "")
-const WORD = regex.compile("[a-zA-Z0-9]+", "g")
 const LEADS_WITH_DIGIT = regex.compile("^[0-9]", "")
 const GO_TEST_FILE = regex.compile("^[^._].*_test\\.go$", "")
 const GO_COMMENTS = regex.compile("//[^\\n]*|/\\*[\\s\\S]*?\\*/", "g")
@@ -25,12 +24,8 @@ type Proposal = { content: string, refused: string }
 
 type Subject = { subject: string, refused: string }
 
-function words(name: string): string[] {
-  return regex.all(WORD, name).map(m => name.slice(m.start, m.end))
-}
-
 function nativeTestName(runner: NativeRunner, name: string): string | null {
-  const parts = words(name)
+  const parts = reproducers.wordsOf(name)
   if (parts.length == 0) {
     return null
   }
@@ -42,7 +37,7 @@ function nativeTestName(runner: NativeRunner, name: string): string | null {
 }
 
 function nativeReproducerFile(runner: NativeRunner, name: string, module: string, root: string): string | null uses files {
-  const stem = words(name).join("_").toLowerCase()
+  const stem = reproducers.wordsOf(name).join("_").toLowerCase()
   if (stem == "") {
     return null
   }

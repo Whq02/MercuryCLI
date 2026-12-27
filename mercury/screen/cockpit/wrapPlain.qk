@@ -33,12 +33,12 @@ function wrapPlain(text: string, width: int): string[] {
     }
     let line = ""
     for (const spaced of helmLanesModel.spacedWords(para)) {
-      const pieces = glyphs.displayWidth(spaced.word) > w ? breakWord(spaced.word, w) : [spaced.word]
+      const pieces = wrap.width(spaced.word) > w ? breakWord(spaced.word, w) : [spaced.word]
       let gap = spaced.gap
       for (const piece of pieces) {
         if (line == "") {
           line = piece
-        } else if (glyphs.displayWidth(line) + gap.length + glyphs.displayWidth(piece) <= w) {
+        } else if (wrap.width(line) + gap.length + wrap.width(piece) <= w) {
           line = `${line}${gap}${piece}`
         } else {
           out.push(line)

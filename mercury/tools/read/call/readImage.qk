@@ -1,29 +1,12 @@
 const IMAGE_TOKEN_BUDGET_DEFAULT = 25000
 
-const IMAGE_CAPTION_OCR_CEILING_MS = 3000
-
-const HEADER_BYTES = 65536
+const START_SHOWN = 48
 
 type Cropped = { box: int[], asked: int[], full: imageResizer.Size }
 
 type Cut = { buffer: string, full: imageResizer.Size, box: int[] }
 
 type ImageRead = { output: readSchema.Output, bytes: string, dimensions: imageResizer.ImageDimensions | null, cropped: Cropped | null }
-
-function toImageMime(mediaType: string): string {
-  const normalized = mediaType.startsWith("image/") ? mediaType : `image/${mediaType}`
-  switch (normalized) {
-    case "image/jpeg", "image/jpg":
-      return "image/jpeg"
-    case "image/png":
-      return "image/png"
-    case "image/gif":
-      return "image/gif"
-    case "image/webp":
-      return "image/webp"
-  }
-  return "image/png"
-}
 
 function boxWords(crop: int[]): string {
   let parts: string[] = []
@@ -47,89 +30,74 @@ function cropImageBuffer(buffer: string, crop: int[], filePath: string, scale: f
   if (crop[2] <= crop[0] || crop[3] <= crop[1]) {
     fail textLane.Failed { message: readResultText.cropInverted(box), modelMessage: readResultText.cropInverted(box, true) }
   }
-  const header = imageProcessorJs.imageDimensionsFromHeader(buffer)
-  if (header == null) {
+  const full = pictureFit.standingSize(buffer)
+  if (full == null) {
     fail textLane.Failed { message: readResultText.cropSizeUnknown(filePath, box), modelMessage: readResultText.cropSizeUnknown(filePath, box, true) }
   }
-  if (crop[0] >= header.width || crop[1] >= header.height) {
-    fail textLane.Failed { message: readResultText.cropOutside(box, header.width, header.height), modelMessage: readResultText.cropOutside(box, header.width, header.height, true) }
+  if (crop[0] >= full.width || crop[1] >= full.height) {
+    fail textLane.Failed { message: readResultText.cropOutside(box, full.width, full.height), modelMessage: readResultText.cropOutside(box, full.width, full.height, true) }
   }
   if (scale < 1.0) {
-    fail textLane.Failed { message: prompts.SCALE_AT_LEAST_ONE, modelMessage: readResultWords.SCALE_AT_LEAST_ONE.text }
+    fail textLane.Failed { message: prompts.SCALE_AT_LEAST_ONE, modelMessage: readResultWords.SCALE_AT_LEAST_ONE }
   }
-  const clamped = [crop[0], crop[1], min(crop[2], header.width), min(crop[3], header.height)]
+  const clamped = [crop[0], crop[1], min(crop[2], full.width), min(crop[3], full.height)]
   const cut = imageProcessor.cropAndScale(buffer, clamped, scale) catch (e: imageProcessor.ProcessorFault) {
     fail textLane.Failed { message: e.message }
   }
-  return { buffer: cut, full: { width: header.width, height: header.height }, box: clamped }
+  return { buffer: cut, full, box: clamped }
 }
 
-function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[], scale: float, model: string, seat: string | null): ImageRead uses files, shell fails textLane.Failed {
-  const job: readImageProcess.Job = { path: filePath, maxTokens, crop, scale, model }
-  return crop.length == 0 && sentAsItIs(job) ? readHere(job) : readImageProcess.readApart(job, seat)
+function readImageWithTokenBudget(file: judgedFile.File, maxTokens: int, crop: int[], scale: float, model: string, seat: string | null, role: imageResizer.ImageRole = "input", capped: bool = true): ImageRead uses files, shell fails textLane.Failed {
+  checkPicture(file)
+  const job: readImageProcess.Job = { path: file.path, place: file.place, maxTokens, crop, scale, model, role, capped }
+  return crop.length == 0 && sentAsItIs(file, job) ? readHere(file, job) : readImageProcess.readApart(file, job, seat)
 }
 
-function inputOptions(model: string): imageResizer.ResizeOptions {
-  return { model: model == "" ? null : model, imagesInRequest: 0, role: "input" }
-}
-
-function tokensOf(base64Length: int): int {
-  return (base64Length + 7) / 8
-}
-
-function sentAsItIs(job: readImageProcess.Job): bool uses files {
-  const facts = files.stat(job.path) catch { return false }
-  const head = files.part(job.path, 0, HEADER_BYTES) catch { return false }
-  const size = imageResizer.readDimensions(head)
-  if (size == null || tokensOf(imageResizer.base64LengthOf(facts.size)) > job.maxTokens) {
-    return false
+function checkPicture(file: judgedFile.File) fails textLane.Failed {
+  if (file.stat.size == 0) {
+    fail textLane.Failed { message: readResultText.emptyImageFile(file.path), modelMessage: readResultText.emptyImageFile(file.path, true) }
   }
-  const caps = imageResizer.resolveCaps(inputOptions(job.model))
-  return facts.size <= caps.rawBytes && imageResizer.fitDimensions(size.width, size.height, caps) == null
+  if (tools.media(file.head) == "" && imageResizer.readDimensions(file.head) == null && pictureFit.systemKind(file.head) == "") {
+    const start = plainStart(file.head)
+    fail textLane.Failed { message: readResultText.notAnImage(file.path, start), modelMessage: readResultText.notAnImage(file.path, start, true) }
+  }
 }
 
-function readHere(job: readImageProcess.Job): ImageRead uses files, shell fails textLane.Failed {
-  const filePath = job.path
-  const maxTokens = job.maxTokens
-  const crop = job.crop
-  const rawBuffer = files.read(filePath) catch {
-    fail textLane.Failed { message: readResultText.emptyImageFile(filePath), modelMessage: readResultText.emptyImageFile(filePath, true) }
+function plainStart(head: string): string {
+  let shown = ""
+  for (let at = 0; at < head.length && at < START_SHOWN; at += 1) {
+    const code = head.charCodeAt(at)
+    shown += code >= 32 && code < 127 ? head[at] : "."
   }
-  if (rawBuffer.length == 0) {
-    fail textLane.Failed { message: readResultText.emptyImageFile(filePath), modelMessage: readResultText.emptyImageFile(filePath, true) }
-  }
-  let buffer = rawBuffer
+  return shown
+}
+
+function sizeOptions(job: readImageProcess.Job): imageResizer.ResizeOptions {
+  return { model: job.model == "" ? null : job.model, imagesInRequest: 0, role: job.role, firstLook: job.crop.length == 0 }
+}
+
+function mostBytes(job: readImageProcess.Job): int | null {
+  return job.capped ? pictureFit.RESULT_BYTES : null
+}
+
+function sentAsItIs(file: judgedFile.File, job: readImageProcess.Job): bool {
+  const size = imageResizer.readDimensions(file.head)
+  const caps = imageResizer.resolveCaps(sizeOptions(job))
+  return size != null && file.stat.size <= min(caps.rawBytes, mostBytes(job) ?? caps.rawBytes) && !pictureFit.needsCoding(file.head, caps) && imageResizer.patchCountOf(size.width, size.height, pictureFit.TOKEN_PATCH) <= job.maxTokens
+}
+
+function readHere(file: judgedFile.File, job: readImageProcess.Job): ImageRead uses files, shell fails textLane.Failed {
+  let buffer = pictureFit.readable(judgedFile.whole(file).text)
   let cropped: Cropped | null = null
-  if (crop.length > 0) {
-    const cut = cropImageBuffer(rawBuffer, crop, filePath, job.scale)
+  if (job.crop.length > 0) {
+    const cut = cropImageBuffer(buffer, job.crop, file.path, job.scale)
     buffer = cut.buffer
-    cropped = { box: cut.box, full: cut.full, asked: cut.box == crop ? [] : crop }
+    cropped = { box: cut.box, full: cut.full, asked: cut.box == job.crop ? [] : job.crop }
   }
-  const originalSize = buffer.length
-  const detected = imageResizer.detectImageFormatFromBuffer(buffer)
-  const ext = detected.slice(6)
-  let resized: imageResizer.ResizeResult = { buffer, mediaType: ext, dimensions: null }
-  try {
-    resized = nativeImage.fitted(buffer, ext, inputOptions(job.model))
-  } catch (e: imageResizer.ImageResizeError) {
+  const sent = pictureFit.forModel(buffer, sizeOptions(job), mostBytes(job), job.maxTokens) catch (e: imageResizer.ImageResizeError) {
     fail textLane.Failed { message: e.message }
   }
-  const base64 = wirebase64.encodeText(resized.buffer)
-  const resizedMime = toImageMime(resized.mediaType)
-  if (tokensOf(base64.length) <= maxTokens) {
-    return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: resized.dimensions }, bytes: resized.buffer, dimensions: resized.dimensions, cropped }
-  }
-  try {
-    const compressed = imageResizer.compressImageBufferWithTokenLimit(resized.buffer, maxTokens, resizedMime)
-    return { output: { type: "image", base64: compressed.base64, media: compressed.mediaType, originalSize, caption: "", dimensions: null }, bytes: textOf(wirebase64.decode(compressed.base64) ?? []), dimensions: null, cropped }
-  } catch (e: imageResizer.ImageResizeError) {
-  }
-  try {
-    const fallback = imageProcessor.encodeJpeg(imageProcessor.resizeInside(imageProcessor.decodeImage(buffer), 400, 400), 20)
-    return { output: { type: "image", base64: wirebase64.encodeText(fallback), media: imageResizer.detectImageFormatFromBuffer(fallback), originalSize, caption: "", dimensions: null }, bytes: fallback, dimensions: null, cropped }
-  } catch (e: imageProcessor.ProcessorFault) {
-  }
-  return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: null }, bytes: resized.buffer, dimensions: null, cropped }
+  return { output: { type: "image", base64: wirebase64.encodeText(sent.buffer), media: `image/${sent.mediaType}`, originalSize: buffer.length, caption: "", dimensions: sent.dimensions }, bytes: sent.buffer, dimensions: sent.dimensions, cropped }
 }
 
 function imageReadCaptions(resolvedPath: string, dimensions: imageResizer.ImageDimensions | null, cropped: Cropped | null, scale: float, model?: bool): string[] {
@@ -144,43 +112,50 @@ function imageReadCaptions(resolvedPath: string, dimensions: imageResizer.ImageD
     if (meta != "") {
       captions.push(meta)
     }
+    if (dimensions.displayWidth != dimensions.originalWidth || dimensions.displayHeight != dimensions.originalHeight) {
+      captions.push(readResultWords.CROP_FOR_DETAIL)
+    }
   }
   return captions
 }
 
-function recogniseImageCaption(bytes: string): string uses files, shell, random {
-  const recognised = ocr.recogniseImage(bytes, IMAGE_CAPTION_OCR_CEILING_MS)
-  return recognised.ok && recognised.text.trim() != "" ? ocr.renderOcr(recognised) : ""
+function modelCaption(dimensions: imageResizer.ImageDimensions | null, cropped: Cropped | null, today: string): string {
+  const width = dimensions?.originalWidth ?? 0
+  const height = dimensions?.originalHeight ?? 0
+  const shownWidth = dimensions?.displayWidth ?? 0
+  const shownHeight = dimensions?.displayHeight ?? 0
+  if (width == 0 || height == 0 || shownWidth == 0 || shownHeight == 0) {
+    return today
+  }
+  const colour = dimensions?.clearParts
+  const clear = colour == null ? "" : resultText.fill(readResultWords.PICTURE_CLEAR, [["colour", colour]])
+  if (cropped != null) {
+    const box = cropped.box
+    const x = factorOf(box[2] - box[0], shownWidth)
+    const y = factorOf(box[3] - box[1], shownHeight)
+    const asked = cropped.asked.length == 0 ? "" : ` ${boxWords(box)}`
+    return `${resultText.fill(readResultWords.PICTURE_CROP, [["box", asked], ["width", `${cropped.full.width}`], ["height", `${cropped.full.height}`], ["x", x == "1" ? "" : x], ["left", `${box[0]}`], ["y", y == "1" ? "" : y], ["top", `${box[1]}`]])}${clear}`
+  }
+  if (width == shownWidth && height == shownHeight) {
+    return `${width}x${height} px${clear}`
+  }
+  return `${resultText.fill(readResultWords.PICTURE_SHOWN, [["width", `${width}`], ["height", `${height}`], ["factor", factorOf(max(width, height), max(shownWidth, shownHeight))]])}${clear}`
 }
 
-function readImageLane(resolvedPath: string, keyPath: string, input: readSchema.Input, seat: string, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses files, shell, random fails textLane.Failed {
-  const read = readImageWithTokenBudget(resolvedPath, declared.maxTokens > 0 ? declared.maxTokens : IMAGE_TOKEN_BUDGET_DEFAULT, readSchema.selectedCrop(input.crop), input.scale ?? 1.0, model, seat)
-  if (!target.isRemotePath(keyPath)) {
-    nestedInstructions.trigger(seat, keyPath)
+function factorOf(original: float, shown: float): string {
+  const factor = imageResizer.fixed2(original / shown)
+  return factor.endsWith(".00") ? factor.slice(0, factor.length - 3) : factor
+}
+
+function readImageLane(file: judgedFile.File, input: readSchema.Input, seat: string, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses clock, files, shell, random fails textLane.Failed {
+  const read = readImageWithTokenBudget(file, declared.maxTokens > 0 ? declared.maxTokens : IMAGE_TOKEN_BUDGET_DEFAULT, readSchema.selectedCrop(input.crop), input.scale ?? 1.0, model, seat, declared.pictures ?? "tool-result", declared.pictures == null)
+  if (!target.isRemotePath(file.path)) {
+    nestedInstructions.trigger(seat, file.path)
   }
-  let captions = imageReadCaptions(resolvedPath, read.dimensions, read.cropped, input.scale ?? 1.0)
   const data = read.output
   if (data.type != "image") {
     return data
   }
-  const words = recogniseImageCaption(read.bytes)
-  if (words != "") {
-    captions.push(words)
-  }
-  const caption = captions.join("\n")
-  if (read.cropped == null) return { ...data, caption }
-  let notes = imageReadCaptions(resolvedPath, read.dimensions, read.cropped, input.scale ?? 1.0, true)
-  if (words != "") notes.push(words)
-  return { ...data, caption, modelCaption: notes.join("\n") }
-}
-
-function textOf(bytes: int[]): string {
-  let parts: string[] = []
-  let at = 0
-  while (at < bytes.length) {
-    const end = math.min(bytes.length, at + 4096)
-    parts.push(String.fromCharCode(...bytes.slice(at, end)))
-    at = end
-  }
-  return parts.join("")
+  const caption = imageReadCaptions(file.path, read.dimensions, read.cropped, input.scale ?? 1.0).join("\n")
+  return { ...data, caption, modelCaption: modelCaption(read.dimensions, read.cropped, caption) }
 }

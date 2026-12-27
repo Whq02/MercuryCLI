@@ -1,4 +1,4 @@
-type QuiescenceRequest = { subtype: "quiesce", action: string, token: string }
+type QuiescenceRequest = { action: string, token: string }
 
 type QuiescenceAnswer = { ok: bool, token: string, phase: "prepared" | "committed" | "cancelled" | "", reason: string }
 
@@ -52,10 +52,6 @@ function refusedAnswer(token: string, reason: string): QuiescenceAnswer {
 
 door function quiescence(): Quiescence {
   return runner
-}
-
-door function committed(): bool {
-  return runner.committedToken != null
 }
 
 door function invalidate(): bool {
@@ -232,7 +228,7 @@ function cancel(short: string, token: string, reason: string, effects: FenceEffe
   const commitSent = fenceOf(short).phase == "committing"
   let confirmed = false
   try {
-    const answer = effects.request({ subtype: "quiesce", action: "cancel", token })
+    const answer = effects.request({ action: "cancel", token })
     confirmed = answer.ok && answer.token == token && answer.phase == "cancelled"
   } catch (e: peer.PeerClosed) {
     confirmed = false
@@ -290,7 +286,7 @@ function run(short: string, token: string, effects: FenceEffects): RetirementRes
   }
   let prepared: QuiescenceAnswer = refusedAnswer(token, "")
   try {
-    prepared = effects.request({ subtype: "quiesce", action: "prepare", token })
+    prepared = effects.request({ action: "prepare", token })
   } catch (e: peer.PeerClosed) {
     return cancel(short, token, `retirement not confirmed: ${e.method}: the peer closed (${e.reason})`, effects)
   } catch (e: peer.PeerDeadline) {
@@ -321,7 +317,7 @@ function run(short: string, token: string, effects: FenceEffects): RetirementRes
   effects.expectExit(true)
   let committedAnswer: QuiescenceAnswer = refusedAnswer(token, "")
   try {
-    committedAnswer = effects.request({ subtype: "quiesce", action: "commit", token })
+    committedAnswer = effects.request({ action: "commit", token })
   } catch (e: peer.PeerClosed) {
     return cancel(short, token, `retirement not confirmed: ${e.method}: the peer closed (${e.reason})`, effects)
   } catch (e: peer.PeerDeadline) {

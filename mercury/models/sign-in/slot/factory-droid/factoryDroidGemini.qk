@@ -1,13 +1,9 @@
 const LEVELS: Map<string, string> = { low: "LOW", medium: "MEDIUM", high: "HIGH" }
 
-function rowsOf(value: json.Value): json.Value[] {
-  return value != null && value.kind == "list" ? value.list : []
-}
-
 function droidBody(body: Map<string, json.Value>, model: string, effort: string | null): Map<string, json.Value> {
   const asked: json.Value = { kind: "map", map: body }
   let said: string[] = [factoryDroidTurn.DROID]
-  for (const part of rowsOf(wirecore.at(wirecore.at(asked, "systemInstruction"), "parts"))) {
+  for (const part of jsonvalue.listOf(wirecore.at(wirecore.at(asked, "systemInstruction"), "parts"))) {
     const text = wirecore.at(part, "text")
     if (text == null || text.kind != "string") {
       continue
@@ -25,9 +21,9 @@ function droidBody(body: Map<string, json.Value>, model: string, effort: string 
   }
   generation.set("thinkingConfig", { kind: "map", map: { includeThoughts: true, thinkingLevel: LEVELS.get(effort ?? "") ?? "HIGH" } })
   let tools: json.Value[] = []
-  for (const tool of rowsOf(wirecore.at(asked, "tools"))) {
+  for (const tool of jsonvalue.listOf(wirecore.at(asked, "tools"))) {
     let declared: json.Value[] = []
-    for (const declaration of rowsOf(wirecore.at(tool, "functionDeclarations"))) {
+    for (const declaration of jsonvalue.listOf(wirecore.at(tool, "functionDeclarations"))) {
       let row: Map<string, json.Value> = new Map()
       if (declaration != null && declaration.kind == "map") {
         for (const [key, value] of declaration.map) {
@@ -61,5 +57,5 @@ function effortOf(body: Map<string, json.Value>): string | null {
 }
 
 function answered(body: Map<string, json.Value>): bool {
-  return rowsOf(wirecore.at({ kind: "map", map: body }, "contents")).some(row => wirecore.text(row, "role") == "model")
+  return jsonvalue.listOf(wirecore.at({ kind: "map", map: body }, "contents")).some(row => wirecore.text(row, "role") == "model")
 }

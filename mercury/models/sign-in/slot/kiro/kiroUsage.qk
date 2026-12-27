@@ -1,0 +1,31 @@
+function counted(row: json.Value, key: string): float | null {
+  return providerUsageSlots.amount(row, `${key}WithPrecision`) ?? providerUsageSlots.amount(row, key)
+}
+
+function read(run: slotSignIn.Run, login: slotSignIn.Login, now: int): providerUsageSlots.SlotRead | null uses files, random, network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const stated = login.fields?.get("region")
+  const region = kiroAddresses.isRegion(stated) ? stated ?? "" : kiroAddresses.BUILDER_ID_REGION
+  const profile = login.fields?.get("profileArn") ?? ""
+  const body = `{"origin":"KIRO_CLI"${profile == "" ? "" : `,"profileArn":${wirecore.quote(profile)}`},"resourceType":"AGENTIC_REQUEST"}`
+  const page = kiroManagement.call(run, region, login.accessToken, "GetUsageLimits", body, slotClientRelease.releaseOf("kiro", login))
+  const plan = wirecore.list(page, "usageBreakdownList").find(row => wirecore.text(row, "resourceType") == "CREDIT")
+  const used = counted(plan, "currentUsage")
+  const granted = counted(plan, "usageLimit")
+  if (used == null || granted == null) {
+    return null
+  }
+  const title = wirecore.text(wirecore.at(page, "subscriptionInfo"), "subscriptionTitle").toLowerCase()
+  const ends = providerUsageSlots.instant(plan, "nextDateReset") ?? providerUsageSlots.instant(page, "nextDateReset")
+  let left = Math.max(0.0, granted - used)
+  for (const row of wirecore.list(plan, "bonuses")) {
+    if (wirecore.text(row, "status") == "ACTIVE") {
+      left += Math.max(0.0, (counted(row, "usageLimit") ?? 0.0) - (counted(row, "currentUsage") ?? 0.0))
+    }
+  }
+  const compact = textFormat.formatNumber(Math.floor(left))
+  return {
+    windows: [providerUsageSlots.window("month", "month", granted > 0.0 ? usagePercent.ofShare(used / granted) : 100.0, ends, now, "endpoint")],
+    tier: title.startsWith("kiro ") ? strings.capitalize(title.slice(5)) : null,
+    credits: { state: "reported", display: `${compact} credits left`, compact, observedAtMs: now, source: "endpoint" }
+  }
+}

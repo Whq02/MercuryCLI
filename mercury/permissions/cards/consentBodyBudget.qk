@@ -3,9 +3,9 @@ const CONSENT_BODY_MIN_ROWS = 6
 const CONSENT_CARD_CHROME_COLUMNS = 4
 const CUT_MARK = "\u{2026}"
 
-type BoundedLines = { lines: string[], hiddenLines: int, cut: bool }
+type BoundedLines = { lines: string[], hiddenLines: int }
 
-type BoundedHunks = { hunks: diff.StructuredPatchHunk[], hiddenLines: int, cut: bool }
+type BoundedHunks = { hunks: diff.StructuredPatchHunk[], hiddenLines: int }
 
 function consentBodyBudget(termRows: int): int {
   return max(CONSENT_BODY_MIN_ROWS, termRows - CONSENT_CHROME_ROWS)
@@ -50,7 +50,7 @@ function cutToRows(line: string, paintWidth: int, rows: int): string {
 
 function boundLines(lines: string[], paintWidth: int, budgetRows: int | null): BoundedLines {
   if (budgetRows == null) {
-    return { lines, hiddenLines: 0, cut: false }
+    return { lines, hiddenLines: 0 }
   }
   let kept: string[] = []
   let left = budgetRows
@@ -63,11 +63,11 @@ function boundLines(lines: string[], paintWidth: int, budgetRows: int | null): B
     }
     if (left > 0) {
       kept.push(cutToRows(lines[i], paintWidth, left))
-      return { lines: kept, hiddenLines: lines.length - i, cut: true }
+      return { lines: kept, hiddenLines: lines.length - i }
     }
-    return { lines: kept, hiddenLines: lines.length - i, cut: false }
+    return { lines: kept, hiddenLines: lines.length - i }
   }
-  return { lines: kept, hiddenLines: 0, cut: false }
+  return { lines: kept, hiddenLines: 0 }
 }
 
 function splitHunkLine(raw: string): [string, string] {
@@ -77,7 +77,7 @@ function splitHunkLine(raw: string): [string, string] {
 
 function boundHunks(hunks: diff.StructuredPatchHunk[], paintWidth: int, budgetRows: int | null): BoundedHunks {
   if (budgetRows == null) {
-    return { hunks, hiddenLines: 0, cut: false }
+    return { hunks, hiddenLines: 0 }
   }
   let kept: diff.StructuredPatchHunk[] = []
   let left = budgetRows
@@ -108,11 +108,11 @@ function boundHunks(hunks: diff.StructuredPatchHunk[], paintWidth: int, budgetRo
       if (lines.length > 0) {
         kept.push({ ...hunk, lines })
       }
-      return { hunks: kept, hiddenLines: total - whole, cut }
+      return { hunks: kept, hiddenLines: total - whole }
     }
     kept.push(hunk)
   }
-  return { hunks: kept, hiddenLines: 0, cut: false }
+  return { hunks: kept, hiddenLines: 0 }
 }
 
 function totalHunkRows(hunks: diff.StructuredPatchHunk[], paintWidth: int): int {

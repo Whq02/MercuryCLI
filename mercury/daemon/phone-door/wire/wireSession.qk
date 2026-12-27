@@ -1,5 +1,3 @@
-const PARTIAL_TYPES = ["block_start", "text_delta", "reasoning_delta", "tool_input_delta", "retracted"]
-
 function sentPrompt(): wireShape.Shape {
   return wireShape.foreign("a prompt row with a UUID for its id, its content and the time it was sent", "sentPrompt")
 }
@@ -16,8 +14,8 @@ function wholeRow(): wireShape.Shape {
   return wireShape.foreign("a session row with a type, a seq, a session_id and a timestamp", "wholeRow")
 }
 
-function partialRow(): wireShape.Shape {
-  return wireShape.foreign("a partial row with a type, a seq, a session_id and a timestamp", "partialRow")
+function picture(): wireShape.Shape {
+  return wireShape.record([wireShape.field("id", wireShape.id()), wireShape.field("width", wireShape.count()), wireShape.field("height", wireShape.count()), wireShape.field("clear", wireShape.flag())])
 }
 
 function settler(): wireShape.Shape {
@@ -31,7 +29,7 @@ function settler(): wireShape.Shape {
 
 function entry(): wireShape.Shape {
   return wireShape.variants("is", [
-    wireShape.arm("row", [wireShape.field("row", wholeRow())]),
+    wireShape.arm("row", [wireShape.field("row", wholeRow()), wireShape.field("pictures", wireShape.maybe(wireShape.listOf(picture())))]),
     wireShape.arm("queued", [wireShape.field("prompt", sentPrompt())]),
     wireShape.arm("prompt", [wireShape.field("prompt", sentPrompt())]),
     wireShape.arm("withdrawn", [wireShape.field("id", wireShape.text()), wireShape.field("why", wireShape.oneOf(["taken_back", "ended"]))]),
@@ -52,8 +50,4 @@ function wordsOf(prompt: json.Value): string {
     }
   }
   return words.join(" ")
-}
-
-function blocksOf(content: json.Value): json.Value[] {
-  return content != null && content.kind == "list" ? content.list : []
 }

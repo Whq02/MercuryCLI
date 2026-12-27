@@ -10,7 +10,7 @@ const REVISION = regex.compile("\\A[a-f0-9]{40}\\z", "")
 const RECIPE_ID = regex.compile("\\A[A-Za-z0-9._-]{1,128}\\z", "")
 const PLATFORM = regex.compile("\\A[a-z0-9]+-[a-z0-9]+\\z", "")
 
-type MediaFile = { path: string, bytes: int, repo?: string, source?: string, sha256?: string, url?: string, revision?: string, row: json.Value }
+type MediaFile = { path: string, bytes: int, repo?: string, source?: string, sha256?: string, url?: string }
 
 type MediaControl = { family: "sd1" | "sdxl", kind: string }
 
@@ -20,7 +20,6 @@ type MediaModel = {
   license: string,
   recipe?: string,
   steps: int,
-  multiple: int,
   control?: MediaControl,
   upscaler?: { scale: int },
   width?: int,
@@ -36,18 +35,15 @@ type MediaModel = {
   paramsBackend?: string,
   checkpoint?: { bytes?: int },
   slots: Map<string, string>,
-  row: json.Value,
 }
 
-type RuntimeFile = { asset: string, bytes: int, sha256: string }
+type RuntimeFile = { bytes: int }
 
-type RuntimeVariant = { variant: string, binary: string, files: RuntimeFile[], source?: { revision: string, fallback: string } }
+type RuntimeVariant = { variant: string, files: RuntimeFile[], source?: { revision: string, fallback: string } }
 
-type MediaRuntime = { tag: string, families: string[], componentFamilies: string[], platforms: Map<string, RuntimeVariant[]>, row: json.Value }
+type MediaRuntime = { tag: string, families: string[], componentFamilies: string[], platforms: Map<string, RuntimeVariant[]> }
 
-type RecipeSlot = { id: string, required: bool }
-
-type MediaRecipe = { id: string, slots: RecipeSlot[], checkpoint?: { recipe: string, layout: string }, row: json.Value }
+type MediaRecipe = { id: string, checkpoint?: { recipe: string, layout: string } }
 
 type MediaCatalogue = { runtime: MediaRuntime, models: MediaModel[], files: MediaFile[], recipes: MediaRecipe[] }
 
@@ -55,10 +51,6 @@ type Reading = { issues: string[] }
 
 function bad(mut r: Reading, path: string, message: string) {
   r.issues.push(`${path}: ${message}`)
-}
-
-function received(value: json.Value): string {
-  return mediaConfig.received(value)
 }
 
 function textAt(mut r: Reading, row: json.Value, path: string, key: string, required: bool): string | null {
@@ -70,7 +62,7 @@ function textAt(mut r: Reading, row: json.Value, path: string, key: string, requ
     return null
   }
   if (value.kind != "string") {
-    bad(r, `${path}.${key}`, `Invalid input: expected string, received ${received(value)}`)
+    bad(r, `${path}.${key}`, `Invalid input: expected string, received ${jsonvalue.kindName(value)}`)
     return null
   }
   return value.string
@@ -101,7 +93,7 @@ function positive(mut r: Reading, row: json.Value, path: string, key: string, re
     return null
   }
   if (value.kind != "int") {
-    bad(r, `${path}.${key}`, `Invalid input: expected ${value.kind == "decimal" ? "int" : "number"}, received ${received(value)}`)
+    bad(r, `${path}.${key}`, `Invalid input: expected ${value.kind == "decimal" ? "int" : "number"}, received ${jsonvalue.kindName(value)}`)
     return null
   }
   if (value <= 0) {
@@ -119,7 +111,7 @@ function listAt(mut r: Reading, row: json.Value, path: string, key: string, requ
     return []
   }
   if (value.kind != "list") {
-    bad(r, `${path}.${key}`, `Invalid input: expected array, received ${received(value)}`)
+    bad(r, `${path}.${key}`, `Invalid input: expected array, received ${jsonvalue.kindName(value)}`)
     return []
   }
   return value.list
@@ -128,7 +120,7 @@ function listAt(mut r: Reading, row: json.Value, path: string, key: string, requ
 function objectAt(mut r: Reading, row: json.Value, path: string, key: string): json.Value {
   const value = wirecore.at(row, key)
   if (value != null && value.kind != "map") {
-    bad(r, `${path}.${key}`, `Invalid input: expected object, received ${received(value)}`)
+    bad(r, `${path}.${key}`, `Invalid input: expected object, received ${jsonvalue.kindName(value)}`)
     return null
   }
   return value
@@ -136,7 +128,7 @@ function objectAt(mut r: Reading, row: json.Value, path: string, key: string): j
 
 function fileOf(mut r: Reading, row: json.Value, path: string): MediaFile | null {
   if (row == null || row.kind != "map") {
-    bad(r, path, `Invalid input: expected object, received ${received(row)}`)
+    bad(r, path, `Invalid input: expected object, received ${jsonvalue.kindName(row)}`)
     return null
   }
   const at = filled(r, row, path, "path", true)
@@ -145,16 +137,15 @@ function fileOf(mut r: Reading, row: json.Value, path: string): MediaFile | null
   const source = textAt(r, row, path, "source", false)
   const sha256 = matching(r, row, path, "sha256", DIGEST, false)
   const url = wirecore.at(row, "url")
-  const revision = wirecore.at(row, "revision")
   if (at == null || bytes == null) {
     return null
   }
-  return { path: at, bytes, repo, source, sha256, url: url != null && url.kind == "string" ? url.string : null, revision: revision != null && revision.kind == "string" ? revision.string : null, row }
+  return { path: at, bytes, repo, source, sha256, url: url != null && url.kind == "string" ? url.string : null }
 }
 
 function modelOf(mut r: Reading, row: json.Value, path: string, custom: bool): MediaModel | null {
   if (row == null || row.kind != "map") {
-    bad(r, path, `Invalid input: expected object, received ${received(row)}`)
+    bad(r, path, `Invalid input: expected object, received ${jsonvalue.kindName(row)}`)
     return null
   }
   const id = matching(r, row, path, "id", MODEL_ID, true)
@@ -194,7 +185,7 @@ function modelOf(mut r: Reading, row: json.Value, path: string, custom: bool): M
   if (upscalerRow != null) {
     const scale = wirecore.at(upscalerRow, "scale")
     if (scale == null || scale.kind != "int") {
-      bad(r, `${path}.upscaler.scale`, `Invalid input: expected number, received ${received(scale)}`)
+      bad(r, `${path}.upscaler.scale`, `Invalid input: expected number, received ${jsonvalue.kindName(scale)}`)
     } else if (scale < 2) {
       bad(r, `${path}.upscaler.scale`, "Too small: expected number to be >=2")
     } else {
@@ -206,7 +197,7 @@ function modelOf(mut r: Reading, row: json.Value, path: string, custom: bool): M
   if (seconds != null) {
     const figure = seconds.kind == "int" ? float(`${seconds}`) : seconds.kind == "decimal" ? float(seconds.literal) : null
     if (figure == null || isNaN(figure) || figure < 0) {
-      bad(r, `${path}.secondsPerImage`, `Invalid input: expected number, received ${received(seconds)}`)
+      bad(r, `${path}.secondsPerImage`, `Invalid input: expected number, received ${jsonvalue.kindName(seconds)}`)
     } else {
       secondsPerImage = figure
     }
@@ -223,7 +214,7 @@ function modelOf(mut r: Reading, row: json.Value, path: string, custom: bool): M
   } else {
     for (const [key, value] of slotRow.map) {
       if (value == null || value.kind != "string") {
-        bad(r, `${path}.slots.${key}`, `Invalid input: expected string, received ${received(value)}`)
+        bad(r, `${path}.slots.${key}`, `Invalid input: expected string, received ${jsonvalue.kindName(value)}`)
       } else {
         slots.set(key, value.string)
       }
@@ -245,28 +236,25 @@ function modelOf(mut r: Reading, row: json.Value, path: string, custom: bool): M
   if (id == null || (kind != "image" && kind != "video") || steps == null || multiple == null) {
     return null
   }
-  return { id, kind: kind == "image" ? "image" : "video", license, recipe, steps, multiple, control, upscaler, width, height, fps, frames, downsize, residentBytes, peakBytes, peakMetalBytes, secondsPerImage, licenseNotice, paramsBackend, checkpoint, slots, row }
+  return { id, kind: kind == "image" ? "image" : "video", license, recipe, steps, control, upscaler, width, height, fps, frames, downsize, residentBytes, peakBytes, peakMetalBytes, secondsPerImage, licenseNotice, paramsBackend, checkpoint, slots }
 }
 
 function recipeOf(mut r: Reading, row: json.Value, path: string): MediaRecipe | null {
   if (row == null || row.kind != "map") {
-    bad(r, path, `Invalid input: expected object, received ${received(row)}`)
+    bad(r, path, `Invalid input: expected object, received ${jsonvalue.kindName(row)}`)
     return null
   }
   const id = matching(r, row, path, "id", RECIPE_ID, true)
-  let slots: RecipeSlot[] = []
   const given = listAt(r, row, path, "slots", true)
   if (given.length == 0 && wirecore.at(row, "slots") != null) {
     bad(r, `${path}.slots`, "Too small: expected array to have >=1 items")
   }
   for (let i = 0; i < given.length; i += 1) {
     const slot = given[i]
-    const slotId = filled(r, slot, `${path}.slots.${i}`, "id", true)
+    filled(r, slot, `${path}.slots.${i}`, "id", true)
     const required = wirecore.at(slot, "required")
     if (required == null || required.kind != "bool") {
-      bad(r, `${path}.slots.${i}.required`, `Invalid input: expected boolean, received ${received(required)}`)
-    } else if (slotId != null) {
-      slots.push({ id: slotId, required: required.bool })
+      bad(r, `${path}.slots.${i}.required`, `Invalid input: expected boolean, received ${jsonvalue.kindName(required)}`)
     }
   }
   let checkpoint: { recipe: string, layout: string } | null = null
@@ -278,7 +266,7 @@ function recipeOf(mut r: Reading, row: json.Value, path: string): MediaRecipe | 
       checkpoint = { recipe, layout }
     }
   }
-  return id == null ? null : { id, slots, checkpoint, row }
+  return id == null ? null : { id, checkpoint }
 }
 
 function recipeIds(mut r: Reading, row: json.Value, path: string, key: string): string[] {
@@ -287,7 +275,7 @@ function recipeIds(mut r: Reading, row: json.Value, path: string, key: string): 
   for (let i = 0; i < given.length; i += 1) {
     const value = given[i]
     if (value == null || value.kind != "string" || !regex.test(RECIPE_ID, value.string)) {
-      bad(r, `${path}.${key}.${i}`, value != null && value.kind == "string" ? "Invalid string: must match pattern" : `Invalid input: expected string, received ${received(value)}`)
+      bad(r, `${path}.${key}.${i}`, value != null && value.kind == "string" ? "Invalid string: must match pattern" : `Invalid input: expected string, received ${jsonvalue.kindName(value)}`)
     } else {
       out.push(value.string)
     }
@@ -299,7 +287,7 @@ function runtimeFileOf(mut r: Reading, row: json.Value, path: string): RuntimeFi
   const asset = matching(r, row, path, "asset", ASSET, true)
   const bytes = positive(r, row, path, "bytes", true)
   const sha256 = matching(r, row, path, "sha256", ANY_DIGEST, true)
-  return asset == null || bytes == null || sha256 == null ? null : { asset, bytes, sha256 }
+  return asset == null || bytes == null || sha256 == null ? null : { bytes }
 }
 
 function variantOf(mut r: Reading, row: json.Value, path: string): RuntimeVariant | null {
@@ -326,23 +314,23 @@ function variantOf(mut r: Reading, row: json.Value, path: string): RuntimeVarian
   if (found.length == 0 && source == null) {
     bad(r, path, "Invalid input")
   }
-  return variant == null || binary == null ? null : { variant, binary, files: found, source }
+  return variant == null || binary == null ? null : { variant, files: found, source }
 }
 
 function runtimeOf(mut r: Reading, row: json.Value): MediaRuntime {
   const tag = filled(r, row, "runtime", "tag", true) ?? ""
   const platformsRow = wirecore.at(row, "platforms")
   if (platformsRow == null && wirecore.at(row, "asset") != null) {
-    const asset = filled(r, row, "runtime", "asset", true) ?? ""
+    filled(r, row, "runtime", "asset", true)
     const bytes = positive(r, row, "runtime", "bytes", true) ?? 0
-    const sha256 = matching(r, row, "runtime", "sha256", ANY_DIGEST, true) ?? ""
+    matching(r, row, "runtime", "sha256", ANY_DIGEST, true)
     let platforms: Map<string, RuntimeVariant[]> = new Map()
-    platforms.set("darwin-arm64", [{ variant: "metal", binary: "sd-server", files: [{ asset, bytes, sha256 }] }])
-    return { tag, families: [], componentFamilies: [], platforms, row }
+    platforms.set("darwin-arm64", [{ variant: "metal", files: [{ bytes }] }])
+    return { tag, families: [], componentFamilies: [], platforms }
   }
   let platforms: Map<string, RuntimeVariant[]> = new Map()
   if (platformsRow == null || platformsRow.kind != "map") {
-    bad(r, "runtime.platforms", `Invalid input: expected record, received ${received(platformsRow)}`)
+    bad(r, "runtime.platforms", `Invalid input: expected record, received ${jsonvalue.kindName(platformsRow)}`)
   } else {
     for (const [name, variants] of platformsRow.map) {
       if (!regex.test(PLATFORM, name)) {
@@ -364,7 +352,7 @@ function runtimeOf(mut r: Reading, row: json.Value): MediaRuntime {
       platforms.set(name, rows)
     }
   }
-  return { tag, families: recipeIds(r, row, "runtime", "families"), componentFamilies: recipeIds(r, row, "runtime", "componentFamilies"), platforms, row }
+  return { tag, families: recipeIds(r, row, "runtime", "families"), componentFamilies: recipeIds(r, row, "runtime", "componentFamilies"), platforms }
 }
 
 function settled(r: Reading) fails mediaSettings.MediaFailed {
@@ -443,11 +431,11 @@ function merged<T>(base: T[], extra: T[], key: (row: T) => string): T[] {
 function parseMediaCatalogue(bundled: json.Value, custom: json.Value): MediaCatalogue uses files, shell fails mediaSettings.MediaFailed {
   let r: Reading = { issues: [] }
   if (bundled == null || bundled.kind != "map") {
-    fail mediaSettings.MediaFailed { message: `Invalid media catalogue: : Invalid input: expected object, received ${received(bundled)}` }
+    fail mediaSettings.MediaFailed { message: `Invalid media catalogue: : Invalid input: expected object, received ${jsonvalue.kindName(bundled)}` }
   }
   const runtimeRow = wirecore.at(bundled, "runtime")
   if (runtimeRow == null || runtimeRow.kind != "map") {
-    bad(r, "runtime", `Invalid input: expected object, received ${received(runtimeRow)}`)
+    bad(r, "runtime", `Invalid input: expected object, received ${jsonvalue.kindName(runtimeRow)}`)
   }
   const runtime = runtimeOf(r, runtimeRow)
   let base: MediaCatalogue = { runtime, models: [], files: [], recipes: [] }
@@ -478,7 +466,7 @@ function parseMediaCatalogue(bundled: json.Value, custom: json.Value): MediaCata
   settled(r)
   if (custom != null) {
     if (custom.kind != "map") {
-      fail mediaSettings.MediaFailed { message: `Invalid media catalogue: : Invalid input: expected object, received ${received(custom)}` }
+      fail mediaSettings.MediaFailed { message: `Invalid media catalogue: : Invalid input: expected object, received ${jsonvalue.kindName(custom)}` }
     }
     let extraModels: MediaModel[] = []
     const customModels = listAt(r, custom, "", "models", false)

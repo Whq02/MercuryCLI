@@ -10,7 +10,7 @@ type InstallOutcome = { state: "installed", previous: string | null } | { state:
 
 type Promotion = { target: string, backup: string, staging: string }
 
-const NATIVE_TRIAL_TIMEOUT_MS = 15000
+const NATIVE_TRIAL_TIMEOUT_MS = 60000
 
 const HELD_FILE_RETRY_DELAYS_MS = [50, 100, 200]
 
@@ -18,7 +18,7 @@ const WIN32_NATIVE_COMMAND = "mercury.exe"
 
 const WIN32_SELECTOR = "launch.cmd"
 
-type PruneReport = { removed: string[], kept: string[], left: string[] }
+type PruneReport = { removed: string[], left: string[] }
 
 type ShimOutcome = { state: "written" | "unchanged" | "refused-foreign", path: string, note: string }
 
@@ -32,22 +32,18 @@ const COMMAND_RECORD = "command.txt"
 
 const DEFAULT_COMMAND = "quicksilver"
 
-function join(dir: string, name: string): string uses files {
-  return paths.join(filesPath.style(), dir, name)
-}
-
 function resolveLayoutRoots(): LayoutRoots uses files, shell {
   const isWindows = files.system() == "windows"
   const home = settings.primaryHome() ?? ""
   const pinned = (flagRegistry.flagEnv("MERCURY_VERSIONS_DIR") ?? "").trim()
-  const versionsDir = windowsPaths.stripExtendedLengthPrefix(pinned != "" ? pinned : join(home, "versions"))
+  const versionsDir = windowsPaths.stripExtendedLengthPrefix(pinned != "" ? pinned : filesPath.join(home, "versions"))
   const localAppData = shell.env("LOCALAPPDATA") ?? ""
-  const binDir = isWindows ? join(join(localAppData != "" ? localAppData : join(join(filesPath.homedir(), "AppData"), "Local"), WIN32_LAYOUT_FOLDER), "bin") : join(join(filesPath.homedir(), ".local"), "bin")
+  const binDir = isWindows ? filesPath.join(filesPath.join(localAppData != "" ? localAppData : filesPath.join(filesPath.join(filesPath.homedir(), "AppData"), "Local"), WIN32_LAYOUT_FOLDER), "bin") : filesPath.join(filesPath.join(filesPath.homedir(), ".local"), "bin")
   return { versionsDir, binDir, shimPath: shimFor(binDir, isWindows, commandWord(versionsDir)), isWindows }
 }
 
 function shimFor(binDir: string, isWindows: bool, word: string): string uses files {
-  return join(binDir, isWindows ? `${word}.cmd` : word)
+  return filesPath.join(binDir, isWindows ? `${word}.cmd` : word)
 }
 
 function plainWord(word: string): bool {
@@ -63,7 +59,7 @@ function plainWord(word: string): bool {
 }
 
 function commandWord(versionsDir: string): string uses files {
-  const recorded = (filesFile.readFileSafe(join(versionsDir, COMMAND_RECORD)) ?? "").trim()
+  const recorded = (quietly.read(filesPath.join(versionsDir, COMMAND_RECORD)) ?? "").trim()
   return plainWord(recorded) ? recorded : DEFAULT_COMMAND
 }
 
@@ -89,7 +85,7 @@ function withCommand(roots: LayoutRoots, word: string): LayoutRoots uses files {
 }
 
 function recordCommand(roots: LayoutRoots, word: string) uses files fails files.NotFound | files.Denied {
-  files.write(join(roots.versionsDir, COMMAND_RECORD), `${word}\n`)
+  files.write(filesPath.join(roots.versionsDir, COMMAND_RECORD), `${word}\n`)
 }
 
 function pointerValueOf(raw: string): string {
@@ -126,12 +122,35 @@ function readPointerFile(path: string): string | null uses files {
 
 function currentPath(roots: LayoutRoots): string uses files {
   const runtime = roots.sourceRoot
-  return runtime == null ? join(roots.versionsDir, "current.txt") : join(runtime, "current")
+  return runtime == null ? filesPath.join(roots.versionsDir, "current.txt") : filesPath.join(runtime, "current")
+}
+
+function standingPointer(path: string): string | null uses files fails files.Denied | PointerHeld {
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: files.NotFound) {
+    return null
+  } catch (e: files.Denied) {
+    if (e.code == "EBUSY") {
+      fail PointerHeld { path }
+    }
+    fail e
+  }
+  const value = pointerValueOf(raw)
+  return value == "" ? null : value
+}
+
+function linkedVersion(path: string): string | null uses files {
+  const found = linkedVersionState(path)
+  return found.state == "ok" ? found.value : null
 }
 
 function readCurrentVersionState(roots: LayoutRoots): PointerState uses files {
-  if (roots.sourceRoot == null || roots.isWindows) { return readPointerState(currentPath(roots)) }
-  const path = currentPath(roots)
+  return roots.sourceRoot == null || roots.isWindows ? readPointerState(currentPath(roots)) : linkedVersionState(currentPath(roots))
+}
+
+function linkedVersionState(path: string): PointerState uses files {
   try {
     const target = files.readlink(path)
     const name = paths.basename(filesPath.style(), target)
@@ -163,12 +182,28 @@ function writeCurrent(roots: LayoutRoots, version: string) uses files, shell, cl
   }
 }
 
+function isWished(version: string): bool {
+  return version.includes(channelCore.WISHED)
+}
+
 function payloadVersion(roots: LayoutRoots, version: string): string {
-  return roots.sourceRoot == null ? version : product.MERCURY_VERSION
+  return roots.sourceRoot == null ? version.split(channelCore.WISHED)[0] : product.MERCURY_VERSION
+}
+
+function dropWished(roots: LayoutRoots, live: string) uses files, shell, clock {
+  const running = peerProcess.runningPrograms()
+  const previous = readPreviousVersion(roots)
+  for (const version of listInstalledVersions(roots)) {
+    if (isWished(version) && version != live && version != previous && !runs(roots, version, running)) {
+      const aside = setAside(roots, version)
+      files.rename(versionDir(roots, version), aside) catch { continue }
+      discard(aside)
+    }
+  }
 }
 
 function readPreviousVersion(roots: LayoutRoots): string | null uses files {
-  return readPointerFile(join(roots.versionsDir, "previous.txt"))
+  return readPointerFile(filesPath.join(roots.versionsDir, "previous.txt"))
 }
 
 failure PointerHeld { path: string }
@@ -222,11 +257,12 @@ function swapPointer(tmp: string, path: string, line: string) uses files, clock 
 
 function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch uses files, shell, clock fails files.NotFound | files.Denied | PointerHeld {
   folders.make(roots.versionsDir) catch {}
-  const previous = readCurrentVersion(roots)
-  const priorPrevious = readPreviousVersion(roots)
+  const previousPath = filesPath.join(roots.versionsDir, "previous.txt")
+  const previous = roots.sourceRoot == null || roots.isWindows ? standingPointer(currentPath(roots)) : linkedVersion(currentPath(roots))
+  const priorPrevious = standingPointer(previousPath)
   const movesPrevious = previous != null && previous != version
   if (movesPrevious && previous != null) {
-    writePointerFile(join(roots.versionsDir, "previous.txt"), previous)
+    writePointerFile(previousPath, previous)
   }
   try {
     writeCurrent(roots, version)
@@ -245,12 +281,12 @@ function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch uses 
 function writePreviousPointer(roots: LayoutRoots, version: string | null) uses files, shell, clock fails files.NotFound | files.Denied | PointerHeld {
   if (version == null) {
     try {
-      files.remove(join(roots.versionsDir, "previous.txt"))
+      files.remove(filesPath.join(roots.versionsDir, "previous.txt"))
     } catch (e: files.NotFound) {
     }
     return
   }
-  writePointerFile(join(roots.versionsDir, "previous.txt"), version)
+  writePointerFile(filesPath.join(roots.versionsDir, "previous.txt"), version)
 }
 
 function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch) uses files, shell, clock fails files.NotFound | files.Denied | PointerHeld {
@@ -266,7 +302,7 @@ function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch) uses files,
 function acquireUpdateLock(roots: LayoutRoots): LockResult uses files {
   try {
     folders.make(roots.versionsDir)
-    return { state: "acquired", lock: files.lock(join(roots.versionsDir, ".update.lock")) }
+    return { state: "acquired", lock: files.lock(filesPath.join(roots.versionsDir, ".update.lock")) }
   } catch (e: files.Locked) {
     return { state: "held" }
   } catch (e: files.NotFound | files.Denied) {
@@ -281,11 +317,11 @@ function releaseUpdateLock(lock: int) uses files {
 }
 
 function versionDir(roots: LayoutRoots, version: string): string uses files {
-  return join(roots.versionsDir, version)
+  return filesPath.join(roots.versionsDir, version)
 }
 
 function commandPathOf(roots: LayoutRoots, version: string): string uses files {
-  return join(versionDir(roots, version), releaseTarget.commandFileFor(files.target()))
+  return filesPath.join(versionDir(roots, version), releaseTarget.commandFileFor(files.target()))
 }
 
 function trial(binary: string, version: string): string uses files, shell {
@@ -352,7 +388,61 @@ function promote(change: Promotion) uses files, clock fails files.NotFound | fil
 }
 
 function nativePath(roots: LayoutRoots): string uses files {
-  return join(roots.binDir, WIN32_NATIVE_COMMAND)
+  return filesPath.join(roots.binDir, WIN32_NATIVE_COMMAND)
+}
+
+function replacedCopies(roots: LayoutRoots): string[] uses files {
+  const entries = files.list(roots.binDir) catch {
+    return []
+  }
+  return entries.filter(entry => entry.name.startsWith(`${WIN32_NATIVE_COMMAND}.replaced-`)).map(entry => filesPath.join(roots.binDir, entry.name))
+}
+
+function dropFreeCopies(roots: LayoutRoots) uses files {
+  for (const copy of replacedCopies(roots)) {
+    files.remove(copy) catch {}
+  }
+}
+
+function sweepCopies(roots: LayoutRoots) uses files {
+  if (!roots.isWindows || replacedCopies(roots).length == 0) {
+    return
+  }
+  const held = acquireUpdateLock(roots)
+  if (held.state == "acquired") {
+    dropFreeCopies(roots)
+    releaseUpdateLock(held.lock)
+  }
+}
+
+function versionsOfOpenCopies(roots: LayoutRoots): string[] uses files {
+  if (!roots.isWindows) {
+    return []
+  }
+  let open: string[] = []
+  for (const copy of replacedCopies(roots)) {
+    try {
+      files.remove(copy)
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      open.push(digestAt(copy))
+    }
+  }
+  return open.length == 0 ? [] : listInstalledVersions(roots).filter(version => open.includes(recordedDigest(roots, version)))
+}
+
+function withdrawNative(roots: LayoutRoots) uses files, shell, clock fails files.NotFound | files.Denied {
+  for (const path of [nativePath(roots), ...replacedCopies(roots)]) {
+    try {
+      files.remove(path)
+    } catch (e: files.Denied) {
+      move(path, setAside(roots, paths.basename(filesPath.style(), path)))
+    }
+  }
+}
+
+function setAside(roots: LayoutRoots, name: string): string uses files, shell, clock {
+  return filesPath.join(roots.versionsDir, `.removed-${name}-${shell.self()}-${clock.now()}`)
 }
 
 function digestAt(path: string): string uses files {
@@ -409,6 +499,7 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
       }
       if (native != null) {
         discard(native.backup)
+        dropFreeCopies(roots)
       }
       if (payload != null) {
         discard(payload.backup)
@@ -457,8 +548,8 @@ type ArchiveVouch = { name: string, sha256: string }
 function installPayload(roots: LayoutRoots, source: string, version: string, sha256: string, signing: json.Value, force: bool, progress: updateService.Progress, archive: ArchiveVouch | null, stagedShim: string = ""): InstallOutcome uses files, shell, clock, screen {
   const id = `${shell.self()}-${clock.now()}`
   const dir = versionDir(roots, version)
-  const staging = join(roots.versionsDir, `.staging-${version}-${id}`)
-  const backup = join(roots.versionsDir, `.displaced-${version}-${id}`)
+  const staging = filesPath.join(roots.versionsDir, `.staging-${version}-${id}`)
+  const backup = filesPath.join(roots.versionsDir, `.displaced-${version}-${id}`)
   let payload: Promotion | null = null
   let native: Promotion | null = null
   let binary = commandPathOf(roots, version)
@@ -466,7 +557,7 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
     if (source != "") {
       files.mkdir(staging)
       payload = { target: dir, backup, staging }
-      binary = join(staging, releaseTarget.commandFileFor(files.target()))
+      binary = filesPath.join(staging, releaseTarget.commandFileFor(files.target()))
       const shared = blobStore.shared(source, binary, sha256, id)
       if (!shared) {
         files.copy(source, binary)
@@ -489,7 +580,7 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
       if (archive != null) {
         manifest.set("archive", { name: archive.name, sha256: archive.sha256 })
       }
-      files.write(join(staging, VERSION_MANIFEST), `${json.stringify(manifest)}\n`)
+      files.write(filesPath.join(staging, VERSION_MANIFEST), `${json.stringify(manifest)}\n`)
     }
     if (roots.isWindows) {
       const command = nativePath(roots)
@@ -538,18 +629,33 @@ function listInstalledVersions(roots: LayoutRoots): string[] uses files {
   return versions.reverse()
 }
 
-function versionDirIntact(roots: LayoutRoots, version: string): bool uses files {
-  const manifest = files.read(join(versionDir(roots, version), VERSION_MANIFEST)) catch {
-    return false
+function recordedDigest(roots: LayoutRoots, version: string): string uses files {
+  const manifest = files.read(filesPath.join(versionDir(roots, version), VERSION_MANIFEST)) catch {
+    return ""
   }
   const parsed = json.parse(manifest) catch {
-    return false
+    return ""
   }
-  const sha = wirecore.text(parsed, "sha256")
+  return wirecore.text(parsed, "sha256")
+}
+
+function versionDirIntact(roots: LayoutRoots, version: string): bool uses files {
+  const sha = recordedDigest(roots, version)
   const digest = files.digest(commandPathOf(roots, version)) catch {
     return false
   }
   return sha != "" && digest == sha && artifactVerify.chunkSetFault(versionDir(roots, version), releaseTarget.commandFileFor(files.target())) == ""
+}
+
+function runs(roots: LayoutRoots, version: string, running: peerProcess.Running[]): bool uses files {
+  const versions = files.realpath(roots.versionsDir) catch { roots.versionsDir }
+  if (running.some(each => each.path.startsWith(`${versions}/${version}/`))) {
+    return true
+  }
+  const program = files.stat(commandPathOf(roots, version)) catch {
+    return false
+  }
+  return running.some(each => each.device == program.device && each.inode == program.inode)
 }
 
 function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport uses files, shell, clock {
@@ -560,15 +666,20 @@ function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport 
     }
     keep.push(pointer)
   }
-  let report: PruneReport = { removed: [], kept: [], left: [] }
+  let report: PruneReport = { removed: [], left: [] }
+  const running = peerProcess.runningPrograms()
+  const open = versionsOfOpenCopies(roots)
   for (const version of listInstalledVersions(roots)) {
     const dir = versionDir(roots, version)
-    if (keep.includes(version) || live.startsWith(`${dir}${roots.isWindows ? "\\" : "/"}`) || live == dir) {
-      report.kept.push(version)
+    if (keep.includes(version) || open.includes(version) || live.startsWith(`${dir}${roots.isWindows ? "\\" : "/"}`) || live == dir || runs(roots, version, running)) {
       continue
     }
-    folders.remove(dir) catch {}
-    if (folders.exists(dir)) {
+    const aside = setAside(roots, version)
+    files.rename(dir, aside) catch {
+      continue
+    }
+    folders.remove(aside) catch {}
+    if (folders.exists(aside)) {
       report.left.push(version)
     } else {
       report.removed.push(version)
@@ -583,7 +694,7 @@ function shimText(roots: LayoutRoots): string {
   if (roots.isWindows) {
     return `@echo off\r\nrem ${SHIM_MARK}\r\n"${roots.versionsDir}\\${WIN32_SELECTOR}" %*\r\n`
   }
-  return `#!/bin/sh\n# ${SHIM_MARK}\nversions=${shellRecord.quoted(roots.versionsDir)}\nIFS= read -r version < "$versions/current.txt" || { echo "quicksilver: no current version under $versions" >&2; exit 1; }\nexec "$versions/$version/quicksilver" "$@"\n`
+  return `#!/bin/sh\n# ${SHIM_MARK}\nversions=${shellQuoting.posixSingleQuote(roots.versionsDir)}\nIFS= read -r version < "$versions/current.txt" || { echo "quicksilver: no current version under $versions" >&2; exit 1; }\nexec "$versions/$version/quicksilver" "$@"\n`
 }
 
 function shimStatus(roots: LayoutRoots): "absent" | "managed" | "foreign" uses files {
@@ -601,14 +712,14 @@ function shimStatus(roots: LayoutRoots): "absent" | "managed" | "foreign" uses f
 
 function stageShim(roots: LayoutRoots): string uses files, shell, clock fails files.NotFound | files.Denied {
   if (roots.isWindows) {
-    const selector = join(roots.versionsDir, WIN32_SELECTOR)
+    const selector = filesPath.join(roots.versionsDir, WIN32_SELECTOR)
     const script = `@echo off\r\nsetlocal\r\nset /p QUICKSILVER_VERSION=<"%~dp0current.txt"\r\n"%~dp0%QUICKSILVER_VERSION%\\quicksilver.exe" %*\r\n`
-    if (filesFile.readFileSafe(selector) != script) {
+    if (quietly.read(selector) != script) {
       files.write(selector, script)
     }
   }
   const text = shimText(roots)
-  if (shimStatus(roots) == "managed" && filesFile.readFileSafe(roots.shimPath) == text) {
+  if (shimStatus(roots) == "managed" && quietly.read(roots.shimPath) == text) {
     return ""
   }
   folders.make(roots.binDir)

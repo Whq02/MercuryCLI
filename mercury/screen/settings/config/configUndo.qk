@@ -10,10 +10,6 @@ function keysOf(value: json.Value): string[] {
   return value != null && value.kind == "map" ? Object.keys(value.map) : []
 }
 
-function child(value: json.Value, key: string): json.Value {
-  return value != null && value.kind == "map" ? value.map.get(key) : null
-}
-
 function configUndoLeaves(source: ConfigUndoSource, before: json.Value, after: json.Value, path: string[], partial: bool): ConfigUndo[] {
   if (same(before, after)) {
     return []
@@ -34,17 +30,11 @@ function configUndoLeaves(source: ConfigUndoSource, before: json.Value, after: j
     }
     let out: ConfigUndo[] = []
     for (const key of keys) {
-      for (const leaf of configUndoLeaves(source, child(before, key), child(after, key), [...path, key], partial)) {
+      for (const leaf of configUndoLeaves(source, wirecore.at(before, key), wirecore.at(after, key), [...path, key], partial)) {
         out.push(leaf)
       }
     }
     return out
   }
   return [{ source, path, previous: before }]
-}
-
-function restoreConfigLeaf(current: Map<string, json.Value>, path: string[], previous: json.Value): Map<string, json.Value> {
-  let restored = current
-  settings.setAt(restored, path, previous, true)
-  return restored
 }

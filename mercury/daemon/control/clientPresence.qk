@@ -5,7 +5,7 @@ type ClientPresenceKind = "screen" | "client"
 
 type ClientPresenceVerdict = "attached" | "absent" | "unknown"
 
-type ClientPresenceRow = { pid: int, kind: ClientPresenceKind, seenAt: int }
+type ClientPresenceRow = { pid: int, seenAt: int }
 
 let rows: Map<int, ClientPresenceRow> = new Map()
 let tableSince = 0
@@ -22,18 +22,18 @@ door function tableOpened(now: int) {
   tableSince = now
 }
 
-door function noteClientPresence(pid: int, kind: ClientPresenceKind, now: int) {
+door function noteClientPresence(pid: int, now: int) {
   if (pid <= 0) {
     return
   }
-  rows.set(pid, { pid, kind, seenAt: now })
+  rows.set(pid, { pid, seenAt: now })
   everNoted = true
 }
 
 door function liveClients(now: int): ClientPresenceRow[] uses shell {
   let live: ClientPresenceRow[] = []
   for (const row of rows.values()) {
-    if (now - row.seenAt > CLIENT_PRESENCE_STALE_MS || !ownerWatch.isProcessAlive(row.pid)) {
+    if (now - row.seenAt > CLIENT_PRESENCE_STALE_MS || !pidAlive.pidAlive(row.pid)) {
       rows.delete(row.pid)
       continue
     }

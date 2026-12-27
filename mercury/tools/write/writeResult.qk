@@ -3,7 +3,7 @@ function pathIsDirectory(path: string): resultText.Pair {
 }
 
 function writeNoChange(path: string): resultText.Pair {
-  return resultText.format(writeResultWords.WRITE_NO_CHANGE, [["path", path]])
+  return { today: prompts.nothingToWrite(path), text: writeResultWords.SAME_CONTENT }
 }
 
 function zipNoCentralDirectory(path: string): resultText.Pair {
@@ -146,10 +146,9 @@ function zipNameEmptySegment(name: string): resultText.Pair {
   return resultText.format(writeResultWords.ZIP_NAME_EMPTY_SEGMENT, [["name", name]])
 }
 
-function success(path: string, existing: bool, anchor: string, parseError: string | null, extra: resultText.Words = ""): resultText.Pair {
-  const first = resultText.format(existing ? writeResultWords.UPDATED : writeResultWords.CREATED, [["path", path]])
-  const suffix = `\n(anchor: ${anchor})${parseError == null ? "" : `\n${parseError}`}`
-  return resultText.compose([first, writeResultWords.APPLIED, extra, suffix])
+function success(path: string, existing: bool, parseError: string | null, extra: resultText.Words = ""): resultText.Pair {
+  const first = prompts.fileWritten(path, existing)
+  return resultText.compose([{ today: first, text: (existing ? writeResultWords.REPLACED : writeResultWords.WROTE).text }, extra, parseError == null ? "" : `\n${parseError}`])
 }
 
 function unreadBeforeReplacement(ranges: string, one: bool, single: bool, quoted: string, start: int, limit: int): resultText.Pair {

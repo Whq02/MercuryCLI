@@ -23,10 +23,14 @@ function takeSettingsFlags(given: Map<string, string[]>): Refusal | null uses fi
         return { message: "The JSON supplied to --config is invalid.", code: 2 }
       }
       const serialized = escapedControls(json.stringify(parsed))
-      const settingsPath = paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-settings-${hash.sha256Hex(serialized).slice(0, 16)}.json`)
-      files.write(settingsPath, serialized) catch {
-        return { message: `Failed while processing --config: EACCES: permission denied, open '${settingsPath}'`, code: 1 }
+      const settingsPath = privateCopies.written("flag-settings", "set", `mercury-settings-${hash.sha256Hex(serialized).slice(0, 16)}.json`, serialized) catch (e: files.NotFound | files.Denied | files.Exists) {
+        return { message: `Failed while processing --config: EACCES: permission denied, open '${e.path}'`, code: 1 }
       }
+      syncExit.registerSyncExit(_code => {
+        folders.remove(paths.dirname(filesPath.style(), settingsPath)) catch (e: files.Denied) {
+          debugLog.logForDebugging(`the settings file of --config stays until the next sweep of private copies: ${e.path}`, "warn")
+        }
+      })
       processState.setFlagSettingsInline(parsed)
       processState.setFlagSettingsPath(settingsPath)
       settings.resetSettingsCache()

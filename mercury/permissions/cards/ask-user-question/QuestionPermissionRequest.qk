@@ -123,7 +123,7 @@ function refreshed(s: State, columns: int): State {
 }
 
 function start(): State {
-  const session = interviewStore.interviewSnapshot()
+  const session = interviewStore.live()
   const empty = optionMap.navOptions([])
   const nav = useSelectNavigation.createNavigationState(empty, 5, -1)
   const blank: QuestionView.State = { key: "", footer: false, other: false, submitFocused: false, emptyOtherHint: false, wasSubmitFocused: false, single: { nav, value: null, inputs: new Map() }, multi: { nav, selected: [], inputs: new Map(), submitFocused: false }, preview: { focusedIndex: 0, footer: false, inNotes: false, notes: SelectInputOption.field("") } }
@@ -470,11 +470,11 @@ function settle(answer: PermissionRequest.Answer, given: json.Value): Permission
   const settled = out
   if (settled == null) return answer
   let blocks: json.Value[] = []
-  for (const block of interviewController.buildContextBlocks(interviewStore.interviewSnapshot(), promptHistory.historyHome())) {
+  for (const block of interviewController.buildContextBlocks(interviewStore.live(), promptHistory.historyHome())) {
     if (block.kind == "text") {
-      blocks.push(entryCodec.value({ type: "text", text: block.text }))
+      blocks.push(jsonvalue.map({ type: "text", text: block.text }))
     } else {
-      blocks.push(entryCodec.value({ type: "image", source: { type: "base64", media_type: block.media, data: block.data } }))
+      blocks.push(jsonvalue.map({ type: "image", source: { type: "base64", media_type: block.media, data: block.data } }))
     }
   }
   return { ...answer, input: inputOf(given, settled), contentBlocks: blocks }

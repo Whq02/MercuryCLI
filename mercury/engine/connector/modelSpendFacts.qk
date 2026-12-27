@@ -18,29 +18,25 @@ function modelSpendRowsOf(usage: Map<string, processState.ModelUsage>, unpriced:
   return rows
 }
 
-function names(a: string[], b: string[]): string[] {
-  let out = a
-  for (const name of b) {
-    if (!out.includes(name)) {
-      out.push(name)
-    }
-  }
-  return out
-}
+type Spent = { modelUsage: Map<string, processState.ModelUsage>, unpricedTurns: Map<string, int>, workloadUsage: Map<string, Map<string, processState.ModelUsage>>, workloadUnpricedTurns: Map<string, Map<string, int>>, credentialUsage: Map<string, Map<string, Map<string, processState.ModelUsage>>>, credentialUnpricedTurns: Map<string, Map<string, Map<string, int>>> }
 
 function sessionModelSpendRows(): connectorTypes.ModelSpendRowV1[] {
-  let rows = modelSpendRowsOf(processState.getModelUsage(), processState.getUnpricedTurns(), null, null)
-  const usage = processState.getWorkloadUsage()
-  const unpriced = processState.getWorkloadUnpricedTurns()
-  for (const workload of names(usage.keys(), unpriced.keys())) {
+  return spendRowsOf({ modelUsage: processState.getModelUsage(), unpricedTurns: processState.getUnpricedTurns(), workloadUsage: processState.getWorkloadUsage(), workloadUnpricedTurns: processState.getWorkloadUnpricedTurns(), credentialUsage: processState.getCredentialUsage(), credentialUnpricedTurns: processState.getCredentialUnpricedTurns() })
+}
+
+function spendRowsOf(spent: Spent): connectorTypes.ModelSpendRowV1[] {
+  let rows = modelSpendRowsOf(spent.modelUsage, spent.unpricedTurns, null, null)
+  const usage = spent.workloadUsage
+  const unpriced = spent.workloadUnpricedTurns
+  for (const workload of strings.union(usage.keys(), unpriced.keys())) {
     rows = rows.concat(modelSpendRowsOf(usage.get(workload) ?? new Map(), unpriced.get(workload) ?? new Map(), workload, null))
   }
-  const sent = processState.getCredentialUsage()
-  const sentUnpriced = processState.getCredentialUnpricedTurns()
-  for (const sentOn of names(sent.keys(), sentUnpriced.keys())) {
+  const sent = spent.credentialUsage
+  const sentUnpriced = spent.credentialUnpricedTurns
+  for (const sentOn of strings.union(sent.keys(), sentUnpriced.keys())) {
     const byWorkload = sent.get(sentOn) ?? new Map()
     const turnsByWorkload = sentUnpriced.get(sentOn) ?? new Map()
-    for (const workload of names(byWorkload.keys(), turnsByWorkload.keys())) {
+    for (const workload of strings.union(byWorkload.keys(), turnsByWorkload.keys())) {
       rows = rows.concat(modelSpendRowsOf(byWorkload.get(workload) ?? new Map(), turnsByWorkload.get(workload) ?? new Map(), workload == processState.EVERY_WORKLOAD ? null : workload, sentOn))
     }
   }

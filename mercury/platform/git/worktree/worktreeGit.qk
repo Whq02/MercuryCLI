@@ -18,13 +18,13 @@ function runProgram(argv: string[], cwd: string, env: Map<string, string>, timeo
 }
 
 function runGitProgram(argv: string[], cwd: string, timeout: int): GitRun uses files, shell {
-  return runProgram(argv, cwd, subprocessEnv.subprocessEnv("own", false), timeout, "")
+  return runProgram(argv, cwd, subprocessEnv.subprocessEnv("window", false), timeout, "")
 }
 
 function runGit(args: string[], cwd: string, suppressPrompts: bool, env: Map<string, string> | null): GitRun uses files, shell {
-  let given = env ?? subprocessEnv.subprocessEnv("own", false)
+  let given = env ?? subprocessEnv.subprocessEnv("window", false)
   if (suppressPrompts) {
-    let quiet = subprocessEnv.subprocessEnv("own", false)
+    let quiet = subprocessEnv.subprocessEnv("window", false)
     quiet.set("GIT_TERMINAL_PROMPT", "0")
     quiet.set("GIT_ASKPASS", "")
     for (const key of (env ?? new Map()).keys()) {
@@ -32,13 +32,13 @@ function runGit(args: string[], cwd: string, suppressPrompts: bool, env: Map<str
     }
     given = quiet
   } else if (env != null) {
-    let whole = subprocessEnv.subprocessEnv("own", false)
+    let whole = subprocessEnv.subprocessEnv("window", false)
     for (const key of env.keys()) {
       whole.set(key, env.get(key) ?? "")
     }
     given = whole
   }
-  return runProgram([gitExe.gitExe(), ...args], cwd, given, RUN_TIMEOUT_MS, "")
+  return runProgram(spawnArgs.ownGit(args, cwd), cwd, given, RUN_TIMEOUT_MS, "")
 }
 
 function git(args: string[], cwd: string): GitRun uses files, shell {

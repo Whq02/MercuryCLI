@@ -39,7 +39,7 @@ function computeFingerprint(messageText: string, version: string): string {
   for (const index of CHARACTER_INDICES) {
     picked += unitAt(messageText, index) ?? SUBSTITUTE_CHARACTER
   }
-  const digest = shash256.digest(`${FINGERPRINT_SALT}${picked}${version}`.bytes())
+  const digest = shash256.digestText(`${FINGERPRINT_SALT}${picked}${version}`)
   return `${HEX[digest[0] >> 4]}${HEX[digest[0] & 15]}${HEX[digest[1] >> 4]}`
 }
 

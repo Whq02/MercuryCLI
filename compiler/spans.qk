@@ -1,0 +1,200 @@
+type Look = { decls: int[], up: Map<int, int>, uses: Map<int, int[]>, dated: Map<int, int>, stamps: Map<int, bool> }
+
+const MOST = 12
+
+const DATE = "#clock.now"
+
+const MEETS = ["-", "<", ">", "<=", ">=", "==", "!="]
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  let found: string[] = []
+  for (const fn of b.functions) {
+    const body = t.nodes[fn].kids[3]
+    if (body < 0 || bindings.moduleOf(t, fn).startsWith("rt_") || !asks(t, body)) {
+      continue
+    }
+    let look: Look = { decls: [], up: new Map(), uses: new Map(), dated: new Map(), stamps: new Map() }
+    gather(t, look, body)
+    for (const decl of look.decls) {
+      if (date(t, look, t.nodes[decl].kids[1])) {
+        look.dated.set(decl, decl)
+      }
+    }
+    for (const decl of look.dated.keys()) {
+      settle(t, look, decl)
+    }
+    tell(t, look, found)
+  }
+  if (found.length > 0 && b.error == "") {
+    b.error = found.slice(0, MOST).join("\n")
+  }
+}
+
+function asks(t: schema.Tree, id: int): bool {
+  if (id < 0 || t.nodes[id].tag == tag.CALL && t.nodes[id].target.startsWith(DATE)) {
+    return id >= 0
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (asks(t, kid)) {
+      return true
+    }
+  }
+  return false
+}
+
+function gather(t: schema.Tree, mut look: Look, id: int) {
+  const kind = t.nodes[id].tag
+  const ref = t.nodes[id].ref
+  if (kind == tag.CONST_DECL || kind == tag.LET_DECL) {
+    look.decls.push(id)
+  } else if (kind == tag.NAME && ref >= 0) {
+    const known = look.uses.get(ref)
+    let uses: int[] = known == null ? [] : known
+    uses.push(id)
+    look.uses.set(ref, uses)
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0) {
+      look.up.set(kid, id)
+      gather(t, look, kid)
+    }
+  }
+}
+
+function date(t: schema.Tree, look: Look, id: int): bool {
+  if (id < 0) {
+    return false
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.BINARY) {
+    return (t.nodes[id].text == "+" || t.nodes[id].text == "-") && date(t, look, kids[0]) != date(t, look, kids[1])
+  }
+  return t.nodes[id].tag == tag.CALL ? t.nodes[id].target.startsWith(DATE) : t.nodes[id].tag == tag.NAME && look.dated.has(t.nodes[id].ref)
+}
+
+function head(look: Look, decl: int): int {
+  let at = decl
+  let next = look.dated.get(at)
+  while (next != null && next != at) {
+    at = next
+    next = look.dated.get(at)
+  }
+  return at
+}
+
+function join(t: schema.Tree, mut look: Look, decl: int, id: int) {
+  if (id < 0) {
+    return
+  }
+  if (t.nodes[id].tag == tag.NAME && look.dated.has(t.nodes[id].ref)) {
+    look.dated.set(head(look, t.nodes[id].ref), head(look, decl))
+  }
+  if (t.nodes[id].tag == tag.BINARY) {
+    join(t, look, decl, t.nodes[id].kids[0])
+    join(t, look, decl, t.nodes[id].kids[1])
+  }
+}
+
+function settle(t: schema.Tree, mut look: Look, decl: int) {
+  join(t, look, decl, t.nodes[decl].kids[1])
+  const uses = look.uses.get(decl)
+  if (uses == null) {
+    return
+  }
+  for (const use of uses) {
+    const meets = met(t, look, use)
+    if (meets < 0) {
+      look.stamps.set(decl, true)
+    } else {
+      join(t, look, decl, meets)
+    }
+  }
+}
+
+function met(t: schema.Tree, look: Look, use: int): int {
+  let at = use
+  let up = above(look, at)
+  while (up >= 0 && t.nodes[up].tag == tag.BINARY) {
+    const kids = t.nodes[up].kids
+    const side = kids[0] == at ? kids[1] : kids[0]
+    if (MEETS.indexOf(t.nodes[up].text) >= 0 && date(t, look, side)) {
+      return side
+    }
+    if (t.nodes[up].text != "+" && t.nodes[up].text != "-") {
+      return -1
+    }
+    at = up
+    up = above(look, at)
+  }
+  const kids: int[] = up < 0 ? [] : t.nodes[up].kids
+  if (up >= 0 && t.nodes[up].tag == tag.ASSIGN && t.nodes[kids[0]].tag == tag.NAME) {
+    return kids[0] == use ? date(t, look, kids[1]) ? kids[1] : -1 : look.dated.has(t.nodes[kids[0]].ref) ? kids[0] : -1
+  }
+  return up >= 0 && (t.nodes[up].tag == tag.CONST_DECL || t.nodes[up].tag == tag.LET_DECL) && look.dated.has(up) ? at : -1
+}
+
+function above(look: Look, id: int): int {
+  const up = look.up.get(id)
+  return up == null ? -1 : up
+}
+
+function tell(t: schema.Tree, look: Look, mut found: string[]) {
+  let stamped: Map<int, bool> = new Map()
+  for (const decl of look.stamps.keys()) {
+    stamped.set(head(look, decl), true)
+  }
+  let places: Map<int, int[]> = new Map()
+  let spans: Map<int, bool> = new Map()
+  for (const decl of look.dated.keys()) {
+    const group = head(look, decl)
+    const uses = look.uses.get(decl)
+    if (stamped.has(group) || uses == null) {
+      continue
+    }
+    const known = places.get(group)
+    let list: int[] = known == null ? [] : known
+    dates(t, t.nodes[decl].kids[1], list)
+    for (const use of uses) {
+      const side = met(t, look, use)
+      dates(t, side, list)
+      const up = above(look, use)
+      if (t.nodes[up].tag != tag.ASSIGN && t.nodes[up].tag != tag.CONST_DECL && t.nodes[up].tag != tag.LET_DECL) {
+        spans.set(group, true)
+      }
+    }
+    places.set(group, list)
+  }
+  for (const group of places.keys()) {
+    const list = places.get(group)
+    if (list == null || list.length < 2 || !spans.has(group)) {
+      continue
+    }
+    let lines: string[] = []
+    for (const tok of list.slice(1, list.length)) {
+      const place = diag.where(t, tok).split(":")
+      const line = place[place.length - 1]
+      if (lines.indexOf(line) < 0) {
+        lines.push(line)
+      }
+    }
+    const refusal = diag.at(t, list[0], `write clock.awake() in place of clock.now() here and in line ${lines.join(", ")}: clock.now() is the date, and the system can set a different date at any time. Then the time between two dates is not correct. When the system is in sleep mode, clock.awake() stops, and clock.mark() continues`)
+    if (found.indexOf(refusal) < 0) {
+      found.push(refusal)
+    }
+  }
+}
+
+function dates(t: schema.Tree, id: int, mut list: int[]) {
+  if (id < 0) {
+    return
+  }
+  if (t.nodes[id].tag == tag.CALL && t.nodes[id].target.startsWith(DATE)) {
+    if (list.indexOf(t.nodes[id].tok) < 0) {
+      list.push(t.nodes[id].tok)
+    }
+  }
+  if (t.nodes[id].tag == tag.BINARY) {
+    dates(t, t.nodes[id].kids[0], list)
+    dates(t, t.nodes[id].kids[1], list)
+  }
+}

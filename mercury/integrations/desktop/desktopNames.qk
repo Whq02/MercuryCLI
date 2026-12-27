@@ -1,0 +1,28 @@
+type Known = { app: nativeHost.HostApp, names: string[], title: string }
+
+const NAME_GAPS = regex.compile("[\\s._-]+", "g")
+const RUNNING_NAMES = 12
+
+function plain(name: string): string {
+  return regex.replace(NAME_GAPS, name.toLowerCase(), "")
+}
+
+function chosen(known: Known[], wanted: string): nativeHost.HostApp fails desktopPlatform.Fault {
+  const lowered = wanted.toLowerCase()
+  const asked = plain(wanted)
+  const named = known.filter(held => held.names.some(name => plain(name) == asked))
+  const titled = known.filter(held => held.title.toLowerCase() == lowered)
+  const found = named.length > 0 ? named : titled.length > 0 ? titled : known.filter(held => held.title.toLowerCase().includes(lowered))
+  const programs = new Set(found.map(held => held.app.identity)).size
+  if (programs > 1) {
+    fail desktopPlatform.Fault { note: `${programs} running applications named ${wanted} \u{2014} use a unique application name` }
+  }
+  if (programs == 1) {
+    const taken = found[0].app
+    const alone = named.length > 0 && known.every(held => held.app.pid != taken.pid || held.app.identity == taken.identity)
+    return { ...taken, title: null, bounds: null, windowId: alone ? null : taken.windowId }
+  }
+  const running = [...new Set(known.map(held => held.app.name ?? held.app.identity))]
+  const near = running.filter(name => plain(name).includes(asked) || asked.includes(plain(name)))
+  fail desktopPlatform.Fault { note: `${nativeHost.NONE_RUNNING} ${wanted} \u{2014} running: ${(near.length > 0 ? near : running.slice(0, RUNNING_NAMES)).join(", ")}` }
+}

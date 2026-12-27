@@ -2,24 +2,65 @@ type Cursor = { data: string, at: int }
 
 type Shape = { params: int[], results: int[] }
 
-type Module = { data: string, shapes: Shape[], imports: int[], names: string[], sigs: int[], starts: int[], ends: int[], globals: int, table: int[], exports: int[], error: string }
+type Module = { data: string, shapes: Shape[], imports: int[], names: string[], sigs: int[], starts: int[], ends: int[], globals: int, cells: string[], table: int[], exports: int[], titles: string[], start: int, error: string }
 
-type Binding = { space: string, path: string, state: string, host: string, doors: string, functions: int, globals: int }
+type Binding = { space: string, path: string, state: string, host: string, doors: string, functions: int, cells: int, tables: int, wanted: string[] }
+
+type Peer = { space: string, path: string, number: int, mod: Module }
+
+type Table = { index: int, values: int[] }
+
+type Source = { text: string, tables: Table[], data: string, error: string }
+
+type Interval = { from: int, to: int }
+
+type Mark = { kind: int, name: string, value: int, set: Interval[] }
+
+type Path = { set: Interval[], values: int[] }
+
+type Row = { from: int, to: int, values: int[] }
+
+type Open = { left: Path[], other: Path[] }
+
+type Trace = { on: string, jump: int, names: string[], rows: Row[], paths: Path[] }
+
+type Chain = { end: int, jump: int, on: string, names: string[], whole: bool[], falls: bool[], record: int }
+
+type Touch = { at: int, base: string, offset: int }
+
+type Site = { first: int, last: int }
+
+type Form = { at: int, end: int, key: string, places: int[], numbers: int[], own: int[] }
 
 type Gen = {
-  b: Binding, mod: Module, out: string[], targets: string[], effects: bool[],
+  b: Binding, mod: Module, base: Peer | null, out: string[], targets: string[], effects: bool[],
   stack: string[], conds: string[], refs: string[],
-  kinds: int[], labels: string[], results: int[], temps: string[], heights: int[], opens: int[], targeted: bool[], elses: bool[], wasDead: bool[],
+  kinds: int[], labels: string[], results: int[], temps: string[], heights: int[], opens: int[], targeted: bool[], elses: bool[], wasDead: bool[], ranks: int[], groups: int, begins: bool, uses: int[], guards: int[], tests: string[], frame: string, slots: Map<int, int>,
+  lean: bool, index: int, table: int[], records: Map<string, int>, chains: Map<int, int>, links: Chain[], numbers: Map<int, string>, elsewhere: Map<int, int>, over: bool,
+  touches: Touch[], framed: Map<int, int>, sites: Map<int, Site>,
   dead: bool, skip: int, depth: int, error: string
 }
 
 const INT_MIN = "(-9223372036854775807 - 1)"
 
 function bundled(): Binding[] {
-  return [{ space: "jqWasm", path: "vendor/json-query/dist/build/jq.wasm", state: "jq.Job", host: "jq.native", doors: "files, clock", functions: 0, globals: 0 }]
+  return [{ space: "jqWasm", path: "vendor/json-query/dist/build/jq.wasm", state: "jq.Job", host: "jq.native", doors: "files, clock", functions: 0, cells: -1, tables: -1, wanted: [] }]
 }
 
 const WORD = "4294967295"
+const CELLS = 200000
+const FRAME = 300000
+const ROWS = 400000
+const FOUND = "v500000"
+const BASE = "v600000"
+const POINTER = 8
+const ENTRIES = 512
+const LIMIT = 4294967295
+const HALF = 2147483648
+const CONSTANT = 0
+const VALUE = 1
+const TEST = 2
+const PLACE = 3
 
 function byte(mut c: Cursor): int {
   const value = c.data.charCodeAt(c.at)
@@ -77,7 +118,7 @@ function number(value: int): string {
 }
 
 function parse(data: string): Module {
-  let mod: Module = { data: data, shapes: [], imports: [], names: [], sigs: [], starts: [], ends: [], globals: 0, table: [], exports: [], error: "" }
+  let mod: Module = { data: data, shapes: [], imports: [], names: [], sigs: [], starts: [], ends: [], globals: 0, cells: [], table: [], exports: [], titles: [], start: -1, error: "" }
   if (data.length < 8 || data.slice(0, 4) != "\x00asm") {
     mod.error = "not a WebAssembly module"
     return mod
@@ -132,6 +173,7 @@ function parse(data: string): Module {
           byte(c)
           byte(c)
           mod.globals += 1
+          mod.cells.push(name)
         }
       }
     } else if (id == 3) {
@@ -144,12 +186,16 @@ function parse(data: string): Module {
       for (let k = 0; k < count; k += 1) {
         const skip = unsigned(c)
         c.at += skip
+        const title = data.slice(c.at - skip, c.at)
         const kind = byte(c)
         const index = unsigned(c)
         if (kind == 0) {
           mod.exports.push(index)
+          mod.titles.push(title)
         }
       }
+    } else if (id == 8) {
+      mod.start = unsigned(c)
     } else if (id == 9) {
       const count = unsigned(c)
       for (let k = 0; k < count && mod.error == ""; k += 1) {
@@ -179,24 +225,78 @@ function parse(data: string): Module {
   return mod
 }
 
-type Translation = { mod: Module, binding: Binding }
+type Translation = { mod: Module, binding: Binding, base: Peer | null, reached: bool[] }
 
 type Span = { first: int, end: int }
 
-function bodies(input: Translation, span: Span): string {
+function bodies(input: Translation, span: Span): Source {
   let lines: string[] = []
+  let tables: Table[] = []
   for (let k = span.first; k < span.end; k += 1) {
-    const one = body(input.mod, input.binding, k)
-    if (one.startsWith("!")) { return one }
-    lines.push(one)
+    if (!input.reached[k]) {
+      continue
+    }
+    const one = body(input.mod, input.binding, input.base, k)
+    if (one.error != "") { return one }
+    lines.push(one.text)
+    for (const table of one.tables) {
+      tables.push(table)
+    }
   }
-  return lines.join("")
+  return { text: lines.join(""), tables: tables, data: "", error: "" }
 }
 
-function source(data: string, b: Binding): string {
+function reached(mod: Module, wanted: string[]): bool[] {
+  let found: bool[] = []
+  for (let k = 0; k < mod.sigs.length; k += 1) {
+    found.push(wanted.length == 0)
+  }
+  let owed = mod.table
+  if (mod.start >= 0) {
+    owed.push(mod.start)
+  }
+  for (let k = 0; k < mod.exports.length; k += 1) {
+    if (wanted.indexOf(mod.titles[k]) >= 0) {
+      owed.push(mod.exports[k])
+    }
+  }
+  while (owed.length > 0) {
+    const k = owed[owed.length - 1] - mod.imports.length
+    owed.pop()
+    if (k < 0 || found[k]) {
+      continue
+    }
+    found[k] = true
+    let c: Cursor = { data: mod.data, at: mod.starts[k] }
+    const groups = unsigned(c)
+    for (let i = 0; i < groups; i += 1) {
+      unsigned(c)
+      byte(c)
+    }
+    while (c.at < mod.ends[k]) {
+      const op = byte(c)
+      if (op == 16) {
+        owed.push(unsigned(c))
+      } else if (op >= 2 && op <= 4) {
+        signed(c, 64)
+      } else {
+        immediates(c, op)
+      }
+    }
+  }
+  return found
+}
+
+function source(data: string, b: Binding, base: Peer | null, peers: Peer[]): Source {
   const mod = parse(data)
   if (mod.error != "") {
-    return `!${mod.error}`
+    return { text: "", tables: [], data: "", error: mod.error }
+  }
+  let wanted = b.wanted
+  for (const peer of peers) {
+    for (const name of peer.mod.names) {
+      wanted.push(name)
+    }
   }
   let spans: Span[] = []
   let first = 0
@@ -206,8 +306,8 @@ function source(data: string, b: Binding): string {
       first = k + 1
     }
   }
-  const input: Translation = { mod: mod, binding: b }
-  let parts: string[] = []
+  const input: Translation = { mod: mod, binding: b, base: base, reached: reached(mod, b.wanted.length == 0 ? [] : wanted) }
+  let parts: Source[] = []
   if (spans.length == 1) {
     parts.push(bodies(input, spans[0]))
   } else {
@@ -215,14 +315,68 @@ function source(data: string, b: Binding): string {
       parts.push(arena bodies(input, span))
     }
   }
+  let texts: string[] = []
+  let data: string[] = []
+  let at = 0
   for (const part of parts) {
-    if (part.startsWith("!")) { return part }
+    if (part.error != "") { return part }
+    texts.push(part.text)
+    for (const table of part.tables) {
+      texts.push(`const T${table.index} = ${at}\n\n`)
+      data.push(words(table.values))
+      at += 4 * table.values.length
+    }
   }
-  let text = parts.join("")
   for (let t = 0; t < mod.shapes.length; t += 1) {
-    text += dispatch(mod, b, t)
+    texts.push(dispatch(mod, b, base, peers, t))
   }
-  return text + exported(mod, b)
+  texts.push(exported(mod, b, input.reached))
+  if (b.cells >= 0 && base == null) {
+    texts.push(opened(b, peers))
+  }
+  return { text: texts.join(""), tables: [], data: data.join(""), error: "" }
+}
+
+function space(path: string): string {
+  let name = "ts"
+  let high = true
+  for (let i = path.indexOf("tree-sitter-") + 12; i < path.indexOf(".wasm"); i += 1) {
+    const ch = path.charCodeAt(i)
+    const word = ch != 45 && ch != 95
+    if (word) {
+      name = name + String.fromCharCode(high && ch >= 97 && ch <= 122 ? ch - 32 : ch)
+    }
+    high = !word
+  }
+  return name
+}
+
+function opened(b: Binding, peers: Peer[]): string {
+  let text = `function open(mut mem: int[], mut s: ${b.state}, number: int): int fails wasm.Trap {\n`
+  let tables = `function tables(number: int): string {\n`
+  let numbers = "function number(name: string): int {\n"
+  for (const peer of peers) {
+    const parts = peer.path.split("/")
+    numbers += `  if (name == "${parts[parts.length - 1]}") {\n    return ${peer.number}\n  }\n`
+    tables += `  if (number == ${peer.number}) {\n    return carried(${quoted(peer.path)})\n  }\n`
+    text += `  if (number == ${peer.number}) {\n${peer.mod.start >= 0 ? `    ${peer.space}.begin(mem, s)\n` : ""}`
+    for (const name of ["__wasm_apply_data_relocs", "__wasm_call_ctors"]) {
+      if (peer.mod.titles.indexOf(name) >= 0) {
+        text += `    ${peer.space}.${name}(mem, s)\n`
+      }
+    }
+    for (const name of peer.mod.titles) {
+      if (name.startsWith("tree_sitter_") && name.indexOf("external_scanner_") < 0) {
+        text += `    return ${peer.space}.${name}(mem, s)\n`
+      }
+    }
+    text += "  }\n"
+  }
+  return `${text}  fail wasm.Trap { reason: "this program holds no such grammar" }\n}\n\n${tables}  return number == 0 ? carried(${quoted(b.path)}) : ""\n}\n\n${numbers}  return -1\n}\n\n`
+}
+
+function quoted(path: string): string {
+  return `"${path}#tables"`
 }
 
 function signature(b: Binding, name: string, params: string[]): string {
@@ -230,7 +384,7 @@ function signature(b: Binding, name: string, params: string[]): string {
   for (const p of params) {
     text += `, ${p}: int`
   }
-  return text + `): int uses ${b.doors} fails wasm.Trap {\n`
+  return text + `): int${b.doors == "" ? "" : ` uses ${b.doors}`} fails wasm.Trap {\n`
 }
 
 function shapeOf(mod: Module, index: int): Shape {
@@ -240,40 +394,59 @@ function shapeOf(mod: Module, index: int): Shape {
   return mod.shapes[mod.sigs[index - mod.imports.length]]
 }
 
-function exported(mod: Module, b: Binding): string {
-  let arms = ""
-  for (const index of mod.exports) {
-    if (index >= mod.imports.length) {
-      const shape = shapeOf(mod, index)
-      const machine = index + b.functions
-      arms += `  ${arms == "" ? "" : "} else "}if (f == ${machine}) {\n    r = f${index}(mem, s`
-      for (let i = 0; i < shape.params.length; i += 1) {
-        arms += `, a[${i}]`
-      }
-      arms += `)\n`
+function exported(mod: Module, b: Binding, found: bool[]): string {
+  const uses = b.doors == "" ? "" : ` uses ${b.doors}`
+  let text = ""
+  let doors = mod.exports
+  let titles = mod.titles
+  if (mod.start >= 0) {
+    doors.push(mod.start)
+    titles.push("begin")
+  }
+  for (let k = 0; k < doors.length; k += 1) {
+    const index = doors[k]
+    const title = titles[k]
+    if (index < mod.imports.length || !found[index - mod.imports.length] || title.startsWith("orig")) {
+      continue
     }
+    const shape = shapeOf(mod, index)
+    let given = ""
+    let list = ""
+    for (let i = 0; i < shape.params.length; i += 1) {
+      given += `, a${i}: int`
+      list += `, a${i}`
+    }
+    if (b.cells >= 0) {
+      text += `function ${title}(mut mem: int[], mut s: ${b.state}${given}): int${uses} fails wasm.Trap {\n  return f${index}(mem, s${list})\n}\n\n`
+      continue
+    }
+    text += `function ${title}(mut s: ${b.state}${given}): int${uses} fails wasm.Trap {\n  let mem = s.m.mem\n  s.m.mem = []\n  const r = f${index}(mem, s${list})\n  s.m.mem = mem\n  return r\n}\n\n`
   }
-  const refused = `fail wasm.Trap { reason: "a call of a function the module does not export" }`
-  let text = `function call(mut s: ${b.state}, f: int, a: int[]): int uses ${b.doors} fails wasm.Trap {\n`
-  if (arms == "") {
-    text += `  ${refused}\n}\n\n`
-  } else {
-    text += `  let mem = s.m.mem\n  s.m.mem = []\n  let r = 0\n${arms}  } else {\n    s.m.mem = mem\n    ${refused}\n  }\n  s.m.mem = mem\n  return r\n}\n\n`
-  }
-  text += `function host(mut mem: int[], mut s: ${b.state}, id: int, a: int[]): int uses ${b.doors} fails wasm.Trap {\n  s.m.mem = mem\n  mem = []\n  const r = ${b.host}(s, id, a)\n  mem = s.m.mem\n  s.m.mem = []\n  return r\n}\n\n`
+  text += `function host(mut mem: int[], mut s: ${b.state}, id: int, a: int[]): int${uses} fails wasm.Trap {\n  s.m.mem = mem\n  mem = []\n  const r = ${b.host}(s, id, a)\n  mem = s.m.mem\n  s.m.mem = []\n  return r\n}\n\n`
   return text + `function grown(mut mem: int[], mut s: ${b.state}, pages: int): int {\n  s.m.mem = mem\n  mem = []\n  const r = wasm.grow(s.m, pages)\n  mem = s.m.mem\n  s.m.mem = []\n  return r\n}\n\n`
 }
 
-function dispatch(mod: Module, b: Binding, t: int): string {
-  let found: int[] = []
-  for (const index of mod.table) {
-    const shape = shapeOf(mod, index)
-    if (same(shape, mod.shapes[t]) && found.indexOf(index) < 0) {
-      found.push(index)
+function shaped(mod: Module, shape: Shape): int {
+  for (let t = 0; t < mod.shapes.length; t += 1) {
+    if (same(mod.shapes[t], shape)) {
+      return t
+    }
+  }
+  return -1
+}
+
+function targets(mod: Module, shape: Shape): int[] {
+  let known = mod.table
+  for (let k = 0; k < mod.exports.length; k += 1) {
+    if (mod.titles[k].indexOf("external_scanner") >= 0) {
+      known.push(mod.exports[k])
     }
   }
   let sorted: int[] = []
-  for (const index of found) {
+  for (const index of known) {
+    if (!same(shapeOf(mod, index), shape) || sorted.indexOf(index) >= 0) {
+      continue
+    }
     sorted.push(index)
     let at = sorted.length - 1
     while (at > 0 && sorted[at - 1] > index) {
@@ -282,35 +455,73 @@ function dispatch(mod: Module, b: Binding, t: int): string {
     }
     sorted[at] = index
   }
-  const used = sorted.length > 0
-  let params: string[] = [used ? "f" : "_f"]
-  let args = ""
-  for (let i = 0; i < mod.shapes[t].params.length; i += 1) {
-    params.push(used ? `a${i}` : `_a${i}`)
-    args += `, a${i}`
-  }
-  let text = signature(b, `d${t}`, params)
-  text += split(mod, b, sorted, 0, sorted.length, args, "  ")
-  return text + `  fail wasm.Trap { reason: "an indirect call of a function of another type" }\n}\n\n`
+  return sorted
 }
 
-function split(mod: Module, b: Binding, sorted: int[], from: int, to: int, args: string, pad: string): string {
+function dispatch(mod: Module, b: Binding, base: Peer | null, peers: Peer[], t: int): string {
+  const shape = mod.shapes[t]
+  const sorted = targets(mod, shape)
+  let direct = ["f"]
+  let through = ["at"]
+  let args = ""
+  for (let i = 0; i < shape.params.length; i += 1) {
+    direct.push(`a${i}`)
+    through.push(`a${i}`)
+    args += `, a${i}`
+  }
+  const trap = `  fail wasm.Trap { reason: "an indirect call of a function of another type" }\n}\n\n`
+  const own = split(mod, "", b.functions, sorted, 0, sorted.length, args, "    ")
+  let text = ""
+  if (base != null && sorted.length > 0) {
+    text += signature(b, `o${t}`, direct) + `  if (f >= 0) {\n${own}  }\n` + trap
+  }
+  text += signature(b, `d${t}`, through) + (b.cells < 0 ? "  const f = s.m.table[at]\n" : `  const f = wasm.read(mem, ${ENTRIES} + 4 * at, 4)\n`)
+  if (sorted.length > 0) {
+    text += `  if (f >> 12 == ${b.functions >> 12}) {\n${own}  }\n`
+  }
+  if (base != null) {
+    const there = targets(base.mod, shape)
+    if (there.length > 0) {
+      text += `  if (f < 4096) {\n${split(base.mod, `${base.space}.`, 0, there, 0, there.length, args, "    ")}  }\n`
+    }
+  }
+  if (shaped(mod, shape) == t) {
+    let arms = ""
+    for (const peer of peers) {
+      const there = shaped(peer.mod, shape)
+      if (there >= 0 && targets(peer.mod, shape).length > 0) {
+        arms += `    case ${peer.number}: {\n      return ${peer.space}.o${there}(mem, s, f${args})\n    }\n`
+      }
+    }
+    if (arms != "") {
+      text += `  switch (f >> 12) {\n${arms}  }\n`
+    }
+  }
+  return text + trap
+}
+
+function split(mod: Module, space: string, functions: int, sorted: int[], from: int, to: int, args: string, pad: string): string {
   if (to - from <= 4) {
     let text = ""
     for (let k = from; k < to; k += 1) {
-      const machine = sorted[k] + b.functions
-      const call = callee(mod, sorted[k], args)
-      text += `${pad}if (f == ${machine}) {\n${pad}  return ${call}\n${pad}}\n`
+      const call = sorted[k] < mod.imports.length ? callee(mod, null, sorted[k], args) : `${space}f${sorted[k]}(mem, s${args})`
+      text += `${pad}if (f == ${sorted[k] + functions}) {\n${pad}  return ${call}\n${pad}}\n`
     }
     return text
   }
   const middle = (from + to) / 2
-  const machine = sorted[middle] + b.functions
-  return `${pad}if (f < ${machine}) {\n` + split(mod, b, sorted, from, middle, args, pad + "  ") + `${pad}} else {\n` + split(mod, b, sorted, middle, to, args, pad + "  ") + `${pad}}\n`
+  return `${pad}if (f < ${sorted[middle] + functions}) {\n` + split(mod, space, functions, sorted, from, middle, args, pad + "  ") + `${pad}} else {\n` + split(mod, space, functions, sorted, middle, to, args, pad + "  ") + `${pad}}\n`
 }
 
-function callee(mod: Module, index: int, args: string): string {
+function callee(mod: Module, base: Peer | null, index: int, args: string): string {
   if (index < mod.imports.length) {
+    if (base != null) {
+      const at = base.mod.titles.indexOf(mod.names[index])
+      if (at >= 0) {
+        return `${base.space}.f${base.mod.exports[at]}(mem, s${args})`
+      }
+      return `host(mem, s, ${base.mod.names.indexOf("_abort_js")}, [])`
+    }
     const listed = args.length > 2 ? args.slice(2, args.length) : ""
     return `host(mem, s, ${index}, [${listed}])`
   }
@@ -334,7 +545,7 @@ function same(a: Shape, b: Shape): bool {
   return true
 }
 
-function body(mod: Module, b: Binding, k: int): string {
+function body(mod: Module, b: Binding, base: Peer | null, k: int): Source {
   const index = k + mod.imports.length
   const shape = shapeOf(mod, index)
   let c: Cursor = { data: mod.data, at: mod.starts[k] }
@@ -345,13 +556,16 @@ function body(mod: Module, b: Binding, k: int): string {
     locals += unsigned(c)
     byte(c)
   }
-  let g: Gen = { b: b, mod: mod, out: [], targets: [], effects: [], stack: [], conds: [], refs: [], kinds: [], labels: [], results: [], temps: [], heights: [], opens: [], targeted: [], elses: [], wasDead: [], dead: false, skip: 0, depth: 1, error: "" }
-  enter(g, 3, shape.results.length)
-  while (c.at < end && g.error == "") {
-    step(g, c)
+  let g = written(mod, b, base, index, shape, mod.starts[k], end, "", new Map(), false, [])
+  if (g.error == "") {
+    const frame = framed(g)
+    const slots: Map<int, int> = frame == "" ? new Map() : slotted(g, frame)
+    if (slots.size > 0 || g.groups > 0 && b.tables >= 0) {
+      g = written(mod, b, base, index, shape, mod.starts[k], end, slots.size > 0 ? frame : "", slots, b.tables >= 0, touching(g.touches, frame))
+    }
   }
   if (g.error != "") {
-    return `!${g.error} in function ${index} at byte ${c.at}`
+    return { text: "", tables: [], data: "", error: `${g.error} in function ${index}` }
   }
   let read: Map<string, bool> = new Map()
   for (let i = 0; i < g.out.length; i += 1) {
@@ -368,13 +582,21 @@ function body(mod: Module, b: Binding, k: int): string {
     }
   }
   for (const name of read.keys()) {
-    if (!name.startsWith("l")) {
+    const at = numbered(name, CELLS)
+    if (name == BASE) {
+      text += `  const ${name} = ${cellText(b, b.tables)} + T${index}\n`
+    } else if (at >= 0 && at < FRAME - CELLS) {
+      text += `  const ${name} = ${cellText(b, at)}\n`
+    } else if (!name.startsWith("l")) {
       text += `  let ${name} = 0\n`
     }
   }
   for (let i = 0; i < g.out.length; i += 1) {
     const target = g.targets[i]
     const one = g.out[i]
+    if (one == "") {
+      continue
+    }
     const at = indent(one)
     if (target == "" || read.has(target) || target.startsWith("s.")) {
       text += target == "" ? one : one.slice(0, at) + target + " = " + one.slice(at, one.length)
@@ -383,7 +605,163 @@ function body(mod: Module, b: Binding, k: int): string {
       text += one + "\n"
     }
   }
-  return text + "}\n\n"
+  let tables: Table[] = []
+  if (g.table.length > 0) {
+    tables.push({ index: index, values: g.table })
+  }
+  return { text: text + "}\n\n", tables: tables, data: "", error: "" }
+}
+
+function cellText(b: Binding, at: int): string {
+  return b.cells < 0 ? `s.m.globals[${at}]` : `wasm.read(mem, ${at}, 4)`
+}
+
+function cellSet(b: Binding, at: int, value: string): string {
+  return b.cells < 0 ? `s.m.globals[${at}] = ${value}` : `wasm.poke(mem, ${at}, 4, ${value})`
+}
+
+function pointer(b: Binding): int {
+  return b.cells < 0 ? 0 : POINTER
+}
+
+function words(values: int[]): string {
+  let bytes: string[] = []
+  for (const value of values) {
+    for (let k = 0; k < 32; k += 8) {
+      bytes.push(String.fromCharCode(value >> k & 255))
+    }
+  }
+  return bytes.join("")
+}
+
+function digits(text: string): int {
+  if (text.length == 0 || text.length > 18) {
+    return -1
+  }
+  let value = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i)
+    if (ch < 48 || ch > 57) {
+      return -1
+    }
+    value = value * 10 + ch - 48
+  }
+  return value
+}
+
+function numbered(name: string, base: int): int {
+  return name.startsWith("v") ? digits(name.slice(1, name.length)) - base : -1
+}
+
+function touching(touches: Touch[], frame: string): Touch[] {
+  let found: Touch[] = []
+  for (const touch of touches) {
+    if (frame != "" && touch.base == frame) {
+      found.push(touch)
+    }
+  }
+  return found
+}
+
+function stripped(line: string): string {
+  return line.slice(indent(line), line.length)
+}
+
+function written(mod: Module, b: Binding, base: Peer | null, index: int, shape: Shape, start: int, end: int, frame: string, slots: Map<int, int>, lean: bool, touches: Touch[]): Gen {
+  let c: Cursor = { data: mod.data, at: start }
+  const groups = unsigned(c)
+  for (let i = 0; i < groups; i += 1) {
+    unsigned(c)
+    byte(c)
+  }
+  let g: Gen = { b: b, mod: mod, base: base, out: [], targets: [], effects: [], stack: [], conds: [], refs: [], kinds: [], labels: [], results: [], temps: [], heights: [], opens: [], targeted: [], elses: [], wasDead: [], ranks: [], groups: 0, begins: index == mod.start, uses: [], guards: [], tests: [], frame: frame, slots: slots, lean: lean, index: index, table: [], records: new Map(), chains: new Map(), links: [], numbers: new Map(), elsewhere: new Map(), over: false, touches: [], framed: new Map(), sites: new Map(), dead: false, skip: 0, depth: 1, error: "" }
+  for (const touch of touches) {
+    g.framed.set(touch.at, touch.offset)
+    const site = g.sites.get(touch.offset)
+    g.sites.set(touch.offset, { first: site == null ? touch.at : site.first, last: touch.at })
+  }
+  enter(g, 3, shape.results.length)
+  while (c.at < end && g.error == "") {
+    step(g, c)
+  }
+  return g
+}
+
+function framed(g: Gen): string {
+  for (let i = 0; i + 1 < g.out.length && i < 12; i += 1) {
+    const name = g.targets[i]
+    if (name.startsWith("l") && i > 0 && g.targets[i - 1] == "v0" && stripped(g.out[i - 1]) == cellText(g.b, pointer(g.b)) && stripped(g.out[i]).startsWith("((v0 - ")) {
+      return name
+    }
+  }
+  return ""
+}
+
+function named(line: string, name: string): int {
+  let count = 0
+  let at = line.indexOf(name)
+  while (at >= 0) {
+    const before = at == 0 ? 32 : line.charCodeAt(at - 1)
+    const after = at + name.length < line.length ? line.charCodeAt(at + name.length) : 32
+    if (!(before >= 48 && before <= 57 || before >= 97 && before <= 122 || before == 46) && !(after >= 48 && after <= 57)) {
+      count += 1
+    }
+    const next = line.slice(at + 1, line.length).indexOf(name)
+    at = next < 0 ? -1 : at + 1 + next
+  }
+  return count
+}
+
+function slotted(g: Gen, frame: string): Map<int, int> {
+  const at = pointer(g.b)
+  const tail = g.b.cells < 0 ? "" : ")"
+  const head = cellSet(g.b, at, `((${frame} + `).slice(0, cellSet(g.b, at, `((${frame} + `).length - tail.length)
+  let sizes: Map<int, int> = new Map()
+  let mixed: Map<int, bool> = new Map()
+  let owner: Map<int, int> = new Map()
+  let seen = false
+  for (let i = 0; i < g.out.length; i += 1) {
+    const text = stripped(g.out[i])
+    const times = named(text, frame)
+    if (g.targets[i] == frame) {
+      if (seen) {
+        return new Map()
+      }
+      seen = true
+      continue
+    }
+    if (times == 0 || text == cellSet(g.b, at, frame) || text.startsWith(head) && text.endsWith(` & ${WORD})${tail}`)) {
+      continue
+    }
+    const load = text.startsWith(`wasm.read(mem, ${frame} `) || text.startsWith(`wasm.read(mem, ${frame},`)
+    if (times != 1 || !load && !text.startsWith(`wasm.poke(mem, ${frame} `) && !text.startsWith(`wasm.poke(mem, ${frame},`)) {
+      return new Map()
+    }
+    const rest = text.slice(15 + frame.length, text.length)
+    const parts = rest.split(", ")
+    const offset = parts[0] == "" ? 0 : digits(parts[0].slice(3, parts[0].length))
+    const size = digits(load ? parts[1].slice(0, 1) : parts[1])
+    if (offset < 0 || size < 0) {
+      return new Map()
+    }
+    for (let at = offset; at < offset + size; at += 1) {
+      const held = owner.get(at)
+      if (held != null && (held != offset || sizes.get(offset) != size)) {
+        mixed.set(held, true)
+        mixed.set(offset, true)
+      }
+      if (held == null) {
+        owner.set(at, offset)
+      }
+    }
+    if (!sizes.has(offset)) {
+      sizes.set(offset, size)
+    }
+  }
+  for (const offset of mixed.keys()) {
+    sizes.delete(offset)
+  }
+  return sizes
 }
 
 function indent(line: string): int {
@@ -419,11 +797,7 @@ function scan(mut read: Map<string, bool>, line: string) {
 }
 
 function pad(g: Gen): string {
-  let text = ""
-  for (let i = 0; i < g.depth; i += 1) {
-    text += "  "
-  }
-  return text
+  return g.depth > 0 ? "  " : ""
 }
 
 function line(mut g: Gen, text: string) {
@@ -463,9 +837,7 @@ function pop(mut g: Gen): string {
     return "0"
   }
   const expr = g.stack[top]
-  g.stack = g.stack.slice(0, top)
-  g.conds = g.conds.slice(0, top)
-  g.refs = g.refs.slice(0, top)
+  lowered(g, top)
   return expr
 }
 
@@ -542,6 +914,56 @@ function joined(a: string, b: string): string {
   return a + " " + b
 }
 
+function bare(expr: string): string {
+  const mask = ` & ${WORD})`
+  return expr.startsWith("(") && expr.endsWith(mask) ? expr.slice(1, expr.length - mask.length) : expr
+}
+
+function low(mut g: Gen, both: bool) {
+  const top = g.stack.length - 1
+  for (let at = top; at >= 0 && at > top - (both ? 2 : 1); at -= 1) {
+    g.stack[at] = bare(g.stack[at])
+  }
+}
+
+function known(g: Gen): int {
+  return g.stack.length == 0 ? -1 : digits(g.stack[g.stack.length - 1])
+}
+
+function shifted(mut g: Gen, op: int, by: int): bool {
+  if (by < 0) {
+    return false
+  }
+  if (op == 116) {
+    pop(g)
+    low(g, false)
+    unary(g, `((A << ${by & 31}) & ${WORD})`)
+  } else if (op == 117) {
+    pop(g)
+    low(g, false)
+    unary(g, `(((A << 32) >> ${32 + (by & 31)}) & ${WORD})`)
+  } else if (op == 118) {
+    pop(g)
+    unary(g, `(A >> ${by & 31})`)
+  } else if (op == 119 && (by & 31) != 0) {
+    pop(g)
+    settle(g, g.stack.length - 1)
+    unary(g, `(((A << ${by & 31}) | (A >> ${32 - (by & 31)})) & ${WORD})`)
+  } else if (op == 134 || op == 135) {
+    pop(g)
+    unary(g, `(A ${op == 134 ? "<<" : ">>"} ${by & 63})`)
+  } else if (op == 136 && (by & 63) != 0) {
+    pop(g)
+    unary(g, `((A >> ${by & 63}) & ${(1 << (64 - (by & 63))) - 1})`)
+  } else if ((op == 110 || op == 112) && by != 0) {
+    pop(g)
+    unary(g, `(A ${op == 110 ? "/" : "%"} ${by})`)
+  } else {
+    return false
+  }
+  return true
+}
+
 function unary(mut g: Gen, made: string) {
   const top = g.stack.length - 1
   const refs = g.refs[top]
@@ -606,19 +1028,750 @@ function enter(mut g: Gen, kind: int, results: int) {
   g.targeted.push(false)
   g.elses.push(false)
   g.wasDead.push(false)
+  g.ranks.push(0)
+  g.uses.push(0)
+  g.guards.push(-1)
+  g.tests.push("")
+}
+
+function run(c: Cursor): int {
+  let at = c.at
+  let count = 0
+  while (c.data.charCodeAt(at) == 64) {
+    count += 1
+    if (c.data.charCodeAt(at + 1) != 2) {
+      return count
+    }
+    at += 2
+  }
+  return count
+}
+
+function flatten(mut g: Gen, mut c: Cursor, count: int) {
+  c.at += 2 * count - 1
+  g.groups += 1
+  const group = g.groups
+  const spot = `v${100000 + group}`
+  assign(g, spot, "0", false)
+  const first = g.kinds.length
+  for (let rank = count; rank > 0; rank -= 1) {
+    enter(g, rank == count ? 5 : 4, 0)
+    const top = g.kinds.length - 1
+    g.labels[top] = `m${group}`
+    g.temps[top] = spot
+    g.ranks[top] = rank
+  }
+  const record = g.lean ? shared(g, c.at, first, count) : -1
+  line(g, `m${group}: while (true) {`)
+  if (record < 0) {
+    line(g, `switch (${spot}) {`)
+  } else {
+    assign(g, `v${ROWS + group}`, `${BASE} + wasm.read(mem, ${BASE} + ${record + 4} + 8 * ${spot}, 4)`, false)
+    line(g, `switch (wasm.read(mem, ${BASE} + ${record} + 8 * ${spot}, 4)) {`)
+  }
+  line(g, "case 0: {")
+}
+
+function moved(mut g: Gen, at: int, place: int) {
+  g.targeted[at] = true
+  const given = g.numbers.get(place)
+  if (given == null && g.kinds[at] == 5) {
+    line(g, `break ${g.labels[at]}`)
+    return
+  }
+  assign(g, g.temps[at], given == null ? `${g.ranks[at]}` : given, false)
+  line(g, `continue ${g.labels[at]}`)
+}
+
+function passed(mut g: Gen, c: Cursor) {
+  const top = g.kinds.length - 1
+  if (g.over) {
+    g.over = false
+  } else {
+    if (!g.dead) {
+      moved(g, top, 2 * (c.at - 1))
+    }
+    line(g, "}")
+  }
+  const last = g.kinds[top] == 5
+  const rank = g.ranks[top]
+  const height = g.heights[top]
+  g.dead = !g.targeted[top]
+  leave(g)
+  lowered(g, height)
+  if (last) {
+    line(g, "}")
+    line(g, "break")
+    line(g, "}")
+    return
+  }
+  const end = g.elsewhere.get(c.at)
+  if (end != null) {
+    g.over = true
+    g.dead = true
+    return
+  }
+  line(g, `case ${rank}: {`)
+}
+
+function recorded(mut g: Gen, values: int[]): int {
+  const key = values.join(",")
+  const known = g.records.get(key)
+  if (known != null) {
+    return known
+  }
+  const at = 4 * g.table.length
+  g.records.set(key, at)
+  for (const value of values) {
+    g.table.push(value)
+  }
+  return at
+}
+
+function shared(mut g: Gen, at: int, first: int, count: int): int {
+  let c: Cursor = { data: g.mod.data, at: at }
+  let forms: Form[] = []
+  let alike: Map<string, int[]> = new Map()
+  let rows: int[] = []
+  for (let r = 0; r < count; r += 1) {
+    const form = formOf(g, c, first, count, r)
+    forms.push(form)
+    rows.push(r)
+    rows.push(0)
+    if (form.key != "") {
+      const known = alike.get(form.key)
+      let ranks: int[] = known == null ? [] : known
+      ranks.push(r)
+      alike.set(form.key, ranks)
+    }
+  }
+  rows.push(count)
+  rows.push(0)
+  let found = false
+  for (const key of alike.keys()) {
+    const ranks = alike.get(key)
+    if (ranks == null || ranks.length < 3) {
+      continue
+    }
+    found = true
+    const lead = forms[ranks[0]]
+    let varying: int[] = []
+    for (let k = 0; k < lead.numbers.length; k += 1) {
+      let same = true
+      for (const r of ranks) {
+        same = same && forms[r].numbers[k] == lead.numbers[k]
+      }
+      if (!same) {
+        g.numbers.set(lead.places[k], `wasm.read(mem, v${ROWS + g.groups} + ${4 * varying.length}, 4)`)
+        varying.push(k)
+      }
+    }
+    for (const r of ranks) {
+      let own: int[] = []
+      for (const k of varying) {
+        own.push(forms[r].numbers[k])
+      }
+      rows[2 * r] = ranks[0]
+      rows[2 * r + 1] = own.length == 0 ? 0 : recorded(g, own)
+      if (r != ranks[0]) {
+        g.elsewhere.set(forms[r].at, forms[r].end)
+      }
+    }
+  }
+  if (!found) {
+    return -1
+  }
+  for (let k = first; k < first + count; k += 1) {
+    g.targeted[k] = true
+  }
+  return recorded(g, rows)
+}
+
+function owned(form: Form, name: string): string {
+  const mine = form.own.indexOf(numbered(name, FRAME))
+  return mine < 0 ? name : `own ${mine}`
+}
+
+function formOf(mut g: Gen, mut c: Cursor, first: int, count: int, r: int): Form {
+  let form: Form = { at: c.at, end: 0, key: "", places: [], numbers: [], own: [] }
+  let key: string[] = []
+  const outer = first + count - r - 1
+  let nest = 0
+  let alive = true
+  let alone = false
+  let height = 0
+  let heights: int[] = []
+  let results: int[] = []
+  while (true) {
+    const at = c.at
+    const op = byte(c)
+    if (op == 11 && nest == 0) {
+      form.end = at
+      if (alive) {
+        key.push("falls")
+        form.places.push(2 * at)
+        form.numbers.push(r + 1)
+      }
+      for (const offset of form.own) {
+        const site = g.sites.get(offset)
+        alone = alone || site != null && site.last > at
+      }
+      form.key = alone ? "" : key.join(" ")
+      return form
+    }
+    if (nest == 0 && (op == 0 || op == 12 || op == 14 || op == 15)) {
+      alive = false
+    }
+    if (op == 2 || (op == 32 || op == 65) && height == (nest == 0 ? 0 : heights[nest - 1])) {
+      const link = chainAt(g, at, outer + nest, 1)
+      if (link >= 0) {
+        const chain = g.links[link]
+        const inside = chain.jump >= first
+        key.push(`chain ${inside ? "here" : `${chain.jump}`} ${owned(form, chain.on)}`)
+        for (let k = 0; k < chain.names.length; k += 1) {
+          key.push(`${owned(form, chain.names[k])} ${chain.whole[k]} ${chain.falls[k]}`)
+        }
+        form.places.push(2 * at)
+        form.numbers.push(chain.record)
+        if (inside) {
+          form.places.push(2 * at + 1)
+          form.numbers.push(first + count - chain.jump)
+        }
+        c.at = chain.end
+        continue
+      }
+      alone = alone || op == 2 && run(c) > 7
+    }
+    height += lifted(g.mod, op, c)
+    if (op >= 2 && op <= 4) {
+      nest += 1
+      heights.push(height)
+      results.push(blockType(g, c))
+    } else if (op == 5) {
+      height = heights[nest - 1]
+    } else if (op == 11) {
+      nest -= 1
+      height = heights[nest] + results[nest]
+      heights.pop()
+      results.pop()
+    } else if (op == 12 || op == 13) {
+      const depth = unsigned(c)
+      const target = outer + nest - depth
+      if (depth >= nest && target >= first) {
+        key.push(`${op} here`)
+        form.places.push(2 * at)
+        form.numbers.push(first + count - target)
+      } else {
+        key.push(depth < nest ? `${op} ${depth}` : `${op} to ${target}`)
+      }
+      continue
+    } else if (op == 14) {
+      const n = unsigned(c)
+      let ranks = [n]
+      let out: int[] = []
+      let inside = 0
+      let targets: int[] = []
+      for (let i = 0; i <= n; i += 1) {
+        const depth = unsigned(c)
+        const target = depth < nest ? -1 - depth : outer + nest - depth
+        targets.push(target)
+        if (target >= first) {
+          inside += 1
+        } else if (out.indexOf(target) < 0) {
+          out.push(target)
+        }
+        ranks.push(target >= first ? first + count - target : LIMIT - out.indexOf(target))
+      }
+      if (out.length <= 8 && inside > 3) {
+        key.push(`table here ${out.join(",")}`)
+        form.places.push(2 * at)
+        form.numbers.push(recorded(g, ranks))
+      } else {
+        alone = alone || inside > 0
+        key.push(`table ${targets.join(",")}`)
+      }
+      continue
+    } else if (op == 65) {
+      key.push("number")
+      form.places.push(2 * at)
+      form.numbers.push(signed(c, 32))
+      continue
+    } else {
+      immediates(c, op)
+      const offset = g.framed.get(at)
+      if (offset != null) {
+        const site = g.sites.get(offset)
+        if (site != null && site.first == at && nest == 0 && op >= 54) {
+          form.own.push(offset)
+        }
+        const mine = form.own.indexOf(offset)
+        if (mine >= 0) {
+          key.push(`${op} own ${mine}`)
+          continue
+        }
+      }
+    }
+    key.push(`${c.at - at}:${c.data.slice(at, c.at)}`)
+  }
+  return form
+}
+
+function lifted(mod: Module, op: int, given: Cursor): int {
+  let c = given
+  if (op == 16 || op == 17) {
+    const index = unsigned(c)
+    const shape = op == 16 ? shapeOf(mod, index) : mod.shapes[index]
+    return shape.results.length - shape.params.length - (op == 17 ? 1 : 0)
+  }
+  if (op == 32 || op == 35 || op == 63 || op >= 65 && op <= 68) {
+    return 1
+  }
+  if (op == 27 || op == 28 || op >= 54 && op <= 62) {
+    return -2
+  }
+  if (op == 252) {
+    return unsigned(c) <= 7 ? 0 : -3
+  }
+  const one = op == 4 || op == 13 || op == 14 || op == 26 || op == 33 || op == 36
+  const two = op >= 70 && op <= 79 || op >= 81 && op <= 102 || op >= 106 && op <= 120 || op >= 124 && op <= 138 || op >= 146 && op <= 152 || op >= 160 && op <= 166
+  return one || two ? -1 : 0
+}
+
+function meet(a: Interval[], b: Interval[]): Interval[] {
+  let found: Interval[] = []
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    const from = a[i].from > b[j].from ? a[i].from : b[j].from
+    const to = a[i].to < b[j].to ? a[i].to : b[j].to
+    if (from <= to) {
+      found.push({ from: from, to: to })
+    }
+    if (a[i].to < b[j].to) {
+      i += 1
+    } else {
+      j += 1
+    }
+  }
+  return found
+}
+
+function others(a: Interval[]): Interval[] {
+  let found: Interval[] = []
+  let from = 0
+  for (const each of a) {
+    if (each.from > from) {
+      found.push({ from: from, to: each.from - 1 })
+    }
+    from = each.to + 1
+  }
+  if (from <= LIMIT) {
+    found.push({ from: from, to: LIMIT })
+  }
+  return found
+}
+
+function either(a: Interval[], b: Interval[]): Interval[] {
+  return others(meet(others(a), others(b)))
+}
+
+function compared(op: int, k: int): Interval[] {
+  const same: Interval[] = [{ from: k, to: k }]
+  if (op == 70 || op == 71) {
+    return op == 70 ? same : others(same)
+  }
+  let below: Interval[] = []
+  if (op % 2 == 0 && k > HALF) {
+    below = [{ from: HALF, to: k - 1 }]
+  } else if (op % 2 == 1 || k < HALF) {
+    if (k > 0) {
+      below.push({ from: 0, to: k - 1 })
+    }
+    if (op % 2 == 0) {
+      below.push({ from: HALF, to: LIMIT })
+    }
+  }
+  const set = op == 74 || op == 75 || op == 76 || op == 77 ? either(below, same) : below
+  return op == 74 || op == 75 || op == 78 || op == 79 ? others(set) : set
+}
+
+function tested(op: int, mark: Mark, k: int): Mark {
+  let set: Interval[] = []
+  for (const each of compared(op, k)) {
+    const from = (each.from - mark.value) & LIMIT
+    const to = (each.to - mark.value) & LIMIT
+    if (from <= to) {
+      set = either(set, [{ from: from, to: to }])
+    } else {
+      set = either(set, [{ from: 0, to: to }, { from: from, to: LIMIT }])
+    }
+  }
+  return { kind: TEST, name: "", value: 0, set: set }
+}
+
+function assigned(mut t: Trace, name: string, value: int): bool {
+  if (name == t.on || value == LIMIT) {
+    return false
+  }
+  if (t.names.indexOf(name) < 0) {
+    t.names.push(name)
+  }
+  const k = t.names.indexOf(name)
+  for (let i = 0; i < t.paths.length; i += 1) {
+    while (t.paths[i].values.length <= k) {
+      t.paths[i].values.push(LIMIT)
+    }
+    t.paths[i].values[k] = value
+  }
+  return t.names.length <= 3
+}
+
+function pair(op: int, a: Mark, b: Mark): Mark | null {
+  if (op >= 70 && op <= 79) {
+    if (a.kind == VALUE && b.kind == CONSTANT) {
+      return tested(op, a, b.value)
+    }
+    if (a.kind == CONSTANT && b.kind == VALUE) {
+      return tested(op < 72 ? op : [74, 75, 72, 73, 78, 79, 76, 77][op - 72], b, a.value)
+    }
+    return null
+  }
+  if (op == 106 || op == 107) {
+    if (b.kind != CONSTANT || a.kind != VALUE && a.kind != CONSTANT) {
+      return null
+    }
+    return { kind: a.kind, name: a.name, value: (op == 106 ? a.value + b.value : a.value - b.value) & LIMIT, set: a.set }
+  }
+  if (op == 113 && a.kind == TEST && b.kind == CONSTANT && (b.value & 1) == 1) {
+    return a
+  }
+  if ((op == 113 || op == 114) && a.kind == TEST && b.kind == TEST) {
+    return { kind: TEST, name: "", value: 0, set: op == 113 ? meet(a.set, b.set) : either(a.set, b.set) }
+  }
+  return null
+}
+
+function gone(g: Gen, mut t: Trace, taken: Path[], target: int): bool {
+  if (taken.length == 0) {
+    return true
+  }
+  if (target < 0 || target >= g.kinds.length || g.kinds[target] == 3 || g.results[target] > 0 || t.jump >= 0 && t.jump != target) {
+    return false
+  }
+  t.jump = target
+  for (const path of taken) {
+    for (const each of path.set) {
+      t.rows.push({ from: each.from, to: each.to, values: path.values })
+    }
+  }
+  return true
+}
+
+function together(a: Path[], b: Path[]): Path[] {
+  let all = a
+  for (const path of b) {
+    all.push(path)
+  }
+  return all
+}
+
+function kept(paths: Path[], set: Interval[]): Path[] {
+  let found: Path[] = []
+  for (const path of paths) {
+    const here = meet(path.set, set)
+    if (here.length > 0) {
+      found.push({ set: here, values: path.values })
+    }
+  }
+  return found
+}
+
+function traced(g: Gen, mut c: Cursor, mut t: Trace, outer: int): bool {
+  let waiting: Open[] = []
+  let stack: Mark[] = []
+  while (true) {
+    const op = byte(c)
+    const top = stack.length - 1
+    if (op == 2) {
+      if (byte(c) != 64) {
+        return false
+      }
+      waiting.push({ left: [], other: [] })
+    } else if (op == 5 || op == 11) {
+      const at = waiting.length - 1
+      if (at < 0) {
+        return false
+      }
+      if (op == 5) {
+        waiting[at].left = together(waiting[at].left, t.paths)
+        t.paths = waiting[at].other
+        waiting[at].other = []
+      } else {
+        t.paths = together(together(t.paths, waiting[at].left), waiting[at].other)
+        waiting.pop()
+      }
+    } else if (op == 4 || op == 12 || op == 13) {
+      const depth = op == 4 ? byte(c) : unsigned(c)
+      let taken = t.paths
+      if (op == 12) {
+        t.paths = []
+      } else {
+        if (top < 0 || stack[top].kind == CONSTANT || stack[top].kind == PLACE) {
+          return false
+        }
+        const set = stack[top].kind == TEST ? stack[top].set : tested(71, stack[top], 0).set
+        stack.pop()
+        taken = kept(t.paths, set)
+        t.paths = kept(t.paths, others(set))
+      }
+      if (op == 4) {
+        if (depth != 64) {
+          return false
+        }
+        waiting.push({ left: [], other: t.paths })
+        t.paths = taken
+      } else if (depth < waiting.length) {
+        const at = waiting.length - 1 - depth
+        waiting[at].left = together(waiting[at].left, taken)
+      } else if (!gone(g, t, taken, outer - (depth - waiting.length))) {
+        return false
+      }
+    } else if (op == 32 || op == 40 || op == 45 || op == 47) {
+      let name = ""
+      if (op == 32) {
+        name = `l${unsigned(c)}`
+      } else {
+        unsigned(c)
+        const offset = unsigned(c)
+        if (top < 0 || stack[top].kind != PLACE || g.slots.get(offset) != (op == 40 ? 4 : op == 45 ? 1 : 2)) {
+          return false
+        }
+        stack.pop()
+        name = `v${FRAME + offset}`
+      }
+      if (name == g.frame) {
+        stack.push({ kind: PLACE, name: name, value: 0, set: [] })
+      } else {
+        if (t.on != "" && t.on != name || t.names.indexOf(name) >= 0) {
+          return false
+        }
+        t.on = name
+        stack.push({ kind: VALUE, name: name, value: 0, set: [] })
+      }
+    } else if (op == 33 || op == 34) {
+      const name = `l${unsigned(c)}`
+      if (top < 0 || stack[top].kind != CONSTANT || name == g.frame || !assigned(t, name, stack[top].value)) {
+        return false
+      }
+      if (op == 33) {
+        stack.pop()
+      }
+    } else if (op == 54 || op == 58 || op == 59) {
+      unsigned(c)
+      const offset = unsigned(c)
+      const size = op == 54 ? 4 : op == 58 ? 1 : 2
+      if (top < 1 || stack[top].kind != CONSTANT || stack[top - 1].kind != PLACE || g.slots.get(offset) != size) {
+        return false
+      }
+      const value = size == 4 ? stack[top].value : stack[top].value & ((1 << (8 * size)) - 1)
+      if (!assigned(t, `v${FRAME + offset}`, value)) {
+        return false
+      }
+      stack.pop()
+      stack.pop()
+    } else if (op == 65) {
+      stack.push({ kind: CONSTANT, name: "", value: signed(c, 32), set: [] })
+    } else if (op == 69) {
+      if (top < 0 || stack[top].kind != TEST && stack[top].kind != VALUE) {
+        return false
+      }
+      stack[top] = stack[top].kind == TEST ? { kind: TEST, name: "", value: 0, set: others(stack[top].set) } : tested(70, stack[top], 0)
+    } else {
+      const made = top < 1 ? null : pair(op, stack[top - 1], stack[top])
+      if (made == null) {
+        return false
+      }
+      stack.pop()
+      stack[top - 1] = made
+    }
+    if (waiting.length == 0 && stack.length == 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function padded(values: int[], count: int): int[] {
+  let full = values
+  while (full.length < count) {
+    full.push(LIMIT)
+  }
+  return full
+}
+
+function alike(paths: Path[], count: int): bool {
+  for (const path of paths) {
+    const values = padded(path.values, count)
+    const first = padded(paths[0].values, count)
+    for (let k = 0; k < count; k += 1) {
+      if (values[k] != first[k]) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function chainAt(mut g: Gen, at: int, outer: int, least: int): int {
+  const known = g.chains.get(at)
+  if (known != null) {
+    return known
+  }
+  let t: Trace = { on: "", jump: -1, names: [], rows: [], paths: [{ set: [{ from: 0, to: LIMIT }], values: [] }] }
+  let c: Cursor = { data: g.mod.data, at: at }
+  let best = t
+  let end = at
+  while (t.paths.length > 0 && traced(g, c, t, outer)) {
+    if (t.rows.length > best.rows.length && alike(t.paths, t.names.length)) {
+      best = t
+      end = c.at
+    }
+  }
+  if (best.on == "" || best.rows.length < least) {
+    g.chains.set(at, -1)
+    return -1
+  }
+  g.chains.set(at, g.links.length)
+  const chain = tabled(g, best, end)
+  g.links.push(chain)
+  return g.links.length - 1
+}
+
+function tabled(mut g: Gen, t: Trace, end: int): Chain {
+  const width = t.names.length
+  let columns: int[] = []
+  for (let k = 0; k < width; k += 1) {
+    columns.push(k)
+    let at = k
+    while (at > 0 && after(t.names[columns[at - 1]], t.names[k])) {
+      columns[at] = columns[at - 1]
+      at -= 1
+    }
+    columns[at] = k
+  }
+  let rows = t.rows
+  for (let k = 1; k < rows.length; k += 1) {
+    const row = rows[k]
+    let at = k
+    while (at > 0 && rows[at - 1].from > row.from) {
+      rows[at] = rows[at - 1]
+      at -= 1
+    }
+    rows[at] = row
+  }
+  let made: Chain = { end: end, jump: t.jump, on: t.on, names: [], whole: [], falls: [], record: 0 }
+  let values: int[] = []
+  for (const k of columns) {
+    const value = t.paths.length == 0 ? LIMIT : padded(t.paths[0].values, width)[k]
+    made.names.push(t.names[k])
+    made.whole.push(true)
+    made.falls.push(value != LIMIT)
+    values.push(value)
+  }
+  values.push(0)
+  for (const row of rows) {
+    const own = padded(row.values, width)
+    const before = values.length - width - 1
+    let same = values[width] > 0 && values[before] + 1 == row.from
+    for (let k = 0; k < width; k += 1) {
+      made.whole[k] = made.whole[k] && own[columns[k]] != LIMIT
+      same = same && own[columns[k]] == values[before + 1 + k]
+    }
+    if (same) {
+      values[before] = row.to
+      continue
+    }
+    values[width] += 1
+    values.push(row.from)
+    values.push(row.to)
+    for (const k of columns) {
+      values.push(own[k])
+    }
+  }
+  made.record = recorded(g, values)
+  return made
+}
+
+function after(a: string, b: string): bool {
+  for (let i = 0; i < a.length && i < b.length; i += 1) {
+    if (a.charCodeAt(i) != b.charCodeAt(i)) {
+      return a.charCodeAt(i) > b.charCodeAt(i)
+    }
+  }
+  return a.length > b.length
+}
+
+function chained(mut g: Gen, mut c: Cursor, op: int): bool {
+  const at = c.at - 1
+  const top = g.kinds.length - 1
+  let grouped = false
+  for (const kind of g.kinds) {
+    grouped = grouped || kind >= 4
+  }
+  if (!g.chains.has(at) && (grouped || op != 2 && g.stack.length != g.heights[top])) {
+    return false
+  }
+  const link = chainAt(g, at, top, 4)
+  if (link < 0) {
+    return false
+  }
+  const chain = g.links[link]
+  c.at = chain.end
+  settleAll(g)
+  const width = chain.names.length
+  const given = g.numbers.get(2 * at)
+  const record = given == null ? `${chain.record}` : given
+  assign(g, FOUND, `wasm.turn(mem, ${BASE} + ${given == null ? `${chain.record + 4 * width}` : `${record} + ${4 * width}`}, ${8 + 4 * width}, ${chain.on})`, false)
+  line(g, `if (${FOUND} >= 0) {`)
+  g.depth += 1
+  for (let k = 0; k < width; k += 1) {
+    const name = chain.names[k]
+    const value = `wasm.read(mem, ${FOUND} + ${4 * k}, 4)`
+    assign(g, name, chain.whole[k] ? value : `(${value} == ${WORD} ? ${name} : ${value})`, false)
+  }
+  branch(g, top - chain.jump, 2 * at + 1)
+  g.depth -= 1
+  line(g, "}")
+  for (let k = 0; k < width; k += 1) {
+    if (chain.falls[k]) {
+      assign(g, chain.names[k], given == null ? `${g.table[(chain.record >> 2) + k]}` : `wasm.read(mem, ${BASE} + ${record} + ${4 * k}, 4)`, false)
+    }
+  }
+  return true
 }
 
 function leave(mut g: Gen) {
-  const top = g.kinds.length - 1
-  g.kinds = g.kinds.slice(0, top)
-  g.labels = g.labels.slice(0, top)
-  g.results = g.results.slice(0, top)
-  g.temps = g.temps.slice(0, top)
-  g.heights = g.heights.slice(0, top)
-  g.opens = g.opens.slice(0, top)
-  g.targeted = g.targeted.slice(0, top)
-  g.elses = g.elses.slice(0, top)
-  g.wasDead = g.wasDead.slice(0, top)
+  g.kinds.pop()
+  g.labels.pop()
+  g.results.pop()
+  g.temps.pop()
+  g.heights.pop()
+  g.opens.pop()
+  g.targeted.pop()
+  g.elses.pop()
+  g.wasDead.pop()
+  g.ranks.pop()
+  g.uses.pop()
+  g.guards.pop()
+  g.tests.pop()
+}
+
+function lowered(mut g: Gen, height: int) {
+  while (g.stack.length > height) {
+    g.stack.pop()
+    g.conds.pop()
+    g.refs.pop()
+  }
 }
 
 function blockType(mut g: Gen, mut c: Cursor): int {
@@ -639,7 +1792,7 @@ function blockType(mut g: Gen, mut c: Cursor): int {
   return shape.results.length
 }
 
-function branch(mut g: Gen, depth: int) {
+function branch(mut g: Gen, depth: int, place: int) {
   const at = g.kinds.length - 1 - depth
   if (at < 0) {
     g.error = "a branch past the function"
@@ -655,6 +1808,11 @@ function branch(mut g: Gen, depth: int) {
     line(g, `continue ${g.labels[at]}`)
     return
   }
+  if (g.kinds[at] >= 4) {
+    moved(g, at, place)
+    return
+  }
+  g.uses[at] += 1
   g.targeted[at] = true
   if (g.results[at] > 0) {
     keep(g, g.temps[at], g.stack.length - 1)
@@ -663,9 +1821,16 @@ function branch(mut g: Gen, depth: int) {
   line(g, `break ${g.labels[at]}`)
 }
 
-function close(mut g: Gen) {
+function close(mut g: Gen, mut c: Cursor) {
   const top = g.kinds.length - 1
   const kind = g.kinds[top]
+  if (kind >= 4) {
+    passed(g, c)
+    if (g.over) {
+      c.at = g.elsewhere[c.at]
+    }
+    return
+  }
   const reached = !g.dead
   if (kind == 3) {
     if (reached) {
@@ -681,31 +1846,42 @@ function close(mut g: Gen) {
     keep(g, g.temps[top], -1)
     assign(g, g.temps[top], value, false)
   }
+  const open = g.opens[top]
+  const plain = kind != 1 && g.uses[top] == 0
+  const guarded = kind == 0 && g.uses[top] == 1 && g.guards[top] >= 0
   let falls = reached
   if (kind == 2) {
     g.depth -= 1
     line(g, "}")
     falls = falls || !g.elses[top] || !g.wasDead[top]
   }
-  if (falls) {
-    line(g, "break")
+  if (plain) {
+    g.out[open] = ""
+  } else if (guarded) {
+    const guard = g.guards[top]
+    g.out[open] = ""
+    g.out[guard] = `  if (${opposite(g.tests[top])}) {`
+    g.out[guard + 1] = ""
+    g.out[guard + 2] = ""
+    line(g, "}")
+  } else {
+    if (falls) {
+      line(g, "break")
+    }
+    line(g, "}")
+    if (g.targeted[top]) {
+      const at = indent(g.out[open])
+      const opening = g.out[open]
+      g.out[open] = opening.slice(0, at) + g.labels[top] + ": " + opening.slice(at, opening.length)
+    }
   }
   g.depth -= 1
-  line(g, "}")
-  const open = g.opens[top]
-  if (g.targeted[top]) {
-    const at = indent(g.out[open])
-    const opening = g.out[open]
-    g.out[open] = opening.slice(0, at) + g.labels[top] + ": " + opening.slice(at, opening.length)
-  }
   const after = falls || kind != 1 && g.targeted[top]
   const temp = g.temps[top]
   const height = g.heights[top]
   const results = g.results[top]
   leave(g)
-  g.stack = g.stack.slice(0, height)
-  g.conds = g.conds.slice(0, height)
-  g.refs = g.refs.slice(0, height)
+  lowered(g, height)
   if (results > 0) {
     push(g, temp, "", temp)
   }
@@ -713,9 +1889,23 @@ function close(mut g: Gen) {
 }
 
 function load(mut g: Gen, mut c: Cursor, bytes: int, extend: int, word32: bool) {
+  const at = c.at - 1
   unsigned(c)
   const offset = unsigned(c)
   const base = pop(g)
+  if (!g.lean) {
+    g.touches.push({ at: at, base: base, offset: offset })
+  }
+  if (g.frame != "" && base == g.frame && g.slots.get(offset) == bytes) {
+    const name = `v${FRAME + offset}`
+    if (extend > 0) {
+      const width = 64 - extend
+      push(g, word32 ? `(((${name} << ${width}) >> ${width}) & ${WORD})` : `((${name} << ${width}) >> ${width})`, "", name)
+    } else {
+      push(g, name, "", name)
+    }
+    return
+  }
   const value = slot(g.stack.length)
   keep(g, value, -1)
   assign(g, value, `wasm.read(mem, ${offset == 0 ? base : `${base} + ${offset}`}, ${bytes})`, false)
@@ -728,11 +1918,23 @@ function load(mut g: Gen, mut c: Cursor, bytes: int, extend: int, word32: bool) 
 }
 
 function store(mut g: Gen, mut c: Cursor, bytes: int) {
+  const at = c.at - 1
   unsigned(c)
   const offset = unsigned(c)
   const value = pop(g)
   const base = pop(g)
-  line(g, `wasm.poke(mem, ${offset == 0 ? base : `${base} + ${offset}`}, ${bytes}, ${value})`)
+  if (!g.lean) {
+    g.touches.push({ at: at, base: base, offset: offset })
+  }
+  if (g.frame != "" && base == g.frame && g.slots.get(offset) == bytes) {
+    const name = `v${FRAME + offset}`
+    keep(g, name, -1)
+    const most = bytes == 1 ? 255 : bytes == 2 ? 65535 : LIMIT
+    const known = digits(value)
+    assign(g, name, bytes == 8 ? value : known >= 0 ? `${known & most}` : `(${bare(value)} & ${most})`, false)
+    return
+  }
+  line(g, `wasm.poke(mem, ${offset == 0 ? base : `${base} + ${offset}`}, ${bytes}, ${bytes == 8 ? value : bare(value)})`)
 }
 
 function args(mut g: Gen, count: int): string {
@@ -766,7 +1968,7 @@ function skipped(mut g: Gen, mut c: Cursor, op: int) {
     if (g.skip > 0) {
       g.skip -= 1
     } else {
-      close(g)
+      close(g, c)
     }
   } else if (op == 5 && g.skip == 0) {
     otherwise(g)
@@ -826,9 +2028,7 @@ function otherwise(mut g: Gen) {
     assign(g, g.temps[top], value, false)
   }
   g.wasDead[top] = g.dead
-  g.stack = g.stack.slice(0, g.heights[top])
-  g.conds = g.conds.slice(0, g.heights[top])
-  g.refs = g.refs.slice(0, g.heights[top])
+  lowered(g, g.heights[top])
   g.elses[top] = true
   g.depth -= 1
   line(g, "} else {")
@@ -836,7 +2036,63 @@ function otherwise(mut g: Gen) {
   g.dead = false
 }
 
+function leapt(mut g: Gen, depths: int[], index: string, place: int): bool {
+  const top = g.kinds.length - 1
+  let first = -1
+  for (const depth of depths) {
+    if (first < 0 && depth <= top && g.kinds[top - depth] >= 4) {
+      first = top - depth
+    }
+  }
+  if (first < 0) {
+    return false
+  }
+  const label = g.labels[first]
+  let out: int[] = []
+  let ranks = [depths.length - 1]
+  let inside = 0
+  for (const depth of depths) {
+    if (depth <= top && g.labels[top - depth] == label) {
+      inside += 1
+      ranks.push(g.ranks[top - depth])
+    } else {
+      if (out.indexOf(depth) < 0) {
+        out.push(depth)
+      }
+      ranks.push(LIMIT - out.indexOf(depth))
+    }
+  }
+  if (out.length > 8 || inside <= 3) {
+    return false
+  }
+  for (const depth of depths) {
+    if (depth <= top && g.labels[top - depth] == label) {
+      g.targeted[top - depth] = true
+    }
+  }
+  const given = g.numbers.get(place)
+  const record = recorded(g, ranks)
+  assign(g, FOUND, `wasm.leap(mem, ${BASE} + ${given == null ? `${record}` : given}, ${index})`, false)
+  for (let k = 0; k < out.length; k += 1) {
+    line(g, `if (${FOUND} == ${LIMIT - k}) {`)
+    branch(g, out[k], -1)
+    line(g, "}")
+  }
+  assign(g, g.temps[first], FOUND, false)
+  line(g, `continue ${label}`)
+  g.dead = true
+  return true
+}
+
+function opposite(cond: string): string {
+  if (cond.startsWith("!(")) {
+    return cond.slice(2, cond.length - 1)
+  }
+  return `!(${cond})`
+}
+
 function step(mut g: Gen, mut c: Cursor) {
+  const at = c.at
   const op = byte(c)
   if (g.dead) {
     skipped(g, c, op)
@@ -846,6 +2102,10 @@ function step(mut g: Gen, mut c: Cursor) {
     line(g, `fail wasm.Trap { reason: "unreachable" }`)
     g.dead = true
   } else if (op == 1) {
+  } else if ((op == 2 || op == 32 || op == 65) && g.lean && chained(g, c, op)) {
+  } else if (op == 2 && run(c) > 7) {
+    settleAll(g)
+    flatten(g, c, run(c))
   } else if (op == 2 || op == 3) {
     const results = blockType(g, c)
     settleAll(g)
@@ -864,9 +2124,9 @@ function step(mut g: Gen, mut c: Cursor) {
   } else if (op == 5) {
     otherwise(g)
   } else if (op == 11) {
-    close(g)
+    close(g, c)
   } else if (op == 12) {
-    branch(g, unsigned(c))
+    branch(g, unsigned(c), 2 * at)
     g.dead = true
   } else if (op == 13) {
     const depth = unsigned(c)
@@ -874,9 +2134,14 @@ function step(mut g: Gen, mut c: Cursor) {
     if (g.stack.length > 0) {
       settle(g, g.stack.length - 1)
     }
+    const around = g.kinds.length - 1
+    if (depth == 0 && g.kinds[around] == 0 && g.results[around] == 0 && g.uses[around] == 0) {
+      g.guards[around] = g.out.length
+      g.tests[around] = cond
+    }
     line(g, `if (${cond}) {`)
     g.depth += 1
-    branch(g, depth)
+    branch(g, depth, 2 * at)
     g.depth -= 1
     line(g, "}")
   } else if (op == 14) {
@@ -889,36 +2154,39 @@ function step(mut g: Gen, mut c: Cursor) {
     if (g.stack.length > 0) {
       settle(g, g.stack.length - 1)
     }
+    if (g.lean && leapt(g, depths, index, 2 * at)) {
+      return
+    }
     line(g, `switch (${index}) {`)
     for (let i = 0; i < n; i += 1) {
       line(g, `  case ${i}: {`)
       g.depth += 2
-      branch(g, depths[i])
+      branch(g, depths[i], -1)
       g.depth -= 2
       line(g, "  }")
     }
     line(g, "  default: {")
     g.depth += 2
-    branch(g, depths[n])
+    branch(g, depths[n], -1)
     g.depth -= 2
     line(g, "  }")
     line(g, "}")
     g.dead = true
   } else if (op == 15) {
-    branch(g, g.kinds.length - 1)
+    branch(g, g.kinds.length - 1, -1)
     g.dead = true
   } else if (op == 16) {
     const index = unsigned(c)
     const shape = shapeOf(g.mod, index)
     const list = args(g, shape.params.length)
-    invoke(g, callee(g.mod, index, list), shape.results.length)
+    invoke(g, callee(g.mod, g.base, index, list), shape.results.length)
   } else if (op == 17) {
     const t = unsigned(c)
-    byte(c)
+    unsigned(c)
     const shape = g.mod.shapes[t]
     const which = pop(g)
     const list = args(g, shape.params.length)
-    invoke(g, `d${t}(mem, s, s.m.table[${which}]${list})`, shape.results.length)
+    invoke(g, `d${t}(mem, s, ${which}${list})`, shape.results.length)
   } else if (op == 26) {
     pop(g)
   } else if (op == 27 || op == 28) {
@@ -951,12 +2219,16 @@ function step(mut g: Gen, mut c: Cursor) {
       push(g, name, "", name)
     }
   } else if (op == 35) {
-    const index = unsigned(c) - g.mod.globals + g.b.globals
-    effect(g, `s.m.globals[${index}]`, false)
+    const index = cell(g, unsigned(c))
+    if (index == pointer(g.b) || g.begins) {
+      effect(g, cellText(g.b, index), false)
+    } else {
+      push(g, `v${CELLS + index}`, "", "")
+    }
   } else if (op == 36) {
-    const index = unsigned(c) - g.mod.globals + g.b.globals
+    const index = cell(g, unsigned(c))
     const value = pop(g)
-    line(g, `s.m.globals[${index}] = ${value}`)
+    line(g, cellSet(g.b, index, value))
   } else if (op >= 40 && op <= 53) {
     memoryLoad(g, c, op)
   } else if (op >= 54 && op <= 62) {
@@ -971,7 +2243,9 @@ function step(mut g: Gen, mut c: Cursor) {
     const pages = pop(g)
     effect(g, `grown(mem, s, ${pages})`, true)
   } else if (op == 65) {
-    push(g, number(signed(c, 32)), "", "")
+    const value = number(signed(c, 32))
+    const given = g.numbers.get(2 * at)
+    push(g, given == null ? value : given, "", "")
   } else if (op == 66) {
     push(g, number(signed(c, 64)), "", "")
   } else if (op == 67) {
@@ -1036,16 +2310,40 @@ function prefixed(mut g: Gen, mut c: Cursor) {
 }
 
 function numeric(mut g: Gen, op: int) {
-  const low = INT_MIN
+  const least = INT_MIN
+  if (shifted(g, op, known(g))) {
+    return
+  }
+  if (op >= 106 && op <= 108 || op >= 72 && op <= 78 && op % 2 == 0) {
+    low(g, true)
+  } else if (op == 113) {
+    const top = g.stack.length - 1
+    const at = known(g) >= 0 || bare(g.stack[top]) == g.stack[top] ? top - 1 : top
+    g.stack[at] = bare(g.stack[at])
+  } else if (op == 167 || op == 172 || op >= 192 && op <= 196) {
+    low(g, false)
+  }
   if (op == 69 || op == 80) {
     const top = g.stack.length - 1
     const refs = g.refs[top]
+    const cond = g.conds[top]
     const a = pop(g)
-    push(g, `(${a} == 0 ? 1 : 0)`, `${a} == 0`, refs)
+    if (cond != "") {
+      const other = opposite(cond)
+      push(g, `(${other} ? 1 : 0)`, other, refs)
+    } else {
+      push(g, `(${a} == 0 ? 1 : 0)`, `${a} == 0`, refs)
+    }
   } else if (op == 70 || op == 81) {
     binary(g, "A == B", true)
   } else if (op == 71 || op == 82) {
     binary(g, "A != B", true)
+  } else if (op >= 72 && op <= 78 && op % 2 == 0 && known(g) >= 0) {
+    const by = known(g) << 32
+    const refs = g.refs[g.stack.length - 2]
+    pop(g)
+    const expr = `(${pop(g)} << 32) ${["<", ">", "<=", ">="][(op - 72) / 2]} ${number(by)}`
+    push(g, `(${expr} ? 1 : 0)`, expr, refs)
   } else if (op == 72) {
     binary(g, "(A << 32) < (B << 32)", true)
   } else if (op == 73) {
@@ -1065,25 +2363,27 @@ function numeric(mut g: Gen, op: int) {
   } else if (op == 83) {
     binary(g, "A < B", true)
   } else if (op == 84) {
-    binary(g, `(A ^ ${low}) < (B ^ ${low})`, true)
+    binary(g, `(A ^ ${least}) < (B ^ ${least})`, true)
   } else if (op == 85) {
     binary(g, "A > B", true)
   } else if (op == 86) {
-    binary(g, `(A ^ ${low}) > (B ^ ${low})`, true)
+    binary(g, `(A ^ ${least}) > (B ^ ${least})`, true)
   } else if (op == 87) {
     binary(g, "A <= B", true)
   } else if (op == 88) {
-    binary(g, `(A ^ ${low}) <= (B ^ ${low})`, true)
+    binary(g, `(A ^ ${least}) <= (B ^ ${least})`, true)
   } else if (op == 89) {
     binary(g, "A >= B", true)
   } else if (op == 90) {
-    binary(g, `(A ^ ${low}) >= (B ^ ${low})`, true)
+    binary(g, `(A ^ ${least}) >= (B ^ ${least})`, true)
   } else if (op == 106) {
     binary(g, `((A + B) & ${WORD})`, false)
   } else if (op == 107) {
     binary(g, `((A - B) & ${WORD})`, false)
   } else if (op == 108) {
     binary(g, `((A * B) & ${WORD})`, false)
+  } else if (op == 113 && g.stack.length > 1 && g.stack[g.stack.length - 1] == "1" && g.conds[g.stack.length - 2] != "") {
+    pop(g)
   } else if (op == 113 || op == 131) {
     binary(g, "(A & B)", false)
   } else if (op == 114 || op == 132) {
@@ -1127,4 +2427,11 @@ function numeric(mut g: Gen, op: int) {
   } else {
     g.error = `an instruction this translation does not read: ${op}`
   }
+}
+
+function cell(g: Gen, index: int): int {
+  if (index < g.mod.cells.length && g.mod.cells[index] == "__stack_pointer") {
+    return pointer(g.b)
+  }
+  return g.b.cells < 0 ? index : g.b.cells + 4 * index
 }

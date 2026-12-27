@@ -1,11 +1,10 @@
 type RefusalCode = "unknown-tool" | "missing-id" | "invalid-json" | "not-an-object" | "schema" | "duplicate-id" | "provider-malformed"
 
-type RefusedToolCall = { id: string, name: string, argumentsRaw: string, argumentsLength?: int, code: RefusalCode, reason: string, modelReason?: string, offered?: string[] }
+type RefusedToolCall = { id: string, name: string, argumentsRaw: string, code: RefusalCode, reason: string, modelReason?: string, offered?: string[] }
 
 const PLACEHOLDER_ID = regex.compile("^missing-(call-)?id(-\\d+)?$", "")
 const ISSUES_HEAD = regex.compile("failed \\(issues?\\):$", "")
 const RAW_PREVIEW_CHARS = 600
-const REFUSAL_RAW_DIAGNOSTIC_CHARS = 2000
 const ANSWERABLE_REFUSALS = ["schema", "unknown-tool", "invalid-json", "not-an-object"]
 
 const STRAIGHT_QUOTE_INPUTS: Map<string, string[]> = {
@@ -15,11 +14,11 @@ const STRAIGHT_QUOTE_INPUTS: Map<string, string[]> = {
   Launch: ["file"],
   AstSearch: ["pattern", "path", "glob"],
   Read: ["file_path"],
-  LspRead: ["filePath", "query", "paths"],
-  LspRename: ["filePath", "newName"],
-  LspMoveSymbol: ["filePath", "targetPath"],
+  LspRead: ["symbol", "filePath", "query", "paths"],
+  LspRename: ["symbol", "filePath", "newName"],
+  LspMoveSymbol: ["symbol", "filePath", "targetPath"],
   LspMoveFile: ["filePath", "newPath"],
-  LspCodeAction: ["filePath"],
+  LspCodeAction: ["symbol", "filePath"],
   LspFormat: ["filePath"],
   LspRequest: ["filePath"],
   NotebookEdit: ["notebook_path"],
@@ -31,7 +30,7 @@ const STRAIGHT_QUOTE_INPUTS: Map<string, string[]> = {
   Structure: ["name", "callee", "module", "within", "files", "to", "newModule"],
   AstEdit: ["pattern", "path", "glob"],
   Git: ["paths", "files", "path", "file", "cwd"],
-  Debug: ["program", "file", "expression", "name", "value", "text", "functions"]
+  Debug: ["program", "file", "expression", "name", "value"]
 }
 
 function straightenValue(value: json.Value): json.Value {
@@ -90,7 +89,8 @@ function previewRaw(raw: string): string {
   if (trimmed == "") {
     return "(empty)"
   }
-  return trimmed.length > RAW_PREVIEW_CHARS ? `${trimmed.slice(0, RAW_PREVIEW_CHARS)}\u{2026} [${trimmed.length - RAW_PREVIEW_CHARS} more characters]` : trimmed
+  const more = utf8.count(trimmed) - RAW_PREVIEW_CHARS
+  return more > 0 ? `${utf8.slice(trimmed, 0, RAW_PREVIEW_CHARS)}\u{2026} [${more} more characters]` : trimmed
 }
 
 function issueSummary(reason: string): string {
@@ -101,13 +101,6 @@ function issueSummary(reason: string): string {
 
 function shownName(refusal: RefusedToolCall, blank: string): string {
   return refusal.name.trim() == "" ? blank : toolNameDisplay.displayToolName(refusal.name)
-}
-
-function toolCallRefusalDiagnostic(refusal: RefusedToolCall): string {
-  const length = refusal.argumentsLength ?? refusal.argumentsRaw.length
-  const raw = refusal.argumentsRaw.slice(0, REFUSAL_RAW_DIAGNOSTIC_CHARS)
-  const cut = length > raw.length ? `, the first ${raw.length} shown` : ""
-  return `refused tool call ${shownName(refusal, "unnamed")} (${refusal.code}, call ${refusal.id == "" ? "no id" : refusal.id}): ${issueSummary(refusal.reason)} \u{2014} raw arguments (${length} chars${cut}): ${raw == "" ? "(empty)" : raw}`
 }
 
 function toolCallRefusalNote(lane: string, refusal: RefusedToolCall): resultText.Pair {
@@ -139,7 +132,7 @@ function refusedCallInput(refusal: RefusedToolCall): json.Value {
 
 function toolCallRefusalResultText(refusal: RefusedToolCall): string {
   if (refusal.code == "schema") {
-    return (refusal.modelReason ?? refusal.reason) + resultText.fill(providerResultWords.REFUSAL_RESULT_SCHEMA.text, [["name", shownName(refusal, "the tool")]])
+    return (refusal.modelReason ?? refusal.reason) + resultText.fill(providerResultWords.REFUSAL_RESULT_SCHEMA, [["name", shownName(refusal, "the tool")]])
   }
   const pair = match (refusal.code) {
     "invalid-json" => providerResultWords.REFUSAL_RESULT_ARGUMENTS,
@@ -188,6 +181,48 @@ function correction(refusals: RefusedToolCall[], model: bool): string {
 
 function toolCallRefusalCorrection(refusals: RefusedToolCall[]): resultText.Pair {
   return { today: correction(refusals, false), text: correction(refusals, true) }
+}
+
+type CutCall = { name: string, cutAt: int, filledWindow: bool }
+
+function cutCallOf(stop: string, output: int, refused: RefusedToolCall[]): CutCall | null {
+  if (!dialog.ranOut(stop)) {
+    return null
+  }
+  for (const refusal of refused) {
+    if (refusal.code == "invalid-json") {
+      return { name: refusal.name == "" ? "unnamed" : refusal.name, cutAt: max(0, output), filledWindow: stop == "model_context_window_exceeded" }
+    }
+  }
+  return null
+}
+
+function cutWords(cut: CutCall): string {
+  return cut.filledWindow ? "The reply filled the context window" : `The reply was cut at ${numerals.grouped(cut.cutAt)} output tokens`
+}
+
+function howItEnded(cut: CutCall): string {
+  return resultText.fill(cut.filledWindow ? providerResultWords.ENDED_AT_WINDOW : providerResultWords.ENDED_AT_OUTPUT_LIMIT, [["tokens", numerals.grouped(cut.cutAt)]])
+}
+
+function cutCallNote(lane: string, cut: CutCall): resultText.Pair {
+  return resultText.format(providerResultWords.CUT_CALL_NOTE, [["lane", lane], ["name", cut.name], ["ended", howItEnded(cut)]])
+}
+
+function cutCallLine(cut: CutCall): resultText.Pair {
+  return resultText.format(providerResultWords.CUT_CALL_LINE, [["name", cut.name], ["ended", howItEnded(cut)]])
+}
+
+function refusalsTold(refused: RefusedToolCall[], cut: CutCall | null): resultText.Pair[] {
+  const others = cut == null ? refused : refused.filter(refusal => refusal.code != "invalid-json")
+  let told: resultText.Pair[] = []
+  if (cut != null) {
+    told.push(cutCallLine(cut))
+  }
+  if (others.length > 0) {
+    told.push(toolCallRefusalCorrection(others))
+  }
+  return told
 }
 
 function memoryWriteLostLine(name: string): string {

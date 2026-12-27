@@ -3,10 +3,11 @@ const REOPEN_WORDS = "close this window and open Mercury again"
 const HEAL_ASK_GAP_MS = 60000
 const SUCCESSOR_WAIT_TRIES = 80
 const SUCCESSOR_WAIT_POLL_MS = 250
+const LAST_ASK_MS = 10000
 
 type ClientVersionFacts = { proto: int, version: string, buildTree: string | null }
 
-type DaemonVersionFacts = { proto: int, version: string, buildTree: string | null, pid: int | null, startedAt: int | null, ownerPid: int | null, foreground: bool, ready: bool, restartArmed: bool, predecessorPids: int[], preHandshake: bool }
+type DaemonVersionFacts = { proto: int, version: string, buildTree: string | null, pid: int | null, startedAt: int | null, ownerPid: int | null, ready: bool, restartArmed: bool, predecessorPids: int[], preHandshake: bool }
 
 type HandshakeState = "absent" | "starting" | "matched" | "rebuilt" | "older" | "newer"
 
@@ -16,7 +17,7 @@ type HealState = "none" | "restarting" | "armed" | "refused" | "operator"
 
 type DaemonHandshakeVerdict = { state: HandshakeState, daemon: DaemonVersionFacts | null, client: ClientVersionFacts, live: int, liveSessions: int, heal: HandshakeHeal, healState: HealState, healDetail: string | null, line: string | null, at: int }
 
-type InstalledBuildFacts = { buildTree: string | null, version: string | null }
+type InstalledBuildFacts = { buildTree: string | null }
 
 type HelloOutcome =
   | { kind: "absent" }
@@ -28,7 +29,7 @@ type HealOutcome = { state: HealState, live: int, detail: string | null }
 
 type RestartReceipt = { state: "restarted" | "restarting" | "armed" | "refused" | "absent", line: string }
 
-type DaemonMoveReceipt = { state: "absent" | "current" | "moved" | "moving" | "when-idle" | "stop" | "unknown", line: string }
+type DaemonMoveReceipt = { state: "absent" | "current" | "moved" | "moving" | "when-idle" | "stop" | "stays" | "unknown", line: string }
 
 let last: DaemonHandshakeVerdict | null = null
 let handoverInFlight = 0
@@ -48,7 +49,7 @@ function installedBuildFacts(runtime: handover.DeployedRuntimeV1 | null): Instal
   if (runtime == null) {
     return null
   }
-  return { buildTree: runtime.buildTree, version: runtime.version }
+  return { buildTree: runtime.buildTree }
 }
 
 function versionIsNewer(candidate: string, than: string): bool {
@@ -169,22 +170,22 @@ function decideHandshake(outcome: HelloOutcome, client: ClientVersionFacts, now:
   if (outcome.kind == "pre-handshake") {
     const proto = outcome.proto
     const newer = proto != null && proto > client.proto
-    const daemon: DaemonVersionFacts = { proto: proto ?? protocol.MIN_PROTO, version: outcome.version ?? "unknown", buildTree: null, pid: outcome.pid, startedAt: outcome.startedAt, ownerPid: null, foreground: false, ready: true, restartArmed: false, predecessorPids: [], preHandshake: !newer }
+    const daemon: DaemonVersionFacts = { proto: proto ?? protocol.MIN_PROTO, version: outcome.version ?? "unknown", buildTree: null, pid: outcome.pid, startedAt: outcome.startedAt, ownerPid: null, ready: true, restartArmed: false, predecessorPids: [], preHandshake: !newer }
     return withLine(verdictOf(newer ? "newer" : "older", daemon, client, outcome.live, outcome.liveSessions, "operator", "operator", now))
   }
   const r = outcome.reply
-  const tree = protocol.text(r, "buildTree")
+  const tree = jsonvalue.textAt(r, "buildTree")
   let earlier = protocol.numbers(r, "predecessorPids")
-  const one = protocol.number(r, "predecessorPid")
+  const one = jsonvalue.intOf(r.get("predecessorPid"))
   if (earlier.length == 0 && one != null && one > 0) {
     earlier = [one]
   }
   const daemon: DaemonVersionFacts = {
-    proto: protocol.number(r, "proto") ?? protocol.MIN_PROTO, version: protocol.text(r, "version"), buildTree: tree == "" ? null : tree, pid: protocol.number(r, "pid"), startedAt: protocol.number(r, "startedAt"),
-    ownerPid: protocol.number(r, "ownerPid"), foreground: protocol.flag(r, "foreground"), ready: protocol.flag(r, "ready"), restartArmed: protocol.flag(r, "restartArmed"), predecessorPids: earlier, preHandshake: false
+    proto: jsonvalue.intOf(r.get("proto")) ?? protocol.MIN_PROTO, version: jsonvalue.textAt(r, "version"), buildTree: tree == "" ? null : tree, pid: jsonvalue.intOf(r.get("pid")), startedAt: jsonvalue.intOf(r.get("startedAt")),
+    ownerPid: jsonvalue.intOf(r.get("ownerPid")), ready: jsonvalue.isTrue(r.get("ready")), restartArmed: jsonvalue.isTrue(r.get("restartArmed")), predecessorPids: earlier, preHandshake: false
   }
-  const live = protocol.number(r, "live") ?? 0
-  const liveSessions = protocol.number(r, "liveSessions") ?? 0
+  const live = jsonvalue.intOf(r.get("live")) ?? 0
+  const liveSessions = jsonvalue.intOf(r.get("liveSessions")) ?? 0
   if (!daemon.ready) {
     return verdictOf("starting", daemon, client, live, liveSessions, "wait", "none", now)
   }
@@ -245,32 +246,6 @@ function daemonSkewLine(v: DaemonHandshakeVerdict | null): string | null {
   return `${rebuiltWho(v)} \u{2014} ${REBUILT_UNTIL}${itemGap.GAP}${product.binaryName()} daemon restart moves it`
 }
 
-function daemonBuildBesideScreen(v: DaemonHandshakeVerdict | null): string | null {
-  const d = v?.daemon
-  if (v == null || d == null) {
-    return null
-  }
-  if (v.state != "rebuilt" && v.state != "older" && v.state != "newer") {
-    return null
-  }
-  const tree = d.buildTree == null ? "" : `${itemGap.GAP}tree ${d.buildTree}`
-  if (v.heal == "reopen") {
-    return `daemon v${d.version}${tree} (the installed build \u{2014} ${REOPEN_WORDS})`
-  }
-  return `daemon v${d.version}${tree} (another build \u{2014} new sessions run on it until it restarts)`
-}
-
-function daemonBuildStatusWords(v: DaemonHandshakeVerdict | null): string {
-  const d = v?.daemon
-  if (v == null || d == null || (v.state != "rebuilt" && v.state != "older" && v.state != "newer")) {
-    return ""
-  }
-  if (v.heal == "reopen") {
-    return `engine: installed build ${d.buildTree ?? d.version}`
-  }
-  return `daemon build ${d.buildTree ?? d.version} differs`
-}
-
 function healWords(v: DaemonHandshakeVerdict): string {
   if (v.heal == "reopen") {
     return `this Mercury is not the installed build \u{2014} ${REOPEN_WORDS}`
@@ -309,18 +284,16 @@ door function publish(v: DaemonHandshakeVerdict) {
     jobs.wake(keeperWaiting)
     keeperWaiting = 0
   }
-  if (moved || lineMoved) {
-    for (const ticket of verdictWatchers) {
-      jobs.wake(ticket)
-    }
-    verdictWatchers = []
+  if ((moved || lineMoved) && verdictTicket != 0) {
+    jobs.wake(verdictTicket)
+    verdictTicket = 0
   }
 }
 
-let verdictWatchers: int[] = []
+let verdictTicket = 0
 
 door function wakeOnVerdict(ticket: int) {
-  verdictWatchers.push(ticket)
+  verdictTicket = ticket
 }
 
 door function lastDaemonHandshake(): DaemonHandshakeVerdict | null {
@@ -357,7 +330,7 @@ function installedBuild(): InstalledBuildFacts | null uses files, shell {
 }
 
 function preHandshakeFacts(): HelloOutcome uses files, shell, network, clock {
-  const rec = controlSocket.readDaemonState()
+  const rec = daemonHome.readDaemonState()
   let liveRecords: string[] = []
   const snapshot = concourseStore.readSessionWorkersSnapshot()
   const recordsKnown = snapshot.state == "known"
@@ -367,7 +340,7 @@ function preHandshakeFacts(): HelloOutcome uses files, shell, network, clock {
       if (r.endedAt != null || r.attachedAt != null || pid == null) {
         continue
       }
-      if (ownerWatch.isProcessAlive(pid)) {
+      if (pidAlive.pidAlive(pid)) {
         liveRecords.push(r.runnerId)
       }
     }
@@ -377,14 +350,14 @@ function preHandshakeFacts(): HelloOutcome uses files, shell, network, clock {
   let ask = controlSocket.request("list")
   ask.set("proto", { kind: "int", int: protocol.MIN_PROTO })
   const list = controlSocket.daemonControlRpc(ask, { timeoutMs: 1000 })
-  if (list.ok && protocol.text(list.fields, "op") == "list") {
+  if (list.ok && jsonvalue.textAt(list.fields, "op") == "list") {
     liveSessions = 0
     let others = 0
     for (const j of protocol.rows(list.fields, "jobs")) {
       if (j.get("outcome") != null) {
         continue
       }
-      const short = protocol.text(j, "short")
+      const short = jsonvalue.textAt(j, "short")
       if (short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)) {
         if (!recordsKnown || liveRecords.includes(short)) {
           liveSessions += 1
@@ -400,11 +373,11 @@ function preHandshakeFacts(): HelloOutcome uses files, shell, network, clock {
 
 function classifyHello(reply: protocol.DaemonReply): HelloOutcome uses files, shell, network, clock, random, screen {
   if (reply.ok) {
-    if (protocol.text(reply.fields, "op") == "hello") {
-      const proto = protocol.number(reply.fields, "proto")
+    if (jsonvalue.textAt(reply.fields, "op") == "hello") {
+      const proto = jsonvalue.intOf(reply.fields.get("proto"))
       if (proto != null) {
         controlSocket.noteDaemonProto(proto)
-        controlSocket.noteDaemonVersion(protocol.text(reply.fields, "version"))
+        controlSocket.noteDaemonVersion(jsonvalue.textAt(reply.fields, "version"))
       }
       return { kind: "hello", reply: reply.fields }
     }
@@ -414,8 +387,8 @@ function classifyHello(reply: protocol.DaemonReply): HelloOutcome uses files, sh
     return { kind: "absent" }
   }
   if (reply.code == "EPROTO") {
-    const proto = protocol.number(reply.fields, "serverProto")
-    const version = protocol.text(reply.fields, "serverVersion")
+    const proto = jsonvalue.intOf(reply.fields.get("serverProto"))
+    const version = jsonvalue.textAt(reply.fields, "serverVersion")
     if (proto != null) {
       controlSocket.noteDaemonProto(proto)
       controlSocket.noteDaemonVersion(version)
@@ -426,7 +399,7 @@ function classifyHello(reply: protocol.DaemonReply): HelloOutcome uses files, sh
     }
     return facts
   }
-  if (reply.code == "EUNKNOWN" && (protocol.text(reply.fields, "refusal") == "daemon-older" || reply.error.toLowerCase().includes("unknown op"))) {
+  if (reply.code == "EUNKNOWN" && (jsonvalue.textAt(reply.fields, "refusal") == "daemon-older" || reply.error.toLowerCase().includes("unknown op"))) {
     const known = controlSocket.negotiatedDaemonProto()
     const version = controlSocket.negotiatedDaemonVersion()
     const facts = preHandshakeFacts()
@@ -464,13 +437,13 @@ function restartWhenIdleAsk(by: string): protocol.DaemonReply uses files, shell,
 }
 
 function healOf(reply: protocol.DaemonReply, fallbackLive: int): HealOutcome {
-  if (!reply.ok || protocol.text(reply.fields, "op") != "restart-when-idle") {
+  if (!reply.ok || jsonvalue.textAt(reply.fields, "op") != "restart-when-idle") {
     return { state: "refused", live: fallbackLive, detail: reply.ok ? "unexpected reply" : reply.error }
   }
-  const state = protocol.text(reply.fields, "state")
-  const detail = protocol.text(reply.fields, "detail")
+  const state = jsonvalue.textAt(reply.fields, "state")
+  const detail = jsonvalue.textAt(reply.fields, "detail")
   const known: HealState = state == "armed" ? "armed" : state == "restarting" ? "restarting" : "refused"
-  return { state: known, live: protocol.number(reply.fields, "live") ?? 0, detail: detail == "" ? null : detail }
+  return { state: known, live: jsonvalue.intOf(reply.fields.get("live")) ?? 0, detail: detail == "" ? null : detail }
 }
 
 function healDaemonVersion(v: DaemonHandshakeVerdict, by: string): HealOutcome uses files, shell, network, clock, secrets, random, screen {
@@ -509,19 +482,22 @@ function handoverDaemonVersion(v: DaemonHandshakeVerdict, heal: HealOutcome, giv
     return null
   }
   const held = liveNoun(heal.live, v.liveSessions < heal.live ? v.liveSessions : heal.live)
-  const record = controlSocket.readDaemonState()
-  if (record != null && record.pid != pid && ownerWatch.isProcessAlive(record.pid)) {
+  const record = daemonHome.readDaemonState()
+  if (record != null && record.pid != pid && pidAlive.pidAlive(record.pid)) {
     handoverNowFor(pid)
     return `a successor (pid ${record.pid}) is taking the plane from daemon v${d.version} (pid ${pid}), which keeps its ${held} ${untilFinished(heal.live)}`
   }
   const earlier = handoverAskedOf(pid)
-  if (earlier != null && ownerWatch.isProcessAlive(earlier)) {
+  if (earlier != null && pidAlive.pidAlive(earlier)) {
     return null
   }
   handoverNowFor(pid)
   const dir = record?.dir ?? filesCwd.getCwd("")
   let env = flagRegistry.flagPair("MERCURY_DAEMON_HANDOVER_FROM", `${pid}`)
-  let without = flagRegistry.flagSpellings("MERCURY_DAEMON_SUCCESSOR_OF")
+  if (!envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DAEMON_FAMILY_MOVE"))) {
+    flagRegistry.stampFlagOnEnv(env, "MERCURY_DAEMON_HANDOVER_KNOWS_MOVER", "1")
+  }
+  let without = flagRegistry.flagSpellings("MERCURY_DAEMON_SUCCESSOR_OF").concat(flagRegistry.flagSpellings("MERCURY_DAEMON_FAMILY_MOVE"))
   const owner = d.ownerPid
   if (owner == null) {
     without = without.concat([ownerWatch.OWNER_PID_ENV])
@@ -529,7 +505,7 @@ function handoverDaemonVersion(v: DaemonHandshakeVerdict, heal: HealOutcome, giv
   } else {
     env.set(ownerWatch.OWNER_PID_ENV, `${owner}`)
   }
-  const spawned = ownedDaemon.spawnOwnedDaemonHandle(dir, "daemon-handover", false, env, without, runtime.script)
+  const spawned = ownedDaemon.spawnOwnedDaemonHandle(dir, "daemon-handover", "beat", env, without, runtime.script)
   if (!spawned.ok) {
     return null
   }
@@ -561,13 +537,34 @@ function waitForState(want: HandshakeState): DaemonHandshakeVerdict | null uses 
 }
 
 function spawnSuccessorHere(dir: string, persistent: bool): int | null uses files, shell, clock, secrets {
-  const spawned = ownedDaemon.spawnOwnedDaemonHandle(dir, "daemon-restart", false, new Map(), persistent ? [ownerWatch.OWNER_PID_ENV] : [], "")
+  const spawned = ownedDaemon.spawnOwnedDaemonHandle(dir, "daemon-restart", "beat", new Map(), (persistent ? [ownerWatch.OWNER_PID_ENV] : []).concat(flagRegistry.flagSpellings("MERCURY_DAEMON_FAMILY_MOVE")), "")
   return spawned.ok ? spawned.pid : null
 }
 
+function startedHere(at: string, persistent: bool, before: string, client: ClientVersionFacts): RestartReceipt uses files, shell, network, clock, secrets, random, screen {
+  const pid = spawnSuccessorHere(at, persistent)
+  if (pid == null) {
+    return { state: "refused", line: `${before}, but the new one could not be started \u{2014} the next session starts it` }
+  }
+  const matched = waitForState("matched") != null
+  const stays = daemonHome.readDaemonState()?.persist ?? persistent
+  const posture = stays ? `persistent \u{2014} \`${product.binaryName()} daemon stop\` ends it` : `this Mercury's own daemon \u{2014} it stops when this Mercury exits; a \`${product.binaryName()} daemon\` you had started yourself for cron needs starting again`
+  return matched ? { state: "restarted", line: `daemon restarted as v${client.version}${itemGap.GAP}protocol ${client.proto} (${posture})` } : { state: "restarting", line: `${before}; the new one (pid ${pid}) is still starting (${posture})` }
+}
+
 function restartDaemon(by: string, persistent: bool, dir: string | null): RestartReceipt uses files, shell, network, clock, secrets, random, screen {
-  const first = handshakeDaemon(1500)
+  let first = handshakeDaemon(1500)
+  const record = first.state == "absent" || first.state == "starting" ? daemonHome.readDaemonState() : null
+  if (record != null) {
+    if (stopDaemons.endSilent(record.pid, LAST_ASK_MS, false) == "ended") {
+      return startedHere(record.dir, persistent, `the daemon (pid ${record.pid}) did not answer and was ended`, first.client)
+    }
+    first = handshakeDaemon(1500)
+  }
   const d = first.daemon
+  if (record != null && (first.state == "absent" || first.state == "starting") && planeRecords.recordedDaemonLives(record) && clock.now() - record.startedAt >= stopDaemons.UP_MS) {
+    return { state: "refused", line: `the daemon (pid ${record.pid}) works and does not answer \u{2014} try again in a moment, or \`${product.binaryName()} daemon stop\` ends it` }
+  }
   if (first.state == "absent") {
     return { state: "absent", line: "no daemon is running \u{2014} the next session starts one" }
   }
@@ -581,7 +578,7 @@ function restartDaemon(by: string, persistent: bool, dir: string | null): Restar
     if (first.live > 0) {
       return { state: "refused", line: `daemon v${d.version} has ${liveNoun(first.live, first.liveSessions)} \u{2014} finish or stop them, then ${product.binaryName()} daemon restart` }
     }
-    const rec = controlSocket.readDaemonState()
+    const rec = daemonHome.readDaemonState()
     const at = rec?.dir ?? dir ?? filesCwd.getCwd("")
     const bye = stopDaemons.stopEveryDaemon(3000)
     if (!bye.reply.ok) {
@@ -591,15 +588,10 @@ function restartDaemon(by: string, persistent: bool, dir: string | null): Restar
       return { state: "refused", line: `daemon v${d.version} stopped, but ${bye.stayed.join("; ")}` }
     }
     waitForState("absent")
-    const pid = spawnSuccessorHere(at, persistent)
-    if (pid == null) {
-      return { state: "refused", line: `daemon v${d.version} stopped, but the new one could not be started \u{2014} the next session starts it` }
-    }
-    const posture = persistent ? `persistent \u{2014} \`${product.binaryName()} daemon stop\` ends it` : `this Mercury's own daemon \u{2014} it stops when this Mercury exits; a \`${product.binaryName()} daemon\` you had started yourself for cron needs starting again`
-    return waitForState("matched") != null ? { state: "restarted", line: `daemon restarted as v${first.client.version}${itemGap.GAP}protocol ${first.client.proto} (${posture})` } : { state: "restarting", line: `daemon v${d.version} stopped; the new one (pid ${pid}) is still starting (${posture})` }
+    return startedHere(at, persistent, `daemon v${d.version} stopped`, first.client)
   }
   const reply = restartWhenIdleAsk(by)
-  if (!reply.ok || protocol.text(reply.fields, "op") != "restart-when-idle") {
+  if (!reply.ok || jsonvalue.textAt(reply.fields, "op") != "restart-when-idle") {
     return { state: "refused", line: `daemon v${d.version} refused the restart \u{2014} ${reply.ok ? "unexpected reply" : reply.error}` }
   }
   const heal = healOf(reply, first.live)
@@ -655,7 +647,7 @@ function movedSettled(verdict: DaemonHandshakeVerdict, heal: HealOutcome, runtim
 
 function moveAsk(verdict: DaemonHandshakeVerdict, by: string, runtime: handover.DeployedRuntimeV1, old: string, to: string): DaemonMoveReceipt | null uses files, shell, network, clock, secrets, random, screen {
   const reply = restartWhenIdleAsk(by)
-  if (!reply.ok || protocol.text(reply.fields, "op") != "restart-when-idle") {
+  if (!reply.ok || jsonvalue.textAt(reply.fields, "op") != "restart-when-idle") {
     return moveStopLine(old, to, `it refused the restart (${reply.ok ? "unexpected reply" : reply.error})`)
   }
   const heal = healOf(reply, verdict.live)

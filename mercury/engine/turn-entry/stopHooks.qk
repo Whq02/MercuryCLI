@@ -19,12 +19,15 @@ function handleStopHooks(history: dialog.Turn[], offered: dialog.Tool[], answer:
       notes.push({ level: "info", text: `${hold.guard} held the turn: ${hold.words.split("\n")[0]}` })
     }
   }
-  if (!loadSkillsDir.isBareMode() && !crew.halted(seat) && !again) {
-    for (const found of diagnostics.getLSPDiagnosticAttachments(offered, seat)) {
-      rows.push({ kind: "text", id: "", text: found.text, meta: true, attachment: found.type, fields: found.fields })
-    }
+  if (!envUtils.bareMode() && !crew.halted(seat) && (!again || lspActor.owesFaults(seat))) {
+    rows = rows.concat(diagnostics.lastFaults(offered, seat))
   }
   const settled = rows.length > 0
+  txAutoCapture.settleAtTurnEnd(filesCwd.getCwd(seat), seat == "")
+  const failing = txAutoCapture.takeFailureReminder(filesCwd.getCwd(seat))
+  if (failing != null) {
+    rows = [metaRow(text.wrapInSystemReminder(failing)), ...rows]
+  }
   let fields: Map<string, json.Value> = new Map()
   fields.set("turn_id", turnId)
   if (answer.trim() != "") {

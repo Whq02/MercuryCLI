@@ -1,0 +1,209 @@
+type Book = { contents: recordMap.Contents | null, from: int, base: int, cuts: int[], aside: daemonTranscript.DisplayRow[], bases: Map<int, int> }
+
+type Older = { origin: string, from: int, turns: dialog.Turn[] }
+
+type Page = { turns: dialog.Turn[], shown: daemonTranscript.Shown[], at: int }
+
+type Read = { turns: dialog.Turn[], weight: int, seen: int }
+
+const PAGES_WEIGHT = 2097152
+const DESKS_BACK = 4
+
+cache(128) let read: Map<string, Read> = new Map()
+let desks = 0
+
+door function leavePages(book: Book) {
+  const c = book.contents
+  if (c == null) return
+  const prefix = `${c.file}\n${c.path}\n`
+  for (const key of read.keys()) {
+    if (key.startsWith(prefix)) read.delete(key)
+  }
+}
+
+door function deskOpened(): int {
+  desks += 1
+  for (const key of overweight(read, desks)) read.delete(key)
+  return desks
+}
+
+door function readPage(key: string): dialog.Turn[] | null {
+  const held = read.get(key)
+  if (held == null) {
+    return null
+  }
+  read.delete(key)
+  read.set(key, { ...held, seen: desks })
+  return held.turns
+}
+
+door function keepPage(key: string, turns: dialog.Turn[], weight: int) {
+  read.set(key, { turns, weight, seen: desks })
+  for (const key of overweight(read, desks)) read.delete(key)
+}
+
+function overweight(pages: Map<string, Read>, now: int): string[] {
+  let held = 0
+  for (const page of pages.values()) {
+    held += page.weight
+  }
+  let out: string[] = []
+  for (const [key, page] of pages) {
+    if (held <= PAGES_WEIGHT || page.seen > now - DESKS_BACK) {
+      break
+    }
+    held -= page.weight
+    out.push(key)
+  }
+  return out
+}
+
+door function dropPage(key: string) {
+  read.delete(key)
+}
+
+function loose(): Book {
+  return { contents: null, from: 0, base: 0, cuts: [], aside: [], bases: new Map() }
+}
+
+function newest(b: Book): int {
+  return b.from + b.cuts.length
+}
+
+function grownFrom(b: Book, before: Book): bool {
+  const now = b.contents
+  const was = before.contents
+  const closed = newest(before)
+  return now != null && was != null && now.file == was.file && now.path == was.path && newest(b) > closed && closed < was.stretches.length && now.stretches[closed].start == was.stretches[closed].start
+}
+
+function sameReading(b: Book, before: Book): bool {
+  return b.contents?.epoch == before.contents?.epoch
+}
+
+function startOf(b: Book, number: int): int {
+  if (number >= b.from) {
+    return b.base + (number == b.from ? 0 : b.cuts[number - b.from - 1])
+  }
+  return b.bases.get(number) ?? (b.contents == null ? 0 : b.contents.stretches[number].first)
+}
+
+function numberAt(b: Book, position: int): int {
+  let number = newest(b)
+  while (number > 0 && startOf(b, number) >= position) {
+    number -= 1
+  }
+  return number
+}
+
+function pageKey(c: recordMap.Contents, number: int): string {
+  return `${c.file}\n${c.path}\n${c.stretches[number].start}\n${c.stretches[number + 1].start}`
+}
+
+function bytesInRecord(turns: dialog.Turn[]): int {
+  let bytes = 0
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      bytes += part.kind == "result" ? part.inRecord?.bytes ?? 0 : 0
+    }
+  }
+  return bytes
+}
+
+function turnsOf(c: recordMap.Contents, number: int): dialog.Turn[] uses files, clock {
+  const key = pageKey(c, number)
+  const held = readPage(key)
+  if (held != null) {
+    return held
+  }
+  const turns = recordMap.heavy(c, number) ? recordMap.lightTurns(c, number) : recordMap.stretchTurns(c, number)
+  keepPage(key, turns, c.stretches[number + 1].weight - c.stretches[number].weight - bytesInRecord(turns))
+  return turns
+}
+
+function page(b: Book, number: int, history: dialog.Turn[], shown: daemonTranscript.Shown[]): Page uses files, clock {
+  const at = startOf(b, number)
+  if (number >= b.from) {
+    const from = at - b.base
+    const to = number == newest(b) ? history.length : startOf(b, number + 1) - b.base
+    return { turns: from == 0 && to == history.length ? history : history.slice(from, to), shown, at }
+  }
+  const c = b.contents
+  return c == null ? { turns: [], shown: [], at } : painted(b, c, number, turnsOf(c, number))
+}
+
+function painted(b: Book, c: recordMap.Contents, number: int, turns: dialog.Turn[]): Page {
+  const at = startOf(b, number)
+  const first = c.stretches[number].first
+  const rows = daemonTranscript.rowsWithin(b.aside, number, first, c.stretches[number + 1].first)
+  if (rows.length == 0) {
+    return { turns, shown: [], at }
+  }
+  let written = standIns.open(daemonTranscript.factsOf(turns), "")
+  const shown = daemonTranscript.stripped(written, turns, first, at, rows, [])
+  return { turns: written.turns, shown, at }
+}
+
+function mayHold(b: Book, number: int, query: transcriptSearch.SearchQuery): bool uses files, clock {
+  const c = b.contents
+  if (c == null || number >= b.from) {
+    return true
+  }
+  const text = recordMap.rawText(c, number)
+  if (text == null) {
+    return true
+  }
+  return query.pieces.every(piece => letterFold.holds(text, piece))
+}
+
+function before(b: Book): recordMap.Counts {
+  return b.contents == null ? recordMap.NOTHING : b.contents.stretches[b.from].before
+}
+
+function sinceLastPrompt(b: Book, history: dialog.Turn[]): dialog.Turn[] {
+  const asked = b.contents?.asked
+  return asked == null || history.some(turn => promptsPanelRows.turnPromptRows(turn, 0, 0).length > 0) ? history : [asked, ...history]
+}
+
+function light(b: Book, number: int): dialog.Turn[] uses files, clock {
+  return b.contents == null ? [] : recordMap.lightTurns(b.contents, number)
+}
+
+function origin(b: Book): string {
+  const c = b.contents
+  return c == null ? "" : `${c.file}\n${c.stretches[0].start}`
+}
+
+function older(b: Book, had: Older | null = null): Older uses files, clock {
+  const own = origin(b)
+  let out: Older = had == null || had.origin != own || had.from > b.from ? { origin: own, from: 0, turns: [] } : had
+  while (out.from < b.from) {
+    out.turns.push(...light(b, out.from))
+    out.from += 1
+  }
+  return out
+}
+
+function whole(b: Book, history: dialog.Turn[]): dialog.Turn[] uses files, clock {
+  let turns: dialog.Turn[] = []
+  for (let number = 0; number < b.from; number += 1) {
+    turns.push(...page(b, number, history, []).turns)
+  }
+  const c = b.contents
+  turns = turns.concat(history)
+  return c == null ? turns : turns.map(turn => turn.role == "user" ? { ...turn, parts: turn.parts.map(part => recordMap.bodied(c, part)) } : turn)
+}
+
+function conversation(b: Book, history: dialog.Turn[]): dialog.Turn[] uses files, clock {
+  return older(b).turns.concat(history)
+}
+
+function recent(b: Book, history: dialog.Turn[], enough: (turns: dialog.Turn[]) => bool): dialog.Turn[] uses files, clock {
+  let turns = history
+  let number = b.from
+  while (number > 0 && !enough(turns)) {
+    number -= 1
+    turns = page(b, number, history, []).turns.concat(turns)
+  }
+  return turns
+}

@@ -1,13 +1,10 @@
 const LISTED_WITHIN_MS = 10000
-const LISTED_LOOK_MS = 25
 const REFUSED_BEFORE_READ = ["ETOOLARGE", "EPROTO", "ESTARTING", "EAUTH", "EOPERATOR"]
 const NOT_DELIVERED = "Not delivered."
 const NOT_STARTED = "Chat not started."
 const NEEDS_ITS_OWN_COPY = "A chat is open in this folder on the computer. A second chat works in its own copy of the project. For this, the folder must be a git repository with one commit or more. Continue the first chat, or close its window on the computer."
 
 type Reply = { frameWritten?: bool, ok: bool, code: string, error: string, fields: Map<string, json.Value> }
-
-type Picture = { blocks: json.Value[], words: string, why: string, image: int, admitted: bool, images: phoneImages.PhoneImage[] }
 
 type Staged = { content: json.Value[] | null, made: stagedImages.StagedImageBlock[], words: string }
 
@@ -65,7 +62,7 @@ function callDaemon(profile: int, op: string, raw: Map<string, json.Value>): Rep
   }
   let line = ""
   try {
-    line = controlOps.answer(op, raw, null)
+    line = handover.actForwarded(raw, daemonRunState.key()) ?? controlOps.answer(op, raw, null)
   } catch (e: controlOps.NotYet) {
     return { ok: false, code: "EUNKNOWN", error: `daemon error \u{2014} ${e.asked} is unavailable`, fields: new Map() }
   }
@@ -98,7 +95,7 @@ function by(from: machine.Conn): string {
 }
 
 function once(from: machine.Conn, op: string): string {
-  return numerals.hex(shash256.digest(`${from.device}\n${op}`.bytes()))
+  return numerals.hex(shash256.digestText(`${from.device}\n${op}`))
 }
 
 function nothingReached(reply: Reply): string | null {
@@ -213,12 +210,16 @@ function dispatched(from: machine.Conn, profile: directory.Profile, input: opera
   return reply
 }
 
-function listed(chat: string): bool uses files, shell, clock {
+function listed(chat: string): bool uses clock {
   const until = clock.awake() + LISTED_WITHIN_MS
-  while (directory.place(chat) == null && clock.awake() < until) {
-    clock.sleep(LISTED_LOOK_MS)
+  while (true) {
+    const ticket = jobs.signal()
+    if (directory.holds(chat, ticket)) return true
+    const left = until - clock.awake()
+    if (left <= 0) return false
+    clock.wait(ticket, left)
   }
-  return directory.place(chat) != null
+  return false
 }
 
 function takenByTheOwner(dir: string, line: string): concourseDispatch.ConcourseDispatchRecordV1 | null uses files, shell {
@@ -226,15 +227,22 @@ function takenByTheOwner(dir: string, line: string): concourseDispatch.Concourse
 }
 
 function unconfirmed(taken: concourseDispatch.ConcourseDispatchRecordV1 | null): bool {
-  return taken != null && (taken.state == "starting" || (taken.state == "failed" && taken.deliveredAt != null))
+  return taken != null && (taken.state == "starting" || taken.heldReason == "session-retiring" || (taken.state == "failed" && taken.deliveredAt != null))
 }
 
 function leftUnanswered(what: string, why: string) uses screen, clock {
   daemonLogStamp.say(`[daemon] the phone\u{2019}s door left ${what} unanswered and sent nothing on: ${why}, so it cannot know whether this was delivered before. The phone gets no answer and sends the same again.`)
 }
 
+function placeToStart(profile: string, folder: string): { profile: int, workspace: string } | null uses files, shell {
+  const listed = directory.workspaceOf(folder)
+  const own = listed == null ? directory.served().find(one => String(one.id) == profile) : null
+  const workspace = own == null ? null : knownPlaces.workspaceOf(own, folder)
+  return own == null || workspace == null ? listed : { profile: own.id, workspace }
+}
+
 function startAct(from: machine.Conn, op: string, profile: string, folder: string, prompt: json.Value) uses files, shell, screen, network, clock, random, secrets {
-  const placed = directory.workspaceOf(folder)
+  const placed = placeToStart(profile, folder)
   const own = placed == null ? null : directory.profileOf(placed.profile)
   if (placed == null || String(placed.profile) != profile || own == null) {
     receipt(from, op, refused("no_such_folder"))
@@ -256,13 +264,14 @@ function startAct(from: machine.Conn, op: string, profile: string, folder: strin
     return
   }
   const begun = hold.begin()
-  const reply = dispatched(from, own, operatorInput.phone(prompt), prompt, kept, { workspaceDir: jsonvalue.text(placed.workspace) }, null)
+  const input = operatorInput.phone(prompt)
+  const reply = dispatched(from, own, input, prompt, kept, { workspaceDir: jsonvalue.text(placed.workspace) }, null)
   const session = text(reply, "sessionId")
   if (reply.ok && session != "") {
     if (!reply.fields.has("replay")) {
       if (own.own) hold.started(begun, session)
     }
-    shown(from, op, placed.profile, session)
+    shown(from, op, placed.profile, session, input.text)
     return
   }
   const unreached = failedSend(reply, own.name, "start", pictures.images.length)
@@ -278,7 +287,7 @@ function startAct(from: machine.Conn, op: string, profile: string, folder: strin
     }
     const known = taken.sessionId
     if (known != null) {
-      shown(from, op, placed.profile, known)
+      shown(from, op, placed.profile, known, input.text)
       return
     }
     debugLog.logForDebugging(`[phone-door] a chat begun in ${placed.workspace} is held by its daemon, which did not take this sending of it: no receipt`, "debug")
@@ -300,9 +309,9 @@ function startAct(from: machine.Conn, op: string, profile: string, folder: strin
   receipt(from, op, notDelivered(held == "no-repository" || held == "unborn-head" ? NEEDS_ITS_OWN_COPY : reply.error))
 }
 
-function shown(from: machine.Conn, op: string, profile: int, session: string) uses files, shell, screen, clock, random {
+function shown(from: machine.Conn, op: string, profile: int, session: string, words: string) uses files, shell, screen, clock, random {
   const chat = `${profile}.${session}`
-  directory.chatChanged()
+  directory.chatBegun(session, words)
   if (listed(chat)) {
     receipt(from, op, { kind: "map", map: { to: jsonvalue.text("start"), chat: jsonvalue.text(chat) } })
     return
@@ -346,13 +355,16 @@ function sayAct(from: machine.Conn, op: string, chat: string, prompt: json.Value
   }
   const line = own.own && handover.runnerOfSession(name.session) == null ? hold.line(name.session) : hold.noLine(name.session)
   const reply = dispatched(from, own, operatorInput.phone(prompt), prompt, kept, { targetSessionId: jsonvalue.text(name.session) }, proved)
+  if (reply.ok) {
+    receipt(from, op, reply.fields.has("replay") ? saidBefore() : { kind: "map", map: { to: jsonvalue.text("say"), result: { kind: "map", map: { accepted: { kind: "bool", bool: true } } } } })
+    chatWatch.changed(name.session)
+  }
   if (reply.ok ? !reply.fields.has("replay") : reply.code == "EUNCONFIRMED") {
     hold.taken(line)
   } else {
     hold.dropped(line)
   }
   if (reply.ok) {
-    receipt(from, op, reply.fields.has("replay") ? saidBefore() : { kind: "map", map: { to: jsonvalue.text("say"), result: { kind: "map", map: { accepted: { kind: "bool", bool: true } } } } })
     return
   }
   const unreached = failedSend(reply, own.name, "say", pictures.images.length)
@@ -464,7 +476,7 @@ function answerAct(from: machine.Conn, op: string, chat: string, ask: string, an
   const shownInput = missing == null ? standing?.input ?? null : { kind: "map", map: new Map() }
   if (outcome == "allow" && missing == null && standing != null && standing.named == true && standing.agentId != null) {
     const seen = chatWatch.shownChildCall(from.id, from.device, chat, ask)
-    if (seen == null || wirecore.text(seen, "agent_id") != (standing.agentId ?? "") || wirecore.text(seen, "tool_use_id") != standing.toolUseId || wirecore.text(seen, "tool_name") != standing.toolName || json.stringify(wirecore.at(seen, "input")) != json.stringify(standing.input)) {
+    if (seen == null || wirecore.text(seen, "agent_id") != standing.agentId || wirecore.text(seen, "tool_use_id") != standing.toolUseId || wirecore.text(seen, "tool_name") != standing.toolName || json.stringify(wirecore.at(seen, "input")) != json.stringify(standing.input)) {
       receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_answered"), words: jsonvalue.text("This request cannot be allowed from the phone. Answer it at the computer or deny it here.") } })
       return
     }
@@ -513,6 +525,7 @@ function setModelAct(from: machine.Conn, op: string, chat: string, model: string
   const before = chatLines.switchedBefore(id, chat, model)
   if (before != null) {
     receipt(from, op, switched(before))
+    directory.chatChanged()
     return
   }
   const reply = control(from, name.profile, action, name.session, { model: jsonvalue.text(model), clientOpId: jsonvalue.text(id) })
@@ -547,4 +560,5 @@ function setModelAct(from: machine.Conn, op: string, chat: string, model: string
     debugLog.logForDebugging(`[phone-door] the switch of ${name.session} to ${model} was not kept: ${e.path}`, "debug")
   }
   receipt(from, op, switched(at))
+  directory.chatChanged()
 }

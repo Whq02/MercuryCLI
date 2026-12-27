@@ -1,0 +1,54 @@
+const REACHES = "MCP servers may execute code or access external systems."
+const PROGRAM_GETS = "The program of a server gets the variables of your terminal."
+
+function variablesNamed(written: mcpServerRecords.ServerConfig): string[] {
+  const oauth = written.oauth
+  const texts = [written.command, ...written.args, written.url, ...(written.env?.values() ?? []), ...(written.headers?.values() ?? []), oauth?.clientId ?? "", oauth?.authServerMetadataUrl ?? ""]
+  let names: string[] = []
+  for (const name of texts.flatMap(envExpansion.variablesIn)) {
+    if (!names.includes(name)) {
+      names.push(name)
+    }
+  }
+  return names
+}
+
+function named(config: mcpServerRecords.ServerConfig): string[] {
+  return config.named ?? variablesNamed(config)
+}
+
+function setByProject(name: string): bool uses files, shell {
+  return settings.projectSettingsAsWritten("").some(said => wirecore.at(wirecore.at(wirecore.at(said, "environment"), "values"), name) != null)
+}
+
+function takes(config: mcpServerRecords.ServerConfig): string[] uses files, shell {
+  return named(config).filter(name => !setByProject(name))
+}
+
+function runsProgram(config: mcpServerRecords.ServerConfig): bool {
+  return mcpServerRecords.transportOf(config) == "stdio" || (config.headersHelper ?? "") != ""
+}
+
+function warning(configs: mcpServerRecords.ServerConfig[]): string {
+  return configs.some(runsProgram) ? `${REACHES} ${PROGRAM_GETS}` : REACHES
+}
+
+function words(config: mcpServerRecords.ServerConfig): string[] uses files, shell {
+  const written = mcpUtils.mcpConfigAsWritten(config)
+  const shown = (text: string): string => hiddenCodePoints.escapeControlCharacters(text, false)
+  let said = [mcpServerRecords.transportOf(config) == "stdio" ? `runs ${shown([written.command, ...written.args].join(" "))}` : `connects to ${shown(written.url)}`]
+  for (const [name, value] of config.env ?? new Map()) {
+    if (mcpUtils.mcpVariableCarriesCode(name)) {
+      said.push(`with ${shown(`${name}=${config.unexpanded?.env?.get(name) ?? value}`)}`)
+    }
+  }
+  const helper = config.headersHelper
+  if (helper != null && helper != "") {
+    said.push(`runs ${shown(helper)} for its headers`)
+  }
+  const taken = takes(config)
+  if (taken.length > 0) {
+    said.push(`takes ${shown(taken.join(", "))} from your terminal`)
+  }
+  return said
+}

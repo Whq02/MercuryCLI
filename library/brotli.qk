@@ -361,7 +361,7 @@ function dictionaryWord(mut out: int[], length: int, index: int, transform: int)
   for (let i = 0; i < suffix.length; i += 1) out.push(suffix.charCodeAt(i))
 }
 
-function decompress(data: string): string fails BadData {
+function decompress(data: string, limit: int = 1152921504606846976): string fails BadData {
   let b: Bits = { data, pos: 0, over: false }
   let windowBits = 16
   if (bits(b, 1) == 1) {
@@ -400,6 +400,9 @@ function decompress(data: string): string fails BadData {
       continue
     }
     let remaining = bits(b, 4 * (nibbles + 4)) + 1
+    if (remaining > limit - out.length) {
+      fail BadData { at: b.pos >> 3 }
+    }
     if (!last && bits(b, 1) == 1) {
       align(b)
       for (let i = 0; i < remaining; i += 1) {

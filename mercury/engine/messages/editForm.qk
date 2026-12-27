@@ -10,8 +10,3 @@ function forcedShortForm(toolName: string): bool | null uses shell {
   }
   return forced == "plain"
 }
-
-function editFormCacheMark(): string uses shell {
-  const forced = forcedEditForm()
-  return forced == "" ? "" : `:edit-${forced}`
-}

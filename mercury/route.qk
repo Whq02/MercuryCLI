@@ -1,6 +1,6 @@
-type Target = { family: string, wire: string, host: string, port: int, path: string, model: string, auth: string, variant: string, plain?: bool, endpoint?: string, account?: string, failover?: string[], guarded?: bool, thinkingBudgets?: Map<string, int> }
+type Target = { family: string, wire: string, host: string, port: int, path: string, model: string, auth: string, variant: string, plain?: bool, endpoint?: string, account?: string, cacheRegion?: string, failover?: string[], guarded?: bool, thinkingBudgets?: Map<string, int> }
 
-type Choice = { known: bool, target: Target | null }
+type Choice = { target: Target | null }
 
 type Endpoint = { plain: bool, host: string, port: int, path: string }
 
@@ -47,11 +47,12 @@ function login(name: string): string | null {
 }
 
 function account(target: Target): string | null {
-  if (target.port != 443 || target.auth == "none" || target.host == "") {
+  const settled = target.plain != null
+  if (target.port != 443 && !settled || target.auth == "none" || target.host == "") {
     return null
   }
   const own = called(target.family)?.account
-  return own == null ? stored("", target.family, target.host) : own(target)
+  return own == null ? stored("", target.family, settled ? "" : target.host) : own(target)
 }
 
 function stored(id: string, family: string, host: string): string | null {
@@ -92,14 +93,14 @@ function logins(): string[][] {
 function dispatch(family: string, name: string): Choice {
   for (const each of routetable.FAMILIES) {
     if (each.name == family) {
-      return { known: true, target: each.choose(name) }
+      return { target: each.choose(name) }
     }
   }
   const line = lane(family)
   if (line != null && line.envKeys != null) {
-    return { known: true, target: laneTarget(line, name) }
+    return { target: laneTarget(line, name) }
   }
-  return { known: false, target: null }
+  return { target: null }
 }
 
 function lane(name: string): lane.Lane | null {
@@ -156,15 +157,20 @@ function pick(model: string): Target | null {
   if (worded != null) {
     return resolve(worded.lane, model)
   }
-  if (lowered == modelIds.DEEPSEEK_V4_1_FLASH_1017.value) {
-    return resolve("mistral", model)
+  const exact = modelIds.exactProvider(lowered)
+  if (exact != null) {
+    return resolve(exact, model)
   }
   for (const space of routetable.SPACES) {
     if (lowered.startsWith(space[0])) {
       return resolve(space[1], model)
     }
   }
-  return lowered.includes("claude-") ? resolve("anthropic", model) : null
+  if (lowered.includes("claude-")) {
+    return resolve("anthropic", model)
+  }
+  const generation = lowered.startsWith("qwen") && lowered.length > 4 ? lowered.charCodeAt(4) : 0
+  return generation >= 48 && generation <= 57 ? resolve("qwen", model) : null
 }
 
 function bare(family: string, model: string): string {
@@ -251,7 +257,8 @@ function address(url: string): Origin | null {
   const rest = url.slice(plain ? 7 : 8)
   const slash = rest.indexOf("/")
   const authority = slash < 0 ? rest : rest.slice(0, slash)
-  const colon = authority.lastIndexOf(":")
+  const last = authority.lastIndexOf(":")
+  const colon = last < authority.indexOf("]") ? -1 : last
   const port = colon < 0 ? (plain ? 80 : 443) : parseInt(authority.slice(colon + 1))
   const name = (colon < 0 ? authority : authority.slice(0, colon)).toLowerCase()
   if (port == null || port < 1 || port > 65535 || name == "") {

@@ -64,10 +64,6 @@ function ggufSamplingArgs(model: ggufModels.GgufModel, flags: string[]): string[
   return args
 }
 
-function joined(directory: string, name: string): string uses files {
-  return paths.join(filesPath.style(), directory, name)
-}
-
 function ggufServerArgs(model: ggufModels.GgufModel, directory: string, port: int, flags: string[], line: ggufFit.GgufLine | null, cacheRamMib: int): string[] uses files {
   const today = line == null
   const fit = model.fit
@@ -77,11 +73,11 @@ function ggufServerArgs(model: ggufModels.GgufModel, directory: string, port: in
   const drafted = line != null && line.draft
   const draft = drafted || (today && ggufModels.ggufCarriesDraftHead(model))
   const lazy = !today && ggufModels.ggufLazyOnCpu(model.headers ?? [], flags)
-  let args = ["--model", joined(directory, model.recipe.weightFile ?? "")]
+  let args = ["--model", filesPath.join(directory, model.recipe.weightFile ?? "")]
   const mmproj = model.recipe.mmproj
   if (mmproj != null && mmproj != "") {
     args.push("--mmproj")
-    args.push(joined(directory, mmproj))
+    args.push(filesPath.join(directory, mmproj))
     if (line != null && line.projector == "cpu") {
       args.push("--no-mmproj-offload")
     }
@@ -89,7 +85,7 @@ function ggufServerArgs(model: ggufModels.GgufModel, directory: string, port: in
   args = [...args, "--alias", ggufModels.ggufModelName(model.recipe), "--host", "127.0.0.1", "--port", `${port}`, "--jinja"]
   const template = model.recipe.chatTemplateFile
   if (template != null && template != "") {
-    args = [...args, "--chat-template-file", joined(directory, template)]
+    args = [...args, "--chat-template-file", filesPath.join(directory, template)]
   }
   if (draft) {
     args = [...args, "--spec-type", "draft-mtp"]
@@ -156,9 +152,9 @@ function ggufServerPlan(model: ggufModels.GgufModel, folder: string, seam: GgufS
     fail GgufServerFailed { message: "Choose a port from 1024 to 65535." }
   }
   const engine = engineOf(seam)
-  const totalBytes: float = availableMemory.totalmem()
+  const totalBytes: float = shell.machine().memory
   const limitBytes: int | null = engine.discreteCard ? Math.round(totalBytes * localEngineModels.ENGINE_ADMISSION_SHARE) : model.derived?.limitBytes ?? model.fit?.usableBytes
-  const freeBytes = availableMemory.readAvailableRamBytes()
+  const freeBytes = shell.machine().free
   const startNeed: localFitEvaluate.LocalStartNeed = { needBytes: plan.takesBytes, onDiscreteCard: engine.discreteCard }
   if (localFitEvaluate.localStartShort(startNeed, freeBytes)) {
     fail GgufServerFailed { message: localFitEvaluate.localStartRefusal(startNeed, freeBytes) }
@@ -179,8 +175,8 @@ function ggufArgsNow(args: string[], need: localFitEvaluate.LocalStartNeed): str
   if (at < 0 || at + 1 >= args.length) {
     return args
   }
-  const totalBytes: float = availableMemory.totalmem()
-  const usable = Math.min(availableMemory.readAvailableRamBytes(), Math.round(totalBytes * localEngineModels.ENGINE_ADMISSION_SHARE))
+  const totalBytes: float = shell.machine().memory
+  const usable = Math.min(shell.machine().free, Math.round(totalBytes * localEngineModels.ENGINE_ADMISSION_SHARE))
   const room = need.onDiscreteCard ? usable : usable - need.needBytes
   return [...args.slice(0, at + 1), `${localFitPromptCache.conversationCacheMib(room)}`, ...args.slice(at + 2)]
 }
@@ -207,8 +203,6 @@ function stopGgufServer(root: string) uses files, shell, clock, random, screen f
 function forget(root: string) uses files, shell, clock, random, screen fails GgufServerFailed {
   try {
     ggufServers.forgetGgufServer(root)
-  } catch (e: files.Denied) {
-    fail GgufServerFailed { message: `${root} could not be forgotten: ${e}` }
   } catch (e: durablePublish.DurablePublishError) {
     fail GgufServerFailed { message: `${root} could not be forgotten: ${e.message}` }
   }
@@ -260,8 +254,6 @@ function awaitReady(model: ggufModels.GgufModel, spec: serviceContracts.ServiceS
   }
   try {
     ggufServers.rememberGgufServer(root, { cwd: project, name: spec.name, startNeed })
-  } catch (e: files.Denied) {
-    fail GgufServerFailed { message: `${root} could not be remembered: ${e}` }
   } catch (e: durablePublish.DurablePublishError) {
     fail GgufServerFailed { message: `${root} could not be remembered: ${e.message}` }
   }
@@ -281,7 +273,7 @@ function startGgufServer(model: ggufModels.GgufModel, start: GgufServerStart, se
   if (stopAsked()) {
     fail GgufServerFailed { message: setupTypes.SETUP_STOP }
   }
-  const started = serviceManager.startService(spec, processState.getSessionId(), seam.owner ?? null)
+  const started = serviceManager.startService(spec, processState.getSessionId(), seam.owner ?? null, commandRoad.own([spec.command, ...spec.args]))
   if (started.error != "") {
     fail GgufServerFailed { message: started.error }
   }

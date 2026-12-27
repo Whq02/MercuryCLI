@@ -1,0 +1,100 @@
+type Told = { turns: int, letters: int, rows: int }
+
+type Said = { whole: bool, words: string }
+
+type Record = { path: string, folder: string, name: string, modified: int }
+
+const CHATS = 5
+const COLUMNS = 100
+const ROWS = 60
+const READ_MS = 60000
+const PROBE_MS = 5000
+
+function told(record: string): Told uses files, shell, screen, clock, random, network, secrets {
+  let letters = 0
+  const turns = transcriptReader.history(record)
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      letters += dialog.textOf(part).length
+    }
+  }
+  const root = Chat.prepareRoot(useChatSession.glanced(record), "", "", "", record)
+  return { turns: turns.length, letters, rows: pane.newestRows(root.window.state, COLUMNS, ROWS).filter(row => row.trim() != "").length }
+}
+
+function listed(folder: string): files.Entry[] uses files {
+  const found = files.list(folder) catch { return [] }
+  return found
+}
+
+function newest(home: string): Record[] uses files {
+  let found: Record[] = []
+  const style = filesPath.style()
+  const projects = paths.join(style, home, "projects")
+  for (const folder of listed(projects)) {
+    if (folder.kind != "folder") {
+      continue
+    }
+    const at = paths.join(style, projects, folder.name)
+    for (const entry of listed(at)) {
+      if (entry.kind != "file" || !entry.name.endsWith(".jsonl")) {
+        continue
+      }
+      const path = paths.join(style, at, entry.name)
+      const stat = files.stat(path) catch { continue }
+      found.push({ path, folder: folder.name, name: entry.name, modified: stat.modified })
+    }
+  }
+  found.sort((a, b) => b.modified - a.modified)
+  return found.slice(0, CHATS)
+}
+
+function shuts(room: string): bool uses shell {
+  try {
+    return shell.run(":", { timeout: PROBE_MS, env: shell.environ(), writes: [room] }).code == 0
+  } catch (e: shell.NotStarted | shell.TimedOut) {
+    return false
+  }
+}
+
+function said(program: string, room: string, home: string, records: string[], fenced: bool): Said uses files, shell {
+  let env = shell.environ()
+  env.set("HOME", home)
+  env.set("LOCALAPPDATA", home)
+  env.delete("QUICKSILVER_CONFIG_DIR")
+  const words = [program, "wish", "read", ...records]
+  try {
+    const ran = fenced ? shell.run(words, { env, timeout: READ_MS, writes: [room] }) : shell.run(words, { env, timeout: READ_MS })
+    return { whole: ran.code == 0, words: ran.code == 0 ? ran.stdout.trim().split("\n").join("; ") : `it stopped: ${ran.stderr.trim().split("\n").at(-1) ?? ""}` }
+  } catch (e: shell.NotStarted | shell.TimedOut) {
+    return { whole: false, words: "it did not end" }
+  }
+}
+
+function differs(program: string, home: string, place: string): string uses files, shell, clock, random, screen {
+  const style = filesPath.style()
+  const records = newest(home)
+  if (records.length == 0) {
+    return ""
+  }
+  const room = paths.join(style, place, `trial-${shell.self()}-${clock.now()}`)
+  const fenced = shuts(room)
+  const home = paths.join(style, room, "home")
+  try {
+    let copies: string[] = []
+    for (const record of records) {
+      const folder = paths.join(style, paths.join(style, paths.join(style, home, style == "windows" ? "Quicksilver" : ".quicksilver"), "projects"), record.folder)
+      folders.make(folder)
+      const copy = paths.join(style, folder, record.name)
+      files.copy(record.path, copy)
+      copies.push(copy)
+    }
+    const now = said(shell.program(), room, home, copies, fenced)
+    const next = said(program, room, home, copies, fenced)
+    return next.whole && (!now.whole || now.words == next.words) ? "" : `the changed Mercury does not read your newest chats as this one does:\n  now  ${now.words}\n  then ${next.words}`
+  } catch (e: files.NotFound | files.Denied) {
+    return `${e.path} could not be copied for the trial`
+  } finally {
+    folders.remove(room) catch (e: files.Denied) { debugLog.logForDebugging(`the folder of a trial stays: ${e.path}`, "debug") }
+  }
+}

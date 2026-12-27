@@ -1,0 +1,38 @@
+let lines: Map<string, int[]> = new Map()
+
+door function joined(name: string): int {
+  const line = lines.get(name)
+  const ticket = line == null ? 0 : jobs.signal()
+  lines.set(name, line == null ? [] : [...line, ticket])
+  return ticket
+}
+
+door function left(name: string, ticket: int) {
+  let line = lines.get(name) ?? []
+  if (line.includes(ticket)) {
+    lines.set(name, line.filter(waiting => waiting != ticket))
+    return
+  }
+  while (line.length > 0) {
+    const next = line[0]
+    line = line.slice(1)
+    if (jobs.wake(next)) {
+      lines.set(name, line)
+      return
+    }
+  }
+  lines.delete(name)
+}
+
+function inOrder<T, D, F>(name: string, work: () => T uses D fails F): T uses clock, D fails F {
+  return reached(name, joined(name), work)
+}
+
+function reached<T, D, F>(name: string, ticket: int, work: () => T uses D fails F): T uses clock, D fails F {
+  try {
+    if (ticket != 0) clock.wait(ticket, clock.NO_DEADLINE)
+    return work()
+  } finally {
+    left(name, ticket)
+  }
+}

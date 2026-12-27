@@ -10,26 +10,6 @@ const NOTE_WAIT_MS = 120000
 const TURN_END_WAIT_MS = 15000
 const POLL_MS = 100
 
-function inThousands(n: int): string {
-  const digits = `${n}`
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits.slice(i, i + 1)
-  }
-  return out
-}
-
-function characters(text: string): int {
-  let count = 0
-  for (const _ of text) {
-    count += 1
-  }
-  return count
-}
-
 function unkept(mut chatting: chat.Chatting, history: dialog.Turn[], line: string): processSlashCommand.Answer uses files, shell, screen, clock, secrets, random {
   chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
   return processSlashCommand.said("handoff", "", line, false, chatting)
@@ -125,7 +105,7 @@ function inTheSession(mut chatting: chat.Chatting): processSlashCommand.Answer u
       }
     }
   }
-  const ask: dialog.Turn = { role: "user", parts: [dialog.text([prompts.HANDOFF_ASK, ...closing.map(each => each.line.trim())].join("\n"))], replyEffort: "low" }
+  const ask: dialog.Turn = { role: "user", parts: [dialog.closing([prompts.HANDOFF_ASK, ...closing.map(each => each.line.trim())].join("\n"))], replyEffort: "low" }
   const turns = allowed.length > 0 ? 4 : HANDOFF_TURNS
   const run = (part: dialog.Part) => {
     try {
@@ -140,10 +120,17 @@ function inTheSession(mut chatting: chat.Chatting): processSlashCommand.Answer u
   if (chat.stopped()) {
     return unkept(chatting, history, STOPPED)
   }
-  if (first.reply.fault != null || first.text.trim() == "") {
+  let text = ""
+  try {
+    text = sideQuestion.whole(first.reply)
+  } catch (e: sideQuestion.Cut) {
+    text = sideQuestion.half(e.text) ?? ""
+  } catch (e: sideQuestion.Refused) {
     return unkept(chatting, history, NONE_GIVEN)
   }
-  let text = first.text
+  if (text.trim() == "") {
+    return unkept(chatting, history, NONE_GIVEN)
+  }
   const measure = handoffNovelty.measureNovelty(text, lineage.previousNote())
   if (measure.reask) {
     const again: dialog.Request = { ...asking, history: [...asking.history, ...first.asked, { role: "assistant", parts: first.reply.parts }, { role: "user", parts: [dialog.text(handoffNovelty.handoffReask(measure))], replyEffort: "low" }] }
@@ -151,13 +138,14 @@ function inTheSession(mut chatting: chat.Chatting): processSlashCommand.Answer u
     if (chat.stopped()) {
       return unkept(chatting, history, STOPPED)
     }
-    if (second.reply.fault == null && second.text.trim() != "") {
-      text = second.text
+    const better = catch sideQuestion.whole(second.reply)
+    if (better.ok && better.value.trim() != "") {
+      text = better.value
     }
   }
-  const size = characters(text)
+  const size = strings.characters(text)
   if (size > prompts.HANDOFF_TEXT_CAP) {
-    return unkept(chatting, history, `No note was kept: it was ${inThousands(size)} characters, and a note is kept exactly as written only up to ${inThousands(prompts.HANDOFF_TEXT_CAP)}.`)
+    return unkept(chatting, history, `No note was kept: it was ${numerals.grouped(size)} characters, and a note is kept exactly as written only up to ${numerals.grouped(prompts.HANDOFF_TEXT_CAP)}.`)
   }
   const now = clock.now()
   if (!lineage.noted(text, now)) {
@@ -165,7 +153,7 @@ function inTheSession(mut chatting: chat.Chatting): processSlashCommand.Answer u
   }
   if (!chat.screened()) {
     chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), now)
-    return processSlashCommand.said("handoff", "", processState.getIsNonInteractiveSession() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" ? text : `Note kept for the next session (${inThousands(size)} characters).`, false, chatting)
+    return processSlashCommand.said("handoff", "", processState.getIsNonInteractiveSession() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" ? text : `Note kept for the next session (${numerals.grouped(size)} characters).`, false, chatting)
   }
   if (!clearCommand.fresh(chatting, now)) {
     return unkept(chatting, history, "The note is kept. A fresh session could not start, so this one stays.")
@@ -174,6 +162,6 @@ function inTheSession(mut chatting: chat.Chatting): processSlashCommand.Answer u
   if (given != null) {
     chat.view(`${ThemedText.dimColor(given)}\n`)
   }
-  chat.note(`Note kept for the next session (${inThousands(size)} characters).`)
+  chat.note(`Note kept for the next session (${numerals.grouped(size)} characters).`)
   return "done"
 }

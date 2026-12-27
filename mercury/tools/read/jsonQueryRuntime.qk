@@ -7,30 +7,19 @@ const MODULE_HEAD = regex.compile("^(?:module|import|include)\\b", "")
 const SPACE = regex.compile("\\s", "")
 const FRAME = regex.compile("^\\[(\\d+),(\\d+),$", "")
 
-type RunRequest = { path: string, query: string, offset: int, limit: int, raw: bool, compact: bool, sourceLines: bool }
+type RunRequest = { file: judgedFile.File, query: string, offset: int, limit: int, raw: bool, compact: bool, sourceLines: bool }
 
-type JsonQueryRun = { output: string, outputBytes: int, outputLines: int, shown: int, hasMore: bool, array: bool, sourceBytes: int, sourceReadBytes: int, memoryBytes: int, origins: string[] | null, diagnostics: string, status: int, stopped: bool }
+type JsonQueryRun = { output: string, outputBytes: int, outputLines: int, shown: int, hasMore: bool, array: bool, sourceBytes: int, sourceReadBytes: int, origins: string[] | null, diagnostics: string, status: int }
 
 type JsonQueryFailed = { message: string, modelMessage?: string }
 
-type Source = { path: string, at: int, buffered: string, sourceBytes: int, readBytes: int, sourceLines: bool, lastLine: bool, lastDepth: int, lastQuoted: bool, lastEscaped: bool, lastWhole: bool }
+type Source = { file: judgedFile.File, at: int, buffered: string, sourceBytes: int, readBytes: int, sourceLines: bool, lastLine: bool, lastDepth: int, lastQuoted: bool, lastEscaped: bool, lastWhole: bool }
 
 type Paged = { offset: int, limit: int, first: string, page: string, total: int, firstByte: int, currentBytes: int, origins: string[], firstOrigin: string | null, origin: string | null, prefix: string, commas: int, held: string | null, framed: bool }
 
 type Ran = { status: int, stopped: bool, diagnostics: string }
 
 type Rendered = { output: string, lines: int, arrayCount: int, countText: string, counting: bool }
-
-let engine: jq.Engine | null = null
-
-function hexOf(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (const b of bytes) {
-    out += digits.slice(b >> 4, (b >> 4) + 1) + digits.slice(b & 15, (b & 15) + 1)
-  }
-  return out
-}
 
 function framedQuery(program: string, name: string): string {
   let at = 0
@@ -98,7 +87,7 @@ function clean(text: string): string {
 function pump(mut s: Source) uses files fails JsonQueryFailed {
   let block = ""
   try {
-    block = files.part(s.path, s.at, BLOCK)
+    block = judgedFile.part(s.file, s.at, BLOCK)
   } catch (e: files.NotFound | files.Denied) {
     fail JsonQueryFailed { message: `${e}` }
   }
@@ -385,11 +374,9 @@ function renderRun(mut e: jq.Engine, input: string, expression: string, flags: s
   return { status: outcome.code, stopped: false, diagnostics: clean(diagnostics) + (diagnosticBytes > DIAGNOSTIC_ROOM ? "\n[diagnostic truncated]" : "") }
 }
 
-door function runJsonQuery(request: RunRequest): JsonQueryRun uses files, shell, clock, random fails JsonQueryFailed {
-  if (engine == null) {
-    engine = jq.load() catch (e: wasm.BadModule | wasm.Trap) {
-      fail JsonQueryFailed { message: `${e}` }
-    }
+function runJsonQuery(request: RunRequest): JsonQueryRun uses files, shell, clock, random fails JsonQueryFailed {
+  let engine = jq.load() catch (e: wasm.BadModule | wasm.Trap) {
+    fail JsonQueryFailed { message: `${e}` }
   }
   const setting: jq.Setting = { lang: "C.UTF-8", zone: localtime.load() }
   return queried(engine, request, setting)
@@ -398,10 +385,10 @@ door function runJsonQuery(request: RunRequest): JsonQueryRun uses files, shell,
 function queried(mut e: jq.Engine, request: RunRequest, setting: jq.Setting): JsonQueryRun uses files, clock, random fails JsonQueryFailed {
   const began = clock.now()
   let memory = 0
-  let s: Source = { path: request.path, at: 0, buffered: "", sourceBytes: 0, readBytes: 0, sourceLines: request.sourceLines, lastLine: false, lastDepth: 0, lastQuoted: false, lastEscaped: false, lastWhole: false }
+  let s: Source = { file: request.file, at: 0, buffered: "", sourceBytes: 0, readBytes: 0, sourceLines: request.sourceLines, lastLine: false, lastDepth: 0, lastQuoted: false, lastEscaped: false, lastWhole: false }
   let p: Paged = { offset: request.offset, limit: request.limit, first: "", page: "", total: 0, firstByte: -1, currentBytes: 0, origins: [], firstOrigin: null, origin: null, prefix: "", commas: 0, held: null, framed: request.sourceLines }
   pump(s)
-  const expression = request.sourceLines ? framedQuery(request.query, `__mercury_read_${hexOf(random.bytes(8))}`) : request.query
+  const expression = request.sourceLines ? framedQuery(request.query, `__mercury_read_${numerals.hex(random.bytes(8))}`) : request.query
   const first = firstRun(e, s, p, expression, setting, began, memory)
   if (p.currentBytes != 0) {
     fail JsonQueryFailed { message: readResultWords.JSON_QUERY_INCOMPLETE_VALUE.today, modelMessage: readResultWords.JSON_QUERY_INCOMPLETE_VALUE.text }
@@ -429,5 +416,5 @@ function queried(mut e: jq.Engine, request: RunRequest, setting: jq.Setting): Js
     origins = array ? (shown > 0 && firstOrigin != null ? [firstOrigin] : []) : p.origins
   }
   const hasMore = array ? r.arrayCount > request.offset + shown : first.stopped || p.total > request.offset + shown
-  return { output: r.output, outputBytes: r.output.length, outputLines: r.lines, shown, hasMore, array, sourceBytes: s.sourceBytes, sourceReadBytes: s.readBytes, memoryBytes: memory, origins, diagnostics: first.diagnostics, status: first.status, stopped: first.stopped }
+  return { output: r.output, outputBytes: r.output.length, outputLines: r.lines, shown, hasMore, array, sourceBytes: s.sourceBytes, sourceReadBytes: s.readBytes, origins, diagnostics: first.diagnostics, status: first.status }
 }

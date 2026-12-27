@@ -68,7 +68,7 @@ function shippedFilesOf(name: string): [string, string][] | null {
 function bundledRoster(): BundledExtension[] uses files, shell {
   let out: BundledExtension[] = []
   for (const metadata of bundledContent.BUNDLED_METADATA) {
-    out.push({ name: metadata.name, root: payloadRoot(metadata.name, metadata.digest), defaultOn: !["mercury-media", "paraphrase", "blender"].includes(metadata.name), metadata })
+    out.push({ name: metadata.name, root: payloadRoot(metadata.name, metadata.digest), defaultOn: !["mercury-media", "paraphrase", "blender", "jev"].includes(metadata.name), metadata })
   }
   return out
 }
@@ -101,7 +101,7 @@ function bundledReleaseMissingFor(content: extensionContributions.Content, root:
   const parsed = json.parse(text) catch {
     return null
   }
-  const platforms = extensionManifest.field(parsed, "platforms")
+  const platforms = wirecore.at(parsed, "platforms")
   const platform = vendorPlatformTag()
   return platforms != null && platforms.kind == "map" && platforms.map.has(platform) ? null : platform
 }
@@ -112,7 +112,7 @@ function materialize(def: BundledExtension): string uses files, shell, random {
   if (present.ok) {
     return verify(def.name, def.root, shipped)
   }
-  const stage = `${def.root}.stage-${loadSkillsDir.hex(random.bytes(16))}`
+  const stage = `${def.root}.stage-${numerals.hex(random.bytes(16))}`
   try {
     for (const [path, text] of shipped) {
       const target = paths.join(filesPath.style(), stage, path)

@@ -1,14 +1,3 @@
-function texts(values: json.Value[]): string[] {
-  let out: string[] = []
-  for (const value of values) {
-    if (value == null || value.kind != "string") {
-      continue
-    }
-    out.push(value.string)
-  }
-  return out
-}
-
 function renderToolUseMessage(name: string, input: json.Value): string | null {
   const op = wirecore.text(input, "op")
   if (op == "") {
@@ -79,7 +68,7 @@ function renderToolUseMessage(name: string, input: json.Value): string | null {
         parts.push(wirecore.text(input, "planId"))
       }
       if ((op == "stage" || op == "restore") && wirecore.at(input, "files") != null) {
-        parts.push(texts(wirecore.list(input, "files")).join(" "))
+        parts.push(jsonvalue.stringsOf(wirecore.list(input, "files")).join(" "))
       }
       if (op == "resolve" && wirecore.text(input, "path") != "") {
         parts.push(wirecore.text(input, "path"))

@@ -1,0 +1,189 @@
+type Noted = { what: string, ms: int, times: int }
+
+const NOTES_MOST = 60
+const WORDS_MOST = 120
+
+let trail: Noted[] = []
+let missed = 0
+
+door function begins() {
+  trail = []
+  missed = 0
+}
+
+door function note(what: string, ms: int = 0) {
+  const last = trail.length - 1
+  if (last >= 0 && trail[last].what == what) {
+    trail[last].ms += ms
+    trail[last].times += 1
+    return
+  }
+  if (trail.length >= NOTES_MOST) {
+    missed += 1
+    return
+  }
+  trail.push({ what: utf8.clip(what, WORDS_MOST), ms, times: 1 })
+}
+
+door function taken(): string[] {
+  const told = trail.map(each => `${each.what}${each.times > 1 ? ` \u{d7}${each.times}` : ""}${each.ms > 0 ? ` (${each.ms} ms)` : ""}`)
+  const more = missed
+  trail = []
+  missed = 0
+  return more > 0 ? [...told, `${more} more`] : told
+}
+
+function told<T>(what: string, run: () => T uses files, shell, network, clock fails desktopPlatform.Fault, words: (value: T) => string): T uses files, shell, network, clock fails desktopPlatform.Fault {
+  const from = clock.awake()
+  const value = run() catch (e: desktopPlatform.Fault) {
+    note(`${what}: ${e.note}`, clock.awake() - from)
+    fail e
+  }
+  note(`${what} \u{2192} ${words(value)}`, clock.awake() - from)
+  return value
+}
+
+function did<D>(what: string, run: () => void uses D fails desktopPlatform.Fault) uses clock, D fails desktopPlatform.Fault {
+  const from = clock.awake()
+  run() catch (e: desktopPlatform.Fault) {
+    note(`${what}: ${e.note}`, clock.awake() - from)
+    fail e
+  }
+  note(what, clock.awake() - from)
+}
+
+function pointWords(at: desktopDriver.DesktopPoint | null): string {
+  return at == null || !Number.isFinite(at.x) || !Number.isFinite(at.y) ? "none" : `(${Math.round(at.x)}, ${Math.round(at.y)})`
+}
+
+function yes(value: bool): string {
+  return value ? "yes" : "no"
+}
+
+function appWords(app: nativeHost.HostApp | null): string {
+  if (app == null) {
+    return "none"
+  }
+  const focus = app.focus
+  return `${app.windowId ?? "no window"} of ${json.stringify(app.name ?? app.identity)}${app.system == true ? " (system)" : ""}${focus == null ? "" : ` with the keys in ${focus.role} ${json.stringify(focus.title ?? "")}`}`
+}
+
+function elementWords(element: desktopDriver.DesktopTreeElement): string {
+  return `${element.role} ${json.stringify(element.title ?? element.label ?? "")}`
+}
+
+function over(p: desktopPlatform.Platform): desktopPlatform.Platform {
+  const { barred, show, stirred, click, stroke, typeLine, lineLeft, shortcut, typeWords, landed, box, caret, under, frontBack, keyed, keysBrought, lend, wanted, grip, carry, press, point, scrollToVisible, reach, setValue, readElement, room, start, findApplication } = p
+  let seen: desktopPlatform.Platform = {
+    ...p,
+    window: (pid, window) => told(`window ${window}`, () => p.window(pid, window), app => appWords(app)),
+    owner: window => told(`process of window ${window}`, () => p.owner(window), owned => `${owned.pid}${owned.bounds == null ? " without a frame" : ""}`),
+    move: at => did(`move ${pointWords(at)}`, () => p.move(at)),
+    button: (button, down, at, count) => did(`${button} ${down ? "down" : "up"} ${pointWords(at)}`, () => p.button(button, down, at, count)),
+    drag: (button, at) => did("drag", () => p.drag(button, at)),
+    scroll: (at, x, y) => did(`wheel ${x}, ${y} at ${pointWords(at)}`, () => p.scroll(at, x, y)),
+    key: (key, down, shifted, active) => did(`key ${key} ${down ? "down" : "up"}`, () => p.key(key, down, shifted, active)),
+    typeChar: character => did("letter", () => p.typeChar(character)),
+    aim: (ask, bounds, held, at) => told("aim behind", () => p.aim(ask, bounds, held, at), done => yes(done)),
+    raise: (pid, window) => told(`raise ${window}`, () => p.raise(pid, window), done => yes(done)),
+    forward: (pid, window) => told(`forward ${window}`, () => p.forward(pid, window), done => yes(done)),
+  }
+  if (barred != null) {
+    seen.barred = (window, ms) => told("barred", () => barred(window, ms), why => why ?? "no")
+  }
+  if (show != null) {
+    seen.show = window => told("shown", () => show(window), done => yes(done))
+  }
+  if (stirred != null) {
+    seen.stirred = window => told("stirs", () => stirred(window), stir => stir.painted ? "painted" : stir.stillMs >= nativeHost.STILL_MS ? "still" : "moving")
+  }
+  if (click != null) {
+    seen.click = (at, button, count) => did(`click ${button} ${pointWords(at)}${count > 1 ? ` ${count} times` : ""}`, () => click(at, button, count))
+  }
+  if (stroke != null) {
+    seen.stroke = (key, shifted, active) => did(`stroke ${[...active, key].join("+")}`, () => stroke(key, shifted, active))
+  }
+  if (typeLine != null) {
+    seen.typeLine = (pid, key) => told("line end", () => typeLine(pid, key), inField => inField ? "from a field" : "")
+  }
+  if (lineLeft != null) {
+    seen.lineLeft = (pid, line) => told(`line of ${line.length} letters`, () => lineLeft(pid, line), left => left == null ? "stands" : `lost, ${left.length} letters left`)
+  }
+  if (shortcut != null) {
+    seen.shortcut = (pid, key, modifiers) => told(`menu command of ${[...modifiers, key].join("+")}`, () => shortcut(pid, key, modifiers), done => yes(done))
+  }
+  if (typeWords != null) {
+    seen.typeWords = text => did(`words of ${text.length} letters`, () => typeWords(text))
+  }
+  if (box != null) {
+    seen.box = (pid, window, element, at, limit) => told("box", () => box(pid, window, element, at, limit), value => value == null ? "none" : value == "" ? "silent" : value)
+  }
+  if (caret != null) {
+    seen.caret = pid => told("caret", () => caret(pid), at => at == null ? "none" : `${at}`)
+  }
+  if (under != null) {
+    seen.under = at => told(`under ${pointWords(at)}`, () => under(at), app => appWords(app))
+  }
+  if (frontBack != null) {
+    seen.frontBack = pid => did("front given back", () => frontBack(pid))
+  }
+  if (keyed != null) {
+    seen.keyed = (pid, window) => told("keys there", () => keyed(pid, window), done => yes(done))
+  }
+  if (keysBrought != null) {
+    seen.keysBrought = (pid, window) => told("keys brought", () => keysBrought(pid, window), held => held == null ? "yes" : `held by ${held.dialog ? "a dialog" : "a window"} ${json.stringify(held.name ?? "")}`)
+  }
+  if (lend != null) {
+    seen.lend = (pid, window, keys) => told(`front lent${keys ? " for keys" : ""}`, () => lend(pid, window, keys), road => road ?? "no")
+  }
+  if (grip != null) {
+    seen.grip = (window, at) => told("grip", () => grip(window, at), place => pointWords(place))
+  }
+  if (carry != null) {
+    seen.carry = (window, from, to) => told("carried", () => carry(window, from, to), done => done == null ? "no" : done.stays ? "stays" : "yes")
+  }
+  if (press != null) {
+    seen.press = (pid, window, element) => told(`press ${elementWords(element)}`, () => press(pid, window, element), place => place == null ? "taken" : `not taken, at ${pointWords(place)}`)
+  }
+  if (point != null) {
+    seen.point = (pid, window, element) => told(`place of ${elementWords(element)}`, () => point(pid, window, element), place => `${pointWords(place.at)}${place.scrolled ? " after a scroll" : ""}${place.covered == true ? " covered" : ""}${place.disabled == true ? " disabled" : ""}`)
+  }
+  if (scrollToVisible != null) {
+    seen.scrollToVisible = (pid, window, element, wheel) => told(`into view ${elementWords(element)}`, () => scrollToVisible(pid, window, element, wheel), done => done.scrolled ? done.road ?? "yes" : `no${done.reason == null ? "" : ` (${done.reason})`}`)
+  }
+  if (reach != null) {
+    seen.reach = element => told(`reached below ${elementWords(element)}`, () => reach(element), done => yes(done))
+  }
+  if (setValue != null) {
+    seen.setValue = (pid, window, element, text) => told(`value of ${elementWords(element)}`, () => setValue(pid, window, element, text), done => `${yes(done.set)}${done.reason == null || done.reason == "" ? "" : ` (${done.reason})`}`)
+  }
+  if (readElement != null) {
+    seen.readElement = (pid, window, element) => told(`text of ${elementWords(element)}`, () => readElement(pid, window, element), read => `${read.text.length} letters`)
+  }
+  if (room != null) {
+    seen.room = (pid, window, at) => told(`room near ${pointWords(at)}`, () => room(pid, window, at), place => pointWords(place))
+  }
+  if (start != null) {
+    seen.start = name => told(`start ${json.stringify(name)}`, () => start(name), app => app == null ? "unknown" : "yes")
+  }
+  if (findApplication != null) {
+    seen.findApplication = name => told(`find ${json.stringify(name)}`, () => findApplication(name), app => appWords(app))
+  }
+  if (landed != null) {
+    seen.landed = () => {
+      const from = clock.awake()
+      landed()
+      note("letters landed", clock.awake() - from)
+    }
+  }
+  if (wanted != null) {
+    seen.wanted = () => {
+      const asked = wanted()
+      if (asked) {
+        note("his keys")
+      }
+      return asked
+    }
+  }
+  return seen
+}

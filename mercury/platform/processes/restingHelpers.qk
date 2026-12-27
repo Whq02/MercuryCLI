@@ -1,0 +1,62 @@
+const MB = 1048576
+const LOOK_MS = 10000
+const MEASURE_MS = 5000
+
+type Helper = "structure compiler" | "desktop host" | "transcriber"
+
+type Budget = { memory: int, rest: int }
+
+type Rested = { due: Resting[], more: bool }
+
+type Resting = { helper: Helper, since: clock.Awake, end: () => bool uses shell, clock }
+
+const BUDGETS: Map<Helper, Budget> = {
+  "structure compiler": { memory: 1024 * MB, rest: 120000 },
+  "desktop host": { memory: 256 * MB, rest: 120000 },
+  "transcriber": { memory: 2048 * MB, rest: 300000 }
+}
+
+let resting: Map<Helper, Resting> = new Map()
+cache(8) let measured: Map<Helper, clock.Awake> = new Map()
+let looking = false
+
+door function parked(helper: Helper, child: int, end: () => bool uses shell, clock): bool uses shell, clock {
+  const now = clock.awake()
+  if (now - (measured.get(helper) ?? now - MEASURE_MS) >= MEASURE_MS) {
+    measured.set(helper, now)
+    if (shell.footprint(child) > BUDGETS[helper].memory) {
+      resting.delete(helper)
+      return false
+    }
+  }
+  resting.set(helper, { helper, since: now, end })
+  if (!looking) {
+    looking = true
+    jobs.kept(spawn looked())
+  }
+  return true
+}
+
+door function rested(): Rested uses clock {
+  const now = clock.awake()
+  const due = resting.values().filter(each => now - each.since >= BUDGETS[each.helper].rest)
+  for (const each of due) {
+    resting.delete(each.helper)
+  }
+  looking = resting.size > 0
+  return { due, more: looking }
+}
+
+function looked(): int uses shell, clock {
+  while (true) {
+    clock.sleep(LOOK_MS)
+    const seen = rested()
+    for (const each of seen.due) {
+      each.end()
+    }
+    if (!seen.more) {
+      return 0
+    }
+  }
+  return 0
+}

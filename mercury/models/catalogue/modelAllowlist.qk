@@ -33,14 +33,6 @@ function isRosterFamilyWord(word: string): bool {
   return modelFamilies.isModelFamilyWord(word) || (!modelOptions.isProviderDisabled("anthropic") && builtInModelTable.isMirrorFamilyWord(word))
 }
 
-function isModelFromDisabledProvider(model: string | null): bool {
-  if (model == null || model.trim() == "") {
-    return false
-  }
-  const declared = routeLaw.declaredRouteOf(model)
-  return declared != null && modelOptions.isProviderDisabled(declared)
-}
-
 function inFamily(word: string, resolved: string): bool {
   const family = modelFamilies.routeOfFamilyWord(word)
   const declared = routeLaw.declaredRouteOf(resolved)
@@ -97,7 +89,7 @@ function allowedIn(model: string, entries: string[] | null, overrides: string[][
   const candidate = normalize(overridden(model, overrides))
   const candidateResolved = resolvedOf(candidate)
   const familyRoute = modelFamilies.routeOfFamilyWord(candidate)
-  if ((familyRoute != null && modelOptions.isProviderDisabled(familyRoute)) || isModelFromDisabledProvider(candidateResolved) || isModelFromDisabledProvider(candidate)) {
+  if ((familyRoute != null && modelOptions.isProviderDisabled(familyRoute)) || disabledProviders.isModelFromDisabledProvider(candidateResolved) || disabledProviders.isModelFromDisabledProvider(candidate)) {
     return false
   }
   if (entries == null) {
@@ -145,15 +137,4 @@ function allowedIn(model: string, entries: string[] | null, overrides: string[][
 
 function isModelAllowed(model: string): bool uses files, shell {
   return allowedIn(model, rosterEntries(), pinnedModelIds.readOverrides())
-}
-
-function rosterRefusal(model: string): string | null uses files, shell {
-  if (rosterEntries() == null || isModelAllowed(model)) {
-    return null
-  }
-  const candidate = normalize(pinnedModelIds.resolveOverriddenModel(model))
-  if (isModelFromDisabledProvider(resolvedOf(candidate)) || isModelFromDisabledProvider(candidate)) {
-    return null
-  }
-  return `'${model.trim()}' is outside this organization's engine.roster. Refused before any request \u{2014} the /model picker lists the models the roster permits.`
 }

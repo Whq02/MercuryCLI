@@ -13,6 +13,10 @@ function apiBase(lane: string): string uses shell {
   return base
 }
 
+function onStandardBase(lane: string): bool uses shell {
+  return apiBase(lane) == route.lane(lane)?.baseUrl
+}
+
 function chatCompletionsUrl(lane: string): string uses shell {
   return `${apiBase(lane)}/chat/completions`
 }

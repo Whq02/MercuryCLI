@@ -1,4 +1,4 @@
-type Io = { seat: string, cwd: string, read: (path: string) => string uses files, shell fails documentSchema.DocumentError | shell.NotStarted }
+type Io = { seat: string, cwd: string, read: (path: string) => string uses files, shell, random fails documentSchema.DocumentError | shell.NotStarted }
 
 type Request = { kind: string, size: int, path?: string, message?: string, issue?: string, slots?: { name: string, value: string }[], warning?: string, docxPagination?: bool, road?: string, detail?: json.Value }
 
@@ -27,7 +27,7 @@ function receive(mut state: Reader): string uses shell fails documentSchema.Docu
     const part = shell.read(state.child, 100) catch { shell.TimedOut => continue; e => fail e }
     if (part.stderr != "") state.errors = (state.errors + part.stderr).slice(-4000)
     if (part.code != -1) {
-      fail documentSchema.DocumentError { message: state.errors.trim() != "" ? state.errors.trim() : prompts.DOCUMENT_READER_NO_RESULT, modelMessage: state.errors.trim() != "" ? null : documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+      fail documentSchema.DocumentError { message: state.errors.trim() != "" ? state.errors.trim() : prompts.DOCUMENT_READER_NO_RESULT, modelMessage: state.errors.trim() != "" ? null : documentResultWords.DOCUMENT_READER_NO_RESULT }
     }
     if (part.stdout != "") return part.stdout
   }
@@ -44,7 +44,7 @@ function frame(mut state: Reader): Request uses shell fails documentSchema.Docum
   const header = state.pending.slice(0, at)
   state.pending = state.pending.slice(at + 1)
   return json.parse<Request>(header) catch {
-    fail documentSchema.DocumentError { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT }
   }
 }
 
@@ -107,11 +107,11 @@ function createDocument(input: documentSchema.Input, io: Io): documentSchema.Pro
           for (const slot of request.slots ?? []) fields.push([slot.name, slot.value])
           const issue = documentResultText.worker(request.issue ?? "", fields)
           if (issue != null) fail documentSchema.DocumentError { message: issue.today, modelMessage: issue.text }
-          fail documentSchema.DocumentError { message: request.message ?? prompts.DOCUMENT_READER_NO_RESULT, modelMessage: request.message == null ? documentResultWords.DOCUMENT_READER_NO_RESULT.text : null }
+          fail documentSchema.DocumentError { message: request.message ?? prompts.DOCUMENT_READER_NO_RESULT, modelMessage: request.message == null ? documentResultWords.DOCUMENT_READER_NO_RESULT : null }
         }
       }
     }
-    fail documentSchema.DocumentError { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT }
   } finally {
     shell.stop(child)
   }

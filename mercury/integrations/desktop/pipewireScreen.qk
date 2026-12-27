@@ -1,0 +1,228 @@
+type Frame = { bytes: string, stride: int, height: int }
+
+type Line = { loop: int, core: int }
+
+type Stream = { line: Line, handle: int }
+
+type Shown = { frame: Frame, at: clock.Awake }
+
+const LIBRARY = "libpipewire-0.3.so.0"
+const INPUT = 0
+const AUTOCONNECT = 1
+const INACTIVE = 2
+const MAP_BUFFERS = 4
+const FAILED = -1
+const TYPE_ID = 3
+const TYPE_RECTANGLE = 10
+const TYPE_FRACTION = 11
+const TYPE_OBJECT = 15
+const TYPE_CHOICE = 19
+const RANGE = 1
+const ENUM = 3
+const FORMAT_OBJECT = 0x40003
+const ENUM_FORMAT = 3
+const MEDIA_TYPE = 1
+const MEDIA_SUBTYPE = 2
+const VIDEO = 2
+const RAW = 1
+const PIXELS = 0x20001
+const SIZE = 0x20003
+const RATE = 0x20004
+const MOST_RATE = 0x20005
+const BGRX = 8
+const BGRA = 12
+const MOST_SIDE = 16384
+const POLL_MS = 1
+
+let kept: Line | null = null
+let streams: Map<int, Shown | null> = new Map()
+
+door function awake(handle: int): bool {
+  return streams.has(handle)
+}
+
+door function woken(handle: int) {
+  streams.set(handle, null)
+}
+
+door function dozed(handle: int) {
+  streams.delete(handle)
+}
+
+door function keep(handle: int, frame: Frame) uses clock {
+  streams.set(handle, { frame, at: clock.awake() })
+}
+
+door function shownOn(handle: int): Shown | null {
+  return streams.get(handle) ?? null
+}
+
+failure PictureFault { note: string }
+
+door function pw(name: string, shape: string, args: int[]): int uses shell fails system.Missing {
+  return system.call(windowNative.symbol(LIBRARY, `pw_${name}`), shape, args)
+}
+
+door function started(): Line uses shell fails system.Missing | PictureFault {
+  if (kept != null) {
+    return kept
+  }
+  const name = windowNative.bytes("mercury")
+  pw("init", "pp>v", [0, 0])
+  const loop = pw("thread_loop_new", "pp>p", [name, 0])
+  system.release(name)
+  const context = pw("context_new", "ppp>p", [pw("thread_loop_get_loop", "p>p", [loop]), 0, 0])
+  if (pw("thread_loop_start", "p>i", [loop]) < 0) {
+    fail PictureFault { note: "pipewire does not start" }
+  }
+  pw("thread_loop_lock", "p>v", [loop])
+  const core = pw("context_connect", "ppp>p", [context, 0, 0])
+  pw("thread_loop_unlock", "p>v", [loop])
+  if (core == 0) {
+    fail PictureFault { note: "no pipewire answers in this session" }
+  }
+  const line: Line = { loop, core }
+  kept = line
+  return line
+}
+
+function pod(kind: int, body: int[]): int[] {
+  let out = [...x11Desktop.words([body.length, kind]), ...body]
+  while (out.length % 8 != 0) {
+    out.push(0)
+  }
+  return out
+}
+
+function entry(key: int, body: int[]): int[] {
+  return [...x11Desktop.words([key, 0]), ...body]
+}
+
+function format(): int[] {
+  const pixels = pod(TYPE_CHOICE, x11Desktop.words([ENUM, 0, 4, TYPE_ID, BGRX, BGRX, BGRA]))
+  const size = pod(TYPE_CHOICE, x11Desktop.words([RANGE, 0, 8, TYPE_RECTANGLE, 1920, 1080, 1, 1, MOST_SIDE, MOST_SIDE]))
+  const most = pod(TYPE_CHOICE, x11Desktop.words([RANGE, 0, 8, TYPE_FRACTION, 60, 1, 1, 1, 240, 1]))
+  return pod(TYPE_OBJECT, [
+    ...x11Desktop.words([FORMAT_OBJECT, ENUM_FORMAT]),
+    ...entry(MEDIA_TYPE, pod(TYPE_ID, x11Desktop.words([VIDEO]))),
+    ...entry(MEDIA_SUBTYPE, pod(TYPE_ID, x11Desktop.words([RAW]))),
+    ...entry(PIXELS, pixels),
+    ...entry(SIZE, size),
+    ...entry(RATE, pod(TYPE_FRACTION, x11Desktop.words([0, 1]))),
+    ...entry(MOST_RATE, most),
+  ])
+}
+
+function open(node: int): Stream uses shell fails system.Missing | PictureFault {
+  return opened(started(), node)
+}
+
+door function opened(line: Line, node: int): Stream uses shell fails system.Missing | PictureFault {
+  const name = windowNative.bytes("mercury-screen")
+  const words = windowNative.bytes("media.type=Video media.category=Capture media.role=Screen")
+  const wanted = windowNative.bytes(String.fromCharCode(...format()))
+  const list = system.memory(8)
+  system.setWord(list, 8, wanted)
+  pw("thread_loop_lock", "p>v", [line.loop])
+  const stream = pw("stream_new", "ppp>p", [line.core, name, pw("properties_new_string", "p>p", [words])])
+  const got = stream == 0 ? FAILED : pw("stream_connect", "pppppp>i", [stream, INPUT, node, AUTOCONNECT | MAP_BUFFERS | INACTIVE, list, 1])
+  pw("thread_loop_unlock", "p>v", [line.loop])
+  for (const block of [name, words, wanted, list]) {
+    system.release(block)
+  }
+  if (got < 0) {
+    fail PictureFault { note: `pipewire gives no stream for the node ${node}` }
+  }
+  return { line, handle: stream }
+}
+
+door function wake(stream: Stream, on: bool) uses shell fails system.Missing {
+  pw("thread_loop_lock", "p>v", [stream.line.loop])
+  pw("stream_set_active", "pp>i", [stream.handle, on ? 1 : 0])
+  pw("thread_loop_unlock", "p>v", [stream.line.loop])
+}
+
+function close(stream: Stream) uses shell fails system.Missing {
+  dozed(stream.handle)
+  destroyed(stream)
+}
+
+door function destroyed(stream: Stream) uses shell fails system.Missing {
+  pw("thread_loop_lock", "p>v", [stream.line.loop])
+  pw("stream_destroy", "p>v", [stream.handle])
+  pw("thread_loop_unlock", "p>v", [stream.line.loop])
+}
+
+door function taken(stream: Stream): Frame | null uses shell fails system.Missing | PictureFault {
+  let frame: Frame | null = null
+  pw("thread_loop_lock", "p>v", [stream.line.loop])
+  const state = pw("stream_get_state", "pp>i", [stream.handle, 0])
+  let buffer = state == FAILED ? 0 : pw("stream_dequeue_buffer", "p>p", [stream.handle])
+  while (buffer != 0) {
+    const later = pw("stream_dequeue_buffer", "p>p", [stream.handle])
+    const data = system.word(system.word(buffer, 8) + 16, 8)
+    const pixels = system.word(data + 24, 8)
+    const chunk = system.word(data + 32, 8)
+    const size = system.word(chunk + 4, 4)
+    const stride = system.word(chunk + 8, 4)
+    if (pixels != 0 && size > 0 && stride > 0 && (later == 0 || frame == null)) {
+      frame = { bytes: system.read(pixels + system.word(chunk, 4), size), stride, height: size / stride }
+    }
+    pw("stream_queue_buffer", "pp>i", [stream.handle, buffer])
+    buffer = later
+  }
+  pw("thread_loop_unlock", "p>v", [stream.line.loop])
+  if (state == FAILED) {
+    fail PictureFault { note: "the desktop ended the picture of its screen" }
+  }
+  return frame
+}
+
+function latest(stream: Stream, limitMs: int): Shown uses shell, clock fails system.Missing | PictureFault {
+  if (!awake(stream.handle)) {
+    taken(stream)
+    wake(stream, true)
+    woken(stream.handle)
+  }
+  const end = clock.awake() + limitMs
+  while (true) {
+    const frame = taken(stream)
+    if (frame != null) {
+      keep(stream.handle, frame)
+    }
+    const shown = shownOn(stream.handle)
+    if (shown != null) {
+      return shown
+    }
+    if (clock.awake() >= end) {
+      fail PictureFault { note: "the desktop gave no picture of its screen" }
+    }
+    clock.sleep(POLL_MS)
+  }
+  fail PictureFault { note: "the desktop gave no picture of its screen" }
+}
+
+function doze(stream: Stream) uses shell fails system.Missing {
+  if (!awake(stream.handle)) {
+    return
+  }
+  dozed(stream.handle)
+  wake(stream, false)
+}
+
+function cut(frame: Frame, display: desktopDriver.DesktopDisplay, region: desktopDriver.DesktopBounds | null): png.Pixels32 {
+  const wide = frame.stride / 4
+  const left = region == null ? 0 : Math.round((region.x - display.originX) * display.scale)
+  const top = region == null ? 0 : Math.round((region.y - display.originY) * display.scale)
+  const width = region == null ? min(wide, Math.round(display.width * display.scale)) : min(wide - left, Math.round(region.width * display.scale))
+  const height = region == null ? frame.height : min(frame.height - top, Math.round(region.height * display.scale))
+  const from = top * frame.stride + left * 4
+  if (left == 0 && width == wide) {
+    return { width, height, bytes: frame.bytes.slice(from, from + height * frame.stride), stride: frame.stride, red: 2, green: 1, blue: 0 }
+  }
+  let rows: string[] = []
+  for (let y = 0; y < height; y += 1) {
+    rows.push(frame.bytes.slice(from + y * frame.stride, from + y * frame.stride + width * 4))
+  }
+  return { width, height, bytes: rows.join(""), stride: width * 4, red: 2, green: 1, blue: 0 }
+}

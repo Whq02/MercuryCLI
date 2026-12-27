@@ -16,23 +16,8 @@ const LEGACY = regex.compile("^(?:_?ZN)(.*)E$", "")
 
 const HASH_PART = regex.compile("^h[0-9a-f]{16}$", "")
 
-function finite(value: json.Value | null): float | null {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "int") {
-    const n: float = value.int
-    return n
-  }
-  if (value.kind == "decimal") {
-    const n = parseFloat(value.literal)
-    return Number.isFinite(n) ? n : null
-  }
-  return null
-}
-
 function whole(value: json.Value | null): int | null {
-  const n = finite(value)
+  const n = jsonvalue.finiteOf(value)
   return n != null && Math.trunc(n) == n && n > -9007199254740992.0 && n < 9007199254740992.0 ? Math.trunc(n) : null
 }
 
@@ -47,8 +32,8 @@ function parseV8Profile(value: json.Value): profileModel.ProfileReading | null {
   const wrapped = value.map.get("profile")
   const raw = wrapped != null && wrapped.kind == "map" ? wrapped.map : value.map
   const nodes = raw.get("nodes")
-  const start = finite(raw.get("startTime") ?? null)
-  const end = finite(raw.get("endTime") ?? null)
+  const start = jsonvalue.finiteOf(raw.get("startTime") ?? null)
+  const end = jsonvalue.finiteOf(raw.get("endTime") ?? null)
   if (nodes == null || nodes.kind != "list" || start == null || end == null) {
     return null
   }
@@ -76,8 +61,8 @@ function parseV8Profile(value: json.Value): profileModel.ProfileReading | null {
       continue
     }
     const url = frame.map.get("url")
-    const line = finite(frame.map.get("lineNumber") ?? null)
-    const column = finite(frame.map.get("columnNumber") ?? null)
+    const line = jsonvalue.finiteOf(frame.map.get("lineNumber") ?? null)
+    const column = jsonvalue.finiteOf(frame.map.get("columnNumber") ?? null)
     let children: int[] = []
     const listed = item.map.get("children")
     if (listed != null && listed.kind == "list") {
@@ -89,7 +74,7 @@ function parseV8Profile(value: json.Value): profileModel.ProfileReading | null {
         children.push(n)
       }
     }
-    const hits = finite(item.map.get("hitCount") ?? null)
+    const hits = jsonvalue.finiteOf(item.map.get("hitCount") ?? null)
     reading.nodes.set(id, {
       id,
       frame: { function: fn.string, file: url != null && url.kind == "string" ? url.string : "", line: line != null && line >= 0.0 ? Math.trunc(line) + 1 : null, column: column != null && column >= 0.0 ? Math.trunc(column) + 1 : null, module: "", display: null },
@@ -132,7 +117,7 @@ function weigh(mut reading: profileModel.ProfileReading, samples: json.Value[], 
   for (let i = 0; i < min(samples.length, deltas.length); i += 1) {
     const id = whole(samples[i])
     const node = id == null ? null : reading.nodes.get(id)
-    const delta = finite(deltas[i])
+    const delta = jsonvalue.finiteOf(deltas[i])
     if (node == null) {
       profileModel.note(reading, "Samples naming missing nodes contribute no inferred time.")
     } else if (delta == null || delta <= 0.0) {

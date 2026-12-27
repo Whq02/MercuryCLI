@@ -14,6 +14,7 @@ type SeatState = {
   opts: AgySeatOptions,
   seatCwd: string,
   client: agyClient.AgyClient | null,
+  lending: toolLending.Lending | null,
   gen: int,
   sessionId: string | null,
   config: agyClient.AgyConfig | null,
@@ -27,10 +28,6 @@ type SeatState = {
 
 let seats: Map<int, SeatState> = new Map()
 let made = 0
-
-function note(words: string) uses files, shell, clock, random, screen {
-  debugLog.logForDebugging(words, "debug")
-}
 
 door function opened(state: SeatState): int {
   made += 1
@@ -65,6 +62,23 @@ door function connected(gid: int, client: agyClient.AgyClient, sessionId: string
     return
   }
   seats.set(gid, { ...found, client, sessionId, config })
+}
+
+door function lendingKept(gid: int, lending: toolLending.Lending | null): toolLending.Lending | null {
+  const found = seats.get(gid)
+  if (found == null) {
+    return lending
+  }
+  seats.set(gid, { ...found, lending })
+  return found.lending
+}
+
+function lendingEnded(gid: int) uses network {
+  const lending = lendingKept(gid, null)
+  if (lending == null) {
+    return
+  }
+  toolLending.close(lending)
 }
 
 door function configDropped(gid: int) {
@@ -130,7 +144,7 @@ door function replyHeard(gid: int, turnId: int, clean: string) {
   let next: acpProfile.ActiveTurn = { ...t, replyTotalChars: t.replyTotalChars + clean.length }
   const room = acpProfile.MAX_TURN_REPLY_OVERFLOW_CHARS - t.replyStoredChars
   if (room > 0) {
-    const kept = clean.slice(0, room)
+    const kept = clean.slice(0, utf8.start(clean, room))
     next = { ...next, replyChunks: t.replyChunks.concat([kept]), replyStoredChars: t.replyStoredChars + kept.length }
   }
   seats.set(gid, { ...found, turn: { ...held, turn: next } })
@@ -208,7 +222,7 @@ function settle(gid: int, turnId: int, status: "completed" | "cancelled" | "fail
   if (seatId == null) {
     return
   }
-  seatBridge.seatTurnSettled(acpProfile.settlementOf(seatId, turn, status, stopReason, reason, reply, clock.now()))
+  seatBridge.turnSettled(acpProfile.settlementOf(seatId, turn, status, stopReason, reason, reply))
 }
 
 function onUpdate(gid: int, g: int, sid: string, update: json.Value) uses files, shell, screen, network, clock, random, secrets {
@@ -232,9 +246,7 @@ function onUpdate(gid: int, g: int, sid: string, update: json.Value) uses files,
   let payload: Map<string, json.Value> = new Map()
   payload.set("sessionId", { kind: "string", string: sid })
   payload.set("update", update)
-  seatBridge.seatEvent(seatId, { sourceEventId: `session/update-${seq}`, kind: "session/update", payload: { kind: "map", map: payload }, atMs: clock.now() }) catch (e: files.Denied | files.NotFound) {
-    note(`[crew/antigravity] activity not kept: ${e.kind}`)
-  }
+  seatBridge.seatEvent(seatId, { sourceEventId: `session/update-${seq}`, kind: "session/update", payload: { kind: "map", map: payload }, atMs: clock.now() })
 }
 
 function boundLive(gid: int, g: int, turnId: int): bool {
@@ -264,11 +276,7 @@ function onPermission(gid: int, g: int, req: json.Value, stopped: () => bool): j
     return acpProfile.failClosedResponse(ask.options)
   }
   const askId = `agy-ask:${seatId}:${g}:${nextAsk(gid)}`
-  let card: externalSeatAsk.ExternalSeatPermissionAsk = { kind: "external-acp", askId, seatId, adapterKind: ADAPTER_KIND, displayName: DISPLAY_NAME, sessionId, toolCallId: ask.toolCallId, title: ask.title, targets: ask.targets, cwd: state.seatCwd, options: ask.options, askedAt: clock.now() }
-  const agentId = state.agentId
-  if (agentId != null) {
-    card.agentId = agentId
-  }
+  let card: externalSeatAsk.ExternalSeatPermissionAsk = { askId, seatId, adapterKind: ADAPTER_KIND, displayName: DISPLAY_NAME, title: ask.title, targets: ask.targets, options: ask.options }
   const toolKind = ask.toolKind
   if (toolKind != null) {
     card.toolKind = toolKind
@@ -302,6 +310,7 @@ function onExit(gid: int, g: int, code: int | null, reason: string | null) uses 
     return
   }
   const held = exitedAt(gid, g)
+  lendingEnded(gid)
   if (held != null && held.cancelGrace) {
     settle(gid, held.turn.turnId, "cancelled", "cancelled", null)
   } else if (held != null) {
@@ -312,7 +321,7 @@ function onExit(gid: int, g: int, code: int | null, reason: string | null) uses 
     return
   }
   seatBridge.seatLifecycle(seatId, "exited") catch (e: files.Denied | files.NotFound) {
-    note(`[crew/antigravity] seat lifecycle not kept: ${e.kind}`)
+    debugLog.logForDebugging(`[crew/antigravity] seat lifecycle not kept: ${e.kind}`, "debug")
   }
 }
 
@@ -329,10 +338,7 @@ function exiter(gid: int, g: int): agyClient.ExitHandler {
 }
 
 function handshakeOf(c: agyClient.AgyClient, sid: string): seatBridge.SeatHandshakeResult {
-  let raw: Map<string, json.Value> = new Map()
-  raw.set("agentInfo", wirecore.at(c.init, "agentInfo"))
-  raw.set("agentCapabilities", wirecore.at(c.init, "agentCapabilities"))
-  return { protocol: "acp@1", revision: `${c.agent.name}/${c.agent.version}`, externalSessionId: sid, declared: acpProfile.acpDeclaredCapabilities(c.init), raw: { kind: "map", map: raw } }
+  return { protocol: "acp@1", revision: `${c.agent.name}/${c.agent.version}`, externalSessionId: sid, declared: acpProfile.acpDeclaredCapabilities(c.init) }
 }
 
 function chooseOptions(opts: AgySeatOptions, c: agyClient.AgyClient, sid: string, advertised: agyClient.AgyConfig): agyClient.AgyConfig uses files, shell, screen, network, clock, random, secrets fails agyClient.AgyError | agyFailures.AgyFailureError {
@@ -361,7 +367,11 @@ function handshake(gid: int): seatBridge.SeatHandshakeResult uses files, shell, 
     return handshakeOf(held, heldSession)
   }
   const g = genBumped(gid)
-  const c = agyClient.startAgy({ stopped: null, path: state.opts.path, cwd: state.seatCwd, mcpServers: [], onUpdate: updater(gid, g), onPermission: asker(gid, g), onExit: exiter(gid, g) }) catch (e: agyClient.AgyError | agyFailures.AgyFailureError) {
+  lendingEnded(gid)
+  const lending = toolLending.opened()
+  lendingKept(gid, lending)
+  const c = agyClient.startAgy({ stopped: null, path: state.opts.path, cwd: state.seatCwd, mcpServers: lending == null ? [] : [lending.entry], onUpdate: updater(gid, g), onPermission: asker(gid, g), onExit: exiter(gid, g) }) catch (e: agyClient.AgyError | agyFailures.AgyFailureError) {
+    lendingEnded(gid)
     fail seatBridge.TransportFailed { message: `${DISPLAY_NAME} ACP handshake failed: ${errorWords(e)}` }
   }
   try {
@@ -372,8 +382,9 @@ function handshake(gid: int): seatBridge.SeatHandshakeResult uses files, shell, 
   } catch (e: agyClient.AgyError | agyFailures.AgyFailureError) {
     genBumped(gid)
     configDropped(gid)
+    lendingEnded(gid)
     agyClient.close(c) catch (closing: agyClient.AgyError) {
-      note(`[crew/antigravity] ${closing.message}`)
+      debugLog.logForDebugging(`[crew/antigravity] ${closing.message}`, "debug")
     }
     fail seatBridge.TransportFailed { message: errorWords(e) }
   }
@@ -384,13 +395,18 @@ door function prompting(gid: int, turnId: int, c: agyClient.AgyClient, sid: stri
 }
 
 function promptRun(gid: int, turnId: int, c: agyClient.AgyClient, sid: string, prompt: json.Value[]): int uses files, shell, screen, network, clock, random, secrets {
+  const state = stateOf(gid)
+  const lending = state?.lending
+  const lend = lending == null ? 0 : toolLending.lend(lending, toolLending.seatTurn(state?.agentId ?? ""))
   const end = agyClient.prompt(c, sid, prompt) catch (e: agyClient.AgyError) {
+    if (lending != null) toolLending.unlend(lending, lend)
     const held = turnOf(gid, turnId)
     if (held == null || !held.reaping) {
       settle(gid, turnId, "failed", null, e.message)
     }
     return 0
   }
+  if (lending != null) toolLending.unlend(lending, lend)
   const held = turnOf(gid, turnId)
   if (held != null && held.reaping) {
     return 0
@@ -479,9 +495,10 @@ function detach(gid: int) uses files, shell, screen, network, clock, random, sec
   const c = state.client
   const held = state.turn
   detached(gid)
+  lendingEnded(gid)
   if (c != null && held != null && !held.turn.settled) {
     agyClient.cancel(c, held.turn.sessionId ?? "") catch (e: agyClient.AgyError) {
-      note(`[crew/antigravity] ${e.message}`)
+      debugLog.logForDebugging(`[crew/antigravity] ${e.message}`, "debug")
     }
   }
   if (held != null) {
@@ -518,7 +535,6 @@ function transportOf(gid: int): AgySeatTransport {
     transport: {
       adapterKind: ADAPTER_KIND,
       displayName: DISPLAY_NAME,
-      mercuryOwnsProcess: true,
       handshake: () => handshake(gid),
       bindSeat: (seatId, agentId) => bound(gid, seatId, agentId),
       deliver: req => deliver(gid, req),
@@ -531,5 +547,5 @@ function transportOf(gid: int): AgySeatTransport {
 
 function antigravitySeatTransport(opts: AgySeatOptions): AgySeatTransport uses files {
   const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
-  return transportOf(opened({ opts, seatCwd: paths.normalize(style, opts.cwd), client: null, gen: 0, sessionId: null, config: null, turn: null, turnsMade: 0, seatId: null, agentId: null, eventSeq: 0, askSeq: 0 }))
+  return transportOf(opened({ opts, seatCwd: paths.normalize(style, opts.cwd), client: null, lending: null, gen: 0, sessionId: null, config: null, turn: null, turnsMade: 0, seatId: null, agentId: null, eventSeq: 0, askSeq: 0 }))
 }

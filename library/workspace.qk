@@ -18,7 +18,7 @@ function root(path: string): Root fails Refused {
   }
   let names: string[] = []
   for (const name of parsed.names) {
-    const kind = dots(name)
+    const kind = paths.dots(name)
     if (kind == 2) {
       fail Refused { path, part: name, reason: "climbs" }
     }
@@ -46,7 +46,7 @@ function place(at: Root, path: string): Place fails Refused {
   }
   let names: string[] = []
   for (const name of parsed.names) {
-    if (dots(name) != 1) {
+    if (paths.dots(name) != 1) {
       refuse(path, name)
       names.push(name)
     }
@@ -108,7 +108,7 @@ function fault(name: string): Reason | null {
       return "character"
     }
   }
-  if (dots(name) == 2) {
+  if (paths.dots(name) == 2) {
     return "climbs"
   }
   if (c == 46 || c == 32) {
@@ -146,11 +146,4 @@ function three(name: string, at: int, code: int): bool
   requires at >= 0 && at + 2 < name.length
 {
   return (name.charCodeAt(at) | 32) == code >> 16 && (name.charCodeAt(at + 1) | 32) == (code >> 8 & 0xff) && (name.charCodeAt(at + 2) | 32) == (code & 0xff)
-}
-
-function dots(name: string): int {
-  if (name.length == 0 || name.length > 2 || name.charCodeAt(0) != 46) {
-    return 0
-  }
-  return name.length == 1 ? 1 : name.charCodeAt(1) == 46 ? 2 : 0
 }

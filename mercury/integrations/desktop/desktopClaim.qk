@@ -1,29 +1,31 @@
 type DesktopClaimVerdict = { held: bool, holder: pidLock.PidLockHolder | null }
 
-type ClaimState = { held: bool, recordApp: desktopSession.DesktopDrivingApp | null, claimedSince: int | null, idleDue: clock.Awake | null, pendingClaims: int, actInFlight: bool, watching: bool, hooked: bool }
+type ClaimState = { held: bool, recordApp: desktopSession.DesktopDrivingApp | null, claimedSince: int | null, idleDue: clock.Awake | null, pendingClaims: int, actInFlight: bool, watching: bool, hooked: bool, path: string }
 
-type FileView = { view: desktopSession.DesktopSnapshot, polling: bool, turn: int, generation: int, focus: int }
+type Told = () => void uses files, shell, network, clock, random, screen, secrets
 
-type FileListener = () => void uses files, shell, clock, random, screen
+type FileView = { view: desktopSession.DesktopSnapshot, polling: bool, turn: int, generation: int, focus: int, told: Told | null }
+
+type Standing = { raw: string, holder: pidLock.PidLockHolder }
 
 type PilotWord = { session: string, comes: bool }
 
 const DESKTOP_CLAIM_FILE = "desktop.lock"
+const WINDOW_NUMBER = regex.compile("^\\d+$", "")
 const DESKTOP_CLAIM_IDLE_RELEASE_MS = 30000
 const DESKTOP_CLAIM_POLL_MS = 500
 const PILOT_FIRST_MS = 15000
-const DESKTOP_CLAIM_REST_MS = 5000
+const PILOT_WORD = "the word of the window about its pilot"
+const DESKTOP_CLAIM_REST_MS = 60000
 
 let claimOwner = ""
 let pilotWord: PilotWord = { session: "", comes: false }
 let pilotLate: int | null = null
-let state: ClaimState = { held: false, recordApp: null, claimedSince: null, idleDue: null, pendingClaims: 0, actInFlight: false, watching: false, hooked: false }
-let fileView: FileView = { view: { phase: "idle", app: null, identity: null, startedAt: null }, polling: false, turn: 0, generation: 0, focus: 0 }
-let fileListeners: Map<int, FileListener> = new Map()
-let nextFileListener = 0
+let state: ClaimState = { held: false, recordApp: null, claimedSince: null, idleDue: null, pendingClaims: 0, actInFlight: false, watching: false, hooked: false, path: "" }
+let fileView: FileView = { view: { phase: "idle", app: null, identity: null, startedAt: null }, polling: false, turn: 0, generation: 0, focus: 0, told: null }
 
 function desktopClaimPath(): string uses files, shell {
-  return paths.join(filesPath.style(), controlSocket.daemonDir(), DESKTOP_CLAIM_FILE)
+  return paths.join(filesPath.style(), daemonHome.daemonDir(), DESKTOP_CLAIM_FILE)
 }
 
 door function ownerNamed(name: string): string {
@@ -91,17 +93,79 @@ function recordOf(app: desktopSession.DesktopDrivingApp | null, since: int): Map
   return fields
 }
 
+function isClaimFile(name: string): bool {
+  const start = `${DESKTOP_CLAIM_FILE}.w`
+  return name == DESKTOP_CLAIM_FILE || (name.startsWith(start) && regex.test(WINDOW_NUMBER, name.slice(start.length)))
+}
+
+function claimPathFor(window: string | null): string uses files, shell {
+  return window == null || window == "" ? desktopClaimPath() : `${desktopClaimPath()}.w${window}`
+}
+
+function othersDrive(mine: string): bool uses files, shell, clock, random, screen {
+  const folder = daemonHome.daemonDir()
+  const entries = files.list(folder) catch {
+    return false
+  }
+  for (const entry of entries) {
+    if (!isClaimFile(entry.name)) {
+      continue
+    }
+    const path = paths.join(filesPath.style(), folder, entry.name)
+    if (path == mine || pidLock.probePidLock(path, "assume-dead", true) == null) {
+      continue
+    }
+    return true
+  }
+  return false
+}
+
+function standingAt(path: string): Standing | null uses files, shell, clock, random, screen {
+  const raw = files.read(path) catch {
+    return null
+  }
+  const holder = pidLock.parseHolder(raw)
+  if (holder != null && pidLock.judgeAlive(holder, "assume-dead")) {
+    return { raw, holder }
+  }
+  pidLock.probePidLock(path, "assume-dead", true)
+  return null
+}
+
+function standing(): Standing | null uses files, shell, clock, random, screen {
+  const own = claimState().path
+  if (own != "") {
+    return standingAt(own)
+  }
+  const folder = daemonHome.daemonDir()
+  const entries = files.list(folder) catch {
+    return null
+  }
+  const claims = entries.map(entry => entry.name).filter(isClaimFile)
+  for (const name of claims.filter(each => each == DESKTOP_CLAIM_FILE).concat(claims.filter(each => each != DESKTOP_CLAIM_FILE))) {
+    const found = standingAt(paths.join(filesPath.style(), folder, name))
+    if (found == null) {
+      continue
+    }
+    return found
+  }
+  return null
+}
+
 function releaseOwnedClaim() uses files, shell, clock, random, screen {
-  pilotSignal.stop(desktopClaimPath() + ".point")
+  const held = claimState().path
+  const path = held == "" ? desktopClaimPath() : held
+  pilotSignal.stop(desktopClaimPath() + ".point", !othersDrive(path))
   let next = claimState()
   next.held = false
+  next.path = ""
   next.actInFlight = false
   next.recordApp = null
   next.claimedSince = null
   next.idleDue = null
   keepClaimState(next)
   desktopSession.publishDesktopIdle()
-  pidLock.noteLockRelease(`desktop claim ${desktopClaimPath()}`, pidLock.releasePidLock(desktopClaimPath(), desktopClaimOwner()))
+  pidLock.noteLockRelease(`desktop claim ${path}`, pidLock.releasePidLock(path, desktopClaimOwner()))
 }
 
 function hookClaim() uses files, shell, clock, random, screen {
@@ -112,7 +176,7 @@ function hookClaim() uses files, shell, clock, random, screen {
     if (!claimState().held) {
       return
     }
-    const view = desktopSession.desktopSnapshot()
+    const view = desktopSession.heldSnapshot()
     if (view.phase != "driving") {
       return
     }
@@ -124,20 +188,25 @@ function hookClaim() uses files, shell, clock, random, screen {
   })
 }
 
-function acquire(app: desktopSession.DesktopDrivingApp | null): DesktopClaimVerdict uses files, shell, clock, random, screen {
-  folders.make(controlSocket.daemonDir()) catch {}
+function acquire(app: desktopSession.DesktopDrivingApp | null, path: string): DesktopClaimVerdict uses files, shell, clock, random, screen {
+  folders.make(daemonHome.daemonDir()) catch {}
+  const point = `${desktopClaimPath()}.point`
+  if (!othersDrive("")) {
+    pilotSignal.forget(point)
+  }
   const since = clock.now()
-  const result = pidLock.acquirePidLock(desktopClaimPath(), desktopClaimOwner(), "assume-dead", recordOf(app, since))
+  const result = pidLock.acquirePidLock(path, desktopClaimOwner(), "assume-dead", recordOf(app, since))
   if (!result.held) {
     return { held: false, holder: result.by }
   }
   let next = claimState()
   next.held = true
+  next.path = path
   next.recordApp = app
   next.claimedSince = since
   keepClaimState(next)
   hookClaim()
-  pilotSignal.start(desktopClaimPath() + ".point")
+  pilotSignal.start(point, othersDrive(path))
   if (startWatching()) {
     watchIdle()
   }
@@ -154,16 +223,26 @@ door function wordGiven(next: PilotWord): PilotWord {
   return before
 }
 
-function servePilot(session: string, comes: bool) uses files, shell, clock, random, screen {
+door function servesPilot(session: string, comes: bool) uses files, shell, clock, random, screen {
+  if (pilotWord.session != session || pilotWord.comes != comes) {
+    jobs.kept(spawn servePilot(session, comes))
+  }
+}
+
+function servePilot(session: string, comes: bool): bool uses files, shell, clock, random, screen {
+  return oneAtATime.inOrder(PILOT_WORD, () => givesWord(session, comes))
+}
+
+function givesWord(session: string, comes: bool): bool uses files, shell, clock, random, screen {
   const before = wordGiven({ session, comes })
   if (before.session == session && before.comes == comes) {
-    return
+    return false
   }
   if (before.session != "" && before.session != session) {
     files.remove(pilotWordPath(before.session)) catch {}
   }
   if (session == "") {
-    return
+    return true
   }
   const path = pilotWordPath(session)
   const temporary = `${path}.${shell.self()}.tmp`
@@ -174,6 +253,7 @@ function servePilot(session: string, comes: bool) uses files, shell, clock, rand
   } catch (e) {
     debugLog.logForDebugging(`computer pilot: the window's word for ${session} could not be written (${e})`, "warn")
   }
+  return true
 }
 
 function windowPilot(): "comes" | "absent" | null uses files, shell, random {
@@ -230,7 +310,7 @@ function restamp(app: desktopSession.DesktopDrivingApp | null): bool uses files,
     return true
   }
   const since = now.claimedSince ?? clock.now()
-  if (!pidLock.restampPidLock(desktopClaimPath(), desktopClaimOwner(), recordOf(app, since))) {
+  if (!pidLock.restampPidLock(now.path, desktopClaimOwner(), recordOf(app, since))) {
     releaseOwnedClaim()
     return false
   }
@@ -241,12 +321,43 @@ function restamp(app: desktopSession.DesktopDrivingApp | null): bool uses files,
   return true
 }
 
-function claimDesktop(app: desktopSession.DesktopDrivingApp | null) : DesktopClaimVerdict uses files, shell, network, clock, random, screen, secrets {
+function moved(app: desktopSession.DesktopDrivingApp | null, path: string): DesktopClaimVerdict uses files, shell, clock, random, screen {
+  const now = claimState()
+  const since = now.claimedSince ?? clock.now()
+  const result = pidLock.acquirePidLock(path, desktopClaimOwner(), "assume-dead", recordOf(app, since))
+  if (!result.held) {
+    return { held: false, holder: result.by }
+  }
+  pidLock.noteLockRelease(`desktop claim ${now.path}`, pidLock.releasePidLock(now.path, desktopClaimOwner()))
+  let next = claimState()
+  next.path = path
+  next.recordApp = app
+  keepClaimState(next)
+  return { held: true, holder: null }
+}
+
+function hearStop() uses files, shell, random {
+  if (!pilotSignal.stopRequested()) {
+    return
+  }
+  pilotSignal.stopHeard()
+  interruptArm.interruptArm({ kind: "map", map: new Map() })
+}
+
+function claimDesktop(app: desktopSession.DesktopDrivingApp | null, window: string | null = null) : DesktopClaimVerdict uses files, shell, network, clock, random, screen, secrets {
+  hearStop()
   setIdleDue(null)
   countPending(1)
   const driving = desktopSession.drivingAppOf(app)
+  const path = claimPathFor(window)
   if (!claimState().held) {
-    const verdict = acquire(driving)
+    const verdict = acquire(driving, path)
+    if (!verdict.held) {
+      countPending(-1)
+      return verdict
+    }
+  } else if (claimState().path != path) {
+    const verdict = moved(driving, path)
     if (!verdict.held) {
       countPending(-1)
       return verdict
@@ -277,14 +388,20 @@ door function watchIdle(): int uses files, shell, clock, random, screen {
   return jobs.kept(spawn idleWatch())
 }
 
+door function watchedState(ticket: int): ClaimState {
+  jobs.heeds(ticket)
+  return state
+}
+
 function idleWatch(): int uses files, shell, clock, random, screen {
   while (true) {
-    const now = claimState()
+    const ticket = pollTicket()
+    const now = watchedState(ticket)
     if (!now.held) {
       stopWatching()
       return 0
     }
-    if (chat.stopped()) {
+    if (chat.stopped(ticket)) {
       if (!now.actInFlight) {
         nativeDriver.releaseHeld()
         releaseDesktopClaim()
@@ -297,7 +414,7 @@ function idleWatch(): int uses files, shell, clock, random, screen {
     if (left <= 0) {
       releaseDesktopClaimForIdle()
     } else {
-      clock.sleep(min(left, desktopTransport.INTERRUPT_MS))
+      clock.wait(ticket, left)
     }
   }
   return 0
@@ -322,7 +439,7 @@ function releaseDesktopClaimForIdle() uses files, shell, clock, random, screen {
 }
 
 function probeDesktopLock(): pidLock.PidLockHolder | null uses files, shell, clock, random, screen {
-  return pidLock.probePidLock(desktopClaimPath(), "assume-dead", true, false)
+  return standing()?.holder ?? null
 }
 
 function recordFromText(text: string): { app: desktopSession.DesktopDrivingApp | null, since: int } {
@@ -348,26 +465,13 @@ function recordFromText(text: string): { app: desktopSession.DesktopDrivingApp |
 }
 
 function readDesktopClaimFile(): desktopSession.DesktopSnapshot uses files, shell, clock, random, screen {
-  const holder = pidLock.probePidLock(desktopClaimPath(), "assume-dead", false, true)
-  if (holder == null || holder.owner != `${focusedConnector.conversationIdHere()}:${holder.pid}`) {
+  const claim = standing()
+  if (claim == null || claim.holder.owner != `${focusedConnector.conversationIdHere()}:${claim.holder.pid}`) {
     return desktopSession.IDLE_DESKTOP_SNAPSHOT
   }
-  const raw = files.read(desktopClaimPath()) catch {
-    return desktopSession.IDLE_DESKTOP_SNAPSHOT
-  }
-  const identity = json.parse(raw) catch {
-    return desktopSession.IDLE_DESKTOP_SNAPSHOT
-  }
-  if (identity == null || identity.kind != "map") {
-    return desktopSession.IDLE_DESKTOP_SNAPSHOT
-  }
-  const pid = identity.map.get("pid")
-  if (wirecore.text(identity, "owner") != holder.owner || pid == null || pid.kind != "int" || pid.int != holder.pid) {
-    return desktopSession.IDLE_DESKTOP_SNAPSHOT
-  }
-  const record = recordFromText(raw)
+  const record = recordFromText(claim.raw)
   const app = record.app
-  return { phase: "driving", app: app == null ? null : app.name, identity: app == null ? null : app.identity, startedAt: record.since > 0 ? record.since : holder.acquiredAt }
+  return { phase: "driving", app: app == null ? null : app.name, identity: app == null ? null : app.identity, startedAt: record.since > 0 ? record.since : claim.holder.acquiredAt }
 }
 
 door function heldFileView(): FileView {
@@ -382,7 +486,8 @@ door function keepFileView(view: desktopSession.DesktopSnapshot, generation: int
   return true
 }
 
-door function armView(active: bool): bool {
+door function armView(active: bool, told: Told | null): bool {
+  fileView.told = told
   if (active) {
     if (fileView.polling) {
       return false
@@ -413,46 +518,33 @@ door function focusMoved(focus: int): bool {
   return true
 }
 
-door function subscribeDesktopClaimFile(listener: FileListener): int {
-  nextFileListener += 1
-  fileListeners.set(nextFileListener, listener)
-  return nextFileListener
-}
-
-door function unsubscribeDesktopClaimFile(id: int) {
-  fileListeners.delete(id)
-}
-
-door function claimFileListeners(): FileListener[] {
-  return fileListeners.values()
-}
-
-function publishFileView() uses files, shell, clock, random, screen {
-  for (const listener of claimFileListeners()) {
-    listener()
-  }
-}
-
 function desktopClaimFileSnapshot(): desktopSession.DesktopSnapshot {
   return heldFileView().view
 }
 
-function readFileView() uses files, shell, clock, random, screen {
-  if (focusMoved(focusedConnector.focusChanges()) && idleView()) {
-    publishFileView()
+function readFileView() uses files, shell, network, clock, random, screen, secrets {
+  if (focusMoved(focusedConnector.focusChanges())) {
+    idleView()
   }
   const generation = heldFileView().generation
-  if (keepFileView(readDesktopClaimFile(), generation)) {
-    publishFileView()
+  const told = keepFileView(readDesktopClaimFile(), generation) ? heldFileView().told : null
+  if (told == null) {
+    return
   }
+  told()
 }
 
-door function pollFileView(): int uses files, shell, clock, random, screen {
+door function pollFileView(): int uses files, shell, network, clock, random, screen, secrets {
   return jobs.kept(spawn filePoll(fileView.turn))
 }
 
-door function polls(turn: int): bool {
+door function polls(turn: int, ticket: int): bool {
+  jobs.heeds(ticket)
   return fileView.polling && fileView.turn == turn
+}
+
+door function pollTicket(): int {
+  return jobs.signal()
 }
 
 function nearestExistingDir(dir: string): string uses files {
@@ -470,37 +562,34 @@ function claimWatch(dir: string): watchRoot.WatchedRoot | null uses files {
   return watched
 }
 
-function claimFilePresent(): bool uses files, shell {
-  const seen = files.stat(desktopClaimPath()) catch {
-    return false
-  }
-  return seen.kind == "file"
-}
-
-function filePoll(turn: int): int uses files, shell, clock, random, screen {
-  const dir = controlSocket.daemonDir()
+function filePoll(turn: int): int uses files, shell, network, clock, random, screen, secrets {
+  const dir = daemonHome.daemonDir()
   let watched = claimWatch(dir)
-  let due = true
-  while (polls(turn)) {
-    if (due || heldFileView().focus != focusedConnector.focusChanges()) {
-      readFileView()
+  let again = clock.awake()
+  while (true) {
+    const ticket = pollTicket()
+    if (!polls(turn, ticket)) {
+      break
     }
     const current = watched
     if (current == null) {
       clock.sleep(DESKTOP_CLAIM_POLL_MS)
       watched = claimWatch(dir)
-      due = true
       continue
     }
-    const claimed = claimFilePresent()
-    const seen = watchRoot.readWatch(current, claimed ? DESKTOP_CLAIM_POLL_MS : DESKTOP_CLAIM_REST_MS)
+    files.wakes(ticket, current.watch)
+    const seen = watchRoot.readWatch(current, 0)
     if (seen.gone || (current.root != dir && nearestExistingDir(dir).length > current.root.length)) {
       watchRoot.stopWatch(current)
       watched = claimWatch(dir)
-      due = true
+      again = clock.awake()
       continue
     }
-    due = claimed || seen.changes.length == 0 || seen.changes.some(change => change.name == "" || change.name == DESKTOP_CLAIM_FILE)
+    if (clock.awake() >= again || heldFileView().focus != focusedConnector.focusChanges(ticket) || seen.changes.some(change => change.name == "" || isClaimFile(change.name))) {
+      readFileView()
+      again = clock.awake() + (heldFileView().view.phase == "driving" ? DESKTOP_CLAIM_POLL_MS : DESKTOP_CLAIM_REST_MS)
+    }
+    clock.wait(ticket, max(1, again - clock.awake()))
   }
   const last = watched
   if (last != null) {
@@ -509,17 +598,15 @@ function filePoll(turn: int): int uses files, shell, clock, random, screen {
   return 0
 }
 
-function armDesktopClaimPoll(active: bool) uses files, shell, clock, random, screen {
-  if (active) {
-    if (armView(true)) {
+function armDesktopClaimPoll(told: Told | null) uses files, shell, network, clock, random, screen, secrets {
+  if (told != null) {
+    if (armView(true, told)) {
       pollFileView()
     }
     return
   }
-  armView(false)
-  if (idleView()) {
-    publishFileView()
-  }
+  armView(false, null)
+  idleView()
 }
 
 function claimAgeWords(ms: int): string {

@@ -1,5 +1,5 @@
 function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen {
-  if (!chat.modal({ kind: "permissions", permissions: PermissionRuleList.opened(AddPermissionRules.destinationOptions()) })) {
+  if (!chat.modal({ kind: "permissions", permissions: PermissionRuleList.opened(AddPermissionRules.destinationOptions(), focusedConnector.grants()) })) {
     processSlashCommand.refuseUnavailable(command)
   }
   return "done"
@@ -9,7 +9,7 @@ function reopened(next: PermissionRuleList.State) {
   chat.modal({ kind: "permissions", permissions: next })
 }
 
-function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random, network {
   if (order.startsWith("exit:")) {
     const log = order.slice(5)
     if (log == "") {
@@ -29,8 +29,14 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
   const sub = s.sub
   if (order == "delete" && sub != null && sub.kind == "detail") {
     let failure = ""
-    permissionDoor.deletePermissionRule(sub.rule, permissionDoor.toolPermissionContext()) catch (e) {
-      failure = e.kind == "LockedRule" ? e.message : `${e}`
+    if (sub.rule.source == "session") {
+      failure = focusedConnector.takeBackGrant(permissionRuleParser.permissionRuleValueToString(sub.rule.ruleValue))
+    } else {
+      permissionDoor.deletePermissionRule(sub.rule, permissionDoor.toolPermissionContext()) catch (e) {
+        failure = e.kind == "LockedRule" ? e.message : `${e}`
+      }
+    }
+    if (failure != "") {
       debugLog.logForDebugging(`the ${sub.rule.ruleBehavior} rule for ${sub.rule.ruleValue.toolName} could not be deleted: ${failure}`, "error")
     }
     reopened(PermissionRuleList.deleted(s, failure))

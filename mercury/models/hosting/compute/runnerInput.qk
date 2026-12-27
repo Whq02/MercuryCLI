@@ -1,0 +1,31 @@
+type Coding = "gzip" | "zstd"
+
+type Sent = "whole" | "unread" | "closed"
+
+const PART = 524288
+
+function send(child: int, path: string, coding: Coding | null): Sent uses files, shell {
+  let at = 0
+  let gzip = zlib.packing()
+  try {
+    while (true) {
+      const part = files.part(path, at, PART)
+      if (part == "") {
+        if (coding == "gzip") {
+          shell.write(child, at == 0 ? zlib.gzip("") : zlib.packedEnd(gzip))
+        }
+        return "whole"
+      }
+      at += part.length
+      const bytes = coding == "gzip" ? zlib.packed(gzip, part) : coding == "zstd" ? zstd.compress(part) : part
+      shell.write(child, bytes)
+    }
+  } catch (e: NotFound | Denied) {
+    return "unread"
+  } catch (e: shell.Closed) {
+    return "closed"
+  } finally {
+    shell.endInput(child)
+  }
+  return "whole"
+}

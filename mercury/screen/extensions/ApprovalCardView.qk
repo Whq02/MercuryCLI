@@ -9,7 +9,7 @@ type Pressed = { act: "none" | "order", text: string, scroll: int }
 function built(card: extensionBoardShapes.CardSpec): Built uses files, shell, secrets {
   const read = extensionManifest.readManifest(card.root, false)
   if (read.status != "ok") {
-    return { lines: [], error: read.status == "missing" ? `no mercury-extension.json at ${card.root}` : `manifest invalid: ${read.errors.at(0) ?? "unknown"}`, title: card.id, version: null }
+    return { lines: [], error: read.status == "missing" ? `no ${extensionPaths.MANIFEST_FILE} or ${pluginFormat.PLUGIN_FILE} at ${card.root}` : `manifest invalid: ${read.errors.at(0) ?? "unknown"}`, title: card.id, version: null }
   }
   let previous: extensionCard.CardPrevious | null = null
   const before = card.previous
@@ -20,7 +20,7 @@ function built(card: extensionBoardShapes.CardSpec): Built uses files, shell, se
     }
   }
   const lines = extensionCard.approvalCardLines(read.manifest, card.root, card.cardKind, card.label, card.where, card.commit, previous)
-  return { lines: lines.slice(1), error: null, title: lines.at(0) ?? `approve ${card.id}`, version: extensionManifest.textOf(read.manifest, "version") }
+  return { lines: lines.slice(1), error: null, title: lines.at(0) ?? `approve ${card.id}`, version: wirecore.text(read.manifest, "version") }
 }
 
 function press(card: extensionBoardShapes.CardSpec, b: Built, key: keys.Key, scroll: int, over: int, page: int): Pressed {

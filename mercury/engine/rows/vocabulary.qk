@@ -1,11 +1,5 @@
 const ROWS_SCHEMA = 1
 
-const ROW_TYPES = ["session", "turn", "text", "reasoning", "tool_call", "tool_start", "tool_result", "tool_update", "step", "outcome", "wait", "heartbeat", "compaction", "mode", "rate_limit", "task", "notice", "command_output", "mission_updated", "samples_updated"]
-
-const PARTIAL_ROW_TYPES = ["block_start", "text_delta", "reasoning_delta", "tool_input_delta", "retracted"]
-
-const INPUT_ROW_TYPES = ["prompt", "shell", "note", "outside-report"]
-
 type OutcomeStatus = "completed" | "blocked" | "refused" | "interrupted" | "turn_limit" | "budget_limit" | "time_limit" | "schema_unmet" | "loop_stopped" | "failed"
 
 const OUTCOME_STATUSES: OutcomeStatus[] = ["completed", "blocked", "refused", "interrupted", "turn_limit", "budget_limit", "time_limit", "schema_unmet", "loop_stopped", "failed"]
@@ -36,14 +30,9 @@ function errorClassOf(error: string): ErrorClass {
   return "model"
 }
 
-const HOOK_ENDING_CLASSES = ["cancelled", "timed_out", "exit", "spawn", "answer"]
-
 const TOOL_WITHHELD_CODE = "tool_withheld"
 const MCP_SERVER_FAILED_CODE = "mcp_server_failed"
 const MCP_SERVER_SKIPPED_CODE = "mcp_server_skipped"
-const MENTION_DROPPED_CODE = "mention_dropped"
-
-type Usage = { input_tokens: int, cached_input_tokens: int, cache_write_input_tokens: int, output_tokens: int, reasoning_output_tokens?: int }
 
 function stopWordOf(reason: string | null): string | null {
   if (reason == null) {
@@ -79,12 +68,4 @@ function usageOf(usage: dialog.Usage): json.Value {
     out.set("reasoning_output_tokens", { kind: "int", int: usage.reasoning })
   }
   return { kind: "map", map: out }
-}
-
-function rowType(name: string): bool {
-  return ROW_TYPES.includes(name) || PARTIAL_ROW_TYPES.includes(name)
-}
-
-function inputRowType(name: string): bool {
-  return INPUT_ROW_TYPES.includes(name)
 }

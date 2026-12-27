@@ -81,6 +81,11 @@ function huggingFaceTokenRead(): HuggingFaceTokenRead uses files, shell, secrets
   return key != null && key != "" ? { state: "ok", token: key } : { state: "absent" }
 }
 
+function huggingFaceTokenToSend(): HuggingFaceTokenRead uses files, shell, network, clock, random, screen, secrets {
+  refreshTurn.fresh(huggingfaceAccounts.RENEWAL)
+  return huggingFaceTokenRead()
+}
+
 function hubGet(path: string, base: string | null, token: string | null, accept: string): fetchDeadline.Answered uses network {
   let root = base ?? HF_HUB
   while (root.endsWith("/")) {
@@ -91,10 +96,6 @@ function hubGet(path: string, base: string | null, token: string | null, accept:
     headers.set("Authorization", `Bearer ${token}`)
   }
   return fetchDeadline.fetchWithProviderDeadline("Hugging Face", HF_TIMEOUT_MS, "GET", `${root}${path}`, headers, "")
-}
-
-function digitsOnly(text: string): bool {
-  return text != "" && text.split("").every(c => c >= "0" && c <= "9")
 }
 
 function hfRateLimitWords(answer: fetchDeadline.Answered, token: string | null): string {
@@ -110,18 +111,9 @@ function hfRateLimitWords(answer: fetchDeadline.Answered, token: string | null):
   }
   if (reset == "") {
     const after = (answer.headers.get("retry-after") ?? "").trim()
-    reset = digitsOnly(after) ? after : ""
+    reset = strings.digits(after) ? after : ""
   }
   return `${HF_RATE_LIMIT_WORDS}${reset != "" ? `${itemGap.GAP}resets in ${reset} s` : ""}${token != null && token != "" ? "" : `${itemGap.GAP}sign in with /logins huggingface for a higher limit`}`
-}
-
-function originOf(url: string): string {
-  const scheme = url.indexOf("://")
-  if (scheme < 0) {
-    return ""
-  }
-  const slash = url.indexOf("/", scheme + 3)
-  return slash < 0 ? url : url.slice(0, slash)
 }
 
 function repoRefused(words: string): HfRepoOutcome {
@@ -132,8 +124,12 @@ function gatedWords(id: string): string {
   return `gated${itemGap.GAP}your Hugging Face account has no access to ${id}${itemGap.GAP}accept its terms at https://huggingface.co/${id}`
 }
 
+function closedWords(id: string, token: string | null): string {
+  return token == null ? HF_GATED_WORDS : gatedWords(id)
+}
+
 function repoFiles(id: string, base: string | null, token: string | null): HfRepoOutcome uses network fails Unreachable {
-  const repoPath = id.split("/").map(part => webUrl.encodeURIComponent(part)).join("/")
+  const repoPath = id.split("/").map(part => percent.component(part)).join("/")
   const info = hubGet(`/api/models/${repoPath}?expand=sha`, base, token, "application/json")
   if (info.status == 401 || info.status == 403) {
     return repoRefused(gatedWords(id))
@@ -195,12 +191,12 @@ function repoFiles(id: string, base: string | null, token: string | null): HfRep
       continue
     }
     const root = base ?? HF_HUB
-    const absolute = link.startsWith("/") ? `${originOf(root)}${link}` : link
-    const origin = originOf(absolute)
+    const absolute = link.startsWith("/") ? `${webUrl.originOf(root)}${link}` : link
+    const origin = webUrl.originOf(absolute)
     const rest = absolute.slice(origin.length)
     const query = rest.indexOf("?")
     const pathname = query < 0 ? rest : rest.slice(0, query)
-    if (origin != originOf(root) || pathname != treePath) {
+    if (origin != webUrl.originOf(root) || pathname != treePath) {
       fail Unreachable { why: "File-list page changed repository or revision" }
     }
     next = rest
@@ -258,7 +254,7 @@ function licenceWords(row: ModelRow): string | null {
 }
 
 function wholeOf(value: json.Value): int | null {
-  const number = hostHttp.numberOf(value)
+  const number = jsonvalue.floatOf(value)
   return number == null || !Number.isFinite(number) ? null : Math.round(number)
 }
 
@@ -297,7 +293,7 @@ function hfModel(row: ModelRow): HfModel {
 }
 
 function searchHuggingFace(query: string, base: string | null, token: string | null, gguf: bool): HfSearchOutcome uses network {
-  let params = [`search=${searchContract.formEncode(query)}`, gguf ? "filter=gguf" : "pipeline_tag=text-generation", "sort=downloads", `limit=${HF_SEARCH_LIMIT}`]
+  let params = [`search=${percent.form(query)}`, gguf ? "filter=gguf" : "pipeline_tag=text-generation", "sort=downloads", `limit=${HF_SEARCH_LIMIT}`]
   for (const key of EXPAND) {
     params.push(`expand=${key}`)
   }
@@ -475,7 +471,7 @@ function hfFormatWords(model: HfModel): string {
     return `GGUF${quant != null ? ` ${quant.quant}` : ""}`
   }
   const quantization = model.config.get("quantization_config")
-  const method = hostHttp.str(quantization, "quant_method")
+  const method = wirecore.textOrNull(quantization, "quant_method")
   const algo = wirecore.at(quantization, "quant_algo")
   let dominant = ""
   let most = -1
@@ -661,7 +657,7 @@ function deriveHostRecipe(model: HfModel, listed: HfFile[], config: Map<string, 
     paths.sort()
     const first = paths.find(path => regex.test(FIRST_SHARD, path)) ?? paths[0]
     const format = `GGUF ${gguf.quant}`
-    const recipe: recipes.HostRecipe = { id: `hf-${slug(model.id)}`, label: `${model.id}${itemGap.GAP}${format}`, model: model.id, gpu: shape.gpu, count: shape.count, vramGb: shape.vramGb, diskGb: diskFor(weightsGb), weightsGb, engine: "llamacpp", image: shipped.image, cuda: shipped.cuda, imageSource: shipped.imageSource, install: shipped.install, source, verification: `unverified${itemGap.GAP}derived from the repo${itemGap.GAP}llama.cpp (${format})${itemGap.GAP}not booted`, verified, context: slot, contextPerSlot: slot, include: paths.length == 1 ? first : `${commonPrefix(paths)}*`, weightFile: first, flags: ["--n-gpu-layers", "all", "--jinja", "--ctx-size", `${slot * HF_PARALLEL}`, "--parallel", `${HF_PARALLEL}`, "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--cache-reuse", "256"] }
+    const recipe: recipes.HostRecipe = { id: `hf-${slug(model.id)}`, label: `${model.id}${itemGap.GAP}${format}`, model: model.id, gpu: shape.gpu, count: shape.count, vramGb: shape.vramGb, diskGb: diskFor(weightsGb), weightsGb, engine: "llamacpp", image: shipped.image, cuda: shipped.cuda, imageSource: shipped.imageSource, install: shipped.install, pythonInstall: null, nodes: null, efforts: null, kvBytesPerToken: null, environment: null, files: null, chatTemplateFile: null, mmproj: null, weightManifest: null, source, verification: `unverified${itemGap.GAP}derived from the repo${itemGap.GAP}llama.cpp (${format})${itemGap.GAP}not booted`, verified, context: slot, contextPerSlot: slot, include: paths.length == 1 ? first : `${commonPrefix(paths)}*`, weightFile: first, flags: ["--n-gpu-layers", "all", "--jinja", "--ctx-size", `${slot * HF_PARALLEL}`, "--parallel", `${HF_PARALLEL}`, "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--cache-reuse", "256"] }
     return { recipe: withWeightManifest(recipe, gguf.files, revision), reason: "" }
   }
   const unloadable = unloadableQuantisation(model, config, listed)

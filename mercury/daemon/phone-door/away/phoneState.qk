@@ -3,7 +3,7 @@ failure Unreadable { words: string }
 failure Unwritten { words: string }
 
 function awayPath(folder: string, name: string): string uses files {
-  return record.joined(record.joined(folder, record.AWAY), name)
+  return filesPath.join(filesPath.join(folder, record.AWAY), name)
 }
 
 function readAway(folder: string, name: string): json.Value uses files fails Unreadable {
@@ -20,8 +20,15 @@ function readAway(folder: string, name: string): json.Value uses files fails Unr
   }
 }
 
+function changeAway(folder: string, name: string, change: (held: json.Value) => json.Value) uses files, shell fails Unwritten {
+  record.made(filesPath.join(folder, record.AWAY))
+  if (!daemonHome.changeInDaemonHome("the phone door", awayPath(folder, name), text => json.stringify(change(wirecore.parse(text ?? "null"))))) {
+    fail Unwritten { words: "The phone door is no longer running." }
+  }
+}
+
 function writeAway(folder: string, name: string, value: json.Value) uses files, shell fails Unwritten {
-  const dir = record.joined(folder, record.AWAY)
+  const dir = filesPath.join(folder, record.AWAY)
   record.made(dir)
   if (!daemonHome.publishInDaemonHome("the phone door", awayPath(folder, name), json.stringify(value))) {
     fail Unwritten { words: "The phone door is no longer running." }

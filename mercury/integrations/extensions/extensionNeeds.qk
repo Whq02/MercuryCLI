@@ -1,0 +1,68 @@
+type SignIn = { id: string, key: string, unread: bool }
+
+type Needs = { values: Map<string, json.Value>, unset: string[], signIns: SignIn[], unread: bool }
+
+function schemaOf(manifest: json.Value): Map<string, json.Value> {
+  return jsonvalue.mapOf(extensionManifest.needsOf(manifest).get("options"))
+}
+
+function holds(rule: json.Value, values: Map<string, json.Value>): bool {
+  if (rule == null || rule.kind != "map") {
+    return rule != null && rule.kind == "bool" && rule.bool
+  }
+  for (const [key, value] of rule.map) {
+    if (extensionOptions.valueText(values.get(key)) != extensionOptions.valueText(value)) {
+      return false
+    }
+  }
+  return true
+}
+
+function unsetOptions(schema: Map<string, json.Value>, values: Map<string, json.Value>): string[] {
+  let keys: string[] = []
+  for (const [key, option] of schema) {
+    if (holds(wirecore.at(option, "required"), values) && !extensionOptions.isFilled(values.get(key))) {
+      keys.push(key)
+    }
+  }
+  return keys
+}
+
+function signIn(id: string): SignIn uses files, shell, secrets {
+  const key = signin.credential(id) catch (e: modelaccess.Unsigned) {
+    return { id, key: "", unread: e.missing != true }
+  }
+  return { id, key: key.trim(), unread: false }
+}
+
+function read(id: string, manifest: json.Value): Needs uses files, shell, secrets {
+  const schema = schemaOf(manifest)
+  const values = extensionOptions.loadOptionValues(id, schema)
+  let signIns: SignIn[] = []
+  for (const [name, rule] of jsonvalue.mapOf(extensionManifest.needsOf(manifest).get("signIns"))) {
+    if (holds(rule, values)) {
+      signIns.push(signIn(name))
+    }
+  }
+  const unset = unsetOptions(schema, values)
+  const hidden = unset.some(key => extensionOptions.isSensitive(schema.get(key))) && extensionOptions.secretsUnread()
+  return { values, unset: hidden ? [] : unset, signIns, unread: hidden || signIns.some(each => each.unread) }
+}
+
+function lacking(id: string, manifest: json.Value): string[] uses files, shell, secrets {
+  const needs = read(id, manifest)
+  const missing = needs.signIns.filter(each => each.key == "" && !each.unread)
+  return [...needs.unset.map(key => `option ${key} not set \u{2014} o edits`), ...missing.map(each => `no ${routeLaw.providerDisplayName(each.id)} sign-in \u{2014} /logins`)]
+}
+
+function manifestOf(id: string): json.Value {
+  return activeExtensions.held()?.active.find(ext => ext.entry.id == id)?.manifest ?? null
+}
+
+function needsOf(id: string): Needs uses files, shell, secrets {
+  return read(id, manifestOf(id))
+}
+
+function met(id: string): bool uses files, shell, secrets {
+  return lacking(id, manifestOf(id)).length == 0
+}

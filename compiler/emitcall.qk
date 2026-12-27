@@ -1,3 +1,22 @@
+function overtaken(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
+  return writes(t, b, id, from) || from >= 0 && loose(t, from) && !still(t, id)
+}
+
+function loose(t: schema.Tree, decl: int): bool {
+  const kind = t.nodes[decl].tag
+  return kind == tag.MUT_PARAM || kind == tag.MEMORY || closures.shared(t, decl)
+}
+
+function still(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.ARROW) { return true }
+  if (node.tag == tag.CALL && !calls.quiet(node.target) || node.tag == tag.UNARY && node.text == "await") { return false }
+  for (const kid of node.kids) {
+    if (kid >= 0 && !still(t, kid)) { return false }
+  }
+  return true
+}
+
 function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
   const kind = t.nodes[id].tag
   if (kind == tag.ARROW) {
@@ -14,7 +33,7 @@ function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
           return true
         }
       }
-    } else if (target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.SORT || target == builtin.REVERSE) {
+    } else if (builtin.changes(target)) {
       const changed = root(t, b, t.nodes[kids[0]].kids[0])
       if (changed >= 0 && (from < 0 || changed == from)) {
         return true
@@ -53,6 +72,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
           given(t, b, p, id, kids[i], written)
         }
       }
+      if (t.nodes[fn].kids.length > 4 && bindings.moduleOf(t, fn) == "json") { jobemit.origin(p) }
       ilist.call(p, t.nodes[id].target, kids.length - 1)
       check(t, p, fn, p.handler)
     }
@@ -90,7 +110,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function given(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, arg: int, written: bool) {
   emitexpr.value(t, b, p, arg)
-  if (written && writes(t, b, id, root(t, b, arg))) {
+  if (written && overtaken(t, b, id, root(t, b, arg))) {
     emitexpr.hold(t, p, arg)
   }
 }

@@ -1,0 +1,13 @@
+function read(text: string): int | null {
+  return dates.parse(text) catch {
+    return null
+  }
+}
+
+function day(ms: int): string {
+  return dates.iso(ms).slice(0, 10)
+}
+
+function utc(ms: int): string {
+  return dates.iso(ms).slice(0, 19).split("T").join(" ")
+}

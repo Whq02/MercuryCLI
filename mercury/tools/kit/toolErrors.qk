@@ -56,7 +56,6 @@ const SEMANTIC = [
   ["Debug", "count", "number"],
   ["Debug", "offset", "number"],
   ["Debug", "allowPartial", "boolean"],
-  ["Debug", "instructionCount", "number"],
   ["Debug", "threadId", "number"],
   ["Debug", "frameId", "number"],
   ["Debug", "depth", "number"],
@@ -93,27 +92,22 @@ function check(tool: string, schema: string, given: json.Value): string {
   return checked(tool, schema, given).problem
 }
 
-const KEEP_EMPTY_INPUTS: Map<string, string[]> = {
-  Browser: ["files"],
-  Debug: ["lines", "breakpoints", "functions", "dataBreakpoints", "instructionBreakpoints"],
-  AstEdit: ["rewrite"],
-  LspRead: ["filePath", "paths"],
-  Edit: ["old_string", "new_string"]
+function emptyMeans(field: json.Value, given: json.Value): bool {
+  return bound(field, given?.kind == "list" ? "minItems" : "minLength") == "0"
 }
 
-function dropEmptyOptionalArgs(tool: string, schema: json.Value, given: json.Value): json.Value {
+function dropEmptyOptionalArgs(schema: json.Value, given: json.Value): json.Value {
   if (given == null || given.kind != "map") {
     return given
   }
-  const fields = node(schema, "properties")
+  const fields = wirecore.at(schema, "properties")
   if (fields == null || fields.kind != "map") {
     return given
   }
-  const required = node(schema, "required")
-  const keep = KEEP_EMPTY_INPUTS.get(tool) ?? []
+  const required = wirecore.at(schema, "required")
   let items = given.map
   for (const [name, value] of given.map) {
-    if (value == null || !(value.kind == "string" && value.string == "" || value.kind == "list" && value.list.length == 0) || !fields.map.has(name) || keep.includes(name)) {
+    if (value == null || !(value.kind == "string" && value.string == "" || value.kind == "list" && value.list.length == 0) || !fields.map.has(name) || emptyMeans(fields.map.get(name), value)) {
       continue
     }
     if (required == null || required.kind != "list" || !required.list.some(key => key != null && key.kind == "string" && key.string == name)) {
@@ -131,41 +125,12 @@ function checked(tool: string, schema: string, given: json.Value, modelCall: boo
     return { problem: "", value: given }
   }
   let w: Walk = { tool, lines: [], typed: [] }
-  const value = walk(w, root, modelCall ? dropEmptyOptionalArgs(tool, root, given) : given, "", "")
+  const value = walk(w, root, modelCall ? dropEmptyOptionalArgs(root, given) : given, "", "")
   return { problem: issues(tool, w.lines), value }
 }
 
 function issues(tool: string, lines: string[]): string {
   return lines.length == 0 ? "" : prompts.toolErrorIssues(tool, lines)
-}
-
-function node(schema: json.Value, key: string): json.Value {
-  if (schema == null || schema.kind != "map") {
-    return null
-  }
-  return schema.map.get(key)
-}
-
-function word(schema: json.Value, key: string): string {
-  const v = node(schema, key)
-  return v != null && v.kind == "string" ? v.string : ""
-}
-
-function received(v: json.Value): string {
-  if (v == null) {
-    return "null"
-  }
-  switch (v.kind) {
-    case "bool":
-      return "boolean"
-    case "int", "decimal":
-      return "number"
-    case "string":
-      return "string"
-    case "list":
-      return "array"
-  }
-  return "object"
 }
 
 function semanticKind(w: Walk, shape: string): string {
@@ -219,11 +184,11 @@ function preprocess(w: Walk, shape: string, v: json.Value): json.Value {
 
 function typeIssue(mut w: Walk, path: string, expected: string, v: json.Value) {
   w.typed.push(path)
-  w.lines.push(prompts.toolErrorExpectsType(path, expected, received(v)))
+  w.lines.push(prompts.toolErrorExpectsType(path, expected, jsonvalue.kindName(v)))
 }
 
 function bound(schema: json.Value, key: string): string {
-  const v = node(schema, key)
+  const v = wirecore.at(schema, key)
   if (v == null) {
     return ""
   }
@@ -237,7 +202,7 @@ function bound(schema: json.Value, key: string): string {
 }
 
 function below(value: json.Value, limit: string, inclusive: bool): bool {
-  const have = number(value)
+  const have = jsonvalue.floatOf(value)
   const edge = parseNumber(limit)
   if (have == null || edge == null) {
     return false
@@ -246,22 +211,12 @@ function below(value: json.Value, limit: string, inclusive: bool): bool {
 }
 
 function above(value: json.Value, limit: string, inclusive: bool): bool {
-  const have = number(value)
+  const have = jsonvalue.floatOf(value)
   const edge = parseNumber(limit)
   if (have == null || edge == null) {
     return false
   }
   return inclusive ? have > edge : have >= edge
-}
-
-function number(v: json.Value): float | null {
-  if (v != null && v.kind == "int") {
-    return 0.0 + v.int
-  }
-  if (v != null && v.kind == "decimal") {
-    return parseNumber(v.literal)
-  }
-  return null
 }
 
 function sizeBounds(mut w: Walk, schema: json.Value, path: string, size: int, noun: string) {
@@ -324,7 +279,7 @@ function urlShaped(text: string): bool {
 
 function walk(mut w: Walk, schema: json.Value, given: json.Value, path: string, shape: string): json.Value {
   const v = preprocess(w, shape, given)
-  const options = node(schema, "anyOf")
+  const options = wirecore.at(schema, "anyOf")
   if (options != null && options.kind == "list") {
     let issues: string[][] = []
     for (const option of options.list) {
@@ -333,11 +288,11 @@ function walk(mut w: Walk, schema: json.Value, given: json.Value, path: string, 
       if (trial.lines.length == 0) {
         return kept
       }
-      if (trial.typed.length == 0 && node(option, "const") == null && node(option, "enum") == null) {
+      if (trial.typed.length == 0 && wirecore.at(option, "const") == null && wirecore.at(option, "enum") == null) {
         issues.push(trial.lines)
       }
     }
-    const custom = node(schema, "errorMessage")
+    const custom = wirecore.at(schema, "errorMessage")
     if (custom == null && issues.length == 1) {
       w.lines.push(...issues[0])
       return v
@@ -345,14 +300,14 @@ function walk(mut w: Walk, schema: json.Value, given: json.Value, path: string, 
     w.lines.push(prompts.toolErrorInvalid(path, custom != null && custom.kind == "string" ? custom.string : "Invalid input"))
     return v
   }
-  const fixed = node(schema, "const")
+  const fixed = wirecore.at(schema, "const")
   if (fixed != null) {
     if (v != fixed) {
       w.lines.push(prompts.toolErrorOneOf(path, [json.stringify(fixed)]))
     }
     return v
   }
-  const choices = node(schema, "enum")
+  const choices = wirecore.at(schema, "enum")
   if (choices != null && choices.kind == "list") {
     let named: string[] = []
     let found = false
@@ -365,14 +320,14 @@ function walk(mut w: Walk, schema: json.Value, given: json.Value, path: string, 
     }
     return v
   }
-  switch (word(schema, "type")) {
+  switch (wirecore.text(schema, "type")) {
     case "string": {
       if (v == null || v.kind != "string") {
         typeIssue(w, path, "string", v)
         return v
       }
       sizeBounds(w, schema, path, v.string.length, "character")
-      if (word(schema, "format") == "uri" && !urlShaped(v.string)) {
+      if (wirecore.text(schema, "format") == "uri" && !urlShaped(v.string)) {
         w.lines.push(prompts.toolErrorInvalid(path, "Invalid URL"))
       }
       return v
@@ -382,7 +337,7 @@ function walk(mut w: Walk, schema: json.Value, given: json.Value, path: string, 
         typeIssue(w, path, "number", v)
         return v
       }
-      if (word(schema, "type") == "integer" && v.kind != "int") {
+      if (wirecore.text(schema, "type") == "integer" && v.kind != "int") {
         typeIssue(w, path, "int", v)
         return v
       }
@@ -401,7 +356,7 @@ function walk(mut w: Walk, schema: json.Value, given: json.Value, path: string, 
         return v
       }
       sizeBounds(w, schema, path, v.list.length, "item")
-      const items = node(schema, "items")
+      const items = wirecore.at(schema, "items")
       let out: json.Value[] = []
       for (let i = 0; i < v.list.length; i += 1) {
         out.push(items == null ? v.list[i] : walk(w, items, v.list[i], `${path}[${i}]`, `${shape}[]`))
@@ -415,8 +370,8 @@ function walk(mut w: Walk, schema: json.Value, given: json.Value, path: string, 
 }
 
 function object(mut w: Walk, schema: json.Value, v: json.Value, path: string, shape: string): json.Value {
-  const properties = node(schema, "properties")
-  const extra = node(schema, "additionalProperties")
+  const properties = wirecore.at(schema, "properties")
+  const extra = wirecore.at(schema, "additionalProperties")
   const record = properties == null && extra != null && extra.kind == "map"
   if (v == null || v.kind != "map") {
     typeIssue(w, path, record ? "record" : "object", v)
@@ -425,12 +380,12 @@ function object(mut w: Walk, schema: json.Value, v: json.Value, path: string, sh
   let out: Map<string, json.Value> = new Map()
   if (record) {
     for (const [key, item] of v.map) {
-      out.set(key, walk(w, extra, item, joined(path, key), joined(shape, key)))
+      out.set(key, walk(w, extra, item, strings.dotted(path, key), strings.dotted(shape, key)))
     }
     return out
   }
   let required: string[] = []
-  const listed = node(schema, "required")
+  const listed = wirecore.at(schema, "required")
   if (listed != null && listed.kind == "list") {
     for (const name of listed.list) {
       if (name == null || name.kind != "string") {
@@ -446,11 +401,11 @@ function object(mut w: Walk, schema: json.Value, v: json.Value, path: string, sh
       const item = v.map.get(key)
       if (item == null) {
         if (required.includes(key)) {
-          w.lines.push(prompts.toolErrorMissing(joined(path, key)))
+          w.lines.push(prompts.toolErrorMissing(strings.dotted(path, key)))
         }
         continue
       }
-      out.set(key, walk(w, field, item, joined(path, key), joined(shape, key)))
+      out.set(key, walk(w, field, item, strings.dotted(path, key), strings.dotted(shape, key)))
     }
   }
   const closed = extra != null && extra.kind == "bool" && !extra.bool
@@ -465,10 +420,6 @@ function object(mut w: Walk, schema: json.Value, v: json.Value, path: string, sh
     }
   }
   return out
-}
-
-function joined(path: string, key: string): string {
-  return path == "" ? key : `${path}.${key}`
 }
 
 function standIn(tool: string, key: string): string {

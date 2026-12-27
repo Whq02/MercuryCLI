@@ -6,7 +6,7 @@ function postFoldOverThresholdMessage(estimate: int, threshold: int): string {
 
 function estimate(history: dialog.Turn[], keep: int, n: foldTail.Needs, folded: Map<string, string>): int {
   const from = history.length - keep
-  return n.base + verbatimTail.askTokens(n.ask, from, n.density) + verbatimTail.verbatimTailTokens(verbatimTail.withFoldedResults(history.slice(from), folded), n.density)
+  return n.base + verbatimTail.askTokens(n.asks, from, n.density) + verbatimTail.verbatimTailTokens(verbatimTail.withFoldedResults(history.slice(from), folded), n.density)
 }
 
 function holds(tokens: int, n: foldTail.Needs, before: int): bool {
@@ -18,14 +18,30 @@ function holds(tokens: int, n: foldTail.Needs, before: int): bool {
   return wall != null && tokens < before && tokens < wall
 }
 
+function textsOf(results: pruneToolResults.Replacement[]): Map<string, string> {
+  let texts: Map<string, string> = new Map()
+  for (const result of results) {
+    texts.set(result.id, result.text)
+  }
+  return texts
+}
+
+function withoutEarlierResults(landed: Landed, history: dialog.Turn[], n: foldTail.Needs): Landed {
+  let results: pruneToolResults.Replacement[] = []
+  for (const result of verbatimTail.earlierResults(history.slice(history.length - landed.keep), n.tokenBudget, n.density)) {
+    results.push({ id: result.id, text: verbatimTail.foldedResultPlaceholder(result) })
+  }
+  const total = estimate(history, landed.keep, n, textsOf(results))
+  return { ...landed, results, tokens: results.length == 0 ? landed.tokens : total - n.base, truePostFoldTokenCount: total }
+}
+
 function landFold(history: dialog.Turn[], choice: foldTail.Choice, n: foldTail.Needs, before: int, splitRounds: int): Landed fails foldLimits.Failed {
   const chosen = choice.tail
-  let folded: Map<string, string> = new Map()
   let landed: Landed = { keep: 0, rounds: 0, tokens: 0, budget: n.tokenBudget, reason: n.keepTail ? "no-complete-tail" : "disabled", results: [], truePostFoldTokenCount: 0 }
   if (chosen != null) {
     landed = { ...landed, keep: chosen.keep, rounds: chosen.roundsKept, tokens: chosen.estimatedTokens, budget: chosen.tokenBudget, reason: chosen.reason }
   }
-  landed.truePostFoldTokenCount = estimate(history, landed.keep, n, folded)
+  landed = withoutEarlierResults(landed, history, n)
   const room = n.landing == null ? n.ceiling : n.landing
   const widest = landed
   while (room != null && choice.foldTarget == null && landed.truePostFoldTokenCount >= room && landed.rounds > max(1, splitRounds)) {
@@ -33,13 +49,16 @@ function landFold(history: dialog.Turn[], choice: foldTail.Choice, n: foldTail.N
     if (narrower == null) {
       break
     }
-    landed = { ...landed, keep: narrower.keep, rounds: narrower.roundsKept, tokens: narrower.estimatedTokens, budget: narrower.tokenBudget, reason: "request-budget" }
-    landed.truePostFoldTokenCount = estimate(history, landed.keep, n, folded)
+    landed = withoutEarlierResults({ ...landed, keep: narrower.keep, rounds: narrower.roundsKept, tokens: narrower.estimatedTokens, budget: narrower.tokenBudget, reason: "request-budget" }, history, n)
   }
   if (room != null && landed.keep > 0) {
     const target = choice.foldTarget ?? room
     const from = history.length - landed.keep
+    let folded = textsOf(landed.results)
     for (const result of verbatimTail.foldableResults(history.slice(from))) {
+      if (folded.has(result.id)) {
+        continue
+      }
       if (result.unread ? holds(landed.truePostFoldTokenCount, n, before) : landed.truePostFoldTokenCount < target) {
         break
       }

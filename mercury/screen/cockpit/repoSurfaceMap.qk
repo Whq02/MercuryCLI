@@ -85,10 +85,6 @@ type RepoSurfaceFacts = {
   truncated: bool,
 }
 
-function join(dir: string, name: string): string uses files {
-  return paths.join(filesPath.style(), dir, name)
-}
-
 function listed(dir: string): files.Entry[] uses files {
   const entries = files.list(dir) catch {
     return []
@@ -121,7 +117,7 @@ function walk(dir: string, depth: int, mut state: ScanState, inTestTree: bool) u
       if (isTest && !state.testDirs.includes(name)) {
         state.testDirs.push(name)
       }
-      walk(join(dir, name), depth + 1, state, inTestTree || isTest)
+      walk(filesPath.join(dir, name), depth + 1, state, inTestTree || isTest)
     } else {
       const dot = name.lastIndexOf(".")
       const ext = dot >= 0 ? name.slice(dot).toLowerCase() : ""
@@ -138,10 +134,10 @@ function walk(dir: string, depth: int, mut state: ScanState, inTestTree: bool) u
 function readmeHeadline(root: string): string | null uses files {
   for (const f of ["README.md", "README.rst", "README.txt", "README"]) {
     try {
-      for (const raw of files.part(join(root, f), 0, 4000).split("\n")) {
+      for (const raw of files.part(filesPath.join(root, f), 0, 4000).split("\n")) {
         const line = raw.trim()
         if (line != "") {
-          return regex.replace(HEADING_MARK, line, "").slice(0, 100)
+          return utf8.slice(regex.replace(HEADING_MARK, line, ""), 0, 100)
         }
       }
     } catch (e: NotFound | Denied) {
@@ -152,7 +148,7 @@ function readmeHeadline(root: string): string | null uses files {
 
 function packageFacts(root: string): PkgFacts | null uses files {
   try {
-    const pkg = json.parse(utf8.unmarked(files.read(join(root, "package.json"))))
+    const pkg = json.parse(utf8.unmarked(files.read(filesPath.join(root, "package.json"))))
     if (pkg == null || pkg.kind != "map") {
       return null
     }
@@ -161,7 +157,7 @@ function packageFacts(root: string): PkgFacts | null uses files {
     const scripts = pkg.map.get("scripts")
     const workspaces = pkg.map.get("workspaces")
     return {
-      name: name != null && name.kind == "string" ? name.string.slice(0, 80) : null,
+      name: name != null && name.kind == "string" ? utf8.slice(name.string, 0, 80) : null,
       bin: bin == null ? null : bin.kind == "string" ? ["(default)"] : bin.kind == "map" ? bin.map.keys().slice(0, 6) : null,
       scripts: scripts != null && scripts.kind == "map" ? scripts.map.keys().slice(0, 12) : null,
       workspaces: workspaces != null && (workspaces.kind == "list" || workspaces.kind == "map"),
@@ -196,7 +192,7 @@ function scanRepoSurface(root: string): RepoSurfaceFacts | null uses files, shel
     if ((name.startsWith(".") && name != ".github") || SKIP_DIRS.includes(name)) {
       continue
     }
-    const stat = files.stat(join(root, name)) catch {
+    const stat = files.stat(filesPath.join(root, name)) catch {
       continue
     }
     if (stat.kind == "folder") {
@@ -226,7 +222,7 @@ function scanRepoSurface(root: string): RepoSurfaceFacts | null uses files, shel
       langs[at].count += n
     }
   }
-  const markers = MARKERS.filter(marker => folders.exists(join(root, marker[0])))
+  const markers = MARKERS.filter(marker => folders.exists(filesPath.join(root, marker[0])))
   let markerLabels: string[] = []
   for (const marker of markers) {
     if (!markerLabels.includes(marker[1])) {
@@ -240,8 +236,8 @@ function scanRepoSurface(root: string): RepoSurfaceFacts | null uses files, shel
     topLangs: langs.sorted((a, b) => b.count - a.count).slice(0, 5),
     markerLabels,
     markerFiles: markers.map(marker => marker[0]),
-    docs: DOC_FILES.filter(f => folders.exists(join(root, f))),
-    ci: listed(join(join(root, ".github"), "workflows")).filter(entry => regex.test(WORKFLOW_FILE, entry.name)).length,
+    docs: DOC_FILES.filter(f => folders.exists(filesPath.join(root, f))),
+    ci: listed(filesPath.join(filesPath.join(root, ".github"), "workflows")).filter(entry => regex.test(WORKFLOW_FILE, entry.name)).length,
     testFiles: state.testFiles,
     testDirs: state.testDirs.sorted(),
     visited: state.visited,
@@ -290,5 +286,5 @@ function renderRepoSurfaceMap(facts: RepoSurfaceFacts): string {
   lines.push("")
   lines.push(`_${facts.visited} entries scanned${facts.truncated ? ` (CAPPED at ${MAX_ENTRIES} \u{2014} large repo, map is partial)` : ""}, depth \u{2264} ${MAX_DEPTH}. Structure only \u{2014} no file contents. Regenerate: /orient_`)
   const md = lines.join("\n")
-  return md.length > MAX_MAP_CHARS ? `${md.slice(0, MAX_MAP_CHARS - 1)}\u{2026}` : md
+  return utf8.clip(md, MAX_MAP_CHARS)
 }

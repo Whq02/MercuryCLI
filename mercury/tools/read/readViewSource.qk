@@ -1,19 +1,12 @@
-function withReadViewSource(request: readJson.Request, source: string, additional: bool): string uses files, shell, random, network, screen, secrets, clock fails readJson.QueryFailed {
+function withReadViewSource(request: readJson.Request, source: string, additional: bool): judgedFile.File uses files, shell, random, network, screen, secrets, clock fails readJson.QueryFailed {
   if (target.isRemotePath(source)) {
-    return remoteCopy(source, request.use).file
+    return judgedFile.standing(source, remoteCopy(source, request.use).file)
   }
-  const local = filesPath.expandPath(source, request.cwd)
-  let input: Map<string, json.Value> = new Map()
-  input.set("file_path", source)
-  const decision = filesystem.checkReadPermissionForTool({ name: "Read", path: local }, input, permissionDoor.toolPermissionContext())
-  if (decision.behavior == "deny" || (additional && decision.behavior == "ask")) {
-    fail readJson.QueryFailed { message: decision.message }
+  const file = readJson.opened(request.use, filesPath.expandPath(source, request.cwd), additional)
+  if (file.stat.kind != "file") {
+    fail readJson.QueryFailed { message: prompts.notAFileRefusal(source, regularFile.notAFileKind(file.stat)) }
   }
-  const stats = readJson.statOf(local)
-  if (stats.kind != "file") {
-    fail readJson.QueryFailed { message: regularFile.notAFileRefusal(source, regularFile.notAFileKind(stats)) }
-  }
-  return local
+  return file
 }
 
 type RemoteCopy = { file: string, far: string, before: string | null }

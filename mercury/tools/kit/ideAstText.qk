@@ -216,6 +216,30 @@ function astDryRunHead(matches: int, files: int, rules: int, unchanged: int): id
   return ideResult.join(row, " ", ideResult.fill(ideAstWords.ALREADY, { unchanged: `${unchanged}`, unit: prompts.astEditMatches(unchanged) }))
 }
 
+function astSyntaxErrors(files: string, more: int): string {
+  return ideResult.fill(ideAstWords.SYNTAX_ERRORS, { files, tail: more > 0 ? `, +${more}` : "" }).text
+}
+
+function astNoneIn(shown: string, where: string): string {
+  return ideResult.fill(ideAstWords.NONE_IN, { shown, where }).text
+}
+
+function astProposed(rewrites: int, files: int): string {
+  return ideResult.fill(ideAstWords.PROPOSED, { rewrites: `${rewrites}`, unit: rewrites == 1 ? "rewrite" : "rewrites", files: `${files}`, fileUnit: prompts.astEditFiles(files) }).text
+}
+
+function astWritten(rewrites: int, places: string): string {
+  return ideResult.fill(ideAstWords.WRITTEN, { rewrites: `${rewrites}`, unit: rewrites == 1 ? "rewrite" : "rewrites", places }).text
+}
+
+function astByRule(counts: string): string {
+  return ideResult.fill(ideAstWords.BY_RULE, { counts }).text
+}
+
+function astMoreLines(count: int): string {
+  return ideResult.fill(ideAstWords.MORE_LINES, { count: `${count}` }).text
+}
+
 function astPlanMismatch(given: string, token: string, rules: bool, dryRun: ideResult.Note): ideResult.Note {
   const reason = rules ? ideAstWords.RULE_DIFF : ideAstWords.PATTERN_DIFF
   const head = ideResult.nested(ideAstWords.MISMATCH, [["given", given], ["token", token]], "reason", reason)

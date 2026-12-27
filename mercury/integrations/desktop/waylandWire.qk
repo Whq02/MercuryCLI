@@ -1,0 +1,189 @@
+type Wire = { fd: int, last: int, held: string, files: int[] }
+
+type Event = { object: int, opcode: int, body: string }
+
+type Packet = { bytes: string, files: int[] }
+
+type Global = { name: int, version: int }
+
+failure WireFault { note: string }
+
+const C = "libc.so.6"
+const DISPLAY = 1
+const SYNC = 0
+const GET_REGISTRY = 1
+const BIND = 0
+const DONE = 0
+const ERROR = 0
+const GLOBAL = 0
+const UNIX_STREAM = 0x80001
+const PASSED = 1
+const NO_SIGNAL = 0x4000
+const CLOSE_ON_EXEC = 0x40000000
+const READABLE = 1
+const WRITABLE = 4
+const PACKET = 4096
+const PASSED_MOST = 28
+const ANSWER_MS = 8000
+const CLOSED = "the desktop closed the connection"
+
+door function c(name: string, shape: string, args: int[]): int uses shell fails system.Missing {
+  return system.call(windowNative.symbol(C, name), shape, args)
+}
+
+function word(value: int): string {
+  return String.fromCharCode(...x11Desktop.words([value]))
+}
+
+function text(value: string): string {
+  return word(value.length + 1) + value + "\0".repeat(4 - value.length % 4)
+}
+
+function textAt(bytes: string, at: int): string {
+  return bytes.slice(at + 4, at + 3 + byteWords.u32(bytes, at))
+}
+
+function afterText(bytes: string, at: int): int {
+  return at + 4 + (byteWords.u32(bytes, at) + 3) / 4 * 4
+}
+
+door function connect(): Wire uses shell fails WireFault | system.Missing {
+  const name = shell.env("WAYLAND_DISPLAY") ?? ""
+  const path = name.startsWith("/") ? name : `${shell.env("XDG_RUNTIME_DIR") ?? ""}/${name}`
+  if (name == "" || path.length > 107) {
+    fail WireFault { note: "WAYLAND_DISPLAY names no desktop" }
+  }
+  const fd = c("socket", "ppp>i", [1, UNIX_STREAM, 0])
+  const address = system.memory(110)
+  system.setWord(address, 2, 1)
+  system.write(address + 2, path)
+  const got = c("connect", "ppp>i", [fd, address, 3 + path.length])
+  system.release(address)
+  if (got != 0) {
+    c("close", "p>i", [fd])
+    fail WireFault { note: `no desktop answers at ${path}` }
+  }
+  return { fd, last: DISPLAY, held: "", files: [] }
+}
+
+door function close(wire: Wire) uses shell fails system.Missing {
+  for (const fd of [...wire.files, wire.fd]) {
+    c("close", "p>i", [fd])
+  }
+}
+
+function fresh(mut wire: Wire): int {
+  wire.last += 1
+  return wire.last
+}
+
+door function send(wire: Wire, object: int, opcode: int, body: string, file: int = -1) uses shell fails WireFault | system.Missing {
+  const packet = word(object) + word(((body.length + 8) << 16) | opcode) + body
+  const block = system.memory(96 + packet.length)
+  const data = block + 96
+  system.write(data, packet)
+  system.setWord(block + 16, 8, block + 56)
+  system.setWord(block + 24, 8, 1)
+  system.setWord(block + 56, 8, data)
+  system.setWord(block + 64, 8, packet.length)
+  if (file >= 0) {
+    system.setWord(block + 32, 8, block + 72)
+    system.setWord(block + 40, 8, 24)
+    system.setWord(block + 72, 8, 20)
+    system.setWord(block + 80, 4, 1)
+    system.setWord(block + 84, 4, PASSED)
+    system.setWord(block + 88, 4, file)
+  }
+  const sent = c("sendmsg", "ppp>p", [wire.fd, block, NO_SIGNAL])
+  system.release(block)
+  if (sent != packet.length) {
+    fail WireFault { note: CLOSED }
+  }
+}
+
+door function ready(fd: int, wanted: int, limitMs: int): bool uses shell fails system.Missing {
+  const ask = system.memory(8)
+  system.setWord(ask, 4, fd)
+  system.setWord(ask + 4, 2, wanted)
+  const got = c("poll", "ppp>i", [ask, 1, limitMs])
+  system.release(ask)
+  return got > 0
+}
+
+door function received(fd: int): Packet uses shell fails WireFault | system.Missing {
+  const block = system.memory(72 + 128 + PACKET)
+  const data = block + 200
+  system.setWord(block + 16, 8, block + 56)
+  system.setWord(block + 24, 8, 1)
+  system.setWord(block + 32, 8, block + 72)
+  system.setWord(block + 40, 8, 128)
+  system.setWord(block + 56, 8, data)
+  system.setWord(block + 64, 8, PACKET)
+  const got = c("recvmsg", "ppp>p", [fd, block, CLOSE_ON_EXEC])
+  let packet: Packet = { bytes: "", files: [] }
+  if (got > 0) {
+    packet.bytes = system.read(data, got)
+    if (system.word(block + 40, 8) >= 20 && system.word(block + 84, 4) == PASSED) {
+      const count = min((system.word(block + 72, 8) - 16) / 4, PASSED_MOST)
+      for (let i = 0; i < count; i += 1) {
+        packet.files.push(system.word(block + 88 + 4 * i, 4))
+      }
+    }
+  }
+  system.release(block)
+  if (got <= 0) {
+    fail WireFault { note: CLOSED }
+  }
+  return packet
+}
+
+function next(mut wire: Wire, limitMs: int): Event | null uses shell fails WireFault | system.Missing {
+  while (wire.held.length < 8 || wire.held.length < byteWords.u32(wire.held, 4) >> 16) {
+    if (!ready(wire.fd, READABLE, limitMs)) {
+      return null
+    }
+    const packet = received(wire.fd)
+    wire.held += packet.bytes
+    wire.files.push(...packet.files)
+  }
+  const size = byteWords.u32(wire.held, 4) >> 16
+  const event: Event = { object: byteWords.u32(wire.held, 0), opcode: byteWords.u32(wire.held, 4) & 0xffff, body: wire.held.slice(8, size) }
+  wire.held = wire.held.slice(size)
+  if (event.object == DISPLAY && event.opcode == ERROR) {
+    fail WireFault { note: `the desktop refused: ${textAt(event.body, 8)}` }
+  }
+  return event
+}
+
+function settled(mut wire: Wire, heard: (event: Event) => void): void uses shell fails WireFault | system.Missing {
+  const done = fresh(wire)
+  send(wire, DISPLAY, SYNC, word(done))
+  while (true) {
+    const event = next(wire, ANSWER_MS) ?? fail WireFault { note: "the desktop does not answer" }
+    if (event.object == done && event.opcode == DONE) {
+      return
+    }
+    heard(event)
+  }
+}
+
+function globals(mut wire: Wire): Map<string, Global> uses shell fails WireFault | system.Missing {
+  const registry = fresh(wire)
+  let found: Map<string, Global> = new Map()
+  send(wire, DISPLAY, GET_REGISTRY, word(registry))
+  settled(wire, event => {
+    if (event.object == registry && event.opcode == GLOBAL) {
+      const name = textAt(event.body, 4)
+      if (!found.has(name)) {
+        found.set(name, { name: byteWords.u32(event.body, 0), version: byteWords.u32(event.body, afterText(event.body, 4)) })
+      }
+    }
+  })
+  return found
+}
+
+function bound(mut wire: Wire, registry: int, name: string, global: Global, most: int): int uses shell fails WireFault | system.Missing {
+  const id = fresh(wire)
+  send(wire, registry, BIND, word(global.name) + text(name) + word(min(global.version, most)) + word(id))
+  return id
+}

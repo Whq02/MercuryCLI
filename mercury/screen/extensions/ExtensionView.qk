@@ -40,20 +40,9 @@ function shortRoot(line: string, root: string | null): string {
   return root == null || root == "" ? line : line.split(root).join("<root>")
 }
 
-function strings(values: json.Value[]): string[] {
-  let out: string[] = []
-  for (const v of values) {
-    if (v == null || v.kind != "string") {
-      continue
-    }
-    out.push(v.string)
-  }
-  return out
-}
-
 function commandWords(config: Map<string, json.Value>): string {
   const node: json.Value = { kind: "map", map: config }
-  const args = strings(wirecore.list(node, "args"))
+  const args = jsonvalue.stringsOf(wirecore.list(node, "args"))
   return `${wirecore.text(node, "command")}${args.length > 0 ? ` ${args.join(" ")}` : ""}`
 }
 
@@ -119,17 +108,17 @@ function gathered(entry: extensionRoster.RosterEntry): Facts uses files, shell, 
   let adds: AddLine[] = []
   let declared: string[] = []
   if (entry.manifest != null && root != null) {
-    const resolution = extensionContributions.resolveContributions(entry.manifest, root, entry.id, extensionOptions.loadOptionValues(entry.id, schema), entry.home == "bundled" ? bundledExtensions.shippedFilesOf(entry.name) : null)
+    const resolution = extensionContributions.resolveContributions(entry.manifest, root, entry.id, entry.home == "bundled" ? bundledExtensions.shippedFilesOf(entry.name) : null)
     adds = addLinesOf(resolution, root)
     declared = declaredOf(resolution)
   }
   const needsNode: json.Value = { kind: "map", map: needs }
-  const binaries = strings(wirecore.list(needsNode, "binaries")).map(b => `${b} ${extensionContributions.onPath(b) ? "\u{2713}" : "\u{2715} not on PATH"}`)
-  const env = strings(wirecore.list(needsNode, "env")).map(e => `${e} ${extensionContributions.envSet(e) ? "\u{2713} set" : "\u{2715} unset"}`)
-  const network = strings(wirecore.list(needsNode, "network"))
+  const binaries = jsonvalue.stringsOf(wirecore.list(needsNode, "binaries")).map(b => `${b} ${extensionContributions.onPath(b) ? "\u{2713}" : "\u{2715} not on PATH"}`)
+  const env = jsonvalue.stringsOf(wirecore.list(needsNode, "env")).map(e => `${e} ${extensionContributions.envSet(e) ? "\u{2713} set" : "\u{2715} unset"}`)
+  const network = jsonvalue.stringsOf(wirecore.list(needsNode, "network"))
   let options: string[] = []
   for (const [key, option] of schema) {
-    const sensitive = option != null && option.kind == "map" && extensionRecords.flag(option.map, "sensitive")
+    const sensitive = option != null && option.kind == "map" && jsonvalue.isTrue(option.map.get("sensitive"))
     options.push(`${key}${sensitive ? " (sensitive)" : ""} ${extensionOptions.isOptionSet(entry.id, schema, key) ? "\u{2713} set" : "  unset"}`)
   }
   const dataDir = entry.home == "installed" ? extensionPaths.getExtensionDataDir(entry.id) : null
@@ -186,14 +175,14 @@ function press(entry: extensionRoster.RosterEntry, facts: Facts, kb: extensionBi
   if (kind != null && entry.record != null && facts.declared.includes(kind)) {
     return order(`kind:${kind}`)
   }
+  if (input == kb.chars.get("extensions:options") && hasOptions(entry)) {
+    return order("ext-options")
+  }
   if (bundled) {
     return { act: "none", text: "", scroll }
   }
   if (input == kb.chars.get("extensions:update") && entry.availableVersion != null && entry.home == "installed") {
     return order("ext-update")
-  }
-  if (input == kb.chars.get("extensions:options") && hasOptions(entry)) {
-    return order("ext-options")
   }
   if (input == kb.chars.get("extensions:remove") && (entry.home == "installed" || (entry.home == "project" && entry.record != null))) {
     return order("ext-uninstall")
@@ -227,8 +216,8 @@ function fromWords(entry: extensionRoster.RosterEntry): string {
     return "bundled with Mercury"
   }
   const record = entry.record
-  const where = entry.source == null ? null : extensionRecords.text(entry.source, "where")
-  const commit = record == null ? null : extensionRecords.text(record, "commit")
+  const where = entry.source == null ? null : jsonvalue.textOf(entry.source.get("where"))
+  const commit = record == null ? null : jsonvalue.textOf(record.get("commit"))
   return `${entry.label}${where != null && where != "" ? `${itemGap.GAP}${where}` : ""}${commit != null && commit != "" ? `${itemGap.GAP}commit ${commit.slice(0, 7)}` : ""}${record != null ? `${itemGap.GAP}installed ${extensionRecords.textOr(record, "installedAt").slice(0, 10)}` : ""}`
 }
 
@@ -318,7 +307,7 @@ function footerWords(entry: extensionRoster.RosterEntry, facts: Facts, kb: exten
   }
   hint("toggle", entry.switchedOn ? "off" : "on", entry.record != null || bundled)
   hint("update", "update", !bundled && entry.availableVersion != null && entry.home == "installed")
-  hint("options", "options", !bundled && hasOptions(entry))
+  hint("options", "options", hasOptions(entry))
   hint("remove", "uninstall", !bundled && (entry.home == "installed" || (entry.home == "project" && entry.record != null)))
   hint("block", entry.blockedBy == "operator" ? "unblock" : "block", !bundled && entry.blockedBy != "policy")
   hint("previous", "previous", !bundled && entry.previous != null)

@@ -1,5 +1,5 @@
 type Devices = { keyboards: int[], pointers: int[] }
-type Watch = { extension: int, root: int, devices: Devices, control: int, alt: int, editing: bool, selection: int, utf8: int, property: int }
+type Watch = { extension: int, root: int, devices: Devices, control: int, alt: int, ear: int, editing: bool, selection: int, utf8: int, property: int, told: int }
 
 type Exposure = { x: int, y: int, stripe: string }
 
@@ -127,7 +127,29 @@ door function attach(pane: window.X11): Watch | null uses shell fails system.Mis
   if (!select(server, pane.handle, (1 << 4) | (1 << 5) | (1 << 6))) { return null }
   system.call(windowX11.x("XSelectInput"), "ppp>i", [server, root, 0x20000])
   system.call(windowX11.x("XFlush"), "p>i", [server])
-  return { extension, root, devices: list, control: code(server, 0xffe3), alt: code(server, 0xffe9), editing: false, selection: windowX11.atom(server, "CLIPBOARD"), utf8: windowX11.atom(server, "UTF8_STRING"), property: windowX11.atom(server, "_QUICKSILVER_PILOT_PASTE") }
+  return { extension, root, devices: list, control: code(server, 0xffe3), alt: code(server, 0xffe9), ear: x11Desktop.wayland() ? ear(pane, root) : 0, editing: false, selection: windowX11.atom(server, "CLIPBOARD"), utf8: windowX11.atom(server, "UTF8_STRING"), property: windowX11.atom(server, "_QUICKSILVER_PILOT_PASTE"), told: 0 }
+}
+
+door function ear(pane: window.X11, root: int): int uses shell fails system.Missing {
+  const attributes = system.memory(112)
+  system.setWord(attributes + 88, 4, 1)
+  system.setWord(attributes + 96, 8, pane.colormap)
+  const made = system.call(windowX11.x("XCreateWindow"), "pppppppppppp>p", [pane.server, root, 0, 0, 1, 1, 0, pane.depth, 1, pane.visual, 0x220a, attributes])
+  system.release(attributes)
+  system.call(windowNative.symbol("libXext.so.6", "XShapeCombineRectangles"), "ppppppppp>v", [pane.server, made, 2, 0, 0, 0, 0, 0, 0])
+  select(pane.server, made, (1 << 2) | (1 << 3) | (1 << 10))
+  system.call(windowX11.x("XMapWindow"), "pp>i", [pane.server, made])
+  return made
+}
+
+door function hear(server: int, ear: int, on: bool) uses shell fails system.Missing {
+  if (on) {
+    system.call(windowX11.x("XSetInputFocus"), "pppp>i", [server, ear, 1, 0])
+  } else {
+    system.call(windowX11.x("XUnmapWindow"), "pp>i", [server, ear])
+    system.call(windowX11.x("XMapWindow"), "pp>i", [server, ear])
+  }
+  system.call(windowX11.x("XFlush"), "p>i", [server])
 }
 
 door function keyboards(server: int, root: int, deviceIds: int[], capture: bool): bool uses shell fails system.Missing {
@@ -147,7 +169,7 @@ door function keyboards(server: int, root: int, deviceIds: int[], capture: bool)
 }
 
 door function detach(server: int, watch: Watch) uses shell fails system.Missing {
-  if (watch.editing) { keyboards(server, watch.root, watch.devices.keyboards, false) }
+  if (watch.editing && watch.ear == 0) { keyboards(server, watch.root, watch.devices.keyboards, false) }
 }
 
 door function textFor(pane: window.X11, watch: Watch, key: int, flags: int): pilotUi.Input uses shell fails system.Missing {
@@ -193,16 +215,9 @@ door function paste(pane: window.X11, watch: Watch): pilotUi.Input uses shell fa
   return result
 }
 
-door function poll(server: int, ms: int): int uses shell fails system.Missing {
-  const pending = windowX11.x("XPending")
-  if (ms > 0 && system.call(pending, "p>i", [server]) == 0) {
-    const item = system.memory(8)
-    system.setWord(item, 4, system.call(windowX11.x("XConnectionNumber"), "p>i", [server]))
-    system.setWord(item + 4, 2, 1)
-    system.call(windowNative.symbol("libc.so.6", "poll"), "ppp>i", [item, 1, ms])
-    system.release(item)
-  }
-  return system.call(pending, "p>i", [server])
+door function poll(server: int, ms: int, bell: int): int uses shell fails system.Missing {
+  windowX11.rests(server, ms, bell)
+  return system.call(windowX11.x("XPending"), "p>i", [server])
 }
 
 door function read(server: int, extension: int): int uses shell fails system.Missing {
@@ -266,6 +281,7 @@ function handle(pane: window.X11, watch: Watch, mut s: pilotUi.Scene, e: Event) 
     pilotUi.edit(s.field, paste(pane, watch))
     s.changed = true
   }
+  if (e.kind == 10 && watch.editing) { pilotUi.leave(s) }
   if (!watch.devices.keyboards.includes(e.source)) { return }
   const trigger = e.detail == watch.control ? "ctrl" : e.detail == watch.alt ? "option" : null
   if (e.kind == 13 || e.kind == 14) {
@@ -281,7 +297,9 @@ function handle(pane: window.X11, watch: Watch, mut s: pilotUi.Scene, e: Event) 
 
 function sync(pane: window.X11, mut watch: Watch, mut s: pilotUi.Scene) uses shell fails system.Missing {
   if (watch.editing == s.open) { return }
-  if (!keyboards(pane.server, watch.root, watch.devices.keyboards, s.open)) {
+  if (watch.ear != 0) {
+    hear(pane.server, watch.ear, s.open)
+  } else if (!keyboards(pane.server, watch.root, watch.devices.keyboards, s.open)) {
     keyboards(pane.server, watch.root, watch.devices.keyboards, false)
     pilotInput.lost(s)
   }
@@ -289,19 +307,21 @@ function sync(pane: window.X11, mut watch: Watch, mut s: pilotUi.Scene) uses she
   s.keys = new Map()
 }
 
-function wait(pane: window.X11, mut watch: Watch, mut s: pilotUi.Scene, ms: int): bool uses shell, clock fails system.Missing {
+function wait(pane: window.X11, mut watch: Watch, mut s: pilotUi.Scene, ms: int, bell: int) uses shell, clock fails system.Missing {
   sync(pane, watch, s)
-  const pending = poll(pane.server, ms)
+  const pending = poll(pane.server, ms, bell)
   for (let i = 0; i < pending; i += 1) {
     const event = read(pane.server, watch.extension)
     const decoded = decode(event, watch.extension, watch.root, watch.property)
     free(pane.server, watch.extension, event)
     if (decoded == null) { continue }
-    if (decoded.kind == 22) { return false }
+    if (decoded.kind == 22) {
+      watch.told += 1
+      continue
+    }
     s.consumed = false
     handle(pane, watch, s, decoded)
     sync(pane, watch, s)
     if (s.events.length > 0 || s.consumed) { break }
   }
-  return true
 }

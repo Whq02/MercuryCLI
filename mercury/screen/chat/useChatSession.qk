@@ -27,7 +27,8 @@ function composition(request: dialog.Request, entry: string | null, task: string
 
 function composed(request: dialog.Request, entry: string | null, task: string | null): dialog.Request uses files, clock, shell, screen, random {
   const parts = composition(request, entry, task)
-  return { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model) }
+  const own = parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(workGuards.lead(request.model), parts.effective, parts.context, request.model)
+  return { ...request, systemPrompt: recordedComposition.asTold(request.model, own, parts.context) }
 }
 
 function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network, screen, secrets {
@@ -38,17 +39,53 @@ function offeredParts(selector: string): Offered uses shell, random, files, cloc
   const entry = lineage.page()
   const request = bare(selector)
   const parts = composition(request, entry == "" ? null : entry, null)
-  return { request: { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model) }, effective: parts.effective, context: parts.context }
+  return { request: { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(workGuards.lead(request.model), parts.effective, parts.context, request.model) }, effective: parts.effective, context: parts.context }
+}
+
+type Seen = { past: transcriptReader.Past, book: chatBook.Book }
+
+function seenAs(read: daemonTranscript.Reading | null): Seen {
+  return read == null ? { past: transcriptReader.empty(), book: chatBook.loose() } : { past: daemonTranscript.pastOf(read), book: daemonTranscript.bookOf(read) }
+}
+
+function glanced(record: string): Seen uses files, clock {
+  return seenAs(daemonTranscript.glance(record))
+}
+
+function seen(record: string): Seen uses files, clock {
+  if (!focusedConnector.hasFocusedSession()) {
+    return { past: transcriptReader.past(record), book: chatBook.loose() }
+  }
+  return record == daemonConnector.recordPathOf(focusedConnector.focusedSessionId()) ? seenAs(daemonTranscript.readRecord(record)) : glanced(record)
+}
+
+function whole(record: string): transcriptReader.Past uses files, clock {
+  const past = transcriptReader.past(record)
+  if (focusedConnector.hasFocusedSession()) {
+    resumeSnapshot.released(record)
+  }
+  return past
+}
+
+function conversation(record: string): dialog.Turn[] uses files, clock {
+  const { past, book } = seen(record)
+  return chatBook.conversation(book, past.history)
+}
+
+function lately(record: string, enough: (turns: dialog.Turn[]) => bool): dialog.Turn[] uses files, clock {
+  const { past, book } = seen(record)
+  return chatBook.recent(book, past.history, enough)
 }
 
 function joined(record: string, selector: string): string uses files, shell, screen, clock, random, secrets {
-  const past = transcriptReader.past(record)
-  const warning = turnPrompt.settleSessionBriefs(record, past.history, past.fold != null)
+  const past = seen(record).past
+  const warning = turnPrompt.settleSessionBriefs(record, recordMap.briefs(record), past.history, past.fold != null)
   processState.switchSession(transcriptsPaths.sessionIdOf(record) ?? processState.sessionIdFor(`${record}#${past.began}`))
-  sessionRestore.restoreSessionStateFromListing(record, past, selector)
+  sessionRestore.restoreMissionContinuity(processState.getSessionId(), selector)
   useCostSummary.useCostSummary()
   if (!focusedConnector.hasFocusedSession() && !bornSession.firstBirthPending()) {
     lineage.join(record, selector, past.history.length > 0, clock.now())
+    mnemeMoved.settled()
   }
   mnemeMaintenance.scheduleMnemeMaintenance("boot")
   return warning
@@ -56,24 +93,28 @@ function joined(record: string, selector: string): string uses files, shell, scr
 
 function left(record: string, status: int) uses files, shell, clock, random {
   transcriptsWriter.restamp(record, clock.now())
-  lineage.close(status, transcriptReader.past(record).title, clock.now())
+  lineage.close(status, seen(record).past.title, clock.now())
 }
 
-function warnedBeforeTurn(turnRecord: string | null): dialog.Part[] uses files, shell, screen, clock, random {
-  const consent = projectConsent.projectChangeNotices(false)
-  if (consent.approved) {
-    changeDetector.notifyChange("projectSettings")
-  }
-  const record = turnRecord ?? transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
+function warnedRows(lines: string[]): dialog.Part[] uses files, shell, screen {
   let shown: dialog.Part[] = []
-  for (const line of [...faultNotices.untoldSettingsFaultLines(), ...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...consent.lines, ...(record == null || record == "" ? [] : [...missingHistory.untoldMissingHistoryLines(record), ...cutTail.untoldCutTailLines(record)])]) {
-    if (processState.getIsNonInteractiveSession() && !runnerRows.isArmed()) {
+  for (const line of lines) {
+    if (processState.getIsNonInteractiveSession() && (structuredIO.plainRows() || !runnerRows.isArmed())) {
       warnAtBoot.warn(line)
     } else {
       shown.push({ kind: "text", id: "", text: line, meta: true, virtual: true, level: "warning" })
     }
   }
   return shown
+}
+
+function warnedBeforeTurn(turnRecord: string | null): dialog.Part[] uses files, shell, screen, clock, random {
+  const consent = projectConsent.projectChangeNotices(false)
+  if (consent.approved) {
+    changeDetector.fanOut("projectSettings")
+  }
+  const record = turnRecord ?? transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
+  return warnedRows([...faultNotices.untoldSettingsFaultLines(), ...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...mnemeFrontPage.untoldUnreadLines(), ...projectLeftOut.untoldLines(), ...consent.lines, ...(record == null || record == "" ? [] : [...missingHistory.untoldMissingHistoryLines(record), ...cutTail.untoldCutTailLines(record)])])
 }
 
 type Prompted = { starts: bool, refused: string | null, rows: dialog.Part[] }
@@ -102,44 +143,15 @@ function promptHooks(prompt: dialog.Part[], mut turn: end.Turn, record: string |
   return { starts: !started.stopped, refused: null, rows }
 }
 
-function once(target: route.Target, selector: string, allowCommands: bool, wake: systemNotice.Notice): int uses files, shell, screen, network, clock, random, secrets {
-  shellTaskState.live("turn")
-  const text = wake.text
-  runtimePosture.markSessionPosture("run")
-  const warning = turnPrompt.settleSessionBriefs("", [], false)
-  if (warning != "") {
-    screen.error(`${glyphs.GLYPH.warn} ${warning}`)
-  }
-  let request = composed(bare(selector), null, text)
-  let session: chat.Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands), rules: "", fold: makeRequest.unrecorded() }
-  sessionStart.runSessionStartHooks("new", processState.getSessionId(), selector)
-  const hooked = sessionStart.takeFirstPrompt()
-  const prompt = attachmentDrain.noticeParts(hooked == null ? [wake] : [hooked, wake], clock.now())
-  let turn = end.open()
-  const started = promptHooks(prompt, turn, null)
-  if (!started.starts) {
-    end.finish(turn, 0, true)
-    sessionStart.runSessionEndHooks("quit", processState.getSessionId())
-    return 0
-  }
-  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...started.rows, ...prompt] })
-  makeRequest.opened(session, request.history)
-  const status = agentLoop.answer(target, request, session, allowCommands, turn)
-  crew.close()
-  dapActor.reap()
-  lspActor.reap()
-  sessionStart.runSessionEndHooks("quit", processState.getSessionId())
-  return status
-}
-
 function turn(target: route.Target, selector: string, allowed: bool, record: string, recordEnd: int, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
   const note: startTurn.Begin = json.parse(begun)
   factsCapabilities.noteStatedContextWindow(selector)
   const modeNotice = attachmentDrain.modeNoticeParts()
   let request = briefed(selector, note.line)
   let past = resumeSnapshot.beforeTurn(record, recordEnd)
+  refusedPictures.remember(past.history)
   past.history = apiPlan.withoutVirtualParts(past.history)
-  let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn, record) }
+  let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, note.effort ?? "", allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn, record) }
   request.history = past.history
   filesReadInMessages.seedReadFileCache("", past.history)
   request.effort = note.effort ?? ""
@@ -165,12 +177,15 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
       return transcriptsWriter.ended(note.turn, 0, rows.length == 0 ? [] : [{ role: "user", parts: rows, at: clock.now() }], session.user, session.model)
     }
     const beforeInput = modeNotice.concat(turnAttachments.getAttachmentParts(request, "", note.line))
-    request.history.push({ role: "user", parts: [...riding, ...beforeInput, ...started.rows, ...note.parts], at: note.sentAt ?? clock.now(), id: note.id })
+    const opener = transcriptMessages.withRows({ role: "user", parts: [...riding, ...beforeInput, ...started.rows, ...note.parts], at: note.sentAt ?? clock.now(), id: note.id })
+    request.history.push(opener)
     if (saved || riding.length > 0) {
-      session.fold.submitted = { id: note.id ?? null, extra: saved ? beforeInput.concat(started.rows) : beforeInput.concat(started.rows, note.parts) }
+      const ownFrom = saved ? opener.parts.length - note.parts.length : opener.parts.length
+      session.fold.submitted = { id: note.id ?? null, said: opener.parts.slice(0, riding.length).concat(opener.parts.slice(ownFrom)), extra: opener.parts.slice(riding.length, ownFrom) }
     }
     makeRequest.opened(session, request.history)
-    status = agentLoop.answer(target, request, session, allowed, turn)
+    status = agentLoop.answer(target, workGuards.lead(request.model), request, session, allowed, turn)
+    makeRequest.flushed(request, session)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {
       request.history.pop()
     }

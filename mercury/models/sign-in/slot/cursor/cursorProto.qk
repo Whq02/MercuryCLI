@@ -2,39 +2,16 @@ type Field = { no: int, wire: int, int: int, data: string }
 
 failure ProtoError { message: string }
 
-function varint(value: int): string {
-  let left = value
-  let out: int[] = []
-  while (left < 0 || left > 127) {
-    out.push((left & 127) | 128)
-    left = (left >> 7) & 0x01ffffffffffffff
-  }
-  out.push(left)
-  return String.fromCharCode(...out)
-}
-
 function tagged(no: number, wire: int, body: string): string {
-  return varint((no << 3) | wire) + body
+  return protobuf.base128((no << 3) | wire) + body
 }
 
 function join(pieces: string[]): string {
   return pieces.join("")
 }
 
-function message(no: int, body: string): string {
-  return tagged(no, 2, varint(body.length) + body)
-}
-
 function text(no: int, value: string | null): string {
-  return value == null || value == "" ? "" : message(no, value)
-}
-
-function bytes(no: int, value: string): string {
-  return message(no, value)
-}
-
-function uint(no: int, value: int): string {
-  return value == 0 ? "" : tagged(no, 0, varint(value))
+  return value == null || value == "" ? "" : protobuf.message(no, value)
 }
 
 function flag(no: int, value: bool | null): string {
@@ -52,10 +29,10 @@ function double(no: int, value: float): string {
 
 function raw(field: Field): string {
   if (field.wire == 0) {
-    return tagged(field.no, 0, varint(field.int))
+    return tagged(field.no, 0, protobuf.base128(field.int))
   }
   if (field.wire == 2) {
-    return message(field.no, field.data)
+    return protobuf.message(field.no, field.data)
   }
   return tagged(field.no, field.wire, field.data)
 }
@@ -136,17 +113,17 @@ function encodeValue(value: json.Value): string {
     case "decimal":
       return double(2, float(value.literal) ?? 0.0)
     case "string":
-      return message(3, value.string)
+      return protobuf.message(3, value.string)
     case "bool":
       return tagged(4, 0, String.fromCharCode(value.bool ? 1 : 0))
     case "list":
-      return message(6, value.list.map(item => message(1, encodeValue(item))).join(""))
+      return protobuf.message(6, value.list.map(item => protobuf.message(1, encodeValue(item))).join(""))
     case "map": {
       let entries: string[] = []
       for (const [key, item] of value.map) {
-        entries.push(message(1, message(1, key) + message(2, encodeValue(item))))
+        entries.push(protobuf.message(1, protobuf.message(1, key) + protobuf.message(2, encodeValue(item))))
       }
-      return message(5, entries.join(""))
+      return protobuf.message(5, entries.join(""))
     }
   }
   return ""

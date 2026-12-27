@@ -36,7 +36,7 @@ function wrapClauses(text: string, width: int): string[] {
   for (const clause of clausesOf(text)) {
     if (line == "") {
       line = clause
-    } else if (splashCore.jsLength(line) + 1 + splashCore.jsLength(clause) <= width) {
+    } else if (utf8.count(line) + 1 + utf8.count(clause) <= width) {
       line += " " + clause
     } else {
       lines.push(line)
@@ -48,7 +48,7 @@ function wrapClauses(text: string, width: int): string[] {
   }
   let out: string[] = []
   for (const l of lines) {
-    out = [...out, ...(splashCore.jsLength(l) > width ? BootHealthScreen.wrapPlain(l, width) : [l])]
+    out = [...out, ...(utf8.count(l) > width ? BootHealthScreen.wrapPlain(l, width) : [l])]
   }
   return out
 }

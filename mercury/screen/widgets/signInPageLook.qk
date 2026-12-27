@@ -1,12 +1,3 @@
-function colour(rgb: int): string {
-  const digits = "0123456789ABCDEF"
-  let out = "#"
-  for (let shift = 20; shift >= 0; shift -= 4) {
-    out += digits[rgb >> shift & 15]
-  }
-  return out
-}
-
 function signInPageLook(): signInPage.SignInPageLook | null uses files, shell {
   const config = globalConfig.getGlobalConfig() catch (e: files.Denied) {
     return null
@@ -17,5 +8,5 @@ function signInPageLook(): signInPage.SignInPageLook | null uses files, shell {
     return null
   }
   const head = sessionAccentState.getSessionAccent()
-  return { band: colour(head.accent), bandDeep: colour(head.accentDeep) }
+  return { band: color.hexOf(head.accent), bandDeep: color.hexOf(head.accentDeep) }
 }

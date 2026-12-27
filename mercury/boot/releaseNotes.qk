@@ -1,5 +1,3 @@
-const RECENT_NOTES_CAP = 5
-
 type Section = { version: string, notes: string[] }
 
 function parseChangelog(content: string): Section[] {
@@ -30,22 +28,6 @@ function parseChangelog(content: string): Section[] {
     }
   }
   return sections
-}
-
-function getRecentReleaseNotes(currentVersion: string, previousVersion: string | null): string[] {
-  const current = semver.coerce(currentVersion)
-  const previous = semver.coerce(previousVersion)
-  if (previous != null && (current == null || current == previous)) {
-    return []
-  }
-  const reset = previous != null && current != null && semver.gt(previous, current)
-  let kept = parseChangelog(changelog.getMercuryChangelog()).filter(section => previous == null || reset || semver.gt(section.version, previous))
-  kept.sort((a, b) => semver.gt(a.version, b.version) ? -1 : semver.gt(b.version, a.version) ? 1 : 0)
-  let notes: string[] = []
-  for (const section of kept) {
-    notes = notes.concat(section.notes)
-  }
-  return notes.slice(0, RECENT_NOTES_CAP)
 }
 
 function getAllReleaseNotes(): [string, string[]][] {

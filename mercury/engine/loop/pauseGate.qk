@@ -1,6 +1,6 @@
 type PauseGateState = { paused: bool, parked: int, since: int | null }
 
-type WaitParts = { gate: string, detail: string, door: string }
+type WaitParts = { gate: string, detail: string }
 
 const PAUSE_GATE_MAIN_SEAT = "main"
 
@@ -10,6 +10,7 @@ const OPERATOR_PAUSE_DOOR = "p resumes it"
 
 let closed = false
 let since = 0
+let mover = 0
 let lifted: string[] = []
 let waiters: string[] = []
 
@@ -32,7 +33,7 @@ function operatorPauseWaitParts(wait: string | null): WaitParts | null {
   const rest = wait.slice(OPERATOR_PAUSE_WORDS.length)
   const body = rest.startsWith(itemGap.GAP) ? rest.slice(itemGap.GAP.length) : rest.trim()
   const dash = body.indexOf(" \u{2014} ")
-  return dash < 0 ? { gate: OPERATOR_PAUSE_WORDS, detail: body, door: "" } : { gate: OPERATOR_PAUSE_WORDS, detail: body.slice(0, dash), door: body.slice(dash + " \u{2014} ".length) }
+  return dash < 0 ? { gate: OPERATOR_PAUSE_WORDS, detail: body } : { gate: OPERATOR_PAUSE_WORDS, detail: body.slice(0, dash) }
 }
 
 function pauseGateChipWords(state: PauseGateState): string | null {
@@ -42,11 +43,16 @@ function pauseGateChipWords(state: PauseGateState): string | null {
   return state.parked == 0 ? OPERATOR_PAUSE_WORDS : `${OPERATOR_PAUSE_WORDS}${itemGap.GAP}${state.parked} parked`
 }
 
-door function toggle(now: int): bool {
+door function toggle(now: int, by: int = 0): bool {
   closed = !closed
   since = closed ? now : 0
+  mover = closed ? by : 0
   lifted = []
   return closed
+}
+
+door function moverNow(): int {
+  return mover
 }
 
 door function holds(key: string): bool {

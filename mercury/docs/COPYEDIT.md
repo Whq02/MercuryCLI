@@ -49,13 +49,13 @@ Copyedit uses llama.cpp. If the computer does not have it, type `/model`. Press 
 
 ## What a rewrite never changes
 
-Mercury compares each rewrite with the original text. A rewrite must keep:
+Mercury compares each rewrite with the original text. The new text must keep:
 
 - each name, number and link
 - each piece of code, command and file name
-- approximately the same length
+- approximately the same number of words
 
-It must not add words of praise, and it must not say `we` where the original does not. If a rewrite does not pass, the engine tries again, up to four times. If all four fail, the text stays as it was, and the model tells you the reason.
+It must not add a word like `great` or `powerful`, and it must not say `we` where the original does not. If the new text does not pass, the engine tries again, up to four times. If all four fail, the text stays as it was, and the model tells you the reason.
 
 Copyedit rewrites only paragraphs. Lists, tables, headings and code blocks stay as the model wrote them.
 
@@ -75,11 +75,11 @@ Save the file, for example as `~/voice.json`. Then type `/copyedit voice ~/voice
 
 The engines are in `~/mercury-model-bank`, in the folder with `humanizer` in its name. To remove them, turn Copyedit off. Then delete that folder.
 
-If you press `esc` during a download, Mercury keeps the part that it has. The next download continues from there.
+If you press `esc` while Mercury downloads an engine, Mercury keeps the part that it has. The next download continues from there.
 
 You can also put a file in that folder yourself. Keep its original name, for example `humanizer-12b-Q3-QAT.gguf`. Its row then shows `in the Bank`. Press `Enter` on the row. Mercury compares the file with its checksum and downloads nothing.
 
-The engine starts with the first rewrite, so that rewrite takes longer. After ten minutes without a rewrite, the engine stops and releases its memory. The next rewrite starts it again.
+The engine starts with the first rewrite, so that rewrite takes longer. After ten minutes without use, the engine stops and releases its memory. The next rewrite starts it again.
 
 ## When it does not work
 

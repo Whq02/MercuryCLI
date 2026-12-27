@@ -89,7 +89,7 @@ function moonshotLiveContextWindow(model: string): int | null {
 
 function moonshotRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = kimiPins.kimiDisplayPin(model.id)
-  return { id: model.id, displayName: pin?.displayName ?? model.displayName ?? kimiPins.kimiMechanicalName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: listedWindow(model) ?? pin?.contextWindow, listedLive: true }
+  return { id: model.id, displayName: pin?.displayName ?? model.displayName ?? kimiPins.kimiMechanicalName(model.id), observedAt: pin?.observedAt ?? instants.day(fetchedAtMs), contextWindow: listedWindow(model) ?? pin?.contextWindow, listedLive: true }
 }
 
 function moonshotPin(id: string): compatRoadCatalogue.Pin | null {

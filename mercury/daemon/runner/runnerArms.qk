@@ -1,7 +1,3 @@
-function flag(on: bool): json.Value {
-  return { kind: "bool", bool: on }
-}
-
 function seatVerbAt(held: bool): string {
   return held ? "turn_end" : "now"
 }
@@ -33,7 +29,7 @@ function initialize(params: json.Value): json.Value uses files, shell, screen, n
   runnerRows.arm(live.sessionId, params.capabilities.partial_rows)
   runnerRows.armHookRows()
   if (resuming) {
-    resumeHydration.hydrateRunner(live)
+    chatReturns.goesOn(live)
     runnerPorts.settlingAs(false)
   }
   const answer = runnerMethods.initializeResultOf(live.awaitingClaim ? null : live.sessionId, { capture: fileHistory.fileHistoryEnabled(), source: fileHistory.fileCheckpointSource() }, product.MERCURY_VERSION, shell.self())
@@ -54,29 +50,20 @@ function claim(params: json.Value): json.Value uses files, shell, screen, networ
   return claimSession.claimSession(params)
 }
 
-function queueAdd(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
-  return inputDoor.acceptInputRow(params)
-}
-
 function queueWithdraw(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
-  const popped = runnerPorts.withdraw(wirecore.text(params, "id"))
-  if (popped == null) {
-    const riding = commandQueue.popById(wirecore.text(params, "id"), clock.now())
-    if (riding.popped) {
-      turnDriver.queueRows()
-      return { kind: "map", map: { withdrawn: flag(true), text: jsonvalue.text(riding.text) } }
-    }
-    return { kind: "map", map: { withdrawn: flag(false), reason: jsonvalue.text(riding.reason == "taken" ? "taken" : "unknown") } }
+  const now = clock.now()
+  const receipt = commandQueue.popById(wirecore.text(params, "id"), now)
+  const line = receipt.popped
+  if (line == null) {
+    return { kind: "map", map: { withdrawn: jsonvalue.flag(false), reason: jsonvalue.text(receipt.reason == "taken" ? "taken" : "unknown") } }
   }
-  return { kind: "map", map: { withdrawn: flag(true), text: jsonvalue.text(operatorInput.line(popped.input)) } }
+  queueRow.over([line], "pop", now)
+  return { kind: "map", map: { withdrawn: jsonvalue.flag(true), text: jsonvalue.text(line.thing.value.text) } }
 }
 
 function interrupt(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
-  return { kind: "map", map: { interrupted: flag(interruptArm.interruptArm(params)) } }
-}
-
-function sessionFacts(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
-  return sessionFactsArm.answerSessionFacts()
+  const stopped = wirecore.text(params, "turn_id") == crewmatePause.WAIT_TURN ? turnDriver.stopsWaiting() : interruptArm.interruptArm(params)
+  return { kind: "map", map: { interrupted: jsonvalue.flag(stopped) } }
 }
 
 function scheduleRoster(params: json.Value): json.Value uses clock {
@@ -97,6 +84,10 @@ function scheduleRoster(params: json.Value): json.Value uses clock {
     const title = wirecore.text(raw, "title")
     if (title != "") {
       row.title = title
+    }
+    const watch = wirecore.text(raw, "watch")
+    if (watch != "") {
+      row.watch = watch
     }
     rows.push(row)
   }
@@ -152,15 +143,23 @@ function setMode(params: json.Value): json.Value uses files, shell, screen, netw
     const refusal = wireErrors.refused(transition, "mode", new Map())
     fail refusal
   }
-  permissionSetup.setPermissionModeWithGuards(permissionMode.permissionModeFromString(mode), "control-door")
-  runtimePosture.noteOperatorMode(mode)
-  runnerRows.moded(mode, clock.now())
-  runnerPorts.chose(live.target, live.selector, live.effort, mode, mode == "sovereign" || mode == "dontAsk")
+  const chosen = permissionMode.permissionModeFromString(mode)
+  permissionSetup.setPermissionModeWithGuards(chosen, "control-door")
+  runnerModel.applySeatMode(chosen)
   return { kind: "map", map: { mode: jsonvalue.text(mode) } }
 }
 
+function takeBackGrant(params: json.Value): json.Value uses files, shell, clock, random, screen fails wireErrors.RpcError {
+  const rule = wirecore.text(params, "rule")
+  if (!runnerGrants.takenBack(rule)) {
+    const refusal = wireErrors.refused(`this chat has no rule ${rule}`, "grant", new Map())
+    fail refusal
+  }
+  return { kind: "map", map: { rule: jsonvalue.text(rule) } }
+}
+
 function backgroundShell(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
-  const taken = backgroundRequest.requestShellBackground()
+  const taken = shellTaskState.requestShellBackground()
   if (taken > 0) {
     return { kind: "map", map: { taken: jsonvalue.number(taken) } }
   }
@@ -173,12 +172,38 @@ function sendNowArm(): json.Value uses files, shell, screen, network, clock, ran
   return { kind: "map", map: { queued: jsonvalue.number(receipt.queued), released: jsonvalue.number(receipt.released), crewmates: jsonvalue.number(receipt.crewmates), shells: jsonvalue.number(receipt.shells) } }
 }
 
+const MOVER_LOOK_MS = 1000
+
+function openWithoutItsMover(mover: int): int uses files, shell, screen, network, clock, random, secrets {
+  while (pauseGate.moverNow() == mover) {
+    if (!pidAlive.pidAlive(mover)) {
+      pauseGate.toggle(clock.now())
+      boardSeam.dispatchWakes()
+      runnerRows.factsMoved()
+      return 0
+    }
+    clock.sleep(MOVER_LOOK_MS)
+  }
+  return 0
+}
+
+door function watchTheMover(mover: int) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn openWithoutItsMover(mover))
+}
+
 function pauseGateArm(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
   const wanted = wirecore.at(params, "paused")
   const changed = pauseGate.state().paused != (wanted != null && wanted.kind == "bool" && wanted.bool)
   if (changed) {
-    pauseGate.toggle(clock.now())
+    const mover = max(0, wirecore.number(params, "mover"))
+    if (jsonvalue.isTrue(wirecore.at(params, "handsOver"))) {
+      commandQueue.wakesRideNow()
+    }
+    pauseGate.toggle(clock.now(), mover)
     boardSeam.dispatchWakes()
+    if (mover != 0) {
+      watchTheMover(mover)
+    }
   }
   const gate = pauseGate.state()
   return { kind: "map", map: { paused: { kind: "bool", bool: gate.paused }, parked: jsonvalue.number(gate.parked), changed: { kind: "bool", bool: changed } } }
@@ -194,15 +219,27 @@ function leave(): json.Value uses files, shell, screen, network, clock, random, 
 }
 
 function quiesce(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
-  const answer = runnerQuiescence.request({ subtype: "quiesce", action: wirecore.text(params, "action"), token: wirecore.text(params, "token") }, () => parkRefusal.runnerParkRefusal(), () => {})
+  const rest = jsonvalue.isTrue(wirecore.at(params, "rest"))
+  const answer = runnerQuiescence.request({ action: wirecore.text(params, "action"), token: wirecore.text(params, "token") }, () => runnerCapabilityCensus.runnerHoldWords(rest), () => {})
   if (!answer.ok) {
     const refusal = wireErrors.refused(answer.reason, "quiesce", new Map())
     fail refusal
   }
+  let out: Map<string, json.Value> = new Map()
+  out.set("token", jsonvalue.text(answer.token))
+  out.set("phase", jsonvalue.text(answer.phase))
   if (answer.phase == "committed") {
+    const waits = crewmateLifecycle.awaited()
+    const at = waits.at
+    if (at != null) {
+      out.set("wake_at", jsonvalue.number(at))
+    }
+    if (waits.account) {
+      out.set("wake_on_account", { kind: "bool", bool: true })
+    }
     runnerPorts.endWith(0, shell.here())
   }
-  return { kind: "map", map: { token: jsonvalue.text(answer.token), phase: jsonvalue.text(answer.phase) } }
+  return { kind: "map", map: out }
 }
 
 function postBoard(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
@@ -212,10 +249,25 @@ function postBoard(params: json.Value): json.Value uses files, shell, screen, ne
   }
   const receipt = boardSeam.swarmOwnerPost({ clientOpId: params.client_op_id, channel: params.channel, target: params.target ?? "", text: params.text })
   if (!receipt.ok) {
-    return { ok: false, reason: receipt.reason, candidates: boardStore.strings(receipt.candidates) }
+    return { ok: false, reason: receipt.reason, candidates: jsonvalue.texts(receipt.candidates) }
   }
   const address = receipt.channel.kind == "general" ? "all" : receipt.channel.target
-  return { ok: true, event_id: receipt.eventId, seq: receipt.seq, replay: receipt.replay, address, recipients: boardStore.strings(receipt.recipients) }
+  return { ok: true, event_id: receipt.eventId, seq: receipt.seq, replay: receipt.replay, address, recipients: jsonvalue.texts(receipt.recipients) }
+}
+
+function sideQuestion(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  if (!(params is wireMethods.SideQuestionParams)) {
+    const refusal = wireErrors.invalidParams("session/side_question", { kind: "list", list: [] })
+    fail refusal
+  }
+  const live = runnerPorts.state()
+  const target = live.target
+  if (target == null) {
+    const refusal = wireErrors.refused("this chat has no model yet", "model", new Map())
+    fail refusal
+  }
+  const answer = aside.answer(target, live.selector, live.effort, live.record, params.question)
+  return { kind: "map", map: { ok: { kind: "bool", bool: answer.ok }, text: jsonvalue.text(answer.text) } }
 }
 
 function stopAgent(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
@@ -226,6 +278,9 @@ function stopAgent(params: json.Value): json.Value uses files, shell, screen, ne
   if (params.note == operatorStop.CREWMATE_KILL_ALL) {
     operatorStop.killAll()
     return { kind: "map", map: { receipt: jsonvalue.text("applied"), kind: jsonvalue.text("agent"), status: jsonvalue.text("killed") } }
+  }
+  if (params.agent_id == missionCard.GOAL_WORK_ID && inputDoor.stopGoal(clock.now())) {
+    return { kind: "map", map: { receipt: jsonvalue.text("applied"), kind: jsonvalue.text("task"), status: jsonvalue.text("killed") } }
   }
   const receipt = operatorStop.stopCrewmateByOperator(params.agent_id, params.note == operatorStop.CREWMATE_INTERRUPT_BY_OPERATOR ? operatorStop.CREWMATE_INTERRUPT_BY_OPERATOR : operatorStop.CREWMATE_STOP_BY_OPERATOR)
   if (receipt.outcome != "applied") {
@@ -272,7 +327,7 @@ function resumeAgent(params: json.Value): json.Value uses files, shell, screen, 
       fail refusal
     }
     crew.tell(name, note)
-    return { kind: "map", map: { queued: flag(true), agent_id: jsonvalue.text(agentId) } }
+    return { kind: "map", map: { queued: jsonvalue.flag(true), agent_id: jsonvalue.text(agentId) } }
   }
   if (runnerPorts.state().awaitingClaim) {
     const refusal = wireErrors.refused("nothing to resume from yet \u{2014} the session is still starting", "nothing-to-resume", new Map())
@@ -311,18 +366,20 @@ function sessionRecord(params: json.Value): json.Value uses files fails wireErro
 }
 
 function arm(method: string, asked: peer.Asked): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  if (method.startsWith("agent/") || method == "session/board_post") chatReturns.awaited()
   switch (method) {
     case "initialize": return initialize(asked.params)
     case "session/claim": return claim(asked.params)
-    case "queue/add": return queueAdd(asked.params)
+    case "queue/add": return inputDoor.acceptInputRow(asked.params)
     case "queue/withdraw": return queueWithdraw(asked.params)
     case "turn/interrupt": return interrupt(asked.params)
-    case "session/facts": return sessionFacts()
+    case "session/facts": return sessionFactsArm.answerSessionFacts()
     case "session/record": return sessionRecord(asked.params)
     case "schedule/roster": return scheduleRoster(asked.params)
     case "session/set_model": return setModel(asked.params, asked.id)
     case "session/set_effort": return setEffort(asked.params, asked.id)
     case "session/set_mode": return setMode(asked.params)
+    case "session/take_back_grant": return takeBackGrant(asked.params)
     case "session/set_kit": return mcpArms.setSessionKit(asked.params)
     case "mcp/action": return wirecore.parse(json.stringify(mcpArms.mcpAction(wirecore.text(asked.params, "name"), wirecore.text(asked.params, "action"))))
     case "mcp/tools":
@@ -337,6 +394,7 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/file_restore": return controlHandlers.handleFileRestoreSession(asked.params)
     case "project/query": return projectQuery.projectQuery(asked.params, permissionDoor.toolPermissionContext())
     case "session/board_post": return postBoard(asked.params)
+    case "session/side_question": return sideQuestion(asked.params)
     case "agent/stop": return stopAgent(asked.params)
     case "agent/compact": return compactAgent(asked.params)
     case "agent/set_model", "agent/set_effort": return tuneAgent(asked.params, method)
@@ -346,4 +404,4 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/compact", "agent/set_model", "agent/set_effort", "agent/resume"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/take_back_grant", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "session/side_question", "agent/stop", "agent/compact", "agent/set_model", "agent/set_effort", "agent/resume"]

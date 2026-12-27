@@ -21,22 +21,39 @@ function usageAnchorForeign(turn: dialog.Turn, model: string): bool {
   return stampedFamily != null && seatedFamily != null && stampedFamily != seatedFamily
 }
 
-function messageContextFill(turns: dialog.Turn[]): ContextFill {
-  return messageContextFillFor(turns, "")
+function messageContextFill(turns: dialog.Turn[], before: int = 0): ContextFill {
+  return messageContextFillFor(turns, "", before)
 }
 
-function messageContextFillFor(turns: dialog.Turn[], model: string): ContextFill {
-  const boundary = systemMessages.findLastFoldBoundaryIndex(turns)
+function lastAnswerAt(turns: dialog.Turn[], model: string, boundary: int): int {
   for (let index = turns.length - 1; index > boundary; index -= 1) {
-    const usage = getTokenUsage(turns[index])
-    if (usage == null) {
+    if (getTokenUsage(turns[index]) == null) {
       continue
     }
-    if (usageAnchorForeign(turns[index], model)) {
-      break
-    }
+    return usageAnchorForeign(turns[index], model) ? -1 : index
+  }
+  return -1
+}
+
+function lastAnswerTokens(turns: dialog.Turn[], model: string): int {
+  const index = lastAnswerAt(turns, model, systemMessages.findLastFoldBoundaryIndex(turns))
+  const usage = index < 0 ? null : getTokenUsage(turns[index])
+  return usage == null ? 0 : tokenUsage.getTokenCountFromUsage(usage)
+}
+
+function lastRequestTokens(turns: dialog.Turn[]): int {
+  const index = lastAnswerAt(turns, "", systemMessages.findLastFoldBoundaryIndex(turns))
+  const usage = index < 0 ? null : getTokenUsage(turns[index])
+  return usage == null ? 0 : tokenUsage.getContextInputFromUsage(usage)
+}
+
+function messageContextFillFor(turns: dialog.Turn[], model: string, before: int = 0): ContextFill {
+  const boundary = systemMessages.findLastFoldBoundaryIndex(turns)
+  const index = lastAnswerAt(turns, model, boundary)
+  const usage = index < 0 ? null : getTokenUsage(turns[index])
+  if (usage != null) {
     const tail = roughTokenEstimation.roughTokenCountEstimationForMessages(turns.slice(index + 1))
     return { tokens: tokenUsage.getTokenCountFromUsage(usage) + tail, source: "usage" }
   }
-  return { tokens: roughTokenEstimation.roughTokenCountEstimationForMessages(boundary < 0 ? turns : turns.slice(boundary)), source: "estimate" }
+  return { tokens: (boundary < 0 ? before : 0) + roughTokenEstimation.roughTokenCountEstimationForMessages(boundary < 0 ? turns : turns.slice(boundary)), source: "estimate" }
 }

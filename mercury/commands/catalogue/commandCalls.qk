@@ -20,7 +20,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "mouse": return processSlashCommand.captured(args, chatting)
     case "rules": return rulesCommand.call(chatting)
     case "title": return titleCommand.call(args, chatting)
-    case "usage": return usageCommand.call(command, chatting)
+    case "usage": return usageCommand.call(chatting)
     case "zen": return zenCommand.call(args, chatting)
     case "permissions": return permissionsCommand.call(command)
     case "accounts": return accountsCommand.call(command, chatting)
@@ -44,7 +44,6 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "health": return healthCommand.call()
     case "hooks": return hooksCommand.call(command)
     case "imagesetup": return imagesetupCommand.call(command, args, chatting)
-    case "jev": return jevCommand.call(args, chatting)
     case "keysetup": return keysetupCommand.call(args, chatting)
     case "llmhost": return llmhostCommand.call(command, chatting)
     case "localsetup": return localsetupCommand.call(command, args, chatting)
@@ -68,6 +67,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "swarm": return swarmCommand.call(args)
     case "swarmchat": return swarmchatCommand.call(args, chatting)
     case "team": return teamCommand.call(args, chatting)
+    case "undo": return rewindCommand.undo(chatting)
     case "update-notes": return updateNotesCommand.call(args, chatting)
     case "verify": return verifyCommand.call(command, args, chatting)
     case "vim": return vimCommand.call(args, chatting)
@@ -76,6 +76,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "workbench": return workbenchCommand.call(command)
     case "computerpilot": return computerpilotCommand.call(args, chatting)
     case "browser": return browserCommand.call(args, chatting)
+    case "btw": return btwCommand.call(args, chatting)
   }
   return processSlashCommand.unbuilt(command)
 }

@@ -4,18 +4,20 @@ function askedModel(named: string | null): string uses files, shell, screen, net
   if (named != null && named != "default") {
     return named
   }
+  const unread = !watchBuildBehind.concourseWorker() && computedDefault.defaultListUnkept()
   const held = named == null ? engineModel.getEngineModel() : engineModel.getDefaultEngineModelSetting()
-  if (!chooseAModel.isChooseAModel(held) || watchBuildBehind.concourseWorker()) {
+  if (!unread && !chooseAModel.isChooseAModel(held) || watchBuildBehind.concourseWorker()) {
     return held
   }
   computedDefault.readDefaultCatalogue()
-  return engineModel.getDefaultEngineModelSetting()
+  return named == null ? engineModel.getEngineModel() : engineModel.getDefaultEngineModelSetting()
 }
 
 function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses files, shell, screen, network, clock, random, secrets, memory {
   const switchedOff = sovereignKillswitch.checkAndDisableSovereignIfNeeded() != null
   const sovereign = commandLine.on(given, "sovereign") && !switchedOff
   budgetGuard.armedBy(given)
+  runSlots.arm(commandLine.on(given, "allowKey"), commandLine.on(given, "allowSignIn"))
   bootFlags.armSession(given)
   const asked = chosen == null ? askedModel(commandLine.text(given, "model")) : chosen.selector
   const effortWord = effortLadder.requestedLevel(commandLine.text(given, "effort") ?? "") ?? effortCommand.session()
@@ -68,6 +70,9 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
   seatShelf.sweep()
   const mode = permissionDoor.toolPermissionContext().mode
   runnerPorts.chose(target, selector, effortWord, mode, mode == "sovereign" || mode == "dontAsk")
+  if (processState.getSessionPermissionModeResolution()?.source == "mode-argument") {
+    runnerPorts.moded(mode)
+  }
   if (commandLine.on(given, "confine")) {
     toolExecution.confine()
   }
@@ -92,13 +97,15 @@ function badOptions(given: Map<string, string[]>, prompt: string | null): string
 function messageTypeOf(record: string, id: string): string uses files, clock {
   let found = ""
   historyParts.historyLinesBackwards(record, line => {
-    for (const row of transcriptDecode.decodeTranscriptBuffer(line).entries) {
-      if (rowGraph.uuidOf(row) == id) {
-        found = rowGraph.typeOf(row)
-        return true
-      }
+    if (!line.includes(id)) {
+      return false
     }
-    return false
+    const row = transcriptDecode.entry(line)
+    if (row == null || rowGraph.uuidOf(row) != id) {
+      return false
+    }
+    found = rowGraph.typeOf(row)
+    return true
   }) catch {
     return ""
   }
@@ -120,11 +127,12 @@ function restoredAlone(record: string, id: string): int uses files, shell, scree
     screen.error("No file checkpoint found for this message.")
     return 1
   }
-  const result = controlHandlers.restoreFiles(id, { dryRun: false, ownerKey: `rewind:${id}`, seat: "", filePath: null, undo: false }, "")
+  const result = controlHandlers.restoreFiles(id, { dryRun: false, ownerKey: `rewind:${id}`, filePath: null, undo: false }, "")
   if (!result.ok) {
     screen.error(`Failed to rewind: ${result.detail}`)
     return 1
   }
+  controlHandlers.tellFilesBack(record, id, result)
   screen.print(`Rewound files to message ${id}`)
   return 0
 }
@@ -161,24 +169,20 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   const sid = transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId()
   if (!seatTaken(given, record, resumeOf != null)) return 1
   processState.switchSession(sid)
+  const back = resumeOf == null ? null : chatReturns.comesBack(sid, record)
   warnAtBoot.warnAtBoot(false)
   startupProfiler.profileCheckpoint("run_session_ready")
   runnerRows.arm(sid, commandLine.on(given, "partial"))
   runnerRows.armHookRows()
-  if (resumeOf != null) {
-    resumeSnapshot.prime(record)
-    const past = claimSession.readHistory(record)
-    fileHistory.fileHistoryRestoreStateFromSnapshots(past.fileHistorySnapshots)
-    const history = past.history
-    runnerPorts.resumed(resumeOf)
-    runnerRows.resumedAt(claimSession.priorTurnCount(history))
-    const unusable = restoreRecordedModel.restoreRecordedModel(history, false)
+  if (back != null) {
+    const unusable = restoreRecordedModel.restoreRecordedModel(back.model, false)
     if (unusable != "") {
       sessionDoors.refuse(given, unusable, "load")
       return 1
     }
     const restoring = commandLine.text(given, "restoreFiles")
     if (restoring != null) {
+      runnerPorts.seated(sid, record, "")
       return restoredAlone(record, restoring)
     }
   }
@@ -206,7 +210,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
     runnerPorts.answersWith(schema)
   }
   if (prompt != null && prompt.trim() != "") {
-    runnerPorts.enqueue({ id: uuid.randomUUID(), kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], priority: "", at: clock.now(), literal: said != null && prompt == said })
+    turnDriver.beginsWith({ id: uuid.randomUUID(), kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], at: clock.now(), literal: said != null && prompt == said })
   }
   if (!input) {
     runnerPorts.closeInput()
@@ -227,7 +231,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   if (written != "rows") {
     return structuredIO.writeDocument(status)
   }
-  return status == 0 && !runnerRows.completed() ? 1 : status
+  return status == 0 ? runnerRows.exitCode() : status
 }
 
 function seatTaken(given: Map<string, string[]>, record: string, resuming: bool): bool uses files, clock, screen, random {
@@ -238,7 +242,7 @@ function seatTaken(given: Map<string, string[]>, record: string, resuming: bool)
 }
 
 function settingsSkipped(given: Map<string, string[]>): bool uses files, shell, screen, clock, random {
-  const lines = faultNotices.currentSettingsFaults().filter(fault => fault.severity == null).map(validation.settingsFaultLine)
+  const lines = faultNotices.currentSettingsFaults().filter(fault => fault.severity == null && !settings.heldForTrust(fault.file ?? "")).map(validation.settingsFaultLine)
   for (const line of lines) {
     warnAtBoot.warn(line)
   }
@@ -260,10 +264,12 @@ function startSessionServices() uses files, network, shell, clock, random, secre
   if (localCatalogue.isLocalModelId(selector)) {
     localDiscovery.refreshLocalDiscovery(false, clock.now())
   }
+  mnemeMoved.settled()
   defaultSystemPrompt.prepareRunnerSections(selector)
   projectConsent.prepareProjectConsent()
   wireProcess.wireProcess()
   contextCapsule.prepareOpeningProject()
+  fileHistory.prepareOpeningLook()
   lspActor.request()
   optionalAdapters.layOutCarriedBehind()
   if (!envUtils.isEnvTruthy(shell.env("MERCURY_BARE")) && !hooksConfigSnapshot.managedHooksOnly()) {
@@ -302,22 +308,17 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     }
     if (!seatTaken(given, record, commandLine.text(given, "resume") != null)) return 1
     processState.switchSession(pinned)
+    const resumes = commandLine.text(given, "resume") != null
+    const back = resumes || folders.exists(record) ? chatReturns.comesBack(pinned, record) : null
     if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1") {
-      crewIdentity.bootCrewIdentity(pinned, filesCwd.getCwd(""))
+      crewIdentity.bootBeside(pinned, filesCwd.getCwd(""))
     }
     runnerPorts.seated(pinned, record, commandLine.text(given, "title") ?? "")
     startSessionServices()
-    if (commandLine.text(given, "resume") != null) resumeSnapshot.prime(record)
-    const past = claimSession.readHistory(record)
-    fileHistory.fileHistoryRestoreStateFromSnapshots(past.fileHistorySnapshots)
-    const history = past.history
-    if (commandLine.text(given, "resume") != null) {
-      sessionCost.restoreCostStateForSession(pinned, record)
-      runnerPorts.resumed(pinned)
-      runnerRows.resumedAt(claimSession.priorTurnCount(history))
-      restoreRecordedModel.restoreRecordedModel(history, true)
+    if (back != null && resumes) {
+      restoreRecordedModel.restoreRecordedModel(back.model, true)
     }
-    sessionStart.runSessionStartHooks(history.length > 0 ? "resumed" : "new", pinned, runnerPorts.state().selector)
+    sessionStart.runSessionStartHooks(back?.any == true ? "resumed" : "new", pinned, runnerPorts.state().selector)
   } else if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1") {
     const born = processState.getSessionId()
     const record = transcriptsPaths.getTranscriptPathForSession(born)
@@ -342,7 +343,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   const status = turnDriver.drive(p)
   useChatSession.left(runnerPorts.state().record, status)
   const seated = runnerPorts.state().sessionId
-  if (seated != "") sessionStart.runSessionEndHooks("closed", seated)
+  if (seated != "") sessionStart.runSessionEndHooks("closed", seated, p)
   ownerLifecycle.disposeAllOwnersForShutdown()
   dapActor.reap()
   lspActor.reap()
@@ -350,10 +351,12 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   return status
 }
 
+const CLOUD_SEAT_LOOK_MS = 250
+
 function cloudSeatAsked(p: int, card: seatAsk.CloudSeatCardPlan, stopped: () => bool): seatAsk.CloudSeatAskOutcome uses clock {
   let params: Map<string, json.Value> = new Map()
   params.set("card", wirecore.parse(json.stringify(card)))
-  const answer = peer.requestUnless(p, sessionVerbs.runnerName("answerCloudSeatAsk"), { kind: "map", map: params }, stopped) catch {
+  const answer = peer.requestUnless(p, sessionVerbs.runnerName("answerCloudSeatAsk"), { kind: "map", map: params }, _ => stopped(), () => CLOUD_SEAT_LOOK_MS) catch {
     return { outcome: "no-screen", reason: seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL }
   }
   const status = wirecore.text(answer, "outcome")
@@ -361,7 +364,8 @@ function cloudSeatAsked(p: int, card: seatAsk.CloudSeatCardPlan, stopped: () => 
     return { outcome: "approved", reason: "" }
   }
   if (status == "declined") {
-    return { outcome: "declined", reason: wirecore.text(answer, "reason") ?? seatAsk.DECLINED }
+    const reason = wirecore.text(answer, "reason")
+    return { outcome: "declined", reason: reason != "" ? reason : seatAsk.DECLINED }
   }
   return { outcome: "no-screen", reason: seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL }
 }

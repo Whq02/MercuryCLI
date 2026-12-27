@@ -50,7 +50,7 @@ function viewportOn(mut w: sessionShapes.World, s: int, run: OpRun): OpDone uses
       return { result: browserActionText.moved(input.op, judged, answers), outcome: "failed" }
     }
     owners.approveWebOrigin(w, answers)
-    const credentials = cdp.field(parsed.request, "credentials")
+    const credentials = wirecore.at(parsed.request, "credentials")
     if (credentials != null) {
       if (!answers.startsWith("http")) {
         return { result: browserActionText.credentialsNeedWeb(answers), outcome: "failed" }
@@ -77,7 +77,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
     case "status":
       return readOps.statusOp(w, run)
     case "open":
-      return navigateOps.openOp(w, run)
+      return navigateOps.openOp(w, run, null)
     case "attach":
       return sessionOps.attachOp(w, run)
     case "click", "scroll", "select", "hover", "press": {
@@ -94,9 +94,6 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
           return pointerOps.selectOp(w, s, run)
         case "hover":
           return pointerOps.hoverOp(w, s, run)
-      }
-      if (!opsSchema.PRESS_KEYS.includes(input.key ?? "")) {
-        return { result: browserActionText.pressRefused(input.key ?? "", opsSchema.PRESS_KEYS), outcome: "failed" }
       }
       return pointerOps.pressOp(w, s, run)
     }
@@ -147,7 +144,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
       const s = owners.activeSession(w, run.tab)
       if (s >= 0) return viewportOn(w, s, run)
       if (opsPermissions.sendsByEmulation(input)) return noSession(w, run.tab)
-      const opened = navigateOps.openOp(w, { ...run, input: { ...input, url: null, width: null, height: null } })
+      const opened = navigateOps.openOp(w, { ...run, input: { ...input, url: null, width: null, height: null } }, null)
       const fresh = owners.activeSession(w, run.tab)
       if (opened.outcome == "failed" || fresh < 0) return opened
       const sized = viewportOn(w, fresh, { ...run, sessionAtEntry: fresh })
@@ -161,6 +158,20 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
         return noSession(w, run.tab)
       }
       return readOps.extractOp(w, s, run, input.selector ?? "body")
+    }
+    case "drag": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      return dragOp.dragOp(w, s, run)
+    }
+    case "script": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      return scriptOp.scriptOp(w, s, run)
     }
     case "console": {
       const s = owners.activeSession(w, run.tab)

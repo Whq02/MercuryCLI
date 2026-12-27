@@ -1,4 +1,3 @@
-const KNOWN_FAMILIES = ["anthropic", "openai", "zai", "moonshot", "deepseek", "xai", "meta", "openai-compat", "openrouter", "gemini", "huggingface", "local", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 
 function configuredDefaultProvider(): string | null uses files, shell {
   const raw = globalConfig.getGlobalConfig().defaultProvider
@@ -6,11 +5,11 @@ function configuredDefaultProvider(): string | null uses files, shell {
     return null
   }
   const trimmed = raw.trim()
-  return KNOWN_FAMILIES.includes(trimmed) ? trimmed : null
+  return modelRegistry.PROVIDER_ORDER.includes(trimmed) ? trimmed : null
 }
 
 function switchDefaultProvider(family: string): bool uses files, shell, clock, random, screen {
-  if (!KNOWN_FAMILIES.includes(family)) {
+  if (!modelRegistry.PROVIDER_ORDER.includes(family)) {
     return false
   }
   return signInLedger.recordSignIn(family, "operator-switch")
@@ -21,5 +20,5 @@ function defaultProviderWord(family: string): string {
 }
 
 function knownDefaultProviderFamilies(): string[] {
-  return KNOWN_FAMILIES
+  return modelRegistry.PROVIDER_ORDER
 }

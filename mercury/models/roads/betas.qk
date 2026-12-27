@@ -25,7 +25,7 @@ function getMergedBetas(model: string, subscriber: bool, isAgenticQuery: bool): 
     merged.push(betaHeaders.CODING_20250219_BETA_HEADER)
   }
   for (const header of processState.getSdkBetas() ?? []) {
-    added(merged, header)
+    strings.addOnce(merged, header)
   }
   return merged
 }
@@ -54,12 +54,6 @@ function filterAllowedSdkBetas(betas: string[]): string[] | null uses screen, se
 
 function isAgenticQuery(querySource: string): bool {
   return querySource.startsWith("main_thread") || querySource.startsWith("agent:") || querySource == "sdk" || querySource == "hook_agent" || querySource == "verification_agent"
-}
-
-function added(mut betas: string[], header: string) {
-  if (!betas.includes(header)) {
-    betas.push(header)
-  }
 }
 
 function modelSupportsTemperature(model: string): bool {

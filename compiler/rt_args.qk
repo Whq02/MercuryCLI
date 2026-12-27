@@ -187,7 +187,7 @@ function repeated(vars: block, at: int): bool {
 
 function same(left: block, right: block): bool {
   let i = 0
-  while (unit(left + i) != 61 && fold(unit(left + i)) == fold(unit(right + i))) {
+  while (unit(left + i) != 0 && unit(left + i) != 61 && fold(unit(left + i)) == fold(unit(right + i))) {
     i += 2
   }
   return unit(left + i) == 61 && unit(right + i) == 61

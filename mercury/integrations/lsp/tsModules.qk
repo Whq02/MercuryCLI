@@ -7,11 +7,6 @@ const JSX_PRESERVE = 1
 
 type Rule = { node: bool, typescript: bool, verbatim: bool, preserve: bool, configured: bool }
 
-function enabled(options: json.Value, name: string): bool {
-  const value = wirecore.at(options, name)
-  return value != null && value.kind == "bool" && value.bool
-}
-
 function rule(mut session: tsNative.Session, path: string): Rule uses shell, network, clock fails lspServerManager.LspError {
   const file = json.stringify(path)
   const snapshot = wirecore.number(tsNative.request(session, "createSnapshot", `{"openFiles":[${file}]}`), "snapshot")
@@ -21,8 +16,8 @@ function rule(mut session: tsNative.Session, path: string): Rule uses shell, net
   const resolution = wirecore.number(options, "moduleResolution")
   return {
     node: resolution < 0 ? NODE_MODULES.includes(wirecore.number(options, "module")) : NODE_RESOLUTIONS.includes(resolution),
-    typescript: enabled(options, "allowImportingTsExtensions") || enabled(options, "rewriteRelativeImportExtensions"),
-    verbatim: enabled(options, "verbatimModuleSyntax"),
+    typescript: wirecore.isTrue(options, "allowImportingTsExtensions") || wirecore.isTrue(options, "rewriteRelativeImportExtensions"),
+    verbatim: wirecore.isTrue(options, "verbatimModuleSyntax"),
     preserve: wirecore.number(options, "jsx") == JSX_PRESERVE,
     configured: wirecore.text(project, "configFileName") != ""
   }

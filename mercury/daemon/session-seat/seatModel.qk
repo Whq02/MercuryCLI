@@ -22,10 +22,6 @@ function unparkModel(rec: concourseRecord.ConcourseWorkerRecordV1) uses files, s
   })
 }
 
-function signOutsOf(model: string): int | null uses files, shell, secrets fails NotYet {
-  return providerUsage.choiceSignOuts(model)
-}
-
 function stampOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1, model: string, signOuts: int | null) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
   concourseStore.updateConcourseWorkers(held => {
     let workers = held
@@ -39,9 +35,9 @@ function stampOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1, model: stri
 
 function landModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string, settle: bool, served: string | null) uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
   daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setModel")} applied: ${rec.runnerId} \u{2192} ${model}`)
-  const signOuts = signOutsOf(model)
+  const signOuts = providerUsage.choiceSignOuts(model)
   seatState.modelLanded(rec.runnerId, rec.modelKey, model, served, settle, clock.now())
-  roster.patchSeatModel(rec.runnerId, model, signOuts)
+  retarget.patchSeatModel(rec.runnerId, model, signOuts)
   stampOnRecord(rec, model, signOuts)
   seatFacts.publishSeatFacts(rec.runnerId)
 }
@@ -74,15 +70,15 @@ function liveSwitchReceipt(rec: concourseRecord.ConcourseWorkerRecordV1, model: 
 
 function respawnOnModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
   const row = roster.list().find(j => j.short == rec.runnerId)
-  const validated = workerModels.validateWorkerModelChoice(model, "session", windowEnvironments.runnerEnvironment(rec.sessionId) == null ? "agent" : "other-accounts")
+  const validated = workerModels.validateWorkerModelChoice(model, "session", windowEnvironments.onOtherAccounts(rec.sessionId) ? "other-accounts" : "agent")
   if (!validated.ok) {
     return { outcome: "refused", detail: `${goneRunnerWords(rec, row?.outcome)} and cannot restart on ${model}: ${admit.modelRefusalWords(validated)}`, respawned: false }
   }
   const name = engineModel.getMarketingNameForModel(model) ?? model
   if (row != null && row.outcome == null && row.state == "spawning") {
-    const signOuts = signOutsOf(model)
+    const signOuts = providerUsage.choiceSignOuts(model)
     seatState.modelLanded(rec.runnerId, rec.modelKey, model, null, false, clock.now())
-    roster.patchSeatModel(rec.runnerId, model, signOuts)
+    retarget.patchSeatModel(rec.runnerId, model, signOuts)
     stampOnRecord(rec, model, signOuts)
     const receipt = `${goneRunnerWords(rec, row.outcome)} \u{2014} restarting on ${name}`
     daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setModel")} rides the respawn: ${rec.runnerId} \u{2192} ${model} (${receipt})`)
@@ -161,7 +157,7 @@ function setSessionModel(sessionId: string, model: string, words: string | null,
   if (rec == null) {
     return { outcome: "refused", detail: "unknown-session: no live worker record owns this session", respawned: false }
   }
-  if (rec.modelKey == model && rec.modelSignOuts == signOutsOf(model) && rec.pendingModelKey == null) {
+  if (rec.modelKey == model && rec.modelSignOuts == providerUsage.choiceSignOuts(model) && rec.pendingModelKey == null) {
     return { outcome: "noop", detail: `already on ${model}`, respawned: false }
   }
   const gone = rec.pid != null && !workerIdentity.workerPidAlive(rec)

@@ -22,7 +22,7 @@ function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network
     if (text == null) {
       continue
     }
-    const found = devinCliCredentials.topLevelStrings(text ?? "")
+    const found = devinCliCredentials.topLevelStrings(text)
     if (found == null) {
       fail slotSignIn.Failed { message: `The Devin CLI's login at ${file} is not TOML that Mercury can read.` }
     }
@@ -41,10 +41,6 @@ function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network
     return { accessToken: key }
   }
   fail slotSignIn.Failed { message: `Mercury found no Devin CLI login in ${named.join(", ")}: run \`devin auth login\`, then choose this again.` }
-}
-
-function paths(env: Map<string, string>, home: string, windows: bool): string[] {
-  return devinCliCredentials.credentialPaths(env, home, windows)
 }
 
 function keep(login: slotSignIn.Login): string uses files, shell, clock, random, screen, secrets fails shell.NotStarted {

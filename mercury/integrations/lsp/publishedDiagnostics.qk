@@ -1,10 +1,10 @@
 const DIAGNOSTIC_CAP_PER_FILE = 200
 const PUBLISH_DELAY_MS = 150
 
-type Pull = { uri: string, version: int, generation: int, at: clock.Awake }
+type Pull = { uri: string, version: int, generation: int, at: clock.Awake, waited: bool }
 
 function pullPublishes(s: lspServerManager.Server): bool {
-  return s.config.pullIsPush || s.pullRegistrations.length > 0
+  return s.config.pullIsPush || s.pullRegistrations.length > 0 || !s.pushed && !projectCheck.tells(s) && wirecore.at(s.capabilities, "diagnosticProvider") != null
 }
 
 function registered(mut w: lspServerManager.World, i: int, id: string, on: bool) {
@@ -64,11 +64,20 @@ function pullNow(mut w: lspServerManager.World, paths: string[], pulledAlready: 
 }
 
 function pulling(w: lspServerManager.World, servers: int[]): bool {
-  return servers.some(i => w.servers[i].pullsInFlight.size > 0)
+  return servers.some(i => w.servers[i].pullsInFlight.values().some(pull => !pull.waited))
+}
+
+function unanswered(mut w: lspServerManager.World, servers: int[]) {
+  for (const i of servers) {
+    for (const [id, pull] of w.servers[i].pullsInFlight) {
+      w.servers[i].pullsInFlight.set(id, { ...pull, waited: true })
+    }
+    w.servers[i].silent += 1
+  }
 }
 
 function changed(mut w: lspServerManager.World, i: int, uri: string) uses clock {
-  if (pullPublishes(w.servers[i]) && !w.servers[i].confined) {
+  if (pullPublishes(w.servers[i]) && !w.servers[i].confined && !lspServerInstance.loading(w.servers[i])) {
     w.servers[i].publications.set(uri, clock.awake() + PUBLISH_DELAY_MS)
   }
 }
@@ -85,19 +94,22 @@ function sendDue(mut w: lspServerManager.World, i: int) uses shell, network, clo
     }
     w.servers[i].publications.delete(uri)
     const doc = lspServerManager.tracking(w, uri, name)
-    if (doc == null || doc.openGeneration != w.servers[i].generation || !pullable(w.servers[i])) {
+    if (doc == null || doc.openGeneration != w.servers[i].generation || !pullable(w.servers[i]) || coldWrites.holds(w, name, uri)) {
       continue
     }
-    const id = lspClient.post(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
-    w.servers[i].pullsInFlight.set(id, { uri, version: doc.version, generation: doc.openGeneration, at: now })
+    request(w, i, uri, doc, now)
   }
+}
+
+function request(mut w: lspServerManager.World, i: int, uri: string, doc: lspServerManager.Tracking, at: clock.Awake) uses shell, network, clock {
+  const id = lspClient.post(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
+  w.servers[i].pullsInFlight.set(id, { uri, version: doc.version, generation: doc.openGeneration, at, waited: doc.quiet })
 }
 
 function publish(mut w: lspServerManager.World, i: int, uri: string, version: int, items: json.Value[]) uses files, shell, clock {
   const name = w.servers[i].name
   const file: diagnosticTracking.DiagnosticFile = { uri: hostPaths.documentPath(uri), diagnostics: convertDiagnostics(items) }
-  lspDiagnosticRegistry.recordPublishedReport(w, name, file, version)
-  lspDiagnosticRegistry.registerPendingLSPDiagnostic(w, name, [file], version)
+  lspDiagnosticRegistry.takePublished(w, name, file, version)
 }
 
 function received(mut w: lspServerManager.World, i: int, id: int, result: json.Value): bool uses files, shell, clock {
@@ -106,10 +118,12 @@ function received(mut w: lspServerManager.World, i: int, id: int, result: json.V
     return false
   }
   w.servers[i].pullsInFlight.delete(id)
+  w.servers[i].slowest = math.max(w.servers[i].slowest, clock.awake() - pull.at)
   w.servers[i].hangs = 0
+  w.servers[i].silent = 0
   const doc = lspServerManager.tracking(w, pull.uri, w.servers[i].name)
-  if (doc != null && doc.openGeneration == pull.generation && doc.version == pull.version && wirecore.text(result, "kind") == "full") {
-    const report = lspServerInstance.sourced(w.servers[i].config.diagnosticSource, result)
+  if (doc != null && !doc.quiet && doc.openGeneration == pull.generation && doc.version == pull.version && wirecore.text(result, "kind") == "full") {
+    const report = lspServerInstance.sourced(w.servers[i].config, result)
     publish(w, i, pull.uri, pull.version, wirecore.list(report, "items"))
   }
   return true
@@ -171,15 +185,19 @@ function onPublish(mut w: lspServerManager.World, serverName: string, params: js
   const file: diagnosticTracking.DiagnosticFile = { uri: hostPaths.documentPath(uri), diagnostics: convertDiagnostics(list) }
   const version = wirecore.at(params, "version")
   const v = version != null && version.kind == "int" ? version : -1
-  lspDiagnosticRegistry.recordPublishedReport(w, serverName, file, v)
-  lspDiagnosticRegistry.registerPendingLSPDiagnostic(w, serverName, [file], v)
+  const i = lspServerManager.find(w, serverName)
+  if (i >= 0 && (file.diagnostics.length > 0 || lspServerManager.isTrackedCurrent(w, uri, i))) {
+    w.servers[i].pushed = true
+    w.servers[i].silent = 0
+  }
+  lspDiagnosticRegistry.takePublished(w, serverName, file, v)
 }
 
-function pullServersOf(w: lspServerManager.World, path: string): int[] uses files {
+function pullServersOf(mut w: lspServerManager.World, path: string): int[] uses files, shell, clock {
   let out: int[] = []
   for (const i of lspServerManager.getServersForFile(w, path)) {
     const s = w.servers[i]
-    if (pullPublishes(s) && s.state == "running" && pullable(s)) {
+    if (pullPublishes(s) && s.state == "running" && pullable(s) && !lspServerInstance.loading(s)) {
       out.push(i)
     }
   }

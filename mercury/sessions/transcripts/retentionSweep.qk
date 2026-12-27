@@ -1,30 +1,72 @@
 const DEFAULT_RETENTION_DAYS = 30
+const DAYS_FILE = "retention-days"
+const ALL_DAYS = 9223372036854775807
 const SCAN_CHUNK_BYTES = 4194304
 const SCAN_CARRY_BYTES = 1024
 const FILE_HISTORY_MAX_BYTES = 524288000
-const BLOB_DIR = regex.compile("tool-results[/\\\\]+([A-Za-z0-9_.-]+)", "")
+const BLOB_DIR = regex.compile("tool-results[/\\\\]+([A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*)", "")
 
 type SweepResult = { messages: int, errors: int }
 
 type HistoryDirectory = { path: string, bytes: int, modified: int }
 
-type FileHistoryStorage = { bytes: int, limit: int, sessions: int }
+type FileHistoryStorage = { bytes: int, limit: int }
+
+function daysIn(value: json.Value): int {
+  return value != null && value.kind == "int" ? value.int : DEFAULT_RETENTION_DAYS
+}
 
 function retentionWindowDays(): int uses files, shell {
-  const records = wirecore.at(settings.getInitialSettings(), "records")
-  const days = wirecore.at(records, "retentionDays")
-  return days != null && days.kind == "int" ? days.int : DEFAULT_RETENTION_DAYS
+  return daysIn(settings.ownWord(["records", "retentionDays"]))
+}
+
+function daysOfThisProject(): int uses files, shell {
+  return daysIn(wirecore.at(wirecore.at(settings.getInitialSettings(), "records"), "retentionDays"))
+}
+
+function noteDaysOfThisProject() uses files, shell {
+  const store = processState.isSessionPersistenceDisabled() ? null : sessionStoragePortable.getProjectDir(filesCwd.getOriginalCwd())
+  if (store == null || daysUnread()) {
+    return
+  }
+  const days = daysOfThisProject()
+  const said = days == retentionWindowDays() ? null : days
+  if (said == daysBeside(store)) {
+    return
+  }
+  const path = paths.join(filesPath.style(), store, DAYS_FILE)
+  if (said == null) {
+    files.remove(path) catch {}
+    return
+  }
+  folders.make(store) catch {}
+  files.write(path, `${said}\n`) catch {}
+}
+
+function daysBeside(store: string): int | null uses files {
+  const text = files.read(paths.join(filesPath.style(), store, DAYS_FILE)) catch {
+    files.NotFound => return null
+    files.Denied => return ALL_DAYS
+  }
+  const days = parseInt(text.trim())
+  return days == null || days < 0 ? ALL_DAYS : days
+}
+
+function cutoffIn(store: string, ownCutoffMs: int): int uses files, shell, clock {
+  const days = daysBeside(store)
+  return days == null ? ownCutoffMs : retentionRule.cutoffMs(days)
 }
 
 function transcriptWritingOff(): bool uses files, shell {
-  return retentionWindowDays() == 0
+  return daysOfThisProject() == 0
+}
+
+function daysUnread(): bool uses files, shell {
+  return settings.getSettingsWithErrors().errors.length > 0 && settings.rawSettingsContainsKey("records.retentionDays")
 }
 
 function retentionCutoffMs(): int | null uses files, shell, clock {
-  if (settings.getSettingsWithErrors().errors.length > 0 && settings.rawSettingsContainsKey("records.retentionDays")) {
-    return null
-  }
-  return retentionRule.cutoffMs(retentionWindowDays())
+  return daysUnread() ? null : retentionRule.cutoffMs(retentionWindowDays())
 }
 
 function modifiedMs(path: string): int | null uses files {
@@ -37,10 +79,6 @@ function modifiedMs(path: string): int | null uses files {
 function olderThan(path: string, cutoffMs: int): bool uses files {
   const at = modifiedMs(path)
   return at != null && at < cutoffMs
-}
-
-function removeEmpty(path: string) uses files {
-  files.remove(path) catch {}
 }
 
 function unlinkIfOld(path: string, cutoffMs: int, mut result: SweepResult) uses files, shell, clock, random, screen {
@@ -114,7 +152,7 @@ function sweepResults(resultsDir: string, entries: files.Entry[], referenced: Se
         }
       }
       if (blobsStale) {
-        removeEmpty(path)
+        quietly.remove(path)
       }
     } else if (entry.kind == "file") {
       unlinkIfOld(path, cutoffMs, result)
@@ -122,7 +160,7 @@ function sweepResults(resultsDir: string, entries: files.Entry[], referenced: Se
   }
 }
 
-function sweepOldSessionFiles(cutoffMs: int): SweepResult uses files, shell, clock, random, screen {
+function sweepOldSessionFiles(ownCutoffMs: int): SweepResult uses files, shell, clock, random, screen {
   let result: SweepResult = { messages: 0, errors: 0 }
   const projectsDir = transcriptsPaths.getProjectsDir()
   if (projectsDir == null) {
@@ -136,7 +174,9 @@ function sweepOldSessionFiles(cutoffMs: int): SweepResult uses files, shell, clo
       continue
     }
     const projectPath = paths.join(filesPath.style(), projectsDir, project.name)
+    const cutoffMs = cutoffIn(projectPath, ownCutoffMs)
     const projectStale = olderThan(projectPath, cutoffMs)
+    let kin: recordKin.Kin | null = null
     const entries = files.list(projectPath) catch (e) {
       debugLog.logForDebugging(`cleanup: ${projectPath} could not be read: ${e}`, "error")
       result.errors += 1
@@ -150,28 +190,39 @@ function sweepOldSessionFiles(cutoffMs: int): SweepResult uses files, shell, clo
         const resultsStale = olderThan(resultsDir, cutoffMs)
         const listed = files.list(resultsDir) catch {
           if (sessionStale) {
-            removeEmpty(sessionDir)
+            recordKin.removeSpent(sessionDir)
           }
           continue
         }
-        const referenced = referencedBlobDirs(paths.join(filesPath.style(), projectPath, `${entry.name}.jsonl`), cutoffMs) catch (e) {
+        const record = paths.join(filesPath.style(), projectPath, `${entry.name}.jsonl`)
+        let referenced = referencedBlobDirs(record, cutoffMs) catch (e) {
           debugLog.logForDebugging(`cleanup: the record of ${sessionDir} could not be read: ${e}`, "error")
           result.errors += 1
           continue
         }
+        if (referenced == null) {
+          const known = kin ?? recordKin.kinIn(projectPath)
+          kin = known
+          for (const other of recordKin.kinOf(known, [...recordKin.birthsOf(record), ...recordKin.birthsLeftIn(sessionDir)], entry.name)) {
+            const names = referencedBlobDirs(paths.join(filesPath.style(), projectPath, `${other}.jsonl`), cutoffMs) catch {
+              continue
+            }
+            referenced = names == null ? referenced : new Set([...(referenced?.keys() ?? []), ...names.keys()])
+          }
+        }
         sweepResults(resultsDir, listed, referenced, cutoffMs, result)
         if (resultsStale) {
-          removeEmpty(resultsDir)
+          quietly.remove(resultsDir)
         }
         if (sessionStale) {
-          removeEmpty(sessionDir)
+          recordKin.removeSpent(sessionDir)
         }
       } else if (entry.kind == "file" && entry.name.endsWith(".cast")) {
         unlinkIfOld(paths.join(filesPath.style(), projectPath, entry.name), cutoffMs, result)
       }
     }
     if (projectStale) {
-      removeEmpty(projectPath)
+      quietly.remove(projectPath)
     }
   }
   return result
@@ -192,7 +243,7 @@ function sweepAgedDirectories(root: string, cutoffMs: int): SweepResult uses fil
       result.messages += 1
     }
   }
-  removeEmpty(root)
+  quietly.remove(root)
   return result
 }
 
@@ -247,19 +298,54 @@ function fileHistoryStorage(): FileHistoryStorage uses files, shell {
   for (const dir of directories) {
     bytes += dir.bytes
   }
-  return { bytes, limit: FILE_HISTORY_MAX_BYTES, sessions: directories.length }
+  return { bytes, limit: FILE_HISTORY_MAX_BYTES }
+}
+
+function chatRecords(): Map<string, string> | null uses files, shell {
+  let records: Map<string, string> = new Map()
+  const style = filesPath.style()
+  const root = transcriptsPaths.getProjectsDir() ?? ""
+  const projects: files.Entry[] = files.list(root) catch {
+    files.NotFound => return records
+    files.Denied => return null
+  }
+  for (const project of projects) {
+    if (project.kind == "file") {
+      continue
+    }
+    const folder = paths.join(style, root, project.name)
+    const entries: files.Entry[] = files.list(folder) catch {
+      files.NotFound => continue
+      files.Denied => return null
+    }
+    for (const entry of entries) {
+      if (entry.kind == "file" && entry.name.endsWith(".jsonl")) {
+        records.set(entry.name.slice(0, entry.name.length - 6), paths.join(style, folder, entry.name))
+      }
+    }
+  }
+  return records
+}
+
+function countsFrom(records: Map<string, string>, chat: string, at: int, cutoffMs: int): int uses files, shell, clock {
+  const record = records.get(chat)
+  return record == null ? at : max(at, modifiedMs(record) ?? 0) + cutoffMs - cutoffIn(paths.dirname(filesPath.style(), record), cutoffMs)
 }
 
 function sweepOldFileHistoryBackups(home: string, cutoffMs: int): SweepResult uses files, shell, clock, random, screen {
-  let result = sweepAgedDirectories(paths.join(filesPath.style(), home, "file-history"), cutoffMs)
+  let result: SweepResult = { messages: 0, errors: 0 }
   const directories = fileHistoryDirectories(home)
+  const chats = chatRecords()
+  if (chats == null) {
+    return result
+  }
   let totalBytes = 0
   for (const dir of directories) {
     totalBytes += dir.bytes
   }
   for (const dir of directories) {
-    if (totalBytes <= FILE_HISTORY_MAX_BYTES) {
-      break
+    if (totalBytes <= FILE_HISTORY_MAX_BYTES && countsFrom(chats, paths.basename(filesPath.style(), dir.path), dir.modified / 1000000, cutoffMs) >= cutoffMs) {
+      continue
     }
     folders.remove(dir.path)
     totalBytes -= dir.bytes
@@ -286,8 +372,11 @@ function sweepOldMessageFilesInBackground(): SweepResult uses files, shell, cloc
   total = added(total, sweepOldFileHistoryBackups(home, cutoffMs))
   total = added(total, sweepAgedDirectories(paths.join(filesPath.style(), home, "session-env"), cutoffMs))
   total = added(total, sweepOldDebugFiles(home, cutoffMs))
-  imageStore.cleanupOldImageCaches(cutoffMs)
-  pasteStore.sweepOldPastes(home, cutoffMs, promptHistory.historyPasteHashes())
-  total.messages += worktree.cleanupStaleCrewmateWorktrees(cutoffMs)
+  pasteStore.sweepOldPastes(home, cutoffMs, promptHistory.historyPasteHashes(home))
+  total.messages += worktree.cleanupStaleCrewmateWorktrees()
+  const chats = chatRecords()
+  if (chats != null) {
+    total.messages += concourseWorktrees.endRestedWorktrees((chat, at) => countsFrom(chats, chat, at, cutoffMs) >= cutoffMs)
+  }
   return total
 }

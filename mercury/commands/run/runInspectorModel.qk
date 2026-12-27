@@ -103,29 +103,3 @@ function buildBootRecoveryRow(recovery: recoveryOrchestrator.BootRecoveryState):
   }
   return { section: "RECOVERY", line: line.text, detail, tone: line.tone == "ok" ? "ok" : line.tone == "warn" ? "warn" : "neutral" }
 }
-
-function buildRunCapsuleLine(snapshot: runKernel.RunSnapshot | null): string | null {
-  if (snapshot == null || !snapshot.substantive) {
-    return null
-  }
-  if (snapshot.lifecycle == "completed" || snapshot.lifecycle == "cancelled") {
-    return null
-  }
-  const done = snapshot.deliverables.filter(d => d.state == "done").length
-  let parts: string[] = [`run ${snapshot.lifecycle}`, snapshot.phase]
-  if (snapshot.deliverables.length > 0) {
-    parts.push(`${done}/${snapshot.deliverables.length}`)
-  }
-  const blocker = snapshot.blocker
-  if (blocker != null) {
-    parts.push(`BLOCKED: ${glyphs.truncateToWidth(blocker.description, 40)}`)
-  } else if (snapshot.nextAction != "") {
-    parts.push(`next: ${glyphs.truncateToWidth(snapshot.nextAction, 48)}`)
-  } else if (snapshot.lastAction != "") {
-    parts.push(glyphs.truncateToWidth(snapshot.lastAction, 48))
-  }
-  if (snapshot.unresolvedBadEffects > 0) {
-    parts.push(`${snapshot.unresolvedBadEffects}!`)
-  }
-  return parts.join(itemGap.GAP)
-}

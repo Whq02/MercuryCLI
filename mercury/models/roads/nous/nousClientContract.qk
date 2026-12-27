@@ -32,10 +32,6 @@ type NousClientPeek = { kind: "read" | "skipped", why: string, answer: NousClien
 
 type Source = { ok: bool, text: string, words: string }
 
-function isoDay(ms: int): string {
-  return (dates.format(ms) ?? "").slice(0, 10)
-}
-
 function nousClientContractPath(): string | null uses files, shell {
   const folder = settings.home()
   if (folder == null) {
@@ -90,13 +86,13 @@ function writeNousClientRecord(next: NousClientRecord): bool uses files, shell {
   const record: NousClientRecord = { ...next, version: 1 }
   const body = `${json.stringify(record)}\n`
   try {
-    files.write(path, body)
+    files.bufferedWrite(path, body)
     return true
   } catch (e: Denied | NotFound) {
   }
   try {
     files.mkdir(folder)
-    files.write(path, body)
+    files.bufferedWrite(path, body)
   } catch (e: Denied | NotFound) {
     return false
   }
@@ -106,7 +102,7 @@ function writeNousClientRecord(next: NousClientRecord): bool uses files, shell {
 function presentedNousClient(): NousClientPresented uses files, shell {
   const learned = readNousClientRecord().learned
   if (learned != null && clientContractLearned.compareClientContractVersions(learned.release, NOUS_CLIENT_CONTRACT_RELEASE) > 0) {
-    return { clientId: learned.clientId, scope: learned.scope, release: learned.release, source: "learned", asOf: isoDay(learned.learnedAtMs) }
+    return { clientId: learned.clientId, scope: learned.scope, release: learned.release, source: "learned", asOf: instants.day(learned.learnedAtMs) }
   }
   return { clientId: NOUS_PORTAL_CLIENT_ID, scope: NOUS_PORTAL_SIGNIN_SCOPE, release: NOUS_CLIENT_CONTRACT_RELEASE, source: "constant", asOf: NOUS_CLIENT_CONTRACT_AS_OF }
 }
@@ -204,7 +200,7 @@ function peekNousClient(): NousClientPeek uses files, shell, network, clock {
   const fresh = readNousClientRecord()
   const facts = answer.facts
   if (!answer.ok || facts == null) {
-    writeNousClientRecord({ ...fresh, lastFailure: { atMs: clock.now(), words: answer.words.slice(0, 256) } })
+    writeNousClientRecord({ ...fresh, lastFailure: { atMs: clock.now(), words: utf8.slice(answer.words, 0, 256) } })
     return { kind: "read", why: "", answer, learned: false }
   }
   const held = fresh.learned

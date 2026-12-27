@@ -1,18 +1,18 @@
 const FRAME_CAP_BYTES = 16777216
-const ACCEPT_BEAT_MS = 250
-const SOCKET_BEAT_MS = 20
-const DOOR_BEAT_MS = 250
-const HOLDS_LOOK_MS = 1000
+const FIRST_DIRECTORY_LOOK_MS = 250
 const FIRST_DIRECTORY_WITHIN_MS = 3000
 const JUDGED_AT_ONCE = 4
 const WAITING_AT_MOST = 32
 const SEND_WITHIN_MS = 30000
 const END_WAIT_MS = 3000
 const NOT_FINISHED = "A part of the phone\u{2019}s door did not finish closing."
+const DOWN_FRAME = "{\"kind\":\"down\"}"
+const DOWN_CLOSE_WAIT_MS = 2000
+const DOWN_LOOKS_EVERY_MS = 30000
 
 type Machine = { id: string, name: string }
 
-type Opened = { kind: "opened", port: int } | { kind: "taken", port: int } | { kind: "failed", why: string }
+type Opened = { kind: "opened" } | { kind: "taken" } | { kind: "failed", why: string }
 
 let running = false
 let ending = false
@@ -33,6 +33,8 @@ let finished: int[] = []
 let served = 0
 let checkingVoice = false
 let lost = ""
+let down = false
+let roused = false
 
 door function begin(at: string, recordId: string, machineName: string, listening: int, onPort: int) {
   running = true
@@ -58,6 +60,11 @@ door function isOpen(): bool {
   return running && !ending
 }
 
+door function openFor(ticket: int): bool {
+  jobs.heeds(ticket)
+  return running && !ending
+}
+
 door function stopping(): bool {
   return ending || !running
 }
@@ -67,9 +74,29 @@ door function stop() {
 }
 
 door function closed() {
+  phoneApp.letGo("closed")
   running = false
   ending = false
   listener = -1
+  down = false
+}
+
+door function downBegan() {
+  down = true
+  roused = false
+}
+
+door function isDown(): bool {
+  return down
+}
+
+door function rouse() {
+  roused = true
+}
+
+door function rousedFor(ticket: int): bool {
+  jobs.heeds(ticket)
+  return roused
 }
 
 door function listenerOf(): int {
@@ -104,7 +131,8 @@ door function phonesPaired(count: int) {
   paired = count
 }
 
-door function pairedCount(): int {
+door function pairedCount(ticket: int = 0): int {
+  jobs.heeds(ticket)
   return paired
 }
 
@@ -147,10 +175,6 @@ door function lostBecause(why: string) {
   }
 }
 
-door function lostWhy(): string {
-  return lost
-}
-
 door function judgeTurn(): "judge" | "wait" | "busy" {
   if (judging < JUDGED_AT_ONCE) {
     judging += 1
@@ -176,14 +200,16 @@ door function judged() {
   judging -= 1
 }
 
-door function holdsDue(): bool {
+door function holdsDue(everyMs: int): bool {
   const now = clock.mark()
   const last = lastHoldsLook
-  if (last == null || now - last >= HOLDS_LOOK_MS) {
-    lastHoldsLook = now
-    return true
+  const left = last == null ? 0 : max(0, last + everyMs - now)
+  doorClock.within(left > 0 ? left : everyMs)
+  if (left > 0) {
+    return false
   }
-  return false
+  lastHoldsLook = now
+  return true
 }
 
 door function spawnConnection(fd: int, doorPort: int) uses files, shell, screen, network, clock, random, secrets {
@@ -215,9 +241,24 @@ door function voiceChecked(serial: int) {
   settle(serial)
 }
 
-door function spawnBeat() uses files, shell, screen, network, clock, random, secrets {
+door function spawnLook() uses files, shell, network, clock {
   served += 1
-  serving.set(served, jobs.kept(spawn beat()))
+  serving.set(served, jobs.kept(spawn lookAway(served)))
+}
+
+function lookAway(serial: int): int uses files, shell, network, clock {
+  reach.refresh(reach.current() == null)
+  lookedAway(serial)
+  return serial
+}
+
+door function lookedAway(serial: int) {
+  settle(serial)
+}
+
+door function spawnBeat(stoodBeside: bool) uses files, shell, screen, network, clock, random, secrets {
+  served += 1
+  serving.set(served, jobs.kept(spawn beat(stoodBeside)))
 }
 
 door function spawnAccept(listening: int) uses files, shell, screen, network, clock, random, secrets {
@@ -238,6 +279,7 @@ door function reaped(token: int) uses files, shell, screen, network, clock, rand
 }
 
 function reap() uses files, shell, screen, network, clock, random, secrets {
+  phoneApp.letGo("idle")
   for (const token of settledTokens()) {
     reaped(token)
   }
@@ -247,7 +289,7 @@ function accepting(listening: int): int uses files, shell, screen, network, cloc
   const doorPort = portOf()
   while (isOpen()) {
     try {
-      spawnConnection(network.accept(listening, ACCEPT_BEAT_MS), doorPort)
+      spawnConnection(network.accept(listening, doorClock.LONGEST_MS), doorPort)
     } catch (e: network.TimedOut) {
       reap()
     } catch (e: network.Closed) {
@@ -261,20 +303,41 @@ function accepting(listening: int): int uses files, shell, screen, network, cloc
   return 0
 }
 
-function beat(): int uses files, shell, screen, network, clock, random, secrets {
+function beat(initial: bool): int uses files, shell, screen, network, clock, random, secrets {
+  let stoodBeside = initial
   while (isOpen()) {
-    const now = clock.now()
-    if (openForMs() >= FIRST_DIRECTORY_WITHIN_MS || chatWatch.ready()) {
-      machine.firstDirectory()
+    const ticket = jobs.signal()
+    doorClock.begins()
+    const needed = pairedCount(ticket) > 0
+    if (stoodBeside != needed) {
+      if (needed) {
+        downDoor.standsBeside(folderOf())
+      } else {
+        downDoor.leaves(folderOf())
+      }
+      stoodBeside = needed
     }
-    directory.beat(now)
+    if (!machine.directoryIsOut()) {
+      if (openForMs() >= FIRST_DIRECTORY_WITHIN_MS || chatWatch.ready()) {
+        machine.firstDirectory()
+      } else {
+        doorClock.within(FIRST_DIRECTORY_LOOK_MS)
+      }
+    }
+    signInLedger.heeded(ticket)
+    directory.beat(clock.now(), catalogueEpoch.heeded(ticket))
+    phoneReadings.beat(clock.now())
     if (reach.idleDue()) {
-      reach.glance()
+      spawnLook()
     }
-    if (holdsDue()) {
+    if (hold.anyHeld() && holdsDue(hold.looksEvery())) {
       hold.look()
     }
-    pace.beat(DOOR_BEAT_MS, "the phone door's beat while it is open")
+    chatKnown.beat()
+    chatWatch.letGo()
+    parts.letGo()
+    screenWatch.beat()
+    pace.within(ticket, doorClock.rests(ticket), "the phone\u{2019}s door rests until a part of it asks for its beat")
   }
   return 0
 }
@@ -282,6 +345,14 @@ function beat(): int uses files, shell, screen, network, clock, random, secrets 
 door function openForMs(): int {
   const since = openSince
   return since == null ? 0 : clock.mark() - since
+}
+
+function verdictOn(doorPort: int, peerPort: int): doorFence.Judged uses files, shell, clock {
+  try {
+    return doorFence.judge(doorPort, peerPort)
+  } finally {
+    judged()
+  }
 }
 
 function judgedConnection(fd: int, doorPort: int): requests.Admitted | null uses files, shell, screen, network, clock, random, secrets {
@@ -297,8 +368,7 @@ function judgedConnection(fd: int, doorPort: int): requests.Admitted | null uses
       turn = "judge"
     }
   }
-  const verdict = doorFence.judge(doorPort, peer.port)
-  judged()
+  const verdict = verdictOn(doorPort, peer.port)
   if (verdict.kind == "refused") {
     listener.refuse(fd, "403 Forbidden", verdict.words, peer.port)
     return null
@@ -307,14 +377,22 @@ function judgedConnection(fd: int, doorPort: int): requests.Admitted | null uses
 }
 
 function connection(fd: int, doorPort: int, serial: int): int uses files, shell, screen, network, clock, random, secrets {
-  const admitted = judgedConnection(fd, doorPort)
-  if (admitted == null) {
+  let closed = false
+  try {
+    const admitted = judgedConnection(fd, doorPort)
+    closed = admitted == null
+    if (admitted != null) conversed(fd, admitted)
+  } finally {
+    if (!closed) network.close(fd)
     settle(serial)
-    return serial
   }
+  return serial
+}
+
+function conversed(fd: int, admitted: requests.Admitted) uses files, shell, screen, network, clock, random, secrets {
   let w = listener.wire(fd)
   while (isOpen()) {
-    const read = listener.readRequest(w, listener.KEEP_ALIVE_MS, requests.BODY_CAP_BYTES, () => stopping())
+    const read = listener.readRequest(w, listener.KEEP_ALIVE_MS, requests.BODY_CAP_BYTES, ticket => openFor(ticket))
     if (read.kind == "ended") {
       break
     }
@@ -324,7 +402,11 @@ function connection(fd: int, doorPort: int, serial: int): int uses files, shell,
     }
     const r = read.request
     if ((listener.one(r, "upgrade") ?? "").toLowerCase() == "websocket" || listener.present(r, "upgrade")) {
-      upgraded(w, r, admitted)
+      if (isDown()) {
+        downUpgraded(w, r, admitted)
+      } else {
+        upgraded(w, r, admitted)
+      }
       break
     }
     let answer = requests.answer(r, admitted)
@@ -335,16 +417,13 @@ function connection(fd: int, doorPort: int, serial: int): int uses files, shell,
       break
     }
   }
-  network.close(fd)
-  settle(serial)
-  return serial
 }
 
 function upgraded(w: listener.Wire, r: listener.Request, admitted: requests.Admitted) uses files, shell, screen, network, clock, random, secrets {
   const refusal = doorSocket.refusalOf(r)
   if (refusal != null) {
     try {
-      network.send(w.fd, doorSocket.refusalBytes(refusal).bytes(), SEND_WITHIN_MS)
+      network.sendText(w.fd, doorSocket.refusalBytes(refusal), SEND_WITHIN_MS)
     } catch (e: Closed | TimedOut) {
       return
     }
@@ -353,26 +432,82 @@ function upgraded(w: listener.Wire, r: listener.Request, admitted: requests.Admi
   const taken = requests.admitUpgrade(r, admitted)
   if (taken.kind == "refused") {
     try {
-      network.send(w.fd, taken.bytes.bytes(), SEND_WITHIN_MS)
+      network.sendText(w.fd, taken.bytes, SEND_WITHIN_MS)
     } catch (e: Closed | TimedOut) {
       return
     }
     return
   }
+  const packing = doorSocket.packingOf(r)
   try {
-    network.send(w.fd, doorSocket.upgradeBytes(listener.one(r, "sec-websocket-key") ?? "").bytes(), SEND_WITHIN_MS)
+    network.sendText(w.fd, doorSocket.upgradeBytes(listener.one(r, "sec-websocket-key") ?? "", packing), SEND_WITHIN_MS)
   } catch (e: Closed | TimedOut) {
     return
   }
-  phoneLoop(doorSocket.opened(w, FRAME_CAP_BYTES), taken.paired, taken.helloDevice)
+  phoneLoop(doorSocket.opened(w, FRAME_CAP_BYTES, packing), taken.paired, taken.helloDevice, requestUrl.value(requestUrl.pairs(requestUrl.query(r.target)), wireFrames.GREETS_IN))
 }
 
-function phoneLoop(socketIn: doorSocket.Socket, pairedAs: string | null, helloDevice: string | null) uses files, shell, screen, network, clock, random, secrets {
+function askedWhileDown(greeting: string | null): "nothing" | "state" | "start" {
+  if (greeting == null) {
+    return "nothing"
+  }
+  const hello = json.parse(greeting) catch {
+    return "nothing"
+  }
+  const wire = wirecore.at(hello, "wire")
+  if (wirecore.text(hello, "kind") != "hello" || wire == null || wire.kind != "int" || wire.int != wireFrames.WIRE || !wirecore.isTrue(hello, "starts")) {
+    return "nothing"
+  }
+  return wirecore.isTrue(hello, "rouse") ? "start" : "state"
+}
+
+function downUpgraded(w: listener.Wire, r: listener.Request, admitted: requests.Admitted) uses files, shell, network, clock, random {
+  const refusal = doorSocket.refusalOf(r)
+  const taken: requests.Upgrade = refusal == null ? requests.admitUpgrade(r, admitted) : { kind: "refused", bytes: doorSocket.refusalBytes(refusal) }
+  const asked = taken.kind == "refused" ? "nothing" : askedWhileDown(requestUrl.value(requestUrl.pairs(requestUrl.query(r.target)), wireFrames.GREETS_IN))
+  if (asked == "start") {
+    rouse()
+  }
+  try {
+    if (asked != "state") {
+      network.sendText(w.fd, taken.kind == "refused" ? taken.bytes : requests.noSocketNow(), SEND_WITHIN_MS)
+      return
+    }
+    const packing = doorSocket.packingOf(r)
+    network.sendText(w.fd, doorSocket.upgradeBytes(listener.one(r, "sec-websocket-key") ?? "", packing), SEND_WITHIN_MS)
+    let s = doorSocket.opened(w, FRAME_CAP_BYTES, packing)
+    if (!doorSocket.sendTexts(s, [DOWN_FRAME], SEND_WITHIN_MS)) {
+      return
+    }
+    doorSocket.sendClose(s, 1013, "")
+    const until = clock.awake() + DOWN_CLOSE_WAIT_MS
+    while (!s.heardClose && !s.wire.ended && clock.awake() < until) {
+      doorSocket.heardWithin(s, until - clock.awake())
+    }
+  } catch (e: Closed | TimedOut) {
+    return
+  }
+}
+
+function phoneLoop(socketIn: doorSocket.Socket, pairedAs: string | null, helloDevice: string | null, greeting: string | null) uses files, shell, screen, network, clock, random, secrets {
+  const id = machine.taken(pairedAs, helloDevice, greeting)
+  try {
+    phoneTurns(socketIn, id, greeting)
+  } finally {
+    machine.ended(id)
+  }
+}
+
+function phoneTurns(socketIn: doorSocket.Socket, id: int, greeting: string | null) uses files, shell, screen, network, clock, random, secrets {
   let s = socketIn
-  const id = machine.taken(pairedAs, helloDevice)
-  let wait = SOCKET_BEAT_MS
+  let looked = false
+  if (greeting != null) {
+    machine.heard(id, greeting)
+  }
   while (!s.wire.ended) {
-    for (const heard of doorSocket.heardWithin(s, wait)) {
+    const ticket = jobs.signal()
+    network.wakes(ticket, s.wire.fd)
+    for (const heard of doorSocket.heardWithin(s, 0)) {
       if (heard.kind == "text") {
         machine.heard(id, heard.text)
       } else if (heard.kind == "binary") {
@@ -385,14 +520,16 @@ function phoneLoop(socketIn: doorSocket.Socket, pairedAs: string | null, helloDe
         s.wire.ended = true
       }
     }
-    wait = chatWatch.pump(id) ? chatWatch.HELD_WAIT_MS : SOCKET_BEAT_MS
-    const out = machine.drained(id)
-    for (const text of out.frames) {
-      if (!doorSocket.sendText(s.wire.fd, text, SEND_WITHIN_MS)) {
-        s.wire.ended = true
-        break
-      }
+    const seenFor = machine.seenFor(id)
+    const looks = seenFor > 0
+    if (looks != looked) {
+      looked = looks
+      directory.attended(machine.lookers())
     }
+    const next = looks || !chatWatch.pause(id) ? chatWatch.pump(id) : doorClock.LONGEST_MS
+    if (looks) machine.tellChanges(id)
+    const out = machine.drained(id, ticket)
+    if (!doorSocket.sendTexts(s, out.frames, SEND_WITHIN_MS)) s.wire.ended = true
     if (out.drop || stopping()) {
       break
     }
@@ -400,12 +537,12 @@ function phoneLoop(socketIn: doorSocket.Socket, pairedAs: string | null, helloDe
       doorSocket.sendClose(s, out.closeCode, out.closeReason)
       const until = clock.awake() + doorSocket.CLOSE_WAIT_MS
       while (!s.heardClose && !s.wire.ended && clock.awake() < until) {
-        doorSocket.heardWithin(s, SOCKET_BEAT_MS)
+        doorSocket.heardWithin(s, until - clock.awake())
       }
       break
     }
+    pace.within(ticket, looks ? min(next, seenFor) : next, "a phone rests until it speaks or something is there for it")
   }
-  machine.ended(id)
 }
 
 function opened(held: record.HeldDoorLock, recordId: string, doorPort: int, app: string | null): Opened uses files, shell, screen, network, clock, random, secrets {
@@ -415,12 +552,12 @@ function opened(held: record.HeldDoorLock, recordId: string, doorPort: int, app:
   try {
     listening = network.listen(doorPlace.DOOR_HOST, doorPort)
   } catch (e: network.Taken) {
-    return { kind: "taken", port: doorPort }
+    return { kind: "taken" }
   } catch (e: network.Untrusted) {
     return { kind: "failed", why: `listen ${e.reason} ${e.host}:${doorPort}` }
   }
   begin(at, recordId, machines.machineName(), listening, doorPort)
-  requests.serving(originOf(), app)
+  requests.serving(originOf(), app, false)
   machine.opened()
   pairing.begin(at)
   phonesPaired(pairing.phoneCount())
@@ -428,10 +565,54 @@ function opened(held: record.HeldDoorLock, recordId: string, doorPort: int, app:
   chatPart.begin(at)
   directory.start(held, clock.now())
   reach.startReach(at, originOf(), 443)
+  const stoodBeside = pairedCount() > 0
+  if (stoodBeside) downDoor.standsBeside(at)
   spawnAccept(listening)
-  spawnBeat()
+  spawnBeat(stoodBeside)
   refreshVoice()
-  return { kind: "opened", port: doorPort }
+  return { kind: "opened" }
+}
+
+function openedDown(at: string, recordId: string, doorPort: int, app: string | null): Opened uses files, shell, screen, network, clock, random, secrets {
+  let listening = -1
+  try {
+    listening = network.listen(doorPlace.DOOR_HOST, doorPort)
+  } catch (e: network.Taken) {
+    return { kind: "taken" }
+  } catch (e: network.Untrusted) {
+    return { kind: "failed", why: `listen ${e.reason} ${e.host}:${doorPort}` }
+  }
+  begin(at, recordId, machines.machineName(), listening, doorPort)
+  downBegan()
+  requests.serving(originOf(), app, true)
+  pairing.begin(at)
+  reach.startReach(at, originOf(), 443)
+  spawnAccept(listening)
+  return { kind: "opened" }
+}
+
+function downUntilRoused(wanted: () => bool uses files, shell): bool uses files, shell, screen, network, clock, random, secrets {
+  let asked = false
+  while (!asked && wanted()) {
+    const ticket = jobs.signal()
+    asked = rousedFor(ticket)
+    if (!asked) {
+      clock.wait(ticket, DOWN_LOOKS_EVERY_MS)
+    }
+  }
+  stop()
+  const listening = listenerOf()
+  if (listening >= 0) {
+    network.close(listening)
+  }
+  for (const token of finishedWithin(allTokens())) {
+    reaped(token)
+  }
+  closeRemaining()
+  pairing.closed()
+  reach.endReach("daemon-leaves")
+  closed()
+  return asked
 }
 
 function setUpAddress(): string uses files, shell, clock, random, network {
@@ -465,6 +646,7 @@ function ended(why: string): string[] uses files, shell, screen, network, clock,
     return []
   }
   stop()
+  doorClock.within(0)
   machine.closeAll()
   const listening = listenerOf()
   if (listening >= 0) {
@@ -474,9 +656,11 @@ function ended(why: string): string[] uses files, shell, screen, network, clock,
     reaped(token)
   }
   closeRemaining()
+  screenWatch.end("over", null)
   directory.stop()
   chatPart.end()
   phoneVoice.end()
+  parts.end()
   pairing.closed()
   notices.end()
   let left: string[] = []

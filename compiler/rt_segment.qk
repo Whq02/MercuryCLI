@@ -1,6 +1,6 @@
 const OFF = 1
 const ROWS = 24
-const ROW = 32
+const ROW = 40
 const START = 0
 const FROM = 8
 const TASK = 16
@@ -42,7 +42,10 @@ const PLACE = 56
 const SLOTS = 1024
 const SLOT = 40
 const DOORS = BUDGETS + PLACES * PLACE
-const SIZE = DOORS + SLOTS * SLOT
+const WORKED = DOORS + SLOTS * SLOT
+const PACE = WORKED + 8
+const EFFORT = PACE + 8
+const SIZE = EFFORT + 8
 const BEGIN = 1
 const WAIT = 2
 const WAKE = 3
@@ -83,6 +86,8 @@ function begin(h: block): block {
   store(r + NANOS, rt_os.steady(h))
   store(r + WROTE, load(r + NANOS))
   store(r + START, load(r + TICK))
+  store(r + PACE, rt_os.pace(h))
+  store(r + WORKED, rt_os.worked())
   store(r + FROM, BEGIN)
   store(r + OPEN, 1)
   store(h + layout.SEGMENTS, r)
@@ -218,6 +223,7 @@ function opened(h: block, alive: bool) {
   }
   store(r + DEPTH, load(r + DEPTH) > 0 ? load(r + DEPTH) - 1 : 0)
   store(r + START, now)
+  store(r + WORKED, rt_os.worked())
   store(r + TASK, alive ? ident(current(h)) : known(r, current(h)))
   store(r + OPEN, 1)
   store(r + OWN, load(r + OWN) + tick() - now)
@@ -239,6 +245,7 @@ function resumed(h: block, task: block) {
   }
   store(at + 16, ident(task))
   store(r + START, now)
+  store(r + WORKED, rt_os.worked())
   store(r + TASK, load(at + 16))
   store(r + OPEN, 1)
   store(r + OWN, load(r + OWN) + tick() - now)
@@ -254,6 +261,7 @@ function yielded(h: block) {
   }
   store(r + OPEN, load(r + DEPTH) == 0 ? 1 : 0)
   store(r + START, now)
+  store(r + WORKED, rt_os.worked())
   store(r + FROM, YIELD)
   store(r + TASK, known(r, current(h)))
   store(r + OWN, load(r + OWN) + tick() - now)
@@ -284,6 +292,7 @@ function woken(h: block) {
   const now = tick()
   store(r + OPEN, load(r + DEPTH) == 0 ? 1 : 0)
   store(r + START, now)
+  store(r + WORKED, rt_os.worked())
   store(r + FROM, WAKE)
   store(r + TASK, known(r, current(h)))
 }
@@ -306,10 +315,12 @@ function inside(r: block, site: number, ticks: number, held: bool) {
 }
 
 function note(r: block, ticks: number, from: int, to: int, id: number) {
+  const work = rt_os.worked() - load(r + WORKED)
   store(r + COUNT, load(r + COUNT) + 1)
   store(r + SUM, load(r + SUM) + ticks)
+  store(r + EFFORT, load(r + EFFORT) + work)
   const kept = load(r + KEPT)
-  if (kept == ROWS && ticks <= load(r + LEAST)) { return }
+  if (kept == ROWS && work <= load(r + LEAST)) { return }
   let slot = kept
   if (kept == ROWS) {
     slot = 0
@@ -320,10 +331,11 @@ function note(r: block, ticks: number, from: int, to: int, id: number) {
     store(r + KEPT, kept + 1)
   }
   const at = r + TABLE + slot * ROW
-  store(at, ticks)
+  store(at, work)
   store(at + 8, from)
   store(at + 16, to)
   store(at + 24, id)
+  store(at + 32, ticks)
   store(r + DIRTY, 1)
   if (load(r + KEPT) == ROWS) {
     let least = load(r + TABLE)
@@ -366,16 +378,20 @@ function report(h: block) {
   out = rt_text.appended(h, out, millis(h, spanNanos))
   out = rt_text.append(h, out, literal(" · in segments "))
   out = rt_text.appended(h, out, millis(h, (load(r + SUM) * rate) >> 16))
+  out = rt_text.append(h, out, literal(" · worked "))
+  out = rt_text.appended(h, out, millis(h, (load(r + EFFORT) * load(r + PACE)) >> 16))
   out = rt_text.append(h, out, literal(" · timing "))
   out = rt_text.appended(h, out, millis(h, (load(r + OWN) * rate) >> 16))
   out = rt_text.append(h, out, literal(" · tables "))
   out = rt_text.appended(h, out, millis(h, (load(r + SPENT) * rate) >> 16))
   out = rt_text.append(h, out, literal(" · budgets stated "))
   out = rt_text.appended(h, out, rt_num.text(h, load(r + STATES)))
-  out = rt_text.append(h, out, literal("\n\nms\tjob\tfrom\tto\n"))
+  out = rt_text.append(h, out, literal("\n\nworked ms\tpassed ms\tjob\tfrom\tto\n"))
   for (let i = 0; i < kept; i += 1) {
     const at = r + TABLE + i * ROW
-    out = rt_text.appended(h, out, millis(h, (load(at) * rate) >> 16))
+    out = rt_text.appended(h, out, millis(h, (load(at) * load(r + PACE)) >> 16))
+    out = rt_text.append(h, out, literal("\t"))
+    out = rt_text.appended(h, out, millis(h, (load(at + 32) * rate) >> 16))
     out = rt_text.append(h, out, literal("\t"))
     out = rt_text.appended(h, out, load(at + 24) == 0 ? literal("-") : rt_num.text(h, load(at + 24) - 1))
     out = rt_text.append(h, out, literal("\t"))
@@ -684,8 +700,9 @@ function tally(h: block) {
   const now = rt_os.steady(h)
   if (load(r + C_WANTED) != 0 || now >= load(r + C_DUE)) {
     store(r + C_WANTED, 0)
-    store(r + C_DUE, now + CENSUS_EVERY)
     census(h, r, now)
+    const took = rt_os.steady(h) - now
+    store(r + C_DUE, now + (took * 10 > CENSUS_EVERY ? took * 10 : CENSUS_EVERY))
   }
 }
 
@@ -886,7 +903,7 @@ function census(h: block, r: block, now: int) {
   out = figure(out, (now - load(r + C_SINCE)) / 1000000000)
   out = said(out, literal(" s: "))
   out = figure(out, load(r + C_LIVE))
-  out = said(out, literal(" values over 64 KiB live, "))
+  out = said(out, literal(" values over 20 KiB live, "))
   out = figure(out, load(r + C_BYTES) >> 20)
   out = said(out, literal(" MB in them; the heap holds "))
   out = figure(out, load(h + layout.HELD) >> 20)
@@ -916,6 +933,7 @@ function census(h: block, r: block, now: int) {
   gathered(r, 1)
   out = said(out, literal("arenas, by the places that took them:\n"))
   out = ranked(r, out, CENSUS_RETURNS)
+  out = rt_census.keepers(h, r, out, load(totals + 8) + load(r + C_BYTES))
   out = said(out, literal("the largest:\n"))
   for (let i = 0; i < kept; i += 1) {
     const at = load(r + C_TOP + i * 8)

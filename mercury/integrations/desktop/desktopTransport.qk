@@ -1,5 +1,68 @@
 let idle = -1
+let idleDesk = ""
+const DESK = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "DBUS_STARTER_ADDRESS", "AT_SPI_DISPLAY", "AT_SPI_BUS_ADDRESS"]
 const INTERRUPT_MS = 16
+const END_WAIT_MS = 1000
+const STOP_WAIT_MS = 5000
+const BUNDLE_FILE = "Info.plist"
+const BUNDLE_PROGRAM = "Mercury"
+const BUNDLE_TEXT = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>dev.mercury.app</string></dict></plist>\n"
+const NOT_WRITTEN = "could not be written"
+const NO_VERSION_FOLDER = "this Mercury does not run from its own version folder"
+
+let unnamed: string | null = null
+
+door function keepUnnamed(why: string | null) {
+  unnamed = why
+}
+
+door function whyUnnamed(): string | null {
+  return unnamed
+}
+
+let secondName: string | null = null
+
+door function programNamed(): string | null {
+  return secondName
+}
+
+door function keepProgram(path: string | null) {
+  secondName = path
+}
+
+function named() uses files, shell {
+  if (files.system() != "macos") {
+    return
+  }
+  const program = shell.program()
+  if (installLayout.managedCommand(program) == null) {
+    keepUnnamed(NO_VERSION_FOLDER)
+    return
+  }
+  const style = filesPath.style()
+  const path = paths.join(style, paths.dirname(style, program), BUNDLE_FILE)
+  const second = paths.join(style, paths.dirname(style, program), BUNDLE_PROGRAM)
+  try {
+    files.link(program, second)
+    keepProgram(second)
+  } catch (e: files.Exists) {
+    keepProgram(second)
+  } catch (e: files.NotFound) {
+    keepProgram(null)
+  } catch (e: files.Denied) {
+    keepProgram(null)
+  }
+  try {
+    files.writeNew(path, BUNDLE_TEXT)
+    keepUnnamed(null)
+  } catch (e: files.Exists) {
+    keepUnnamed(null)
+  } catch (e: files.NotFound) {
+    keepUnnamed(`${path} ${NOT_WRITTEN}`)
+  } catch (e: files.Denied) {
+    keepUnnamed(`${path} ${NOT_WRITTEN}`)
+  }
+}
 const TREE_SUBPROCESS_BUFFER = 16 * 1024 * 1024
 const CAPTURE_CHILD_BUFFER = 64 * 1024 * 1024
 
@@ -19,60 +82,128 @@ function pause(ms: int): bool uses shell, clock {
   return false
 }
 
-door function take(): int uses shell {
+function desk(): string uses files, shell {
+  return files.system() == "linux" ? DESK.map(name => hostEnv.personVar(name) ?? "").join("\n") : ""
+}
+
+door function take(at: string | null): int uses shell {
   if (idle < 0) {
     return -1
   }
   const handle = shell.taken(idle)
   idle = -1
+  if (at != null && at != idleDesk) {
+    shell.stop(handle)
+    return -1
+  }
   return handle
 }
 
-door function keep(child: int) uses shell {
-  if (idle < 0) {
-    idle = shell.kept(child)
-  } else {
+door function keep(child: int, at: string) uses shell, clock {
+  if (idle >= 0 || !restingHelpers.parked("desktop host", child, () => close())) {
     shell.stop(child)
+    return
   }
+  idle = shell.kept(child)
+  idleDesk = at
 }
 
-door function close() uses shell {
-  const child = take()
-  if (child >= 0) {
+door function close(): bool uses shell {
+  const child = take(null)
+  if (child < 0) {
+    return false
+  }
+  try {
+    shell.wait(child, END_WAIT_MS)
+  } catch (e: shell.TimedOut) {
+    shell.stop(child)
+  } catch (e: shell.Closed) {
     shell.stop(child)
   }
+  return true
 }
 
 function stopped(): nativeDriver.HostCall {
   return { kind: "failed", note: "aborted" }
 }
 
-door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriver.HostCall uses shell, clock {
+function passed(request: string, at: string): int uses shell {
+  const resting = take(at)
+  if (resting < 0) {
+    return -1
+  }
+  try {
+    shell.write(resting, request)
+  } catch (e: shell.Closed) {
+    shell.stop(resting)
+    return -1
+  }
+  return resting
+}
+
+function handed(request: string, at: string): int uses shell, files {
+  const resting = passed(request, at)
+  if (resting >= 0) {
+    return resting
+  }
+  named()
+  const child = shell.start([programNamed() ?? shell.program(), "desktop-host", "stream"], { env: subprocessEnv.subprocessEnv("person", true) }) catch {
+    return -1
+  }
+  try {
+    shell.write(child, request)
+  } catch (e: shell.Closed) {
+    shell.stop(child)
+    return -1
+  }
+  return child
+}
+
+door function tell(ask: nativeHost.HostAsk, starts: bool) uses shell, clock, files {
+  const request = `${nativeHost.streamRequest(ask)}\n`
+  const at = desk()
+  const child = starts ? handed(request, at) : passed(request, at)
+  if (child >= 0) {
+    keep(child, at)
+  }
+}
+
+function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriver.HostCall uses shell, clock, files {
+  desktopRecord.asks(ask)
+  const said = exchanged(ask, limitMs)
+  desktopRecord.heard(said)
+  return said
+}
+
+door function exchanged(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriver.HostCall uses shell, clock, files {
   const ending = ask.method == "releaseAll"
-  if (!ending && interrupted()) {
+  if (ending) {
+    pilotSignal.stopHeard()
+  } else if (interrupted()) {
     return stopped()
   }
-  let child = take()
+  const at = desk()
+  const child = handed(`${nativeHost.streamRequest(ask)}\n`, at)
   if (child < 0) {
-    child = shell.start([shell.program(), "desktop-host", "stream"], { env: shell.environ() }) catch {
-      return { kind: "failed", note: "the native reader could not be started" }
-    }
+    return { kind: "failed", note: "the native reader could not be started" }
   }
-  const until = limitMs == null ? null : clock.awake() + limitMs
+  let until = limitMs == null ? null : clock.awake() + limitMs
   let stopping = false
   let text = ""
   let length = -1
-  const buffer = ask.method == "capture" ? CAPTURE_CHILD_BUFFER : TREE_SUBPROCESS_BUFFER
+  const picture = ask.method == "capture" || ask.method == "captureWindow"
+  const buffer = picture ? CAPTURE_CHILD_BUFFER : TREE_SUBPROCESS_BUFFER
   try {
-    shell.write(child, `${nativeHost.streamRequest(ask)}\n`)
     while (true) {
       if (!ending && !stopping && interrupted()) {
-        if (nativeHost.gateOf(ask.method) != "input" || ["tree", "readElement", "focusedText"].includes(ask.method)) {
+        if (ask.method != "settled" && (nativeHost.gateOf(ask.method) != "input" || ["tree", "readElement", "focusedText"].includes(ask.method))) {
           shell.stop(child)
           return stopped()
         }
         shell.write(child, "stop\n")
         stopping = true
+        const end = clock.awake() + STOP_WAIT_MS
+        until = until == null ? end : min(until, end)
       }
       const left = until == null ? INTERRUPT_MS : min(until - clock.awake(), INTERRUPT_MS)
       if (left <= 0) {
@@ -93,13 +224,13 @@ door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriv
           length = parseInt(text.slice(0, at)) ?? -1
           if (length < 0 || length > buffer) {
             shell.stop(child)
-            const reader = ask.method == "capture" ? "the capture child" : "the native reader"
+            const reader = picture ? "the capture child" : "the native reader"
             return { kind: "failed", note: length < 0 ? nativeDriver.NO_HOST_ANSWER : `${reader} answered more than ${buffer / 1048576} MiB` }
           }
           text = text.slice(at + 1)
         }
         if (text.length == length) {
-          keep(child)
+          keep(child, at)
           return { kind: "answered", text }
         }
       } catch (e: shell.TimedOut) {

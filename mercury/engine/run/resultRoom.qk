@@ -8,11 +8,9 @@ const RESULT_ROOM_WORDS = "the context is near its fold"
 
 type ResultRoomFacts = { window: int, blockingLimit: int, foldLine: int, gauge: int, small: bool, density: float }
 
-type ResultRoomBudget = { awake: bool, line: int, gauge: int, room: int, ceiling: int, floor: int }
+type ResultRoomBudget = { awake: bool, line: int, room: int, ceiling: int, floor: int }
 
-type ResultRoomTake = { id: string, granted: int, landed: int }
-
-type ResultRoom = { budget: ResultRoomBudget, remaining: int, grants: Map<string, int>, takes: ResultRoomTake[] }
+type ResultRoom = { budget: ResultRoomBudget, remaining: int, grants: Map<string, int> }
 
 let rooms: Map<string, ResultRoom> = new Map()
 
@@ -21,19 +19,19 @@ function resultRoomBudget(facts: ResultRoomFacts): ResultRoomBudget {
   const floor = min(RESULT_ROOM_FLOOR_MAX_TOKENS, max(RESULT_ROOM_FLOOR_MIN_TOKENS, facts.blockingLimit / RESULT_ROOM_FLOOR_DIVISOR))
   if (facts.gauge < line) {
     if (!facts.small) {
-      return { awake: false, line, gauge: facts.gauge, room: 0, ceiling: 0, floor }
+      return { awake: false, line, room: 0, ceiling: 0, floor }
     }
     const density = facts.density > 1.0 ? facts.density : 1.0
     const under = max(0, Math.floor((line - facts.gauge) / density) - RESULT_ROOM_WRAPPER_TOKENS)
-    return { awake: true, line, gauge: facts.gauge, room: under, ceiling: max(floor, under - floor), floor }
+    return { awake: true, line, room: under, ceiling: max(floor, under - floor), floor }
   }
   const room = max(0, facts.blockingLimit - facts.gauge)
   const ceiling = min(RESULT_ROOM_TURN_CEILING_TOKENS, max(floor, room))
-  return { awake: true, line, gauge: facts.gauge, room, ceiling, floor }
+  return { awake: true, line, room, ceiling, floor }
 }
 
 function createResultRoom(budget: ResultRoomBudget): ResultRoom {
-  return { budget, remaining: budget.ceiling, grants: new Map(), takes: [] }
+  return { budget, remaining: budget.ceiling, grants: new Map() }
 }
 
 function share(room: ResultRoom): int {
@@ -82,12 +80,7 @@ door function settle(seat: string, id: string, landed: int) {
   const granted = room.grants.get(id) ?? 0
   room.grants.delete(id)
   room.remaining = max(0, room.remaining + granted - max(0, landed))
-  room.takes.push({ id, granted, landed })
   rooms.set(seat, room)
-}
-
-function tokensOfResultText(text: string): int {
-  return roughTokenEstimation.estimateContentTokens(text)
 }
 
 function windowHoldsNoWholeResult(seated: autoFoldWindow.Seated): bool {
@@ -107,7 +100,7 @@ function openResultRoomForRound(seat: string, model: string, history: dialog.Tur
   const gauge = messageContextFill.messageContextFillFor(history, model).tokens
   const resultCap = fileReadLimits.getDefaultFileReadingLimits().maxTokens
   const small = windowHoldsNoWholeResult(seated)
-  const working = windowHold.workingWindow(seat, seated, gauge)
+  const working = windowHold.workingWindow(seat, seated, gauge, history)
   const view = small ? requestGauge.readRequestGauge(history, model) : null
   const budget = resultRoomBudget({ window: working.window, blockingLimit: working.holds, foldLine: working.foldLine, gauge, small, density: view == null ? 1.0 : view.density.ratio })
   if (!budget.awake) {

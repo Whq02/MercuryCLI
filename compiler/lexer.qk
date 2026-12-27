@@ -3,6 +3,8 @@ type LateName = { id: int, text: string }
 const MIN_BUCKETS = 4096
 const AHEAD = 3
 
+const PATTERN = "write the pattern as a string, as in text.split(\" \"): there are no regex literals, and regex.compile(pattern, flags) in library/regex.qk takes one"
+
 function begin(mut t: schema.Tree, unit: int) {
   t.mended = []
   t.start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
@@ -285,7 +287,7 @@ function word(c: int): bool {
 
 function character(c: int, regex: bool, text: string): string {
   if (c == 92 && regex) {
-    return "write the pattern as a string, as in text.split(\" \"): there are no regex literals, and regex.compile(pattern, flags) in library/regex.qk takes one"
+    return PATTERN
   }
   if (c == 64) {
     return "remove the decorator: there are none"

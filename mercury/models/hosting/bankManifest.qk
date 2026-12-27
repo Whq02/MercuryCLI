@@ -41,10 +41,6 @@ function bytesMatchRecipe(bytes: int, weightsGb: float): bool {
   return Math.abs(held - weightsGb * 1000000000.0) <= 0.5 * Math.pow(10.0, 9 - decimals)
 }
 
-function join(base: string, part: string): string uses files {
-  return paths.join(filesPath.style(), base, part)
-}
-
 function folderFiles(root: string): FolderFile[] uses files fails files.NotFound | files.Denied {
   let rows: FolderFile[] = []
   walk(root, "", rows)
@@ -57,14 +53,14 @@ function walk(dir: string, prefix: string, mut rows: FolderFile[]) uses files fa
     if (name == ".DS_Store" || (prefix == "" && (name == ".cache" || BOOKKEEPING.includes(name)))) {
       continue
     }
-    const stat = files.lstat(join(dir, name)) catch {
+    const stat = files.lstat(filesPath.join(dir, name)) catch {
       files.NotFound => {
         continue
       }
       e => fail e
     }
     if (stat.kind == "folder") {
-      walk(join(dir, name), `${prefix}${name}/`, rows)
+      walk(filesPath.join(dir, name), `${prefix}${name}/`, rows)
     } else if (stat.kind == "file") {
       rows.push({ path: `${prefix}${name}`, size: stat.size, mtimeNs: `${stat.modified}` })
     }
@@ -87,7 +83,7 @@ function hex40(text: string): bool {
 function receiptRevisions(root: string, rows: string[]): string[] uses files {
   let seen: string[] = []
   for (const path of rows) {
-    const text = files.read(join(root, `.cache/huggingface/download/${path}.metadata`)) catch {
+    const text = files.read(filesPath.join(root, `.cache/huggingface/download/${path}.metadata`)) catch {
       continue
     }
     const first = (text.split("\n").at(0) ?? "").trim()
@@ -96,7 +92,7 @@ function receiptRevisions(root: string, rows: string[]): string[] uses files {
     }
   }
   if (seen.length == 0) {
-    const trees = files.list(join(root, ".cache/huggingface/trees")) catch {
+    const trees = files.list(filesPath.join(root, ".cache/huggingface/trees")) catch {
       return []
     }
     for (const entry of trees) {
@@ -200,7 +196,7 @@ function build(recipe: recipes.HostRecipe, path: string, sumsText: string, rows:
     if (file.size > UNSEALED_HASH_CAP) {
       return { reason: `SHA256SUMS does not name ${file.path} (${gb(file.size)})${itemGap.GAP}b bank again seals it` }
     }
-    const git = gitBlob(join(path, file.path), file.size)
+    const git = gitBlob(filesPath.join(path, file.path), file.size)
     if (git == null) {
       return { reason: `${file.path} changed while it was being read${itemGap.GAP}refresh the Bank` }
     }
@@ -242,13 +238,13 @@ function bankManifest(recipe: recipes.HostRecipe, path: string): BankManifest us
   if (stat.kind != "folder") {
     return { reason: `not banked${itemGap.GAP}b banks the weights` }
   }
-  const sumsText = files.read(join(path, "SHA256SUMS")) catch {
+  const sumsText = files.read(filesPath.join(path, "SHA256SUMS")) catch {
     files.NotFound => {
       return { reason: `no SHA256SUMS in ${path}${itemGap.GAP}b banks the weights and seals one` }
     }
     e => return { reason: `SHA256SUMS in ${path} cannot be read: ${e}` }
   }
-  const sizesText = textOr(join(path, "SIZES.json"))
+  const sizesText = textOr(filesPath.join(path, "SIZES.json"))
   const rows = folderFiles(path) catch (e) {
     return { reason: `the bank cannot be read: ${e}` }
   }

@@ -1,0 +1,96 @@
+cache(256) let entered: Set<string> = new Set()
+
+door function enter(names: string[]) {
+  for (const name of names) {
+    entered.add(name)
+  }
+}
+
+door function mayEnter(name: string): bool {
+  return entered.has(name)
+}
+
+function nameIn(path: string): string uses files, shell {
+  let start = 0
+  while (start < path.length && "\\/".includes(path[start])) {
+    start += 1
+  }
+  if (start < 2 || start == path.length || path[start] == " " || path.includes("\n")) {
+    return ""
+  }
+  const risk = uncPath.uncPathRisk(path, uncPath.PLAIN)
+  return risk.risky ? risk.host.toLowerCase() : ""
+}
+
+function namesInCommand(command: string, powershell: bool): string[] uses files, shell, random {
+  const handed: handedText.Handed = powershell ? { text: command, quotedScripts: [] } : handedText.handed(command)
+  return uncPath.risksIn(handed.text, { command: !powershell, powershell, quotedScripts: handed.quotedScripts }).map(risk => risk.host.toLowerCase())
+}
+
+function namesInTexts(given: json.Value, mut names: string[]) uses files, shell {
+  if (given == null) {
+    return
+  }
+  if (given.kind == "string") {
+    const name = nameIn(given.string)
+    if (name != "") {
+      names.push(name)
+    }
+  } else if (given.kind == "list") {
+    for (const item of given.list) {
+      namesInTexts(item, names)
+    }
+  } else if (given.kind == "map") {
+    for (const item of given.map.values()) {
+      namesInTexts(item, names)
+    }
+  }
+}
+
+function namesIn(t: tool.Tool, given: json.Value): string[] uses files, shell, random {
+  let names: string[] = []
+  if (files.system() != "windows") {
+    return names
+  }
+  namesInTexts(given, names)
+  const commandOf = t.shellCommandOf
+  const command = commandOf == null ? null : commandOf(given)
+  return command == null ? names : names.concat(namesInCommand(command, t.name == "PowerShell"))
+}
+
+function shut(name: string): bool uses files, shell {
+  return name != "" && !mayEnter(name) && name != uncPath.ownShare()?.host
+}
+
+function granted(path: string): bool uses files, shell {
+  const context = permissionDoor.toolPermissionContext()
+  for (const operation of ["read", "edit"]) {
+    const ruled = filesystem.checkUncPathPermission(path, context, operation) catch {
+      return false
+    }
+    if (ruled?.behavior == "allow") {
+      return true
+    }
+  }
+  return false
+}
+
+function closed(path: string): bool uses files, shell {
+  return shut(nameIn(path)) && !granted(path)
+}
+
+function closedCommand(command: string, powershell: bool): bool uses files, shell, random {
+  return files.system() == "windows" && namesInCommand(command, powershell).some(shut)
+}
+
+function closedCall(t: tool.Tool, given: json.Value): bool uses files, shell, random {
+  return namesIn(t, given).some(shut)
+}
+
+function arrive(t: tool.Tool, given: json.Value, seat: string, reason: permissions.PermissionDecisionReason | null) uses files, shell, random, clock, screen {
+  const names = namesIn(t, given)
+  const answered = reason != null && (reason.type != "mode" || permissionMode.modeBypassesPermissions(reason.mode))
+  if (names.length > 0 && (answered || !tool.readsOnly(t, given, seat))) {
+    enter(names)
+  }
+}

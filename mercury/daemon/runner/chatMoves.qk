@@ -1,0 +1,146 @@
+const MOVED_KNOWINGLY = ["\"news\":\"gone\"", "\"news\":\"left\"", `<${prompts.REWIND_RECORD_TAG}`]
+
+function isTree(style: paths.Style, folder: string, home: string): bool {
+  return home != "" && paths.within(style, home, folder) && !paths.within(style, folder, home)
+}
+
+function projectTrees(): string uses files, shell {
+  const root = git.findCanonicalGitRoot(processState.getProjectRoot())
+  return root == null ? "" : worktree.worktreesHome(root)
+}
+
+function daemonTrees(): string uses files, shell {
+  return paths.join(filesPath.style(), daemonFolder(), paths.basename(filesPath.style(), concourseWorktrees.workerWorktreeRoot()))
+}
+
+function daemonFolder(): string uses files, shell {
+  return files.realpath(daemonHome.daemonDir()) catch {
+    return daemonHome.daemonDir()
+  }
+}
+
+function goes(place: chatPlace.Place, chat: string): bool uses files, shell, clock, random, screen {
+  const stood = filesCwd.getOriginalCwd()
+  const home = processState.getProjectRoot()
+  if (place.folder != stood) {
+    const own = isTree(filesPath.style(), place.folder, projectTrees())
+    if (place.folder != home && !own && !isTree(filesPath.style(), place.folder, daemonTrees())) {
+      return true
+    }
+    if (place.folder != home && gitFilesystem.readWorktreeHeadSha(place.folder) == null) {
+      goesHome(stood, home)
+      return false
+    }
+    chatPlace.stands(place.folder) catch {
+      goesHome(stood, home)
+      return false
+    }
+    session.restoreWorktreeSession(own ? worktree.sessionIn(place.folder, home, chat) : null)
+    if (place.folder == home) {
+      hooksConfigSnapshot.refreshHooksSnapshot()
+    }
+  }
+  shellExec.writeShellCwd("", place.shell == "" ? null : place.shell)
+  return true
+}
+
+function goesHome(stood: string, home: string) uses files, shell {
+  if (stood == home) {
+    return
+  }
+  chatPlace.stands(home) catch {
+    return
+  }
+  session.restoreWorktreeSession(null)
+  hooksConfigSnapshot.refreshHooksSnapshot()
+}
+
+function goneTree(folder: string, chat: string): string uses files, shell, clock, random, screen {
+  const here = filesCwd.getOriginalCwd()
+  const name = paths.basename(filesPath.style(), folder)
+  const branch = isTree(filesPath.style(), folder, projectTrees()) ? worktree.worktreeBranchName(name) : concourseStore.readSessionWorkers().values().find(rec => rec.sessionId == chat)?.branchName ?? ""
+  const root = git.findCanonicalGitRoot(here)
+  const gitDir = root == null ? null : gitFilesystem.resolveGitDir(root)
+  const stands = (ref: string): bool => gitDir != null && gitFilesystem.resolveRef(gitDir, `refs/heads/${ref}`) != null
+  const lane = foldContracts.laneBranchOf(concourseWorktrees.laneName(branch, folder))
+  const work = stands(lane) ? lane : ""
+  chatNews.tellModel(gitResult.worktreeGone(folder, branch, stands(branch), work, here).text, "gone")
+  return `The worktree ${name} is gone. This chat now works in ${filesPath.toTildePath(here)}.${work == "" ? "" : ` Its files are on the branch ${work}.`}`
+}
+
+type Lost = { place: chatPlace.Place | null }
+
+function lostTree(record: string, trees: string): Lost | null uses files, shell, clock {
+  const style = filesPath.style()
+  let lost: Lost = { place: null }
+  let known = false
+  transcriptReader.scanTranscriptLinesBackward(record, line => {
+    const row = transcriptDecode.head(line)
+    if (lost.place == null) {
+      known = MOVED_KNOWINGLY.some(mark => line.includes(mark)) || row.named == "turn-start" && wirecore.at(wirecore.at(wirecore.at(wirecore.at(wirecore.parse(line), "payload"), "fields"), "quicksilver"), "mode") != null
+      const stood = !known && line.includes(paths.basename(style, trees)) ? chatPlace.stampedOn(wirecore.parse(line)) : null
+      lost.place = stood != null && isTree(style, stood.folder, trees) ? stood : null
+      if (known || lost.place == null) {
+        return known || row.kind == "output" && line.includes("\"kind\":\"tool-use\"")
+      }
+    }
+    if (row.kind != "output") {
+      return false
+    }
+    known = line.includes(`"name":"${ExitWorktreeTool.EXIT_WORKTREE_TOOL_NAME}"`)
+    return true
+  }, sessionReceipts.MAX_TRANSCRIPT_READ_BYTES)
+  return known ? null : lost
+}
+
+function everInTree(record: string): bool uses files, clock {
+  return transcriptReader.outlined(record).marks.trees catch { return false }
+}
+
+function believesInTree(history: dialog.Turn[]): bool {
+  let names: Map<string, string> = new Map()
+  let entered = false
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        names.set(part.id, part.name)
+      } else if (part.kind == "result" && !part.failed) {
+        const name = names.get(part.id)
+        entered = name == EnterWorktreeTool.ENTER_WORKTREE_TOOL_NAME || entered && name != ExitWorktreeTool.EXIT_WORKTREE_TOOL_NAME
+      }
+    }
+  }
+  return entered
+}
+
+function placed(record: string, chat: string) uses files, shell, clock, random, screen from chatReturns {
+  if (session.getCurrentWorktreeSession() != null) {
+    return
+  }
+  const here = filesCwd.getOriginalCwd()
+  const daemon = daemonFolder()
+  const trees = projectTrees()
+  const style = filesPath.style()
+  const place = chatPlace.last(record, folder => folder != daemon)
+  const lost = place?.folder == here && trees != "" && folders.folder(trees) && everInTree(record) ? lostTree(record, trees) : null
+  if (lost != null && lost.place == null && believesInTree(checkpointRewind.projectRewoundWindows(transcriptReader.past(record).history))) {
+    const left = chatPlace.last(record, folder => isTree(style, folder, trees))
+    chatNews.tellModel(gitResult.worktreeLeft(left?.folder ?? trees, here).text, "left")
+  }
+  const to = lost?.place ?? place
+  if (to == null) {
+    return
+  }
+  if (!goes(to, chat)) {
+    const line = goneTree(to.folder, chat)
+    if (runnerPorts.state().wire) {
+      chatNews.tellWhenShown(line)
+    } else {
+      warnAtBoot.warn(line)
+    }
+  }
+}
+
+function backTo(place: chatPlace.Place | null, chat: string): string uses files, shell, clock, random, screen {
+  return place == null || goes(place, chat) ? "" : goneTree(place.folder, chat)
+}

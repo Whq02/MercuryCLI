@@ -20,15 +20,3 @@ door function hasConsoleBillingAccess(): bool uses files, shell, clock, random, 
   }
   return organizationRole == "admin" || organizationRole == "billing" || workspaceRole == "workspace_admin" || workspaceRole == "workspace_billing"
 }
-
-door function hasClaudeAiBillingAccess(): bool uses files, shell, secrets {
-  if (!oauthLifecycle.subscribed()) {
-    return false
-  }
-  const plan = oauthLifecycle.subscriptionType()
-  if (plan == "max" || plan == "pro") {
-    return true
-  }
-  const role = accountText("organizationRole")
-  return role == "admin" || role == "billing" || role == "owner" || role == "primary_owner"
-}

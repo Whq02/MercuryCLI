@@ -1,5 +1,7 @@
 type Reason = "completed" | "failed" | "cancelled" | "idle" | "deadline" | "operator" | "network-limit"
 
+type From = { repo: string, base: string }
+
 type MachineFacts = { limitUsd?: float, cores: int, memoryGb: int, agents: int, session: string }
 
 type RunnerRecord = {
@@ -15,16 +17,23 @@ type RunnerRecord = {
   maxNetworkUsd?: float,
   workdir: string,
   startedAt: string,
+  askedAt?: string,
   expiresAt: string,
   kind?: "ci" | "agent" | "machine",
   shared?: MachineFacts,
   machine?: string,
+  from?: From,
+  kept?: bool,
   networkUsd?: float,
   status: "opening" | "running" | "released" | "unconfirmed",
   targetLabel?: string,
   reason?: string,
   endedAt?: string
 }
+
+type RunnerList = { records: RunnerRecord[], unread: string[] }
+
+type Standing = "running" | "clear" | "ended"
 
 type RunnerLease = {
   id: string,
@@ -48,7 +57,7 @@ type OnWarning = (words: string) => void uses screen, files, shell, clock
 
 type OnMachine = { target: hostSsh.SshTarget, machine: string }
 
-type OpenLeaseOptions = { budget?: int, onProgress?: rental.OnProgress, onWarning?: OnWarning, prepared?: rental.Prepared, targetLabel: string, kind?: "ci" | "agent" | "machine", shared?: MachineFacts, on?: OnMachine, onSaved?: (id: string) => void uses files, shell, clock, random fails computeTransport.ComputeFailed, onCreated?: () => void }
+type OpenLeaseOptions = { budget?: int, onProgress?: rental.OnProgress, onWarning?: OnWarning, prepared?: rental.Prepared, targetLabel: string, kind?: "ci" | "agent" | "machine", shared?: MachineFacts, on?: OnMachine, from?: From, onSaved?: (id: string) => void uses files, shell, clock, random fails computeTransport.ComputeFailed }
 
 type OperatorStop = () => void uses files, shell, network, clock, random, secrets, screen
 
@@ -56,6 +65,7 @@ type Live = {
   record: RunnerRecord,
   path: string,
   startedMs: int,
+  began: clock.Mark,
   idleMs: int,
   hold: int | null,
   created: string | null,
@@ -131,12 +141,22 @@ door function exceeded(id: string, error: vastNetworkWatch.NetworkLimitError) {
   lives.set(id, { ...held, stopped: true, why: error.message, limit: error })
 }
 
-door function created(id: string, instance: string, rate: float) {
+function accepted(id: string, instance: string) uses files, shell, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const held = live(id) ?? fail computeTransport.ComputeFailed { message: `Runner ${id} is not opening.` }
+  const record: RunnerRecord = { ...held.record, resourceId: instance }
+  keep({ ...held, record, created: instance })
+  const current = save(record)
+  if (current.reason == "operator" || current.status != "opening") {
+    fail computeTransport.ComputeStopped { reason: "stopped" }
+  }
+}
+
+door function priced(id: string, rate: float) {
   const held = lives.get(id)
-  if (held == null) {
+  if (held == null || rate <= 0.0) {
     return
   }
-  lives.set(id, { ...held, created: instance, actualRate: rate > 0.0 ? rate : null })
+  lives.set(id, { ...held, actualRate: rate })
 }
 
 door function unhook(id: string) {
@@ -237,23 +257,59 @@ door function offOperatorStop(token: int) {
 }
 
 function directory(): string uses files, shell {
-  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "runners"))
+  const dir = hostStore.ensureDirectory(filesPath.join(hostStore.hostDirectory(), "runners"))
   files.chmod(dir, 0o700) catch {
   }
   return dir
 }
 
-function pathOf(id: string): string uses files, shell fails computeTransport.ComputeFailed {
+function pathOf(id: string, suffix: "json" | "events" | "chat" = "json"): string uses files, shell fails computeTransport.ComputeFailed {
   if (!regex.test(RUNNER_ID, id)) {
     fail computeTransport.ComputeFailed { message: NO_RUNNER }
   }
-  return hostStore.joined(directory(), `${id}.json`)
+  return filesPath.join(directory(), `${id}.${suffix}`)
 }
 
-function save(record: RunnerRecord) uses files, shell, clock, random fails computeTransport.ComputeFailed {
-  fileStore.publishAtomicSync(pathOf(record.id), `${json.stringify(record)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+function decoded(path: string, text: string): RunnerRecord fails computeTransport.ComputeFailed {
+  const record: RunnerRecord = json.parse(text) catch {
+    fail computeTransport.ComputeFailed { message: `The runner record ${path} is not one Mercury wrote.` }
+  }
+  return record
+}
+
+function advanced(current: RunnerRecord, record: RunnerRecord): RunnerRecord {
+  if (current.status == "released") {
+    if (current.resourceId == null && record.resourceId != null && record.status == "opening") {
+      return { ...current, resourceId: record.resourceId, status: "unconfirmed" }
+    }
+    return current
+  }
+  if (record.status == "released" && record.resourceId == null && current.resourceId != null) {
+    return { ...current, status: "unconfirmed" }
+  }
+  const keepState = (current.status == "unconfirmed" && record.status != "released") || (current.status == "running" && record.status == "opening")
+  const next = keepState ? current : record
+  const reason = current.reason == "operator" || record.reason == "operator" ? "operator" : next.reason
+  return { ...next, resourceId: current.resourceId ?? record.resourceId, reason }
+}
+
+function save(record: RunnerRecord): RunnerRecord uses files, shell, clock fails computeTransport.ComputeFailed {
+  const path = pathOf(record.id)
+  let next = record
+  durablePublish.changed(path, text => {
+    if (text != null) {
+      const current = catch decoded(path, text)
+      if (!current.ok && record.status != "released") {
+        fail current.failure
+      }
+      next = current.ok ? advanced(current.value, record) : record
+    }
+    const line = `${json.stringify(next)}\n`
+    return line == text ? null : line
+  }, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
     fail computeTransport.ComputeFailed { message: e.message }
   }
+  return next
 }
 
 function readRunnerRecord(id: string): RunnerRecord uses files, shell fails computeTransport.ComputeFailed {
@@ -262,24 +318,37 @@ function readRunnerRecord(id: string): RunnerRecord uses files, shell fails comp
     files.NotFound => fail computeTransport.ComputeFailed { message: NO_RUNNER }
     files.Denied => fail computeTransport.ComputeFailed { message: `EACCES: permission denied, open '${path}'` }
   }
-  const record: RunnerRecord = json.parse(text) catch {
-    fail computeTransport.ComputeFailed { message: jsonfault.message(text) ?? `The runner record ${path} is not one Mercury wrote.` }
-  }
-  return record
+  return decoded(path, text)
 }
 
-function listRunnerRecords(): RunnerRecord[] uses files, shell fails computeTransport.ComputeFailed {
+function listRunnerRecords(): RunnerList uses files, shell fails computeTransport.ComputeFailed {
   const dir = directory()
   const entries = files.list(dir) catch {
     fail computeTransport.ComputeFailed { message: `ENOENT: no such file or directory, scandir '${dir}'` }
   }
-  let records: RunnerRecord[] = []
+  let list: RunnerList = { records: [], unread: [] }
   for (const entry of entries) {
-    if (entry.name.endsWith(".json")) {
-      records.push(readRunnerRecord(entry.name.slice(0, entry.name.length - 5)))
+    if (!entry.name.endsWith(".json")) {
+      continue
+    }
+    try {
+      list.records.push(readRunnerRecord(entry.name.slice(0, entry.name.length - 5)))
+    } catch (e: computeTransport.ComputeFailed) {
+      list.unread.push(e.message)
     }
   }
-  return records
+  return list
+}
+
+function standingOf(record: RunnerRecord, now: int): Standing {
+  const end = dates.parse(record.expiresAt) catch {
+    now + 1
+  }
+  const expired = end <= now
+  if (record.status == "released" || record.status == "unconfirmed" && record.vendor == "box" && expired) {
+    return "ended"
+  }
+  return record.status == "unconfirmed" || record.status == "running" && expired ? "clear" : "running"
 }
 
 function markRunnerStopping(id: string, reason: Reason) uses files, shell, clock, random fails computeTransport.ComputeFailed {
@@ -324,11 +393,12 @@ function onOperatorStop(id: string, stop: OperatorStop): int uses files, shell, 
 }
 
 function closeBox(target: hostSsh.SshTarget, id: string) uses files, shell, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
-  const until = clock.now() + CLOSE_BOX_MS
-  let run = computeTransport.begin("ssh", [...computeTransport.runnerSshArgs(target), runnerWorkspace.closeWorkspace(id)], { cwd: null, inputFile: null, outputFile: null })
+  const until = clock.awake() + CLOSE_BOX_MS
+  machineLine.sure(target)
+  let run = computeTransport.begin("ssh", [...computeTransport.runnerSshArgs(target), computeTransport.onMachine(target, runnerWorkspace.closeWorkspace(target, id))], { cwd: null, inputFile: null, outputFile: null })
   while (run.code == -1) {
     computeTransport.step(run, GLANCE_MS)
-    if (run.code == -1 && clock.now() >= until) {
+    if (run.code == -1 && clock.awake() >= until) {
       computeTransport.stop(run)
       fail computeTransport.ComputeStopped { reason: "TimeoutError: The operation was aborted due to timeout" }
     }
@@ -346,10 +416,10 @@ function torn(record: RunnerRecord): string | null uses files, shell, network, c
   }
   const instance = rental.endRental(record)
   if (target != null && (target.pinnedHostsFile ?? "") != "") {
-    const keys = hostStore.joined(hostStore.hostDirectory(), "runner-keys")
-    files.remove(hostStore.joined(keys, record.id)) catch {
+    const keys = filesPath.join(hostStore.hostDirectory(), "runner-keys")
+    files.remove(filesPath.join(keys, record.id)) catch {
     }
-    files.remove(hostStore.joined(keys, `${record.id}.known_hosts`)) catch {
+    files.remove(filesPath.join(keys, `${record.id}.known_hosts`)) catch {
     }
   }
   return instance
@@ -358,15 +428,23 @@ function torn(record: RunnerRecord): string | null uses files, shell, network, c
 function releaseRecord(record: RunnerRecord, reason: Reason): string | null uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
   try {
     const instance = torn(record)
-    save({ ...record, status: "released", reason: record.reason == "operator" ? "operator" : reason, endedAt: dates.iso(clock.now()) })
-    return instance
+    const saved = save({ ...record, resourceId: record.resourceId ?? (record.vendor == "vast" ? instance : null), status: "released", reason: record.reason == "operator" ? "operator" : reason, endedAt: dates.iso(clock.now()) })
+    return saved.status == "released" ? instance : releaseRecord(saved, reason)
   } catch (e: computeTransport.ComputeFailed | computeTransport.ComputeStopped) {
     const said = e.kind == "ComputeStopped" ? e.reason : `Error: ${e.message}`
-    save({ ...record, status: "unconfirmed", reason: said })
+    const saved = save({ ...record, status: "unconfirmed", reason: said })
+    if (saved.status == "released") {
+      if (record.vendor == "vast") {
+        rental.clearUnconfirmedVastRental(record.id)
+      }
+      return saved.resourceId
+    }
     if (record.vendor == "vast" && e.kind == "ComputeFailed") {
       fail e
     }
     fail computeTransport.ComputeFailed { message: `Runner ${record.id} teardown is unconfirmed. Check ${record.vendor} ${record.vendor == "box" ? record.target?.host ?? record.id : record.resourceId ?? record.id} before renting again: ${said}${record.kind == "machine" && record.vendor != "box" ? ` ${rental.TRIES_AGAIN}` : ""}` }
+  } finally {
+    machineKeeper.letGo(record.id)
   }
 }
 
@@ -379,7 +457,7 @@ function releaseRunnerRecord(id: string, reason: Reason) uses files, shell, netw
 
 function ageMs(id: string): int uses clock {
   const held = live(id)
-  return held == null ? 0 : clock.mark() - held.chargeStart
+  return held == null ? 0 : clock.mark() - held.began
 }
 
 function lifeMs(startedAt: string, expiresAt: string): int {
@@ -391,10 +469,15 @@ function lifeMs(startedAt: string, expiresAt: string): int {
 }
 
 function released(id: string): bool uses files, shell {
-  const record = readRunnerRecord(id) catch {
-    return true
+  const path = pathOf(id) catch {
+    return false
   }
-  return record.status == "released"
+  return releasedAt(path)
+}
+
+function reachedAs(target: hostBoxes.BoxTarget, os: string): hostSsh.SshTarget {
+  const found: hostSsh.SshTarget = { host: target.host, user: target.user, key: target.key, port: target.port }
+  return os == "darwin" ? { ...found, os } : found
 }
 
 function savedRunnerBox(name: string): hostSsh.SshTarget uses files, shell fails computeTransport.ComputeFailed {
@@ -402,14 +485,14 @@ function savedRunnerBox(name: string): hostSsh.SshTarget uses files, shell fails
     fail computeTransport.ComputeFailed { message: e.message }
   }
   if (box == null) {
-    const saved = hostBoxes.listBoxes().filter(other => other.kind == "ssh" && other.os == "linux").map(other => other.name)
+    const saved = hostBoxes.listBoxes().filter(other => other.kind == "ssh" && other.os != "windows").map(other => other.name)
     fail computeTransport.ComputeFailed { message: `No computer is saved as ${name}. Save one: mercury host add ${name} --ssh HOST --os linux [--user USER] [--port PORT] [--key PATH]${saved.length > 0 ? `\nSaved: ${saved.join(", ")}` : ""}` }
   }
   const target = box.target
-  if (target == null || box.os != "linux") {
-    fail computeTransport.ComputeFailed { message: "Choose a registered Linux SSH computer with box:NAME." }
+  if (target == null || (box.os != "linux" && box.os != "darwin")) {
+    fail computeTransport.ComputeFailed { message: "Choose a registered Linux or macOS SSH computer with box:NAME." }
   }
-  return { host: target.host, user: target.user, key: target.key, port: target.port }
+  return reachedAs(target, box.os)
 }
 
 function releasedAt(path: string): bool uses files {
@@ -422,25 +505,38 @@ function releasedAt(path: string): bool uses files {
   return record.status == "released"
 }
 
-function billed(client: vast.VastClient, instance: string, since: int): float | null uses network, clock, secrets {
-  const bill = vast.instanceBill(client, instance, since, 10000) catch {
-    null
+function billed(account: string, since: int): Map<string, float> uses files, shell, network, clock, secrets {
+  const client = rental.vastClient() catch {
+    return new Map()
   }
-  return bill
+  if (hash.sha256Hex(client.api.account) != account) {
+    return new Map()
+  }
+  const answer = catch vast.instanceBills(client, since, 10000)
+  return answer.ok ? answer.value : new Map()
+}
+
+function invoice(client: vast.VastClient, instance: string, since: int): ciBudget.Invoice {
+  const account = hash.sha256Hex(client.api.account)
+  return { account, instance, report: { since, read: from => billed(account, from) } }
 }
 
 function settle(id: string, instance: string | null) uses files, shell, network, clock, random, secrets {
   const held = live(id)
   const machine = instance ?? held?.created
   const hold = held?.hold
-  if (held == null || machine == null || hold == null) {
+  if (held == null || hold == null) {
+    return
+  }
+  if (machine == null) {
+    ciBudget.notStarted(hold)
     return
   }
   const client = held.client
   const since = held.startedMs / 1000
   const elapsed = clock.mark() - held.chargeStart
   const lifetime = held.lifetimeMs
-  const bill: ciBudget.ReadBill | null = client != null && held.record.vendor == "vast" ? () => billed(client, machine, since) : null
+  const bill = client != null && held.record.vendor == "vast" ? invoice(client, machine, since) : null
   ciBudget.stopped(hold, lifetime == null ? elapsed : Math.min(lifetime, elapsed), bill, held.actualRate)
 }
 
@@ -453,7 +549,7 @@ function stopOutstanding(id: string) uses files, shell, network, clock, random, 
     finish(id, "operator")
     return
   }
-  settle(id, rental.endRental(held.record))
+  settle(id, readRunnerRecord(id).resourceId)
 }
 
 function retryStop(id: string) uses files, shell, network, clock, random, secrets {
@@ -483,15 +579,19 @@ function outstanding(id: string) uses files, shell, network, clock, random, secr
 
 function finish(id: string, reason: Reason) uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
   const held = live(id)
-  if (held == null || held.hold == null) {
+  if (held == null) {
     releaseRunnerRecord(id, reason)
+  } else {
+    settle(id, releaseRecord(held.record, reason))
+  }
+}
+
+function hangUp(id: string) uses shell {
+  const target = live(id)?.record?.target
+  if (target == null) {
     return
   }
-  const instance = releaseRecord(held.record, reason) catch (e: computeTransport.ComputeFailed) {
-    outstanding(id)
-    fail e
-  }
-  settle(id, instance)
+  machineLine.close(id, target)
 }
 
 function release(id: string, reason: Reason) uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
@@ -500,8 +600,13 @@ function release(id: string, reason: Reason) uses files, shell, network, clock, 
     try {
       finish(id, reason)
     } catch (e: computeTransport.ComputeFailed) {
-      ended(id, e.message)
-      fail e
+      outstanding(id)
+      if (!released(id)) {
+        ended(id, e.message)
+        fail e
+      }
+    } finally {
+      hangUp(id)
     }
     ended(id, null)
     return
@@ -519,7 +624,10 @@ function release(id: string, reason: Reason) uses files, shell, network, clock, 
 }
 
 function detach(id: string) uses files, shell, network, clock, random, secrets {
+  hangUp(id)
+  machineKeeper.leaveRunning(id)
   unhook(id)
+  machineKeeper.letGo(id)
   outstanding(id)
 }
 
@@ -598,7 +706,7 @@ function opening(id: string, cancelled: () => bool, pricePerHour: float, provide
     fail computeTransport.ComputeStopped { reason: "stopped" }
   }
   const held = live(id) ?? fail computeTransport.ComputeFailed { message: `Runner ${id} is not opening.` }
-  const record: RunnerRecord = { ...held.record, pricePerHour, providerSeconds, expiresAt: dates.iso(held.startedMs + 1000 * providerSeconds) }
+  const record: RunnerRecord = { ...held.record, askedAt: dates.iso(clock.now()), pricePerHour, providerSeconds, expiresAt: dates.iso(held.startedMs + 1000 * providerSeconds) }
   keep({ ...held, record, chargeStart: clock.mark(), lifetimeMs: lifetime == null ? held.lifetimeMs : lifetime * 1000 })
   save(record)
   keep({ ...(live(id) ?? held), record, saved: true })
@@ -608,8 +716,17 @@ function rented(spec: computeAdmission.RunnerSpec, id: string, cancelled: () => 
   const held = live(id) ?? fail computeTransport.ComputeFailed { message: `Runner ${id} is not opening.` }
   const budget = options.budget
   const beforeCreate = (pricePerHour: float, providerSeconds: int, lifetime: int | null) => {
+    const saved = live(id)?.saved == true
     opening(id, cancelled, pricePerHour, providerSeconds, lifetime)
-    options.onSaved?.(id)
+    if (!saved) {
+      if (options.kind != "machine") {
+        machineKeeper.watch(id, false)
+      }
+      options.onSaved?.(id)
+    }
+    if (cancelled() || stoppedByOperator(id)) {
+      fail computeTransport.ComputeStopped { reason: "stopped" }
+    }
   }
   if (spec.vendor == "modal") {
     const capUsd = spec.capUsd ?? 0.0
@@ -617,7 +734,7 @@ function rented(spec: computeAdmission.RunnerSpec, id: string, cancelled: () => 
       const hold = reserved(budget, { vendor: "modal", pricePerHour: hostCosts.modalComputeRate(), seconds: seconds(capUsd, hostCosts.modalComputeRate(), spec.maxMs), networkUsd: 0.0 })
       keep({ ...(live(id) ?? held), hold })
     }
-    const got = rental.rentModal({ vendor: "modal", image: spec.image, capUsd, maxMs: spec.maxMs, idleMs: spec.idleMs, cacheVolume: spec.cacheVolume, cores: spec.cores, memoryGb: spec.memoryGb }, id, cancelled, beforeCreate, options.onProgress)
+    const got = rental.rentModal({ image: spec.image, registryImage: spec.registryImage, capUsd, maxMs: spec.maxMs, idleMs: spec.idleMs, cacheVolume: spec.cacheVolume, cores: spec.cores, memoryGb: spec.memoryGb }, id, cancelled, beforeCreate, options.onProgress)
     return { ...(live(id) ?? held).record, target: got.target, pricePerHour: got.pricePerHour, resourceId: got.resourceId, providerSeconds: got.totalSeconds, expiresAt: got.expiresAt }
   }
   const prepared = options.prepared
@@ -628,10 +745,7 @@ function rented(spec: computeAdmission.RunnerSpec, id: string, cancelled: () => 
     const hold = reserved(budget, { vendor: "vast", pricePerHour: prepared.offer.dphTotal, seconds: seconds(0.0, 0.0, spec.maxMs), networkUsd: prepared.offer.networkFree ? 0.0 : prepared.facts.maxNetworkUsd })
     keep({ ...(live(id) ?? held), hold })
   }
-  const got = rental.rentVast({ vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image, startMs: spec.startMs }, id, cancelled, beforeCreate, { onProgress: options.onProgress, prepared, onCreated: (instance, rate) => {
-    created(id, instance, rate)
-    options.onCreated?.()
-  } })
+  const got = rental.rentVast({ askId: spec.askId, maxMs: spec.maxMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image, startMs: spec.startMs }, id, cancelled, beforeCreate, { onProgress: options.onProgress, prepared })
   return { ...(live(id) ?? held).record, target: got.target, pricePerHour: got.pricePerHour, resourceId: got.resourceId, providerSeconds: got.totalSeconds, expiresAt: got.expiresAt, inetUpCostPerGb: got.inetUpCostPerGb, inetDownCostPerGb: got.inetDownCostPerGb, networkFree: got.networkFree, maxNetworkUsd: got.maxNetworkUsd }
 }
 
@@ -641,15 +755,24 @@ function undone(id: string, said: string, refused: bool) uses files, shell, netw
   if (hold != null && (held?.saved != true || refused)) {
     ciBudget.notStarted(hold)
   }
-  if (held?.saved == true) {
-    finish(id, "failed") catch (cleanup: computeTransport.ComputeFailed) {
-      fail computeTransport.ComputeFailed { message: `Error: ${said}; Error: ${cleanup.message}` }
-    }
+  if (held == null || !held.saved || held.ending != "no") {
+    return
+  }
+  if (refused && held.created == null) {
+    save({ ...held.record, status: "released", reason: "failed", endedAt: dates.iso(clock.now()) })
+    machineKeeper.letGo(id)
+    return
+  }
+  release(id, "failed") catch (cleanup: computeTransport.ComputeFailed) {
+    fail computeTransport.ComputeFailed { message: `Error: ${said}; Error: ${cleanup.message}` }
   }
 }
 
 function settled(id: string, record: RunnerRecord, target: hostSsh.SshTarget, end: clock.Mark, cancelled: () => bool, options: OpenLeaseOptions) uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
-  save(record)
+  const started = save(record)
+  if (started.status != "opening" || started.reason == "operator") {
+    fail computeTransport.ComputeStopped { reason: "stopped" }
+  }
   watched(id, cancelled)
   if (cancelled()) {
     fail computeTransport.ComputeStopped { reason: "stopped" }
@@ -661,7 +784,8 @@ function settled(id: string, record: RunnerRecord, target: hostSsh.SshTarget, en
   }
   const lasts = Math.max(1, (end - clock.mark() + 999) / 1000)
   const ending = record.vendor == "vast" ? `${vast.watchdogEndsIn(lasts)}; ` : ""
-  computeTransport.remoteOnceReached(target, `${ending}${runnerWorkspace.openWorkspace(id, lasts)}`, () => stopped(id))
+  machineLine.reached(id, target, () => stopped(id))
+  computeTransport.remoteOnceReached(target, `${ending}${runnerWorkspace.openWorkspace(target, id, lasts)}`, () => stopped(id))
   if (stopped(id)) {
     fail computeTransport.ComputeStopped { reason: stopReason(id) ?? "stopped" }
   }
@@ -670,7 +794,10 @@ function settled(id: string, record: RunnerRecord, target: hostSsh.SshTarget, en
   if (held != null) {
     keep({ ...held, record: running })
   }
-  save(running)
+  const saved = save(running)
+  if (saved.status != "running" || saved.reason == "operator") {
+    fail computeTransport.ComputeStopped { reason: "stopped" }
+  }
   armed(id)
 }
 
@@ -686,15 +813,18 @@ function openRunnerLease(spec: computeAdmission.RunnerSpec, cancelled: () => boo
   const began = clock.mark()
   const startedAt = dates.iso(startedMs)
   const id = `run-${uuid.randomUUID()}`
-  let record: RunnerRecord = { id, vendor: spec.vendor, workdir: runnerWorkspace.workspaceFor(id), startedAt, expiresAt: startedAt, kind: options.kind, shared: options.shared, machine: options.on?.machine, status: "opening", targetLabel: options.targetLabel }
-  keep({ record, path: pathOf(id), startedMs, idleMs: spec.idleMs, hold: null, created: null, actualRate: null, chargeStart: began, lifetimeMs: null, client: options.prepared?.client ?? null, saved: false, attached: true, watching: true, stopped: false, why: "", limit: null, scopes: 0, idleAt: null, deadlineAt: null, ending: "no", failure: "", retrying: false })
+  let record: RunnerRecord = { id, vendor: spec.vendor, workdir: runnerWorkspace.workspaceFor(id), startedAt, expiresAt: startedAt, kind: options.kind, shared: options.shared, machine: options.on?.machine, from: options.from, status: "opening", targetLabel: options.targetLabel }
+  keep({ record, path: pathOf(id), startedMs, began, idleMs: spec.idleMs, hold: null, created: null, actualRate: null, chargeStart: began, lifetimeMs: null, client: options.prepared?.client ?? null, saved: false, attached: true, watching: true, stopped: false, why: "", limit: null, scopes: 0, idleAt: null, deadlineAt: null, ending: "no", failure: "", retrying: false })
   let hostKeySaved: firstContact.HostKeySaved | null = null
   let lasts = 0
   if (spec.vendor == "box") {
     const on = options.on
     const box = on == null ? savedRunnerBox(spec.name) : on.target
     if (on == null) {
-      hostKeySaved = firstContact.reachBox(options.targetLabel, box, cancelled)
+      hostKeySaved = firstContact.reachBox(id, options.targetLabel, box, cancelled) catch (e) {
+        machineLine.close(id, box)
+        fail e
+      }
     }
     lasts = seconds(0.0, 0.0, spec.maxMs)
     record = { ...record, target: box, expiresAt: dates.iso(startedMs + 1000 * lasts) }
@@ -708,7 +838,7 @@ function openRunnerLease(spec: computeAdmission.RunnerSpec, cancelled: () => boo
       undone(id, e.message, false)
       fail e
     } catch (e: computeTransport.ComputeStopped) {
-      undone(id, e.reason, false)
+      undone(id, e.reason, live(id)?.created == null)
       fail e
     }
   }

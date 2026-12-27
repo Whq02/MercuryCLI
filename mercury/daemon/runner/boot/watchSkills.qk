@@ -1,7 +1,8 @@
 function watch(cwd: string): int uses files, shell, clock, random {
   let detector = skillChangeDetector.open(cwd)
-  while (!runnerPorts.state().inputClosed) {
+  while (true) {
     const ticket = skillChangeDetector.listen(detector)
+    if (runnerPorts.state(ticket).inputClosed) break
     if (ticket != 0) clock.wait(ticket, skillChangeDetector.waitFor(detector))
     if (skillChangeDetector.changed(detector)) {
       const commands = loadSkillsDir.skillCommands(cwd)

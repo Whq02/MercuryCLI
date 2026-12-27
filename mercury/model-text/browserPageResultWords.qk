@@ -8,6 +8,8 @@ const DRIVER_LINE: resultText.Pair = { today: "driver: built in (DevTools protoc
 
 const SESSION_NONE: resultText.Pair = { today: "session: none", text: "session: none" }
 
+const RESTING_TAB: resultText.Pair = { today: "  {tab}: {url} — rests; the next op on it opens it again", text: "  {tab}: {url}. This tab rests. The next op on it opens it again." }
+
 const MORE_TABS: resultText.Pair = { today: "  … {left} more — continue with offset: {next}", text: "  … {left} more. Continue with offset: {next}" }
 
 const SANDBOX_DOWNGRADED: resultText.Pair = { today: "  sandbox: DISABLED (running as uid 0 — container mode; --no-sandbox appended)", text: "  sandbox: DISABLED (uid 0, container mode, --no-sandbox added)" }
@@ -42,7 +44,7 @@ const NOT_PUT_BACK: resultText.Pair = { today: "{aspect}: the earlier value coul
 
 const REMEMBERED_CREDENTIALS: resultText.Pair = { today: "credentials: {origin} — answered by the browser's memory until it closes", text: "credentials: The browser keeps its reply for {origin} until it closes." }
 
-const FORM_POST_HELD: resultText.Pair = { today: "its size, mobile and touch did not come: this tab holds the answer to a form post, and applying them reloads the page, which would send the form again — op:\"viewport\" on this tab applies them when that is safe", text: "Size, mobile and touch not applied. This tab shows a form response. A reload to apply these settings sends the form again. When you can send the form again, use op:\"viewport\" on this tab to apply them." }
+const FORM_KEPT: resultText.Pair = { today: "this page is the answer to a form post: it was not reloaded, which would send the form again, so its scripts started before the change", text: "This page is the result of a form. Mercury did not send the form again, so the scripts of the page started before the change." }
 
 const SECRET_NOT_REGISTERED: resultText.Pair = { today: "secret {ref} is not registered — set {variable}, or add \"{ref}\" to {file} (owner-only file mode)", text: "No registered secret {ref}. Set {variable} or add \"{ref}\" to {file} (owner-only file mode)." }
 

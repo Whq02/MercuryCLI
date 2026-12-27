@@ -28,12 +28,6 @@ function ended(seat: string, exit: foldStatus.FoldExit, now: int, reason: string
   runnerRows.foldEnded(exit, now, reason, tokensBefore, overflow)
 }
 
-function notifyFoldError(message: string) uses screen {
-  if (message != foldLimits.ERROR_MESSAGE_USER_ABORT && !foldLimits.isNothingToFoldMessage(message)) {
-    chat.note(`Compaction error: ${message}`)
-  }
-}
-
 function heard(seat: string, now: int, batch: dialog.Event[]) {
   foldBound.content(seat, now, foldBound.heard(batch))
   progressAt(seat, { kind: "summary_progress", chars: foldBound.chars(seat) }, now)

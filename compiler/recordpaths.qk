@@ -1,0 +1,163 @@
+type Paths = { calls: callers.Calls, fields: Map<string, int>, containers: Map<int, string> }
+
+function given(t: schema.Tree, mut calls: callers.Calls, name: int, value: int) {
+  if (name < 0 || value < 0 || t.nodes[value].ty <= 0 || typekey.base(t, t.nodes[value].ty) != typekey.STRING) { return }
+  const kind = t.nodes[value].tag
+  if (kind != tag.NAME && kind != tag.CALL && kind != tag.MEMBER && kind != tag.OPTIONAL_MEMBER && kind != tag.INDEX && kind != tag.TERNARY && !(kind == tag.BINARY && t.nodes[value].text == "??")) { return }
+  const previous = calls.assigned.get(name)
+  let values = previous == null ? [] : previous
+  values.push(value)
+  calls.assigned.set(name, values)
+}
+
+function mark(t: schema.Tree, decl: int): int {
+  if (decl < 0) { return -1 }
+  const kind = t.nodes[decl].tag
+  const kids = t.nodes[decl].kids
+  if (kind != tag.FN && kind != tag.FIELD && kind != tag.PARAM && kind != tag.MUT_PARAM && kind != tag.CONST_DECL && kind != tag.LET_DECL && kind != tag.GLOBAL && kind != tag.MEMORY) { return -1 }
+  if (kids.length == 0) { return -1 }
+  const site = kids[kind == tag.FN ? 1 : 0]
+  const source = t.recordPaths.get(site)
+  return source == null ? -1 : source
+}
+
+function origin(t: schema.Tree, paths: Paths, fn: int, id: int, field: string, mut seen: Map<int, bool>): int {
+  if (id < 0 || seen.has(id)) { return -1 }
+  seen.set(id, true)
+  const kind = t.nodes[id].tag
+  const ref = t.nodes[id].ref
+  const kids = t.nodes[id].kids
+  if (kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER) {
+    const name = t.nodes[id].text
+    const ty = typekey.base(t, t.nodes[kids[0]].ty)
+    const declared = paths.fields.get(`${t.types[ty]}.${name}`)
+    if (declared != null && field == "") { return declared }
+    return origin(t, paths, fn, kids[0], field == "" ? name : `${name}.${field}`, seen)
+  }
+  if (kind == tag.RECORD_LIT && field != "") {
+    const dot = field.indexOf(".")
+    const entry = callers.entryOf(t, id, dot < 0 ? field : field.slice(0, dot))
+    return origin(t, paths, fn, entry, dot < 0 ? "" : field.slice(dot + 1, field.length), seen)
+  }
+  if (kind == tag.INDEX) { return origin(t, paths, fn, kids[0], field, seen) }
+  if (kind == tag.CALL && t.nodes[id].target == builtin.GET) { return origin(t, paths, fn, t.nodes[kids[0]].kids[0], field, seen) }
+  if (kind == tag.LIST_LIT || kind == tag.TERNARY || kind == tag.BINARY && t.nodes[id].text == "??") {
+    for (let i = kind == tag.TERNARY ? 1 : 0; i < kids.length; i += 1) {
+      const found = origin(t, paths, fn, kids[i], field, seen)
+      if (found >= 0) { return found }
+    }
+    return -1
+  }
+  if (ref < 0 || kind != tag.NAME && kind != tag.CALL) { return -1 }
+  const declared = mark(t, ref)
+  if (declared >= 0 && field == "") { return declared }
+  const what = t.nodes[ref].tag
+  if (kind == tag.NAME) {
+    if (what == tag.PARAM || what == tag.MUT_PARAM) {
+      const param = callers.paramsOf(t, fn).indexOf(ref)
+      if (param < 0) { return -1 }
+      for (let at = callers.first(paths.calls, fn); at >= 0; at = paths.calls.links[at + 2]) {
+        const args = t.nodes[paths.calls.links[at]].kids
+        if (param + 1 >= args.length) { continue }
+        const via = origin(t, paths, paths.calls.links[at + 1], args[param + 1], field, seen)
+        if (via >= 0) { return via }
+      }
+      return -1
+    }
+    if (what == tag.FOR_OF) { return origin(t, paths, fn, t.nodes[ref].kids[0], field, seen) }
+    const initial = ast.initializer(t, ref, -1)
+    const from = origin(t, paths, fn, initial, field, seen)
+    if (from >= 0) { return from }
+  } else {
+    if (what != tag.FN) { return -1 }
+    const result = readings.only(t, ref)
+    if (result >= 0 && t.nodes[result].tag == tag.NAME) {
+      const param = callers.paramsOf(t, ref).indexOf(t.nodes[result].ref)
+      if (param >= 0 && param + 1 < kids.length) { return origin(t, paths, fn, kids[param + 1], field, seen) }
+    }
+    if (field != "" && result >= 0) { return origin(t, paths, ref, result, field, seen) }
+  }
+  const values = paths.calls.assigned.get(ref)
+  if (values == null) { return -1 }
+  for (const value of values) {
+    const from = origin(t, paths, kind == tag.CALL ? ref : fn, value, field, seen)
+    if (from >= 0) { return from }
+  }
+  return -1
+}
+
+function whole(t: schema.Tree, paths: Paths, id: int): bool {
+  if (id < 0) { return false }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.NAME) { return whole(t, paths, ast.initializer(t, t.nodes[id].ref, -1)) }
+  if (kind == tag.MEMBER) {
+    const ty = typekey.base(t, t.nodes[kids[0]].ty)
+    return paths.containers.has(ty) || t.types[ty] == ledgers.STAT && t.nodes[id].text == "size"
+  }
+  if (kind == tag.BINARY) { return whole(t, paths, kids[0]) || whole(t, paths, kids[1]) }
+  if (kind == tag.TERNARY) { return whole(t, paths, kids[1]) || whole(t, paths, kids[2]) }
+  return false
+}
+
+function zero(t: schema.Tree, id: int): bool {
+  if (id < 0) { return false }
+  if (t.nodes[id].tag == tag.NAME) { return zero(t, ast.initializer(t, t.nodes[id].ref, -1)) }
+  return t.nodes[id].tag == tag.INTEGER && t.nodes[id].text == "0"
+}
+
+function read(t: schema.Tree, b: schema.Table, paths: Paths, fn: int, call: int, range: bool, mut errors: string[]) {
+  const args = t.nodes[call].kids
+  if (args.length < 2 || range && (args.length < 4 || !zero(t, args[2]) || !whole(t, paths, args[3]))) { return }
+  const path = args[1]
+  const field = paths.containers.get(typekey.base(t, t.nodes[path].ty))
+  if (field == null) {
+    let seen: Map<int, bool> = new Map()
+    if (origin(t, paths, fn, path, "", seen) < 0) { return }
+  }
+  const name = expressions.said(t, path, "path") + (field == null ? "" : "." + field)
+  const use = field != null && b.symbols.has("historyParts.historyLines") ? `historyParts.historyLines(${name}, start, end, visit)` : b.symbols.has("recordLines.over") ? `for (const row of recordLines.over(${name}, start, end))` : `files.part(${name}, start, count)`
+  errors.push(diag.at(t, t.nodes[call].tok, `This file can get longer. Write ${use} to read a range.`))
+}
+
+function users(t: schema.Tree, b: schema.Table, paths: Paths, fn: int, range: bool, mut errors: string[]) {
+  for (let i = callers.first(paths.calls, fn); i >= 0; i = paths.calls.links[i + 2]) {
+    read(t, b, paths, paths.calls.links[i + 1], paths.calls.links[i], range, errors)
+  }
+}
+
+function check(t: schema.Tree, mut b: schema.Table, calls: callers.Calls) {
+  let paths: Paths = { calls: calls, fields: new Map(), containers: new Map() }
+  for (const arm of t.arms) {
+    const ty = t.nodes[arm].ty
+    if (ty == 0) { continue }
+    for (const field of t.nodes[arm].kids) {
+      const source = mark(t, field)
+      if (source < 0) { continue }
+      const name = t.nodes[field].text
+      paths.fields.set(`${t.types[ty]}.${name}`, source)
+      paths.containers.set(ty, name)
+    }
+  }
+  let errors: string[] = []
+  const lines = b.symbols.get("spelt.lines")
+  if (lines != null) { users(t, b, paths, lines, false, errors) }
+  let ranged: Map<int, bool> = new Map()
+  for (let i = 0; i < calls.doors.length; i += 2) {
+    const fn = calls.doors[i]
+    const site = calls.doors[i + 1]
+    const target = t.nodes[site].target
+    const args = t.nodes[site].kids
+    if (target == "#files.read" || target == "#files.notes" || target == "#files.notesFrom" && args.length > 2 && zero(t, args[2])) {
+      read(t, b, paths, fn, site, false, errors)
+    } else if (target == "#files.part") {
+      read(t, b, paths, fn, site, true, errors)
+      if (ranged.has(fn) || typekey.base(t, t.nodes[fn].ty) != typekey.STRING) { continue }
+      const params = callers.paramsOf(t, fn)
+      if (params.length < 3 || t.nodes[params[1]].ty != typekey.INT || t.nodes[params[2]].ty != typekey.INT) { continue }
+      ranged.set(fn, true)
+      users(t, b, paths, fn, true, errors)
+    }
+  }
+  if (errors.length > 0) { b.error = errors.join("\n") }
+}

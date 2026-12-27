@@ -23,10 +23,6 @@ function withTruth(s: State, truth: localServerTruth.LocalServerTruth, now: int)
   return { ...s, truth, plan: localServerApply.planLocalServerApply(truth, s.draft, now), stale: false }
 }
 
-function tildePath(path: string, home: string): string {
-  return home != "" && path.startsWith(home) ? `~${path.slice(home.length)}` : path
-}
-
 function expiryWords(expiresAt: string | null, now: int): string | null {
   if (expiresAt == null || expiresAt == "") return null
   const at = dates.parse(expiresAt) catch {
@@ -92,7 +88,7 @@ function formRowWords(truth: localServerTruth.LocalServerTruth, home: string): s
   const form = truth.launchForm
   const envWords = truth.process?.envReadable == true ? "env read from the running server" : "env not readable from the process"
   const path = form.path ?? ""
-  if (path != "") return `${tildePath(path, home)}${form.confirmed == false ? " (not the running agent)" : ""}${itemGap.GAP}${envWords}`
+  if (path != "") return `${filesPath.tilde(path, home)}${form.confirmed == false ? " (not the running agent)" : ""}${itemGap.GAP}${envWords}`
   return `${form.note}${itemGap.GAP}${envWords}`
 }
 
@@ -112,8 +108,10 @@ function localServerConfigItems(s: State): configItems.SettingsItem[] {
     const detail = localServerKnobs.knobDetailWords(reading.id, facts, chosen)
     rows.push({ ...row, warning: `${detail}${itemGap.GAP}\u{2190}/\u{2192} move it`, setByYou: reading.setting != null })
   }
-  const summary = s.message != "" ? s.message : truth.server != null ? localServerApply.planWords(s.plan) : s.probingOff ? "probing off" : truth.readAtMs == 0 ? "reading\u{2026}" : "no server to apply to"
-  rows.push(configItems.item("local.server.apply", "Apply to the server", "local server apply restart", "enum", summary))
+  const undone = s.message != "" && s.plan.kind != "refused" && s.plan.kind != "nothing"
+  const summary = undone ? "not applied" : s.message != "" ? s.message : truth.server != null ? localServerApply.planWords(s.plan) : s.probingOff ? "probing off" : truth.readAtMs == 0 ? "reading\u{2026}" : "no server to apply to"
+  const apply = configItems.item("local.server.apply", "Apply to the server", "local server apply restart", "enum", summary)
+  rows.push(undone ? { ...apply, warning: s.message } : apply)
   return rows
 }
 
@@ -136,7 +134,7 @@ function change(id: string, direction: int, mut s: Config.ConfigState): bool {
   return true
 }
 
-function reviewLines(plan: localServerApply.LocalServerApplyPlan): string[] {
+function reviewLines(plan: localServerApply.LocalServerApplyPlan, home: string): string[] {
   let out = ["Apply to the server", "", plan.note]
   for (const change of plan.changes) {
     out.push(`${change.name}${itemGap.GAP}${change.before ?? "unset"} \u{2192} ${change.after}`)
@@ -145,14 +143,23 @@ function reviewLines(plan: localServerApply.LocalServerApplyPlan): string[] {
   for (const line of plan.steps ?? []) out.push(line)
   const restart = plan.restart
   if (restart != null) out.push(restart.words)
-  const fit = plan.fit
-  if (fit != null) out.push(fit.words)
+  const backup = plan.backupPath
+  if (backup != null && plan.before != "") out.push(`backup${itemGap.GAP}${filesPath.tilde(backup, home)}`)
+  for (const line of plan.revert ?? []) out.push(`undo${itemGap.GAP}${line}`)
   return out
+}
+
+function failureWords(out: localServerApply.LocalServerApplyOutcome, home: string): string {
+  let words = [out.reason ?? out.outcome]
+  const backup = out.backupPath
+  if (backup != null) words.push(`backup ${filesPath.tilde(backup, home)}`)
+  for (const line of out.revert ?? []) words.push(`undo: ${line}`)
+  return words.join(itemGap.GAP)
 }
 
 function reviewRows(s: State, geometry: settingsPopup.SettingsPopupGeometry): string[] {
   let rows: string[] = []
-  for (const line of reviewLines(s.plan)) {
+  for (const line of reviewLines(s.plan, s.home)) {
     for (const piece of wrap.lines(line, geometry.inner)) rows.push(piece)
   }
   const count = max(1, geometry.rowBudget - 2)
@@ -192,7 +199,7 @@ function persist(s: State): string uses files, shell, clock, random, screen {
     }
   }
   if (patch.size == 0) return ""
-  return settings.updateSettingsForSource("userSettings", settings.patchAt(["local", "server"], entryCodec.value(patch)))
+  return settings.updateSettingsForSource("userSettings", settings.patchAt(["local", "server"], jsonvalue.map(patch)))
 }
 
 function answer(s: State): State uses files, shell, network, clock, random, screen {
@@ -204,7 +211,7 @@ function answer(s: State): State uses files, shell, network, clock, random, scre
   if (plan.kind == "refused" || plan.kind == "nothing") return { ...s, request: "", message: plan.note }
   if (plan.kind != "by-hand") {
     const out = localServerApply.applyLocalServerPlan(plan, true)
-    if (out.outcome != "applied") return { ...s, request: "", message: out.reason ?? out.outcome }
+    if (out.outcome != "applied") return { ...s, request: "", message: failureWords(out, s.home) }
     if (out.restarted == false) return { ...s, request: "", message: out.restartWords ?? plan.note }
   }
   const error = persist(s)

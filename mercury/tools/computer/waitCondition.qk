@@ -55,9 +55,6 @@ function waitConditionRefusal(until: WaitCondition): resultText.Pair | null {
   if (kinds != 1) {
     return computerResultWords.ONE_CONDITION
   }
-  if (until.gone == true && !element && until.dialog != true) {
-    return computerResultWords.GONE
-  }
   return null
 }
 
@@ -106,7 +103,7 @@ function exposesContent(app: desktopDriver.DesktopApplication, tree: desktopDriv
 }
 
 function settledAbsence(app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree): bool {
-  if (tree.truncated || tree.webContent == "pending") {
+  if (tree.truncated || tree.webContent == "pending" || tree.webContent == "unseen") {
     return false
   }
   return tree.webContent != "absent" || fastRoad.bearsPage(app, tree) == false
@@ -126,11 +123,13 @@ function bare(text: string): string {
 
 function waitConditionPassed(until: WaitCondition, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree): bool {
   const title = until.title
+  const gone = until.gone == true
   if (title != null) {
-    return includes(app.title ?? "", title)
+    return includes(app.title ?? "", title) != gone
   }
   const wanted = until.url
   if (wanted != null) {
+    let read = false
     for (const element of tree.elements) {
       if (!regex.test(URL_FIELD, element.role) || !regex.test(URL_TITLE, element.title ?? "") || element.focused == true) {
         continue
@@ -139,18 +138,19 @@ function waitConditionPassed(until: WaitCondition, app: desktopDriver.DesktopApp
       if (url == null) {
         continue
       }
+      read = true
       for (const form of [element.value ?? "", webUrl.href(url), fastRoad.addressWords(url)]) {
         if (includes(bare(form), bare(wanted))) {
-          return true
+          return !gone
         }
       }
     }
-    return false
+    return gone && read
   }
   if (until.dialog == true) {
     const focusedDialog = tree.focused
     const open = tree.elements.some(element => regex.test(DIALOG_ROLE, element.role)) || (focusedDialog != null && regex.test(DIALOG_ROLE, focusedDialog.role))
-    return until.gone == true ? !open && settledAbsence(app, tree) : open
+    return gone ? !open && settledAbsence(app, tree) : open
   }
   const focus = until.focus
   if (focus != null) {
@@ -163,10 +163,10 @@ function waitConditionPassed(until: WaitCondition, app: desktopDriver.DesktopApp
         }
       }
     }
-    return focused != null && regex.replace(SPACES, focused.role, " ").trim().toLowerCase() == regex.replace(SPACES, focus, " ").trim().toLowerCase()
+    return focused != null && (roleWords.fit(focused.role, roleWords.plain(focus)) != roleWords.NONE) != gone
   }
   const found = fastRoad.targetMatchIndices(tree, { role: until.role, name: until.name, text: until.text }).length > 0
-  if (until.gone != true) {
+  if (!gone) {
     return found
   }
   const namedByText = until.name != null || until.text != null

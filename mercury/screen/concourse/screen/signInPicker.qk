@@ -1,4 +1,4 @@
-type SignInPickerV1 = { kind: "default" } | { kind: "session", sessionId: string, title: string }
+type SignInPickerV1 = { kind: "default" } | { kind: "session", sessionId: string }
 
 let pendingSignInPicker: SignInPickerV1 | null = null
 

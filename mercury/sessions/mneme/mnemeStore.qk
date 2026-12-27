@@ -1,0 +1,621 @@
+type Docs = Map<string, mnemeTopicDocs.MnemeTopicDoc>
+
+type Waiting = { path: string, line: string, row: mnemeBuffer.MnemeObservation }
+
+type Library = { topics: Docs, archives: Docs, pins: mnemeUsage.Pins, waiting: Waiting[], counter: int, lastConsolidatedAt: string | null }
+
+type Step = { library: Library, unpinned: int[], struck: string[] }
+
+type Verdict = { ok: bool, code: "" | "busy" | "unread" | "error", message: string }
+
+type Opened = { library: Library, docs: Docs, names: Map<string, string>, raws: Map<string, string>, unread: string }
+
+type Place = { archive: bool, slug: string, heading: string, live: bool, entry: mnemeTopicDocs.MnemeEntry }
+
+type Put = { verdict: Verdict, again: bool }
+
+type Turn = { lock: int | null, verdict: Verdict }
+
+const LOCK_FILE = ".write-lock"
+const PINS_FILE = "pins.json"
+const TURN_WAIT_MS = 4000
+const TURN_NAP_MS = 25
+const MOST_ROUNDS = 5
+const BUSY = "another chat writes the memory \u{2014} retry in a moment"
+const ASKED_MARK = " asked"
+const GOOD: Verdict = { ok: true, code: "", message: "" }
+
+function changed(dir: string, now: int, wait: bool, step: (library: Library) => Step | null): Verdict uses files, shell, clock, random {
+  ledger.ensured(dir)
+  const { lock, verdict } = turn(dir, wait)
+  if (lock == null) {
+    return verdict
+  }
+  try {
+    return changedNow(dir, now, step)
+  } finally {
+    files.unlock(lock)
+  }
+}
+
+function turn(dir: string, wait: bool): Turn uses files, clock {
+  const until = clock.awake() + TURN_WAIT_MS
+  while (true) {
+    try {
+      return { lock: files.lock(paths.join(filesPath.style(), dir, LOCK_FILE)), verdict: GOOD }
+    } catch (e: files.NotFound | files.Denied) {
+      return { lock: null, verdict: { ok: false, code: "error", message: `${dir} could not be written` } }
+    } catch (e: files.Locked) {
+      if (!wait || clock.awake() >= until) {
+        return { lock: null, verdict: { ok: false, code: "busy", message: BUSY } }
+      }
+    }
+    clock.sleep(TURN_NAP_MS)
+  }
+  return { lock: null, verdict: { ok: false, code: "busy", message: BUSY } }
+}
+
+function unfinished(dir: string): bool uses files {
+  const docs = mnemeConsolidate.allDocs(dir)
+  const pins = mnemeUsage.readPins(dir)
+  const asked = pins.filter(pin => pin.asked ?? false).map(pin => pin.seq)
+  const live = docs.flatMap(mnemeTopicDocs.liveSeqs)
+  return new Set(live).size < live.length || pins.some(pin => ![pin.seq, -1].includes(mnemeUsage.successor(pin.seq, docs))) || docs.some(doc => doc.loose.length > 0 || doc.sections.some(section => section.entries.some(entry => asked.includes(entry.seq) && asSaid(entry) != entry)))
+}
+
+function changedNow(dir: string, now: int, step: (library: Library) => Step | null): Verdict uses files, shell, clock, random {
+  for (let round = 1; round <= MOST_ROUNDS; round += 1) {
+    const opened = open(dir, now)
+    if (opened.unread != "") {
+      return { ok: false, code: "unread", message: opened.unread }
+    }
+    const made = step(opened.library)
+    if (made == null) {
+      return GOOD
+    }
+    const lost = missing(opened.library, made)
+    if (lost != "") {
+      return { ok: false, code: "error", message: `refused: the change loses ${lost}, so nothing was saved` }
+    }
+    const put = written(dir, opened, made.library, now)
+    if (!put.again) {
+      return put.verdict
+    }
+  }
+  return { ok: false, code: "busy", message: BUSY }
+}
+
+function standing(path: string): string | null uses files, clock fails files.Denied {
+  let tries = 0
+  while (true) {
+    try {
+      return files.read(path)
+    } catch (e: files.NotFound) {
+      return null
+    } catch (e: files.Denied) {
+      tries += 1
+      const delay = durablePublish.renameRetryDelayMs("EACCES", tries)
+      if (delay == null) {
+        fail e
+      }
+      clock.sleep(delay)
+    }
+  }
+  return null
+}
+
+function nothing(): Library {
+  return { topics: new Map(), archives: new Map(), pins: { list: [], odd: [] }, waiting: [], counter: 0, lastConsolidatedAt: null }
+}
+
+function unreadable(path: string, why: string): Opened uses files {
+  mnemeUnread.recordMnemeUnread(path, why, true)
+  return { library: nothing(), docs: new Map(), names: new Map(), raws: new Map(), unread: `${paths.basename(filesPath.style(), path)} could not be read (${why})` }
+}
+
+function open(dir: string, now: int): Opened uses files, clock {
+  const style = filesPath.style()
+  let library = nothing()
+  let docs: Docs = new Map()
+  let raws: Map<string, string> = new Map()
+  let stands: Map<string, string> = new Map()
+  let names: string[] = []
+  try {
+    names = mnemeLibrary.pageNames(dir, "topic-").concat(mnemeLibrary.pageNames(dir, mnemeTopicDocs.ARCHIVE_PREFIX))
+  } catch (e: files.Denied) {
+    return unreadable(dir, mnemeUnread.deniedWords(dir))
+  }
+  let at = dir
+  try {
+    for (const name of names) {
+      at = paths.join(style, dir, name)
+      const raw = standing(at)
+      if (raw == null) {
+        continue
+      }
+      const page = mnemeLibrary.pageOf(name, mnemeTopicDocs.parseTopicDoc(raw), names.concat(stands.keys()))
+      const doc = page.doc
+      if (doc == null) {
+        if (page.copy) {
+          continue
+        }
+        return unreadable(at, page.why)
+      }
+      raws.set(name, raw)
+      docs.set(name, doc)
+      stands.set(mnemeTopicDocs.fileNameFor(doc), name)
+      if (mnemeTopicDocs.isArchiveDoc(doc)) {
+        library.archives.set(doc.slug, doc)
+      } else {
+        library.topics.set(doc.slug, doc)
+      }
+    }
+    at = paths.join(style, dir, PINS_FILE)
+    const rawPins = standing(at)
+    if (rawPins != null) {
+      const pins = mnemeUsage.pinsIn(rawPins)
+      if (pins == null) {
+        return unreadable(at, mnemeUsage.NOT_PINS)
+      }
+      raws.set(PINS_FILE, rawPins)
+      library.pins = pins
+    }
+    at = mnemeLibrary.libraryMetaPath(dir)
+    const rawMeta = standing(at)
+    if (rawMeta != null) {
+      const meta = mnemeLibrary.metaIn(rawMeta)
+      raws.set(mnemeLibrary.META_FILE, rawMeta)
+      library.counter = meta?.seqCounter ?? 0
+      library.lastConsolidatedAt = meta?.lastConsolidatedAt
+    }
+    for (const path of mnemeBuffer.waitingPaths(dir)) {
+      at = path
+      for (const line of (standing(path) ?? "").split("\n")) {
+        const row = mnemeBuffer.rowOf(line)
+        if (row == null) {
+          continue
+        }
+        library.waiting.push({ path, line, row: ruleRow(row) })
+      }
+    }
+  } catch (e: files.Denied) {
+    return unreadable(at, mnemeUnread.deniedWords(at))
+  }
+  return { library: whole(library, now), docs, names: stands, raws, unread: "" }
+}
+
+function places(library: Library): Place[] {
+  let out: Place[] = []
+  for (const archive of [false, true]) {
+    for (const [slug, doc] of archive ? library.archives : library.topics) {
+      for (const section of doc.sections) {
+        for (const entry of section.entries) {
+          out.push({ archive, slug, heading: section.heading, live: true, entry })
+        }
+      }
+      for (const entry of doc.history) {
+        out.push({ archive, slug, heading: "", live: false, entry })
+      }
+    }
+  }
+  return out
+}
+
+function placeOf(library: Library, seq: int): Place | null {
+  const held = places(library).filter(place => place.entry.seq == seq)
+  return held.find(place => place.live) ?? held.at(0)
+}
+
+function docAt(library: Library, archive: bool, slug: string): mnemeTopicDocs.MnemeTopicDoc | null {
+  return archive ? library.archives.get(slug) : library.topics.get(slug)
+}
+
+function withDoc(library: Library, doc: mnemeTopicDocs.MnemeTopicDoc): Library {
+  let out = library
+  if (mnemeTopicDocs.isArchiveDoc(doc)) {
+    out.archives.set(doc.slug, doc)
+  } else {
+    out.topics.set(doc.slug, doc)
+  }
+  return out
+}
+
+function without(library: Library, place: Place): Library {
+  let doc = docAt(library, place.archive, place.slug)
+  if (doc == null) {
+    return library
+  }
+  let left = false
+  const others = (entries: mnemeTopicDocs.MnemeEntry[]): mnemeTopicDocs.MnemeEntry[] => entries.filter(entry => {
+    if (!left && entry == place.entry) {
+      left = true
+      return false
+    }
+    return true
+  })
+  if (place.live) {
+    for (let i = 0; i < doc.sections.length; i += 1) {
+      doc.sections[i].entries = others(doc.sections[i].entries)
+    }
+  } else {
+    doc.history = others(doc.history)
+  }
+  return withDoc(library, doc)
+}
+
+function retired(library: Library, seq: int, by: int, log: string, nowIso: string): Library {
+  const place = places(library).find(one => one.live && one.entry.seq == seq)
+  if (place == null) {
+    return library
+  }
+  const out = without(library, place)
+  let doc = docAt(out, place.archive, place.slug)
+  if (doc == null) {
+    return library
+  }
+  doc.history.push({ ...place.entry, supersededBy: by })
+  doc.updated = nowIso
+  doc.updateLog.push(`${nowIso} ${log}`)
+  return withDoc(out, doc)
+}
+
+function added(library: Library, place: Place, entry: mnemeTopicDocs.MnemeEntry): Library {
+  const doc = docAt(library, place.archive, place.slug)
+  return doc == null ? library : withDoc(library, mnemeTopicDocs.placed(doc, entry, place.heading))
+}
+
+function recorded(library: Library, place: Place, entry: mnemeTopicDocs.MnemeEntry): Library {
+  let doc = docAt(library, place.archive, place.slug)
+  if (doc == null) {
+    return library
+  }
+  doc.history.push(entry)
+  return withDoc(library, doc)
+}
+
+function standsFor(library: Library, place: Place, seq: int): Library {
+  let doc = docAt(library, place.archive, place.slug)
+  if (doc == null) {
+    return library
+  }
+  for (let i = 0; i < doc.sections.length; i += 1) {
+    for (let j = 0; j < doc.sections[i].entries.length; j += 1) {
+      const was = doc.sections[i].entries[j].supersedes ?? ""
+      if (doc.sections[i].entries[j].seq == place.entry.seq && !mnemeTopicDocs.expandSeqRange(was).includes(seq)) {
+        doc.sections[i].entries[j].supersedes = was == "" ? String(seq) : `${was},${seq}`
+      }
+    }
+  }
+  return withDoc(library, doc)
+}
+
+function askedSource(source: string): string {
+  return source.startsWith("tool:") && !source.endsWith(ASKED_MARK) ? `${source}${ASKED_MARK}` : source
+}
+
+function noteAt(text: string, note: string): int {
+  const at = text.lastIndexOf(` (${note}: `)
+  let open = 0
+  for (let i = at + 1; at > 0 && i < text.length; i += 1) {
+    open += text[i] == "(" ? 1 : text[i] == ")" ? -1 : 0
+    if (open == 0) {
+      return i == text.length - 1 ? at : -1
+    }
+  }
+  return -1
+}
+
+function asSaid(entry: mnemeTopicDocs.MnemeEntry): mnemeTopicDocs.MnemeEntry {
+  if (entry.source.endsWith(ASKED_MARK)) {
+    return entry
+  }
+  let text = entry.text
+  for (const note of entry.source.startsWith("tool:Retain") ? ["context"] : entry.source.startsWith("tool:Correct") ? ["amended", "why", "context"] : []) {
+    const at = noteAt(text, note)
+    text = at < 0 ? text : text.slice(0, at).trimEnd()
+  }
+  return text == entry.text ? entry : { ...entry, text, source: askedSource(entry.source) }
+}
+
+function ruleRow(row: mnemeBuffer.MnemeObservation): mnemeBuffer.MnemeObservation {
+  if (!(row.asked ?? false)) {
+    return row
+  }
+  const said = asSaid({ text: row.text, seq: 0, time: row.ts, source: row.source })
+  return { ...row, text: said.text, source: said.source }
+}
+
+function highest(library: Library): int {
+  let most = library.counter
+  for (const place of places(library)) {
+    most = Math.max(most, place.entry.seq, place.entry.supersededBy ?? 0, ...mnemeTopicDocs.expandSeqRange(place.entry.supersedes ?? ""))
+  }
+  for (const pin of library.pins.list) {
+    most = max(most, pin.seq)
+  }
+  return most
+}
+
+function whole(given: Library, now: int): Library {
+  const nowIso = dates.iso(now)
+  let library = given
+  library.counter = highest(library)
+  library = typedIn(library, nowIso)
+  library = onceEach(library)
+  library = finished(library, nowIso)
+  library.pins.list = mnemeUsage.following(library.pins.list, library.topics.values().concat(library.archives.values()))
+  return withoutNotes(library, nowIso)
+}
+
+function withoutNotes(given: Library, nowIso: string): Library {
+  let library = given
+  for (const place of places(given)) {
+    const seq = place.entry.seq
+    const said = asSaid(place.entry)
+    if (!place.live || said == place.entry || !given.pins.list.some(pin => pin.seq == seq && (pin.asked ?? false))) {
+      continue
+    }
+    library.counter += 1
+    library = retired(library, seq, library.counter, `the rule of seq ${seq} holds only the words of the user from seq ${library.counter} on`, nowIso)
+    library = added(library, place, { ...said, seq: library.counter, supersedes: String(seq) })
+    library.pins = mnemeUsage.moved(library.pins, seq, library.counter, true)
+  }
+  return library
+}
+
+function typedIn(given: Library, nowIso: string): Library {
+  let library = given
+  for (const found of given.topics.values().concat(given.archives.values())) {
+    if (found.loose.length == 0) {
+      continue
+    }
+    let doc = found
+    for (const line of found.loose) {
+      library.counter += 1
+      const entry: mnemeTopicDocs.MnemeEntry = { text: line.text, seq: library.counter, time: nowIso, source: "operator" }
+      if (line.history) {
+        doc.history.push(entry)
+      } else {
+        doc = mnemeTopicDocs.placed(doc, entry, line.heading == "" ? mnemeConsolidate.HEADING : line.heading)
+      }
+    }
+    doc.loose = []
+    doc.updated = nowIso
+    doc.updateLog.push(`${nowIso} +${found.loose.length} typed into the file`)
+    library = withDoc(library, doc)
+  }
+  return library
+}
+
+function onceEach(given: Library): Library {
+  let library = given
+  let held: Map<int, Place[]> = new Map()
+  for (const place of places(given)) {
+    held.set(place.entry.seq, [...(held.get(place.entry.seq) ?? []), place])
+  }
+  for (const each of held.values()) {
+    if (each.length < 2) {
+      continue
+    }
+    const fresh = (place: Place): string => docAt(given, place.archive, place.slug)?.updated ?? ""
+    const ordered = each.sorted((a, b) => a.entry.time != b.entry.time ? (a.entry.time < b.entry.time ? -1 : 1) : fresh(a) != fresh(b) ? (fresh(a) > fresh(b) ? -1 : 1) : 0)
+    let kept: Place[] = []
+    for (const place of ordered) {
+      if (kept.some(one => one.entry.text == place.entry.text)) {
+        library = without(library, place)
+      } else if (kept.length > 0) {
+        library.counter += 1
+        library = renumbered(library, place, library.counter)
+        kept.push(place)
+      } else {
+        kept.push(place)
+      }
+    }
+  }
+  return library
+}
+
+function renumbered(library: Library, place: Place, seq: int): Library {
+  let doc = docAt(library, place.archive, place.slug)
+  if (doc == null) {
+    return library
+  }
+  const entry = { ...place.entry, seq }
+  for (let i = 0; i < doc.sections.length; i += 1) {
+    doc.sections[i].entries = doc.sections[i].entries.map(one => one == place.entry ? entry : one)
+  }
+  doc.history = doc.history.map(one => one == place.entry ? entry : one)
+  return withDoc(library, doc)
+}
+
+function finished(given: Library, nowIso: string): Library {
+  let library = given
+  const live = places(given).filter(place => place.live)
+  for (const newer of live) {
+    for (const seq of mnemeTopicDocs.expandSeqRange(newer.entry.supersedes ?? "")) {
+      const older = live.find(place => place.entry.seq == seq)
+      if (older == null || (older.slug == newer.slug && older.archive == newer.archive)) {
+        continue
+      }
+      library = retired(library, seq, newer.entry.seq, `seq ${seq} superseded by ${newer.entry.seq} (in topic-${newer.slug})`, nowIso)
+    }
+  }
+  return library
+}
+
+function missing(was: Library, made: Step): string {
+  const next = made.library
+  let after: Map<int, Place> = new Map()
+  let words: Set<string> = new Set()
+  let rows: Set<string> = new Set()
+  for (const place of places(next)) {
+    if (after.get(place.entry.seq)?.live != true) {
+      after.set(place.entry.seq, place)
+    }
+    words.add(place.entry.text)
+    rows.add(mnemeBuffer.identity({ ts: place.entry.time, source: place.entry.source, text: place.entry.text }))
+  }
+  for (const place of places(was)) {
+    const now = after.get(place.entry.seq)
+    if (now == null || !words.has(place.entry.text) || (place.live && !now.live && now.entry.supersededBy == null)) {
+      return `seq ${place.entry.seq}`
+    }
+  }
+  const docs = next.topics.values().concat(next.archives.values())
+  for (const pin of was.pins.list) {
+    if (!made.unpinned.includes(pin.seq) && !next.pins.list.some(one => one.seq == pin.seq || one.seq == mnemeUsage.successor(pin.seq, docs))) {
+      return `the pin of seq ${pin.seq}`
+    }
+  }
+  for (const each of was.waiting) {
+    const own = mnemeBuffer.identity(each.row)
+    if (!made.struck.includes(own) && !rows.has(own) && !next.waiting.some(one => mnemeBuffer.identity(one.row) == own)) {
+      return `the waiting fact pending:${each.row.ts}`
+    }
+  }
+  return ""
+}
+
+function seqsOf(doc: mnemeTopicDocs.MnemeTopicDoc | null): int[] {
+  return doc == null ? [] : mnemeTopicDocs.liveSeqs(doc).concat(doc.history.map(entry => entry.seq))
+}
+
+function withLeavers(doc: mnemeTopicDocs.MnemeTopicDoc, was: mnemeTopicDocs.MnemeTopicDoc | null): mnemeTopicDocs.MnemeTopicDoc {
+  if (was == null) {
+    return doc
+  }
+  let out = doc
+  const stay = seqsOf(doc)
+  for (const section of was.sections) {
+    for (const entry of section.entries) {
+      if (!stay.includes(entry.seq)) {
+        out = mnemeTopicDocs.placed(out, entry, section.heading)
+      }
+    }
+  }
+  out.history = out.history.concat(was.history.filter(entry => !stay.includes(entry.seq)))
+  return out
+}
+
+type File = { name: string, text: string | null }
+
+function written(dir: string, opened: Opened, next: Library, now: int): Put uses files, shell, clock, random {
+  let docs: Docs = new Map()
+  for (const doc of next.topics.values().concat(next.archives.values())) {
+    const own = mnemeTopicDocs.fileNameFor(doc)
+    const name = opened.names.get(own) ?? own
+    if (seqsOf(doc).length > 0 || opened.docs.get(name) == doc) {
+      docs.set(name, doc)
+    }
+  }
+  let stood: Set<int> = new Set()
+  for (const doc of opened.docs.values()) {
+    for (const seq of seqsOf(doc)) {
+      stood.add(seq)
+    }
+  }
+  let first: File[] = []
+  let then: File[] = []
+  const meta = mnemeLibrary.metaText({ version: 1, seqCounter: next.counter, lastConsolidatedAt: next.lastConsolidatedAt })
+  if (meta != (opened.raws.get(mnemeLibrary.META_FILE) ?? "")) {
+    first.push({ name: mnemeLibrary.META_FILE, text: meta })
+  }
+  for (const [name, doc] of docs) {
+    const was = opened.docs.get(name)
+    if (was != null && was == doc) {
+      continue
+    }
+    const own = seqsOf(was)
+    const comes = seqsOf(doc).some(seq => stood.has(seq) && !own.includes(seq))
+    const leaves = comes && own.some(seq => !seqsOf(doc).includes(seq))
+    const text = mnemeTopicDocs.serializeTopicDoc(doc)
+    if (leaves) {
+      first.push({ name, text: mnemeTopicDocs.serializeTopicDoc(withLeavers(doc, was)) })
+    }
+    if (comes && !leaves) {
+      first.push({ name, text })
+    } else {
+      then.push({ name, text })
+    }
+  }
+  if (next.pins != (mnemeUsage.pinsIn(opened.raws.get(PINS_FILE) ?? "") ?? { list: [], odd: [] })) {
+    then.push({ name: PINS_FILE, text: mnemeUsage.pinsText(next.pins) })
+  }
+  for (const name of opened.docs.keys()) {
+    if (!docs.has(name)) {
+      then.push({ name, text: null })
+    }
+  }
+  let raws = opened.raws
+  let begun = false
+  for (const file of first.concat(then)) {
+    const path = settings.linkTarget(paths.join(filesPath.style(), dir, file.name))
+    try {
+      if (!files.swap(path, raws.get(file.name), file.text)) {
+        return { verdict: { ok: false, code: "error", message: `${file.name} changed while Mercury wrote it \u{2014} retry` }, again: !begun }
+      }
+    } catch (e: files.NotFound | files.Denied) {
+      return { verdict: { ok: false, code: "error", message: `${file.name} could not be written: ${begun ? "not all was saved" : "nothing was saved"}` }, again: false }
+    }
+    begun = true
+    raws.set(file.name, file.text ?? "")
+  }
+  const cleared = settledRows(opened.library.waiting, next.waiting)
+  if (cleared != "") {
+    return { verdict: { ok: false, code: "error", message: `${paths.basename(filesPath.style(), cleared)} could not be written` }, again: false }
+  }
+  mnemeFrontPage.publishFrontPage(dir, now)
+  return { verdict: GOOD, again: false }
+}
+
+function settledRows(was: Waiting[], next: Waiting[]): string uses files {
+  for (const path of [...new Set(was.concat(next).map(each => each.path))]) {
+    const before = was.filter(each => each.path == path).map(each => each.line)
+    const after = next.filter(each => each.path == path).map(each => each.line)
+    if (before == after) {
+      continue
+    }
+    try {
+      files.update(path, text => {
+        const kept = (text ?? "").split("\n").filter(line => line.trim() != "" && (after.includes(line) || !before.includes(line)))
+        const lines = kept.concat(after.filter(line => !kept.includes(line)))
+        return lines.length == 0 ? "" : `${lines.join("\n")}\n`
+      })
+      files.swap(path, "", null)
+    } catch (e: files.NotFound | files.Denied) {
+      return path
+    }
+  }
+  return ""
+}
+
+type Kept = { ts: string, why: string }
+
+function kept(row: mnemeBuffer.MnemeObservation, dir: string): Kept uses files, shell, clock {
+  ledger.ensured(dir)
+  const path = mnemeBuffer.currentBufferPath(dir)
+  let ts = row.ts
+  try {
+    files.update(path, text => {
+      const was = text ?? ""
+      ts = row.ts
+      while (was.includes(`"ts":"${ts}"`)) {
+        ts = dates.format(mnemeUsage.msOf(ts) + 1) ?? ts
+      }
+      return `${was}${was == "" || was.endsWith("\n") ? "" : "\n"}${mnemeBuffer.lineOf({ ...row, ts })}\n`
+    })
+  } catch (e: files.NotFound | files.Denied) {
+    return { ts: "", why: `${mnemeBuffer.CURRENT} could not be written` }
+  }
+  return { ts, why: "" }
+}
+
+function noted(path: string, change: (text: string | null) => string | null): bool uses files {
+  ledger.ensured(paths.dirname(filesPath.style(), path))
+  try {
+    files.update(path, change)
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+  return true
+}

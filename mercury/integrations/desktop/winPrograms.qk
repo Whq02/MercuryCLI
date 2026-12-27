@@ -1,0 +1,101 @@
+const ENUM_ITEMS = "94f60519-2850-4924-aa5a-d15e84868039"
+const IID_ENUM_ITEMS = "70629033-e363-4a28-a567-0db78006e6d7"
+const BIND_TO_HANDLER = 3
+const NEXT = 3
+const VISIBLE_NAME = 0
+const FOLDER_NAME = 0x80018001
+const FOLDER = "shell:AppsFolder\\"
+const SHOW_NO_ACTIVATE = 4
+const STARTED_FROM = 32
+const PROGRAMS_READ = 2000
+
+type Program = { name: string, model: string }
+
+door function nameIn(item: int, form: int): string uses shell fails system.Missing {
+  const out = system.memory(8)
+  let name = ""
+  if (system.call(winDesktop.method(item, winNames.ITEM_NAME), "ppp>i", [item, form, out]) >= 0) {
+    const text = system.word(out, 8)
+    name = winDesktop.readWide(text, winNames.MODEL_CHARS)
+    system.call(winDesktop.fn(winDesktop.OLE32, "CoTaskMemFree"), "p>v", [text])
+  }
+  system.release(out)
+  return name
+}
+
+door function listed(): int uses shell fails system.Missing {
+  winDesktop.enterAutomation()
+  const folder = winDesktop.guid(winNames.APPS_FOLDER)
+  const iid = winDesktop.guid(winNames.IID_SHELL_ITEM)
+  const kind = winDesktop.guid(ENUM_ITEMS)
+  const face = winDesktop.guid(IID_ENUM_ITEMS)
+  const out = system.memory(8)
+  const status = system.call(winDesktop.fn(winNames.SHELL32, "SHGetKnownFolderItem"), "ppppp>i", [folder, 0, 0, iid, out])
+  const item = status < 0 ? 0 : system.word(out, 8)
+  let list = 0
+  if (item != 0) {
+    system.setWord(out, 8, 0)
+    list = system.call(winDesktop.method(item, BIND_TO_HANDLER), "ppppp>i", [item, 0, kind, face, out]) < 0 ? 0 : system.word(out, 8)
+    winDesktop.comRelease(item)
+  }
+  for (const each of [out, face, kind, iid, folder]) {
+    system.release(each)
+  }
+  return list
+}
+
+door function programs(): Program[] uses shell fails system.Missing {
+  const list = listed()
+  if (list == 0) {
+    return []
+  }
+  let found: Program[] = []
+  const out = system.memory(8)
+  for (let read = 0; read < PROGRAMS_READ && system.call(winDesktop.method(list, NEXT), "pppp>i", [list, 1, out, 0]) == 0; read += 1) {
+    const item = system.word(out, 8)
+    found.push({ name: nameIn(item, VISIBLE_NAME), model: nameIn(item, FOLDER_NAME) })
+    winDesktop.comRelease(item)
+  }
+  system.release(out)
+  winDesktop.comRelease(list)
+  return found
+}
+
+function named(wanted: string): Program | null uses shell fails system.Missing {
+  const asked = wanted.trim().toLowerCase()
+  if (asked == "") {
+    return null
+  }
+  const all = programs().filter(each => each.name != "" && each.model != "")
+  const exact = all.filter(each => each.name.toLowerCase() == asked || each.model.toLowerCase() == asked)
+  if (exact.length > 0) {
+    return exact[0]
+  }
+  const near = all.filter(each => ` ${each.name.toLowerCase()} `.includes(` ${asked} `))
+  return near.length == 1 ? near[0] : null
+}
+
+function appOf(found: Program): nativeHost.HostApp {
+  return { identity: found.model.toLowerCase(), name: found.name, pid: null, title: null, bounds: null, windowId: null, tty: null, bundlePath: null }
+}
+
+function installed(wanted: string): nativeHost.HostApp | null uses shell fails system.Missing {
+  const found = named(wanted)
+  return found == null ? null : appOf(found)
+}
+
+door function start(wanted: string): nativeHost.HostApp | null uses shell fails system.Missing | winDesktop.WinFault {
+  const found = named(wanted)
+  if (found == null) {
+    return null
+  }
+  const verb = winDesktop.wide("open")
+  const place = winDesktop.wide(`${FOLDER}${found.model}`)
+  const status = system.call(winDesktop.fn(winNames.SHELL32, "ShellExecuteW"), "pppppp>p", [0, verb, place, 0, 0, SHOW_NO_ACTIVATE])
+  system.release(place)
+  system.release(verb)
+  if (status <= STARTED_FROM) {
+    fail winDesktop.WinFault { note: `Windows did not start ${found.name} (error ${status})` }
+  }
+  return appOf(found)
+}

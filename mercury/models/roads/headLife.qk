@@ -1,0 +1,129 @@
+type Lives = { short: int, long: int, renewed: bool, shortWrite: int, longWrite: int, read: int }
+
+type Head = { at: int, from: int, long: bool, short: int, longer: int, project?: string, projectLong?: bool }
+
+type Span = { fixed: bool, project: bool }
+
+const SHORT: Span = { fixed: false, project: false }
+const LONG: Span = { fixed: true, project: true }
+
+const CLAUDE: Lives = { short: 5m, long: 60m, renewed: true, shortWrite: 1250, longWrite: 2000, read: 100 }
+const OPENAI: Lives = { short: 30m, long: 12h, renewed: false, shortWrite: 1250, longWrite: 2500, read: 100 }
+const HEADS_KEPT = 64
+const AGED = 90
+const WRITE_EVERY = 60s
+
+cache(64) let heads: Map<string, Head> = new Map()
+cache(64) let written: Map<string, int> = new Map()
+
+door function headAt(key: string): Head | null {
+  return heads.get(key)
+}
+
+door function hold(key: string, head: Head) {
+  heads.set(key, head)
+}
+
+door function writeDue(key: string, at: int): bool {
+  if (at - (written.get(key) ?? 0) < WRITE_EVERY) {
+    return false
+  }
+  written.set(key, at)
+  return true
+}
+
+function keyOf(seat: string, model: string): string uses files, shell {
+  return `${seat == "" ? "chat" : "crew"} ${model} ${filesCwd.getCwd(seat)}`
+}
+
+function storePath(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? "", ".cache-heads.json")
+}
+
+function stored(key: string): Head | null uses files, shell {
+  const all: Map<string, Head> = json.parse(files.read(storePath())) catch {
+    return null
+  }
+  return all.get(key)
+}
+
+function store(key: string, head: Head) uses files, shell {
+  if (settings.home() == null) {
+    return
+  }
+  const empty: Map<string, Head> = new Map()
+  signInLedger.changeFacts(storePath(), empty, all => joined(all, key, head))
+}
+
+function joined(all: Map<string, Head>, key: string, head: Head): Map<string, Head> {
+  let next = all
+  const other = next.get(key)
+  next.delete(key)
+  next.set(key, other != null && other.at > head.at ? { ...head, at: other.at } : head)
+  for (const name of [...next.keys()].slice(0, max(0, next.size - HEADS_KEPT))) {
+    next.delete(name)
+  }
+  return next
+}
+
+function lapsed(head: Head, lives: Lives, long: bool, now: int): bool {
+  return long ? now - (lives.renewed ? head.at : head.from) > lives.long : now - head.at > lives.short
+}
+
+function stepped(head: Head | null, lives: Lives, chatLong: bool, now: int): Head {
+  if (head == null) {
+    return { at: now, from: now, long: chatLong, short: lives.shortWrite, longer: lives.longWrite }
+  }
+  const alive = !lapsed(head, lives, head.long, now)
+  if (alive) {
+    return { ...head, at: now, from: chatLong && !head.long ? now : head.from, long: head.long || chatLong }
+  }
+  const short = head.short * AGED / 100 + (lapsed(head, lives, false, now) ? lives.shortWrite - lives.read : 0)
+  const longer = head.longer * AGED / 100 + (lapsed(head, lives, true, now) ? lives.longWrite - lives.read : 0)
+  return { at: now, from: now, long: chatLong || longer < short, short, longer }
+}
+
+function projectOf(history: dialog.Turn[]): string {
+  let parts: string[] = []
+  for (const turn of history) {
+    if (turn.role != "user") break
+    for (const part of turn.parts) {
+      if (part.kind == "text" && (headFirst.catalogue(part) || part.attachment == userContext.ATTACHMENT)) parts.push(part.text)
+    }
+  }
+  return parts.length == 0 ? "" : hash.sha256Hex(parts.join("\x00"))
+}
+
+function keeps(request: dialog.Request, lives: Lives, chatLong: bool): Span uses files, shell, clock {
+  const key = keyOf(request.seat ?? "", request.model)
+  const now = clock.now()
+  const own = headAt(key)
+  if (!modelEffort.isTurnOwningQuerySource(request.querySource ?? null)) {
+    return chatLong ? LONG : { fixed: own?.long ?? false, project: own?.projectLong ?? false }
+  }
+  const rested = own == null || lapsed(own, lives, false, now)
+  const other = rested ? stored(key) : null
+  const last = other != null && (own == null || other.at > own.at) ? other : own
+  const next = stepped(last, lives, chatLong, now)
+  const project = rested || request.history.every(turn => turn.role == "user") ? projectOf(request.history) : own?.project ?? ""
+  const same = project != "" && last != null && last.project == project
+  const projectLong = chatLong || (next.long && same && last != null && (last.projectLong == true || lapsed(last, lives, false, now)))
+  const head: Head = { ...next, project, projectLong }
+  hold(key, head)
+  if (rested) {
+    store(key, head)
+  }
+  return { fixed: head.long, project: projectLong }
+}
+
+function used(seat: string, model: string, at: int) uses files, shell {
+  const key = keyOf(seat, model)
+  const head = headAt(key)
+  if (head == null) {
+    return
+  }
+  hold(key, { ...head, at: max(head.at, at) })
+  if (writeDue(key, at)) {
+    store(key, { ...head, at: max(head.at, at) })
+  }
+}

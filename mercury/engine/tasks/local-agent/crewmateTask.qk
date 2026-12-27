@@ -20,7 +20,10 @@ type Notification = {
   stopReason: string,
   statusWord: string,
   lastCalls: string[],
-  landedWrites?: string[]
+  landedWrites?: string[],
+  startedBy?: string,
+  waitsFor?: string,
+  context?: int
 }
 
 function summaryOf(n: Notification): string {
@@ -29,37 +32,39 @@ function summaryOf(n: Notification): string {
   }
   const written = n.landedWrites
   const landed = written == null ? "" : ` \u{2014} ${prompts.landedWritesWords(written)}`
-  const summary = n.status == "completed" ? prompts.crewmateCompleted(n.description) : n.status == "failed" ? prompts.crewmateFailed(n.description, n.error == "" ? prompts.UNKNOWN_ERROR : n.error, landed) : n.statusWord == "interrupted" ? prompts.crewmateInterrupted(n.description, n.stopReason, landed) : prompts.crewmateStopped(n.description, n.stopReason == "" ? prompts.STOPPED_WORD : n.stopReason, landed)
+  const waitsFor = n.waitsFor ?? ""
+  const summary = waitsFor != "" ? prompts.crewmateParked(n.description, waitsFor) : n.status == "completed" ? prompts.crewmateCompleted(n.description) : n.status == "failed" ? prompts.crewmateFailed(n.description, n.error == "" ? prompts.UNKNOWN_ERROR : n.error, landed) : n.statusWord == "interrupted" ? prompts.crewmateInterrupted(n.description, n.stopReason, landed) : prompts.crewmateStopped(n.description, n.stopReason == "" ? prompts.STOPPED_WORD : n.stopReason, landed)
   return summary
 }
 
-function enqueueCrewmateReceiptRow(taskId: string, summary: string, status: string) uses files, shell, random, clock {
-  crew.landOutput(taskId)
-  crew.notify(systemNotice.task(`<task-notification>\n${crewFrames.crewElement("task-id", taskId)}\n${crewFrames.crewElement("output-file", diskOutput.getTaskOutputPath(taskId))}\n${crewFrames.crewElement("status", status)}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(summary))}\n</task-notification>`), clock.now())
+function enqueueCrewmateReceiptRow(taskId: string, summary: string, status: string, resumed: string = "") uses files, shell, screen, random, clock {
+  commandQueue.takes({ value: systemNotice.task(`<task-notification>\n${factories.tagged("task-id", taskId)}\n${factories.tagged("output-file", diskOutput.getTaskOutputPath(taskId))}\n${factories.tagged("status", status)}\n${factories.tagged("summary", crewFrames.proseForCaller(summary))}\n</task-notification>`), ride: status == "resumed" ? "quiet" : "wakes", priority: "next", about: resumed == "" ? null : crew.resumedWord(resumed) }, clock.now())
 }
 
 function crewmateNotification(n: Notification): string {
   const summary = summaryOf(n)
-  const tool = n.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", n.toolUseId)}`
-  const result = n.finalMessage == "" ? "" : `\n${crewFrames.crewElement("result", crewFrames.proseForCaller(cutOutput.cut(n.finalMessage, { maxChars: CREWMATE_RESULT_CAP_CHARS, headShare: CREWMATE_RESULT_HEAD_SHARE, maxLineChars: 0, noun: "report", path: "", road: `Inspect(ref: ${json.stringify(`mercury://agent/${n.taskId}?child=report`)})`, note: "", totalBytes: -1 }).text))}`
-  const usage = `\n${crewFrames.crewElement("usage", `${crewFrames.crewElement("total_tokens", `${n.usage.totalTokens}`)}${crewFrames.crewElement("tool_uses", `${n.usage.toolUses}`)}${crewFrames.crewElement("duration_ms", `${n.usage.durationMs}`)}`)}`
+  const tool = n.toolUseId == "" ? "" : `\n${factories.tagged("tool-use-id", n.toolUseId)}`
+  const result = n.finalMessage == "" ? "" : `\n${factories.tagged("result", crewFrames.proseForCaller(cutOutput.cut(n.finalMessage, { maxChars: CREWMATE_RESULT_CAP_CHARS, headShare: CREWMATE_RESULT_HEAD_SHARE, maxLineChars: 0, noun: "report", path: "", road: `Inspect(ref: ${json.stringify(`mercury://agent/${n.taskId}?child=report`)})`, note: "", totalBytes: -1 }).text))}`
+  const [context, startedBy] = [n.context ?? 0, n.startedBy ?? ""]
+  const usage = `\n${factories.tagged("usage", `${factories.tagged("total_tokens", `${n.usage.totalTokens}`)}${context > 0 ? factories.tagged("chat_tokens", `${context}`) : ""}${factories.tagged("tool_uses", `${n.usage.toolUses}`)}${factories.tagged("duration_ms", `${n.usage.durationMs}`)}`)}`
+  const started = startedBy == "" ? "" : `\n${factories.tagged("started-by", crewFrames.proseForCaller(startedBy))}`
   const leftover = n.worktreePath == "" ? null : crewWorktreeReminder.crewWorktreeLeftoverNoted(n.worktreePath)
   let lane = ""
   if (n.worktreePath != "") {
-    let parts = [crewFrames.crewElement("worktreePath", crewFrames.proseForCaller(n.worktreePath))]
+    let parts = [factories.tagged("worktreePath", crewFrames.proseForCaller(n.worktreePath))]
     if (n.worktreeBranch != "") {
-      parts.push(crewFrames.crewElement("worktreeBranch", crewFrames.proseForCaller(n.worktreeBranch)))
+      parts.push(factories.tagged("worktreeBranch", crewFrames.proseForCaller(n.worktreeBranch)))
     }
     const head = leftover == null ? null : leftover.head
     if (head != null) {
-      parts.push(crewFrames.crewElement("worktreeHead", crewFrames.proseForCaller(head)))
+      parts.push(factories.tagged("worktreeHead", crewFrames.proseForCaller(head)))
     }
     if (leftover != null) {
-      parts.push(crewFrames.crewElement("worktreeState", crewFrames.proseForCaller(leftover.detail)))
+      parts.push(factories.tagged("worktreeState", crewFrames.proseForCaller(crewWorktreeReminder.crewWorktreeStateWords(leftover))))
     }
-    lane = `\n${crewFrames.crewElement("worktree", parts.join(""))}`
+    lane = `\n${factories.tagged("worktree", parts.join(""))}`
   }
-  const lastCalls = n.lastCalls.length == 0 ? "" : `\n${crewFrames.crewElement("last_tool_calls", `\n${crewFrames.proseForCaller(n.lastCalls.join("\n"))}\n`)}`
+  const lastCalls = n.lastCalls.length == 0 ? "" : `\n${factories.tagged("last_tool_calls", `\n${crewFrames.proseForCaller(n.lastCalls.join("\n"))}\n`)}`
   const envelope = n.envelopeBlock == "" ? "" : `\n${n.envelopeBlock}`
-  return `<task-notification>\n${crewFrames.crewElement("task-id", n.taskId)}${tool}\n${crewFrames.crewElement("output-file", n.outputFile)}\n${crewFrames.crewElement("status", n.statusWord != "" ? n.statusWord : n.status == "stopped" ? "killed" : n.status)}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(summary))}${n.structuredBlock == "" ? "" : `\n${n.structuredBlock}`}${result}${usage}${lane}${lastCalls}${envelope}\n</task-notification>`
+  return `<task-notification>\n${factories.tagged("task-id", n.taskId)}${tool}\n${factories.tagged("output-file", n.outputFile)}\n${factories.tagged("status", n.statusWord != "" ? n.statusWord : n.status == "stopped" ? "killed" : n.status)}\n${factories.tagged("summary", crewFrames.proseForCaller(summary))}${started}${n.structuredBlock == "" ? "" : `\n${n.structuredBlock}`}${result}${usage}${lane}${lastCalls}${envelope}\n</task-notification>`
 }

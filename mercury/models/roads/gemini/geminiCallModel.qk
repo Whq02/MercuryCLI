@@ -1,8 +1,5 @@
-const GEMINI_REASONING_EFFORTS = cataloguePins.GEMINI_REASONING_EFFORTS.value
 const GEMINI_PLAN_CREDENTIAL_HINT = "no Google sign-in for Gemini \u{2014} /logins \u{2192} Sign in with Google."
-const HEX = "0123456789abcdef"
 const GEMINI_PLAN_BARE_INVALID_ARGUMENT = "Request contains an invalid argument."
-const GEMINI_KEY_INTERACTIONS_MODELS = routePins.GEMINI_KEY_INTERACTIONS_MODELS.value
 
 ring(256) let routedModelsTold: string[] = []
 cache(32) let planLastGoodBase: Map<string, string> = new Map()
@@ -40,20 +37,20 @@ function listedModel(model: string): geminiCatalogue.GeminiLiveModel | null uses
 }
 
 function geminiEffortVocabularyFor(model: string): string[] uses files, shell, secrets {
-  const snapshot = geminiCatalogue.held()
-  if (snapshot == null || snapshot.models.length == 0) {
-    return geminiPins.geminiRequestPin(model)?.thinkingLevels ?? []
-  }
-  const listed = listedModel(model)
-  if (listed == null || listed.thinking != true) {
-    return []
-  }
-  return geminiPins.geminiRequestPin(model)?.thinkingLevels ?? GEMINI_REASONING_EFFORTS
+  if (listedModel(model)?.thinking == false) return []
+  const id = geminiPins.withoutVariantTier(geminiPins.bareGeminiRequestId(model))
+  return modelEffort.wireWords(familyPins.geminiVariant(id))
 }
 
-function keyTarget(model: string, kind: string, baseUrl: string): route.Target uses files, shell, secrets {
-  const google = baseUrl == "https://generativelanguage.googleapis.com/v1beta"
-  const interactions = kind == "api-key" && google && GEMINI_KEY_INTERACTIONS_MODELS.includes(model)
+function usesInteractions(model: string, kind: string, baseUrl: string, history: dialog.Turn[]): bool {
+  if (kind == "ai-plan") return true
+  if (kind == "plan" || baseUrl != geminiAccounts.GEMINI_API_BASE || !familyPins.geminiOnInteractions(model)) return false
+  const legacy = `generatecontent/gemini/${model}`
+  return kind != "oauth" || !stepMemory.any(legacy, history, turn => turn.role == "assistant" && turn.parts.some(part => part.kind == "thinking" && part.binding == legacy))
+}
+
+function keyTarget(model: string, kind: string, baseUrl: string, history: dialog.Turn[]): route.Target uses files, shell, secrets {
+  const interactions = usesInteractions(model, kind, baseUrl, history)
   const vocabulary = geminiEffortVocabularyFor(model)
   const variant = vocabulary.length == 0 ? "noeffort" : vocabulary.join("+")
   const auth = kind == "api-key" ? "x-goog-api-key" : "bearer"
@@ -86,7 +83,7 @@ function admitPlan(target: route.Target, request: dialog.Request, now: int): com
   if (roster == null || roster.models.length == 0) {
     geminiCatalogue.refreshGeminiPlanCatalogue(false, now)
   }
-  const auth = geminiAccounts.resolveGeminiRequestAuth("plan", false)
+  const auth = geminiAccounts.resolveGeminiRequestAuth("plan")
   const planned = auth == null ? null : planTarget(target.model, request.effort, auth)
   if (planned == null) {
     return { refusal: `${GEMINI_PLAN_CREDENTIAL_HINT} Model '${target.model}' cannot run.`, kind: "auth", target }
@@ -122,16 +119,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
   const routed = kind == "api-key" ? geminiPins.geminiKeyRoute(requested, dates.iso(now).slice(0, 10)) : null
   const model = routed?.id ?? requested
   const notes = routed != null && !toldRouted(requested) ? [routed.notice] : null
-  return { refusal: "", kind: "", target: keyTarget(model, kind, geminiAccounts.geminiApiBase()), notes }
-}
-
-function hexOf(bytes: int[]): string {
-  let out = ""
-  for (const b of bytes) {
-    out += HEX[b >> 4]
-    out += HEX[b & 15]
-  }
-  return out
+  return { refusal: "", kind: "", target: keyTarget(model, kind, geminiAccounts.geminiApiBase(), request.history), notes }
 }
 
 function planUuid(hex: string): string {
@@ -139,7 +127,7 @@ function planUuid(hex: string): string {
 }
 
 function planEnvelope(projectId: string, wireModel: string, conversation: string, step: int, now: int): json.Value {
-  const digest = hexOf(shash256.digest(conversation.bytes()))
+  const digest = numerals.hex(shash256.digestText(conversation))
   const trajectoryId = planUuid(digest.slice(32))
   const claude = geminiCodec.geminiPlanServesClaude(wireModel) ? "true" : "false"
   let labels: Map<string, json.Value> = new Map()
@@ -155,23 +143,14 @@ function planEnvelope(projectId: string, wireModel: string, conversation: string
   return envelope
 }
 
-function planFixedTokens(request: dialog.Request): int {
-  let tools: string[] = []
-  for (const tool of request.tools) {
-    tools.push(`{"type":"function","function":{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"parameters":${tool.schema == "" ? "{}" : tool.schema}}}`)
-  }
-  const system = dialog.instructions(request)
-  return requestGauge.requestGaugeFixed(`[[${system == "" ? "" : `{"role":"system","content":${json.stringify(system)}}`}],[${tools.join(",")}]]`).tokens
-}
-
 function preparedPlan(target: route.Target, request: dialog.Request, wireEffort: string, plainTools: bool): dialog.Request uses files, shell, network, clock, random, screen, secrets {
-  const auth = geminiAccounts.resolveGeminiRequestAuth("plan", false)
+  const auth = geminiAccounts.resolveGeminiRequestAuth("plan")
   const plan = auth?.plan
   const ceiling = geminiCatalogue.geminiPlanOutputTokenLimitFor(target.model)
   const capped = ceiling == null ? request.maxOutput : min(request.maxOutput > 0 ? request.maxOutput : ceiling, ceiling)
   let fitted = capped
   if (capped > 0) {
-    const fit = outputFit.fitOutputTokensForRequest(capped, request.history, target.model, planFixedTokens(request), 0)
+    const fit = outputFit.fitOutputTokensForRequest(capped, request.history, target.model, outputFit.requestFixedTokens(request), 0)
     if (fit.clamped) {
       debugLog.logForDebugging(outputFit.outputFitWords(fit, target.model), "debug")
     }
@@ -196,33 +175,37 @@ function preparedPlan(target: route.Target, request: dialog.Request, wireEffort:
   return { ...request, effort: wireEffort, maxOutput: fitted, extra: json.stringify(extra), extraHeaders: headers }
 }
 
-function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {
-  return preparedWith(target, request, false)
+function effortIn(vocabulary: string[], request: dialog.Request): string uses files, shell {
+  if (vocabulary.length == 0) {
+    return ""
+  }
+  if (request.thinking == "" || !thinking.sessionThinkingEnabled()) {
+    return compatWire.thinkingOffWireEffort(vocabulary) ?? ""
+  }
+  return request.effort == "" || request.effort == "none" ? "" : gptPins.nearestSupportedWireEffort(request.effort, vocabulary) ?? ""
 }
 
-function preparedWith(target: route.Target, request: dialog.Request, plainTools: bool): dialog.Request uses files, shell, network, clock, random, screen, secrets {
-  const unspoken: string[] = []
-  const vocabulary = target.variant == "noeffort" || target.variant == "plan+noeffort" ? unspoken : target.variant.split("+").filter(word => word != "plan")
-  const thinkingEnabled = request.thinking != "" && thinking.sessionThinkingEnabled()
-  const effortValue = request.effort == "" || request.effort == "none" ? null : request.effort
-  let wireEffort: string | null = null
-  if (vocabulary.length > 0) {
-    wireEffort = !thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : effortValue == null ? null : vocabulary.includes(effortValue) ? effortValue : gptPins.nearestSupportedWireEffort(effortValue, vocabulary)
-  }
-  if (target.variant.startsWith("plan")) {
-    return preparedPlan(target, request, wireEffort ?? "", plainTools)
-  }
+function shaped(target: route.Target, request: dialog.Request, effort: string): dialog.Request uses shell {
+  const responseMedia = geminiPins.geminiRequestPin(target.model)?.responseMedia
   if (target.wire == "interactions") {
-    const apiKey = target.auth == "x-goog-api-key" ? geminiAccounts.resolveGeminiRequestAuth(null, false)?.headers.get("x-goog-api-key") ?? "" : ""
-    const pinned = apiKey == "" ? request : geminiFiles.pinGeminiFiles(target, request, apiKey)
-    return { ...pinned, responseMedia: geminiPins.geminiRequestPin(target.model)?.responseMedia, effort: wireEffort ?? "", maxOutput: geminiMaxOutput(target.model, request.maxOutput), extra: `{"promptTokens":${streamIdleBudget.estimateRequestTokens(request)}}` }
+    return { ...request, responseMedia, effort, maxOutput: geminiMaxOutput(target.model, request.maxOutput), extra: `{"promptTokens":${streamIdleBudget.estimateRequestTokens(request, "gemini")}}` }
   }
-  const generation = generationConfig(target.model, request.maxOutput, wireEffort ?? "")
-  return { ...request, responseMedia: geminiPins.geminiRequestPin(target.model)?.responseMedia, effort: wireEffort ?? "", extra: generation == null ? "{}" : `{"generationConfig":${generation}}` }
+  const generation = generationConfig(target.model, request.maxOutput, effort)
+  return { ...request, responseMedia, effort, extra: generation == null ? "{}" : `{"generationConfig":${generation}}` }
+}
+
+function prepared(target: route.Target, request: dialog.Request, plainTools: bool): dialog.Request uses files, shell, network, clock, random, screen, secrets {
+  const unspoken: string[] = []
+  const effort = effortIn(target.variant == "noeffort" || target.variant == "plan+noeffort" ? unspoken : target.variant.split("+").filter(word => word != "plan"), request)
+  if (target.variant.startsWith("plan")) {
+    return preparedPlan(target, request, effort, plainTools)
+  }
+  const apiKey = target.wire == "interactions" && target.auth == "x-goog-api-key" ? geminiAccounts.resolveGeminiRequestAuth(null)?.headers.get("x-goog-api-key") ?? "" : ""
+  return shaped(target, apiKey == "" ? request : geminiFiles.pinGeminiFiles(target, request, apiKey), effort)
 }
 
 function headers(): Map<string, string> uses files, shell, network, clock, secrets, random, screen {
-  const auth = geminiAccounts.resolveGeminiRequestAuth(null, false)
+  const auth = geminiAccounts.resolveGeminiRequestAuth(null)
   return auth == null ? new Map() : auth.headers
 }
 
@@ -231,6 +214,7 @@ function geminiThinkingConfig(model: string, effort: string): string | null {
   if (geminiCodec.geminiPlanServesClaude(model)) {
     return budget == null ? null : `{"includeThoughts":true,"thinkingBudget":${budget}}`
   }
+  if (effort == "none" && familyPins.thinkingBudgets(model) != null) return `{"thinkingBudget":0}`
   if (budget != null && familyPins.thinkingBudgets(model) != null) {
     return `{"thinkingBudget":${budget}}`
   }
@@ -322,7 +306,7 @@ function planStep(target: route.Target, request: dialog.Request, reply: dialog.R
     const words = inFlight || bare ? invalidArgumentWords(model, inFlight, status, elapsed, state.attempts, said) : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: Google refused the request on '${model}' \u{2014} ${placeWords(false, status, elapsed)} (INVALID_ARGUMENT, with detail; not retried). The wire said: ${said}`
     return { ...done, reply: { ...reply, fault: { ...fault, kind: "bad_request", message: words, retryable: false } } }
   }
-  if (status == 401 || status == 403) {
+  if (status == 401 || (status == 403 && fault.kind != "bad_request")) {
     return { ...done, reply: { ...reply, fault: { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: the Google sign-in's token was refused (HTTP ${status})${itemGap.GAP}/logins \u{2192} Sign in with Google signs in again; /model picks another model meanwhile. The wire said: ${said}` } } }
   }
   if (status == 404) {

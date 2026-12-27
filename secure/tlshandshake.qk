@@ -33,13 +33,9 @@ const MAX_RECORDS = 1024
 const MAX_MESSAGE = 65_536
 const MAX_CERTIFICATE = 263_168
 
-function start(host: string, randomBytes: int[], entropy: int[]): State | null {
-  return begin(host, randomBytes, entropy, tlshello.PROTOCOL)
-}
-
 function begin(host: string, randomBytes: int[], entropy: int[], protocol: string): State | null {
-  const name = certnames.host(host)
-  if (name == null || entropy.length != 160 || !octets(entropy)) {
+  const name = certnames.peer(host)
+  if (name == null || entropy.length != 160 || !tlsrecord.octets(entropy)) {
     return null
   }
   const pair = mlkem768.generate(entropy.slice(0, 64))
@@ -395,6 +391,9 @@ function trustedCertificate(mut s: State, message: int[], mut chain: int[][], no
     return abort(s, 50, "empty server Certificate")
   }
   const anchors = sysroots.candidates(chain)
+  if (anchors.length == 0 && sysroots.absent()) {
+    return abort(s, 48, certchain.ROOTLESS)
+  }
   const result = certchain.check(s.host, chain, anchors, nowMs, deadline)
   const leaf = result.leaf
   if (leaf == null || result.error != "") {
@@ -502,14 +501,6 @@ function finish(mut s: State, message: int[]): int[] uses network {
   return sealed
 }
 
-function octets(data: int[]): bool {
-  let bits = 0
-  for (const b of data) {
-    bits = bits | b
-  }
-  return bits >> 8 == 0
-}
-
 function append(mut s: State, message: int[]) {
   s.transcript = [...s.transcript, ...message]
 }
@@ -596,13 +587,12 @@ function certificate12(mut s: State, message: int[], nowMs: int, deadline: clock
 }
 
 function signed12(leaf: x509.Certificate, scheme: int, text: int[], signature: int[]): bool {
-  if (scheme == 0x0401 || scheme == 0x0501) {
-    const bits = scheme == 0x0401 ? 256 : 384
+  const bits = 128 * ((scheme >> 8) - 2)
+  if (scheme == 0x0401 || scheme == 0x0501 || scheme == 0x0601) {
     return leaf.key == "rsa" && rsapkcs.verify(bits, leaf.modulus, leaf.exponent, shmac.digest(bits, text), signature)
   }
-  if (scheme == 0x0403 || scheme == 0x0503) {
-    const hash = shmac.digest(scheme == 0x0403 ? 256 : 384, text)
-    return leaf.key == "p256" ? p256verify.verify(leaf.point, hash, signature) : leaf.key == "p384" && p384verify.verify(leaf.point, hash, signature)
+  if (scheme == 0x0403 || scheme == 0x0503 || scheme == 0x0603) {
+    return certchain.ecdsa(leaf, shmac.digest(bits, text), signature)
   }
   return tlshello.member(tlshello.signatures(), scheme) && certchain.proof(leaf, scheme, text, signature)
 }

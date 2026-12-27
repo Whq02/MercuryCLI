@@ -54,8 +54,8 @@ function finish(turn: Turn, code: int, blocked: bool): dialog.Part[] uses files,
     if (reason.detail != "") facts.set("detail", reason.detail)
     let tools: json.Value[] = []
     for (const name of turn.calls.values()) tools.push(jsonvalue.text(name))
-    facts.set("tools", entryCodec.list(tools))
-    fields.set("cut", entryCodec.value(facts))
+    facts.set("tools", jsonvalue.list(tools))
+    fields.set("cut", jsonvalue.map(facts))
   }
   fields.set("steps", turn.steps)
   fields.set("wall_ms", clock.now() - turn.started)

@@ -179,7 +179,8 @@ function usageSectionPlan(families: providerUsage.ProviderFamilyPresence[]): Usa
         connect: "connect an account for this provider (see /capabilities)",
         limitsNote: "No polled usage meter exists for this provider in Mercury."
       }
-      plan.push({ id: family.id, kind: "engine", title: meta.title, connect: meta.connect, limitsNote: meta.limitsNote, family })
+      const title = family.id == "openai-compat" && family.usage.sourceKind == "subscription-oauth" ? family.usage.label : meta.title
+      plan.push({ id: family.id, kind: "engine", title, connect: meta.connect, limitsNote: meta.limitsNote, family })
     }
   }
   return plan

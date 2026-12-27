@@ -2,7 +2,6 @@ const GEMINI_KEY_RIDES = "requests ride generativelanguage.googleapis.com"
 const GEMINI_ACCOUNT_RIDES = "requests ride Google's native generation endpoint"
 const GEMINI_PLAN_RIDES = "requests ride Google's Code Assist endpoint under Google's own Antigravity client, on your plan's quota"
 const GEMINI_AI_PLAN_RIDES = "requests ride the Gemini API on your plan's own daily quota and follow the Gemini API Unpaid Services Terms"
-const GEMINI_CONNECT_CANCELLED_RECEIPT = "Gemini connect cancelled \u{2014} nothing stored."
 const GEMINI_CONNECT_STOPPED_RECEIPT = "Gemini connect cancelled \u{2014} if the exchange was already completing, the Google sign-in still lands; /accounts shows and removes it."
 
 type Facts = { keySource: string, oauthConnected: bool, planConnected: bool, aiPlanConnected: bool, active: string }
@@ -90,10 +89,10 @@ door function storedGeminiKey(): string | null uses secrets, files, shell {
   }
 }
 
-door function restoreGeminiKey(previousKey: string | null) uses secrets, files, shell {
+door function restoreGeminiKey(previousKey: string | null) uses secrets, files, shell, clock {
   try {
     if (previousKey != null) {
-      secureStorage.set("gemini", previousKey ?? "")
+      secureStorage.set("gemini", previousKey)
     } else {
       secureStorage.remove("gemini")
     }
@@ -107,11 +106,7 @@ function storeGeminiApiKeyLogin(key: string): compatRoadLogin.Stored uses files,
   const preferred = geminiAccounts.writePreferredGeminiSource("api-key")
   let trouble = preferred
   if (trouble == "") {
-    try {
-      trouble = signin.keptInStore("gemini", key)
-    } catch (e: shell.NotStarted) {
-      trouble = `${e.command} could not start`
-    }
+    trouble = signin.keptInStore("gemini", key)
   }
   if (trouble != "") {
     return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
@@ -126,10 +121,7 @@ function storeGeminiApiKeyLogin(key: string): compatRoadLogin.Stored uses files,
     return { ok: false, stored: false, receipt: `Google refused this key${status != null ? ` (HTTP ${status})` : ""}${said != "" ? ` \u{2014} ${said}` : ""} \u{2014} nothing stored${previousKey != null ? "; the key stored before stays" : ""}; keys are made at ${loginFamilyRows.cardOf("gemini")?.keyPage ?? ""}, paste again.` }
   }
   if (credentialEnvSpellings.PROVIDER_CREDENTIAL_ENV_VARS.has("gemini")) {
-    try {
-      signInLedger.recordSignIn("gemini", "api-key")
-    } catch (e: shell.NotStarted) {
-    }
+    signInLedger.recordSignIn("gemini", "api-key")
   }
   const models = snapshot?.models.length ?? 0
   const catalogueNote = lastError != "" ? ` The live catalogue did not answer (${lastError}) \u{2014} the key is stored; /model retries readiness.` : models > 0 ? ` Live catalogue: ${models} model(s) \u{2014} the Gemini rows join /model now.` : ""
@@ -140,13 +132,14 @@ function finishGeminiOauthConnect(): string uses files, shell, secrets {
   return `Gemini connected: Google account (OAuth) \u{2014} the active source, ${GEMINI_ACCOUNT_RIDES}. The catalogue rows join /model; /accounts manages the credential.${otherSourceTail("oauth")}`
 }
 
-function finishGeminiPlanConnect(): string uses files, shell, network, clock, secrets {
+function finishGeminiPlanConnect(): string uses files, shell, network, clock, secrets, random, screen {
   const facts = geminiAccounts.geminiPlanFacts()
-  const token = geminiAccounts.currentGeminiPlanTokens(false)
+  geminiAccounts.renewedAhead("plan")
+  const token = geminiAccounts.planToken()
   let rosterNote = ""
-  if (token != null) {
+  if (token != "") {
     try {
-      const roster = geminiPlanAccess.fetchGeminiPlanRoster(token ?? "", antigravityClientContract.antigravityUserAgent(), clock.now())
+      const roster = geminiPlanAccess.fetchGeminiPlanRoster(token, antigravityClientContract.antigravityUserAgent(), clock.now())
       const chat = roster.models.filter(model => !roster.imageModelIds.includes(model.id)).length
       rosterNote = roster.models.length > 0 ? `${itemGap.GAP}${chat} chat model(s) on the roster Google serves this account` : ""
     } catch (e: geminiPlanAccess.GeminiPlanHttpError | geminiPlanAccess.GeminiPlanStopped) {

@@ -31,10 +31,6 @@ type Turn = { waitedMs: int, verdict: foldContracts.FoldVerdict | null }
 
 type Worked = { verdict: foldContracts.FoldVerdict, behind: bool }
 
-function join(base: string, tail: string): string uses files {
-  return paths.join(gitRoot.style(), base, tail)
-}
-
 function withinNext(remedy: string, brief: string | null, kept: string[], named: string, counted: string, reason: string): string {
   const short = brief ?? remedy
   const forms = [[remedy, ...kept, named, reason], [remedy, ...kept, named], [short, ...kept, named], [short, ...kept, counted], [...kept, counted, short]].map(parts => parts.filter(part => part != "").join(" "))
@@ -63,7 +59,7 @@ function verdictOf(seq: int, record: foldStore.FoldRecord, waitedMs: int, outcom
   const counted = older.length == 0 ? "" : `${stands}.`
   const room = attempt == "" ? REASON_CHARS_ALONE : REASON_CHARS
   const why = outcome.why
-  const reason = why == null || why == "" ? "" : `(${why.length > room ? `${why.slice(0, room)}\u{2026}` : why})`
+  const reason = why == null || why == "" ? "" : `(${utf8.clip(why, room)})`
   const next = withinNext(outcome.next ?? "", outcome.brief, [kept, attempt], named, counted, reason)
   const ran = record.reconciled
   return foldContracts.observedMergeVerdict({
@@ -130,7 +126,7 @@ function nextWords(reason: foldContracts.FoldReason, record: foldStore.FoldRecor
   const again = "then fold again"
   switch (reason) {
     case "verify_failed":
-      return `Fix what the verify command reports in the lane's worktree, ${again}; its whole output is in ${join(join(foldStore.foldStoreFolder(record.commonDir), "verify"), `${record.laneId}.log`)}.`
+      return `Fix what the verify command reports in the lane's worktree, ${again}; its whole output is in ${filesPath.join(filesPath.join(foldStore.foldStoreFolder(record.commonDir), "verify"), `${record.laneId}.log`)}.`
     case "verify_timed_out":
       return `The verify command ran past its limit and was ended; shorten it or raise fold.verifyTimeoutSeconds, ${again}.`
     case "conflicts", "reconcile_failed":
@@ -524,13 +520,11 @@ function verifyLink(mut run: Run, facts: foldGit.WorktreeFacts, whole: string, l
   if (command == null || command.trim() == "") {
     return { state: "unverified" }
   }
-  const logPath = join(join(foldStore.foldStoreFolder(run.record.commonDir), "verify"), `${link.laneId}.log`)
-  const started = foldVerify.begun(facts.root, command, run.record.request.verifyTimeoutMs ?? foldContracts.DEFAULT_VERIFY_LIMIT_MS, logPath, run.ports.seat)
-  if (started.child >= 0) {
-    run.record.verification = unverifiedOf(run.record.request, true)
-    foldStore.journal(run.store, run.lane.seq, "fold-verify", run.record)
-  }
-  return foldVerify.ended(started, command, logPath, run.ports.seat)
+  const logPath = filesPath.join(filesPath.join(foldStore.foldStoreFolder(run.record.commonDir), "verify"), `${link.laneId}.log`)
+  foldVerify.ready(logPath, run.ports.seat)
+  run.record.verification = unverifiedOf(run.record.request, true)
+  foldStore.journal(run.store, run.lane.seq, "fold-verify", run.record)
+  return foldVerify.ran(facts.root, command, run.record.request.verifyTimeoutMs ?? foldContracts.DEFAULT_VERIFY_LIMIT_MS, logPath, run.ports.seat)
 }
 
 function sift(mut run: Run, facts: foldGit.WorktreeFacts, whole: string, links: foldStore.Link[]): Sifted uses files, shell, clock, random, screen, secrets fails foldContracts.Stopped | foldContracts.LaneMoved {
@@ -854,7 +848,7 @@ function causeWithin(message: string, record: foldStore.FoldRecord): string uses
       break
     }
     const forward = root.split("\\").join("/")
-    const base = paths.basename(gitRoot.style(), root)
+    const base = paths.basename(filesPath.style(), root)
     said = said.split(forward).join(`\u{2026}/${base}`).split(forward.split("/").join("\\")).join(`\u{2026}\\${base}`)
   }
   return said
@@ -883,7 +877,7 @@ function recovered(store: foldStore.FoldStore, taken: foldStore.StoredLane, port
     foldStore.settle(store, taken.seq, foreign)
     return foreign
   }
-  let run: Run = { store, lane: taken, record, ports: { leases: ports.leases, agentId: ports.agentId }, waitedMs: 0, at: "fold-recover", facts: null, whole: null, capture: null, recapture: false, checked: null }
+  let run: Run = { store, lane: taken, record, ports: { ...ports, recordRoot: null, seat: null, reconciler: null }, waitedMs: 0, at: "fold-recover", facts: null, whole: null, capture: null, recapture: false, checked: null }
   const verdict = putBackOrGiveUp(run, `The process folding it ended at ${taken.step}.`)
   foldStore.settle(store, taken.seq, verdict)
   const facts = foldGit.worktreeFacts(taken.record.request.worktreePath)
@@ -938,9 +932,9 @@ function takeTurn(mut run: Run): Turn uses files, shell, clock, random, screen f
       const now = clock.now()
       let ahead: foldContracts.Ahead[] = []
       for (const lane of waiting.slice(0, place)) {
-        ahead.push({ laneId: lane.laneId, step: lane.step, ownerPid: lane.ownerPid, forMs: now - (lane.startedAt ?? lane.enqueuedAt) })
+        ahead.push({ laneId: lane.laneId, step: lane.step, forMs: now - (lane.startedAt ?? lane.enqueuedAt) })
       }
-      foldDoor.waitingNoted(run.ports, run.record.request.worktreePath, { laneId: mine.laneId, position: ahead.length, ahead })
+      foldDoor.waitingNoted(run.ports, run.record.request.worktreePath, { position: ahead.length, ahead })
       clock.sleep(min(WAIT_STEP_MS * (naps + 1), WAIT_CEILING_MS))
     }
     naps += 1
@@ -1045,12 +1039,4 @@ function foldRecover(from: string): foldContracts.FoldVerdict[] uses files, shel
     verdicts.push(verdict)
   }
   return verdicts
-}
-
-function foldQueueRows(from: string): foldContracts.QueueRow[] uses files, shell fails foldContracts.Stopped {
-  const facts = foldAtStart.foldQueueStands(from) ? foldGit.worktreeFacts(from) : null
-  if (facts == null) {
-    return []
-  }
-  return foldStore.rows(foldStore.openFoldStore(facts.commonDir)).map(row => ({ seq: row.seq, laneId: row.laneId, state: row.state, step: row.step, ownerPid: row.ownerPid, enqueuedAt: row.enqueuedAt, startedAt: row.startedAt, settledAt: row.settledAt, verdict: row.verdict }))
 }

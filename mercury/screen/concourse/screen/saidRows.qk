@@ -1,0 +1,13 @@
+function chatsHere(): transcriptEntries.SessionListing[] uses files, shell {
+  const dir = transcriptsPaths.activeProjectDir()
+  return dir == null ? [] : sessionListings.sessionFilesLite(dir, null)
+}
+
+function rowsFor(logs: transcriptEntries.SessionListing[], shown: contracts.ConcourseRowV1[], now: int): contracts.ConcourseRowV1[] uses files, shell, clock {
+  const dir = filesCwd.getOriginalCwd()
+  const projectLabel = olderChats.sanitizeLabel(bootCardFacts.projectDisplayName(dir))
+  return logs.filter(log => !shown.some(row => row.sessionId == log.sessionId)).map(log => {
+    const ageLabel = concourseSnapshot.ageLabelOf(now, log.lastUsedAt ?? log.modified)
+    return { sessionId: log.sessionId ?? "", title: olderChats.sanitizeLabel(SessionBrowser.displayTitle(log)), state: "parked", projectLabel, ageLabel, nowLabel: `parked${itemGap.GAP}${ageLabel}`, workspaceDir: log.projectPath ?? dir, transcriptPath: log.fullPath }
+  })
+}

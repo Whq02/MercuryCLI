@@ -8,7 +8,7 @@ type Reconciled = { kind: "commit", commit: string, whole: string } | { kind: "f
 type Round = { repository: string, facts: foldGit.WorktreeFacts, targetHead: string, laneTip: string, message: string, conflicts: foldGit.Conflict[], live: LiveConflict[], before: string, request: foldContracts.ReconcileRequest }
 
 function textAt(root: string, path: string): string | null uses files fails foldContracts.Stopped {
-  const file = paths.join(gitRoot.style(), root, path)
+  const file = paths.join(filesPath.style(), root, path)
   try {
     if (files.stat(file).kind != "file") {
       return null

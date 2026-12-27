@@ -1,6 +1,23 @@
+const ABORT = 6
 const ENDING = 2
 const HANDLING = 3
 const ESCAPED = 2008
+const TOLD = 8
+const LINE = 16
+const LINE_MOST = 2000
+const ASKING = 2000
+const LATER = 5000
+const PATIENCE = 30
+const PRIOR = 0
+const LIBRARY = 8
+const HOME = 8
+const LEVEL = 16
+const RESUME = 16
+const DEPTH = 24
+const WHAT = 32
+const PLACE = 40
+const REGISTERS = 48
+const CATCHES = 0x200000000
 
 function origin(h: block, at: block): int {
   const state = load(h + rt_job.STATE)
@@ -10,7 +27,10 @@ function origin(h: block, at: block): int {
 }
 
 function suffix(h: block): text {
-  const at = load(h + ESCAPED)
+  const state = load(h + rt_job.STATE)
+  const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
+  const own = task == 0 ? 0 : load(task + rt_job.ORIGIN)
+  const at = own == 0 ? load(h + ESCAPED) : own
   return at == 0 ? literal("") : rt_text.join(h, literal(" at "), at)
 }
 
@@ -30,8 +50,16 @@ function sp(): int {
   return 0
 }
 
+function shared(): block {
+  return 0
+}
+
 function here(buf: slot): int {
   return buf - buf
+}
+
+function anchor(h: block): int {
+  return h - h
 }
 
 function stack(h: block, size: number): block {
@@ -48,17 +76,31 @@ function caught(): int {
   return signalled(heap(), 0, 0, 0, 0, 0)
 }
 
-function signalled(h: block, pc: block, signal: int, sp: block, address: block, kind: int): int {
+function signalled(held: block, pc: block, signal: int, sp: block, address: block, kind: int): int {
   const number = signal & 0xffffffff
-  const was = h == 0 ? 0 : load(h + layout.FAULTING)
+  const own = ours(pc)
+  const h = own ? held : rt_os.homed()
+  if (h < 4096 || (h & 4095) != 0) {
+    return astray(pc, number, address, rt_os.posted(signal))
+  }
+  anchor(h)
+  const from = own ? 0 : load(h + layout.NATIVE)
+  const was = load(h + layout.FAULTING)
+  const hurt = load(h + layout.HURT)
+  if (number == rt_os.OVERDUE && was == 0 && (hurt == 0 || load(hurt) == LATER)) {
+    return overdue(h, pc, sp, from)
+  }
+  if (hurt != 0 && (number == rt_os.OVERDUE || (was == 1 || was == HANDLING) && load(hurt) == ASKING)) {
+    return last(h)
+  }
   if (was == 1 || was == HANDLING) {
     return inside(pc, number)
   }
   if (h != 0 && was == 0) {
     store(h + layout.FAULTING, HANDLING)
   }
-  const line = stackBytes(640)
-  if (rt_os.posted(signal)) {
+  const line = stackBytes(1024)
+  if (rt_os.posted(signal) && (from == 0 || number != ABORT)) {
     let told = counted(line, worded(line, 0, literal("the process was sent signal ")), number)
     const sender = rt_os.sender(address)
     if (sender > 0) {
@@ -69,7 +111,203 @@ function signalled(h: block, pc: block, signal: int, sp: block, address: block, 
     rt_stream.send(2, line, told + 1)
     return rt_os.leave(70)
   }
-  return struck(h, line, described(line, number | (kind & 0xff) << 32, address, pc), pc, sp)
+  if (own) {
+    return struck(h, line, described(line, number | (kind & 0xff) << 32, address, pc), pc, sp)
+  }
+  const size = foreign(line, number, address, pc)
+  return from == 0 ? struck(h, line, size, pc == 0 ? 1 : pc, sp) : beyond(h, line, size, number, pc, load(from + 8) - 4, from)
+}
+
+function overdue(h: block, pc: block, sp: block, from: block): int {
+  store(h + layout.FAULTING, HANDLING)
+  const line = stackBytes(1024)
+  const root = shared()
+  const told = root == 0 ? 0 : load(root + rt_epoch.TOLD)
+  let size = 0
+  if (told == 0) {
+    size = worded(line, 0, literal("a call of a system library did not come back"))
+  } else {
+    rt_bytes.copy(line, told + 8, load(told))
+    size = worded(line, load(told), literal(", and this call did not come back"))
+    heard(root)
+  }
+  return from == 0 ? struck(h, line, size, pc, sp) : beyond(h, line, size, rt_os.OVERDUE, pc, load(from + 8) - 4, from)
+}
+
+function beyond(h: block, line: block, told: number, number: number, where: block, pc: block, sp: block): int {
+  if (load(h + rt_arena.TEAM) > 0 || load(h + layout.WITHIN) == 0 && handler(h) == 0 || load(h + layout.WORKER) != 0) {
+    return struck(h, line, told, pc, sp)
+  }
+  const hurt = load(h + layout.HURT)
+  if (hurt != 0 && load(hurt) == ASKING) {
+    return last(h)
+  }
+  if (!asks(h, line, placed(h, line, told, pc, sp))) {
+    return last(h)
+  }
+  const words = rt_os.said(h, number, where)
+  const size = words == 0 ? told : quoted(line, told, words)
+  if (words != 0 && !refused(words)) {
+    return ends(h, line, placed(h, line, size, pc, sp), literal(": the memory of that library is damaged, so the program ends"))
+  }
+  return struck(h, line, size, pc, sp)
+}
+
+function asks(h: block, line: block, size: number): bool {
+  let hurt = load(h + layout.HURT)
+  if (hurt == 0) {
+    hurt = rt_os.reserve(4096)
+    store(h + layout.HURT, hurt)
+  }
+  const most = size < LINE_MOST ? size : LINE_MOST
+  rt_bytes.copy(hurt + LINE, line, most)
+  store(hurt + TOLD, most)
+  store(hurt, ASKING)
+  return rt_os.alarmed(h)
+}
+
+function skipped(h: block, what: text, at: text) {
+  const line = stackBytes(2000)
+  let size = load(what + layout.LENGTH) < LINE_MOST - 500 ? load(what + layout.LENGTH) : LINE_MOST - 500
+  rt_bytes.copy(line, what + layout.TEXT, size)
+  if (load(at + layout.LENGTH) > 0 && load(at + layout.LENGTH) < 400) {
+    size = worded(line, worded(line, size, literal(" at ")), at)
+  }
+  let sound = asks(h, line, size)
+  for (const each of [24, 600, 5000, 60000, 300000]) {
+    sound = sound && rt_os.answers(h, each)
+  }
+  if (!sound) {
+    last(h)
+  }
+  store(load(h + layout.HURT), LATER)
+}
+
+function last(h: block): int {
+  const hurt = load(h + layout.HURT)
+  const line = stackBytes(2600)
+  rt_bytes.copy(line, hurt + LINE, load(hurt + TOLD))
+  if (load(hurt) == ASKING) {
+    return ends(h, line, load(hurt + TOLD), literal(": after it the library gives no memory, so the program ends"))
+  }
+  const from = load(h + layout.NATIVE)
+  const size = placed(h, line, worded(line, load(hurt + TOLD), literal(": a later call of a library")), from == 0 ? 1 : load(from + 8) - 4, from == 0 ? sp() : from)
+  return ends(h, line, size, literal(" did not come back, so the program ends"))
+}
+
+function ends(h: block, line: block, size: number, why: text): int {
+  const end = worded(line, size, why)
+  store8(line + end, 10)
+  rt_screen.bare(h)
+  rt_os.bare(2, line, end + 1)
+  return rt_os.cease(70)
+}
+
+function quoted(line: block, size: number, words: block): int {
+  let from = words
+  for (let at = words; load8(at) != 0 && at < words + 200; at += 1) {
+    if (starts(at, literal("malloc: *** ")) || starts(at, literal("LIBMALLOC: "))) {
+      from = at + (load8(at) == 109 ? 12 : 11)
+    }
+  }
+  let end = load8(from) == 0 ? size : worded(line, size, literal(": "))
+  while (load8(from) != 0 && load8(from) != 10 && end < size + 200) {
+    store8(line + end, load8(from))
+    from += 1
+    end += 1
+  }
+  return end
+}
+
+function refused(words: block): bool {
+  for (let at = words; load8(at) != 0 && at < words + 400; at += 1) {
+    if (starts(at, literal("abort() called")) || starts(at, literal("ssertion ")) || starts(at, literal("not an allocated block")) || starts(at, literal("was not allocated")) || starts(at, literal("invalid pointer")) || starts(at, literal("double free detected"))) {
+      return true
+    }
+  }
+  return false
+}
+
+function starts(at: block, words: text): bool {
+  for (let i = 0; i < load(words + layout.LENGTH); i += 1) {
+    if (load8(at + i) != load8(words + layout.TEXT + i)) {
+      return false
+    }
+  }
+  return true
+}
+
+function ours(pc: block): bool {
+  const table = literal("@places")
+  const text = table + layout.TEXT
+  return load(table + layout.LENGTH) < 16 || pc >= text - load(text) && pc < text
+}
+
+function foreign(line: int, number: number, address: block, pc: block): int {
+  const size = worded(line, 0, literal("a system library that the program called "))
+  if (number == ABORT) {
+    return worded(line, size, literal("stopped itself (signal 6)"))
+  }
+  return where(line, worded(line, size, literal("faulted")), number, address, pc)
+}
+
+function alone(line: int, number: number, address: block, pc: block): int {
+  return where(line, worded(line, 0, literal("a system library that the program called faulted on a thread of its own")), number, address, pc)
+}
+
+function astray(pc: block, number: int, address: block, posted: bool): int {
+  const told = stackBytes(256)
+  const line = told + 8
+  let size = counted(line, worded(line, 0, posted ? literal("the process was sent signal ") : literal("a system library that the program called faulted on a thread of its own (signal ")), number)
+  if (!posted) {
+    size = hexed(line, worded(line, size, literal(", address ")), address)
+    size = worded(line, hexed(line, worded(line, size, literal(", pc ")), pc), literal(")"))
+  }
+  store(told, size)
+  const root = posted ? 0 : shared()
+  if (root != 0) {
+    return stood(root, told)
+  }
+  store8(line + size, 10)
+  rt_os.bare(2, line, size + 1)
+  return rt_os.quit(70)
+}
+
+function stood(root: block, told: block): int {
+  rt_os.aside()
+  if (rt_arena.claim(root + rt_epoch.FELL, 1) == 0) {
+    rt_arena.place(root + rt_epoch.TOLD, told)
+    let call = 0
+    let within = 0
+    let without = 0
+    while (load(root + rt_epoch.TOLD) == told && without < PATIENCE) {
+      const now = load(load(root) + layout.NATIVE)
+      within = now != 0 && now == call ? within + 1 : 0
+      without = now == 0 ? without + 1 : 0
+      call = now
+      if (within == PATIENCE) {
+        rt_os.nudged(load(root), told)
+        within = 0
+      }
+      rt_os.still(1000)
+    }
+  }
+  while (true) { rt_os.still(3600000) }
+}
+
+function heard(root: block) {
+  store(root + rt_epoch.TOLD, 0)
+  rt_arena.claim(root + rt_epoch.FELL, 0 - load(root + rt_epoch.FELL))
+}
+
+function elsewhere(h: block): int {
+  const root = shared()
+  while (load(root + rt_epoch.TOLD) == 0) {}
+  const told = load(root + rt_epoch.TOLD)
+  const what = rt_text.from(h, told + 8, load(told))
+  heard(root)
+  if (load(h + rt_arena.TEAM) <= 0 && load(h + layout.WORKER) == 0) { skipped(h, what, place(h, 0, 0)) }
+  return raise(h, what)
 }
 
 function inside(pc: block, number: int): int {
@@ -85,17 +323,25 @@ function inside(pc: block, number: int): int {
   return rt_os.quit(70)
 }
 
+function accesses(code: number): bool {
+  return code == 7 || code == 10 || code == 11 || code == 0xc0000005 || code == 0xc0000006
+}
+
 function described(line: int, number: number, address: block, pc: block): int {
   const code = number & 0xffffffff
-  const access = code == 7 || code == 10 || code == 11 || code == 0xc0000005 || code == 0xc0000006
+  const access = accesses(code)
   let size = worded(line, 0, !access ? literal("the processor stopped the program") : address >= 0 && address < 4096 ? literal("a field or an item of nothing was ") : literal("memory the program does not hold was "))
   if (access) {
     size = worded(line, size, accessed(number >> 32 & 0xff))
   }
-  size = worded(line, size, code > 255 ? literal(" (exception ") : literal(" (signal "))
-  size = code > 255 ? hexed(line, size, code) : counted(line, size, code)
-  size = hexed(line, worded(line, size, literal(", address ")), access ? address : pc)
-  return worded(line, size, literal(")"))
+  return where(line, size, code, address, pc)
+}
+
+function where(line: int, size: number, code: number, address: block, pc: block): int {
+  let end = worded(line, size, code > 255 ? literal(" (exception ") : literal(" (signal "))
+  end = code > 255 ? hexed(line, end, code) : counted(line, end, code)
+  end = hexed(line, worded(line, end, literal(", address ")), accesses(code) ? address : pc)
+  return worded(line, end, literal(")"))
 }
 
 function accessed(kind: int): text {
@@ -103,29 +349,31 @@ function accessed(kind: int): text {
 }
 
 function struck(h: block, line: block, size: number, pc: block, sp: block): int {
-  if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0 || load(h + layout.WORKER) != 0) {
+  if (load(h + layout.WITHIN) != 0 || load(h + rt_arena.TEAM) > 0 || handler(h) != 0 || load(h + layout.WORKER) != 0) {
     return stopped(h, rt_text.from(h, line, size), pc, sp)
   }
-  return written(h, line, size, pc, sp, literal(" at "))
+  return written(h, line, size, pc, sp)
 }
 
-function written(h: block, line: block, size: number, pc: block, sp: block, joint: text): int {
+function written(h: block, line: block, size: number, pc: block, sp: block): int {
   const ended = h != 0 && load(h + layout.FAULTING) == ENDING
   entered(h, literal("the program faulted again while it was ending"), 70)
   rt_screen.cooked(h)
-  const found = stackBytes(24)
-  let end = size
-  if (ended) {
-    end = worded(line, end, literal(" while the program was ending, in the runtime's own exit"))
-  } else if (sought(h, pc, sp, found)) {
-    end = worded(line, end, joint)
-    const length = load(found + 8) < 400 ? load(found + 8) : 400
-    rt_bytes.copy(line + end, load(found), length)
-    end = counted(line, worded(line, end + length, literal(":")), load(found + 16))
-  }
+  const end = ended ? worded(line, size, literal(" while the program was ending, in the runtime's own exit")) : placed(h, line, size, pc, sp)
   store8(line + end, 10)
   rt_stream.send(2, line, end + 1)
   return rt_os.leave(70)
+}
+
+function placed(h: block, line: block, size: number, pc: block, sp: block): int {
+  const found = stackBytes(24)
+  if (!sought(h, pc, sp, found)) {
+    return size
+  }
+  const end = worded(line, size, literal(" at "))
+  const length = load(found + 8) < 400 ? load(found + 8) : 400
+  rt_bytes.copy(line + end, load(found), length)
+  return counted(line, worded(line, end + length, literal(":")), load(found + 16))
 }
 
 function worded(line: block, size: number, text: text): int {
@@ -198,6 +446,8 @@ function raise(h: block, what: text): int {
 
 function stopped(h: block, what: text, pc: block, sp: block): int {
   entered(h, what, 70)
+  const state = load(h + rt_job.STATE)
+  if (pc != 0 && state != 0) { store(state + rt_job.SPOILT, 1) }
   return throwing(h, what, place(h, pc, sp))
 }
 
@@ -207,7 +457,7 @@ function handler(h: block): int {
     return 0
   }
   const task = load(state + rt_job.CURRENT)
-  return task == 0 || task == load(state + rt_job.ROOT) ? 0 : state
+  return task == 0 || task == load(state + rt_job.ROOT) && rt_job.guarding(state) == 0 ? 0 : state
 }
 
 function exhausted(h: block): int {
@@ -216,9 +466,10 @@ function exhausted(h: block): int {
 }
 
 function exhaust(h: block): int {
-  const state = handler(h)
+  const landing = load(h + layout.WITHIN)
+  const state = landing == 0 ? handler(h) : load(h + rt_job.STATE)
   if (state != 0) {
-    rt_job.rescue(h, state)
+    rt_job.rescue(h, state, landing == 0 ? 0 : load(landing + LEVEL))
   } else if (load(h + rt_arena.TEAM) <= 0 && load(h + layout.WORKER) == 0) {
     return rt_fail.deplete(h)
   }
@@ -227,16 +478,19 @@ function exhaust(h: block): int {
 
 function thrown(h: block, what: text, at: text): int {
   entered(h, what, 70)
-  return throwing(h, what, at)
+  return throwing(h, rt_share.gain(what), rt_share.gain(at))
 }
 
 function throwing(h: block, what: text, at: text): int {
+  const landing = within(h)
+  if (landing != 0) {
+    return contained(h, landing, what, at)
+  }
   const task = load(h + rt_arena.TEAM)
   if (task > 0) {
     store(task + rt_arena.FAILURE, what)
     store(task + rt_arena.PLACE, at)
-    store(h + layout.FAULTING, 0)
-    return land(task + rt_arena.ESCAPE, 1)
+    return escape(h, task + rt_arena.ESCAPE)
   }
   const state = handler(h)
   if (state == 0) {
@@ -249,6 +503,59 @@ function throwing(h: block, what: text, at: text): int {
   return dropped(h, state, what, at)
 }
 
+function opened(h: block, landing: block): block {
+  store(landing + PRIOR, load(h + layout.WITHIN))
+  store(landing + LIBRARY, load(h + layout.NATIVE))
+  store(landing + LEVEL, load(h + layout.ARENA))
+  store(landing + DEPTH, rt_job.opened(h))
+  store(h + layout.WITHIN, landing)
+  return landing
+}
+
+function catches(h: block, landing: block): block {
+  opened(h, landing)
+  store(landing + DEPTH, load(landing + DEPTH) | CATCHES)
+  return landing
+}
+
+function within(h: block): block {
+  let landing = load(h + layout.WITHIN)
+  while (landing != 0 && (load(landing + DEPTH) & CATCHES) != 0 && rt_job.leaving(h)) {
+    landing = load(landing + PRIOR)
+  }
+  return landing
+}
+
+function closed(h: block, landing: block): int {
+  store(h + layout.WITHIN, load(landing + PRIOR))
+  return 0
+}
+
+function contained(h: block, landing: block, what: text, at: text): int {
+  if (load(h + layout.NATIVE) != load(landing + LIBRARY)) {
+    skipped(h, what, at)
+    store(h + layout.NATIVE, load(landing + LIBRARY))
+  }
+  store(landing + WHAT, what)
+  store(landing + PLACE, at)
+  if (load(h + layout.ARENA) != load(landing + LEVEL)) {
+    const token = rt_arena.pause(h)
+    store(landing + WHAT, rt_text.from(h, what + layout.TEXT, load(what + layout.LENGTH)))
+    store(landing + PLACE, rt_text.from(h, at + layout.TEXT, load(at + layout.LENGTH)))
+    rt_arena.resume(h, token)
+    rt_arena.unwind(h, load(landing + LEVEL))
+  }
+  const state = load(h + rt_job.STATE)
+  const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
+  if (task != 0) { rt_job.lowered(h, state, task, load(landing + DEPTH), load(landing + WHAT), load(landing + PLACE)) }
+  closed(h, landing)
+  return escape(h, landing + REGISTERS)
+}
+
+function landed(h: block, landing: block, shape: int): int {
+  return rt_job.faultRecord(h, shape, load(landing + WHAT), load(landing + PLACE))
+}
+
 function rooted(h: block): int {
   const state = load(h + rt_job.STATE)
   if (state == 0 || load(state + rt_job.LAND) == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0 || !rt_job.turning(h)) {
@@ -259,22 +566,42 @@ function rooted(h: block): int {
 
 function dropped(h: block, state: block, what: text, at: text): int {
   const buf = load(state + rt_job.LAND)
+  if (load(h + layout.NATIVE) != load(state + rt_job.OUTER)) {
+    skipped(h, what, at)
+  }
   if (load(h + layout.ARENA) == 0) {
     fell(h, state, what, at)
   } else {
     const token = rt_arena.pause(h)
     const kept = rt_text.from(h, what + layout.TEXT, load(what + layout.LENGTH))
-    const where = rt_text.from(h, at + layout.TEXT, load(at + layout.LENGTH))
+    const line = rt_text.from(h, at + layout.TEXT, load(at + layout.LENGTH))
     rt_arena.resume(h, token)
-    rt_arena.unwind(h)
-    fell(h, state, kept, where)
+    rt_arena.unwind(h, 0)
+    fell(h, state, kept, line)
   }
+  return escape(h, buf)
+}
+
+function cut(h: block, state: block): int {
+  rt_job.faulted(h, state, literal("cancelled"), literal(""))
+  return escape(h, load(state + rt_job.LAND))
+}
+
+function escape(h: block, buf: block): int {
+  if (load(h + layout.HURT) != 0) { rt_os.alarm(h, 0) }
+  rt_os.unsignalled()
+  const state = load(h + rt_job.STATE)
+  if (state != 0) { store(state + rt_job.SPOILT, 0) }
   store(h + layout.FAULTING, 0)
   return land(buf, 1)
 }
 
 function fell(h: block, state: block, what: text, at: text): int {
-  if (!rt_job.turning(h)) {
+  const guard = rt_job.guarding(state)
+  if (guard != 0) {
+    return rt_job.guarded(h, state, load(state + rt_job.CURRENT), guard, what, at)
+  }
+  if (rt_job.leaving(h) || !rt_job.turning(h)) {
     return rt_job.faulted(h, state, what, at)
   }
   if (rt_job.repeated(h, state, what, at) >= 3) {
@@ -286,8 +613,7 @@ function fell(h: block, state: block, what: text, at: text): int {
 function parted(h: block, what: text): int {
   const landing = load(h + layout.WORKER)
   store(h + layout.WORKER, what)
-  store(h + layout.FAULTING, 0)
-  return land(landing, 1)
+  return escape(h, landing)
 }
 
 function ended(h: block, what: text, at: text): int {

@@ -1,3 +1,7 @@
+const TOO_OPEN = -4
+const SAME_OWNER = 0xffffff9b
+const NO_LIST = 1
+
 function secret(h: block, linux: number, op: number, dir: text, name: text, value: int): int {
   switch (op) {
     case rt_secrets.ROOT:
@@ -88,6 +92,17 @@ function censusPath(h: block, into: block, room: number): int {
     size += 1
   }
   return size < room ? size : 0
+}
+
+function houses(h: block, path: int): bool {
+  const key = stackBytes(8)
+  store(key, 0x454d4f48)
+  const entry = lookup(h, key, 4, false)
+  if (entry == 0 || load8(entry + 5) != 47) {
+    return path == 0
+  }
+  const size = rt_bytes.strlen(entry + 5)
+  return path != 0 && load(path + layout.LENGTH) == size + 21 && rt_bytes.compare(path + layout.TEXT, entry + 5, size) == 0
 }
 
 function lookup(h: block, name: block, size: number, folded: bool): int {
@@ -201,7 +216,8 @@ function read(h: block, linux: number, dir: text, name: text): int {
 function write(h: block, linux: number, dir: text, name: text, value: int): int {
   let folder = load(value + layout.LENGTH) > rt_secrets.LARGEST ? -2 : opened(h, linux, dir, name)
   if (folder == -3) {
-    folder = make(h, linux, dir) < 0 ? -1 : opened(h, linux, dir, name)
+    make(h, linux, dir)
+    folder = opened(h, linux, dir, name)
   }
   if (folder < 0) {
     return folder == -1 ? -1 : -2
@@ -257,17 +273,32 @@ function open(linux: number, at: handle, path: text, flags: number): int {
 
 function check(h: block, linux: number, fd: handle, kind: number): int {
   const area = rt_heap.alloc(h, 264)
+  const word = judged(h, linux, fd, kind, area)
+  if (word != TOO_OPEN) {
+    return rt_heap.freed(h, area, word)
+  }
+  const own = load(area + (linux == 0 ? 4 : 28)) & 0xfc0
+  const done = linux == 0 ? call(0, 283, 0, fd, SAME_OWNER, SAME_OWNER, own, NO_LIST) : call(linux, 0, 0x34005b, fd, own, 0, 0, 0)
+  const closed = done == 0 ? judged(h, linux, fd, kind, area) : TOO_OPEN
+  return rt_heap.freed(h, area, closed == TOO_OPEN ? -1 : closed)
+}
+
+function judged(h: block, linux: number, fd: handle, kind: number, area: block): int {
   store(area + 144, 44)
   const read = linux == 0 ? call(linux, 343, 0, fd, area, area + 152, area + 144, area) : rt_safeopen.metadata(fd, area + 256, 0x1000, 0x20b, area)
   if (read < 0) {
-    return rt_heap.freed(h, area, -2)
+    return -2
   }
   const mode = load(area + (linux == 0 ? 4 : 28)) & 0xffff
   const owner = load(area + (linux == 0 ? 16 : 20)) & 0xffffffff
-  if ((mode & 0xf000) != kind || ((mode & 63) != 0 || owner != call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0) || (linux == 0 && load(area + 144) > 44)) && !ownerless(h, linux, fd)) {
-    return rt_heap.freed(h, area, -1)
+  if ((mode & 0xf000) != kind) {
+    return -1
   }
-  return rt_heap.freed(h, area, load(area + (linux == 0 ? 96 : 40)))
+  const own = rt_safeopen.mine(h, linux, fd, owner)
+  if ((!own || (mode & 63) != 0 || (linux == 0 && load(area + 144) > 44)) && !ownerless(h, linux, fd)) {
+    return own ? TOO_OPEN : -1
+  }
+  return load(area + (linux == 0 ? 96 : 40))
 }
 
 function ownerless(h: block, linux: number, fd: handle): bool {
@@ -297,7 +328,7 @@ function contents(h: block, fd: handle, size: number): text {
   return part < 0 ? -2 : text
 }
 
-function make(h: block, linux: number, dir: text): int {
+function make(h: block, linux: number, dir: text) {
   let cut = load(dir + layout.LENGTH) - 1
   while (cut > 0 && load8(dir + layout.TEXT + cut) != 47) {
     cut -= 1
@@ -307,36 +338,17 @@ function make(h: block, linux: number, dir: text): int {
   const sealed = rt_heap.alloc(h, 48)
   store(sealed, 0x12cc16d)
   store(sealed + 40, 0x20000)
-  mkdir(linux, parent + layout.TEXT, sealed)
-  const refused = linux == 0 && passes(h, parent + layout.TEXT)
-  if (!refused) {
-    mkdir(linux, dir + layout.TEXT, sealed)
+  for (const path of [parent, dir]) {
+    if (mkdir(linux, path + layout.TEXT, sealed) >= 0) {
+      rt_safeopen.hostedFolder(h, linux, linux == 0 ? rt_safeopen.MAC_HERE : rt_safeopen.LINUX_HERE, path + layout.TEXT)
+    }
   }
   rt_heap.free(h, sealed)
   rt_heap.free(h, parent)
-  return refused ? -1 : 0
 }
 
 function mkdir(linux: number, path: block, sealed: block): number {
   return linux == 0 ? syscall(292, path, 0xffffff9b, 0xffffff9b, 448, sealed, 0) : call(linux, 475, 0x220102, -100, path, 448, 0, 0)
-}
-
-function passes(h: block, path: block): bool {
-  const fd = syscall(463, -2, path, 0x1000004, 0, 0, 0)
-  if (fd < 0) {
-    return false
-  }
-  const area = rt_heap.alloc(h, 3272)
-  store(area + 144, 3116)
-  const read = syscall(343, fd, area, area + 152, area + 144, 0, 0)
-  rt_os.close(fd)
-  const size = load(area + 144)
-  let found = read < 0 || size > 3116
-  for (let at = area + 196; !found && at < area + 152 + size; at += 24) {
-    found = (load8(at + 16) & 0x60) != 0
-  }
-  rt_heap.free(h, area)
-  return found
 }
 
 function replace(h: block, linux: number, folder: handle, name: text, value: text): int {
@@ -354,7 +366,7 @@ function replace(h: block, linux: number, folder: handle, name: text, value: tex
     const digit = (noise >> (4 * i)) & 15
     store8(at + size + 2 + i, digit < 10 ? 48 + digit : 87 + digit)
   }
-  const fd = lock(linux, folder, 1) < 0 ? -2 : open(linux, folder, temp, linux == 0 ? 0x1000b01 : 0xa80c1)
+  const fd = lock(linux, folder, 1) < 0 ? -2 : rt_safeopen.hosted(h, linux, open(linux, folder, temp, linux == 0 ? 0x1000b01 : 0xa80c1))
   if (fd < 0) {
     return rt_heap.freed(h, temp, -2)
   }
@@ -410,16 +422,25 @@ function stale(entry: block): bool {
 }
 
 function nameSlot(h: block, path: block): int {
-  const size = rt_bytes.strlen(path)
-  let start = size
-  while (start > 0 && load8(path + start - 1) != 47) { start -= 1 }
-  const folder = start == 0 ? literal(".") : rt_text.from(h, path, start)
+  const folder = folderOf(h, path)
   const canonical = rt_os.realpath(h, folder + layout.TEXT)
-  if (start != 0) { rt_heap.free(h, folder) }
+  rt_heap.free(h, folder)
   if (canonical < 0) { return canonical }
   const parent = foldName(0xcbf29ce484222325, canonical + layout.TEXT, load(canonical + layout.LENGTH))
   rt_heap.free(h, canonical)
-  return foldName(parent * 1099511628211, path + start, size - start) & 0x3fffffffffffffff
+  const start = lastName(path)
+  return foldName(parent * 1099511628211, path + start, rt_bytes.strlen(path) - start) & 0x3fffffffffffffff
+}
+
+function lastName(path: block): int {
+  let start = rt_bytes.strlen(path)
+  while (start > 0 && load8(path + start - 1) != 47) { start -= 1 }
+  return start
+}
+
+function folderOf(h: block, path: block): text {
+  const start = lastName(path)
+  return start == 0 ? rt_text.from(h, literal(".") + layout.TEXT, 1) : rt_text.from(h, path, start)
 }
 
 function foldName(seed: int, bytes: block, length: number): int {
@@ -443,13 +464,13 @@ function indexIn(h: block, folder: text, user: int): text {
   return rt_text.joined(h, rt_text.joined(h, folder, literal("/.quicksilver-locks-")), rt_num.text(h, user))
 }
 
-function lockIndex(h: block, linux: number, shared: bool): int {
+function lockIndex(h: block, linux: number, path: block, place: number): int {
   const locks = rt_fileops.locks(h)
-  const user = call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0)
+  const user = rt_safeopen.user(linux)
   if (load(locks + 8) == 0) { store(locks + 8, indexIn(h, accountHome(h, linux, user), user)) }
-  const path = shared ? indexIn(h, rt_text.from(h, literal("/tmp") + layout.TEXT, 4), user) : load(locks + 8)
-  const opened = call(linux, 463, 0x380101, linux == 0 ? -2 : -100, path + layout.TEXT, linux == 0 ? 0x1000306 : 0xa0842, 384, 0)
-  if (shared) { rt_heap.free(h, path) }
+  const index = place == 0 ? load(locks + 8) : indexIn(h, place == 1 ? rt_text.from(h, literal("/tmp") + layout.TEXT, 4) : folderOf(h, path), user)
+  const opened = call(linux, 463, 0x380101, linux == 0 ? -2 : -100, index + layout.TEXT, linux == 0 ? 0x1000306 : 0xa0842, 384, 0)
+  if (place != 0) { rt_heap.free(h, index) }
   if (opened < 0) { return opened }
   if (check(h, linux, opened, 0x8000) < 0) {
     rt_os.close(opened)

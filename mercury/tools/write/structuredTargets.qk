@@ -24,22 +24,6 @@ type Evidence = "known" | "stale" | "unread"
 
 type EditPlan = { updatedFile: string, patch: diff.StructuredPatchHunk[], occurrences: int }
 
-function u16(b: string, at: int): int {
-  return b.charCodeAt(at) | (b.charCodeAt(at + 1) << 8)
-}
-
-function u32(b: string, at: int): int {
-  return u16(b, at) | (u16(b, at + 2) << 16)
-}
-
-function le16(v: int): string {
-  return String.fromCharCode(v & 0xff) + String.fromCharCode((v >> 8) & 0xff)
-}
-
-function le32(v: int): string {
-  return le16(v & 0xffff) + le16((v >> 16) & 0xffff)
-}
-
 function normalizeNewlines(text: string): string {
   return text.split("\r\n").join("\n")
 }
@@ -97,11 +81,11 @@ function readZipArchive(hostPath: string): ZipArchive uses files fails Refusal {
   if (eocd == -1) {
     fail refusedWords(writeResult.zipNoCentralDirectory(hostPath))
   }
-  const totalEntries = u16(bytes, eocd + 10)
-  if ((eocd >= 20 && u32(bytes, eocd - 20) == ZIP64_LOCATOR_SIG) || totalEntries == 0xffff || u32(bytes, eocd + 12) == 0xffffffff || u32(bytes, eocd + 16) == 0xffffffff) {
+  const totalEntries = byteWords.u16(bytes, eocd + 10)
+  if ((eocd >= 20 && byteWords.u32(bytes, eocd - 20) == ZIP64_LOCATOR_SIG) || totalEntries == 0xffff || byteWords.u32(bytes, eocd + 12) == 0xffffffff || byteWords.u32(bytes, eocd + 16) == 0xffffffff) {
     fail refusedWords(writeResult.zipZip64(hostPath))
   }
-  if (u16(bytes, eocd + 4) != 0 || u16(bytes, eocd + 6) != 0) {
+  if (byteWords.u16(bytes, eocd + 4) != 0 || byteWords.u16(bytes, eocd + 6) != 0) {
     fail refusedWords(writeResult.zipSpansDisks(hostPath))
   }
   let entries: readRichFormats.ArchiveEntryMeta[] = []
@@ -119,13 +103,13 @@ function readZipArchive(hostPath: string): ZipArchive uses files fails Refusal {
     if (central == null) {
       fail refusedWords(writeResult.zipOutsideCentral(hostPath, entry.name))
     }
-    if (u16(bytes, central.offset + 34) != 0) {
+    if (byteWords.u16(bytes, central.offset + 34) != 0) {
       fail refusedWords(writeResult.zipSpansDisks(hostPath))
     }
     if (entry.compressedSize == 0xffffffff || entry.uncompressedSize == 0xffffffff || entry.localHeaderOffset == 0xffffffff) {
       fail refusedWords(writeResult.zipZip64(hostPath))
     }
-    if (entry.localHeaderOffset + 30 > bytes.length || u32(bytes, entry.localHeaderOffset) != LOC_SIG) {
+    if (entry.localHeaderOffset + 30 > bytes.length || byteWords.u32(bytes, entry.localHeaderOffset) != LOC_SIG) {
       fail refusedWords(writeResult.zipNoLocalHeader(hostPath, entry.name))
     }
     if (seenNames.has(entry.name)) {
@@ -139,12 +123,12 @@ function readZipArchive(hostPath: string): ZipArchive uses files fails Refusal {
 function localRecordEnd(archive: ZipArchive, entry: readRichFormats.ArchiveEntryMeta): int fails Refusal {
   const bytes = archive.bytes
   const header = entry.localHeaderOffset
-  let end = header + 30 + u16(bytes, header + 26) + u16(bytes, header + 28) + entry.compressedSize
+  let end = header + 30 + byteWords.u16(bytes, header + 26) + byteWords.u16(bytes, header + 28) + entry.compressedSize
   if (end > bytes.length) {
     fail refusedWords(writeResult.zipBytesPastEnd(entry.name))
   }
   if (((entry.central?.flags ?? 0) & 0x0008) != 0) {
-    end += end + 4 <= bytes.length && u32(bytes, end) == DESCRIPTOR_SIG ? 16 : 12
+    end += end + 4 <= bytes.length && byteWords.u32(bytes, end) == DESCRIPTOR_SIG ? 16 : 12
     if (end > bytes.length) {
       fail refusedWords(writeResult.zipDescriptorPastEnd(entry.name))
     }
@@ -168,19 +152,19 @@ function buildEntryRecords(name: string, rawBytes: string, old: string | null, l
   const method = useDeflate ? 8 : 0
   const checksum = zlib.crc32(rawBytes)
   const flags = 0x0800
-  const local = le32(LOC_SIG) + le16(20) + le16(flags) + le16(method) + le16(stamp.time) + le16(stamp.date) + le32(checksum) + le32(payload.length) + le32(rawBytes.length) + le16(name.length) + le16(0)
+  const local = byteWords.le32(LOC_SIG) + byteWords.le16(20) + byteWords.le16(flags) + byteWords.le16(method) + byteWords.le16(stamp.time) + byteWords.le16(stamp.date) + byteWords.le32(checksum) + byteWords.le32(payload.length) + byteWords.le32(rawBytes.length) + byteWords.le16(name.length) + byteWords.le16(0)
   let madeBy = 20
   let internal = 0
   let external = 0
   let comment = ""
   if (old != null) {
-    const skip = 46 + u16(old, 28) + u16(old, 30)
-    comment = old.slice(skip, skip + u16(old, 32))
-    madeBy = u16(old, 4)
-    internal = u16(old, 36)
-    external = u32(old, 38)
+    const skip = 46 + byteWords.u16(old, 28) + byteWords.u16(old, 30)
+    comment = old.slice(skip, skip + byteWords.u16(old, 32))
+    madeBy = byteWords.u16(old, 4)
+    internal = byteWords.u16(old, 36)
+    external = byteWords.u32(old, 38)
   }
-  const central = le32(CEN_SIG) + le16(madeBy) + le16(20) + le16(flags) + le16(method) + le16(stamp.time) + le16(stamp.date) + le32(checksum) + le32(payload.length) + le32(rawBytes.length) + le16(name.length) + le16(0) + le16(comment.length) + le16(0) + le16(internal) + le32(external) + le32(localOffset)
+  const central = byteWords.le32(CEN_SIG) + byteWords.le16(madeBy) + byteWords.le16(20) + byteWords.le16(flags) + byteWords.le16(method) + byteWords.le16(stamp.time) + byteWords.le16(stamp.date) + byteWords.le32(checksum) + byteWords.le32(payload.length) + byteWords.le32(rawBytes.length) + byteWords.le16(name.length) + byteWords.le16(0) + byteWords.le16(comment.length) + byteWords.le16(0) + byteWords.le16(internal) + byteWords.le32(external) + byteWords.le32(localOffset)
   return { local: local + name + payload, central: central + name + comment }
 }
 
@@ -191,7 +175,7 @@ function rebuildZipArchive(archive: ZipArchive | null, entryName: string, rawByt
   let offset = 0
   let replaced = false
   let count = 0
-  let tail = le16(0)
+  let tail = byteWords.le16(0)
   if (archive != null) {
     for (const entry of archive.entries) {
       const central = entry.central
@@ -208,7 +192,7 @@ function rebuildZipArchive(archive: ZipArchive | null, entryName: string, rawByt
         continue
       }
       const local = archive.bytes.slice(entry.localHeaderOffset, localRecordEnd(archive, entry))
-      centrals.push(record.slice(0, 42) + le32(offset) + record.slice(46))
+      centrals.push(record.slice(0, 42) + byteWords.le32(offset) + record.slice(46))
       locals.push(local)
       offset += local.length
     }
@@ -223,31 +207,7 @@ function rebuildZipArchive(archive: ZipArchive | null, entryName: string, rawByt
     count += 1
   }
   const centralDir = centrals.join("")
-  return locals.join("") + centralDir + le32(EOCD_SIG) + le16(0) + le16(0) + le16(count) + le16(count) + le32(centralDir.length) + le32(offset) + tail
-}
-
-function replaceFileAtomically(hostPath: string, bytes: string) uses files, shell, clock {
-  let mode = -1
-  let target = hostPath
-  try {
-    mode = files.stat(hostPath).mode
-    target = files.realpath(hostPath)
-  } catch (e: files.NotFound) {
-  }
-  const tmpPath = `${target}.mercury-${shell.self()}-${clock.now()}.tmp`
-  try {
-    files.write(tmpPath, bytes)
-    if (mode >= 0) {
-      files.chmod(tmpPath, mode & 0o7777)
-    }
-    files.rename(tmpPath, target)
-  } catch (e) {
-    try {
-      files.remove(tmpPath)
-    } catch {
-    }
-    fail e
-  }
+  return locals.join("") + centralDir + byteWords.le32(EOCD_SIG) + byteWords.le16(0) + byteWords.le16(0) + byteWords.le16(count) + byteWords.le16(count) + byteWords.le32(centralDir.length) + byteWords.le32(offset) + tail
 }
 
 function isZipSymlink(entry: readRichFormats.ArchiveEntryMeta): bool {
@@ -300,11 +260,19 @@ function readZipEntryState(hostPath: string, entryName: string): ZipEntryState u
   return { exists: true, archive, text: utf8.repair(data) }
 }
 
-function writeZipEntry(hostPath: string, entryName: string, content: string, state: ZipEntryState): int uses files, shell, clock fails Refusal {
+function writeZipEntry(hostPath: string, entryName: string, content: string, state: ZipEntryState, use: tool.Use): int uses files, shell, clock, random, screen, network, secrets fails Refusal {
   if (content.length > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
     fail refusedWords(writeResult.entryContentTooLarge(textFormat.formatFileSize(content.length), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)))
   }
-  replaceFileAtomically(hostPath, rebuildZipArchive(state.archive, entryName, content))
+  try {
+    personFile.swap(hostPath, state.archive?.bytes, rebuildZipArchive(state.archive, entryName, content), toolHooks.ownFile(use, hostPath))
+  } catch (e: personFile.Moved) {
+    fail refusedWords(otherSession.modified())
+  } catch (e: filesFile.AtomicWriteRefusal) {
+    fail Refusal { message: e.message }
+  } catch (e: tools.Refused) {
+    fail Refusal { message: e.why, modelMessage: e.modelWhy }
+  }
   return content.length
 }
 
@@ -318,11 +286,8 @@ function lineSpanOf(content: string, needle: string): Span | null {
   return { start, end: min(start + needle.split("\n").length - 1, lastLine) }
 }
 
-function structuredReadEvidence(seat: string, target: sqliteTargetPreview.StructuredWriteTarget, currentText: string, touched: Span | null, road: "write" | "edit", expectedAnchor: string): Evidence uses files {
+function structuredReadEvidence(seat: string, target: sqliteTargetPreview.StructuredWriteTarget, currentText: string, touched: Span | null, road: "write" | "edit"): Evidence uses files {
   const current = normalizeNewlines(currentText)
-  if (expectedAnchor.startsWith("fa:")) {
-    return snapshotAnchor.checkAnchor(expectedAnchor, current, target.canonicalPath).ok ? "known" : "stale"
-  }
   const entry = fileStateCache.get(seat, target.canonicalPath)
   if (entry == null || entry.isPartialView) {
     return "unread"
@@ -345,7 +310,7 @@ function structuredReadEvidence(seat: string, target: sqliteTargetPreview.Struct
 }
 
 function recordWritten(seat: string, target: sqliteTargetPreview.StructuredWriteTarget, text: string) uses files {
-  fileStateCache.set(seat, target.canonicalPath, fileStateCache.held(normalizeNewlines(text), files.stat(target.hostPath).modified / 1000000, null, null, false, false))
+  fileStateCache.set(seat, target.canonicalPath, fileStateCache.held(normalizeNewlines(text), files.stat(target.hostPath).modified / 1000000, null, null, false, null))
 }
 
 function validateWrite(filePath: string, target: sqliteTargetPreview.StructuredWriteTarget, given: json.Value, seat: string, preparing: bool) uses network, files, shell, random, clock, screen fails Refusal {
@@ -381,7 +346,7 @@ function validateWrite(filePath: string, target: sqliteTargetPreview.StructuredW
   }
 }
 
-function write(filePath: string, target: sqliteTargetPreview.StructuredWriteTarget, content: string, given: json.Value, use: tool.Use, startedAt: int): writeCall.Written uses network, files, shell, clock, random, screen fails Refusal {
+function write(filePath: string, target: sqliteTargetPreview.StructuredWriteTarget, content: string, given: json.Value, use: tool.Use, startedAt: int): writeCall.Written uses network, files, shell, clock, random, screen, secrets fails Refusal {
   const seat = use.seat
   validateWrite(filePath, target, given, seat, false)
   tools.parents(paths.dirname(filesPath.style(), target.hostPath))
@@ -391,30 +356,29 @@ function write(filePath: string, target: sqliteTargetPreview.StructuredWriteTarg
     }
     return writeRow(target, content, seat, startedAt)
   }
-  fileHistory.fileHistoryTrackEdit(target.hostPath, use.id)
   const path = target.canonicalPath
   const state = readZipEntryState(target.hostPath, target.entryName)
   if (state.exists && state.text == content) {
     const words = writeResult.writeNoChange(path)
-    return { text: words.today, modelText: words.text, result: writeCall.output("no-change", path, content, "[]", writeCall.quoted(state.text), null), effect: { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: "the zip entry already holds the exact bytes; nothing was written", startedAt, completedAt: clock.now() } }
+    return { text: words.today, modelText: words.text, result: writeCall.output("no-change", path, content, "[]", json.stringify(state.text), null), effect: { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: "the zip entry already holds the exact bytes; nothing was written", startedAt, completedAt: clock.now() } }
   }
   if (state.exists) {
-    const evidence = structuredReadEvidence(seat, target, state.text, null, "write", "")
+    const evidence = structuredReadEvidence(seat, target, state.text, null, "write")
     if (evidence != "known") {
       fail refusedWords(evidence == "stale" ? otherSession.modified() : otherSession.unread())
     }
   }
-  const bytes = writeZipEntry(target.hostPath, target.entryName, content, state)
+  const bytes = writeZipEntry(target.hostPath, target.entryName, content, state, use)
   recordWritten(seat, target, content)
   const before = state.exists ? state.text : null
   const parseError = parseCheck.checkIntroducedParseError(path, before, content, false)
-  const words = writeResult.success(path, state.exists, snapshotAnchor.mintFileAnchor(content), parseError)
-  const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.write", changedPaths: [target.hostPath], evidence: `${state.exists ? "updated" : "created"} zip entry ${target.entryName} in ${target.hostPath} (${bytes} bytes)`, startedAt, completedAt: clock.now(), details: writeCall.details(content) }
+  const words = writeResult.success(path, state.exists, parseError)
+  const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.write", changedPaths: [target.hostPath], evidence: `${state.exists ? "updated" : "created"} zip entry ${target.entryName} in ${target.hostPath} (${bytes} bytes)`, startedAt, completedAt: clock.now(), details: editCall.editDetails(content) }
   if (before == null) {
     return { text: words.today, modelText: words.text, result: writeCall.output("create", path, content, "[]", "null", parseError), effect }
   }
   const patch = diff.getPatchForDisplay(path, before, [{ old_string: before, new_string: content, replace_all: false }])
-  return { text: words.today, modelText: words.text, result: writeCall.output("update", path, content, diff.hunksJson(patch), writeCall.quoted(before), parseError), effect }
+  return { text: words.today, modelText: words.text, result: writeCall.output("update", path, content, diff.hunksJson(patch), json.stringify(before), parseError), effect }
 }
 
 function planEdit(target: sqliteTargetPreview.StructuredWriteTarget, fresh: string, oldString: string, newString: string, replaceAll: bool): EditPlan fails Refusal {
@@ -431,13 +395,13 @@ function planEdit(target: sqliteTargetPreview.StructuredWriteTarget, fresh: stri
 }
 
 function editOutput(path: string, oldString: string, newString: string, original: string, patch: string, replaceAll: bool, noChange: bool, parseError: string | null): json.Value {
-  const value = json.parse(`{"filePath":${writeCall.quoted(path)},"oldString":${writeCall.quoted(oldString)},"newString":${writeCall.quoted(newString)},"originalFile":${writeCall.quoted(original)},"structuredPatch":${patch},"userModified":false,"replaceAll":${replaceAll}${noChange ? ',"noChange":true' : ""}${parseError == null ? "" : `,"parseError":${writeCall.quoted(parseError)}`}}`) catch {
+  const value = json.parse(`{"filePath":${json.stringify(path)},"oldString":${json.stringify(oldString)},"newString":${json.stringify(newString)},"originalFile":${json.stringify(original)},"structuredPatch":${patch},"userModified":false,"replaceAll":${replaceAll}${noChange ? ',"noChange":true' : ""}${parseError == null ? "" : `,"parseError":${json.stringify(parseError)}`}}`) catch {
     return null
   }
   return value
 }
 
-function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWriteTarget, use: tool.Use, checking: bool, startedAt: int): editCall.Edited uses network, files, shell, clock, random, screen fails Refusal {
+function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWriteTarget, use: tool.Use, checking: bool, startedAt: int): editCall.Edited uses network, files, shell, clock, random, screen, secrets fails Refusal {
   const seat = use.seat
   const context = permissionDoor.toolPermissionContext()
   const editDeny = filesystem.matchingRuleForInput(target.hostPath, context, "edit", "deny")
@@ -484,7 +448,7 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
       fail refusedWords(exactMatch.notFoundMessage(askedOld, ""))
     }
     const touched = located.kind == "found" ? lineSpanOf(fresh, located.actual) : null
-    const evidence = structuredReadEvidence(seat, target, fresh, touched, "edit", given.expected_anchor)
+    const evidence = structuredReadEvidence(seat, target, fresh, touched, "edit")
     if (evidence != "known") {
       fail refusedWords(evidence == "stale" ? otherSession.modified() : resultText.format(editResultWords.UNREAD, [["path", target.rawPath]]))
     }
@@ -496,14 +460,13 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
   if (checking) {
     return { text: "", result: null, effect: tool.effect("no-change", "file.edit", [], "", startedAt) }
   }
-  fileHistory.fileHistoryTrackEdit(target.hostPath, use.id)
   const path = target.canonicalPath
   const plan = planEdit(target, fresh, askedOld, askedNew, given.replace_all)
   if (state.exists && plan.updatedFile == fresh) {
     const words = resultText.format(editResultWords.NO_CHANGE, [["path", path]])
-    return { text: words.today, modelText: words.text, result: editOutput(path, askedOld, askedNew, fresh, "[]", given.replace_all, true, null), effect: { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: "exact-string mode: the computed result is byte-identical to the current entry", startedAt, completedAt: clock.now(), details: editCall.editDetails(fresh, false) } }
+    return { text: words.today, modelText: words.text, result: editOutput(path, askedOld, askedNew, fresh, "[]", given.replace_all, true, null), effect: { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: "exact-string mode: the computed result is byte-identical to the current entry", startedAt, completedAt: clock.now(), details: editCall.editDetails(fresh) } }
   }
-  const bytes = writeZipEntry(target.hostPath, target.entryName, plan.updatedFile, state)
+  const bytes = writeZipEntry(target.hostPath, target.entryName, plan.updatedFile, state, use)
   const saved = readZipEntryState(target.hostPath, target.entryName)
   if (saved.exists) {
     recordWritten(seat, target, saved.text)
@@ -513,9 +476,9 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
   const parseError = parseCheck.checkIntroducedParseError(path, state.exists ? fresh : null, saved.text, false)
   const what = state.exists ? `${plan.occurrences} occurrence${plan.occurrences == 1 ? "" : "s"} replaced` : "file created"
   const built = editResult.buildEditedLines(plan.updatedFile, plan.patch, what, plan.occurrences, path, null, "", saved.text)
-  const planned: editCall.Planned = editCall.planned(plan.updatedFile, plan.patch, askedOld, askedNew, what)
+  const planned: editCall.Planned = { ...editCall.planned(plan.updatedFile, plan.patch, askedOld, askedNew, what), verbatim: fresh.includes(askedOld) }
   const words = editCall.answer(path, planned, fresh, built.editedLines, parseError)
-  return { text: words.today, modelText: words.text, result: editOutput(path, askedOld, askedNew, fresh, diff.hunksJson(plan.patch), given.replace_all, false, parseError), effect: { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: `${state.exists ? "edited" : "created"} zip entry ${target.entryName} in ${target.hostPath} (${bytes} bytes)`, startedAt, completedAt: clock.now(), details: editCall.editDetails(plan.updatedFile, false) } }
+  return { text: words.today, modelText: words.text, result: editOutput(path, askedOld, askedNew, fresh, diff.hunksJson(plan.patch), given.replace_all, false, parseError), effect: { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: `${state.exists ? "edited" : "created"} zip entry ${target.entryName} in ${target.hostPath} (${bytes} bytes)`, startedAt, completedAt: clock.now(), details: editCall.editDetails(plan.updatedFile) } }
 }
 
 const SQLITE_WORKER = carried("mercury/platform/files/sqliteTargetPreview.mjs") + "\n" + carried("mercury/tools/write/sqliteWrite.mjs")
@@ -560,7 +523,7 @@ function sqlite(target: sqliteTargetPreview.StructuredWriteTarget, seat: string,
   const reply = json.parse(output) catch {
     fail refusedWords(writeResult.sqliteReadBackMissing(target.table))
   }
-  if (entryCodec.yes(wirecore.at(reply, "stale"))) {
+  if (jsonvalue.isTrue(wirecore.at(reply, "stale"))) {
     fail refusedWords(otherSession.modified())
   }
   return reply
@@ -584,7 +547,7 @@ function prepareSqliteDeletion(target: sqliteTargetPreview.StructuredWriteTarget
 }
 
 function recordRow(seat: string, keys: string[], text: string, identity: string | null, hostPath: string) uses files {
-  const state: fileStateCache.FileState = { ...fileStateCache.held(normalizeNewlines(text), files.stat(hostPath).modified / 1000000, null, null, false, false), sqliteRowIdentity: identity }
+  const state: fileStateCache.FileState = { ...fileStateCache.held(normalizeNewlines(text), files.stat(hostPath).modified / 1000000, null, null, false, null), sqliteRowIdentity: identity }
   for (const key of keys) {
     fileStateCache.set(seat, key, state)
   }
@@ -608,23 +571,23 @@ function writeRow(target: sqliteTargetPreview.StructuredWriteTarget, content: st
   if (state.same) {
     const unchanged: dialog.ToolEffect = { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: "the row already holds these column values; nothing was written", startedAt, completedAt: clock.now() }
     const words = writeResult.writeNoChange(path)
-    return { text: words.today, modelText: words.text, result: writeCall.output("no-change", path, content, "[]", writeCall.quoted(state.text), null), effect: unchanged }
+    return { text: words.today, modelText: words.text, result: writeCall.output("no-change", path, content, "[]", json.stringify(state.text), null), effect: unchanged }
   }
   if (state.found) {
-    const evidence = structuredReadEvidence(seat, target, state.text, null, "write", "")
+    const evidence = structuredReadEvidence(seat, target, state.text, null, "write")
     if (evidence != "known") {
       fail refusedWords(evidence == "stale" ? otherSession.modified() : otherSession.unread())
     }
   }
   const settled = settleRow(seat, target, state, content)
   const after = settled.afterText
-  const words = writeResult.success(settled.resultPath, state.found, snapshotAnchor.mintFileAnchor(after), null, resultText.compose([" ", rowRewind.sqliteRowRewindNote(state)]))
-  const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.write", changedPaths: [target.hostPath], evidence: settled.evidence, startedAt, completedAt: clock.now(), details: writeCall.details(after) }
+  const words = writeResult.success(settled.resultPath, state.found, null, resultText.compose([" ", rowRewind.sqliteRowRewindNote(state)]))
+  const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.write", changedPaths: [target.hostPath], evidence: settled.evidence, startedAt, completedAt: clock.now(), details: editCall.editDetails(after) }
   if (!state.found) {
     return { text: words.today, modelText: words.text, result: writeCall.output("create", settled.resultPath, after, "[]", "null", null), effect }
   }
   const patch = diff.getPatchForDisplay(settled.resultPath, state.text, [{ old_string: state.text, new_string: after, replace_all: false }])
-  return { text: words.today, modelText: words.text, result: writeCall.output("update", settled.resultPath, after, diff.hunksJson(patch), writeCall.quoted(state.text), null), effect }
+  return { text: words.today, modelText: words.text, result: writeCall.output("update", settled.resultPath, after, diff.hunksJson(patch), json.stringify(state.text), null), effect }
 }
 
 function deleteRow(target: sqliteTargetPreview.StructuredWriteTarget, content: string, seat: string, startedAt: int): writeCall.Written uses files, shell, clock, random, screen, network fails Refusal {
@@ -649,12 +612,12 @@ function deleteRow(target: sqliteTargetPreview.StructuredWriteTarget, content: s
     if (identity != state.identity) {
       fail refusedWords(otherSession.modified())
     }
-    const evidence = structuredReadEvidence(seat, { ...target, canonicalPath: rowPath }, state.text, null, "write", "")
+    const evidence = structuredReadEvidence(seat, { ...target, canonicalPath: rowPath }, state.text, null, "write")
     if (evidence != "known") {
       fail refusedWords(evidence == "stale" ? otherSession.modified() : otherSession.unread())
     }
     const reply = sqlite(target, seat, "delete", content, state)
-    others = transcriptMessages.number(wirecore.at(reply, "others"))
+    others = jsonvalue.intOf(wirecore.at(reply, "others")) ?? 0
   }
   const prefix = `${target.hostPath}:${target.table}/`
   for (const cached of fileStateCache.keys(seat)) {
@@ -676,7 +639,7 @@ function deleteRow(target: sqliteTargetPreview.StructuredWriteTarget, content: s
   const table = target.table
   const host = target.hostPath
   const words = resultText.compose([writeResult.sqliteRowDeleted(rowPath, changed), " ", rowRewind.sqliteRowRewindNote(state)])
-  return { text: words.today, modelText: words.text, result: writeCall.output("delete", rowPath, changed, diff.hunksJson(patch), writeCall.quoted(state.text), null), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [host], evidence: `deleted one row from ${table} of ${host}; read-back found no row${changed == "" ? "" : `; ${changed}`}`, startedAt, completedAt: clock.now() } }
+  return { text: words.today, modelText: words.text, result: writeCall.output("delete", rowPath, changed, diff.hunksJson(patch), json.stringify(state.text), null), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [host], evidence: `deleted one row from ${table} of ${host}; read-back found no row${changed == "" ? "" : `; ${changed}`}`, startedAt, completedAt: clock.now() } }
 }
 
 function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWriteTarget, use: tool.Use, checking: bool, startedAt: int, askedOld: string, askedNew: string): editCall.Edited uses network, files, shell, clock, random, screen fails Refusal {
@@ -694,7 +657,7 @@ function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWr
       fail refusedWords(exactMatch.notFoundMessage(askedOld, ""))
     }
     const touched = located.kind == "found" ? lineSpanOf(current.text, located.actual) : null
-    const evidence = structuredReadEvidence(seat, target, current.text, touched, "edit", given.expected_anchor)
+    const evidence = structuredReadEvidence(seat, target, current.text, touched, "edit")
     if (evidence != "known") {
       fail refusedWords(evidence == "stale" ? otherSession.modified() : resultText.format(editResultWords.UNREAD, [["path", target.rawPath]]))
     }
@@ -717,16 +680,16 @@ function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWr
   }
   const path = target.canonicalPath
   if (proposed.same) {
-    const unchanged: dialog.ToolEffect = { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: "exact-string mode: the edited text changes no column value of the row", startedAt, completedAt: clock.now(), details: editCall.editDetails(state.text, false) }
+    const unchanged: dialog.ToolEffect = { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: "exact-string mode: the edited text changes no column value of the row", startedAt, completedAt: clock.now(), details: editCall.editDetails(state.text) }
     const words = resultText.format(editResultWords.NO_CHANGE, [["path", path]])
     return { text: words.today, modelText: words.text, result: editOutput(path, askedOld, askedNew, state.text, "[]", given.replace_all, true, null), effect: unchanged }
   }
   const settled = settleRow(seat, target, state, plan.updatedFile)
   const what = state.found ? `${plan.occurrences} occurrence${plan.occurrences == 1 ? "" : "s"} replaced` : "file created"
   const built = editResult.buildEditedLines(settled.afterText, plan.patch, what, plan.occurrences, settled.resultPath, null, "", settled.afterText)
-  const planned: editCall.Planned = editCall.planned(settled.afterText, plan.patch, askedOld, askedNew, what)
+  const planned: editCall.Planned = { ...editCall.planned(settled.afterText, plan.patch, askedOld, askedNew, what), verbatim: settled.afterText == plan.updatedFile && state.text.includes(askedOld) }
   const answer = editCall.answer(settled.resultPath, planned, state.text, built.editedLines, null)
-  const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: settled.evidence, startedAt, completedAt: clock.now(), details: editCall.editDetails(settled.afterText, false) }
+  const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: settled.evidence, startedAt, completedAt: clock.now(), details: editCall.editDetails(settled.afterText) }
   const words = resultText.join([answer, rowRewind.sqliteRowRewindNote(state)], "\n")
   const edited: editCall.Edited = { text: words.today, modelText: words.text, result: editOutput(settled.resultPath, askedOld, askedNew, state.text, diff.hunksJson(plan.patch), given.replace_all, false, null), effect }
   return edited

@@ -1,4 +1,4 @@
-type Token = { kind: string, raw: string, text: string, depth: int, inner: string, items: string[], ordered: bool, header: string[], rows: string[][], href: string }
+type Token = { kind: string, raw: string, text: string, inner: string, items: string[], header: string[], rows: string[][], href: string }
 
 const SPACE = regex.compile("^(?: *(?:\\n|$))+", "")
 const INDENTED = regex.compile("^(?: {4}[^\\n]+(?:\\n(?: *(?:\\n|$))*)?)+", "")
@@ -19,7 +19,7 @@ const URL = regex.compile("^https?:\\/\\/[^\\s<]*[^\\s<?!.,:*_~)]", "i")
 const TAG = regex.compile("^(?:<!--[\\s\\S]*?-->|<\\/?[A-Za-z][A-Za-z0-9-]*(?:\\s[^<>]*)?\\/?>)", "")
 
 function token(kind: string, raw: string): Token {
-  return { kind, raw, text: "", depth: 0, inner: "", items: [], ordered: false, header: [], rows: [], href: "" }
+  return { kind, raw, text: "", inner: "", items: [], header: [], rows: [], href: "" }
 }
 
 function group(m: regex.Match, text: string, k: int): string {
@@ -29,10 +29,6 @@ function group(m: regex.Match, text: string, k: int): string {
 function lineAt(src: string, at: int): string {
   const end = src.indexOf("\n", at)
   return end < 0 ? src.slice(at) : src.slice(at, end)
-}
-
-function blank(line: string): bool {
-  return line.trim() == ""
 }
 
 function interrupts(line: string): bool {
@@ -149,7 +145,6 @@ function blockTokens(src: string): Token[] {
         text = text.slice(0, closing.groups[0]).trim()
       }
       let t = token("heading", rest.slice(0, heading.groups[1]))
-      t.depth = group(heading, rest, 1).length
       t.text = text
       tokens.push(t)
       at += heading.groups[1]
@@ -169,7 +164,7 @@ function blockTokens(src: string): Token[] {
         const q = regex.find(QUOTE_LINE, line, 0)
         if (q != null) {
           inner.push(line.slice(q.groups[1]))
-        } else if (!blank(line) && inner.length > 0 && !blank(inner[inner.length - 1]) && !interrupts(line)) {
+        } else if (line.trim() != "" && inner.length > 0 && inner[inner.length - 1].trim() != "" && !interrupts(line)) {
           inner.push(line)
         } else {
           break
@@ -195,7 +190,7 @@ function blockTokens(src: string): Token[] {
       const comment = rest.trimStart().startsWith("<!--")
       while (end < rest.length) {
         const line = lineAt(rest, end)
-        if (end > 0 && blank(line) && !comment) {
+        if (end > 0 && line.trim() == "" && !comment) {
           break
         }
         end = math.min(end + line.length + 1, rest.length)
@@ -203,7 +198,7 @@ function blockTokens(src: string): Token[] {
           break
         }
       }
-      while (end < rest.length && blank(lineAt(rest, end)) && lineAt(rest, end) == "") {
+      while (end < rest.length && lineAt(rest, end).trim() == "" && lineAt(rest, end) == "") {
         end += 1
       }
       let t = token("html", rest.slice(0, end))
@@ -231,7 +226,7 @@ function blockTokens(src: string): Token[] {
           let rows: string[][] = []
           while (end < rest.length) {
             const line = lineAt(rest, end)
-            if (blank(line) || interrupts(line)) {
+            if (line.trim() == "" || interrupts(line)) {
               break
             }
             let cells = splitCells(line)
@@ -255,7 +250,7 @@ function blockTokens(src: string): Token[] {
     let setext = 0
     while (end < rest.length) {
       const line = lineAt(rest, end)
-      if (blank(line) || (lines.length > 0 && interrupts(line))) {
+      if (line.trim() == "" || (lines.length > 0 && interrupts(line))) {
         break
       }
       if (lines.length > 0) {
@@ -274,7 +269,6 @@ function blockTokens(src: string): Token[] {
       lines = [first]
     }
     let t = token(setext > 0 ? "heading" : "paragraph", rest.slice(0, end))
-    t.depth = setext
     let body: string[] = []
     for (const line of lines) {
       body.push(line.trimStart())
@@ -315,7 +309,7 @@ function listToken(src: string): Token {
       indent = m.groups[1]
       current = [line.slice(indent)]
       sawBlank = false
-    } else if (blank(line)) {
+    } else if (line.trim() == "") {
       current.push("")
       sawBlank = true
     } else if (line.length - line.trimStart().length >= indent && indent > 0) {
@@ -336,7 +330,6 @@ function listToken(src: string): Token {
     raw = raw.slice(0, raw.length - 1)
   }
   let t = token("list", raw)
-  t.ordered = ordered
   t.items = items
   return t
 }
@@ -559,8 +552,4 @@ function lexInline(src: string): Token[] {
     tokens.push(t)
   }
   return tokens
-}
-
-function hasText(t: Token): bool {
-  return ["text", "escape", "codespan", "image", "link", "strong", "em", "del", "html", "code", "heading", "paragraph", "blockquote"].includes(t.kind)
 }

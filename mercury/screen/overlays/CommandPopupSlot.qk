@@ -1,9 +1,9 @@
 type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
 
-function commandPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: int, claim: commandPopup.CommandPopupClaim): PopupGutter.PopupGeometry {
+function commandPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: int, claim: commandPopup.CommandPopupClaim, now: int, tokens: mercuryTokens.Tokens): PopupGutter.PopupGeometry {
   const width = geometry.panelWidth(host.columns, claim.shape.cap, claim.shape.reserve, claim.shape.least)
   const requested = commandPopup.rowsOf(claim, terminalRows)
-  const height = claim.shape.view == McpPopup.VIEW ? max(requested, McpPopup.rosterRows()) : requested
+  const height = claim.shape.view == McpPopup.VIEW ? max(requested, McpPopup.rosterRows()) : claim.shape.view == BtwPopup.BTW_POPUP_VIEW ? max(requested, min(terminalRows - 4, BtwPopup.wanted(width, now, tokens, useMercuryTokens.theme()))) : requested
   const rows = max(0, min(height, host.rows - 2 * PopupGutter.POPUP_GUTTER))
   return PopupGutter.popupGeometry(host, width, rows, null, true)
 }
@@ -14,6 +14,8 @@ function body(view: string, width: int, rows: int, now: int, plain: bool, tokens
       return EffortPopup.drawn(width, rows, plain, tokens)
     case "mcp":
       return McpPopup.drawn(width, rows, now, plain, tokens)
+    case "btw":
+      return BtwPopup.drawn(width, rows, now, plain, tokens, useMercuryTokens.theme())
     default:
       return []
   }
@@ -24,7 +26,7 @@ function CommandPopupSlot(under: string[], host: PopupGutter.PopupBounds, termin
   if (claim == null) {
     return null
   }
-  const placed = commandPopupGeometry(host, terminalRows, claim)
+  const placed = commandPopupGeometry(host, terminalRows, claim, now, tokens)
   const drawn = body(claim.shape.view, placed.width, placed.rows, now, plain, tokens)
   if (drawn.length == 0) {
     return null
@@ -38,6 +40,9 @@ function pressed(key: keys.Key, raised: PopupGutter.PopupGeometry | null, outsid
   if (claim != null && claim.shape.view == McpPopup.VIEW) {
     return raised == null ? "" : McpPopup.pressed(key, raised.width, raised.rows, outside)
   }
+  if (claim != null && claim.shape.view == BtwPopup.BTW_POPUP_VIEW) {
+    return BtwPopup.pressed(key).order ? claim.shape.view : ""
+  }
   return claim != null && claim.shape.view == "effort" && EffortPopup.pressed(key).order ? claim.shape.view : ""
 }
 
@@ -48,5 +53,5 @@ function clicked(action: string): string {
 
 function scoped(address: string): bool {
   const claim = commandPopup.commandPopupClaim()
-  return claim != null && (claim.shape.view != "effort" || EffortPopup.scoped(address))
+  return claim != null && (claim.shape.view == BtwPopup.BTW_POPUP_VIEW ? BtwPopup.scoped(address) : claim.shape.view != "effort" || EffortPopup.scoped(address))
 }

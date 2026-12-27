@@ -1,4 +1,4 @@
-type SettingsPopupPlacement = { width: int, inner: int, rowBudget: int, compact: bool, left: int, top: int, rows: int }
+type SettingsPopupPlacement = { width: int, inner: int, rowBudget: int, compact: bool, rows: int }
 
 type Raised = { rows: string[], popup: PopupGutter.PopupGeometry, slot: PopupGutter.PopupGeometry, cursor: settingsPopup.Spot | null }
 
@@ -10,7 +10,7 @@ function sized(popup: PopupGutter.PopupGeometry): SettingsPopupPlacement {
   const fullBudget = max(0, popup.rows - settingsPopupChrome.SETTINGS_POPUP_CHROME_ROWS)
   const compact = settingsPopup.settingsPopupCompact(fullBudget)
   const rowBudget = compact ? max(0, popup.rows - settingsPopupChrome.SETTINGS_POPUP_COMPACT_CHROME_ROWS) : fullBudget
-  return { width: popup.width, inner: max(0, popup.width - 4), rowBudget, compact, left: popup.left, top: popup.top, rows: popup.rows }
+  return { width: popup.width, inner: max(0, popup.width - 4), rowBudget, compact, rows: popup.rows }
 }
 
 function settingsPopupGeometry(request: settingsPopup.SettingsPopupRequest, host: PopupGutter.PopupBounds, terminalRows: int): PopupGutter.PopupGeometry {
@@ -26,7 +26,7 @@ function settingsPopupGeometry(request: settingsPopup.SettingsPopupRequest, host
   return PopupGutter.popupGeometry(host, min(request.width, available), requested, centredTop(tall, terminalRows), true)
 }
 
-function SettingsPopupSlot(under: string[], request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, host: PopupGutter.PopupBounds, terminalRows: int, plain: bool): Raised uses files, shell {
+function SettingsPopupSlot(under: string[], request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, host: PopupGutter.PopupBounds, terminalRows: int, plain: bool): Raised uses files, shell, clock {
   if (request.view == MercuryFilesMenu.VIEW) {
     return FilesMenuSlot.FilesMenuSlot(under, host, plain)
   }

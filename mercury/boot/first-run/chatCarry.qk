@@ -9,7 +9,7 @@ const ROW_PIECE = 65536
 const ROW_MOST = 4194304
 const SEALED = regex.compile("^[1-9][0-9]{0,17}\\.jsonl$", "")
 
-function selected(theirProject: string, only?: Set<string>): string[] uses files fails files.NotFound | files.Denied | projectCarry.Linked {
+function selected(theirProject: string, only?: Set<string>): string[] uses files fails files.NotFound | files.Denied {
   const style = filesPath.style()
   const entries = files.list(theirProject)
   let chats: string[] = []
@@ -17,7 +17,6 @@ function selected(theirProject: string, only?: Set<string>): string[] uses files
     if (entry.kind != "file" || !bootCardFacts.isSessionFileName(entry.name)) continue
     if (only != null && !only.has(entry.name.slice(0, ID_LENGTH))) continue
     const path = paths.join(style, theirProject, entry.name)
-    if (files.lstat(path).links != 1 && !interrupted(theirProject, entry.name)) fail projectCarry.Linked
     if (branchManifest.isRecordTranscript(firstRow(path))) chats.push(entry.name.slice(0, ID_LENGTH))
   }
   let names: string[] = []
@@ -38,10 +37,6 @@ function selected(theirProject: string, only?: Set<string>): string[] uses files
     }
   }
   return names
-}
-
-function interrupted(theirProject: string, relative: string): bool uses files fails files.NotFound | files.Denied {
-  return bootCardFacts.isSessionFileName(relative) && shadow(theirProject, relative.slice(0, ID_LENGTH)) != ""
 }
 
 function shadow(theirProject: string, chat: string): string uses files fails files.NotFound | files.Denied {

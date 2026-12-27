@@ -41,12 +41,7 @@ function authChecks(): healthReport.CheckSpec[] uses files, shell, clock, random
     const meta = PROVIDER_AUTH_PRESENTATION.get(provider.id) ?? { label: provider.id, signIn: "Connect an account for this provider (see /capabilities)" }
     checks.push({ id: `auth-${provider.id}`, label: meta.label, run: () => provider.id == "anthropic" ? anthropicAuth(meta, routed) : providerAuth(provider, meta, routed, served) })
   }
-  let presences: providerUsage.FamilyPresence[] = []
-  try {
-    presences = providerUsage.familyPresences()
-  } catch (e: files.Denied) {
-  }
-  for (const presence of presences.filter(p => p.credentialed)) {
+  for (const presence of providerUsage.familyPresences().filter(p => p.credentialed)) {
     checks.push({ id: `usage-${presence.id}`, label: `${routeLaw.providerDisplayName(presence.id)} usage`, run: () => providerUsageRow(presence.id) })
   }
   checks.push({ id: "local-engine", label: helperModel.ENGINE_HEALTH_LABEL, run: () => localEngineRow() })
@@ -69,9 +64,7 @@ function authChecks(): healthReport.CheckSpec[] uses files, shell, clock, random
 }
 
 function servingLocalEngines(): localEngineContracts.EngineServed[] uses files, shell, clock, random, screen {
-  const served = engineServe.servedByEngine("session").concat(engineServe.servedByEngine("helper")) catch {
-    return []
-  }
+  const served = engineServe.servedByEngine("session").concat(engineServe.servedByEngine("helper"))
   return served
 }
 
@@ -114,7 +107,7 @@ function anthropicAuth(meta: AuthPresentation, routed: string | null): healthRep
   return { status: "ok", evidence: `${key.source != "" && key.source != "none" ? `API key via ${key.source}` : credentialLabel} (present \u{2014} validity untested: no network probe by design)` }
 }
 
-function providerAuth(provider: modelRegistry.ProviderRow, meta: AuthPresentation, routed: string | null, served: localEngineContracts.EngineServed[]): healthReport.CheckResult uses files, shell, clock, network, secrets {
+function providerAuth(provider: modelRegistry.ProviderRow, meta: AuthPresentation, routed: string | null, served: localEngineContracts.EngineServed[]): healthReport.CheckResult uses files, shell, clock, network, secrets, random, screen {
   if (provider.id == "openai" && signInFreshness.checkOpenaiSignInFresh(clock.now()).state == "expired") {
     return { status: "warn", evidence: "ChatGPT subscription \u{2014} sign-in expired", fix: credentialWall.credentialWallLine("openai", "sign-in", processState.getIsNonInteractiveSession(), null, null) }
   }
@@ -184,19 +177,26 @@ function modelLists(): healthReport.CheckResult uses files, shell, clock, secret
   return { status: row.status, evidence: row.evidence, detail: row.detail, fix: row.fix }
 }
 
-function extraCaCerts(): healthReport.CheckResult uses files, shell {
-  const outcome = caCerts.getExtraCaCertsOutcome()
-  if (outcome == null) {
-    return { status: "ok", evidence: "NODE_EXTRA_CA_CERTS unset \u{2014} the runtime trust store alone" }
+function extraCaCerts(): healthReport.CheckResult uses files, shell, network {
+  const given = caCerts.extraCaCerts()
+  const lost = given.find(one => one.error != null)
+  if (lost != null) {
+    return {
+      status: "fail",
+      evidence: `${lost.path} could not be read (${lost.error ?? "unreadable"}) \u{2014} the bundled roots alone are in use; behind TLS interception every request will fail verification`,
+      fix: `Put the bundle back at that path (or point ${lost.name} at the file that exists) and restart; the variable itself is already set.`
+    }
   }
-  if (outcome.loaded) {
-    return { status: "ok", evidence: `${outcome.path} read and appended to the bundled roots` }
+  if (given.length > 0) {
+    return { status: "ok", evidence: `${given.map(one => one.path).join(", ")} read and appended to the bundled roots` }
   }
-  return {
-    status: "fail",
-    evidence: `${outcome.path} could not be read (${outcome.error ?? "unreadable"}) \u{2014} the bundled roots alone are in use; behind TLS interception every request will fail verification`,
-    fix: "Put the bundle back at that path (or point NODE_EXTRA_CA_CERTS at the file that exists) and restart; the variable itself is already set."
+  if (sysroots.borrowed()) {
+    return { status: "info", evidence: "This system has no list of certificate authorities, so Mercury uses the authorities of its own Node." }
   }
+  if (sysroots.absent()) {
+    return { status: "fail", evidence: "This system has no list of certificate authorities, so Mercury can connect to no provider.", fix: "Install the package `ca-certificates`. Then start Mercury again." }
+  }
+  return { status: "ok", evidence: "NODE_EXTRA_CA_CERTS unset \u{2014} the runtime trust store alone" }
 }
 
 function unresolvedDefaultRow(): string | null uses files, shell, secrets {

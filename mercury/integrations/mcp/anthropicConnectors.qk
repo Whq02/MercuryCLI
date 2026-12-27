@@ -45,7 +45,7 @@ function connectorsOf(body: string): Map<string, mcpServerRecords.ServerConfig> 
   return servers
 }
 
-function fetchAnthropicConnectorsIfEligible(): Map<string, mcpServerRecords.ServerConfig> uses files, shell, network, secrets {
+function fetchAnthropicConnectorsIfEligible(): Map<string, mcpServerRecords.ServerConfig> uses files, shell, network, secrets, clock, random, screen {
   const held = remembered()
   if (held != null) {
     return held
@@ -54,6 +54,7 @@ function fetchAnthropicConnectorsIfEligible(): Map<string, mcpServerRecords.Serv
     remember(new Map())
     return new Map()
   }
+  refreshTurn.fresh(oauthLifecycle.RENEWAL)
   const token = oauthLifecycle.accessToken() catch {
     remember(new Map())
     return new Map()
@@ -68,7 +69,7 @@ function fetchAnthropicConnectorsIfEligible(): Map<string, mcpServerRecords.Serv
   headers.set("anthropic-beta", "mcp-servers-2025-12-04")
   headers.set("anthropic-version", "2023-06-01")
   try {
-    const reply = network.request({ method: "GET", url: `${oauth.BASE_API_URL}/v1/mcp_servers?limit=1000`, headers, timeoutMs: FETCH_TIMEOUT_MS })
+    const reply = network.request({ method: "GET", url: `${oauth.BASE_API_URL}/v1/mcp_servers?limit=1000`, headers, wholeMs: FETCH_TIMEOUT_MS })
     if (reply.status < 200 || reply.status >= 300) {
       return new Map()
     }
@@ -78,11 +79,6 @@ function fetchAnthropicConnectorsIfEligible(): Map<string, mcpServerRecords.Serv
   } catch (e: NetFailure) {
     return new Map()
   }
-}
-
-function clearAnthropicConnectorsCache() uses files, shell {
-  remember(null)
-  mcpAuth.clearMcpAuthCache()
 }
 
 function everConnected(): string[] uses files, shell {

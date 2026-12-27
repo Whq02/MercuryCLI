@@ -35,12 +35,12 @@ function firstNavigation(mut w: sessionShapes.World, t: int, url: string, waitUn
     const silence = web && !last ? startedAt + sessionShapes.FIRST_NAVIGATION_SILENCE_MS : x.until
     try {
       const page = cdpPage.pageAt(w, h, target)
-      const answer = cdpPage.bounded(w, h, w.holds[h].pages[page].session, "Page.navigate", `{"url":${cdp.quote(url)},"frameId":${cdp.quote(x.frame)}}`, x)
-      const errorText = cdp.text(answer, "errorText")
+      const answer = cdpPage.bounded(w, h, w.holds[h].pages[page].session, "Page.navigate", `{"url":${wirecore.quote(url)},"frameId":${wirecore.quote(x.frame)}}`, x)
+      const errorText = wirecore.text(answer, "errorText")
       if (errorText != "" && errorText != "net::ERR_HTTP_RESPONSE_CODE_FAILURE") {
         fail cdp.Protocol { method: "Page.navigate", message: prompts.browserDriverNavigateFailed(errorText, url) }
       }
-      x.newDocumentOnly = cdp.text(answer, "loaderId") != ""
+      x.newDocumentOnly = wirecore.text(answer, "loaderId") != ""
       const whole = x.until
       x.until = silence < whole ? silence : whole
       try {

@@ -1,10 +1,5 @@
 const CRON_CREATE_ANSWER_DEADLINE_MS = 10000
 
-function text(args: Map<string, json.Value>, name: string): string | null {
-  const v = args.get(name)
-  return v != null && v.kind == "string" ? v.string : null
-}
-
 function whenInput(args: Map<string, json.Value>): createTime.WhenInput fails tools.Refused {
   const delay = GrepTool.semanticNumber(args, "delayMinutes")
   let delayMinutes: float | null = null
@@ -15,7 +10,18 @@ function whenInput(args: Map<string, json.Value>): createTime.WhenInput fails to
   if (args.has("recurring")) {
     recurring = GrepTool.semanticBoolean(args, "recurring", false)
   }
-  return { cron: text(args, "cron"), at: text(args, "at"), delayMinutes, recurring }
+  return { cron: jsonvalue.textOf(args.get("cron")), at: jsonvalue.textOf(args.get("at")), delayMinutes, recurring }
+}
+
+function watchOf(args: Map<string, json.Value>): string | null fails tools.Refused {
+  if (!args.has("watch")) {
+    return null
+  }
+  const watch = secretRefusal.cleanSaturnString(args.get("watch"), saturn.SATURN_WATCH_CAP)
+  if (watch == null) {
+    fail cronResult.refused(resultText.format(cronResultWords.WATCH_SHAPE, [["cap", `${saturn.SATURN_WATCH_CAP}`]]))
+  }
+  return watch
 }
 
 function validated(args: Map<string, json.Value>, now: int) uses files, shell fails tools.Refused {
@@ -23,13 +29,16 @@ function validated(args: Map<string, json.Value>, now: int) uses files, shell fa
   if (resolved.refusal != "") {
     fail tools.Refused { why: resolved.refusal, modelWhy: resolved.modelRefusal }
   }
-  const prompt = (text(args, "prompt") ?? "").split("\r\n").join("\n").trim()
+  if (watchOf(args) != null && !resolved.recurring) {
+    fail cronResult.refused(cronResultWords.WATCH_NEEDS_CRON)
+  }
+  const prompt = (jsonvalue.textOf(args.get("prompt")) ?? "").split("\r\n").join("\n").trim()
   if (prompt == "") {
     fail cronResult.refused(cronResultWords.PROMPT_EMPTY)
   }
-  const length = secretRefusal.units(prompt)
+  const length = utf8.count(prompt)
   if (length > secretRefusal.SATURN_PROMPT_CAP) {
-    fail cronResult.refused(cronResult.cronPromptTooLong(prompts.grouped(length)))
+    fail cronResult.refused(cronResult.cronPromptTooLong(numerals.grouped(length)))
   }
   if (args.has("title") && secretRefusal.cleanSaturnTitle(args.get("title")) == null) {
     fail cronResult.refused(cronResult.cronTitleShape(secretRefusal.SATURN_TITLE_SHAPE))
@@ -41,20 +50,15 @@ function validated(args: Map<string, json.Value>, now: int) uses files, shell fa
   fail cronResult.refused(cronResult.cronAtCap(secretRefusal.SATURN_SCHEDULE_CAP))
 }
 
-function queued(edit: saturn.ScheduleOpRequestV1, resolved: createTime.CreateTime, title: string | null, older: bool): createAnswer.CreateOutput fails tools.Refused {
-  const outcome = sessionScheduleBridge.submitSessionScheduleEdit(edit)
-  if (outcome.road == "refused") {
-    fail cronResult.refused(cronResultWords.EDITS_WAITING)
-  }
-  return blankOutput(resolved, title, "queued", cronResult.cronQueued(resolved.humanSchedule, older))
-}
-
-function addEdit(resolved: createTime.CreateTime, title: string | null, prompt: string, onParked: string | null): saturn.ScheduleOpRequestV1 {
+function addEdit(resolved: createTime.CreateTime, title: string | null, prompt: string, onParked: string | null, watch: string | null): saturn.ScheduleOpRequestV1 {
   let action: Map<string, json.Value> = new Map()
   action.set("kind", { kind: "string", string: "fire" })
   action.set("prompt", { kind: "string", string: prompt })
   if (onParked != null) {
     action.set("onParked", { kind: "string", string: onParked })
+  }
+  if (watch != null) {
+    action.set("watch", { kind: "string", string: watch })
   }
   let schedule: Map<string, json.Value> = new Map()
   schedule.set("when", resolved.when)
@@ -66,11 +70,17 @@ function addEdit(resolved: createTime.CreateTime, title: string | null, prompt: 
 }
 
 function blankOutput(resolved: createTime.CreateTime, title: string | null, state: string, note: resultText.Pair): createAnswer.CreateOutput {
-  return { submitted: true, humanSchedule: resolved.humanSchedule, recurring: resolved.recurring, note, title, state, id: "", cron: null, nextFireMs: 0, nextFireLocal: "", nextFireUtc: "", timeZone: "", warnings: [] }
+  return { submitted: true, humanSchedule: resolved.humanSchedule, recurring: resolved.recurring, note, title, state, id: "", cron: null, nextFireMs: 0, nextFireLocal: "", nextFireUtc: "", timeZone: "", warnings: [], watch: null }
 }
 
-function cronCreateCall(args: Map<string, json.Value>): createAnswer.CreateOutput uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const prompt = text(args, "prompt") ?? ""
+function keptWatch(edit: saturn.ScheduleOpRequestV1): sessionScheduleBridge.EditRoad uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  return sessionScheduleBridge.askedEdit(edit, CRON_CREATE_ANSWER_DEADLINE_MS) catch (e: sessionScheduleBridge.Unanswered) {
+    fail cronResult.refused(cronResultWords.WATCH_NOT_KEPT)
+  }
+}
+
+function cronCreateCall(args: Map<string, json.Value>, use: tool.Use): createAnswer.CreateOutput uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const prompt = jsonvalue.textOf(args.get("prompt")) ?? ""
   const promptSecret = secretRefusal.saturnSecretProseRefusal("prompt", prompt)
   if (promptSecret != null) {
     fail cronResult.refused(cronResult.cronCreateRefused(promptSecret))
@@ -91,24 +101,24 @@ function cronCreateCall(args: Map<string, json.Value>): createAnswer.CreateOutpu
     fail cronResult.refused(cronResultWords.NO_SEAT)
   }
   const title = args.has("title") ? secretRefusal.cleanSaturnTitle(args.get("title")) : null
-  const edit = addEdit(resolved, title, prompt, text(args, "onParked"))
-  const door = sessionScheduleBridge.scheduleEditDoor()
-  if (door == null) {
-    return queued(edit, resolved, title, false)
+  const watch = watchOf(args)
+  const folder = shellExec.getShellCwd(use.seat)
+  const first = watch == null ? null : watchLook.looked(watch, folder, null, use)
+  if (first != null && (first.cut || first.fault != "")) {
+    fail cronResult.refused(resultText.format(cronResultWords.WATCH_FAILED, [["fault", first.cut ? prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE : first.fault]]))
   }
-  let answer: wireMethods.ScheduleEditResult = { outcome: "refused" }
-  try {
-    answer = door(edit, CRON_CREATE_ANSWER_DEADLINE_MS)
-  } catch (e: wireErrors.RpcError) {
-    if (e.code == wireErrors.RPC_METHOD_NOT_FOUND) {
-      return queued(edit, resolved, title, true)
-    }
-    fail cronResult.refused(cronResult.cronUnconfirmed(cronResultWords.WHY_2, resolved.humanSchedule))
-  } catch (e: peer.PeerDeadline) {
-    fail cronResult.refused(cronResult.cronUnconfirmed(cronResultWords.WHY_0, resolved.humanSchedule))
-  } catch (e: peer.PeerClosed) {
-    fail cronResult.refused(cronResult.cronUnconfirmed(cronResultWords.WHY_1, resolved.humanSchedule))
+  const edit = addEdit(resolved, title, prompt, jsonvalue.textOf(args.get("onParked")), watch)
+  const sent = watch == null ? sessionScheduleBridge.sentEdit(edit, CRON_CREATE_ANSWER_DEADLINE_MS) : keptWatch(edit)
+  if (sent.road == "refused") {
+    fail cronResult.refused(cronResultWords.EDITS_WAITING)
   }
+  if (sent.road == "queued") {
+    return blankOutput(resolved, title, "queued", cronResult.cronQueued(resolved.humanSchedule, sent.older))
+  }
+  if (sent.road == "unconfirmed") {
+    fail cronResult.refused(cronResult.cronUnconfirmed(cronResult.unconfirmedWhy(sent.why), resolved.humanSchedule))
+  }
+  const answer = sent.answer
   if (answer.outcome != "applied") {
     fail cronResult.refused(createAnswer.scheduleRefusal(answer.detail ?? cronResultWords.NO_CHANGE.today))
   }
@@ -121,12 +131,18 @@ function cronCreateCall(args: Map<string, json.Value>): createAnswer.CreateOutpu
   if (nextFireUtc == null) {
     fail cronResult.refused(cronResult.cronUnconfirmed(cronResultWords.WHY_4, resolved.humanSchedule))
   }
-  const row: saturn.SaturnFactsRowV1 = title == null ? { id, when: resolved.humanSchedule, kind: "fire", nextFireMs } : { id, when: resolved.humanSchedule, kind: "fire", nextFireMs, title }
-  sessionScheduleBridge.latchScheduleRow(row)
-  const expr = text(args, "cron")
+  if (watch != null && answer.watched != true) {
+    sessionScheduleBridge.sentEdit({ op: "remove", scheduleId: id }, CRON_CREATE_ANSWER_DEADLINE_MS)
+    fail cronResult.refused(cronResultWords.WATCH_NOT_KEPT)
+  }
+  sessionScheduleBridge.latchScheduleRow({ id, when: resolved.humanSchedule, kind: "fire", nextFireMs, title, watch })
+  if (first != null) {
+    watchLook.began(processState.getSessionId(), id, first.text, folder)
+  }
+  const expr = jsonvalue.textOf(args.get("cron"))
   return {
     submitted: true, humanSchedule: resolved.humanSchedule, recurring: resolved.recurring, note: cronResult.cronScheduledNote(resolved.recurring, id),
     title, state: "scheduled", id, cron: resolved.recurring ? expr : null, nextFireMs, nextFireLocal: createTime.createLocalTime(nextFireMs),
-    nextFireUtc, timeZone: cron.timeZone(clock.now()), warnings: createAnswer.scheduleWarnings(answer, resolved.recurring)
+    nextFireUtc, timeZone: cron.timeZone(clock.now()), warnings: createAnswer.scheduleWarnings(answer, resolved.recurring), watch: watch == null || first == null ? null : { command: watch, printed: first.text }
   }
 }

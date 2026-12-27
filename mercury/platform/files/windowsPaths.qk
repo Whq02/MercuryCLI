@@ -10,17 +10,11 @@ const GIT_TOOLCHAIN_FOLDERS = ["mingw64", "mingw32", "ucrt64", "clang64", "clang
 
 const GIT_BASH_REMEDY = "Mercury found no bash for the Bash tool on this Windows machine. Download Git for Windows from https://git-scm.com/downloads/win, set MERCURY_GIT_BASH_PATH=<path to bash.exe> (for example C:\\Program Files\\Git\\bin\\bash.exe) if one is already installed, or reinstall Mercury to restore the bash it ships."
 
-const WINDOWS_STARTS_A_PROGRAM_IN = 258
-
 let pinRead: GitBashPin | null = null
 
 let discoveredFor = ""
 
 let discovered: string[] = []
-
-function exists(path: string): bool uses files {
-  return folders.exists(path)
-}
 
 function pathLookupExtensions(env: Map<string, string>): string[] {
   const pathext = env.get("PATHEXT") ?? ".EXE;.CMD;.BAT;.COM"
@@ -38,7 +32,7 @@ function gitOnPath(env: Map<string, string>): string[] uses files {
     seen.push(dir)
     for (const suffix of suffixes) {
       const file = paths.join("windows", dir, `git${suffix}`)
-      if (!exists(file) || !programs.isExecutableFile(file)) {
+      if (!folders.exists(file) || !programs.isExecutableFile(file)) {
         continue
       }
       found.push(file)
@@ -59,7 +53,7 @@ function gitPaths(found: string[]): string[] uses files, shell {
     }
     candidates.push(entry)
   }
-  return candidates.concat(CLASSIC_GIT_PATHS.filter(path => exists(path)))
+  return candidates.concat(CLASSIC_GIT_PATHS.filter(path => folders.exists(path)))
 }
 
 function gitBashCandidatePaths(gitPathsFound: string[]): string[] {
@@ -107,7 +101,7 @@ function pin(): GitBashPin uses files, shell {
   }
   let found: GitBashPin = { path: null, missing: null }
   if (named != "") {
-    found = exists(named) ? { path: named, missing: null } : exists(`${named}.exe`) ? { path: `${named}.exe`, missing: null } : { path: null, missing: named }
+    found = folders.exists(named) ? { path: named, missing: null } : folders.exists(`${named}.exe`) ? { path: `${named}.exe`, missing: null } : { path: null, missing: named }
   }
   holdPin(found)
   return found
@@ -129,7 +123,7 @@ function installedGitBashes(): string[] uses files, shell {
   if (held != null) {
     return held
   }
-  const found = gitBashCandidatePaths(gitPaths(gitOnPath(env))).filter(path => exists(path))
+  const found = gitBashCandidatePaths(gitPaths(gitOnPath(env))).filter(path => folders.exists(path))
   keepDiscovered(key, found)
   return found
 }
@@ -149,22 +143,6 @@ function locateGitBash(): GitBashLocation uses files, shell {
 function missingGitBashPin(): string | null uses files, shell {
   const missing = pin().missing
   return missing == null ? null : `Error: unable to find MERCURY_GIT_BASH_PATH at ${missing} \u{2014} the path does not exist.`
-}
-
-function windowsPathToPosixPath(windowsPath: string): string {
-  return hostPaths.win32ToPosixPath(windowsPath)
-}
-
-function posixPathToWindowsPath(posixPath: string): string {
-  return hostPaths.posixToWin32Path(posixPath)
-}
-
-function folderWindowsStartsIn(folder: string): string {
-  let above = folder
-  while (above.length > WINDOWS_STARTS_A_PROGRAM_IN && paths.dirname("windows", above) != above) {
-    above = paths.dirname("windows", above)
-  }
-  return above
 }
 
 function stripExtendedLengthPrefix(path: string): string {

@@ -8,13 +8,12 @@ type SessionEntry = { events: interviewContracts.InterviewEvent[], updatedAtMs: 
 
 type InterviewLogFile = { sessions: Map<string, SessionEntry> }
 
-type InterviewSettlement = { sessionId: string, generation: int, state: "settled" | "degraded", error?: string, atMs: int }
+type InterviewSettlement = { sessionId: string, generation: int, error?: string }
 
 type PersistenceHealth = { pendingIdentities: int, degradedIdentities: int, lastDegraded: InterviewSettlement | null }
 
 growing with interviewEvents let liveEvents: interviewContracts.InterviewEvent[] = []
 growing(liveState.seenEventIds, liveState.questionOrder, liveState.questions, liveState.questions[].priorCommits, liveState.context) with interviewEvents let liveState: interviewContracts.InterviewSessionState = { schema: 1, sessionId: null, mission: "", phase: "preparing", round: 0, questionOrder: [], questions: new Map(), context: [], contextScope: new Map(), focus: null, discussing: null, outcome: null, seenEventIds: [] }
-let revision = 0
 let generation = 0
 let lastDegraded: InterviewSettlement | null = null
 
@@ -29,13 +28,8 @@ door function liveLog(): interviewContracts.InterviewEvent[] {
 door function replaceLive(events: interviewContracts.InterviewEvent[], state: interviewContracts.InterviewSessionState): int {
   liveEvents = events
   liveState = state
-  revision += 1
   generation += 1
   return generation
-}
-
-door function interviewRevision(): int {
-  return revision
 }
 
 door function noteDegraded(settlement: InterviewSettlement | null) {
@@ -68,36 +62,33 @@ function rebuildEntry(entry: SessionEntry): interviewContracts.InterviewSessionS
 }
 
 function readLog(): InterviewLogFile | null uses files, shell {
-  let text = ""
   try {
-    text = files.read(storePath())
+    return logIn(files.read(storePath()))
   } catch (e: files.NotFound) {
     return { sessions: new Map() }
   } catch (e: files.Denied) {
     return null
   }
-  const parsed = json.parse<InterviewLogFile>(text) catch {
+}
+
+function logIn(text: string | null): InterviewLogFile {
+  return json.parse<InterviewLogFile>(text ?? "") catch {
     return { sessions: new Map() }
   }
-  return parsed
 }
 
-function writeLog(log: InterviewLogFile) uses files, shell, random fails files.NotFound | files.Denied {
-  tools.parents(interviewDir())
+function persist(sessionId: string, events: interviewContracts.InterviewEvent[], gen: int) uses files, shell, clock {
   const path = storePath()
-  let suffix = ""
-  for (const byte of random.bytes(4)) {
-    suffix += "0123456789abcdef"[byte >> 4]
-    suffix += "0123456789abcdef"[byte & 15]
+  const now = clock.now()
+  durablePublish.changed(path, text => json.stringify(withSession(logIn(text), sessionId, events, now)), {}) catch (e) {
+    noteDegraded({ sessionId, generation: gen, error: `could not ${e.phase == "read" ? "read" : "write"} ${path}` })
+    return
   }
-  const temp = `${path}.${suffix}.tmp`
-  files.write(temp, json.stringify(log))
-  files.rename(temp, path)
+  noteDegraded(null)
 }
 
-function persist(sessionId: string, events: interviewContracts.InterviewEvent[], gen: int) uses files, shell, clock, random {
-  const current = readLog() ?? { sessions: new Map() }
-  let sessions = current.sessions
+function withSession(log: InterviewLogFile, sessionId: string, events: interviewContracts.InterviewEvent[], now: int): InterviewLogFile {
+  let sessions = log.sessions
   const prior = sessions.get(sessionId)
   let checkpoint: SessionCheckpoint | null = prior == null ? null : prior.checkpoint
   let retained = events
@@ -108,7 +99,7 @@ function persist(sessionId: string, events: interviewContracts.InterviewEvent[],
     checkpoint = { v: 1, state: { ...sealed, seenEventIds: [] }, sealedCount: (checkpoint == null ? 0 : checkpoint.sealedCount) + sealCount }
     retained = events.slice(sealCount)
   }
-  let entry: SessionEntry = { events: retained, updatedAtMs: clock.now() }
+  let entry: SessionEntry = { events: retained, updatedAtMs: now }
   if (checkpoint != null) {
     entry = { ...entry, checkpoint }
   }
@@ -122,12 +113,7 @@ function persist(sessionId: string, events: interviewContracts.InterviewEvent[],
   for (const stale of ids.slice(MAX_SESSIONS)) {
     sessions.delete(stale)
   }
-  try {
-    writeLog({ sessions })
-    noteDegraded(null)
-  } catch (e: files.NotFound | files.Denied) {
-    noteDegraded({ sessionId, generation: gen, state: "degraded", error: `could not write ${storePath()}`, atMs: clock.now() })
-  }
+  return { sessions }
 }
 
 function interviewPersistenceHealth(): PersistenceHealth {
@@ -168,14 +154,6 @@ function openInterviewSession(mission: string, sessionId: string | null, toolUse
   }
   appendInterviewEvent(opened)
   return id
-}
-
-function interviewSnapshot(): interviewContracts.InterviewSessionState {
-  return live()
-}
-
-function interviewEvents(): interviewContracts.InterviewEvent[] {
-  return liveLog()
 }
 
 function matches(state: interviewContracts.InterviewSessionState, toolUseId: string | null, declared: string[]): bool {
@@ -228,4 +206,44 @@ function adoptDurableSessionSync(toolUseId: string | null, declaredIds: string[]
     return true
   }
   return false
+}
+
+function forgetAsked(folder: string, asked: string[]) uses files {
+  const entries: files.Entry[] = asked.length == 0 ? [] : files.list(folder) catch {
+    return
+  }
+  let gone: string[] = []
+  for (const entry of entries) {
+    let left: string[] = []
+    files.update(`${folder}/${entry.name}`, text => {
+      const read = catch json.parse<InterviewLogFile>(text ?? "")
+      left = []
+      if (text == null || !read.ok || !asked.some(id => text.includes(id))) {
+        return null
+      }
+      let log = read.value
+      for (const [id, one] of read.value.sessions) {
+        const held = json.stringify(one)
+        if (asked.some(tool => held.includes(tool))) {
+          log.sessions.delete(id)
+          left = [...left, id]
+        }
+      }
+      return json.stringify(log)
+    }) catch {
+      continue
+    }
+    gone = [...gone, ...left]
+  }
+  for (const entry of entries) {
+    const path = `${folder}/${entry.name}`
+    const text = files.read(path) catch {
+      continue
+    }
+    if (entry.name.endsWith("-record.json") && gone.some(id => text.includes(id))) {
+      files.remove(path) catch {
+        continue
+      }
+    }
+  }
 }

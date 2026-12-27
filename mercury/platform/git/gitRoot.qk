@@ -2,14 +2,8 @@ type RootMemo = { root: string | null }
 
 cache(50) let roots: Map<string, RootMemo> = new Map()
 
-function style(): paths.Style uses files {
-  return files.system() == "windows" ? "windows" : "posix"
-}
-
 function kindOf(folder: string, name: string): string uses files {
-  const kind = files.stat(paths.join(style(), folder, name)).kind catch {
-    return ""
-  }
+  const kind = fsOperations.target(paths.join(filesPath.style(), folder, name))?.kind ?? ""
   return kind == "folder" || kind == "file" ? kind : ""
 }
 
@@ -18,30 +12,36 @@ door function remembered(startPath: string): RootMemo | null {
 }
 
 door function remember(startPath: string, memo: RootMemo) {
+  const had = roots.get(startPath)
+  if (had != null && had.root != memo.root) {
+    roots = new Map()
+  }
   roots.set(startPath, memo)
 }
 
 function findGitRoot(startPath: string): string | null uses files {
-  const memo = remembered(startPath)
-  if (memo != null) {
-    return memo.root
-  }
-  const root = walk(startPath)
-  remember(startPath, { root })
+  const here = paths.normalize(filesPath.style(), startPath)
+  const memo = remembered(here)
+  return memo != null && (memo.root == here) == (kindOf(here, ".git") != "") ? memo.root : look(here)
+}
+
+function look(folder: string): string | null uses files {
+  const root = walk(folder)
+  remember(folder, { root })
   return root
 }
 
 function walk(startPath: string): string | null uses files {
-  let folder = paths.normalize(style(), startPath)
+  let folder = paths.normalize(filesPath.style(), startPath)
   while (true) {
     try {
-      const kind = files.stat(paths.join(style(), folder, ".git")).kind
+      const kind = files.stat(paths.join(filesPath.style(), folder, ".git")).kind
       if (kind == "folder" || kind == "file") {
         return folder
       }
     } catch (e: NotFound | Denied) {
     }
-    const parent = paths.dirname(style(), folder)
+    const parent = paths.dirname(filesPath.style(), folder)
     if (parent == folder || parent == "") {
       return null
     }

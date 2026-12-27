@@ -32,6 +32,8 @@ const SPACES = [
   ["ministral-", "mistral"],
   ["codestral-", "mistral"],
   ["zai-glm-", "mistral"],
+  ["magistral-", "mistral"],
+  ["open-mistral-", "mistral"],
   ["minimax-", "minimax"],
   ["command-", "cohere"],
   ["north-", "cohere"],

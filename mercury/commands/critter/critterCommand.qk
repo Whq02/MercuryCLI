@@ -19,7 +19,7 @@ function call(args: string): processSlashCommand.Answer uses files, shell, scree
     return "done"
   }
   if (!chat.modal({ kind: "critter", critter: CritterSelect.open() })) {
-    chat.note("/critter opens in the chat screen.")
+    processSlashCommand.refuseOutsideTheWindow("critter")
   }
   return "done"
 }

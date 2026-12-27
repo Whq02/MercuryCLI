@@ -1,6 +1,5 @@
 const DIGITALOCEAN_API = "https://api.digitalocean.com/v2"
 const DIGITALOCEAN_STORAGE_NOTICE = "Local disk included; Terminate deletes it. Compute bills per second, at least 60 seconds or $0.01, even while powered off."
-const DIGITALOCEAN_KEY_NOTICE = "Adds an SSH key to your DigitalOcean account for new rentals. Remove it in the console when finished."
 const GPU_SIZE = regex.compile("^gpu-h(?:100|200)x(?:1|8)-\\d+gb$", "")
 const GIB_BYTES = 1073741824.0
 const GB_BYTES = 1000000000.0
@@ -71,10 +70,6 @@ function userData(scratch: bool): string {
   return `#cloud-config\n${json.stringify(config)}`
 }
 
-function anyJson(text: string): json.Value | null {
-  return wirecore.parse(text)
-}
-
 function typeParam(search: string): string | null {
   for (const part of (search.startsWith("?") ? search.slice(1) : search).split("&")) {
     if (part.startsWith("type=")) {
@@ -85,8 +80,8 @@ function typeParam(search: string): string | null {
 }
 
 function identityOf(row: json.Value): string {
-  const id = hostHttp.whole(row, "id")
-  return id != null ? `${id}` : hostHttp.str(row, "slug") ?? ""
+  const id = wirecore.intOrNull(row, "id")
+  return id != null ? `${id}` : wirecore.textOrNull(row, "slug") ?? ""
 }
 
 function pages(client: DoClient, path: string, field: string): json.Value[] uses clock, network fails hostVendors.VendorFailure {
@@ -104,8 +99,8 @@ function pages(client: DoClient, path: string, field: string): json.Value[] uses
       fail hostStore.HostFailed { message: "DigitalOcean repeated a page; the account list is incomplete." }
     }
     seen.push(next)
-    const page = hostHttp.request(client.api, next, "GET", null, false, anyJson)
-    const total = hostHttp.whole(wirecore.at(page, "meta"), "total")
+    const page = hostHttp.request(client.api, next, "GET", null, false, wirecore.parse)
+    const total = wirecore.intOrNull(wirecore.at(page, "meta"), "total")
     if (total == null || total < 0) {
       fail hostHttp.HostVendorShapeError { message: "DigitalOcean returned an unreadable page; the list is incomplete." }
     }
@@ -121,7 +116,7 @@ function pages(client: DoClient, path: string, field: string): json.Value[] uses
       ids.push(identity)
       result.push(row)
     }
-    const link = hostHttp.str(wirecore.at(wirecore.at(page, "links"), "pages"), "next")
+    const link = wirecore.textOrNull(wirecore.at(wirecore.at(page, "links"), "pages"), "next")
     if (link == null) {
       if (result.length != total) {
         fail hostStore.HostFailed { message: `DigitalOcean returned an incomplete ${field} list.` }
@@ -291,7 +286,7 @@ function registerKey(client: DoClient, publicKey: string): int uses clock, netwo
 
 function createdId(text: string): int | null fails json.BadJson | json.Mismatch {
   const value = wirecore.parse(text)
-  const id = value == null ? null : hostHttp.whole(wirecore.at(value, "droplet"), "id")
+  const id = value == null ? null : wirecore.intOrNull(wirecore.at(value, "droplet"), "id")
   return id != null && id > 0 ? id : null
 }
 

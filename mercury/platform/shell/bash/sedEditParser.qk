@@ -98,10 +98,6 @@ function parseSedEditCommand(command: string): SedEditInfo | null uses random {
   return { filePath, pattern: sections[0], replacement: sections[1], flags: sections[2], extendedRegex }
 }
 
-function isSedInPlaceEdit(command: string): bool uses random {
-  return parseSedEditCommand(command) != null
-}
-
 function translatePattern(pattern: string, extendedRegex: bool): string {
   let out = ""
   let i = 0

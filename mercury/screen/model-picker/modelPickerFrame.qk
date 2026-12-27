@@ -1,4 +1,4 @@
-type Published = { legend: string, line: string, filter: string }
+type Published = { legend: string, line: string }
 
 function fitClauses(text: string, width: int): string {
   if (wrap.width(text) <= width) {
@@ -23,7 +23,7 @@ function useFramedFolds(frame: modelPickerChoice.PickerFrame): Map<string, model
   return folds
 }
 
-function useFramePublish(frame: modelPickerChoice.PickerFrame, focusedLine: modelPickerGroups.PickerLine | null, headings: Map<string, modelPickerGroups.ProviderHeading> | null, filterFocus: bool, filtering: bool, filter: string): Published {
+function useFramePublish(frame: modelPickerChoice.PickerFrame, focusedLine: modelPickerGroups.PickerLine | null, headings: Map<string, modelPickerGroups.ProviderHeading> | null, filterFocus: bool, filtering: bool): Published {
   let heading: modelPickerFooter.FramedHeading | null = null
   let enter: string | null = null
   let more = false
@@ -62,8 +62,7 @@ function useFramePublish(frame: modelPickerChoice.PickerFrame, focusedLine: mode
   }
   return {
     legend: modelPickerFooter.framedPickerLegend({ words: frame.words, enter, heading, more, filterFocus, filtering, chords }),
-    line: fitClauses(line, frame.width),
-    filter
+    line: fitClauses(line, frame.width)
   }
 }
 

@@ -2,16 +2,20 @@ type Progress = (state: string, detail: string) => void uses screen
 
 type ChannelStatus = { runningVersion: string, installedVersion: string | null, installedPointer: "ok" | "absent" | "empty" | "unreadable", previousVersion: string | null, versionsPresent: string[], versionsDir: string, shim: "absent" | "managed" | "foreign", shimPath: string, channelRepo: string | null, access: channelTransport.ChannelAccess }
 
-type CheckOutcome = { state: "update-available" | "current" | "no-releases" | "access-unavailable" | "unsupported-platform" | "malformed-release" | "invalid-installed-version" | "pointer-unreadable", installed: string, tag: string, version: string, assetName: string, channelRepo: string, road: "gh" | "anonymous", assetUrl: string | null, checksumUrl: string | null, archiveSignature: channelCore.ArchiveSignatureListing | null, access: channelTransport.ChannelAccess | null, note: string }
+type CheckOutcome = { state: "update-available" | "current" | "no-releases" | "access-unavailable" | "unsupported-platform" | "malformed-release" | "invalid-installed-version" | "pointer-unreadable", installed: string, tag: string, version: string, assetName: string, channelRepo: string, road: "gh" | "anonymous", assetUrl: string | null, assetSize: int, checksumUrl: string | null, archiveSignature: channelCore.ArchiveSignatureListing | null, access: channelTransport.ChannelAccess | null, note: string }
 
 type UpdateOutcome = { state: "updated" | "no-update" | "refused" | "restored", stage: string, reason: string, remedy: string, retryable: bool, from: string, to: string, previousKept: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, tools: string, road: "gh" | "anonymous", signature: string, unsignedOverride: bool, activeVersion: string, receiptPath: string | null, check: CheckOutcome | null }
 
-type RollbackOutcome = { state: "rolled-back" | "refused", from: string | null, to: string, reason: string, remedy: string }
+type RollbackOutcome = { state: "rolled-back" | "refused", from: string | null, to: string, reason: string, remedy: string, chats?: string }
 
 
 const NOTHING_ACTIVATED_WORDS = "nothing was activated \u{2014} the active installation was not changed"
 
 const SIGNATURE_REMEDY = "nothing was activated \u{2014} the active installation was not changed; require the Mercury release key in this build's compiled-in trusted roster (mercury/platform/update-channel/signingTrust.qk); download the official release again, and report an unexpected verdict through the repository's Security tab"
+
+const COUNTING = "counting"
+
+const MEGABYTE = 1000000
 
 const ARCHIVE_MAX_BYTES = 1073741824
 
@@ -23,7 +27,8 @@ function rerun(): string {
 }
 
 function installedVersionTruth(roots: installLayout.LayoutRoots): string uses files {
-  return installLayout.readCurrentVersion(roots) ?? product.MERCURY_VERSION
+  const current = installLayout.readCurrentVersion(roots)
+  return current == null ? product.MERCURY_VERSION : installLayout.payloadVersion(roots, current)
 }
 
 function channelStatus(roots: installLayout.LayoutRoots): ChannelStatus uses files, shell, network, clock {
@@ -43,7 +48,7 @@ function channelStatus(roots: installLayout.LayoutRoots): ChannelStatus uses fil
 }
 
 function blankCheck(state: "update-available" | "current" | "no-releases" | "access-unavailable" | "unsupported-platform" | "malformed-release" | "invalid-installed-version" | "pointer-unreadable"): CheckOutcome {
-  return { state, installed: "", tag: "", version: "", assetName: "", channelRepo: "", road: "anonymous", assetUrl: null, checksumUrl: null, archiveSignature: null, access: null, note: "" }
+  return { state, installed: "", tag: "", version: "", assetName: "", channelRepo: "", road: "anonymous", assetUrl: null, assetSize: 0, checksumUrl: null, archiveSignature: null, access: null, note: "" }
 }
 
 function checkForUpdate(roots: installLayout.LayoutRoots, progress: Progress): CheckOutcome uses files, shell, network, clock, screen {
@@ -68,7 +73,7 @@ function checkForUpdate(roots: installLayout.LayoutRoots, progress: Progress): C
   const selection = channelCore.selectRelease(listed.releases, installedParsed, files.target())
   if (selection.state == "update-available") {
     progress("release found", `${selection.tag} (installed: ${installed})`)
-    return { state: "update-available", installed, tag: selection.tag, version: channelCore.formatPrivateVersion(selection.version), assetName: selection.assetName, channelRepo: slug, road: listed.road, assetUrl: selection.assetUrl, checksumUrl: selection.checksumUrl, archiveSignature: selection.archiveSignature, access: null, note: "" }
+    return { state: "update-available", installed, tag: selection.tag, version: channelCore.formatPrivateVersion(selection.version), assetName: selection.assetName, channelRepo: slug, road: listed.road, assetUrl: selection.assetUrl, assetSize: selection.assetSize, checksumUrl: selection.checksumUrl, archiveSignature: selection.archiveSignature, access: null, note: "" }
   }
   if (selection.state == "current" || selection.state == "no-releases") {
     progress("no update", "")
@@ -93,7 +98,7 @@ function archiveSignatureRefusal(check: CheckOutcome, staging: string, sha256: s
   if (signature.state == "removed") {
     return allowUnsigned ? null : refused("archive-signature", `release ${check.tag} carries no ${signature.name}, and every release from v${channelCore.SIGNED_ARCHIVES_FIRST_VERSION} on carries one for each archive: it was removed after the release was published`, SIGNATURE_REMEDY, false)
   }
-  const text = filesFile.readFileSafe(paths.join(filesPath.style(), staging, signature.name))
+  const text = quietly.read(paths.join(filesPath.style(), staging, signature.name))
   if (text == null) {
     return refused("download", `download finished but ${signature.name} is absent`, `rerun \`${rerun()}\``, true)
   }
@@ -105,7 +110,7 @@ function archiveSignatureRefusal(check: CheckOutcome, staging: string, sha256: s
   }
 }
 
-function performUpdate(roots: installLayout.LayoutRoots, progress: Progress, allowUnsigned: bool): UpdateOutcome uses files, shell, network, clock, random, screen {
+function performUpdate(roots: installLayout.LayoutRoots, progress: Progress, allowUnsigned: bool, quiet: bool): UpdateOutcome uses files, shell, network, clock, random, screen {
   const startedAt = dates.format(clock.now()) ?? ""
   const check = checkForUpdate(roots, progress)
   if (check.state != "update-available") {
@@ -114,7 +119,7 @@ function performUpdate(roots: installLayout.LayoutRoots, progress: Progress, all
     }
     return { ...refused("", "", "", false), state: "no-update", check }
   }
-  let outcome = acquireAndActivate(roots, progress, check, allowUnsigned)
+  let outcome = acquireAndActivate(roots, progress, check, allowUnsigned, quiet)
   outcome.road = check.road
   outcome.receiptPath = writeUpdateReceipt(roots, startedAt, outcome, allowUnsigned)
   return outcome
@@ -129,7 +134,7 @@ function sweepCut(roots: installLayout.LayoutRoots) uses files {
   installLayout.releaseUpdateLock(lock.lock)
 }
 
-function acquireAndActivate(roots: installLayout.LayoutRoots, progress: Progress, check: CheckOutcome, allowUnsigned: bool): UpdateOutcome uses files, shell, network, clock, random, screen {
+function acquireAndActivate(roots: installLayout.LayoutRoots, progress: Progress, check: CheckOutcome, allowUnsigned: bool, quiet: bool): UpdateOutcome uses files, shell, network, clock, random, screen {
   const lock = installLayout.acquireUpdateLock(roots)
   if (lock.state == "failed") {
     return refused("lock", lock.note, `${lock.remedy}, then rerun \`${rerun()}\``, false)
@@ -140,7 +145,7 @@ function acquireAndActivate(roots: installLayout.LayoutRoots, progress: Progress
   blobStore.sweepCut(roots)
   const staging = paths.join(filesPath.style(), roots.versionsDir, `.download-${shell.self()}`)
   try {
-    return activate(roots, progress, check, allowUnsigned, staging)
+    return activate(roots, progress, check, allowUnsigned, quiet, staging)
   } catch (e: files.NotFound | files.Denied) {
     return refused("staging", prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : ""), `${NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${rerun()}\``, true)
   } finally {
@@ -149,7 +154,7 @@ function acquireAndActivate(roots: installLayout.LayoutRoots, progress: Progress
   }
 }
 
-function activate(roots: installLayout.LayoutRoots, progress: Progress, check: CheckOutcome, allowUnsigned: bool, staging: string): UpdateOutcome uses files, shell, network, clock, random, screen {
+function activate(roots: installLayout.LayoutRoots, progress: Progress, check: CheckOutcome, allowUnsigned: bool, quiet: bool, staging: string): UpdateOutcome uses files, shell, network, clock, random, screen {
   folders.remove(staging) catch {}
   folders.make(staging) catch {}
   let assets: channelTransport.ChannelAsset[] = [{ name: check.assetName, url: check.assetUrl, maxBytes: ARCHIVE_MAX_BYTES }, { name: channelCore.ARCHIVE_SUMS, url: check.checksumUrl, maxBytes: CHECKSUM_MAX_BYTES }]
@@ -158,13 +163,16 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
     assets.push({ name: signature.name, url: signature.url, maxBytes: CHECKSUM_MAX_BYTES })
   }
   progress("downloading", `${check.assetName} + ${channelCore.ARCHIVE_SUMS} from ${check.tag} (${check.road == "gh" ? "through gh" : "anonymously"})`)
-  const dl = channelTransport.downloadChannelAssets(check.road, check.channelRepo, check.tag, assets, staging)
+  const dl = channelTransport.downloadChannelAssets(check.road, check.channelRepo, check.tag, assets, staging, bytes => {
+    progress(COUNTING, check.assetSize > 0 ? `${bytes / MEGABYTE} of ${check.assetSize / MEGABYTE} MB` : `${bytes / MEGABYTE} MB`)
+  })
+  progress(COUNTING, "")
   if (dl.state != "ok") {
     return refused("download", dl.note, dl.remedy, true)
   }
   progress("verifying", "")
   const archivePath = paths.join(filesPath.style(), staging, check.assetName)
-  const sums = filesFile.readFileSafe(paths.join(filesPath.style(), staging, channelCore.ARCHIVE_SUMS))
+  const sums = quietly.read(paths.join(filesPath.style(), staging, channelCore.ARCHIVE_SUMS))
   if (!folders.exists(archivePath)) {
     return refused("download", `download finished but ${check.assetName} is absent`, `rerun \`${rerun()}\``, true)
   }
@@ -180,7 +188,7 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
     return refused("checksum", `${check.assetName} could not be read back`, `rerun \`${rerun()}\``, true)
   }
   if (actual != looked.sha256) {
-    return refused("checksum", `SHA-256 mismatch for ${check.assetName} (expected ${looked.sha256.slice(0, 12)}\u{2026}, got ${actual.slice(0, 12)}\u{2026})`, `the downloaded bytes do not match the release manifest \u{2014} rerun \`${rerun()}\`; ${NOTHING_ACTIVATED_WORDS}`, true)
+    return refused("checksum", `SHA-256 mismatch for ${check.assetName} (expected ${utf8.clip(looked.sha256, 13)}, got ${utf8.clip(actual, 13)})`, `the downloaded bytes do not match the release manifest \u{2014} rerun \`${rerun()}\`; ${NOTHING_ACTIVATED_WORDS}`, true)
   }
   const unvouched = archiveSignatureRefusal(check, staging, actual, allowUnsigned)
   if (unvouched != null) {
@@ -188,7 +196,7 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
   }
   const unsignedOverride = allowUnsigned && signature != null && signature.state == "removed"
   progress("staging", "")
-  const signing = signature != null && signature.state == "listed" ? wirecore.parse(filesFile.readFileSafe(paths.join(filesPath.style(), staging, signature.name)) ?? "") : null
+  const signing = signature != null && signature.state == "listed" ? wirecore.parse(quietly.read(paths.join(filesPath.style(), staging, signature.name)) ?? "") : null
   const unpacked = paths.join(filesPath.style(), staging, "unpacked")
   unpackArchive(archivePath, check.assetName, unpacked) catch (e: optionalAdapters.AdapterInstall) {
     return refused("staging", `${check.assetName} could not be unpacked: ${e.message}`, `rerun \`${rerun()}\``, true)
@@ -217,20 +225,31 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
   }
   const previous = installed.previous
   const packs = paths.join(filesPath.style(), paths.join(filesPath.style(), unpacked, "mercury"), "packs")
-  const tools = folders.exists(packs) ? layTools(roots, check.version, packs, progress) : ""
+  const tools = folders.exists(packs) ? layTools(roots, check.version, packs, progress, quiet) : ""
   const shim = installLayout.settleShim(roots, false)
   const pruned = installLayout.pruneSupersededVersions(roots, shell.program())
   progress("complete", check.version)
   return { state: "updated", stage: "complete", reason: "", remedy: "", retryable: false, from: check.installed, to: check.version, previousKept: previous != null && installLayout.versionDirIntact(roots, previous), pruned: pruned.removed, left: pruned.left, shim, tools, road: check.road, signature: signature == null || signature.state != "listed" ? "unsigned" : "signed", unsignedOverride, activeVersion: check.version, receiptPath: null, check: null }
 }
 
-function layTools(roots: installLayout.LayoutRoots, version: string, from: string, progress: Progress): string uses files, shell, screen {
+function layTools(roots: installLayout.LayoutRoots, version: string, from: string, progress: Progress, quiet: bool): string uses files, shell, screen {
   progress("packs", "")
-  const laid = shell.run([installLayout.commandPathOf(roots, version), "install", "--packs", from], { env: shell.environ() }) catch (e: shell.NotStarted) {
+  const lay = [installLayout.commandPathOf(roots, version), "install"]
+  try {
+    const here = shell.run([...lay, "--packs", from], { env: shell.environ() })
+    if (here.code == 0) {
+      return ""
+    }
+    if (!quiet) {
+      shell.run([...lay, "--fetch-packs"], { inherit: true, env: shell.environ() })
+      return ""
+    }
+    const fetched = shell.run([...lay, "--fetch-packs"], { env: shell.environ() })
+    const said = fetched.stderr.trim().split("\n")
+    return fetched.code == 0 ? "" : said[said.length - 1].trim()
+  } catch (e: shell.NotStarted) {
     return `${e.command} could not start (${e.code})`
   }
-  const said = laid.stderr.trim().split("\n")
-  return laid.code == 0 ? "" : said[said.length - 1].trim()
 }
 
 function missingTools(roots: installLayout.LayoutRoots): int uses files, shell {
@@ -241,7 +260,7 @@ function layMissingTools(roots: installLayout.LayoutRoots, quiet: bool): int use
   if (missingTools(roots) == 0) {
     return 0
   }
-  const command = [installLayout.commandPathOf(roots, product.MERCURY_VERSION), "install", "--packs", "@origin"]
+  const command = [installLayout.commandPathOf(roots, product.MERCURY_VERSION), "install", "--fetch-packs"]
   try {
     if (quiet) {
       shell.run(command, { env: shell.environ() })
@@ -252,16 +271,13 @@ function layMissingTools(roots: installLayout.LayoutRoots, quiet: bool): int use
   return optionalAdapters.missingPacks().length
 }
 
-function unpackArchive(archive: string, name: string, into: string) uses files fails optionalAdapters.AdapterInstall {
-  const bytes = files.read(archive) catch {
-    fail optionalAdapters.AdapterInstall { message: `${archive} could not be read` }
-  }
-  folders.make(into) catch {}
-  const asset: optionalAdapters.Asset = { platform: "", archive: name, url: "", bytes: bytes.length, sha256: "", sha512: "", unpack: name.endsWith(".zip") ? "zip" : "tgz", strip: 0 }
+function unpackArchive(archive: string, name: string, into: string) uses files fails optionalAdapters.AdapterInstall, NotFound, Denied {
+  folders.make(into)
+  const asset: optionalAdapters.Asset = { platform: "", archive: name, url: "", bytes: 0, sha256: "", sha512: "", unpack: name.endsWith(".zip") ? "zip" : "tgz", strip: 0 }
   if (name.endsWith(".zip")) {
-    optionalAdapters.extractZip(bytes, into, asset)
+    optionalAdapters.extractZip(archive, into, asset)
   } else {
-    optionalAdapters.extractTarGz(bytes, into, asset)
+    optionalAdapters.extractTarGz(zlib.unpacking(archive), into, asset)
   }
 }
 
@@ -328,5 +344,20 @@ function rollBack(roots: installLayout.LayoutRoots, progress: Progress): Rollbac
     return { state: "refused", from: current, to: "", reason: why, remedy: switched.held != "" ? installLayout.pointerHeldRemedy(`${product.binaryName()} update --rollback`) : switched.restored ? "the previous pointer was restored" : `rerun \`${product.binaryName()} update --rollback\`` }
   }
   progress("complete", previous)
-  return { state: "rolled-back", from: current, to: previous, reason: "", remedy: "" }
+  return { state: "rolled-back", from: current, to: previous, reason: "", remedy: "", chats: olderRecords.readBy(previous) ? "" : olderChatsBack() }
+}
+
+function olderChatsBack(): string uses files, shell, screen, clock {
+  let left = 0
+  let told: string[] = []
+  for (const member of profiles.familyHomes()) {
+    left += concourseStore.bringAllBack(`${member.home}/daemon`) catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+      told.push(`older chats open without their name, model and mode: ${e.words}`)
+      continue
+    }
+  }
+  if (left > 0) {
+    told.push(`the records of ${left} older chats could not be read, so these chats open without their name, model and mode`)
+  }
+  return told.join("\n")
 }

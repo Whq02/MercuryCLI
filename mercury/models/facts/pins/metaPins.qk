@@ -1,7 +1,4 @@
-const META_OBSERVED_AT = "2026-12-09"
-const META_PRICING_PAGE = "https://dev.meta.ai/docs/pricing-rate-limits"
-const META_EFFORTS = ["minimal", "low", "medium", "high", "xhigh"]
-const META_CHAT_PREFIXES = ["muse-spark-", "muse-wonder-", "muse-ember-"]
+const META_OTHER_LINES = ["image", "video", "voice", "realtime", "transcribe"]
 
 type MetaLongContext = { costInPerMtok: float, cachedInPerMtok: float, costOutPerMtok: float }
 
@@ -40,14 +37,8 @@ function isMetaModelId(model: string): bool {
 }
 
 function isMetaChatModelId(model: string): bool {
-  const id = model.trim()
-  const lowered = id.toLowerCase()
-  for (const prefix of META_CHAT_PREFIXES) {
-    if (lowered.startsWith(prefix)) {
-      return routeLaw.slug(id.slice(prefix.length))
-    }
-  }
-  return false
+  const id = model.trim().toLowerCase()
+  return id.startsWith("muse-") && routeLaw.slug(id) && !manifest.nameMatchesAny(id, META_OTHER_LINES)
 }
 
 function isMetaContributorModel(model: string): bool {

@@ -2,10 +2,10 @@ type Socket = { handle: int, read: tlsrecord.Keys, write: tlsrecord.Keys, until:
 type Lane = { active: int, waiting: int[], idle: Socket[] }
 type Turn = { ticket: int, socket: Socket | null }
 type Alarm = { signal: int, wait: int }
-type Sent = { host: string, port: int, direct: bool, addresses?: string[], message: string }
+type Sent = { host: string, port: int, direct: bool, addresses?: string[], message: httpwire.Message }
 
-function safeReplay(message: string): bool {
-  return message.startsWith("GET ") || message.startsWith("HEAD ") || message.startsWith("OPTIONS ")
+function safeReplay(message: httpwire.Message): bool {
+  return ["GET ", "HEAD ", "OPTIONS "].some(verb => message.head.startsWith(verb))
 }
 
 const IDLE = 30000
@@ -37,7 +37,11 @@ function key(secure: bool, host: string, port: int, direct: bool, addresses: str
 }
 
 function idleMs(response: httpwire.Response): int {
-  if (!httpwire.reusable(response)) { return 0 }
+  return response.done ? idleWhenDone(response) : 0
+}
+
+function idleWhenDone(response: httpwire.Response): int {
+  if (!httpwire.reusableWhenDone(response)) { return 0 }
   const hint = response.headers.get("keep-alive")
   if (hint != null) {
     for (const part of hint.toLowerCase().split(",")) {
@@ -82,24 +86,29 @@ door function reserve(key: string): Turn uses network {
     return { ticket, socket: null }
   }
   lane.active += 1
+  const next = available(lane)
+  lanes.set(key, next.lane)
+  return { ticket: 0, socket: next.socket }
+}
+
+door function available(given: Lane): { lane: Lane, socket: Socket | null } uses network {
+  let lane = given
   const now = clock.mark()
   while (lane.idle.length > 0) {
     const socket = lane.idle[lane.idle.length - 1]
     lane.idle.pop()
     const fd = network.taken(socket.handle)
     if (fd >= 0 && socket.until > now && open(fd)) {
-      lanes.set(key, lane)
-      return { ticket: 0, socket: { ...socket, handle: fd } }
+      return { lane, socket: { ...socket, handle: fd } }
     }
     if (fd >= 0) { network.close(fd) }
   }
-  lanes.set(key, lane)
-  return { ticket: 0, socket: null }
+  return { lane, socket: null }
 }
 
 function open(fd: int): bool uses network {
   try {
-    network.receive(fd, 1, 1)
+    network.receiveText(fd, 1, 0)
   } catch (e: network.TimedOut) {
     return true
   } catch (e: network.Closed | network.Unreachable) {
@@ -115,6 +124,85 @@ door function withdraw(key: string, ticket: int) {
   let lane = found
   lane.waiting = lane.waiting.filter(t => t != ticket)
   lanes.set(key, lane)
+}
+
+function beforeRequest(lane: string): string {
+  return `connect:${lane}`
+}
+
+type Contact = { host: string, port: int, plain: bool, direct: bool }
+
+function normalized(contact: Contact): Contact | null {
+  const name = contact.plain ? tunnel.unbracketed(contact.host.toLowerCase()) : certnames.peer(contact.host)
+  return name == null ? null : { ...contact, host: name }
+}
+
+function dial(lane: string, at: Contact, until: clock.Mark): bool uses network {
+  const fd = tunnel.open(at.host, at.port, until - network.mark(), null, at.direct) catch {
+    failed(lane)
+    return false
+  }
+  release(lane, fd, tlsrecord.inactive(), tlsrecord.inactive(), IDLE)
+  return true
+}
+
+door function expect(contact: Contact, limitMs: int = 0): bool uses network {
+  const at = normalized(contact)
+  if (at == null || limitMs < 0) return false
+  const normal = key(!at.plain, at.host, at.port, at.direct, null)
+  const current = lanes.get(normal)
+  if (current != null && (current.idle.length > 0 || current.waiting.length > 0 || maximum > 0 && current.active >= maximum)) return false
+  const lane = beforeRequest(normal)
+  if (lanes.has(lane)) return false
+  const until = clock.mark() + (limitMs == 0 ? connectMs : min(limitMs, connectMs))
+  lanes.set(lane, { active: 1, waiting: [], idle: [] })
+  jobs.kept(spawn dial(lane, at, until))
+  return true
+}
+
+door function progress(contact: Contact): { ready: bool, ticket: int } uses network {
+  const at = normalized(contact)
+  if (at == null) return { ready: false, ticket: 0 }
+  const normal = key(!at.plain, at.host, at.port, at.direct, null)
+  const pending = lanes.get(beforeRequest(normal))
+  if ((lanes.get(normal)?.idle.length ?? 0) > 0 || (pending?.idle.length ?? 0) > 0) return { ready: true, ticket: 0 }
+  if (pending == null || pending.active == 0) return { ready: false, ticket: 0 }
+  const ticket = jobs.signal()
+  jobs.heeds(ticket)
+  return { ready: false, ticket }
+}
+
+door function firstInLine(name: string, wait: bool): Turn uses network {
+  const found = lanes.get(name)
+  if (found == null) return { ticket: 0, socket: null }
+  const next = available(found)
+  let lane = next.lane
+  if (next.socket == null && wait && lane.active > 0 && lane.waiting.length == 0) {
+    const ticket = jobs.signal()
+    lane.waiting.push(ticket)
+    lanes.set(name, lane)
+    return { ticket, socket: null }
+  }
+  if (lane.active == 0 && lane.idle.length == 0 && lane.waiting.length == 0) {
+    lanes.delete(name)
+  } else {
+    lanes.set(name, lane)
+  }
+  return { ticket: 0, socket: next.socket }
+}
+
+function prepared(key: string, until: clock.Mark): int uses network {
+  const lane = beforeRequest(key)
+  let turn = firstInLine(lane, true)
+  if (turn.ticket != 0) {
+    const left = until - network.mark()
+    if (left <= 0 || !network.wait(turn.ticket, left)) {
+      withdraw(lane, turn.ticket)
+      return -1
+    }
+    turn = firstInLine(lane, false)
+  }
+  return turn.socket?.handle ?? -1
 }
 
 function release(key: string, fd: int, read: tlsrecord.Keys, write: tlsrecord.Keys, idle: int) uses network {

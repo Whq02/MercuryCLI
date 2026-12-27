@@ -2,6 +2,10 @@ const SKIP = [".git", "node_modules", "__pycache__", ".DS_Store"]
 
 type WalkEntry = { path: string, rel: string, unreadableDir: bool }
 
+function leaves(root: string, entry: files.Entry, path: string): bool uses files {
+  return entry.kind == "link" && extensionManifest.manifestFile(root) == pluginFormat.PLUGIN_FILE && !pluginFormat.inside(root, path)
+}
+
 function walk(root: string, dir: string, rel: string, mut out: WalkEntry[], bestEffort: bool) uses files {
   let entries: files.Entry[] = []
   try {
@@ -19,6 +23,9 @@ function walk(root: string, dir: string, rel: string, mut out: WalkEntry[], best
       continue
     }
     const path = paths.join(filesPath.style(), dir, entry.name)
+    if (leaves(root, entry, path)) {
+      continue
+    }
     const childRel = rel == "" ? entry.name : `${rel}/${entry.name}`
     if (entry.kind == "folder") {
       walk(root, path, childRel, out, bestEffort)
@@ -35,19 +42,19 @@ function hashTree(root: string): string uses files {
   rows.sort((a, b) => a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)
   let digest = shash256.fresh()
   for (const row of rows) {
-    digest = hash.sha256Absorb(digest, row.rel + "\0")
+    digest = shash256.absorbText(digest, row.rel + "\0")
     if (row.unreadableDir) {
-      digest = hash.sha256Absorb(digest, "<unreadable-dir>")
+      digest = shash256.absorbText(digest, "<unreadable-dir>")
     } else {
       const text = files.read(row.path) catch {
-        digest = hash.sha256Absorb(digest, "<unreadable>\0")
+        digest = shash256.absorbText(digest, "<unreadable>\0")
         continue
       }
-      digest = hash.sha256Absorb(digest, text)
+      digest = shash256.absorbText(digest, text)
     }
     digest = shash256.absorb(digest, [0])
   }
-  return `sha256:${loadSkillsDir.hex(shash256.finish(digest))}`
+  return `sha256:${numerals.hex(shash256.finish(digest))}`
 }
 
 function treeFileDigests(root: string, except: string[]): Map<string, string> uses files {
@@ -66,7 +73,7 @@ function treeFileDigests(root: string, except: string[]): Map<string, string> us
       out.set(entry.rel, "<unreadable>")
       continue
     }
-    out.set(entry.rel, loadSkillsDir.hex(hash.sha256Digest(text)))
+    out.set(entry.rel, numerals.hex(shash256.digestText(text)))
   }
   return out
 }

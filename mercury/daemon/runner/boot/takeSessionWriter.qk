@@ -2,14 +2,30 @@ type Refused = { words: string, kind: wireErrors.RefusalKind }
 
 function take(record: string): Refused | null uses files, clock {
   if (processState.isSessionPersistenceDisabled()) return null
+  const closed = barred(record)
+  if (closed != "") return { words: closed, kind: "record" }
   try {
     sessionWriter.claimSessionWriter(record)
     return null
   } catch (e: sessionWriter.AlreadyOpen) {
     return { words: e.words, kind: "claim" }
   } catch (e: storeHealth.StoreUnwritable | files.NotFound | files.Denied) {
-    return { words: `cannot write ${unwritableFolder(record)}: repair its owner or permissions`, kind: "record" }
+    return { words: cannotWrite(record), kind: "record" }
   }
+}
+
+function barred(record: string): string uses files {
+  files.part(record, 0, 1) catch (e) {
+    return e.kind == "Denied" ? `cannot read ${record}: repair its owner or permissions` : ""
+  }
+  files.append(`${record}.writer.lock`, "") catch {
+    return cannotWrite(record)
+  }
+  return ""
+}
+
+function cannotWrite(record: string): string uses files {
+  return `cannot write ${unwritableFolder(record)}: repair its owner or permissions`
 }
 
 function unwritableFolder(record: string): string uses files {

@@ -1,12 +1,10 @@
-type CompatKey = { key: string, source: "env" | "stored", envName?: string, signedIn?: string, since?: int }
+type CompatKey = { key: string, source: "env" | "stored", envName?: string, signedIn?: string }
 
-type CompatAccount = { kind: "api-key" | "keyless", label: string, keySource?: "env" | "stored" }
+type CompatAccount = { kind: "api-key" | "keyless", label: string }
 
 type CompatModelNames = { inner: string, name?: string, wireId?: string }
 
 type CompatResolved = { endpoint: compatEndpoints.CompatEndpoint, wireId: string }
-
-type CompatShared = { alone: bool, endpoints: string[] }
 
 type CompatSlotConfig = { baseUrl: string, label: string, models: string[] }
 
@@ -20,7 +18,7 @@ door function envValue(name: string): string | null uses secrets {
 const UNBOUND_DEFAULT = "legacy-compat-unbound"
 cache(64) let unboundNotices: Set<string> = new Set()
 
-door function keepUnboundDefault(key: string) uses files, shell, secrets {
+door function keepUnboundDefault(key: string) uses files, shell, secrets, clock {
   try {
     if (secureStorage.get("compat-default") != null || secureStorage.get(UNBOUND_DEFAULT) != null) return
     if (profileCarry.current()) secureStorage.set(UNBOUND_DEFAULT, key)
@@ -32,7 +30,7 @@ door function keepUnboundDefault(key: string) uses files, shell, secrets {
 door function firstUnboundRefusal(endpoint: compatEndpoints.CompatEndpoint): bool uses files, shell, secrets {
   if (endpoint.name != "default" || unboundNotices.has(endpoint.baseUrl)) return false
   const shellAddress = (flagRegistry.flagEnv("MERCURY_COMPAT_BASE_URL") ?? "").trim()
-  if (shellAddress == "" || compatEndpoints.trimSlashes(shellAddress) != endpoint.baseUrl) return false
+  if (shellAddress == "" || strings.trimTrailing(shellAddress, "/") != endpoint.baseUrl) return false
   const bound = heldCompatApiKey("default") catch { return false }
   if (bound != null) return false
   const saved = secureStorage.marked(UNBOUND_DEFAULT) catch { return false }
@@ -210,11 +208,6 @@ function compatModelEndpoint(model: string): CompatResolved | null uses files, s
   return compatModelEndpointIn(model, configuredCompatEndpoints())
 }
 
-function compatChatCompletionsUrl(name: string): string | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
-  const config = resolveCompatSlotConfig(name)
-  return config == null ? null : `${config.baseUrl}/chat/completions`
-}
-
 type KeyAhead = { key: CompatKey | null, settled: bool }
 
 function compatKeyAhead(name: string, now: int | null): KeyAhead uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
@@ -232,7 +225,7 @@ function compatKeyAhead(name: string, now: int | null): KeyAhead uses files, she
         return { key: null, settled: true }
       }
       const env = standing.source == "env"
-      return { key: { key: login.accessToken, source: env ? "env" : "stored", envName: env ? standing.envName : null, signedIn: slotStore.signedInWords(signIn, login, standing.borrowed), since: env ? null : standing.since }, settled: true }
+      return { key: { key: login.accessToken, source: env ? "env" : "stored", envName: env ? standing.envName : null, signedIn: slotStore.signedInWords(signIn, login, standing.borrowed) }, settled: true }
     }
   }
   const envName = compatKeyEnvName(name)
@@ -250,7 +243,15 @@ function compatKeyAfter(name: string, fromCommand: string | null): CompatKey | n
     return { key: fromCommand, source: "stored" }
   }
   const stored = readStoredCompatApiKey(name)
-  return stored == null ? null : { key: stored, source: "stored" }
+  return stored == null ? null : { key: rentalKey(name) ?? stored, source: "stored" }
+}
+
+function rentalKey(name: string): string | null uses secrets, files, shell {
+  const endpoints = compatEndpoints.configuredCompatEndpoints() catch {
+    return null
+  }
+  const held = hostStore.rentalSignIn(endpoints.find(endpoint => endpoint.name == name)?.hostPodId)?.held() ?? ""
+  return held == "" ? null : held
 }
 
 function resolveCompatApiKey(name: string): CompatKey | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
@@ -280,7 +281,7 @@ function heldCompatAccount(): CompatAccount | null uses files, shell, secrets fa
 
 function accountOfKey(endpoint: compatEndpoints.CompatEndpoint, key: CompatKey | null): CompatAccount | null uses files, shell {
   if (key != null) {
-    return { kind: "api-key", label: key.source == "env" ? `${endpoint.label} \u{2014} ${key.envName ?? ""} (env)` : `${endpoint.label} \u{2014} ${key.signedIn ?? "API key (stored, auth-scoped)"}`, keySource: key.source }
+    return { kind: "api-key", label: key.source == "env" ? `${endpoint.label} \u{2014} ${key.envName ?? ""} (env)` : `${endpoint.label} \u{2014} ${key.signedIn ?? "API key (stored, auth-scoped)"}` }
   }
   if ((endpoint.builtIn ?? false) || providerKeyCommand.configuredProviderKeyCommand(`compat:${endpoint.name}`) != null) {
     return null
@@ -308,28 +309,6 @@ function resolveCompatAccount(name: string | null): CompatAccount | null uses fi
     return account
   }
   return null
-}
-
-function compatOnSharedVariable(): CompatShared uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
-  let shared: string[] = []
-  let others = 0
-  for (const endpoint of configuredCompatEndpoints()) {
-    const signIn = (endpoint.builtIn ?? false) ? builtInSignIn(endpoint.name) : null
-    if (signIn != null && slotStore.sharedVariableAlone(signIn) != null) {
-      shared.push(endpoint.name)
-    } else if (compatEndpointAccount(endpoint) != null) {
-      others += 1
-    }
-  }
-  return { alone: shared.length > 0 && others == 0, endpoints: shared }
-}
-
-function compatSharedHolds(shared: CompatShared, model: string): bool uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
-  if (shared.endpoints.length == 0) {
-    return false
-  }
-  const found = compatModelEndpoint(model)
-  return found != null && shared.endpoints.includes(found.endpoint.name)
 }
 
 function compatSharedVariableSignIn(model: string): CompatSharedSignIn | null uses files, shell, secrets {

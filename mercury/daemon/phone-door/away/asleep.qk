@@ -1,0 +1,58 @@
+const HEARS_MS = 15000
+const WORD_LEAVES_MS = 200
+const WHY = "Mercury tells your phone"
+
+let hearing = false
+let deaf = false
+
+door function hears(wanted: bool) uses files, shell, screen, network, clock, random {
+  if (!wanted || hearing || deaf) {
+    return
+  }
+  hearing = true
+  jobs.kept(spawn heard())
+}
+
+door function over(cannot: bool) {
+  hearing = false
+  deaf = cannot
+}
+
+function tells(): int uses files, shell, network, clock, random {
+  machine.tellAsleep(false)
+  pace.beat(WORD_LEAVES_MS, "the open phones take the word before the computer sleeps")
+  asleepNotice.tell()
+  return 0
+}
+
+function heard(): int uses files, shell, screen, network, clock, random {
+  let watch = sleepWatch.begin(files.system(), WHY)
+  let cannot = watch == null
+  let rounds = 0
+  while (watch != null && phoneDoor.servesPhones()) {
+    const now = sleepWatch.kept(watch)
+    const told = sleepWatch.heard(now, HEARS_MS)
+    if (told.is == "ended") {
+      watch = now
+      cannot = rounds == 0
+      break
+    }
+    rounds += 1
+    if (told.is == "sleeps") {
+      const telling = spawn tells()
+      try {
+        await telling
+      } catch (e: Fault) {
+        debugLog.logForDebugging(`[phone-door] the phones were not told of the sleep: ${e.what} at ${e.at}`, "warn")
+      }
+    }
+    if (told.is == "back") {
+      machine.tellAsleep(true)
+      asleepNotice.back(clock.awake())
+    }
+    watch = told.is == "sleeps" ? sleepWatch.allowed(now, told.ticket) : told.is == "back" ? sleepWatch.returned(now) : now
+  }
+  if (watch != null) sleepWatch.end(watch)
+  over(cannot)
+  return 0
+}

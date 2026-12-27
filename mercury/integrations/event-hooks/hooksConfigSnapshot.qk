@@ -6,9 +6,11 @@ type LayeredHook = { event: string, entry: hookSchema.HookEntry, source: hookAns
 
 type HookSettingsReadError = { path: string, error: string }
 
-type Layer = { layer: string, path: string, map: json.Value, disabled: bool, managedOnly: bool, readError: HookSettingsReadError | null }
+type Layer = { layer: string, path: string, map: json.Value, disabled: bool, his: bool, managedOnly: bool, readError: HookSettingsReadError | null }
 
-type HooksSnapshot = { hooks: LayeredHook[], disabled: bool, managedOnly: bool, extensionsOnly: bool, untrustedCheckout: bool, skippedForTrust: int, unreadErrors: HookSettingsReadError[], faults: string[] }
+type Reading = { value: json.Value, path: string | null, held: bool, errors: validation.ValidationError[] }
+
+type HooksSnapshot = { hooks: LayeredHook[], disabled: bool, managedOnly: bool, skippedForTrust: int, unreadErrors: HookSettingsReadError[], faults: string[] }
 
 let snapshot: HooksSnapshot | null = null
 let stamp = ""
@@ -46,7 +48,7 @@ function filesNow(): string uses files, shell {
 }
 
 function stampNow(): string uses files, shell {
-  const trusted = trust.untrustedWorkspaceHeadless() ? "untrusted" : "trusted"
+  const trusted = trust.projectHeld() ? "untrusted" : "trusted"
   const generation = settings.watchedGeneration()
   if (generation >= 0) {
     return `settings\u{0}${generation}\n${trusted}`
@@ -68,28 +70,27 @@ function readErrorOf(errors: validation.ValidationError[], fallbackPath: string)
   return { path: first.file ?? fallbackPath, error: regex.replace(UNREADABLE, first.message, "") }
 }
 
-function flagOf(events: json.Value, key: string): bool {
-  const value = wirecore.at(events, key)
-  return value != null && value.kind == "bool" && value.bool
+function readingOf(source: settingSources.SettingSource, folder: string): Reading uses files, shell {
+  if (folder != "" && settingSources.CHECKOUT_SOURCES.includes(source)) {
+    const path = settings.checkoutFile(source, folder)
+    const parsed: settings.Parsed = path == null ? { settings: null, errors: [] } : settings.readSettingsFileUncached(path)
+    return { value: path == null ? null : settings.heardFrom(source, path, parsed.settings), path, held: !trust.isPathTrusted(folder), errors: parsed.errors }
+  }
+  const value = settings.getSettingsForSource(source)
+  const path = settings.getSettingsFilePathForSource(source)
+  const errors = value != null ? [] : source == "policySettings" ? settings.loadManagedFileSettings().errors : path == null ? [] : settings.parseSettingsFile(path).errors
+  return { value, path, held: settingSources.isCheckoutSourceHeldForTrust(source), errors }
 }
 
-function readLayers(): Layer[] uses files, shell {
+function readLayers(folder: string): Layer[] uses files, shell {
   let layers: Layer[] = []
   for (const source of settingSources.getLaunchSettingSources()) {
-    const value = settings.getSettingsForSource(source)
+    const { value, path, held, errors } = readingOf(source, folder)
     const events = wirecore.at(value, "events")
-    const held = settingSources.isCheckoutSourceHeldForTrust(source)
-    const filePath = settings.getSettingsFilePathForSource(source)
-    let readError: HookSettingsReadError | null = null
-    if (value == null) {
-      if (source == "policySettings") {
-        readError = readErrorOf(settings.loadManagedFileSettings().errors, filePath ?? "managed-settings.json")
-      } else if (filePath != null) {
-        readError = readErrorOf(settings.parseSettingsFile(filePath).errors, filePath)
-      }
-    }
     const layer = layerOfSource(source)
-    layers.push({ layer, path: filePath ?? layer, map: wirecore.at(events, "hooks"), disabled: flagOf(events, "disabled") && !held, managedOnly: flagOf(events, "managedOnly") && !held, readError })
+    const readError = value == null ? readErrorOf(errors, path ?? "managed-settings.json") : null
+    const his = !CHECKOUT_LAYERS.includes(layer) || source == "localSettings" && path != null && projectConsent.switchesAllHooks(path, value)
+    layers.push({ layer, path: path ?? layer, map: wirecore.at(events, "hooks"), disabled: wirecore.isTrue(events, "disabled") && !held, his, managedOnly: wirecore.isTrue(events, "managedOnly") && !held, readError })
   }
   return layers
 }
@@ -104,31 +105,22 @@ function entriesOf(reading: hookSchema.HooksMapReading, layer: string): LayeredH
   return out
 }
 
-function computeSnapshot(): HooksSnapshot uses files, shell {
-  const layers = readLayers()
-  let disabledByManaged = false
-  let managedOnly = false
-  let disabledBelow = false
-  for (const layer of layers) {
-    if (layer.layer == "managed") {
-      disabledByManaged = layer.disabled
-      managedOnly = layer.managedOnly
-    } else if (layer.disabled) {
-      disabledBelow = true
-    }
-  }
+function computeSnapshot(folder: string): HooksSnapshot uses files, shell {
+  const layers = readLayers(folder)
+  const off = (names: string[]): bool => layers.some(layer => layer.disabled && names.includes(layer.layer))
+  const checkoutOff = off(CHECKOUT_LAYERS)
   const extensionsOnly = extensionOnlyPolicy.isRestrictedToExtensionsOnly("hooks")
-  const untrustedCheckout = trust.untrustedWorkspaceHeadless()
+  const untrustedCheckout = folder == "" ? trust.projectHeld() : !trust.isPathTrusted(folder)
   let hooks: LayeredHook[] = []
   let unreadErrors: HookSettingsReadError[] = []
   let faults: string[] = []
-  if (disabledByManaged) {
-    return { hooks, disabled: true, managedOnly: false, extensionsOnly, untrustedCheckout, skippedForTrust: 0, unreadErrors, faults }
+  if (off(["managed"])) {
+    return { hooks, disabled: true, managedOnly: false, skippedForTrust: 0, unreadErrors, faults }
   }
-  const keepOnlyManaged = managedOnly || disabledBelow || extensionsOnly
+  const keepOnlyManaged = layers.some(layer => layer.layer == "managed" && layer.managedOnly || layer.disabled && layer.his) || extensionsOnly
   let skippedForTrust = 0
   for (const layer of layers) {
-    if (keepOnlyManaged && layer.layer != "managed") {
+    if (keepOnlyManaged && layer.layer != "managed" || checkoutOff && CHECKOUT_LAYERS.includes(layer.layer)) {
       continue
     }
     const reading = hookSchema.readHooksMap(layer.map)
@@ -145,7 +137,7 @@ function computeSnapshot(): HooksSnapshot uses files, shell {
     }
     hooks = hooks.concat(entriesOf(reading, layer.layer))
   }
-  return { hooks, disabled: false, managedOnly: keepOnlyManaged, extensionsOnly, untrustedCheckout, skippedForTrust, unreadErrors, faults }
+  return { hooks, disabled: false, managedOnly: keepOnlyManaged, skippedForTrust, unreadErrors, faults }
 }
 
 door function held(at: string): HooksSnapshot | null {
@@ -171,9 +163,13 @@ function hooksSnapshot(): HooksSnapshot uses files, shell {
   if (had != null) {
     return had
   }
-  const fresh = computeSnapshot()
+  const fresh = computeSnapshot("")
   keep(at, fresh)
   return fresh
+}
+
+function snapshotOf(folder: string): HooksSnapshot uses files, shell {
+  return folder == "" ? hooksSnapshot() : computeSnapshot(folder)
 }
 
 function hooksSnapshotForCall(): HooksSnapshot uses files, shell {
@@ -184,7 +180,7 @@ function hooksSnapshotForCall(): HooksSnapshot uses files, shell {
 }
 
 function captureHooksSnapshot() uses files, shell {
-  keep(stampNow(), computeSnapshot())
+  keep(stampNow(), computeSnapshot(""))
 }
 
 function refreshHooksSnapshot() uses files, shell {
@@ -192,20 +188,8 @@ function refreshHooksSnapshot() uses files, shell {
   captureHooksSnapshot()
 }
 
-function hooksSettingsFaults(): string[] uses files, shell {
-  return hooksSnapshot().faults
-}
-
 function hooksDisabled(): bool uses files, shell {
   return hooksSnapshot().disabled
-}
-
-function hooksSkippedForTrustLine(): string | null uses files, shell {
-  const count = hooksSnapshot().skippedForTrust
-  if (count == 0) {
-    return null
-  }
-  return `hooks: this folder is not trusted, so ${count == 1 ? "its 1 project or local hook was" : `its ${count} project and local hooks were`} not loaded \u{2014} start Mercury here once and accept the trust card, and they run`
 }
 
 function managedHooksOnly(): bool uses files, shell {

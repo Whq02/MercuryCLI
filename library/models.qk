@@ -16,6 +16,8 @@ const DEADLINE = 300000
 
 const ANY = "{\"type\":\"object\"}"
 
+const SERVERS = ["ollama", "lmstudio", "vllm", "llamacpp"]
+
 door function ask(r: Request): Answer uses models fails ModelError {
   let offered: dialog.Tool[] = []
   const tools = r.tools
@@ -132,11 +134,20 @@ function turn(message: json.Value, only: string): dialog.Turn {
   return { role: role == "assistant" ? "assistant" : "user", parts: parts }
 }
 
+function served(target: route.Target): route.Target {
+  const at = target.model.indexOf("@")
+  if (target.family != "local" || target.port != 0 || at < 0 || !SERVERS.includes(target.model.slice(0, at).toLowerCase())) {
+    return target
+  }
+  return localfamily.choose(`${target.model.slice(0, at).toLowerCase() == "ollama" ? "ollamachat" : "completions"}${target.model.slice(at)}`) ?? target
+}
+
 door function send(request: dialog.Request): dialog.Reply uses models fails ModelError {
-  const target = route.pick(request.model)
-  if (target == null) {
+  const known = route.pick(request.model)
+  if (known == null) {
     fail ModelError { kind: "bad_request", message: request.model == "" ? "Name a model in the request." : `${request.model} is no model mercury knows.` }
   }
+  const target = served(known)
   let headers: Map<string, string> = new Map()
   if (target.family != "local") {
     const id = route.account(target)

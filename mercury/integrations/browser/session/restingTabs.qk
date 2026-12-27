@@ -1,0 +1,208 @@
+const READ_MS = 3000
+const SETTLE_MS = 2000
+const QUIET_MS = 500
+const FIELD_KIND = `const kindOf = (el) => [el.tagName, el.type, el.name].join('|');
+    const rich = (el) => el.isContentEditable === true;
+    const allFields = () => [...document.querySelectorAll('input, textarea, select, [contenteditable]')].filter((el) => !el.hasAttribute('contenteditable') || rich(el) && el.parentElement?.isContentEditable !== true);
+    const ticks = (el) => el.type === 'checkbox' || el.type === 'radio';
+    const words = (text) => text.replace(/\\s+/g, ' ').trim();
+    const valuesOf = (options) => options.map((o) => o.value).join('\\n');
+    const usualOf = (el) => {
+        const first = [...el.options].filter((o) => o.defaultSelected);
+        return first.length > 0 || el.multiple ? first : [...el.options].filter((o) => !o.disabled).slice(0, 1);
+    };
+    const stateOf = (el) => el.tagName === 'SELECT' ? valuesOf([...el.options].filter((o) => o.selected)) : ticks(el) ? String(el.checked) : rich(el) ? words(el.innerText) : el.value;
+    const firstOf = (el) => el.tagName === 'SELECT' ? valuesOf(usualOf(el)) : ticks(el) ? String(el.defaultChecked) : rich(el) ? words(el.innerText) : el.defaultValue;
+    const holds = (el, value) => stateOf(el) === (rich(el) ? words(value) : value);
+    const fieldOf = (field) => {
+        const named = field.id === '' ? null : document.getElementById(field.id);
+        return named !== null && kindOf(named) === field.kind ? named : allFields().filter((each) => kindOf(each) === field.kind)[field.at];
+    };
+    const fire = (el) => ['input', 'change'].forEach((name) => el.dispatchEvent(new Event(name, { bubbles: true })));
+    const waits = (el, field) => (el.tagName === 'SELECT' || ticks(el)) && !field.sent && stateOf(el) === field.first && stateOf(el) !== field.value;`
+
+const LEFT = `function pageLeft(set) {
+    ${FIELD_KIND}
+    const counts = new Map();
+    const fields = [];
+    let gone = 0;
+    let others = 0;
+    for (const el of allFields()) {
+        const kind = kindOf(el);
+        const at = counts.get(kind) ?? 0;
+        counts.set(kind, at + 1);
+        if (el.type === 'password' || el.type === 'file') {
+            gone += el.value === '' ? 0 : 1;
+            continue;
+        }
+        if (['hidden', 'submit', 'button', 'reset', 'image'].includes(el.type)) continue;
+        const mine = set.find((each) => each.kind === kind && each.at === at && holds(el, each.value));
+        if (mine !== undefined) fields.push(mine);
+        else others += stateOf(el) === firstOf(el) || el.type === 'radio' && !el.checked ? 0 : 1;
+    }
+    const storage = location.origin === 'null' ? [] : Object.entries(sessionStorage);
+    return JSON.stringify({ origin: location.origin, path: location.pathname, storage, fields, gone, others, text: document.body?.innerText.length ?? 0, x: scrollX, y: scrollY });
+}`
+
+const STORED = `(function pageStored(left) {
+    if (window.top !== window || location.origin !== left.origin || sessionStorage.length > 0) return;
+    for (const [key, value] of left.storage) sessionStorage.setItem(key, value);
+})`
+
+const RETURNED = `async function pageReturned(text, touched) {
+    ${FIELD_KIND}
+    const left = text === '' ? { fields: [], gone: 0, others: 0 } : JSON.parse(text);
+    const same = location.origin === left.origin && location.pathname === left.path;
+    const placed = [];
+    let open = left.fields;
+    const put = (field) => {
+        const el = fieldOf(field);
+        if (el === undefined) return false;
+        if (el.tagName !== 'SELECT' && !ticks(el) && stateOf(el) === '') {
+            if (rich(el)) {
+                el.focus();
+                document.execCommand('insertText', false, field.value);
+            } else {
+                el.value = field.value;
+                fire(el);
+            }
+        }
+        placed.push([el, field]);
+        return true;
+    };
+    const from = performance.now() + ${QUIET_MS};
+    const until = from + ${SETTLE_MS};
+    let size = -1;
+    let since = 0;
+    while (performance.now() < until) {
+        await new Promise((done) => requestIdleCallback(done, { timeout: 200 }));
+        if (!same) break;
+        if (performance.now() >= from) open = open.filter((field) => !put(field));
+        scrollTo(left.x, left.y);
+        const now = document.body?.innerText.length ?? 0;
+        if (now !== size) since = performance.now();
+        size = now;
+        if (open.length === 0 && (size >= left.text * 0.9 || performance.now() - since > ${QUIET_MS})) break;
+        await new Promise((done) => setTimeout(done, 50));
+    }
+    await new Promise((done) => setTimeout(done, 50));
+    const back = placed.filter(([el, field]) => holds(el, field.value)).length;
+    const again = placed.filter(([el, field]) => waits(el, field)).length;
+    return { back, again, lost: open.length + placed.length - back - again + (touched ? left.others + left.gone : 0) };
+}`
+
+const AGAIN = `async function pageSetAgain(text) {
+    ${FIELD_KIND}
+    const set = [];
+    for (const field of JSON.parse(text).fields) {
+        const el = fieldOf(field);
+        if (el === undefined || !waits(el, field)) continue;
+        if (ticks(el)) {
+            el.click();
+        } else {
+            const wanted = el.multiple && field.value === '' ? [] : field.value.split('\\n');
+            for (const option of el.options) option.selected = wanted.includes(option.value);
+            fire(el);
+        }
+        set.push([el, field]);
+    }
+    await new Promise((done) => setTimeout(done, 50));
+    return set.filter(([el, field]) => stateOf(el) === field.value).length;
+}`
+
+type Left = { url: string, state: string }
+
+type Returned = { whole: bool, back: int, lost: int }
+
+function find(w: sessionShapes.World, tab: string): sessionShapes.Resting | null {
+  for (const each of w.resting) {
+    if (each.tab == tab) {
+      return each
+    }
+  }
+  return null
+}
+
+function forget(mut w: sessionShapes.World, tab: string) {
+  w.resting = w.resting.filter(each => each.tab != tab)
+}
+
+function leftBy(mut w: sessionShapes.World, h: int, target: string, typed: string): Left uses files, network, shell, clock, random, secrets
+  requires h >= 0 && h < w.holds.length
+{
+  const p = cdpPage.pageAt(w, h, target)
+  const url = p < 0 ? "" : w.holds[h].pages[p].url
+  if (p < 0 || !w.holds[h].connected || w.holds[h].pages[p].crashed) {
+    return { url, state: "" }
+  }
+  try {
+    if (!sessionShapes.isBrowserErrorPage(url)) {
+      return { url, state: wirecore.text(cdpPage.evaluate(w, h, target, cdpPage.mainFrame(w, h, p), "utility", LEFT, [cdpPage.value(typed)], true, clock.awake() + READ_MS), "value") }
+    }
+    const history = cdp.call(w, h, w.holds[h].pages[p].session, "Page.getNavigationHistory", "{}")
+    const entries = cdp.list(history, "entries")
+    const current = cdp.whole(history, "currentIndex")
+    return { url: current >= 0 && current < entries.length ? wirecore.text(entries[current], "url") : url, state: "" }
+  } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
+    return { url, state: "" }
+  }
+}
+
+function rest(mut w: sessionShapes.World, tab: string, reason: string) uses files, network, shell, clock, random, secrets {
+  const t = owners.activeSession(w, tab)
+  const h = t < 0 ? -1 : owners.holdOf(w, t)
+  if (h < 0 || !w.holds[h].comesBack || find(w, tab) != null) {
+    return
+  }
+  const target = w.tabs[t].target
+  const p = cdpPage.pageAt(w, h, target)
+  if (p < 0 || cdpPage.fromForm(w, h, p)) {
+    return
+  }
+  const left = leftBy(w, h, target, json.stringify(keptTabs.told(w, t, keptTabs.typedOf(w, tab))))
+  if (left.url == "") {
+    return
+  }
+  w.resting.push({
+    tab, page: target, url: left.url, state: left.state, persist: w.tabs[t].persist, touched: w.tabs[t].touched, emulation: w.holds[h].pages[p].emulation,
+    opened: { origin: w.holds[h].profileOrigin, headless: w.holds[h].headless, tab, births: w.holds[h].birthsAsked, downloads: w.holds[h].downloads, comesBack: true }, reason, bare: false, fault: null
+  })
+}
+
+function visit(mut w: sessionShapes.World, t: int, state: string, url: string, waitUntil: string, timeoutMs: int): cdpPage.Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
+  if (state == "") {
+    return sessionNavigation.firstNavigation(w, t, url, waitUntil, timeoutMs)
+  }
+  const id = w.holds[owners.holdOf(w, t)].id
+  const target = w.tabs[t].target
+  const h = cdp.hold(w, id)
+  const script = wirecore.text(cdp.call(w, h, w.holds[h].pages[cdpPage.pageAt(w, h, target)].session, "Page.addScriptToEvaluateOnNewDocument", `{"source":${wirecore.quote(`${STORED}(${state})`)}}`), "identifier")
+  try {
+    return sessionNavigation.firstNavigation(w, t, url, waitUntil, timeoutMs)
+  } finally {
+    const now = cdp.hold(w, id)
+    const p = now < 0 ? -1 : cdpPage.pageAt(w, now, target)
+    if (p >= 0) {
+      cdp.post(w, now, w.holds[now].pages[p].session, "Page.removeScriptToEvaluateOnNewDocument", `{"identifier":${wirecore.quote(script)}}`)
+    }
+  }
+}
+
+function returned(mut w: sessionShapes.World, t: int, state: string, touched: bool): Returned uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const h = owners.holdOf(w, t)
+  const p = h < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[t].target)
+  if (p < 0) {
+    return { whole: false, back: 0, lost: 0 }
+  }
+  const given = cdpPage.value(wirecore.quote(state))
+  try {
+    const got = wirecore.at(cdpPage.evaluate(w, h, w.tabs[t].target, cdpPage.mainFrame(w, h, p), "utility", RETURNED, [given, cdpPage.value(touched ? "true" : "false")], true, clock.awake() + READ_MS), "value")
+    keptTabs.resumed(w, t)
+    const again = cdp.whole(got, "again")
+    const held = again == 0 ? 0 : cdp.whole(cdpPage.evaluate(w, h, w.tabs[t].target, cdpPage.mainFrame(w, h, p), "utility", AGAIN, [given], true, clock.awake() + READ_MS), "value")
+    return { whole: state != "", back: cdp.whole(got, "back") + held, lost: cdp.whole(got, "lost") + again - held }
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    keptTabs.resumed(w, t)
+    return { whole: false, back: 0, lost: 0 }
+  }
+}

@@ -8,18 +8,14 @@ type ToolCapability = {
   units: string[],
   class: ToolClass,
   operations?: string[],
-  execution?: { kind: string, representation: "full-execution-owner" | "external-projection" | "child-execution" },
-  transaction?: { kind: string, receipts: bool },
+  execution?: { kind: string },
+  transaction?: { kind: string },
   evidence?: string[],
-  resources?: string[],
-  preview?: bool,
-  cancellation: "cooperative" | "kill" | "not-applicable",
   latency: ToolLatency,
-  gate?: string,
   conditions?: string[],
 }
 
-type CapabilityValidation = { ok: bool, problems: string[] }
+type CapabilityValidation = { ok: bool }
 
 const EVIDENCE = ["change", "execution", "check", "artifact"]
 
@@ -65,5 +61,5 @@ function validateToolCapability(c: ToolCapability): CapabilityValidation {
   if (evidence != null && evidence.some(e => !EVIDENCE.includes(e))) {
     problems.push("evidence entries must be change|execution|check|artifact")
   }
-  return { ok: problems.length == 0, problems }
+  return { ok: problems.length == 0 }
 }

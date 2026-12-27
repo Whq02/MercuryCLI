@@ -3,12 +3,12 @@ function getPromptCachingEnabled(model: string): bool uses shell, files {
     return false
   }
   if (!flagRegistry.flagEnabled("MERCURY_PROMPT_CACHING_SONNET")) {
-    if (model == engineModel.getDefaultSonnetModel()) {
+    if (model == modelNames.getDefaultSonnetModel()) {
       return false
     }
   }
   if (!flagRegistry.flagEnabled("MERCURY_PROMPT_CACHING_OPUS")) {
-    if (model == engineModel.getDefaultOpusModel()) {
+    if (model == modelNames.getDefaultOpusModel()) {
       return false
     }
   }
@@ -17,9 +17,7 @@ function getPromptCachingEnabled(model: string): bool uses shell, files {
 
 const CACHE_CONTROL: dialog.CacheControl = { type: "ephemeral" }
 
-function headCacheControl(): dialog.CacheControl uses shell {
-  return providers.isFirstPartyAnthropicBaseUrl() ? { type: "ephemeral", ttl: "1h" } : CACHE_CONTROL
-}
+const HOUR_CACHE_CONTROL: dialog.CacheControl = { type: "ephemeral", ttl: "1h" }
 
 function getAPIMetadata(road: anthropicClient.Road): string uses files, shell, random {
   let user: Map<string, json.Value> = new Map()
@@ -39,7 +37,7 @@ function verifyApiKey(apiKey: string, isNonInteractiveSession: bool): bool uses 
     return true
   }
   const util = utilityModel.utilityCallFor(engineModel.getEngineModel(), false)
-  const model = engineModel.normalizeModelStringForAPI(routeLaw.declaredRouteOf(util.model) == "anthropic" ? util.model : engineModel.getDefaultSonnetModel())
+  const model = engineModel.normalizeModelStringForAPI(routeLaw.declaredRouteOf(util.model) == "anthropic" ? util.model : modelNames.getDefaultSonnetModel())
   const target = route.resolve("anthropic", model)
   if (target == null) {
     fail KeyCheckFailed { message: `no Anthropic road serves ${model}` }

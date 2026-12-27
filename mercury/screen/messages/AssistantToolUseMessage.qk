@@ -16,21 +16,21 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   if (call.kind != "call") {
     return []
   }
-  const input = toolViewsRegistry.parsed(call.text)
+  const result = use.result
+  const resolved = result != null && result.kind == "result"
+  const missed = ToolRowLead.missed(result)
+  const rawResult: json.Value = result != null && result.kind == "result" ? result.toolUseResult ?? null : null
+  const input = toolViewsLsp.placed(call.name, wirecore.parse(call.text), rawResult)
   const displayName = toolViewsRegistry.userFacingName(call.name, input)
   if (displayName == "") {
     return []
   }
-  const result = use.result
-  const resolved = result != null && result.kind == "result"
-  const errored = ToolRowLead.stopped(result)
-  const rawResult: json.Value = result != null && result.kind == "result" ? result.toolUseResult ?? null : null
-  const showCompactMeta = resolved && !errored && !verbose && rawResult != null
+  const showCompactMeta = resolved && !missed && !verbose && rawResult != null
   const target = toolViewsRegistry.renderToolUseMessage(call.name, input, verbose)
   if (target == null) {
     return []
   }
-  const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, errored, false))
+  const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.stopped(result))
   const settled = showCompactMeta ? toolViewsRegistry.settledToolUseHead(call.name, input, rawResult) : null
   const nameStyle: style.Style = { ...style.plain(), bold: true }
   let head = style.paint(settled != null ? settled.verb : displayName, nameStyle)
@@ -57,7 +57,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   if (settled != null && settled.note != "") {
     editMeta += ThemedText.dimColor(itemGap.GAP) + settled.note
   }
-  const invalidInput = errored && !verbose && result != null && toolErrors.isSchemaValidationRefusal(call.name, dialog.textOf(result))
+  const invalidInput = missed && !verbose && result != null && toolErrors.isSchemaValidationRefusal(call.name, dialog.textOf(result))
   const summary = invalidInput ? "  invalid input" : showCompactMeta ? toolResultSummary.summarizeToolResult(call.name, rawResult, input) : ""
   const summaryWidth = wrap.width(summary)
   const showInlineSummary = summary != "" && summaryWidth <= INLINE_SUMMARY_MAX_CELLS && HEAD_RESERVATION_CELLS + 1 + summaryWidth <= width

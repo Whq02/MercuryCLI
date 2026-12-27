@@ -1,7 +1,10 @@
 const PATH = "/phone/push"
 const RECENT_MUTE_REQUESTS = 200
+const A_LOOK_SHOWS_AFTER_MS = 1000
+const A_LOOK_SHOWS_WITHIN_MS = 5000
+const GOES_ON_WITHIN_MS = 10000
 
-type Pending = { device: string, notice: webPush.Notice }
+type Pending = { device: string, notice: webPush.Notice, at: clock.Mark, stop: int | null }
 
 let sending: Map<string, Pending> = new Map()
 let busy: string[] = []
@@ -81,6 +84,12 @@ function mutedOf(device: string): string[] uses files, shell {
   return pairing.saved().find(phone => phone.device == device)?.muted ?? []
 }
 
+function muted(): Map<string, string[]> uses files, shell {
+  let out: Map<string, string[]> = new Map()
+  for (const phone of pairing.saved()) out.set(phone.device, phone.muted)
+  return out
+}
+
 function mutedAt(row: json.Value): bool {
   const value = wirecore.at(row, "muted")
   return value != null && value.kind == "bool" && value.bool
@@ -94,8 +103,8 @@ function setMute(from: machine.Conn, op: string, chat: string, muted: bool) uses
     machine.receipt(from.id, op, { kind: "map", map: { to: str("refused"), why: str("no_such_chat") } })
     return
   }
-  const id = numerals.hex(shash256.digest(op.bytes()))
-  const requests = wireSession.blocksOf(phone.muteRequests ?? null)
+  const id = numerals.hex(shash256.digestText(op))
+  const requests = jsonvalue.listOf(phone.muteRequests ?? null)
   const prior = requests.find(item => wirecore.text(item, "id") == id)
   if (prior != null && (wirecore.text(prior, "chat") != chat || mutedAt(prior) != muted)) {
     machine.receipt(from.id, op, { kind: "map", map: { to: str("not_delivered"), words: str("This request already changed a notification setting.") } })
@@ -147,20 +156,6 @@ door function delivered(id: int) {
   finished.push(id)
 }
 
-door function settledTokens(): int[] {
-  let out: int[] = []
-  for (const id of finished) {
-    const token = running.get(id)
-    if (token == null) {
-      continue
-    }
-    out.push(token)
-    running.delete(id)
-  }
-  finished = []
-  return out
-}
-
 door function reapedSend(token: int) uses files, shell, screen, network, clock, random, secrets {
   const job: Job<int> | null = jobs.taken(token)
   if (job == null) {
@@ -173,10 +168,43 @@ door function reapedSend(token: int) uses files, shell, screen, network, clock, 
   }
 }
 
-function reap() uses files, shell, screen, network, clock, random, secrets {
-  for (const token of settledTokens()) {
-    reapedSend(token)
+function hasSeen(pending: Pending): bool uses clock {
+  const { device, notice, at } = pending
+  while (true) {
+    const ticket = jobs.signal()
+    const seenFrom = at + A_LOOK_SHOWS_AFTER_MS
+    const looks = machine.looksOf(device, ticket).filter(one => chatWatch.watchedBy(one.id) == notice.chat && (one.hiddenAt ?? seenFrom) >= seenFrom)
+    if (looks.some(one => one.heardAt >= seenFrom)) {
+      return true
+    }
+    const left = A_LOOK_SHOWS_WITHIN_MS - (clock.mark() - at)
+    if (looks.length == 0 || left <= 0) {
+      return false
+    }
+    clock.wait(ticket, left)
   }
+  return false
+}
+
+door function outdated(key: string, ticket: int): bool {
+  jobs.heeds(ticket)
+  return closing || sending.has(key)
+}
+
+function goesOn(key: string, pending: Pending): bool uses files, shell, clock, random {
+  const { notice, at, stop } = pending
+  while (stop != null) {
+    const ticket = jobs.signal()
+    if (outdated(key, ticket)) {
+      return true
+    }
+    const left = GOES_ON_WITHIN_MS - (clock.mark() - at)
+    if (left <= 0) {
+      return chatWatch.endingNow(notice.chat) != stop
+    }
+    clock.wait(ticket, left)
+  }
+  return false
 }
 
 function deliver(key: string, id: int): int uses files, shell, screen, network, clock, random {
@@ -186,7 +214,7 @@ function deliver(key: string, id: int): int uses files, shell, screen, network, 
     const phone = pairing.saved().find(row => row.device == pending.device)
     const push = phone?.push ?? null
     const to = push == null ? null : webPush.subscriptionOf(push)
-    if (phone != null && to != null && !phone.muted.includes(pending.notice.chat)) {
+    if (phone != null && to != null && !phone.muted.includes(pending.notice.chat) && !hasSeen(pending) && !goesOn(key, pending)) {
       const outcome = webPush.send(door.folderOf(), to, pending.notice)
       if (outcome == "gone") {
         replace(phone.device, null)
@@ -201,20 +229,26 @@ function deliver(key: string, id: int): int uses files, shell, screen, network, 
   return id
 }
 
+function wanted(): bool {
+  return pairing.saved().some(phone => phone.push != null)
+}
+
 function onAsk(ask: chatLog.LiveAsk) uses files, shell, screen, network, clock, random {
-  publish(ask.chat, ask.id, ask.expires)
+  publish(ask.chat, ask.id, false, ask.expires, noticeWords.asked(ask), null)
 }
 
 function onReply(chat: string) uses files, shell, screen, network, clock, random {
-  publish(chat, "", null)
+  const finished = chatWatch.finished(chat)
+  const ended = chatWatch.facts(chat)?.ended ?? null
+  publish(chat, "", finished?.pictured ?? false, null, noticeWords.stopped(ended) ?? noticeWords.plain(finished?.replied ?? ""), ended?.status == "interrupted" ? ended.n : null)
 }
 
-function publish(chat: string, ask: string, expires: string | null) uses files, shell, screen, network, clock, random {
+function publish(chat: string, ask: string, picture: bool, expires: string | null, body: string, stop: int | null) uses files, shell, screen, network, clock, random {
   if (isClosing()) return
-  const notice: webPush.Notice = { chat, ask, expires, path: directory.noticePath(chat) }
+  const notice: webPush.Notice = { chat, ask, picture, title: noticeWords.title(directory.noticeTitle(chat)), body, expires, path: directory.noticePath(chat) }
   for (const phone of pairing.saved()) {
     if (phone.push == null || phone.muted.includes(chat)) continue
     const key = `${phone.device}:${chat}`
-    if (queued(key, { device: phone.device, notice })) spawnDelivery(key)
+    if (queued(key, { device: phone.device, notice, at: clock.mark(), stop })) spawnDelivery(key)
   }
 }

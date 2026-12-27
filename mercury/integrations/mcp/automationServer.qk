@@ -69,20 +69,6 @@ function capabilities(): json.Value {
   return jsonvalue.map(caps)
 }
 
-function typeName(value: json.Value): string {
-  if (value == null) {
-    return "null"
-  }
-  switch (value.kind) {
-    case "string": return "string"
-    case "int": return "number"
-    case "decimal": return "number"
-    case "bool": return "boolean"
-    case "list": return "array"
-  }
-  return "object"
-}
-
 function fieldIssue(field: Field, value: json.Value): string {
   if (field.kind == "mode") {
     if (value != null && value.kind == "string" && MODES.includes(value.string)) {
@@ -92,7 +78,7 @@ function fieldIssue(field: Field, value: json.Value): string {
   }
   if (field.kind == "int") {
     if (value == null || value.kind != "int" && value.kind != "decimal") {
-      return `Invalid input: expected number, received ${typeName(value)}`
+      return `Invalid input: expected number, received ${jsonvalue.kindName(value)}`
     }
     if (value.kind != "int") {
       return "Invalid input: expected int, received number"
@@ -106,7 +92,7 @@ function fieldIssue(field: Field, value: json.Value): string {
     return ""
   }
   if (value == null || value.kind != "string") {
-    return `Invalid input: expected string, received ${typeName(value)}`
+    return `Invalid input: expected string, received ${jsonvalue.kindName(value)}`
   }
   if (field.kind == "uuid") {
     return automationAccess.isUuid(value.string) ? "" : "Invalid UUID"
@@ -238,7 +224,7 @@ function call(s: Server, params: json.Value, callKey: string): Served uses files
     issue.set("expected", jsonvalue.text("record"))
     issue.set("code", jsonvalue.text("invalid_type"))
     issue.set("path", { kind: "list", list: [jsonvalue.text("params"), jsonvalue.text("arguments")] })
-    issue.set("message", jsonvalue.text(`Invalid input: expected record, received ${typeName(raw)}`))
+    issue.set("message", jsonvalue.text(`Invalid input: expected record, received ${jsonvalue.kindName(raw)}`))
     return errorOf(-32602, `Invalid tools/call request: ${json.stringify({ kind: "list", list: [jsonvalue.map(issue)] }, 2)}`, null, 200)
   }
   const args: Map<string, json.Value> = raw != null && raw.kind == "map" ? raw.map : new Map()
@@ -343,23 +329,8 @@ function envelopeIssue(params: json.Value): Served | null {
   return null
 }
 
-const CACHEABLE = ["tools/list", "prompts/list", "resources/list", "resources/templates/list", "resources/read", "server/discover"]
-
 function stamped(served: Served, method: string): Served {
-  const result = served.result
-  if (result == null || result.kind != "map") {
-    return served
-  }
-  let fields = result.map
-  fields.set("resultType", jsonvalue.text("complete"))
-  if (CACHEABLE.includes(method)) {
-    fields.set("ttlMs", { kind: "int", int: 0 })
-    fields.set("cacheScope", jsonvalue.text("private"))
-  }
-  let meta: Map<string, json.Value> = new Map()
-  meta.set(mcpServer.SERVER_INFO_META_KEY, serverInfo())
-  fields.set("_meta", jsonvalue.map(meta))
-  return { result: jsonvalue.map(fields), error: null, status: served.status }
+  return served.result == null ? served : { ...served, result: mcpServer.completed(served.result, method, serverInfo()) }
 }
 
 function initialized(params: json.Value): json.Value {

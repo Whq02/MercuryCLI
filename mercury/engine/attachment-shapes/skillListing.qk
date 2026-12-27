@@ -34,8 +34,9 @@ function getSkillListingAttachments(commands: loadSkillsDir.Skill[], sentNames: 
   let nameOnly = 0
   let withheld = 0
   if (added.length > 0) {
-    const formatted = skillListingFormat.formatCommandsWithinBudgetDetailed(added, factsCapabilities.getContextWindowForModel(model))
-    content = formatted.content
+    const byName = added.filter(skill => seat != "" && skillListingFormat.isBundled(skill))
+    const formatted = skillListingFormat.formatCommandsWithinBudgetDetailed(added.filter(skill => seat == "" || !skillListingFormat.isBundled(skill)), factsCapabilities.getContextWindowForModel(model))
+    content = [formatted.content, byName.map(skill => skill.name).join(", ")].filter(lines => lines != "").join("\n")
     truncated = formatted.truncated
     budgetChars = formatted.budgetChars
     nameOnly = formatted.nameOnly

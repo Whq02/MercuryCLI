@@ -1,0 +1,173 @@
+const SKILL_CALL = "\"name\":\"Skill\""
+const ROWS_TO_ITS_TEXT = 8
+const OPENS_A_FILE = ["Read", "Edit", "Write"]
+
+type Used = { name: string, text: string }
+
+type Uses = { chat: Used[], turn: Used[] }
+
+function inRecord(record: string): Uses uses files, clock {
+  const places = resumeSnapshot.marks(record).skills catch {
+    return { chat: [], turn: [] }
+  }
+  let chat: Used[] = []
+  let turn: Used[] = []
+  const began = places.length == 0 ? 0 : turnBegan(record)
+  for (let i = 0; i + 1 < places.length; i += 2) {
+    const used = usedAt(record, places[i])
+    if (used == null) {
+      continue
+    }
+    chat.push(used)
+    if (places[i] >= began) {
+      turn.push(used)
+    }
+  }
+  return { chat, turn }
+}
+
+function usedAt(record: string, at: int): Used | null uses files, clock {
+  try {
+    let rows = recordLines.over(record, at, recordLines.finished(record))
+    const row = wirecore.parse(recordLines.next(rows)?.text ?? "")
+    const started = wirecore.at(wirecore.at(row, "annotations"), "toolUseResult")
+    const typed = text.extractTag(wirecore.text(wirecore.at(row, "payload"), "content"), messageTags.COMMAND_NAME_TAG)
+    const name = typed ?? (wirecore.text(started, "status") == "" ? wirecore.text(started, "commandName") : "")
+    if (name == "") {
+      return null
+    }
+    const id = wirecore.text(row, "recordId")
+    for (let i = 0; i < ROWS_TO_ITS_TEXT; i += 1) {
+      const next = wirecore.parse(recordLines.next(rows)?.text ?? "")
+      if (wirecore.text(next, "parentId") == id && jsonvalue.isTrue(wirecore.at(wirecore.at(next, "annotations"), "isMeta"))) {
+        return { name: skillCall.normalizeSkillName(name), text: wirecore.text(wirecore.at(next, "payload"), "content") }
+      }
+    }
+    return { name: skillCall.normalizeSkillName(name), text: "" }
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function turnBegan(record: string): int uses files, clock {
+  try {
+    let rows = recordLines.backwards(record, 0, recordLines.finished(record))
+    for (let row = recordLines.next(rows); row != null; row = recordLines.next(rows)) {
+      const told = transcriptDecode.head(row.text)
+      if (told.kind == "session-meta" && told.named == "turn-start" && !restartCarry.takesTheTurnUp(row.text) && !restartCarry.continuesTheTurn(row.text)) {
+        return row.at
+      }
+    }
+    return recordLines.size(record)
+  } catch (e: files.NotFound | files.Denied) {
+    return 0
+  }
+}
+
+function inSeat(file: string): Uses uses files {
+  let chat: Used[] = []
+  let turn: Used[] = []
+  if (!crewmateTranscriptReader.recordHolds(file, SKILL_CALL)) {
+    return { chat, turn }
+  }
+  let called: Map<string, string> = new Map()
+  let answered = false
+  try {
+    for (const line of files.lines(file)) {
+      if (chat.length == 0 && called.size == 0 && !line.includes(SKILL_CALL)) {
+        continue
+      }
+      const said = transcriptUsage.turn(wirecore.parse(line))
+      if (said == null) {
+        continue
+      }
+      if (said.role == "assistant") {
+        answered = !said.parts.some(part => part.kind == "call")
+      } else if (answered && !crewmateTranscriptReader.recordOnly(said) && !ladder.isFoldCapsule(said) && !restartCarry.goesOnBy(said)) {
+        turn = []
+        answered = false
+      }
+      for (let i = 0; i < said.parts.length; i += 1) {
+        const part = said.parts[i]
+        if (part.kind == "call" && part.name == "Skill") {
+          called.set(part.id, skillCall.normalizeSkillName(wirecore.text(wirecore.parse(part.text), "skill")))
+        }
+        const name = part.kind == "result" ? called.get(part.id) : null
+        if (part.kind != "result" || name == null) {
+          continue
+        }
+        called.delete(part.id)
+        if (part.failed) {
+          continue
+        }
+        const its = said.parts.slice(i).find(each => each.kind == "text" && each.meta == true && !each.text.startsWith("<system-reminder>"))
+        const used = { name, text: its == null ? "" : dialog.textOf(its) }
+        chat.push(used)
+        turn.push(used)
+      }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return { chat, turn }
+  }
+  return { chat, turn }
+}
+
+function broughtByFiles(seat: string, history: dialog.Turn[]) uses files, shell {
+  let asked: Map<string, string> = new Map()
+  let opened: Set<string> = new Set(seat == "" ? fileHistory.trackedFiles().map(key => fileHistory.maybeExpandFilePath(key)) : [])
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && OPENS_A_FILE.includes(part.name)) {
+        asked.set(part.id, wirecore.text(wirecore.parse(part.text), "file_path"))
+      } else if (part.kind == "result" && !part.failed) {
+        opened.add(asked.get(part.id) ?? "")
+      }
+    }
+  }
+  opened.delete("")
+  if (opened.size == 0) {
+    return
+  }
+  loadSkillsDir.getSkillDirCommands(filesCwd.getOriginalCwd())
+  loadSkillsDir.discoverSkillsForPaths([...opened], filesCwd.getCwd(seat))
+}
+
+function skillOf(used: Used, skills: loadSkillsDir.Skill[]): loadSkillsDir.Skill | null {
+  const skill = skillCall.findCommand(used.name, skills)
+  return skill == null || skill.context == "fork" ? null : skill
+}
+
+function comeBack(seat: string, uses: Uses) uses files, shell, clock, random {
+  const skills = uses.chat.length == 0 ? [] : loadSkillsDir.skillCommands(filesCwd.getOriginalCwd())
+  for (const used of uses.chat) {
+    const skill = skillOf(used, skills)
+    if (skill == null) {
+      continue
+    }
+    if (skill.hooks != null && skill.skillRoot != "") {
+      sessionHooks.registerSkillHooks(hookFire.scopeOf(seat), skill.hooks, skill.name, skill.skillRoot)
+    }
+    if (used.text != "") {
+      processState.addInvokedSkill(skill.name, skill.source != "" ? skill.source : skill.name, used.text, seat == "" ? null : crew.agentOf(seat))
+    }
+  }
+}
+
+function turnGoesOn(seat: string, uses: Uses, model: string, words: string) uses files, shell, secrets {
+  const skills = uses.turn.length == 0 ? [] : loadSkillsDir.skillCommands(filesCwd.getOriginalCwd())
+  let effect: skillTurn.Effect | null = null
+  for (const used of uses.turn) {
+    const skill = skillOf(used, skills)
+    if (skill == null) {
+      continue
+    }
+    const own = skillTurn.resolve(skill, model) catch (e: tools.Refused) {
+      continue
+    }
+    effect = skillTurn.joined(effect, own)
+  }
+  if (effect == null) {
+    return
+  }
+  skillTurn.stage(seat, effect, [words])
+}

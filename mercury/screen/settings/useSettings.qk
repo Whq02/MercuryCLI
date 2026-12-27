@@ -1,3 +1,0 @@
-function useSettings(): json.Value uses files, shell {
-  return settings.getInitialSettings()
-}

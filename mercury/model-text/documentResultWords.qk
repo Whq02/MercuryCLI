@@ -39,7 +39,7 @@ const DOCUMENT_PRINT_HALTED: resultText.Pair = { today: "This operation was abor
 
 const DOCUMENT_PRINT_TIMEOUT: resultText.Pair = { today: "Navigation timeout of 30000 ms exceeded", text: "Navigation exceeded the 30000 ms timeout." }
 
-const DOCUMENT_READER_NO_RESULT: resultText.Pair = { today: "Document reader ended without a result.", text: "The document reader returned no result." }
+const DOCUMENT_READER_NO_RESULT = "The document reader returned no result."
 
 const DOCUMENT_REQUIRES_OUTPUT: resultText.Pair = { today: "Document requires output", text: "Pass \`output\` to Document." }
 

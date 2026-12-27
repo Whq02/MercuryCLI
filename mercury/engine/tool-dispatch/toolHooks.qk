@@ -1,12 +1,14 @@
-const DECIDERS = ["rule", "mode", "hook", "operator", "safety", "other"]
-
 type HookPermissionOutcome = { behavior: "allow" | "ask" | "deny", message: string, names: string }
 
-sealed type Cleared = { paths: string[] }
+sealed type Heard = { program?: tool.ProgramCall, recorded?: tool.RecordedCall, granted?: string[], id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], leftOut?: string[] }
+
+sealed type Cleared = { seat: string | null, places: Map<string, string> } for files, durablePublish.durableAtomicPublish, durablePublish.durableAtomicPublishSync, fileStore.publishAtomic, fileStore.publishAtomicSync, filesFile.writeFileAndFlushAtomically in "mercury/tools" except OWN_FILES
 
 type Landing = { path: string, input: json.Value, lands: string, fresh: bool }
 
-type OpenCall = { tool: string, input: json.Value, mode: string, guarded: bool, judged: string[], landings: Landing[], ran: hookFire.HookFireResult[] }
+type Look = { places: Map<string, string>, asks: Map<string, permissions.PermissionResult> }
+
+type OpenCall = { tool: string, input: json.Value, mode: string, guarded: bool, judged: string[], landings: Landing[], ran: hookFire.HookFireResult[], looks: Map<string, Look>, allowed: string[], commands: string[], inside: bashPermissions.StartedCommand[] }
 
 type Proof = { cleared: Cleared | null, unjudged: string[] }
 
@@ -47,6 +49,116 @@ door function landing(seat: string, id: string, landings: Landing[]) {
   openCalls.set(callKey(seat, id), { ...call, judged: call.judged.concat(landings.map(landing => landing.path)), landings: before.concat(landings) })
 }
 
+door function judging(seat: string, id: string): string {
+  const key = callKey(seat, id)
+  const call = openCalls.get(key)
+  if (call == null) {
+    return ""
+  }
+  let looks = call.looks
+  const judgement = `${key}\u{0}${looks.size}`
+  looks.set(judgement, { places: new Map(), asks: new Map() })
+  openCalls.set(key, { ...call, looks })
+  return judgement
+}
+
+function callOf(judgement: string): string {
+  return judgement.slice(0, judgement.lastIndexOf("\u{0}"))
+}
+
+door function seenAt(judgement: string, path: string, place: string) {
+  const call = openCalls.get(callOf(judgement))
+  const look = call?.looks.get(judgement)
+  if (call == null || look == null) {
+    return
+  }
+  let looks = call.looks
+  let places = look.places
+  const had = places.get(path)
+  places.set(path, had == null || had == place ? place : "")
+  looks.set(judgement, { ...look, places })
+  openCalls.set(callOf(judgement), { ...call, looks })
+}
+
+door function judgedAt(judgement: string, path: string, decision: permissions.PermissionResult) {
+  const call = openCalls.get(callOf(judgement))
+  const look = call?.looks.get(judgement)
+  if (call == null || look == null) {
+    return
+  }
+  let looks = call.looks
+  let asks = look.asks
+  if (decision.behavior == "ask") {
+    asks.set(path, decision)
+  } else {
+    asks.delete(path)
+  }
+  looks.set(judgement, { ...look, asks })
+  openCalls.set(callOf(judgement), { ...call, looks })
+}
+
+door function placed(judgement: string): bool {
+  const call = openCalls.get(callOf(judgement))
+  return call == null || (call.looks.get(judgement)?.places.size ?? 0) > 0
+}
+
+door function asksOf(judgement: string): Map<string, permissions.PermissionResult> {
+  return openCalls.get(callOf(judgement))?.looks.get(judgement)?.asks ?? new Map()
+}
+
+function worded(judgement: string): bool {
+  return asksOf(judgement).values().some(ask => ask.decisionReason != null)
+}
+
+door function allowedBy(seat: string, id: string, judgement: string) {
+  const call = openCalls.get(callKey(seat, id))
+  if (call == null) {
+    return
+  }
+  openCalls.set(callKey(seat, id), { ...call, allowed: [judgement, ...call.allowed] })
+}
+
+door function heldPlace(seat: string, id: string, path: string): string | null {
+  const call = openCalls.get(callKey(seat, id))
+  for (const judgement of call?.allowed ?? []) {
+    const place = call?.looks.get(judgement)?.places.get(path)
+    if (place == null) {
+      continue
+    }
+    return place
+  }
+  return null
+}
+
+door function heardNow(seat: string, id: string, commands: bashPermissions.StartedCommand[]) {
+  const call = openCalls.get(callKey(seat, id))
+  if (call == null) {
+    return
+  }
+  openCalls.set(callKey(seat, id), { ...call, commands: call.commands.concat(commands.map(one => one.command)), inside: call.inside.concat(commands) })
+}
+
+door function sameCommand(seat: string, id: string, command: string) {
+  const call = openCalls.get(callKey(seat, id))
+  if (call == null) {
+    return
+  }
+  openCalls.set(callKey(seat, id), { ...call, commands: call.commands.concat([command]) })
+}
+
+function leavingOut(use: Heard, without: tool.LeftOut): Heard {
+  sameCommand(use.seat, use.id, without.line)
+  return { ...use, leftOut: without.names }
+}
+
+door function sameLine(judgement: string, heard: string, instead: string) {
+  const call = openCalls.get(callOf(judgement))
+  if (call == null || heard == instead || !call.commands.includes(heard)) {
+    return
+  }
+  openCalls.set(callOf(judgement), { ...call, commands: call.commands.concat([instead]) })
+}
+
 ring(256) let notifiedUnread: string[] = []
 
 door function firstNotice(key: string): bool {
@@ -62,6 +174,11 @@ function unreadHookSettings(scope: sessionHooks.HookScope, settings: hooksConfig
   for (const unread of settings.unreadErrors) {
     if (firstNotice(`${scope.sessionId}\n${unread.path}`)) {
       lines.push(`hook settings at ${unread.path} could not be read (${unread.error}), so no hook runs \u{2014} fix the file to bring them back`)
+    }
+  }
+  for (const fault of settings.faults) {
+    if (firstNotice(`${scope.sessionId}\n${fault}`)) {
+      lines.push(`hook settings at ${fault}`)
     }
   }
   return lines
@@ -92,9 +209,11 @@ function runToolHooks(callId: string, prepared: hookFire.PreparedHooks): hookFir
   if (names.length == 0) return hookFire.runPrepared(prepared)
   const sinceMs = clock.now()
   publishWait(callId, { event: prepared.event, names, sinceMs, timeoutS }, sinceMs)
-  const result = hookFire.runPrepared(prepared)
-  publishWait(callId, null, clock.now())
-  return result
+  try {
+    return hookFire.runPrepared(prepared)
+  } finally {
+    publishWait(callId, null, clock.now())
+  }
 }
 
 function stands(path: string): bool uses files {
@@ -102,13 +221,13 @@ function stands(path: string): bool uses files {
   return found.ok && found.value.kind == "file"
 }
 
-function toWrite(written: writtenFiles.File[]): hookMatching.Written[] uses files {
-  return written.map(file => ({ path: file.path, input: file.input, fresh: !folders.exists(file.path) }))
+function toWrite(written: writtenFiles.File[]): hookMatching.Written[] uses files, shell {
+  return written.map(file => ({ path: file.path, input: file.input, fresh: !otherComputer.closed(file.path) && !folders.exists(file.path) }))
 }
 
 type Before = { result: hookFire.HookFireResult, guarded: bool, judged: string[] }
 
-function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: string, permissionMode: string): Before uses files, shell, clock, random, screen, network, secrets {
+function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: string, permissionMode: string, started: bashPermissions.StartedCommand[]): Before uses files, shell, clock, random, screen, network, secrets {
   const scope = hookFire.scopeOf(seat)
   const settings = hooksConfigSnapshot.hooksSnapshotForCall()
   for (const line of unreadHookSettings(scope, settings)) {
@@ -122,11 +241,11 @@ function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: 
   const guarded = hookFire.guardsFiles("tool.before", tool, options, settings)
   const writes = toolList.writesOf(tool)
   const written = guarded && writes.kind == "named" ? toWrite(writes.of(input, seat)) : []
-  const result = runToolHooks(callId, hookFire.prepareHooks("tool.before", fields, options, settings, written))
+  const result = runToolHooks(callId, hookFire.prepareHooks("tool.before", fields, options, settings, written, started))
   return { result, guarded, judged: written.map(file => file.path) }
 }
 
-function proofFor(seat: string, id: string, paths: string[]): Proof uses files {
+function proofFor(seat: string, id: string, paths: string[], moved: string[] = []): Proof uses files, shell, clock, random, screen {
   const call = openCall(seat, id)
   if (call == null) {
     return { cleared: null, unjudged: paths }
@@ -135,11 +254,138 @@ function proofFor(seat: string, id: string, paths: string[]): Proof uses files {
   if (unjudged.length > 0) {
     return { cleared: null, unjudged }
   }
+  const written = paths.concat(moved)
+  const left = written.filter(path => standing(seat, id, path) == null)
+  const judgement = judging(seat, id)
+  if (!free(call.tool, left, { ...skillTurn.permissionContext(seat), judgement }, seat)) {
+    return { cleared: null, unjudged: left }
+  }
+  allowedBy(seat, id, judgement)
   landing(seat, id, paths.map(path => ({ path, input: null, lands: path, fresh: !folders.exists(path) })))
-  return { cleared: { paths }, unjudged: [] }
+  return { cleared: { seat, places: placesAt(seat, id, written.map(writtenFiles.file)) }, unjudged: [] }
+}
+
+function free(tool: string, paths: string[], context: permissions.ToolPermissionContext, seat: string): bool uses files, shell, clock, random, screen {
+  const verdict = verdictOn(tool, paths, context, seat)
+  return verdict.behavior == "allow" || verdict.behavior == "ask" && verdict.decisionReason == null
+}
+
+function standing(seat: string, id: string, path: string): string | null uses files, shell {
+  return heldPlace(seat, id, filesPath.expandPath(path, filesCwd.getCwd(seat)))
+}
+
+function placesAt(seat: string, id: string, written: writtenFiles.File[]): Map<string, string> uses files, shell {
+  let places: Map<string, string> = new Map()
+  for (const file of written) {
+    places.set(file.lands, standing(seat, id, file.path) ?? "")
+  }
+  return places
+}
+
+type Word = { reason: permissions.PermissionDecisionReason, files: string[] }
+
+function wordLine(word: Word): string uses files, shell {
+  const { reason, files } = word
+  switch (reason.type) {
+    case "rule":
+      return ruleReason.ruleSentence(`Editing ${prompts.someFiles(files)}`, "ask", reason.rule)
+    case "safetyCheck":
+      return reason.reason
+    case "workingDir":
+    case "other":
+      return `${prompts.someFiles(files)}: ${reason.reason}`
+    default:
+      return prompts.someFiles(files)
+  }
+}
+
+function withWords(own: permissions.PermissionResult, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell {
+  const said = json.stringify(own.decisionReason)
+  const cwd = filesCwd.getCwd(seat)
+  let words: Map<string, Word> = new Map()
+  for (const [path, ask] of asksOf(context.judgement ?? "")) {
+    const reason = ask.decisionReason
+    if (reason == null) {
+      continue
+    }
+    const key = json.stringify(reason)
+    words.set(key, { reason, files: (words.get(key)?.files ?? []).concat([filesPath.toRelativePath(path, cwd)]) })
+  }
+  if (words.keys().every(key => key == said)) {
+    return own
+  }
+  const lines = words.values().map(wordLine)
+  const message = own.message == "" ? lines.join("\n") : `${own.message}\n${lines.join("\n")}`
+  const { reason, files } = words.values()[0]
+  if (words.size == 1 && reason.type != "safetyCheck") {
+    return { ...own, behavior: "ask", message, decisionReason: reason.type == "rule" ? { ...reason, files } : { type: "workingDir", reason: lines[0] } }
+  }
+  const operatorOnly = words.values().some(word => word.reason.type == "rule" || word.reason.type == "safetyCheck" && word.reason.operatorOnly)
+  return { ...own, behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: lines.join("\n"), operatorOnly } }
+}
+
+function deniedAmong(tool: string, paths: string[], context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+  for (const path of paths) {
+    const decision = judgedWrite({ name: tool, path, seat }, null, context)
+    if (decision.behavior == "deny") {
+      return paths.length == 1 ? decision : { ...decision, message: prompts.hookRefusedFiles(decision.message) }
+    }
+  }
+  return null
+}
+
+function withFiles(tool: string, own: permissions.PermissionResult, given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets {
+  const writes = toolList.writesOf(tool)
+  const judgement = context.judgement ?? ""
+  if (own.behavior == "deny" || judgement == "" || writes.kind != "named") {
+    return own
+  }
+  return (placed(judgement) ? null : deniedAmong(tool, writes.of(given, seat).map(file => file.path), context, seat)) ?? withWords(own, context, seat)
+}
+
+function verdictOn(tool: string, paths: string[], context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  return deniedAmong(tool, paths, context, seat) ?? withWords({ behavior: context.mode == "flow" ? "ask" : "allow", message: "" }, context, seat)
+}
+
+function judgedWrite(tool: filesystem.ToolLike, given: json.Value, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const judgement = context.judgement ?? ""
+  const named = tool.path
+  if (judgement == "" || named == null || target.isRemotePath(named)) {
+    return filesystem.checkWritePermissionForTool(tool, given, context, null)
+  }
+  const path = filesPath.expandPath(named, filesCwd.getCwd(tool.seat ?? ""))
+  const place = personFile.resting(path)
+  const decision = filesystem.checkWritePermissionForTool(tool, given, context, place == path ? null : [named, place])
+  if (decision.behavior != "deny") {
+    seenAt(judgement, path, place)
+    judgedAt(judgement, path, decision)
+  }
+  return decision
+}
+
+function placesOf(use: tool.Use, call: OpenCall, written: writtenFiles.File[]): Map<string, string> uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  const left = written.map(file => file.path).filter(path => standing(use.seat, use.id, path) == null)
+  const t = toolList.all().find(one => one.name == call.tool)
+  const decided = left.length == 0 || t == null ? null : toolExecution.canWrite(t, call.input, use, left)
+  if (t != null && decided != null && decided.behavior != "allow") {
+    fail tools.Refused { why: toolExecution.refusalWords(t, call.input, decided) }
+  }
+  return placesAt(use.seat, use.id, written)
+}
+
+function ownFile(use: tool.Use, path: string): Cleared uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  const call = openCall(use.seat, use.id)
+  if (call == null) {
+    fail tools.Refused { why: prompts.HOOKS_CALL_OVER }
+  }
+  return { seat: use.seat, places: placesOf(use, call, [writtenFiles.file(path)]) }
 }
 
 function clearance(use: tool.Use, written: writtenFiles.File[]): Cleared uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  return { seat: use.seat, places: placesOf(use, heard(use, written), written) }
+}
+
+function heard(use: tool.Use, written: writtenFiles.File[]): OpenCall uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   const call = openCall(use.seat, use.id)
   if (call == null) {
     fail tools.Refused { why: prompts.HOOKS_CALL_OVER }
@@ -149,7 +395,7 @@ function clearance(use: tool.Use, written: writtenFiles.File[]): Cleared uses fi
     judge(call, use, left)
   }
   landing(use.seat, use.id, written.map(file => ({ ...file, fresh: !folders.exists(file.lands) })))
-  return { paths: written.map(file => file.lands) }
+  return call
 }
 
 function judge(call: OpenCall, use: tool.Use, written: writtenFiles.File[]) uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
@@ -157,7 +403,7 @@ function judge(call: OpenCall, use: tool.Use, written: writtenFiles.File[]) uses
   const result = runToolHooks(use.id, hookFire.prepareFileHooks("tool.before", call.tool, fields, { scope: hookFire.scopeOf(use.seat), budgetMs: 0, permissionMode: call.mode }, toWrite(written)))
   ranInside(use.seat, use.id, result)
   shown(use.seat, result)
-  const refused = refusalOf(result, call.tool, written.length)
+  const refused = refusalOf(result, call.tool, written.length) ?? cutOf(use.seat)
   if (refused != null) {
     fail tools.Refused { why: refused }
   }
@@ -174,17 +420,47 @@ function judge(call: OpenCall, use: tool.Use, written: writtenFiles.File[]) uses
   }
 }
 
+function judgeCommands(call: OpenCall, use: tool.Use, commands: bashPermissions.StartedCommand[]) uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  const fields: Map<string, json.Value> = { tool: call.tool, input: call.input, call_id: use.id }
+  const result = runToolHooks(use.id, hookFire.prepareCommandHooks("tool.before", call.tool, fields, { scope: hookFire.scopeOf(use.seat), budgetMs: 0, permissionMode: call.mode }, commands))
+  ranInside(use.seat, use.id, result)
+  shown(use.seat, result)
+  const refused = refusalOf(result, call.tool, 0) ?? cutOf(use.seat)
+  if (refused != null) {
+    fail tools.Refused { why: refused }
+  }
+  const t = toolList.all().find(one => one.name == call.tool)
+  if (t == null) {
+    fail tools.Refused { why: prompts.HOOKS_CALL_OVER }
+  }
+  const decided = toolExecution.canStart(t, call.input, use, commands, hookPermissionOutcomeOf(result, call.tool))
+  if (decided.behavior != "allow") {
+    fail tools.Refused { why: toolExecution.refusalWords(t, call.input, decided) }
+  }
+  heardNow(use.seat, use.id, commands)
+}
+
 function lacking(cleared: Cleared, paths: string[]): string | null {
-  const path = paths.find(path => !cleared.paths.includes(path))
+  const path = paths.find(path => !cleared.places.has(path))
   return path == null ? null : prompts.hookNotAsked(path)
 }
 
-function operatorsOwn(paths: string[]): Cleared {
-  return { paths }
+function placeOf(cleared: Cleared, path: string): string | null {
+  return cleared.places.get(path)
 }
 
-function withOwnFile(cleared: Cleared, path: string): Cleared {
-  return { paths: cleared.paths.concat([path]) }
+function recordedPlaces(places: string[]): Cleared {
+  let own: Map<string, string> = new Map()
+  for (const place of places) {
+    own.set(place, place)
+  }
+  return { seat: null, places: own }
+}
+
+function withOwnFile(cleared: Cleared, path: string): Cleared uses files {
+  let places = cleared.places
+  places.set(path, personFile.resting(path))
+  return { ...cleared, places }
 }
 
 function refusalOf(result: hookFire.HookFireResult, tool: string, count: int): string | null {
@@ -196,6 +472,10 @@ function refusalOf(result: hookFire.HookFireResult, tool: string, count: int): s
   return stop == null ? null : prompts.hookStoppedTool(stop)
 }
 
+function cutOf(seat: string): string | null {
+  return crew.halted(seat) ? turnCut.unrunResultText(turnCut.turnCutOf(crew.haltReason(seat))) : null
+}
+
 function landed(result: dialog.Part, landings: Landing[]): hookMatching.Written[] uses files {
   if (result.kind != "result" || result.failed || result.effect?.outcome == "no-change") {
     return []
@@ -203,7 +483,7 @@ function landed(result: dialog.Part, landings: Landing[]): hookMatching.Written[
   return landings.filter(landing => stands(landing.lands)).map(landing => ({ path: landing.path, input: landing.input, fresh: landing.fresh }))
 }
 
-function afterToolHooks(tool: string, callId: string, input: json.Value, result: dialog.Part, wallMs: int, seat: string, permissionMode: string, written: hookMatching.Written[]): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
+function afterToolHooks(tool: string, callId: string, input: json.Value, result: dialog.Part, wallMs: int, seat: string, permissionMode: string, written: hookMatching.Written[], started: bashPermissions.StartedCommand[]): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
   const scope = hookFire.scopeOf(seat)
   let fields: Map<string, json.Value> = new Map()
   fields.set("tool", tool)
@@ -219,20 +499,44 @@ function afterToolHooks(tool: string, callId: string, input: json.Value, result:
   }
   fields.set("cut", false)
   fields.set("wall_ms", wallMs > 0 ? wallMs : 0)
-  return runToolHooks(callId, hookFire.prepareHooks("tool.after", fields, { scope, budgetMs: 0, permissionMode }, null, written))
+  const own = ownGround.asLeft(result.kind == "result" ? result.effect?.changedPaths ?? [] : [])
+  const ran = runToolHooks(callId, hookFire.prepareHooks("tool.after", fields, { scope, budgetMs: 0, permissionMode }, null, written, started))
+  ownGround.keepMade(own)
+  return ran
 }
 
-function permissionDecidedHooks(tool: string, callId: string, input: json.Value, decision: string, by: string, reason: string, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
-  let fields: Map<string, json.Value> = new Map()
-  fields.set("tool", tool)
-  fields.set("input", input)
-  fields.set("call_id", callId)
-  fields.set("decision", decision)
-  fields.set("by", DECIDERS.includes(by) ? by : "other")
-  if (reason != "") {
-    fields.set("reason", reason)
+function deciderOf(decided: permissions.PermissionResult): string {
+  switch (decided.decisionReason?.type ?? "other") {
+    case "rule": return "rule"
+    case "mode": case "bypassedAsk": return "mode"
+    case "hook": return "hook"
+    case "guard": case "lease": case "safetyCheck": return "safety"
+    case "permissionPromptTool": return decided.unanswered == true ? "other" : "operator"
+    default: return "other"
   }
-  return hookFire.fireHooks("permission.decided", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode })
+}
+
+function permissionDecided(tool: string, input: json.Value, use: tool.Use, decided: permissions.PermissionResult) uses files, shell, clock, random, screen, network, secrets {
+  let fields: Map<string, json.Value> = { tool, input, call_id: use.id, decision: decided.behavior == "allow" ? "allowed" : "denied", by: deciderOf(decided) }
+  if (decided.behavior != "allow" && decided.message != "") {
+    fields.set("reason", decided.message)
+  }
+  const heard = hookFire.fireHooks("permission.decided", fields, { scope: hookFire.scopeOf(use.seat), budgetMs: 0, permissionMode: hookFire.modeOf(use.seat) }) catch (e: files.Denied) {
+    return
+  }
+  shown(use.seat, heard)
+}
+
+function permissionAsked(tool: string, input: json.Value, use: tool.Use, suggestions: permissions.PermissionUpdate[]): hookFire.HookFireResult | null uses files, shell, clock, random, screen, network, secrets {
+  let fields: Map<string, json.Value> = { tool, input, call_id: use.id }
+  if (suggestions.length > 0) {
+    fields.set("suggestions", { kind: "list", list: suggestions.map(permissionUpdateSchema.permissionUpdateJson) })
+  }
+  const heard = hookFire.fireHooks("permission.ask", fields, { scope: hookFire.scopeOf(use.seat), budgetMs: 0, permissionMode: hookFire.modeOf(use.seat) }) catch (e: files.Denied) {
+    return null
+  }
+  shown(use.seat, heard)
+  return heard
 }
 
 function hookPermissionOutcomeOf(result: hookFire.HookFireResult, tool: string): HookPermissionOutcome | null {
@@ -262,19 +566,15 @@ function noticed(outcome: string, event: string, name: string, words: string): d
 }
 
 function hookContexts(result: hookFire.HookFireResult): dialog.Part[] uses files, shell, random {
-  let parts: dialog.Part[] = []
-  for (const row of hookRowsOf(result)) {
-    const notice = row.notice
-    if (notice == null) {
-      continue
-    }
-    parts.push({ kind: "text", id: "", text: notice, meta: true, attachment: "hook", fields: wirecore.parse(json.stringify({ outcome: row.outcome, event: row.event, name: row.name, words: row.words })) })
-  }
-  return parts
+  return hookRowsOf(result).filter(row => row.notice != null).map(contextPart)
+}
+
+function contextPart(row: dialog.HookRow): dialog.Part {
+  return { kind: "text", id: "", text: row.notice ?? "", meta: true, virtual: row.notice == null, attachment: "hook", fields: wirecore.parse(json.stringify({ outcome: row.outcome, event: row.event, name: row.name, words: row.words })) }
 }
 
 function hookRowParts(result: hookFire.HookFireResult): dialog.Part[] uses files, shell, random {
-  return hookRowsOf(result).map(row => ({ kind: "text", id: "", text: row.notice ?? "", meta: true, virtual: row.notice == null, attachment: "hook", fields: wirecore.parse(json.stringify({ outcome: row.outcome, event: row.event, name: row.name, words: row.words })) }))
+  return hookRowsOf(result).map(contextPart)
 }
 
 function hookRowsOf(result: hookFire.HookFireResult): dialog.HookRow[] uses files, shell, random {
@@ -360,31 +660,36 @@ function shown(seat: string, result: hookFire.HookFireResult) uses screen {
   }
 }
 
-function around(part: dialog.Part, input: json.Value, seat: string, mode: string, call: (given: json.Value, said: HookPermissionOutcome | null) => dialog.Part uses files, shell, screen, network, clock, random, secrets): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function around(part: dialog.Part, input: json.Value, use: tool.Use, mode: string, call: (given: json.Value, said: HookPermissionOutcome | null, heard: Heard) => dialog.Part uses files, shell, screen, network, clock, random, secrets): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
-  const asked = beforeToolHooks(part.name, part.id, input, seat, mode)
+  const seat = use.seat
+  const starts = toolList.startsOf(part.name)
+  const first = startedCommands.by(starts, input, seat)
+  const asked = beforeToolHooks(part.name, part.id, input, seat, mode, first)
   const before = asked.result
   shown(seat, before)
-  const refused = refusalOf(before, part.name, asked.judged.length)
+  const refused = refusalOf(before, part.name, asked.judged.length) ?? cutOf(seat)
   if (refused != null) {
-    return withHooks(dialog.result(part.id, prompts.toolUseError(refused), true), hookRowsOf(before))
+    return withHooks(tools.refusedWith(part.id, refused), hookRowsOf(before))
   }
   let given = input
   const replaced = before.answer.input
   if (replaced != null) {
     given = { kind: "map", map: replaced }
   }
-  const started = clock.awake()
-  opened(seat, part.id, { tool: part.name, input: given, mode, guarded: asked.guarded, judged: asked.judged, landings: [], ran: [] })
+  const started = replaced == null ? first : startedCommands.by(starts, given, seat)
+  const heard = replaced == null || starts.kind != "named" && starts.kind != "resolved"
+  const began = clock.awake()
+  opened(seat, part.id, { tool: part.name, input: given, mode, guarded: asked.guarded, judged: asked.judged, landings: [], ran: [], looks: new Map(), allowed: [], commands: heard ? started.map(one => one.command) : [], inside: [] })
   let result = dialog.result(part.id, "", true)
   let ended: OpenCall | null = null
   try {
-    result = call(given, hookPermissionOutcomeOf(before, part.name))
+    result = call(given, hookPermissionOutcomeOf(before, part.name), { ...use, id: part.id })
   } finally {
     ended = closed(seat, part.id)
   }
-  const after = afterToolHooks(part.name, part.id, given, result, clock.awake() - started, seat, mode, landed(result, ended?.landings ?? []))
+  const after = afterToolHooks(part.name, part.id, given, result, clock.awake() - began, seat, mode, landed(result, ended?.landings ?? []), started.concat(ended?.inside ?? []))
   shown(seat, after)
   let rows = hookRowsOf(before)
   for (const inside of ended?.ran ?? []) {
@@ -398,3 +703,64 @@ function around(part: dialog.Part, input: json.Value, seat: string, mode: string
   }
   return withHooks(result, rows)
 }
+
+const OWN_FILES = [
+  "browserOps.runOp",
+  "changeSetCommit.compactChangeSets", "changeSetCommit.removeBundle", "changeSetCommit.savePreimages", "changeSetCommit.removeEmptyParents", "changeSetCommit.writeJournal", "changeSetCommit.writePreimage",
+  "cloudSeat.placed",
+  "commandFiles.copyAt",
+  "commandFiles.forget", "commandFiles.keep", "commandFiles.swept",
+  "computerCall.rememberApproval",
+  "computerShot.takeScreenshot",
+  "computerPlan.opens",
+  "continuationNote.directoryFactsOf",
+  "copyeditFiles.installCopyeditFile", "copyeditFiles.removeStaleParts",
+  "copyeditSession.sweepGoneSessions", "copyeditSession.writeSwitch",
+  "crewmateCall.seated",
+  "decisionRecord.persistDecisionRecord",
+  "documentHost.modulePath", "documentHost.unpack",
+  "documentText.extractWithReader",
+  "EnterWorktreeTool.call",
+  "evalCell.spilled",
+  "ExitWorktreeTool.call",
+  "fileHistory.bringBackups", "fileHistory.copyOf",
+  "gitOperationTracking.trackGitOperations",
+  "interviewStore.forgetAsked", "interviewStore.persist",
+  "jsonQuerySource.temporary", "jsonQuerySource.withJsonQuerySource",
+  "laneSettle.foldLaneAtSettle",
+  "lspCall.bridged",
+  "MemoryTools.correctCall", "MemoryTools.reflectCall", "MemoryTools.retainCall",
+  "mercuryOps.runMercuryLspOp",
+  "monitorCall.appended", "monitorCall.watching",
+  "moveSymbol.opMoveSymbol",
+  "ocr.cachedOcr", "ocr.pageText", "ocr.recognisePdfPages",
+  "opsCodeActions.opCodeActions",
+  "pdf.ownCopy", "pdf.removePDFPages",
+  "pdfLane.readPdfLane",
+  "pdfText.extractPdfText",
+  "personFile.carried",
+  "powershellCall.finished",
+  "pythonRefactor.preparePython", "pythonRefactor.storeCopy",
+  "readJson.makeDirectory", "readJson.queryIn", "readJson.readJson",
+  "readOps.saveBase64", "readOps.screenshotOp",
+  "readProfiles.sourceProfile",
+  "readRichFormats.workbookRequest",
+  "readViewSource.remoteCopy",
+  "remoteRead.read",
+  "resultFile.changeCrewmateResultFile",
+  "reviewerPolicy.laidApart", "reviewerPolicy.removeScratch", "reviewerPolicy.sandboxedCommand", "reviewerPolicy.scratchFolder", "reviewerPolicy.twin",
+  "runCrewmate.settle",
+  "runnerCache.ensureCached",
+  "serviceHost.said", "serviceHost.unsaved",
+  "serviceManager.begun", "serviceManager.sendInput", "serviceManager.watched", "serviceManager.writeRecord",
+  "shellCall.dropped", "shellCall.scratchCopy", "shellCall.scratchWrite", "shellCall.settledSize",
+  "sqliteQuery.remoteWal", "sqliteQuery.runCopied", "sqliteQuery.sqliteQuery",
+  "sqliteQueryProcess.runSqliteQuery",
+  "structuredTargets.write",
+  "takeBack.added",
+  "taskCreateCall.taskCreateCall",
+  "taskUpdateCall.update",
+  "upload.sendUpload",
+  "worktreeReadiness.placeFoldersBehindLaunch",
+  "writeCall.hideOwnNotes",
+]

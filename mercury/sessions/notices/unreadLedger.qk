@@ -19,10 +19,7 @@ type NoticeRecord = {
   retiredAtMs?: int,
   retiredWhy?: string,
   key: string,
-  altKey?: string,
 }
-
-type QueuedLike = { mode: string, value: string, agentId: string | null, workload: string | null, queueId: string | null, uuid: string | null }
 
 type Noticed = { agentId: string, kind: connectorTypes.NoticeKind, words: string }
 
@@ -59,16 +56,6 @@ function noticeWordsOf(text: string): string {
   return clipped == "" ? "a notice" : clipped
 }
 
-function noticeOfQueued(command: QueuedLike): Noticed | null {
-  if (command.mode == "task-notification") {
-    return { agentId: command.agentId ?? MAIN_THREAD_AGENT, kind: agentMessage.isAgentMessageNotice(command.value) ? "message" : "completion", words: noticeWordsOf(command.value) }
-  }
-  if (command.mode == "prompt" && command.workload == "cron") {
-    return { agentId: command.agentId ?? MAIN_THREAD_AGENT, kind: "wake", words: `scheduled wake: ${noticeWordsOf(command.value)}` }
-  }
-  return null
-}
-
 function settledOf(list: NoticeRecord[]): NoticeRecord[] {
   let closed = 0
   for (const record of list) {
@@ -88,10 +75,7 @@ function settledOf(list: NoticeRecord[]): NoticeRecord[] {
   return kept
 }
 
-function openWithKey(list: NoticeRecord[], key: string | null): NoticeRecord | null {
-  if (key == null) {
-    return null
-  }
+function openWithKey(list: NoticeRecord[], key: string): NoticeRecord | null {
   for (const record of list) {
     if (isOpen(record.state) && record.key == key) {
       return record
@@ -100,55 +84,27 @@ function openWithKey(list: NoticeRecord[], key: string | null): NoticeRecord | n
   return null
 }
 
-function minted(id: int, noticed: Noticed, key: string | null, altKey: string | null, now: int, delivered: clock.Awake): NoticeRecord {
-  let record: NoticeRecord = { id: `n${id}`, agentId: noticed.agentId, kind: noticed.kind, words: strings.collapseAndClip(noticed.words, MAX_WORDS), key: key ?? `n${id}`, deliveredAtMs: now, delivered, state: "unread" }
-  if (altKey != null) {
-    record.altKey = altKey
-  }
-  return record
+function minted(id: int, noticed: Noticed, key: string | null, now: int, delivered: clock.Awake): NoticeRecord {
+  return { id: `n${id}`, agentId: noticed.agentId, kind: noticed.kind, words: strings.collapseAndClip(noticed.words, MAX_WORDS), key: key ?? `n${id}`, deliveredAtMs: now, delivered, state: "unread" }
 }
 
-door function recordQueuedNotice(command: QueuedLike, now: int): NoticeRecord | null {
-  const noticed = noticeOfQueued(command)
-  if (noticed == null) {
-    return null
-  }
-  const existing = openWithKey(records, command.queueId)
-  if (existing != null) {
-    return existing
+door function recordQueuedNotice(key: string, agentId: string, text: string, now: int) {
+  if (openWithKey(records, key) != null) {
+    return
   }
   seq += 1
-  const record = minted(seq, noticed, command.queueId, command.uuid, now, clock.awake())
-  records.push(record)
-  return record
-}
-
-function queuedNoticeKeys(commands: QueuedLike[]): string[] {
-  let keys: string[] = []
-  for (const command of commands) {
-    const queueId = command.queueId
-    if (queueId != null) {
-      keys.push(queueId)
-    }
-    const uuid = command.uuid
-    if (uuid == null) {
-      continue
-    }
-    keys.push(uuid)
-  }
-  return keys
+  records.push(minted(seq, { agentId, kind: agentMessage.isAgentMessageNotice(text) ? "message" : "completion", words: noticeWordsOf(text) }, key, now, clock.awake()))
 }
 
 door function recordAgentMessage(agentId: string, message: string, now: int): NoticeRecord {
   seq += 1
-  const record = minted(seq, { agentId, kind: "message", words: noticeWordsOf(message) }, null, null, now, clock.awake())
+  const record = minted(seq, { agentId, kind: "message", words: noticeWordsOf(message) }, null, now, clock.awake())
   records.push(record)
   return record
 }
 
 function matches(record: NoticeRecord, keys: string[]): bool {
-  const alt = record.altKey
-  return keys.includes(record.key) || (alt != null && keys.includes(alt))
+  return keys.includes(record.key)
 }
 
 door function consumeNotices(keys: string[], now: int): int {
@@ -229,7 +185,8 @@ door function markNudged(ids: string[], now: int): int {
   return n
 }
 
-door function openNotices(): NoticeRecord[] {
+door function openNotices(ticket: int = 0): NoticeRecord[] {
+  jobs.heeds(ticket)
   return records.filter(record => isOpen(record.state))
 }
 

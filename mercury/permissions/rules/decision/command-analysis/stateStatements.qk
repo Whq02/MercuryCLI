@@ -8,7 +8,7 @@ function stateLeftBy(node: bashParser.TsNode, mut kept: string[]) {
     return
   }
   if (node.type == "command") {
-    const name = exactWords.childOfKind(node, "command_name")
+    const name = bashParser.childOfType(node, "command_name")
     if (STATE_COMMANDS.includes(name == null ? "" : name.text)) {
       kept.push(node.text)
     }

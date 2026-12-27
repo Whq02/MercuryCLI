@@ -1,4 +1,4 @@
-type SearchQuery = { text: string, tools: string[], files: string[], failedOnly: bool, structured: bool }
+type SearchQuery = { text: string, words: letterFold.Words, pieces: letterFold.Words[], tools: string[], files: string[], failedOnly: bool, structured: bool }
 
 type Facets = { tools: string[], files: string[], failed: bool }
 
@@ -9,25 +9,6 @@ const INPUT_KEYS = ["command", "description", "file_path", "path", "notebook_pat
 const RESULT_KEYS = ["stdout", "stderr", "result", "filePath", "oldString", "newString", "content"]
 
 const FILE_KEYS = ["file_path", "path", "notebook_path", "filePath"]
-
-const REMINDER_OPEN = "<system-reminder>"
-
-const REMINDER_CLOSE = "</system-reminder>"
-
-function stripSystemReminders(text: string): string {
-  let out = ""
-  let at = 0
-  while (true) {
-    const open = text.indexOf(REMINDER_OPEN, at)
-    const close = open < 0 ? -1 : text.indexOf(REMINDER_CLOSE, open)
-    if (close < 0) {
-      return out + text.slice(at)
-    }
-    out += text.slice(at, open)
-    at = close + REMINDER_CLOSE.length
-  }
-  return out
-}
 
 function strings(input: json.Value, key: string): string[] {
   let out: string[] = []
@@ -44,7 +25,7 @@ function inputSearchText(call: dialog.Part): string {
   if (call.kind != "call") {
     return ""
   }
-  const input = toolViewsRegistry.parsed(call.text)
+  const input = wirecore.parse(call.text)
   let parts: string[] = call.name == "" ? [] : [call.name]
   for (const key of INPUT_KEYS) {
     const value = wirecore.text(input, key)
@@ -90,11 +71,11 @@ function callSearchText(call: dialog.Part, result: dialog.Part | null): string {
 function searchText(row: Messages.Row): string {
   switch (row.kind) {
     case "prompt", "queued", "reply":
-      return stripSystemReminders(row.text).toLowerCase()
+      return noticeRows.withoutReminders(row.text)
     case "call":
-      return stripSystemReminders(callSearchText(row.call, row.result)).toLowerCase()
+      return noticeRows.withoutReminders(callSearchText(row.call, row.result))
     case "group":
-      return stripSystemReminders(row.group.members.map(member => callSearchText(member.call, member.result)).filter(part => part != "").join("\n")).toLowerCase()
+      return noticeRows.withoutReminders(row.group.members.map(member => callSearchText(member.call, member.result)).filter(part => part != "").join("\n"))
   }
   return ""
 }
@@ -103,7 +84,7 @@ function inputFiles(call: dialog.Part): string[] {
   if (call.kind != "call") {
     return []
   }
-  const input = toolViewsRegistry.parsed(call.text)
+  const input = wirecore.parse(call.text)
   let files: string[] = []
   for (const key of FILE_KEYS) {
     const value = wirecore.text(input, key)
@@ -139,10 +120,6 @@ function facetsOf(row: Messages.Row): Facets {
   return facets
 }
 
-function wordByte(c: int): bool {
-  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
-}
-
 function parseSearchQuery(raw: string): SearchQuery {
   let tools: string[] = []
   let files: string[] = []
@@ -152,7 +129,7 @@ function parseSearchQuery(raw: string): SearchQuery {
   let at = 0
   while (at < raw.length) {
     const lower = raw.slice(at, at + 6).toLowerCase()
-    const close = (lower == "tool:\"" || lower == "file:\"") && (at == 0 || !wordByte(raw.charCodeAt(at - 1))) ? raw.indexOf("\"", at + 6) : -1
+    const close = (lower == "tool:\"" || lower == "file:\"") && (at == 0 || !asciiKinds.word(raw.charCodeAt(at - 1))) ? raw.indexOf("\"", at + 6) : -1
     if (close < 0) {
       working += raw[at]
       at += 1
@@ -164,7 +141,7 @@ function parseSearchQuery(raw: string): SearchQuery {
     } else if (lower == "tool:\"") {
       tools.push(value.toLowerCase())
     } else {
-      files.push(value.toLowerCase())
+      files.push(letterFold.fold(value))
     }
     working += " "
     at = close + 1
@@ -182,7 +159,7 @@ function parseSearchQuery(raw: string): SearchQuery {
       } else if (lower.startsWith("tool:")) {
         tools.push(value.toLowerCase())
       } else {
-        files.push(value.toLowerCase())
+        files.push(letterFold.fold(value))
       }
       continue
     }
@@ -196,7 +173,9 @@ function parseSearchQuery(raw: string): SearchQuery {
     free.push(token)
   }
   const structured = tools.length > 0 || files.length > 0 || failedOnly
-  return { text: structured ? free.join(" ").toLowerCase() : raw.toLowerCase(), tools, files, failedOnly, structured }
+  const text = structured ? free.join(" ") : raw
+  const pieces = [...text.split("\n").flatMap(line => line.split(" ")), ...tools, ...files].filter(piece => piece != "")
+  return { text, words: letterFold.sought(text), pieces: pieces.map(piece => letterFold.sought(json.stringify(piece).slice(1, -1))), tools, files, failedOnly, structured }
 }
 
 function facetsSatisfy(facets: Facets, query: SearchQuery): bool {
@@ -209,33 +188,20 @@ function facetsSatisfy(facets: Facets, query: SearchQuery): bool {
     }
   }
   for (const file of query.files) {
-    if (!facets.files.some(path => path.toLowerCase().includes(file))) {
+    if (!facets.files.some(path => letterFold.fold(path).includes(file))) {
       return false
     }
   }
   return true
 }
 
-function countOccurrences(haystack: string, needle: string): int {
-  if (needle == "") {
-    return 0
-  }
-  let count = 0
-  let at = haystack.indexOf(needle)
-  while (at >= 0) {
-    count += 1
-    at = haystack.indexOf(needle, at + needle.length)
-  }
-  return count
-}
-
-function counts(rows: Messages.Row[], query: SearchQuery): int[] {
+function counts(rows: Messages.Row[], query: SearchQuery, contents: recordMap.Contents | null): int[] uses files, clock {
   let out: int[] = []
   for (const row of rows) {
     if ((query.text == "" && !query.structured) || (query.structured && !facetsSatisfy(facetsOf(row), query))) {
       out.push(0)
     } else {
-      out.push(query.text == "" ? 1 : countOccurrences(searchText(row), query.text))
+      out.push(query.text == "" ? 1 : letterFold.places(searchText(Messages.bodied(contents, row)), query.words).length)
     }
   }
   return out

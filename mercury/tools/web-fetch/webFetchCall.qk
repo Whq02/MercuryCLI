@@ -4,7 +4,7 @@ const BATCH_ROW_SLICE_BYTES = 43700
 
 type FetchResult = { bytes: int, code: int, codeText: string, result: resultText.Pair, durationMs: int, url: string }
 
-type Single = { url: string, from: int, prompt: string }
+type Single = { url: string, from: int | null, part: string, prompt: string, named: bool }
 
 function redirectPhrase(status: int): string {
   switch (status) {
@@ -45,38 +45,52 @@ function fetchSingle(input: Single, maxPageBytes: int, use: tool.Use): FetchResu
     const result = fetchResultText.webFetchRedirect(moved.originalUrl, moved.redirectUrl, moved.status, phrase, clause)
     return { bytes: result.today.length, code: moved.status, codeText: phrase, result, durationMs: clock.awake() - startTime, url: input.url }
   }
-  const page = got.page
+  const page = { ...got.page, content: text.withoutReminderEdges(got.page.content) }
   if (page.persistedPath != "") {
     const kind = page.contentType.includes("application/pdf") ? webResultText.raw("PDF") : fetchResultText.webFetchBinaryKind(page.contentType)
     let lines = [fetchResultText.webFetchSource(input.url), fetchResultText.webFetchSaved(kind, textFormat.formatFileSize(page.persistedSize), page.persistedPath)]
     if (page.content != "") {
-      const slice = pageBudget.pageSlice(normaliseForMatch.normaliseForMatch(page.content), input.from, maxPageBytes)
-      lines.push(webResultWords.WEB_CONTENT_NOTICE)
+      const slice = pageBudget.pageSlice(normaliseForMatch.normaliseForMatch(page.content), input.from ?? 0, maxPageBytes)
       lines.push(slice.notice)
       const body = input.prompt == "" ? webResultText.raw(slice.text) : fetchContent.applyPromptToMarkdown(use.model, input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
-      return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: webResultText.join([webResultText.join(lines, "\n"), body], "\n\n"), durationMs: clock.awake() - startTime, url: input.url }
+      const head = [...lines.slice(0, 2), webResultWords.WEB_CONTENT_NOTICE, slice.notice].map(line => line.today).join("\n")
+      return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: { today: `${head}\n\n${body.today}`, text: `${webResultText.lines(lines, true).join("\n")}\n\n${body.text}` }, durationMs: clock.awake() - startTime, url: input.url }
     } else {
       lines.push(page.notice.today == "" ? webFetchResultWords.TEXT_NOT_EXTRACTED : page.notice)
     }
     return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: webResultText.join(lines, "\n"), durationMs: clock.awake() - startTime, url: input.url }
   }
   const normalized = normaliseForMatch.normaliseForMatch(page.content)
-  const slice = pageBudget.pageSlice(normalized, input.from, maxPageBytes)
-  const body = input.prompt == "" ? webResultText.raw(slice.text) : fetchContent.applyPromptToMarkdown(use.model, input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
-  let head = [fetchResultText.webFetchSource(input.url), webResultWords.WEB_CONTENT_NOTICE]
-  if (page.notice.today != "") {
-    head.push({ today: `[${page.notice.today}]`, text: `[${page.notice.text}]` })
+  const slice = pageBudget.pageSlice(normalized, input.from ?? 0, maxPageBytes)
+  const source = fetchResultText.webFetchSource(input.url)
+  const head = [source.today, webResultWords.WEB_CONTENT_NOTICE.today, page.notice.today == "" ? "" : `[${page.notice.today}]`, slice.notice.today].filter(line => line != "").join("\n")
+  const lead = [input.named ? source.text : "", page.notice.text == "" ? "" : `[${page.notice.text}]`].filter(line => line != "").join("\n")
+  const body: resultText.Pair = input.prompt == "" ? { today: slice.text, text: bodyFor(normalized, slice, input, page.contentType, use) } : fetchContent.applyPromptToMarkdown(use.model, input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
+  return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: { today: `${head}\n\n${body.today}`, text: lead == "" ? body.text : `${lead}\n\n${body.text}` }, durationMs: clock.awake() - startTime, url: input.url }
+}
+
+function bodyFor(page: string, slice: pageBudget.Slice, input: Single, contentType: string, use: tool.Use): string uses files, shell {
+  const total = utf8.count(page)
+  const { from } = input
+  if (input.part != "") {
+    const part = pageFold.partNamed(page, input.part)
+    return Array.isArray(part) ? fetchResultText.pageNoPart(part) : partText(page, part, total)
   }
-  head.push(slice.notice)
-  return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: webResultText.join([webResultText.join(head, "\n"), body], "\n\n"), durationMs: clock.awake() - startTime, url: input.url }
+  if (from == null && total >= pageFold.LEAST_CHARS && (contentType.includes("html") || contentType.includes("markdown"))) {
+    const view = pageFold.view(page, use.history, webUrl.parse(input.url)?.hash ?? "")
+    if (pageFold.worthIt(page, view, use.history, use.model)) {
+      return `${view.text}\n\n${fetchResultText.pageFolded(view.shown, total)}`
+    }
+  }
+  const start = from ?? 0
+  return start == 0 && slice.end >= total ? slice.text : `${slice.text}\n\n${fetchResultText.pagePart(start, slice.end, total)}`
 }
 
-function text(value: json.Value): string {
-  return value != null && value.kind == "string" ? value.string : ""
-}
-
-function whole(value: json.Value): int {
-  return value != null && value.kind == "int" ? value.int : 0
+function partText(page: string, part: pageFold.Unit, total: int): string {
+  const end = pageFold.within(page, part)
+  const text = page.slice(part.from, end).trimEnd()
+  const start = utf8.count(page.slice(0, part.from))
+  return end >= part.to ? text : `${text}\n\n${fetchResultText.pagePart(start, start + utf8.count(page.slice(part.from, end)), total)}`
 }
 
 function refusedRow(url: string, code: int, message: resultText.Pair, durationMs: int): FetchResult {
@@ -166,16 +180,18 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const single = args.get("url")
   const many = args.get("urls")
-  const from = whole(args.get("from"))
-  const prompt = text(args.get("prompt"))
+  const from = jsonvalue.intOf(args.get("from"))
+  const part = jsonvalue.textOf(args.get("part")) ?? ""
+  const prompt = jsonvalue.textOf(args.get("prompt")) ?? ""
   const callStart = clock.awake()
   try {
     if (single != null) {
-      const url = text(single)
+      const url = jsonvalue.textOf(single) ?? ""
       try {
-        return answered(use, fetchSingle({ url, from, prompt }, 0, use), [])
+        return answered(use, fetchSingle({ url, from, part, prompt, named: false }, 0, use), [])
       } catch (e: fetchErrors.FetchRefused) {
-        return answered(use, refusedRow(url, e.code, e.message, clock.awake() - callStart), [])
+        const row = refusedRow(url, e.code, e.message, clock.awake() - callStart)
+        return answered(use, { ...row, result: { today: row.result.today, text: e.message.text } }, [])
       }
     }
     let rows: FetchResult[] = []
@@ -184,7 +200,7 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       items = many.list
     }
     for (let index = 0; index < items.length; index += 1) {
-      const url = text(items[index])
+      const url = jsonvalue.textOf(items[index]) ?? ""
       let item: Map<string, json.Value> = new Map()
       item.set("url", { kind: "string", string: url })
       const continued = args.get("from")
@@ -204,7 +220,7 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       const approvedUrl = wirecore.text(approved, "url")
       let row = refusedRow(approvedUrl, 0, webResultText.raw(""), 0)
       try {
-        row = fetchSingle({ url: approvedUrl, from: whole(wirecore.at(approved, "from")), prompt: wirecore.text(approved, "prompt") }, BATCH_PAGE_BYTES, use)
+        row = fetchSingle({ url: approvedUrl, from: jsonvalue.intOf(wirecore.at(approved, "from")), part, prompt: wirecore.text(approved, "prompt"), named: true }, BATCH_PAGE_BYTES, use)
       } catch (e: fetchErrors.FetchRefused) {
         row = refusedRow(approvedUrl, e.code, e.message, clock.awake() - callStart)
       } catch (e: fetchTransport.Egress) {

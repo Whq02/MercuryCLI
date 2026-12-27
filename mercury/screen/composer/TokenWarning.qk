@@ -5,12 +5,12 @@ function upgradeTip(model: string): string uses shell {
   return upgrade == null ? "" : `${itemGap.GAP}${upgrade.tip}`
 }
 
-function ofConversation(history: dialog.Turn[], model: string): Line | null uses files, shell {
+function ofConversation(history: dialog.Turn[], model: string, before: int = 0): Line | null uses files, shell {
   if (history.length == 0) {
     return null
   }
   const s = autoFoldWindow.seated(model)
-  const tokens = messageContextFill.messageContextFill(history).tokens
+  const tokens = messageContextFill.messageContextFill(history, before).tokens
   return TokenWarning(tokens, model, s, windowHold.knownFoldLine(s, tokens), foldWarningSuppression.getSnapshot())
 }
 

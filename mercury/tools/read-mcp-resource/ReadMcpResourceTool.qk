@@ -1,4 +1,6 @@
-const TOOL: tool.Tool = { isReadOnly: (_given, _seat) => true, name: "ReadMcpResource", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: deferredPrompts.READ_MCP_RESOURCE_PROMPT, modelDescription: readMcpResourceWords.DESCRIPTION.text, schema: deferredPrompts.READ_MCP_RESOURCE_SCHEMA, call: readMcpResourceCall, deferred: true, searchHint: deferredWords.READ_MCP_RESOURCE, checkPermissions }
+const MOST_CHARS = 100000
+
+const TOOL: tool.Tool = { isReadOnly: (_given, _seat) => true, name: "ReadMcpResource", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: MOST_CHARS, description: deferredPrompts.READ_MCP_RESOURCE_PROMPT, modelDescription: readMcpResourceWords.DESCRIPTION.text, schema: deferredPrompts.READ_MCP_RESOURCE_SCHEMA, call: readMcpResourceCall, deferred: true, searchHint: deferredWords.READ_MCP_RESOURCE, checkPermissions }
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   return ruleReason.mcpServerDenyDecision(context, "ReadMcpResource", wirecore.text(given, "server")) ?? { behavior: "allow", message: "", updatedInput: given }
@@ -43,8 +45,10 @@ function projectEntry(entry: json.Value, index: int, server: string, requestedUr
 }
 
 function readMcpResourceCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const server = wirecore.text(given, "server")
-  const uri = wirecore.text(given, "uri")
+  return tool.answer(use, contents(wirecore.text(given, "server"), wirecore.text(given, "uri"), use.seat))
+}
+
+function contents(server: string, uri: string, seat: string): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const transport = server
   const found = mcpClient.connections().find(conn => conn.name == transport)
   if (found == null) {
@@ -61,10 +65,10 @@ function readMcpResourceCall(given: json.Value, use: tool.Use): dialog.Part uses
     fail tools.Refused { why: prompts.mcpServerNoResources(server) }
   }
   try {
-    mcpClient.ensureConnectedClient(transport, found.config)
+    mcpClient.ensureConnectedClient(transport, found.config, { seat })
     let params: Map<string, json.Value> = new Map()
     params.set("uri", { kind: "string", string: uri })
-    const response = mcpClient.request(transport, "resources/read", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), { seat: use.seat })
+    const response = mcpClient.request(transport, "resources/read", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), { seat })
     let contents: json.Value[] = []
     let index = 0
     for (const entry of wirecore.list(response, "contents")) {
@@ -73,7 +77,7 @@ function readMcpResourceCall(given: json.Value, use: tool.Use): dialog.Part uses
     }
     let output: Map<string, json.Value> = new Map()
     output.set("contents", { kind: "list", list: contents })
-    return tool.answer(use, json.stringify({ kind: "map", map: output }))
+    return json.stringify({ kind: "map", map: output })
   } catch (e: mcpClient.Failed) {
     fail tools.Refused { why: e.message }
   }

@@ -1,10 +1,11 @@
 const SKILL_FILE_NAME = "SKILL.md"
+const OWN_SKILLS = "own folders"
 const SKILL_FALLBACK_LABEL = "skill"
 const SKILL_WALK_MAX_DEPTH = 8
+const SKILL_WALK_MOST = 2000
 const EMPTY_SKILL_FILE_REASON = "the file is empty \u{2014} no frontmatter, no body"
 const BOOLEAN_OPT_OUT_KEYS = ["disable-model-invocation", "user-invocable"]
 const EFFORT_LEVELS = effortLadder.EFFORT_LEVELS
-const HEX = "0123456789abcdef"
 
 type Skill = {
   name: string,
@@ -37,7 +38,9 @@ type Skill = {
 
 type SkillLoadRefusal = { path: string, error: string, source: string }
 
-type LoadedSkill = { skill: Skill, filePath: string, source: string, digest: string }
+type LoadedSkill = { skill: Skill, filePath: string, digest: string }
+
+type SkillFile = { dir: string, modified: int, size: int }
 
 type Seen = { name: string, modified: int }
 
@@ -45,9 +48,9 @@ type Target = { dir: string, source: string, label: string }
 
 type Pending = { name: string, skill: Skill, base: string }
 
-type DynamicEntry = { name: string, key: string, filePath: string, modified: int, skill: Skill }
+type DynamicEntry = { name: string, skill: Skill }
 
-type DynamicDir = { dir: string, state: string, examinedAt: clock.Awake, entries: DynamicEntry[], seen: Seen[] }
+type DynamicDir = { state: string, examinedAt: clock.Awake, entries: DynamicEntry[], seen: Seen[] }
 
 let refusals: SkillLoadRefusal[] = []
 let loaded: Map<string, Skill[]> = new Map()
@@ -101,27 +104,19 @@ function skillFrontmatterProblem(frontmatter: Map<string, json.Value>): string |
     if (value.kind == "string" && (value.string == "true" || value.string == "false")) {
       continue
     }
-    return `frontmatter key ${key}: "${frontmatterParser.valueText(value)}" is not true or false`
+    return `frontmatter key ${key}: "${jsonvalue.scriptText(value)}" is not true or false`
   }
   return null
-}
-
-function style(): paths.Style uses files {
-  return files.system() == "windows" ? "windows" : "posix"
-}
-
-function joined(base: string, tail: string): string uses files {
-  return paths.join(style(), base, tail)
 }
 
 function getSkillsPath(source: string, dir: string): string uses files, shell {
   switch (source) {
     case "userSettings":
-      return joined(settings.home() ?? "", dir)
+      return filesPath.join(settings.home() ?? "", dir)
     case "policySettings":
-      return joined(managedPath.getManagedFilePath(), `.mercury/${dir}`)
+      return filesPath.join(managedPath.getManagedFilePath(), `.mercury/${dir}`)
     case "projectSettings", "localSettings":
-      return joined(filesCwd.getOriginalCwd(), `${projectConfig.MERCURY_PROJECT_DIR}/${dir}`)
+      return filesPath.join(filesCwd.getOriginalCwd(), `${projectConfig.MERCURY_PROJECT_DIR}/${dir}`)
     case "extension":
       return "extension"
   }
@@ -131,17 +126,13 @@ function getSkillsPath(source: string, dir: string): string uses files, shell {
 function getUserSkillDirs(): string[] uses files, shell {
   let dirs = [getSkillsPath("userSettings", "skills")]
   for (const home of projectConfig.SHARED_SKILL_HOMES) {
-    dirs.push(joined(filesPath.homedir(), `${home}/skills`))
+    dirs.push(filesPath.join(filesPath.homedir(), `${home}/skills`))
   }
   return dirs
 }
 
 function getProjectSkillDirs(cwd: string): string[] uses files, shell {
   return markdownConfigLoader.getProjectDirsUpToHome("skills", cwd, projectConfig.SKILL_HOMES)
-}
-
-function getProjectSkillsWatchPaths(): string[] uses files, shell {
-  return projectConfig.skillDirsIn(filesCwd.getOriginalCwd())
 }
 
 function exists(path: string, kind: string): bool uses files {
@@ -160,10 +151,16 @@ function getSkillFolders(source: string, cwd: string): string[] uses files, shel
 }
 
 function findSkillDirs(dir: string): string[] | null uses files {
-  let found: string[] = []
-  let visited: string[] = []
+  const found = skillFiles(dir)
+  return found == null ? null : found.map(file => file.dir)
+}
+
+function skillFiles(dir: string): SkillFile[] | null uses files {
+  let found: SkillFile[] = []
+  let visited: Set<string> = new Set()
   let stack: [string, int][] = [[dir, 0]]
   let first = true
+  let left = SKILL_WALK_MOST
   while (stack.length > 0) {
     const top = stack.pop()
     if (top == null) {
@@ -171,10 +168,13 @@ function findSkillDirs(dir: string): string[] | null uses files {
     }
     const current = top[0]
     const depth = top[1]
-    if (visited.includes(current)) {
+    if (depth < 2) {
+      left = SKILL_WALK_MOST
+    }
+    if (visited.has(current)) {
       continue
     }
-    visited.push(current)
+    visited.add(current)
     let entries: files.Entry[] = []
     try {
       entries = files.list(current)
@@ -190,9 +190,15 @@ function findSkillDirs(dir: string): string[] | null uses files {
       if (entry.kind != "folder" && entry.kind != "link") {
         continue
       }
-      const child = joined(current, entry.name)
-      if (exists(joined(child, SKILL_FILE_NAME), "file")) {
-        found.push(child)
+      if (left == 0) {
+        break
+      }
+      left -= 1
+      const child = filesPath.join(current, entry.name)
+      const stat: files.Stat | null = files.stat(filesPath.join(child, SKILL_FILE_NAME)) catch { null }
+      if (stat != null && stat.kind == "file") {
+        found.push({ dir: child, modified: stat.modified, size: stat.size })
+        left = SKILL_WALK_MOST
         continue
       }
       if (depth + 1 < SKILL_WALK_MAX_DEPTH) {
@@ -206,19 +212,11 @@ function findSkillDirs(dir: string): string[] | null uses files {
   return found
 }
 
-function hex(bytes: int[]): string {
-  let out = ""
-  for (const b of bytes) {
-    out += HEX[(b >> 4) & 15] + HEX[b & 15]
-  }
-  return out
-}
-
 function textOf(value: json.Value): string | null {
   if (value == null) {
     return null
   }
-  return frontmatterParser.valueText(value)
+  return jsonvalue.scriptText(value)
 }
 
 function parseEffortValue(value: json.Value): string | null {
@@ -228,7 +226,7 @@ function parseEffortValue(value: json.Value): string | null {
   if (value.kind == "int") {
     return `${value.int}`
   }
-  const text = frontmatterParser.valueText(value).trim().toLowerCase()
+  const text = jsonvalue.scriptText(value).trim().toLowerCase()
   if (EFFORT_LEVELS.includes(text)) {
     return text
   }
@@ -260,18 +258,10 @@ function parseArgumentNames(value: json.Value): string[] {
   return entries.filter(name => name.trim() != "" && parseInt(name) == null)
 }
 
-function at(m: Map<string, json.Value>, key: string): json.Value {
-  const value = m.get(key)
-  if (value == null) {
-    return null
-  }
-  return value
-}
-
 function parseSkillPathFilters(frontmatter: Map<string, json.Value>): string[] {
-  let raw = at(frontmatter, "paths")
+  let raw = frontmatter.get("paths")
   if (raw == null) {
-    raw = at(frontmatter, "globs")
+    raw = frontmatter.get("globs")
   }
   if (raw == null) {
     return []
@@ -290,34 +280,34 @@ function parseSkillPathFilters(frontmatter: Map<string, json.Value>): string[] {
 }
 
 function skillOf(name: string, frontmatter: Map<string, json.Value>, content: string, source: string, baseDir: string, loadedFrom: string, pathFilters: string[], extensionName: string): Skill {
-  const userDescription = frontmatterParser.coerceDescriptionToString(at(frontmatter, "description"))
+  const userDescription = frontmatterParser.coerceDescriptionToString(frontmatter.get("description"))
   const description = userDescription ?? markdownConfigLoader.extractDescriptionFromMarkdown(content, SKILL_FALLBACK_LABEL)
-  const rawModel = at(frontmatter, "model")
+  const rawModel = frontmatter.get("model")
   let model: string | null = null
   if (rawModel != null) {
-    const text = frontmatterParser.valueText(rawModel)
+    const text = jsonvalue.scriptText(rawModel)
     model = text == "inherit" ? null : text
   }
-  const invocable = at(frontmatter, "user-invocable")
-  const context = at(frontmatter, "context")
+  const invocable = frontmatter.get("user-invocable")
+  const context = frontmatter.get("context")
   return {
     name,
     description,
     hasUserSpecifiedDescription: userDescription != null,
-    displayName: textOf(at(frontmatter, "name")),
+    displayName: textOf(frontmatter.get("name")),
     aliases: [],
-    allowedTools: markdownConfigLoader.parseSlashCommandToolsFromFrontmatter(at(frontmatter, "allowed-tools")),
-    argumentHint: textOf(at(frontmatter, "argument-hint")),
-    argNames: parseArgumentNames(at(frontmatter, "arguments")),
-    whenToUse: textOf(at(frontmatter, "when-to-use")),
-    version: textOf(at(frontmatter, "version")),
+    allowedTools: markdownConfigLoader.parseSlashCommandToolsFromFrontmatter(frontmatter.get("allowed-tools")),
+    argumentHint: textOf(frontmatter.get("argument-hint")),
+    argNames: parseArgumentNames(frontmatter.get("arguments")),
+    whenToUse: textOf(frontmatter.get("when-to-use")),
+    version: textOf(frontmatter.get("version")),
     model,
-    disableModelInvocation: frontmatterParser.parseBooleanFrontmatter(at(frontmatter, "disable-model-invocation")),
+    disableModelInvocation: frontmatterParser.parseBooleanFrontmatter(frontmatter.get("disable-model-invocation")),
     userInvocable: invocable == null ? true : frontmatterParser.parseBooleanFrontmatter(invocable),
-    hooks: at(frontmatter, "hooks"),
+    hooks: frontmatter.get("hooks"),
     context: context != null && context.kind == "string" && context.string == "fork" ? "fork" : "",
-    effort: parseEffortValue(at(frontmatter, "effort")),
-    shell: frontmatterParser.parseShellFrontmatter(at(frontmatter, "shell")),
+    effort: parseEffortValue(frontmatter.get("effort")),
+    shell: frontmatterParser.parseShellFrontmatter(frontmatter.get("shell")),
     source,
     loadedFrom,
     skillRoot: baseDir,
@@ -328,15 +318,12 @@ function skillOf(name: string, frontmatter: Map<string, json.Value>, content: st
   }
 }
 
-function loadSkillsFromDir(dir: string, source: string, sourceLabel: string): LoadedSkill[] uses files {
-  const skillDirs = findSkillDirs(dir)
-  if (skillDirs == null) {
-    return []
-  }
+function loadSkillsFromDir(found: SkillFile[], source: string, sourceLabel: string): LoadedSkill[] uses files {
   let results: LoadedSkill[] = []
-  for (const skillDir of skillDirs) {
-    const name = paths.basename(style(), skillDir)
-    const skillFile = joined(skillDir, SKILL_FILE_NAME)
+  for (const file of found) {
+    const skillDir = file.dir
+    const name = paths.basename(filesPath.style(), skillDir)
+    const skillFile = filesPath.join(skillDir, SKILL_FILE_NAME)
     let markdown = ""
     try {
       markdown = files.read(skillFile)
@@ -346,6 +333,7 @@ function loadSkillsFromDir(dir: string, source: string, sourceLabel: string): Lo
       recordSkillRefusal(skillFile, `could not read: EACCES: permission denied, open '${skillFile}'`, sourceLabel)
       continue
     }
+    hiddenCharacterFindings.recordHiddenCharacters("skill", skillFile, markdown, OWN_SKILLS)
     if (markdown.trim() == "") {
       recordSkillRefusal(skillFile, EMPTY_SKILL_FILE_REASON, sourceLabel)
       continue
@@ -366,24 +354,20 @@ function loadSkillsFromDir(dir: string, source: string, sourceLabel: string): Lo
       continue
     }
     const skill = skillOf(name, parsed.frontmatter, parsed.content, source, skillDir, "skills", parseSkillPathFilters(parsed.frontmatter), "")
-    results.push({ skill, filePath: skillFile, source: sourceLabel, digest: hex(hash.sha256Digest(markdown)) })
+    results.push({ skill, filePath: skillFile, digest: numerals.hex(shash256.digestText(markdown)) })
   }
   return results
 }
 
 function fingerprint(dirs: string[]): string uses files {
+  return printOf(dirs.map(dir => skillFiles(dir) ?? []))
+}
+
+function printOf(groups: SkillFile[][]): string {
   let parts: string[] = []
-  for (const dir of dirs) {
-    const found = findSkillDirs(dir)
-    if (found == null) {
-      continue
-    }
-    for (const skillDir of found) {
-      try {
-        const stat = files.stat(joined(skillDir, SKILL_FILE_NAME))
-        parts.push(`${skillDir}\u{0}${stat.modified}\u{0}${stat.size}`)
-      } catch (e: NotFound | Denied) {
-      }
+  for (const group of groups) {
+    for (const file of group) {
+      parts.push(`${file.dir}\u{0}${file.modified}\u{0}${file.size}`)
     }
   }
   return parts.join("\n")
@@ -410,14 +394,22 @@ door function preparingReload() {
   }
 }
 
-door function cachedSkills(cwd: string, print: string): Skill[] | null {
-  if (prints.get(cwd) != print) {
+let revision = 0
+
+door function skillRevision(): int {
+  return revision
+}
+
+door function cachedSkills(cwd: string, dirs: string, print: string, seen: int): Skill[] | null {
+  if (seen != revision || prints.get(cwd) != print) {
     return null
   }
+  loadedDirs.set(cwd, dirs)
   return loaded.get(cwd)
 }
 
-door function keepSkills(cwd: string, dirs: string, print: string, skills: Skill[]) {
+door function keepSkills(cwd: string, dirs: string, print: string, skills: Skill[], seen: int) {
+  if (seen != revision) return
   prints.set(cwd, print)
   loadedDirs.set(cwd, dirs)
   loaded.set(cwd, skills)
@@ -451,6 +443,7 @@ door function withheld(skill: Skill): bool {
 }
 
 door function clearSkillCaches() {
+  revision += 1
   loaded = new Map()
   prints = new Map()
   loadedDirs = new Map()
@@ -460,12 +453,8 @@ door function clearSkillCaches() {
   refusals = []
 }
 
-function isBareMode(): bool uses shell {
-  return envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))
-}
-
 function getSkillDirCommands(cwd: string): Skill[] uses files, shell {
-  if (isBareMode()) {
+  if (envUtils.bareMode()) {
     return []
   }
   const extOnly = extensionOnlyPolicy.isRestrictedToExtensionsOnly("skills")
@@ -489,31 +478,35 @@ function getSkillDirCommands(cwd: string): Skill[] uses files, shell {
   if (watched != null) {
     return watched
   }
-  const print = fingerprint(dirs)
-  const cached = cachedSkills(cwd, print)
+  const seen = skillRevision()
+  const groups = dirs.map(dir => skillFiles(dir) ?? [])
+  const print = printOf(groups)
+  const cached = cachedSkills(cwd, named, print, seen)
   if (cached != null) {
     return cached
   }
   preparingReload()
+  hiddenCharacterFindings.forgetHiddenCharacters("skill", null, OWN_SKILLS)
   let unique: LoadedSkill[] = []
-  let copies: string[] = []
-  let reals: string[] = []
-  for (const target of targets) {
-    for (const item of loadSkillsFromDir(target.dir, target.source, target.label)) {
+  let copies: Set<string> = new Set()
+  let reals: Set<string> = new Set()
+  for (let i = 0; i < targets.length; i += 1) {
+    const target = targets[i]
+    for (const item of loadSkillsFromDir(groups[i], target.source, target.label)) {
       const real = files.realpath(item.filePath) catch {
         ""
       }
-      if (real != "" && reals.includes(real)) {
+      if (real != "" && reals.has(real)) {
         continue
       }
       if (real != "") {
-        reals.push(real)
+        reals.add(real)
       }
       const copy = `${item.skill.name}\u{0}${item.digest}`
-      if (copies.includes(copy)) {
+      if (copies.has(copy)) {
         continue
       }
-      copies.push(copy)
+      copies.add(copy)
       unique.push(item)
     }
   }
@@ -523,7 +516,7 @@ function getSkillDirCommands(cwd: string): Skill[] uses files, shell {
       skills.push(item.skill)
     }
   }
-  keepSkills(cwd, named, print, skills)
+  keepSkills(cwd, named, print, skills, seen)
   return skills
 }
 
@@ -537,7 +530,7 @@ door function dynamicRecord(dir: string): DynamicDir | null {
 }
 
 door function keepExamined(dir: string, state: string) {
-  examined.set(dir, { dir, state, examinedAt: clock.awake(), entries: [], seen: [] })
+  examined.set(dir, { state, examinedAt: clock.awake(), entries: [], seen: [] })
 }
 
 door function examinedLately(dir: string): bool {
@@ -553,7 +546,8 @@ door function touchExamined(dir: string) {
   examined.set(dir, { ...had, examinedAt: clock.awake() })
 }
 
-door function getDynamicSkills(): Skill[] {
+door function getDynamicSkills(ticket: int = 0): Skill[] {
+  jobs.heeds(ticket)
   return dynamicSkills.values()
 }
 
@@ -565,30 +559,19 @@ door function listenForSkills(): int {
 }
 
 door function skillsMoved() {
+  revision += 1
   if (skillsWaiting != 0) {
     jobs.wake(skillsWaiting)
     skillsWaiting = 0
   }
 }
 
-function listSkillFiles(dir: string): Seen[] | null uses files {
-  const skillDirs = findSkillDirs(dir)
-  if (skillDirs == null) {
-    return null
-  }
-  let seen: Seen[] = []
-  for (const skillDir of skillDirs) {
-    try {
-      const stat = files.stat(joined(skillDir, SKILL_FILE_NAME))
-      seen.push({ name: paths.relative(style(), dir, skillDir) ?? skillDir, modified: stat.modified })
-    } catch (e: NotFound | Denied) {
-    }
-  }
-  return seen
+function seenFiles(dir: string, found: SkillFile[] | null): Seen[] | null uses files {
+  return found == null ? null : found.map(file => ({ name: paths.relative(filesPath.style(), dir, file.dir) ?? file.dir, modified: file.modified }))
 }
 
 function dynamicDirChanged(dir: string, record: DynamicDir): bool uses files {
-  const seen = listSkillFiles(dir)
+  const seen = seenFiles(dir, skillFiles(dir))
   if (seen == null || seen.length != record.seen.length) {
     return true
   }
@@ -645,9 +628,9 @@ door function seatDynamic(dir: string, entries: DynamicEntry[], seen: Seen[] | n
     changed = true
   }
   if (seen == null) {
-    examined.set(dir, { dir, state: "missing", examinedAt: clock.awake(), entries: [], seen: [] })
+    examined.set(dir, { state: "missing", examinedAt: clock.awake(), entries: [], seen: [] })
   } else {
-    examined.set(dir, { dir, state: "loaded", examinedAt: clock.awake(), entries, seen })
+    examined.set(dir, { state: "loaded", examinedAt: clock.awake(), entries, seen })
   }
   if (changed) {
     skillsMoved()
@@ -656,18 +639,12 @@ door function seatDynamic(dir: string, entries: DynamicEntry[], seen: Seen[] | n
 }
 
 function loadDynamicDir(dir: string): bool uses files {
-  const seen = listSkillFiles(dir)
+  const found = skillFiles(dir)
+  const seen = seenFiles(dir, found)
   let entries: DynamicEntry[] = []
-  if (seen != null) {
-    for (const item of loadSkillsFromDir(dir, "projectSettings", "dynamic")) {
-      const key = paths.relative(style(), dir, paths.dirname(style(), item.filePath)) ?? ""
-      let modified = 0
-      for (const entry of seen) {
-        if (entry.name == key) {
-          modified = entry.modified
-        }
-      }
-      entries.push({ name: item.skill.name, key, filePath: item.filePath, modified, skill: item.skill })
+  if (found != null && seen != null) {
+    for (const item of loadSkillsFromDir(found, "projectSettings", "dynamic")) {
+      entries.push({ name: item.skill.name, skill: item.skill })
     }
   }
   return seatDynamic(dir, entries, seen)
@@ -677,19 +654,19 @@ function nearestFirst(a: string, b: string): int {
   return b.length - a.length
 }
 
-function discoverSkillDirsForPaths(filePaths: string[], cwd: string): string[] uses files {
-  const resolvedCwd = paths.normalize(style(), cwd)
-  const separator = style() == "windows" ? "\\" : "/"
+function discoverSkillDirsForPaths(filePaths: string[], cwd: string): string[] uses files, shell {
+  const resolvedCwd = paths.normalize(filesPath.style(), cwd)
+  const separator = filesPath.style() == "windows" ? "\\" : "/"
   const prefix = resolvedCwd.endsWith(separator) ? resolvedCwd : resolvedCwd + separator
   let discovered: string[] = []
   let inspected: string[] = []
   let changedLoaded: string[] = []
   for (const filePath of filePaths) {
-    const resolvedPath = paths.join(style(), resolvedCwd, filePath)
-    let dir = paths.dirname(style(), resolvedPath)
+    const resolvedPath = paths.join(filesPath.style(), resolvedCwd, filePath)
+    let dir = paths.dirname(filesPath.style(), resolvedPath)
     while (dir != resolvedCwd && dir.startsWith(prefix)) {
       for (const home of projectConfig.SKILL_HOMES) {
-        const candidate = joined(dir, `${home}/skills`)
+        const candidate = filesPath.join(dir, `${home}/skills`)
         if (inspected.includes(candidate)) {
           continue
         }
@@ -711,10 +688,14 @@ function discoverSkillDirsForPaths(filePaths: string[], cwd: string): string[] u
           keepExamined(candidate, "missing")
           continue
         }
+        if (!trust.isPathTrusted(dir)) {
+          keepExamined(candidate, "missing")
+          continue
+        }
         keepExamined(candidate, "loaded")
         discovered.push(candidate)
       }
-      const parent = paths.dirname(style(), dir)
+      const parent = paths.dirname(filesPath.style(), dir)
       if (parent == dir) {
         break
       }
@@ -728,7 +709,7 @@ function discoverSkillDirsForPaths(filePaths: string[], cwd: string): string[] u
 }
 
 function discoverSkillsForPaths(filePaths: string[], cwd: string): string[] uses files, shell {
-  if (filePaths.length == 0 || isBareMode()) {
+  if (filePaths.length == 0 || envUtils.bareMode()) {
     return []
   }
   const dirs = discoverSkillDirsForPaths(filePaths, cwd)
@@ -763,10 +744,10 @@ function activateConditionalSkillsForPaths(filePaths: string[], cwd: string): st
     const anchor = pending.base == "" ? cwd : pending.base
     let rules = ignore.parse(skill.pathFilters.join("\n"), "")
     for (const filePath of filePaths) {
-      const absolute = paths.isAbsolute(style(), filePath)
-      const rel = anchor == cwd && !absolute ? filePath : (paths.relative(style(), anchor, paths.join(style(), cwd, filePath)) ?? "")
+      const absolute = paths.isAbsolute(filesPath.style(), filePath)
+      const rel = anchor == cwd && !absolute ? filePath : (paths.relative(filesPath.style(), anchor, paths.join(filesPath.style(), cwd, filePath)) ?? "")
       const normalized = rel.split("\\").join("/")
-      if (normalized == "" || paths.isAbsolute(style(), rel) || normalized.startsWith("..")) {
+      if (normalized == "" || paths.isAbsolute(filesPath.style(), rel) || normalized.startsWith("..")) {
         continue
       }
       if (ignore.ignored([rules], normalized, false)) {
@@ -785,7 +766,7 @@ function userFacingName(skill: Skill): string {
 }
 
 function skillSelfAuth(): bool uses files, shell {
-  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SKILL_SELF_AUTH"))
+  return !flagOff.flagReadsOff(flagRegistry.flagEnv("MERCURY_SKILL_SELF_AUTH"))
 }
 
 function getPromptForCommand(skill: Skill, args: string, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets fails promptShellExecution.MalformedCommand | bundledSkills.NotYet {

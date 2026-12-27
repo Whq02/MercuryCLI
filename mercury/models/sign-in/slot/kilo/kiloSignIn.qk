@@ -21,9 +21,9 @@ function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network
     fail slotSignIn.Failed { message: "Kilo started the sign-in without a code, an address or a lifetime; try again." }
   }
   slotIo.secret(code)
-  slotRun.open(run, verificationUrl, code)
+  slotRun.open(run, verificationUrl, jsonvalue.textOf(wirecore.at(body, "user_code")) ?? "")
   const granted = slotRenewals.wait(run, POLL_MS, lifetime, () => {
-    const polled = slotIo.fetch(run, "GET", `${CODES}/${webUrl.encodeURIComponent(code)}`, new Map(), "")
+    const polled = slotIo.fetch(run, "GET", `${CODES}/${percent.component(code)}`, new Map(), "")
     if (polled.status == 202) {
       return { state: "pending" }
     }

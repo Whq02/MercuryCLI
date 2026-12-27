@@ -114,6 +114,8 @@
           "match": "^\\s*(?:export\\s+)?(interface|failure|error)\\s+([A-Za-z_]\\w*)(?=\\s*(?:[{<]|$))",
           "captures": { "1": {"name": "storage.type.quicksilver"}, "2": {"name": "entity.name.type.quicksilver"} }
         },
+        { "match": "^\\s*(sealed)(?=\\s+const\\b)", "captures": {"1": {"name": "storage.modifier.sealed.quicksilver"}} },
+        { "match": "\\b(except)(?=\\s+[A-Z][A-Z0-9_]*\\s*$)", "captures": {"1": {"name": "storage.modifier.sealed.quicksilver"}} },
         { "match": "^\\s*(cache|ring)(?=\\s*\\(\\s*\\w+\\s*\\)\\s*let\\b)", "captures": {"1": {"name": "storage.modifier.quicksilver"}} },
         { "match": "^\\s*(growing)(?=\\s*\\(.*\\)\\s*with\\s|\\s+with\\s)", "captures": {"1": {"name": "storage.modifier.quicksilver"}} },
         {

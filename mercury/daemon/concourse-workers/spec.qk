@@ -22,7 +22,7 @@ type SpecArgs = {
 type SpawnPosture = { permissionMode: string, permissionModeTyped: bool, bypassConsent: bool, kind: sessionKind.SessionKind | null }
 
 function concourseWorkerStripEnv(): string[] {
-  const flags: flagNames.Flag[] = ["MERCURY_SPLASH_DELEGATED", "MERCURY_LAUNCH_FRAME", "MERCURY_SPLASH_HANDOFF", "MERCURY_ALT_HELD", "MERCURY_LAUNCH_ID", "MERCURY_SESSION_KIT", "MERCURY_MODEL_SIGN_OUTS", "MERCURY_SESSION_KIND"]
+  const flags: flagNames.Flag[] = ["MERCURY_LAUNCH_ID", "MERCURY_SESSION_KIT", "MERCURY_MODEL_SIGN_OUTS", "MERCURY_SESSION_KIND"]
   let names: string[] = []
   for (const flag of flags) {
     names = names.concat(flagRegistry.flagSpellings(flag))
@@ -40,7 +40,7 @@ function asHeadless(mode: string | null): string | null {
 function seatInitialPermissionMode(override: string | null): string uses files, shell, clock, random, screen {
   const carried = asHeadless(override == null ? null : permissionMode.isRemovedMode(override) ? "flow" : override)
   if (carried != null) {
-    return carried
+    return carried == "sovereign" && permissionSetup.isSovereignDisabled() ? "default" : carried
   }
   const saved = permissionSetup.resolveSavedPermissionMode()
   if (saved == null) {
@@ -59,7 +59,7 @@ function buildConcourseWorkerSpec(args: SpecArgs): headlessRun.RunnerChildSpec u
   for (const [name, value] of flagRegistry.flagPair("MERCURY_SESSION_HOME", sessionStoragePortable.getProjectDir(args.workspaceId) ?? "")) {
     extraEnv.set(name, value)
   }
-  for (const [name, value] of flagRegistry.flagPair("MERCURY_SEATS", `${concourseAdmission.effectiveSeatCeiling()}`)) {
+  for (const [name, value] of flagRegistry.flagPair("MERCURY_SEATS", `${capacityCheck.resolveSeatCeiling()}`)) {
     extraEnv.set(name, value)
   }
   const kit = args.kit
@@ -96,18 +96,17 @@ function buildConcourseWorkerSpec(args: SpecArgs): headlessRun.RunnerChildSpec u
     keyless: args.keyless,
     effort: args.effort ?? modelEffort.BIRTH_EFFORT,
     appendSystemPrompt: [
-      "This session lives on the operator's switchboard: the operator opens it to work in it and leaves it running otherwise, and either way their messages reach you through the harness.",
+      prompts.SWITCHBOARD_SESSION_BRIEF,
       backgroundLaunch.backgroundWorkerDelegationSentence(),
-      "'Idle', 'wait', or 'stand by' means end your turn \u{2014} the harness wakes you on the next delivery. Never hold a turn open with sleeps or timers to stay available."
+      prompts.SWITCHBOARD_IDLE_BRIEF
     ].join("\n"),
     role: "MERCURY_CONCOURSE_WORKER",
-    agentName: args.runnerId,
     agentId: `${args.runnerId}@concourse`,
     cwd: args.cwd ?? args.workspaceId,
     extraEnv,
     permissionMode,
     permissionModeTyped: args.permissionModeTyped && permissionMode == args.permissionMode,
-    allowBypass: args.bypassConsent,
+    allowBypass: args.bypassConsent && !permissionSetup.isSovereignDisabled(),
     allowedTools: [],
     extraArgv,
     respawnExtraArgv: args.warm ? extraArgv : ["--resume", args.sessionId].concat(args.runnerArgv),

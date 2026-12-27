@@ -1,0 +1,36 @@
+const MULTIPLEXERS = ["tmux", "screen", "zellij", "dtach", "abduco", "byobu"]
+const SHARED_TERMINAL = "windowsterminal.exe"
+
+function multiplexerOf(row: shell.Process | null): string | null {
+  const name = row == null ? "" : row.name.toLowerCase()
+  return MULTIPLEXERS.find(each => name.startsWith(each)) ?? null
+}
+
+function windows(table: Map<int, shell.Process>, worker: bool): int[] uses shell {
+  const self = table.get(shell.self())
+  if (self == null) {
+    return []
+  }
+  return table.values().filter(row => row.name == self.name && (!worker || (row.pid != self.parent && !operatorCaller.forebears(table, row.pid).includes(self.parent)))).map(row => row.pid)
+}
+
+function heldIn(front: desktopDriver.DesktopApplication, worker: bool): bool | null uses shell {
+  const table = operatorCaller.processTable()
+  const app = front.pid
+  if (table == null || app == null || app <= 1) {
+    return null
+  }
+  const ours = windows(table, worker)
+  if (front.identity == SHARED_TERMINAL && ours.length > 0) {
+    return true
+  }
+  let servers: string[] = []
+  for (const window of ours) {
+    const above = operatorCaller.forebears(table, window)
+    if (above.includes(app)) {
+      return true
+    }
+    servers = servers.concat(above.map(pid => multiplexerOf(table.get(pid)) ?? "").filter(name => name != ""))
+  }
+  return servers.length > 0 && table.values().some(row => servers.includes(multiplexerOf(row) ?? "") && operatorCaller.forebears(table, row.pid).includes(app))
+}

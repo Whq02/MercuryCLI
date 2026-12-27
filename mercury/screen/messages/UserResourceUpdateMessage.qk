@@ -37,7 +37,7 @@ function displayUri(uri: string): string {
     const last = uri.slice(uri.lastIndexOf("/") + 1)
     return last != "" ? last : uri
   }
-  return uri.length > 40 ? `${uri.slice(0, utf8.start(uri, 39))}\u{2026}` : uri
+  return utf8.clip(uri, 40)
 }
 
 function UserResourceUpdateMessage(tok: mercuryTokens.Tokens, text: string): string[] {

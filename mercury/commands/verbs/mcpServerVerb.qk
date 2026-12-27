@@ -54,8 +54,8 @@ function grantsOf(cwd: string, tokenFile: string | null): automationAccess.Grant
   if (tokenFile == null) {
     return [{ name: "mcp-client", token: wirebase64.url(random.bytes(32)), oauth: null, run: false, send: [] }]
   }
-  const location = paths.relative(gitRoot.style(), cwd, realpathOf(tokenFile)) ?? ""
-  if (location != ".." && !location.startsWith("../") && !location.startsWith("..\\") && !paths.isAbsolute(gitRoot.style(), location)) {
+  const location = paths.relative(filesPath.style(), cwd, realpathOf(tokenFile)) ?? ""
+  if (location != ".." && !location.startsWith("../") && !location.startsWith("..\\") && !paths.isAbsolute(filesPath.style(), location)) {
     fail refused("Keep --token-file outside the project served by MCP")
   }
   const info = files.stat(tokenFile) catch {
@@ -73,7 +73,7 @@ function grantsOf(cwd: string, tokenFile: string | null): automationAccess.Grant
 }
 
 function startMcpServer(given: Map<string, string[]>) uses files, shell, screen, network, clock, random, secrets fails Refused {
-  const cwd = realpathOf(processState.getOriginalCwd())
+  const cwd = realpathOf(filesCwd.getOriginalCwd())
   if (!trust.isPathTrusted(cwd)) {
     fail refused("Trust this folder in Mercury before starting mcp-server")
   }
@@ -270,24 +270,27 @@ door function connected(fd: int, http: Http) uses files, shell, screen, network,
 }
 
 function conversation(fd: int, http: Http): int uses files, shell, screen, network, clock, random, secrets {
-  let w = listener.wire(fd)
-  while (true) {
-    const read = listener.readRequest(w, KEEP_ALIVE_MS, BODY_CAP)
-    if (read.kind == "ended") {
-      break
+  try {
+    let w = listener.wire(fd)
+    while (true) {
+      const read = listener.readRequest(w, KEEP_ALIVE_MS, BODY_CAP)
+      if (read.kind == "ended") {
+        break
+      }
+      if (read.kind == "bad") {
+        listener.written(fd, { status: read.status, headers: [], body: "", close: true }, "GET", clock.now())
+        break
+      }
+      const r = read.request
+      let answer = respond(http, r)
+      answer.close = answer.close || r.close
+      if (!listener.written(fd, answer, r.method, clock.now()) || answer.close) {
+        break
+      }
     }
-    if (read.kind == "bad") {
-      listener.written(fd, { status: read.status, headers: [], body: "", close: true }, "GET", clock.now())
-      break
-    }
-    const r = read.request
-    let answer = respond(http, r)
-    answer.close = answer.close || r.close
-    if (!listener.written(fd, answer, r.method, clock.now()) || answer.close) {
-      break
-    }
+  } finally {
+    network.close(fd)
   }
-  network.close(fd)
   return 0
 }
 

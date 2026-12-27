@@ -311,34 +311,6 @@ function invert(mut w: int[], f: Field, dst: int, src: int) {
   }
 }
 
-function power(mut w: int[], f: Field, dst: int, src: int, table: int) {
-  copy(w, f, table, src)
-  mul(w, f, dst, src, src)
-  for (let k = 1; k < 8; k += 1) {
-    mul(w, f, table + k, table + k - 1, dst)
-  }
-  copy(w, f, dst, ONE)
-  let at = 8 * f.exponent.length - 1
-  while (at >= 0) {
-    if (bitAt(f.exponent, at) == 0) {
-      mul(w, f, dst, dst, dst)
-      at -= 1
-    } else {
-      let low = at < 3 ? 0 : at - 3
-      while (bitAt(f.exponent, low) == 0) {
-        low += 1
-      }
-      let window = 0
-      for (let j = at; j >= low; j -= 1) {
-        mul(w, f, dst, dst, dst)
-        window = (window << 1) | bitAt(f.exponent, j)
-      }
-      mul(w, f, dst, dst, table + (window >> 1))
-      at = low - 1
-    }
-  }
-}
-
 function zero(w: int[], f: Field, src: int): bool {
   if (f.publicP) {
     const i = src * 5

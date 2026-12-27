@@ -1,0 +1,289 @@
+const HOST_FLAG = "--mercury-service-host"
+const HOSTED_BY = "MERCURY_SERVICE_HOST_PID"
+const COLS = 120
+const ROWS = 40
+const GLANCE_MS = 250
+const END_WAIT_MS = 2500
+const WORD_TRIES = 20
+const NOT_STARTED = 127
+
+type Frame = { t: string, text?: string, cols?: int, rows?: int }
+
+type Word = { pid: int, startedAt: int, logStart: int, restarts: int, code?: int, signal?: string, at?: int, refused?: string, unsaved?: int }
+
+type Hosted = { argv: string[], pty: bool, again: bool, restarts: int, logFile: string, inputFile: string, wordFile: string, recordFile: string }
+
+type Seen = { fed: int, unsaved: int }
+
+type Ended = { code: int, signal: string | null, asked: bool }
+
+function hostedEnv(): Map<string, string> uses shell {
+  let env = shell.environ()
+  env.set(HOSTED_BY, `${shell.self()}`)
+  return env
+}
+
+function encodePtyFrame(frame: Frame): string {
+  return `${json.stringify(frame)}\n`
+}
+
+function hostArgv(program: commandRoad.Judged, restart: string, restarts: int, logFile: string, inputFile: string, wordFile: string, recordFile: string): string[] uses shell {
+  return [shell.program(), HOST_FLAG, "--restart", restart, "--restarts", `${restarts}`, "--log", logFile, "--input", inputFile, "--word", wordFile, "--record", recordFile, "--", ...program.argv]
+}
+
+function wordOf(text: string): Word | null {
+  const code = parseInt(text.trim())
+  if (code != null) {
+    return { pid: 0, startedAt: 0, logStart: 0, restarts: 0, code }
+  }
+  return json.parse<Word>(text) catch { return null }
+}
+
+function bytesOf(frame: Frame): string | null {
+  switch (frame.t) {
+    case "write":
+      return frame.text ?? ""
+    case "submit":
+      return `${frame.text ?? ""}\r`
+    case "eof":
+      return "\u{4}"
+    default:
+      return null
+  }
+}
+
+function feed(child: int, inputFile: string, from: int): int uses files, shell {
+  let given = ""
+  try {
+    given = files.read(inputFile)
+  } catch (e: files.NotFound | files.Denied) {
+    return from
+  }
+  const end = given.lastIndexOf("\n") + 1
+  if (end <= from) {
+    return from
+  }
+  for (const line of given.slice(from, end).split("\n")) {
+    if (line == "") {
+      continue
+    }
+    const frame = json.parse<Frame>(line) catch {
+      continue
+    }
+    if (frame.t == "resize") {
+      shell.resize(child, frame.cols ?? COLS, frame.rows ?? ROWS)
+      continue
+    }
+    const bytes = bytesOf(frame)
+    if (bytes == null) {
+      continue
+    }
+    try {
+      shell.write(child, bytes)
+    } catch (e: shell.Closed) {
+      return end
+    }
+  }
+  return end
+}
+
+function unsaved(path: string, piece: string): int uses files {
+  try {
+    files.append(path, piece)
+    return 0
+  } catch (e: files.NotFound | files.Denied) {
+    return piece.length
+  }
+}
+
+function said(host: Hosted, word: Word) uses files, clock {
+  for (let i = 0; i < WORD_TRIES; i += 1) {
+    try {
+      files.write(host.wordFile, json.stringify(word))
+      return
+    } catch (e: files.NotFound | files.Denied) {
+      clock.sleep(GLANCE_MS)
+    }
+  }
+}
+
+function sized(path: string): int uses files {
+  return files.stat(path).size catch { return 0 }
+}
+
+function living(pids: int[]): int[] uses shell {
+  return pids.filter(pid => shell.alive(pid))
+}
+
+function ended(host: Hosted, child: int, mut seen: Seen): Ended uses files, shell, clock {
+  const until = clock.awake() + END_WAIT_MS
+  const under = processGroup.endProcessTree(shell.pid(child), "TERM").survivors
+  let last: Ended | null = null
+  while (clock.awake() < until && (last == null || living(under).length > 0)) {
+    if (last == null) {
+      last = glance(host, child, seen)
+    } else {
+      clock.sleep(GLANCE_MS)
+    }
+  }
+  for (const pid of living(under)) {
+    processGroup.endProcessTree(pid, "KILL")
+  }
+  return last == null ? { code: 137, signal: "KILL", asked: true } : { ...last, asked: true }
+}
+
+function glance(host: Hosted, child: int, mut seen: Seen): Ended | null uses files, shell {
+  try {
+    const piece = shell.read(child, GLANCE_MS)
+    if (piece.stdout != "") {
+      seen.unsaved += unsaved(host.logFile, piece.stdout)
+    }
+    return piece.code == -1 ? null : { code: piece.code, signal: shell.signal(child), asked: false }
+  } catch (e: shell.TimedOut) {
+    return null
+  } catch (e: shell.Closed) {
+    return { code: 1, signal: null, asked: false }
+  }
+}
+
+function watched(host: Hosted, child: int, mut seen: Seen): Ended uses files, shell, clock {
+  while (true) {
+    if (shell.asked() != null) {
+      return ended(host, child, seen)
+    }
+    if (host.pty) {
+      seen.fed = feed(child, host.inputFile, seen.fed)
+    }
+    const end = glance(host, child, seen)
+    if (end == null) {
+      continue
+    }
+    return end
+  }
+}
+
+function stopOrdered(host: Hosted): bool uses files, shell {
+  const text = files.read(host.recordFile) catch { return false }
+  const record = json.parse<serviceContracts.ServiceRecord>(text) catch { return false }
+  return record.explicitStop && record.pid == shell.self()
+}
+
+function stopsWithin(host: Hosted, ms: int): bool uses files, shell, clock {
+  const until = clock.awake() + ms
+  while (true) {
+    if (shell.asked() != null || stopOrdered(host)) {
+      return true
+    }
+    const left = until - clock.awake()
+    if (left <= 0) {
+      return false
+    }
+    clock.sleep(min(GLANCE_MS, left))
+  }
+}
+
+function serviceHostMain(rest: string[]): int uses files, shell, clock, screen {
+  let given: Map<string, string> = new Map()
+  let i = 0
+  while (i + 1 < rest.length && rest[i] != "--") {
+    given.set(rest[i], rest[i + 1])
+    i += 2
+  }
+  const inputFile = given.get("--input") ?? ""
+  const host: Hosted = {
+    argv: i < rest.length && rest[i] == "--" ? rest.slice(i + 1, rest.length) : [],
+    pty: inputFile != "", again: given.get("--restart") == "on-failure", restarts: parseInt(given.get("--restarts") ?? "") ?? 0,
+    logFile: given.get("--log") ?? "", inputFile, wordFile: given.get("--word") ?? "", recordFile: given.get("--record") ?? ""
+  }
+  if (host.argv.length == 0 || host.logFile == "" || host.wordFile == "") {
+    screen.error(prompts.SERVICE_HOST_NO_COMMAND)
+    return 2
+  }
+  return hosted(host)
+}
+
+function cannotStart(command: string, code: int): string uses files, shell {
+  return prompts.serviceCannotStart(command, startRefusal(code))
+}
+
+function startRefusal(code: int): string uses files, shell {
+  if (files.system() == "windows") {
+    return windowsJobs.osError(code) catch {
+      return `Windows error ${code}`
+    }
+  }
+  return `[Errno ${code}] ${errnoWords(code, files.system() == "macos")}`
+}
+
+function errnoWords(code: int, mac: bool): string {
+  switch (code) {
+    case 1:
+      return "Operation not permitted"
+    case 2:
+      return "No such file or directory"
+    case 7:
+      return "Argument list too long"
+    case 8:
+      return "Exec format error"
+    case 12:
+      return "Cannot allocate memory"
+    case 13:
+      return "Permission denied"
+    case 20:
+      return "Not a directory"
+    case 21:
+      return "Is a directory"
+    case 24:
+      return "Too many open files"
+    case 26:
+      return "Text file busy"
+  }
+  if (code == (mac ? 63 : 36)) {
+    return "File name too long"
+  }
+  if (code == (mac ? 62 : 40)) {
+    return "Too many levels of symbolic links"
+  }
+  if (mac && code == 86) {
+    return "Bad CPU type in executable"
+  }
+  return mac ? `Unknown error: ${code}` : `Unknown error ${code}`
+}
+
+function served(host: Hosted, mut word: Word, mut seen: Seen): bool uses files, shell, clock {
+  let child = -1
+  try {
+    child = host.pty ? shell.start(host.argv, { pty: { cols: COLS, rows: ROWS }, env: shell.environ() }) : shell.start(host.argv, { env: hostedEnv(), inherit: true, childOnly: true })
+  } catch (e: shell.NotStarted) {
+    const refused = cannotStart(host.argv[0], e.code)
+    seen.unsaved += unsaved(host.logFile, `${refused}\r\n`)
+    word.code = NOT_STARTED
+    word.refused = refused
+    return false
+  }
+  word.pid = shell.pid(child)
+  said(host, word)
+  const end = watched(host, child, seen)
+  shell.stop(child)
+  word.pid = 0
+  word.code = end.code
+  word.signal = end.signal
+  return end.asked
+}
+
+function hosted(host: Hosted): int uses files, shell, clock {
+  shell.asked()
+  let failures = 0
+  let seen: Seen = { fed: 0, unsaved: 0 }
+  while (true) {
+    let word: Word = { pid: 0, startedAt: clock.now(), logStart: sized(host.logFile), restarts: host.restarts + failures }
+    const asked = served(host, word, seen)
+    word.at = clock.now()
+    word.unsaved = seen.unsaved > 0 ? seen.unsaved : null
+    said(host, word)
+    if (asked || !host.again || word.code == 0 || word.refused != null && failures == 0 || failures == serviceContracts.MAX_AUTO_RESTARTS || stopsWithin(host, serviceContracts.backoffMs(failures))) {
+      return word.code ?? 0
+    }
+    failures += 1
+  }
+}

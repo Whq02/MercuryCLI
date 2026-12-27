@@ -1,4 +1,4 @@
-type Receipt = { door: string, files: schema.Source[], starts: int[], links: string[], faces: Map<string, string>[], observed: string[], bodies: int[], changing: Map<int, bool>, shared: Map<int, bool>, changed: Map<int, bool>, waits: Map<int, bool>, floated: Map<int, int>, inferred: Map<int, string> }
+type Receipt = { door: string, files: schema.Source[], starts: int[], links: int[][], faces: Map<string, string>[], observed: string[], bodies: int[], changing: Map<int, bool>, shared: Map<int, bool>, changed: Map<int, bool>, waits: Map<int, bool>, floated: Map<int, int>, inferred: Map<int, string> }
 
 type Sources = { before: schema.Source[], now: schema.Source[] }
 
@@ -39,18 +39,6 @@ function retained(t: schema.Tree, fn: int): bool {
   if (t.verified.size == 0) { return false }
   const body = t.nodes[fn].kids[3]
   return body >= 0 && t.verified.has(t.nodes[body].tok >> 3)
-}
-
-function dependencies(t: schema.Tree, parsed: int, count: int): string[] {
-  let links = t.retainedLinks
-  for (const line of probe.links(t, parsed)) {
-    const from = parseInt(line.slice(0, line.indexOf("\t")))
-    if (from == null || !(from < count) || t.currentFiles.has(from)) {
-      continue
-    }
-    links.push(line)
-  }
-  return links
 }
 
 function part(text: string, from: int, to: int): string {
@@ -144,9 +132,9 @@ function observed(t: schema.Tree, parsed: int, count: int): string[] {
   return result
 }
 
-function record(t: schema.Tree, parsed: int, sourceCount: int): Receipt {
+function record(t: schema.Tree, b: schema.Table, parsed: int, sourceCount: int): Receipt {
   const spans = bodies(t, parsed, sourceCount)
-  return { door: "", files: t.files.slice(0, sourceCount), starts: t.starts, links: dependencies(t, parsed, sourceCount), faces: surface(t, parsed, sourceCount), observed: observed(t, parsed, sourceCount), bodies: spans, changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
+  return { door: "", files: t.files.slice(0, sourceCount), starts: t.starts, links: probe.links(t, b, parsed, sourceCount), faces: surface(t, parsed, sourceCount), observed: observed(t, parsed, sourceCount), bodies: spans, changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
 }
 
 function batch(tree: Sources, job: Job): int[] {
@@ -206,17 +194,16 @@ function invalidated(old: Receipt, fresh: Receipt, mut dirty: Map<int, bool>): b
   }
   if (changed.size == 0) { return false }
   const before = dirty.size
-  for (const line of old.links) {
-    const pieces = line.split("\t")
-    const user = parseInt(pieces[0])
-    const used = parseInt(pieces[2])
-    if (user == null || used == null || !(user < old.files.length) || dirty.has(user) || !changed.has(used)) {
-      continue
-    }
-    for (const name of changed[used]) {
-      const dot = name.indexOf(".")
-      const sought = dot < 0 ? name : name.slice(dot + 1, name.length)
-      if (mentioned(old.files[user].text, sought)) { dirty.set(user, true) }
+  for (let user = 0; user < old.links.length; user += 1) {
+    const links = old.links[user]
+    for (let at = 0; at < links.length && !dirty.has(user); at += 2) {
+      const names = changed.get(links[at])
+      if (names == null) { continue }
+      for (const name of names) {
+        const dot = name.indexOf(".")
+        const sought = dot < 0 ? name : name.slice(dot + 1, name.length)
+        if (mentioned(old.files[user].text, sought)) { dirty.set(user, true) }
+      }
     }
   }
   for (const unit of changed.keys()) {
@@ -268,13 +255,7 @@ function apply(mut t: schema.Tree, old: Receipt, dirty: Map<int, bool>) {
   for (let i = 0; i < t.files.length; i += 1) {
     if (!dirty.has(i)) { t.currentFiles.set(i, true) }
   }
-  for (const line of old.links) {
-    const from = parseInt(line.slice(0, line.indexOf("\t")))
-    if (from == null || !t.currentFiles.has(from)) {
-      continue
-    }
-    t.retainedLinks.push(line)
-  }
+  t.retainedLinks = old.links
   t.changing = translated(old.changing, old.starts, offsets)
   t.waits = translated(old.waits, old.starts, offsets)
   t.changed = translated(old.changed, old.starts, offsets)
@@ -303,6 +284,7 @@ function examine(t: schema.Tree, prior: Receipt, timing: times.Meter, ask: probe
     let next = t
     apply(next, prior, dirty)
     const checked = front.examine(next, true, false, timing, ask)
+    if (checked.partial == true) { return front.examine(t, true, false, timing, ask) }
     const fresh = checked.receipt
     if (checked.error != "" || fresh == null || !invalidated(prior, fresh, dirty)) { return checked }
   }

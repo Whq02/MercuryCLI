@@ -6,12 +6,17 @@ function geminiInteractionsUsage(usage: json.Value, steps: string[], asked: int,
   const initial = wirecore.number(usage, "initial_input_tokens")
   const cached = max(wirecore.number(usage, "total_cached_tokens"), 0)
   const context = initial >= 0 ? initial : oneHop ? -1 : promptTokens
+  const total = wirecore.number(usage, "total_tokens")
+  const input = max(wirecore.number(usage, "total_input_tokens"), 0)
+  const output = max(wirecore.number(usage, "total_output_tokens"), 0) + reasoning
+  const tools = max(wirecore.number(usage, "total_tool_use_tokens"), 0)
+  const extra = total < 0 ? tools : min(tools, max(0, total - input - output))
   return {
-    fresh: dialog.freshTokens(max(wirecore.number(usage, "total_input_tokens"), 0), cached, 0),
-    output: max(wirecore.number(usage, "total_output_tokens"), 0) + reasoning,
+    fresh: dialog.freshTokens(input + extra, cached, 0),
+    output,
     cached,
     reasoning,
-    total: wirecore.number(usage, "total_tokens"),
+    total,
     written: -1,
     context: context >= 0 ? context : null
   }

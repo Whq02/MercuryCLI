@@ -37,23 +37,39 @@ function sharedHomeRefusal(): string | null uses files, shell {
   return null
 }
 
-function closedHome(named: string): string | null uses files, shell {
-  const seen = files.stat(named) catch {
+function closed(path: string, named: string): string | null uses files, shell {
+  const seen = files.stat(path) catch {
     return null
   }
+  if (files.system() == "windows" || seen.owner == shell.uid()) {
+    return `Mercury cannot open ${path}. Check who may open it.`
+  }
+  const whose = seen.owner == 0 ? "root, and one earlier run as root leaves it so" : "another user"
+  return `Mercury cannot open ${path}: the ${path == named ? "folder" : "file"} belongs to ${whose}. Take it back with: sudo chown -R ${userinfo.read().name} ${named}`
+}
+
+function closedHome(named: string): string | null uses files, shell {
   try {
     files.list(named)
     return null
   } catch {
-    if (files.system() == "windows") {
-      return `Mercury cannot open ${named}. Check who may open that folder.`
-    }
-    const whose = seen.owner == 0 ? "root, and one earlier run as root leaves it so" : "another user"
-    return `Mercury cannot open ${named}: the folder belongs to ${whose}. Take it back with: sudo chown -R ${userinfo.read().name} ${named}`
+    return closed(named, named)
   }
 }
 
-function settleWritableHome(shared: bool): string | null uses files, shell, random {
+function closedConfig(named: string): string | null uses files, shell {
+  const config = globalConfig.globalConfigFileIn(named)
+  try {
+    files.part(config, 0, 1)
+    return null
+  } catch (e: NotFound) {
+    return null
+  } catch {
+    return closed(config, named) ?? closed(named, named)
+  }
+}
+
+function settleWritableHome(shared: bool, windowed: bool): string | null uses files, shell, random {
   if (shared) {
     const refused = sharedHomeRefusal()
     if (refused != null) {
@@ -63,7 +79,7 @@ function settleWritableHome(shared: bool): string | null uses files, shell, rand
   const held = settings.writesHome()
   if (held != null) {
     syncExit.registerSyncExit(_code => {
-      if (!ownerWatch.isProcessAlive(makerOf(held))) {
+      if (!pidAlive.pidAlive(makerOf(held))) {
         discard(held)
       }
     })
@@ -73,7 +89,10 @@ function settleWritableHome(shared: bool): string | null uses files, shell, rand
   if (named == null) {
     return null
   }
-  const style = filesPath.style()
+  const shut = closedConfig(named)
+  if (shut != null) {
+    return shut
+  }
   if (settings.runnerHome() != null) {
     if (writable(named)) {
       return null
@@ -81,17 +100,52 @@ function settleWritableHome(shared: bool): string | null uses files, shell, rand
   } else {
     try {
       protect(named)
-      if (diskRoom.refusal(named) == "") {
+      if (windowed && !diskRoom.roomless(named)) {
+        leaveUnconfirmed(named)
+        return null
+      }
+      if (!windowed && (startedByMercury() ? !diskRoom.roomless(named) : diskRoom.refusal(named) == "")) {
         return null
       }
     } catch {
     }
   }
-  const closed = closedHome(named)
-  if (closed != null) {
-    return closed
+  return movedToTemporary(named)
+}
+
+function startedByMercury(): bool uses shell {
+  return flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" || ownerWatch.parseOwnerPid() != null
+}
+
+let unconfirmed: string | null = null
+
+door function homeToConfirm(): string | null {
+  return unconfirmed
+}
+
+door function leaveUnconfirmed(named: string | null) {
+  unconfirmed = named
+}
+
+function confirmHome(): string | null uses files, shell, random {
+  const named = homeToConfirm()
+  if (named == null) {
+    return null
   }
-  const temporary = paths.join(style, filesPath.tmpdir(), `${TEMPORARY_PREFIX}${shell.self()}-${durablePublish.hex8()}`)
+  const refused = diskRoom.refusal(named) == "" ? null : movedToTemporary(named)
+  if (refused == null) {
+    leaveUnconfirmed(null)
+  }
+  return refused
+}
+
+function movedToTemporary(named: string): string | null uses files, shell, random {
+  const shut = closedHome(named)
+  if (shut != null) {
+    return shut
+  }
+  const style = filesPath.style()
+  const temporary = paths.join(style, filesPath.tmpdir(), `${TEMPORARY_PREFIX}${shell.self()}-${durablePublish.hexed(4)}`)
   if (!opened(temporary)) {
     return diskRoom.full(diskRoom.refusal(named)) ? `The disk is full: Mercury can write neither in ${named} nor in ${paths.dirname(style, temporary)}. Make room on it, then start again.` : `Mercury cannot write in ${named} or open a private temporary folder at ${temporary}.`
   }
@@ -127,7 +181,7 @@ function identityOf(folder: files.Stat): string {
 
 function discard(temporary: string) uses files, shell {
   const daemon = daemonHome.readDaemonState()
-  if (daemon != null && daemon.pid != shell.self() && ownerWatch.isProcessAlive(daemon.pid)) {
+  if (daemon != null && daemon.pid != shell.self() && pidAlive.pidAlive(daemon.pid)) {
     return
   }
   const now = files.lstat(temporary) catch {

@@ -84,10 +84,6 @@ function listRowsOf(count: int, rowCap: int): int {
   return count > rowCap ? max(1, rowCap - 1) : rowCap
 }
 
-function capturing(): bool {
-  return keyCapture.currentKeyCapture() == CAPTURE
-}
-
 function leaveCapture(s: State): State {
   keyCapture.releaseKeyCapture(CAPTURE)
   return { ...s, mode: "browse", pending: [] }

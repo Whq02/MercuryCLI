@@ -1,5 +1,4 @@
 const SECRET_NAME_SAMPLES = [".credentials.json", ".provider-secrets.json", "mcp-auth.json", "x-auth.json", "browser-secrets.json", ".credentials.json.corrupt.1", ".provider-secrets.json.corrupt.1", "secrets"]
-const CONVENTIONAL_USER_HOME = "(?:\\/(?:users|home)\\/[^/]+|\\/root|[a-z]:\\/users\\/[^/]+)"
 const CONVENTIONAL_HOME = regex.compile("^(?:\\/(?:users|home)\\/[^/]+|\\/root|[a-z]:\\/users\\/[^/]+)\\/\\.mercury\$", "")
 const HOLDS_CONVENTIONAL_HOME = regex.compile("^(?:\\/(?:users|home)\\/[^/]+|\\/root|[a-z]:\\/users\\/[^/]+)\$", "")
 const DYNAMIC_PART = regex.compile("[*?[{\$]", "")
@@ -10,13 +9,11 @@ const LITERAL_SPECIALS = regex.compile("[.+^\$()|\\\\\\]}]", "g")
 const PATH_BREAK = regex.compile("[\\\\/]", "")
 const FILE_URL = regex.compile("^file:(?:\\/\\/(?:(?:localhost|127\\.0\\.0\\.1)(?=\\/))?|(?=\\/(?!\\/)))([\\s\\S]*)\$", "i")
 const DOT_LED_BRACE = regex.compile("^\\{(?:[^}]*,)?\\.", "")
-const UPLOADERS = ["curl", "wget"]
 const HOME_PIECE = "(?:^|/)%quicksilver(?:[0-9]+|-[a-z0-9][a-z0-9_-]*)?"
 const SECRETS_PIECE = regex.compile("^(?:\\./+)?secrets(?:/|\$)", "")
 const LEADS_THERE = regex.compile("appdata|LocalApplicationData|GetFolderPath|USERPROFILE|HOMEPATH|\\bTE?MP\\b|\\bHOME\\b|~", "i")
 const JOINS = regex.compile("Join-Path|Combine|-join\\b|-f\\s|\\+", "i")
-const TAKES_ALL = regex.compile("-r(?:ecurse)?\\b|\\b(?:copy|cpi|compress|robocopy|xcopy|tar|zip|7z)", "i")
-const STORED_NAME = regex.compile("^(?:[a-z0-9_*?-]|\\[[^\\]]*\\]|\\{[^}]*\\})+\$", "")
+const TAKES_ALL = regex.compile("-r(?:ecurse)?\\b|\\b(?:copy|cpi|compress|robocopy|xcopy|tar\\b|zip|7z)", "i")
 
 function currentUser(): string | null uses shell {
   for (const name of ["USER", "LOGNAME", "USERNAME"]) {
@@ -34,7 +31,7 @@ function floorsWorld(cwd: string): reading.ReadWorld uses files, shell {
   const profile = env.get("USERPROFILE") ?? ""
   const home = (ownHome != "" ? ownHome : (profile != "" ? profile : filesPath.homedir())).split("\\").join("/")
   const uid = files.system() == "windows" ? "-1" : `${shell.uid()}`
-  return { cwd: cwd.split("\\").join("/"), home, homesRoot: paths.dirname("posix", home), ownNames: [], user: currentUser(), uid, windows: commandForms.readWorldUsesWindowsForms(), folderOf: null, returnsTo: null }
+  return { cwd: cwd.split("\\").join("/"), home, homesRoot: paths.dirname("posix", home), ownNames: [], user: currentUser(), uid, windows: files.system() == "windows", folderOf: null, returnsTo: null }
 }
 
 type ShellFloor = { cwd: string, read: reading.CommandReading, walk: shellWalk.WalkState[] }
@@ -57,7 +54,7 @@ function printedIn(command: string): (commands: reading.ReadCommand[], at: int) 
 function mercuryHomes(): string[] uses files, shell {
   let found: string[] = []
   for (const path of envUtils.homesGuarded().concat([envUtils.getAuthScope() ?? "", envUtils.namedSecretsFolder() ?? ""])) {
-    if (path == null || path == "") {
+    if (path == "") {
       continue
     }
     for (const form of shellWordPaths.protectedPathForms(path, null)) {
@@ -67,12 +64,6 @@ function mercuryHomes(): string[] uses files, shell {
     }
   }
   return found
-}
-
-function profileHomes(homes: string[]): string[] uses files, shell {
-  const folder = envUtils.namedSecretsFolder()
-  const named = folder == null ? [] : shellWordPaths.protectedPathForms(folder, null)
-  return homes.filter(home => !named.includes(home))
 }
 
 function namesMercuryHome(word: string, cwd: string, homes: string[]): bool uses files, shell {
@@ -160,7 +151,7 @@ function couldNameSecret(word: string, cwd: string, homes: string[], spelledHome
   if (!regex.test(DYNAMIC_PART, word) && !word.includes(reading.UNREAD_PART)) {
     return false
   }
-  const expanded = shellWordPaths.spelling(word)
+  const expanded = protectedPaths.spelling(word)
   const segments = regex.split(PATH_BREAK, expanded)
   let at = -1
   for (let k = 0; k < segments.length && at < 0; k += 1) {
@@ -186,7 +177,7 @@ function couldNameSecret(word: string, cwd: string, homes: string[], spelledHome
         continue
       }
       const below = home == folder ? "" : `${home.slice(folder == "/" ? 1 : folder.length + 1)}/`
-      if (regex.test(parent.regex, `${below}secrets`)) {
+      if (spelledHome && regex.test(parent.regex, `${below}secrets`)) {
         return true
       }
       for (const name of SECRET_NAME_SAMPLES.concat(secretsHeld(home))) {
@@ -239,13 +230,6 @@ function underOtherHomes(word: string, homes: string[]): string[] {
   return homes.map(home => home + word.slice(1))
 }
 
-function holdsMercuryHome(word: string, cwd: string, homes: string[], hidden: bool): bool uses files, shell {
-  if (word == "" || word.includes(reading.UNREAD_PART)) {
-    return false
-  }
-  return shellWordPaths.protectedPathForms(word, cwd).some(form => (hidden && regex.test(HOLDS_CONVENTIONAL_HOME, form)) || homes.some(home => home.startsWith(`${form}/`) && (hidden || !home.slice(form.length).includes("/."))))
-}
-
 function dotLed(pattern: string): bool {
   return pattern.startsWith(".") || regex.test(DOT_LED_BRACE, pattern)
 }
@@ -254,7 +238,7 @@ function globNamesStore(word: string, cwd: string, homes: string[], hidden: bool
   if (!regex.test(GLOB_PART, word) || word.includes(reading.UNREAD_PART)) {
     return false
   }
-  const expanded = shellWordPaths.spelling(word)
+  const expanded = protectedPaths.spelling(word)
   const segments = regex.split(PATH_BREAK, expanded)
   let at = -1
   for (let k = 0; k < segments.length && at < 0; k += 1) {
@@ -321,15 +305,4 @@ function builtPath(words: string[], command: string): string | null uses files {
     return null
   }
   return spelled.some(word => regex.test(SECRETS_PIECE, word)) || (windows && regex.test(TAKES_ALL, command)) ? words[named] : null
-}
-
-function secretNameBehindUnread(word: string, homes: string[]): bool uses files, shell {
-  if (layers.wordKnown(word)) {
-    return false
-  }
-  const name = paths.basename("posix", word.split("\\").join("/"))
-  if (name == "" || !layers.wordKnown(name) || regex.test(GLOB_PART, name)) {
-    return false
-  }
-  return homes.some(home => shellWordPaths.mercurySecretPath(name, home) != null)
 }

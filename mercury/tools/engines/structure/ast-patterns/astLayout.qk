@@ -530,7 +530,7 @@ function sameCode(a: treesitter.Tree, b: treesitter.Tree): bool {
     if (a.nodes[x].type != b.nodes[y].type) return false
     const xs = told(a, x)
     const ys = told(b, y)
-    if (xs.length != ys.length || xs.length == 0 && structurePattern.nodeText(a, x) != structurePattern.nodeText(b, y)) return false
+    if (xs.length != ys.length || xs.length == 0 && grammarParser.nodeText(a, x) != grammarParser.nodeText(b, y)) return false
     left = left.concat(xs)
     right = right.concat(ys)
   }

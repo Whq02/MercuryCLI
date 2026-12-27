@@ -6,7 +6,7 @@ function answer(use: tool.Use, success: bool, message: resultText.Pair): dialog.
 
 function messageNoticeFor(agentId: string, body: string): string uses files {
   const name = crew.seatOf(agentId)
-  return `<task-notification>\n${crewFrames.crewElement("task-id", agentId)}\n${crewFrames.crewElement("output-file", crew.outputFile(name))}\n${crewFrames.crewElement("status", "message")}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(prompts.MAIN_AGENT_MESSAGE_SUMMARY))}\n${crewFrames.crewElement("message", body)}\n</task-notification>`
+  return `<task-notification>\n${factories.tagged("task-id", agentId)}\n${factories.tagged("output-file", crew.outputFile(name))}\n${factories.tagged("status", "message")}\n${factories.tagged("summary", crewFrames.proseForCaller(prompts.MAIN_AGENT_MESSAGE_SUMMARY))}\n${factories.tagged("message", body)}\n</task-notification>`
 }
 
 function who(name: string, agentId: string): string {
@@ -56,20 +56,6 @@ function unknown(to: string): resultText.Pair {
   return { today: resultText.fill(crewResultWords.NO_NAME.today, [["to", to], ["running", active.today], ["finished", ended.today]]), text: resultText.fill(crewResultWords.NO_NAME.text, [["to", to], ["running", active.text], ["finished", ended.text]]) }
 }
 
-function leasesAsked(input: json.Value): string[] | null {
-  if (wirecore.at(input, "leases") == null) {
-    return null
-  }
-  let asked: string[] = []
-  for (const each of wirecore.list(input, "leases")) {
-    if ((each == null || each.kind != "string")) {
-      continue
-    }
-    asked.push(each.string)
-  }
-  return asked
-}
-
 function recordedSeat(record: string, to: string): crew.SeatMeta | null uses files, clock {
   let found: crew.SeatMeta | null = null
   for (const meta of crew.seatMetas(record)) {
@@ -96,24 +82,19 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
   return meta == null ? null : restoreSeat(record, meta, allowed)
 }
 
-function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
+function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool, resting: bool = false): string | null uses files, shell, screen, network, clock, random, secrets {
   const name = meta.name
-  const turns = crewmateTranscriptReader.conversationIn(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
+  const file = crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)
   const owed = meta.unbegun
-  if (turns.length == 0 && owed == null) {
+  const later = resting && owed == null && !chat.alive() && !processState.isSessionPersistenceDisabled() && !boardStore.hasWake(meta.agentId)
+  const turns = later ? [] : crewmateTranscriptReader.conversationIn(file)
+  const spoken = later ? crewmateTranscriptReader.lastReplyTime(file) : turns.length == 0 ? null : turns.findLast(turn => turn.role == "assistant" && turn.at != null)?.at ?? 0
+  const away = meta.cloud
+  if (owed == null && spoken == null && away == null) {
     return null
   }
   const on = callModelRouter.open(meta.selector != "" ? meta.selector : crew.leadSelector(), meta.effort) catch (e: callModelRouter.Refused) {
     return null
-  }
-  let report = ""
-  for (const turn of turns) {
-    if (turn.role == "assistant") {
-      const said = turn.parts.filter(part => part.kind == "text").map(part => dialog.textOf(part)).join("")
-      if (said != "") {
-        report = said
-      }
-    }
   }
   crew.configure(name, {})
   const outputSchema = meta.outputSchema ?? ""
@@ -130,25 +111,44 @@ function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool): string
   const status = meta.status == "running" ? "stopped" : meta.status
   crew.admit({
     id: meta.agentId, name, stoppedByUser: meta.stoppedByUser, compactOnResume: meta.compactOnResume, boardBrief: meta.boardBrief, gitSnapshot: meta.gitSnapshot, description: meta.description, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema, schemaMode: meta.schemaMode ?? "", worktreePath: meta.worktreePath, worktreeBranch: "", gitRoot: meta.gitRoot,
-    background: true, toolUseId: meta.toolUseId, began: meta.launchedAt, turnBegan: 0, team: "", captain: false, foreground: false, status, stopReason: "", resumed: owed?.resumed, leases: meta.leases, strictLeases: meta.strictLeases, launchName: meta.launchName, mergeBack: meta.mergeBack, reviewReceipt: meta.reviewReceipt
+    background: true, toolUseId: meta.toolUseId, rowCallId: meta.rowCallId, began: meta.launchedAt, captain: false, foreground: false, status, stopReason: "", resumed: owed?.resumed, leases: meta.leases, strictLeases: meta.strictLeases, launchName: meta.launchName, mergeBack: meta.mergeBack, reviewReceipt: meta.reviewReceipt
   })
   if (owed != null) {
     crew.owes(name, owed)
+  } else {
+    crew.openWith(name, meta.opening ?? ownerLifecycle.stoppedSince(name, spoken ?? 0))
   }
-  crew.keep(name, on, meta.effort, allowed, turns)
+  crew.keepOnRecord(name, on, meta.effort, allowed, later)
+  if (later) {
+    boardStore.receiptsOnWake(meta.agentId, file)
+  } else {
+    boardSeam.restoreReceipts(meta.agentId, turns)
+  }
   const folder = meta.folder ?? meta.worktreePath
   if (folder != "") {
     filesCwd.seatIn(name, folder)
     filesCwd.seatIn(meta.agentId, folder)
   }
-  crew.penned(name, turns.length)
+  if (!later) {
+    restoreSkills(name, file, turns)
+    crew.penned(name, turns.length)
+    chat.talked(name, turns)
+  }
   crew.linkOutput(name)
-  crew.landOutput(meta.agentId)
-  crew.settled(meta.agentId, { status: status == "failed" ? "failed" : status == "stopped" ? "stopped" : "completed", report, error: "", tokens: 0, costUSD: 0.0, unpriced: 0, context: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
-  chat.talked(name, turns)
+  if (away != null) {
+    cloudSeat.keepRecord(away)
+  }
+  crew.settled(meta.agentId, { status: status == "failed" ? "failed" : status == "stopped" ? "stopped" : "completed", report: "", error: "", tokens: 0, costUSD: 0.0, unpriced: 0, context: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
   crew.enrol(name, crew.brief(engineModel.renderModelName(on.selector)), on.label, on.selector, meta.description, "", meta.launchedAt)
   chat.crewed(crew.change(name, { ended: meta.endedAt, rested: meta.restedMs }))
   return name
+}
+
+function restoreSkills(name: string, file: string, turns: dialog.Turn[]) uses files, shell, clock, random {
+  skillReturns.broughtByFiles(name, turns)
+  if (watchBuildBehind.concourseWorker()) {
+    skillReturns.comeBack(name, skillReturns.inSeat(file))
+  }
 }
 
 function validated(given: json.Value, _use: tool.Use): tool.Validation {
@@ -167,7 +167,40 @@ function validated(given: json.Value, _use: tool.Use): tool.Validation {
   return { today: refusal.today, text: refusal.text }
 }
 
-const STOP_SETTLE_MS = 10000
+function posted(use: tool.Use, input: Input, payloads: json.Value[], agentId: string, named: string): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const receipt = boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "ask", input.message), mentions: [agentId], payloads: payloads.length == 0 ? null : payloads }, false)
+  if (!receipt.ok) {
+    return answer(use, false, crewResult.nested(crewResultWords.NOT_POSTED, [["who", named]], "reason", crewResult.words(receipt.reason, receipt.modelReason)))
+  }
+  boardSeam.dispatchWakes()
+  let overrides: string[] = []
+  if (input.model != null) {
+    overrides.push(`model ${input.model}`)
+  }
+  if (input.effort != null) {
+    overrides.push(`effort ${input.effort}`)
+  }
+  let parts = [resultText.format(crewResultWords.POSTED, [["who", named]])]
+  if (receipt.note != "") {
+    parts.push(crewResult.words(" "))
+    parts.push(crewResult.words(receipt.note, receipt.modelNote))
+  }
+  if (overrides.length > 0) {
+    parts.push(resultText.format(overrides.length == 1 ? crewResultWords.OVERRIDES_ONE : crewResultWords.OVERRIDES_MANY, [["list", overrides.join(" and ")]]))
+  }
+  return answer(use, true, crewResult.join(parts, ""))
+}
+
+type Next = { on: callModelRouter.Opened, wanted: string }
+
+function accept(use: tool.Use, input: Input, agent: crew.Agent, name: string, next: Next | null) uses random, clock fails tools.Refused {
+  boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "notice", prompts.resumeDirectWords(input.message)), taskId: agent.id, refs: [{ uri: `mercury://agent/${agent.id}`, digest: hash.sha256Hex(input.message) }] }, true)
+  if (next != null) {
+    crew.switched(name, next.on, next.wanted)
+  }
+  runnerRows.taskNote(agent.id, agent.toolUseId, prompts.MAIN_AGENT_MESSAGE_SUMMARY, clock.now())
+  crew.resumedBy(name, use.id)
+}
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
@@ -195,12 +228,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     return answer(use, false, resultText.format(crewResultWords.SELF, [["to", to]]))
   }
   if (agent.stoppedByUser == true) {
-    const until = clock.awake() + STOP_SETTLE_MS
-    let ticket = crew.freeTicket(name)
-    while (ticket != 0 && clock.awake() < until) {
-      clock.wait(ticket, until - clock.awake())
-      ticket = crew.freeTicket(name)
-    }
+    crew.settles(name)
   }
   const running = crew.busy(name)
   if (use.seat != "" && (input.interrupt == true || input.model != null || input.effort != null)) {
@@ -211,27 +239,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   }
   const named = who(name, agent.id)
   if (running && input.interrupt != true) {
-    const receipt = boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "ask", input.message), mentions: [agent.id], payloads: sent.payloads.length == 0 ? null : sent.payloads }, false)
-    if (!receipt.ok) {
-      return answer(use, false, crewResult.nested(crewResultWords.NOT_POSTED, [["who", named]], "reason", crewResult.words(receipt.reason, receipt.modelReason)))
-    }
-    boardSeam.dispatchWakes()
-    let overrides: string[] = []
-    if (input.model != null) {
-      overrides.push(`model ${input.model}`)
-    }
-    if (input.effort != null) {
-      overrides.push(`effort ${input.effort}`)
-    }
-    let parts = [resultText.format(crewResultWords.POSTED, [["who", named]])]
-    if (receipt.note != "") {
-      parts.push(crewResult.words(" "))
-      parts.push(crewResult.words(receipt.note, receipt.modelNote))
-    }
-    if (overrides.length > 0) {
-      parts.push(resultText.format(overrides.length == 1 ? crewResultWords.OVERRIDES_ONE : crewResultWords.OVERRIDES_MANY, [["list", overrides.join(" and ")]]))
-    }
-    return answer(use, true, crewResult.join(parts, ""))
+    return posted(use, input, sent.payloads, agent.id, named)
   }
   const refused = running ? null : launchAuthority.launchRefusal()
   if (refused != null) {
@@ -248,6 +256,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
       return answer(use, false, unresumed(named, was, crewResult.words(e.why, e.modelWhy), false))
     }
   }
+  let next: Next | null = null
   if (input.model != null || input.effort != null) {
     const kept = crew.current(name)
     if (kept != null) {
@@ -271,17 +280,14 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
       const on = callModelRouter.open(resolved.model, input.effort ?? kept.wanted) catch (e: callModelRouter.Refused) {
         return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(callModelRouter.words(e)), true))
       }
-      crew.switched(name, on, input.effort ?? kept.wanted)
+      next = { on, wanted: input.effort ?? kept.wanted }
     }
   }
   const body = payloadContracts.messageWithPayloads(input.message, sent.payloads)
   const notice = messageNoticeFor(agent.id, body)
-  boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "notice", prompts.resumeDirectWords(input.message)), taskId: agent.id, refs: [{ uri: `mercury://agent/${agent.id}`, digest: hash.sha256Hex(input.message) }] }, true)
-  if (running) {
+  if (running && crew.enqueue(name, notice)) {
+    accept(use, input, agent, name, next)
     crew.stopping(name, prompts.CREWMATE_CUT_BY_LEAD)
-    runnerRows.taskNote(agent.id, agent.toolUseId, prompts.MAIN_AGENT_MESSAGE_SUMMARY, clock.now())
-    crew.resumedBy(name, use.id)
-    crew.enqueue(name, notice)
     crew.cut(name)
     return answer(use, true, resumed(named, "stopped", crew.outputFile(name)))
   }
@@ -290,14 +296,16 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     return answer(use, false, unresumed(named, ended, crewResultWords.PAUSE_IN_FORCE, false))
   }
   const directory = continuationNote.directoryFactsOf(name, agent)
+  if (!crew.taken(name)) {
+    return posted(use, input, sent.payloads, agent.id, named)
+  }
   const current = crew.agentNamed(name)
   if (directory.cwdFallback == "parent-checkout" && current != null) {
     crew.admit({ ...current, worktreePath: "", worktreeBranch: "", gitRoot: "" })
   }
   const directoryNote = continuationNote.continuationDirectoryNote(directory, filesCwd.getCwd(""))
   crew.revive(name)
-  runnerRows.taskNote(agent.id, agent.toolUseId, prompts.MAIN_AGENT_MESSAGE_SUMMARY, clock.now())
-  crew.resumedBy(name, use.id)
+  accept(use, input, agent, name, next)
   crew.begin(name, `${notice}${directoryNote.today}`, "main")
   const turn = crewmateResultBlock.turnWait(name)
   return answer(use, true, crewResult.join([resumed(named, ended, crew.outputFile(name)), directoryNote, turn == null ? resultText.data("") : crewmateResultBlock.turnWaitWords(crewResultWords.RESUMED_WAITS_TURN, turn)], ""))

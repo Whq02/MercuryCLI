@@ -1,0 +1,35 @@
+type Row = { seq: int, turn: dialog.Turn }
+
+sealed type Page = { record: daemonTranscript.RowFacts, stands: Set<string>, turns: dialog.Turn[] }
+
+function open(record: daemonTranscript.RowFacts, speaking: string): Page {
+  return { record, stands: new Set([named("assistant", speaking)]), turns: [] }
+}
+
+function named(role: string, id: string): string {
+  return `${role} ${id}`
+}
+
+function written(mut page: Page, turns: dialog.Turn[]) {
+  page.turns = page.turns.length == 0 ? turns : page.turns.concat(turns)
+}
+
+function own(mut page: Page, turn: dialog.Turn)
+  requires turn.id == null
+{
+  page.turns.push(turn)
+}
+
+function stand(mut page: Page, turn: dialog.Turn) {
+  const id = turn.id ?? ""
+  const name = named(turn.role, id)
+  if (id == "" || page.stands.has(name) || daemonTranscript.holds(page.record, turn.role, id)) {
+    return
+  }
+  page.stands.add(name)
+  let at = page.turns.length
+  while (at > 0 && daemonTranscript.typedSince(page.turns[at - 1], turn.saidAt)) {
+    at -= 1
+  }
+  page.turns.splice(at, 0, turn)
+}

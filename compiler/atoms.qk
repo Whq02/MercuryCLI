@@ -13,7 +13,7 @@ function primary(mut t: schema.Tree, code: int): int {
     return number(t, -1)
   }
   if (code == lex.LP) {
-    if ((t.tokens[tok + 1] & 16777215) == lex.RP || (((t.tokens[tok + 1] >> 24) & 7) == tokenkind.ID && ((t.tokens[tok + 2] & 16777215) == lex.COMMA || (t.tokens[tok + 2] & 16777215) == lex.COLON || ((t.tokens[tok + 2] & 16777215) == lex.RP && (t.tokens[tok + 3] & 16777215) == lex.ARROW)))) {
+    if ((t.tokens[tok + 1] & 16777215) == lex.RP || (((t.tokens[tok + 1] >> 24) & 7) == tokenkind.ID && ((t.tokens[tok + 2] & 16777215) == lex.COMMA || (t.tokens[tok + 2] & 16777215) == lex.COLON || ((t.tokens[tok + 2] & 16777215) == lex.RP && (t.tokens[tok + 3] & 16777215) == lex.ARROW))) || patterned(t, tok + 1)) {
       return lambda(t)
     }
     syntax.advance(t, 1)
@@ -26,7 +26,7 @@ function primary(mut t: schema.Tree, code: int): int {
     const list = code == lex.LB
     return ast.branch(t, list ? tag.LIST_LIT : tag.RECORD_LIT, tok, items(t, list ? lex.RB : lex.RC, -1))
   }
-  const instead = syntax.stray(t)
+  const instead = syntax.text(t) == "/" ? lexer.PATTERN : syntax.stray(t)
   diag.bad(t, tok, instead != "" ? instead : "write an expression here")
   return -1
 }
@@ -110,6 +110,23 @@ function number(mut t: schema.Tree, sign: int): int {
   return ast.leaf(t, tag.INTEGER, String(sign < 0 ? -n : n), sign < 0 ? tok : sign)
 }
 
+function limit(mut t: schema.Tree, tok: int): int {
+  switch (syntax.at(t, tok)) {
+    case "MAX_SAFE_INTEGER": return ast.leaf(t, tag.INTEGER, "9007199254740991", tok)
+    case "MIN_SAFE_INTEGER": return ast.at(t, tag.UNARY, "-", tok, [ast.leaf(t, tag.INTEGER, "9007199254740991", tok)])
+    case "MAX_VALUE": return ast.leaf(t, tag.FLOAT_LIT, "1.7976931348623157e308", tok)
+    case "MIN_VALUE": return ast.leaf(t, tag.FLOAT_LIT, "5e-324", tok)
+    case "EPSILON": return ast.leaf(t, tag.FLOAT_LIT, "2.220446049250313e-16", tok)
+    case "Infinity":
+    case "POSITIVE_INFINITY": return ast.leaf(t, tag.FLOAT_LIT, INFINITE, tok)
+    case "NEGATIVE_INFINITY": return ast.at(t, tag.UNARY, "-", tok, [ast.leaf(t, tag.FLOAT_LIT, INFINITE, tok)])
+    case "NaN": return ast.at(t, tag.BINARY, "-", tok, [ast.leaf(t, tag.FLOAT_LIT, INFINITE, tok), ast.leaf(t, tag.FLOAT_LIT, INFINITE, tok)])
+  }
+  return -1
+}
+
+const INFINITE = "1e999"
+
 function fraction(mut t: schema.Tree, sign: int, tok: int, text: string): int {
   let raw = text
   if (text.indexOf("_") >= 0) {
@@ -166,27 +183,91 @@ function room(n: int, d: int, radix: int, least: int): bool {
   return radix == 10 ? n >= (least + d) / 10 : (0 - n) >> (radix == 16 ? 60 : radix == 8 ? 61 : 63) == 0
 }
 
+function patterned(mut t: schema.Tree, at: int): bool {
+  const code = t.tokens[at] & 16777215
+  if (((t.tokens[at] >> 24) & 7) != tokenkind.PUNCT || code != lex.LB && code != lex.LC) {
+    return false
+  }
+  const next = beyond(t, at)
+  const after = t.tokens[next] & 16777215
+  return after == lex.COMMA || after == lex.COLON || after == lex.RP && (t.tokens[next + 1] & 16777215) == lex.ARROW
+}
+
+function beyond(mut t: schema.Tree, from: int): int {
+  let depth = 0
+  let at = from
+  while (((t.tokens[at] >> 24) & 7) != tokenkind.EOF) {
+    depth += stmtparse.shift(t, at)
+    at += 1
+    lexer.ensure(t, at + 1)
+    if (depth == 0) {
+      return at
+    }
+  }
+  return at
+}
+
+const TAKEN = "taken"
+
 function lambda(mut t: schema.Tree): int {
+  const at = t.cursor
+  const spelled = syntax.eat(t, lex.FUNCTION)
   const params = ast.leaf(t, tag.PARAMS, "", t.cursor)
   let names: int[] = []
-  if (!syntax.eat(t, lex.LP)) {
-    names.push(param(t))
-  } else if (!syntax.eat(t, lex.RP)) {
-    names.push(param(t))
-    while (syntax.eat(t, lex.COMMA)) {
-      names.push(param(t))
+  let taken: int[] = []
+  if (spelled || syntax.sees(t, lex.LP)) {
+    syntax.want(t, lex.LP)
+    while (t.error == "" && !syntax.eat(t, lex.RP)) {
+      names.push(param(t, taken))
+      if (!syntax.eat(t, lex.COMMA)) {
+        syntax.want(t, lex.RP)
+        break
+      }
     }
-    syntax.want(t, lex.RP)
+  } else {
+    names.push(param(t, taken))
   }
   t.nodes[params].kids = names
   const result = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
-  const tok = syntax.want(t, lex.ARROW)
-  const body = syntax.sees(t, lex.LC) ? stmtparse.routine(t) : exprparse.expr(t, 0)
+  const tok = spelled ? at : syntax.want(t, lex.ARROW)
+  let body = spelled || syntax.sees(t, lex.LC) ? stmtparse.routine(t) : exprparse.expr(t, 0)
+  if (taken.length > 0 && t.error == "") {
+    if (t.nodes[body].tag != tag.BLOCK) { body = ast.at(t, tag.BLOCK, TAKEN, tok, [ast.branch(t, tag.RETURN_STMT, tok, [body])]) }
+    lead(t, body, taken)
+  }
   return ast.branch(t, tag.ARROW, tok, result < 0 ? [params, body] : [params, body, result])
 }
 
-function param(mut t: schema.Tree): int {
+function lead(mut t: schema.Tree, body: int, taken: int[]) {
+  if (taken.length == 0 || t.error != "") {
+    return
+  }
+  let items = taken
+  for (const item of t.nodes[body].kids) {
+    items.push(item)
+  }
+  t.nodes[body].kids = items
+}
+
+function apart(mut t: schema.Tree, mut taken: int[]): bool {
+  const list = syntax.sees(t, lex.LB)
+  if (!list && !syntax.sees(t, lex.LC)) {
+    return false
+  }
+  let reads: int[] = []
+  if (list) { pairs.places(t, true, taken, reads) } else { destructure.fields(t, true, taken) }
+  return true
+}
+
+function param(mut t: schema.Tree, mut taken: int[]): int {
+  const open = t.cursor
+  if (apart(t, taken)) {
+    return ast.at(t, tag.PARAM, destructure.hidden(open), open, [syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1])
+  }
   const at = syntax.name(t)
+  if (syntax.sees(t, lex.ASSIGN)) {
+    diag.bad(t, t.cursor, `drop the default and give ${syntax.at(t, at)} its value in each call: an arrow is called with all its arguments`)
+  }
   return ast.word(t, tag.PARAM, at, [syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1])
 }
 
@@ -224,9 +305,6 @@ function items(mut t: schema.Tree, close: int, first: int): int[] {
     }
     if (code == lex.SPREAD) {
       syntax.advance(t, 1)
-      if (close == lex.RC && found.length > 0) {
-        diag.bad(t, tok, "spread one record, at the start")
-      }
       const value = exprparse.expr(t, 0)
       found.push(ast.at(t, tag.ENTRY, "...", tok, [value]))
     } else {

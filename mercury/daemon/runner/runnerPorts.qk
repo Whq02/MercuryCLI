@@ -1,8 +1,8 @@
-type InputItem = { kind: "input", input: operatorInput.Input, id: string, parts: dialog.Part[], priority: string, at: int, ids?: string[], schema?: json.Value, literal?: bool }
+type InputItem = { kind: "input", input: operatorInput.Input, id: string, parts: dialog.Part[], at: int, ids?: string[], schema?: json.Value, literal?: bool }
 
-type NotificationItem = { kind: "notification", notices: systemNotice.Notice[], id: string, parts: dialog.Part[], priority: string, at: int }
+type NotificationItem = { kind: "notification", notices: systemNotice.Notice[], id: string, parts: dialog.Part[] }
 
-type SummaryItem = { kind: "summarize", instructions: string, fromMessageId?: string, id: string, parts: dialog.Part[], priority: string, at: int }
+type SummaryItem = { kind: "summarize", instructions: string, fromMessageId?: string, id: string, parts: dialog.Part[] }
 
 type Queued = InputItem | NotificationItem | SummaryItem
 
@@ -14,12 +14,13 @@ type Live = {
   target: route.Target | null,
   selector: string,
   effort: string,
-  mode: string,
+  mode: permissionMode.PermissionMode,
+  modeChosen: bool,
   allowed: bool,
   capabilities: wireMethods.Capabilities,
   schema: json.Value,
-  queue: Queued[],
   received: string[],
+  tookFrom: string,
   recoveredCommandIds: string[],
   inFlight: bool,
   turnId: string,
@@ -35,7 +36,6 @@ type Live = {
   heldReplaced: string,
   heldEffort: string,
   heldEffortRequest: int,
-  title: string,
   settling: bool,
   modelPinned: bool,
   bypassAvailable: bool,
@@ -57,11 +57,12 @@ let live: Live = {
   selector: "",
   effort: "",
   mode: "default",
+  modeChosen: false,
   allowed: true,
   capabilities: { holds_asks: false, elicitation: false, partial_rows: false },
   schema: null,
-  queue: [],
   received: [],
+  tookFrom: "",
   recoveredCommandIds: [],
   inFlight: false,
   turnId: "",
@@ -77,7 +78,6 @@ let live: Live = {
   heldReplaced: "",
   heldEffort: "",
   heldEffortRequest: 0,
-  title: "",
   settling: false,
   modelPinned: false,
   bypassAvailable: false,
@@ -90,7 +90,8 @@ let live: Live = {
 
 let endedAt = ""
 
-door function state(): Live {
+door function state(ticket: int = 0): Live {
+  jobs.heeds(ticket)
   return live
 }
 
@@ -102,7 +103,7 @@ door function onWire() {
   live.wire = true
 }
 
-door function chose(target: route.Target | null, selector: string, effort: string, mode: string, allowed: bool) {
+door function chose(target: route.Target | null, selector: string, effort: string, mode: permissionMode.PermissionMode, allowed: bool) {
   live.target = target
   live.selector = selector
   live.effort = effort
@@ -110,12 +111,13 @@ door function chose(target: route.Target | null, selector: string, effort: strin
   live.allowed = allowed
 }
 
-door function moded(mode: string) {
+door function moded(mode: permissionMode.PermissionMode) {
   live.mode = mode
+  live.modeChosen = true
   live.allowed = mode == "sovereign" || mode == "dontAsk"
 }
 
-door function seated(sessionId: string, record: string, title: string) uses files, shell, clock, random, screen {
+door function seated(sessionId: string, record: string, _title: string) uses files, shell, clock, random, screen {
   if (live.wire) {
     try {
       sessionReceipts.settleClearBirth(record, sessionId, live.selector)
@@ -127,7 +129,6 @@ door function seated(sessionId: string, record: string, title: string) uses file
   live.sessionId = sessionId
   live.record = record
   live.awaitingClaim = false
-  live.title = title
 }
 
 door function booted(modelPinned: bool, bypassAvailable: bool) {
@@ -135,23 +136,8 @@ door function booted(modelPinned: bool, bypassAvailable: bool) {
   live.bypassAvailable = bypassAvailable
 }
 
-let resting = 0
-
-door function restTicket(): int {
-  resting = jobs.signal()
-  return resting
-}
-
-door function rouse() {
-  if (resting != 0) {
-    jobs.wake(resting)
-    resting = 0
-  }
-}
-
 door function settlingAs(on: bool) {
   live.settling = on
-  rouse()
 }
 
 door function resumed(resumeOf: string) {
@@ -170,7 +156,6 @@ door function endWith(code: int, at: string) {
   live.exitCode = code
   live.inputClosed = true
   endedAt = at
-  rouse()
 }
 
 door function endAsked(): string {
@@ -185,7 +170,7 @@ door function answersWith(schema: json.Value) {
   live.schema = schema
 }
 
-door function recovered(ids: string[]) from resumeHydration {
+door function recovered(ids: string[]) from chatReturns {
   live.recoveredCommandIds = ids
 }
 
@@ -197,6 +182,13 @@ door function fresh(id: string): bool {
   return id == "" || admitted(live.received, id)
 }
 
+door function took(record: string, ids: string[]) {
+  live.tookFrom = record
+  for (const id of ids) {
+    admitted(live.received, id)
+  }
+}
+
 function admitted(mut received: string[], id: string): bool {
   if (received.includes(id)) {
     return false
@@ -206,62 +198,6 @@ function admitted(mut received: string[], id: string): bool {
     received.shift()
   }
   return true
-}
-
-function enqueue(item: InputItem): bool {
-  return place(item)
-}
-
-function enqueueNotice(item: NotificationItem): bool {
-  return place(item)
-}
-
-function enqueueSummary(item: SummaryItem): bool {
-  return place(item)
-}
-
-door function place(item: Queued): bool {
-  if (item.id != "" && !admitted(live.received, item.id)) {
-    return false
-  }
-  if (item.priority == "now") {
-    live.queue = [item, ...live.queue]
-  } else {
-    live.queue.push(item)
-  }
-  runnerRows.factsMoved()
-  rouse()
-  return true
-}
-
-door function withdraw(id: string): InputItem | null {
-  for (let i = 0; i < live.queue.length; i += 1) {
-    const found = live.queue[i]
-    if (found.kind == "input" && found.id == id) {
-      live.queue = live.queue.slice(0, i).concat(live.queue.slice(i + 1))
-      runnerRows.factsMoved()
-      return found
-    }
-  }
-  return null
-}
-
-door function dropNotificationsCarrying(words: string[]) {
-  const kept = live.queue.filter(item => item.kind != "notification" || !item.notices.some(notice => words.some(said => notice.text.includes(said))))
-  if (kept.length != live.queue.length) {
-    live.queue = kept
-    runnerRows.factsMoved()
-  }
-}
-
-door function dequeue(): Queued | null {
-  if (live.inFlight || live.queue.length == 0) {
-    return null
-  }
-  const next = live.queue[0]
-  live.queue = live.queue.slice(1)
-  runnerRows.factsMoved()
-  return next
 }
 
 door function currentTurnId(): string {
@@ -318,7 +254,8 @@ door function expire(words: string) {
   live.idleCut = true
 }
 
-door function interrupted(): bool {
+door function interrupted(ticket: int = 0): bool {
+  jobs.heeds(ticket)
   return live.interrupted
 }
 
@@ -360,7 +297,6 @@ door function cutWords(): string | null {
 
 door function closeInput() {
   live.inputClosed = true
-  rouse()
 }
 
 door function holdModel(selector: string, words: string, replacedDefault: string, requestId: int) {

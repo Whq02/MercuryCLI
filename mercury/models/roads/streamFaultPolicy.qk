@@ -8,11 +8,9 @@ type RoadStreamFaultPolicy = {
   source?: string
 }
 
-type StreamArrival = "nothing-visible" | "completed-tail" | "partial-visible-text" | "settled-tool-calls"
-
 type StreamCutLadder = { rungsMs: int[], ceilingMs: int, attempts: int }
 
-type StreamCutStep = { attempt: int, of: int, waitMs: int }
+type StreamCutStep = { attempt: int, waitMs: int }
 
 const STANDARD_CHAT_POLICY: RoadStreamFaultPolicy = { beforeHeaders: "retry", empty200: "retry", afterVisible: "continue", settledToolsOnCut: "retry-unsettled", settledToolsNote: "Chat Completions streams tool arguments without a per-tool done frame before finish_reason, so nothing is settled until finish" }
 
@@ -39,8 +37,7 @@ const DEVIN_POLICY: RoadStreamFaultPolicy = {
 }
 
 const SETTLED_TOOL_ROADS = ["anthropic", "openai", "gemini", "local"]
-const STREAM_CUT_RUNGS_MS = [1000, 2000, 4000, 8000, 16000, 30000, 60000]
-const AFTER_HEADERS_CUT_RUNGS_MS = [1000, 1000, 2000, 4000, 8000, 16000, 32000, 64000, 128000, 256000, 300000]
+const AFTER_HEADERS_CUT_RUNGS_MS = [100, 500, 1500, 3000, 4000, 8000, 8000, 16000, 16000, 32000, 64000, 128000, 256000, 300000]
 
 function roadStreamFaultPolicy(road: string): RoadStreamFaultPolicy {
   if (road == "melious") {
@@ -52,20 +49,6 @@ function roadStreamFaultPolicy(road: string): RoadStreamFaultPolicy {
   return SETTLED_TOOL_ROADS.includes(road) ? SETTLED_TOOL_POLICY : STANDARD_CHAT_POLICY
 }
 
-function classifyStreamArrival(visibleTextStarted: bool, settledToolCalls: int, typedEnd: bool): StreamArrival {
-  if (typedEnd) {
-    return "completed-tail"
-  }
-  if (settledToolCalls > 0) {
-    return "settled-tool-calls"
-  }
-  return visibleTextStarted ? "partial-visible-text" : "nothing-visible"
-}
-
-function openStreamCutLadder(): StreamCutLadder {
-  return { rungsMs: STREAM_CUT_RUNGS_MS, ceilingMs: STREAM_CUT_RUNGS_MS[STREAM_CUT_RUNGS_MS.length - 1], attempts: 0 }
-}
-
 function openAfterHeadersCutLadder(): StreamCutLadder {
   return { rungsMs: AFTER_HEADERS_CUT_RUNGS_MS, ceilingMs: AFTER_HEADERS_CUT_RUNGS_MS[AFTER_HEADERS_CUT_RUNGS_MS.length - 1], attempts: 0 }
 }
@@ -74,24 +57,7 @@ function cutRungMs(ladder: StreamCutLadder, attempt: int): int {
   return ladder.rungsMs[min(attempt - 1, ladder.rungsMs.length - 1)]
 }
 
-function cutStepsWithin(ladder: StreamCutLadder, fromAttempt: int, leftMs: int): int {
-  if (leftMs <= 0) {
-    return 0
-  }
-  let count = 0
-  let remaining = leftMs
-  for (let rung = fromAttempt; remaining > 0; rung += 1) {
-    const ms = cutRungMs(ladder, rung)
-    if (ms >= ladder.ceilingMs) {
-      return count + Math.ceil(remaining / (ladder.ceilingMs * 1.0))
-    }
-    count += 1
-    remaining -= ms
-  }
-  return count
-}
-
-function nextStreamCutStep(mut ladder: StreamCutLadder, leftMs: int, bounded: bool, spread: float): StreamCutStep | null {
+function nextStreamCutStep(mut ladder: StreamCutLadder, leftMs: int, spread: float): StreamCutStep | null {
   if (leftMs <= 0) {
     return null
   }
@@ -104,5 +70,5 @@ function nextStreamCutStep(mut ladder: StreamCutLadder, leftMs: int, bounded: bo
     return null
   }
   ladder.attempts = attempt
-  return { attempt, of: bounded ? attempt + cutStepsWithin(ladder, attempt + 1, leftMs - waitMs) : attempt, waitMs }
+  return { attempt, waitMs }
 }

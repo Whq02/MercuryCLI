@@ -1,0 +1,1488 @@
+type Aim = { pid: int, window: int, state: int }
+
+type Hover = { window: int, into: int, buttons: int, x: int, y: int, inX: int, inY: int, listed?: bool }
+
+type Stamp = { server: int, at: clock.Awake }
+
+type Spot = { window: int, x: int, y: int, child: int }
+
+type Wish = { window: int }
+
+type Popup = { window: int, x: int, y: int, width: int, height: int, clear: bool }
+
+type Watched = { base: int, window: int, damage: int, region: int, at: clock.Awake, last: clock.Awake | null }
+
+type Known = { window: x11Desktop.X11Window, names: string[], title: string }
+
+const SENT_TOOLKITS = ["gtk", "Qt"]
+const RUNNING_NAMES = 12
+const SYSTEM_WINDOWS = ["polkit-gnome-authentication-agent-1", "polkit-kde-authentication-agent-1", "polkit-mate-authentication-agent-1", "lxpolkit", "lxqt-policykit-agent", "xfce-polkit", "gcr-prompter", "pinentry", "pinentry-gtk-2", "pinentry-gnome3", "pinentry-qt", "ssh-askpass", "gnome-ssh-askpass", "ksshaskpass"]
+const BACKDATE_MS = 0x40000000
+const PRIME_WAIT_MS = 200
+const PRIME_POLL_MS = 2
+const REPAINT_WAIT_MS = 300
+const REPAINT_QUIET_MS = 12
+const REPAINT_POLL_MS = 2
+const ENTER_NOTIFY_EVENT = 7
+const LEAVE_NOTIFY_EVENT = 8
+const FOCUS_IN_EVENT = 9
+const FOCUS_OUT_EVENT = 10
+const NOTIFY_NONLINEAR = 3
+const SAME_SCREEN = 2
+const POINTER_MASKS = 0x207c
+const MODIFIERS = ["shift", "control", "alt", "super"]
+const SHIFT_MASK = 1
+const CONTROL_MASK = 4
+const ALT_MASK = 8
+const SUPER_MASK = 0x40
+const UPDATE_AUTOMATIC = 0
+const DAMAGE_NON_EMPTY = 3
+const MAP_VIEWABLE = 2
+const ROOT_MASKS = 0x180000
+const SOURCE_PAGER = 2
+const RAISE_WAIT_MS = 1500
+const RAISE_POLL_MS = 5
+const SHUT_WAIT_MS = 300
+const SHUT_POLL_MS = 5
+const LEARN_WAIT_MS = 300
+const LEARN_POLL_MS = 4
+const MENU_WAIT_MS = 600
+const MENU_POLL_MS = 10
+const MENU_BUSY_MS = 30
+const MENU_SURE = 5
+const EVENT_MASK = 0x800
+const PIECE = 6
+const PIECE_GAP_MS = 2
+const LETTER_GAP_MS = 4
+const STILL_MS = 10000
+const STILL_POLL_MS = 100
+const TEXT_WAIT_MS = 3000
+const ROOT_NEWS = 0xa0000
+const TAKEN_WAIT_MS = 300
+const TAKEN_POLL_MS = 1
+const CARET_WIDE = 6
+const CARET_HIGH = 48
+
+let target: Aim | null = null
+let hover: Hover | null = null
+let stamp: Stamp | null = null
+let wished: Wish | null = null
+let carried: bool | null = null
+let owed: int | null = null
+let made = 0
+let versions: string[] = []
+let whole: png.Pixels32 | null = null
+let watched: Watched | null = null
+cache(64) let takes: Map<int, bool> = new Map()
+cache(16) let primed: Map<int, bool> = new Map()
+cache(64) let lent: Map<int, int> = new Map()
+
+door function keepWhole(next: png.Pixels32 | null): png.Pixels32 | null {
+  const last = whole
+  whole = next
+  return last
+}
+
+door function forgotten() {
+  made = 0
+  versions = []
+}
+
+door function aimNow(): Aim | null {
+  return target
+}
+
+door function aimed(): bool {
+  return target != null
+}
+
+door function takeAim(next: Aim | null) {
+  target = next
+}
+
+door function hoverNow(): Hover | null {
+  return hover
+}
+
+door function keepHover(next: Hover | null) {
+  hover = next
+}
+
+door function pressing(mask: int, down: bool) {
+  if (hover == null) {
+    return
+  }
+  hover.buttons = down ? hover.buttons | mask : hover.buttons & ~mask
+  if (hover.buttons == 0) {
+    carried = null
+  }
+}
+
+door function carriedNow(): bool | null {
+  return carried
+}
+
+door function carry(item: bool | null) {
+  carried = item
+}
+
+door function wish(window: int): bool {
+  wished = { window }
+  return true
+}
+
+door function wishNow(): Wish | null {
+  const held = wished
+  wished = null
+  return held
+}
+
+door function unwish() {
+  wished = null
+}
+
+door function stampNow(): Stamp | null {
+  return stamp
+}
+
+door function keepStamp(next: Stamp) {
+  stamp = next
+}
+
+door function fresh(): int {
+  made += 1
+  return made
+}
+
+door function agreed(name: string): bool {
+  return versions.includes(name)
+}
+
+door function agree(name: string) {
+  versions.push(name)
+}
+
+door function taking(window: int): bool | null {
+  return takes.get(window)
+}
+
+door function learn(window: int, yes: bool) {
+  takes.set(window, yes)
+}
+
+door function isPrimed(window: int): bool {
+  return primed.has(window)
+}
+
+door function prime(window: int) {
+  primed.set(window, true)
+}
+
+door function primedOnes(): int[] {
+  let out: int[] = []
+  for (const window of primed.keys()) {
+    out.push(window)
+  }
+  return out
+}
+
+door function unprimed() {
+  primed = new Map()
+}
+
+door function owe(window: int | null): int | null {
+  const last = owed
+  owed = window
+  return last
+}
+
+door function lend(keysym: int, code: int) {
+  for (const [held, at] of lent) {
+    if (at == code) {
+      lent.delete(held)
+    }
+  }
+  lent.set(keysym, code)
+}
+
+door function oldestLent(): int | null {
+  for (const code of lent.values()) {
+    return code
+  }
+  return null
+}
+
+door function lentCodes(): int[] {
+  let out: int[] = []
+  for (const code of lent.values()) {
+    out.push(code)
+  }
+  return out
+}
+
+door function unlent() {
+  lent = new Map()
+}
+
+function id(mut x: x11Desktop.X11): int {
+  return x.base | (fresh() & x.mask)
+}
+
+function negotiated(mut x: x11Desktop.X11, name: string, major: int, minor: int): int uses network fails x11Desktop.X11Fault {
+  const opcode = x11Desktop.extension(x, name)
+  if (!agreed(name)) {
+    x11Desktop.reply(x, x11Desktop.request(opcode, 0, x11Desktop.words([major, minor])))
+    agree(name)
+  }
+  return opcode
+}
+
+function serverTime(mut x: x11Desktop.X11): int uses network, clock fails x11Desktop.X11Fault {
+  const held = stampNow()
+  if (held != null) {
+    return (held.server + (clock.awake() - held.at)) & 0xffffffff
+  }
+  const sync = x11Desktop.extension(x, "SYNC")
+  x11Desktop.reply(x, x11Desktop.request(sync, 0, [3, 1, 0, 0]))
+  const listed = x11Desktop.reply(x, x11Desktop.request(sync, 1, []))
+  let counter = 0
+  let at = 0
+  for (let i = 0; i < x11Desktop.u32(listed.head, 8) && at + 14 <= listed.body.length; i += 1) {
+    const length = x11Desktop.u16(listed.body, at + 12)
+    if (String.fromCharCode(...listed.body.slice(at + 14, at + 14 + length)) == "SERVERTIME") {
+      counter = x11Desktop.u32(listed.body, at)
+    }
+    at += (14 + length + 3) / 4 * 4
+  }
+  if (counter == 0) {
+    fail x11Desktop.X11Fault { note: "the X server has no SERVERTIME counter" }
+  }
+  const server = x11Desktop.u32(x11Desktop.reply(x, x11Desktop.request(sync, 5, x11Desktop.words([counter]))).head, 12)
+  keepStamp({ server, at: clock.awake() })
+  return server
+}
+
+function stamped(mut x: x11Desktop.X11): int uses network, clock fails x11Desktop.X11Fault {
+  return (serverTime(x) - BACKDATE_MS) & 0xffffffff
+}
+
+function maskOf(held: desktopDriver.DesktopModifier[]): int {
+  let mask = 0
+  for (const modifier of held) {
+    mask |= modifier == "shift" ? SHIFT_MASK : modifier == "control" ? CONTROL_MASK : modifier == "alt" ? ALT_MASK : SUPER_MASK
+  }
+  return mask
+}
+
+function spots(mut x: x11Desktop.X11, window: int, rx: int, ry: int): Spot[] uses network fails x11Desktop.X11Fault {
+  let out: Spot[] = []
+  let at = window
+  for (let level = 0; level < 16 && at != 0; level += 1) {
+    let place = x11Desktop.words([x.root, at])
+    x11Desktop.put16(place, rx)
+    x11Desktop.put16(place, ry)
+    const got = x11Desktop.reply(x, x11Desktop.request(40, 0, place)).head
+    const child = x11Desktop.u32(got, 8)
+    out.push({ window: at, x: x11Desktop.i16(got, 12), y: x11Desktop.i16(got, 14), child })
+    at = child
+  }
+  return out
+}
+
+function overlay(mut x: x11Desktop.X11, window: int, rx: int, ry: int, anywhere: bool): int uses network fails x11Desktop.X11Fault {
+  const tree = x11Desktop.reply(x, x11Desktop.request(15, 0, x11Desktop.words([x.root])))
+  const client = window & ~x.mask
+  for (let i = x11Desktop.u16(tree.head, 16) - 1; i >= 0; i -= 1) {
+    const child = x11Desktop.u32(tree.body, i * 4)
+    if ((child & ~x.mask) != client || child == window) {
+      continue
+    }
+    const asked = x11Desktop.issue(x, [x11Desktop.request(3, 0, x11Desktop.words([child])), x11Desktop.request(14, 0, x11Desktop.words([child]))])
+    const attributes = x11Desktop.receiveReply(x, asked[0]) catch (e: x11Desktop.X11Fault) {
+      if (e.refused != true) {
+        fail e
+      }
+      continue
+    }
+    const geometry = x11Desktop.receiveReply(x, asked[1]).head
+    if (attributes.head[26] != MAP_VIEWABLE || attributes.head[27] == 0) {
+      continue
+    }
+    const left = x11Desktop.i16(geometry, 12)
+    const top = x11Desktop.i16(geometry, 14)
+    if (anywhere || (rx >= left && ry >= top && rx < left + x11Desktop.u16(geometry, 16) && ry < top + x11Desktop.u16(geometry, 18))) {
+      return child
+    }
+  }
+  return 0
+}
+
+function spotFor(mut x: x11Desktop.X11, path: Spot[], mask: int): Spot uses network fails x11Desktop.X11Fault {
+  for (let i = path.length - 1; i > 0; i -= 1) {
+    const attributes = x11Desktop.reply(x, x11Desktop.request(3, 0, x11Desktop.words([path[i].window])))
+    if ((x11Desktop.u32(attributes.body, 0) & mask) != 0) {
+      return path[i]
+    }
+  }
+  return path[0]
+}
+
+function inputEvent(code: int, detail: int, time: int, root: int, spot: Spot, rx: int, ry: int, state: int, tail: int, last: int): int[] {
+  let event = [code, detail, 0, 0]
+  x11Desktop.put32(event, time)
+  x11Desktop.put32(event, root)
+  x11Desktop.put32(event, spot.window)
+  x11Desktop.put32(event, spot.child)
+  x11Desktop.put16(event, rx)
+  x11Desktop.put16(event, ry)
+  x11Desktop.put16(event, spot.x)
+  x11Desktop.put16(event, spot.y)
+  x11Desktop.put16(event, state)
+  event.push(tail, last)
+  return event
+}
+
+function focusEvent(code: int, window: int): int[] {
+  let event = [code, NOTIFY_NONLINEAR, 0, 0]
+  x11Desktop.put32(event, window)
+  while (event.length < 32) {
+    event.push(0)
+  }
+  return event
+}
+
+function sent(window: int, event: int[]): int[] {
+  let payload = x11Desktop.words([window, 0])
+  payload.push(...event)
+  return x11Desktop.request(25, 0, payload)
+}
+
+function leaving(root: int, from: Hover, time: int, state: int): int[] {
+  return sent(from.into, inputEvent(LEAVE_NOTIFY_EVENT, NOTIFY_NONLINEAR, time, root, { window: from.into, x: from.inX, y: from.inY, child: 0 }, from.x, from.y, state, 0, SAME_SCREEN))
+}
+
+function left(mut x: x11Desktop.X11, from: Hover, time: int, state: int) uses network fails x11Desktop.X11Fault {
+  let away = [leaving(x.root, from, time, state)]
+  x11Desktop.postPointer(x, away) catch (e: x11Desktop.X11Fault) {
+    if (e.refused != true) {
+      fail e
+    }
+  }
+}
+
+function pointerAt(mut x: x11Desktop.X11, aim: Aim, at: desktopDriver.DesktopPoint): Spot uses network, clock fails x11Desktop.X11Fault {
+  sheetKeys.left()
+  const rx = Math.round(at.x)
+  const ry = Math.round(at.y)
+  const above = overlay(x, aim.window, rx, ry, false)
+  const spot = spotFor(x, spots(x, above == 0 ? aim.window : above, rx, ry), POINTER_MASKS)
+  const before = hoverNow()
+  const buttons = before != null && before.window == aim.window ? before.buttons : 0
+  const time = stamped(x)
+  const state = aim.state | buttons
+  let events: int[][] = []
+  if (before == null || before.into != spot.window) {
+    if (before != null) {
+      left(x, before, time, state)
+    }
+    events.push(sent(spot.window, inputEvent(ENTER_NOTIFY_EVENT, NOTIFY_NONLINEAR, time, x.root, spot, rx, ry, state, 0, SAME_SCREEN)))
+  }
+  events.push(sent(spot.window, inputEvent(x11Desktop.MOTION_NOTIFY_EVENT, 0, time, x.root, spot, rx, ry, state, 1, 0)))
+  x11Desktop.postPointer(x, events)
+  keepHover({ window: aim.window, into: spot.window, buttons, x: rx, y: ry, inX: spot.x, inY: spot.y })
+  return spot
+}
+
+function pressed(mut x: x11Desktop.X11, aim: Aim, spot: Spot, at: desktopDriver.DesktopPoint, presses: x11Desktop.Presses[]) uses network, clock fails x11Desktop.X11Fault {
+  const rx = Math.round(at.x)
+  const ry = Math.round(at.y)
+  const began = stamped(x)
+  let events: int[][] = []
+  for (const group of presses) {
+    const mask = group.button < 4 ? 0x80 << group.button : 0
+    for (let n = 0; n < group.count; n += 1) {
+      const time = began + n * x11Desktop.CLICK_GAP_MS
+      events.push(sent(spot.window, inputEvent(x11Desktop.BUTTON_PRESS_EVENT, group.button, time, x.root, spot, rx, ry, aim.state, 1, 0)))
+      events.push(sent(spot.window, inputEvent(x11Desktop.BUTTON_RELEASE_EVENT, group.button, time, x.root, spot, rx, ry, aim.state | mask, 1, 0)))
+    }
+  }
+  if (events.length > 0) {
+    x11Desktop.postPointer(x, events)
+  }
+}
+
+function held(mut x: x11Desktop.X11, aim: Aim, button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint) uses network, clock fails x11Desktop.X11Fault {
+  const spot = pointerAt(x, aim, at)
+  const number = x11Desktop.buttonNumber(button)
+  const mask = 0x80 << number
+  const now = hoverNow()
+  const buttons = now == null ? 0 : now.buttons
+  let events = [sent(spot.window, inputEvent(down ? x11Desktop.BUTTON_PRESS_EVENT : x11Desktop.BUTTON_RELEASE_EVENT, number, stamped(x), x.root, spot, Math.round(at.x), Math.round(at.y), aim.state | buttons, 1, 0))]
+  x11Desktop.postPointer(x, events)
+  pressing(mask, down)
+}
+
+function keyed(mut x: x11Desktop.X11, aim: Aim, code: int, down: bool, state: int) uses network, clock fails x11Desktop.X11Fault {
+  const now = hoverNow()
+  const inside: Spot = now != null && now.window == aim.window && now.into == aim.window ? { window: aim.window, x: now.inX, y: now.inY, child: 0 } : { window: aim.window, x: 0, y: 0, child: 0 }
+  let events = [sent(aim.window, inputEvent(down ? x11Desktop.KEY_PRESS_EVENT : x11Desktop.KEY_RELEASE_EVENT, code, stamped(x), x.root, inside, now == null ? 0 : now.x, now == null ? 0 : now.y, state, 1, 0))]
+  x11Desktop.postPointer(x, events)
+}
+
+function pong(x: x11Desktop.X11, ping: int, window: int): bool {
+  return x.noted.some(one => (one[0] & 0x7f) == x11Desktop.CLIENT_MESSAGE_EVENT && x11Desktop.u32(one, 4) == x.root && x11Desktop.u32(one, 12) == ping && x11Desktop.u32(one, 20) == window)
+}
+
+function takenOn(mut x: x11Desktop.X11, window: int, waitMs: int) uses network, clock fails x11Desktop.X11Fault {
+  const ping = x11Desktop.atom(x, "_NET_WM_PING")
+  const protocols = x11Desktop.atom(x, "WM_PROTOCOLS")
+  const known = x11Desktop.property(x, window, protocols, x11Desktop.ATOM_ATOM, 32)
+  let answers = false
+  for (let at = 0; at + 4 <= known.length; at += 4) {
+    answers ||= x11Desktop.u32(known, at) == ping
+  }
+  if (!answers) {
+    return
+  }
+  let event = [x11Desktop.CLIENT_MESSAGE_EVENT, 32, 0, 0]
+  for (const word of [window, protocols, ping, serverTime(x), window]) {
+    x11Desktop.put32(event, word)
+  }
+  while (event.length < 32) {
+    event.push(0)
+  }
+  x.noted = []
+  let asked = [x11Desktop.request(2, 0, x11Desktop.words([x.root, EVENT_MASK, ROOT_NEWS])), sent(window, event)]
+  x11Desktop.postPointer(x, asked)
+  const end = clock.awake() + waitMs
+  while (!pong(x, ping, window) && clock.awake() < end) {
+    clock.sleep(TAKEN_POLL_MS)
+    x11Desktop.reply(x, x11Desktop.request(43, 0, []))
+  }
+  x11Desktop.send(x, x11Desktop.request(2, 0, x11Desktop.words([x.root, EVENT_MASK, 0])))
+}
+
+function taken(window: int) uses files, shell, network, clock {
+  const last = owe(null)
+  if (last == null) {
+    return
+  }
+  let x = x11Desktop.connect() catch { return }
+  try {
+    if (last != 0 && (last & ~x.mask) != (window & ~x.mask)) {
+      owe(last)
+    } else {
+      takenOn(x, window, TAKEN_WAIT_MS)
+    }
+  } catch {
+    network.close(x.fd)
+    return
+  }
+  x11Desktop.parked(x)
+}
+
+function within(run: (x: x11Desktop.X11, aim: Aim) => x11Desktop.X11 uses network, clock fails x11Desktop.X11Fault): void uses files, shell, network, clock fails x11Desktop.X11Fault {
+  const aim = aimNow() ?? fail x11Desktop.X11Fault { note: nativeHost.NO_BACKGROUND_ROAD }
+  owe(aim.window)
+  let x = x11Desktop.connect()
+  const used = run(x, aim) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(used)
+}
+
+function move(at: desktopDriver.DesktopPoint) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  within((x, aim) => {
+    let used = x
+    pointerAt(used, aim, at)
+    return used
+  })
+}
+
+function onItem(aim: Aim, from: Hover): bool uses files, shell, network, clock fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  const info = x11Desktop.windowInfo(x, aim.window) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+  const bounds = info.bounds
+  if (bounds == null) {
+    return false
+  }
+  return atspiDesktop.itemAt(aim.pid, { title: info.title, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, 0.0 + from.x, 0.0 + from.y) catch {
+    return false
+  }
+}
+
+function drag(at: desktopDriver.DesktopPoint) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  const aim = aimNow()
+  const from = hoverNow()
+  if (aim != null && from != null && from.buttons != 0 && carriedNow() == null) {
+    carry(onItem(aim, from))
+  }
+  if (carriedNow() == true) {
+    fail x11Desktop.X11Fault { note: nativeHost.ITEM_DRAG }
+  }
+  move(at)
+}
+
+function button(which: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  within((x, aim) => {
+    let used = x
+    held(used, aim, which, down, at)
+    return used
+  })
+}
+
+function click(at: desktopDriver.DesktopPoint, which: desktopDriver.DesktopButton, count: int) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  within((x, aim) => {
+    let used = x
+    const menus = which == "left" && count == 1 ? x11Menus.open(used) : []
+    const spot = pointerAt(used, aim, at)
+    if (!x11Menus.inside(menus, at)) {
+      pressed(used, aim, spot, at, [{ button: x11Desktop.buttonNumber(which), count }])
+    } else if (!x11Menus.further(used, menus)) {
+      pressed(used, aim, spot, at, [{ button: x11Desktop.buttonNumber(which), count }])
+      x11Menus.further(used, menus)
+    }
+    const now = hoverNow()
+    if (now != null && x11Menus.inside(menus, at)) {
+      keepHover({ ...now, listed: true })
+    }
+    return used
+  })
+}
+
+function scroll(at: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  within((x, aim) => {
+    let used = x
+    const spot = pointerAt(used, aim, at)
+    pressed(used, aim, spot, at, [
+      { button: deltaY > 0 ? 5 : 4, count: min(100, deltaY < 0 ? -deltaY : deltaY) },
+      { button: deltaX > 0 ? 7 : 6, count: min(100, deltaX < 0 ? -deltaX : deltaX) },
+    ])
+    return used
+  })
+}
+
+function key(name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  within((x, aim) => {
+    let used = x
+    const found = x11Desktop.keycodeFor(used, x11Desktop.keymap(used), x11Desktop.keysymOf(name, shifted))
+    const own = name == "shift" ? SHIFT_MASK : name == "control" ? CONTROL_MASK : name == "alt" ? ALT_MASK : name == "super" ? SUPER_MASK : 0
+    const state = maskOf(active) | (found.shifted ? SHIFT_MASK : 0)
+    keyed(used, aim, found.code, down, own == 0 ? state : down ? state & ~own : state | own)
+    return used
+  })
+}
+
+function typed(character: string) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  const sheet = atspiDesktop.sheetNow()
+  const from = sheet == null ? null : sheetKeys.before(sheet, character)
+  if (aimed()) {
+    typeChar(character)
+  } else {
+    real(() => {
+      follow(x11Desktop.keysymOfText(character), ["\t", "\n"].includes(character) ? "key" : "letter")
+      x11Desktop.typePiece([character], 0)
+    })
+  }
+  if (sheet == null || from == null) {
+    return
+  }
+  sheetKeys.after(sheet, from, character)
+}
+
+function pieceTyped(piece: string[]) uses files, shell, network, clock, screen fails x11Desktop.X11Fault | desktopPlatform.Fault {
+  real(() => x11Desktop.typePiece(piece, PIECE_GAP_MS))
+  nativeHost.actPause(0)
+}
+
+function awakened(field: atspiDesktop.Field) uses files, shell, network, clock, screen fails x11Desktop.X11Fault | desktopPlatform.Fault {
+  const end = clock.awake() + STILL_MS
+  while (geckoKeys.silent(field, STILL_POLL_MS)) {
+    if (clock.awake() >= end) {
+      fail x11Desktop.X11Fault { note: nativeHost.NO_ANSWER }
+    }
+    nativeHost.actPause(0)
+  }
+}
+
+function typedAll(text: string) uses files, shell, network, clock, screen fails x11Desktop.X11Fault | desktopPlatform.Fault {
+  const sheet = atspiDesktop.sheetFor(text)
+  const field = atspiDesktop.fieldNow()
+  const byLetter = field != null
+  let piece: string[] = []
+  for (const letter of nativeHost.characters(text)) {
+    const alone = byLetter || (sheet != null && sheetKeys.waits(letter)) || !x11Desktop.hasKey(letter)
+    if (piece.length == PIECE || (alone && piece.length > 0)) {
+      pieceTyped(piece)
+      piece = []
+    }
+    if (alone) {
+      if (field != null) {
+        awakened(field)
+      }
+      typed(letter)
+      nativeHost.actPause(LETTER_GAP_MS)
+      continue
+    }
+    if (sheet != null) {
+      sheetKeys.before(sheet, letter)
+    }
+    piece.push(letter)
+  }
+  if (piece.length > 0) {
+    pieceTyped(piece)
+  }
+}
+
+function typedWords(text: string) uses files, shell, network, clock, screen fails desktopPlatform.Fault {
+  typedAll(text) catch (e: x11Desktop.X11Fault) {
+    fail desktopPlatform.Fault { note: e.note }
+  }
+}
+
+function awaited(waitMs: int) uses files, shell, network, clock {
+  let x = x11Desktop.connect() catch { return }
+  try {
+    const window = aimNow()?.window ?? wishNow()?.window ?? x11Desktop.activeWindow(x)
+    takenOn(x, window, waitMs)
+  } catch {
+    network.close(x.fd)
+    return
+  }
+  x11Desktop.parked(x)
+}
+
+function tapping(name: string, plain: bool, run: () => void uses files, shell, network, clock fails x11Desktop.X11Fault) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  const character = name == "tab" ? "\t" : "\n"
+  const sheet = plain && ["tab", "enter"].includes(name) ? atspiDesktop.sheetNow() : null
+  sheetKeys.left()
+  const from = sheet == null ? null : sheetKeys.before(sheet, character)
+  run()
+  if (sheet == null || from == null) {
+    return
+  }
+  sheetKeys.after(sheet, from, character)
+  sheetKeys.left()
+}
+
+function followed(name: string, shifted: bool) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  if (!MODIFIERS.includes(name)) {
+    follow(x11Desktop.keysymOf(name, shifted), name == "delete" ? "delete" : "key")
+  }
+}
+
+function tapped(name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  tapping(name, down && !shifted && active.length == 0, () => {
+    if (aimed()) {
+      key(name, down, shifted, active)
+      return
+    }
+    real(() => {
+      if (down) {
+        followed(name, shifted)
+      }
+      x11Desktop.key(name, down, shifted, active)
+    })
+  })
+}
+
+function stroke(name: string, shifted: bool, active: desktopDriver.DesktopModifier[]) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  tapping(name, !shifted && active.length == 0, () => {
+    if (aimed()) {
+      key(name, true, shifted, active)
+      key(name, false, shifted, active)
+      return
+    }
+    real(() => {
+      followed(name, shifted)
+      x11Desktop.stroke(name, shifted, active)
+    })
+  })
+}
+
+function follow(keysym: int, kind: geckoKeys.Kind) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  const field = atspiDesktop.fieldNow()
+  if (field == null) {
+    return
+  }
+  if (field.items != null) {
+    desktopObserver.watching(field.pid)
+  }
+  geckoKeys.pressed(field, x11Desktop.codeOf(keysym), kind)
+}
+
+function landed() uses files, shell, network, clock {
+  const sheet = atspiDesktop.sheetNow()
+  if (sheet != null) {
+    sheetKeys.landed(sheet)
+    return
+  }
+  const field = atspiDesktop.fieldNow()
+  if (field != null) {
+    geckoKeys.landed(field)
+    return
+  }
+  awaited(TEXT_WAIT_MS)
+}
+
+function typeChar(character: string) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  within((x, aim) => {
+    let used = x
+    const found = x11Desktop.keycodeFor(used, x11Desktop.keymap(used), x11Desktop.keysymOfText(character))
+    const state = aim.state | (found.shifted ? SHIFT_MASK : 0)
+    keyed(used, aim, found.code, true, state)
+    keyed(used, aim, found.code, false, state)
+    return used
+  })
+}
+
+function primedOn(mut x: x11Desktop.X11, pid: int, window: int, place: atspiDesktop.Place): bool uses shell, network, clock fails x11Desktop.X11Fault | system.Missing {
+  const seen = atspiDesktop.seen(pid, place)
+  if (seen == null) {
+    return false
+  }
+  let ok = SENT_TOOLKITS.includes(seen.toolkit)
+  if (ok && !atspiDesktop.active(seen.frame)) {
+    let events = [sent(window, focusEvent(FOCUS_IN_EVENT, window))]
+    x11Desktop.postPointer(x, events)
+    const end = clock.awake() + PRIME_WAIT_MS
+    ok = false
+    while (!ok && clock.awake() < end) {
+      ok = atspiDesktop.active(seen.frame)
+      if (!ok) {
+        clock.sleep(PRIME_POLL_MS)
+      }
+    }
+    if (ok) {
+      prime(window)
+    } else {
+      let back = [sent(window, focusEvent(FOCUS_OUT_EVENT, window))]
+      x11Desktop.postPointer(x, back)
+    }
+  }
+  atspiDesktop.unref(seen.frame)
+  return ok
+}
+
+function aim(pid: int, window: int, bounds: desktopDriver.DesktopBounds, held: desktopDriver.DesktopModifier[]): bool uses files, shell, network, clock fails x11Desktop.X11Fault {
+  stands(pid, window)
+  const known = taking(window)
+  if (known == false || x11Desktop.wayland()) {
+    return false
+  }
+  if (known != true || !isPrimed(window)) {
+    let x = x11Desktop.connect()
+    let ok = false
+    try {
+      ok = primedOn(x, pid, window, { title: x11Desktop.windowInfo(x, window).title, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height })
+    } catch (e: x11Desktop.X11Fault) {
+      network.close(x.fd)
+      fail e
+    } catch (e: system.Missing) {
+      ok = false
+    }
+    x11Desktop.parked(x)
+    learn(window, ok)
+    if (!ok) {
+      return false
+    }
+  }
+  takeAim({ pid, window, state: maskOf(held) })
+  return true
+}
+
+function learned(pid: int, window: int, place: atspiDesktop.Place) uses files, shell, network, clock fails x11Desktop.X11Fault | system.Missing {
+  const at = atspiDesktop.astray(pid, place)
+  if (at == null || x11Desktop.wayland()) {
+    return
+  }
+  let x = x11Desktop.connect()
+  pointerAt(x, { pid, window, state: 0 }, at) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+  const end = clock.awake() + LEARN_WAIT_MS
+  while (clock.awake() < end && atspiDesktop.astray(pid, place) != null) {
+    clock.sleep(LEARN_POLL_MS)
+  }
+}
+
+function truth(mut x: x11Desktop.X11, from: Hover) uses network, clock fails x11Desktop.X11Fault {
+  const real = x11Desktop.reply(x, x11Desktop.request(38, 0, x11Desktop.words([x.root]))).head
+  const rx = x11Desktop.i16(real, 16)
+  const ry = x11Desktop.i16(real, 18)
+  const client = x11Desktop.u32(real, 12) == 0 ? 0 : x11Desktop.clientAt(x, { x: 0.0 + rx, y: 0.0 + ry }, 0)
+  const time = stamped(x)
+  left(x, from, time, 0)
+  if (client == 0 || (client & ~x.mask) != (from.window & ~x.mask)) {
+    return
+  }
+  const spot = spotFor(x, spots(x, client, rx, ry), POINTER_MASKS)
+  let events = [sent(spot.window, inputEvent(ENTER_NOTIFY_EVENT, NOTIFY_NONLINEAR, time, x.root, spot, rx, ry, 0, 0, SAME_SCREEN)), sent(spot.window, inputEvent(x11Desktop.MOTION_NOTIFY_EVENT, 0, time, x.root, spot, rx, ry, 0, 1, 0))]
+  x11Desktop.postPointer(x, events)
+}
+
+function raisedOn(mut x: x11Desktop.X11, window: int): bool uses network, clock fails x11Desktop.X11Fault {
+  if (x11Desktop.activeWindow(x) == window) {
+    return true
+  }
+  let event = [x11Desktop.CLIENT_MESSAGE_EVENT, 32, 0, 0]
+  x11Desktop.put32(event, window)
+  x11Desktop.put32(event, x11Desktop.atom(x, "_NET_ACTIVE_WINDOW"))
+  x11Desktop.put32(event, SOURCE_PAGER)
+  x11Desktop.put32(event, serverTime(x))
+  while (event.length < 32) {
+    event.push(0)
+  }
+  let payload = x11Desktop.words([x.root, ROOT_MASKS])
+  payload.push(...event)
+  let asked = [x11Desktop.request(25, 0, payload)]
+  x11Desktop.postPointer(x, asked)
+  const end = clock.awake() + RAISE_WAIT_MS
+  while (clock.awake() < end) {
+    if (x11Desktop.activeWindow(x) == window) {
+      return true
+    }
+    clock.sleep(RAISE_POLL_MS)
+  }
+  return false
+}
+
+function escaped(mut x: x11Desktop.X11, pid: int, window: int) uses network, clock fails x11Desktop.X11Fault {
+  const found = x11Desktop.keycodeFor(x, x11Desktop.keymap(x), x11Desktop.keysymOf("escape", false))
+  const aim: Aim = { pid, window, state: 0 }
+  keyed(x, aim, found.code, true, 0)
+  keyed(x, aim, found.code, false, 0)
+}
+
+function outOfMenus(pid: int, window: int, bar: atspiItems.Ref) uses files, shell, network, clock fails x11Desktop.X11Fault | system.Missing {
+  let x = x11Desktop.connect()
+  const end = clock.awake() + MENU_WAIT_MS
+  let sure = 0
+  try {
+    while (clock.awake() < end && sure < MENU_SURE && keyWindowOn(x, pid).windowId == `${window}`) {
+      const asked = clock.awake()
+      sure = atspiDesktop.inMenus(pid, bar) && clock.awake() - asked < MENU_BUSY_MS ? sure + 1 : 0
+      clock.sleep(MENU_POLL_MS)
+    }
+    if (sure == MENU_SURE) {
+      escaped(x, pid, window)
+    }
+  } catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+}
+
+function shutOn(mut x: x11Desktop.X11, pid: int, window: int) uses network, clock fails x11Desktop.X11Fault {
+  if (overlay(x, window, 0, 0, true) == 0) {
+    return
+  }
+  escaped(x, pid, window)
+  const end = clock.awake() + SHUT_WAIT_MS
+  while (clock.awake() < end && overlay(x, window, 0, 0, true) != 0) {
+    clock.sleep(SHUT_POLL_MS)
+  }
+}
+
+function shut(pid: int, window: int) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  shutOn(x, pid, window) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+}
+
+function menusShutOn(mut x: x11Desktop.X11, pid: int, window: int) uses network, clock fails x11Desktop.X11Fault {
+  const client = window & ~x.mask
+  const own = (menus: x11Menus.Menu[], mask: int): int => menus.filter(menu => (menu.window & ~mask) == client).length
+  let left = own(x11Menus.open(x), x.mask)
+  for (let was = left + 1; left > 0 && left < was;) {
+    was = left
+    escaped(x, pid, window)
+    const end = clock.awake() + SHUT_WAIT_MS
+    while (left == was && clock.awake() < end) {
+      clock.sleep(SHUT_POLL_MS)
+      left = own(x11Menus.open(x), x.mask)
+    }
+  }
+}
+
+function menusShut(pid: int, window: int) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  menusShutOn(x, pid, window) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+}
+
+function summoned(): bool uses files, shell, network, clock fails x11Desktop.X11Fault {
+  const held = wishNow()
+  if (held == null) {
+    return true
+  }
+  return forward(held.window)
+}
+
+function forward(window: int): bool uses files, shell, network, clock fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  const came = raisedOn(x, window) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+  return came
+}
+
+function real(run: () => void uses files, shell, network, clock fails x11Desktop.X11Fault) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  if (!summoned()) {
+    fail x11Desktop.X11Fault { note: nativeHost.NOT_RAISED }
+  }
+  owe(0)
+  run()
+}
+
+function stays(mut x: x11Desktop.X11, from: Hover): bool uses network fails x11Desktop.X11Fault {
+  return from.listed == true && x11Menus.open(x).length > 0
+}
+
+function unaim() uses files, shell, network, clock {
+  unwish()
+  if (aimNow() == null) {
+    return
+  }
+  takeAim(null)
+  const from = hoverNow()
+  if (from == null || from.buttons != 0) {
+    return
+  }
+  let x = x11Desktop.connect() catch {
+    return
+  }
+  try {
+    if (!stays(x, from)) {
+      keepHover(null)
+      truth(x, from)
+    }
+  } catch {
+    network.close(x.fd)
+    return
+  }
+  x11Desktop.parked(x)
+}
+
+function restOn(mut x: x11Desktop.X11, windows: int[], codes: int[]) uses network, clock fails x11Desktop.X11Fault {
+  const focus = x11Desktop.u32(x11Desktop.reply(x, x11Desktop.request(43, 0, [])).head, 8)
+  const front = focus > 1 ? x11Desktop.topLevelOf(x, focus) : 0
+  for (const window of windows) {
+    const top = x11Desktop.topLevelOf(x, window) catch { continue }
+    if (top != 0 && top == front) {
+      continue
+    }
+    let back = [sent(window, focusEvent(FOCUS_OUT_EVENT, window))]
+    x11Desktop.postPointer(x, back) catch (e: x11Desktop.X11Fault) {
+      if (e.refused != true) {
+        fail e
+      }
+    }
+  }
+  if (codes.length == 0) {
+    return
+  }
+  const map = x11Desktop.keymap(x)
+  for (const code of codes) {
+    x11Desktop.mapped(x, map, code, 0)
+  }
+  x11Desktop.reply(x, x11Desktop.request(43, 0, []))
+}
+
+function rest() uses files, shell, network, clock fails x11Desktop.X11Fault {
+  unwish()
+  carry(null)
+  atspiDesktop.hush() catch (e: system.Missing) {
+    fail x11Desktop.X11Fault { note: nativeHost.NO_TREE_READER }
+  }
+  const from = hoverNow()
+  takeAim(null)
+  const windows = primedOnes()
+  const codes = lentCodes()
+  unprimed()
+  unlent()
+  if (from == null && windows.length == 0 && codes.length == 0) {
+    return
+  }
+  let x = x11Desktop.connect()
+  try {
+    if (from != null && !stays(x, from)) {
+      keepHover(null)
+      truth(x, { ...from, buttons: 0 })
+    }
+    restOn(x, windows, codes)
+  } catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+}
+
+function drawn(mut x: x11Desktop.X11, composite: int, frame: int, left: int, top: int, width: int, height: int): png.Pixels32 | null uses network fails x11Desktop.X11Fault {
+  const pixmap = id(x)
+  x11Desktop.send(x, x11Desktop.request(composite, 6, x11Desktop.words([frame, pixmap])))
+  const image: png.Pixels32 | null = x11Desktop.imageOn(x, pixmap, left, top, width, height) catch (e: x11Desktop.X11Fault) {
+    if (e.refused != true) {
+      fail e
+    }
+    null
+  }
+  if (image != null) {
+    x11Desktop.send(x, x11Desktop.request(54, 0, x11Desktop.words([pixmap])))
+  }
+  return image
+}
+
+function painted(mut x: x11Desktop.X11, watch: int, event: int): bool {
+  let seen = false
+  for (const one of x.noted) {
+    if ((one[0] & 0x7f) == event && x11Desktop.u32(one, 8) == watch) {
+      seen = true
+    }
+  }
+  x.noted = []
+  return seen
+}
+
+function redirected(mut x: x11Desktop.X11, composite: int, frame: int) uses network, clock fails x11Desktop.X11Fault {
+  const damage = negotiated(x, "DAMAGE", 1, 1)
+  const event = x11Desktop.firstEventOf("DAMAGE")
+  const watch = id(x)
+  let start = x11Desktop.words([watch, frame])
+  start.push(DAMAGE_NON_EMPTY, 0, 0, 0)
+  let turn = x11Desktop.words([frame])
+  turn.push(UPDATE_AUTOMATIC, 0, 0, 0)
+  x.noted = []
+  let first = [x11Desktop.request(damage, 1, start), x11Desktop.request(composite, 1, turn)]
+  x11Desktop.postPointer(x, first)
+  const end = clock.awake() + REPAINT_WAIT_MS
+  let last: clock.Awake | null = null
+  while (clock.awake() < end) {
+    if (painted(x, watch, event)) {
+      last = clock.awake()
+      x11Desktop.send(x, x11Desktop.request(damage, 3, x11Desktop.words([watch, 0, 0])))
+    } else if (last != null && clock.awake() - last >= REPAINT_QUIET_MS) {
+      break
+    }
+    clock.sleep(REPAINT_POLL_MS)
+    x11Desktop.reply(x, x11Desktop.request(43, 0, []))
+  }
+  x11Desktop.send(x, x11Desktop.request(damage, 2, x11Desktop.words([watch])))
+}
+
+door function watchedNow(): Watched | null {
+  return watched
+}
+
+door function keepWatched(next: Watched) {
+  watched = next
+}
+
+door function stirNow(damage: int, painted: bool): desktopPlatform.Stir uses clock {
+  if (watched == null || watched.damage != damage) {
+    return { painted, last: null, stillMs: 0 }
+  }
+  if (painted) {
+    watched.last = clock.awake()
+  }
+  return { painted, last: watched.last, stillMs: clock.awake() - (watched.last ?? watched.at) }
+}
+
+function watchedFrom(mut x: x11Desktop.X11, window: int, damage: int, fixes: int) uses network, clock fails x11Desktop.X11Fault {
+  const held = watchedNow()
+  if (held != null && held.base == x.base) {
+    x11Desktop.send(x, x11Desktop.request(damage, 2, x11Desktop.words([held.damage])))
+    x11Desktop.send(x, x11Desktop.request(fixes, 10, x11Desktop.words([held.region])))
+  }
+  const top = x11Desktop.topLevelOf(x, window)
+  const next: Watched = { base: x.base, window, damage: id(x), region: id(x), at: clock.awake(), last: null }
+  let start = x11Desktop.words([next.damage, top == 0 ? window : top])
+  start.push(DAMAGE_NON_EMPTY, 0, 0, 0)
+  let first = [x11Desktop.request(fixes, 5, x11Desktop.words([next.region])), x11Desktop.request(damage, 1, start)]
+  x11Desktop.postPointer(x, first)
+  keepWatched(next)
+}
+
+function stirredOn(mut x: x11Desktop.X11, window: int): desktopPlatform.Stir uses network, clock fails x11Desktop.X11Fault {
+  const damage = negotiated(x, "DAMAGE", 1, 1)
+  const fixes = negotiated(x, "XFIXES", 5, 0)
+  const held = watchedNow()
+  if (held == null || held.window != window || held.base != x.base) {
+    watchedFrom(x, window, damage, fixes)
+    return { painted: false, last: null, stillMs: 0 }
+  }
+  x11Desktop.send(x, x11Desktop.request(damage, 3, x11Desktop.words([held.damage, 0, held.region])))
+  const box = x11Desktop.reply(x, x11Desktop.request(fixes, 19, x11Desktop.words([held.region]))).head
+  x.noted = []
+  const wide = x11Desktop.u16(box, 12)
+  const high = x11Desktop.u16(box, 14)
+  const painted = wide > 0 && high > 0 && (wide > CARET_WIDE || high > CARET_HIGH)
+  return stirNow(held.damage, painted)
+}
+
+function stirred(window: int): desktopPlatform.Stir uses files, shell, network, clock fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  const seen = stirredOn(x, window) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+  return seen
+}
+
+function pictureOn(mut x: x11Desktop.X11, window: int, bounds: desktopDriver.DesktopBounds, part: desktopDriver.DesktopBounds | null): png.Pixels32 uses network, clock fails x11Desktop.X11Fault {
+  const top = x11Desktop.topLevelOf(x, window)
+  const frame = top == 0 ? window : top
+  const composite = negotiated(x, "Composite", 0, 4)
+  let place = x11Desktop.words([window, frame])
+  x11Desktop.put16(place, 0)
+  x11Desktop.put16(place, 0)
+  const inside = x11Desktop.reply(x, x11Desktop.request(40, 0, place)).head
+  const area = part ?? bounds
+  const left = x11Desktop.i16(inside, 12) + Math.round(area.x - bounds.x)
+  const high = x11Desktop.i16(inside, 14) + Math.round(area.y - bounds.y)
+  const width = Math.round(area.width)
+  const height = Math.round(area.height)
+  if (width < 1 || height < 1 || area.x < bounds.x || area.y < bounds.y || area.x + area.width > bounds.x + bounds.width || area.y + area.height > bounds.y + bounds.height) {
+    fail x11Desktop.X11Fault { note: "the part is outside the window" }
+  }
+  const held = drawn(x, composite, frame, left, high, width, height)
+  if (held != null) {
+    return withPopups(x, composite, window, held, Math.round(area.x), Math.round(area.y))
+  }
+  redirected(x, composite, frame)
+  const image = drawn(x, composite, frame, left, high, width, height) ?? fail x11Desktop.X11Fault { note: nativeHost.NO_PICTURE }
+  return withPopups(x, composite, window, image, Math.round(area.x), Math.round(area.y))
+}
+
+function popupsOf(mut x: x11Desktop.X11, window: int): Popup[] uses network fails x11Desktop.X11Fault {
+  const tree = x11Desktop.reply(x, x11Desktop.request(15, 0, x11Desktop.words([x.root])))
+  const client = window & ~x.mask
+  let found: Popup[] = []
+  for (let i = 0; i < x11Desktop.u16(tree.head, 16); i += 1) {
+    const child = x11Desktop.u32(tree.body, i * 4)
+    if ((child & ~x.mask) != client || child == window) {
+      continue
+    }
+    const asked = x11Desktop.issue(x, [x11Desktop.request(3, 0, x11Desktop.words([child])), x11Desktop.request(14, 0, x11Desktop.words([child]))])
+    const attributes = x11Desktop.receiveReply(x, asked[0]) catch (e: x11Desktop.X11Fault) {
+      if (e.refused != true) {
+        fail e
+      }
+      continue
+    }
+    const geometry = x11Desktop.receiveReply(x, asked[1]).head
+    if (attributes.head[26] == MAP_VIEWABLE && attributes.head[27] != 0) {
+      found.push({ window: child, x: x11Desktop.i16(geometry, 12), y: x11Desktop.i16(geometry, 14), width: x11Desktop.u16(geometry, 16), height: x11Desktop.u16(geometry, 18), clear: geometry[1] == 32 })
+    }
+  }
+  return found
+}
+
+function withPopups(mut x: x11Desktop.X11, composite: int, window: int, image: png.Pixels32, left: int, top: int): png.Pixels32 uses network, clock fails x11Desktop.X11Fault {
+  let whole = image
+  for (const popup of popupsOf(x, window)) {
+    const from = max(popup.x, left)
+    const high = max(popup.y, top)
+    const width = min(popup.x + popup.width, left + image.width) - from
+    const height = min(popup.y + popup.height, top + image.height) - high
+    if (width < 1 || height < 1) {
+      continue
+    }
+    const held = drawn(x, composite, popup.window, from - popup.x, high - popup.y, width, height)
+    if (held == null) {
+      redirected(x, composite, popup.window)
+    }
+    const over = held ?? drawn(x, composite, popup.window, from - popup.x, high - popup.y, width, height)
+    if (over == null) {
+      continue
+    }
+    whole = laid(whole, over, from - left, high - top, popup.clear)
+  }
+  return whole
+}
+
+function laid(under: png.Pixels32, over: png.Pixels32, left: int, top: int, clear: bool): png.Pixels32 {
+  const wide = over.width * 4
+  let rows: string[] = [under.bytes.slice(0, top * under.stride)]
+  for (let y = 0; y < over.height; y += 1) {
+    const at = (top + y) * under.stride
+    const row = over.bytes.slice(y * over.stride, y * over.stride + wide)
+    rows.push(under.bytes.slice(at, at + left * 4), clear ? mixed(under.bytes, at + left * 4, row) : row, under.bytes.slice(at + left * 4 + wide, at + under.stride))
+  }
+  rows.push(under.bytes.slice((top + over.height) * under.stride))
+  return { ...under, bytes: rows.join("") }
+}
+
+function mixed(under: string, from: int, over: string): string {
+  let codes: int[] = []
+  for (let i = 0; i < over.length; i += 4) {
+    const rest = 255 - over.charCodeAt(i + 3)
+    for (let part = 0; part < 4; part += 1) {
+      codes.push(min(255, over.charCodeAt(i + part) + (rest == 0 ? 0 : under.charCodeAt(from + i + part) * rest / 255)))
+    }
+  }
+  return String.fromCharCode(...codes)
+}
+
+function pictured(window: int, bounds: desktopDriver.DesktopBounds, part: desktopDriver.DesktopBounds | null): png.Pixels32 uses files, shell, network, clock fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  const image = pictureOn(x, window, bounds, part) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+  return image
+}
+
+function picture(window: int, bounds: desktopDriver.DesktopBounds, part: desktopDriver.DesktopBounds | null, width: int, height: int): png.Pixels32 uses files, shell, network, clock fails x11Desktop.X11Fault {
+  const image = pictured(window, bounds, part)
+  if (part == null) {
+    keepWhole(image)
+  }
+  return desktopPlatform.scaled(image, width, height)
+}
+
+function plane(window: int, bounds: desktopDriver.DesktopBounds, of: desktopSpot.PlaneOf): desktopSpot.Gray | null uses files, shell, network, clock fails x11Desktop.X11Fault {
+  if (of == "between") {
+    return null
+  }
+  const image = of == "sent" ? keepWhole(null) : pictured(window, bounds, null)
+  return image == null ? null : desktopSpot.planeOf(image)
+}
+
+function programOf(mut x: x11Desktop.X11, popup: int): int | null uses network fails x11Desktop.X11Fault {
+  const listed = stacked(x)
+  for (let at = 0; at + 4 <= listed.length; at += 4) {
+    const window = x11Desktop.u32(listed, at)
+    if (window - (window & x.mask) == popup - (popup & x.mask)) {
+      return x11Desktop.windowInfo(x, window).pid
+    }
+  }
+  return null
+}
+
+function underOn(mut x: x11Desktop.X11, at: desktopDriver.DesktopPoint): x11Desktop.X11Window | null uses network fails x11Desktop.X11Fault {
+  let place = x11Desktop.words([x.root, x.root])
+  x11Desktop.put16(place, Math.round(at.x))
+  x11Desktop.put16(place, Math.round(at.y))
+  const frame = x11Desktop.u32(x11Desktop.reply(x, x11Desktop.request(40, 0, place)).head, 8)
+  if (frame == 0) {
+    return null
+  }
+  const client = x11Desktop.clientAt(x, at, 0)
+  return x11Desktop.windowInfo(x, client == 0 ? frame : client) catch (e: x11Desktop.X11Fault) {
+    if (e.refused != true && e.note != x11Desktop.NO_CLASS) {
+      fail e
+    }
+    const pid = programOf(x, frame)
+    return { windowId: `${frame}`, identity: `window ${frame}`, instance: "", title: null, pid, bounds: null, owner: 0, list: pid != null }
+  }
+}
+
+function under(at: desktopDriver.DesktopPoint): nativeHost.HostApp | null uses files, shell, network, clock fails x11Desktop.X11Fault {
+  summoned()
+  let x = x11Desktop.connect()
+  const found = underOn(x, at) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+  return found == null ? null : x11Desktop.hostApp(found)
+}
+
+function stacked(mut x: x11Desktop.X11): int[] uses network fails x11Desktop.X11Fault {
+  const listed = x11Desktop.property(x, x.root, x11Desktop.atom(x, "_NET_CLIENT_LIST_STACKING"), x11Desktop.ATOM_WINDOW, 4096)
+  return listed.length > 0 ? listed : x11Desktop.property(x, x.root, x11Desktop.atom(x, "_NET_CLIENT_LIST"), x11Desktop.ATOM_WINDOW, 4096)
+}
+
+function modalOn(mut x: x11Desktop.X11, pid: int, window: int): desktopPlatform.KeysHeld | null uses network fails x11Desktop.X11Fault {
+  const listed = stacked(x)
+  for (let at = listed.length - 4; at >= 0; at -= 4) {
+    const each = x11Desktop.u32(listed, at)
+    const found = x11Desktop.windowInfo(x, each) catch {
+      continue
+    }
+    if (found.pid == pid && each != window && x11Desktop.holds(x, each, "_NET_WM_STATE", ["_NET_WM_STATE_MODAL"])) {
+      return { dialog: true, name: found.title }
+    }
+  }
+  return null
+}
+
+function keysHeld(pid: int, window: int): desktopPlatform.KeysHeld | null uses files, shell, network, clock fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  let held: desktopPlatform.KeysHeld | null = null
+  try {
+    held = modalOn(x, pid, window)
+  } catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+  const toolkit = held == null ? "" : atspiDesktop.toolkitOf(pid) catch (e: system.Missing) { return null }
+  return toolkit == "gtk" ? held : null
+}
+
+function keyWindowOn(mut x: x11Desktop.X11, pid: int): x11Desktop.X11Window uses network fails x11Desktop.X11Fault {
+  const listed = stacked(x)
+  let dialog: x11Desktop.X11Window | null = null
+  let helpers: x11Desktop.X11Window[] = []
+  for (let at = listed.length - 4; at >= 0; at -= 4) {
+    const window = x11Desktop.u32(listed, at)
+    const found = x11Desktop.windowInfo(x, window) catch {
+      continue
+    }
+    if (found.pid != pid) {
+      helpers.push(found)
+      continue
+    }
+    const helper = helpers.find(each => each.owner == window)
+    if (helper != null) {
+      return helper
+    }
+    if (dialog != null) {
+      return { ...dialog, owner: window }
+    }
+    if (found.owner != 0 || !x11Desktop.typedAs(x, window, ["_NET_WM_WINDOW_TYPE_DIALOG"])) {
+      return found
+    }
+    dialog = found
+  }
+  return dialog ?? fail x11Desktop.X11Fault { note: nativeHost.WINDOW_GONE }
+}
+
+type Stood = { pid: int, windows: int[], at: clock.Awake }
+
+const STOOD_KEPT = 200
+const OPENED_MS = 10000
+
+let stood: Stood | null = null
+
+door function stoodNow(): Stood | null {
+  return stood
+}
+
+door function keepStood(now: Stood) {
+  stood = now
+}
+
+function windowsOf(pid: int): int[] uses files, shell, network fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  let found: int[] = []
+  try {
+    const listed = stacked(x)
+    for (let at = 0; at < listed.length; at += 4) {
+      const window = x11Desktop.u32(listed, at)
+      const info = x11Desktop.windowInfo(x, window) catch {
+        continue
+      }
+      if (info.pid == pid) {
+        found.push(window)
+      }
+    }
+  } catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+  return found
+}
+
+function stoodOf(pid: int): int[] | null {
+  const held = stoodNow()
+  return held != null && held.pid == pid ? held.windows : null
+}
+
+function stoodWith(pid: int, window: int, windows: int[]) uses clock {
+  keepStood({ pid, windows: windows.includes(window) ? windows : [window, ...windows].slice(0, STOOD_KEPT), at: clock.awake() })
+}
+
+function stands(pid: int, window: int) uses files, shell, network, clock fails x11Desktop.X11Fault {
+  stoodWith(pid, window, stoodOf(pid) ?? windowsOf(pid))
+}
+
+function cameUp(pid: int, window: int): bool uses clock {
+  const held = stoodNow()
+  return held != null && held.pid == pid && !held.windows.includes(window) && clock.awake() - held.at < OPENED_MS
+}
+
+function keyWindow(pid: int): x11Desktop.X11Window uses files, shell, network fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  const found = keyWindowOn(x, pid) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+  return found
+}
+
+function knownOn(mut x: x11Desktop.X11): Known[] uses files, shell, network fails x11Desktop.X11Fault {
+  const listed = stacked(x)
+  let known: Known[] = []
+  for (let at = listed.length - 4; at >= 0; at -= 4) {
+    const one = x11Desktop.windowInfo(x, x11Desktop.u32(listed, at)) catch {
+      continue
+    }
+    const pid = one.pid
+    if (pid == null) {
+      continue
+    }
+    known.push({ window: one, names: [one.identity, one.instance, shell.process(pid)?.name ?? ""].map(desktopNames.plain), title: (one.title ?? "").toLowerCase() })
+  }
+  return known
+}
+
+function installed(wanted: string): nativeHost.HostApp | null uses files, shell {
+  const found = linuxPrograms.named(wanted)
+  return found.length == 0 ? null : linuxPrograms.appOf(found[0])
+}
+
+function start(wanted: string): nativeHost.HostApp | null uses files, shell, clock {
+  const found = linuxPrograms.named(wanted)
+  return found.length == 0 || !linuxPrograms.start(found[0]) ? null : linuxPrograms.appOf(found[0])
+}
+
+function findApplication(wanted: string): nativeHost.HostApp uses files, shell, network fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  const known = knownOn(x) catch (e: x11Desktop.X11Fault) {
+    network.close(x.fd)
+    fail e
+  }
+  x11Desktop.parked(x)
+  const lowered = wanted.toLowerCase()
+  const asked = desktopNames.plain(wanted)
+  const direct = known.filter(held => held.names.includes(asked))
+  const entries = direct.length > 0 ? [] : linuxPrograms.named(wanted)
+  const named = direct.length > 0 ? direct : known.filter(held => entries.some(each => each.keys.some(key => held.names.includes(key))))
+  const titled = known.filter(held => held.title == lowered)
+  const found = named.length > 0 ? named : titled.length > 0 ? titled : entries.length > 0 ? [] : known.filter(held => held.title.includes(lowered))
+  const programs = new Set(found.map(held => held.window.identity)).size
+  if (programs > 1) {
+    fail x11Desktop.X11Fault { note: `${programs} running applications named ${wanted} \u{2014} use a unique application name` }
+  }
+  if (programs == 1) {
+    const taken = found[0].window
+    const alone = named.length > 0 && known.every(held => held.window.pid != taken.pid || held.window.identity == taken.identity)
+    return { ...x11Desktop.hostApp(taken), title: null, bounds: null, windowId: alone ? null : taken.windowId }
+  }
+  const running = [...new Set(known.map(held => held.window.identity))]
+  const near = running.filter(name => desktopNames.plain(name).includes(asked) || asked.includes(desktopNames.plain(name)))
+  fail x11Desktop.X11Fault { note: `${nativeHost.NONE_RUNNING} ${wanted} \u{2014} running: ${(near.length > 0 ? near : running.slice(0, RUNNING_NAMES)).join(", ")}` }
+}

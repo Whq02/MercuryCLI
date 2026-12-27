@@ -12,7 +12,7 @@ type Journal = { enabled: bool, entries: journal.JournalEntry[] }
 
 type Intake = { kind: "done" | "due", receipt: mnemeHandover.HandoverReceipt | null }
 
-type Maintenance = { due: bool, dueReason: string | null, running: bool, degraded: string[], lastConsolidatedAt: string | null, receipts: mnemeMaintenance.MnemeMaintenanceReceipt[] }
+type Maintenance = { due: bool, dueReason: string | null, lastConsolidatedAt: string | null, receipts: mnemeMaintenance.MnemeMaintenanceReceipt[] }
 
 type FileFacts = { count: int, profile: string }
 
@@ -32,6 +32,7 @@ type OverviewFacts = {
   sessionId: string,
   journal: Journal,
   intake: Intake | null,
+  earlier: mnemeMoved.Counted | null,
   maintenance: Maintenance,
   files: FileFacts | null
 }
@@ -59,7 +60,6 @@ const MEMORY_CLOSE_HINT = "esc or click outside closes"
 const MEMORY_ROOMY_BUDGET = 12
 const NO_DATE = "\u{2014}"
 const MEMORY_TWO_LINE_BUDGET = 16
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 const OVERVIEW_COLUMNS = ["section", "count", "newest", "state"]
 const LINEAGE_COLUMNS = ["session", "engine", "started", "ended", "note"]
 const HEADING_LINE = regex.compile("^#{1,6}\\s+(.*)$", "")
@@ -83,10 +83,10 @@ function instructionFileListLayout(options: FileOption[], width: int, rowBudget:
   const digits = String(options.length).length
   let labelWidth = 0
   for (const option of options) {
-    labelWidth = max(labelWidth, glyphs.displayWidth(option.label))
+    labelWidth = max(labelWidth, wrap.width(option.label))
   }
   labelWidth += digits + 4
-  const vertical = options.some(option => labelWidth + 2 + glyphs.displayWidth(option.description) > room)
+  const vertical = options.some(option => labelWidth + 2 + wrap.width(option.description) > room)
   let heights: int[] = []
   for (let index = 0; index < options.length; index += 1) {
     const option = options[index]
@@ -119,7 +119,7 @@ function humanStampMs(zone: localtime.Zone, ms: int): string {
   if (civil == null) {
     return NO_DATE
   }
-  return `${numerals.two(civil.day)} ${MONTHS[civil.month - 1]} ${numerals.two(civil.hour)}:${numerals.two(civil.minute)}`
+  return `${numerals.two(civil.day)} ${textFormat.MONTHS[civil.month - 1]} ${numerals.two(civil.hour)}:${numerals.two(civil.minute)}`
 }
 
 function humanStamp(zone: localtime.Zone, iso: string | null): string {
@@ -132,13 +132,6 @@ function humanStamp(zone: localtime.Zone, iso: string | null): string {
   return humanStampMs(zone, ms)
 }
 
-function stampMs(iso: string): int | null {
-  const ms = dates.parse(iso) catch {
-    return null
-  }
-  return ms
-}
-
 function newestOf(stamps: string[]): string | null {
   let best: string | null = null
   let bestMs = 0
@@ -146,7 +139,7 @@ function newestOf(stamps: string[]): string | null {
     if (stamp == "") {
       continue
     }
-    const t = stampMs(stamp)
+    const t = instants.read(stamp)
     if (t == null) {
       continue
     }
@@ -158,12 +151,8 @@ function newestOf(stamps: string[]): string | null {
   return best
 }
 
-function plural(n: int, one: string, many: string): string {
-  return `${n} ${n == 1 ? one : many}`
-}
-
 function plurals(n: int, one: string): string {
-  return plural(n, one, `${one}s`)
+  return strings.counted(n, one, `${one}s`)
 }
 
 function memoryPopupLine(projectRoot: string, memoryHome: string): string uses files {
@@ -171,7 +160,7 @@ function memoryPopupLine(projectRoot: string, memoryHome: string): string uses f
   while (root.length > 1 && (root.endsWith("/") || root.endsWith("\\"))) {
     root = root.slice(0, root.length - 1)
   }
-  const named = paths.basename(gitRoot.style(), root)
+  const named = paths.basename(filesPath.style(), root)
   let home = memoryHome
   while (home.endsWith("/") || home.endsWith("\\")) {
     home = home.slice(0, home.length - 1)
@@ -281,7 +270,7 @@ function journalRow(j: Journal, zone: localtime.Zone): OverviewRow {
   return {
     id: "journal",
     section: "journal",
-    count: plural(j.entries.length, "entry", "entries"),
+    count: strings.counted(j.entries.length, "entry", "entries"),
     newest: humanStamp(zone, newestOf(j.entries.map(entry => entry.at))),
     state: "on",
     detail: `the model's own account of each session${itemGap.GAP}kept in the home, never synced`,
@@ -312,22 +301,25 @@ function intakeRow(intake: Intake | null, zone: localtime.Zone): OverviewRow | n
   }
 }
 
+function earlierRow(earlier: mnemeMoved.Counted | null, zone: localtime.Zone): OverviewRow | null {
+  return earlier == null ? null : { id: "earlier", section: "earlier project", count: mnemeMoved.countedWords(earlier), newest: humanStamp(zone, earlier.newest), state: "not used", detail: "the memory of an earlier project in this folder", action: "take it over" }
+}
+
 function maintenanceRow(m: Maintenance, zone: localtime.Zone): OverviewRow {
   const last = m.receipts.length > 0 ? m.receipts[0] : null
-  const state = m.due ? "due" : m.running ? "running" : m.degraded.length > 0 ? "degraded" : "idle"
+  const state = m.due ? "due" : "idle"
   let lastWords = "no run yet"
   if (last != null) {
     const entries = last.entries ?? 0
-    lastWords = `last run ${humanStamp(zone, last.ts)} (${last.trigger}): ${last.reason}${entries > 0 ? ` \u{2014} ${plural(entries, "entry", "entries")}` : ""}`
+    lastWords = `last run ${humanStamp(zone, last.ts)} (${last.trigger}): ${last.reason}${entries > 0 ? ` \u{2014} ${strings.counted(entries, "entry", "entries")}` : ""}`
   }
-  const degraded = m.degraded.length > 0 ? `${itemGap.GAP}${glyphs.GLYPH.warn} ${m.degraded[0]}` : ""
   return {
     id: "maintenance",
     section: "maintenance",
     count: m.receipts.length == 0 ? "none" : plurals(m.receipts.length, "run"),
     newest: humanStamp(zone, last != null ? last.ts : m.lastConsolidatedAt),
     state,
-    detail: `${m.due ? `due \u{2014} ${m.dueReason ?? "work is waiting"}${itemGap.GAP}` : ""}${lastWords}${degraded}`,
+    detail: `${m.due ? `due \u{2014} ${m.dueReason ?? "work is waiting"}${itemGap.GAP}` : ""}${lastWords}`,
     action: "run now"
   }
 }
@@ -355,6 +347,10 @@ function overviewRows(facts: OverviewFacts, zone: localtime.Zone): OverviewRow[]
     const intake = intakeRow(facts.intake, zone)
     if (intake != null) {
       rows.push(intake)
+    }
+    const earlier = earlierRow(facts.earlier, zone)
+    if (earlier != null) {
+      rows.push(earlier)
     }
     rows.push(maintenanceRow(facts.maintenance, zone))
   }
@@ -416,7 +412,7 @@ function topicsHeading(count: int): string {
 }
 
 function journalHeading(count: int): string {
-  return `${plural(count, "entry", "entries")}, newest first${itemGap.GAP}the model's own words`
+  return `${strings.counted(count, "entry", "entries")}, newest first${itemGap.GAP}the model's own words`
 }
 
 function viewLegend(view: string): string {
@@ -441,7 +437,7 @@ function wrapText(text: string, width: int): string[] {
     for (const word of regex.split(SPACES, paragraph)) {
       if (line == "") {
         line = word
-      } else if (glyphs.displayWidth(line) + 1 + glyphs.displayWidth(word) <= room) {
+      } else if (wrap.width(line) + 1 + wrap.width(word) <= room) {
         line = `${line} ${word}`
       } else {
         out.push(line)
@@ -457,8 +453,8 @@ function wrapText(text: string, width: int): string[] {
 
 function itemLines(text: string, width: int, seq: int | null, indent: int): PageLine[] {
   const lead = `${repeat(" ", indent).join("")}\u{2022} `
-  const hang = repeat(" ", glyphs.displayWidth(lead)).join("")
-  const pieces = wrapText(text, max(8, width) - glyphs.displayWidth(lead))
+  const hang = repeat(" ", wrap.width(lead)).join("")
+  const pieces = wrapText(text, max(8, width) - wrap.width(lead))
   let out: PageLine[] = []
   for (let i = 0; i < pieces.length; i += 1) {
     let line: PageLine = { kind: "item", text: `${i == 0 ? lead : hang}${pieces[i]}` }
@@ -498,8 +494,8 @@ function pageLines(text: string, width: int): PageLine[] {
         continue
       }
       const lead = `${repeat(" ", indent).join("")}${mark} `
-      const hang = repeat(" ", glyphs.displayWidth(lead)).join("")
-      const pieces = wrapText(body, room - glyphs.displayWidth(lead))
+      const hang = repeat(" ", wrap.width(lead)).join("")
+      const pieces = wrapText(body, room - wrap.width(lead))
       for (let i = 0; i < pieces.length; i += 1) {
         out.push({ kind: "item", text: `${i == 0 ? lead : hang}${pieces[i]}` })
       }
@@ -541,7 +537,7 @@ function conventionHits(query: string, texts: InstructionText[]): ConventionHit[
       if (line.trim() == "" || regex.test(HEADING_START, line) || !words.every(w => plain.includes(w))) {
         continue
       }
-      out.push({ path: file.path, file: paths.basename(gitRoot.style(), file.path), line: i + 1, text: regex.replace(ITEM_LEAD, line.trim(), "") })
+      out.push({ path: file.path, file: paths.basename(filesPath.style(), file.path), line: i + 1, text: regex.replace(ITEM_LEAD, line.trim(), "") })
     }
     if (out.length >= most) {
       break

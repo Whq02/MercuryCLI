@@ -1,0 +1,51 @@
+const HEADERS: string[][] = [
+  ["x-usage-ratelimit-session", "5h", "5h"],
+  ["x-usage-ratelimit-weekly", "7d", "wk"]
+]
+const PLANS: Map<string, string> = { free: "Free", individual: "Pro", individual_pro: "Pro+", individual_max: "Max", business: "Business", enterprise: "Enterprise" }
+
+function fieldOf(stated: string, name: string): string {
+  const pair = stated.split("&").find(each => each.startsWith(`${name}=`))
+  return pair == null ? "" : webUrl.decodeURIComponent(pair.slice(name.length + 1).replaceAll("+", " ")) ?? ""
+}
+
+function windowsIn(headers: Map<string, string>, now: int): providerUsage.UsageWindowView[] {
+  let out: providerUsage.UsageWindowView[] = []
+  for (const [header, key, label] of HEADERS) {
+    const stated = retryAfter.headerValue(headers, header)
+    const remaining = stated == null ? null : parseNumber(fieldOf(stated, "rem"))
+    if (stated == null || remaining == null) {
+      continue
+    }
+    out.push(providerUsageSlots.window(key, label, 100.0 - remaining, providerUsageSlots.moment(fieldOf(stated, "rst")), now, "headers"))
+  }
+  return out
+}
+
+function read(run: slotSignIn.Run, login: slotSignIn.Login, now: int): providerUsageSlots.SlotRead | null uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const tenant = githubCopilotSignIn.tenantOf(login.fields?.get("domain"))
+  const account = githubCopilotSignIn.readRow(run, `https://api.${tenant ?? "github.com"}/copilot_internal/user`, { authorization: `token ${login.accessToken}`, "user-agent": githubCopilotSignIn.copilotCli(slotClientRelease.releaseOf("github-copilot", login)) })
+  if (account == null) {
+    return null
+  }
+  const snapshots = wirecore.at(account, "quota_snapshots")
+  const plan = wirecore.text(account, "copilot_plan")
+  const quota = (plan == "free" ? wirecore.at(snapshots, "chat") : wirecore.at(snapshots, "premium_models")) ?? wirecore.at(snapshots, "premium_interactions") ?? wirecore.at(snapshots, "chat")
+  const unlimited = wirecore.at(quota, "unlimited")
+  const remaining = providerUsageSlots.amount(quota, "percent_remaining")
+  const tier = plan == "" ? null : PLANS.get(plan) ?? plan
+  if (remaining == null || (unlimited != null && unlimited.kind == "bool" && unlimited.bool)) {
+    return { windows: [], tier }
+  }
+  const billed = wirecore.at(quota, "token_based_billing") ?? wirecore.at(account, "token_based_billing")
+  const unit = billed != null && billed.kind == "bool" && billed.bool ? "AI credits" : plan == "free" ? "chat messages" : "premium requests"
+  const ends = providerUsageSlots.moment(wirecore.text(account, "quota_reset_date_utc")) ?? providerUsageSlots.moment(wirecore.text(account, "quota_reset_date"))
+  const left = providerUsageSlots.amount(quota, "remaining")
+  const granted = providerUsageSlots.amount(quota, "entitlement")
+  const compact = left == null || granted == null ? "" : `${textFormat.formatNumber(Math.floor(Math.max(0.0, left)))} / ${textFormat.formatNumber(Math.floor(granted))}`
+  return {
+    windows: [providerUsageSlots.window("month", "month", 100.0 - remaining, ends, now, "endpoint")],
+    tier,
+    credits: compact == "" ? null : { state: "reported", display: `${compact} ${unit} left`, compact, observedAtMs: now, source: "endpoint" }
+  }
+}

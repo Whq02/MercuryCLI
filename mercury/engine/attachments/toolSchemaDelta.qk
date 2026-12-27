@@ -1,14 +1,10 @@
 type Change = { name: string, inputSchema: string, digest: string }
 
-function definitionOf(tool: dialog.Tool): string {
-  return `{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"input_schema":${tool.schema}}`
-}
-
 function conversationKey(request: dialog.Request): string uses files, shell, random {
   return toolEconomy.conversationRosterKey(resolveOwner.processOwnerForLane(request.seat ?? null), request.history, request.model)
 }
 
-type FirstSent = { description: string, schema: string }
+type FirstSent = { description: string, schema: string, searchHint?: string }
 
 cache(256) let firstSent: Map<string, FirstSent> = new Map()
 
@@ -20,13 +16,13 @@ door function keepFirstSent(stored: string, sent: FirstSent) {
   firstSent.set(stored, sent)
 }
 
-function firstSentOf(stored: string): FirstSent {
+function firstSentOf(name: string, stored: string): FirstSent {
   const known = firstSentKnown(stored)
   if (known != null) {
     return known
   }
-  const first = wirecore.parse(stored)
-  const sent = { description: wirecore.text(first, "description"), schema: json.stringify(wirecore.at(first, "input_schema")) }
+  const first = toolEconomy.definedTool(name, stored)
+  const sent: FirstSent = { description: first.description, schema: first.schema, searchHint: first.searchHint }
   keepFirstSent(stored, sent)
   return sent
 }
@@ -41,7 +37,7 @@ function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, 
     const stored = recorded.get(tool.name)
     if (stored == null) {
       if (rendered.includes(tool.name)) {
-        toolSchemaCache.restoreConversationToolSchema(key, tool.name, definitionOf(tool))
+        toolSchemaCache.restoreConversationToolSchema(key, tool.name, toolEconomy.definitionOf(tool))
       }
       sent.push(tool)
       continue
@@ -50,29 +46,28 @@ function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, 
       sent.push(tool)
       continue
     }
-    const first = firstSentOf(stored)
-    sent.push({ ...tool, description: first.description, schema: first.schema })
+    const first = firstSentOf(tool.name, stored)
+    sent.push({ ...tool, description: first.description, schema: first.schema, searchHint: first.searchHint ?? tool.searchHint })
   }
   return sent
 }
 
 function ofConversation(asking: dialog.Request, conversation: dialog.Request): dialog.Request uses files, shell, clock, random, screen {
-  return { ...asking, tools: asFirstSent(conversation), toolRosterKey: conversationKey(conversation) }
+  boundPrefixRecord.recallCrewmateRoster(conversation)
+  const key = conversationKey(conversation)
+  return { ...asking, tools: asFirstSent(conversation), toolRosterKey: key, lostTools: toolEconomy.lostTools(conversation), head: headFirst.headOf(conversation.history, key) }
+}
+
+function calledIn(turn: dialog.Turn): string[] {
+  return turn.role == "assistant" ? turn.parts.flatMap(part => part.kind == "call" ? [part.name] : []) : []
 }
 
 function referencedNamesOf(history: dialog.Turn[]): string[] {
-  let names = toolSearch.extractDiscoveredToolNames(history)
-  for (const turn of history) {
-    for (const part of turn.parts) {
-      if (turn.role == "assistant" && part.kind == "call" && !names.includes(part.name)) {
-        names.push(part.name)
-      }
-    }
-  }
-  return names
+  const discovered = toolSearch.extractDiscoveredToolNames(history)
+  return [...discovered, ...stepMemory.names("called tools", history, calledIn).filter(name => !discovered.includes(name))]
 }
 
-function recordedDefinitions(history: dialog.Turn[], key: string): Map<string, string> {
+function recordedDefinitions(history: dialog.Turn[], key: string): Map<string, string> uses files, shell, clock {
   const live = toolSchemaCache.getConversationToolSchemas(key)
   if (live.size > 0) {
     return live
@@ -82,10 +77,11 @@ function recordedDefinitions(history: dialog.Turn[], key: string): Map<string, s
     for (const part of history[at].parts) {
       if (part.kind == "text" && part.attachment == "bound_prefix" && wirecore.text(part.fields ?? null, "boundKey") == key) {
         for (const mark of wirecore.list(part.fields ?? null, "roster")) {
-          const definition = wirecore.text(mark, "definition")
-          if (definition != "") {
-            recorded.set(wirecore.text(mark, "name"), definition)
+          const definition = sharedTexts.definitionOf(mark)
+          if (definition == null) {
+            continue
           }
+          recorded.set(wirecore.text(mark, "name"), definition)
         }
         return recorded
       }
@@ -96,7 +92,7 @@ function recordedDefinitions(history: dialog.Turn[], key: string): Map<string, s
 
 function announcedDigests(history: dialog.Turn[]): Map<string, string> {
   let announced: Map<string, string> = new Map()
-  for (const turn of history) {
+  for (const turn of stepMemory.attached(history)) {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == "tool_schema_delta") {
         for (const entry of wirecore.list(part.fields ?? null, "tools")) {
@@ -112,6 +108,43 @@ function digestOf(schema: json.Value): string {
   return hash.sha256Hex(json.stringify(schema)).slice(0, 12)
 }
 
+type Announced = { name: string, digest: string }
+
+type Ready = { names: string[], notices: contextCapsule.Raw[] }
+
+function announcement(body: string, named: Announced[]): contextCapsule.Raw {
+  return { type: "tool_schema_delta", text: attachmentText.reminder(body), fields: wirecore.parse(json.stringify({ tools: named, body })) }
+}
+
+function forTask(request: dialog.Request, plan: toolEconomy.ToolPlan, input: string | null): Ready uses files, shell {
+  const unavailable: Ready = { names: [], notices: [] }
+  if (input == null || !plan.enabled || plan.deferredNames.length == 0) return unavailable
+  const wire = { form: plan.wireForm, why: plan.wireWhy }
+  const opening = toolEconomy.namesAtOpen(plan.form, request.history)
+  if (!opening && plan.form != "text-door" && !toolTimeline.inlineChanges(request.model, wire) && !toolTimeline.appendsNamed(request.model, wire)) return unavailable
+  const text = contextCapsule.taskTextOf(input)
+  if (text == null) return unavailable
+  let named: Set<string> = new Set()
+  toolTimeline.collectNames(text, named)
+  const requested = request.tools.filter(tool => named.has(tool.name) && (plan.deferredNames.includes(tool.name) || opening && tool.deferred == true) && !plan.held.includes(tool.name))
+  if (requested.length == 0) return unavailable
+  if (plan.form != "text-door") return { names: requested.map(tool => tool.name), notices: [] }
+  const listed = new Set(plan.tools.map(tool => tool.name))
+  const known = announcedDigests(request.history)
+  let added: Announced[] = []
+  let definitions: dialog.Tool[] = []
+  for (const tool of requested) {
+    if (listed.has(tool.name) || plan.admittedNames.includes(tool.name)) continue
+    const digest = digestOf(wirecore.parse(tool.schema))
+    if (known.get(tool.name) == digest) continue
+    added.push({ name: tool.name, digest })
+    definitions.push({ ...tool, deferred: false })
+  }
+  if (added.length == 0) return unavailable
+  const names = added.map(item => item.name)
+  return { names, notices: [announcement(loadedTool.admission(names, definitions, listed), added)] }
+}
+
 function getToolSchemaDeltaAttachment(request: dialog.Request): contextCapsule.Raw[] uses files, shell, clock, random {
   if (request.tools.length == 0 || request.history.length == 0) {
     return []
@@ -123,7 +156,7 @@ function getToolSchemaDeltaAttachment(request: dialog.Request): contextCapsule.R
   }
   const candidates = request.tools.filter(tool => {
     const sent = recorded.get(tool.name)
-    return sent != null && sent != definitionOf(tool)
+    return sent != null && sent != toolEconomy.definitionOf(tool)
   })
   if (candidates.length == 0) {
     return []
@@ -140,7 +173,12 @@ function getToolSchemaDeltaAttachment(request: dialog.Request): contextCapsule.R
     }
     const live = wirecore.parse(tool.schema)
     const digest = digestOf(live)
-    if (digest == digestOf(wirecore.at(wirecore.parse(sent), "input_schema")) || announced.get(tool.name) == digest) {
+    const before = toolEconomy.definedTool(tool.name, sent)
+    if (digest == digestOf(wirecore.parse(before.schema)) || announced.get(tool.name) == digest) {
+      continue
+    }
+    toolTimeline.learnTaken([before], [tool], request.seat ?? "")
+    if (toolTimeline.stillTaken(before, tool)) {
       continue
     }
     changes.push({ name: tool.name, inputSchema: json.stringify(live), digest })
@@ -150,5 +188,5 @@ function getToolSchemaDeltaAttachment(request: dialog.Request): contextCapsule.R
   }
   changes.sort((a, b) => tools.localeOrder(a.name, b.name))
   const body = prompts.toolSchemaDelta(changes.map(change => `${change.name}: ${change.inputSchema}`))
-  return [{ type: "tool_schema_delta", text: attachmentText.reminder(body), fields: wirecore.parse(json.stringify({ tools: changes.map(change => ({ name: change.name, digest: change.digest })), body })) }]
+  return [announcement(body, changes.map(change => ({ name: change.name, digest: change.digest })))]
 }

@@ -1,6 +1,8 @@
 type Entry = { name: string, kind: string }
 type Change = { event: string, name: string }
 type Notes = { text: string, from: int, end: int }
+
+type Seen = { text: string, stat: Stat }
 type Part = { text: string, read: bool }
 type Listing = { entries: Entry[], read: bool }
 
@@ -9,26 +11,39 @@ const ENTRY_WATCH = 2
 type Stat = { kind: string, size: int, modified: int, mode: int, accessed: int, changed: int, created: int, device: int, inode: int, links: int, owner: int, blocks: int }
 
 const STATE = 8192
+const FACTS = 89
+const VERSIONS = 64
+const SHOWS = 16
+const RESTS = 10000000000
 
-function list(h: block, path: text): int {
-  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : gather(h, path + layout.TEXT, rt_heap.scratch(h, STATE))
+function list(h: block, path: text, prefixes: list): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : found(h, path + layout.TEXT, rt_heap.scratch(h, STATE), true, prefixes)
 }
 
 function listUnsorted(h: block, path: text): int {
-  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : found(h, path + layout.TEXT, rt_heap.scratch(h, STATE), false)
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : found(h, path + layout.TEXT, rt_heap.scratch(h, STATE), false, 0)
 }
 
 function gather(h: block, path: block, state: block): int {
-  return found(h, path, state, true)
+  return found(h, path, state, true, 0)
 }
 
-function found(h: block, path: block, state: block, sorted: bool): int {
+function selected(prefixes: list, name: block, length: number): bool {
+  for (let i = 0; i < load(prefixes + layout.LENGTH); i += 1) {
+    const prefix = rt_list.get(prefixes, i)
+    const size = load(prefix + layout.LENGTH)
+    if (size <= length && rt_bytes.compare(name, prefix + layout.TEXT, size) == 0) return true
+  }
+  return false
+}
+
+function found(h: block, path: block, state: block, sorted: bool, prefixes: list): int {
   const items = rt_list.make(h, 1, 8)
   let size = 0
   let name = rt_os.entry(path, state)
   while (name > 0) {
     const length = rt_bytes.strlen(name)
-    if (length > 2 || load8(name) != 46 || load8(name + length - 1) != 46) {
+    if ((length > 2 || load8(name) != 46 || load8(name + length - 1) != 46) && (prefixes == 0 || selected(prefixes, name, length))) {
       const item = rt_text.make(h, length + 1)
       store8(item + layout.TEXT, load8(name - 1))
       rt_bytes.copy(item + layout.TEXT + 1, name, length)
@@ -85,7 +100,10 @@ function changed(packed: string): Change[] {
 }
 
 function watch(h: block, path: text, recursive: int): int {
-  const state = watchMade(h, path, recursive)
+  return watchHere(h, watchMade(h, path, recursive), recursive)
+}
+
+function watchHere(h: block, state: block, recursive: int): int {
   return state < 0 ? state : watchReady(h, state, recursive, rt_os.watchRegister(h, state))
 }
 
@@ -109,9 +127,18 @@ function changes(h: block, id: handle, limit: number): int {
   return native < WATCHER || native >= rt_network.LISTENER ? -9 : rt_os.watchRead(h, native - WATCHER, limit < 0 ? 0 : limit < rt_network.LONGEST ? limit : rt_network.LONGEST)
 }
 
+function watched(h: block, id: handle): bool {
+  const native = rt_handles.held(h, id)
+  return native >= WATCHER && native < rt_network.LISTENER
+}
+
 function watching(h: block, id: handle): int {
   const native = rt_handles.held(h, id)
   return native < WATCHER || native >= rt_network.LISTENER ? -1 : rt_os.watchWait(native - WATCHER)
+}
+
+function left(native: handle): int {
+  return native < WATCHER || native >= rt_network.LISTENER ? 0 : rt_os.watchLeft(native - WATCHER)
 }
 
 function unwatch(h: block, id: handle): int {
@@ -119,6 +146,7 @@ function unwatch(h: block, id: handle): int {
   if (native < WATCHER || native >= rt_network.LISTENER) {
     return 0
   }
+  rt_job.unwatched(h, native)
   rt_handles.release(h, id)
   return rt_os.watchClose(h, native - WATCHER)
 }
@@ -128,11 +156,11 @@ function stat(h: block, path: text): int {
 }
 
 function known(h: block, kind: number, size: number, modified: int): text {
-  const packed = rt_text.make(h, 89)
+  const packed = rt_text.make(h, FACTS)
   store8(packed + layout.TEXT, kind)
   store(packed + layout.TEXT + 1, size)
   store(packed + layout.TEXT + 9, modified)
-  for (let at = 17; at < 89; at += 8) {
+  for (let at = 17; at < FACTS; at += 8) {
     store(packed + layout.TEXT + at, 0)
   }
   return packed
@@ -149,6 +177,10 @@ function kind(code: number): string {
 
 function facts(packed: string): Stat {
   return { kind: kind(packed.charCodeAt(0)), size: word(packed, 1), modified: word(packed, 9), mode: word(packed, 17), accessed: word(packed, 25), changed: word(packed, 33), created: word(packed, 41), device: word(packed, 49), inode: word(packed, 57), links: word(packed, 65), owner: word(packed, 73), blocks: word(packed, 81) }
+}
+
+function seen(packed: string): Seen {
+  return { text: packed.slice(FACTS, packed.length), stat: facts(packed) }
 }
 
 function noted(packed: string): Notes {
@@ -227,7 +259,7 @@ function lock(h: block, path: text): int {
 
 function locks(h: block): block {
   if (load(h + layout.LOCKS) == 0) {
-    store(h + layout.LOCKS, rt_heap.alloc(h, 16))
+    store(h + layout.LOCKS, rt_heap.alloc(h, 24))
   }
   return load(h + layout.LOCKS)
 }
@@ -245,6 +277,70 @@ function kept(h: block, fd: handle, named: text): handle {
   store(cell, fd)
   store(cell + 16, named)
   return fd
+}
+
+function stood(h: block, call: number, path: text, word: int): int {
+  if (word < 0 || call != rt_files.SHOW && (load(locks(h) + SHOWS) == 0 || call != 2 && call != 109 && call != 118)) {
+    return word
+  }
+  let link = locks(h) + SHOWS
+  let oldest = link
+  let count = 0
+  while (load(link) != 0 && rt_text.compare(load(load(link) + 16), path) != 0) {
+    oldest = load(load(link) + 32) < load(load(oldest) + 32) ? link : oldest
+    link = load(link) + 8
+    count += 1
+  }
+  const cell = load(link)
+  if (call != rt_files.SHOW) {
+    return cell == 0 ? word : dismissed(h, link) + word
+  }
+  if (cell != 0) {
+    return word == 0 ? dismissed(h, link) : followed(h, cell, word)
+  }
+  if (count == VERSIONS && word > 0) {
+    if (rt_os.steady(h) - load(load(oldest) + 32) < RESTS) {
+      return spent(h, word)
+    }
+    dismissed(h, oldest)
+  }
+  if (word > 0) {
+    const made = rt_heap.alloc(h, 40)
+    store(made, word)
+    store(made + 32, rt_os.steady(h))
+    store(made + 8, load(locks(h) + SHOWS))
+    store(made + 16, rt_text.from(h, path + layout.TEXT, load(path + layout.LENGTH)))
+    store(locks(h) + SHOWS, made)
+  }
+  return 0
+}
+
+function followed(h: block, cell: block, word: int): int {
+  const older = rt_files.names(h, word - 1) == 0
+  const before = load(cell)
+  const spare = load(cell + 24)
+  store(cell, older ? before : word)
+  store(cell + 24, older ? word : before)
+  store(cell + 32, rt_os.steady(h))
+  return spent(h, spare)
+}
+
+function dismissed(h: block, link: slot): int {
+  const cell = load(link)
+  store(link, load(cell + 8))
+  spent(h, load(cell + 24))
+  spent(h, load(cell))
+  rt_heap.free(h, load(cell + 16))
+  return rt_heap.freed(h, cell, 0)
+}
+
+function spent(h: block, word: int): int {
+  if (word == 0) {
+    return 0
+  }
+  if (rt_files.names(h, word - 1) == 0) { rt_os.jobTrim(word - 1, 0) }
+  rt_os.close(word - 1)
+  return 0
 }
 
 function lockRange(h: block, path: text, at: block, size: number, exclusive: int): int {
@@ -385,12 +481,26 @@ function copy(h: block, from: text, to: text): int {
   }
   const seen = rt_os.stated(h, source)
   const allowed = seen < 0 ? seen : load8(seen + layout.TEXT) != 8 || !rt_ospath.abroad(h, to, false) ? rt_files.REFUSED : 0
+  const cloned = allowed < 0 ? allowed : rt_os.cloned(h, source, to + layout.TEXT)
+  if (cloned >= 0) {
+    const outside = rt_ospath.away(h, cloned, to)
+    rt_os.close(cloned)
+    rt_os.close(source)
+    if (outside) {
+      return seen
+    }
+    rt_os.remove(h, to + layout.TEXT)
+    return rt_heap.freed(h, seen, rt_files.REFUSED)
+  }
   const target = allowed < 0 ? allowed : rt_os.openNew(h, to + layout.TEXT, load(seen + layout.TEXT + 17))
   if (target < 0) {
     rt_os.close(source)
     return seen < 0 ? target : rt_heap.freed(h, seen, target)
   }
   let failed = rt_ospath.away(h, target, to) ? 0 : rt_files.REFUSED
+  if (failed == 0) {
+    rt_os.carried(source, target)
+  }
   const room = rt_heap.scratch(h, CHUNK)
   let got = failed < 0 ? 0 : rt_os.read(source, room, CHUNK)
   while (got > 0 && failed == 0) {
@@ -408,6 +518,10 @@ function copy(h: block, from: text, to: text): int {
   rt_os.close(source)
   const closed = rt_os.close(target)
   return failed < 0 ? failed : closed < 0 ? closed : seen
+}
+
+function cloneFolder(h: block, from: text, to: text): int {
+  return !plain(from) || !plain(to) ? -2 : rt_ospath.cloneFolder(h, from, to)
 }
 
 function digest(h: block, path: text): int {

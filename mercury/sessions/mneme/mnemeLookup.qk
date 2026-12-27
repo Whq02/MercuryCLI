@@ -22,6 +22,7 @@ const SCORED_QUERIES = 16
 let scoredQueries: ScoredQueries = { key: "", queries: [], scores: [] }
 
 const MAX_QUERY_TOKENS = 16
+const QUERY_PIECE = 4096
 const BM25_K1 = 1.2
 const BM25_B = 0.75
 const RECENCY_TAU_MS = 7776000000
@@ -75,7 +76,7 @@ function lookupTerms(raw: string): string[] {
       to -= 1
     }
     const t = token.slice(from, to)
-    if (t.length < 3 || STOPWORDS.includes(t) || t.split("").every(c => c >= "0" && c <= "9")) {
+    if (t.length < 3 || STOPWORDS.includes(t) || digits(t)) {
       continue
     }
     const stem = mnemeText.stemLookupToken(t)
@@ -86,12 +87,29 @@ function lookupTerms(raw: string): string[] {
   return out
 }
 
+function digits(token: string): bool {
+  for (let i = 0; i < token.length; i += 1) {
+    if (token[i] < "0" || token[i] > "9") {
+      return false
+    }
+  }
+  return true
+}
+
 function lookupTokens(raw: string): string[] {
   let out: string[] = []
-  for (const term of lookupTerms(raw)) {
-    if (!out.includes(term) && out.length < MAX_QUERY_TOKENS) {
-      out.push(term)
+  let from = 0
+  while (from < raw.length && out.length < MAX_QUERY_TOKENS) {
+    let to = min(from + QUERY_PIECE, raw.length)
+    while (to < raw.length && !strings.space(raw[to])) {
+      to += 1
     }
+    for (const term of lookupTerms(raw.slice(from, to))) {
+      if (!out.includes(term) && out.length < MAX_QUERY_TOKENS) {
+        out.push(term)
+      }
+    }
+    from = to
   }
   return out
 }
@@ -174,7 +192,7 @@ function lexicon(pool: LookupCandidate[]): LexicalIndex {
     sum += terms.length
   }
   const average = pool.length == 0 || sum == 0 ? ONE : sum / pool.length
-  const index: LexicalIndex = { texts: pool.map(c => c.text), lengths, holders, average, digests: pool.map(c => mnemeIndex.textDigest(c.text)) }
+  const index: LexicalIndex = { texts: pool.map(c => c.text), lengths, holders, average, digests: pool.map(c => hash.shortDigest(c.text)) }
   retainLexicon(index)
   return index
 }
@@ -503,7 +521,7 @@ function taskConstraint(text: string, query: string, files: string[]): bool {
 
 function logNote(text: string): bool {
   const head = text.split(":")[0]
-  return regex.test(LOG_HEAD, head.slice(0, 100))
+  return regex.test(LOG_HEAD, utf8.slice(head, 0, 100))
 }
 
 function cycleNamed(text: string): int {

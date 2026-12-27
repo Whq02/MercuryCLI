@@ -1,0 +1,226 @@
+const LOOK_MS = 10000
+const NEWS_CHARS = 4000
+const FAULT_CHARS = 300
+const STATE_VERSION = 1
+const OWN_CALL = "watch-"
+
+type Looked = { fault: string, text: string, cut: bool }
+
+type Seen = { id: string, digest: string, fault: string, folder?: string }
+
+type SeenFile = { v: int, seen: Seen[] }
+
+type News = { text: string, digest: string, folder: string }
+
+let looking: string[] = []
+
+function home(sessionId: string): string | null uses files, shell {
+  const transcript = transcriptsPaths.getTranscriptPathForSession(sessionId)
+  return transcript == null ? null : paths.dirname(filesPath.style(), transcript)
+}
+
+function statePath(folder: string, sessionId: string): string uses files {
+  return paths.join(filesPath.style(), folder, `${sessionId}.watches.json`)
+}
+
+function seenIn(text: string | null): Seen[] {
+  if (text == null) {
+    return []
+  }
+  const parsed = json.parse<SeenFile>(text) catch {
+    return []
+  }
+  return parsed.v == STATE_VERSION ? parsed.seen : []
+}
+
+function seenAt(folder: string, sessionId: string, scheduleId: string): Seen | null uses files {
+  const text = files.read(statePath(folder, sessionId)) catch {
+    return null
+  }
+  return seenIn(text).find(each => each.id == scheduleId) ?? null
+}
+
+function seenOf(sessionId: string, scheduleId: string): Seen | null uses files, shell {
+  const folder = home(sessionId)
+  return folder == null ? null : seenAt(folder, sessionId, scheduleId)
+}
+
+function keep(sessionId: string, row: Seen) uses files, shell, clock, random, screen {
+  const folder = home(sessionId)
+  if (folder == null) {
+    return
+  }
+  const path = statePath(folder, sessionId)
+  const roster = sessionScheduleBridge.sessionScheduleRoster()
+  try {
+    folders.make(folder)
+    files.update(path, text => json.stringify({ v: STATE_VERSION, seen: seenIn(text).filter(each => each.id != row.id && (roster == null || roster.some(standing => standing.id == each.id))).concat([row]) }, 1), 0o600)
+  } catch (e: files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`watch of schedule ${row.id}: what its command printed could not be written to ${path}, so the schedule cannot tell new output from old`, "error")
+  }
+}
+
+function firstLine(text: string): string {
+  for (const line of rejectionText.unwrapToolUseError(text).split("\n")) {
+    const words = line.trim()
+    if (words != "") {
+      return utf8.slice(words, 0, FAULT_CHARS)
+    }
+  }
+  return cronResultWords.WATCH_SILENT
+}
+
+function ownCall(toolUseId: string): bool {
+  return toolUseId.startsWith(OWN_CALL)
+}
+
+function grant(command: string): string[] uses files, shell {
+  return [permissionRuleParser.permissionRuleValueToString({ toolName: startedCommands.shellTool(), ruleContent: command })]
+}
+
+function looked(command: string, folder: string, granted: string[] | null, use: tool.Use): Looked uses files, shell, screen, network, clock, random, secrets {
+  let input: Map<string, json.Value> = new Map()
+  input.set("command", command)
+  input.set("cwd", folder)
+  input.set("timeout", LOOK_MS)
+  const id = `${OWN_CALL}${uuid.randomUUID()}`
+  const call = spawn tools.invokeWith(dialog.call(id, startedCommands.shellTool(), json.stringify(input)), use.seat, use.allowed, use.target, use.model, use.offered, use.history, given => checkCommand.sameCheck(given, command, folder), cronResultWords.WATCH_CHANGED, granted)
+  let result = dialog.result(id, "", true)
+  try {
+    result = await call
+  } catch (e: Interrupted) {
+    return { fault: "", text: "", cut: true }
+  } catch (e: Fault) {
+    return { fault: utf8.slice(`${e.what} at ${e.at}`, 0, FAULT_CHARS), text: "", cut: false }
+  }
+  if (result.kind != "result") {
+    return { fault: cronResultWords.WATCH_SILENT, text: "", cut: false }
+  }
+  const out = result.toolUseResult ?? null
+  const kept = wirecore.text(out, "persistedOutputPath")
+  if (kept != "") {
+    shellCall.dropped(kept)
+  }
+  const task = wirecore.text(out, "backgroundTaskId")
+  if (task != "") {
+    killShellTasks.killTask(task, "agent")
+    return { fault: resultText.fill(cronResultWords.WATCH_SLOW, [["seconds", `${LOOK_MS / 1000}`]]), text: "", cut: false }
+  }
+  const interrupted = wirecore.at(out, "interrupted")
+  if (interrupted != null && interrupted.kind == "bool" && interrupted.bool) {
+    return { fault: "", text: "", cut: true }
+  }
+  const own = wirecore.at(out, "capture")
+  const printed = storedKeys.withoutKeys(own != null && own.kind == "string" ? own.string : wirecore.text(out, result.failed ? "stderr" : "stdout")).trim()
+  if (!result.failed) {
+    return { fault: "", text: printed, cut: false }
+  }
+  const code = wirecore.at(out, "code")
+  if (code == null || code.kind != "int") {
+    return { fault: firstLine(result.text), text: "", cut: false }
+  }
+  return { fault: `${resultText.fill(cronResultWords.WATCH_EXIT, [["code", `${code.int}`]])}: ${firstLine(printed)}`, text: "", cut: false }
+}
+
+function began(sessionId: string, scheduleId: string, text: string, folder: string) uses files, shell, clock, random, screen {
+  keep(sessionId, { id: scheduleId, digest: hash.sha256Hex(text), fault: "", folder })
+}
+
+function receipt(sessionId: string, scheduleId: string, summary: string) uses files, shell, clock {
+  const folder = home(sessionId)
+  if (folder == null) {
+    return
+  }
+  let details: Map<string, json.Value> = new Map()
+  details.set("scheduleId", scheduleId)
+  sessionReceipts.appendSessionReceipt(folder, sessionId, { at: dates.iso(clock.now()), by: `saturn:${scheduleId}`, kind: "schedule-fire", summary, details })
+}
+
+function faulted(sessionId: string, scheduleId: string, fault: string) uses files, shell, clock, random, screen {
+  const had = seenOf(sessionId, scheduleId)
+  if (had != null && had.fault == fault) {
+    return
+  }
+  keep(sessionId, { id: scheduleId, digest: had?.digest ?? "", fault, folder: had?.folder })
+  receipt(sessionId, scheduleId, `not fired \u{2014} its watch command failed: ${fault}`)
+}
+
+function news(sessionId: string, scheduleId: string, command: string, use: tool.Use): News | null uses files, shell, screen, network, clock, random, secrets {
+  const had = seenOf(sessionId, scheduleId)
+  const folder = had?.folder ?? shellExec.getShellCwd(use.seat)
+  const look = looked(command, folder, grant(command), use)
+  if (look.cut) {
+    return null
+  }
+  if (look.fault != "") {
+    faulted(sessionId, scheduleId, look.fault)
+    return null
+  }
+  const digest = hash.sha256Hex(look.text)
+  if (had != null && had.digest == digest && had.fault == "") {
+    return null
+  }
+  if (had != null && had.digest != "" && had.digest != digest && look.text != "") {
+    return { text: look.text, digest, folder }
+  }
+  keep(sessionId, { id: scheduleId, digest, fault: "", folder })
+  return null
+}
+
+function fired(prompt: string, news: string): string {
+  const cut = news.length > NEWS_CHARS
+  return `${prompt}\n\n${resultText.render(cut ? cronResultWords.WATCH_NEWS_CUT : cronResultWords.WATCH_NEWS, [["output", cut ? utf8.slice(news, 0, NEWS_CHARS) : news]], true)}`
+}
+
+function rested() uses clock {
+  while (true) {
+    const ticket = turnDriver.restTicket()
+    if (!runnerPorts.state(ticket).inFlight) {
+      return
+    }
+    clock.wait(ticket, clock.NO_DEADLINE)
+  }
+}
+
+function told(prompt: string, origin: noticeRows.SaturnOrigin, command: string) uses files, shell, screen, network, clock, random, secrets {
+  rested()
+  const live = runnerPorts.state()
+  const target = live.target
+  if (target == null) {
+    return
+  }
+  const sessionId = processState.getSessionId()
+  const scheduleId = origin.scheduleId ?? ""
+  const found = news(sessionId, scheduleId, command, { id: "", seat: "", allowed: live.allowed, target, model: live.selector, offered: [], history: [] })
+  if (found == null) {
+    return
+  }
+  commandQueue.takes({ value: systemNotice.wake(fired(prompt, found.text), origin), ride: "turn", priority: "later" }, clock.now())
+  keep(sessionId, { id: scheduleId, digest: found.digest, fault: "", folder: found.folder })
+  receipt(sessionId, scheduleId, "fired \u{2014} its watch command printed something new")
+}
+
+function fire(prompt: string, origin: noticeRows.SaturnOrigin, command: string): int uses files, shell, screen, network, clock, random, secrets {
+  const scheduleId = origin.scheduleId ?? ""
+  const work = spawn told(prompt, origin, command)
+  try {
+    await work
+  } catch (e: Fault) {
+    faulted(processState.getSessionId(), scheduleId, utf8.slice(`${e.what} at ${e.at}`, 0, FAULT_CHARS))
+  }
+  ended(scheduleId)
+  return 0
+}
+
+door function ended(scheduleId: string) {
+  looking = looking.filter(each => each != scheduleId)
+}
+
+door function arrives(prompt: string, origin: noticeRows.SaturnOrigin, command: string) uses files, shell, screen, network, clock, random, secrets {
+  const scheduleId = origin.scheduleId ?? ""
+  if (looking.includes(scheduleId)) {
+    return
+  }
+  looking.push(scheduleId)
+  jobs.kept(spawn fire(prompt, origin, command))
+}

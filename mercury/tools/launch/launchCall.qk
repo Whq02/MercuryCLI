@@ -6,10 +6,6 @@ type Resolution = { kind: "refuse", result: string, outcome: dialog.ToolEffectOu
 
 type Gate = { refused: OpResult | null, ranLine: string }
 
-function owner(seat: string): string {
-  return seat == "" ? "main" : seat
-}
-
 function said(result: string, outcome: dialog.ToolEffectOutcome): OpResult {
   return { result, outcome, route: null, details: null, check: null }
 }
@@ -20,14 +16,6 @@ function fields(pairs: [string, json.Value][]): json.Value {
     out.set(pair[0], pair[1])
   }
   return { kind: "map", map: out }
-}
-
-function words(items: string[]): json.Value {
-  let out: json.Value[] = []
-  for (const item of items) {
-    out.push(item)
-  }
-  return { kind: "list", list: out }
 }
 
 function numbers(items: int[]): json.Value {
@@ -78,7 +66,7 @@ function noPayload(p: launchProfiles.LaunchProfile, what: string, use: string): 
   return { kind: "refuse", result: `profile ${p.id} is a ${p.kind} profile \u{2014} it has no ${what} payload (use ${use})`, outcome: "no-change" }
 }
 
-function resolveRequest(p: launchProfiles.LaunchProfile, input: LaunchTool.Input): Resolution {
+function resolveRequest(p: launchProfiles.LaunchProfile, input: LaunchTool.Input, here: string): Resolution uses files, shell {
   const headless = p.blenderHeadless
   if (headless != null) {
     return { kind: "refuse", result: `blender headless profiles are operator-run in this build \u{2014} run it yourself:\n  ${headless.commandLine}\n${headless.note}`, outcome: "no-change" }
@@ -91,7 +79,7 @@ function resolveRequest(p: launchProfiles.LaunchProfile, input: LaunchTool.Input
     }
     return { kind: "refuse", result: `profile ${p.id} (${p.label}) is an attach configuration \u{2014} nothing to ${input.op}; attach with the Debug tool: ${attachCall(attach)}`, outcome: "no-change" }
   }
-  const file = input.file ?? ""
+  const file = (input.file ?? "") == "" ? "" : filesPath.expandPath(input.file ?? "", here)
   const lines = input.lines ?? []
   const breakpoints = file != "" && lines.length > 0
   const debug = p.debug
@@ -104,7 +92,7 @@ function resolveRequest(p: launchProfiles.LaunchProfile, input: LaunchTool.Input
         let pairs: [string, json.Value][] = [["op", "launch"], ["program", debug.program], ["adapter", debug.adapter]]
         const args = debug.args ?? []
         if (args.length > 0) {
-          pairs.push(["args", words(args)])
+          pairs.push(["args", jsonvalue.texts(args)])
         }
         if (breakpoints) {
           pairs.push(["file", file])
@@ -186,7 +174,7 @@ function differs(path: string, here: string): bool uses files {
   return paths.normalize(filesPath.style(), paths.join(filesPath.style(), here, path)) != paths.normalize(filesPath.style(), here)
 }
 
-function describeProfile(p: launchProfiles.LaunchProfile, here: string): string uses files {
+function describeProfile(p: launchProfiles.LaunchProfile, here: string): string uses files, shell {
   const debug = p.debug
   const attach = p.attach
   const test = p.test
@@ -212,7 +200,7 @@ function describeProfile(p: launchProfiles.LaunchProfile, here: string): string 
   }
   let routes: string[] = []
   for (const op of ["test", "debug"]) {
-    const request = resolveRequest(p, { op, profile: p.id })
+    const request = resolveRequest(p, { op, profile: p.id }, here)
     if (request.kind == "route") {
       const r = request.route
       const cwd = r.cwd
@@ -243,12 +231,12 @@ function describeProfile(p: launchProfiles.LaunchProfile, here: string): string 
   return lines.join("\n")
 }
 
-function taskGate(p: launchProfiles.LaunchProfile, seat: string): Gate uses files, shell, clock {
+function taskGate(p: launchProfiles.LaunchProfile, use: tool.Use): Gate uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   const task = p.preLaunchTask
   if (task == null) {
     return { refused: null, ranLine: "" }
   }
-  const outcome = launchTasks.runPreLaunchTask(task, seat)
+  const outcome = launchTasks.runPreLaunchTask(task, use)
   if (!outcome.ran) {
     return { refused: said(outcome.reason, "failed"), ranLine: "" }
   }
@@ -284,7 +272,7 @@ function routeLine(p: launchProfiles.LaunchProfile, route: Route, replaced: bool
 }
 
 function debugRoute(route: Route, use: tool.Use, here: string): debugCall.Answer uses files, shell, screen, network, clock, random {
-  let letter: debugCall.Letter = { input: route.input, owner: owner(use.seat), cwd: route.cwd ?? here, allowed: toolExecution.liveAllowed(use.allowed, use.seat), confined: toolExecution.confined() }
+  let letter: debugCall.Letter = { input: route.input, owner: tool.ownerOf(use.seat), cwd: route.cwd ?? here, allowed: toolExecution.liveAllowed(use.allowed, use.seat), confined: toolExecution.confined() }
   const env = route.env
   if (env != null) {
     letter.env = env
@@ -293,7 +281,7 @@ function debugRoute(route: Route, use: tool.Use, here: string): debugCall.Answer
   if (module != null) {
     letter.module = module
   }
-  const reply = dapActor.ask(owner(use.seat), json.stringify(letter), use.seat) catch (e: rpcMail.Fell) {
+  const reply = dapActor.ask(tool.ownerOf(use.seat), json.stringify(letter), use.seat) catch (e: rpcMail.Fell) {
     return { result: `${e.what} at ${e.at}`, outcome: "failed", debuggee: "" }
   }
   return json.parse<debugCall.Answer>(reply) catch {
@@ -301,8 +289,13 @@ function debugRoute(route: Route, use: tool.Use, here: string): debugCall.Answer
   }
 }
 
-function runRoute(p: launchProfiles.LaunchProfile, route: Route, use: tool.Use, here: string): OpResult uses files, shell, screen, network, clock, random {
-  const who = owner(use.seat)
+function builtFirst(p: launchProfiles.LaunchProfile): string[] uses files, shell {
+  const debug = p.debug
+  return debug != null && debug.adapter == "dotnet" && dapAdapters.dotnetSource(debug.program) ? dapAdapters.dotnetBuild(debug.program) : []
+}
+
+function runRoute(p: launchProfiles.LaunchProfile, route: Route, use: tool.Use, here: string): OpResult uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const who = tool.ownerOf(use.seat)
   const session = sessionOf(route.input, "main")
   const debugging = route.tool == "Debug" || wirecore.text(route.input, "op") == "debug"
   const replaced = debugging && dapActor.hasSession(who, session, use.seat)
@@ -313,15 +306,20 @@ function runRoute(p: launchProfiles.LaunchProfile, route: Route, use: tool.Use, 
   let record: pythonTests.TestRunRecord | null = null
   let check: json.Value = null
   if (route.tool == "Debug") {
+    const unbuilt = debugCall.unbuilt(builtFirst(p), here, use)
+    if (unbuilt != "") {
+      return said(unbuilt, "failed")
+    }
     const answer = debugRoute(route, use, here)
     result = answer.result
+    modelResult = answer.modelText ?? null
     outcome = answer.outcome == "succeeded" ? "succeeded" : answer.outcome == "no-change" ? "no-change" : answer.outcome == "indeterminate" ? "indeterminate" : "failed"
     debuggee = answer.debuggee
   } else {
     const input = json.parse<testCall.Input>(json.stringify(route.input)) catch {
       return said(prompts.FIELDS, "failed")
     }
-    const ran = testCall.runTestOperation(input, here, use.seat)
+    const ran = testCall.runTestOperation(input, here, use)
     result = ran.result
     modelResult = ran.modelResult ?? null
     outcome = ran.outcome
@@ -350,20 +348,26 @@ function runRoute(p: launchProfiles.LaunchProfile, route: Route, use: tool.Use, 
     counts.set("failed", record.counts.failed)
     counts.set("skipped", record.counts.skipped)
     counts.set("errored", record.counts.errored)
-    details.set("testRun", fields([["id", record.id], ["framework", `${record.framework}`], ["counts", { kind: "map", map: counts }], ["failures", words(record.failures.slice(0, 20))]]))
+    details.set("testRun", fields([["id", record.id], ["framework", `${record.framework}`], ["counts", { kind: "map", map: counts }], ["failures", jsonvalue.texts(record.failures.slice(0, 20))]]))
   }
   const line = routeLine(p, route, replaced, use, here)
   return { result: `${result}\n${line}`, modelResult: modelResult == null ? null : `${modelResult}\n${line}`, outcome, route, details, check }
 }
 
-function runOwn(p: launchProfiles.LaunchProfile, input: LaunchTool.Input, use: tool.Use, here: string, ranLine: string): OpResult uses files, shell, screen, network, clock, random {
-  const who = owner(use.seat)
+function runOwn(p: launchProfiles.LaunchProfile, input: LaunchTool.Input, use: tool.Use, here: string, ranLine: string): OpResult uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const who = tool.ownerOf(use.seat)
   const debug = p.debug
   if (debug == null) {
     return said(`profile ${p.id} has no debug/run payload`, "failed")
   }
   const id = input.session ?? "launch"
-  let spec: dapSessions.SessionSpec = { owner: who, id, adapterKey: debug.adapter, program: debug.program, args: debug.args ?? [], cwd: debug.cwd ?? here, stopOnEntry: false, breakpoints: new Map(), noDebug: true }
+  const build = builtFirst(p)
+  const unbuilt = debugCall.unbuilt(build, here, use)
+  const image: dapAdapters.BuiltImage = build.length == 0 || unbuilt != "" ? { image: debug.program, error: unbuilt } : dapAdapters.dotnetImage(debug.program)
+  if (image.error != "") {
+    return said(image.error, "failed")
+  }
+  let spec: dapSessions.SessionSpec = { owner: who, id, adapterKey: debug.adapter, program: image.image, args: debug.args ?? [], cwd: debug.cwd ?? here, stopOnEntry: false, breakpoints: new Map(), noDebug: true }
   const env = debug.env
   if (env != null) {
     spec.env = env
@@ -372,26 +376,27 @@ function runOwn(p: launchProfiles.LaunchProfile, input: LaunchTool.Input, use: t
   if (module != null) {
     spec.module = module
   }
-  const created = dapActor.createSession(spec, use.seat)
+  const created = dapActor.createSession(spec, use.seat, commandRoad.program(use, programWords(debug), debug.cwd ?? null))
   if (!created.ok) {
     return said(`run failed: ${created.error}`, "failed")
   }
+  const note = created.note == "" ? "" : `\n${created.note}`
   const stop = dapActor.waitForStopOutcome(who, id, 15000, use.seat)
   if (stop.state == "terminated") {
     const tail = stop.output.slice(max(0, stop.output.length - 12), stop.output.length).join("\n")
     LaunchTool.noteLast(who, clock.now(), `run ${p.id} (${p.label}) \u{2014} terminated: ${stop.ended}`)
     dapActor.removeSession(who, id, use.seat)
-    return said(`${ranLine}ran ${p.label} \u{2014} ${stop.ended}${tail != "" ? `\noutput:\n${tail}` : ""}`, "succeeded")
+    return said(`${ranLine}ran ${p.label} \u{2014} ${stop.ended}${tail != "" ? `\noutput:\n${tail}` : ""}${note}`, "succeeded")
   }
   LaunchTool.noteLast(who, clock.now(), `run ${p.id} (${p.label}) \u{2014} still running (session '${id}')`)
-  return said(`${ranLine}${p.label} is RUNNING in Debug session '${id}' \u{2014} read its output with Debug ${json.stringify(fields([["op", "output"], ["session", id]]))}; stop it with Debug ${json.stringify(fields([["op", "disconnect"], ["session", id]]))}`, "succeeded")
+  return said(`${ranLine}${p.label} is RUNNING in Debug session '${id}'${stop.reason == "" ? "" : ` (${stop.reason})`} \u{2014} read its output with Debug ${json.stringify(fields([["op", "output"], ["session", id]]))}; stop it with Debug ${json.stringify(fields([["op", "disconnect"], ["session", id]]))}${note}`, "succeeded")
 }
 
-function buildOwn(p: launchProfiles.LaunchProfile, use: tool.Use, here: string): OpResult uses files, shell, screen, network, clock, random {
-  const who = owner(use.seat)
+function buildOwn(p: launchProfiles.LaunchProfile, use: tool.Use, here: string): OpResult uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const who = tool.ownerOf(use.seat)
   const runnerRef = p.runnerRef
   if (runnerRef != null && p.kind == "build") {
-    const out = projectRunners.runRunnerProfile(runnerRef.profileId, null, { from: here, seat: use.seat })
+    const out = projectRunners.runRunnerProfile(runnerRef.profileId, null, { from: here, use })
     switch (out.state) {
       case "unavailable":
         return said(`build unavailable: ${out.reason}\nremedy: ${out.remedy}`, "failed")
@@ -400,7 +405,7 @@ function buildOwn(p: launchProfiles.LaunchProfile, use: tool.Use, here: string):
       case "ok": {
         const record = out.record
         const ok = record.exitCode == 0 && !(record.verdictNote ?? "").includes("did not exit cleanly")
-        const tail = record.outputTail.slice(max(0, record.outputTail.length - 8), record.outputTail.length).join("\n")
+        const tail = record.outputTail.slice(ok ? max(0, record.outputTail.length - 8) : 0, record.outputTail.length).join("\n")
         LaunchTool.noteLast(who, clock.now(), `build ${p.id} \u{2014} ${ok ? "green" : "FAILED"}`)
         return { result: `${p.label}: exit ${record.exitCode == null ? "null" : `${record.exitCode}`} (${record.durationMs}ms) \u{2014} record mercury://test/run/${record.id}${tail != "" ? `\n${tail}` : ""}`, outcome: ok ? "succeeded" : "failed", route: null, details: null, check: fields([["verdict", ok ? "passed" : "failed"], ["dir", record.cwd]]) }
       }
@@ -409,26 +414,26 @@ function buildOwn(p: launchProfiles.LaunchProfile, use: tool.Use, here: string):
   const build = p.build
   const preset = build == null ? null : build.preset
   let steps: cppBuild.CppBuildRun[] = []
-  const configure = preset != null ? cppBuild.configurePreset(preset, here) : cppBuild.configureConventional(here)
+  const configure = preset != null ? cppBuild.configurePreset(preset, here, use) : cppBuild.configureConventional(here, use)
   steps.push(configure)
   if (configure.exitCode == 0) {
     let options: cppBuild.BuildOptions = { from: here }
     if (preset != null) {
       options.preset = preset
     }
-    steps.push(cppBuild.buildTarget(options))
+    steps.push(cppBuild.buildTarget(options, use))
   }
-  const summary = steps.map(s => `${s.op} exit ${s.exitCode == null ? "null" : `${s.exitCode}`} (${s.durationMs}ms)${(s.artifactRef ?? "") != "" ? ` \u{b7} ${s.artifactRef ?? ""}` : ""}`).join("\n")
+  const summary = steps.map(s => `${s.op}${s.exitCode == null ? `: ${s.detail}` : ` exit ${s.exitCode} (${s.durationMs}ms)`}${(s.artifactRef ?? "") != "" ? ` \u{b7} ${s.artifactRef ?? ""}` : ""}`).join("\n")
   const ok = steps.every(s => s.exitCode == 0)
   const last = steps[steps.length - 1].outputTail
-  const tail = last.slice(max(0, last.length - 8), last.length).join("\n")
+  const tail = last.slice(ok ? max(0, last.length - 8) : 0, last.length).join("\n")
   LaunchTool.noteLast(who, clock.now(), `build ${p.id} \u{2014} ${ok ? "green" : "FAILED"}`)
   return { result: `${p.label}:\n${summary}${tail != "" ? `\n${tail}` : ""}`, outcome: ok ? "succeeded" : "failed", route: null, details: null, check: fields([["verdict", ok ? "passed" : "failed"], ["dir", here]]) }
 }
 
-function runOp(input: LaunchTool.Input, use: tool.Use): OpResult uses files, shell, screen, network, clock, random {
+function runOp(input: LaunchTool.Input, use: tool.Use): OpResult uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const here = filesCwd.getCwd(use.seat)
-  const who = owner(use.seat)
+  const who = tool.ownerOf(use.seat)
   if (input.op == "list") {
     const d = launchProfiles.discoverLaunchProfiles(here)
     const lines = d.profiles.map(p => `${p.id} [${p.kind}/${p.language}] ${p.label}`)
@@ -456,7 +461,7 @@ function runOp(input: LaunchTool.Input, use: tool.Use): OpResult uses files, she
   if (input.op == "inspect") {
     return said(describeProfile(p, here), "no-change")
   }
-  const request = resolveRequest(p, input)
+  const request = resolveRequest(p, input, here)
   const owners = ownersOf(request)
   for (const name of owners) {
     if (ownerBlocked(name)) {
@@ -473,7 +478,7 @@ function runOp(input: LaunchTool.Input, use: tool.Use): OpResult uses files, she
   }
   let ranLine = ""
   if (request.kind == "route" || (request.kind == "own" && request.own == "run")) {
-    const gate = taskGate(p, use.seat)
+    const gate = taskGate(p, use)
     const refused = gate.refused
     if (refused != null) {
       return refused
@@ -510,8 +515,16 @@ function validateInput(given: json.Value, _use: tool.Use): string {
   return ""
 }
 
-function approvalNeeded(message: string): permissions.PermissionResult {
-  return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
+type BuildStep = { words: string[], cwd: string | null }
+
+function buildSteps(p: launchProfiles.LaunchProfile, here: string): BuildStep[] uses files, shell {
+  const runner = p.runnerRef
+  if (runner != null) {
+    const profile = projectRunners.discoverRunnerProfiles(here).profiles.find(one => one.id == runner.profileId)
+    return profile == null ? [] : [{ words: profile.command, cwd: profile.root }]
+  }
+  const preset = p.build?.preset ?? null
+  return [cppBuild.configureWords(preset), cppBuild.buildWords(preset, here)].filter(words => words.length > 0).map(words => ({ words, cwd: null }))
 }
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
@@ -522,14 +535,14 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   if (input.op == "list" || input.op == "inspect" || input.op == "last") {
     return allow
   }
-  const ask = approvalNeeded(`Launch ${input.op}: profile ${input.profile ?? "?"} (executes project code/builds)`)
+  const ask = tool.approvalNeeded(`Launch ${input.op}: profile ${input.profile ?? "?"} (executes project code/builds)`)
   const profile = input.profile ?? ""
   const here = filesCwd.getCwd(seat)
   const p = profile == "" ? null : launchProfiles.getLaunchProfile(profile, here)
   if (p == null) {
     return ask
   }
-  const request = resolveRequest(p, input)
+  const request = resolveRequest(p, input, here)
   const owners = ownersOf(request)
   for (const name of owners) {
     if (ownerBlocked(name)) {
@@ -545,16 +558,63 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   if (request.kind == "route") {
     const route = request.route
     const ownerAsk = route.tool == "Debug" ? debugCall.checkPermissions(route.input, context, seat) : testCall.checkPermissions(route.input, context, seat)
-    if (ownerAsk.behavior == "allow") {
+    if (ownerAsk.behavior == "deny") {
+      return ownerAsk
+    }
+    if (ownerAsk.behavior == "allow" && !taskRuns) {
       return allow
     }
-    const taskNote = taskRuns && task != null ? ` \u{2014} runs preLaunchTask '${task.label}' first: ${(task.argv ?? []).join(" ")}` : ""
-    return approvalNeeded(`Launch ${input.op} ${p.id} (${p.label})${taskNote} \u{2192} ${ownerAsk.message}`)
+    const taskNote = taskRuns && task != null ? startedCommands.runsTask(task.label, (task.argv ?? []).join(" ")) : ""
+    return tool.approvalNeeded(`Launch ${input.op} ${p.id} (${p.label})${taskNote} \u{2192} ${ownerAsk.message}`)
+  }
+  const steps = request.kind == "own" && request.own == "build" ? buildSteps(p, here) : []
+  if (steps.length > 0) {
+    return tool.approvalNeeded(`Launch build: profile ${p.id}${startedCommands.willRun(steps.map(step => step.words.join(" ")).join(" && "))}`)
   }
   if (taskRuns && task != null) {
-    return approvalNeeded(`${ask.message} \u{2014} runs preLaunchTask '${task.label}' first: ${(task.argv ?? []).join(" ")}`)
+    return tool.approvalNeeded(`${ask.message}${startedCommands.runsTask(task.label, (task.argv ?? []).join(" "))}`)
   }
   return ask
+}
+
+function programWords(debug: launchProfiles.LaunchDebug): string[] {
+  const module = debug.module
+  return [...(module == null ? [debug.program] : ["python", "-m", module]), ...(debug.args ?? [])]
+}
+
+function startedCommands(given: json.Value, seat: string): bashPermissions.StartedCommand[] uses files, shell {
+  const input = parsed(given) catch (e: tools.Refused) {
+    return []
+  }
+  if (!["debug", "run", "test", "build"].includes(input.op)) {
+    return []
+  }
+  const here = filesCwd.getCwd(seat)
+  const p = launchProfiles.startingProfile(input.profile ?? "", here)
+  const request = p == null ? null : resolveRequest(p, input, here)
+  if (p == null || request == null || request.kind == "refuse") {
+    return []
+  }
+  if (request.kind == "route" && request.route.tool == "Test") {
+    return testCall.startedCommands(request.route.input, seat)
+  }
+  if (request.kind == "own" && request.own == "build") {
+    return buildSteps(p, here).map(step => ({ command: bashAst.shellCommandText(step.words), cwd: step.cwd }))
+  }
+  let started: bashPermissions.StartedCommand[] = []
+  const task = p.preLaunchTask
+  if (task != null && task.refused == null) {
+    started.push({ command: bashAst.shellCommandText(task.argv ?? []), cwd: task.cwd ?? null })
+  }
+  const debug = p.debug
+  if (debug != null) {
+    const build = builtFirst(p)
+    if (build.length > 0) {
+      started.push(commandRoad.words(build, here))
+    }
+    started.push({ command: bashAst.shellCommandText(programWords(debug)), cwd: debug.cwd ?? null })
+  }
+  return started
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {

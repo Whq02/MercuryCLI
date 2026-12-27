@@ -57,9 +57,6 @@ function guardKeyFileMode(path: string) uses files, shell, clock, random, screen
     errorLog.logError(`[identity] the mode of the operator identity key at ${path} could not be checked (${e}), so the key is used as it was read`)
     return
   }
-  if (stats == null) {
-    return
-  }
   const mode = stats.mode & 0o777
   if ((mode & 0o077) == 0) {
     return

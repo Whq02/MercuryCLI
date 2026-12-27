@@ -1,13 +1,9 @@
-let changes = 0
-
-door function noteCrewAccountChange() {
-  changes += 1
+function crewAccountLimitedSummary(names: string[], words: string, retries: string, road: string, reset: bool): string {
+  const who = names.length == 1 ? `Crewmate ${names[0]} stays paused` : `${names.length} crewmates stay paused (${names.join(", ")})`
+  const change = reset ? "The operator used a limit reset, and the account is still at a limit" : "The operator signed in on another account, and that account is at its limit too"
+  return `${change}: ${words.endsWith(".") ? words : `${words}.`} ${who}; ${retries} \u{2014} the work so far is kept; ${road}`
 }
 
-door function crewAccountChanges(): int {
-  return changes
-}
-
-function crewAccountResumeSummary(name: string): string {
-  return `${name} resumed by itself \u{2014} the operator signed in on another account; its partial work carried forward`
+function crewAccountResumeSummary(name: string, again: bool): string {
+  return `${name} resumed by itself \u{2014} the operator signed in ${again ? "again" : "on another account"}; its partial work carried forward`
 }

@@ -2,6 +2,10 @@ type Shown = { value: string | null, shownAt: int }
 
 let shown: Map<string, Shown> = new Map()
 
+door function held(key: string): bool {
+  return shown.has(key)
+}
+
 door function useMinDisplayTime(key: string, value: string | null, minMs: int, now: int): string | null {
   const held = shown.get(key)
   if (held == null) {

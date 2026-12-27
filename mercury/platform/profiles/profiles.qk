@@ -9,10 +9,6 @@ function homeOf(first: string, id: int): string {
   return id == 1 ? first : `${first}${id}`
 }
 
-function join(dir: string, name: string): string {
-  return dir.endsWith("/") ? dir + name : `${dir}/${name}`
-}
-
 const LOOK_TICKS = 1000000000
 
 type Look = { at: int, print: string }
@@ -72,7 +68,7 @@ function storedJson(path: string): json.Value uses files {
 }
 
 function markerOf(home: string): Claim | null uses files {
-  const marker = storedJson(join(home, HOME_MARKER))
+  const marker = storedJson(filesPath.join(home, HOME_MARKER))
   const first = wirecore.at(marker, "first")
   const id = wirecore.at(marker, "id")
   if (first == null || first.kind != "string" || first.string == "" || id == null || id.kind != "int" || id.int < 2) {
@@ -82,7 +78,7 @@ function markerOf(home: string): Claim | null uses files {
 }
 
 function listedIds(first: string): int[] | null uses files {
-  const rows = wirecore.at(storedJson(join(first, RECORD)), "profiles")
+  const rows = wirecore.at(storedJson(filesPath.join(first, RECORD)), "profiles")
   if (rows == null || rows.kind != "list") {
     return null
   }
@@ -157,7 +153,7 @@ function standingOf(home: string): Standing uses files {
   if (marker == null) {
     return { kind: "profile", first: home, id: 1, marked: false }
   }
-  const markerPath = join(home, HOME_MARKER)
+  const markerPath = filesPath.join(home, HOME_MARKER)
   if (settled) {
     return { kind: "estranged", reason: `${home} is profile ${marker.id} of the family whose first home is ${marker.first}, and that folder is not there. If the first home was moved, put this folder beside it under the first home's name with ${marker.id} on the end; to keep this folder as a home of its own, remove ${markerPath}.` }
   }
@@ -218,10 +214,15 @@ function labelOf(labels: Label[], id: int): string {
 }
 
 function labelsOf(first: string): Label[] uses files fails ProfileRefused {
-  const path = join(first, RECORD)
+  const path = filesPath.join(first, RECORD)
   const text = files.read(path) catch {
-    return []
+    files.NotFound => return []
+    files.Denied => fail ProfileRefused { reason: `${path} could not be read` }
   }
+  return labelsIn(text, path)
+}
+
+function labelsIn(text: string, path: string): Label[] fails ProfileRefused {
   const value = json.parse(text) catch {
     fail ProfileRefused { reason: `${path} does not read as Mercury wrote it` }
   }
@@ -245,9 +246,8 @@ function mark(home: string, claim: Claim) uses files, shell, clock, random {
   let marker: Map<string, json.Value> = new Map()
   marker.set("first", claim.first)
   marker.set("id", claim.id)
-  fileStore.publishAtomicSync(join(home, HOME_MARKER), `${json.stringify(entryCodec.value(marker))}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
-  }
-  forgetLook(join(home, HOME_MARKER))
+  durablePublish.changed(filesPath.join(home, HOME_MARKER), _ => `${json.stringify(jsonvalue.map(marker))}\n`, { mode: 0o600 }) catch {}
+  forgetLook(filesPath.join(home, HOME_MARKER))
 }
 
 function family(): Family uses files, shell, clock, random fails ProfileRefused {
@@ -264,20 +264,29 @@ function family(): Family uses files, shell, clock, random fails ProfileRefused 
   return { first: stands.first, currentId: stands.id, labels, listed }
 }
 
-function save(first: string, labels: Label[]) uses files, shell, clock, random fails ProfileRefused {
+function changeLabels(first: string, change: (labels: Label[]) => Label[]): Label[] uses files, shell, clock fails ProfileRefused {
   if (first == settings.primaryHome()) {
     const refused = writesHome.sharedHomeRefusal()
     if (refused != null) {
       fail ProfileRefused { reason: refused }
     }
   }
-  const path = join(first, RECORD)
-  if (labels.length == 0) {
-    files.remove(path) catch {
-    }
-    forgetLook(path)
-    return
+  const path = filesPath.join(first, RECORD)
+  let labels: Label[] = []
+  durablePublish.changed(path, text => {
+    labels = change(text == null ? [] : labelsIn(text, path))
+    return text == null && labels.length == 0 ? null : labelsText(labels)
+  }, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail ProfileRefused { reason: e.message }
   }
+  if (labels.length == 0) {
+    files.swap(path, labelsText([]), null) catch {}
+  }
+  forgetLook(path)
+  return labels
+}
+
+function labelsText(labels: Label[]): string {
   let rows: json.Value[] = []
   for (const row of labels.sorted((a, b) => a.id - b.id)) {
     let entry: Map<string, json.Value> = new Map()
@@ -286,14 +295,11 @@ function save(first: string, labels: Label[]) uses files, shell, clock, random f
     if (name != null) {
       entry.set("name", name)
     }
-    rows.push(entryCodec.value(entry))
+    rows.push(jsonvalue.map(entry))
   }
   let record: Map<string, json.Value> = new Map()
   record.set("profiles", { kind: "list", list: rows })
-  fileStore.publishAtomicSync(path, `${json.stringify(entryCodec.value(record), null, 2)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
-    fail ProfileRefused { reason: e.message }
-  }
-  forgetLook(path)
+  return `${json.stringify(jsonvalue.map(record), null, 2)}\n`
 }
 
 type CommandFile = { path: string, pin: string, marker: string, text: string }
@@ -302,16 +308,16 @@ function takeOver(theirs: string, ours: string) uses files, shell, clock, random
   const first = settings.primaryHome()
   if (first == null) return
   if (ours == first) {
-    if (folders.exists(join(first, RECORD))) return
+    if (folders.exists(filesPath.join(first, RECORD))) return
     const labels = labelsOf(theirs) catch {
       return
     }
     if (labels.length > 0) {
-      save(first, labels) catch {}
+      changeLabels(first, held => held.length == 0 ? labels : held) catch {}
     }
     return
   }
-  if (!folders.folder(first) || folders.exists(join(ours, HOME_MARKER))) return
+  if (!folders.folder(first) || folders.exists(filesPath.join(ours, HOME_MARKER))) return
   const old = markerOf(theirs)
   if (old == null || profileCarry.suffix(profileCarry.legacyBase(), old.first, files.system() == "windows") != "" || homeOf(first, old.id) != ours) return
   mark(ours, { first, id: old.id })
@@ -338,7 +344,7 @@ function rowOf(known: Family, id: int, roots: installLayout.LayoutRoots | null):
   let command: string | null = null
   let offPath: string | null = null
   if (roots != null) {
-    const path = join(roots.binDir, word)
+    const path = filesPath.join(roots.binDir, word)
     const file = roots.isWindows ? `${path}.cmd` : path
     if (folders.exists(file)) {
       command = word
@@ -351,10 +357,10 @@ function rowOf(known: Family, id: int, roots: installLayout.LayoutRoots | null):
 
 function commandFiles(roots: installLayout.LayoutRoots, id: int, home: string): CommandFile[] uses files {
   const word = installLayout.commandWord(roots.versionsDir)
-  const path = join(roots.binDir, `${word}${id}`)
+  const path = filesPath.join(roots.binDir, `${word}${id}`)
   const marker = `quicksilver-managed-profile ${id}`
-  const pin = `QUICKSILVER_CONFIG_DIR=${shellRecord.quoted(home)}`
-  const sh = `#!/bin/sh\n# ${marker}\n${pin} exec ${shellRecord.quoted(roots.shimPath)} "$@"\n`
+  const pin = `QUICKSILVER_CONFIG_DIR=${shellQuoting.posixSingleQuote(home)}`
+  const sh = `#!/bin/sh\n# ${marker}\n${pin} exec ${shellQuoting.posixSingleQuote(roots.shimPath)} "$@"\n`
   if (!roots.isWindows) return [{ path, pin, marker: `# ${marker}`, text: sh }]
   const batch = home.split("%").join("%%")
   const set = `set "QUICKSILVER_CONFIG_DIR=${batch}"`
@@ -364,6 +370,17 @@ function commandFiles(roots: installLayout.LayoutRoots, id: int, home: string): 
     { path, pin, marker: `# ${marker}`, text: `#!/bin/sh\n# ${marker}\n${pin} exec "$(dirname "$0")/${word}.cmd" "$@"\n` },
     { path: `${path}.ps1`, pin: point, marker: `# ${marker}`, text: `\u{feff}# ${marker}\r\n$prior = $env:QUICKSILVER_CONFIG_DIR\r\ntry {\r\n  ${point}\r\n  & (Join-Path $PSScriptRoot '${word}.cmd') @args\r\n  exit $LASTEXITCODE\r\n} finally { $env:QUICKSILVER_CONFIG_DIR = $prior }\r\n` }
   ]
+}
+
+function commandsOf(roots: installLayout.LayoutRoots): string[] uses files, shell {
+  let own: string[] = []
+  for (const member of familyHomes()) {
+    if (member.id == 1) continue
+    for (const command of commandFiles(roots, member.id, member.home)) {
+      if (folders.exists(command.path) && carries(command)) own.push(command.path)
+    }
+  }
+  return own
 }
 
 function carries(command: CommandFile): bool uses files {
@@ -387,8 +404,6 @@ function familyOrReason(): FamilyRead uses files, shell, clock, random {
     return { family: family(), reason: "" }
   } catch (e: ProfileRefused) {
     return { family: null, reason: e.reason }
-  } catch (e: shell.NotStarted) {
-    return { family: null, reason: `${e.command} did not start` }
   }
 }
 
@@ -422,11 +437,9 @@ function renameProfile(id: int, name: string): string uses files, shell, clock, 
   const plain = label == "" || label == `Profile ${id}`
   const row: Label[] = plain ? (id == 1 ? [] : [{ id, name: null }]) : [{ id, name: label }]
   try {
-    save(known.first, [...labels.filter(kept => kept.id != id), ...row])
+    changeLabels(known.first, held => [...held.filter(kept => kept.id != id), ...row])
   } catch (e: ProfileRefused) {
     return `The profile was not renamed (${e.reason}): mend that, then rename it again.`
-  } catch (e: shell.NotStarted) {
-    return `The profile was not renamed (${e.command} did not start): mend that, then rename it again.`
   }
   return ""
 }
@@ -434,12 +447,12 @@ function renameProfile(id: int, name: string): string uses files, shell, clock, 
 type Created = { profile: ProfileRow | null, reason: string }
 
 function inheritSavedMode(first: string, home: string) uses files, shell, clock, random fails ProfileRefused {
-  const mode = wirecore.at(wirecore.at(storedJson(join(first, "settings.json")), "guardrails"), "mode")
+  const mode = wirecore.at(wirecore.at(storedJson(filesPath.join(first, "settings.json")), "guardrails"), "mode")
   if (mode == null || mode.kind != "string") {
     return
   }
   const record: json.Value = { kind: "map", map: { guardrails: { kind: "map", map: { mode } } } }
-  publish(join(home, "settings.json"), `${json.stringify(record, null, 2)}\n`, 0o600)
+  publish(filesPath.join(home, "settings.json"), `${json.stringify(record, null, 2)}\n`, 0o600)
 }
 
 function createProfile(): Created uses files, shell, clock, random {
@@ -473,8 +486,7 @@ function createProfile(): Created uses files, shell, clock, random {
       publish(command.path, command.text, 0o755)
       if (newFile) made.push(command.path)
     }
-    const labels: Label[] = [...known.labels, { id, name: null }]
-    save(known.first, labels)
+    const labels = changeLabels(known.first, held => held.some(row => row.id == id) ? held : [...held, { id, name: null }])
     return { profile: rowOf({ first: known.first, currentId: known.currentId, labels, listed: true }, id, roots), reason: "" }
   } catch (e: ProfileRefused) {
     for (const path of made) {
@@ -495,22 +507,28 @@ function removeProfile(profile: ProfileRow): string uses files, shell, clock, ra
   const roots = installed()
   if (roots == null) return notInstalled()
   const home = homeOf(known.first, id)
-  let kept: string[] = []
-  try {
-    for (const command of commandFiles(roots, id, home)) {
-      if (!folders.exists(command.path)) continue
-      if (!carries(command)) {
-        kept.push(command.path)
-        continue
-      }
-      files.remove(command.path) catch {
-        fail ProfileRefused { reason: `could not remove ${command.path}` }
-      }
-    }
-    save(known.first, known.labels.filter(row => row.id != id))
-  } catch (e: ProfileRefused) {
+  const struck = strike(roots, known.first, id) catch (e: ProfileRefused) {
     return `The profile was not removed (${e.reason}): mend that, then remove it again.`
   }
-  const left = kept.length > 0 ? `;\nleft in place, not its command: ${kept.join(", ")}` : ""
+  const left = struck.kept.length > 0 ? `;\nleft in place, not its command: ${struck.kept.join(", ")}` : ""
   return `${profile.name} removed: its folder stays at ${home}${left}`
+}
+
+type Struck = { gone: string[], kept: string[] }
+
+function strike(roots: installLayout.LayoutRoots, first: string, id: int): Struck uses files, shell, clock fails ProfileRefused {
+  let struck: Struck = { gone: [], kept: [] }
+  for (const command of commandFiles(roots, id, homeOf(first, id))) {
+    if (!folders.exists(command.path)) continue
+    if (!carries(command)) {
+      struck.kept.push(command.path)
+      continue
+    }
+    files.remove(command.path) catch {
+      fail ProfileRefused { reason: `could not remove ${command.path}` }
+    }
+    struck.gone.push(command.path)
+  }
+  changeLabels(first, held => held.filter(row => row.id != id))
+  return struck
 }

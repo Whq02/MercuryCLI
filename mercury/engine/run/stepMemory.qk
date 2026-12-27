@@ -1,0 +1,261 @@
+const SEEN_A_SEAT = 8
+
+type Seen = { site: string, turns: dialog.Turn[] }
+
+let seen: Map<string, Seen[]> = new Map()
+let seenFirst: Seen[] = []
+
+function follows(kept: Seen, site: string, turns: dialog.Turn[]): bool {
+  return kept.site == site && dialog.sameChat(kept.turns, turns)
+}
+
+door function seenBefore(seat: string, site: string, turns: dialog.Turn[]): dialog.Turn[] {
+  for (const kept of seen.get(seat) ?? []) {
+    if (follows(kept, site, turns)) {
+      return kept.turns
+    }
+  }
+  return []
+}
+
+door function keepSeen(seat: string, site: string, turns: dialog.Turn[]) {
+  if (turns.length == 0) {
+    return
+  }
+  const others = (seen.get(seat) ?? []).filter(kept => !follows(kept, site, turns))
+  seen.set(seat, [{ site, turns }, ...others].slice(0, SEEN_A_SEAT))
+  if (seat == "" && !seenFirst.some(kept => follows(kept, site, turns))) {
+    seenFirst.push({ site, turns })
+  }
+}
+
+door function seenReleased(seat: string): dialog.Turn[][] {
+  if (seat != "") {
+    const done = seen.get(seat) ?? []
+    seen.delete(seat)
+    return done.map(each => each.turns)
+  }
+  if (seenFirst.length > 0) {
+    seen.set(seat, seenFirst)
+    seenFirst = []
+  }
+  return []
+}
+
+function fromSeat(done: dialog.Turn[][], turns: dialog.Turn[]): bool {
+  return done.some(history => dialog.sameChat(history, turns))
+}
+
+door function seenRested() {
+  const lead = seen.get("")
+  seen = lead == null ? new Map() : new Map([["", lead]])
+}
+
+door function seenForgotten() {
+  seen = new Map()
+  seenFirst = []
+}
+
+type Walked = { turns: dialog.Turn[], places: int[], names: string[] }
+
+let walks: Map<string, Walked[]> = new Map()
+let walksFirst: Map<string, Walked[]> = new Map()
+let leadAt = -1
+
+door function leads(at: int) {
+  leadAt = at
+}
+
+door function ofLead(turns: dialog.Turn[]): bool {
+  return turns.length > 0 && (turns[0].at ?? -1) == leadAt
+}
+
+function lanesOf(seats: int): int {
+  return seats == 0 ? 0 : 2 * seats + 2
+}
+
+door function lanes(): int {
+  return lanesOf(seatsAtWork.count())
+}
+
+door function walkedBefore(site: string, turns: dialog.Turn[]): Walked | null {
+  for (const kept of walks.get(site) ?? []) {
+    if (dialog.sameChat(kept.turns, turns)) {
+      return kept
+    }
+  }
+  return null
+}
+
+door function keepWalked(site: string, now: Walked) {
+  const most = lanesOf(seatsAtWork.count())
+  if (now.turns.length == 0 || most == 0) {
+    return
+  }
+  const others = (walks.get(site) ?? []).filter(kept => !dialog.sameChat(kept.turns, now.turns))
+  walks.set(site, [now, ...others].slice(0, most))
+  const first = walksFirst.get(site) ?? []
+  if (!first.some(kept => dialog.sameChat(kept.turns, now.turns))) {
+    walksFirst.set(site, [...first, now])
+  }
+}
+
+door function leaveWalks(done: dialog.Turn[][]) {
+  for (const [site, kept] of walks) {
+    walks.set(site, kept.filter(each => !fromSeat(done, each.turns)))
+  }
+  for (const [site, kept] of walksFirst) {
+    walksFirst.set(site, kept.filter(each => !fromSeat(done, each.turns)))
+  }
+}
+
+door function walksReleased() {
+  let resting: Map<string, Walked[]> = new Map()
+  for (const [site, kept] of walks) {
+    const first = (walksFirst.get(site) ?? []).filter(each => ofLead(each.turns))
+    const lead = first.length > 0 ? first : kept.filter(each => ofLead(each.turns))
+    if (lead.length > 0) {
+      resting.set(site, lead)
+    }
+  }
+  walks = resting
+  walksFirst = new Map()
+}
+
+door function walksForgotten() {
+  walks = new Map()
+  walksFirst = new Map()
+}
+
+function placesUntil(places: int[], same: int): int[] {
+  let count = places.length
+  while (count > 0 && places[count - 1] >= same) {
+    count -= 1
+  }
+  return places.slice(0, count)
+}
+
+function where(site: string, turns: dialog.Turn[], holds: (turn: dialog.Turn) => bool): int[] {
+  const kept = walkedBefore(site, turns)
+  const same = kept == null ? 0 : turns.sameUntil(kept.turns)
+  if (kept != null && same == turns.length && same == kept.turns.length) {
+    return kept.places
+  }
+  let places = kept == null ? [] : placesUntil(kept.places, same)
+  for (let i = same; i < turns.length; i += 1) {
+    if (holds(turns[i])) {
+      places.push(i)
+    }
+  }
+  keepWalked(site, { turns, places, names: [] })
+  return places
+}
+
+function any(site: string, turns: dialog.Turn[], holds: (turn: dialog.Turn) => bool): bool {
+  return where(site, turns, holds).length > 0
+}
+
+function last(site: string, turns: dialog.Turn[], holds: (turn: dialog.Turn) => bool): int {
+  const places = where(site, turns, holds)
+  return places.length == 0 ? -1 : places[places.length - 1]
+}
+
+function those(site: string, turns: dialog.Turn[], holds: (turn: dialog.Turn) => bool): dialog.Turn[] {
+  return where(site, turns, holds).map(at => turns[at])
+}
+
+function names(site: string, turns: dialog.Turn[], of: (turn: dialog.Turn) => string[]): string[] {
+  const kept = walkedBefore(site, turns)
+  const same = kept == null ? 0 : turns.sameUntil(kept.turns)
+  if (kept != null && same == turns.length && same == kept.turns.length) {
+    return kept.names
+  }
+  let places = kept == null ? [] : placesUntil(kept.places, same)
+  let out = kept == null ? [] : kept.names.slice(0, places.length)
+  for (let i = same; i < turns.length; i += 1) {
+    for (const name of of(turns[i])) {
+      if (!out.includes(name)) {
+        out.push(name)
+        places.push(i)
+      }
+    }
+  }
+  keepWalked(site, { turns, places, names: out })
+  return out
+}
+
+function attached(history: dialog.Turn[]): dialog.Turn[] {
+  return those("attachments", history, turn => turn.parts.some(part => part.kind == "text" && part.attachment != null))
+}
+
+function asBefore(before: dialog.Turn[], turns: dialog.Turn[]): dialog.Turn[] {
+  const same = turns.sameUntil(before)
+  let out = [...before.slice(0, same), ...turns.slice(same)]
+  for (let i = same; i < min(turns.length, before.length); i += 1) {
+    if (turns[i] == before[i]) {
+      out[i] = before[i]
+    }
+  }
+  return out
+}
+
+function sameTurns(seat: string, turns: dialog.Turn[]): dialog.Turn[] {
+  const out = asBefore(seenBefore(seat, "plan", turns), turns)
+  keepSeen(seat, "plan", out)
+  return out
+}
+
+function begun(seat: string, history: dialog.Turn[]) {
+  seatsAtWork.begun(seat)
+  if (seat == "") {
+    leads(history.length == 0 ? -1 : history[0].at ?? -1)
+  }
+}
+
+function released(seat: string) {
+  if (seat == "") pruneToolResults.keepDraft(null)
+  seatsAtWork.over(seat)
+  nestedInstructions.forgetWalked(seat)
+  streamIdleBudget.released(seat)
+  anthropic.released(seat)
+  apiPlan.released(seat)
+  writtenRuns.released(seat)
+  prefixLedger.released(seat)
+  const done = seenReleased(seat)
+  if (seatsAtWork.count() == 0) {
+    walksReleased()
+    storedKeys.released()
+  } else if (done.length > 0) {
+    leaveWalks(done)
+    storedKeys.leaveHistories(done)
+  }
+}
+
+function rested() {
+  pictureFacts.forgotten()
+  fileReadCache.forgotten()
+  streamIdleBudget.rested()
+  anthropic.rested()
+  driver.rested()
+  apiPlan.rested()
+  writtenRuns.forgotten()
+  seenRested()
+}
+
+function forgotten() {
+  filesReadInMessages.keepDraft(null)
+  pruneToolResults.keepDraft(null)
+  pictureFacts.forgotten()
+  fileReadCache.forgotten()
+  streamIdleBudget.forgotten()
+  anthropic.forgotten()
+  driver.forgotten()
+  apiPlan.forgotten()
+  writtenRuns.forgotten()
+  storedKeys.forgotten()
+  prefixLedger.forgotten()
+  fixedPrefix.forgotten()
+  requestGauge.forgotten()
+  seenForgotten()
+  walksForgotten()
+}

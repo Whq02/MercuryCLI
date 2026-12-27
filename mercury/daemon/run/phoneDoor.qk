@@ -4,18 +4,21 @@ const NOT_AGREED = "The phone\u{2019}s door turns on only once its first questio
 const TAILSCALE_SAID_NOTHING = "Tailscale gave no answer Mercury could read: type /phone on again in a moment."
 const TURNING_ON = "Another Mercury window is turning the phone\u{2019}s door on right now: type /phone in a moment to see where it stands."
 const LOGINS_KEPT_EVERY_MS = 30000
-const LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS = 1000
+const LOOKED_AT_KEPT_EVERY_MS = 1000
 
 type Answer = { refused: string, elsewhere: bool, door: json.Value, result: json.Value }
 
 let said = ""
 let unopenedWhy = ""
 let ended = false
+let awake = false
 let loginsLastKept: clock.Mark | null = null
 let loginsWanted = false
-let siblingsLooked: clock.Mark | null = null
+let listsSeen = 0
+let holdsLooked: clock.Mark | null = null
 let recordSeen = ""
 let opening = false
+let movedWhileOpening = false
 let standingFor = 0
 let unheardPid = 0
 let standbyHeardPid = 0
@@ -58,9 +61,22 @@ door function wantLogins() {
   loginsWanted = !ended
 }
 
-door function loginsDue(): bool {
+door function heardLists() {
+  const epoch = catalogueEpoch.catalogueEpoch()
+  if (epoch != listsSeen) {
+    listsSeen = epoch
+    loginsWanted = !ended
+    loginsLastKept = null
+  }
+}
+
+function keptEvery(ticket: int = 0): int {
+  return phoneReadings.keeperLooksNow(ticket) ? LOOKED_AT_KEPT_EVERY_MS : LOGINS_KEPT_EVERY_MS
+}
+
+door function loginsDue(everyMs: int): bool {
   const last = loginsLastKept
-  if (!loginsWanted || (last != null && clock.mark() - last < LOGINS_KEPT_EVERY_MS)) {
+  if (!loginsWanted || (last != null && clock.mark() - last < everyMs)) {
     return false
   }
   loginsWanted = false
@@ -71,13 +87,32 @@ door function loginsKept() {
   loginsLastKept = clock.mark()
 }
 
-door function siblingsDue(): bool {
-  const last = siblingsLooked
+function leftOf(last: clock.Mark | null, everyMs: int): int uses clock {
+  return last == null ? 0 : max(0, everyMs - (clock.mark() - last))
+}
+
+door function looksIn(ticket: int, lists: int, keptEveryMs: int, holdsEveryMs: int | null): int uses clock {
+  jobs.heeds(ticket)
+  if (ended) {
+    return clock.NO_DEADLINE
+  }
+  if (standbyHeardPid != 0 || movedWhileOpening && !opening || lists != listsSeen) {
+    return 0
+  }
+  return min(loginsWanted ? leftOf(loginsLastKept, keptEveryMs) : clock.NO_DEADLINE, holdsEveryMs == null ? clock.NO_DEADLINE : leftOf(holdsLooked, holdsEveryMs))
+}
+
+function dueIn(ticket: int): int uses clock {
+  return min(phoneReadings.dueIn(ticket), looksIn(ticket, catalogueEpoch.catalogueEpoch(ticket), keptEvery(ticket), !door.isOpen() && hold.anyHeld(ticket) ? hold.looksEvery(ticket) : null))
+}
+
+door function holdsDue(everyMs: int): bool {
+  const last = holdsLooked
   const now = clock.mark()
-  if (last != null && now - last < LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS) {
+  if (last != null && now - last < everyMs) {
     return false
   }
-  siblingsLooked = now
+  holdsLooked = now
   return true
 }
 
@@ -86,6 +121,7 @@ door function settingUp(active: bool) {
 }
 
 door function recordMoved(stamp: string): bool {
+  movedWhileOpening = opening && stamp != recordSeen
   if (opening || stamp == recordSeen) {
     return false
   }
@@ -99,17 +135,13 @@ function say(line: string) uses screen, clock {
   }
 }
 
-function folder(): string uses files, shell {
-  return record.familyDoorFolder()
-}
-
 function keeper(): record.DoorHost uses files, shell fails controlSocket.ControlFolder {
   return { home: settings.home() ?? "", pid: shell.self(), sock: controlSocket.controlSockPath() }
 }
 
 function knownRecord(): record.DoorRecord | null uses files, shell {
   try {
-    return record.readDoorRecord(folder())
+    return record.readDoorRecord(record.familyDoorFolder())
   } catch (e: record.Unreadable) {
     return null
   }
@@ -141,7 +173,8 @@ function whose(host: record.DoorHost): string uses files, shell {
   return `the Mercury daemon of ${host.home}`
 }
 
-door function standingBy(): int {
+door function standingBy(ticket: int = 0): int {
+  jobs.heeds(ticket)
   return standingFor
 }
 
@@ -190,37 +223,45 @@ function standbyFrame(key: string): string {
   return `${json.stringify({ kind: "map", map: frame })}\n`
 }
 
+door function standbyTicket(): int {
+  return jobs.signal()
+}
+
 function waitOnTheKeeper(pid: int, sock: string, key: string): int uses network, clock {
   const conn = network.connect(sock, 3000) catch {
     standbyHeard(pid, false, "")
     return 0
   }
-  let heardBytes: int[] = []
+  let heard = ""
   try {
-    network.send(conn, standbyFrame(key).bytes(), 3000)
-    while (standingBy() == pid) {
-      const chunk = network.receive(conn, 65536, 1000) catch {
+    network.sendText(conn, standbyFrame(key), 3000)
+    while (true) {
+      const ticket = standbyTicket()
+      if (standingBy(ticket) != pid) {
+        break
+      }
+      network.wakes(ticket, conn)
+      clock.wait(ticket, clock.NO_DEADLINE)
+      const chunk = network.receiveText(conn, 65536, 0) catch {
         TimedOut => {
           continue
         }
       }
-      if (chunk.length == 0) {
+      if (chunk == "") {
         break
       }
-      for (const b of chunk) {
-        heardBytes.push(b)
-      }
-      if (chunk.includes(10)) {
+      heard += chunk
+      if (chunk.includes("\n")) {
         break
       }
     }
   } catch (e: network.Closed | network.TimedOut) {
     network.close(conn)
-    standbyHeard(pid, true, String.fromCharCode(...heardBytes))
+    standbyHeard(pid, true, heard)
     return 0
   }
   network.close(conn)
-  standbyHeard(pid, true, String.fromCharCode(...heardBytes))
+  standbyHeard(pid, true, heard)
   return 0
 }
 
@@ -252,19 +293,21 @@ function standbyAnswered() uses files, shell, screen, network, clock, random, se
     settle(false)
     return
   }
-  const ended = heard.words.trim() == "" || protocol.flag(protocol.read(heard.words.trim()).fields, "ended")
+  const ended = heard.words.trim() == "" || jsonvalue.isTrue(protocol.read(heard.words.trim()).fields.get("ended"))
   if (!ended) {
     unheardFrom(heard.pid)
     const host = hostOf(knownRecord())
-    say(`the phone\u{2019}s door is kept by ${host == null ? `the Mercury daemon of pid ${heard.pid}` : whose(host)}, which does not say when it ends (${heard.words.trim().slice(0, 200)}): this daemon opens it when the family\u{2019}s door record changes`)
+    say(`the phone\u{2019}s door is kept by ${host == null ? `the Mercury daemon of pid ${heard.pid}` : whose(host)}, which does not say when it ends (${utf8.slice(heard.words.trim(), 0, 200)}): this daemon opens it when the family\u{2019}s door record changes`)
     return
   }
   settle(false)
 }
 
 function standby() uses files, shell, screen, network, clock, random, secrets {
-  while (door.isOpen() && !hasEnded()) {
-    pace.beat(100, "the phone door runs while it is open")
+  while (true) {
+    const ticket = jobs.signal()
+    if (!door.openFor(ticket) || hasEnded()) break
+    clock.wait(ticket, clock.NO_DEADLINE)
   }
   unclaim(null)
 }
@@ -311,7 +354,7 @@ function lackOf(reach: reach.Status | null, why: string): json.Value {
     return { kind: "map", map: { lacks: jsonvalue.text("consent"), link: jsonvalue.text(reach.consent) } }
   }
   const words = reach != null && reach.reason != "" ? reach.reason : why != "" ? why : TAILSCALE_SAID_NOTHING
-  if (reach != null && reach.state == "lacking" && ["app", "running", "sign-in", "approval", "names"].includes(reach.lacks)) {
+  if (reach != null && reach.state == "lacking" && ["app", "running", "answer", "sign-in", "approval", "names"].includes(reach.lacks)) {
     return { kind: "map", map: { lacks: jsonvalue.text(reach.lacks), why: jsonvalue.text(words) } }
   }
   if (reach != null && reach.state == "busy") {
@@ -326,9 +369,9 @@ function start(rec: record.DoorRecord, held: record.HeldDoorLock): string | null
   const from = custom ? null : doorPlace.phoneSettings().app?.trim() ?? null
   let recovered = false
   if (custom) {
-    recovered = record.recoverApp(folder(), null)
+    recovered = record.recoverApp(record.familyDoorFolder(), null)
   } else if (from != null && from != "") {
-    recovered = record.recoverApp(folder(), filesPath.expandPath(from, shell.env("HOME") ?? ""))
+    recovered = record.recoverApp(record.familyDoorFolder(), filesPath.expandPath(from, shell.env("HOME") ?? ""))
     if (recovered) {
       try {
         record.writeDoorRecord(held, { app: from, appTakenAt: dates.format(clock.now()) })
@@ -343,7 +386,8 @@ function start(rec: record.DoorRecord, held: record.HeldDoorLock): string | null
   if (door.isOpen()) {
     return null
   }
-  const opened = door.opened(held, rec.id, port, recovered ? record.servedAppIn(folder()) : null)
+  downDoor.leaves(record.familyDoorFolder())
+  const opened = door.opened(held, rec.id, port, recovered ? record.servedAppIn(record.familyDoorFolder()) : null)
   if (opened.kind == "taken") {
     return `Port ${port} on this computer is taken by another program, so the phone\u{2019}s door could not open there: end that program or set phone.port in your user settings, then type /phone on again.`
   }
@@ -373,6 +417,9 @@ function stop(why: string, held: record.HeldDoorLock | null): string[] uses file
   }
   const left = door.ended(why)
   unclaim(held)
+  if (why == "off") {
+    downDoor.leaves(record.familyDoorFolder())
+  }
   return left
 }
 
@@ -380,12 +427,12 @@ function unclaim(held: record.HeldDoorLock | null) uses files, shell, clock, ran
   if (knownRecord()?.host?.pid != shell.self()) {
     return
   }
-  const lock = held ?? record.familyDoorLock(folder())
+  const lock = held ?? record.familyDoorLock(record.familyDoorFolder())
   if (lock == null) {
     return
   }
   try {
-    if (record.readDoorRecord(folder())?.host?.pid == shell.self()) {
+    if (record.readDoorRecord(record.familyDoorFolder())?.host?.pid == shell.self()) {
       record.writeDoorRecord(lock, { clearHost: true })
     }
   } catch (e: record.Unreadable | durablePublish.DurablePublishError) {
@@ -397,7 +444,7 @@ function unclaim(held: record.HeldDoorLock | null) uses files, shell, clock, ran
 }
 
 function opened(held: record.HeldDoorLock, agreed: bool, app: string | null, port: int | null): Answer uses files, shell, screen, network, clock, random, secrets fails record.Unreadable | durablePublish.DurablePublishError {
-  const at = folder()
+  const at = record.familyDoorFolder()
   const before = record.readDoorRecord(at)
   if (before == null || before.agreedAt == null) {
     if (!agreed) {
@@ -429,10 +476,7 @@ function opened(held: record.HeldDoorLock, agreed: bool, app: string | null, por
       return refused(`The phone app\u{2019}s files could not be copied from ${from}: ${e.words}.`)
     }
   }
-  const now = rec ?? before
-  if (now == null) {
-    return refused(DOOR_IS_CLOSED)
-  }
+  const now = rec
   if (door.isOpen() && door.portOf() != doorPlace.doorPortOf(now)) {
     for (const sentence of stop("off", held)) say(sentence)
   }
@@ -440,7 +484,7 @@ function opened(held: record.HeldDoorLock, agreed: bool, app: string | null, por
   if (why != null || !door.isOpen()) {
     return refused(why ?? DOOR_IS_CLOSED)
   }
-  const looked = reach.request("on")
+  const looked = reach.request("on", true)
   if (looked.state != "on" || looked.address == "") {
     const lack = lackOf(looked, "")
     if (stood) {
@@ -470,14 +514,14 @@ function open(agreed: bool, app: string | null, port: int | null): Answer uses f
   if (!servesThePlane()) {
     return refused(NOT_THE_PLANE)
   }
-  const held = record.familyDoorLock(folder())
+  const held = record.familyDoorLock(record.familyDoorFolder())
   if (held == null) {
     return refused(TURNING_ON)
   }
   let out = refused(DOOR_IS_CLOSED)
   settingUp(true)
   try {
-    const host = hostOf(record.readDoorRecord(folder()))
+    const host = hostOf(record.readDoorRecord(record.familyDoorFolder()))
     out = host != null ? keptElsewhere(host) : opened(held, agreed, app, port)
   } catch (e: record.Unreadable) {
     out = refused(`The phone\u{2019}s door could not be turned on: ${e.words}.`)
@@ -494,15 +538,16 @@ function close(): Answer uses files, shell, screen, network, clock, random, secr
   if (keeping != null) {
     return keptElsewhere(keeping)
   }
-  const held = record.familyDoorLock(folder())
+  const held = record.familyDoorLock(record.familyDoorFolder())
   if (held == null) {
     return refused(record.OPENING_ELSEWHERE)
   }
+  downDoor.leaves(record.familyDoorFolder())
   const heldHere = door.isOpen()
   let port = doorPlace.PHONE_DOOR_PORT
   let heldElsewhere = false
   try {
-    const rec = record.readDoorRecord(folder())
+    const rec = record.readDoorRecord(record.familyDoorFolder())
     const host = hostOf(rec)
     if (host != null) {
       record.releaseDoorLock(held)
@@ -527,7 +572,7 @@ function close(): Answer uses files, shell, screen, network, clock, random, secr
       return refused(words)
     }
   }
-  const leftBehind = heldHere ? left : notEmpty(reach.closePhoneReach(folder(), port))
+  const leftBehind = heldHere ? left : notEmpty(reach.closePhoneReach(record.familyDoorFolder(), port))
   let m: Map<string, json.Value> = new Map()
   m.set("state", jsonvalue.text("closed"))
   if (leftBehind.length > 0) m.set("leftBehind", { kind: "list", list: leftBehind.map(sentence => jsonvalue.text(sentence)) })
@@ -541,14 +586,15 @@ function notEmpty(sentence: string): string[] {
   return sentence == "" ? [] : [sentence]
 }
 
-function act(name: string, params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
+function act(name: string, params: json.Value): json.Value uses files, shell, network, clock {
   if (name == "phones") return pairing.phonesAct()
   if (name == "unpair") return pairing.unpairedJson(pairing.unpairAct(wirecore.text(params, "device")))
-  if (name == "serve-on") return statusJson(reach.request("on"))
-  if (name == "serve-look") return statusJson(reach.request("look"))
-  if (name == "serve-off") return statusJson(reach.request("off"))
+  if (name == "serve-on") return statusJson(reach.request("on", true))
+  if (name == "serve-look") return statusJson(reach.request("look", true))
+  if (name == "serve-off") return statusJson(reach.request("off", true))
   if (name == "serve-glance") {
-    const seen = reach.glance()
+    const anew = wirecore.at(params, "anew")
+    const seen = reach.glance(anew != null && anew.kind == "bool" && anew.bool)
     return seen == null ? null : { kind: "map", map: { at: { kind: "int", int: seen.at }, reach: jsonvalue.text(seen.reach) } }
   }
   return null
@@ -570,6 +616,9 @@ function statusJson(s: reach.Status): json.Value {
 
 function ask(raw: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
   const what = wirecore.text({ kind: "map", map: raw }, "do")
+  if (what == "state") {
+    phoneReadings.heardFromTheKeeper(raw.get("looks"))
+  }
   if (what == "open") {
     const agreed = raw.get("agreed") ?? null
     const app = raw.get("app") ?? null
@@ -605,7 +654,7 @@ function ask(raw: Map<string, json.Value>): Answer uses files, shell, screen, ne
   if (what == "unpair") {
     const device = wirecore.text({ kind: "map", map: raw }, "device")
     if (!door.isOpen()) {
-      return answered({ kind: "map", map: standing() }, pairing.unpairedJson(pairing.unpairIn(folder(), device, 443)))
+      return answered({ kind: "map", map: standing() }, pairing.unpairedJson(pairing.unpairIn(record.familyDoorFolder(), device, 443)))
     }
     return answered({ kind: "map", map: standing() }, pairing.unpairedJson(pairing.unpairAct(device)))
   }
@@ -623,7 +672,7 @@ function ask(raw: Map<string, json.Value>): Answer uses files, shell, screen, ne
     }
     return answered({ kind: "map", map: standing() }, act(name, raw.get("params") ?? null))
   }
-  const looked = reach.request("look")
+  const looked = reach.request("look", true)
   let m = openAt()
   if (looked.state == "off") {
     return answered(thisVersion(m), null)
@@ -682,7 +731,7 @@ function settle(startsServing: bool) uses files, shell, screen, network, clock, 
   if (rec == null || rec.agreedAt == null || !rec.on) {
     stopStandingBy()
     if (startsServing && rec != null && rec.offRequested) {
-      const left = reach.closePhoneReach(folder(), 0)
+      const left = reach.closePhoneReach(record.familyDoorFolder(), 0)
       if (left != "") say(left)
     }
     return
@@ -693,7 +742,7 @@ function settle(startsServing: bool) uses files, shell, screen, network, clock, 
     return
   }
   stopStandingBy()
-  const held = record.familyDoorLock(folder())
+  const held = record.familyDoorLock(record.familyDoorFolder())
   if (held == null) {
     say("the phone\u{2019}s door is being opened by another daemon of the family")
     return
@@ -701,7 +750,7 @@ function settle(startsServing: bool) uses files, shell, screen, network, clock, 
   let port = 0
   let why: string | null = null
   try {
-    const now = record.readDoorRecord(folder())
+    const now = record.readDoorRecord(record.familyDoorFolder())
     if (now != null && now.on && now.agreedAt != null && hostOf(now) == null) {
       port = doorPlace.doorPortOf(now)
       why = started(now, held)
@@ -722,10 +771,22 @@ function settle(startsServing: bool) uses files, shell, screen, network, clock, 
 
 function recordStamp(): string uses files, shell {
   try {
-    const found = files.stat(record.doorRecordPath(folder()))
+    const found = files.stat(record.doorRecordPath(record.familyDoorFolder()))
     return `${found.modified}:${found.size}:${found.inode}`
   } catch (e: files.NotFound | files.Denied) {
     return ""
+  }
+}
+
+function holdWhatCameBack() uses files, shell, screen, clock {
+  const now = knownRecord()
+  const keeping = hostOf(now)
+  for (const session of sweep.takeWhatCameBack()) {
+    if (door.isOpen()) {
+      hold.started(hold.begin(), session)
+    } else if (now != null && now.on && keeping != null) {
+      hold.siblingTaken(session, { id: now.id, releases: now.releases })
+    }
   }
 }
 
@@ -733,6 +794,8 @@ function follow() uses files, shell, screen, network, clock, random, secrets {
   hold.opened()
   recordMoved(recordStamp())
   settle(true)
+  holdWhatCameBack()
+  wantLogins()
 }
 
 function beat(now: int) uses files, shell, screen, network, clock, random, secrets {
@@ -744,26 +807,59 @@ function beat(now: int) uses files, shell, screen, network, clock, random, secre
     settle(false)
   }
   standbyAnswered()
-  if (!door.isOpen() && hold.anySibling() && siblingsDue()) {
+  if (!door.isOpen() && hold.anyHeld() && holdsDue(hold.looksEvery())) {
     hold.look()
   }
-  if (loginsDue() && record.agreedOn(folder())) {
+  phoneReadings.beatForTheKeeper(now)
+  heardLists()
+  keepLogins(keptEvery(), now)
+}
+
+function keepLogins(everyMs: int, now: int) uses files, shell, screen, network, clock, random, secrets {
+  if (loginsDue(everyMs) && record.agreedOn(record.familyDoorFolder())) {
     loginsKept()
-    logins.keepLoginsOfThisHome(controlSocket.daemonDir(), now)
+    logins.keepLoginsOfThisHome(daemonHome.daemonDir(), now)
   }
 }
 
-function factsPublished(sessionId: string) uses files, shell {
+function factsPublished(sessionId: string, facts: seatProjections.SessionFactsV1 | null) uses files, shell, clock {
   if (hasEnded()) {
     return
   }
   chatWatch.changed(sessionId)
-  const dir = controlSocket.daemonDir()
-  const read = seatProjections.readSessionFacts(sessionId, dir)
-  if (read != null) {
-    phoneUsage.noted(dir, sessionId, read.usage)
+  if (facts != null) {
+    const moved = phoneUsage.noted(daemonHome.daemonDir(), sessionId, facts.usage)
+    directory.factsHeard(sessionId, facts, moved && chatWatch.watched().length > 0)
   }
   wantLogins()
+}
+
+function turnEnded() {
+  if (!hasEnded()) {
+    directory.turnEnded()
+  }
+}
+
+door function staysAwake(wanted: bool) uses files, shell, clock {
+  if (wanted == awake) {
+    return
+  }
+  awake = wanted
+  if (wanted) {
+    preventSleep.startPreventSleep("Mercury serves your phone")
+  } else {
+    preventSleep.stopPreventSleep()
+  }
+}
+
+function servesPhones(): bool {
+  return !hasEnded() && door.isOpen() && door.pairedCount() > 0
+}
+
+function keepAwake() uses files, shell, screen, network, clock, random {
+  const serves = servesPhones()
+  staysAwake(serves && mainsPower.onMains())
+  asleep.hears(serves)
 }
 
 function keepsTheDaemon(): bool {
@@ -771,7 +867,9 @@ function keepsTheDaemon(): bool {
 }
 
 function end() uses files, shell, screen, network, clock, random, secrets {
+  keepLogins(0, clock.now())
   leaving()
+  keepAwake()
   phoneUsage.forget()
   hold.finish()
   for (const sentence of stop("daemon-leaves", null)) say(sentence)

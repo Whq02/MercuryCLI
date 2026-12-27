@@ -211,7 +211,7 @@ function applyEditsToText(text: string, edits: TextEdit[]): Applied {
   let out = text
   for (let i = ordered.length - 1; i >= 0; i -= 1) {
     const e = ordered[i]
-    out = `${out.slice(0, e[0])}${edits[e[2]].newText}${out.slice(e[1])}`
+    out = `${out.slice(0, e[0])}${syncFileRead.inLineEndsOf(text, edits[e[2]].newText)}${out.slice(e[1])}`
   }
   return { ok: true, text: out, editCount: ordered.length, reason: "" }
 }

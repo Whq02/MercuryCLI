@@ -123,14 +123,6 @@ door function setXtversionName(name: string) {
   }
 }
 
-door function xtversionNameNow(): string {
-  return xtversionName
-}
-
-function isXtermJs(): bool uses shell {
-  return shell.env("TERM_PROGRAM") == "vscode" || xtversionNameNow().startsWith("xterm.js")
-}
-
 function keyboardModes(): KeyboardModes uses shell, screen {
   if (!isExtendedCsiSafe() || !extendedKeysSupportedNow()) {
     return { on: "", off: "" }
@@ -200,6 +192,11 @@ let syncDelivery = true
 
 door function noteSyncDelivery(on: bool) {
   syncDelivery = on
+}
+
+function fillsOpenedRows(): bool uses shell {
+  const term = shell.env("TERM") ?? ""
+  return shell.env("TERM_PROGRAM") == "Apple_Terminal" && !term.startsWith("screen") && !term.startsWith("tmux")
 }
 
 door function syncDeliveryNow(): bool {

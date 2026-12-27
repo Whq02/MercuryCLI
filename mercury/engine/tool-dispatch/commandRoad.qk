@@ -1,0 +1,273 @@
+const OWN_STARTS = [
+  "acceleratorTruth.readGraphicsDrivers",
+  "acpProfile.ensureChild",
+  "agyBinary.readAgyVersion",
+  "agyClient.startAgy",
+  "agyTurn.linked",
+  "antigravity.handshake",
+  "appleTerminalBackup.checkAndRestoreTerminalBackup", "appleTerminalBackup.runDefaults",
+  "authPortable.keychainReachable",
+  "automationBridge.pump",
+  "blenderHeadless.runBlender",
+  "blenderProject.probeBlenderVersion",
+  "boxExecution.runBoxScript", "bringChats.familyFollows", "bringChats.startsWith",
+  "browserInstall.runSetup",
+  "browserLibraries.runProbe",
+  "browserResolver.browserVersionOf", "browserResolver.which",
+  "caCerts.lendCarriedRoots",
+  "cdpLaunch.oursStands",
+  "cdpLaunch.started",
+  "childSession.pump",
+  "clangdLane.xcrunFindClangd",
+  "cloudCi.openCi",
+  "cloudGroup.branchOf", "cloudGroup.headOf", "cloudGroup.member",
+  "codex.ensureChild",
+  "commandFiles.fromGit",
+  "commandFiles.listed",
+  "commandFiles.rawBlobs",
+  "commandRunner.spawnHandler", "commandRunner.spawnHook",
+  "companionHost.prepare",
+  "computeTransport.begin",
+  "concourseWorktrees.git",
+  "connection.configured", "connection.started",
+  "copyeditHost.buildOf",
+  "copyeditKeeper.keeperMain",
+  "dapAdapters.bashCompatible", "dapAdapters.debugpyProbe", "dapAdapters.devToolsSecurity", "dapAdapters.phpDebugPreflight", "dapAdapters.quicksilverImage", "dapAdapters.startsAlone",
+  "dapLaunch.open",
+  "dapTerminal.runInTerminal",
+  "desktopTransport.handed",
+  "detectRepository.detectCurrentRepository",
+  "documentHost.open",
+  "downDoor.standsBeside",
+  "editorBridge.editorBridgeMain", "editorBridge.run",
+  "engineInstall.installLlamaCpp",
+  "enginePull.pullCheckpoint",
+  "entryState.readModifiedFiles",
+  "extensionSources.extractArchive", "extensionSources.git",
+  "externalEditor.opened",
+  "ffmpeg.runFfmpeg",
+  "fileSuggestions.refresh", "fileSuggestions.repositoryTop",
+  "fileTranscript.gatherDecoded",
+  "fileTreeGit.gitIn",
+  "filmFrames.read",
+  "firstContact.savedKey", "firstContact.watchHostKey",
+  "foldGit.git",
+  "fullscreen.inTmuxControlMode", "fullscreen.maybeGetTmuxMouseHint",
+  "ggufRoad.engineFound",
+  "ggufSizing.projected",
+  "ghPrStatus.fetchPrStatus",
+  "ghRelease.gh",
+  "git.execGit",
+  "gitDiff.runGit",
+  "gitPlan.ran",
+  "gitPrintedNames.answered",
+  "headlessRun.runTaskHeadless", "headlessRun.spawnRunnerChild",
+  "healthReport.gitOut",
+  "holdSessionJob.holdSessionJob",
+  "hostBrowser.ran",
+  "hostCluster.clusterEngines",
+  "hostSsh.hostRun", "hostSsh.hostStart", "hostSsh.inspectBoxMachine", "hostSsh.keygen", "hostSsh.tunnelWatch", "hostSsh.windowsOpenSshFolder",
+  "hostTune.reloaded",
+  "imagePaste.askedThere", "imagePaste.clipboard", "imagePaste.ownClipboard",
+  "imagePath.inWsl",
+  "imageWorker.fit",
+  "installLayout.readWindowsScriptPolicies", "installLayout.trial",
+  "installPath.runPowerShell", "installPath.startsActiveVersion", "installPath.zshStartupDir",
+  "installVerb.handsBack", "installVerb.installAction",
+  "interpreters.runProbe",
+  "keptWeights.checkWeights",
+  "keysetupCommand.readTerminalPref", "keysetupCommand.restoreTerminalAfterFailure", "keysetupCommand.setTerminalProfileBool", "keysetupCommand.setupAppleTerminal",
+  "leaseTargets.gitText", "leaseTargets.ran",
+  "links.open",
+  "linuxPrograms.start",
+  "listeners.onDarwin",
+  "llamaEngine.carded", "llamaEngine.readLlamaEngine",
+  "localEngineLlama.runLlamaServer", "localEngineLlama.untarInto",
+  "localEngineProjection.askLlamaProjection",
+  "localEngineServe.served",
+  "localFitMachine.probe",
+  "localServerApply.applyAppPlan", "localServerApply.applyLocalServerPlan", "localServerApply.restartApp",
+  "localServerTruth.runForText",
+  "lspCall.gitignoredPathSet",
+  "lspClient.startClient",
+  "lspServerInstance.start",
+  "lspVerb.installAction",
+  "machineKeeper.launch",
+  "machineLine.start", "machineLine.told",
+  "machines.machineName",
+  "macOsKeychainStorage.security",
+  "macPrograms.start",
+  "main.launched", "main.main",
+  "mcpActor.handle",
+  "mcpHttp.serverHeaders",
+  "mdmSettings.plistStdout",
+  "mediaHost.request",
+  "mediaSetup.engineStarts", "mediaSetup.runMediaSetup",
+  "modalCli.run", "modalCli.tool",
+  "nativeDriver.displaysSpan",
+  "nativeLoader.open",
+  "ndjsonChild.started",
+  "observe.runGit",
+  "ocr.resolveOcrEngine", "ocr.tesseract",
+  "optionalAdapters.laidByChild",
+  "osc.copyLinux", "osc.runNative",
+  "otherEnd.holdersOnDarwin", "otherEnd.listenerOnDarwin",
+  "ownedDaemon.spawnOwnedDaemonHandle",
+  "panelRoad.repoOf",
+  "payload.runnerProgram", "payload.stageRunnerPayload",
+  "pdf.getPDFPageCount", "pdf.isPdftoppmAvailable", "pdf.renderPages",
+  "peerProcess.ran",
+  "pictureFit.fitted",
+  "portalDesktop.begun",
+  "powershellDetection.starts",
+  "preventSleep.helper",
+  "processSweepWindows.consolesOf", "processSweepWindows.stopHeld",
+  "procKernel.launch",
+  "profileCarry.handToOldLauncher", "profileCarry.prepare",
+  "promptEditor.inTerminal",
+  "providerKeyCommand.runCommandSync",
+  "pullBack.fetchRunnerBundle", "pullBack.follows", "pullBack.gitRaw", "pullBack.pullBack", "pullBack.restAt",
+  "pythonProject.probeInterpreter",
+  "pythonTests.probePytest",
+  "reach.run",
+  "readImageProcess.readApart",
+  "readOnlyLspLaunch.bwrapSupportsDisableUserns", "readOnlyLspLaunch.probe", "readOnlyLspLaunch.startOnSnapshot", "readOnlyLspLaunch.startReadOnly",
+  "readyShell.asked", "readyShell.begins",
+  "removal.answerOf", "removal.programGoes",
+  "relayMux.openRelayMux",
+  "renderTui.capture",
+  "rental.proven",
+  "repositorySigns.asked",
+  "requestContext.gitOutcome",
+  "restart.spawnSuccessorDaemon",
+  "ropeLane.ropeChanges",
+  "rpcChild.start", "rpcChild.startProgram",
+  "ruffLane.readVersion",
+  "runnerFollow.followRemoteLog",
+  "runnerLease.closeBox",
+  "runnerSession.followRunner",
+  "runnerSync.committedRepo", "runnerSync.configured", "runnerSync.snapshot", "runnerSync.syncMore",
+  "runtimeProtection.launchAgentReason",
+  "screenWatch.opened",
+  "serviceHost.served",
+  "serviceManager.withPortHolder",
+  "setupInstall.brewListing", "setupInstall.findOllamaInstall", "setupInstall.runInstall",
+  "setupIo.runSetupCommand",
+  "setupStart.startServer",
+  "sharedMachine.branchSent", "sharedMachine.headOf",
+  "sharedServer.joined",
+  "shellCompletion.getShellCompletions",
+  "shellRecord.startedBashVersion",
+  "shellSnapshot.runBounded",
+  "shutIn.run",
+  "sleepWatch.held", "sleepWatch.onLinux",
+  "spawnArgs.readGitSync",
+  "spawnPlan.runInherited",
+  "splashCore.gitTail",
+  "sshSend.probeRemoteSizes", "sshSend.sendLarge", "sshSend.sendSecretOverSsh", "sshSend.sendSmall", "sshSend.verifyRemoteChecksums",
+  "textreader.languages", "textreader.recognise",
+  "theirStore.fromKeychain", "theirStore.unprotected", "theirStore.write",
+  "transcriberEngine.launch", "transcriberEngine.launchRecorder",
+  "TranscriptNameplate.accountAsked",
+  "tsNative.open",
+  "tuneDoor.install", "tuneDoor.tuneDoor",
+  "unknownFolders.askedTop",
+  "update.daemonOfProfile",
+  "updateService.layMissingTools", "updateService.layTools",
+  "userinfo.said",
+  "verificationState.gitText",
+  "weightsSource.downloadPrivateRepoForRental", "weightsSource.removeToken",
+  "windowsHost.pathThere",
+  "worker.loadWeights", "worker.remoteLogTail", "worker.setupRun", "worker.sshTarget",
+  "worktree.createTmuxSessionForWorktree", "worktree.ignoredEntriesOf", "worktree.isTmuxAvailable", "worktree.runTmuxSync",
+  "worktreeClone.clonefileBatch", "worktreeClone.cpTree", "worktreeClone.discardSetAside", "worktreeClone.machineCpTakesReflink", "worktreeClone.reflinkFile",
+  "worktreeGit.runProgram",
+  "worktreePaths.getWorktreePaths",
+  "worktreePathsPortable.getWorktreePathsPortable",
+  "worktrees.tryGitAsync",
+  "dotnetServer.runtimesOf", "dotnetServer.restored",
+  "wishes.built", "wishTrial.said", "wishTrial.shuts", "wishVerb.followed", "wishVerb.startsBefore", "windowStep.movesChats", "windowStep.waits",
+]
+
+sealed type Judged = { argv: string[], line: string, cwd: string | null } for shell.run, shell.start, shell.detach except OWN_STARTS
+
+function wardRefusal(tool: string, input: json.Value, use: tool.Use): string | null uses files, shell, screen, clock, random, secrets, network {
+  const sessionId = processState.getSessionId()
+  const context = permissionDoor.toolPermissionContext()
+  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, use.seat == "" ? null : use.seat), { tool, input, callId: uuid.randomUUID(), seat: use.seat, offeredTools: use.offered, operatorAllows: permissionSetup.exactOperatorAllows(context), asksAnswerable: runtimePosture.canAnswerAsks() })
+  for (const note of judgement.notes) {
+    guards.noted(use.seat == "" ? sessionId : use.seat, note)
+  }
+  return judgement.refused ? judgement.reason : null
+}
+
+function heard(use: tool.Use, commands: bashPermissions.StartedCommand[]) uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  const call = toolHooks.openCall(use.seat, use.id)
+  if (call == null) {
+    fail tools.Refused { why: prompts.HOOKS_CALL_OVER }
+  }
+  const left = commands.filter(one => !call.commands.includes(one.command))
+  for (const one of toolList.startsOf(call.tool).kind == "resolved" ? [] : left) {
+    const warded = wardRefusal(startedCommands.shellTool(), { kind: "map", map: { command: one.command } }, use)
+    if (warded == null) {
+      continue
+    }
+    fail tools.Refused { why: warded }
+  }
+  if (left.length > 0) {
+    toolHooks.judgeCommands(call, use, left)
+  }
+}
+
+function words(argv: string[], cwd: string | null): bashPermissions.StartedCommand {
+  return { command: bashAst.shellCommandText(argv), cwd }
+}
+
+function program(use: tool.Use, argv: string[], cwd: string | null): Judged uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  const asked = words(argv, cwd)
+  heard(use, [asked])
+  return { argv, line: asked.command, cwd }
+}
+
+function keeps(argv: string[], all: string[]): bool {
+  let at = 0
+  for (const word of all) {
+    if (at < argv.length && argv[at] == word) {
+      at += 1
+    }
+  }
+  return at == argv.length
+}
+
+function withOwnWords(judged: Judged, all: string[]): Judged
+  requires keeps(judged.argv, all)
+{
+  return { ...judged, argv: all }
+}
+
+function inOwnRunner(judged: Judged, instead: string[], runner: string[], words: string[]): Judged
+  requires judged.argv.slice(1, 1 + instead.length).join("\n") == instead.join("\n")
+{
+  const asked = judged.argv.slice(1 + instead.length)
+  return { ...judged, argv: [judged.argv[0], ...runner, ...(words.length > 0 ? words : asked)] }
+}
+
+function located(judged: Judged, env: Map<string, string>): Judged uses files {
+  return { ...judged, argv: [programs.programPath(judged.argv[0], env), ...judged.argv.slice(1)] }
+}
+
+function line(use: tool.Use, command: string, cwd: string | null): Judged uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  heard(use, [{ command, cwd }])
+  return { argv: [], line: command, cwd }
+}
+
+function confined(use: tool.Use, command: string, before: string, whole: string) uses files, shell, clock, random, screen, network, secrets fails tools.Refused
+  requires whole.endsWith(shellQuote.quote(["-c", `${before}${command}`]))
+{
+  heard(use, [{ command, cwd: null }])
+  toolHooks.sameCommand(use.seat, use.id, whole)
+}
+
+function own(argv: string[]): Judged from checkCommand, copyeditHost, engineServe, ggufRecover, ggufServer, hostJobs {
+  return { argv, line: bashAst.shellCommandText(argv), cwd: null }
+}

@@ -21,6 +21,14 @@ door function moved(sessionId: string, state: recordState.RowState): recordState
   return previous
 }
 
+door function ring(fields: Map<string, json.Value>, scope: sessionHooks.HookScope) uses files, shell, clock, random, screen, network, secrets {
+  jobs.kept(spawn rung(fields, scope))
+}
+
+function rung(fields: Map<string, json.Value>, scope: sessionHooks.HookScope): int uses files, shell, clock, random, screen, network, secrets {
+  return hookFire.fireHooks("session.state", fields, { scope, budgetMs: 0, permissionMode: "" }).outcomes.length
+}
+
 function detailOf(rec: concourseRecord.ConcourseWorkerRecordV1, state: recordState.RowState, alive: bool): string | null {
   const crash = rec.crash
   if (crash != null && state == "needs-you") {
@@ -45,7 +53,7 @@ function observeSessionStates(workers: Map<string, concourseRecord.ConcourseWork
       continue
     }
     const pid = rec.pid
-    const alive = pid != null && ownerWatch.isProcessAlive(pid)
+    const alive = pid != null && pidAlive.pidAlive(pid)
     const state = recordState.concourseRecordState(rec, { needsYou: rec.crash != null || asking(rec.sessionId), alive })
     const previous = moved(rec.sessionId, state)
     if (previous == null || !contract.SESSION_STATE_HOOK_STATES.includes(state)) {
@@ -64,7 +72,7 @@ function observeSessionStates(workers: Map<string, concourseRecord.ConcourseWork
     }
     fields.set("workspace", { kind: "string", string: rec.workspaceId })
     fields.set("model", { kind: "string", string: rec.modelKey })
-    hookFire.fireHooks("session.state", fields, { scope: { sessionId: rec.sessionId, crewmateId: "", cwd: rec.workspaceId }, budgetMs: 0, permissionMode: "" })
+    ring(fields, { sessionId: rec.sessionId, crewmateId: "", cwd: rec.workspaceId })
   }
 }
 

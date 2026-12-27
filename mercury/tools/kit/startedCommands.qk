@@ -1,0 +1,57 @@
+type Starts =
+  | { kind: "nothing" }
+  | { kind: "own" }
+  | { kind: "line" }
+  | { kind: "named", of: ((given: json.Value, seat: string) => bashPermissions.StartedCommand[] uses files, shell), card?: ((given: json.Value) => string | null) }
+  | { kind: "resolved", of: ((given: json.Value, seat: string) => bashPermissions.StartedCommand[] uses files, shell) }
+
+const NOTHING: Starts = { kind: "nothing" }
+const OWN: Starts = { kind: "own" }
+const LINE: Starts = { kind: "line" }
+
+function shellTool(): string uses files, shell {
+  return windowsShellRoad.bashToolAvailable() ? "Bash" : "PowerShell"
+}
+
+function by(starts: Starts, given: json.Value, seat: string): bashPermissions.StartedCommand[] uses files, shell {
+  if (starts.kind == "named" || starts.kind == "resolved") {
+    return starts.of(given, seat)
+  }
+  const command = starts.kind == "nothing" ? "" : wirecore.text(given, "command")
+  const cwd = wirecore.at(given, "cwd")
+  return command == "" ? [] : [{ command, cwd: cwd != null && cwd.kind == "string" ? cwd.string : null }]
+}
+
+function apart(tool: string, given: json.Value, seat: string): bashPermissions.StartedCommand[] uses files, shell {
+  const starts = toolList.startsOf(tool)
+  return starts.kind == "named" || starts.kind == "resolved" ? starts.of(given, seat) : []
+}
+
+function cardText(tool: string, given: json.Value): string | null uses files, shell {
+  const starts = toolList.startsOf(tool)
+  if (starts.kind == "resolved") {
+    return null
+  }
+  const card = starts.kind == "named" ? starts.card : null
+  return card == null ? textOf(tool, given, "") : card(given)
+}
+
+function textOf(tool: string, given: json.Value, seat: string): string | null uses files, shell {
+  const commands = by(toolList.startsOf(tool), given, seat)
+  return commands.length == 0 ? null : commands.map(one => one.command).join("\n")
+}
+
+const WILL_RUN = " \u{2014} will run: "
+const FIRST = "' first: "
+
+function willRun(command: string): string {
+  return `${WILL_RUN}${command}`
+}
+
+function runsTask(label: string, command: string): string {
+  return ` \u{2014} runs preLaunchTask '${label}${FIRST}${command}`
+}
+
+function namesCommand(reason: string): bool {
+  return reason.includes(WILL_RUN) || reason.includes(FIRST)
+}

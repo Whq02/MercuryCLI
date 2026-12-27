@@ -1,19 +1,27 @@
+function summaryHint(c: useComposerState.Composer, facts: useComposerState.Facts): string {
+  const rung = facts.viewedLive == null ? escRung.escRungOf(facts.busy, facts.waiting, false, false) : facts.viewedLive ? "in-flight" : "idle"
+  return compactModeChip.compactSummaryHint(c.workFocus == "summary", c.vim.enabled && c.vim.mode == "INSERT", facts.escapeOwned ? "" : escRung.escRungHint(rung), facts.strip)
+}
+
+function summaryNotice(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int, muted: int): string {
+  const hint = facts.wayBack ? summaryHint(c, facts) : ""
+  return Notifications.noticeRow(c.notifications.current, max(0, columns - (hint == "" ? 0 : wrap.width(hint) + 2)), muted)
+}
+
 function CompactWorkSummary(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int): string {
   const tokens = useMercuryTokens.tokens()
-  const current = c.notifications.current
-  const noticeText = Notifications.noticeRowText(current)
-  const rung = facts.viewedLive == null ? escRung.escRungOf(facts.busy, facts.waiting, false, false) : facts.viewedLive ? "in-flight" : "idle"
+  const noticeText = summaryNotice(c, facts, columns, tokens.textMuted)
   const focused = c.workFocus == "summary"
   const wayBackStays = noticeText != "" && facts.wayBack
-  const hint = noticeText != "" && !wayBackStays ? "" : compactModeChip.compactSummaryHint(focused, c.vim.enabled && c.vim.mode == "INSERT", facts.escapeOwned ? "" : escRung.escRungHint(rung), facts.strip)
-  const hintWidth = hint == "" ? 0 : glyphs.displayWidth(hint) + 1
-  const room = max(0, columns - hintWidth - (wayBackStays && hint != "" ? 1 : 0))
+  const hint = noticeText != "" && !wayBackStays ? "" : summaryHint(c, facts)
+  const hintWidth = hint == "" ? 0 : wrap.width(hint) + 1
+  const room = max(0, columns - hintWidth)
   const left = noticeText != ""
-    ? Notifications.NoticeWords(false, noticeText, Notifications.noticeRowWayOut(current), Notifications.noticeRowDetail(current), room, tokens.textMuted)
+    ? noticeText
     : style.paint(glyphs.truncateToWidth(useFocusedWork.compactWorkSummaryText(useFocusedWork.compactWorkCounts(facts.seats), room), room), focused ? { ...color.ink(tokens.textPrimary), bold: true, bg: { kind: "rgb", value: tokens.selectionBand } } : color.ink(tokens.textMuted))
   if (hint == "") {
     return left
   }
-  const gap = max(wayBackStays ? 2 : 1, columns - glyphs.displayWidth(left) - glyphs.displayWidth(hint))
+  const gap = max(wayBackStays ? 2 : 1, columns - wrap.width(left) - wrap.width(hint))
   return left + repeat(" ", gap).join("") + color.paint(hint, focused ? tokens.textSecondary : tokens.textMuted)
 }

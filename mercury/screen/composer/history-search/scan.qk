@@ -1,11 +1,12 @@
 type Scanned = { search: useHistorySearch.HistorySearch, match: configSchema.HistoryEntry | null }
 
-function scanOf(s: useHistorySearch.HistorySearch, query: string, continueScan: bool): Scanned {
+function scanOf(s: useHistorySearch.HistorySearch, query: string, continueScan: bool): Scanned uses files, clock {
   let seen: string[] = continueScan ? s.seen : []
-  const found = promptHistory.findInCorpus(query, continueScan ? s.scanned : 0, seen)
-  if (found == null) {
-    return { search: { ...s, seen, scanned: promptHistory.corpusSize(), failed: true }, match: null }
+  const found = promptHistory.find(query, continueScan ? s.reach : promptHistory.NEWEST, seen)
+  const entry = found.entry
+  if (entry == null) {
+    return { search: { ...s, seen, reach: found.reach, failed: true }, match: null }
   }
-  seen.push(found.entry.display)
-  return { search: { ...s, seen, scanned: found.scanned, match: found.entry, failed: false }, match: found.entry }
+  seen.push(entry.display)
+  return { search: { ...s, seen, reach: found.reach, match: entry, failed: false }, match: entry }
 }

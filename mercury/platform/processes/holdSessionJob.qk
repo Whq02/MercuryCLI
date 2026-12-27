@@ -1,7 +1,7 @@
 const SELF = 0
 
 function holdSessionJob(): string | null uses files, shell, clock, random {
-  const home = envUtils.getMercuryHome() ?? ""
+  const home = settings.home() ?? ""
   folders.make(home) catch {}
   const name = sessionJobName.newSessionJobName()
   const made = windowsJobs.jobCreate(name, false)
@@ -15,7 +15,7 @@ function holdSessionJob(): string | null uses files, shell, clock, random {
   }
   sessionJobName.noteOwnSessionJob(name)
   const program = shell.program()
-  shell.detach([program, sessionJobName.HOLD_SESSION_JOB, name], { cwd: paths.dirname(filesPath.style(), program), env: shell.environ() }) catch {
+  shell.detach([program, sessionJobName.HOLD_SESSION_JOB, name], { cwd: paths.dirname(filesPath.style(), program), env: { SystemRoot: shell.env("SystemRoot") ?? "C:\\Windows" } }) catch {
     return `the process that keeps the job's name did not start (${program})`
   }
   return null
@@ -24,7 +24,7 @@ function holdSessionJob(): string | null uses files, shell, clock, random {
 function endWithWaiters(waitedBy: string): bool uses files, shell, clock, random, screen {
   let waiters: int[] = []
   for (const entry of waitedBy.split(";")) {
-    const pid = entry == "parent" ? windowsJobs.parentPid() : int(entry)
+    const pid = entry == "parent" ? shell.process(shell.self())?.parent : int(entry)
     if (pid == null || !(pid > 0) || waiters.includes(pid)) {
       continue
     }

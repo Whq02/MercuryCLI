@@ -11,7 +11,7 @@ type Sub =
   | { kind: "add-input", behavior: permissions.PermissionBehavior, field: input.Input }
   | { kind: "add-destination", ruleValues: permissions.PermissionRuleValue[], behavior: permissions.PermissionBehavior, choice: Select.State }
 
-type State = { tab: int, sub: Sub | null, searchMode: bool, query: input.Input, headerFocused: bool, list: Select.State, changeLog: string[], destinations: optionMap.SelectOption[] }
+type State = { tab: int, sub: Sub | null, searchMode: bool, query: input.Input, headerFocused: bool, list: Select.State, changeLog: string[], destinations: optionMap.SelectOption[], granted: string[] }
 
 type Pressed = { state: State | null, order: string }
 
@@ -54,8 +54,14 @@ function sortedRulesFor(context: permissions.ToolPermissionContext, behavior: pe
   })
 }
 
+function withGrants(context: permissions.ToolPermissionContext, granted: string[]): permissions.ToolPermissionContext {
+  let allowed = context.alwaysAllowRules
+  allowed.set("session", granted)
+  return { ...context, alwaysAllowRules: allowed }
+}
+
 function filtered(s: State): permissions.PermissionRule[] {
-  const sorted = sortedRulesFor(permissionDoor.toolPermissionContext(), BEHAVIORS[s.tab])
+  const sorted = sortedRulesFor(withGrants(permissionDoor.toolPermissionContext(), s.granted), BEHAVIORS[s.tab])
   const query = s.query.text.toLowerCase()
   return query == "" ? sorted : sorted.filter(rule => spelling(rule).toLowerCase().includes(query))
 }
@@ -73,8 +79,8 @@ function listFor(s: State, focus: string | null): Select.State {
   return Select.start(options, min(10, max(1, options.length)), null, focus)
 }
 
-function opened(destinations: optionMap.SelectOption[]): State {
-  const blank: State = { tab: 0, sub: null, searchMode: false, query: input.create(history.create(0)), headerFocused: true, list: Select.start([], 1, null, null), changeLog: [], destinations }
+function opened(destinations: optionMap.SelectOption[], granted: string[]): State {
+  const blank: State = { tab: 0, sub: null, searchMode: false, query: input.create(history.create(0)), headerFocused: true, list: Select.start([], 1, null, null), changeLog: [], destinations, granted }
   return { ...blank, list: listFor(blank, null) }
 }
 
@@ -206,7 +212,8 @@ function deleted(s: State, failure: string): State {
   }
   const adj = behaviorAdjective(sub.rule.ruleBehavior)
   const said = style.paint(spelling(sub.rule), { ...style.plain(), bold: true })
-  const closed = { ...s, sub: null, headerFocused: true, changeLog: [...s.changeLog, failure == "" ? `Deleted ${adj} rule ${said}` : `the ${sub.rule.ruleBehavior} rule for ${sub.rule.ruleValue.toolName} could not be deleted: ${failure}`] }
+  const granted = failure == "" && sub.rule.source == "session" ? s.granted.filter(rule => rule != spelling(sub.rule)) : s.granted
+  const closed = { ...s, granted, sub: null, headerFocused: true, changeLog: [...s.changeLog, failure == "" ? `Deleted ${adj} rule ${said}` : `the ${sub.rule.ruleBehavior} rule for ${sub.rule.ruleValue.toolName} could not be deleted: ${failure}`] }
   return { ...closed, list: listFor(closed, sub.nextFocus == "" ? null : sub.nextFocus) }
 }
 

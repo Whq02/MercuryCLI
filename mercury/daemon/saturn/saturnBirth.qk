@@ -3,7 +3,6 @@ type BirthDispatchRequest = {
   prompt: string,
   workspaceDir: string,
   modelKey?: string,
-  modelSignOuts?: int,
   effort?: string,
   title?: string,
   by?: string
@@ -14,7 +13,6 @@ type BirthDispatchAnswer = { ok: bool, sessionId?: string, workspaceId?: string,
 type BirthAdmitRequest = {
   workspaceDir: string,
   modelKey?: string,
-  modelSignOuts?: int,
   effort?: string,
   title?: string,
   birthKey: string
@@ -29,12 +27,11 @@ type SaturnBirthDoorsV1 = {
 
 function birth(doors: SaturnBirthDoorsV1, spec: saturn.SaturnBirthSpecV1, opts: saturnTicker.BirthOpts): saturnTicker.SaturnEffect uses files, shell, screen, network, clock, random, secrets {
   const birthKey = `saturn-birth-${opts.owner}-${opts.run}`
-  const signOuts = spec.modelSignOuts ?? 0
   let sessionId = ""
   let workspaceId = ""
   const opening = spec.opening
   if (opening != null) {
-    const r = doors.dispatch({ clientMessageId: birthKey, prompt: opening, workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, modelSignOuts: signOuts, effort: spec.effort, title: spec.title, by: opts.by })
+    const r = doors.dispatch({ clientMessageId: birthKey, prompt: opening, workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, effort: spec.effort, title: spec.title, by: opts.by })
     const born = r.sessionId
     if (!r.ok || born == null) {
       return { ok: false, detail: r.error ?? "the dispatch door refused" }
@@ -42,7 +39,7 @@ function birth(doors: SaturnBirthDoorsV1, spec: saturn.SaturnBirthSpecV1, opts: 
     sessionId = born
     workspaceId = r.workspaceId ?? spec.workspaceDir
   } else {
-    const r = doors.admit({ workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, modelSignOuts: signOuts, effort: spec.effort, title: spec.title, birthKey })
+    const r = doors.admit({ workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, effort: spec.effort, title: spec.title, birthKey })
     if (!r.ok) {
       return { ok: false, detail: r.error ?? "the admission door refused" }
     }

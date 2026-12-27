@@ -9,13 +9,13 @@ type CrewSeat = {
   selector: string, input: int, output: int, spent: int, costUSD: float, unpriced: int, phase: crewmateWait.CrewmateWaitV1 | null, reason: string, wait: string, next: string, description: string, recent?: renderToolActivity.ToolActivity[], lastDoing?: string, toolUseId?: string
 }
 
-type RunKind = "shell" | "monitor" | "run"
+type RunKind = "shell" | "service" | "monitor" | "run"
 
 type RunRow = { id: string, title: string, status: string, kind: RunKind, startedAtMs: int }
 
 type CrewRow = { id: string, label: string, status: string, facts: crewFacts.CrewmateFacts }
 
-type CrewEntry = { kind: "task", row: CrewRow }
+type CrewEntry = { row: CrewRow }
 
 type GlanceReads = {
   sessionModel: string,
@@ -49,7 +49,7 @@ type LanesInput = {
   mainChatTaskId: string | null,
   tasks: RunRow[],
   roster: connectorTypes.WorkRowV1[],
-  lastSentPrompt: string | null,
+  workbenchRows: string[] | null,
   recent: transcriptEntries.SessionListing[] | null,
   filesOff: bool,
   filesFolder: string,

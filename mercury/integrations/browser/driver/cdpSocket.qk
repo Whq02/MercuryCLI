@@ -19,7 +19,7 @@ function open(port: int, path: string, limitMs: int): Wire uses network, clock, 
   const key = wirebase64.encode(random.bytes(16))
   const ask = `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`
   try {
-    network.send(fd, ask.bytes(), limitMs)
+    network.sendText(fd, ask, limitMs)
     let head = ""
     while (head.indexOf("\r\n\r\n") < 0) {
       const left = began + limitMs - clock.awake()
@@ -27,12 +27,12 @@ function open(port: int, path: string, limitMs: int): Wire uses network, clock, 
         network.close(fd)
         return closed(prompts.browserSocketTimedOut(port))
       }
-      const got = network.receive(fd, 65536, left)
-      if (got.length == 0) {
+      const got = network.receiveText(fd, 65536, left)
+      if (got == "") {
         network.close(fd)
         return closed(prompts.BROWSER_SOCKET_HANG_UP)
       }
-      head += String.fromCharCode(...got)
+      head += got
     }
     const end = head.indexOf("\r\n\r\n")
     const answer = head.slice(0, end)
@@ -123,12 +123,12 @@ function poll(mut w: Wire, until: clock.Awake): string[] uses network, clock, ra
       return found
     }
     try {
-      const got = network.receive(w.fd, READ, left)
-      if (got.length == 0) {
+      const got = network.receiveText(w.fd, READ, left)
+      if (got == "") {
         gone(w)
         return found
       }
-      w.parts.push(String.fromCharCode(...got))
+      w.parts.push(got)
       w.arrived += got.length
       found = frames(w)
     } catch (e: network.TimedOut) {

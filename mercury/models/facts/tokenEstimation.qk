@@ -5,8 +5,6 @@ const COUNT_SOURCE = "count_tokens"
 
 type CountMessages = { wire: string, thinking: bool, turns: dialog.Turn[] }
 
-type Counted = { tokens: int | null, fault: dialog.Fault | null }
-
 type ProbeCall = { model: string, effort: string | null }
 
 function firstPartyCountApplies(own: route.Target | null): bool {
@@ -21,7 +19,7 @@ function countProbeCall(own: route.Target): ProbeCall uses files, shell, secrets
 function refusalWords(fault: dialog.Fault): string {
   const status = fault.status ?? 0
   const head = status > 0 ? `HTTP ${status}` : "no status"
-  const message = fault.message.split("\n").join(" ").trim().slice(0, 200)
+  const message = utf8.slice(fault.message.split("\n").join(" ").trim(), 0, 200)
   return message == "" ? head : `${head}: ${message}`
 }
 
@@ -90,13 +88,13 @@ function stepped(road: string, fault: dialog.Fault, mut ladder: busyRetry.BusyRe
     debugLog.logForDebugging(`${road}: ${refusalWords(fault)} \u{2014} not retried: ${refusal}; the caller keeps its estimate`, "warn")
     return false
   }
-  const step = busyRetry.nextBusyRetry(ladder, asked ?? -1, clock.now(), withRetry.spread())
+  const step = busyRetry.nextBusyRetry(ladder, fault, asked ?? -1, clock.now(), withRetry.spread())
   if (step == null) {
     const retries = ladder.waitsMs.length
     debugLog.logForDebugging(`${road}: ${refusalWords(fault)} \u{2014} the count's ${recoveryBudget.retrySeconds(ladder.budgetMs, "wait")} retry budget is spent after ${retries} retr${retries == 1 ? "y" : "ies"}${askedWords}; the caller keeps its estimate`, "warn")
     return false
   }
-  debugLog.logForDebugging(`${road}: ${refusalWords(fault)} \u{2014} waiting ${recoveryBudget.retrySeconds(step.waitMs, "wait")} before retry ${step.attempt} of ${step.total}${askedWords}`, "warn")
+  debugLog.logForDebugging(`${road}: ${refusalWords(fault)} \u{2014} waiting ${recoveryBudget.retrySeconds(step.waitMs, "wait")} before retry ${step.attempt}${askedWords}`, "warn")
   clock.sleep(step.waitMs)
   return true
 }
@@ -123,7 +121,7 @@ function ofTurns(history: dialog.Turn[]): CountMessages | null {
       gap = ","
       for (let i = 0; i < turn.parts.length; i += 1) {
         out.push(i == 0 ? "" : ",")
-        if (!anthropic.wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", "", "", out)) {
+        if (!anthropic.wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", "", anthropic.UNDECLARED, out)) {
           return null
         }
       }

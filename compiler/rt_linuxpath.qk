@@ -9,6 +9,38 @@ function writeIn(h: block, root: text, relative: text, text: text, exclusive: bo
   return rt_safeopen.write(h, 1, root, relative, text, exclusive)
 }
 
+function base(path: text): int {
+  return rt_safeopen.base(path)
+}
+
+function atPlace(h: block, path: text): int {
+  return rt_safeopen.atPlace(h, 1, path)
+}
+
+function turnAt(h: block, path: text): int {
+  return rt_safeopen.turnAt(h, 1, path)
+}
+
+function exchange(h: block, path: text, was: text, now: text, asked: number, inPlace: bool): int {
+  return rt_safeopen.exchange(h, 1, path, was, now, asked, inPlace)
+}
+
+function move(h: block, from: text, to: text): int {
+  return rt_safeopen.move(h, 1, from, to)
+}
+
+function stands(h: block, fd: handle, temp: block, path: block): int {
+  const closed = rt_os.close(fd)
+  if (closed < 0) {
+    return closed
+  }
+  return rt_os.traded(temp, path) == 0 ? rt_os.remove(h, temp) : rt_os.rename(h, temp, path)
+}
+
+function renewed(h: block, path: block, from: block, size: number): bool {
+  return false
+}
+
 function listIn(h: block, root: text, relative: text): int {
   return rt_safeopen.list(h, 1, root, relative)
 }
@@ -65,21 +97,20 @@ function fetch(h: block, dir: handle, path: block, cut: number, most: number, gu
   return rt_safeopen.fetch(h, 1, dir, path + cut, most, data)
 }
 
-function stopRead(h: block, handle: handle, stop: slot): int {
-  store(stop, 1)
-  return 0
+function stopRead(data: block) {
+  store(data + rt_job.READ_STOP, 1)
 }
 
 function abroad(h: block, path: text, whole: bool): bool {
   return rt_safeopen.abroad(h, 1, path, whole)
 }
 
-function special(h: block, path: text): int {
-  return rt_safeopen.special(h, 1, path + layout.TEXT)
+function cloneFolder(h: block, from: text, to: text): int {
+  return 0
 }
 
-function stands(h: block, path: text): bool {
-  return rt_safeopen.stands(h, 1, path + layout.TEXT)
+function special(h: block, path: text): int {
+  return rt_safeopen.special(h, 1, path + layout.TEXT)
 }
 
 function known(h: block) {
@@ -88,6 +119,14 @@ function known(h: block) {
 
 function lend(from: block, to: block) {
   rt_safeopen.lend(from, to)
+}
+
+function agrees(from: block, to: block): bool {
+  return rt_safeopen.agrees(from, to)
+}
+
+function owned(h: block, fd: handle, path: text) {
+  rt_safeopen.owned(h, 1, fd, rt_safeopen.LINUX_HERE, path + layout.TEXT)
 }
 
 function through(h: block, path: text): int {

@@ -6,26 +6,6 @@ const FILESYSTEM_PROVIDER = regex.compile("^(?:[\\w.]+\\\\)?filesystem::", "i")
 const DRIVE_RELATIVE = regex.compile("^[A-Za-z]:(?![\\\\/])", "")
 const TRAILING_DOTS = regex.compile("[ .]+$", "")
 
-function posixNormalise(path: string): string {
-  const absolute = path.startsWith("/")
-  let out: string[] = []
-  for (const segment of path.split("/")) {
-    if (segment == "" || segment == ".") {
-      continue
-    }
-    if (segment == "..") {
-      if (out.length > 0 && out[out.length - 1] != "..") {
-        out.pop()
-      } else if (!absolute) {
-        out.push("..")
-      }
-    } else {
-      out.push(segment)
-    }
-  }
-  return (absolute ? "/" : "") + out.join("/")
-}
-
 function baseName(path: string): string {
   const parts = path.split("/").filter(part => part != "")
   return parts.length == 0 ? "" : parts[parts.length - 1]
@@ -53,7 +33,7 @@ function resolveEscapingPath(normalised: string, shellCwd: string): string | nul
   const cwd = shellCwd.toLowerCase().split("\\").join("/")
   const head = regex.find(DRIVE_HEAD, cwd, 0)
   const drive = head == null ? "" : cwd.slice(head.start, head.end)
-  const resolved = posixNormalise(normalised.startsWith("../") ? `${cwd}/${normalised}` : normalised.startsWith("/") ? `${drive}${normalised}` : normalised)
+  const resolved = layers.collapseDots(normalised.startsWith("../") ? `${cwd}/${normalised}` : normalised.startsWith("/") ? `${drive}${normalised}` : normalised)
   if (resolved == cwd) {
     return "."
   }
@@ -99,7 +79,7 @@ function normalizePsPath(arg: string): string {
     const stripped = regex.replace(TRAILING_DOTS, seg, "")
     return stripped == "" ? "." : stripped
   }).join("/")
-  s = posixNormalise(s)
+  s = layers.collapseDots(s)
   return (s.startsWith("./") ? s.slice(2) : s).toLowerCase()
 }
 

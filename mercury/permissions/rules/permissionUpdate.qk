@@ -1,11 +1,3 @@
-function ruleString(value: permissions.PermissionRuleValue): string {
-  return permissionRuleParser.permissionRuleValueToString(value)
-}
-
-function ruleMapOf(context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior): Map<string, string[]> {
-  return permissions.rulesOf(context, behavior)
-}
-
 function withRuleMap(context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior, map: Map<string, string[]>): permissions.ToolPermissionContext {
   switch (behavior) {
     case "allow":
@@ -25,7 +17,7 @@ function stampReasons(mut next: permissions.ToolPermissionContext, destination: 
     }
     let reasons = next.ruleReasons ?? new Map()
     let forSource = reasons.get(destination) ?? new Map()
-    forSource.set(ruleString(rule), reason)
+    forSource.set(permissionRuleParser.permissionRuleValueToString(rule), reason)
     reasons.set(destination, forSource)
     next.ruleReasons = reasons
   }
@@ -56,8 +48,8 @@ function dropReasons(mut next: permissions.ToolPermissionContext, destination: s
 function applyPermissionUpdate(context: permissions.ToolPermissionContext, update: permissions.PermissionUpdate, road: modeTransitions.ModeTransitionRoad): permissions.ToolPermissionContext uses files, shell, clock, random, screen {
   switch (update.type) {
     case "addRules": {
-      let map = ruleMapOf(context, update.behavior)
-      const serialized = update.rules.map(ruleString)
+      let map = permissions.rulesOf(context, update.behavior)
+      const serialized = update.rules.map(permissionRuleParser.permissionRuleValueToString)
       map.set(update.destination, (map.get(update.destination) ?? []).concat(serialized))
       let next = withRuleMap(context, update.behavior, map)
       stampReasons(next, update.destination, update.rules)
@@ -65,9 +57,9 @@ function applyPermissionUpdate(context: permissions.ToolPermissionContext, updat
       return next
     }
     case "replaceRules": {
-      let map = ruleMapOf(context, update.behavior)
+      let map = permissions.rulesOf(context, update.behavior)
       const previous = map.get(update.destination) ?? []
-      const serialized = update.rules.map(ruleString)
+      const serialized = update.rules.map(permissionRuleParser.permissionRuleValueToString)
       map.set(update.destination, serialized)
       let next = withRuleMap(context, update.behavior, map)
       dropReasons(next, update.destination, previous)
@@ -76,8 +68,8 @@ function applyPermissionUpdate(context: permissions.ToolPermissionContext, updat
       return next
     }
     case "removeRules": {
-      let map = ruleMapOf(context, update.behavior)
-      const serialized = update.rules.map(ruleString)
+      let map = permissions.rulesOf(context, update.behavior)
+      const serialized = update.rules.map(permissionRuleParser.permissionRuleValueToString)
       map.set(update.destination, (map.get(update.destination) ?? []).filter(entry => !serialized.includes(entry)))
       let next = withRuleMap(context, update.behavior, map)
       dropReasons(next, update.destination, serialized)
@@ -121,20 +113,6 @@ function rawPermissionArray(base: Map<string, json.Value>, key: string): string[
   return out
 }
 
-function rawBaseOf(source: settingSources.EditableSettingSource): Map<string, json.Value> uses files, shell {
-  const path = settings.getSettingsWriteFilePathForSource(source)
-  if (path == null) {
-    return new Map()
-  }
-  let text: string | null = null
-  try {
-    text = files.read(path)
-  } catch (e: NotFound | Denied) {
-    text = null
-  }
-  return settings.settingsWriteBase(text) ?? new Map()
-}
-
 function editableDestination(destination: permissions.PermissionRuleSource): settingSources.EditableSettingSource | null {
   switch (destination) {
     case "userSettings", "projectSettings", "localSettings":
@@ -156,8 +134,8 @@ function guardrailsPatch(key: string, rules: string[]): Map<string, json.Value> 
   return patch
 }
 
-function writePartial(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): string uses files, shell, clock, random, screen {
-  const error = settings.updateSettingsByOperator(source, patch)
+function writePartial(source: settingSources.EditableSettingSource, change: (held: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock, random, screen {
+  const error = settings.changeSettingsByOperator(source, change)
   if (error != "") {
     debugLog.logForDebugging(`permission update not saved to ${source}: ${error} \u{2014} it applies for this session only`, "error")
   }
@@ -171,36 +149,40 @@ function persistPermissionUpdate(update: permissions.PermissionUpdate): string u
   }
   switch (update.type) {
     case "addRules": {
-      const serialized = update.rules.map(ruleString)
+      const serialized = update.rules.map(permissionRuleParser.permissionRuleValueToString)
       if (update.behavior == "allow") {
         lateAllowRules.noteAllowRulesGranted(source, serialized)
       }
-      let merged = rawPermissionArray(rawBaseOf(source), update.behavior)
-      for (const rule of serialized) {
-        if (!merged.includes(rule)) {
-          merged.push(rule)
+      const behavior = update.behavior
+      return writePartial(source, held => {
+        let merged = rawPermissionArray(held, behavior)
+        for (const rule of serialized) {
+          if (!merged.includes(rule)) {
+            merged.push(rule)
+          }
         }
-      }
-      return writePartial(source, guardrailsPatch(update.behavior, merged))
+        return guardrailsPatch(behavior, merged)
+      })
     }
     case "replaceRules": {
-      const serialized = update.rules.map(ruleString)
+      const serialized = update.rules.map(permissionRuleParser.permissionRuleValueToString)
       if (update.behavior == "allow") {
         lateAllowRules.noteAllowRulesGranted(source, serialized)
       }
-      return writePartial(source, guardrailsPatch(update.behavior, serialized))
+      const patch = guardrailsPatch(update.behavior, serialized)
+      return writePartial(source, _ => patch)
     }
     case "removeRules": {
-      const toRemove = update.rules.map(ruleString)
-      const remaining = rawPermissionArray(rawBaseOf(source), update.behavior).filter(entry => !toRemove.includes(ruleString(permissionRuleParser.permissionRuleValueFromString(entry))))
-      return writePartial(source, guardrailsPatch(update.behavior, remaining))
+      const toRemove = update.rules.map(permissionRuleParser.permissionRuleValueToString)
+      const behavior = update.behavior
+      return writePartial(source, held => guardrailsPatch(behavior, rawPermissionArray(held, behavior).filter(entry => !toRemove.includes(permissionRuleParser.permissionRuleValueToString(permissionRuleParser.permissionRuleValueFromString(entry))))))
     }
     case "setMode": {
       let guardrails: Map<string, json.Value> = new Map()
       guardrails.set("mode", update.mode)
       let patch: Map<string, json.Value> = new Map()
       patch.set("guardrails", { kind: "map", map: guardrails })
-      return writePartial(source, patch)
+      return writePartial(source, _ => patch)
     }
   }
 }
@@ -216,43 +198,17 @@ function persistPermissionUpdates(updates: permissions.PermissionUpdate[]): stri
   return firstError
 }
 
-function directoryRulePattern(dirPath: string): string | null {
-  const normalized = dirPath.split("\\").join("/")
-  if (normalized == "/") {
-    return null
-  }
-  if (normalized.length >= 3 && normalized[1] == ":" && normalized[2] == "/" && asciiLetter(normalized[0])) {
-    let rest = normalized.slice(3)
-    while (rest.endsWith("/")) {
-      rest = rest.slice(0, rest.length - 1)
-    }
-    if (rest == "") {
-      return null
-    }
-    return `//${normalized[0].toUpperCase()}/${rest}/**`
-  }
-  const prefixed = normalized.startsWith("/") ? `/${normalized}` : normalized
-  return `${prefixed}/**`
+function createReadRuleSuggestion(dirPath: string, destination: permissions.PermissionRuleSource): permissions.PermissionUpdate | null uses files {
+  return folderGrant("Read", dirPath, destination)
 }
 
-function asciiLetter(c: string): bool {
-  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+function createEditRuleSuggestion(dirPath: string, destination: permissions.PermissionRuleSource): permissions.PermissionUpdate | null uses files {
+  return folderGrant("Edit", dirPath, destination)
 }
 
-function createReadRuleSuggestion(dirPath: string, destination: permissions.PermissionRuleSource): permissions.PermissionUpdate | null {
-  const pattern = directoryRulePattern(dirPath)
-  if (pattern == null) {
-    return null
-  }
-  return { type: "addRules", rules: [{ toolName: "Read", ruleContent: pattern }], behavior: "allow", destination }
-}
-
-function createEditRuleSuggestion(dirPath: string, destination: permissions.PermissionRuleSource): permissions.PermissionUpdate | null {
-  const pattern = directoryRulePattern(dirPath)
-  if (pattern == null) {
-    return null
-  }
-  return { type: "addRules", rules: [{ toolName: "Edit", ruleContent: pattern }], behavior: "allow", destination }
+function folderGrant(toolName: string, dirPath: string, destination: permissions.PermissionRuleSource): permissions.PermissionUpdate | null uses files {
+  const pattern = filesystem.pathPattern(dirPath)
+  return pattern == null ? null : { type: "addRules", rules: [{ toolName, ruleContent: `${pattern}/**` }], behavior: "allow", destination }
 }
 
 function logUpdate(kind: string, destination: string, behavior: string, rules: string[]) uses files, shell, clock, random, screen {

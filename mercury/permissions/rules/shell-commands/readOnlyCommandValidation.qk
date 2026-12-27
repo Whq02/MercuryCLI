@@ -47,7 +47,7 @@ type ReadOnlyRule = {
   whole: regex.Regex | null
 }
 
-type ExternalCommandConfig = { safeFlags: Map<string, string>, regex: regex.Regex | null, respectsDoubleDash: bool, readsOnly: string }
+type ExternalCommandConfig = { safeFlags: Map<string, string>, respectsDoubleDash: bool, readsOnly: string }
 
 function bundlesListLetter(token: string): bool {
   return token.startsWith("-") && !token.startsWith("--") && token.length > 2 && !token.includes("=") && token.slice(1).includes("l")
@@ -604,7 +604,7 @@ function externalCommands(command: string): Map<string, ExternalCommandConfig> {
     if (table == null || one.words[0] != command) {
       continue
     }
-    configs.set(one.words.join(" "), { safeFlags: table, regex: one.whole, respectsDoubleDash: !one.dashDashIsAnOperand, readsOnly: one.readsOnly })
+    configs.set(one.words.join(" "), { safeFlags: table, respectsDoubleDash: !one.dashDashIsAnOperand, readsOnly: one.readsOnly })
   }
   return configs
 }

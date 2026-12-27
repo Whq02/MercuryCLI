@@ -13,7 +13,7 @@ type Flight = { key: string, wireModel: string, token: int, ceiling: int }
 
 type Recent = { key: string, at: int }
 
-type Due = { due: bool, why: string, remainingMs: int }
+type Due = { due: bool, remainingMs: int }
 
 let armed = false
 let settles = 0
@@ -114,7 +114,10 @@ door function tookFlight(token: int): bool {
 }
 
 door function cut(token: int): bool {
-  return token >= 0 && jobs.cancel(token)
+  if (token < 0) return false
+  const stopped = jobs.cancel(token)
+  jobs.release(token)
+  return stopped
 }
 
 door function heard(key: string, held: localWindow.LocalRunnerKnobs | null) {
@@ -391,25 +394,25 @@ function keepAlive(key: string, epoch: int): int uses files, shell, screen, netw
 
 function keepAliveTouchDue(entry: json.Value | null, knobs: localWindow.LocalRunnerKnobs, now: int, servedWindow: int | null): Due {
   if (entry == null) {
-    return { due: false, why: "the model is not loaded", remainingMs: 0 }
+    return { due: false, remainingMs: 0 }
   }
-  const stamp = localDiscovery.field(entry, "expires_at")
+  const stamp = wirecore.stated(wirecore.at(entry, "expires_at"))
   const expires = stamp == null ? null : dates.parse(stamp) catch {
     null
   }
   const remainingMs = expires == null ? 0 : expires - now
   if (expires == null || remainingMs <= 0) {
-    return { due: false, why: "the runner never expires", remainingMs }
+    return { due: false, remainingMs }
   }
   if (remainingMs > LOCAL_KEEP_ALIVE_HOLD_MS) {
-    return { due: false, why: `the server holds it longer (${(remainingMs + 30000) / 60000}m)`, remainingMs }
+    return { due: false, remainingMs }
   }
   const sessionWindow = knobs.numCtx ?? servedWindow
-  const loaded = localDiscovery.num(entry, "context_length")
+  const loaded = catalogueBody.positive(entry, "context_length")
   if (sessionWindow != null && loaded != null && loaded != sessionWindow) {
-    return { due: false, why: `the loaded runner's window (${loaded}) is not this session's (${sessionWindow})`, remainingMs }
+    return { due: false, remainingMs }
   }
-  return { due: true, why: "", remainingMs }
+  return { due: true, remainingMs }
 }
 
 function tick(key: string) uses files, shell, screen, network, clock, random, secrets {
@@ -427,7 +430,7 @@ function tick(key: string) uses files, shell, screen, network, clock, random, se
   }
   const root = serverRootOf(record)
   const ps = localDiscovery.answerOf(localDiscovery.askJson(`${root}/api/ps`, "GET", ""))
-  const entry = wirecore.list(ps, "models").find(each => localDiscovery.field(each, "model") == record.id || localDiscovery.field(each, "name") == record.id)
+  const entry = wirecore.list(ps, "models").find(each => wirecore.stated(wirecore.at(each, "model")) == record.id || wirecore.stated(wirecore.at(each, "name")) == record.id)
   const window = record.contextWindow
   const verdict = keepAliveTouchDue(entry, knobs, clock.now(), window != null && window.source == "served" ? window.tokens : null)
   if (!verdict.due) {

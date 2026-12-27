@@ -1,6 +1,6 @@
 type LimitWarningView = { provider: string, text: string, key?: string, claim?: string, observedAtMs?: int }
 
-type LimitWarningFacts = { view: LimitWarningView, windowKey: string, windowName: string, pct: int, tier?: int, resetsAtSeconds?: int }
+type LimitWarningFacts = { view: LimitWarningView, windowKey: string, windowName: string, pct: int, resetsAtSeconds?: int }
 
 function usageWarningNoticeText(text: string, pct: int): string {
   if (pct == 0) {
@@ -23,7 +23,6 @@ function warningFacts(provider: string, label: string, pct: int, windowKey: stri
     windowKey,
     windowName,
     pct,
-    tier,
     resetsAtSeconds
   }
 }
@@ -38,7 +37,7 @@ function anthropicWarning(limits: anthropicLimits.AnthropicLimits, now: int): Li
   if (limits.status == "rejected" || utilization == null || kind == null || (resets != null && resets * 1000 <= now)) {
     return null
   }
-  return warningFacts("anthropic", routeLaw.providerDisplayName("anthropic"), Math.floor(utilization * 100.0), kind, providerUsage.rateLimitWindowName(kind), resets, now)
+  return warningFacts("anthropic", routeLaw.providerDisplayName("anthropic"), usagePercent.whole(usagePercent.ofShare(utilization)), kind, providerUsage.rateLimitWindowName(kind), resets, now)
 }
 
 function withCarry(facts: LimitWarningFacts | null, carry: string | null): LimitWarningFacts | null {
@@ -46,10 +45,6 @@ function withCarry(facts: LimitWarningFacts | null, carry: string | null): Limit
     return facts
   }
   return { ...facts, view: { ...facts.view, text: `${facts.view.text}${itemGap.GAP}${carry}` } }
-}
-
-function flooredPct(window: providerUsage.UsageWindowView): int {
-  return Math.floor(Math.min(100.0, Math.max(0.0, window.usedPct ?? 0.0)))
 }
 
 function providerLimitWarningFacts(model: string, now: int): LimitWarningFacts | null uses files, shell, secrets, screen, clock, random {
@@ -67,7 +62,7 @@ function providerLimitWarningFacts(model: string, now: int): LimitWarningFacts |
   if (binding != null) {
     const claim = binding.claim
     const resets = binding.window.resetsAtMs
-    fromMeter = withCarry(warningFacts(view.provider, word, flooredPct(binding.window), claim ?? binding.window.key, claim != null ? providerUsage.rateLimitWindowName(claim) : binding.windowName, resets == null ? null : resets / 1000, now), carry)
+    fromMeter = withCarry(warningFacts(view.provider, word, usagePercent.whole(binding.window.usedPct ?? 0.0), claim ?? binding.window.key, claim != null ? providerUsage.rateLimitWindowName(claim) : binding.windowName, resets == null ? null : resets / 1000, now), carry)
   }
   if (view.provider != "anthropic") {
     return fromMeter

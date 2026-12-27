@@ -58,14 +58,6 @@ function namedKey(word: string): string | null {
   return null
 }
 
-function characters(word: string): int {
-  let count = 0
-  for (const piece of word) {
-    count += piece == "" ? 0 : 1
-  }
-  return count
-}
-
 function refusal(reason: resultText.Pair): KeyChordRead {
   return { kind: "refused", reason }
 }
@@ -88,7 +80,7 @@ function driverKeyOf(word: string, mut modifiers: desktopDriver.DesktopModifier[
   if (modifier != null) {
     return { kind: "key", key: modifier }
   }
-  if (characters(word) != 1) {
+  if (strings.characters(word) != 1) {
     return { kind: "refused", reason: resultText.format(computerResultWords.NOT_KEY, [["word", word], ["keys", KEY_CHORD_VOCABULARY]]) }
   }
   if (word != lower && word.toUpperCase() == word && regex.test(UPPER_LETTER, word)) {
@@ -142,10 +134,15 @@ function sameKeyChord(a: KeyChord, b: KeyChord): bool {
   return a.modifiers.every(modifier => b.modifiers.includes(modifier))
 }
 
-function appSwitchChord(): KeyChord uses files {
-  return files.system() == "macos" ? { key: "tab", modifiers: ["super"] } : { key: "tab", modifiers: ["alt"] }
-}
+const MAC_DESKTOP: KeyChord[] = [{ key: "tab", modifiers: ["super"] }, { key: "space", modifiers: ["super"] }]
+const WINDOWS_DESKTOP: KeyChord[] = [{ key: "tab", modifiers: ["alt"] }, { key: "escape", modifiers: ["control"] }]
+const LINUX_DESKTOP: KeyChord[] = [{ key: "tab", modifiers: ["alt"] }, { key: "f1", modifiers: ["alt"] }, { key: "f2", modifiers: ["alt"] }, { key: "t", modifiers: ["control", "alt"] }]
 
-function isAppSwitchChord(chord: KeyChord): bool uses files {
-  return sameKeyChord(chord, appSwitchChord())
+function isDesktopChord(chord: KeyChord): bool uses files {
+  const system = files.system()
+  if (system != "macos" && (chord.key == "super" || chord.modifiers.includes("super"))) {
+    return true
+  }
+  const chords = system == "macos" ? MAC_DESKTOP : system == "windows" ? WINDOWS_DESKTOP : LINUX_DESKTOP
+  return chords.some(each => sameKeyChord(chord, each))
 }

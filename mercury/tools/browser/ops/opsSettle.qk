@@ -15,8 +15,9 @@ function markAct(mut w: sessionShapes.World, t: int): ActMarks uses clock {
   if (at.p >= 0) {
     w.holds[at.h].pages[at.p].wiring.navWatch.frames = 0
   }
+  w.tabs[t].matched = { visible: 0, passed: false }
   const wired = wiringOf(w, t)
-  return { at: clock.awake(), ringMark: wired == null ? 0 : wired.consoleRing.length, popups: wired == null ? 0 : wired.popups.count, downloads: wired == null ? 0 : wired.downloads.count, url: page.url(w, t) }
+  return { at: clock.awake(), ringMark: wired == null ? 0 : wired.consoleCount, popups: wired == null ? 0 : wired.popups.count, downloads: wired == null ? 0 : wired.downloads.count, url: page.url(w, t) }
 }
 
 function pending(w: sessionShapes.World, t: int, frames: bool): bool {
@@ -56,7 +57,7 @@ function navigationLanded(mut w: sessionShapes.World, t: int, until: clock.Awake
     }
     try {
       const state = cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), "main", "() => document.readyState", [], true, until)
-      const ready = cdp.text(state, "value")
+      const ready = wirecore.text(state, "value")
       if (ready == "complete" || parsed && ready == "interactive") {
         return
       }
@@ -174,8 +175,7 @@ function popupWords(mut w: sessionShapes.World, t: int, since: int): resultText.
     const to = page.where(w, kept)
     let carried: browserEmulation.Outcome | null = null
     if (from.p >= 0 && to.p >= 0) {
-      const openedBy = w.tabs[kept].openedBy
-      carried = browserEmulation.inheritEmulation(w, from.h, from.p, to.h, to.p, openedBy == null || !openedBy.posted)
+      carried = browserEmulation.inheritEmulation(w, from.h, from.p, to.h, to.p)
     }
     let came = webResultText.raw("")
     if (carried != null) {
@@ -209,6 +209,12 @@ function popupWords(mut w: sessionShapes.World, t: int, since: int): resultText.
   return out
 }
 
+function matchNote(w: sessionShapes.World, t: int): resultText.Pair {
+  const matched = w.tabs[t].matched
+  const said = matched.passed ? browserActionResultWords.FIRST_HIDDEN : matched.visible > 1 ? browserActionText.firstOfMany(matched.visible) : null
+  return said == null ? webResultText.raw("") : browserActionText.note(said)
+}
+
 function actConsequences(mut w: sessionShapes.World, t: int, marks: ActMarks): resultText.Pair uses clock {
   const wired = wiringOf(w, t)
   if (wired == null) {
@@ -219,14 +225,18 @@ function actConsequences(mut w: sessionShapes.World, t: int, marks: ActMarks): r
   if (wired.downloads.count > marks.downloads && notice != null) {
     notes.push(browserActionText.linkIs(downloads.downloadWords(w, notice)))
   }
-  const ring = wired.consoleRing
-  const from = marks.ringMark < ring.length ? marks.ringMark : ring.length
-  for (const entry of ring.slice(from)) {
+  let moved = false
+  for (const entry of wiring.capturedAfter(wired, marks.ringMark)) {
     if (entry.kind == "dialog") {
       notes.push(browserActionText.dialogNote(entry.text))
     }
+    moved = moved || entry.kind == "nav"
   }
-  let out = webResultText.raw("")
+  const at = page.where(w, t)
+  if (moved && cdpPage.fromForm(w, at.h, at.p)) {
+    notes.push(browserActionResultWords.FORM_RESULT)
+  }
+  let out = matchNote(w, t)
   for (const n of notes) {
     out = webResultText.join([out, browserActionText.note(n)], "")
   }

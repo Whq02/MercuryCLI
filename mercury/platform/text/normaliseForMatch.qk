@@ -16,3 +16,7 @@ function normaliseForMatch(text: string): string {
   }
   return out
 }
+
+function fileName(name: string): string {
+  return unicodeNormalize.normalize(name, "NFC").split("\u{a0}").join(" ").split("\u{202f}").join(" ").split("\u{2018}").join("'").split("\u{2019}").join("'").split("\u{2bc}").join("'")
+}

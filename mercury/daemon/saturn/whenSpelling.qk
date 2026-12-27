@@ -24,10 +24,6 @@ const DAYS_ARM = regex.compile("^every ([a-z, ]+?) (.+)$", "")
 
 type TimeOfDay = { hour: int, minute: int }
 
-function group(m: regex.Match, text: string, k: int): string | null {
-  return regex.group(m, text, k)
-}
-
 function number(text: string): int {
   let value = 0
   for (let i = 0; i < text.length; i += 1) {
@@ -46,18 +42,18 @@ function parseTimeOfDay(raw: string): TimeOfDay | null {
   }
   const ampm = regex.find(AMPM, s, 0)
   if (ampm != null) {
-    const h = number(group(ampm, s, 1) ?? "")
+    const h = number(regex.group(ampm, s, 1) ?? "")
     if (h < 1 || h > 12) {
       return null
     }
-    const minutes = group(ampm, s, 2)
+    const minutes = regex.group(ampm, s, 2)
     const minute = minutes != null ? number(minutes) : 0
-    const hour = group(ampm, s, 3) == "pm" ? (h == 12 ? 12 : h + 12) : h == 12 ? 0 : h
+    const hour = regex.group(ampm, s, 3) == "pm" ? (h == 12 ? 12 : h + 12) : h == 12 ? 0 : h
     return { hour, minute }
   }
   const h24 = regex.find(H24, s, 0)
   if (h24 != null) {
-    return { hour: number(group(h24, s, 1) ?? ""), minute: number(group(h24, s, 2) ?? "") }
+    return { hour: number(regex.group(h24, s, 1) ?? ""), minute: number(regex.group(h24, s, 2) ?? "") }
   }
   return null
 }
@@ -112,11 +108,11 @@ function parseDelayMs(s: string): int | null {
   if (m == null) {
     return null
   }
-  const n = number(group(m, s, 1) ?? "")
+  const n = number(regex.group(m, s, 1) ?? "")
   if (n == 0) {
     return null
   }
-  const unit = (group(m, s, 2) ?? "s")[0]
+  const unit = (regex.group(m, s, 2) ?? "s")[0]
   return unit == "s" ? n * 1000 : unit == "m" ? n * 60000 : unit == "h" ? n * 3600000 : n * 86400000
 }
 
@@ -129,7 +125,7 @@ function compileWhenSpelling(raw: string, nowMs: int): WhenSpellingCompile uses 
   if (spelling.length == 0) {
     return no(`say when — ${FORMS_LINE}`)
   }
-  if (secretRefusal.units(spelling) > saturn.SATURN_SPELLING_CAP) {
+  if (utf8.count(spelling) > saturn.SATURN_SPELLING_CAP) {
     return no(`a schedule spelling stays under ${saturn.SATURN_SPELLING_CAP} characters`)
   }
   if (regex.test(CONTROL, spelling)) {
@@ -147,7 +143,7 @@ function compileWhenSpelling(raw: string, nowMs: int): WhenSpellingCompile uses 
 
   const inArm = regex.find(IN_ARM, s, 0)
   if (inArm != null) {
-    const clause = group(inArm, s, 1) ?? ""
+    const clause = regex.group(inArm, s, 1) ?? ""
     const delay = parseDelayMs(clause)
     if (delay == null) {
       return no(`'in ${clause}' is not a delay — 'in 20m', 'in 2h', 'in a minute'`)
@@ -157,7 +153,7 @@ function compileWhenSpelling(raw: string, nowMs: int): WhenSpellingCompile uses 
 
   const tomorrowArm = regex.find(TOMORROW_ARM, s, 0)
   if (tomorrowArm != null) {
-    const clause = group(tomorrowArm, s, 1)
+    const clause = regex.group(tomorrowArm, s, 1)
     if (clause == null || clause == "morning") {
       return nextLocalOccurrence(spelling, nowMs, 9, 0, 1)
     }
@@ -176,12 +172,12 @@ function compileWhenSpelling(raw: string, nowMs: int): WhenSpellingCompile uses 
   }
   const hourAt = regex.find(HOUR_AT, s, 0)
   if (hourAt != null) {
-    return every(`${number(group(hourAt, s, 1) ?? "")} * * * *`, spelling)
+    return every(`${number(regex.group(hourAt, s, 1) ?? "")} * * * *`, spelling)
   }
   const everyN = regex.find(EVERY_N, s, 0)
   if (everyN != null) {
-    const n = number(group(everyN, s, 1) ?? "")
-    const hours = (group(everyN, s, 2) ?? "m")[0] == "h"
+    const n = number(regex.group(everyN, s, 1) ?? "")
+    const hours = (regex.group(everyN, s, 2) ?? "m")[0] == "h"
     if (n == 0) {
       return no(`'${spelling}' names a zero interval`)
     }
@@ -210,7 +206,7 @@ function compileWhenSpelling(raw: string, nowMs: int): WhenSpellingCompile uses 
   }
   const dailyArm = regex.find(DAILY_ARM, s, 0)
   if (dailyArm != null) {
-    const clause = group(dailyArm, s, 1)
+    const clause = regex.group(dailyArm, s, 1)
     if (clause == null) {
       return no("say the time too — 'every day 09:00', 'daily 6pm'")
     }
@@ -222,8 +218,8 @@ function compileWhenSpelling(raw: string, nowMs: int): WhenSpellingCompile uses 
   }
   const weekArm = regex.find(WEEK_ARM, s, 0)
   if (weekArm != null) {
-    const dow = (group(weekArm, s, 1) ?? "").startsWith("weekday") ? "1-5" : "0,6"
-    const clause = group(weekArm, s, 2)
+    const dow = (regex.group(weekArm, s, 1) ?? "").startsWith("weekday") ? "1-5" : "0,6"
+    const clause = regex.group(weekArm, s, 2)
     if (clause == null) {
       return no("say the time too — 'weekdays 9am', 'weekends 10:00'")
     }
@@ -235,7 +231,7 @@ function compileWhenSpelling(raw: string, nowMs: int): WhenSpellingCompile uses 
   }
   const daysArm = regex.find(DAYS_ARM, s, 0)
   if (daysArm != null) {
-    const names = (group(daysArm, s, 1) ?? "").split(",").map(d => d.trim()).filter(d => d.length > 0)
+    const names = (regex.group(daysArm, s, 1) ?? "").split(",").map(d => d.trim()).filter(d => d.length > 0)
     let nums: int[] = []
     let all = names.length > 0
     for (const name of names) {
@@ -247,7 +243,7 @@ function compileWhenSpelling(raw: string, nowMs: int): WhenSpellingCompile uses 
       }
     }
     if (all) {
-      const clause = group(daysArm, s, 2) ?? ""
+      const clause = regex.group(daysArm, s, 2) ?? ""
       const time = timeOfClause(clause)
       if (time == null) {
         return no(`'${clause}' is not a time — 'every monday 9am', 'every mon,fri 17:00'`)

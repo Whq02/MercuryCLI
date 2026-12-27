@@ -35,9 +35,7 @@ function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part use
   }
   const plan = planOf(given, use.seat)
   const cleared = toolHooks.clearance(use, plan.write ? [writtenFiles.file(plan.path)] : [])
-  const result = projectInstructionWriter.captureProjectInstruction(plan, cleared) catch (e: NotFound | Denied) {
-    fail tools.Refused { why: prompts.cannotWrite(e.path) }
-  }
+  const result = projectInstructionWriter.captureProjectInstruction(plan, cleared)
   const detail = projectInstructionWriter.describeCaptureResult(result)
   let out: Map<string, json.Value> = new Map()
   out.set("action", jsonvalue.text(result.action))

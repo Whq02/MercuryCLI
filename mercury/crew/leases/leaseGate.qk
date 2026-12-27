@@ -86,13 +86,16 @@ function liveForeignLease(store: leaseDb.Store, route: leaseRoutes.StoreRoute, t
   return null
 }
 
-function remedyFor(holder: leaseHolders.LeaseHolder, acting: leaseHolders.LeaseHolder): string uses shell {
+function remedyFor(holder: leaseHolders.LeaseHolder, acting: leaseHolders.LeaseHolder): string uses files, shell {
   if (holder.pid != shell.self() || holder.sessionId != acting.sessionId) {
     return "It belongs to another Mercury session: wait until that session releases it, or ask whoever runs it to release it or hand it over (lease_transfer); lease_list shows every holder."
   }
   const who = leaseHolders.holderName(holder)
-  if (leaseStore.leaseHolderIdleHere(holder)) {
-    return `${who} has finished its run and holds the path until its work is folded: wait for the fold, or ask the lead on the crew board to release it (lease_release with agentId ${holder.agentId}); lease_list shows every holder.`
+  const lane = leaseStore.laneLeftBy(holder)
+  if (lane != null) {
+    const release = `(lease_release with agentId ${holder.agentId})`
+    const way = acting.agentId == leaseHolders.MAIN_AGENT ? `fold it (EnterWorktree name ${paths.basename(filesPath.style(), lane)}, then ExitWorktree action:"merge"), or release the path ${release}` : `wait for the fold, or ask the lead on the crew board to release it ${release}`
+    return `${who} has finished its run and holds the path until its work is folded: ${way}; lease_list shows every holder.`
   }
   return `Ask ${who} on the crew board to release it or hand it over (lease_transfer), or wait until the lease ends; lease_list shows every holder.`
 }
@@ -104,7 +107,7 @@ function refusedWords(reach: Reach, shown: string): string {
   return reach == "added" ? `Saving a new file into ${shown} is refused:` : `Writing ${shown} is refused:`
 }
 
-function heldRefusal(target: leaseRoutes.LeaseTarget, lease: leaseDb.ProjectLease, acting: leaseHolders.LeaseHolder, reach: Reach): permissions.LeaseRefusal uses shell {
+function heldRefusal(target: leaseRoutes.LeaseTarget, lease: leaseDb.ProjectLease, acting: leaseHolders.LeaseHolder, reach: Reach): permissions.LeaseRefusal uses files, shell {
   const where = lease.path == target.rel
     ? "it is"
     : leaseKeys.coveringDirectories(target.rel).includes(lease.path)
@@ -144,7 +147,7 @@ function fenceRefusal(absolute: string, routes: leaseRoutes.StoreRoute[], fence:
   if (target == null) {
     return null
   }
-  const inside = target.rel == leaseKeys.WHOLE_TREE ? fence.top : paths.join(gitRoot.style(), fence.top, target.rel)
+  const inside = target.rel == leaseKeys.WHOLE_TREE ? fence.top : paths.join(filesPath.style(), fence.top, target.rel)
   const remedy = `Write ${inside} instead: work lands in the other checkout when this lane is folded.`
   return { kind: "outside_workspace", target: target.rel, remedy, message: `${refusedWords(reach, absolute)} this lane works in its own worktree ${fence.top}, and ${nearest.top} is another checkout of the same repository. ${remedy}${reach == "named" ? READ_INSTEAD : ""}` }
 }
@@ -178,18 +181,25 @@ function untoldNotice(store: leaseDb.Store, route: leaseRoutes.StoreRoute, holde
 }
 
 function insideScratchpad(absolute: string, scratchpad: string | null): bool uses files, shell, clock {
-  return scratchpad != null && paths.within(gitRoot.style(), leaseRoutes.realLeasePath(scratchpad), leaseRoutes.realLeasePath(absolute))
+  return scratchpad != null && paths.within(filesPath.style(), leaseRoutes.realLeasePath(scratchpad), leaseRoutes.realLeasePath(absolute))
+}
+
+function heldThrough(store: leaseDb.Store, finished: string, holder: leaseHolders.LeaseHolder): leaseDb.Store {
+  const crewmate = leaseHolders.crewmateKey({ ...holder, agentId: finished })
+  return { ...store, leases: store.leases.map(lease => leaseHolders.crewmateKey(lease.holder) == crewmate ? { ...lease, holder } : lease) }
 }
 
 function routeVerdict(route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseHolder, strictHere: bool, absolute: string, reach: Reach): permissions.LeaseRefusal | null uses files, shell, clock fails leaseDb.StoreFault {
-  const store = storeOf(route)
-  if (store == null && !strictHere) {
+  const held = storeOf(route)
+  if (held == null && !strictHere) {
     return null
   }
   const target = leaseRoutes.leaseTargetsOf(absolute).find(candidate => candidate.route.file == route.file && candidate.route.top == route.top)
   if (target == null) {
     return null
   }
+  const finished = leaseStore.finishedIn(route.top)
+  const store = held == null || finished == null ? held : heldThrough(held, finished, holder)
   if (store != null) {
     const notice = untoldNotice(store, route, holder)
     if (notice != null) {
@@ -204,7 +214,7 @@ function routeVerdict(route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseH
       return lease != null || strictHere ? storeRefusal(target, lease, reach) : null
     }
     if (store.leases.length > 0) {
-      const key = `${leaseHolders.crewmateKey(holder)}\u{0}${holder.procStart ?? ""}\u{0}${reach}\u{0}${target.rel}`
+      const key = `${leaseHolders.crewmateKey(holder)}\u{0}${holder.procStart ?? ""}\u{0}${reach}\u{0}${finished ?? ""}\u{0}${target.rel}`
       if (!isFree(route.file, key)) {
         const lease = liveForeignLease(store, route, target.rel, holder, reach)
         if (lease != null) {
@@ -272,7 +282,7 @@ function fenceOf(holder: leaseHolders.LeaseHolder, directory: string): Fence | n
 }
 
 function absoluteTarget(root: string, target: string): string uses files {
-  const absolute = paths.join(gitRoot.style(), root, target)
+  const absolute = paths.join(filesPath.style(), root, target)
   return (target.endsWith("/") || target.endsWith("\\")) && !absolute.endsWith("/") ? `${absolute}/` : absolute
 }
 
@@ -284,9 +294,9 @@ function refusalAmong(root: string, targetPaths: string[], acting: leaseHolders.
   const strict = reach != "named" && (leaseStore.leaseHolderStrictHere(holder) || leaseHolders.requireOwnedBySetting())
   const home = strict ? homeOf(acting.directory) : null
   const owned: Owned | null = home == null ? null : { home, scratchpad: acting.scratchpad }
-  const fence = fenced ? fenceOf(holder, acting.directory) : null
-  for (const target of targetPaths) {
-    const refusal = verdictFor(absoluteTarget(root, target), holder, owned, fence, reach)
+  const fence = fenced && !crewmatePermissionPosture.sovereign(holder.seat ?? "") ? fenceOf(holder, acting.directory) : null
+  for (const target of targetPaths.map(path => absoluteTarget(root, path)).filter(path => !otherComputer.closed(path))) {
+    const refusal = verdictFor(target, holder, owned, fence, reach)
     if (refusal == null) {
       continue
     }
@@ -296,7 +306,7 @@ function refusalAmong(root: string, targetPaths: string[], acting: leaseHolders.
 }
 
 function leaseFenceRefusalFor(directories: string[], acting: leaseHolders.Acting): permissions.LeaseRefusal | null uses files, shell, clock {
-  const fence = fenceOf(acting.holder, acting.directory)
+  const fence = crewmatePermissionPosture.sovereign(acting.holder.seat ?? "") ? null : fenceOf(acting.holder, acting.directory)
   if (fence == null) {
     return null
   }
@@ -388,7 +398,7 @@ function leaseRefusalForNewFilesIn(root: string, folders: string[], acting: leas
 
 function namesOthersHoldIn(directory: string, holder: leaseHolders.LeaseHolder): string[] uses files, shell, clock {
   let names: string[] = []
-  for (const target of leaseRoutes.leaseTargetsOf(`${paths.join(gitRoot.style(), directory, ".")}/`)) {
+  for (const target of leaseRoutes.leaseTargetsOf(`${paths.join(filesPath.style(), directory, ".")}/`)) {
     if (target.storage != null) {
       continue
     }
@@ -414,7 +424,7 @@ function leasePathsNamedIn(text: string, root: string, acting: leaseHolders.Acti
   for (const m of regex.all(NAME_IN_QUOTES, text)) {
     const name = regex.group(m, text, 2) ?? ""
     if (held.includes(name.toLowerCase())) {
-      named.push(paths.join(gitRoot.style(), root, name))
+      named.push(paths.join(filesPath.style(), root, name))
     }
   }
   return named

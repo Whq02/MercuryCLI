@@ -1,4 +1,3 @@
-const MAX_GATES = 32
 const CACHE_TTL_MS = 5000
 const GATE_ID_RE = regex.compile("^[a-z0-9][a-z0-9-_.]{0,63}$", "i")
 const QUOTES = regex.compile("[\"']", "")
@@ -11,7 +10,7 @@ type GateMatch = { scope: verificationState.VerificationScope, coverage: string,
 
 failure GatesUnreadable { message: string }
 
-let cache: Map<string, CacheEntry> = new Map()
+cache(8) let cache: Map<string, CacheEntry> = new Map()
 
 door function cached(cwd: string): CacheEntry | null {
   return cache.get(cwd)
@@ -45,7 +44,7 @@ function parseGates(raw: string): DeclaredGate[] fails GatesUnreadable {
   if (schema == null || schema.kind != "int" || schema.int != 1 || gates == null || gates.kind != "list") {
     return out
   }
-  for (const g of gates.list.slice(0, MAX_GATES)) {
+  for (const g of gates.list) {
     const id = wirecore.text(g, "id")
     let argv: string[] = []
     const given = wirecore.at(g, "argv")

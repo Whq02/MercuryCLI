@@ -1,4 +1,5 @@
 const TITLES: Map<string, string> = { "source.organizeImports": "Organize imports", "source.removeUnusedImports": "Remove unused imports", "source.addMissingImports": "Add all missing imports", "source.removeUnused": "Remove all unused declarations" }
+const IMPORT_ROUNDS = 12
 const IMPORT_CODES = [2304, 2552, 2663, 2662, 2503, 2686, 2693, 18004, 1361, 2580, 2581, 2582, 2583, 2584, 2591, 2592, 2593, 2833, 2874]
 
 function changes(edit: json.Value): bool {
@@ -70,7 +71,7 @@ function planned(t: tsNative.Source, title: string, kind: string, edits: tsEdits
   return opsTypes.detail([["title", title], ["kind", kind], ["edit", edit], ["planned", true]])
 }
 
-function advertised(w: lspServerManager.World, path: string, kind: string): bool uses files, shell {
+function advertised(mut w: lspServerManager.World, path: string, kind: string): bool uses files, shell {
   const i = lspServerManager.getServerForFile(w, path)
   if (i < 0) return false
   for (const offered of wirecore.list(wirecore.at(w.servers[i].capabilities, "codeActionProvider"), "codeActionKinds")) {
@@ -91,16 +92,97 @@ function codes(diagnostics: json.Value[]): int[] {
   return out
 }
 
-function missingImports(mut w: lspServerManager.World, path: string, range: workspaceEditApply.Range, diagnostics: json.Value[]): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
-  const missing = diagnostics.filter(d => IMPORT_CODES.includes(wirecore.number(d, "code")))
-  if (missing.length == 0) return null
+function moduleOf(action: json.Value): string {
+  const title = wirecore.text(action, "title")
+  const from = title.indexOf("\"")
+  return from < 0 ? "" : title.slice(from + 1, max(from + 1, title.lastIndexOf("\"")))
+}
+
+function distance(module: string, near: string[]): int {
+  const own = module.startsWith(".") || module.startsWith("@/") || module.startsWith("~/") || module.startsWith("#")
+  return own ? near.includes(module) ? 0 : module.split("/").length : module.startsWith("node:") ? 200 : 100
+}
+
+function strayed(actions: json.Value[]): json.Value {
+  let byName: Map<string, json.Value[]> = new Map()
+  for (const action of actions) {
+    const d = wirecore.list(action, "diagnostics")[0] ?? null
+    const start = workspaceEditApply.position(wirecore.at(wirecore.at(d, "range"), "start"))
+    if (d == null || moduleOf(action) == "") {
+      continue
+    }
+    const key = `${start.line}:${start.character}`
+    byName.set(key, [...(byName.get(key) ?? []), action])
+  }
+  const near = [...byName.values()].flatMap(each => each.length == 1 ? [moduleOf(each[0])] : [])
+  for (const choices of byName.values()) {
+    const best = choices.slice().sorted((a, b) => distance(moduleOf(a), near) - distance(moduleOf(b), near))[0]
+    if (moduleOf(best) != moduleOf(choices[0])) {
+      return best
+    }
+  }
+  return null
+}
+
+function quickImports(mut w: lspServerManager.World, path: string, range: workspaceEditApply.Range, missing: json.Value[]): json.Value[] uses files, shell, network, clock fails lspServerManager.LspError {
   const params = `{"textDocument":{"uri":${json.stringify(hostPaths.documentUri(path))}},"range":${json.stringify(workspaceEditApply.rangeJson(range))},"context":{"diagnostics":${json.stringify(missing)},"only":["quickfix"]}}`
-  const response = lspServerManager.sendRequest(w, path, "textDocument/codeAction", params).value
-  if (response == null || response.kind != "list") return null
+  const response = lspServerInstance.sendRequest(w, lspServerManager.getServerForFile(w, path), "textDocument/codeAction", params)
+  return response != null && response.kind == "list" ? response.list : []
+}
+
+function laid(text: string, edit: json.Value): string {
+  const files = workspaceEditApply.normalizeWorkspaceEdit(edit, false).files
+  const made = files.length == 1 ? workspaceEditApply.applyEditsToText(text, files[0].edits) : null
+  return made != null && made.ok ? made.text : text
+}
+
+function between(path: string, before: string, after: string): json.Value uses files, shell {
+  let head = 0
+  while (head < before.length && head < after.length && before[head] == after[head]) {
+    head += 1
+  }
+  head = head == 0 ? 0 : before.lastIndexOf("\n", head - 1) + 1
+  let tail = 0
+  while (tail < before.length - head && tail < after.length - head && before[before.length - 1 - tail] == after[after.length - 1 - tail]) {
+    tail += 1
+  }
+  const end = before.indexOf("\n", before.length - tail) + 1
+  const stop = end == 0 ? before.length : end
+  const starts = before.slice(0, head).split("\n").length - 1
+  const stops = before.slice(0, stop).split("\n").length - 1
+  const row = `{"range":{"start":{"line":${starts},"character":0},"end":{"line":${stops},"character":0}},"newText":${json.stringify(after.slice(head, after.length - (before.length - stop)))}}`
+  return wirecore.parse(`{"changes":{${json.stringify(hostPaths.documentUri(path))}:[${row}]}}`)
+}
+
+function missingImports(mut w: lspServerManager.World, path: string, source: string, range: workspaceEditApply.Range, diagnostics: json.Value[]): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+  let missing = diagnostics.filter(d => IMPORT_CODES.includes(wirecore.number(d, "code")))
+  if (missing.length == 0) return null
+  const i = lspServerManager.getServerForFile(w, path)
+  let text = source
   let edit: json.Value = null
-  for (const action of response.list) {
-    const all = wirecore.at(action, "diagnostics") == null
-    if (all && wirecore.text(action, "title") == TITLES.get("source.addMissingImports") || !all && missing.length == 1 && edit == null) edit = wirecore.at(action, "edit")
+  try {
+    for (let round = 0; round < IMPORT_ROUNDS && missing.length > 0; round += 1) {
+      const actions = quickImports(w, path, range, missing)
+      const better = strayed(actions)
+      if (better == null) {
+        for (const action of actions) {
+          const all = wirecore.at(action, "diagnostics") == null
+          if (all && wirecore.text(action, "title") == TITLES.get("source.addMissingImports") || !all && missing.length == 1 && edit == null) edit = wirecore.at(action, "edit")
+        }
+        break
+      }
+      text = laid(text, wirecore.at(better, "edit"))
+      lspServerManager.changeText(w, i, path, text)
+      const report = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(hostPaths.documentUri(path))}}}`)
+      missing = wirecore.list(report, "items").map(d => opsCodeActions.asServerSent(w, d)).filter(d => IMPORT_CODES.includes(wirecore.number(d, "code")))
+    }
+  } catch (e: lspServerManager.LspError) {
+    lspServerManager.changeText(w, i, path, source)
+    fail e
+  }
+  if (text != source) {
+    lspServerManager.changeText(w, i, path, source)
+    edit = between(path, source, laid(text, edit))
   }
   if (!changes(edit)) return null
   return opsTypes.detail([["title", TITLES.get("source.addMissingImports") ?? ""], ["kind", "source.addMissingImports"], ["edit", edit], ["planned", true]])
@@ -123,7 +205,7 @@ function composed(mut w: lspServerManager.World, path: string, source: string, r
     }
   }
   if (only != "" && tsRefactors.wanted("source.addMissingImports", only) && !advertised(w, path, "source.addMissingImports")) {
-    const action = missingImports(w, path, range, diagnostics)
+    const action = missingImports(w, path, source, range, diagnostics)
     if (action != null) rest.push(action)
   }
   if (only != "" && tsRefactors.wanted("source.removeUnused", only) && !advertised(w, path, "source.removeUnused")) {

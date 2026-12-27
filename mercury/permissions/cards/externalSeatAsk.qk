@@ -3,21 +3,15 @@ type ExternalPermissionOptionKind = "allow_once" | "allow_always" | "reject_once
 type ExternalPermissionOption = { optionId: string, name: string, kind: ExternalPermissionOptionKind }
 
 type ExternalSeatPermissionAsk = {
-  kind: "external-acp",
   askId: string,
   seatId: string,
-  agentId?: string,
   adapterKind: string,
   displayName: string,
-  sessionId: string,
-  toolCallId: string,
   title: string,
   toolKind?: string,
   targets: string[],
   detail?: string,
-  cwd: string,
-  options: ExternalPermissionOption[],
-  askedAt: int
+  options: ExternalPermissionOption[]
 }
 
 function externalPermissionOptionKindOf(value: string): ExternalPermissionOptionKind | null {

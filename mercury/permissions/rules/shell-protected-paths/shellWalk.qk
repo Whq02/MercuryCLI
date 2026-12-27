@@ -16,13 +16,9 @@ const HOME_CHANGERS = ["cd", "chdir", "set-location", "sl"]
 
 type WalkedCommand = { argv: string[], end: int }
 
-type WalkState = { argv: string[], end: int, commands: WalkedCommand[], cwd: string, text: string, powershell: bool }
+type WalkState = { argv: string[], commands: WalkedCommand[], cwd: string, text: string, powershell: bool }
 
 type Pending = { text: string, cwd: string, powershell: bool }
-
-function groupOf(text: string, found: regex.Match, n: int): string | null {
-  return found.groups[2 * n] < 0 ? null : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
-}
 
 function resolvedValue(text: string, values: Map<string, string>): string {
   let out = ""
@@ -30,7 +26,7 @@ function resolvedValue(text: string, values: Map<string, string>): string {
   for (const found of regex.all(NAMED_VALUE, text)) {
     out += text.slice(last, found.start)
     last = found.end
-    const key = (groupOf(text, found, 1) ?? "").toLowerCase()
+    const key = (regex.group(found, text, 1) ?? "").toLowerCase()
     out += values.get(key) ?? text.slice(found.start, found.end)
   }
   return out + text.slice(last)
@@ -51,8 +47,8 @@ function statementsOf(text: string): string[] {
 function expandShellConstants(text: string, powershell: bool): string {
   let values: Map<string, string> = new Map()
   for (const found of regex.all(powershell ? POWERSHELL_CONSTANT : POSIX_CONSTANT, text)) {
-    const key = (groupOf(text, found, 1) ?? "").toLowerCase()
-    const raw = groupOf(text, found, 2) ?? ""
+    const key = (regex.group(found, text, 1) ?? "").toLowerCase()
+    const raw = regex.group(found, text, 2) ?? ""
     const quoted = raw.length >= 2 && ((raw.startsWith("'") && raw.endsWith("'")) || (raw.startsWith("\"") && raw.endsWith("\"")))
     values.set(key, resolvedValue(quoted ? raw.slice(1, raw.length - 1) : raw, values))
   }
@@ -81,7 +77,7 @@ function expandShellConstants(text: string, powershell: bool): string {
       out += token
       continue
     }
-    const key = (groupOf(body, found, 1) ?? groupOf(body, found, 2) ?? "").toLowerCase()
+    const key = (regex.group(found, body, 1) ?? regex.group(found, body, 2) ?? "").toLowerCase()
     const value = key != "" && quote != "'" ? values.get(key) : null
     out += value ?? token
   }
@@ -101,7 +97,7 @@ function expandSubcommands(commands: WalkedCommand[]): WalkedCommand[] {
   for (let i = 0; i < commands.length; i += 1) {
     const argv = commands[i].argv
     const end = commands[i].end
-    const name = shellWords.verb(argv.length > 0 ? argv[0] : "")
+    const name = filesPath.programName(argv.length > 0 ? argv[0] : "")
     if (name == "find") {
       let execIdx = -1
       for (let idx = 1; idx < argv.length && execIdx < 0; idx += 1) {
@@ -149,7 +145,7 @@ function expandSubcommands(commands: WalkedCommand[]): WalkedCommand[] {
         continue
       }
       const previous = commands[i - 1].argv
-      const previousName = shellWords.verb(previous.length > 0 ? previous[0] : "")
+      const previousName = filesPath.programName(previous.length > 0 ? previous[0] : "")
       if (!["echo", "printf", "write-output"].includes(previousName)) {
         continue
       }
@@ -164,17 +160,17 @@ function expandSubcommands(commands: WalkedCommand[]): WalkedCommand[] {
 }
 
 function updateTrackedCwd(argv: string[], cwd: string): string uses files, shell {
-  const name = shellWords.verb(argv.length > 0 ? argv[0] : "")
+  const name = filesPath.programName(argv.length > 0 ? argv[0] : "")
   if (!FOLDER_CHANGERS.includes(name)) {
     return cwd
   }
   for (const word of argv.slice(1)) {
     if (!word.startsWith("-") && word != "") {
-      return filesPath.hasNulByte(word) ? cwd : filesPath.expandPath(shellWordPaths.spelling(word), cwd)
+      return filesPath.hasNulByte(word) ? cwd : filesPath.expandPath(protectedPaths.spelling(word), cwd)
     }
   }
   if (HOME_CHANGERS.includes(name) && !argv.includes("-")) {
-    return filesPath.expandPath(shellWordPaths.spelling("~"), cwd)
+    return filesPath.expandPath(protectedPaths.spelling("~"), cwd)
   }
   return cwd
 }
@@ -237,7 +233,7 @@ function commandWalk(command: string, powershell: bool, cwd: string): WalkState[
           const argv = shellWords.unwrapCommand(words)
           here = updateTrackedCwd(argv, here)
           const end = shellWords.unwrapCommand(simple.argv).length
-          states.push({ argv, end, commands: [{ argv, end }], cwd: here, text: currentText, powershell: popped.powershell })
+          states.push({ argv, commands: [{ argv, end }], cwd: here, text: currentText, powershell: popped.powershell })
         }
       }
     }
@@ -254,8 +250,8 @@ function commandWalk(command: string, powershell: bool, cwd: string): WalkState[
       for (const entry of commands) {
         const argv = entry.argv
         here = updateTrackedCwd(argv, here)
-        states.push({ argv, end: entry.end, commands, cwd: here, text: currentText, powershell: popped.powershell })
-        const name = shellWords.verb(argv.length > 0 ? argv[0] : "")
+        states.push({ argv, commands, cwd: here, text: currentText, powershell: popped.powershell })
+        const name = filesPath.programName(argv.length > 0 ? argv[0] : "")
         if (regex.test(SHELL_NAMES, name)) {
           let flag = -1
           for (let k = 1; k < argv.length && flag < 0; k += 1) {

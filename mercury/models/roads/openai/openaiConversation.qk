@@ -1,7 +1,7 @@
 const HEX = "0123456789abcdef"
 
 function threadId(session: string, seat: string): string {
-  const digest = shash256.digest(`${session}\0${seat}`.bytes())
+  const digest = shash256.digestText(`${session}\0${seat}`)
   let hex = ""
   for (let i = 0; i < 16; i += 1) {
     hex += HEX[digest[i] >> 4]

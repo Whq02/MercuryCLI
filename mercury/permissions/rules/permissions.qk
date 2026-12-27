@@ -1,13 +1,6 @@
-
-type ExternalPermissionMode = "default" | "dontAsk" | "sovereign"
-
 type PermissionBehavior = "allow" | "deny" | "ask"
 
-type RiskLevel = "LOW" | "MEDIUM" | "HIGH"
-
 type PermissionRuleSource = "userSettings" | "projectSettings" | "localSettings" | "flagSettings" | "policySettings" | "cliArg" | "command" | "session" | "toolsNarrowing" | "mcpServerPolicy"
-
-type PermissionUpdateDestination = "userSettings" | "projectSettings" | "localSettings" | "session" | "cliArg"
 
 type PermissionRuleValue = { toolName: string, ruleContent?: string, reason?: string }
 
@@ -24,7 +17,7 @@ type BypassedAskRoad = "toolAskRule" | "contentAskRule" | "orgAskCeiling" | "saf
 type LeaseRefusal = { kind: "held" | "unowned" | "outside_workspace" | "leases_lost" | "store_busy" | "store_unreadable", target: string, leasedPath?: string, holder?: string, holderSeat?: string, heldBy?: leaseHolders.LeaseHolder, remedy: string, message: string }
 
 type PermissionDecisionReason =
-  | { type: "rule", rule: PermissionRule }
+  | { type: "rule", rule: PermissionRule, files?: string[] }
   | { type: "mode", mode: permissionMode.PermissionMode }
   | { type: "subcommandResults", reasons: Map<string, PermissionResult> }
   | { type: "permissionPromptTool", permissionPromptToolName?: string, toolResult?: json.Value }
@@ -48,13 +41,13 @@ type PermissionResult = {
   userModified?: bool,
   toolUseID?: string,
   acceptFeedback?: string,
-  unanswered?: bool
+  unanswered?: bool,
+  judgement?: string
 }
-
-type PermissionExplanation = { risk: RiskLevel, explanation: string, reasoning: string, riskStatement: string }
 
 type ToolPermissionContext = {
   invocationHistory?: dialog.Turn[],
+  judgement?: string,
   mode: permissionMode.PermissionMode,
   baseTools?: string[],
   alwaysAllowRules: Map<string, string[]>,
@@ -62,7 +55,6 @@ type ToolPermissionContext = {
   alwaysAskRules: Map<string, string[]>,
   ruleReasons?: Map<string, Map<string, string>>,
   isBypassPermissionsModeAvailable: bool,
-  shouldAvoidPermissionPrompts?: bool,
   awaitAutomatedChecksBeforeDialog?: bool,
   strippedDangerousRules?: Map<string, string[]>
 }
@@ -71,7 +63,6 @@ type McpInfo = { serverName: string, toolName: string, effectiveMaxPermission?: 
 
 type PermissionTool = {
   name: string,
-  aliases: string[],
   mcpInfo?: McpInfo,
   capability: manifest.CapabilityTool,
   checkPermissions?: ((given: json.Value, context: ToolPermissionContext) => PermissionResult uses files, shell, clock, random, screen, network, secrets fails shell.NotStarted | files.Denied),
@@ -89,13 +80,11 @@ type DecisionStageRecord = { stage: DecisionStageId, outcome: "pass" | "decided"
 
 type DecisionTrace = { entry: DecisionEntry, toolName: string, mode: string, stages: DecisionStageRecord[], decidedBy: string }
 
-type WrapperStageId = "dontAskConversion" | "flowFloors" | "flowLaw" | "flowAllow" | "headlessHooks" | "headlessAutoDeny"
+type WrapperStageId = "dontAskConversion" | "flowFloors" | "flowLaw" | "flowAllow"
 
 type WrapperStageRecord = { stage: WrapperStageId, outcome: "pass" | "decided", note?: string }
 
 type WrapperTrace = { stages: WrapperStageRecord[], decidedBy: string }
-
-const EXTERNAL_PERMISSION_MODES: permissionMode.PermissionMode[] = ["default", "dontAsk", "sovereign"]
 
 const PERMISSION_MODES: permissionMode.PermissionMode[] = ["default", "dontAsk", "sovereign", "flow"]
 
@@ -116,10 +105,6 @@ function bypassedAskRoadWords(road: BypassedAskRoad): string {
 
 function getEmptyToolPermissionContext(): ToolPermissionContext {
   return { mode: "default", alwaysAllowRules: new Map(), alwaysDenyRules: new Map(), alwaysAskRules: new Map(), isBypassPermissionsModeAvailable: false }
-}
-
-function passthrough(message: string): PermissionResult {
-  return { behavior: "passthrough", message }
 }
 
 function allowed(input: json.Value, reason: PermissionDecisionReason | null): PermissionResult {

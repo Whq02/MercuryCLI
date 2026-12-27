@@ -5,10 +5,6 @@ function eraVerdictCachePath(): string | null uses files, shell {
   return home == null ? null : `${home}/mcp-era-cache.json`
 }
 
-function fileKey(serverKey: string): string {
-  return hash.sha256Hex(serverKey)
-}
-
 function readCache(): Map<string, json.Value> uses files, shell {
   const path = eraVerdictCachePath()
   if (path == null) {
@@ -33,13 +29,13 @@ function writeCache(cache: Map<string, json.Value>) uses files, shell {
   } catch {
   }
   try {
-    files.write(path, slowOperations.jsonStringify({ kind: "map", map: cache }, 2))
+    files.bufferedWrite(path, slowOperations.jsonStringify({ kind: "map", map: cache }, 2))
   } catch {
   }
 }
 
 function readEraVerdict(serverKey: string, now: int): bool uses files, shell {
-  const entry = readCache().get(fileKey(serverKey))
+  const entry = readCache().get(hash.sha256Hex(serverKey))
   if (entry == null || wirecore.text(entry, "era") != "legacy") {
     return false
   }
@@ -53,17 +49,17 @@ function recordEraVerdict(serverKey: string, era: string, now: int) uses files, 
     let entry: Map<string, json.Value> = new Map()
     entry.set("era", { kind: "string", string: era })
     entry.set("at", { kind: "int", int: now })
-    cache.set(fileKey(serverKey), { kind: "map", map: entry })
+    cache.set(hash.sha256Hex(serverKey), { kind: "map", map: entry })
   } else {
-    cache.delete(fileKey(serverKey))
+    cache.delete(hash.sha256Hex(serverKey))
   }
   writeCache(cache)
 }
 
 function clearEraVerdict(serverKey: string) uses files, shell {
   let cache = readCache()
-  if (cache.has(fileKey(serverKey))) {
-    cache.delete(fileKey(serverKey))
+  if (cache.has(hash.sha256Hex(serverKey))) {
+    cache.delete(hash.sha256Hex(serverKey))
     writeCache(cache)
   }
 }

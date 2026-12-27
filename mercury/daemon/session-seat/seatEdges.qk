@@ -44,6 +44,7 @@ function onSeatIdle(short: string) uses files, shell, screen, network, clock, ra
   seatKit.drainPendingKitDials(short)
   seatFacts.publishSeatFacts(short)
   seatFacts.requestSessionFacts(short, true)
+  phoneDoor.turnEnded()
 }
 
 function onSeatVerbApplied(short: string, frame: json.Value) uses files, shell, screen, network, clock, random, secrets fails seatModel.NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
@@ -54,11 +55,12 @@ function onSeatVerbApplied(short: string, frame: json.Value) uses files, shell, 
   let seat = seatState.seatOf(short)
   const verb = wirecore.text(frame, "verb")
   const requestId = wirecore.number(frame, "request_id")
+  const ownChoice = wirecore.at(frame, "request_id") == null
   if (verb == "set_model") {
     const heldModel = seat.heldModel
     const held = heldModel != null && heldModel.requestId == requestId ? heldModel : null
     const said = wirecore.text(frame, "model")
-    const model = held != null ? held.value : said != "" && rec.pendingModelKey == said ? said : null
+    const model = held != null ? held.value : said != "" && (ownChoice || rec.pendingModelKey == said) ? said : null
     if (model == null) {
       return
     }
@@ -72,7 +74,7 @@ function onSeatVerbApplied(short: string, frame: json.Value) uses files, shell, 
   const heldEffort = seat.heldEffort
   const held = heldEffort != null && heldEffort.requestId == requestId ? heldEffort : null
   const said = wirecore.text(frame, "effort")
-  const effort = held != null ? held.value : said != "" && rec.pendingEffort == said ? said : null
+  const effort = held != null ? held.value : said != "" && (ownChoice || rec.pendingEffort == said) ? said : null
   if (effort == null) {
     return
   }

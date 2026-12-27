@@ -16,6 +16,7 @@ door function takeVerdict(key: string): int {
   if (key != pingKey) {
     if (pingJob != 0) {
       jobs.cancel(pingJob)
+      jobs.release(pingJob)
       pingJob = 0
     }
     pingVerdict = null
@@ -85,10 +86,10 @@ function daemonSnapshot(): DaemonSnapshot uses files, shell, network, clock {
   const command = installPath.thisMercuryCommand()
   let raw = ""
   try {
-    raw = files.read(controlSocket.daemonStatePath())
+    raw = files.read(daemonHome.daemonStatePath())
   } catch (e: files.NotFound) {
   } catch (e: files.Denied) {
-    return { state: "unavailable", reason: `daemon state unreadable (EACCES: permission denied, open '${controlSocket.daemonStatePath()}')`, source: "daemon" }
+    return { state: "unavailable", reason: `daemon state unreadable (EACCES: permission denied, open '${daemonHome.daemonStatePath()}')`, source: "daemon" }
   }
   let rec: DaemonRecord | null = null
   if (raw != "") {

@@ -22,13 +22,26 @@ function listRoadOf(id: string): string uses shell {
   return recognition.kind == "declared" || recognition.kind == "first-party" ? recognition.route : ""
 }
 
+function publishedAlias(road: string, id: string): string | null {
+  const lower = id.toLowerCase()
+  if (road == "gemini") return geminiPins.geminiPricePin(lower)?.id
+  const live = compatRoadCatalogue.listedModel(road, compatRoadCatalogue.held(road), id)
+  const listed = live?.aliases?.find(name => name.toLowerCase() == lower)
+  if (listed != null) return listed
+  const aliases = road == "xai" ? xaiPins.xaiDisplayPin(lower)?.aliases : road == "mistral" ? mistralPins.mistralDisplayPin(lower)?.aliases : null
+  return aliases?.find(name => name == lower)
+}
+
 function entriesOnRoadOf(typed: string): modelNameMatcher.ModelNameEntry[] uses shell {
   const road = routeOf(typed)
   const entries = reachableModelEntries()
   if (road == "") {
     return entries
   }
-  return entries.filter(entry => routeOf(entry.id) == road)
+  let matches = entries.filter(entry => routeOf(entry.id) == road)
+  const alias = publishedAlias(road, typed)
+  if (alias != null) matches.push({ id: alias, name: "" })
+  return matches
 }
 
 function isIdShapedModelWord(word: string): bool {

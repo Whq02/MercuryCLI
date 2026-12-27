@@ -5,7 +5,7 @@ const PNG_SIGNATURE = "PNG\r\n\u{1a}\n"
 
 type Media = { kind: string, mime: string, max: int }
 
-type Reference = { path: string, given: string, role: string, media: Media }
+type Reference = { path: string, role: string, media: Media }
 
 type Plan = { selection: videoRegistry.Selection, outputDir: string, references: Reference[], prompt: string, duration: int, resolution: string, ratio: string, extra: string, callback: string }
 
@@ -111,7 +111,7 @@ function prepareVideo(input: videoShapes.VideoInput, project: string): Plan uses
     if (media.kind == "image" ? !["first_frame", "last_frame", "reference_image"].includes(role) : role != `reference_${media.kind}`) {
       fail failed(prompts.videoReferenceRole(role, reference.path))
     }
-    references.push({ path, given: reference.path, role, media })
+    references.push({ path, role, media })
   }
   const frameMode = references.some(each => each.role == "first_frame" || each.role == "last_frame")
   if (frameMode && references.some(each => each.role.startsWith("reference_"))) {
@@ -170,34 +170,23 @@ function frameGrab(path: string, limitMs: int): string uses files, shell fails m
   if (done.code == 0 && bytes.length >= 8 && bytes.charCodeAt(0) == 137 && bytes.slice(1, 8) == PNG_SIGNATURE) {
     return bytes
   }
-  const said = done.stderr.slice(Math.max(0, done.stderr.length - 1000), done.stderr.length).trim()
+  const said = done.stderr.slice(utf8.start(done.stderr, done.stderr.length - 1000)).trim()
   fail failed(said != "" ? said : prompts.ffmpegNoFrame(done.code))
 }
 
 function saveNewFile(project: string, path: string, bytes: string, seat: string, cleared: toolHooks.Cleared) uses files, shell, clock, random fails minimaxVideo.Failed {
-  const lacking = toolHooks.lacking(cleared, [path])
-  if (lacking != null) {
-    fail failed(lacking)
-  }
   projectVideoPath(project, path)
   const refusal = leaseDoor.leaseRefusalFor(project, [path], seat)
   if (refusal != null) {
     fail failed(refusal.message)
   }
   try {
-    files.lstat(path)
-  } catch (e: files.NotFound) {
-    try {
-      files.write(path, bytes)
-      files.chmod(path, 0o600)
-    } catch (e: files.NotFound | files.Denied) {
-      fail failed(prompts.videoDenied("open", path))
-    }
-    return
-  } catch (e: files.Denied) {
-    fail failed(prompts.videoDenied("open", path))
+    personFile.swap(path, null, bytes, cleared, 0o600)
+  } catch (e: personFile.Moved) {
+    fail failed(prompts.videoExists(path))
+  } catch (e: filesFile.AtomicWriteRefusal) {
+    fail failed(e.message)
   }
-  fail failed(prompts.videoExists(path))
 }
 
 function left(deadline: clock.Awake): int uses clock fails Stopped {
@@ -217,34 +206,6 @@ function pause(ms: int, deadline: clock.Awake, seat: string) uses clock fails St
     left(deadline)
     clock.sleep(Math.min(GLANCE_MS, until - clock.awake()))
   }
-}
-
-function numberText(value: json.Value): string {
-  if (value != null && value.kind == "int") {
-    return `${value.int}`
-  }
-  if (value != null && value.kind == "decimal") {
-    return value.literal
-  }
-  return ""
-}
-
-function collapsed(text: string): string {
-  let out = ""
-  let space = false
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text[i]
-    if (c == " " || c == "\n" || c == "\t" || c == "\r" || c == "\u{b}" || c == "\u{c}") {
-      if (!space) {
-        out += " "
-      }
-      space = true
-    } else {
-      out += c
-      space = false
-    }
-  }
-  return out
 }
 
 function generateVideo(input: videoShapes.VideoInput, project: string, seat: string, path: string, cleared: toolHooks.Cleared): videoShapes.VideoOutput uses files, shell, network, clock, random, secrets {
@@ -294,16 +255,14 @@ function generateVideo(input: videoShapes.VideoInput, project: string, seat: str
       return { result: task.error ?? prompts.videoTaskEnded(task.state), outcome: "failed", jobId }
     }
     const bytes = minimaxVideo.fetchVideo(base, task, left(deadline))
-    projectVideoPath(project, plan.outputDir)
-    tools.parents(plan.outputDir)
     saveNewFile(project, path, bytes, seat, cleared)
     const duration: json.Value = task.duration != null ? task.duration : plan.duration
-    let lines = [prompts.videoSaved(path), prompts.videoDuration(numberText(duration)), prompts.videoJob(jobId)]
+    let lines = [prompts.videoSaved(path), prompts.videoDuration(jsonvalue.numberText(duration)), prompts.videoJob(jobId)]
     const usage = task.usage
     if (usage != null && usage.size > 0) {
       let named: string[] = []
       for (const name of usage.keys()) {
-        named.push(`${name}=${numberText(usage.get(name))}`)
+        named.push(`${name}=${jsonvalue.numberText(usage.get(name))}`)
       }
       lines.push(prompts.videoUsage(named.join(", ")))
     } else {
@@ -321,7 +280,7 @@ function generateVideo(input: videoShapes.VideoInput, project: string, seat: str
       lines.push(prompts.videoFrameSkipped("ffmpeg is not installed"))
     } catch (e: minimaxVideo.Failed) {
       framePath = ""
-      lines.push(prompts.videoFrameSkipped(collapsed(e.message)))
+      lines.push(prompts.videoFrameSkipped(strings.oneSpaced(e.message)))
     } catch (e: Stopped) {
       framePath = ""
       lines.push(prompts.videoFrameSkipped(prompts.VIDEO_OPERATION_ABORTED))

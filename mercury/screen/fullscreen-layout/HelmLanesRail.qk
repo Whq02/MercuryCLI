@@ -1,6 +1,8 @@
 type Budgets = { name: int, verb: int }
 
-type Drawn = { rows: string[], published: helmFocus.HelmRow[] }
+type Drawn = { rows: string[], published: helmFocus.HelmRow[], moves: Moves }
+
+type Moves = "still" | "glyph" | "pulse"
 
 const RAIL_ROW_NAME_FLOOR = 12
 
@@ -31,38 +33,23 @@ function ageWord(word: string): bool {
 }
 
 function fitRailVerb(verb: string, budget: int): string {
-  if (glyphs.displayWidth(verb) <= budget) {
+  if (wrap.width(verb) <= budget) {
     return verb
   }
   const parts = verb.split(" ")
   const ageLast = parts.length > 1 && ageWord(parts[parts.length - 1])
   for (let keep = parts.length - 1; keep >= 1; keep -= 1) {
     const kept = (ageLast ? parts.slice(parts.length - keep) : parts.slice(0, keep)).join(" ")
-    if (glyphs.displayWidth(kept) <= budget) {
+    if (wrap.width(kept) <= budget) {
       return kept
     }
   }
   return glyphs.truncateToWidth(verb, budget)
 }
 
-function fitRailName(name: string, budget: int): string {
-  if (glyphs.displayWidth(name) <= budget) {
-    return name
-  }
-  const parts = name.split(" ")
-  for (let keep = parts.length - 1; keep >= 1; keep -= 1) {
-    if (!helmLanesModel.separatorWord(parts[keep - 1])) {
-      const kept = parts.slice(0, keep).join(" ")
-      if (glyphs.displayWidth(kept) < budget) {
-        return `${kept}\u{2026}`
-      }
-    }
-  }
-  return glyphs.truncateToWidth(name, budget)
-}
-
 const WORK_TICK_MS = 160
 const RUN_MARK = "\u{283f}"
+const RUN_PULSE_MS = 3200
 
 type RailSpec = {
   glyph: string, glyphColor: int, glyphLive?: bool, name: string, nameColor: int, nameBold?: bool,
@@ -85,9 +72,9 @@ function railRow(spec: RailSpec, width: int, now: int, tok: mercuryTokens.Tokens
   const live = spec.glyphLive ?? false
   const verb = spec.verb ?? ""
   const hasGlyph = live || spec.glyph != ""
-  const budgets = railRowBudgets(width - wrap.width(spec.lead) - (hasGlyph ? 2 : 0), glyphs.displayWidth(spec.name), verb != "" ? glyphs.displayWidth(verb) : 0)
+  const budgets = railRowBudgets(width - wrap.width(spec.lead) - (hasGlyph ? 2 : 0), wrap.width(spec.name), verb != "" ? wrap.width(verb) : 0)
   const verbT = verb != "" && budgets.verb > 0 ? fitRailVerb(verb, budgets.verb) : ""
-  const nameT = fitRailName(spec.name, budgets.name)
+  const nameT = helmLanesModel.truncatePointerLine(spec.name, budgets.name)
   let row = !spec.selected && spec.marked == true ? color.paint(`${glyphs.GLYPH.chevronRight} `, tok.textSecondary) : spec.lead
   if (hasGlyph) {
     row += `${color.paint(live ? workGlyphForTime(now) : spec.glyph, spec.glyphColor)} `
@@ -103,11 +90,14 @@ function runColor(now: int, reduced: bool, tok: mercuryTokens.Tokens): int {
   if (reduced) {
     return tok.success
   }
-  const phase = now % 1600
-  const u = phase <= 800 ? phase : 1600 - phase
-  const ease = u * u * (2400 - 2 * u)
-  const green = mercuryTokens.blend(tok.canvas, tok.success, 1, 4)
-  return mercuryTokens.blend(green, tok.success, ease, 512000000)
+  const phase = now % RUN_PULSE_MS
+  const lit: float = min(phase, RUN_PULSE_MS - phase)
+  const u = lit * 2.0 / RUN_PULSE_MS
+  return color.mixed(color.mixed(tok.canvas, tok.success, 0.25), tok.success, u * u * (3.0 - 2.0 * u))
+}
+
+function pulses(state: AppStateStore.AppState): bool {
+  return !state.motion.reducedMotion && (state.pointer.focused || state.busy)
 }
 
 function runMark(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, live: bool): string {
@@ -182,6 +172,11 @@ door function heldLanes(): LanesFacts {
   return lanesHeld
 }
 
+function still(): bool {
+  const lanes = heldLanes()
+  return lanes.tasks.length == 0 && lanes.roster.length == 0 && lanes.mission == null && serviceRows.shown().length == 0
+}
+
 door function keepLanes(next: LanesFacts) {
   lanesHeld = next
 }
@@ -206,6 +201,7 @@ function wakeGlanceNow(): saturn.SaturnWakeGlanceV1 | null uses files, shell {
 }
 
 function lanesTick() uses files, shell, clock, random {
+  serviceRows.tick(focusedConnector.hasFocusedSession() ? focusedConnector.workspace().originalCwd : "", focusedConnector.focusedSessionId())
   const stamp = concourseStore.workersStamp()
   const glanceDue = stamp != heldLanes().wakeStamp
   const glance = glanceDue ? wakeGlanceNow() : null
@@ -227,6 +223,42 @@ function cursorRowOf(state: AppStateStore.AppState): helmFocus.HelmRow | null {
   return rail.cursor < rail.rows.length ? rail.rows[rail.cursor] : null
 }
 
+type Asked = { turn: dialog.Turn | null, queued: string | null, width: int, rows: string[] | null }
+
+let asked: Asked | null = null
+
+door function heldAsked(turn: dialog.Turn | null, queued: string | null, width: int): Asked | null {
+  const held = asked
+  return held != null && held.width == width && held.queued == queued && held.turn == turn ? held : null
+}
+
+door function keepAsked(next: Asked) {
+  asked = next
+}
+
+function lastWords(state: AppStateStore.AppState): dialog.Turn | null {
+  for (let i = state.history.length - 1; i >= 0; i -= 1) {
+    const turn = state.history[i]
+    if (turn.role == "user" && turn.parts.some(part => part.kind == "text")) {
+      return turn
+    }
+  }
+  return state.book.contents?.asked
+}
+
+function lastPromptRows(state: AppStateStore.AppState, width: int): string[] | null {
+  const queued = state.queued.at(-1)
+  const turn = lastWords(state)
+  const held = heldAsked(turn, queued, width)
+  if (held != null) {
+    return held.rows
+  }
+  const prompt = promptsPanelRows.lastPromptText(chatBook.sinceLastPrompt(state.book, state.history), state.queued)
+  const rows = prompt == null ? null : helmLanesModel.wrapRailRows(prompt, width, 2)
+  keepAsked({ turn, queued, width, rows })
+  return rows
+}
+
 function lanesInput(state: AppStateStore.AppState, width: int, height: int, merged: bool, tok: mercuryTokens.Tokens): helmLanesModelTypes.LanesInput uses files, shell {
   const held = heldLanes()
   let glance: helmLanesModelTypes.GlanceReads | null = null
@@ -238,8 +270,8 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
       usage,
       focusedSpendUSD: usage.spend.costUSD,
       focusedUnpriced: pricing == null ? 0 : pricing.unpricedTurns,
-      ctx: contextUsageLive.getLiveContextUsage(state.history, state.model),
-      chip: HelmVitalsRail.certSnapshot(state.now).data,
+      ctx: contextUsageLive.getLiveContextUsage(state.history, state.model, chatBook.before(state.book).fill),
+      chip: healthCertSnapshot.healthCertSnapshot(state.now).data,
       nowMs: state.now
     }
   }
@@ -254,7 +286,7 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
     mainChatTaskId: state.mainChatTaskId,
     tasks: held.tasks,
     roster: held.roster,
-    lastSentPrompt: promptsPanelRows.lastPromptText(state.history, state.queued),
+    workbenchRows: lastPromptRows(state, max(6, (merged ? width : RailPanel.innerWidth(width)) - 2)),
     recent: state.recent,
     filesOff: false,
     filesFolder: state.folder,
@@ -289,10 +321,12 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn us
   const model = helmLanesModel.buildLanesModel(lanesInput(state, width, height, !state.chrome.vitals, tok))
   phoneGlance.onRail(model.sections.some(section => section.key == "phone"))
   const cursor = helmFocus.selectedSig(state.helm, "lanes")
-  const pulse = model.runsLive > 0 ? runColor(state.now, state.motion.reducedMotion, tok) : 0
+  const steady = !pulses(state)
+  const pulse = model.runsLive > 0 ? runColor(state.now, steady, tok) : 0
+  const moves: Moves = model.runsLive > 0 && !steady ? "pulse" : model.sections.some(section => section.rows.some(spec => spec.kind == "rail" && spec.glyphLive == true)) ? "glyph" : "still"
   const paint: LanesPaint = {
     model, width, height, cursor, hover: state.pointer.hover, tokens: tok, depth: state.depth,
-    joiner: wrap.joinerCells(), glyph: workGlyphForTime(state.now), pulse
+    joiner: wrap.joinerCells(), glyph: moves == "still" ? "" : workGlyphForTime(state.now), pulse
   }
   const previous = reusable(paint)
   if (previous != null) return previous
@@ -304,7 +338,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn us
     for (const spec of s.rows) {
       const row = rowOf(spec)
       const selected = row != null && helmFocus.helmRowSig(row) == cursor
-      const lines = paintRow(spec, model.rowW, state.now, selected, tok, state.motion.reducedMotion)
+      const lines = paintRow(spec, model.rowW, state.now, selected, tok, steady)
       if (row != null) {
         published.push(row)
       }
@@ -336,7 +370,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn us
       out.push(color.paint(line, tok.textMuted))
     }
   }
-  const drawn: Drawn = { rows: compositor.block(out, width, height), published }
+  const drawn: Drawn = { rows: compositor.block(out, width, height), published, moves }
   keepFrame(paint, drawn)
   return drawn
 }

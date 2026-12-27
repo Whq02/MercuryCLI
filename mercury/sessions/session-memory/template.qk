@@ -7,7 +7,7 @@ type Truncated = { truncatedContent: string, wasTruncated: bool }
 
 function overridePath(fileName: string): string | null uses files, shell {
   const home = settings.home()
-  return home == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), paths.join(gitRoot.style(), home, "session-memory"), "config"), fileName)
+  return home == null ? null : paths.join(filesPath.style(), paths.join(filesPath.style(), paths.join(filesPath.style(), home, "session-memory"), "config"), fileName)
 }
 
 function loadOverrideOr(fileName: string, fallback: string): string uses files, shell {
@@ -52,7 +52,7 @@ function truncateSessionMemoryForFold(content: string): Truncated {
     if (sectionTruncated) {
       continue
     }
-    const cost = mnemeTopicDocs.utf16Length(line) + 1
+    const cost = utf8.count(line) + 1
     if (sectionChars + cost > MAX_SECTION_CHARS) {
       out.push(TRUNCATION_MARKER)
       sectionTruncated = true

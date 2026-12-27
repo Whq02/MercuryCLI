@@ -1,24 +1,32 @@
 const MANIFEST = ".vendor-manifest.json"
 const RELEASE_HOSTS = ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]
-const MOST_REDIRECTS = 10
-const DOWNLOAD_TIMEOUT_MS = 600000
-const DOWNLOAD_TRIES = 3
-const DOWNLOAD_PAUSE_MS = 1000
+const FETCHED = ".fetched"
+const RUN_GAP = 1024
+const TOGETHER = 3
+const READ_TOGETHER = 64
+const SMALL = 1048576
+const LARGE = "large"
+const LEFT_BY_USE = ["__pycache__", ".DS_Store"]
+const LOADED_BY_WINDOWS = [".exe", ".dll", ".pyd", ".node"]
 const UNSAFE_NAME = regex.compile("[\\x00-\\x1f\\\\:]", "")
 const UNSAFE_PART = regex.compile("[. ]$", "")
 const DEVICE_NAME = regex.compile("^(con|prn|aux|nul|com\\d|lpt\\d)(\\.|$)", "i")
-const CARRIED = ["bge-base-en", "node", "typescript", "languageservices", "js", "python", "debugpy", "pyright", "rope", "go", "bash", "php", "codelldb", "dotnet"]
+const CARRIED = ["python", "pyright", "languageservices", "typescript", "js", "debugpy", "rope", "bash", "php", "go", "dotnet", "codelldb", "node", "bge-base-en"]
+const ON_NEED = ["csharp", "dotnetruntime"]
 const LIBRARY_HOSTS = ["launchpad.net", "launchpadlibrarian.net", "raw.githubusercontent.com"]
 const LIBRARY_PACKS = ["node", "dotnet"]
 const LIBRARY_LICENSES = ["lib/COPYING3", "lib/COPYING.RUNTIME"]
 const NODE_MEMBERS = ["bin/node", "LICENSE"]
 const NODE_MEMBERS_WINDOWS = ["node.exe", "LICENSE"]
 const INSTALL_WAIT_STEP_MS = 200
+const LAID_GLANCE_MS = 25
+const REFUSED_FOR_MS = 300000
 const TAR_BLOCK = 512
 const EMPTY_TAR_BLOCK = "\x00".repeat(512)
-const TAR_CHUNK_BYTES = 4194304
+const LAID_BYTES = 4194304
+const ZIP_TAIL_BYTES = 65557
 
-type Asset = { platform: string, archive: string, url: string, bytes: int, sha256: string, sha512: string, unpack: string, strip: int, into?: string, only?: string[], member?: string, version?: string }
+type Asset = { platform: string, archive: string, url: string, bytes: int, sha256: string, sha512: string, unpack: string, strip: int, into?: string, only?: string[], skip?: string, member?: string, version?: string }
 
 type Pin = { key: string, title: string, version: string, repository: string, license: string, licenseFiles: string[], licenseText: string | null, hosts: string[], entry: string, assets: Asset[] }
 
@@ -32,13 +40,21 @@ type VendorManifest = { version: string, sha256: string, treeDigest: string, fil
 
 type Pack = { entry: string, root: string, version: string }
 
-type Source = { kind: "origin" | "folder" | "url", at: string }
+type Source = { kind: "folder" | "version" | "release" | "address", at: string }
+
+type Run = { from: int, bytes: int, places: releasePacks.Place[] }
+
+type Told = (plan: OptionalAdapterPlan) => void uses screen
+
+type Unlaid = { plan: OptionalAdapterPlan, fault: string }
 
 type PackTiming = { transferUs: int, unpackUs: int, validateUs: int, publishUs: int }
 
 type Installed = { path: string, timing?: PackTiming }
 
-type TarMember = { raw: string, type: int, mode: int, parts: string[] }
+type Laying = { rel: string, path: string, mode: int, collision: string, parts: string[], size: int, begun: bool }
+
+type Tar = { reading: "header" | "long" | "member" | "end", header: string, name: string, longName: string | null, need: int, pad: int, out: Laying | null, names: Set<string>, made: Set<string>, digests: Map<string, string> }
 
 type ZipEntry = { path: string, mode: int, size: int, directory: bool, start: int, end: int, method: int }
 
@@ -125,6 +141,22 @@ const PINS: Pin[] = [
   { key: "bash", title: "Bash Debug", version: "0.3.9", repository: "https://github.com/rogalmic/vscode-bash-debug", license: "MIT AND GPL-2.0-or-later", licenseFiles: ["extension/LICENSE.txt", "extension/bashdb_dir/LICENSE"], licenseText: null, hosts: RELEASE_HOSTS, entry: "extension/out/bashDebug.js", assets: [
     { platform: "any", archive: "bash-debug-0.3.9.vsix", url: "https://github.com/rogalmic/vscode-bash-debug/releases/download/untagged-438733f35feb8659d939/bash-debug-0.3.9.vsix", bytes: 409815, sha256: "7605265eb3de643f0817d9b1870eec0d36a7de5a0d50628edb59937f1515fabc", sha512: "", unpack: "zip", strip: 0 }
   ] },
+  { key: "csharp", title: "C# language server", version: "5.13.0-1.26514.10", repository: "https://github.com/dotnet/roslyn", license: "MIT", licenseFiles: ["LICENSE"], licenseText: "MIT License\n\nCopyright (c) .NET Foundation and Contributors\n\nAll rights reserved.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n", hosts: ["api.nuget.org"], entry: "Microsoft.CodeAnalysis.LanguageServer.dll", assets: [
+    { platform: "darwin-arm64", archive: "roslyn-language-server.osx-arm64.5.13.0-1.26514.10.nupkg", url: "https://api.nuget.org/v3-flatcontainer/roslyn-language-server.osx-arm64/5.13.0-1.26514.10/roslyn-language-server.osx-arm64.5.13.0-1.26514.10.nupkg", bytes: 63391176, sha256: "2f90ba6f8cc80462d8dc166e910d40301f912eaf5202cded7de8511ac5e13304", sha512: "", unpack: "zip", strip: 3, skip: ".resources.dll" },
+    { platform: "darwin-x64", archive: "roslyn-language-server.osx-x64.5.13.0-1.26514.10.nupkg", url: "https://api.nuget.org/v3-flatcontainer/roslyn-language-server.osx-x64/5.13.0-1.26514.10/roslyn-language-server.osx-x64.5.13.0-1.26514.10.nupkg", bytes: 66880259, sha256: "3062334acffc69cdeeda606455e48a1f6e41714c5f93ad76e92be6f3d65ccbff", sha512: "", unpack: "zip", strip: 3, skip: ".resources.dll" },
+    { platform: "linux-arm64", archive: "roslyn-language-server.linux-arm64.5.13.0-1.26514.10.nupkg", url: "https://api.nuget.org/v3-flatcontainer/roslyn-language-server.linux-arm64/5.13.0-1.26514.10/roslyn-language-server.linux-arm64.5.13.0-1.26514.10.nupkg", bytes: 63250046, sha256: "7358caa7b7bf678e9b6f952afeaa95d4f5e899926b99edf82852f57b382d3a1a", sha512: "", unpack: "zip", strip: 3, skip: ".resources.dll" },
+    { platform: "linux-x64", archive: "roslyn-language-server.linux-x64.5.13.0-1.26514.10.nupkg", url: "https://api.nuget.org/v3-flatcontainer/roslyn-language-server.linux-x64/5.13.0-1.26514.10/roslyn-language-server.linux-x64.5.13.0-1.26514.10.nupkg", bytes: 66639284, sha256: "f8f880a763af02082ea07bd70923eace61bc2c5d03ed762fa5b2db95877ccf14", sha512: "", unpack: "zip", strip: 3, skip: ".resources.dll" },
+    { platform: "win32-x64", archive: "roslyn-language-server.win-x64.5.13.0-1.26514.10.nupkg", url: "https://api.nuget.org/v3-flatcontainer/roslyn-language-server.win-x64/5.13.0-1.26514.10/roslyn-language-server.win-x64.5.13.0-1.26514.10.nupkg", bytes: 66766070, sha256: "84422d583f0d5f6524c4758617042662dd30d3f600238546cfe937705d71d366", sha512: "", unpack: "zip", strip: 3, skip: ".resources.dll" },
+    { platform: "win32-arm64", archive: "roslyn-language-server.win-arm64.5.13.0-1.26514.10.nupkg", url: "https://api.nuget.org/v3-flatcontainer/roslyn-language-server.win-arm64/5.13.0-1.26514.10/roslyn-language-server.win-arm64.5.13.0-1.26514.10.nupkg", bytes: 64246274, sha256: "ca9c05d86cdf92863c0c4678c86cc04a75c0522304157440160dce355b57d302", sha512: "", unpack: "zip", strip: 3, skip: ".resources.dll" }
+  ] },
+  { key: "dotnetruntime", title: ".NET runtime", version: "10.0.16", repository: "https://github.com/dotnet/dotnet", license: "MIT", licenseFiles: ["LICENSE.txt", "ThirdPartyNotices.txt"], licenseText: null, hosts: ["builds.dotnet.microsoft.com"], entry: "dotnet", assets: [
+    { platform: "darwin-arm64", archive: "dotnet-runtime-10.0.16-osx-arm64.tar.gz", url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-osx-arm64.tar.gz", bytes: 33268190, sha256: "fa832935df78a4fc7888645bc7adf7fa6ec402acb94b3b032e32d74904409b52", sha512: "33373e33c543962c02936761c1f5f0fa766896b503f878bc4b6bcb153175f1595e2788c40a9c8592bfc338cfc13080189668cc9b97dba396d8370dee1ba727f7", unpack: "tgz", strip: 0 },
+    { platform: "darwin-x64", archive: "dotnet-runtime-10.0.16-osx-x64.tar.gz", url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-osx-x64.tar.gz", bytes: 35621411, sha256: "d8ff8ec4cf6d5b55f30a144e24b6127a0fcf14ba1a0f88eeee29a6c1fe1288d2", sha512: "d0ee2807121728e01e0520f8e87c6cec3f0b450c86e6ceb41e52b73df2a02cf5f13d9845f7c2df0085ae93346710c4de12c91ddafe079d336f5ce78b9a2fa5cb", unpack: "tgz", strip: 0 },
+    { platform: "linux-arm64", archive: "dotnet-runtime-10.0.16-linux-arm64.tar.gz", url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-linux-arm64.tar.gz", bytes: 34444621, sha256: "219cce608c7d8d1c80190c6417a7ebb92cd8889fab6c709bab765707fc8c580a", sha512: "b49e0acb2ec8c0c0d47b10d7aaef4d400f3bf621823bf3522e589fa3ffe2afd2728a1b8405ef5bc2df6ff5d04ec77389878bc0c0e351d2fe07bfac6e1b8895c7", unpack: "tgz", strip: 0 },
+    { platform: "linux-x64", archive: "dotnet-runtime-10.0.16-linux-x64.tar.gz", url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-linux-x64.tar.gz", bytes: 36689690, sha256: "44eba45968ab7c657bb4eed34de8833c0e682703ab86d0748bb837f0e349f123", sha512: "b4cd850a1a2e35254220372ee825feca202df3f51d869c14e7b98ea348ee125c3bbc4f6fa41270f73041d3a167cac2010f148aa2e3070c7791eeb75ad706265d", unpack: "tgz", strip: 0 },
+    { platform: "win32-x64", archive: "dotnet-runtime-10.0.16-win-x64.zip", url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.zip", bytes: 36983775, sha256: "d1259eddbd6dcbceee3ec848373bbd22dffc49961807fea1912e2da29ce61e74", sha512: "49d59abed15d08c1369a9b8b4441dc472ef95a915d38c0c1090d0b2d6b5fa9e430cf4e6a410629afeab54dac4b3b0d102ebcdc07ae3930f5954dcf8fe0c30858", unpack: "zip", strip: 0 },
+    { platform: "win32-arm64", archive: "dotnet-runtime-10.0.16-win-arm64.zip", url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-arm64.zip", bytes: 35322520, sha256: "ffb9ec249a03cbbc6dcd3218b1815c597c19a279ee18211a27e6cf99d199b3e1", sha512: "e72917884cf40bc236d201797916dda0d0f40a1f753163affaecd9b022f115f27bf37fa1e2d44a294370ff27c4233c1c8ef669c5ccf1ef781ef5b498cbf04caf", unpack: "zip", strip: 0 }
+  ] },
   { key: "dotnet", title: "NetCoreDbg", version: "3.2.0-1092", repository: "https://github.com/Samsung/netcoredbg", license: "MIT", licenseFiles: ["LICENSE"], licenseText: "MIT License\n\nCopyright (c) 2017 Samsung Electronics Co., LTD\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n", hosts: [...RELEASE_HOSTS, ...LIBRARY_HOSTS], entry: "netcoredbg/netcoredbg", assets: [
     { platform: "darwin-x64", archive: "netcoredbg-osx-amd64.tar.gz", url: "https://github.com/Samsung/netcoredbg/releases/download/3.1.3-1062/netcoredbg-osx-amd64.tar.gz", bytes: 3479468, sha256: "49459b066836b6a452f418501d7ecab57bcd7e60d8464faac21ff70b496b8634", sha512: "", unpack: "tgz", strip: 0, version: "3.1.3-1062", only: ["netcoredbg/"] },
     { platform: "linux-arm64", archive: "netcoredbg-linux-arm64.tar.gz", url: "https://github.com/Samsung/netcoredbg/releases/download/3.1.3-1062/netcoredbg-linux-arm64.tar.gz", bytes: 3407437, sha256: "fc9efb691a53932a7fac4b9f67af68ad0c2a4cbe59cb2c1a3c44c64959df2ba4", sha512: "", unpack: "tgz", strip: 0, version: "3.1.3-1062", only: ["netcoredbg/"] },
@@ -166,7 +198,7 @@ function assetsFor(pin: Pin, platform: string): Asset[] {
 }
 
 let packDirectory: string | null = null
-let misses = 0
+let turn = 0
 
 door function packBin(): string uses files, shell {
   const known = packDirectory
@@ -200,7 +232,7 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     }
     const windows = files.system() == "windows"
     const version = assets[0].version ?? pin.version
-    const entry = windows && ["codelldb", "typescript", "go", "dotnet"].includes(key) ? `${pin.entry}.exe` : windows && key == "node" ? "node.exe" : windows && key == "python" ? "python.exe" : pin.entry
+    const entry = windows && ["codelldb", "typescript", "go", "dotnet", "dotnetruntime"].includes(key) ? `${pin.entry}.exe` : windows && key == "node" ? "node.exe" : windows && key == "python" ? "python.exe" : pin.entry
     const style = filesPath.style()
     const licenseFiles = LIBRARY_PACKS.includes(key) && platform.startsWith("linux-") ? pin.licenseFiles.concat(LIBRARY_LICENSES) : pin.licenseFiles
     const plan: OptionalAdapterPlan = { key, title: pin.title, version, licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, "vendor"), key), `${version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
@@ -260,8 +292,12 @@ function carriedLaidOut(): int uses files, shell, network, clock {
   return 0
 }
 
+function known(key: string): bool {
+  return CARRIED.includes(key) || ON_NEED.includes(key)
+}
+
 function carriedPack(key: string): Pack | null uses files, shell {
-  const plan = CARRIED.includes(key) ? optionalAdapterPlan(key) : null
+  const plan = known(key) ? optionalAdapterPlan(key) : null
   return plan == null ? null : { entry: paths.join(filesPath.style(), plan.destination, plan.entry), root: plan.destination, version: plan.version }
 }
 
@@ -287,6 +323,50 @@ function installedOptionalAdapter(key: string): string | null uses files, shell 
     return null
   }
   return installedEntry(plan)
+}
+
+type Refused = { at: clock.Awake, why: string }
+type RefusedThere = { at: int, sources: Source[], why: string }
+
+cache(32) let refusedPacks: Map<string, Refused> = new Map()
+
+door function refusedLately(key: string, now: clock.Awake): string | null {
+  const held = refusedPacks.get(key)
+  return held != null && now - held.at < REFUSED_FOR_MS ? held.why : null
+}
+
+door function noteRefused(key: string, at: clock.Awake, why: string) {
+  refusedPacks.set(key, { at, why })
+}
+
+cache(32) let layingPacks: Map<string, int> = new Map()
+
+door function layOutBehind(key: string) uses files, shell, clock {
+  const token = layingPacks.get(key)
+  if (token == null || jobs.ended(token)) {
+    layingPacks.set(key, jobs.kept(spawn laidOut(key)))
+  }
+}
+
+door function layingOut(key: string): bool {
+  const token = layingPacks.get(key)
+  return token != null && !jobs.ended(token)
+}
+
+function laidOut(key: string): int uses files, shell, clock {
+  const fault = laidByChild(key, [])
+  if (installedOptionalAdapter(key) == null) {
+    noteRefused(key, clock.awake(), fault != "" ? fault : prompts.ADAPTER_FETCH_FAILED)
+  }
+  return 0
+}
+
+function carriedNow(key: string): string | null uses files, shell, clock {
+  const entry = installedOptionalAdapter(key)
+  if (entry == null && refusedLately(key, clock.awake()) == null) {
+    layOutBehind(key)
+  }
+  return entry
 }
 
 cache(32) let checkedPacks: Map<string, string> = new Map()
@@ -335,100 +415,130 @@ function realDirectory(directory: string) uses files fails AdapterInstall {
   }
 }
 
-function safeMember(name: string): string fails AdapterInstall {
-  let unsafe = name == "" || regex.test(UNSAFE_NAME, name) || name.startsWith("/")
+function safeMember(given: string): string fails AdapterInstall {
+  const name = given.startsWith("./") ? given.slice(2) : given
+  let unsafe = given == "" || regex.test(UNSAFE_NAME, name) || name.startsWith("/")
   for (const part of name.split("/")) {
     if (part == ".." || regex.test(UNSAFE_PART, part) || regex.test(DEVICE_NAME, part)) {
       unsafe = true
     }
   }
   if (unsafe) {
-    fail AdapterInstall { message: prompts.adapterUnsafePath(json.stringify(name)) }
+    fail AdapterInstall { message: prompts.adapterUnsafePath(json.stringify(given)) }
   }
-  return name.startsWith("./") ? name.slice(2) : name
+  return name
 }
 
-function treeWalk(root: string, dir: string, mut entries: TreeEntry[]) uses files fails AdapterInstall {
-  const style = filesPath.style()
+function laidMode(mode: int): int uses files {
+  return files.system() == "windows" ? mode & 0o777 : (mode & 0o100) != 0 ? 0o755 : 0o644
+}
+
+type Laid = { rel: string, summed: bool }
+
+type Read = { mode: int, sum: string }
+
+function treeWalk(root: string, inside: string, digests: Map<string, string>, mut laid: Laid[]) uses files fails AdapterInstall {
+  const dir = inside == "" ? root : paths.join(filesPath.style(), root, inside)
   const listed = files.list(dir) catch {
     fail AdapterInstall { message: prompts.adapterUnreadableTree(dir) }
   }
-  let names: string[] = []
-  for (const entry of listed) {
-    names.push(entry.name)
-  }
-  for (const name of names.sorted()) {
-    const path = paths.join(style, dir, name)
-    const rel = (paths.relative(style, root, path) ?? name).split("\\").join("/")
+  for (const { name, kind } of listed) {
+    const rel = inside == "" ? name : `${inside}/${name}`
     if (rel == MANIFEST) {
       continue
     }
     safeMember(rel)
-    const seen = files.lstat(path) catch {
-      fail AdapterInstall { message: prompts.adapterUnreadableTree(rel) }
-    }
-    if (seen.kind == "link") {
+    if (kind == "link") {
       fail AdapterInstall { message: prompts.adapterLinkEscapes(rel) }
-    } else if (seen.kind == "folder") {
-      treeWalk(root, path, entries)
-    } else if (seen.kind == "file") {
-      const sha256 = files.digest(path) catch {
-        fail AdapterInstall { message: prompts.adapterUnreadableTree(rel) }
-      }
-      entries.push({ path: rel, kind: "file", sha256, mode: seen.mode & 0o777 })
+    } else if (kind == "folder") {
+      treeWalk(root, rel, digests, laid)
+    } else if (kind == "file") {
+      laid.push({ rel, summed: digests.has(rel) })
     } else {
       fail AdapterInstall { message: prompts.adapterUnsupportedType(rel) }
     }
   }
 }
 
-function treeRecord(root: string): TreeRecord uses files fails AdapterInstall {
+function readsOf(root: string, laid: Laid[]): Read[] uses files {
+  const style = filesPath.style()
+  let read: Read[] = []
+  for (const each of laid) {
+    const path = paths.join(style, root, each.rel)
+    const seen = files.stat(path) catch {
+      read.push({ mode: 0, sum: "" })
+      continue
+    }
+    if (each.summed || seen.size > SMALL) {
+      read.push({ mode: seen.mode, sum: each.summed ? "" : LARGE })
+      continue
+    }
+    const bytes = files.part(path, 0, seen.size) catch { "" }
+    read.push({ mode: seen.mode, sum: bytes.length == seen.size ? hash.sha256Hex(bytes) : "" })
+  }
+  return read
+}
+
+function treeRecord(root: string, digests: Map<string, string>): TreeRecord uses files fails AdapterInstall {
+  let laid: Laid[] = []
+  treeWalk(root, "", digests, laid)
+  let pieces: Laid[][] = []
+  for (let at = 0; at < laid.length; at += READ_TOGETHER) {
+    pieces.push(laid.slice(at, at + READ_TOGETHER))
+  }
+  let read: Read[][] = []
+  for (const piece of pieces) {
+    read.push(arena readsOf(root, piece))
+  }
   let entries: TreeEntry[] = []
-  treeWalk(root, root, entries)
+  for (let i = 0; i < laid.length; i += 1) {
+    const rel = laid[i].rel
+    const seen = read[i / READ_TOGETHER][i % READ_TOGETHER]
+    const sum = digests.get(rel) ?? (seen.sum == LARGE ? files.digest(paths.join(filesPath.style(), root, rel)) : seen.sum) catch { "" }
+    if (sum == "" || seen.mode == 0) {
+      fail AdapterInstall { message: prompts.adapterUnreadableTree(rel) }
+    }
+    entries.push({ path: rel, kind: "file", sha256: sum, mode: laidMode(seen.mode) })
+  }
   return { entries, fileCount: entries.length, treeDigest: hash.sha256Hex(json.stringify(entries)) }
 }
 
-function u16(data: string, at: int): int {
-  return data.charCodeAt(at) | (data.charCodeAt(at + 1) << 8)
-}
-
-function u32(data: string, at: int): int {
-  return u16(data, at) | (u16(data, at + 2) << 16)
-}
-
-function zipEntries(bytes: string, asset: Asset): ZipEntry[] fails AdapterInstall {
-  let end = bytes.length - 22
-  const floor = math.max(0, bytes.length - 65557)
-  while (end >= floor && u32(bytes, end) != 0x06054b50) {
+function zipEntries(archive: string, asset: Asset): ZipEntry[] uses files fails AdapterInstall, NotFound, Denied {
+  const size = files.stat(archive).size
+  const from = math.max(0, size - ZIP_TAIL_BYTES)
+  const tail = files.part(archive, from, ZIP_TAIL_BYTES)
+  let end = tail.length - 22
+  while (end >= 0 && byteWords.u32(tail, end) != 0x06054b50) {
     end -= 1
   }
-  if (end < 0 || end < bytes.length - 65557) {
+  if (end < 0) {
     fail AdapterInstall { message: prompts.ADAPTER_ZIP_DIRECTORY }
   }
-  const count = u16(bytes, end + 10)
-  const start = u32(bytes, end + 16)
-  if (count == 65535 || u16(bytes, end + 4) != 0 || u16(bytes, end + 6) != 0) {
+  const count = byteWords.u16(tail, end + 10)
+  const start = byteWords.u32(tail, end + 16)
+  if (count == 65535 || byteWords.u16(tail, end + 4) != 0 || byteWords.u16(tail, end + 6) != 0) {
     fail AdapterInstall { message: prompts.ADAPTER_ZIP_MULTI }
   }
-  let at = start
+  const listed = files.part(archive, start, from + end - start)
+  let at = 0
   let entries: ZipEntry[] = []
   let names = new Set<string>()
   for (let i = 0; i < count; i += 1) {
-    if (u32(bytes, at) != 0x02014b50) {
+    if (at + 46 > listed.length || byteWords.u32(listed, at) != 0x02014b50) {
       fail AdapterInstall { message: prompts.ADAPTER_ZIP_ENTRY }
     }
-    const flags = u16(bytes, at + 8)
-    const method = u16(bytes, at + 10)
-    const compressed = u32(bytes, at + 20)
-    const size = u32(bytes, at + 24)
-    const n = u16(bytes, at + 28)
-    const extra = u16(bytes, at + 30)
-    const comment = u16(bytes, at + 32)
-    const mode = (u32(bytes, at + 38) >> 16) & 0xffff
-    const offset = u32(bytes, at + 42)
-    const raw = bytes.slice(at + 46, at + 46 + n)
+    const flags = byteWords.u16(listed, at + 8)
+    const method = byteWords.u16(listed, at + 10)
+    const compressed = byteWords.u32(listed, at + 20)
+    const unpacked = byteWords.u32(listed, at + 24)
+    const n = byteWords.u16(listed, at + 28)
+    const extra = byteWords.u16(listed, at + 30)
+    const comment = byteWords.u16(listed, at + 32)
+    const mode = (byteWords.u32(listed, at + 38) >> 16) & 0xffff
+    const offset = byteWords.u32(listed, at + 42)
+    const raw = listed.slice(at + 46, at + 46 + n)
+    at += 46 + n + extra + comment
     if (kept(raw, asset) == "") {
-      at += 46 + n + extra + comment
       continue
     }
     const path = safeMember(raw)
@@ -439,17 +549,15 @@ function zipEntries(bytes: string, asset: Asset): ZipEntry[] fails AdapterInstal
       fail AdapterInstall { message: prompts.adapterZipUnsafe(path) }
     }
     names.add(key)
-    if (u32(bytes, offset) != 0x04034b50) {
+    const local = files.part(archive, offset, 30 + n)
+    if (local.length < 30 || byteWords.u32(local, 0) != 0x04034b50) {
       fail AdapterInstall { message: prompts.ADAPTER_ZIP_LOCAL }
     }
-    const localN = u16(bytes, offset + 26)
-    const localExtra = u16(bytes, offset + 28)
-    const dataAt = offset + 30 + localN + localExtra
-    if (bytes.slice(offset + 30, offset + 30 + localN) != path || dataAt + compressed > start) {
+    const dataAt = offset + 30 + byteWords.u16(local, 26) + byteWords.u16(local, 28)
+    if (byteWords.u16(local, 26) != n || local.slice(30) != raw || dataAt + compressed > start) {
       fail AdapterInstall { message: prompts.ADAPTER_ZIP_IDENTITY }
     }
-    entries.push({ path, mode, size, directory: path.endsWith("/"), start: dataAt, end: dataAt + compressed, method })
-    at += 46 + n + extra + comment
+    entries.push({ path, mode, size: unpacked, directory: path.endsWith("/"), start: dataAt, end: dataAt + compressed, method })
   }
   return entries
 }
@@ -463,16 +571,18 @@ function kept(path: string, asset: Asset): string {
     return vendoredPython.member(rel, asset.platform.startsWith("win32-"))
   }
   const only = asset.only
-  if (only != null && !only.some(head => rel.startsWith(head))) {
+  const skip = asset.skip
+  if (only != null && !only.some(head => rel.startsWith(head)) || skip != null && rel.endsWith(skip)) {
     return ""
   }
   const into = asset.into
   return into != null ? `${into}/${rel}` : rel
 }
 
-function extractZip(bytes: string, destination: string, asset: Asset) uses files fails AdapterInstall {
+function extractZip(archive: string, destination: string, asset: Asset): Map<string, string> uses files fails AdapterInstall, NotFound, Denied {
   const style = filesPath.style()
-  for (const entry of zipEntries(bytes, asset)) {
+  let digests: Map<string, string> = new Map()
+  for (const entry of zipEntries(archive, asset)) {
     const rel = kept(entry.path, asset)
     if (rel == "") {
       continue
@@ -482,21 +592,28 @@ function extractZip(bytes: string, destination: string, asset: Asset) uses files
       folders.make(path)
       continue
     }
-    const raw = bytes.slice(entry.start, entry.end)
-    let pieces: string[] = []
+    folders.make(paths.dirname(style, path))
+    let out = laying(rel, path, (entry.mode & 0o111) != 0 ? 0o755 : 0o644, prompts.adapterZipSize(entry.path))
     if (entry.method == 8) {
-      pieces = zlib.inflateRawPieces(raw, entry.size) catch {
-        fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
+      let from = zlib.unpackingPart(archive, entry.start, entry.end - entry.start, entry.size)
+      try {
+        for (let piece = zlib.next(from); piece != ""; piece = zlib.next(from)) {
+          lay(out, piece)
+        }
+      } catch (e: zlib.BadData) {
+        fail AdapterInstall { message: out.collision }
       }
     } else {
-      if (raw.length != entry.size) {
-        fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
+      if (entry.end - entry.start != entry.size) {
+        fail AdapterInstall { message: out.collision }
       }
-      pieces.push(raw)
+      for (let at = entry.start; at < entry.end; at += LAID_BYTES) {
+        lay(out, files.part(archive, at, math.min(LAID_BYTES, entry.end - at)))
+      }
     }
-    folders.make(paths.dirname(style, path))
-    writeParts(path, pieces, (entry.mode & 0o111) != 0 ? 0o755 : 0o644, prompts.adapterZipSize(entry.path))
+    settle(out, digests)
   }
+  return digests
 }
 
 function tarText(data: string, from: int, to: int): string {
@@ -517,143 +634,142 @@ function stripped(path: string, strip: int): string {
   return parts.length > strip ? parts.slice(strip).join("/") : ""
 }
 
-function extractTarGz(bytes: string, destination: string, asset: Asset) uses files fails AdapterInstall {
-  let members: TarMember[] = []
-  let header = ""
-  let longName: string | null = null
-  let longParts: string[] = []
-  let current: TarMember | null = null
-  let parts: string[] = []
-  let reading = "header"
-  let named = ""
-  let need = 0
-  let pad = 0
-  zlib.gunzipTo(bytes, (piece: string) => {
-    let at = 0
-    while (reading != "end") {
-      if (reading != "header" && need == 0) {
-        const member = current
-        if (reading == "long") {
-          const long = longParts.join("")
-          longName = tarText(long, 0, long.length)
-          longParts = []
-        } else if (reading == "body" && member != null) {
-          members.push({ raw: member.raw, type: member.type, mode: member.mode, parts })
-          parts = []
-        }
-        current = null
-        reading = "header"
-        continue
-      }
-      if (at >= piece.length) {
-        break
-      }
-      if (need > 0) {
-        const take = math.min(need, piece.length - at)
-        if (reading == "body") {
-          parts.push(piece.slice(at, at + take))
-        } else if (reading == "long") {
-          longParts.push(piece.slice(at, at + take))
-        }
-        need -= take
-        at += take
-        continue
-      }
-      if (pad > 0) {
-        const skip = math.min(pad, piece.length - at)
-        pad -= skip
-        at += skip
-        continue
-      }
-      const take = math.min(TAR_BLOCK - header.length, piece.length - at)
-      header = header + piece.slice(at, at + take)
-      at += take
-      if (header.length < TAR_BLOCK) {
-        continue
-      }
-      const block = header
-      header = ""
-      if (block == EMPTY_TAR_BLOCK) {
-        reading = "end"
-        continue
-      }
-      const type = block.charCodeAt(156)
-      const size = octal(tarText(block, 124, 136))
-      named = tarText(block, 0, 100)
-      need = size
-      pad = (size + 511) / 512 * 512 - size
-      if (type == 76) {
-        reading = "long"
-        continue
-      }
-      const prefix = tarText(block, 345, 500)
-      const raw = longName ?? (prefix != "" ? `${prefix}/${named}` : named)
-      longName = null
-      if (kept(raw, asset) == "") {
-        reading = "skip"
-        continue
-      }
-      current = { raw, type, mode: (octal(tarText(block, 100, 108)) & 0o111) != 0 ? 0o755 : 0o644, parts: [] }
-      reading = "body"
+function extractTarGz(packed: zlib.Unpacking, destination: string, asset: Asset): Map<string, string> uses files fails AdapterInstall, NotFound, Denied {
+  let from = packed
+  let tar: Tar = { reading: "header", header: "", name: "", longName: null, need: 0, pad: 0, out: null, names: new Set<string>(), made: new Set<string>(), digests: new Map<string, string>() }
+  try {
+    for (let piece = zlib.next(from); piece != ""; piece = zlib.next(from)) {
+      unpackPiece(tar, piece, destination, asset)
     }
-  }) catch {
+  } catch (e: zlib.BadData) {
     fail AdapterInstall { message: prompts.ADAPTER_ARCHIVE_UNSUPPORTED }
   }
-  if (need > 0) {
-    fail AdapterInstall { message: prompts.adapterTarUnsafe(named) }
+  if (tar.need > 0) {
+    fail AdapterInstall { message: prompts.adapterTarUnsafe(tar.name) }
   }
-  const style = filesPath.style()
-  let names = new Set<string>()
-  let made = new Set<string>()
-  for (const member of members) {
-    const path = safeMember(member.raw)
-    if ((member.type != 0 && member.type != 48 && member.type != 53) || names.has(path.toLowerCase())) {
-      fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
-    }
-    names.add(path.toLowerCase())
-    const rel = kept(path, asset)
-    if (rel == "") {
+  endMember(tar)
+  return tar.digests
+}
+
+function unpackPiece(mut tar: Tar, piece: string, destination: string, asset: Asset) uses files fails AdapterInstall, NotFound, Denied {
+  let at = 0
+  while (tar.reading != "end" && at < piece.length) {
+    if (tar.need > 0) {
+      const text = piece.slice(at, at + math.min(tar.need, piece.length - at))
+      const out = tar.out
+      if (tar.reading == "long") {
+        tar.longName = `${tar.longName ?? ""}${text}`
+      } else if (out != null) {
+        lay(out, text)
+        tar.out = out
+      }
+      tar.need -= text.length
+      at += text.length
       continue
     }
-    const target = paths.join(style, destination, rel)
-    if (member.type == 53) {
-      folders.make(target)
-      made.add(target)
+    if (tar.pad > 0) {
+      const skip = math.min(tar.pad, piece.length - at)
+      tar.pad -= skip
+      at += skip
       continue
     }
-    const folder = paths.dirname(style, target)
-    if (!made.has(folder)) {
-      folders.make(folder)
-      made.add(folder)
+    endMember(tar)
+    const text = piece.slice(at, at + math.min(TAR_BLOCK - tar.header.length, piece.length - at))
+    tar.header += text
+    at += text.length
+    if (tar.header.length == TAR_BLOCK) {
+      const block = tar.header
+      tar.header = ""
+      beginMember(tar, block, destination, asset)
     }
-    writeParts(target, member.parts, member.mode, prompts.adapterTarUnsafe(path))
   }
 }
 
-function writeParts(target: string, parts: string[], mode: int, collision: string) uses files fails AdapterInstall {
-  let chunk: string[] = []
-  let size = 0
-  let started = false
-  for (let i = 0; i <= parts.length; i += 1) {
-    if (i < parts.length) {
-      chunk.push(parts[i])
-      size += parts[i].length
-    }
-    if (size < TAR_CHUNK_BYTES && i < parts.length) {
-      continue
-    }
-    const text = chunk.join("")
-    if (started) {
-      files.append(target, text)
-    } else {
-      files.writeNew(target, text, mode) catch (e: files.Exists) {
-        fail AdapterInstall { message: collision }
-      }
-      started = true
-    }
-    chunk = []
-    size = 0
+function endMember(mut tar: Tar) uses files fails AdapterInstall, NotFound, Denied {
+  const out = tar.out
+  if (out == null) {
+    return
   }
+  settle(out, tar.digests)
+  tar.out = null
+}
+
+function beginMember(mut tar: Tar, block: string, destination: string, asset: Asset) uses files fails AdapterInstall, NotFound, Denied {
+  if (block == EMPTY_TAR_BLOCK) {
+    tar.reading = "end"
+    return
+  }
+  const type = block.charCodeAt(156)
+  tar.name = tarText(block, 0, 100)
+  tar.need = octal(tarText(block, 124, 136))
+  tar.pad = (tar.need + TAR_BLOCK - 1) / TAR_BLOCK * TAR_BLOCK - tar.need
+  if (type == 76) {
+    tar.reading = "long"
+    tar.longName = null
+    return
+  }
+  const long = tar.longName
+  const prefix = tarText(block, 345, 500)
+  const raw = long != null ? tarText(long, 0, long.length) : prefix != "" ? `${prefix}/${tar.name}` : tar.name
+  tar.reading = "member"
+  tar.longName = null
+  if (kept(raw, asset) == "") {
+    return
+  }
+  const path = safeMember(raw)
+  if ((type != 0 && type != 48 && type != 53) || tar.names.has(path.toLowerCase())) {
+    fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
+  }
+  tar.names.add(path.toLowerCase())
+  const rel = kept(path, asset)
+  if (rel == "") {
+    return
+  }
+  const style = filesPath.style()
+  const target = paths.join(style, destination, rel)
+  const folder = type == 53 ? target : paths.dirname(style, target)
+  if (!tar.made.has(folder)) {
+    folders.make(folder)
+    tar.made.add(folder)
+  }
+  if (type != 53) {
+    tar.out = laying(rel, target, (octal(tarText(block, 100, 108)) & 0o111) != 0 ? 0o755 : 0o644, prompts.adapterTarUnsafe(path))
+  }
+}
+
+function laying(rel: string, path: string, mode: int, collision: string): Laying {
+  return { rel, path, mode, collision, parts: [], size: 0, begun: false }
+}
+
+function lay(mut out: Laying, piece: string) uses files fails AdapterInstall, NotFound, Denied {
+  out.parts.push(piece)
+  out.size += piece.length
+  if (out.size >= LAID_BYTES) {
+    writeOut(out, out.parts.join(""))
+  }
+}
+
+function settle(mut out: Laying, mut digests: Map<string, string>) uses files fails AdapterInstall, NotFound, Denied {
+  const text = out.parts.join("")
+  if (!out.begun) {
+    digests.set(out.rel, hash.sha256Hex(text))
+  }
+  if (!out.begun || text != "") {
+    writeOut(out, text)
+  }
+}
+
+function writeOut(mut out: Laying, text: string) uses files fails AdapterInstall, NotFound, Denied {
+  if (out.begun) {
+    files.append(out.path, text)
+  } else {
+    files.writeNew(out.path, text, out.mode) catch (e: files.Exists) {
+      fail AdapterInstall { message: out.collision }
+    }
+  }
+  out.begun = true
+  out.parts = []
+  out.size = 0
 }
 
 function arMember(bytes: string, name: string): string | null {
@@ -746,102 +862,121 @@ function releaseHost(url: string): string {
   return slash < 0 ? rest : rest.slice(0, slash)
 }
 
-function headerValue(headers: Map<string, string>, name: string): string {
-  for (const [key, value] of headers) {
-    if (key.toLowerCase() == name) {
-      return value
-    }
+function checkedCopy(asset: Asset, folder: string, destination: string) uses files fails AdapterInstall, NotFound, Denied {
+  const from = paths.join(filesPath.style(), folder, asset.archive)
+  if (!isFile(from)) {
+    fail AdapterInstall { message: prompts.adapterNoArchive(asset.archive, folder) }
   }
-  return ""
-}
-
-function verified(asset: Asset, body: string, destination: string): string uses files fails AdapterInstall {
-  if (body.length != asset.bytes) {
+  const copied = files.copy(from, destination)
+  if (copied.size != asset.bytes || files.digest(destination) != asset.sha256 || (asset.sha512 != "" && hash.sha512Hex(files.read(destination)) != asset.sha512)) {
     fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
   }
-  files.writeNew(destination, body, 0o600) catch (e: files.Exists) {
-    fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
-  }
-  if (files.digest(destination) != asset.sha256 || (asset.sha512 != "" && hash.sha512Hex(body) != asset.sha512)) {
-    fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
-  }
-  return body
 }
 
-function archived(asset: Asset, hosts: string[], destination: string, source: Source): string uses files, shell, network, clock fails AdapterInstall {
-  if (source.kind == "folder") {
-    const body = files.read(paths.join(filesPath.style(), source.at, asset.archive)) catch {
-      fail AdapterInstall { message: prompts.adapterNoArchive(asset.archive, source.at) }
-    }
-    return verified(asset, body, destination)
-  }
-  if (source.kind == "url") {
-    const url = `${source.at.endsWith("/") ? source.at.slice(0, source.at.length - 1) : source.at}/${asset.archive}`
-    return downloadPinned(asset, url, [releaseHost(url)], destination)
-  }
-  return downloadPinned(asset, asset.url, hosts, destination)
-}
-
-door function missed(again: bool): int {
-  misses = again ? misses + 1 : 0
-  return misses
-}
-
-function answered(url: string): network.Response uses shell, network, clock fails AdapterInstall {
-  const host = releaseHost(url)
-  for (;;) {
-    let why = ""
-    try {
-      const got = network.request({ method: "GET", url, headers: { "user-agent": requestHeaders.getMercuryUserAgent() }, timeoutMs: DOWNLOAD_TIMEOUT_MS })
-      if (got.status < 500) {
-        missed(false)
-        return got
-      }
-      why = prompts.adapterDownloadFailed(`HTTP ${got.status}`)
-    } catch (e: network.Unreachable) {
-      if (e.code != "ECONNRESET") {
-        fail AdapterInstall { message: prompts.adapterUnreached(host, e.code) }
-      }
-      why = prompts.adapterUnreached(host, e.code)
-    } catch (e: network.Untrusted) {
-      fail AdapterInstall { message: prompts.adapterUntrusted(host, e.reason) }
-    } catch (e: network.TimedOut | network.Closed) {
-      why = prompts.adapterSilent(host)
-    }
-    if (missed(true) >= DOWNLOAD_TRIES) {
-      fail AdapterInstall { message: why }
-    }
-    clock.sleep(DOWNLOAD_PAUSE_MS)
+function fetchFault(got: channelTransport.Fetched): string {
+  return match (got) {
+    { state: "refused", status } => prompts.adapterDownloadFailed(`HTTP ${status}`),
+    { state: "unwritten", path, code } => prompts.adapterNotWritten(path, code),
+    { state: "unreached", broke, host, why } => match (broke) {
+      "Unreachable" => prompts.adapterUnreached(host, why),
+      "Untrusted" => prompts.adapterUntrusted(host, why),
+      "HTTP" => prompts.adapterDownloadFailed(why),
+      _ => prompts.adapterSilent(host)
+    },
+    _ => prompts.ADAPTER_FETCH_FAILED
   }
 }
 
-function downloadPinned(asset: Asset, from: string, hosts: string[], destination: string): string uses files, shell, network, clock fails AdapterInstall {
-  let url = from
-  for (let hop = 0; hop <= MOST_REDIRECTS; hop += 1) {
-    const got = answered(url)
-    const status = got.status
-    if (status >= 300 && status < 400) {
-      const next = headerValue(got.headers, "location")
-      if (next == "") {
-        fail AdapterInstall { message: prompts.adapterDownloadFailed(`HTTP ${status}`) }
-      }
-      url = next
-      continue
-    }
-    if (status < 200 || status >= 300) {
-      fail AdapterInstall { message: prompts.adapterDownloadFailed(`HTTP ${status}`) }
-    }
-    const host = releaseHost(url)
+function fetchOwn(asset: Asset, from: string, hosts: string[], folder: string) uses files, shell, network, clock, screen fails AdapterInstall {
+  const path = paths.join(filesPath.style(), folder, asset.archive)
+  const part = `${path}.part`
+  const got = channelTransport.fetched(from, part, asset.bytes, null, _bytes => {})
+  if (got.state != "whole") {
+    fail AdapterInstall { message: fetchFault(got) }
+  }
+  const host = releaseHost(got.url)
+  try {
     if (!hosts.some(each => host == each || host.endsWith(`.${each}`))) {
+      files.remove(part)
       fail AdapterInstall { message: prompts.ADAPTER_DOWNLOAD_REDIRECTED }
     }
-    const body = got.body
-    if (body.length > asset.bytes) {
-      fail AdapterInstall { message: prompts.adapterDownloadTooBig(asset.archive) }
-    }
-    return verified(asset, body, destination)
+    files.rename(part, path)
+  } catch (e: files.NotFound | files.Denied) {
+    fail AdapterInstall { message: prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : "") }
   }
-  fail AdapterInstall { message: prompts.ADAPTER_DOWNLOAD_REDIRECTED }
+}
+
+function runsOf(wanted: releasePacks.Place[]): Run[] {
+  let runs: Run[] = []
+  for (const place of wanted) {
+    const last = runs.at(-1)
+    if (last != null && place.at - last.from - last.bytes < RUN_GAP) {
+      runs[runs.length - 1] = { from: last.from, bytes: place.at + place.bytes - last.from, places: [...last.places, place] }
+    } else {
+      runs.push({ from: place.at, bytes: place.bytes, places: [place] })
+    }
+  }
+  return runs
+}
+
+function fetchFromRelease(lacking: Asset[], folder: string): bool uses files, shell, network, clock, screen fails AdapterInstall {
+  const target = files.target()
+  const url = channelTransport.releaseFile(product.MERCURY_VERSION, releaseTarget.toolsArchiveFor(target, product.MERCURY_VERSION))
+  if (url == null || !releaseTarget.isReleaseTarget(target)) {
+    return false
+  }
+  const style = filesPath.style()
+  const wanted = releasePacks.places(target).filter(place => lacking.some(asset => asset.archive == place.archive))
+  if (wanted.length < lacking.length) {
+    return false
+  }
+  for (const run of runsOf(wanted)) {
+    const part = paths.join(style, folder, `${run.from}.part`)
+    const got = channelTransport.fetched(url, part, run.bytes, { from: run.from, bytes: run.bytes }, _bytes => {})
+    if (got.state == "refused") {
+      return false
+    }
+    if (got.state != "whole") {
+      fail AdapterInstall { message: fetchFault(got) }
+    }
+    try {
+      for (const place of run.places) {
+        const path = paths.join(style, folder, place.archive)
+        if (place.bytes == run.bytes) {
+          files.rename(part, path)
+        } else {
+          files.write(path, files.part(part, place.at - run.from, place.bytes))
+        }
+        const digest = files.digest(path)
+        if (!lacking.some(asset => asset.archive == place.archive && asset.sha256 == digest)) {
+          folders.remove(folder) catch {}
+          folders.make(folder)
+          return false
+        }
+      }
+      files.remove(part) catch (e: files.NotFound) {}
+    } catch (e: files.NotFound | files.Denied) {
+      fail AdapterInstall { message: prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : "") }
+    }
+  }
+  return true
+}
+
+function fetchPack(plan: OptionalAdapterPlan, folder: string, address: string) uses files, shell, network, clock, screen fails AdapterInstall {
+  folders.make(folder) catch {}
+  let lacking: Asset[] = []
+  for (const asset of plan.assets) {
+    if (!isFile(paths.join(filesPath.style(), folder, asset.archive))) {
+      lacking.push(asset)
+    }
+  }
+  if (address == "" && fetchFromRelease(lacking, folder)) {
+    return
+  }
+  for (const asset of lacking) {
+    const from = address == "" ? asset.url : `${address.endsWith("/") ? address.slice(0, address.length - 1) : address}/${asset.archive}`
+    fetchOwn(asset, from, address == "" ? plan.hosts : [releaseHost(from)], folder)
+  }
 }
 
 function settledInstall(plan: OptionalAdapterPlan): string | null uses files, shell fails AdapterInstall {
@@ -856,7 +991,7 @@ function settledInstall(plan: OptionalAdapterPlan): string | null uses files, sh
   realDirectory(plan.destination)
   if (folders.exists(plan.destination)) {
     const manifest = readManifest(plan.destination)
-    const tree = treeRecord(plan.destination)
+    const tree = treeRecord(plan.destination, new Map())
     if (manifest == null || manifest.sha256 != plan.sha256 || manifest.treeDigest != tree.treeDigest) {
       fail AdapterInstall { message: prompts.ADAPTER_FILES_CHANGED }
     }
@@ -870,20 +1005,33 @@ function stagedPacksDir(): string uses files, shell {
   return paths.join(style, packBin(), "packs")
 }
 
-function beside(plan: OptionalAdapterPlan): Source uses files, shell {
+function sourcesHere(plan: OptionalAdapterPlan, from: string): Source[] uses files, shell {
   const style = filesPath.style()
-  const folder = stagedPacksDir()
+  const folder = from == "" ? stagedPacksDir() : from
+  let held = 0
   for (const asset of plan.assets) {
-    if (!isFile(paths.join(style, folder, asset.archive))) {
-      return { kind: "origin", at: "" }
-    }
+    held += isFile(paths.join(style, folder, asset.archive)) ? 1 : 0
   }
-  return { kind: "folder", at: folder }
+  let sources: Source[] = held == plan.assets.length ? [{ kind: "folder", at: folder }] : []
+  const roots = installLayout.resolveLayoutRoots()
+  let vendors = [paths.join(style, plan.home, "vendor")]
+  for (const version of installLayout.listInstalledVersions(roots)) {
+    vendors.push(paths.join(style, installLayout.versionDir(roots, version), "vendor"))
+  }
+  for (const vendor of vendors) {
+    const at = paths.join(style, paths.join(style, vendor, plan.key), paths.basename(style, plan.destination))
+    const manifest = at == plan.destination ? null : readManifest(at)
+    if (manifest == null || manifest.sha256 != plan.sha256 || manifest.version != plan.version) {
+      continue
+    }
+    sources.push({ kind: "version", at })
+  }
+  return sources
 }
 
 function fetchLine(key: string): string | null uses files, shell {
-  const plan = CARRIED.includes(key) ? optionalAdapterPlan(key) : null
-  if (plan == null || installedOptionalAdapter(key) != null || beside(plan).kind != "origin") {
+  const plan = known(key) ? optionalAdapterPlan(key) : null
+  if (plan == null || installedOptionalAdapter(key) != null || sourcesHere(plan, "").length > 0) {
     return null
   }
   return prompts.packFetching(plan.title, plan.version, plan.bytes)
@@ -891,33 +1039,117 @@ function fetchLine(key: string): string | null uses files, shell {
 
 function ensureCarried(key: string): string uses files, shell, network, clock fails AdapterInstall {
   const plan = optionalAdapterPlan(key)
-  if (plan == null || !CARRIED.includes(key)) {
+  if (plan == null || !known(key)) {
     fail AdapterInstall { message: prompts.adapterNoPack(key, hostPlatform()) }
   }
-  const ready = installedOptionalAdapter(key)
-  if (ready != null) {
-    return ready
+  while (true) {
+    const ready = installedOptionalAdapter(key)
+    if (ready != null) {
+      return ready
+    }
+    const lately = refusedLately(key, clock.awake())
+    if (lately != null) {
+      fail AdapterInstall { message: lately }
+    }
+    layOutBehind(key)
+    while (layingOut(key)) {
+      clock.sleep(LAID_GLANCE_MS)
+    }
   }
-  const laid = shell.run([shell.program(), "install", "--pack", key], { timeout: DOWNLOAD_TIMEOUT_MS, env: shell.environ() }) catch (e: shell.NotStarted | shell.TimedOut) {
-    fail AdapterInstall { message: prompts.ADAPTER_FETCH_FAILED }
-  }
-  const entry = installedOptionalAdapter(key)
-  if (entry == null) {
-    fail AdapterInstall { message: laid.stderr.trim() != "" ? laid.stderr.trim() : prompts.ADAPTER_FETCH_FAILED }
-  }
-  return entry
 }
 
-function layOutPack(key: string): string uses files, shell, network, clock fails AdapterInstall {
+function laidByChild(key: string, words: string[]): string uses shell {
+  const laid = shell.run([shell.program(), "install", "--pack", key, ...words], { env: shell.environ() }) catch (e: shell.NotStarted) {
+    return prompts.ADAPTER_FETCH_FAILED
+  }
+  return laid.code == 0 ? "" : laid.stderr.trim() != "" ? laid.stderr.trim() : prompts.ADAPTER_FETCH_FAILED
+}
+
+door function firstTurn() {
+  turn = 0
+}
+
+door function nextTurn(): int {
+  turn += 1
+  return turn - 1
+}
+
+function laidInTurn(plans: OptionalAdapterPlan[], words: string[], told: Told): Unlaid[] uses shell, screen {
+  let unlaid: Unlaid[] = []
+  for (let at = nextTurn(); at < plans.length; at = nextTurn()) {
+    const fault = laidByChild(plans[at].key, words)
+    if (fault == "") {
+      told(plans[at])
+    } else {
+      unlaid.push({ plan: plans[at], fault })
+    }
+  }
+  return unlaid
+}
+
+function layOutTogether(plans: OptionalAdapterPlan[], words: string[], told: Told): Unlaid[] uses shell, screen {
+  firstTurn()
+  let working: Job<Unlaid[]>[] = []
+  for (let i = 0; i < TOGETHER; i += 1) {
+    working.push(spawn laidInTurn(plans, words, told))
+  }
+  let unlaid: Unlaid[] = []
+  for (const job of working) {
+    unlaid.push(...await job)
+  }
+  return unlaid
+}
+
+function fetchTogether(plans: OptionalAdapterPlan[], words: string[], told: Told): Unlaid[] uses files, shell, screen {
+  let had = arrived(plans)
+  let unlaid = layOutTogether(plans, words, told)
+  while (unlaid.length > 0) {
+    const have = arrived(plans)
+    if (have <= had) {
+      break
+    }
+    had = have
+    unlaid = layOutTogether(unlaid.map(each => each.plan), words, told)
+  }
+  return unlaid
+}
+
+function arrived(plans: OptionalAdapterPlan[]): int uses files {
+  const style = filesPath.style()
+  let bytes = 0
+  for (const plan of plans) {
+    if (installedEntry(plan) != null) {
+      bytes += plan.bytes
+      continue
+    }
+    const folder = paths.join(style, paths.dirname(style, plan.destination), FETCHED)
+    const coming = files.list(folder) catch {
+      continue
+    }
+    let sum = 0
+    for (const entry of coming) {
+      sum += quietly.size(paths.join(style, folder, entry.name))
+    }
+    bytes += min(sum, plan.bytes)
+  }
+  return bytes
+}
+
+function layOutPack(key: string, from: string, fetch: bool): string uses files, shell, network, clock, screen, memory fails AdapterInstall {
   const plan = optionalAdapterPlan(key)
-  if (plan == null || !CARRIED.includes(key)) {
+  if (plan == null || !known(key)) {
     fail AdapterInstall { message: prompts.adapterNoPack(key, hostPlatform()) }
   }
-  return ensureFrom(plan, beside(plan)).path
-}
-
-function sourceOf(from: string): Source {
-  return from == "@origin" ? { kind: "origin", at: "" } : from.startsWith("https://") || from.startsWith("http://") ? { kind: "url", at: from } : { kind: "folder", at: from }
+  let sources: Source[] = opsValidate.webUrl(from) ? [{ kind: "address", at: from }] : sourcesHere(plan, from)
+  if (fetch) {
+    sources.push({ kind: "release", at: "" })
+  }
+  const laid = ensureFrom(plan, sources)
+  const timing = laid.timing
+  if (timing != null) {
+    startupProfiler.profileCheckpoint(`pack ${plan.key} transfer=${timing.transferUs}us unpack=${timing.unpackUs}us validation=${timing.validateUs}us publish=${timing.publishUs}us`)
+  }
+  return laid.path
 }
 
 function missingPacks(): OptionalAdapterPlan[] uses files, shell {
@@ -932,19 +1164,7 @@ function missingPacks(): OptionalAdapterPlan[] uses files, shell {
   return out
 }
 
-function layOutFrom(plan: OptionalAdapterPlan, from: string): string uses files, shell, network, clock, memory {
-  const laid = ensureFrom(plan, sourceOf(from)) catch (e: AdapterInstall) {
-    return e.message
-  }
-  const timing = laid.timing
-  if (timing == null) {
-    return ""
-  }
-  startupProfiler.profileCheckpoint(`pack ${plan.key} transfer=${timing.transferUs}us unpack=${timing.unpackUs}us validation=${timing.validateUs}us publish=${timing.publishUs}us`)
-  return ""
-}
-
-function collect(folder: string): int uses files, shell, network, clock fails AdapterInstall {
+function collect(folder: string): int uses files, shell, network, clock, screen fails AdapterInstall {
   const style = filesPath.style()
   folders.make(folder) catch {}
   let written = 0
@@ -961,7 +1181,12 @@ function collect(folder: string): int uses files, shell, network, clock fails Ad
         continue
       }
       files.remove(path) catch {}
-      downloadPinned(asset, asset.url, pin.hosts, path)
+      fetchOwn(asset, asset.url, pin.hosts, folder)
+      const sha512 = asset.sha512 == "" ? "" : hash.sha512Hex(files.read(path))
+      if (files.digest(path) != asset.sha256 || sha512 != asset.sha512) {
+        files.remove(path) catch {}
+        fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
+      }
       written += 1
     }
   }
@@ -975,7 +1200,7 @@ function openAsItsFolder(parent: string) uses files {
   files.chmod(parent, around.mode & 0o777) catch {}
 }
 
-function ensureFrom(plan: OptionalAdapterPlan, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
+function ensureFrom(plan: OptionalAdapterPlan, sources: Source[]): Installed uses files, shell, network, clock, screen fails AdapterInstall {
   const key = plan.key
   if (key == "node") {
     const runtime = nodePolicy.evaluateNodeRuntime(plan.version)
@@ -992,6 +1217,8 @@ function ensureFrom(plan: OptionalAdapterPlan, source: Source): Installed uses f
   openAsItsFolder(parent)
   realDirectory(parent)
   const lockPath = paths.join(style, parent, ".install-lock")
+  const from = clock.now()
+  let waited = false
   for (;;) {
     const ready = installedOptionalAdapter(key)
     if (ready != null) {
@@ -999,13 +1226,14 @@ function ensureFrom(plan: OptionalAdapterPlan, source: Source): Installed uses f
     }
     try {
       const lock = files.lock(lockPath)
-      const laid = catch laidUnder(plan, parent, source)
+      const laid = catch laidNoted(plan, parent, sources, waited ? from : null)
       files.unlock(lock)
       if (!laid.ok) {
         fail laid.failure
       }
       return laid.value
     } catch (e: files.Locked) {
+      waited = true
       clock.sleep(INSTALL_WAIT_STEP_MS)
     } catch (e: files.NotFound | files.Denied) {
       fail AdapterInstall { message: prompts.adapterUnreadableTree(parent) }
@@ -1013,13 +1241,68 @@ function ensureFrom(plan: OptionalAdapterPlan, source: Source): Installed uses f
   }
 }
 
-function laidUnder(plan: OptionalAdapterPlan, parent: string, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
+function refusedSince(path: string, sources: Source[], from: int): string | null uses files {
+  const text = files.read(path) catch {
+    return null
+  }
+  const held = json.parse<RefusedThere>(text) catch {
+    return null
+  }
+  return held.at >= from && json.stringify(held.sources) == json.stringify(sources) ? held.why : null
+}
+
+function laidNoted(plan: OptionalAdapterPlan, parent: string, sources: Source[], waitedFrom: int | null): Installed uses files, shell, network, clock, screen fails AdapterInstall {
+  const note = paths.join(filesPath.style(), parent, ".install-refused")
+  const held = waitedFrom == null ? null : refusedSince(note, sources, waitedFrom)
+  if (held != null) {
+    fail AdapterInstall { message: held }
+  }
+  const laid = catch laidUnder(plan, parent, sources)
+  if (!laid.ok) {
+    const why = laid.failure
+    if (why.kind == "AdapterInstall") {
+      const refused: RefusedThere = { at: clock.now(), sources, why: why.message }
+      files.write(note, json.stringify(refused)) catch {}
+    }
+    fail laid.failure
+  }
+  files.remove(note) catch {}
+  return laid.value
+}
+
+function laidUnder(plan: OptionalAdapterPlan, parent: string, sources: Source[]): Installed uses files, shell, network, clock, screen fails AdapterInstall {
   const settled = settledInstall(plan)
   if (settled != null) {
     return { path: settled }
   }
   clearStages(parent)
-  return fetchInstall(plan, paths.join(filesPath.style(), parent, `.stage-${hash.sha256Hex(`${clock.now()} ${plan.sha256}`).slice(0, 12)}`), source)
+  const stage = paths.join(filesPath.style(), parent, `.stage-${hash.sha256Hex(`${clock.now()} ${plan.sha256}`).slice(0, 12)}`)
+  let why = prompts.ADAPTER_FETCH_FAILED
+  for (const source of sources) {
+    try {
+      return laidFrom(plan, parent, stage, source)
+    } catch (e: AdapterInstall) {
+      why = e.message
+    }
+  }
+  fail AdapterInstall { message: why }
+}
+
+function laidFrom(plan: OptionalAdapterPlan, parent: string, stage: string, source: Source): Installed uses files, shell, network, clock, screen fails AdapterInstall {
+  if (source.kind == "folder") {
+    return unpackedInstall(plan, stage, source.at)
+  }
+  if (source.kind == "version") {
+    return carriedInstall(plan, stage, source.at)
+  }
+  const folder = paths.join(filesPath.style(), parent, FETCHED)
+  fetchPack(plan, folder, source.at)
+  const laid = catch unpackedInstall(plan, stage, folder)
+  folders.remove(folder) catch {}
+  if (!laid.ok) {
+    fail laid.failure
+  }
+  return laid.value
 }
 
 function clearStages(parent: string) uses files {
@@ -1033,22 +1316,88 @@ function clearStages(parent: string) uses files {
   }
 }
 
-function copyKept(asset: Asset, folder: string, unpack: string) uses files fails AdapterInstall {
-  const style = filesPath.style()
-  const from = paths.join(style, folder, asset.archive)
-  const target = paths.join(style, unpack, asset.into != null ? `${asset.into}/${asset.archive}` : asset.archive)
-  if (!isFile(from)) {
-    fail AdapterInstall { message: prompts.adapterNoArchive(asset.archive, folder) }
+function secondName(from: string, to: string) uses files fails NotFound, Denied {
+  const system = files.system()
+  const name = from.toLowerCase()
+  if (system == "macos" || system == "windows" && LOADED_BY_WINDOWS.some(end => name.endsWith(end))) {
+    files.copy(from, to)
+    return
   }
-  folders.make(paths.dirname(style, target))
-  const copied = files.copy(from, target)
-  if (copied.size != asset.bytes || files.digest(target) != asset.sha256) {
-    fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
+  files.link(from, to) catch {
+    files.copy(from, to)
   }
-  files.chmod(target, 0o644)
 }
 
-function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
+function carryTree(from: string, to: string): int uses files fails AdapterInstall, NotFound, Denied {
+  const style = filesPath.style()
+  files.mkdir(to)
+  let count = 0
+  for (const entry of files.list(from)) {
+    if (entry.name == MANIFEST || LEFT_BY_USE.includes(entry.name)) {
+      continue
+    }
+    const target = paths.join(style, to, entry.name)
+    if (entry.kind == "folder") {
+      count += carryTree(paths.join(style, from, entry.name), target)
+    } else if (entry.kind == "file") {
+      secondName(paths.join(style, from, entry.name), target)
+      count += 1
+    } else {
+      fail AdapterInstall { message: prompts.adapterUnsupportedType(entry.name) }
+    }
+  }
+  return count
+}
+
+function withoutLeft(folder: string): int uses files fails NotFound, Denied {
+  let count = 0
+  for (const entry of files.list(folder)) {
+    const path = paths.join(filesPath.style(), folder, entry.name)
+    if (entry.name == MANIFEST || LEFT_BY_USE.includes(entry.name)) {
+      folders.remove(path)
+    } else {
+      count += entry.kind == "folder" ? withoutLeft(path) : 1
+    }
+  }
+  return count
+}
+
+function carriedInstall(plan: OptionalAdapterPlan, stage: string, from: string): Installed uses files, clock fails AdapterInstall {
+  try {
+    files.mkdir(stage)
+    const unpack = paths.join(filesPath.style(), stage, "unpack")
+    const began = clock.ticks()
+    const held = readManifest(from)
+    const cloned = files.cloneFolder(from, unpack) catch { false }
+    const count = cloned ? withoutLeft(unpack) : carryTree(from, unpack)
+    const checking = clock.ticks()
+    if (held == null || held.fileCount != count || files.system() != "windows" && held.treeDigest != treeRecord(unpack, new Map()).treeDigest) {
+      fail AdapterInstall { message: prompts.ADAPTER_FILES_CHANGED }
+    }
+    const lean = plan.key == "pyright" && vendoredPyright.lean(unpack).length > 0
+    const treeDigest = lean ? treeRecord(unpack, new Map()).treeDigest : held.treeDigest
+    const publishing = clock.ticks()
+    const path = published(plan, stage, unpack, treeDigest, count)
+    return { path, timing: { transferUs: (checking - began) / 1000, unpackUs: 0, validateUs: (publishing - checking) / 1000, publishUs: (clock.ticks() - publishing) / 1000 } }
+  } catch (e: AdapterInstall) {
+    folders.remove(stage) catch {}
+    fail AdapterInstall { message: e.message }
+  } catch (e: files.NotFound | files.Denied) {
+    folders.remove(stage) catch {}
+    fail AdapterInstall { message: prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : "") }
+  }
+}
+
+function published(plan: OptionalAdapterPlan, stage: string, unpack: string, treeDigest: string, fileCount: int): string uses files fails NotFound, Denied {
+  const style = filesPath.style()
+  const manifest: VendorManifest = { version: plan.version, sha256: plan.sha256, treeDigest, fileCount }
+  files.write(paths.join(style, unpack, MANIFEST), `${json.stringify(manifest)}\n`)
+  files.rename(unpack, plan.destination)
+  folders.remove(stage) catch {}
+  return paths.join(style, plan.destination, plan.entry)
+}
+
+function unpackedInstall(plan: OptionalAdapterPlan, stage: string, from: string): Installed uses files, clock fails AdapterInstall {
   const style = filesPath.style()
   try {
     files.mkdir(stage)
@@ -1056,32 +1405,31 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source):
     files.mkdir(unpack)
     const began = clock.ticks()
     let transfer = 0
+    let digests: Map<string, string> = new Map()
     for (const asset of plan.assets) {
-      const archive = paths.join(style, stage, asset.archive)
+      const keep = asset.unpack == "keep"
+      const archive = paths.join(style, keep ? unpack : stage, keep && asset.into != null ? `${asset.into}/${asset.archive}` : asset.archive)
       const fetching = clock.ticks()
-      if (source.kind == "folder" && asset.unpack == "keep" && asset.sha512 == "") {
-        copyKept(asset, source.at, unpack)
-        transfer += clock.ticks() - fetching
-        continue
-      }
-      const bytes = archived(asset, plan.hosts, archive, source)
+      folders.make(paths.dirname(style, archive))
+      checkedCopy(asset, from, archive)
       transfer += clock.ticks() - fetching
-      if (asset.unpack == "tgz" || asset.unpack == "python") {
-        extractTarGz(bytes, unpack, asset)
-      } else if (asset.unpack == "keep") {
-        const kept = paths.join(style, unpack, asset.into != null ? `${asset.into}/${asset.archive}` : asset.archive)
-        folders.make(paths.dirname(style, kept))
-        files.writeNew(kept, bytes, 0o644) catch (e: files.Exists) {
-          fail AdapterInstall { message: prompts.adapterTarUnsafe(asset.archive) }
-        }
+      if (keep) {
+        files.chmod(archive, 0o644)
       } else if (asset.unpack == "deb") {
-        extractDeb(bytes, unpack, asset)
+        extractDeb(files.read(archive), unpack, asset)
       } else {
-        extractZip(bytes, unpack, asset)
+        for (const [rel, sha256] of asset.unpack == "zip" ? extractZip(archive, unpack, asset) : extractTarGz(zlib.unpacking(archive), unpack, asset)) {
+          digests.set(rel, sha256)
+        }
       }
     }
     if (plan.key == "python") {
       vendoredPython.writeLicences(unpack)
+    }
+    if (plan.key == "pyright") {
+      for (const file of vendoredPyright.lean(unpack)) {
+        digests.delete(file)
+      }
     }
     const licenseText = plan.licenseText
     if (licenseText != null && plan.licenseFiles.length > 0) {
@@ -1099,13 +1447,10 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source):
     if (!plan.entry.endsWith(".js") && !plan.entry.endsWith(".gguf")) {
       files.chmod(paths.join(style, unpack, plan.entry), 0o755)
     }
-    const tree = treeRecord(unpack)
+    const tree = treeRecord(unpack, digests)
     const publishing = clock.ticks()
-    const manifest: VendorManifest = { version: plan.version, sha256: plan.sha256, treeDigest: tree.treeDigest, fileCount: tree.fileCount }
-    files.write(paths.join(style, unpack, MANIFEST), `${json.stringify(manifest)}\n`)
-    files.rename(unpack, plan.destination)
-    folders.remove(stage) catch {}
-    return { path: paths.join(style, plan.destination, plan.entry), timing: { transferUs: transfer / 1000, unpackUs: (checking - began - transfer) / 1000, validateUs: (publishing - checking) / 1000, publishUs: (clock.ticks() - publishing) / 1000 } }
+    const path = published(plan, stage, unpack, tree.treeDigest, tree.fileCount)
+    return { path, timing: { transferUs: transfer / 1000, unpackUs: (checking - began - transfer) / 1000, validateUs: (publishing - checking) / 1000, publishUs: (clock.ticks() - publishing) / 1000 } }
   } catch (e: AdapterInstall) {
     folders.remove(stage) catch {}
     fail AdapterInstall { message: e.message }

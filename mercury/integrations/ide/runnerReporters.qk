@@ -10,12 +10,6 @@ const NAME_SEGMENT = regex.compile("[^/]+", "g")
 
 type ReporterRead = { counts: pythonTests.TestCounts, failures: string[], passedIds: string[], failedIds: string[], cases: pythonTests.TestCaseResult[], casesTruncated: int }
 
-type JsonLocation = { line?: int, column?: int }
-
-type JsonAssertion = { fullName?: string, title?: string, ancestorTitles?: string[], status?: string, failureMessages?: string[], location?: JsonLocation, duration?: int }
-
-type JsonFileResult = { name?: string, status?: string, message?: string, assertionResults?: JsonAssertion[] }
-
 type GoEvent = { Action?: string, Package?: string, ImportPath?: string, Test?: string, Output?: string }
 
 type GoTestRow = { id: string, outcome: string, output: string[] }
@@ -34,7 +28,7 @@ function firstLines(text: string): string {
   const clean = regex.replace(ANSI, text, "")
   const stack = regex.find(STACK_AT, clean, 0)
   const head = stack == null ? clean : clean.slice(0, stack.start)
-  return head.trim().split("\n").map(l => l.trim()).filter(l => l != "").join(pythonTests.JOINER).slice(0, MESSAGE_CAP)
+  return utf8.slice(head.trim().split("\n").map(l => l.trim()).filter(l => l != "").join(pythonTests.JOINER), 0, MESSAGE_CAP)
 }
 
 function lineOf(messages: string[], file: string): int | null uses files {
@@ -54,21 +48,6 @@ function lineOf(messages: string[], file: string): int | null uses files {
 
 function bounded(rows: pythonTests.TestCaseResult[]): ReporterRead {
   return rows.length > REPORTER_CASE_CAP ? { counts: { passed: 0, failed: 0, skipped: 0, errored: 0 }, failures: [], passedIds: [], failedIds: [], cases: rows.slice(0, REPORTER_CASE_CAP), casesTruncated: rows.length - REPORTER_CASE_CAP } : { counts: { passed: 0, failed: 0, skipped: 0, errored: 0 }, failures: [], passedIds: [], failedIds: [], cases: rows, casesTruncated: 0 }
-}
-
-function intOf(v: json.Value): int | null {
-  return v != null && v.kind == "int" ? v.int : null
-}
-
-function stringsOf(v: json.Value): string[] | null {
-  if (v == null || v.kind != "list") {
-    return null
-  }
-  let out: string[] = []
-  for (const item of v.list) {
-    out.push(item != null && item.kind == "string" ? item.string : json.stringify(item))
-  }
-  return out
 }
 
 function parseJsonReporter(text: string, root: string): ReporterRead | null uses files {
@@ -105,7 +84,7 @@ function parseJsonReporter(text: string, root: string): ReporterRead | null uses
           continue
         }
         const title = jsonvalue.textOf(a.map.get("title"))
-        const ancestors = stringsOf(a.map.get("ancestorTitles"))
+        const ancestors = jsonvalue.asTexts(a.map.get("ancestorTitles"))
         const id = (jsonvalue.textOf(a.map.get("fullName")) ?? [...(ancestors ?? []), title ?? ""].join(" ")).trim()
         const identity = fileName != null && fileName != "" ? `${fileName}::${id}` : id
         const status = jsonvalue.textOf(a.map.get("status")) ?? ""
@@ -117,9 +96,9 @@ function parseJsonReporter(text: string, root: string): ReporterRead | null uses
           failedIds.push(identity)
           failedHere += 1
           failures.push(id)
-          const messages = stringsOf(a.map.get("failureMessages")) ?? []
+          const messages = jsonvalue.asTexts(a.map.get("failureMessages")) ?? []
           const location = a.map.get("location")
-          const locatedLine = location != null && location.kind == "map" ? intOf(location.map.get("line")) : null
+          const locatedLine = location != null && location.kind == "map" ? jsonvalue.intOf(location.map.get("line")) : null
           const line = locatedLine ?? (fileName != null && fileName != "" ? lineOf(messages, fileName) : null)
           const duration = a.map.get("duration")
           rows.push({
@@ -250,7 +229,7 @@ function parseGoTestJson(text: string): ReporterRead | null {
         }
       }
       const message = parts.join(pythonTests.JOINER)
-      rows.push({ id: row.id, outcome: "failed", file, line: at, message: message != "" ? message.slice(0, MESSAGE_CAP) : null })
+      rows.push({ id: row.id, outcome: "failed", file, line: at, message: message != "" ? utf8.slice(message, 0, MESSAGE_CAP) : null })
     }
   }
   for (const [pkg, row] of packages) {
@@ -272,7 +251,7 @@ function parseGoTestJson(text: string): ReporterRead | null {
       break
     }
     const message = row.output.map(l => l.trim()).filter(l => l != "" && !regex.test(GO_PACKAGE_LINE, l)).join(pythonTests.JOINER)
-    rows.push({ id, outcome: "errored", file, line: at, message: message != "" ? message.slice(0, MESSAGE_CAP) : null })
+    rows.push({ id, outcome: "errored", file, line: at, message: message != "" ? utf8.slice(message, 0, MESSAGE_CAP) : null })
   }
   const kept = bounded(rows)
   return { counts: { passed, failed, skipped, errored }, failures, passedIds, failedIds, cases: kept.cases, casesTruncated: kept.casesTruncated }
@@ -329,6 +308,11 @@ function nodeNamePattern(name: string): string {
 
 function jsPatternOf(text: string): string {
   return strings.escapeRegExp(text).replaceAll("\"", "\\x22").replaceAll("%", "\\x25").replaceAll("\r", "\\r").replaceAll("\n", "\\n")
+}
+
+function jsCasePattern(runner: string, name: string, whole: bool): string {
+  const body = runner == "vitest" ? name.split(" ").map(jsPatternOf).join("(?: > | )") : jsPatternOf(name)
+  return whole ? `(?:^| )${body}$` : body
 }
 
 function jsTestNamePattern(runner: string, name: string, parts: string[] | null): string {

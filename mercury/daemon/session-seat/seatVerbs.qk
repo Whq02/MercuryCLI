@@ -1,6 +1,6 @@
 type SeatVerbReply = { outcome: "applied" | "queued" | "noop" | "refused", detail: string, more: Map<string, json.Value> }
 
-type SeatVerbPolicy = { verb: string, label: string | null, deadlineMs: int | null, refreshFacts: bool, olderDetail: string | null }
+type SeatVerbPolicy = { verb: string, label: string | null, deadlineMs: int | null, refreshFacts: bool }
 
 const UNKNOWN_SESSION_DETAIL = "unknown-session: no live worker record owns this session"
 const CREWMATE_VERB_ANSWER_DEADLINE_MS = 10000
@@ -68,14 +68,14 @@ function rewindSession(sessionId: string, mode: string, userMessageId: string, d
   let method = sessionVerbs.runnerName("rewind")
   if (fileRestore != null && fileRestore.kind == "map") {
     method = sessionVerbs.runnerName("fileRestore")
-    params.set("user_message_id", jsonvalue.text(protocol.text(fileRestore.map, "userMessageId")))
-    if (protocol.text(fileRestore.map, "action") == "restore") {
+    params.set("user_message_id", jsonvalue.text(jsonvalue.textAt(fileRestore.map, "userMessageId")))
+    if (jsonvalue.textAt(fileRestore.map, "action") == "restore") {
       params.set("action", jsonvalue.text("restore"))
-      params.set("file_path", jsonvalue.text(protocol.text(fileRestore.map, "filePath")))
+      params.set("file_path", jsonvalue.text(jsonvalue.textAt(fileRestore.map, "filePath")))
     } else {
       params.set("action", jsonvalue.text("undo"))
     }
-    if (protocol.flag(fileRestore.map, "dryRun")) {
+    if (jsonvalue.isTrue(fileRestore.map.get("dryRun"))) {
       params.set("dry_run", { kind: "bool", bool: true })
     }
   } else {
@@ -121,7 +121,7 @@ function controlSessionCrewmate(sessionId: string, agentId: string, verb: string
   if (note != null) {
     params.set("note", jsonvalue.text(note))
   }
-  const reply = asked(rec, params, { verb: sessionVerbs.agentVerbKey(verb), label: verb, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: true, olderDetail: null })
+  const reply = asked(rec, params, { verb: sessionVerbs.agentVerbKey(verb), label: verb, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: true })
   if (reply.ok) {
     daemonLogStamp.say(`[daemon] seat ${verb} applied: ${rec.runnerId} \u{2192} ${agentId}`)
     return appliedDetail(reply.result)
@@ -164,7 +164,7 @@ function forwardGenericSeatVerb(sessionId: string, action: string): SeatVerbRepl
   if (rec == null) {
     return said("refused", UNKNOWN_SESSION_DETAIL)
   }
-  const reply = asked(rec, new Map(), { verb: key, label: action, deadlineMs: null, refreshFacts: true, olderDetail: null })
+  const reply = asked(rec, new Map(), { verb: key, label: action, deadlineMs: null, refreshFacts: true })
   if (reply.ok) {
     daemonLogStamp.say(`[daemon] seat ${action} applied: ${rec.runnerId}`)
     return appliedDetail(reply.result)
@@ -180,23 +180,33 @@ function readSessionRecord(sessionId: string, path: string, from: int): SeatVerb
   let params: Map<string, json.Value> = new Map()
   params.set("path", jsonvalue.text(path))
   params.set("from", { kind: "int", int: from })
-  const reply = asked(rec, params, { verb: "sessionRecord", label: null, deadlineMs: null, refreshFacts: false, olderDetail: null })
+  const reply = asked(rec, params, { verb: "sessionRecord", label: null, deadlineMs: null, refreshFacts: false })
   if (reply.ok) {
     return said("applied", json.stringify(reply.result))
   }
   return crewVerbRefusal(reply.failure, `this session's runner predates the record link${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`)
 }
 
-function pauseSessionGate(sessionId: string, paused: bool): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
+function pauseSessionGate(sessionId: string, paused: bool, mover: int | null, handsOver: bool): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
   const rec = seatState.liveRecordBySession(sessionId)
   if (rec == null) {
     return said("refused", UNKNOWN_SESSION_DETAIL)
   }
   let params: Map<string, json.Value> = new Map()
   params.set("paused", { kind: "bool", bool: paused })
-  const reply = asked(rec, params, { verb: "pauseGate", label: null, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: true, olderDetail: null })
+  if (mover != null) {
+    params.set("mover", { kind: "int", int: mover })
+  }
+  if (handsOver) {
+    params.set("handsOver", { kind: "bool", bool: true })
+  }
+  const reply = asked(rec, params, { verb: "pauseGate", label: null, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: true })
   if (reply.ok) {
     daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("pauseGate")} applied: ${rec.runnerId} \u{2192} ${paused ? "closed" : "open"}`)
+    seatState.moverHolds(rec.runnerId, paused ? mover : null)
+    if (!paused) {
+      saturnTicker.replan()
+    }
     return appliedDetail(reply.result)
   }
   return crewVerbRefusal(reply.failure, `this session's runner predates the pause gate${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`)
@@ -209,7 +219,7 @@ function tellSessionCompanion(sessionId: string, took: json.Value): SeatVerbRepl
   }
   let params: Map<string, json.Value> = new Map()
   params.set("took", took)
-  const reply = asked(rec, params, { verb: "screenCompanion", label: null, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: false, olderDetail: null })
+  const reply = asked(rec, params, { verb: "screenCompanion", label: null, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: false })
   if (reply.ok) {
     return said("applied", "")
   }
@@ -228,12 +238,60 @@ function postSessionBoard(sessionId: string, clientOpId: string, channel: string
     params.set("target", jsonvalue.text(target))
   }
   params.set("text", jsonvalue.text(text))
-  const reply = asked(rec, params, { verb: "postBoard", label: null, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: false, olderDetail: null })
+  const reply = asked(rec, params, { verb: "postBoard", label: null, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: false })
   if (reply.ok) {
     const posted = wirecore.at(reply.result, "ok")
     return said(posted != null && posted.kind == "bool" && posted.bool ? "applied" : "refused", json.stringify(reply.result))
   }
   return crewVerbRefusal(reply.failure, `this session's runner predates the owner's board posts${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`)
+}
+
+function askSessionAside(sessionId: string, question: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
+  const rec = seatState.liveRecordBySession(sessionId)
+  if (rec == null) {
+    return said("refused", UNKNOWN_SESSION_DETAIL)
+  }
+  if (doorOf(rec) != "open") {
+    return lostAside("closed", seatDoor.NO_DOOR_DETAIL)
+  }
+  let params: Map<string, json.Value> = new Map()
+  params.set("question", jsonvalue.text(question))
+  const reply = asked(rec, params, { verb: "sideQuestion", label: null, deadlineMs: null, refreshFacts: false })
+  if (reply.ok) {
+    return said("applied", json.stringify(reply.result))
+  }
+  const refusal = crewVerbRefusal(reply.failure, `this session's runner predates \`/btw\`${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`)
+  if (reply.failure.kind != "left") {
+    return refusal
+  }
+  return lostAside(reply.failure.words == seatDoor.NO_DOOR_DETAIL ? "closed" : "left", refusal.detail)
+}
+
+function lostAside(how: aside.Lost, detail: string): SeatVerbReply {
+  let more: Map<string, json.Value> = new Map()
+  more.set("lost", jsonvalue.text(how))
+  return { outcome: "refused", detail, more }
+}
+
+function takenBack(line: string): SeatVerbReply {
+  let out = said("applied", "")
+  out.more.set("withdrawn", { kind: "bool", bool: true })
+  out.more.set("text", jsonvalue.text(line))
+  return out
+}
+
+function takenBackAtRest(rec: concourseRecord.ConcourseWorkerRecordV1, id: string): string | null uses files, shell, screen, network, clock, random, secrets {
+  const record = revive.concourseTranscriptPath(rec)
+  if (record == null || !folders.exists(record) || workerIdentity.workerPidAlive(rec) || roster.has(rec.runnerId).alive) {
+    return null
+  }
+  const line = queueRow.open(queueRow.rowsOf(record)).find(row => row.id == id)
+  if (line == null) {
+    return null
+  }
+  const said = queueRow.said(line).text
+  const row: messageQueueTypes.QueueOperationMessage = { operation: "pop", timestamp: dates.iso(clock.now()), sessionId: rec.sessionId, content: said, commandUuid: id, mode: line.mode }
+  return transcriptsWriter.kept(record, transcriptsWriter.queueNote(row)) ? said : null
 }
 
 function withdrawSessionSend(sessionId: string, clientMessageId: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -246,16 +304,17 @@ function withdrawSessionSend(sessionId: string, clientMessageId: string): SeatVe
   }
   let params: Map<string, json.Value> = new Map()
   params.set("id", jsonvalue.text(clientMessageId))
-  const reply = asked(rec, params, { verb: "withdrawSend", label: "withdraw", deadlineMs: null, refreshFacts: true, olderDetail: null })
+  const reply = asked(rec, params, { verb: "withdrawSend", label: "withdraw", deadlineMs: null, refreshFacts: true })
   if (!reply.ok) {
+    const line = reply.failure.words == seatDoor.NO_DOOR_DETAIL ? takenBackAtRest(rec, clientMessageId) : null
+    if (line != null) {
+      return takenBack(line)
+    }
     return crewVerbRefusal(reply.failure, `the session's runner predates the recall \u{2014} ${product.binaryName()} daemon restart when ready, then reopen the session`)
   }
   const withdrawn = wirecore.at(reply.result, "withdrawn")
   if (withdrawn != null && withdrawn.kind == "bool" && withdrawn.bool) {
-    let out = said("applied", "")
-    out.more.set("withdrawn", { kind: "bool", bool: true })
-    out.more.set("text", jsonvalue.text(wirecore.text(reply.result, "text")))
-    return out
+    return takenBack(wirecore.text(reply.result, "text"))
   }
   const reason = wirecore.text(reply.result, "reason")
   let out = said("refused", reason == "taken" ? "the runner already took the line" : "the runner's queue never held the line")
@@ -293,13 +352,32 @@ function listSessionMcpTools(sessionId: string, name: string): SeatVerbReply use
   }
   let params: Map<string, json.Value> = new Map()
   params.set("name", jsonvalue.text(name))
-  const reply = asked(rec, params, { verb: "mcpTools", label: "MCP tools list", deadlineMs: null, refreshFacts: false, olderDetail: null })
+  const reply = asked(rec, params, { verb: "mcpTools", label: "MCP tools list", deadlineMs: null, refreshFacts: false })
   if (!reply.ok) {
     return crewVerbRefusal(reply.failure, `the session's runner predates the MCP tools list \u{2014} ${product.binaryName()} daemon restart when ready, then reopen the session`)
   }
   let out = said("applied", "")
   out.more.set("mcpTools", reply.result)
   return out
+}
+
+function doorOf(rec: concourseRecord.ConcourseWorkerRecordV1): "open" | "shut" | "rest" uses files, shell, clock {
+  if (roster.door(rec.runnerId) && !runnerConnection.closed(rec.runnerId)) {
+    return "open"
+  }
+  return rec.parkedAt == null && rec.stoppedAt == null && !park.parkingThisRunner(rec) && roster.has(rec.runnerId).alive ? "shut" : "rest"
+}
+
+function landed(rec: concourseRecord.ConcourseWorkerRecordV1, key: string, value: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  let seat = seatState.seatOf(rec.runnerId)
+  const last = seatState.answerOf(seat)
+  if (last != null && last.kind == "map") {
+    let answer = last.map
+    answer.set(key, value)
+    seatState.answered(seat, { kind: "map", map: answer })
+    seatState.putHeld(seat)
+  }
+  seatFacts.publishSeatFacts(rec.runnerId)
 }
 
 function landMode(rec: concourseRecord.ConcourseWorkerRecordV1, mode: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -319,19 +397,41 @@ function landMode(rec: concourseRecord.ConcourseWorkerRecordV1, mode: string): S
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     return said("refused", e.words)
   }
-  let seat = seatState.seatOf(rec.runnerId)
-  const last = seat.lastAnswer
-  if (last != null && last.kind == "map") {
-    let answer: Map<string, json.Value> = new Map()
-    for (const [key, value] of last.map) {
-      answer.set(key, value)
-    }
-    answer.set("permissionMode", jsonvalue.text(mode))
-    seat.lastAnswer = { kind: "map", map: answer }
-    seatState.putHeld(seat)
+  const record = revive.concourseTranscriptPath(rec)
+  if (record != null && chatMode.read(record).own != null) {
+    transcriptsWriter.kept(record, chatMode.note({ mode: permissionMode.permissionModeFromString(mode), chosen: true }))
   }
-  seatFacts.publishSeatFacts(rec.runnerId)
+  landed(rec, "permissionMode", jsonvalue.text(mode))
   return said("applied", `${rec.runnerId} mode \u{2192} ${mode}`)
+}
+
+function landGrant(rec: concourseRecord.ConcourseWorkerRecordV1, rule: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
+  const record = revive.concourseTranscriptPath(rec)
+  const kept = record == null ? null : transcriptsWriter.sessionFacts(record).grants
+  if (record == null || kept == null || !kept.rules.includes(rule)) {
+    return said("refused", `this chat has no rule ${rule}`)
+  }
+  const rules = kept.rules.filter(each => each != rule)
+  if (!transcriptsWriter.kept(record, chatGrants.note(rec.sessionId, { ...kept, rules }))) {
+    return said("refused", "the record of this chat could not be written")
+  }
+  landed(rec, "grants", { kind: "list", list: rules.map(each => jsonvalue.text(each)) })
+  return said("applied", "")
+}
+
+function takeBackSessionGrant(sessionId: string, rule: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
+  const rec = seatState.liveRecordBySession(sessionId)
+  if (rec == null) {
+    return said("refused", UNKNOWN_SESSION_DETAIL)
+  }
+  const door = doorOf(rec)
+  if (door != "open") {
+    return door == "shut" ? said("refused", seatDoor.NO_DOOR_DETAIL) : landGrant(rec, rule)
+  }
+  let params: Map<string, json.Value> = new Map()
+  params.set("rule", jsonvalue.text(rule))
+  const reply = asked(rec, params, { verb: "takeBackGrant", label: "removal of a rule", deadlineMs: null, refreshFacts: true })
+  return reply.ok ? said("applied", "") : said("refused", reply.failure.words)
 }
 
 function setSessionPermissionMode(sessionId: string, mode: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -339,15 +439,13 @@ function setSessionPermissionMode(sessionId: string, mode: string): SeatVerbRepl
   if (rec == null) {
     return said("refused", UNKNOWN_SESSION_DETAIL)
   }
-  if (!roster.door(rec.runnerId) || runnerConnection.closed(rec.runnerId)) {
-    if (rec.parkedAt == null && rec.stoppedAt == null && roster.has(rec.runnerId).alive) {
-      return said("refused", seatDoor.NO_DOOR_DETAIL)
-    }
-    return landMode(rec, mode)
+  const door = doorOf(rec)
+  if (door != "open") {
+    return door == "shut" ? said("refused", seatDoor.NO_DOOR_DETAIL) : landMode(rec, mode)
   }
   let params: Map<string, json.Value> = new Map()
   params.set("mode", jsonvalue.text(mode))
-  const reply = asked(rec, params, { verb: "setPermissionMode", label: "mode change", deadlineMs: null, refreshFacts: true, olderDetail: null })
+  const reply = asked(rec, params, { verb: "setPermissionMode", label: "mode change", deadlineMs: null, refreshFacts: true })
   if (reply.ok) {
     return said("applied", `${rec.runnerId} mode \u{2192} ${wirecore.text(reply.result, "mode")}`)
   }

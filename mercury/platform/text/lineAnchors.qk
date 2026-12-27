@@ -1,48 +1,195 @@
 const LINE_ANCHOR_HEX = 4
 const NEIGHBORHOOD_CONTEXT_LINES = 2
 const NEIGHBORHOOD_ROW_CAP = 30
-const RELOCATION_SEARCH_RADIUS = 40
-const RELOCATION_CANDIDATE_CAP = 3
+const REFUSAL_ROW_CAP = 60
 
 type LineRef = { line: int, hash: string }
 
 type HashedLinesParse = { ok: bool, start: LineRef, end: LineRef, message: resultText.Pair }
 
-type LineRefCheck = { ok: bool, line: int, expectedHash: string, currentHash: string | null }
+type Page = { lines: string[], marks: int[] }
 
-function mintLineHash(lineText: string): string {
-  return hash.sha256Hex(lineText).slice(0, LINE_ANCHOR_HEX)
+type Given = { content: string, whole: bool, first: int, above: int, stands: int[] }
+
+function under(above: int, text: string): int {
+  return cksum.over(above, text.includes("\r") ? text.replaceAll("\r", "") : text)
+}
+
+function above(lines: string[], count: int): int {
+  let mark = 0
+  for (let i = 0; i < count && i < lines.length; i += 1) {
+    mark = cksum.after(under(mark, lines[i]), 10)
+  }
+  return mark
+}
+
+function marksOf(above: int, lines: string[]): int[] {
+  let marks: int[] = []
+  let mark = above
+  for (const line of lines) {
+    mark = cksum.over(mark, line.includes("\r") ? line.replaceAll("\r", "") : line)
+    marks.push(mark)
+    mark = cksum.after(mark, 10)
+  }
+  return marks
+}
+
+function pageOf(content: string): Page {
+  const lines = anchorDomainLines(content)
+  return { lines, marks: marksOf(0, lines) }
+}
+
+function linesOf(given: Given): string[] {
+  return given.whole ? anchorDomainLines(given.content) : normalized(given.content).split("\n")
+}
+
+function placesAfter(old: string[], now: string[], changes: filesFile.EndingChange[] | null): int[] {
+  let places: int[] = []
+  let shift = 0
+  for (const { start, removed, added } of changes ?? [{ start: 0, removed: old.length, added: now.length }]) {
+    while (places.length < start && places.length < old.length) {
+      places.push(places.length + shift + 1)
+    }
+    const most = min(removed, added)
+    let front = 0
+    while (front < most && sameLine(old, start + front, now, start + shift + front)) {
+      front += 1
+    }
+    let back = 0
+    while (back < most && sameLine(old, start + removed - 1 - back, now, start + shift + added - 1 - back)) {
+      back += 1
+    }
+    if (changes == null && !holdsOwnLine(old, now, back)) {
+      back = 0
+    }
+    for (let i = 0; i < removed; i += 1) {
+      const top = i < front ? start + shift + i + 1 : 0
+      const bottom = removed - i <= back ? start + shift + added - (removed - i) + 1 : 0
+      places.push(top == 0 || top == bottom ? bottom : bottom == 0 ? top : 0)
+    }
+    shift += added - removed
+  }
+  while (places.length < old.length) {
+    places.push(places.length + shift + 1)
+  }
+  return places
+}
+
+function holdsOwnLine(old: string[], now: string[], last: int): bool {
+  let was: Map<string, int> = new Map()
+  let is: Map<string, int> = new Map()
+  for (const line of old) {
+    was.set(line, (was.get(line) ?? 0) + 1)
+  }
+  for (const line of now) {
+    is.set(line, (is.get(line) ?? 0) + 1)
+  }
+  return old.slice(old.length - last).some(line => was.get(line) == 1 && is.get(line) == 1)
+}
+
+function sameLine(old: string[], at: int, now: string[], to: int): bool {
+  return at < old.length && to < now.length && old[at] == now[to]
+}
+
+function followed(given: Given, old: Page, now: Page, places: int[]): Given {
+  let stands = given.stands
+  if (stands.length == 0) {
+    stands = marksOf(given.above, linesOf(given)).map((mark, i) => (given.first + i) << 32 | mark)
+  }
+  return { ...given, stands: stands.map(stand => {
+    if (lineIn(now, stand) > 0) {
+      return stand
+    }
+    const line = lineIn(old, stand)
+    const place = line == 0 ? 0 : places[line - 1]
+    return place == 0 || !sameLine(old.lines, line - 1, now.lines, place - 1) ? 0 : place << 32 | now.marks[place - 1]
+  }) }
+}
+
+function lineIn(page: Page, stand: int): int {
+  const line = stand >> 32
+  return line > 0 && line <= page.marks.length && page.marks[line - 1] == (stand & 0xffffffff) ? line : 0
+}
+
+function lineNow(given: Given, page: Page, line: int): int {
+  const at = line - given.first
+  return at < 0 || at >= given.stands.length ? 0 : lineIn(page, given.stands[at])
+}
+
+function placeOf(page: Page, given: Given[], ref: LineRef): int {
+  if (ref.line <= page.lines.length && digitsOf(page.marks[ref.line - 1]) == ref.hash) {
+    return ref.line
+  }
+  for (const one of given) {
+    const line = lineNow(one, page, ref.line)
+    if (line == 0 || textGiven(one, ref) == null) {
+      continue
+    }
+    return line
+  }
+  return 0
+}
+
+function textGiven(given: Given, ref: LineRef): string | null {
+  const lines = linesOf(given)
+  const at = ref.line - given.first
+  if (at < 0 || at >= lines.length) {
+    return null
+  }
+  const mark = marksOf(given.above, lines.slice(0, at + 1))[at]
+  return digitsOf(mark) == ref.hash ? lines[at] : null
+}
+
+function movedTo(page: Page, given: Given[], ref: LineRef): int {
+  for (const one of given) {
+    const text = textGiven(one, ref)
+    if (text == null) {
+      continue
+    }
+    const at = page.lines.indexOf(text)
+    return at < 0 || text.trim() == "" || page.lines.lastIndexOf(text) != at ? 0 : at + 1
+  }
+  return 0
+}
+
+function digitsOf(mark: int): string {
+  const hex = "0123456789abcdef"
+  return hex[mark >> 12 & 15] + hex[mark >> 8 & 15] + hex[mark >> 4 & 15] + hex[mark & 15]
+}
+
+function normalized(text: string): string {
+  const unmarked = utf8.unmarked(text)
+  return unmarked.includes("\r\n") ? unmarked.split("\r\n").join("\n") : unmarked
+}
+
+function hexDigits(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (!((c >= "0" && c <= "9") || (c >= "a" && c <= "f"))) {
+      return false
+    }
+  }
+  return true
 }
 
 function anchorDomainLines(content: string): string[] {
-  const normalized = snapshotAnchor.normalizeForAnchor(content)
-  if (normalized == "") {
+  const text = normalized(content)
+  if (text == "") {
     return []
   }
-  let lines = normalized.split("\n")
-  if (normalized.endsWith("\n")) {
+  let lines = text.split("\n")
+  if (text.endsWith("\n")) {
     lines.pop()
   }
   return lines
 }
 
-function formatLineAnchor(lineNumber: int, lineText: string): string {
-  return `${lineNumber}#${mintLineHash(lineText)}`
+function formatLineAnchor(lineNumber: int, mark: int): string {
+  return `${lineNumber}#${digitsOf(mark)}`
 }
 
-function addAnchoredLineNumbers(content: string, startLine: int): string {
-  if (content == "") {
-    return ""
-  }
-  const unmarked = startLine == 1 ? utf8.unmarked(content) : content
-  let rows: string[] = []
-  let index = 0
-  for (const raw of unmarked.split("\n")) {
-    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
-    rows.push(`${startLine + index}#${mintLineHash(line)}\t${line}`)
-    index += 1
-  }
-  return rows.join("\n")
+function rowOf(page: Page, line: int): string {
+  return `${formatLineAnchor(line, page.marks[line - 1])}\t${cutOutput.cutLinesForModel([page.lines[line - 1]], windowText.MAX_DISPLAY_LINE_CHARS, _index => "")[0]}`
 }
 
 function parseLineRef(spelling: string): LineRef | null {
@@ -57,7 +204,7 @@ function parseLineRef(spelling: string): LineRef | null {
       return null
     }
   }
-  if (tag.length != LINE_ANCHOR_HEX || !snapshotAnchor.hexDigits(tag)) {
+  if (tag.length != LINE_ANCHOR_HEX || !hexDigits(tag)) {
     return null
   }
   const line = int(digits)
@@ -97,105 +244,104 @@ function parseHashedLinesSpelling(spelling: string): HashedLinesParse | null {
   return { ok: true, start, end, message: resultText.data("") }
 }
 
-function verifyLineRef(domainLines: string[], ref: LineRef): LineRefCheck {
-  if (ref.line < 1 || ref.line > domainLines.length) {
-    return { ok: false, line: ref.line, expectedHash: ref.hash, currentHash: null }
-  }
-  const current = mintLineHash(domainLines[ref.line - 1])
-  if (current != ref.hash) {
-    return { ok: false, line: ref.line, expectedHash: ref.hash, currentHash: current }
-  }
-  return { ok: true, line: ref.line, expectedHash: ref.hash, currentHash: current }
-}
-
-function neighborhoodRows(domainLines: string[], spanStart: int, spanEnd: int): string[] {
-  if (domainLines.length == 0) {
+function neighborhoodRows(page: Page, spanStart: int, spanEnd: int): string[] {
+  if (page.lines.length == 0) {
     return []
   }
   const from = max(1, min(spanStart, spanEnd) - NEIGHBORHOOD_CONTEXT_LINES)
-  const to = min(domainLines.length, max(spanStart, spanEnd) + NEIGHBORHOOD_CONTEXT_LINES)
-  const row = (n: int): string => `${formatLineAnchor(n, domainLines[n - 1])}\t${domainLines[n - 1]}`
+  const to = min(page.lines.length, max(spanStart, spanEnd) + NEIGHBORHOOD_CONTEXT_LINES)
   const total = to - from + 1
   let rows: string[] = []
   if (total <= NEIGHBORHOOD_ROW_CAP) {
     for (let n = from; n <= to; n += 1) {
-      rows.push(row(n))
+      rows.push(rowOf(page, n))
     }
     return rows
   }
   const head = (NEIGHBORHOOD_ROW_CAP - 1 + 1) / 2
   const tail = NEIGHBORHOOD_ROW_CAP - 1 - head
   for (let n = from; n < from + head; n += 1) {
-    rows.push(row(n))
+    rows.push(rowOf(page, n))
   }
   rows.push(`… ${total - head - tail} more line(s) — re-read for the full window …`)
   for (let n = to - tail + 1; n <= to; n += 1) {
-    rows.push(row(n))
+    rows.push(rowOf(page, n))
   }
   return rows
 }
 
-function formatStaleLineAnchorRefusal(hunkIndex: int, spelling: string, failure: LineRefCheck, domainLines: string[]): resultText.Pair {
+function formatStaleLineAnchorRefusal(hunkIndex: int, spelling: string, ref: LineRef, page: Page, moved: int): resultText.Pair {
+  const count = page.lines.length
   let out: resultText.Words[] = []
-  if (failure.currentHash == null) {
-    out.push(resultText.format(hunkResultWords.STALE_INDEX, [["n", `${hunkIndex}`], ["spelling", `${spelling}`], ["line", `${failure.line}`], ["count", `${domainLines.length}`]]))
+  if (ref.line > count) {
+    out.push(resultText.format(hunkResultWords.STALE_INDEX, [["n", `${hunkIndex}`], ["spelling", `${spelling}`], ["line", `${ref.line}`], ["count", `${count}`]]))
   } else {
-    out.push(resultText.format(hunkResultWords.STALE_HASH, [["n", `${hunkIndex}`], ["line", `${failure.line}`], ["hash", `${failure.expectedHash}`], ["current", `${failure.currentHash}`]]))
+    out.push(resultText.format(hunkResultWords.STALE_HASH, [["n", `${hunkIndex}`], ["anchor", `${ref.line}#${ref.hash}`], ["line", `${ref.line}`]]))
   }
-  const candidates = findRelocationCandidates(domainLines, failure.expectedHash, failure.line)
-  if (candidates.length > 0) {
-    let moved: string[] = []
-    for (const n of candidates) {
-      moved.push(formatLineAnchor(n, domainLines[n - 1]))
-    }
-    out.push(`moved_to: ${moved.join("  ")}`)
+  if (moved > 0) {
+    out.push(`moved_to: ${formatLineAnchor(moved, page.marks[moved - 1])}`)
   }
-  if (domainLines.length > 0) {
-    const center = min(max(1, failure.line), domainLines.length)
-    const from = max(1, center - NEIGHBORHOOD_CONTEXT_LINES)
-    const to = min(domainLines.length, center + NEIGHBORHOOD_CONTEXT_LINES)
-    out.push(resultText.format(hunkResultWords.CURRENT, [["start", `${from}`], ["end", `${to}`]]))
-    for (const row of neighborhoodRows(domainLines, center, center)) out.push(row)
+  if (count > 0) {
+    const center = min(moved > 0 ? moved : ref.line, count)
+    out.push(resultText.format(hunkResultWords.CURRENT, [["start", `${max(1, center - NEIGHBORHOOD_CONTEXT_LINES)}`], ["end", `${min(count, center + NEIGHBORHOOD_CONTEXT_LINES)}`]]))
+    for (const row of neighborhoodRows(page, center, center)) out.push(row)
   }
   out.push(hunkResultWords.RETRY)
   return resultText.compose(out, "\n")
 }
 
+type Lost = { hunk: int, spelling: string, line: int, now: int, why: "moved" | "counted" | "dated", places: int[] }
+
+type Refusal = { words: resultText.Pair, shown: readThrough.LineRange[] }
+
+function lostLinesRefusal(lost: Lost[], page: Page): Refusal {
+  const count = page.lines.length
+  let out: resultText.Words[] = []
+  let places: readThrough.LineRange[] = []
+  for (const { hunk, spelling, line, now, why, places: around } of lost) {
+    out.push(resultText.format(why == "moved" ? hunkResultWords.MOVED : why == "counted" ? hunkResultWords.COUNTED : hunkResultWords.DATED, [["n", `${hunk}`], ["spelling", spelling], ["line", `${line}`]]))
+    if (why == "moved" && now > 0) {
+      out.push(`moved_to: ${formatLineAnchor(now, page.marks[now - 1])}`)
+    }
+    places.push(...around.map(place => ({ start: place, end: place })))
+  }
+  let shown: readThrough.LineRange[] = []
+  let left = REFUSAL_ROW_CAP
+  for (const { start, end } of readThrough.widenLineRanges(places.filter(place => place.start > 0 && place.start <= count), NEIGHBORHOOD_CONTEXT_LINES, count)) {
+    const last = min(end, start + left - 1)
+    if (last < start) {
+      break
+    }
+    left -= last - start + 1
+    shown.push({ start, end: last })
+    out.push(resultText.format(hunkResultWords.CURRENT, [["start", `${start}`], ["end", `${last}`]]))
+    for (let n = start; n <= last; n += 1) {
+      out.push(rowOf(page, n))
+    }
+  }
+  out.push(hunkResultWords.RETRY)
+  return { words: resultText.compose(out, "\n"), shown }
+}
+
 type Region = { start: int, lineCount: int }
 
-function formatFreshAnchorBlocks(domainLines: string[], regions: Region[]): string {
-  if (domainLines.length == 0 || regions.length == 0) {
+function formatFreshAnchorBlocks(page: Page, regions: Region[]): string {
+  const count = page.lines.length
+  if (count == 0 || regions.length == 0) {
     return ""
   }
   let out = ["fresh anchors:"]
   for (const region of regions) {
     if (region.lineCount == 0) {
-      const seamStart = max(1, min(region.start - 1, domainLines.length))
-      const seamEnd = min(domainLines.length, max(seamStart, region.start))
+      const seamStart = max(1, min(region.start - 1, count))
+      const seamEnd = min(count, max(seamStart, region.start))
       out.push(`lines ${seamStart}-${seamEnd} (around the removal) now:`)
-      out.push(...neighborhoodRows(domainLines, seamStart, seamEnd))
+      out.push(...neighborhoodRows(page, seamStart, seamEnd))
     } else {
-      const end = min(domainLines.length, region.start + region.lineCount - 1)
+      const end = min(count, region.start + region.lineCount - 1)
       out.push(`lines ${region.start}-${end} now:`)
-      out.push(...neighborhoodRows(domainLines, region.start, end))
+      out.push(...neighborhoodRows(page, region.start, end))
     }
   }
   return out.join("\n")
-}
-
-function findRelocationCandidates(domainLines: string[], expectedHash: string, aim: int): int[] {
-  const from = max(1, aim - RELOCATION_SEARCH_RADIUS)
-  const to = min(domainLines.length, aim + RELOCATION_SEARCH_RADIUS)
-  let hits: int[] = []
-  for (let n = from; n <= to; n += 1) {
-    if (mintLineHash(domainLines[n - 1]) == expectedHash) {
-      hits.push(n)
-    }
-  }
-  hits.sort((a, b) => {
-    const da = a > aim ? a - aim : aim - a
-    const db = b > aim ? b - aim : aim - b
-    return da != db ? da - db : a - b
-  })
-  return hits.slice(0, RELOCATION_CANDIDATE_CAP)
 }

@@ -2,8 +2,6 @@ const TIMELINE_LINES = 3
 
 type State = { selected: string | null, thread: string | null, scroll: int, team: string }
 
-type Drawn = { key: string, text: string }
-
 function start(): State {
   return { selected: null, thread: null, scroll: 0, team: "" }
 }
@@ -11,7 +9,7 @@ function start(): State {
 function channels(all: boardChat.ChatRow[]): string[] {
   let names = [""]
   for (const entry of all) {
-    const team = entry.team ?? ""
+    const team = entry.line.team ?? ""
     if (!names.includes(team)) {
       names.push(team)
     }
@@ -24,7 +22,7 @@ function shown(all: boardChat.ChatRow[], state: State): boardChat.ChatRow[] {
   if (thread != null) {
     return all.filter(entry => entry.thread == thread)
   }
-  return state.team == "" ? all : all.filter(entry => entry.team == state.team)
+  return state.team == "" ? all : all.filter(entry => entry.line.team == state.team)
 }
 
 function clean(text: string): string {
@@ -73,24 +71,24 @@ function highlight(text: string, tokens: mercuryTokens.Tokens): string {
   return out + color.paint(shown.slice(from), tokens.textPrimary)
 }
 
-function row(entry: boardChat.ChatRow, on: bool, body: bool, width: int, nameWidth: int, timeWidth: int, tokens: mercuryTokens.Tokens): Drawn[] {
+function row(entry: boardChat.ChatRow, on: bool, text: string | null, width: int, nameWidth: int, timeWidth: int, tokens: mercuryTokens.Tokens): string[] {
   const marker = on ? "\u{203a} " : "  "
-  const gutter = entry.reply ? "  \u{2514} " : ""
+  const gutter = entry.line.reply == true ? "  \u{2514} " : ""
   const time = glyphs.padTo(entry.time, timeWidth)
   const name = glyphs.padTo(`[${clean(entry.name)}]`, nameWidth)
-  const target = entry.cloud
+  const target = entry.line.cloud
   const cloud = target == null ? "" : target == "" ? `[cloud${itemGap.GAP}outside this computer] ` : `[cloud${itemGap.GAP}${clean(target)}${itemGap.GAP}outside this computer] `
-  const traffic = entry.traffic ? "[traffic] " : repeat(" ", 10).join("")
+  const traffic = entry.line.via != "" ? "[traffic] " : repeat(" ", 10).join("")
   const label = `[${entry.kind}]`
   const prefix = `${marker}${gutter}${time}  ${name} ${cloud}${traffic}${label}: `
   const bodyWidth = max(1, width - wrap.width(prefix))
-  const lines = body ? bodyLines(entry.text, bodyWidth) : []
+  const lines = text == null ? [] : bodyLines(text, bodyWidth)
   const shown = lines.length > TIMELINE_LINES ? [...lines.slice(0, TIMELINE_LINES - 1), `${wrap.clip(lines[TIMELINE_LINES - 1], bodyWidth - 1, "")}\u{2026}`] : lines
-  const head = color.paint(marker, on ? tokens.focus : tokens.textMuted) + color.paint(`${gutter}${time}  `, tokens.textMuted) + color.bold(name, boardChat.chatNameColor(entry.colorName, tokens, entry.slot)) + " " +
-    color.paint(cloud + traffic, tokens.textMuted) + color.paint(label, boardChat.chatKindColor(entry.kind, tokens)) + color.paint(": ", tokens.textPrimary) + (body && shown.length > 0 ? highlight(shown[0], tokens) : "")
-  let out: Drawn[] = [{ key: entry.id, text: wrap.clip(head, width, "\u{2026}") }]
+  const head = color.paint(marker, on ? tokens.focus : tokens.textMuted) + color.paint(`${gutter}${time}  `, tokens.textMuted) + color.bold(name, boardChat.chatNameColor(entry.name, tokens, entry.slot)) + " " +
+    color.paint(cloud + traffic, tokens.textMuted) + color.paint(label, boardChat.chatKindColor(entry.kind, tokens)) + color.paint(": ", tokens.textPrimary) + (shown.length > 0 ? highlight(shown[0], tokens) : "")
+  let out = [wrap.clip(head, width, "\u{2026}")]
   for (let i = 1; i < shown.length; i += 1) {
-    out.push({ key: `${entry.id}-${i}`, text: wrap.clip(repeat(" ", wrap.width(prefix)).join("") + highlight(shown[i], tokens), width, "\u{2026}") })
+    out.push(wrap.clip(repeat(" ", wrap.width(prefix)).join("") + highlight(shown[i], tokens), width, "\u{2026}"))
   }
   return out
 }
@@ -108,22 +106,51 @@ function indexOf(entries: boardChat.ChatRow[], view: State): int {
   return 0
 }
 
-function owns(key: string, id: string): bool {
-  return key == id || key.startsWith(`${id}-`)
+function timeline(entries: boardChat.ChatRow[], index: int, width: int, room: int, nameWidth: int, timeWidth: int, tokens: mercuryTokens.Tokens): string[] {
+  let open = crew.closed()
+  let before: string[] = []
+  for (let i = index; i >= 0 && before.length < room; i -= 1) {
+    const entry = entries[i]
+    const gap = i < index && entry.thread != entries[i + 1].thread
+    const lines = row(entry, i == index, boardChat.words(open, entry), width, nameWidth, timeWidth, tokens)
+    if (i == index && lines.length > room) return lines.slice(-room)
+    if (before.length + lines.length + (gap ? 1 : 0) > room) break
+    if (gap) before.push("")
+    before.push(...lines.reverse())
+  }
+  let body = before.reverse()
+  for (let i = index + 1; i < entries.length && body.length < room; i += 1) {
+    const entry = entries[i]
+    if (entry.thread != entries[i - 1].thread) {
+      body.push("")
+      if (body.length == room) break
+    }
+    body.push(...row(entry, false, boardChat.words(open, entry), width, nameWidth, timeWidth, tokens).slice(0, room - body.length))
+  }
+  return body
 }
 
-function detailOf(entries: boardChat.ChatRow[], width: int, nameWidth: int, timeWidth: int, tokens: mercuryTokens.Tokens): string[] {
+function detailOf(entries: boardChat.ChatRow[], width: int, through: int, nameWidth: int, timeWidth: int, tokens: mercuryTokens.Tokens): string[] {
   let out: string[] = []
+  let open = crew.closed()
   for (const entry of entries) {
-    const indent = entry.reply ? "      " : "  "
-    for (const drawn of row(entry, false, false, width, nameWidth, timeWidth, tokens)) {
-      out.push(drawn.text)
-    }
-    for (const text of bodyLines(entry.text, max(1, width - indent.length))) {
+    const indent = entry.line.reply == true ? "      " : "  "
+    out.push(...row(entry, false, null, width, nameWidth, timeWidth, tokens))
+    for (const text of bodyLines(boardChat.words(open, entry), max(1, width - indent.length))) {
+      if (out.length >= through) return out
       out.push(wrap.clip(indent + highlight(text, tokens), width, "\u{2026}"))
     }
+    if (out.length >= through) break
   }
   return out
+}
+
+function widestName(all: boardChat.ChatRow[]): int {
+  let names: Set<string> = new Set([crew.LEAD])
+  for (const entry of all) names.add(entry.name)
+  let widest = 0
+  for (const name of names) widest = max(widest, wrap.width(`[${clean(name)}]`))
+  return widest
 }
 
 function view(all: boardChat.ChatRow[], state: State, width: int, height: int, tokens: mercuryTokens.Tokens): string[] {
@@ -131,57 +158,21 @@ function view(all: boardChat.ChatRow[], state: State, width: int, height: int, t
   const entries = shown(all, state)
   const teams = channels(all)
   const index = indexOf(entries, state)
-  let nameWidth = wrap.width(`[${crew.LEAD}]`)
+  const nameWidth = widestName(all)
   let timeWidth = 5
   for (const entry of all) {
-    nameWidth = max(nameWidth, wrap.width(`[${clean(entry.name)}]`))
     timeWidth = max(timeWidth, entry.time.length)
   }
   const room = max(1, height - 2)
   let body: string[] = []
-  if (thread == null) {
-    let timeline: Drawn[] = []
-    for (let i = 0; i < entries.length; i += 1) {
-      if (i > 0 && entries[i - 1].thread != entries[i].thread) {
-        timeline.push({ key: `gap-${entries[i].id}`, text: "" })
-      }
-      for (const drawn of row(entries[i], i == index, true, width, nameWidth, timeWidth, tokens)) {
-        timeline.push(drawn)
-      }
-    }
-    const selectedId = index >= 0 && index < entries.length ? entries[index].id : ""
-    let selectedLine = -1
-    let headLine = -1
-    for (let i = 0; i < timeline.length; i += 1) {
-      if (selectedId != "" && owns(timeline[i].key, selectedId)) {
-        selectedLine = i
-        if (headLine < 0) {
-          headLine = i
-        }
-      }
-    }
-    const floor = max(0, selectedLine - room + 1)
-    let from = floor
-    for (const entry of entries) {
-      let head = -1
-      for (let i = 0; i < timeline.length && head < 0; i += 1) {
-        if (timeline[i].key == entry.id) {
-          head = i
-        }
-      }
-      if (head >= floor && head <= headLine) {
-        from = head
-        break
-      }
-    }
-    body = timeline.slice(from, from + room).map(drawn => drawn.text)
-  } else {
-    const detailLines = detailOf(entries, width, nameWidth, timeWidth, tokens)
-    const detailStart = min(state.scroll, max(0, detailLines.length - room))
-    body = detailLines.slice(detailStart, detailStart + room)
-  }
   if (entries.length == 0) {
     body.push(color.paint("No posts yet", tokens.textPrimary))
+  } else if (thread == null) {
+    body = timeline(entries, index, width, room, nameWidth, timeWidth, tokens)
+  } else {
+    const detailLines = detailOf(entries, width, state.scroll + room, nameWidth, timeWidth, tokens)
+    const detailStart = min(state.scroll, max(0, detailLines.length - room))
+    body = detailLines.slice(detailStart, detailStart + room)
   }
   const head = teams.map(team => team == state.team ? color.bold(team == "" ? "General" : clean(team), tokens.accent) : color.paint(team == "" ? "General" : clean(team), tokens.textMuted)).join(itemGap.GAP)
   const turn = teams.length > 1 ? `${itemGap.GAP}\u{2190}\u{2192} channel` : ""
@@ -217,14 +208,10 @@ function press(mut state: State, all: boardChat.ChatRow[], key: keys.Key, width:
     return false
   }
   if (thread != null) {
-    let nameWidth = wrap.width(`[${crew.LEAD}]`)
-    for (const entry of all) {
-      nameWidth = max(nameWidth, wrap.width(`[${clean(entry.name)}]`))
-    }
     const room = max(1, height - 2)
-    const end = max(0, detailOf(entries, width, nameWidth, 8, tokens).length - room)
-    const offset = min(state.scroll, end)
     const step = wheel == "wheelup" || wheel == "wheeldown" ? composerFloor.WHEEL_STEP_ROWS : 1
+    const end = max(0, detailOf(entries, width, state.scroll + room + step, widestName(all), 8, tokens).length - room)
+    const offset = min(state.scroll, end)
     if (up) {
       state.scroll = max(0, offset - step)
     }
@@ -297,23 +284,18 @@ function call(given: json.Value, seat: string, callId: string): Answer uses file
         if ((input.seat ?? "") == "" || (input.team ?? "") == "") {
           return failed(crewResultWords.BOARD_CAPTAIN_NEEDS_SEAT)
         }
-        const done = boardStore.assignCaptain(p, input.team ?? "", input.seat ?? "", boardSeam.uuid())
-        crew.boardChanged()
+        const done = boardStore.assignCaptain(p, input.team ?? "", input.seat ?? "", uuid.randomUUID())
         return done.ok ? answered({ ok: true, name: done.name, team: done.team }) : failed(crewResult.words(done.reason, done.modelReason))
       }
       case "swarm_team": {
         if ((input.seat ?? "") == "" || (input.team ?? "") == "") {
           return failed(crewResultWords.BOARD_TEAM_NEEDS_SEAT)
         }
-        const done = boardStore.assignTeam(p, input.seat ?? "", input.team ?? "", boardSeam.uuid())
-        crew.boardChanged()
+        const done = boardStore.assignTeam(p, input.seat ?? "", input.team ?? "", uuid.randomUUID())
         return done.ok ? answered({ ok: true, name: done.name, team: done.team }) : failed(crewResult.words(done.reason, done.modelReason))
       }
       case "read":
         return readAnswer(p, input)
-    }
-    if ((input.kind ?? "") == "" || (input.text ?? "") == "") {
-      return failed(crewResultWords.BOARD_POST_NEEDS)
     }
     const urgent = input.urgent == true ? urgentSeats(p, input) : []
     if (input.urgent == true && urgent.length == 0) {
@@ -325,25 +307,18 @@ function call(given: json.Value, seat: string, callId: string): Answer uses file
     }
     const receipt = boardSeam.post(p, {
       clientOpId: input.clientOpId ?? `call:${callId}`, kind: input.kind ?? "", text: input.text ?? "", threadId: input.threadId ?? "", replyTo: input.replyTo ?? "",
-      corrects: input.corrects ?? "", taskId: input.taskId ?? "", about: input.about ?? "", mentions: (input.mentions ?? []).concat(input.to ?? []),
+      corrects: input.corrects ?? "", taskId: input.taskId ?? "", about: input.about ?? "", mentions: called(input),
       relatedTasks: input.relatedTasks ?? [], files: input.files ?? [], refs: input.refs ?? [], lifecycle: boardStore.noLifecycle(), payloads: sent.payloads.length == 0 ? null : sent.payloads
     }, false)
     if (!receipt.ok) {
       return failed(crewResult.words(receipt.reason, receipt.modelReason))
     }
     boardSeam.dispatchWakes()
-    let replacements: [string, json.Value][] = []
-    if (receipt.modelNote != null) {
-      replacements.push(["note", receipt.modelNote])
-    }
-    if (receipt.replay || urgent.length == 0) {
-      return answered(boardStore.receiptJson(receipt), replacements)
-    }
-    let interrupted: json.Value[] = []
+    let interrupted: string[] = []
     let notInterrupted: json.Value[] = []
-    let modelFailures: json.Value[] = []
+    let told = [receiptText(receipt)]
     const woken = receipt.reach?.wakes ?? []
-    for (const target of urgent) {
+    for (const target of receipt.replay ? [] : urgent) {
       if (woken.includes(target)) {
         continue
       }
@@ -352,41 +327,55 @@ function call(given: json.Value, seat: string, callId: string): Answer uses file
         interrupted.push(target)
       } else {
         notInterrupted.push({ seat: target, reason: why.today })
-        modelFailures.push({ seat: target, reason: why.text })
+        told.push(`${target}: ${why.text}`)
       }
     }
     let out = boardStore.receiptJson(receipt)
-    if (out != null && out.kind == "map") {
-      out.map.set("interrupted", interrupted)
+    if (urgent.length > 0 && !receipt.replay && out != null && out.kind == "map") {
+      out.map.set("interrupted", jsonvalue.texts(interrupted))
       if (notInterrupted.length > 0) {
         out.map.set("notInterrupted", notInterrupted)
-        replacements.push(["notInterrupted", modelFailures])
       }
     }
-    return answered(out, replacements)
+    if (interrupted.length > 0) {
+      told.push(resultText.fill(crewResultWords.BOARD_INTERRUPTED, [["names", interrupted.join(", ")]]))
+    }
+    return { text: crewFrames.crewFrameJson(out), modelText: told.join(" "), failed: false, output: out }
   } catch (e: tools.Refused) {
     return failed(crewResult.words(e.why, e.modelWhy))
   }
 }
 
-function readAnswer(p: boardStore.Principal, input: Input): Answer uses random fails tools.Refused {
-  const packet = boardStore.read(p, { since: input.since ?? -1, snapshot: input.snapshot ?? -1, thread: input.thread ?? "", task: input.task ?? "", mentions: input.mentioned ?? "", team: input.team ?? "", files: input.files ?? [], acknowledge: input.acknowledge ?? [] }, boardSeam.uuid())
-  let out: Map<string, json.Value> = new Map()
-  out.set("events", boardStore.eventsJson(packet.events))
-  out.set("snapshot", packet.snapshot)
-  out.set("cursor", packet.cursor)
-  out.set("skippedSeen", packet.skippedSeen)
-  out.set("reread", crewResultWords.BOARD_REREAD.today)
-  let replacements: [string, json.Value][] = [["reread", crewResultWords.BOARD_REREAD.text]]
-  if (packet.packetId != "") {
-    out.set("packetId", packet.packetId)
+function readAnswer(p: boardStore.Principal, input: Input): Answer fails tools.Refused {
+  const asked: boardStore.Read = { since: input.since ?? -1, snapshot: input.snapshot ?? -1, thread: input.thread ?? "", task: input.task ?? "", mentions: input.mentioned ?? "", team: input.team ?? "", files: input.files ?? [], acknowledge: input.acknowledge ?? [] }
+  const packet = boardStore.read(p, asked)
+  const counted = (words: resultText.Pair, count: int) => resultText.fill(words.text, [["count", `${count}`]])
+  let told = [packet.events.length == 0 ? boardStore.filters(asked) ? crewResultWords.BOARD_NO_MATCH : counted(crewResultWords.BOARD_NOTHING_NEW, packet.cursor) : boardStore.page(packet.events)]
+  if (packet.skippedSeen > 0) {
+    told.push(counted(crewResultWords.BOARD_SKIPPED, packet.skippedSeen))
   }
   if (packet.events.length == 0 && !boardStore.viewHasEvents()) {
-    const hint = p.agent == boardStore.LEAD ? crewResultWords.BOARD_LAUNCH_HINT : crewResultWords.BOARD_LEAD_LAUNCHES
-    out.set("hint", hint.today)
-    replacements.push(["hint", hint.text])
+    told.push((p.agent == boardStore.LEAD ? crewResultWords.BOARD_LAUNCH_HINT : crewResultWords.BOARD_LEAD_LAUNCHES).text)
   }
-  return answered(out, replacements)
+  let events: json.Value[] = []
+  for (const event of packet.events) {
+    events.push({ eventId: event.eventId, seq: event.seq })
+  }
+  return { text: told.join("\n"), failed: false, output: { events, snapshot: packet.snapshot, cursor: packet.cursor, skippedSeen: packet.skippedSeen } }
+}
+
+function receiptText(receipt: boardStore.Receipt): string {
+  const told = (words: resultText.Pair, names: string[]) => names.length == 0 ? "" : resultText.fill(words.text, [["names", names.join(", ")]])
+  return [
+    resultText.fill((receipt.replay ? crewResultWords.BOARD_POSTED_BEFORE : crewResultWords.BOARD_POSTED).text, [["number", `${receipt.seq}`]]),
+    told(crewResultWords.BOARD_ACTIVE, receipt.reach?.running ?? []),
+    told(crewResultWords.BOARD_UNKNOWN, receipt.unknownMentions),
+    receipt.modelNote ?? receipt.note
+  ].filter(part => part != "").join(" ")
+}
+
+function called(input: Input): string[] {
+  return (input.mentions ?? []).concat(input.to ?? [], boardStore.namesAhead(input.text ?? ""))
 }
 
 function urgentSeats(p: boardStore.Principal, input: Input): string[] {
@@ -394,8 +383,8 @@ function urgentSeats(p: boardStore.Principal, input: Input): string[] {
     return []
   }
   let named: string[] = []
-  for (const name of boardStore.namesIn(input.text ?? "").concat(input.mentions ?? [], input.to ?? [])) {
-    named.push((name.startsWith("@") ? name.slice(1) : name).toLowerCase())
+  for (const name of called(input)) {
+    named.push(boardStore.folded(name))
   }
   let teams: string[] = []
   for (const seat of boardStore.seats()) {

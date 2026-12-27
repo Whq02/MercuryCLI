@@ -4,16 +4,12 @@ const MENTION_READ_CEILING_MS = 10000
 
 const MENTION_NAP_MS = 2
 
-type Mentioned = { path: string, range: mentions.AtMentionedFileLines }
+type Mentioned = { path: string, range: mentions.Reading }
 
-function networkPath(path: string): bool {
-  return path.startsWith("\\\\") || path.startsWith("//")
-}
-
-function directoryMention(seat: string, path: string): contextCapsule.Raw[] uses files, shell {
+function directoryMention(seat: string, path: string, place: string): contextCapsule.Raw[] uses files, shell {
   let entries: files.Entry[] = []
   try {
-    entries = files.list(path)
+    entries = files.list(place)
   } catch (e: NotFound) {
     return []
   } catch (e: Denied) {
@@ -28,36 +24,97 @@ function directoryMention(seat: string, path: string): contextCapsule.Raw[] uses
   }
   const content = lines.join("\n")
   const input = `{"command":${json.stringify(`ls ${shellQuote.quoteOne(path)}`)},"description":${json.stringify(attachmentNotes.listsFilesIn(path))}}`
-  const blocks = [attachmentText.reminder(attachmentNotes.mercuryRan(bash.BASH_TOOL_NAME, input)), attachmentText.reminder(attachmentNotes.toolReturned(bash.BASH_TOOL_NAME, content == "" ? mentionWords.NO_OUTPUT.text.replace("{tool}", bash.BASH_TOOL_NAME) : content))]
+  const blocks = [attachmentText.reminder(attachmentNotes.mercuryRan(bash.BASH_TOOL_NAME, input)), attachmentText.reminder(attachmentNotes.toolReturned(bash.BASH_TOOL_NAME, content == "" ? mentionWords.NO_OUTPUT.replace("{tool}", bash.BASH_TOOL_NAME) : content))]
   return [{ type: "directory", text: blocks.join(""), fields: wirecore.parse(json.stringify({ path, content, displayPath: fileAttachments.displayOf(seat, path) })), blocks }]
 }
 
-function readMention(seat: string, path: string, range: mentions.AtMentionedFileLines, model: string) : contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
-  const context = permissionDoor.toolPermissionContext()
-  if (fileReadDenied.isFileReadDenied(path, context)) {
-    if (!fileAttachments.standing(path)) {
-      return []
+function readMention(seat: string, readings: Mentioned[], model: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+  for (const nearly of [false, true]) {
+    for (const each of readings) {
+      const path = nearly ? readCallTarget.nearPath(each.path) : each.path
+      const rows = nearly && path == each.path ? null : readPath(seat, path, each.range, model)
+      if (rows == null) {
+        continue
+      }
+      return rows
     }
-    const denied = fileAttachments.mentionDeniedByRule(seat, path, context)
-    return denied == null ? [] : [denied]
   }
-  const stats = files.stat(path) catch (e: NotFound | Denied) {
-    return []
+  return []
+}
+
+function readPath(seat: string, path: string, range: mentions.Reading, model: string): contextCapsule.Raw[] | null uses files, shell, clock, random, screen, network, secrets {
+  let mentioned: judgedReads.Mentioned = { kind: "denied", why: "" }
+  try {
+    mentioned = judgedReads.mentioned(path)
+  } catch (e: NotFound) {
+    return null
+  } catch (e: Denied) {
+    return folders.exists(path) ? [fileAttachments.mentionReadFailed(seat, path, fileAttachments.standing(path) ? readCall.deniedWords(e) : "permission denied")] : null
   }
-  if (stats.kind == "folder") {
-    return directoryMention(seat, path)
+  if (mentioned.kind == "denied") {
+    return fileAttachments.standing(path) ? [fileAttachments.droppedMention(seat, path, { today: mentioned.why, text: mentioned.why }, "refused")] : null
+  }
+  const file = mentioned.file
+  if (file.stat.kind == "folder") {
+    return directoryMention(seat, path, file.place)
   }
   const lineStart = range.lineStart
   const lineEnd = range.lineEnd
   const limit: int | null = lineStart != null && lineEnd != null ? lineEnd - lineStart + 1 : null
-  const row = fileAttachments.generateFileAttachment(seat, path, lineStart, limit, model)
+  const row = fileAttachments.generateFileAttachment(seat, file, lineStart, limit, model)
   return row == null ? [] : [row]
 }
 
-door function readWithinCeiling(seat: string, wanted: Mentioned[], model: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+function resourceServers(): string[] uses files, shell, clock, random, screen {
+  const context = permissionDoor.toolPermissionContext()
+  return mcpClient.connections().filter(conn => rules.getDenyRuleForMcpServer(context, conn.name) == null).map(conn => conn.name)
+}
+
+function droppedResource(asked: mentions.Resource, reason: resultText.Pair): contextCapsule.Raw {
+  const name = `${asked.server}:${asked.uris[0]}`
+  const fields = wirecore.parse(json.stringify({ filename: name, displayPath: name, reason: reason.today, modelReason: reason.text, unread: "retry", tool: ReadMcpResourceTool.TOOL.name }))
+  return { type: "dropped_image_file", text: attachmentText.droppedMention(fields), fields }
+}
+
+function readResource(seat: string, asked: mentions.Resource): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+  const config = mcpClient.connections().find(conn => conn.name == asked.server)?.config
+  if (config == null) {
+    return []
+  }
+  const conn = mcpClient.ensureConnectedClient(asked.server, config, { seat }) catch (e: mcpClient.Failed) {
+    return [droppedResource(asked, fileAttachments.readFailed(e.message))]
+  }
+  if (!mcpClient.capable(conn, "resources")) {
+    return []
+  }
+  const listed = mcpClient.fetchResourcesForClient(asked.server)
+  const known = asked.uris.filter(uri => listed.some(each => wirecore.text(each, "uri") == uri))
+  const tool = ReadMcpResourceTool.TOOL.name
+  let failed: resultText.Pair | null = null
+  for (const uri of known.length > 0 ? known.slice(0, 1) : asked.uris) {
+    try {
+      const payload = ReadMcpResourceTool.contents(asked.server, uri, seat)
+      if (payload.length > ReadMcpResourceTool.MOST_CHARS) {
+        failed = failed ?? fileAttachments.readFailed(mentionWords.RESOURCE_LARGE.replace("{limit}", `${ReadMcpResourceTool.MOST_CHARS}`))
+        continue
+      }
+      const named = wirecore.text(listed.find(each => wirecore.text(each, "uri") == uri) ?? null, "name")
+      const blocks = [attachmentText.reminder(attachmentNotes.mercuryRan(tool, json.stringify({ server: asked.server, uri }))), attachmentText.reminder(attachmentNotes.toolReturned(tool, payload))]
+      return [{ type: "mcp_resource", text: blocks.join(""), fields: wirecore.parse(`{"server":${json.stringify(asked.server)},"uri":${json.stringify(uri)},"name":${json.stringify(named == "" ? uri : named)},"content":${payload}}`), blocks }]
+    } catch (e: tools.Refused) {
+      failed = failed ?? fileAttachments.readFailed(e.why)
+    }
+  }
+  return failed == null ? [] : [droppedResource(asked, failed)]
+}
+
+door function readWithinCeiling(seat: string, wanted: Mentioned[][], asked: mentions.Resource[], model: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
   let tokens: int[] = []
   for (const mention of wanted) {
-    tokens.push(jobs.kept(spawn readMention(seat, mention.path, mention.range, model)))
+    tokens.push(jobs.kept(spawn readMention(seat, mention, model)))
+  }
+  for (const resource of asked) {
+    tokens.push(jobs.kept(spawn readResource(seat, resource)))
   }
   const until = clock.awake() + MENTION_READ_CEILING_MS
   while (tokens.some(token => !jobs.ended(token)) && clock.awake() < until) {
@@ -67,7 +124,8 @@ door function readWithinCeiling(seat: string, wanted: Mentioned[], model: string
   for (let i = 0; i < tokens.length; i += 1) {
     if (!jobs.ended(tokens[i])) {
       jobs.cancel(tokens[i])
-      out.push(fileAttachments.mentionPastCeiling(seat, wanted[i].path, MENTION_READ_CEILING_MS / 1000))
+      jobs.release(tokens[i])
+      out.push(i < wanted.length ? fileAttachments.mentionPastCeiling(seat, wanted[i][0].path, MENTION_READ_CEILING_MS / 1000) : droppedResource(asked[i - wanted.length], attachmentNotes.mentionPastCeiling(MENTION_READ_CEILING_MS / 1000)))
       continue
     }
     const job: Job<contextCapsule.Raw[]> | null = jobs.taken(tokens[i])
@@ -83,13 +141,18 @@ door function readWithinCeiling(seat: string, wanted: Mentioned[], model: string
 }
 
 function processAtMentionedFiles(input: string, seat: string, model: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
-  let wanted: Mentioned[] = []
-  for (const word of mentions.extractAtMentionedFiles(input)) {
-    const range = mentions.parseAtMentionedFileLines(word)
-    const path = filesPath.expandPath(range.filename, filesCwd.getCwd(seat))
-    if (!networkPath(range.filename) && !networkPath(path)) {
-      wanted.push({ path, range })
+  const cwd = filesCwd.getCwd(seat)
+  let wanted: Mentioned[][] = []
+  for (const readings of mentions.mentionedFiles(input)) {
+    const local = readings.map(range => ({ path: filesPath.expandPath(range.filename, cwd), range })).filter(each => !fsOperations.isUncLikePath(each.range.filename) && !fsOperations.isUncLikePath(each.path))
+    if (local.length > 0) {
+      wanted.push(local)
     }
   }
-  return wanted.length == 0 ? [] : readWithinCeiling(seat, wanted, model)
+  let asked: mentions.Resource[] = []
+  if (mentions.mayNameResource(input)) {
+    mcpClient.awaitLaunch(true)
+    asked = mentions.mentionedResources(input, resourceServers())
+  }
+  return wanted.length == 0 && asked.length == 0 ? [] : readWithinCeiling(seat, wanted, asked, model)
 }

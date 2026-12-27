@@ -11,6 +11,7 @@ const PREFERS_KEY = "meta-prefers-key"
 const MUSE_CODE_LABEL = "Muse Code sign-in"
 const MUSE_AUTH_REMEDY = "the Muse Code key was refused \u{2014} /logins signs in with Meta again."
 const MUSE_BILLING_REMEDY = "check your Muse Code subscription plan, or /logins meta signs in with Meta again."
+const RENEWAL: refreshTurn.Road = { name: "Meta", door: "/logins meta", lock: ".meta-refresh.lock", held: heldKey, expires: () => null, margin: () => 0, exchange: renewal }
 const NUMERIC = regex.compile("^\\d+(?:\\.\\d+)?$", "")
 
 type MetaUsageWindowRecord = { usedPercent?: float, resetsAtMs?: int, windowDurationMins?: float }
@@ -35,21 +36,13 @@ type Posted = { status: int, body: json.Value, error: string }
 
 type Row = { env: string, held: bool, saved: bool, keyPreferred: bool }
 
-function stripped(base: string): string {
-  let out = base
-  while (out.endsWith("/")) {
-    out = out.slice(0, out.length - 1)
-  }
-  return out
-}
-
 function hostOf(standing: string): string uses shell {
   const pinned = (flagRegistry.flagEnv("MERCURY_META_API_BASE") ?? "").trim()
   if (pinned == "") {
     return standing
   }
-  const base = stripped(pinned)
-  return stripped(base.endsWith("/v1") ? base.slice(0, base.length - 3) : base)
+  const base = strings.trimTrailing(pinned, "/")
+  return strings.trimTrailing(base.endsWith("/v1") ? base.slice(0, base.length - 3) : base, "/")
 }
 
 function metaDeviceAuthUrl(): string uses shell {
@@ -68,20 +61,24 @@ function metaAuthPathForDisplay(): string uses files, shell {
   return paths.join(filesPath.style(), settings.home() ?? ".", META_AUTH_FILE_NAME)
 }
 
-function readAuthFile(): MetaAuthFile uses files, shell {
+function heldAuthFile(): MetaAuthFile uses files, shell fails files.Denied {
   try {
     const file: MetaAuthFile = json.parse(files.read(metaAuthPathForDisplay()))
     return file
-  } catch {
+  } catch (e: files.NotFound | json.BadJson | json.Mismatch) {
     return { version: 1 }
   }
 }
 
-function writeAuthFile(file: MetaAuthFile): bool uses files, shell {
-  const record: MetaAuthFile = { ...file, version: 1 }
-  try {
-    signInLedger.publishSignInRecord(metaAuthPathForDisplay(), `${json.stringify(record)}\n`)
-  } catch (e: Denied | NotFound) {
+function readAuthFile(): MetaAuthFile uses files, shell {
+  return heldAuthFile() catch {
+    return { version: 1 }
+  }
+}
+
+function changeAuthFile(change: (file: MetaAuthFile) => MetaAuthFile): bool uses files, shell {
+  const empty: MetaAuthFile = { version: 1 }
+  if (!signInLedger.changeFacts(metaAuthPathForDisplay(), empty, change)) {
     return false
   }
   signInLedger.noteCredentialChange()
@@ -113,7 +110,7 @@ function parseMetaResetAtMs(value: json.Value): int | null {
     }
     return parsed > 0 ? parsed : null
   }
-  const stated = catalogueBody.amount(value)
+  const stated = jsonvalue.floatOf(value)
   return stated == null ? null : scaled(stated)
 }
 
@@ -123,10 +120,10 @@ function decodeWindowRecord(raw: json.Value): MetaUsageWindowRecord | null {
   }
   const hundred: float = 100
   const zero: float = 0
-  const used = catalogueBody.amount(wirecore.at(raw, "used_percent") ?? wirecore.at(raw, "usedPercent"))
+  const used = jsonvalue.floatOf(wirecore.at(raw, "used_percent") ?? wirecore.at(raw, "usedPercent"))
   const usedPercent = used == null || Number.isNaN(used) ? null : min(hundred, max(zero, used))
   const resetsAtMs = parseMetaResetAtMs(wirecore.at(raw, "resets_at") ?? wirecore.at(raw, "resetsAtMs"))
-  const mins = catalogueBody.amount(wirecore.at(raw, "window_duration_mins") ?? wirecore.at(raw, "windowDurationMins"))
+  const mins = jsonvalue.floatOf(wirecore.at(raw, "window_duration_mins") ?? wirecore.at(raw, "windowDurationMins"))
   const windowDurationMins = mins != null && !Number.isNaN(mins) && mins > 0.0 ? mins : null
   if (usedPercent == null && resetsAtMs == null && windowDurationMins == null) {
     return null
@@ -173,10 +170,10 @@ function museRemedy(): compatChatCallModel.Remedy | null uses secrets, files, sh
 door function museKey(): string | null uses secrets, files, shell {
   try {
     const key = secureStorage.get(MUSE_KEY)
-    if (key == null || secureStorage.get(MUSE_ACCESS) == null) {
+    if (key == null || secureStorage.get(MUSE_ACCESS) == null || setAside.isAside("meta", "sign-in")) {
       return null
     }
-    if (secureStorage.marked(PREFERS_KEY)) {
+    if (secureStorage.marked(PREFERS_KEY) && !setAside.isAside("meta", "api-key")) {
       for (const name of META_ENV_KEYS) {
         if ((secrets.env(name) ?? "").trim() != "") {
           return null
@@ -190,6 +187,14 @@ door function museKey(): string | null uses secrets, files, shell {
   } catch {
     return null
   }
+}
+
+function heldKey(): string uses secrets, files, shell {
+  return museKey() ?? ""
+}
+
+function renewing(): refreshTurn.Road | null uses secrets, files, shell {
+  return wins() ? RENEWAL : null
 }
 
 door function museAccessToken(): string | null uses secrets, files, shell {
@@ -208,11 +213,15 @@ door function museFingerprint(): string uses secrets, files, shell {
   }
 }
 
+function heldMuseCodeFacts(): MetaMuseCodeFacts | null uses files, shell, secrets fails files.Denied {
+  return connected() ? heldAuthFile().museCode ?? { observedAtMs: 0 } : null
+}
+
 function metaMuseCodeFacts(): MetaMuseCodeFacts | null uses files, shell, secrets {
   return connected() ? readAuthFile().museCode ?? { observedAtMs: 0 } : null
 }
 
-function takenOver(record: json.Value) uses files, shell, secrets {
+function takenOver(record: json.Value) uses files, shell, secrets, clock {
   const grant = wirecore.at(record, "museCode")
   const access = word(grant, "accessToken")
   const key = word(grant, "apiKey")
@@ -225,7 +234,7 @@ function takenOver(record: json.Value) uses files, shell, secrets {
   }
 }
 
-door function writeMetaMuseCodeGrant(accessToken: string | null, apiKey: string | null, facts: MetaMuseCodeFacts): string uses files, shell, secrets {
+door function writeMetaMuseCodeGrant(accessToken: string | null, apiKey: string | null, facts: MetaMuseCodeFacts): string uses files, shell, secrets, clock {
   try {
     if (accessToken != null) {
       secureStorage.set(MUSE_ACCESS, accessToken)
@@ -238,19 +247,56 @@ door function writeMetaMuseCodeGrant(accessToken: string | null, apiKey: string 
   } catch (e: secrets.Denied) {
     return "the sign-in store cannot be updated"
   }
-  return writeAuthFile({ version: 1, museCode: facts }) ? "" : "the Meta auth file could not be written"
+  return changeAuthFile(_kept => ({ version: 1, museCode: facts })) ? "" : "the Meta auth file could not be written"
 }
 
-door function disconnectMetaMuseCode() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+function landedKey(access: string, key: MuseCodeKey): refreshTurn.Renewal uses files, shell, clock, secrets {
+  let changes: secureStorage.Changes = new Map()
+  changes.set(MUSE_KEY, key.apiKey)
+  const landed = refreshTurn.landing(MUSE_ACCESS, access, changes)
+  if (landed.state == "renewed") {
+    changeAuthFile(kept => {
+      const facts = kept.museCode
+      return { version: 1, museCode: { userId: key.userId ?? facts?.userId, email: key.email ?? facts?.email, tierId: key.tierId ?? facts?.tierId, tierName: key.tierName ?? facts?.tierName, usage: key.usage, observedAtMs: key.observedAtMs } }
+    })
+  }
+  return landed
+}
+
+function renewal(now: int): refreshTurn.Renewal uses files, shell, network, clock, secrets {
+  const access = museAccessToken()
+  const before = heldKey()
+  if (access == null) {
+    return refreshTurn.ended(MUSE_AUTH_REMEDY)
+  }
+  const answer = requestMuseCodeKey(access, false, now)
+  if (!refreshTurn.stands(MUSE_ACCESS, access)) {
+    return refreshTurn.HELD
+  }
+  switch (answer.state) {
+    case "unreachable":
+      return refreshTurn.later(answer.message)
+    case "refused":
+      return refreshTurn.answered(answer.status, answer.message)
+    case "ok":
+      const key = answer.key
+      if (key.apiKey == null || key.apiKey == before || key.requirePayment || key.isSubsActive == false) {
+        return refreshTurn.ended(key.message ?? MUSE_AUTH_REMEDY)
+      }
+      return landedKey(access, key)
+  }
+}
+
+door function disconnectMetaMuseCode() uses files, shell, secrets, clock fails secrets.Exposed | secrets.Denied {
   for (const name of [MUSE_KEY, MUSE_ACCESS]) {
     if (secureStorage.marked(name)) {
       secureStorage.remove(name)
     }
   }
-  writeAuthFile({ version: 1 })
+  changeAuthFile(_kept => ({ version: 1 }))
 }
 
-door function writePreferredMetaSource(kind: "muse-code" | "api-key"): string uses secrets, files, shell {
+door function writePreferredMetaSource(kind: "muse-code" | "api-key"): string uses secrets, files, shell, clock {
   try {
     if (kind == "api-key") {
       secrets.mark(PREFERS_KEY)
@@ -316,25 +362,21 @@ function pollMetaDeviceToken(start: MetaDeviceAuthStart): MetaDevicePollResult u
   return { state: "denied", code, description: wirecore.text(posted.body, "error_description") }
 }
 
-function scrubToken(text: string, token: string): string {
-  return token != "" ? text.split(token).join("[redacted]") : text
-}
-
 function word(body: json.Value, key: string): string | null {
   const said = wirecore.text(body, key).trim()
   return said != "" ? said : null
 }
 
 function requestMuseCodeKey(accessToken: string, onboard: bool, now: int): MuseCodeKeyExchangeResult uses shell, network {
-  const answer = fetchDeadline.fetchWithProviderDeadline("meta", META_EXCHANGE_TIMEOUT_MS, "POST", metaMuseCodeKeyUrl(), { accept: "application/json", authorization: `Bearer ${accessToken}`, "content-type": "application/json", "x-api-version": META_API_VERSION, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, onboard ? "{\"onboard\":true}" : "{}")
+  const answer = fetchDeadline.exchange("meta", META_EXCHANGE_TIMEOUT_MS, metaMuseCodeKeyUrl(), { accept: "application/json", authorization: `Bearer ${accessToken}`, "content-type": "application/json", "x-api-version": META_API_VERSION, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, onboard ? "{\"onboard\":true}" : "{}")
   if (answer.status == 0) {
-    return { state: "unreachable", message: scrubToken(answer.error, accessToken) }
+    return { state: "unreachable", message: strings.redacted(answer.error, accessToken) }
   }
   const read = wirecore.parse(answer.body)
   const parsed: json.Value = read != null && read.kind == "map" ? read : null
   if (answer.status < 200 || answer.status > 299) {
-    const said = word(wirecore.at(parsed, "error"), "message") ?? word(parsed, "message") ?? word(parsed, "error_description") ?? word(parsed, "error") ?? answer.body.trim().slice(0, 300)
-    return { state: "refused", status: answer.status, message: scrubToken(said, accessToken) }
+    const said = word(wirecore.at(parsed, "error"), "message") ?? word(parsed, "message") ?? word(parsed, "error_description") ?? word(parsed, "error") ?? utf8.slice(answer.body.trim(), 0, 300)
+    return { state: "refused", status: answer.status, message: strings.redacted(said, accessToken) }
   }
   if (parsed == null) {
     return { state: "refused", status: answer.status, message: "invalid JSON from key endpoint" }
@@ -347,5 +389,5 @@ function requestMuseCodeKey(accessToken: string, onboard: bool, now: int): MuseC
   const pays = wirecore.at(parsed, "require_payment")
   const message = word(parsed, "message") ?? word(parsed, "error_description")
   const email = word(parsed, "user_email")
-  return { state: "ok", key: { apiKey: word(parsed, "api_key"), userId: word(parsed, "user_id"), email: email == null ? null : email.toLowerCase(), isSubsActive: active != null && active.kind == "bool" ? active.bool : null, tierId: word(parsed, "subs_tier_id"), tierName: word(parsed, "subs_tier_name"), usage: decodeMetaSubsUsage(stated), requirePayment: pays != null && pays.kind == "bool" && pays.bool, actionUrl: word(parsed, "action_url") ?? word(parsed, "require_payment_action_url"), message: message == null ? null : scrubToken(message, accessToken), observedAtMs: now } }
+  return { state: "ok", key: { apiKey: word(parsed, "api_key"), userId: word(parsed, "user_id"), email: email == null ? null : email.toLowerCase(), isSubsActive: active != null && active.kind == "bool" ? active.bool : null, tierId: word(parsed, "subs_tier_id"), tierName: word(parsed, "subs_tier_name"), usage: decodeMetaSubsUsage(stated), requirePayment: pays != null && pays.kind == "bool" && pays.bool, actionUrl: word(parsed, "action_url") ?? word(parsed, "require_payment_action_url"), message: message == null ? null : strings.redacted(message, accessToken), observedAtMs: now } }
 }

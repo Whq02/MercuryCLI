@@ -11,10 +11,10 @@ function hostModelEfforts(wireModel: string, dialect: string, reported: string[]
   if (levels != null) {
     return levels
   }
-  if (id == modelIds.KIMI_K3.value || id == modelIds.MOONSHOTAI_KIMI_K3.value) {
+  if (kimiPins.isKimiK3(id)) {
     return familyPins.LEVELS_LOW_HIGH_MAX.value
   }
-  return dialect == "chat-completions" ? [] : compatWire.localServerEfforts(dialect)
+  return dialect == "chat-completions" ? [] : familyPins.localServerEfforts(dialect)
 }
 
 function compatModelEfforts(model: string): string[] uses files, shell, clock, random, screen, secrets {
@@ -30,15 +30,8 @@ function compatModelEfforts(model: string): string[] uses files, shell, clock, r
   }
   const stated = modelOverrides.operatorModelFacts(model, {})?.efforts
   const listed = stated ?? compatCatalogue.cachedCompatCatalogue(resolved.endpoint)?.efforts.get(resolved.wireId)
-  if (listed == null && kimiReplay.isKimiK3WireModel(resolved.wireId) && resolved.endpoint.dialect != "responses") {
+  if (listed == null && kimiPins.isKimiK3(resolved.wireId) && resolved.endpoint.dialect != "responses") {
     return kimiPins.kimiEffortsFor(modelIds.KIMI_K3.value)
   }
   return hostModelEfforts(resolved.wireId, resolved.endpoint.dialect ?? "chat-completions", listed)
-}
-
-function compatModelThinkingOffWire(model: string): string | null uses files, shell, secrets {
-  const resolved = compatAccounts.compatModelEndpoint(model) catch {
-    return null
-  }
-  return resolved?.endpoint.dialect == "llamacpp" && !kimiReplay.isKimiK3WireModel(resolved.wireId) ? compatWire.localThinkingOffWireEffort("llamacpp") : null
 }

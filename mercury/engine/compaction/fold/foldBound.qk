@@ -11,15 +11,23 @@ door function sealOnDispatch(seat: string, record: string) from autoFold {
   if (record != "") pendingSeals.set(seat, record)
 }
 
-door function dispatched(seat: string) uses files from readStream {
-  const record = pendingSeals.get(seat)
-  if (record == null) return
+door function sealAwaited(seat: string): string | null {
+  return pendingSeals.get(seat)
+}
+
+door function sealWalked(seat: string, record: string, layout: sealPart.Prepared | null) {
+  if (pendingSeals.get(seat) != record) return
   pendingSeals.delete(seat)
-  const layout = sealPart.prepare(record)
   if (layout == null) {
     return
   }
   seals.set(seat, layout)
+}
+
+function dispatched(seat: string) uses files, clock from readStream {
+  const record = sealAwaited(seat)
+  if (record == null) return
+  sealWalked(seat, record, sealPart.prepare(record))
 }
 
 door function preparedSeal(seat: string): sealPart.Prepared | null from foldConversation {
@@ -73,6 +81,11 @@ door function expired(seat: string, now: int): bool {
     return true
   }
   return bound.timedOut
+}
+
+door function expiresIn(seat: string, now: int): int {
+  const bound = bounds.get(seat)
+  return bound == null ? clock.NO_DEADLINE : max(1, bound.lastAt + (bound.contentSeen ? bound.stallMs : bound.firstByteMs) + 1 - now)
 }
 
 door function hitDeadline(seat: string): bool {

@@ -12,8 +12,9 @@ function resolveFile(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Re
     return resourceContracts.missing("absent", prompts.RESOURCE_FILE_NEEDS_PATH)
   }
   const candidates = referencePaths.fileReferenceCandidates(ref.id, ctx.cwd)
+  const open = crewmatePermissionPosture.sovereign(ctx.seat)
   for (const candidate of candidates) {
-    const secret = protectedPaths.mercurySecretPath(candidate, ctx.cwd)
+    const secret = open ? null : protectedPaths.mercurySecretPath(candidate, ctx.cwd)
     if (secret == null) {
       continue
     }
@@ -44,13 +45,13 @@ function resolveFile(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Re
   }
   const style = filesPath.style()
   if (info.kind != "file" && info.kind != "folder") {
-    return resourceContracts.missing("unavailable", regularFile.notAFileRefusal(abs, regularFile.notAFileKind(info)))
+    return resourceContracts.missing("unavailable", prompts.notAFileRefusal(abs, regularFile.notAFileKind(info)))
   }
   if (info.kind == "folder") {
     const entries = files.list(abs) catch (e: NotFound | Denied) {
       return resourceContracts.missing("busy", prompts.resourceCannotList(abs, `EACCES: permission denied, scandir '${e.path}'`))
     }
-    const sorted = entries.filter(entry => protectedPaths.mercurySecretPath(paths.join(style, abs, entry.name), ctx.cwd) == null).sorted((a, b) => tools.localeOrder(a.name, b.name))
+    const sorted = entries.filter(entry => open || protectedPaths.mercurySecretPath(paths.join(style, abs, entry.name), ctx.cwd) == null).sorted((a, b) => tools.localeOrder(a.name, b.name))
     const shown = sorted.slice(0, DIR_ENTRY_CAP)
     let children: resourceContracts.ResourceChild[] = []
     for (const entry of shown) {
@@ -66,5 +67,5 @@ function resolveFile(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Re
     return resourceContracts.missing("busy", prompts.resourceCannotRead(abs, `EACCES: permission denied, open '${e.path}'`))
   }
   const view = resourceContracts.boundedTextView(text, ref.selectors, 200, false)
-  return resourceContracts.found({ ref: ref.canonical, kind: "file", title: paths.basename(style, abs), summary: prompts.resourceFileSummary(info.size, snapshotAnchor.mintFileAnchor(text)), version: version(info), mutable: true, text: view.text, page: view.page })
+  return resourceContracts.found({ ref: ref.canonical, kind: "file", title: paths.basename(style, abs), summary: prompts.resourceFileSummary(info.size), version: version(info), mutable: true, text: view.text, page: view.page })
 }

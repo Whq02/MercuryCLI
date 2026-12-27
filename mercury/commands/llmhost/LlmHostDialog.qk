@@ -135,21 +135,13 @@ function listProps(question: llmHost.LlmHostQuestion, list: llmHost.LlmHostList,
   return { models: rows.models, current: "", ctxPct: null, efforts: [], effort: "", selects: true, notice: null, pendingNext: null, headings: rows.headings, topGroup: null, expand: null, initialFilter: query, engine: null, recentAt: null, hint: null, frame, gpt: new Map(), no1m: false }
 }
 
-function slotOf(geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPicker.Slot {
-  return { rows: max(1, geometry.rowBudget), columns: max(1, geometry.inner), width: max(1, geometry.inner) }
-}
-
 function published(props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot): modelPickerFrame.Published | null uses files, shell {
   const frame = props.frame
   if (frame == null) {
     return null
   }
-  try {
-    const v = MercuryModelPicker.derive(props, state, slot)
-    return modelPickerFrame.useFramePublish(frame, MercuryModelPicker.lineAt(v.lines, v.i), v.headings, state.filterFocus, v.filtering, state.filter)
-  } catch {
-    return null
-  }
+  const v = MercuryModelPicker.derive(props, state, slot)
+  return modelPickerFrame.useFramePublish(frame, MercuryModelPicker.lineAt(v.lines, v.i), v.headings, state.filterFocus, v.filtering)
 }
 
 door function asked(question: llmHost.LlmHostQuestion) {
@@ -210,10 +202,6 @@ door function answer(next: string | null) {
   hosting = { ...hosting, answer: next, answered: true, value: "", question: null }
 }
 
-door function keepAnswer(next: string) {
-  hosting = { ...hosting, answer: next, answered: true }
-}
-
 door function choose(next: string | null) {
   hosting.chosen = next
 }
@@ -238,24 +226,18 @@ door function pickerHeld(geometry: settingsPopup.SettingsPopupGeometry): bool us
   if (question == null || list == null) {
     return false
   }
-  const slot = slotOf(geometry)
+  const slot = MercuryModelPicker.slotIn(geometry)
   const props = listProps(question, list, hosting.query, hosting.host, geometry, hosting.face)
   const held = hosting.picker
   const before = hosting.props
-  try {
-    hosting.picker = held != null && before != null && hosting.pickerStep == question.step ? MercuryModelPicker.refreshed(held, before, props, slot) : MercuryModelPicker.open(props, slot)
-  } catch {
-    return false
-  }
+  hosting.picker = held != null && before != null && hosting.pickerStep == question.step ? MercuryModelPicker.refreshed(held, before, props, slot) : MercuryModelPicker.open(props, slot)
   hosting.props = props
   hosting.pickerStep = question.step
   const shown = hosting.picker
-  if (shown != null) {
-    const told = published(props, shown, slot)
-    if (told != null) {
-      hosting.legend = told.legend
-      hosting.line = told.line
-    }
+  const told = published(props, shown, slot)
+  if (told != null) {
+    hosting.legend = told.legend
+    hosting.line = told.line
   }
   return true
 }
@@ -266,11 +248,7 @@ door function pickerDrawn(geometry: settingsPopup.SettingsPopupGeometry, tokens:
   if (props == null || state == null) {
     return []
   }
-  try {
-    return MercuryModelPicker.draw(props, state, slotOf(geometry), tokens).rows
-  } catch {
-    return []
-  }
+  return MercuryModelPicker.draw(props, state, MercuryModelPicker.slotIn(geometry), tokens).rows
 }
 
 door function pickerPressed(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, tokens: mercuryTokens.Tokens, now: int): bool uses files, shell {
@@ -279,37 +257,31 @@ door function pickerPressed(geometry: settingsPopup.SettingsPopupGeometry, key: 
   if (props == null || state == null) {
     return false
   }
-  const slot = slotOf(geometry)
+  const slot = MercuryModelPicker.slotIn(geometry)
   let closing = false
-  try {
-    const out = MercuryModelPicker.press(props, state, key, false, slot, tokens)
-    hosting.picker = out.state
-    if (out.state.filter != hosting.query) {
-      hosting.query = out.state.filter
-      hosting.typedAt = now
-    }
-    for (const event of out.events) {
-      if (event.kind == "select") {
-        hosting.answer = event.id
-        hosting.answered = true
-        if (event.id != "refresh") {
-          hosting.value = ""
-          hosting.question = null
-        }
-      } else if (event.kind == "close") {
-        closing = true
+  const out = MercuryModelPicker.press(props, state, key, false, slot, tokens)
+  hosting.picker = out.state
+  if (out.state.filter != hosting.query) {
+    hosting.query = out.state.filter
+    hosting.typedAt = now
+  }
+  for (const event of out.events) {
+    if (event.kind == "select") {
+      hosting.answer = event.id
+      hosting.answered = true
+      if (event.id != "refresh") {
+        hosting.value = ""
+        hosting.question = null
       }
+    } else if (event.kind == "close") {
+      closing = true
     }
-  } catch {
-    return false
   }
   const shown = hosting.picker
-  if (shown != null) {
-    const told = published(props, shown, slot)
-    if (told != null) {
-      hosting.legend = told.legend
-      hosting.line = told.line
-    }
+  const told = published(props, shown, slot)
+  if (told != null) {
+    hosting.legend = told.legend
+    hosting.line = told.line
   }
   return closing
 }
@@ -337,7 +309,7 @@ function ask(question: llmHost.LlmHostQuestion): string | null uses clock, scree
     if (outcome == null) {
       return null
     }
-    emitted({ title: question.title, words: outcome.receipt })
+    emitted({ words: outcome.receipt })
     const next = outcome.ok ? "connected" : "cancel"
     answer(next)
     return next
@@ -458,7 +430,7 @@ function layoutOf(view: DialogState, geometry: settingsPopup.SettingsPopupGeomet
   const baseDetails = question == null ? nothing : [...rowText(question.found, width, wide), ...rowText(question.willRun, width, wide)].filter(line => line != "")
   const disclosure = question == null || question.step != "rent-confirm" ? nothing : (question.lines ?? []).flatMap(text => plainLines(text, width))
   const host = view.host
-  const hostLines = host == null || compact || (result != null && host.status == "TERMINATED") ? nothing : [...plainLines(hostMeter(host, now), width), ...(host.step != null && host.status != "TERMINATED" ? plainLines(host.step ?? "", width) : nothing)].filter(line => line != "")
+  const hostLines = host == null || compact || (result != null && host.status == "TERMINATED") ? nothing : [...plainLines(hostMeter(host, now), width), ...(host.step != null && host.status != "TERMINATED" ? plainLines(host.step, width) : nothing)].filter(line => line != "")
   const sectioned = question?.search != null && view.query != ""
   let dividers: (string | null)[] = []
   let rowLines: string[][] = []

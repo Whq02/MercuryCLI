@@ -20,14 +20,6 @@ const MODEL_PICKER_EXIT_WORDS = "esc or click outside closes"
 const MODEL_PICKER_SHORT_EXIT_WORDS = "esc closes"
 const MODEL_PICKER_WINDOW_WORDS = "\u{2190}\u{2192} window"
 
-function units(text: string): int {
-  let count = 0
-  for (const ch of text) {
-    count += ch.codePointAt(0) > 0xffff ? 2 : 1
-  }
-  return count
-}
-
 function framedPickerLegend(opts: FramedLegend): string {
   const heading = opts.heading
   const fold = heading != null && heading.fold == "folded" ? "unfold" : "fold"
@@ -103,7 +95,7 @@ function modelPickerFooter(opts: FooterFacts, innerWidth: int): string {
   const shortenBelow = keys != null && tail == MODEL_PICKER_EXIT_WORDS ? 4 : -1
   let shown = middle.filter(s => s.show)
   let exit = tail
-  while (units(joined(head, shown, exit)) > innerWidth && shown.length > 0) {
+  while (utf8.count(joined(head, shown, exit)) > innerWidth && shown.length > 0) {
     let victim = 0
     for (let k = 1; k < shown.length; k += 1) {
       if (shown[k].drop > shown[victim].drop) {
@@ -117,5 +109,5 @@ function modelPickerFooter(opts: FooterFacts, innerWidth: int): string {
     shown = [...shown.slice(0, victim), ...shown.slice(victim + 1)]
   }
   const line = joined(head, shown, exit)
-  return units(line) <= innerWidth || filterFocus ? line : joined(head, shown, MODEL_PICKER_SHORT_EXIT_WORDS)
+  return utf8.count(line) <= innerWidth || filterFocus ? line : joined(head, shown, MODEL_PICKER_SHORT_EXIT_WORDS)
 }

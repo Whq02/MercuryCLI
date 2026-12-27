@@ -1,14 +1,19 @@
 const MAX_SYMLINK_HOPS = 40
-const PATH_DECISION_MS = 1000
 
 type Resolved = { resolvedPath: string, isSymlink: bool, isCanonical: bool }
 
-function style(): paths.Style uses files {
-  return files.system() == "windows" ? "windows" : "posix"
-}
+type Look = { stat: files.Stat | null, real: string | null }
+
+type Decision = { places: Map<string, string[]>, forms: Map<string, string[]>, looks: Map<string, Look>, missing: Set<string> }
+
+const UNSEEN: Look = { stat: null, real: null }
 
 function isUncLikePath(path: string): bool {
   return path.startsWith("\\\\") || path.startsWith("//")
+}
+
+function onAnotherComputer(path: string): bool uses files, shell {
+  return isUncLikePath(path) && (files.system() != "windows" || uncPath.uncPathRisk(path, uncPath.PLAIN).risky)
 }
 
 function special(kind: string): bool {
@@ -16,29 +21,30 @@ function special(kind: string): bool {
 }
 
 function safeResolvePath(filePath: string): Resolved uses files {
-  const unresolved: Resolved = { resolvedPath: filePath, isSymlink: false, isCanonical: false }
-  if (isUncLikePath(filePath)) {
-    return unresolved
-  }
-  const seen = files.lstat(filePath) catch (e: NotFound | Denied) {
-    return unresolved
-  }
-  if (special(seen.kind)) {
-    return unresolved
-  }
-  const resolvedPath = files.realpath(filePath) catch (e: NotFound | Denied) {
-    return unresolved
-  }
-  return { resolvedPath, isSymlink: resolvedPath != filePath, isCanonical: true }
+  return isUncLikePath(filePath) ? unresolved(filePath) : followed(filePath)
+}
+
+function resolvedForCheck(filePath: string): Resolved uses files, shell {
+  return onAnotherComputer(filePath) ? unresolved(filePath) : followed(filePath)
+}
+
+function unresolved(filePath: string): Resolved {
+  return { resolvedPath: filePath, isSymlink: false, isCanonical: false }
+}
+
+function followed(filePath: string): Resolved uses files {
+  const seen = entry(filePath)
+  const resolvedPath = seen == null || special(seen.kind) ? null : real(filePath)
+  return resolvedPath == null ? unresolved(filePath) : { resolvedPath, isSymlink: resolvedPath != filePath, isCanonical: true }
 }
 
 function deepestExistingAncestor(absolutePath: string): string | null uses files {
-  const system = style()
+  const system = filesPath.style()
   let tail: string[] = []
   let current = absolutePath
   while (true) {
-    const seen = catch files.lstat(current)
-    if (!seen.ok) {
+    const seen = entry(current)
+    if (seen == null) {
       const parent = paths.dirname(system, current)
       if (parent == current) {
         return null
@@ -47,12 +53,10 @@ function deepestExistingAncestor(absolutePath: string): string | null uses files
       current = parent
       continue
     }
-    if (seen.value.kind == "link") {
-      let landing = ""
-      const real = catch files.realpath(current)
-      if (real.ok) {
-        landing = real.value
-      } else {
+    const followed = real(current)
+    if (seen.kind == "link") {
+      let landing = followed ?? ""
+      if (followed == null) {
         const link = files.readlink(current) catch (e: NotFound | Denied) {
           return null
         }
@@ -60,56 +64,149 @@ function deepestExistingAncestor(absolutePath: string): string | null uses files
       }
       return tail.length > 0 ? paths.join(system, landing, tail.join("/")) : landing
     }
-    const real = files.realpath(current) catch (e: NotFound | Denied) {
+    if (followed == null || followed == current) {
       return null
     }
-    if (real == current) {
-      return null
-    }
-    return tail.length > 0 ? paths.join(system, real, tail.join("/")) : real
+    return tail.length > 0 ? paths.join(system, followed, tail.join("/")) : followed
   }
   return null
 }
 
-let resolvedInDecision: Map<string, string[]> = new Map()
-let pathDecisions = 0
-let pathDecisionOpened = 0
+cache(32) let decisions: Map<int, Decision> = new Map()
 
-door function openPathDecision() {
-  if (pathDecisions == 0) {
-    resolvedInDecision = new Map()
-    pathDecisionOpened = clock.ticks()
+door function decisionBegins() {
+  decisions.set(jobs.self(), { places: new Map(), forms: new Map(), looks: new Map(), missing: new Set() })
+}
+
+door function decisionEnds() {
+  decisions.delete(jobs.self())
+}
+
+function inOneDecision<T, D, F>(decide: () => T uses D fails F): T uses D fails F {
+  decisionBegins()
+  try {
+    return decide()
+  } finally {
+    decisionEnds()
   }
-  pathDecisions += 1
 }
 
-door function closePathDecision() {
-  pathDecisions -= 1
+door function formsKept(path: string): string[] | null {
+  return decisions.get(jobs.self())?.forms.get(path)
 }
 
-door function resolvedInPathDecision(key: string): string[] | null {
-  return pathDecisions > 0 && clock.ticks() - pathDecisionOpened < PATH_DECISION_MS * 1000000 ? resolvedInDecision.get(key) : null
+door function keepForms(path: string, forms: string[]) {
+  const job = jobs.self()
+  let decision = decisions.get(job)
+  if (decision == null) return
+  decisions.delete(job)
+  decision.forms.set(path, forms)
+  decisions.set(job, decision)
 }
 
-door function keepResolvedInPathDecision(key: string, found: string[]) {
-  if (pathDecisions > 0 && clock.ticks() - pathDecisionOpened < PATH_DECISION_MS * 1000000) {
-    resolvedInDecision.set(key, found)
+door function placesKept(key: string): string[] | null {
+  return decisions.get(jobs.self())?.places.get(key)
+}
+
+door function keepPlaces(key: string, places: string[]) {
+  const job = jobs.self()
+  let decision = decisions.get(job)
+  if (decision == null) {
+    return
   }
+  decisions.delete(job)
+  decision.places.set(key, places)
+  decisions.set(job, decision)
+}
+
+door function lookKept(key: string): Look | null {
+  return decisions.get(jobs.self())?.looks.get(key)
+}
+
+door function keepLook(key: string, look: Look, missing: string) {
+  const job = jobs.self()
+  let decision = decisions.get(job)
+  if (decision == null) {
+    return
+  }
+  decisions.delete(job)
+  decision.looks.set(key, look)
+  if (missing != "") {
+    decision.missing.add(missing)
+  }
+  decisions.set(job, decision)
+}
+
+door function belowMissing(path: string): bool {
+  const missing = decisions.get(jobs.self())?.missing
+  if (missing == null || missing.size == 0 || path.includes("..")) {
+    return false
+  }
+  let end = path.lastIndexOf("/")
+  while (end > 0) {
+    if (missing.has(path.slice(0, end))) {
+      return true
+    }
+    end = path.slice(0, end).lastIndexOf("/")
+  }
+  return false
+}
+
+function look(kind: "entry" | "target" | "real", path: string): Look uses files {
+  const key = `${kind}\0${path}`
+  const known = lookKept(key)
+  if (known != null) {
+    return known
+  }
+  if (files.system() != "windows" && belowMissing(path)) {
+    return UNSEEN
+  }
+  let seen: Look = UNSEEN
+  let missing = ""
+  try {
+    seen = lookNow(kind, path)
+  } catch (e: NotFound) {
+    missing = path
+  } catch (e: Denied) {
+    seen = UNSEEN
+  }
+  keepLook(key, seen, missing)
+  return seen
+}
+
+function lookNow(kind: "entry" | "target" | "real", path: string): Look uses files fails NotFound | Denied {
+  switch (kind) {
+    case "entry": return { stat: files.lstat(path), real: null }
+    case "target": return { stat: files.stat(path), real: null }
+    case "real": return { stat: null, real: files.realpath(path) }
+  }
+}
+
+function entry(path: string): files.Stat | null uses files {
+  return look("entry", path).stat
+}
+
+function target(path: string): files.Stat | null uses files {
+  return look("target", path).stat
+}
+
+function real(path: string): string | null uses files {
+  return look("real", path).real
 }
 
 function getPathsForPermissionCheck(inputPath: string, baseDir: string | null): string[] uses files, shell {
   const key = `${baseDir ?? ""}\0${inputPath}`
-  const known = resolvedInPathDecision(key)
+  const known = placesKept(key)
   if (known != null) {
     return known
   }
   const found = pathsForPermissionCheck(inputPath, baseDir)
-  keepResolvedInPathDecision(key, found)
+  keepPlaces(key, found)
   return found
 }
 
 function pathsForPermissionCheck(inputPath: string, baseDir: string | null): string[] uses files, shell {
-  const system = style()
+  const system = filesPath.style()
   const home = shell.env("HOME") ?? ""
   let start = inputPath
   if (inputPath == "~") {
@@ -118,7 +215,7 @@ function pathsForPermissionCheck(inputPath: string, baseDir: string | null): str
     start = paths.join(system, home, inputPath.slice(2))
   }
   let found: string[] = [start]
-  if (isUncLikePath(start)) {
+  if (onAnotherComputer(start)) {
     return found
   }
   if (baseDir != null && !paths.isAbsolute(system, start)) {
@@ -131,18 +228,20 @@ function pathsForPermissionCheck(inputPath: string, baseDir: string | null): str
   let current = start
   while (visited.length < MAX_SYMLINK_HOPS && !visited.includes(current)) {
     visited.push(current)
-    if (!folders.exists(current)) {
+    if (target(current) == null) {
       const ancestor = deepestExistingAncestor(current)
       if (ancestor == null || visited.includes(ancestor)) {
         break
       }
       current = ancestor
     } else {
-      const seen = files.lstat(current) catch (e: NotFound | Denied) {
+      const seen = entry(current)
+      if (seen == null) {
         break
       }
       if (special(seen.kind)) {
-        const folder = files.realpath(paths.dirname(system, current)) catch (e: NotFound | Denied) {
+        const folder = real(paths.dirname(system, current))
+        if (folder == null) {
           break
         }
         const named = paths.join(system, folder, paths.basename(system, current))
@@ -162,11 +261,11 @@ function pathsForPermissionCheck(inputPath: string, baseDir: string | null): str
     if (!found.includes(current)) {
       found.push(current)
     }
-    if (isUncLikePath(current)) {
+    if (onAnotherComputer(current)) {
       return found
     }
   }
-  const result = safeResolvePath(start)
+  const result = resolvedForCheck(start)
   if (result.isSymlink && result.resolvedPath != start && !found.includes(result.resolvedPath)) {
     found.push(result.resolvedPath)
   }

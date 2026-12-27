@@ -1,0 +1,58 @@
+const UP = ["right", "up"]
+const DOWN = ["left", "down"]
+const TURNS = 40
+const PRESSES_MOST = 25
+const CHANGE_MS = 500
+const TOLD_MS = 1000
+const POLL_MS = 10
+
+function comes(read: () => float uses shell, stands: (number: float) => bool, ms: int): bool uses shell, clock {
+  const end = clock.awake() + ms
+  while (!stands(read())) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    clock.sleep(POLL_MS)
+  }
+  return true
+}
+
+function turned(key: string): string {
+  const at = UP.indexOf(key)
+  return at < 0 ? UP[DOWN.indexOf(key)] : DOWN[at]
+}
+
+function steppedTo(read: () => float uses shell, press: (key: string) => bool uses files, shell, network, clock, goal: float): bool uses files, shell, network, clock {
+  const from = read()
+  if (from == goal) {
+    return true
+  }
+  const found = (goal > from ? UP : DOWN).find(key => press(key) && comes(read, now => now != from, CHANGE_MS))
+  if (found == null) {
+    return false
+  }
+  const first = read()
+  const step = Math.abs(first - from)
+  const key = (first > from) == (goal > from) ? found : turned(found)
+  for (let turn = 0; turn < TURNS; turn += 1) {
+    const before = read()
+    const left = Math.round(Math.abs(goal - before) / step)
+    if (left == 0) {
+      return true
+    }
+    const presses = min(left, PRESSES_MOST)
+    let sent = true
+    for (let i = 0; i < presses && sent; i += 1) {
+      sent = press(key)
+    }
+    if (!sent || !comes(read, now => Math.abs(now - before) >= step * (0.0 + presses) - step / 2.0, CHANGE_MS)) {
+      return false
+    }
+  }
+  return false
+}
+
+function told(read: () => float uses shell, press: (key: string) => bool uses files, shell, network, clock, goal: float, least: float): bool uses files, shell, network, clock {
+  const away = goal <= least ? UP[0] : DOWN[0]
+  return press(away) && comes(read, now => now != goal, TOLD_MS) && press(turned(away)) && comes(read, now => now == goal, TOLD_MS)
+}

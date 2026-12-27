@@ -1,7 +1,7 @@
 const SPAN = 16777216
 
 function empty(): schema.Table {
-  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], wrote: 0, locals: [], idle: new Map(), divided: -1, escaping: new Map(), needed: [], issued: [], repeated: [], sharing: [], callbacks: new Map(), forwards: new Map(), collected: new Map(), effectError: "", effectLacks: "", owed: new Map(), owedAt: new Map(), gives: 0, giver: -1, more: [], inferred: new Map(), deferred: -1, empties: [], pending: [], misfit: -1, wanted: 0, open: -1, wide: -1, floating: new Map(), kept: [], spans: [], closing: false, rescued: new Map(), lacks: "", claims: false, error: "" }
+  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], named: new Map(), unnamed: new Map(), private: new Map(), recheck: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], wrote: 0, ran: 0, locals: [], idle: new Map(), divided: -1, escaping: new Map(), needed: [], issued: [], repeated: [], sharing: [], callbacks: new Map(), forwards: new Map(), collected: new Map(), effectError: "", effectLacks: "", owed: new Map(), owedAt: new Map(), gives: 0, giver: -1, more: [], inferred: new Map(), deferred: -1, empties: [], pending: [], misfit: -1, wanted: 0, open: -1, wide: -1, signs: new Map(), floating: new Map(), kept: [], spans: [], closing: false, rescued: new Map(), unmet: new Map(), lacks: "", claims: false, error: "" }
 }
 
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
@@ -488,6 +488,20 @@ function foreign(key: string): string {
     return `there is no Math.${name}: LANGUAGE.md lists what Math has`
   }
   switch (name) {
+    case "performance": return `measure a length of time with clock.awake(), in milliseconds, in a function that uses clock: there is no performance`
+    case "crypto": return `take random.bytes(n) in a function that uses random: there is no crypto`
+    case "Buffer": return `keep bytes as an int[]: text.bytes() gives the bytes of a text, and wirebase64.encode(bytes) gives their base64: there is no Buffer`
+    case "localStorage":
+    case "sessionStorage":
+    case "window":
+    case "document":
+    case "navigator":
+    case "globalThis": return `use a door (files, network, clock, shell, screen, random, secrets): there is no ${name}`
+    case "btoa": return `write wirebase64.encodeText(text): there is no btoa`
+    case "atob": return `write wirebase64.decode(text), which gives the bytes or null: there is no atob`
+    case "encodeURIComponent":
+    case "encodeURI": return `write percent.encode(text): there is no ${name}`
+    case "structuredClone": return `write const copy = x: a name holds its own copy of a list, a map or a record, so there is no structuredClone`
     case "console":
     case "print": return `write screen.print(x), or screen.error(x) for standard error, in a function that uses screen: there is no ${name}`
     case "Date": return `read the time with clock.now(), in epoch milliseconds, in a function that uses clock: there is no Date`

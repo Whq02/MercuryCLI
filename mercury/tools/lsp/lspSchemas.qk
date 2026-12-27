@@ -3,6 +3,7 @@ const POSITION_OPERATIONS = ["goToDefinition", "findReferences", "hover", "goToI
 
 type Input = {
   operation: string | null,
+  symbol: string | null,
   filePath: string | null,
   line: int | null,
   character: int | null,
@@ -28,23 +29,7 @@ type Input = {
 }
 
 function empty(): Input {
-  return { operation: null, filePath: null, line: null, character: null, query: null, limit: null, paths: null, cursor: null, newName: null, newPath: null, targetPath: null, apply: null, plan: null, endLine: null, endCharacter: null, actionId: null, actionIndex: null, refactor: null, value: null, kind: null, organizeImports: null, method: null, params: null }
-}
-
-function text(m: Map<string, json.Value>, key: string): string | null {
-  const v = m.get(key) ?? null
-  if (v != null && v.kind == "string") {
-    return v
-  }
-  return null
-}
-
-function whole(m: Map<string, json.Value>, key: string): int | null {
-  const v = m.get(key) ?? null
-  if (v != null && v.kind == "int") {
-    return v
-  }
-  return null
+  return { operation: null, symbol: null, filePath: null, line: null, character: null, query: null, limit: null, paths: null, cursor: null, newName: null, newPath: null, targetPath: null, apply: null, plan: null, endLine: null, endCharacter: null, actionId: null, actionIndex: null, refactor: null, value: null, kind: null, organizeImports: null, method: null, params: null }
 }
 
 function truth(m: Map<string, json.Value>, key: string): bool | null {
@@ -76,29 +61,30 @@ function read(given: json.Value): Input {
     m = given
   }
   return {
-    operation: text(m, "operation"),
-    filePath: text(m, "filePath"),
-    line: whole(m, "line"),
-    character: whole(m, "character"),
-    query: text(m, "query"),
-    limit: whole(m, "limit"),
+    operation: jsonvalue.textOf(m.get("operation")),
+    symbol: jsonvalue.textOf(m.get("symbol")),
+    filePath: jsonvalue.textOf(m.get("filePath")),
+    line: jsonvalue.intOf(m.get("line")),
+    character: jsonvalue.intOf(m.get("character")),
+    query: jsonvalue.textOf(m.get("query")),
+    limit: jsonvalue.intOf(m.get("limit")),
     paths: texts(m, "paths"),
-    cursor: text(m, "cursor"),
-    newName: text(m, "newName"),
-    newPath: text(m, "newPath"),
-    targetPath: text(m, "targetPath"),
+    cursor: jsonvalue.textOf(m.get("cursor")),
+    newName: jsonvalue.textOf(m.get("newName")),
+    newPath: jsonvalue.textOf(m.get("newPath")),
+    targetPath: jsonvalue.textOf(m.get("targetPath")),
     apply: truth(m, "apply"),
-    plan: text(m, "plan"),
-    endLine: whole(m, "endLine"),
-    endCharacter: whole(m, "endCharacter"),
-    actionId: text(m, "actionId"),
-    actionIndex: whole(m, "actionIndex"),
-    refactor: text(m, "refactor"),
-    value: text(m, "value"),
-    kind: text(m, "kind"),
+    plan: jsonvalue.textOf(m.get("plan")),
+    endLine: jsonvalue.intOf(m.get("endLine")),
+    endCharacter: jsonvalue.intOf(m.get("endCharacter")),
+    actionId: jsonvalue.textOf(m.get("actionId")),
+    actionIndex: jsonvalue.intOf(m.get("actionIndex")),
+    refactor: jsonvalue.textOf(m.get("refactor")),
+    value: jsonvalue.textOf(m.get("value")),
+    kind: jsonvalue.textOf(m.get("kind")),
     organizeImports: truth(m, "organizeImports"),
-    method: text(m, "method"),
-    params: text(m, "params")
+    method: jsonvalue.textOf(m.get("method")),
+    params: jsonvalue.textOf(m.get("params"))
   }
 }
 
@@ -109,6 +95,7 @@ function readArguments(input: Input): Input {
   if (operation == "impact") {
     out.filePath = input.filePath
     out.paths = input.paths
+    out.symbol = input.symbol
     out.line = input.line
     out.character = input.character
     out.limit = input.limit
@@ -125,11 +112,12 @@ function readArguments(input: Input): Input {
   }
   const paths = input.paths
   if (POSITION_OPERATIONS.includes(operation)) {
+    out.symbol = input.symbol
     out.filePath = input.filePath
     out.line = input.line
     out.character = input.character
   } else if (operation == "workspaceSymbol") {
-    out.query = input.query
+    out.query = input.query ?? input.symbol
     out.limit = input.limit
     out.filePath = input.filePath
   } else if (operation == "diagnostics") {
@@ -147,22 +135,27 @@ function missing(v: string | null): bool {
   return v == null || v == ""
 }
 
+function placeMissing(op: string, input: Input): ideResult.Note | null {
+  if (!missing(input.symbol)) {
+    return null
+  }
+  let absent: string[] = []
+  if (missing(input.filePath)) {
+    absent.push("filePath")
+  }
+  if (input.line == null) {
+    absent.push("line")
+  }
+  if (input.character == null) {
+    absent.push("character")
+  }
+  return absent.length == 0 ? null : ideResult.fill(ideResultWords.lspPositionArgumentsMissing, { op: op, missing: absent.join(", ") })
+}
+
 function readArgumentError(input: Input): ideResult.Note | null {
   const op = input.operation ?? ""
   if (POSITION_OPERATIONS.includes(op)) {
-    let absent: string[] = []
-    if (missing(input.filePath)) {
-      absent.push("filePath")
-    }
-    if (input.line == null) {
-      absent.push("line")
-    }
-    if (input.character == null) {
-      absent.push("character")
-    }
-    if (absent.length > 0) {
-      return ideResult.fill(ideResultWords.lspPositionArgumentsMissing, { op: op, missing: absent.join(", ") })
-    }
+    return placeMissing(op, input)
   } else if (op == "documentSymbol") {
     if (missing(input.filePath)) {
       return ideResultWords.LSP_DOCUMENT_SYMBOL_NEEDS_FILE
@@ -189,7 +182,7 @@ function readArgumentError(input: Input): ideResult.Note | null {
     if (filePath != null && filePath.trim() == "" || paths != null && paths.length == 0 || blankPath) {
       return ideResultWords.LSP_IMPACT_NEEDS_PATHS
     }
-    if (input.line != null || input.character != null) {
+    if (missing(input.symbol) && (input.line != null || input.character != null)) {
       if (missing(input.filePath) || (input.line ?? 0) == 0 || (input.character ?? 0) == 0 || paths != null && paths.length > 0) {
         return ideResultWords.LSP_IMPACT_ONE_SYMBOL
       }
@@ -240,11 +233,9 @@ function validateInput(name: string, given: Input, cwd: string): tool.Validation
     }
     return refusal
   }
-  if (name == "LspRead") {
-    const error = readArgumentError(input)
-    if (error != null) {
-      return ideResult.report(error)
-    }
+  const error = name == "LspRead" ? readArgumentError(input) : name == "LspRename" || name == "LspMoveSymbol" || name == "LspCodeAction" && missing(input.filePath) ? placeMissing(name, input) : null
+  if (error != null) {
+    return ideResult.report(error)
   }
   if (name == "LspFormat") {
     if ((input.line == null) != (input.endLine == null)) {

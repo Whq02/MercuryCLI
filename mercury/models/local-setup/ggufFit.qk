@@ -18,7 +18,6 @@ type Largest = { state: "found" | "none" | "unknown", option?: GgufFitOption, se
 
 const GGUF_FIT_MARGIN_BYTES = 1073741824
 const GGUF_FIT_FLOOR_WINDOW = 32768
-const GGUF_CACHE_TYPES: GgufCacheType[] = ["f16", "q8_0", "q4_0"]
 const GGUF_LARGEST_FIRST = [modelIds.QWEN4EXP.value]
 const GGUF_LAZY_TENSOR = "per_layer_token_embd"
 const GGUF_DRAFT_HEAD_TENSOR = regex.compile("\\.nextn\\.eh_proj\\.weight$", "")
@@ -175,10 +174,6 @@ function ggufProjectedFit(trainedWindow: int, head: bool, ask: GgufAsk, room: Gg
   return fit
 }
 
-function ggufWindowWords(window: int): string {
-  return window >= 1048576 && window % 1048576 == 0 ? `${window / 1048576}M` : window % 1024 == 0 ? `${window / 1024}k` : `${window}`
-}
-
 function ggufOptionCacheWords(option: GgufFitOption): string {
   return ggufCacheWords(option.cache) + (option.draft ? `${option.cache == "f16" ? " with" : " and"} the draft head` : "") + (option.projector == "cpu" ? ", pictures on the CPU" : "") + (option.ubatch != null ? `, batch ${option.ubatch}` : "")
 }
@@ -204,7 +199,7 @@ function ggufFitRowWords(fit: GgufFit): string {
     const smallest = fit.smallest
     return `does not fit${itemGap.GAP}needs ${localServerMemory.gibWords(smallest == null ? 0 : smallest.needBytes)} of ${localServerMemory.gibWords(fit.limitBytes)}`
   }
-  const window = ggufWindowWords(chosen.window)
+  const window = hostTune.tokens(chosen.window)
   const short = fit.short
   if (short != null) {
     return `${localFitEvaluate.freeMemoryGapWords(short.needBytes, short.freeBytes)}${itemGap.GAP}${window} ctx ${ggufCacheWords(chosen.cache)}`
@@ -214,7 +209,7 @@ function ggufFitRowWords(fit: GgufFit): string {
     return `fits${itemGap.GAP}${window} ctx ${ggufCacheWords(chosen.cache)}`
   }
   const more = next.fits ? `${localServerMemory.gibMoreWords(next.takesBytes - (fit.freeBytes ?? next.takesBytes))} more free` : `${localServerMemory.gibMoreWords(next.needBytes - fit.limitBytes)} more`
-  return `fits at ${window} ${ggufCacheWords(chosen.cache)}${itemGap.GAP}${ggufWindowWords(next.window)} needs ${more}`
+  return `fits at ${window} ${ggufCacheWords(chosen.cache)}${itemGap.GAP}${hostTune.tokens(next.window)} needs ${more}`
 }
 
 function readGgufMachine(): GgufMachine uses files, shell, clock {

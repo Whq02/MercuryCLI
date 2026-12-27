@@ -10,7 +10,7 @@ Mercury reads, changes and searches files on another machine over SSH. Write the
 2. In Mercury, write the path in your prompt: `Set the port to 9090 in ssh://web1/srv/app/config.toml`.
 3. If Mercury shows a card, press `↵` for `Yes`.
 
-`web1` is the name that you give to `ssh`: a `Host` of your `~/.ssh/config`, a DNS name or an address. To see the hosts that Mercury finds in your SSH configuration, write `Read ssh://` in your prompt.
+`web1` is the name that you give to `ssh`: a `Host` of your `~/.ssh/config`, a DNS name or an address. To see the machine names that Mercury finds in your SSH configuration, write `Read ssh://` in your prompt.
 
 ## Write the path
 
@@ -21,7 +21,7 @@ Mercury reads, changes and searches files on another machine over SSH. Write the
 | `ssh://web1` | It is that home folder. |
 | `ssh://ana@web1:2222/srv/app` | It names the account `ana` and the port `2222`. |
 | `ssh://web1/var/log/app.log:120-180` | It is lines 120 to 180 of the file. |
-| `ssh://` | It is the list of the hosts in your SSH configuration. |
+| `ssh://` | It gives the machine names in your SSH configuration. |
 
 If a name contains a space, write the space or `%20`. Write an IPv6 address as in this example: `ssh://[2001:db8::7]/etc/hosts`.
 
@@ -57,7 +57,7 @@ To permit or refuse a path in all chats, add a rule in `/permissions` or in `set
 - Write the same machine name in the rule and in the path. A rule for `web1` applies to each account and each port of `web1`.
 - `ssh://*/**` means each machine.
 - A rule without `ssh://` applies only to files on this computer. `Read(**/.env)` does not refuse a `.env` file on `web1`.
-- A search and a folder list do not show the files that a deny rule names.
+- When Mercury searches or lists a folder, it does not show the files that a deny rule names.
 
 [Trust and permissions](TRUST.md) explains rules and modes.
 
@@ -65,14 +65,14 @@ To permit or refuse a path in all chats, add a rule in `/permissions` or in `set
 
 Write the folder in your prompt: `Find TODO in ssh://web1/srv/app`. The ignore files of that folder apply. The last line shows how many files Mercury read: `(read 2 files (98 bytes) from web1)`.
 
-If the other machine has `rg` (ripgrep), the search runs there and is fast. If not, Mercury copies each file that it must search, and the line contains `no ripgrep there`. For a large folder, install ripgrep on the other machine, or ask Mercury to run `ssh web1 grep -r TODO /srv/app`.
+If the other machine has `rg` (ripgrep), Mercury searches there, and that is fast. If not, Mercury copies each file that it must search, and the line contains `no ripgrep there`. For a large folder, install ripgrep on the other machine, or ask Mercury to run `ssh web1 grep -r TODO /srv/app`.
 
 ## What does not work
 
 - Shell commands do not accept `ssh://` paths. To run a program on the other machine, Mercury uses `ssh web1 COMMAND` in its shell.
 - Notebook edits, change sets, code patterns and language servers work only with files on this computer.
 - Mercury does not read `MERCURY.md` files or skills on the other machine.
-- `/rewind` does not change files on another machine. Its page names them: `Stays as written on another machine: ssh://web1/...`. Before a large change, make a copy there, or use git there.
+- `/rewind` does not change files on another machine. Its page names them: `Stays as written on another machine: ssh://web1/...`. Before a large change, copy the files there, or use git there.
 
 To run a test command or an agent on another machine, see [Cloud runners](CLOUD-RUNNERS.md).
 

@@ -5,7 +5,7 @@ type RepoProbe = { repo: bool, failure: string | null }
 function tryGitAsync(root: string, args: string[]): AsyncProbe uses files, shell {
   let env = subprocessEnv.subprocessEnv("own", false)
   env.set("GIT_OPTIONAL_LOCKS", "0")
-  const run = git.execGit(root, ["git", ...spawnArgs.gitArgs(args, root)], env, git.PROBE_TIMEOUT_MS)
+  const run = git.execGit(root, spawnArgs.hardGit(args, root), env, git.PROBE_TIMEOUT_MS)
   if (run.fault != null) {
     return { out: null, failure: run.fault }
   }
@@ -13,7 +13,7 @@ function tryGitAsync(root: string, args: string[]): AsyncProbe uses files, shell
 }
 
 function notARepoNote(failure: string | null): gitShapes.GitUnavailable {
-  return { state: "unavailable", note: `not a git repository (or git is not installed) \u{2014} the work graph needs one${failure != null && failure != "" ? ` (git probe failed: ${failure})` : ""}` }
+  return { note: `not a git repository (or git is not installed) \u{2014} the work graph needs one${failure != null && failure != "" ? ` (git probe failed: ${failure})` : ""}` }
 }
 
 function isGitRepoAsync(root: string): RepoProbe uses files, shell {
@@ -32,12 +32,12 @@ function classifyAsyncFailure(root: string, failure: string | null, note: string
     if (mechanism == null) {
       return plain
     }
-    return { ...plain, failure: mechanism }
+    return { ...plain }
   }
   if (failure == null) {
-    return { state: "unavailable", note }
+    return { note }
   }
-  return { state: "unavailable", note: failure != "" ? `${note} (${failure})` : note, failure }
+  return { note: failure != "" ? `${note} (${failure})` : note }
 }
 
 function parseWorktreeList(raw: string): gitShapes.GitWorktreeInfo[] {
@@ -81,21 +81,21 @@ function linkedWorktrees(root: string): Lanes uses files {
   if (gitDir == null) {
     return { lanes: [], unavailable: notARepoNote(null) }
   }
-  const admin = gitFilesystem.under(gitFilesystem.getCommonDir(gitDir) ?? gitDir, "worktrees")
+  const admin = filesPath.join(gitFilesystem.getCommonDir(gitDir) ?? gitDir, "worktrees")
   const entries = files.list(admin) catch {
     return { lanes: [], unavailable: null }
   }
   let lanes: gitShapes.GitWorktreeInfo[] = []
   for (const entry of entries) {
-    const own = gitFilesystem.under(admin, entry.name)
-    const pointer = (gitFilesystem.readText(gitFilesystem.under(own, "gitdir")) ?? "").trim()
+    const own = filesPath.join(admin, entry.name)
+    const pointer = (quietly.read(filesPath.join(own, "gitdir")) ?? "").trim()
     if (pointer == "") {
       continue
     }
     const at = gitFilesystem.readGitHead(own)
     const branch = at != null && at.type == "branch" ? at.name : null
     const head = at == null ? "" : at.type == "detached" ? at.sha : gitFilesystem.resolveRef(own, `refs/heads/${at.name}`) ?? ""
-    lanes.push({ path: paths.dirname(gitRoot.style(), git.resolved(own, pointer)), head, branch, isMain: false })
+    lanes.push({ path: paths.dirname(filesPath.style(), git.resolved(own, pointer)), head, branch, isMain: false })
   }
   return { lanes: lanes.sorted((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0), unavailable: null }
 }

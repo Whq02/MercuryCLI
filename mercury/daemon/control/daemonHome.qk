@@ -84,6 +84,11 @@ door function refused(where: string) {
   if (pendingRefusal == "") pendingRefusal = where
 }
 
+door function refusalStands(ticket: int): bool {
+  jobs.heeds(ticket)
+  return pendingRefusal != ""
+}
+
 door function takeRefusal(): string {
   const where = pendingRefusal
   pendingRefusal = ""
@@ -143,17 +148,40 @@ function daemonHomeStands(where: string): bool uses files {
   return observation == "present"
 }
 
+function changeInDaemonHome(where: string, path: string, change: (text: string | null) => string | null): bool uses files, shell {
+  if (homeWatched() == "") {
+    ensureDaemonHomeDir(path.slice(0, path.lastIndexOf("/")))
+  } else if (!daemonHomeStands(where)) {
+    return false
+  }
+  try {
+    files.update(path, change, DAEMON_FILE_MODE)
+  } catch (e: NotFound | Denied) {
+    if (homeWatched() != "") {
+      refused(where)
+    }
+    return false
+  }
+  return true
+}
+
 function publishInDaemonHome(where: string, path: string, contents: string): bool uses files, shell {
   if (homeWatched() == "") {
     ensureDaemonHomeDir(path.slice(0, path.lastIndexOf("/")))
   } else if (!daemonHomeStands(where)) {
     return false
   }
-  const pending = `${path}.${shell.self()}.tmp`
+  const standing = catch files.stat(path)
   try {
-    files.write(pending, contents)
-    files.chmod(pending, DAEMON_FILE_MODE)
-    files.rename(pending, path)
+    if (standing.ok && (standing.value.mode & 0o777) == DAEMON_FILE_MODE) {
+      files.write(path, contents)
+    } else if (!standing.ok) {
+      files.update(path, _ => contents, DAEMON_FILE_MODE)
+    } else {
+      const pending = `${path}.${shell.self()}.tmp`
+      files.update(pending, _ => contents, DAEMON_FILE_MODE)
+      files.rename(pending, path)
+    }
   } catch (e: NotFound | Denied) {
     if (homeWatched() != "") {
       refused(where)
@@ -191,7 +219,7 @@ function readDaemonStateIn(dir: string): DaemonState | null uses files, shell {
 }
 
 function diedUnasked(state: DaemonState): bool uses shell {
-  return state.state != "stopping" && !ownerWatch.isProcessAlive(state.pid)
+  return state.state != "stopping" && !pidAlive.pidAlive(state.pid)
 }
 
 function removed(path: string) uses files {

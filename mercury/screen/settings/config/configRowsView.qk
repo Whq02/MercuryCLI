@@ -22,7 +22,7 @@ function configFoldRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
   items.push({ ...configItems.item("autoCompactWindow", "Auto-compact window", "auto compact window context tokens condense threshold", "enum", windowValue), setByYou: savedWindow != null, warning: windowWarning })
   const seated = sessionSeated(kit)
   const tail = tailOf(kit.config, seated)
-  const session = autoFoldWindow.foldTailBudgetAt(autoFoldWindow.resolveAutoFoldWindow(seated, null).window, tail)
+  const session = autoFoldWindow.getFoldTailTokenBudget(seated, tail)
   const tailValue = session == tail ? textFormat.formatTokens(tail) : textFormat.formatTokens(tail) + color.paint(`${itemGap.GAP}this session: ${textFormat.formatTokens(session)}`, tokens.textSecondary)
   items.push({ ...configItems.item("compactTailTokens", "Recent turns kept on compact", "compact tail recent turns rounds kept verbatim word for word tokens fold summary", "enum", tailValue), setByYou: configItems.isSet(kit.config, ["compactTailTokens"]), warning: `how many tokens of the newest turns a compact keeps word for word beside its summary, cut between whole rounds${itemGap.GAP}${textFormat.formatTokens(autoFoldWindow.DEFAULT_FOLD_TAIL_TOKENS)} by default; a window under 1m keeps less, never more than a fifth of it${itemGap.GAP}a larger tail refills the context sooner after each compact${itemGap.GAP}\u{2190}/\u{2192} move it by ${textFormat.formatTokens(FOLD_TAIL_STEP_TOKENS)}` })
   const concourseOn = !configItems.isFalse(kit.config, ["concourseEnabled"])
@@ -90,31 +90,14 @@ function configViewRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
   const ddgSet = settings.valueAt(kit.config, [searchSetting.DUCKDUCKGO_SETTING_KEY])
   const ddgOn = facts.ddgPinned ? facts.ddg : ddgSet != null && ddgSet.kind == "bool" ? ddgSet.bool : facts.ddg
   items.push({ ...configItems.item(searchSetting.DUCKDUCKGO_SETTING_KEY, searchSetting.DUCKDUCKGO_SETTING_LABEL, "web search keyless DuckDuckGo page scraping terms", "boolean", `${ddgOn ? "on" : "off"}${facts.ddgPinned ? `${itemGap.GAP}set by env` : ""}`), setByYou: ddgSet != null || facts.ddgPinned, warning: `on by default; off leaves the search of the web to Mercury's own browser${itemGap.GAP}${searchSetting.DUCKDUCKGO_TERMS}${facts.ddgPinned ? `${itemGap.GAP}MERCURY_SEARCH_KEYLESS decides this process; change that environment variable to change the effective value` : ""}` })
-  const jev = jevNow(kit)
-  items.push({ ...configItems.item("jev", "JEV", "jev typesafe official openrouter road second opinion jeveval eval tool key allowance pace ceiling crewmates", "boolean", color.paint(jevSetting.jevValueWords(jev), jev.enabled ? tokens.success : tokens.textSecondary)), setByYou: jev.enabled, warning: [facts.jevStatus, ...jevSetting.jevSettingLines(jev)].join(itemGap.GAP) })
   return items
-}
-
-function jevNow(kit: configItems.ConfigRowKit): jevSetting.JevSettings {
-  return jevSetting.jevSettingsFromStored(settings.valueAt(kit.config, ["jev"]))
 }
 
 function seatsBlock(config: Map<string, json.Value>, seats: int): json.Value {
   const had = settings.valueAt(config, ["switchboardCapacity"])
   let block: Map<string, json.Value> = had != null && had.kind == "map" ? had.map : new Map()
   block.set("operatorSeats", { kind: "int", int: max(1, seats) })
-  return entryCodec.value(block)
-}
-
-function jevBlock(config: Map<string, json.Value>, on: bool): json.Value {
-  const had = settings.valueAt(config, ["jev"])
-  let block: Map<string, json.Value> = had != null && had.kind == "map" ? had.map : new Map()
-  if (on) {
-    block.set("enabled", true)
-  } else {
-    block.delete("enabled")
-  }
-  return block.size == 0 ? null : entryCodec.value(block)
+  return jsonvalue.map(block)
 }
 
 function changeView(id: string, direction: int, mut s: Config.ConfigState): bool {
@@ -160,11 +143,6 @@ function changeView(id: string, direction: int, mut s: Config.ConfigState): bool
       const ddgOn = ddgSet != null && ddgSet.kind == "bool" ? ddgSet.bool : s.facts.ddg
       useConfigWrites.writeGlobal(s, searchSetting.DUCKDUCKGO_SETTING_KEY, !ddgOn)
       useConfigWrites.recordToggle(s, searchSetting.DUCKDUCKGO_SETTING_KEY, `set ${searchSetting.DUCKDUCKGO_SETTING_LABEL} ${ddgOn ? "off" : "on"}`)
-      return true
-    case "jev":
-      const jevWas = jevSetting.jevSettingsFromStored(settings.valueAt(s.config, ["jev"]))
-      useConfigWrites.writeGlobal(s, "jev", jevBlock(s.config, !jevWas.enabled))
-      useConfigWrites.recordToggle(s, "jev", `set JEV to ${jevSetting.jevValueWords({ ...jevWas, enabled: !jevWas.enabled })}`)
       return true
   }
   return false

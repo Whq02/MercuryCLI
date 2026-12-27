@@ -4,7 +4,7 @@ const TEST_RUNS_KEPT = 4
 const NOTED_KEPT = 8
 const OWNERS_KEPT = 32
 
-type Baseline = { text: string | null }
+type Baseline = { text: string | null, packed?: fileStateCache.Packed }
 
 type TestRunKept = { key: string, record: json.Value, takenAt: int }
 
@@ -36,22 +36,23 @@ function toolWrote(seat: string, path: string, before: string | null) uses files
     return
   }
   const owner = resolveOwner.processOwnerForLane(seat)
-  const file = paths.normalize(gitRoot.style(), paths.join(gitRoot.style(), filesCwd.getCwd(seat), path))
-  if (!firstWrite(owner, file, before)) {
+  const file = paths.normalize(filesPath.style(), paths.join(filesPath.style(), filesCwd.getCwd(seat), path))
+  const packed = before == null || before.length > BASELINE_BYTES || held(owner)?.baselines.has(file) == true ? null : fileStateCache.pack(before)
+  if (!firstWrite(owner, file, { text: packed == null ? before : null, packed })) {
     debugLog.logForDebugging(`observed payloads: no first-write copy kept for ${file} (the helper's ${BASELINE_FILES} files or ${BASELINE_BYTES} bytes are full); its symbols will not be compared`, "debug")
   }
 }
 
-door function firstWrite(owner: string, file: string, before: string | null): bool {
+door function firstWrite(owner: string, file: string, before: Baseline): bool {
   let state = store.get(owner) ?? { baselines: new Map(), baselineBytes: 0, testRuns: [], noted: [], cited: null, version: 0, settled: null }
   state.version += 1
   let kept = true
   if (!state.baselines.has(file)) {
-    const bytes = before == null ? 0 : before.length
+    const bytes = before.packed?.length ?? before.text?.length ?? 0
     if (state.baselines.size >= BASELINE_FILES || state.baselineBytes + bytes > BASELINE_BYTES) {
       kept = false
     } else {
-      state.baselines.set(file, { text: before })
+      state.baselines.set(file, before)
       state.baselineBytes += bytes
     }
   }
@@ -63,7 +64,31 @@ door function firstWrite(owner: string, file: string, before: string | null): bo
 }
 
 function contentBeforeFirstWrite(owner: string, path: string): Baseline | null {
-  return held(owner)?.baselines.get(path)
+  const before = held(owner)?.baselines.get(path)
+  const packed = before?.packed
+  if (packed == null) {
+    return before
+  }
+  const text = fileStateCache.unpacked(packed)
+  return text == null ? null : { text }
+}
+
+door function shelved(owner: string) {
+  const state = store.get(owner)
+  if (state == null || state.baselines.size == 0) {
+    return
+  }
+  store.set(owner, { ...state, baselines: new Map(), baselineBytes: 0 })
+}
+
+function returned(owner: string, baselines: Map<string, Baseline>, bytes: int) {
+  if (baselines.size == 0) {
+    return
+  }
+  const state = stateOf(owner)
+  if (state.baselines.size == 0) {
+    keep(owner, { ...state, baselines, baselineBytes: bytes })
+  }
 }
 
 function failuresOf(run: json.Value): string[] {
@@ -86,7 +111,7 @@ function testRunStanding(run: json.Value): "failed" | "skipped" | "passed" {
   if (payloadContracts.num(run, "failed") > 0 || payloadContracts.num(run, "errored") > 0) {
     return "failed"
   }
-  if (payloadContracts.has(run, "verdict")) {
+  if (wirecore.at(run, "verdict") != null) {
     return "skipped"
   }
   const exitCode = wirecore.at(run, "exitCode")

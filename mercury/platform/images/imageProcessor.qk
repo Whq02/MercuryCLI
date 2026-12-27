@@ -2,14 +2,45 @@ failure ProcessorFault { message: string }
 
 type Pixels = png.Image
 
-type Taps = { first: int[], weights: float[][] }
+type Attempt = { pixels: Pixels | null, refusal: string }
+
+type Taps = { first: int[], start: int[], weights: int[] }
+
+const UNIT_BITS = 14
+
+const FINE_BITS = 6
+
+const MOST_PIXELS = 268402689
+
+const PIXELS_OF_A_BYTE = new Map([["bmp", 1], ["jpeg", 512], ["gif", 4096], ["png", 8256], ["webp", 65536]])
 
 function decodeImage(bytes: string): Pixels fails ProcessorFault {
   const header = imageProcessorJs.imageDimensionsFromHeader(bytes)
   if (header == null) {
     fail ProcessorFault { message: "Input buffer contains unsupported image format" }
   }
-  const format = header.format
+  const { format, width, height } = header
+  const most = min(MOST_PIXELS, bytes.length * (PIXELS_OF_A_BYTE.get(format) ?? 1))
+  if (width < 1 || height < 1 || width > most / height) {
+    fail ProcessorFault { message: `Input buffer of ${bytes.length} bytes states ${width} x ${height} pixels` }
+  }
+  const read = arena attempted(bytes, format) catch (e: Fault) {
+    fail ProcessorFault { message: `${format.toUpperCase()} image data is not decodable: ${e.what}` }
+  }
+  if (read.pixels == null) {
+    fail ProcessorFault { message: read.refusal }
+  }
+  return read.pixels
+}
+
+function attempted(bytes: string, format: string): Attempt {
+  const pixels = decoded(bytes, format) catch (e: ProcessorFault) {
+    return { pixels: null, refusal: e.message }
+  }
+  return { pixels, refusal: "" }
+}
+
+function decoded(bytes: string, format: string): Pixels fails ProcessorFault {
   if (format == "png") {
     const image = png.decode(bytes) catch (e: png.BadImage) {
       if (bytes.length < 33 || !bytes.startsWith("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")) {
@@ -36,12 +67,8 @@ function decodeImage(bytes: string): Pixels fails ProcessorFault {
   }
 }
 
-function u16le(b: string, at: int): int {
-  return b.charCodeAt(at) | (b.charCodeAt(at + 1) << 8)
-}
-
 function i32le(b: string, at: int): int {
-  const v = u16le(b, at) | (u16le(b, at + 2) << 16)
+  const v = byteWords.u16(b, at) | (byteWords.u16(b, at + 2) << 16)
   return v >= 2147483648 ? v - 4294967296 : v
 }
 
@@ -54,7 +81,7 @@ function decodeBmp(b: string): Pixels fails ProcessorFault {
   const rawHeight = i32le(b, 22)
   const height = rawHeight < 0 ? 0 - rawHeight : rawHeight
   const bottomUp = rawHeight > 0
-  const bits = u16le(b, 28)
+  const bits = byteWords.u16(b, 28)
   const compression = i32le(b, 30)
   if (!(bits == 16 || bits == 24 || bits == 32) || (compression != 0 && compression != 3)) {
     fail ProcessorFault { message: `BMP ${bits}-bit compression ${compression} is not decodable` }
@@ -75,7 +102,7 @@ function decodeBmp(b: string): Pixels fails ProcessorFault {
         const p = srcRow + x * 3
         data.push(b.charCodeAt(p + 2), b.charCodeAt(p + 1), b.charCodeAt(p), 255)
       } else {
-        const v = u16le(b, srcRow + x * 2)
+        const v = byteWords.u16(b, srcRow + x * 2)
         data.push(((v >> 10) & 0x1f) * 255 / 31, ((v >> 5) & 0x1f) * 255 / 31, (v & 0x1f) * 255 / 31, 255)
       }
     }
@@ -88,8 +115,8 @@ function decodeGif(b: string): Pixels fails ProcessorFault {
   if (b.length < 13 || !b.startsWith("GIF")) {
     fail ProcessorFault { message: "not a GIF" }
   }
-  const width = u16le(b, 6)
-  const height = u16le(b, 8)
+  const width = byteWords.u16(b, 6)
+  const height = byteWords.u16(b, 8)
   const flags = b.charCodeAt(10)
   const background = b.charCodeAt(11)
   let at = 13
@@ -103,24 +130,23 @@ function decodeGif(b: string): Pixels fails ProcessorFault {
   while (at < b.length) {
     const mark = b.charCodeAt(at)
     if (mark == 0x21) {
-      const label = b.charCodeAt(at + 1)
-      at += 2
-      if (label == 0xf9 && b.charCodeAt(at) >= 4 && (b.charCodeAt(at + 1) & 1) != 0) {
-        transparent = b.charCodeAt(at + 4)
+      if (b.slice(at + 1, at + 2) == "\xf9" && at + 6 < b.length && b.charCodeAt(at + 2) >= 4 && (b.charCodeAt(at + 3) & 1) != 0) {
+        transparent = b.charCodeAt(at + 6)
       }
+      at += 2
       while (at < b.length && b.charCodeAt(at) != 0) {
         at += b.charCodeAt(at) + 1
       }
       at += 1
       continue
     }
-    if (mark != 0x2c) {
+    if (mark != 0x2c || at + 11 > b.length) {
       break
     }
-    const left = u16le(b, at + 1)
-    const top = u16le(b, at + 3)
-    const frameWidth = u16le(b, at + 5)
-    const frameHeight = u16le(b, at + 7)
+    const left = byteWords.u16(b, at + 1)
+    const top = byteWords.u16(b, at + 3)
+    const frameWidth = byteWords.u16(b, at + 5)
+    const frameHeight = byteWords.u16(b, at + 7)
     const frameFlags = b.charCodeAt(at + 9)
     at += 10
     let table = globalTable
@@ -128,6 +154,9 @@ function decodeGif(b: string): Pixels fails ProcessorFault {
       const size = 3 * (1 << ((frameFlags & 7) + 1))
       table = b.slice(at, at + size)
       at += size
+    }
+    if (at >= b.length || b.charCodeAt(at) > 11) {
+      break
     }
     const minimum = b.charCodeAt(at)
     at += 1
@@ -139,19 +168,20 @@ function decodeGif(b: string): Pixels fails ProcessorFault {
       }
       at += size + 1
     }
-    const indices = lzw(packed, minimum, frameWidth * frameHeight)
+    const indices = lzw(packed, minimum, min(frameWidth * frameHeight, 4 * width * height))
     let canvas: int[] = []
-    const fill = transparent == background || globalTable == "" ? [0, 0, 0, 0] : [globalTable.charCodeAt(background * 3), globalTable.charCodeAt(background * 3 + 1), globalTable.charCodeAt(background * 3 + 2), 255]
+    const fill = transparent == background || background * 3 + 2 >= globalTable.length ? [0, 0, 0, 0] : [globalTable.charCodeAt(background * 3), globalTable.charCodeAt(background * 3 + 1), globalTable.charCodeAt(background * 3 + 2), 255]
     for (let i = 0; i < width * height; i += 1) {
       canvas.push(fill[0], fill[1], fill[2], fill[3])
     }
     const rows = (frameFlags & 0x40) != 0 ? interlacedRows(frameHeight) : straightRows(frameHeight)
-    for (let r = 0; r < frameHeight; r += 1) {
+    const drawn = min(frameHeight, frameWidth == 0 ? 0 : (indices.length + frameWidth - 1) / frameWidth)
+    for (let r = 0; r < drawn; r += 1) {
       const y = top + rows[r]
-      for (let x = 0; x < frameWidth; x += 1) {
+      for (let x = 0; y < height && x < min(frameWidth, width - left); x += 1) {
         const n = r * frameWidth + x
-        if (n >= indices.length || y >= height || left + x >= width) {
-          continue
+        if (n >= indices.length) {
+          break
         }
         const index = indices[n]
         if (index == transparent || index * 3 + 2 >= table.length) {
@@ -192,11 +222,9 @@ function lzw(data: int[], minimum: int, most: int): int[] {
   const end = clear + 1
   let prefix: int[] = []
   let suffix: int[] = []
-  let lengths: int[] = []
   for (let i = 0; i < 4096; i += 1) {
     prefix.push(-1)
     suffix.push(i < clear ? i : 0)
-    lengths.push(i < clear ? 1 : 0)
   }
   let out: int[] = []
   let size = minimum + 1
@@ -227,13 +255,11 @@ function lzw(data: int[], minimum: int, most: int): int[] {
     if (code == end) {
       break
     }
-    let walk = code
-    let first = 0
-    if (code >= next && previous >= 0) {
-      walk = previous
-    } else if (code >= next) {
+    if (code > next || code == next && previous < 0) {
       break
     }
+    let walk = code == next ? previous : code
+    let first = 0
     stack = []
     while (walk >= 0) {
       stack.push(suffix[walk])
@@ -269,37 +295,6 @@ function insideSize(width: int, height: int, boxWidth: int, boxHeight: int): { w
   return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) }
 }
 
-function boxShrink(p: Pixels, kx: int, ky: int): Pixels {
-  const width = Math.max(1, p.width / kx)
-  const height = Math.max(1, p.height / ky)
-  let rows: string[] = []
-  for (let y = 0; y < height; y += 1) {
-    let out: int[] = []
-    for (let x = 0; x < width; x += 1) {
-      let sums = [0, 0, 0, 0]
-      let n = 0
-      for (let yy = y * ky; yy < y * ky + ky && yy < p.height; yy += 1) {
-        for (let xx = x * kx; xx < x * kx + kx && xx < p.width; xx += 1) {
-          const o = (yy * p.width + xx) * 4
-          const a = p.rgba.charCodeAt(o + 3)
-          sums[0] += p.rgba.charCodeAt(o) * a
-          sums[1] += p.rgba.charCodeAt(o + 1) * a
-          sums[2] += p.rgba.charCodeAt(o + 2) * a
-          sums[3] += a
-          n += 1
-        }
-      }
-      if (sums[3] == 0) {
-        out.push(0, 0, 0, 0)
-      } else {
-        out.push((sums[0] + sums[3] / 2) / sums[3], (sums[1] + sums[3] / 2) / sums[3], (sums[2] + sums[3] / 2) / sums[3], (sums[3] + n / 2) / n)
-      }
-    }
-    rows.push(String.fromCharCode(...out))
-  }
-  return { width, height, rgba: rows.join("") }
-}
-
 function lanczos(x: float): float {
   if (x == 0.0) {
     return 1.0
@@ -313,12 +308,12 @@ function lanczos(x: float): float {
 
 function taps(from: int, to: int): Taps {
   const f: float = from
-  const t: float = to
-  const scale = t / f
+  const scale = to / f
   const stretch = scale < 1.0 ? 1.0 / scale : 1.0
   const support = 3.0 * stretch
   let first: int[] = []
-  let weights: float[][] = []
+  let start = [0]
+  let weights: int[] = []
   for (let i = 0; i < to; i += 1) {
     const center = (i + 0.5) / scale - 0.5
     const lo = Math.max(0, Math.floor(center - support) + 1)
@@ -330,94 +325,110 @@ function taps(from: int, to: int): Taps {
       row.push(w)
       total += w
     }
-    if (total != 0.0) {
-      for (let k = 0; k < row.length; k += 1) {
-        row[k] = row[k] / total
+    let left = 1 << UNIT_BITS
+    let peak = weights.length
+    for (const w of row) {
+      const whole = Math.round(w / total * (1 << UNIT_BITS))
+      left -= whole
+      weights.push(whole)
+      if (whole > weights[peak]) {
+        peak = weights.length - 1
       }
     }
+    weights[peak] += left
     first.push(lo)
-    weights.push(row)
+    start.push(weights.length)
   }
-  return { first, weights }
+  return { first, start, weights }
 }
 
-function clampByte(v: float): int {
-  const r = Math.round(v)
-  return r < 0 ? 0 : r > 255 ? 255 : r
+function high(pair: int): int {
+  return (pair + (1 << 31)) >> 32
 }
 
-function lanczosResize(p: Pixels, width: int, height: int): Pixels {
+function low(pair: int): int {
+  return (pair << 32) >> 32
+}
+
+function eased(sum: int, bits: int): int {
+  return (sum + (1 << bits - 1)) >> bits
+}
+
+function narrowed(p: Pixels, source: int, across: Taps, mut own: int[], mut veiled: int[], mut warm: int[], mut cold: int[], to: int) {
+  const from = source * p.width * 4
+  for (let x = 0; x < p.width; x += 1) {
+    const o = from + x * 4
+    const alpha = p.rgba.charCodeAt(o + 3)
+    let red = p.rgba.charCodeAt(o) << FINE_BITS
+    let green = p.rgba.charCodeAt(o + 1) << FINE_BITS
+    let blue = p.rgba.charCodeAt(o + 2) << FINE_BITS
+    if (alpha < 255) {
+      red = (red * alpha + 127) / 255
+      green = (green * alpha + 127) / 255
+      blue = (blue * alpha + 127) / 255
+    }
+    own[x] = (red << 32) | blue
+    veiled[x] = (green << 32) | (alpha << FINE_BITS)
+  }
+  for (let x = 0; x < across.first.length; x += 1) {
+    const end = across.start[x + 1]
+    const beside = across.first[x] - across.start[x]
+    let redBlue = 0
+    let greenAlpha = 0
+    for (let k = across.start[x]; k < end; k += 1) {
+      const weight = across.weights[k]
+      redBlue += weight * own[beside + k]
+      greenAlpha += weight * veiled[beside + k]
+    }
+    warm[to + x] = (eased(high(redBlue), UNIT_BITS) << 32) + eased(low(redBlue), UNIT_BITS)
+    cold[to + x] = (eased(high(greenAlpha), UNIT_BITS) << 32) + eased(low(greenAlpha), UNIT_BITS)
+  }
+}
+
+function resizeExact(p: Pixels, width: int, height: int): Pixels {
   const across = taps(p.width, width)
   const down = taps(p.height, height)
   let span = 1
   for (let y = 0; y < height; y += 1) {
-    span = Math.max(span, down.weights[y].length)
+    span = Math.max(span, down.start[y + 1] - down.start[y])
   }
-  let rows: float[][] = []
-  let indices: int[] = []
-  for (let i = 0; i < span; i += 1) {
-    let empty: float[] = []
-    rows.push(empty)
-    indices.push(-1)
-  }
-  let resized: string[] = []
+  let warm = repeat(0, span * width)
+  let cold = repeat(0, span * width)
+  let own = repeat(0, p.width)
+  let veiled = repeat(0, p.width)
+  let slots = repeat(0, span)
+  let out = repeat(0, width * 4)
+  let rows: string[] = []
+  let taken = 0
   for (let y = 0; y < height; y += 1) {
-    let out: int[] = []
-    const row = down.weights[y]
-    const start = down.first[y]
-    let active: float[][] = []
-    for (let k = 0; k < row.length; k += 1) {
-      const source = start + k
-      const slot = source % span
-      if (indices[slot] != source) {
-        let wide: float[] = []
-        for (let x = 0; x < width; x += 1) {
-          let r = 0.0
-          let g = 0.0
-          let b = 0.0
-          let a = 0.0
-          const weights = across.weights[x]
-          const offset = (source * p.width + across.first[x]) * 4
-          for (let j = 0; j < weights.length; j += 1) {
-            const o = offset + j * 4
-            const wa = weights[j] * p.rgba.charCodeAt(o + 3)
-            r += p.rgba.charCodeAt(o) * wa
-            g += p.rgba.charCodeAt(o + 1) * wa
-            b += p.rgba.charCodeAt(o + 2) * wa
-            a += wa
-          }
-          wide.push(r, g, b, a)
-        }
-        rows[slot] = wide
-        indices[slot] = source
-      }
-      active.push(rows[slot])
+    const start = down.start[y]
+    const count = down.start[y + 1] - start
+    for (let k = 0; k < count; k += 1) {
+      slots[k] = (down.first[y] + k) % span * width
+    }
+    for (let source = Math.max(taken, down.first[y]); source < down.first[y] + count; source += 1) {
+      narrowed(p, source, across, own, veiled, warm, cold, source % span * width)
+      taken = source + 1
     }
     for (let x = 0; x < width; x += 1) {
-      let r = 0.0
-      let g = 0.0
-      let b = 0.0
-      let a = 0.0
-      const o = x * 4
-      for (let k = 0; k < row.length; k += 1) {
-        const wide = active[k]
-        const w = row[k]
-        r += wide[o] * w
-        g += wide[o + 1] * w
-        b += wide[o + 2] * w
-        a += wide[o + 3] * w
+      let redBlue = 0
+      let greenAlpha = 0
+      for (let k = 0; k < count; k += 1) {
+        const weight = down.weights[start + k]
+        redBlue += weight * warm[slots[k] + x]
+        greenAlpha += weight * cold[slots[k] + x]
       }
-      const alpha = clampByte(a)
-      if (alpha == 0) {
-        out.push(0, 0, 0, 0)
-      } else {
-        const back = 1.0 / a
-        out.push(clampByte(r * back), clampByte(g * back), clampByte(b * back), alpha)
-      }
+      const clear = low(greenAlpha)
+      const alpha = webpVP8.clip(eased(clear, UNIT_BITS + FINE_BITS))
+      const whole = alpha == 0 ? 1 << 62 : clear
+      out[x * 4] = webpVP8.clip((high(redBlue) * 255 + whole / 2) / whole)
+      out[x * 4 + 1] = webpVP8.clip((high(greenAlpha) * 255 + whole / 2) / whole)
+      out[x * 4 + 2] = webpVP8.clip((low(redBlue) * 255 + whole / 2) / whole)
+      out[x * 4 + 3] = alpha
     }
-    resized.push(String.fromCharCode(...out))
+    rows.push(String.fromCharCode(...out))
   }
-  return { width, height, rgba: resized.join("") }
+  return { width, height, rgba: rows.join("") }
 }
 
 function cropPixels(p: Pixels, left: int, top: int, width: int, height: int): Pixels {
@@ -431,20 +442,22 @@ function cropPixels(p: Pixels, left: int, top: int, width: int, height: int): Pi
 
 function cropAndScale(buffer: string, box: int[], scale: float): string fails ProcessorFault {
   const image = decodeImage(buffer)
-  if (box.length != 4 || box[0] < 0 || box[1] < 0 || box[0] >= box[2] || box[1] >= box[3] || box[2] > image.width || box[3] > image.height) {
+  const turn = jpegTurn.of(buffer)
+  const stored = box.length == 4 ? jpegTurn.storedBox(box, turn, image.width, image.height) : []
+  if (stored.length != 4 || stored[0] < 0 || stored[1] < 0 || stored[0] >= stored[2] || stored[1] >= stored[3] || stored[2] > image.width || stored[3] > image.height) {
     fail ProcessorFault { message: prompts.cropOutside(`[${box.join(", ")}]`, image.width, image.height) }
   }
   if (!Number.isFinite(scale) || scale < 1.0) {
     fail ProcessorFault { message: prompts.SCALE_AT_LEAST_ONE }
   }
-  const cut = cropPixels(image, box[0], box[1], box[2] - box[0], box[3] - box[1])
+  const cut = jpegTurn.standing(cropPixels(image, stored[0], stored[1], stored[2] - stored[0], stored[3] - stored[1]), turn)
   if (scale == 1.0) {
-    return encodePng(cut, false)
+    return encodePng(cut)
   }
   const width = Math.round(cut.width * scale)
   const height = Math.round(cut.height * scale)
   if (scale != Math.trunc(scale)) {
-    return encodePng(lanczosResize(cut, width, height), false)
+    return encodePng(resizeExact(cut, width, height))
   }
   const n = Math.trunc(scale)
   let rows: string[] = []
@@ -464,13 +477,6 @@ function cropAndScale(buffer: string, box: int[], scale: float): string fails Pr
   return png.encode(width, height, rows.join(""))
 }
 
-function resizeExact(p: Pixels, width: int, height: int): Pixels {
-  const kx = p.width / width / 2
-  const ky = p.height / height / 2
-  const shrunk = kx >= 2 || ky >= 2 ? boxShrink(p, Math.max(1, kx), Math.max(1, ky)) : p
-  return lanczosResize(shrunk, width, height)
-}
-
 function resizeInside(p: Pixels, boxWidth: int, boxHeight: int): Pixels {
   const size = insideSize(p.width, p.height, boxWidth, boxHeight)
   if (size == null) {
@@ -479,157 +485,10 @@ function resizeInside(p: Pixels, boxWidth: int, boxHeight: int): Pixels {
   return resizeExact(p, size.width, size.height)
 }
 
-function encodePng(p: Pixels, palette: bool): string {
-  if (palette) {
-    return encodePalettePng(p)
-  }
+function encodePng(p: Pixels): string {
   return png.encode(p.width, p.height, p.rgba)
 }
 
 function encodeJpeg(p: Pixels, quality: int): string {
   return jpeg.encode(p.width, p.height, p.rgba, quality)
-}
-
-function encodeWebp(p: Pixels): string fails ProcessorFault {
-  return webpLossless.encode(p) catch (e: webp.BadImage) {
-    fail ProcessorFault { message: e.message }
-  }
-}
-
-type Box = { colours: int[], counts: int[] }
-
-function channel(colour: int, c: int): int {
-  return (colour >> (24 - c * 8)) & 255
-}
-
-function spread(box: Box): int[] {
-  let best = 0
-  let widest = -1
-  for (let c = 0; c < 4; c += 1) {
-    let lo = 255
-    let hi = 0
-    for (const colour of box.colours) {
-      const v = channel(colour, c)
-      lo = v < lo ? v : lo
-      hi = v > hi ? v : hi
-    }
-    if (hi - lo > widest) {
-      widest = hi - lo
-      best = c
-    }
-  }
-  return [best, widest]
-}
-
-function quantize(p: Pixels): { palette: int[], index: Map<int, int> } {
-  let tally: Map<int, int> = new Map()
-  for (let i = 0; i < p.rgba.length; i += 4) {
-    const colour = (p.rgba.charCodeAt(i) << 24) | (p.rgba.charCodeAt(i + 1) << 16) | (p.rgba.charCodeAt(i + 2) << 8) | p.rgba.charCodeAt(i + 3)
-    tally.set(colour, (tally.get(colour) ?? 0) + 1)
-  }
-  let boxes: Box[] = [{ colours: [...tally.keys()], counts: [...tally.values()] }]
-  while (boxes.length < 256) {
-    let pick = -1
-    let widest = 0
-    for (let i = 0; i < boxes.length; i += 1) {
-      if (boxes[i].colours.length > 1) {
-        const s = spread(boxes[i])
-        if (s[1] > widest) {
-          widest = s[1]
-          pick = i
-        }
-      }
-    }
-    if (pick == -1) {
-      break
-    }
-    const box = boxes[pick]
-    const c = spread(box)[0]
-    let order: int[] = []
-    for (let i = 0; i < box.colours.length; i += 1) {
-      order.push(i)
-    }
-    order.sort((x, y) => channel(box.colours[x], c) - channel(box.colours[y], c))
-    let total = 0
-    for (const n of box.counts) {
-      total += n
-    }
-    let half = 0
-    let cut = 1
-    for (let i = 0; i < order.length - 1; i += 1) {
-      half += box.counts[order[i]]
-      cut = i + 1
-      if (half * 2 >= total) {
-        break
-      }
-    }
-    let low: Box = { colours: [], counts: [] }
-    let high: Box = { colours: [], counts: [] }
-    for (let i = 0; i < order.length; i += 1) {
-      if (i < cut) {
-        low.colours.push(box.colours[order[i]])
-        low.counts.push(box.counts[order[i]])
-      } else {
-        high.colours.push(box.colours[order[i]])
-        high.counts.push(box.counts[order[i]])
-      }
-    }
-    boxes[pick] = low
-    boxes.push(high)
-  }
-  let palette: int[] = []
-  let index: Map<int, int> = new Map()
-  for (let b = 0; b < boxes.length; b += 1) {
-    let sums = [0, 0, 0, 0]
-    let n = 0
-    for (let i = 0; i < boxes[b].colours.length; i += 1) {
-      const colour = boxes[b].colours[i]
-      const k = boxes[b].counts[i]
-      for (let c = 0; c < 4; c += 1) {
-        sums[c] += channel(colour, c) * k
-      }
-      n += k
-      index.set(colour, b)
-    }
-    for (let c = 0; c < 4; c += 1) {
-      palette.push((sums[c] + n / 2) / n)
-    }
-  }
-  return { palette, index }
-}
-
-function chunk(name: string, body: string): string {
-  let head: int[] = []
-  zlib.four(head, body.length, true)
-  let sum: int[] = []
-  zlib.four(sum, zlib.crc32(name + body), true)
-  return String.fromCharCode(...head) + name + body + String.fromCharCode(...sum)
-}
-
-function encodePalettePng(p: Pixels): string {
-  const q = quantize(p)
-  const count = q.palette.length / 4
-  let rgb: int[] = []
-  let alpha: int[] = []
-  let translucent = false
-  for (let i = 0; i < count; i += 1) {
-    rgb.push(q.palette[i * 4], q.palette[i * 4 + 1], q.palette[i * 4 + 2])
-    alpha.push(q.palette[i * 4 + 3])
-    translucent = translucent || q.palette[i * 4 + 3] != 255
-  }
-  let raw: int[] = []
-  for (let y = 0; y < p.height; y += 1) {
-    raw.push(0)
-    for (let x = 0; x < p.width; x += 1) {
-      const o = (y * p.width + x) * 4
-      const colour = (p.rgba.charCodeAt(o) << 24) | (p.rgba.charCodeAt(o + 1) << 16) | (p.rgba.charCodeAt(o + 2) << 8) | p.rgba.charCodeAt(o + 3)
-      raw.push(q.index.get(colour) ?? 0)
-    }
-  }
-  let head: int[] = []
-  zlib.four(head, p.width, true)
-  zlib.four(head, p.height, true)
-  head.push(8, 3, 0, 0, 0)
-  const clear = translucent ? chunk("tRNS", String.fromCharCode(...alpha)) : ""
-  return "\x89PNG\r\n\x1a\n" + chunk("IHDR", String.fromCharCode(...head)) + chunk("PLTE", String.fromCharCode(...rgb)) + clear + chunk("IDAT", zlib.deflate(String.fromCharCode(...raw))) + chunk("IEND", "")
 }

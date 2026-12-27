@@ -53,7 +53,6 @@ type EngineServed = {
   port: int,
   window: int,
   pid: int,
-  startedAt: string,
   promptCacheGib: float,
   backend?: localEngineModels.EngineBackend,
   placement?: localFitEvaluate.LocalPlacement,
@@ -62,6 +61,6 @@ type EngineServed = {
 
 type HelperModelSize = "2b" | "4b" | "session"
 
-type HelperModelState = { enabled: bool, size?: HelperModelSize, engine?: "mercury" | "llamacpp", repo?: string, port?: int }
+type HelperModelState = { enabled: bool, port?: int }
 
-type EnginePullProgress = { repo: string, bytes: int, totalBytes: int }
+type EnginePullProgress = { bytes: int, totalBytes: int, away: bool }

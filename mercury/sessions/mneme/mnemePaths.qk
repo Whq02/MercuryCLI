@@ -1,26 +1,42 @@
-function getMemoryBaseDir(): string | null uses files, shell {
-  return settings.home()
-}
-
-function foldMemoryRoot(dir: string): string uses files {
-  return git.findCanonicalGitRoot(dir) ?? dir
-}
-
 function memorySlugMatches(name: string, spelling: string): bool {
   const plain = tasks.sanitizePathComponent(spelling)
   const capped = sessionStoragePortable.capSanitizedName(plain, spelling)
   return name == plain || name == capped || name == `${capped}-${sessionStoragePortable.shortProjectHash(spelling)}`
 }
 
+function ownChoice(): projectFolder.Choice | null uses files, shell {
+  const base = settings.home()
+  if (base == null) {
+    return null
+  }
+  const root = filesCwd.getOriginalCwd()
+  const projects = paths.join(filesPath.style(), base, "projects")
+  const dir = projectStoreIdentity.projectPath(root, git.repositoryOr)
+  return projectFolder.heldFor(projects, dir, projectFolder.numberOf(dir)) ?? projectFolder.hold(projectFolder.choose(projects, dir, projectKeyIn(base, root, true)))
+}
+
 function mnemeProjectKeyFor(root: string): string | null uses files, shell {
-  const base = getMemoryBaseDir()
-  return base == null ? null : projectKeyIn(base, root, true)
+  const own = ownChoice()
+  const base = settings.home()
+  if (own == null || base == null) {
+    return null
+  }
+  const dir = projectStoreIdentity.projectPath(root, git.repositoryOr)
+  return dir == own.dir ? own.store : projectFolder.storeAt(own.projects, dir, projectKeyIn(base, root, true))
+}
+
+function hasWorktrees(dir: string): bool uses files {
+  const facts = files.stat(paths.join(filesPath.style(), dir, "worktrees")) catch {
+    files.NotFound => return false
+    files.Denied => return true
+  }
+  return facts.kind == "folder"
 }
 
 function projectKeyIn(base: string, root: string, claims: bool): string uses files, shell {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const projects = paths.join(style, base, "projects")
-  const identity = projectStoreIdentity.projectDirectoryIdentity(root, foldMemoryRoot)
+  const identity = projectStoreIdentity.projectDirectoryIdentity(root, git.repositoryOr)
   const uncapped = tasks.sanitizePathComponent(identity.canonical)
   const capped = sessionStoragePortable.capSanitizedName(uncapped, identity.canonical)
   const plain = capped != uncapped && gitRoot.kindOf(projects, capped) == "" && gitRoot.kindOf(projects, uncapped) != "" ? uncapped : capped
@@ -28,21 +44,22 @@ function projectKeyIn(base: string, root: string, claims: bool): string uses fil
     return plain
   }
   const own = `${capped}-${sessionStoragePortable.shortProjectHash(identity.canonical)}`
-  return paths.basename(style, projectStoreIdentity.resolveProjectStore(projects, identity, own, { fold: foldMemoryRoot, slugMatches: memorySlugMatches, ownBody: true }))
+  const descendantsOnly = !hasWorktrees(identity.canonical) && !hasWorktrees(paths.join(style, identity.canonical, ".git"))
+  return paths.basename(style, projectStoreIdentity.resolveProjectStore(projects, identity, own, { fold: git.repositoryOr, slugMatches: memorySlugMatches, ownBody: true, descendantsOnly }))
 }
 
 function mnemeProjectKey(): string | null uses files, shell {
-  return mnemeProjectKeyFor(filesCwd.getOriginalCwd())
+  return ownChoice()?.store
 }
 
 function projectRecordsDir(projectKey: string): string | null uses files, shell {
-  const base = getMemoryBaseDir()
-  return base == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), base, "projects"), projectKey)
+  const base = settings.home()
+  return base == null ? null : paths.join(filesPath.style(), paths.join(filesPath.style(), base, "projects"), projectKey)
 }
 
 function lineagePath(projectKey: string): string | null uses files, shell {
   const records = projectRecordsDir(projectKey)
-  return records == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), records, "lineage"), "ledger.jsonl")
+  return records == null ? null : paths.join(filesPath.style(), paths.join(filesPath.style(), records, "lineage"), "ledger.jsonl")
 }
 
 function isMnemeEnabled(): bool uses files, shell {
@@ -72,7 +89,7 @@ function validateMemoryPathOverride(raw: string | null): string | null uses file
   if (raw == null || raw == "") {
     return null
   }
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let candidate = raw
   if (candidate.startsWith("~/") || candidate.startsWith("~\\")) {
     const remainder = paths.normalize(style, candidate.slice(2))
@@ -107,20 +124,20 @@ function getMnemeHome(): string | null uses files, shell {
   if (records == null) {
     return null
   }
-  return `${paths.join(gitRoot.style(), records, "memory")}${gitRoot.style() == "windows" ? "\\" : "/"}`
+  return `${paths.join(filesPath.style(), records, "memory")}${filesPath.style() == "windows" ? "\\" : "/"}`
 }
 
 function mnemeLibraryDir(): string | null uses files, shell {
   const home = getMnemeHome()
-  return home == null ? null : paths.join(gitRoot.style(), home, "library")
+  return home == null ? null : paths.join(filesPath.style(), home, "library")
 }
 
 function todaysLibraryDir(): string | null uses files, shell {
-  const base = envUtils.getMercuryHome()
+  const base = settings.home()
   if (base == null) {
     return null
   }
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const key = projectKeyIn(base, filesCwd.getOriginalCwd(), false)
   return paths.join(style, paths.join(style, paths.join(style, paths.join(style, base, "projects"), key), "memory"), "library")
 }
@@ -131,8 +148,10 @@ function libraryDirs(): string[] uses files, shell {
   if (own != null) {
     out.push(own)
   }
+  const choice = validateMemoryPathOverride(readMnemeDirectoryOverride()) == null ? ownChoice() : null
   const today = todaysLibraryDir()
-  if (today != null && !out.includes(today) && isFolder(today)) {
+  const ofPath = choice == null ? null : projectFolder.libraryOf(choice.projects, choice.path)
+  if (today != null && today != ofPath && !out.includes(today) && isFolder(today)) {
     out.push(today)
   }
   return out

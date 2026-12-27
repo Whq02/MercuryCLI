@@ -25,7 +25,7 @@ function nextLiveCockpitOwner(exceptPid: int | null): int | null uses files, she
     }
     for (const stamp of stamps.concat(rec.focusedAlso ?? [])) {
       const pid = concourseRecord.stampedTerminalPid(stamp.by)
-      if (pid == null || pid == exceptPid || !ownerWatch.isProcessAlive(pid)) {
+      if (pid == null || pid == exceptPid || !pidAlive.pidAlive(pid)) {
         continue
       }
       if (best == null || stamp.at < best.at) {
@@ -47,7 +47,7 @@ function visits(rec: concourseRecord.ConcourseWorkerRecordV1, by: string): bool 
 
 function terminalLives(by: string): bool uses shell {
   const pid = concourseRecord.stampedTerminalPid(by)
-  return pid != null && ownerWatch.isProcessAlive(pid)
+  return pid != null && pidAlive.pidAlive(pid)
 }
 
 function terminalsFocusing(rec: concourseRecord.ConcourseWorkerRecordV1): string[] uses shell {
@@ -59,11 +59,11 @@ function terminalsFocusing(rec: concourseRecord.ConcourseWorkerRecordV1): string
   return terminals.filter(terminalLives)
 }
 
-function handFocusBack(rec: concourseRecord.ConcourseWorkerRecordV1): concourseRecord.ConcourseWorkerRecordV1 uses shell {
+function handFocusBack(rec: concourseRecord.ConcourseWorkerRecordV1): concourseRecord.ConcourseWorkerRecordV1 uses shell, clock {
   let earlier = (rec.focusedAlso ?? []).filter(stamp => terminalLives(stamp.by))
   const next = earlier.pop()
   if (next == null) {
-    return { ...rec, focusedAlso: null, focusedAt: null, focusedBy: null, terminalApplication: null }
+    return { ...rec, focusedAlso: null, focusedAt: null, focusedBy: null, terminalApplication: null, leftAt: clock.now() }
   }
   return { ...rec, focusedAlso: earlier.length > 0 ? earlier : null, focusedAt: next.at, focusedBy: next.by, terminalApplication: next.terminalApplication }
 }
@@ -141,7 +141,7 @@ function setConcourseSessionTitle(sessionId: string, rawTitle: string, source: "
   const cleaned = unicodeSanitization.partiallySanitizeUnicode(rawTitle) catch {
     return { outcome: "refused", title: "", detail: "a title needs words" }
   }
-  const title = jsSpace.collapse(cleaned).trim().slice(0, 200)
+  const title = utf8.slice(jsSpace.collapse(cleaned).trim(), 0, 200)
   if (title.length == 0) {
     return { outcome: "refused", title: "", detail: "a title needs words" }
   }

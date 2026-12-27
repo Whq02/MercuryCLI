@@ -1,0 +1,321 @@
+type ViewAsk = { after: int, width: int, height: int, see?: Area }
+
+type ViewPart = { x: int, y: int, width: int, height: int, bytes: int }
+
+type ViewHead = { is: "picture" | "same" | "none", n: int, width: int, height: int, whole: bool, parts: ViewPart[], why: string, bytes: int }
+
+type Drawn = { raw: png.Pixels32, from: Area, rows: string[], width: int, height: int }
+
+type Band = { top: int, bottom: int }
+
+type Area = { x: int, y: int, width: int, height: int }
+
+const QUALITY = 60
+const JOINS_ROWS = 16
+const CELL = 16
+const PARTS_MOST = 8
+const WHOLE_FROM = 0.6
+const SHARES = 10000
+const SIDE_LEAST = 64
+const SIDE_MOST = 4096
+
+function nothing(why: string): ViewHead {
+  return { is: "none", n: 0, width: 0, height: 0, whole: false, parts: [], why, bytes: 0 }
+}
+
+function unseen(): string uses files, shell, network, clock {
+  const permissions = desktopPlatform.here().permissions(false)
+  if (permissions.session == "locked") {
+    return "locked"
+  }
+  if (permissions.session == "no-display") {
+    return "no_screen"
+  }
+  if (permissions.session != "desktop") {
+    return "not_here"
+  }
+  if (!nativeHost.grantOk(permissions.screenCapture)) {
+    return "not_allowed"
+  }
+  if (!nativeHost.onMac()) {
+    return ""
+  }
+  return macDesktop.dark() catch (e: system.Missing) {
+    return ""
+  }
+}
+
+function primary(): desktopDriver.DesktopDisplay | null uses files, shell, network, clock {
+  const displays = desktopPlatform.here().displays() catch {
+    return null
+  }
+  return nativeHost.ordered(displays).find(display => display.index == 0)
+}
+
+function edges(from: int, to: int): int[] {
+  let out: int[] = []
+  for (let i = 0; i <= to; i += 1) {
+    out.push(i * from * 256 / to)
+  }
+  return out
+}
+
+function shrunk(raw: png.Pixels32, width: int, height: int, first: int, last: int): string[] {
+  const across = edges(raw.width, width)
+  const down = edges(raw.height, height)
+  const bytes = raw.bytes
+  let rows: string[] = []
+  let line = repeat(0, width * 3)
+  let sum = repeat(0, width * 3)
+  let made = -1
+  for (let y = first; y < last; y += 1) {
+    for (let i = 0; i < sum.length; i += 1) {
+      sum[i] = 0
+    }
+    let at = down[y]
+    const bottom = down[y + 1]
+    while (at < bottom) {
+      const source = at >> 8
+      const end = min(bottom, (source + 1) << 8)
+      if (source != made) {
+        made = source
+        for (let x = 0; x < width; x += 1) {
+          let p = across[x]
+          const right = across[x + 1]
+          const wide = right - p
+          let r = 0
+          let g = 0
+          let b = 0
+          while (p < right) {
+            const column = p >> 8
+            const stop = min(right, (column + 1) << 8)
+            const o = source * raw.stride + column * 4
+            r += bytes.charCodeAt(o + raw.red) * (stop - p)
+            g += bytes.charCodeAt(o + raw.green) * (stop - p)
+            b += bytes.charCodeAt(o + raw.blue) * (stop - p)
+            p = stop
+          }
+          line[x * 3] = r / wide
+          line[x * 3 + 1] = g / wide
+          line[x * 3 + 2] = b / wide
+        }
+      }
+      for (let i = 0; i < sum.length; i += 1) {
+        sum[i] += line[i] * (end - at)
+      }
+      at = end
+    }
+    const tall = bottom - down[y]
+    let out: int[] = []
+    for (let x = 0; x < width; x += 1) {
+      out.push(sum[x * 3] / tall, sum[x * 3 + 1] / tall, sum[x * 3 + 2] / tall, 255)
+    }
+    rows.push(String.fromCharCode(...out))
+  }
+  return rows
+}
+
+function joined(rows: int[], gap: int): Band[] {
+  let out: Band[] = []
+  for (const row of rows) {
+    const last = out.length - 1
+    if (last >= 0 && row - out[last].bottom <= gap) {
+      out[last].bottom = row + 1
+    } else {
+      out.push({ top: row, bottom: row + 1 })
+    }
+  }
+  return out
+}
+
+function changedRows(before: png.Pixels32, now: png.Pixels32): int[] {
+  let out: int[] = []
+  const wide = now.width * 4
+  for (let y = 0; y < now.height; y += 1) {
+    const at = y * now.stride
+    if (now.bytes.slice(at, at + wide) != before.bytes.slice(at, at + wide)) {
+      out.push(y)
+    }
+  }
+  return out
+}
+
+function changedIn(before: string[], now: string[], band: Band, width: int): Area | null {
+  let top = -1
+  let bottom = 0
+  let left = width
+  let right = 0
+  for (let y = band.top; y < band.bottom; y += 1) {
+    if (before[y] == now[y]) {
+      continue
+    }
+    if (top < 0) {
+      top = y
+    }
+    bottom = y + 1
+    for (let x = 0; x < width; x += CELL) {
+      const end = min(width, x + CELL)
+      if (before[y].slice(x * 4, end * 4) != now[y].slice(x * 4, end * 4)) {
+        left = min(left, x)
+        right = max(right, end)
+      }
+    }
+  }
+  return top < 0 ? null : { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+function packed(rows: string[], area: Area): string {
+  let cut: string[] = []
+  for (let y = area.y; y < area.y + area.height; y += 1) {
+    cut.push(rows[y].slice(area.x * 4, (area.x + area.width) * 4))
+  }
+  return jpeg.encode(area.width, area.height, cut.join(""), QUALITY)
+}
+
+function areasOf(before: Drawn, now: Drawn, source: int[]): Area[] {
+  let small: int[] = []
+  for (const row of source) {
+    const from = row * now.height / now.raw.height
+    const to = min(now.height, ((row + 1) * now.height + now.raw.height - 1) / now.raw.height)
+    for (let y = from; y < to; y += 1) {
+      if (small.length == 0 || y > small[small.length - 1]) {
+        small.push(y)
+      }
+    }
+  }
+  let gap = JOINS_ROWS
+  let bands = joined(small, gap)
+  while (bands.length > PARTS_MOST) {
+    gap *= 2
+    bands = joined(small, gap)
+  }
+  let areas: Area[] = []
+  for (const band of bands) {
+    const area = changedIn(before.rows, now.rows, band, now.width)
+    if (area == null) {
+      continue
+    }
+    areas.push(area)
+  }
+  return areas
+}
+
+function fitted(raw: png.Pixels32, ask: ViewAsk): { width: int, height: int } {
+  const width = min(max(ask.width, SIDE_LEAST), SIDE_MOST)
+  const height = min(max(ask.height, SIDE_LEAST), SIDE_MOST)
+  return imageProcessor.insideSize(raw.width, raw.height, width, height) ?? { width: raw.width, height: raw.height }
+}
+
+function redrawn(before: Drawn, raw: png.Pixels32, source: int[]): Drawn {
+  let rows = before.rows
+  for (const band of joined(source, 0)) {
+    const from = band.top * before.height / raw.height
+    const to = min(before.height, (band.bottom * before.height + raw.height - 1) / raw.height)
+    const fresh = shrunk(raw, before.width, before.height, from, to)
+    for (let i = 0; i < fresh.length; i += 1) {
+      rows[from + i] = fresh[i]
+    }
+  }
+  return { ...before, raw, rows }
+}
+
+function sameShape(before: Drawn, from: Area, width: int, height: int): bool {
+  const was = before.from
+  return before.width == width && before.height == height && was.x == from.x && was.y == from.y && was.width == from.width && was.height == from.height
+}
+
+function placed(at: int, length: int, whole: int): Band {
+  const top = min(max(at * whole / SHARES, 0), whole - 1)
+  return { top, bottom: min(max((at + length) * whole / SHARES, top + 1), whole) }
+}
+
+function placeOf(shot: png.Pixels32, see: Area | null): Area {
+  if (see == null) {
+    return { x: 0, y: 0, width: shot.width, height: shot.height }
+  }
+  const across = placed(see.x, see.width, shot.width)
+  const down = placed(see.y, see.height, shot.height)
+  return { x: across.top, y: down.top, width: across.bottom - across.top, height: down.bottom - down.top }
+}
+
+function partOf(shot: png.Pixels32, from: Area): png.Pixels32 {
+  if (from.width == shot.width && from.height == shot.height) {
+    return shot
+  }
+  let rows: string[] = []
+  for (let y = from.y; y < from.y + from.height; y += 1) {
+    const at = y * shot.stride + from.x * 4
+    rows.push(shot.bytes.slice(at, at + from.width * 4))
+  }
+  return { ...shot, width: from.width, height: from.height, bytes: rows.join(""), stride: from.width * 4 }
+}
+
+function said(head: ViewHead, body: string) uses screen {
+  const whole: ViewHead = { ...head, bytes: body.length }
+  screen.print(json.stringify(whole))
+  screen.write(body)
+}
+
+function serve(): int uses files, shell, screen, network, clock {
+  let last: Drawn | null = null
+  let n = 0
+  while (true) {
+    const line = screen.readLine()
+    if (line == null) {
+      return 0
+    }
+    const ask = json.parse<ViewAsk>(line) catch { return 1 }
+    const why = unseen()
+    if (why != "" || ask.after < 0) {
+      last = null
+      said(why == "" ? { ...nothing(""), is: "same" } : nothing(why), "")
+      continue
+    }
+    const display = primary()
+    if (display == null) {
+      last = null
+      said(nothing("no_screen"), "")
+      continue
+    }
+    const shot = desktopPlatform.here().capture(display, null, 0, 0) catch {
+      last = null
+      said(nothing("failed"), "")
+      continue
+    }
+    const from = placeOf(shot, ask.see)
+    const raw = partOf(shot, from)
+    const size = fitted(raw, ask)
+    const before = last != null && ask.after == n && sameShape(last, from, size.width, size.height) ? last : null
+    const source = before == null ? [] : changedRows(before.raw, raw)
+    if (before != null && source.length == 0) {
+      said({ ...nothing(""), is: "same" }, "")
+      continue
+    }
+    const now: Drawn = before == null ? { raw, from, rows: shrunk(raw, size.width, size.height, 0, size.height), width: size.width, height: size.height } : redrawn(before, raw, source)
+    const all: Area = { x: 0, y: 0, width: size.width, height: size.height }
+    let areas = before == null ? [all] : areasOf(before, now, source)
+    last = now
+    if (areas.length == 0) {
+      said({ ...nothing(""), is: "same" }, "")
+      continue
+    }
+    let covered = 0
+    for (const area of areas) {
+      covered += area.width * area.height
+    }
+    const most: float = all.width * all.height
+    if (covered > most * WHOLE_FROM) {
+      areas = [all]
+    }
+    let parts: ViewPart[] = []
+    let bodies: string[] = []
+    for (const area of areas) {
+      const body = packed(now.rows, area)
+      parts.push({ ...area, bytes: body.length })
+      bodies.push(body)
+    }
+    n += 1
+    said({ is: "picture", n, width: size.width, height: size.height, whole: before == null, parts, why: "", bytes: 0 }, bodies.join(""))
+  }
+  return 0
+}

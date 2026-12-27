@@ -28,5 +28,5 @@ function mac(bits: int, key: int[], data: int[]): int[] {
 }
 
 function digest(bits: int, data: int[]): int[] {
-  return bits == 256 ? shash256.digest(data) : shash384.digest(data)
+  return bits == 256 ? shash256.digest(data) : bits == 384 ? shash384.digest(data) : shash512.digest(data)
 }

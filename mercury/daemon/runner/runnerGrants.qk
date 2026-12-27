@@ -1,0 +1,79 @@
+const KEPT_TOOLS = ["Edit", "Read"]
+
+let held: string[] = []
+
+door function holding(): string[] {
+  return held
+}
+
+door function hold(rules: string[]) {
+  held = rules
+}
+
+function lasts(rule: permissions.PermissionRuleValue): bool uses files, shell {
+  const content = rule.ruleContent ?? ""
+  return rule.toolName == namesComputer.COMPUTER_TOOL_NAME ? content.startsWith("app:") : KEPT_TOOLS.includes(rule.toolName) && content != "" && !filesystem.grantsEstate(content)
+}
+
+function valuesOf(rules: string[]): permissions.PermissionRuleValue[] {
+  return rules.map(rule => permissionRuleParser.permissionRuleValueFromString(rule))
+}
+
+function changed(update: permissions.PermissionUpdate) uses files, shell, clock, random, screen {
+  permissionDoor.setToolPermissionContext(permissionUpdate.applyPermissionUpdate(permissionDoor.toolPermissionContext(), update, "unnamed"))
+}
+
+function keep(rules: string[]) uses files, shell, clock, random, screen {
+  hold(rules)
+  const live = runnerPorts.state()
+  if (live.record != "") {
+    transcriptsWriter.kept(live.record, chatGrants.note(live.sessionId, { folder: filesCwd.getOriginalCwd(), rules }))
+  }
+  runnerRows.factsMoved()
+}
+
+function given(updates: permissions.PermissionUpdate[]) uses files, shell, clock, random, screen {
+  let fresh: string[] = []
+  for (const update of updates) {
+    if (update.type != "addRules" || update.behavior != "allow" || update.destination != "session") {
+      continue
+    }
+    for (const rule of update.rules) {
+      const words = permissionRuleParser.permissionRuleValueToString(rule)
+      if (lasts(rule) && !holding().includes(words) && !fresh.includes(words)) {
+        fresh.push(words)
+      }
+    }
+  }
+  if (fresh.length > 0) {
+    keep(holding().concat(fresh))
+  }
+}
+
+function approved(rule: permissions.PermissionRuleValue) uses files, shell, clock, random, screen {
+  const words = permissionRuleParser.permissionRuleValueToString(rule)
+  if (holding().includes(words)) {
+    return
+  }
+  changed({ type: "addRules", rules: [rule], behavior: "allow", destination: "session" })
+  keep(holding().concat([words]))
+}
+
+function comeBack(kept: chatGrants.ChatGrants | null) uses files, shell, clock, random, screen from chatReturns {
+  const managedOnly = permissionsLoader.shouldAllowManagedPermissionRulesOnly() catch { return }
+  if (kept == null || kept.folder != filesCwd.getOriginalCwd() || managedOnly) {
+    return
+  }
+  const rules = kept.rules.filter(rule => lasts(permissionRuleParser.permissionRuleValueFromString(rule)))
+  changed({ type: "addRules", rules: valuesOf(rules), behavior: "allow", destination: "session" })
+  hold(rules)
+}
+
+function takenBack(rule: string): bool uses files, shell, clock, random, screen {
+  if (!holding().includes(rule)) {
+    return false
+  }
+  changed({ type: "removeRules", rules: valuesOf([rule]), behavior: "allow", destination: "session" })
+  keep(holding().filter(each => each != rule))
+  return true
+}

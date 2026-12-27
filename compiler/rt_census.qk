@@ -1,0 +1,427 @@
+const TOP = 0
+const FLOOR = 8
+const END = 16
+const ALONE = 24
+const ALL = 32
+const LOST = 40
+const MARKS = 48
+const ROWS = 56
+const USED = 64
+const MET = 72
+const REACHED = 80
+const HEAD = 128
+const ROW = 40
+const R_ALL = 0
+const R_ALONE = 8
+const R_PLACE = 16
+const R_COUNT = 24
+const R_ROOT = 32
+const MOST = 12288
+const STACK = 0x1000000
+const WORK = HEAD + MOST * ROW + STACK
+const EACH = 1024
+const SLAB = rt_segment.SPAN_SLOTS * EACH
+const BIG = SLAB + 16384
+const MARKED = BIG + rt_segment.CENSUS_SLOTS
+const SHOWN = 20
+const AGAIN = 1000000000
+
+function keepers(h: block, r: block, line: block, live: number): block {
+  const w = rt_os.reserve(WORK)
+  if (w == 0) {
+    return line
+  }
+  const marks = rt_os.reserve(MARKED)
+  if (marks == 0) {
+    rt_os.unreserve(w, WORK)
+    return line
+  }
+  store(w + MARKS, marks)
+  store(w + ROWS, w + HEAD)
+  store(w + FLOOR, w + HEAD + MOST * ROW)
+  store(w + END, w + WORK)
+  doors(h, r, w)
+  jobs(h, r, w)
+  running(h, r, w)
+  whole(h, r, w)
+  let out = shown(h, r, w, rt_segment.said(line, literal("kept, by who holds it, most first:\n")))
+  out = rt_segment.said(out, literal("  "))
+  out = rt_segment.amount(out, live > load(w + REACHED) ? live - load(w + REACHED) : 0)
+  out = rt_segment.said(out, literal("  by neither a door variable nor a job\n"))
+  if (load(w + LOST) > 0) {
+    out = rt_segment.said(rt_segment.figure(rt_segment.said(out, literal("  ")), load(w + LOST)), literal(" values not followed\n"))
+  }
+  if (load(w + MARKS) != 0) {
+    rt_os.unreserve(load(w + MARKS), MARKED)
+  }
+  rt_os.unreserve(w, WORK)
+  return rt_segment.spill(r, out)
+}
+
+function doors(h: block, r: block, w: block) {
+  const memory = load(h + layout.MEMORY)
+  if (memory == 0) {
+    return
+  }
+  const names = load(memory)
+  let at = names + layout.TEXT
+  const end = at + load(names + layout.LENGTH)
+  let home = memory + 8
+  while (at < end) {
+    const place = at
+    while (load8(at) != 10) {
+      at += 1
+    }
+    if (load8(place) == 43 && load(home) != 0) {
+      push(w, home, home + 8, 1)
+      walk(h, r, w)
+      row(w, place + 1, home)
+    }
+    at += 1
+    home += 8
+  }
+}
+
+function jobs(h: block, r: block, w: block) {
+  const state = load(h + rt_job.STATE)
+  if (state == 0) {
+    return
+  }
+  const first = load(w + USED)
+  let task = load(state + rt_job.ALL)
+  while (task != 0) {
+    let f = load(task + rt_job.FRAME)
+    while (f != 0) {
+      frame(h, r, w, f)
+      walk(h, r, w)
+      gathered(w, first, load(f) + 1)
+      f = load(f + rt_job.PARENT)
+    }
+    task = load(task + rt_job.AHEAD)
+  }
+}
+
+function running(h: block, r: block, w: block) {
+  const sp = rt_fault.sp()
+  const floor = load(h + layout.FLOOR)
+  if (sp == 0 || floor <= sp) {
+    return
+  }
+  words(h, r, w, sp, floor)
+  walk(h, r, w)
+  row(w, 0, 0)
+}
+
+function frame(h: block, r: block, w: block, f: block) {
+  const size = rt_job.frameSize(f)
+  words(h, r, w, f + rt_job.LOCALS, f + rt_job.LOCALS + size)
+}
+
+function words(h: block, r: block, w: block, from: block, end: block) {
+  for (let at = from; at < end; at += 8) {
+    if (standing(h, r, load(at))) {
+      push(w, at, at + 8, 1)
+    }
+  }
+}
+
+function whole(h: block, r: block, w: block) {
+  const limit = rt_os.steady(h) + AGAIN
+  for (let i = 0; i < load(w + USED); i += 1) {
+    const at = load(w + ROWS) + i * ROW
+    if (load(at + R_ROOT) != 0) {
+      if (rt_os.steady(h) > limit || !fresh(w)) {
+        return
+      }
+      const reached = load(w + REACHED)
+      if (load(at + R_ROOT) > 1) {
+        push(w, load(at + R_ROOT), load(at + R_ROOT) + 8, 1)
+      } else {
+        every(h, r, w, load(at + R_PLACE) - 1)
+      }
+      walk(h, r, w)
+      store(at + R_ALL, load(w + ALL))
+      store(w + REACHED, reached)
+      store(w + ALL, 0)
+      store(w + ALONE, 0)
+      store(w + MET, 0)
+    }
+  }
+}
+
+function every(h: block, r: block, w: block, code: int) {
+  let task = load(load(h + rt_job.STATE) + rt_job.ALL)
+  while (task != 0) {
+    let f = load(task + rt_job.FRAME)
+    while (f != 0) {
+      if (load(f) == code) {
+        frame(h, r, w, f)
+      }
+      f = load(f + rt_job.PARENT)
+    }
+    task = load(task + rt_job.AHEAD)
+  }
+}
+
+function fresh(w: block): bool {
+  rt_os.unreserve(load(w + MARKS), MARKED)
+  store(w + MARKS, rt_os.reserve(MARKED))
+  return load(w + MARKS) != 0
+}
+
+function row(w: block, place: int, root: int) {
+  const used = load(w + USED)
+  if (load(w + ALL) + load(w + MET) > 0 && used < MOST) {
+    const at = load(w + ROWS) + used * ROW
+    store(at + R_ALL, load(w + ALL))
+    store(at + R_ALONE, load(w + ALONE))
+    store(at + R_PLACE, place)
+    store(at + R_COUNT, 1)
+    store(at + R_ROOT, load(w + MET) > 0 ? root : 0)
+    store(w + USED, used + 1)
+  }
+  store(w + ALL, 0)
+  store(w + ALONE, 0)
+  store(w + MET, 0)
+}
+
+function gathered(w: block, first: number, code: int) {
+  for (let i = first; i < load(w + USED); i += 1) {
+    const at = load(w + ROWS) + i * ROW
+    if (load(at + R_PLACE) == code) {
+      store(at + R_ALL, load(at + R_ALL) + load(w + ALL))
+      store(at + R_ALONE, load(at + R_ALONE) + load(w + ALONE))
+      store(at + R_COUNT, load(at + R_COUNT) + 1)
+      if (load(w + MET) > 0) {
+        store(at + R_ROOT, 1)
+      }
+      store(w + ALL, 0)
+      store(w + ALONE, 0)
+      store(w + MET, 0)
+      return
+    }
+  }
+  row(w, code, 1)
+}
+
+function push(w: block, at: block, end: block, alone: int) {
+  const top = load(w + FLOOR) + load(w + TOP)
+  if (at < end && top + 16 <= load(w + END)) {
+    store(top, at)
+    store(top + 8, end | alone)
+    store(w + TOP, load(w + TOP) + 16)
+  } else if (at < end) {
+    store(w + LOST, load(w + LOST) + 1)
+  }
+}
+
+function walk(h: block, r: block, w: block) {
+  while (load(w + TOP) > 0) {
+    const top = load(w + FLOOR) + load(w + TOP) - 16
+    const at = load(top)
+    const end = load(top + 8)
+    if (at >= (end & -8)) {
+      store(w + TOP, load(w + TOP) - 16)
+    } else {
+      store(top, at + 8)
+      const value = load(at)
+      if (value != 0 && load(value + layout.SHARED) >= 0) {
+        const alone = (end & 1) != 0 && load(value + layout.SHARED) == 0 ? 1 : 0
+        if (marked(h, r, w, value)) {
+          weigh(w, value, alone)
+          inside(w, value, alone)
+        }
+      }
+    }
+  }
+}
+
+function weigh(w: block, value: block, alone: int) {
+  const total = load(value - 8) & (rt_heap.WIDE - 1)
+  store(w + ALL, load(w + ALL) + total)
+  store(w + REACHED, load(w + REACHED) + total)
+  if (alone != 0) {
+    store(w + ALONE, load(w + ALONE) + total)
+  }
+}
+
+function inside(w: block, value: block, alone: int) {
+  const shape = load(value + layout.SHAPE)
+  const kind = shape == 0 ? layout.STRING_TAG : load(shape)
+  if (kind > 0) {
+    for (let i = 0; i < kind; i += 1) {
+      const field = value + layout.FIELDS + i * 8
+      if (load(shape + 16 + i * 16) != 0 && load(field) != 0) {
+        push(w, field, field + 8, alone)
+      }
+    }
+  } else if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
+    const data = load(value + layout.DATA)
+    if (data != value + layout.ITEMS) {
+      weigh(w, data, alone)
+    }
+    if (kind == layout.REFS_TAG) {
+      push(w, data, data + load(value + layout.LENGTH) * 8, alone)
+    }
+  } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    const keys = load(value + layout.DATA)
+    if (keys != 0) {
+      const size = (load(value + layout.LENGTH) + load(value + layout.HOLES)) * 8
+      if (keys != value + layout.MAP_ITEMS) weigh(w, keys, alone)
+      if (load(value + layout.STRING_KEYS) != 0) {
+        push(w, keys, keys + size, alone)
+      }
+      if (kind == layout.MAP_REFS_TAG) {
+        push(w, load(value + layout.VALUES), load(value + layout.VALUES) + size, alone)
+      }
+    }
+  } else if (kind == layout.JOB_TAG) {
+    if (load(value + rt_job.GIVES) != 0) {
+      push(w, value + rt_job.VALUE, value + rt_job.VALUE + 8, alone)
+    }
+    push(w, value + rt_job.FAULT, value + rt_job.FAULT + 8, alone)
+    push(w, value + rt_job.PROMPT, value + rt_job.PROMPT + 8, alone)
+  }
+}
+
+function marked(h: block, r: block, w: block, value: block): bool {
+  const cell = place(h, r, value)
+  if (cell < 0) {
+    store(w + LOST, load(w + LOST) + 1)
+    return false
+  }
+  const byte = load(w + MARKS) + (cell >> 3)
+  const bit = 1 << (cell & 7)
+  if ((load8(byte) & bit) != 0) {
+    store(w + MET, load(w + MET) + 1)
+    return false
+  }
+  store8(byte, load8(byte) | bit)
+  return true
+}
+
+function place(h: block, r: block, value: block): int {
+  const word = load(value - 8)
+  if ((word & rt_heap.SPANNED) != 0) {
+    const base = value - 8 - ((word & (rt_heap.SPANNED - 1)) >> rt_heap.OFFSET)
+    const at = rt_segment.found(load(r + rt_segment.C_SPANS), rt_segment.SPAN_SLOTS, base)
+    return at == 0 ? -1 : (at - load(r + rt_segment.C_SPANS)) / rt_segment.CENSUS_ENTRY * EACH * 8 + ((value - base) >> 3)
+  }
+  if ((word & rt_heap.MAPPED) != 0) {
+    const at = rt_segment.found(load(r + rt_segment.C_TABLE), rt_segment.CENSUS_SLOTS, value - 8)
+    return at == 0 ? -1 : (BIG + (at - load(r + rt_segment.C_TABLE)) / rt_segment.CENSUS_ENTRY) * 8
+  }
+  return value > h && value < h + rt_heap.BIG ? SLAB * 8 + ((value - h) >> 3) : -1
+}
+
+function standing(h: block, r: block, value: int): bool {
+  if (value < 4096 || (value & 7) != 0) {
+    return false
+  }
+  const at = value - 8
+  if ((at & 4095) == 0 && rt_segment.found(load(r + rt_segment.C_TABLE), rt_segment.CENSUS_SLOTS, at) != 0) {
+    return load(value) == 0 || shaped(h, load(value))
+  }
+  if (at >= h + rt_heap.START && at < h + rt_heap.BIG) {
+    return at < load(h + layout.NEXT) && (load(at) & -rt_heap.WIDE) == 0 && load(at) > 0 && shaped(h, load(value))
+  }
+  let base = at & -rt_heap.COMPACT
+  for (let back = 0; back < 4; back += 1) {
+    const slot = rt_segment.found(load(r + rt_segment.C_SPANS), rt_segment.SPAN_SLOTS, base)
+    if (slot != 0 && load(slot + 8) >> 62 == 0 && at < base + load(slot + 8)) {
+      const word = load(at)
+      return at >= base + rt_heap.PAYLOAD && at < load(base + rt_heap.BUMP) && (word & rt_heap.SPANNED) != 0 && base + ((word & (rt_heap.SPANNED - 1)) >> rt_heap.OFFSET) == at && shaped(h, load(value))
+    }
+    base -= rt_heap.COMPACT
+  }
+  return false
+}
+
+function shaped(h: block, shape: int): bool {
+  if (shape >= h + layout.STRING_SHAPE && shape <= h + layout.BOX_SHAPE && (shape & 7) == 0 || shape == h + layout.JOB_SHAPE) {
+    return true
+  }
+  const state = load(h + rt_job.STATE)
+  const arms = state == 0 ? 0 : load(state + rt_job.SHAPES)
+  if (arms == 0 || shape < arms) {
+    return false
+  }
+  let low = 0
+  let high = load(arms)
+  while (low < high) {
+    const middle = (low + high) >> 1
+    const found = arms + load(arms + 8 + middle * 8)
+    if (found == shape) {
+      return true
+    }
+    if (found < shape) {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  return false
+}
+
+function shown(h: block, r: block, w: block, line: block): block {
+  let out = line
+  for (let count = 0; count < SHOWN; count += 1) {
+    let best = 0
+    for (let i = 0; i < load(w + USED); i += 1) {
+      const at = load(w + ROWS) + i * ROW
+      if (load(at + R_ALL) >= 1024 && (best == 0 || load(at + R_ALL) > load(best + R_ALL))) {
+        best = at
+      }
+    }
+    if (best == 0) {
+      return out
+    }
+    out = rt_segment.amount(rt_segment.said(out, literal("  ")), load(best + R_ALL))
+    if (load(best + R_ALONE) >> 10 != load(best + R_ALL) >> 10) {
+      out = rt_segment.said(rt_segment.amount(rt_segment.said(out, literal(", ")), load(best + R_ALONE)), literal(" alone"))
+    }
+    out = named(h, rt_segment.said(out, literal("  ")), load(best + R_PLACE), load(best + R_COUNT))
+    store(best + R_ALL, 0)
+    out = rt_segment.spill(r, rt_segment.said(out, literal("\n")))
+  }
+  return out
+}
+
+function named(h: block, line: block, place: int, count: number): block {
+  if (place == 0) {
+    return rt_segment.said(line, literal("the call that runs"))
+  }
+  if (place > 0x100000) {
+    return copied(line, place)
+  }
+  const names = load(load(h + rt_job.STATE) + rt_job.CODES) + layout.TEXT
+  const entry = names + 3 + (place - 1) * 5
+  let at = names + 3 + digits(names, 3) * 5
+  for (let skip = digits(entry, 2); skip > 0; skip -= 1) {
+    while (load8(at) != 10) {
+      at += 1
+    }
+    at += 1
+  }
+  let out = count > 1 ? rt_segment.said(rt_segment.figure(line, count), literal(" jobs in ")) : rt_segment.said(line, literal("a job in "))
+  out = copied(out, at)
+  const found = digits(entry + 2, 3)
+  return found == 0 ? out : rt_segment.figure(rt_segment.said(out, literal(":")), found)
+}
+
+function digits(at: block, count: number): number {
+  let value = 0
+  for (let i = 0; i < count; i += 1) {
+    value = value << 7 | load8(at + i)
+  }
+  return value
+}
+
+function copied(line: block, place: block): block {
+  let size = 0
+  while (load8(place + size) != 10 && size < 300) {
+    store8(line + size, load8(place + size))
+    size += 1
+  }
+  return line + size
+}

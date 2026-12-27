@@ -9,6 +9,7 @@ function buildKernelEnv(language: string): Map<string, string> uses shell, files
       env.delete(key)
     }
   }
+  helperMemory.allocator(env)
   if (language == "js") {
     const libraries = optionalAdapters.nodeLibraryPath()
     if (libraries != null) {

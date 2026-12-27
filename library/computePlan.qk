@@ -19,6 +19,18 @@ door function release(p: Pipeline) uses shell {
   if (p.backend == "metal") { computeMetal.destroy(p.engine) } else { computeCL.destroy(p.engine) }
 }
 
+door function rest(p: Pipeline) uses shell {
+  if (p.backend == "metal") { computeMetal.rest(p.engine) }
+}
+
+door function wake(p: Pipeline): bool uses shell {
+  return p.backend != "metal" || computeMetal.wake(p.engine)
+}
+
+door function lay(p: Pipeline, constants: Weight[]) uses shell {
+  if (p.backend == "metal") { computeMetal.lay(p.engine, constants) }
+}
+
 door function execute(p: Pipeline, writes: Span[], reads: Span[], repeats: int = 1): bool uses shell {
   if (p.backend == "metal") { return computeMetal.submit(p.engine, repeats) }
   return computeCL.submit(p.engine, writes, reads, repeats)

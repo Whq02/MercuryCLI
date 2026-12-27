@@ -1,4 +1,5 @@
 const GIT_WRITES = ["checkout", "clean", "reset", "restore", "switch", "pull", "merge", "rebase", "stash", "apply", "am", "cherry-pick", "revert", "rm", "mv", "init", "clone", "worktree", "submodule", "read-tree", "checkout-index"]
+const GIT_LOOKS: Map<string, string[]> = { stash: ["list", "show"], worktree: ["list"], submodule: ["status", "summary"], apply: ["--check", "--stat", "--numstat", "--summary"], clean: ["-n", "--dry-run"], rm: ["-n", "--dry-run"], mv: ["-n", "--dry-run"] }
 const PACKAGE_WRITES = ["install", "i", "ci", "add", "uninstall", "remove", "rm", "update", "up", "upgrade", "dedupe", "prune", "rebuild", "link"]
 const ATTRIBUTE_WRITERS = ["chown", "chgrp", "chflags", "xattr", "touch", "setfacl", "lchown"]
 const PATTERN_READERS = ["grep", "egrep", "fgrep", "rg", "awk", "gawk", "sed", "pgrep", "pidof"]
@@ -10,13 +11,10 @@ const KILL_WORDS = regex.compile("kill|terminate", "i")
 const NUMBER = regex.compile("\\b\\d{2,}\\b", "g")
 const KILL_CALL = regex.compile("\\b(?:process|os)\\.kill\\s*\\(\\s*(\\d+)", "g")
 const OUTPUT_OPS = [">", ">>", ">|", "&>", "&>>"]
+const STAYED = ", where this line stays if the cd before it fails (join them with && so the change runs only after the cd)"
 
-function groupOf(text: string, found: regex.Match, n: int): string | null {
-  return found.groups[2 * n] < 0 ? null : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
-}
-
-function changing(path: string, hit: string): string {
-  return `Changing ${path} is refused: ${hit} is part of Mercury\u{2019}s running runtime.`
+function changing(path: string, hit: string, stayed: bool = false): string {
+  return `Changing ${path} is refused: ${hit} is part of Mercury\u{2019}s running runtime${stayed ? STAYED : ""}.`
 }
 
 function valuesOf(argv: string[], names: string[]): string[] {
@@ -81,10 +79,13 @@ function runtimeTargetsOf(program: string, argv: string[]): shellWords.RuntimeOp
       } else if (word.startsWith("--work-tree=") || word.startsWith("--git-dir=")) {
         folders.push(word.slice(word.indexOf("=") + 1))
       }
-      i += listings.GIT_OPTION_VALUED.includes(word) ? 2 : 1
+      i += spawnArgs.VALUE_GLOBALS.includes(word) ? 2 : 1
     }
     const verb = i < argv.length ? argv[i] : ""
-    return GIT_WRITES.includes(verb) ? targets(orHere(folders), verb == "clean") : []
+    const rest = argv.slice(i + 1)
+    const first = rest.find(word => !word.startsWith("-"))
+    const looks = !rest.includes("--apply") && (GIT_LOOKS.get(verb) ?? []).some(look => look.startsWith("-") ? rest.includes(look) : first == look)
+    return GIT_WRITES.includes(verb) && !looks ? targets(orHere(folders), verb == "clean") : []
   }
   if (program == "npm" || program == "pnpm" || program == "yarn" || program == "bun") {
     const folders = valuesOf(argv, ["--prefix", "--dir", "--cwd", "-C"])
@@ -109,19 +110,17 @@ function killOfNamedPid(text: string): string | null uses files, shell, clock {
       numbers.push(number)
     }
   }
-  for (const number of numbers.slice(0, 32)) {
-    const reason = runtimeProtection.runtimeProcessRefusal([["kill", number]], [])
-    if (reason == null) {
-      continue
-    }
-    return reason
+  if (numbers.length == 0) {
+    return null
   }
-  return null
+  const pids = runtimeProtection.protectedPids()
+  const own = numbers.find(number => runtimeProtection.numberIn(number, pids))
+  return own == null ? null : runtimeProtection.runtimeProcessRefusal([["kill", own]], [])
 }
 
 function scriptKills(code: string): string | null uses files, shell, clock {
   for (const killCall of regex.all(KILL_CALL, code)) {
-    const reason = runtimeProtection.runtimeProcessRefusal([["kill", groupOf(code, killCall, 1) ?? ""]], [])
+    const reason = runtimeProtection.runtimeProcessRefusal([["kill", regex.group(killCall, code, 1) ?? ""]], [])
     if (reason == null) {
       continue
     }
@@ -141,7 +140,7 @@ function namedSelfProtectionReason(walk: shellWalk.WalkState[]): string | null u
   return shellWalk.walkShellCommands(walk, (state: shellWalk.WalkState): string | null => {
     if (state.powershell) {
       for (const call of regex.all(PS_NET_RUNTIME_WRITER, state.text)) {
-        const path = groupOf(state.text, call, 2) ?? ""
+        const path = regex.group(call, state.text, 2) ?? ""
         const hit = runtimeProtection.runtimeWritePath(path, state.cwd, true)
         if (hit == null) {
           continue
@@ -160,7 +159,7 @@ function namedSelfProtectionReason(walk: shellWalk.WalkState[]): string | null u
       }
       return changing(target.path, hit)
     }
-    const script = inlineScripts.inlineScriptOfArgv(shellWords.verb(state.argv.length > 0 ? state.argv[0] : ""), state.argv)
+    const script = inlineScripts.inlineScriptOfArgv(filesPath.programName(state.argv.length > 0 ? state.argv[0] : ""), state.argv)
     if (script != null) {
       for (const target of inlineScripts.inlineScriptWrites(script)) {
         const hit = runtimeProtection.runtimeWritePath(target, state.cwd, true)
@@ -185,7 +184,7 @@ function feedsKill(read: reading.ShellRead, at: int, simple: reading.ReadCommand
     }
     const other = read.commands[k]
     const handed = listings.sharesEarlierStage(simple, other) || other.inner.some(list => list.includes(at)) || other.inputInner.includes(at)
-    if (handed && layers.layersOf(other.argv, null).some(found => KILL_RECEIVERS.includes(found.program))) {
+    if (handed && read.layered[k].some(found => KILL_RECEIVERS.includes(found.program))) {
       return true
     }
   }
@@ -230,7 +229,7 @@ function placeOf(read: reading.ShellRead, index: int, cwd: string): string uses 
 
 function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: string): string | null uses files, shell, clock, random, screen {
   const read = commandReading.read
-  const homes = storeHomes.mercuryHomes().concat(shellWordPaths.protectedPathForms(envUtils.getMercuryHome() ?? "", null))
+  const homes = storeHomes.mercuryHomes().concat(shellWordPaths.protectedPathForms(settings.home() ?? "", null))
   for (let at = 0; at < read.commands.length; at += 1) {
     const simple = read.commands[at]
     const killReceiver = feedsKill(read, at, simple)
@@ -238,7 +237,7 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
       const ps = simple.dialect == "powershell"
       if (ps) {
         for (const call of regex.all(PS_NET_RUNTIME_WRITER, simple.text)) {
-          const path = groupOf(simple.text, call, 2) ?? ""
+          const path = regex.group(call, simple.text, 2) ?? ""
           const hit = runtimeProtection.runtimeWritePath(path, here, true)
           if (hit == null) {
             continue
@@ -256,7 +255,7 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
         }
         return changing(redirect.target, hit)
       }
-      for (const layer of layers.layersOf(simple.argv, null)) {
+      for (const layer of read.layered[at]) {
         const written = shellWords.writtenLayerArgv(simple, layer)
         const piped = layer.wrappers.includes("xargs")
         let argvs = shellWords.expandedLayerArgvs(layer)
@@ -313,7 +312,7 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
           }
           for (const index of feederIndexes(read, simple, piped)) {
             const there = placeOf(read, index, cwd)
-            for (const fed of layers.layersOf(read.commands[index].argv, null)) {
+            for (const fed of read.layered[index]) {
               const records = fed.argv.slice(1).filter(word => withinMercuryRecords(word, there, homes))
               if (records.length > 0) {
                 return `Killing a process named by ${records[0]} is refused: that file is Mercury\u{2019}s own record of its running process or daemon.`
@@ -347,7 +346,7 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
         if (credentialWrite.TREE_REMOVERS.includes(layer.program) && (piped || unreadOperand)) {
           for (const index of feederIndexes(read, simple, piped)) {
             const there = placeOf(read, index, cwd)
-            for (const fed of layers.layersOf(read.commands[index].argv, null)) {
+            for (const fed of read.layered[index]) {
               for (const word of fed.argv.slice(1).concat(fed.findRoots ?? [])) {
                 if (word.startsWith("-") || word.includes(reading.UNREAD_PART)) {
                   continue
@@ -367,13 +366,15 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
   const exact = commandReading.exact
   if (exact.kind == "simple") {
     for (const simple of exact.commands) {
-      for (const layer of layers.layersOf(simple.argv, null)) {
-        for (const target of runtimeTargetsOf(layer.program, layer.argv).concat(shellWords.runtimeOperands(layer.argv, false))) {
-          const hit = runtimeProtection.runtimeWritePath(target.path, cwd, target.removesTree)
-          if (hit == null) {
-            continue
+      for (const stand of shellFolders.standsOf(read, commandReading.text, simple.argv, cwd)) {
+        for (const layer of layers.layersOf(simple.argv, null)) {
+          for (const target of runtimeTargetsOf(layer.program, layer.argv).concat(shellWords.runtimeOperands(layer.argv, false))) {
+            const hit = runtimeProtection.runtimeWritePath(target.path, stand.here, target.removesTree)
+            if (hit == null) {
+              continue
+            }
+            return changing(target.path, hit, stand.stayed)
           }
-          return changing(target.path, hit)
         }
       }
     }
@@ -395,8 +396,8 @@ function readSelfProtection(floor: storeHomes.ShellFloor): string | null uses fi
     return !powershell && read.exact.kind == "parse-unavailable" ? `${hit} ${shellWords.UNREAD_ADVICE}.` : hit
   }
   const words = shellWords.unreadWords(read.read, command, powershell)
-  const removes = words.some(word => shellWords.TREE_MOVERS.includes(shellWords.verb(word)))
-  if (removes || words.some(word => shellWords.WRITERS.includes(shellWords.verb(word)) || shellWords.OTHER_WRITERS.includes(shellWords.verb(word)) || shellWords.RUNTIME_WRITERS.includes(shellWords.verb(word))) || (words.length > 0 && regex.test(shellWords.WRITE_REDIRECT, command))) {
+  const removes = words.some(word => shellWords.TREE_MOVERS.includes(filesPath.programName(word)))
+  if (removes || words.some(word => shellWords.WRITERS.includes(filesPath.programName(word)) || shellWords.OTHER_WRITERS.includes(filesPath.programName(word)) || shellWords.RUNTIME_WRITERS.includes(filesPath.programName(word))) || (words.length > 0 && regex.test(shellWords.WRITE_REDIRECT, command))) {
     for (const word of words) {
       const found = shellWords.pathLike(word) ? runtimeProtection.runtimeWritePath(word, cwd, removes) : null
       if (found == null) {

@@ -1,10 +1,8 @@
-failure NotYet { asked: string }
-
 function fmtCtx(windowSize: int, local: bool): string {
   if (windowSize == 0) {
     return ""
   }
-  return `${modelPickerChoice.fmtCtx(windowSize, local)} ctx`
+  return `${textFormat.formatModelWindow(windowSize, local)} ctx`
 }
 
 function resolveCurrentRowId(models: modelPickerChoice.ModelChoice[], served: string, no1m: bool): string {
@@ -209,7 +207,7 @@ function listedAsEngineRow(choice: modelPickerChoice.ModelChoice, ownPorts: int[
   return port != null && ownPorts.includes(port)
 }
 
-function noteModelUse(setting: string, door: string | null, now: int) uses files, shell {
+function noteModelUse(setting: string, door: string | null, now: int) uses files, shell, clock {
   const family = modelTransition.providerFamilyOfSetting(setting)
   if (family == "unrecognised") {
     return

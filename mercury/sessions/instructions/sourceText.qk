@@ -29,7 +29,7 @@ function textExtension(ext: string): bool {
 }
 
 function composable(filePath: string): bool uses files {
-  const ext = paths.extname(fsOperations.style(), filePath).toLowerCase()
+  const ext = paths.extname(filesPath.style(), filePath).toLowerCase()
   return ext == "" || textExtension(ext)
 }
 
@@ -42,10 +42,6 @@ function narrowingPatterns(raw: json.Value): string[] {
     }
   }
   return patterns.every(pattern => pattern == "**") ? [] : patterns
-}
-
-function blank(line: string): bool {
-  return line.trim() == ""
 }
 
 function indent(line: string): int {
@@ -201,7 +197,7 @@ function readBody(body: string): Body {
         continue
       }
     }
-    if (blank(line)) {
+    if (line.trim() == "") {
       if (paragraph.length > 0) {
         texts.push(withoutCodeSpans(paragraph.join("\n")))
         paragraph = []
@@ -234,10 +230,6 @@ function readBody(body: string): Body {
   return { content: content.join("\n"), texts }
 }
 
-function space(c: string): bool {
-  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\x0b" || c == "\x0c"
-}
-
 function unspaced(text: string): string {
   return text.split("\\ ").join(" ")
 }
@@ -254,7 +246,7 @@ function importSpellingsIn(text: string): string[] {
   let spellings: string[] = []
   let i = 0
   while (i < text.length) {
-    if (text[i] != "@" || (i > 0 && !space(text[i - 1]))) {
+    if (text[i] != "@" || (i > 0 && !strings.space(text[i - 1]))) {
       i += 1
       continue
     }
@@ -266,13 +258,13 @@ function importSpellingsIn(text: string): string[] {
           end += 2
           continue
         }
-        if (end + 1 < text.length && !space(text[end + 1])) {
+        if (end + 1 < text.length && !strings.space(text[end + 1])) {
           end += 1
           continue
         }
         break
       }
-      if (space(c)) {
+      if (strings.space(c)) {
         break
       }
       end += 1
@@ -300,7 +292,7 @@ function carriesPathEvidence(spelling: string): bool {
 }
 
 function includeMentionsOf(texts: string[], includeBasePath: string): Mentions uses files, shell {
-  const home = paths.dirname(fsOperations.style(), includeBasePath)
+  const home = paths.dirname(filesPath.style(), includeBasePath)
   let includes: string[] = []
   let bare: string[] = []
   for (const text of texts) {
@@ -352,23 +344,6 @@ function parseInstructionFileContent(rawContent: string, filePath: string, fileT
   return { info, includePaths: mentions.includePaths, bareMentionPaths: mentions.bareMentionPaths }
 }
 
-function oneSpaced(text: string): string {
-  let out = ""
-  let gap = false
-  for (let i = 0; i < text.length; i += 1) {
-    if (space(text[i])) {
-      gap = true
-      continue
-    }
-    if (gap) {
-      out += " "
-      gap = false
-    }
-    out += text[i]
-  }
-  return gap ? `${out} ` : out
-}
-
 function readRuleSource(rawContent: string, filePath: string, fileType: instructionFileType.InstructionFileType, format: instructionContracts.InstructionRuleFormat, alone: bool): RuleSource {
   const raw = utf8.unmarked(rawContent)
   const parsed = frontmatterParser.parseFrontmatter(raw)
@@ -388,7 +363,7 @@ function readRuleSource(rawContent: string, filePath: string, fileType: instruct
   } else if (reading.kind == "scoped") {
     info.globs = reading.globs
   } else if (reading.kind == "offered") {
-    const offered = oneSpaced(reading.description)
+    const offered = strings.oneSpaced(reading.description)
     info.offered = offered
     if (content.trim() != "") {
       info.content = `- ${filePath}: ${offered}`

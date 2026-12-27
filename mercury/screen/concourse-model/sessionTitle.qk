@@ -22,10 +22,16 @@ function extractConversationText(history: dialog.Turn[]): string {
   return joined.length > DESCRIPTION_BUDGET ? joined.slice(utf8.start(joined, joined.length - DESCRIPTION_BUDGET)) : joined
 }
 
+function saidEnough(history: dialog.Turn[]): bool {
+  return extractConversationText(history).length >= DESCRIPTION_BUDGET - 3
+}
+
+function answerIn(text: string): json.Value | null {
+  return wirecore.parse(text.slice(max(0, text.indexOf("{")), max(0, text.lastIndexOf("}") + 1)))
+}
+
 function titleIn(text: string): string | null {
-  const parsed = json.parse(text.trim()) catch {
-    return null
-  }
+  const parsed = answerIn(text)
   if ((parsed == null || parsed.kind != "map") || parsed.map.size != 1) {
     return null
   }
@@ -40,11 +46,7 @@ function titleIn(text: string): string | null {
   return trimmed == "" ? null : trimmed
 }
 
-function generateSessionTitle(description: string, own: route.Target, selector: string): string | null uses files, shell, screen, network, clock, random, secrets {
-  const call = description.trim() == "" ? null : utilityModel.labelCallFor(own, selector)
-  if (call == null) {
-    return null
-  }
+function titleFrom(call: utilityModel.LabelCall, description: string): string | null uses files, shell, screen, network, clock, random, secrets {
   const request: dialog.Request = {
     model: call.selector,
     systemPrompt: prompts.TITLE_SYSTEM.split("\n"),
@@ -57,6 +59,22 @@ function generateSessionTitle(description: string, own: route.Target, selector: 
     enablePromptCaching: false,
     outputFormat: TITLE_OUTPUT_FORMAT
   }
-  const answered = sideQuestion.ask(call.target, request, "", 1, "")
-  return answered.reply.fault != null ? null : titleIn(answered.text)
+  const answered = sideQuestion.askApart(call.target, request) catch {
+    return null
+  }
+  return titleIn(answered)
+}
+
+function generateSessionTitle(description: string, own: route.Target, selector: string): string | null uses files, shell, screen, network, clock, random, secrets {
+  if (description.trim() == "") {
+    return null
+  }
+  for (const call of utilityModel.labelCallsFor(own, selector)) {
+    const title = titleFrom(call, description)
+    if (title == null) {
+      continue
+    }
+    return title
+  }
+  return null
 }

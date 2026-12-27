@@ -35,3 +35,23 @@ function callInput(allowed: json.Value, path: BackfilledPath | null): json.Value
   input.set("file_path", path.supplied)
   return { kind: "map", map: input }
 }
+
+const FILE_CHANGES = ["Edit", "Write", "ChangeSet", "NotebookEdit", "AstEdit"]
+const FILE_TEXT = ["old_string", "new_string", "append", "replace", "content", "new_source", "rewrite"]
+
+function copiedText(value: json.Value, history: dialog.Turn[]): json.Value {
+  if (value == null || value.kind != "map") return value
+  let fields = value.map
+  for (const name of FILE_TEXT) {
+    const field = fields.get(name)
+    if (field == null || field.kind != "string") continue
+    const original = text.copiedLiteral(field.string, history)
+    if (original != field.string) fields.set(name, { kind: "string", string: original })
+  }
+  for (const name of ["changes", "edits", "hunks", "rules"]) {
+    const group = fields.get(name)
+    if (group == null || group.kind != "list") continue
+    fields.set(name, { kind: "list", list: group.list.map(item => copiedText(item, history)) })
+  }
+  return { kind: "map", map: fields }
+}

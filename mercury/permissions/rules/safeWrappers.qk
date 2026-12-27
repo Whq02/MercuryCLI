@@ -16,10 +16,6 @@ function stripComments(command: string): string {
   return kept.length == 0 ? command : kept.join("\n")
 }
 
-function groupText(text: string, m: regex.Match, n: int): string {
-  return m.groups[2 * n] < 0 ? "" : text.slice(m.groups[2 * n], m.groups[2 * n + 1])
-}
-
 function stripTimeoutFlags(rest: string): string {
   let out = rest
   let changed = true
@@ -42,11 +38,11 @@ function stripOneWrapper(command: string): string {
   if (head == null) {
     return command
   }
-  const wrapper = groupText(command, head, 1)
+  const wrapper = strings.captured(command, head, 1)
   if (!WRAPPER_COMMANDS.includes(wrapper)) {
     return command
   }
-  let rest = groupText(command, head, 2)
+  let rest = strings.captured(command, head, 2)
   if (wrapper == "timeout") {
     rest = regex.replace(END_OF_OPTIONS, stripTimeoutFlags(rest), "")
     const duration = regex.find(DURATION, rest, 0)
@@ -69,7 +65,7 @@ function stripOneWrapper(command: string): string {
 
 function stripLeadingSafeEnvVars(command: string): string {
   const found = regex.find(SAFE_ENV_PREFIX_RE, command, 0)
-  if (found == null || !SAFE_ENV_VARS.includes(groupText(command, found, 1))) {
+  if (found == null || !SAFE_ENV_VARS.includes(strings.captured(command, found, 1))) {
     return command
   }
   return command.slice(found.end)

@@ -10,13 +10,7 @@ function localArch(): string uses files {
 }
 
 function localUid(): int | null uses files, shell {
-  if (files.system() == "windows") {
-    return null
-  }
-  const said = shell.run(["id", "-u"], { timeout: 10000, env: shell.environ() }) catch {
-    return null
-  }
-  return int(said.stdout.trim())
+  return files.system() == "windows" ? null : shell.uid()
 }
 
 function boxTunnelHome(box: hostBoxes.HostBox): hostBoxes.HostBox uses files, shell, clock {
@@ -37,7 +31,7 @@ function boxTunnelScript(box: hostBoxes.HostBox, record: boxService.BoxServiceRe
     fail hostStore.HostFailed { message: "A remote computer and a local tunnel port are required." }
   }
   const args = ["-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", "-L", `127.0.0.1:${localPort}:127.0.0.1:${record.port}`, ...hostSsh.sshArguments(target)]
-  return local.os == "windows" ? "$ErrorActionPreference='Stop'\n& ssh.exe " + args.map(arg => boxExecution.psQuote(arg.replaceAll("\"", "\\\""))).join(" ") + "\nexit $LASTEXITCODE\n" : "exec ssh " + args.map(boxExecution.shQuote).join(" ") + "\n"
+  return local.os == "windows" ? "$ErrorActionPreference='Stop'\n& ssh.exe " + args.map(arg => hostSpawn.psQuote(arg.replaceAll("\"", "\\\""))).join(" ") + "\nexit $LASTEXITCODE\n" : "exec ssh " + args.map(shellQuoting.posixSingleQuote).join(" ") + "\n"
 }
 
 function registerBoxServer(box: hostBoxes.HostBox): string uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed | llmHost.HostRefused {
@@ -48,27 +42,29 @@ function registerBoxServer(box: hostBoxes.HostBox): string uses files, shell, ne
   let record = found
   if (box.target != null) {
     const local = boxTunnelHome(box)
-    if (record.localPort == null) {
-      record = { ...record, localPort: hostSsh.freeLocalPort(null) }
-    }
-    boxService.writeBoxService(record)
+    const port = record.localPort ?? hostSsh.freeLocalPort(null)
+    boxService.changeBoxService(box.name, held => {
+      record = { ...(held ?? found), localPort: held?.localPort ?? port }
+      return record
+    })
     boxService.installBoxService(local, boxTunnelScript(box, record, local), local.name)
   }
   const baseUrl = `http://127.0.0.1:${box.target != null ? record.localPort ?? 0 : record.port}/v1`
-  const until = clock.now() + 20000
+  const until = clock.awake() + 20000
   let answered = false
   while (!answered) {
     const answer = fetchDeadline.fetchWithProviderDeadline("box", 1000, "GET", `${baseUrl}/models`, new Map(), "")
     answered = answer.status >= 200 && answer.status < 300
     if (!answered) {
-      if (clock.now() >= until) {
+      if (clock.awake() >= until) {
         fail hostStore.HostFailed { message: `The private tunnel did not answer; mercury host logs ${box.name}` }
       }
       clock.sleep(100)
     }
   }
   const model = llmHost.registerManagedLlmHost(`box-${box.name}`, baseUrl, record.engine, record.model, record.baseUrl)
-  boxService.writeBoxService({ ...record, baseUrl })
+  const registered = record
+  boxService.changeBoxService(box.name, held => ({ ...(held ?? registered), baseUrl }))
   return model
 }
 

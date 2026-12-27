@@ -100,7 +100,7 @@ function machineName(): string uses shell {
 
 function askMachine(peer: siblings.SiblingDoor): Machine | null uses network {
   try {
-    const response = network.request({ method: "GET", url: peer.origin + siblings.MACHINE_PATH, timeoutMs: siblings.DOOR_ANSWER_MS })
+    const response = network.request({ method: "GET", url: peer.origin + siblings.MACHINE_PATH, wholeMs: siblings.DOOR_ANSWER_MS })
     const type = response.headers.get("content-type") ?? ""
     if (response.status < 200 || response.status > 299 || !type.startsWith("application/json")) {
       return null
@@ -165,7 +165,7 @@ function machineList(folder: string, local: ListedMachine, asked: requests.Asked
   if (!requests.namedPeer(asked) || phone == null || phone.login == null) {
     return [local]
   }
-  const owner = reach.loginDigest(phone.login ?? "")
+  const owner = hash.sha256Hex(phone.login)
   const others = siblings.siblingDoors(443, owner).filter(peer => peer.id != phone.id)
   forgetMissed(others.map(peer => `${owner}:${peer.id}`))
   let jobs: Job<ListedMachine | null fails shell.NotStarted>[] = []

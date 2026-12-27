@@ -19,8 +19,8 @@ function awsFilePaths(env: Map<string, string>, home: string, windows: bool, fie
     named.push(token)
   }
   const cache = fields.get("ssoCache")
-  if (cache != null && bedrockMantleSso.ssoCacheShaped(cache ?? "")) {
-    named.push(paths.join(style, paths.join(style, paths.join(style, paths.join(style, home, ".aws"), "sso"), "cache"), cache ?? ""))
+  if (cache != null && bedrockMantleSso.ssoCacheShaped(cache)) {
+    named.push(paths.join(style, paths.join(style, paths.join(style, paths.join(style, home, ".aws"), "sso"), "cache"), cache))
   }
   return named
 }
@@ -99,7 +99,7 @@ function settingOf(files: Files, name: string, key: string): string | null {
 
 function ssoPlan(files: Files, name: string): Plan {
   const sessionName = settingOf(files, name, "sso_session")
-  const session = sessionName == null ? null : files.config.get(`sso-session ${sessionName ?? ""}`)
+  const session = sessionName == null ? null : files.config.get(`sso-session ${sessionName}`)
   const startUrl = session?.get("sso_start_url") ?? settingOf(files, name, "sso_start_url") ?? ""
   const ssoRegion = session?.get("sso_region") ?? settingOf(files, name, "sso_region") ?? ""
   const accountId = settingOf(files, name, "sso_account_id") ?? ""
@@ -123,7 +123,7 @@ function planOf(files: Files, env: Map<string, string>, name: string, seen: stri
     if (settingOf(files, name, "mfa_serial") != null) {
       return unread(name, "mfa_serial")
     }
-    const source = sourceName == name ? keysPlan(files, name) : seen.includes(sourceName ?? "") ? refused(`The AWS profile ${name} names source_profile ${sourceName ?? ""}, which leads back to it: break the loop in the AWS config, then sign in again.`) : planOf(files, env, sourceName ?? "", [...seen, name])
+    const source = sourceName == name ? keysPlan(files, name) : seen.includes(sourceName) ? refused(`The AWS profile ${name} names source_profile ${sourceName}, which leads back to it: break the loop in the AWS config, then sign in again.`) : planOf(files, env, sourceName, [...seen, name])
     if (source.kind == "refusal") {
       return source
     }
@@ -164,7 +164,7 @@ function awsCredentials(plan: Plan, run: slotSignIn.Run, region: string, name: s
     slotIo.secret(keys.secretAccessKey)
     const token = keys.sessionToken
     if (token != null) {
-      slotIo.secret(token ?? "")
+      slotIo.secret(token)
     }
     return { accessKeyId: keys.accessKeyId, secretAccessKey: keys.secretAccessKey, sessionToken: keys.sessionToken }
   }

@@ -79,7 +79,7 @@ function detail(r: EntryRow, withName: bool, width: int, t: mercuryTokens.Tokens
     }
   } else if (installed.availableVersion != null) {
     out.push("")
-    for (const line of wrap.lines(`U fetches ${installed.availableVersion ?? ""} and shows the approval card when its contributions changed`, max(1, width))) {
+    for (const line of wrap.lines(`U fetches ${installed.availableVersion} and shows the approval card when its contributions changed`, max(1, width))) {
       out.push(color.paint(line, t.textMuted))
     }
   }
@@ -92,7 +92,7 @@ function headerRightOf(source: extensionSources.SourceRow | null, now: int, t: m
   }
   const kind = extensionRecords.textOr(source.record, "kind")
   const w = extensionRowWords.sourceStateWord(source.state)
-  return color.paint(`${kind}${itemGap.GAP}${source.offered} offered${kind != "folder" ? `${itemGap.GAP}checked ${extensionRowWords.age(extensionRecords.text(source.record, "checkedAt"), now)}` : ""}`, t.textMuted) + (source.state != "ok" ? color.paint(`${itemGap.GAP}${w.word}`, extensionRowWords.roleColor(t, w.role)) : "")
+  return color.paint(`${kind}${itemGap.GAP}${source.offered} offered${kind != "folder" ? `${itemGap.GAP}checked ${extensionRowWords.age(jsonvalue.textOf(source.record.get("checkedAt")), now)}` : ""}`, t.textMuted) + (source.state != "ok" ? color.paint(`${itemGap.GAP}${w.word}`, extensionRowWords.roleColor(t, w.role)) : "")
 }
 
 function emptyHintOf(source: extensionSources.SourceRow | null): string {
@@ -115,13 +115,13 @@ function sourceProps(label: string, entries: extensionRoster.RosterEntry[], heal
   }
   const rows = rowsOf(label, entries, health, source)
   const columns: NavigablePanes.ColumnDef<EntryRow>[] = [
-    { key: "state", header: "state", width: 10, align: "left", cell: r => {
+    { header: "state", width: 10, align: "left", cell: r => {
       const w = stateOf(r)
       return color.paint(`${w.glyph}${w.word != "" ? ` ${w.word}` : ""}`, extensionRowWords.roleColor(t, w.role))
     } },
-    { key: "name", header: "name", width: 16, align: "left", cell: r => color.paint(r.name, t.textPrimary) },
-    { key: "ver", header: "ver", width: 7, align: "left", cell: r => color.paint(r.version, t.textMuted) },
-    { key: "description", header: "description", width: null, align: "left", cell: r => color.paint(r.description, t.textMuted) + (r.installed?.availableVersion != null ? color.paint(`${itemGap.GAP}\u{2191} update available`, t.warning) : "") }
+    { header: "name", width: 16, align: "left", cell: r => color.paint(r.name, t.textPrimary) },
+    { header: "ver", width: 7, align: "left", cell: r => color.paint(r.version, t.textMuted) },
+    { header: "description", width: null, align: "left", cell: r => color.paint(r.description, t.textMuted) + (r.installed?.availableVersion != null ? color.paint(`${itemGap.GAP}\u{2191} update available`, t.warning) : "") }
   ]
   const sections: NavigablePanes.SectionDef<EntryRow>[] = [{ id: "entries", label, count: rows.length, rows, emptyHint: emptyHintOf(source) }]
   return {

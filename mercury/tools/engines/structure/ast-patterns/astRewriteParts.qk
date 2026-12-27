@@ -2,9 +2,7 @@ const ANON_IN_REWRITE = regex.compile("\\$\\$\\$(?![A-Z_])|(?<!\\$)\\$_(?![A-Za-
 
 type AstRewriteRule = { pattern: string, rewrite: string }
 
-type PatternRefusalRow = { lang: string, files: int, note: string }
-
-type AstBatchRuleSummary = { ruleIndex: int, pattern: string, rewrite: string, changedMatches: int, unchangedMatches: int, filesChanged: int, patternRefusals: PatternRefusalRow[] }
+type AstBatchRuleSummary = { ruleIndex: int, pattern: string, rewrite: string, changedMatches: int, unchangedMatches: int, filesChanged: int }
 
 type AstBatchCoalescedEdit = { rel: string, line: int, col: int, ruleIndices: int[] }
 
@@ -12,11 +10,18 @@ type AstBatchFileChange = { line: int, col: int, ruleIndices: int[] }
 
 type AstBatchDetails = { rules: AstBatchRuleSummary[], coalesced: AstBatchCoalescedEdit[], unmatchedRules: int[], fileChanges: Map<string, AstBatchFileChange[]> }
 
-type AstRewriteFile = { rel: string, abs: string, lang: string, matchCount: int, before: string, after: string, digestBefore: string, digestAfter: string, diff: string, diffOmittedLines: int, hunks: diff.StructuredPatchHunk[], omittedHunks: int, changedLines: int, edits: structureTransform.Edit[] }
+type AstRewriteFile = { rel: string, abs: string, matchCount: int, before: string, after: string, digestBefore: string, digestAfter: string, diff: string, diffOmittedLines: int, hunks: diff.StructuredPatchHunk[], omittedHunks: int, changedLines: int }
 
 type AstRewritePlan = { token: string, files: AstRewriteFile[], matchCount: int, unchangedMatches: int, search: astPatternSearch.AstSearchResult, batch: AstBatchDetails | null, leftOut: astRender.LeftOut[] }
 
 type UnifiedDiff = { text: string, omittedLines: int }
+
+function fileOf(rel: string, abs: string, matchCount: int, before: string, settled: astSingleRewrite.Settled): AstRewriteFile {
+  const after = settled.after
+  const shown = unifiedDiff(rel, before, after, astLanguages.AST_BOUNDS.diffLinesPerFile)
+  const bounded = diffBudget.buildDiffHunks(rel, before, after, diffBudget.HUNK_LINE_BUDGET)
+  return { rel, abs, matchCount, before, after, digestBefore: structureTransform.digestOf(before), digestAfter: structureTransform.digestOf(after), diff: shown.text, diffOmittedLines: shown.omittedLines, hunks: bounded.hunks, omittedHunks: bounded.omittedHunks, changedLines: countChangedLines(before, after, settled.edits) }
+}
 
 function digestTriples(files: AstRewriteFile[]): string {
   let rows: string[] = []

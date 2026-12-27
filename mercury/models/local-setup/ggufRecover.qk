@@ -1,4 +1,4 @@
-type GgufRestart = { ok: bool, gpuMemory: bool, words: string }
+type GgufRestart = { ok: bool, words: string }
 
 type KnownService = { root: string, service: StartedService }
 
@@ -7,8 +7,8 @@ type StartedService = { cwd: string, name: string, startNeed?: localFitEvaluate.
 const RESTART_WAIT_MS = 600000
 const READY_STEP_MS = 500
 
-function startedServiceOf(root: string, deadPid: int | null): StartedService | null uses files, shell, clock, random, screen {
-  const gguf = deadPid == null ? ggufServers.ggufServiceOf(root) : null
+function startedServiceOf(root: string, engineEnded: bool): StartedService | null uses files, shell, clock, random, screen {
+  const gguf = engineEnded ? null : ggufServers.ggufServiceOf(root)
   if (gguf != null) {
     let found: StartedService = { cwd: gguf.cwd, name: gguf.name }
     if (gguf.startNeed != null) {
@@ -16,7 +16,7 @@ function startedServiceOf(root: string, deadPid: int | null): StartedService | n
     }
     return found
   }
-  const engine = engineServe.engineServiceOf(root, deadPid)
+  const engine = engineServe.engineServiceOf(root, engineEnded)
   if (engine == null) {
     return null
   }
@@ -33,12 +33,12 @@ function goneServiceOf(root: string): StartedService | null uses files, shell, c
   if (record == null || record.explicitStop || engineServe.LIVE_STATES.includes(record.state)) {
     return null
   }
-  return startedServiceOf(root, null)
+  return startedServiceOf(root, false)
 }
 
 function knownServiceOf(model: string): KnownService | null uses files, shell, clock, random, screen {
   for (const root of ggufServers.ggufServerRoots()) {
-    const service = startedServiceOf(root, null)
+    const service = startedServiceOf(root, false)
     const record = service == null ? null : serviceManager.reconcileRecord(service.cwd, service.name)
     if (service == null || record == null || record.explicitStop || ggufServers.servedAlias(record.spec) != model) {
       continue
@@ -55,39 +55,34 @@ function ggufGpuMemorySaid(service: StartedService): bool uses files, shell, clo
 }
 
 function restartGgufServer(service: StartedService, root: string, died: bool, stopAsked: () => bool uses screen): GgufRestart uses files, shell, network, clock, random, screen {
-  const gpuMemory = ggufGpuMemorySaid(service)
+  ggufGpuMemorySaid(service)
   const kept = serviceManager.readRecord(service.cwd, service.name)?.spec ?? null
   const startNeed = service.startNeed
   if (kept == null || startNeed == null) {
-    return { ok: false, gpuMemory, words: `Mercury no longer holds how it started the server at ${root}: start it again from /localsetup.` }
+    return { ok: false, words: `Mercury no longer holds how it started the server at ${root}: start it again from /localsetup.` }
   }
   const spec = service.engine == null ? { ...kept, args: ggufServer.ggufArgsNow(kept.args, startNeed) } : kept
   if (stopAsked()) {
-    return { ok: true, gpuMemory, words: "" }
+    return { ok: true, words: "" }
   }
   if (!died) {
     const stopped = serviceManager.stopService(service.cwd, service.name)
     if (stopped.error != "") {
-      return { ok: false, gpuMemory, words: `Stop ${service.name} with Service: ${stopped.error}` }
+      return { ok: false, words: `Stop ${service.name} with Service: ${stopped.error}` }
     }
   }
-  const afterStop = (words: string): GgufRestart => ({ ok: false, gpuMemory, words: `Mercury stopped the server it started at ${root} to start it again: ${words}` })
-  const freeBytes = availableMemory.readAvailableRamBytes()
+  const afterStop = (words: string): GgufRestart => ({ ok: false, words: `Mercury stopped the server it started at ${root} to start it again: ${words}` })
+  const freeBytes = shell.machine().free
   if (localFitEvaluate.localStartShort(startNeed, freeBytes)) {
     return afterStop(localFitEvaluate.localStartRefusal(startNeed, freeBytes))
   }
   const owner = spec.lifecycle == "session" ? resolveOwner.processMainOwner() : null
-  const started = serviceManager.startService(spec, processState.getSessionId(), owner)
+  const started = serviceManager.startService(spec, processState.getSessionId(), owner, commandRoad.own([spec.command, ...spec.args]))
   if (started.error != "" && !coming(service)) {
     return afterStop(started.error)
   }
-  const engine = service.engine
-  const pid = started.record?.pid
-  if (engine != null && pid != null) {
-    engineServe.rememberRestart(engine, pid)
-  }
   const words = loaded(service, stopAsked)
-  return words == "" ? { ok: true, gpuMemory, words } : afterStop(words)
+  return words == "" ? { ok: true, words } : afterStop(words)
 }
 
 function coming(service: StartedService): bool uses files, shell, clock, random {

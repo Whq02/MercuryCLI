@@ -21,10 +21,6 @@ function versionDir(version: string): string | null {
   return m == null ? null : `${regex.group(m, version, 1) ?? ""}.${regex.group(m, version, 2) ?? ""}`
 }
 
-function join(base: string, tail: string): string uses files {
-  return paths.join(filesPath.style(), base, tail)
-}
-
 function resolveAddonHome(knownVersion: string | null): AddonHomeCensus uses files, shell, clock {
   const pin = blenderProject.addonDirOverride()
   if (pin != null) {
@@ -35,11 +31,11 @@ function resolveAddonHome(knownVersion: string | null): AddonHomeCensus uses fil
   }
   const userScripts = (shell.env("BLENDER_USER_SCRIPTS") ?? "").trim()
   if (userScripts != "") {
-    return { home: { path: join(shell.env("BLENDER_USER_SCRIPTS") ?? "", "addons"), source: "blender-user-scripts" }, reason: "" }
+    return { home: { path: filesPath.join(shell.env("BLENDER_USER_SCRIPTS") ?? "", "addons"), source: "blender-user-scripts" }, reason: "" }
   }
   const userResources = (shell.env("BLENDER_USER_RESOURCES") ?? "").trim()
   if (userResources != "") {
-    return { home: { path: join(join(shell.env("BLENDER_USER_RESOURCES") ?? "", "scripts"), "addons"), source: "blender-user-resources" }, reason: "" }
+    return { home: { path: filesPath.join(filesPath.join(shell.env("BLENDER_USER_RESOURCES") ?? "", "scripts"), "addons"), source: "blender-user-resources" }, reason: "" }
   }
   let version = knownVersion
   if (version == null) {
@@ -58,29 +54,25 @@ function resolveAddonHome(knownVersion: string | null): AddonHomeCensus uses fil
     }
     version = probe.version
   }
-  const ver = versionDir(version ?? "")
+  const ver = versionDir(version)
   if (ver == null) {
-    return { home: null, reason: `unparseable Blender version '${version ?? ""}' \u{2014} pin MERCURY_BLENDER_BRIDGE_ADDON_DIR (or BLENDER_USER_SCRIPTS) to name the addon directory explicitly` }
+    return { home: null, reason: `unparseable Blender version '${version}' \u{2014} pin MERCURY_BLENDER_BRIDGE_ADDON_DIR (or BLENDER_USER_SCRIPTS) to name the addon directory explicitly` }
   }
-  return { home: { path: join(join(vendors.blenderUserConfigBase(ver, filesPath.homedir()), "scripts"), "addons"), source: "default" }, reason: "" }
-}
-
-function bundleRoot(): string | null {
-  return blenderProject.extensionRoot()
+  return { home: { path: filesPath.join(filesPath.join(vendors.blenderUserConfigBase(ver, filesPath.homedir()), "scripts"), "addons"), source: "default" }, reason: "" }
 }
 
 function bundleFiles(): BundleFile[] uses files {
-  const root = bundleRoot()
+  const root = blenderProject.extensionRoot()
   if (root == null) {
     return []
   }
   let out: BundleFile[] = []
-  const entries = files.list(join(root, ADDON_MODULE)) catch {
+  const entries = files.list(filesPath.join(root, ADDON_MODULE)) catch {
     return []
   }
   for (const entry of entries) {
     if (entry.kind == "file" && !entry.name.endsWith(".pyc")) {
-      const content = files.read(join(join(root, ADDON_MODULE), entry.name)) catch {
+      const content = files.read(filesPath.join(filesPath.join(root, ADDON_MODULE), entry.name)) catch {
         continue
       }
       out.push({ path: `${ADDON_MODULE}/${entry.name}`, content })
@@ -90,11 +82,11 @@ function bundleFiles(): BundleFile[] uses files {
 }
 
 function driverSource(): string uses files {
-  const root = bundleRoot()
+  const root = blenderProject.extensionRoot()
   if (root == null) {
     return ""
   }
-  const text = files.read(join(root, DRIVER_FILE)) catch {
+  const text = files.read(filesPath.join(root, DRIVER_FILE)) catch {
     ""
   }
   return text
@@ -105,27 +97,27 @@ function bundleDigest(bundle: BundleFile[]): string {
   for (const file of bundle) {
     whole += `${file.path}\0${file.content}\0`
   }
-  return loadSkillsDir.hex(hash.sha256Digest(whole))
+  return numerals.hex(shash256.digestText(whole))
 }
 
 function filePath(home: string, relative: string): string uses files {
   let at = home
   for (const part of relative.split("/")) {
-    at = join(at, part)
+    at = filesPath.join(at, part)
   }
   return at
 }
 
 function addonDir(home: string): string uses files {
-  return join(home, ADDON_MODULE)
+  return filesPath.join(home, ADDON_MODULE)
 }
 
 function configPath(home: string): string uses files {
-  return join(addonDir(home), "config.json")
+  return filesPath.join(addonDir(home), "config.json")
 }
 
 function tokenPath(home: string): string uses files {
-  return join(addonDir(home), "token")
+  return filesPath.join(addonDir(home), "token")
 }
 
 function readTokenOutcome(home: string): TokenOutcome uses files {
@@ -164,7 +156,7 @@ function ensureToken(home: string): string uses files, random fails files.NotFou
 
 function installStatus(home: string): InstallStatus uses files {
   const bundle = bundleFiles()
-  const installed = folders.exists(join(addonDir(home), "__init__.py"))
+  const installed = folders.exists(filesPath.join(addonDir(home), "__init__.py"))
   let digestMatch = installed
   if (digestMatch) {
     for (const file of bundle) {
@@ -219,8 +211,8 @@ function applyInstall(): string uses files, shell, clock, random, screen fails f
   ensureToken(home.path)
   const blenderSpelling = blenderProject.locateBlender().blender?.path ?? "blender"
   return [
-    `installed ${bundle.length} add-on files under ${addonDir(home.path)}/ (bundle ${bundleDigest(bundle).slice(0, 12)}\u{2026}; home source: ${home.source})`,
-    `session token ready (${join(ADDON_MODULE, "token")})${portNote}`,
+    `installed ${bundle.length} add-on files under ${addonDir(home.path)}/ (bundle ${utf8.clip(bundleDigest(bundle), 13)}; home source: ${home.source})`,
+    `session token ready (${filesPath.join(ADDON_MODULE, "token")})${portNote}`,
     enableTeaching(blenderSpelling),
     `then blender_status should report the bridge answering on 127.0.0.1:${port}`,
   ].join("\n")
@@ -247,7 +239,7 @@ function describeStatus(seat: string): string uses files, shell, network, clock,
     const located = blenderProject.locateBlender()
     const blender = located.blender
     if (located.pinError != null) {
-      lines.push(`blender: NOT located \u{2014} ${located.pinError ?? ""}`)
+      lines.push(`blender: NOT located \u{2014} ${located.pinError}`)
       lines.push("headless road: unavailable (fix or unset MERCURY_BLENDER_BIN)")
     } else if (blender == null) {
       lines.push("blender: NOT located (probed MERCURY_BLENDER_BIN, PATH, /Applications/Blender.app, ~/Applications/Blender.app, Program Files \u{2014} set MERCURY_BLENDER_BIN=<binary>)")
@@ -260,7 +252,7 @@ function describeStatus(seat: string): string uses files, shell, network, clock,
       if (version != null) {
         lines.push(`blender version: ${version}`)
         if (runtime.pythonVersion != null) {
-          lines.push(`blender python: ${runtime.pythonVersion ?? ""}${runtime.pythonExecutable != null ? ` (${runtime.pythonExecutable ?? ""})` : ""}`)
+          lines.push(`blender python: ${runtime.pythonVersion}${runtime.pythonExecutable != null ? ` (${runtime.pythonExecutable})` : ""}`)
         }
         const bundled = runtime.bundled
         const absent = runtime.absent
@@ -274,7 +266,7 @@ function describeStatus(seat: string): string uses files, shell, network, clock,
           lines.push(`python api notes: https://developer.blender.org/docs/release_notes/${verDir}/python_api/${fiveClause}`)
         }
       } else if (runtime.reason != null) {
-        lines.push(`blender version: unprobed (${runtime.reason ?? ""})`)
+        lines.push(`blender version: unprobed (${runtime.reason})`)
       }
       lines.push(`headless road: ready (${blender.path} -b, one process per call when no bridge client answers)`)
     }
@@ -300,7 +292,7 @@ function describeStatus(seat: string): string uses files, shell, network, clock,
     const configured = readAddonPort(home.path)
     const addonPort = configured ?? blenderProtocol.DEFAULT_PORT
     if (addonPort != port) {
-      const sourceNote = configured != null ? join(ADDON_MODULE, "config.json") : `default port; no ${join(ADDON_MODULE, "config.json")}`
+      const sourceNote = configured != null ? filesPath.join(ADDON_MODULE, "config.json") : `default port; no ${filesPath.join(ADDON_MODULE, "config.json")}`
       lines.push(`PORT MISMATCH: Mercury dials ${port} but the add-on listens on ${addonPort} (${sourceNote}) \u{2014} blender_bridge_install aligns them (Blender re-reads it on add-on re-enable or restart)`)
     }
   }

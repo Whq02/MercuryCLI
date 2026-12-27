@@ -1,0 +1,184 @@
+type KeptField = { kind: string, at: int, id: string, value: string, first?: string, since?: int, sent?: bool }
+
+type Act = { frame: string, object: string, was: string, since: int }
+
+type KeptTab = { tab: string, url: string, origin: string | null, persist: bool, settings: sessionShapes.Fields | null, bare: bool, typed: KeptField[] }
+
+const READ_MS = 1000
+
+const TYPED = `function typedNow(text, typed) {
+    ${restingTabs.FIELD_KIND}
+    const el = document.activeElement;
+    if (!allFields().includes(el) || ['SELECT', 'password', 'file'].some((each) => each === el.tagName || each === el.type)) return '';
+    const kind = kindOf(el);
+    const at = allFields().filter((each) => kindOf(each) === kind).indexOf(el);
+    const before = typed.find((each) => each.kind === kind && each.at === at)?.value ?? '';
+    const value = [text, before + text].find((each) => holds(el, each));
+    return value === undefined ? '' : JSON.stringify({ kind, at, id: el.id, value });
+}`
+
+const STILL = `function stillTyped(typed) {
+    ${restingTabs.FIELD_KIND}
+    return JSON.stringify(typed.filter((field) => {
+        const el = fieldOf(field);
+        return el !== undefined && holds(el, field.value);
+    }));
+}`
+
+const MARKED = `(el) => {
+    ${restingTabs.FIELD_KIND}
+    const field = allFields().includes(el) ? el : el.closest('select') ?? el.closest('label')?.control ?? el;
+    if (!allFields().includes(field) || field.tagName !== 'SELECT' && !ticks(field)) return '';
+    const kind = kindOf(field);
+    return JSON.stringify({ kind, at: allFields().filter((each) => kindOf(each) === kind).indexOf(field), id: field.id, value: stateOf(field), first: firstOf(field) });
+}`
+
+function read(mut w: sessionShapes.World, t: int, script: string, given: string[]): string uses files, network, shell, clock, random, secrets {
+  const h = owners.holdOf(w, t)
+  const p = h < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[t].target)
+  if (p < 0) {
+    return ""
+  }
+  try {
+    return wirecore.text(cdpPage.evaluate(w, h, w.tabs[t].target, cdpPage.mainFrame(w, h, p), "utility", script, given, true, clock.awake() + READ_MS), "value")
+  } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
+    return ""
+  }
+}
+
+function typedOf(w: sessionShapes.World, tab: string): KeptField[] {
+  return w.kept.find(each => each.tab == tab)?.typed ?? []
+}
+
+function own(w: sessionShapes.World, t: int): bool {
+  const h = owners.holdOf(w, t)
+  return h >= 0 && w.holds[h].comesBack && w.holds[h].attached == null
+}
+
+function typed(mut w: sessionShapes.World, t: int, text: string) uses files, network, shell, clock, random, secrets {
+  if (!own(w, t)) {
+    return
+  }
+  const tab = w.tabs[t].tab
+  const before = typedOf(w, tab)
+  const field = json.parse<KeptField>(read(w, t, TYPED, [cdpPage.value(wirecore.quote(text)), cdpPage.value(json.stringify(before))])) catch {
+    return
+  }
+  keep(w, t, [...before.filter(each => each.kind != field.kind || each.at != field.at), field])
+}
+
+function marked(mut w: sessionShapes.World, t: int, frame: string, object: string): KeptField | null uses files, network, shell, clock, random, secrets {
+  const h = owners.holdOf(w, t)
+  const p = h < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[t].target)
+  if (p < 0 || !own(w, t) || frame != cdpPage.mainFrame(w, h, p)) {
+    return null
+  }
+  let text = ""
+  try {
+    text = wirecore.text(cdpElement.onElement(w, h, w.tabs[t].target, frame, object, MARKED, [], true, clock.awake() + READ_MS), "value")
+  } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
+    return null
+  }
+  const field = json.parse<KeptField>(text) catch {
+    return null
+  }
+  return field
+}
+
+function wroteBy(w: sessionShapes.World, t: int): int {
+  const h = owners.holdOf(w, t)
+  const p = h < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[t].target)
+  return p < 0 ? 0 : w.holds[h].pages[p].wrote
+}
+
+function before(mut w: sessionShapes.World, t: int, frame: string, object: string): Act | null uses files, network, shell, clock, random, secrets {
+  const field = marked(w, t, frame, object)
+  return field == null ? null : { frame, object, was: field.value, since: wroteBy(w, t) }
+}
+
+function after(mut w: sessionShapes.World, t: int, act: Act | null) uses files, network, shell, clock, random, secrets {
+  if (act == null) {
+    return
+  }
+  const field = marked(w, t, act.frame, act.object)
+  if (field == null || field.value == act.was) {
+    return
+  }
+  const others = typedOf(w, w.tabs[t].tab).filter(each => each.kind != field.kind || each.at != field.at)
+  keep(w, t, field.value == field.first ? others : [...others, { ...field, since: act.since }])
+}
+
+function told(w: sessionShapes.World, t: int, fields: KeptField[]): KeptField[] {
+  const wrote = wroteBy(w, t)
+  return fields.map(each => each.first == null ? each : { ...each, sent: (each.sent ?? false) || wrote > (each.since ?? 0) })
+}
+
+function resumed(mut w: sessionShapes.World, t: int) {
+  const tab = w.tabs[t].tab
+  const since = wroteBy(w, t)
+  w.kept = w.kept.map(each => each.tab != tab ? each : { ...each, typed: each.typed.map(field => field.first == null ? field : { ...field, since }) })
+}
+
+function keep(mut w: sessionShapes.World, t: int, fields: KeptField[]) {
+  const tab = w.tabs[t].tab
+  const h = owners.holdOf(w, t)
+  const p = h < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[t].target)
+  const url = p < 0 ? "" : w.holds[h].pages[p].url
+  w.kept = w.kept.filter(each => each.tab != tab)
+  if (h < 0 || p < 0 || !url.startsWith("http:") && !url.startsWith("https:") || cdpPage.fromForm(w, h, p)) {
+    return
+  }
+  const held = w.holds[h].pages[p].emulation?.fields ?? null
+  const settings = held == null ? null : { ...held, headers: null, credentials: null }
+  w.kept.push({ tab, url, origin: w.holds[h].profileOrigin, persist: w.tabs[t].persist, settings, bare: held != null && (held.headers != null || held.credentials != null), typed: told(w, t, fields) })
+}
+
+function note(mut w: sessionShapes.World, tab: string) uses files, network, shell, clock, random, secrets {
+  w.kept = w.kept.filter(each => restingTabs.find(w, each.tab) != null || owners.activeSession(w, each.tab) >= 0)
+  for (const t of owners.browserTabs(w)) {
+    const name = w.tabs[t].tab
+    if (!own(w, t) || name != tab && w.kept.some(each => each.tab == name)) {
+      continue
+    }
+    const before = typedOf(w, name)
+    const now = before.length == 0 ? "" : read(w, t, STILL, [cdpPage.value(json.stringify(before))])
+    const still = json.parse<KeptField[]>(now) catch {
+      before
+    }
+    keep(w, t, still)
+  }
+}
+
+function back(mut w: sessionShapes.World, tabs: KeptTab[]) uses files, shell, random {
+  for (const each of tabs) {
+    const at = webUrl.parse(each.url)
+    const settings = each.settings
+    if (at == null || restingTabs.find(w, each.tab) != null) {
+      continue
+    }
+    const state = each.typed.length == 0 ? "" : `{"origin":${wirecore.quote(owners.originOf(each.url))},"path":${wirecore.quote(at.pathname)},"storage":[],"fields":${json.stringify(each.typed.map(field => field.first == null ? field : { ...field, sent: true }))},"gone":0,"others":0,"text":0,"x":0,"y":0}`
+    w.kept.push(each)
+    w.resting.push({
+      tab: each.tab, page: "", url: each.url, state, persist: each.persist, touched: false, emulation: settings == null ? null : browserEmulation.withFields(settings),
+      opened: { origin: each.origin, headless: null, tab: each.tab, births: true, downloads: navigateOps.downloadHome(w), comesBack: true }, reason: prompts.BROWSER_CHAT_STOPPED, bare: each.bare, fault: null
+    })
+    if (settings == null) {
+      continue
+    }
+    w.emulated.push({ tab: each.tab, page: "", summary: "" })
+  }
+}
+
+function line(chat: string, tabs: string): string {
+  return `{"kind":"tabs","chat":${json.stringify(chat)},"tabs":${tabs}}`
+}
+
+function ofFields(fields: Map<string, json.Value>, chat: string | null): KeptTab[] | null {
+  const tabs = fields.get("tabs")
+  if (chat == null || entryCodec.str(fields.get("chat")) != chat || tabs == null) {
+    return null
+  }
+  return json.parse<KeptTab[]>(json.stringify(tabs)) catch {
+    return null
+  }
+}

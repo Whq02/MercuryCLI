@@ -25,7 +25,7 @@ function primaryInputValue(call: dialog.Part): string {
     return ""
   }
   const primary = primaryOf(call.name)
-  return primary == null ? "" : toolViewsRegistry.field(toolViewsRegistry.parsed(call.text), primary.field)
+  return primary == null ? "" : wirecore.text(wirecore.parse(call.text), primary.field)
 }
 
 function stripSystemReminders(text: string): string {

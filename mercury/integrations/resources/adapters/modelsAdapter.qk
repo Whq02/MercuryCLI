@@ -15,9 +15,7 @@ type KnownProviderPage = { provider: string, providerName: string, familyWord?: 
 
 type KnownModelsReference = { version: string, providers: KnownProviderPage[] }
 
-const SIGN_IN_FAMILIES = ["anthropic", "openai", "zai", "moonshot", "deepseek", "xai", "meta", "mistral", "gemini", "openrouter", "huggingface", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 
-const PAGED_PROVIDERS = ["anthropic", "openai", "xai", "meta", "zai", "moonshot", "deepseek", "gemini", "mistral", "openrouter", "huggingface", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 
 const BEDROCK_LIST_WORDS = `pinned list \u{2014} bedrock-runtime has no model list call; the rows are Amazon's model card as read on ${bedrockPins.BEDROCK_OBSERVED_AT}`
 
@@ -279,7 +277,7 @@ function liveModelsReference(current: string | null): LiveModelsReference uses f
     }
     providers.push(page)
   }
-  const notSignedIn = presences.filter(presence => !providerUsage.presenceSignedIn(presence) && SIGN_IN_FAMILIES.includes(presence.id)).map(presence => routeLaw.providerDisplayName(presence.id))
+  const notSignedIn = presences.filter(presence => !providerUsage.presenceSignedIn(presence) && modelRegistry.SIGN_IN_FAMILIES.includes(presence.id)).map(presence => routeLaw.providerDisplayName(presence.id))
   return { readAt: stamp(clock.now()), providers, notSignedIn }
 }
 
@@ -324,8 +322,12 @@ function liveModelsReferenceText(reference: LiveModelsReference): string {
     lines.push("", `not signed in: ${reference.notSignedIn.join(", ")} \u{2014} /logins connects one; a model of these runs only after the operator signs in.`)
   }
   lines.push("", `Name a model by its id above. A family word (grok, glm, kimi, deepseek, muse, mistral) runs that family's current default. When a provider's list could not be read, mercury://models/known lists what this build knows and the default that runs. ${modelLookup.MODEL_LOOKUP_LADDER}`, "", "Published model pages (web text, not account reachability):")
-  for (const provider of PAGED_PROVIDERS) {
-    lines.push(`  ${routeLaw.providerDisplayName(provider)}: ${modelLookup.providerModelPage(provider) ?? ""}`)
+  for (const provider of modelRegistry.SIGN_IN_FAMILIES) {
+    const page = modelLookup.providerModelPage(provider)
+    if (page == null) {
+      continue
+    }
+    lines.push(`  ${routeLaw.providerDisplayName(provider)}: ${page}`)
   }
   return lines.join("\n")
 }
@@ -387,12 +389,6 @@ function knownModelsReferenceText(reference: KnownModelsReference): string {
   return lines.join("\n")
 }
 
-function structuredOf(text: string): json.Value | null {
-  return json.parse(text) catch {
-    return null
-  }
-}
-
 function rowCount(pages: int[]): int {
   return pages.reduce((n, each) => n + each, 0)
 }
@@ -401,12 +397,12 @@ function resolveModels(ref: resourceContracts.ParsedRef, ctx: resourceContracts.
   if (ref.id == "") {
     const reference = liveModelsReference(ctx.engineModel)
     const rows = rowCount(reference.providers.map(provider => provider.models.length))
-    return resourceContracts.found({ ref: MODELS_REF, kind: "models", title: "models reachable now", summary: `${reference.providers.length} provider${reference.providers.length == 1 ? "" : "s"} signed in \u{b7} ${rows} model rows \u{b7} read ${reference.readAt}`, mutable: true, structured: structuredOf(json.stringify(reference)), text: liveModelsReferenceText(reference), children: [{ ref: KNOWN_MODELS_REF, title: "models this build knows", summary: "the pin tables this build ships, not what is reachable now" }] })
+    return resourceContracts.found({ ref: MODELS_REF, kind: "models", title: "models reachable now", summary: `${reference.providers.length} provider${reference.providers.length == 1 ? "" : "s"} signed in \u{b7} ${rows} model rows \u{b7} read ${reference.readAt}`, mutable: true, structured: wirecore.parse(json.stringify(reference)), text: liveModelsReferenceText(reference), children: [{ ref: KNOWN_MODELS_REF, title: "models this build knows", summary: "the pin tables this build ships, not what is reachable now" }] })
   }
   if (ref.id == "known") {
     const reference = knownModelsReference()
     const rows = rowCount(reference.providers.map(provider => provider.models.length))
-    return resourceContracts.found({ ref: KNOWN_MODELS_REF, kind: "models", title: "models this build knows", summary: `Mercury ${reference.version} \u{b7} ${reference.providers.length} providers \u{b7} ${rows} pinned models \u{b7} not a reachability claim`, mutable: false, version: reference.version, structured: structuredOf(json.stringify(reference)), text: knownModelsReferenceText(reference) })
+    return resourceContracts.found({ ref: KNOWN_MODELS_REF, kind: "models", title: "models this build knows", summary: `Mercury ${reference.version} \u{b7} ${reference.providers.length} providers \u{b7} ${rows} pinned models \u{b7} not a reachability claim`, mutable: false, version: reference.version, structured: wirecore.parse(json.stringify(reference)), text: knownModelsReferenceText(reference) })
   }
   return resourceContracts.missing("absent", "the model pages have two forms: mercury://models (reachable now, read live) and mercury://models/known (what this build knows)")
 }

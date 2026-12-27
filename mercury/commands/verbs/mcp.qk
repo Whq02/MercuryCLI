@@ -2,6 +2,9 @@ type Probe = { outcome: "connected" | "needs-authentication" | "disabled" | "fai
 
 const SCOPE_OPTION: commandLine.Option = { flags: "-s, --scope <scope>", words: "Where the server is saved: local, user or project" }
 
+const HOLDERS = ["mcpServers", "servers", "context_servers", "mcp_servers", "mcp", "amp.mcpServers", "mcp.servers"]
+const NAME_BREAKS = regex.compile("[^A-Za-z0-9_-]+", "g")
+
 const GROUP: subcommands.Group = {
   name: "mcp",
   words: "Add, list, examine or remove MCP servers",
@@ -12,8 +15,9 @@ const GROUP: subcommands.Group = {
     { name: "remove", args: "<name>", words: "Remove an MCP server", options: [SCOPE_OPTION], run: removeAction },
     { name: "list", args: "", words: "List the MCP servers. Mercury connects to each one, also to the servers of the project that you approved", options: [], run: listAction },
     { name: "get", args: "<name>", words: "Show one MCP server. Mercury connects to it", options: [], run: getAction },
-    { name: "import", args: "<name> <json>", words: "Add an MCP server from JSON text", options: [{ flags: "-s, --scope <scope>", words: "Where Mercury saves the server: local, user or project", initial: "\"local\"" }, { flags: "--client-secret", words: "Ask for a client secret" }], run: importAction },
-    { name: "trust-reset", args: "", words: "Remove your approval of the MCP servers of this project", options: [], run: trustResetAction },
+    { name: "import", also: ["add-json"], args: "<name> [json]", words: "Add an MCP server from JSON text", options: [{ flags: "-s, --scope <scope>", words: "Where Mercury saves the server: local, user or project", initial: "\"local\"" }, { flags: "--client-secret", words: "Ask for a client secret" }], run: importAction },
+    { name: "add-from-claude-desktop", hidden: true, args: "", words: "Add the MCP servers of Claude Desktop", options: [SCOPE_OPTION], run: desktopAction },
+    { name: "trust-reset", also: ["reset-project-choices"], args: "", words: "Remove your approval of the MCP servers of this project", options: [], run: trustResetAction },
   ],
 }
 
@@ -28,10 +32,10 @@ function done(message: string): int uses screen {
 }
 
 function probeServer(name: string, config: mcpServerRecords.ServerConfig): Probe uses files, network, shell, clock, random, secrets, screen {
-  if (!membership.recordMembership(name)) {
+  if (config.offer != null || !membership.recordMembership(name)) {
     return { outcome: "disabled", reason: "" }
   }
-  mcpClient.connectToServer(name, config)
+  mcpClient.lookAt(name, config)
   const conn = mcpClient.connection(name)
   if (mcpServerRecords.transportOf(config) == "stdio") {
     mcpClient.stopStdio(name)
@@ -169,7 +173,10 @@ function resolutionReads(): serverConfigs.ScopeRead[] uses files, shell {
 }
 
 function listAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
-  const servers = serverConfigs.getMercuryMcpConfigs().servers
+  let servers = serverConfigs.getMercuryMcpConfigs().servers
+  for (const [name, config] of serverConfigs.offeredServers()) {
+    servers.set(name, config)
+  }
   let quiet = true
   for (const read of resolutionReads()) {
     for (const error of read.errors) {
@@ -290,7 +297,7 @@ function getAction(operands: string[], _given: Map<string, string[]>): int uses 
       }
     }
   }
-  if (scope == "local" || scope == "project" || scope == "user") {
+  if (["local", "project", "user"].includes(scope) && serverConfigs.getMcpConfigsByScope(scope).servers.has(name)) {
     screen.print(`\nRemove this server with: ${product.binaryName()} mcp remove ${name} -s ${scope}`)
   }
   return 0
@@ -368,45 +375,106 @@ function describeMcpConfigIssues(parsed: json.Value): string {
   return typeWord == null ? issues.join(itemGap.GAP) : `for a ${typeWord} server \u{2014} ${issues.join(itemGap.GAP)}`
 }
 
-function importAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
-  const name = operands[0]
+function serversIn(written: json.Value): Map<string, json.Value> | null {
+  if (written == null || written.kind != "map" || mcpServerRecords.parseServerConfig(written, "") != null) {
+    return null
+  }
+  for (const holder of HOLDERS) {
+    const held = written.map.get(holder)
+    if (held == null || held.kind != "map") {
+      continue
+    }
+    return serversIn(held) ?? held.map
+  }
+  for (const entry of written.map.values()) {
+    if (mcpServerRecords.parseServerConfig(entry, "") == null) {
+      return null
+    }
+  }
+  return written.map.size == 0 ? null : written.map
+}
+
+function added(name: string, parsed: json.Value, scope: string, given: Map<string, string[]>): string uses files, shell, screen, network, clock, random, secrets fails mcpClient.Failed {
+  const config = mcpServerRecords.parseServerConfig(parsed, scope)
+  if (config == null) {
+    fail mcpClient.Failed { message: `mcp import ${name}: the config does not match the server schema \u{2014} ${describeMcpConfigIssues(parsed)}` }
+  }
+  const type = mcpServerRecords.transportOf(config)
+  const clientId = config.oauth?.clientId ?? ""
+  const clientSecret = commandLine.on(given, "clientSecret") && (type == "http" || type == "sse") && clientId != "" ? readClientSecret() : null
+  serverConfigs.addMcpConfig(name, parsed, scope) catch (e: serverConfigs.ConfigFault) {
+    fail mcpClient.Failed { message: e.message }
+  }
+  if (clientSecret != null) {
+    mcpOAuth.saveMcpClientSecret(name, config, clientSecret)
+  }
+  return [`Added ${type} MCP server ${name} to ${scope} scope`, `Modified: ${scopeConfigFileLabel(scope)}`, ...(scope == "project" ? serverConfigs.projectServersWaitingLines(name) : [])].join("\n")
+}
+
+function addedAll(servers: Map<string, json.Value>, given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
   const asked = commandLine.text(given, "scope")
   const scope = normalizeScope(asked, "local")
   if (scope == null) {
     return failed(scopeRefusal(asked ?? ""))
   }
-  const parsed = jsonc.safeParseJSONC(operands[1])
-  if (parsed == null || parsed.kind != "map") {
-    return failed(`Invalid JSON for MCP server ${name}`)
-  }
-  const config = mcpServerRecords.parseServerConfig(parsed, scope)
-  if (config == null) {
-    return failed(`mcp import ${name}: the config does not match the server schema \u{2014} ${describeMcpConfigIssues(parsed)}`)
-  }
-  const type = mcpServerRecords.transportOf(config)
-  const clientId = config.oauth?.clientId
-  let clientSecret: string | null = null
-  if (commandLine.on(given, "clientSecret") && (type == "http" || type == "sse") && clientId != null && clientId != "") {
+  let code = 0
+  for (const [name, entry] of servers) {
     try {
-      clientSecret = readClientSecret()
+      done(added(name, entry, scope, given))
     } catch (e: mcpClient.Failed) {
-      return failed(e.message)
+      code = failed(e.message)
     }
   }
-  try {
-    serverConfigs.addMcpConfig(name, parsed, scope)
-  } catch (e: serverConfigs.ConfigFault) {
-    return failed(e.message)
+  return code
+}
+
+function importAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const last = operands[operands.length - 1]
+  let text = last
+  if (last == "-") {
+    const piped = runPrompt.readStdinWithPeek(-1) catch (e: runPrompt.InputTooLarge) {
+      return failed(e.message)
+    }
+    text = piped ?? ""
   }
-  if (clientSecret != null) {
-    mcpOAuth.saveMcpClientSecret(name, config, clientSecret)
+  const parsed = jsonc.safeParseJSONC(text) ?? jsonc.safeParseJSONC(`{${text}}`)
+  const named = operands.length > 1 ? operands[0] : wirecore.text(parsed, "name")
+  if (parsed == null || parsed.kind != "map") {
+    return failed(operands.length > 1 ? `Invalid JSON for MCP server ${named}` : "error: missing required argument 'json'")
   }
-  return done([`Added ${type} MCP server ${name} to ${scope} scope`, `Modified: ${scopeConfigFileLabel(scope)}`, ...(scope == "project" ? serverConfigs.projectServersWaitingLines(name) : [])].join("\n"))
+  const held = serversIn(parsed) ?? new Map([[named, parsed]])
+  const one = held.get(named) ?? (held.size == 1 ? held.values()[0] : null)
+  return addedAll(named != "" && one != null ? new Map([[named, one]]) : held, given)
+}
+
+function desktopFile(): string | null uses files, shell {
+  const home = filesPath.homedir()
+  let places = [`${home}/Library/Application Support/Claude`, `${shell.env("XDG_CONFIG_HOME") ?? `${home}/.config`}/Claude`, `${shell.env("APPDATA") ?? ""}/Claude`]
+  const windowsUsers = files.list("/mnt/c/Users") catch {
+    []
+  }
+  for (const user of windowsUsers) {
+    places.push(`/mnt/c/Users/${user.name}/AppData/Roaming/Claude`)
+  }
+  return places.map(place => `${place}/claude_desktop_config.json`).find(path => folders.exists(path))
+}
+
+function desktopAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const path = desktopFile()
+  const text = path == null ? null : files.read(path) catch { null }
+  const servers = serversIn(jsonc.safeParseJSONC(text))
+  if (servers == null || servers.size == 0) {
+    return failed("Claude Desktop has no MCP servers on this computer")
+  }
+  let named: Map<string, json.Value> = new Map()
+  for (const [name, entry] of servers) {
+    named.set(regex.replace(NAME_BREAKS, name, "-"), entry)
+  }
+  return addedAll(named, given)
 }
 
 function trustResetAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, clock, random {
-  const kit: Map<string, json.Value> = { projectOn: [], projectOff: [], trustProjectServers: false }
-  const fault = settings.updateSettingsByOperator("localSettings", { kit })
+  const fault = serverChoices.reset()
   if (fault != "") {
     return failed(fault)
   }

@@ -1,0 +1,17 @@
+const TOOL: dialog.Tool = { name: spokenAnswer.NAME, description: answerWords.DESCRIPTION, schema: `{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}` }
+
+function told(history: dialog.Turn[]): dialog.Turn[] {
+  if (!history.some(turn => turn.role == "assistant" && turn.parts.some(spokenAnswer.said))) {
+    return history
+  }
+  let owed: dialog.Part[] = []
+  return history.map(turn => {
+    if (turn.role == "assistant") {
+      owed.push(...turn.parts.filter(spokenAnswer.said).map(part => dialog.result(dialog.idOf(part), answerWords.SHOWN, false)))
+      return { ...turn, parts: turn.parts.map(spokenAnswer.asCall) }
+    }
+    const parts = [...owed, ...turn.parts]
+    owed = []
+    return { ...turn, parts }
+  })
+}

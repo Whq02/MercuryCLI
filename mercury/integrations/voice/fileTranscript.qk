@@ -11,7 +11,6 @@ const PCM_BYTES_PER_SECOND = 32000
 const WINDOW_BYTES = 960000
 const READ_SLICE_MS = 200
 
-const STILL_BRANDS = regex.compile("^(?:avif|avis|heic|heix|hevc|hevx|mif1|msf1)$", "")
 const LOOSE_SPACE = regex.compile("[\\s\\x{0}-\\x{1f}\\x{7f}]+", "g")
 const EXTENSIBLE_PCM = "\u{1}\u{0}\u{0}\u{0}\u{0}\u{0}\u{10}\u{0}\u{80}\u{0}\u{0}\u{aa}\u{0}\u{38}\u{9b}\u{71}"
 
@@ -25,17 +24,11 @@ function extensionOf(path: string): string uses files {
   return dot <= 0 ? "" : name.slice(dot + 1).toLowerCase()
 }
 
-function mediaFileFormat(path: string): string | null uses files {
-  try {
-    if (files.stat(path).kind != "file") {
-      return null
-    }
-  } catch (e: files.NotFound | files.Denied) {
-    return null
-  }
-  const header = files.part(path, 0, 64) catch {
-    return null
-  }
+function mediaFileFormat(file: judgedFile.File): string | null uses files {
+  return file.stat.kind != "file" ? null : mediaHeaderFormat(file.head.slice(0, 64), file.path)
+}
+
+function mediaHeaderFormat(header: string, path: string): string | null uses files {
   const length = header.length
   const ascii = (start: int, end: int) => header.slice(start, Math.min(end, length))
   if (length >= 12 && (ascii(0, 4) == "RIFF" || ascii(0, 4) == "RF64") && ascii(8, 12) == "WAVE") {
@@ -49,7 +42,7 @@ function mediaFileFormat(path: string): string | null uses files {
   }
   if (length >= 12 && ascii(4, 8) == "ftyp") {
     const brand = ascii(8, 12)
-    if (regex.test(STILL_BRANDS, brand)) {
+    if (pictureFit.systemKind(header) != "") {
       return null
     }
     return brand == "qt  " ? "mov" : brand.startsWith("M4A") ? "m4a" : "mp4"
@@ -83,16 +76,16 @@ function u32(buf: string, at: int): int {
   return byte(buf, at) | (byte(buf, at + 1) << 8) | (byte(buf, at + 2) << 16) | (byte(buf, at + 3) << 24)
 }
 
-function directWavRange(path: string): WavRange | null uses files fails files.NotFound | files.Denied {
-  const size = files.stat(path).size
-  const head = files.part(path, 0, 12)
+function directWavRange(file: judgedFile.File): WavRange | null uses files fails files.NotFound | files.Denied {
+  const size = file.stat.size
+  const head = judgedFile.part(file, 0, 12)
   if (head.length != 12 || head.slice(0, 4) != "RIFF" || head.slice(8, 12) != "WAVE") {
     return null
   }
   let pcm = false
   let at = 12
   while (at + 8 <= size) {
-    const chunk = files.part(path, at, 8)
+    const chunk = judgedFile.part(file, at, 8)
     if (chunk.length != 8) {
       return null
     }
@@ -104,7 +97,7 @@ function directWavRange(path: string): WavRange | null uses files fails files.No
     }
     if (id == "fmt ") {
       const take = Math.min(bytes, 40)
-      const fmt = files.part(path, start, take)
+      const fmt = judgedFile.part(file, start, take)
       if (take < 16 || fmt.length != take) {
         return null
       }
@@ -132,14 +125,17 @@ function isTranscript(row: MediaTranscript): bool {
   return row.durationMs >= 0 && row.segments.every(segment => segment.startMs >= 0 && segment.endMs >= segment.startMs && segment.endMs <= row.durationMs)
 }
 
-function renderTranscript(result: MediaTranscript, downloaded: transcribe.Downloaded | null): string {
-  const download = downloaded == null ? "" : `${itemGap.GAP}downloaded ${downloaded.file} (${whisperModels.mbWords(downloaded.bytes)}) \u{2014} one-time speech model download`
+function renderTranscript(result: MediaTranscript, downloaded: transcribe.Downloaded | null, moment: filmMoment.Moment | null): string {
+  const download = downloaded == null ? "" : `${itemGap.GAP}downloaded ${downloaded.file} (${textFormat.megabytes(downloaded.bytes)}) \u{2014} one-time speech model download`
   const engine = result.engine
   let lines = [`Transcript${itemGap.GAP}${timestamp(result.durationMs)}${itemGap.GAP}${engine == null ? "" : "Whisper "}${result.model}${download}`]
-  for (const segment of result.segments) {
+  const from = moment?.from ?? 0
+  const to = moment == null || moment.to == filmMoment.END ? result.durationMs : moment.to ?? from
+  const said = result.segments.filter(segment => segment.endMs >= from && segment.startMs <= to)
+  for (const segment of said) {
     lines.push(`[${timestamp(segment.startMs)}] ${segment.text}`)
   }
-  if (result.segments.length == 0) {
+  if (said.length == 0) {
     lines.push("No speech found.")
   }
   return lines.join("\n")
@@ -188,11 +184,11 @@ function window(pcm: string, gathered: Gathered, cancelled: () => bool): Gathere
   return { ...now, segments, engine, bytes: now.bytes + pcm.length }
 }
 
-function gatherDirect(path: string, range: WavRange, cancelled: () => bool): Gathered uses files, shell, network, clock fails MediaTranscriptFailed {
+function gatherDirect(file: judgedFile.File, range: WavRange, cancelled: () => bool): Gathered uses files, shell, network, clock fails MediaTranscriptFailed {
   let gathered: Gathered = { segments: [], bytes: 0, prepared: null, model: "", engine: null }
   let at = 0
   while (at < range.bytes) {
-    const pcm = files.part(path, range.start + at, Math.min(WINDOW_BYTES, range.bytes - at)) catch {
+    const pcm = judgedFile.part(file, range.start + at, Math.min(WINDOW_BYTES, range.bytes - at)) catch {
       fail MediaTranscriptFailed { message: "The media file changed during transcription; Read it again." }
     }
     if (pcm.length == 0) {
@@ -260,19 +256,12 @@ function storedTranscript(path: string): MediaTranscript | null uses files {
   return stored
 }
 
-function same(before: files.Stat, after: files.Stat): bool {
-  return before.device == after.device && before.inode == after.inode && before.size == after.size && before.modified == after.modified && before.changed == after.changed
-}
-
-function extractMediaTranscript(path: string, format: string, cancelled: () => bool): string uses files, shell, network, clock, random fails MediaTranscriptFailed {
+function extractMediaTranscript(file: judgedFile.File, format: string, cancelled: () => bool, moment: filmMoment.Moment | null = null): string uses files, shell, network, clock, random fails MediaTranscriptFailed {
   if (cancelled()) {
     fail MediaTranscriptFailed { message: transcribe.CANCELLED }
   }
-  const before = files.stat(path) catch {
-    fail MediaTranscriptFailed { message: `${path}: not a regular file.` }
-  }
-  if (before.kind != "file") {
-    fail MediaTranscriptFailed { message: `${path}: not a regular file.` }
+  if (file.stat.kind != "file") {
+    fail MediaTranscriptFailed { message: `${file.path}: not a regular file.` }
   }
   let modelDigest = ""
   let modelName = ""
@@ -291,17 +280,14 @@ function extractMediaTranscript(path: string, format: string, cancelled: () => b
       modelName = name
     }
   }
-  const sourceDigest = files.digest(path) catch {
-    fail MediaTranscriptFailed { message: `${path}: not a regular file.` }
+  const sourceDigest = files.digest(file.place) catch {
+    fail MediaTranscriptFailed { message: `${file.path}: not a regular file.` }
   }
   const key = hash.sha256Hex(json.stringify([sourceDigest, modelDigest, modelName]))
   const dir = toolResultStorage.getToolResultsDir()
   const cached = dir == null ? null : paths.join(filesPath.style(), dir, `media-transcript-v2-${key}.json`)
   const unchanged = () => {
-    const after = files.stat(path) catch {
-      fail MediaTranscriptFailed { message: "The media file changed during transcription; Read it again." }
-    }
-    if (!same(before, after)) {
+    if (judgedFile.moved(file)) {
       fail MediaTranscriptFailed { message: "The media file changed during transcription; Read it again." }
     }
     if (cancelled()) {
@@ -312,13 +298,13 @@ function extractMediaTranscript(path: string, format: string, cancelled: () => b
     const stored = storedTranscript(cached)
     if (stored != null && isTranscript(stored)) {
       unchanged()
-      return renderTranscript(stored, null)
+      return renderTranscript(stored, null, moment)
     }
   }
-  const range = directWavRange(path) catch {
-    fail MediaTranscriptFailed { message: `${path}: not a regular file.` }
+  const range = directWavRange(file) catch {
+    fail MediaTranscriptFailed { message: `${file.path}: not a regular file.` }
   }
-  const gathered = range != null ? gatherDirect(path, range, cancelled) : gatherDecoded(path, format, cancelled)
+  const gathered = range != null ? gatherDirect(file, range, cancelled) : gatherDecoded(file.place, format, cancelled)
   if (cancelled()) {
     fail MediaTranscriptFailed { message: transcribe.CANCELLED }
   }
@@ -341,5 +327,5 @@ function extractMediaTranscript(path: string, format: string, cancelled: () => b
       }
     }
   }
-  return renderTranscript(result, prepared.downloaded)
+  return renderTranscript(result, prepared.downloaded, moment)
 }

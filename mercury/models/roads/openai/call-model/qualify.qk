@@ -35,16 +35,11 @@ function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.Ope
     if (known != null) {
       return { kind: "ok", modelId: known.canonicalId, candidate: known, note: "", message: "" }
     }
-    return {
-      kind: "degraded",
-      modelId: requestedId,
-      note: `[openai] the live model catalogue is unavailable${detail != "" ? ` (${detail})` : ""} \u{2014} proceeding with '${requestedId}' on the provider's default reasoning effort (no live effort vocabulary to resolve against).`,
-      message: ""
-    }
+    return { kind: "degraded", modelId: requestedId, candidate: openaiCatalogue.namedGptCandidate(requestedId, sourceKind), note: `[openai] the live model catalogue is unavailable${detail != "" ? ` (${detail})` : ""} \u{2014} proceeding with '${requestedId}'.`, message: "" }
   }
   if (reason == "not-in-live-catalogue" || reason == "unparseable-id") {
     const note = shown ? catalogueAdmission.unlistedNote(account.label, requestedId) : null
-    return { kind: "degraded", modelId: requestedId, note: note == null ? "" : `${note} It runs on the provider's default reasoning effort.`, message: "" }
+    return { kind: "degraded", modelId: requestedId, candidate: known ?? openaiCatalogue.namedGptCandidate(requestedId, sourceKind), note: note ?? "", message: "" }
   }
   const qualified = openaiCatalogue.qualifiedGptCandidates(sourceKind).map(c => c.canonicalId)
   const catalogueHint = qualified.length > 0 ? ` The catalogue offers: ${qualified.join(", ")}.` : ""

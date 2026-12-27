@@ -38,10 +38,6 @@ function versionLines(v: reviewContracts.ReviewArtifactVersion, status: string, 
   return lines
 }
 
-function valueOf(text: string): json.Value {
-  return wirecore.parse(text)
-}
-
 function resolveReviewArtifact(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
   const parts = ref.id.split("/")
   const id = parts[0]
@@ -64,7 +60,7 @@ function resolveReviewArtifact(ref: resourceContracts.ParsedRef, ctx: resourceCo
       children.push({ ref: resourceContracts.formatRef("artifact", `${state.id}/v/${v.version}`), title: `v${v.version}`, summary: `${statusOf(state, v.version)} \u{b7} ${dates.iso(v.createdAt)}` })
     }
     children.push({ ref: resourceContracts.formatRef("artifact", `${state.id}/comments`), title: "comments", summary: `${open.length} open of ${state.comments.length}` })
-    return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: state.title, summary: `${state.kind} v${state.latestVersion} \u{b7} ${status} \u{b7} ${open.length} open comment(s)`, version: `v${state.latestVersion}`, mutable: true, text: view.text, page: view.page, structured: valueOf(`{"head":true,"id":${json.stringify(state.id)},"kind":${json.stringify(state.kind)},"status":${json.stringify(status)},"latestVersion":${state.latestVersion}}`), children }, note: "" }
+    return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: state.title, summary: `${state.kind} v${state.latestVersion} \u{b7} ${status} \u{b7} ${open.length} open comment(s)`, version: `v${state.latestVersion}`, mutable: true, text: view.text, page: view.page, structured: wirecore.parse(`{"head":true,"id":${json.stringify(state.id)},"kind":${json.stringify(state.kind)},"status":${json.stringify(status)},"latestVersion":${state.latestVersion}}`), children }, note: "" }
   }
   if (rest[0] == "v") {
     const n = parseInt(rest[1] ?? "") ?? -1
@@ -74,12 +70,12 @@ function resolveReviewArtifact(ref: resourceContracts.ParsedRef, ctx: resourceCo
     }
     const status = statusOf(state, version.version)
     const view = resourceContracts.boundedTextView(versionLines(version, status, ctx.cwd).join("\n"), ref.selectors, 200, false)
-    return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: `${version.title} v${version.version}`, summary: `${version.kind} \u{b7} ${status} \u{2014} immutable`, version: `v${version.version}`, mutable: false, text: view.text, page: view.page, structured: valueOf(json.stringify(version)) }, note: "" }
+    return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: `${version.title} v${version.version}`, summary: `${version.kind} \u{b7} ${status} \u{2014} immutable`, version: `v${version.version}`, mutable: false, text: view.text, page: view.page, structured: wirecore.parse(json.stringify(version)) }, note: "" }
   }
   if (rest[0] == "comments") {
     const lines = state.comments.map(c => `[${c.state}] ${c.id} (${c.author}, v${c.version}, ${c.anchor.t}) ${c.body}${c.resolutionRef ? ` \u{2192} ${c.resolutionRef}` : ""}`)
     const view = resourceContracts.boundedTextView(lines.length > 0 ? lines.join("\n") : "(no comments)", ref.selectors, 200, false)
-    return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: `${state.title} \u{2014} comments`, summary: `${open.length} open of ${state.comments.length}`, mutable: true, text: view.text, page: view.page, structured: valueOf(json.stringify(state.comments)) }, note: "" }
+    return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: `${state.title} \u{2014} comments`, summary: `${open.length} open of ${state.comments.length}`, mutable: true, text: view.text, page: view.page, structured: wirecore.parse(json.stringify(state.comments)) }, note: "" }
   }
   return { state: "absent", resource: null, note: `unknown review-artifact form '${rest.join("/")}' \u{2014} forms: <id> \u{b7} <id>/v/<n> \u{b7} <id>/comments` }
 }
@@ -107,5 +103,5 @@ function resolved(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resou
     return { state: "absent", resource: null, note: `no artifact '${id}' in scope '${scope}' (it may have been pruned \u{2014} the store self-prunes)` }
   }
   const view = resourceContracts.boundedTextView(artifact.content, ref.selectors, 200, false)
-  return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: artifact.meta.name, summary: `${artifact.meta.kind} \u{b7} ${artifact.meta.sizeBytes} bytes \u{b7} sha ${artifact.meta.sha256.slice(0, 12)}`, version: artifact.meta.sha256.slice(0, 12), mutable: false, text: view.text, page: view.page, structured: valueOf(json.stringify(artifact.meta)) }, note: "" }
+  return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: artifact.meta.name, summary: `${artifact.meta.kind} \u{b7} ${artifact.meta.sizeBytes} bytes \u{b7} sha ${artifact.meta.sha256.slice(0, 12)}`, version: artifact.meta.sha256.slice(0, 12), mutable: false, text: view.text, page: view.page, structured: wirecore.parse(json.stringify(artifact.meta)) }, note: "" }
 }

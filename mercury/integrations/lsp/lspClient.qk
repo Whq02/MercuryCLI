@@ -2,96 +2,7 @@ const DEFAULT_GRACEFUL_TIMEOUT_MS = 2000
 const STDERR_TAIL_LINES = 5
 const STDERR_LINE_CHARS = 200
 const STEP_MS = 20
-const READ_REST_MS = 60000
-
-type Inbox = { out: string, err: string, code: int, closed: bool, ticket: int }
-
-let inboxes: Map<int, Inbox> = new Map()
-
-door function attach(child: int) uses shell, clock {
-  if (!inboxes.has(child)) {
-    inboxes.set(child, { out: "", err: "", code: -1, closed: false, ticket: 0 })
-    jobs.kept(spawn reading(child))
-  }
-}
-
-door function arrived(child: int, out: string, err: string, code: int, closed: bool) {
-  const box = inboxes.get(child)
-  if (box == null) {
-    return
-  }
-  inboxes.set(child, { out: box.out + out, err: box.err + err, code: code >= 0 ? code : box.code, closed: box.closed || closed, ticket: 0 })
-  if (box.ticket != 0) {
-    jobs.wake(box.ticket)
-  }
-  rpcMail.nudge("lsp")
-}
-
-door function listenInbox(child: int): int {
-  const box = inboxes.get(child)
-  if (box == null || box.out != "" || box.err != "" || box.code >= 0 || box.closed) {
-    return 0
-  }
-  const ticket = jobs.signal()
-  inboxes.set(child, { ...box, ticket })
-  return ticket
-}
-
-door function takeInbox(child: int): Inbox | null {
-  const box = inboxes.get(child)
-  if (box == null) {
-    return null
-  }
-  if (box.code >= 0 || box.closed) {
-    inboxes.delete(child)
-  } else {
-    inboxes.set(child, { out: "", err: "", code: -1, closed: false, ticket: 0 })
-  }
-  return box
-}
-
-function reading(child: int): int uses shell, clock {
-  while (true) {
-    try {
-      const got = shell.read(child, READ_REST_MS)
-      if (got.code >= 0) {
-        arrived(child, "", "", got.code, false)
-        return 0
-      }
-      arrived(child, got.stdout, got.stderr, -1, false)
-    } catch (e: shell.TimedOut) {
-    } catch (e: shell.Closed) {
-      arrived(child, "", "", -1, true)
-      return 0
-    }
-  }
-  return 0
-}
-
-function fromInbox(mut c: rpcChild.Channel, limitMs: int): rpcChild.Pumped uses shell, clock {
-  let out: rpcChild.Pumped = { frames: rpcChild.frames(c), stderr: "", stdout: "" }
-  if (out.frames.length > 0 || c.ended) {
-    return out
-  }
-  attach(c.child)
-  const ticket = listenInbox(c.child)
-  if (ticket != 0 && limitMs > 0) {
-    clock.wait(ticket, limitMs)
-  }
-  const box = takeInbox(c.child)
-  if (box != null) {
-    rpcChild.feed(c, box.out)
-    rpcChild.keep(c, box.err)
-    out.stderr = box.err
-    if (box.code >= 0) {
-      rpcChild.end(c, box.code, "")
-    } else if (box.closed) {
-      rpcChild.end(c, -1, "")
-    }
-  }
-  out.frames = rpcChild.frames(c)
-  return out
-}
+const LISTING = "project files"
 
 function quoteCommand(command: string, args: string[], cwd: string, fds: string[]): string {
   let opened = ""
@@ -108,7 +19,7 @@ function spawnable(command: string, env: Map<string, string>): bool uses files, 
   return programs.resolveProgramInPath(command, env.get("PATH") ?? "", files.system()) != null
 }
 
-function startClient(mut w: lspServerManager.World, i: int, command: string, args: string[], env: Map<string, string>, cwd: string, fds: string[]) uses files, shell, network fails lspServerManager.LspError {
+function startClient(mut w: lspServerManager.World, i: int, command: string, args: string[], env: Map<string, string>, cwd: string, fds: string[]) uses clock, files, shell, network fails lspServerManager.LspError {
   w.servers[i].startFailed = false
   w.servers[i].startError = ""
   w.servers[i].crashNotified = false
@@ -116,8 +27,16 @@ function startClient(mut w: lspServerManager.World, i: int, command: string, arg
   w.servers[i].replies = new Map()
   w.servers[i].publications = new Map()
   w.servers[i].pullsInFlight = new Map()
+  w.servers[i].asks = new Map()
   w.servers[i].initialized = false
   w.servers[i].quiescent = false
+  w.servers[i].check = projectCheck.blank()
+  w.servers[i].indexing = w.servers[i].config.listsFiles ? [LISTING] : dotnetServer.loads(w.servers[i].config) ? [dotnetServer.LOADED] : []
+  w.servers[i].indexHeardAt = w.servers[i].indexing.length > 0 ? clock.awake() : null
+  w.servers[i].pushed = false
+  w.servers[i].shared = false
+  w.servers[i].pid = 0
+  w.servers[i].ending = ""
   if (!spawnable(command, env)) {
     const message = prompts.lspSpawnFailed(command, "ENOENT")
     w.servers[i].startFailed = true
@@ -127,7 +46,12 @@ function startClient(mut w: lspServerManager.World, i: int, command: string, arg
   }
   const argv = [programs.programPath(command, env), ...args]
   try {
-    if (fds.length == 0) {
+    const joined = fds.length > 0 || w.servers[i].confined || toolExecution.confined() ? null : sharedServer.joined(w.servers[i].config, cwd, argv, env, w.servers[i].rust)
+    if (joined != null) {
+      w.servers[i].channel = joined.channel
+      w.servers[i].pid = joined.pid
+      w.servers[i].shared = true
+    } else if (fds.length == 0) {
       w.servers[i].channel = rpcChild.startProgram(argv, cwd, "length", env, toolExecution.confined())
     } else {
       w.servers[i].channel = rpcChild.start(quoteCommand(command, args, cwd, fds), "length", env, toolExecution.confined())
@@ -142,7 +66,7 @@ function startClient(mut w: lspServerManager.World, i: int, command: string, arg
 }
 
 function connected(s: lspServerManager.Server): bool {
-  return !s.channel.ended && s.channel.child >= 0
+  return !s.channel.ended && (s.shared || s.channel.child >= 0)
 }
 
 function requireConnection(w: lspServerManager.World, i: int) fails lspServerManager.LspError {
@@ -193,7 +117,7 @@ function tail(mut w: lspServerManager.World, i: int, text: string) {
   for (const raw of text.split("\n")) {
     const line = raw.trim()
     if (line != "") {
-      w.servers[i].stderrTail.push(line.slice(0, STDERR_LINE_CHARS))
+      w.servers[i].stderrTail.push(utf8.slice(line, 0, STDERR_LINE_CHARS))
       if (w.servers[i].stderrTail.length > STDERR_TAIL_LINES) {
         w.servers[i].stderrTail = w.servers[i].stderrTail.slice(1)
       }
@@ -209,10 +133,7 @@ function pump(mut w: lspServerManager.World, i: int, limitMs: int): bool uses fi
   }
   let c = w.servers[i].channel
   const held = c.held
-  const wait = limitMs < 1 ? 1 : limitMs
-  const got = c.fd < 0 && c.child >= 0 ? fromInbox(c, limitMs) : rpcChild.pump(c, wait, clock.awake() + wait) catch (e: rpcChild.Overdue) {
-    return false
-  }
+  const got = rpcInbox.glance(c, "lsp", limitMs)
   w.servers[i].channel = c
   if (got.frames.length > 0 || got.stderr != "" || c.held != held) {
     w.servers[i].heardAt = clock.awake()
@@ -233,7 +154,7 @@ function pump(mut w: lspServerManager.World, i: int, limitMs: int): bool uses fi
     dispatch(w, k, m)
   }
   const k = lspServerManager.find(w, name)
-  if (k >= 0 && w.servers[k].channel.ended && !w.servers[k].stopping) {
+  if (k >= 0 && w.servers[k].channel.ended && !w.servers[k].stopping && !lspServerInstance.left(w.servers[k])) {
     exited(w, k)
   }
   return got.frames.length > 0 || got.stderr != "" || c.held > 0 || c.ended
@@ -246,7 +167,7 @@ function exited(mut w: lspServerManager.World, i: int) uses shell, network {
   let c = w.servers[i].channel
   const code = rpcChild.finish(c, 200)
   w.servers[i].channel = c
-  rpcChild.close(c)
+  rpcInbox.close(c)
   w.servers[i].channel = c
   const exitCode = code >= 0 ? code : w.servers[i].channel.code
   w.servers[i].initialized = false
@@ -269,7 +190,7 @@ function dispatch(mut w: lspServerManager.World, i: int, m: json.Value) uses fil
   const id = wirecore.at(m, "id")
   if (method == "") {
     if (id != null && id.kind == "int") {
-      if (!publishedDiagnostics.received(w, i, id, wirecore.at(m, "result"))) {
+      if (!publishedDiagnostics.received(w, i, id, wirecore.at(m, "result")) && !brokenElsewhere.received(w, i, id, m)) {
         w.servers[i].replies.set(String(id), m)
       }
     } else if (id != null && id.kind == "string") {
@@ -281,7 +202,18 @@ function dispatch(mut w: lspServerManager.World, i: int, m: json.Value) uses fil
     answerServer(w, i, m, method, id)
     return
   }
-  if (method == "textDocument/publishDiagnostics" && !w.servers[i].confined) {
+  if (method == sharedServer.ENDED) {
+    const params = wirecore.at(m, "params")
+    w.servers[i].ending = wirecore.text(params, "why")
+    w.servers[i].held = wirecore.number(params, "size")
+    tail(w, i, wirecore.text(params, "errors"))
+    let c = w.servers[i].channel
+    rpcChild.end(c, -1, "")
+    c.code = wirecore.number(params, "code")
+    w.servers[i].channel = c
+  } else if (method == sharedServer.SIZE) {
+    w.servers[i].held = wirecore.number(wirecore.at(m, "params"), "size")
+  } else if (method == "textDocument/publishDiagnostics" && !w.servers[i].confined) {
     publishedDiagnostics.onPublish(w, w.servers[i].name, wirecore.at(m, "params"))
   } else if (method == "experimental/serverStatus" && w.servers[i].rust) {
     const params = wirecore.at(m, "params")
@@ -289,6 +221,45 @@ function dispatch(mut w: lspServerManager.World, i: int, m: json.Value) uses fil
     if (quiescent != null && quiescent.kind == "bool" && quiescent) {
       w.servers[i].quiescent = true
     }
+  } else if (method == dotnetServer.LOADED) {
+    w.servers[i].opening += clock.awake() - (w.servers[i].startedAt ?? clock.awake())
+    projectsRead(w, i, w.servers[i].indexing.filter(each => each != dotnetServer.LOADED))
+  } else if (method == "window/logMessage" && dotnetServer.loads(w.servers[i].config)) {
+    projectsRead(w, i, dotnetServer.readingAfter(w.servers[i].indexing, wirecore.text(wirecore.at(m, "params"), "message")))
+  } else if (method == "$/progress") {
+    progressed(w, i, wirecore.at(m, "params"))
+  } else if (method == "window/logMessage" && w.servers[i].indexing.includes(LISTING)) {
+    w.servers[i].indexHeardAt = clock.awake()
+    if (pyrightLane.saysFilesListed(wirecore.at(m, "params"))) {
+      w.servers[i].indexing = w.servers[i].indexing.filter(each => each != LISTING)
+    }
+  }
+}
+
+function projectsRead(mut w: lspServerManager.World, i: int, open: string[]) uses clock {
+  const waited = w.servers[i].indexing.length > 0
+  w.servers[i].indexing = open
+  w.servers[i].indexHeardAt = clock.awake()
+  if (waited && open.length == 0) {
+    publishedDiagnostics.refreshed(w, i)
+  }
+}
+
+function progressed(mut w: lspServerManager.World, i: int, params: json.Value) uses clock {
+  const raw = wirecore.at(params, "token")
+  const token = raw == null ? "" : raw.kind == "string" ? raw : json.stringify(raw)
+  const value = wirecore.at(params, "value")
+  const kind = wirecore.text(value, "kind")
+  projectCheck.progressed(w, i, token, kind, wirecore.text(value, "title"))
+  const open = w.servers[i].indexing.includes(token)
+  if (kind == "begin" && !open && `${token} ${wirecore.text(value, "title")}`.toLowerCase().includes("index")) {
+    w.servers[i].indexing.push(token)
+    w.servers[i].indexHeardAt = clock.awake()
+    w.servers[i].indexBegan += 1
+  } else if (kind == "end" && open) {
+    w.servers[i].indexing = w.servers[i].indexing.filter(each => each != token)
+  } else if (open) {
+    w.servers[i].indexHeardAt = clock.awake()
   }
 }
 
@@ -309,6 +280,10 @@ function answerServer(mut w: lspServerManager.World, i: int, m: json.Value, meth
     send(w, i, `{"jsonrpc":"2.0","id":${ref},"result":null}`)
     return
   }
+  if (method == "window/workDoneProgress/create") {
+    send(w, i, `{"jsonrpc":"2.0","id":${ref},"result":null}`)
+    return
+  }
   if (method == "workspace/configuration") {
     const params = wirecore.at(m, "params")
     let rows: string[] = []
@@ -317,7 +292,14 @@ function answerServer(mut w: lspServerManager.World, i: int, m: json.Value, meth
         rows.push(builtinServers.TS_SETTINGS)
         continue
       }
-      rows.push(w.servers[i].name == pyrightLane.MERCURY_PYRIGHT_SERVER_NAME || w.servers[i].name == confinedCodeAction.sessionName(pyrightLane.MERCURY_PYRIGHT_SERVER_NAME) ? json.stringify(pyrightLane.pyrightWorkspaceConfiguration(wirecore.text(item, "section"))) : "null")
+      const own = dotnetServer.loads(w.servers[i].config) ? dotnetServer.SETTINGS.get(wirecore.text(item, "section")) : null
+      if (own != null) {
+        rows.push(json.stringify(own))
+        continue
+      }
+      const kind = lspTypes.kindOf(w.servers[i].name, w.servers[i].config)
+      const pyright = [pyrightLane.MERCURY_PYRIGHT_SERVER_NAME, confinedCodeAction.sessionName(pyrightLane.MERCURY_PYRIGHT_SERVER_NAME)].includes(kind)
+      rows.push(pyright ? json.stringify(pyrightLane.pyrightWorkspaceConfiguration(wirecore.text(item, "section"), w.servers[i].config.workspaceFolder)) : "null")
     }
     send(w, i, `{"jsonrpc":"2.0","id":${ref},"result":[${rows.join(",")}]}`)
     return
@@ -349,6 +331,9 @@ function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int): Sto
   let exited: int | null = null
   if (live) {
     const budget = gracefulMs > 0 ? gracefulMs : DEFAULT_GRACEFUL_TIMEOUT_MS
+    if (w.servers[i].shared && w.servers[i].replacing) {
+      send(w, i, sharedServer.note(sharedServer.REPLACE, jsonvalue.map({ within: jsonvalue.number(budget) })))
+    }
     const id = post(w, i, "shutdown", "null")
     const deadline = clock.awake() + budget
     let answered = false
@@ -375,6 +360,8 @@ function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int): Sto
       if (code >= 0) {
         exited = code
       }
+    } else if (k >= 0 && w.servers[k].ending == "replaced" && w.servers[k].channel.code >= 0) {
+      exited = w.servers[k].channel.code
     }
   }
   const k = lspServerManager.find(w, name)
@@ -382,12 +369,14 @@ function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int): Sto
     return null
   }
   let c = w.servers[k].channel
-  rpcChild.close(c)
+  rpcInbox.close(c)
   w.servers[k].channel = c
+  w.servers[k].greeting = -1
   w.servers[k].initialized = false
   w.servers[k].capabilities = null
   w.servers[k].pullRegistrations = []
   w.servers[k].stopping = false
+  w.servers[k].replacing = false
   w.servers[k].replies = new Map()
   if (graceful != "") {
     w.servers[k].startFailed = true

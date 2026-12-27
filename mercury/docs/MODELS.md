@@ -8,7 +8,7 @@ Mercury runs each chat on one model of a provider that you signed in to. This pa
 
 Type `/model` in a chat. A window opens with one group for each provider and one row for each model. Use `↑` and `↓` to select a row. Press `Enter`. The next message uses that model, and the status row shows its name.
 
-To find a model, type a part of its name. The search starts at the first letter. `tab` moves between the search and the rows. `esc` clears the search. The next `esc` closes the window, and the model stays the same.
+To find a model, type a part of its name. Mercury starts to search at the first letter. `tab` moves between your text and the rows. `esc` clears your text. The next `esc` closes the window, and the model stays the same.
 
 ```
 ▾ ANTHROPIC   API key   …-000   15 live
@@ -36,7 +36,7 @@ You can also type the model: `/model opus`, `/model Opus 5.6` or `/model claude-
 
 `Opus 5.6 → claude-opus-5-6   21:23 UTC   saved as your default for new sessions — /model claude-haiku-5-5 switches back to Haiku 5.5`
 
-If no model has the name you typed, the window opens and shows the nearest names: `'opsu' names no listed model (nearest: Opus 5   Opus 5.6   Opus 5.5); pick a row below`.
+If no model has the name that you entered, the window opens and shows the nearest names: `'opsu' names no listed model (nearest: Opus 5   Opus 5.6   Opus 5.5); pick a row below`.
 
 ## Change the default model
 
@@ -61,7 +61,7 @@ A new chat takes the first item of this list that you set:
 | `Opus 5.6`, `Sonnet 5.6` | Latest Claude Opus and Claude Sonnet. `opus` and `sonnet` alone still give 5.5. |
 | `gpt` | Latest GPT model that your account has |
 | `glm`, `kimi`, `deepseek`, `grok`, `muse`, `mistral`, `minimax`, `cohere`, `qwen` | Default model of this provider for your account |
-| `claude-opus-5-6`, `gpt-6.3-astra` | Model with this id |
+| `claude-opus-5-6`, `gpt-6.3-astra` | Model with this identifier |
 | `claude-opus-4-6[1m]` | Opus 4.6 with its 1M context window |
 | `openrouter/<vendor>/<model>`, `huggingface/<org>/<model>` | Model of a gateway |
 | `local/<model>` | Model of a server on your machine, for example Ollama. Read [Local setup](LOCAL-SETUP.md). |
@@ -71,7 +71,7 @@ In a run: `mercury run --model "Opus 5.6" "Check the tests"`.
 
 `mercury models` prints each provider you signed in to, with its models and their effort levels. `mercury models --json` gives the same as JSON.
 
-A new model of your account appears in `/model` without an update. A Claude model that no list has can still run: `mercury run --model claude-...` sends the id, and Anthropic answers if the model exists. To add that id as a row in `/model`, put it in the variable `MERCURY_CUSTOM_MODEL_OPTION`.
+A new model of your account appears in `/model`, and you do not need to update Mercury. A Claude model that no list has can still run: `mercury run --model claude-...` sends the identifier, and Anthropic answers if the model exists. To add that identifier as a row in `/model`, put it in the variable `MERCURY_CUSTOM_MODEL_OPTION`.
 
 ## Change the model in the middle of a chat
 
@@ -94,9 +94,10 @@ The first message after a change costs more, because the new model has no part o
 | `high` | Work with more tests and more checks |
 | `xhigh` | Complex code and long runs |
 | `max` | Work that needs the most reasoning. It takes the most time and tokens. |
+| `persistent` | One goal that takes many hours. Only `gpt-6.3-astra` has it. |
 | `auto` | No saved level |
 
-Mercury saves the level for later chats: `Saved as your default for future sessions.` `/effort auto` deletes the saved level. The chat you are in keeps its level until you choose a different one.
+Mercury saves the level for later chats: `Saved as your default for future sessions.` `/effort auto` deletes the saved level. The chat you are in keeps its level until you choose a different one. Mercury does not save `persistent`: that level is only for the chat you are in.
 
 With no saved level, a chat runs at `high`, and `mercury run` uses the default of the model.
 
@@ -122,7 +123,7 @@ Crewmates use the model of the chat, unless you ask for a different model ([Crew
 
 The side panel shows how full the window is: `ctx 3% 1M`. `/context` shows what uses it. `/model` shows the window of each model.
 
-`~200k` tells you that no source gives the window. Mercury then uses 200,000 tokens. `1.05M pin` is a number from Mercury, before the list of the provider confirms it.
+`~200k` tells you that no source gives the window. Mercury then uses 200,000 tokens. `1.05M pin` is a number from Mercury, before the provider confirms it.
 
 You can give the facts of an unknown model. Put them in `settings.json` in Mercury's home folder (`~/.quicksilver`, or `%LOCALAPPDATA%\Quicksilver` on Windows):
 
@@ -155,24 +156,44 @@ Mercury writes the server into `settings.json` in its home folder. You can also 
 }
 ```
 
-In `/model`, the group is `CUSTOM ENDPOINT   MY BOX (MYBOX)`, and the ids start with `compat/mybox/`. Mercury reads the list of models from the server. If the server has no list, add the names: `"models": ["qwen-test"]`.
+In `/model`, the group is `CUSTOM ENDPOINT   MY BOX (MYBOX)`, and the identifiers start with `compat/mybox/`. Mercury reads the models from the server. If the server gives none, add the names: `"models": ["qwen-test"]`.
 
 - To add or change the key later, type `/logins compat/mybox`. You can also put the key in the variable `MERCURY_COMPAT_<NAME>_API_KEY`, with `MYBOX` as the name here.
 - To send more headers, add `"headers": { "x-team": "blue" }`.
 - If the server has only the Responses API, add `"dialect": "responses"`.
 - Mercury reads `compatProvider` from your own settings, not from the settings of a project.
 
-To use a server without settings, set `MERCURY_COMPAT_BASE_URL` and `MERCURY_COMPAT_MODELS`. The id is then `compat/<model>`.
+To use a server without settings, set `MERCURY_COMPAT_BASE_URL` and `MERCURY_COMPAT_MODELS`. The identifier is then `compat/<model>`.
 
-If the server does not answer, the status row says `reconnecting — reconnect 1 of 23 after network unreachable (connection refused)`. Start the server, or press `esc` to stop.
+If you or your team made the certificate of an `https` server, put its path in the variable `NODE_EXTRA_CA_CERTS`. Then start Mercury again.
+
+If the server does not answer, the status row says `reconnecting — reconnect 1 after network unreachable (connection refused)`. Start the server, or press `esc` to stop.
 
 ## Why a long pause costs more: the prompt cache
 
-A provider keeps the start of your conversation for a short time. During that time, the old text costs only a small part of its price with each message. After a long pause, the next message costs the full price for all of it.
+A provider keeps the first part of your conversation for a short time. During that time, the old text costs only a small part of its price with each message. After a long pause, the next message costs the full price for all of it.
 
-Anthropic keeps the conversation for 5 minutes, and the tools and instructions for 1 hour. `/caching` shows the times and prices of each provider. You cannot change values there.
+Anthropic keeps the tools, the instructions and the conversation for 5 minutes or for 1 hour. Mercury compares the two with the times between your messages and between your chats, and uses the one that costs less. `/caching` shows the times and prices of each provider. You cannot change values there.
 
-You can set one time, for GPT-5.6 and later with an OpenAI API key: `routing.openai.promptCacheTtl`. `12h` is the default. `30m` has a lower price, but the cache then ends after 30 minutes.
+For GPT-5.6 and later with an OpenAI API key, Mercury compares 30 minutes and 12 hours in the same way for the tools and instructions. You can set the time with `routing.openai.promptCacheTtl`: `30m` or `12h`.
+
+## What each step sends to Claude
+
+With a Claude model, Mercury sends the full conversation one time. Each later step sends only what is new. For this, Anthropic keeps the conversation in memory. The data is encrypted and does not go to a disk. Anthropic deletes it one hour after the last use, or earlier.
+
+Anthropic does not include this in zero data retention. If your organization has zero data retention, write this in your settings:
+
+```json
+{ "routing": { "anthropic": { "messageThreads": false } } }
+```
+
+Each step then sends the full conversation. Your administrator can write the same key for all users of a computer. The variable `MERCURY_MESSAGE_THREADS=0` does the same.
+
+## One open connection for each chat
+
+With an OpenAI API key, a ChatGPT plan or an xAI API key, Mercury keeps one connection open for each chat. Each step then sends only its new text, so the answer starts earlier. The price does not change. If the connection ends, Mercury opens a new one and sends the full chat again.
+
+If your network does not permit this connection, Mercury sends each request separately. To always send separate requests, set `routing.webSocket` to `false`.
 
 ## Choose who can answer on OpenRouter
 
@@ -192,7 +213,7 @@ Mercury never uses a different provider in place of the one you chose. It stops 
 | `Prompt is too long` | Type `/compact` or `/clear`, or choose a model with a larger window. |
 | `has no configured endpoint in compatProvider` | Correct the name after `compat/`, or add it to your settings. |
 | `no local server lists this model` | Start the local server, then open `/model` again. |
-| `Unrecognised effort level` | Use `low`, `medium`, `high`, `xhigh` or `max`. |
+| `Unrecognised effort level` | Use `low`, `medium`, `high`, `xhigh` or `max`. With `gpt-6.3-astra`, you can also use `persistent`. |
 
 ## Search the web
 

@@ -29,19 +29,19 @@ function pinnedView(pins: mnemeUsage.PinRecord[], live: Map<int, Loaded>): Loade
     if (row == null) {
       continue
     }
-    out.push({ pin, entry: row.entry, slug: row.slug })
+    out.push({ pin, entry: pin.asked ?? false ? mnemeStore.asSaid(row.entry) : row.entry, slug: row.slug })
   }
   return out
 }
 
 function clipLine(text: string, cap: int): string {
   const one = text.split("\n").map(part => part.trim()).filter(part => part != "").join(" ").trim()
-  return one.length > cap ? `${one.slice(0, cap - 1)}\u{2026}` : one
+  return utf8.clip(one, cap)
 }
 
 function pinnedLine(entry: mnemeTopicDocs.MnemeEntry, pin: mnemeUsage.PinRecord): string {
   const asked = pin.asked ?? false
-  return `- ${memoryEvidence.pinGrade(asked)} ${entry.text} <seq=${entry.seq}${asked ? ", asked for by the user" : ""}>`
+  return `- ${memoryEvidence.pinGrade(asked)} ${mnemeTopicDocs.hung(entry.text)} <${entry.seq == 0 ? `pending:${entry.time}` : `seq=${entry.seq}`}${asked ? ", asked for by the user" : ""}>`
 }
 
 function indexLines(topics: mnemeTopicDocs.MnemeTopicDoc[]): IndexLine[] {
@@ -79,7 +79,7 @@ function slugged(text: string): string {
   return out
 }
 
-type Library = { dir: string, topics: mnemeTopicDocs.MnemeTopicDoc[], archives: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.PinRecord[] }
+type Library = { dir: string, topics: mnemeTopicDocs.MnemeTopicDoc[], archives: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.PinRecord[], waiting: Loaded[] }
 
 function factsIn(docs: mnemeTopicDocs.MnemeTopicDoc[]): int {
   let n = 0
@@ -90,7 +90,31 @@ function factsIn(docs: mnemeTopicDocs.MnemeTopicDoc[]): int {
 }
 
 function libraryOf(dir: string): Library uses files {
-  return { dir, topics: mnemeLibrary.listTopicDocs(dir), archives: mnemeLibrary.listArchiveDocs(dir), pins: mnemeUsage.readPins(dir) }
+  const topics = mnemeLibrary.listTopicDocs(dir)
+  const archives = mnemeLibrary.listArchiveDocs(dir)
+  return { dir, topics, archives, pins: mnemeUsage.following(mnemeUsage.readPins(dir), topics.concat(archives)), waiting: waitingRules(dir) }
+}
+
+function waitingRules(dir: string): Loaded[] uses files {
+  let out: Loaded[] = []
+  for (const each of mnemeBuffer.pendingRows(dir)) {
+    if (!(each.pin ?? false)) {
+      continue
+    }
+    const row = mnemeStore.ruleRow(each)
+    let pin: mnemeUsage.PinRecord = { seq: 0, at: row.ts, asked: row.asked ?? false }
+    const applies = row.applicability
+    if (applies != null) {
+      pin.applicability = applies
+    }
+    out.push({ pin, entry: { text: row.text, seq: 0, time: row.ts, source: row.source }, slug: "" })
+  }
+  return out
+}
+
+function forRole(pin: mnemeUsage.PinRecord, role: string): bool {
+  const scoped = pin.applicability?.role
+  return scoped == null || scoped == role
 }
 
 type Rendered = { text: string, status: PinnedStatus }
@@ -105,16 +129,10 @@ function renderFrontPage(libraries: Library[], limit: int, role: string, now: in
   for (const library of libraries) {
     topics = topics.concat(library.topics)
     archives = archives.concat(library.archives)
-    pinCount += library.pins.length
-    view = view.concat(pinnedView(library.pins.filter(pin => {
-      const applies = pin.applicability
-      if (applies == null) {
-        return true
-      }
-      const scoped = applies.role
-      return scoped == null || scoped == role
-    }), liveEntryIndex(library.topics)))
-    if (!named && factsIn(library.topics) + factsIn(library.archives) + library.pins.length > 0) {
+    const pins = library.pins.length + library.waiting.length
+    pinCount += pins
+    view = view.concat(pinnedView(library.pins.filter(pin => forRole(pin, role)), liveEntryIndex(library.topics)), library.waiting.filter(rule => forRole(rule.pin, role)))
+    if (!named && factsIn(library.topics) + factsIn(library.archives) + pins > 0) {
       dir = library.dir
       named = true
     }
@@ -123,11 +141,11 @@ function renderFrontPage(libraries: Library[], limit: int, role: string, now: in
   const archivedFacts = factsIn(archives)
   let used = 0
   for (const row of view) {
-    used += mnemeTopicDocs.utf16Length(pinnedLine(row.entry, row.pin)) + 1
+    used += utf8.count(pinnedLine(row.entry, row.pin)) + 1
   }
-  const status: PinnedStatus = { pinned: view.length, used, limit, over: used > limit, loaded: view.map(row => row.entry.seq), asked: view.filter(row => row.pin.asked ?? false).map(row => row.entry.seq), renderedAt: dates.iso(now) }
+  const status: PinnedStatus = { pinned: view.length, used, limit, over: used > limit, loaded: view.map(row => row.entry.seq).filter(seq => seq > 0), asked: view.filter(row => row.pin.asked ?? false).map(row => row.entry.seq).filter(seq => seq > 0), renderedAt: dates.iso(now) }
   if (factCount + archivedFacts + pinCount == 0) {
-    return { text: prompts.emptyMemoryPage(dir), status }
+    return { text: prompts.EMPTY_MEMORY_PAGE, status }
   }
   let lines: string[] = ["# Memory", prompts.memoryPageIntro(dir), "", prompts.memoryRecallModeLine(embedModels.memoryRecallModeWords()), prompts.MEMORY_EVIDENCE_CONTRACT, "", "## Index"]
   const index = indexLines(topics)
@@ -160,15 +178,15 @@ function renderFrontPage(libraries: Library[], limit: int, role: string, now: in
 function globalPinLines(own: string[]): string[] uses files, shell {
   let lines: string[] = []
   let bases: string[] = []
-  const ours = mnemePaths.getMemoryBaseDir()
+  const ours = settings.home()
   if (ours != null) {
     bases.push(ours)
   }
-  const today = envUtils.getMercuryHome()
+  const today = settings.home()
   if (today != null && !bases.includes(today)) {
     bases.push(today)
   }
-  const style = gitRoot.style()
+  const style = filesPath.style()
   for (const base of bases) {
     const projects = paths.join(style, base, "projects")
     const entries = files.list(projects) catch {
@@ -188,9 +206,9 @@ function globalPinLines(own: string[]): string[] uses files, shell {
       if (pins.length == 0) {
         continue
       }
-      const live = liveEntryIndex(mnemeLibrary.listTopicDocs(library).concat(mnemeLibrary.listArchiveDocs(library)))
-      for (const row of pinnedView(pins, live)) {
-        lines.push(`- ${memoryEvidence.pinGrade(row.pin.asked ?? false)} ${row.entry.text} [source library: ${library}; seq:${row.entry.seq}; scope:global]`)
+      const docs = mnemeLibrary.listTopicDocs(library).concat(mnemeLibrary.listArchiveDocs(library))
+      for (const row of pinnedView(mnemeUsage.following(pins, docs), liveEntryIndex(docs))) {
+        lines.push(`- ${memoryEvidence.pinGrade(row.pin.asked ?? false)} ${mnemeTopicDocs.hung(row.entry.text)} [source library: ${library}; seq:${row.entry.seq}; scope:global]`)
       }
     }
   }
@@ -202,6 +220,13 @@ function forReader(page: string, verbs: string): string {
     return page
   }
   return page.split(` ${prompts.MEMORY_WRITE_VERBS_SENTENCE}`).join("").split(prompts.MEMORY_EMPTY_INDEX_LINE).join(prompts.MEMORY_EMPTY_INDEX_LINE_READ_ONLY).split(prompts.MEMORY_EMPTY_PAGE_WRITE_WORDS).join("")
+}
+
+function pinnedLines(role: string): string[] uses files, shell {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return []
+  }
+  return mnemePaths.libraryDirs().map(libraryOf).flatMap(library => pinnedView(library.pins.filter(pin => forRole(pin, role)), liveEntryIndex(library.topics)).concat(library.waiting.filter(rule => forRole(rule.pin, role)))).map(row => pinnedLine(row.entry, row.pin))
 }
 
 function loadMemoryPrompt(verbs: string, role: string): string | null uses files, shell {
@@ -224,8 +249,18 @@ function loadMemoryPrompt(verbs: string, role: string): string | null uses files
   return forReader(parts.concat(global).join("\n"), verbs)
 }
 
+function untoldUnreadLines(): string[] uses files, shell {
+  if (!mnemeUnread.someUntold()) {
+    return []
+  }
+  for (const dir of mnemePaths.libraryDirs()) {
+    libraryOf(dir)
+  }
+  return mnemeUnread.takeUntold()
+}
+
 function pinnedStatusPath(dir: string): string uses files {
-  return paths.join(gitRoot.style(), dir, PINNED_STATUS_FILE)
+  return paths.join(filesPath.style(), dir, PINNED_STATUS_FILE)
 }
 
 function readPinnedStatus(dir: string): PinnedStatus | null uses files {
@@ -249,7 +284,7 @@ function readPinnedStatus(dir: string): PinnedStatus | null uses files {
 }
 
 function frontPagePath(dir: string): string uses files {
-  return paths.join(gitRoot.style(), dir, "front-page.md")
+  return paths.join(filesPath.style(), dir, "front-page.md")
 }
 
 function readFrontPage(dir: string): string | null uses files fails files.Denied {
@@ -262,10 +297,7 @@ function readFrontPage(dir: string): string | null uses files fails files.Denied
 
 function publishFrontPage(dir: string, now: int): PinnedStatus | null uses files, shell, clock, random {
   const rendered = renderFrontPage([libraryOf(dir)], mnemeUsage.pinnedTextLimit(), "main", now)
-  if (!mnemeLibrary.publishLibraryFile(frontPagePath(dir), rendered.text)) {
-    return null
-  }
-  if (!mnemeLibrary.publishLibraryFile(pinnedStatusPath(dir), json.stringify(rendered.status, null, 1))) {
+  if (!mnemeLibrary.remade(frontPagePath(dir), rendered.text) || !mnemeLibrary.remade(pinnedStatusPath(dir), json.stringify(rendered.status, null, 1))) {
     return null
   }
   return rendered.status

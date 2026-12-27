@@ -16,7 +16,6 @@ type VitalsSnapshots = {
 
 const TRANSCRIPT_DEBOUNCE_MS = 500
 const HEARTBEAT_MS = 15000
-const STALE_MS = 5000
 
 let snapshots: VitalsSnapshots = { sessions: { state: "unavailable", rows: [] }, tasks: [], fleet: { state: "off", crew: null, conflicts: 0, drifting: 0 }, fleetFull: null, trace: null, refreshedAt: 0, version: 0 }
 let pokedAt = 0
@@ -27,13 +26,6 @@ door function getVitals(): VitalsSnapshots {
 }
 
 let vitalsWaiting = 0
-
-door function pokeVitals(now: int) {
-  if (pokedAt == 0) {
-    pokedAt = now
-    rouse()
-  }
-}
 
 door function listen(): int {
   vitalsWaiting = jobs.signal()
@@ -57,19 +49,19 @@ function certMoves(folder: string, mine: int): int uses files, clock, screen {
   }
   rouse()
   while (chat.stays(mine)) {
-    const changed = files.changes(watch, STALE_MS) catch {
+    const changed = chat.folderChanges(mine, watch) catch {
       return 0
     }
     if (changed.length > 0) {
       rouse()
     }
   }
-  files.unwatch(watch) catch {}
+  files.unwatch(watch)
   return 0
 }
 
 door function watchCert(path: string, mine: int) uses files, shell, clock, screen {
-  jobs.kept(spawn certMoves(paths.dirname(gitRoot.style(), path), mine))
+  jobs.kept(spawn certMoves(paths.dirname(filesPath.style(), path), mine))
 }
 
 door function due(now: int): bool {

@@ -1,4 +1,3 @@
-const SELECT_LANE_EXTS = [".js", ".jsx", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx"]
 const GLOB_EXTENSION = regex.compile("(\\.[A-Za-z0-9]+)\\z", "")
 
 type Ran = { result: string, modelText?: string, outcome: dialog.ToolEffectOutcome, changedPaths: string[] | null, previewId: string, changeView: json.Value }
@@ -91,7 +90,13 @@ function transformFrom(input: StructureTool.Input): structureContracts.Structure
 }
 
 function describeQueryResult(r: structureContracts.StructureQueryResult): ideResult.Note {
-  const head = `${r.id}: ${r.matches.length} match(es) \u{b7} parsed ${r.parsed}/${r.scanned} scanned \u{b7} ${r.elapsedMs}ms`
+  let head = ideResult.verbatim(`${r.id}: ${r.matches.length} match(es) \u{b7} parsed ${r.parsed}/${r.scanned} scanned \u{b7} ${r.elapsedMs}ms`)
+  if (r.truncated) {
+    head = ideResult.join(head, " \u{b7} ", ideStructureWords.TRUNCATED)
+  }
+  if (r.skippedDenied > 0) {
+    head = ideResult.join(head, " \u{b7} ", ideAstText.astSkippedDenied(r.skippedDenied))
+  }
   let lines: string[] = []
   for (const m of r.matches.slice(0, 30)) {
     lines.push(`  ${m.id} ${m.file}:${m.range.startLine}:${m.range.startCol} [${m.kind}] ${m.context}`)
@@ -99,14 +104,14 @@ function describeQueryResult(r: structureContracts.StructureQueryResult): ideRes
   if (r.matches.length > 30) {
     lines.push(`  \u{2026} +${r.matches.length - 30} more (mercury://structure/query/${r.id})`)
   }
-  for (const f of r.parseFailures) {
+  for (const f of r.parseFailures.slice(0, 10)) {
     lines.push(`  PARSE-FAIL ${f.file}: ${f.message}`)
   }
+  if (r.parseFailures.length > 10) {
+    lines.push(`  \u{2026} +${r.parseFailures.length - 10} more PARSE-FAIL (mercury://structure/query/${r.id})`)
+  }
   lines.push(`record: mercury://structure/query/${r.id}`)
-  const tail = "\n" + lines.join("\n")
-  if (!r.truncated) return ideResult.verbatim(head + tail)
-  const prefix = head + " \u{b7} "
-  return { today: prefix + ideStructureWords.TRUNCATED.today + tail, text: prefix + ideStructureWords.TRUNCATED.text + tail }
+  return ideResult.join(head, "\n", ideResult.verbatim(lines.join("\n")))
 }
 
 function runOp(input: StructureTool.Input, owner: string, root: string, use: tool.Use): Ran uses files, shell, network, clock, random, screen, secrets fails tools.Refused {
@@ -272,7 +277,7 @@ function validateInput(input: StructureTool.Input, offered: string[]): tool.Vali
     let foreign = 0
     for (const glob of globs) {
       const found = regex.find(GLOB_EXTENSION, glob, 0)
-      if (found == null || SELECT_LANE_EXTS.includes(glob.slice(found.start, found.end).toLowerCase())) {
+      if (found == null || tsFacility.SOURCE_EXTENSIONS.includes(glob.slice(found.start, found.end).toLowerCase())) {
         continue
       }
       foreign += 1

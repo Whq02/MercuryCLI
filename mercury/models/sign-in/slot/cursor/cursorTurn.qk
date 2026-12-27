@@ -112,7 +112,7 @@ function opened(request: dialog.Request, chat: json.Value, given: Map<string, st
   headers.set("x-request-id", requestId)
   headers.set("x-cursor-streaming", "true")
   headers.set("x-cursor-agent-allowed-tools", ALLOWED_TOOLS)
-  let turn: Turn = { key, kept, built, reader: cursorDispatch.serverReader(built.context, built.blobs), frames: cursorFrames.frameReader(), headers, owner: cursorProto.join([cursorProto.message(2, cursorProto.text(1, requestId))]), next: 0, queue: [], flying: [], beatAt: null, closed: false, fault: null, finished: false, text: [], thinking: [] }
+  let turn: Turn = { key, kept, built, reader: cursorDispatch.serverReader(built.context, built.blobs), frames: cursorFrames.frameReader(), headers, owner: cursorProto.join([protobuf.message(2, cursorProto.text(1, requestId))]), next: 0, queue: [], flying: [], beatAt: null, closed: false, fault: null, finished: false, text: [], thinking: [] }
   write(turn, built.request)
   return { turn, payload: cursorFrames.framed(cursorProto.text(1, requestId)), headers, fault: null }
 }
@@ -131,7 +131,7 @@ function pump(mut t: Turn, now: clock.Mark) uses network {
     t.beatAt = now
   } else if (now - beatAt >= HEARTBEAT_MS) {
     t.beatAt = now
-    write(t, cursorProto.message(7, ""))
+    write(t, protobuf.message(7, ""))
   }
   let still: int[] = []
   for (const token of t.flying) {
@@ -151,7 +151,7 @@ function pump(mut t: Turn, now: clock.Mark) uses network {
     const append = t.queue[0]
     t.queue = t.queue.slice(1)
     const limitMs = APPEND_BASE_MS + (append.data.length + APPEND_BYTES_PER_SECOND - 1) / APPEND_BYTES_PER_SECOND * 1000
-    t.flying.push(posted(`${cursorIdentity.API}${cursorIdentity.APPEND_ROUTE}`, headers, cursorProto.join([t.owner, cursorProto.uint(3, append.seqno), cursorProto.bytes(4, append.data)]), limitMs))
+    t.flying.push(posted(`${cursorIdentity.API}${cursorIdentity.APPEND_ROUTE}`, headers, cursorProto.join([t.owner, protobuf.varint(3, append.seqno), protobuf.message(4, append.data)]), limitMs))
   }
 }
 

@@ -12,7 +12,7 @@ The programs of one chat share their variables. The agent can read a large file 
 
 ## Python and JavaScript
 
-- **JavaScript** needs nothing. Node is in the installation of Mercury.
+- **JavaScript** needs nothing. Mercury has its own Node.
 - **Python** needs nothing. Mercury uses the virtual environment that is active in your terminal. If none is active, it uses the folder `.venv` of your project, then the `python3` of your computer. If your computer has no Python, or a version before 3.10, Mercury uses its own. If a package is missing, tell the agent to install it.
 
 `mercury health` shows both in the row `Eval languages`.

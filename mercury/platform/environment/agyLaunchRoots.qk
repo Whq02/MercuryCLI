@@ -12,7 +12,7 @@ door function hold(roots: AgyLaunchRoots): AgyLaunchRoots {
   if (frozen == null) {
     frozen = roots
   }
-  return frozen ?? roots
+  return frozen
 }
 
 function agyLaunchPath(path: string): string uses files, shell {
@@ -56,16 +56,4 @@ function readRoots(): AgyLaunchRoots uses files, shell {
 
 function agyLaunchRoots(): AgyLaunchRoots uses files, shell {
   return held() ?? hold(readRoots())
-}
-
-function stampAgyLaunchRoots(mut env: Map<string, string>) uses files, shell {
-  const roots = agyLaunchRoots()
-  let fields: Map<string, json.Value> = new Map()
-  fields.set("path", roots.path)
-  fields.set("home", roots.home)
-  if (roots.localAppData != null) {
-    fields.set("localAppData", roots.localAppData)
-  }
-  flagRegistry.stampFlagOnEnv(env, "MERCURY_AGY_LAUNCH_ROOTS", json.stringify({ kind: "map", map: fields }))
-  envStamps.stampSpawnReceipt(env, [ROOTS_ENV])
 }

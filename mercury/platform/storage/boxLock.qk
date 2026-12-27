@@ -14,7 +14,7 @@ type BoxLockWaiter = { label: string, waitedS: int }
 
 type BoxLockState = { dir: string, holders: BoxLockHolder[], waiters: BoxLockWaiter[] }
 
-type BoxMemory = { availableMb: int, totalMb: int, read: processes.AvailableMemoryReader, sampledAtMs: int }
+type BoxMemory = { availableMb: int, totalMb: int, sampledAtMs: int }
 
 type BoxLoadReading = { cores: int, loadPerCore: float | null, memory: BoxMemory }
 
@@ -130,6 +130,8 @@ function readBoxLockState(dir: string, now: int): BoxLockState | null uses files
     let label = ""
     let ageS = 0
     try {
+      const stamp = regex.find(TICKET_STAMP, ticket.name, 0)
+      const arrivedAtMs = stamp == null ? files.stat(path).modified / 1000000 : int(ticket.name.slice(0, stamp.end - 7)) ?? 0
       label = files.read(path).trim()
       if (label == "") {
         const plain = ticket.name.slice(0, ticket.name.length - ".ticket".length)
@@ -139,8 +141,6 @@ function readBoxLockState(dir: string, now: int): BoxLockState | null uses files
         }
         label = digits > 0 && plain[digits] == "-" ? plain.slice(digits + 1) : plain
       }
-      const stamp = regex.find(TICKET_STAMP, ticket.name, 0)
-      const arrivedAtMs = stamp == null ? files.stat(path).modified / 1000000 : int(ticket.name.slice(0, stamp.end - 7)) ?? 0
       const waited = now - arrivedAtMs
       ageS = waited <= 0 ? 0 : (waited + 500) / 1000
     } catch (e: NotFound) {
@@ -153,30 +153,14 @@ function readBoxLockState(dir: string, now: int): BoxLockState | null uses files
   return { dir, holders, waiters }
 }
 
-function boxLoadReading(now: int): BoxLoadReading uses files, shell, clock {
-  const cores = max(1, processes.logicalCores())
-  const load1 = processes.loadAverageSupported() ? processes.loadAverageOne() : null
-  const last = capacityCheck.lastMemorySample(now)
-  const sample = last?.sample ?? capacityCheck.runtimeMemorySample()
-  let loadPerCore: float | null = null
-  if (load1 != null) {
-    const hundredths: float = Math.round(load1 / cores * 100.0)
-    loadPerCore = hundredths / 100.0
-  }
+function boxLoadReading(now: int): BoxLoadReading uses shell {
+  const machine = shell.machine()
+  const load = machine.load
   return {
-    cores,
-    loadPerCore,
-    memory: { availableMb: (sample.availableBytes + 524288) / 1048576, totalMb: (sample.totalBytes + 524288) / 1048576, read: sample.read, sampledAtMs: last?.sampledAt ?? now },
+    cores: machine.cores,
+    loadPerCore: load == null ? null : Math.round(load / machine.cores * 100.0) / 100.0,
+    memory: { availableMb: (machine.free + 524288) / 1048576, totalMb: (machine.memory + 524288) / 1048576, sampledAtMs: now }
   }
-}
-
-function refreshBoxReading() uses files, shell, clock {
-  capacityCheck.refreshMemorySample()
-}
-
-function commandNamesBoxLock(command: string): bool {
-  const words = commandWords(command)
-  return words != null && boxLockScriptOf(words) != null
 }
 
 function boxReading(): BoxReadingV1 uses files, shell, clock {

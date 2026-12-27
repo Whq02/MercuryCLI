@@ -1,0 +1,379 @@
+const SCAN_BYTES = 4194304
+const SCAN_CARRY = 1024
+const NAME_BYTES = 300
+const SHOT = regex.compile("(?:screenshot: |[Ii]mage(?: is at |: ))[^\"\\n]{0,600}?(browser-shots|desktop-shots)[/\\\\]+([0-9]+-[A-Za-z0-9_-]+\\.png)", "")
+const LINE = regex.compile("^\"commandUuid\":\"([^\"]+)\"", "")
+const ASKED = regex.compile("\"toolUseId\":\"([^\"]+)\"", "")
+const STAGED = regex.compile("^[0-9a-f]{64}$", "")
+const NAMED = regex.compile("(browser-shots|desktop-shots|[0-9a-f]{8}-[0-9a-f-]{27}[/\\\\]+(?:tool-results|tasks))[/\\\\]+([A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*)", "")
+const SLASHES = regex.compile("[/\\\\]+", "")
+const NAMED_FOLDERS = ["tool-results", "tasks"]
+const NAMED_MARKS = ["-shots", "tool-results", "tasks/", "tasks\\"]
+const KEYED = ["sessions", "file-history", "image-cache", "tasks", "session-env", "copyedit/sessions", "debug", "daemon/session-asks", "daemon/session-facts", "daemon/session-live", "daemon/session-progress", "daemon/session-tail"]
+
+type Trace = { chat: string, store: string, staged: string[], shots: string[], asked: string[], named: Set<string>, births: string[], kin: string[] }
+
+type Change = { asked: string, places: string[] }
+
+type Sought = { staged: Set<string>, asked: string[], kin: Map<string, recordKin.Kin> }
+
+function idOf(name: string): string {
+  return name.split(".")[0]
+}
+
+function changesIn(home: string): Change[] uses files {
+  const folder = filesPath.join(home, "changesets")
+  const journal = filesPath.join(folder, "journal")
+  let changes: Change[] = []
+  for (const entry of quietly.entries(journal)) {
+    const text = files.read(filesPath.join(journal, entry.name)) catch {
+      continue
+    }
+    const row = wirecore.parse(text)
+    const owner = wirecore.text(row, "ownerKey")
+    const bundle = paths.basename("posix", wirecore.text(row, "bundleDir"))
+    if (owner.startsWith("rewind:") && bundle != "" && ["committed", "compensated"].includes(wirecore.text(row, "state"))) {
+      changes.push({ asked: owner.slice(7), places: [filesPath.join(filesPath.join(folder, "bundles"), bundle), filesPath.join(journal, entry.name)] })
+    }
+  }
+  return changes
+}
+
+function sought(home: string): Sought uses files {
+  let staged: Set<string> = new Set()
+  for (const entry of quietly.entries(filesPath.join(home, "image-cache"))) {
+    if (regex.test(STAGED, entry.name)) {
+      staged.add(entry.name)
+    }
+  }
+  let asked: string[] = []
+  for (const entry of quietly.entries(filesPath.join(home, "interview"))) {
+    const text = files.read(filesPath.join(filesPath.join(home, "interview"), entry.name)) catch {
+      continue
+    }
+    for (const m of regex.all(ASKED, text)) {
+      asked.push(regex.group(m, text, 1) ?? "")
+    }
+  }
+  for (const change of changesIn(home)) {
+    asked.push(change.asked)
+  }
+  return { staged, asked, kin: new Map() }
+}
+
+function recordsOf(store: string, sessionId: string): string[] uses files {
+  let records: string[] = []
+  let folders: string[] = []
+  for (const entry of quietly.entries(store)) {
+    if (idOf(entry.name) != sessionId) {
+      continue
+    }
+    if (entry.kind == "folder") {
+      folders.push(filesPath.join(store, entry.name))
+    } else if (entry.kind == "file" && entry.name.includes(".jsonl")) {
+      records.push(filesPath.join(store, entry.name))
+    }
+  }
+  while (folders.length > 0) {
+    const folder = folders.pop() ?? ""
+    for (const entry of quietly.entries(folder)) {
+      if (entry.kind == "folder") {
+        folders.push(filesPath.join(folder, entry.name))
+      } else if (entry.kind == "file" && entry.name.includes(".jsonl")) {
+        records.push(filesPath.join(folder, entry.name))
+      }
+    }
+  }
+  return records
+}
+
+function scanned(store: string, sessionId: string, visit: (text: string) => void): bool uses files {
+  for (const record of recordsOf(store, sessionId)) {
+    let from = 0
+    let carry = ""
+    while (true) {
+      const piece = files.part(record, from, SCAN_BYTES) catch {
+        files.NotFound => break
+        files.Denied => return false
+      }
+      if (piece == "") {
+        break
+      }
+      from += piece.length
+      const text = carry + piece
+      visit(text)
+      carry = text.slice(max(0, text.length - SCAN_CARRY))
+    }
+  }
+  return true
+}
+
+function around(text: string, mark: string, before: int): string[] {
+  let found: string[] = []
+  let place = text.indexOf(mark)
+  while (place >= 0) {
+    found.push(text.slice(max(0, place - before), min(text.length, place + NAME_BYTES)))
+    place = text.indexOf(mark, place + mark.length)
+  }
+  return found
+}
+
+function namesIn(text: string): string[] {
+  return NAMED_MARKS.flatMap(mark => around(text, mark, 48)).flatMap(near => regex.all(NAMED, near).map(m => `${regex.replace(SLASHES, regex.group(m, near, 1) ?? "", "/")}/${regex.group(m, near, 2) ?? ""}`))
+}
+
+function traced(store: string, sessionId: string, mut given: Sought): Trace uses files {
+  let trace: Trace = { chat: sessionId, store, staged: [], shots: [], asked: [], named: new Set(), births: [], kin: [] }
+  scanned(store, sessionId, text => {
+    for (const name of namesIn(text)) {
+      trace.named.add(name)
+    }
+    for (const near of around(text, "-shots", 640)) {
+      for (const m of regex.all(SHOT, near)) {
+        trace.shots.push(`${regex.group(m, near, 1) ?? ""}/${regex.group(m, near, 2) ?? ""}`)
+      }
+    }
+    for (const near of given.staged.size > 0 ? around(text, "\"commandUuid\":\"", 0) : []) {
+      for (const m of regex.all(LINE, near)) {
+        const folder = hash.sha256Hex(regex.group(m, near, 1) ?? "")
+        if (given.staged.has(folder)) {
+          trace.staged.push(folder)
+        }
+      }
+    }
+    for (const id of given.asked) {
+      if (text.includes(id) && !trace.asked.includes(id)) {
+        trace.asked.push(id)
+      }
+    }
+  })
+  if (trace.named.size == 0) {
+    return trace
+  }
+  const kin = given.kin.get(store) ?? recordKin.kinIn(store)
+  given.kin.set(store, kin)
+  trace.births = recordKin.birthsOf(filesPath.join(store, `${sessionId}.jsonl`))
+  trace.kin = recordKin.kinOf(kin, trace.births, sessionId)
+  return trace
+}
+
+function namedByOthers(traces: Trace[], gone: Map<string, bool>): Set<string> uses files {
+  let named: Set<string> = new Set()
+  let read: Map<string, bool> = new Map()
+  for (const trace of traces) {
+    for (const chat of trace.kin) {
+      if (gone.has(chat)) {
+        continue
+      }
+      const whole = read.get(chat) ?? scanned(trace.store, chat, text => {
+        for (const name of namesIn(text)) {
+          named.add(name)
+        }
+      })
+      read.set(chat, whole)
+      for (const name of whole ? [] : trace.named.keys()) {
+        named.add(name)
+      }
+    }
+  }
+  return named
+}
+
+function twins(home: string, gone: Map<string, bool>): string[] uses files, shell {
+  const root = filesPath.join(home, "image-cache")
+  let mine: [int, string][] = []
+  for (const entry of quietly.entries(root)) {
+    for (const picture of gone.has(entry.name) ? quietly.entries(filesPath.join(root, entry.name)) : []) {
+      const bytes = files.read(filesPath.join(filesPath.join(root, entry.name), picture.name)) catch {
+        continue
+      }
+      mine.push([bytes.length, hash.sha256Hex(bytes)])
+    }
+  }
+  if (mine.length == 0) {
+    return []
+  }
+  const chats = retentionSweep.chatRecords()
+  if (chats == null) {
+    return []
+  }
+  let found: string[] = []
+  for (const entry of quietly.entries(root)) {
+    if (gone.has(entry.name) || chats.has(entry.name) || uuid.validateUuid(entry.name) == null) {
+      continue
+    }
+    for (const picture of quietly.entries(filesPath.join(root, entry.name))) {
+      const path = filesPath.join(filesPath.join(root, entry.name), picture.name)
+      const size = files.lstat(path).size catch {
+        continue
+      }
+      if (!mine.some(one => one[0] == size)) {
+        continue
+      }
+      const bytes = files.read(path) catch {
+        continue
+      }
+      const digest = hash.sha256Hex(bytes)
+      if (mine.some(one => one[0] == size && one[1] == digest)) {
+        found.push(path)
+      }
+    }
+  }
+  return found
+}
+
+function folderBytes(path: string): int uses files {
+  let total = 0
+  for (const entry of quietly.entries(path)) {
+    const file = filesPath.join(path, entry.name)
+    if (entry.kind == "folder") {
+      total += folderBytes(file)
+    } else if (entry.kind == "file") {
+      const facts = files.lstat(file) catch {
+        continue
+      }
+      total += facts.size
+    }
+  }
+  return total
+}
+
+function removed(path: string): int uses files {
+  const facts = files.lstat(path) catch {
+    return 0
+  }
+  if (facts.kind != "folder") {
+    files.remove(path) catch {
+      return 0
+    }
+    return facts.size
+  }
+  const bytes = folderBytes(path)
+  folders.remove(path) catch {
+    return 0
+  }
+  return bytes
+}
+
+function removedIn(folder: string, gone: Map<string, bool>): int uses files {
+  let bytes = 0
+  for (const entry of quietly.entries(folder)) {
+    if (gone.has(idOf(entry.name))) {
+      bytes += removed(filesPath.join(folder, entry.name))
+    }
+  }
+  return bytes
+}
+
+function removedChat(folder: string, kept: Set<string>): int uses files {
+  const chat = paths.basename(filesPath.style(), folder)
+  if (!kept.keys().some(name => name.startsWith(`${chat}/`))) {
+    return removed(folder)
+  }
+  let bytes = 0
+  for (const part of quietly.entries(folder)) {
+    const place = filesPath.join(folder, part.name)
+    if (!NAMED_FOLDERS.includes(part.name)) {
+      bytes += removed(place)
+      continue
+    }
+    for (const file of quietly.entries(place)) {
+      if (!kept.has(`${chat}/${part.name}/${file.name}`)) {
+        bytes += removed(filesPath.join(place, file.name))
+      }
+    }
+  }
+  return bytes
+}
+
+function removedLast(folders: string[], traces: Trace[], kept: Set<string>): int uses files, shell {
+  const names = traces.flatMap(trace => trace.named.keys()).filter(name => name.split("/").length == 3 && !kept.has(name))
+  if (names.length == 0) {
+    return 0
+  }
+  const chats = retentionSweep.chatRecords()
+  if (chats == null) {
+    return 0
+  }
+  let bytes = 0
+  for (const name of names) {
+    const [chat, part, file] = name.split("/")
+    for (const folder of chats.has(chat) ? [] : folders) {
+      const place = filesPath.join(filesPath.join(folder, chat), part)
+      bytes += removed(filesPath.join(place, file))
+      files.remove(place) catch {
+        continue
+      }
+      recordKin.removeSpent(filesPath.join(folder, chat))
+    }
+  }
+  return bytes
+}
+
+function forgotten(home: string, stores: string[], gone: Map<string, bool>, traces: Trace[]): int uses files, shell, clock, random, screen {
+  const kept = namedByOthers(traces, gone)
+  let bytes = 0
+  for (const path of twins(home, gone)) {
+    bytes += removed(path)
+    files.remove(paths.dirname(filesPath.style(), path)) catch {
+      continue
+    }
+  }
+  for (const folder of [...KEYED.map(name => filesPath.join(home, name)), ...stores.map(store => filesPath.join(store, "missions"))]) {
+    bytes += removedIn(folder, gone)
+  }
+  for (const store of stores) {
+    for (const entry of quietly.entries(store)) {
+      if (!gone.has(idOf(entry.name))) {
+        continue
+      }
+      const place = filesPath.join(store, entry.name)
+      if (entry.kind != "folder") {
+        bytes += removed(place)
+        continue
+      }
+      bytes += removedChat(place, kept)
+      const births = traces.find(trace => trace.store == store && trace.chat == entry.name)?.births ?? []
+      if (births.length > 0 && folders.folder(place)) {
+        recordKin.leaveBirths(place, births)
+      }
+    }
+  }
+  for (const trace of traces) {
+    for (const folder of trace.staged) {
+      bytes += removed(filesPath.join(filesPath.join(home, "image-cache"), folder))
+    }
+    for (const shot of trace.shots.filter(name => !kept.has(name))) {
+      bytes += removed(filesPath.join(home, shot)) + removed(filesPath.join(home, `${shot}.inline`))
+    }
+  }
+  const temp = mercuryTempDir.getMercuryTempDir()
+  const projects = quietly.entries(temp).filter(entry => entry.kind == "folder").map(entry => filesPath.join(temp, entry.name))
+  for (const project of projects) {
+    for (const entry of quietly.entries(project)) {
+      if (gone.has(entry.name)) {
+        const folder = filesPath.join(project, entry.name)
+        bytes += removedChat(folder, kept)
+        scratchpad.forgetSweptScratchpad(filesPath.join(folder, "scratchpad"))
+      }
+    }
+  }
+  bytes += removedLast([...stores, ...projects], traces, kept)
+  for (const id of gone.keys()) {
+    bytes += removed(desktopClaim.pilotWordPath(id))
+  }
+  for (const store of stores) {
+    ledger.forgetSessions(filesPath.join(filesPath.join(store, "lineage"), "ledger.jsonl"), gone)
+  }
+  const asked = traces.flatMap(trace => trace.asked)
+  for (const change of changesIn(home).filter(one => asked.includes(one.asked))) {
+    for (const place of change.places) {
+      bytes += removed(place)
+    }
+  }
+  interviewStore.forgetAsked(filesPath.join(home, "interview"), asked)
+  promptDraft.forgetSessions(filesPath.join(home, "drafts"), gone)
+  obligations.forgetSessions(gone)
+  concourseDispatch.forgetSessions(gone)
+  return bytes
+}

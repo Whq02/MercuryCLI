@@ -10,12 +10,12 @@ type TurnState = {
   announcedStepNudges: int,
   checkpointSettleWarned: bool,
   streamFaultRecoveryCount: int,
-  streamFaultNoProgressCount: int,
-  lastStreamFaultReply: string | null,
   recoveryBegan: clock.Awake | null,
   maxOutputTokensOverride: int | null,
   cutToolCallRecoveryCount: int,
   toolCallRefusalRecoveryCount: int,
+  cutReplies: int,
+  assistantLastAsked: bool,
 }
 
 function fresh(): TurnState {
@@ -31,15 +31,15 @@ function fresh(): TurnState {
     announcedStepNudges: 0,
     checkpointSettleWarned: false,
     streamFaultRecoveryCount: 0,
-    streamFaultNoProgressCount: 0,
-    lastStreamFaultReply: null,
     recoveryBegan: null,
     maxOutputTokensOverride: null,
     cutToolCallRecoveryCount: 0,
     toolCallRefusalRecoveryCount: 0,
+    cutReplies: 0,
+    assistantLastAsked: false,
   }
 }
 
 function afterTools(state: TurnState): TurnState {
-  return { ...fresh(), stopHookActive: state.stopHookActive, announcedStepNudges: state.announcedStepNudges, checkpointSettleWarned: state.checkpointSettleWarned }
+  return { ...fresh(), stopHookActive: state.stopHookActive, checkpointSettleWarned: state.checkpointSettleWarned }
 }

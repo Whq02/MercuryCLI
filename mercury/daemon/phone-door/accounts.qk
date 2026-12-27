@@ -10,19 +10,16 @@ type KeptFamily = Map<string, KeptAccount>
 
 type KeptAccounts = Map<string, KeptFamily>
 
-function textIn(path: string): string | null uses files {
-  try {
-    return files.read(path)
-  } catch (e: NotFound | Denied) {
-    return null
-  }
-}
-
 function secretIn(daemonDir: string): string | null uses files, shell, random {
-  const path = record.joined(daemonDir, SECRET_KEPT)
-  const kept = textIn(path)?.trim() ?? null
-  if (kept != null && regex.test(SECRET, kept)) {
-    return kept
+  const path = filesPath.join(daemonDir, SECRET_KEPT)
+  try {
+    const kept = files.read(path).trim()
+    if (regex.test(SECRET, kept)) {
+      return kept
+    }
+  } catch (e: files.Denied) {
+    return null
+  } catch (e: files.NotFound) {
   }
   const made = numerals.hex(random.bytes(32))
   return daemonHome.publishInDaemonHome("the secret of this profile\u{2019}s account ids for the phone", path, `${made}\n`) ? made : null
@@ -100,16 +97,16 @@ function accountsJson(accounts: KeptAccounts): json.Value {
 }
 
 function keepAccountsOfThisHome(daemonDir: string, accounts: KeptAccounts) uses files, shell {
-  const path = record.joined(daemonDir, ACCOUNTS_KEPT)
+  const path = filesPath.join(daemonDir, ACCOUNTS_KEPT)
   const text = `${json.stringify(accountsJson(accounts))}\n`
-  if (textIn(path) != text) {
+  if (quietly.read(path) != text) {
     daemonHome.publishInDaemonHome("the account ids kept for the phone", path, text)
   }
 }
 
 function accountsKeptIn(daemonDir: string): KeptAccounts uses files {
   let kept: KeptAccounts = new Map()
-  const text = textIn(record.joined(daemonDir, ACCOUNTS_KEPT))
+  const text = quietly.read(filesPath.join(daemonDir, ACCOUNTS_KEPT))
   if (text == null) {
     return kept
   }

@@ -14,9 +14,9 @@ function contentOf(output: json.Value): BashResultContent {
   return {
     stdout: wirecore.text(output, "stdout"),
     stderr: wirecore.text(output, "stderr"),
-    isImage: toolResultSummary.truthy(output, "isImage"),
+    isImage: wirecore.isTrue(output, "isImage"),
     backgroundTaskId: wirecore.text(output, "backgroundTaskId"),
-    noOutputExpected: toolResultSummary.truthy(output, "noOutputExpected"),
+    noOutputExpected: wirecore.isTrue(output, "noOutputExpected"),
     returnCodeInterpretation: wirecore.text(output, "returnCodeInterpretation"),
     persistedOutputSize: wirecore.number(output, "persistedOutputSize"),
   }

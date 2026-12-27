@@ -1,4 +1,4 @@
-type Summarised = { splitRounds: int, response: dialog.Reply | null, rawSummary: string, input: dialog.Turn[], proseSkipped: string | null, proseSkippedReceipt: string | null }
+type Summarised = { splitRounds: int, rawSummary: string, proseSkipped: string | null, proseSkippedReceipt: string | null }
 
 type SummaryNeeds = {
   messages: dialog.Turn[],
@@ -30,14 +30,27 @@ function splitFor(n: SummaryNeeds, fit: summariserFit.SummariserFit): summariser
   return { retiring: n.messages.slice(0, n.messages.length - tail.keep), rounds: tail.roundsKept }
 }
 
+function answeredPart(n: SummaryNeeds, fit: summariserFit.SummariserFit): summariserFit.Split | null {
+  const at = n.messages.findLastIndex(turn => turn.role == "assistant")
+  const usage = at < 1 || at == n.messages.length - 1 ? null : n.messages[at].usage
+  if (usage == null || dialog.inputTokens(usage) + fit.promptTokens + fit.reserveTokens > fit.window) {
+    return null
+  }
+  return { retiring: n.messages.slice(0, at), rounds: 1 }
+}
+
 function summariseForFold(s: summarise.Summariser, n: SummaryNeeds): Summarised uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
-  const fit = summariserFit.summariserFitFor(n.seated, n.fixedTokens, n.promptText, n.preFoldTokenCount, n.tail.density)
+  const fit = summariserFit.summariserFitFor(n.seated, n.fixedTokens, n.promptText, n.tail.density)
   let steps = ladder.newFoldLadder(n.instructed, fit.budgetTokens)
   let splitRounds = 0
   let summaryInput = n.messages
   try {
-    if (n.overflow || n.preFoldTokenCount + fit.promptTokens > fit.blockingLimit || summariserFit.measure(n.messages, fit.ratio) > fit.limitTokens) {
-      const split = splitFor(n, fit)
+    const split = splitFor(n, fit)
+    const answered = split == null ? null : answeredPart(n, fit)
+    if (answered != null) {
+      summaryInput = answered.retiring
+      splitRounds = answered.rounds
+    } else if (n.overflow || n.preFoldTokenCount + fit.promptTokens > fit.blockingLimit || requestGauge.weightedEstimate(n.messages, fit.ratio) > fit.limitTokens) {
       const prefitted = summariserFit.prefitSummariserInput(s, n.messages, fit, split, n.promptText, steps)
       summaryInput = prefitted.input
       if (prefitted.shaped && split != null) {
@@ -45,11 +58,11 @@ function summariseForFold(s: summarise.Summariser, n: SummaryNeeds): Summarised 
       }
     }
     const response = ladder.summarizeWithPtlRetry(s, summaryInput, n.promptText, steps)
-    return { splitRounds, response, rawSummary: summaryCheck.validateSummary(response, steps.instructed), input: summaryInput, proseSkipped: null, proseSkippedReceipt: null }
+    return { splitRounds, rawSummary: summaryCheck.validateSummary(response, steps.instructed), proseSkipped: null, proseSkippedReceipt: null }
   } catch (e: foldLimits.Failed) {
     if (!ladder.foldLadderExhausted(e.message) || crew.halted(s.seat)) {
       fail e
     }
-    return { splitRounds, response: null, rawSummary: "", input: summaryInput, proseSkipped: ladder.proseSkippedLine(e.message, steps.unsectioned), proseSkippedReceipt: ladder.proseSkippedNote(e.message) }
+    return { splitRounds, rawSummary: "", proseSkipped: ladder.proseSkippedLine(e.message, steps.unsectioned), proseSkippedReceipt: ladder.proseSkippedNote(e.message) }
   }
 }

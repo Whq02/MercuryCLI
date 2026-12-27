@@ -1,25 +1,28 @@
 const MAX_OUTPUT_BYTES = 67108864
+const COPY_TAIL_BYTES = 32505856
 const COPY_PIECE_BYTES = 1048576
 const QUIET_WINDOW_MS = 2000
 const SOFT_TIMEOUT_MS = 30000
 const PROGRESS_BEAT_MS = 1000
+const LISTED_LAST = regex.compile("(?:^|&&|;|\\n)\\s*cat\\s+([\\w./@+-]+)\\s*$", "")
+const MODEL_READS_WHOLE_BYTES = 4194304
+const MODEL_READS_FIRST_BYTES = 65536
 
 type Plan = {
   id: string, command: string, output: string, folder: string, effective: int, requested: bool, clamp: resultText.Pair, auto: bool, lifetime: string,
   stopOffered: bool, serviceOffered: bool, sleepOffered: bool, launched: clock.Awake, seat: string, windows: bool, model: string,
-  prepared: shellExec.Prepared, budget: outputLimits.OutputBudget, scrubbed: string[], web: string
+  prepared: shellExec.Prepared, budget: outputLimits.OutputBudget, scrubbed: string[], web: string, chat: outline.Chat | null,
+  creations: ownGround.CreationSnapshot, marked: bool, leftOut: string[]
 }
+
+type Listing = { before: string, view: string }
 
 type Seen = { stdout: string, isTail: bool }
 
-type Beat = { at: clock.Awake | null, lines: int, bytes: int }
+type Beat = { at: clock.Awake | null }
 
-function quote(text: string): string {
-  return `'${text.split("'").join("'\\''")}'`
-}
-
-function firstCommandWord(command: string, windows: bool): string {
-  const words = commandSemantics.wordsOf(commandSemantics.firstStage(command, windows))
+function firstCommandWord(command: string): string {
+  const words = commandSemantics.wordsOf(commandSemantics.firstStage(command))
   return words.length == 0 ? "" : words[0]
 }
 
@@ -30,7 +33,11 @@ function dropped(path: string) uses files {
   }
 }
 
-function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat: string, offered: string[], model: string): dialog.Part uses files, shell, clock, random, screen, network, secrets {
+function notSearched(p: Plan): resultText.Pair | null {
+  return p.leftOut.length == 0 ? null : resultText.format(shellResultWords.NOT_SEARCHED, [["names", p.leftOut.join(", ")]])
+}
+
+function bashCall(toolUseId: string, judged: commandRoad.Judged, input: BashTool.Input, confined: bool, seat: string, offered: string[], chat: outline.Chat, leftOut: string[]): dialog.Part uses files, shell, clock, random, screen, network, secrets {
   const windows = files.system() == "windows"
   const cap = timeouts.getMaxBashTimeoutMs()
   const asked = input.timeout
@@ -38,7 +45,8 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   const clamp = asked.given && asked.whole > cap ? resultText.format(shellResultWords.TIMEOUT, [["asked", textFormat.formatTimeLimit(asked.whole)], ["cap", textFormat.formatTimeLimit(cap)]]) : resultBlock.same("")
   const id = taskBase.generateTaskId("b")
   const output = diskOutput.getTaskOutputPath(id)
-  const prepared = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: input.cwd != null || !processBashCommand.isOperatorCall(toolUseId), inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, backgroundIntent: input.run_in_background, seat, powershell: null })
+  const closing = commandSemantics.closingToMark(input.command)
+  const prepared = shellExec.prepare(judged, id, { cwd: input.cwd, preventCwdChanges: input.cwd != null || !processBashCommand.isOperatorCall(toolUseId), inheritSessionEnv: input.inherit_session_env, closing, output, onStdout: false, seat, powershell: null })
   if (prepared.refused != "") {
     return resultBlock.refused(toolUseId, 1, { today: prepared.refused, text: prepared.modelRefused ?? prepared.refused })
   }
@@ -49,11 +57,11 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   const startTime = clock.now()
   const p: Plan = {
     id, command: input.command, output, folder, effective: wanted < cap ? wanted : cap, requested: asked.given && asked.whole != 0, clamp,
-    auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(),
-    stopOffered: offered.includes("TaskStop"), serviceOffered: offered.includes("Service"), sleepOffered: offered.includes("Sleep"),
-    launched: clock.awake(), seat, windows, model, prepared,
+    auto: firstCommandWord(input.command) != "sleep", lifetime: seat != "" ? "crewmate" : runnerPorts.state().inputClosed ? "turn" : "session",
+    stopOffered: offered.includes("TaskStop"), serviceOffered: offered.includes("Service"), sleepOffered: offered.includes(namesSleep.SLEEP_TOOL_NAME),
+    launched: clock.awake(), seat, windows, model: chat.model, prepared, chat: processBashCommand.isOperatorCall(toolUseId) ? null : chat,
     budget: outputLimits.resolveOutputBudget(input.max_output_chars.given ? input.max_output_chars.whole : null), scrubbed,
-    web: webContent.shellWebContentNotice(input.command)
+    web: webContent.shellWebContentNotice(input.command), creations: ownGround.snapshotCreations(input.command, folder), marked: closing != null, leftOut
   }
   shellTaskState.enrol({
     kind: "bash",
@@ -77,21 +85,21 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
       return answered(toolUseId, moved(p, "", false, false, 0), p, resultBlock.noNotices())
     }
   }
-  return awaited(toolUseId, p)
+  return watched(toolUseId, p)
 }
 
-function answered(toolUseId: string, out: BashTool.Out, p: Plan, notes: resultBlock.Notices, explanation?: resultText.Pair, modelStdout?: string): dialog.Part {
+function answered(toolUseId: string, out: BashTool.Out, p: Plan, notes: resultBlock.Notices, explanation?: resultText.Pair | null, modelStdout?: string): dialog.Part {
   const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
   const env: resultText.Pair = { today: notice.today, text: "" }
   const clamp = out.backgroundTaskId != "" && out.timeoutAutoBackgroundedAfterMs == 0 ? resultBlock.same("") : p.clamp
-  const exitNote = explanation ?? resultBlock.same("")
-  const data = { ...out, scrubbedSessionEnv: p.scrubbed, sessionEnvNotice: env.today, exitNote: exitNote.today, timeoutClampNotice: clamp.today, outputBudgetNotice: notes.budget.today, outputCopyNotice: notes.copy.today }
+  const exitNote = explanation ?? (out.backgroundTaskId == "" ? null : notSearched(p)) ?? resultBlock.same("")
+  const data = { ...out, scrubbedSessionEnv: p.scrubbed, sessionEnvNotice: env.today, notSearched: notSearched(p)?.text ?? "", exitNote: exitNote.today, timeoutClampNotice: clamp.today, outputBudgetNotice: notes.budget.today, outputCopyNotice: notes.copy.today }
   const image = data.isImage ? shellOutput.imageOfOutput(data.stdout) : null
   if (image != null) {
     return { kind: "result", id: toolUseId, text: "", failed: false, images: [image], shellRan: !data.interrupted, toolUseResult: BashTool.outValue(data) }
   }
   const cleaned = shellTask.clean(data.stdout)
-  const block = resultBlock.mapResultToBlock(data, { today: cleaned, text: modelStdout == null ? cleaned : shellTask.clean(modelStdout) }, exitNote, clamp, notes, env)
+  const block = resultBlock.mapResultToBlock(data, { today: cleaned, text: modelStdout ?? cleaned }, exitNote, clamp, notes, env, p.sleepOffered, !p.auto)
   return { ...dialog.result(toolUseId, block.today, false, resultText.changed(block.today, block.text)), statesError: true, shellRan: !data.interrupted, toolUseResult: BashTool.outValue(data) }
 }
 
@@ -104,18 +112,10 @@ function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int
   out.backgroundLifetime = p.lifetime
   out.stopOffered = p.stopOffered
   out.serviceOffered = p.serviceOffered
-  out.sleepOffered = p.sleepOffered
   out.backgroundOutputIsTail = isTail
   out.backgroundedByUser = byUser
   out.timeoutAutoBackgroundedAfterMs = afterMs
   return out
-}
-
-function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
-  backgroundRequest.registerShellRun(p.id, p.seat)
-  const part = watched(toolUseId, p)
-  backgroundRequest.unregisterShellRun(p.id)
-  return part
 }
 
 function listedAfterQuiet(task: string, seat: string, elapsed: int) {
@@ -141,7 +141,7 @@ function progressed(toolUseId: string, task: string, seat: string, launched: clo
   if (beat != null && now - beat < PROGRESS_BEAT_MS) {
     return
   }
-  last = { at: now, lines, bytes }
+  last = { at: now }
   const elapsed = source == "powershell" ? now - launched - QUIET_WINDOW_MS : now - launched
   const seconds = elapsed / 1000
   const recent = view == null ? "" : view.recent
@@ -150,7 +150,7 @@ function progressed(toolUseId: string, task: string, seat: string, launched: clo
 }
 
 function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
-  let last: Beat = { at: null, lines: -1, bytes: -1 }
+  let last: Beat = { at: null }
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
@@ -163,11 +163,11 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
         shellTaskState.stopping(p.id, "timeout")
       } else if (shellTask.backgroundTask(p.id, shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
         const seen = readOutputSoFar(p.output, p.budget.effective)
-        return answered(toolUseId, moved(p, seen.stdout, seen.isTail, false, p.effective), p, resultBlock.noNotices())
+        return answered(toolUseId, moved(p, seen.stdout, seen.isTail, false, p.effective), p, resultBlock.noNotices(), null, p.web + modelSoFar(p))
       }
-    } else if (backgroundRequest.requested(p.id)) {
+    } else if (state.moveRequested) {
       if (shellTask.backgroundTask(p.id, 0)) {
-        return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, true, 0), p, resultBlock.noNotices())
+        return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, true, 0), p, resultBlock.noNotices(), null, p.web + modelSoFar(p))
       }
     } else if (crew.halted(p.seat)) {
       shellTaskState.stopping(p.id, "interrupt")
@@ -187,7 +187,7 @@ function readOutputSoFar(path: string, cap: int): Seen uses files, shell {
   }
   try {
     const text = size <= cap ? files.read(path) : files.part(path, size - cap, cap)
-    return { stdout: shellOutput.formatOutput(shellOutput.stripEmptyLines(text), false, cap), isTail: size > cap }
+    return { stdout: shellOutput.formatOutput(shellOutput.stripEmptyLines(text.slice(utf8.ahead(text, 0))), false, cap), isTail: size > cap }
   } catch (e: NotFound | Denied) {
     return { stdout: "", isTail: false }
   }
@@ -202,18 +202,33 @@ function holderLeftWords(seat: string): string {
   return turnCut.holderLeftOf(cut) != null ? turnCut.turnCutResultText(cut, "") : ""
 }
 
-type Kept = { path: string, why: string }
+type Kept = { path: string, why: string, filtered?: string }
+
+sealed type DisplayCopy = { source: string, text: string }
+
+function displayCopy(redactor: redactSecrets.Redactor, source: string): DisplayCopy {
+  return { source, text: redactSecrets.redactShellResult(redactor, source) }
+}
+
+function settledSize(path: string, mut own: resultText.Pair[]): int uses files {
+  const size = shellProcess.sized(path)
+  const kept = size > MAX_OUTPUT_BYTES ? boundedOutput.cutDown(path, size, COPY_TAIL_BYTES) : size
+  const cut = boundedOutput.forget(path)
+  if (cut != null) {
+    own.push(resultText.format(shellResultWords.FLOOD, [["size", textFormat.formatFileSize(boundedOutput.whole(kept, cut))]]))
+  }
+  return kept
+}
 
 function scratchCopy(source: string, size: int, id: string, redactor: redactSecrets.Redactor, prefix: string): Kept uses files, shell, random {
-  const destination = paths.join(gitRoot.style(), scratchpad.ensureScratchpadDir(null), `${id}.output`)
+  const destination = paths.join(filesPath.style(), scratchpad.ensureScratchpadDir(null), `${id}.output`)
   dropped(destination)
-  const keep = size > MAX_OUTPUT_BYTES ? MAX_OUTPUT_BYTES : size
   try {
     files.write(destination, prefix)
     let at = 0
     let carry = ""
-    while (at < keep) {
-      const piece = keep - at > COPY_PIECE_BYTES ? COPY_PIECE_BYTES : keep - at
+    while (at < size) {
+      const piece = min(size - at, COPY_PIECE_BYTES)
       const text = files.part(source, at, piece)
       at += piece
       const cut = text.lastIndexOf("\n")
@@ -221,11 +236,16 @@ function scratchCopy(source: string, size: int, id: string, redactor: redactSecr
         carry += text
         continue
       }
-      files.append(destination, redactSecrets.redactShellResult(redactor, carry + text.slice(0, cut + 1)))
+      const raw = carry + text.slice(0, cut + 1)
+      const filtered = redactSecrets.redactShellResult(redactor, raw)
+      files.append(destination, filtered)
+      if (raw.length == size && size <= MODEL_READS_WHOLE_BYTES) return { path: destination, why: "", filtered }
       carry = text.slice(cut + 1)
     }
     if (carry != "") {
-      files.append(destination, redactSecrets.redactShellResult(redactor, carry))
+      const filtered = redactSecrets.redactShellResult(redactor, carry)
+      files.append(destination, filtered)
+      if (carry.length == size && size <= MODEL_READS_WHOLE_BYTES) return { path: destination, why: "", filtered }
     }
     return { path: destination, why: "" }
   } catch (e: NotFound) {
@@ -236,7 +256,7 @@ function scratchCopy(source: string, size: int, id: string, redactor: redactSecr
 }
 
 function scratchWrite(text: string, id: string): Kept uses files, shell, random {
-  const destination = paths.join(gitRoot.style(), scratchpad.ensureScratchpadDir(null), `${id}.output`)
+  const destination = paths.join(filesPath.style(), scratchpad.ensureScratchpadDir(null), `${id}.output`)
   try {
     files.write(destination, text)
     return { path: destination, why: "" }
@@ -247,7 +267,7 @@ function scratchWrite(text: string, id: string): Kept uses files, shell, random 
   }
 }
 
-function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, random, clock {
+function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, random, clock, screen {
   const task = shellTaskState.forget(p.id)
   const prepared = p.prepared
   if (task == null || task.killedBy == "unstarted") {
@@ -267,7 +287,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     own.push(line)
   }
   const cap = outputLimits.getMaxOutputLength()
-  const size = shellProcess.sized(p.output)
+  const size = settledSize(p.output, own)
   let stdout = ""
   let spilled = false
   try {
@@ -280,13 +300,18 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   } catch (e: NotFound | Denied) {
   }
   const explainExit = own.length == 0 && task.killedBy != "interrupt"
+  const without = notSearched(p)
+  if (without != null) {
+    own.push(without)
+  }
   if (!folders.exists(p.output)) {
     own.push(shellResultWords.OUTPUT_REMOVED)
   }
-  const login = shellRecord.loginFilesLineOnce(p.seat == "" ? "main" : p.seat)
+  const login = shellRecord.loginFilesLineOnce(watchLook.ownCall(toolUseId) ? "watch" : p.seat == "" ? "main" : p.seat)
   if (login != null) {
     own.push(resultBlock.same(login))
   }
+  ownGround.settleCreations(p.creations)
   const unlinked = gitOperationTracking.trackGitOperations(p.command, code, stdout)
   if (unlinked != "") {
     own.push(resultBlock.same(unlinked))
@@ -294,9 +319,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   if (task.killedBy == "timeout") {
     own.push(shellResultWords.SLEEP)
   }
-  if (boxLock.commandNamesBoxLock(p.command)) {
-    boxLock.refreshBoxReading()
-  }
+  own = own.concat(heldFiles.linesFor(stdout, p.folder, code))
   const boxLine = boxLock.boxLockLineForCommand(p.command, stdout, p.folder)
   if (boxLine != null) {
     own.push(resultBlock.same(boxLine))
@@ -306,41 +329,44 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     own.push(moved)
   }
   const interrupted = task.killedBy == "interrupt"
-  const read = commandSemantics.interpretCommandResult(p.command, code, p.windows)
+  const read = commandSemantics.interpretCommandResult(p.command, after, p.marked)
+  if (!read.isError) {
+    own = own.concat(commandSemantics.failedBeforeThePipe(p.command, after.pipelineStatus, p.seat))
+  }
   const last = read.isError ? `\n${commandSemantics.exitLine(code, explainExit, !p.windows)}` : ""
   const first = `${stdout.trimEnd()}\n`
   const suffix = own.filter(n => n.today != "").map(n => `${n.today}\n`).join("")
-  const alternate = own.filter(n => n.text != "").map(n => `${n.text}\n`).join("")
   const redactor = redactSecrets.createShellResultRedactor()
-  const original = redactSecrets.redactShellResult(redactor, first + suffix + last)
-  const adapted = alternate == suffix ? null : redactSecrets.redactShellResult(redactor, first + alternate + last)
-  const filtered = outputFilter.applyShellOutputFilter(original, p.id, spilled ? p.output : null, adapted)
-  const out = filtered.today
+  const copy = displayCopy(redactor, first + suffix + last)
+  const out = copy.text
+  const notes = redactSecrets.redactShellResult(redactor, strings.filledLines(own.map(n => n.text)))
   const windowed = !spilled
   const clause = shellOutput.outputBudgetClause(p.budget)
-  let persistedPath = ""
+  let kept: Kept = { path: "", why: "" }
   let persistedSize = 0
   let copyNotice = resultBlock.same("")
   if (spilled) {
-    const kept = scratchCopy(p.output, size, p.id, redactor, p.web)
-    persistedPath = kept.path
-    persistedSize = (size > MAX_OUTPUT_BYTES ? MAX_OUTPUT_BYTES : size) + p.web.length
+    kept = scratchCopy(p.output, size, p.id, redactor, p.web)
+    persistedSize = size + p.web.length
     copyNotice = resultBlock.copyNotice(kept.why, false)
   } else if (read.isError && !interrupted && p.web.length + out.length > cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
-    const kept = scratchWrite(p.web + out, p.id)
-    persistedPath = kept.path
+    kept = scratchWrite(p.web + out, p.id)
     persistedSize = p.web.length + out.length
     copyNotice = resultBlock.copyNotice(kept.why, true)
   }
+  const persistedPath = kept.path
+  const visible = read.isError ? "" : shellOutput.stripEmptyLines(out)
   let image: string | null = null
-  if (!read.isError && shellOutput.isImageOutput(shellOutput.stripEmptyLines(out))) {
+  if (shellOutput.isImageOutput(visible)) {
     try {
-      image = shellOutput.resizeShellImageOutput(shellOutput.stripEmptyLines(out), spilled ? p.output : "", persistedSize, p.model)
+      image = shellOutput.resizeShellImageOutput(visible, spilled ? p.output : "", persistedSize, p.model)
     } catch (e: imageResizer.ImageResizeError) {
       dropped(p.output)
-      return { ...dialog.result(toolUseId, prompts.toolUseError(e.message), true), toolUseResult: BashTool.failedValue(code, e.message, interrupted) }
+      return { ...tools.refusedWith(toolUseId, e.message), toolUseResult: BashTool.failedValue(code, e.message, interrupted) }
     }
   }
+  const listing = image != null || read.isError ? null : listedFile(toolUseId, p, size)
+  const told = image != null ? "" : p.web + (listing == null ? modelOutput(p.command, spilled ? null : stdout, p.output, size, kept, read.isError, p.budget, p.seat, redactor, copy) : strings.filledLines([listing.before == "" ? "" : modelOutput(p.command, listing.before, p.output, size, kept, false, p.budget, p.seat, redactor), redactSecrets.redactShellResult(redactor, listing.view)]))
   dropped(p.output)
   const left = interrupted ? holderLeftWords(p.seat) : ""
   if (left != "") {
@@ -348,25 +374,88 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   }
   if (read.isError) {
     const scrubbed = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
-    const notice: resultText.Pair = { today: scrubbed.today, text: "" }
-    const settledOutput: resultText.Pair = { today: filtered.today, text: shellTask.clean(filtered.text) }
-    const thrown = resultBlock.failedOutput(settledOutput, p.budget, windowed, persistedPath, persistedSize)
-    const text = resultBlock.join([{ today: p.web + thrown.today, text: p.web + thrown.text }, clause, copyNotice], "\n")
-    const part = resultBlock.failure(toolUseId, code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : "")
-    const data = spilled ? BashTool.failedValue(code, text.today, interrupted, persistedPath) : BashTool.failedValue(code, text.today, interrupted, persistedPath, p.web + shellOutput.stripEmptyLines(redactSecrets.redactShellResult(redactor, first)))
+    const shown = strings.filledLines([p.web + resultBlock.failedOutput(out, p.budget, windowed, persistedPath, persistedSize), clause.today, copyNotice.today])
+    const stopped = interrupted ? cutWordsFor(p.seat) : ""
+    const model = strings.filledLines([stopped, told, notes, clause.text, copyNotice.text, resultBlock.ended(code, explainExit && !p.windows)])
+    const part = resultBlock.failure(toolUseId, code, shown, p.budget.requested != null || persistedPath != "", scrubbed.today, stopped, model)
+    const data = BashTool.failedValue(code, shown, interrupted, persistedPath, spilled ? null : p.web + shellOutput.stripEmptyLines(redactSecrets.redactShellResult(redactor, first)), after.pipelineStatus)
     return { ...part, shellRan: !interrupted, toolUseResult: data }
   }
   let result = BashTool.blank()
   result.isImage = image != null
-  result.stdout = p.web + shellOutput.formatOutput(image ?? shellOutput.stripEmptyLines(out), spilled, p.budget.effective)
+  result.stdout = p.web + shellOutput.formatOutput(image ?? visible, spilled, p.budget.effective)
   result.code = code
+  result.pipelineStatus = after.pipelineStatus
   result.interrupted = interrupted
   result.returnCodeInterpretation = read.message
   result.noOutputExpected = BashTool.isSilentCommand(p.command)
+  if (suffix != "" && image == null) {
+    result.capture = p.web + shellOutput.stripEmptyLines(redactSecrets.redactShellResult(redactor, first))
+  }
   if (persistedPath != "") {
     result.persistedOutputPath = persistedPath
     result.persistedOutputSize = persistedSize
   }
-  const modelStdout = filtered.text == out || image != null ? null : p.web + shellOutput.formatOutput(shellOutput.stripEmptyLines(filtered.text), spilled, p.budget.effective)
-  return answered(toolUseId, result, p, { budget: windowed ? clause : resultBlock.same(""), copy: copyNotice }, read.note, modelStdout)
+  return answered(toolUseId, result, p, { budget: windowed ? clause : resultBlock.same(""), copy: copyNotice }, read.note, strings.filledLines([told, notes]))
+}
+
+function modelOutput(command: string, whole: string | null, source: string, size: int, kept: Kept, failed: bool, budget: outputLimits.OutputBudget, seat: string, redactor: redactSecrets.Redactor, copy?: DisplayCopy): string uses files, shell, random {
+  const most = budget.requested != null ? budget.effective : failed ? cutOutput.ERROR_SPILL_THRESHOLD_CHARS : outputLimits.getMaxOutputLength()
+  const filtered = whole == null ? kept.filtered : copy != null && copy.source == whole ? copy.text : null
+  let cleaned: leanOutput.Piece[] = []
+  if (filtered != null) {
+    cleaned.push({ text: shellTask.clean(filtered), from: 0 })
+  } else {
+    const pieces = whole == null ? piecesOf(source, size) : [{ text: whole, from: 0 }]
+    cleaned = pieces.map(piece => ({ text: shellTask.clean(redactSecrets.redactShellResult(redactor, piece.text)), from: piece.from }))
+  }
+  return leanOutput.told(cleaned, command, shellExec.sessionCwd(seat), most, budget.requested == null ? null : budget.effective, kept.path)
+}
+
+function modelSoFar(p: Plan): string uses files, shell, random {
+  const size = shellProcess.sized(p.output)
+  const soFar: outputLimits.OutputBudget = { effective: cutOutput.PERSISTED_PREVIEW_CHARS, requested: p.budget.requested, clampedTo: "" }
+  return size == 0 ? "" : modelOutput(p.command, null, p.output, size, { path: "", why: "" }, false, p.budget.requested == null ? soFar : p.budget, p.seat, redactSecrets.createShellResultRedactor())
+}
+
+function piecesOf(path: string, size: int): leanOutput.Piece[] uses files {
+  if (size <= MODEL_READS_WHOLE_BYTES) {
+    return [{ text: partOf(path, 0, size), from: 0 }]
+  }
+  const first = partOf(path, 0, MODEL_READS_FIRST_BYTES)
+  let at = size - MODEL_READS_WHOLE_BYTES
+  let rest = partOf(path, at, MODEL_READS_WHOLE_BYTES)
+  const line = rest.indexOf("\n") + 1
+  at += line
+  rest = rest.slice(line)
+  let lines = 0
+  for (let from = 0; from < at; from += COPY_PIECE_BYTES) {
+    lines += cutOutput.countNewlines(partOf(path, from, min(COPY_PIECE_BYTES, at - from)))
+  }
+  return [{ text: first.slice(0, first.lastIndexOf("\n") + 1), from: 0 }, { text: rest, from: lines }]
+}
+
+function partOf(path: string, at: int, size: int): string uses files {
+  return files.part(path, at, size) catch {
+    return ""
+  }
+}
+
+function listedFile(toolUseId: string, p: Plan, size: int): Listing | null uses files, shell {
+  const chat = p.chat
+  const name = chat == null || size > outline.REACH.bytes ? null : strings.firstGroup(LISTED_LAST, p.command)
+  if (chat == null || name == null || chat.history.length == 0) {
+    return null
+  }
+  const path = filesPath.expandPath(name, p.folder)
+  const seen = fileStateCache.shown(p.seat, path)
+  const again = seen != null && seen.offset != null && seen.leftChat != true || chat.history.some(turn => turn.parts.some(part => part.kind == "call" && part.id != toolUseId && part.text.includes(`cat ${name}`)))
+  const content = again ? "" : partOf(path, 0, size)
+  const out = partOf(p.output, 0, size)
+  if (content == "" || !out.endsWith(content)) {
+    return null
+  }
+  const before = out.slice(0, out.length - content.length)
+  const view = outline.whole(path, content, cutOutput.lineCountOf(content), chat, before)
+  return view == null ? null : { before, view: view.body }
 }

@@ -2,6 +2,10 @@ const READ_MEMORY_MAX_BYTES = 4096
 const READ_MEMORY_DEFAULT_BYTES = 256
 const DISASSEMBLE_MAX_INSTRUCTIONS = 64
 const DISASSEMBLE_DEFAULT_INSTRUCTIONS = 16
+const STOP_MS = 10000
+const QUICK_END_MS = 3000
+const BUILD_MS = 300000
+const BUILD_ERRORS = 10
 const CONSOLE_COMMAND = regex.compile("^\\s*`?\\s*!\\s*(?=\\S)([\\s\\S]+)$", "")
 const DEBUGGEE_TEXT_FIELDS = ["expression", "value", "condition", "hitCondition", "logMessage"]
 
@@ -9,7 +13,7 @@ type Letter = { input: json.Value, owner: string, cwd: string, allowed: bool, co
 
 type Launched = { env: Map<string, string> | null, module: string | null }
 
-type Answer = { result: string, outcome: string, debuggee: string }
+type Answer = { result: string, outcome: string, debuggee: string, modelText?: string }
 
 function serve(mut w: dapClient.World, owner: string, body: string): string uses files, network, clock, shell, screen, random {
   const letter = json.parse<Letter>(body) catch {
@@ -21,13 +25,13 @@ function serve(mut w: dapClient.World, owner: string, body: string): string uses
   const input = debugSchema.read(letter.input)
   try {
     const done = runOp(w, input, owner, letter.cwd, { env: letter.env ?? null, module: letter.module ?? null })
-    const answer: Answer = { result: done.result, outcome: done.outcome, debuggee: done.debuggee }
+    const answer: Answer = { result: done.result, outcome: done.outcome, debuggee: done.debuggee, modelText: done.modelText }
     return json.stringify(answer)
   } catch (e: dapClient.DapCancelled) {
     const answer: Answer = { result: prompts.dapCancelledOp(input.op), outcome: "failed", debuggee: "" }
     return json.stringify(answer)
   } catch (e: dapClient.DapFailed) {
-    const answer: Answer = { result: e.whole == true ? e.message : `${input.op} failed: ${e.message}`, outcome: "failed", debuggee: "" }
+    const answer: Answer = { result: e.whole == true || e.message.startsWith(`${input.op} failed: `) ? e.message : `${input.op} failed: ${e.message}`, outcome: "failed", debuggee: "" }
     return json.stringify(answer)
   }
 }
@@ -117,7 +121,7 @@ function richCaveats(s: dapClient.Session, specs: dapClient.BreakSpec[]): string
 function requested(input: debugSchema.Input): dapClient.BreakSpec[] | null {
   const rich = input.breakpoints
   if (rich != null && rich.length > 0) {
-    return rich
+    return rich.map(row => ({ line: row.line ?? 0, condition: row.condition, hitCondition: row.hitCondition, logMessage: row.logMessage }))
   }
   const lines = input.lines
   if (lines != null && lines.length > 0) {
@@ -131,6 +135,22 @@ function requested(input: debugSchema.Input): dapClient.BreakSpec[] | null {
     return []
   }
   return null
+}
+
+function goModule(image: string, cwd: string): string uses files {
+  const style = filesPath.style()
+  const kind = files.stat(image).kind catch {
+    "file"
+  }
+  let dir = kind == "folder" ? image : paths.dirname(style, image)
+  while (dir != cwd && !folders.exists(paths.join(style, dir, "go.mod"))) {
+    const parent = paths.dirname(style, dir)
+    if (parent == dir) {
+      return cwd
+    }
+    dir = parent
+  }
+  return paths.within(style, dir, cwd) ? cwd : dir
 }
 
 function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string, launched: Launched): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
@@ -152,12 +172,15 @@ function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: strin
     }
     image = built.image
   }
-  if (!attach && adapterKey == "dotnet" && image.endsWith(".cs")) {
+  if (!attach && adapterKey == "dotnet" && dapAdapters.dotnetSource(image)) {
     const built = dapAdapters.dotnetImage(image)
     if (built.error != "") {
       return debugSchema.result(built.error, "failed")
     }
     image = built.image
+  }
+  if (!attach && launched.module == null && !dapAdapters.declared(adapterKey) && !onDisk(image)) {
+    return debugSchema.result(prompts.dapProgramMissing(image), "failed")
   }
   let breakpoints: Map<string, dapClient.BreakSpec[]> = new Map()
   const wanted = requested(input)
@@ -169,7 +192,7 @@ function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: strin
   let opts: dapLaunch.Options = {
     program: image != "" ? image : input.pid != null ? `pid:${input.pid}` : `port:${input.port ?? 0}`,
     args: input.args ?? [],
-    cwd,
+    cwd: attach || adapterKey != "go" ? cwd : goModule(image, cwd),
     stopOnEntry: input.stopOnEntry,
     breakpoints,
     mode: attach ? "attach" : "launch",
@@ -188,15 +211,31 @@ function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: strin
   }
   const i = dapLaunch.create(w, owner, id, adapterKey, opts)
   const serial = w.sessions[i].serial
+  const aside = attach || w.sessions[i].spec.launchNote == "" ? "" : `\n${w.sessions[i].spec.launchNote}`
   const caveat = wanted != null ? richCaveats(w.sessions[i], wanted) : ""
   const verb = attach ? "attached to" : "launched"
-  if (input.stopOnEntry || breakpoints.size > 0 || attach) {
-    const stop = debugOps.reportStop(w, serial, "first stop", 0, input.timeoutMs)
-    const note = breakpointNote(w, serial, breakpoints.size > 0, caveat)
-    return { result: `${verb} ${display} via ${adapterKey} (session '${id}'). ${note}${stop.result}`, outcome: "succeeded", debuggee: stop.debuggee }
+  const runs = !attach && input.stopOnEntry && w.sessions[i].spec.noEntryStop ? prompts.dapNoEntryStop(adapterKey) : ""
+  const stop = firstStop(w, serial, "first stop", input.timeoutMs)
+  const note = `${runs}${breakpointNote(w, serial, breakpoints.size > 0, caveat)}`
+  const said = stop.result
+  const unbound = note.includes("UNVERIFIED") || caveat != "" || runs != "" ? `${note.trim()}\n` : ""
+  return { result: `${verb} ${display} via ${adapterKey} (session '${id}'). ${note}${said}${aside}`, outcome: "succeeded", debuggee: stop.debuggee, modelText: stop.modelText == null ? null : `${unbound}${stop.modelText}${aside}` }
+}
+
+function firstStop(mut w: dapClient.World, serial: int, label: string, timeoutMs: int | null): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
+  const s = w.sessions[dapClient.find(w, serial)]
+  const entry = s.start?.stopOnEntry == true && !s.spec.noEntryStop
+  const lined = (s.start?.breakpoints.size ?? 0) > 0
+  const waits = entry || lined || (s.start?.functions ?? []).length > 0 || s.startMode == "attach"
+  const first = debugOps.reportStop(w, serial, label, 0, timeoutMs ?? (waits ? STOP_MS : QUICK_END_MS))
+  if (first.debuggee == "running" && !waits) {
+    return { ...first, result: prompts.DAP_RUNNING_OBSERVE }
   }
-  const note = breakpointNote(w, serial, breakpoints.size > 0, caveat)
-  return { result: `${verb} ${display} via ${adapterKey} (session '${id}'). ${note}${prompts.DAP_RUNNING_OBSERVE}`, outcome: "succeeded", debuggee: "running" }
+  return s.adapterKey == "js" && entry ? debugOps.jsEntry(w, serial, first, lined, timeoutMs ?? STOP_MS) : first
+}
+
+function onDisk(image: string): bool uses files {
+  return folders.exists(image) || files.system() == "windows" && folders.exists(`${image}.exe`)
 }
 
 function breakpointNote(w: dapClient.World, serial: int, any: bool, caveat: string): string {
@@ -250,7 +289,7 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
       if (g != "") {
         return debugSchema.result(g, "no-change")
       }
-      const specs = input.functions
+      const specs = input.breakpoints
       if (specs == null) {
         return debugSchema.result(prompts.DAP_FUNCTION_BREAKPOINTS_NEEDS, "failed")
       }
@@ -264,7 +303,7 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
       if (rich != "") {
         return debugSchema.result(rich, "no-change")
       }
-      return debugOps.functionBreakpointsOp(w, i, specs)
+      return debugOps.functionBreakpointsOp(w, i, specs.map(row => ({ name: row.name, condition: row.condition, hitCondition: row.hitCondition })))
     }
     case "threads":
       return debugOps.threadsOp(w, requireTarget(w, owner, id))
@@ -275,11 +314,11 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
     }
     case "scopes": {
       const r = requireTarget(w, owner, id)
-      const frame = input.frameId
-      if (frame == null) {
+      const frame = input.frameId ?? dapClient.stoppedFrameId(w, r.target)
+      if (frame < 0) {
         return debugSchema.result(prompts.DAP_SCOPES_NEEDS, "failed")
       }
-      return debugOps.scopesOp(w, r, frame)
+      return debugOps.scopesOp(w, requireTarget(w, owner, id), frame)
     }
     case "variables": {
       const r = requireTarget(w, owner, id)
@@ -318,10 +357,26 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
           return debugSchema.result(g, "no-change")
         }
       }
-      return debugOps.stepOp(w, r, input.op, input.threadId, wantsInstruction, input.timeoutMs)
+      const runs = input.op == "continue" && dapClient.treeStopped(w, r.root, 0) < 0 && !dapClient.treeTerminated(w, r.root)
+      const serial = w.sessions[r.root].serial
+      const since = dapClient.treeNewestStopStamp(w, r.root)
+      try {
+        return debugOps.stepOp(w, r, input.op, input.threadId, wantsInstruction, input.timeoutMs ?? STOP_MS)
+      } catch (e: dapClient.DapFailed) {
+        if (!runs) {
+          fail e
+        }
+        return debugOps.reportStop(w, serial, input.op, since, input.timeoutMs ?? STOP_MS)
+      }
     }
     case "restart": {
       const i = requireSession(w, owner, id)
+      const start = w.sessions[i].start
+      if (start != null && start.mode != "attach") {
+        const again: dapLaunch.Options = { ...start, breakpoints: w.sessions[i].requested, functions: w.sessions[i].requestedFunctions ?? [], filters: w.sessions[i].armed }
+        const made = dapLaunch.create(w, owner, id, w.sessions[i].adapterKey, again)
+        return firstStop(w, w.sessions[made].serial, "restart", input.timeoutMs)
+      }
       const caps = w.sessions[i].capabilities
       if (caps != null && !dapClient.yes(caps.get("supportsRestartRequest"))) {
         return debugSchema.result(prompts.dapNoRestart(w.sessions[i].adapterKey), "no-change")
@@ -330,7 +385,7 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
       const since = dapClient.treeNewestStopStamp(w, i)
       w.sessions[i].lastStopped = null
       dapClient.request(w, i, "restart", "{}", dapClient.REQUEST_TIMEOUT_MS)
-      return debugOps.reportStop(w, serial, "restart", since, input.timeoutMs)
+      return debugOps.reportStop(w, serial, "restart", since, input.timeoutMs ?? STOP_MS)
     }
     case "disassemble": {
       const r = requireTarget(w, owner, id)
@@ -342,7 +397,7 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
       if (reference == null || reference == "") {
         return debugSchema.result(prompts.DAP_DISASSEMBLE_NEEDS, "failed")
       }
-      const count = math.min(input.instructionCount ?? DISASSEMBLE_DEFAULT_INSTRUCTIONS, DISASSEMBLE_MAX_INSTRUCTIONS)
+      const count = math.min(input.count ?? DISASSEMBLE_DEFAULT_INSTRUCTIONS, DISASSEMBLE_MAX_INSTRUCTIONS)
       return debugOps.disassembleOp(w, r, reference, input.offset ?? 0, count)
     }
     case "readMemory": {
@@ -363,7 +418,7 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
       if (g != "") {
         return debugSchema.result(g, "no-change")
       }
-      const wanted = input.dataBreakpoints
+      const wanted = input.breakpoints
       if (wanted == null) {
         return debugSchema.result(prompts.DAP_DATA_BREAKPOINTS_NEEDS, "failed")
       }
@@ -389,7 +444,7 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
       if (g != "") {
         return debugSchema.result(g, "no-change")
       }
-      const specs = input.instructionBreakpoints
+      const specs = input.breakpoints
       if (specs == null) {
         return debugSchema.result(prompts.DAP_INSTRUCTION_BREAKPOINTS_NEEDS, "failed")
       }
@@ -436,14 +491,14 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
       const thread = debugOps.resolveThreadId(w, r.target, input.threadId)
       const since = dapClient.treeNewestStopStamp(w, dapClient.find(w, rootSerial))
       dapClient.request(w, dapClient.find(w, targetSerial), "pause", `{"threadId":${thread}}`, dapClient.REQUEST_TIMEOUT_MS)
-      return debugOps.reportStop(w, rootSerial, "pause", since, input.timeoutMs)
+      return debugOps.reportStop(w, rootSerial, "pause", since, input.timeoutMs ?? STOP_MS)
     }
     case "output":
       return debugOps.outputOp(w, requireSession(w, owner, id))
     case "status":
       return debugOps.statusOp(w, owner, cwd)
     case "customRequest": {
-      const i = requireSession(w, owner, id)
+      const r = requireTarget(w, owner, id)
       const method = input.method ?? ""
       if (method == "") {
         return debugSchema.result(prompts.DAP_CUSTOM_NEEDS_METHOD, "failed")
@@ -461,7 +516,7 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
           return debugSchema.result(prompts.dapCustomBodyJson(prompts.jsonParseFault(e.at)), "failed")
         }
       }
-      return debugOps.customRequestOp(w, i, method, args)
+      return debugOps.customRequestOp(w, r.target, method, args)
     }
     case "disconnect":
       return debugOps.disconnectOp(w, owner, id)
@@ -497,11 +552,12 @@ function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, 
       if (g != "") {
         return debugSchema.result(g, "no-change")
       }
-      const text = input.text ?? ""
+      const text = input.expression ?? ""
       if (text == "") {
         return debugSchema.result(prompts.DAP_COMPLETIONS_NEEDS, "failed")
       }
-      return debugOps.completionsOp(w, r, text, input.frameId)
+      const frame = input.frameId ?? dapClient.stoppedFrameId(w, r.target)
+      return debugOps.completionsOp(w, requireTarget(w, owner, id), text, frame < 0 ? null : frame)
     }
     case "setVariable": {
       const r = requireTarget(w, owner, id)
@@ -534,6 +590,10 @@ function strictBase64(data: string): int[] | null {
   return wirebase64.decode(compact)
 }
 
+function lacks(rows: debugSchema.Mark[] | null, holds: (row: debugSchema.Mark) => bool): bool {
+  return rows == null || rows.some(row => !holds(row))
+}
+
 function validateInput(input: debugSchema.Input): string {
   const op = input.op
   if (op == "launch" && (input.program ?? "") == "") {
@@ -545,19 +605,20 @@ function validateInput(input: debugSchema.Input): string {
   if (op == "customRequest" && (input.method ?? "") == "") {
     return prompts.DAP_VALIDATE_CUSTOM
   }
-  if (op == "breakpoints" && ((input.file ?? "") == "" || input.lines == null && input.breakpoints == null)) {
+  const unplaced = input.breakpoints != null && lacks(input.breakpoints, row => row.line != null)
+  if (op == "breakpoints" && ((input.file ?? "") == "" || input.lines == null && input.breakpoints == null) || unplaced && ["breakpoints", "launch", "attach"].includes(op)) {
     return prompts.DAP_BREAKPOINTS_NEEDS_REQUIRES
   }
-  if (op == "functionBreakpoints" && input.functions == null) {
+  if (op == "functionBreakpoints" && lacks(input.breakpoints, row => row.name != "")) {
     return prompts.DAP_VALIDATE_FUNCTIONS
   }
   if ((op == "disassemble" || op == "readMemory") && (input.memoryReference ?? "") == "") {
     return prompts.dapValidateMemoryReference(op)
   }
-  if (op == "dataBreakpoints" && input.dataBreakpoints == null) {
+  if (op == "dataBreakpoints" && lacks(input.breakpoints, row => row.name != "")) {
     return prompts.DAP_VALIDATE_DATA
   }
-  if (op == "instructionBreakpoints" && input.instructionBreakpoints == null) {
+  if (op == "instructionBreakpoints" && lacks(input.breakpoints, row => row.instructionReference != "")) {
     return prompts.DAP_VALIDATE_INSTRUCTION
   }
   if (op == "writeMemory" && ((input.memoryReference ?? "") == "" || input.data == null)) {
@@ -589,10 +650,6 @@ function debuggeeTexts(v: json.Value, field: string, mut out: string[]) {
       debuggeeTexts(item, key, out)
     }
   }
-}
-
-function approvalNeeded(message: string): permissions.PermissionResult {
-  return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
 }
 
 function customRequestArguments(body: string | null): json.Value {
@@ -631,34 +688,88 @@ function launchedCommand(given: json.Value): string | null {
   return bashAst.startedCommandText(program != null && program.kind == "string" ? program.string : null, words)
 }
 
+function shellCommandIn(text: string): string | null {
+  const command = flowLaw.debuggerShellCommand(text) ?? ""
+  return command == "" ? consoleCommand(text) : command
+}
+
+function buildOf(input: debugSchema.Input, cwd: string): string[] uses files, shell {
+  const program = input.program ?? ""
+  return input.op == "launch" && dapAdapters.dotnetSource(program) && (input.adapter ?? dapAdapters.inferAdapter(program, cwd)) == "dotnet" ? dapAdapters.dotnetBuild(filesPath.expandPath(program, cwd)) : []
+}
+
+function unbuilt(argv: string[], cwd: string, use: tool.Use): string uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  if (argv.length == 0) {
+    return ""
+  }
+  let env = subprocessEnv.subprocessEnv("window", false)
+  for (const [name, value] of dotnetTests.ENGLISH) {
+    env.set(name, value)
+  }
+  const run = childSettle.settleChildRun({ program: commandRoad.program(use, argv, cwd), cwd, env, timeoutMs: BUILD_MS, headCap: 0, tailCap: 0, apart: false, seat: use.seat })
+  if (run.code == 0) {
+    return ""
+  }
+  const out = run.head + run.tail
+  const rows = dotnetTests.buildErrors(out, cwd)
+  const said = rows.slice(0, BUILD_ERRORS).map(row => `${row.file ?? ""}:${row.line ?? 0} ${row.message ?? ""} [${row.id}]`).join("\n")
+  return prompts.dapDotnetBuildFailed(argv[2], said != "" ? said : utf8.slice(run.spawnError ?? out.trim(), 0, 1000))
+}
+
+function startedCommands(given: json.Value, seat: string): bashPermissions.StartedCommand[] uses files, shell {
+  const op = wirecore.text(given, "op")
+  if (op == "launch") {
+    const command = launchedCommand(given)
+    const cwd = filesCwd.getCwd(seat)
+    const build = buildOf(debugSchema.read(given), cwd)
+    return [...(build.length == 0 ? [] : [commandRoad.words(build, cwd)]), ...(command == null ? [] : [{ command, cwd: null }])]
+  }
+  if (op == "attach") {
+    return []
+  }
+  let texts: string[] = []
+  debuggeeTexts(op == "customRequest" ? customRequestArguments(wirecore.text(given, "body")) : given, "", texts)
+  let started: bashPermissions.StartedCommand[] = []
+  for (const text of texts) {
+    const command = shellCommandIn(text)
+    if (command == null) {
+      continue
+    }
+    started.push({ command, cwd: null })
+  }
+  return started
+}
+
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   const input = debugSchema.read(given)
   const cwd = filesCwd.getCwd(seat)
   if (input.op == "launch") {
     const args = input.args ?? []
-    const own = approvalNeeded(prompts.dapApproveLaunch(input.program ?? "?", args.join(" "), input.adapter ?? dapAdapters.inferAdapter(input.program ?? "", cwd)))
+    const own = tool.approvalNeeded(prompts.dapApproveLaunch(input.program ?? "?", args.join(" "), input.adapter ?? dapAdapters.inferAdapter(input.program ?? "", cwd)))
     const started = bashAst.startedCommandText(input.program, args)
-    return started == null ? own : bashPermissions.startedCommandVerdict([{ command: started, cwd: null }], context, own, true, seat)
+    const build = buildOf(input, cwd)
+    const commands: bashPermissions.StartedCommand[] = [...(build.length == 0 ? [] : [commandRoad.words(build, cwd)]), ...(started == null ? [] : [{ command: started, cwd: null }])]
+    return commands.length == 0 ? own : bashPermissions.startedCommandVerdict(commands, context, own, "command", seat)
   }
   if (input.op == "attach") {
     const pid = input.pid
-    const ownProcess = pid == null ? null : runtimeProtection.runtimeProcessRefusal([["kill", `${pid}`]], [])
+    const ownProcess = pid == null || permissionMode.modeBypassesPermissions(context.mode) ? null : runtimeProtection.runtimeProcessRefusal([["kill", `${pid}`]], [])
     const named = paths.basename(filesPath.style(), input.program ?? "")
-    const ownImage = ownProcess != null || named == "" ? null : runtimeProtection.runtimeProcessRefusal([["killall", named]], [])
+    const ownImage = ownProcess != null || named == "" || permissionMode.modeBypassesPermissions(context.mode) ? null : runtimeProtection.runtimeProcessRefusal([["killall", named]], [])
     if (ownProcess != null || ownImage != null) {
       const message = prompts.dapAttachRefused(ownProcess != null ? `pid ${pid ?? 0}` : input.program ?? "")
       return { behavior: "deny", message, decisionReason: { type: "other", reason: message } }
     }
     const target = input.program ?? (pid != null ? `pid ${pid}` : input.port != null ? `${input.host ?? "127.0.0.1"}:${input.port ?? 0}` : "?")
     const adapter = input.adapter ?? ((input.program ?? "") != "" ? dapAdapters.inferAdapter(input.program ?? "", cwd) : input.port != null ? "python" : "lldb")
-    return approvalNeeded(prompts.dapApproveAttach(target, adapter))
+    return tool.approvalNeeded(prompts.dapApproveAttach(target, adapter))
   }
-  const own = input.op == "customRequest" ? approvalNeeded(prompts.dapApproveCustom(input.method ?? "?", (input.body ?? "").slice(0, 120))) : null
+  const own = input.op == "customRequest" ? tool.approvalNeeded(prompts.dapApproveCustom(input.method ?? "?", utf8.slice((input.body ?? ""), 0, 120))) : null
   let texts: string[] = []
   debuggeeTexts(input.op == "customRequest" ? customRequestArguments(input.body) : given, "", texts)
   let held: permissions.PermissionResult | null = null
   for (const text of texts) {
-    const floor = shellProtectedPaths.evalCodePermission(text, cwd)
+    const floor = shellProtectedPaths.typedCodePermission(text, cwd, context.mode)
     if (floor != null) {
       return floor
     }
@@ -666,14 +777,14 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     if (command == "") {
       const console = consoleCommand(text)
       if (console != null) {
-        const refused = bashPermissions.startedCommandVerdict([{ command: console, cwd: null }], context, approvalNeeded(text), false, seat)
+        const refused = bashPermissions.startedCommandVerdict([{ command: console, cwd: null }], context, tool.approvalNeeded(text), "text", seat)
         if (refused.behavior == "deny") {
           return refused
         }
       }
       continue
     }
-    const verdict = bashPermissions.startedCommandVerdict([{ command, cwd: null }], context, approvalNeeded(prompts.dapApproveShell(input.op, command.slice(0, 120))), true, seat)
+    const verdict = bashPermissions.startedCommandVerdict([{ command, cwd: null }], context, tool.approvalNeeded(prompts.dapApproveShell(input.op, utf8.slice(command, 0, 120))), "command", seat)
     if (verdict.behavior == "deny") {
       return verdict
     }

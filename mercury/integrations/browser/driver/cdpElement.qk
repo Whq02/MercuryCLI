@@ -65,34 +65,17 @@ const SCROLL_INTO_VIEW = `async (element) => {
       });
     }`
 
-const SELECT = `(element, vals) => {
-      const values = new Set(vals);
+const SELECT = `(element, values) => {
       if (!(element instanceof HTMLSelectElement)) {
         throw new Error('Element is not a <select> element.');
       }
-      const selectedValues = new Set();
-      if (!element.multiple) {
-        for (const option of element.options) {
-          option.selected = false;
-        }
-        for (const option of element.options) {
-          if (values.has(option.value)) {
-            option.selected = true;
-            selectedValues.add(option.value);
-            break;
-          }
-        }
-      } else {
-        for (const option of element.options) {
-          option.selected = values.has(option.value);
-          if (option.selected) {
-            selectedValues.add(option.value);
-          }
-        }
+      const chosen = element.multiple ? values : values.slice(0, 1);
+      for (const option of element.options) {
+        option.selected = chosen.includes(option.value);
       }
       element.dispatchEvent(new Event('input', {bubbles: true}));
       element.dispatchEvent(new Event('change', {bubbles: true}));
-      return [...selectedValues.values()];
+      return [...element.selectedOptions].map(option => \`\${option.value} "\${(option.label ?? '').trim()}"\`).join(', ');
     }`
 
 const FOCUS = `element => {
@@ -154,7 +137,7 @@ function intersect(mut boxes: Box[], width: float, height: float) {
 
 function intersectWithFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, mut boxes: Box[], until: clock.Awake) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const got = cdpPage.evaluate(w, h, target, frame, "utility", DOCUMENT_SIZE, [], true, until)
-  const size = cdp.field(got, "value")
+  const size = wirecore.at(got, "value")
   intersect(boxes, cdp.number(size, "documentWidth"), cdp.number(size, "documentHeight"))
 }
 
@@ -164,18 +147,18 @@ function frameElement(mut w: sessionShapes.World, h: int, target: string, frame:
     return ""
   }
   const left = until - clock.awake()
-  const owner = cdp.callWithin(w, h, sessionOf(w, h, target, parent), "DOM.getFrameOwner", `{"frameId":${cdp.quote(frame)}}`, left < 1000 ? 1000 : left)
+  const owner = cdp.callWithin(w, h, sessionOf(w, h, target, parent), "DOM.getFrameOwner", `{"frameId":${wirecore.quote(frame)}}`, left < 1000 ? 1000 : left)
   const at = cdpPage.waitContext(w, h, target, parent, "main", until)
   const p = cdpPage.pageAt(w, h, target)
   const context = w.holds[h].pages[p].contexts[at]
   const resolved = cdp.callWithin(w, h, context.session, "DOM.resolveNode", `{"backendNodeId":${cdp.whole(owner, "backendNodeId")},"executionContextId":${context.id},"objectGroup":"op"}`, left < 1000 ? 1000 : left)
-  return cdp.text(cdp.field(resolved, "object"), "objectId")
+  return wirecore.text(wirecore.at(resolved, "object"), "objectId")
 }
 
 function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: clock.Awake): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
   const left = until - clock.awake()
-  const described = cdp.callWithin(w, h, sessionOf(w, h, target, frame), "DOM.describeNode", `{"objectId":${cdp.quote(object)}}`, left < 1000 ? 1000 : left)
-  return cdp.text(cdp.field(described, "node"), "frameId")
+  const described = cdp.callWithin(w, h, sessionOf(w, h, target, frame), "DOM.describeNode", `{"objectId":${wirecore.quote(object)}}`, left < 1000 ? 1000 : left)
+  return wirecore.text(wirecore.at(described, "node"), "frameId")
 }
 
 function frameCorner(mut w: sessionShapes.World, h: int, target: string, frame: string, until: clock.Awake): Corner | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
@@ -184,7 +167,7 @@ function frameCorner(mut w: sessionShapes.World, h: int, target: string, frame: 
     fail cdpPage.Thrown { message: prompts.BROWSER_DRIVER_UNSUPPORTED_FRAME }
   }
   const got = onElement(w, h, target, parentOf(w, h, target, frame), holder, PARENT_BOX, [], true, until)
-  const box = cdp.field(got, "value")
+  const box = wirecore.at(got, "value")
   if (box == null) {
     return null
   }
@@ -193,7 +176,7 @@ function frameCorner(mut w: sessionShapes.World, h: int, target: string, frame: 
 
 function clickableBox(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: clock.Awake): Box | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const got = onIsolated(w, h, target, frame, object, CLIENT_RECTS, [], true, until)
-  let boxes = boxesOf(cdp.field(got, "value"))
+  let boxes = boxesOf(wirecore.at(got, "value"))
   if (boxes.length == 0) {
     return null
   }
@@ -222,14 +205,15 @@ function clickableBox(mut w: sessionShapes.World, h: int, target: string, frame:
 function clickablePoint(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: clock.Awake): sessionShapes.Point uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const box = clickableBox(w, h, target, frame, object, until)
   if (box == null) {
-    fail cdpPage.Thrown { message: prompts.BROWSER_DRIVER_NOT_CLICKABLE }
+    const gone = wirecore.text(onElement(w, h, target, frame, object, CONNECTED, [], true, until), "value")
+    fail cdpPage.Thrown { message: gone == "" ? prompts.BROWSER_DRIVER_NOT_CLICKABLE : gone }
   }
   return { x: box.x + box.width / 2.0, y: box.y + box.height / 2.0 }
 }
 
 function boundingBox(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: clock.Awake): Box | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const got = onIsolated(w, h, target, frame, object, BOUNDING_BOX, [], true, until)
-  const read = cdp.field(got, "value")
+  const read = wirecore.at(got, "value")
   if (read == null) {
     return null
   }
@@ -251,13 +235,13 @@ function boundingBox(mut w: sessionShapes.World, h: int, target: string, frame: 
 function scrollIntoView(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: clock.Awake) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const isolated = cdpQuery.transfer(w, h, target, frame, object, "utility", until)
   const checked = onElement(w, h, target, frame, isolated, CONNECTED, [], true, until)
-  const error = cdp.text(checked, "value")
+  const error = wirecore.text(checked, "value")
   if (error != "") {
     fail cdpPage.Thrown { message: error }
   }
   const left = until - clock.awake()
   try {
-    cdp.callWithin(w, h, sessionOf(w, h, target, frame), "DOM.scrollIntoViewIfNeeded", `{"objectId":${cdp.quote(isolated)}}`, left < 1000 ? 1000 : left)
+    cdp.callWithin(w, h, sessionOf(w, h, target, frame), "DOM.scrollIntoViewIfNeeded", `{"objectId":${wirecore.quote(isolated)}}`, left < 1000 ? 1000 : left)
   } catch (e: cdp.Protocol) {
     onElement(w, h, target, frame, isolated, SCROLL_INTO_VIEW, [], true, until)
   }
@@ -297,14 +281,14 @@ const PAGE_OFFSET = `() => {
 function screenshotClip(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: clock.Awake): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const isolated = cdpQuery.transfer(w, h, target, frame, object, "utility", until)
   const checked = onElement(w, h, target, frame, isolated, CONNECTED, [], true, until)
-  const error = cdp.text(checked, "value")
+  const error = wirecore.text(checked, "value")
   if (error != "") {
     fail cdpPage.Thrown { message: error }
   }
   const owner = onElement(w, h, target, frame, isolated, SVG_OWNER, [], false, until)
-  const looked = cdp.text(owner, "objectId")
+  const looked = wirecore.text(owner, "objectId")
   const seen = onElement(w, h, target, frame, looked == "" ? isolated : looked, INTERSECTING, [cdpPage.value("1")], true, until)
-  if (!cdp.flag(seen, "value")) {
+  if (!wirecore.isTrue(seen, "value")) {
     scrollIntoView(w, h, target, frame, object, until)
   }
   const box = boundingBox(w, h, target, frame, object, until)
@@ -317,12 +301,12 @@ function screenshotClip(mut w: sessionShapes.World, h: int, target: string, fram
   if (box.height == 0.0) {
     fail cdpPage.Thrown { message: prompts.BROWSER_DRIVER_ZERO_HEIGHT }
   }
-  const offsets = cdp.field(onElement(w, h, target, frame, isolated, PAGE_OFFSET, [], true, until), "value")
+  const offsets = wirecore.at(onElement(w, h, target, frame, isolated, PAGE_OFFSET, [], true, until), "value")
   let pageLeft = 0.0
   let pageTop = 0.0
   if (offsets != null && offsets.kind == "list" && offsets.list.length == 2) {
-    pageLeft = numberOf(offsets.list[0])
-    pageTop = numberOf(offsets.list[1])
+    pageLeft = jsonvalue.floatOf(offsets.list[0]) ?? 0.0
+    pageTop = jsonvalue.floatOf(offsets.list[1]) ?? 0.0
   }
   let x = box.x + pageLeft
   let y = box.y + pageTop
@@ -343,33 +327,18 @@ function screenshotClip(mut w: sessionShapes.World, h: int, target: string, fram
   return `{"x":${left},"y":${top},"height":${Math.round(height + y - fy)},"width":${Math.round(width + x - fx)},"scale":1}`
 }
 
-function numberOf(value: json.Value): float {
-  if (value != null && value.kind == "int") {
-    return 0.0 + value.int
+function connected(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: clock.Awake): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  try {
+    return wirecore.text(onElement(w, h, target, frame, object, CONNECTED, [], true, until), "value") == ""
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return false
   }
-  if (value != null && value.kind == "decimal") {
-    return parseFloat(value.literal)
-  }
-  return 0.0
 }
 
-function select(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, values: string[], until: clock.Awake): string[] uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
-  let quoted: string[] = []
-  for (const v of values) {
-    quoted.push(cdp.quote(v))
-  }
-  const got = onIsolated(w, h, target, frame, object, SELECT, [cdpPage.value(`[${quoted.join(",")}]`)], true, until)
-  let out: string[] = []
-  const read = cdp.field(got, "value")
-  if (read != null && read.kind == "list") {
-    for (const item of read.list) {
-      if (item == null || item.kind != "string") {
-        continue
-      }
-      out.push(item.string)
-    }
-  }
-  return out
+function select(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, values: string[], until: clock.Awake): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const isolated = cdpQuery.transfer(w, h, target, frame, object, "utility", until)
+  w.call.sent = true
+  return wirecore.text(onElement(w, h, target, frame, isolated, SELECT, [cdpPage.value(`[${values.map(value => wirecore.quote(value)).join(",")}]`)], true, until), "value")
 }
 
 function focus(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: clock.Awake) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {

@@ -2,9 +2,12 @@ const PR_HASH = regex.compile("^#(\\d+)$", "")
 
 const PR_URL = regex.compile("github\\.com/[^/]+/[^/]+/pull/(\\d+)", "")
 
+const WAIT_SHOWN_AFTER_MS = 700
+const WAIT_BEAT_MS = 100
+
 type WorktreeAsk = { enabled: bool, name: string | null, prNumber: int | null, tmux: bool }
 
-type Entered = { cwd: string, refusal: string }
+type Entered = { refusal: string }
 
 type Refusal = { message: string, code: int }
 
@@ -46,38 +49,97 @@ function foldersOf(cwd: string, ask: WorktreeAsk): string[] uses files, shell {
   return slug == null || root == null || root == "" ? [cwd] : [worktree.worktreePathForSlug(root, slug), cwd]
 }
 
-function enterSessionWorktree(cwd: string, ask: WorktreeAsk, quietStdout: bool = false): Entered uses files, shell, clock, random, screen, secrets {
-  if (!git.getIsGit(cwd)) {
-    return { cwd, refusal: `Cannot create a worktree: ${cwd} is not a git repository.` }
-  }
-  const root = git.findCanonicalGitRoot(cwd)
-  if (root == null || root == "") {
-    return { cwd, refusal: "Cannot create a worktree: the repository root could not be resolved." }
-  }
-  if (root != cwd) {
+function standInRepository(cwd: string): string uses files, shell, screen {
+  const root = git.findCanonicalGitRoot(cwd) ?? ""
+  if (root != "" && root != cwd) {
     harnessGround.applyHarnessGround(root)
+  }
+  return root
+}
+
+function sayStart(made: session.WorktreeSession, leftOut: string, headless: bool) uses files, shell, clock, random, screen {
+  const standing = made.takenUp ?? ""
+  const said = standing == "" ? resultText.data(leftOut) : gitResult.worktreeTakenUp(`${made.worktreePath} on branch ${made.worktreeBranch ?? "HEAD"}`, standing)
+  if (headless && standing != "") {
+    screen.error(said.today)
+  }
+  baseline.writeWorktreeWords(made.worktreePath, gitFilesystem.readWorktreeHeadSha(made.worktreePath) ?? "", said.text) catch (e) {
+    debugLog.logForDebugging(`what the chat is told about its worktree was not written: ${e.path}`, "warn")
+  }
+}
+
+let making = false
+
+door function makes(now: bool) {
+  making = now
+}
+
+door function stillMakes(): bool {
+  return making
+}
+
+function sayWait(doing: string, made: int): int uses screen, clock {
+  const began = clock.awake()
+  let shown = ""
+  while (stillMakes()) {
+    const waited = clock.awake() - began
+    const line = waited < WAIT_SHOWN_AFTER_MS ? "" : `${doing} \u{2014} waited ${(waited + 500) / 1000}s`.slice(0, max(0, screen.columns() - 1))
+    if (line != shown) {
+      screen.writeError(`\r${line}`)
+      shown = line
+    }
+    clock.wait(made, WAIT_BEAT_MS)
+  }
+  if (shown != "") {
+    screen.writeError(`\r${"".padEnd(shown.length)}\r`)
+  }
+  return 0
+}
+
+function madeInSight(root: string, slug: string, tmuxName: string | null, options: worktree.SessionWorktreeOptions): session.WorktreeSession uses files, shell, clock, random, screen, secrets fails worktree.WorktreeError {
+  const stands = gitFilesystem.readWorktreeHeadSha(worktree.worktreePathForSlug(root, slug)) != null
+  makes(screen.isTerminal("error"))
+  const made = jobs.signal()
+  const saying = spawn sayWait(`${stands ? "opening" : "making"} the worktree ${slug}`, made)
+  try {
+    return worktree.createWorktreeForSession(processState.getSessionId(), slug, tmuxName, options)
+  } finally {
+    makes(false)
+    jobs.wake(made)
+    await saying
+  }
+}
+
+function enterSessionWorktree(cwd: string, ask: WorktreeAsk, headless: bool = false, fresh: bool = false): Entered uses files, shell, clock, random, screen, secrets {
+  if (!git.getIsGit(cwd)) {
+    return { refusal: `Cannot create a worktree: ${cwd} is not a git repository.` }
+  }
+  const root = standInRepository(cwd)
+  if (root == "") {
+    return { refusal: "Cannot create a worktree: the repository root could not be resolved." }
   }
   const prNumber = ask.prNumber
   const slug = slugOf(ask) ?? plans.getPlanSlug()
   const tmuxName = ask.tmux ? worktree.generateTmuxSessionName(root, worktree.worktreeBranchName(slug)) : null
   let made: session.WorktreeSession | null = null
   try {
-    made = worktree.createWorktreeForSession(processState.getSessionId(), slug, tmuxName, { prNumber, permission: permissionDoor.toolPermissionContext() })
+    made = madeInSight(root, slug, tmuxName, { prNumber, permission: permissionDoor.toolPermissionContext(), catchesUp: fresh })
   } catch (e: worktree.WorktreeError) {
-    return { cwd, refusal: `The worktree could not be created: ${e.message}` }
+    return { refusal: `The worktree could not be created: ${e.message}` }
   }
+  sayStart(made, prNumber == null ? gitResult.newWorktreeLeavesOut(made) : "", headless)
   if (tmuxName != null) {
     const created = worktree.createTmuxSessionForWorktree(tmuxName, made.worktreePath)
     const message = created.created ? `tmux session ${tmuxName} is ready \u{2014} attach with: tmux attach -t ${tmuxName}` : `The tmux session could not be created: ${created.error ?? "unknown error"}`
-    if (quietStdout) {
+    if (headless) {
       screen.error(message)
     } else {
       screen.print(message)
     }
   }
-  const active = harnessGround.applyHarnessGround(made.worktreePath)
+  harnessGround.applyHarnessGround(made.worktreePath)
   hooksConfigSnapshot.captureHooksSnapshot()
-  return { cwd: active, refusal: "" }
+  return { refusal: "" }
 }
 
 function recoverTerminalBackup() uses files, shell, screen, clock {

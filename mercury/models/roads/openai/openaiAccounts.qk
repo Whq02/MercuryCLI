@@ -7,22 +7,30 @@ const OPENAI_AUTH_VERSION = 1
 const AUTH_FILE_NAME = "openai-auth.json"
 const LOGIN_EXCHANGE_TIMEOUT_MS = 15000
 const REFRESH_SKEW_MS = 300000
-const SHARED_POLL_MS = 100
-const SHARED_STALE_MARGIN_MS = 2000
-const SHARED_PATIENCE_MARGIN_MS = 1000
 const ACCESS = "chatgpt-subscription"
 const REFRESH = "chatgpt-subscription-refresh"
 const ID = "chatgpt-subscription-id"
+const DIRECT_ACCESS = "chatgpt-direct"
+const DIRECT_REFRESH = "chatgpt-direct-refresh"
+const DIRECT_ID = "chatgpt-direct-id"
+const DIRECT_CLIENT = "chatgpt-direct-client"
 const PREFERS_KEY = "openai-prefers-key"
 const SHARED = "chatgpt-subscription-shared"
-const THEIR_FILE = ".openai-auth.json"
-const STILL_REFRESHING = "The ChatGPT sign-in is still refreshing in another session."
+const ENDED_CODES = ["invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_reused", "refresh_token_invalidated"]
+const CODEX: Door = { access: ACCESS, refresh: REFRESH, id: ID, token: "/oauth/token" }
+const DIRECT: Door = { access: DIRECT_ACCESS, refresh: DIRECT_REFRESH, id: DIRECT_ID, token: "/api/accounts/oauth/token" }
 
-type OpenaiStoredTokens = { idToken: string, accessToken: string, refreshToken: string, accountId: string, planType: string, email: string, accessTokenExpiresAtMs: int }
+const RENEWAL: refreshTurn.Road = { name: "ChatGPT", door: "/logins openai", lock: ".chatgpt-refresh.lock", held: heldToken, expires: expiresAt, margin, exchange: renewal }
 
-type OpenaiAuthFile = { version: int, accountId?: string, planType?: string, email?: string, accessTokenExpiresAtMs?: int, lastRefreshMs?: int }
+const FORMER: sharedPair.Former = { file: ".openai-auth.json", under: "tokens", byHolder: false, marks: { seen: sharedSeen, saw: sharedSaw, left: sharedLeft }, person: samePerson, follow: followed, exchange: exchanged, written: theirPair }
 
-type Exchanged = { error: string, dead: bool, tokens: OpenaiStoredTokens | null }
+type Door = { access: string, refresh: string, id: string, token: string }
+
+type OpenaiStoredTokens = { idToken: string, accessToken: string, refreshToken: string, accountId: string, planType: string, email: string, accessTokenExpiresAtMs: int, clientId?: string }
+
+type OpenaiAuthFile = { version: int, accountId?: string, planType?: string, email?: string, accessTokenExpiresAtMs?: int, lastRefreshMs?: int, hostId?: string }
+
+type Exchanged = { status: int, error: string, dead: bool, tokens: OpenaiStoredTokens | null, scope: string, headers: Map<string, string> }
 
 function authFilePath(): string | null uses files, shell {
   const folder = settings.home()
@@ -32,7 +40,7 @@ function authFilePath(): string | null uses files, shell {
   return files.system() == "windows" ? `${folder}\\${AUTH_FILE_NAME}` : `${folder}/${AUTH_FILE_NAME}`
 }
 
-function readAuthFile(): OpenaiAuthFile uses files, shell {
+function heldAuthFile(): OpenaiAuthFile uses files, shell fails files.Denied {
   const path = authFilePath()
   if (path == null) {
     return { version: OPENAI_AUTH_VERSION }
@@ -40,60 +48,37 @@ function readAuthFile(): OpenaiAuthFile uses files, shell {
   try {
     const file: OpenaiAuthFile = json.parse(files.read(path))
     return file
-  } catch {
+  } catch (e: files.NotFound | json.BadJson | json.Mismatch) {
     return { version: OPENAI_AUTH_VERSION }
   }
 }
 
-function writeAuthFile(file: OpenaiAuthFile): bool uses files, shell {
-  const folder = settings.home()
-  const path = authFilePath()
-  if (folder == null || path == null) {
-    return false
+function readAuthFile(): OpenaiAuthFile uses files, shell {
+  return heldAuthFile() catch {
+    return { version: OPENAI_AUTH_VERSION }
   }
-  const body = `${json.stringify(file)}\n`
-  try {
-    files.write(path, body)
-    return true
-  } catch (e: Denied | NotFound) {
-  }
-  try {
-    files.mkdir(folder)
-    files.write(path, body)
-  } catch (e: Denied | NotFound) {
-    return false
-  }
-  return true
 }
 
-function decodeJwtPayload(jwt: string): json.Value {
-  const parts = jwt.split(".")
-  if (parts.length < 2) {
-    return null
-  }
-  let codes: int[] = []
-  for (let i = 0; i < parts[1].length; i += 1) {
-    const c = parts[1].charCodeAt(i)
-    codes.push(c == 45 ? 43 : c == 95 ? 47 : c)
-  }
-  while (codes.length % 4 != 0) {
-    codes.push(61)
-  }
-  const bytes = wirebase64.decode(String.fromCharCode(...codes))
-  if (bytes == null) {
-    return null
-  }
-  const value = wirecore.parse(String.fromCharCode(...bytes))
-  return value != null && value.kind == "map" ? value : null
+function changeAuthFile(change: (file: OpenaiAuthFile) => OpenaiAuthFile): bool uses files, shell {
+  const path = authFilePath()
+  const empty: OpenaiAuthFile = { version: OPENAI_AUTH_VERSION }
+  return path != null && signInLedger.changeFacts(path, empty, change)
 }
 
 function jwtExpiryMs(token: string): int {
-  const exp = wirecore.number(decodeJwtPayload(token), "exp")
+  const exp = wirecore.number(crypto.jwtClaims(token), "exp")
   return exp < 0 ? 0 : exp * 1000
 }
 
+function jwtEndsAt(token: string, now: int): int | null {
+  const claims = crypto.jwtClaims(token)
+  const issued = wirecore.number(claims, "iat")
+  const ends = wirecore.number(claims, "exp")
+  return ends <= 0 ? null : issued > 0 && ends > issued ? now + (ends - issued) * 1000 : ends * 1000
+}
+
 function tokensFromExchange(idToken: string, accessToken: string, refreshToken: string): OpenaiStoredTokens {
-  const top = decodeJwtPayload(idToken)
+  const top = crypto.jwtClaims(idToken)
   const claims = wirecore.at(top, "https://api.openai.com/auth")
   return {
     idToken, accessToken, refreshToken,
@@ -113,81 +98,106 @@ function buildAuthorizeUrl(challenge: string, state: string): string uses shell 
   return `${openaiIssuerBase()}/oauth/authorize?${percent.query([["response_type", "code"], ["client_id", OPENAI_OAUTH_CLIENT_ID], ["redirect_uri", OPENAI_OAUTH_REDIRECT_URI], ["scope", OPENAI_OAUTH_SCOPE], ["code_challenge", challenge], ["code_challenge_method", "S256"], ["id_token_add_organizations", "true"], ["codex_cli_simplified_flow", "true"], ["state", state], ["originator", "mercury"]])}`
 }
 
-function postTokenEndpoint(body: string, oldIdToken: string, oldRefreshToken: string): Exchanged uses shell, network {
-  const url = `${openaiIssuerBase()}/oauth/token`
-  const r = fetchDeadline.fetchWithProviderDeadline("openai", LOGIN_EXCHANGE_TIMEOUT_MS, "POST", url, { "content-type": "application/x-www-form-urlencoded", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, body)
+function postTokenEndpoint(door: Door, body: string, oldIdToken: string, oldRefreshToken: string, deadlineMs: int): Exchanged uses shell, network {
+  const url = `${openaiIssuerBase()}${door.token}`
+  const r = fetchDeadline.exchange("openai", deadlineMs, url, { "content-type": "application/x-www-form-urlencoded", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, body)
   if (r.status == 0) {
-    return { error: `openai token endpoint unreachable (${url}): ${r.error}`, dead: false, tokens: null }
+    return { status: 0, error: `openai token endpoint unreachable (${url}): ${r.error}`, dead: false, tokens: null, scope: "", headers: r.headers }
   }
   const parsed = wirecore.parse(r.body)
   if (r.status < 200 || r.status > 299) {
     const found = wirecore.at(parsed, "error")
     const oauthError = found != null && found.kind == "string" ? found.string : wirecore.text(found, "code")
-    return { error: `openai token endpoint returned HTTP ${r.status}${oauthError == "" ? "" : ` (${oauthError})`}`, dead: r.status >= 400 && r.status < 500 && oauthError == "invalid_grant", tokens: null }
+    return { status: r.status, error: `openai token endpoint returned HTTP ${r.status}${oauthError == "" ? "" : ` (${oauthError})`}`, dead: r.status == 401 || (r.status >= 400 && r.status < 500 && ENDED_CODES.includes(oauthError)), tokens: null, scope: "", headers: r.headers }
   }
   const access = wirecore.text(parsed, "access_token")
   if (access == "") {
-    return { error: "openai token endpoint returned no access token", dead: false, tokens: null }
+    return { status: r.status, error: "openai token endpoint returned no access token", dead: false, tokens: null, scope: "", headers: r.headers }
   }
   const id = wirecore.text(parsed, "id_token")
   const refresh = wirecore.text(parsed, "refresh_token")
-  return { error: "", dead: false, tokens: tokensFromExchange(id == "" ? oldIdToken : id, access, refresh == "" ? oldRefreshToken : refresh) }
+  return { status: r.status, error: "", dead: false, tokens: tokensFromExchange(id == "" ? oldIdToken : id, access, refresh == "" ? oldRefreshToken : refresh), scope: wirecore.text(parsed, "scope"), headers: r.headers }
+}
+
+function unexchanged(error: string): Exchanged {
+  return { status: 0, error, dead: false, tokens: null, scope: "", headers: new Map() }
 }
 
 function exchangeAuthorizationCode(code: string, verifier: string, redirect: string): Exchanged uses network, shell {
-  return postTokenEndpoint(percent.query([["grant_type", "authorization_code"], ["code", code], ["redirect_uri", redirect], ["client_id", OPENAI_OAUTH_CLIENT_ID], ["code_verifier", verifier]]), "", "")
+  return postTokenEndpoint(CODEX, percent.query([["grant_type", "authorization_code"], ["code", code], ["redirect_uri", redirect], ["client_id", OPENAI_OAUTH_CLIENT_ID], ["code_verifier", verifier]]), "", "", LOGIN_EXCHANGE_TIMEOUT_MS)
 }
 
 function label(planType: string): string {
   return planType == "" ? "ChatGPT subscription" : `ChatGPT ${planType} subscription`
 }
 
-door function held(tokens: OpenaiStoredTokens, now: int) uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
-  secureStorage.set(ACCESS, tokens.accessToken)
+function byThisClock(tokens: OpenaiStoredTokens, now: int): OpenaiStoredTokens {
+  return { ...tokens, accessTokenExpiresAtMs: jwtEndsAt(tokens.accessToken, now) ?? tokens.accessTokenExpiresAtMs }
+}
+
+function pairOf(door: Door, tokens: OpenaiStoredTokens): secureStorage.Changes {
+  let pair: secureStorage.Changes = new Map()
   if (tokens.refreshToken != "") {
-    secureStorage.set(REFRESH, tokens.refreshToken)
+    pair.set(door.refresh, tokens.refreshToken)
   }
+  pair.set(door.access, tokens.accessToken)
   if (tokens.idToken.length >= 8) {
-    secureStorage.set(ID, tokens.idToken)
+    pair.set(door.id, tokens.idToken)
   }
-  const kept = readAuthFile()
-  writeAuthFile({
+  return pair
+}
+
+function onlyPairOf(tokens: OpenaiStoredTokens, shared: string | null): secureStorage.Changes {
+  const clientId = tokens.clientId
+  const other = clientId == null ? DIRECT : CODEX
+  let pair = pairOf(clientId == null ? CODEX : DIRECT, tokens)
+  for (const name of [other.access, other.refresh, other.id]) {
+    pair.set(name, null)
+  }
+  pair.set(DIRECT_CLIENT, clientId)
+  pair.set(SHARED, shared)
+  return pair
+}
+
+function keepFacts(tokens: OpenaiStoredTokens, now: int) uses files, shell {
+  changeAuthFile(kept => ({
     version: OPENAI_AUTH_VERSION,
     accountId: tokens.accountId == "" ? kept.accountId : tokens.accountId,
     planType: tokens.planType == "" ? kept.planType : tokens.planType,
     email: tokens.email == "" ? kept.email : tokens.email,
     accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs,
-    lastRefreshMs: now
-  })
+    lastRefreshMs: now,
+    hostId: kept.hostId
+  }))
 }
 
-door function store(tokens: OpenaiStoredTokens, now: int): string uses files, shell, secrets {
+door function store(tokens: OpenaiStoredTokens, now: int): string uses files, shell, secrets, clock {
   if (tokens.refreshToken == "") {
     return "OpenAI sent no refresh token, so the sign-in could not last"
   }
   try {
-    held(tokens, now)
-    secureStorage.remove(SHARED)
+    secureStorage.change(onlyPairOf(tokens, null))
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."
   } catch (e: secrets.Denied) {
     return "Cannot update the sign-in store."
   }
+  keepFacts(byThisClock(tokens, now), now)
   return ""
 }
 
-door function takenOver(tokens: OpenaiStoredTokens, now: int): bool uses files, shell, secrets {
+door function takenOver(tokens: OpenaiStoredTokens, now: int): bool uses files, shell, secrets, clock {
   try {
-    held(tokens, now)
-    secureStorage.set(SHARED, tokens.refreshToken)
-    return true
+    secureStorage.change(onlyPairOf(tokens, tokens.refreshToken))
   } catch {
     return false
   }
+  keepFacts(tokens, now)
+  return true
 }
 
-function theirTokens(record: Map<string, json.Value>): OpenaiStoredTokens | null {
-  const tokens = record.get("tokens") ?? null
+function theirTokens(record: json.Value): OpenaiStoredTokens | null {
+  const tokens = wirecore.at(record, "tokens")
   const accessToken = wirecore.text(tokens, "accessToken")
   const refreshToken = wirecore.text(tokens, "refreshToken")
   if (accessToken == "" || refreshToken == "") {
@@ -197,27 +207,7 @@ function theirTokens(record: Map<string, json.Value>): OpenaiStoredTokens | null
   return { idToken: wirecore.text(tokens, "idToken"), accessToken, refreshToken, accountId: wirecore.text(tokens, "accountId"), planType: wirecore.text(tokens, "planType"), email: wirecore.text(tokens, "email"), accessTokenExpiresAtMs: expires < 0 ? 0 : expires }
 }
 
-function theirRecord(record: Map<string, json.Value>, tokens: OpenaiStoredTokens, now: int): string {
-  let pair: Map<string, json.Value> = new Map()
-  pair.set("idToken", { kind: "string", string: tokens.idToken })
-  pair.set("accessToken", { kind: "string", string: tokens.accessToken })
-  pair.set("refreshToken", { kind: "string", string: tokens.refreshToken })
-  for (const [field, value] of [["accountId", tokens.accountId], ["planType", tokens.planType], ["email", tokens.email]]) {
-    if (value != "") {
-      pair.set(field, { kind: "string", string: value })
-    }
-  }
-  if (tokens.accessTokenExpiresAtMs > 0) {
-    pair.set("accessTokenExpiresAtMs", { kind: "int", int: tokens.accessTokenExpiresAtMs })
-  }
-  let whole = record
-  whole.set("version", { kind: "int", int: OPENAI_AUTH_VERSION })
-  whole.set("tokens", { kind: "map", map: pair })
-  whole.set("lastRefreshMs", { kind: "int", int: now })
-  return `${jsonPretty.pretty({ kind: "map", map: whole })}\n`
-}
-
-door function preferKey(on: bool) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+door function preferKey(on: bool) uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied {
   if (on) {
     secrets.mark(PREFERS_KEY)
   } else if (secureStorage.marked(PREFERS_KEY)) {
@@ -225,9 +215,25 @@ door function preferKey(on: bool) uses secrets, files, shell fails secrets.Expos
   }
 }
 
+door function inUse(): Door uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  return secureStorage.marked(DIRECT_ACCESS) ? DIRECT : CODEX
+}
+
+door function direct(): bool uses secrets, files, shell {
+  try {
+    return inUse() == DIRECT
+  } catch {
+    return false
+  }
+}
+
+door function refreshToken(): string | null uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  return secureStorage.get(inUse().refresh)
+}
+
 door function subscriptionConnected(): bool uses secrets, files, shell {
   try {
-    return secureStorage.get(REFRESH) != null
+    return refreshToken() != null
   } catch {
     return false
   }
@@ -243,15 +249,35 @@ door function preferred(): bool uses secrets, files, shell {
 
 door function subscribed(): bool uses secrets, files, shell {
   try {
-    return secureStorage.get(REFRESH) != null && !(preferred() && (secrets.env("OPENAI_API_KEY") != null || secureStorage.get("openai") != null))
+    return refreshToken() != null && !setAside.isAside("openai", "sign-in") && !(preferred() && !setAside.isAside("openai", "api-key") && (secrets.env("OPENAI_API_KEY") != null || secureStorage.get("openai") != null))
   } catch {
     return false
   }
 }
 
+door function expired(): bool uses secrets, files, shell {
+  try {
+    const door = inUse()
+    return secureStorage.get(door.refresh) == null && secureStorage.get(door.access) != null
+  } catch {
+    return false
+  }
+}
+
+type EndedDirect = { clientId: string, idToken: string }
+
+door function endedDirect(): EndedDirect | null uses secrets, files, shell {
+  try {
+    const clientId = secureStorage.get(DIRECT_CLIENT)
+    return clientId == null || !expired() ? null : { clientId, idToken: secureStorage.get(DIRECT_ID) ?? "" }
+  } catch {
+    return null
+  }
+}
+
 door function accessToken(): string uses secrets, files, shell fails modelaccess.Unsigned {
   try {
-    const token = secureStorage.get(ACCESS)
+    const token = secureStorage.get(inUse().access)
     if (token == null) {
       fail modelaccess.Unsigned { why: `Sign in to your ChatGPT subscription with ${product.binaryName()} auth login openai.` }
     }
@@ -273,111 +299,110 @@ function refusal(message: string, why: string): string {
   return `${message}${why == "" ? "" : ` ${why}.`} OpenAI rejected the ChatGPT subscription credential \u{2014} ${product.binaryName()} auth login openai signs in to the ChatGPT account again.${why == "" ? " The stored token was refreshed and the call retried once before this refusal." : " A token refresh was attempted first and produced no new credential."}`
 }
 
-function tokensFresh(file: OpenaiAuthFile, now: int): bool {
-  const expires = file.accessTokenExpiresAtMs ?? 0
-  return expires > 0 && expires - now > REFRESH_SKEW_MS
+function margin(): int {
+  return REFRESH_SKEW_MS
 }
 
-door function openaiSubscriptionTokenFresh(now: int): bool uses files, shell {
-  return tokensFresh(readAuthFile(), now)
-}
-
-door function refresh(now: int): string uses files, shell, clock, network, secrets {
-  return refreshTurn.taken(".chatgpt-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshUnderLock)
-}
-
-door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
-  try {
-    const token = secureStorage.get(REFRESH)
-    if (token == null) {
-      return "No ChatGPT subscription refresh token is saved."
-    }
-    const seen = secureStorage.get(SHARED)
-    const path = seen == null ? null : theirStore.authFile(THEIR_FILE)
-    return seen == null || path == null ? exchanged(token, null, now) : shared(path, seen, token, now)
-  } catch (e: secrets.Exposed) {
-    return "The sign-in store is not private."
-  } catch (e: secrets.Denied) {
-    return "Cannot update the sign-in store."
-  }
-}
-
-door function exchanged(token: string, theirs: string | null, now: int): string uses files, shell, clock, network, secrets fails secrets.Exposed | secrets.Denied {
-  const answered = postTokenEndpoint(`grant_type=refresh_token&client_id=${OPENAI_OAUTH_CLIENT_ID}&refresh_token=${token}`, secureStorage.get(ID) ?? "", token)
-  const tokens = answered.tokens
-  if (tokens == null) {
-    if (answered.dead) {
-      secureStorage.remove(REFRESH)
-    }
-    return answered.error
-  }
-  held(tokens, now)
-  if (theirs != null) {
-    const record = theirStore.readFile(theirs)
-    if (record != null && theirStore.writeFile(theirs, theirRecord(record, tokens, now))) {
-      secureStorage.set(SHARED, tokens.refreshToken)
-    }
-  }
-  return ""
-}
-
-function newer(record: Map<string, json.Value> | null, seen: string, token: string): OpenaiStoredTokens | null uses files, shell {
-  const theirs = record == null ? null : theirTokens(record)
-  if (theirs == null || theirs.refreshToken == token || theirs.refreshToken == seen) {
-    return null
-  }
-  const mine = readAuthFile().accountId ?? ""
-  return theirs.accountId != "" && mine != "" && theirs.accountId != mine ? null : theirs
-}
-
-door function shared(path: string, seen: string, token: string, now: int): string uses files, shell, clock, network, secrets fails secrets.Exposed | secrets.Denied {
-  const stale = LOGIN_EXCHANGE_TIMEOUT_MS + SHARED_STALE_MARGIN_MS
-  const until = now + stale + SHARED_PATIENCE_MARGIN_MS
-  let both = theirStore.lockBoth(path, false, stale, now)
-  while (both == null && clock.now() < until) {
-    clock.sleep(SHARED_POLL_MS)
-    both = theirStore.lockBoth(path, false, stale, clock.now())
-  }
-  if (both == null) {
-    const theirs = newer(theirStore.readFile(path), seen, token)
-    if (theirs == null || theirs.accessTokenExpiresAtMs - clock.now() <= REFRESH_SKEW_MS) {
-      return STILL_REFRESHING
-    }
-    held(theirs, clock.now())
-    secureStorage.set(SHARED, theirs.refreshToken)
+function heldToken(): string uses secrets, files, shell {
+  const token = accessToken() catch {
     return ""
   }
+  return token
+}
+
+function expiresAt(): int | null uses files, shell {
+  const at = readAuthFile().accessTokenExpiresAtMs ?? 0
+  return at > 0 ? at : null
+}
+
+function renewal(now: int): refreshTurn.Renewal uses files, shell, clock, network, random, screen, secrets fails secrets.Exposed | secrets.Denied {
+  const door = inUse()
+  const token = secureStorage.get(door.refresh)
+  if (token == null) {
+    return refreshTurn.ended("No ChatGPT subscription refresh token is saved.")
+  }
+  return door == DIRECT ? exchangedAt(DIRECT, percent.query([["grant_type", "refresh_token"], ["client_id", secureStorage.get(DIRECT_CLIENT) ?? ""], ["refresh_token", token], ["resource", openaiDirect.RESOURCE]]), token, now) : sharedPair.renewal(RENEWAL, FORMER, token, now)
+}
+
+door function exchanged(token: string, now: int): refreshTurn.Renewal uses files, shell, clock, network, secrets fails secrets.Exposed | secrets.Denied {
+  return exchangedAt(CODEX, `grant_type=refresh_token&client_id=${OPENAI_OAUTH_CLIENT_ID}&refresh_token=${token}`, token, now)
+}
+
+function exchangedAt(door: Door, body: string, token: string, now: int): refreshTurn.Renewal uses files, shell, clock, network, secrets fails secrets.Exposed | secrets.Denied {
+  const answered = postTokenEndpoint(door, body, secureStorage.get(door.id) ?? "", token, refreshTurn.DEADLINE_MS)
+  if (!refreshTurn.stands(door.refresh, token)) {
+    return refreshTurn.HELD
+  }
+  if (answered.tokens == null) {
+    if (answered.dead) {
+      refreshTurn.dropped(door.refresh, token)
+      return refreshTurn.ended(answered.error)
+    }
+    return refreshTurn.answered(answered.status, answered.error)
+  }
+  return landed(door, byThisClock(answered.tokens, now), token, now)
+}
+
+function landed(door: Door, tokens: OpenaiStoredTokens, token: string, now: int): refreshTurn.Renewal uses files, shell, clock, secrets {
+  const landing = refreshTurn.landing(door.refresh, token, pairOf(door, tokens))
+  if (landing.state == "renewed") {
+    keepFacts(tokens, now)
+  }
+  return landing
+}
+
+function sharedSeen(_token: string): string uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  const seen = secureStorage.get(SHARED)
+  return seen == null ? "" : credentialIdentity.credentialFingerprint(seen)
+}
+
+function sharedSaw(theirs: string, _ours: string) uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied {
+  secureStorage.set(SHARED, theirs)
+}
+
+function sharedLeft() uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied {
+  secureStorage.remove(SHARED)
+}
+
+function samePerson(record: json.Value): bool uses files, shell {
+  const theirs = wirecore.text(wirecore.at(record, "tokens"), "accountId")
+  const mine = readAuthFile().accountId ?? ""
+  return theirs == "" || mine == "" || theirs == mine
+}
+
+function followed(record: json.Value, token: string, now: int): refreshTurn.Renewal uses files, shell, clock, secrets {
+  const tokens = theirTokens(record)
+  return tokens == null ? refreshTurn.HELD : landed(CODEX, tokens, token, now)
+}
+
+function theirPair(held: Map<string, json.Value>): Map<string, json.Value> uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  let next = sharedPair.withPair(held, "accessTokenExpiresAtMs", secureStorage.get(ACCESS) ?? "", secureStorage.get(REFRESH) ?? "", readAuthFile().accessTokenExpiresAtMs)
+  next.set("idToken", { kind: "string", string: secureStorage.get(ID) ?? "" })
+  return next
+}
+
+door function revoked(): bool uses files, shell, secrets, network, clock, random, screen {
   try {
-    const record = theirStore.readFile(path)
-    const stored = record == null ? null : theirTokens(record)
-    if (stored == null || (stored.refreshToken != token && stored.refreshToken != seen && newer(record, seen, token) == null)) {
-      secureStorage.remove(SHARED)
-      return exchanged(token, null, now)
+    const token = secureStorage.get(inUse().refresh)
+    if (token != null && inUse() == CODEX) {
+      oauthClient.revokeInBackground("openai", token)
     }
-    const theirs = newer(record, seen, token)
-    if (theirs == null) {
-      return exchanged(token, path, now)
-    }
-    held(theirs, now)
-    secureStorage.set(SHARED, theirs.refreshToken)
-    if (theirs.accessTokenExpiresAtMs - now > REFRESH_SKEW_MS) {
-      return ""
-    }
-    return exchanged(theirs.refreshToken, path, now)
-  } finally {
-    theirStore.unlockBoth(both)
+    return token == null || inUse() == CODEX || openaiDirect.revoke(secureStorage.get(DIRECT_CLIENT) ?? "", token)
+  } catch {
+    return true
   }
 }
 
-function currentSubscriptionTokens(now: int): string uses files, shell, clock, network, secrets {
-  return openaiSubscriptionTokenFresh(now) ? "" : refresh(now)
+function revoke(token: string): fetchDeadline.Answered uses network, shell {
+  const headers: Map<string, string> = { "content-type": "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
+  return fetchDeadline.exchange("openai", oauthClient.REVOKE_TIMEOUT_MS, `${openaiIssuerBase()}/oauth/revoke`, headers, json.stringify({ token, token_type_hint: "refresh_token", client_id: OPENAI_OAUTH_CLIENT_ID }))
 }
 
-door function disconnectOpenaiSubscription() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
-  for (const name of [ACCESS, REFRESH, ID, PREFERS_KEY, SHARED]) {
+door function disconnectOpenaiSubscription() uses files, shell, secrets, clock fails secrets.Exposed | secrets.Denied {
+  for (const name of [ACCESS, REFRESH, ID, DIRECT_ACCESS, DIRECT_REFRESH, DIRECT_ID, DIRECT_CLIENT, PREFERS_KEY, SHARED]) {
     if (secureStorage.marked(name)) {
       secureStorage.remove(name)
     }
   }
-  writeAuthFile({ version: OPENAI_AUTH_VERSION })
+  changeAuthFile(kept => ({ version: OPENAI_AUTH_VERSION, hostId: kept.hostId }))
 }

@@ -2,7 +2,7 @@ const ORDER = "skills:"
 
 function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen {
   const session = focusedConnector.focusedSessionId()
-  const cwd = processState.getOriginalCwd()
+  const cwd = filesCwd.getOriginalCwd()
   const view: panes.Modal = session != "" ? { kind: "sessionSkills", dial: SessionSkillsDial.open(), session } : { kind: "skills", skills: SkillsMenu.open(loadSkillsDir.getSkillDirCommands(cwd), cwd, filesPath.toTildePath(settings.home() ?? "")) }
   if (!chat.modal(view)) {
     processSlashCommand.refuseUnavailable(command)

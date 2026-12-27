@@ -20,7 +20,7 @@ function userRowText(row: dialog.Turn): string | null {
 function landedUserTexts(rows: dialog.Turn[]): string[] {
   let texts: string[] = []
   for (const row of rows) {
-    const text = userRowText(row)
+    const text = userRowText(row) ?? promptsPanelRows.drainedPromptTextOf(row.parts)
     if (text == null) {
       continue
     }

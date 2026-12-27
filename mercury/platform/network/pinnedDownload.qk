@@ -1,10 +1,10 @@
 type PinnedFile = { file: string, url: string, bytes: int, sha256: string }
 
-type PinnedDownload = { path: string, bytes: int, sha256: string, ms: int, reused: bool }
+type PinnedDownload = { bytes: int, reused: bool }
 
-failure PinnedDownloadFailed { message: string }
+failure PinnedDownloadFailed { message: string, broke?: bool }
 
-const PINNED_DOWNLOAD_DEADLINE_MS = 900000
+const SILENCE_MS = 30000
 
 function pinnedPath(row: PinnedFile, dir: string): string uses files {
   return paths.join(filesPath.style(), dir, row.file)
@@ -22,42 +22,37 @@ function reusable(row: PinnedFile, path: string): bool uses files {
   }
 }
 
-function downloadPinnedFile(row: PinnedFile, dir: string, deadlineMs: int = 900000, force: bool = false): PinnedDownload uses files, network, clock fails PinnedDownloadFailed {
-  const started = clock.awake()
+function downloadPinnedFile(row: PinnedFile, dir: string, force: bool = false): PinnedDownload uses files, network, clock fails PinnedDownloadFailed {
   const path = pinnedPath(row, dir)
   if (!force && reusable(row, path)) {
-    return { path, bytes: row.bytes, sha256: row.sha256, ms: clock.awake() - started, reused: true }
+    return { bytes: row.bytes, reused: true }
   }
   const part = partPath(row, dir)
   try {
     folders.make(dir)
-    files.remove(part) catch (e: files.NotFound) {
+    if (heldBytes(part) > row.bytes) {
+      files.remove(part)
     }
   } catch (e: files.NotFound | files.Denied) {
     fail PinnedDownloadFailed { message: `the download of ${row.file} could not start: ${e.path} could not be written` }
   }
-  let done: network.Downloaded | null = null
-  try {
-    done = network.download(row.url, part, deadlineMs, row.bytes)
-  } catch (e: network.TimedOut) {
-    fail refusedAt(part, `the download of ${row.file} passed its deadline`)
-  } catch (e) {
-    fail refusedAt(part, `the download of ${row.file} could not start: ${e}`)
+  if (heldBytes(part) < row.bytes) {
+    const done = resumed(row, part)
+    if ((done.status < 200 || done.status > 299) && done.status != 416) {
+      fail refusedAt(part, `the download of ${row.file} failed: HTTP ${done.status}`)
+    }
+    if (!done.whole) {
+      fail refusedAt(part, `the download of ${row.file} grew past the ${row.bytes} bytes the lock pins \u{2014} the file changed upstream`)
+    }
+    if (done.bytes != row.bytes) {
+      fail refusedAt(part, `the download of ${row.file} ended at ${done.bytes} of ${row.bytes} bytes`)
+    }
   }
-  if (done == null) {
-    fail refusedAt(part, `the download of ${row.file} could not start`)
+  const sha256 = files.digest(part) catch {
+    fail refusedAt(part, `the download of ${row.file} could not be read back`)
   }
-  if (done.status < 200 || done.status > 299) {
-    fail refusedAt(part, `the download of ${row.file} failed: HTTP ${done.status}`)
-  }
-  if (!done.whole) {
-    fail refusedAt(part, `the download of ${row.file} grew past the ${row.bytes} bytes the lock pins \u{2014} the file changed upstream`)
-  }
-  if (done.bytes != row.bytes) {
-    fail refusedAt(part, `the download of ${row.file} ended at ${done.bytes} of ${row.bytes} bytes`)
-  }
-  if (done.sha256 != row.sha256) {
-    fail refusedAt(part, `the download of ${row.file} does not match the lock digest (expected ${row.sha256.slice(0, 12)}\u{2026}, got ${done.sha256.slice(0, 12)}\u{2026}) \u{2014} refusing it`)
+  if (sha256 != row.sha256) {
+    fail refusedAt(part, `the download of ${row.file} does not match the lock digest (expected ${utf8.clip(row.sha256, 13)}, got ${utf8.clip(sha256, 13)}) \u{2014} refusing it`)
   }
   try {
     files.remove(path) catch (e: files.NotFound) {
@@ -66,7 +61,36 @@ function downloadPinnedFile(row: PinnedFile, dir: string, deadlineMs: int = 9000
   } catch (e: files.NotFound | files.Denied) {
     fail refusedAt(part, `the download of ${row.file} could not be put in place: ${e.path}`)
   }
-  return { path, bytes: done.bytes, sha256: done.sha256, ms: clock.awake() - started, reused: false }
+  return { bytes: row.bytes, reused: false }
+}
+
+function heldBytes(part: string): int uses files {
+  const held = files.stat(part) catch {
+    return 0
+  }
+  return held.size
+}
+
+function resumed(row: PinnedFile, part: string): network.Downloaded uses files, network, clock fails PinnedDownloadFailed {
+  let wait = brokenLine.wait()
+  while (true) {
+    const have = heldBytes(part)
+    try {
+      return network.resume({ method: "GET", url: row.url, silenceMs: SILENCE_MS }, part, row.bytes, null, "deferred")
+    } catch (e: network.Unreachable | network.TimedOut | network.Closed) {
+      const now = heldBytes(part)
+      if (now > have) {
+        brokenLine.heard(wait)
+      } else if (brokenLine.over(wait)) {
+        const words = `${webUrl.parse(row.url)?.hostname ?? row.url} is unreachable`
+        fail PinnedDownloadFailed { message: now == 0 ? `the download of ${row.file} could not start: ${words}` : `the download of ${row.file} stopped at ${now} of ${row.bytes} bytes: ${words}`, broke: true }
+      } else {
+        brokenLine.rest(wait, null)
+      }
+    } catch (e) {
+      fail refusedAt(part, `the download of ${row.file} could not start: ${e}`)
+    }
+  }
 }
 
 function refusedAt(part: string, message: string): PinnedDownloadFailed uses files {

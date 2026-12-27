@@ -38,34 +38,34 @@ type ComputerInput = {
   path?: string,
   role?: string,
   name?: string,
+  done?: string,
   steps?: ComputerInput[],
 }
 
-type ComputerOutput = { action: string, result: string, outcome: dialog.ToolEffectOutcome, imagePath?: string, inlinePath?: string, inlineMediaType?: string, screen?: desktopSession.ScreenMap }
+type ComputerOutput = { action: string, result: string, outcome: dialog.ToolEffectOutcome, imagePath?: string, inlinePath?: string, inlineMediaType?: string }
 
 failure Unread { why: string }
 
-const ACTIONS = ["screenshot", "click", "doubleClick", "rightClick", "move", "drag", "scroll", "type", "key", "hold", "wait", "cursor", "displays", "frontmost", "tree", "find", "sequence", "read", "focusApp", "file", "fill", "fields"]
 const ACT_ACTIONS = ["click", "doubleClick", "rightClick", "move", "drag", "scroll", "type", "key", "hold", "file", "fill"]
 const ASK_ACTIONS = ["click", "doubleClick", "rightClick", "move", "drag", "scroll", "type", "key", "hold", "file", "fill", "tree", "focusApp"]
 const POINT_ACTIONS = ["click", "doubleClick", "rightClick", "move", "drag", "scroll", "file"]
-const CONTENT_ACTIONS = ["screenshot", "tree", "find", "read", "fields"]
-const STEP_ACTIONS = ["tree", "find", "fields", "wait", "screenshot", "read", "focusApp"]
-const FIELD_ORDER = ["action", "x", "y", "toX", "toY", "dx", "dy", "text", "key", "modifiers", "durationMs", "display", "settleMs", "capture", "full", "pixels", "scale", "label", "depth", "limit", "target", "ref", "root", "all", "points", "clipboard", "focusApp", "toTarget", "until", "count", "region", "scope", "verify", "captcha", "path", "role", "name", "steps"]
+const STEP_ACTIONS = ["tree", "find", "fields", "wait", "screenshot", "read", "focusApp", "cursor", "displays", "frontmost"]
+const FIELD_ORDER = ["action", "x", "y", "toX", "toY", "dx", "dy", "text", "key", "modifiers", "durationMs", "display", "settleMs", "capture", "full", "pixels", "scale", "label", "depth", "limit", "target", "ref", "root", "all", "points", "clipboard", "focusApp", "toTarget", "until", "count", "region", "scope", "verify", "captcha", "path", "role", "name", "done", "steps"]
 const SPACES = regex.compile("\\s+", "g")
-const FIELD_ROLES = regex.compile("^(AX)?(TextField|TextArea|SearchField|SecureTextField|ComboBox|PopUpButton|MenuButton|CheckBox|RadioButton|Slider|DateField|TimeField|Incrementor|ToggleButton)(?:$| \\()", "i")
+const FIELD_ROLES = regex.compile("^(AX)?(TextField|TextArea|SearchField|SecureTextField|ComboBox|PopUpButton|MenuButton|CheckBox|RadioButton(?! \\(AXTabButton\\))|Slider|DateField|TimeField|Incrementor|ToggleButton|DateTimeArea)(?:$| \\()", "i")
 
-const SETTLE_DEFAULT_MS = 300
-const SETTLE_CAP_MS = 5000
-const WAIT_DEFAULT_MS = 1000
-const UNTIL_DEFAULT_MS = 5000
+
 const WAIT_CAP_MS = 10000
-const FILE_DIALOG_MS = 3000
 const FILE_CLOSE_MS = 8000
 const FILE_KEY_GAP_MS = 400
 const FILL_SELECT_MS = 200
 const FILL_READ_MS = 300
-const FILL_READ_GAP_MS = 60
+const FILL_COMES_MS = 2000
+const FILL_FOCUS_MS = 1000
+const FILL_UNSEEN_MS = 250
+const PANEL_ENDS = ["enter", "escape"]
+const POLL_GAP_MS = 60
+const MENU_CLOSE_MS = 1500
 const FIELD_VALUE_CHARS = 300
 const HOLD_MIN_MS = 50
 const HOLD_CAP_MS = 5000
@@ -73,8 +73,8 @@ const TYPE_TEXT_CAP = 4000
 const TREE_DEPTH_DEFAULT = 12
 const TREE_DEPTH_CAP = 128
 const TREE_LIMIT_DEFAULT = 400
+const FIND_LIMIT_DEFAULT = 25
 const TREE_LIMIT_CAP = 2000
-const TREE_DEPTH_REACH = 128
 const TREE_LIMIT_REACH = 12000
 
 function modifierKey(modifier: string): desktopDriver.DesktopModifier {
@@ -89,14 +89,25 @@ function modifierKey(modifier: string): desktopDriver.DesktopModifier {
   return "super"
 }
 
-function read(given: json.Value): ComputerInput fails Unread {
+function read(given: json.Value): ComputerInput uses files fails Unread {
   try {
-    return json.parse<ComputerInput>(json.stringify(given))
+    const input = json.parse<ComputerInput>(json.stringify(given))
+    return forDesktop(input) ? { ...input, full: true } : input
   } catch (e: json.BadJson) {
     fail Unread { why: computerResultWords.UNREAD.today }
   } catch (e: json.Mismatch) {
     fail Unread { why: computerResultWords.UNREAD.today }
   }
+}
+
+function forDesktop(input: ComputerInput): bool uses files {
+  const chord = input.action == "key" ? keyChord.parseKeyChord(input.key ?? "") : null
+  return chord != null && chord.kind == "chord" && keyChord.isDesktopChord(chord.chord)
+}
+
+function inPanel(input: ComputerInput): bool {
+  const read = input.action == "key" ? keyChord.parseKeyChord(input.key ?? "") : null
+  return input.action == "type" ? !(input.text ?? "").endsWith("\n") : read != null && read.kind == "chord" && !PANEL_ENDS.includes(read.chord.key) && !(read.chord.key == "tab" && read.chord.modifiers.length > 0)
 }
 
 function asJson(input: ComputerInput): json.Value {
@@ -112,32 +123,27 @@ function computerToolEnabled(): bool uses files, shell {
   return resolveDriver.resolveDesktopDriver().state == "ok"
 }
 
-function carriesScreenContent(input: ComputerInput, image: bool): bool {
-  return image || CONTENT_ACTIONS.includes(input.action) || (input.action == "sequence" && (input.steps ?? []).some(step => CONTENT_ACTIONS.includes(step.action)))
+function saysDone(input: ComputerInput): bool {
+  const steps = input.steps ?? []
+  const last = input.action != "sequence" ? input : steps.length == 0 ? null : steps[steps.length - 1]
+  return (input.done ?? "").trim() != "" && last != null && last.action == "wait" && last.until != null
 }
 
 function typesKeys(input: ComputerInput, chord: keyChord.KeyChord | null): bool uses files {
-  return input.action == "type" || input.action == "hold" || input.action == "fill" || input.action == "file" || (input.action == "key" && !(chord != null && keyChord.isAppSwitchChord(chord)))
+  return input.action == "type" || input.action == "hold" || input.action == "fill" || input.action == "file" || (input.action == "key" && !(chord != null && keyChord.isDesktopChord(chord)))
 }
 
 function scrollsAtCentre(input: ComputerInput): bool {
   return input.action == "scroll" && input.x == null && input.y == null && input.target == null && input.ref == null
 }
 
-function usesScreenshotPixels(step: ComputerInput): bool {
-  return (step.x != null && step.y != null) || (step.toX != null && step.toY != null) || step.region != null || scrollsAtCentre(step)
+function aimsByPixels(input: ComputerInput): bool {
+  return POINT_ACTIONS.includes(input.action) && ((input.target == null && input.ref == null) || (input.action == "drag" && input.toTarget == null))
 }
 
 function ignoredWords(action: string, ignored: string[]): resultText.Pair {
   const note = resultText.format(computerResultWords.IGNORED, [["fields", ignored.join(", ")], ["action", action], ["them", ignored.length == 1 ? "it" : "them"]])
   return ignored.includes("settleMs") && action != "wait" ? computerResult.join([note, computerResultWords.WAIT_ACTION]) : note
-}
-
-function definitelyTakesImage(step: ComputerInput, sequence: ComputerInput): bool {
-  if (step.action != "screenshot") {
-    return false
-  }
-  return (step.pixels ?? sequence.pixels) == true || (step.full ?? sequence.full) == true || step.display != null || (step.region ?? sequence.region) != null
 }
 
 function clamp(value: float, floor: float, cap: float): float {
@@ -169,7 +175,7 @@ function present(map: Map<string, json.Value>, field: string): bool {
 function fieldRefusal(input: ComputerInput, settled: Map<string, json.Value>): resultText.Pair | null {
   const allowed = metaComputer.ACTION_FIELDS.get(input.action) ?? []
   for (const field of FIELD_ORDER) {
-    if (field == "action" || field == "captcha" || !present(settled, field)) {
+    if (field == "action" || field == "captcha" || field == "done" || !present(settled, field)) {
       continue
     }
     if (ACT_ACTIONS.includes(input.action) && input.capture == true && ["scale", "full", "display", "pixels"].includes(field)) {
@@ -211,7 +217,7 @@ function rootTarget(input: ComputerInput): fastRoad.ElementTarget | null {
   return root != null && typeof root != "number" ? root : null
 }
 
-function settledOf(given: json.Value): { input: ComputerInput, settled: Map<string, json.Value>, ignored: string[] } fails Unread {
+function settledOf(given: json.Value): { input: ComputerInput, settled: Map<string, json.Value>, ignored: string[] } uses files fails Unread {
   const settled = metaComputer.settledInput(given)
   const map = jsonvalue.mapOf(settled.input)
   return { input: read(settled.input), settled: map, ignored: settled.ignored }
@@ -267,7 +273,7 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
     }
     return computerResultWords.REF
   }
-  if (input.ref != null && (input.target != null || input.x != null || input.y != null)) {
+  if (input.ref != null && input.target != null) {
     return computerResultWords.ONE_POINT
   }
   if (action == "read") {
@@ -297,12 +303,6 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
     }
     return refusal
   }
-  if (input.target != null && (input.x != null || input.y != null)) {
-    return computerResultWords.POINT
-  }
-  if (input.toTarget != null && (input.toX != null || input.toY != null)) {
-    return computerResultWords.END_POINT
-  }
   if (action == "find" && input.target == null) {
     return computerResultWords.FIND
   }
@@ -321,7 +321,7 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
     if (steps.length == 0) {
       return computerResultWords.STEPS
     }
-    const problem = computerProgram.blockRefusal(stepsOf(given), input, framed, false)
+    const problem = computerProgram.blockRefusal(stepsOf(given), input, framed)
     if (problem != null) {
       return problem
     }
@@ -340,7 +340,7 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
     if (text.length == 0) {
       return resultText.format(computerResultWords.TEXT, [["action", action], ["verb", action == "fill" ? "set" : "type"]])
     }
-    const length = utf16Length(text)
+    const length = utf8.count(text)
     if (length > TYPE_TEXT_CAP) {
       return resultText.format(computerResultWords.TEXT_MAX, [["action", action], ["max", `${TYPE_TEXT_CAP}`], ["length", `${length}`]])
     }
@@ -357,15 +357,15 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
     if (path == null || !paths.isAbsolute(filesPath.style(), path)) {
       return computerResultWords.FILE_PATH
     }
-    let isFile = false
+    let fits = false
     try {
-      isFile = files.stat(path).kind == "file"
+      fits = files.stat(path).kind == "file"
     } catch (e: files.NotFound) {
-      isFile = false
+      fits = folders.exists(paths.dirname(filesPath.style(), path))
     } catch (e: files.Denied) {
       return resultText.format(computerResultWords.FILE_STAT, [["path", path]])
     }
-    if (!isFile) {
+    if (!fits) {
       return resultText.format(computerResultWords.NOT_FILE, [["path", path]])
     }
     const duration = input.durationMs
@@ -406,9 +406,6 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
   if (scale != null && !(finite(scale) && scale >= 0.25 && scale <= 1.0)) {
     return computerResultWords.SCALE
   }
-  if (input.full == true && input.region != null) {
-    return computerResultWords.FULL
-  }
   const settle = input.settleMs
   if (settle != null && !(finite(settle) && settle >= 0.0)) {
     return resultText.format(computerResultWords.SETTLE, [["action", action]])
@@ -426,7 +423,7 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
   return null
 }
 
-function computerSchemaStep(value: json.Value): ComputerInput | null {
+function computerSchemaStep(value: json.Value): ComputerInput | null uses files {
   return read(value) catch {
     return null
   }
@@ -436,13 +433,6 @@ function finite(value: float | null): bool {
   return value != null && Number.isFinite(value)
 }
 
-function utf16Length(text: string): int {
-  let length = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const byte = text.charCodeAt(i)
-    if (byte < 128 || byte >= 192) {
-      length += byte >= 240 ? 2 : 1
-    }
-  }
-  return length
+function shown(text: string): string {
+  return json.stringify(utf8.clip(text, FIELD_VALUE_CHARS))
 }

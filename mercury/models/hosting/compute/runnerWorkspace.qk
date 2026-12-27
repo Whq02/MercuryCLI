@@ -1,31 +1,58 @@
 const UP_SECONDS = "cut -d. -f1 /proc/uptime"
 
+const MAC_APART = "perl -MPOSIX -e 'setsid; exec @ARGV'"
+
+const MAC_WITHIN = "perl -MPOSIX -e 'my ($grace, $seconds) = splice(@ARGV, 0, 2); setpgid(0, 0); my $child = fork; exit 125 if !defined $child; if (!$child) { exec @ARGV; exit 127 } my $late = 0; $SIG{ALRM} = sub { if ($late++) { kill \"KILL\", -getpgrp } else { $SIG{TERM} = \"IGNORE\"; kill \"TERM\", -getpgrp; alarm $grace } }; alarm $seconds; my $ended; while (($ended = waitpid($child, 0)) != $child) { last if $ended < 0 && $! != EINTR } exit($late ? 124 : $? & 127 ? 128 + ($? & 127) : $? >> 8)'"
+
+function onMac(target: hostSsh.SshTarget): bool {
+  return target.os == "darwin"
+}
+
+function apart(target: hostSsh.SshTarget): string {
+  return onMac(target) ? MAC_APART : "setsid"
+}
+
+function within(target: hostSsh.SshTarget, seconds: string, grace: int): string {
+  return onMac(target) ? `${MAC_WITHIN} ${grace} ${seconds}` : grace > 0 ? `timeout -k ${grace} ${seconds}` : `timeout ${seconds}`
+}
+
+function checksum(target: hostSsh.SshTarget): string {
+  return onMac(target) ? "shasum -a 256" : "sha256sum"
+}
+
+function secondsNow(target: hostSsh.SshTarget): string {
+  return onMac(target) ? "date +%s" : UP_SECONDS
+}
+
 function workspaceFor(id: string): string {
   return `/tmp/mercury-${id}`
 }
 
 function publishRunnerPid(dir: string, name: string): string {
-  const q = boxExecution.shQuote
+  const q = shellQuoting.posixSingleQuote
   const pending = q(`${dir}/.${name}.part`)
   return `echo $$ > ${pending} && mv -f ${pending} ${q(`${dir}/${name}`)} || exit 1`
 }
 
-function publishRunnerGroup(dir: string, name: string): string {
-  const q = boxExecution.shQuote
+function publishRunnerGroup(target: hostSsh.SshTarget, dir: string, name: string): string {
+  const q = shellQuoting.posixSingleQuote
   const pending = q(`${dir}/.${name}.part`)
-  return `pg=$(sed 's/.*) //' /proc/self/stat | cut -d' ' -f3); echo "$pg" > ${pending} && mv -f ${pending} ${q(`${dir}/${name}`)} || exit 1`
+  const group = onMac(target) ? "ps -o pgid= -p $$ | tr -d ' '" : "sed 's/.*) //' /proc/self/stat | cut -d' ' -f3"
+  return `pg=$(${group}); echo "$pg" > ${pending} && mv -f ${pending} ${q(`${dir}/${name}`)} || exit 1`
 }
 
-function closeWorkspace(id: string): string {
-  const d = boxExecution.shQuote(workspaceFor(id))
+function closeWorkspace(target: hostSsh.SshTarget, id: string): string {
+  const d = shellQuoting.posixSingleQuote(workspaceFor(id))
   const builder = computeRuntime.runnerBuilder(id)
+  const ours = onMac(target) ? `ps -ww -o command= -p "$p" 2>/dev/null | grep -Fq ${id}` : `[ -r "/proc/$p/environ" ] && tr '\\0' '\\n' < "/proc/$p/environ" | grep -Fxq MERCURY_RUNNER_ID=${id}`
+  const gone = onMac(target) ? `! kill -0 "$p" 2>/dev/null` : `[ ! -e "/proc/$p" ]`
   return `set -eu; d=${d}; [ -d "$d" ] || exit 0
 for f in "$d"/group-* "$d/watch"; do
   [ -f "$f" ] || continue
   if ! p=$(cat "$f" 2>/dev/null); then [ -e "$f" ] || continue; echo "Could not read runner process file: $f" >&2; exit 1; fi
   case $p in ''|*[!0-9]*|0|1) exit 1;; esac
-  if [ "$p" != "$$" ] && [ -r "/proc/$p/environ" ] && tr '\\0' '\\n' < "/proc/$p/environ" | grep -Fxq MERCURY_RUNNER_ID=${id}; then
-    kill -TERM -"$p" 2>/dev/null || [ ! -e "/proc/$p" ]
+  if [ "$p" != "$$" ] && ${ours}; then
+    kill -TERM -"$p" 2>/dev/null || ${gone}
     i=0; while [ $i -lt 5 ] && kill -0 -"$p" 2>/dev/null; do sleep 0.2; i=$((i + 1)); done
     if kill -0 -"$p" 2>/dev/null; then kill -KILL -"$p" 2>/dev/null || ! kill -0 -"$p" 2>/dev/null; fi
   fi
@@ -40,17 +67,20 @@ fi
 rm -rf -- "$d"`
 }
 
-function runnerNeeds(): string {
+function runnerNeeds(target: hostSsh.SshTarget): string {
+  if (onMac(target)) {
+    return `test "$(uname -s)" = Darwin || { echo 'That machine is not a Mac. Nothing was started.' >&2; exit 1; }; for t in perl nohup kill shasum tar find sed cut tr grep git; do [ "$t" != git ] && command -v "$t" >/dev/null || "$t" --version >/dev/null 2>&1 || { echo "Install $t on the machine before starting again. Nothing was started." >&2; exit 1; }; done`
+  }
   return `test "$(uname -s)" = Linux || { echo 'That machine is not Linux, and a runner needs Linux. Nothing was started.' >&2; exit 1; }; for t in git setsid timeout nohup kill sha256sum tar find sed cut tr grep; do command -v "$t" >/dev/null || { echo "Install $t on the machine before starting again. Nothing was started." >&2; exit 1; }; done`
 }
 
-function secondsLeft(dir: string, margin: int): string {
-  return `$(left=$(($(cat ${boxExecution.shQuote(`${dir}/ends`)}) - $(${UP_SECONDS}) - ${margin})); [ "$left" -gt 0 ] || left=1; echo "$left")`
+function secondsLeft(target: hostSsh.SshTarget, dir: string, margin: int): string {
+  return `$(left=$(($(cat ${shellQuoting.posixSingleQuote(`${dir}/ends`)}) - $(${secondsNow(target)}) - ${margin})); [ "$left" -gt 0 ] || left=1; echo "$left")`
 }
 
-function openWorkspace(id: string, seconds: int): string {
-  const q = boxExecution.shQuote
+function openWorkspace(target: hostSsh.SshTarget, id: string, seconds: int): string {
+  const q = shellQuoting.posixSingleQuote
   const d = q(workspaceFor(id))
-  const watch = `${publishRunnerPid(workspaceFor(id), "watch")}; sleep ${seconds}; ${closeWorkspace(id)}`
-  return `set -eu; ${runnerNeeds()}; umask 077; mkdir ${d}; echo $(($(${UP_SECONDS}) + ${seconds})) > ${d}/ends; MERCURY_RUNNER_ID=${id} nohup setsid sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
+  const watch = `${publishRunnerPid(workspaceFor(id), "watch")}; sleep ${seconds}; ${closeWorkspace(target, id)}`
+  return `set -eu; ${runnerNeeds(target)}; umask 077; mkdir ${d}; echo $(($(${secondsNow(target)}) + ${seconds})) > ${d}/ends; MERCURY_RUNNER_ID=${id} nohup ${apart(target)} sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
 }

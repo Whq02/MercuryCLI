@@ -23,7 +23,7 @@ function rows(items: string[], room: int): string[] {
 }
 
 function before(item: string): string {
-  return item != "" && (item.codePointAt(0) ?? 0) >= 0x2190 ? " " : GAP
+  return item != "" && item.codePointAt(0) >= 0x2190 ? " " : GAP
 }
 
 function marked(items: string[]): string {

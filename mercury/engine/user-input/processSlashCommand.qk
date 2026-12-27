@@ -46,6 +46,10 @@ function unavailableCommandLine(command: commands.Command): string {
   return `The /${name} command is an interactive surface \u{2014} it needs the foreground session and has no headless form.`
 }
 
+function onlyInTheWindow(typed: string): string {
+  return `/${typed} works only in the window of Mercury on the computer.`
+}
+
 let refusal = ""
 
 door function refused(line: string) {
@@ -60,6 +64,12 @@ door function takeRefusal(): string {
 
 function refuseUnavailable(command: commands.Command) uses screen {
   const line = unavailableCommandLine(command)
+  refused(line)
+  chat.note(line)
+}
+
+function refuseOutsideTheWindow(name: string) uses screen {
+  const line = `/${name} opens in the chat screen.`
   refused(line)
   chat.note(line)
 }
@@ -79,6 +89,7 @@ function kept(note: transcriptEntries.Note, text: string, mut chatting: chat.Cha
   const hosted = focusedConnector.focusedSessionId()
   if (hosted != "" && note.kind == "command") {
     daemonConnector.addDisplayRow(hosted, { kind: "command", content: note.echo, level: "info", previous: "", applied: "", atMs: note.at, said: note.said, asWritten: note.asWritten })
+    chat.mirrorDue()
     return
   }
   const sent = chatting.sendId
@@ -113,6 +124,11 @@ function painted(name: string, args: string, text: string, mut chatting: chat.Ch
 
 function receipted(name: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
   kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, ""), echoed: "system", said: stdoutWrapped(text), answered: "system", caveat: false, asWritten: true }, text, chatting)
+  return "done"
+}
+
+function toldAlone(name: string, text: string, markdown: bool, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, ""), echoed: "user", said: stdoutWrapped(text), answered: "user", caveat: false, asWritten: !markdown, virtual: true }, text, chatting)
   return "done"
 }
 
@@ -183,6 +199,11 @@ function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer
       chatting.status = 0
       return skilled(skill, parsed.commandName, parsed.args, chatting)
     }
+    const found = commands.areOff() ? null : mcpPromptCommands.typed(parsed.commandName)
+    if (found != null) {
+      typedAs(parsed.commandName)
+      return serverPrompted(found, parsed.commandName, mcpPromptCommands.wordsAfter(parsed.args), chatting)
+    }
     if (!looksLikeCommand(parsed.commandName) || isExistingPath(parsed.commandName)) {
       return "raw"
     }
@@ -249,7 +270,7 @@ function skilled(skill: loadSkillsDir.Skill, typed: string, args: string, mut ch
   if (commands.requiresArgument(shown) && args.trim() == "") {
     return said(name, args, argumentHint.bareUsageLine(shown), false, chatting)
   }
-  const use: tool.Use = { id: "", seat: "", allowed: chatting.allowed, target: chatting.target, model: chatting.selector, offered: [], history: transcriptReader.history(chatting.kept.record) }
+  const use: tool.Use = { id: "", seat: "", allowed: chatting.allowed, target: chatting.target, model: chatting.selector, offered: [], history: useChatSession.conversation(chatting.kept.record) }
   if (skill.context == "fork") {
     try {
       const result = skillCall.executeFork(skill, typed, name, args, use)
@@ -268,7 +289,7 @@ function skilled(skill: loadSkillsDir.Skill, typed: string, args: string, mut ch
   try {
     const effect = skillTurn.resolve(skill, use.model)
     expansion = loadSkillsDir.getPromptForCommand(skill, args, use)
-    skillTurn.staged(effect, echo, expansion)
+    skillTurn.stage("", effect, [echo, expansion])
   } catch (e: tools.Refused) {
     chatting.status = 1
     return failed(name, args, e.why, chatting)
@@ -285,6 +306,30 @@ function skilled(skill: loadSkillsDir.Skill, typed: string, args: string, mut ch
   skillUsage.recordSkillUsage(skill.name)
   chatting.prompted = [dialog.text(echo), { kind: "text", id: "", text: expansion, meta: true }]
   return "raw"
+}
+
+function serverPrompted(found: mcpPromptCommands.Found, typed: string, args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets {
+  const prompt = found.prompt
+  if (prompt == null) {
+    chatting.status = 1
+    return failed(typed, args, prompts.mcpNotConnected(found.server), chatting)
+  }
+  const shown = mcpPromptCommands.commandOf(found.server, prompt)
+  const name = commands.getCommandName(shown)
+  chatting.status = 0
+  if (commands.requiresArgument(shown) && args == "") {
+    return said(name, args, argumentHint.bareUsageLine(shown), false, chatting)
+  }
+  try {
+    const parts = mcpPromptCommands.written(found.server, prompt, args, chatting.selector)
+    skillUsage.recordSkillUsage(name)
+    chatting.prompted = [dialog.text(factories.formatCommandInputTags(name, args)), ...parts]
+    return "raw"
+  } catch (e: mcpClient.Failed) {
+    const cut = crew.halted("")
+    chatting.status = cut ? 130 : 1
+    return failed(name, args, cut ? prompts.promptInterrupted(name) : `Error: ${e.message}`, chatting)
+  }
 }
 
 function prompted(command: commands.Command, args: string, prompt: string, mut chatting: chat.Chatting): Answer {

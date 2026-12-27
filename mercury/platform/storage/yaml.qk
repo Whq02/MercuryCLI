@@ -2,12 +2,19 @@ type BadYaml = { message: string, line: int, column: int }
 
 type Row = { indent: int, text: string, raw: string, number: int }
 
-type Reader = { rows: Row[], at: int, anchors: Map<string, json.Value> }
+type Reader = { rows: Row[], at: int, anchors: Map<string, Anchor>, depth: int, aliased: int }
+
+type Anchor = { value: json.Value, size: int }
 
 type Cursor = { text: string, at: int, line: int }
 
+type Scan = { at: int, depth: int, quote: string }
+
+const DEEPEST = 1000
+const MOST_ALIASED = 100000
+
 function parseYaml(input: string): json.Value fails BadYaml {
-  let r: Reader = { rows: rowsOf(input), at: 0, anchors: new Map() }
+  let r: Reader = { rows: rowsOf(input), at: 0, anchors: new Map(), depth: 0, aliased: 0 }
   skipBlank(r)
   if (r.at < r.rows.length && r.rows[r.at].indent == 0 && marker(r.rows[r.at].text, "---")) {
     const rest = r.rows[r.at].text.slice(3).trim()
@@ -74,6 +81,13 @@ function node(mut r: Reader, parent: int): json.Value fails BadYaml {
     return null
   }
   const row = r.rows[r.at]
+  deeper(r, row.number, row.indent + 1)
+  const value = nodeAt(r, parent, row)
+  r.depth -= 1
+  return value
+}
+
+function nodeAt(mut r: Reader, parent: int, row: Row): json.Value fails BadYaml {
   if (seqItem(row.text)) {
     return sequence(r, row.indent)
   }
@@ -82,6 +96,42 @@ function node(mut r: Reader, parent: int): json.Value fails BadYaml {
   }
   r.at += 1
   return inline(r, parent, row.text, row, false)
+}
+
+function deeper(mut r: Reader, line: int, column: int) fails BadYaml {
+  r.depth += 1
+  if (r.depth > DEEPEST) {
+    fail BadYaml { message: `More than ${DEEPEST} levels of nesting`, line, column }
+  }
+}
+
+function sizeOf(value: json.Value): int {
+  if (value == null) {
+    return 1
+  }
+  let size = 1
+  if (value.kind == "list") {
+    for (const each of value.list) {
+      size = min(MOST_ALIASED, size + sizeOf(each))
+    }
+  } else if (value.kind == "map") {
+    for (const each of value.map.values()) {
+      size = min(MOST_ALIASED, size + sizeOf(each))
+    }
+  }
+  return size
+}
+
+function aliased(mut r: Reader, name: string, line: int, column: int): json.Value fails BadYaml {
+  const anchor = r.anchors.get(name)
+  if (anchor == null) {
+    fail BadYaml { message: `Aliased anchor not found: ${name}`, line, column }
+  }
+  r.aliased += anchor.size
+  if (r.aliased > MOST_ALIASED) {
+    fail BadYaml { message: `The aliases stand for more than ${MOST_ALIASED} values`, line, column }
+  }
+  return anchor.value
 }
 
 type Keyed = { key: string, rest: string }
@@ -199,7 +249,7 @@ function inline(mut r: Reader, indent: int, given: string, row: Row, inMap: bool
   }
   const value = valueOf(r, indent, rest, row, inMap, tag)
   if (anchor != "") {
-    r.anchors.set(anchor, value)
+    r.anchors.set(anchor, { value, size: sizeOf(value) })
   }
   return value
 }
@@ -219,19 +269,15 @@ function valueOf(mut r: Reader, indent: int, rest: string, row: Row, inMap: bool
     return tag == "!!str" ? "" : null
   }
   if (rest.startsWith("*")) {
-    const name = uncommented(rest.slice(1)).trim()
-    const found = r.anchors.get(name)
-    if (!r.anchors.has(name)) {
-      fail BadYaml { message: `Aliased anchor not found: ${name}`, line: row.number, column: row.indent + 1 }
-    }
-    return found
+    return aliased(r, uncommented(rest.slice(1)).trim(), row.number, row.indent + 1)
   }
   if (rest.startsWith("|") || rest.startsWith(">")) {
     return blockScalar(r, indent, rest, row)
   }
   if (rest.startsWith("[") || rest.startsWith("{")) {
     let text = rest
-    while (!balanced(text) && r.at < r.rows.length && (r.rows[r.at].indent > indent || r.rows[r.at].text == "")) {
+    let scan: Scan = { at: 0, depth: 0, quote: "" }
+    while (!balanced(text, scan) && r.at < r.rows.length && (r.rows[r.at].indent > indent || r.rows[r.at].text == "")) {
       text += `\n${r.rows[r.at].text}`
       r.at += 1
     }
@@ -245,7 +291,8 @@ function valueOf(mut r: Reader, indent: int, rest: string, row: Row, inMap: bool
   }
   if (rest.startsWith("\"") || rest.startsWith("'")) {
     let text = rest
-    while (!closed(text) && r.at < r.rows.length) {
+    let scan: Scan = { at: 1, depth: 0, quote: rest[0] }
+    while (!closed(text, scan) && r.at < r.rows.length) {
       text += `\n${r.rows[r.at].text}`
       r.at += 1
     }
@@ -315,51 +362,46 @@ function uncommented(text: string): string {
   return text
 }
 
-function closed(text: string): bool {
-  const quote = text[0]
-  let at = 1
-  while (at < text.length) {
-    const c = text[at]
-    if (quote == "\"" && c == "\\") {
-      at += 2
+function closed(text: string, mut scan: Scan): bool {
+  while (scan.at < text.length) {
+    const c = text[scan.at]
+    if (scan.quote == "\"" && c == "\\") {
+      scan.at += 2
       continue
     }
-    if (c == quote) {
-      if (quote == "'" && at + 1 < text.length && text[at + 1] == "'") {
-        at += 2
+    if (c == scan.quote) {
+      if (scan.quote == "'" && scan.at + 1 < text.length && text[scan.at + 1] == "'") {
+        scan.at += 2
         continue
       }
       return true
     }
-    at += 1
+    scan.at += 1
   }
   return false
 }
 
-function balanced(text: string): bool {
-  let depth = 0
-  let quote = ""
-  let at = 0
-  while (at < text.length) {
-    const c = text[at]
-    if (quote != "") {
-      if (quote == "\"" && c == "\\") {
-        at += 2
+function balanced(text: string, mut scan: Scan): bool {
+  while (scan.at < text.length) {
+    const c = text[scan.at]
+    if (scan.quote != "") {
+      if (scan.quote == "\"" && c == "\\") {
+        scan.at += 2
         continue
       }
-      if (c == quote) {
-        quote = ""
+      if (c == scan.quote) {
+        scan.quote = ""
       }
     } else if (c == "\"" || c == "'") {
-      quote = c
+      scan.quote = c
     } else if (c == "[" || c == "{") {
-      depth += 1
+      scan.depth += 1
     } else if (c == "]" || c == "}") {
-      depth -= 1
+      scan.depth -= 1
     }
-    at += 1
+    scan.at += 1
   }
-  return depth <= 0
+  return scan.depth <= 0
 }
 
 function blockScalar(mut r: Reader, indent: int, header: string, row: Row): json.Value fails BadYaml {
@@ -471,6 +513,13 @@ function flow(mut r: Reader, mut c: Cursor): json.Value fails BadYaml {
   if (c.at >= c.text.length) {
     fail BadYaml { message: "Unexpected end of flow collection", line: c.line, column: c.at + 1 }
   }
+  deeper(r, c.line, c.at + 1)
+  const value = flowAt(r, c)
+  r.depth -= 1
+  return value
+}
+
+function flowAt(mut r: Reader, mut c: Cursor): json.Value fails BadYaml {
   const ch = c.text[c.at]
   if (ch == "[") {
     c.at += 1
@@ -545,11 +594,7 @@ function flow(mut r: Reader, mut c: Cursor): json.Value fails BadYaml {
     while (c.at < c.text.length && ",[]{} \t\n".indexOf(c.text[c.at]) < 0) {
       c.at += 1
     }
-    const name = c.text.slice(start, c.at)
-    if (!r.anchors.has(name)) {
-      fail BadYaml { message: `Aliased anchor not found: ${name}`, line: c.line, column: c.at + 1 }
-    }
-    return r.anchors.get(name)
+    return aliased(r, c.text.slice(start, c.at), c.line, c.at + 1)
   }
   const start = c.at
   while (c.at < c.text.length) {
@@ -748,7 +793,7 @@ function resolve(text: string): json.Value {
       return value
     }
   }
-  if (decimal(text)) {
+  if (numerals.isDecimal(text)) {
     const value = parseFloat(text)
     const whole = Math.trunc(value)
     if (value == whole && value < 9007199254740992.0 && value > -9007199254740992.0) {
@@ -771,37 +816,4 @@ function integer(text: string): bool {
     at += 1
   }
   return true
-}
-
-function decimal(text: string): bool {
-  let at = text.startsWith("-") || text.startsWith("+") ? 1 : 0
-  let digits = 0
-  while (at < text.length && text[at] >= "0" && text[at] <= "9") {
-    at += 1
-    digits += 1
-  }
-  if (at < text.length && text[at] == ".") {
-    at += 1
-    while (at < text.length && text[at] >= "0" && text[at] <= "9") {
-      at += 1
-      digits += 1
-    }
-  }
-  if (digits == 0) {
-    return false
-  }
-  if (at < text.length && (text[at] == "e" || text[at] == "E")) {
-    at += 1
-    if (at < text.length && (text[at] == "-" || text[at] == "+")) {
-      at += 1
-    }
-    const start = at
-    while (at < text.length && text[at] >= "0" && text[at] <= "9") {
-      at += 1
-    }
-    if (at == start) {
-      return false
-    }
-  }
-  return at == text.length
 }

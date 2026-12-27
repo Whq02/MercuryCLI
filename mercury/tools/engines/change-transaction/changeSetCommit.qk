@@ -3,18 +3,18 @@ const OPERATOR_SOURCE = "rewind"
 
 type CommitTargetKind = "write" | "create" | "delete"
 
-type CommitTarget = { canonicalPath: string, originalDigest: string, plannedDigest: string, originalBytes: string, plannedBytes: string, kind: CommitTargetKind }
+type CommitTarget = { canonicalPath: string, originalDigest: string, plannedDigest: string, originalBytes: string, plannedBytes: string, kind: CommitTargetKind, mode?: int, changes?: filesFile.EndingChange[] }
 
 type CommitRequest = { ownerKey: string, source: string, planDigest: string, targets: CommitTarget[], cleared: toolHooks.Cleared }
 
-type CommitOutcome = { kind: "committed" | "replayed" | "stale" | "cancelled" | "in-flight" | "failed-restored" | "indeterminate", changedPaths: string[], operationId: string, stalePaths: string[], reason: string, divergedPaths: string[], landedPaths: string[], leasesWrittenThrough?: string[] }
+type CommitOutcome = { kind: "committed" | "replayed" | "stale" | "cancelled" | "in-flight" | "failed-restored" | "indeterminate", changedPaths: string[], operationId: string, stalePaths: string[], reason: string, divergedPaths: string[], restoredPaths: string[], modified: Map<string, int>, leasesWrittenThrough?: string[] }
 
-type JournalTarget = { path: string, originalDigest: string, plannedDigest: string, bundleFile: string, kind: CommitTargetKind }
+type JournalTarget = { path: string, place?: string, originalDigest: string, plannedDigest: string, bundleFile: string, kind: CommitTargetKind, mode?: int }
 
 type JournalEntry = { operationId: string, kind: string, idempotencyKey: string, ownerKey: string, writerPid: int, state: "running" | "committed" | "compensated" | "unresolved", source: string, planDigest: string, bundleDir: string, targets: JournalTarget[], made: string[], changedPaths: string[], note: string, at: int }
 
 function outcome(kind: "committed" | "replayed" | "stale" | "cancelled" | "in-flight" | "failed-restored" | "indeterminate"): CommitOutcome {
-  return { kind, changedPaths: [], operationId: "", stalePaths: [], reason: "", divergedPaths: [], landedPaths: [] }
+  return { kind, changedPaths: [], operationId: "", stalePaths: [], reason: "", divergedPaths: [], restoredPaths: [], modified: new Map() }
 }
 
 function readOrNull(path: string): string | null uses files {
@@ -96,58 +96,37 @@ function listJournal(): JournalEntry[] uses files, shell {
   return entries.sorted((a, b) => a.at - b.at)
 }
 
-function replaceBytes(path: string, expected: string, contents: string): bool uses files, shell, clock, random fails files.NotFound | files.Denied {
-  const mode = files.stat(path).mode & 0o777
-  const tmp = durablePublish.durableTempName(path)
-  const readOnlyAttribute = files.system() == "windows" && (mode & 0o200) == 0
-  files.bufferedWrite(tmp, contents)
-  let landed = false
+type Put = { failure: string, modified: int }
+
+type Touched = { target: JournalTarget, modified: int }
+
+function put(path: string, was: string | null, now: string | null, cleared: toolHooks.Cleared, mode: int | null = null, changes: filesFile.EndingChange[] | null = null): Put uses files, shell, clock, random {
   try {
-    if (!readOnlyAttribute) files.chmod(tmp, mode)
-    files.sync(tmp)
-    if (readOnlyAttribute) files.chmod(tmp, mode)
-    if (hash.sha256Hex(files.read(path)) != expected) return false
-    durablePublish.renameWithWin32RetrySync(tmp, path)
-    landed = true
-    return true
-  } finally {
-    if (!landed) {
-      if (readOnlyAttribute) {
-        files.chmod(tmp, 0o600) catch {}
-      }
-      durablePublish.removeTemp(tmp)
-    }
+    return { failure: "", modified: personFile.swap(path, was, now, cleared, mode ?? -1, changes, true) / 1000000 }
+  } catch (e: personFile.Moved) {
+    return unwritten(`${path} drifted before it could be written`)
+  } catch (e: filesFile.AtomicWriteRefusal) {
+    return unwritten(e.message)
   }
 }
 
+function unwritten(failure: string): Put {
+  return { failure, modified: 0 }
+}
+
 function restoreTarget(t: JournalTarget, bundleDir: string): bool uses files, shell, clock, random {
-  const current = readOrNull(t.path)
+  const place = t.place ?? t.path
+  const cleared = toolHooks.recordedPlaces([place])
+  const current = readOrNull(place)
   const state = classifyDiskState(t.kind, current, t.originalDigest, t.plannedDigest)
-  if (state == "original") {
-    return true
+  if (state != "planned") {
+    return state == "original"
   }
-  if (state == "other") {
-    return false
+  if (t.kind == "create") {
+    return put(place, current, null, cleared).failure == ""
   }
-  try {
-    if (t.kind == "create") {
-      files.remove(t.path)
-      return readOrNull(t.path) == null
-    }
-    const original = files.read(`${bundleDir}/${t.bundleFile}`)
-    if (hash.sha256Hex(original) != t.originalDigest) {
-      return false
-    }
-    if (t.kind == "write") {
-      if (!replaceBytes(t.path, t.plannedDigest, original)) return false
-    } else {
-      files.write(t.path, original)
-    }
-    const reread = readOrNull(t.path)
-    return reread != null && hash.sha256Hex(reread) == t.originalDigest
-  } catch (e: files.NotFound | files.Denied) {
-    return false
-  }
+  const original = readOrNull(`${bundleDir}/${t.bundleFile}`)
+  return original != null && hash.sha256Hex(original) == t.originalDigest && put(place, current, original, cleared, t.mode).failure == ""
 }
 
 function removeEmptyParents(made: string[]) uses files {
@@ -161,67 +140,83 @@ function removeEmptyParents(made: string[]) uses files {
   }
 }
 
-function recoverChangeSetJournal(): operationJournal.JournalRecoverySummary uses files, shell, clock, random {
-  let summary: operationJournal.JournalRecoverySummary = { scanned: 0, rolledForward: [], compensated: [], waiting: [], unrecoverable: [] }
-  for (const entry of listJournal()) {
-    if (entry.kind != TEXT_CHANGE_SET_KIND) {
-      continue
-    }
-    summary.scanned += 1
-    if (entry.state == "committed" || entry.state == "compensated") {
-      continue
-    }
-    if (entry.writerPid != shell.self() && shell.alive(entry.writerPid)) {
-      summary.waiting.push(entry.operationId)
-      continue
-    }
-    let planned = 0
-    let original = 0
-    for (const t of entry.targets) {
-      const state = classifyDiskState(t.kind, readOrNull(t.path), t.originalDigest, t.plannedDigest)
-      if (state == "planned") {
-        planned += 1
-      } else if (state == "original") {
-        original += 1
-      }
-    }
-    if (planned == entry.targets.length) {
-      const failure = writeJournal({ ...entry, state: "committed", changedPaths: entry.targets.map(t => t.path), note: "recovered: every target had landed", at: clock.now() })
-      if (failure == "") summary.rolledForward.push(entry.operationId)
-      else summary.unrecoverable.push(entry.operationId)
-      continue
-    }
-    let unresolved: string[] = []
-    for (const t of entry.targets) {
-      if (!restoreTarget(t, entry.bundleDir)) {
-        unresolved.push(t.path)
-      }
-    }
-    if (unresolved.length == 0) {
-      removeEmptyParents(entry.made)
-      let next = entry
-      next.state = "compensated"
-      next.note = original == entry.targets.length ? "recovered: nothing had landed" : "recovered: every landed target was put back"
-      next.at = clock.now()
-      const failure = writeJournal(next)
-      if (failure == "") summary.compensated.push(entry.operationId)
-      else summary.unrecoverable.push(entry.operationId)
-    } else {
-      const note = `unresolved: bytes at ${unresolved.join(", ")} match neither the original nor the planned output — recovery will not overwrite them; re-read those files and settle by hand (bundle retained: ${entry.bundleDir})`
-      if (entry.state != "unresolved" || entry.note != note) {
-        let next = entry
-        next.state = "unresolved"
-        next.note = note
-        next.at = clock.now()
-        writeJournal(next)
-      }
-      summary.unrecoverable.push(entry.operationId)
-    }
-  }
-  return summary
+let live: Set<string> = new Set()
+
+door function begun(operationId: string) {
+  live.add(operationId)
 }
 
-function makeParents(path: string, mut made: string[]) uses files {
+door function ended(operationId: string) {
+  live.delete(operationId)
+}
+
+door function isLive(operationId: string): bool {
+  return live.has(operationId)
+}
+
+function atWork(entry: JournalEntry): bool uses shell {
+  return entry.writerPid == shell.self() ? isLive(entry.operationId) : shell.alive(entry.writerPid)
+}
+
+type Settled = { entries: JournalEntry[], summary: operationJournal.JournalRecoverySummary }
+
+function recoverChangeSetJournal(): operationJournal.JournalRecoverySummary uses files, shell, clock, random {
+  return settledJournal().summary
+}
+
+function settledJournal(): Settled uses files, shell, clock, random {
+  let out: Settled = { entries: [], summary: { scanned: 0, rolledForward: [], compensated: [], unrecoverable: [] } }
+  for (const entry of listJournal()) {
+    out.entries.push(entry.kind == TEXT_CHANGE_SET_KIND ? settled(entry, out.summary) : entry)
+  }
+  return out
+}
+
+function settled(entry: JournalEntry, mut summary: operationJournal.JournalRecoverySummary): JournalEntry uses files, shell, clock, random {
+  summary.scanned += 1
+  if (entry.state == "committed" || entry.state == "compensated") {
+    return entry
+  }
+  if (atWork(entry)) {
+    return entry
+  }
+  const states = entry.targets.map(t => classifyDiskState(t.kind, readOrNull(t.place ?? t.path), t.originalDigest, t.plannedDigest))
+  if (states.every(state => state == "planned")) {
+    return closed({ ...entry, state: "committed", changedPaths: entry.targets.map(t => t.path), note: "recovered: every target had landed", at: clock.now() }, summary)
+  }
+  if (entry.state == "unresolved" && !states.every(state => state == "original")) {
+    summary.unrecoverable.push(entry.operationId)
+    return entry
+  }
+  let unresolved: string[] = []
+  for (const t of entry.targets) {
+    if (!restoreTarget(t, entry.bundleDir)) {
+      unresolved.push(t.path)
+    }
+  }
+  if (unresolved.length == 0) {
+    removeEmptyParents(entry.made)
+    return closed({ ...entry, state: "compensated", note: states.every(state => state == "original") ? "recovered: nothing had landed" : "recovered: every landed target was put back", at: clock.now() }, summary)
+  }
+  summary.unrecoverable.push(entry.operationId)
+  const note = `unresolved: bytes at ${unresolved.join(", ")} match neither the original nor the planned output — recovery will not overwrite them; re-read those files and settle by hand (bundle retained: ${entry.bundleDir})`
+  const next: JournalEntry = { ...entry, state: "unresolved", note, at: clock.now() }
+  writeJournal(next)
+  return next
+}
+
+function closed(entry: JournalEntry, mut summary: operationJournal.JournalRecoverySummary): JournalEntry uses files, shell {
+  if (writeJournal(entry) != "") {
+    summary.unrecoverable.push(entry.operationId)
+  } else if (entry.state == "committed") {
+    summary.rolledForward.push(entry.operationId)
+  } else {
+    summary.compensated.push(entry.operationId)
+  }
+  return entry
+}
+
+function missingParents(path: string): string[] uses files {
   const system = filesPath.style()
   let missing: string[] = []
   let dir = paths.dirname(system, path)
@@ -236,44 +231,47 @@ function makeParents(path: string, mut made: string[]) uses files {
     }
     dir = paths.dirname(system, dir)
   }
-  for (let i = missing.length - 1; i >= 0; i -= 1) {
-    try {
-      files.mkdir(missing[i])
-      made.push(missing[i])
-    } catch (e: files.NotFound | files.Denied) {
+  return missing.reverse()
+}
+
+function compactChangeSets(keep: string) uses files, shell {
+  const folders = files.list(changeSetContracts.changeSetBundleRoot()) catch {
+    return
+  }
+  let kept: string[] = [keep]
+  let terminal: JournalEntry[] = []
+  for (const entry of listJournal()) {
+    if (entry.state == "running" || entry.state == "unresolved") {
+      kept.push(bundleName(entry))
+    } else if (entry.kind == TEXT_CHANGE_SET_KIND) {
+      terminal.push(entry)
+    }
+  }
+  terminal.sort((a, b) => b.at - a.at)
+  for (let i = 0; i < terminal.length; i += 1) {
+    if (i < changeSetContracts.CHANGESET_BUNDLE_KEEP_TERMINAL) {
+      kept.push(bundleName(terminal[i]))
+    } else if (i >= changeSetContracts.CHANGESET_JOURNAL_KEEP_TERMINAL) {
+      files.remove(journalPath(terminal[i].operationId)) catch {}
+    }
+  }
+  for (const folder of folders) {
+    if (!kept.includes(folder.name)) {
+      removeBundle(`${changeSetContracts.changeSetBundleRoot()}/${folder.name}`)
     }
   }
 }
 
-function compactChangeSetBundles(keep: string) uses files, shell {
-  let terminal: { name: string, at: int }[] = []
-  let running: string[] = []
-  for (const entry of listJournal()) {
-    const name = entry.bundleDir.slice(entry.bundleDir.lastIndexOf("/") + 1)
-    if (entry.state == "running" || entry.state == "unresolved") {
-      running.push(name)
-    } else {
-      terminal.push({ name, at: entry.at })
-    }
-  }
-  let kept: string[] = [keep]
-  for (const row of terminal.sorted((a, b) => b.at - a.at)) {
-    if (kept.length > changeSetContracts.CHANGESET_BUNDLE_KEEP_TERMINAL || running.includes(row.name) || kept.includes(row.name)) {
-      continue
-    }
-    kept.push(row.name)
-  }
+function bundleName(entry: JournalEntry): string {
+  return entry.bundleDir.slice(entry.bundleDir.lastIndexOf("/") + 1)
+}
+
+function removeBundle(folder: string) uses files {
   try {
-    for (const dir of files.list(changeSetContracts.changeSetBundleRoot())) {
-      if (kept.includes(dir.name) || running.includes(dir.name)) {
-        continue
-      }
-      const at = `${changeSetContracts.changeSetBundleRoot()}/${dir.name}`
-      for (const f of files.list(at)) {
-        files.remove(`${at}/${f.name}`)
-      }
-      files.remove(at)
+    for (const file of files.list(folder)) {
+      files.remove(`${folder}/${file.name}`)
     }
+    files.remove(folder)
   } catch (e: files.NotFound | files.Denied) {
   }
 }
@@ -286,6 +284,7 @@ function writePreimage(path: string, bytes: string): string uses files {
 }
 
 function savePreimages(bundleDir: string, targets: CommitTarget[], journal: JournalTarget[]): string uses files {
+  tools.parents(bundleDir)
   for (let start = 0; start < targets.length; start += changeSetContracts.CHANGESET_MAX_FILES) {
     const end = min(targets.length, start + changeSetContracts.CHANGESET_MAX_FILES)
     let pending: Job<string>[] = []
@@ -308,33 +307,40 @@ function savePreimages(bundleDir: string, targets: CommitTarget[], journal: Jour
   return ""
 }
 
-function replaceExisting(target: CommitTarget): string uses files, shell, clock, random {
-  const path = target.canonicalPath
-  const landed = replaceBytes(path, target.originalDigest, target.plannedBytes) catch (e) {
-    return `${path} could not be written (${e.path})`
-  }
-  return landed ? "" : `${path} drifted before it could be written`
-}
-
-function replaceBatch(targets: CommitTarget[], journal: JournalTarget[], start: int, end: int, mut touched: JournalTarget[]): string uses files, shell, clock, random {
-  let pending: Job<string>[] = []
+function replaceBatch(targets: CommitTarget[], journal: JournalTarget[], start: int, end: int, cleared: toolHooks.Cleared, mut touched: Touched[]): string uses files, shell, clock, random {
+  let pending: Job<Put>[] = []
   for (let i = start; i < end; i += 1) {
-    pending.push(spawn replaceExisting(targets[i]))
+    pending.push(spawn put(targets[i].canonicalPath, targets[i].originalBytes, targets[i].plannedBytes, cleared, null, targets[i].changes))
   }
   let failure = ""
   for (let i = 0; i < pending.length; i += 1) {
-    const member = journal[start + i]
-    const error = await pending[i] catch (e: Fault) {
-      touched.push(member)
-      `${member.path} could not be written (${e.what} at ${e.at})`
+    const target = journal[start + i]
+    const done = await pending[i] catch (e: Fault) {
+      touched.push({ target, modified: 0 })
+      unwritten(`${target.path} could not be written (${e.what} at ${e.at})`)
     }
-    if (error == "") touched.push(member)
-    else if (failure == "") failure = error
+    if (done.failure == "") touched.push({ target, modified: done.modified })
+    else if (failure == "") failure = done.failure
   }
   return failure
 }
 
 function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, shell, clock, random {
+  let hex = ""
+  for (const byte of random.bytes(8)) {
+    hex += "0123456789abcdef"[byte >> 4]
+    hex += "0123456789abcdef"[byte & 15]
+  }
+  const operationId = `op-${hex}`
+  begun(operationId)
+  try {
+    return commit(req, operationId)
+  } finally {
+    ended(operationId)
+  }
+}
+
+function commit(req: CommitRequest, operationId: string): CommitOutcome uses files, shell, clock, random {
   let seen: Set<string> = new Set()
   for (const t of req.targets) {
     if (seen.has(t.canonicalPath)) {
@@ -346,18 +352,18 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
   if (lacking != null) {
     return { ...outcome("failed-restored"), reason: lacking }
   }
-  recoverChangeSetJournal()
+  const journal = settledJournal().entries
   const idempotencyKey = `${req.ownerKey}#${req.planDigest}`
   let diskState: string[] = []
   for (const t of req.targets) {
     diskState.push(classifyDiskState(t.kind, readOrNull(t.canonicalPath), t.originalDigest, t.plannedDigest))
   }
   let priorCommits: JournalEntry[] = []
-  for (const entry of listJournal()) {
+  for (const entry of journal) {
     if (entry.kind != TEXT_CHANGE_SET_KIND || (entry.idempotencyKey != idempotencyKey && !entry.idempotencyKey.startsWith(`${idempotencyKey}#r`))) {
       continue
     }
-    if (entry.state == "running" && entry.writerPid != shell.self() && shell.alive(entry.writerPid)) {
+    if (entry.state == "running" && atWork(entry)) {
       return { ...outcome("in-flight"), operationId: entry.operationId }
     }
     if (entry.state == "committed") {
@@ -403,65 +409,43 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
       leasesWrittenThrough.push(`${refusal.leasedPath ?? refusal.target} (agent ${holder?.agentId ?? "unknown"}, session ${holder?.sessionId ?? "unknown"}, pid ${holder?.pid ?? 0})`)
     }
   }
-  let hex = ""
-  for (const byte of random.bytes(8)) {
-    hex += "0123456789abcdef"[byte >> 4]
-    hex += "0123456789abcdef"[byte & 15]
-  }
-  const operationId = `op-${hex}`
   const bundleDir = `${changeSetContracts.changeSetBundleRoot()}/${req.planDigest.slice(0, 16)}`
-  let journalTargets: JournalTarget[] = []
-  try {
-    tools.parents(bundleDir)
-    for (let i = 0; i < req.targets.length; i += 1) {
-      const t = req.targets[i]
-      const bundleFile = t.kind == "create" ? "" : `t${i}.bin`
-      journalTargets.push({ path: t.canonicalPath, originalDigest: t.originalDigest, plannedDigest: t.plannedDigest, bundleFile, kind: t.kind })
-    }
-  } catch (e: files.NotFound | files.Denied) {
-    return { ...outcome("failed-restored"), reason: `the recovery bundle could not be written at ${e.path} — nothing was written` }
-  }
-  const failedAt = savePreimages(bundleDir, req.targets, journalTargets)
-  if (failedAt != "") {
-    return { ...outcome("failed-restored"), reason: `the recovery bundle could not be written at ${failedAt} — nothing was written` }
-  }
+  const journalTargets: JournalTarget[] = req.targets.map((t, i) => ({ path: t.canonicalPath, place: toolHooks.placeOf(req.cleared, t.canonicalPath), originalDigest: t.originalDigest, plannedDigest: t.plannedDigest, bundleFile: t.kind == "create" ? "" : `t${i}.bin`, kind: t.kind, mode: t.mode }))
   let entry: JournalEntry = { operationId, kind: TEXT_CHANGE_SET_KIND, idempotencyKey: effectiveKey, ownerKey: req.ownerKey, writerPid: shell.self(), state: "running", source: req.source, planDigest: req.planDigest, bundleDir, targets: journalTargets, made: [], changedPaths: [], note: "", at: clock.now() }
   let failure = writeJournal(entry)
   if (failure != "") {
     return { ...outcome("failed-restored"), reason: `${failure} \u{2014} every touched path verified back at its original bytes` }
   }
+  const failedAt = savePreimages(bundleDir, req.targets, journalTargets)
+  if (failedAt != "") {
+    writeJournal({ ...entry, state: "compensated", note: `the recovery bundle could not be written at ${failedAt}`, at: clock.now() })
+    return { ...outcome("failed-restored"), reason: `the recovery bundle could not be written at ${failedAt} — nothing was written` }
+  }
+  const leaving = fileHistory.before(req.targets.map(t => ({ path: toolHooks.placeOf(req.cleared, t.canonicalPath) ?? t.canonicalPath, was: t.kind == "create" ? null : t.originalBytes, now: t.kind == "delete" ? null : t.plannedBytes })))
   let made: string[] = []
-  let touched: JournalTarget[] = []
+  let touched: Touched[] = []
   for (let i = 0; i < req.targets.length && failure == ""; i += 1) {
     const t = req.targets[i]
     if (t.kind == "write") {
       let end = i + 1
       while (end < req.targets.length && end - i < changeSetContracts.CHANGESET_MAX_FILES && req.targets[end].kind == "write") end += 1
-      failure = replaceBatch(req.targets, journalTargets, i, end, touched)
+      failure = replaceBatch(req.targets, journalTargets, i, end, req.cleared, touched)
       i = end - 1
       continue
     }
-    if (classifyDiskState(t.kind, readOrNull(t.canonicalPath), t.originalDigest, t.plannedDigest) != "original") {
-      failure = `${t.canonicalPath} drifted before it could be written`
-      break
-    }
-    try {
-      if (t.kind == "delete") {
-        files.remove(t.canonicalPath)
-      } else {
-        const before = made.length
-        makeParents(t.canonicalPath, made)
-        if (made.length != before) {
-          entry = { ...entry, made }
-          failure = writeJournal(entry)
-          if (failure != "") break
-        }
-        files.write(t.canonicalPath, t.plannedBytes)
+    const creating = t.kind == "create"
+    if (creating) {
+      const missing = missingParents(journalTargets[i].place ?? t.canonicalPath)
+      if (missing.length > 0) {
+        made = made.concat(missing)
+        entry = { ...entry, made }
+        failure = writeJournal(entry)
+        if (failure != "") break
       }
-      touched.push(journalTargets[i])
-    } catch (e: files.NotFound | files.Denied) {
-      failure = `${t.canonicalPath} could not be written (${e.path})`
     }
+    const done = put(t.canonicalPath, creating ? null : t.originalBytes, creating ? t.plannedBytes : null, req.cleared, creating ? t.mode : null)
+    failure = done.failure
+    if (failure == "") touched.push({ target: journalTargets[i], modified: done.modified })
   }
   let diverged: string[] = []
   let landed: string[] = []
@@ -482,28 +466,33 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
     failure = writeJournal({ ...entry, state: "committed", changedPaths: landed, at: clock.now() })
   }
   if (failure == "") {
-    compactChangeSetBundles(req.planDigest.slice(0, 16))
-    return { ...outcome("committed"), changedPaths: landed, operationId, leasesWrittenThrough: leasesWrittenThrough.length == 0 ? null : leasesWrittenThrough }
+    compactChangeSets(req.planDigest.slice(0, 16))
+    let modified: Map<string, int> = new Map()
+    for (const each of touched) {
+      modified.set(each.target.path, each.modified)
+    }
+    return { ...outcome("committed"), changedPaths: landed, modified, operationId, leasesWrittenThrough: leasesWrittenThrough.length == 0 ? null : leasesWrittenThrough }
   }
   let unrestored: string[] = []
   for (let i = touched.length - 1; i >= 0; i -= 1) {
-    if (!restoreTarget(touched[i], bundleDir)) {
-      unrestored.push(touched[i].path)
+    if (!restoreTarget(touched[i].target, bundleDir)) {
+      unrestored.push(touched[i].target.path)
     }
   }
+  fileHistory.notLeft(leaving)
   if (unrestored.length == 0) {
     removeEmptyParents(made)
     writeJournal({ ...entry, state: "compensated", note: failure, at: clock.now() })
     return { ...outcome("failed-restored"), reason: failure }
   }
   writeJournal({ ...entry, state: "unresolved", note: failure, at: clock.now() })
-  let landedPaths: string[] = []
-  for (const t of touched) {
-    if (!unrestored.includes(t.path)) {
-      landedPaths.push(t.path)
+  let restoredPaths: string[] = []
+  for (const { target } of touched) {
+    if (!unrestored.includes(target.path)) {
+      restoredPaths.push(target.path)
     }
   }
-  return { ...outcome("indeterminate"), reason: failure, divergedPaths: unrestored, landedPaths }
+  return { ...outcome("indeterminate"), reason: failure, divergedPaths: unrestored, restoredPaths }
 }
 
 type VerbatimCommitFile = { canonicalPath: string, originalText: string, plannedText: string }

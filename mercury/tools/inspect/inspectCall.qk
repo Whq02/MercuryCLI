@@ -1,6 +1,6 @@
 function validated(given: json.Value, _use: tool.Use): string {
   const raw = wirecore.text(given, "ref")
-  return raw.startsWith(resourceContracts.MERCURY_REF_SCHEME) ? "" : prompts.inspectNotARef(raw.slice(0, 40))
+  return raw.startsWith(resourceContracts.MERCURY_REF_SCHEME) ? "" : prompts.inspectNotARef(utf8.slice(raw, 0, 40))
 }
 
 function inspectCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network, secrets fails tools.Refused {

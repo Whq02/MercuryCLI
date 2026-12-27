@@ -1,5 +1,3 @@
-type Forgot = { note: string, mutated: bool }
-
 function signInSlots(signIn: signInList.SignIn, now: int | null): accountSlots.AccountSlot[] uses files, shell, secrets {
   const ambient = slotStore.signInOn(signIn) ? slotStore.ambientSignIn(signIn) : null
   const stored = slotStore.storedStandingAt(signIn, now)
@@ -49,20 +47,4 @@ function compatSignInSlots(now: int | null): accountSlots.AccountSlot[] uses fil
     }
   }
   return slots
-}
-
-function signInOfSlot(slotId: string): signInList.SignIn | null {
-  if (!slotId.startsWith("openai-compat:") || !slotId.endsWith(":sign-in")) {
-    return null
-  }
-  return signInList.signInOf(slotId.slice(14, slotId.length - 8))
-}
-
-function forgetSlotSignIn(signIn: signInList.SignIn): Forgot uses files, shell, secrets {
-  try {
-    slotStore.forgetSignIn(signIn.id)
-  } catch (e: slotSignIn.Failed) {
-    return { note: e.message, mutated: false }
-  }
-  return { note: `${signIn.label} sign-in forgotten locally; its provider's account page ends it there`, mutated: true }
 }

@@ -1,16 +1,6 @@
-function backslashesBefore(text: string, i: int): int {
-  let count = 0
-  let j = i - 1
-  while (j >= 0 && text[j] == "\\") {
-    count += 1
-    j -= 1
-  }
-  return count
-}
-
 function firstUnescaped(text: string, ch: string): int {
   for (let i = 0; i < text.length; i += 1) {
-    if (text[i] == ch && backslashesBefore(text, i) % 2 == 0) {
+    if (text[i] == ch && strings.precedingBackslashCount(text, i) % 2 == 0) {
       return i
     }
   }
@@ -19,7 +9,7 @@ function firstUnescaped(text: string, ch: string): int {
 
 function lastUnescaped(text: string, ch: string): int {
   for (let i = text.length - 1; i >= 0; i -= 1) {
-    if (text[i] == ch && backslashesBefore(text, i) % 2 == 0) {
+    if (text[i] == ch && strings.precedingBackslashCount(text, i) % 2 == 0) {
       return i
     }
   }

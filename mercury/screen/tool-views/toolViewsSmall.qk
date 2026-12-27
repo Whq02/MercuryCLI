@@ -6,10 +6,8 @@ function renderToolUseMessage(name: string, input: json.Value): string | null {
       return wrap.plain(wirecore.text(input, "goal"))
     case "Rewind": {
       const report = wirecore.text(input, "report")
-      return wrap.plain(report.length > REWIND_HEADER_CHARS ? `${report.slice(0, utf8.start(report, REWIND_HEADER_CHARS - 3))}\u{2026}` : report)
+      return wrap.plain(utf8.clip(report, REWIND_HEADER_CHARS))
     }
-    case "JevEval":
-      return wrap.plain(wirecore.text(input, "goal"))
     case "AskAdvisor":
       return wrap.plain(wirecore.text(input, "question"))
     case "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document":
@@ -45,7 +43,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   switch (name) {
     case "Checkpoint", "Rewind":
       return [ThemedText.dimColor(wrap.plain(wirecore.text(output, "message")))]
-    case "JevEval", "ContextLeft", "AskAdvisor": {
+    case "ContextLeft", "AskAdvisor": {
       const text = wrap.plain(wirecore.text(output, "text"))
       return text == "" ? [] : wrap.flowed(text, max(1, width))
     }

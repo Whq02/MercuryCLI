@@ -1,4 +1,10 @@
-const CONFIG_KEYS = ["command", "args", "extensionToLanguage", "transport", "env", "initializationOptions", "settings", "workspaceFolder", "startupTimeout", "shutdownTimeout", "requestTimeout", "restartOnCrash", "maxRestarts", "disabled", "diagnosticsOnly", "idleTimeoutMs", "rootMarkers"]
+const CONFIG_KEYS = ["command", "args", "extensionToLanguage", "transport", "env", "initializationOptions", "settings", "workspaceFolder", "startupTimeout", "shutdownTimeout", "requestTimeout", "restartOnCrash", "maxRestarts", "disabled", "diagnosticsOnly", "idleTimeoutMs", "memoryBudgetMb", "rootMarkers"]
+
+const IDLE_STOP_MS = 600000
+const INDEXER_IDLE_STOP_MS = 1800000
+const MEMORY_BUDGET = 0x80000000
+const INDEXER_MEMORY_BUDGET = 0x100000000
+const PROJECT_MEMORY_BUDGET = 0x20000000
 
 type ServerConfig = {
   command: string,
@@ -17,12 +23,17 @@ type ServerConfig = {
   disabled: bool,
   diagnosticsOnly: bool,
   idleTimeoutMs: int,
+  memoryBudget: int,
+  ownBudget: bool,
+  copies: int,
   rootMarkers: string[],
   source: string,
   pullIsPush: bool,
   dynamicPull: bool,
+  listsFiles: bool,
   packs: string[],
-  diagnosticSource: string
+  diagnosticSource: string,
+  projectOf: string
 }
 
 function blank(command: string, args: string[], extensionToLanguage: Map<string, string>, source: string): ServerConfig {
@@ -42,14 +53,23 @@ function blank(command: string, args: string[], extensionToLanguage: Map<string,
     maxRestarts: -1,
     disabled: false,
     diagnosticsOnly: false,
-    idleTimeoutMs: 0,
+    idleTimeoutMs: IDLE_STOP_MS,
+    memoryBudget: MEMORY_BUDGET,
+    ownBudget: false,
+    copies: 0,
     rootMarkers: [],
     source,
     pullIsPush: false,
     dynamicPull: false,
+    listsFiles: false,
     packs: [],
-    diagnosticSource: ""
+    diagnosticSource: "",
+    projectOf: ""
   }
+}
+
+function kindOf(name: string, config: ServerConfig): string {
+  return config.projectOf == "" ? name : config.projectOf
 }
 
 function positive(v: json.Value): int {
@@ -136,7 +156,7 @@ function readConfig(given: json.Value, source: string): ServerConfig | null {
     }
     config.workspaceFolder = folder
   }
-  for (const key of ["startupTimeout", "shutdownTimeout", "requestTimeout", "idleTimeoutMs"]) {
+  for (const key of ["startupTimeout", "shutdownTimeout", "requestTimeout", "idleTimeoutMs", "memoryBudgetMb"]) {
     const v = given.get(key) ?? null
     if (v == null) {
       continue
@@ -151,8 +171,11 @@ function readConfig(given: json.Value, source: string): ServerConfig | null {
       config.shutdownTimeout = n
     } else if (key == "requestTimeout") {
       config.requestTimeout = n
-    } else {
+    } else if (key == "idleTimeoutMs") {
       config.idleTimeoutMs = n
+    } else {
+      config.memoryBudget = n << 20
+      config.ownBudget = true
     }
   }
   const restarts = given.get("maxRestarts") ?? null

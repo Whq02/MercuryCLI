@@ -43,7 +43,7 @@ const STORED_SIGN_INS = ["anthropic", "openai", "openrouter", "gemini", "moonsho
 
 door function storedSignIn(): bool uses secrets, files, shell {
   try {
-    if (secureStorage.get(oauthLifecycle.REFRESH) != null || secureStorage.get(openaiAccounts.REFRESH) != null) {
+    if (secureStorage.get(oauthLifecycle.REFRESH) != null || openaiAccounts.refreshToken() != null) {
       return true
     }
     for (const name of STORED_SIGN_INS) {

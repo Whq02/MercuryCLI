@@ -12,13 +12,8 @@ function openKeybindings(): string uses files, shell, screen, clock, random {
   if (path == null) {
     return "no home folder is set"
   }
-  let exists = true
-  try {
-    files.stat(path)
-  } catch {
-    exists = false
-  }
-  if (!exists && !writeBindings.written(path, keysTemplate.generateKeybindingsTemplate(files.system()))) {
+  const template = keysTemplate.generateKeybindingsTemplate(files.system())
+  durablePublish.changed(path, text => text == null ? template : null, {}) catch {
     return `EACCES: permission denied, open '${path}'`
   }
   const shown = filesPath.toTildePath(path)

@@ -1,11 +1,15 @@
 const STRING = "#String"
 const CHAR = "#String.fromCharCode"
 const JSON_TOKEN = "#jsonToken"
+const JSON_PLAIN = "#jsonPlain"
 const CIPHER = "#cipher"
 const CIPHERS = "#ciphers"
+const DIGEST = "#compress"
 const CODES = "#String.fromCharCode..."
 const PARSE = "#parseInt"
 const NUMBER = "#Number"
+const NUMERAL = "#numeral"
+const NUMERIC = "#numeric"
 const REAL = "#parseFloat"
 const MAYBE_REAL = "#float"
 const TO_REAL = "#string.toFloat"
@@ -40,6 +44,7 @@ const ENDS = "#endsWith"
 const INCLUDES = "#includes"
 const LAST = "#lastIndexOf"
 const TRIM = "#trim"
+const TIMES = "#times"
 const TRIM_START = "#trimStart"
 const TRIM_END = "#trimEnd"
 const SPLIT = "#split"
@@ -49,6 +54,7 @@ const JOIN = "#join"
 const SORT = "#sort"
 const POSITION = "#position"
 const CONTAINS = "#contains"
+const SAME_UNTIL = "#sameUntil"
 const CONCAT = "#concat"
 const MAP = "#map"
 const FLATMAP = "#flatMap"
@@ -94,6 +100,14 @@ const STACK_BYTES = "#stackBytes"
 const LITERAL = "#literal"
 const INVOKE = "#invoke"
 const HEAP = "#heap"
+
+function changes(target: string): bool {
+  return target == PUSH || target == POP || target == SET || target == DELETE || target == SORT || target == REVERSE
+}
+
+function changing(name: string): bool {
+  return name == "add" || changes("#" + name)
+}
 
 const BOX = 1
 const UNBOX = 2

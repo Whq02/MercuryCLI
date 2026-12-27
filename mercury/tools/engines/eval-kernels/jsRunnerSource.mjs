@@ -9,68 +9,111 @@ import { inspect } from 'node:util'
 const proto = createConnection(Number(process.argv.splice(2, 2)[1]), '127.0.0.1')
 let token = null
 let kernelHomes = []
+let kernelStores = []
 let currentCell = null
+let refusal = ''
 const cjsFs = createRequire(import.meta.url)('node:fs')
 const origRealpath = cjsFs.realpathSync.bind(cjsFs)
-function checkFloorPath(rawPath, writing) {
-  if (!currentCell || (typeof rawPath !== 'string' && !Buffer.isBuffer(rawPath) && !(rawPath instanceof URL))) return
-  const str = rawPath instanceof URL ? (rawPath.protocol === 'file:' ? decodeURIComponent(rawPath.pathname) : '') : String(rawPath).trim()
-  if (!str) return
-  const abs = isAbsolute(str) ? str : resolvePath(process.cwd(), str)
-  const forms = new Set([abs.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()])
-  try { forms.add(origRealpath(abs).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()) } catch {
-    try { forms.add(joinPath(origRealpath(dirnamePath(abs)), basenamePath(abs)).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()) } catch {}
-  }
-  const dotHome = '.' + 'mercury'
-  const homes = [...kernelHomes, process.env.MERCURY_CONFIG_DIR, process.env.MERCURY_HOME, joinPath(process.env.HOME || osHomedir(), dotHome)].filter(Boolean).flatMap(h => {
-    const out = [String(h).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()]
-    try { out.push(origRealpath(h).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()) } catch {}
-    return out
-  })
-  const uHomes = [process.env.HOME, process.env.USERPROFILE, osHomedir()].filter(Boolean).flatMap(h => {
-    const out = [String(h).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()]
-    try { out.push(origRealpath(h).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()) } catch {}
-    return out
-  })
-  for (const c of forms) {
-    const parent = dirnamePath(c), name = basenamePath(c)
-    if ((homes.includes(parent) || parent.endsWith('/' + dotHome)) && (/^(?:\.credentials\.json|\.provider-secrets\.json)(?:\.corrupt\.[^/]+)?$/.test(name) || /^.+-auth\.json$/.test(name) || name === 'browser-secrets.json')) {
-      throw new Error('Reading or writing ' + str + ' is refused: ' + c + " holds Mercury's own credentials.")
-    }
-    if (writing) {
-      if (homes.some(h => c === h + '/runtime' || c.startsWith(h + '/runtime/'))) throw new Error('Writing ' + str + ' is refused: ' + c + " is part of Mercury's running runtime.")
-      const sys = c.replace(/^\/private\/etc(?=\/|$)/, '/etc')
-      if (['/etc/sudoers', '/etc/passwd', '/etc/shadow'].includes(sys) || ['/etc/sudoers.d', '/etc/systemd', '/library/keychains'].some(b => sys === b || sys.startsWith(b + '/'))) {
-        throw new Error('Writing ' + str + ' is refused: ' + c + ' is a protected system or credential path.')
-      }
-      for (const uh of uHomes) {
-        if (['.netrc', '.pgpass', '.npmrc', '.pypirc', '.git-credentials'].some(f => c === uh + '/' + f) || ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', 'library/keychains', '.local/share/keyrings'].some(d => c === uh + '/' + d || c.startsWith(uh + '/' + d + '/'))) {
-          throw new Error('Writing ' + str + ' is refused: ' + c + ' is a protected system or credential path.')
-        }
-      }
+const slashed = path => path.replace(/\\/g, '/').replace(/(.)\/+$/, '$1').toLowerCase()
+function formsOf(...paths) {
+  const forms = new Set()
+  for (const path of paths) {
+    if (!path) continue
+    const full = resolvePath(String(path).replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/]|$)/, () => process.env.HOME || osHomedir()))
+    forms.add(slashed(full))
+    for (let folder = full, rest = ''; ; rest = joinPath(basenamePath(folder), rest), folder = dirnamePath(folder)) {
+      try { forms.add(slashed(joinPath(origRealpath(folder), rest))); break } catch { if (folder === dirnamePath(folder)) break }
     }
   }
+  return [...forms]
 }
-for (const fn of ['readFileSync', 'readFile', 'createReadStream']) {
-  const orig = cjsFs[fn].bind(cjsFs)
-  cjsFs[fn] = (p, ...rest) => { checkFloorPath(p, false); return orig(p, ...rest) }
+const ANY_STORE = /(?:^|\/)(?:\.|appdata\/local\/)quicksilver(?:[0-9]+|-[a-z0-9][a-z0-9_-]*)?\/secrets(?:\/|$)/
+const SECRET_NAME = /^(?:(?:\.credentials\.json|\.provider-secrets\.json)(?:\.corrupt\.[^/]+)?|.+-auth\.json|browser-secrets\.json)$/
+const TEXT_TAKERS = ['git', 'gh', 'echo', 'printf']
+const SHELLS = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'cmd', 'pwsh', 'powershell']
+const SYSTEM_FILES = ['/etc/sudoers', '/etc/passwd', '/etc/shadow']
+const SYSTEM_FOLDERS = ['/etc/sudoers.d', '/etc/systemd', '/library/keychains']
+const HOME_FILES = ['.netrc', '.pgpass', '.npmrc', '.pypirc', '.git-credentials']
+const HOME_FOLDERS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', 'library/keychains', '.local/share/keyrings']
+const within = (form, folder) => form === folder || form.startsWith(folder + '/')
+function plainPath(raw) {
+  if (raw instanceof URL) return raw.protocol === 'file:' ? decodeURIComponent(raw.pathname) : ''
+  return typeof raw === 'string' || Buffer.isBuffer(raw) ? String(raw).trim() : ''
 }
-for (const fn of ['writeFileSync', 'writeFile', 'appendFileSync', 'appendFile', 'createWriteStream', 'unlinkSync', 'unlink', 'rmSync', 'rm', 'rmdirSync', 'rmdir', 'truncateSync', 'truncate', 'chmodSync', 'chmod']) {
-  const orig = cjsFs[fn].bind(cjsFs)
-  cjsFs[fn] = (p, ...rest) => { checkFloorPath(p, true); return orig(p, ...rest) }
+function deny(words) {
+  refusal ||= words
+  throw new Error(words)
 }
-for (const fn of ['copyFileSync', 'copyFile', 'renameSync', 'rename']) {
-  const orig = cjsFs[fn].bind(cjsFs)
-  cjsFs[fn] = (src, dst, ...rest) => { checkFloorPath(src, fn.startsWith('rename')); checkFloorPath(dst, true); return orig(src, dst, ...rest) }
-}
-if (cjsFs.promises) {
-  const origPRead = cjsFs.promises.readFile.bind(cjsFs.promises)
-  cjsFs.promises.readFile = async (p, ...rest) => { checkFloorPath(p, false); return origPRead(p, ...rest) }
-  for (const fn of ['writeFile', 'appendFile', 'unlink', 'rm', 'rmdir', 'truncate', 'chmod']) {
-    const orig = cjsFs.promises[fn].bind(cjsFs.promises)
-    cjsFs.promises[fn] = async (p, ...rest) => { checkFloorPath(p, true); return orig(p, ...rest) }
+function refuseSecret(raw) {
+  const path = plainPath(raw)
+  for (const form of formsOf(path)) {
+    const parent = dirnamePath(form)
+    if (ANY_STORE.test(form) || kernelStores.some(store => within(form, store)) || (kernelHomes.includes(parent) && SECRET_NAME.test(basenamePath(form)))) {
+      deny('Reading or writing ' + path + ' is refused: ' + form + " holds Mercury's own credentials.")
+    }
   }
 }
+function refuseWrite(raw) {
+  refuseSecret(raw)
+  const path = plainPath(raw)
+  const homes = formsOf(process.env.HOME, process.env.USERPROFILE, osHomedir())
+  for (const form of formsOf(path)) {
+    if (kernelHomes.some(home => within(form, home + '/runtime'))) deny('Writing ' + path + ' is refused: ' + form + " is part of Mercury's running runtime.")
+    const system = form.replace(/^\/private(?=\/etc(?:\/|$))/, '')
+    if (SYSTEM_FILES.includes(system) || SYSTEM_FOLDERS.some(folder => within(system, folder)) || homes.some(home => HOME_FILES.some(name => form === home + '/' + name) || HOME_FOLDERS.some(folder => within(form, home + '/' + folder)))) {
+      deny('Writing ' + path + ' is refused: ' + form + ' is a protected system or credential path.')
+    }
+  }
+}
+function refuseCommand(program, words, cwd) {
+  const name = basenamePath(String(program || '')).toLowerCase().replace(/\.exe$/, '')
+  const shell = SHELLS.includes(name)
+  if (cwd) refuseSecret(cwd)
+  for (const word of words || []) {
+    const text = String(word)
+    if (TEXT_TAKERS.includes(name) && /\s/.test(text)) continue
+    for (const piece of shell ? text.split(/[\s'"();|&<>=]+/) : [text, text.slice(text.indexOf('=') + 1), text.slice(text.indexOf('@') + 1)]) {
+      if (/[\\/]/.test(piece)) refuseSecret(piece)
+    }
+  }
+}
+const writes = flags => typeof flags === 'number' ? (flags & 3) !== 0 : /[wa+]/.test(String(flags ?? 'r'))
+function guarded(module, names, check) {
+  for (const name of names) {
+    if (typeof module[name] !== 'function') continue
+    const original = module[name]
+    const call = function (...args) {
+      try { check(...args) } catch (refusal) {
+        if (module === cjsFs.promises) return Promise.reject(refusal)
+        throw refusal
+      }
+      return original.apply(this, args)
+    }
+    module[name] = Object.defineProperties(call, Object.getOwnPropertyDescriptors(original))
+  }
+}
+function refuseTree(raw) {
+  refuseSecret(raw)
+  const path = plainPath(raw)
+  if (formsOf(path).some(form => kernelStores.some(store => within(store, form)))) deny('Copying ' + path + " is refused: it holds Mercury's own credentials.")
+}
+const both = name => [name, name + 'Sync']
+const READERS = ['readFile', 'readdir', 'opendir', 'openAsBlob']
+const WRITERS = ['writeFile', 'appendFile', 'unlink', 'rm', 'rmdir', 'truncate', 'chmod', 'mkdir']
+const COPIERS = ['copyFile', 'cp', 'link']
+for (const [module, named] of [[cjsFs, names => names.flatMap(both)], [cjsFs.promises, names => names]]) {
+  guarded(module, named(READERS), path => refuseSecret(path))
+  guarded(module, named(WRITERS), path => refuseWrite(path))
+  guarded(module, named(COPIERS), (from, to) => { refuseTree(from); refuseWrite(to) })
+  guarded(module, named(['rename']), (from, to) => { refuseWrite(from); refuseWrite(to) })
+  guarded(module, named(['open']), (path, flags) => writes(flags) ? refuseWrite(path) : refuseSecret(path))
+}
+guarded(cjsFs, ['createReadStream'], path => refuseSecret(path))
+guarded(cjsFs, ['createWriteStream'], path => refuseWrite(path))
+const cjsChild = createRequire(import.meta.url)('node:child_process')
+guarded(cjsChild.ChildProcess.prototype, ['spawn'], options => refuseCommand(options.file, options.args, options.cwd))
+guarded(cjsChild, ['spawnSync', 'execFileSync'], (file, args, options) => refuseCommand((Array.isArray(args) ? options : args)?.shell ? 'sh' : file, Array.isArray(args) ? [file, ...args] : [file], (Array.isArray(args) ? options : args)?.cwd))
+guarded(cjsChild, ['execSync'], (command, options) => refuseCommand('sh', [command], options?.cwd))
 syncBuiltinESMExports()
 let execCount = 0
 let bridgeSeq = 0
@@ -323,6 +366,8 @@ async function runCell(id, code) {
   emit({ t: 'started', id })
   let status = 'ok'
   let cancelled = false
+  let told = ''
+  refusal = ''
   cancelController = new AbortController()
   const signal = cancelController.signal
   try {
@@ -357,6 +402,7 @@ async function runCell(id, code) {
       const survived = (Array.isArray(names) ? names : []).filter(n => globalThis.__mercuryPersistedNames.includes(n))
       const header = error && error.message ? String(error.name) + ': ' + String(error.message) : String(error && error.name)
       let stack = String((error && error.stack) || '')
+      told = header + '\n' + stack
       if (stack === header) stack = ''
       else if (stack.startsWith(header + '\n')) stack = stack.slice(header.length + 1)
       emit({
@@ -374,6 +420,7 @@ async function runCell(id, code) {
     currentCell = null
     cancelController = null
   }
+  if (!told.includes(refusal)) process.stderr.write(refusal + '\n')
   await endMarks(id)
   emit({ t: 'done', id, status, cancelled })
 }
@@ -411,7 +458,8 @@ async function pump() {
     const msg = queue.shift()
     if (msg.t === 'hello') {
       token = msg.token
-      kernelHomes = msg.homes || []
+      kernelHomes = formsOf(...(msg.homes || []), '~/.' + 'mercury')
+      kernelStores = formsOf(...(msg.stores || []))
       if (msg.cwd) {
         try { process.chdir(msg.cwd) } catch {}
       }

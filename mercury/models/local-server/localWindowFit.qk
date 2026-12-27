@@ -4,10 +4,9 @@ type LocalWindowFitRung = { window: int, cacheBytes: int, totalBytes: int, fits:
 
 type LocalWindowLoadInput = { weightsBytes: int, geometry: localServerMemory.KvGeometry, usableBytes: int, slots?: int, cacheType?: string, measured?: LocalWindowMeasured }
 
-type LocalWindowFitInput = { name: string, weightsBytes: int, geometry: localServerMemory.KvGeometry, trainedMax?: int, machineBytes: int, usableBytes: int, usableSource?: string, availableBytes?: int, slots?: int, cacheType?: string, measured?: LocalWindowMeasured }
+type LocalWindowFitInput = { weightsBytes: int, geometry: localServerMemory.KvGeometry, trainedMax?: int, machineBytes: int, usableBytes: int, slots?: int, cacheType?: string, measured?: LocalWindowMeasured }
 
 type LocalWindowFit = {
-  name: string,
   window: int,
   fits: bool,
   atMax: bool,
@@ -15,10 +14,7 @@ type LocalWindowFit = {
   cacheBytes: int,
   totalBytes: int,
   usableBytes: int,
-  usableSource?: string,
-  availableBytes?: int,
   machineBytes: int,
-  trainedMax?: int,
   slots: int,
   cacheType: string,
   geometry: localServerMemory.KvGeometry,
@@ -86,7 +82,7 @@ function fitLocalWindow(input: LocalWindowFitInput): LocalWindowFit {
   const ladder = localWindowRungs(input.trainedMax).map(window => localWindowLoad(project, window))
   const fitting = ladder.filter(rung => rung.fits)
   const chosen = fitting.length > 0 ? fitting[fitting.length - 1] : ladder[0]
-  const fit: LocalWindowFit = { name: input.name, window: chosen.window, fits: chosen.fits, atMax: input.trainedMax != null && chosen.window == input.trainedMax, weightsBytes: input.weightsBytes, cacheBytes: chosen.cacheBytes, totalBytes: chosen.totalBytes, usableBytes: input.usableBytes, usableSource: input.usableSource, availableBytes: input.availableBytes, machineBytes: input.machineBytes, trainedMax: input.trainedMax, slots, cacheType, geometry: input.geometry, measured: input.measured, ladder, words: "" }
+  const fit: LocalWindowFit = { window: chosen.window, fits: chosen.fits, atMax: input.trainedMax != null && chosen.window == input.trainedMax, weightsBytes: input.weightsBytes, cacheBytes: chosen.cacheBytes, totalBytes: chosen.totalBytes, usableBytes: input.usableBytes, machineBytes: input.machineBytes, slots, cacheType, geometry: input.geometry, measured: input.measured, ladder, words: "" }
   return { ...fit, words: localWindowFitWords(fit) }
 }
 
@@ -163,5 +159,5 @@ function fitLocalWindowOn(truth: localServerTruth.LocalServerTruth, model: FitMo
   if (availableBytes != null && measured != null && measured.bytes > localServerMemory.kvCacheBytes(model.geometry, measured.window, Math.max(1, measured.slots ?? slots), cacheType)) {
     residentBytes = measured.bytes
   }
-  return fitLocalWindow({ name: model.name, weightsBytes: model.weightsBytes, geometry: model.geometry, trainedMax: model.trainedMax, machineBytes: truth.machine.totalMemoryBytes, usableBytes: truth.machine.usableMemoryBytes + residentBytes, usableSource: truth.machine.usableSource, availableBytes, slots, cacheType, measured })
+  return fitLocalWindow({ weightsBytes: model.weightsBytes, geometry: model.geometry, trainedMax: model.trainedMax, machineBytes: truth.machine.totalMemoryBytes, usableBytes: truth.machine.usableMemoryBytes + residentBytes, slots, cacheType, measured })
 }

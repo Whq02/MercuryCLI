@@ -10,6 +10,8 @@ const VALUES = 40
 const STRING_KEYS = 48
 const BUCKETS = 56
 const HOLES = 64
+const MAP_ITEMS = HOLES + 8
+const LINEAR_KEYS = 8
 const NEXT = 0
 const LIMIT = 8
 const ENVIRONMENT = 96
@@ -30,7 +32,10 @@ const JOB_TAG = -7
 const CODE_KEY = -1
 const CELL_KEY = -2
 const WORD_KEY = -3
+const NATIVE_KEY = -4
+const JOB_KEY = -5
 const STATIC = -1
+const PINNED = -2
 const PENDING_LOOKUP = 104
 const WORKSPACE = 128
 const WATCH = 136
@@ -58,7 +63,7 @@ const ASKED = 1984
 const LOCKS = 1992
 const FLOOR = 2000
 const STACK_BYTES = 0x800000
-const JOB_FRAME = 48
+const JOB_FRAME = 40
 const STACK_LOW = 0x1590
 const VECTOR_LEVEL = STACK_LOW + 8
 const FAULTING = VECTOR_LEVEL + 8
@@ -73,7 +78,11 @@ const WATCHES = SITE + 48
 const STORE_GIVEN = SITE + 64
 const VEIL = SITE + 72
 const CENSUS = SITE + 80
+const NATIVE = CENSUS + 8
+const HURT = NATIVE + 8
+const WITHIN = HURT + 8
 const OPERATION = 127
+const MAILBOXES = 32
 const WORD = 0x80
 const PAIR = 0x100
 const SCALAR = 0x200
@@ -84,6 +93,21 @@ const ENDS = 0x2000
 const PRIVATE = 0x4000
 const TEXTS = 0x8000
 const SHOWN = "shown"
+
+const SHORT_TEXT = 16
+const FIRST_ITEMS = 2
+
+function listSpace(length: int): int {
+  if (length < FIRST_ITEMS) { return FIRST_ITEMS }
+  if (length < 12) { return length * 2 }
+  return length < 24 ? 24 : length * 2 + 8
+}
+
+function literalKey(length: int, first: int, last: int): int {
+  const prime = 6364136223846793005
+  const low = (length ^ first) * prime
+  return ((low ^ (low >> 32) ^ last) * prime) >> 32 & 0xffffffff
+}
 
 type Door = { operation: int, name: string, takes: string[], gives: string, raiser: string, then: string, call: string, ask: string, last: bool, env: bool, own: bool, fixed: bool, subject: int, word: int }
 
@@ -99,6 +123,8 @@ function doors(): string[] {
     "7 network.open(string, int, int): int raise rt_netfail.opening last pair scalar issues",
     "8 network.send(int, int[]): int raise rt_netfail.sending ask rt_door.sending word scalar link",
     "8 network.send.timed(int, int[], int): int raise rt_netfail.reading last ask rt_door.sending word scalar link",
+    "8 network.sendText(int, string): int raise rt_netfail.sending ask rt_door.sendingText word scalar link",
+    "8 network.sendText.timed(int, string, int): int raise rt_netfail.reading last ask rt_door.sendingText word scalar link",
     "9 network.receive(int, int, int): int[] raise rt_netfail.reading last word pair link",
     "107 network.receiveText(int, int, int): string raise rt_netfail.reading last word pair link",
     "10 network.close(int): void word scalar link",
@@ -108,7 +134,9 @@ function doors(): string[] {
     "13 shell.run(string): shell.Output raise rt_shellfail.starting then rt_heldprocess.output pair env",
     "13 shell.run.timed(string, int): shell.Output raise rt_shellfail.running last then rt_heldprocess.output pair env",
     "14 files.list(string): rt_fileops.Entry[] raise rt_files.fault then rt_fileops.entries quiet",
+    "14 files.list.timed(string, string[]): rt_fileops.Entry[] raise rt_files.fault then rt_fileops.entries quiet",
     "15 screen.write(shown): void quiet",
+    "15 screen.write.timed(string, int, int): bool pair scalar quiet private",
     "111 screen.writeError(shown): void quiet",
     "16 files.append(string, string): void raise rt_files.fault",
     "17 files.remove(string): void raise rt_files.fault",
@@ -149,23 +177,28 @@ function doors(): string[] {
     "50 files.note(string, string): void raise rt_files.fault",
     "108 files.bufferedNote(string, string): void raise rt_files.fault",
     "109 files.bufferedWrite(string, string): void raise rt_files.fault",
+    "26 files.show(string, string|null): void raise rt_files.fault",
     "51 files.notes(string): string|null raise rt_files.fault",
     "54 screen.raw(string): bool scalar private",
     "55 screen.cooked(): void private",
     "56 screen.keys(int): string|null word private",
+    "56 screen.keys.timed(int, int): string|null word pair private",
     "57 screen.columns(): int scalar private",
     "58 screen.rows(): int scalar private",
     "59 files.stat(string): rt_fileops.Stat raise rt_files.fault then rt_fileops.facts quiet",
     "60 files.part(string, int, int): string raise rt_files.fault pair quiet",
+    "61 files.partAt(string, int, int): rt_fileops.Seen raise rt_files.fault pair then rt_fileops.seen quiet",
     "64 shell.self(): int scalar quiet",
     "65 shell.uid(): int scalar quiet",
     "66 shell.program(): string quiet",
+    "127 shell.program.timed(int): string word quiet",
     "67 shell.alive(int): bool word scalar quiet",
     "68 shell.pid(int): int word scalar quiet",
     "69 shell.signal(int, string): bool word scalar",
     "70 shell.signal.timed(int): string|null word quiet",
     "71 shell.detach(string): int raise rt_shellfail.starting pair scalar env",
     "72 shell.environ(): Map<string,string> then rt_args.variables quiet",
+    "126 shell.environ.timed(int): Map<string,string>|null then rt_processes.variables word quiet",
     "73 files.lstat(string): rt_fileops.Stat raise rt_files.fault then rt_fileops.facts quiet",
     "74 files.realpath(string): string raise rt_files.fault quiet",
     "75 files.readlink(string): string raise rt_files.fault quiet",
@@ -173,21 +206,30 @@ function doors(): string[] {
     "77 files.chmod(string, int): void raise rt_files.fault pair",
     "78 files.setTimes(string, int, int): void raise rt_files.fault pair",
     "79 files.copy(string, string): rt_fileops.Stat raise rt_files.fault then rt_fileops.facts",
+    "83 files.cloneFolder(string, string): bool raise rt_files.fault scalar",
     "80 files.sync(string): void raise rt_files.fault",
     "81 memory.used(): int scalar quiet",
     "82 memory.limit(): int scalar quiet",
-    "83 memory.installed(): int scalar quiet",
     "84 network.peer(int): rt_network.Peer then rt_network.who word quiet",
     "85 screen.isTerminal.timed(string): bool scalar quiet",
     "86 files.symlink(string, string): void raise rt_files.fault second",
     "87 shell.resize(int, int, int): bool word pair scalar link",
+    "117 shell.endInput(int): void word scalar link",
     "88 files.link(string, string): void raise rt_files.taken second",
     "89 files.writeNew(string, string): void raise rt_files.taken ask rt_door.sending",
     "89 files.writeNew.timed(string, string, int): void raise rt_files.taken ask rt_door.sending",
+    "119 files.swapAt(string, string|null, string|null, int): int raise rt_files.changed ask rt_door.exchanging scalar",
+    "121 files.move(string, string): void raise rt_files.taken second",
     "90 files.free(string): int raise rt_files.fault scalar quiet",
     "91 network.port(int): int word scalar quiet",
-    "92 shell.usage(int): rt_heldprocess.Usage|null then rt_heldprocess.measured word quiet",
-    "93 memory.free(): int scalar quiet",
+    "92 shell.usage(int): rt_processes.Usage|null then rt_processes.usage word quiet",
+    "122 shell.process(int): rt_processes.Process|null then rt_processes.row word quiet",
+    "123 shell.processes(): rt_processes.Process[] then rt_processes.rows quiet",
+    "124 shell.arguments(int): string[]|null then rt_processes.words word quiet",
+    "125 shell.machine(): rt_processes.Machine then rt_processes.machine quiet",
+    "116 shell.footprint(int): int word scalar quiet",
+    "118 files.exchange(string, string[]): bool raise rt_files.fault scalar own",
+    "120 system.letter(int, int): rt_epoch.Letter|null then rt_epoch.read word pair quiet",
     "94 files.release(): string quiet",
     "95 files.watch(string, bool): int raise rt_files.fault pair scalar issues",
     "106 files.watchFolder(string): int raise rt_files.fault scalar issues",
@@ -216,6 +258,7 @@ function direct(): string[] {
     "0 files.system(): string",
     "0 screen.reclaim(): int call rt_os.reclaim",
     "0 screen.resized(): bool call rt_screen.resized",
+    "0 screen.resized.timed(int, int): bool call rt_screen.otherSize",
     "0 screen.planHidden(string): void call rt_job.plan",
     "0 files.build(): string",
     "0 screen.readHiddenConnecting(string, string, int, int): string|null call rt_screen.connecting",
@@ -229,12 +272,13 @@ function direct(): string[] {
     "0 secrets.store(): string call rt_secrets.folder",
     "0 secrets.explicitStore(): bool call rt_secrets.explicit",
     "0 secrets.veil(string, string): string call rt_secrets.veil",
+    "0 secrets.kept(): int call rt_secrets.kept",
     "0 secrets.guard(string, string): void call rt_secrets.guard",
     "0 secrets.redact(string, string, string): string raise rt_secrets.fault call rt_secrets.redact",
     "0 files.enroll(string): void raise rt_files.fault call rt_ospath.enroll",
     "0 files.storedKeys(): string[] call rt_secrets.files",
     "0 network.system(): string own",
-    "0 network.extra(): string call rt_network.extra own",
+    "0 network.extra(string): string call rt_network.extra own",
     "0 network.proxy(): string call rt_network.proxy own",
     "0 network.unproxied(): string call rt_network.unproxied own",
     "0 network.syncTrust(): void call rt_os.syncTrust own",
@@ -246,12 +290,17 @@ function direct(): string[] {
     "0 shell.taken(int): int call rt_handles.resume",
     "0 network.kept(int): int call rt_handles.keep own",
     "0 network.taken(int): int call rt_handles.take own",
+    "0 jobs.self(): int call rt_job.self",
     "0 jobs.signal(): int call rt_clock.signal",
     "0 jobs.wake(int): bool call rt_clock.wake",
+    "0 jobs.heeds(int): bool call rt_job.heeds",
+    "0 network.wakes(int, int): bool call rt_job.hears",
+    "0 files.wakes(int, int): bool call rt_job.follows",
     "0 jobs.kept(job): int call rt_handles.keepJob",
     "0 jobs.taken(int): job call rt_handles.takeJob",
     "0 jobs.ended(int): bool call rt_handles.endedJob",
     "0 jobs.cancel(int): bool call rt_handles.cancelJob",
+    "0 jobs.release(int): void call rt_handles.leaveJob",
     "0 vow.broken(string, string): void call rt_fault.thrown",
     "0 memory.limit.timed(int): void call rt_heap.limited",
     "0 clock.budget(int): void call rt_segment.budget",
@@ -262,11 +311,18 @@ function direct(): string[] {
     "0 files.lockRange(string, int, int, bool): int raise rt_files.locking call rt_fileops.lockRange",
     "0 files.unlockRange(int): void call rt_fileops.unlock",
     "0 shell.asked(): string|null call rt_heldprocess.asked",
+    "0 shell.hold(): bool call rt_heldprocess.hold",
+    "0 shell.release(): void call rt_heldprocess.unhold",
+    "0 shell.wakes(int): bool call rt_clock.heed",
+    "0 shell.ends(int, int): bool call rt_job.outlives",
     "0 shell.here(): string call rt_heldprocess.here",
     "0 shell.setenv(string, string|null): void call rt_args.set",
     "0 shell.secrets(): string[] call rt_os.kept",
     "0 system.callback(function): int",
     "0 system.event(): rt_epoch.Event call rt_epoch.event",
+    "0 system.mailbox(int): int call rt_epoch.mailbox",
+    "0 system.mailbox.timed(int, int, int): int call rt_epoch.keeping",
+    "0 system.closeMailbox(int): void call rt_epoch.closeMailbox",
     "0 system.consoleEvent(): rt_epoch.Console call rt_epoch.console",
     "0 system.open(string): int raise rt_native.missing call rt_native.open",
     "0 system.find(int, string): int raise rt_native.missing second call rt_native.find",

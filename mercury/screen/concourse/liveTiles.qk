@@ -98,7 +98,7 @@ function liveTilePhase(tail: seatProjections.SessionTailV1 | null): string | nul
 function lastLineOf(text: string): string {
   const lines = sentinel.withoutMissionMetSentinel(text).split("\n")
   for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const flat = olderChats.collapseSpace(lines[i]).trim()
+    const flat = strings.oneSpaced(lines[i]).trim()
     if (flat.length > 0) {
       const chars = splashCore.graphemesOf(flat)
       return olderChats.sanitizeLabel(chars.slice(max(0, chars.length - 56)).join(""))

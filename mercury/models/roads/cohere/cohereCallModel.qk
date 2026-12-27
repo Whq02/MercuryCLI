@@ -17,16 +17,17 @@ function cohereToolRefusal(model: string): string {
 
 function cohereAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
   const listed = compatRoadCatalogue.listedModel("cohere", snapshot, asked)
-  const model = asked.trim().toLowerCase() == "cohere" ? compatRoadCatalogue.newest("cohere") : listed?.id ?? asked
+  const selected = asked.trim().toLowerCase() == "cohere" ? compatRoadCatalogue.newest("cohere") : listed?.id ?? asked
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
   const kind = refused ? "auth" : "bad_request"
   if (refused) {
     return { refusal: `${lastError} \u{2014} /logins cohere replaces the key.`, kind, model: asked }
   }
-  if (model == null) {
+  if (selected == null) {
     return { refusal: "Cohere cannot resolve 'cohere' until the account's live list serves a chat model; /model refreshes the list.", kind, model: asked }
   }
+  const model = coherePins.wireId(selected)
   if (!coherePins.isCohereChatModelId(model)) {
     return { refusal: `Cohere model '${model}' is not on the chat-completions road; the embed, rerank and classify endpoints are not supported here.`, kind, model }
   }

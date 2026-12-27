@@ -2,6 +2,8 @@ const ROUTE = regex.compile("^/s/([a-z0-9]{6,32})(?:/(versions|marks)|/v/(\\d{1,
 
 const ACCEPT_BEAT_MS = 1000
 
+const PAGE_STAYS_OPEN_MS = 600000
+
 const HTML = "text/html; charset=utf-8"
 
 const JSON_TYPE = "application/json; charset=utf-8"
@@ -14,12 +16,22 @@ let serving: Map<int, int> = new Map()
 
 let finished: int[] = []
 
+let askedAt: clock.Awake | null = null
+
 door function claimAttempt(): bool {
   if (attempted) {
     return false
   }
   attempted = true
   return true
+}
+
+door function pageAsked(at: clock.Awake) {
+  askedAt = at
+}
+
+door function pageIsOpen(now: clock.Awake): bool {
+  return askedAt != null && now - askedAt < PAGE_STAYS_OPEN_MS
 }
 
 door function settle(serial: int) {
@@ -66,7 +78,7 @@ function ensureSampleListener(): sampleStore.ListenerAddress | null uses files, 
   if (!claimAttempt()) {
     return sampleStore.sampleListenerAddress()
   }
-  const token = sampleStore.hexOf(random.bytes(16))
+  const token = numerals.hex(random.bytes(16))
   let listening = -1
   try {
     listening = network.listen("127.0.0.1", 0)
@@ -96,27 +108,30 @@ function accepting(listening: int, token: string): int uses files, shell, networ
 }
 
 function connection(fd: int, token: string, serial: int): int uses files, shell, network, clock, random, screen {
-  let w = listener.wire(fd)
-  while (true) {
-    const read = listener.readRequest(w, listener.KEEP_ALIVE_MS, sampleContracts.SAMPLE_MARKS_BODY_CAP_BYTES)
-    if (read.kind == "ended") {
-      break
+  try {
+    let w = listener.wire(fd)
+    while (true) {
+      const read = listener.readRequest(w, listener.KEEP_ALIVE_MS, sampleContracts.SAMPLE_MARKS_BODY_CAP_BYTES)
+      if (read.kind == "ended") {
+        break
+      }
+      if (read.kind == "bad") {
+        listener.written(fd, { status: read.status, headers: [["Connection", "close"]], body: "", close: true }, "GET", clock.now())
+        break
+      }
+      const r = read.request
+      let answer = handle(r, token)
+      if (r.close) {
+        answer.close = true
+      }
+      if (!listener.written(fd, answer, r.method, clock.now()) || answer.close) {
+        break
+      }
     }
-    if (read.kind == "bad") {
-      listener.written(fd, { status: read.status, headers: [["Connection", "close"]], body: "", close: true }, "GET", clock.now())
-      break
-    }
-    const r = read.request
-    let answer = handle(r, token)
-    if (r.close) {
-      answer.close = true
-    }
-    if (!listener.written(fd, answer, r.method, clock.now()) || answer.close) {
-      break
-    }
+  } finally {
+    network.close(fd)
+    settle(serial)
   }
-  network.close(fd)
-  settle(serial)
   return serial
 }
 
@@ -187,6 +202,7 @@ function handle(r: listener.Request, token: string): listener.Answer uses files,
     return html == null ? plain(404) : typed(200, HTML, html)
   }
   if (r.method == "GET" && sub == "versions") {
+    pageAsked(clock.awake())
     return typed(200, JSON_TYPE, `{"latestVersion":${record.latestVersion},"versions":${json.stringify(record.versions)}}`)
   }
   if (r.method == "POST" && sub == "marks") {
@@ -209,16 +225,13 @@ function handle(r: listener.Request, token: string): listener.Answer uses files,
       debugLog.logForDebugging(`samples: a request failed \u{2014} ${e.message}`, "warn")
       return plain(500)
     }
-    if (appended == null) {
-      return plain(500)
-    }
     const delivered = deliverOperatorMessage(operatorInput.prompt(sampleMarks.formatMarksMessage(appended.record.title, marks)))
     return typed(200, JSON_TYPE, `{"ok":true,"delivered":${delivered ? "true" : "false"},"state":${json.stringify(appended.record.state)},"count":${appended.count}}`)
   }
   return plain(404)
 }
 
-function deliverOperatorMessage(input: operatorInput.Input): bool uses clock, random {
-  commandQueue.enqueue({ value: input, uuid: oauthLifecycle.uuid(random.bytes(16)) }, clock.now())
+function deliverOperatorMessage(input: operatorInput.Input): bool uses files, shell, screen, clock, random {
+  commandQueue.takes({ value: input, ride: "wakes", priority: "next" }, clock.now())
   return true
 }

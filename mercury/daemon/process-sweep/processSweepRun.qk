@@ -6,7 +6,7 @@ const REGISTRATION_NAME = regex.compile("^cockpit-\\d+-[0-9a-f-]+\\.json$", "")
 
 type CockpitRegistrationRecord = { schema: int, id: string, pid: int, startToken: string | null, exe: string, bundle: string, buildTree: string | null, configHome: string, daemonDir: string, terminal: string | null, bornAt: int, heartbeatAt: int }
 
-type CockpitRegistrationHandle = { id: string, path: string }
+type CockpitRegistrationHandle = { path: string }
 
 type Gathered = { table: processSweep.ProcessSweepTable, records: processSweep.ProcessSweepRecords }
 
@@ -66,14 +66,14 @@ function ensureRecordsDir(home: string) uses files {
 
 function registerCockpit(terminal: string | null): CockpitRegistrationHandle | null uses files, shell, clock, random {
   const home = configHome()
-  const id = oauthLifecycle.uuid(random.bytes(16))
+  const id = uuid.formatted(random.bytes(16))
   const path = registrationPath(home, shell.self(), id)
   const now = clock.now()
   const record: CockpitRegistrationRecord = {
     schema: REGISTRATION_SCHEMA,
     id,
     pid: shell.self(),
-    startToken: ownerWatch.getProcessStartInstant(shell.self()),
+    startToken: ownerWatch.getProcessStartToken(shell.self()),
     exe: shell.program(),
     bundle: shell.program(),
     buildTree: null,
@@ -87,7 +87,7 @@ function registerCockpit(terminal: string | null): CockpitRegistrationHandle | n
   files.bufferedWrite(path, jsonPretty.pretty(json.parse(json.stringify(record)))) catch {
     return null
   }
-  return { id, path }
+  return { path }
 }
 
 function heartbeat(handle: CockpitRegistrationHandle): bool uses files, clock {
@@ -109,16 +109,6 @@ function beatCockpitRegistration(current: CockpitRegistrationHandle | null): Coc
   return heartbeat(current) ? current : registerCockpit(null)
 }
 
-function intField(fields: Map<string, json.Value>, key: string): int | null {
-  const found = fields.get(key)
-  return found != null && found.kind == "int" ? found.int : null
-}
-
-function textField(fields: Map<string, json.Value>, key: string): string | null {
-  const found = fields.get(key)
-  return found != null && found.kind == "string" ? found.string : null
-}
-
 function readCockpitRegistrations(home: string, strict: bool): processSweep.ProcessSweepRegistration[] | null uses files {
   const dir = processRecordsDir(home)
   const names = files.list(dir) catch {
@@ -131,6 +121,15 @@ function readCockpitRegistrations(home: string, strict: bool): processSweep.Proc
       continue
     }
     const path = `${dir}/${entry.name}`
+    const facts = files.stat(path) catch {
+      files.NotFound => continue
+      _ => {
+        if (strict) {
+          return null
+        }
+        continue
+      }
+    }
     const text = files.read(path) catch {
       files.NotFound => continue
       _ => {
@@ -150,28 +149,21 @@ function readCockpitRegistrations(home: string, strict: bool): processSweep.Proc
       continue
     }
     const raw = parsed.map
-    const id = textField(raw, "id")
-    const pid = intField(raw, "pid")
-    const home = textField(raw, "configHome")
-    const daemonDir = textField(raw, "daemonDir")
-    const beat = intField(raw, "heartbeatAt")
-    if (intField(raw, "schema") != REGISTRATION_SCHEMA || id == null || pid == null || home == null || daemonDir == null || beat == null) {
+    const id = jsonvalue.textOf(raw.get("id"))
+    const pid = jsonvalue.intOf(raw.get("pid"))
+    const home = jsonvalue.textOf(raw.get("configHome"))
+    const daemonDir = jsonvalue.textOf(raw.get("daemonDir"))
+    const beat = jsonvalue.intOf(raw.get("heartbeatAt"))
+    if (jsonvalue.intOf(raw.get("schema")) != REGISTRATION_SCHEMA || id == null || pid == null || home == null || daemonDir == null || beat == null) {
       continue
     }
-    const facts = files.stat(path) catch {
-      continue
-    }
-    const bundle = textField(raw, "bundle")
     out.push({
       id,
       pid,
-      startToken: textField(raw, "startToken"),
+      startToken: jsonvalue.textOf(raw.get("startToken")),
       configHome: home,
       daemonDir,
-      terminal: textField(raw, "terminal"),
-      bornAt: intField(raw, "bornAt") ?? beat,
       heartbeatAt: max(beat, facts.modified / 1000000),
-      bundle: bundle != null && bundle != "" ? bundle : null,
     })
   }
   return out
@@ -201,22 +193,21 @@ function readDaemonRecord(dir: string): processSweep.ProcessSweepDaemonRecord | 
     fail Unreadable
   }
   const raw = parsed.map
-  const pid = intField(raw, "pid")
-  const startedAt = intField(raw, "startedAt")
+  const pid = jsonvalue.intOf(raw.get("pid"))
+  const startedAt = jsonvalue.intOf(raw.get("startedAt"))
   if (pid == null || startedAt == null) {
     fail Unreadable
   }
   const owner = raw.get("ownerPid")
   const persist = raw.get("persist")
-  const instant = textField(raw, "startInstant")
+  const instant = jsonvalue.textOf(raw.get("startInstant"))
   return {
     pid,
-    startToken: textField(raw, "startToken"),
+    startToken: jsonvalue.textOf(raw.get("startToken")),
     startInstant: instant != null && instant != "" ? instant : null,
-    ownerPid: intField(raw, "ownerPid"),
+    ownerPid: jsonvalue.intOf(raw.get("ownerPid")),
     ownerKnown: raw.has("ownerPid") && (owner == null || owner.kind == "int"),
     persist: persist != null && persist.kind == "bool" ? persist.bool : null,
-    startedAt,
   }
 }
 
@@ -228,7 +219,7 @@ function askDaemonFacts(waitMs: int): processSweep.ProcessSweepDaemonAnswer | nu
   asked.set("proto", { kind: "int", int: 0 })
   asked.set("action", { kind: "string", string: "facts" })
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: waitMs })
-  if (!reply.ok || protocol.text(reply.fields, "op") != "processSweep" || protocol.text(reply.fields, "action") != "facts") {
+  if (!reply.ok || jsonvalue.textAt(reply.fields, "op") != "processSweep" || jsonvalue.textAt(reply.fields, "action") != "facts") {
     return null
   }
   const facts = reply.fields.get("facts")
@@ -241,12 +232,10 @@ function askDaemonFacts(waitMs: int): processSweep.ProcessSweepDaemonAnswer | nu
 }
 
 function readPlane(dir: string, own: bool, askOwn: bool, waitMs: int): processSweep.ProcessSweepPlane uses files, shell, network, clock {
-  let readable = true
   let daemon: processSweep.ProcessSweepDaemonRecord | null = null
   try {
     daemon = readDaemonRecord(dir)
   } catch (e: Unreadable) {
-    readable = false
   }
   const snapshot = concourseStore.readSessionWorkersSnapshotIn(dir)
   let runners: processSweep.ProcessSweepRunnerRecord[] | null = null
@@ -258,7 +247,7 @@ function readPlane(dir: string, own: bool, askOwn: bool, waitMs: int): processSw
     runners = known
   }
   const answer = own && askOwn && daemon != null ? askDaemonFacts(waitMs) : null
-  return { daemonDir: dir, daemon, daemonReadable: readable, answer, runners }
+  return { daemonDir: dir, daemon, answer, runners }
 }
 
 function readCensusMemory(home: string): Map<string, int> | null uses files {
@@ -285,15 +274,15 @@ function readCensusMemory(home: string): Map<string, int> | null uses files {
   return memory
 }
 
-function collect(waitMs: int, nowMs: int, recordedPids: int[]): processSweep.ProcessSweepTable uses files, shell, clock {
+function collect(nowMs: int, recordedPids: int[]): processSweep.ProcessSweepTable uses files, shell, clock {
   if (files.system() == "windows") {
     return processSweepWindows.collectWindowsProcesses(recordedPids)
   }
-  return processSweepPosix.collectPosixProcessTable(waitMs, recordedPids, nowMs)
+  return processSweepPosix.collectPosixProcessTable(recordedPids, nowMs)
 }
 
 function ownBundlePath(): string uses files, shell {
-  return processSweep.resolvePath(shell.program()) ?? shell.program()
+  return quietly.realOrNull(shell.program()) ?? shell.program()
 }
 
 function gather(askOwn: bool): Gathered uses files, shell, network, clock {
@@ -329,12 +318,12 @@ function gather(askOwn: bool): Gathered uses files, shell, network, clock {
     recordedPids.push(registration.pid)
   }
   const nowMs = clock.now()
-  const table = collect(waitMs, nowMs, recordedPids)
+  const table = collect(nowMs, recordedPids)
   const selfRow = table.observations.find(row => row.process.pid == shell.self())
   const user = files.system() == "windows" ? (selfRow == null ? "" : selfRow.process.user) : `${shell.uid()}`
   const records: processSweep.ProcessSweepRecords = {
     nowMs,
-    platform: processSweep.sweepPlatform(),
+    platform: hostPaths.nodePlatform(),
     selfPid: shell.self(),
     user,
     configHome: home,
@@ -397,15 +386,15 @@ function stillPresent(entry: processSweep.ProcessSweepEntry): Presence uses file
 }
 
 function waitGone(entry: processSweep.ProcessSweepEntry, waitMs: int): bool uses files, shell, network, clock {
-  const until = clock.now() + waitMs
+  const until = clock.awake() + waitMs
   while (true) {
     if (!stillPresent(entry).present) {
       return true
     }
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       return false
     }
-    clock.sleep(min(100, max(1, until - clock.now())))
+    clock.sleep(min(100, max(1, until - clock.awake())))
   }
   return false
 }
@@ -428,11 +417,11 @@ function askDaemonEnd(expected: processSweep.ProcessSweepEntry, waitMs: int): Da
   }
   asked.set("expected", expectedValue)
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: waitMs })
-  if (!reply.ok || protocol.text(reply.fields, "op") != "processSweep" || protocol.text(reply.fields, "action") != "end") {
+  if (!reply.ok || jsonvalue.textAt(reply.fields, "op") != "processSweep" || jsonvalue.textAt(reply.fields, "action") != "end") {
     return { answered: false, ended: false, reason: "", code: reply.ok ? "no reply" : reply.code }
   }
   const ended = reply.fields.get("ended")
-  return { answered: true, ended: ended != null && ended.kind == "bool" && ended.bool, reason: protocol.text(reply.fields, "reason"), code: "" }
+  return { answered: true, ended: ended != null && ended.kind == "bool" && ended.bool, reason: jsonvalue.textAt(reply.fields, "reason"), code: "" }
 }
 
 function endStaleProcesses(reviewed: processSweep.ProcessSweepEntry[]): processSweep.ProcessSweepCensus uses files, shell, network, clock, random {

@@ -6,7 +6,7 @@ type Chosen = { server: int, path: string }
 
 type Walk = { entries: int, names: string[], counts: int[], paths: string[] }
 
-function walk(w: lspServerManager.World, dir: string, depth: int, mut seen: Walk) uses files {
+function walk(mut w: lspServerManager.World, dir: string, depth: int, mut seen: Walk) uses files, shell {
   let entries: files.Entry[] = []
   try {
     entries = files.list(dir)
@@ -53,7 +53,7 @@ function walk(w: lspServerManager.World, dir: string, depth: int, mut seen: Walk
   }
 }
 
-function runningOrImplied(w: lspServerManager.World, query: string): Chosen | null uses files {
+function runningOrImplied(mut w: lspServerManager.World, query: string): Chosen | null uses files, shell {
   for (let i = 0; i < w.servers.length; i += 1) {
     if (w.servers[i].state == "running" && !w.servers[i].config.diagnosticsOnly) {
       return { server: i, path: "" }
@@ -74,7 +74,7 @@ function runningOrImplied(w: lspServerManager.World, query: string): Chosen | nu
   return null
 }
 
-function workspaceSymbolServer(w: lspServerManager.World, query: string, cwd: string): Chosen | null uses files {
+function workspaceSymbolServer(mut w: lspServerManager.World, query: string, cwd: string): Chosen | null uses files, shell {
   const preferred = runningOrImplied(w, query)
   if (preferred != null) {
     if (!tsRefactors.native(w, preferred.server)) {

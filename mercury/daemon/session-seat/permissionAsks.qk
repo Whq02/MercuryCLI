@@ -11,6 +11,7 @@ type PendingAsk = {
   suggestions: json.Value[],
   blockedPath: string | null,
   cwd: string | null,
+  commands: string[],
   decisionReason: string | null,
   decisionReasonDetail: json.Value,
   description: string | null,
@@ -34,16 +35,19 @@ type GitInitMint = { requestId: string | null, refused: projectBoundary.GitInitR
 const NO_CLIENT_ATTACHED_CAUSE = "no operator client is attached to the switchboard"
 const NO_SEAT_OWNER_CAUSE = "no operator holds this seat"
 const RUNNER_RESTARTED_ASK_CAUSE = "the session's runner restarted before this ask was answered \u{2014} nothing was run"
+const PROCESS_ENDED_ASK_CAUSE = "the process that asked ended before this ask was answered \u{2014} nothing was run"
 const MAX_RETIRED = 200
 const MAX_PENDING = 200
 const SETTLEMENTS_KEPT = 16
-const ASK_BEAT_MS = 50
+const ANSWERS_KEPT = 4000
+const ASK_LOOK_MS = 1000
 const GIT_INIT_ASKS = "the git-init asks"
 
 let pending: Map<string, PendingAsk> = new Map()
 let pendingCloudSeat: Map<string, PendingCloudSeatAsk> = new Map()
 let answers: Map<string, json.Value> = new Map()
 let retired: Map<string, string> = new Map()
+let settledCount = 0
 let nextGitOffer = 0
 let gitOfferGeneration: Map<string, int> = new Map()
 
@@ -68,6 +72,7 @@ door function generationOfGitOffer(requestId: string): int {
 door function dropped(requestId: string): PendingAsk | null {
   const ask = pending.get(requestId)
   pending.delete(requestId)
+  answersMoved()
   return ask
 }
 
@@ -76,8 +81,22 @@ door function settled(requestId: string, answer: json.Value): PendingAsk | null 
   if (ask != null) {
     pending.delete(requestId)
     answers.set(requestId, answer)
+    answersMoved()
   }
   return ask
+}
+
+door function askTicket(): int {
+  return jobs.signal()
+}
+
+door function answersMoved() {
+  settledCount += 1
+}
+
+door function answersSeen(ticket: int): int {
+  jobs.heeds(ticket)
+  return settledCount
 }
 
 door function taken(requestId: string): json.Value {
@@ -134,6 +153,7 @@ door function holdCloudSeat(ask: PendingCloudSeatAsk) {
 door function droppedCloudSeat(requestId: string): PendingCloudSeatAsk | null {
   const ask = pendingCloudSeat.get(requestId)
   pendingCloudSeat.delete(requestId)
+  answersMoved()
   return ask
 }
 
@@ -142,6 +162,7 @@ door function settledCloudSeat(requestId: string, answer: json.Value): PendingCl
   if (ask != null) {
     pendingCloudSeat.delete(requestId)
     answers.set(requestId, answer)
+    answersMoved()
   }
   return ask
 }
@@ -179,13 +200,20 @@ function cloudSeatAnswer(outcome: string, reason: string | null): json.Value {
 }
 
 function gitInitAsksPath(): string uses files, shell {
-  return `${controlSocket.daemonDir()}/git-init-asks.json`
+  return `${daemonHome.daemonDir()}/git-init-asks.json`
 }
 
 function readGitInitAsks(): Map<string, string> uses files, shell {
+  const text = files.read(gitInitAsksPath()) catch {
+    return new Map()
+  }
+  return gitInitAsksIn(text)
+}
+
+function gitInitAsksIn(text: string): Map<string, string> {
   let out: Map<string, string> = new Map()
   try {
-    const raw = json.parse(files.read(gitInitAsksPath()))
+    const raw = json.parse(text)
     if (raw == null || raw.kind != "map") {
       return out
     }
@@ -195,32 +223,20 @@ function readGitInitAsks(): Map<string, string> uses files, shell {
       }
       out.set(key, value.string)
     }
-  } catch (e: FileError | JsonError) {
+  } catch (e: JsonError) {
     return out
   }
   return out
 }
 
-function readGitInitAsksToRewrite(): Map<string, string> | null uses files, shell, clock, random, screen {
-  try {
-    files.read(gitInitAsksPath())
-  } catch (e: NotFound) {
-    return readGitInitAsks()
-  } catch (e: Denied) {
-    debugLog.logForDebugging(`[daemon] the git-init asks at ${gitInitAsksPath()} could not be read (${e}), so they are not written over`, "debug")
-    return null
-  }
-  return readGitInitAsks()
-}
-
-function writeGitInitAsks(asks: Map<string, string>) uses files, shell, clock, random, screen {
-  try {
-    if (!daemonHome.daemonHomeStands(GIT_INIT_ASKS)) {
-      return
-    }
-    daemonHome.publishInDaemonHome(GIT_INIT_ASKS, gitInitAsksPath(), json.stringify(asks))
-  } catch (e: FileError) {
-    debugLog.logForDebugging(`[daemon] git-init ask sidecar write failed: ${e}`, "debug")
+function changeGitInitAsks(change: (asks: Map<string, string>) => Map<string, string> | null) uses files, shell, clock, random, screen {
+  const path = gitInitAsksPath()
+  const kept = daemonHome.changeInDaemonHome(GIT_INIT_ASKS, path, text => {
+    const next = change(gitInitAsksIn(text ?? ""))
+    return next == null ? null : json.stringify(next)
+  })
+  if (!kept) {
+    debugLog.logForDebugging(`[daemon] the git-init asks at ${path} could not be written`, "debug")
   }
 }
 
@@ -236,22 +252,18 @@ function operatorClientPresence(now: int): clientPresence.ClientPresenceVerdict 
   if (beat == "attached") {
     return "attached"
   }
-  const record = controlSocket.readDaemonState()
+  const record = daemonHome.readDaemonState()
   if (record == null) {
     return "unknown"
   }
   const ownerPid = record.ownerPid
-  if (ownerPid != null && ownerWatch.isProcessAlive(ownerPid)) {
+  if (ownerPid != null && pidAlive.pidAlive(ownerPid)) {
     return "attached"
   }
   if (concourseFocus.nextLiveCockpitOwner(null) != null) {
     return "attached"
   }
   return beat
-}
-
-function holderLeftAskCause(words: string): string {
-  return `${words} before this ask was answered \u{2014} nothing was run`
 }
 
 function settleAskObligation(ask: PendingAsk, kind: obligations.ObligationSettlementKind, by: string, generation: int | null) uses files, shell, clock, random, screen {
@@ -285,6 +297,9 @@ function publishAsksFor(sessionId: string, left: seatProjections.SessionAskSettl
     }
     shown.blockedPath = a.blockedPath
     shown.cwd = a.cwd
+    if (a.commands.length > 0) {
+      shown.commands = a.commands
+    }
     shown.decisionReason = a.decisionReason
     if (a.decisionReasonDetail != null) {
       shown.decisionReasonDetail = a.decisionReasonDetail
@@ -320,6 +335,7 @@ function publishAsksFor(sessionId: string, left: seatProjections.SessionAskSettl
   }
   try {
     seatProjections.publishSessionAsks(next)
+    directory.asksMoved()
   } catch (e: FileError) {
     debugLog.logForDebugging(`[daemon] session asks publish failed for ${sessionId}: ${e}`, "debug")
   }
@@ -352,35 +368,23 @@ function retireWorkerAsks(short: string, cause: string): string[] uses files, sh
   return retiredIds
 }
 
-function sessionsWithNamedAsks(): string[] {
-  let sessions: string[] = []
-  for (const ask of allPending()) {
-    if (ask.named && !sessions.includes(ask.sessionId)) {
-      sessions.push(ask.sessionId)
+function withdrawAsksOfADeadProcess(sessionId: string) uses files, shell, clock, random, screen, network, secrets {
+  const shown = seatProjections.readSessionAsks(sessionId, null)
+  if (shown == null || shown.asks.length + (shown.cloudSeatAsks ?? []).length == 0) {
+    return
+  }
+  const now = clock.now()
+  for (const ask of shown.asks) {
+    dropped(ask.requestId)
+    rememberRetired(ask.requestId, PROCESS_ENDED_ASK_CAUSE)
+    daemonLogStamp.say(`[daemon] permission ask ${ask.requestId} (${ask.toolName}) withdrawn \u{2014} ${PROCESS_ENDED_ASK_CAUSE}`)
+    try {
+      obligations.resolveObligationByRef(`permission:${ask.requestId}`, { kind: "withdrawn", by: `daemon: ${PROCESS_ENDED_ASK_CAUSE}`, scope: "switchboard" })
+    } catch (e: storeLock.LockBusy) {
+      debugLog.logForDebugging(`[daemon] permission-ask obligation settle failed: ${e.words}`, "debug")
     }
   }
-  return sessions
-}
-
-function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: string) => bool): string[] uses files, shell, clock, random, screen, network, secrets {
-  let named: string[] = []
-  let names: string[] = []
-  try {
-    names = files.list(seatProjections.sessionAsksDir(null)).map(entry => entry.name)
-  } catch (e: FileError) {
-    return named
-  }
-  for (const name of names) {
-    const shown = seatProjections.readSessionAsks(name.endsWith(".json") ? name.slice(0, name.length - 5) : name, null)
-    if (shown == null || shown.asks.length + (shown.cloudSeatAsks ?? []).length == 0 || heldByAnEarlierDaemon(shown.sessionId)) {
-      continue
-    }
-    if (shown.asks.some(ask => ask.named == true)) {
-      named.push(shown.sessionId)
-    }
-    publishAsksFor(shown.sessionId, [])
-  }
-  return named
+  publishAsksFor(sessionId, shown.asks.map(ask => ({ requestId: ask.requestId, how: "withdrawn", at: now })))
 }
 
 function settleUnanswered(ask: PendingAsk, cause: "expired" | "evicted") uses files, shell, clock, random, screen, network, secrets {
@@ -413,7 +417,7 @@ function denyUnattended(requestId: string, short: string, rec: concourseRecord.C
   } catch (e: storeLock.LockBusy) {
     debugLog.logForDebugging(`[daemon] unattended-ask receipt write failed: ${e.words}`, "debug")
   }
-  return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_CLIENT_ATTACHED_CAUSE), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+  return denial(prompts.unansweredAskRejectMessage(toolName, NO_CLIENT_ATTACHED_CAUSE), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
 }
 
 function onWorkerAskWithdrawn(requestId: string, cause: string | null) uses files, shell, clock, random, screen, network, secrets {
@@ -434,28 +438,23 @@ function onWorkerAskWithdrawn(requestId: string, cause: string | null) uses file
   settleAskObligation(ask, "withdrawn", expired ? `the session: ${cause ?? ""}` : "daemon: the session moved on (its ask was cancelled)", null)
 }
 
-function optional(params: json.Value, key: string): string | null {
-  const found = wirecore.at(params, key)
-  return found != null && found.kind == "string" ? found.string : null
-}
-
 function holdWorkerAsk(short: string, params: json.Value, wireId: int): json.Value uses files, shell, screen, network, clock, random, secrets {
   const toolName = wirecore.text(params, "tool_name")
   if (!short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)) {
     daemonLogStamp.say(`[daemon] permission ask (${toolName} for ${short}) denied at once \u{2014} ${NO_SEAT_OWNER_CAUSE}`)
-    return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_SEAT_OWNER_CAUSE), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+    return denial(prompts.unansweredAskRejectMessage(toolName, NO_SEAT_OWNER_CAUSE), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
   }
   const rec = concourseStore.readSessionWorkers().get(short)
   if (rec == null || rec.endedAt != null) {
-    return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, "the session this seat served has ended"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+    return denial(prompts.unansweredAskRejectMessage(toolName, "the session this seat served has ended"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
   }
-  const named = optional(params, "request_id")
+  const named = wirecore.textOrNull(params, "request_id")
   if (named != null && (uuid.validateUuid(named) == null || held(named) != null)) {
-    const cause = held(named) != null ? `another ask already stands under the id ${named}` : `its id ${named.slice(0, 40)} is not an ask id`
+    const cause = held(named) != null ? `another ask already stands under the id ${named}` : `its id ${utf8.slice(named, 0, 40)} is not an ask id`
     daemonLogStamp.say(`[daemon] permission ask (${toolName} for ${short}) refused at once \u{2014} ${cause}`)
-    return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, cause), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+    return denial(prompts.unansweredAskRejectMessage(toolName, cause), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
   }
-  const requestId = named ?? oauthLifecycle.uuid(random.bytes(16))
+  const requestId = named ?? uuid.formatted(random.bytes(16))
   const askedAt = clock.now()
   const phoneHeld = concourseWindowHold.heldByThePhone(rec)
   const stood = phoneHeld ? "attached" : operatorClientPresence(askedAt)
@@ -463,22 +462,23 @@ function holdWorkerAsk(short: string, params: json.Value, wireId: int): json.Val
     return denyUnattended(requestId, short, rec, toolName)
   }
   evictOldest()
-  const limitMs = askClock.askLimitMs(optional(params, "mode") ?? rec.permissionMode, true, rec.kind ?? "headless")
-  const agentId = optional(params, "agent_id")
+  const limitMs = askClock.askLimitMs(wirecore.textOrNull(params, "mode") ?? rec.permissionMode, true, rec.kind ?? "headless")
+  const agentId = wirecore.textOrNull(params, "agent_id")
   const detail = wirecore.at(params, "reason_detail")
   const virtual = wirecore.at(params, "virtual")
   let ask: PendingAsk = {
     requestId, workerId: short, sessionId: rec.sessionId, workspaceId: rec.workspaceId, toolName,
     input: wirecore.at(params, "input"),
-    toolUseId: optional(params, "tool_use_id"),
+    toolUseId: wirecore.textOrNull(params, "tool_use_id"),
     sqliteDeletion: SqliteDeletePermissionRequest.decoded(wirecore.at(params, "sqlite_deletion")),
     agentId: agentId == "" ? null : agentId,
     suggestions: wirecore.list(params, "suggestions"),
-    blockedPath: optional(params, "blocked_path"),
-    cwd: optional(params, "cwd"),
-    decisionReason: optional(params, "reason"),
+    blockedPath: wirecore.textOrNull(params, "blocked_path"),
+    cwd: wirecore.textOrNull(params, "cwd"),
+    commands: wirecore.list(params, "commands").map(one => jsonvalue.textOf(one) ?? ""),
+    decisionReason: wirecore.textOrNull(params, "reason"),
     decisionReasonDetail: decisionReasonWire.decisionReasonReadsFromWire(detail) ? detail : null,
-    description: optional(params, "description"),
+    description: wirecore.textOrNull(params, "description"),
     obligationId: null, askedAt, limitMs, gitInit: false,
     heldUnknown: stood == "unknown",
     named: named != null,
@@ -494,19 +494,22 @@ function holdWorkerAsk(short: string, params: json.Value, wireId: int): json.Val
     debugLog.logForDebugging(`[daemon] permission-ask obligation write failed: ${e.words}`, "debug")
   }
   while (true) {
+    const ticket = askTicket()
+    answersSeen(ticket)
+    peer.leavesSeen(ticket)
     const answer = taken(requestId)
     if (answer != null) {
       return answer
     }
     const standing = held(requestId)
     if (standing == null) {
-      return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, retiredCause(requestId) ?? "the session moved on"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+      return denial(prompts.unansweredAskRejectMessage(toolName, retiredCause(requestId) ?? "the session moved on"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
     }
     const now = clock.now()
     const withdrawn = runnerConnection.askWithdrawn(short, wireId)
     if (withdrawn != null || runnerConnection.closed(short)) {
       onWorkerAskWithdrawn(requestId, withdrawn == "" ? null : withdrawn)
-      return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, withdrawn ?? "the session moved on"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+      return denial(prompts.unansweredAskRejectMessage(toolName, withdrawn ?? "the session moved on"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
     }
     if (standing.agentId != null && limitMs > 0 && now - askedAt >= limitMs) {
       settleUnanswered(standing, "expired")
@@ -521,11 +524,12 @@ function holdWorkerAsk(short: string, params: json.Value, wireId: int): json.Val
           daemonLogStamp.say(`[daemon] permission ask ${requestId} (${toolName} for ${short}) denied \u{2014} ${NO_CLIENT_ATTACHED_CAUSE}, known only after it was asked`)
           settleAskObligation(standing, "withdrawn", `daemon: denied \u{2014} ${NO_CLIENT_ATTACHED_CAUSE}`, null)
           publishAsksFor(standing.sessionId, [{ requestId, how: "withdrawn", at: now }])
-          return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_CLIENT_ATTACHED_CAUSE), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+          return denial(prompts.unansweredAskRejectMessage(toolName, NO_CLIENT_ATTACHED_CAUSE), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
         }
       }
     }
-    pace.beat(ASK_BEAT_MS, "a permission answer comes from another process")
+    const left = standing.agentId != null && limitMs > 0 ? max(1, askedAt + limitMs - now) : clock.NO_DEADLINE
+    clock.wait(ticket, standing.heldUnknown ? min(left, ASK_LOOK_MS) : left)
   }
 }
 
@@ -541,12 +545,11 @@ function mintGitInitAsk(folder: string): GitInitMint uses files, shell, clock, r
     }
   }
   const requestId = gitOfferIdOf(folder)
-  const sidecar = readGitInitAsksToRewrite()
-  if (sidecar != null) {
-    let next = sidecar
-    next.set(requestId, folder)
-    writeGitInitAsks(next)
-  }
+  changeGitInitAsks(held => {
+    let asks = held
+    asks.set(requestId, folder)
+    return asks
+  })
   evictOldest()
   let ask = gitOfferOf(requestId, folder)
   holdGitOffer(ask)
@@ -577,7 +580,7 @@ function withdrawGitOffer(folder: string) uses files, shell, clock, random, scre
 function gitOfferOf(requestId: string, folder: string): PendingAsk {
   return {
     requestId, workerId: "", sessionId: `folder:${folder}`, workspaceId: folder, toolName: "git init", input: { kind: "map", map: new Map() }, toolUseId: null, agentId: null, suggestions: [],
-    blockedPath: null, cwd: null, decisionReason: null, decisionReasonDetail: null, description: null, obligationId: null, askedAt: 0, limitMs: 0, gitInit: true, heldUnknown: false, named: false, virtual: false
+    blockedPath: null, cwd: null, commands: [], decisionReason: null, decisionReasonDetail: null, description: null, obligationId: null, askedAt: 0, limitMs: 0, gitInit: true, heldUnknown: false, named: false, virtual: false
   }
 }
 
@@ -615,13 +618,10 @@ function namesOf(starting: Starting[]): string[] {
 }
 
 function dropSidecar(requestId: string) uses files, shell, clock, random, screen {
-  const sidecar = readGitInitAsksToRewrite()
-  if (sidecar == null || !sidecar.has(requestId)) {
-    return
-  }
-  let next = sidecar
-  next.delete(requestId)
-  writeGitInitAsks(next)
+  changeGitInitAsks(held => {
+    let asks = held
+    return asks.delete(requestId) ? asks : null
+  })
 }
 
 function answerPermissionAsk(requestId: string, sessionId: string, allow: bool, by: string, answer: json.Value, onGitReady: (folder: string) => Starting[] uses files, shell, screen, network, clock, random, secrets, onDenyProceed: (folder: string) => Starting[] uses files, shell, screen, network, clock, random, secrets): AskOutcome uses files, shell, screen, network, clock, random, secrets {
@@ -685,6 +685,10 @@ function answerPermissionAsk(requestId: string, sessionId: string, allow: bool, 
   if (feedback != "") {
     row.message = feedback
   }
+  const answers = allow ? wirecore.at(updatedInput, "answers") : null
+  if (answers != null && json.stringify(answers).length <= ANSWERS_KEPT) {
+    row.answers = answers
+  }
   publishAsksFor(answered.sessionId, [row])
   settleAskObligation(answered, "answered", by, null)
   return { outcome: "applied", detail: `${allow ? "allowed" : "denied"} ${answered.toolName} for ${answered.workerId}` }
@@ -709,10 +713,13 @@ function holdCloudSeatAsk(short: string, params: json.Value, wireId: int): json.
   } catch (e: JsonError) {
     return cloudSeatAnswer("declined", seatAsk.CANCELLED)
   }
-  const requestId = `cloud-seat:${oauthLifecycle.uuid(random.bytes(16))}`
+  const requestId = `cloud-seat:${uuid.formatted(random.bytes(16))}`
   holdCloudSeat({ requestId, workerId: short, sessionId, askedAt, card, heldUnknown: stood == "unknown" })
   publishAsksFor(sessionId, [])
   while (true) {
+    const ticket = askTicket()
+    answersSeen(ticket)
+    peer.leavesSeen(ticket)
     const answer = taken(requestId)
     if (answer != null) {
       return answer
@@ -737,7 +744,7 @@ function holdCloudSeatAsk(short: string, params: json.Value, wireId: int): json.
         }
       }
     }
-    pace.beat(ASK_BEAT_MS, "a permission answer comes from another process")
+    clock.wait(ticket, standing.heldUnknown ? ASK_LOOK_MS : clock.NO_DEADLINE)
   }
 }
 

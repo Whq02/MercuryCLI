@@ -12,23 +12,16 @@ function closed(framing: string): Channel {
   return { framing, child: -1, fd: -1, pieces: [], held: 0, wanted: 1, errors: "", ended: true, code: -1, why: "" }
 }
 
-function start(command: string, framing: string, env: Map<string, string>, confined: bool): Channel uses shell {
+function start(command: string, framing: string, env: Map<string, string>, confined: bool, secrets?: string[], cwd?: string): Channel uses shell {
   let c = closed(framing)
-  c.child = shell.start(command, { env, confine: confined })
+  c.child = cwd == null ? shell.start(command, { env, confine: confined, secrets: secrets ?? [] }) : shell.start(command, { cwd, env, confine: confined, secrets: secrets ?? [] })
   c.ended = false
   return c
 }
 
-function startProgram(argv: string[], cwd: string, framing: string, env: Map<string, string>, confined: bool): Channel uses shell {
+function startProgram(argv: string[], cwd: string, framing: string, env: Map<string, string>, confined: bool, secrets?: string[]): Channel uses shell {
   let c = closed(framing)
-  c.child = shell.start(argv, { cwd, env, confine: confined })
-  c.ended = false
-  return c
-}
-
-function dial(host: string, port: int, limitMs: int, framing: string): Channel uses network {
-  let c = closed(framing)
-  c.fd = network.open(host, port, limitMs)
+  c.child = shell.start(argv, { cwd, env, confine: confined, secrets: secrets ?? [] })
   c.ended = false
   return c
 }
@@ -43,7 +36,7 @@ function send(mut c: Channel, body: string): bool uses shell, network {
   }
   try {
     if (c.fd >= 0) {
-      network.send(c.fd, framed(c, body).bytes())
+      network.sendText(c.fd, framed(c, body))
     } else {
       shell.write(c.child, framed(c, body))
     }
@@ -85,11 +78,11 @@ function alive(mut c: Channel): bool uses shell, network {
 function take(mut c: Channel, mut out: Pumped, wait: int) uses shell, network {
   if (c.fd >= 0) {
     try {
-      const got = network.receive(c.fd, READ, wait)
-      if (got.length == 0) {
+      const got = network.receiveText(c.fd, READ, wait)
+      if (got == "") {
         end(c, -1, "")
       } else {
-        feed(c, String.fromCharCode(...got))
+        feed(c, got)
       }
     } catch (e: network.TimedOut) {
     } catch (e: network.Closed) {
@@ -234,7 +227,7 @@ function length(head: string): int {
 function keep(mut c: Channel, errors: string) {
   if (errors != "") {
     const all = c.errors + errors
-    c.errors = all.length > KEPT_ERRORS ? all.slice(all.length - KEPT_ERRORS) : all
+    c.errors = all.length > KEPT_ERRORS ? all.slice(utf8.start(all, all.length - KEPT_ERRORS)) : all
   }
 }
 
@@ -248,10 +241,7 @@ function end(mut c: Channel, code: int, why: string) {
 
 function close(mut c: Channel) uses shell, network {
   if (c.fd >= 0) {
-    try {
-      network.close(c.fd)
-    } catch (e: network.Closed) {
-    }
+    network.close(c.fd)
     c.fd = -1
   }
   if (c.child >= 0) {

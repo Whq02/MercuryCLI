@@ -1,0 +1,243 @@
+# Names of products, companies, systems and languages
+Agent Plugins
+Alacritty
+Amazon
+Anthropic
+Apache License
+Apple
+Apple silicon
+Azure
+bash
+Bedrock
+Blender
+Brave Search
+Chinese
+Chrome
+Chrome for Testing
+Chromium
+Civitai
+Claude
+Cline
+Codex
+Coding Plan
+Copilot
+cron
+Dart
+Debian
+devcontainer
+Devin
+Docker
+Duo
+Edge
+Elixir
+English
+Enterprise
+Excel
+Fable
+Factory Droid
+Fedora
+Firefox
+Gemini
+Ghostty
+git
+Google
+Gradle
+Grok
+Haiku
+Homebrew
+Hugging Face
+Hyperstack
+Intel
+Java
+Jev
+Jupyter
+Keychain
+Kimi
+Kiro
+Kitty
+Kotlin
+Lambda
+Linux
+Linux console
+Mac
+Markdown
+Max
+Mercury
+Meta
+Mistral
+Mix
+Modal
+Moonshot
+Mozilla
+Muse Code
+Notepad
+Nous Portal
+npm
+OAuth
+Ollama
+Opus
+Plasma
+Polish
+Premium
+Pro
+Python
+Quicksilver
+Qwen
+ripgrep
+Ruby
+Runpod
+Russian
+Rust
+Safetensors
+Scribbr
+SGLang
+Sonnet
+SQLite
+Stack Overflow
+Tailscale
+tmux
+Ubuntu
+Ultra
+Verda
+Vertex
+vim
+Warp
+Wayland
+Western Europe
+Wi-Fi
+Windsurf
+Xdebug
+Zed
+
+# Names of things of Mercury
+allow rule
+ask rule
+Bank
+composer
+Computer Pilot
+Copyedit
+deny rule
+Flow
+health check
+journal
+live view
+Oasis
+verb:pair
+verb:paired
+pairing
+verb:pause
+payload
+quality
+verb:report
+runner
+Session Manager
+side panel
+Sovereign
+stock watch
+thinking level
+verb:trust
+ward
+wish
+wishes
+
+# Words of this subject that the dictionary has no word for
+accent colour
+administrator
+balance
+bar
+bell
+bit
+bot
+browser
+camera
+certificate
+checksum
+colour
+compiler
+computer
+container
+cookie
+credit
+data centre
+database
+verb:debug
+debugger
+deployment
+desktop
+device
+dollar
+editor
+email address
+embedding model
+verb:encrypts
+endpoint
+finger
+firewall
+font
+formatter
+gateway
+GPU
+graphics card
+host key
+icon
+ignore file
+installer
+internet
+keyboard
+libraries
+library
+mains power
+metadata
+microphone
+millisecond
+mobile data
+mono
+network
+notebook
+package
+package manager
+password
+password manager
+phone
+photo
+pixel art
+processor
+processor core
+proxy
+reasoning
+redirect address
+verb:release
+verb:rent
+rental
+verb:rented
+verb:rents
+sandbox
+scheme
+screen reader
+search engine
+sheet
+signal
+signature
+slash command
+sleep mode
+slide
+speech model
+standard error
+standard input
+standard output
+subscription
+summer time
+tab
+tag
+time zone
+trash
+tunnel
+verb:upload
+verb:uploads
+virtual environment
+virtual machine
+voice
+web
+wheel
+workflow
+worktree

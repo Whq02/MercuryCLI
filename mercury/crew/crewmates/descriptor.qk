@@ -9,12 +9,19 @@ type PublishArgs = { agentId: string, sessionId: string, missionRef?: string, wo
 type SessionLabels = { agentLabel: string, missionLabel?: string, worktreeLabel?: string }
 
 function storePath(): string uses files, shell {
-  return paths.join("posix", crewIdentity.crewStoreRoot(), `descriptors-${obligations.projectKey()}.json`)
+  return paths.join("posix", obligations.crewStoreRoot(), `descriptors-${obligations.projectKey()}.json`)
 }
 
 function readStore(): DescriptorFile uses files, shell {
+  return heldStore() catch {
+    return { descriptors: new Map() }
+  }
+}
+
+function heldStore(): DescriptorFile uses files, shell fails obligations.StoreUnread {
   let out: DescriptorFile = { descriptors: new Map() }
-  const text = files.read(storePath()) catch {
+  const text = obligations.storeText("the crew session descriptors", storePath())
+  if (text == null) {
     return out
   }
   const descriptors = wirecore.at(wirecore.parse(text), "descriptors")
@@ -33,17 +40,19 @@ function readStore(): DescriptorFile uses files, shell {
 }
 
 function writeStore(file: DescriptorFile) uses files, shell {
-  ledger.ensured(crewIdentity.crewStoreRoot())
+  ledger.ensured(obligations.crewStoreRoot())
   files.write(storePath(), json.stringify({ descriptors: file.descriptors, _v: 1 }))
 }
 
-function underLock<T>(run: () => T uses files, shell, clock, random): T uses files, shell, clock, random fails storeLock.LockBusy {
-  ledger.ensured(crewIdentity.crewStoreRoot())
-  return storeLock.withDaemonStoreLock("the crew session descriptors", storePath(), run)
+function underLock<T>(run: () => T uses files, shell, clock, random fails obligations.StoreUnread): T uses files, shell, clock, random fails storeLock.LockBusy {
+  ledger.ensured(obligations.crewStoreRoot())
+  return storeLock.withDaemonStoreLock("the crew session descriptors", storePath(), run) catch (e: obligations.StoreUnread) {
+    fail storeLock.LockBusy { path: e.path, words: e.words }
+  }
 }
 
-function publishedLocked(args: PublishArgs): SessionDescriptorV1 uses files, shell, clock, random {
-  let current = readStore()
+function publishedLocked(args: PublishArgs): SessionDescriptorV1 uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   const existing = current.descriptors.get(args.sessionId)
   if (existing != null && existing.retiredAt == null && existing.agentId == args.agentId && existing.missionRef == args.missionRef && existing.worktreeRef == args.worktreeRef) {
     return existing
@@ -92,8 +101,8 @@ function publishSessionDescriptor(args: PublishArgs): SessionDescriptorV1 uses f
   return underLock(() => publishedLocked(args))
 }
 
-function retiredLocked(sessionId: string): bool uses files, shell, clock, random {
-  let current = readStore()
+function retiredLocked(sessionId: string): bool uses files, shell, clock, random fails obligations.StoreUnread {
+  let current = heldStore()
   const d = current.descriptors.get(sessionId)
   if (d == null || d.retiredAt != null) {
     return false

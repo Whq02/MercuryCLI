@@ -1,12 +1,16 @@
 const OPENAI_CHATGPT_HOST = "chatgpt.com"
 const OPENAI_CHATGPT_PATH = "/backend-api/codex/responses"
 
+function backend(road: anthropicClient.Road): bool {
+  return road.kind == "chatgpt" && road.direct != true
+}
+
 function host(road: anthropicClient.Road, host: string): string {
-  return road.kind == "chatgpt" ? OPENAI_CHATGPT_HOST : host
+  return backend(road) ? OPENAI_CHATGPT_HOST : host
 }
 
 function path(road: anthropicClient.Road, path: string): string {
-  return road.kind == "chatgpt" ? OPENAI_CHATGPT_PATH : path
+  return backend(road) ? OPENAI_CHATGPT_PATH : path
 }
 
 function headers(road: anthropicClient.Road, mut wired: Map<string, string>) {
@@ -18,7 +22,32 @@ function headers(road: anthropicClient.Road, mut wired: Map<string, string>) {
     wired.set("ChatGPT-Account-Id", road.account)
   }
   wired.set("session-id", road.session)
-  wired.set("x-codex-exclude", "tools")
+  if (backend(road)) {
+    wired.set("x-codex-exclude", "tools")
+  }
   wired.set("thread-id", road.request)
   wired.set("x-client-request-id", road.request)
+}
+
+function limitHeaders(event: json.Value): Map<string, string> {
+  let told: Map<string, string> = new Map()
+  for (const band of ["primary", "secondary"]) {
+    const window = wirecore.at(wirecore.at(event, "rate_limits"), band)
+    for (const [field, name] of [["used_percent", "used-percent"], ["window_minutes", "window-minutes"], ["reset_at", "reset-at"], ["reset_after_seconds", "reset-after-seconds"]]) {
+      const value = wirecore.at(window, field)
+      if (value == null) {
+        continue
+      }
+      told.set(`x-codex-${band}-${name}`, json.stringify(value))
+    }
+  }
+  const credits = wirecore.at(event, "credits")
+  for (const [field, name] of [["has_credits", "has-credits"], ["unlimited", "unlimited"], ["balance", "balance"]]) {
+    const value = wirecore.at(credits, field)
+    if (value == null) {
+      continue
+    }
+    told.set(`x-codex-credits-${name}`, value.kind == "string" ? value.string : json.stringify(value))
+  }
+  return told
 }

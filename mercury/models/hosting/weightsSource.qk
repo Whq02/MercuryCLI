@@ -30,12 +30,6 @@ function weightsSourceDefault(context: WeightsSourceDefaults): WeightsSource use
   return { kind: "huggingface" }
 }
 
-function readVolume(id: string): hostVolumes.KeptVolume | null uses files, shell {
-  return hostVolumes.readKeptVolume(id) catch {
-    return null
-  }
-}
-
 function privateWords(repo: string, bytes: int | null): string {
   const held: float = bytes ?? 0
   return `${repo}${bytes != null && bytes > 0 ? `${itemGap.GAP}${hostBank.sizeWords(held / 1000000000.0)}` : ""}${itemGap.GAP}private`
@@ -57,7 +51,7 @@ function weightsSourceWords(source: WeightsSource, recipe: recipes.HostRecipe, g
     case "bank":
       return `Bank${itemGap.GAP}${hostBank.shortFolder(source.folder)}${itemGap.GAP}upload ${keepSafe.bankUploadEstimate(recipe)}`
     case "volume":
-      const volume = given ?? readVolume(source.volumeId)
+      const volume = given ?? hostVolumes.keptOrNull(source.volumeId)
       return volume == null ? `volume ${source.volumeId}` : volumeWords(recipe, volume)
   }
 }
@@ -95,25 +89,21 @@ print('MERCURY_PRIVATE_WEIGHTS ' + json.dumps({'repo': ${json.stringify(repo)}})
 
 function privateRepoDownloadCommand(repo: string, patterns: string[] | null, bytes: float, recipe: recipes.HostRecipe, directory: string, tokenPath: string, run: PrivateRun): string {
   const venv = "/workspace/mercury-weights-hf"
-  const sh = boxExecution.shQuote
+  const sh = shellQuoting.posixSingleQuote
   const python = "if python3 -c " + sh("import huggingface_hub") + " >/dev/null 2>&1; then py=python3; else py=" + sh(`${venv}/bin/python`) + "; if ! test -x \"$py\"; then if ! python3 -m venv " + sh(venv) + "; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv && python3 -m venv " + sh(venv) + "; fi; fi; " + sh(`${venv}/bin/pip`) + " install " + hfCli.HF_HUB_PIP_SPECS.map(sh).join(" ") + "; fi\n"
   const script = "set -e\n" + (run.pod ? IMAGE_PATH : "") + python + "\"$py\" -c " + sh(privateRepoDownloadScript(repo, patterns, bytes, recipe, directory, tokenPath)) + "\n"
   return run.docker && !run.pod ? "docker run --rm -v /workspace:/workspace -e HF_HOME=/workspace/huggingface --entrypoint bash " + sh(recipe.image) + " -c " + sh(script) : script
 }
 
-function scrubbed(text: string, token: string): string {
-  return token == "" ? text : text.split(token).join("[redacted]")
-}
-
 function flat(text: string): string {
-  return itemGap.oneLine(text).slice(0, 240)
+  return utf8.slice(itemGap.oneLine(text), 0, 240)
 }
 
 function removeToken(target: hostSsh.SshTarget, tokenPath: string): string | null uses files, shell {
   const args = hostSsh.sshArguments(target) catch (e: hostStore.HostFailed) {
     return e.message
   }
-  hostSsh.hostRun("ssh", [...args, `rm -f ${boxExecution.shQuote(tokenPath)} && test ! -e ${boxExecution.shQuote(tokenPath)}`], TOKEN_CLEANUP_MS, null) catch (e: hostStore.HostFailed) {
+  hostSsh.hostRun("ssh", [...args, `rm -f ${shellQuoting.posixSingleQuote(tokenPath)} && test ! -e ${shellQuoting.posixSingleQuote(tokenPath)}`], TOKEN_CLEANUP_MS, null) catch (e: hostStore.HostFailed) {
     return e.message
   }
   return null
@@ -126,13 +116,13 @@ function downloadPrivateRepoForRental(repo: string, patterns: string[] | null, s
   const known: float = sourceBytes ?? 0
   const weightsGb = known > 0.0 ? known / 1000000000.0 : recipe.weightsGb
   const sized: recipes.HostRecipe = { ...recipe, weightsGb }
-  const unconfirmed = (error: string): string => `the Hugging Face sign-in file ${tokenPath} could not be confirmed removed from the machine (${flat(scrubbed(error, token))})${itemGap.GAP}${TOKEN_REVOKE_WORDS}`
+  const unconfirmed = (error: string): string => `the Hugging Face sign-in file ${tokenPath} could not be confirmed removed from the machine (${flat(strings.redacted(error, token))})${itemGap.GAP}${TOKEN_REVOKE_WORDS}`
   mark("placing your Hugging Face sign-in on the machine")
   let output = ""
   let failure: string | null = null
   const placed = catch sshSend.sendSecretOverSsh(target, tokenPath, token)
   if (!placed.ok) {
-    failure = scrubbed(placed.failure.message, token)
+    failure = strings.redacted(placed.failure.message, token)
   } else {
     const estimate = llmhostWords.hostSetupEstimate(sized.engine, sized.pythonInstall, sized.image, sized.diskGb, weightsGb, false).split(itemGap.GAP).find(part => part.startsWith("downloads")) ?? ""
     mark(`downloading from ${repo}${itemGap.GAP}${known > 0.0 ? hostBank.bytesWords(sourceBytes ?? 0) : hostBank.sizeWords(recipe.weightsGb)}${itemGap.GAP}${estimate}`)
@@ -141,7 +131,7 @@ function downloadPrivateRepoForRental(repo: string, patterns: string[] | null, s
     if (fetched.ok) {
       output = fetched.value
     } else {
-      failure = scrubbed(`${download.downloadFailure(scrubbed(fetched.failure.message, token), sized).words}${itemGap.GAP}from ${repo}`, token)
+      failure = strings.redacted(`${download.downloadFailure(strings.redacted(fetched.failure.message, token), sized).words}${itemGap.GAP}from ${repo}`, token)
     }
   }
   const cleanup = removeToken(target, tokenPath)
@@ -179,10 +169,6 @@ function ggufShards(weightFile: string): string[] {
   return range(total).map(index => weightFile.replace("-00001-of-", `-${`${index + 1}`.padStart(5, "0")}-of-`))
 }
 
-function baseName(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1, path.length)
-}
-
 function neededFiles(recipe: recipes.HostRecipe): NeededFiles uses files, shell {
   const resolved = hostBank.resolvedWeightManifest(recipe)
   if (resolved != null) {
@@ -198,8 +184,8 @@ function neededFiles(recipe: recipes.HostRecipe): NeededFiles uses files, shell 
     const mmproj = recipe.mmproj
     const listed = [...ggufShards(weightFile), ...(mmproj != null ? [mmproj] : [])]
     const slash = weightFile.lastIndexOf("/")
-    const include = recipe.include ?? (slash < 0 ? "*.gguf" : `${weightFile.slice(0, slash)}/*`)
-    return { paths: listed.map(path => ({ path })), patterns: [include, ...(mmproj != null ? [mmproj] : [])], words: listed.map(path => baseName(path)).join(", ") }
+    const include = recipe.include ?? (slash < 0 ? "*.gguf" : `${glob.literal(weightFile.slice(0, slash))}/*`)
+    return { paths: listed.map(path => ({ path })), patterns: [include, ...(mmproj != null ? [mmproj] : [])], words: listed.map(path => filesPath.afterSlash(path)).join(", ") }
   }
   return { paths: [{ path: "config.json" }], patterns: null, words: "config.json and the safetensors shards" }
 }
@@ -258,11 +244,11 @@ function weightsSourceChoices(context: WeightsSourceDefaults): WeightsSourceChoi
   return [huggingface, privateRepoChoice(context), bankChoice(context), volumeChoice(context)]
 }
 
-function readPrivateRepo(recipe: recipes.HostRecipe, repo: string): PrivateRead uses files, shell, network, secrets {
+function readPrivateRepo(recipe: recipes.HostRecipe, repo: string): PrivateRead uses files, shell, network, secrets, clock, random, screen {
   if (!regex.test(REPO_PATTERN, repo)) {
     return { source: null, words: "Give the repository as namespace/name." }
   }
-  const read = hfRecipes.huggingFaceTokenRead()
+  const read = hfRecipes.huggingFaceTokenToSend()
   if (read.state == "unread") {
     return { source: null, words: hfRecipes.huggingFaceTokenUnreadWords(read.error) }
   }
@@ -320,7 +306,7 @@ function chooseWeightsSource(context: WeightsSourceDefaults, current: WeightsSou
       continue
     }
     if (picked.reason != "") {
-      emit({ title: "Weights", words: `${picked.label.split(`${itemGap.GAP}unavailable${itemGap.GAP}`)[0]} cannot be used: ${picked.reason}${itemGap.GAP}nothing was rented` })
+      emit({ words: `${picked.label.split(`${itemGap.GAP}unavailable${itemGap.GAP}`)[0]} cannot be used: ${picked.reason}${itemGap.GAP}nothing was rented` })
       continue
     }
     if (picked.value != "private-repo") {
@@ -334,7 +320,7 @@ function chooseWeightsSource(context: WeightsSourceDefaults, current: WeightsSou
     const read = readPrivateRepo(recipe, entered.trim())
     const source = read.source
     if (source == null) {
-      emit({ title: "Weights", words: `${read.words}${itemGap.GAP}nothing was rented` })
+      emit({ words: `${read.words}${itemGap.GAP}nothing was rented` })
       continue
     }
     return source

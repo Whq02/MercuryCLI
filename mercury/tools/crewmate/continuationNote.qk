@@ -1,8 +1,19 @@
 type ContinuationDirectoryFacts = { cwdFallback: "" | "parent-checkout" | "parent-directory", recordedCwd: string }
 
-function continuationDirectoryNote(resumed: ContinuationDirectoryFacts, sessionDirectory: string): resultText.Pair {
+function branchOfWork(worktreePath: string): string uses files {
+  const root = git.findCanonicalGitRoot(worktreePath)
+  const gitDir = root == null ? null : gitFilesystem.resolveGitDir(root)
+  if (gitDir == null) {
+    return ""
+  }
+  const laneId = foldContracts.laneIdOf(worktreePath)
+  return [foldContracts.laneBranchOf(laneId), worktree.worktreeBranchName(laneId)].find(branch => gitFilesystem.resolveRef(gitDir, `refs/heads/${branch}`) != null) ?? ""
+}
+
+function continuationDirectoryNote(resumed: ContinuationDirectoryFacts, sessionDirectory: string): resultText.Pair uses files {
   if (resumed.cwdFallback == "parent-checkout") {
-    return crewResultWords.PARENT_CHECKOUT
+    const branch = branchOfWork(resumed.recordedCwd)
+    return branch == "" ? crewResultWords.PARENT_CHECKOUT : crewResult.join([crewResultWords.PARENT_CHECKOUT, resultText.format(crewResultWords.EARLIER_WORK, [["branch", branch]])], "")
   }
   if (resumed.cwdFallback == "parent-directory") {
     return resultText.format(crewResultWords.PARENT_DIRECTORY, [["path", resumed.recordedCwd == "" ? "" : ` ${resumed.recordedCwd}`], ["directory", sessionDirectory]])

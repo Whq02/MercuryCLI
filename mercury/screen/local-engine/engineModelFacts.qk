@@ -56,7 +56,7 @@ function reread(): engineFacts.EngineFacts uses files, shell, network, clock, ra
   return read(false)
 }
 
-type Noticed = (words: string) => void uses screen, clock, files, shell
+type Noticed = (words: string | null) => void uses screen, clock, files, shell
 
 type Landed = () => void uses files, shell, clock, random, screen, secrets fails files.Denied
 
@@ -84,9 +84,7 @@ function watch(open: () => bool, onNotice: Noticed, onFacts: Landed) uses files,
     const said = engineRoad.engineRoadNotice()
     if (said != notice) {
       notice = said
-      if (said != null) {
-        onNotice(said)
-      }
+      onNotice(said)
     }
     const now = servedWords(engineServe.servedByEngine("session"))
     if (now != asked) {

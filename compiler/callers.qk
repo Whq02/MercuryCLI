@@ -1,0 +1,213 @@
+type Fact = { fn: int, key: string, deep: int, steps: int, hands: int }
+
+type Calls = { heads: Map<int, int>, links: int[], ups: Map<int, int>, doors: int[], cancelled: int[], filled: Map<int, int>, exposed: Map<int, bool>, fields: string[], assigned: Map<int, int[]>, reads: Map<int, Map<string, int>>, writes: Map<int, Map<string, int>> }
+
+const READS = ["files.read", "files.notes"]
+
+const WRITES = ["files.write", "files.rename"]
+
+const STEPS = 3
+
+const HANDS = 9
+
+function gathered(t: schema.Tree, b: schema.Table): Calls {
+  let calls: Calls = { heads: new Map(), links: [], ups: new Map(), doors: [], cancelled: [], filled: new Map(), exposed: new Map(), fields: [], assigned: new Map(), reads: new Map(), writes: new Map() }
+  let audit = unread.recordsOf(t, b)
+  for (const fn of b.functions) {
+    const body = t.nodes[fn].kids[3]
+    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
+      gather(t, calls, fn, body, audit)
+    }
+  }
+  calls.fields = unread.errors(t, audit)
+  calls.reads = touched(t, calls, READS)
+  calls.writes = touched(t, calls, WRITES)
+  return calls
+}
+
+function touched(t: schema.Tree, calls: Calls, names: string[]): Map<int, Map<string, int>> {
+  let facts: Fact[] = []
+  for (let i = 0; i < calls.doors.length; i += 2) {
+    const name = readings.operation(t, calls.doors[i + 1])
+    const key = readings.member(names, name) ? opens(t, calls.doors[i], calls.doors[i + 1], name) : ""
+    if (key != "") {
+      facts.push({ fn: calls.doors[i], key: key, deep: calls.doors[i + 1], steps: 0, hands: 0 })
+    }
+  }
+  return reached(t, calls, facts)
+}
+
+function opens(t: schema.Tree, fn: int, call: int, name: string): string {
+  const args = ast.tail(t, call, 1)
+  const place = name == "files.rename" ? 1 : 0
+  return place < args.length ? readings.spot(t, paramsOf(t, fn), args[place], 0) : ""
+}
+
+function gather(t: schema.Tree, mut calls: Calls, fn: int, id: int, mut audit: unread.Records) {
+  const ty = t.nodes[id].ty
+  if (ty > 0 && audit.arms.length > 0) {
+    if (audit.arms[ty] >= 0) { unread.value(t, audit, fn, id, above(calls, id)) }
+    else if (t.forms[ty] == typekey.OPTIONAL && audit.arms[t.inner[ty]] >= 0) { unread.whole(t, audit, ty) }
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.LET_DECL || kind == tag.CONST_DECL) { unused.local(t, calls, id) }
+  if (kind == tag.NAME && calls.filled.size > 0) { unused.seen(t, calls, id) }
+  if (kind == tag.NAME || kind == tag.MEMBER) { repeats.mention(t, calls, id) }
+  if (kind == tag.CALL) {
+    const ref = t.nodes[id].ref
+    if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
+      const last = calls.heads.get(ref)
+      calls.heads.set(ref, calls.links.length)
+      calls.links.push(id)
+      calls.links.push(fn)
+      calls.links.push(last == null ? -1 : last)
+    } else if (t.nodes[id].target == "#jobs.cancel") {
+      calls.cancelled.push(fn)
+      calls.cancelled.push(id)
+    } else if (ref < 0 && t.nodes[id].target.startsWith("#files.")) {
+      calls.doors.push(fn)
+      calls.doors.push(id)
+    }
+  } else if (t.recordPaths.size > 0) {
+    if (kind == tag.ASSIGN && t.nodes[t.nodes[id].kids[0]].tag == tag.NAME) {
+      recordpaths.given(t, calls, t.nodes[t.nodes[id].kids[0]].ref, t.nodes[id].kids[1])
+    } else if (kind == tag.RETURN_STMT) {
+      recordpaths.given(t, calls, fn, t.nodes[id].kids[0])
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0) {
+      calls.ups.set(kid, id)
+      gather(t, calls, fn, kid, audit)
+    }
+  }
+}
+
+function first(calls: Calls, fn: int): int {
+  const head = calls.heads.get(fn)
+  return head == null ? -1 : head
+}
+
+function above(calls: Calls, id: int): int {
+  const up = calls.ups.get(id)
+  return up == null ? -1 : up
+}
+
+function paramsOf(t: schema.Tree, fn: int): int[] {
+  return t.nodes[t.nodes[fn].kids[0]].kids
+}
+
+function rootOf(t: schema.Tree, id: int): int {
+  let at = id
+  while (at >= 0 && (t.nodes[at].tag == tag.MEMBER || t.nodes[at].tag == tag.INDEX)) {
+    at = t.nodes[at].kids[0]
+  }
+  return at >= 0 && t.nodes[at].tag == tag.NAME ? t.nodes[at].ref : -1
+}
+
+function passed(t: schema.Tree, caller: int, key: string, site: int): string {
+  if (key.indexOf("\x03") >= 0) {
+    return ""
+  }
+  const params = paramsOf(t, caller)
+  const args = ast.tail(t, site, 1)
+  const parts = key.split("\x01")
+  let out = parts[0]
+  for (let i = 1; i < parts.length; i += 1) {
+    const end = parts[i].indexOf(";")
+    const place = parseInt(parts[i].slice(0, end))
+    if (place == null || place >= args.length) {
+      return ""
+    }
+    const rest = parts[i].slice(end + 1, parts[i].length)
+    const name = rest.startsWith(".") ? wordAt(rest, 1) : ""
+    const field = name == "" ? "" : fieldOf(t, params, args[place], name)
+    const held = field == "" ? readings.spot(t, params, args[place], 0) : field
+    if (held == "") {
+      return ""
+    }
+    out += held + (field == "" ? rest : rest.slice(name.length + 1, rest.length))
+  }
+  return out
+}
+
+function wordAt(text: string, from: int): string {
+  let end = from
+  while (end < text.length && ((text.charCodeAt(end) | 32) >= 97 && (text.charCodeAt(end) | 32) <= 122 || text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57 || text[end] == "_")) {
+    end += 1
+  }
+  return text.slice(from, end)
+}
+
+function fieldOf(t: schema.Tree, params: int[], arg: int, name: string): string {
+  const decl = t.nodes[arg].tag == tag.NAME ? t.nodes[arg].ref : -1
+  const made = decl < 0 ? arg : t.nodes[decl].tag == tag.LET_DECL || t.nodes[decl].tag == tag.CONST_DECL ? t.nodes[decl].kids[1] : -1
+  if (made < 0) {
+    return ""
+  }
+  if (t.nodes[made].tag == tag.RECORD_LIT) {
+    const value = entryOf(t, made, name)
+    return value < 0 ? "" : readings.spot(t, params, value, 0)
+  }
+  const fn = t.nodes[made].tag == tag.CALL ? t.nodes[made].ref : -1
+  if (fn < 0 || t.nodes[fn].tag != tag.FN) {
+    return ""
+  }
+  const form = formOf(t, t.nodes[fn].kids[3])
+  const value = form < 0 ? -1 : entryOf(t, form, name)
+  const place = value < 0 || t.nodes[value].tag != tag.NAME ? -1 : paramsOf(t, fn).indexOf(t.nodes[value].ref)
+  const given = ast.tail(t, made, 1)
+  return place < 0 || place >= given.length ? "" : readings.spot(t, params, given[place], 0)
+}
+
+function entryOf(t: schema.Tree, form: int, name: string): int {
+  for (const entry of t.nodes[form].kids) {
+    if (t.nodes[entry].tag == tag.ENTRY && t.nodes[entry].text == name && t.nodes[entry].kids.length > 0) {
+      return t.nodes[entry].kids[0]
+    }
+  }
+  return -1
+}
+
+function formOf(t: schema.Tree, id: int): int {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return -1
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.RETURN_STMT) {
+    return kids.length > 0 && kids[0] >= 0 && t.nodes[kids[0]].tag == tag.RECORD_LIT ? kids[0] : -1
+  }
+  for (const kid of kids) {
+    const found = formOf(t, kid)
+    if (found >= 0) {
+      return found
+    }
+  }
+  return -1
+}
+
+function reached(t: schema.Tree, calls: Calls, facts: Fact[]): Map<int, Map<string, int>> {
+  let into: Map<int, Map<string, int>> = new Map()
+  let queue = facts
+  for (let i = 0; i < queue.length; i += 1) {
+    const fact = queue[i]
+    const known = into.get(fact.fn)
+    let mine: Map<string, int> = known == null ? new Map() : known
+    if (mine.has(fact.key)) {
+      continue
+    }
+    mine.set(fact.key, fact.deep)
+    into.set(fact.fn, mine)
+    let at = fact.steps >= STEPS || fact.hands >= HANDS ? -1 : first(calls, fact.fn)
+    while (at >= 0) {
+      const caller = calls.links[at + 1]
+      const key = passed(t, caller, fact.key, calls.links[at])
+      if (key != "" && key.length <= readings.LONGEST) {
+        const given = key.indexOf("\x01") >= 0
+        queue.push({ fn: caller, key: key, deep: fact.deep, steps: given ? fact.steps : fact.steps + 1, hands: given ? fact.hands + 1 : fact.hands })
+      }
+      at = calls.links[at + 2]
+    }
+  }
+  return into
+}

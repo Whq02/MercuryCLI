@@ -12,7 +12,7 @@ type EmbeddingIndexFile = { version: int, model: string, dimension: int, rows: E
 
 type IndexedFact = { key: string, text: string }
 
-type IndexFreshness = { current: bool, reason: string, rows: int }
+type IndexFreshness = { current: bool }
 
 type RebuildOutcome = { built: bool, rows: int, ms: int, reason: string }
 
@@ -169,21 +169,6 @@ function keyShaped(key: string): bool {
   return true
 }
 
-function numberOf(value: json.Value): float | null {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "int") {
-    const whole: float = value.int
-    return whole
-  }
-  if (value.kind == "decimal") {
-    const read = float(value.literal)
-    return read != null && Number.isFinite(read) ? read : null
-  }
-  return null
-}
-
 function decodeIndexFile(raw: json.Value): EmbeddingIndexFile | null {
   const version = wirecore.at(raw, "version")
   const model = wirecore.at(raw, "model")
@@ -203,7 +188,7 @@ function decodeIndexFile(raw: json.Value): EmbeddingIndexFile | null {
     }
     let vector: float[] = []
     for (const x of v.list) {
-      const n = numberOf(x)
+      const n = jsonvalue.finiteOf(x)
       if (n == null) {
         return null
       }
@@ -227,7 +212,7 @@ function embedIndexStamp(dir: string): string uses files {
 
 function publishIndex(dir: string, file: EmbeddingIndexFile): bool uses files, shell, clock, random {
   const path = indexPath(dir)
-  if (!mnemeLibrary.publishLibraryFile(path, json.stringify(file))) {
+  if (!mnemeLibrary.remade(path, json.stringify(file))) {
     return false
   }
   const stamp = embedIndexStamp(dir)
@@ -255,10 +240,6 @@ function readEmbedIndex(dir: string): EmbeddingIndexFile | null uses files {
   }
   cache({ path, stamp, file })
   return file
-}
-
-function textDigest(text: string): string {
-  return hash.sha256Hex(text).slice(0, 16)
 }
 
 function libraryFacts(dir: string): IndexedFact[] uses files {
@@ -289,15 +270,15 @@ function indexModelName(): string uses files, shell {
 
 function embedIndexFreshness(index: EmbeddingIndexFile | null, facts: IndexedFact[]): IndexFreshness uses files, shell {
   if (index == null) {
-    return { current: false, reason: "absent", rows: 0 }
+    return { current: false }
   }
   const model = indexModelName()
   if (index.model != model) {
-    return { current: false, reason: `built for ${index.model}, the pin now serves ${model}`, rows: index.rows.length }
+    return { current: false }
   }
   let live: Map<string, string> = new Map()
   for (const fact of facts) {
-    live.set(fact.key, textDigest(fact.text))
+    live.set(fact.key, hash.shortDigest(fact.text))
   }
   let indexed: Map<string, string> = new Map()
   for (const row of index.rows) {
@@ -320,9 +301,9 @@ function embedIndexFreshness(index: EmbeddingIndexFile | null, facts: IndexedFac
     }
   }
   if (missing > 0 || extra > 0 || changed > 0) {
-    return { current: false, reason: `${missing} fact(s) unindexed, ${extra} indexed row(s) no longer live, ${changed} reworded`, rows: index.rows.length }
+    return { current: false }
   }
-  return { current: true, reason: "current", rows: index.rows.length }
+  return { current: true }
 }
 
 function rebuildEmbedIndex(dir: string, facts: IndexedFact[]): RebuildOutcome uses files, shell, clock, random {
@@ -352,7 +333,7 @@ function rebuildNow(dir: string, facts: IndexedFact[]): RebuildOutcome uses file
   let rows: EmbeddingIndexRow[] = []
   let todo: Unembedded[] = []
   for (const fact of facts) {
-    const h = textDigest(fact.text)
+    const h = hash.shortDigest(fact.text)
     const kept = byDigest.get(h)
     if (kept != null) {
       rows.push({ key: fact.key, h, v: kept })

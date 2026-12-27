@@ -4,7 +4,7 @@ const QUIET_MS = 60000
 
 type RemoteKind = "file" | "folder" | "a named pipe" | "a socket" | "a device" | "other" | "dangling"
 
-type RemoteStat = { kind: RemoteKind, link: bool, size: int, mtimeMs: int, mode: string | null, lead: string }
+type RemoteStat = { kind: RemoteKind, size: int, lead: string }
 
 type RemoteEntry = { name: string, kind: "file" | "folder" | "link" | "other", real: string | null }
 
@@ -12,13 +12,13 @@ type RemoteLeaf = { path: string, size: int, mtimeMs: int }
 
 type RemoteHead = { size: int, mtimeMs: int, mode: string | null, lines: int, endsWithNewline: bool, lead: string, crc: string | null }
 
-type RemoteFacts = { home: string, system: string, here: bool, ripgrep: bool }
+type RemoteFacts = { home: string, here: bool, ripgrep: bool }
 
 type Meta = { size: int, mtimeMs: int, mode: string | null }
 
-type Page = { head: RemoteHead, body: string, tooLarge: bool }
+type Page = { head: RemoteHead, body: string, tooLarge: bool, above: int }
 
-type RemoteRange = { content: string, lineCount: int, totalLines: int, totalBytes: int, readBytes: int, mtimeMs: int, endsWithNewline: bool, lead: string }
+type RemoteRange = { content: string, lineCount: int, totalLines: int, totalBytes: int, mtimeMs: int, endsWithNewline: bool, lead: string, above: int }
 
 type Settled = { mtimeMs: int, generation: string }
 
@@ -57,10 +57,6 @@ function plain(script: string): connection.RemoteRequest {
   return { script, payload: null, quietMs: QUIET_MS, once: false }
 }
 
-function q(text: string): string {
-  return prelude.remoteQuote(text)
-}
-
 function words(stderr: string): string {
   const lines = stderr.split("\n").map(line => line.trim()).filter(line => line != "")
   let last = lines.length == 0 ? "" : lines[lines.length - 1]
@@ -74,7 +70,7 @@ function words(stderr: string): string {
         }
       } else {
         const colon = rest.indexOf(": ")
-        if (colon > 0 && allDigits(rest.slice(0, colon))) {
+        if (colon > 0 && strings.digits(rest.slice(0, colon))) {
           rest = rest.slice(colon + 2)
         }
       }
@@ -82,18 +78,6 @@ function words(stderr: string): string {
     }
   }
   return last
-}
-
-function allDigits(text: string): bool {
-  if (text == "") {
-    return false
-  }
-  for (const c of text) {
-    if (c < "0" || c > "9") {
-      return false
-    }
-  }
-  return true
 }
 
 function failed(t: target.RemoteTarget, status: int, stderr: string): RemoteFileError {
@@ -130,7 +114,7 @@ function remoteFacts(authority: target.RemoteAuthority): RemoteFacts uses files,
     placed = true
   } catch (e: NotFound | Denied) {
   }
-  const reply = connection.remoteRun(authority, plain(`m_facts ${q(placed ? probe : "")}`)) catch (e) {
+  const reply = connection.remoteRun(authority, plain(`m_facts ${prelude.remoteQuote(placed ? probe : "")}`)) catch (e) {
     dropped(probe, placed)
     fail e
   }
@@ -146,7 +130,7 @@ function remoteFacts(authority: target.RemoteAuthority): RemoteFacts uses files,
     const dot = ripgrep.indexOf(".", 8)
     major = dot > 8 ? parseInt(ripgrep.slice(8, dot), 10) ?? 0 : 0
   }
-  const facts: RemoteFacts = { home, system: parts.length > 1 ? parts[1] : "", here: parts.length > 2 && parts[2] == "1", ripgrep: major >= 11 }
+  const facts: RemoteFacts = { home, here: parts.length > 2 && parts[2] == "1", ripgrep: major >= 11 }
   keepFacts(key, connection.remoteOpening(authority), facts)
   return facts
 }
@@ -174,7 +158,7 @@ function homeOf(authority: target.RemoteAuthority, user: string): string uses fi
   if (known != null) {
     return known
   }
-  const reply = connection.remoteRun(authority, plain(`m_home ${q(user)}`))
+  const reply = connection.remoteRun(authority, plain(`m_home ${prelude.remoteQuote(user)}`))
   const home = reply.stdout.endsWith("\n") ? reply.stdout.slice(0, reply.stdout.length - 1) : reply.stdout
   if (reply.status != 0 || !home.startsWith("/")) {
     fail RemoteFileError { code: "ENOENT", message: `${target.authorityText(authority)} has no account named ${user}.` }
@@ -197,7 +181,7 @@ function remoteAbsolutePath(t: target.RemoteTarget): string uses files, shell, c
 
 function remoteRealPath(t: target.RemoteTarget): string uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | RemoteFileError {
   const path = remoteAbsolutePath(t)
-  const reply = connection.remoteRun(t.authority, plain(`m_real ${q(path)}`))
+  const reply = connection.remoteRun(t.authority, plain(`m_real ${prelude.remoteQuote(path)}`))
   const real = reply.stdout.endsWith("\n") ? reply.stdout.slice(0, reply.stdout.length - 1) : reply.stdout
   return reply.status == 0 && real.startsWith("/") ? real : path
 }
@@ -230,7 +214,7 @@ function kindOf(mark: string): RemoteKind | null {
 
 function remoteStat(t: target.RemoteTarget, withLead: bool): RemoteStat | null uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | RemoteFileError {
   const path = remoteAbsolutePath(t)
-  const reply = connection.remoteRun(t.authority, plain(`m_kind ${q(path)} ${withLead ? 1 : 0}`))
+  const reply = connection.remoteRun(t.authority, plain(`m_kind ${prelude.remoteQuote(path)} ${withLead ? 1 : 0}`))
   if (reply.status == 44) {
     return null
   }
@@ -241,12 +225,12 @@ function remoteStat(t: target.RemoteTarget, withLead: bool): RemoteStat | null u
     fail fault
   }
   const meta = metaOf(fields.slice(2))
-  return { kind, link: fields.length > 1 && fields[1] == "l", size: meta.size, mtimeMs: meta.mtimeMs, mode: meta.mode, lead: fields.length > 5 && fields[5] != "-" ? fields[5] : "" }
+  return { kind, size: meta.size, lead: fields.length > 5 && fields[5] != "-" ? fields[5] : "" }
 }
 
 function headOf(line: string): RemoteHead | null {
   const fields = line.split(" ")
-  if (fields.length != 7) {
+  if (fields.length < 9) {
     return null
   }
   const lines = parseInt(fields[3], 10)
@@ -268,30 +252,21 @@ function generationOf(head: RemoteHead): string | null {
 
 function page(t: target.RemoteTarget, first: int, count: int, maxBytes: int): Page uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | RemoteFileError {
   const path = remoteAbsolutePath(t)
-  const reply = connection.remoteRun(t.authority, plain(`m_page ${q(path)} ${first} ${count} ${maxBytes}`))
+  const reply = connection.remoteRun(t.authority, plain(`m_page ${prelude.remoteQuote(path)} ${first} ${count} ${maxBytes}`))
   const cut = reply.stdout.indexOf("\n")
-  let head: RemoteHead | null = null
-  if (cut != -1) {
-    head = headOf(reply.stdout.slice(0, cut))
-  }
+  const line = cut == -1 ? "" : reply.stdout.slice(0, cut)
+  const head = headOf(line)
   if ((reply.status != 0 && reply.status != 48) || head == null) {
     const fault = failed(t, reply.status, reply.stderr)
     fail fault
   }
   target.noteRemoteGeneration(target.formatRemotePath(t), generationOf(head))
-  return { head, body: reply.stdout.slice(cut + 1), tooLarge: reply.status == 48 }
+  const above = line.split(" ")
+  return { head, body: reply.stdout.slice(cut + 1), tooLarge: reply.status == 48, above: cksum.opened(int(above[7]) ?? 0xffffffff, int(above[8]) ?? 0) }
 }
 
 function realLines(head: RemoteHead): int {
   return head.lines + (!head.endsWithNewline && head.size > 0 ? 1 : 0)
-}
-
-function withoutCr(line: string): string {
-  return line.endsWith("\r") ? line.slice(0, line.length - 1) : line
-}
-
-function utf16le(bytes: string): string {
-  return hostSpawn.utf16le(bytes)
 }
 
 function remoteReadRange(t: target.RemoteTarget, offset: int, maxLines: int | null, maxBytes: int): RemoteRange uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | RemoteFileError | RemoteChangedError | FileTooLarge {
@@ -304,15 +279,15 @@ function remoteReadRange(t: target.RemoteTarget, offset: int, maxLines: int | nu
     }
     if (head.lead.startsWith("fffe")) {
       const whole = wanted == -1 && offset == 0 ? read : page(t, 1, -1, 0)
-      let text = utf16le(whole.body)
+      let text = hostSpawn.utf16le(whole.body)
       if (text.startsWith("\u{feff}")) {
         text = text.slice(3)
       }
       const lines = text.split("\n")
       const end = maxLines == null ? lines.length : min(offset + maxLines, lines.length)
-      const selected = lines.slice(offset, max(end, offset)).map(line => withoutCr(line))
+      const selected = lines.slice(offset, max(end, offset)).map(line => readFileInRange.normalizeLine(line))
       const content = selected.join("\n")
-      return { content, lineCount: selected.length, totalLines: lines.length, totalBytes: whole.head.size, readBytes: content.length, mtimeMs: whole.head.mtimeMs, endsWithNewline: text.endsWith("\n"), lead: whole.head.lead }
+      return { content, lineCount: selected.length, totalLines: lines.length, totalBytes: text.length, mtimeMs: whole.head.mtimeMs, endsWithNewline: text.endsWith("\n"), lead: whole.head.lead, above: lineAnchors.above(lines, offset) }
     }
     const totalLines = head.lines + 1
     const end = maxLines == null ? totalLines : min(offset + wanted, totalLines)
@@ -331,47 +306,15 @@ function remoteReadRange(t: target.RemoteTarget, offset: int, maxLines: int | nu
     if ((head.endsWithNewline || head.size == 0) && offset <= head.lines && end > head.lines) {
       pieces.push("")
     }
-    const selected = pieces.map(line => withoutCr(line))
+    const selected = pieces.map(line => readFileInRange.normalizeLine(line))
     const content = selected.join("\n")
-    return { content, lineCount: selected.length, totalLines, totalBytes: head.size, readBytes: content.length, mtimeMs: head.mtimeMs, endsWithNewline: head.endsWithNewline, lead: head.lead }
+    return { content, lineCount: selected.length, totalLines, totalBytes: head.size - (head.lead.startsWith("efbbbf") ? 3 : 0), mtimeMs: head.mtimeMs, endsWithNewline: head.endsWithNewline, lead: head.lead, above: read.above }
   }
   fail RemoteChangedError { message: `${target.formatRemotePath(t)} changed on the remote machine while it was being read; Read it again.` }
 }
 
-function crcTable(): int[] {
-  let table: int[] = []
-  for (let index = 0; index < 256; index += 1) {
-    let value = index << 24
-    for (let bit = 0; bit < 8; bit += 1) {
-      value = (value & 0x80000000) != 0 ? ((value << 1) ^ 0x04c11db7) & 0xffffffff : (value << 1) & 0xffffffff
-    }
-    table.push(value)
-  }
-  return table
-}
-
-const CRC_TABLE = crcTable()
-
-function sumOver(start: int, bytes: string): int {
-  let crc = start
-  for (let i = 0; i < bytes.length; i += 1) {
-    crc = ((crc << 8) ^ CRC_TABLE[((crc >> 24) ^ bytes.charCodeAt(i)) & 0xff]) & 0xffffffff
-  }
-  return crc
-}
-
-function sumOf(start: int, size: int): string {
-  let crc = start
-  let length = size
-  while (length > 0) {
-    crc = ((crc << 8) ^ CRC_TABLE[((crc >> 24) ^ (length & 0xff)) & 0xff]) & 0xffffffff
-    length = length / 256
-  }
-  return `${(crc ^ -1) & 0xffffffff} ${size}`
-}
-
 function remoteSum(bytes: string): string {
-  return sumOf(sumOver(0, bytes), bytes.length)
+  return `${cksum.closed(cksum.over(0, bytes), bytes.length)} ${bytes.length}`
 }
 
 function remoteFetch(t: target.RemoteTarget, file: string): Meta uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | RemoteFileError | RemoteChangedError {
@@ -398,7 +341,7 @@ function remoteReadBytes(t: target.RemoteTarget): Bytes uses files, shell, clock
 
 function remoteList(t: target.RemoteTarget, resolveLinks: bool): RemoteEntry[] uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | RemoteFileError {
   const path = remoteAbsolutePath(t)
-  const reply = connection.remoteRun(t.authority, plain(`m_list ${q(path)} ${resolveLinks ? 1 : 0}`))
+  const reply = connection.remoteRun(t.authority, plain(`m_list ${prelude.remoteQuote(path)} ${resolveLinks ? 1 : 0}`))
   if (reply.status == 46) {
     fail RemoteFileError { code: "ENOTDIR", message: `ENOTDIR: not a directory, scandir '${target.formatRemotePath(t)}'` }
   }
@@ -424,8 +367,8 @@ function remoteList(t: target.RemoteTarget, resolveLinks: bool): RemoteEntry[] u
 }
 
 function remoteWalk(authority: target.RemoteAuthority, root: string, maxDepth: int, names: string[] | null) : Walked uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | RemoteFileError {
-  const filter = names == null ? "" : names.map(name => ` ${q(name)}`).join("")
-  const reply = connection.remoteRun(authority, plain(`m_walk ${q(root)} ${maxDepth}${filter}`))
+  const filter = names == null ? "" : names.map(name => ` ${prelude.remoteQuote(name)}`).join("")
+  const reply = connection.remoteRun(authority, plain(`m_walk ${prelude.remoteQuote(root)} ${maxDepth}${filter}`))
   if (reply.status != 0) {
     const said = words(reply.stderr)
     fail RemoteFileError { code: "EIO", message: `${target.authorityText(authority)}: ${root} could not be listed (${said == "" ? `the remote machine answered ${reply.status}` : said}).` }
@@ -435,12 +378,12 @@ function remoteWalk(authority: target.RemoteAuthority, root: string, maxDepth: i
     const first = line.indexOf(" ")
     const second = first < 0 ? -1 : line.indexOf(" ", first + 1)
     const third = second < 0 ? -1 : line.indexOf(" ", second + 1)
-    if (third < 0 || !allDigits(line.slice(0, first))) {
+    if (third < 0 || !strings.digits(line.slice(0, first))) {
       continue
     }
     const mtime = line.slice(first + 1, second)
     const dot = mtime.indexOf(".")
-    if (!allDigits(dot == -1 ? mtime : mtime.slice(0, dot))) {
+    if (!strings.digits(dot == -1 ? mtime : mtime.slice(0, dot))) {
       continue
     }
     const mode = line.slice(second + 1, third)
@@ -476,12 +419,12 @@ function remoteMatching(authority: target.RemoteAuthority, ignoreCase: bool, lit
     let to = from
     let length = 0
     while (to < paths.length && (to == from || length < CAT_LINE)) {
-      const word = q(paths[to])
+      const word = prelude.remoteQuote(paths[to])
       quoted.push(word)
       length += word.length + 1
       to += 1
     }
-    const reply = connection.remoteRun(authority, plain(`rg --no-config -l -a --null --no-messages${flags} -e ${q(pattern)} -- ${quoted.join(" ")}`))
+    const reply = connection.remoteRun(authority, plain(`rg --no-config -l -a --null --no-messages${flags} -e ${prelude.remoteQuote(pattern)} -- ${quoted.join(" ")}`))
     if (reply.status != 0 && reply.status != 1) {
       return null
     }
@@ -499,7 +442,7 @@ function remoteHas(authority: target.RemoteAuthority, paths: string[]): bool[] u
   if (paths.length == 0) {
     return []
   }
-  const reply = connection.remoteRun(authority, plain(`m_has ${paths.map(path => q(path)).join(" ")}`))
+  const reply = connection.remoteRun(authority, plain(`m_has ${paths.map(path => prelude.remoteQuote(path)).join(" ")}`))
   let marks: bool[] = []
   for (let index = 0; index < paths.length; index += 1) {
     marks.push(index < reply.stdout.length && reply.stdout[index] == "1")
@@ -520,7 +463,7 @@ function remoteCat(authority: target.RemoteAuthority, wanted: Wanted[], land: (i
     let to = from
     let length = 0
     while (to < wanted.length && (to == from || length < CAT_LINE)) {
-      const word = `${wanted[to].sniff ? "s" : "c"} ${q(wanted[to].path)}`
+      const word = `${wanted[to].sniff ? "s" : "c"} ${prelude.remoteQuote(wanted[to].path)}`
       quoted.push(word)
       length += word.length + 1
       to += 1
@@ -561,7 +504,7 @@ function parentOf(path: string): string {
 }
 
 function settled(t: target.RemoteTarget, path: string, sum: string): Settled uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError {
-  const reply = connection.remoteRun(t.authority, plain(`m_kind ${q(path)}`))
+  const reply = connection.remoteRun(t.authority, plain(`m_kind ${prelude.remoteQuote(path)}`))
   const meta = metaOf(reply.stdout.trim().split(" ").slice(2))
   const generation = `m${meta.mtimeMs}:${meta.size}:${sum.split(" ")[0]}`
   target.noteRemoteGeneration(target.formatRemotePath(t), generation)
@@ -576,7 +519,7 @@ function remoteCommit(t: target.RemoteTarget, bytes: string, expected: string | 
   const parent = parentOf(real)
   const staged = `${parent == "/" ? "" : parent}/.${real.slice(real.lastIndexOf("/") + 1)}.mercury-${connection.hex(6)}`
   if (expected == null) {
-    const made = connection.remoteRun(t.authority, plain(`mkdir -p ${q(parent)}`))
+    const made = connection.remoteRun(t.authority, plain(`mkdir -p ${prelude.remoteQuote(parent)}`))
     if (made.status != 0) {
       const fault = failed(t, made.status, made.stderr)
       fail fault
@@ -587,7 +530,7 @@ function remoteCommit(t: target.RemoteTarget, bytes: string, expected: string | 
       if (e.failure != "lost") {
         fail e
       }
-      const checked = catch connection.remoteRun(t.authority, plain(`rm -f ${q(staged)}; m_sum ${q(real)} 2>/dev/null || printf absent`))
+      const checked = catch connection.remoteRun(t.authority, plain(`rm -f ${prelude.remoteQuote(staged)}; m_sum ${prelude.remoteQuote(real)} 2>/dev/null || printf absent`))
       const now = checked.ok ? checked.value.stdout.trim() : ""
       if (checked.ok && now == sum) {
         return settled(t, real, sum)
@@ -610,9 +553,9 @@ function remoteCommit(t: target.RemoteTarget, bytes: string, expected: string | 
 }
 
 function committed(t: target.RemoteTarget, bytes: string, real: string, staged: string, was: string, sum: string, mode: string | null, identity: string): Settled uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | RemoteFileError | RemoteChangedError {
-  const put = connection.remoteRun(t.authority, { script: `m_put ${bytes.length} ${q(staged)}`, payload: bytes, quietMs: QUIET_MS, once: false })
+  const put = connection.remoteRun(t.authority, { script: `m_put ${bytes.length} ${prelude.remoteQuote(staged)}`, payload: bytes, quietMs: QUIET_MS, once: false })
   if (put.status == 73 && was != "absent") {
-    const over = connection.remoteRun(t.authority, { script: `m_over ${bytes.length} ${q(real)} ${q(was)}`, payload: bytes, quietMs: QUIET_MS, once: false })
+    const over = connection.remoteRun(t.authority, { script: `m_over ${bytes.length} ${prelude.remoteQuote(real)} ${prelude.remoteQuote(was)}`, payload: bytes, quietMs: QUIET_MS, once: false })
     if (over.status == 45) {
       fail RemoteChangedError { message: `${identity} changed on the remote machine after it was read.` }
     }
@@ -626,7 +569,7 @@ function committed(t: target.RemoteTarget, bytes: string, real: string, staged: 
     const fault = failed(t, put.status, put.stderr)
     fail fault
   }
-  const done = connection.remoteRun(t.authority, { script: `m_commit ${q(staged)} ${q(real)} ${q(was)} ${mode ?? "-"}`, payload: null, quietMs: QUIET_MS, once: true })
+  const done = connection.remoteRun(t.authority, { script: `m_commit ${prelude.remoteQuote(staged)} ${prelude.remoteQuote(real)} ${prelude.remoteQuote(was)} ${mode ?? "-"}`, payload: null, quietMs: QUIET_MS, once: true })
   if (done.status == 45) {
     fail RemoteChangedError { message: `${identity} changed on the remote machine after it was read.` }
   }

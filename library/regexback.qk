@@ -170,10 +170,27 @@ function set(mut b: Build, ranges: int[], turn: int) {
       }
     }
   }
-  b.code.push(SET + turn, low, high, b.sets.length, ranges.length / 2)
-  for (const bound of ranges) {
-    b.sets.push(bound)
+  let from = 0
+  while (from < ranges.length && ranges[from + 1] < 128) {
+    from += 2
   }
+  const wide = ranges.slice(from)
+  b.code.push(SET + turn, low, high, placed(b, wide), wide.length / 2)
+}
+
+function placed(mut b: Build, wide: int[]): int {
+  for (let at = 0; at + wide.length <= b.sets.length; at += 2) {
+    let same = 0
+    while (same < wide.length && b.sets[at + same] == wide[same]) {
+      same += 1
+    }
+    if (same == wide.length) {
+      return at
+    }
+  }
+  const at = b.sets.length
+  b.sets.push(...wide)
+  return at
 }
 
 function single(node: regexparse.Node): bool {
@@ -465,11 +482,11 @@ function all(p: Program, mut r: Run, text: string, budget: int): regex.Match[] |
   return out
 }
 
-function lines(p: Program, mut r: Run, text: string, most: int): int[] {
+function lines(p: Program, mut r: Run, text: string, most: int, budget: int): int[] {
   let out: int[] = []
   const n = text.length
   let at = 0
-  while (at < n && out.length < most && search(p, r, text, at, 0) == FOUND) {
+  while (at < n && out.length < most && search(p, r, text, at, budget) == FOUND) {
     let first = r.caps[0]
     while (first > at && text.charCodeAt(first - 1) != 10) {
       first -= 1

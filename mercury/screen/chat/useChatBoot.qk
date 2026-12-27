@@ -40,6 +40,12 @@ door function useChatBootLines(): int uses files, shell, screen, clock, random, 
 }
 
 function watchingLines(mine: int): int uses files, shell, screen, clock, random, secrets {
+  const wished = wishes.toldOnce()
+  const words = wished != "" ? wished : windowStep.toldOnce()
+  if (words != "") {
+    chat.toast({ key: "window-step", text: words, priority: "high", color: "warning", timeoutMs: 15000 }, clock.now())
+    chat.repaint(clock.now())
+  }
   while (chat.stays(mine)) {
     const ticket = chat.listenForNotices()
     handshake.wakeOnVerdict(ticket)
@@ -47,8 +53,11 @@ function watchingLines(mine: int): int uses files, shell, screen, clock, random,
     storeHealth.wakeOnHealth(ticket)
     localDiscovery.wakeOnKeyHint(ticket)
     const now = clock.now()
-    const handshake = handshake.lastDaemonHandshake()
-    const version = handshake == null ? null : handshake.line
+    if (windowStep.stepped(now)) {
+      return 0
+    }
+    const steps = windowStep.due() != null
+    const version = steps ? null : handshake.lastDaemonHandshake()?.line
     let changed = paint(DAEMON_VERSION_KEY, version, line => versionNotice(line), now)
     const wait = ensureDaemon.currentDaemonStartWait()
     changed = paint(DAEMON_START_WAIT_KEY, wait == null ? null : wait.line, line => ({ key: DAEMON_START_WAIT_KEY, text: line, priority: "immediate", timeoutMs: notificationQueue.STANDS }), now) || changed
@@ -64,7 +73,7 @@ function watchingLines(mine: int): int uses files, shell, screen, clock, random,
     if (changed) {
       chat.repaint(now)
     }
-    clock.wait(ticket, wait != null ? LINES_TICK_MS : clock.NO_DEADLINE)
+    clock.wait(ticket, wait != null || steps ? LINES_TICK_MS : clock.NO_DEADLINE)
   }
   return 0
 }
@@ -155,7 +164,7 @@ function crashNotice(now: int) uses files, shell, screen, network, clock, random
   }
   const newest = unnoticed[0]
   const more = unnoticed.length - 1
-  const startedAt = operatorCaller.processTable()?.get(shell.self())?.startedAt
+  const startedAt = shell.process(shell.self())?.started
   const resolved = crashReport.resolveCrashTranscript(newest, { projectDirOf: sessionStoragePortable.getProjectDir, currentCwd: filesCwd.getCwd(""), excludeSessionIds: [processState.getSessionId()], clearedAt: clearedSessions.clearedSessionAt, notAfterMs: startedAt, sessionsDir: null })
   const backInside = resolved != null && resolved.sessionId == focusedConnector.conversationIdHere()
   if (resolved != null && !backInside) {
@@ -177,7 +186,7 @@ function crashNotice(now: int) uses files, shell, screen, network, clock, random
   }
   const component = newest.component
   const wayBack = backInside ? " \u{2014} this is that session, back in" : " \u{2014} its transcript is gone, so no re-entry is offered"
-  chat.toast({ key: "crash-reports", text: `a previous session crashed (${newest.origin}${component != null && component != "" ? ` in ${component}` : ""} \u{2014} ${newest.message.slice(0, 80)})${identity.length > 0 ? `${itemGap.GAP}${identity.join(" ")}` : ""}${wayBack}${more > 0 ? ` +${more} more` : ""}${itemGap.GAP}reports in ${crashReport.crashReportDirDisplay()}`, priority: "high", timeoutMs: 60000 }, now)
+  chat.toast({ key: "crash-reports", text: `a previous session crashed (${newest.origin}${component != null && component != "" ? ` in ${component}` : ""} \u{2014} ${utf8.slice(newest.message, 0, 80)})${identity.length > 0 ? `${itemGap.GAP}${identity.join(" ")}` : ""}${wayBack}${more > 0 ? ` +${more} more` : ""}${itemGap.GAP}reports in ${crashReport.crashReportDirDisplay()}`, priority: "high", timeoutMs: 60000 }, now)
   crashReport.markCrashReportsNoticed()
 }
 
@@ -202,7 +211,7 @@ function worktreeTip(now: int) {
   if (worktree == null || took == null || worktree.usedSparsePaths == true) {
     return
   }
-  const seconds = Math.round(took / 1000)
+  const seconds = Math.round(took / 1000.0)
   if (seconds < WORKTREE_TIP_SECONDS) {
     return
   }

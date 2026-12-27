@@ -72,19 +72,27 @@ function payload(t: schema.Tree, b: schema.Table, given: int): Size {
 
 function storage(map: bool, limit: int): int {
   if (map) {
-    let slots = 4
+    if (limit <= layout.LINEAR_KEYS) {
+      return layout.MAP_ITEMS + (limit <= 2 ? 2 : limit <= 5 ? 5 : layout.LINEAR_KEYS) * 16
+    }
+    let slots = layout.LINEAR_KEYS * 2
     while (slots * 3 <= (limit - 1) * 4) { slots *= 2 }
-    return layout.HOLES + 8 + slots * 32
+    return layout.MAP_ITEMS + slots * 32
   }
-  let slots = 8
-  while (slots < limit) { slots = slots * 2 + 8 }
-  return layout.ITEMS + (slots + (slots - 8) / 2) * 8
+  let slots = layout.FIRST_ITEMS
+  let inline = 0
+  while (slots < limit) {
+    inline = slots
+    slots = layout.listSpace(slots)
+  }
+  return layout.ITEMS + (slots + inline) * 8
 }
 
 function row(t: schema.Tree, b: schema.Table, owner: Owner, mut total: Sum, ty: int, path: string, repeated: bool) {
   const map = t.forms[ty] == typekey.MAP
-  const header = map ? layout.HOLES + 8 : layout.ITEMS
-  const slot = map ? 32 : 8
+  const spec = t.retention.get(owner.root)
+  const header = map ? layout.MAP_ITEMS : layout.ITEMS
+  const slot = !map ? 8 : spec != null && spec.maximum > 0 && spec.maximum <= layout.LINEAR_KEYS && path == t.nodes[owner.root].text ? 16 : 32
   const value = payload(t, b, map ? typekey.value(t, ty) : typekey.element(t, ty))
   const textKey = map && typekey.key(t, ty) == typekey.STRING
   const content = value.bytes + (textKey ? layout.TEXT + 1 : 0)
@@ -94,7 +102,6 @@ function row(t: schema.Tree, b: schema.Table, owner: Owner, mut total: Sum, ty: 
   let count = "?"
   let policy = "no static count"
   let known = "?"
-  const spec = t.retention.get(owner.root)
   if (spec != null && spec.maximum > 0 && path == t.nodes[owner.root].text) {
     count = String(spec.maximum)
     policy = spec.kind

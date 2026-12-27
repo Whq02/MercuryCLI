@@ -1,4 +1,4 @@
-const QUIET_SWEEP_MS = 1000
+const NUDGE = "nudge"
 
 let nextSweep: clock.Awake | null = null
 
@@ -7,8 +7,14 @@ door function due(): bool {
   return at == null || clock.awake() >= at
 }
 
-door function after(ms: int) {
-  nextSweep = clock.awake() + ms
+door function after(ms: int | null): int {
+  nextSweep = ms == null ? null : clock.awake() + ms
+  return ms ?? clock.NO_DEADLINE
+}
+
+door function left(): int {
+  const at = nextSweep
+  return at == null ? clock.NO_DEADLINE : max(1, at - clock.awake())
 }
 
 function recipientOf(agentId: string): idleNudge.NoticeRecipientState {
@@ -26,7 +32,7 @@ function recipientOf(agentId: string): idleNudge.NoticeRecipientState {
   return live.awaitingClaim || live.inFlight ? { state: "busy" } : { state: "idle" }
 }
 
-function wakeOf(agentId: string, notices: unreadLedger.NoticeRecord[]): bool uses clock {
+function wakeOf(agentId: string, notices: unreadLedger.NoticeRecord[]): bool uses files, shell, screen, clock, random {
   if (agentId != unreadLedger.MAIN_THREAD_AGENT) {
     return false
   }
@@ -36,20 +42,18 @@ function wakeOf(agentId: string, notices: unreadLedger.NoticeRecord[]): bool use
     waited = max(waited, at - notice.delivered)
   }
   const words = idleNudge.nudgeWords(notices, waited, null)
-  const now = clock.now()
-  const parts = attachmentDrain.queuedParts({ value: systemNotice.reminder(words), sentAt: now }, now)
-  runnerPorts.enqueueNotice({ id: "", kind: "notification", notices: [systemNotice.reminder(words)], parts, priority: "later", at: now })
+  commandQueue.takes({ value: systemNotice.reminder(words), ride: "turn", priority: "later", about: NUDGE }, clock.now())
   return true
 }
 
-function discardOf(notices: unreadLedger.NoticeRecord[]) {
-  runnerPorts.dropNotificationsCarrying(notices.map(notice => notice.words))
+function discardOf(notices: unreadLedger.NoticeRecord[]) uses files, shell, screen, clock, random {
+  const words = notices.map(notice => notice.words)
+  commandQueue.drop(commandQueue.all().filter(kept => kept.thing.about == NUDGE && words.some(said => kept.thing.value.text.includes(said))).map(kept => kept.id), clock.now())
 }
 
-function nudgeWhenIdle() uses files, shell, clock, random, screen {
-  if (!due()) {
-    return
+function nudgeWhenIdle(ticket: int): int uses files, shell, clock, random, screen {
+  if (unreadLedger.openNotices(ticket).length == 0) {
+    return after(null)
   }
-  const receipt = idleNudge.sweep({ recipient: recipientOf, wake: wakeOf, discard: discardOf })
-  after(receipt.nextInMs ?? QUIET_SWEEP_MS)
+  return due() ? after(idleNudge.sweep({ recipient: recipientOf, wake: wakeOf, discard: discardOf }).nextInMs) : left()
 }

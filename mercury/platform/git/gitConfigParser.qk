@@ -157,7 +157,7 @@ function parseGitConfigString(content: string, section: string, subsection: stri
 }
 
 function parseGitConfigValue(gitDir: string, section: string, subsection: string | null, key: string): string | null uses files {
-  const content = files.read(paths.join(gitRoot.style(), gitDir, "config")) catch {
+  const content = files.read(paths.join(filesPath.style(), gitDir, "config")) catch {
     return null
   }
   return parseGitConfigString(content, section, subsection, key)

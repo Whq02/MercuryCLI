@@ -1,7 +1,9 @@
 type PidFields = { pid?: int, procStart?: string, procBirth?: string }
 
-door function markDeliveryBehind(runnerId: string): int uses files, shell, clock, screen {
-  return jobs.kept(spawn markedDelivery(runnerId))
+const ONE_TURN_END_MS = 1000
+
+door function markDeliveryBehind(runnerId: string) uses files, shell, clock, screen {
+  jobs.kept(spawn markedDelivery(runnerId))
 }
 
 function markedDelivery(runnerId: string): int uses files, shell, clock, screen {
@@ -68,7 +70,7 @@ function pidFieldsOf(pid: int | null, startToken: string | null): PidFields uses
   const procBirth: string | null = processLiveness.birthOf(pid) catch {
     null
   }
-  const token = startToken ?? ownerWatch.getProcessStartInstant(pid)
+  const token = startToken ?? ownerWatch.getProcessStartToken(pid)
   if (token != null && token != "") {
     return { pid, procStart: token, procBirth }
   }
@@ -102,7 +104,11 @@ function buildTreeFields(): Map<string, string> uses files, shell {
   return fields
 }
 
-function markConcourseWorkerActivity(runnerId: string, turnActive: bool, work: connectorTypes.WorkRowV1[] | null, waitingOnAgents: int, lastTurnAt: int | null) uses files, shell, clock, screen {
+function sameTurnEnd(one: int | null, other: int | null): bool {
+  return one == other || (one != null && other != null && math.abs(one - other) < ONE_TURN_END_MS)
+}
+
+function markConcourseWorkerActivity(runnerId: string, turnActive: bool, work: connectorTypes.WorkRowV1[] | null, waits: crewmateLifecycle.Awaited | null, waitingOnAgents: int, lastTurnAt: int | null) uses files, shell, clock, screen {
   const current = concourseStore.readSessionWorkers().get(runnerId)
   if (current == null || current.endedAt != null) {
     return
@@ -110,7 +116,7 @@ function markConcourseWorkerActivity(runnerId: string, turnActive: bool, work: c
   const priorTurnAt = current.activity == null ? null : current.activity.lastTurnAt
   const activity = concourseRecord.sessionActivityOf(turnActive, work, waitingOnAgents, lastTurnAt ?? priorTurnAt)
   const prior = current.activity
-  if (prior != null && prior.state == activity.state && prior.subagents == activity.subagents && prior.description == activity.description && prior.lastTurnAt == activity.lastTurnAt) {
+  if (prior != null && prior.state == activity.state && prior.subagents == activity.subagents && prior.description == activity.description && json.stringify(prior.waits) == json.stringify(waits) && sameTurnEnd(prior.lastTurnAt, activity.lastTurnAt)) {
     return
   }
   try {
@@ -120,7 +126,7 @@ function markConcourseWorkerActivity(runnerId: string, turnActive: bool, work: c
       if (found != null && found.endedAt == null) {
         let rec = found
         const standing = rec.activity == null ? null : rec.activity.lastTurnAt
-        rec.activity = { state: activity.state, subagents: activity.subagents, description: activity.description, lastTurnAt: lastTurnAt ?? standing }
+        rec.activity = { state: activity.state, subagents: activity.subagents, description: activity.description, lastTurnAt: lastTurnAt ?? standing, waits }
         next.set(runnerId, rec)
       }
       return next

@@ -20,7 +20,6 @@ const DIFF_PAGE_LINES = 80
 
 const RUNS_LIMIT_MAX = 20
 
-const RUN_JOB_CAP = 20
 
 const RANGE_SHAPE = regex.compile("^L\\d+(-L?\\d+)?$", "")
 
@@ -109,7 +108,7 @@ type RunRead = RunReadOk | Unavailable
 cache(64) let ghCache: Map<string, CachedGh> = new Map()
 
 function repoHostEnabled(): bool uses shell {
-  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_REPO_HOST"))
+  return !flagOff.flagReadsOff(flagRegistry.flagEnv("MERCURY_REPO_HOST"))
 }
 
 door function cachedGh(key: string): GhOut | null {
@@ -132,7 +131,7 @@ function gh(root: string, args: string[], fresh: bool, answers: int[] = []): GhO
   const res = ghRelease.gh(args, { cwd: root, timeoutMs: GH_TIMEOUT_MS, maxBuffer: MAX_GH_BYTES, answers })
   let value: GhOut = { state: "ok", stdout: "" }
   if (res.state == "error") {
-    value = { state: "unavailable", note: res.enoent ? "the GitHub CLI (gh) is not on PATH" : `gh ${args[0]} ${args[1] ?? ""} failed: ${res.stderr.slice(0, 200)}`, remedy: res.enoent ? "install the GitHub CLI and authenticate (gh auth login)" : "check gh auth status and that this branch/PR exists on the host" }
+    value = { state: "unavailable", note: res.enoent ? "the GitHub CLI (gh) is not on PATH" : `gh ${args[0]} ${args[1] ?? ""} failed: ${utf8.slice(res.stderr, 0, 200)}`, remedy: res.enoent ? "install the GitHub CLI and authenticate (gh auth login)" : "check gh auth status and that this branch/PR exists on the host" }
   } else {
     value = { state: "ok", stdout: res.stdout }
   }
@@ -142,7 +141,7 @@ function gh(root: string, args: string[], fresh: bool, answers: int[] = []): GhO
 
 function parseJson(raw: string, what: string): Parsed {
   const data = json.parse(raw) catch {
-    return { state: "unavailable", note: `${what}: gh returned unparseable output (${raw.trim().slice(0, 80)}\u{2026})`, remedy: "upgrade gh or retry \u{2014} the CLI contract drifted" }
+    return { state: "unavailable", note: `${what}: gh returned unparseable output (${utf8.clip(raw.trim(), 80)})`, remedy: "upgrade gh or retry \u{2014} the CLI contract drifted" }
   }
   return { state: "ok", data }
 }
@@ -196,7 +195,7 @@ function fetchPr(root: string, n: int | null): PrRead uses files, shell, clock {
   const d = parsed.data
   const all = d.files
   const files: json.Value[] = all != null && all.kind == "list" ? all.list : []
-  return { state: "ok", pr: { number: number(d.number, n ?? 0), title: text(d.title), state: d.state == null ? "UNKNOWN" : text(d.state), baseRefName: text(d.baseRefName), headRefName: text(d.headRefName), url: urlOf(d.url), body: text(d.body).slice(0, BODY_CAP), files: files.slice(0, FILE_CAP).map(f => ({ path: text(f.path), additions: number(f.additions, 0), deletions: number(f.deletions, 0) })), filesTruncated: max(0, files.length - FILE_CAP) } }
+  return { state: "ok", pr: { number: number(d.number, n ?? 0), title: text(d.title), state: d.state == null ? "UNKNOWN" : text(d.state), baseRefName: text(d.baseRefName), headRefName: text(d.headRefName), url: urlOf(d.url), body: utf8.slice(text(d.body), 0, BODY_CAP), files: files.slice(0, FILE_CAP).map(f => ({ path: text(f.path), additions: number(f.additions, 0), deletions: number(f.deletions, 0) })), filesTruncated: max(0, files.length - FILE_CAP) } }
 }
 
 function fetchIssue(root: string, n: int): IssueRead uses files, shell, clock {
@@ -209,7 +208,7 @@ function fetchIssue(root: string, n: int): IssueRead uses files, shell, clock {
     return parsed
   }
   const d = parsed.data
-  return { state: "ok", issue: { number: number(d.number, n), title: text(d.title), state: d.state == null ? "UNKNOWN" : text(d.state), url: urlOf(d.url), body: text(d.body).slice(0, BODY_CAP) } }
+  return { state: "ok", issue: { number: number(d.number, n), title: text(d.title), state: d.state == null ? "UNKNOWN" : text(d.state), url: urlOf(d.url), body: utf8.slice(text(d.body), 0, BODY_CAP) } }
 }
 
 function fetchChecks(root: string, n: int | null): ChecksRead uses files, shell, clock {
@@ -262,7 +261,7 @@ function recordReview(input: RecordReviewInput): RecordReviewOutcome uses files,
   }
   const now = clock.now()
   const note = input.note
-  const record: ReviewRecord = { schema: 1, id: `rev-${now}-${hash.hexOf(random.bytes(3))}`, at: now, scope: input.scope, inspected: input.inspected.slice(0, 100), findings: input.findings.slice(0, 50), note: note != null && note != "" ? note.slice(0, 500) : null }
+  const record: ReviewRecord = { schema: 1, id: `rev-${now}-${hash.hexOf(random.bytes(3))}`, at: now, scope: input.scope, inspected: input.inspected.slice(0, 100), findings: input.findings.slice(0, 50), note: note != null && note != "" ? utf8.slice(note, 0, 500) : null }
   const dir = reviewsDir(root)
   const body = `${json.stringify(record, 2)}\n`
   durablePublish.durableAtomicPublishSync(`${dir}/${record.id}.json`, body, {})
@@ -313,7 +312,7 @@ function composeReviewContext(root: string, pr: int | null): ReviewContextRead u
 }
 
 function localRepoSummary(root: string): LocalRepoSummary uses files, shell {
-  const read = observe.gitStatus(root)
+  const read = observe.gitChanges(root)
   const st = read.status
   if (st == null) {
     return { state: "unavailable", note: read.unavailable?.note ?? "not a git repository", remedy: "run inside a checkout" }
@@ -345,9 +344,9 @@ function searchRow(kind: HostSearchKind, d: json.Value): HostSearchRow {
     case "code":
       return { title: text(d.path), repo: repoOf(d), url: urlOf(d.url) }
     case "commits":
-      return { title: text(d.commit.message).split("\n")[0].slice(0, 120), repo: repoOf(d), detail: text(d.sha).slice(0, 12), url: urlOf(d.url) }
+      return { title: utf8.slice(text(d.commit.message).split("\n")[0], 0, 120), repo: repoOf(d), detail: text(d.sha).slice(0, 12), url: urlOf(d.url) }
     case "prs", "issues":
-      return { title: `#${text(d.number)} ${text(d.title)}`.slice(0, 140), repo: repoOf(d), detail: text(d.state), url: urlOf(d.url) }
+      return { title: utf8.slice(`#${text(d.number)} ${text(d.title)}`, 0, 140), repo: repoOf(d), detail: text(d.state), url: urlOf(d.url) }
   }
   return { title: "", repo: "" }
 }
@@ -431,7 +430,12 @@ function fetchRuns(root: string, limit: int | null): RunsRead uses files, shell,
   }
   const data = parsed.data
   const list: json.Value[] = data != null && data.kind == "list" ? data.list : []
-  return { state: "ok", runs: list.slice(0, n).map(d => ({ id: text(d.databaseId), title: text(d.displayTitle).slice(0, 120), workflow: text(d.workflowName), status: text(d.status), conclusion: text(d.conclusion), branch: text(d.headBranch), createdAt: text(d.createdAt), url: urlOf(d.url) })) }
+  return { state: "ok", runs: list.slice(0, n).map(d => ({ id: text(d.databaseId), title: utf8.slice(text(d.displayTitle), 0, 120), workflow: text(d.workflowName), status: text(d.status), conclusion: text(d.conclusion), branch: text(d.headBranch), createdAt: text(d.createdAt), url: urlOf(d.url) })) }
+}
+
+function unpassedFirst(jobs: RunJob[]): RunJob[] {
+  const passed = (job: RunJob) => ["success", "skipped", "neutral"].includes(job.conclusion)
+  return [...jobs.filter(job => !passed(job)), ...jobs.filter(passed)]
 }
 
 function fetchRun(root: string, id: string, fresh: bool): RunRead uses files, shell, clock {
@@ -446,5 +450,5 @@ function fetchRun(root: string, id: string, fresh: bool): RunRead uses files, sh
   const d = parsed.data
   const all = d.jobs
   const jobs: json.Value[] = all != null && all.kind == "list" ? all.list : []
-  return { state: "ok", run: { id: d.databaseId == null ? id : text(d.databaseId), title: text(d.displayTitle).slice(0, 120), workflow: text(d.workflowName), status: text(d.status), conclusion: text(d.conclusion), jobs: jobs.slice(0, RUN_JOB_CAP).map(j => ({ name: text(j.name), status: text(j.status), conclusion: text(j.conclusion) })), url: urlOf(d.url) } }
+  return { state: "ok", run: { id: d.databaseId == null ? id : text(d.databaseId), title: utf8.slice(text(d.displayTitle), 0, 120), workflow: text(d.workflowName), status: text(d.status), conclusion: text(d.conclusion), jobs: jobs.map(j => ({ name: text(j.name), status: text(j.status), conclusion: text(j.conclusion) })), url: urlOf(d.url) } }
 }

@@ -55,8 +55,15 @@ type Scanner = {
   fast: bool,
   loose: bool,
   capped: bool,
+  spent: bool,
   words: int[],
   back: regexback.Program
+}
+
+const BACK_STEPS = 10000000
+
+function budget(text: string): int {
+  return regex.PATIENCE * text.length + BACK_STEPS
 }
 
 const START = 1
@@ -135,15 +142,24 @@ function configured(re: regex.Regex, crlf: bool): Scanner {
     fast: false,
     loose: false,
     capped: false,
+    spent: false,
     words: re.back.words,
     back: re.back
   }
   s.back.crlf = crlf
-  const p = re.program
+  const p = linear(re)
   if (p != null) {
     arm(s, p)
   }
   return s
+}
+
+function linear(re: regex.Regex): regexprog.Program | null {
+  try {
+    return re.linear ? regexprog.compile(regexparse.parse(re.pattern, re.flags).root) : null
+  } catch {
+    return null
+  }
 }
 
 function arm(mut s: Scanner, p: regexprog.Program) {
@@ -226,7 +242,9 @@ function arm(mut s: Scanner, p: regexprog.Program) {
 function find(mut re: Scanner, text: string, from: int): regex.Match | null {
   if (!re.fast) {
     let r = regexback.start(re.back)
-    return regexback.search(re.back, r, text, from, 0) == regexback.FOUND ? regexback.taken(re.back, r) : null
+    const state = regexback.search(re.back, r, text, from, budget(text))
+    re.spent = re.spent || state == regexback.SPENT
+    return state == regexback.FOUND ? regexback.taken(re.back, r) : null
   }
   fresh(re)
   return seek(re, text, from)
@@ -266,7 +284,9 @@ function seek(mut re: Scanner, text: string, from: int): regex.Match | null {
 function all(mut re: Scanner, text: string): regex.Match[] {
   if (!re.fast) {
     let r = regexback.start(re.back)
-    return regexback.all(re.back, r, text, 0) ?? []
+    const found = regexback.all(re.back, r, text, budget(text))
+    re.spent = re.spent || found == null
+    return found ?? []
   }
   let out: regex.Match[] = []
   let at = 0
@@ -317,7 +337,9 @@ function count(mut re: Scanner, text: string, low: int, high: int): int {
 function test(mut re: Scanner, text: string): bool {
   if (!re.fast) {
     let r = regexback.start(re.back)
-    return regexback.search(re.back, r, text, 0, 0) == regexback.FOUND
+    const state = regexback.search(re.back, r, text, 0, budget(text))
+    re.spent = re.spent || state == regexback.SPENT
+    return state == regexback.FOUND
   }
   fresh(re)
   const end = scan(re, text, 0, re.anchored ? re.start : re.search)
@@ -333,7 +355,10 @@ function test(mut re: Scanner, text: string): bool {
 function lines(mut re: Scanner, text: string, most: int): int[] {
   if (!re.fast) {
     let r = regexback.start(re.back)
-    return regexback.lines(re.back, r, text, most)
+    const limit = budget(text)
+    const starts = regexback.lines(re.back, r, text, most, limit)
+    re.spent = re.spent || r.work > limit
+    return starts
   }
   let out: int[] = []
   const n = text.length

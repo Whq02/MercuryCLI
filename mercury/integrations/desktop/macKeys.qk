@@ -1,0 +1,39 @@
+const KEYS_WAIT_MS = 200
+const KEYS_POLL_MS = 2
+const DIALOG_DEPTH = 4
+
+function brought(pid: int, window: int): desktopPlatform.KeysHeld | null uses shell, clock fails system.Missing {
+  macDesktop.keyFirst(pid, window)
+  const until = clock.awake() + KEYS_WAIT_MS
+  while (!macDesktop.keyedTo(pid, window)) {
+    if (clock.awake() >= until) {
+      return holder(pid)
+    }
+    clock.sleep(KEYS_POLL_MS)
+  }
+  return null
+}
+
+door function holder(pid: int): desktopPlatform.KeysHeld | null uses shell fails system.Missing {
+  const app = macDesktop.applicationElement(pid, macDesktop.TREE_MESSAGING_TIMEOUT_S)
+  const held = app == 0 ? 0 : macDesktop.axAttribute(app, "AXFocusedWindow")
+  macDesktop.release(app)
+  if (held == 0) {
+    return null
+  }
+  const dialog = macDesktop.axString(held, "AXModal") == "true" || macDesktop.axString(held, "AXRole") == "AXSheet"
+  const name = macDesktop.axString(held, "AXTitle") ?? firstText(held, 0)
+  macDesktop.release(held)
+  return { dialog, name }
+}
+
+door function firstText(element: int, depth: int): string | null uses shell fails system.Missing {
+  let found: string | null = null
+  for (const child of macDesktop.childrenRead(element).list) {
+    if (found == null) {
+      found = macDesktop.axString(child, "AXRole") == "AXStaticText" ? macDesktop.axString(child, "AXValue") : depth < DIALOG_DEPTH ? firstText(child, depth + 1) : null
+    }
+    macDesktop.release(child)
+  }
+  return found
+}

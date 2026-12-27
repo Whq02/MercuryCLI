@@ -17,8 +17,20 @@ function themeName(): string {
   return systemTheme.resolveThemeSetting(themeSetting())
 }
 
+let resolved: { theme: string, accent: int, tokens: mercuryTokens.Tokens } | null = null
+
+door function tokensOf(theme: string, accent: int): mercuryTokens.Tokens {
+  const held = resolved
+  if (held != null && held.theme == theme && held.accent == accent) {
+    return held.tokens
+  }
+  const tokens = mercuryTokens.resolveMercuryTokens(theme, accent)
+  resolved = { theme, accent, tokens }
+  return tokens
+}
+
 function tokens(): mercuryTokens.Tokens {
-  return mercuryTokens.resolveMercuryTokens(themeName(), sessionAccentState.getSessionAccent().accent)
+  return tokensOf(themeName(), sessionAccentState.getSessionAccent().accent)
 }
 
 function theme(): themeTheme.Theme {

@@ -3,7 +3,13 @@ type LockRecord = { id: string, startedAt: int, owner: string, pid: int, acquire
 type PlaneOwnerV1 = { pid: int, buildTree: string | null, alive: bool }
 
 function lockHeldByLivePidSync(): int | null uses files, shell {
-  const text = files.read(controlSocket.daemonLockPath()) catch {
+  return lockHolder() catch {
+    return null
+  }
+}
+
+function lockHolder(): int | null uses files, shell fails files.Denied {
+  const text = files.read(controlSocket.daemonLockPath()) catch (e: files.NotFound) {
     return null
   }
   const holder = json.parse<LockRecord>(text) catch {
@@ -42,7 +48,7 @@ type Recorded = { pid?: json.Value, buildTree?: json.Value }
 function readPlaneRecordSync(): PlaneRecordRead uses files, shell {
   let text = ""
   try {
-    text = files.read(controlSocket.daemonStatePath())
+    text = files.read(daemonHome.daemonStatePath())
   } catch (e: NotFound) {
     return { state: "missing" }
   } catch (e: Denied) {

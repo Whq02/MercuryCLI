@@ -1,0 +1,230 @@
+const FOLDER_CLASS = "cabinetwclass"
+const CLSID_SHELL_WINDOWS = "9ba05972-f6a8-11cf-a442-00a0c90a8f39"
+const IID_SHELL_WINDOWS = "85cb6900-4d95-11cf-960c-0080c7f4ee85"
+const IID_BROWSER = "0002df05-0000-0000-c000-000000000046"
+const IID_SERVICES = "6d5140c1-7436-11ce-8034-00aa006009fa"
+const TOP_BROWSER = "4c96be40-915c-11cf-99d3-00aa004ae837"
+const IID_SHELL_BROWSER = "000214e2-0000-0000-c000-000000000046"
+const IID_FOLDER_VIEW = "1af3a467-214f-4298-908e-06b03e0b39f9"
+const IID_SHELL_ITEM = "43826d1e-e718-42ee-bc55-a1e261c37bfe"
+const IID_VIEW_SCRIPT = "e7a1af80-4d96-11cf-960c-0080c7f4ee85"
+const IID_FOLDER = "bbcbde60-c3ff-11ce-8350-444553540000"
+const CLSCTX_LOCAL_SERVER = 4
+const WINDOWS_COUNT = 7
+const WINDOWS_ITEM = 8
+const BROWSER_DOCUMENT = 18
+const BROWSER_WINDOW = 37
+const SERVICES_QUERY = 3
+const SHELL_ACTIVE_VIEW = 15
+const VIEW_ITEM = 29
+const ITEM_NAME = 5
+const SCRIPT_FOLDER = 9
+const SCRIPT_CHOSEN = 10
+const FOLDER_PARSE = 12
+const FOLDER_MOVE = 14
+const CHILD_FOLDER = 13
+const AS_SHOWN = 0
+const AS_CHILD = 0x80018001
+const AS_FILE = 0x80058000
+const VARIANT_OBJECT = 9
+const ELEMENT_CURRENT_AUTOMATION_ID = 29
+const KIND_LIST_ITEM = 50007
+const NO_FILE = 0xffffffff
+const IS_FOLDER = 0x10
+const QUESTION_CLASS = "OperationStatusWindow"
+const TAKEN_MS = 800
+const TAKEN_POLL_MS = 20
+
+type Item = { place: int, name: string, chosen: bool }
+
+type Pane = { view: int, script: int }
+
+door function asked(object: int, iid: string): int uses shell {
+  const id = winDesktop.guid(iid)
+  const found = object == 0 ? 0 : winDesktop.outPointer(object, 0, [id])
+  system.release(id)
+  return found
+}
+
+door function itemAt(into: int, at: desktopDriver.DesktopPoint): Item | null uses shell fails system.Missing {
+  const element = winBackground.carriedElement(into, at)
+  if (element == 0) {
+    return null
+  }
+  const listed = winDesktop.outInt(element, winDesktop.ELEMENT_CACHED_CONTROL_TYPE) == KIND_LIST_ITEM
+  const place = parseInt(winDesktop.outBstr(element, ELEMENT_CURRENT_AUTOMATION_ID) ?? "")
+  const name = winDesktop.outBstr(element, winDesktop.ELEMENT_CACHED_NAME)
+  const chosen = winDesktop.isChosen(element) == true
+  winDesktop.comRelease(element)
+  return !listed || place == null || name == null ? null : { place, name, chosen }
+}
+
+door function paneOf(browser: int): Pane | null uses shell {
+  const services = asked(browser, IID_SERVICES)
+  const top = winDesktop.guid(TOP_BROWSER)
+  const wanted = winDesktop.guid(IID_SHELL_BROWSER)
+  const shell = services == 0 ? 0 : winDesktop.outPointer(services, SERVICES_QUERY, [top, wanted])
+  const active = shell == 0 ? 0 : winDesktop.outPointer(shell, SHELL_ACTIVE_VIEW, [])
+  const document = winDesktop.outPointer(browser, BROWSER_DOCUMENT, [])
+  const pane: Pane = { view: asked(active, IID_FOLDER_VIEW), script: asked(document, IID_VIEW_SCRIPT) }
+  for (const held of [document, active, shell, services]) {
+    winDesktop.comRelease(held)
+  }
+  system.release(wanted)
+  system.release(top)
+  if (pane.view == 0 || pane.script == 0) {
+    left(pane)
+    return null
+  }
+  return pane
+}
+
+door function left(pane: Pane) uses shell {
+  winDesktop.comRelease(pane.view)
+  winDesktop.comRelease(pane.script)
+}
+
+door function panesOf(window: int): Pane[] uses shell fails system.Missing {
+  const all = winDesktop.created(CLSID_SHELL_WINDOWS, CLSCTX_LOCAL_SERVER, IID_SHELL_WINDOWS).object
+  const count = all == 0 ? 0 : winDesktop.outInt(all, WINDOWS_COUNT) ?? 0
+  const index = system.memory(winBackground.VARIANT_BYTES)
+  system.setWord(index, 2, winItems.VARIANT_INT)
+  let panes: Pane[] = []
+  for (let at = 0; at < count; at += 1) {
+    system.setWord(index + 8, 4, at)
+    const one = winDesktop.outPointer(all, WINDOWS_ITEM, [index])
+    const browser = asked(one, IID_BROWSER)
+    const pane = browser != 0 && winDesktop.outPointer(browser, BROWSER_WINDOW, []) == window ? paneOf(browser) : null
+    if (pane != null) {
+      panes.push(pane)
+    }
+    winDesktop.comRelease(browser)
+    winDesktop.comRelease(one)
+  }
+  system.release(index)
+  winDesktop.comRelease(all)
+  return panes
+}
+
+door function nameAt(pane: Pane, place: int, form: int): string | null uses shell fails system.Missing {
+  const wanted = winDesktop.guid(IID_SHELL_ITEM)
+  const item = winDesktop.outPointer(pane.view, VIEW_ITEM, [place, wanted])
+  system.release(wanted)
+  const text = item == 0 ? 0 : winDesktop.outPointer(item, ITEM_NAME, [form])
+  winDesktop.comRelease(item)
+  if (text == 0) {
+    return null
+  }
+  const name = winDesktop.readWide(text, winFields.TEXT_MOST)
+  system.call(winDesktop.fn(winDesktop.OLE32, "CoTaskMemFree"), "p>v", [text])
+  return name
+}
+
+door function kindAt(path: string): int uses shell fails system.Missing {
+  const units = winDesktop.wide(path)
+  const kind = system.call(winDesktop.fn(winDesktop.KERNEL32, "GetFileAttributesW"), "p>u", [units])
+  system.release(units)
+  return kind
+}
+
+door function sameRoot(one: string, other: string): bool uses shell fails system.Missing {
+  const first = winDesktop.wide(one)
+  const second = winDesktop.wide(other)
+  const same = system.call(winDesktop.fn("shlwapi.dll", "PathIsSameRootW"), "pp>i", [first, second]) != 0
+  system.release(second)
+  system.release(first)
+  return same
+}
+
+door function folderIn(pane: Pane, name: string): int uses shell fails system.Missing {
+  const here = winDesktop.outPointer(pane.script, SCRIPT_FOLDER, [])
+  const text = winDesktop.bstrOf(name)
+  const item = here == 0 ? 0 : winDesktop.outPointer(here, FOLDER_PARSE, [text])
+  winDesktop.takeBstr(text)
+  const child = item == 0 ? 0 : winDesktop.outPointer(item, CHILD_FOLDER, [])
+  const folder = asked(child, IID_FOLDER)
+  for (const held of [child, item, here]) {
+    winDesktop.comRelease(held)
+  }
+  return folder
+}
+
+door function handed(folder: int, kind: int, what: int): bool uses shell {
+  const items = system.memory(winBackground.VARIANT_BYTES)
+  system.setWord(items, 2, kind)
+  system.setWord(items + 8, 8, what)
+  const asks = system.memory(winBackground.VARIANT_BYTES)
+  system.setWord(asks, 2, winItems.VARIANT_INT)
+  const status = system.call(winDesktop.method(folder, FOLDER_MOVE), "ppp>i", [folder, items, asks])
+  system.release(asks)
+  system.release(items)
+  return status == 0
+}
+
+door function questions(): int[] uses shell fails system.Missing {
+  const name = winDesktop.wide(QUESTION_CLASS)
+  let standing: int[] = []
+  let next = system.call(winBackground.user("FindWindowExW"), "pppp>p", [0, 0, name, 0])
+  while (next != 0) {
+    if (system.call(winBackground.user("IsWindowVisible"), "p>i", [next]) != 0) {
+      standing.push(next)
+    }
+    next = system.call(winBackground.user("FindWindowExW"), "pppp>p", [0, next, name, 0])
+  }
+  system.release(name)
+  return standing
+}
+
+door function moved(pane: Pane, one: Item, end: Item): nativeHost.Carried | null uses shell, clock fails system.Missing | winDesktop.WinFault {
+  const source = nameAt(pane, one.place, AS_FILE)
+  const goal = nameAt(pane, end.place, AS_FILE)
+  const name = nameAt(pane, end.place, AS_CHILD)
+  if (source == null || goal == null || name == null || source == goal || !sameRoot(source, goal) || kindAt(source) == NO_FILE || kindAt(goal) == NO_FILE || (kindAt(goal) & IS_FOLDER) == 0) {
+    return null
+  }
+  const folder = folderIn(pane, name)
+  if (folder == 0) {
+    return null
+  }
+  const before = questions()
+  winBackground.sense()
+  const chosen = one.chosen ? winDesktop.outPointer(pane.script, SCRIPT_CHOSEN, []) : 0
+  const text = winDesktop.bstrOf(source)
+  const went = chosen != 0 ? handed(folder, VARIANT_OBJECT, chosen) : handed(folder, winItems.VARIANT_BSTR, text)
+  winDesktop.takeBstr(text)
+  winDesktop.comRelease(chosen)
+  winDesktop.comRelease(folder)
+  if (!went) {
+    return null
+  }
+  const until = clock.awake() + TAKEN_MS
+  while (clock.awake() < until && kindAt(source) != NO_FILE) {
+    const asks = questions().find(one => !before.includes(one))
+    if (asks != null) {
+      winBackground.keepPerson({ ...winBackground.personNow(), pid: winDesktop.ownerOf(asks) })
+      return { question: winDesktop.applicationOf(asks), stays: false }
+    }
+    clock.sleep(TAKEN_POLL_MS)
+  }
+  return { question: null, stays: kindAt(source) != NO_FILE }
+}
+
+door function carried(window: int, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint): nativeHost.Carried | null uses shell, clock fails system.Missing | winDesktop.WinFault {
+  if (winFields.kindOf(window) != FOLDER_CLASS) {
+    return null
+  }
+  const one = itemAt(window, from)
+  const end = itemAt(window, to)
+  if (one == null || end == null || one.place == end.place || (one.chosen && end.chosen)) {
+    return null
+  }
+  const panes = panesOf(window)
+  const known = panes.filter(pane => nameAt(pane, one.place, AS_SHOWN) == one.name && nameAt(pane, end.place, AS_SHOWN) == end.name)
+  try {
+    return known.length == 1 ? moved(known[0], one, end) : null
+  } finally {
+    for (const pane of panes) {
+      left(pane)
+    }
+  }
+}

@@ -1,0 +1,151 @@
+const AS = "as"
+
+const CHECKED = "checked "
+
+function parse(mut t: schema.Tree, value: int): int {
+  const tok = t.cursor
+  syntax.advance(t, 1)
+  if (syntax.sees(t, lex.CONST)) {
+    syntax.advance(t, 1)
+    return value
+  }
+  const at = t.cursor
+  const spelled = declparse.spell(t)
+  return ast.at(t, tag.UNARY, AS, tok, [value, ast.at(t, tag.TYPE_NAME, spelled, at, t.emptyKids)])
+}
+
+function stands(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.UNARY && t.nodes[id].text == AS
+}
+
+function looked(mut t: schema.Tree, id: int) {
+  const value = stands(t, id) && t.nodes[id].kids.length == 1 ? t.nodes[id].kids[0] : -1
+  const kids = value < 0 ? t.emptyKids : t.nodes[value].kids
+  if (value >= 0 && t.nodes[value].tag == tag.CALL && kids.length == 2 && t.nodes[kids[0]].tag == tag.MEMBER && t.nodes[kids[0]].text == "get") {
+    t.nodes[id].tag = tag.INDEX
+    t.nodes[id].text = ""
+    t.nodes[id].kids = [t.nodes[kids[0]].kids[0], kids[1]]
+  }
+}
+
+function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
+  const kids = t.nodes[id].kids
+  const clean = b.error == ""
+  t.nodes[id].target = ""
+  let value = kids[0]
+  let ty = 0
+  if (kids.length == 1) {
+    const from = expressions.infer(t, b, s, value, 0)
+    ty = typekey.base(t, from)
+    if (from == ty) {
+      return taken(t, b, id, value, ty, expected)
+    }
+  } else {
+    ty = typekey.resolve(t, b, kids[1], s.module)
+    while (stands(t, value) && t.nodes[value].kids.length > 1 && t.nodes[t.nodes[value].kids[1]].text == "json.Value") {
+      value = t.nodes[value].kids[0]
+    }
+    if (ty == 0) {
+      return 0
+    }
+    expressions.infer(t, b, s, value, ty)
+    if (!clean || b.error == "") {
+      return taken(t, b, id, value, ty, expected)
+    }
+    expressions.settled(b)
+    expressions.infer(t, b, s, value, t.nulls[ty])
+    if (b.error != "") {
+      expressions.settled(b)
+      const from = expressions.infer(t, b, s, value, 0)
+      if (b.error != "") {
+        return 0
+      }
+      const number = ty == typekey.INT || typekey.real(ty)
+      if (number && (from == typekey.INT || typekey.real(from)) || t.unions[from] && t.types[ty].endsWith("Error")) {
+        return taken(t, b, id, value, from, expected)
+      }
+      value = tested(t, b, value, from, ty)
+      if (value < 0) {
+        return 0
+      }
+      const plain = t.nodes[value].tag == tag.RECORD_LIT
+      expressions.infer(t, b, s, value, plain ? ty : t.nulls[ty])
+      if (plain) {
+        return taken(t, b, id, value, ty, expected)
+      }
+    }
+  }
+  if (b.error != "") {
+    return 0
+  }
+  t.nodes[id].kids = kids.length == 1 ? [value] : [value, kids[1]]
+  t.nodes[id].target = CHECKED + t.types[ty]
+  t.nodes[id].ty = t.plains[ty]
+  if (expected != 0 && expected != ty) {
+    expressions.fit(t, b, id, ty, expected)
+  }
+  return ty
+}
+
+function taken(mut t: schema.Tree, mut b: schema.Table, id: int, value: int, ty: int, expected: int): int {
+  if ((expected == 0 || expected == ty) && records.rooted(t, value)) {
+    t.nodes[id] = t.nodes[value]
+    return ty
+  }
+  if (t.nodes[id].kids.length > 1) { t.nodes[id].kids = [value, t.nodes[id].kids[1]] }
+  t.nodes[id].ty = t.plains[ty]
+  if (expected != 0 && expected != ty) {
+    expressions.fit(t, b, id, ty, expected)
+  }
+  return ty
+}
+
+function tested(mut t: schema.Tree, mut b: schema.Table, value: int, from: int, ty: int): int {
+  const tok = t.nodes[value].tok
+  const base = typekey.base(t, from)
+  const absent = ast.add(t, tag.NONE_LIT, "", tok, t.emptyKids)
+  if (pairs.held(t, ty) && t.forms[from] == typekey.LIST) {
+    const count = ast.add(t, tag.MEMBER, "length", tok, [hole(t, tok)])
+    const two = ast.add(t, tag.BINARY, "==", tok, [count, ast.add(t, tag.INTEGER, "2", tok, t.emptyKids)])
+    const pair = ast.add(t, tag.LIST_LIT, pairs.ENTRY, tok, [item(t, tok, "0"), item(t, tok, "1")])
+    return ast.add(t, tag.LIFT, "", tok, [value, ast.add(t, tag.TERNARY, "", tok, [two, pair, absent])])
+  }
+  if (records.only(t, b, from) >= 0 && records.only(t, b, ty) >= 0) {
+    return ast.add(t, tag.RECORD_LIT, "", tok, [ast.add(t, tag.ENTRY, "...", (tok >> 3 << 3) | tokenkind.PUNCT, [value])])
+  }
+  let label = ""
+  if (t.forms[base] == typekey.NAMED && records.held(t, b, base, ty) >= 0) {
+    label = syntax.label(t.types[ty])
+  } else if (t.plains[base] != typekey.STRING || typekey.labels(t, b, ty).length == 0) {
+    diag.reject(t, b, value, `write a value of type ${t.types[ty]} here, not ${t.types[from]}: nothing can tell while the program runs whether the one is the other`)
+    return -1
+  }
+  if (!records.rooted(t, value)) {
+    diag.reject(t, b, value, "write const x = and this value on a line before this one, then x here: the check reads it more than once")
+    return -1
+  }
+  const right = ast.add(t, tag.STRING_LIT, label == "" ? t.types[ty] : label, tok, t.emptyKids)
+  const test = label == "" ? ast.add(t, tag.BINARY, "is", tok, [ast.copy(t, value), right]) : ast.add(t, tag.BINARY, "==", tok, [ast.add(t, tag.MEMBER, "kind", tok, [ast.copy(t, value)]), right])
+  const there = ast.add(t, tag.BINARY, "!=", tok, [ast.copy(t, value), ast.copy(t, absent)])
+  return ast.add(t, tag.TERNARY, "", tok, [base == from ? test : ast.add(t, tag.BINARY, "&&", tok, [there, test]), ast.copy(t, value), absent])
+}
+
+function hole(mut t: schema.Tree, tok: int): int {
+  return ast.add(t, tag.HOLE, "", tok, t.emptyKids)
+}
+
+function item(mut t: schema.Tree, tok: int, at: string): int {
+  return ast.add(t, tag.INDEX, "", tok, [hole(t, tok), ast.add(t, tag.INTEGER, at, tok, t.emptyKids)])
+}
+
+function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const value = t.nodes[id].kids[0]
+  const said = t.nodes[id].target
+  emitexpr.value(t, b, p, value)
+  emitop.settle(t, p, id, value)
+  if (said != "") {
+    ilist.data(p, said.slice(CHECKED.length, said.length))
+    ilist.call(p, "rt_fail.shape", 2)
+    if (typekey.scalar(t.nodes[id].ty)) { emitexpr.raw(p, layout.FIELDS) }
+  }
+}

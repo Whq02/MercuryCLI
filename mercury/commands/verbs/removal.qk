@@ -1,0 +1,313 @@
+type Count = { bytes: int, seen: Map<string, bool>, without: string[] }
+
+type Own = { path: string, words: string }
+
+type Home = { path: string, keeps: string[], signIns: string[] }
+
+const OWN_FOLDERS = [
+  ["versions", "the installed versions"], ["vendor", "the tools"], ["store/blobs", "the tools"], ["browsers", "the browser"], ["models/whisper", "the voice model"],
+  ["models/embed", "the model of the memory search"], ["compile-cache", ""], ["cache", ""], ["extensions/bundled", ""]
+]
+
+const SETTINGS = ["settings.json", ".mercury.json", "MERCURY.md", "skills", "keybindings.json"]
+
+const POINTERS = ["current.txt", "previous.txt", "command.txt", "launch.cmd", "last-install.json", "last-update.json"]
+
+const CUT = [".staging-", ".removed-", ".displaced-", ".download-"]
+
+const CHILD_MS = 60000
+
+const DISK_BLOCK = 512
+
+const WHEN_WE_ARE_GONE = "for /l %i in (1,1,30) do @if exist \"%QUICKSILVER_REMOVED%\" (ping -n 2 127.0.0.1 >nul & rd /s /q \"%QUICKSILVER_REMOVED%\" 2>nul)"
+
+function count(path: string, mut held: Count) uses files {
+  if (held.without.includes(path)) { return }
+  const facts = files.lstat(path) catch { return }
+  if (facts.kind == "folder") {
+    for (const entry of quietly.entries(path)) {
+      count(filesPath.join(path, entry.name), held)
+    }
+    return
+  }
+  if (facts.links > 1) {
+    const id = `${facts.device}:${facts.inode}`
+    if (held.seen.has(id)) { return }
+    held.seen.set(id, true)
+  }
+  held.bytes += facts.blocks > 0 ? facts.blocks * DISK_BLOCK : facts.size
+}
+
+function sizeWords(folders: string[], without: string[]): string uses files {
+  let held: Count = { bytes: 0, seen: new Map(), without }
+  for (const folder of folders) {
+    count(folder, held)
+  }
+  return extensionTree.formatBytes(held.bytes)
+}
+
+function cleared(path: string): bool uses files {
+  const facts = files.lstat(path) catch {
+    files.NotFound => return true
+    files.Denied => return false
+  }
+  let whole = true
+  if (facts.kind == "folder") {
+    for (const entry of quietly.entries(path)) {
+      if (!cleared(filesPath.join(path, entry.name))) {
+        whole = false
+      }
+    }
+  }
+  if (!whole) { return false }
+  files.remove(path) catch {
+    return false
+  }
+  return true
+}
+
+function emptied(path: string) uses files {
+  for (const entry of quietly.entries(path)) {
+    if (entry.kind == "folder") {
+      emptied(filesPath.join(path, entry.name))
+    }
+  }
+  if (quietly.entries(path).length > 0) { return }
+  files.remove(path) catch { return }
+}
+
+function answerOf(home: string, words: string[]): shell.Output | null uses files, shell {
+  let env = shell.environ()
+  env.set("QUICKSILVER_CONFIG_DIR", home)
+  return shell.run([shell.program(), ...words], { timeout: CHILD_MS, env }) catch {
+    return null
+  }
+}
+
+function signInsOf(home: string): string[] uses files, shell {
+  const said = answerOf(home, ["auth", "list", "--json"])
+  const families = said == null ? null : wirecore.at(wirecore.parse(said.stdout), "families")
+  if (families == null || families.kind != "list") { return [] }
+  return families.list.filter(row => json.stringify(wirecore.at(row, "signedIn")) == "true").map(row => wirecore.text(row, "name"))
+}
+
+function homeOf(member: profiles.Member): Home uses files, shell {
+  let chats = 0
+  let memory = false
+  for (const project of quietly.entries(filesPath.join(member.home, "projects"))) {
+    for (const entry of quietly.entries(filesPath.join(filesPath.join(member.home, "projects"), project.name))) {
+      if (entry.kind == "file" && entry.name.endsWith(".jsonl") && sessionStoragePortable.validateUuid(entry.name.slice(0, entry.name.length - 6)) != null) {
+        chats += 1
+      } else if (entry.name == "memory") {
+        memory = memory || quietly.entries(filesPath.join(filesPath.join(filesPath.join(member.home, "projects"), project.name), "memory")).length > 0
+      }
+    }
+  }
+  let keeps: string[] = []
+  if (chats > 0) { keeps.push(chats == 1 ? "1 chat" : `${chats} chats`) }
+  if (SETTINGS.some(name => folders.exists(filesPath.join(member.home, name)))) { keeps.push("your settings") }
+  if (memory) { keeps.push("your memory") }
+  const signIns = signInsOf(member.home)
+  if (signIns.length > 0) { keeps.push(`your sign-ins (${signIns.join(", ")})`) }
+  return { path: member.home, keeps, signIns }
+}
+
+function homeWords(home: Home, without: string[]): string uses files {
+  return `${home.path} (${sizeWords([home.path], without)})${home.keeps.length == 0 ? "" : `: ${strings.listed(home.keeps)}`}`
+}
+
+function programFolders(roots: installLayout.LayoutRoots, homes: Home[]): Own[] uses files, shell {
+  let own: Own[] = []
+  const first = settings.primaryHome() ?? ""
+  for (const home of [...homes.map(each => each.path), ...(first == "" || homes.some(each => each.path == first) ? [] : [first])]) {
+    for (const [name, words] of OWN_FOLDERS) {
+      own.push({ path: filesPath.join(home, name), words })
+    }
+  }
+  for (const entry of own.some(each => each.path == roots.versionsDir) ? [] : quietly.entries(roots.versionsDir)) {
+    if (channelCore.parsePrivateVersion(entry.name) != null || POINTERS.includes(entry.name) || CUT.some(start => entry.name.startsWith(start))) {
+      own.push({ path: filesPath.join(roots.versionsDir, entry.name), words: "the installed versions" })
+    }
+  }
+  own.push({ path: cachePaths.cacheRoot(), words: "" })
+  return own.filter(each => folders.exists(each.path))
+}
+
+function takenWords(own: Own[]): string {
+  let words: string[] = []
+  for (const each of own) {
+    if (each.words != "" && !words.includes(each.words)) { words.push(each.words) }
+  }
+  return strings.listed(words)
+}
+
+function commandsRemoved(roots: installLayout.LayoutRoots): string[] uses files, shell, clock, screen {
+  let left: string[] = []
+  if (roots.isWindows && installLayout.ownsNative(roots)) {
+    const native = installLayout.nativePath(roots)
+    try {
+      installLayout.withdrawNative(roots)
+      screen.print(`removed: ${native}`)
+    } catch (e: files.NotFound | files.Denied) {
+      left.push(e.path)
+    }
+  }
+  for (const path of [...(installLayout.shimStatus(roots) == "managed" ? [roots.shimPath] : []), ...profiles.commandsOf(roots)]) {
+    try {
+      files.remove(path)
+      screen.print(`removed: ${path}`)
+    } catch (e: files.NotFound | files.Denied) {
+      left.push(e.path)
+    }
+  }
+  return left
+}
+
+function otherCommand(roots: installLayout.LayoutRoots): string uses files, shell {
+  const found = installPath.commandOnPath(roots)
+  if (found.state != "other") { return "" }
+  const at = files.realpath(found.resolved) catch { return "" }
+  const real = at.split("\\").join("/")
+  const text = files.part(at, 0, 65536) catch { return "" }
+  const line = real.includes("/Cellar/mercury/") ? "brew uninstall mercury"
+    : !real.includes("/mercury-tech-cli/") && !text.includes("mercury-tech-cli") ? ""
+    : real.includes("/.bun/") ? "bun remove -g mercury-tech-cli"
+    : "npm uninstall -g mercury-tech-cli"
+  return line == "" ? "" : `still there: ${found.resolved}. To remove it: ${line}`
+}
+
+function agreed(words: string[], question: string, yes: bool): int uses screen {
+  for (const line of words) {
+    screen.print(line)
+  }
+  if (yes) { return 0 }
+  if (!(screen.isTerminal("in") && screen.isTerminal("out"))) {
+    screen.error("No terminal to ask on: add --yes to remove this without the question.")
+    return 2
+  }
+  if (subcommands.askYes(question)) { return 0 }
+  screen.print("Nothing was removed.")
+  return 1
+}
+
+function openIn(homes: Home[]): string[] uses files, shell {
+  let open: string[] = []
+  for (const home of homes) {
+    for (const window of concourseWindowHold.openWindowsOf(home.path)) {
+      open.push(flowLaw.tildePath(window.folder))
+    }
+  }
+  return open
+}
+
+function goesQuiet(home: Home, signsOut: bool) uses files, shell {
+  if (signsOut && home.signIns.length > 0) { answerOf(home.path, ["auth", "logout"]) }
+  if (shell.alive(keeper.daemonPidIn(home.path))) { answerOf(home.path, ["daemon", "stop"]) }
+}
+
+function removeAll(roots: installLayout.LayoutRoots, yes: bool): int uses files, shell, screen, clock, network, random {
+  const inside = operatorCaller.callerInsideMercury()
+  if (inside != null) {
+    screen.error(`--all also removes your chats and your sign-ins: run it in a terminal of your own (${inside})`)
+    return 1
+  }
+  const members = profiles.familyHomes().filter(member => folders.exists(member.home))
+  const asks = members.find(member => member.own)
+  const second = asks == null || asks.id == 1 ? null : asks
+  const homes = members.filter(member => second == null || member.own).map(homeOf)
+  const open = openIn(homes)
+  if (open.length > 0) {
+    screen.error(`--all removes your chats: first close the Mercury window in ${strings.listed(open)}`)
+    return 1
+  }
+  const rows = homes.map(home => `  ${homeWords(home, [])}`)
+  const words = second == null ? ["This removes Mercury and all your data:", ...rows] : ["This removes one profile:", ...rows, "Mercury and your other profiles stay."]
+  const answer = agreed(words, second == null ? "Remove all of this? You cannot get it back." : "Remove this profile? You cannot get it back.", yes)
+  if (answer != 0) { return answer == 1 ? 0 : answer }
+  projectConsent.flushProjectConsent()
+  for (const home of homes) {
+    goesQuiet(home, true)
+  }
+  downDoor.leaves(record.familyDoorFolder())
+  if (second == null) {
+    return programGoes(roots, homes, true, [])
+  }
+  const struck = profiles.strike(roots, profiles.firstProfileHome(), second.id) catch (e: profiles.ProfileRefused) {
+    screen.error(e.reason)
+    return 1
+  }
+  for (const path of struck.gone) {
+    screen.print(`removed: ${path}`)
+  }
+  if (!cleared(second.home)) {
+    screen.error(`${second.home} could not be removed`)
+    return 1
+  }
+  screen.print(`removed: ${second.home}`)
+  return 0
+}
+
+function remove(roots: installLayout.LayoutRoots): int uses files, shell, screen, clock, network, random {
+  const homes = profiles.familyHomes().filter(member => folders.exists(member.home)).map(homeOf)
+  if (operatorCaller.callerInsideMercury() == null) {
+    for (const home of homes) {
+      goesQuiet(home, false)
+    }
+    downDoor.leaves(record.familyDoorFolder())
+  }
+  return programGoes(roots, homes, false, openIn(homes))
+}
+
+function programGoes(roots: installLayout.LayoutRoots, homes: Home[], all: bool, open: string[]): int uses files, shell, screen, clock {
+  const own = programFolders(roots, homes)
+  const freed = sizeWords([...own.map(each => each.path), ...(roots.isWindows && installLayout.ownsNative(roots) ? [installLayout.nativePath(roots)] : [])], [])
+  let left = commandsRemoved(roots)
+  if (roots.isWindows && installPath.leaveUserPath(roots)) { screen.print(`removed: ${roots.binDir} from your Path`) }
+  let held: string[] = []
+  for (const each of own) {
+    if (!cleared(each.path) && !cleared(each.path)) { held.push(each.path) }
+  }
+  if (takenWords(own) != "") { screen.print(`removed: ${takenWords(own)} (${freed})`) }
+  for (const home of homes) {
+    if (all && cleared(home.path)) {
+      screen.print(`removed: ${home.path}`)
+    } else if (all) {
+      held.push(home.path)
+    }
+    emptied(home.path)
+  }
+  for (const path of held) {
+    if (roots.isWindows) {
+      let env = shell.environ()
+      env.set("QUICKSILVER_REMOVED", path)
+      shell.detach(WHEN_WE_ARE_GONE, { cwd: filesPath.homedir(), env }) catch { left.push(path) }
+    } else {
+      left.push(path)
+    }
+  }
+  const stays = homes.filter(home => !all && folders.exists(home.path))
+  for (const home of stays) {
+    screen.print(`kept: ${homeWords(home, held)}`)
+  }
+  if (stays.length > 0) {
+    screen.print(`to remove ${stays.length == 1 ? "that" : "them"} also: ${removalLine(stays, roots.isWindows)}`)
+  }
+  if (!all && files.system() == "macos" && homes.some(home => home.signIns.length > 0)) {
+    screen.print("your sign-ins are in Keychain Access: search for Mercury-credentials")
+  }
+  if (open.length > 0) {
+    screen.print(`still open: the Mercury window in ${strings.listed(open)}. Close it.`)
+  }
+  for (const path of left) {
+    screen.error(`${path} could not be removed`)
+  }
+  const owner = packageOwner.owner(shell.program())
+  const other = owner == null ? otherCommand(roots) : `${packageOwner.manages(owner)} ${owner.removal}`
+  if (other != "") { screen.error(other) }
+  return left.length > 0 || owner != null ? 1 : 0
+}
+
+function removalLine(homes: Home[], windows: bool): string uses files, shell {
+  const named = homes.map(home => windows ? `'${home.path.split("'").join("''")}'` : flowLaw.tildePath(home.path).includes(" ") ? shellQuoting.posixSingleQuote(home.path) : flowLaw.tildePath(home.path))
+  return windows ? `Remove-Item -Recurse -Force ${named.join(", ")}` : `rm -rf ${named.join(" ")}`
+}

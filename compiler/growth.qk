@@ -2,9 +2,22 @@ type Place = { root: int, path: string }
 type Flow = { root: int, path: string, field: string, site: int }
 type Write = { to: int, value: Flow }
 type Scope = { fn: int, locals: Map<int, Flow[]>, writes: Write[], bounded: Place[], once: int, reads: Map<int, int> }
-type Effects = { known: Map<int, Write[]>, adds: Map<int, Flow[]>, cuts: Map<int, string[]>, calls: Map<int, int[]>, written: Map<int, int>, sites: Map<int, int>, renewed: Map<int, bool> }
+type Idle = { root: int, path: string, fn: int, site: int }
+type Effects = { known: Map<int, Write[]>, adds: Map<int, Flow[]>, cuts: Map<int, string[]>, calls: Map<int, int[]>, written: Map<int, int>, sites: Map<int, int>, idle: Idle[], late: bool, proof: initialvalues.Proof }
 
 function declare(mut t: schema.Tree): int {
+  if (syntax.eat(t, lex.TYPE)) {
+    const at = t.cursor
+    const decl = declparse.typeDecl(t)
+    if (t.error == "") {
+      if (t.nodes[decl].target != typekey.ALIAS || ast.typeDeclNullable(t, decl) || t.nodes[t.nodes[t.nodes[ast.typeDeclArms(t, decl)[0]].kids[1]].kids[0]].text != syntax.STRING) {
+        diag.bad(t, at, "write growing type Record = string for a file that grows")
+      } else {
+        t.recordPaths.set(decl, decl)
+      }
+    }
+    return decl
+  }
   let names: string[] = []
   if (syntax.eat(t, lex.LP)) {
     while (t.error == "") {
@@ -48,12 +61,18 @@ function declare(mut t: schema.Tree): int {
   return root
 }
 
-function check(t: schema.Tree, functions: int[]): string {
-  let effects: Effects = { known: new Map(), adds: new Map(), cuts: new Map(), calls: new Map(), written: new Map(), sites: new Map(), renewed: new Map() }
-  for (const fn of functions) {
-    if (!effects.known.has(fn)) { learn(t, effects, fn) }
+function check(t: schema.Tree, b: schema.Table): string {
+  const first: initialvalues.Proof = { skipped: new Map(), fixed: new Map() }
+  return assess(t, b, b.named, first, b.mains.length > 0 && t.verified.size == 0)
+}
+
+function assess(t: schema.Tree, b: schema.Table, live: Map<int, bool>, proof: initialvalues.Proof, refine: bool): string {
+  const whole = b.mains.length == 0
+  let effects: Effects = { known: new Map(), adds: new Map(), cuts: new Map(), calls: new Map(), written: new Map(), sites: new Map(), idle: [], late: false, proof: proof }
+  for (const fn of b.functions) {
+    if ((whole || live.has(fn)) && !effects.known.has(fn)) { learn(t, effects, fn) }
   }
-  let errors: string[] = []
+  let owed: Flow[] = []
   for (const root of t.roots) {
     if (t.nodes[root].tag != tag.MEMORY) { continue }
     const adds = effects.adds.get(root)
@@ -62,18 +81,160 @@ function check(t: schema.Tree, functions: int[]): string {
     const cuts: string[] = removed == null ? [] : removed
     for (const add of adds) {
       if (pruned(cuts, add.path) || registered(effects, add.site)) { continue }
-      if (add.path == "" && (effects.renewed.has(root) || retention.limit(t, root) > 0)) { continue }
-      const name = t.nodes[root].text
-      const full = name + add.path
+      if (add.path == "" && retention.limit(t, root) > 0) { continue }
       const stated = t.growing.get(root)
-      if (stated != null && stated.indexOf(full) >= 0) { continue }
-      const allow = full == name ? `growing with messages let ${name}` : `growing(${full}) with messages let ${name}`
-      const at = diag.where(t, t.nodes[add.site].tok)
-      const fix = `session collection ${full} only grows (add at ${at}): bound its size before adding, evict old entries, or write ${allow} for intentional session growth`
-      errors.push(diag.at(t, t.nodes[root].tok, fix))
+      if (stated != null && stated.indexOf(t.nodes[root].text + add.path) >= 0) { continue }
+      owed.push(add)
     }
   }
+  if (owed.length > 0 && refine) {
+    const known = initialvalues.prove(t, b)
+    if (known.skipped.size > 0 || known.fixed.size > 0) { return assess(t, b, reachable(t, b, known.skipped), known, false) }
+  }
+  if (owed.length > 0 && !whole) {
+    effects.late = true
+    for (const fn of b.functions) {
+      if (!effects.known.has(fn)) { learn(t, effects, fn) }
+    }
+  }
+  let errors: string[] = []
+  for (const add of owed) {
+    const root = add.root
+    const name = t.nodes[root].text
+    const full = name + add.path
+    const allow = full == name ? `growing with messages let ${name}` : `growing(${full}) with messages let ${name}`
+    const at = diag.where(t, t.nodes[add.site].tok)
+    let unused: Idle[] = []
+    for (const cut of effects.idle) {
+      if (cut.root != root || !inside(add.path, cut.path)) { continue }
+      let named = false
+      for (const each of unused) {
+        if (each.fn == cut.fn) { named = true }
+      }
+      if (!named) { unused.push(cut) }
+    }
+    if (unused.length == 0) {
+      const fix = `session collection ${full} only grows (add at ${at}): bound its size before adding, evict old entries, or write ${allow} for intentional session growth`
+      errors.push(diag.at(t, t.nodes[root].tok, fix))
+      continue
+    }
+    const callers = calling(t, b)
+    let cutters: string[] = []
+    let places: string[] = []
+    for (const cut of unused) {
+      const top = uncalled(callers, cut.fn)
+      const own = t.nodes[cut.fn].text
+      cutters.push(top == cut.fn ? `${own}, which nothing calls` : top < 0 ? `${own}, which nothing that main reaches calls` : `${own}, which runs only from code that nothing calls, as ${t.nodes[top].text}`)
+      places.push(diag.where(t, t.nodes[cut.site].tok))
+    }
+    const form = t.forms[t.nodes[root].ty]
+    const keep = full != name ? "bound its size before adding" : form == typekey.MAP ? `write cache(64) let ${name} to keep 64 keys` : form == typekey.LIST ? `write ring(64) let ${name} to keep its newest 64 items` : "bound its size before adding"
+    const fix = `session collection ${full} is cut only by ${cutters.join(" and by ")} (cut at ${places.join(", ")}; add at ${at}): call ${t.nodes[unused[0].fn].text} where an entry ends, ${keep}, or write ${allow} for intentional session growth`
+    errors.push(diag.at(t, t.nodes[root].tok, fix))
+  }
   return errors.join("\n")
+}
+
+function reached(t: schema.Tree, b: schema.Table): Map<int, bool> {
+  return reachable(t, b, null)
+}
+
+function reachable(t: schema.Tree, b: schema.Table, skipped: Map<int, bool> | null): Map<int, bool> {
+  let live: Map<int, bool> = new Map()
+  if (b.mains.length == 0) { return live }
+  let queue: int[] = [b.mains[0]]
+  live.set(b.mains[0], true)
+  for (let at = 0; at < queue.length; at += 1) {
+    references(t, b, queue[at], live, queue, skipped)
+  }
+  return live
+}
+
+function named(t: schema.Tree, b: schema.Table, id: int, mut live: Map<int, bool>, mut queue: int[]) {
+  references(t, b, id, live, queue, null)
+}
+
+function references(t: schema.Tree, b: schema.Table, id: int, mut live: Map<int, bool>, mut queue: int[], skipped: Map<int, bool> | null) {
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag != tag.FN) {
+    if (kids.length > 1) { follow(t, b, kids[1], live, queue, skipped) }
+    return
+  }
+  for (let k = 3; k < kids.length; k += 1) { follow(t, b, kids[k], live, queue, skipped) }
+}
+
+function follow(t: schema.Tree, b: schema.Table, id: int, mut live: Map<int, bool>, mut queue: int[], skipped: Map<int, bool> | null) {
+  if (id < 0 || skipped != null && skipped.has(id)) { return }
+  const kind = t.nodes[id].tag
+  if (kind == tag.FN || kind == tag.GENERIC) { return }
+  const ref = t.nodes[id].ref
+  if (ref >= 0 && ref < t.nodes.length && kind != tag.PARAMS && !live.has(ref)) {
+    const to = t.nodes[ref].tag
+    if (to == tag.FN || to == tag.GLOBAL || to == tag.MEMORY) {
+      live.set(ref, true)
+      queue.push(ref)
+    }
+  }
+  if (kind == tag.FOR_OF && t.nodes[id].target != "") {
+    const stop = bindings.found(b, t.nodes[id].target)
+    if (stop >= 0 && t.nodes[stop].tag == tag.FN && !live.has(stop)) {
+      live.set(stop, true)
+      queue.push(stop)
+    }
+  }
+  for (const kid of t.nodes[id].kids) { follow(t, b, kid, live, queue, skipped) }
+}
+
+function calling(t: schema.Tree, b: schema.Table): Map<int, int[]> {
+  let callers: Map<int, int[]> = new Map()
+  let through: Map<int, int[]> = new Map()
+  for (const root of t.roots) {
+    const kind = t.nodes[root].tag
+    if (kind != tag.FN && kind != tag.GLOBAL && kind != tag.MEMORY) { continue }
+    let seen: Map<int, bool> = new Map()
+    let found: int[] = []
+    named(t, b, root, seen, found)
+    if (kind != tag.FN) {
+      through.set(root, found)
+      continue
+    }
+    for (const each of found) {
+      if (each == root) { continue }
+      const prior = callers.get(each)
+      let held: int[] = prior == null ? [] : prior
+      if (held.indexOf(root) < 0) {
+        held.push(root)
+        callers.set(each, held)
+      }
+    }
+  }
+  for (const value of through.keys()) {
+    const readers = callers.get(value)
+    const reached = through.get(value)
+    if (readers == null || reached == null) { continue }
+    for (const each of reached) {
+      if (t.nodes[each].tag != tag.FN) { continue }
+      const prior = callers.get(each)
+      let held: int[] = prior == null ? [] : prior
+      for (const reader of readers) {
+        if (reader != each && held.indexOf(reader) < 0) { held.push(reader) }
+      }
+      callers.set(each, held)
+    }
+  }
+  return callers
+}
+
+function uncalled(callers: Map<int, int[]>, fn: int): int {
+  let seen: int[] = [fn]
+  for (let at = 0; at < seen.length; at += 1) {
+    const above = callers.get(seen[at])
+    if (above == null) { return seen[at] }
+    for (const each of above) {
+      if (seen.indexOf(each) < 0) { seen.push(each) }
+    }
+  }
+  return -1
 }
 
 function registered(effects: Effects, site: int): bool {
@@ -172,8 +333,12 @@ function change(values: Flow[], site: int): Flow[] {
   return changed
 }
 
-function remember(mut effects: Effects, value: Flow) {
+function remember(mut effects: Effects, value: Flow, fn: int) {
   const root = value.root
+  if (effects.late) {
+    if (value.site < 0) { effects.idle.push({ root: root, path: value.path, fn: fn, site: 0 - value.site }) }
+    return
+  }
   if (value.site < 0) {
     const prev = effects.cuts.get(root)
     let cuts: string[] = prev == null ? [] : prev
@@ -199,7 +364,7 @@ function store(t: schema.Tree, mut effects: Effects, mut scope: Scope, to: Place
     const value: Flow = to.path == "" ? v : { root: v.root, path: v.path, field: to.path + v.field, site: v.site }
     if (value.site > 0 && limited(scope.bounded, to.root, value.field)) { continue }
     if (kind == tag.MEMORY && value.root == to.root && value.path == value.field) {
-      remember(effects, value)
+      remember(effects, value, scope.fn)
     } else if (kind == tag.LET_DECL || kind == tag.CONST_DECL) {
       const prev = scope.locals.get(to.root)
       let held: Flow[] = prev == null ? [] : prev
@@ -289,7 +454,6 @@ function snapshot(t: schema.Tree, mut effects: Effects, mut scope: Scope, fn: in
   const record = freshRecord(t, args[value])
   if (record < 0) { return }
   reset(t, effects, scope, { root: root, path: "[]" }, record)
-  effects.renewed.set(root, true)
 }
 
 function applied(t: schema.Tree, mut effects: Effects, mut scope: Scope, id: int, fn: int): Flow[] {
@@ -325,6 +489,11 @@ function applied(t: schema.Tree, mut effects: Effects, mut scope: Scope, id: int
     }
   }
   return result
+}
+
+function finiteKeys(t: schema.Tree, receiver: int): bool {
+  const key = typekey.key(t, typekey.base(t, t.nodes[receiver].ty))
+  return key >= 0 && key != typekey.STRING && t.plains[key] == typekey.STRING
 }
 
 function literal(t: schema.Tree, id: int): bool {
@@ -381,7 +550,7 @@ function call(t: schema.Tree, mut effects: Effects, mut scope: Scope, id: int): 
         }
       }
     }
-    if (op != builtin.SET || !literal(t, kids[1])) { mutation(t, effects, scope, target, op == builtin.POP || op == builtin.DELETE ? -id : id) }
+    if (op != builtin.SET || !literal(t, kids[1]) && !finiteKeys(t, receiver) && !effects.proof.fixed.has(id)) { mutation(t, effects, scope, target, op == builtin.POP || op == builtin.DELETE ? -id : id) }
     if (op == builtin.SET) {
       const cell: Place = { root: target.root, path: target.path + "[]" }
       if (t.nodes[kids[2]].tag == tag.RECORD_LIT) { reset(t, effects, scope, cell, kids[2]) }
@@ -427,11 +596,23 @@ function reset(t: schema.Tree, mut effects: Effects, mut scope: Scope, target: P
   resetValue(t, effects, scope, target, id, [])
 }
 
+function listed(t: schema.Tree, id: int): bool {
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.CALL && kids.length == 2 && t.nodes[kids[0]].tag == tag.MEMBER && (t.nodes[kids[0]].text == "gathered" || t.nodes[kids[0]].text == "mapped")) {
+    return listed(t, kids[1])
+  }
+  if (t.nodes[id].tag != tag.LIST_LIT) { return false }
+  for (const item of kids) {
+    if (t.nodes[item].tag == tag.ENTRY) { return false }
+  }
+  return true
+}
+
 function resetValue(t: schema.Tree, mut effects: Effects, mut scope: Scope, target: Place, id: int, path: int[]) {
   if (id < 0 || target.root < 0) { return }
   const kind = t.nodes[id].tag
   const kids = t.nodes[id].kids
-  if (kind == tag.NONE_LIT || kind == tag.MAP_LIT || kind == tag.LIST_LIT && kids.length == 0) {
+  if (kind == tag.NONE_LIT || kind == tag.MAP_LIT || listed(t, id)) {
     mutation(t, effects, scope, target, -id)
     return
   }
@@ -463,7 +644,7 @@ function resetValue(t: schema.Tree, mut effects: Effects, mut scope: Scope, targ
 }
 
 function visit(t: schema.Tree, mut effects: Effects, mut scope: Scope, id: int): Flow[] {
-  if (id < 0) { return [] }
+  if (id < 0 || effects.proof.skipped.size > 0 && effects.proof.skipped.has(id)) { return [] }
   const kind = t.nodes[id].tag
   if (kind == tag.NAME) { return routes(t, scope, t.nodes[id].ref) }
   const kids = t.nodes[id].kids

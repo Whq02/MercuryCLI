@@ -1,0 +1,118 @@
+const PACK = 16
+
+type Mark = { id: string, agent: string, at: int, mirror: bool, result: bool, kind: string, key: int, thread: int }
+type Ask = { seq: int, agent: string, eventId: string, threadId: string }
+type Older = { packs: string[], marks: Mark[], asks: Ask[] }
+
+function markOf(event: boardStore.Event): Mark {
+  return { id: event.eventId, agent: event.agent, at: event.at, mirror: event.mirror, result: event.authorRole == "peer" && event.post.kind == "result", kind: event.post.lifecycle.kind, key: hash.djb2Hash(event.post.clientOpId), thread: hash.djb2Hash(event.threadId) }
+}
+
+function askOf(event: boardStore.Event): Ask {
+  return { seq: event.seq, agent: event.agent, eventId: event.eventId, threadId: event.threadId }
+}
+
+function packedIn(b: boardStore.Board): int {
+  return b.older?.marks.length ?? 0
+}
+
+function count(b: boardStore.Board): int {
+  return packedIn(b) + b.events.length
+}
+
+function markAt(b: boardStore.Board, place: int): Mark {
+  const older = b.older
+  return older != null && place < older.marks.length ? older.marks[place] : markOf(b.events[place - packedIn(b)])
+}
+
+function opened(pack: string): string {
+  const text = zstd.decompress(pack) catch { "[]" }
+  return text
+}
+
+function eventsAt(b: boardStore.Board, places: int[]): boardStore.Event[] {
+  const older = b.older
+  const packed = packedIn(b)
+  let found: boardStore.Event[] = []
+  let open = -1
+  let events: boardStore.Event[] = []
+  for (const place of places) {
+    if (older == null || place >= packed) {
+      found.push(b.events[place - packed])
+      continue
+    }
+    if (place / PACK != open) {
+      open = place / PACK
+      events = json.parse(opened(older.packs[open])) catch { [] }
+    }
+    found.push(events[place % PACK])
+  }
+  return found
+}
+
+function eventAt(b: boardStore.Board, place: int): boardStore.Event | null {
+  return place < 0 || place >= count(b) ? null : eventsAt(b, [place])[0]
+}
+
+function eventsFrom(b: boardStore.Board, start: int): boardStore.Event[] {
+  let places: int[] = []
+  for (let place = start; place < count(b); place += 1) {
+    places.push(place)
+  }
+  return eventsAt(b, places)
+}
+
+function starts(first: int, end: int): int[] {
+  let found: int[] = []
+  for (let at = first; end - at >= 2 * PACK; at += PACK) {
+    found.push(at)
+  }
+  return found
+}
+
+function packedFrom(events: boardStore.Event[], start: int): string {
+  return zstd.compress(json.stringify(events.slice(start, start + PACK)))
+}
+
+function pack(mut b: boardStore.Board) {
+  const events = b.events
+  const due = starts(0, events.length)
+  if (due.length == 0) {
+    return
+  }
+  let packs: string[] = []
+  for (const start of due) {
+    packs.push(arena packedFrom(events, start))
+  }
+  const moving = events.slice(0, due.length * PACK)
+  let older: Older = b.older ?? { packs: [], marks: [], asks: [] }
+  const asks = older.asks.concat(moving.filter(event => boardStore.asksLead(event)).map(event => askOf(event)))
+  older.asks = asks.filter(ask => !moving.some(later => later.seq > ask.seq && boardStore.answers(later, ask)))
+  older.packs = older.packs.concat(packs)
+  older.marks = older.marks.concat(moving.map(event => markOf(event)))
+  b.older = older
+  b.events = events.slice(moving.length)
+}
+
+function listed(gap: string, pack: string): string {
+  const events = opened(pack)
+  return `${gap}${events.slice(1, events.length - 1)}`
+}
+
+function written(b: boardStore.Board, base: string | null): string {
+  const whole: boardStore.Board = { ...b, base, older: null, events: [] }
+  const text = json.stringify(whole)
+  const list = "\"events\":["
+  const at = text.indexOf(list) + list.length
+  const packs = b.older?.packs ?? []
+  const gap = ","
+  let parts: string[] = []
+  for (const pack of packs) {
+    parts.push(arena listed(gap, pack))
+  }
+  if (b.events.length > 0) {
+    const events = json.stringify(b.events)
+    parts.push(`${gap}${events.slice(1, events.length - 1)}`)
+  }
+  return `${text.slice(0, at)}${parts.join("").slice(gap.length)}${text.slice(at)}`
+}

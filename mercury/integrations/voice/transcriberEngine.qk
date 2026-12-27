@@ -58,7 +58,7 @@ door function listened(recorder: Recorder, held: string): Heard uses shell {
   return lines(recorder, got)
 }
 
-door function discard(recorder: Recorder) uses shell {
+door function discard(recorder: Recorder) uses shell, clock {
   shell.write(recorder.child, listen.DISCARD) catch (e: shell.Closed) {
     shell.stop(recorder.child)
     return
@@ -66,14 +66,18 @@ door function discard(recorder: Recorder) uses shell {
   park({ ...recorder, stale: recorder.stale + 1 })
 }
 
-door function warm(local: transcribe.LocalTranscriberRead) uses files, shell {
+door function warm(local: transcribe.LocalTranscriberRead) uses files, shell, clock {
   if (local.state != "ok") { return }
   const parked = readyRecorder
   if (parked != null && parked.path == local.path) { return }
   if (parked != null) { shell.stop(parked.child) }
   readyRecorder = null
   recorderEpoch += 1
-  readyRecorder = launchRecorder(local.path, recorderEpoch) catch (e: transcribe.TranscribeError) { null }
+  const ready = launchRecorder(local.path, recorderEpoch) catch (e: transcribe.TranscribeError) {
+    return
+  }
+  readyRecorder = ready
+  restingHelpers.parked("transcriber", ready.child, () => rested())
 }
 
 door function acquire(path: string): Recorder uses files, shell fails transcribe.TranscribeError {
@@ -87,12 +91,22 @@ door function acquire(path: string): Recorder uses files, shell fails transcribe
   return launchRecorder(path, recorderEpoch)
 }
 
-door function park(recorder: Recorder) uses shell {
-  if (recorder.epoch != recorderEpoch || readyRecorder != null) {
+door function park(recorder: Recorder) uses shell, clock {
+  if (recorder.epoch != recorderEpoch || readyRecorder != null || !restingHelpers.parked("transcriber", recorder.child, () => rested())) {
     shell.stop(recorder.child)
   } else {
     readyRecorder = recorder
   }
+}
+
+door function rested(): bool uses shell {
+  const parked = readyRecorder
+  readyRecorder = null
+  if (parked == null) {
+    return false
+  }
+  shell.stop(parked.child)
+  return true
 }
 
 door function release() uses shell {

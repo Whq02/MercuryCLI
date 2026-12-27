@@ -1,7 +1,3 @@
-function plural(count: int, word: string): string {
-  return count == 1 ? word : `${word}s`
-}
-
 function fileStats(tok: mercuryTokens.Tokens, file: useDiffData.DiffFile, selected: bool): string {
   const ink = (text: string, tone: int | null, bold: bool, italic: bool, dim: bool): string => style.paint(text, { ...(tone == null ? style.plain() : color.ink(tone)), bold, italic, dim: dim && !selected, inverse: selected })
   if (file.isUntracked) {
@@ -37,7 +33,7 @@ function DiffFileList(tok: mercuryTokens.Tokens, files: useDiffData.DiffFile[], 
   const maxPathWidth = max(20, listWidth - 16 - 3 - 4)
   let rows: string[] = []
   if (win.above > 0) {
-    rows.push(color.paint(` \u{2191} ${win.above} more ${plural(win.above, "file")}`, tok.textMuted))
+    rows.push(color.paint(` \u{2191} ${win.above} more ${numerals.noun(win.above, "file")}`, tok.textMuted))
   }
   for (let i = win.start; i < win.end; i += 1) {
     const file = files[i]
@@ -47,7 +43,7 @@ function DiffFileList(tok: mercuryTokens.Tokens, files: useDiffData.DiffFile[], 
     rows.push(popupList.row(name + glyphs.padTo("", max(1, rowWidth - wrap.width(name) - wrap.width(stats))) + stats, i, rowWidth))
   }
   if (win.below > 0) {
-    rows.push(color.paint(` \u{2193} ${win.below} more ${plural(win.below, "file")}`, tok.textMuted))
+    rows.push(color.paint(` \u{2193} ${win.below} more ${numerals.noun(win.below, "file")}`, tok.textMuted))
   }
   return rows
 }

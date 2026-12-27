@@ -59,23 +59,9 @@ function resetCycle() {
   setCycle({ legacyDone: false, legacyErrors: 0 })
 }
 
-function runLifecycleVerbOpportunity(verb: string) uses files, shell, clock, random, screen {
-  if (isLastCleanupSentinelFresh()) {
-    return
-  }
-  const outcome = runCleanupCycleStep(1200)
-  if (outcome == "cycle-complete") {
-    stampSentinel()
-    resetCycle()
-    debugLog.logForDebugging(`[housekeeping] cleanup cycle completed on the ${verb} verb \u{2014} sentinel advanced`, "debug")
-  } else if (outcome == "cycle-failed") {
-    resetCycle()
-    debugLog.logForDebugging(`[housekeeping] cleanup cycle on the ${verb} verb finished with failures \u{2014} sentinel withheld`, "debug")
-  }
-}
-
 function cleanupLoop(): int uses files, shell, clock, random, screen {
   clock.sleep(STALE_CLEANUP_CATCHUP_DELAY_MS)
+  worktree.noteLanesHere()
   while (true) {
     retentionRule.noteDayOfUse()
     if (processState.getIsInteractive() && processState.getLastInteractionTime() > clock.now() - 60000) {

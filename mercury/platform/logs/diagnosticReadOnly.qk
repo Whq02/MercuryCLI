@@ -7,6 +7,11 @@ door function beginReadOnlyDiagnostic(only: string | null) {
   onlyCheck = only
 }
 
+door function endReadOnlyDiagnostic() {
+  readOnlyDiagnostic = false
+  onlyCheck = null
+}
+
 door function diagnosticAsksFor(checkId: string): bool {
   return onlyCheck == null || onlyCheck == checkId
 }

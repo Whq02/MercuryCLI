@@ -55,7 +55,7 @@ door function admit(target: route.Target, now: int): compatChatCallModel.Admitte
       jobs.kept(spawn readBehind(now))
     }
   }
-  return { refusal: "", kind: "", target: { ...target, model: verdict.model }, notes }
+  return { refusal: "", kind: "", target: { ...target, model: verdict.model, variant: factsCapabilities.modelReceivesImageBlocks(devinPins.devinQualifiedId(verdict.model)) ? "" : "noimage" }, notes }
 }
 
 function prepared(target: route.Target, request: dialog.Request): dialog.Request uses shell, random {

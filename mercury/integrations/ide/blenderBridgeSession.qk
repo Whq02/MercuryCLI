@@ -36,7 +36,7 @@ function probeBridgeState(): BridgeState uses files, shell, network, clock, rand
 function shownResult(op: string, r: blenderProtocol.BridgeResult): string {
   const error = r.error
   if (r.ok || error == null) {
-    return json.stringify(r.result).slice(0, 800)
+    return utf8.slice(json.stringify(r.result), 0, 800)
   }
   return `${op} failed: [${error.code}] ${error.message}${error.hint != "" ? ` (${error.hint})` : ""}`
 }

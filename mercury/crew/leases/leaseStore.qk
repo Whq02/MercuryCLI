@@ -4,13 +4,13 @@ type ProjectLeaseListing = { total: int, holders: LeaseHolderSummary[], leases?:
 
 type TakeResult = { ok: bool, held: int, under: string, leases: leaseDb.ProjectLease[], generation: int, conflict?: leaseDb.ProjectLease, message: string }
 
-type ReleaseResult = { released: int, paths: string[] }
+type ReleaseResult = { released: int }
 
-type TransferResult = { ok: bool, paths: string[], from: leaseHolders.LeaseHolder, to: leaseHolders.LeaseHolder, generation: int, message: string }
+type TransferResult = { ok: bool, paths: string[], to: leaseHolders.LeaseHolder, generation: int, message: string }
 
-type LaunchLeaseGrant = { ok: bool, strict: bool, leases: leaseDb.ProjectLease[], message: string, conflict?: leaseDb.ProjectLease }
+type LaunchLeaseGrant = { ok: bool, message: string }
 
-type LaneLifetime = { ended: bool, running: bool, strict: bool, untilSettled: bool, run: int }
+type LaneLifetime = { agentId: string, ended: bool, running: bool, strict: bool, lane: string, run: int }
 
 type Owned = { key: string, route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseHolder, since: int, heard: string[] }
 
@@ -36,12 +36,16 @@ door function setLifetime(key: string, lifetime: LaneLifetime) {
   lifetimes.set(key, lifetime)
 }
 
-door function leasesGranted(key: string, strict: bool, untilSettled: bool) {
+door function leasesGranted(key: string, strict: bool, lane: string) {
   const held = lifetimes.get(key)
   if (held == null) {
     return
   }
-  lifetimes.set(key, { ...held, strict, untilSettled })
+  lifetimes.set(key, { ...held, strict, lane })
+}
+
+door function finishedIn(lane: string): string | null {
+  return lifetimes.values().find(lifetime => lifetime.lane == lane && !lifetime.running && !lifetime.ended)?.agentId
 }
 
 door function nextRun(): int {
@@ -113,8 +117,9 @@ door function forgetEndedLifetimes() {
   }
 }
 
-function leaseHolderEndedHere(root: string, holder: leaseHolders.LeaseHolder): bool {
-  return endedHere(leaseHolders.holderKey(root, holder)) || lifetimeOf(leaseHolders.crewmateKey(holder))?.ended == true
+function leaseHolderEndedHere(root: string, holder: leaseHolders.LeaseHolder): bool uses files {
+  const lane = laneLeftBy(holder)
+  return endedHere(leaseHolders.holderKey(root, holder)) || lifetimeOf(leaseHolders.crewmateKey(holder))?.ended == true || (lane != null && !leaseRoutes.isDirectoryOnDisk(lane))
 }
 
 function leaseHolderStrictHere(holder: leaseHolders.LeaseHolder): bool {
@@ -129,20 +134,16 @@ function leaseHolderHears(root: string, holder: leaseHolders.LeaseHolder, notice
   return hear(leaseHolders.holderKey(root, holder), notice)
 }
 
-function leaseHolderIdleHere(holder: leaseHolders.LeaseHolder): bool {
+function laneLeftBy(holder: leaseHolders.LeaseHolder): string | null {
   const lifetime = lifetimeOf(leaseHolders.crewmateKey(holder))
-  return lifetime != null && !lifetime.running && !lifetime.ended
-}
-
-function byPath(leases: leaseDb.ProjectLease[]): leaseDb.ProjectLease[] {
-  return leaseDb.byPath(leases)
+  return lifetime == null || lifetime.running || lifetime.ended ? null : lifetime.lane
 }
 
 function sameLeases(a: leaseDb.Store, b: leaseDb.Store): bool {
   return json.stringify(a.leases) == json.stringify(b.leases) && json.stringify(a.notices) == json.stringify(b.notices)
 }
 
-function changedUnderLock<D, F>(route: leaseRoutes.StoreRoute, change: (store: leaseDb.Store) => leaseDb.Store uses D fails F): int uses files, shell, clock, D fails F | leaseDb.StoreFault {
+function changedUnderLock<D, F>(route: leaseRoutes.StoreRoute, change: (store: leaseDb.Store) => leaseDb.Store uses D fails F): int uses files, shell, clock, random, screen, D fails F | leaseDb.StoreFault {
   const before = leaseDb.readStore(route.file)
   let verdicts: Map<string, bool> = new Map()
   let live: leaseDb.ProjectLease[] = []
@@ -164,23 +165,17 @@ function changedUnderLock<D, F>(route: leaseRoutes.StoreRoute, change: (store: l
   }
   const generation = before.generation + 1
   leaseDb.writeStore(route.file, { ...after, generation })
+  keepForExit(before, after, self)
   return generation
 }
 
-function hiddenFromGit(route: leaseRoutes.StoreRoute) uses files {
-  if (!route.git) {
-    return
-  }
-  gitFilesystem.excludeFromGit(route.root, leaseKeys.LEASE_STORAGE_NAMES.map(name => `/${projectConfig.MERCURY_PROJECT_DIR}/${name}`))
-}
-
-function inStore<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (store: leaseDb.Store) => leaseDb.Store uses D fails F): int uses files, shell, clock, random, D fails F | leaseDb.StoreFault {
+function inStore<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (store: leaseDb.Store) => leaseDb.Store uses D fails F): int uses files, shell, clock, random, screen, D fails F | leaseDb.StoreFault {
   if (!leaseDb.checkedLeaseStorage(route.file, false)) {
     if (!create) {
       return -1
     }
     leaseDb.checkedLeaseStorage(route.file, true)
-    hiddenFromGit(route)
+    projectLocalPaths.hideOwnFiles(route.root)
   }
   const until = clock.awake() + STORE_WRITE_WAIT_MS
   while (true) {
@@ -202,8 +197,8 @@ function inStore<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (sto
   return -1
 }
 
-function tellTheLead(words: string) uses clock {
-  commandQueue.enqueuePendingNotification({ value: systemNotice.reminder(text.wrapInSystemReminder(words)), priority: "next", isMeta: true }, clock.now())
+function tellTheLead(words: string) uses files, shell, screen, clock, random {
+  commandQueue.takes({ value: systemNotice.reminder(text.wrapInSystemReminder(words)), ride: "wakes", priority: "next", hidden: true }, clock.now())
 }
 
 function transaction<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (store: leaseDb.Store) => leaseDb.Store uses D fails F): int uses files, shell, clock, random, screen, D fails F | LeaseError {
@@ -226,14 +221,13 @@ function transaction<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: 
   }
 }
 
-function releaseHeldBy(route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseHolder): int uses files, shell, clock, random, screen fails LeaseError {
-  let count = 0
+function releaseHeldBy(route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseHolder): leaseDb.ProjectLease[] uses files, shell, clock, random, screen fails LeaseError {
+  let released: leaseDb.ProjectLease[] = []
   transaction(route, false, store => {
-    const kept = store.leases.filter(lease => !leaseDb.holds(lease, holder))
-    count = store.leases.length - kept.length
-    return { ...store, leases: kept }
+    released = store.leases.filter(lease => leaseDb.holds(lease, holder))
+    return { ...store, leases: store.leases.filter(lease => !leaseDb.holds(lease, holder)) }
   })
-  return count
+  return released
 }
 
 function releaseEverywhere(holder: leaseHolders.LeaseHolder, what: string) uses files, shell, clock, random, screen {
@@ -250,20 +244,127 @@ function releaseEverywhere(holder: leaseHolders.LeaseHolder, what: string) uses 
   }
 }
 
+type Ended = { path: string, agent: string }
+
+function endedPath(record: string): string {
+  return `${record}.leases-ended.json`
+}
+
+function endingWith(store: leaseDb.Store, session: string, pid: int): Ended[] {
+  return store.leases.filter(lease => lease.holder.sessionId == session && lease.holder.pid == pid).map(lease => ({ path: lease.path, agent: lease.holder.seat ?? lease.holder.agentId }))
+}
+
+function keepForExit(before: leaseDb.Store, after: leaseDb.Store, pid: int) uses files, shell, clock, random, screen {
+  const record = crew.attached()
+  if (closed() || record == "") {
+    return
+  }
+  const session = transcriptsPaths.sessionIdOf(record)
+  if (session == null) {
+    return
+  }
+  const old = endingWith(before, session, pid)
+  const now = endingWith(after, session, pid)
+  if (old != now) {
+    saveEnded(record, now, old)
+  }
+}
+
+function saveEnded(record: string, now: Ended[], old?: Ended[]) uses files, shell, clock, random, screen {
+  const next = json.stringify(now)
+  files.update(endedPath(record), raw => {
+    if (old == null || raw == null || raw == json.stringify(old)) {
+      return raw == next ? null : next
+    }
+    const prior = json.parse<Ended[]>(raw) catch { return next }
+    let removed: Map<string, int> = new Map()
+    for (const one of old) {
+      const key = json.stringify(one)
+      removed.set(key, (removed.get(key) ?? 0) + 1)
+    }
+    let kept: Ended[] = []
+    for (const one of prior) {
+      const key = json.stringify(one)
+      const count = removed.get(key) ?? 0
+      if (count > 0) {
+        removed.set(key, count - 1)
+      } else {
+        kept.push(one)
+      }
+    }
+    return json.stringify(kept.concat(now))
+  }, 0o600) catch (e) {
+    debugLog.logForDebugging(`project lease cleanup could not keep the ended leases of ${record}: ${e}`, "debug")
+  }
+}
+
 function releaseAtExit() uses files, shell, clock, random, screen {
   close()
+  let ended: Ended[] = []
   for (const entry of ownedNow()) {
     try {
-      releaseHeldBy(entry.route, entry.holder)
+      for (const lease of releaseHeldBy(entry.route, entry.holder)) {
+        ended.push({ path: lease.path, agent: entry.holder.seat ?? entry.holder.agentId })
+      }
     } catch (e: LeaseError) {
       debugLog.logForDebugging(`project lease cleanup could not release ${entry.route.root} at exit: ${e.words}`, "debug")
     }
   }
+  const record = crew.attached()
+  if (ended.length > 0 && record != "") {
+    saveEnded(record, ended)
+  }
 }
 
-function remember(route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseHolder) uses shell, clock {
-  if (holder.pid != shell.self()) {
+function endedBefore(record: string, continued: leaseDb.ProjectLease[]) uses files, shell, screen, clock, random {
+  const bytes = files.read(endedPath(record)) catch { return }
+  try {
+    files.remove(endedPath(record))
+  } catch (e: NotFound) {
     return
+  } catch (e: Denied) {
+    debugLog.logForDebugging(`project leases: ${endedPath(record)} could not be removed (${e})`, "warn")
+  }
+  const ended = json.parse<Ended[]>(bytes) catch { return }
+  const lost = ended.filter(one => !continued.some(lease => lease.path == one.path))
+  if (lost.length == 0) {
+    return
+  }
+  const named = lost.map(one => `${one.path} (${one.agent})`).join(", ")
+  commandQueue.takes({ value: systemNotice.reminder(text.wrapInSystemReminder(`File leases ended when the process of this chat ended: ${named}. No agent holds these files now. If a lease is necessary, take it again.`)), ride: "quiet", priority: "next", hidden: true }, clock.now())
+}
+
+function cameAlong(projectRoot: string, kept: leaseDb.ProjectLease[]) uses files, shell, clock, random, screen {
+  let lost: string[] = []
+  try {
+    const route = primary(projectRoot)
+    transaction(route, true, store => {
+      let leases = store.leases
+      for (const lease of kept) {
+        const now = leaseHolders.projectLeaseHolder(lease.holder.agentId)
+        const holder = lease.holder.seat == null ? now : { ...now, seat: lease.holder.seat }
+        leases = leases.filter(each => each.path != lease.path || each.holder.sessionId != holder.sessionId || each.holder.agentId != holder.agentId)
+        const conflict = leaseDb.firstConflict({ ...store, leases }, [lease.path], holder)
+        if (conflict != null) {
+          lost.push(conflict.message)
+          continue
+        }
+        remember(route, holder)
+        leases.push({ ...lease, holder })
+      }
+      return { ...store, leases }
+    })
+  } catch (e: LeaseError) {
+    lost.push(e.words)
+  }
+  if (lost.length > 0) {
+    tellTheLead(`A lease did not continue in the new version of Mercury: ${lost.join("; ")}.`)
+  }
+}
+
+function remember(route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseHolder): bool uses shell, clock {
+  if (holder.pid != shell.self()) {
+    return false
   }
   const key = leaseHolders.holderKey(route.root, holder)
   const known = ownedAt(key)
@@ -277,6 +378,7 @@ function remember(route: leaseRoutes.StoreRoute, holder: leaseHolders.LeaseHolde
       }
     })
   }
+  return known == null
 }
 
 function emptyHanded(store: leaseDb.Store, route: leaseRoutes.StoreRoute, among: (holder: leaseHolders.LeaseHolder) => bool): string[] {
@@ -293,7 +395,7 @@ function summaries(leases: leaseDb.ProjectLease[]): LeaseHolderSummary[] {
   let rows: LeaseHolderSummary[] = []
   let firsts: string[] = []
   let lasts: string[] = []
-  for (const lease of byPath(leases)) {
+  for (const lease of leaseDb.byPath(leases)) {
     let at = -1
     for (let i = 0; i < rows.length && at < 0; i += 1) {
       const row = rows[i].holder
@@ -302,9 +404,7 @@ function summaries(leases: leaseDb.ProjectLease[]): LeaseHolderSummary[] {
       }
     }
     if (at < 0) {
-      const bare: leaseHolders.LeaseHolder = { sessionId: lease.holder.sessionId, agentId: lease.holder.agentId, pid: lease.holder.pid }
-      const start = lease.holder.procStart
-      rows.push({ holder: start == null ? bare : { ...bare, procStart: start }, count: 1, under: "" })
+      rows.push({ holder: { ...lease.holder, seat: null }, count: 1, under: "" })
       firsts.push(lease.path)
       lasts.push(lease.path)
     } else {
@@ -369,9 +469,7 @@ function takeProjectLeases(projectRoot: string, wanted: string[], holder: leaseH
   const route = primary(projectRoot)
   const resolved = resolvedPaths(projectRoot, route, wanted)
   const lifetime = lifetimeOf(leaseHolders.crewmateKey(holder))
-  const key = leaseHolders.holderKey(route.root, holder)
-  const known = ownedAt(key) != null
-  remember(route, holder)
+  let fresh = false
   let result: TakeResult = { ok: false, held: 0, under: "", leases: [], generation: 0, message: "" }
   let refusal = ""
   const acquiredAt = dates.format(clock.now()) ?? ""
@@ -387,24 +485,22 @@ function takeProjectLeases(projectRoot: string, wanted: string[], holder: leaseH
         result = { ok: false, held: 0, under: "", leases: [], generation: 0, conflict: conflict.lease, message: conflict.message }
         return store
       }
+      fresh = remember(route, holder)
       let leases = store.leases
       for (const file of resolved) {
         if (!leases.some(lease => lease.path == file)) {
           leases.push({ path: file, holder, acquiredAt, epoch: store.generation + 1 })
         }
       }
-      const mine = byPath(leases.filter(lease => leaseDb.holds(lease, holder)))
+      const mine = leaseDb.byPath(leases.filter(lease => leaseDb.holds(lease, holder)))
       result = { ok: true, held: mine.length, under: mine.length == 0 ? "" : leaseKeys.commonDirectory(mine[0].path, mine[mine.length - 1].path), leases: mine.slice(0, LEASE_DETAIL_LIMIT), generation: 0, message: "" }
       return { ...store, leases }
     })
   } catch (e: LeaseError) {
-    if (!known) {
-      dropOwned(key)
+    if (fresh) {
+      dropOwned(leaseHolders.holderKey(route.root, holder))
     }
     fail e
-  }
-  if ((refusal != "" || !result.ok) && !known) {
-    dropOwned(key)
   }
   if (refusal != "") {
     fail LeaseError { words: refusal }
@@ -429,23 +525,23 @@ function releaseProjectLeases(projectRoot: string, holder: leaseHolders.LeaseHol
   const selected = (candidate: leaseHolders.LeaseHolder): bool => override ? candidate.sessionId == holder.sessionId && (all || candidate.agentId == agentId) : leaseHolders.sameHolder(candidate, holder)
   let emptied: string[] = []
   let refusal = ""
-  let result: ReleaseResult = { released: 0, paths: [] }
+  let result: ReleaseResult = { released: 0 }
   transaction(route, false, store => {
     if (override) {
       const mineHere = store.leases.some(lease => selected(lease.holder))
       const foreign = resolved != null
-        ? byPath(store.leases.filter(lease => resolved.includes(lease.path) && !selected(lease.holder))).at(0)
-        : agentId != null && !mineHere ? byPath(store.leases.filter(lease => lease.holder.agentId == agentId && lease.holder.sessionId != holder.sessionId)).at(0) : null
+        ? leaseDb.byPath(store.leases.filter(lease => resolved.includes(lease.path) && !selected(lease.holder))).at(0)
+        : agentId != null && !mineHere ? leaseDb.byPath(store.leases.filter(lease => lease.holder.agentId == agentId && lease.holder.sessionId != holder.sessionId)).at(0) : null
       if (foreign != null) {
         refusal = `${foreign.path} is leased by ${leaseHolders.holderWords(foreign.holder)}`
         return store
       }
     }
-    const going = byPath(store.leases.filter(lease => selected(lease.holder) && (resolved == null || resolved.includes(lease.path))))
+    const going = leaseDb.byPath(store.leases.filter(lease => selected(lease.holder) && (resolved == null || resolved.includes(lease.path))))
     const kept = store.leases.filter(lease => !(selected(lease.holder) && (resolved == null || resolved.includes(lease.path))))
     const after: leaseDb.Store = { ...store, leases: kept }
     emptied = emptyHanded(after, route, selected)
-    result = { released: going.length, paths: going.slice(0, LEASE_DETAIL_LIMIT).map(lease => lease.path) }
+    result = { released: going.length }
     return after
   })
   if (refusal != "") {
@@ -469,13 +565,11 @@ function transferProjectLeases(projectRoot: string, given: string[], from: lease
     fail LeaseError { words: "name the leased paths to hand over" }
   }
   const lifetime = lifetimeOf(leaseHolders.crewmateKey(to))
-  let result: TransferResult = { ok: false, paths: [], from, to, generation: 0, message: `${resolved[0]} is not leased: agent ${from.agentId} hands over only a path it holds, spelled as lease_list shows it` }
+  let result: TransferResult = { ok: false, paths: [], to, generation: 0, message: `${resolved[0]} is not leased: agent ${from.agentId} hands over only a path it holds, spelled as lease_list shows it` }
   if (to.pid == shell.self() && to.agentId != leaseHolders.MAIN_AGENT && lifetime == null) {
     return { ...result, message: `agent ${to.agentId} is not running in this session, so it cannot receive a lease` }
   }
-  const key = leaseHolders.holderKey(route.root, to)
-  const known = ownedAt(key) != null
-  remember(route, to)
+  let fresh = false
   let emptied: string[] = []
   const acquiredAt = dates.format(clock.now()) ?? ""
   let generation = 0
@@ -492,19 +586,17 @@ function transferProjectLeases(projectRoot: string, given: string[], from: lease
         result = { ...result, message: other != null ? `${missing} is leased by ${leaseHolders.holderWords(other.holder)}, not by agent ${from.agentId}` : `${missing} is not leased: agent ${from.agentId} hands over only a path it holds, spelled as lease_list shows it` }
         return store
       }
+      fresh = remember(route, to)
       const after: leaseDb.Store = { ...store, leases: store.leases.map(lease => resolved.includes(lease.path) ? { path: lease.path, holder: to, acquiredAt, epoch: store.generation + 1 } : lease) }
       emptied = emptyHanded(after, route, candidate => leaseHolders.sameHolder(candidate, from))
-      result = { ok: true, paths: resolved, from, to, generation: 0, message: "" }
+      result = { ok: true, paths: resolved, to, generation: 0, message: "" }
       return after
     })
   } catch (e: LeaseError) {
-    if (!known) {
-      dropOwned(key)
+    if (fresh) {
+      dropOwned(leaseHolders.holderKey(route.root, to))
     }
     fail e
-  }
-  if (!result.ok && !known) {
-    dropOwned(key)
   }
   for (const gone of emptied) {
     dropOwned(gone)
@@ -515,7 +607,7 @@ function transferProjectLeases(projectRoot: string, given: string[], from: lease
 function listProjectLeases(projectRoot: string, sessionId: string | null, agentId: string | null): leaseDb.ProjectLease[] uses files, shell, clock, random, screen fails LeaseError {
   let found: leaseDb.ProjectLease[] = []
   transaction(primary(projectRoot), false, store => {
-    found = byPath(store.leases.filter(lease => sessionId == null || agentId == null || (lease.holder.sessionId == sessionId && lease.holder.agentId == agentId)))
+    found = leaseDb.byPath(store.leases.filter(lease => sessionId == null || agentId == null || (lease.holder.sessionId == sessionId && lease.holder.agentId == agentId)))
     return store
   })
   return found
@@ -529,35 +621,20 @@ function describeProjectLeases(projectRoot: string, sessionId: string | null, ag
     const holders = summaries(store.leases)
     const total = store.leases.length
     if (agent != "") {
-      listing = { total, holders, leases: byPath(store.leases.filter(lease => lease.holder.sessionId == session && lease.holder.agentId == agent)).slice(0, LEASE_DETAIL_LIMIT) }
+      listing = { total, holders, leases: leaseDb.byPath(store.leases.filter(lease => lease.holder.sessionId == session && lease.holder.agentId == agent)).slice(0, LEASE_DETAIL_LIMIT) }
     } else {
-      listing = total <= LEASE_DETAIL_LIMIT ? { total, holders, leases: byPath(store.leases) } : { total, holders }
+      listing = total <= LEASE_DETAIL_LIMIT ? { total, holders, leases: leaseDb.byPath(store.leases) } : { total, holders }
     }
     return store
   })
   return listing
 }
 
-function projectLeaseRefusal(projectRoot: string, given: string[], holder: leaseHolders.LeaseHolder): string | null uses files, shell, clock, random, screen fails LeaseError {
-  validated(holder)
-  if (given.length == 0) {
-    return null
-  }
-  const route = primary(projectRoot)
-  const resolved = resolvedPaths(projectRoot, route, given)
-  let message: string | null = null
-  transaction(route, false, store => {
-    message = leaseDb.firstConflict(store, resolved, holder)?.message
-    return store
-  })
-  return message
-}
-
 function beginCrewmateProjectLeases(agentId: string): int uses files, shell, clock, random {
   const key = leaseHolders.crewmateKey(leaseHolders.projectLeaseHolder(agentId))
   const run = nextRun()
   const prior = lifetimeOf(key)
-  setLifetime(key, prior != null && !prior.ended ? { ...prior, run, running: true } : { ended: false, running: true, strict: false, untilSettled: false, run })
+  setLifetime(key, prior != null && !prior.ended ? { ...prior, run, running: true } : { agentId, ended: false, running: true, strict: false, lane: "", run })
   return run
 }
 
@@ -568,7 +645,7 @@ function finishCrewmateProjectLeases(agentId: string, run: int, cut: bool) uses 
   if (lifetime == null || lifetime.run != run) {
     return
   }
-  if (lifetime.untilSettled && !cut && !lifetime.ended) {
+  if (lifetime.lane != "" && !cut && !lifetime.ended) {
     setLifetime(key, { ...lifetime, running: false })
     return
   }
@@ -585,20 +662,20 @@ function grantLaunchLeases(agentId: string, root: string, leases: string[] | nul
   const wanted = leases ?? []
   const strict = strictLeases ?? wanted.length > 0
   if (lifetime.ended) {
-    return { ok: true, strict, leases: [], message: "" }
+    return { ok: true, message: "" }
   }
   if (wanted.length == 0) {
     setLifetime(key, { ...lifetime, strict })
-    return { ok: true, strict, leases: [], message: "" }
+    return { ok: true, message: "" }
   }
   const taken = takeProjectLeases(root, wanted, holder)
   const conflict = taken.conflict
   if (!taken.ok && conflict != null) {
     const holding = conflict.holder.seat
-    return { ok: false, strict, leases: [], conflict, message: `the launch's leases were not granted: ${taken.message}${holding == null || holding == "" ? "" : `, seated as ${holding}`}. Launch with other paths, or have that holder release them or hand them over (lease_release, lease_transfer)` }
+    return { ok: false, message: `the launch's leases were not granted: ${taken.message}${holding == null || holding == "" ? "" : `, seated as ${holding}`}. Launch with other paths, or have that holder release them or hand them over (lease_release, lease_transfer)` }
   }
-  leasesGranted(key, strict, untilSettled)
-  return { ok: true, strict, leases: taken.leases, message: "" }
+  leasesGranted(key, strict, untilSettled ? primary(root).top : "")
+  return { ok: true, message: "" }
 }
 
 function settleLaneLeases(root: string, agentId: string) uses files, shell, clock, random, screen {
@@ -606,7 +683,7 @@ function settleLaneLeases(root: string, agentId: string) uses files, shell, cloc
   const key = leaseHolders.crewmateKey(holder)
   const lifetime = lifetimeOf(key)
   if (lifetime != null) {
-    setLifetime(key, { ...lifetime, untilSettled: false, ended: lifetime.ended || !lifetime.running })
+    setLifetime(key, { ...lifetime, lane: "", ended: lifetime.ended || !lifetime.running })
   }
   releaseEverywhere(holder, `lane ${agentId}`)
   try {

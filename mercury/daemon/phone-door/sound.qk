@@ -1,21 +1,10 @@
-const LOGIN_MAY_BE_ABSENT = ["account", "account_id", "billing", "local", "limited_until", "meters", "stale", "as_of"]
-const CHAT_MAY_BE_ABSENT = ["account_id", "binding", "main_spent_usd", "api_spend", "effort", "efforts"]
+const LOGIN_MAY_BE_ABSENT = ["account", "account_id", "billing", "local", "limited_until", "meters", "stale", "as_of", "unlisted"]
+const CHAT_MAY_BE_ABSENT = ["account_id", "binding", "main_spent_usd", "api_spend", "effort", "efforts", "modes", "work", "schedules"]
 const CREWMATE_MAY_BE_ABSENT = ["login", "account_id", "binding", "context", "spent_usd", "api_spend", "tokens"]
 const FAULTY = regex.compile("\\.profiles\\[(\\d+)\\]\\.(?:logins\\[(\\d+)\\]|folders\\[(\\d+)\\]\\.chats\\[(\\d+)\\](?:\\.crew\\[(\\d+)\\])?)\\.([a-z_]+)", "")
 const MOST_CUTS = 64
 
 type Sounded = { body: json.Value, read: json.Value }
-
-function without(held: json.Value, key: string): json.Value {
-  if (held == null || held.kind != "map") {
-    return held
-  }
-  let m: Map<string, json.Value> = new Map()
-  for (const [name, value] of held.map) {
-    if (name != key) m.set(name, value)
-  }
-  return { kind: "map", map: m }
-}
 
 function setAt(held: json.Value, key: string, list: json.Value[]): json.Value {
   if (held == null || held.kind != "map") {
@@ -55,7 +44,7 @@ function withoutTheFaulty(body: json.Value, faultAt: string): json.Value | null 
     if (login >= logins.length) return null
     const each = logins[login]
     if (LOGIN_MAY_BE_ABSENT.includes(key)) {
-      logins[login] = without(each, key)
+      logins[login] = wirecore.without(each, key)
     } else if (key == "windows" && wirecore.list(each, "windows").length > 0) {
       logins[login] = setAt(each, "windows", [])
     } else {
@@ -68,11 +57,11 @@ function withoutTheFaulty(body: json.Value, faultAt: string): json.Value | null 
     let chats = wirecore.list(folders[folder], "chats")
     if (chat >= chats.length) return null
     if (crewmate == null) {
-      chats[chat] = without(chats[chat], key)
+      chats[chat] = wirecore.without(chats[chat], key)
     } else {
       let crew = wirecore.list(chats[chat], "crew")
       if (crewmate >= crew.length) return null
-      crew[crewmate] = without(crew[crewmate], key)
+      crew[crewmate] = wirecore.without(crew[crewmate], key)
       chats[chat] = setAt(chats[chat], "crew", crew)
     }
     folders[folder] = setAt(folders[folder], "chats", chats)
@@ -99,7 +88,7 @@ function namedTwice(login: json.Value): bool {
 function once(held: json.Value): json.Value {
   let profiles: json.Value[] = []
   for (const profile of wirecore.list(held, "profiles")) {
-    profiles.push(setAt(profile, "logins", wirecore.list(profile, "logins").map(login => namedTwice(login) ? without(login, "meters") : login)))
+    profiles.push(setAt(profile, "logins", wirecore.list(profile, "logins").map(login => namedTwice(login) ? wirecore.without(login, "meters") : login)))
   }
   return setAt(held, "profiles", profiles)
 }

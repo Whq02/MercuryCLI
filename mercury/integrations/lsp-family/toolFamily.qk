@@ -32,7 +32,3 @@ function lspHookNote(event: string, matcher: string, source: string): string {
   }
   return ""
 }
-
-function lspAgentNote(kind: string, disallowed: bool): string {
-  return disallowed ? `The agent ${kind} lists \`LSP\` in its disallowedTools; that excludes ${SUCCESSORS}.` : `The agent ${kind} lists \`LSP\` in its tools; that gives it ${SUCCESSORS}.`
-}

@@ -1,14 +1,12 @@
-type Event = { event: string, data: json.Value, at: int }
+type Event = { event: string, data: json.Value }
 
 type Client = { key: string, port: int, token: string, fd: int, ready: bool, buffer: string, nextId: int }
 
 type Lent = { client: Client, serial: int }
 
-type Read = { frames: blenderProtocol.Frame[], closed: bool, oversized: bool }
+type Read = { frames: blenderProtocol.Frame[], closed: bool }
 
 const MAX_EVENTS = 500
-
-const REQUEST_TIMEOUT_MS = 30000
 
 const CONNECT_TIMEOUT_MS = 3000
 
@@ -160,22 +158,22 @@ function receive(mut c: Client, limitMs: int): Read uses network {
   try {
     const got = network.receiveText(c.fd, READ_BYTES, max(1, limitMs))
     if (got == "") {
-      return { frames: [], closed: true, oversized: false }
+      return { frames: [], closed: true }
     }
     c.buffer += got
   } catch (e: network.TimedOut) {
-    return { frames: [], closed: false, oversized: false }
+    return { frames: [], closed: false }
   } catch (e: network.Closed) {
-    return { frames: [], closed: true, oversized: false }
+    return { frames: [], closed: true }
   }
   if (c.buffer.length > blenderProtocol.MAX_LINE_BYTES) {
-    return { frames: [], closed: true, oversized: true }
+    return { frames: [], closed: true }
   }
-  return { frames: split(c), closed: false, oversized: false }
+  return { frames: split(c), closed: false }
 }
 
 function remember(c: Client, frame: blenderProtocol.Frame) uses clock {
-  eventSeen(c.key, { event: frame.event, data: frame.data, at: clock.now() })
+  eventSeen(c.key, { event: frame.event, data: frame.data })
 }
 
 function handshakeClosed(port: int): blenderProtocol.BridgeResult {
@@ -197,7 +195,7 @@ function connect(mut c: Client, op: string, timeoutMs: int, began: clock.Awake):
   }
   c.buffer = ""
   try {
-    network.send(c.fd, blenderProtocol.helloFrame(c.token).bytes())
+    network.sendText(c.fd, blenderProtocol.helloFrame(c.token))
   } catch (e: network.Closed) {
     shut(c)
     return handshakeClosed(c.port)
@@ -277,7 +275,7 @@ function exchange(mut c: Client, op: string, args: Map<string, json.Value> | nul
   const id = c.nextId
   c.nextId += 1
   try {
-    network.send(c.fd, blenderProtocol.requestFrame(id, op, args).bytes())
+    network.sendText(c.fd, blenderProtocol.requestFrame(id, op, args))
   } catch (e: network.Closed) {
     shut(c)
     return blenderProtocol.failed("CONNECTION_LOST", `connection lost before ${op} was sent`, "")

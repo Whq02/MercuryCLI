@@ -1,0 +1,30 @@
+const FLAG = "--shut-in"
+const NOT_STARTED = 126
+const NO_SANDBOX = 95
+
+type Plan = { writes: string[], env: Map<string, string>, noSockets?: bool }
+
+function commandWords(plan: Plan, at: string): string[] uses files, shell fails files.NotFound | files.Denied {
+  files.write(at, json.stringify(plan))
+  files.chmod(at, 0o600)
+  return [shell.program(), FLAG, at]
+}
+
+function run(given: string[]): int uses files, shell, screen {
+  const plan: Plan = json.parse(files.read(given.at(0) ?? "")) catch {
+    return NOT_STARTED
+  }
+  if (plan.noSockets == true) {
+    const closed = linuxSocketFilter.install() catch (e: system.Missing) {
+      return NOT_STARTED
+    }
+    if (!closed) {
+      return NOT_STARTED
+    }
+  }
+  const child = shell.start(given.slice(1), { env: plan.env, inherit: true, writes: plan.writes }) catch (e: shell.NotStarted) {
+    screen.error(`${e.code == NO_SANDBOX ? crewResultWords.REVIEW_PLATFORM.text : `${given.at(1) ?? ""}: error ${e.code}`}\n`)
+    return NOT_STARTED
+  }
+  return shell.wait(child).code
+}

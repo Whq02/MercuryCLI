@@ -1,4 +1,5 @@
 const PROVIDER_ORDER = ["anthropic", "openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "openai-compat", "huggingface", "local", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+const SIGN_IN_FAMILIES = without(PROVIDER_ORDER, ["openai-compat", "local"])
 
 type ProviderAccount = { kind: "none" | "oauth" | "subscription" | "api-key" | "keyless", label: string }
 
@@ -28,6 +29,14 @@ const ABSENT_ACCOUNT_LABELS: Map<string, string> = {
   qwen: "no QwenCloud or Model Studio API key detected",
   devin: "no Devin sign-in or API key detected",
   bedrock: "no Amazon Bedrock API key detected",
+}
+
+function without(families: string[], gone: string[]): string[] {
+  return families.filter(family => !gone.includes(family))
+}
+
+function unreadAccount(family: string): ProviderAccount uses files, shell {
+  return { kind: signInLedger.readSignInRecord(family)?.kind == "api-key" ? "api-key" : "subscription", label: `${routeLaw.providerDisplayName(family)}: credentials could not be read` }
 }
 
 function accountOf(family: string, slot: accountSlots.AccountSlot | null): ProviderAccount uses secrets {
@@ -114,7 +123,7 @@ function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
 }
 
 function composeProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
-  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
+  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.accountEmail())
   let providers: ProviderRow[] = []
   for (const id of PROVIDER_ORDER) {
     if (id == "local") {
@@ -128,8 +137,9 @@ function composeProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
     }
     const slot = accountSlots.activeSlot(id)
     const disabled = modelOptions.isProviderDisabled(id)
-    const available = !disabled && (id == "anthropic" || slot != null)
-    let row: ProviderRow = { id, available, account: accountOf(id, slot), identity: group?.identity }
+    const unread = slot == null && roadList.unread(id)
+    const available = !disabled && (id == "anthropic" || slot != null || unread)
+    let row: ProviderRow = { id, available, account: unread ? unreadAccount(id) : accountOf(id, slot), identity: group?.identity }
     if (disabled) {
       row.reason = `disabled:${id}`
     } else if (!available) {
@@ -140,16 +150,16 @@ function composeProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
   return providers
 }
 
-type ProviderModelRef = { provider: string, model: string, modelClass: string, effort: string, contextWindow: int }
+type ProviderModelRef = { provider: string, model: string, modelClass: string, contextWindow: int }
 
 function anthropicClassDefaultModel(modelClass: string): string uses shell, files {
   if (modelClass == "opus") {
-    return engineModel.getDefaultOpusModel()
+    return modelNames.getDefaultOpusModel()
   }
   if (modelClass == "sonnet") {
-    return engineModel.getDefaultSonnetModel()
+    return modelNames.getDefaultSonnetModel()
   }
-  const fable = engineModel.getDefaultFableModel()
+  const fable = modelNames.getDefaultFableModel()
   return factsCapabilities.getContextWindowForModel(fable) >= 1000000 ? fable : `${fable}[1m]`
 }
 
@@ -160,13 +170,13 @@ function resolveProviderModel(providers: ProviderRow[], modelClass: string): Pro
     }
     if (row.id == "anthropic" && (modelClass == "opus" || modelClass == "sonnet" || modelClass == "fable")) {
       const model = anthropicClassDefaultModel(modelClass)
-      return { provider: "anthropic", model, modelClass, effort: modelClass == "opus" ? "xhigh" : "high", contextWindow: factsCapabilities.getContextWindowForModel(model) }
+      return { provider: "anthropic", model, modelClass, contextWindow: factsCapabilities.getContextWindowForModel(model) }
     }
     if (row.id == "openai" && modelClass == "gpt") {
       const account = openaiCatalogue.resolveOpenaiAccount()
       const head = account == null ? null : openaiCatalogue.headGptCandidate(account.kind)
       if (head != null) {
-        return { provider: "openai", model: head.canonicalId, modelClass: "gpt", effort: "high", contextWindow: head.live.contextWindow ?? head.pin?.contextWindow ?? 0 }
+        return { provider: "openai", model: head.canonicalId, modelClass: "gpt", contextWindow: head.live.contextWindow ?? head.pin?.contextWindow ?? 0 }
       }
     }
   }

@@ -10,12 +10,6 @@ function laneKeptIndexOf(indexPath: string): string {
   return `${indexPath}.mercury-fold-kept`
 }
 
-function realOf(path: string): string | null uses files {
-  return files.realpath(path) catch {
-    return null
-  }
-}
-
 function gone(path: string): bool uses files {
   try {
     files.lstat(path)
@@ -28,12 +22,12 @@ function gone(path: string): bool uses files {
 }
 
 function sameFolder(path: string, other: string): bool uses files {
-  const one = realOf(path)
-  return one != null && one == realOf(other)
+  const one = quietly.realOrNull(path)
+  return one != null && one == quietly.realOrNull(other)
 }
 
 function samePlace(path: string, other: string): bool uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   return paths.basename(style, path) == paths.basename(style, other) && sameFolder(paths.dirname(style, path), paths.dirname(style, other))
 }
 
@@ -53,7 +47,7 @@ function pendingIsOwn(record: foldStore.FoldRecord): bool {
 }
 
 function ownWorktree(commonDir: string, roots: string[], path: string): foldGit.WorktreeFacts | null uses files, shell {
-  const real = realOf(path)
+  const real = quietly.realOrNull(path)
   if (real == null || !roots.includes(real)) {
     return null
   }
@@ -76,7 +70,7 @@ function ownRecord(commonDir: string, record: foldStore.FoldRecord): foldStore.F
   }
   let roots: string[] = []
   for (const root of foldGit.worktreeRoots(commonDir)) {
-    const real = realOf(root)
+    const real = quietly.realOrNull(root)
     if (real == null) {
       continue
     }

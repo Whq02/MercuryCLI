@@ -31,6 +31,14 @@ function refuse(key: string, retryAfter: string): int uses clock, random {
   return wait
 }
 
+function unanswered(key: string): int uses clock, random {
+  let pace = held(key)
+  const wait = max(searchPacing.coolDownWindowMs(1), left(pace.until))
+  pace.until = clock.mark() + wait
+  put(key, pace)
+  return wait
+}
+
 function answered(key: string) {
   let pace = held(key)
   pace.refusals = 0

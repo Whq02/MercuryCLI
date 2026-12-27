@@ -20,6 +20,10 @@ door function forgetView(key: string) {
   lastViews.delete(key)
 }
 
+door function watching(): int {
+  return lastViews.size
+}
+
 door function refreshView(key: string, view: repoHost.RunView): bool {
   if (!lastViews.has(key)) {
     return false
@@ -121,7 +125,7 @@ function watchRun(owner: string, root: string, runId: string): RunWatchOutcome u
   const metadata = json.parse(json.stringify({ runId, workflow: first.run.workflow, title: first.run.title })) catch {
     return { state: "unavailable", note: "the run's facts are not readable", remedy: "retry" }
   }
-  const record = executionPlane.registerExecution({ owner, id, kind: "host-run-watch", label: `gh run ${runId}${first.run.workflow != "" ? ` (${first.run.workflow})` : ""}`, lifecycle: "owner", cwd: root, startedBy: "Git op:runWatch", metadata, initialState: "running" })
+  const record = executionPlane.registerExecution({ owner, id, kind: "host-run-watch", label: `gh run ${runId}${first.run.workflow != "" ? ` (${first.run.workflow})` : ""}`, lifecycle: "owner", cwd: root, metadata, initialState: "running" })
   rememberView(watchKey(owner, id), first.run)
   if (first.run.status == "completed") {
     finishWatch(owner, id, concluded(first.run), conclusionWords(first.run))

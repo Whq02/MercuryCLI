@@ -1,7 +1,5 @@
 failure Failed { message: resultText.Pair }
 
-const BROWSER_GONE_ERROR = "BrowserGoneError"
-const PAGE_CRASHED_ERROR = "PageCrashedError"
 const CRASH_OPEN_OPS = ["status", "devices", "provision", "open", "attach", "reload", "close", "console"]
 
 function openSchemeRefusal(url: string | null): resultText.Pair {
@@ -29,10 +27,7 @@ function openSchemeRefusal(url: string | null): resultText.Pair {
 }
 
 function noSessionWords(w: sessionShapes.World, tab: string): resultText.Pair {
-  let open: string[] = []
-  for (const t of owners.browserTabs(w)) {
-    open.push(w.tabs[t].tab)
-  }
+  const open = owners.tabNames(w)
   if (open.length == 0) {
     return owners.sessionGoneAt(w) == null ? browserActionResultWords.NO_SESSION : browserActionResultWords.GONE
   }
@@ -42,6 +37,9 @@ function noSessionWords(w: sessionShapes.World, tab: string): resultText.Pair {
 function driverFailureWords(op: string, message: string, policy: string | null): resultText.Pair | null {
   if (message.toLowerCase().includes("node is either not clickable or not an element")) {
     return browserActionText.notClickable(op)
+  }
+  if (cdpPage.replaced(message)) {
+    return browserActionText.changedMidOp(op)
   }
   if (message.includes("net::ERR_BLOCKED_BY_CLIENT")) {
     return browserActionText.blocked(op, policy)
@@ -54,16 +52,11 @@ function driverFailureWords(op: string, message: string, policy: string | null):
   }
   const lower = message.toLowerCase()
   if (lower.includes("target closed") || lower.includes("connection closed") || lower.includes("session closed") || lower.includes("protocol error") && lower.includes("detached") || lower.includes("navigating frame was detached") || lower.includes("browser has disconnected")) {
-    return browserGoneMidOpWords(op)
+    return browserActionText.goneMidOp(op)
   }
   return null
-}
-
-function browserGoneMidOpWords(op: string): resultText.Pair {
-  return browserActionText.goneMidOp(op)
 }
 
 function crashedWords(w: sessionShapes.World, t: int, named: bool, op: string | null): resultText.Pair {
   return browserActionText.crashed(op, named, w.tabs[t].tab)
 }
-

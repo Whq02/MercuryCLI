@@ -19,7 +19,7 @@ function ollamaTagRows(body: json.Value): json.Value[] | null {
   return null
 }
 
-type LaneExtrasArgs = { wireModel: string, effortValue: string | null, thinkingEnabled: bool, maxOutputTokensOverride: int | null, conversationKey: string, session: string, owner: string, cacheDomainKey: string, policy: json.Value }
+type LaneExtrasArgs = { wireModel: string, effortValue: string | null, thinkingEnabled: bool, maxOutputTokensOverride: int | null, conversationKey: string, session: string, owner: string, cacheDomainKey: string, headKey: string, policy: json.Value, cacheTtl?: string }
 
 function thinkingOffWireEffort(vocabulary: string[]): string | null {
   if (vocabulary.length == 0) {
@@ -32,6 +32,12 @@ function includeUsage(): json.Value {
   let usage: Map<string, json.Value> = new Map()
   usage.set("include_usage", true)
   return usage
+}
+
+function renewalOf(extras: Map<string, json.Value>, ceiling: string): string {
+  let once = extras
+  once.set(ceiling, 1)
+  return json.stringify(once)
 }
 
 const OPENROUTER_REASONING_EFFORTS = gptPins.WIRE_EFFORT_WORDS
@@ -68,10 +74,6 @@ function buildCompatSlotExtras(args: LaneExtrasArgs): Map<string, json.Value> {
   return extras
 }
 
-function localServerEfforts(server: string): string[] {
-  return familyPins.localServerEfforts(server)
-}
-
 function localServerStatesThinking(server: string): bool {
   return server == "ollama" || server == "lmstudio" || server == "llamacpp" || server == "mercury"
 }
@@ -84,7 +86,7 @@ function localThinkingOffWireEffort(server: string): string | null {
   if (!localServerStatesThinking(server)) {
     return null
   }
-  return server == "llamacpp" ? "none" : thinkingOffWireEffort(localServerEfforts(server))
+  return server == "llamacpp" ? "none" : thinkingOffWireEffort(familyPins.localServerEfforts(server))
 }
 
 const MERCURY_ENGINE_ANSWER_RESERVE = 2048
@@ -114,7 +116,7 @@ function mercuryEngineEffort(args: LaneExtrasArgs, mut extras: Map<string, json.
     extras.set("reasoning_effort", "none")
     return
   }
-  const dial = localServerEfforts("mercury")
+  const dial = familyPins.localServerEfforts("mercury")
   const wire = dial.includes(asked) ? asked : gptPins.nearestSupportedWireEffort(asked, dial)
   if (wire == null) {
     return
@@ -140,7 +142,7 @@ function buildLocalExtras(args: LaneExtrasArgs, server: string, acceptsEffort: b
     }
     return extras
   }
-  const levels = vocabulary ?? localServerEfforts(server)
+  const levels = vocabulary ?? familyPins.localServerEfforts(server)
   const asked = args.effortValue
   let effort: string | null = null
   if (acceptsEffort && levels.length > 0) {

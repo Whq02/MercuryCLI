@@ -1,20 +1,26 @@
 const READ_FILE_STATE_CACHE_SIZE = 100
 const READ_FILE_STATE_MAX_BYTES = 26214400
+const ROW_BYTES = 64
+const PACK_FROM = 8192
 
-type Seen = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool }
+type Seen = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, above: int | null, pieces: readPieces.Pieces | null, numbers: readPieces.Numbers | null, folded: bool }
 
-type FileState = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool, unseenByModel: bool, shownBefore: Seen | null, sqliteRowIdentity: string | null, remoteGeneration?: string, stampedAtRead?: bool }
+type FileState = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, above: int | null, unseenByModel: bool, shownBefore: Seen | null, sqliteRowIdentity: string | null, pieces?: readPieces.Pieces | null, numbers?: readPieces.Numbers | null, remoteGeneration?: string, stampedAtRead?: bool, place?: string, leftChat?: bool, attached?: bool, folded?: bool }
 
-type Cache = { states: Map<string, FileState>, bytes: int }
+type Packed = { frame: string, length: int }
+
+type Saved = { state: FileState, packed?: Packed }
+
+type Cache = { states: Map<string, Saved>, bytes: int }
 
 let caches: Map<string, Cache> = new Map()
 
 function seen(state: FileState): Seen {
-  return { content: state.content, timestamp: state.timestamp, offset: state.offset, limit: state.limit, isPartialView: state.isPartialView, lineAnchors: state.lineAnchors }
+  return { content: state.content, timestamp: state.timestamp, offset: state.offset, limit: state.limit, isPartialView: state.isPartialView, above: state.above, pieces: state.pieces, numbers: state.numbers, folded: state.folded == true }
 }
 
-function held(content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool): FileState {
-  return { content, timestamp, offset, limit, isPartialView, lineAnchors, unseenByModel: false, shownBefore: null, sqliteRowIdentity: null }
+function held(content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, above: int | null): FileState {
+  return { content, timestamp, offset, limit, isPartialView, above, unseenByModel: false, shownBefore: null, sqliteRowIdentity: null }
 }
 
 function movedOnDisk(state: FileState, modified: int): bool {
@@ -26,7 +32,7 @@ function shownOf(state: FileState | null): FileState | null {
     return state
   }
   const before = state.shownBefore
-  return before == null ? null : held(before.content, before.timestamp, before.offset, before.limit, before.isPartialView, before.lineAnchors)
+  return before == null ? null : { ...held(before.content, before.timestamp, before.offset, before.limit, before.isPartialView, before.above), pieces: before.pieces, numbers: before.numbers, leftChat: state.leftChat, folded: before.folded }
 }
 
 function sameRead(shown: FileState | null, read: FileState): bool {
@@ -37,12 +43,43 @@ function cacheKey(path: string): string uses files {
   return paths.normalize(filesPath.style(), path)
 }
 
-function size(state: FileState): int {
+function size(entry: Saved): int {
+  const state = entry.state
   const before = state.shownBefore
-  return math.max(1, state.content.length + (before == null ? 0 : before.content.length))
+  return math.max(1, (entry.packed?.length ?? state.content.length) + (state.pieces?.lines.length ?? 0) + (state.numbers?.rows.length ?? 0) * ROW_BYTES + (before == null ? 0 : before.content.length + (before.pieces?.lines.length ?? 0) + (before.numbers?.rows.length ?? 0) * ROW_BYTES))
 }
 
-door function get(seat: string, path: string): FileState | null uses files {
+function pack(text: string): Packed | null {
+  if (text.length < PACK_FROM || text.length > READ_FILE_STATE_MAX_BYTES) {
+    return null
+  }
+  const frame = zstd.compress(text)
+  return (frame.length + 2) / 3 * 4 < text.length ? { frame, length: text.length } : null
+}
+
+function unpacked(packed: Packed): string | null {
+  const content = zstd.decompress(packed.frame, packed.length) catch { return null }
+  return content.length == packed.length ? content : null
+}
+
+function unpack(entry: Saved | null): FileState | null {
+  const packed = entry?.packed
+  if (entry == null || packed == null) {
+    return entry?.state ?? null
+  }
+  const content = unpacked(packed)
+  return content == null ? null : { ...entry.state, content }
+}
+
+function changed(entry: Saved, modified: int): FileState | null {
+  const shown = shownOf(entry.state)
+  if (shown == null || !movedOnDisk(shown, modified) && (shown.pieces?.owed.length ?? 0) == 0) {
+    return null
+  }
+  return entry.state.unseenByModel ? shown : unpack(entry)
+}
+
+door function touch(seat: string, path: string): Saved | null uses files {
   const key = cacheKey(path)
   const cache = caches.get(seat)
   if (cache == null) {
@@ -57,31 +94,37 @@ door function get(seat: string, path: string): FileState | null uses files {
   return state
 }
 
+function get(seat: string, path: string): FileState | null uses files {
+  return unpack(touch(seat, path))
+}
+
 function shown(seat: string, path: string): FileState | null uses files {
   return shownOf(get(seat, path))
 }
 
 function put(seat: string, path: string, state: FileState, program: bool) uses files {
-  store(seat, path, target.isRemotePath(path) ? { ...state, remoteGeneration: target.remoteGeneration(path) } : state, program)
+  store(seat, path, target.isRemotePath(path) ? { ...state, remoteGeneration: target.remoteGeneration(path) } : state, pack(state.content), program)
 }
 
-door function store(seat: string, path: string, state: FileState, program: bool) uses files {
+door function store(seat: string, path: string, state: FileState, packed: Packed | null, program: bool) uses files {
   const key = cacheKey(path)
   let cache = caches.get(seat) ?? { states: new Map(), bytes: 0 }
   const old = cache.states.get(key)
   let next = state
   if (program) {
-    const before = shownOf(old)
+    const before = shownOf(unpack(old))
     if (!sameRead(before, state)) {
-      next = { ...state, unseenByModel: true, shownBefore: before != null && before.timestamp == state.timestamp ? seen(before) : null }
+      next = { ...state, unseenByModel: true, shownBefore: before == null ? null : seen(before) }
     }
+    next.leftChat = old?.state.leftChat
   }
   if (old != null) {
     cache.bytes -= size(old)
     cache.states.delete(key)
   }
-  cache.states.set(key, next)
-  cache.bytes += size(next)
+  const entry: Saved = { state: packed == null ? next : { ...next, content: "" }, packed }
+  cache.states.set(key, entry)
+  cache.bytes += size(entry)
   while (cache.states.size > READ_FILE_STATE_CACHE_SIZE || (cache.bytes > READ_FILE_STATE_MAX_BYTES && cache.states.size > 1)) {
     const oldest = cache.states.keys()[0]
     const gone = cache.states.get(oldest)
@@ -95,6 +138,19 @@ door function store(seat: string, path: string, state: FileState, program: bool)
 
 function set(seat: string, path: string, state: FileState) uses files {
   put(seat, path, state, false)
+}
+
+type Written = { path: string, before: string, after: string, modified: int, changes: filesFile.EndingChange[] | null, seen: readThrough.LineRange[] | null, stated: readPieces.Shown[] }
+
+function wrote(seat: string, own: Written, from: string = "") uses files {
+  const { path, after, modified, seen } = own
+  const read = target.isRemotePath(path) ? null : shown(seat, from == "" ? path : from)
+  if (from != "" && from != path) {
+    delete(seat, from)
+  }
+  const folded = read?.folded == true
+  const { pieces, numbers } = readPieces.afterWrite(read, folded ? { ...own, seen: null } : own, roundOf(seat))
+  set(seat, path, { ...held(readFileInRange.wholeReadText(after), modified, null, null, !folded && seen != null && pieces != null, null), pieces, numbers, folded })
 }
 
 door function delete(seat: string, path: string) uses files {
@@ -112,8 +168,47 @@ door function delete(seat: string, path: string) uses files {
   caches.set(seat, cache)
 }
 
+door function textLeftChat(seat: string, path: string) uses files {
+  const key = cacheKey(path)
+  const cache = caches.get(seat)
+  if (cache == null) {
+    return
+  }
+  const entry = cache.states.get(key)
+  if (entry == null || entry.state.attached == true) {
+    return
+  }
+  cache.states.set(key, { ...entry, state: { ...entry.state, leftChat: true } })
+  caches.set(seat, cache)
+}
+
+door function attachedToPrompt(seat: string, path: string) uses files {
+  const key = cacheKey(path)
+  const cache = caches.get(seat)
+  if (cache == null) {
+    return
+  }
+  const entry = cache.states.get(key)
+  if (entry == null) {
+    return
+  }
+  cache.states.set(key, { ...entry, state: { ...entry.state, attached: true } })
+  caches.set(seat, cache)
+}
+
+let rounds: Map<string, string> = new Map()
+
+door function openRound(seat: string, round: string) {
+  rounds.set(seat, round)
+}
+
+door function roundOf(seat: string): string {
+  return rounds.get(seat) ?? ""
+}
+
 door function clear(seat: string) {
   caches.delete(seat)
+  rounds.delete(seat)
 }
 
 door function cacheOf(seat: string): Cache | null {
@@ -132,13 +227,6 @@ door function keys(seat: string): string[] {
   return cache == null ? [] : cache.states.keys()
 }
 
-function shownEntries(seat: string): string[] uses files {
-  let out: string[] = []
-  for (const key of keys(seat)) {
-    if (shownOf(get(seat, key)) == null) {
-      continue
-    }
-    out.push(key)
-  }
-  return out
+door function states(seat: string): Map<string, Saved> {
+  return caches.get(seat)?.states ?? new Map()
 }

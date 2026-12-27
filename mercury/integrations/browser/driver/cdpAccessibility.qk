@@ -1,15 +1,15 @@
 type Node = {
-  id: string, role: string, name: string, hasName: bool, value: string, hasValue: bool, description: string, ignored: bool, backend: int, children: int[],
+  id: string, role: string, name: string, value: string, hasValue: bool, description: string, ignored: bool, backend: int, children: int[],
   richlyEditable: bool, editable: bool, focusable: bool, hidden: bool, busy: bool, modal: bool, live: string, roledescription: string, errormessage: bool, details: bool,
   checked: string, disabled: bool, focused: bool, hasChecked: bool, hasDisabled: bool, hasFocused: bool
 }
 
-type Serialized = { role: string, name: string, value: string, checked: string, disabled: bool, focused: bool, children: Serialized[] }
+type Serialized = { role: string, name: string, value: string, checked: string, disabled: bool, focused: bool, node: int, alone: bool, children: Serialized[] }
 
 type Tree = { nodes: Node[], focusableChild: int[] }
 
 function propertyValue(v: json.Value): string {
-  const value = cdp.field(v, "value")
+  const value = wirecore.at(v, "value")
   if (value == null) {
     return ""
   }
@@ -23,7 +23,7 @@ function propertyValue(v: json.Value): string {
 }
 
 function truthy(v: json.Value): bool {
-  const value = cdp.field(v, "value")
+  const value = wirecore.at(v, "value")
   if (value == null) {
     return false
   }
@@ -40,20 +40,20 @@ function truthy(v: json.Value): bool {
 }
 
 function nodeOf(payload: json.Value): Node {
-  const role = cdp.field(payload, "role")
-  const name = cdp.field(payload, "name")
-  const value = cdp.field(payload, "value")
-  const description = cdp.field(payload, "description")
+  const role = wirecore.at(payload, "role")
+  const name = wirecore.at(payload, "name")
+  const value = wirecore.at(payload, "value")
+  const description = wirecore.at(payload, "description")
   let node: Node = {
-    id: cdp.text(payload, "nodeId"), role: role == null ? "Unknown" : propertyValue(role), name: name == null ? "" : propertyValue(name), hasName: name != null,
+    id: wirecore.text(payload, "nodeId"), role: role == null ? "Unknown" : propertyValue(role), name: name == null ? "" : propertyValue(name),
     value: value == null ? "" : propertyValue(value), hasValue: value != null, description: description == null ? "" : propertyValue(description),
-    ignored: cdp.flag(payload, "ignored"), backend: cdp.whole(payload, "backendDOMNodeId"), children: [], richlyEditable: false, editable: false, focusable: false,
+    ignored: wirecore.isTrue(payload, "ignored"), backend: cdp.whole(payload, "backendDOMNodeId"), children: [], richlyEditable: false, editable: false, focusable: false,
     hidden: false, busy: false, modal: false, live: "", roledescription: "", errormessage: false, details: false, checked: "", disabled: false, focused: false,
     hasChecked: false, hasDisabled: false, hasFocused: false
   }
   for (const property of cdp.list(payload, "properties")) {
-    const key = cdp.text(property, "name")
-    const v = cdp.field(property, "value")
+    const key = wirecore.text(property, "name")
+    const v = wirecore.at(property, "value")
     switch (key) {
       case "editable": {
         node.richlyEditable = propertyValue(v) == "richtext"
@@ -106,7 +106,7 @@ function build(payloads: json.Value[]): Tree {
     }
   }
   for (let i = 0; i < payloads.length && i < nodes.length; i += 1) {
-    const at = index.get(cdp.text(payloads[i], "nodeId")) ?? -1
+    const at = index.get(wirecore.text(payloads[i], "nodeId")) ?? -1
     if (at < 0) {
       continue
     }
@@ -171,7 +171,7 @@ function leaf(mut t: Tree, i: int): bool {
 
 function control(role: string): bool {
   switch (role) {
-    case "button", "checkbox", "ColorWell", "combobox", "DisclosureTriangle", "listbox", "menu", "menubar", "menuitem", "menuitemcheckbox", "menuitemradio", "radio", "scrollbar", "searchbox", "slider", "spinbutton", "switch", "tab", "textbox", "tree", "treeitem":
+    case "button", "checkbox", "ColorWell", "combobox", "DisclosureTriangle", "listbox", "menu", "menubar", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "radio", "scrollbar", "searchbox", "slider", "spinbutton", "switch", "tab", "textbox", "tree", "treeitem":
       return true
   }
   return false
@@ -185,12 +185,20 @@ function landmark(role: string): bool {
   return false
 }
 
+function raised(role: string): bool {
+  switch (role) {
+    case "alert", "alertdialog", "dialog", "status":
+      return true
+  }
+  return false
+}
+
 function interesting(mut t: Tree, i: int, insideControl: bool): bool {
   const n = t.nodes[i]
   if (n.role == "Ignored" || n.hidden || n.ignored) {
     return false
   }
-  if (landmark(n.role)) {
+  if (landmark(n.role) || raised(n.role) && n.children.length > 0) {
     return true
   }
   if (n.focusable || n.richlyEditable || n.busy || n.live != "" && n.live != "off" || n.modal || n.errormessage || n.details || n.roledescription != "") {
@@ -218,10 +226,23 @@ function collect(mut t: Tree, i: int, insideControl: bool, framed: int[], mut ou
   }
 }
 
-function serialize(t: Tree, i: int, keep: bool[], filtered: bool, frames: Map<int, Serialized>): Serialized[] {
+function called(n: Node): string {
+  return n.ignored || n.name == "" ? "" : `${n.role} ${n.name}`
+}
+
+function callings(t: Tree): Map<string, int> {
+  let counts: Map<string, int> = new Map()
+  for (const n of t.nodes) {
+    const key = called(n)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return counts
+}
+
+function serialize(t: Tree, i: int, keep: bool[], filtered: bool, frames: Map<int, Serialized>, counts: Map<string, int>): Serialized[] {
   let children: Serialized[] = []
   for (const c of t.nodes[i].children) {
-    for (const s of serialize(t, c, keep, filtered, frames)) {
+    for (const s of serialize(t, c, keep, filtered, frames, counts)) {
       children.push(s)
     }
   }
@@ -229,13 +250,17 @@ function serialize(t: Tree, i: int, keep: bool[], filtered: bool, frames: Map<in
     return children
   }
   const n = t.nodes[i]
+  if (raised(n.role) && n.name == "" && children.length == 0) {
+    return []
+  }
   const framedSnapshot = frames.get(i)
   if (framedSnapshot != null) {
     children.push(framedSnapshot)
   }
   return [{
     role: n.role, name: n.name, value: n.hasValue ? n.value : "", checked: n.hasChecked ? n.checked : "",
-    disabled: n.hasDisabled && n.disabled, focused: n.role != "RootWebArea" && n.hasFocused && n.focused, children
+    disabled: n.hasDisabled && n.disabled, focused: n.role != "RootWebArea" && n.hasFocused && n.focused,
+    node: n.backend, alone: n.name != "" && counts.get(called(n)) == 1, children
   }]
 }
 
@@ -252,15 +277,18 @@ function find(t: Tree, i: int, backend: int): int {
   return -1
 }
 
-function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: string, includeIframes: bool, rootBackend: int, until: clock.Awake): Serialized | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: string, includeIframes: bool, rootBackend: int, soft: clock.Awake, until: clock.Awake): Serialized | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const p = cdpPage.pageAt(w, h, target)
   if (p < 0) {
     fail cdp.Protocol { method: "Accessibility.getFullAXTree", message: prompts.browserDriverSessionClosed("Accessibility.getFullAXTree") }
   }
   const session = cdpPage.frameSession(w, h, p, frame)
   const left = until - clock.awake()
-  const answer = cdp.callWithin(w, h, session, "Accessibility.getFullAXTree", `{"frameId":${cdp.quote(frame)}}`, left < 1000 ? 1000 : left)
-  let t = build(cdp.list(answer, "nodes"))
+  const answer = cdp.callSoft(w, h, session, "Accessibility.getFullAXTree", `{"frameId":${wirecore.quote(frame)}}`, soft, left < 1000 ? 1000 : left, target)
+  if (answer.abandoned) {
+    fail cdp.Protocol { method: "Accessibility.getFullAXTree", message: prompts.browserDriverTimedOut("Accessibility.getFullAXTree") }
+  }
+  let t = build(cdp.list(answer.got, "nodes"))
   if (t.nodes.length == 0) {
     return null
   }
@@ -272,7 +300,7 @@ function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: str
         const child = contentFrame(w, h, target, frame, t.nodes[i].backend, until)
         if (child != "") {
           try {
-            const inner = snapshot(w, h, target, child, includeIframes, 0, until)
+            const inner = snapshot(w, h, target, child, includeIframes, 0, soft, until)
             if (inner != null) {
               frames.set(i, inner)
               framed.push(i)
@@ -292,7 +320,7 @@ function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: str
   }
   let keep: bool[] = repeat(false, t.nodes.length)
   collect(t, 0, false, framed, keep)
-  const out = serialize(t, needle, keep, true, frames)
+  const out = serialize(t, needle, keep, true, frames, callings(t))
   if (out.length == 0) {
     return null
   }
@@ -308,7 +336,7 @@ function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame:
   const left = until - clock.awake()
   try {
     const described = cdp.callWithin(w, h, session, "DOM.describeNode", `{"backendNodeId":${backend}}`, left < 1000 ? 1000 : left)
-    return cdp.text(cdp.field(described, "node"), "frameId")
+    return wirecore.text(wirecore.at(described, "node"), "frameId")
   } catch (e: cdp.Protocol | cdp.Halted) {
     return ""
   }

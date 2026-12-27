@@ -1,10 +1,10 @@
-type SessionCloseContext = { projectKey: string, sessionId: string, endedAt: string, outcome: string, transcriptPath: string, handoff: string | null }
+type SessionCloseContext = { projectKey: string, sessionId: string }
 
 type SessionCloseAsk = { line: string, tools: string[] }
 
 type Ran = { ran: int, failed: int, skipped: bool }
 
-growing with closedSessions let ranFor: string[] = []
+ring(256) let ranFor: string[] = []
 
 door function firstRun(sessionId: string): bool {
   if (ranFor.includes(sessionId)) {

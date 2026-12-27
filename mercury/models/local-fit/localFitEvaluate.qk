@@ -2,8 +2,6 @@ type LocalPlacement = "gpu" | "gpu-cpu" | "cpu"
 
 type LocalFitVerdict = "fits" | "close-apps" | "does-not-fit" | "unknown"
 
-type LocalFitSource = "projection" | "measured" | "estimate"
-
 type LocalFitBackendPolicy = "gpu-preferred" | "gpu-only" | "cpu-only"
 
 type LocalFitKv = { geometry?: localServerMemory.KvGeometry, bytesPerToken?: int }
@@ -21,7 +19,6 @@ type ProjectionSeat = { backend: localFitMachine.LocalBackend, cacheType: string
 type LocalFitReserved = { gpuBytes?: int, ramBytes?: int }
 
 type LocalFitLoad = {
-  name?: string,
   weightsBytes: int,
   kv?: LocalFitKv,
   window: int,
@@ -39,34 +36,25 @@ type LocalFitLoad = {
   backendPolicy?: LocalFitBackendPolicy
 }
 
-type LocalFitParts = { weightsBytes: int, cacheBytes: int, promptCacheBytes: int, computeBytes: int, projectorBytes: int, draftBytes: int }
+type LocalFitParts = { weightsBytes: int, cacheBytes: int, promptCacheBytes: int, computeBytes: int, draftBytes: int }
 
 type LocalFitResult = {
   verdict: LocalFitVerdict,
-  reason?: string,
   backend: localFitMachine.LocalBackend,
   placement: LocalPlacement,
   cpuFallback: bool,
   fitTargetMib?: int,
   gpuAllocatedBytes?: int,
   cacheType: string,
-  window: int,
   deviceNeedBytes: int,
-  deviceAllocatedBytes: int,
   hostBytes: int,
   promptCacheMib: int,
-  promptCacheBytes: int,
   baseMemoryBytes: int,
   totalMemoryBytes: int,
   limitBytes: int,
-  freeBytes?: int,
-  headroomBytes: int,
-  source: LocalFitSource,
   estimatedGpu?: bool,
   contextAllowanceBytes?: int,
-  parts: LocalFitParts,
-  figure: string,
-  words: string
+  parts: LocalFitParts
 }
 
 type LocalStartNeed = { needBytes: int, onDiscreteCard: bool }
@@ -122,31 +110,21 @@ function localStartRefusal(need: LocalStartNeed, freeBytes: int): string uses fi
   return `${localServerMemory.gibWords(need.needBytes)} needed${itemGap.GAP}${localServerMemory.gibWords(freeBytes)} free on ${files.system() == "macos" ? "this Mac" : "this machine"}${itemGap.GAP}${freeMemoryGapWords(need.needBytes, freeBytes)}${itemGap.GAP}${START_REFUSED_WORDS}`
 }
 
-function formatFitWords(result: LocalFitResult, name: string | null): LocalFitResult {
-  const figure = localServerMemory.gibWords(result.totalMemoryBytes)
-  const prefix = name != null && name != "" ? `${name} ` : ""
-  const allocated = result.gpuAllocatedBytes
-  let cpuSuffix = ""
+function formatFitWords(result: LocalFitResult): LocalFitResult {
   if (result.placement == "gpu-cpu") {
-    cpuSuffix = allocated != null ? ` (GPU + CPU${itemGap.GAP}${localServerMemory.gibWords(allocated)} on the card)` : " (GPU + CPU)"
   } else if (result.cpuFallback) {
-    cpuSuffix = " (on the CPU, slow)"
   } else if (result.backend == "cpu") {
-    cpuSuffix = " (on the CPU)"
   }
-  const estimateSuffix = result.source == "estimate" && result.headroomBytes == 0 && result.parts.computeBytes == localFitMachine.LOCAL_FIT_EXTERNAL_MARGIN_BYTES ? `${itemGap.GAP}estimate` : ""
   if (result.verdict == "unknown") {
-    return { ...result, figure: "", words: `${prefix}cannot be sized: ${result.reason ?? "machine or model facts missing"}` }
+    return { ...result }
   }
   if (result.verdict == "does-not-fit") {
-    return { ...result, figure, words: `${prefix}needs ${localServerMemory.gibWords(result.deviceNeedBytes)} of ${localServerMemory.gibWords(result.limitBytes)} usable \u{2014} does not fit` }
+    return { ...result }
   }
   if (result.verdict == "close-apps") {
-    const free = result.freeBytes
-    const freeWords = free != null ? `${localServerMemory.gibWords(free)} free now (${freeMemoryGapWords(result.baseMemoryBytes, free)})` : "not enough free memory now"
-    return { ...result, figure, words: `${prefix}needs ${localServerMemory.gibWords(result.baseMemoryBytes)}${itemGap.GAP}${freeWords} \u{2014} fits with other apps closed${cpuSuffix}` }
+    return { ...result }
   }
-  return { ...result, figure, words: `${prefix}needs ${figure} of ${localServerMemory.gibWords(result.limitBytes)} usable${cpuSuffix}${estimateSuffix}` }
+  return { ...result }
 }
 
 function measuredResidentOf(load: LocalFitLoad, kv: LocalFitKv, slots: int, cacheType: string): int | null {
@@ -200,7 +178,7 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
   const draft = load.draft
   const gpuLoad = load.gpu
   const external = load.externalMargin == true
-  const emptyParts: LocalFitParts = { weightsBytes: load.weightsBytes, cacheBytes: 0, promptCacheBytes: 0, computeBytes: 0, projectorBytes: projector?.bytes ?? 0, draftBytes: draft?.weightsBytes ?? 0 }
+  const emptyParts: LocalFitParts = { weightsBytes: load.weightsBytes, cacheBytes: 0, promptCacheBytes: 0, computeBytes: 0, draftBytes: draft?.weightsBytes ?? 0 }
   const machineGpu = machine.gpu
   const kv = load.kv
   if (kv == null) {
@@ -208,8 +186,8 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
     if (machineGpu != null) {
       unread = machineGpu.backend
     }
-    const base: LocalFitResult = { verdict: "unknown", reason: "no KV cache geometry read", backend: unread, placement: machineGpu != null ? "gpu" : "cpu", cpuFallback: false, cacheType: cacheTypes[0], window: load.window, deviceNeedBytes: 0, deviceAllocatedBytes: 0, hostBytes: 0, promptCacheMib: 0, promptCacheBytes: 0, baseMemoryBytes: 0, totalMemoryBytes: 0, limitBytes: machineGpu?.usableBytes ?? machine.ramUsableBytes, headroomBytes: 0, source: "estimate", parts: emptyParts, figure: "", words: "" }
-    return formatFitWords(base, load.name)
+    const base: LocalFitResult = { verdict: "unknown", backend: unread, placement: machineGpu != null ? "gpu" : "cpu", cpuFallback: false, cacheType: cacheTypes[0], deviceNeedBytes: 0, hostBytes: 0, promptCacheMib: 0, baseMemoryBytes: 0, totalMemoryBytes: 0, limitBytes: machineGpu?.usableBytes ?? machine.ramUsableBytes, parts: emptyParts }
+    return formatFitWords(base)
   }
   const reservedGpu = Math.max(0, load.reserved?.gpuBytes ?? 0)
   const reservedRam = Math.max(0, load.reserved?.ramBytes ?? 0)
@@ -241,10 +219,9 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
         const gpuContext = (gpuLoad?.contextBytes ?? 0) + (draft?.contextBytes ?? 0) + cacheBytes
         const computePerToken = gpuLoad?.computeBytesPerTokenByKv?.get(cacheType) ?? gpuLoad?.computeBytesPerToken ?? 0
         const rawCompute = (gpuLoad?.computeBytes ?? 0) + computePerToken * load.window
-        const computeBytes = resident != null ? 0 : rawCompute * (draft?.extraCompute == true ? 2 : 1) + (external ? localFitMachine.LOCAL_FIT_EXTERNAL_MARGIN_BYTES : 0)
+        const computeBytes = resident != null ? 0 : rawCompute * (draft?.extraCompute == true ? 2 : 1) + (external ? localFitMachine.LOCAL_FIT_RUNTIME_MARGIN_BYTES : 0)
         const hostBytes = (gpuLoad?.hostBytes ?? 0) + (projector?.offload == "cpu" ? projectorBytes : 0)
         const projection = projectedOf(load, { backend: seat.backend, cacheType })
-        let source: LocalFitSource = "estimate"
         let deviceAllocatedBytes = 0
         let headroomBytes = 0
         let limitBytes = 0
@@ -252,7 +229,6 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
         let hardwareFits = false
         let freeDeviceFits = true
         if (projection != null) {
-          source = "projection"
           deviceAllocatedBytes = projection.projectedBytes
           headroomBytes = gpu.kind == "unified" ? projection.targetBytes : Math.max(0, projection.targetBytes - localFitMachine.LOCAL_FIT_METAL_TARGET_BYTES) + localEngineProjection.llamaCardKeptBytes(projection.totalBytes)
           if (gpu.kind == "unified") {
@@ -266,7 +242,6 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
             hardwareFits = deviceAllocatedBytes <= limitBytes
           }
         } else if (resident != null) {
-          source = "measured"
           deviceAllocatedBytes = resident + cacheBytes
           limitBytes = Math.max(0, gpu.usableBytes - reservedGpu)
           freeDeviceBytes = limitBytes
@@ -302,9 +277,8 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
         const unifiedGateNeed = optionalCache ? baseUnifiedBytes : totalMemoryBytes
         const freeRamFits = availableRam == null ? true : gpu.kind == "unified" ? availableRam >= unifiedGateNeed : availableRam >= hostRamNeed
         const verdict: LocalFitVerdict = !hardwareFits || !hostFits ? "does-not-fit" : !freeDeviceFits || !freeRamFits ? "close-apps" : "fits"
-        const freeBytes = gpu.kind == "discrete" ? limitBytes : availableRam
         const estimated = gpu.estimated == true
-        candidates.push({ verdict, backend: seat.backend, placement: "gpu", cpuFallback: false, cacheType, window: load.window, deviceNeedBytes, deviceAllocatedBytes, hostBytes, promptCacheMib, promptCacheBytes, baseMemoryBytes, totalMemoryBytes, limitBytes, freeBytes, headroomBytes, source, estimatedGpu: estimated ? true : null, contextAllowanceBytes: estimated ? gpu.contextAllowanceBytes : null, parts: { weightsBytes: gpuLoad?.weightsBytes ?? load.weightsBytes, cacheBytes: gpuContext, promptCacheBytes, computeBytes, projectorBytes, draftBytes: draftWeightsBytes }, figure: "", words: "" })
+        candidates.push({ verdict, backend: seat.backend, placement: "gpu", cpuFallback: false, cacheType, deviceNeedBytes, hostBytes, promptCacheMib, baseMemoryBytes, totalMemoryBytes, limitBytes, estimatedGpu: estimated ? true : null, contextAllowanceBytes: estimated ? gpu.contextAllowanceBytes : null, parts: { weightsBytes: gpuLoad?.weightsBytes ?? load.weightsBytes, cacheBytes: gpuContext, promptCacheBytes, computeBytes, draftBytes: draftWeightsBytes } })
         if (gpu.kind == "discrete" && !hardwareFits && policy != "gpu-only" && policy != "cpu-only") {
           const partialLimit = Math.max(0, gpu.usableBytes - reservedGpu)
           const partialFitTargetMib = Math.max(1, (gpu.reserveBytes + MIB / 2) / MIB)
@@ -316,7 +290,7 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
               const gpuPartBytes = partialProj != null ? partialProj.projectedBytes : partialLimit
               const fullCpuNeed = load.weightsBytes + draftWeightsBytes + projectorBytes + cacheBytes
               const spilloverBytes = Math.max(0, fullCpuNeed - gpuPartBytes)
-              const partialComputeBytes = external ? localFitMachine.LOCAL_FIT_EXTERNAL_MARGIN_BYTES : localFitMachine.LOCAL_FIT_CPU_RUNTIME_BYTES
+              const partialComputeBytes = external ? localFitMachine.LOCAL_FIT_RUNTIME_MARGIN_BYTES : localFitMachine.LOCAL_FIT_SPLIT_RUNTIME_BYTES
               const ramLimit = Math.max(0, machine.ramUsableBytes - reservedRam)
               const partialBaseRam = spilloverBytes + hostBytes + partialComputeBytes
               const partialCacheHeadroom = availableRam != null ? Math.min(ramLimit - partialBaseRam, availableRam - partialBaseRam) : ramLimit - partialBaseRam
@@ -327,15 +301,14 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
               const partialGateRam = optionalCache ? partialBaseRam : partialHostRam
               const partialFreeRamFits = availableRam == null || availableRam >= partialGateRam
               const partialVerdict: LocalFitVerdict = !partialRamFits ? "does-not-fit" : !partialFreeRamFits ? "close-apps" : "fits"
-              candidates.push({ verdict: partialVerdict, backend: seat.backend, placement: "gpu-cpu", cpuFallback: false, fitTargetMib: partialFitTargetMib, gpuAllocatedBytes: partialProj?.projectedBytes, cacheType, window: load.window, deviceNeedBytes: gpuPartBytes, deviceAllocatedBytes: gpuPartBytes, hostBytes: partialHostRam, promptCacheMib: partialPromptCacheMib, promptCacheBytes: partialPromptCacheBytes, baseMemoryBytes: partialBaseRam, totalMemoryBytes: gpuPartBytes + partialHostRam, limitBytes: ramLimit, freeBytes: availableRam, headroomBytes: gpu.reserveBytes, source: partialProj != null ? "projection" : "estimate", estimatedGpu: estimated ? true : null, contextAllowanceBytes: estimated ? gpu.contextAllowanceBytes : null, parts: { weightsBytes: load.weightsBytes, cacheBytes, promptCacheBytes: partialPromptCacheBytes, computeBytes: partialComputeBytes, projectorBytes, draftBytes: draftWeightsBytes }, figure: "", words: "" })
+              candidates.push({ verdict: partialVerdict, backend: seat.backend, placement: "gpu-cpu", cpuFallback: false, fitTargetMib: partialFitTargetMib, gpuAllocatedBytes: partialProj?.projectedBytes, cacheType, deviceNeedBytes: gpuPartBytes, hostBytes: partialHostRam, promptCacheMib: partialPromptCacheMib, baseMemoryBytes: partialBaseRam, totalMemoryBytes: gpuPartBytes + partialHostRam, limitBytes: ramLimit, estimatedGpu: estimated ? true : null, contextAllowanceBytes: estimated ? gpu.contextAllowanceBytes : null, parts: { weightsBytes: load.weightsBytes, cacheBytes, promptCacheBytes: partialPromptCacheBytes, computeBytes: partialComputeBytes, draftBytes: draftWeightsBytes } })
             }
           }
         }
       } else {
         const resident = measuredResidentOf(load, kv, slots, cacheType)
-        const source: LocalFitSource = resident != null ? "measured" : "estimate"
         const cpuWeights = (resident ?? load.weightsBytes) + draftWeightsBytes + projectorBytes
-        const computeBytes = resident != null ? 0 : external ? localFitMachine.LOCAL_FIT_EXTERNAL_MARGIN_BYTES : localFitMachine.LOCAL_FIT_CPU_RUNTIME_BYTES
+        const computeBytes = resident != null ? 0 : localFitMachine.LOCAL_FIT_RUNTIME_MARGIN_BYTES
         const limitBytes = Math.max(0, machine.ramUsableBytes - reservedRam)
         const modelNeed = cpuWeights + cacheBytes + computeBytes
         const cpuCacheHeadroom = availableRam != null ? Math.min(limitBytes - modelNeed, availableRam - modelNeed) : limitBytes - modelNeed
@@ -346,7 +319,7 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
         const cpuGateNeed = optionalCache ? modelNeed : totalMemoryBytes
         const freeRamFits = availableRam == null || availableRam >= cpuGateNeed
         const verdict: LocalFitVerdict = !hardwareFits ? "does-not-fit" : !freeRamFits ? "close-apps" : "fits"
-        candidates.push({ verdict, backend: "cpu", placement: "cpu", cpuFallback: seat.cpuFallback, cacheType, window: load.window, deviceNeedBytes: totalMemoryBytes, deviceAllocatedBytes: totalMemoryBytes, hostBytes: 0, promptCacheMib, promptCacheBytes, baseMemoryBytes: modelNeed, totalMemoryBytes, limitBytes, freeBytes: availableRam, headroomBytes: 0, source, parts: { weightsBytes: load.weightsBytes, cacheBytes, promptCacheBytes, computeBytes, projectorBytes, draftBytes: draftWeightsBytes }, figure: "", words: "" })
+        candidates.push({ verdict, backend: "cpu", placement: "cpu", cpuFallback: seat.cpuFallback, cacheType, deviceNeedBytes: totalMemoryBytes, hostBytes: 0, promptCacheMib, baseMemoryBytes: modelNeed, totalMemoryBytes, limitBytes, parts: { weightsBytes: load.weightsBytes, cacheBytes, promptCacheBytes, computeBytes, draftBytes: draftWeightsBytes } })
       }
     }
   }
@@ -360,5 +333,5 @@ function evaluateLocalFit(machine: localFitMachine.LocalMachine, load: LocalFitL
       best = candidate
     }
   }
-  return formatFitWords(best, load.name)
+  return formatFitWords(best)
 }

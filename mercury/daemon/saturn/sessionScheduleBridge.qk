@@ -4,12 +4,20 @@ type ScheduleSubmitOutcome =
   | { road: "seat" }
   | { road: "refused", reason: string }
 
+failure Unanswered { older: bool }
+
+type EditRoad =
+  | { road: "answered", answer: wireMethods.ScheduleEditResult }
+  | { road: "queued", older: bool }
+  | { road: "unconfirmed", why: "no-answer" | "closed" | "unusable" }
+  | { road: "refused", reason: string }
+
 type LocalWakeFacts = { spelling?: string, reason?: string }
 
 type LocalWake = { atMs: int, prompt: string, facts: LocalWakeFacts | null, heldSince?: string }
 
 type ArmedWake =
-  | { kind: "ok", atMs: int }
+  | { kind: "ok" }
   | { kind: "no", reason: string }
 
 const PENDING_SCHEDULE_EDIT_CAP = 20
@@ -64,6 +72,40 @@ door function takePendingScheduleEdits(): saturn.ScheduleOpRequestV1[] {
   return taken
 }
 
+door function pendingScheduleEditCount(): int {
+  return pendingEdits.length
+}
+
+function queuedEdit(edit: saturn.ScheduleOpRequestV1, older: bool): EditRoad {
+  const submitted = submitSessionScheduleEdit(edit)
+  return submitted.road == "refused" ? { road: "refused", reason: submitted.reason } : { road: "queued", older }
+}
+
+function askedEdit(edit: saturn.ScheduleOpRequestV1, deadlineMs: int): EditRoad uses files, shell, screen, network, clock, random, secrets fails Unanswered {
+  const door = scheduleEditDoor()
+  if (door == null) {
+    fail Unanswered { older: false }
+  }
+  try {
+    return { road: "answered", answer: door(edit, deadlineMs) }
+  } catch (e: wireErrors.RpcError) {
+    if (e.code == wireErrors.RPC_METHOD_NOT_FOUND) {
+      fail Unanswered { older: true }
+    }
+    return { road: "unconfirmed", why: "unusable" }
+  } catch (e: peer.PeerDeadline) {
+    return { road: "unconfirmed", why: "no-answer" }
+  } catch (e: peer.PeerClosed) {
+    return { road: "unconfirmed", why: "closed" }
+  }
+}
+
+function sentEdit(edit: saturn.ScheduleOpRequestV1, deadlineMs: int): EditRoad uses files, shell, screen, network, clock, random, secrets {
+  return askedEdit(edit, deadlineMs) catch (e: Unanswered) {
+    return queuedEdit(edit, e.older)
+  }
+}
+
 door function latchSessionScheduleRoster(rows: saturn.SaturnFactsRowV1[], now: int) {
   rosterCache = rows
   rosterPushedAtMs = now
@@ -91,7 +133,16 @@ door function armLocalWake(delaySeconds: int, prompt: string, facts: LocalWakeFa
   }
   const atMs = now + (delaySeconds < 1 ? 1 : delaySeconds) * 1000
   localWakes.push({ atMs, prompt, facts, heldSince })
-  return { kind: "ok", atMs }
+  return { kind: "ok" }
+}
+
+door function nextLocalWake(ticket: int): int | null {
+  jobs.heeds(ticket)
+  let next: int | null = null
+  for (const wake of localWakes) {
+    next = min(next ?? wake.atMs, wake.atMs)
+  }
+  return next
 }
 
 door function takeDueLocalWakes(now: int): LocalWake[] {

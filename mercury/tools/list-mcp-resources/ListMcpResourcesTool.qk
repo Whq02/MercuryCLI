@@ -13,10 +13,8 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
 
 function listMcpResourcesCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const asked = wirecore.text(given, "server")
-  let eligible: mcpClient.Conn[] = []
-  for (const conn of mcpClient.connections()) {
-    eligible.push(conn)
-  }
+  const context = permissionDoor.toolPermissionContext()
+  const eligible = mcpClient.connections().filter(conn => rules.getDenyRuleForMcpServer(context, conn.name) == null)
   let selected: mcpClient.Conn[] = []
   let names: string[] = []
   for (const conn of eligible) {
@@ -35,7 +33,9 @@ function listMcpResourcesCall(given: json.Value, use: tool.Use): dialog.Part use
       continue
     }
     try {
-      mcpClient.ensureConnectedClient(conn.name, conn.config)
+      if (!mcpClient.rests(conn.name)) {
+        mcpClient.ensureConnectedClient(conn.name, conn.config, { seat: use.seat })
+      }
       for (const resource of mcpClient.fetchResourcesForClient(conn.name)) {
         rows.push(row(resource, conn.name))
       }

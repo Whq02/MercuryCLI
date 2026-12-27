@@ -9,14 +9,18 @@ function take(request: dialog.Request, session: chat.Session): string | null use
   }
   const permitKey = governor.callKey(seated)
   composeCeilings.refreshGovernorCeilings()
-  if (governor.acquireModelPermit({ lane: session.crew.name == crew.LEAD ? "foreground" : "background-session", callId: permitKey, holder: crew.seatHolder(seated) }, seated, seated == "" ? null : words => foldDoor.seatWaits(seated, words ?? "")) == null) {
+  if (!placed({ lane: session.crew.name == crew.LEAD ? "foreground" : "background-session", callId: permitKey, holder: crew.seatHolder(seated), road: request.model }, seated)) {
     return null
   }
   return permitKey
 }
 
-function giveBack(permitKey: string) {
-  governor.releaseModelPermitByCall(permitKey)
+function placed(req: governor.PermitRequest | null, seated: string): bool uses files, shell, screen, network, clock, random, secrets {
+  return governor.acquireModelPermit(req, seated, seated == "" ? null : words => foldDoor.seatWaits(seated, words ?? ""))
+}
+
+function placedAgain(request: dialog.Request): bool uses files, shell, screen, network, clock, random, secrets {
+  return placed(null, request.seat ?? "")
 }
 
 function dropped(request: dialog.Request) {

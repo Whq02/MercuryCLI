@@ -1,5 +1,5 @@
 function projectFolderOf(store: string): string | null uses files {
-  const text = files.read(paths.join(gitRoot.style(), store, "project.json")) catch {
+  const text = files.read(paths.join(filesPath.style(), store, "project.json")) catch {
     return null
   }
   const card = json.parse(text) catch {
@@ -29,7 +29,7 @@ function resumeMissMessage(sessionId: string, sourceFile: string | null): string
   const found = sessionListings.findSessionRecord(sessionId)
   const current = transcriptsPaths.activeProjectDir()
   if (found != null) {
-    const store = paths.dirname(gitRoot.style(), found)
+    const store = paths.dirname(filesPath.style(), found)
     const folder = store == current ? null : projectFolderOf(store)
     if (folder != null) {
       return `Session ${sessionId} belongs to ${folder}. Resume it from that folder.`

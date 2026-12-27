@@ -1,0 +1,45 @@
+type Holder = { pid: int, name: string }
+
+const FILE_READ_ATTRIBUTES = 0x80
+const SHARES_ALL = 7
+const OPEN_EXISTING = 3
+const FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+const FILE_PROCESS_IDS_USING_FILE = 47
+const ROOM = 4096
+const INVALID_HANDLE = -1
+const SYSTEM_PID = 4
+
+door function pidsOn(path: string): int[] uses shell fails system.Missing {
+  const name = windowsJobs.wide(path)
+  const handle = windowsJobs.kernel("CreateFileW", "ppppppp>p", [name.at, FILE_READ_ATTRIBUTES, SHARES_ALL, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0])
+  system.release(name.at)
+  if (handle == INVALID_HANDLE) {
+    return []
+  }
+  const status = system.memory(16)
+  const room = system.memory(ROOM)
+  const answered = system.call(windowsJobs.fn(windowsJobs.NTDLL, "NtQueryInformationFile"), "ppppp>i", [handle, status, room, ROOM, FILE_PROCESS_IDS_USING_FILE])
+  const own = windowsJobs.kernel("GetCurrentProcessId", ">u", [])
+  let pids: int[] = []
+  const many = answered == 0 ? min(system.word(room, 4), (ROOM - 8) / 8) : 0
+  for (let i = 0; i < many; i += 1) {
+    const pid = system.word(room + 8 + i * 8, 8)
+    if (pid != own && pid != SYSTEM_PID) {
+      pids.push(pid)
+    }
+  }
+  system.release(room)
+  system.release(status)
+  windowsJobs.close(handle)
+  return pids
+}
+
+function holdersOf(path: string): Holder[] uses files, shell {
+  if (files.system() != "windows") {
+    return []
+  }
+  const pids = pidsOn(path) catch {
+    return []
+  }
+  return pids.length == 0 ? [] : shell.processes().filter(row => pids.includes(row.pid)).map(row => ({ pid: row.pid, name: row.name }))
+}

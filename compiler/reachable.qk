@@ -41,6 +41,9 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     } else if (callbackAbi.watchEntry(w.names[n])) {
       piece = callbackAbi.trampoline(w.names[n], w.names[n] == callbackAbi.WATCH_EVENTS ? 6 : 1)
       made.push(n)
+    } else if (w.names[n] == callbackAbi.MAIL) {
+      piece = callbackAbi.mail()
+      made.push(n)
     } else if (callbackAbi.observer(w.names[n])) {
       piece = lower.piece(w.names[n], 0, 0)
       made.push(n)
@@ -118,7 +121,11 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
   for (const n of made) {
     order.push(n)
   }
-  return { functions: placed(t, closed(w, order, start)), shapes: lowered.shapes, scheduled: lowered.scheduled, own: lowered.own, views: lowered.views, checkedRecursion: stackUse.requested(t, b) }
+  let out = lowered
+  out.functions = placed(t, closed(w, order, start))
+  out.checkedRecursion = stackUse.requested(t, b)
+  if (out.checkedRecursion != true) { out.boundary = arena stackUse.boundary(t, b) }
+  return out
 }
 
 function number(mut w: Web, name: string, wanted: bool): int {

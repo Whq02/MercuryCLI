@@ -1,0 +1,43 @@
+type Place = { folder: string, shell: string }
+
+function now(): Place uses files, shell {
+  return { folder: filesCwd.getOriginalCwd(), shell: shellExec.shellCwdLeftByCd("") ?? "" }
+}
+
+function stampedOn(row: json.Value): Place | null {
+  const payload = wirecore.at(row, "payload")
+  const kind = wirecore.text(payload, "kind")
+  const stamp = kind == "boundary" || kind == "notice" ? wirecore.at(payload, "fields") : kind == "input" || kind == "output" || kind == "attachment" ? wirecore.at(row, "annotations") : null
+  const folder = wirecore.text(stamp, "cwd")
+  return folder == "" ? null : { folder, shell: wirecore.text(stamp, "shellCwd") }
+}
+
+function last(record: string, known: (folder: string) => bool): Place | null uses files, clock {
+  return onRow(record, line => transcriptDecode.head(line).kind != "session-meta", known)
+}
+
+function onRow(record: string, asked: (line: string) => bool, known: (folder: string) => bool): Place | null uses files, clock {
+  let found: Place | null = null
+  transcriptReader.scanTranscriptLinesBackward(record, line => {
+    const place = asked(line) ? stampedOn(wirecore.parse(line)) : null
+    if (place == null || !known(place.folder)) {
+      return false
+    }
+    found = place
+    return true
+  }, -1)
+  return found
+}
+
+function stands(folder: string) uses files, shell fails files.NotFound | files.Denied {
+  files.chdir(folder)
+  if (processState.knownProjectRoot() == "") {
+    processState.setProjectRoot(filesCwd.getOriginalCwd())
+  }
+  requestContext.keepSystemFor(filesCwd.getCwd(""), folder)
+  filesCwd.keep(folder)
+  filesCwd.settle("")
+  shellExec.writeShellCwd("", null)
+  settings.resetSettingsCache()
+  instructionFiles.clearInstructionFileCaches()
+}

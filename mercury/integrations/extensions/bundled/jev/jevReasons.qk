@@ -1,0 +1,101 @@
+const ESCAPE_MEANS = "None of the listed options fits"
+
+const UNSURE = "unsure"
+
+const FINAL_NOTICE = "no further call will succeed this session for this reason; do not retry; carry on unaided"
+
+const TOKENIZER_NOTE = "bytes/4 \u{2014} the provider publishes no tokenizer"
+
+function noHeader(where: string): string { return `${where} has no header line` }
+
+function openQuote(where: string): string { return `${where} opens a quote that never closes` }
+
+function noPipeTable(where: string): string { return `${where} has no pipe table (a header row, a |---| row, then rows); pass format "text" to send it as one item` }
+
+function notJson(where: string): string { return `${where} is not JSON` }
+
+function notJsonObject(where: string): string { return `${where} is not a JSON object` }
+
+function factKind(where: string, key: string, kind: string): string { return `${where} key "${key}" holds ${kind}; a fact is a string (a number or a boolean is spelled out; nothing else is accepted)` }
+
+function noKey(where: string, column: string): string { return `${where} has no key "${column}"` }
+
+function badId(where: string, id: string, most: int): string { return `${where} id "${id}" is not letters, digits, _ and - of at most ${most} characters` }
+
+function idTaken(where: string, id: string, first: string): string { return `${where} id "${id}" is already the row key of ${first}; ids are the row keys and must be unique across the whole call` }
+
+function needsFact(where: string, key: string): string { return `${where} needs a fact besides "${key}"` }
+
+function emptyColumn(where: string, column: int): string { return `${where} header column ${column} is empty` }
+
+function columnTwice(where: string, name: string): string { return `${where} header names "${name}" twice` }
+
+function noColumn(where: string, key: string): string { return `${where} has no column "${key}"` }
+
+function needsFactColumn(where: string, key: string): string { return `${where} needs a fact column besides "${key}"` }
+
+function noRows(where: string): string { return `${where} has a header and no rows` }
+
+function cellCount(where: string, cells: string, columns: int): string { return `${where} has ${cells} where the header has ${columns}; a row is never padded or cut` }
+
+function pathNul(index: int): string { return `evidence[${index}].file.path contains a NUL byte; nothing was read and nothing was sent` }
+
+function pathControl(index: int): string { return `evidence[${index}].file.path contains a control character; nothing was read and nothing was sent` }
+
+function pathFolder(index: int, path: string): string { return `evidence[${index}].file.path ${path} is a directory, not a file; nothing was sent` }
+
+function pathNotFile(index: int, path: string): string { return `evidence[${index}].file.path ${path} is not a regular file; nothing was sent` }
+
+function pathMissing(index: int, path: string): string { return `evidence[${index}].file.path ${path} does not exist; nothing was sent` }
+
+function pathUnread(index: int, path: string, why: string): string { return `evidence[${index}].file.path ${path} could not be read (${why}); nothing was sent` }
+
+function pathTooBig(index: int, path: string, size: int, most: int): string { return `evidence[${index}].file.path ${path} is ${size} bytes; a file of evidence is at most ${most} bytes (measured before reading); nothing was read and nothing was sent` }
+
+function fileNul(where: string): string { return `${where} holds a NUL byte; a file of evidence is text; nothing was sent` }
+
+function fileEmpty(where: string): string { return `${where} is empty; nothing was sent` }
+
+function noColumns(where: string, format: string): string { return `${where} format ${format} has no columns; drop id_column` }
+
+function inlineTable(index: int): string { return `the inline table at evidence[${index}]` }
+
+function tooManyRows(total: int, breakdown: string, most: int): string { return `the files and tables expand to ${total} rows (${breakdown}); a call takes at most ${most} rows from files and tables; nothing was read further and nothing was sent` }
+
+function itemTooLong(name: string, longest: string, tokens: int, most: int): string { return `${name} plus question "${longest}" is about ${tokens} tokens (${TOKENIZER_NOTE}); the provider takes at most ${most} for one item's evidence plus the longest question \u{2014} trim that item or shorten "${longest}"; nothing was sent` }
+
+function requestTooLong(name: string, questions: int, total: int, most: int, longest: string, longestTokens: int): string { return `${name} plus all ${questions} questions is about ${total} tokens (${TOKENIZER_NOTE}); the provider takes at most ${most} a request \u{2014} trim that item or drop questions (the longest is "${longest}" at about ${longestTokens}); nothing was sent` }
+
+function questionIssue(id: string, message: string): string { return `question "${id}": ${message}` }
+
+const QUESTION_ID_TWICE = "the id is used twice; ids are the answer keys and must be unique"
+
+const CHOICE_NEEDS_OPTIONS = "a choice needs options (label \u{2192} condition)"
+
+const OPTION_EMPTY = "an option label must not be empty"
+
+function optionReserved(escape: string): string { return `the label "${escape}" is reserved for the escape option \u{2014} set allow_none true instead` }
+
+const CHOICE_ALLOW_NONE = "a choice must say whether Jev may answer none of these (allow_none true or false)"
+
+const CHOICE_TWO_OUTCOMES = "a choice needs at least two outcomes: two options, or one option with allow_none true"
+
+function choiceTooMany(outcomes: int, most: int): string { return `${outcomes} outcomes (options plus the escape) exceed the ${most} the provider accepts` }
+
+const NONE_MEANS_ALONE = "none_means only goes with allow_none true"
+
+const LEVELS_NOT_CHOICE = "levels belong to a score question, not a choice"
+
+function notChoice(field: string, kind: string): string { return `${field} belongs to a choice question, not a ${kind}` }
+
+const SCORE_NEEDS_LEVELS = "a score needs levels (2..10 ordered descriptions)"
+
+const LEVELS_DISTINCT = "every level must be described distinctly"
+
+const LEVELS_NOT_NOUL = "levels belong to a score question, not a noul"
+
+function emptyParagraph(index: int): string { return `evidence[${index}] is an empty paragraph` }
+
+function needsNamedFact(index: int): string { return `evidence[${index}] needs at least one named fact besides its id` }
+
+function idTwice(index: int, id: string): string { return `evidence[${index}].id "${id}" is used twice; ids are the row keys and must be unique` }

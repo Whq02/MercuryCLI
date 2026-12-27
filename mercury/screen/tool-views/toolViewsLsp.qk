@@ -20,19 +20,24 @@ function isLsp(name: string): bool {
   return LSP_NAMES.includes(name)
 }
 
-function numberAt(input: json.Value, key: string): int | null {
-  const value = wirecore.at(input, key)
-  return value != null && value.kind == "int" ? value.int : null
-}
-
 function positionOf(input: json.Value): Position | null {
   const file = wirecore.text(input, "filePath")
-  const line = numberAt(input, "line")
-  const character = numberAt(input, "character")
+  const line = wirecore.intOrNull(input, "line")
+  const character = wirecore.intOrNull(input, "character")
   if (file == "" || line == null || character == null) {
     return null
   }
   return { key: `${file}:${line}:${character}`, file, line, character }
+}
+
+function placed(name: string, input: json.Value, result: json.Value): json.Value {
+  const file = wirecore.text(result, "filePath")
+  if (!isLsp(name) || input == null || input.kind != "map" || file == "" || wirecore.text(input, "filePath") != "") {
+    return input
+  }
+  let shown = input.map
+  shown.set("filePath", file)
+  return { kind: "map", map: shown }
 }
 
 function unseenPositions(calls: dialog.Part[]): Position[] {
@@ -41,7 +46,7 @@ function unseenPositions(calls: dialog.Part[]): Position[] {
     if (call.kind != "call" || !isLsp(call.name)) {
       continue
     }
-    const position = positionOf(toolViewsRegistry.parsed(call.text))
+    const position = positionOf(wirecore.parse(call.text))
     if (position == null || symbolAt(position.key) != null || out.some(seen => seen.key == position.key)) {
       continue
     }
@@ -57,7 +62,7 @@ function learnSymbols(found: Position[], cwd: string) uses files, shell {
 function operationOf(name: string, input: json.Value): string {
   const paths = wirecore.list(input, "paths").map(item => item != null && item.kind == "string" ? item.string : "")
   const organize = wirecore.at(input, "organizeImports")
-  return metaLsp.lspEngineOperation(name, wirecore.text(input, "operation"), paths, numberAt(input, "line"), organize != null && organize.kind == "bool" ? organize.bool : null)
+  return metaLsp.lspEngineOperation(name, wirecore.text(input, "operation"), paths, wirecore.intOrNull(input, "line"), organize != null && organize.kind == "bool" ? organize.bool : null)
 }
 
 function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string | null {
@@ -68,27 +73,29 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
   const filePath = wirecore.text(input, "filePath")
   const file = filePath == "" ? "" : verbose ? filePath : FilePathLink.getDisplayPath(filePath)
   const position = positionOf(input)
-  const named = position == null ? null : symbolAt(position.key)
-  const symbol = named == null || named == "" ? null : named.slice(0, MAX_SYMBOL_LENGTH)
+  const given = wirecore.text(input, "symbol")
+  const named = given != "" ? given : position == null ? null : symbolAt(position.key)
+  const symbol = named == null || named == "" ? null : utf8.slice(named, 0, MAX_SYMBOL_LENGTH)
   const bold = (text: string) => style.paint(text, { ...style.plain(), bold: true })
   const at = position == null ? "" : ThemedText.dimColor(` ${position.line}:${position.character}`)
   const apply = wirecore.at(input, "apply")
   const applying = apply != null && apply.kind == "bool" && apply.bool
-  if (SYMBOL_ORIENTED_OPERATIONS.includes(operation) && file != "") {
-    return symbol != null ? `${operation} ${bold(symbol)} ${ThemedText.dimColor(file)}` : `${operation} ${ThemedText.dimColor(file)}${at}`
+  const where = file == "" ? "" : ` ${ThemedText.dimColor(file)}`
+  if (SYMBOL_ORIENTED_OPERATIONS.includes(operation) && (file != "" || symbol != null)) {
+    return symbol != null ? `${operation} ${bold(symbol)}${where}` : `${operation}${where}${at}`
   }
-  if (operation == "rename" && file != "") {
+  if (operation == "rename" && (file != "" || symbol != null)) {
     const newName = wirecore.text(input, "newName")
-    return `rename ${symbol != null ? `${bold(symbol)} ` : ""}${newName != "" ? `\u{2192} ${newName} ` : ""}${ThemedText.dimColor(file)} ${applying ? bold("APPLY") : "preview"}`
+    return `rename${symbol != null ? ` ${bold(symbol)}` : ""}${newName != "" ? ` \u{2192} ${newName}` : ""}${where} ${applying ? bold("APPLY") : "preview"}`
   }
   if (operation == "codeActions" && file != "") {
-    const index = numberAt(input, "actionIndex")
+    const index = wirecore.intOrNull(input, "actionIndex")
     return `codeActions ${ThemedText.dimColor(file)}${at} ${applying ? bold(`APPLY [${index == null ? "?" : `${index}`}]`) : "list"}`
   }
   if (file != "") {
-    return `${operation} ${ThemedText.dimColor(file)}`
+    return `${operation}${where}`
   }
-  return operation
+  return symbol != null ? `${operation} ${bold(symbol)}` : operation
 }
 
 function outcomeBadge(tok: mercuryTokens.Tokens, output: json.Value): string {

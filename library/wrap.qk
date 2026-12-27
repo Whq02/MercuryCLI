@@ -183,7 +183,7 @@ function extent(text: string, from: int, to: int): int {
   let at = from
   while (at < to) {
     const c = text.charCodeAt(at)
-    if (c > 32 && c < 127 && (at + 1 == to || text.charCodeAt(at + 1) < 128)) {
+    if (c >= 32 && c < 127 && (at + 1 == to || text.charCodeAt(at + 1) < 128)) {
       column += 1
       at += 1
     } else if (c == 27) {
@@ -305,7 +305,7 @@ function measure(text: string, at: int, end: int): int
   if (c < 128 && end == at + 1) {
     return c < 32 || c == 127 ? 0 : 1
   }
-  return cells.cluster(text, at, end, joined(text, at, end) ? joinerCells() : 0)
+  return cells.cluster(text, at, end, joinerCells())
 }
 
 function joined(text: string, at: int, end: int): bool {

@@ -4,6 +4,8 @@ type Refused = { why: string, modelWhy?: string }
 
 type Withheld = { tool: string, rule: permissions.PermissionRule }
 
+type AfterYes = { looks: bool, place: bool }
+
 const BARE_TOOLS = ["Bash", "Read", "Edit", "Write"]
 const SPECIAL_TOOL_NAMES = ["ListMcpResources", "ReadMcpResource", "StructuredOutput"]
 
@@ -49,7 +51,9 @@ function selection(model: string, seat: string): Selection uses files, shell, cl
   const context = permissionDoor.toolPermissionContext()
   const candidates = rules.getDenyRules(context)
   const bare = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))
-  for (const t of all(seat)) {
+  let mounted: bool | null = null
+  for (const listed of all(seat)) {
+    let t = listed
     const rule = denied(t, candidates)
     if (rule != null) {
       withheld.push({ tool: t.name, rule })
@@ -57,9 +61,12 @@ function selection(model: string, seat: string): Selection uses files, shell, cl
     }
     if (seat != "" && crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(t.name)) continue
     if (!included(t, context, bare)) continue
-    const enabled = tool.on(t, model) catch {
+    if (t.name == EvalTool.TOOL.name) t = evalPrompt.listed(t)
+    const server = lsp.LSP_TOOL_NAMES.includes(t.name)
+    const enabled = server && mounted != null ? mounted : tool.on(t, model) catch {
       continue
     }
+    if (server) mounted = enabled
     if (enabled) {
       if (t.name == StructuredOutputTool.TOOL.name) {
         const schema = structuredOutputCall.turnSchema()
@@ -71,7 +78,7 @@ function selection(model: string, seat: string): Selection uses files, shell, cl
   }
   const form = deferralWire.deferralWireFormFor(model).form
   let deferred: string[] = []
-  let searching = deferralWire.supportsToolDeferral(model, form) && toolSearchOn(model, pool, form)
+  let searching = deferralWire.supportsToolDeferral(model, form) && toolSearch.isToolSearchEnabled(model, pool, form)
   if (searching) {
     for (const t of pool) {
       if (t.name != StructuredOutputTool.TOOL.name && toolSearchPrompt.deferredAtStart(t, model, form)) {
@@ -84,6 +91,7 @@ function selection(model: string, seat: string): Selection uses files, shell, cl
 }
 
 function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock, secrets {
+  if (routeLaw.declaredRouteOf(model) == "gemini") catalogueAccount.settle()
   const roster = selection(model, seat)
   let deferred: Set<string> = new Set()
   for (const name of roster.deferred) deferred.add(name)
@@ -91,15 +99,11 @@ function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell
   for (const t of roster.tools) {
     try {
       const form = localPromptProfile.localToolForm(t.name, model, tool.describe(t, model), normalizeToolSchema.wireSchema(t, model))
-      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: deferred.has(t.name), searchHint: t.searchHint?.text })
+      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: deferred.has(t.name), settling: t.settling == null ? null : t.settling(filesCwd.getCwd("")), searchHint: t.searchHint?.text ?? t.shortLine })
     } catch (e: FileError | ShellError) {
     }
   }
   return refusedTools.offered(model, offered)
-}
-
-function toolSearchOn(model: string, pool: tool.Tool[], form: string): bool uses files, shell, clock {
-  return toolSearch.isToolSearchEnabled(model, pool, form)
 }
 
 let rankedTools: tool.Tool[] | null = null
@@ -170,48 +174,82 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
   return invokeWith(part, seat, allowed, target, model, offered, history, null, "")
 }
 
-function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, granted?: string[]): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   for (const t of all(seat)) {
     if (t.name == part.name) {
-      return invokeNamed(t, part, seat, allowed, target, model, offered, history, keeps, changed)
+      return invokeNamed(t, part, seat, allowed, target, model, offered, history, keeps, changed, null, granted)
     }
   }
   return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
 }
 
-function invokeNamed(t: tool.Tool, part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, program?: tool.ProgramCall): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function invokeNamed(t: tool.Tool, part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, program?: tool.ProgramCall, granted?: string[]): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   wireProcess.settingsTaken() catch {}
+  const use: tool.Use = { id: part.id, seat, allowed, target, model, offered, history, program, recorded: program == null ? { id: part.id, tool: t.name } : null, granted }
+  if (program == null) {
+    fileStateCache.openRound(seat, readReminder.roundOf(seat, history))
+  }
   try {
-    const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text), t.mcpInfo == null && program == null)
+    let checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text), t.mcpInfo == null && program == null)
     if (checked.problem != "") {
       return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: checked.problem, text: checked.problem })
     }
-    const validate = t.validateInput
-    if (validate != null) {
-      const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history, program })
-      const original = typeof invalid == "string" ? invalid : invalid.today
-      if (original != "") {
-        if (typeof invalid != "string" && invalid.schemaIssue == true) {
-          return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: invalid.today, text: invalid.text })
-        }
-        const modelText = typeof invalid == "string" ? null : cut(prompts.toolUseError(invalid.text))
-        return dialog.result(part.id, cut(prompts.toolUseError(original)), true, modelText)
-      }
+    if (program == null && offeredInput.FILE_CHANGES.includes(t.name) && part.text.includes(text.REMINDER_TAG)) {
+      checked.value = offeredInput.copiedText(checked.value, history)
     }
-    const seen = observable(t.name, checked.value, seat)
-    const refused = guardRefusal(part, seen, seat, offered, history)
+    const looks = otherComputer.closedCall(t, checked.value)
+    const invalid = looks ? null : invalidated(t, checked.value, use)
+    if (invalid != null) {
+      return invalid
+    }
+    const completes = t.completes
+    const full = completes == null ? null : completes(checked.value, use, false)
+    const unfit = unfitted(part.id, full)
+    if (unfit != null) {
+      return unfit
+    }
+    const seen = observable(t.name, full?.input ?? checked.value, seat)
+    const refused = guardRefusal(part, seen, seat, offered)
     if (refused != null) {
       return refused
     }
     const path = t.name == namesRead.READ_TOOL_NAME ? offeredInput.backfilledPath(checked.value, seen) : null
-    return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, (given, said) => offeredCall(t, part, seen, path, given, said, { id: part.id, seat, allowed, target, model, offered, history, program }, keeps, changed))
+    return toolHooks.around(part, seen, use, permissionDoor.toolPermissionContext().mode, (given, said, heard) => offeredCall(t, part, seen, path, given, said, heard, keeps, changed, { looks, place: full?.waits ?? false }))
   } catch (e: json.BadJson) {
     return dialog.result(part.id, prompts.unreadable(e.at), true)
   }
+}
+
+function invalidated(t: tool.Tool, given: json.Value, use: tool.Use): dialog.Part | null uses files, shell, screen, network, clock, random, secrets fails FileError | ShellError | NetError {
+  const validate = t.validateInput
+  if (validate == null) {
+    return null
+  }
+  const invalid = validate(given, use)
+  const original = typeof invalid == "string" ? invalid : invalid.today
+  if (original == "") {
+    return null
+  }
+  if (typeof invalid != "string" && invalid.schemaIssue == true) {
+    return schemaNotSentHint.refusal(use.id, t, use.history, use.offered, use.model, use.program == null && use.target.wire == "responses" && use.target.family == "openai", { today: invalid.today, text: invalid.text })
+  }
+  return refusedWith(use.id, original, typeof invalid == "string" ? null : invalid.text)
+}
+
+function unfitted(id: string, full: tool.Completed | null): dialog.Part | null {
+  const refusal = full?.refusal ?? ""
+  if (typeof refusal == "string") {
+    return refusal == "" ? null : refusedWith(id, refusal, null)
+  }
+  return refusedWith(id, refusal.today, refusal.text)
+}
+
+function refusedWith(id: string, words: string, model: string | null = null): dialog.Part {
+  return dialog.result(id, cut(prompts.toolUseError(words)), true, cut(model ?? words))
 }
 
 function observable(name: string, input: json.Value, seat: string): json.Value uses files, shell {
@@ -230,84 +268,120 @@ function observable(name: string, input: json.Value, seat: string): json.Value u
   return { kind: "map", map: filled }
 }
 
-function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, path: offeredInput.BackfilledPath | null, given: json.Value, said: toolHooks.HookPermissionOutcome | null, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, path: offeredInput.BackfilledPath | null, given: json.Value, said: toolHooks.HookPermissionOutcome | null, use: toolHooks.Heard, keeps: ((given: json.Value) => bool) | null, changed: string, waits: AfterYes): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   const reading = offeredInput.readOfferedInput(t, asked, given)
   if (reading.behavior == "deny") {
-    return dialog.result(part.id, prompts.toolUseError(reading.message), true)
+    return refusedWith(part.id, reading.message)
   }
   const rewritten = offeredInput.isChangedInput(given, asked)
   if (rewritten) {
-    const refused = guardRefusal(part, reading.input, use.seat, use.offered, use.history)
+    const refused = guardRefusal(part, reading.input, use.seat, use.offered)
     if (refused != null) {
       return refused
     }
   }
   const interaction = t.requiresUserInteraction
   const owed = said != null && said.behavior == "allow" && !rewritten && interaction != null && interaction(reading.input)
-  return called(t, reading.input, path, owed ? null : said, use, keeps, changed)
+  const leavesOut = t.leavesOut
+  const without = leavesOut == null || waits.looks || keeps != null ? null : leavesOut(reading.input, use)
+  return called(t, without?.input ?? reading.input, path, owed ? null : said, without == null ? use : toolHooks.leavingOut(use, without), keeps, changed, waits)
 }
 
-function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offered: string[], history: dialog.Turn[]): dialog.Part | null uses files, shell, screen, network, clock, random, secrets
+function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offered: string[]): dialog.Part | null uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   const sessionId = processState.getSessionId()
   wardsGuard.registerWardsGuard(sessionId, seat)
   const context = permissionDoor.toolPermissionContext()
-  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, seat == "" ? null : seat), { tool: part.name, input: observable(part.name, input, seat), callId: part.id, seat, history, offeredTools: offered, operatorAllows: permissionSetup.exactOperatorAllows(context), asksAnswerable: runtimePosture.canAnswerAsks() && context.shouldAvoidPermissionPrompts != true })
+  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, seat == "" ? null : seat), { tool: part.name, input: observable(part.name, input, seat), callId: part.id, seat, offeredTools: offered, operatorAllows: permissionSetup.exactOperatorAllows(context), asksAnswerable: runtimePosture.canAnswerAsks() })
   for (const note of judgement.notes) {
     guards.noted(seat == "" ? sessionId : seat, note)
   }
-  return judgement.refused ? dialog.result(part.id, cut(prompts.toolUseError(judgement.reason)), true) : null
+  return judgement.refused ? refusedWith(part.id, judgement.reason, null) : null
 }
 
-function called(t: tool.Tool, given: json.Value, path: offeredInput.BackfilledPath | null, said: toolHooks.HookPermissionOutcome | null, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function called(t: tool.Tool, given: json.Value, path: offeredInput.BackfilledPath | null, said: toolHooks.HookPermissionOutcome | null, use: toolHooks.Heard, keeps: ((given: json.Value) => bool) | null, changed: string, waits: AfterYes): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const review = crew.reviewOf(use.seat)
   const reviewed = review == null ? "" : reviewerPolicy.reviewerRefusal(t, given, review.receipt, use.seat)
   const refusal = reviewed
   if (refusal != "") {
-    return dialog.result(use.id, cut(prompts.toolUseError(refusal)), true)
+    return refusedWith(use.id, refusal, null)
   }
   const decision = review != null && said?.behavior != "ask" && reviewerPolicy.sandboxed(t, given, use.seat) ? reviewerPolicy.unasked(toolExecution.permissionWithoutPrompt(t, given, use), given) : toolExecution.canUseTool(t, given, use, said)
+  if (decision.behavior == "allow") {
+    otherComputer.arrive(t, decision.updatedInput ?? given, use.seat, decision.decisionReason)
+  }
   const leased = decision.behavior == "deny" ? null : leaseDoor.denialForTool(t.name, given, use.seat)
   if (leased != null) {
-    return dialog.result(use.id, cut(prompts.toolUseError(leased.message)), true)
+    return refusedWith(use.id, leased.message, null)
   }
   if (decision.behavior != "allow") {
-    if (use.program != null) {
-      bridgeProgress.denied(use.id)
-    }
-    const original = toolExecution.refusalWords(t, given, decision)
-    const model = decision.modelMessage
-    return dialog.result(use.id, cut(prompts.toolUseError(original)), true, model == null ? null : cut(prompts.toolUseError(model)))
+    return unpermitted(t, given, use, decision)
   }
-  const final = decision.updatedInput ?? given
+  let final = decision.updatedInput ?? given
+  if (waits.looks) {
+    const denial = toolExecution.denialAfterYes(t, final, use)
+    const barred = denial == null ? invalidated(t, final, use) : unpermitted(t, final, use, denial)
+    if (barred != null) {
+      return barred
+    }
+  }
+  const completes = t.completes
+  if (waits.place && completes != null) {
+    const full = completes(final, use, true)
+    const unfit = unfitted(use.id, full)
+    if (unfit != null) {
+      return unfit
+    }
+    final = full.input
+  }
+  if (waits.looks || waits.place) {
+    const barred = guardRefusal(dialog.call(use.id, t.name, json.stringify(final)), final, use.seat, use.offered)
+    if (barred != null) {
+      return barred
+    }
+    const held = leaseDoor.denialForTool(t.name, final, use.seat)
+    if (held != null) {
+      return refusedWith(use.id, held.message, null)
+    }
+  }
   if (keeps != null && !keeps(final)) {
-    return dialog.result(use.id, cut(prompts.toolUseError(changed)), true)
+    return refusedWith(use.id, changed, null)
   }
   effectObserver.observeToolStart({ owner: resolveOwner.processOwnerForLane(use.seat), toolName: t.name, toolUseId: use.id })
   if (use.program == null && !processBashCommand.isOperatorCall(use.id)) {
     runnerRows.running(crew.parentCall(use.seat), use.id, clock.now(), earlyStarts.wasStarted(use.seat, use.id))
   }
   crewmateWatch.toolBegan(use.seat, t.name)
+  const window = runsPrograms(t, final, use) ? fileHistory.beside(use.seat, commandClaim.commandOf(t.name, final, filesCwd.getCwd(use.seat))) : null
+  let covers = true
   try {
     const input = offeredInput.callInput(final, path)
     const answer = review == null ? t.call(input, use) : reviewerPolicy.call(t, input, use, review.receipt, review.worktree)
     crewmateWatch.toolEnded(use.seat, t.name)
+    covers = answer.kind != "result" || wirecore.text(answer.toolUseResult ?? null, "backgroundTaskId") == ""
     return answer
   } catch (e: Refused) {
     crewmateWatch.toolEnded(use.seat, t.name)
-    const modelText = e.modelWhy == null ? null : cut(prompts.toolUseError(errorWords(e.modelWhy)))
-    return dialog.result(use.id, cut(prompts.toolUseError(errorWords(e.why))), true, modelText)
+    return refusedWith(use.id, errorWords(e.why), e.modelWhy == null ? null : errorWords(e.modelWhy))
+  } finally {
+    if (window != null) fileHistory.settled(window, covers && rewindStats.SHELL_TOOL_NAMES.includes(t.name))
   }
 }
 
-function only(given: json.Value, count: int): Map<string, json.Value> fails Refused {
-  if (given == null || given.kind != "map" || given.map.size != count) {
-    fail Refused { why: prompts.FIELDS }
+function unpermitted(t: tool.Tool, given: json.Value, use: toolHooks.Heard, decision: permissions.PermissionResult): dialog.Part uses files, shell {
+  if (use.program != null) {
+    bridgeProgress.denied(use.id)
   }
-  return given.map
+  return refusedWith(use.id, toolExecution.refusalWords(t, given, decision), decision.modelMessage)
+}
+
+function runsPrograms(t: tool.Tool, given: json.Value, use: tool.Use): bool uses files, shell, clock, random, screen {
+  const own = capabilityContract.declaredCapability(t.name, t.capability ?? null)
+  const programs = t.mcpInfo != null || own?.class == "execution" || (own?.units ?? []).includes("git-transactions")
+  return programs && use.program == null && !processBashCommand.isOperatorCall(use.id) && !tool.readsOnly(t, given, use.seat)
 }
 
 function field(args: Map<string, json.Value>, name: string): string fails Refused {
@@ -353,27 +427,6 @@ function content(path: string): string uses files fails Refused {
     fail Refused { why: prompts.noFile(e.path) }
   } catch (e: Denied) {
     fail Refused { why: prompts.cannotRead(e.path) }
-  }
-}
-
-function vacant(path: string) uses files fails Refused {
-  try {
-    files.readIn(".", path)
-  } catch (e: files.NotFound) {
-    return
-  } catch (e: files.Denied) {
-    fail Refused { why: prompts.cannotCheck(path) }
-  }
-  fail Refused { why: prompts.exists(path) }
-}
-
-function create(path: string, body: string) uses files fails Refused {
-  try {
-    files.createIn(".", path, body)
-  } catch (e: files.NotFound) {
-    fail Refused { why: prompts.noFolder(e.path) }
-  } catch (e: files.Denied) {
-    fail Refused { why: prompts.cannotCreate(path) }
   }
 }
 
@@ -445,13 +498,4 @@ function cut(text: string): string {
     end -= 1
   }
   return end < text.length ? prompts.cut(text.slice(0, end), text.length - end) : text
-}
-
-function projectFolder(path: string): bool uses files {
-  try {
-    files.listIn(".", path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
 }

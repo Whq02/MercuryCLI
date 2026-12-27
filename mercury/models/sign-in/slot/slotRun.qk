@@ -52,7 +52,7 @@ function asked(field: slotSignIn.SignInField): string uses clock, screen, files,
   if (slotCard.atTerminal()) {
     return typedAnswer(field)
   }
-  slotCard.asking({ label: field.label, hint: field.hint ?? "", masked: field.secret == "masked", optional: field.optional ?? false, choices: field.choices ?? [] }, false)
+  slotCard.asking({ label: field.label, hint: field.hint ?? "", masked: field.secret == "masked", optional: field.optional ?? false, choices: field.choices ?? [], had: field.had, refused: field.refused }, false)
   repaint()
   while (true) {
     if (slotCard.stopping()) {
@@ -67,8 +67,18 @@ function asked(field: slotSignIn.SignInField): string uses clock, screen, files,
   }
 }
 
+function answeredBefore(before: slotSignIn.Before | null, field: slotSignIn.SignInField): string | null {
+  if (before == null || field.secret != null) {
+    return null
+  }
+  const answer = before.answers.get(field.name) ?? (field.optional ?? false ? "" : null)
+  const choices = field.choices ?? []
+  return choices.length == 0 || choices.some(choice => choice[0] == answer) ? answer : null
+}
+
 function ask(run: slotSignIn.Run, field: slotSignIn.SignInField): string uses clock, screen, files, shell fails slotSignIn.Failed | slotSignIn.Stopped {
-  const answer = asked(field).trim()
+  const had = answeredBefore(run.before, field)
+  const answer = (had == null || (run.before?.asksAll ?? false) ? asked({ ...field, had }) : had).trim()
   if (answer == "" && !(field.optional ?? false)) {
     fail slotSignIn.Failed { message: `${field.label}: nothing was given, so ${run.label} was not signed in.` }
   }
@@ -84,7 +94,11 @@ function ask(run: slotSignIn.Run, field: slotSignIn.SignInField): string uses cl
   return answer
 }
 
-function open(run: slotSignIn.Run, url: string, code: string) uses files, shell, clock, screen fails slotSignIn.Failed {
+function openBeside(run: slotSignIn.Run, url: string) uses files, shell, clock, screen fails slotSignIn.Failed {
+  open(run, url, "", false)
+}
+
+function open(run: slotSignIn.Run, url: string, code: string, waits: bool = true) uses files, shell, clock, screen fails slotSignIn.Failed {
   const signIn = slotIo.signInOf(run)
   const elsewhere = slotReach.addressRefusal(signIn, slotIo.liveFields(), url, "https:")
   if (elsewhere != null) {
@@ -96,7 +110,7 @@ function open(run: slotSignIn.Run, url: string, code: string) uses files, shell,
   if (slotCard.atTerminal()) {
     screen.print(`Visit ${url}${code == "" ? "" : ` and enter code ${code}`}`)
   }
-  slotCard.opened(url, code)
+  slotCard.opened(url, code, waits)
   repaint()
   authCodeListener.openBrowser(url)
 }
@@ -110,7 +124,7 @@ function say(words: string) uses clock, screen, files, shell {
   repaint()
 }
 
-function runSignIn(signIn: signInList.SignIn): Outcome uses files, shell, network, clock, random, screen, secrets {
+function runSignIn(signIn: signInList.SignIn, before: slotSignIn.Before | null = null): Outcome uses files, shell, network, clock, random, screen, secrets {
   const refusal = slotStore.signInOn(signIn) ? ownEndpointRefusal(signIn) : slotWords.offWords(signIn)
   if (refusal != null) {
     return { ok: false, stopped: false, words: refusal }
@@ -121,7 +135,7 @@ function runSignIn(signIn: signInList.SignIn): Outcome uses files, shell, networ
     return { ok: false, stopped: false, words: "Sign-in unavailable." }
   }
   slotIo.fresh()
-  const run: slotSignIn.Run = { id: signIn.id, label: signIn.label, card: true, fields: new Map() }
+  const run: slotSignIn.Run = { id: signIn.id, label: signIn.label, card: true, fields: new Map(), before }
   try {
     const warning = signIn.warning
     if (warning != null && ask(run, { name: "warning", label: warning, choices: [["yes", "Yes, sign in"], ["no", "No, leave it"]] }) != "yes") {
@@ -170,10 +184,10 @@ function readModels(signIn: signInList.SignIn) uses files, shell, network, clock
   compatCatalogue.refreshCompatCatalogues(false, signIn.id, clock.now())
 }
 
-function cardRun(signIn: signInList.SignIn): int uses files, shell, network, clock, random, screen, secrets {
-  slotCard.begin(signIn)
+function cardRun(signIn: signInList.SignIn, before: slotSignIn.Before | null = null): int uses files, shell, network, clock, random, screen, secrets {
+  slotCard.begin(signIn, false, before?.refused ?? "")
   repaint()
-  const outcome = runSignIn(signIn)
+  const outcome = runSignIn(signIn, before)
   slotCard.finished(outcome.ok, outcome.stopped, outcome.words)
   repaint()
   return outcome.ok ? 0 : 1

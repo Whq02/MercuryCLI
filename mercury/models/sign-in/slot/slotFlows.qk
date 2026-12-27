@@ -2,11 +2,6 @@ const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 const DEVICE_INTERVAL_MS = 5000
 const DEVICE_LIFETIME_MS = 300000
 
-function said(body: json.Value, key: string): string | null {
-  const found = wirecore.at(body, key)
-  return found != null && found.kind == "string" ? found.string : null
-}
-
 function device(run: slotSignIn.Run, grant: slotSignIn.DeviceGrant): slotSignIn.GrantAnswer uses files, shell, network, clock, random, screen fails slotSignIn.Failed | slotSignIn.Stopped {
   const headers = grant.headers ?? new Map()
   const verifier = grant.pkce == true ? crypto.generateCodeVerifier() : ""
@@ -23,14 +18,14 @@ function device(run: slotSignIn.Run, grant: slotSignIn.DeviceGrant): slotSignIn.
     asked.set("code_challenge_method", "S256")
   }
   const started = slotRenewals.post(run, grant.deviceUrl, asked, false, headers)
-  const deviceCode = said(started.body, "device_code")
-  const userCode = said(started.body, "user_code")
-  const page = said(started.body, "verification_uri")
+  const deviceCode = wirecore.textOrNull(started.body, "device_code")
+  const userCode = wirecore.textOrNull(started.body, "user_code")
+  const page = wirecore.textOrNull(started.body, "verification_uri")
   if (started.status != 200 || deviceCode == null || userCode == null || page == null) {
     fail slotSignIn.Failed { message: `${run.label} did not start the sign-in (${slotRenewals.refusedWith(started)}); try again.` }
   }
   slotIo.secret(deviceCode)
-  slotRun.open(run, said(started.body, "verification_uri_complete") ?? page, userCode)
+  slotRun.open(run, wirecore.textOrNull(started.body, "verification_uri_complete") ?? page, userCode)
   const interval = slotRenewals.positiveMs(wirecore.at(started.body, "interval"))
   const lifetime = slotRenewals.positiveMs(wirecore.at(started.body, "expires_in"))
   const body = slotRenewals.wait(run, interval > 0 ? interval : DEVICE_INTERVAL_MS, lifetime > 0 ? lifetime : DEVICE_LIFETIME_MS, () => {
@@ -186,7 +181,7 @@ function awaited(run: slotSignIn.Run, listener: Waiting, path: string, state: st
   if (slotCard.atTerminal()) {
     screen.writeError(`${label}: `)
   }
-  slotCard.asking({ label, hint: "", masked: true, optional: listener.fd >= 0, choices: [] }, true)
+  slotCard.asking({ label, hint: "", masked: true, optional: listener.fd >= 0, choices: [], pasted: path == "" ? "link" : "address" }, true)
   slotRun.repaint()
   try {
     const got = caught(run, listener, path, state, pkce)

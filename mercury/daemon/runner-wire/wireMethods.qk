@@ -26,7 +26,7 @@ type CloudSeatAskParams = { card: CloudSeatCard }
 
 type CloudSeatAskResult = { outcome: "approved" } | { outcome: "declined", reason: string } | { outcome: "no-screen", reason: string }
 
-type ClaimParams = { session_id: string, model?: string, model_sign_outs?: int, agy_generation?: string, mode?: string, effort?: string, resume?: bool, restart_reason?: string, title?: string, openai_catalogue?: json.Value }
+type ClaimParams = { session_id: string, model?: string, model_sign_outs?: int, agy_generation?: string, mode?: string, effort?: string, resume?: bool, restart_reason?: string, title?: string, openai_catalogue?: json.Value, environment?: json.Value }
 
 type ClaimResult = { session_id: string }
 
@@ -46,6 +46,10 @@ type SetModeParams = { mode: string }
 
 type SetModeResult = { mode: string }
 
+type TakeBackGrantParams = { rule: string }
+
+type TakeBackGrantResult = { rule: string }
+
 type McpActionParams = { name: string, action: "authenticate" | "reconnect" | "cancel-auth" }
 
 type McpActionResult = { outcome: "applied" | "refused", detail?: string }
@@ -64,17 +68,21 @@ type RewindParams = { user_message_id: string, mode: "code" | "conversation" | "
 
 type FileRestoreParams = { action: "restore", user_message_id: string, file_path: string, dry_run?: bool } | { action: "undo", user_message_id: string, dry_run?: bool }
 
-type PauseGateParams = { paused: bool }
+type PauseGateParams = { paused: bool, mover?: int, handsOver?: bool }
 
 type PauseGateResult = { paused: bool, parked: int, changed: bool }
 
 type ScreenCompanionParams = { took: int[] }
 
+type SideQuestionParams = { question: string }
+
+type SideQuestionResult = { ok: bool, text: string }
+
 type BoardPostParams = { client_op_id: string, channel: "general" | "team" | "whisper", target?: string, text: string }
 
-type QuiesceParams = { action: "prepare" | "commit" | "cancel", token: string }
+type QuiesceParams = { action: "prepare" | "commit" | "cancel", token: string, rest?: bool }
 
-type QuiesceResult = { token: string, phase: string }
+type QuiesceResult = { token: string, phase: string, wake_at?: int, wake_on_account?: bool }
 
 type LeaveResult = { ledger: "closed" | "absent", note?: "stored" | "skipped" | "none" }
 
@@ -96,7 +104,7 @@ type ScheduleEditParams = { edit: json.Value }
 
 type Preflight = { state: string, expires_at?: int, before_fire?: bool, retry_at?: int }
 
-type ScheduleEditResult = { outcome: "applied" | "noop" | "refused", detail?: string, schedule_id?: string, next_fire_ms?: int, family?: string, preflight?: Preflight }
+type ScheduleEditResult = { outcome: "applied" | "noop" | "refused", detail?: string, schedule_id?: string, next_fire_ms?: int, family?: string, preflight?: Preflight, watched?: bool }
 
 type ScheduleRosterParams = { schedules: json.Value }
 
@@ -120,7 +128,9 @@ type ExitStatus = { exit_code?: int, signal?: string }
 
 type TerminalOutputResult = { output: string, truncated: bool, exit_status?: ExitStatus }
 
-type SessionAppliedParams = { request_id: int, verb: "set_model" | "set_effort", model?: string, effort?: string }
+type EndHooksParams = { hooks: commandRunner.HandedOn[] }
+
+type SessionAppliedParams = { request_id?: int, verb: "set_model" | "set_effort", model?: string, effort?: string }
 
 type ElicitationCompleteParams = { server: string, elicitation_id: string }
 
@@ -141,22 +151,6 @@ function methodOf(name: string): sessionVerbs.RunnerFaceSpec | null {
 
 function isMethodName(name: string): bool {
   return methodOf(name) != null
-}
-
-function methodsFrom(sender: "host" | "runner", kind: sessionVerbs.MethodKind | null): sessionVerbs.RunnerFaceSpec[] {
-  let out: sessionVerbs.RunnerFaceSpec[] = []
-  for (const row of sessionVerbs.SESSION_VERBS) {
-    const face = row.runner
-    if (face == null || !(face.from == sender || face.from == "both") || !(kind == null || face.kind == kind)) {
-      continue
-    }
-    out.push(face)
-  }
-  return out
-}
-
-function scopeOf(name: string): sessionVerbs.MethodScope {
-  return methodOf(name)?.scope ?? "none"
 }
 
 function deadlineOf(name: string): int | null {
@@ -192,6 +186,7 @@ function paramsFit(name: string, params: json.Value): bool {
     case "session/set_model": return v is SetModelParams
     case "session/set_effort": return v is SetEffortParams
     case "session/set_mode": return v is SetModeParams
+    case "session/take_back_grant": return v is TakeBackGrantParams
     case "mcp/action": return nonEmpty(v, "name", 200) && v is McpActionParams
     case "mcp/tools": return nonEmpty(v, "name", 200) && v is McpToolsParams
     case "session/set_kit": return v is SetKitParams
@@ -200,6 +195,7 @@ function paramsFit(name: string, params: json.Value): bool {
     case "session/pause_gate": return v is PauseGateParams
     case "session/screen_companion": return v is ScreenCompanionParams
     case "session/board_post": return nonEmpty(v, "client_op_id", 160) && nonEmpty(v, "text", 1073741824) && v is BoardPostParams
+    case "session/side_question": return nonEmpty(v, "question", 1048576) && v is SideQuestionParams
     case "session/quiesce": return v is QuiesceParams
     case "session/leave": return jsonvalue.isMap(v)
     case "queue/add": return rowShaped(v)
@@ -229,7 +225,8 @@ function paramsFit(name: string, params: json.Value): bool {
     case "terminal/kill": return v is TerminalIdParams
     case "terminal/release": return v is TerminalIdParams
     case "row": return rowShaped(v)
-    case "session/applied": return positive(v, "request_id") && v is SessionAppliedParams
+    case "session/applied": return (wirecore.at(v, "request_id") == null || positive(v, "request_id")) && v is SessionAppliedParams
+    case "session/end_hooks": return v is EndHooksParams
     case "session/facts_moved": return jsonvalue.isMap(v)
     case "elicitation/complete": return v is ElicitationCompleteParams
   }
@@ -244,10 +241,12 @@ function resultFits(name: string, result: json.Value): bool {
     case "session/set_model": return v is SetModelResult
     case "session/set_effort": return v is SetEffortResult
     case "session/set_mode": return v is SetModeResult
+    case "session/take_back_grant": return v is TakeBackGrantResult
     case "mcp/action": return v is McpActionResult
     case "mcp/tools": return v is McpToolsResult
     case "session/set_kit": return v is SetKitResult
     case "session/pause_gate": return v is PauseGateResult
+    case "session/side_question": return v is SideQuestionResult
     case "session/quiesce": return v is QuiesceResult
     case "session/leave": return v is LeaveResult
     case "queue/add": return v is QueueAck
@@ -266,4 +265,3 @@ function resultFits(name: string, result: json.Value): bool {
   }
   return jsonvalue.isMap(v)
 }
-

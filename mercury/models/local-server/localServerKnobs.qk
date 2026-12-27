@@ -1,12 +1,12 @@
 type LocalServerKnobId = "maxLoadedModels" | "parallelSlots" | "keepAlive" | "contextLength"
 
-type LocalServerKnob = { id: LocalServerKnobId, envName: string, label: string, documentedDefault: string, kind: "count" | "duration" | "tokens" }
+type LocalServerKnob = { id: LocalServerKnobId, envName: string, label: string, documentedDefault: string }
 
 type LocalServerSettings = { maxLoadedModels?: int, parallelSlots?: int, keepAlive?: string, contextLength?: int }
 
 type KeepAlive = { kind: "seconds" | "forever" | "unload", seconds: float }
 
-type KnobReading = { id: LocalServerKnobId, envName: string, label: string, setting?: string, running?: string, file?: string, documentedDefault: string, runnerFact?: string }
+type KnobReading = { id: LocalServerKnobId, envName: string, label: string, setting?: string, running?: string, documentedDefault: string, runnerFact?: string }
 
 type MemoryModel = { name: string, weightsBytes: int, geometry: localServerMemory.KvGeometry, trainedMax?: int, loadedBytes?: int, loadedWindow?: int, loadedSlots?: int }
 
@@ -16,13 +16,13 @@ type ChosenKnobs = { window: int, slots: int, maxLoaded: int }
 
 type FitModelBytes = { name: string, bytes: int }
 
-type FitVerdict = { fits: bool, projectedBytes: int, usableBytes: int, models: FitModelBytes[], short: string, words: string }
+type FitVerdict = { fits: bool, short: string, words: string }
 
 const LOCAL_SERVER_KNOBS: LocalServerKnob[] = [
-  { id: "maxLoadedModels", envName: "OLLAMA_MAX_LOADED_MODELS", label: "Loaded models at once", documentedDefault: "3 per GPU (3 on CPU)", kind: "count" },
-  { id: "parallelSlots", envName: "OLLAMA_NUM_PARALLEL", label: "Parallel requests per model", documentedDefault: "1", kind: "count" },
-  { id: "keepAlive", envName: "OLLAMA_KEEP_ALIVE", label: "Keep an idle model loaded", documentedDefault: "5m", kind: "duration" },
-  { id: "contextLength", envName: "OLLAMA_CONTEXT_LENGTH", label: "Default context length", documentedDefault: "4096", kind: "tokens" }
+  { id: "maxLoadedModels", envName: "OLLAMA_MAX_LOADED_MODELS", label: "Loaded models at once", documentedDefault: "3 per GPU (3 on CPU)" },
+  { id: "parallelSlots", envName: "OLLAMA_NUM_PARALLEL", label: "Parallel requests per model", documentedDefault: "1" },
+  { id: "keepAlive", envName: "OLLAMA_KEEP_ALIVE", label: "Keep an idle model loaded", documentedDefault: "5m" },
+  { id: "contextLength", envName: "OLLAMA_CONTEXT_LENGTH", label: "Default context length", documentedDefault: "4096" }
 ]
 
 const MAX_LOADED_MODELS_LADDER = [1, 2, 3, 4, 5, 6, 8]
@@ -121,7 +121,7 @@ function parseKeepAlive(text: string | null): KeepAlive | null {
   const body = negative ? raw.slice(1) : raw
   let seconds = 0.0
   for (const part of regex.all(DURATION_PART, body)) {
-    seconds += (parseFloat(regex.group(part, body, 1) ?? "0") ?? 0.0) * unitSeconds(regex.group(part, body, 2) ?? "s")
+    seconds += parseFloat(regex.group(part, body, 1) ?? "0") * unitSeconds(regex.group(part, body, 2) ?? "s")
   }
   if (negative) {
     return { kind: "forever", seconds: 0.0 }
@@ -130,10 +130,6 @@ function parseKeepAlive(text: string | null): KeepAlive | null {
     return { kind: "unload", seconds: 0.0 }
   }
   return { kind: "seconds", seconds }
-}
-
-function secondsWords(seconds: float): string {
-  return Math.trunc(seconds) == seconds ? `${Math.round(seconds)}` : `${seconds}`
 }
 
 function keepAliveWords(text: string | null): string {
@@ -155,7 +151,7 @@ function keepAliveWords(text: string | null): string {
   if (whole && Math.round(s) % 60 == 0) {
     return `${Math.round(s) / 60} min idle`
   }
-  return `${secondsWords(s)} s idle`
+  return `${`${s}`} s idle`
 }
 
 function nextOnCountLadder(ladder: int[], current: int | null, direction: int): int {
@@ -192,7 +188,6 @@ function knobReadings(truth: localServerTruth.LocalServerTruth | null, settings:
   const runner = truth == null ? null : truth.runners.at(0)
   return LOCAL_SERVER_KNOBS.map(knob => {
     const running = truth?.process?.env.get(knob.envName)
-    const file = truth?.launchForm.env?.get(knob.envName)
     const slots = runner?.slots
     const context = runner?.context
     const runnerFact = knob.id == "parallelSlots" && slots != null
@@ -207,9 +202,6 @@ function knobReadings(truth: localServerTruth.LocalServerTruth | null, settings:
     }
     if (running != null) {
       reading.running = running
-    }
-    if (file != null) {
-      reading.file = file
     }
     if (runnerFact != null) {
       reading.runnerFact = runnerFact
@@ -250,6 +242,28 @@ function knobValueWords(reading: KnobReading, envReadable: bool): string {
   return `unset${itemGap.GAP}documented default ${reading.documentedDefault}`
 }
 
+function usableAfterRestart(truth: localServerTruth.LocalServerTruth): int {
+  const machine = truth.machine
+  const server = truth.server
+  const card = machine.card
+  if (server == null || server.kind != "ollama" || truth.loaded.length == 0) {
+    return machine.usableMemoryBytes
+  }
+  const at = route.address(`${server.root}/`)
+  if (at == null || !tunnel.loopback(at.host)) {
+    return machine.usableMemoryBytes
+  }
+  let released = 0
+  for (const model of truth.loaded) {
+    const vram = max(0, model.sizeVramBytes ?? 0)
+    released += card != null ? vram : max(0, (model.sizeBytes ?? 0) - vram)
+  }
+  if (card != null && card.kind == "discrete") {
+    return localFitMachine.discreteGpuRoomBytes(card.totalBytes, card.freeBytes + released, card.contextAllowanceBytes ?? 0)
+  }
+  return machine.usableIsAvailable == true ? min(machine.totalMemoryBytes, machine.usableMemoryBytes + released) : machine.usableMemoryBytes
+}
+
 function memoryFactsOf(truth: localServerTruth.LocalServerTruth | null): MemoryFacts {
   const cacheType = localWindowFit.serverCacheTypeOf(truth)
   let models: MemoryModel[] = []
@@ -277,7 +291,7 @@ function memoryFactsOf(truth: localServerTruth.LocalServerTruth | null): MemoryF
       models.push(row)
     }
   }
-  let facts: MemoryFacts = { machineBytes: truth?.machine.totalMemoryBytes ?? 0, usableBytes: truth?.machine.usableMemoryBytes ?? truth?.machine.totalMemoryBytes ?? 0, usableSource: truth?.machine.usableSource ?? "total memory", models }
+  let facts: MemoryFacts = { machineBytes: truth?.machine.totalMemoryBytes ?? 0, usableBytes: truth == null ? 0 : usableAfterRestart(truth), usableSource: truth?.machine.usableSource ?? "total memory", models }
   if (cacheType != null && cacheType != "") {
     facts.cacheType = cacheType
   }
@@ -335,7 +349,7 @@ function fitVerdict(facts: MemoryFacts, chosen: ChosenKnobs): FitVerdict {
   const figures = `${localServerMemory.gibWords(projectedBytes).replace(" GiB", "")} of ${localServerMemory.gibWords(usableBytes)} usable`
   const short = models.length == 0 ? "nothing to project" : fits ? `fits${itemGap.GAP}${figures}` : `does not fit${itemGap.GAP}${figures}`
   const words = models.length == 0 ? "no model geometry read \u{2014} nothing to project" : fits ? `${short}${named}` : `${short}${named} \u{2014} ${FIT_REMEDY}`
-  return { fits, projectedBytes, usableBytes, models, short, words }
+  return { fits, short, words }
 }
 
 function knobDetailWords(id: LocalServerKnobId, facts: MemoryFacts, chosen: ChosenKnobs): string {
@@ -356,23 +370,23 @@ function knobDetailWords(id: LocalServerKnobId, facts: MemoryFacts, chosen: Chos
       loads.push(`${model.name} ${localServerMemory.gibWords(bytes)} at ${localServerMemory.tokensWords(window)}${model.loadedBytes != null ? "" : " (estimate)"}`)
     }
     const together = loads.length > 1 ? `${itemGap.GAP}all ${loads.length} together ${localServerMemory.gibWords(total)} \u{2014} ${total <= facts.usableBytes ? `fit in ${usable}` : `do not fit in ${usable}`}` : ""
-    return `how many models stay loaded before one is evicted; the box has ${machine}: ${loads.length > 0 ? loads.join(", ") : "no model sizes read"}${together}${itemGap.GAP}one loaded copy serves many sessions: seven crewmates on one model need one copy and seven slots, not seven copies${itemGap.GAP}\u{2190}/\u{2192} move it`
+    return `how many models stay loaded before one is evicted; the box has ${machine}: ${loads.length > 0 ? loads.join(", ") : "no model sizes read"}${together}${itemGap.GAP}one loaded copy serves many sessions: seven crewmates on one model need one copy and seven slots, not seven copies`
   }
   if (id == "parallelSlots") {
     if (largest == null) {
-      return `how many requests one loaded model answers at once; each slot holds its own window of cache${itemGap.GAP}one slot for a single session; 2\u{2013}4 slots with a 32k window for a crew${itemGap.GAP}\u{2190}/\u{2192} move it`
+      return `how many requests one loaded model answers at once; each slot holds its own window of cache${itemGap.GAP}one slot for a single session; 2\u{2013}4 slots with a 32k window for a crew`
     }
     const perSlot = localServerMemory.gibWords(localServerMemory.kvCacheBytes(largest.geometry, chosen.window, 1, cacheType))
     const at32k = localServerMemory.gibWords(localServerMemory.kvCacheBytes(largest.geometry, 32768, 1, cacheType))
     const fleet = localWindowFit.localWindowLoad(loadInput(largest, facts, chosen.slots), 32768)
-    return `how many requests one loaded model answers at once; each slot holds a full window of cache (${largest.name}: ${perSlot} per slot at ${localServerMemory.tokensWords(chosen.window)}, ${at32k} at 32k)${itemGap.GAP}one slot for a single session; 2\u{2013}4 slots with a 32k window for a crew \u{2014} ${chosen.slots} slot${chosen.slots == 1 ? "" : "s"} at 32k load ${largest.name} as ${localServerMemory.gibWords(fleet.totalBytes)} of ${usable} usable${itemGap.GAP}\u{2190}/\u{2192} move it`
+    return `how many requests one loaded model answers at once; each slot holds a full window of cache (${largest.name}: ${perSlot} per slot at ${localServerMemory.tokensWords(chosen.window)}, ${at32k} at 32k)${itemGap.GAP}one slot for a single session; 2\u{2013}4 slots with a 32k window for a crew \u{2014} ${chosen.slots} slot${chosen.slots == 1 ? "" : "s"} at 32k load ${largest.name} as ${localServerMemory.gibWords(fleet.totalBytes)} of ${usable} usable`
   }
   if (id == "keepAlive") {
-    return `how long an idle model stays loaded before it unloads; a reload ingests the session's prompt again from scratch${itemGap.GAP}-1 keeps it loaded, 0 unloads after every reply, a request's own keep_alive outranks it${itemGap.GAP}\u{2190}/\u{2192} move it`
+    return `how long an idle model stays loaded before it unloads; a reload ingests the session's prompt again from scratch${itemGap.GAP}-1 keeps it loaded, 0 unloads after every reply, a request's own keep_alive outranks it`
   }
   const fitsWords = facts.models.map(model => `${model.name} ${localServerMemory.gibWords(localWindowFit.localWindowLoad(loadInput(model, facts, chosen.slots), chosen.window).totalBytes)}`)
   const biggest = facts.models.map(model => {
-    let input: localWindowFit.LocalWindowFitInput = { name: model.name, weightsBytes: model.weightsBytes, geometry: model.geometry, machineBytes: facts.machineBytes, usableBytes: facts.usableBytes, slots: chosen.slots }
+    let input: localWindowFit.LocalWindowFitInput = { weightsBytes: model.weightsBytes, geometry: model.geometry, machineBytes: facts.machineBytes, usableBytes: facts.usableBytes, slots: chosen.slots }
     if (model.trainedMax != null) {
       input.trainedMax = model.trainedMax
     }
@@ -385,5 +399,5 @@ function knobDetailWords(id: LocalServerKnobId, facts: MemoryFacts, chosen: Chos
     }
     return `${model.name} ${localServerMemory.tokensWords(localWindowFit.fitLocalWindow(input).window)}`
   })
-  return `the window a request gets when it names none; a bigger window costs cache per slot${itemGap.GAP}at ${localServerMemory.tokensWords(chosen.window)} with ${chosen.slots} slot${chosen.slots == 1 ? "" : "s"}: ${fitsWords.length > 0 ? fitsWords.join(", ") : "no model geometry read"} of ${usable} usable${biggest.length > 0 ? `${itemGap.GAP}the biggest window that fits each alone (auto's rule, which tops out at 128k): ${biggest.join(", ")}` : ""}${itemGap.GAP}a model's own window setting outranks this${itemGap.GAP}\u{2190}/\u{2192} move it`
+  return `the window a request gets when it names none; a bigger window costs cache per slot${itemGap.GAP}at ${localServerMemory.tokensWords(chosen.window)} with ${chosen.slots} slot${chosen.slots == 1 ? "" : "s"}: ${fitsWords.length > 0 ? fitsWords.join(", ") : "no model geometry read"} of ${usable} usable${biggest.length > 0 ? `${itemGap.GAP}the biggest window that fits each alone (auto's rule, which tops out at 128k): ${biggest.join(", ")}` : ""}${itemGap.GAP}a model's own window setting outranks this`
 }

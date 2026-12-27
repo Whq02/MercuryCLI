@@ -96,7 +96,7 @@ function crlfEdits(items: json.Value): json.Value {
 
 function preparePython(mut w: lspServerManager.World, env: opsTypes.OpEnv, source: string, operation: string, range: workspaceEditApply.Range, target: string): opsPrepare.Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
   const style = filesPath.style()
-  const folder = paths.join(style, filesPath.tmpdir(), `python-sources-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
+  const folder = paths.join(style, filesPath.tmpdir(), `python-sources-${uuid.formatted(random.bytes(16)).slice(0, 6)}`)
   try {
     files.mkdir(folder)
     const seen = files.lstat(env.absolutePath) catch {

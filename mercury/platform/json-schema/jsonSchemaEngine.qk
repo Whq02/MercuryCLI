@@ -6,7 +6,7 @@ const SCHEMA_LISTS = ["allOf", "anyOf", "oneOf"]
 const COUNTS = ["maxLength", "minLength", "maxItems", "minItems", "maxProperties", "minProperties"]
 const NUMBERS = ["multipleOf", "maximum", "exclusiveMaximum", "minimum", "exclusiveMinimum"]
 
-type SchemaIssue = { path: string, message: string, keyword: string }
+type SchemaIssue = { path: string, message: string }
 
 type CompiledJsonSchema = { ok: bool, error: string, schema: json.Value }
 
@@ -223,8 +223,8 @@ function pointerWord(key: string): string {
   return key.split("~").join("~0").split("/").join("~1")
 }
 
-function issue(mut w: Walk, path: string, keyword: string, message: string) {
-  w.issues.push({ path, message, keyword })
+function issue(mut w: Walk, path: string, message: string) {
+  w.issues.push({ path, message })
 }
 
 function resolve(root: json.Value, ref: string): json.Value {
@@ -274,39 +274,9 @@ function numberOf(literal: string): float {
   return n
 }
 
-function asNumber(value: json.Value): float {
-  if (value != null && value.kind == "int") {
-    return 0.0 + value.int
-  }
-  if (value != null && value.kind == "decimal") {
-    return numberOf(value.literal)
-  }
-  return 0.0
-}
-
-function numberWords(value: json.Value): string {
-  if (value != null && value.kind == "int") {
-    return `${value.int}`
-  }
-  if (value != null && value.kind == "decimal") {
-    return value.literal
-  }
-  return ""
-}
-
 function matchesType(value: json.Value, wanted: string): bool {
   const actual = typeOf(value)
   return actual == wanted || (wanted == "number" && actual == "integer")
-}
-
-function codePoints(text: string): int {
-  let count = 0
-  for (let i = 0; i < text.length; i += 1) {
-    if ((text.charCodeAt(i) & 192) != 128) {
-      count += 1
-    }
-  }
-  return count
 }
 
 function equal(a: json.Value, b: json.Value): bool {
@@ -314,7 +284,7 @@ function equal(a: json.Value, b: json.Value): bool {
     return a == null && b == null
   }
   if ((a.kind == "int" || a.kind == "decimal") && (b.kind == "int" || b.kind == "decimal")) {
-    return asNumber(a) == asNumber(b)
+    return (jsonvalue.floatOf(a) ?? 0.0) == (jsonvalue.floatOf(b) ?? 0.0)
   }
   return json.stringify(a) == json.stringify(b)
 }
@@ -322,7 +292,7 @@ function equal(a: json.Value, b: json.Value): bool {
 function walk(mut w: Walk, schema: json.Value, value: json.Value, path: string) {
   if (schema != null && schema.kind == "bool") {
     if (!schema.bool) {
-      issue(w, path, "false schema", "boolean schema is false")
+      issue(w, path, "boolean schema is false")
     }
     return
   }
@@ -349,7 +319,7 @@ function walk(mut w: Walk, schema: json.Value, value: json.Value, path: string) 
       }
     }
     if (types.length > 0 && !types.some(t => matchesType(value, t))) {
-      issue(w, path, "type", `must be ${types.join(",")}`)
+      issue(w, path, `must be ${types.join(",")}`)
     }
   }
   anyType(w, s, value, path)
@@ -374,15 +344,15 @@ function passes(w: Walk, schema: json.Value, value: json.Value, path: string): W
 function anyType(mut w: Walk, s: Map<string, json.Value>, value: json.Value, path: string) {
   const constant = s.get("const")
   if (s.has("const") && !equal(constant, value)) {
-    issue(w, path, "const", "must be equal to constant")
+    issue(w, path, "must be equal to constant")
   }
   const choices = s.get("enum")
   if (choices != null && choices.kind == "list" && !choices.list.some(choice => equal(choice, value))) {
-    issue(w, path, "enum", "must be equal to one of the allowed values")
+    issue(w, path, "must be equal to one of the allowed values")
   }
   const not = s.get("not")
   if (not != null && passes(w, not, value, path).issues.length == 0) {
-    issue(w, path, "not", "must NOT be valid")
+    issue(w, path, "must NOT be valid")
   }
   const any = s.get("anyOf")
   if (any != null && any.kind == "list") {
@@ -398,7 +368,7 @@ function anyType(mut w: Walk, s: Map<string, json.Value>, value: json.Value, pat
     }
     if (!matched) {
       w.issues = w.issues.concat(failed)
-      issue(w, path, "anyOf", "must match a schema in anyOf")
+      issue(w, path, "must match a schema in anyOf")
     }
   }
   const one = s.get("oneOf")
@@ -417,7 +387,7 @@ function anyType(mut w: Walk, s: Map<string, json.Value>, value: json.Value, pat
       if (matches == 0) {
         w.issues = w.issues.concat(failed)
       }
-      issue(w, path, "oneOf", "must match exactly one schema in oneOf")
+      issue(w, path, "must match exactly one schema in oneOf")
     }
   }
   const all = s.get("allOf")
@@ -438,47 +408,47 @@ function anyType(mut w: Walk, s: Map<string, json.Value>, value: json.Value, pat
   const tried = passes(w, branch, value, path)
   if (tried.issues.length > 0) {
     w.issues = w.issues.concat(tried.issues)
-    issue(w, path, "if", `must match "${holds ? "then" : "else"}" schema`)
+    issue(w, path, `must match "${holds ? "then" : "else"}" schema`)
   }
 }
 
 function numberKeywords(mut w: Walk, s: Map<string, json.Value>, value: json.Value, path: string) {
-  const n = asNumber(value)
+  const n = jsonvalue.floatOf(value) ?? 0.0
   const maximum = s.get("maximum")
-  if (maximum != null && n > asNumber(maximum)) {
-    issue(w, path, "maximum", `must be <= ${numberWords(maximum)}`)
+  if (maximum != null && n > (jsonvalue.floatOf(maximum) ?? 0.0)) {
+    issue(w, path, `must be <= ${jsonvalue.numberText(maximum)}`)
   }
   const minimum = s.get("minimum")
-  if (minimum != null && n < asNumber(minimum)) {
-    issue(w, path, "minimum", `must be >= ${numberWords(minimum)}`)
+  if (minimum != null && n < (jsonvalue.floatOf(minimum) ?? 0.0)) {
+    issue(w, path, `must be >= ${jsonvalue.numberText(minimum)}`)
   }
   const below = s.get("exclusiveMaximum")
-  if (below != null && n >= asNumber(below)) {
-    issue(w, path, "exclusiveMaximum", `must be < ${numberWords(below)}`)
+  if (below != null && n >= (jsonvalue.floatOf(below) ?? 0.0)) {
+    issue(w, path, `must be < ${jsonvalue.numberText(below)}`)
   }
   const above = s.get("exclusiveMinimum")
-  if (above != null && n <= asNumber(above)) {
-    issue(w, path, "exclusiveMinimum", `must be > ${numberWords(above)}`)
+  if (above != null && n <= (jsonvalue.floatOf(above) ?? 0.0)) {
+    issue(w, path, `must be > ${jsonvalue.numberText(above)}`)
   }
   const multiple = s.get("multipleOf")
   if (multiple == null) {
     return
   }
-  const ratio = n / asNumber(multiple)
+  const ratio = n / (jsonvalue.floatOf(multiple) ?? 0.0)
   if (ratio != Math.floor(ratio)) {
-    issue(w, path, "multipleOf", `must be multiple of ${numberWords(multiple)}`)
+    issue(w, path, `must be multiple of ${jsonvalue.numberText(multiple)}`)
   }
 }
 
 function stringKeywords(mut w: Walk, s: Map<string, json.Value>, text: string, path: string) {
-  const length = codePoints(text)
+  const length = strings.characters(text)
   const most = s.get("maxLength")
   if (most != null && most.kind == "int" && length > most.int) {
-    issue(w, path, "maxLength", `must NOT have more than ${most.int} characters`)
+    issue(w, path, `must NOT have more than ${most.int} characters`)
   }
   const least = s.get("minLength")
   if (least != null && least.kind == "int" && length < least.int) {
-    issue(w, path, "minLength", `must NOT have fewer than ${least.int} characters`)
+    issue(w, path, `must NOT have fewer than ${least.int} characters`)
   }
   const pattern = s.get("pattern")
   if (pattern == null || pattern.kind != "string") {
@@ -488,18 +458,18 @@ function stringKeywords(mut w: Walk, s: Map<string, json.Value>, text: string, p
     return
   }
   if (!regex.test(re, text)) {
-    issue(w, path, "pattern", `must match pattern "${pattern.string}"`)
+    issue(w, path, `must match pattern "${pattern.string}"`)
   }
 }
 
 function arrayKeywords(mut w: Walk, s: Map<string, json.Value>, list: json.Value[], path: string) {
   const most = s.get("maxItems")
   if (most != null && most.kind == "int" && list.length > most.int) {
-    issue(w, path, "maxItems", `must NOT have more than ${most.int} items`)
+    issue(w, path, `must NOT have more than ${most.int} items`)
   }
   const least = s.get("minItems")
   if (least != null && least.kind == "int" && list.length < least.int) {
-    issue(w, path, "minItems", `must NOT have fewer than ${least.int} items`)
+    issue(w, path, `must NOT have fewer than ${least.int} items`)
   }
   const unique = s.get("uniqueItems")
   if (unique != null && unique.kind == "bool" && unique.bool) {
@@ -507,7 +477,7 @@ function arrayKeywords(mut w: Walk, s: Map<string, json.Value>, list: json.Value
     for (let i = list.length - 1; i > 0 && !found; i -= 1) {
       for (let j = i - 1; j >= 0 && !found; j -= 1) {
         if (equal(list[i], list[j])) {
-          issue(w, path, "uniqueItems", `must NOT have duplicate items (items ## ${j} and ${i} are identical)`)
+          issue(w, path, `must NOT have duplicate items (items ## ${j} and ${i} are identical)`)
           found = true
         }
       }
@@ -521,7 +491,7 @@ function arrayKeywords(mut w: Walk, s: Map<string, json.Value>, list: json.Value
     const extra = s.get("additionalItems")
     if (extra != null && list.length > items.list.length) {
       if (extra.kind == "bool" && !extra.bool) {
-        issue(w, path, "additionalItems", `must NOT have more than ${items.list.length} items`)
+        issue(w, path, `must NOT have more than ${items.list.length} items`)
       } else {
         for (let i = items.list.length; i < list.length; i += 1) {
           walk(w, extra, list[i], `${path}/${i}`)
@@ -537,17 +507,17 @@ function arrayKeywords(mut w: Walk, s: Map<string, json.Value>, list: json.Value
   if (contains == null || list.some(each => passes(w, contains, each, path).issues.length == 0)) {
     return
   }
-  issue(w, path, "contains", "must contain at least 1 valid item(s)")
+  issue(w, path, "must contain at least 1 valid item(s)")
 }
 
 function objectKeywords(mut w: Walk, s: Map<string, json.Value>, map: Map<string, json.Value>, path: string) {
   const most = s.get("maxProperties")
   if (most != null && most.kind == "int" && map.size > most.int) {
-    issue(w, path, "maxProperties", `must NOT have more than ${most.int} properties`)
+    issue(w, path, `must NOT have more than ${most.int} properties`)
   }
   const least = s.get("minProperties")
   if (least != null && least.kind == "int" && map.size < least.int) {
-    issue(w, path, "minProperties", `must NOT have fewer than ${least.int} properties`)
+    issue(w, path, `must NOT have fewer than ${least.int} properties`)
   }
   const required = s.get("required")
   if (required != null && required.kind == "list") {
@@ -555,7 +525,7 @@ function objectKeywords(mut w: Walk, s: Map<string, json.Value>, map: Map<string
       if (name == null || name.kind != "string" || map.has(name.string)) {
         continue
       }
-      issue(w, path, "required", `must have required property '${name.string}'`)
+      issue(w, path, `must have required property '${name.string}'`)
     }
   }
   const dependencies = s.get("dependencies")
@@ -573,7 +543,7 @@ function objectKeywords(mut w: Walk, s: Map<string, json.Value>, map: Map<string
           missing.push(need.string)
         }
         if (missing.length > 0) {
-          issue(w, path, "dependencies", `must have ${missing.length == 1 ? "property" : "properties"} ${missing.join(", ")} when property ${name} is present`)
+          issue(w, path, `must have ${missing.length == 1 ? "property" : "properties"} ${missing.join(", ")} when property ${name} is present`)
         }
       } else {
         walk(w, wanted, { kind: "map", map }, path)
@@ -586,7 +556,7 @@ function objectKeywords(mut w: Walk, s: Map<string, json.Value>, map: Map<string
       const tried = passes(w, names, { kind: "string", string: key }, path)
       if (tried.issues.length > 0) {
         w.issues = w.issues.concat(tried.issues)
-        issue(w, path, "propertyNames", "property name must be valid")
+        issue(w, path, "property name must be valid")
       }
     }
   }
@@ -601,7 +571,7 @@ function objectKeywords(mut w: Walk, s: Map<string, json.Value>, map: Map<string
         continue
       }
       if (extra.kind == "bool" && !extra.bool) {
-        issue(w, path, "additionalProperties", "must NOT have additional properties")
+        issue(w, path, "must NOT have additional properties")
       } else {
         walk(w, extra, map.get(key), `${path}/${pointerWord(key)}`)
       }

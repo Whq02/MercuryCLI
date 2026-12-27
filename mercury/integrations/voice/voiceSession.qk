@@ -146,7 +146,7 @@ function boundLabel(ms: int): string {
   if (ms % 60000 == 0) {
     return `${ms / 60000}-minute`
   }
-  const tenths: float = Math.round(ms / 100)
+  const tenths: float = Math.round(ms / 100.0)
   return `${tenths / 10}-second`
 }
 
@@ -368,9 +368,6 @@ function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shel
       choice = chosen
     }
   }
-  if (choice == null) {
-    return refuse(VOICE_OFF_RECEIPT)
-  }
   if (transcribe.localDecodesInFlight() > 0) {
     return refuse(ENGINE_BUSY_RECEIPT)
   }
@@ -456,7 +453,7 @@ function onDeviceMemoryWords(model: string): string {
   const row = whisperModels.whisperModelByName(model)
   const bytes: float = row?.bytes ?? 59721011
   const mb = Math.round(bytes / 1000000 * 1.35 / 5) * 5
-  return `about ${mb} MB more memory while the model is loaded${row != null ? ` (the file is ${whisperModels.mbWords(row.bytes)})` : ""}`
+  return `about ${mb} MB more memory while the model is loaded${row != null ? ` (the file is ${textFormat.megabytes(row.bytes)})` : ""}`
 }
 
 function onDeviceCostWords(transcriber: transcribe.TranscriberResolution): string | null {

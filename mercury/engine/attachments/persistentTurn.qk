@@ -1,0 +1,39 @@
+const KIND = "persistent_turn"
+const TIME_EACH_MS = 600_000
+
+function lastTold(history: dialog.Turn[]): json.Value {
+  let last: json.Value = null
+  for (const turn of stepMemory.attached(history)) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == KIND) last = part.fields ?? null
+    }
+  }
+  return last
+}
+
+function budgetOf(request: dialog.Request): openaiCatalogue.PersistentBudget | null {
+  if (request.effort != gptPins.PERSISTENT || openaiCatalogue.resolveOpenaiAccount()?.kind != "chatgpt-subscription") {
+    return null
+  }
+  const live = openaiCatalogue.liveGptModel(request.model)
+  return live == null || !live.supportedReasoningEfforts.includes(gptPins.PERSISTENT) ? null : live.persistentBudget ?? openaiCatalogue.PERSISTENT_BUDGET
+}
+
+function said(text: string, at: int, since: int): contextCapsule.Raw[] {
+  return [{ type: KIND, text: attachmentText.reminder(text), fields: wirecore.parse(json.stringify({ text, at, since })) }]
+}
+
+function getPersistentTurnAttachment(request: dialog.Request, prompted: bool): contextCapsule.Raw[] uses clock {
+  const last = lastTold(request.history)
+  const since = wirecore.number(last, "since")
+  const budget = budgetOf(request)
+  const now = clock.now()
+  if (budget == null) {
+    return since < 0 ? [] : said(persistentWords.ENDED, now, -1)
+  }
+  if (since < 0 || prompted || budget.renewsMs > 0 && now - since >= budget.renewsMs) {
+    const deadline = resultText.fill(persistentWords.DEADLINE, [["now", instants.utc(now)], ["deadline", instants.utc(now + budget.lastsMs)]])
+    return said(since < 0 ? `${persistentWords.MODE}\n\n${deadline}` : deadline, now, now)
+  }
+  return now - wirecore.number(last, "at") < TIME_EACH_MS ? [] : said(resultText.fill(persistentWords.TIME, [["now", instants.utc(now)]]), now, since)
+}

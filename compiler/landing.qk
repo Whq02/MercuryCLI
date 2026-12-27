@@ -1,0 +1,117 @@
+const FAULT = "rt_job.Fault"
+const REGISTERS = 48
+const BYTES = REGISTERS + 104
+const OPENED = "rt_fault.opened"
+const CATCHES = "rt_fault.catches"
+const ARM = "rt_fault.arm"
+const CLOSED = "rt_fault.closed"
+
+type Region = { held: bool, spot: int, handler: int, failed: int, left: int, again: int, from: int, end: int, next: int, aims: Map<string, int> }
+
+function named(t: schema.Tree, id: int): bool {
+  for (const clause of ast.tail(t, id, 1)) {
+    for (const each of ast.catchTypes(t, clause)) {
+      if (t.types[t.nodes[each].ty] == FAULT) { return true }
+    }
+  }
+  return false
+}
+
+function lastly(t: schema.Tree, id: int): bool {
+  return t.nodes[ast.tail(t, id, 1)[0]].text.startsWith(stmtparse.STOP)
+}
+
+function open(t: schema.Tree, mut p: schema.Piece, id: int, handler: int): Region {
+  let r: Region = { held: named(t, id), spot: -1, handler: handler, failed: -1, left: -1, again: -1, from: p.ops.length, end: p.breakTo, next: p.continueTo, aims: p.aims }
+  p.handler = handler
+  if (!r.held) { return r }
+  const fresh = ilist.label(p)
+  r.spot = ilist.temp(p)
+  r.failed = ilist.label(p)
+  r.left = ilist.label(p)
+  r.again = ilist.label(p)
+  ilist.heap(p)
+  emitcall.storage(p, t.target.chip, BYTES)
+  ilist.call(p, lastly(t, id) ? OPENED : CATCHES, 2)
+  ilist.dup(p)
+  ilist.save(p, r.spot)
+  ilist.number(p, REGISTERS)
+  ilist.binary(p, "+")
+  ilist.call(p, ARM, 1)
+  ilist.zero(p, fresh)
+  ilist.heap(p)
+  ilist.load(p, r.spot)
+  ilist.shape(p, shape(t))
+  ilist.call(p, "rt_fault.landed", 3)
+  ilist.jump(p, handler)
+  ilist.here(p, fresh)
+  r.from = p.ops.length
+  p.handler = r.failed
+  p.exits.push({ slot: r.spot, stop: -1, handler: -1 })
+  if (r.end >= 0) {
+    p.breakTo = r.left
+    p.continueTo = r.again
+  }
+  p.aims = new Map()
+  return r
+}
+
+function close(mut p: schema.Piece, r: Region) {
+  if (!r.held) { return }
+  p.exits.pop()
+  p.breakTo = r.end
+  p.continueTo = r.next
+  p.aims = r.aims
+  leave(p, r.spot)
+  const over = ilist.label(p)
+  ilist.jump(p, over)
+  if (emitstmt.reached(p, r.failed, r.from)) {
+    ilist.here(p, r.failed)
+    leave(p, r.spot)
+    ilist.jump(p, r.handler)
+  }
+  if (emitstmt.reached(p, r.left, r.from)) {
+    ilist.here(p, r.left)
+    leave(p, r.spot)
+    ilist.jump(p, r.end)
+  }
+  if (emitstmt.reached(p, r.again, r.from)) {
+    ilist.here(p, r.again)
+    leave(p, r.spot)
+    if (p.continueTo < 0) { p.continueTo = ilist.label(p) }
+    ilist.jump(p, p.continueTo)
+  }
+  ilist.here(p, over)
+}
+
+function leave(mut p: schema.Piece, spot: int) {
+  ilist.heap(p)
+  ilist.load(p, spot)
+  ilist.call(p, CLOSED, 2)
+  ilist.drop(p)
+}
+
+function opens(p: schema.Piece, i: int): bool {
+  const call = i + 1 < p.ops.length && (p.ops[i + 1] & 127) == opcode.CALL ? ilist.text(p, p.ops[i + 1]) : ""
+  return call == OPENED || call == CATCHES
+}
+
+function first(t: schema.Tree, slot: int): int {
+  return t.target.chip == "arm64" ? slot : slot - BYTES / 8 + 1
+}
+
+function armed(p: schema.Piece): bool {
+  for (const word of p.ops) {
+    if ((word & 127) == opcode.CALL && ilist.text(p, word) == ARM) { return true }
+  }
+  return false
+}
+
+function shape(t: schema.Tree): int {
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.TYPE_DECL && t.nodes[root].text == "Fault" && bindings.moduleOf(t, root) == "rt_job") {
+      return ast.typeDeclArms(t, root)[0]
+    }
+  }
+  return -1
+}

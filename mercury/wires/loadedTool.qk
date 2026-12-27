@@ -1,0 +1,121 @@
+type Call = { name: string, arguments: string }
+
+type Held = { start: dialog.Event, named: bool, lead: string }
+
+type Door = { calls: Held[] }
+
+const TOOL: dialog.Tool = { name: prompts.LOADED_TOOL_NAME, description: prompts.LOADED_TOOL_DESCRIPTION, schema: prompts.LOADED_TOOL_SCHEMA }
+
+const NAMED = regex.compile("^\\s*\\{\\s*\"name\"\\s*:\\s*\"([^\"\\\\]+)\"", "")
+
+const LEAD = 512
+
+function start(): Door {
+  return { calls: [] }
+}
+
+function nameIn(raw: string): string {
+  const found = regex.find(NAMED, raw, 0)
+  return found == null ? "" : regex.group(found, raw, 1) ?? ""
+}
+
+function callIn(raw: string): Call {
+  const asked = wirecore.parse(raw)
+  if (asked == null || asked.kind != "map") {
+    return { name: nameIn(raw), arguments: raw }
+  }
+  const name = wirecore.text(asked, "name")
+  const said = wirecore.at(asked, "arguments")
+  if (said == null) {
+    let flat = asked.map
+    flat.delete("name")
+    flat.delete("arguments")
+    return { name, arguments: json.stringify({ kind: "map", map: flat }) }
+  }
+  const given = said.kind == "string" ? wirecore.parse(said.string) : said
+  return { name, arguments: json.stringify(given ?? said) }
+}
+
+function called(part: dialog.Part): dialog.Part {
+  if (part.kind != "call" || part.name != TOOL.name) {
+    return part
+  }
+  const inner = callIn(part.text)
+  return inner.name == "" ? part : { ...part, name: inner.name, text: inner.arguments }
+}
+
+function heard(mut door: Door, events: dialog.Event[]): dialog.Event[] {
+  let out: dialog.Event[] = []
+  for (const e of events) {
+    if (e.kind == "call_start" && e.name == TOOL.name) {
+      door.calls.push({ start: e, named: false, lead: "" })
+      continue
+    }
+    const slot = e.kind == "arguments" || e.kind == "call_stop" ? door.calls.findIndex(held => held.start.index == e.index) : -1
+    if (slot < 0) {
+      out.push(e)
+      continue
+    }
+    const held = door.calls[slot]
+    if (e.kind == "arguments") {
+      if (held.named || held.lead.length > LEAD) {
+        continue
+      }
+      const lead = held.lead + e.text
+      const name = nameIn(lead)
+      door.calls[slot] = { ...held, named: name != "", lead }
+      if (name != "") {
+        out.push({ ...held.start, name })
+      }
+      continue
+    }
+    const inner = callIn(e.text)
+    const name = inner.name == "" ? TOOL.name : inner.name
+    if (!held.named) {
+      door.calls[slot].named = true
+      out.push({ ...held.start, name })
+    }
+    out.push({ ...e, kind: "arguments", name, text: inner.arguments })
+    out.push({ ...e, name, text: inner.arguments })
+  }
+  return out
+}
+
+function admission(names: string[], declared: dialog.Tool[], listed: Set<string>): string {
+  const own = names.filter(name => listed.has(name))
+  const loaded = names.filter(name => !listed.has(name))
+  let said: string[] = []
+  if (own.length > 0) {
+    said.push(prompts.admissionRecordText(own, false))
+  }
+  if (loaded.length > 0) {
+    said.push(prompts.loadedTools(loaded, completions.toolLines(declared)))
+  }
+  return said.join("\n\n")
+}
+
+function wrapped(name: string, raw: string): string {
+  const given = wirecore.parse(raw == "" ? "{}" : raw)
+  return `{"name":${json.stringify(name)},"arguments":${given == null ? json.stringify(raw) : raw == "" ? "{}" : raw}}`
+}
+
+function sent(r: dialog.Request): dialog.Turn[] {
+  let listed: Set<string> = new Set()
+  for (const tool of r.tools) {
+    listed.add(tool.name)
+  }
+  const through = (part: dialog.Part): bool => part.kind == "call" && !listed.has(part.name) || part.kind == "result" && (part.references ?? []).length > 0
+  return r.history.map(turn => !turn.parts.some(through) ? turn : {
+    ...turn,
+    parts: turn.parts.map(part => {
+      if (part.kind == "call" && !listed.has(part.name)) {
+        const own = part.providerText
+        return { ...part, name: TOOL.name, text: wrapped(part.name, part.text), providerText: own == null ? null : wrapped(part.name, own) }
+      }
+      if (part.kind == "result" && (part.references ?? []).length > 0) {
+        return { ...part, references: [], text: admission(part.references ?? [], completions.declaredAt(r, part.id), listed) }
+      }
+      return part
+    })
+  })
+}

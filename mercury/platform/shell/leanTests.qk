@@ -1,0 +1,507 @@
+const LEAST_PASSED = 10
+const MOST_PLACES = 2
+const MOST_DOC_LINES = 3
+const COUNTED = regex.compile("^=* ?(?:\\d+ (?:failed|passed|skipped|deselected|xfailed|xpassed|warnings?|errors?|rerun)(?:, )?)+ in [\\d.]+s", "")
+const RULE = regex.compile("^[=!-]{3,} (.+?) [=!-]{3,}$", "")
+const SECTION = regex.compile("^_{3,} (.+) _{3,}$", "")
+const BETWEEN_FRAMES = regex.compile("^(?:_ ){5,}_? *$", "")
+const ENTRY = regex.compile("^(FAILED|ERROR) (.+?)(?: - .*)?$", "")
+const VERBOSE_FAULT = regex.compile("^\\S+?::.+ (?:FAILED|ERROR) +\\[ *\\d+%\\]$", "")
+const DOTS = regex.compile("^(?:\\S+ )?[.sFExXpP]+ *\\[ *\\d+%\\]$", "")
+const OBJECT = regex.compile("^(?:self|cls) = <.*>$|^[\\w.]+ = <.* at 0x[0-9a-f]+>$", "")
+const FUNCTION_AT = regex.compile("(<function [^ >]+) at 0x[0-9a-f]+>", "")
+const DOC = regex.compile("^\\s{8,}[rRbBuU]?(\"\"\"|''')", "")
+const ASSERTION = regex.compile(" - (?:Assertion(?:E(?:r(?:r(?:or?)?)?)?)?|Assert(?:i(?:on?)?)?|asse?r?t?|as?)\\.\\.\\.$", "i")
+const WARNED = regex.compile("^  \\S.*:\\d+: ", "")
+const TIMED = regex.compile("^\\s*(?:[\u{2714}\u{2713}\u{221a}\u{2716}\u{2717}\u{25b6}]) (.+?)(?: \\([\\d.]+ ?m?s\\))?$", "u")
+const NODE_COUNT = regex.compile("^(?:\u{2139}|#) (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) ([\\d.]+)$", "u")
+const NODE_FRAME = regex.compile("^\\s+at .*\\((?:node:\\w|internal/).+\\)(?: \\{)?$|^\\s+at (?:async )?node:internal/", "")
+const TAP_FRAME = regex.compile("^\\s+\\S.* \\(node:\\w.+:\\d+:\\d+\\)$", "")
+const NODE_DETAIL = regex.compile("^\\s+(?:code: 'ERR_ASSERTION'|(?:diff|operator): '\\w+'),?$|^\\s+(?:duration_ms: [\\d.]+|(?:type|failureType): '\\w+'|name: 'AssertionError'|---|\\.\\.\\.)$", "")
+const NODE_GENERATED = regex.compile("^\\s+generatedMessage: (true|false),?$", "")
+const NODE_VALUE = regex.compile("^\\s+(?:actual|expected): .*[^{\\[(],?$", "")
+const DOCUMENTED = regex.compile("^\\w+ \\(\\S+\\)$", "")
+const PLANNED = regex.compile("^\\s*\\d+\\.\\.\\d+$", "")
+const RUST_HEAD = regex.compile("^(warning|error)(?:\\[[\\w:]+\\])?: (.+)$", "")
+const RUST_PLACE = regex.compile("^\\s*--> (.+)$", "")
+const RUST_ROW = regex.compile("^(?:\\s|\\d+ |\\||\\.\\.\\.|(?:help|note): )", "")
+const RUST_LEVEL = regex.compile("^\\s*= note: (?:`#\\[(?:warn|deny)\\(.+\\)\\]`.* on by default|.*implied by `#\\[(?:warn|deny)\\(.+\\)\\]`)$", "")
+const RUST_COUNT = regex.compile("^warning: `.+` \\(.+\\) generated \\d+ warnings?", "")
+const RUST_FAULT = regex.compile("^---- (.+) stdout ----$", "")
+const RUST_PANIC = regex.compile("^thread '(.+)'(?: \\(\\d+\\))? panicked at ", "")
+
+type Taken = { to: int, rows: string[] }
+
+type Facts = {
+  pytest: bool, counted: bool, errors: bool, sections: Map<string, int>, entries: Map<string, int>, passed: int, names: Set<string>, node: bool, nodeFaults: Set<string>,
+  rust: bool, rustFault: bool, rustFaults: Set<string>, cargoTests: bool
+}
+
+type State = { place: "" | "head" | "before" | "failures" | "errors" | "passes" | "warnings" | "summary" | "after", quiet: bool, dropped: bool, toldPassed: bool, nodeTold: bool, warned: Set<string>, fault: string, listed: bool, object: bool, generated: bool, warnings: bool, nodeBlank: bool }
+
+function start(): State {
+  return { place: "", quiet: false, dropped: false, toldPassed: false, nodeTold: false, warned: new Set(), fault: "", listed: false, object: false, generated: false, warnings: false, nodeBlank: false }
+}
+
+function passedKind(line: string): "" | "passed" | "begun" {
+  const text = line.trimStart()
+  if (text == "") {
+    return ""
+  }
+  if (text.startsWith("\u{2714} ") || text.startsWith("\u{2713} ") || text.startsWith("\u{221a} ") || text.startsWith("--- PASS: ") || text.endsWith(" ... ok")) {
+    return "passed"
+  }
+  if (text.startsWith("=== RUN") || text.startsWith("=== PAUSE") || text.startsWith("=== CONT") || text.startsWith("=== NAME") || text.startsWith("# Subtest: ") || text.startsWith("TAP version ")) {
+    return "begun"
+  }
+  if (text.includes(" PASSED") && (text.includes("::") || text.endsWith(" PASSED") && text.includes(" > ")) || text.startsWith("PASSED ") && text.includes("::")) {
+    return "passed"
+  }
+  if (text.startsWith("ok ") && text.length > 3 && text.charCodeAt(3) >= 48 && text.charCodeAt(3) <= 57) {
+    return "passed"
+  }
+  if (text.startsWith("Test Case '")) {
+    return text.endsWith(" started.") ? "begun" : text.includes("' passed (") ? "passed" : ""
+  }
+  if (text.includes(" Test ") && text.includes(" #") && text.includes(" Passed ") && text.endsWith(" sec")) {
+    return "passed"
+  }
+  return text.startsWith("PASS ") && !text.slice(5).trim().includes(" ") || text.startsWith("Passed ") && text.endsWith("]") ? "passed" : ""
+}
+
+function sectionOf(entry: string): string {
+  const cut = entry.indexOf("::")
+  return cut < 0 ? `ERROR collecting ${entry}` : entry.slice(cut + 2).split("::").join(".")
+}
+
+function factsOf(lines: string[]): Facts {
+  let facts: Facts = { pytest: false, counted: false, errors: false, sections: new Map(), entries: new Map(), passed: 0, names: new Set(), node: false, nodeFaults: new Set(), rust: false, rustFault: false, rustFaults: new Set(), cargoTests: false }
+  let listing = false
+  for (let at = 0; at < lines.length; at += 1) {
+    const line = lines[at]
+    if (line == "") {
+      continue
+    }
+    const kind = passedKind(line)
+    if (kind == "passed") {
+      facts.passed += 1
+      const name = strings.firstGroup(TIMED, line)
+      if (name != null) {
+        facts.names.add(name)
+      }
+      continue
+    }
+    const first = line.charCodeAt(0)
+    if (first == 61 || first >= 48 && first <= 57) {
+      if (regex.test(COUNTED, line)) {
+        facts.counted = true
+        facts.errors = facts.errors || line.includes(" error")
+      }
+      facts.pytest = facts.pytest || first == 61 && (line.includes(" test session starts ") || line.includes(" short test summary info ") || line.includes(" FAILURES ") || line.includes(" ERRORS "))
+    } else if (first == 95) {
+      const name = strings.firstGroup(SECTION, line)
+      if (name != null) {
+        facts.pytest = true
+        strings.bump(facts.sections, name)
+      }
+    } else if (first == 70 || first == 69) {
+      const entry = regex.find(ENTRY, line, 0)
+      if (entry != null && line.includes("::")) {
+        facts.pytest = true
+        strings.bump(facts.entries, sectionOf(regex.group(entry, line, 2) ?? ""))
+      }
+    } else if (first == 101 || first == 119) {
+      if (at + 1 < lines.length && regex.test(RUST_HEAD, line) && regex.test(RUST_PLACE, lines[at + 1])) {
+        facts.rust = true
+        facts.rustFault = facts.rustFault || first == 101
+      }
+    } else if (first == 116 && line.startsWith("test result: ")) {
+      facts.rust = true
+      facts.cargoTests = true
+      facts.rustFault = facts.rustFault || line.startsWith("test result: FAILED")
+    } else if (first == 45) {
+      const name = strings.firstGroup(RUST_FAULT, line)
+      if (name != null) {
+        facts.rustFaults.add(name)
+      }
+    } else if (first == 226 || first == 35) {
+      facts.node = facts.node || regex.test(NODE_COUNT, line)
+      if (line == "\u{2716} failing tests:") {
+        listing = true
+      } else if (listing) {
+        const name = strings.firstGroup(TIMED, line)
+        if (name != null) {
+          facts.nodeFaults.add(name)
+        }
+      }
+    }
+  }
+  facts.pytest = facts.pytest || facts.counted
+  return facts
+}
+
+function taken(lines: string[], at: int, facts: Facts, mut s: State): Taken | null {
+  return passedAt(lines, at, facts, s) ?? pytestAt(lines, at, facts, s) ?? nodeAt(lines, at, facts, s) ?? rustAt(lines, at, facts, s)
+}
+
+function passedEnd(lines: string[], at: int, facts: Facts): int {
+  const line = lines[at]
+  if (passedKind(line) != "") {
+    return blockEnd(lines, at + 1, strings.indent(line))
+  }
+  const text = line.trimStart()
+  const group = text.startsWith("\u{25b6} ") && facts.names.has(strings.firstGroup(TIMED, text) ?? "")
+  const documented = at + 1 < lines.length && lines[at + 1].endsWith(" ... ok") && regex.test(DOCUMENTED, line)
+  return group || documented || regex.test(PLANNED, line) ? at + 1 : at
+}
+
+function blockEnd(lines: string[], at: int, depth: int): int {
+  if (at >= lines.length || lines[at].trim() != "---" || strings.indent(lines[at]) <= depth) {
+    return at
+  }
+  const indent = strings.indent(lines[at])
+  for (let to = at + 1; to < lines.length; to += 1) {
+    const text = lines[to].trim()
+    if (text == "..." && strings.indent(lines[to]) == indent) {
+      return to + 1
+    }
+    if (text != "" && strings.indent(lines[to]) < indent) {
+      return at
+    }
+  }
+  return at
+}
+
+function passedAt(lines: string[], at: int, facts: Facts, mut s: State): Taken | null {
+  let to = facts.passed < LEAST_PASSED ? at : passedEnd(lines, at, facts)
+  if (to == at) {
+    return null
+  }
+  while (to < lines.length) {
+    const from = lines[to].trim() == "" && to + 1 < lines.length ? to + 1 : to
+    const next = passedEnd(lines, from, facts)
+    if (next == from) {
+      break
+    }
+    to = next
+  }
+  if (s.toldPassed) {
+    return { to, rows: [] }
+  }
+  s.toldPassed = true
+  return { to, rows: [resultText.fill(shellResultWords.PASSED, [["count", String(facts.passed)]])] }
+}
+
+function pytestAt(lines: string[], at: int, facts: Facts, mut s: State): Taken | null {
+  if (!facts.pytest) {
+    return null
+  }
+  if (s.place == "failures" || s.place == "errors") {
+    const end = docEnd(lines, at)
+    if (end - at > MOST_DOC_LINES) {
+      return { to: end, rows: [`${lines[at]} \u{2026}`] }
+    }
+  }
+  const rows = pytestRows(lines[at], facts, s)
+  return rows == null ? null : { to: at + 1, rows }
+}
+
+function docEnd(lines: string[], at: int): int {
+  const mark = strings.firstGroup(DOC, lines[at])
+  if (mark == null || at == 0 || !lines[at - 1].endsWith(":") || lines[at].trimEnd().endsWith(mark)) {
+    return at
+  }
+  for (let to = at + 1; to < lines.length && (lines[to] == "" || lines[to].startsWith("    ")); to += 1) {
+    if (lines[to].includes(mark)) {
+      return to + 1
+    }
+  }
+  return at
+}
+
+function pytestRows(line: string, facts: Facts, mut s: State): string[] | null {
+  const first = line == "" ? 0 : line.charCodeAt(0)
+  if (first == 61 || first == 33 || first == 45) {
+    const title = strings.firstGroup(RULE, line)
+    if (title != null) {
+      return ruled(line, title, facts, s)
+    }
+  }
+  if (first == 95) {
+    const name = strings.firstGroup(SECTION, line)
+    if (name != null) {
+      s.place = s.place == "errors" || s.place == "passes" ? s.place : "failures"
+      s.quiet = true
+      return [name.startsWith("ERROR ") ? name : `${s.place == "passes" ? "PASSED" : s.place == "errors" ? "ERROR" : "FAILED"} ${name}`]
+    }
+    if (regex.test(BETWEEN_FRAMES, line)) {
+      return []
+    }
+  }
+  if (first >= 48 && first <= 57 && regex.test(COUNTED, line)) {
+    s.place = "after"
+    return [line]
+  }
+  if (s.place == "head") {
+    s.place = line.trim() == "" ? "before" : "head"
+    return []
+  }
+  if (s.place == "summary") {
+    return summaryRow(line, first, facts, s)
+  }
+  if (s.place == "warnings") {
+    if (line.startsWith("-- Docs: ")) {
+      s.place = "after"
+      return []
+    }
+    return regex.test(WARNED, line) ? [line.trim()] : []
+  }
+  if (s.place == "after") {
+    return first == 70 || first == 69 ? entryRow(line, facts, s) : null
+  }
+  if (facts.counted && (s.place == "" || s.place == "before") && (regex.test(DOTS, line) || regex.test(VERBOSE_FAULT, line) || s.place == "before" && line.trim() == "")) {
+    return []
+  }
+  return s.place == "before" ? null : sectionRow(line, first, facts, s)
+}
+
+function sectionRow(line: string, first: int, facts: Facts, mut s: State): string[] | null {
+  if (line.trim() == "") {
+    const before = s.quiet
+    s.quiet = true
+    return before ? [] : [""]
+  }
+  if (regex.test(OBJECT, line)) {
+    return []
+  }
+  if (first == 69) {
+    const rest = line.slice(1).trim()
+    if (rest == "" || rest == "Use -v to get more diff") {
+      return []
+    }
+    s.quiet = false
+    return line.startsWith("E  ") ? [regex.replace(FUNCTION_AT, line, "$1>")] : entryRow(line, facts, s)
+  }
+  s.quiet = false
+  return first == 70 ? entryRow(line, facts, s) : null
+}
+
+function entryRow(line: string, facts: Facts, mut s: State): string[] | null {
+  const entry = regex.find(ENTRY, line, 0)
+  if (entry == null) {
+    return null
+  }
+  const name = sectionOf(regex.group(entry, line, 2) ?? "")
+  const told = max(facts.sections.get(name) ?? 0, (facts.sections.get(`ERROR at setup of ${name}`) ?? 0) + (facts.sections.get(`ERROR at teardown of ${name}`) ?? 0))
+  s.dropped = told > 0 && told >= (facts.entries.get(name) ?? 1)
+  return s.dropped ? [] : [regex.replace(ASSERTION, line, "")]
+}
+
+function summaryRow(line: string, first: int, facts: Facts, mut s: State): string[] | null {
+  const row = first == 70 || first == 69 ? entryRow(line, facts, s) : null
+  return row ?? (s.dropped || line.trim() == "" ? [] : null)
+}
+
+function ruled(line: string, title: string, facts: Facts, mut s: State): string[] {
+  s.quiet = false
+  s.dropped = false
+  if (title.startsWith("test session starts")) {
+    const told = facts.counted && !facts.errors
+    s.place = told ? "head" : "before"
+    return told ? [] : [line]
+  }
+  if (title == "FAILURES" || title == "ERRORS" || title == "PASSES") {
+    s.place = title == "FAILURES" ? "failures" : title == "ERRORS" ? "errors" : "passes"
+    return []
+  }
+  if (title.startsWith("warnings summary")) {
+    s.place = "warnings"
+    return ["warnings:"]
+  }
+  if (title.startsWith("short test summary info")) {
+    s.place = "summary"
+    return []
+  }
+  if (regex.test(COUNTED, title)) {
+    s.place = "after"
+    return [title]
+  }
+  return [line.startsWith("!") ? title : `${title}:`]
+}
+
+function nodeAt(lines: string[], at: int, facts: Facts, mut s: State): Taken | null {
+  const line = lines[at]
+  if (regex.test(NODE_FRAME, line)) {
+    s.object = line.endsWith(" {")
+    return { to: at + 1, rows: [] }
+  }
+  if (!facts.node) {
+    return null
+  }
+  if (line == "" && (at == 0 || s.nodeBlank)) {
+    return { to: at + 1, rows: [] }
+  }
+  s.nodeBlank = line == "" || regex.test(NODE_COUNT, line)
+  if (s.object && line.trim() == "}") {
+    s.object = false
+    s.generated = false
+    return { to: at + 1, rows: [] }
+  }
+  if (regex.test(NODE_COUNT, line)) {
+    return nodeCounts(lines, at)
+  }
+  if (facts.nodeFaults.size > 0) {
+    if (line == "\u{2716} failing tests:") {
+      s.nodeTold = true
+      return { to: at + 1, rows: [] }
+    }
+    if (!s.nodeTold && line.trimStart().startsWith("\u{2716} ") && facts.nodeFaults.has(strings.firstGroup(TIMED, line) ?? "")) {
+      return { to: at + 1, rows: [] }
+    }
+  }
+  const generated = strings.firstGroup(NODE_GENERATED, line)
+  if (generated != null) {
+    s.generated = generated == "true"
+    return { to: at + 1, rows: [] }
+  }
+  if (regex.test(NODE_VALUE, line)) {
+    return s.generated ? { to: at + 1, rows: [] } : null
+  }
+  return regex.test(NODE_DETAIL, line) || regex.test(TAP_FRAME, line) ? { to: at + 1, rows: [] } : null
+}
+
+function nodeCounts(lines: string[], at: int): Taken {
+  let told: string[] = []
+  let to = at
+  while (to < lines.length) {
+    const found = regex.find(NODE_COUNT, lines[to], 0)
+    if (found == null) {
+      break
+    }
+    const name = regex.group(found, lines[to], 1) ?? ""
+    const count = regex.group(found, lines[to], 2) ?? ""
+    if (name == "duration_ms") {
+      told.push(`${count.split(".")[0]} ms`)
+    } else if (name != "suites" && (count != "0" || name == "tests" || name == "fail")) {
+      told.push(`${name} ${count}`)
+    }
+    to += 1
+  }
+  return { to, rows: [told.join(", ")] }
+}
+
+function rustAt(lines: string[], at: int, facts: Facts, mut s: State): Taken | null {
+  if (!facts.rust) {
+    return null
+  }
+  const line = lines[at]
+  const head = line.startsWith("warning") || line.startsWith("error") ? regex.find(RUST_HEAD, line, 0) : null
+  if (head != null) {
+    return rustBlock(lines, at, facts, s, regex.group(head, line, 1) == "warning")
+  }
+  if (line.startsWith("   Compiling ") || line.startsWith("    Checking ") || facts.cargoTests && line.startsWith("    Finished ")) {
+    return { to: at + 1, rows: [] }
+  }
+  if (line.startsWith("For more information about this error, try `rustc ") || line.startsWith("Some errors have detailed explanations: ") || line.startsWith("note: run with `RUST_BACKTRACE=1` ")) {
+    return { to: at + 1, rows: [] }
+  }
+  return facts.cargoTests ? cargoTestAt(lines, at, facts, s) : null
+}
+
+function rustBlock(lines: string[], at: int, facts: Facts, mut s: State, warning: bool): Taken | null {
+  const line = lines[at]
+  let to = at + 1
+  if (to >= lines.length || !regex.test(RUST_PLACE, lines[to])) {
+    return regex.test(RUST_COUNT, line) && facts.rustFault || line.endsWith("duplicates)") || line.endsWith("duplicate)") ? { to: at + 1, rows: [] } : null
+  }
+  while (to < lines.length && lines[to].trim() != "" && regex.test(RUST_ROW, lines[to])) {
+    to += 1
+  }
+  if (warning && facts.rustFault) {
+    const end = to < lines.length && lines[to].trim() == "" ? to + 1 : to
+    if (facts.cargoTests) {
+      const told = s.warnings
+      s.warnings = true
+      return { to: end, rows: told ? [] : [resultText.fill(shellResultWords.WARNINGS, [["count", String(warningsFrom(lines, at))]])] }
+    }
+    if (s.warned.has(line)) {
+      return { to: end, rows: [] }
+    }
+    s.warned.add(line)
+    return { to: end, rows: [`${line} (${placesOf(lines, at, line)})`] }
+  }
+  let rows: string[] = []
+  for (let i = at; i < to; i += 1) {
+    if (lines[i].trim() != "|" && !regex.test(RUST_LEVEL, lines[i])) {
+      rows.push(lines[i])
+    }
+  }
+  return { to, rows }
+}
+
+function warningsFrom(lines: string[], from: int): int {
+  let count = 0
+  for (let i = from; i + 1 < lines.length; i += 1) {
+    if (lines[i].startsWith("warning") && regex.test(RUST_PLACE, lines[i + 1])) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function placesOf(lines: string[], from: int, head: string): string {
+  let places: string[] = []
+  let more = 0
+  for (let i = from; i + 1 < lines.length; i += 1) {
+    if (lines[i] != head) {
+      continue
+    }
+    const place = strings.firstGroup(RUST_PLACE, lines[i + 1])
+    if (place != null && places.length < MOST_PLACES) {
+      places.push(place)
+    } else if (place != null) {
+      more += 1
+    }
+  }
+  return `${places.join(", ")}${more == 0 ? "" : `, +${more}`}`
+}
+
+function cargoTestAt(lines: string[], at: int, facts: Facts, mut s: State): Taken | null {
+  const line = lines[at]
+  const next = at + 1
+  if (line.trim() == "") {
+    return { to: next, rows: [] }
+  }
+  if (line.startsWith("     Running ")) {
+    return { to: next, rows: [line.trim().split(" (target/")[0].split(" (")[0]] }
+  }
+  if (line.startsWith("running ") && (line.endsWith(" tests") || line.endsWith(" test"))) {
+    return { to: next, rows: [] }
+  }
+  if (line.startsWith("test result: ")) {
+    s.fault = ""
+    s.listed = false
+    const kept = line.split("; ").filter(part => !part.startsWith("0 ") && !part.startsWith("finished in "))
+    return { to: next, rows: [kept.join("; ")] }
+  }
+  if (line.startsWith("test ") && line.endsWith(" ... FAILED") && facts.rustFaults.has(line.slice(5, line.length - 11))) {
+    return { to: next, rows: [] }
+  }
+  const fault = strings.firstGroup(RUST_FAULT, line)
+  if (fault != null) {
+    s.fault = fault
+    return { to: next, rows: [`FAILED ${fault}`] }
+  }
+  if (line == "failures:") {
+    s.listed = s.fault != ""
+    return { to: next, rows: [] }
+  }
+  if (s.listed && facts.rustFaults.has(line.trim())) {
+    return { to: next, rows: [] }
+  }
+  const panic = regex.find(RUST_PANIC, line, 0)
+  if (panic != null && regex.group(panic, line, 1) == s.fault) {
+    return { to: next, rows: [line.slice(line.indexOf(" panicked at ") + 1)] }
+  }
+  return null
+}

@@ -4,9 +4,9 @@ function crashResumed(order: string): processSlashCommand.Answer uses files, she
   const seam = order.indexOf(":")
   const sessionId = seam < 0 ? order : order.slice(0, seam)
   const transcriptPath = seam < 0 ? null : order.slice(seam + 1)
-  chat.toast({ key: "session-switch", text: `opening ${sessionId.slice(0, 8)}\u{2026}`, priority: "medium", timeoutMs: SWITCH_STATUS_TIMEOUT_MS }, clock.now())
+  chat.toast({ key: "session-switch", text: `opening ${utf8.clip(sessionId, 9)}`, priority: "medium", timeoutMs: SWITCH_STATUS_TIMEOUT_MS }, clock.now())
   chat.repaint(clock.now())
-  const outcome = hopIntoSession.focusResumedSession(sessionId, transcriptPath, { title: null, permissionMode: chat.readAppState(state => state.permissionMode), model: null, effort: null, restart: false })
+  const outcome = hopIntoSession.focusResumedSession(sessionId, transcriptPath, { title: null, permissionMode: null, model: null, effort: null, restart: false })
   chat.untoast("session-switch", clock.now())
   if (!outcome.ok) {
     chat.toast({ key: "resume-hop", text: `the crashed session could not be reopened \u{2014} ${outcome.reason}`, priority: "high", color: "error", timeoutMs: chat.RECEIPT }, clock.now())

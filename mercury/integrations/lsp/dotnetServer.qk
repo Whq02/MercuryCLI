@@ -1,0 +1,185 @@
+const PACK = "csharp"
+const RUNTIME = "dotnetruntime"
+const KIND = "catalogue:csharp"
+const LOADED = "workspace/projectInitializationComplete"
+const LEAST_RUNTIME = 10
+const FLAGS = ["--stdio", "--autoLoadProjects", "--telemetryLevel", "off", "--logLevel", "Information"]
+const PROJECTS = "[LanguageServerProjectSystem] "
+const RESTORING = ": Running dotnet restore on "
+const RESTORE_FAILED = ": Failed to run restore on "
+const RESTORED = "Restore complete"
+const READ = "Successfully completed load of "
+const ALL_READ = "Completed (re)load of "
+const PROJECT_ENDING = ".csproj"
+const SOLUTION_ENDINGS = [".sln", ".slnx"]
+const RESTORE_MS = 300000
+const SEARCH_MS = 5000
+const QUIET: Map<string, string> = {
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+  DOTNET_NOLOGO: "1",
+  DOTNET_GENERATE_ASPNET_CERTIFICATE: "false",
+  DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: "false",
+  MSBUILDDISABLENODEREUSE: "1"
+}
+const SETTINGS: Map<string, string> = { "csharp|background_analysis.dotnet_analyzer_diagnostics_scope": "none" }
+const PLACES: Map<string, string[]> = {
+  macos: ["/usr/local/share/dotnet/dotnet", "/opt/homebrew/bin/dotnet", "/usr/local/bin/dotnet"],
+  linux: ["/usr/lib/dotnet/dotnet", "/usr/share/dotnet/dotnet", "/usr/lib64/dotnet/dotnet", "/snap/bin/dotnet"],
+  windows: ["C:\\Program Files\\dotnet\\dotnet.exe"]
+}
+
+function loads(config: lspTypes.ServerConfig): bool {
+  return config.packs.includes(PACK)
+}
+
+function solution(path: string): bool {
+  return SOLUTION_ENDINGS.some(ending => path.endsWith(ending))
+}
+
+function restorable(path: string): bool {
+  return path == RESTORED || path.endsWith(PROJECT_ENDING) || solution(path)
+}
+
+function readingAfter(open: string[], message: string): string[] {
+  const at = message.indexOf(PROJECTS)
+  if (at < 0) {
+    return open
+  }
+  const line = message.slice(at + PROJECTS.length)
+  if (line == RESTORED) {
+    return open.map(each => solution(each) ? RESTORED : each)
+  }
+  if (line.startsWith(ALL_READ)) {
+    return open.filter(each => each != RESTORED)
+  }
+  for (const words of [RESTORING, RESTORE_FAILED, READ]) {
+    const from = line.indexOf(words)
+    if (from >= 0) {
+      const project = line.slice(from + words.length)
+      const others = open.filter(each => each != project)
+      return words == RESTORING ? [...others, project] : others
+    }
+  }
+  return open
+}
+
+cache(32) let restores: Map<string, int> = new Map()
+
+door function asked(folder: string): bool {
+  return restores.has(folder)
+}
+
+door function busy(): bool {
+  return restores.values().some(job => !jobs.ended(job))
+}
+
+door function running(folder: string): bool {
+  const job = restores.get(folder)
+  return job != null && !jobs.ended(job)
+}
+
+door function begun(folder: string) uses files, shell, network, clock {
+  if (!restores.has(folder)) {
+    restores.set(folder, jobs.kept(spawn restored(folder)))
+  }
+}
+
+function restoring(folder: string): bool uses files, shell, network, clock {
+  if (!asked(folder)) {
+    begun(folder)
+  }
+  return running(folder)
+}
+
+function hasAssets(folder: string, project: string): bool uses files {
+  const style = filesPath.style()
+  const name = paths.basename(style, project)
+  const places = [paths.join(style, paths.dirname(style, project), "obj"), paths.join(style, folder, `artifacts/obj/${name.slice(0, name.length - PROJECT_ENDING.length)}`)]
+  return places.some(place => folders.exists(paths.join(style, place, "project.assets.json")))
+}
+
+function unrestored(folder: string): string[] uses files, shell, clock {
+  const found = ripgrep.ripGrepAnswer(["--files", "--glob", `*${PROJECT_ENDING}`], folder, SEARCH_MS, "", []) catch {
+    return []
+  }
+  return found.lines.map(line => filesPath.expandPath(line, folder)).filter(project => !hasAssets(folder, project))
+}
+
+function solutionsIn(folder: string): string[] uses files {
+  const entries = files.list(folder) catch {
+    return []
+  }
+  return entries.filter(entry => solution(entry.name)).map(entry => paths.join(filesPath.style(), folder, entry.name))
+}
+
+function restored(folder: string): int uses files, shell, network, clock {
+  const until = clock.awake() + RESTORE_MS
+  let env = hostEnv.hostEnv("window")
+  for (const [name, value] of QUIET) {
+    env.set(name, value)
+  }
+  const lacking = unrestored(folder)
+  const solutions = lacking.length > 0 ? solutionsIn(folder) : []
+  for (const target of [...(solutions.length == 1 ? solutions : []), ...lacking]) {
+    if (!solution(target) && hasAssets(folder, target)) {
+      continue
+    }
+    const ran = shell.run([host(), "restore", target], { cwd: folder, timeout: math.max(1, until - clock.awake()), env }) catch (e: shell.NotStarted | shell.TimedOut) {
+      break
+    }
+    if (ran.code != 0 && !solution(target)) {
+      break
+    }
+  }
+  rpcMail.nudge("lsp")
+  return 0
+}
+
+function host(): string uses files, shell {
+  const onPath = which.whichSync("dotnet", "window")
+  if (onPath != null) {
+    return onPath
+  }
+  const style = filesPath.style()
+  const program = files.system() == "windows" ? "dotnet.exe" : "dotnet"
+  const home = hostEnv.windowVar(files.system() == "windows" ? "USERPROFILE" : "HOME") ?? ""
+  const roots = [hostEnv.windowVar("DOTNET_ROOT") ?? "", home == "" ? "" : paths.join(style, home, ".dotnet")].filter(folder => folder != "")
+  const places = [...roots.map(folder => paths.join(style, folder, program)), ...(PLACES.get(files.system()) ?? [])]
+  return places.find(place => folders.exists(place)) ?? ""
+}
+
+function runtimesOf(dotnet: string): int[] uses files, shell {
+  const style = filesPath.style()
+  const real = files.realpath(dotnet) catch {
+    dotnet
+  }
+  const folder = paths.dirname(style, real)
+  for (const root of [folder, paths.join(style, folder, "../libexec")]) {
+    const held = files.list(paths.join(style, root, "shared/Microsoft.NETCore.App")) catch {
+      continue
+    }
+    return held.map(entry => parseInt(entry.name.split(".")[0]) ?? 0)
+  }
+  const said = shell.run([dotnet, "--list-runtimes"], { env: hostEnv.hostEnv("window") }) catch (e: shell.NotStarted) {
+    return []
+  }
+  return said.stdout.split("\n").filter(line => line.startsWith("Microsoft.NETCore.App ")).map(line => parseInt(line.split(" ")[1].split(".")[0]) ?? 0)
+}
+
+function runs(dotnet: string): bool uses files, shell {
+  return dotnet != "" && runtimesOf(dotnet).some(major => major >= LEAST_RUNTIME)
+}
+
+function configured(dotnet: string, extensionToLanguage: Map<string, string>): lspTypes.ServerConfig uses files, shell {
+  const own = runs(dotnet)
+  const command = own ? dotnet : optionalAdapters.carriedPack(RUNTIME)?.entry ?? ""
+  let config = lspTypes.blank(command, [optionalAdapters.carriedPack(PACK)?.entry ?? "", ...FLAGS], extensionToLanguage, "mercury-catalogue")
+  config.env = new Map([...QUIET, ["DOTNET_gcServer", "0"]])
+  if (which.whichSync("dotnet", "window") == null) {
+    const found = hostEnv.hostEnv("window").entries().find(entry => entry[0].toUpperCase() == "PATH") ?? ["PATH", ""]
+    config.env.set(found[0], [paths.dirname(filesPath.style(), dotnet), found[1]].join(files.system() == "windows" ? ";" : ":"))
+  }
+  config.packs = own ? [PACK] : [PACK, RUNTIME]
+  config.dynamicPull = true
+  return config
+}

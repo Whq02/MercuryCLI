@@ -50,7 +50,7 @@ function readCopyeditVoice(path: string): CopyeditVoice uses files, shell {
     if (bland == null || own.length != 1) {
       return refused(`pair ${at + 1} of ${shown} does not hold "bland" and one more field with your own words`)
     }
-    read.push({ bland: (bland ?? "").trim(), words: own[0].trim() })
+    read.push({ bland: bland.trim(), words: own[0].trim() })
   }
   return { path, pairs: read, error: "" }
 }

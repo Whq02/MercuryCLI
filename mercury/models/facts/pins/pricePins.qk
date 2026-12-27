@@ -1,6 +1,3 @@
-const SOURCE = "src/models/usage/modelCost.ts"
-const OBSERVED_AT = "2026-12-19"
-
 const WEB_SEARCH_PER_REQUEST = 0.01
 const OPENAI_WEB_SEARCH_TOOL_PER_CALL = 0.01
 const OPENAI_12H_WRITE_PER_INPUT = 2.5

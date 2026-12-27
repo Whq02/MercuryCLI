@@ -1,7 +1,7 @@
 const ADAPTER: resourceContracts.ResourceAdapter = { kind: "evidence", describe: prompts.RESOURCE_EVIDENCE_DESCRIBE, resolve }
 
 function describeEvidence(r: runtimeEvidence.EvidenceRecord): string {
-  return `${r.kind} \u{b7} ${r.origin} \u{b7} ${r.state} \u{2014} ${r.claim.slice(0, 120)}`
+  return `${r.kind} \u{b7} ${r.origin} \u{b7} ${r.state} \u{2014} ${utf8.slice(r.claim, 0, 120)}`
 }
 
 function listed(owner: string): resourceContracts.ResourceChild[] {

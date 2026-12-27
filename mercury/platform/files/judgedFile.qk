@@ -1,0 +1,80 @@
+sealed type File = { path: string, place: string, stat: files.Stat, head: string }
+
+const HEAD = 65536
+const PIECE = 1048576
+const WHOLE = 4611686018427387903
+
+function seen(path: string, place: string, from: int, size: int): files.Seen uses files {
+  try {
+    return files.partAt(place, from, size)
+  } catch (e: files.NotFound) {
+    fail files.NotFound { path }
+  } catch (e: files.Denied) {
+    fail files.Denied { path, code: e.code }
+  }
+}
+
+function at(path: string, place: string): File uses files {
+  const { text, stat } = seen(path, place, 0, HEAD)
+  return { path, place, stat, head: text }
+}
+
+function own(path: string): File uses files {
+  return standing(path, path)
+}
+
+function standing(path: string, copy: string): File uses files {
+  const place = files.realpath(copy) catch {
+    fail files.NotFound { path }
+  }
+  return at(path, place)
+}
+
+function part(file: File, from: int, size: int): string uses files {
+  if (file.head.length < HEAD || from + size <= HEAD) {
+    return file.head.slice(from, from + size)
+  }
+  return seen(file.path, file.place, from, size).text
+}
+
+function whole(file: File): files.Seen uses files {
+  return file.head.length < HEAD ? { text: file.head, stat: file.stat } : seen(file.path, file.place, 0, WHOLE)
+}
+
+function other(was: files.Stat, now: files.Stat): bool {
+  return now.device != was.device || now.inode != was.inode
+}
+
+function changed(was: files.Stat, now: files.Stat): bool {
+  return other(was, now) || now.size != was.size || now.modified != was.modified || now.changed != was.changed
+}
+
+function replaced(file: File): bool uses files {
+  const now = seen(file.path, file.place, 0, 0) catch {
+    return true
+  }
+  return other(file.stat, now.stat)
+}
+
+function moved(file: File): bool uses files {
+  const now = seen(file.path, file.place, 0, 0) catch {
+    return true
+  }
+  return changed(file.stat, now.stat)
+}
+
+function copied(file: File, to: string) uses files {
+  files.writeNew(to, file.head, 0o600)
+  let at = file.head.length
+  while (at >= HEAD) {
+    const { text, stat } = seen(file.path, file.place, at, PIECE)
+    if (changed(file.stat, stat)) {
+      fail files.Denied { path: file.path, code: "EBUSY" }
+    }
+    if (text == "") {
+      return
+    }
+    files.append(to, text)
+    at += text.length
+  }
+}

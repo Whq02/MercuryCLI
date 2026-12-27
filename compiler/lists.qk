@@ -128,6 +128,7 @@ function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const ty = t.nodes[id].ty
   const args = ast.tail(t, id, 1)
   make(t, p, ty, args.length + 1)
+  holds.made(p)
   ilist.dup(p)
   ilist.heap(p)
   ilist.swap(p)
@@ -148,8 +149,16 @@ function gather(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, i
   }
   make(t, p, ty, items.length)
   holds.made(p)
-  let first = 0
-  while (first < items.length && t.nodes[items[first]].tag != tag.ENTRY) {
+  let plain = 0
+  while (plain < items.length && t.nodes[items[plain]].tag != tag.ENTRY) { plain += 1 }
+  if (plain > 0) {
+    ilist.dup(p)
+    ilist.number(p, layout.LENGTH)
+    ilist.binary(p, "+")
+    ilist.number(p, plain)
+    ilist.put(p)
+  }
+  for (let first = 0; first < plain; first += 1) {
     ilist.dup(p)
     ilist.number(p, layout.ITEMS + 8 * first)
     ilist.binary(p, "+")
@@ -159,16 +168,8 @@ function gather(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, i
       holds.keep(t, p, items[first])
     }
     ilist.put(p)
-    first += 1
   }
-  if (first > 0) {
-    ilist.dup(p)
-    ilist.number(p, layout.LENGTH)
-    ilist.binary(p, "+")
-    ilist.number(p, first)
-    ilist.put(p)
-  }
-  for (let i = first; i < items.length; i += 1) {
+  for (let i = plain; i < items.length; i += 1) {
     const spread = t.nodes[items[i]].tag == tag.ENTRY
     put(t, b, p, ty, spread ? t.nodes[items[i]].kids[0] : items[i], spread)
   }

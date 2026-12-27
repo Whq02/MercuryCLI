@@ -7,7 +7,7 @@ type PDFError = { reason: "empty" | "too_large" | "password_protected" | "corrup
 
 type PdfFile = { filePath: string, base64: string, originalSize: int }
 
-type PDFExtractPages = { filePath: string, originalSize: int, count: int, outputDir: string }
+type PDFExtractPages = { originalSize: int, outputDir: string }
 
 const PASSWORD = regex.compile("password", "i")
 const DAMAGE = regex.compile("damage|corrupt|invalid", "i")
@@ -15,8 +15,9 @@ const PAGES = regex.compile("^Pages:\\s*(\\d+)", "m")
 
 let pdftoppmAvailable: int = -1
 
-function readPDF(filePath: string): PdfFile uses files fails PDFError {
-  const info = statOf(filePath)
+function readPDF(file: judgedFile.File): PdfFile uses files fails PDFError {
+  const filePath = file.path
+  const info = file.stat
   if (info.size == 0) {
     fail PDFError { reason: "empty", message: readResultText.pdfEmpty(filePath), modelMessage: readResultText.pdfEmpty(filePath, true) }
   }
@@ -25,7 +26,7 @@ function readPDF(filePath: string): PdfFile uses files fails PDFError {
   }
   let buffer = ""
   try {
-    buffer = files.read(filePath)
+    buffer = judgedFile.whole(file).text
   } catch (e: files.NotFound) {
     fail PDFError { reason: "unknown", message: prompts.lspNoSuchFile("open", e.path) }
   } catch (e: files.Denied) {
@@ -43,33 +44,30 @@ function readPDF(filePath: string): PdfFile uses files fails PDFError {
   return { filePath, base64: wirebase64.encodeText(buffer), originalSize: info.size }
 }
 
-function statOf(filePath: string): files.Stat uses files fails PDFError {
-  try {
-    return files.stat(filePath)
-  } catch (e: files.NotFound) {
-    fail PDFError { reason: "unknown", message: prompts.lspNoSuchFile("stat", e.path) }
-  } catch (e: files.Denied) {
-    fail PDFError { reason: "unknown", message: prompts.lspNoAccess("stat", e.path) }
-  }
+function ownCopy(file: judgedFile.File, folder: string): string uses files {
+  files.mkdir(folder)
+  files.chmod(folder, 0o700)
+  const copy = `${folder}/source.pdf`
+  judgedFile.copied(file, copy)
+  return copy
 }
 
-function getPDFPageCount(filePath: string): int uses shell {
-  const result = shell.run(["pdfinfo", filePath], { timeout: PDFINFO_TIMEOUT_MS, env: shell.environ() }) catch {
+function getPDFPageCount(file: judgedFile.File): int uses files, shell, random {
+  const folder = pdfPageOutputDir()
+  try {
+    const result = shell.run(["pdfinfo", ownCopy(file, folder)], { timeout: PDFINFO_TIMEOUT_MS, env: hostEnv.hostEnv("window") })
+    const m = regex.find(PAGES, result.stdout, 0)
+    return result.code != 0 || m == null ? -1 : int(result.stdout.slice(m.groups[2], m.groups[3])) ?? -1
+  } catch {
     return -1
+  } finally {
+    removePDFPages(folder)
   }
-  if (result.code != 0) {
-    return -1
-  }
-  const m = regex.find(PAGES, result.stdout, 0)
-  if (m == null) {
-    return -1
-  }
-  return int(result.stdout.slice(m.groups[2], m.groups[3])) ?? -1
 }
 
 door function isPdftoppmAvailable(): bool uses shell {
   if (pdftoppmAvailable < 0) {
-    const result = shell.run(["pdftoppm", "-v"], { timeout: PDFTOPPM_PROBE_TIMEOUT_MS, env: shell.environ() }) catch {
+    const result = shell.run(["pdftoppm", "-v"], { timeout: PDFTOPPM_PROBE_TIMEOUT_MS, env: hostEnv.hostEnv("window") }) catch {
       pdftoppmAvailable = 0
       return false
     }
@@ -79,7 +77,7 @@ door function isPdftoppmAvailable(): bool uses shell {
 }
 
 function pdfPageOutputDir(): string uses files, shell, random {
-  return paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-pdf-${oauthLifecycle.uuid(random.bytes(16))}`)
+  return paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-pdf-${uuid.formatted(random.bytes(16))}`)
 }
 
 function removePDFPages(outputDir: string) uses files {
@@ -111,29 +109,34 @@ function pageImages(outputDir: string): string[] uses files {
   return names
 }
 
-function extractPDFPages(filePath: string, firstPage: int, lastPage: int): PDFExtractPages uses files, shell, random fails PDFError {
-  const info = statOf(filePath)
-  if (info.size == 0) {
+type Rendering = { filePath: string, folder: string, source: string }
+
+function openRendering(file: judgedFile.File): Rendering uses files, shell, random fails PDFError {
+  const filePath = file.path
+  const size = file.stat.size
+  if (size == 0) {
     fail PDFError { reason: "empty", message: readResultText.pdfEmpty(filePath), modelMessage: readResultText.pdfEmpty(filePath, true) }
   }
-  if (info.size > mediaLimits.PDF_MAX_EXTRACT_SIZE) {
-    fail PDFError { reason: "too_large", message: readResultText.pdfOverExtractLimit(textFormat.formatFileSize(info.size), textFormat.formatFileSize(mediaLimits.PDF_MAX_EXTRACT_SIZE)), modelMessage: readResultText.pdfOverExtractLimit(textFormat.formatFileSize(info.size), textFormat.formatFileSize(mediaLimits.PDF_MAX_EXTRACT_SIZE), true) }
+  if (size > mediaLimits.PDF_MAX_EXTRACT_SIZE) {
+    fail PDFError { reason: "too_large", message: readResultText.pdfOverExtractLimit(textFormat.formatFileSize(size), textFormat.formatFileSize(mediaLimits.PDF_MAX_EXTRACT_SIZE)), modelMessage: readResultText.pdfOverExtractLimit(textFormat.formatFileSize(size), textFormat.formatFileSize(mediaLimits.PDF_MAX_EXTRACT_SIZE), true) }
   }
   if (!isPdftoppmAvailable()) {
     fail PDFError { reason: "unavailable", message: readResultWords.PDFTOPPM_MISSING.today, modelMessage: readResultWords.PDFTOPPM_MISSING.text }
   }
-  const outputDir = pdfPageOutputDir()
+  const folder = pdfPageOutputDir()
   try {
-    files.mkdir(outputDir)
+    return { filePath, folder, source: ownCopy(file, folder) }
   } catch (e: files.NotFound) {
-    fail PDFError { reason: "unknown", message: prompts.lspNoSuchFile("mkdir", e.path) }
+    removePDFPages(folder)
+    fail PDFError { reason: "unknown", message: prompts.lspNoSuchFile("open", e.path) }
   } catch (e: files.Denied) {
-    fail PDFError { reason: "unknown", message: prompts.lspNoAccess("mkdir", e.path) }
+    removePDFPages(folder)
+    fail PDFError { reason: "unknown", message: prompts.lspNoAccess("open", e.path) }
   }
-  try {
-    files.chmod(outputDir, 0o700)
-  } catch (e: files.NotFound | files.Denied) {
-  }
+}
+
+function renderPages(rendering: Rendering, firstPage: int, lastPage: int, name: string): string[] uses files, shell fails PDFError {
+  const { filePath, folder, source } = rendering
   let args = ["pdftoppm", "-jpeg", "-r", "100"]
   if (firstPage > 0) {
     args = args.concat(["-f", `${firstPage}`])
@@ -141,14 +144,12 @@ function extractPDFPages(filePath: string, firstPage: int, lastPage: int): PDFEx
   if (lastPage > 0) {
     args = args.concat(["-l", `${lastPage}`])
   }
-  args = args.concat([filePath, `${outputDir}/page`])
-  const result = shell.run(args, { timeout: PDFTOPPM_RENDER_TIMEOUT_MS, env: shell.environ() }) catch {
-    removePDFPages(outputDir)
+  args = args.concat([source, `${folder}/${name}`])
+  const result = shell.run(args, { timeout: PDFTOPPM_RENDER_TIMEOUT_MS, env: hostEnv.hostEnv("window") }) catch {
     fail PDFError { reason: "unknown", message: readResultWords.PDFTOPPM_FAILED.today, modelMessage: readResultWords.PDFTOPPM_FAILED.text }
   }
   if (result.code != 0) {
-    removePDFPages(outputDir)
-    const detail = result.stderr.trim()
+    const detail = result.stderr.trim().replaceAll(source, filePath)
     if (regex.test(PASSWORD, detail)) {
       fail PDFError { reason: "password_protected", message: readResultWords.PDF_PASSWORD_PROTECTED.today, modelMessage: readResultWords.PDF_PASSWORD_PROTECTED.text }
     }
@@ -157,10 +158,20 @@ function extractPDFPages(filePath: string, firstPage: int, lastPage: int): PDFEx
     }
     fail PDFError { reason: "unknown", message: detail != "" ? detail : readResultWords.PDFTOPPM_FAILED.today, modelMessage: detail != "" ? detail : readResultWords.PDFTOPPM_FAILED.text }
   }
-  const entries = pageImages(outputDir)
-  if (entries.length == 0) {
-    removePDFPages(outputDir)
+  const names = pageImages(folder).filter(image => image.startsWith(`${name}-`))
+  if (names.length == 0) {
     fail PDFError { reason: "corrupted", message: readResultWords.PDF_NO_PAGE_IMAGES.today, modelMessage: readResultWords.PDF_NO_PAGE_IMAGES.text }
   }
-  return { filePath, originalSize: info.size, count: entries.length, outputDir }
+  return names
+}
+
+function extractPDFPages(file: judgedFile.File, firstPage: int, lastPage: int): PDFExtractPages uses files, shell, random fails PDFError {
+  const rendering = openRendering(file)
+  try {
+    renderPages(rendering, firstPage, lastPage, "page")
+    return { originalSize: file.stat.size, outputDir: rendering.folder }
+  } catch (e: PDFError) {
+    removePDFPages(rendering.folder)
+    fail e
+  }
 }

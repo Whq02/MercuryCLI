@@ -1,0 +1,579 @@
+type Cause = "desktop silent" | "program silent" | "helper ended" | "not found" | "more than one" | "window gone" | "page changed" | "old picture" | "no effect" | "other window" | "text" | "wait ended" | "not ended" | "no answer" | "disabled" | "covered" | "refused" | "own terminal" | "stopped" | "permission" | "page stopped" | "fixed wait" | "failed"
+
+type Finding = { deed: int, step: int, cause: Cause, words: string, lost: int, hard: bool }
+
+type Spent = { early: int, clock: int, until: int, calm: int, read: int, look: int, picture: int, act: int, silent: int, own: int }
+
+type Pattern = { cause: Cause, at: regex.Regex }
+
+const ACTS = ["click", "drag", "scroll", "mouseMove", "mouseDown", "mouseUp", "keyTap", "keyDown", "keyUp", "typeText", "press", "setValue", "scrollToVisible", "bringForward", "startApplication"]
+const READS = ["tree", "readElement", "focusedText", "readClipboard", "clickablePoint"]
+const PICTURES = ["capture", "captureWindow"]
+const WHOLE_DESK = ["frontmost", "frontWithCursor", "displays", "capture", "permissions", "cursor", "findApplication"]
+const NONE: Spent = { early: 0, clock: 0, until: 0, calm: 0, read: 0, look: 0, picture: 0, act: 0, silent: 0, own: 0 }
+const SURPLUS_MS = 700
+const FOUND_TOLD = 6
+const LINES_TOLD = 40
+const CALL_BYTES = 200
+const NAME_BYTES = 80
+const TEXT_BYTES = 40
+const CALLS_BACK = 12
+const SEQUENCE = regex.compile("^sequence (\\d+)/(\\d+)", "")
+const REFUSED_STEP = regex.compile("^sequence step (\\d+): ", "")
+const STOPPED = regex.compile("^sequence \\d+/\\d+ stopped", "")
+const ROW_LINE = regex.compile("^\\s*\\[|^now: |^screenshot|^read |^tree: |^fields: |^Ignored: |^Limits applied", "")
+const STEP_LINE = regex.compile("^Step (\\d+), ([A-Za-z]+): (.*)$", "")
+const ONE_LINE = regex.compile("(No visible change in the window after|The field contains) (.*)$", "")
+const WAITED = regex.compile("^wait (?:timeout|ended) after (\\d+)\\s?ms: (.*)$", "")
+const FAULTY = regex.compile("(?: refused| failed|^wait timeout| ended after|still has its old value|not done:| went to |^No permission|The operator stopped|Cannot read|For until|\\(issues\\)|exited without an answer|^Interrupted by user)", "")
+const NEAR_ROW = regex.compile("^\\[\\d+\\] (.*?)(?: \\(-?\\d+,-?\\d+\\)px.*)?$", "")
+const SHOT = regex.compile("^screenshot: (.*?\\.(?:png|jpg|webp)) ", "")
+const STANDS_STILL = "stopped answering"
+const STANDS_STILL_MS = 4000
+const LANDED = regex.compile("^letters landed \\(\\d+ ms\\)$", "")
+const LANDED_AT = "letters landed (".length
+const LANDED_MOST_MS = 3000
+const BOX_SAYS = "the box of the sheet says"
+const CRASHED = regex.compile("crashed|aw, snap", "i")
+const PATTERNS: Pattern[] = [
+  { cause: "stopped", at: regex.compile("operator stopped|interrupted", "") },
+  { cause: "helper ended", at: regex.compile("exited without an answer|could not be started", "") },
+  { cause: "program silent", at: regex.compile("no answer within|may not be responding|does not answer|could not be read within", "") },
+  { cause: "desktop silent", at: regex.compile("frontmost application could not be read|Cannot read the front application|no frontmost application|No desktop driver response", "") },
+  { cause: "refused", at: regex.compile("only screenshot is of the full screen|No screenshot\\.|left the conversation|have not seen this|outside the screenshot|not a row of the last read|For until|\\(issues\\)|does not take|requires|No frame for|nth \\d+ is outside|nothing to set|give all its parts", "") },
+  { cause: "not found", at: regex.compile("\\b0 matches|has no item|0 running applications", "") },
+  { cause: "more than one", at: regex.compile("\\d+ matches|commands in the menus|matches \\(ambiguous\\)|no longer unique", "") },
+  { cause: "page changed", at: regex.compile("shows a different page now|different tab of that window|shows another tab", "") },
+  { cause: "window gone", at: regex.compile("window is closed|window is gone|no accessibility element|has no picture|is open and shows no window", "") },
+  { cause: "old picture", at: regex.compile("changed after the screenshot|window size changed", "") },
+  { cause: "wait ended", at: regex.compile("^wait (?:timeout|ended) after", "") },
+  { cause: "other window", at: regex.compile(" went to |keyboard is in", "") },
+  { cause: "text", at: regex.compile("Keystrokes entered|field contains|date field holds", "") },
+  { cause: "no effect", at: regex.compile("still has its old value|after the choice of|opened no file dialog", "") },
+  { cause: "disabled", at: regex.compile("disabled|does not offer this now|grey", "") },
+  { cause: "covered", at: regex.compile("covers that place|is covered by", "") },
+  { cause: "own terminal", at: regex.compile("session's terminal|Mercury chat in one of its windows", "") },
+  { cause: "permission", at: regex.compile("not granted|did not come to the front|Another session uses|another agent uses|No permission|deny|permission check", "") },
+]
+
+function lineCause(line: string): Cause {
+  return PATTERNS.find(each => regex.test(each.at, line))?.cause ?? "failed"
+}
+
+function rowNamed(job: desktopReader.Job, deed: int, ref: int): string {
+  const head = `[${ref}] `
+  for (let at = deed - 1; at >= max(0, deed - CALLS_BACK) && job.deeds[at].who == job.deeds[deed].who; at -= 1) {
+    const line = job.deeds[at].said.split("\n").map(each => each.trim()).find(each => each.startsWith(head))
+    if (line == null) {
+      continue
+    }
+    return ` (${utf8.clip(line.slice(head.length), NAME_BYTES)})`
+  }
+  return ""
+}
+
+function partNamed(aim: json.Value): string {
+  const name = targetName(aim)
+  return [wirecore.text(aim, "role"), name == "" ? "" : json.stringify(name)].filter(each => each != "").join(" ")
+}
+
+function stepWords(job: desktopReader.Job, deed: int, step: json.Value): string uses files {
+  const action = wirecore.text(step, "action")
+  const input = computerSchema.read(step) catch { return action }
+  const until = input.until
+  if (action == "wait") {
+    return until == null ? `wait ${Math.round(input.durationMs ?? 1000.0)} ms` : `wait until ${metaComputer.waitConditionWords(until)}`
+  }
+  const text = json.stringify(utf8.clip(input.text ?? "", TEXT_BYTES))
+  if (action == "type" || action == "fill") {
+    return `${action}${action == "type" ? "" : ` ${computerAct.startWords(input, null)}`} ${text}`
+  }
+  const ref = wirecore.number(step, "ref")
+  const part = computerSchema.ACT_ACTIONS.includes(action) ? "" : partNamed(wirecore.at(step, "root") ?? wirecore.at(step, "target"))
+  return `${action}${computerAct.actDetail(input)}${part == "" ? "" : ` of ${part}`}${ref == 0 ? "" : rowNamed(job, deed, ref)}`
+}
+
+function seconds(ms: int): string {
+  return `${(ms / 1000.0).toFixed(1)} s`
+}
+
+function stoppedAt(deed: desktopReader.Deed): int {
+  const line = sequenceLine(deed.said)
+  const refused = regex.find(REFUSED_STEP, line, 0)
+  if (refused != null) {
+    return parseInt(regex.group(refused, line, 1) ?? "") ?? 0
+  }
+  const found = regex.find(SEQUENCE, line, 0)
+  const done = found == null ? 0 : parseInt(regex.group(found, line, 1) ?? "") ?? 0
+  return found == null || done >= (parseInt(regex.group(found, line, 2) ?? "") ?? 0) ? 0 : done + 1
+}
+
+function sequenceLine(said: string): string {
+  return said.split("\n").find(line => line.startsWith("sequence ")) ?? ""
+}
+
+function isAct(step: json.Value): bool {
+  return computerSchema.ACT_ACTIONS.includes(wirecore.text(step, "action"))
+}
+
+function actBefore(job: desktopReader.Job, deed: int, step: int): string uses files {
+  for (let at = deed; at >= max(0, deed - 1) && job.deeds[at].who == job.deeds[deed].who; at -= 1) {
+    const steps = desktopReader.stepsOf(job.deeds[at].given)
+    for (let i = (at == deed && step > 0 ? step - 1 : steps.length) - 1; i >= 0; i -= 1) {
+      if (i < steps.length && isAct(steps[i])) {
+        return `${stepWords(job, at, steps[i])}${at == deed ? "" : ` in call ${at + 1}`}`
+      }
+    }
+  }
+  return ""
+}
+
+function laterNamed(job: desktopReader.Job, deed: int, name: string): bool {
+  return name != "" && job.deeds.slice(deed + 1, deed + 4).some(each => each.who == job.deeds[deed].who && each.said.includes(`"${name}"`))
+}
+
+function faultLine(said: string): string {
+  const lines = said.split("\n").filter(line => line != "" && !regex.test(ROW_LINE, line))
+  const stopped = regex.test(STOPPED, sequenceLine(said))
+  return lines.find(line => regex.test(FAULTY, line)) ?? (stopped ? lines.find(line => !line.startsWith("sequence ") && !regex.test(STEP_LINE, line)) : null) ?? ""
+}
+
+function targetName(aim: json.Value): string {
+  const name = wirecore.text(aim, "name")
+  return name == "" ? wirecore.text(aim, "text") : name
+}
+
+function silent(ask: desktopReader.Ask): bool {
+  return ask.end == "deadline" || (ask.end == "open" && ask.ms == 0) || (ask.end == "failed" && ask.why != "aborted")
+}
+
+function stoodStill(ask: desktopReader.Ask): string {
+  const notes = [wirecore.text(ask.head, "reason"), wirecore.text(ask.head, "error"), wirecore.text(ask.is, "reason")]
+  return notes.find(note => note.includes(STANDS_STILL)) ?? ""
+}
+
+function waitOf(block: desktopReader.Block, ask: desktopReader.Ask): int {
+  return ask.end == "open" && ask.ms == 0 ? max(0, block.ms - ask.t) : ask.ms
+}
+
+function standsStill(block: desktopReader.Block, ask: desktopReader.Ask): bool {
+  return stoodStill(ask) != "" || waitOf(block, ask) >= STANDS_STILL_MS
+}
+
+function standstill(block: desktopReader.Block): Finding | null {
+  const first = block.asks.findIndex(ask => stoodStill(ask) != "")
+  if (first < 0) {
+    return null
+  }
+  const quiet = block.asks.slice(first).filter(ask => standsStill(block, ask))
+  const waited = quiet.reduce((sum, ask) => sum + waitOf(block, ask), 0)
+  const note = stoodStill(block.asks[first]).split(" \u{2014} ")[0]
+  return { deed: 0, step: stepAt(block, block.asks[first].t), cause: "desktop silent", words: `${note}. ${quiet.length} question${quiet.length == 1 ? "" : "s"} waited ${seconds(waited)} for it, from ${seconds(block.asks[first].t)} after the start of the call`, lost: waited, hard: true }
+}
+
+function unended(deed: int, block: desktopReader.Block | null): Finding {
+  if (block == null || block.ended != "") {
+    return { deed, step: 0, cause: "failed", words: block == null ? "this call has no answer in the chat" : "the tool did this call, but the chat does not have its answer", lost: 0, hard: true }
+  }
+  return { deed, step: stepAt(block, block.ms), cause: "not ended", words: `Mercury stopped during this call, or the call continues now. The last record is from ${seconds(block.ms)} after its start`, lost: 0, hard: true }
+}
+
+function silence(block: desktopReader.Block): Finding | null {
+  const quiet = block.asks.filter(ask => silent(ask))
+  if (quiet.length == 0) {
+    return null
+  }
+  const kinds = new Set(quiet.map(ask => ask.method)).keys()
+  const waited = quiet.reduce((sum, ask) => sum + waitOf(block, ask), 0)
+  const answers = block.asks.filter(ask => !silent(ask) && ask.t > quiet[0].t)
+  const whole = kinds.some(name => WHOLE_DESK.includes(name)) && !answers.some(ask => WHOLE_DESK.includes(ask.method))
+  const cause: Cause = whole ? "desktop silent" : answers.length > 0 ? "program silent" : "no answer"
+  const why = whole ? ". The desktop did not reply to any question" : answers.length > 0 ? ". The desktop gave its answers" : ". No later question tells whether the program or the desktop stood still"
+  return { deed: 0, step: stepAt(block, quiet[0].t), cause, words: `${quiet.length} question${quiet.length == 1 ? "" : "s"}${cause == "program silent" ? " to the program" : ""} (${kinds.join(", ")}) got no answer in ${seconds(waited)}${why}`, lost: 0, hard: true }
+}
+
+function textFault(job: desktopReader.Job, deed: int): Finding | null uses files {
+  const it = job.deeds[deed]
+  const line = faultLine(it.said)
+  if (line == "") {
+    return null
+  }
+  const steps = desktopReader.stepsOf(it.given)
+  const step = stoppedAt(it)
+  const asked = steps.length >= max(1, step) ? steps[max(1, step) - 1] : null
+  const cause = lineCause(line)
+  const act = asked == null ? "" : stepWords(job, deed, asked)
+  const where = windowThen(job, deed)
+  const waited = regex.find(WAITED, line, 0)
+  let words = `${act == "" ? "" : `${act}: `}${utf8.clip(line, 240)}`
+  if (waited != null) {
+    const before = actBefore(job, deed, max(1, step))
+    words = `${act}: it did not occur in ${seconds(parseInt(regex.group(waited, line, 1) ?? "") ?? 0)}${before == "" ? "" : `. Before it: ${before}, without an error`}`
+  } else if (cause == "not found" && asked != null) {
+    const name = targetName(wirecore.at(asked, "target") ?? wirecore.at(asked, "root"))
+    const before = actBefore(job, deed, max(1, step))
+    const near = nearest(it.said, line)
+    words = `${act}: nothing${where == "" ? "" : ` in the window ${where}`} has that name${near == "" ? "" : `. Nearest: ${near}`}${laterNamed(job, deed, name) ? `. ${json.stringify(name)} was there one call later` : ""}${before == "" ? "" : `. Before it: ${before}`}`
+  }
+  return { deed, step, cause, words, lost: 0, hard: true }
+}
+
+function nearest(said: string, line: string): string {
+  const lines = said.split("\n")
+  return lines.slice(lines.indexOf(line) + 1).filter(row => regex.test(NEAR_ROW, row)).slice(0, 2).map(row => regex.replace(NEAR_ROW, row, "$1")).join(", ")
+}
+
+function windowThen(job: desktopReader.Job, deed: int): string {
+  const looks = (job.deeds[deed].block?.asks ?? []).filter(ask => ask.is != null)
+  const seen = looks.findLast(ask => ask.method == "window") ?? looks.findLast(ask => ["frontmost", "frontWithCursor"].includes(ask.method))
+  const title = seen == null ? "" : wirecore.text(seen.is, "title")
+  const words = title == "" ? "" : desktopReader.told(job, deed, title)
+  return words == desktopReader.HIDDEN ? "" : words
+}
+
+function silentFaults(job: desktopReader.Job, deed: int, failed: bool): Finding[] uses files {
+  const it = job.deeds[deed]
+  let found: Finding[] = []
+  const steps = desktopReader.stepsOf(it.given)
+  for (const line of it.said.split("\n")) {
+    const numbered = regex.find(STEP_LINE, line, 0)
+    const single = numbered == null && !failed ? regex.find(ONE_LINE, line, 0) : null
+    if (numbered == null && single == null) {
+      continue
+    }
+    const step = numbered == null ? 0 : parseInt(regex.group(numbered, line, 1) ?? "") ?? 0
+    const said = numbered == null ? line : regex.group(numbered, line, 3) ?? ""
+    const asked = steps.length >= max(1, step) ? stepWords(job, deed, steps[max(1, step) - 1]) : ""
+    const held = said.toLowerCase().includes("field contains")
+    found.push({ deed, step, cause: held ? "text" : "no effect", words: `${asked} ended without an error. The tool said: ${utf8.clip(said, 200)}`, lost: 0, hard: false })
+  }
+  return found
+}
+
+function signature(step: json.Value): string {
+  const action = wirecore.text(step, "action")
+  const target = wirecore.at(step, "target")
+  if (target != null) {
+    return `${action} ${json.stringify(target)}`
+  }
+  return ["click", "doubleClick", "rightClick"].includes(action) && wirecore.at(step, "x") != null ? `${action} ${wirecore.number(step, "x") / 12},${wirecore.number(step, "y") / 12}` : ""
+}
+
+function repeated(job: desktopReader.Job, deed: int): Finding | null uses files {
+  const next = desktopReader.next(job, deed)
+  const steps = desktopReader.stepsOf(job.deeds[deed].given)
+  const first = next == null ? null : desktopReader.stepsOf(next.given).find(step => isAct(step))
+  const wanted = first == null ? "" : signature(first)
+  const at = wanted == "" ? -1 : steps.findLastIndex(step => signature(step) == wanted)
+  if (at < 0 || first == null) {
+    return null
+  }
+  return { deed, step: steps.length == 1 ? 0 : at + 1, cause: "no effect", words: `${stepWords(job, deed, steps[at])} ended without an error, and the next call did the same action again`, lost: 0, hard: false }
+}
+
+function rowsIn(job: desktopReader.Job, tree: json.Value): desktopRecord.Row[] {
+  let rows: desktopRecord.Row[] = []
+  for (const part of wirecore.text(tree, "rows").split(",")) {
+    const ends = part.split("-").map(each => parseInt(each) ?? 0)
+    for (let number = ends[0]; number > 0 && number <= ends[ends.length - 1]; number += 1) {
+      const row = job.rows.get(number)
+      if (row == null) {
+        continue
+      }
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function valueWords(row: desktopRecord.Row): string {
+  return (row.h ?? "").includes(desktopRecord.VALUE_HIDDEN) ? desktopReader.HIDDEN : json.stringify(utf8.clip(row.v ?? "", desktopReader.NAME_BYTES))
+}
+
+function rowWords(row: desktopRecord.Row): string {
+  const name = row.t ?? row.l
+  const words = name == null ? row.v == null || row.v == "" ? "" : valueWords(row) : name == "" ? "" : (row.h ?? "").includes(desktopRecord.NAME_HIDDEN) ? desktopReader.HIDDEN : json.stringify(utf8.clip(name, desktopReader.NAME_BYTES))
+  return `${row.r}${words == "" ? "" : ` ${words}`}${(row.s ?? "").includes("d") ? " (disabled)" : ""}`
+}
+
+function underPoint(job: desktopReader.Job, tree: json.Value, x: float, y: float): string {
+  let words = ""
+  let least = 1e18
+  for (const row of rowsIn(job, tree)) {
+    const f = row.f ?? []
+    const area = f.length < 4 ? 0.0 : f[2] * f[3]
+    if (area > 0.0 && x >= f[0] && x < f[0] + f[2] && y >= f[1] && y < f[1] + f[3] && area <= least) {
+      least = area
+      words = rowWords(row)
+    }
+  }
+  return words
+}
+
+function pointOf(ask: desktopReader.Ask): float[] | null {
+  const at = wirecore.at(ask.head, "at") ?? wirecore.at(ask.asked, "to")
+  if (at == null || at.kind != "map") {
+    return null
+  }
+  const x = parseFloat(json.stringify(at.map.get("x") ?? null))
+  const y = parseFloat(json.stringify(at.map.get("y") ?? null))
+  return isNaN(x) || isNaN(y) ? null : [x, y]
+}
+
+function stepAt(block: desktopReader.Block, t: int): int {
+  return block.marks.findLast(mark => mark.t <= t)?.step ?? 0
+}
+
+function treeBefore(job: desktopReader.Job, deed: int, window: int): json.Value {
+  const asks = job.deeds.slice(0, deed).flatMap(each => each.block?.asks ?? [])
+  return asks.findLast(ask => ask.method == "tree" && ask.is != null && wirecore.number(ask.asked, "window") == window)?.is ?? null
+}
+
+function boxes(deed: int, block: desktopReader.Block): Finding[] {
+  let found: Finding[] = []
+  for (const ask of block.asks) {
+    const trail = wirecore.list(ask.head, "trail").map(each => jsonvalue.textOf(each) ?? "")
+    const box = trail.findLast(each => each.includes(BOX_SAYS))
+    const slow = trail.map(each => regex.find(LANDED, each, 0) == null ? 0 : parseInt(each.slice(LANDED_AT, each.length - 4)) ?? 0).reduce((most, ms) => max(most, ms), 0)
+    if (box == null && slow < LANDED_MOST_MS) {
+      continue
+    }
+    const next = block.asks.find(other => other.t > ask.t && ACTS.includes(other.method))
+    const then = next == null ? "" : `. ${next.t - ask.t - ask.ms} ms later the next action (${next.method}) started`
+    found.push({ deed, step: stepAt(block, ask.t), cause: "text", words: box == null ? `the program did not take all letters in ${seconds(slow)}. The tool continued${then}` : `the text was not in the sheet when the tool continued: ${box}${then}`, lost: 0, hard: true })
+  }
+  return found
+}
+
+function deadActs(job: desktopReader.Job, deed: int, block: desktopReader.Block): Finding[] {
+  let found: Finding[] = []
+  let tree: json.Value = null
+  for (let i = 0; i < block.asks.length; i += 1) {
+    const ask = block.asks[i]
+    tree = ask.method == "tree" && ask.is != null ? ask.is : tree
+    if (!["click", "press"].includes(ask.method) || ask.end != "") {
+      continue
+    }
+    const next = block.asks.findIndex((other, at) => at > i && ACTS.includes(other.method))
+    const after = block.asks.slice(i + 1, next < 0 ? block.asks.length : next)
+    const calm = after.filter(other => other.method == "settled" && other.is != null)
+    const moved = calm.some(other => desktopReader.truth(other.is, "changed") || desktopReader.truth(other.is, "acted"))
+    const trees = after.filter(other => other.method == "tree" && other.is != null)
+    const differs = trees.some(other => tree != null && wirecore.text(other.is, "rows") != wirecore.text(tree, "rows"))
+    if (calm.length == 0 || moved || differs) {
+      continue
+    }
+    const point = pointOf(ask)
+    const under = point == null ? "" : underPoint(job, tree ?? treeBefore(job, deed, wirecore.number(ask.asked, "window")), point[0], point[1])
+    found.push({ deed, step: stepAt(block, ask.t), cause: "no effect", words: `the ${ask.method} ended without an error, but nothing changed in ${seconds(after.reduce((most, other) => max(most, other.t + other.ms), ask.t) - ask.t)}${under == "" ? "" : `. At that place: ${under}`}`, lost: 0, hard: false })
+  }
+  return found
+}
+
+function crashes(job: desktopReader.Job, deed: int, block: desktopReader.Block): Finding | null {
+  for (const ask of block.asks) {
+    if (ask.method != "tree" || ask.is == null) {
+      continue
+    }
+    const row = rowsIn(job, ask.is).find(each => regex.test(CRASHED, `${each.t ?? ""} ${each.v ?? ""}`))
+    if (row == null) {
+      continue
+    }
+    const acted = block.asks.some(other => ACTS.includes(other.method) && other.t < ask.t) || job.deeds.slice(0, deed).some(other => desktopReader.stepsOf(other.given).some(step => isAct(step)))
+    return { deed, step: stepAt(block, ask.t), cause: "page stopped", words: `${rowWords(row)}: this page stopped${acted ? "" : " before the first action"}`, lost: 0, hard: true }
+  }
+  return null
+}
+
+function clockWaits(deed: int, it: desktopReader.Deed, block: desktopReader.Block): Finding[] {
+  const steps = desktopReader.stepsOf(it.given)
+  let found: Finding[] = []
+  for (const mark of block.marks) {
+    if (mark.act != "wait" || mark.step < 1 || mark.step > steps.length || wirecore.at(steps[mark.step - 1], "until") != null || wirecore.text(steps[mark.step - 1], "action") != "wait") {
+      continue
+    }
+    const inside = block.asks.filter(ask => ask.method == "settled" && ask.t >= mark.t && ask.t < mark.t + mark.ms && ask.is != null)
+    const last = inside.filter(ask => desktopReader.truth(ask.is, "changed")).at(-1)
+    const still = mark.ms - (last == null ? 0 : last.t + last.ms - mark.t)
+    if (still < SURPLUS_MS) {
+      continue
+    }
+    found.push({ deed, step: mark.step, cause: "fixed wait", words: `a fixed wait of ${seconds(mark.ms)}. ${last == null ? "Nothing changed during it" : `After ${seconds(mark.ms - still)} nothing changed`}`, lost: still, hard: false })
+  }
+  return found
+}
+
+function findings(job: desktopReader.Job): Finding[] uses files {
+  let found: Finding[] = []
+  for (let deed = 0; deed < job.deeds.length; deed += 1) {
+    const it = job.deeds[deed]
+    const block = it.block
+    const still = block == null ? null : standstill(block)
+    const quiet = block == null || still != null ? null : silence(block)
+    if (still != null) {
+      found.push({ ...still, deed })
+    }
+    if (quiet != null) {
+      found.push({ ...quiet, deed })
+    }
+    const fault = textFault(job, deed)
+    if (fault != null && quiet == null && still == null) {
+      found.push(fault)
+    }
+    const soft = silentFaults(job, deed, fault != null)
+    found = [...found, ...soft]
+    if (!it.answered || block?.ended == "") {
+      found.push(unended(deed, block))
+    }
+    if (block != null) {
+      const crash = crashes(job, deed, block)
+      if (crash != null && !found.some(each => each.cause == "page stopped")) {
+        found.push(crash)
+      }
+      const dead = deadActs(job, deed, block).filter(each => !soft.some(other => other.step == each.step))
+      const joined = fault == null || quiet != null || !["wait ended", "not found"].includes(fault.cause) ? null : dead.findLast(each => each.step < max(1, fault.step))
+      if (joined != null) {
+        found[found.length - 1 - soft.length].words += `. After this action nothing changed${joined.words.includes("At that place") ? `. ${joined.words.slice(joined.words.indexOf("At that place"))}` : ""}`
+      }
+      found = [...found, ...dead.filter(each => joined == null || each.step != joined.step), ...boxes(deed, block), ...(still == null ? clockWaits(deed, it, block) : [])]
+    }
+    const again = block == null && fault == null && soft.length == 0 ? repeated(job, deed) : null
+    found = again == null ? found : [...found, again]
+  }
+  return found.map(each => ({ ...each, lost: each.lost > 0 ? each.lost : lostBy(job, each) }))
+}
+
+function lostBy(job: desktopReader.Job, finding: Finding): int {
+  const it = job.deeds[finding.deed]
+  const next = desktopReader.next(job, finding.deed)
+  return finding.hard ? it.over - it.at + (next == null ? 0 : next.at - it.over) : next == null ? 0 : next.over - it.over
+}
+
+function spentIn(deed: desktopReader.Deed): Spent {
+  let spent = NONE
+  const steps = desktopReader.stepsOf(deed.given)
+  const block = deed.block
+  if (block == null) {
+    const over = stoppedAt(deed)
+    for (let i = 0; i < steps.length && (over == 0 || i < over); i += 1) {
+      const waits = wirecore.text(steps[i], "action") == "wait"
+      const given = wirecore.at(steps[i], "durationMs") == null ? 1000 : wirecore.number(steps[i], "durationMs")
+      spent.clock += waits && wirecore.at(steps[i], "until") == null ? given : 0
+    }
+    const waited = regex.find(WAITED, faultLine(deed.said), 0)
+    spent.until += waited == null ? 0 : parseInt(regex.group(waited, faultLine(deed.said), 1) ?? "") ?? 0
+    spent.own = max(0, deed.over - deed.at - spent.clock - spent.until)
+    return spent
+  }
+  const first = block.asks.find(ask => stoodStill(ask) != "")
+  const lost = (ask: desktopReader.Ask): bool => silent(ask) || (first != null && ask.t >= first.t && standsStill(block, ask))
+  const waits = block.marks.filter(mark => mark.act == "wait")
+  for (const mark of waits) {
+    const timed = mark.step >= 1 && mark.step <= steps.length && wirecore.at(steps[mark.step - 1], "until") == null
+    const dead = block.asks.filter(ask => ask.t >= mark.t && ask.t < mark.t + mark.ms && lost(ask)).reduce((all, ask) => all + waitOf(block, ask), 0)
+    spent.silent += dead
+    spent.clock += timed ? max(0, mark.ms - dead) : 0
+    spent.until += timed ? 0 : max(0, mark.ms - dead)
+  }
+  for (const ask of block.asks) {
+    if (waits.some(mark => ask.t >= mark.t && ask.t < mark.t + mark.ms)) {
+      continue
+    }
+    if (lost(ask)) {
+      spent.silent += waitOf(block, ask)
+    } else if (ask.method == "settled") {
+      spent.calm += ask.ms
+    } else if (READS.includes(ask.method)) {
+      spent.read += ask.ms
+    } else if (PICTURES.includes(ask.method)) {
+      spent.picture += ask.ms
+    } else if (ACTS.includes(ask.method)) {
+      spent.act += ask.ms
+    } else {
+      spent.look += ask.ms
+    }
+  }
+  spent.early = block.at > deed.at ? min(block.at - deed.at, deed.over - deed.at) : 0
+  spent.own = max(0, max(block.ms, deed.over - deed.at) - spent.early - spent.clock - spent.until - spent.calm - spent.read - spent.look - spent.picture - spent.act - spent.silent)
+  return spent
+}
+
+function sum(a: Spent, b: Spent): Spent {
+  return { early: a.early + b.early, clock: a.clock + b.clock, until: a.until + b.until, calm: a.calm + b.calm, read: a.read + b.read, look: a.look + b.look, picture: a.picture + b.picture, act: a.act + b.act, silent: a.silent + b.silent, own: a.own + b.own }
+}
+
+function spentWords(spent: Spent, whole: bool): string {
+  const parts: [string, int][] = [["before the tool started", spent.early], ["fixed waits", spent.clock], ["waits for a change", spent.until], ["no answer", spent.silent], ["reads", spent.read], ["actions", spent.act], ["the window after an action", spent.calm], ["pictures", spent.picture], ["window and front", spent.look], [whole ? "the tool" : "all other time", spent.own]]
+  return itemGap.join(parts.filter(part => part[1] >= 50).sort((a, b) => b[1] - a[1]).map(part => `${part[0]} ${(part[1] / 1000.0).toFixed(1)}`))
+}
+
+function worst(found: Finding[], job: desktopReader.Job): int {
+  let best = -1
+  let weight = -1
+  for (let i = 0; i < found.length; i += 1) {
+    const last = found[i].hard && desktopReader.next(job, found[i].deed) == null
+    const mine = found[i].lost + (found[i].cause == "page stopped" || found[i].cause == "desktop silent" ? 100000000 : last ? 50000000 : found[i].cause == "fixed wait" ? 0 : 1000000)
+    best = mine > weight ? i : best
+    weight = max(weight, mine)
+  }
+  return best
+}
+
+function callName(job: desktopReader.Job, deed: int): string {
+  const who = job.deeds[deed].who
+  return `call ${deed + 1}${who == "" ? "" : ` (${who})`}`
+}
+
+function partWords(deeds: desktopReader.Deed[], name: string): string {
+  const all = deeds[deeds.length - 1].over - deeds[0].at
+  const desktop = deskTime(deeds)
+  return `${name}: ${deeds.length} call${deeds.length == 1 ? "" : "s"}, ${seconds(all)}: the model ${seconds(max(0, all - desktop))}, the desktop ${seconds(desktop)}`
+}
+
+function deskTime(deeds: desktopReader.Deed[]): int {
+  return deeds.reduce((all, deed) => all + max(0, deed.over - deed.at), 0)
+}
+
+function callWords(job: desktopReader.Job, deed: int): string uses files {
+  const it = job.deeds[deed]
+  const title = windowThen(job, deed)
+  return `  ${callName(job, deed)}, ${seconds(it.over - it.at)}: ${utf8.clip(desktopReader.stepsOf(it.given).map(step => stepWords(job, deed, step)).join(", "), CALL_BYTES)}${title == "" ? "" : `; the window then: ${title}`}`
+}
+
+function lastPicture(job: desktopReader.Job, deed: int): string {
+  for (let at = deed; at >= 0; at -= 1) {
+    for (const line of job.deeds[at].today.split("\n").reverse()) {
+      const shot = regex.find(SHOT, line, 0)
+      if (shot == null) {
+        continue
+      }
+      return regex.group(shot, line, 1) ?? ""
+    }
+  }
+  return ""
+}
+
+function story(job: desktopReader.Job, found: Finding[], name: string, all: bool): string[] uses files {
+  const best = worst(found, job)
+  const failed = found.some(each => each.cause != "fixed wait")
+  let lines = [...new Set(job.deeds.map(each => each.who))].map(who => partWords(job.deeds.filter(each => each.who == who), who == "" ? name : who))
+  if (!failed) {
+    lines.push("no step failed: the tool did each action")
+  }
+  if (all || !failed) {
+    const course = desktopStory.course(job)
+    lines = [...lines, ...(all ? course : course.slice(0, LINES_TOLD)), ...(all || course.length <= LINES_TOLD ? [] : [`  ${course.length - LINES_TOLD} more`])]
+  }
+  const shown = found.map((_each, at) => at).sort((a, b) => a == best ? -1 : b == best ? 1 : found[b].lost - found[a].lost).slice(0, all ? found.length : FOUND_TOLD).sort((a, b) => a - b)
+  for (const at of shown) {
+    const each = found[at]
+    lines.push(`${at == best && failed ? "\u{2192}" : " "} ${callName(job, each.deed)}${each.step > 0 ? `, step ${each.step}` : ""} [${each.cause}] ${each.words} (${seconds(each.lost)})`)
+  }
+  const picture = lastPicture(job, best < 0 ? job.deeds.length - 1 : found[best].deed)
+  if (picture != "") {
+    lines.push(`the picture then: ${picture}`)
+  }
+  const whole = job.deeds.some(deed => deed.block != null)
+  lines.push(`the desktop's ${seconds(deskTime(job.deeds))}: ${spentWords(job.deeds.map(deed => spentIn(deed)).reduce((sofar, spent) => sum(sofar, spent), NONE), whole)}`)
+  return lines
+}

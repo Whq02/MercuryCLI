@@ -1,7 +1,7 @@
 const IMAGE_TOKEN_ESTIMATE = 1600
 const DEFAULT_BYTES_PER_TOKEN = 4
 
-type McpResult = { text: string | null, blocks: dialog.Block[] }
+type McpResult = { text: string | null, blocks: dialog.Block[], shown?: dialog.Block[], meta?: json.Value, asks?: json.Value }
 
 function rounded(chars: int): int {
   return (chars * 2 + DEFAULT_BYTES_PER_TOKEN) / (2 * DEFAULT_BYTES_PER_TOKEN)

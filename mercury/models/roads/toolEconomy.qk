@@ -1,6 +1,7 @@
 const HEX = "0123456789abcdef"
+const REFERENCE_REFUSED = ["tool reference", "tool_reference", "tool_addition", "tool_removal", "defer_loading", "advanced-tool-use", "inline-tools"]
 
-type RosterLatch = { enabled: bool, names: string[], tools: dialog.Tool[], deferred: string[], wire: deferralWire.DeferralWireVerdict, model: string, toolSteps: dialog.ToolStep[] }
+type RosterLatch = { enabled: bool, names: string[], tools: dialog.Tool[], deferred: string[], wire: deferralWire.DeferralWireVerdict, model: string, toolSteps: dialog.ToolStep[], opening?: dialog.Opening }
 
 type RosterMark = { name: string, deferred: bool, definition?: string }
 
@@ -14,21 +15,18 @@ type ToolPlan = {
   wireForm: string,
   wireWhy: string,
   conversationKey: string,
-  affinityKey: string,
   deferredNames: string[],
   admittedNames: string[],
   held: string[],
-  restoredMissingTools: string[],
   admissionDeclarations: dialog.ToolDeclaration[],
   foldReloadNames: string[]
 }
 
-type FoldCarry = { names: string[], summary: int, boundary: string }
-
 let rosterLatches: Map<string, RosterLatch> = new Map()
 let heldAtLastPlan: Map<string, string[]> = new Map()
 let armedRosterRestores: Map<string, RosterRestore[]> = new Map()
-let lastArmedRosterRestore: RosterRestore | null = null
+cache(64) let foldedTools: Map<string, dialog.Tool[]> = new Map()
+cache(256) let plainRosters: Set<string> = new Set()
 
 door function latchAt(key: string): RosterLatch | null {
   return rosterLatches.get(key)
@@ -36,6 +34,12 @@ door function latchAt(key: string): RosterLatch | null {
 
 door function latch(key: string, value: RosterLatch) {
   rosterLatches.set(key, value)
+}
+
+door function keepOpening(key: string, opening: dialog.Opening) {
+  const held = rosterLatches.get(key)
+  if (held == null) return
+  rosterLatches.set(key, { ...held, opening })
 }
 
 door function unlatch(key: string) {
@@ -73,8 +77,11 @@ door function clearToolRosterLatches(owner: string | null) {
   if (owner == null) {
     rosterLatches = new Map()
     heldAtLastPlan = new Map()
+    foldedTools = new Map()
+    armedRosterRestores = new Map()
     return
   }
+  foldedTools.delete(owner)
   for (const key of [...rosterLatches.keys()]) {
     if (key.startsWith(`${owner}|`)) {
       rosterLatches.delete(key)
@@ -85,10 +92,51 @@ door function clearToolRosterLatches(owner: string | null) {
       heldAtLastPlan.delete(key)
     }
   }
+  for (const suffix of [...armedRosterRestores.keys()]) {
+    const others = (armedRosterRestores.get(suffix) ?? []).filter(entry => !entry.key.startsWith(`${owner}|`))
+    if (others.length > 0) {
+      armedRosterRestores.set(suffix, others)
+    } else {
+      armedRosterRestores.delete(suffix)
+    }
+  }
 }
 
-door function heldToolsAtLastPlan(latchKey: string, messages: dialog.Turn[]): string[] {
-  return heldAtLastPlan.get(`${latchKey}|${firstConversationRow(messages)}`) ?? []
+door function ownedTool(owner: string, name: string): dialog.Tool | null {
+  let found = foldedTools.get(owner)?.find(tool => tool.name == name)
+  for (const [key, held] of rosterLatches) {
+    if (key.startsWith(`${owner}|`)) {
+      found = held.toolSteps.flatMap(step => step.additions).findLast(tool => tool.name == name) ?? held.tools.find(tool => tool.name == name) ?? found
+    }
+  }
+  return found
+}
+
+door function keepFolded(owner: string, tools: dialog.Tool[]) {
+  foldedTools.set(owner, tools)
+}
+
+function foldToolRosters(owner: string, preserved: dialog.Turn[]) {
+  let kept: dialog.Tool[] = []
+  for (const name of toolSearch.extractDiscoveredToolNames(preserved)) {
+    const tool = ownedTool(owner, name)
+    if (tool == null) {
+      continue
+    }
+    kept.push(tool)
+  }
+  clearToolRosterLatches(owner)
+  if (kept.length > 0) {
+    keepFolded(owner, kept)
+  }
+}
+
+door function plainRoster(key: string): bool {
+  return plainRosters.has(key)
+}
+
+door function goPlain(key: string) {
+  plainRosters.add(key)
 }
 
 door function armToolRosterRestore(restore: RosterRestore) {
@@ -96,16 +144,10 @@ door function armToolRosterRestore(restore: RosterRestore) {
   let kept = (armedRosterRestores.get(suffix) ?? []).filter(entry => entry.key != restore.key)
   kept.push(restore)
   armedRosterRestores.set(suffix, kept)
-  lastArmedRosterRestore = restore
-}
-
-door function pendingToolRosterRestore(): RosterRestore | null {
-  return lastArmedRosterRestore
 }
 
 door function clearToolRosterRestore() {
   armedRosterRestores = new Map()
-  lastArmedRosterRestore = null
 }
 
 door function armedRestoreFor(latchKey: string): RosterRestore | null {
@@ -122,10 +164,16 @@ function declareRosterChange(owner: string, reason: string) uses files, shell, c
   lawfulPrefixChange.declareLawfulPrefixChange(owner, reason)
 }
 
+function definitionOf(tool: dialog.Tool): string {
+  const hint = tool.searchHint ?? ""
+  return `{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"input_schema":${tool.schema}${hint == "" ? "" : `,"short_description":${json.stringify(hint)}`}}`
+}
+
 function definedTool(name: string, definition: string): dialog.Tool {
   const parsed = wirecore.parse(definition)
   const schema = wirecore.at(parsed, "input_schema")
-  return { name, description: wirecore.text(parsed, "description"), schema: schema == null ? "{}" : json.stringify(schema) }
+  const hint = wirecore.text(parsed, "short_description")
+  return { name, description: wirecore.text(parsed, "description"), schema: schema == null ? "{}" : json.stringify(schema), searchHint: hint != "" ? hint : earlierHead.searchHint(name) }
 }
 
 function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, tools: dialog.Tool[], wire: deferralWire.DeferralWireVerdict): string[] {
@@ -134,6 +182,7 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
   let deferred: string[] = []
   let missingBound: string[] = []
   let expanded: string[] = []
+  const direct = restore.wire == "gemini-native" && wire.form == "text-door"
   for (const mark of restore.marks) {
     const family = toolFamily.expandLspFamily(mark.name)
     if (family.length > 1) {
@@ -146,7 +195,7 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
         names.push(name)
         expanded.push(name)
         seeded.push(successor)
-        if (restore.enabled && (wire.form == "openai-native" ? successor.deferred == true : name == "LspRead" ? mark.deferred : true)) {
+        if (restore.enabled && !direct && (wire.form == "openai-native" ? successor.deferred == true : name == "LspRead" ? mark.deferred : true)) {
           deferred.push(name)
         }
       }
@@ -161,7 +210,7 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
     }
     const current = tools.find(t => t.name == mark.name)
     const saved = definition == null ? null : definedTool(mark.name, definition)
-    const tool = saved == null ? current : current == null ? saved : { ...current, schema: saved.schema, description: saved.description }
+    const tool = saved == null ? current : current == null ? saved : { ...current, schema: saved.schema, description: saved.description, searchHint: saved.searchHint ?? current.searchHint }
     if (tool == null) {
       if (!mark.deferred) {
         missingBound.push(mark.name)
@@ -169,8 +218,9 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
       continue
     }
     names.push(mark.name)
-    const promoted = mark.deferred && wire.form == "openai-native" && restore.toolSteps.some(step => step.additions.some(t => t.name == mark.name))
-    const delayed = wire.form == "openai-native" ? promoted || tool.deferred == true : mark.deferred
+    const regrouped = wire.form == "openai-native" && restore.wire != "openai-native"
+    const promoted = mark.deferred && regrouped && restore.toolSteps.some(step => step.additions.some(t => t.name == mark.name))
+    const delayed = !direct && (regrouped ? promoted || tool.deferred == true : mark.deferred)
     seeded.push({ ...tool, deferred: delayed })
     if (delayed) {
       deferred.push(mark.name)
@@ -178,6 +228,45 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
   }
   latch(latchKey, { enabled: restore.enabled, names, tools: seeded, deferred, wire, model: restore.model, toolSteps: restore.toolSteps })
   return missingBound
+}
+
+function recordedTool(messages: dialog.Turn[], name: string): dialog.Tool | null uses files, shell, clock {
+  for (let at = messages.length - 1; at >= 0; at -= 1) {
+    for (const part of messages[at].parts) {
+      if (part.kind != "text" || part.attachment != "bound_prefix") {
+        continue
+      }
+      for (const mark of wirecore.list(part.fields ?? null, "roster")) {
+        const definition = wirecore.text(mark, "name") == name ? sharedTexts.definitionOf(mark) : null
+        if (definition == null) {
+          continue
+        }
+        return definedTool(name, definition)
+      }
+      const added = toolTimeline.recorded(part.fields ?? null).flatMap(step => step.additions).find(tool => tool.name == name)
+      if (added == null) {
+        continue
+      }
+      return added
+    }
+  }
+  return null
+}
+
+function lostTools(conversation: dialog.Request): dialog.Tool[] uses files, shell, random, clock {
+  const owner = resolveOwner.processOwnerForLane(conversation.seat ?? null)
+  let lost: dialog.Tool[] = []
+  for (const name of toolSearch.extractDiscoveredToolNames(conversation.history)) {
+    if (conversation.tools.some(tool => tool.name == name)) {
+      continue
+    }
+    const tool = ownedTool(owner, name) ?? recordedTool(conversation.history, name)
+    if (tool == null) {
+      continue
+    }
+    lost.push({ ...tool, deferred: true })
+  }
+  return lost
 }
 
 function recordedWire(restore: RosterRestore, fresh: deferralWire.DeferralWireVerdict): deferralWire.DeferralWireVerdict {
@@ -193,21 +282,6 @@ function rosterCannotReplay(missing: string[]): string | null {
   return null
 }
 
-function referencedToolNamesOf(messages: dialog.Turn[]): string[] {
-  let names = discoveredToolNames(messages)
-  for (const message of messages) {
-    if (message.role != "assistant") {
-      continue
-    }
-    for (const part of message.parts) {
-      if (part.kind == "call" && !names.includes(part.name)) {
-        names.push(part.name)
-      }
-    }
-  }
-  return names
-}
-
 function firstConversationRow(messages: dialog.Turn[]): string {
   for (const message of messages) {
     if (message.role == "assistant" || message.role == "user") {
@@ -219,7 +293,7 @@ function firstConversationRow(messages: dialog.Turn[]): string {
       for (const part of message.parts) {
         said.push(part.kind == "image" ? part.data : dialog.textOf(part))
       }
-      const digest = hash.sha256Digest(said.join("\0"))
+      const digest = shash256.digestText(said.join("\0"))
       let hex = ""
       for (let i = 0; i < 16; i += 1) {
         hex += HEX[digest[i] >> 4]
@@ -231,14 +305,24 @@ function firstConversationRow(messages: dialog.Turn[]): string {
   return "empty"
 }
 
-function conversationRosterKey(latchKey: string, messages: dialog.Turn[], model: string): string {
-  for (let at = messages.length - 1; at >= 0; at -= 1) {
-    for (const part of messages[at].parts) {
-      if (part.kind == "text" && part.attachment == "bound_prefix") {
-        const key = wirecore.text(part.fields ?? null, "boundKey")
-        if (key.startsWith(`${latchKey}|`) && conversationKeyModel(key) == model) return key
-      }
+function boundKeyIn(turn: dialog.Turn, latchKey: string, model: string): string {
+  for (const part of turn.parts) {
+    if (part.kind == "text" && part.attachment == "bound_prefix") {
+      const key = wirecore.text(part.fields ?? null, "boundKey")
+      if (key.startsWith(`${latchKey}|`) && conversationKeyModel(key) == model) return key
     }
+  }
+  return ""
+}
+
+function boundPrefixes(messages: dialog.Turn[]): dialog.Turn[] {
+  return stepMemory.those("bound prefixes", messages, turn => turn.parts.some(part => part.kind == "text" && part.attachment == "bound_prefix"))
+}
+
+function conversationRosterKey(latchKey: string, messages: dialog.Turn[], model: string): string {
+  for (const turn of boundPrefixes(messages).reverse()) {
+    const key = boundKeyIn(turn, latchKey, model)
+    if (key != "") return key
   }
   return `${latchKey}|${firstConversationRow(messages)}|${model}`
 }
@@ -267,20 +351,18 @@ function carriedNamesOf(fields: json.Value): string[] {
   return names
 }
 
-function boundaryAdmittedNames(messages: dialog.Turn[]): string[] {
+function carriedIn(turn: dialog.Turn): string[] {
   let names: string[] = []
-  for (const message of messages) {
-    for (const part of message.parts) {
-      if (part.kind == "text") {
-        for (const name of carriedNamesOf(part.fields ?? null)) {
-          if (!names.includes(name)) {
-            names.push(name)
-          }
-        }
-      }
+  for (const part of turn.parts) {
+    if (part.kind == "text") {
+      names.push(...carriedNamesOf(part.fields ?? null))
     }
   }
   return names
+}
+
+function boundaryAdmittedNames(messages: dialog.Turn[]): string[] {
+  return stepMemory.names("admitted names", messages, carriedIn)
 }
 
 function discoveredToolNames(messages: dialog.Turn[]): string[] {
@@ -320,6 +402,10 @@ function withoutRefused(key: string, model: string): RosterLatch | null {
   return kept
 }
 
+function namesAtOpen(form: string, messages: dialog.Turn[]): bool {
+  return form == "gemini-native" && turnAttachments.opening(messages)
+}
+
 function planRoster(request: dialog.Request, asked: string, decides: bool): ToolPlan uses files, shell, clock, random, screen {
   const tools = refusedTools.offered(asked, request.tools)
   const messages = request.history
@@ -329,14 +415,15 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   const standing = withoutRefused(latchKey, asked)
   const seats = decides || standing != null
   const model = decides || standing == null ? asked : standing.model
-  const fresh = deferralWire.formForRequest(request, model)
+  const plain = plainRoster(latchKey)
+  const fresh: deferralWire.DeferralWireVerdict = plain ? { form: "text", why: "references-refused" } : deferralWire.formForRequest(request, model)
   let restoredMissingTools: string[] = []
   if (seats && standing != null && standing.model != model) {
     unlatch(latchKey)
     toolSchemaCache.resetConversationToolSchemas(latchKey)
     debugLog.logForDebugging(`tool roster: decided for ${standing.model} and this request goes to ${model} \u{2014} the conversation's roster is decided afresh from the live pool at this request`, "debug")
   }
-  if (seats && latchAt(latchKey) == null) {
+  if (seats && !plain && latchAt(latchKey) == null) {
     const restore = armedRestoreFor(latchKey)
     if (restore != null && restore.model == model) {
       restoredMissingTools = seedRosterLatchFromRestore(latchKey, restore, tools, recordedWire(restore, fresh))
@@ -350,6 +437,8 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   }
   const deferrable = freshlyEnabled(tools, fresh.form) && deferralWire.supportsToolDeferral(model, fresh.form)
   const freshInline = toolTimeline.inlineChanges(model, fresh)
+  const before = latchAt(latchKey)
+  if (before != null && freshInline) toolTimeline.learnTaken([...before.tools, ...before.toolSteps.flatMap(step => step.additions)], tools, request.seat ?? "")
   const latched = seats ? latchAt(latchKey) : null
   const wire = latched != null && (latched.wire.form == "text" || fresh.why == "gateway-unprobed") ? latched.wire : fresh
   let enabled = latched != null ? latched.enabled : deferrable
@@ -357,13 +446,20 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   const retired = lateOnly && latched != null && latched.wire.form == "openai-native"
   const inline = latched != null && latched.wire.form != "text" && freshInline
   let deferredNames: string[] = []
+  let decided = tools
+  let toolSteps: dialog.ToolStep[] = []
   if (latched != null) {
     deferredNames = retired ? [] : [...latched.deferred]
   } else if (enabled) {
+    const lost = wire.form == "block" ? request.lostTools ?? [] : []
+    const opens = wire.form == "block" && freshInline && (request.seat ?? "") != "" && messageStarts.beside(request.seat ?? "") <= toolTimeline.BEHIND_THE_LEAD && !messages.some(turn => turn.role == "assistant" && turn.parts.length > 0)
+    if (lost.length > 0 || opens) decided = [...(opens ? toolTimeline.behindTheLead(tools) : tools), ...lost]
+    if (freshInline) toolSteps = toolTimeline.through(messages, decided, [], tools, discoveredToolNames(messages), wire.form == "openai-native")
     const unheld: string[] = []
     const carried = deferralWire.deferralSurvivesFold(wire.form) ? unheld : boundaryAdmittedNames(messages)
-    for (const t of tools) {
-      if (t.deferred == true && !carried.includes(t.name)) {
+    const named = namesAtOpen(wire.form, messages) ? toolTimeline.requested(messages) : null
+    for (const t of decided) {
+      if (t.deferred == true && !carried.includes(t.name) && (named == null || !named.has(t.name))) {
         deferredNames.push(t.name)
       }
     }
@@ -372,14 +468,16 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
     enabled = false
   }
   if (seats && latched == null) {
-    latch(latchKey, { enabled, names: tools.map(t => t.name), tools: [...tools], deferred: [...deferredNames], wire, model, toolSteps: [] })
+    for (const tool of decided.slice(tools.length)) {
+      toolSchemaCache.restoreConversationToolSchema(latchKey, tool.name, definitionOf(tool))
+    }
+    latch(latchKey, { enabled, names: decided.map(t => t.name), tools: [...decided], deferred: [...deferredNames], wire, model, toolSteps })
   }
   let ordered: dialog.Tool[] = []
   let held: string[] = []
-  let toolSteps: dialog.ToolStep[] = []
   if (latched != null && inline) {
     ordered = latched.tools
-    toolSteps = toolTimeline.through(messages, ordered, latched.toolSteps, tools, enabled && wire.form == "openai-native")
+    toolSteps = toolTimeline.through(messages, ordered, latched.toolSteps, tools, discoveredToolNames(messages), enabled && wire.form == "openai-native")
     if (decides) stepsLatched(latchKey, latched, toolSteps)
   } else if (latched != null) {
     let known: Set<string> = new Set()
@@ -407,14 +505,24 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
       debugLog.logForDebugging(`tool roster frozen: ${held.length} tool(s) joined after the first request and stay out until the next compaction or /clear (${held.join(", ")})`, "debug")
     }
   } else {
-    ordered = [...tools]
+    ordered = [...decided]
+    if (decided.length > tools.length) {
+      debugLog.logForDebugging(`tool roster: this conversation loaded ${decided.slice(tools.length).map(tool => tool.name).join(", ")}, which the live pool no longer has \u{2014} declared again from the conversation's own record`, "debug")
+    }
   }
   if (seats) {
     holdAt(`${owner}|${firstConversationRow(messages)}`, held)
   }
+  if (wire.form == "text-door" && deferredNames.length == 0) enabled = false
+  if (enabled && toolTimeline.appendsNamed(model, wire)) {
+    const prior = latched?.toolSteps ?? []
+    toolSteps = toolTimeline.through(messages, ordered, prior, ordered, discoveredToolNames(messages), false, true)
+    const current = decides ? latchAt(latchKey) : null
+    if (current != null && current.toolSteps != toolSteps) stepsLatched(latchKey, current, toolSteps)
+  }
   const serverSearch = deferralWire.deferralSearchIsServerSide(wire.form)
   let admittedNames = enabled && !serverSearch ? request.admitted ?? discoveredToolNames(messages) : []
-  if (enabled && inline) {
+  if (enabled && toolSteps.length > 0) {
     for (const step of toolSteps) {
       for (const added of step.additions) {
         if (deferredNames.includes(added.name) && !admittedNames.includes(added.name)) admittedNames.push(added.name)
@@ -445,10 +553,11 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
       kept.push({ ...tool, deferred: false })
     }
     if (declares) {
-      admissionDeclarations = admissionDeclarationsOf(messages, pool, deferredNames, kept.map(tool => tool.name))
+      const declared = kept.map(tool => tool.name).concat(toolSteps.flatMap(step => step.additions.map(tool => tool.name)))
+      admissionDeclarations = admissionDeclarationsOf(messages, pool, deferredNames, declared)
     }
     if (wire.form == "text-door") {
-      kept.push(completions.LOADED_TOOL)
+      kept.push(loadedTool.TOOL)
     }
     roster = kept
   } else if (enabled && serverSearch) {
@@ -466,14 +575,31 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
     wireForm: wire.form,
     wireWhy: fresh.why == "gateway-unprobed" ? fresh.why : wire.why,
     conversationKey: seats ? latchKey : "",
-    affinityKey: seats ? latchKey : "",
     deferredNames,
     admittedNames,
     held,
-    restoredMissingTools,
     admissionDeclarations,
     foldReloadNames
   }
+}
+
+function referencesRefused(request: dialog.Request, fault: dialog.Fault): bool uses files, shell, clock, random, screen {
+  if (!refusedTools.REFUSED_STATUSES.includes(fault.status ?? 0)) {
+    return false
+  }
+  const words = (fault.wire ?? fault.message).toLowerCase()
+  if (!REFERENCE_REFUSED.some(word => words.includes(word))) {
+    return false
+  }
+  const plan = planRoster(request, engineModel.parseUserSpecifiedModel(request.model), false)
+  if (plan.form != "block" || plan.conversationKey == "") {
+    return false
+  }
+  unlatch(plan.conversationKey)
+  toolSchemaCache.resetConversationToolSchemas(plan.conversationKey)
+  goPlain(plan.conversationKey)
+  debugLog.logForDebugging(`tool roster: ${request.model} refused this conversation's tool references (${fault.said ?? fault.message}); the request goes out again with every tool in full`, "warn")
+  return true
 }
 
 function toolsOnTheWire(plan: ToolPlan): dialog.Tool[] {
@@ -487,12 +613,13 @@ function toolsOnTheWire(plan: ToolPlan): dialog.Tool[] {
   return out
 }
 
-function isDeferredUnadmitted(plan: ToolPlan, name: string): bool {
-  return plan.enabled && !deferralWire.deferralSearchIsServerSide(plan.wireForm) && plan.deferredNames.includes(name) && !plan.admittedNames.includes(name)
-}
-
-function isBound(plan: ToolPlan, messages: dialog.Turn[], name: string): bool {
-  return !plan.deferredNames.includes(name) || referencedToolNamesOf(messages).includes(name)
+function toolsInContext(plan: ToolPlan, messages: dialog.Turn[]): dialog.Tool[] {
+  const listed = toolsOnTheWire(plan)
+  if (!plan.enabled) {
+    return listed
+  }
+  const loaded = discoveredToolNames(messages)
+  return listed.filter(tool => !plan.deferredNames.includes(tool.name) || loaded.includes(tool.name))
 }
 
 function admissionDeclarationsOf(messages: dialog.Turn[], available: dialog.Tool[], deferredNames: string[], listed: string[]): dialog.ToolDeclaration[] {
@@ -524,37 +651,4 @@ function admissionDeclarationsOf(messages: dialog.Turn[], available: dialog.Tool
     }
   }
   return out
-}
-
-function toolsCarriedAcrossFold(messages: dialog.Turn[], deferred: string[]): FoldCarry | null {
-  let at = -1
-  let boundary = ""
-  let carried: string[] = []
-  for (let i = 0; i < messages.length; i += 1) {
-    for (const part of messages[i].parts) {
-      if (part.kind != "text" || wirecore.at(part.fields ?? null, "preCompactDiscoveredTools") == null) {
-        continue
-      }
-      at = i
-      boundary = wirecore.text(part.fields ?? null, "boundary")
-      carried = carriedNamesOf(part.fields ?? null)
-    }
-  }
-  if (at < 0) {
-    return null
-  }
-  const loaded = toolSearch.extractDiscoveredToolNames(messages.slice(at + 1))
-  const names = carried.filter(name => deferred.includes(name) && !loaded.includes(name))
-  return names.length == 0 ? null : { names, summary: at, boundary }
-}
-
-function readmitAcrossFold(messages: dialog.Turn[], deferred: string[]): dialog.Turn[] {
-  const carried = toolsCarriedAcrossFold(messages, deferred)
-  if (carried == null) {
-    return messages
-  }
-  const id = `toolu_fold_${carried.boundary}`
-  const asked: dialog.Turn = { role: "assistant", parts: [{ kind: "call", id, name: namesToolSearch.TOOL_SEARCH_TOOL_NAME, text: json.stringify({ query: `select:${carried.names.join(",")}` }) }] }
-  const answered: dialog.Turn = { role: "user", parts: [{ kind: "result", id, text: "", failed: false, references: carried.names }] }
-  return [...messages.slice(0, carried.summary + 1), asked, answered, ...messages.slice(carried.summary + 1)]
 }

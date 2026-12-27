@@ -31,7 +31,7 @@ function fileStamp(path: string): string uses files {
 }
 
 function stampOf(dir: string, binary: string): string uses files {
-  const manifest = fileStamp(installLayout.join(dir, "manifest.json"))
+  const manifest = fileStamp(filesPath.join(dir, "manifest.json"))
   const program = fileStamp(binary)
   return manifest == "" || program == "" ? "" : `${manifest}\n${program}`
 }
@@ -54,7 +54,7 @@ function managedRoot(root: string): string uses files, shell {
   if (current == null || channelCore.parsePrivateVersion(current) == null) {
     return ""
   }
-  const binary = installLayout.join(installLayout.join(root, current), releaseTarget.commandFileFor(files.target()))
+  const binary = filesPath.join(filesPath.join(root, current), releaseTarget.commandFileFor(files.target()))
   return real(binary) == binary ? "release" : ""
 }
 

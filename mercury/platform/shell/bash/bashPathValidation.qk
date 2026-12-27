@@ -69,9 +69,9 @@ const DD_QUIET_TARGET = regex.compile("^of=\\/dev\\/(?:null|stdout|stderr|fd\\/[
 const DIGITS = regex.compile("^\\d+\$", "")
 const QUOTE_HEAD = regex.compile("^['\"]", "")
 const QUOTE_TAIL = regex.compile("['\"]\$", "")
-const RG_HIDDEN_CLUSTER = regex.compile("^-[a-zA-Z]*u[a-zA-Z]*u", "")
-const GLOB_ESCAPED = regex.compile("[.+^\${}()|\\\\]", "g")
+const RG_LISTS_ONLY = ["--files", "--type-list", "--version", "-V", "--help"]
 const ENV_WALK_SKIPPED = [".git", "node_modules"]
+const MOST_FILES_ASKED = 200
 const APPROVE_WORDS = regex.compile("approve|approval", "i")
 
 type OptionGrammar = { letters: string, longs: string[], pairs: string[] }
@@ -83,8 +83,6 @@ type ArgumentRead = { operands: string[], scripts: int[] }
 type GitPrinted = { paths: string[], whole: bool, recursive: bool, excludes: bool }
 
 type TreeFolder = { dir: string, root: string }
-
-type NameFilters = { includes: string[], excludes: string[] }
 
 const GREP_GRAMMAR: OptionGrammar = { letters: "efmABCdD", longs: ["--regexp", "--file", "--exclude", "--include", "--exclude-dir", "--include-dir", "--exclude-from", "--max-count", "--after-context", "--before-context", "--context", "--label", "--devices", "--directories", "--binary-files", "--group-separator"], pairs: [] }
 const RG_GRAMMAR: OptionGrammar = { letters: "efgtTmrABCEMjd", longs: ["--regexp", "--file", "--type", "--type-not", "--glob", "--iglob", "--max-count", "--max-depth", "--maxdepth", "--replace", "--after-context", "--before-context", "--context", "--encoding", "--max-columns", "--threads", "--color", "--colors", "--type-add", "--type-clear", "--pre", "--pre-glob", "--sort", "--sortr", "--max-filesize", "--dfa-size-limit", "--regex-size-limit", "--path-separator", "--field-context-separator", "--field-match-separator", "--context-separator", "--ignore-file", "--engine", "--hyperlink-format", "--generate"], pairs: [] }
@@ -673,7 +671,7 @@ function extractOperands(command: string, args: string[], seat: string): string[
     case "sed":
       return readSedArguments(args).operands
     case "jq":
-      return extractJqOperands(args)
+      return readJqArguments(args).operands
     case "git":
       return extractGitOperands(args, seat)
     case "tee":
@@ -859,12 +857,15 @@ function scriptArgumentIndexes(name: string, args: string[]): int[] {
       return readRgArguments(args).scripts
     case "awk":
       return readAwkArguments(args).scripts
+    case "jq":
+      return readJqArguments(args).scripts
   }
   return []
 }
 
-function extractJqOperands(args: string[]): string[] {
+function readJqArguments(args: string[]): ArgumentRead {
   let operands: string[] = []
+  let scripts: int[] = []
   let filterSeen = false
   let argsMode = false
   for (const event of walkOptions(args, JQ_GRAMMAR)) {
@@ -878,11 +879,12 @@ function extractJqOperands(args: string[]): string[] {
       flaggedFile(event.name, event.values, JQ_FILES, operands)
     } else if (!filterSeen) {
       filterSeen = true
+      scripts.push(event.at)
     } else if (!argsMode) {
       operands.push(event.name)
     }
   }
-  return operands
+  return { operands, scripts }
 }
 
 function readSedArguments(args: string[]): ArgumentRead {
@@ -961,7 +963,7 @@ function gitNarrowed(words: string[], after: string[], seat: string): bool uses 
   if (after.length > 0) {
     return true
   }
-  const style = fsOperations.style()
+  const style = filesPath.style()
   const cwd = shellExec.getShellCwd(seat)
   for (const word of words) {
     try {
@@ -1247,7 +1249,8 @@ function recursiveReader(command: string, args: string[], seat: string): bool us
       const grepFlags = flagNames(args, GREP_GRAMMAR)
       return ["-r", "-R", "--recursive", "--dereference-recursive"].some(flag => grepFlags.includes(flag))
     case "rg":
-      return true
+      const rgFlags = flagNames(args, RG_GRAMMAR)
+      return !RG_LISTS_ONLY.some(flag => rgFlags.includes(flag))
     case "diff":
       const diffFlags = flagNames(args, DIFF_GRAMMAR)
       return diffFlags.includes("-r") || diffFlags.includes("--recursive")
@@ -1260,15 +1263,25 @@ function recursiveReader(command: string, args: string[], seat: string): bool us
 
 function readsHiddenFiles(command: string, args: string[], seat: string): bool uses files, shell {
   switch (command) {
-    case "grep":
-      return recursiveReader("grep", args, seat)
-    case "rg":
-      return args.some(arg => arg == "--hidden" || arg == "-." || regex.test(RG_HIDDEN_CLUSTER, arg) || arg == "--no-ignore-dot")
+    case "grep", "rg":
+      return recursiveReader(command, args, seat)
     case "git":
       const printed = gitPrintedPaths(args, seat)
       return printed != null && printed.recursive
   }
   return false
+}
+
+function searchedNames(command: string, args: string[]): searchNames.SearchNames uses shell {
+  switch (command) {
+    case "grep":
+      return searchNames.grepNames(walkOptions(args, GREP_GRAMMAR))
+    case "diff":
+      return searchNames.diffNames(walkOptions(args, DIFF_GRAMMAR))
+    case "rg":
+      return shell.env("RIPGREP_CONFIG_PATH") == null ? searchNames.rgNames(walkOptions(args, RG_GRAMMAR)) : searchNames.EVERY_NAME
+  }
+  return searchNames.EVERY_NAME
 }
 
 function isAbsolutePosixMkdirP(command: string, args: string[]): bool uses files {
@@ -1321,7 +1334,7 @@ function runPathChecker(command: string, override: pathValidation.FileOperationT
     if (readsContent) {
       const envAsk = filesystem.envFileReadAsk(check.resolvedPath, context, filesystem.getResolvedWorkingDirPaths(check.resolvedPath))
       if (envAsk != null) {
-        heldAsk = heldOver(heldAsk, { behavior: "ask", message: envAsk.message, decisionReason: envAsk.decisionReason })
+        heldAsk = heldOver(heldAsk, envAsk)
       }
     }
   }
@@ -1332,15 +1345,16 @@ function runPathChecker(command: string, override: pathValidation.FileOperationT
     const checkLinks = followsLinks(command, args) && context.mode != "flow"
     const recursive = recursiveReader(command, args, seat)
     const denied = recursive || checkLinks ? filesystem.ruleMatcherFor(context, "read", "deny", null) : null
+    const names = searchedNames(command, args)
     if (checkLinks || denied != null) {
-      const refusal = treeRefusal(command, allowedPaths, cwd, context, operationType, checkLinks, denied)
-      if (refusal != null) {
+      const refusal = treeRefusal(command, allowedPaths, cwd, context, operationType, checkLinks, denied, names)
+      if (refusal != null && (command != "git" || gitMayPrint(args, cwd, allowedPaths, path => firstDenied(denied, path) != null))) {
         return refusal
       }
     }
     if (readsHiddenFiles(command, args, seat)) {
-      const envAsk = envFileBeneath(command, args, allowedPaths, context)
-      if (envAsk != null) {
+      const envAsk = envFileBeneath(names, allowedPaths, cwd, context)
+      if (envAsk != null && (command != "git" || gitMayPrint(args, cwd, allowedPaths, filesystem.isProjectEnvFileName))) {
         return envAsk
       }
     }
@@ -1371,29 +1385,6 @@ function operandRefusal(command: string, check: pathValidation.ResolvedPathCheck
   return { behavior: "ask", message: composedMessage(command, check.resolvedPath, reason), blockedPath: check.resolvedPath, decisionReason: reason }
 }
 
-function namedBy(glob: string, name: string, unread: bool): bool {
-  const source = regex.replace(GLOB_ESCAPED, glob, "\\\$&").split("*").join(".*").split("?").join(".")
-  const made = regex.built(`^${source}\$`, "")
-  return made.kind == "made" ? regex.test(made.regex, name) : unread
-}
-
-function grepNameFilters(args: string[]): NameFilters {
-  let includes: string[] = []
-  let excludes: string[] = []
-  for (const event of walkOptions(args, GREP_GRAMMAR)) {
-    if (!event.flag || event.values.length == 0) {
-      continue
-    }
-    if (event.name == "--include") {
-      includes.push(event.values[0])
-    }
-    if (event.name == "--exclude") {
-      excludes.push(event.values[0])
-    }
-  }
-  return { includes, excludes }
-}
-
 function folderReading(path: string): bool uses files {
   const seen = files.stat(path) catch (e: NotFound | Denied) {
     return false
@@ -1401,13 +1392,45 @@ function folderReading(path: string): bool uses files {
   return seen.kind == "folder"
 }
 
-function envFileBeneath(command: string, args: string[], roots: string[], context: permissions.ToolPermissionContext): permissions.PermissionResult | null uses files, shell {
-  const filters: NameFilters = command == "grep" ? grepNameFilters(args) : { includes: [], excludes: [] }
+function filesBeneath(roots: string[], fits: (path: string) => bool uses files, shell): string[] | null uses files, shell {
+  const budget = scanCeiling.scanCeiling()
+  const style = filesPath.style()
+  let queue: string[] = roots.filter(root => folderReading(root))
+  let found: string[] = roots.filter(root => !folderReading(root) && fits(root))
+  let visited = 0
+  while (queue.length > 0) {
+    const dir = queue[queue.length - 1]
+    queue = queue.slice(0, queue.length - 1)
+    const entries = files.list(dir) catch (e: NotFound | Denied) {
+      continue
+    }
+    for (const entry of entries) {
+      visited += 1
+      const full = paths.join(style, dir, entry.name)
+      if (entry.kind == "folder" && entry.name != ".git") {
+        queue.push(full)
+      } else if (entry.kind != "folder" && fits(full)) {
+        found.push(full)
+      }
+    }
+    if (visited > budget || found.length > MOST_FILES_ASKED) {
+      return null
+    }
+  }
+  return found
+}
+
+function gitMayPrint(args: string[], cwd: string, roots: string[], fits: (path: string) => bool uses files, shell): bool uses files, shell {
+  const found = filesBeneath(roots, fits)
+  return found == null || gitPrintedNames.gitMayPrint(args, cwd, found)
+}
+
+function envFileBeneath(names: searchNames.SearchNames, roots: string[], cwd: string, context: permissions.ToolPermissionContext): permissions.PermissionResult | null uses files, shell {
   const budget = scanCeiling.scanCeiling()
   let queue: string[] = roots.filter(root => folderReading(root))
   let seen: string[] = []
   let visited = 0
-  const style = fsOperations.style()
+  const style = filesPath.style()
   while (queue.length > 0) {
     const dir = queue[queue.length - 1]
     queue = queue.slice(0, queue.length - 1)
@@ -1425,25 +1448,94 @@ function envFileBeneath(command: string, args: string[], roots: string[], contex
       }
       const full = paths.join(style, dir, entry.name)
       if (entry.kind == "folder") {
-        if (!ENV_WALK_SKIPPED.includes(entry.name)) {
+        if (!ENV_WALK_SKIPPED.includes(entry.name) && searchNames.enters(names, entry.name)) {
           queue.push(full)
         }
         continue
       }
-      if (!filesystem.isProjectEnvFileName(entry.name)) {
-        continue
-      }
-      if ((filters.includes.length > 0 && !filters.includes.some(glob => namedBy(glob, entry.name, true))) || filters.excludes.some(glob => namedBy(glob, entry.name, false))) {
+      if (!filesystem.isProjectEnvFileName(entry.name) || !searchNames.opens(names, full, cwd)) {
         continue
       }
       const ask = filesystem.envFileReadAsk(full, context, filesystem.getResolvedWorkingDirPaths(full))
       if (ask == null) {
         continue
       }
-      return { behavior: "ask", message: ask.message, decisionReason: ask.decisionReason }
+      return ask
     }
   }
   return null
+}
+
+type Closed = { files: Set<string>, folders: Set<string>, asked: Set<string>, open: Set<string> }
+
+function searchRoots(command: string, args: string[], cwd: string, seat: string, spelled: bool): string[] uses files, shell {
+  const style = filesPath.style()
+  return extractOperands(command, args, seat).flatMap(operand => {
+    const wild = regex.find(searchNames.WILD, operand, 0)
+    if (wild != null && spelled) {
+      return searchNames.spelledPaths(operand, cwd, false) ?? [operand]
+    }
+    return [wild == null ? operand : operand.slice(0, operand.lastIndexOf("/", wild.start) + 1)]
+  }).map(root => root == "" ? cwd : paths.join(style, cwd, pathValidation.expandTilde(root))).filter(root => folderReading(root))
+}
+
+function closedToSearch(command: string, args: string[], cwds: string[], context: permissions.ToolPermissionContext, seat: string, spelled: bool, mut closed: Closed) uses files, shell {
+  const denied = filesystem.ruleMatcherFor(context, "read", "deny", null)
+  const asks = context.mode != "flow" && !permissionMode.modeBypassesPermissions(context.mode)
+  if (denied == null && !asks) {
+    return
+  }
+  const names = searchedNames(command, args)
+  const follows = followsLinks(command, args)
+  const budget = scanCeiling.scanCeiling()
+  const style = filesPath.style()
+  for (const cwd of cwds) {
+    let queue = searchRoots(command, args, cwd, seat, spelled)
+    let seen: Set<string> = new Set()
+    let visited = 0
+    while (queue.length > 0 && visited <= budget) {
+      const dir = queue[queue.length - 1]
+      queue = queue.slice(0, queue.length - 1)
+      const entries = files.list(dir) catch (e: NotFound | Denied) {
+        continue
+      }
+      visited += entries.length
+      for (const entry of entries) {
+        const full = paths.join(style, dir, entry.name)
+        const real = entry.kind == "link" ? (follows ? realPlace(full) : null) : full
+        if (real == null) {
+          continue
+        }
+        const folder = entry.kind == "folder" || (entry.kind == "link" && folderReading(real))
+        if (!(folder ? searchNames.enters(names, entry.name) : searchNames.opens(names, full, cwd))) {
+          continue
+        }
+        if (firstDenied(denied, full) != null || firstDenied(denied, real) != null) {
+          if (folder) {
+            closed.folders.add(entry.name)
+          } else {
+            closed.files.add(entry.name)
+          }
+          continue
+        }
+        if (!folder && asks && filesystem.envFileReadAsk(real, context, filesystem.getResolvedWorkingDirPaths(real)) != null) {
+          closed.asked.add(entry.name)
+          continue
+        }
+        closed.open.add(entry.name)
+        if (folder && !(follows && seen.has(real))) {
+          seen.add(real)
+          queue.push(full)
+        }
+      }
+    }
+  }
+}
+
+function realPlace(path: string): string | null uses files {
+  return files.realpath(path) catch (e: NotFound | Denied) {
+    return null
+  }
 }
 
 function firstDenied(denied: filesystem.RuleMatcher | null, path: string): permissions.PermissionRule | null uses files, shell {
@@ -1454,7 +1546,7 @@ function firstDenied(denied: filesystem.RuleMatcher | null, path: string): permi
   return found.length == 0 ? null : found[0]
 }
 
-function treeRefusal(command: string, roots: string[], cwd: string, context: permissions.ToolPermissionContext, operationType: pathValidation.FileOperationType, follows: bool, denied: filesystem.RuleMatcher | null): permissions.PermissionResult | null uses files, shell, random {
+function treeRefusal(command: string, roots: string[], cwd: string, context: permissions.ToolPermissionContext, operationType: pathValidation.FileOperationType, follows: bool, denied: filesystem.RuleMatcher | null, names: searchNames.SearchNames): permissions.PermissionResult | null uses files, shell, random {
   const budget = scanCeiling.scanCeiling()
   let seen: string[] = []
   let queue: TreeFolder[] = []
@@ -1464,7 +1556,7 @@ function treeRefusal(command: string, roots: string[], cwd: string, context: per
     }
   }
   let visited = 0
-  const style = fsOperations.style()
+  const style = filesPath.style()
   while (queue.length > 0) {
     const next = queue[queue.length - 1]
     queue = queue.slice(0, queue.length - 1)
@@ -1481,7 +1573,7 @@ function treeRefusal(command: string, roots: string[], cwd: string, context: per
     for (const entry of entries) {
       visited += 1
       if (visited > budget) {
-        const message = `${command} ${follows ? "follows links" : "reads"} under ${next.root}, a tree of more than ${projectBoundary.grouped(budget)} entries; narrow the search, or approve`
+        const message = `${command} ${follows ? "follows links" : "reads"} under ${next.root}, a tree of more than ${numerals.grouped(budget)} entries; narrow the search, or approve`
         return { behavior: "ask", message, decisionReason: { type: "other", reason: message } }
       }
       const full = paths.join(style, real, entry.name)
@@ -1502,11 +1594,15 @@ function treeRefusal(command: string, roots: string[], cwd: string, context: per
         }
         continue
       }
-      const rule = firstDenied(denied, full)
+      const folder = entry.kind == "folder"
+      if (!(folder ? searchNames.enters(names, entry.name) : searchNames.opens(names, full, cwd))) {
+        continue
+      }
+      const rule = folder && searchNames.narrows(names) ? null : firstDenied(denied, full)
       if (rule != null) {
         return ruleDeny(denySubject(command, full), full, "read", context, rule)
       }
-      if (entry.kind == "folder") {
+      if (folder) {
         queue.push({ dir: full, root: next.root })
       }
     }
@@ -1675,7 +1771,7 @@ function validateInputRedirections(targets: string[], cwd: string, context: perm
     if (envAsk == null) {
       continue
     }
-    return { behavior: "ask", message: envAsk.message, decisionReason: envAsk.decisionReason }
+    return envAsk
   }
   return { behavior: "passthrough", message: "All input redirect targets are readable." }
 }

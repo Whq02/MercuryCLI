@@ -32,27 +32,23 @@ door function holdIfOpen(id: string, writer: Held) {
   }
 }
 
-function failedRow(words: string): { type: "failed", words: string } {
-  return { type: "failed", words }
-}
-
-function eventFile(id: string): string uses files, shell fails computeTransport.ComputeFailed {
-  runnerLease.readRunnerRecord(id)
-  return hostStore.joined(runnerLease.directory(), `${id}.events`)
+function failedRow(words: string): { words: string } {
+  return { words }
 }
 
 function rowsOf(file: string): Row[] uses files fails computeTransport.ComputeFailed {
-  const text = files.read(file) catch {
-    files.NotFound => return []
-    e => fail computeTransport.ComputeFailed { message: `The cloud log ${e.path} could not be read.` }
-  }
   let rows: Row[] = []
-  const lines = text.split("\n")
-  for (let i = 0; i < lines.length - 1; i += 1) {
-    const row: Row = json.parse(lines[i]) catch {
-      continue
+  try {
+    for (const line of files.lines(file)) {
+      const row: Row = json.parse(line) catch {
+        continue
+      }
+      rows.push(row)
     }
-    rows.push(row)
+  } catch (e: files.NotFound) {
+    return []
+  } catch (e: files.Denied) {
+    fail computeTransport.ComputeFailed { message: `The cloud log ${e.path} could not be read.` }
   }
   return rows
 }
@@ -71,25 +67,19 @@ function retained(rows: Row[]): Row[] {
   return rows.slice(first)
 }
 
-function sizeOf(file: string): int uses files {
-  const stat = files.stat(file) catch {
-    return 0
-  }
-  return stat.size
-}
-
 function loaded(file: string): Held uses files fails computeTransport.ComputeFailed {
+  const size = quietly.size(file)
   const rows = rowsOf(file)
-  return { file, last: rows.length > 0 ? rows[rows.length - 1].seq : 0, rows: rows.length, size: sizeOf(file) }
+  return { file, last: rows.length > 0 ? rows[rows.length - 1].seq : 0, rows: rows.length, size }
 }
 
 function locked(file: string): int uses files, clock, random fails computeTransport.ComputeFailed {
-  const until = clock.now() + BUSY_MS
+  const until = clock.awake() + BUSY_MS
   while (true) {
     try {
       return files.lock(`${file}.lock`)
     } catch (e: files.Locked) {
-      if (clock.now() >= until) {
+      if (clock.awake() >= until) {
         fail computeTransport.ComputeFailed { message: "database is locked" }
       }
       clock.sleep(5 + random.bytes(1)[0] % 20)
@@ -101,7 +91,7 @@ function locked(file: string): int uses files, clock, random fails computeTransp
 }
 
 function runnerEventWriter(id: string): string uses files, shell fails computeTransport.ComputeFailed {
-  const file = eventFile(id)
+  const file = runnerLease.pathOf(id, "events")
   try {
     files.writeNew(file, "", 0o600)
   } catch (e: files.Exists) {
@@ -119,7 +109,7 @@ function append(id: string, line: string) uses files, clock, random fails comput
   const lock = locked(file)
   try {
     let writer = heldOf(id) ?? fail computeTransport.ComputeFailed { message: "database is not open" }
-    if (sizeOf(file) != writer.size) {
+    if (quietly.size(file) != writer.size) {
       writer = loaded(file)
     }
     const row: Row = { seq: writer.last + 1, line: kept }
@@ -128,7 +118,7 @@ function append(id: string, line: string) uses files, clock, random fails comput
     }
     writer.last = row.seq
     writer.rows += 1
-    writer.size = sizeOf(file)
+    writer.size = quietly.size(file)
     if (writer.rows > 2 * MAX_TAIL_ROWS || writer.size > 2 * MAX_TAIL_BYTES) {
       const rows = retained(rowsOf(file))
       const part = `${file}.${hash.hexOf(random.bytes(6))}.part`
@@ -139,7 +129,7 @@ function append(id: string, line: string) uses files, clock, random fails comput
         fail computeTransport.ComputeFailed { message: `The cloud log ${file} could not be written.` }
       }
       writer.rows = rows.length
-      writer.size = sizeOf(file)
+      writer.size = quietly.size(file)
     }
     holdIfOpen(id, writer)
   } finally {
@@ -151,7 +141,11 @@ function readRunnerEvents(id: string, from: int = 0): EventTail uses files, shel
   if (from < 0) {
     fail computeTransport.ComputeFailed { message: "Give a nonnegative cloud log cursor." }
   }
-  const rows = retained(rowsOf(eventFile(id))).filter(row => row.seq > from)
+  const file = runnerLease.pathOf(id, "events")
+  if (!folders.exists(file)) {
+    runnerLease.readRunnerRecord(id)
+  }
+  const rows = retained(rowsOf(file)).filter(row => row.seq > from)
   let lines = rows.map(row => row.line)
   if (rows.length > 0 && rows[0].seq > from + 1) {
     lines = [json.stringify({ type: "omitted", events: rows[0].seq - from - 1, reason: "before the retained log tail" }), ...lines]

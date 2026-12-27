@@ -6,10 +6,8 @@ const FIRST_BYTE_BUDGET_CEILING_MS = 300000
 const FIRST_BYTE_BUDGET_CEILING_FACTOR = 2
 const SILENT_AFTER_HEADERS_DEFAULT_MS = 30000
 const SILENT_AFTER_HEADERS_FLOOR_MS = 100
-const SILENT_AFTER_HEADERS_CODE = "silent-after-headers"
 const SELF_HOSTED_COMPAT_DIALECTS = ["llamacpp", "vllm", "sglang", "ollama", "lmstudio"]
 const STREAM_IDLE_ROUTES = ["anthropic", "zai", "openai-compat", "deepseek", "openrouter"]
-const QUIET_STREAM_IDLE_ROUTES = ["openai", "local", "moonshot", "xai", "meta", "gemini", "huggingface", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 
 function pinnedMs(name: string, floor: int): int | null uses shell {
   const raw = name == "MERCURY_STREAM_IDLE_TIMEOUT_MS" ? flagRegistry.flagEnv("MERCURY_STREAM_IDLE_TIMEOUT_MS") : flagRegistry.flagEnv("MERCURY_SILENT_AFTER_HEADERS_MS")
@@ -52,7 +50,7 @@ function streamIdleSettingForRoute(route: string | null): string {
   if (route == null) {
     return ""
   }
-  return STREAM_IDLE_ROUTES.includes(route) ? "streamIdleMs" : QUIET_STREAM_IDLE_ROUTES.includes(route) ? "quietStreamIdleMs" : ""
+  return STREAM_IDLE_ROUTES.includes(route) ? "streamIdleMs" : modelRegistry.PROVIDER_ORDER.includes(route) ? "quietStreamIdleMs" : ""
 }
 
 function settingMs(numbers: patience.PatienceNumbers, setting: string): int {
@@ -88,7 +86,7 @@ function firstByteBudgetMs(cold: bool, promptTokens: int, idleMs: int | null, pr
 
 function coldPrefixOf(history: dialog.Turn[], model: string): bool {
   for (let index = history.length - 1; index >= 0; index -= 1) {
-    if (systemMessages.isFoldBoundaryMessage(history[index])) {
+    if (ladder.isFoldCapsule(history[index])) {
       return true
     }
     if (history[index].role == "assistant") {
@@ -151,7 +149,7 @@ function streamReconnectSpentLine(road: string, silentMs: int | null): string {
 }
 
 function streamReconnectingLine(attempt: int, total: int, silentMs: int | null): string {
-  return `${silentMs == null ? "connection dropped" : `no tokens for ${streamSilenceDuration(silentMs)}`}${itemGap.GAP}reconnecting (attempt ${attempt} of ${total}${itemGap.GAP}Esc ends)`
+  return `${silentMs == null ? "connection dropped" : `no tokens for ${streamSilenceDuration(silentMs)}`}${itemGap.GAP}reconnecting (attempt ${recoveryBudget.counted(attempt, total)}${itemGap.GAP}Esc ends)`
 }
 
 function elapsedSeconds(ms: int): string {
@@ -166,12 +164,82 @@ function silentAfterHeadersFaultWords(model: string, silentMs: int, promptTokens
   return `${model} answered and then sent nothing for ${elapsedSeconds(silentMs)} \u{2014} not one byte after the headers on a prompt of ~${promptTokens} tokens: a dead connection`
 }
 
-function estimateRequestTokens(request: dialog.Request): int {
-  let total = roughTokenEstimation.roughTokenCountEstimationForMessages(request.history) + roughTokenEstimation.roughTokenCountEstimation(dialog.instructions(request), roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
-  for (const tool of request.tools) {
-    total += roughTokenEstimation.roughTokenCountEstimation(`${tool.name}${tool.description}${tool.schema}`, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
+const WEIGHED_A_SEAT = 4
+
+type Weighed = { lane: string, turns: dialog.Turn[], sums: int[] }
+
+let weighed: Map<string, Weighed[]> = new Map()
+let weighedFirst: Weighed[] = []
+
+function continues(kept: Weighed, lane: string, turns: dialog.Turn[]): bool {
+  return kept.lane == lane && dialog.sameChat(kept.turns, turns)
+}
+
+door function weighedBefore(seat: string, lane: string, turns: dialog.Turn[]): Weighed | null {
+  for (const kept of weighed.get(seat) ?? []) {
+    if (continues(kept, lane, turns)) {
+      return kept
+    }
   }
-  return max(1, total)
+  return null
+}
+
+door function keepWeighed(seat: string, now: Weighed) {
+  const others = (weighed.get(seat) ?? []).filter(kept => !continues(kept, now.lane, now.turns))
+  weighed.set(seat, [now, ...others].slice(0, WEIGHED_A_SEAT))
+  if (seat == "" && !weighedFirst.some(kept => continues(kept, now.lane, now.turns))) {
+    weighedFirst.push(now)
+  }
+}
+
+door function released(seat: string) {
+  if (seat != "") {
+    weighed.delete(seat)
+  } else if (weighedFirst.length > 0) {
+    weighed.set(seat, weighedFirst)
+    weighedFirst = []
+  }
+}
+
+door function rested() {
+  const lead = weighed.get("")
+  weighed = lead == null ? new Map() : new Map([["", lead]])
+}
+
+door function forgotten() {
+  weighed = new Map()
+  weighedFirst = []
+}
+
+function historyQuarters(seat: string, lane: string, turns: dialog.Turn[]): int {
+  const last = weighedBefore(seat, lane, turns)
+  const same = last == null ? 0 : turns.sameUntil(last.turns)
+  let sums: int[] = last == null ? [] : last.sums.slice(0, same)
+  let total = same == 0 ? 0 : sums[same - 1]
+  for (let i = same; i < turns.length; i += 1) {
+    for (const part of turns[i].parts) {
+      total += roughTokenEstimation.partQuarterTokens(part)
+    }
+    sums.push(total)
+  }
+  if (turns.length > 0) {
+    keepWeighed(seat, { lane, turns, sums })
+  }
+  return total
+}
+
+function fixedTokens(request: dialog.Request): int {
+  return fixedPrefix.tokensOf("stream", request.systemPrompt, request.tools, () => {
+    let tokens = roughTokenEstimation.roughTokenCountEstimation(dialog.instructions(request), roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
+    for (const tool of request.tools) {
+      tokens += roughTokenEstimation.roughTokenCountEstimation(`${tool.name}${tool.description}${tool.schema}`, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
+    }
+    return tokens
+  })
+}
+
+function estimateRequestTokens(request: dialog.Request, lane: string): int {
+  return max(1, (historyQuarters(request.seat ?? "", lane, request.history) + 3) / 4 + fixedTokens(request))
 }
 
 type StreamEnd = { reason: "silent-after-last-item" | "closed-after-last-item", provider: string, silentMs: int }
@@ -217,18 +285,19 @@ function kTokens(tokens: int): string {
   return tokens >= 1000 ? `${(tokens + 500) / 1000}k-token` : `${tokens}-token`
 }
 
+function retryLine(attempt: int, of: int, reason: string): string {
+  return recoveryBudget.outageCauseWordsOf(reason) != null ? `reconnecting \u{2014} reconnect ${recoveryBudget.counted(attempt, of)} after ${reason}` : `retrying \u{2014} attempt ${recoveryBudget.counted(attempt, of)} after ${reason}`
+}
+
 function requestWaitLine(wait: RequestWait, compact: bool, quietMs: int): string {
   switch (wait.kind) {
     case "retry":
       if (wait.reconnecting == true) {
         const silent = wait.silentMs
-        return `${silent == null ? "connection dropped" : `no tokens for ${streamSilenceDuration(silent)}`}${itemGap.GAP}reconnecting (attempt ${wait.attempt} of ${wait.of}${itemGap.GAP}Esc ends)`
+        return `${silent == null ? "connection dropped" : `no tokens for ${streamSilenceDuration(silent)}`}${itemGap.GAP}reconnecting (attempt ${recoveryBudget.counted(wait.attempt, wait.of)}${itemGap.GAP}Esc ends)`
       }
       const delay = wait.delayMs > 0 ? `${itemGap.GAP}in ${waitSeconds(wait.delayMs, false)}` : ""
-      if (recoveryBudget.outageCauseWordsOf(wait.reason) != null) {
-        return `reconnecting \u{2014} reconnect ${wait.attempt} of ${wait.of} after ${wait.reason}${delay}`
-      }
-      return `retrying \u{2014} attempt ${wait.attempt} of ${wait.of} after ${wait.reason}${delay}`
+      return `${retryLine(wait.attempt, wait.of, wait.reason)}${delay}`
     case "silence":
       const silentFor = wait.silentMs ?? 0
       const quiet = `no bytes for ${waitSeconds(silentFor, false)}`
@@ -269,6 +338,21 @@ function requestWaitLine(wait: RequestWait, compact: bool, quietMs: int): string
   return ""
 }
 
+type WaitAhead = { words: string, untilMs: int | null }
+
+function requestWaitAhead(wait: RequestWait): WaitAhead | null {
+  switch (wait.kind) {
+    case "retry":
+      return { words: retryLine(wait.attempt, wait.of, wait.reason), untilMs: wait.delayMs > 0 ? wait.sinceMs + wait.delayMs : null }
+    case "silence":
+      const askAt = wait.askAtMs
+      return { words: `no bytes \u{2014} ${wait.model}'s server ${wait.answered ? "still answers" : "is asked"}`, untilMs: wait.answered || askAt == null ? null : wait.sinceMs + askAt }
+    case "first-byte":
+      return wait.attempt > 1 ? { words: requestWaitLine({ ...wait, attempt: 1 }, false, 0), untilMs: null } : null
+  }
+  return null
+}
+
 function loadingDeadlineLine(wait: RequestWait | null): string | null {
   if (wait == null || wait.kind != "first-byte" || wait.phase != "loading" || wait.promise == true) {
     return null
@@ -276,14 +360,10 @@ function loadingDeadlineLine(wait: RequestWait | null): string | null {
   return `${requestWaitLine(wait, false, 0)} \u{2014} gives up after ${waitSeconds(wait.budgetMs, true)}`
 }
 
-function captured(match: regex.Match, text: string, index: int): string {
-  return regex.group(match, text, index) ?? ""
-}
-
 function shortenRequestWaitLine(line: string, fits: (candidate: string) => bool): string | null {
   const silence = regex.find(SILENCE_WAIT_MODEL, line, 0)
   if (silence != null) {
-    const plain = `${captured(silence, line, 1)}the ${captured(silence, line, 2)}`
+    const plain = `${strings.captured(line, silence, 1)}the ${strings.captured(line, silence, 2)}`
     return fits(plain) ? plain : null
   }
   const dash = line.indexOf(" \u{2014} ")
@@ -304,16 +384,16 @@ function shortenRequestWaitLine(line: string, fits: (candidate: string) => bool)
   const coldCompact = cold == null ? regex.find(COLD_COMPACT_HEAD, head, 0) : null
   const warm = cold == null && coldCompact == null ? regex.find(WARM_WAIT_HEAD, head, 0) : null
   if (cold != null) {
-    const still = captured(cold, head, 1)
-    const again = captured(cold, head, 3)
-    candidates.push(`${still}ingesting ${captured(cold, head, 2)}prompt${again}${tail}`)
+    const still = strings.captured(head, cold, 1)
+    const again = strings.captured(head, cold, 3)
+    candidates.push(`${still}ingesting ${strings.captured(head, cold, 2)}prompt${again}${tail}`)
     candidates.push(`${still}ingesting prompt${again}${tail}`)
     candidates.push(`${still}ingesting${again}${tail}`)
   } else if (coldCompact != null) {
-    candidates.push(`${captured(coldCompact, head, 1)}ingesting${captured(coldCompact, head, 2)}${tail}`)
+    candidates.push(`${strings.captured(head, coldCompact, 1)}ingesting${strings.captured(head, coldCompact, 2)}${tail}`)
   } else if (warm != null) {
-    const still = captured(warm, head, 1)
-    const again = captured(warm, head, 2)
+    const still = strings.captured(head, warm, 1)
+    const again = strings.captured(head, warm, 2)
     candidates.push(`${still}waiting for the first byte${again}${tail}`)
     candidates.push(`${still}waiting${again}${tail}`)
   } else if (head == "waiting" || head == "still waiting") {
@@ -342,36 +422,26 @@ function firstByteTimeoutLine(model: string, cold: bool, promptTokens: int, budg
   return `no first byte from ${model} after ${waited} (${cold ? `a ${kTokens(promptTokens)} prompt ingesting uncached` : "the request was accepted and nothing arrived"})`
 }
 
-function numberAt(raw: json.Value, name: string): int | null {
-  const value = wirecore.at(raw, name)
-  return value != null && value.kind == "int" ? value.int : null
-}
-
-function yesAt(raw: json.Value, name: string): bool {
-  const value = wirecore.at(raw, name)
-  return value != null && value.kind == "bool" && value.bool
-}
-
 function decodeRequestWait(raw: json.Value): RequestWait | null {
   if (raw == null || raw.kind != "map") {
     return null
   }
   const model = wirecore.at(raw, "model")
-  const named = model != null && model.kind == "string" ? model.string.slice(0, 120) : null
-  const sinceMs = numberAt(raw, "sinceMs")
+  const named = model != null && model.kind == "string" ? utf8.slice(model.string, 0, 120) : null
+  const sinceMs = wirecore.intOrNull(raw, "sinceMs")
   switch (wirecore.text(raw, "kind")) {
     case "first-byte":
-      const promptTokens = numberAt(raw, "promptTokens")
-      const budgetMs = numberAt(raw, "budgetMs")
+      const promptTokens = wirecore.intOrNull(raw, "promptTokens")
+      const budgetMs = wirecore.intOrNull(raw, "budgetMs")
       if (named == null || promptTokens == null || budgetMs == null || sinceMs == null) {
         return null
       }
       const phase = wirecore.text(raw, "phase")
-      const prefill = numberAt(raw, "prefillMs")
+      const prefill = wirecore.intOrNull(raw, "prefillMs")
       const size = wirecore.at(raw, "sizeGb")
-      const checked = numberAt(raw, "checkedMs")
-      let wait: RequestWait = { kind: "first-byte", cold: yesAt(raw, "cold"), promptTokens, model: named, budgetMs, sinceMs, attempt: numberAt(raw, "attempt") ?? 1 }
-      if (yesAt(raw, "promise")) {
+      const checked = wirecore.intOrNull(raw, "checkedMs")
+      let wait: RequestWait = { kind: "first-byte", cold: wirecore.isTrue(raw, "cold"), promptTokens, model: named, budgetMs, sinceMs, attempt: wirecore.intOrNull(raw, "attempt") ?? 1 }
+      if (wirecore.isTrue(raw, "promise")) {
         wait.promise = true
       }
       if (phase == "loading" || phase == "tokens") {
@@ -390,26 +460,26 @@ function decodeRequestWait(raw: json.Value): RequestWait | null {
       }
       return wait
     case "silence":
-      const silentMs = numberAt(raw, "silentMs")
-      const askAt = numberAt(raw, "askAtMs")
+      const silentMs = wirecore.intOrNull(raw, "silentMs")
+      const askAt = wirecore.intOrNull(raw, "askAtMs")
       if (named == null || silentMs == null || sinceMs == null) {
         return null
       }
-      let quiet: RequestWait = { kind: "silence", model: named, silentMs, sinceMs, answered: yesAt(raw, "answered") }
+      let quiet: RequestWait = { kind: "silence", model: named, silentMs, sinceMs, answered: wirecore.isTrue(raw, "answered") }
       if (askAt != null) {
         quiet.askAtMs = askAt
       }
       return quiet
     case "retry":
-      const attempt = numberAt(raw, "attempt")
-      const of = numberAt(raw, "of")
+      const attempt = wirecore.intOrNull(raw, "attempt")
+      const of = wirecore.intOrNull(raw, "of")
       const reason = wirecore.at(raw, "reason")
-      const silent = numberAt(raw, "silentMs")
+      const silent = wirecore.intOrNull(raw, "silentMs")
       if (attempt == null || of == null || sinceMs == null || reason == null || reason.kind != "string") {
         return null
       }
-      let retry: RequestWait = { kind: "retry", attempt, of, reason: reason.string.slice(0, 120), delayMs: numberAt(raw, "delayMs") ?? 0, sinceMs }
-      if (yesAt(raw, "reconnecting")) {
+      let retry: RequestWait = { kind: "retry", attempt, of, reason: utf8.slice(reason.string, 0, 120), delayMs: wirecore.intOrNull(raw, "delayMs") ?? 0, sinceMs }
+      if (wirecore.isTrue(raw, "reconnecting")) {
         retry.reconnecting = true
       }
       if (silent != null) {
@@ -437,18 +507,13 @@ function retryReasonWords(status: int | null, message: string | null): string {
   if (message.includes("no first byte")) {
     return "a first-byte timeout"
   }
+  if (apiErrorDetails.SSL_ERROR_CODES.some(code => message.includes(code))) {
+    return "a certificate error"
+  }
   if (message.includes("not one byte after the headers")) {
     return "a dead connection"
   }
   return "a connection error"
-}
-
-function streamReconnectWait(attempt: int, of: int, delayMs: int, silentMs: int | null, now: int): RequestWait {
-  let wait: RequestWait = { kind: "retry", attempt, of, delayMs, sinceMs: now, reason: silentMs == null ? "a dropped stream" : `no tokens for ${streamSilenceDuration(silentMs)}`, reconnecting: true }
-  if (silentMs != null) {
-    wait.silentMs = silentMs
-  }
-  return wait
 }
 
 function streamIdleFaultWords(idleMs: int, configured: bool): string {

@@ -1,4 +1,10 @@
-type Program = { file: int, graph: int, queue: int, input: int, targets: int, outputs: int[] }
+type Fed = { slot: int, offset: int, source: tensor.Tensor }
+
+type Laid = { fed: Fed[], bytes: int, width: int }
+
+type Wired = { input: int, targets: int, outputs: int[], laid: Laid }
+
+type Program = { file: int, graph: int, queue: int, input: int, targets: int, outputs: int[], weights: int, feeds: int, fed: Fed[], width: int }
 
 type Landing = { buffer: int, offset: int, results: int }
 
@@ -6,37 +12,44 @@ const HALF = 0x10000010
 
 let compiled: Program | null = null
 let landing: Landing | null = null
+let resting = false
 
-door function affine(m: tensor.Model, g: int, x: int, key: string): int uses files, shell fails tensor.ModelFault {
-  const w = m.tensors.get(key + ".weight")
-  if (w == null) { fail tensor.ModelFault { reason: "missing " + key + ".weight" } }
-  const values = w.kind == 0 ? w.data : tensor.expand(w)
-  const matrix = half(g, values, w.rows, w.cols)
-  if (w.kind != 0) { system.release(values) }
-  const y = graphMac.times(g, x, graphMac.transpose(g, matrix, 0, 1))
-  if (key.endsWith(".key")) { return y }
-  const bias = graphMac.weight(g, tensor.weight(m, key + ".bias"), [w.rows])
-  return graphMac.add(g, y, bias)
+door function lay(weights: int, fed: Fed[], width: int) uses files, shell {
+  const base = graphMac.msg(weights, "contents", [])
+  const convert = f32.accelerate("vImageConvert_PlanarFtoPlanar16F")
+  const buffers = system.memory(64)
+  for (const each of fed) {
+    const w = each.source
+    const values = w.kind == 0 ? w.data : tensor.expand(w)
+    if (width == 2) {
+      system.setWord(buffers, 8, values)
+      system.setWord(buffers + 8, 8, w.rows)
+      system.setWord(buffers + 16, 8, w.cols)
+      system.setWord(buffers + 24, 8, w.cols * 4)
+      system.setWord(buffers + 32, 8, base + each.offset)
+      system.setWord(buffers + 40, 8, w.rows)
+      system.setWord(buffers + 48, 8, w.cols)
+      system.setWord(buffers + 56, 8, w.cols * 2)
+      system.call(convert, "ppp>p", [buffers, buffers + 32, 0])
+    } else {
+      system.write(base + each.offset, system.read(values, 4 * w.rows * w.cols))
+    }
+    if (w.kind != 0) { system.release(values) }
+  }
+  system.release(buffers)
 }
 
-door function half(g: int, values: int, rows: int, cols: int): int uses files, shell {
-  const convert = f32.accelerate("vImageConvert_PlanarFtoPlanar16F")
-  if (convert == 0) { return graphMac.weight(g, values, [rows, cols]) }
-  const out = system.memory(2 * rows * cols)
-  const buffers = system.memory(64)
-  system.setWord(buffers, 8, values)
-  system.setWord(buffers + 8, 8, rows)
-  system.setWord(buffers + 16, 8, cols)
-  system.setWord(buffers + 24, 8, cols * 4)
-  system.setWord(buffers + 32, 8, out)
-  system.setWord(buffers + 40, 8, rows)
-  system.setWord(buffers + 48, 8, cols)
-  system.setWord(buffers + 56, 8, cols * 2)
-  system.call(convert, "ppp>p", [buffers, buffers + 32, 0])
-  system.release(buffers)
-  const constant = graphMac.msg(g, "constantWithData:shape:dataType:", [graphMac.bytes(out, 2 * rows * cols), graphMac.shape([rows, cols]), HALF])
-  system.release(out)
-  return graphMac.msg(g, "castTensor:toType:name:", [constant, graphMac.TYPE, 0])
+function affine(mut laid: Laid, m: tensor.Model, g: int, x: int, key: string): int uses shell fails tensor.ModelFault {
+  const source = m.tensors.get(key + ".weight")
+  if (source == null) { fail tensor.ModelFault { reason: "missing " + key + ".weight" } }
+  const slot = graphMac.msg(g, "placeholderWithShape:dataType:name:", [graphMac.shape([source.rows, source.cols]), laid.width == 2 ? HALF : graphMac.TYPE, 0])
+  const matrix = laid.width == 2 ? graphMac.msg(g, "castTensor:toType:name:", [slot, graphMac.TYPE, 0]) : slot
+  laid.fed.push({ slot, offset: laid.bytes, source })
+  laid.bytes += laid.width * source.rows * source.cols
+  const y = graphMac.times(g, x, graphMac.transpose(g, matrix, 0, 1))
+  if (key.endsWith(".key")) { return y }
+  const bias = graphMac.weight(g, tensor.weight(m, key + ".bias"), [source.rows])
+  return graphMac.add(g, y, bias)
 }
 
 door function norm(m: tensor.Model, g: int, x: int, key: string): int uses shell fails tensor.ModelFault {
@@ -58,7 +71,8 @@ door function conv(m: tensor.Model, g: int, x: int, key: string, channels: int, 
   return graphMac.gelu(g, graphMac.add(g, projected, bias))
 }
 
-door function network(m: tensor.Model, g: int, queue: int): Program uses files, shell fails tensor.ModelFault {
+function network(m: tensor.Model, g: int, width: int): Wired uses shell fails tensor.ModelFault {
+  let laid: Laid = { fed: [], bytes: 0, width }
   const dims = [m.frames, m.dim]
   const input = graphMac.msg(g, "placeholderWithShape:dataType:name:", [graphMac.shape([1, 1, 2 * m.frames, 80]), graphMac.TYPE, 0])
   const lower = conv(m, g, input, "encoder.conv1", 80, 1)
@@ -69,15 +83,15 @@ door function network(m: tensor.Model, g: int, queue: int): Program uses files, 
     const token = graphMac.pool()
     const prefix = "encoder.blocks." + String(i) + "."
     const ln = norm(m, g, x, prefix + "attn_ln")
-    const q = heads(m, g, affine(m, g, ln, prefix + "attn.query"))
-    const k = heads(m, g, affine(m, g, ln, prefix + "attn.key"))
-    const v = heads(m, g, affine(m, g, ln, prefix + "attn.value"))
+    const q = heads(m, g, affine(laid, m, g, ln, prefix + "attn.query"))
+    const k = heads(m, g, affine(laid, m, g, ln, prefix + "attn.key"))
+    const v = heads(m, g, affine(laid, m, g, ln, prefix + "attn.value"))
     const mixed = graphMac.attention(g, q, k, v, 0.125)
     const joined = graphMac.reshape(g, graphMac.transpose(g, mixed, 1, 2), dims)
-    const next = graphMac.add(g, x, affine(m, g, joined, prefix + "attn.out"))
+    const next = graphMac.add(g, x, affine(laid, m, g, joined, prefix + "attn.out"))
     const hidden = norm(m, g, next, prefix + "mlp_ln")
-    const up = graphMac.gelu(g, affine(m, g, hidden, prefix + "mlp.0"))
-    x = graphMac.add(g, next, affine(m, g, up, prefix + "mlp.2"))
+    const up = graphMac.gelu(g, affine(laid, m, g, hidden, prefix + "mlp.0"))
+    x = graphMac.add(g, next, affine(laid, m, g, up, prefix + "mlp.2"))
     graphMac.close(token)
   }
   x = norm(m, g, x, "encoder.ln_post")
@@ -85,43 +99,100 @@ door function network(m: tensor.Model, g: int, queue: int): Program uses files, 
   for (let i = 0; i < m.layers; i += 1) {
     const token = graphMac.pool()
     const key = "decoder.blocks." + String(i) + ".cross_attn."
-    outputs.push(affine(m, g, x, key + "key"), affine(m, g, x, key + "value"))
+    const keys = affine(laid, m, g, x, key + "key")
+    outputs.push(keys, affine(laid, m, g, x, key + "value"))
     graphMac.close(token)
   }
   const targets = graphMac.msg(graphMac.array(outputs), "retain", [])
-  return { file: m.file, graph: g, queue, input, targets, outputs }
+  return { input, targets, outputs, laid }
+}
+
+door function assemble(m: tensor.Model, g: int, queue: int, device: int): Program | null uses files, shell fails tensor.ModelFault {
+  const width = f32.accelerate("vImageConvert_PlanarFtoPlanar16F") == 0 ? 4 : 2
+  const wired = network(m, g, width)
+  const fed = wired.laid.fed
+  const weights = graphMac.msg(device, "newBufferWithLength:options:", [wired.laid.bytes, 0])
+  if (weights == 0) {
+    graphMac.release(wired.targets)
+    return null
+  }
+  const feeds = graphMac.msg(graphMac.cls("NSMutableDictionary"), "new", [])
+  for (const each of fed) {
+    const data = graphMac.view(weights, each.offset, [each.source.rows, each.source.cols], width == 2 ? HALF : graphMac.TYPE)
+    if (data == 0) {
+      graphMac.release(feeds)
+      graphMac.release(weights)
+      graphMac.release(wired.targets)
+      return null
+    }
+    graphMac.command(feeds, "setObject:forKey:", [data, each.slot])
+    graphMac.release(data)
+  }
+  lay(weights, fed, width)
+  return { file: m.file, graph: g, queue, input: wired.input, targets: wired.targets, outputs: wired.outputs, weights, feeds, fed, width }
 }
 
 door function build(m: tensor.Model): Program | null uses files, shell fails tensor.ModelFault {
   const device = graphMac.device()
   if (device == 0) { return null }
   const queue = graphMac.msg(device, "newCommandQueue", [])
-  graphMac.release(device)
   const g = graphMac.msg(graphMac.cls("MPSGraph"), "new", [])
   const attention = graphMac.sel("scaledDotProductAttentionWithQueryTensor:keyTensor:valueTensor:scale:name:")
   if (queue == 0 || g == 0 || (graphMac.msg(g, "respondsToSelector:", [attention]) & 255) == 0) {
+    graphMac.release(device)
     graphMac.release(queue)
     graphMac.release(g)
     return null
   }
-  return network(m, g, queue) catch (e: tensor.ModelFault) {
+  const program = assemble(m, g, queue, device) catch (e: tensor.ModelFault) {
+    graphMac.release(device)
     graphMac.release(queue)
     graphMac.release(g)
     fail e
   }
+  graphMac.release(device)
+  if (program == null) {
+    graphMac.release(queue)
+    graphMac.release(g)
+  }
+  return program
 }
 
 door function discard(p: Program) uses shell {
   graphMac.release(p.targets)
   graphMac.release(p.graph)
   graphMac.release(p.queue)
+  graphMac.release(p.feeds)
+  graphMac.release(p.weights)
 }
 
 door function release() uses shell {
   const p = compiled
   if (p != null) { discard(p) }
   compiled = null
+  resting = false
   drop()
+}
+
+door function rest() uses shell {
+  const p = compiled
+  if (p == null || resting) { return }
+  graphMac.msg(p.weights, "setPurgeableState:", [computeMetal.LENT])
+  resting = true
+}
+
+door function rouse(p: Program, m: tensor.Model) uses files, shell {
+  if (graphMac.msg(p.weights, "setPurgeableState:", [computeMetal.KEPT]) == computeMetal.TAKEN) {
+    lay(p.weights, p.fed, p.width)
+    tensor.settle(m)
+  }
+}
+
+door function wake(m: tensor.Model) uses files, shell {
+  const p = compiled
+  if (p == null || !resting) { return }
+  resting = false
+  rouse(p, m)
 }
 
 door function drop() uses shell {
@@ -135,23 +206,15 @@ door function land(m: tensor.Model, p: Program, buffer: int, offset: int): int u
   if (kept != null && kept.buffer == buffer && kept.offset == offset) { return kept.results }
   if (kept != null) { graphMac.release(kept.results) }
   landing = null
-  const make = graphMac.sel("descriptorWithDataType:shape:")
-  const descriptors = graphMac.cls("MPSNDArrayDescriptor")
-  const arrays = graphMac.cls("MPSNDArray")
-  const data = graphMac.cls("MPSGraphTensorData")
-  if (descriptors == 0 || arrays == 0 || (graphMac.msg(descriptors, "respondsToSelector:", [make]) & 255) == 0 || (graphMac.msg(arrays, "instancesRespondToSelector:", [graphMac.sel("initWithBuffer:offset:descriptor:")]) & 255) == 0) { return 0 }
   const results = graphMac.msg(graphMac.cls("NSMutableDictionary"), "new", [])
   const bank = m.layers * m.frames * m.dim * 4
   for (let i = 0; i < m.layers; i += 1) {
     for (const half of [0, 1]) {
-      const descriptor = graphMac.msg(descriptors, "descriptorWithDataType:shape:", [graphMac.TYPE, graphMac.shape([m.frames, m.dim])])
-      const array = graphMac.msg(graphMac.msg(arrays, "alloc", []), "initWithBuffer:offset:descriptor:", [buffer, offset + half * bank + i * m.frames * m.dim * 4, descriptor])
-      if (array == 0) {
+      const value = graphMac.view(buffer, offset + half * bank + i * m.frames * m.dim * 4, [m.frames, m.dim], graphMac.TYPE)
+      if (value == 0) {
         graphMac.release(results)
         return 0
       }
-      const value = graphMac.msg(graphMac.msg(data, "alloc", []), "initWithMPSNDArray:", [array])
-      graphMac.release(array)
       graphMac.command(results, "setObject:forKey:", [value, p.outputs[2 * i + half]])
       graphMac.release(value)
     }
@@ -160,14 +223,13 @@ door function land(m: tensor.Model, p: Program, buffer: int, offset: int): int u
   return results
 }
 
-door function runInto(g: int, queue: int, input: int, results: int, ptr: int, dimensions: int[]): bool uses shell {
+door function runInto(p: Program, results: int, ptr: int, dimensions: int[]): bool uses shell {
   let size = 4
   for (const n of dimensions) { size *= n }
-  const device = graphMac.msg(graphMac.cls("MPSGraphDevice"), "deviceWithMTLDevice:", [graphMac.msg(queue, "device", [])])
+  const device = graphMac.msg(graphMac.cls("MPSGraphDevice"), "deviceWithMTLDevice:", [graphMac.msg(p.queue, "device", [])])
   const data = graphMac.msg(graphMac.msg(graphMac.cls("MPSGraphTensorData"), "alloc", []), "initWithDevice:data:shape:dataType:", [device, graphMac.bytes(ptr, size), graphMac.shape(dimensions), graphMac.TYPE])
   if (data == 0) { return false }
-  const feeds = graphMac.msg(graphMac.cls("NSDictionary"), "dictionaryWithObject:forKey:", [data, input])
-  graphMac.command(g, "runWithMTLCommandQueue:feeds:targetOperations:resultsDictionary:", [queue, feeds, 0, results])
+  graphMac.command(p.graph, "runWithMTLCommandQueue:feeds:targetOperations:resultsDictionary:", [p.queue, graphMac.fedWith(p.feeds, p.input, data), 0, results])
   graphMac.release(data)
   return true
 }
@@ -187,13 +249,17 @@ door function encode(m: tensor.Model, s: speechnet.State, mel: int): bool uses f
     if (program != null) { discard(program) }
     compiled = next
     program = next
+    resting = false
+  } else if (resting) {
+    resting = false
+    rouse(program, m)
   }
   const target = metalDecoder.bankBuffer(m)
   if (target.length == 2) {
     const token = graphMac.pool()
     const results = land(m, program, target[0], target[1])
     if (results != 0) {
-      const ran = runInto(program.graph, program.queue, program.input, results, mel, [1, 1, 2 * m.frames, 80])
+      const ran = runInto(program, results, mel, [1, 1, 2 * m.frames, 80])
       graphMac.close(token)
       if (ran) {
         metalDecoder.wrote("bank")
@@ -207,7 +273,7 @@ door function encode(m: tensor.Model, s: speechnet.State, mel: int): bool uses f
   const keys = bank != 0 ? bank : s.crossK
   const values = bank != 0 ? bank + m.layers * m.frames * m.dim * 4 : s.crossV
   const token = graphMac.pool()
-  const results = graphMac.run(program.graph, program.queue, program.input, program.targets, mel, [1, 1, 2 * m.frames, 80])
+  const results = graphMac.run(program.graph, program.queue, program.input, program.targets, mel, [1, 1, 2 * m.frames, 80], program.feeds)
   let ok = results != 0
   for (let i = 0; i < m.layers && ok; i += 1) {
     const offset = i * m.frames * m.dim * 4

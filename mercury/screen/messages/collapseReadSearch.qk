@@ -1,6 +1,6 @@
 const MAX_HINT_LENGTH = 300
 
-type SearchOrReadResult = { isCollapsible: bool, isSearch: bool, isRead: bool, isList: bool, isMemoryWrite: bool, absorbSilently: bool, isBashCommand: bool }
+type SearchOrReadResult = { isCollapsible: bool, isSearch: bool, isRead: bool, isList: bool, absorbSilently: bool, isBashCommand: bool }
 
 type Member = { call: dialog.Part, result: dialog.Part | null, running: bool, started: int, hook?: hookWait.HookWait, reports?: json.Value[] }
 
@@ -26,7 +26,7 @@ type CollapsedReadSearchGroup = {
 type OpenGroup = { group: CollapsedReadSearchGroup, at: int | null, withheld: bool, readOperationCount: int, deferred: Messages.Row[] }
 
 function notCollapsible(): SearchOrReadResult {
-  return { isCollapsible: false, isSearch: false, isRead: false, isList: false, isMemoryWrite: false, absorbSilently: false, isBashCommand: false }
+  return { isCollapsible: false, isSearch: false, isRead: false, isList: false, absorbSilently: false, isBashCommand: false }
 }
 
 function getToolSearchOrReadInfo(toolName: string, toolInput: json.Value): SearchOrReadResult {
@@ -38,7 +38,7 @@ function getToolSearchOrReadInfo(toolName: string, toolInput: json.Value): Searc
     return notCollapsible()
   }
   const isBash = toolName == "Bash"
-  return { isCollapsible: flags.isSearch || flags.isRead || flags.isList || isBash, isSearch: flags.isSearch, isRead: flags.isRead, isList: flags.isList, isMemoryWrite: false, absorbSilently: false, isBashCommand: isBash && !(flags.isSearch || flags.isRead) }
+  return { isCollapsible: flags.isSearch || flags.isRead || flags.isList || isBash, isSearch: flags.isSearch, isRead: flags.isRead, isList: flags.isList, absorbSilently: false, isBashCommand: isBash && !(flags.isSearch || flags.isRead) }
 }
 
 function formatCommandHint(command: string): string {
@@ -71,8 +71,8 @@ function absorbToolUse(mut open: OpenGroup, info: SearchOrReadResult, member: Me
   if (call.kind != "call" || info.absorbSilently) {
     return
   }
-  const input = toolViewsRegistry.parsed(call.text)
-  const command = toolViewsRegistry.field(input, "command")
+  const input = wirecore.parse(call.text)
+  const command = wirecore.text(input, "command")
   if (info.isBashCommand) {
     open.group.bashCount += 1
     if (command != "") {
@@ -90,7 +90,7 @@ function absorbToolUse(mut open: OpenGroup, info: SearchOrReadResult, member: Me
   }
   if (info.isSearch) {
     open.group.searchCount += 1
-    const pattern = toolViewsRegistry.field(input, "pattern")
+    const pattern = wirecore.text(input, "pattern")
     if (pattern != "") {
       open.group.searchArgs.push(pattern)
       open.group.latestDisplayHint = `"${pattern}"`
@@ -98,7 +98,7 @@ function absorbToolUse(mut open: OpenGroup, info: SearchOrReadResult, member: Me
     return
   }
   if (info.isRead) {
-    const filePath = call.name == "Read" ? toolViewsRegistry.field(input, "file_path") : ""
+    const filePath = call.name == "Read" ? wirecore.text(input, "file_path") : ""
     if (filePath != "") {
       if (!open.group.readFilePaths.includes(filePath)) {
         open.group.readFilePaths.push(filePath)
@@ -172,7 +172,7 @@ function collapseReadSearchGroups(rows: Messages.Row[], unblockedTurn: bool): Me
     const row = rows[index]
     if (row.kind == "call") {
       const call = row.call
-      const info = call.kind == "call" && row.hook?.event != "tool.before" ? getToolSearchOrReadInfo(call.name, toolViewsRegistry.parsed(call.text)) : notCollapsible()
+      const info = call.kind == "call" && row.hook?.event != "tool.before" ? getToolSearchOrReadInfo(call.name, wirecore.parse(call.text)) : notCollapsible()
       const activeBatch = info.isBashCommand && index >= activeFrom
       if (info.isCollapsible && row.result == null && !row.running && !activeBatch) {
         flush(out, open)
@@ -191,7 +191,7 @@ function collapseReadSearchGroups(rows: Messages.Row[], unblockedTurn: bool): Me
       }
     } else if (row.kind == "attachment" && row.attachment == "nested_memory" && open.group.members.length > 0) {
       out.push(row)
-    } else if (row.kind == "thinking" || row.kind == "notice" || row.kind == "attachment" || row.kind == "crew" || row.kind == "task" || (row.kind == "prompt" && row.drained == true)) {
+    } else if (defers(row)) {
       if (open.group.members.length > 0) {
         open.deferred.push(row)
       } else {
@@ -204,6 +204,15 @@ function collapseReadSearchGroups(rows: Messages.Row[], unblockedTurn: bool): Me
   }
   flush(out, open)
   return out
+}
+
+function defers(row: Messages.Row): bool {
+  return row.kind == "thinking" || row.kind == "notice" || row.kind == "attachment" || row.kind == "crew" || row.kind == "task" || (row.kind == "prompt" && row.drained == true)
+}
+
+function endsOpen(rows: Messages.Row[]): bool {
+  const last = rows.findLastIndex(row => !defers(row))
+  return last >= 0 && rows[last].kind == "group"
 }
 
 function collapsedGroupShowsNothing(group: CollapsedReadSearchGroup): bool {

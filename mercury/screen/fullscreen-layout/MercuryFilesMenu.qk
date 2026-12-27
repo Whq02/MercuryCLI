@@ -41,14 +41,14 @@ function readFolder(root: string, dir: string): fileTree.TreeEntry[] uses files 
   } catch (e: files.NotFound) {
     return []
   } catch (e: files.Denied) {
-    return [{ name: `folder could not be read \u{2014} check permissions (EACCES: permission denied, scandir '${folder}')`, path: fileTree.childPath(dir, UNREADABLE_ROW_SENTINEL), dir: false }]
+    return [{ name: `folder could not be read \u{2014} check permissions (EACCES: permission denied, scandir '${folder}')`, path: walk.join(dir, UNREADABLE_ROW_SENTINEL), dir: false }]
   }
   let entries: fileTree.TreeEntry[] = []
   for (const entry of listed) {
     if (entry.name == ".git") {
       continue
     }
-    entries.push({ name: entry.name, path: fileTree.childPath(dir, entry.name), dir: entry.kind == "folder" })
+    entries.push({ name: entry.name, path: walk.join(dir, entry.name), dir: entry.kind == "folder" })
   }
   return fileTree.sortEntries(entries)
 }

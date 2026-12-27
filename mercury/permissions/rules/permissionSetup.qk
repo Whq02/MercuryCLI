@@ -1,6 +1,6 @@
 type DangerousPermissionInfo = { ruleValue: permissions.PermissionRuleValue, source: permissions.PermissionRuleSource, ruleDisplay: string, sourceDisplay: string }
 
-type SetPermissionModeResult = { ok: bool, mode: permissionMode.PermissionMode, error: string }
+type SetPermissionModeResult = { ok: bool, error: string }
 
 type SessionPermissionModeSource = "launch-flag" | "mode-argument" | "saved-settings" | "session-birth" | "session-choice" | "default"
 
@@ -14,7 +14,7 @@ type PermissionInit = { toolPermissionContext: permissions.ToolPermissionContext
 
 const PROGRAM_STARTING_TOOLS = ["Monitor", "Service", "Journey", "Debug", "Eval", "Launch", "Test"]
 
-const POWERSHELL_DANGEROUS_NAMES = ["python", "python3", "python2", "node", "deno", "tsx", "ruby", "perl", "php", "lua", "npx", "bunx", "npm run", "yarn run", "pnpm run", "bun run", "bash", "sh", "ssh", "pwsh", "powershell", "cmd", "wsl", "iex", "invoke-expression", "icm", "invoke-command", "start-process", "saps", "start", "start-job", "sajb", "start-threadjob", "register-objectevent", "register-engineevent", "register-wmievent", "register-scheduledjob", "new-pssession", "nsn", "enter-pssession", "etsn", "add-type", "new-object"]
+const POWERSHELL_DANGEROUS_NAMES = [...dangerousPatterns.CROSS_PLATFORM_CODE_EXEC, "pwsh", "powershell", "cmd", "wsl", "iex", "invoke-expression", "icm", "invoke-command", "start-process", "saps", "start", "start-job", "sajb", "start-threadjob", "register-objectevent", "register-engineevent", "register-wmievent", "register-scheduledjob", "new-pssession", "nsn", "enter-pssession", "etsn", "add-type", "new-object"]
 
 const VALID_DESTINATIONS = ["userSettings", "projectSettings", "localSettings", "cliArg", "session"]
 
@@ -202,16 +202,16 @@ function setPermissionModeWithGuards(mode: permissionMode.PermissionMode, road: 
 function validateModeEntry(mode: permissionMode.PermissionMode, context: permissions.ToolPermissionContext): SetPermissionModeResult uses files, shell {
   if (mode == "sovereign") {
     if (isSovereignDisabled()) {
-      return { ok: false, mode, error: "Sovereign Mode is disabled by settings or organisation policy." }
+      return { ok: false, error: "Sovereign Mode is disabled by settings or organisation policy." }
     }
     if (!context.isBypassPermissionsModeAvailable) {
-      return { ok: false, mode, error: "Sovereign Mode requires launching with --sovereign." }
+      return { ok: false, error: "Sovereign Mode requires launching with --sovereign." }
     }
   }
   if (mode == "flow" && !isFlowGateEnabled()) {
-    return { ok: false, mode, error: "Flow is not available. Flow is closed by your settings." }
+    return { ok: false, error: "Flow is not available. Flow is closed by your settings." }
   }
-  return { ok: true, mode, error: "" }
+  return { ok: true, error: "" }
 }
 
 function guardrailsFlag(name: string): bool uses files, shell {

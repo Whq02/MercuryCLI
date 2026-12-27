@@ -8,6 +8,8 @@ type ReviveOptions = {
   allowStopped: bool,
   clearCrash: bool,
   kitOverride: sessionKit.SessionKitV1 | null,
+  kitSource: sessionKit.KitStampSource | null,
+  atRest: bool,
   modelOverride: string | null,
   permissionMode: string | null,
   permissionModeTyped: bool,
@@ -17,12 +19,17 @@ type ReviveOptions = {
 }
 
 function plainRevive(allowStopped: bool): ReviveOptions {
-  return { allowStopped, clearCrash: false, kitOverride: null, modelOverride: null, permissionMode: null, permissionModeTyped: false, bypassConsent: null, kind: null, restartReason: null }
+  return { allowStopped, clearCrash: false, kitOverride: null, kitSource: null, atRest: false, modelOverride: null, permissionMode: null, permissionModeTyped: false, bypassConsent: null, kind: null, restartReason: null }
 }
 
-function concourseTranscriptPath(rec: concourseRecord.ConcourseWorkerRecordV1): string | null uses files, shell {
+function concourseTranscriptPath(rec: concourseRecord.ConcourseWorkerRecordV1): transcriptsPaths.Record | null uses files, shell {
   const home = sessionStoragePortable.getProjectDir(rec.workspaceId)
   return home == null ? null : `${home}/${rec.sessionId}.jsonl`
+}
+
+function hasItsTranscript(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+  const transcript = concourseTranscriptPath(rec)
+  return transcript != null && folders.exists(transcript)
 }
 
 function migrateTranscriptHomeToLaw(rec: concourseRecord.ConcourseWorkerRecordV1) uses files, shell, screen {
@@ -61,7 +68,7 @@ function attachYieldConcourseSession(sessionId: string, by: string): ConcourseAt
       const holder = rec.attachedBy
       const recordedPid = concourseRecord.stampedTerminalPid(holder)
       const callerMatches = holder == null || holder == "operator" || holder == by
-      const holderDead = recordedPid != null && !ownerWatch.isProcessAlive(recordedPid)
+      const holderDead = recordedPid != null && !pidAlive.pidAlive(recordedPid)
       if (!callerMatches && !holderDead) {
         out = { outcome: "refused", runnerId: "", reason: "attached-elsewhere", detail: "this session is open in another terminal \u{2014} leave it there, then \u{21b5} here" }
         return workers
@@ -147,9 +154,13 @@ function detachRespawnConcourseSession(sessionId: string, mintedAtMs: int | null
   return { outcome: "applied", runnerId: rec.runnerId, pid: reg.pid, reason: "", detail: "" }
 }
 
-function runnerRestartReasonOf(rec: concourseRecord.ConcourseWorkerRecordV1, override: "update" | "live-crash" | null): string {
+function runnerRestartReasonOf(rec: concourseRecord.ConcourseWorkerRecordV1, override: "update" | "live-crash" | null): string uses files, shell, clock {
   if (override != null) {
     return override
+  }
+  const record = concourseTranscriptPath(rec)
+  if (record != null && movedChat.of(record) != null) {
+    return "update"
   }
   const standing = rec.restartReason
   if (standing != null) {
@@ -175,8 +186,7 @@ function reopened(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | 
   if (last == null || last.attachedAt != null) {
     return null
   }
-  const transcript = concourseTranscriptPath(last)
-  if (concourseRecord.isNewbornRecord(last) ? last.stoppedAt != null : transcript == null || !folders.exists(transcript)) {
+  if (concourseRecord.isNewbornRecord(last) ? last.stoppedAt != null : !hasItsTranscript(last)) {
     return null
   }
   const runnerId = roster.has(last.runnerId).present ? admit.coldRunnerIdOf(records) : last.runnerId
@@ -191,6 +201,15 @@ function reopened(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | 
     return workers
   })
   return open
+}
+
+function stampTakenBackAtRest(rec: concourseRecord.ConcourseWorkerRecordV1, now: int): concourseRecord.ConcourseWorkerRecordV1 {
+  const rested: concourseRecord.ConcourseWorkerRecordV1 = { ...rec, resumedAtRestAt: now }
+  if (!concourseRecord.turnInFlightOf(rec)) {
+    return rested
+  }
+  const settled = rec.lastDeliveryAt
+  return { ...rested, lastTurnSettledAt: settled, activity: concourseRecord.sessionActivityOf(false, [], 0, settled) }
 }
 
 function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOptions): ConcourseReviveOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
@@ -209,9 +228,9 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
   }
   const now = clock.now()
   migrateTranscriptHomeToLaw(rec)
-  const transcript = concourseTranscriptPath(rec)
+  const written = hasItsTranscript(rec)
   const blank = concourseRecord.isNewbornRecord(rec)
-  if (!blank && (transcript == null || !folders.exists(transcript))) {
+  if (!blank && !written) {
     const detail = "its transcript is gone \u{2014} nothing to resume it around; start a new session"
     concourseStore.updateConcourseWorkers(held => {
       let workers = held
@@ -228,7 +247,7 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
   const signOuts = modelOverride != null ? providerUsage.choiceSignOuts(reviveModel) : providerUsage.carriedSignOuts(reviveModel, rec.modelSignOuts)
   const typed = opts.permissionMode != null ? opts.permissionModeTyped : rec.permissionModeTyped == true
   const built = spec.buildConcourseWorkerSpec({
-    runnerId: rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, modelKey: reviveModel, modelSignOuts: signOuts, keyless: false, effort: rec.effort, title: rec.title, resume: !blank || (transcript != null && folders.exists(transcript)),
+    runnerId: rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, modelKey: reviveModel, modelSignOuts: signOuts, keyless: false, effort: rec.effort, title: rec.title, resume: !blank || written,
     cwd: rec.worktreePath ?? rec.workspaceId, permissionMode: opts.permissionMode ?? rec.permissionMode, permissionModeTyped: typed, bypassConsent: opts.bypassConsent ?? (rec.bypassConsent == true), runnerArgv: rec.runnerArgv ?? [],
     warm: false, kit: opts.kitOverride ?? seatKit.kitOf(rec), restartReason: runnerRestartReasonOf(rec, opts.restartReason), kind: opts.kind ?? rec.kind ?? sessionKind.sessionKindOfAsker(by)
   })
@@ -260,7 +279,12 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
       if (tree != null) {
         next = { ...next, buildTree: tree }
       }
-      workers.set(rec.runnerId, next)
+      const kit = opts.kitOverride
+      const source = opts.kitSource
+      if (kit != null && source != null) {
+        sessionKit.restampSessionKit(next, kit, source, by)
+      }
+      workers.set(rec.runnerId, opts.atRest ? stampTakenBackAtRest(next, now) : next)
       return workers
     })
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {

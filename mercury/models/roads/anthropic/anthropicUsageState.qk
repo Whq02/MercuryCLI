@@ -11,12 +11,15 @@ let lastAttemptAtMs = -1
 let failure: UsageReaderEpisode | null = null
 let retryAtMs = -1
 let inFlight = false
+let readsAgain = false
 let email = ""
 let plan = ""
 let profiled = false
+let tokenGiven = false
 let wanted = "open"
 let usageWaiting = 0
 let recordVersion = 0
+let followedRecord = ""
 
 function failureKind(kind: "ok" | "http" | "timeout" | "network" | "token"): "http" | "timeout" | "network" | "token" {
   switch (kind) {
@@ -138,13 +141,39 @@ door function anthropicAccountEmail(): string {
   return email
 }
 
+door function named(stated: string) {
+  email = stated
+}
+
+door function byToken(): bool {
+  return tokenGiven
+}
+
+door function noteToken(given: bool) {
+  tokenGiven = given
+}
+
+function accountEmail(): string uses files, shell {
+  const config = globalConfig.getGlobalConfig() catch {
+    return anthropicAccountEmail()
+  }
+  const stated = byToken() ? "" : wirecore.text(config.oauthAccount, "emailAddress")
+  if (stated != "") {
+    named(stated)
+  }
+  return anthropicAccountEmail()
+}
+
 door function anthropicSubscriptionType(): string {
   return plan
 }
 
 door function useAccount(owner: string, signedIn: bool) {
   if (activeOwner != owner || signedIn) {
-    anthropicLimits.resetLimitsForCredentialSwitch()
+    if (activeOwner != "" || signedIn) {
+      anthropicLimits.resetLimitsForCredentialSwitch()
+      anthropicResets.forget()
+    }
     activeOwner = owner
     lastAttemptAtMs = -1
     failure = null
@@ -174,10 +203,15 @@ function paused(episode: UsageReaderEpisode, now: int): bool {
 }
 
 door function admitted(at: int): bool {
-  if (inFlight || (failure != null && paused(failure, at)) || stampOrder.fresh(lastAttemptAtMs, usageFreshness.USAGE_POLL_TTL_MS, at)) return false
+  if (inFlight || (failure != null && paused(failure, at)) || (!readsAgain && stampOrder.fresh(lastAttemptAtMs, usageFreshness.USAGE_POLL_TTL_MS, at))) return false
+  readsAgain = false
   lastAttemptAtMs = at
   inFlight = true
   return true
+}
+
+door function readAgain() {
+  readsAgain = true
 }
 
 door function wantsProfile(): bool {
@@ -215,7 +249,7 @@ type ReaderLedger = { version: int, accounts?: Map<string, UsageReaderRecord> }
 
 cache(32) let known: Map<string, UsageReaderRecord> = new Map()
 
-function readRecords(path: string, owner: string): Map<string, UsageReaderRecord> uses files {
+function readRecords(path: string, owner: string): Map<string, UsageReaderRecord> uses files fails files.Denied {
   try {
     const text = files.read(path)
     const data = json.parse<ReaderLedger>(text)
@@ -226,7 +260,7 @@ function readRecords(path: string, owner: string): Map<string, UsageReaderRecord
       records.set(record.owner ?? owner, record)
       return records
     }
-  } catch {
+  } catch (e: files.NotFound | JsonError) {
   }
   return new Map()
 }
@@ -295,12 +329,17 @@ door function savedRecord(prior: UsageReaderRecord, owner: string, read: anthrop
   return data
 }
 
-function refreshLocked(path: string, owner: string, signedIn: bool) uses network, secrets, clock, files, shell, random, screen {
-  useAccount(owner, signedIn)
+function refreshLocked(path: string, owner: string) uses network, secrets, clock, files, shell, random, screen {
   const at = clock.now()
-  const merged = restoreKnown(readRecords(path, owner), at)
+  const disk = readRecords(path, owner) catch {
+    return
+  }
+  const merged = restoreKnown(disk, at)
   let records = merged.records
   const saved = records.get(owner)
+  const signedIn = (saved?.attemptedAtMs ?? 0) < (signInLedger.readSignInRecord("anthropic")?.at ?? 0)
+  useAccount(owner, signedIn)
+  accountEmail()
   const episode = saved?.families.anthropic
   const waiting = episode != null && episode.recoveredAtMs == null && serverWait(episode) && paused(episode, at)
   const prior = saved != null && (!signedIn || waiting) ? saved : { version: 1, families: {}, owner }
@@ -326,20 +365,62 @@ function refreshLocked(path: string, owner: string, signedIn: bool) uses network
   }
 }
 
+function ownerNow(): string | null uses files, shell, secrets {
+  const given = oauthLifecycle.envToken() != null
+  noteToken(given)
+  const account = given ? "" : oauthLifecycle.accountUuid()
+  const token = oauthLifecycle.accessToken() catch { return null }
+  return credentialIdentity.credentialFingerprint(account != "" ? account : token)
+}
+
+door function counts(owner: string, stamp: string): bool {
+  return activeOwner == owner && followedRecord == stamp
+}
+
+door function followed(owner: string, stamp: string) {
+  useAccount(owner, false)
+  followedRecord = stamp
+}
+
+function recordStamp(): string uses files, shell {
+  const home = settings.home()
+  if (home == null || home == "") {
+    return ""
+  }
+  const found = files.stat(recordPath(home)) catch {
+    return ""
+  }
+  return `${found.inode}:${found.size}:${found.modified}`
+}
+
+function followAccount() uses files, shell, clock, secrets {
+  const home = settings.home()
+  const owner = ownerNow()
+  if (home == null || home == "" || owner == null) return
+  const stamp = recordStamp()
+  if (!counts(owner, stamp)) {
+    followed(owner, stamp)
+    const records = readRecords(recordPath(home), owner) catch {
+      return
+    }
+    applyRecord(records.get(owner) ?? { version: 1, families: {}, owner }, clock.now())
+  }
+  accountEmail()
+}
+
 function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, clock, files, shell, random, screen {
   if (!oauthLifecycle.subscribed()) return false
-  const home = envUtils.getMercuryHome()
+  const home = settings.home()
   if (home == null || home == "") return false
   const path = recordPath(home)
-  const account = oauthLifecycle.envToken() == null ? oauthLifecycle.accountUuid() : ""
-  const token = oauthLifecycle.accessToken() catch { return false }
-  const owner = credentialIdentity.credentialFingerprint(account != "" ? account : token)
+  const owner = ownerNow()
+  if (owner == null) return false
   files.mkdir(home) catch {}
   const until = clock.awake() + anthropicUsageFetch.USAGE_TIMEOUT_MS
   while (true) {
     try {
       const lock = files.lock(`${path}.lock`)
-      refreshLocked(path, owner, reason == "sign-in")
+      refreshLocked(path, owner)
       files.unlock(lock)
       return true
     } catch (e: files.Locked) {

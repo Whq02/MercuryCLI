@@ -2,10 +2,6 @@ const API_BILLING_TIER = "API billing"
 
 const FRESH_HEADERS_MS = 60000
 
-function planWord(plan: string): string {
-  return plan.length > 0 ? plan[0].toUpperCase() + plan.slice(1) : plan
-}
-
 function polledBalanceCredits(display: string | null, observedAtMs: int): providerUsage.UsageCreditsView {
   if (display == null) {
     return { state: "unreported", reason: "not read yet \u{2014} /usage samples the balance endpoint", compact: "not read yet" }

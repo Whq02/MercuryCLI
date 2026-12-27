@@ -390,6 +390,7 @@ type Active = { file: int, core: computePlan.Pipeline, logits: int, caches: int,
 
 let cache: Active | null = null
 let crossIn = "cpu"
+let resting = false
 
 door function release() uses shell {
   const old = cache
@@ -398,6 +399,15 @@ door function release() uses shell {
   }
   computePlan.release(old.core)
   cache = null
+}
+
+door function rest() uses shell {
+  const active = cache
+  if (active == null || resting) {
+    return
+  }
+  computePlan.rest(active.core)
+  resting = true
 }
 
 door function open(m: tensor.Model): Active | null uses files, shell fails tensor.ModelFault {
@@ -426,8 +436,15 @@ door function opened(m: tensor.Model): Active | null uses files, shell fails ten
   if (active == null || active.file != m.file) {
     if (active != null) { computePlan.release(active.core) }
     cache = null
+    resting = false
     active = open(m)
     cache = active
+  } else if (resting) {
+    resting = false
+    if (!computePlan.wake(active.core)) {
+      computePlan.lay(active.core, prepare(m).constants)
+      tensor.settle(m)
+    }
   }
   return active
 }

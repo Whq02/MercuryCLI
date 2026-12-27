@@ -19,6 +19,8 @@ const ALIAS = "="
 const OMITTED = "?"
 const FAILURE = "!"
 const SECRETS = ["secrets.Exposed", "secrets.Denied"]
+const LINES = "spelt.Lines"
+const LOOPED = "loop over it, as in for (const line of files.lines(path))"
 
 type Signature = { params: int[], result: int, doors: string[], failures: int[] }
 
@@ -313,8 +315,20 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   if (spelling == "files.Notes") {
     return "rt_fileops.Notes"
   }
+  if (spelling == "files.Seen") {
+    return "rt_fileops.Seen"
+  }
   if (spelling == "files.Part") {
     return "rt_fileops.Part"
+  }
+  if (spelling == "files.Lines") {
+    return LINES
+  }
+  if (spelling == "shell.Process" || spelling == "shell.Usage" || spelling == "shell.Machine") {
+    return syntax.named("rt_processes", spelling.slice(dot + 1, spelling.length))
+  }
+  if (spelling == "system.Letter") {
+    return "rt_epoch.Letter"
   }
   for (const secret of SECRETS) {
     if (spelling == secret) {
@@ -364,7 +378,7 @@ function known(door: string, rest: string): string {
 }
 
 function doors(): string[] {
-  return ["files.NotFound", "files.Denied", "files.Locked", "files.Exists", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "network.Status", "shell.TimedOut", "shell.NotStarted", "shell.Closed", "system.Missing", "json.BadJson", "json.Mismatch", "models.ModelError"]
+  return ["files.NotFound", "files.Denied", "files.Locked", "files.Exists", "files.Changed", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "network.Status", "shell.TimedOut", "shell.NotStarted", "shell.Closed", "system.Missing", "json.BadJson", "json.Mismatch", "models.ModelError"]
 }
 
 function qualify(mut t: schema.Tree, mut b: schema.Table, node: int, module: string, spelling: string): int {
@@ -439,8 +453,10 @@ function qualify(mut t: schema.Tree, mut b: schema.Table, node: int, module: str
     diag.reject(t, b, node, `write a type here: ${qualified} is not one`)
     return 0
   }
+  b.unnamed.delete(decl)
   let made = 0
   if (t.nodes[decl].target == ALIAS) {
+    if (node >= 0 && t.recordPaths.has(decl)) { t.recordPaths.set(node, decl) }
     const named = t.nodes[t.nodes[ast.typeDeclArms(t, decl)[0]].kids[1]].kids[0]
     if (t.nodes[named].ty == VOID) {
       diag.reject(t, b, node, `give ${qualified} a type that does not name itself`)
@@ -652,6 +668,7 @@ function settle(mut t: schema.Tree, mut b: schema.Table) {
       const site = t.nodes[id].kids[kind == tag.FN ? 1 : 0]
       const text = t.nodes[site].text
       const decl = b.symbols.get(text)
+      if (decl != null) { b.unnamed.delete(decl) }
       const made = decl != null && t.nodes[decl].tag == tag.TYPE_DECL && !ast.typeDeclNullable(t, decl) && t.nodes[decl].target != ALIAS ? t.nodes[decl].ty : qualify(t, b, site, module, text)
       t.nodes[id].ty = made
     }
@@ -668,7 +685,7 @@ function declareType(mut t: schema.Tree, mut b: schema.Table, id: int, module: s
     let label = t.nodes[arm].tag == tag.KIND_TYPE ? arm : -1
     t.nodes[arm].ty = t.nodes[id].ty
     if (t.nodes[arm].tag != t.nodes[arms[0]].tag) {
-      diag.reject(t, b, arm, `write every arm of ${t.nodes[id].text} as a quoted label or every arm as a record`)
+      diag.reject(t, b, arm, `write every arm of ${t.nodes[id].text == "" ? "this union" : t.nodes[id].text} as a quoted label or every arm as a record`)
     }
     unique(t, b, fields, "field")
     for (const field of fields) {

@@ -1,4 +1,4 @@
-type Answered = { status: int, body: string, error: string, headers: Map<string, string> }
+type Answered = { status: int, body: string, error: string, headers: Map<string, string>, code?: string }
 
 function deadlineBreachLine(provider: string, ms: int): string {
   return `timed out after ${ms / 1000} s — ${provider} did not answer`
@@ -29,9 +29,13 @@ function fetchWithProviderDeadline(provider: string, ms: int, method: string, ur
   }
   if (at.plain) {
     let plain = loophttp.reach(at.host, at.port, method, at.path, headers, body, ms, false, addresses)
+    plain.raw = true
     let read: string[] = []
     while (!plain.done) {
       const got = loophttp.next(plain)
+      if (plain.sse) {
+        plain.deadline = plain.began + ms
+      }
       if (got.length > 0) {
         read.push(String.fromCharCode(...got))
       }
@@ -40,12 +44,16 @@ function fetchWithProviderDeadline(provider: string, ms: int, method: string, ur
     const failed = plain.fault == "timeout" ? deadlineBreachLine(provider, ms) : plain.error
     const answered = plain.http.headers
     loophttp.close(plain)
-    return { status: code, body: read.join(""), error: code == 0 && failed == "" ? `${provider} did not answer` : failed, headers: answered }
+    return { status: code, body: read.join(""), error: code == 0 && failed == "" ? `${provider} did not answer` : failed, headers: answered, code: plain.code }
   }
   let c = secureio.requestAt(at.host, at.port, method, at.path, headers, body, ms, false, addresses)
+  c.raw = true
   let parts: string[] = []
   while (!c.done) {
     const got = secureio.next(c)
+    if (c.sse) {
+      c.deadline = c.began + ms
+    }
     if (got.length > 0) {
       parts.push(String.fromCharCode(...got))
     }
@@ -54,5 +62,15 @@ function fetchWithProviderDeadline(provider: string, ms: int, method: string, ur
   const error = c.fault == "timeout" ? deadlineBreachLine(provider, ms) : c.error
   const stated = c.http.headers
   secureio.close(c)
-  return { status: status, body: parts.join(""), error: status == 0 && error == "" ? `${provider} did not answer` : error, headers: stated }
+  return { status: status, body: parts.join(""), error: status == 0 && error == "" ? `${provider} did not answer` : error, headers: stated, code: c.code }
+}
+
+function pageFault(status: int, body: string): string {
+  return body.trim() != "" && wirecore.parse(body) == null ? `HTTP ${status} with a page, not with an answer` : ""
+}
+
+function exchange(provider: string, ms: int, url: string, given: Map<string, string>, body: string): Answered uses network {
+  const answer = fetchWithProviderDeadline(provider, ms, "POST", url, given, body)
+  const page = answer.status == 0 ? "" : pageFault(answer.status, answer.body)
+  return page == "" ? answer : { ...answer, status: 0, error: page }
 }

@@ -18,7 +18,8 @@ function glass(p: Painting, x: float, y: float, width: float, height: float, rad
 function mark(p: Painting, x: float, center: float, alpha: float) uses shell {
   for (let i = 0; i < pilotMark.CHEVRON.length; i += 1) {
     const a = pilotMark.CHEVRON[i]
-    if (a != 0) { fill(p, x + (i % 20) * 0.5, center - 7.5 + (i / 20) * 0.5, 0.5, 0.5, 0.0, RED, a / 255.0 * alpha) }
+    const row = i / 20
+    if (a != 0) { fill(p, x + (i % 20) * 0.5, center - 7.5 + row * 0.5, 0.5, 0.5, 0.0, RED, a / 255.0 * alpha) }
   }
 }
 
@@ -68,7 +69,10 @@ function block(pane: window.Pane, item: companionWire.CompanionLine, latest: boo
 function buttons(p: Painting, cy: float, pressed: float) uses shell fails system.Missing {
   fill(p, PAD + 6.0, cy - 16.0, 44.0, 32.0, 16.0, 0xffffff, 0.08)
   label(p, "Off", STRONG, PAD + 28.0 - window.measure(p.pane.platform, "Off", STRONG) * 0.5, cy, 0.9)
-  const x = PAD + 362.0
+  stopButton(p, PAD + 362.0, cy, pressed)
+}
+
+function stopButton(p: Painting, x: float, cy: float, pressed: float) uses shell fails system.Missing {
   fill(p, x, cy - 16.0, 72.0, 32.0, 16.0, 0xffffff, 0.09 + pressed * 0.1)
   fill(p, x + 11.0, cy - 5.0, 10.0, 10.0, 2.0, RED, 1.0)
   label(p, "Stop", STRONG, x + 29.0, cy, 1.0)
@@ -88,7 +92,8 @@ function bubble(p: Painting, line: pilotUi.Submission, y: float, alpha: float): 
   }
   if (line.stage == "accepted" || line.stage == "late") {
     for (const delta of [41, 32, 3, 23, 14]) {
-      fill(p, x + w - 23.0 + (delta / 10) * 2.0, y + 13.0 + (delta % 10) * 2.0, 2.0, 2.0, 0.0, CREAM, 0.6 * alpha)
+      const column = delta / 10
+      fill(p, x + w - 23.0 + column * 2.0, y + 13.0 + (delta % 10) * 2.0, 2.0, 2.0, 0.0, CREAM, 0.6 * alpha)
     }
   }
   return null
@@ -206,10 +211,10 @@ function draw(pane: window.Pane, mut s: pilotUi.Scene, now: float): Painting use
     glass(p, PAD, base - above, 440.0, 44.0 + rise, Math.min(22.0 + open * 2.0, 22.0 + rise * 0.5), 1.0)
     const last = plan.last
     if (!s.access) {
-      const first = base - above + 22.0
-      mark(p, PAD + 16.0, first, 1.0)
-      label(p, clipped(pane, last, 384.0), BODY, PAD + 38.0, first, 1.0)
-      label(p, "Type to Mercury in the terminal.", BODY, PAD + 38.0, first + 24.0, 0.7 * canvas.clamp((rise - 16.0) / 12.0))
+      const first = s.above ? cy - 24.0 : cy
+      mark(p, PAD + 60.0, first, 1.0)
+      label(p, clipped(pane, last, 268.0), BODY, PAD + 82.0, first, 1.0)
+      label(p, "Type to Mercury in the terminal.", BODY, PAD + 82.0, first + 24.0, 0.7 * canvas.clamp((rise - 16.0) / 12.0))
     } else {
       const resting = canvas.clamp(1.0 - open * 2.0)
       if (resting > 0.0) {
@@ -222,8 +227,8 @@ function draw(pane: window.Pane, mut s: pilotUi.Scene, now: float): Painting use
         if (s.above) { messages(p, plan.blocks, base - expansion + 18.0, base - rise, base) }
         else { messages(p, plan.blocks, base + 56.0, base + 44.0, base + 44.0 + rise) }
       }
-      if (s.active) { buttons(p, cy, canvas.clamp(s.stopInk.value)) }
     }
+    if (s.active) { buttons(p, cy, canvas.clamp(s.stopInk.value)) }
     save(key, frame)
   }
   if (s.access && open > 0.0) { field(p, s.field, cy, canvas.clamp(open * 2.0 - 1.0)) }

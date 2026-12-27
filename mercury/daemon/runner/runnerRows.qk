@@ -1,14 +1,22 @@
 type OutcomeHold = "waiting" | "released" | "draining"
 
-type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, wireBlock: int, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stood: string, piece: string, met: string, goesOn: bool, between: string, last: string, stop: string, denials: json.Value[], notices: json.Value[], recoveries: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
+type Moved = "" | "numbers" | "facts"
+
+type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, wireBlock: int, thoughtAt: int | null, saidAt: int | null, steps: int, startedAt: int, apiMs: int, answer: string, stood: string, piece: string, met: string, goesOn: bool, between: string, last: string, stop: string, denials: json.Value[], notices: json.Value[], recoveries: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark, called: string[], early: string[] }
+
+type Begun = { thoughtAt: int | null, saidAt: int | null }
 
 type Standing = { answer: string, stood: string, piece: string, met: string }
 
+const CLOSES_WITHIN_MS = 15000
+
 let armed = false
+let closesUntil = 0
 let partial = false
 let session = ""
 let turns = 0
 let lastOutcome: vocabulary.OutcomeStatus | null = null
+let lastLimited = false
 let flight: Flight | null = null
 let rows: json.Value[] = []
 let waitOpen = false
@@ -22,11 +30,13 @@ let foldOpen = ""
 let foldTrigger: foldStatus.FoldTrigger = "auto"
 let foldStamped: clock.Mark | null = null
 let hookRowsArmed = false
-let factsMovedSince = false
+let movedSince: Moved = ""
 let lastLimits = ""
 let applied: json.Value[] = []
 cache(100) let updates: Map<string, Update> = new Map()
+cache(4096) let names: Map<string, bool> = new Map()
 
+const LIMIT_REACHED_EXIT = 75
 const TOOL_UPDATE_BEAT_MS = 250
 const TOOL_UPDATE_LINE_MAX = 300
 
@@ -37,6 +47,7 @@ door function arm(sessionId: string, partialRows: bool) uses shell {
   armed = true
   partial = partialRows
   lastOutcome = null
+  lastLimited = false
   session = sessionId
   watchMission.arm(sessionId)
 }
@@ -83,12 +94,19 @@ function emitRow(mut queue: json.Value[], row: json.Value) {
 }
 
 door function hasRows(): bool {
-  return rows.length != 0 || factsMovedSince || applied.length != 0
+  return rows.length != 0 || movedSince != "" || applied.length != 0
 }
 
 door function factsMoved() {
-  if (armed && !factsMovedSince) {
-    factsMovedSince = true
+  if (armed && movedSince != "facts") {
+    movedSince = "facts"
+    structuredIO.wakeWriter()
+  }
+}
+
+door function numbersMoved() {
+  if (armed && movedSince == "") {
+    movedSince = "numbers"
     structuredIO.wakeWriter()
   }
 }
@@ -104,9 +122,9 @@ door function takeApplied(): json.Value[] {
   return out
 }
 
-door function takeFactsMoved(): bool {
-  const moved = factsMovedSince
-  factsMovedSince = false
+door function takeFactsMoved(): Moved {
+  const moved = movedSince
+  movedSince = ""
   return moved
 }
 
@@ -138,10 +156,13 @@ door function messageId(): string | null {
   return armed && f != null ? messageIdOf(f) : null
 }
 
-door function push(row: json.Value, now: int) {
-  if (armed) {
-    emitRow(rows, project.stamp(row, now))
-  }
+door function begunAt(seat: string): Begun {
+  const f = seat == "" ? flight : null
+  return { thoughtAt: f?.thoughtAt, saidAt: f?.saidAt }
+}
+
+function nameOf(seat: string, given: string | null): string | null {
+  return seat == "" ? messageId() ?? given : given
 }
 
 function crewScope(id: string, f: Flight | null, parent: string): project.RowScope {
@@ -274,22 +295,39 @@ door function holdsTurn(id: string): bool {
 door function interruptHold(closing: bool) {
   if (closing) {
     hold = "draining"
+    closesUntil = 0
   } else if (flight != null || held.length > 0 || announced != 0) {
     hold = "released"
   }
+}
+
+door function closesFor(now: int): int {
+  if (hold != "draining") {
+    return 0
+  }
+  if (closesUntil == 0) {
+    closesUntil = now + CLOSES_WITHIN_MS
+  }
+  return max(0, closesUntil - now)
 }
 
 door function awaitOperator() {
   hold = "released"
 }
 
-door function noticesAwaitOperator(): bool {
+door function noticesAwaitOperator(ticket: int): bool {
+  jobs.heeds(ticket)
   return hold != "waiting"
+}
+
+door function rowsHeld(ticket: int): int {
+  jobs.heeds(ticket)
+  return held.length + ended.length
 }
 
 function canRelease(state: OutcomeHold, ready: bool): bool {
   if (state == "released") return true
-  return ready && (state != "draining" || parkRefusal.backgroundCount() == 0)
+  return ready && (state != "draining" || runnerCapabilityCensus.backgroundCount() == 0)
 }
 
 door function agentsWaiting(agents: int, release: bool, now: int) {
@@ -322,7 +360,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   waitOpen = false
   lastTurnId = turnId
   turns += 1
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", wireBlock: -1, callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stood: "", piece: "", met: "", goesOn: false, between: "", last: "", stop: "", denials: [], notices: [], recoveries: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", wireBlock: -1, thoughtAt: null, saidAt: null, steps: 0, startedAt: now, apiMs: 0, answer: "", stood: "", piece: "", met: "", goesOn: false, between: "", last: "", stop: "", denials: [], notices: [], recoveries: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark(), called: [], early: [] }
   emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
@@ -340,13 +378,22 @@ door function relay(event: dialog.Event, now: int): bool {
   }
   const f = flight
   if (f != null && event.kind == "message-id") {
-    flight = { ...f, named: event.id }
+    flight = { ...f, named: names.has(event.id) ? "" : event.id }
     return true
   }
-  if (f == null || !partial) {
+  if (f == null) {
     return true
   }
   let g: Flight = f
+  if (event.text != "" && event.kind == "thinking") {
+    g.thoughtAt = g.thoughtAt ?? now
+  } else if (event.text != "" && event.kind == "text") {
+    g.saidAt = g.saidAt ?? now
+  }
+  if (!partial) {
+    flight = g
+    return true
+  }
   const scope = scopeOf(session, g.turn)
   const message = messageIdOf(g)
   if (event.kind == "text" || event.kind == "thinking") {
@@ -366,7 +413,6 @@ door function relay(event: dialog.Event, now: int): bool {
       g.block += 1
     }
     g.open = "tool_call"
-    g.callId = event.id
     emitRow(rows, project.stamp(project.blockStartRow(scope, message, g.block, "tool_call", event.id, event.name), now))
   } else if (event.kind == "arguments") {
     emitRow(rows, project.stamp(project.deltaRow(scope, "tool_input_delta", message, g.block, event.text), now))
@@ -393,7 +439,8 @@ door function continuing(parts: dialog.Part[], now: int) {
   }
   const said = lastText(parts)
   const stands = standingWith(f, said)
-  flight = { ...f, message: f.message + 1, named: "", block: 0, open: "", answer: stands.answer, stood: stands.stood, piece: stands.piece, met: stands.met, goesOn: said != "" || f.goesOn, between: said == "" ? f.between : "", last: said == "" ? f.last : "" }
+  names.set(message, true)
+  flight = { ...f, message: f.message + 1, named: "", block: 0, open: "", thoughtAt: null, saidAt: null, answer: stands.answer, stood: stands.stood, piece: stands.piece, met: stands.met, goesOn: said != "" || f.goesOn, between: said == "" ? f.between : "", last: said == "" ? f.last : "" }
 }
 
 door function answerGoesOn(between: string, last: string = "") {
@@ -456,6 +503,7 @@ door function replied(parent: string, named: string, model: string, parts: dialo
     }
   }
   g.early = []
+  names.set(message, true)
   const said = lastText(parts)
   const stands = standingWith(g, said)
   g.answer = stands.answer
@@ -470,6 +518,8 @@ door function replied(parent: string, named: string, model: string, parts: dialo
   g.named = ""
   g.block = 0
   g.open = ""
+  g.thoughtAt = null
+  g.saidAt = null
   flight = g
 }
 
@@ -515,7 +565,10 @@ function loading(model: string, attempt: int, since: int, budget: int, checked: 
 
 function retrying(fault: dialog.Fault, delayMs: int, attempt: int, total: int, now: int) {
   const status = fault.status
-  let fields: Map<string, json.Value> = { state: jsonvalue.text("retry"), attempt: jsonvalue.number(attempt), of: jsonvalue.number(total), since_ms: jsonvalue.number(now), reason: jsonvalue.text(streamIdleBudget.retryReasonWords(status, fault.message)), delay_ms: jsonvalue.number(delayMs) }
+  let fields: Map<string, json.Value> = { state: jsonvalue.text("retry"), attempt: jsonvalue.number(attempt), since_ms: jsonvalue.number(now), reason: jsonvalue.text(streamIdleBudget.retryReasonWords(status, fault.message)), delay_ms: jsonvalue.number(delayMs) }
+  if (total > 0) {
+    fields.set("of", jsonvalue.number(total))
+  }
   if (status != null) {
     fields.set("http_status", jsonvalue.number(status))
   }
@@ -582,8 +635,8 @@ door function running(parent: string, callId: string, now: int, early: bool) {
   if (!armed || f == null || parent != "") {
     return
   }
-  if (early && !f.called.includes(callId)) {
-    flight = { ...f, early: [...f.early, callId] }
+  if (!f.called.includes(callId)) {
+    if (early) flight = { ...f, early: [...f.early, callId] }
     return
   }
   emitRow(rows, project.stamp(project.toolStartRow(scopeOf(session, f.turn), callId), now))
@@ -652,6 +705,10 @@ door function denied(callId: string, toolName: string, input: json.Value) {
   flight = g
 }
 
+function firedWard(fired: wardsGuard.WardFiring): json.Value {
+  return { ward: fired.ward, tool: fired.tool, call_id: fired.call_id, effect: fired.effect }
+}
+
 door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: int, agents: int) {
   const f = flight
   if (!armed || f == null) {
@@ -667,8 +724,9 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
     waitOpen = false
   }
   lastOutcome = status
+  lastLimited = wirecore.text(error, "class") == "rate_limit"
   const billed = project.modelUsageRows(f.atStart, f.usage.reasoning)
-  const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: status == "failed" ? (f.goesOn && f.answer != "" ? f.answer : null) : status == "turn_limit" && f.answer == "" ? null : f.answer, structured: status == "completed" ? structuredOutputCall.turnResult() : null, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd: billed.costUsd, usage: billed.usage, models: billed.models, denials: f.denials, notices: f.notices, recoveries: f.recoveries }), now)
+  const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: status == "failed" ? (f.goesOn && f.answer != "" ? f.answer : null) : status == "turn_limit" && f.answer == "" ? null : f.answer, structured: status == "completed" ? structuredOutputCall.turnResult() : null, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd: billed.costUsd, usage: billed.usage, models: billed.models, denials: f.denials, wards: wardsGuard.wardFiringsOf(session).map(firedWard), notices: f.notices, recoveries: f.recoveries }), now)
   if (!canRelease(hold, agents == 0)) {
     held.push(outcome)
   } else {
@@ -681,8 +739,8 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
   flight = null
 }
 
-door function completed(): bool {
-  return lastOutcome == "completed"
+door function exitCode(): int {
+  return lastOutcome == "completed" ? 0 : lastLimited ? LIMIT_REACHED_EXIT : 1
 }
 
 door function commanded(command: string, text: string, now: int) {
@@ -699,10 +757,6 @@ door function commanded(command: string, text: string, now: int) {
 door function noOutcome(now: int): json.Value uses random {
   const turnId = flight?.turnId ?? (lastTurnId != "" ? lastTurnId : uuid.randomUUID())
   return project.stamp(project.outcomeRow(scopeOf(session, max(1, turns)), { turnId, status: "failed", stopReason: null, answer: null, error: project.outcomeError("The run produced no outcome", "internal"), steps: 0, wallMs: 0, apiMs: -1, costUsd: null, usage: emptyUsage.EMPTY_USAGE, models: { kind: "map", map: new Map() }, denials: [], notices: [] }), now)
-}
-
-door function inTurn(): bool {
-  return flight != null
 }
 
 door function opened(sessionId: string, facts: project.SessionFacts, now: int) {

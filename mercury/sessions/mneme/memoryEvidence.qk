@@ -3,7 +3,7 @@ const STRUCTURE_GRADE = "[record metadata]"
 type Graded = { id: string, source: string, kind: string, pinned: bool, asked: bool, pending: bool, dir: string }
 
 function citedCount(dir: string, id: string): int | null uses files {
-  const raw = files.read(paths.join(gitRoot.style(), dir, "signals.json")) catch {
+  const raw = files.read(paths.join(filesPath.style(), dir, "signals.json")) catch {
     return null
   }
   const parsed = json.parse(raw) catch {

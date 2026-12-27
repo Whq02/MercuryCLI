@@ -41,12 +41,7 @@ function intentFrom(event: effectObserver.ToolTerminalEvent): changeContracts.Ch
   if (targetPaths.length == 0 && effect != null) {
     targetPaths = effect.changedPaths.slice(0, 16)
   }
-  let intent: changeContracts.ChangeIntent = { source: `tool:${event.toolName}`, operation: effect?.operation ?? event.toolName, targetPaths }
-  const anchor = wirecore.at(event.input, "expected_anchor")
-  if (anchor != null && anchor.kind == "string") {
-    intent.expectedAnchor = anchor.string
-  }
-  return intent
+  return { source: `tool:${event.toolName}`, operation: effect?.operation ?? event.toolName, targetPaths }
 }
 
 function observed(event: effectObserver.ToolTerminalEvent) uses clock, random {
@@ -55,7 +50,7 @@ function observed(event: effectObserver.ToolTerminalEvent) uses clock, random {
     return
   }
   let ring = peek(event.owner) ?? { receipts: [], nextSeq: 1 }
-  const receipt: changeContracts.ChangeReceipt = { version: changeContracts.CHANGE_CONTRACT_VERSION, seq: ring.nextSeq, id: `rcpt-${transactionPlane.hex(random.bytes(6))}`, owner: event.owner, toolName: event.toolName, toolUseId: event.toolUseId, startedAt: effect.startedAt, completedAt: effect.completedAt, intent: intentFrom(event), effect }
+  const receipt: changeContracts.ChangeReceipt = { seq: ring.nextSeq, id: `rcpt-${numerals.hex(random.bytes(6))}`, owner: event.owner, toolName: event.toolName, toolUseId: event.toolUseId, startedAt: effect.startedAt, completedAt: effect.completedAt, intent: intentFrom(event), effect }
   ring.nextSeq += 1
   ring.receipts.push(receipt)
   if (ring.receipts.length > RING_CAP) {

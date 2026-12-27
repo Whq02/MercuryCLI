@@ -36,7 +36,7 @@ type FoldProgressEvent =
 
 type FoldBarCell = "done" | "fill" | "pulse" | "empty"
 
-type FoldRowWords = { head: string, stage: string | null, tokens: string | null, elapsed: string }
+type FoldRowWords = { stage: string | null, elapsed: string }
 
 function beginFoldStatus(trigger: FoldTrigger, startedAtMs: int, sessionMemory: bool, microcompaction: bool): FoldStatus {
   let stages: FoldStage[] = []
@@ -148,7 +148,6 @@ function exitWords(exit: FoldExit): string {
 }
 
 function foldRowWords(status: FoldStatus, nowMs: int): FoldRowWords {
-  const head = status.trigger == "auto" ? `${FOLD_ROW_HEAD} (auto)` : FOLD_ROW_HEAD
   const exit = status.exit
   const now = status.stage
   let stage: string | null = null
@@ -157,12 +156,10 @@ function foldRowWords(status: FoldStatus, nowMs: int): FoldRowWords {
   } else if (now != null) {
     stage = status.attempt > 1 ? `${stageWords(now)}${itemGap.GAP}retry ${status.attempt}` : stageWords(now)
   }
-  let tokens: string | null = null
   if (exit == null && now == "summarising") {
-    tokens = status.summaryTokens > 0 ? `\u{2193} ${textFormat.formatTokens(status.summaryTokens)} tokens` : "waiting for the first token"
   }
   const elapsed = textFormat.formatDuration(max(0, (status.endedAtMs ?? nowMs) - status.startedAtMs), true)
-  return { head, stage, tokens, elapsed }
+  return { stage, elapsed }
 }
 
 function foldRowVisible(status: FoldStatus | null, landingPainted: bool, nowMs: int): bool {

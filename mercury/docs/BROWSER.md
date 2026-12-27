@@ -13,14 +13,14 @@ Mercury never starts the Chrome, Edge or Firefox that you installed. It download
 1. In a chat, type `/browser install`. It shows the version and the size. It downloads nothing.
 2. Type `/browser install confirm`.
 
-The download is approximately 200 MB, and the installed browser uses approximately 410 MB. It is in `browsers` in Mercury's home folder. If the model needs a browser and there is none, a card asks `Download this browser build?`.
+Mercury downloads approximately 200 MB, and the installed browser uses approximately 410 MB. It is in `browsers` in Mercury's home folder. If the model needs a browser and there is none, a card asks `Download this browser build?`.
 
 - `/browser` shows which browser Mercury uses, and the versions that are installed.
 - `/browser remove 159.0.8154.112` removes that version.
 - In a terminal, run `mercury run "/browser install"`. Then run `mercury run "/browser install confirm"`.
 - To use a different Chromium program, set the environment variable `MERCURY_BROWSER_PATH` to its path.
 
-On Linux, Chrome for Testing needs system libraries. If one is missing, the message `this machine lacks … shared libraries it loads` gives the `apt-get install` line.
+On Linux, Chrome for Testing needs system libraries. On Debian and Ubuntu, Mercury puts each missing library in the folder of the browser, and you do not need `sudo`. On a different Linux, the message `this machine lacks … shared libraries it loads` names them: install them with the package manager.
 
 ## Tell it what to do
 
@@ -30,7 +30,13 @@ Write it in plain words, for example:
 - `take a picture of the start page as an iPhone 15 Pro, in dark mode`
 - `click Save and show me the errors in the console of the page`
 
-Mercury can show a page as on a phone, in a different time zone, language or colour scheme. It can also use a page with a `slow3g` network. It can have more than one page open, each in a tab with a name. After five minutes without use, the browser closes. If you need a tab for more time, tell Mercury to keep it open.
+Mercury can show a page as on a phone, in a different time zone, language or colour scheme. It can also use a page with a `slow3g` network. It can have more than one page open, each in a tab with a name.
+
+Mercury can run JavaScript in a page of its own browser, for example to read what the page keeps in `localStorage`. In Flow and in Default mode, it does not do this in the Chrome where you are signed in.
+
+After five minutes without use, the browser closes. At the next request, Mercury opens the same page again. The sign-in and the text in the forms are still there. If a page must stay open, tell Mercury to keep it open. Then it closes only when the chat ends or, after 30 minutes without use, when less than one eighth of the memory of your computer is free.
+
+If the chat itself stops, for example when you close the window, Mercury opens the page again at the next request in that chat. The sign-in and the text that Mercury wrote in a form are still there. All other data of the page is new.
 
 To read one public page, Mercury does not need this tool: see [WebFetch](WEBFETCH.md).
 
@@ -39,11 +45,11 @@ To read one public page, Mercury does not need this tool: see [WebFetch](WEBFETC
 | What occurs | Mode `Default` | Mode `Flow` | Sovereign mode |
 | --- | --- | --- | --- |
 | Mercury opens a site by its address for the first time | asks | does not ask | does not ask |
-| A link goes to a different site, and Mercury clicks or types there | asks | asks | does not ask |
-| A link goes to a different site, and Mercury only reads there | does not ask | does not ask | does not ask |
+| The browser goes to a different site, and Mercury clicks, types or runs JavaScript there | asks | asks | does not ask |
+| The browser goes to a different site, and Mercury only reads there | does not ask | does not ask | does not ask |
 | Mercury fills in a password that you registered | asks | asks | does not ask |
 
-The card asks `Do you want to allow Mercury to drive this page?`. `Yes` is for this site until the browser closes. `Yes, and don't ask again for https://example.com in this project` writes a rule in `.mercury/settings.local.json` of the project.
+The card asks `Do you want to allow Mercury to drive this page?`. `Yes` is for this site until Mercury closes its last tab or the chat ends. `Yes, and don't ask again for https://example.com in this project` writes a rule in `.mercury/settings.local.json` of the project.
 
 You can also write the rules in `settings.json`:
 
@@ -78,6 +84,8 @@ For a one-time code, register the setup key that the site shows: `{ "SHOP_CODE":
 
 The browser of Mercury has its own cookies. It keeps them in `browser-profiles` in Mercury's home folder, in one folder for each site. A sign-in is still there in the next chat. To sign out of a site, delete its folder, for example `https-example.com`.
 
+Two chats or crewmates can use the same site at the same time. The second browser gets its own folder, for example `https-example.com+2`. It starts with the same sign-in as the first browser. If you sign in to the site in the second browser, that sign-in is also there in the next chat. To sign out, delete this folder also.
+
 ## Use your own Chrome
 
 Mercury can connect to a Chrome that is open on your computer. Then it can use the sites where you are signed in.
@@ -88,8 +96,8 @@ Mercury can connect to a Chrome that is open on your computer. Then it can use t
 4. A card asks `Attach Mercury to this browser?`. Select `Yes`.
 5. Chrome asks `Allow remote debugging?`. Select `Allow`.
 
-- Mercury sees the titles and addresses of all open tabs. Before it reads or uses a site there for the first time, a card asks you. In sovereign mode there is no card.
-- On a site that you allow, Mercury acts as you. It can send messages and delete items in your name.
+- Mercury sees the titles and addresses of all open tabs. Before it reads or uses a site there for the first time, a card asks you. In Sovereign mode there is no card.
+- On a site that you allow, Mercury works as you. It can send messages and delete items in your name.
 - To stop, tell Mercury: `close the browser`. That ends the connection. Your Chrome and your tabs stay open. Then clear the box of step 2.
 - Chrome keeps the files that you download there in its own folder.
 
@@ -101,14 +109,14 @@ A file that Mercury downloads goes to a temporary folder of the chat. The chat s
 
 Mercury can put a file of your computer in a form. The rules for `Read` apply: if Mercury cannot read a file, it cannot upload it. The site gets the file only when Mercury sends the form.
 
-The pictures of pages are in `browser-shots` in Mercury's home folder. Mercury keeps the last 200.
+The pictures of pages are in `browser-shots` in Mercury's home folder. Mercury keeps the last 200. It deletes a picture after 30 days, or after the number of days in `records.retentionDays`. When all pictures together use more than 256 MB, it deletes the oldest pictures.
 
 ## When something goes wrong
 
 | Message | What to do |
 | --- | --- |
 | `no managed browser` | Type `/browser install`, then `/browser install confirm`. |
-| `this machine lacks … shared libraries it loads` | Run the `apt-get install` line of the message. |
+| `this machine lacks … shared libraries it loads` | Install the libraries that the message names. |
 | `net::ERR_CONNECTION_REFUSED` | Start your server first. There is no server at this address. |
 | `net::ERR_NAME_NOT_RESOLVED` | Correct the address, or examine your network. This host name does not exist for your computer. |
 | `open requires an http(s) url` | Tell Mercury to start a local server for the folder. It cannot open a `file://` address. |

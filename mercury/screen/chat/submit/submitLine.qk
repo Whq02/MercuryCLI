@@ -24,10 +24,11 @@ function resolveSlashCommand(text: string, list: commands.Command[]): commands.C
 
 function runsInSession(text: string): bool uses files, shell {
   const command = resolveSlashCommand(text, chat.readAppState(state => state.commands) ?? commands.builtinCommands())
+  const args = slashCommandParsing.parseSlashCommand(text)?.args ?? ""
   if (command == null) {
-    return false
+    return !commands.areOff() && mcpPromptCommands.mayBe(slashName(text), args, focusedConnector.focusedSessionId())
   }
-  return commands.runsPromptWithArgs(command, slashCommandParsing.parseSlashCommand(text)?.args ?? "") || commands.commandSeat(command) == "session"
+  return commands.runsPromptWithArgs(command, args) || commands.commandSeat(command) == "session"
 }
 
 function commanded(mut chatting: chat.Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
@@ -62,7 +63,7 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
     }
   } else if (line == "/speak" || line.startsWith("/speak ")) {
     try {
-      chat.note(voice.speak(target, voice.last(transcriptReader.history(chatting.kept.record)), line.length <= 7 ? "" : line.slice(7, line.length)))
+      chat.note(voice.speak(target, voice.last(useChatSession.lately(chatting.kept.record, turns => turns.some(turn => turn.role == "assistant"))), line.length <= 7 ? "" : line.slice(7, line.length)))
       chatting.status = 0
     } catch (e: tools.Refused) {
       chat.note(toolExecution.visible(e.why))
@@ -84,7 +85,7 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
   if (!sending) {
     return true
   }
-  lineage.asked(line, clock.now())
+  lineage.asks(clock.now())
   return sent(target, selector, allowCommands, chatting, input, parts)
 }
 

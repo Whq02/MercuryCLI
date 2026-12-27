@@ -4,7 +4,6 @@ const OPENROUTER_EXPAND_OPTION_VALUE = "__mercury_openrouter_expand__"
 const OPENROUTER_PICKER_ROW_BOUND = 24
 const CATALOGUE_FETCH_TIMEOUT_MS = 15000
 const OPENROUTER_PAGE_LIMIT = 1000
-const OPENROUTER_MAX_PAGES = 5
 
 type Pricing = { prompt?: string, completion?: string, request?: string, inputCacheRead?: string, inputCacheWrite?: string }
 
@@ -29,12 +28,16 @@ type OpenrouterCatalogueSnapshot = { keySource: string, models: OpenrouterLiveMo
 
 type Fetched = { models: OpenrouterLiveModel[], incomplete: string, error: string }
 
-type Availability = { ready: bool, why: string, reason: string, modelCount: int, source: string, keySource: string, fetchedAtMs: int }
+type Availability = { ready: bool, why: string, reason: string, modelCount: int, source: string, keySource: string }
 
 type Seen = { identity: string, refusal: string, pinned: string, off: string }
 
 cache(16) let cache: Map<string, OpenrouterCatalogueSnapshot> = new Map()
 cache(32) let seen: Map<string, Seen> = new Map()
+
+door function forget() {
+  cache = new Map()
+}
 
 door function cached(identity: string): OpenrouterCatalogueSnapshot | null {
   return cache.get(identity)
@@ -61,49 +64,27 @@ function signedOutReason(): string {
   return "/logins connects"
 }
 
-function str(value: json.Value): string | null {
-  return value != null && value.kind == "string" && value.string.trim() != "" ? value.string : null
-}
-
-function strings(value: json.Value): string[] | null {
-  if (value == null || value.kind != "list") {
-    return null
-  }
-  let out: string[] = []
-  for (const item of value.list) {
-    if (item == null || item.kind != "string") {
-      return null
-    }
-    out.push(item.string)
-  }
-  return out
-}
-
-function flag(value: json.Value): bool | null {
-  return value != null && value.kind == "bool" ? value.bool : null
-}
-
 function decodeModel(raw: json.Value): OpenrouterLiveModel | null {
-  const id = str(wirecore.at(raw, "id"))
+  const id = wirecore.stated(wirecore.at(raw, "id"))
   if (raw == null || raw.kind != "map" || id == null) {
     return null
   }
   const priced = wirecore.at(raw, "pricing")
-  const pricing: Pricing | null = priced == null || priced.kind != "map" ? null : { prompt: str(wirecore.at(priced, "prompt")), completion: str(wirecore.at(priced, "completion")), request: str(wirecore.at(priced, "request")), inputCacheRead: str(wirecore.at(priced, "input_cache_read")), inputCacheWrite: str(wirecore.at(priced, "input_cache_write")) }
+  const pricing: Pricing | null = priced == null || priced.kind != "map" ? null : { prompt: wirecore.stated(wirecore.at(priced, "prompt")), completion: wirecore.stated(wirecore.at(priced, "completion")), request: wirecore.stated(wirecore.at(priced, "request")), inputCacheRead: wirecore.stated(wirecore.at(priced, "input_cache_read")), inputCacheWrite: wirecore.stated(wirecore.at(priced, "input_cache_write")) }
   const thought = wirecore.at(raw, "reasoning")
-  const reasoning: Reasoning | null = thought == null || thought.kind != "map" ? null : { supportedEfforts: strings(wirecore.at(thought, "supported_efforts")), defaultEffort: str(wirecore.at(thought, "default_effort")), enabledByDefault: flag(wirecore.at(thought, "default_enabled")), mandatory: flag(wirecore.at(thought, "mandatory")) }
+  const reasoning: Reasoning | null = thought == null || thought.kind != "map" ? null : { supportedEfforts: jsonvalue.onlyStrings(wirecore.at(thought, "supported_efforts")), defaultEffort: wirecore.stated(wirecore.at(thought, "default_effort")), enabledByDefault: jsonvalue.boolOf(wirecore.at(thought, "default_enabled")), mandatory: jsonvalue.boolOf(wirecore.at(thought, "mandatory")) }
   const architecture = wirecore.at(raw, "architecture")
   return {
     id,
-    name: str(wirecore.at(raw, "name")),
-    description: str(wirecore.at(raw, "description")),
+    name: wirecore.stated(wirecore.at(raw, "name")),
+    description: wirecore.stated(wirecore.at(raw, "description")),
     contextLength: catalogueBody.whole(wirecore.at(raw, "context_length")),
     pricing: pricing == null || (pricing.prompt == null && pricing.completion == null && pricing.request == null && pricing.inputCacheRead == null && pricing.inputCacheWrite == null) ? null : pricing,
-    supportedParameters: strings(wirecore.at(raw, "supported_parameters")),
-    inputModalities: strings(wirecore.at(architecture, "input_modalities")),
-    outputModalities: strings(wirecore.at(architecture, "output_modalities")),
+    supportedParameters: jsonvalue.onlyStrings(wirecore.at(raw, "supported_parameters")),
+    inputModalities: jsonvalue.onlyStrings(wirecore.at(architecture, "input_modalities")),
+    outputModalities: jsonvalue.onlyStrings(wirecore.at(architecture, "output_modalities")),
     maxCompletionTokens: catalogueBody.whole(wirecore.at(wirecore.at(raw, "top_provider"), "max_completion_tokens")),
-    expirationDate: str(wirecore.at(raw, "expiration_date")),
+    expirationDate: wirecore.stated(wirecore.at(raw, "expiration_date")),
     createdAtS: catalogueBody.whole(wirecore.at(raw, "created")),
     reasoning: reasoning == null || (reasoning.supportedEfforts == null && reasoning.defaultEffort == null && reasoning.enabledByDefault == null && reasoning.mandatory == null) ? null : reasoning
   }
@@ -118,9 +99,9 @@ function fetchOpenrouterLiveModels(baseUrl: string, key: string): Fetched uses s
   let models: OpenrouterLiveModel[] = []
   let incomplete = ""
   let url = `${baseUrl}/models?limit=${OPENROUTER_PAGE_LIMIT}&sort=most-popular`
-  let page = 0
-  while (page < OPENROUTER_MAX_PAGES && url != "") {
-    page += 1
+  let pages: Map<string, bool> = new Map()
+  let seen: Map<string, bool> = new Map()
+  while (url != "" && catalogueBody.first(pages, url)) {
     const answer = fetchDeadline.fetchWithProviderDeadline("openrouter", CATALOGUE_FETCH_TIMEOUT_MS, "GET", url, { authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
     if (answer.status == 0) {
       return { models: [], incomplete: "", error: answer.error.split(key).join("[redacted]") }
@@ -134,13 +115,11 @@ function fetchOpenrouterLiveModels(baseUrl: string, key: string): Fetched uses s
     }
     for (const raw of wirecore.list(parsed, "data")) {
       const model = decodeModel(raw)
-      if (model == null) {
-        continue
-      }
+      if (model == null || !catalogueBody.first(seen, model.id)) continue
       models.push(model)
     }
-    const next = str(wirecore.at(wirecore.at(parsed, "links"), "next"))
-    const more = flag(wirecore.at(parsed, "has_more")) ?? false
+    const next = wirecore.stated(wirecore.at(wirecore.at(parsed, "links"), "next"))
+    const more = jsonvalue.boolOf(wirecore.at(parsed, "has_more")) ?? false
     if (next == null && more) {
       incomplete = "catalogue page signalled has_more without links.next \u{2014} rows beyond this page were not fetched"
     }
@@ -148,7 +127,7 @@ function fetchOpenrouterLiveModels(baseUrl: string, key: string): Fetched uses s
     url = next == null ? "" : next.startsWith("http") ? next : `${root}${next}`
   }
   if (url != "") {
-    incomplete = `catalogue pagination stopped at the ${OPENROUTER_MAX_PAGES}-page bound with pages remaining`
+    incomplete = "the model list returned the same page again"
   }
   if (models.length == 0) {
     return { models: [], incomplete: "", error: "OpenRouter models endpoint listed no model" }
@@ -187,7 +166,7 @@ function readOfflineAvailability() uses files, shell, secrets {
   readGate(account.keySource, catalogueIdentity(account.keySource))
 }
 
-function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): OpenrouterCatalogueSnapshot | null uses files, shell, network, secrets {
+function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): OpenrouterCatalogueSnapshot | null uses files, shell, network, secrets, clock {
   const identity = catalogueIdentity(keySource)
   const before = cached(identity)
   if (!readGate(keySource, identity)) {
@@ -200,7 +179,11 @@ function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): O
   const key = openrouterAccounts.resolveOpenrouterApiKey()
   let after: OpenrouterCatalogueSnapshot = { keySource, models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: "account-source-unavailable" }
   if (key != null && key.source == keySource) {
+    const account = accountSlots.accountMark("openrouter")
     const fetched = fetchOpenrouterLiveModels(openrouterAccounts.openrouterApiBase(), key.key)
+    if (catalogueAccount.moved("openrouter", account)) {
+      return refreshOpenrouterCatalogue(keySource, true, clock.now())
+    }
     after = fetched.error != "" ? { keySource, models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: fetched.error } : { keySource, models: fetched.models, fetchedAtMs: now, lastError: fetched.incomplete != "" ? fetched.incomplete : null }
   }
   store(identity, after)
@@ -224,7 +207,7 @@ function primed() uses files, shell, secrets {
     const shot: OpenrouterCatalogueSnapshot = json.parse(text)
     const identity = catalogueIdentity(shot.keySource)
     if (cached(identity) == null && shot.models.length > 0) {
-      store(identity, { keySource: shot.keySource, models: shot.models, fetchedAtMs: shot.fetchedAtMs })
+      store(identity, { ...shot, lastAttemptAtMs: null, lastError: null })
       compatRoadCatalogue.mirror("openrouter", shot.models.map(model => openrouterCallModel.liveOf(model)), { fetchedAtMs: shot.fetchedAtMs, tally: 0 })
     }
   } catch {
@@ -252,32 +235,32 @@ function activeAccount(): Account | null {
 function getOpenrouterAvailability(): Availability {
   const account = activeAccount()
   if (account == null) {
-    return { ready: false, why: "no-account", reason: signedOutReason(), modelCount: 0, source: "", keySource: "", fetchedAtMs: 0 }
+    return { ready: false, why: "no-account", reason: signedOutReason(), modelCount: 0, source: "", keySource: "" }
   }
   const refusal = seenOf(account.keySource)?.refusal ?? ""
   const pinned = seenOf(account.keySource)?.pinned ?? ""
   if (refusal != "") {
-    return { ready: false, why: "auth-invalid", reason: refusal, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+    return { ready: false, why: "auth-invalid", reason: refusal, modelCount: 0, source: "", keySource: account.keySource }
   }
   const snapshot = heldFor(account.keySource)
   const off = seenOf(account.keySource)?.off ?? ""
   if (off != "" && (snapshot == null || snapshot.models.length == 0)) {
-    return { ready: false, why: "traffic-off", reason: off, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+    return { ready: false, why: "traffic-off", reason: off, modelCount: 0, source: "", keySource: account.keySource }
   }
   if (snapshot == null) {
-    return { ready: false, why: "catalogue-pending", reason: "live catalogue not fetched yet \u{2014} retry shortly", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+    return { ready: false, why: "catalogue-pending", reason: "live catalogue not fetched yet \u{2014} retry shortly", modelCount: 0, source: "", keySource: account.keySource }
   }
   const failed = snapshot.lastError ?? ""
   if (snapshot.models.length == 0 && failed != "") {
     if (failed.includes("refused the credential")) {
-      return { ready: false, why: "auth-invalid", reason: "the OpenRouter credential was refused \u{2014} /logins re-connects", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+      return { ready: false, why: "auth-invalid", reason: "the OpenRouter credential was refused \u{2014} /logins re-connects", modelCount: 0, source: "", keySource: account.keySource }
     }
-    return { ready: false, why: "catalogue-error", reason: `live catalogue unreachable (${failed})${pinned != "" ? `${itemGap.GAP}base override ${pinned}` : ""}`, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+    return { ready: false, why: "catalogue-error", reason: `live catalogue unreachable (${failed})${pinned != "" ? `${itemGap.GAP}base override ${pinned}` : ""}`, modelCount: 0, source: "", keySource: account.keySource }
   }
   if (snapshot.models.length == 0) {
-    return { ready: false, why: "no-models", reason: "the live catalogue listed no models for this credential", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+    return { ready: false, why: "no-models", reason: "the live catalogue listed no models for this credential", modelCount: 0, source: "", keySource: account.keySource }
   }
-  return { ready: true, why: "", reason: "", modelCount: snapshot.models.length, source: pinned != "" ? `${account.label}${itemGap.GAP}base override ${pinned}` : account.label, keySource: account.keySource, fetchedAtMs: snapshot.fetchedAtMs }
+  return { ready: true, why: "", reason: "", modelCount: snapshot.models.length, source: pinned != "" ? `${account.label}${itemGap.GAP}base override ${pinned}` : account.label, keySource: account.keySource }
 }
 
 door function pricedModel(model: string): OpenrouterLiveModel | null {

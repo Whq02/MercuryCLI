@@ -2,21 +2,13 @@ const READER_DEADLINE_MS = 120000
 
 type RichRefusal = { message: string, modelMessage?: string }
 
-type ZipCentral = { offset: int, length: int, flags: int, crc32: int, externalAttrs: int }
+type ZipCentral = { offset: int, length: int, flags: int, externalAttrs: int }
 
 type ArchiveEntryMeta = { name: string, uncompressedSize: int, compressedSize: int, isDirectory: bool, method: int, localHeaderOffset: int, data: string | null, central: ZipCentral | null }
 
 type Special = { kind: "nested-archive" | "binary", ext: string }
 
 const PAX_PATH = regex.compile("(?:^|\\n)\\d+ path=([^\\n]+)\\n", "")
-
-function u16(b: string, at: int): int {
-  return b.charCodeAt(at) | (b.charCodeAt(at + 1) << 8)
-}
-
-function u32(b: string, at: int): int {
-  return u16(b, at) | (u16(b, at + 2) << 16)
-}
 
 function findEocdOffset(buf: string): int {
   const minOffset = math.max(0, buf.length - 65557)
@@ -32,32 +24,32 @@ function readZipEntries(buf: string, filePath: string): ArchiveEntryMeta[] fails
   const eocd = findEocdOffset(buf)
   let entries: ArchiveEntryMeta[] = []
   if (eocd != -1) {
-    const totalEntries = u16(buf, eocd + 10)
-    const cdSize = u32(buf, eocd + 12)
-    const cdOffset = u32(buf, eocd + 16)
+    const totalEntries = byteWords.u16(buf, eocd + 10)
+    const cdSize = byteWords.u32(buf, eocd + 12)
+    const cdOffset = byteWords.u32(buf, eocd + 16)
     const corrupt = readResultText.zipCorrupt(filePath)
     const end = cdOffset + cdSize
-    if (end > eocd || eocd + 22 + u16(buf, eocd + 20) > buf.length || u16(buf, eocd + 8) != totalEntries) {
+    if (end > eocd || eocd + 22 + byteWords.u16(buf, eocd + 20) > buf.length || byteWords.u16(buf, eocd + 8) != totalEntries) {
       fail RichRefusal { message: corrupt }
     }
     let pos = cdOffset
     for (let i = 0; i < totalEntries; i += 1) {
-      if (pos + 46 > end || u32(buf, pos) != 0x02014b50) {
+      if (pos + 46 > end || byteWords.u32(buf, pos) != 0x02014b50) {
         fail RichRefusal { message: corrupt }
       }
-      const method = u16(buf, pos + 10)
-      const compressedSize = u32(buf, pos + 20)
-      const uncompressedSize = u32(buf, pos + 24)
-      const nameLen = u16(buf, pos + 28)
-      const extraLen = u16(buf, pos + 30)
-      const commentLen = u16(buf, pos + 32)
-      const localHeaderOffset = u32(buf, pos + 42)
+      const method = byteWords.u16(buf, pos + 10)
+      const compressedSize = byteWords.u32(buf, pos + 20)
+      const uncompressedSize = byteWords.u32(buf, pos + 24)
+      const nameLen = byteWords.u16(buf, pos + 28)
+      const extraLen = byteWords.u16(buf, pos + 30)
+      const commentLen = byteWords.u16(buf, pos + 32)
+      const localHeaderOffset = byteWords.u32(buf, pos + 42)
       const name = utf8.repair(buf.slice(pos + 46, pos + 46 + nameLen))
       const length = 46 + nameLen + extraLen + commentLen
       if (pos + length > end || localHeaderOffset + 30 > cdOffset) {
         fail RichRefusal { message: corrupt }
       }
-      entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset, data: null, central: { offset: pos, length, flags: u16(buf, pos + 8), crc32: u32(buf, pos + 16), externalAttrs: u32(buf, pos + 38) } })
+      entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset, data: null, central: { offset: pos, length, flags: byteWords.u16(buf, pos + 8), externalAttrs: byteWords.u32(buf, pos + 38) } })
       pos += length
     }
     if (pos != end) {
@@ -66,12 +58,12 @@ function readZipEntries(buf: string, filePath: string): ArchiveEntryMeta[] fails
     return entries
   }
   let pos = 0
-  while (pos + 30 <= buf.length && u32(buf, pos) == 0x04034b50) {
-    const method = u16(buf, pos + 8)
-    const compressedSize = u32(buf, pos + 18)
-    const uncompressedSize = u32(buf, pos + 22)
-    const nameLen = u16(buf, pos + 26)
-    const extraLen = u16(buf, pos + 28)
+  while (pos + 30 <= buf.length && byteWords.u32(buf, pos) == 0x04034b50) {
+    const method = byteWords.u16(buf, pos + 8)
+    const compressedSize = byteWords.u32(buf, pos + 18)
+    const uncompressedSize = byteWords.u32(buf, pos + 22)
+    const nameLen = byteWords.u16(buf, pos + 26)
+    const extraLen = byteWords.u16(buf, pos + 28)
     const name = utf8.repair(buf.slice(pos + 30, pos + 30 + nameLen))
     entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset: pos, data: null, central: null })
     pos += 30 + nameLen + extraLen + compressedSize
@@ -91,10 +83,10 @@ function extractZipEntryBuffer(buf: string, entry: ArchiveEntryMeta): string fai
     fail RichRefusal { message: readResultText.archiveEntryTooLargeUncompressed(entry.name, textFormat.formatFileSize(entry.uncompressedSize), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)), modelMessage: readResultText.archiveEntryTooLargeUncompressed(entry.name, textFormat.formatFileSize(entry.uncompressedSize), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES), true) }
   }
   const pos = entry.localHeaderOffset
-  if (pos + 30 > buf.length || u32(buf, pos) != 0x04034b50) {
+  if (pos + 30 > buf.length || byteWords.u32(buf, pos) != 0x04034b50) {
     fail RichRefusal { message: readResultText.zipBadLocalHeader(entry.name), modelMessage: readResultText.zipBadLocalHeader(entry.name, true) }
   }
-  const dataStart = pos + 30 + u16(buf, pos + 26) + u16(buf, pos + 28)
+  const dataStart = pos + 30 + byteWords.u16(buf, pos + 26) + byteWords.u16(buf, pos + 28)
   const dataEnd = dataStart + entry.compressedSize
   if (dataEnd > buf.length) {
     fail RichRefusal { message: readResultText.zipTruncatedEntry(entry.name), modelMessage: readResultText.zipTruncatedEntry(entry.name, true) }
@@ -331,15 +323,16 @@ function hasNonTextBytes(buf: string): bool {
   return false
 }
 
-function renderArchiveTarget(containerPath: string, ext: string, subtarget: string): richFormatLane.RichRender uses files fails RichRefusal {
+function renderArchiveTarget(file: judgedFile.File, ext: string, subtarget: string): richFormatLane.RichRender uses files fails RichRefusal {
+  const containerPath = file.path
   try {
-    sqliteTargetPreview.statBoundedContainer(containerPath, sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES)
+    sqliteTargetPreview.boundedContainer(containerPath, file.stat, sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES)
   } catch (e: sqliteTargetPreview.ContainerRefusal) {
     fail RichRefusal { message: e.message }
   }
   const isTgz = ext == "tar.gz" || ext == "tgz"
   const isTar = ext == "tar" || isTgz
-  const raw = files.read(containerPath) catch {
+  const raw = judgedFile.whole(file).text catch {
     fail RichRefusal { message: readResultText.notRegularFileAt(containerPath), modelMessage: readResultText.notRegularFileAt(containerPath, true) }
   }
   let zipBuf = ""
@@ -434,20 +427,25 @@ function numericCompare(a: string, b: string): int {
 }
 
 const OFFICE = carried("mercury/tools/read/richZip.mjs") + "\n" + carried("mercury/tools/read/workbookText.mjs") + "\n" + carried("mercury/tools/read/officeText.mjs")
-const SQLITE = carried("mercury/platform/files/sqliteTargetPreview.mjs") + "\n" + carried("mercury/tools/read/sqliteRead.mjs")
+const SQLITE = carried("mercury/platform/files/sqliteTargetPreview.mjs") + "\n" + sqliteHeld.SOURCE + "\n" + carried("mercury/tools/read/sqliteRead.mjs")
 
 type SheetRange = { offset: int, limit: int }
 type SheetWindow = { count: int, content: string }
 type Workbook = { totalLines: int, windows: SheetWindow[] }
 type OfficeReply = { text: string, error?: string, book?: Workbook }
 
-function workbookRequest(mut reader: rpcChild.Channel, path: string, buf: string, ranges: SheetRange[], maxBytes: int, seat?: string): OfficeReply uses files, shell, clock, random, network fails RichRefusal {
+function workbookRequest(mut reader: rpcChild.Channel, path: string, buf: string, book: judgedFile.File | null, ranges: SheetRange[], maxBytes: int, seat?: string): OfficeReply uses files, shell, clock, random, network fails RichRefusal {
   const root = toolResultStorage.getToolResultsDir() ?? documentHost.home() catch (e: documentHost.Failed) {
     fail RichRefusal { message: e.message }
   }
-  const workspace = paths.join(filesPath.style(), root, `sheet-${oauthLifecycle.uuid(random.bytes(16))}`)
+  const workspace = paths.join(filesPath.style(), root, `sheet-${uuid.formatted(random.bytes(16))}`)
   folders.make(workspace)
   try {
+    if (book != null) {
+      judgedFile.copied(book, paths.join(filesPath.style(), workspace, "source")) catch (e: files.NotFound | files.Denied) {
+        fail RichRefusal { message: `${path}: the file changed while it was read.` }
+      }
+    }
     const request = json.stringify({ file: path, ext: "xlsx", bytes: buf.length, job: { workspace, ranges, maxBytes } })
     return renderOffice(reader, request, buf, seat)
   } finally {
@@ -455,19 +453,19 @@ function workbookRequest(mut reader: rpcChild.Channel, path: string, buf: string
   }
 }
 
-function readWorkbook(path: string, ranges: SheetRange[], maxBytes: int, seat: string): Workbook uses files, shell, clock, random, network fails RichRefusal {
+function readWorkbook(file: judgedFile.File, ranges: SheetRange[], maxBytes: int, seat: string): Workbook uses files, shell, clock, random, network fails RichRefusal {
   let reader = rpcChild.closed("line")
   try {
-    const answer = workbookRequest(reader, path, "", ranges, maxBytes, seat)
+    const answer = workbookRequest(reader, file.path, "", file, ranges, maxBytes, seat)
     if (answer.book != null && answer.book.windows.length == ranges.length) return answer.book
-    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT }
   } finally {
     rpcChild.close(reader)
   }
 }
 
 function renderDocumentBytes(mut reader: rpcChild.Channel, buf: string, ext: string, filePath: string, seat?: string): string uses files, shell, network, clock, random fails RichRefusal {
-  if (ext == "xlsx") return workbookRequest(reader, filePath, buf, [], sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES, seat).text
+  if (ext == "xlsx") return workbookRequest(reader, filePath, buf, null, [], sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES, seat).text
   const request = json.stringify({ file: filePath, ext, bytes: buf.length })
   return renderOffice(reader, request, buf, seat).text
 }
@@ -491,7 +489,7 @@ function renderOffice(mut reader: rpcChild.Channel, request: string, buf: string
       }
       const response = rpcChild.pump(reader, 100, deadline) catch (e: rpcChild.Overdue) {
         rpcChild.close(reader)
-        fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+        fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT }
       }
       if (response.frames.length > 0) {
         const reply = json.parse<OfficeReply>(response.frames[0])
@@ -503,19 +501,25 @@ function renderOffice(mut reader: rpcChild.Channel, request: string, buf: string
     rpcChild.close(reader)
   }
   if (reader.errors != "") fail RichRefusal { message: reader.errors.trim() }
-  fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+  fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT }
 }
 
 type SqliteRead = { text: string, ownBytes: bool, sqliteRowIdentity?: string }
 
-function renderSqliteTarget(dbPath: string, subtarget: string, sourcePath?: string): richFormatLane.RichRender uses files, shell, network, clock fails RichRefusal {
+function renderSqliteTarget(file: judgedFile.File, subtarget: string): richFormatLane.RichRender uses files, shell, network, clock, random fails RichRefusal {
   try {
-    const request = json.stringify({ path: dbPath, target: subtarget, source: sourcePath ?? dbPath })
+    const { held } = sqliteHeld.database(file)
+    const request = json.stringify({ path: file.place, target: subtarget, source: file.path, held })
     const answer = json.parse<SqliteRead>(documentHost.run(SQLITE, request, 0))
+    if (judgedFile.replaced(file)) {
+      fail RichRefusal { message: held.elsewhere }
+    }
     return { text: answer.text, ownBytes: answer.ownBytes, identity: answer.sqliteRowIdentity }
   } catch (e: JsonError) {
-    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT }
   } catch (e: documentHost.Failed) {
     fail RichRefusal { message: e.message }
+  } catch (e: tools.Refused) {
+    fail RichRefusal { message: e.why, modelMessage: e.modelWhy }
   }
 }

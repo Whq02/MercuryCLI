@@ -14,7 +14,7 @@ type VideoInput = {
   timeoutSeconds?: int
 }
 
-type VideoProviderConfig = { kind: string, baseUrl?: string, model?: string }
+type VideoProviderConfig = { baseUrl?: string, model?: string }
 
 type VideoStatus = { id: string, state: string, duration: json.Value, url: string, usage: Map<string, json.Value> | null, error: string | null }
 

@@ -111,10 +111,6 @@ function getSessionAccent(): Critter {
   return base
 }
 
-function getSessionCritterKey(): string {
-  return currentKey()
-}
-
 door function chooseKey(key: string) {
   activeKey = key
 }

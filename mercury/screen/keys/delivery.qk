@@ -1,6 +1,6 @@
 type ChordDeliveryStatus = "deliverable" | "aliases-to" | "unverified"
 
-type ChordDelivery = { status: ChordDeliveryStatus, sibling: string, reason: string }
+type ChordDelivery = { status: ChordDeliveryStatus, reason: string }
 
 function letterAfter(c: string, prefix: string): string {
   if (!c.startsWith(prefix) || c.length != prefix.length + 1) {
@@ -38,17 +38,16 @@ function legacyArrivalOf(segment: string): string | null {
 }
 
 function classifyChordDelivery(canonicalChord: string, extendedKeys: bool): ChordDelivery {
-  const segments = reservedShortcuts.words(canonicalChord.trim())
+  const segments = strings.words(canonicalChord.trim())
   for (const segment of segments) {
     const arrival = legacyArrivalOf(segment)
     if (arrival == null) {
       continue
     }
     if (extendedKeys) {
-      return { status: "deliverable", sibling: "", reason: "extended-keys terminal (identity-declared or probe-proved)" }
+      return { status: "deliverable", reason: "extended-keys terminal (identity-declared or probe-proved)" }
     }
-    const at = canonicalChord.indexOf(segment)
-    return { status: "aliases-to", sibling: segments.length == 1 ? arrival : canonicalChord.slice(0, at) + arrival + canonicalChord.slice(at + segment.length), reason: `legacy wire collapses ${segment} onto ${arrival} (same C0 byte)` }
+    return { status: "aliases-to", reason: `legacy wire collapses ${segment} onto ${arrival} (same C0 byte)` }
   }
-  return { status: "deliverable", sibling: "", reason: "plain chord \u{2014} every protocol delivers it" }
+  return { status: "deliverable", reason: "plain chord \u{2014} every protocol delivers it" }
 }

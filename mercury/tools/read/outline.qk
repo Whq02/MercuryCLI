@@ -1,259 +1,609 @@
-const OUTLINE_MAX_BYTES = 2097152
-const OUTLINE_MAX_LINES = 20000
-const OUTLINE_CACHE_CAP = 48
-const FUNCTION_LIKE_TYPES = ["function_declaration", "function_definition", "function_item", "function", "arrow_function", "generator_function_declaration", "generator_function", "method_definition", "method_declaration", "method", "singleton_method", "constructor_declaration", "init_declaration"]
-const BODY_NODE_TYPES = ["statement_block", "block", "compound_statement", "function_body", "body_statement"]
-const ROW_NUMBER = regex.compile("^(\\d+)(?:#[0-9a-f]+)?\\t", "")
-const INDENT = regex.compile("^([ \\t]*)", "")
-
-type ElidedSpan = { from: int, startLine: int, endLine: int }
-
-type Elided = { from: int, elideLine: int, to: int }
-
-type Outline = { body: string, elided: Elided[] }
+const CODE = ["py", "pyi", "go", "rs", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "cs", "c", "h", "cpp", "cc", "cxx", "hpp", "hh", "hxx", "java", "php", "rb", "kt", "kts", "swift", "scala", "dart", "lua", "ex", "exs", "zig", "sh", "bash", "ps1", "psm1", "sol", "odin", "jl", "r", "pl", "groovy", "vue", "svelte", "qk"]
+const REACH: Reach = { lines: 20000, bytes: 2097152 }
+const LEAST_LINES = 3
+const LEAST_LINES_WITH_PARTS = 12
+const LEAST_LINES_TOLD_INSIDE = 30
+const LEAST_LINES_TOLD_DEEPER = 150
+const EDGE_LINES = 12
+const MOST_ONE_LINE_IMPORTS = 8
+const WHOLE_UP_TO = 100
+const INSIDE_FROM = 40
+const MOST_OPEN_LINES = 150
+const MOST_FIRST_LINES = 200
+const LEAST_EVIDENCE = 10.0
+const LONGEST_STRING = 400
+const LONGEST_NAME = 60
+const LEAST_FILE_LINES = 100
+const LEAST_SAVED_TOKENS = 500
+const CONTEXT_SHARE_OF_A_CALL = 45
+const MOST_ASKED = 20000
+const MOST_ANSWERED = 24000
+const MOST_OF_A_CALL = 2000
+const MOST_OF_AN_ANSWER = 6000
+const CLOSERS = ["end", "else", "elif", "elsif", "elseif", "except", "finally", "catch", "rescue", "ensure", "fi", "done", "esac", "then"]
+const DIRECTIVES = ["#if", "#ifdef", "#ifndef", "#elif", "#else", "#endif"]
+const OWNERS = ["self", "this", "cls", "super()", "Self"]
+const CONTROL = ["if", "for", "while", "switch", "catch", "return", "else", "elif", "do", "try", "with", "using", "lock", "foreach", "match", "case", "except", "finally", "unless", "until", "when", "await", "yield", "throw", "raise", "assert", "import", "from", "use", "package", "require"]
+const NAME = "([A-Za-z_$][\\w$]*(?:(?:\\.|::|-)[A-Za-z_$][\\w$]*)*[?!]?)"
+const DECLARED = regex.compile(`\\b(?:def|defp|defmodule|defmacro|function\\*?|fn|func|fun|sub|proc|class|interface|struct|enum|union|trait|type|module|mod|namespace|object|record|protocol|extension|contract|message|service|macro_rules!)\\s+(?:\\([^)]*\\)\\s*)?${NAME}`, "")
+const IMPLEMENTED = regex.compile("^\\s*(?:unsafe )?impl\\b(?:<[^>]*>)?\\s*([^{]+)", "")
+const TESTED = regex.compile("\\b(?:describe|it|test|context|suite|bench)(?:\\.\\w+)?\\(\\s*(?:\"([^\"]+)\"|'([^']+)'|`([^`]+)`)", "")
+const ASSIGNED = regex.compile("^\\s*(?:(?:export|default|public|private|protected|static|final|readonly|declare|async|pub(?:\\([^)]*\\))?)\\s+)*(?:(?:const|let|var|val|local|my|our|static)\\s+)?([A-Za-z_$][\\w$]*(?:\\.[\\w$]+)*)\\s*(?::[^=]+?)?(?:=[^=]|=$|:=|<-)", "")
+const MEMBER = regex.compile("^\\s*[\"']?([A-Za-z_$][\\w$-]*)[\"']?\\s*:\\s*(?:async\\s+)?(?:function|\\(|\\{|\\[|[\\w.$]+\\()", "")
+const CALLED = regex.compile("^[\\w\\s*&<>:,\\[\\]~?$@]*?\\b(~?[A-Za-z_$][\\w$]*)\\s*(?:<[^>]*>)?\\s*\\(", "")
+const MAKES = regex.compile("=>|\\bfunction\\b|\\blambda\\b|\\{\\s*$|\\bfn\\(", "")
+const IMPORTED = regex.compile("^\\s*(?:import\\b|from\\s+\\S+\\s+import\\b|use\\s|using\\s|#include\\b|package\\b|require\\b|export\\s+(?:\\*|\\{[^}]*\\}|type\\s+\\{[^}]*\\})\\s+from\\b|const\\s+\\{?[^=]*\\}?\\s*=\\s*require\\()", "")
 
 type Reach = { lines: int, bytes: int }
 
-type Cached = { key: string, outline: Outline }
+type Rows = { text: string[], blank: bool[], indent: int[], comment: bool[], closes: bool[], quoted: bool[] }
 
-let outlineCache: Cached[] = []
+type Part = { at: int, first: int, head: int, last: int, name: string, inner: Part[] }
 
-let grammarEngine: grammarFacility.LoadedEngine | null = null
+type Stretch = { from: int, to: int, folded: Part[], left: bool }
 
-function outlineReach(filePath: string): Reach | null {
-  return grammarFacility.languageForFile(filePath) == null ? null : { lines: OUTLINE_MAX_LINES, bytes: OUTLINE_MAX_BYTES }
+type Outline = { body: string, shown: readThrough.LineRange[], bounds: int[] }
+
+type Said = { asked: string, answered: string }
+
+type Chat = { history: dialog.Turn[], model: string }
+
+function extensionOf(path: string): string uses files {
+  return paths.extname(filesPath.style(), path).slice(1).toLowerCase()
 }
 
-function rowLineNumber(row: string): int {
-  const m = regex.find(ROW_NUMBER, row, 0)
-  return m == null ? -1 : int(row.slice(m.groups[2], m.groups[3])) ?? -1
+function reachOf(path: string): Reach | null uses files {
+  return CODE.includes(extensionOf(path)) ? REACH : null
 }
 
-function outlineBreak(outline: Outline, rows: int): int {
-  const allRows = outline.body.split("\n")
-  if (rows <= 0 || rows >= allRows.length) {
-    return -1
+function firstWord(text: string): string {
+  let end = 0
+  while (end < text.length && (letter(text.charCodeAt(end)) || end == 0 && text[end] == "#")) {
+    end += 1
   }
-  for (let i = rows; i < allRows.length; i += 1) {
-    const line = rowLineNumber(allRows[i])
-    if (line < 0) {
+  return text.slice(0, end)
+}
+
+function letter(code: int): bool {
+  return code >= 97 && code <= 122 || code >= 65 && code <= 90
+}
+
+function commented(text: string): bool {
+  if (text.startsWith("#")) {
+    return !text.startsWith("#[") && !text.startsWith("#include") && !text.startsWith("#define") && !DIRECTIVES.includes(firstWord(text))
+  }
+  return text.startsWith("//") || text.startsWith("/*") || text.startsWith("*") || text.startsWith("--") || text.startsWith(";") || text.startsWith("\"\"\"") || text.startsWith("'''")
+}
+
+function rowsOf(lines: string[], extension: string): Rows {
+  let rows: Rows = { text: lines, blank: [], indent: [], comment: [], closes: [], quoted: [] }
+  for (const line of lines) {
+    const text = line.trim()
+    let width = 0
+    let at = 0
+    while (at < line.length && (line[at] == " " || line[at] == "\t")) {
+      width += line[at] == "\t" ? 4 : 1
+      at += 1
+    }
+    rows.blank.push(text == "")
+    rows.indent.push(width)
+    rows.comment.push(commented(text))
+    rows.closes.push(text != "" && (")]}{".includes(text[0]) || text.startsWith("</") || CLOSERS.includes(firstWord(text)) || DIRECTIVES.includes(firstWord(text))))
+    rows.quoted.push(false)
+  }
+  const marks = ["py", "pyi"].includes(extension) ? ["\"\"\"", "'''"] : ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "go", "vue", "svelte"].includes(extension) ? ["`"] : []
+  let i = 0
+  while (i < lines.length) {
+    const mark = marks.find(each => odd(lines[i], each) && !(each == "`" && rows.comment[i]))
+    let end = i + 1
+    while (mark != null && end < lines.length && end - i < LONGEST_STRING && !odd(lines[end], mark)) {
+      end += 1
+    }
+    if (mark == null || end >= lines.length || end - i >= LONGEST_STRING) {
+      i += 1
       continue
     }
-    for (const span of outline.elided) {
-      if (span.from < line && line <= span.to) {
-        let spanStart = -1
-        let spanEnd = -1
-        for (let k = 0; k < allRows.length; k += 1) {
-          const n = rowLineNumber(allRows[k])
-          if (spanStart < 0 && n >= 0 && n >= span.from) {
-            spanStart = k
-          }
-          if (spanEnd < 0 && n == span.elideLine) {
-            spanEnd = k
-          }
-        }
-        let numberedBefore = false
-        for (let k = 0; k < spanStart; k += 1) {
-          if (rowLineNumber(allRows[k]) >= 0) {
-            numberedBefore = true
-          }
-        }
-        const fits = spanStart >= 0 && spanEnd >= spanStart && spanEnd - spanStart + 1 <= rows
-        if (spanStart > 0 && numberedBefore && fits) {
-          return span.from - 1
-        }
-        return line - 1
+    for (let k = i + 1; k <= end; k += 1) {
+      rows.quoted[k] = true
+    }
+    i = end + 1
+  }
+  return rows
+}
+
+function odd(line: string, mark: string): bool {
+  let count = 0
+  for (let at = line.indexOf(mark); at >= 0; at = line.indexOf(mark, at + mark.length)) {
+    count += 1
+  }
+  return count % 2 == 1
+}
+
+function endOf(rows: Rows, at: int, limit: int): int {
+  const level = rows.indent[at]
+  let last = at
+  for (let k = at + 1; k < limit; k += 1) {
+    if (rows.blank[k]) {
+      continue
+    }
+    if (rows.quoted[k] || rows.indent[k] > level || rows.indent[k] == level && rows.closes[k] || deeperAfter(rows, k, limit, level)) {
+      last = k
+      continue
+    }
+    break
+  }
+  return last
+}
+
+function deeperAfter(rows: Rows, at: int, limit: int, level: int): bool {
+  if (!rows.comment[at] || rows.indent[at] >= level) {
+    return false
+  }
+  let next = at
+  while (next < limit && (rows.blank[next] || rows.comment[next])) {
+    next += 1
+  }
+  return next < limit && rows.indent[next] > level
+}
+
+function group(found: regex.Match, text: string, index: int): string | null {
+  const start = found.groups[index * 2]
+  return start < 0 ? null : text.slice(start, found.groups[index * 2 + 1])
+}
+
+function nameOf(rows: Rows, at: int, last: int, inside: bool): string {
+  const row = rows.text[at]
+  const text = row.trim()
+  if (rows.comment[at]) {
+    return ""
+  }
+  const tested = regex.find(TESTED, row, 0)
+  if (tested != null) {
+    return utf8.clip(group(tested, row, 1) ?? group(tested, row, 2) ?? group(tested, row, 3) ?? "", LONGEST_NAME)
+  }
+  if (CONTROL.includes(firstWord(text))) {
+    return ""
+  }
+  const implemented = regex.find(IMPLEMENTED, row, 0)
+  if (implemented != null) {
+    return `impl ${(group(implemented, row, 1) ?? "").trim()}`
+  }
+  const declared = regex.find(DECLARED, row, 0)
+  if (declared != null && !row.slice(0, declared.start).includes("=")) {
+    return group(declared, row, 1) ?? ""
+  }
+  const assigned = regex.find(ASSIGNED, row, 0)
+  if (assigned != null) {
+    return inside && !regex.test(MAKES, `${row} ${rows.text[at + 1]}`) ? "" : group(assigned, row, 1) ?? ""
+  }
+  const member = regex.find(MEMBER, row, 0)
+  if (member != null) {
+    return group(member, row, 1) ?? ""
+  }
+  const called = regex.find(CALLED, row, 0)
+  const name = called == null ? "" : group(called, row, 1) ?? ""
+  return name == "" || CONTROL.includes(name) || !bodied(rows, at, last) ? "" : name
+}
+
+function bodied(rows: Rows, at: int, last: int): bool {
+  for (let k = at; k <= last; k += 1) {
+    if (!rows.blank[k] && rows.indent[k] == rows.indent[at] && rows.text[k].trimEnd().endsWith("{")) {
+      return true
+    }
+  }
+  return false
+}
+
+function partsOf(rows: Rows, from: int, limit: int, inside: bool): Part[] {
+  let parts: Part[] = []
+  let at = from
+  while (at < limit) {
+    if (rows.blank[at] || rows.quoted[at]) {
+      at += 1
+      continue
+    }
+    const last = endOf(rows, at, limit)
+    if (last - at + 1 >= LEAST_LINES) {
+      let first = at
+      while (first > from && attached(rows, first - 1, rows.indent[at])) {
+        first -= 1
+      }
+      const imports = regex.test(IMPORTED, rows.text[at])
+      const name = imports ? "imports" : nameOf(rows, at, last, inside)
+      if (name == "") {
+        parts = parts.concat(partsOf(rows, at + 1, last + 1, inside))
+      } else {
+        parts.push({ at: -1, first, head: at, last, name, inner: !imports && last - at + 1 >= LEAST_LINES_WITH_PARTS ? partsOf(rows, at + 1, last + 1, true) : [] })
       }
     }
-    return line - 1
+    at = last + 1
   }
-  return -1
+  return parts
 }
 
-function outlineThrough(outline: Outline, lastLine: int): string {
-  let out: string[] = []
-  for (const row of outline.body.split("\n")) {
-    const line = rowLineNumber(row)
-    if (line >= 0 && line <= lastLine) {
-      out.push(row)
+function attached(rows: Rows, at: int, level: int): bool {
+  const text = rows.text[at].trimStart()
+  if (rows.blank[at] || rows.indent[at] != level && !(text.startsWith("*") && rows.indent[at] == level + 1)) {
+    return false
+  }
+  return rows.comment[at] || text.startsWith("@") || text.startsWith("#[") || text.length > 1 && text[0] == "[" && letter(text.charCodeAt(1))
+}
+
+function withImports(rows: Rows, parts: Part[]): Part[] {
+  let runs: Part[] = []
+  let at = 0
+  while (at < rows.text.length) {
+    if (!regex.test(IMPORTED, rows.text[at])) {
+      at += 1
+      continue
     }
-  }
-  return out.join("\n")
-}
-
-door function remembered(key: string): Outline | null {
-  for (let i = 0; i < outlineCache.length; i += 1) {
-    if (outlineCache[i].key == key) {
-      const hit = outlineCache[i]
-      outlineCache = outlineCache.slice(0, i).concat(outlineCache.slice(i + 1)).concat([hit])
-      return hit.outline
+    let last = at
+    for (let k = at + 1; k < rows.text.length && (rows.blank[k] || rows.indent[k] > 0 || rows.closes[k] || regex.test(IMPORTED, rows.text[k])); k += 1) {
+      if (!rows.blank[k]) {
+        last = k
+      }
     }
-  }
-  return null
-}
-
-door function remember(key: string, value: Outline): Outline {
-  let kept: Cached[] = []
-  for (const c of outlineCache) {
-    if (c.key != key) {
-      kept.push(c)
+    if (last - at + 1 > MOST_ONE_LINE_IMPORTS) {
+      runs.push({ at: -1, first: at, head: at, last, name: "imports", inner: [] })
     }
+    at = last + 1
   }
-  kept.push({ key, outline: value })
-  if (kept.length > OUTLINE_CACHE_CAP) {
-    kept = kept.slice(kept.length - OUTLINE_CACHE_CAP)
+  if (runs.length == 0) {
+    return parts
   }
-  outlineCache = kept
-  return value
+  return runs.concat(parts.filter(part => !runs.some(run => part.first <= run.last && part.last >= run.first))).sorted((a, b) => a.first - b.first)
 }
 
-door function spansOf(lang: grammarRegistry.GrammarRegistryEntry, content: string): ElidedSpan[] uses files, shell, network, clock fails grammarFacility.Unavailable {
-  if (grammarEngine == null) {
-    grammarEngine = grammarFacility.loadGrammarEngine()
-  }
-  const parsed = grammarFacility.parsePolyglot(grammarEngine, lang, content, false)
-  return collectElidedSpans(parsed.tree, lang.name)
+function sizeOf(part: Part): int {
+  return part.last - part.first + 1
 }
 
-function namedChildren(tree: treesitter.Tree, node: int): int[] {
-  let out: int[] = []
-  for (const child of tree.nodes[node].children) {
-    if (tree.nodes[child].named) {
-      out.push(child)
+function numbered(parts: Part[], mut choices: Part[]): Part[] {
+  let out: Part[] = []
+  for (const part of parts) {
+    let inner = 0
+    for (const each of part.inner) {
+      inner += sizeOf(each)
+    }
+    const opensInside = part.inner.length > 1 && sizeOf(part) > INSIDE_FROM && (sizeOf(part) > WHOLE_UP_TO || inner * 2 > sizeOf(part))
+    if (part.name == "imports") {
+      out.push(part)
+    } else if (opensInside) {
+      out.push({ ...part, inner: numbered(part.inner, choices) })
+    } else {
+      out.push({ ...part, at: choices.length })
+      choices.push(part)
     }
   }
   return out
 }
 
-function collectElidedSpans(tree: treesitter.Tree, languageName: string): ElidedSpan[] {
-  let raw: ElidedSpan[] = []
-  let stack = [0]
-  let visited = 0
-  while (stack.length > 0 && visited < 100000) {
-    const node = stack[stack.length - 1]
-    stack.pop()
-    visited += 1
-    const here = tree.nodes[node]
-    if (FUNCTION_LIKE_TYPES.includes(here.type)) {
-      let body = -1
-      for (const child of namedChildren(tree, node)) {
-        if (body < 0 && BODY_NODE_TYPES.includes(tree.nodes[child].type)) {
-          body = child
-        }
-      }
-      if (body >= 0) {
-        const from = here.startRow + 1
-        const bodyStartLine = tree.nodes[body].startRow + 1
-        const bodyEndLine = tree.nodes[body].endRow + 1
-        if (languageName == "python") {
-          const sigEndLine = math.max(here.startRow + 1, bodyStartLine - 1)
-          const elideStart = math.max(sigEndLine + 1, bodyStartLine)
-          if (bodyEndLine > elideStart) {
-            raw.push({ from, startLine: elideStart, endLine: bodyEndLine })
-            continue
-          }
-        } else if (languageName == "ruby") {
-          if (bodyEndLine > bodyStartLine) {
-            raw.push({ from, startLine: bodyStartLine, endLine: bodyEndLine })
-            continue
-          }
-        } else if (bodyEndLine - 1 > bodyStartLine + 1) {
-          raw.push({ from, startLine: bodyStartLine + 1, endLine: bodyEndLine - 1 })
-          continue
-        }
-      }
-    }
-    const kids = namedChildren(tree, node)
-    for (let i = kids.length - 1; i >= 0; i -= 1) {
-      stack.push(kids[i])
-    }
-  }
-  if (raw.length == 0) {
-    return []
-  }
-  const sorted = raw.sorted((a, b) => a.startLine != b.startLine ? a.startLine - b.startLine : b.endLine - a.endLine)
-  let merged: ElidedSpan[] = []
-  for (const span of sorted) {
-    if (merged.length > 0 && span.startLine <= merged[merged.length - 1].endLine + 1) {
-      let last = merged[merged.length - 1]
-      if (span.endLine > last.endLine) {
-        last.endLine = span.endLine
-      }
-      if (span.from < last.from) {
-        last.from = span.from
-      }
-      merged[merged.length - 1] = last
-    } else {
-      merged.push(span)
-    }
-  }
-  return merged
+function stem(word: string): string {
+  return word.length > 4 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, word.length - 1) : word
 }
 
-function formatLineRow(lineText: string, lineNumber: int, anchored: bool, filePath: string): string {
-  return windowText.numberedReadContent(lineText, lineNumber, anchored, false, filePath)
-}
-
-function buildOutlineNumberedWindow(filePath: string, content: string, startLine: int, numLines: int, totalLines: int, anchored: bool): Outline | null uses files, shell, network, clock {
-  if (content == "" || numLines <= 0) {
-    return null
-  }
-  if (totalLines > OUTLINE_MAX_LINES || content.length > OUTLINE_MAX_BYTES) {
-    return null
-  }
-  const lang = grammarFacility.languageForFile(filePath)
-  if (lang == null) {
-    return null
-  }
-  const cacheKey = `${lang.name}:${startLine}:${numLines}:${anchored ? 1 : 0}:${hash.sha256Hex(content).slice(0, 16)}`
-  const cached = remembered(cacheKey)
-  if (cached != null) {
-    return cached
-  }
-  let spans: ElidedSpan[] = []
-  try {
-    spans = spansOf(lang, content)
-  } catch (e: grammarFacility.Unavailable) {
-    return null
-  }
-  let lines = content.split("\n")
-  if (content.endsWith("\n") && lines.length == numLines + 1) {
-    lines.pop()
-  }
-  if (spans.length == 0) {
-    let plain: string[] = []
-    for (let idx = 0; idx < lines.length; idx += 1) {
-      plain.push(formatLineRow(lines[idx], startLine + idx, anchored, filePath))
-    }
-    return remember(cacheKey, { body: plain.join("\n"), elided: [] })
-  }
-  let out: string[] = []
-  let spanIdx = 0
-  let i = 0
-  while (i < lines.length) {
-    const relLine = i + 1
-    while (spanIdx < spans.length && spans[spanIdx].endLine < relLine) {
-      spanIdx += 1
-    }
-    if (spanIdx < spans.length && relLine == spans[spanIdx].startLine) {
-      const active = spans[spanIdx]
-      const absStart = startLine + active.startLine - 1
-      const absEnd = startLine + active.endLine - 1
-      const prevLine = i > 0 ? lines[i - 1] : lines[i]
-      const m = regex.find(INDENT, prevLine, 0)
-      const indent = `${m == null ? "" : prevLine.slice(m.groups[2], m.groups[3])}  `
-      const label = absStart == absEnd ? `\u{2026} [elided body line ${absStart}]` : `\u{2026} [elided body lines ${absStart}-${absEnd}]`
-      out.push(`${absStart}\t${indent}${label}`)
-      i = active.endLine
-      spanIdx += 1
+function addWords(text: string, mut words: Set<string>) {
+  let at = 0
+  while (at < text.length) {
+    const code = text.charCodeAt(at)
+    if (!letter(code) && code != 95 && code != 36) {
+      at += 1
       continue
     }
-    out.push(formatLineRow(lines[i], startLine + i, anchored, filePath))
-    i += 1
+    const start = at
+    while (at < text.length && (letter(text.charCodeAt(at)) || asciiKinds.digit(text.charCodeAt(at)) || text.charCodeAt(at) == 95 || text.charCodeAt(at) == 36)) {
+      at += 1
+    }
+    const word = text.slice(start, at)
+    if (words.has(word)) {
+      continue
+    }
+    words.add(word)
+    for (const piece of piecesOf(word)) {
+      if (piece.length > 3) {
+        words.add(`~${stem(piece)}`)
+      }
+    }
   }
-  let elided: Elided[] = []
-  for (const span of spans) {
-    elided.push({ from: startLine + span.from - 1, elideLine: startLine + span.startLine - 1, to: startLine + span.endLine - 1 })
+}
+
+function piecesOf(word: string): string[] {
+  let pieces: string[] = []
+  let start = 0
+  for (let at = 1; at <= word.length; at += 1) {
+    const before = word.charCodeAt(at - 1)
+    const here = at < word.length ? word.charCodeAt(at) : 0
+    const after = at + 1 < word.length ? word.charCodeAt(at + 1) : 0
+    const upper = here >= 65 && here <= 90
+    const breaks = !letter(here) || !letter(before) || upper && before >= 97 || upper && before >= 65 && before <= 90 && after >= 97 && after <= 122
+    if (breaks) {
+      if (letter(before)) {
+        pieces.push(word.slice(start, at).toLowerCase())
+      }
+      start = at
+    }
   }
-  return remember(cacheKey, { body: out.join("\n"), elided })
+  return pieces
+}
+
+function mentions(text: string, name: string, answer: bool): bool {
+  if (name.length < 3) {
+    return false
+  }
+  const capital = name.charCodeAt(0) >= 65 && name.charCodeAt(0) <= 90
+  let plain = answer || !capital
+  for (let i = 1; i < name.length; i += 1) {
+    plain = plain && name.charCodeAt(i) >= 97 && name.charCodeAt(i) <= 122
+  }
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    const before = at == 0 ? 32 : text.charCodeAt(at - 1)
+    const after = at + name.length < text.length ? text.charCodeAt(at + name.length) : 32
+    const begins = !asciiKinds.digit(before) && (capital ? before < 65 || before > 90 : !letter(before))
+    if (begins && !asciiKinds.digit(after) && (after < 97 || after > 122) && (!plain || [46, 96, 39, 34].includes(before) || [40, 96].includes(after))) {
+      return true
+    }
+  }
+  return false
+}
+
+function calls(body: string, name: string): bool {
+  for (let at = body.indexOf(name); at >= 0 && name != ""; at = body.indexOf(name, at + 1)) {
+    const end = at + name.length
+    const before = at == 0 ? " " : body[at - 1]
+    if (end < body.length && body[end] == "(" && !wordly(before) && (before != "." || OWNERS.some(owner => body.slice(0, at - 1).endsWith(owner)))) {
+      return true
+    }
+  }
+  return false
+}
+
+function wordly(byte: string): bool {
+  const code = byte.charCodeAt(0)
+  return letter(code) || asciiKinds.digit(code) || code == 95 || code == 36
+}
+
+function opened(rows: Rows, choices: Part[], said: Said): Set<int> {
+  let asked: Set<string> = new Set()
+  addWords(said.asked, asked)
+  let words: string[][] = []
+  let holders: Map<string, int> = new Map()
+  for (let i = 0; i < choices.length; i += 1) {
+    let own: Set<string> = new Set()
+    addWords(rows.text.slice(choices[i].first, choices[i].last + 1).join("\n"), own)
+    for (const word of own) {
+      holders.set(word, (holders.get(word) ?? 0) + 1)
+    }
+    words.push([...own])
+  }
+  const rare = max(2, choices.length * 3 / 20)
+  let scores: float[] = []
+  for (let i = 0; i < choices.length; i += 1) {
+    let score = mentions(said.asked, choices[i].name, false) ? 24.0 : mentions(said.answered, choices[i].name, true) ? 12.0 : 0.0
+    for (const word of words[i]) {
+      const held = holders.get(word) ?? 1
+      if (asked.has(word) && held <= rare) {
+        score += Math.log(1.0 + (0.0 + choices.length) / held) * (word.startsWith("~") ? 1.0 : 2.0)
+      }
+    }
+    scores.push(score)
+  }
+  const best = range(choices.length).sorted((a, b) => scores[b] > scores[a] ? 1 : scores[b] < scores[a] ? -1 : a - b).slice(0, 4)
+  let more: float[] = scores.map(_ => 0.0)
+  for (const i of best) {
+    const body = rows.text.slice(choices[i].head, choices[i].last + 1).join("\n")
+    for (let other = 0; other < choices.length; other += 1) {
+      if (other != i && calls(body, choices[other].name)) {
+        more[other] += scores[i] / 4.0
+      }
+    }
+  }
+  const totals = scores.map((score, i) => score + more[i])
+  const worth = choices.map((part, i) => totals[i] < LEAST_EVIDENCE ? 0.0 : totals[i] / Math.sqrt(0.0 + sizeOf(part) + 7))
+  const order = range(choices.length).sorted((a, b) => worth[b] > worth[a] ? 1 : worth[b] < worth[a] ? -1 : a - b)
+  let open: Set<int> = new Set()
+  let lines = 0
+  for (const i of order) {
+    if (worth[i] <= 0.0 || worth[i] < worth[order[0]] / 10.0) {
+      break
+    }
+    const size = sizeOf(choices[i])
+    if (lines + size <= MOST_OPEN_LINES || lines == 0 && size <= MOST_FIRST_LINES) {
+      open.add(i)
+      lines += size
+    }
+  }
+  return open
+}
+
+function opensIn(part: Part, open: Set<int>): bool {
+  return open.has(part.at) || part.inner.some(each => opensIn(each, open))
+}
+
+function labelOf(part: Part, first: int, least: int): string {
+  return part.name == "imports" ? part.name : `${part.name} ${first + part.first}${insideOf(part, first, least)}`
+}
+
+function insideOf(part: Part, first: int, least: int): string {
+  const inner = sizeOf(part) >= least ? part.inner.filter(each => each.name != "imports") : []
+  return inner.length == 0 ? "" : ` (${inner.map(each => labelOf(each, first, LEAST_LINES_TOLD_DEEPER)).join(", ")})`
+}
+
+function boundsOf(parts: Part[], first: int, least: int): int[] {
+  return parts.flatMap(part => part.name == "imports" ? [] : [first + part.first, first + part.last, ...(sizeOf(part) >= least ? boundsOf(part.inner, first, LEAST_LINES_TOLD_DEEPER) : [])])
+}
+
+function told(parts: Part[], first: int): string {
+  if (parts.length == 1) {
+    return `${parts[0].name}${insideOf(parts[0], first, LEAST_LINES_TOLD_INSIDE)}`
+  }
+  const labels = parts.map(part => labelOf(part, first, LEAST_LINES_TOLD_INSIDE))
+  return labels.filter((label, i) => i == 0 || label != labels[i - 1]).join(", ")
+}
+
+function addText(rows: Rows, from: int, limit: int, mut out: Stretch[]) {
+  let first = from
+  let last = limit - 1
+  while (first <= last && rows.blank[first]) {
+    first += 1
+  }
+  while (last >= first && rows.blank[last]) {
+    last -= 1
+  }
+  if (first > last) {
+    return
+  }
+  const before = out.length == 0 ? null : out[out.length - 1]
+  if (before != null && before.folded.length == 0 && !rows.blank.slice(before.to + 1, first).includes(false)) {
+    out[out.length - 1].to = last
+    return
+  }
+  out.push({ from: first, to: last, folded: [], left: false })
+}
+
+function leadOf(rows: Rows, from: int, limit: int): int {
+  let end = from
+  while (end < limit && !rows.quoted[end] && !(end + 1 < rows.quoted.length && rows.quoted[end + 1])) {
+    end += 1
+  }
+  return end
+}
+
+function addParts(rows: Rows, parts: Part[], from: int, limit: int, inside: bool, open: Set<int>, mut out: Stretch[]) {
+  let at = from
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]
+    if (!inside) {
+      addText(rows, at, part.first, out)
+    } else if (i == 0) {
+      addText(rows, from, leadOf(rows, from, min(part.first, from + EDGE_LINES)), out)
+    }
+    if (open.has(part.at)) {
+      addText(rows, part.first, part.last + 1, out)
+    } else if (opensIn(part, open)) {
+      addText(rows, part.first, part.head + 1, out)
+      addParts(rows, part.inner, part.head + 1, part.last + 1, true, open, out)
+    } else if (out.length > 0 && out[out.length - 1].folded.length > 0) {
+      out[out.length - 1].to = part.last
+      out[out.length - 1].folded.push(part)
+    } else {
+      out.push({ from: part.first, to: part.last, folded: [part], left: false })
+    }
+    at = part.last + 1
+  }
+  addText(rows, inside ? max(at, limit - EDGE_LINES) : at, limit, out)
+}
+
+function addLeft(rows: Rows, from: int, limit: int, mut out: Stretch[]) {
+  let first = from
+  let last = limit - 1
+  while (first <= last && rows.blank[first]) {
+    first += 1
+  }
+  while (last >= first && rows.blank[last]) {
+    last -= 1
+  }
+  if (first <= last) {
+    out.push({ from: first, to: last, folded: [], left: true })
+  }
+}
+
+function withLeft(rows: Rows, stretches: Stretch[], limit: int): Stretch[] {
+  let out: Stretch[] = []
+  let at = 0
+  for (const stretch of stretches) {
+    addLeft(rows, at, stretch.from, out)
+    out.push(stretch)
+    at = stretch.to + 1
+  }
+  addLeft(rows, at, limit, out)
+  return out
+}
+
+function folded(path: string, content: string, first: int, count: int, above: int | null, said: Said | null): Outline | null uses files {
+  const lines = content.split("\n").slice(0, count)
+  const rows = rowsOf(lines, extensionOf(path))
+  let choices: Part[] = []
+  const parts = numbered(withImports(rows, partsOf(rows, 0, lines.length, false)), choices)
+  if (parts.length == 0) {
+    return null
+  }
+  let stretches: Stretch[] = []
+  addParts(rows, parts, 0, lines.length, false, said == null ? new Set() : opened(rows, choices, said), stretches)
+  const marks = above == null ? [] : lineAnchors.marksOf(above, lines)
+  let body: string[] = []
+  let shown: readThrough.LineRange[] = []
+  let bounds: int[] = []
+  for (const stretch of withLeft(rows, stretches, lines.length)) {
+    if (stretch.left) {
+      body.push(`[${first + stretch.from}-${first + stretch.to}]`)
+      continue
+    }
+    if (stretch.folded.length > 0) {
+      bounds.push(first + stretch.from, first + stretch.to, ...boundsOf(stretch.folded, first, LEAST_LINES_TOLD_INSIDE))
+      body.push(`[${first + stretch.from}-${first + stretch.to}: ${told(stretch.folded, first)}]`)
+      continue
+    }
+    const over = above == null || stretch.from == 0 ? above : cksum.after(marks[stretch.from - 1], 10)
+    body.push(windowText.numberedReadContent(lines.slice(stretch.from, stretch.to + 1).join("\n"), first + stretch.from, over, false, path))
+    shown.push({ start: first + stretch.from, end: first + stretch.to })
+  }
+  return { body: body.join("\n"), shown, bounds }
+}
+
+function valuesOf(given: json.Value): string[] {
+  if (given == null) {
+    return []
+  }
+  if (given.kind == "string") {
+    return [given.string]
+  }
+  let values: string[] = []
+  if (given.kind == "list") {
+    for (const each of given.list) {
+      values = values.concat(valuesOf(each))
+    }
+  } else if (given.kind == "map") {
+    for (const [name, each] of given.map) {
+      if (!name.endsWith("path")) {
+        values = values.concat(valuesOf(each))
+      }
+    }
+  }
+  return values
+}
+
+function said(history: dialog.Turn[]): Said {
+  let asked: string[] = []
+  let answered: string[] = []
+  let askedBytes = 0
+  let answeredBytes = 0
+  let prompted = false
+  for (let i = history.length - 1; i >= 0 && (askedBytes < MOST_ASKED || !prompted); i -= 1) {
+    for (const part of history[i].parts) {
+      if (part.kind == "result" && answeredBytes < MOST_ANSWERED) {
+        const answer = dialog.said(part.text, part.modelText)
+        answered.push(answer.slice(max(0, answer.length - MOST_OF_AN_ANSWER)))
+        answeredBytes += answered[answered.length - 1].length
+      } else if (part.kind == "call" && askedBytes < MOST_ASKED) {
+        asked.push(valuesOf(wirecore.parse(part.text)).join("\n").slice(0, MOST_OF_A_CALL))
+        askedBytes += asked[asked.length - 1].length
+      } else if (part.kind == "text" && part.meta != true && part.system != true && part.attachment == null && (askedBytes < MOST_ASKED || history[i].role == "user")) {
+        asked.push(part.text.slice(0, MOST_ASKED))
+        askedBytes += asked[asked.length - 1].length
+        prompted = prompted || history[i].role == "user"
+      }
+    }
+  }
+  return { asked: asked.join("\n"), answered: answered.join("\n") }
+}
+
+function whole(path: string, content: string, count: int, chat: Chat, beside: string): Outline | null uses files, shell {
+  const heard = said(chat.history)
+  const view = count < LEAST_FILE_LINES || reachOf(path) == null ? null : folded(path, content, 1, count, null, { asked: heard.asked, answered: `${heard.answered}\n${beside}` })
+  if (view == null) {
+    return null
+  }
+  const extension = extensionOf(path)
+  const saved = roughTokenEstimation.roughTokenCountEstimationForFileType(content, extension) - roughTokenEstimation.roughTokenCountEstimationForFileType(view.body, extension)
+  return saved >= max(LEAST_SAVED_TOKENS, messageContextFill.messageContextFillFor(chat.history, chat.model).tokens / CONTEXT_SHARE_OF_A_CALL) ? view : null
 }

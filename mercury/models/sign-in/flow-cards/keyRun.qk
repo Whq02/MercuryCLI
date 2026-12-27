@@ -1,0 +1,84 @@
+const KEY_LABEL = "API key"
+const WHICH_KEY = "Which key is this?"
+const WORKSPACE_LABEL = "Workspace ID"
+
+type Kept = { stored: bool, words: string, workspace: bool }
+
+function endpointOf(login: string): string {
+  return login.startsWith(idSpaces.COMPAT_MODEL_PREFIX) ? login.slice(idSpaces.COMPAT_MODEL_PREFIX.length) : ""
+}
+
+function pageOf(login: string): string {
+  return login == "anthropic" ? `https://${providerPages.CLAUDE_KEYS}` : login == "gemini" ? geminiConnectGuide.GEMINI_KEY_PAGE : SignInFlow.keyPageOf(login)
+}
+
+function kept(login: string, plan: string, workspace: string, key: string): Kept uses files, shell, network, clock, random, screen, secrets fails shell.NotStarted {
+  if (login == "anthropic") {
+    const outcome = anthropicLogin.storeAnthropicApiKeyLogin(key, workspace)
+    if (outcome.stored) {
+      oauthLifecycle.preferKey(true)
+    }
+    return { stored: outcome.stored, words: outcome.receipt, workspace: outcome.needsWorkspace }
+  }
+  const card = loginFamilyRows.cardOf(login)
+  const guard = keyPasteGuards.keyPasteGuardNote(key, SignInFlow.storesOf(login, plan), card?.looksLike ?? null)
+  if (guard != null) {
+    return { stored: false, words: guard, workspace: false }
+  }
+  const name = endpointOf(login)
+  if (name != "") {
+    return keptOf(name, key)
+  }
+  const store = card?.store
+  const storePlan = card?.storePlan
+  const outcome: compatRoadLogin.Stored = store != null ? store(key) : storePlan != null ? storePlan(key, plan) : { ok: false, stored: false, receipt: "" }
+  return { stored: outcome.stored, words: outcome.receipt, workspace: false }
+}
+
+function keptOf(name: string, key: string): Kept uses files, shell, network, clock, random, screen, secrets {
+  const host = compatAccounts.builtInKeyHost(name)
+  const move = host == null ? null : compatCardWords.hostCardRun({ ...compatCardWords.hostCardStart(host).state, step: "key", key })
+  const outcome: compatRoadLogin.Stored = move == null ? compatLogin.storeCompatApiKeyLogin(name, key, clock.now()) : { ok: true, stored: move.done != null, receipt: move.done?.receipt ?? move.state.note }
+  const endpoint = loginFamilyRows.configuredEndpoints().find(entry => entry.name == name)
+  const refused = endpoint == null ? "" : compatCardWords.keyRefusedBy(endpoint)
+  return { stored: outcome.stored && refused == "", words: refused != "" ? refused : outcome.receipt, workspace: false }
+}
+
+function asksUntilKept(login: string): string uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Stopped | shell.NotStarted {
+  const card = loginFamilyRows.cardOf(login)
+  const plan = card?.storePlan == null ? "" : slotRun.asked({ name: "plan", label: WHICH_KEY, choices: (card?.picks ?? []).map(pick => [pick[1], pick[0].split(" \u{2014} ")[0]]) })
+  const page = pageOf(login)
+  if (page != "") {
+    slotCard.opened(page, "", false)
+  }
+  const label = card?.field == null ? KEY_LABEL : (card?.field ?? "").split(":")[0]
+  let refused: string | null = null
+  while (true) {
+    const key = slotRun.asked({ name: "key", label, secret: "masked", refused }).trim()
+    let outcome = kept(login, plan, "", key)
+    let unknown: string | null = null
+    while (outcome.workspace) {
+      const workspace = slotRun.asked({ name: "workspace", label: WORKSPACE_LABEL, hint: anthropicWorkspace.ANTHROPIC_WORKSPACE_PROMPT, refused: unknown })
+      outcome = kept(login, plan, workspace, key)
+      unknown = outcome.words
+    }
+    if (outcome.stored) {
+      return outcome.words
+    }
+    refused = outcome.words
+  }
+  return ""
+}
+
+function run(login: string): int uses files, shell, network, clock, random, screen, secrets {
+  slotCard.begin({ id: login, label: login, how: KEY_LABEL, wired: true })
+  try {
+    slotCard.finished(true, false, asksUntilKept(login))
+    return 0
+  } catch (e: slotSignIn.Stopped) {
+    slotCard.finished(false, true, slotSignIn.STOPPED_WORDS)
+  } catch (e: shell.NotStarted) {
+    slotCard.finished(false, false, `${e.command} could not start.`)
+  }
+  return 1
+}

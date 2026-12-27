@@ -1,5 +1,3 @@
-type LandingWords = { model: string | null, effort: string | null, permissionMode: string | null }
-
 type BootBirthFacts = {
   sessionId: string | null,
   title: string | null,
@@ -9,10 +7,9 @@ type BootBirthFacts = {
   permissionModeTyped: bool,
   runnerArgv: string[],
   bypassConsent: bool,
-  landing: LandingWords | null,
 }
 
-let facts: BootBirthFacts = { sessionId: null, title: null, model: null, effort: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], bypassConsent: false, landing: null }
+let facts: BootBirthFacts = { sessionId: null, title: null, model: null, effort: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], bypassConsent: false }
 
 door function setBootBirthFacts(next: BootBirthFacts) {
   facts = next
@@ -20,18 +17,6 @@ door function setBootBirthFacts(next: BootBirthFacts) {
 
 door function bootBirthFacts(): BootBirthFacts {
   return facts
-}
-
-door function armLandingWords(words: LandingWords) {
-  facts = { ...facts, landing: words }
-}
-
-door function settleLandingWords() {
-  facts = { ...facts, landing: null }
-}
-
-function landingWordsOf(record: BootBirthFacts): LandingWords {
-  return record.landing ?? { model: null, effort: null, permissionMode: null }
 }
 
 door function modelPicked() {

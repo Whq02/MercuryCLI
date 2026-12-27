@@ -8,10 +8,6 @@ type RecordEvidenceInput = { owner: string, kind: runtimeEvidence.EvidenceKind, 
 
 let owners: Map<string, OwnerEvidence> = new Map()
 
-door function ownerKeys(): string[] {
-  return owners.keys()
-}
-
 door function peek(owner: string): OwnerEvidence | null {
   return owners.get(owner)
 }
@@ -24,17 +20,8 @@ door function put(owner: string, owned: OwnerEvidence) {
   }
 }
 
-function hexId(bytes: int[]): string {
-  let hex = ""
-  for (const byte of bytes) {
-    hex += "0123456789abcdef"[byte >> 4]
-    hex += "0123456789abcdef"[byte & 15]
-  }
-  return hex
-}
-
 function recordCanonicalEvidence(input: RecordEvidenceInput): runtimeEvidence.EvidenceRecord uses clock, random {
-  let record: runtimeEvidence.EvidenceRecord = { version: runtimeEvidence.EVIDENCE_CONTRACT_VERSION, id: input.id ?? `ev-${hexId(random.bytes(6))}`, owner: input.owner, kind: input.kind, origin: input.origin, claim: input.claim, state: "present", observedAt: clock.now(), refs: input.refs ?? [] }
+  let record: runtimeEvidence.EvidenceRecord = { id: input.id ?? `ev-${numerals.hex(random.bytes(6))}`, kind: input.kind, origin: input.origin, claim: input.claim, state: "present", observedAt: clock.now(), refs: input.refs ?? [] }
   const details = input.details
   if (details != null) {
     record = { ...record, details }
@@ -104,5 +91,5 @@ function noteExecutionEvent(ordered: executionPlane.OrderedExecutionEvent) uses 
   let details: Map<string, json.Value> = new Map()
   details.set("kind", { kind: "string", string: record.spec.kind })
   details.set("generation", { kind: "int", int: record.generation })
-  recordCanonicalEvidence({ owner: ordered.owner, kind: "execution", origin: "observed", claim: `${record.spec.label} settled ${to}${reason != null && reason != "" ? ` — ${reason.slice(0, 120)}` : ""}`, refs: [`mercury://execution/${record.spec.id}`], details: { kind: "map", map: details } })
+  recordCanonicalEvidence({ owner: ordered.owner, kind: "execution", origin: "observed", claim: `${record.spec.label} settled ${to}${reason != null && reason != "" ? ` — ${utf8.slice(reason, 0, 120)}` : ""}`, refs: [`mercury://execution/${record.spec.id}`], details: { kind: "map", map: details } })
 }

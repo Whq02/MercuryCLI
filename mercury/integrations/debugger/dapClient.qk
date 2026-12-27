@@ -1,3 +1,5 @@
+const SERVES = regex.compile("\\b(?:listen|listening|running|serving|started|starting|ready|available|server)\\b.*(?:https?://\\S+:\\d+|\\bport:?\\s*\\d{2,5}|\\bon\\s+\\S*:\\d{2,5}\\b)", "i")
+const SERVING_MS = 1000
 const REQUEST_TIMEOUT_MS = 8000
 const BREAKPOINT_REQUEST_TIMEOUT_MS = 30000
 const START_TIMEOUT_MS = 20000
@@ -5,6 +7,9 @@ const OUTPUT_RING_MAX = 200
 const PARTIAL_OUTPUT_KEEP_BYTES = 65536
 const RING_LINE_MAX_CHARS = 4096
 const STEP_MS = 20
+const STACK_DEPTH = 40
+const CARRIED_FOLDERS = ["node_modules", "site-packages", "dist-packages", ".venv", "venv", "vendor", ".cargo", "target"]
+const STOP_ASKED = regex.compile("^(?:signal SIGSTOP|Exception 0x80000003)\\b", "")
 
 type DapFailed = { message: string, whole?: bool }
 
@@ -23,6 +28,8 @@ type FunctionSpec = { name: string, condition: string | null, hitCondition: stri
 type Verdict = { verified: bool, message: string, id: int }
 
 type Terminal = { child: int, partial: string }
+
+type Told = { place: string, rows: string[], stack: string }
 
 type Session = {
   serial: int,
@@ -50,19 +57,24 @@ type Session = {
   exitDetail: string,
   capabilities: Map<string, json.Value> | null,
   startMode: string,
+  start: dapLaunch.Options | null,
   configuration: string,
   hostsDebuggee: bool,
   output: string[],
+  serves: string,
   partial: string,
   breakpoints: Map<string, Mark[]>,
   functionBreakpoints: Named[],
   requested: Map<string, BreakSpec[]>,
   requestedFunctions: FunctionSpec[] | null,
+  armed: string[],
+  told: Told | null,
   memoStamp: int,
   memoFrame: int,
-  terminals: Terminal[],
-  ended: int,
-  survivors: int[]
+  faultStamp: int,
+  fault: string,
+  entryDue: bool,
+  terminals: Terminal[]
 }
 
 type World = { sessions: Session[], stamp: int, serials: int, dances: int[], dancing: bool, owner: string, allowed: bool, confined: bool }
@@ -99,19 +111,24 @@ function fresh(mut w: World, owner: string, id: string, adapterKey: string, spec
     exitDetail: "",
     capabilities: null,
     startMode: "",
+    start: null,
     configuration: "{}",
     hostsDebuggee: false,
     output: [],
+    serves: "",
     partial: "",
     breakpoints: new Map(),
     functionBreakpoints: [],
     requested: new Map(),
     requestedFunctions: null,
+    armed: [],
+    told: null,
     memoStamp: -1,
     memoFrame: -1,
-    terminals: [],
-    ended: 0,
-    survivors: []
+    faultStamp: -1,
+    fault: "",
+    entryDue: false,
+    terminals: []
   }
 }
 
@@ -143,6 +160,20 @@ function listed(w: World, owner: string): int[] {
   return out
 }
 
+function liveRoots(w: World): int {
+  let roots: int[] = []
+  for (let i = 0; i < w.sessions.length; i += 1) {
+    if (w.sessions[i].channel.ended && w.sessions[i].terminals.length == 0) {
+      continue
+    }
+    const top = root(w, i)
+    if (!roots.includes(top)) {
+      roots.push(top)
+    }
+  }
+  return roots.length
+}
+
 function root(w: World, i: int): int {
   let at = i
   while (w.sessions[at].parent != 0) {
@@ -153,6 +184,18 @@ function root(w: World, i: int): int {
     at = up
   }
   return at
+}
+
+function rootOf(w: World, i: int): int {
+  let k = i
+  while (w.sessions[k].parent != 0) {
+    const up = find(w, w.sessions[k].parent)
+    if (up < 0) {
+      break
+    }
+    k = up
+  }
+  return k
 }
 
 function tree(w: World, i: int): int[] {
@@ -186,10 +229,6 @@ function yes(v: json.Value | null): bool {
   return v != null && v.kind == "bool" && v
 }
 
-function quoted(text: string): string {
-  return json.stringify(text)
-}
-
 function post(mut w: World, i: int, command: string, args: string): int uses files, shell, network fails DapFailed {
   if (!alive(w.sessions[i]) && command != "disconnect") {
     fail DapFailed { message: w.sessions[i].exitDetail != "" ? w.sessions[i].exitDetail : prompts.DAP_NOT_ALIVE }
@@ -198,7 +237,7 @@ function post(mut w: World, i: int, command: string, args: string): int uses fil
   w.sessions[i].seq += 1
   w.sessions[i].wanted.push(seq)
   let c = w.sessions[i].channel
-  const sent = rpcChild.send(c, `{"seq":${seq},"type":"request","command":${quoted(command)},"arguments":${args}}`)
+  const sent = rpcChild.send(c, `{"seq":${seq},"type":"request","command":${json.stringify(command)},"arguments":${args}}`)
   w.sessions[i].channel = c
   if (!sent) {
     fail DapFailed { message: w.sessions[i].exitDetail != "" ? w.sessions[i].exitDetail : prompts.DAP_NO_TRANSPORT }
@@ -226,8 +265,7 @@ function answered(mut w: World, serial: int, seq: int, command: string, timeoutM
         const body = wirecore.at(reply, "body")
         return body != null && body.kind == "map" ? body : {}
       }
-      const said = wirecore.at(reply, "message")
-      fail DapFailed { message: prompts.dapRequestFailed(command, said != null && said.kind == "string" ? said : "") }
+      fail DapFailed { message: prompts.dapRequestFailed(command, refusal(reply)) }
     }
     if (!alive(w.sessions[i]) && command != "disconnect") {
       forget(w, i, seq)
@@ -247,6 +285,22 @@ function answered(mut w: World, serial: int, seq: int, command: string, timeoutM
   return null
 }
 
+function refused(s: Session, seq: int): bool {
+  const reply = s.answers.get(String(seq))
+  return reply != null && !yes(wirecore.at(reply, "success"))
+}
+
+function refusal(reply: json.Value): string {
+  const error = wirecore.at(wirecore.at(reply, "body"), "error")
+  const given = wirecore.at(error, "variables")
+  const variables: Map<string, json.Value> = given != null && given.kind == "map" ? given : new Map()
+  let said = wirecore.text(error, "format")
+  for (const [name, value] of variables) {
+    said = said.split("{" + name + "}").join(value != null && value.kind == "string" ? value : json.stringify(value))
+  }
+  return said.trim() != "" ? said.trim() : wirecore.text(reply, "message")
+}
+
 function forget(mut w: World, i: int, seq: int) {
   let kept: int[] = []
   for (const n of w.sessions[i].wanted) {
@@ -260,9 +314,9 @@ function forget(mut w: World, i: int, seq: int) {
 function respond(mut w: World, i: int, asked: json.Value, success: bool, message: string, body: string) uses files, shell, network {
   const seq = w.sessions[i].seq
   w.sessions[i].seq += 1
-  const said = message == "" ? "" : `,"message":${quoted(message)}`
+  const said = message == "" ? "" : `,"message":${json.stringify(message)}`
   let c = w.sessions[i].channel
-  rpcChild.send(c, `{"seq":${seq},"type":"response","request_seq":${number(asked, "seq")},"command":${quoted(wirecore.text(asked, "command"))},"success":${success}${said},"body":${body}}`)
+  rpcChild.send(c, `{"seq":${seq},"type":"response","request_seq":${number(asked, "seq")},"command":${json.stringify(wirecore.text(asked, "command"))},"success":${success}${said},"body":${body}}`)
   w.sessions[i].channel = c
 }
 
@@ -367,10 +421,19 @@ function onMessage(mut w: World, i: int, m: json.Value) uses files, network, clo
       w.sessions[i].hostsDebuggee = true
     case "stopped": {
       w.sessions[i].hostsDebuggee = true
-      const reason = wirecore.at(body, "reason")
+      const told = wirecore.text(body, "reason")
+      if (w.sessions[i].startMode != "attach" && w.sessions[i].spec.passes.includes(told)) {
+        return
+      }
       const thread = wirecore.at(body, "threadId")
-      const description = wirecore.at(body, "description")
-      w.sessions[i].lastStopped = { reason: reason != null && reason.kind == "string" ? reason : "unknown", threadId: thread != null && thread.kind == "int" ? thread : -1, description: description != null && description.kind == "string" ? description : "" }
+      const description = wirecore.text(body, "description")
+      const said = description != "" ? description : wirecore.text(body, "text")
+      const root = rootOf(w, i)
+      const due = w.sessions[root].entryDue
+      const asked = told == "exception" && regex.test(STOP_ASKED, said) || told == "pause" && due
+      const reason = asked ? due ? "entry" : "pause" : told != "" ? told : "unknown"
+      w.sessions[root].entryDue = false
+      w.sessions[i].lastStopped = { reason, threadId: thread != null && thread.kind == "int" ? thread : -1, description: asked ? "" : said }
       w.stamp += 1
       w.sessions[i].lastStoppedAt = w.stamp
     }
@@ -384,6 +447,17 @@ function onMessage(mut w: World, i: int, m: json.Value) uses files, network, clo
     }
     case "breakpoint":
       dapLaunch.breakpointEvent(w, i, wirecore.at(body, "breakpoint"))
+    case "capabilities": {
+      const changed = wirecore.at(body, "capabilities")
+      const named: Map<string, json.Value> = changed != null && changed.kind == "map" ? changed : new Map()
+      let known: Map<string, json.Value> = w.sessions[i].capabilities ?? new Map()
+      for (const [name, value] of named) {
+        known.set(name, value)
+      }
+      if (named.size > 0) {
+        w.sessions[i].capabilities = known
+      }
+    }
     case "terminated", "exited": {
       w.sessions[i].terminated = true
       dapTerminal.reap(w, i)
@@ -434,6 +508,9 @@ function flushPartialOutput(mut w: World, i: int) {
 function pushOutput(mut w: World, i: int, line: string) {
   const r = root(w, i)
   w.sessions[r].output.push(line)
+  if (w.sessions[r].serves == "" && regex.test(SERVES, line)) {
+    w.sessions[r].serves = line.trim()
+  }
   if (w.sessions[r].output.length > OUTPUT_RING_MAX) {
     w.sessions[r].output = w.sessions[r].output.slice(w.sessions[r].output.length - OUTPUT_RING_MAX)
   }
@@ -592,6 +669,7 @@ function target(w: World, i: int): int fails DapFailed {
 function waitForStop(mut w: World, i: int, timeoutMs: int, since: int): string uses files, network, clock, shell, screen, random fails DapCancelled {
   const serial = w.sessions[i].serial
   const deadline = clock.awake() + timeoutMs
+  let calm: clock.Awake | null = null
   while (true) {
     check(w)
     const k = find(w, serial)
@@ -603,6 +681,13 @@ function waitForStop(mut w: World, i: int, timeoutMs: int, since: int): string u
     }
     if (treeTerminated(w, k)) {
       return "terminated"
+    }
+    if (w.sessions[root(w, k)].serves != "") {
+      const until = calm ?? clock.awake() + SERVING_MS
+      calm = until
+      if (clock.awake() >= until) {
+        return "serving"
+      }
     }
     const left = deadline - clock.awake()
     if (left <= 0) {
@@ -638,6 +723,32 @@ function drainOutput(mut w: World, i: int, quietMs: int, mostMs: int) uses files
   }
 }
 
+function framePath(frame: json.Value): string {
+  const source = wirecore.at(frame, "source")
+  const path = wirecore.text(source, "path")
+  return path != "" ? path : wirecore.text(source, "name")
+}
+
+function inProject(path: string, cwd: string): bool uses files {
+  const folded = (text: string) => files.system() == "windows" ? text.split("\\").join("/").toLowerCase() : text
+  const folder = folded(cwd).endsWith("/") ? folded(cwd) : `${folded(cwd)}/`
+  const at = folded(path)
+  return at.startsWith(folder) && !CARRIED_FOLDERS.some(name => at.slice(folder.length - 1).includes(`/${name}/`))
+}
+
+function projectFrame(frames: json.Value[], cwd: string): int uses files {
+  for (let n = 0; n < frames.length; n += 1) {
+    if (inProject(framePath(frames[n]), cwd)) {
+      return n
+    }
+  }
+  return 0
+}
+
+function stackOf(mut w: World, i: int, thread: int): json.Value[] uses files, network, clock, shell, screen, random fails DapFailed | DapCancelled {
+  return wirecore.list(request(w, i, "stackTrace", `{"threadId":${thread},"startFrame":0,"levels":${STACK_DEPTH}}`, REQUEST_TIMEOUT_MS), "stackFrames")
+}
+
 function stoppedFrameId(mut w: World, i: int): int uses files, network, clock, shell, screen, random fails DapFailed | DapCancelled {
   const stopped = w.sessions[i].lastStopped
   if (stopped == null) {
@@ -656,12 +767,11 @@ function stoppedFrameId(mut w: World, i: int): int uses files, network, clock, s
     }
     thread = number(threads[0], "id")
   }
-  const body = request(w, find(w, serial), "stackTrace", `{"threadId":${thread},"startFrame":0,"levels":1}`, REQUEST_TIMEOUT_MS)
-  const frames = wirecore.list(body, "stackFrames")
+  const frames = stackOf(w, find(w, serial), thread)
   if (frames.length == 0) {
     return -1
   }
-  const id = wirecore.at(frames[0], "id")
+  const id = wirecore.at(frames[projectFrame(frames, w.sessions[i].cwd)], "id")
   if (id == null || id.kind != "int") {
     return -1
   }
@@ -746,22 +856,4 @@ function remove(mut w: World, i: int): bool uses files, network, clock, shell, s
   }
   w.sessions = kept
   return true
-}
-
-function reap(mut w: World, owner: string) uses files, network, clock, shell, screen, random {
-  for (let i = w.sessions.length - 1; i >= 0; i -= 1) {
-    if (i < w.sessions.length && w.sessions[i].parent == 0 && w.sessions[i].owner == owner) {
-      remove(w, i)
-    }
-  }
-}
-
-function liveCount(w: World): int {
-  let n = 0
-  for (const s of w.sessions) {
-    if (alive(s)) {
-      n += 1
-    }
-  }
-  return n
 }

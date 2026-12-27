@@ -25,11 +25,7 @@ const REFUSAL_MEMO_MS = 10000
 let refusalMemo: Map<string, RefusalMemo> = new Map()
 
 function realOrSelf(dir: string): string uses files {
-  try {
-    return files.realpath(dir)
-  } catch (e: NotFound | Denied) {
-    return dir
-  }
+  return fsOperations.real(dir) ?? dir
 }
 
 function sameFolder(a: string, b: string): bool uses files {
@@ -57,7 +53,7 @@ function homeDirectory(): string uses files, shell {
 
 function isFilesystemRoot(dir: string): bool uses files {
   const r = realOrSelf(dir)
-  return paths.dirname(gitRoot.style(), r) == r
+  return paths.dirname(filesPath.style(), r) == r
 }
 
 function isHomeDirectory(dir: string): bool uses files, shell {
@@ -65,7 +61,7 @@ function isHomeDirectory(dir: string): bool uses files, shell {
 }
 
 function isWellKnownUserRoot(dir: string): bool uses files, shell {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const r = realOrSelf(dir)
   const parent = paths.dirname(style, r)
   if (parent == r) {
@@ -119,7 +115,7 @@ function countEntriesBounded(dir: string): EntryCount uses files {
   let count = 0
   let unreadable = 0
   let stack: string[] = [dir]
-  const style = gitRoot.style()
+  const style = filesPath.style()
   while (stack.length > 0) {
     const current = stack[stack.length - 1]
     stack = stack.slice(0, stack.length - 1)
@@ -145,26 +141,15 @@ function countEntriesBounded(dir: string): EntryCount uses files {
   return { count, ceilingReached: false, unreadable }
 }
 
-function grouped(n: int): string {
-  const digits = `${n}`
-  let out = ""
-  let i = digits.length
-  while (i > 3) {
-    out = `,${digits.slice(i - 3, i)}${out}`
-    i -= 3
-  }
-  return `${digits.slice(0, i)}${out}`
-}
-
 function entryCountWords(c: EntryCount): string {
   if (c.ceilingReached) {
-    return `over ${grouped(c.count - 1)} entries`
+    return `over ${numerals.grouped(c.count - 1)} entries`
   }
-  const counted = `${grouped(c.count)} ${c.count == 1 ? "entry" : "entries"}`
+  const counted = `${numerals.grouped(c.count)} ${c.count == 1 ? "entry" : "entries"}`
   if (c.unreadable == 0) {
     return counted
   }
-  return `${counted}, ${grouped(c.unreadable)} ${c.unreadable == 1 ? "folder" : "folders"} could not be read`
+  return `${counted}, ${numerals.grouped(c.unreadable)} ${c.unreadable == 1 ? "folder" : "folders"} could not be read`
 }
 
 door function memoOf(folder: string): RefusalMemo | null {
@@ -201,7 +186,7 @@ function computeGitInitRefusal(folder: string): GitInitRefusal | null uses files
     return { kind: "filesystem-root", words: "this is a drive root" }
   }
   if (root == "user-root") {
-    return { kind: "user-root", words: `this is your ${paths.basename(gitRoot.style(), realOrSelf(folder))} user folder, not a project directory` }
+    return { kind: "user-root", words: `this is your ${paths.basename(filesPath.style(), realOrSelf(folder))} user folder, not a project directory` }
   }
   if (projectMarkerOf(folder) != null) {
     return null

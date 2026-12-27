@@ -1,8 +1,16 @@
 const PASTE_THRESHOLD = 800
 const CF_DIB = 8
 const CF_UNICODETEXT = 13
+const CF_HDROP = 15
+const PNG_FORMAT = "PNG"
+const PNG_HEAD = "\x89PNG"
 const CLIPBOARD_TIMEOUT_MS = 2000
-const HEX = "0123456789abcdef"
+const PICTURE_TIMEOUT_MS = 10000
+const POWERSHELL_THERE = "WindowsPowerShell/v1.0/powershell.exe"
+const PICTURE_THERE = "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $picture = [Windows.Forms.Clipboard]::GetImage(); if ($null -eq $picture) { exit 1 }; $bytes = [IO.MemoryStream]::new(); $picture.Save($bytes, [Drawing.Imaging.ImageFormat]::Png); [Console]::Out.Write([Convert]::ToBase64String($bytes.ToArray()))"
+const FILES_THERE = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Get-Clipboard -Format FileDropList | ForEach-Object { $_.FullName }"
+const HELD_TRIES = 10
+const HELD_BEAT_MS = 10
 
 type ImageWithDimensions = { base64: string, mediaType: string, dimensions: imageResizer.ImageDimensions | null, byteLength: int }
 
@@ -32,15 +40,6 @@ function joined(dir: string, name: string): string uses files {
   return files.system() == "windows" ? `${dir}\\${name}` : `${dir}/${name}`
 }
 
-function hexOf(bytes: int[]): string {
-  let out = ""
-  for (const b of bytes) {
-    out += HEX[b >> 4]
-    out += HEX[b & 15]
-  }
-  return out
-}
-
 door function nextSequence(fresh: string): int {
   if (runId == "") {
     runId = fresh
@@ -58,8 +57,8 @@ function pasteArtifactDir(): string uses files, shell {
 }
 
 function nextPasteArtifactPath(): string uses files, shell, random {
-  const sequence = nextSequence(hexOf(random.bytes(4)))
-  return joined(pasteArtifactDir(), `paste-${sequence}-${hexOf(random.bytes(4))}.png`)
+  const sequence = nextSequence(numerals.hex(random.bytes(4)))
+  return joined(pasteArtifactDir(), `paste-${sequence}-${numerals.hex(random.bytes(4))}.png`)
 }
 
 function clipboard(command: string[], env?: Map<string, string>): shell.Output | null uses shell {
@@ -71,18 +70,62 @@ function clipboard(command: string[], env?: Map<string, string>): shell.Output |
   }
 }
 
-function hasImageInClipboard(): bool uses files, shell {
-  return checkClipboardImage(clipboardPlatform())
+function holds(format: int): bool uses shell {
+  return format != 0 && windowWin.clipboardHolds(format) catch {
+    return false
+  }
 }
 
-function hasImageType(text: string): bool {
-  const lower = text.toLowerCase()
-  for (const kind of ["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/bmp"]) {
-    if (lower.includes(kind)) {
-      return true
-    }
+function pngFormat(): int uses shell {
+  return windowWin.clipboardFormat(PNG_FORMAT) catch {
+    return 0
   }
-  return false
+}
+
+function bytesOf(format: int): string | null uses shell {
+  return windowWin.clipboardBytes(format) catch {
+    return null
+  }
+}
+
+function wholeText(): string | null uses shell {
+  return windowWin.clipboardText(null) catch {
+    return null
+  }
+}
+
+function copiedFiles(): string[] | null uses shell {
+  const paths = windowWin.clipboardFiles() catch {
+    return null
+  }
+  return paths.length == 0 ? null : paths
+}
+
+function held<T>(format: int, look: () => T | null uses shell): T | null uses shell, clock {
+  for (let tries = 0; tries < HELD_TRIES && holds(format); tries += 1) {
+    const found = look()
+    if (found != null) {
+      return found
+    }
+    clock.sleep(HELD_BEAT_MS)
+  }
+  return null
+}
+
+function onWindowsHost(): bool uses files, shell {
+  return windowsHost.program(POWERSHELL_THERE) != null
+}
+
+function askedThere(script: string): string uses files, shell {
+  const program = windowsHost.program(POWERSHELL_THERE) ?? ""
+  const result = shell.run([program, "-NoProfile", "-NonInteractive", "-STA", "-Command", script], { env: shell.environ(), timeout: PICTURE_TIMEOUT_MS }) catch {
+    return ""
+  }
+  return result.code == 0 ? result.stdout : ""
+}
+
+function hasImageInClipboard(): bool uses files, shell {
+  return !onWindowsHost() && checkClipboardImage(clipboardPlatform())
 }
 
 function checkClipboardImage(platform: string): bool uses shell {
@@ -90,118 +133,108 @@ function checkClipboardImage(platform: string): bool uses shell {
     return clipboard(["osascript", "-e", "set picture to (the clipboard as \u{ab}class PNGf\u{bb})", "-e", "return true"])?.code == 0
   }
   if (platform == "win32") {
-    const held = windowWin.clipboardHolds(CF_DIB) catch {
-      return false
-    }
-    return held
+    return holds(CF_DIB) || holds(pngFormat())
   }
-  for (const command of [["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"], ["wl-paste", "--list-types"]]) {
-    const result = clipboard(command)
-    if (result == null || result.code != 0 || !hasImageType(result.stdout)) {
-      continue
-    }
-    return true
-  }
-  return false
+  return ownClipboard("pictured") != null
 }
 
-function saveClipboardImage(platform: string, path: string): bool uses files, shell {
+function ownClipboard(wanted: string): string | null uses shell {
+  try {
+    const result = shell.run([shell.program(), "desktop-host", "clipboard", wanted], { env: shell.environ(), timeout: PICTURE_TIMEOUT_MS })
+    return result.code == 0 ? result.stdout : null
+  } catch {
+    return null
+  }
+}
+
+function saveClipboardImage(platform: string, path: string): bool uses files, shell, clock {
   if (platform == "darwin") {
     const literal = path.split("\\").join("\\\\").split("\"").join("\\\"")
-    return clipboard(["osascript", "-e", `set theFile to open for access POSIX file "${literal}" with write permission`, "-e", "write (the clipboard as \u{ab}class PNGf\u{bb}) to theFile", "-e", "close access theFile"])?.code == 0
+    return clipboard(["osascript", "-e", "set picture to (the clipboard as \u{ab}class PNGf\u{bb})", "-e", `set theFile to open for access POSIX file "${literal}" with write permission`, "-e", "write picture to theFile", "-e", "close access theFile"])?.code == 0
   }
   if (platform == "win32") {
-    const dib = windowWin.clipboardBytes(CF_DIB) catch { null }
-    const bitmap = dib == null ? null : bitmapFile(dib)
-    if (bitmap != null) {
-      files.write(path, bitmap)
+    const format = pngFormat()
+    const png = held(format, () => bytesOf(format))
+    const dib = png?.startsWith(PNG_HEAD) == true ? null : held(CF_DIB, () => bytesOf(CF_DIB))
+    const picture = dib == null ? png : bitmapFile(dib)
+    if (picture != null) {
+      files.write(path, picture)
       return true
     }
     let env = hostEnv.hostEnv("own")
     env.set("MERCURY_CLIPBOARD_IMAGE", path)
     return clipboard(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Drawing; $img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; $img.Save($env:MERCURY_CLIPBOARD_IMAGE, [System.Drawing.Imaging.ImageFormat]::Png); exit 0"], env)?.code == 0
   }
-  for (const kind of ["image/png", "image/bmp"]) {
-    for (const command of [["xclip", "-selection", "clipboard", "-t", kind, "-o"], ["wl-paste", "--type", kind]]) {
-      const result = clipboard(command)
-      if (result == null || result.code != 0 || result.stdout.length == 0) continue
-      files.write(path, result.stdout)
-      return true
-    }
+  const picture = onWindowsHost() ? utf8.joined(wirebase64.decode(askedThere(PICTURE_THERE)) ?? []) : ownClipboard("picture") ?? ""
+  if (picture == "") {
+    return false
   }
-  return false
+  files.write(path, picture)
+  return true
 }
 
-function readClipboardText(): string uses shell {
-  const native = windowWin.clipboardText(null) catch { null }
-  if (native != null && native != "") {
-    return native
-  }
-  const text = windowWin.clipboardHolds(CF_UNICODETEXT) catch { true }
-  if (!text) {
+function readClipboardText(): string uses shell, clock {
+  if (!holds(CF_UNICODETEXT)) {
     return ""
+  }
+  const native = held(CF_UNICODETEXT, wholeText)
+  if (native != null) {
+    return native
   }
   const result = clipboard(["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Out.Write((Get-Clipboard -Raw))"])
   return result != null && result.code == 0 ? result.stdout : ""
 }
 
-function readClipboardPathText(platform: string): string | null uses shell {
+function readClipboardPathText(platform: string): string | null uses shell, clock {
   if (platform == "win32") {
     const text = readClipboardText().trim()
     return text == "" ? null : text
   }
-  const commands: string[][] = platform == "darwin" ? [["osascript", "-e", "POSIX path of (the clipboard as \u{ab}class furl\u{bb})"]] : [["xclip", "-selection", "clipboard", "-t", "text/plain", "-o"], ["wl-paste"]]
-  for (const command of commands) {
-    const result = clipboard(command)
-    if (result == null || result.code != 0 || result.stdout.trim() == "") {
-      continue
-    }
-    return result.stdout.trim()
+  if (platform == "linux") {
+    return ownClipboard("words")?.trim() ?? null
   }
-  return null
+  const result = clipboard(["osascript", "-e", "POSIX path of (the clipboard as \u{ab}class furl\u{bb})"])
+  return result?.code == 0 && result.stdout.trim() != "" ? result.stdout.trim() : null
+}
+
+function clipboardPaths(): string[] uses files, shell, clock {
+  const platform = clipboardPlatform()
+  if (platform == "win32") {
+    return held(CF_HDROP, copiedFiles) ?? []
+  }
+  if (platform == "darwin") {
+    const path = readClipboardPathText(platform)
+    return path != null && folders.exists(path) ? [path] : []
+  }
+  const copied = onWindowsHost() ? askedThere(FILES_THERE).split("\n").map(line => imagePath.inWsl(line) ?? "") : (ownClipboard("paths") ?? "").split("\n").map(line => hostPaths.fileURLToPath(line.trim()) ?? "")
+  return copied.filter(path => path != "" && folders.exists(path))
 }
 
 function bitmapFile(dib: string): string | null {
   if (dib.length < 52) {
     return null
   }
-  const header = word(dib, 0)
-  const bits = word(dib, 14) & 0xffff
-  const compression = word(dib, 16)
-  const standard = compression == 0 || compression == 3 && word(dib, 40) == 0xff0000 && word(dib, 44) == 0xff00 && word(dib, 48) == 0xff
+  const header = byteWords.u32(dib, 0)
+  const bits = byteWords.u32(dib, 14) & 0xffff
+  const compression = byteWords.u32(dib, 16)
+  const standard = compression == 0 || compression == 3 && byteWords.u32(dib, 40) == 0xff0000 && byteWords.u32(dib, 44) == 0xff00 && byteWords.u32(dib, 48) == 0xff
   if (header < 40 || bits != 24 && bits != 32 || !standard) {
     return null
   }
-  const pixels = 14 + header + (compression == 3 && header == 40 ? 12 : 0) + word(dib, 32) * 4
-  return `BM${bytes32(14 + dib.length)}${bytes32(0)}${bytes32(pixels)}${dib}`
+  const pixels = 14 + header + (compression == 3 && header == 40 ? 12 : 0) + byteWords.u32(dib, 32) * 4
+  return `BM${byteWords.le32(14 + dib.length)}${byteWords.le32(0)}${byteWords.le32(pixels)}${dib}`
 }
 
-function word(bytes: string, at: int): int {
-  return bytes.charCodeAt(at) | bytes.charCodeAt(at + 1) << 8 | bytes.charCodeAt(at + 2) << 16 | bytes.charCodeAt(at + 3) << 24
-}
-
-function bytes32(value: int): string {
-  return String.fromCharCode(...[value & 0xff, value >> 8 & 0xff, value >> 16 & 0xff, value >> 24 & 0xff])
-}
-
-function normalizeBmp(raw: string): string fails imageProcessor.ProcessorFault {
-  if (raw.length >= 2 && raw.charCodeAt(0) == 0x42 && raw.charCodeAt(1) == 0x4d) {
-    return imageProcessor.encodePng(imageProcessor.decodeImage(raw), false)
-  }
-  return raw
-}
-
-function fitted(raw: string, ext: string, model: string): ImageWithDimensions uses shell fails imageResizer.ImageResizeError {
-  const options: imageResizer.ResizeOptions = { model, imagesInRequest: 0, role: "input" }
-  const resized = nativeImage.fitted(raw, ext, options)
+function fitted(raw: string, model: string): ImageWithDimensions uses shell fails imageResizer.ImageResizeError {
+  const resized = pictureFit.forModel(raw, { model, imagesInRequest: 0, role: "input" })
   const bytes = resized.buffer
-  return { base64: wirebase64.encodeText(bytes), mediaType: imageResizer.detectImageFormatFromBuffer(bytes), dimensions: resized.dimensions, byteLength: bytes.length }
+  return { base64: wirebase64.encodeText(bytes), mediaType: `image/${resized.mediaType}`, dimensions: resized.dimensions, byteLength: bytes.length }
 }
 
-function getImageFromClipboard(model: string): ImageWithDimensions | null uses files, shell, random fails imageProcessor.ProcessorFault | imageResizer.ImageResizeError {
+function getImageFromClipboard(model: string): ImageWithDimensions | null uses files, shell, clock, random fails imageProcessor.ProcessorFault | imageResizer.ImageResizeError | imageWorker.Unread {
   const platform = clipboardPlatform()
   const path = nextPasteArtifactPath()
-  if (!checkClipboardImage(platform)) {
+  if (platform != "darwin" && !onWindowsHost() && !checkClipboardImage(platform)) {
     return null
   }
   try {
@@ -216,17 +249,17 @@ function getImageFromClipboard(model: string): ImageWithDimensions | null uses f
     return null
   }
   try {
-    return imageWorker.fit(path, "png", model)
+    return imageWorker.fit(path, model)
   } finally {
     files.remove(path) catch {}
   }
 }
 
-function getImagePathFromClipboard(): string | null uses files, shell {
+function getImagePathFromClipboard(): string | null uses files, shell, clock {
   return readClipboardPathText(clipboardPlatform())
 }
 
-function tryReadImageFromPath(text: string, model: string): PathImage | null uses files, shell fails imageProcessor.ProcessorFault | imageResizer.ImageResizeError {
+function tryReadImageFromPath(text: string, model: string): PathImage | null uses files, shell, clock fails imageProcessor.ProcessorFault | imageResizer.ImageResizeError | imageWorker.Unread {
   const windows = files.system() == "windows"
   const path = imagePath.asImageFilePath(text, windows)
   if (path == null) {
@@ -235,7 +268,7 @@ function tryReadImageFromPath(text: string, model: string): PathImage | null use
   const style: paths.Style = windows ? "windows" : "posix"
   let source = path
   if (!paths.isAbsolute(style, path)) {
-    source = paths.join(style, processState.getOriginalCwd(), path)
+    source = paths.join(style, filesCwd.getOriginalCwd(), path)
     let present = true
     try {
       files.stat(source)
@@ -250,7 +283,6 @@ function tryReadImageFromPath(text: string, model: string): PathImage | null use
       source = clipboard
     }
   }
-  const extension = paths.extname(style, path).slice(1).toLowerCase()
-  const image = imageWorker.fit(source, extension == "" ? "png" : extension, model)
+  const image = imageWorker.fit(source, model)
   return image == null ? null : { image, path }
 }

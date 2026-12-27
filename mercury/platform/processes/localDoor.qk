@@ -1,0 +1,8 @@
+function at(folder: string, name: string): string uses files, shell fails controlSocket.ControlFolder {
+  const key = numerals.hex(shaone.digest(`${directoryIdentity.directoryIdentity(folder).key} ${name}`.bytes())).slice(0, 12)
+  if (files.system() == "windows") {
+    return `\\\\.\\pipe\\mercury-${key}`
+  }
+  const beside = `${folder}/${key}.sock`
+  return beside.length <= controlSocket.SUN_PATH_SAFE_MAX ? beside : `${controlSocket.controlTempFolder()}/mercury-${key}.sock`
+}

@@ -36,7 +36,7 @@ function lineExtendedRange(text: string, start: int, end: int): Range {
 function applyEdits(text: string, edits: Edit[]): string {
   let out = text
   for (const e of edits.sorted((a, b) => b.start != a.start ? b.start - a.start : b.end - a.end)) {
-    out = out.slice(0, e.start) + e.newText + out.slice(e.end)
+    out = out.slice(0, e.start) + syncFileRead.inLineEndsOf(text, e.newText) + out.slice(e.end)
   }
   return out
 }
@@ -167,7 +167,7 @@ function transformJson(t: structureContracts.StructureTransform): string {
 }
 
 function firstLine(text: string): string {
-  return structureQuery.prefix(text.split("\n")[0], 140)
+  return utf8.slice(text.split("\n")[0], 0, 140)
 }
 
 function buildPreview(owner: string, queryResult: structureContracts.StructureQueryResult, matchIds: string[] | null, transform: structureContracts.StructureTransform): structureContracts.StructurePreview uses files, shell, clock, network fails PreviewRefused {
@@ -248,7 +248,7 @@ function buildPreview(owner: string, queryResult: structureContracts.StructureQu
       changedLines += math.max(text.slice(e.start, e.end).split("\n").length, e.newText.split("\n").length)
     }
     const bounded = diffBudget.buildDiffHunks(rel, text, applyEdits(text, edits), diffBudget.HUNK_LINE_BUDGET)
-    made.push({ file: rel, edits, before, after, digest: digestOf(text), anchor: snapshotAnchor.mintFileAnchor(text), changedLines, hunks: bounded.hunks, omittedHunks: bounded.omittedHunks })
+    made.push({ file: rel, edits, before, after, digest: digestOf(text), changedLines, hunks: bounded.hunks, omittedHunks: bounded.omittedHunks })
   }
   const ids = wanted.sorted()
   let total = 0
@@ -256,13 +256,9 @@ function buildPreview(owner: string, queryResult: structureContracts.StructureQu
     total += f.changedLines
   }
   const id = `sp-${hash.sha1Hex(`{"q":${json.stringify(queryResult.id)},"ids":${json.stringify(ids)},"transform":${transformJson(transform)},"digests":${json.stringify(made.map(f => f.digest))}}`).slice(0, 12)}`
-  const preview: structureContracts.StructurePreview = { id, lane: "select", createdAt: clock.now(), state: "proposed", root: queryResult.root, queryId: queryResult.id, matchIds: ids, transform, files: made, matchCount: wanted.length, totalChangedLines: total, diagnosticsPlanned: made.map(f => f.file) }
+  const preview: structureContracts.StructurePreview = { id, state: "proposed", root: queryResult.root, queryId: queryResult.id, transform, files: made, matchCount: wanted.length, totalChangedLines: total, diagnosticsPlanned: made.map(f => f.file) }
   structureStore.rememberPreview(owner, preview)
   return preview
-}
-
-function relative(root: string, path: string): string {
-  return structureScanPaths.posixRelative(root, path)
 }
 
 function applyPreview(owner: string, previewId: string, use: tool.Use): ApplyOutcome uses files, shell, network, clock, random, screen, secrets fails ApplyRefused | tools.Refused {
@@ -316,7 +312,7 @@ function applyPreview(owner: string, previewId: string, use: tool.Use): ApplyOut
   const cleared = toolHooks.clearance(use, commits.map(file => writtenFiles.file(file.canonicalPath)))
   const outcome = changeSetCommit.runVerbatimTextCommit(owner, "structure", commits, cleared)
   if (outcome.kind == "stale") {
-    const rels = outcome.stalePaths.map(p => relative(preview.root, p))
+    const rels = outcome.stalePaths.map(p => structureScanPaths.posixRelative(preview.root, p))
     structureStore.setPreviewState(owner, previewId, "stale", `changed since preview: ${rels.join(", ")}`)
     fail ApplyRefused { code: "stale", reason: ideResult.fill(ideStructureWords.STALE, { files: rels.join(", ") }) }
   }
@@ -332,7 +328,7 @@ function applyPreview(owner: string, previewId: string, use: tool.Use): ApplyOut
     fail ApplyRefused { code: "io", reason: ideResult.fill(ideStructureWords.FAILED, { reason: outcome.reason }) }
   }
   if (outcome.kind == "indeterminate") {
-    const rels = outcome.divergedPaths.map(p => relative(preview.root, p))
+    const rels = outcome.divergedPaths.map(p => structureScanPaths.posixRelative(preview.root, p))
     structureStore.setPreviewState(owner, previewId, "failed", `apply indeterminate: final state differs at ${rels.join(", ")}`)
     fail ApplyRefused { code: "io", reason: ideResult.fill(ideStructureWords.INDETERMINATE, { reason: outcome.reason, files: rels.join(", ") }) }
   }
@@ -353,7 +349,7 @@ function applyPreview(owner: string, previewId: string, use: tool.Use): ApplyOut
   const checked = evidencePlane.recordCanonicalEvidence({ owner, kind: "check", origin: "observed", claim: `structure.apply ${previewId}: post-apply parse diagnostics ${diagOk ? "clean" : "FAILED"} on ${diagnostics.length} file(s)`, refs: [`mercury://structure/preview/${previewId}`], details: { kind: "map", map: checkedDetails } })
   const evidenceRefs = [`mercury://evidence/${applied.id}`, `mercury://evidence/${checked.id}`]
   const now = structureStore.getPreview(owner, previewId) ?? preview
-  const updated: structureContracts.StructurePreview = { ...now, state: "applied", appliedAt: clock.now(), changedPaths: outcome.changedPaths, evidenceRefs }
+  const updated: structureContracts.StructurePreview = { ...now, state: "applied", changedPaths: outcome.changedPaths, evidenceRefs }
   structureStore.replacePreview(owner, updated)
   return { preview: updated, changedPaths: outcome.changedPaths, diagnostics, evidenceRefs }
 }

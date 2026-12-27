@@ -4,10 +4,18 @@ type BranchProject = { cwd: string, worktree?: string }
 
 type BranchManifest = { v: int, branchSessionId: string, parentSessionId: string, forkOrdinal: int, boundaryKind: "fork" | "rewind", sourceSnapshotDigest: string, project: BranchProject, providerOrigin: string, createdAt: int, receipt: string }
 
-type BranchResult = { ok: bool, reason: string, manifest: BranchManifest | null, branchTranscriptPath: string, manifestPath: string }
+type BranchResult = { reason: string, manifest: BranchManifest | null, branchTranscriptPath: string }
 
 function branchManifestPathFor(branchTranscriptPath: string): string {
   return `${branchTranscriptPath}.branch-manifest.json`
+}
+
+function parentOf(branchTranscriptPath: string): string uses files {
+  const text = files.read(branchManifestPathFor(branchTranscriptPath)) catch {
+    return ""
+  }
+  const parent = wirecore.text(wirecore.parse(text), "parentSessionId")
+  return uuid.validateUuid(parent) ?? ""
 }
 
 function isRecordTranscript(line: string): bool {
@@ -26,33 +34,25 @@ function isRecordTranscript(line: string): bool {
 }
 
 function refused(reason: string): BranchResult {
-  return { ok: false, reason, manifest: null, branchTranscriptPath: "", manifestPath: "" }
+  return { reason, manifest: null, branchTranscriptPath: "" }
 }
 
-function createBranchSession(sourceTranscriptPath: string, forkOrdinal: int, boundaryKind: "fork" | "rewind", cwd: string, worktree: string | null, providerOrigin: string): BranchResult uses files, shell, clock, random {
+function createBranchSession(sourceTranscriptPath: string, forkOrdinal: int, boundaryKind: "fork" | "rewind", cwd: string, worktree: string | null, providerOrigin: string, mode: permissionMode.PermissionMode | null): BranchResult uses files, shell, clock, random {
   let prefix = ""
   let total = 0
-  let first = true
-  let unsupported = false
   try {
     files.stat(sourceTranscriptPath)
     historyParts.allHistoryLines(sourceTranscriptPath, line => {
-      if (first && !isRecordTranscript(line)) {
-        unsupported = true
-        return true
-      }
-      first = false
-      const entries = transcriptDecode.decodeTranscriptBuffer(line).entries
       if (total < forkOrdinal) {
         prefix += line
       }
-      total += entries.length
+      total += transcriptDecode.entry(line) == null ? 0 : 1
       return total == forkOrdinal && forkOrdinal > 0
     })
   } catch (e) {
     return refused(`source transcript unreadable: ${e}`)
   }
-  if (first || unsupported) {
+  if (total == 0) {
     return refused(`unsupported-for-branch: ${transcriptDecode.TRANSCRIPT_FORMAT_REFUSAL}`)
   }
   if (forkOrdinal <= 0 || forkOrdinal > total) {
@@ -61,12 +61,7 @@ function createBranchSession(sourceTranscriptPath: string, forkOrdinal: int, bou
   if (prefix != "" && !prefix.endsWith("\n")) {
     prefix += "\n"
   }
-  let folded = transcriptReader.empty()
-  try {
-    folded = transcriptsFold.recall(prefix)
-  } catch (e: json.BadJson | json.Mismatch) {
-    folded = transcriptReader.empty()
-  }
+  const folded = transcriptsFold.recall(prefix)
   const digest = materialize.materializationDigest(wirecore.parse(json.stringify(folded)))
   const style = filesPath.style()
   const name = paths.basename(style, sourceTranscriptPath)
@@ -82,22 +77,28 @@ function createBranchSession(sourceTranscriptPath: string, forkOrdinal: int, bou
   boundary.set("forkOrdinal", forkOrdinal)
   boundary.set("sourceSnapshotDigest", digest)
   boundary.set("branchSessionId", branchSessionId)
-  let tail = transcriptsWriter.tailOf(branchTranscriptPath, prefix)
-  const line = transcriptsWriter.encoded(tail, boundary, clock.now())
+  const laid = `${branchTranscriptPath}.part`
   try {
-    fileStore.publishAtomicSync(branchTranscriptPath, `${prefix}${line}\n`, { mode: 0o600 })
+    fileStore.publishAtomicSync(laid, prefix, { mode: 0o600 })
+    let tail = transcriptsWriter.tailOf(laid)
+    tail.sessionId = branchSessionId
+    files.note(laid, transcriptsWriter.encoded(tail, boundary, clock.now()))
+    files.rename(laid, branchTranscriptPath)
   } catch (e) {
-    files.remove(branchTranscriptPath) catch {}
+    files.remove(laid) catch {}
     return refused(`branch write failed: ${e}`)
   }
   completeBranchSession(branchTranscriptPath)
+  if (mode != null) {
+    transcriptsWriter.kept(branchTranscriptPath, chatMode.note({ mode, chosen: true }))
+  }
   const manifest: BranchManifest = { v: 1, branchSessionId, parentSessionId, forkOrdinal, boundaryKind, sourceSnapshotDigest: digest, project: { cwd, worktree: worktree == "" ? null : worktree }, providerOrigin, createdAt: clock.now(), receipt }
   const manifestPath = branchManifestPathFor(branchTranscriptPath)
   const pretty = jsonPretty.pretty(wirecore.parse(json.stringify(manifest)))
   files.write(manifestPath, pretty) catch (e) {
     return refused(`manifest write failed: ${e}`)
   }
-  return { ok: true, reason: "", manifest, branchTranscriptPath, manifestPath }
+  return { reason: "", manifest, branchTranscriptPath }
 }
 
 function completeBranchSession(branchTranscriptPath: string): int uses files, shell, clock, random {
@@ -108,9 +109,9 @@ function completeBranchSession(branchTranscriptPath: string): int uses files, sh
   let backups: string[] = []
   let parentSessionId = ""
   historyParts.allHistoryLines(branchTranscriptPath, line => {
-    const record = entryCodec.object(wirecore.parse(line))
-    const sessionId = record == null ? null : entryCodec.string(record.get("sessionId"))
-    const payload = record == null ? null : entryCodec.object(record.get("payload"))
+    const record = jsonvalue.fieldsOf(wirecore.parse(line))
+    const sessionId = record == null ? null : jsonvalue.textOf(record.get("sessionId"))
+    const payload = record == null ? null : jsonvalue.fieldsOf(record.get("payload"))
     if (sessionId == null || payload == null) {
       return false
     }
@@ -122,15 +123,12 @@ function completeBranchSession(branchTranscriptPath: string): int uses files, sh
     if (kind != "session-meta" || metaKind == "") {
       return false
     }
-    const fields = entryCodec.object(payload.get("fields")) ?? new Map()
+    const fields = jsonvalue.fieldsOf(payload.get("fields")) ?? new Map()
     if (metaKind == "file-history-snapshot") {
-      const tracked = entryCodec.object(wirecore.at(fields.get("snapshot"), "trackedFileBackups")) ?? new Map()
-      for (const backup of tracked.values()) {
-        const file = entryCodec.string(wirecore.at(backup, "backupFileName"))
-        if (file == null || backups.includes(file)) {
-          continue
+      for (const file of transcriptsFold.copiesOf(fields.get("snapshot"))) {
+        if (!backups.includes(file)) {
+          backups.push(file)
         }
-        backups.push(file)
       }
     } else if (OWED_KINDS.includes(metaKind) && !fields.has("agentId")) {
       let entry: Map<string, json.Value> = new Map()
@@ -153,10 +151,7 @@ function completeBranchSession(branchTranscriptPath: string): int uses files, sh
   if (owed.length == 0) {
     return 0
   }
-  const text = files.notes(branchTranscriptPath) catch {
-    return 0
-  }
-  let tail = transcriptsWriter.tailOf(branchTranscriptPath, text ?? "")
+  let tail = transcriptsWriter.tailOf(branchTranscriptPath)
   for (const entry of owed) {
     let stamped = entry
     stamped.set("sessionId", branchSessionId)

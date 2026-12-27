@@ -25,8 +25,9 @@ function renderToolResultMessage(output: json.Value): string[] {
     return [wrap.plain(reason == null ? "" : reason.kind == "string" ? reason.string : json.stringify(reason))]
   }
   const events = wirecore.at(output, "events")
-  if (events != null && events.kind == "list") {
-    return [`${events.list.length} posts`]
+  const count = events != null && events.kind == "list" ? events.list.length : wirecore.number(output, "eventCount")
+  if (count >= 0) {
+    return [`${count} posts`]
   }
   const reach = wirecore.at(output, "reach")
   if (reach != null && reach.kind == "map") {

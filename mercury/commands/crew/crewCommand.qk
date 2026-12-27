@@ -10,10 +10,6 @@ function ownToolsLine(seat: seatBridge.AttachedSeat): string {
   return `  ${seat.displayName} ${ATTACH_NOTE} ${seat.displayName} sends and enforces your path deny rules on them.`
 }
 
-function livePermissions(): permissions.ToolPermissionContext {
-  return permissionDoor.toolPermissionContext()
-}
-
 function attach(rest: string[]): string uses files, shell, screen, network, clock, random, secrets {
   const kind = rest.length > 0 ? rest[0] : null
   if (kind == "codex") {
@@ -25,7 +21,7 @@ function attach(rest: string[]): string uses files, shell, screen, network, cloc
   if (kind == "opencode" || kind == "goose") {
     const named = kind == "opencode" ? "opencode" : "goose"
     const display = kind == "opencode" ? "OpenCode" : "goose"
-    const seat = seatBridge.attachExternalSeat(acpProfile.acpSeatTransport(named, display, [named, "acp"], filesCwd.getCwd(""), livePermissions), null) catch (e: seatBridge.AttachRefused) {
+    const seat = seatBridge.attachExternalSeat(acpProfile.acpSeatTransport(named, display, [named, "acp"], filesCwd.getCwd(""), permissionDoor.toolPermissionContext), null) catch (e: seatBridge.AttachRefused) {
       return `  attach refused \u{2014} ${e.message}`
     }
     return `${attachedLine(seat, "")}\n${ownToolsLine(seat)}`
@@ -37,9 +33,9 @@ function attach(rest: string[]): string uses files, shell, screen, network, cloc
     }
     const found = agyBinary.findAgy()
     if (found == null) {
-      return `  attach refused \u{2014} Google's agy is not installed. Google's install command: ${agyBinary.agyInstallCommand()}`
+      return `  attach refused \u{2014} Google's agy is not installed. Google's install command: ${vendors.agyInstallCommand()}`
     }
-    const made = antigravity.antigravitySeatTransport({ path: found.path, cwd: filesCwd.getCwd(""), model: rest.length > 1 ? rest[1] : null, thoughtLevel: rest.length > 2 ? rest[2] : null, getPermissionContext: livePermissions })
+    const made = antigravity.antigravitySeatTransport({ path: found.path, cwd: filesCwd.getCwd(""), model: rest.length > 1 ? rest[1] : null, thoughtLevel: rest.length > 2 ? rest[2] : null, getPermissionContext: permissionDoor.toolPermissionContext })
     const seat = seatBridge.attachExternalSeat(made.transport, null) catch (e: seatBridge.AttachRefused) {
       return `  attach refused \u{2014} ${e.message}`
     }
@@ -50,14 +46,6 @@ function attach(rest: string[]): string uses files, shell, screen, network, cloc
     return `${attachedLine(seat, runs)}\n${ownToolsLine(seat)}`
   }
   return `/crew attach <codex|opencode|goose> or /crew attach antigravity [model] [thinking level] \u{2014} '${kind ?? ""}' is not an attachable adapter`
-}
-
-function hex(bytes: int[]): string {
-  let out = ""
-  for (const byte of bytes) {
-    out += "0123456789abcdef"[byte >> 4] + "0123456789abcdef"[byte & 15]
-  }
-  return out
 }
 
 function send(trimmed: string): string uses files, shell, screen, network, clock, random, secrets {
@@ -71,7 +59,7 @@ function send(trimmed: string): string uses files, shell, screen, network, clock
   if (seat == null) {
     return `  no attached seat '${seatId}'`
   }
-  const receipt = dispatch.dispatchToAgent({ clientMessageId: `crew-${hex(random.bytes(6))}`, requestedAddress: { agentId: seat.agentId, seatId: seat.seatId }, requestedDisposition: "start-turn", instruction: prompt, attachments: [] }, false)
+  const receipt = dispatch.dispatchToAgent({ clientMessageId: `crew-${numerals.hex(random.bytes(6))}`, requestedAddress: { agentId: seat.agentId, seatId: seat.seatId }, requestedDisposition: "start-turn", instruction: prompt, attachments: [] }, false)
   if (receipt.state == "delivered") {
     return `  dispatched to ${seat.displayName} (${seat.seatId}) \u{2014} ${receipt.disposition ?? "started-turn"}${itemGap.GAP}${receipt.clientMessageId} (use /crew activity or /crew seats for completion)`
   }
@@ -83,7 +71,7 @@ function receiptLine(r: dispatch.DeliveryReceiptV1): string {
   const parts = r.attachmentOutcomes.length > 0 ? `${itemGap.GAP}parts ${accepted}/${r.attachmentOutcomes.length} accepted` : ""
   const disposition = r.disposition
   const reason = r.reason
-  return `${r.clientMessageId} \u{2014} ${r.state}${disposition != null ? `${itemGap.GAP}${disposition}` : ""}${parts}${reason != null && reason != "" ? `${itemGap.GAP}${reason.slice(0, 60)}` : ""}`
+  return `${r.clientMessageId} \u{2014} ${r.state}${disposition != null ? `${itemGap.GAP}${disposition}` : ""}${parts}${reason != null && reason != "" ? `${itemGap.GAP}${utf8.slice(reason, 0, 60)}` : ""}`
 }
 
 function overflowNoteOf(last: seatBridge.SeatTurnSettlement): string {
@@ -125,7 +113,7 @@ function told(args: string, text: string, mut chatting: chat.Chatting): processS
 }
 
 function directory(): string uses files, shell, clock, random, screen {
-  const snap = crewProjection.resolveCrewSnapshot()
+  const snap = crewProjection.composeCrewSnapshot()
   if (snap.members.length == 0) {
     return "the crew directory is empty \u{2014} it fills as this session and attached agents register"
   }
@@ -185,7 +173,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
       return told(args, "/crew renegotiate <seat-id>", chatting)
     }
     const seat = seatBridge.renegotiateSeat(rest[0]) catch (e: seatBridge.TransportFailed) {
-      return told(args, `  renegotiation failed \u{2014} ${`Error: ${e.message}`.slice(0, 140)}`, chatting)
+      return told(args, `  renegotiation failed \u{2014} ${utf8.slice(`Error: ${e.message}`, 0, 140)}`, chatting)
     }
     return told(args, seat != null ? `  renegotiated ${rest[0]} \u{2014} fresh capability set recorded (${seat.protocol}${itemGap.GAP}${seat.revision})` : `  no attached seat '${rest[0]}'`, chatting)
   }

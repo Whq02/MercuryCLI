@@ -1,0 +1,251 @@
+const REFUSED_CLASS = "auth"
+const WAY = "sign_in"
+const LOOK_MS = 100
+const FOLLOW_MS = 1000
+const ADDRESS_WITHIN_MS = 20000
+const TAKEN_WITHIN_MS = 40000
+const CODE_AT_MOST = 4096
+const ENDS_A_CLAUSE = [" \u{2014} ", ". ", itemGap.GAP]
+const BEGINS_A_CLAUSE = [...ENDS_A_CLAUSE, "; ", ": "]
+const NOT_A_CODE = "This is not the code from the sign-in page."
+const NOT_SAID = "Mercury did not say if it accepted the code. Try again."
+
+type Turn = { chat: string, n: int, resends: bool }
+
+type Begun = { id: string, device: string, profile: int, turns: Turn[], sign: json.Value, over: bool, good: bool, words: string }
+
+type Told = { ok: bool, id: string, sign: json.Value, ready: bool, step: int, refused: string, over: bool, good: bool, words: string }
+
+let begun: Map<int, Begun> = new Map()
+
+door function current(profile: int): Begun | null {
+  return begun.get(profile)
+}
+
+door function withId(id: string, device: string): Begun | null {
+  return begun.values().find(held => held.id == id && held.device == device)
+}
+
+door function joins(next: Begun, turn: Turn, from: machine.Conn): Begun uses files, shell, screen, network, clock, random, secrets {
+  const stands = begun.get(next.profile)
+  const same = stands != null && stands.id == next.id && !stands.over
+  const turns = same ? (stands?.turns ?? []).filter(held => held.chat != turn.chat) : []
+  const joined: Begun = { ...next, turns: turns.concat([turn]) }
+  for (const held of begun.values()) {
+    if (held.over) begun.delete(held.profile)
+  }
+  begun.set(next.profile, joined)
+  if (!same) jobs.kept(spawn follow(from, next.profile, next.id))
+  return joined
+}
+
+door function dropped(profile: int) {
+  begun.delete(profile)
+}
+
+door function moves(profile: int, id: string, sign: json.Value): Begun | null {
+  const held = begun.get(profile)
+  if (held == null || held.id != id || held.over || json.stringify(held.sign) == json.stringify(sign)) {
+    return null
+  }
+  const moved: Begun = { ...held, sign }
+  begun.set(profile, moved)
+  return moved
+}
+
+door function finishes(profile: int, id: string, good: bool, words: string): Begun | null {
+  const held = begun.get(profile)
+  if (held == null || held.id != id || held.over) {
+    return null
+  }
+  const done: Begun = { ...held, over: true, good, words }
+  begun.set(profile, done)
+  return done
+}
+
+function offeredIn(chat: string): bool {
+  return directory.signsInWith(chat) != ""
+}
+
+function withoutLogins(said: string): string {
+  const at = said.indexOf(awaySignIn.LOGINS)
+  if (at < 0) {
+    return said
+  }
+  const from = BEGINS_A_CLAUSE.map(mark => said.slice(0, at).lastIndexOf(mark)).reduce((a, b) => max(a, b), 0)
+  const to = ENDS_A_CLAUSE.map(mark => said.indexOf(mark, at)).filter(end => end >= 0).reduce((a, b) => min(a, b), said.length)
+  const kept = `${said.slice(0, from)}${said.slice(to)}`
+  return kept == "" ? said : kept
+}
+
+function asks(profile: int, device: string, step: string, fields: Map<string, json.Value>): Told uses files, shell, screen, network, clock, random, secrets {
+  const op = sessionVerbs.daemonOp("signInAway")
+  let raw = fields
+  raw.set("op", jsonvalue.text(op))
+  raw.set("step", jsonvalue.text(step))
+  raw.set("by", jsonvalue.text(`phone:${device}`))
+  const reply = chatActs.rpc(profile, op, raw)
+  const said = reply.fields
+  return {
+    ok: reply.ok, id: jsonvalue.textAt(said, "id"), sign: said.get("sign"), ready: jsonvalue.isTrue(said.get("ready")), step: jsonvalue.intOf(said.get("step")) ?? 0, refused: jsonvalue.textAt(said, "refused"),
+    over: !reply.ok || jsonvalue.isTrue(said.get("over")), good: jsonvalue.isTrue(said.get("good")), words: reply.ok ? jsonvalue.textAt(said, "words") : reply.code == awaySignIn.REFUSED ? reply.error : awaySignIn.NOT_STARTED,
+  }
+}
+
+function looks(held: Begun): Told uses files, shell, screen, network, clock, random, secrets {
+  return asks(held.profile, held.device, "look", { id: jsonvalue.text(held.id) })
+}
+
+function frame(turn: Turn, held: Begun): json.Value {
+  let out: Map<string, json.Value> = { kind: "signing", chat: turn.chat, n: turn.n, sign: null }
+  if (held.over) {
+    if (held.words != "") out.set("words", jsonvalue.text(held.words))
+    return jsonvalue.map(out)
+  }
+  out.set("sign", held.sign)
+  return jsonvalue.map(out)
+}
+
+function tell(held: Begun) uses files, shell {
+  for (const reader of machine.readersOfSignIns(held.device)) {
+    for (const turn of held.turns) machine.tell(reader, frame(turn, held))
+  }
+}
+
+function replaces(from: machine.Conn, profile: int, chat: string, id: string) uses files, shell {
+  const held = current(profile)
+  if (held == null || held.over || held.id == id) {
+    return
+  }
+  dropped(profile)
+  tell({ ...held, turns: held.turns.filter(turn => held.device != from.device || turn.chat != chat), over: true, words: awaySignIn.OVER })
+}
+
+function tellsAgain(from: machine.Conn, chat: string) uses files, shell {
+  if (!machine.readsSignIns(from.id)) {
+    return
+  }
+  const held = current(chatWatch.chatNameOf(chat)?.profile ?? 0)
+  if (held == null || held.device != from.device) {
+    return
+  }
+  for (const turn of held.turns) {
+    if (turn.chat == chat || turn.chat.startsWith(`${chat}${directory.MATE}`)) machine.tell(from.id, frame(turn, held))
+  }
+}
+
+function goesOn(from: machine.Conn, turn: Turn) uses files, shell, screen, network, clock, random, secrets {
+  chatWatch.readFromItsTranscript(turn.chat)
+  const refused = chatWatch.refusedTurn(turn.chat)
+  const content = refused?.prompt ?? null
+  if (!turn.resends || content == null || refused?.n != turn.n) {
+    return
+  }
+  const origin: json.Value = { kind: "map", map: { kind: jsonvalue.text("phone"), device: jsonvalue.text(from.device) } }
+  chatActs.sayAct(from, uuid.randomUUID(), turn.chat, { kind: "map", map: { type: jsonvalue.text("prompt"), id: jsonvalue.text(uuid.randomUUID()), content, sent_at: jsonvalue.text(dates.format(clock.now()) ?? ""), origin } })
+}
+
+function settles(from: machine.Conn, held: Begun, told: Told) uses files, shell, screen, network, clock, random, secrets {
+  const done = finishes(held.profile, held.id, told.good, told.words)
+  if (done == null) {
+    return
+  }
+  if (done.good) {
+    for (const turn of done.turns) goesOn(from, turn)
+  }
+  tell(done)
+}
+
+function shows(held: Begun, told: Told) uses files, shell {
+  const moved = told.ready ? moves(held.profile, held.id, told.sign) : null
+  if (moved == null) {
+    return
+  }
+  tell(moved)
+}
+
+function follow(from: machine.Conn, profile: int, id: string): int uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    pace.beat(FOLLOW_MS, "the person signs in on the provider's page")
+    const held = current(profile)
+    if (held == null || held.id != id || held.over) {
+      return 0
+    }
+    const told = looks(held)
+    if (told.over) {
+      settles(from, held, told)
+      return 0
+    }
+    shows(held, told)
+  }
+  return 0
+}
+
+type Refused = { turn: Turn, at: int }
+
+function refusedIn(chat: string, place: directory.Place): Refused | null uses files, shell, screen, network, clock, random, secrets {
+  const paused = directory.waitsForSignInSince(chat)
+  if (paused != null) {
+    return { turn: { chat, n: 0, resends: false }, at: paused }
+  }
+  chatWatch.readFromItsTranscript(chat)
+  const refused = chatWatch.refusedTurn(chat)
+  return refused == null ? null : { turn: { chat, n: refused.n, resends: refused.prompt != null && pauseCarry.read(place.transcript, crew.LEAD) == null }, at: refused.at }
+}
+
+function signInAct(from: machine.Conn, op: string, chat: string, way: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = chatWatch.chatNameOf(chat)
+  const place = directory.watched(chat)
+  if (name == null || place == null) {
+    chatActs.receipt(from, op, chatActs.refused("no_such_chat"))
+    return
+  }
+  const refused = refusedIn(chat, place)
+  if (refused == null) {
+    chatActs.receipt(from, op, chatControls.done())
+    return
+  }
+  const turn = refused.turn
+  let told = asks(name.profile, from.device, "begin", { login: jsonvalue.text(directory.signsInWith(chat)), way: jsonvalue.text(way), since: jsonvalue.number(refused.at) })
+  if (told.good) {
+    goesOn(from, turn)
+    machine.tell(from.id, frame(turn, { id: "", device: from.device, profile: name.profile, turns: [turn], sign: null, over: true, good: true, words: "" }))
+    chatActs.receipt(from, op, chatControls.done())
+    return
+  }
+  if (told.ok) replaces(from, name.profile, chat, told.id)
+  const until = clock.awake() + ADDRESS_WITHIN_MS
+  while (told.ok && !told.over && !told.ready && clock.awake() < until) {
+    pace.beat(LOOK_MS, "the sign-in begins")
+    told = asks(name.profile, from.device, "look", { id: jsonvalue.text(told.id) })
+  }
+  if (told.over || !told.ready) {
+    chatActs.receipt(from, op, chatControls.notDone(told.words == "" ? awaySignIn.NOT_STARTED : told.words))
+    return
+  }
+  tell(joins({ id: told.id, device: from.device, profile: name.profile, turns: [], sign: told.sign, over: false, good: false, words: "" }, turn, from))
+  chatActs.receipt(from, op, chatControls.done())
+}
+
+function codeAct(from: machine.Conn, op: string, id: string, code: string) uses files, shell, screen, network, clock, random, secrets {
+  const held = withId(id, from.device)
+  if (held == null || held.over) {
+    chatActs.receipt(from, op, chatControls.notDone(awaySignIn.OVER))
+    return
+  }
+  if (code.length > CODE_AT_MOST) {
+    chatActs.receipt(from, op, chatControls.notDone(NOT_A_CODE))
+    return
+  }
+  let told = asks(held.profile, held.device, "code", { id: jsonvalue.text(id), code: jsonvalue.text(code.trim()) })
+  const step = told.step
+  const until = clock.awake() + TAKEN_WITHIN_MS
+  while (!told.over && (!told.ready || told.step <= step) && clock.awake() < until) {
+    pace.beat(LOOK_MS, "the provider reads the code")
+    told = looks(held)
+  }
+  if (told.over) settles(from, held, told)
+  else shows(held, told)
+  const refused = told.over ? told.words : told.step > step ? told.refused : NOT_SAID
+  chatActs.receipt(from, op, refused == "" ? chatControls.done() : chatControls.notDone(refused))
+}

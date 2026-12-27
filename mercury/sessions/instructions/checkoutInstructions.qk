@@ -1,11 +1,3 @@
-function checkoutIsTheSentCommit(): bool {
-  return relayArm.armedRelay() != null
-}
-
-function checkoutInstructionsHeld(): bool uses files, shell {
-  return trust.untrustedWorkspaceHeadless() && !checkoutIsTheSentCommit()
-}
-
-function checkoutInstructionsOn(source: settingSources.SettingSource): bool uses files, shell {
-  return checkoutIsTheSentCommit() ? settingSources.getLaunchSettingSources().includes(source) : settingSources.isSettingSourceEnabled(source)
+function checkoutInstructionsOn(source: settingSources.SettingSource): bool {
+  return settingSources.getLaunchSettingSources().includes(source)
 }

@@ -1,0 +1,260 @@
+const HOLD_MS = 400
+const NEVER_LAPSES = 9007199254740991
+const READ_WITHIN_MS = 2500
+const MOST_HEARD = 240
+
+type ResetKind = "full" | "fable" | "session" | "week" | "part"
+
+type PlanReset = { id: string, kind: ResetKind, eases: string[], left: int, usable: bool, untilMs?: int, stands?: string, sharesWeek?: bool }
+
+type Reached = { claim: string, name: string, endsAtMs?: int }
+
+type ResetGroup = { kind: ResetKind, left: int, untilMs?: int, several: bool }
+
+type KeyPlace = "first" | "last" | "none"
+
+type Outcome = { state: "used" | "kept" | "unsure", words: string }
+
+type Question = { family: string, reset: PlanReset, askedAtMs: int, stage: "asked" | "given" | "using" | "unsure" | "told", requestId: string, tries: int, words: string, used: bool }
+
+cache(8) let held: Map<string, PlanReset[]> = new Map()
+let question: Question | null = null
+
+door function holds(family: string): PlanReset[] {
+  return held.get(family) ?? []
+}
+
+door function noted(family: string, resets: PlanReset[]) {
+  held.set(family, resets)
+}
+
+function against(resets: PlanReset[], reached: Reached[], fableUsed: bool): PlanReset[] {
+  return resets.map(reset => {
+    const shares = reset.kind == "fable" && fableUsed
+    const stands = reached.find(limit => !reset.eases.includes(limit.claim) && !(shares && limit.claim == "seven_day"))
+    return { ...reset, stands: stands?.name, sharesWeek: shares && reached.some(limit => limit.claim == "seven_day") }
+  })
+}
+
+function live(resets: PlanReset[], now: int): PlanReset[] {
+  return resets.filter(reset => reset.left > 0 && (reset.untilMs ?? NEVER_LAPSES) > now).sorted((a, b) => (a.untilMs ?? NEVER_LAPSES) - (b.untilMs ?? NEVER_LAPSES))
+}
+
+function next(resets: PlanReset[], now: int): PlanReset | null {
+  return live(resets, now).find(reset => reset.usable && reset.stands == null)
+}
+
+function useless(resets: PlanReset[], now: int): PlanReset | null {
+  return live(resets, now).find(reset => reset.usable && reset.stands != null)
+}
+
+function groups(resets: PlanReset[], now: int): ResetGroup[] {
+  let out: ResetGroup[] = []
+  for (const reset of live(resets, now)) {
+    const at = out.findIndex(group => group.kind == reset.kind)
+    if (at < 0) {
+      out.push({ kind: reset.kind, left: reset.left, untilMs: reset.untilMs, several: false })
+    } else {
+      out[at].left += reset.left
+      out[at].several = out[at].several || out[at].untilMs != reset.untilMs
+    }
+  }
+  return out
+}
+
+function nameOf(kind: ResetKind): string {
+  switch (kind) {
+    case "fable":
+      return "Fable reset"
+    case "session":
+      return "session reset"
+    case "week":
+      return "weekly reset"
+    case "full", "part":
+      return "limit reset"
+  }
+}
+
+function givesBack(reset: PlanReset): string {
+  switch (reset.kind) {
+    case "full":
+      return " Every window goes back to 0%"
+    case "fable":
+      return reset.sharesWeek == true ? " The week gets back what Fable used" : reset.eases.includes("five_hour") ? " The session and Fable's week go back to 0%" : " Fable's week goes back to 0%"
+    case "session":
+      return " The session goes back to 0%"
+    case "week":
+      return " The week goes back to 0%"
+    case "part":
+      return ""
+  }
+}
+
+function groupWords(group: ResetGroup, between: string, until: string): string {
+  const tail = until == "" ? "" : group.several ? `${between}the first until ${until}` : ` until ${until}`
+  return `${group.left} ${nameOf(group.kind)}${group.left == 1 ? "" : "s"} left${tail}`
+}
+
+function offered(resets: PlanReset[], now: int): ResetGroup | null {
+  const reset = next(resets, now)
+  return reset == null ? null : groups(resets, now).find(group => group.kind == reset.kind)
+}
+
+function oneOf(group: ResetGroup): string {
+  return group.left == 1 ? "it" : "one"
+}
+
+function atLimit(resets: PlanReset[], carried: bool, now: int): string | null uses files, shell {
+  const group = carried ? null : offered(resets, now)
+  return group == null ? null : `${groupWords(group, itemGap.GAP, chatTime(group, now))}${itemGap.GAP}/usage to use ${oneOf(group)}`
+}
+
+function chatTime(group: ResetGroup, now: int): string uses files, shell {
+  return group.untilMs == null ? "" : textFormat.formatResetTime(group.untilMs / 1000, now) ?? ""
+}
+
+function atRunLimit(resets: PlanReset[], now: int): string[] uses files, shell {
+  const group = offered(resets, now)
+  return group == null ? [] : [`${groupWords(group, ", ", chatTime(group, now))}. To use ${oneOf(group)}, open /usage in Mercury.`]
+}
+
+function rowWords(family: string, resets: PlanReset[], place: KeyPlace, now: int, stamp: ((ms: int) => string)): string | null {
+  const held = groups(resets, now).map(group => groupWords(group, itemGap.GAP, group.untilMs == null ? "" : stamp(group.untilMs))).join(itemGap.GAP)
+  const group = place == "none" ? null : offered(resets, now)
+  const key = group == null ? "" : KeyboardShortcutHint.KeyboardShortcutHint("u", `use ${oneOf(group)}`, false)
+  const used = place != "none" && asked(family)?.used == true ? "reset used" : ""
+  const row = (place == "first" ? [used, key, held] : [used, held, key]).filter(part => part != "").join(itemGap.GAP)
+  return row == "" ? null : row
+}
+
+function askingWords(): string | null {
+  const asks = open()
+  if (asks == null || asks.used) {
+    return null
+  }
+  const name = nameOf(asks.reset.kind)
+  switch (asks.stage) {
+    case "asked":
+      return `Use the ${name} now?${givesBack(asks.reset)}${itemGap.GAP}${KeyboardShortcutHint.KeyboardShortcutHint("y", "yes", false)}${itemGap.GAP}${KeyboardShortcutHint.KeyboardShortcutHint("n", "no", false)}`
+    case "given", "using":
+      return `using the ${name}\u{2026}`
+    case "unsure":
+      return `${asks.words}${itemGap.GAP}${KeyboardShortcutHint.KeyboardShortcutHint("u", "try again", false)}`
+    case "told":
+      return asks.words
+  }
+}
+
+door function asked(family: string): Question | null {
+  return question?.family == family ? question : null
+}
+
+door function refuse(family: string, reset: PlanReset, now: int) {
+  if (question == null || question.stage == "asked" || question.stage == "told") {
+    question = { family, reset, askedAtMs: now, stage: "told", requestId: "", tries: 0, words: `not used${itemGap.GAP}a ${nameOf(reset.kind)} does not clear ${reset.stands ?? ""}`, used: false }
+  }
+}
+
+door function ask(family: string, reset: PlanReset, now: int) {
+  if (question != null && question.family == family && question.stage == "unsure") {
+    question = { ...question, stage: "asked", askedAtMs: now }
+    return
+  }
+  if (question != null && question.stage != "asked" && question.stage != "told") {
+    return
+  }
+  question = { family, reset, askedAtMs: now, stage: "asked", requestId: "", tries: 0, words: "", used: false }
+}
+
+door function open(): Question | null {
+  return question
+}
+
+door function refused() {
+  if (question == null || (question.stage != "asked" && question.stage != "told")) {
+    return
+  }
+  question = question.requestId == "" || question.stage == "told" ? null : { ...question, stage: "unsure" }
+}
+
+door function agreed(now: int): bool {
+  if (question == null || question.stage != "asked" || now - question.askedAtMs < HOLD_MS) {
+    return false
+  }
+  question = { ...question, stage: "given" }
+  return true
+}
+
+door function due(id: string): Question | null {
+  if (question == null || question.stage != "given") {
+    return null
+  }
+  question = { ...question, stage: "using", requestId: question.requestId == "" ? id : question.requestId, tries: question.tries + 1 }
+  return question
+}
+
+door function settled(outcome: Outcome) {
+  if (question == null) {
+    return
+  }
+  question = { ...question, stage: outcome.state == "unsure" ? "unsure" : "told", words: outcome.words, used: outcome.state == "used" }
+}
+
+function outcome(family: string, answer: "used" | "already" | "kept", tries: int, why: string): Outcome {
+  if (answer == "used" || (answer == "already" && tries > 1)) {
+    return { state: "used", words: "" }
+  }
+  return { state: "kept", words: `not used${itemGap.GAP}${answer == "already" ? `${routeLaw.providerDisplayName(family)} says it is used already` : why}` }
+}
+
+function unsure(family: string): Outcome {
+  return { state: "unsure", words: `${routeLaw.providerDisplayName(family)} did not say if the reset is used. A second try never uses two` }
+}
+
+function heard(family: string, status: int, body: string): Outcome {
+  const said = saidIn(body)
+  return { state: "unsure", words: [`${routeLaw.providerDisplayName(family)} says: ${said == "" ? "no words" : said}`, status == 200 ? "" : `HTTP ${status}`].filter(part => part != "").join(itemGap.GAP) }
+}
+
+function saidIn(body: string): string {
+  const value = wirecore.parse(body)
+  const error = wirecore.at(value, "error")
+  for (const words of [wirecore.text(error, "message"), wirecore.text(value, "error"), wirecore.text(value, "message"), wirecore.text(value, "detail"), [wirecore.text(value, "result"), wirecore.text(value, "code"), wirecore.text(value, "reason")].filter(part => part != "").join(", ")]) {
+    if (words != "") {
+      return words
+    }
+  }
+  return wrap.clip(body.split("\n").map(line => line.trim()).filter(line => line != "").join(" "), MOST_HEARD, "\u{2026}")
+}
+
+function remaining(due: Question): int {
+  let left = 0
+  for (const reset of holds(due.family)) {
+    left += reset.id == due.reset.id ? reset.left : 0
+  }
+  return left
+}
+
+function spend(due: Question): Outcome uses files, shell, screen, network, clock, random, secrets {
+  let told = due.family == "anthropic" ? anthropicResets.spend(due, clock.now()) : openaiResets.spend(due, clock.now())
+  if (told.state == "unsure") {
+    readAgain(due.family)
+    if (remaining(due) < due.reset.left) {
+      told = { state: "used", words: "" }
+    }
+  }
+  if (told.state == "used") {
+    signInLedger.recordReset(due.family)
+  }
+  return told
+}
+
+function readAgain(family: string) uses files, shell, screen, network, clock, random, secrets {
+  if (family == "openai") {
+    openaiUsageState.refreshOpenaiUsage("operator")
+    return
+  }
+  anthropicUsageState.readAgain()
+  anthropicUsageState.refreshAnthropicUsage("operator")
+  anthropicResets.refresh(true, clock.now())
+}

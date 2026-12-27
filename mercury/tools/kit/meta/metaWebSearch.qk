@@ -25,10 +25,6 @@ function viaLine(via: SearchBackendId, tier: SearchTier): string {
   return `via ${searchBackendLabel(via)} (${tier})`
 }
 
-function viaChip(via: SearchBackendId, tier: SearchTier): string {
-  return viaLine(via, tier)
-}
-
 function getToolUseSummary(query: string | null): string | null {
   if (query == null || query == "") {
     return null

@@ -2,11 +2,10 @@ type Kept = {
   record: string,
   setting: string,
   status: int,
-  last: string,
   effort: string,
 }
 
-type Tail = { asksClear: bool, ordinal: string, parent: string, source: string, turnId: string, setting: string, line: string, sessionId: string }
+type Tail = { asksClear: bool, ordinal: string, parent: string, source: string, turnId: string, setting: string, line: string, sessionId: string, place: chatPlace.Place | null }
 
 type TailAt = { at: string, tail: Tail }
 
@@ -14,20 +13,53 @@ let tails: Map<string, TailAt> = new Map()
 
 let unlanded: Map<string, string[]> = new Map()
 
+const RESULT_BLOCK = "{\"kind\":\"tool-result\",\"callId\":\""
+const ROW_ID = "{\"schemaVersion\":1,\"recordId\":\""
+const NO_USAGE = "\"noUsage\":true"
+const ASKS_CLEAR = "\"asksClear\":true"
+
+type AskLook = { identity: string, end: int, seen: bool }
+
+cache(8) let askLooks: Map<string, AskLook> = new Map()
+
+door function askLookOf(record: string): AskLook | null {
+  return askLooks.get(record)
+}
+
+door function keepAskLook(record: string, look: AskLook) {
+  askLooks.set(record, look)
+}
+
 function keep(record: string, line: string, fold?: foldResult.FoldResult): bool uses files, shell, screen, clock, random {
-  const receipt = fault(record, line, fold)
+  return keepIn(record, oneAtATime.joined(record), line, fold)
+}
+
+door function begin(record: string, line: string): int uses files, shell, screen, clock, random {
+  return jobs.kept(spawn keepIn(record, oneAtATime.joined(record), line))
+}
+
+door function stands(token: int): bool uses files, shell, screen, clock, random {
+  const job: Job<bool> | null = jobs.taken(token)
+  return job == null || await job catch (e: Fault) {
+    chat.say(`${e.what} at ${e.at}`)
+    return false
+  }
+}
+
+function keepIn(record: string, place: int, line: string, fold?: foldResult.FoldResult): bool uses files, shell, screen, clock, random {
+  const receipt = fault(record, place, line, fold)
   if (receipt.fault != "") {
     const sentence = storeHealth.describeTranscriptStoreFailure(record, receipt.fault)
     storeHealth.setStoreHealth({ failing: true, sentence })
     chat.say(sentence)
-    return receipt.held && partOfTurn(line)
+    return receipt.held && line.split("\n").some(partOfTurn)
   }
   storeHealth.setStoreHealth({ failing: false, sentence: null })
   return true
 }
 
 function kept(record: string, line: string): bool uses files, shell, clock, random {
-  return fault(record, line).fault == ""
+  return fault(record, oneAtATime.joined(record), line).fault == ""
 }
 
 function partOfTurn(note: string): bool {
@@ -35,27 +67,7 @@ function partOfTurn(note: string): bool {
 }
 
 function appendOnly(note: string): bool {
-  return partOfTurn(note) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"begin",`) || note.startsWith(`{"kind":"spend",`)
-}
-
-let writers: Map<string, int[]> = new Map()
-
-door function claimWriter(record: string): int {
-  let waiting = writers.get(record)
-  if (waiting == null) {
-    writers.set(record, [])
-    return 0
-  }
-  const ticket = jobs.signal()
-  waiting.push(ticket)
-  writers.set(record, waiting)
-  return ticket
-}
-
-door function releaseWriter(record: string) {
-  const waiting = writers.get(record) ?? []
-  writers.delete(record)
-  for (const ticket of waiting) jobs.wake(ticket)
+  return partOfTurn(note) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"fileUndo",`) || note.startsWith(`{"kind":"mode",`) || note.startsWith(`{"kind":"grants",`) || note.startsWith(`{"kind":"tabs",`) || note.startsWith(`{"kind":"begin",`) || note.startsWith(`{"kind":"spend",`)
 }
 
 door function takeTail(record: string): TailAt | null {
@@ -88,49 +100,42 @@ door function landedRows(record: string) {
   unlanded.delete(record)
 }
 
-type StandingText = { text: string, fault: string }
-
-function standingText(record: string): StandingText uses files {
-  const had = files.notes(record) catch {
-    files.NotFound => return { text: "", fault: "no such file or directory" }
-    files.Denied => return readOnlyText(record)
+function unreadable(record: string): string uses files {
+  if (heldRecords.heldOf(record) != null) {
+    return ""
   }
-  return { text: (had ?? "") + heldText(record), fault: "" }
-}
-
-function readOnlyText(record: string): StandingText uses files {
-  const view = files.notesFrom(record, 0) catch {
-    files.NotFound => return { text: "", fault: "no such file or directory" }
-    files.Denied => return { text: "", fault: "permission denied" }
+  try {
+    files.stat(record)
+    files.part(record, 0, 1)
+  } catch (e: files.NotFound) {
+    files.stat(paths.dirname(filesPath.style(), record)) catch {
+      return "no such file or directory"
+    }
+    return ""
+  } catch (e: files.Denied) {
+    return "permission denied"
   }
-  return { text: view.text + heldText(record), fault: "" }
-}
-
-function heldText(record: string): string {
-  return heldRows(record).map(row => `${row}\n`).join("")
+  return ""
 }
 
 function retryHeld(record: string): int uses files, clock {
   let streak = 1
   while (heldRows(record).length > 0 && !processState.isSessionPersistenceDisabled()) {
     clock.sleep(Math.min(100 * 2 ** Math.min(streak, 6), 5000))
-    let ticket = claimWriter(record)
-    while (ticket != 0) {
-      clock.wait(ticket, clock.NO_DEADLINE)
-      ticket = claimWriter(record)
-    }
-    try {
-      const rows = heldRows(record)
-      if (rows.length > 0 && landed(record, rows)) {
-        landedRows(record)
-        storeHealth.setStoreHealth({ failing: false, sentence: null })
-      }
-    } finally {
-      releaseWriter(record)
-    }
+    oneAtATime.inOrder(record, () => landHeld(record))
     streak += 1
   }
   return 0
+}
+
+function landHeld(record: string): bool uses files, clock {
+  const rows = heldRows(record)
+  if (rows.length == 0 || !landed(record, rows)) {
+    return false
+  }
+  landedRows(record)
+  storeHealth.setStoreHealth({ failing: false, sentence: null })
+  return true
 }
 
 function landed(record: string, rows: string[]): bool uses files, clock {
@@ -141,26 +146,16 @@ function landed(record: string, rows: string[]): bool uses files, clock {
   return true
 }
 
-function fault(record: string, line: string, fold?: foldResult.FoldResult): AppendReceipt uses files, shell, clock, random {
-  if (processState.isSessionPersistenceDisabled() || retentionSweep.transcriptWritingOff()) return unheld(heldNotes(record, line, fold))
-  let ticket = claimWriter(record)
-  while (ticket != 0) {
-    clock.wait(ticket, clock.NO_DEADLINE)
-    ticket = claimWriter(record)
-  }
-  try {
-    return writeNotes(record, line, fold)
-  } finally {
-    releaseWriter(record)
-  }
+function fault(record: string, place: int, line: string, fold?: foldResult.FoldResult): AppendReceipt uses files, shell, clock, random {
+  return oneAtATime.reached(record, place, () => processState.isSessionPersistenceDisabled() || retentionSweep.transcriptWritingOff() ? unheld(heldNotes(record, line, fold)) : writeNotes(record, line, fold))
 }
 
 function heldNotes(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
   for (const note of line.split("\n")) {
     if (note == "") continue
-    const text = heldRecords.textOf(record)
-    let tail = tailOf(record, text)
-    const written = recordsOf(tail, text, note, fold) catch {
+    heldRecords.textOf(record)
+    let tail = tailOf(record)
+    const written = recordsOf(tail, record, note, fold) catch {
       return "the record is damaged"
     }
     heldRecords.append(record, written)
@@ -176,19 +171,15 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
   const priorTail = takeTail(record)
   const held = part || closing || fold != null ? priorTail : null
   const current = held != null && held.at == standing(record) ? held.tail : null
+  const fault = current == null ? unreadable(record) : ""
+  if (fault != "") {
+    return unheld(fault)
+  }
   if ((part && (current != null || multiple)) || (closing && current != null && current.asksClear)) {
-    let prior = ""
-    if (current == null) {
-      const previous = standingText(record)
-      if (previous.fault != "") {
-        return unheld(previous.fault)
-      }
-      prior = previous.text
-    }
-    let tail = current ?? tailOf(record, prior)
+    let tail = current ?? tailOf(record)
     let written: string[] = []
     for (const note of notes) {
-      const rows = recordsOf(tail, "", note) catch {
+      const rows = recordsOf(tail, null, note) catch {
         return unheld("the record is damaged")
       }
       written = written.concat(rows)
@@ -199,22 +190,18 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
       return receipt
     }
   }
-  const had = standingText(record)
-  if (had.fault != "") {
-    return unheld(had.fault)
-  }
-  let text = had.text
-  let tail = current ?? tailOf(record, text)
+  let tail = current ?? tailOf(record)
   let first = true
   for (const note of notes) {
     if (note == "") {
       continue
     }
     if (!first) {
-      tail = tailOf(record, text)
+      tail = tailOf(record)
     }
     first = false
-    const written = recordsOf(tail, text, note, fold) catch {
+    const prepared = preparing(record, fold)
+    const written = recordsOf(tail, record, note, prepared) catch {
       return unheld("the record is damaged")
     }
     let batch: string[] = []
@@ -228,17 +215,17 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
         if (before.fault != "") {
           return before
         }
-        text += batch.map(row => `${row}\n`).join("")
         batch = []
         let after: string[] = []
         while (at + after.length < written.length && sealPart.isFoldBoundary(written[at + after.length]) == null) {
           after.push(written[at + after.length])
         }
-        const sealed = sealPart.sealHistoryPart(record, text, each, after, boundary, fold?.preparedSeal) catch (e) {
-          return unheld(e.message)
+        const sealed = sealPart.sealHistoryPart(record, each, after, boundary, prepared?.preparedSeal) catch {
+          files.NotFound => return unheld("permission denied")
+          files.Denied => return unheld("permission denied")
+          e => return unheld(e.message)
         }
-        if (sealed != null) {
-          text = sealed
+        if (sealed) {
           at += after.length
           continue
         }
@@ -248,9 +235,6 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
     const receipt = appended(record, batch, part || closing)
     if (receipt.fault != "") {
       return receipt
-    }
-    if (multiple && batch.length > 0) {
-      text += batch.join("\n") + "\n"
     }
     keepTail(record, receipt.at, tail)
   }
@@ -292,81 +276,150 @@ function queued(record: string, rows: string[], fault: string): AppendReceipt us
   return { fault, held: heldRows(record).length > 0, at: "" }
 }
 
-function migrated(record: string, notes: string): string | null uses files, shell, screen, clock, random {
+function migrated(record: string): bool uses files, shell, screen, clock, random {
   const kept = aside(record, "notes") catch (e) {
     chat.say("cannot open the record")
-    return null
+    return false
   }
-  if (!keep(record, notes)) {
-    return null
+  try {
+    for (const note of recordLines.over(kept, 0, recordLines.finished(kept))) {
+      if (!keep(record, note.text)) {
+        return false
+      }
+    }
+  } catch {
+    chat.say("cannot open the record")
+    return false
   }
   chat.say(`The record ${record} was written in an older form; it is rewritten as today's session records, and the old one is kept as ${kept}.`)
-  const again = files.notes(record) catch {
+  files.notesFrom(record, recordLines.finished(record)) catch {
     chat.say("cannot open the record")
-    return null
+    return false
   }
-  return again
+  return true
 }
 
-function tailOf(record: string, text: string): Tail uses files, shell, random {
-  let tail: Tail = { asksClear: !text.includes("\"metaKind\":\"ask\""), ordinal: "", parent: "", source: "", turnId: "", setting: "", line: "", sessionId: transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId() }
-  let parentFound = false
-  let sourceFound = false
-  let turnFound = false
-  const lines = text.split("\n")
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if (lines[i] == "") {
-      continue
-    }
-    const parsed = json.parse(lines[i]) catch {
-      continue
-    }
-    const rec = entryCodec.object(parsed)
-    if (rec == null || !transcriptDecode.validLine(lines[i], parsed)) {
-      continue
-    }
-    if (tail.ordinal == "") {
-      tail.ordinal = entryCodec.str(rec.get("creationOrdinal"))
-    }
-    const payload = entryCodec.object(rec.get("payload")) ?? new Map()
-    const kind = entryCodec.str(payload.get("kind"))
-    const meta = entryCodec.str(payload.get("metaKind"))
-    const fields = entryCodec.object(payload.get("fields")) ?? new Map()
-    if (!parentFound && kind == "session-meta" && meta == "clear") {
-      parentFound = true
-    }
-    if (!parentFound && (kind == "input" || kind == "output" || kind == "attachment" || kind == "notice" || kind == "boundary")) {
-      tail.parent = entryCodec.str(rec.get("recordId"))
-      parentFound = true
-    }
-    if (!sourceFound && kind == "output") {
-      tail.source = entryCodec.str(rec.get("recordId"))
-      sourceFound = true
-    }
-    if (!turnFound && kind == "session-meta" && (meta == "turn-start" || meta == "turn-end")) {
-      turnFound = true
-      const own = entryCodec.object(fields.get("quicksilver"))
-      if (meta == "turn-start") {
-        tail.turnId = entryCodec.str(fields.get("turnId"))
-        if (own != null) {
-          tail.line = entryCodec.str(own.get("line"))
-        }
+function askSeen(record: string): bool uses files, clock {
+  if (heldRows(record).some(row => row.includes(leanRow.ASK_MARK))) {
+    return true
+  }
+  const identity = resumeSnapshot.identityOf(record) catch {
+    return false
+  }
+  const had = askLookOf(record)
+  const known = had?.identity == identity ? had : null
+  if (known?.seen == true) {
+    return true
+  }
+  let end = known?.end ?? 0
+  let seen = false
+  try {
+    const size = recordLines.size(record)
+    for (const line of known == null ? recordLines.backwards(record, 0, size) : recordLines.over(record, end, size)) {
+      end = max(end, line.end)
+      seen = line.text.includes(leanRow.ASK_MARK)
+      if (seen || known == null && saysAsksClear(line.text)) {
+        break
       }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return seen
+  }
+  keepAskLook(record, { identity, end, seen })
+  return seen
+}
+
+const MOST_DIGITS = 15
+
+type TailLook = { tail: Tail, parent: bool, source: bool, turn: bool }
+
+function wanted(look: TailLook, raw: string): bool {
+  if (look.tail.ordinal == "") {
+    return true
+  }
+  const told = transcriptDecode.head(raw)
+  if (told.kind == "input" || told.kind == "attachment" || told.kind == "notice" || told.kind == "boundary") {
+    return !look.parent
+  }
+  if (told.kind == "output") {
+    return !look.parent || !look.source
+  }
+  if (told.kind == "session-meta") {
+    return told.named == "clear" ? !look.parent : (told.named == "turn-start" || told.named == "turn-end") && (!look.turn || look.tail.setting == "")
+  }
+  return told.kind == ""
+}
+
+function tailLine(mut look: TailLook, raw: string): bool {
+  if (raw == "" || !wanted(look, raw)) {
+    return false
+  }
+  const parsed = json.parse(raw) catch {
+    return false
+  }
+  const rec = jsonvalue.fieldsOf(parsed)
+  if (rec == null || !transcriptDecode.validLine(raw, parsed)) {
+    return false
+  }
+  const number = entryCodec.str(rec.get("creationOrdinal"))
+  if (look.tail.ordinal == "" && ordinal.isOrdinal(number) && number.length <= MOST_DIGITS) {
+    look.tail.ordinal = number
+  }
+  const payload = jsonvalue.fieldsOf(rec.get("payload")) ?? new Map()
+  const kind = entryCodec.str(payload.get("kind"))
+  const meta = entryCodec.str(payload.get("metaKind"))
+  const fields = jsonvalue.fieldsOf(payload.get("fields")) ?? new Map()
+  if (!look.parent && kind == "session-meta" && meta == "clear") {
+    look.parent = true
+  }
+  if (!look.parent && (kind == "input" || kind == "output" || kind == "attachment" || kind == "notice" || kind == "boundary")) {
+    look.tail.parent = entryCodec.str(rec.get("recordId"))
+    look.tail.place = chatPlace.stampedOn(parsed)
+    look.parent = true
+  }
+  if (!look.source && kind == "output") {
+    look.tail.source = entryCodec.str(rec.get("recordId"))
+    look.source = true
+  }
+  if (!look.turn && kind == "session-meta" && (meta == "turn-start" || meta == "turn-end")) {
+    look.turn = true
+    const own = jsonvalue.fieldsOf(fields.get("quicksilver"))
+    if (meta == "turn-start") {
+      look.tail.turnId = entryCodec.str(fields.get("turnId"))
       if (own != null) {
-        tail.setting = entryCodec.str(own.get("setting"))
+        look.tail.line = entryCodec.str(own.get("line"))
       }
     }
-    if (tail.setting == "" && kind == "session-meta" && meta == "turn-start") {
-      const own = entryCodec.object(fields.get("quicksilver"))
-      if (own != null) {
-        tail.setting = entryCodec.str(own.get("setting"))
-      }
-    }
-    if (tail.ordinal != "" && parentFound && sourceFound && turnFound && tail.setting != "") {
-      break
+    if (own != null) {
+      look.tail.setting = entryCodec.str(own.get("setting"))
     }
   }
-  return tail
+  if (look.tail.setting == "" && kind == "session-meta" && meta == "turn-start") {
+    const own = jsonvalue.fieldsOf(fields.get("quicksilver"))
+    if (own != null) {
+      look.tail.setting = entryCodec.str(own.get("setting"))
+    }
+  }
+  return look.tail.ordinal != "" && look.parent && look.source && look.turn && look.tail.setting != ""
+}
+
+function tailOf(record: string): Tail uses files, shell, random, clock {
+  let look: TailLook = { tail: { asksClear: !askSeen(record), ordinal: "", parent: "", source: "", turnId: "", setting: "", line: "", sessionId: transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId(), place: null }, parent: false, source: false, turn: false }
+  for (const row of heldRows(record).reverse()) {
+    if (tailLine(look, row)) {
+      return look.tail
+    }
+  }
+  try {
+    for (const line of recordLines.backwards(record, 0, recordLines.size(record))) {
+      if (tailLine(look, line.text)) {
+        break
+      }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return look.tail
+  }
+  return look.tail
 }
 
 function modelOf(setting: string): string {
@@ -381,7 +434,7 @@ function modelOf(setting: string): string {
 }
 
 function stringified(record: Map<string, json.Value>): string {
-  const raw = json.stringify(entryCodec.value(record))
+  const raw = json.stringify(jsonvalue.map(record))
   const prefix = record.has("annotations") ? `${raw.slice(0, raw.length - 2)},` : `${raw.slice(0, raw.length - 1)},"annotations":{`
   return transcriptDecode.checkedLine(prefix)
 }
@@ -391,7 +444,7 @@ function encoded(mut tail: Tail, entry: Map<string, json.Value>, now: int): stri
   tail.ordinal = ordinal
   let source: Map<string, json.Value> = new Map()
   source.set("channel", processState.getIsNonInteractiveSession() ? "sdk" : "interactive")
-  const ctx: entryCodec.EncodeContext = { sessionId: tail.sessionId, ordinal, observedAt: dates.iso(now), source: entryCodec.value(source), recordId: transcriptMessages.mint() }
+  const ctx: entryCodec.EncodeContext = { sessionId: tail.sessionId, ordinal, observedAt: dates.iso(now), source: jsonvalue.map(source), recordId: transcriptMessages.mint() }
   return stringified(entryCodec.entryToRecord(entry, ctx))
 }
 
@@ -409,7 +462,7 @@ function partsValue(given: dialog.Part[]): json.Value {
   parts(given, out)
   out.push("]")
   const parsed = json.parse(out.join("")) catch {
-    return entryCodec.list([])
+    return jsonvalue.list([])
   }
   return parsed
 }
@@ -418,8 +471,13 @@ function turnWord(status: int): string {
   return status == 0 ? "completed" : status == 130 ? "interrupted" : "failed"
 }
 
+function placeOf(tail: Tail): chatPlace.Place uses files, shell {
+  const stood = tail.place
+  return stood == null || tail.sessionId == processState.sessionIdSoFar() ? chatPlace.now() : stood
+}
+
 function chainOf(tail: Tail, now: int): transcriptMessages.Chain uses files, shell {
-  return { parent: tail.parent, source: tail.source, sessionId: tail.sessionId, cwd: processState.getOriginalCwd(), model: modelOf(tail.setting), now }
+  return { parent: tail.parent, source: tail.source, sessionId: tail.sessionId, place: placeOf(tail), model: modelOf(tail.setting), now }
 }
 
 function messagesOf(mut tail: Tail, turns: dialog.Turn[], now: int, mut out: string[]) uses files, shell, random {
@@ -447,13 +505,18 @@ function savesInput(id: string | null, parts: dialog.Part[]): bool {
   return id != null && id != "" && parts.length > 0
 }
 
-function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult.FoldResult): string[] uses files, shell, clock, random fails json.BadJson | json.Mismatch {
+function blank(record: string): bool uses files {
+  const lines = recordLines.finished(record) catch { 0 }
+  return lines == 0 && heldRows(record).length == 0
+}
+
+function recordsOf(mut tail: Tail, record: string | null, line: string, fold?: foldResult.FoldResult): string[] uses files, shell, clock, random fails json.BadJson | json.Mismatch {
   const note: transcriptEntries.Note = json.parse(line)
   const now = clock.now()
   let out: string[] = []
   switch (note.kind) {
     case "chat":
-      if (text == "") {
+      if (record != null && blank(record)) {
         let fields: Map<string, json.Value> = new Map()
         fields.set("fileVersion", 1)
         fields.set("format", "mercury-records")
@@ -470,13 +533,20 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       if (effort != null) {
         own.set("effort", effort)
       }
+      const mode = note.mode
+      if (mode != null) {
+        own.set("mode", mode)
+      }
+      if (note.modeChosen == true) {
+        own.set("modeChosen", true)
+      }
       let fields: Map<string, json.Value> = new Map()
       fields.set("sessionId", tail.sessionId)
       tail.turnId = note.turnId ?? transcriptMessages.mint()
       tail.setting = note.setting
       tail.line = note.line
       fields.set("turnId", tail.turnId)
-      fields.set("quicksilver", entryCodec.value(own))
+      fields.set("quicksilver", jsonvalue.map(own))
       out.push(encoded(tail, meta("turn-start", fields), now))
       const riding = note.riding ?? []
       if (note.unasked == true) return out
@@ -487,7 +557,7 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       }
     case "end":
       messagesOf(tail, note.turns, now, out)
-      tail.asksClear = tail.asksClear || standingAsks(text, tail.sessionId).length == 0
+      tail.asksClear = tail.asksClear || record == null || standingAsks(record, tail.sessionId).length == 0
       out.push(encoded(tail, turnEnd(tail, note.turn, note.status, note.user, note.model, "", tail.asksClear), now))
       if (tail.line != "") {
         let fields: Map<string, json.Value> = new Map()
@@ -503,13 +573,13 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       own.set("model", note.model)
       let fields: Map<string, json.Value> = new Map()
       fields.set("sessionId", tail.sessionId)
-      fields.set("quicksilver", entryCodec.value(own))
+      fields.set("quicksilver", jsonvalue.map(own))
       out.push(encoded(tail, meta("turn-part", fields), now))
     case "recovered":
       messagesOf(tail, note.turns, now, out)
     case "lost":
       messagesOf(tail, [{ role: "user", parts: attachmentDrain.noticeParts([systemNotice.reminder(prompts.lost(note.line))], now), at: now }], now, out)
-      out.push(encoded(tail, turnEnd(tail, note.turn, 1, -1, -1, note.line, standingAsks(text, tail.sessionId).length == 0), now))
+      out.push(encoded(tail, turnEnd(tail, note.turn, 1, -1, -1, note.line, record == null || standingAsks(record, tail.sessionId).length == 0), now))
     case "prune":
       let fields: Map<string, json.Value> = new Map()
       fields.set("at", note.at)
@@ -522,14 +592,15 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       fields.set("sessionId", tail.sessionId)
       out.push(encoded(tail, meta("clear", fields), now))
     case "fold":
+      const standing = record ?? ""
       if (fold == null) {
-        const source = transcriptsFold.fold(text, note.fromMessageId)
+        const source = resumeSnapshot.until(standing, note.fromMessageId ?? null, true)
         let past = source.past
-        foldResult.recalled(past, note)
+        foldResult.recalled(past, note, (source.prefix ?? []).length > 0)
         folds(line, note, past.history, source.prefix ?? null, tail, now, out)
       } else {
-        const prefix = note.fromMessageId == null ? null : transcriptsFold.fold(text, note.fromMessageId).prefix
-        folds(line, note, recorded(text, fold.history), prefix ?? null, tail, now, out)
+        const prefix = note.fromMessageId == null ? null : resumeSnapshot.until(standing, note.fromMessageId, false).prefix
+        folds(line, note, recorded(standing, fold.history, note.ledger?.boundary ?? null, note.asked?.at ?? null, fold.preparedSeal?.firstResult ?? 0), prefix ?? null, tail, now, out)
       }
     case "rewound":
       tail.parent = note.turn
@@ -561,6 +632,10 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       if (mode != null) {
         fields.set("mode", mode)
       }
+      const news = note.news
+      if (news != null) {
+        fields.set("news", news)
+      }
       if (note.isMeta == true) {
         fields.set("isMeta", true)
       }
@@ -571,6 +646,10 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       const origin = note.origin
       if (origin != null) {
         fields.set("origin", origin)
+      }
+      const waits = note.waits
+      if (waits != null) {
+        fields.set("waits", waits)
       }
       const reason = note.reason
       if (reason != null) {
@@ -597,6 +676,27 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       fields.set("on", note.on)
       fields.set("sessionId", tail.sessionId)
       out.push(encoded(tail, meta(note.name, fields), now))
+    case "mode":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("mode", note.mode)
+      if (note.chosen) {
+        fields.set("chosen", true)
+      }
+      fields.set("sessionId", tail.sessionId)
+      out.push(encoded(tail, meta("mode", fields), now))
+    case "grants":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("chat", note.chat)
+      fields.set("folder", note.folder)
+      fields.set("rules", { kind: "list", list: note.rules.map(rule => jsonvalue.text(rule)) })
+      fields.set("sessionId", tail.sessionId)
+      out.push(encoded(tail, meta("grants", fields), now))
+    case "tabs":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("chat", note.chat)
+      fields.set("tabs", json.parse(json.stringify(note.tabs)))
+      fields.set("sessionId", tail.sessionId)
+      out.push(encoded(tail, meta("tabs", fields), now))
     case "rules":
       let fields: Map<string, json.Value> = new Map()
       fields.set("at", note.at)
@@ -642,6 +742,8 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
         fields.set(transcriptsFold.ONLY_ADDED, true)
       }
       out.push(encoded(tail, meta("file-history-snapshot", fields), now))
+    case "fileUndo":
+      out.push(encoded(tail, meta("file-history-undo", { undo: note.undo }), now))
     case "ask":
       let fields: Map<string, json.Value> = new Map()
       fields.set("sessionId", tail.sessionId)
@@ -708,51 +810,73 @@ function turnEnd(tail: Tail, turn: int, status: int, user: int, model: int, lost
   fields.set("sessionId", tail.sessionId)
   fields.set("turnId", tail.turnId)
   fields.set("status", turnWord(status))
-  fields.set("quicksilver", entryCodec.value(own))
+  fields.set("quicksilver", jsonvalue.map(own))
   if (asksClear) {
     fields.set("asksClear", true)
   }
   return meta("turn-end", fields)
 }
 
+function saysAsksClear(line: string): bool {
+  return line.includes(ASKS_CLEAR) && transcriptDecode.head(line).named == "turn-end"
+}
+
 type AskRow = { requestId: string, callId: string }
 
-function standingAsks(text: string, sessionId: string): AskRow[] {
-  let seen: string[] = []
-  let standing: AskRow[] = []
-  const lines = text.split("\n")
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const line = lines[i]
-    if (!line.includes("\"metaKind\":\"ask\"") && !line.includes("\"asksClear\":true")) {
-      continue
-    }
-    const parsed = json.parse(line) catch {
-      continue
-    }
-    const rec = entryCodec.object(parsed)
-    if (rec == null || entryCodec.str(rec.get("sessionId")) != sessionId) {
-      continue
-    }
-    const payload = entryCodec.object(rec.get("payload")) ?? new Map()
-    const meta = entryCodec.str(payload.get("metaKind"))
-    const fields = entryCodec.object(payload.get("fields")) ?? new Map()
-    if (meta == "turn-end" && entryCodec.yes(fields.get("asksClear"))) {
-      break
-    }
-    const requestId = entryCodec.str(fields.get("requestId"))
-    const callId = entryCodec.str(fields.get("callId"))
-    const step = entryCodec.str(fields.get("step"))
-    if (meta != "ask" || requestId == "" || callId == "" || seen.includes(requestId)) {
-      continue
-    }
-    if (step == "raised") {
-      standing.unshift({ requestId, callId })
-    }
-    if (step == "raised" || step == "left") {
-      seen.push(requestId)
+type AskScan = { seen: string[], standing: AskRow[] }
+
+function askLine(mut scan: AskScan, line: string, sessionId: string): bool {
+  if (saysAsksClear(line)) {
+    return true
+  }
+  if (!line.includes(leanRow.ASK_MARK)) {
+    return false
+  }
+  const parsed = json.parse(line) catch {
+    return false
+  }
+  const rec = jsonvalue.fieldsOf(parsed)
+  if (rec == null || entryCodec.str(rec.get("sessionId")) != sessionId) {
+    return false
+  }
+  const payload = jsonvalue.fieldsOf(rec.get("payload")) ?? new Map()
+  const meta = entryCodec.str(payload.get("metaKind"))
+  const fields = jsonvalue.fieldsOf(payload.get("fields")) ?? new Map()
+  const requestId = entryCodec.str(fields.get("requestId"))
+  const callId = entryCodec.str(fields.get("callId"))
+  const step = entryCodec.str(fields.get("step"))
+  if (meta != "ask" || requestId == "" || callId == "" || scan.seen.includes(requestId)) {
+    return false
+  }
+  if (step == "raised") {
+    scan.standing.unshift({ requestId, callId })
+  }
+  if (step == "raised" || step == "left") {
+    scan.seen.push(requestId)
+  }
+  return false
+}
+
+function standingAsks(record: string, sessionId: string): AskRow[] uses files, clock {
+  let scan: AskScan = { seen: [], standing: [] }
+  for (const row of heldRows(record).reverse()) {
+    if (askLine(scan, row, sessionId)) {
+      return scan.standing
     }
   }
-  return standing
+  if (!askSeen(record)) {
+    return scan.standing
+  }
+  try {
+    for (const line of recordLines.backwards(record, 0, recordLines.size(record))) {
+      if (askLine(scan, line.text, sessionId)) {
+        break
+      }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return scan.standing
+  }
+  return scan.standing
 }
 
 function askRaised(record: string, requestId: string, callId: string, tool: string, expires: string | null): bool uses files, shell, clock, random {
@@ -766,11 +890,8 @@ function askLeft(record: string, requestId: string, callId: string, how: string,
 }
 
 function closeAsksLeftStanding(record: string): int uses files, shell, clock, random {
-  const text = files.read(record) catch {
-    return 0
-  }
   let closed = 0
-  for (const row of standingAsks(text, transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId())) {
+  for (const row of standingAsks(record, transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId())) {
     if (askLeft(record, row.requestId, row.callId, "withdrawn", false, null)) {
       closed += 1
     }
@@ -778,42 +899,186 @@ function closeAsksLeftStanding(record: string): int uses files, shell, clock, ra
   return closed
 }
 
-function recorded(text: string, history: dialog.Turn[]): dialog.Turn[] {
-  let results: Map<string, json.Value> = new Map()
-  let anchors: Map<string, dialog.RequestGaugeAnchor> = new Map()
-  for (const raw of text.split("\n")) {
-    if (!raw.includes("\"toolUseResult\"") && !raw.includes("\"contextGauge\"")) {
-      continue
-    }
-    const parsed = json.parse(raw) catch {
-      continue
-    }
-    const row = entryCodec.object(parsed)
-    if (row == null || !transcriptDecode.validLine(raw, parsed)) {
-      continue
-    }
-    const anchor = requestGauge.anchorOf(row.get("contextGauge") ?? null)
-    if (anchor != null) {
-      anchors.set(rowGraph.messageIdOf(row), anchor)
-    }
-    const shaped = row.get("toolUseResult") ?? null
-    const content = rowGraph.messageOf(row).get("content") ?? null
-    if (shaped == null || shaped.kind == "string" || content == null || content.kind != "list") {
-      continue
-    }
-    for (const block of content.list) {
-      if (wirecore.text(block, "type") == "tool_result") {
-        results.set(wirecore.text(block, "tool_use_id"), shaped)
-      }
+type KeptFacts = { anchors: Map<string, dialog.RequestGaugeAnchor>, usages: Map<string, dialog.Usage>, afters: Map<string, int>, results: Map<string, json.Value>, before: dialog.Usage | null }
+
+function keptCalls(history: dialog.Turn[]): Set<string> {
+  let calls: Set<string> = new Set()
+  for (const turn of history) {
+    if (turn.role != "user") continue
+    for (const part of turn.parts) {
+      if (part.kind == "result") calls.add(part.id)
     }
   }
-  return history.map(turn => {
+  return calls
+}
+
+function preparing(record: string, fold: foldResult.FoldResult | null): foldResult.FoldResult | null uses files, clock {
+  if (fold == null || fold.preparedSeal != null || fold.fromMessageId != null) return fold
+  const calls = keptCalls(fold.history)
+  if (calls.size == 0) return fold
+  const prepared = sealPart.prepare(record, calls)
+  return prepared == null ? fold : { ...fold, preparedSeal: prepared }
+}
+
+function recorded(record: string, history: dialog.Turn[], salt: string | null, asked: int | null, firstResult: int): dialog.Turn[] uses files, clock {
+  let answers: Set<string> = new Set()
+  const calls = keptCalls(history)
+  for (const turn of history) {
+    const row = turn.row
+    if (turn.role != "assistant" || row == null) continue
+    answers.add(row)
+  }
+  const facts = keptFacts(record, answers, calls, salt, openerOf(history, asked), firstResult) catch (e: files.NotFound | files.Denied) {
+    return history
+  }
+  return history.map((turn, at) => {
     if (turn.role == "assistant") {
-      const anchor = turn.contextGauge == null ? anchors.get(turn.id ?? "") : null
-      return anchor == null ? turn : { ...turn, contextGauge: anchor }
+      let kept = turn
+      const anchor = facts.anchors.get(turn.row ?? "")
+      if (anchor != null && turn.contextGauge == null) {
+        kept.contextGauge = anchor
+      }
+      const usage = facts.usages.get(turn.row ?? "")
+      if (usage != null) {
+        kept.keptUsage = usage
+      }
+      const after = facts.afters.get(turn.row ?? "")
+      if (after != null) {
+        kept.keptAfter = after
+      }
+      return kept
     }
-    return turn.role != "user" ? turn : { ...turn, parts: turn.parts.map(part => part.kind == "result" && results.has(part.id) ? { ...part, toolUseResult: results.get(part.id) ?? null } : part) }
+    if (turn.role != "user") {
+      return turn
+    }
+    const before = at == 0 ? facts.before : null
+    const parts = turn.parts.map(part => part.kind == "result" && facts.results.has(part.id) ? { ...part, toolUseResult: facts.results.get(part.id) ?? null } : part)
+    return before == null ? { ...turn, parts } : { ...turn, parts, keptUsage: before }
   })
+}
+
+function openerOf(history: dialog.Turn[], asked: int | null): string | null {
+  const first = history.length > 1 ? history[1] : null
+  if (first != null && first.role == "user" && turnReceipt.isTurnBoundary(first)) {
+    return ""
+  }
+  return asked == null ? null : `"timestamp":"${dates.iso(asked)}"`
+}
+
+function keptFacts(record: string, answers: Set<string>, calls: Set<string>, salt: string | null, opener: string | null, firstResult: int): KeptFacts uses files, clock fails files.NotFound | files.Denied {
+  let facts: KeptFacts = { anchors: new Map(), usages: new Map(), afters: new Map(), results: new Map(), before: null }
+  let met: Set<string> = new Set()
+  let passing = answers.size == 0 ? null : opener
+  let first = ""
+  let settled = false
+  for (const line of recordLines.backwards(record, 0, recordLines.size(record))) {
+    const before = met.size == answers.size
+    if (before && passing == null && (facts.results.size == calls.size || line.at < firstResult) && (settled || first == "")) {
+      break
+    }
+    const raw = line.text
+    const told = transcriptDecode.head(raw)
+    if (told.kind == "boundary") {
+      const fence = sealPart.isFoldBoundary(raw)
+      const after = fence == null || settled || first == "" ? -1 : wirecore.number(entryCodec.recordToEntry(fence).get("quicksilver") ?? null, "after")
+      if (after >= 0) {
+        facts.afters.set(first, after)
+      }
+      settled = true
+      passing = null
+      continue
+    }
+    if (told.kind == "output") {
+      const id = keptId(raw, salt)
+      const kept = answers.has(id)
+      const own = !raw.includes(NO_USAGE)
+      if (!kept && own && first != "") {
+        settled = true
+      }
+      if (kept ? met.has(id) : !(before && passing == "")) {
+        continue
+      }
+      const entry = transcriptDecode.entry(raw)
+      if (entry == null) {
+        continue
+      }
+      const real = transcriptMessages.usageOf(entry)
+      const usage = real ?? transcriptMessages.keptUsageOf(entry)
+      if (!kept) {
+        if (usage != null && dialog.inputTokens(usage) > 0) {
+          facts.before = usage
+          passing = null
+        }
+        continue
+      }
+      met.add(id)
+      const anchor = requestGauge.anchorOf(entry.get("contextGauge") ?? null)
+      if (anchor != null) {
+        facts.anchors.set(id, anchor)
+      }
+      if (usage != null) {
+        facts.usages.set(id, usage)
+      }
+      const after = wirecore.number(entry.get("quicksilver") ?? null, "keptAfter")
+      if (after >= 0) {
+        facts.afters.set(id, after)
+      }
+      if (real != null && dialog.inputTokens(real) > 0 && !settled) {
+        first = id
+      }
+      continue
+    }
+    if (resulted(raw, calls) && !facts.results.has(idAfter(raw, RESULT_BLOCK))) {
+      const entry = transcriptDecode.entry(raw)
+      const shaped = entry == null ? null : entry.get("toolUseResult") ?? null
+      const content = entry == null ? null : rowGraph.messageOf(entry).get("content") ?? null
+      if (shaped == null || shaped.kind == "string" || content == null || content.kind != "list") {
+        continue
+      }
+      for (const block of content.list) {
+        const call = wirecore.text(block, "tool_use_id")
+        if (wirecore.text(block, "type") == "tool_result" && calls.has(call) && !facts.results.has(call)) {
+          facts.results.set(call, shaped)
+        }
+      }
+      continue
+    }
+    if (!before || passing == null || passing == "" || told.kind != "input" || !raw.includes(passing)) {
+      continue
+    }
+    const entry = transcriptDecode.entry(raw)
+    if (entry == null || transcriptsFold.promptText(entry) == null) {
+      continue
+    }
+    passing = ""
+  }
+  return facts
+}
+
+function keptId(raw: string, salt: string | null): string {
+  const end = raw.startsWith(ROW_ID) ? raw.indexOf("\"", ROW_ID.length) : -1
+  if (end < 0) {
+    return ""
+  }
+  const id = raw.slice(ROW_ID.length, end)
+  return salt == null ? id : transcriptMessages.derived(id, salt)
+}
+
+function idAfter(raw: string, mark: string): string {
+  const at = raw.lastIndexOf(mark)
+  const end = at < 0 ? -1 : raw.indexOf("\"", at + mark.length)
+  return end < 0 ? "" : raw.slice(at + mark.length, end)
+}
+
+function resulted(raw: string, calls: Set<string>): bool {
+  if (!raw.includes("\"toolUseResult\"")) {
+    return false
+  }
+  const first = raw.indexOf(RESULT_BLOCK)
+  if (first < 0 || raw.indexOf(RESULT_BLOCK, first + 1) >= 0) {
+    return true
+  }
+  return calls.has(idAfter(raw, RESULT_BLOCK))
 }
 
 function folds(line: string, note: transcriptEntries.Note, history: dialog.Turn[], prefix: string[] | null, mut tail: Tail, now: int, mut out: string[]) uses files, shell, random fails json.BadJson | json.Mismatch
@@ -834,7 +1099,7 @@ function folds(line: string, note: transcriptEntries.Note, history: dialog.Turn[
   boundary.set("content", "Conversation compacted")
   boundary.set("isMeta", false)
   boundary.set("timestamp", dates.iso(now))
-  let own = entryCodec.object(json.parse(line)) ?? new Map()
+  let own = jsonvalue.fieldsOf(json.parse(line)) ?? new Map()
   const ledger = own.get("ledger")
   if (ledger != null) {
     compact.set("ledger", ledger)
@@ -844,18 +1109,18 @@ function folds(line: string, note: transcriptEntries.Note, history: dialog.Turn[
   const uuid = kept == null ? transcriptMessages.mint() : kept.boundary
   if (note.fromMessageId != null) {
     if (prefix == null) {
-      fail json.Mismatch
+      fail json.Mismatch { why: "a compaction that starts at a message needs the part of the chat before that message" }
     }
-    compact.set("summarizeMetadata", entryCodec.value({ messagesSummarized: note.folded, userContext: note.live?.focus ?? "", direction: "from" }))
+    compact.set("summarizeMetadata", jsonvalue.map({ messagesSummarized: note.folded, userContext: note.live?.focus ?? "", direction: "from" }))
     if (prefix.length > 0) {
-      compact.set("preservedSegment", entryCodec.value({ headUuid: prefix[0], anchorUuid: uuid, tailUuid: prefix[prefix.length - 1], keptUuids: entryCodec.list(prefix.map(id => jsonvalue.text(id))) }))
+      compact.set("preservedSegment", jsonvalue.map({ headUuid: prefix[0], anchorUuid: uuid, tailUuid: prefix[prefix.length - 1], keptUuids: jsonvalue.list(prefix.map(id => jsonvalue.text(id))) }))
     }
   }
   boundary.set("uuid", uuid)
   boundary.set("level", "info")
-  boundary.set("compactMetadata", entryCodec.value(compact))
-  boundary.set("quicksilver", entryCodec.value(own))
-  boundary.set("cwd", processState.getOriginalCwd())
+  boundary.set("compactMetadata", jsonvalue.map(compact))
+  boundary.set("quicksilver", jsonvalue.map(own))
+  boundary.set("cwd", placeOf(tail).folder)
   boundary.set("sessionId", tail.sessionId)
   boundary.set("version", requestHeaders.VERSION)
   out.push(encoded(tail, boundary, now))
@@ -868,6 +1133,12 @@ function folds(line: string, note: transcriptEntries.Note, history: dialog.Turn[
       if (i == 0 && j == 0) {
         entry.set("isCompactSummary", true)
         entry.set("isVisibleInTranscriptOnly", true)
+        const before = history[0].keptUsage
+        if (before != null) {
+          let own = jsonvalue.fieldsOf(entry.get("quicksilver")) ?? new Map()
+          own.set("keptUsage", transcriptMessages.usageValue(before))
+          entry.set("quicksilver", jsonvalue.map(own))
+        }
       }
       out.push(encoded(tail, entry, now))
     }
@@ -886,7 +1157,6 @@ function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null
   }
   chat.say(why)
   kept.status = 1
-  kept.last = line
   return kept
 }
 
@@ -899,10 +1169,6 @@ function recovered(record: string, turns: dialog.Turn[]): bool uses files, scree
 
 function cleared(kept: Kept, at: int): bool uses files, screen, shell, clock, random {
   return keep(kept.record, `{"kind":"clear","at":${at}}`)
-}
-
-function recordQueueOperation(record: string, queueOp: messageQueueTypes.QueueOperationMessage): bool uses files, screen, shell, clock, random {
-  return keep(record, queueNote(queueOp))
 }
 
 function queueNote(queueOp: messageQueueTypes.QueueOperationMessage): string {
@@ -926,6 +1192,10 @@ function queueNote(queueOp: messageQueueTypes.QueueOperationMessage): string {
   if (mode != null) {
     text("mode", mode, out)
   }
+  const news = queueOp.news
+  if (news != null) {
+    text("news", news, out)
+  }
   if (queueOp.isMeta == true) {
     out.push(`,"isMeta":true`)
   }
@@ -936,6 +1206,10 @@ function queueNote(queueOp: messageQueueTypes.QueueOperationMessage): string {
   const origin = queueOp.origin
   if (origin != null) {
     text("origin", origin, out)
+  }
+  const waits = queueOp.waits
+  if (waits != null) {
+    out.push(`,"waits":${json.stringify(waits)}`)
   }
   const reason = queueOp.reason
   if (reason != null) {
@@ -964,7 +1238,7 @@ function saveSwitch(record: string, name: string, on: bool): bool uses files, sh
   return kept(record, `{"kind":"switch","name":"${name}","on":${on ? "true" : "false"}}`)
 }
 
-type SessionFacts = { brief: string | null, briefAdd: string | null, codeMode: bool | null, advisor: bool | null }
+type SessionFacts = { brief: string | null, briefAdd: string | null, codeMode: bool | null, advisor: bool | null, mode: chatMode.ChatMode | null, grants: chatGrants.ChatGrants | null, tabs: keptTabs.KeptTab[] | null }
 
 function activeLines(record: string, visit: (line: string) => bool): bool uses files, clock {
   let scanned = 0
@@ -981,47 +1255,62 @@ function activeLines(record: string, visit: (line: string) => bool): bool uses f
   return true
 }
 
-function sessionFacts(record: string): SessionFacts uses files, clock {
-  const empty: SessionFacts = { brief: null, briefAdd: null, codeMode: null, advisor: null }
+function briefLine(mut facts: SessionFacts, mut seen: string[], chat: string | null, line: string): bool {
+  const parsed = json.parse(line) catch {
+    return false
+  }
+  const rec = jsonvalue.fieldsOf(parsed)
+  const payload = rec == null ? null : jsonvalue.fieldsOf(rec.get("payload"))
+  if (payload == null) {
+    return false
+  }
+  const metaKind = entryCodec.str(payload.get("metaKind"))
+  if (seen.includes(metaKind)) {
+    return false
+  }
+  seen.push(metaKind)
+  const fields = jsonvalue.fieldsOf(payload.get("fields")) ?? new Map()
+  if (metaKind == "session-brief") {
+    const value = fields.get("brief")
+    facts.brief = value != null && value.kind == "string" ? value.string : null
+  } else if (metaKind == "session-brief-add") {
+    const value = fields.get("briefAdd")
+    facts.briefAdd = value != null && value.kind == "string" ? value.string : null
+  } else if (metaKind == "code-mode") {
+    const value = fields.get("on")
+    facts.codeMode = value != null && value.kind == "bool" ? value.bool : null
+  } else if (metaKind == "advisor-switch") {
+    const value = fields.get("on")
+    facts.advisor = value != null && value.kind == "bool" ? value.bool : null
+  } else if (metaKind == "mode") {
+    facts.mode = chatMode.ofFields({ kind: "map", map: fields })
+  } else if (metaKind == "grants" && transcriptDecode.validLine(line, parsed)) {
+    facts.grants = chatGrants.ofFields(fields, chat)
+  } else if (metaKind == "tabs" && transcriptDecode.validLine(line, parsed)) {
+    facts.tabs = keptTabs.ofFields(fields, chat)
+  }
+  return seen.length == leanRow.SETTLED.length
+}
+
+function sessionFacts(record: string, seen: int[] | null = null): SessionFacts uses files, clock {
+  const empty: SessionFacts = { brief: null, briefAdd: null, codeMode: null, advisor: null, mode: null, grants: null, tabs: null }
   if (record == "") {
     return empty
   }
   let facts = empty
-  let seen: string[] = []
-  const read = activeLines(record, line => {
-    if (!line.includes("\"metaKind\":\"session-brief") && !line.includes("\"metaKind\":\"code-mode\"") && !line.includes("\"metaKind\":\"advisor-switch\"")) {
-      return false
+  let told: string[] = []
+  const chat = transcriptsPaths.sessionIdOf(record)
+  try {
+    const briefs = seen ?? resumeSnapshot.marks(record).briefs
+    for (let i = briefs.length - 2; i >= 0; i -= 2) {
+      if (briefLine(facts, told, chat, recordLines.range(record, briefs[i], briefs[i + 1] - 1))) {
+        break
+      }
     }
-    const parsed = json.parse(line) catch {
-      return false
-    }
-    const rec = entryCodec.object(parsed)
-    const payload = rec == null ? null : entryCodec.object(rec.get("payload"))
-    if (payload == null) {
-      return false
-    }
-    const metaKind = entryCodec.str(payload.get("metaKind"))
-    if (seen.includes(metaKind)) {
-      return false
-    }
-    seen.push(metaKind)
-    const fields = entryCodec.object(payload.get("fields")) ?? new Map()
-    if (metaKind == "session-brief") {
-      const value = fields.get("brief")
-      facts.brief = value != null && value.kind == "string" ? value.string : null
-    } else if (metaKind == "session-brief-add") {
-      const value = fields.get("briefAdd")
-      facts.briefAdd = value != null && value.kind == "string" ? value.string : null
-    } else if (metaKind == "code-mode") {
-      const value = fields.get("on")
-      facts.codeMode = value != null && value.kind == "bool" ? value.bool : null
-    } else if (metaKind == "advisor-switch") {
-      const value = fields.get("on")
-      facts.advisor = value != null && value.kind == "bool" ? value.bool : null
-    }
-    return seen.length == 4
-  })
-  return read ? facts : empty
+  } catch (e: files.NotFound | files.Denied) {
+    return empty
+  }
+  return facts
 }
 
 function titled(kept: Kept, at: int, title: string): bool uses files, screen, shell, clock, random {
@@ -1096,6 +1385,14 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (at != null) {
       out.push(`,"at":${at}`)
     }
+    const thoughtAt = turns[i].thoughtAt
+    if (thoughtAt != null) {
+      out.push(`,"thoughtAt":${thoughtAt}`)
+    }
+    const saidAt = turns[i].saidAt
+    if (saidAt != null) {
+      out.push(`,"saidAt":${saidAt}`)
+    }
     const id = turns[i].id
     if (id != null) {
       text("id", id, out)
@@ -1153,6 +1450,14 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     const sentOn = turns[i].sentOn
     if (sentOn != null) {
       text("sentOn", sentOn, out)
+    }
+    const effort = turns[i].effort
+    if (effort != null) {
+      text("effort", effort, out)
+    }
+    const requestId = turns[i].requestId
+    if (requestId != null) {
+      text("requestId", requestId, out)
     }
     const usage = turns[i].usage
     if (usage != null) {
@@ -1274,14 +1579,23 @@ function text(name: string, value: string, mut out: string[]) {
 }
 
 function recordFileHistorySnapshot(messageId: string, snapshot: json.Value, update: bool) uses files, shell, clock, random {
+  noted(fileHistoryNote(messageId, snapshot, update))
+}
+
+function recordFileHistoryUndo(undo: json.Value) uses files, shell, clock, random {
+  noted(`{"kind":"fileUndo","at":${clock.now()},"undo":${json.stringify(undo)}}`)
+}
+
+function noted(note: string) uses files, shell, clock, random {
   const record = transcriptsPaths.getTranscriptPath()
-  if (record == null || messageId == "") {
+  if (record == null) {
     return
   }
-  files.stat(record) catch {
-    return
+  try {
+    files.stat(record)
+    kept(record, note)
+  } catch (e: files.NotFound | files.Denied) {
   }
-  kept(record, fileHistoryNote(messageId, snapshot, update))
 }
 
 function fileHistoryNote(messageId: string, snapshot: json.Value, update: bool): string uses clock {
@@ -1291,33 +1605,55 @@ function fileHistoryNote(messageId: string, snapshot: json.Value, update: bool):
   return out.join("")
 }
 
+const FORK_BYTES = 1048576
+
+function forkedLine(raw: string, from: string, sessionId: string): string | null {
+  const renamed = raw.split(`"sessionId":"${from}"`).join(`"sessionId":"${sessionId}"`)
+  const at = renamed.lastIndexOf(transcriptDecode.CHECK_TAG)
+  if (at < 0 || renamed == raw) {
+    return renamed
+  }
+  const parsed = wirecore.parse(raw)
+  if (!transcriptDecode.validLine(raw, parsed)) {
+    return null
+  }
+  return wirecore.at(wirecore.at(parsed, "annotations"), "journalChecksum") == null ? renamed : transcriptDecode.checkedLine(renamed.slice(0, at))
+}
+
 function forkRecord(record: string, sessionId: string): string | null uses files, shell, clock {
   const from = transcriptsPaths.sessionIdOf(record)
   const path = transcriptsPaths.getTranscriptPathForSession(sessionId)
   if (from == null || path == null) {
     return null
   }
-  const text = files.read(record) catch {
-    return null
-  }
+  const part = `${path}.part`
   let lines: string[] = []
-  for (const raw of text.split("\n")) {
-    const renamed = raw.split(`"sessionId":"${from}"`).join(`"sessionId":"${sessionId}"`)
-    const at = raw.lastIndexOf(transcriptDecode.CHECK_TAG)
-    if (at >= 0 && renamed != raw) {
-      const parsed = wirecore.parse(raw)
-      if (!transcriptDecode.validLine(raw, parsed)) return null
-      if (wirecore.at(wirecore.at(parsed, "annotations"), "journalChecksum") != null) {
-        lines.push(transcriptDecode.checkedLine(renamed.slice(0, renamed.lastIndexOf(transcriptDecode.CHECK_TAG))))
-        continue
+  let bytes = 0
+  try {
+    files.remove(part) catch { }
+    files.writeNew(part, "", 0o600)
+    const end = recordLines.finished(record)
+    for (const row of recordLines.over(record, 0, end)) {
+      const line = forkedLine(row.text, from, sessionId)
+      if (line == null) {
+        files.remove(part)
+        return null
+      }
+      lines.push(line)
+      bytes += line.length
+      if (bytes > FORK_BYTES) {
+        files.append(part, `${lines.join("\n")}\n`)
+        lines = []
+        bytes = 0
       }
     }
-    lines.push(renamed)
-  }
-  files.write(path, lines.join("\n")) catch {
+    lines.push(forkedLine(recordLines.range(record, end, recordLines.size(record)), from, sessionId) ?? "")
+    files.append(part, lines.join("\n"))
+    files.rename(part, path)
+  } catch {
+    files.remove(part) catch { }
     return null
   }
-  files.chmod(path, 0o600) catch { }
   fileHistory.copyFileHistoryForResume(transcriptReader.past(record).fileHistorySnapshots, from, sessionId)
   return path
 }

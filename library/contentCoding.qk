@@ -1,3 +1,5 @@
+const MOST_BYTES = 128 * 1024 * 1024
+
 function known(coding: string): bool {
   return coding == "identity" || coding == "gzip" || coding == "x-gzip" || coding == "deflate" || coding == "br" || coding == "zstd"
 }
@@ -5,17 +7,17 @@ function known(coding: string): bool {
 function one(coding: string, bytes: string): string | null {
   try {
     if (coding == "gzip" || coding == "x-gzip") {
-      return zlib.gunzip(bytes)
+      return zlib.gunzipWithin(bytes, MOST_BYTES)
     }
     if (coding == "deflate") {
-      const body = zlib.inflate(bytes) catch { return zlib.inflateRaw(bytes) }
+      const body = zlib.inflateWithin(bytes, MOST_BYTES) catch { return zlib.inflateRawWithin(bytes, MOST_BYTES) }
       return body
     }
     if (coding == "br") {
-      return brotli.decompress(bytes)
+      return brotli.decompress(bytes, MOST_BYTES)
     }
     if (coding == "zstd") {
-      return zstd.decompress(bytes)
+      return zstd.decompress(bytes, MOST_BYTES)
     }
     return coding == "identity" ? bytes : null
   } catch {

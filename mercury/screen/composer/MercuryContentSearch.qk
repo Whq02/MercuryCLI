@@ -13,23 +13,37 @@ const MAX_PER_FILE = 4
 const MIN_QUERY = 2
 const FILE_WIDTH = 34
 const QUERY_WIDTH = 56
-const MAX_ROWS = 12
-const HEIGHT_RESERVE = 26
-const MIN_ROWS = 4
 const MOST = 8388608
+const WHILE_GROWING_MS = 10000
 const PLACEHOLDER = "grep the working tree for\u{2026}"
 
 let wantedQuery = ""
 let doneQuery = ""
 let matches: SearchMatch[] = []
 let running = false
+let part: Held = { matches: [], searching: true }
+let partQuery = ""
 
 door function asked(query: string): Held {
   if (wantedQuery != query && doneQuery != query) {
     chat.workDue()
   }
   wantedQuery = query
-  return doneQuery == query ? { matches, searching: false } : { matches: [], searching: true }
+  return doneQuery == query ? { matches, searching: false } : partQuery == query ? part : { matches: [], searching: true }
+}
+
+door function moreTicket(): int {
+  return jobs.signal()
+}
+
+door function wantedStill(query: string, ticket: int): bool {
+  jobs.heeds(ticket)
+  return wantedQuery == query
+}
+
+door function keepPart(query: string, found: SearchMatch[]) {
+  partQuery = query
+  part = { matches: found, searching: true }
 }
 
 door function claimed(): string | null {
@@ -55,11 +69,13 @@ door function settled(query: string, found: SearchMatch[]) {
 door function forgotten() {
   wantedQuery = ""
   doneQuery = ""
+  partQuery = ""
   matches = []
 }
 
 function open(): State {
   forgotten()
+  fileSuggestions.searchByName()
   return { query: input.create(history.create(0)), sel: 0 }
 }
 
@@ -67,34 +83,60 @@ function hidden(path: string): bool {
   return path.startsWith(".") || path.includes("/.")
 }
 
-function scan(mut found: SearchMatch[], file: string, body: string, needle: string) {
+function scan(mut found: SearchMatch[], file: string, body: string, mut words: regexscan.Scanner) {
   let line = 1
-  let start = 0
-  let kept = 0
-  while (start < body.length && kept < MAX_PER_FILE && found.length < MAX_MATCHES) {
-    const cut = body.indexOf("\n", start)
-    const end = cut < 0 ? body.length : cut
-    const text = body.slice(start, end)
-    if (text.toLowerCase().includes(needle)) {
-      found.push({ file, line, text: text.endsWith("\r") ? text.slice(0, text.length - 1) : text })
-      kept += 1
+  let cut = -1
+  for (const start of regexscan.lines(words, body, min(MAX_PER_FILE, MAX_MATCHES - found.length))) {
+    while (cut < start - 1) {
+      cut = body.indexOf("\n", cut + 1)
+      line += 1
     }
-    line += 1
-    start = end + 1
+    const end = body.indexOf("\n", start)
+    const text = body.slice(start, end < 0 ? body.length : end)
+    found.push({ file, line, text: text.endsWith("\r") ? text.slice(0, text.length - 1) : text })
   }
 }
 
-function search(query: string) uses files, clock {
-  if (fileSuggestions.scanning()) {
-    settled("", [])
-    return
-  }
-  const needle = query.toLowerCase()
+function search(query: string) uses files, shell, clock, screen {
+  let words = regexscan.start(letterFold.sought(query).letters)
   let found: SearchMatch[] = []
-  let read = 0
-  for (const file of fileSuggestions.files()) {
-    if (found.length >= MAX_MATCHES || stale(query)) {
+  let at = 0
+  while (found.length < MAX_MATCHES) {
+    const more = moreTicket()
+    if (!wantedStill(query, more)) {
       break
+    }
+    const growing = fileSuggestions.growing(more)
+    const paths = fileSuggestions.files().slice(at)
+    if (paths.length == 0 && !growing) {
+      break
+    }
+    if (paths.length == 0) {
+      clock.wait(more, WHILE_GROWING_MS)
+      continue
+    }
+    at += paths.length
+    const told = found.length
+    searchIn(paths, query, words, found)
+    soFar(query, found, told)
+  }
+  settled(query, found)
+}
+
+function soFar(query: string, found: SearchMatch[], told: int): int uses files, shell, clock, screen {
+  if (found.length > told) {
+    keepPart(query, found)
+    chat.repaint(clock.now())
+  }
+  return found.length
+}
+
+function searchIn(paths: string[], query: string, mut words: regexscan.Scanner, mut found: SearchMatch[]) uses files, shell, clock, screen {
+  let told = found.length
+  let read = 0
+  for (const file of paths) {
+    if (found.length >= MAX_MATCHES || stale(query)) {
+      return
     }
     if (hidden(file) || file.endsWith("/")) {
       continue
@@ -103,19 +145,14 @@ function search(query: string) uses files, clock {
       continue
     }
     if (body != null) {
-      scan(found, file, body, needle)
+      scan(found, file, body, words)
     }
     read += 1
     if (read % 64 == 0) {
+      told = soFar(query, found, told)
       clock.sleep(1)
     }
   }
-  settled(query, found)
-}
-
-function listRowsOf(count: int, termRows: int, cockpit: bool): int {
-  const rowCap = geometry.viewportRows(termRows, cockpit ? geometry.cockpitBottomSlotReserve(termRows) : HEIGHT_RESERVE, MIN_ROWS, MAX_ROWS)
-  return count > rowCap ? max(1, rowCap - 1) : rowCap
 }
 
 function held(s: State): Held {
@@ -127,12 +164,12 @@ function picked(s: State, listed: SearchMatch[], index: int): Pressed {
   if (index < 0 || index >= listed.length) {
     return { state: s, text: "" }
   }
-  return { state: null, text: `@${listed[index].file}#L${listed[index].line} ` }
+  return { state: null, text: `${mentions.written(`${listed[index].file}#L${listed[index].line}`)} ` }
 }
 
 function press(s: State, key: keys.Key, termRows: int, cockpit: bool): Pressed {
   const all = held(s).matches
-  const listed = all.slice(0, listRowsOf(all.length, termRows, cockpit))
+  const listed = all.slice(0, MercuryFileOpen.listRowsOf(all.length, termRows, cockpit))
   const sel = min(s.sel, max(0, listed.length - 1))
   const action = navSemantics.decodeNavKey(key, navSemantics.vertical(false))
   if (action == "cancel") {
@@ -153,19 +190,19 @@ function press(s: State, key: keys.Key, termRows: int, cockpit: bool): Pressed {
   return { state: text == s.query.text ? { ...s, query } : { query, sel: 0 }, text: "" }
 }
 
-function HighlightHit(text: string, query: string, here: bool, tokens: mercuryTokens.Tokens): string {
+function HighlightHit(text: string, words: letterFold.Words, here: bool, tokens: mercuryTokens.Tokens): string {
   const base = here ? tokens.textPrimary : tokens.textSecondary
-  const idx = query == "" ? -1 : text.toLowerCase().indexOf(query.toLowerCase())
-  if (idx < 0) {
+  const hit = regex.find(words.letters, text, 0)
+  if (hit == null) {
     return color.paint(text, base)
   }
-  return color.paint(text.slice(0, idx), base) + color.bold(text.slice(idx, idx + query.length), here ? tokens.accent : tokens.textPrimary) + color.paint(text.slice(idx + query.length), base)
+  return color.paint(text.slice(0, hit.start), base) + color.bold(text.slice(hit.start, hit.end), here ? tokens.accent : tokens.textPrimary) + color.paint(text.slice(hit.end), base)
 }
 
-function row(match: SearchMatch, query: string, here: bool, tokens: mercuryTokens.Tokens): string {
+function row(match: SearchMatch, words: letterFold.Words, here: bool, tokens: mercuryTokens.Tokens): string {
   const loc = `${glyphs.truncateToWidth(match.file, FILE_WIDTH)}:${match.line}`
   const lead = color.paint(here ? `${glyphs.GLYPH.prompt} ` : "  ", here ? tokens.accent : tokens.textMuted)
-  return lead + color.paint(loc, here ? tokens.textPrimary : tokens.textSecondary) + compositor.spaces(max(0, FILE_WIDTH + 6 - wrap.width(loc))) + HighlightHit(glyphs.truncateToWidth(match.text.trimStart(), 40), query, here, tokens)
+  return lead + color.paint(loc, here ? tokens.textPrimary : tokens.textSecondary) + compositor.spaces(max(0, FILE_WIDTH + 6 - wrap.width(loc))) + HighlightHit(glyphs.truncateToWidth(match.text.trimStart(), 40), words, here, tokens)
 }
 
 function MercuryContentSearch(s: State, columns: int, termRows: int, cockpit: bool, isCompact: bool): Drawn {
@@ -175,18 +212,19 @@ function MercuryContentSearch(s: State, columns: int, termRows: int, cockpit: bo
   const q = s.query.text.trim()
   const tooShort = q.length < MIN_QUERY
   const found = held(s)
-  const listed = found.matches.slice(0, listRowsOf(found.matches.length, termRows, cockpit))
+  const listed = found.matches.slice(0, MercuryFileOpen.listRowsOf(found.matches.length, termRows, cockpit))
   const sel = min(s.sel, max(0, listed.length - 1))
   let body = ["", color.paint(`${glyphs.GLYPH.prompt} `, tokens.accent) + typed.rows[0], ""]
   if (tooShort) {
     body.push(color.paint("keep typing \u{2014} content search needs at least 2 characters", tokens.textMuted))
-  } else if (found.searching) {
+  } else if (found.searching && listed.length == 0) {
     body.push(color.paint("scanning file contents\u{2026}", tokens.textMuted))
   } else if (listed.length == 0) {
     body.push(color.paint(`no matches for "${glyphs.truncateToWidth(s.query.text, 30)}" \u{2014} backspace to widen`, tokens.textMuted))
   } else {
+    const words = letterFold.sought(q)
     for (let i = 0; i < listed.length; i += 1) {
-      body.push(click.zone(wrap.clip(row(listed[i], q, i == sel, tokens), inner, ""), `surface ${i}`))
+      body.push(click.zone(wrap.clip(row(listed[i], words, i == sel, tokens), inner, ""), `surface ${i}`))
     }
   }
   const hitCount = found.matches.length

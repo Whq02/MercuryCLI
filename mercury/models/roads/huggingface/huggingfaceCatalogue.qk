@@ -9,18 +9,13 @@ function signedOutReason(): string {
   return "/logins connects (or HF_TOKEN)"
 }
 
-function strings(value: json.Value): string[] | null {
-  if (value == null || value.kind != "list") {
+function prices(raw: json.Value): compatRoadCatalogue.Pricing | null {
+  const input = catalogueBody.price(wirecore.at(raw, "input"))
+  const output = catalogueBody.price(wirecore.at(raw, "output"))
+  if (input == null || output == null) {
     return null
   }
-  let out: string[] = []
-  for (const item of value.list) {
-    if (item == null || item.kind != "string") {
-      return null
-    }
-    out.push(item.string)
-  }
-  return out
+  return { input, output, cacheRead: catalogueBody.price(wirecore.at(raw, "input_cache_read")), cacheWrite: catalogueBody.price(wirecore.at(raw, "input_cache_write")), currency: "USD" }
 }
 
 function decodeHuggingfaceModel(raw: json.Value): compatRoadCatalogue.Live | null {
@@ -34,9 +29,14 @@ function decodeHuggingfaceModel(raw: json.Value): compatRoadCatalogue.Live | nul
     if (provider == null) {
       continue
     }
-    providers.push({ provider, status: catalogueBody.str(wirecore.at(row, "status")) ?? "unknown", contextLength: catalogueBody.positive(row, "context_length"), supportsTools: catalogueBody.flag(row, "supports_tools") })
+    const parameters = jsonvalue.onlyStrings(wirecore.at(row, "supported_parameters"))
+    providers.push({ provider, status: catalogueBody.str(wirecore.at(row, "status")) ?? "unknown", contextLength: catalogueBody.positive(row, "context_length"), outputMax: catalogueBody.positive(row, "max_completion_tokens"), supportsTools: catalogueBody.flag(row, "supports_tools"), supportsEffort: parameters?.includes("reasoning_effort"), pricing: prices(wirecore.at(row, "pricing")) })
   }
-  return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), inputModalities: strings(wirecore.at(wirecore.at(raw, "architecture"), "input_modalities")), providers }
+  const thinking = wirecore.at(raw, "reasoning")
+  const stated = jsonvalue.onlyStrings(wirecore.at(thinking, "supported_efforts"))
+  const dial = stated ?? (thinking != null && thinking.kind == "map" ? compatWire.OPENROUTER_REASONING_EFFORTS : [])
+  const efforts = catalogueBody.flag(thinking, "mandatory") == true ? dial.filter(level => level != "none") : dial
+  return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), inputModalities: jsonvalue.onlyStrings(wirecore.at(wirecore.at(raw, "architecture"), "input_modalities")), efforts, providers }
 }
 
 function huggingfaceList(signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
@@ -57,7 +57,7 @@ function huggingfaceList(signed: compatRoadCatalogue.ListRoad | null): compatRoa
 }
 
 function huggingfaceRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
-  return { id: `${huggingfacePins.HUGGINGFACE_MODEL_PREFIX}${model.id}`, displayName: huggingfacePins.huggingfaceSlugModelName(model.id), observedAt: compatRoadCatalogue.day(fetchedAtMs), contextWindow: smallestWindow(live(model)), listedLive: true }
+  return { id: `${huggingfacePins.HUGGINGFACE_MODEL_PREFIX}${model.id}`, displayName: huggingfacePins.huggingfaceSlugModelName(model.id), observedAt: instants.day(fetchedAtMs), contextWindow: smallestWindow(live(model)), listedLive: true }
 }
 
 function huggingfacePin(id: string): compatRoadCatalogue.Pin | null {
@@ -83,10 +83,22 @@ function reachable(model: compatRoadCatalogue.Live, suffix: string | null): comp
   return serving.filter(row => row.provider.toLowerCase() == suffix.toLowerCase())
 }
 
-function smallestWindow(providers: compatRoadCatalogue.Provider[]): int | null {
+function serving(wireSlug: string): compatRoadCatalogue.Provider[] {
+  const model = huggingfaceLiveModel(wireSlug)
+  return model == null ? [] : reachable(model, huggingfacePins.splitHuggingfaceSlug(wireSlug).suffix)
+}
+
+function huggingfaceEfforts(wireSlug: string): string[] {
+  const model = huggingfaceLiveModel(wireSlug)
+  if (model == null) return []
+  const providers = reachable(model, huggingfacePins.splitHuggingfaceSlug(wireSlug).suffix)
+  return providers.length > 0 && providers.every(row => row.supportsEffort == false) ? [] : model.efforts ?? []
+}
+
+function smallestWindow(providers: compatRoadCatalogue.Provider[], output: bool = false): int | null {
   let least: int | null = null
   for (const row of providers) {
-    const length = row.contextLength
+    const length = output ? row.outputMax : row.contextLength
     if (length == null || !(least == null || length < least)) {
       continue
     }
@@ -96,8 +108,7 @@ function smallestWindow(providers: compatRoadCatalogue.Provider[]): int | null {
 }
 
 function huggingfaceLiveContextWindow(wireSlug: string): int | null {
-  const model = huggingfaceLiveModel(wireSlug)
-  return model == null ? null : smallestWindow(reachable(model, huggingfacePins.splitHuggingfaceSlug(wireSlug).suffix))
+  return smallestWindow(serving(wireSlug))
 }
 
 function huggingfaceContextWindowFor(model: string): StatedWindow | null {
@@ -113,20 +124,9 @@ function huggingfaceContextWindowFor(model: string): StatedWindow | null {
   return pinned == null ? null : { window: pinned, source: "static-pin" }
 }
 
-function huggingfaceLiveSupportsTools(wireSlug: string): bool | null {
-  const model = huggingfaceLiveModel(wireSlug)
-  if (model == null) {
-    return null
-  }
-  let stated: bool[] = []
-  for (const row of reachable(model, huggingfacePins.splitHuggingfaceSlug(wireSlug).suffix)) {
-    const tools = row.supportsTools
-    if (tools == null) {
-      continue
-    }
-    stated.push(tools)
-  }
-  return stated.length == 0 ? null : stated.includes(true)
+function chatOnly(wireSlug: string): bool {
+  const providers = serving(wireSlug)
+  return providers.length > 0 && providers.every(row => row.supportsTools == false)
 }
 
 function huggingfaceImages(wireSlug: string): bool {

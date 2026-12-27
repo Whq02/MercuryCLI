@@ -3,34 +3,131 @@ const SECURITY_MS = 10000
 const STDIN_LINE_LIMIT = 4096 - 64
 const PART_BYTES = 1600
 const PARTS = "mercury-parts "
+const DONE = 0
+const NO_ANSWER = -1
+const NOT_FOUND = 44
+const LOCKED = 36
+const REFUSED = [51, 128]
+const ASKED_AT_ONCE = 3
+const READ_WHOLE_WITHIN = 10
+const RESTS_NS = 2000000000
+const SILENT_RESTS_NS = 10000000000
+const REFUSED_RESTS_NS = 20000000000
 
-type Looked = { failed: bool, raw: string | null, parts: int }
+failure Unread { why: string }
 
-type Held = { raw: string | null, parts: int, at: int }
+type Looked = { code: int, raw: string | null, parts: int }
+
+type Held = { raw: string | null, parts: int, at: int, stamp: string }
 
 let held: Map<string, Held> = new Map()
-let refused = false
-let locked: bool | null = null
-let refusedWhileLocked = false
+let trouble = ""
+let restsUntil = 0
 
-function runSecurity(args: string[], input: string | null): int uses files, shell {
-  if (!authPortable.keychainReachable()) {
-    return 1
-  }
+function security(args: string[], input: string | null): shell.Output uses files, shell {
   const env = subprocessEnv.subprocessEnv("own", false)
-  if (input == null) {
-    const ran = shell.run(["security", ...args], { timeout: SECURITY_MS, env }) catch {
-      return 1
-    }
-    return ran.code
-  }
   try {
+    if (input == null) {
+      return shell.run(["security", ...args], { timeout: SECURITY_MS, env })
+    }
     const child = shell.start(["security", ...args], { env })
     shell.write(child, input)
-    return shell.wait(child, SECURITY_MS).code
+    return shell.wait(child, SECURITY_MS)
+  } catch (e: shell.TimedOut) {
+    return { code: NO_ANSWER, stdout: "", stderr: "" }
   } catch {
-    return 1
+    return { code: 1, stdout: "", stderr: "" }
   }
+}
+
+function lockedHere(): bool uses files, shell {
+  return authPortable.keychainReachable() && security(["show-keychain-info"], null).code == LOCKED
+}
+
+function answered(code: int): bool {
+  return code == DONE || code == NOT_FOUND
+}
+
+function asked(args: string[], input: string | null): shell.Output uses files, shell {
+  let answer = security(args, input)
+  for (let tries = 1; tries < ASKED_AT_ONCE && !answered(answer.code) && troubleOf(answer.code) == "unread"; tries += 1) {
+    answer = security(args, input)
+  }
+  return answer
+}
+
+function troubleOf(code: int): string {
+  return code == LOCKED ? "locked" : REFUSED.includes(code) ? "refused" : code == NO_ANSWER ? "silent" : "unread"
+}
+
+function troubleRecord(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? "", "keychain-refused")
+}
+
+function sharedTrouble(): string | null uses files, shell {
+  try {
+    return files.read(troubleRecord()).trim()
+  } catch (e: files.NotFound) {
+    return ""
+  } catch (e: files.Denied) {
+    return null
+  }
+}
+
+door function noteAnswer(code: int) uses files, shell {
+  if (answered(code)) {
+    trouble = ""
+    if (code == DONE) {
+      files.remove(troubleRecord()) catch {}
+    }
+    return
+  }
+  const now = clock.ticks()
+  trouble = troubleOf(code)
+  restsUntil = now + (trouble == "refused" ? REFUSED_RESTS_NS : trouble == "silent" ? SILENT_RESTS_NS : RESTS_NS)
+  if (trouble != "unread") {
+    files.write(troubleRecord(), trouble == "locked" ? trouble : `${trouble} ${now}`) catch {}
+  }
+}
+
+door function resting(): string uses files, shell {
+  const now = clock.ticks()
+  if (trouble != "" && now < restsUntil) {
+    return trouble
+  }
+  const recorded = sharedTrouble()
+  if (recorded == null || recorded == "") {
+    return ""
+  }
+  const words = recorded.split(" ")
+  if (words[0] == "locked") {
+    if (security(["show-keychain-info"], null).code == DONE) {
+      files.remove(troubleRecord()) catch {}
+      return ""
+    }
+    trouble = "locked"
+    restsUntil = now + RESTS_NS
+    return trouble
+  }
+  const at = words.length < 2 ? 0 : Number(words[1])
+  const until = at + (words[0] == "silent" ? SILENT_RESTS_NS : REFUSED_RESTS_NS)
+  if (at == 0 || now < at || now >= until) {
+    files.bufferedWrite(troubleRecord(), `${words[0]} ${now}`) catch {}
+    return ""
+  }
+  trouble = words[0]
+  restsUntil = until
+  return trouble
+}
+
+door function clearTrouble() uses files, shell {
+  trouble = ""
+  restsUntil = 0
+  files.remove(troubleRecord()) catch {}
+}
+
+door function troubleNow(): string {
+  return trouble
 }
 
 function partName(service: string, part: int): string {
@@ -38,14 +135,9 @@ function partName(service: string, part: int): string {
 }
 
 function found(service: string): Looked uses files, shell {
-  const ran = shell.run(["security", "find-generic-password", "-a", authPortable.getUsername(), "-w", "-s", service], { timeout: SECURITY_MS, env: subprocessEnv.subprocessEnv("own", false) }) catch {
-    return { failed: true, raw: null, parts: 0 }
-  }
-  if (ran.code != 0) {
-    return { failed: ran.code != 44, raw: null, parts: 0 }
-  }
-  const trimmed = ran.stdout.trim()
-  return { failed: false, raw: trimmed == "" ? null : trimmed, parts: 0 }
+  const answer = asked(["find-generic-password", "-a", authPortable.getUsername(), "-w", "-s", service], null)
+  const raw = answer.code == DONE ? answer.stdout.trim() : ""
+  return { code: answer.code, raw: raw == "" ? null : raw, parts: 0 }
 }
 
 function partCount(raw: string): int {
@@ -62,24 +154,48 @@ function partCount(raw: string): int {
   return count
 }
 
-function lookup(service: string): Looked uses files, shell {
-  if (!authPortable.keychainReachable()) {
-    return { failed: false, raw: null, parts: 0 }
-  }
+function joined(service: string): Looked uses files, shell {
   const head = found(service)
   const parts = head.raw == null ? 0 : partCount(head.raw)
-  if (parts == 0) {
-    return head
-  }
-  let joined = ""
+  let whole = ""
   for (let part = 1; part <= parts; part += 1) {
     const piece = found(partName(service, part))
     if (piece.raw == null) {
-      return { failed: true, raw: null, parts }
+      return { code: answered(piece.code) ? 1 : piece.code, raw: null, parts }
     }
-    joined = `${joined}${piece.raw}`
+    whole = `${whole}${piece.raw}`
   }
-  return { failed: false, raw: joined, parts }
+  return parts == 0 ? head : { code: DONE, raw: whole, parts }
+}
+
+function writing(): bool uses files, shell {
+  const path = secureStorage.lockPath()
+  if (files.held(path)) {
+    return false
+  }
+  try {
+    files.unlock(files.lock(path))
+    return false
+  } catch (e: files.Locked) {
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function lookup(service: string): Looked uses files, shell {
+  if (!authPortable.keychainReachable()) {
+    return { code: NOT_FOUND, raw: null, parts: 0 }
+  }
+  let looked: Looked = { code: 1, raw: null, parts: 0 }
+  for (let tries = 0; tries < READ_WHOLE_WITHIN; tries += 1) {
+    const before = secureStorage.lastWrite()
+    looked = joined(service)
+    if (looked.parts == 0 || (!writing() && secureStorage.lastWrite() == before)) {
+      return looked
+    }
+  }
+  return looked
 }
 
 function pieces(value: string): int[][] {
@@ -101,11 +217,11 @@ function addLine(user: string, service: string, bytes: int[]): string {
   return `add-generic-password -U -a "${user}" -s "${service}" -X ${hash.hexOf(bytes)}\n`
 }
 
-function store(service: string, value: string): int uses files, shell {
+function store(service: string, value: string): Looked uses files, shell {
   const user = authPortable.getUsername()
   const whole = addLine(user, service, value.bytes())
   if (whole.length <= STDIN_LINE_LIMIT) {
-    return runSecurity(["-i"], whole) == 0 ? 0 : -1
+    return { code: asked(["-i"], whole).code, raw: value, parts: 0 }
   }
   const split = pieces(value)
   let lines = ""
@@ -113,101 +229,95 @@ function store(service: string, value: string): int uses files, shell {
     lines = `${lines}${addLine(user, partName(service, part), split[part - 1])}`
   }
   lines = `${lines}${addLine(user, service, `${PARTS}${split.length}`.bytes())}`
-  return runSecurity(["-i"], lines) == 0 ? split.length : -1
+  return { code: asked(["-i"], lines).code, raw: value, parts: split.length }
 }
 
-function erase(service: string): bool uses files, shell {
-  const code = runSecurity(["delete-generic-password", "-a", authPortable.getUsername(), "-s", service], null)
-  return code == 0 || code == 44
+function erase(service: string): int uses files, shell {
+  return asked(["delete-generic-password", "-a", authPortable.getUsername(), "-s", service], null).code
 }
 
 function erasePartsAfter(service: string, kept: int, had: int) uses files, shell {
-  for (let part = kept + 1; part <= had; part += 1) {
-    erase(partName(service, part))
+  for (let part = kept + 1; part <= had && answered(erase(partName(service, part))); part += 1) {
   }
 }
 
-function refusalRecord(): string uses files, shell {
-  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", "keychain-refused")
+function stampNow(): string uses files, shell {
+  return `${signInLedger.ledgerStamp()} ${secureStorage.lastWrite()}`
 }
 
-door function noteRefusal() uses files, shell {
-  refusedWhileLocked = runSecurity(["show-keychain-info"], null) == 36
-  refused = true
-  files.write(refusalRecord(), refusedWhileLocked ? "locked" : "refused") catch {}
-}
-
-door function clearRefusal() uses files, shell {
-  refused = false
-  refusedWhileLocked = false
-  locked = null
-  files.remove(refusalRecord()) catch {}
-}
-
-door function refusedNow(): bool uses files, shell {
-  const recorded = files.read(refusalRecord()) catch {
-    ""
-  }
-  if (!refused && recorded == "") {
-    return false
-  }
-  if ((refusedWhileLocked || recorded == "locked") && runSecurity(["show-keychain-info"], null) == 0) {
-    refused = false
-    refusedWhileLocked = false
-    locked = null
-    files.remove(refusalRecord()) catch {}
-    return false
-  }
-  refused = true
-  return true
-}
-
-door function readKeychainServiceSync(service: string): string | null uses files, shell {
+door function readKeychainServiceSync(service: string): string | null uses files, shell fails Unread {
   const now = clock.ticks()
-  const known = held.get(service)
+  const stamp = stampNow()
+  const last = held.get(service)
+  const known = last != null && last.stamp == stamp ? last : null
   if (known != null && now - known.at < KEYCHAIN_CACHE_TTL_NS) {
     return known.raw
   }
-  if (refusedNow()) {
-    return known?.raw ?? null
+  let why = resting()
+  if (why == "") {
+    const looked = lookup(service)
+    noteAnswer(looked.code)
+    if (answered(looked.code)) {
+      held.set(service, { raw: looked.raw, parts: looked.parts, at: now, stamp })
+      return looked.raw
+    }
+    why = troubleOf(looked.code)
   }
-  const looked = lookup(service)
-  if (looked.failed) {
-    noteRefusal()
-  } else if (looked.raw != null) {
-    files.remove(refusalRecord()) catch {}
+  if (known == null) {
+    fail Unread { why }
   }
-  const kept = looked.failed && known != null ? known : { raw: looked.raw, parts: looked.parts, at: now }
-  held.set(service, { raw: kept.raw, parts: kept.parts, at: now })
-  return kept.raw
+  return known.raw
 }
 
-door function writeKeychainService(service: string, value: string): bool uses files, shell {
-  if (refusedNow()) {
+door function lookAgain() {
+  for (const service of held.keys()) {
+    const known = held.get(service)
+    if (known == null) {
+      continue
+    }
+    held.set(service, { ...known, at: known.at - KEYCHAIN_CACHE_TTL_NS })
+  }
+}
+
+door function hold(service: string, raw: string | null, parts: int) uses files, shell {
+  if (secureStorage.noteWrite()) {
+    held.set(service, { raw, parts, at: clock.ticks(), stamp: stampNow() })
+  } else {
+    held.delete(service)
+  }
+}
+
+door function known(service: string): Held | null {
+  return held.get(service)
+}
+
+function writeKeychainService(service: string, value: string): bool uses files, shell {
+  if (resting() != "") {
     return false
   }
-  const had = held.get(service)?.parts ?? lookup(service).parts
-  held.delete(service)
-  const parts = store(service, value)
-  if (parts < 0) {
+  const had = known(service)?.parts ?? lookup(service).parts
+  const stored = store(service, value)
+  noteAnswer(stored.code)
+  if (stored.code != DONE) {
     return false
   }
-  erasePartsAfter(service, parts, had)
-  held.set(service, { raw: value, parts, at: clock.ticks() })
+  erasePartsAfter(service, stored.parts, had)
+  hold(service, value, stored.parts)
   return true
 }
 
-door function deleteKeychainService(service: string): bool uses files, shell {
-  if (refusedNow()) {
+function deleteKeychainService(service: string): bool uses files, shell {
+  if (resting() != "") {
     return false
   }
-  const had = held.get(service)?.parts ?? lookup(service).parts
-  held.delete(service)
-  if (!erase(service)) {
+  const had = known(service)?.parts ?? lookup(service).parts
+  const code = erase(service)
+  noteAnswer(code)
+  if (!answered(code)) {
     return false
   }
   erasePartsAfter(service, 0, had)
-  held.set(service, { raw: null, parts: 0, at: clock.ticks() })
+  hold(service, null, 0)
   return true
 }
 
@@ -232,7 +342,11 @@ function credentialsService(): string uses files, shell {
   return macOsKeychainHelpers.getMacOsKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
 }
 
-function storedData(service: string): Map<string, string> | null uses files, shell, secrets {
+function olderService(): string | null uses files, shell {
+  return macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
+}
+
+function storedData(service: string): Map<string, string> | null uses files, shell, secrets fails Unread {
   const raw = readKeychainServiceSync(service)
   const data = raw == null ? null : parsedData(raw)
   for (const [name, value] of data ?? new Map()) {
@@ -241,46 +355,26 @@ function storedData(service: string): Map<string, string> | null uses files, she
   return data
 }
 
-function read(): Map<string, string> | null uses files, shell, secrets {
-  const data = storedData(credentialsService())
-  if (data != null) {
-    return data
+function read(): Map<string, string> | null uses files, shell, secrets fails Unread {
+  const older = olderService()
+  return storedData(credentialsService()) ?? (older == null ? null : storedData(older))
+}
+
+function change(changes: Map<string, string | null>): bool uses files, shell, secrets {
+  lookAgain()
+  const current = read() catch {
+    return false
   }
-  const rawService = macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
-  const rawData = rawService == null ? null : storedData(rawService)
-  if (rawService != null && rawData != null) {
-    if (update(rawData)) {
-      deleteKeychainService(rawService)
+  let next = current ?? new Map()
+  for (const [name, value] of changes) {
+    if (value == null) {
+      next.delete(name)
+    } else {
+      next.set(name, value)
     }
-    return rawData
   }
-  return null
-}
-
-function update(data: Map<string, string>): bool uses files, shell {
-  let fields: Map<string, json.Value> = new Map()
-  for (const [key, value] of data) {
-    fields.set(key, { kind: "string", string: value })
-  }
-  return writeKeychainService(credentialsService(), json.stringify({ kind: "map", map: fields }))
-}
-
-function delete(): bool uses files, shell {
-  const canonical = deleteKeychainService(credentialsService())
-  const rawService = macOsKeychainHelpers.getRawSpellingKeychainStorageServiceName(macOsKeychainHelpers.CREDENTIALS_SERVICE_SUFFIX)
-  return (rawService == null || deleteKeychainService(rawService)) && canonical
-}
-
-door function keychainRefused(): bool {
-  return refused
-}
-
-door function isMacOsKeychainLocked(): bool uses files, shell {
-  const known = locked
-  if (known != null) {
-    return known
-  }
-  const answer = authPortable.keychainReachable() && runSecurity(["show-keychain-info"], null) == 36
-  locked = answer
-  return answer
+  const older = olderService()
+  const service = credentialsService()
+  const kept = next.size == 0 ? deleteKeychainService(service) : writeKeychainService(service, json.stringify(next))
+  return kept && (older == null || deleteKeychainService(older))
 }

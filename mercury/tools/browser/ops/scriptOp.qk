@@ -1,0 +1,37 @@
+function told(ran: cdpScript.Ran, where: string, deadline: int): resultText.Pair {
+  switch (ran.end) {
+    case "value":
+      return ran.length <= opsSchema.EXTRACT_CAP ? browserActionText.scriptValue(where, ran.length, ran.text) : browserActionText.scriptCut(where, ran.length, opsSchema.EXTRACT_CAP, utf8.slice(ran.text, 0, opsSchema.EXTRACT_CAP))
+    case "threw":
+      return browserActionText.scriptThrew(where, ran.text)
+    case "late":
+      return browserActionText.scriptLate(where, deadline)
+    case "stuck":
+      return browserActionText.scriptStuck(where, deadline)
+    case "left":
+      return browserActionText.scriptLeft(where)
+  }
+}
+
+function scriptOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const input = run.input
+  if (owners.sessionAttached(w, s) && !permissionMode.modeBypassesPermissions(permissionDoor.toolPermissionContext().mode)) {
+    return { result: webResultText.raw(prompts.BROWSER_SCRIPT_ATTACHED), outcome: "failed" }
+  }
+  const originGate = opsTargets.actOriginGate(w, s, input)
+  if (originGate.today != "") {
+    return { result: originGate, outcome: "failed" }
+  }
+  pointerOps.seen(w, s)
+  const marks = opsSettle.markAct(w, s)
+  const deadline = opsTargets.actDeadline(input)
+  const frame = page.targetSurface(w, s, input)
+  const before = changes.before(w, s, null)
+  const at = page.where(w, s)
+  const where = opsSchema.frameGiven(input) ? cdpPage.frameUrl(w, at.h, at.p, frame) : page.pageWhere(w, s)
+  const ran = cdpScript.run(w, at.h, at.target, frame, input.script ?? "", opsSchema.EXTRACT_CAP, clock.awake() + deadline)
+  opsSettle.settleAfterAct(w, s, deadline, marks)
+  const moved = page.url(w, s) == marks.url ? webResultText.raw("") : browserActionText.note(browserActionText.movedOn(page.pageWhere(w, s), marks.url))
+  const result = webResultText.join([told(ran, where, deadline), moved, opsSettle.actConsequences(w, s, marks), changes.since(w, s, before, false, false)], "")
+  return { result, outcome: ran.end == "value" || ran.end == "left" ? "succeeded" : "failed" }
+}

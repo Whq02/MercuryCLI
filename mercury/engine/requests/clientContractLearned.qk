@@ -42,10 +42,10 @@ type ClientContractHeal =
   | { kind: "unclaimed", sent: ClientContractPresented, why: string }
   | { kind: "off", sent: ClientContractPresented, why: string }
 
-type ClientContractPeek = { kind: "read", answer: RegistryAnswer, learned: bool, unsaved: string } | { kind: "skipped", why: string, adopted: string }
+type ClientContractPeek = { kind: "read" } | { kind: "skipped", adopted: string }
 
 type ClaimVerdict =
-  | { kind: "claimed", claim: ClientContractRead, previous: ClientContractRead | null }
+  | { kind: "claimed", claim: ClientContractRead }
   | { kind: "today" }
   | { kind: "windowed", last: ClientContractRead }
   | { kind: "unclaimed", why: string }
@@ -90,10 +90,6 @@ function newestOf(versions: (string | null)[]): string {
     newest = version
   }
   return newest
-}
-
-function isoDay(ms: int): string {
-  return (dates.format(ms) ?? "").slice(0, 10)
 }
 
 function isStableVersion(value: json.Value): bool {
@@ -161,14 +157,14 @@ function recordPath(home: string): string uses files {
   return paths.join(filesPath.style(), home, CLIENT_CONTRACT_RECORD_FILE)
 }
 
-function storedRecord(home: string): ClientContractRecord uses files {
+function storedRecord(home: string): ClientContractRecord uses files fails files.Denied {
   try {
     const path = recordPath(home)
     if (files.stat(path).size > RECORD_MAX_BYTES) {
       return {}
     }
     return decodeRecord(files.read(path)) ?? {}
-  } catch {
+  } catch (e: files.NotFound) {
     return {}
   }
 }
@@ -216,7 +212,10 @@ function changeRecord(home: string, change: (fresh: ClientContractRecord) => Cha
 failure Refused { code: string, onLock: bool }
 
 function changedUnderLock(home: string, change: (fresh: ClientContractRecord) => Changed uses clock): Changed uses files, shell, clock, random fails Refused {
-  const changed = change(storedRecord(home))
+  const stored = storedRecord(home) catch {
+    fail Refused { code: "EACCES", onLock: false }
+  }
+  const changed = change(stored)
   const next = changed.record
   if (next != null) {
     try {
@@ -236,7 +235,10 @@ function claimRefusal(refused: Refused): string {
 }
 
 function learnedOnDisk(home: string): LearnedClientContract | null uses files {
-  return storedRecord(home).learned
+  const stored = storedRecord(home) catch {
+    return null
+  }
+  return stored.learned
 }
 
 door function cachedPresence(home: string): Presence | null {
@@ -413,7 +415,7 @@ function claimRead(home: string, by: string): ClaimVerdict uses files, shell, cl
         return { record: null, verdict: { kind: "windowed", last } }
       }
       const claim: ClientContractRead = { atMs: at, by, from }
-      return { record: { ...current, lastRead: claim }, verdict: { kind: "claimed", claim, previous: current.lastRead } }
+      return { record: { ...current, lastRead: claim }, verdict: { kind: "claimed", claim } }
     })
     const verdict = changed.verdict
     if (verdict.kind == "claimed") {
@@ -437,17 +439,6 @@ function settleRecord(home: string, next: (fresh: ClientContractRecord) => Clien
   }
   noteTrouble(home, refused == null ? null : "the last registry answer could not be saved")
   return refused
-}
-
-function sameRead(a: ClientContractRead | null, b: ClientContractRead): bool {
-  return a != null && a.atMs == b.atMs && a.by == b.by
-}
-
-function releaseClaim(home: string, claim: ClientContractRead, previous: ClientContractRead | null) uses files, shell, clock, random, screen {
-  if (sameRead(localRead(home), claim)) {
-    noteLocalRead(home, previous)
-  }
-  settleRecord(home, fresh => sameRead(fresh.lastRead, claim) ? { ...fresh, lastRead: previous } : fresh)
 }
 
 door function beginRead(home: string) {
@@ -588,39 +579,39 @@ function healClientContractRefusal(fault: dialog.Fault): ClientContractHeal uses
 function peekClientContract(): ClientContractPeek uses files, shell, clock, random, screen, network, secrets {
   const now = presentedNow()
   if (now.source == "override") {
-    return { kind: "skipped", why: "override", adopted: "" }
+    return { kind: "skipped", adopted: "" }
   }
   if (privacyLevel.getEssentialTrafficOnlyReason() != null) {
-    return { kind: "skipped", why: "traffic-off", adopted: "" }
+    return { kind: "skipped", adopted: "" }
   }
   if (!hasAnthropicCredential()) {
-    return { kind: "skipped", why: "no-credential", adopted: "" }
+    return { kind: "skipped", adopted: "" }
   }
   if (!peekLaneOpen()) {
-    return { kind: "skipped", why: "lane", adopted: "" }
+    return { kind: "skipped", adopted: "" }
   }
   const home = settings.home()
   if (home == null) {
-    return { kind: "skipped", why: "unclaimed", adopted: "" }
+    return { kind: "skipped", adopted: "" }
   }
   if (peekedWithinDay(storedRecord(home), clock.now())) {
-    return { kind: "skipped", why: "today", adopted: adoptStored(home) }
+    return { kind: "skipped", adopted: adoptStored(home) }
   }
   if (readInFlight(home)) {
     awaitPeerInProcess(home)
-    return { kind: "skipped", why: "window", adopted: adoptStored(home) }
+    return { kind: "skipped", adopted: adoptStored(home) }
   }
   const verdict = claimRead(home, "peek")
   if (verdict.kind == "today") {
-    return { kind: "skipped", why: "today", adopted: adoptStored(home) }
+    return { kind: "skipped", adopted: adoptStored(home) }
   }
   if (verdict.kind == "windowed") {
     awaitPeerAnswer(home, verdict.last)
-    return { kind: "skipped", why: "window", adopted: adoptStored(home) }
+    return { kind: "skipped", adopted: adoptStored(home) }
   }
   if (verdict.kind == "unclaimed") {
     noteTrouble(home, `the daily peek could not claim its registry read: ${verdict.why}`)
-    return { kind: "skipped", why: "unclaimed", adopted: "" }
+    return { kind: "skipped", adopted: "" }
   }
   noteTrouble(home, null)
   beginRead(home)
@@ -632,8 +623,10 @@ function peekClientContract(): ClientContractPeek uses files, shell, clock, rand
   if (answer.ok && isNewer(answer.version, newestOf([now.constant, held == null ? null : held.version]))) {
     answered = { version: answer.version, learnedAtMs: clock.now(), from: verdict.claim.from, by: "peek" }
   }
-  const learned = answered != null && raisePresented(home, answered)
-  const refused = settleRecord(home, fresh => {
+  if (answered != null) {
+    raisePresented(home, answered)
+  }
+  settleRecord(home, fresh => {
     let next: ClientContractRecord = { ...fresh, lastRead: read }
     const stored = fresh.learned
     if (answered != null && (stored == null || isNewer(answered.version, stored.version))) {
@@ -645,7 +638,7 @@ function peekClientContract(): ClientContractPeek uses files, shell, clock, rand
     return next
   })
   endRead(home)
-  return { kind: "read", answer, learned, unsaved: refused ?? "" }
+  return { kind: "read" }
 }
 
 function faultKey(fault: dialog.Fault): string {
@@ -719,7 +712,7 @@ function clientContractRecordWords(contract: ClientContractPresented, nowMs: int
   let clauses: string[] = []
   const stored = record.learned
   if (contract.source != "override" && stored != null && isNewer(stored.version, contract.presented)) {
-    clauses.push(`the config home holds ${stored.version} (learned ${isoDay(stored.learnedAtMs)}), presented from the next start or the next too-old refusal`)
+    clauses.push(`the config home holds ${stored.version} (learned ${instants.day(stored.learnedAtMs)}), presented from the next start or the next too-old refusal`)
   }
   const last = latestRead(home, record.lastRead)
   if (last != null) {

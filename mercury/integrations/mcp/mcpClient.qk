@@ -1,14 +1,27 @@
 const PROBE_ID = "server-discover-probe-1"
 const LAUNCH_POLL_MS = 20
+const NO_STAND: hostEnv.Stand = { turn: 0, written: 0, steering: "" }
 const LIST_READ_FLOOR_MS = 1000
+const RESULT_CHARS = 100000
+const TRIAL_FIRST_MS = 30000
+const TRIAL_DOUBLINGS = 4
+const LIST_AGAIN_MS = [2000, 10000, 60000]
+const LISTS = ["tools", "prompts", "resources"]
+const RESTS_AFTER_MS = 60000
+const RESTS_WHEN_UP_IN_MS = 2000
+const DOUBTED_FOR_MS = 2000
+const MOST_ROUNDS = 100
+const ASKED_AGAIN_AFTER_MS = 1000
+const RESTS_WHEN_WORKED_MS = 5000
+const LEAVES_WITHIN_MS = 5000
 
 type Conn = {
   name: string,
   type: string,
   config: mcpServerRecords.ServerConfig,
   key: string,
+  said: json.Value,
   capabilities: json.Value,
-  serverInfo: json.Value,
   instructions: string | null,
   error: string | null,
   era: string,
@@ -16,17 +29,28 @@ type Conn = {
   session: string,
   nextId: int,
   connectError: bool,
+  variables: hostEnv.Stand,
+  life: int,
 }
 
-type ToolDef = { server: string, name: string, wire: string, qualified: string, description: string, title: string, schema: json.Value, annotations: toolCard.Annotations | null, searchHint: string | null, alwaysLoad: bool, ceiling: string | null }
+type ToolDef = { server: string, name: string, wire: string, qualified: string, description: string, title: string, schema: json.Value, annotations: toolCard.Annotations | null, searchHint: string | null, shortLine: string, alwaysLoad: bool, ceiling: string | null, extension: string, reads: shippedServer.Reads | null, resultChars: int }
 
-type Answer = { kind: string, frame: json.Value, code: int, oversized: int, status: int }
+type Answer = { kind: string, frame: json.Value, oversized: int, status: int, unsent?: bool, place?: Place, outage?: bool }
+
+type Place = { event: string, session: string, retryMs: int }
 
 type Failed = { message: string }
+
+type Trial = { count: int, at: clock.Awake }
+
+type Before = "as it is" | "checked" | "behind" | "disconnected" | "forgotten" | "looked at"
+
+type Start = { token: int, life: int, quiet: bool, fromRest: bool }
 
 let conns: Map<string, Conn> = new Map()
 let begun = false
 let beganAt: clock.Awake | null = null
+let beganOn = 0
 let rosterReady = false
 let launched = false
 let toolDefs: Map<string, ToolDef[]> = new Map()
@@ -39,14 +63,28 @@ let seenRevision = 0
 cache(64) let listReads: Map<string, clock.Awake> = new Map()
 let clientsChanged = 0
 let terminalStreaks: Map<string, int> = new Map()
+let starting: Map<string, Start> = new Map()
+let resting: Set<string> = new Set()
+let called: Set<string> = new Set()
+let expected: Set<string> = new Set()
+let unchecked: Set<string> = new Set()
+let programs: Map<string, int> = new Map()
+let lives = 0
+let trials: Map<string, Trial> = new Map()
+let readingAgain: Set<string> = new Set()
 
-door function begin(): bool {
+door function begin(): bool uses clock {
   const first = !begun
   if (first) {
     beganAt = clock.awake()
+    beganOn = clock.now()
   }
   begun = true
   return first
+}
+
+door function chatBeganOn(): int {
+  return beganOn
 }
 
 door function listedRoster() {
@@ -65,7 +103,7 @@ function awaitLaunch(rosterOnly?: bool) uses shell, clock {
   const budget = mcpLimits.mcpLaunchBudgetMs()
   while (true) {
     const since = launchPendingSince(rosterOnly == true)
-    if (since == null || clock.awake() - since >= budget) {
+    if (since == null || clock.awake() - since >= budget || ownSignals.signalled() != 0) {
       return
     }
     clock.sleep(LAUNCH_POLL_MS)
@@ -76,24 +114,249 @@ door function connection(name: string): Conn | null {
   return conns.get(name)
 }
 
-door function keep(conn: Conn) {
-  conns.set(conn.name, conn)
+door function bringUp(name: string, given: mcpServerRecords.ServerConfig | null, before: Before, quiet: bool = false): "begun" | "under way" | "off" uses files, network, shell, clock, random, secrets, screen {
+  const under = starting.get(name)
+  if (under != null && ["as it is", "checked", "behind"].includes(before)) {
+    return "under way"
+  }
+  const row = conns.get(name)
+  const config = given ?? row?.config
+  if (config == null || !startable(row, before)) {
+    return "off"
+  }
+  if (under != null) {
+    jobs.cancel(under.token)
+    jobs.release(under.token)
+  }
+  lives += 1
+  starting.set(name, { token: jobs.kept(spawn started(name, config, before)), life: lives, quiet, fromRest: ["as it is", "checked"].includes(before) && resting.has(name) })
+  return "begun"
+}
+
+function startable(row: Conn | null, before: Before): bool {
+  switch (before) {
+    case "forgotten":
+    case "looked at":
+      return true
+    case "behind":
+      return row != null && behind(row)
+    default:
+      return row != null && row.type != "disabled"
+  }
+}
+
+door function takenOff(name: string, stays: bool, given: mcpServerRecords.ServerConfig | null): Conn | null {
+  const under = starting.get(name)
+  if (under != null) {
+    starting.delete(name)
+    jobs.cancel(under.token)
+    jobs.release(under.token)
+  }
+  const row = conns.get(name)
+  const config = given ?? row?.config
+  clientsChanged += 1
+  runnerRows.factsMoved()
+  clientsMoved()
+  conns.delete(name)
+  toolDefs.delete(name)
+  resourceLists.delete(name)
+  promptLists.delete(name)
+  trials.delete(name)
+  forgetUse(name)
+  if (stays && config != null) {
+    lives += 1
+    conns.set(name, { ...blank(name, config, "disabled"), life: lives })
+  }
+  return row
+}
+
+door function dropped(name: string) {
+  clientsChanged += 1
+  runnerRows.factsMoved()
+  clientsMoved()
+  conns.delete(name)
+  toolDefs.delete(name)
+  resourceLists.delete(name)
+  promptLists.delete(name)
+  forgetUse(name)
+}
+
+door function forgetUse(name: string) {
+  resting.delete(name)
+  called.delete(name)
+  expected.delete(name)
+  unchecked.delete(name)
+  programs.delete(name)
+}
+
+door function checks(name: string, over: bool) {
+  if (over) {
+    unchecked.delete(name)
+  } else {
+    unchecked.add(name)
+  }
+}
+
+door function unsure(name: string): bool {
+  return unchecked.has(name)
+}
+
+door function rests(name: string): bool {
+  return resting.has(name)
+}
+
+door function rested(name: string) {
+  resting.add(name)
+}
+
+door function roused(name: string) {
+  resting.delete(name)
+}
+
+door function isCalled(name: string) {
+  called.add(name)
+}
+
+door function fromRest(name: string): bool {
+  return starting.get(name)?.fromRest == true
+}
+
+door function runsAs(name: string, pid: int) {
+  programs.set(name, pid)
+}
+
+door function programOf(name: string): int {
+  return programs.get(name) ?? 0
+}
+
+door function programsInUse(): int {
+  return conns.values().filter(conn => conn.type == "connected" && called.has(conn.name) && programs.has(conn.name)).length
+}
+
+door function restingWith(tool: string): string | null {
+  if (resting.size + unchecked.size == 0) {
+    return null
+  }
+  for (const [name, defs] of toolDefs) {
+    if (!defs.some(def => def.wire == tool)) {
+      continue
+    }
+    expected.add(name)
+    return resting.has(name) ? name : null
+  }
+  return null
+}
+
+door function uncalled(name: string): bool {
+  const row = conns.get(name)
+  if (row == null || row.type != "connected" || called.has(name)) {
+    return false
+  }
+  const listed: Map<string, bool> = { tools: toolDefs.has(name), prompts: promptLists.has(name), resources: resourceLists.has(name) }
+  return LISTS.every(kind => !capable(row, kind) || listed.get(kind) == true)
+}
+
+door function restsLater(name: string, life: int, mayRest: bool) uses files, network, shell, clock, random, screen, secrets {
+  jobs.kept(spawn restWhenUncalled(name, life, mayRest))
+}
+
+door function staysDown(name: string): bool {
+  if (called.has(name) || expected.has(name)) {
+    return false
+  }
+  resting.add(name)
+  return true
+}
+
+door function lieDown(name: string, life: int) uses files, network, shell, clock, random, screen, secrets {
+  if (conns.get(name)?.life != life || starting.has(name) || called.has(name)) {
+    return
+  }
+  expected.delete(name)
+  resting.add(name)
+  lives += 1
+  starting.set(name, { token: jobs.kept(spawn left(name)), life: lives, quiet: true, fromRest: false })
+}
+
+door function starts(name: string, ticket: int): bool {
+  jobs.heeds(ticket)
+  return starting.has(name)
+}
+
+door function startOver(name: string) {
+  starting.delete(name)
+}
+
+door function lifeOf(name: string): int {
+  return starting.get(name)?.life ?? 0
+}
+
+function owns(conn: Conn, row: Conn | null, start: Start | null): bool {
+  return start != null ? start.life == conn.life : row != null && row.life == conn.life
+}
+
+door function tried(name: string, failed: bool) {
+  if (!failed) {
+    trials.delete(name)
+    return
+  }
+  trials.set(name, { count: (trials.get(name)?.count ?? 0) + 1, at: clock.awake() })
+}
+
+door function dueTrial(): string | null {
+  for (const [name, trial] of trials) {
+    if (conns.get(name)?.type == "failed" && !starting.has(name) && clock.awake() - trial.at >= TRIAL_FIRST_MS << min(trial.count - 1, TRIAL_DOUBLINGS)) {
+      return name
+    }
+  }
+  return null
+}
+
+door function claimReading(key: string): bool {
+  if (readingAgain.has(key)) {
+    return false
+  }
+  readingAgain.add(key)
+  return true
+}
+
+door function readingOver(key: string) {
+  readingAgain.delete(key)
+}
+
+door function put(conn: Conn) {
+  lives += 1
+  conns.set(conn.name, { ...conn, life: lives })
   clientsChanged += 1
   runnerRows.factsMoved()
   clientsMoved()
 }
 
-let clientWatchers: int[] = []
+door function keep(conn: Conn) {
+  const start = starting.get(conn.name)
+  if (!owns(conn, conns.get(conn.name), start) || start?.fromRest == true && conn.type == "pending") {
+    return
+  }
+  conns.set(conn.name, conn)
+  if (start?.quiet == true && conn.type != "connected") {
+    return
+  }
+  clientsChanged += 1
+  runnerRows.factsMoved()
+  clientsMoved()
+}
+
+let clientsTicket = 0
 
 door function wakeOnClients(ticket: int) {
-  clientWatchers.push(ticket)
+  clientsTicket = ticket
 }
 
 door function clientsMoved() {
-  for (const ticket of clientWatchers) {
-    jobs.wake(ticket)
+  if (clientsTicket != 0) {
+    jobs.wake(clientsTicket)
+    clientsTicket = 0
   }
-  clientWatchers = []
 }
 
 door function catalogueGeneration(): int {
@@ -102,16 +365,6 @@ door function catalogueGeneration(): int {
 
 door function clientsGeneration(): int {
   return clientsChanged
-}
-
-door function forget(name: string) {
-  clientsChanged += 1
-  runnerRows.factsMoved()
-  clientsMoved()
-  conns.delete(name)
-  toolDefs.delete(name)
-  resourceLists.delete(name)
-  promptLists.delete(name)
 }
 
 door function nextId(name: string): int {
@@ -134,8 +387,11 @@ door function connections(): Conn[] {
   return out
 }
 
-door function keepTools(name: string, defs: ToolDef[]) {
-  toolDefs.set(name, defs)
+door function keepTools(conn: Conn, defs: ToolDef[]) {
+  if (!owns(conn, conns.get(conn.name), starting.get(conn.name)) || toolDefs.get(conn.name) == defs) {
+    return
+  }
+  toolDefs.set(conn.name, defs)
   toolRevision += 1
   runnerRows.factsMoved()
 }
@@ -154,8 +410,11 @@ door function allTools(): ToolDef[] {
   return out
 }
 
-door function keepResources(name: string, list: json.Value[]) {
-  resourceLists.set(name, list)
+door function keepResources(conn: Conn, list: json.Value[]) {
+  if (!owns(conn, conns.get(conn.name), starting.get(conn.name))) {
+    return
+  }
+  resourceLists.set(conn.name, list)
 }
 
 door function resourcesOf(name: string): json.Value[] {
@@ -166,8 +425,15 @@ door function cachedResources(name: string): json.Value[] | null {
   return resourceLists.get(name)
 }
 
-door function keepPrompts(name: string, list: json.Value[]) {
-  promptLists.set(name, list)
+door function keepPrompts(conn: Conn, list: json.Value[]) {
+  if (!owns(conn, conns.get(conn.name), starting.get(conn.name)) || promptLists.get(conn.name) == list) {
+    return
+  }
+  const shown = promptLists.has(conn.name) || list.length > 0
+  promptLists.set(conn.name, list)
+  if (shown) {
+    runnerRows.factsMoved()
+  }
 }
 
 door function promptsOf(name: string): json.Value[] {
@@ -178,24 +444,24 @@ function emptyObject(): json.Value {
   return { kind: "map", map: new Map() }
 }
 
-function fresh(name: string, config: mcpServerRecords.ServerConfig, state: string): Conn {
-  return { name, type: state, config, key: mcpServerRecords.cacheKey(name, config), capabilities: null, serverInfo: null, instructions: null, error: null, era: "legacy", version: protocolClient.LATEST_PROTOCOL_VERSION, session: "", nextId: 0, connectError: false }
+function blank(name: string, config: mcpServerRecords.ServerConfig, state: string): Conn {
+  return { name, type: state, config, key: mcpServerRecords.cacheKey(name, config), said: null, capabilities: null, instructions: null, error: null, era: "legacy", version: protocolClient.LATEST_PROTOCOL_VERSION, session: "", nextId: 0, connectError: false, variables: NO_STAND, life: 0 }
 }
 
-function failedConn(name: string, config: mcpServerRecords.ServerConfig, error: string): Conn {
+function fresh(name: string, config: mcpServerRecords.ServerConfig, state: string): Conn uses files, shell {
+  return { ...blank(name, config, state), variables: hostEnv.stand(), life: lifeOf(name) }
+}
+
+function failedConn(name: string, config: mcpServerRecords.ServerConfig, error: string): Conn uses files, shell {
   let conn = fresh(name, config, "failed")
   conn.error = error
   return conn
 }
 
-function connectFailedConn(name: string, config: mcpServerRecords.ServerConfig, error: string): Conn {
+function connectFailedConn(name: string, config: mcpServerRecords.ServerConfig, error: string): Conn uses files, shell {
   let conn = failedConn(name, config, error)
   conn.connectError = true
   return conn
-}
-
-function shellQuote(word: string): string {
-  return `'${word.split("'").join("'\\''")}'`
 }
 
 function stdioLine(config: mcpServerRecords.ServerConfig): string uses files, shell {
@@ -206,12 +472,12 @@ function stdioLine(config: mcpServerRecords.ServerConfig): string uses files, sh
   if (files.system() == "windows") {
     return lead + spawnPlan.commandLineOf(argv)
   }
-  const words = lead + argv.map(word => shellQuote(word)).join(" ")
+  const words = lead + argv.map(word => shellQuoting.posixSingleQuote(word)).join(" ")
   const env = config.env
   let assigned: string[] = []
   if (env != null) {
     for (const [key, value] of env) {
-      assigned.push(shellQuote(`${key}=${value}`))
+      assigned.push(shellQuoting.posixSingleQuote(`${key}=${value}`))
     }
   }
   return assigned.length == 0 ? `exec ${words}` : `exec env ${assigned.join(" ")} ${words}`
@@ -224,26 +490,27 @@ function letter(fields: Map<string, json.Value>): string {
 type Halt = { seat: string } | null
 
 function awaited(serial: int, deadline: clock.Awake, halt: Halt, watchKey: string): string | null uses clock {
+  let cut: string | null = null
   while (true) {
-    const reply = rpcMail.collect(serial)
-    if (reply != null) {
-      return reply
+    const ticket = rpcMail.watchReply(serial)
+    const rest = mcpProgress.rest(watchKey, deadline, ticket)
+    if (ticket == 0) {
+      break
     }
-    if (halt != null && crew.halted(halt.seat)) {
-      return "{\"interrupted\":true}"
+    if (halt != null && crew.halted(halt.seat, ticket)) {
+      cut = "{\"interrupted\":true}"
+      break
     }
-    if (watchKey != "" && mcpProgress.idleOver(watchKey)) {
-      return "{\"idle\":true}"
+    if (rest.over != "") {
+      cut = rest.over == "idle" ? "{\"idle\":true}" : null
+      break
     }
-    if (clock.awake() >= deadline) {
-      return null
-    }
-    clock.sleep(2)
+    clock.wait(ticket, rest.ms)
   }
-  return null
+  return rpcMail.collect(serial) ?? cut
 }
 
-function actorCall(fields: Map<string, json.Value>, server: string, deadline: clock.Awake, halt: Halt): string | null uses files, network, shell, clock, random, screen {
+function actorCall(fields: Map<string, json.Value>, server: string, deadline: clock.Awake, halt: Halt): string | null uses files, network, shell, clock, random, screen, secrets {
   mcpActor.ensure()
   const serial = rpcMail.post(mcpActor.ACTOR, server, letter(fields))
   return awaited(serial, deadline, halt, "")
@@ -251,51 +518,30 @@ function actorCall(fields: Map<string, json.Value>, server: string, deadline: cl
 
 function answerOf(reply: string | null): Answer {
   if (reply == null) {
-    return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+    return { kind: "timeout", frame: null, oversized: 0, status: 0 }
   }
   const body = wirecore.parse(reply)
   if (wirecore.at(body, "interrupted") != null) {
-    return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
+    return { kind: "interrupted", frame: null, oversized: 0, status: 0 }
   }
   if (wirecore.at(body, "idle") != null) {
-    return { kind: "idle", frame: null, code: -1, oversized: 0, status: 0 }
+    return { kind: "idle", frame: null, oversized: 0, status: 0 }
   }
   const closed = wirecore.at(body, "closed")
   if (closed != null) {
-    const code = wirecore.at(closed, "code")
     const oversized = wirecore.at(closed, "oversized")
-    return { kind: "closed", frame: null, code: code != null && code.kind == "int" ? code.int : -1, oversized: oversized != null && oversized.kind == "int" ? oversized.int : 0, status: 0 }
+    return { kind: "closed", frame: null, oversized: oversized != null && oversized.kind == "int" ? oversized.int : 0, status: 0, unsent: wirecore.at(body, "unsent") != null }
   }
   const frame = wirecore.at(body, "frame")
   if (frame != null) {
-    return { kind: "frame", frame, code: 0, oversized: 0, status: 0 }
+    return { kind: "frame", frame, oversized: 0, status: 0 }
   }
-  return { kind: "sent", frame: null, code: 0, oversized: 0, status: 0 }
+  return { kind: "sent", frame: null, oversized: 0, status: 0 }
 }
 
 function exchange(conn: Conn, message: string, id: string, limitMs: int, halt: Halt): Answer uses files, network, shell, clock, random, secrets, screen {
   const deadline = clock.awake() + limitMs
   if (mcpServerRecords.transportOf(conn.config) == "stdio") {
-    const held = lazyStdio.heldFor(conn.name)
-    if (held != null) {
-      const asked = wirecore.parse(message)
-      const method = wirecore.text(asked, "method")
-      if (method == "notifications/initialized") {
-        return { kind: "frame", frame: null, code: 0, oversized: 0, status: 0 }
-      }
-      const result = lazyStdio.coldResult(method, wirecore.parse(held))
-      if (result != null && id != "") {
-        let frame: Map<string, json.Value> = new Map()
-        frame.set("jsonrpc", jsonvalue.text("2.0"))
-        frame.set("id", wirecore.at(asked, "id"))
-        frame.set("result", result)
-        return { kind: "frame", frame: { kind: "map", map: frame }, code: 0, oversized: 0, status: 0 }
-      }
-      const woke = wake(conn)
-      if (woke != "") {
-        return { kind: "http", frame: jsonvalue.text(woke), code: 0, oversized: 0, status: 0 }
-      }
-    }
     let fields: Map<string, json.Value> = new Map()
     fields.set("op", jsonvalue.text("send"))
     fields.set("server", jsonvalue.text(conn.name))
@@ -315,13 +561,54 @@ function exchange(conn: Conn, message: string, id: string, limitMs: int, halt: H
   if (mcpServerRecords.transportOf(conn.config) == "ws") {
     return wsTransport.exchange(conn, message, id, limitMs, halt)
   }
-  const answer = mcpServerRecords.transportOf(conn.config) == "sse" ? mcpSse.exchange(conn, message, id, limitMs, halt) : mcpHttp.exchange(conn, message, id, limitMs, halt)
+  const answer = halt == null ? overNetwork(conn, message, id, limitMs) : watched(conn, message, id, limitMs, halt.seat)
   const streak = noteTransportError(conn.name, transportErrorOf(answer))
   if (streak >= mcpLimits.TERMINAL_ERROR_LIMIT) {
-    clearServerCache(conn.name)
-    keep(fresh(conn.name, conn.config, "pending"))
+    lost(conn)
   }
   return answer
+}
+
+function fell(conn: Conn, next: Conn) {
+  keep({ ...next, life: conn.life })
+}
+
+function lost(conn: Conn) uses files, network, shell, clock, random, screen, secrets {
+  if (connection(conn.name)?.life == conn.life) {
+    disconnect(conn)
+    fell(conn, fresh(conn.name, conn.config, "pending"))
+  }
+}
+
+function overNetwork(conn: Conn, message: string, id: string, limitMs: int): Answer uses files, network, shell, clock, random, secrets, screen {
+  return mcpServerRecords.transportOf(conn.config) == "sse" ? mcpSse.exchange(conn, message, id, limitMs) : mcpHttp.exchange(conn, message, id, limitMs)
+}
+
+door function received(token: int): Job<Answer> | null {
+  return jobs.taken(token)
+}
+
+function watched(conn: Conn, message: string, id: string, limitMs: int, seat: string): Answer uses files, network, shell, clock, random, secrets, screen {
+  const interrupted: Answer = { kind: "interrupted", frame: null, oversized: 0, status: 0 }
+  const sending = keptWork.started(() => overNetwork(conn, message, id, limitMs))
+  const key = `${conn.name}\t${id}`
+  const deadline = clock.awake() + limitMs
+  if (keptWork.settled(sending, null, () => crew.halted(seat) || mcpProgress.rest(key, deadline).over != "") != "ended") {
+    const { over } = mcpProgress.rest(key, deadline)
+    return crew.halted(seat) ? interrupted : { ...interrupted, kind: over == "" ? "timeout" : over, frame: jsonvalue.text(mcpHttp.NO_ANSWER) }
+  }
+  const answer = received(sending)
+  try {
+    return answer == null ? interrupted : await answer
+  } catch (e: Fault) {
+    errorLog.logMCPError(conn.name, `${e.what} at ${e.at}`)
+    return { kind: "http", frame: jsonvalue.text(`${e.what} at ${e.at}`), oversized: 0, status: 0 }
+  }
+}
+
+function unrenewed(answer: Answer): string | null {
+  const frame = answer.frame
+  return answer.kind == "auth" && frame != null && frame.kind == "string" ? frame.string : null
 }
 
 function transportErrorOf(answer: Answer): string | null {
@@ -348,29 +635,8 @@ door function noteTransportError(name: string, message: string | null): int {
   return streak
 }
 
-function wake(conn: Conn): string uses files, network, shell, clock, random, secrets, screen {
-  lazyStdio.release(conn.name)
-  const deadline = clock.awake() + mcpLimits.connectTimeoutMs()
-  let live = conn
-  try {
-    startStdio(conn.name, conn.config, deadline)
-    handshake(live, deadline)
-    return ""
-  } catch (e: Failed) {
-    stopStdio(conn.name)
-    keep(failedConn(conn.name, conn.config, e.message))
-    return e.message
-  }
-}
-
 function rpcError(frame: json.Value): json.Value {
   return wirecore.at(frame, "error")
-}
-
-function errorText(error: json.Value): string {
-  const message = wirecore.text(error, "message")
-  const code = wirecore.at(error, "code")
-  return code != null && code.kind == "int" ? `MCP error ${code.int}: ${message}` : message
 }
 
 function request(name: string, method: string, params: json.Value, limitMs: int, halt: Halt): json.Value uses files, network, shell, clock, random, secrets, screen fails Failed {
@@ -398,7 +664,7 @@ function settled(answer: Answer): json.Value fails Failed {
     fail Failed { message: "the server closed the response stream before answering" }
   }
   if (answer.kind == "auth") {
-    fail Failed { message: "Unauthorized" }
+    fail Failed { message: unrenewed(answer) ?? "Unauthorized" }
   }
   if (answer.kind == "http") {
     const frame = answer.frame
@@ -411,9 +677,9 @@ function settled(answer: Answer): json.Value fails Failed {
   return wirecore.at(answer.frame, "result")
 }
 
-function childPath(config: mcpServerRecords.ServerConfig): string uses shell {
+function childPath(config: mcpServerRecords.ServerConfig): string uses shell, files {
   const env = config.env
-  return env?.get("PATH") ?? env?.get("Path") ?? shell.env("PATH") ?? shell.env("Path") ?? ""
+  return env?.get("PATH") ?? env?.get("Path") ?? hostEnv.personVar("PATH") ?? ""
 }
 
 function spawnable(config: mcpServerRecords.ServerConfig): string uses files, shell {
@@ -429,6 +695,20 @@ function spawnable(config: mcpServerRecords.ServerConfig): string uses files, sh
     return seen.kind == "folder" ? "EACCES" : ""
   }
   return programs.resolveProgramInPath(config.command, childPath(config), platform) == null ? "ENOENT" : ""
+}
+
+function programFile(config: mcpServerRecords.ServerConfig): files.Stat | null uses files, shell {
+  if (spawnable(config) != "") {
+    return null
+  }
+  const platform = files.system()
+  const path = programs.commandHasDirectoryPart(config.command, platform) ? config.command : programs.resolveProgramInPath(config.command, childPath(config), platform)
+  if (path == null) {
+    return null
+  }
+  return files.stat(path) catch {
+    return null
+  }
 }
 
 function plainWindowsStart(): bool uses files, shell {
@@ -448,7 +728,24 @@ function uncarried(config: mcpServerRecords.ServerConfig): string | null uses fi
   return plainWindowsStart() ? windowsBatchLine.uncarried([config.command, ...config.args]) : null
 }
 
-function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadline: clock.Awake) uses files, network, shell, clock, random, screen fails Failed {
+function withoutKeys(config: mcpServerRecords.ServerConfig): bool {
+  return config.extensionSource != null || config.scope == "project"
+}
+
+function withProjectVariables(config: mcpServerRecords.ServerConfig): mcpServerRecords.ServerConfig {
+  let given = config
+  if (config.scope == "project") {
+    let env = hostEnv.projectHeld()
+    for (const [key, value] of config.env ?? new Map()) {
+      env.set(key, value)
+    }
+    given.env = env.size == 0 ? config.env : env
+  }
+  return given
+}
+
+function startStdio(name: string, written: mcpServerRecords.ServerConfig, deadline: clock.Awake) uses files, network, shell, clock, random, screen, secrets fails Failed {
+  const config = withProjectVariables(written)
   const refused = spawnable(config)
   if (refused != "") {
     fail Failed { message: `spawn ${config.command} ${refused}` }
@@ -464,10 +761,12 @@ function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadlin
     }
     fields.set("env", { kind: "map", map: vars })
   }
+  if (config.cwd != null) {
+    fields.set("cwd", jsonvalue.text(config.cwd))
+  }
   const program = ownProgram(config)
   if (program != null) {
     fields.set("argv", { kind: "list", list: [program, ...config.args].map(word => jsonvalue.text(word)) })
-    fields.set("cwd", jsonvalue.text(filesCwd.getOriginalCwd()))
   } else {
     const word = uncarried(config)
     if (word != null) {
@@ -475,26 +774,31 @@ function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadlin
     }
     fields.set("line", jsonvalue.text(stdioLine(config)))
   }
+  if (withoutKeys(config)) {
+    fields.set("withoutKeys", { kind: "bool", bool: true })
+  }
   fields.set("max", { kind: "int", int: mcpLimits.mcpStdioMaxMessageBytes() })
-  const reply = actorCall(fields, name, deadline, null)
-  const error = wirecore.text(wirecore.parse(reply ?? "{}"), "error")
+  const reply = wirecore.parse(actorCall(fields, name, deadline, null) ?? "{}")
+  const error = wirecore.text(reply, "error")
   if (error != "") {
     fail Failed { message: error }
   }
+  runsAs(name, wirecore.number(reply, "pid"))
 }
 
-function stopStdio(name: string): json.Value uses files, network, shell, clock, random, screen {
+function toldActor(op: string, name: string, limitMs: int): json.Value uses files, network, shell, clock, random, screen, secrets {
   let fields: Map<string, json.Value> = new Map()
-  fields.set("op", jsonvalue.text("stop"))
+  fields.set("op", jsonvalue.text(op))
   fields.set("server", jsonvalue.text(name))
-  return wirecore.parse(actorCall(fields, name, clock.awake() + 5000, null) ?? "{}")
+  return wirecore.parse(actorCall(fields, name, clock.awake() + limitMs, null) ?? "{}")
 }
 
-function stderrOf(name: string): json.Value uses files, network, shell, clock, random, screen {
-  let fields: Map<string, json.Value> = new Map()
-  fields.set("op", jsonvalue.text("stderr"))
-  fields.set("server", jsonvalue.text(name))
-  return wirecore.parse(actorCall(fields, name, clock.awake() + 2000, null) ?? "{}")
+function stopStdio(name: string): json.Value uses files, network, shell, clock, random, screen, secrets {
+  return toldActor("stop", name, 5000)
+}
+
+function stderrOf(name: string): json.Value uses files, network, shell, clock, random, screen, secrets {
+  return toldActor("stderr", name, 2000)
 }
 
 function redactedTail(config: mcpServerRecords.ServerConfig, stderr: json.Value): string {
@@ -511,7 +815,7 @@ function redactedTail(config: mcpServerRecords.ServerConfig, stderr: json.Value)
     return ""
   }
   picked.reverse()
-  return redacted(config, picked.join(itemGap.GAP)).slice(0, 300)
+  return utf8.slice(redacted(config, picked.join(itemGap.GAP)), 0, 300)
 }
 
 function redacted(config: mcpServerRecords.ServerConfig, value: string): string {
@@ -532,11 +836,11 @@ function redacted(config: mcpServerRecords.ServerConfig, value: string): string 
       }
     }
   }
-  return redactSecrets.redact(redactSecrets.createSecretRedactor(known), value)
+  return redactSecrets.redact(redactSecrets.createKnownSecretRedactor(known), value)
 }
 
 function connectTimeoutMessage(name: string, config: mcpServerRecords.ServerConfig, transport: string, timeoutMs: int, stderr: json.Value): string {
-  const base = prompts.mcpConnectTimeout(name, transport, deadlineLabel(timeoutMs))
+  const base = prompts.mcpConnectTimeout(name, transport, textFormat.formatTimeLimit(timeoutMs))
   if (transport != "stdio") {
     return base
   }
@@ -551,12 +855,8 @@ function connectTimeoutMessage(name: string, config: mcpServerRecords.ServerConf
     }
   }
   const first = wirecore.text(stderr, "first")
-  const detail = first != "" ? `stderr began: ${redacted(config, first).slice(0, 200)}` : "nothing on stderr"
+  const detail = first != "" ? `stderr began: ${utf8.slice(redacted(config, first), 0, 200)}` : "nothing on stderr"
   return `${base}${itemGap.GAP}spawned ${spawned.join(" ")}${itemGap.GAP}${detail}`
-}
-
-function deadlineLabel(ms: int): string {
-  return textFormat.formatTimeLimit(ms)
 }
 
 function connectOnCarriedNode(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
@@ -622,6 +922,7 @@ function connectToServer(name: string, config: mcpServerRecords.ServerConfig) us
   if (conn == null || mercuryServerConfig.isMercuryServer(name)) {
     return
   }
+  tried(name, conn.type == "failed" && conn.connectError)
   if (conn.type == "connected") {
     errorLog.logMCPDebug(name, `Connected in ${clock.awake() - began}ms via ${transportLabelOf(config)}`)
     errorLog.logMCPDebug(name, `protocol ${conn.version != "" ? conn.version : "unknown"} (${conn.era != "" ? conn.era : "unknown"} era)`)
@@ -637,11 +938,15 @@ function connectToServer(name: string, config: mcpServerRecords.ServerConfig) us
 
 function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
   const manifest = config.bundledBootstrap ?? ""
-  if (manifest != "") {
-    let cold = fresh(name, config, "pending")
-    settle(cold, lazyStdio.initializeResult(wirecore.parse(manifest), cold.version))
-    keep(cold)
-    lazyStdio.hold(name, manifest)
+  if (manifest != "" && !fromRest(name)) {
+    const said = wirecore.parse(manifest)
+    let conn = fresh(name, config, "pending")
+    settle(conn, lazyStdio.initializeResult(said, conn.version))
+    keep(conn)
+    keepTools(conn, toolsOffered(conn, mcpToolList.usable(wirecore.list(said, "tools"))))
+    keepPrompts(conn, [])
+    keepResources(conn, [])
+    rested(name)
     return
   }
   const timeoutMs = mcpLimits.connectTimeoutMs()
@@ -723,35 +1028,189 @@ function handshake(mut conn: Conn, deadline: clock.Awake) uses files, network, s
 
 function settle(mut conn: Conn, result: json.Value) {
   conn.type = "connected"
+  conn.said = result
   conn.capabilities = wirecore.at(result, "capabilities") ?? emptyObject()
-  const info = wirecore.at(result, "serverInfo")
-  conn.serverInfo = info
   const instructions = wirecore.at(result, "instructions")
   if (instructions == null || instructions.kind != "string") {
     return
   }
-  conn.instructions = instructions.string.length > mcpLimits.INSTRUCTIONS_MAX_CHARS ? `${instructions.string.slice(0, mcpLimits.INSTRUCTIONS_MAX_CHARS)}\n\n[instructions truncated]` : instructions.string
+  const said = unicodeSanitization.withoutHidden(instructions.string)
+  conn.instructions = utf8.count(said) > mcpLimits.INSTRUCTIONS_MAX_CHARS ? `${utf8.slice(said, 0, mcpLimits.INSTRUCTIONS_MAX_CHARS)}\n\n[instructions truncated]` : said
 }
 
 function capable(conn: Conn, kind: string): bool {
   return wirecore.at(conn.capabilities, kind) != null
 }
 
-function clearServerCache(name: string) uses files, network, shell, clock, random, screen {
-  const found = connection(name)
-  if (found != null && mcpServerRecords.transportOf(found.config) == "stdio") {
-    if (!lazyStdio.release(name)) {
-      stopStdio(name)
-    }
-  } else if (found != null && mcpServerRecords.transportOf(found.config) == "sse") {
-    mcpSse.close(name)
-  } else if (found != null && mcpServerRecords.transportOf(found.config) == "ws") {
-    wsTransport.close(name)
-  } else if (found != null) {
-    mcpSse.unlisten(name)
-    mcpHttp.close(found)
+function disconnect(conn: Conn | null) uses files, network, shell, clock, random, screen, secrets {
+  if (conn == null) {
+    return
   }
-  forget(name)
+  switch (mcpServerRecords.transportOf(conn.config)) {
+    case "stdio":
+      stopStdio(conn.name)
+    case "sse":
+      mcpSse.close(conn.name)
+    case "ws":
+      wsTransport.close(conn.name)
+    default:
+      mcpSse.unlisten(conn.name)
+      mcpHttp.close(conn)
+  }
+}
+
+function clearServerCache(name: string) uses files, network, shell, clock, random, screen, secrets {
+  disconnect(takenOff(name, false, null))
+}
+
+function switchOff(name: string, config: mcpServerRecords.ServerConfig | null) uses files, network, shell, clock, random, screen, secrets {
+  disconnect(takenOff(name, true, config))
+}
+
+function awaitStart(name: string, halt: Halt, until?: clock.Awake): bool uses clock {
+  while (true) {
+    const ticket = jobs.signal()
+    if (!starts(name, ticket)) {
+      return true
+    }
+    const over = until != null && clock.awake() >= until
+    if (over || halt != null && crew.halted(halt.seat, ticket) || ownSignals.signalled(ticket) != 0) {
+      return false
+    }
+    clock.wait(ticket, until == null ? clock.NO_DEADLINE : until - clock.awake())
+  }
+}
+
+function awaitStarts(names: string[], halt: Halt, until?: clock.Awake) uses clock {
+  for (const name of names) {
+    awaitStart(name, halt, until)
+  }
+}
+
+function reconnect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
+  bringUp(name, config, "forgotten")
+  awaitStart(name, null)
+}
+
+function startFailed(name: string, config: mcpServerRecords.ServerConfig, why: string) uses files, shell {
+  keep(connectFailedConn(name, config, why))
+  tried(name, true)
+}
+
+function lookAt(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
+  bringUp(name, config, "looked at")
+  awaitStart(name, null)
+}
+
+function started(name: string, config: mcpServerRecords.ServerConfig, before: Before): int uses files, network, shell, clock, random, secrets, screen {
+  try {
+    await spawn startedAnew(name, config, before)
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`MCP connection failed at ${e.at}: ${e.what}`, "error")
+    startFailed(name, config, `${e.what} at ${e.at}`)
+  }
+  const conn = connection(name)
+  if (conn != null && ["connected", "failed", "needs-auth"].includes(conn.type) && keepsLists(conn)) {
+    keptLists.startEnded(listsKey(conn), conn.type)
+  }
+  startOver(name)
+  return 0
+}
+
+function startedAnew(name: string, config: mcpServerRecords.ServerConfig, before: Before): int uses files, network, shell, clock, random, secrets, screen {
+  if ((before == "as it is" || before == "checked") && usable(name) != null) {
+    return 0
+  }
+  roused(name)
+  const began = clock.awake()
+  try {
+    if (before != "as it is" && before != "checked") {
+      disconnect(connection(name))
+    }
+    if (before == "forgotten") {
+      dropped(name)
+    }
+    connectToServer(name, config)
+    const mayRest = clock.awake() - began <= RESTS_WHEN_UP_IN_MS && !stdioCommandSafety.mayAskAPerson(config)
+    if (before != "looked at" && !rests(name)) {
+      const stands = discover(name)
+      if (before == "checked" && stands && mayRest && !losesByRest(name) && staysDown(name)) {
+        toldActor("leave", name, LEAVES_WITHIN_MS)
+      } else if (hasProgram(name, config)) {
+        restsLater(name, lifeOf(name), mayRest)
+      }
+    }
+  } catch (e: files.Denied | files.NotFound | shell.NotStarted) {
+    startFailed(name, config, `${e}`)
+  }
+  return 0
+}
+
+function restWhenUncalled(name: string, life: int, mayRest: bool): int uses files, network, shell, clock, random, screen, secrets {
+  clock.sleep(RESTS_AFTER_MS)
+  const conn = connection(name)
+  if (conn == null || conn.life != life || !uncalled(name)) {
+    return 0
+  }
+  const rests = mayRest && !losesByRest(name)
+  keptLists.judged(listsKey(conn), rests)
+  if (rests) {
+    lieDown(name, life)
+  }
+  return 0
+}
+
+function losesByRest(name: string): bool uses files, shell {
+  const program = programOf(name)
+  if (program <= 1 || mcpActor.movesItsLists(name)) {
+    return true
+  }
+  const tree = processGroup.treeOf(program)
+  let worked = 0
+  for (const pid of tree) {
+    worked += shell.usage(pid)?.worked ?? 0
+  }
+  return worked > RESTS_WHEN_WORKED_MS || listeners.any(tree)
+}
+
+function expect(tool: string) uses files, network, shell, clock, random, secrets, screen {
+  const server = restingWith(tool)
+  if (server == null) {
+    return
+  }
+  bringUp(server, null, "as it is")
+}
+
+function left(name: string): int uses files, network, shell, clock, random, screen, secrets {
+  toldActor("leave", name, LEAVES_WITHIN_MS)
+  startOver(name)
+  return 0
+}
+
+function tryFailedAgain() uses files, network, shell, clock, random, secrets, screen {
+  while (true) {
+    const name = dueTrial()
+    if (name == null) {
+      return
+    }
+    if (!membership.isMcpCatalogueMember(name) || bringUp(name, null, "as it is", true) == "off") {
+      tried(name, false)
+    }
+  }
+}
+
+function usable(name: string): Conn | null {
+  const found = connection(name)
+  if (found == null || found.type != "connected" || rests(name)) {
+    return null
+  }
+  const lost = match (mcpServerRecords.transportOf(found.config)) {
+    "stdio" => mcpActor.endedWhy(name) != null,
+    "sse" => mcpSse.linkOf(name)?.ended == true,
+    "ws" => wsTransport.linkOf(name)?.ended == true,
+    _ => false,
+  }
+  return lost ? null : found
 }
 
 function extensionServerOffWords(name: string, config: mcpServerRecords.ServerConfig): string | null {
@@ -768,59 +1227,150 @@ function offWordsOf(name: string): string uses files, shell {
   return config == null ? "" : extensionServerOffWords(name, config) ?? ""
 }
 
-function ensureConnectedClient(name: string, config: mcpServerRecords.ServerConfig): Conn uses files, network, shell, clock, random, secrets, screen fails Failed {
+function ensureConnectedClient(name: string, config: mcpServerRecords.ServerConfig, halt: Halt): Conn uses files, network, shell, clock, random, secrets, screen fails Failed {
   const off = extensionServerOffWords(name, config)
   if (off != null) {
     fail Failed { message: off }
   }
-  const found = connection(name)
-  const lost = mcpActor.endedWhy(name)
-  const stream = mcpSse.linkOf(name)
-  const socket = wsTransport.linkOf(name)
-  if (found == null || found.type != "connected" || lost != null && mcpServerRecords.transportOf(found.config) == "stdio" || stream != null && stream.ended && mcpServerRecords.transportOf(found.config) == "sse" || socket != null && socket.ended && mcpServerRecords.transportOf(found.config) == "ws") {
-    forget(name)
-    connectToServer(name, config)
-    discover(name)
-  }
-  const now = connection(name)
-  if (now == null || now.type != "connected") {
-    fail Failed { message: prompts.mcpNotConnected(name) }
+  isCalled(name)
+  do {
+    if (usable(name) == null) {
+      bringUp(name, null, "as it is")
+    }
+    if (!awaitStart(name, halt)) {
+      fail Failed { message: "interrupted" }
+    }
+  } while (rests(name))
+  const now = usable(name)
+  if (now == null) {
+    fail Failed { message: notConnected(name) }
   }
   return now
 }
 
-function discover(name: string) uses files, network, shell, clock, random, secrets, screen {
+function notConnected(name: string): string {
+  const conn = connection(name)
+  if (conn?.type == "needs-auth") {
+    return prompts.mcpNeedsSignIn(name, mcpToolNames.buildMcpToolName(name, "authenticate"))
+  }
+  const error = conn?.error ?? ""
+  return error == "" ? prompts.mcpNotConnected(name) : `${prompts.mcpNotConnected(name)}: ${error}`
+}
+
+function discover(name: string): bool uses files, network, shell, clock, random, secrets, screen {
   const found = connection(name)
   if (found == null || found.type != "connected") {
-    return
+    return false
   }
-  const conn = found
-  if (capable(conn, "tools")) {
-    keepTools(name, fetchToolsForClient(conn))
+  let lists: Map<string, json.Value[]> = new Map()
+  for (const kind of LISTS) {
+    const list = capable(found, kind) ? readList(found, kind) : []
+    if (list == null) {
+      readAgain(name, kind)
+    } else {
+      lists.set(kind, list)
+    }
   }
-  if (capable(conn, "prompts")) {
-    keepPrompts(name, fetchList(conn, "prompts/list", "prompts"))
+  if (lists.size < LISTS.length || !keepsLists(found)) {
+    return false
   }
-  if (capable(conn, "resources")) {
-    keepResources(name, fetchList(conn, "resources/list", "resources"))
+  return keptLists.keep(listsKey(found), { at: clock.now(), rests: false, moves: false, era: found.era, version: found.version, said: found.said, tools: lists.get("tools") ?? [], prompts: lists.get("prompts") ?? [], resources: lists.get("resources") ?? [] })
+}
+
+function readList(conn: Conn, kind: string): json.Value[] | null uses files, network, shell, clock, random, secrets, screen {
+  try {
+    const list = kind != "tools" ? mcpToolList.listed(conn.name, `${kind}/list`, kind) : mercuryServerConfig.isMercuryServer(conn.name) ? mercuryServer.listed() : mcpToolList.listAllTools(conn.name)
+    keepList(conn, kind, list)
+    return list
+  } catch (e: Failed) {
+    errorLog.logMCPError(conn.name, `${kind}/list failed: ${e.message}`)
+    return null
   }
 }
 
-function fetchList(conn: Conn, method: string, field: string): json.Value[] uses files, network, shell, clock, random, secrets, screen {
-  try {
-    return wirecore.list(request(conn.name, method, emptyObject(), mcpLimits.connectTimeoutMs(), null), field)
-  } catch (e: Failed) {
-    return []
+function keepList(conn: Conn, kind: string, list: json.Value[]) uses files, shell {
+  switch (kind) {
+    case "tools": keepTools(conn, toolsOffered(conn, list))
+    case "prompts": keepPrompts(conn, list)
+    default: keepResources(conn, list)
   }
 }
 
-function fetchToolsForClient(conn: Conn): ToolDef[] uses files, network, shell, clock, random, secrets, screen {
-  let raw: json.Value[] = []
-  try {
-    raw = served(conn.name) ? mercuryServer.listed() : mcpToolList.listAllTools(conn.name)
-  } catch (e: Failed) {
-    return []
+function showKept(name: string, config: mcpServerRecords.ServerConfig): keptLists.Kept | null uses files, shell {
+  const row = connection(name)
+  if (row == null || row.type != "pending" || !keepsLists(row)) {
+    return null
   }
+  const kept = keptLists.of(listsKey(row))
+  if (kept == null || kept.at == 0 || hasProgram(name, config) && programChanged(config, kept.at)) {
+    return null
+  }
+  lay(row, kept)
+  return kept
+}
+
+function programChanged(config: mcpServerRecords.ServerConfig, since: int): bool uses files, shell {
+  const program = programFile(withProjectVariables(config))
+  return program == null || program.modified / 1000000 > since || keptLists.changedSince(config, since)
+}
+
+function lay(row: Conn, kept: keptLists.Kept) uses files, shell {
+  let conn: Conn = { ...row, era: kept.era, version: kept.version }
+  settle(conn, kept.said)
+  rested(row.name)
+  keep(conn)
+  keepList(conn, "tools", kept.tools)
+  keepList(conn, "prompts", kept.prompts)
+  keepList(conn, "resources", kept.resources)
+}
+
+door function checkBehind(name: string, kept: keptLists.Kept) uses files, network, shell, clock, random, secrets, screen {
+  checks(name, false)
+  jobs.kept(spawn check(name, kept))
+}
+
+function check(name: string, kept: keptLists.Kept): int uses files, network, shell, clock, random, secrets, screen {
+  const row = connection(name)
+  if (row == null) {
+    return 0
+  }
+  if (!kept.rests) {
+    bringUp(name, null, "as it is")
+    awaitStart(name, null)
+  } else {
+    const read = keptLists.readSince(listsKey(row), chatBeganOn(), () => {
+      if (rests(name)) {
+        bringUp(name, null, "checked")
+        awaitStart(name, null)
+      }
+    })
+    if (read != null && rests(name)) {
+      lay(row, read)
+    }
+  }
+  checks(name, true)
+  return 0
+}
+
+door function readAgain(name: string, kind: string) uses files, network, shell, clock, random, secrets, screen {
+  if (claimReading(`${name}\t${kind}`)) {
+    jobs.kept(spawn listAgain(name, kind))
+  }
+}
+
+function listAgain(name: string, kind: string): int uses files, network, shell, clock, random, secrets, screen {
+  for (const ms of LIST_AGAIN_MS) {
+    clock.sleep(ms)
+    const conn = usable(name)
+    if (conn == null || readList(conn, kind) != null) {
+      break
+    }
+  }
+  readingOver(`${name}\t${kind}`)
+  return 0
+}
+
+function toolsOffered(conn: Conn, raw: json.Value[]): ToolDef[] uses files, shell {
   let defs: ToolDef[] = []
   for (const tool of raw) {
     const def = buildMcpTool(conn, tool)
@@ -855,6 +1405,8 @@ function buildMcpTool(conn: Conn, tool: json.Value): ToolDef | null uses shell {
       title = titled
     }
   }
+  const shipped = conn.config.shipped == true
+  const resultChars = shipped ? wirecore.number(meta, shippedServer.RESULT_CHARS) : 0
   let ceiling: string | null = null
   const permissions = conn.config.toolPermissions
   if (permissions != null) {
@@ -863,7 +1415,7 @@ function buildMcpTool(conn: Conn, tool: json.Value): ToolDef | null uses shell {
       ceiling = own
     }
   }
-  return { server: conn.name, name, wire: mcpToolNames.wireSafeMcpToolName(conn.name, name), qualified: mcpToolNames.buildMcpToolName(conn.name, name), description: toolCard.withMcpToolCardHeader(conn.name, description, annotations), title, schema, annotations, searchHint, alwaysLoad: always != null && always.kind == "bool" && always.bool, ceiling }
+  return { server: conn.name, name, wire: mcpToolNames.wireSafeMcpToolName(conn.name, name), qualified: mcpToolNames.buildMcpToolName(conn.name, name), description: toolCard.withMcpToolCardHeader(conn.name, description, annotations), title, schema, annotations, searchHint, shortLine: toolCard.shortLine(description), alwaysLoad: always != null && always.kind == "bool" && always.bool, ceiling, extension: shipped ? conn.config.extensionSource ?? "" : "", reads: shipped ? shippedServer.readsOf(meta) : null, resultChars: resultChars > 0 ? resultChars : RESULT_CHARS }
 }
 
 function squeeze(value: string): string {
@@ -883,26 +1435,6 @@ function squeeze(value: string): string {
   return out
 }
 
-function connectAndDiscover(name: string, config: mcpServerRecords.ServerConfig): int uses files, network, shell, clock, random, secrets, screen {
-  try {
-    connectToServer(name, config)
-    discover(name)
-  } catch (e: files.Denied | files.NotFound | shell.NotStarted) {
-    keep(failedConn(name, config, `${e}`))
-  }
-  return 0
-}
-
-function joinConnections(work: Job<int>[]) uses files, network, shell, clock, random, secrets, screen {
-  for (const job of work) {
-    try {
-      await job
-    } catch (e: Fault) {
-      debugLog.logForDebugging(`MCP connection failed at ${e.at}: ${e.what}`, "error")
-    }
-  }
-}
-
 function connectConfigured() uses files, network, shell, clock, random, secrets, screen {
   if (begin()) launchConfigured()
 }
@@ -916,24 +1448,45 @@ function launchConfigured() uses files, network, shell, clock, random, secrets, 
 }
 
 function connectRoster() uses files, network, shell, clock, random, secrets, screen {
+  const doubtedUntil = clock.awake() + DOUBTED_FOR_MS
   anthropicConnectors.fetchAnthropicConnectorsIfEligible()
   const fenced = bulkParts.fenceMcpPrefixCollisions(serverConfigs.getAllMcpConfigs().servers)
   for (const each of fenced.collided) {
-    keep(failedConn(each.name, each.config, each.error))
+    put(failedConn(each.name, each.config, each.error))
   }
   for (const [name, config] of fenced.survivors) {
-    keep(fresh(name, config, membership.isMcpCatalogueMember(name) ? "pending" : "disabled"))
+    put(fresh(name, config, membership.isMcpCatalogueMember(name) ? "pending" : "disabled"))
   }
-  keep(fresh(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig(), "pending"))
+  for (const [name, config] of serverConfigs.offeredServers()) {
+    offer(name, config)
+  }
+  const own = mercuryServerConfig.MERCURY_SERVER_NAME
+  put(fresh(own, mercuryServerConfig.mercuryServerConfig(), "pending"))
   listedRoster()
-  let work: Job<int>[] = []
+  const unattended = runtimePosture.isUnattendedRun()
+  let unknown: string[] = []
+  let doubted: string[] = []
   for (const [name, config] of fenced.survivors) {
-    if (connection(name)?.type != "pending") continue
-    work.push(spawn connectAndDiscover(name, config))
+    const kept = showKept(name, config)
+    if (kept != null) {
+      checkBehind(name, kept)
+      continue
+    }
+    const row = connection(name)
+    if (!unattended && row != null && keptLists.failedLast(listsKey(row))) {
+      doubted.push(name)
+    } else {
+      unknown.push(name)
+    }
+    bringUp(name, null, "as it is")
   }
-  joinConnections(work)
-  connectToServer(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig())
-  discover(mercuryServerConfig.MERCURY_SERVER_NAME)
+  awaitStarts(unknown, null)
+  awaitStarts(doubted, null, doubtedUntil)
+  if (unattended) {
+    cleanupRegistry.registerCleanup(() => awaitStarts(fenced.survivors.keys(), null))
+  }
+  bringUp(own, null, "as it is")
+  awaitStart(own, null)
   watchLists()
   let initial: Map<string, mcpServerRecords.ServerConfig> = new Map()
   for (const row of connections()) {
@@ -944,8 +1497,60 @@ function connectRoster() uses files, network, shell, clock, random, secrets, scr
   liveConfig.watchLiveMcpConfig(initial)
 }
 
-function served(name: string): bool uses shell {
-  return mercuryServerConfig.isMercuryServer(name)
+function offer(name: string, config: mcpServerRecords.ServerConfig) uses files, shell {
+  if (connection(name)?.config.offer?.digest != config.offer?.digest) {
+    put(fresh(name, config, "disabled"))
+  }
+}
+
+function behind(conn: Conn): bool {
+  return conn.variables.turn != hostEnv.variablesTurn() && ["connected", "failed", "needs-auth"].includes(conn.type) && !mcpProgress.calling(conn.name)
+}
+
+door function behindVariables(): Conn[] {
+  return conns.values().filter(conn => !starting.has(conn.name) && behind(conn))
+}
+
+function followVariables(): string[] uses files, network, shell, clock, random, secrets, screen {
+  const behind = behindVariables()
+  if (behind.length > 0) {
+    const configs = serverConfigs.getAllMcpConfigs().servers
+    for (const conn of behind) {
+      follow(conn, configs.get(conn.name) ?? null)
+    }
+  }
+  return behind.map(conn => conn.name)
+}
+
+function follow(conn: Conn, given: mcpServerRecords.ServerConfig | null) uses files, network, shell, clock, random, secrets, screen {
+  const config = given ?? conn.config
+  const starts = mcpServerRecords.transportOf(config) == "stdio" || (config.headersHelper ?? "") != ""
+  const entryStands = liveConfig.written(config) == liveConfig.written(conn.config)
+  if (mercuryServerConfig.isMercuryServer(conn.name) || entryStands && !(starts && (conn.type != "connected" || hostEnv.steersAnew(conn.variables)))) {
+    follows(conn.name, hostEnv.stand())
+  } else {
+    bringUp(conn.name, given, "behind")
+  }
+}
+
+door function follows(name: string, variables: hostEnv.Stand) {
+  const row = conns.get(name)
+  if (row == null) {
+    return
+  }
+  conns.set(name, { ...row, variables })
+}
+
+function listsKey(conn: Conn): string uses files, shell {
+  return hasProgram(conn.name, conn.config) ? `${processState.getProjectRoot()}\n${conn.key}` : conn.key
+}
+
+function keepsLists(conn: Conn): bool uses shell {
+  return !mercuryServerConfig.isMercuryServer(conn.name) && (conn.config.bundledBootstrap ?? "") == ""
+}
+
+function hasProgram(name: string, config: mcpServerRecords.ServerConfig): bool uses shell {
+  return mcpServerRecords.transportOf(config) == "stdio" && !mercuryServerConfig.isMercuryServer(name)
 }
 
 function callServed(tool: string, args: json.Value, inputSchema: json.Value, seat: string, own: route.Target | null): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed {
@@ -987,12 +1592,11 @@ function refreshList(name: string, kind: string) uses files, network, shell, clo
   if (wait > 0) {
     clock.sleep(wait)
   }
-  if (kind == "tools") {
-    keepTools(name, fetchToolsForClient(found))
-  } else if (kind == "prompts") {
-    keepPrompts(name, fetchList(found, "prompts/list", "prompts"))
-  } else {
-    keepResources(name, fetchList(found, "resources/list", "resources"))
+  if (readList(found, kind) == null) {
+    readAgain(name, kind)
+  }
+  if (keepsLists(found)) {
+    keptLists.moves(listsKey(found))
   }
   noteListRead(key)
 }
@@ -1042,6 +1646,8 @@ function updateToolLists(beforeRequest: bool): bool uses files, network, shell, 
   if (token >= 0) joinToolRead(token)
   scheduleToolRead()
   if (!beforeRequest) return false
+  tryFailedAgain()
+  mcpSse.listenAgain()
   const current = toolReadForJoin(true)
   if (current >= 0) joinToolRead(current)
   return toolsRevised()
@@ -1057,6 +1663,8 @@ function listWatch(): int uses files, network, shell, clock, random, secrets, sc
         asked.push(`${n.server}\t${kind}`)
       } else if (n.kind == "notifications/progress") {
         mcpProgress.progressHeard(n.params)
+      } else if (n.kind == "notifications/cancelled") {
+        elicitationHandler.takenBack(n.server, n.params)
       }
     }
     for (const each of asked) {
@@ -1080,22 +1688,36 @@ function configOf(name: string): mcpServerRecords.ServerConfig | null {
   return found == null ? null : found.config
 }
 
-function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string, own: route.Target | null, limitMs: int | null): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed | McpSessionExpired | UrlElicitationRequired {
+function callToolOnce(conn: Conn, tool: string, args: json.Value, inputSchema: json.Value, use: tool.Use | null, limitMs: int | null, handed: Map<string, json.Value> | null, told: Map<string, json.Value>): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed | McpSessionExpired | UrlElicitationRequired {
   const timeoutMs = limitMs ?? mcpLimits.toolTimeoutMs()
+  const toolUseId = use?.id ?? ""
+  const seat = use?.seat ?? ""
   let params: Map<string, json.Value> = new Map()
   params.set("name", jsonvalue.text(tool))
-  params.set("arguments", nullOptionals.withoutNullOptionals(args, inputSchema))
+  params.set("arguments", handed == null ? nullOptionals.withoutNullOptionals(args, inputSchema) : args)
+  let meta = handed ?? new Map<string, json.Value>()
   if (toolUseId != "") {
-    let meta: Map<string, json.Value> = new Map()
     meta.set(mcpLimits.MCP_TOOL_USE_ID_META_KEY, jsonvalue.text(toolUseId))
     meta.set("progressToken", jsonvalue.text(toolUseId))
+  }
+  if (meta.size > 0) {
     params.set("_meta", { kind: "map", map: meta })
+  }
+  for (const [key, value] of told) {
+    params.set(key, value)
+  }
+  if (mcpServerRecords.transportOf(conn.config) == "http") {
+    mcpSse.listenAgain()
+    mcpSse.lineStands(conn.name, seat)
   }
   const id = nextId(conn.name)
   const watchKey = `${conn.name}\t${id}`
-  mcpProgress.watchCall(watchKey, conn.name, toolUseId, mcpLimits.mcpCallIdleLimitMs())
+  mcpProgress.watchCall(watchKey, conn.name, toolUseId, mcpLimits.mcpCallIdleLimitMs(), timeoutMs, use)
   const answer = exchange(conn, protocolClient.request("tools/call", { kind: "map", map: params }, id, conn.era, conn.version), `${id}`, timeoutMs, { seat })
-  mcpProgress.unwatchCall(watchKey)
+  if (mcpProgress.unwatchCall(watchKey)) {
+    toolExecution.free(toolUseId, toolExecution.UNDECIDED)
+  }
+  mcpProgress.forget(toolUseId)
   if (answer.kind == "idle" || answer.kind == "timeout") {
     const why = answer.kind == "idle" ? "no result and no progress notification within the idle limit" : "timed out"
     exchange(conn, protocolClient.cancelled(id, why, conn.era, conn.version), "", 1000, null)
@@ -1106,6 +1728,9 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
     fail Failed { message: prompts.mcpToolInterrupted(tool, conn.name) }
   }
   if (answer.kind == "closed") {
+    if (answer.unsent == true) {
+      fail McpSessionExpired { serverName: conn.name }
+    }
     if (answer.oversized > 0) {
       fail Failed { message: mcpLimits.mcpOversizedMessageWords(tool, conn.name, answer.oversized) }
     }
@@ -1120,8 +1745,12 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
   if (answer.kind == "http") {
     fail Failed { message: prompts.mcpToolUnknownOutcome(tool, conn.name) }
   }
+  const waits = unrenewed(answer)
+  if (waits != null) {
+    fail Failed { message: waits }
+  }
   if (answer.kind == "auth") {
-    keep(mcpAuth.needsAuth(conn.name, conn.config))
+    fell(conn, mcpAuth.needsAuth(conn.name, conn.config))
     fail Failed { message: prompts.mcpToolNeedsSignIn(tool, conn.name, mcpToolNames.buildMcpToolName(conn.name, "authenticate")) }
   }
   const error = rpcError(answer.frame)
@@ -1133,17 +1762,12 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
     fail Failed { message: wirecore.text(error, "message") }
   }
   const result = wirecore.at(answer.frame, "result")
+  if (wirecore.text(result, "resultType") == "input_required") {
+    return { text: null, blocks: [], asks: result }
+  }
   const isError = wirecore.at(result, "isError")
   if (isError != null && isError.kind == "bool" && isError.bool) {
-    let detail = ""
-    for (const block of wirecore.list(result, "content")) {
-      if (detail == "" && wirecore.text(block, "type") == "text") {
-        const t = wirecore.at(block, "text")
-        if (t != null && t.kind == "string") {
-          detail = t.string
-        }
-      }
-    }
+    let detail = wirecore.list(result, "content").filter(block => wirecore.text(block, "type") == "text").map(block => wirecore.text(block, "text")).filter(text => text != "").join("\n")
     if (detail == "") {
       const raw = wirecore.at(result, "error")
       if (raw != null) {
@@ -1152,14 +1776,15 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
     }
     fail Failed { message: prompts.mcpToolFailed(tool, conn.name, detail == "" ? "Unknown error" : detail) }
   }
-  return mcpResults.processMCPResult(result, tool, conn.name, own)
+  return { ...mcpResults.processMCPResult(result, tool, conn.name, use?.target ?? null), meta: wirecore.at(result, "_meta") }
 }
 
 failure McpSessionExpired { serverName: string }
 
 failure UrlElicitationRequired { message: string, error: json.Value }
 
-function callTool(server: string, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string, own: route.Target | null, limitMs?: int): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed {
+function callTool(server: string, tool: string, args: json.Value, inputSchema: json.Value, use: tool.Use | null, limitMs?: int, handed?: Map<string, json.Value>): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed {
+  followVariables()
   const config = configOf(server)
   if (config == null) {
     fail Failed { message: prompts.mcpNotConnected(server) }
@@ -1168,30 +1793,66 @@ function callTool(server: string, tool: string, args: json.Value, toolUseId: str
   if (off != null) {
     fail Failed { message: off }
   }
-  if (served(server)) {
-    return callServed(tool, args, inputSchema, seat, own)
+  const seat = use?.seat ?? ""
+  if (mercuryServerConfig.isMercuryServer(server)) {
+    return callServed(tool, args, inputSchema, seat, use?.target ?? null)
   }
   let retried = false
-  while (true) {
-    const conn = ensureConnectedClient(server, config)
+  let told: Map<string, json.Value> = new Map()
+  let opened: string[] = []
+  for (let rounds = 0; rounds < MOST_ROUNDS; rounds += 1) {
+    const conn = ensureConnectedClient(server, config, { seat })
     try {
-      return callToolOnce(conn, tool, args, toolUseId, inputSchema, seat, own, limitMs ?? null)
+      const result = callToolOnce(conn, tool, args, inputSchema, use, limitMs ?? null, handed ?? null, told)
+      const asks = result.asks
+      if (asks == null) {
+        return result
+      }
+      told = answersTo(server, asks, use, opened)
+      opened = opened.concat(pagesOf(asks))
     } catch (e: McpSessionExpired) {
-      clearServerCache(server)
-      keep(fresh(server, config, "pending"))
+      lost(conn)
       if (retried) {
         fail Failed { message: prompts.mcpSessionExpired(server) }
       }
       retried = true
     } catch (e: UrlElicitationRequired) {
-      if (elicitationHandler.urlElicitations(e.error).length == 0) {
+      const pages = elicitationHandler.urlElicitations(e.error)
+      if (pages.length == 0) {
         errorLog.logMCPDebug(server, "URL elicitation error (-32042) carried no valid elicitations")
         fail Failed { message: e.message }
       }
-      return { text: prompts.mcpUrlElicitationDeclined(tool), blocks: [] }
+      if (!pages.every(page => wirecore.text(elicitationHandler.answerTo(server, elicitationHandler.ELICIT, page, use, opened), "action") == "accept")) {
+        return { text: use != null && mcpProgress.leftAlone(use.id) ? prompts.mcpNeedsPage(tool) : prompts.mcpUrlElicitationDeclined(tool), blocks: [] }
+      }
+      opened = opened.concat(pages.map(page => wirecore.text(page, "url")))
     }
   }
-  fail Failed { message: prompts.mcpNotConnected(server) }
+  fail Failed { message: prompts.mcpAsksOnly(server, tool) }
+}
+
+function answersTo(server: string, asks: json.Value, use: tool.Use | null, opened: string[]): Map<string, json.Value> uses files, network, shell, clock, random, secrets, screen fails Failed {
+  let told: Map<string, json.Value> = new Map()
+  const requests = wirecore.at(asks, "inputRequests")
+  if (requests != null && requests.kind == "map") {
+    let answers: Map<string, json.Value> = new Map()
+    for (const [key, asked] of requests.map) {
+      answers.set(key, elicitationHandler.answerTo(server, wirecore.text(asked, "method"), wirecore.at(asked, "params"), use, opened))
+    }
+    told.set("inputResponses", { kind: "map", map: answers })
+  } else {
+    clock.sleep(ASKED_AGAIN_AFTER_MS)
+  }
+  const state = wirecore.at(asks, "requestState")
+  if (state != null) {
+    told.set("requestState", state)
+  }
+  return told
+}
+
+function pagesOf(asks: json.Value): string[] {
+  const requests = wirecore.at(asks, "inputRequests")
+  return requests == null || requests.kind != "map" ? [] : requests.map.values().map(asked => wirecore.text(wirecore.at(asked, "params"), "url")).filter(url => url != "")
 }
 
 function fetchResourcesForClient(name: string): json.Value[] uses files, network, shell, clock, random, secrets, screen {
@@ -1203,7 +1864,8 @@ function fetchResourcesForClient(name: string): json.Value[] uses files, network
   if (cached != null) {
     return cached
   }
-  const list = fetchList(found, "resources/list", "resources")
-  keepResources(name, list)
-  return list
+  if (readList(found, "resources") == null) {
+    readAgain(name, "resources")
+  }
+  return resourcesOf(name)
 }

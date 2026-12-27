@@ -231,51 +231,6 @@ function splitPathInFrontmatter(input: json.Value): string[] {
   return out
 }
 
-function valueText(value: json.Value): string {
-  if (value == null) {
-    return "null"
-  }
-  if (value.kind == "string") {
-    return value.string
-  }
-  if (value.kind == "bool") {
-    return value.bool ? "true" : "false"
-  }
-  if (value.kind == "int") {
-    return `${value.int}`
-  }
-  if (value.kind == "decimal") {
-    return value.literal
-  }
-  if (value.kind == "list") {
-    let parts: string[] = []
-    for (const item of value.list) {
-      parts.push(item == null ? "" : valueText(item))
-    }
-    return parts.join(",")
-  }
-  return "[object Object]"
-}
-
-function parsePositiveIntFromFrontmatter(value: json.Value): int | null {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "int") {
-    return value.int > 0 ? value.int : null
-  }
-  const text = valueText(value).trim()
-  let end = 0
-  if (end < text.length && (text[end] == "-" || text[end] == "+")) {
-    end += 1
-  }
-  while (end < text.length && text[end] >= "0" && text[end] <= "9") {
-    end += 1
-  }
-  const parsed = parseInt(text.slice(0, end))
-  return parsed != null && parsed > 0 ? parsed : null
-}
-
 function coerceDescriptionToString(value: json.Value): string | null {
   if (value == null) {
     return null
@@ -285,7 +240,7 @@ function coerceDescriptionToString(value: json.Value): string | null {
     return trimmed == "" ? null : trimmed
   }
   if (value.kind == "int" || value.kind == "bool" || value.kind == "decimal") {
-    return valueText(value)
+    return jsonvalue.scriptText(value)
   }
   return null
 }
@@ -301,7 +256,7 @@ function parseBooleanFrontmatter(value: json.Value): bool {
 }
 
 function parseShellFrontmatter(value: json.Value): string | null {
-  const text = value == null ? "" : valueText(value).trim()
+  const text = value == null ? "" : jsonvalue.scriptText(value).trim()
   if (text == "") {
     return null
   }

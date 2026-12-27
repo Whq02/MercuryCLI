@@ -1,0 +1,32 @@
+const PERIOD_ROUTE = "/aiserver.v1.DashboardService/GetCurrentPeriodUsage"
+const PLAN_ROUTE = "/aiserver.v1.DashboardService/GetPlanInfo"
+
+function asked(run: slotSignIn.Run, token: string, path: string): json.Value uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const answer = slotIo.fetch(run, "POST", cursorIdentity.API + path, cursorIdentity.clientHeaders(token, "application/json"), "{}")
+  return answer.status == 200 ? wirecore.parse(answer.text) : null
+}
+
+function read(run: slotSignIn.Run, login: slotSignIn.Login, now: int): providerUsageSlots.SlotRead | null uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const period = asked(run, login.accessToken, PERIOD_ROUTE)
+  const used = wirecore.at(period, "planUsage")
+  if (used == null) {
+    return null
+  }
+  const plan = wirecore.at(asked(run, login.accessToken, PLAN_ROUTE), "planInfo")
+  const span = wirecore.text(plan, "includedUsagePeriod") == "INCLUDED_USAGE_PERIOD_WEEKLY" ? "wk" : "month"
+  const ends = providerUsageSlots.instant(period, "billingCycleEnd") ?? providerUsageSlots.instant(plan, "billingCycleEnd")
+  let windows: providerUsage.UsageWindowView[] = []
+  for (const [field, key, label] of [["autoPercentUsed", "own", "Cursor models"], ["apiPercentUsed", "other", "other models"]]) {
+    const share = providerUsageSlots.amount(used, field)
+    if (share == null) {
+      continue
+    }
+    windows.push(providerUsageSlots.window(key, `${span}, ${label}`, share, ends, now, "endpoint"))
+  }
+  const whole = providerUsageSlots.amount(used, "totalPercentUsed")
+  if (windows.length == 0 && whole != null) {
+    windows.push(providerUsageSlots.window("plan", span, whole, ends, now, "endpoint"))
+  }
+  const name = wirecore.text(plan, "planName")
+  return { windows, tier: name == "" ? null : name }
+}

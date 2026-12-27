@@ -1,0 +1,80 @@
+const KEPT_STOPS = ["end_turn", "tool_use"]
+
+const ACCOUNT_LIMITS = ["hipaa", "inference_hooks", "fallbacks"]
+
+const FIELD_REFUSED = regex.compile("message-threads-|\\bthread: Extra inputs", "")
+
+let refusal: string | null = null
+
+door function refused(): bool {
+  return refusal != null
+}
+
+door function refuse(reason: string) {
+  refusal = reason
+}
+
+function switchedOff(): bool uses files, shell {
+  const read = settings.getInitialSettings() catch { return true }
+  const said = wirecore.at(wirecore.at(wirecore.at(read, "routing"), "anthropic"), "messageThreads")
+  return !flagRegistry.flagEnabled("MERCURY_MESSAGE_THREADS") || said != null && said.kind == "bool" && !said.bool
+}
+
+function enabled(request: dialog.Request): bool uses files, shell {
+  if (refused() || request.relayCall != null || relayArm.armedRelay() != null || !modelEffort.isTurnOwningQuerySource(request.querySource ?? null) || switchedOff()) {
+    return false
+  }
+  return providers.isFirstPartyAnthropicBaseUrl() || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_MESSAGE_THREADS"))
+}
+
+function stored(reply: dialog.Reply): anthropicThread.Outcome | null {
+  const id = reply.id ?? ""
+  if (reply.fault != null || reply.whole != true || reply.refusal != null || reply.fellBack == true || !KEPT_STOPS.includes(reply.stop) || !cacheDiagnostics.providerMessageId(id)) {
+    return null
+  }
+  const text = anthropic.replyText(reply.parts)
+  return text == "" ? null : { kind: "stored", id, reply: text, tokens: dialog.inputTokens(reply.usage) }
+}
+
+function untouched(reply: dialog.Reply, fault: dialog.Fault): bool uses clock {
+  const status = fault.status ?? 0
+  return status == 429 || status >= 500 || (status == 0 && (reply.headers?.size ?? 0) == 0 && reconnectLadder.outageCauseOf(fault) != null)
+}
+
+function refusedBy(fault: dialog.Fault, sent: "created" | "continued"): anthropicThread.Outcome {
+  const status = fault.status ?? 0
+  if (status != 400 && status != 404) {
+    return { kind: "lost" }
+  }
+  const details = wirecore.at(wirecore.at(wirefault.answerOf(fault), "error"), "details")
+  const code = wirecore.text(details, "error_code")
+  const account = jsonvalue.strings(wirecore.at(details, "unsupported")).some(limit => ACCOUNT_LIMITS.includes(limit))
+  if (account || regex.test(FIELD_REFUSED, fault.wire ?? fault.message)) {
+    refuse(fault.said ?? fault.message)
+    return { kind: "unfit", explained: true }
+  }
+  if (refusalFallback.namesField(fault)) {
+    return { kind: "lost" }
+  }
+  if (code == "thread_unsupported_request") {
+    return { kind: "unfit", explained: true }
+  }
+  if (code == "thread_already_continued" || code == "thread_continue_in_flight" || overflowSignal.providerFault("anthropic", fault, null) != null || sent == "created" && status == 404) {
+    return { kind: "lost" }
+  }
+  return sent == "created" ? { kind: "unfit", explained: false } : { kind: "refused" }
+}
+
+function settled(request: dialog.Request, reply: dialog.Reply, now: int): dialog.Reply uses clock {
+  const seat = request.seat ?? ""
+  const sent = request.thread == null ? null : anthropicThread.sent(seat)
+  if (sent == null) {
+    return reply
+  }
+  const fault = reply.fault
+  const begun = reply.id != null || reply.parts.length > 0
+  const outcome: anthropicThread.Outcome = stored(reply) ?? (refusalFallback.skippedOnThread(request, reply) ? { kind: "unfit", explained: true } : fault == null || begun ? { kind: "lost" } : untouched(reply, fault) ? { kind: "stands" } : refusedBy(fault, sent))
+  anthropicThread.settle(seat, now, outcome)
+  const again = outcome.kind == "refused" || outcome.kind == "unfit" || outcome.kind == "lost" && !begun && sent == "continued" && fault?.status == 400 && overflowSignal.providerFault("anthropic", fault, null) == null
+  return { ...reply, transformations: sent == "continued" ? null : reply.transformations, threadAgain: again }
+}

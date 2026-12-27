@@ -24,7 +24,7 @@ function askAdvisor(agentId: string, question: string, messages: dialog.Turn[], 
   const model = resolved.model
   const context = advisorContext.loadAdvisorContext(agentId)
   const digest = advisorNote.renderAgentDigest(messages, context.cursor)
-  const reply = advisorCall.callAdvisorOnceMore({ model, system: prompts.advisorSystemPrompt(), prompt: prompts.advisorAskPrompt(advisorNote.renderAdvisorMemory(context.rows), digest.text, trimmed.slice(0, ADVISOR_QUESTION_MAX_CHARS)), effort: advisorSettings.advisorDispatchEffort(model) })
+  const reply = advisorCall.callAdvisorOnceMore({ model, system: prompts.advisorSystemPrompt(), prompt: prompts.advisorAskPrompt(advisorNote.renderAdvisorMemory(context.rows), digest.text, utf8.slice(trimmed, 0, ADVISOR_QUESTION_MAX_CHARS)), effort: advisorSettings.advisorDispatchEffort(model) })
   if (!reply.ok) {
     return refused(reply.reason)
   }

@@ -58,7 +58,7 @@ const astOverlappingRewrites: resultText.Pair = { today: "Overlapping rewrites i
 
 const astOverlapNote: resultText.Pair = { today: "{line}:{col} rule {a} and rule {b} touch the same source span with different replacements", text: "{line}:{col} rules {a} and {b} give different replacements for the same source" }
 
-const astPlanLine: resultText.Pair = { today: "plan: {token} — write these changes with apply: true, plan: \"{token}\" (refused if any of these files changes first).", text: "plan: {token}. To write, use apply: true, plan: \"{token}\". A change to any of these files stops apply." }
+const astPlanLine: resultText.Pair = { today: "plan: {token} — write these changes with apply: true, plan: \"{token}\" (refused if any of these files changes first).", text: "plan: {token}. Use it with apply: true to write this." }
 
 const astNothingToRewrite: resultText.Pair = { today: "Nothing searched: no files with a supported language {where} — nothing to rewrite.", text: "No search: no files in a supported language {where}. Nothing to rewrite." }
 
@@ -133,3 +133,15 @@ const RULES: resultText.Pair = { today: "Nothing was written (a denied path refu
 const FREE: resultText.Pair = { today: "Nothing was written (a denied path refuses the whole edit). Apply again once the paths above are free.", text: "Access denial for one path stops the whole edit. Nothing written. Apply again when these paths are available." }
 
 const APPLIED: resultText.Pair = { today: "Applied {n} structural {changes} in {files} {unit} (re-read verified):", text: "Applied {n} structural {changes} in {files} {unit}. Verified by a second read:" }
+
+const SYNTAX_ERRORS: resultText.Pair = { today: "", text: "Syntax errors in {files}{tail}. Code there can have no match." }
+
+const NONE_IN: resultText.Pair = { today: "", text: "No matches for {shown} in {where}." }
+
+const PROPOSED: resultText.Pair = { today: "", text: "{rewrites} {unit} in {files} {fileUnit}. Nothing written." }
+
+const WRITTEN: resultText.Pair = { today: "", text: "{rewrites} {unit}: {places}" }
+
+const BY_RULE: resultText.Pair = { today: "", text: "Rewrites by rule: {counts}." }
+
+const MORE_LINES: resultText.Pair = { today: "", text: "{count} more changed lines." }

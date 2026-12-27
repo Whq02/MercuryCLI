@@ -1,14 +1,20 @@
 const VIEW = "health"
 const ORDER = "health:"
+const FIX = "fix"
 const LABEL_W = 18
 const CLOSE_HINT = "esc or click outside closes"
 const STATUS_ORDER = ["fail", "stale", "warn", "unknown", "ok", "off", "info"]
+const DESTRUCTIVE_WORDS = "DESTRUCTIVE \u{2014} this discards state that cannot be mechanically recovered."
 
 type Line = { text: string, check: int }
 
-type Run = { cert: healthCertCore.HealthCertificate | null, failed: bool, why: string, turn: int }
+type Run = { cert: healthCertCore.HealthCertificate | null, failed: bool, why: string, turn: int, depth: string }
 
-let held: Run = { cert: null, failed: false, why: "", turn: 0 }
+type Mend = { check: healthCertCore.HealthCheck, phase: "confirm" | "running" | "done", outcome: healthFix.AppliedFix | null, settledAt: clock.Awake | null }
+
+let held: Run = { cert: null, failed: false, why: "", turn: 0, depth: "fast" }
+
+let mending: Mend | null = null
 
 door function kept(): Run {
   return held
@@ -16,15 +22,55 @@ door function kept(): Run {
 
 door function settled(turn: int, cert: healthCertCore.HealthCertificate | null, why: string) {
   if (turn == held.turn) {
-    held = { cert, failed: cert == null, why, turn }
+    held = { cert, failed: cert == null, why, turn, depth: held.depth }
     healthReport.beginProgress(0)
   }
 }
 
 door function began(depth: string) uses files, clock, shell, screen, random, secrets, network {
-  held = { cert: null, failed: false, why: "", turn: held.turn + 1 }
+  held = { cert: null, failed: false, why: "", turn: held.turn + 1, depth }
+  mending = null
   healthReport.beginProgress(held.turn)
   jobs.kept(spawn checked(depth, held.turn))
+}
+
+door function mend(): Mend | null {
+  return mending
+}
+
+door function mendAsked(check: healthCertCore.HealthCheck | null) {
+  if (check == null) {
+    mending = null
+  } else {
+    mending = { check, phase: "confirm", outcome: null, settledAt: null }
+  }
+}
+
+door function mendBegan() uses files, clock, shell, screen, random, secrets, network {
+  const flow = mending
+  if (flow == null || flow.phase != "confirm") {
+    return
+  }
+  mending = { ...flow, phase: "running" }
+  jobs.kept(spawn mended(flow.check))
+}
+
+door function mendSettled(id: string, outcome: healthFix.AppliedFix) {
+  const flow = mending
+  if (flow == null || flow.phase != "running" || flow.check.id != id) {
+    return
+  }
+  mending = { ...flow, phase: "done", outcome, settledAt: cardArrival.arrived() }
+}
+
+function mended(check: healthCertCore.HealthCheck): int uses files, clock, shell, screen, random, secrets, network {
+  try {
+    mendSettled(check.id, await spawn healthFix.applyRemedy(check))
+  } catch (e: Fault) {
+    mendSettled(check.id, { id: check.id, plan: "", remedyClass: "safe", applied: { ok: false, note: e.what }, verified: null })
+  }
+  chat.repaint(clock.now())
+  return 0
 }
 
 function checked(depth: string, turn: int): int uses files, clock, shell, screen, random, secrets, network {
@@ -130,24 +176,82 @@ function lines(sections: healthCertCore.HealthSection[], cursor: int, open: stri
   return out
 }
 
+function fixable(check: healthCertCore.HealthCheck | null): bool uses shell {
+  return check != null && healthCertCore.isFixable(check) && healthFix.healthFixEnabled()
+}
+
+function mendCard(flow: Mend, width: int): string[] {
+  const inner = max(1, width - 4)
+  const remedy = flow.check.remedy
+  const destructive = remedy != null && remedy.class == "destructive"
+  const edge = destructive ? mercuryPalette.CRIMSON : mercuryPalette.AMBER
+  let rows = [`${color.bold(`fix${itemGap.GAP}${flow.check.label}`, edge)}${color.paint(`${itemGap.GAP}${destructive ? "destructive" : "safe"} remedy`, mercuryPalette.FAINT)}`]
+  rows = rows.concat(wrapped(remedy == null ? "" : remedy.plan, inner, mercuryPalette.IVORY, ""))
+  rows.push(color.paint(wrap.clip(`evidence: ${flow.check.evidence}`, inner, "\u{2026}"), mercuryPalette.FAINT))
+  const outcome = flow.outcome
+  if (flow.phase == "confirm") {
+    if (destructive) {
+      rows = rows.concat(wrapped(DESTRUCTIVE_WORDS, inner, mercuryPalette.FAINT, ""))
+    }
+    rows.push(color.paint(`\u{21b5} apply${itemGap.GAP}esc cancel`, mercuryPalette.FAINT))
+  } else if (outcome == null) {
+    rows.push(color.paint(`${glyphs.GLYPH.inProgress} applying\u{2026}`, mercuryPalette.AMBER))
+  } else {
+    const verified = outcome.verified
+    rows.push(`${color.paint(`apply: ${outcome.applied.ok ? "ok" : "FAILED"}`, outcome.applied.ok ? mercuryPalette.TEAL : mercuryPalette.CRIMSON)}${color.paint(` \u{2014} ${wrap.clip(outcome.applied.note, 60, "\u{2026}")}`, mercuryPalette.FAINT)}`)
+    rows.push(verified == null ? color.paint("verify: skipped (apply failed)", mercuryPalette.FAINT) : `${color.paint(`verify: ${verified.ok ? "ok" : "STILL FAILING"}`, verified.ok ? mercuryPalette.TEAL : mercuryPalette.CRIMSON)}${color.paint(` \u{2014} ${wrap.clip(verified.note, 58, "\u{2026}")}`, mercuryPalette.FAINT)}`)
+    rows.push(color.paint(`\u{21b5} ${verified != null && verified.ok ? "dismiss + re-issue the certificate" : "dismiss"}`, mercuryPalette.FAINT))
+  }
+  return compositor.box(rows, width, rows.length + 2, color.ink(edge), 1)
+}
+
+type MendKey = "none" | "held" | "apply" | "rerun"
+
+function mendPress(key: keys.Key, check: healthCertCore.HealthCheck | null): MendKey uses shell {
+  const flow = mend()
+  if (flow == null) {
+    if (key.name == "text" && key.text == "f" && !key.ctrl && !key.alt && check != null && fixable(check)) {
+      mendAsked(check)
+      return "held"
+    }
+    return "none"
+  }
+  if (flow.phase == "confirm") {
+    if (key.name == "escape") {
+      mendAsked(null)
+    }
+    return key.name == "enter" ? "apply" : "held"
+  }
+  const outcome = flow.outcome
+  if (outcome != null && !cardArrival.heldPastFirstPaint(flow.settledAt, key) && (key.name == "enter" || key.name == "escape")) {
+    mendAsked(null)
+    const verified = outcome.verified
+    return verified != null && verified.ok ? "rerun" : "held"
+  }
+  return "held"
+}
+
 function frameRows(terminalRows: int): int {
   return max(10, terminalRows - 7)
 }
 
-type Layout = { compact: bool, gap: bool, listRows: int, rows: int, inner: int }
+type Layout = { compact: bool, gap: bool, cardRows: int, listRows: int, rows: int, inner: int }
 
-function layout(frame: settingsPopup.SettingsPopupGeometry): Layout {
+function layout(frame: settingsPopup.SettingsPopupGeometry, card: int): Layout {
   const rows = max(5, frame.rowBudget + 2)
-  const compact = settingsPopup.settingsPopupCompact(rows - 7)
+  const compact = settingsPopup.settingsPopupCompact(rows - 7 - card)
   const gap = !compact && rows >= 30
-  return { compact, gap, rows, inner: max(1, frame.width - 4), listRows: rows - (compact ? 4 : gap ? 8 : 7) }
+  const room = rows - (compact ? 4 : gap ? 8 : 7)
+  const cardRows = max(0, min(card, room))
+  return { compact, gap, rows, inner: max(1, frame.width - 4), cardRows, listRows: room - cardRows }
 }
 
-function footer(rows: int, cursor: int, width: int): string {
+function footer(rows: int, cursor: int, width: int, fix: bool): string {
   const listed = rows > 0
   const parts: geometry.Part[] = [
     { id: "move", text: listed ? "\u{2191}\u{2193} move" : "", priority: 9 },
     { id: "open", text: listed ? "\u{21b5} unfold" : "", priority: 8 },
+    { id: "fix", text: fix ? "f fix" : "", priority: 7 },
     { id: "close", text: CLOSE_HINT, priority: 6 },
     { id: "page", text: listed ? "\u{21de}\u{21df} page" : "", priority: 4 },
     { id: "run", text: "r re-run", priority: 2 },
@@ -158,18 +262,27 @@ function footer(rows: int, cursor: int, width: int): string {
   return geometry.shedToFit(parts.filter(part => part.text != ""), width, separator).map(part => part.text).join(separator)
 }
 
-type Panel = { sections: healthCertCore.HealthSection[], checks: healthCertCore.HealthCheck[], status: string, verdict: string, busy: bool }
+type Panel = { sections: healthCertCore.HealthSection[], checks: healthCertCore.HealthCheck[], status: string, verdict: string, busy: bool, depth: string }
 
 function panel(): Panel {
   const run = kept()
   const cert = run.cert
+  const flow = mend()
   const progress = healthReport.liveProgress()
   const sections = cert != null ? cert.sections : run.failed || run.turn != progress.turn ? [] : progress.sections
   const suffix = progress.done == 0 ? "" : ` ${progress.done}/${progress.total}${itemGap.GAP}${progress.current}`
   const why = run.why == "" ? "" : `${itemGap.GAP}${run.why}`
   const status = cert != null ? "" : run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}${suffix}`, mercuryPalette.FAINT)
   const checks = healthCertCore.flattenChecks(sections)
-  return { sections, checks, status, verdict: cert == null ? "" : cert.verdict, busy: cert == null && !run.failed }
+  return { sections, checks, status, verdict: cert == null ? "" : cert.verdict, busy: (cert == null && !run.failed) || (flow != null && flow.phase == "running"), depth: run.depth }
+}
+
+function mendRows(width: int): string[] {
+  const flow = mend()
+  if (flow == null) {
+    return []
+  }
+  return mendCard(flow, width)
 }
 
 function heading(view: Panel, plain: bool, compact: bool, t: mercuryTokens.Tokens): string[] {
@@ -178,15 +291,16 @@ function heading(view: Panel, plain: bool, compact: bool, t: mercuryTokens.Token
   return [title, view.status, view.verdict == "" ? "" : countsLine(view.checks), ""]
 }
 
-function body(request: settingsPopup.SettingsPopupRequest, frame: settingsPopup.SettingsPopupGeometry, plain: bool): settingsPopup.Body {
+function body(request: settingsPopup.SettingsPopupRequest, frame: settingsPopup.SettingsPopupGeometry, plain: bool): settingsPopup.Body uses shell {
   const t = useMercuryTokens.tokens()
   const view = panel()
   const sections = view.sections
   const checks = view.checks
   const cursor = max(0, min(request.position, checks.length - 1))
-  const shape = layout(frame)
+  const card = mendRows(max(1, frame.width - 4))
+  const shape = layout(frame, card.length)
   const width = shape.inner
-  let rows = heading(view, plain, shape.compact, t)
+  let rows = heading(view, plain, shape.compact, t).concat(card.slice(0, shape.cardRows))
   const leading: Line[] = shape.compact && view.status != "" ? [{ text: view.status, check: -1 }] : []
   const whole = leading.concat(lines(sections, cursor, request.note, width, t))
   const budget = shape.listRows
@@ -198,16 +312,28 @@ function body(request: settingsPopup.SettingsPopupRequest, frame: settingsPopup.
   const shown = popupList.PopupListViewport(selected, width, from, all.length - from - selected.length)
   rows = rows.concat(compositor.block(shown, width, budget))
   if (shape.gap) rows.push("")
-  rows.push(color.paint(footer(checks.length, cursor, width), t.textMuted))
+  rows.push(color.paint(footer(checks.length, cursor, width, checks.length > 0 && fixable(checks[cursor])), t.textMuted))
   return { rows: compositor.box(rows, frame.width, shape.rows, color.ink(t.borderStrong), 1) }
 }
 
-function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed uses shell {
   const run = kept()
   const progress = healthReport.liveProgress()
   const sections = run.cert?.sections ?? (run.failed || progress.turn != run.turn ? [] : progress.sections)
-  const total = healthCertCore.flattenChecks(sections).length
+  const checks = healthCertCore.flattenChecks(sections)
+  const total = checks.length
   const at = max(0, min(request.position, total - 1))
+  const mendKey = mendPress(key, total > 0 ? checks[at] : null)
+  if (mendKey == "rerun") {
+    state.order = `${ORDER}${run.depth}`
+    return { position: 0, close: true }
+  }
+  if (mendKey == "apply") {
+    state.order = `${ORDER}${FIX}`
+  }
+  if (mendKey != "none") {
+    return { position: at, note: request.note }
+  }
   const target = popupList.clicked(key, total)
   if (target != null && target != at) return { position: target, note: request.note }
   if (key.name == "escape") {
@@ -217,14 +343,14 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     return { position: max(0, min(total - 1, at + (key.name == "up" ? -1 : 1))), note: request.note }
   }
   if (key.name == "pageup" || key.name == "pagedown") {
-    const page = max(1, layout(geometry).listRows - 1)
+    const page = max(1, layout(geometry, 0).listRows - 1)
     return { position: max(0, min(total - 1, at + (key.name == "pageup" ? -page : page))), note: request.note }
   }
   if (key.name == "home" || key.name == "end") {
     return { position: key.name == "home" ? 0 : max(0, total - 1), note: request.note }
   }
   if ((target == at || key.name == "enter" || key.name == "right" || key.name == "left") && total > 0) {
-    const id = healthCertCore.flattenChecks(sections)[at].id
+    const id = checks[at].id
     return { position: at, note: request.note == id ? "" : id }
   }
   if (key.name == "text" && (key.text == "r" || key.text == "d")) {
@@ -235,7 +361,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
 }
 
 function open(depth: string): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets, network {
-  if (chat.popup({ ...settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 999), bodyOwnsFrame: true })) {
+  if (chat.popup({ ...settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 999), bodyOwnsEscape: true, bodyOwnsFrame: true })) {
     began(depth)
   } else {
     const cert = healthReport.runAndRecordHealthReport(depth, false)
@@ -245,8 +371,12 @@ function open(depth: string): processSlashCommand.Answer uses files, clock, shel
   return "done"
 }
 
-function obey(depth: string): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets, network {
-  return open(depth)
+function obey(order: string): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets, network {
+  if (order == FIX) {
+    mendBegan()
+    return "done"
+  }
+  return open(order)
 }
 
 function call(): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets, network {

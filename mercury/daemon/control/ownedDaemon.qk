@@ -6,20 +6,22 @@ const LOG_TAIL_MAX_BYTES = 8192
 const LOG_TAIL_MAX_LINES = 3
 const LOG_TAIL_MAX_CHARS = 240
 
+type Starter = "beat" | "return" | "person"
+
 type OwnedSpawnHistory = { lastAt: int, count: int }
 
-type Spawned = { ok: bool, pid: int, logPath: string, logOffset: int, refusal: "" | "cooldown" | "capped" | "spawn-error", detail: string }
+type Spawned = { ok: bool, pid: int, logPath: string, logOffset: int, detail: string }
 
 cache(64) let spawnHistory: Map<string, OwnedSpawnHistory> = new Map()
 
-function decideOwnedSpawn(history: OwnedSpawnHistory | null, now: int): "spawn" | "cooldown" | "capped" {
-  if (history == null || now - history.lastAt >= OWNED_SPAWN_SERIES_MS) {
-    return "spawn"
+function decideOwnedSpawn(history: OwnedSpawnHistory | null, by: Starter, now: int): "" | "cooldown" | "capped" {
+  if (by == "person" || history == null || now - history.lastAt >= OWNED_SPAWN_SERIES_MS) {
+    return ""
   }
   if (history.count >= OWNED_SPAWN_SESSION_CAP) {
     return "capped"
   }
-  return now - history.lastAt < OWNED_SPAWN_COOLDOWN_MS ? "cooldown" : "spawn"
+  return by == "beat" && now - history.lastAt < OWNED_SPAWN_COOLDOWN_MS ? "cooldown" : ""
 }
 
 door function historyOf(label: string): OwnedSpawnHistory | null {
@@ -53,16 +55,23 @@ function readDaemonLogTail(logPath: string, offset: int): string uses files {
       return ""
     }
     const joined = lines.slice(lines.length > LOG_TAIL_MAX_LINES ? lines.length - LOG_TAIL_MAX_LINES : 0).join(itemGap.GAP)
-    return joined.length > LOG_TAIL_MAX_CHARS ? `\u{2026}${joined.slice(joined.length - (LOG_TAIL_MAX_CHARS - 1))}` : joined
+    return utf8.ending(joined, LOG_TAIL_MAX_CHARS)
   } catch (e: NotFound | Denied) {
     return ""
   }
 }
 
+function writable(logPath: string): bool uses files {
+  files.append(logPath, "") catch {
+    return false
+  }
+  return true
+}
+
 function logSizeAfterRotation(logPath: string): int uses files {
   try {
     const size = files.stat(logPath).size
-    if (size <= LOG_ROTATE_BYTES) {
+    if (size <= LOG_ROTATE_BYTES && writable(logPath)) {
       return size
     }
     files.rename(logPath, `${logPath}.1`)
@@ -72,15 +81,15 @@ function logSizeAfterRotation(logPath: string): int uses files {
   return 0
 }
 
-function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: bool, extraEnv: Map<string, string>, without: string[], script: string): Spawned uses files, shell, clock, secrets {
-  const dir = controlSocket.daemonDir()
+function spawnOwnedDaemonHandle(projectDir: string, label: string, by: Starter, extraEnv: Map<string, string>, without: string[], script: string): Spawned uses files, shell, clock, secrets {
+  const dir = daemonHome.daemonDir()
   const logPath = `${dir}/daemon.log`
   const now = clock.now()
   const history = historyOf(label)
-  const verdict = decideOwnedSpawn(history, now)
-  if (verdict == "capped" || (verdict == "cooldown" && !allowRetry)) {
-    const detail = verdict == "capped" ? `the daemon ended ${OWNED_SPAWN_SESSION_CAP} times in a row \u{2014} the window takes a prompt again ${OWNED_SPAWN_SERIES_MS / 60000} minutes after the last start, and Mercury keeps your words (read ${logPath})` : `daemon start cooling down (${(now - (history?.lastAt ?? 0) + 500) / 1000}s since the last start)`
-    return { ok: false, pid: 0, logPath, logOffset: 0, refusal: verdict, detail }
+  const verdict = decideOwnedSpawn(history, by, now)
+  if (verdict != "") {
+    const detail = verdict == "capped" ? `the daemon ended ${OWNED_SPAWN_SESSION_CAP} times in a row \u{2014} the next prompt starts a new one (read ${logPath})` : `daemon start cooling down (${(now - (history?.lastAt ?? 0) + 500) / 1000}s since the last start)`
+    return { ok: false, pid: 0, logPath, logOffset: 0, detail }
   }
   noteSpawn(label, now)
   daemonHome.ensureDaemonHomeDir(dir)
@@ -103,15 +112,10 @@ function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: b
   }
   try {
     const pid = shell.detach(start.concat(["daemon", "run", projectDir]), { cwd: projectDir, append: logPath, env, secrets: shell.secrets().filter(name => !without.includes(name)) })
-    return { ok: true, pid, logPath, logOffset, refusal: "", detail: "" }
+    return { ok: true, pid, logPath, logOffset, detail: "" }
   } catch (e: shell.NotStarted) {
-    return { ok: false, pid: 0, logPath, logOffset, refusal: "spawn-error", detail: `could not start the daemon process (${shell.program()})` }
+    return { ok: false, pid: 0, logPath, logOffset, detail: `could not start the daemon process (${shell.program()})` }
   }
-}
-
-function spawnOwnedDaemon(projectDir: string): int | null uses files, shell, clock, secrets {
-  const spawned = spawnOwnedDaemonHandle(projectDir, "daemon", false, new Map(), [], "")
-  return spawned.ok ? spawned.pid : null
 }
 
 let lastEpoch = 0

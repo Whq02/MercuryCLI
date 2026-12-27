@@ -1,35 +1,31 @@
-const ZEN_API_BASE_URL = "https://opencode.ai/zen/v1"
-const ZEN_GO_API_BASE_URL = "https://opencode.ai/zen/go/v1"
+const ZEN_GO_API_BASE_URL = "https://opencode.ai/inference/go/v1"
 const ZEN_ENV_KEY = "OPENCODE_API_KEY"
 
-ring(256) let goneBases: string[] = []
+type Wallet = "go" | "balance"
 
-function zenFallbackBase(base: string): string | null {
-  if (base.endsWith("/zen/go/v1")) {
-    return `${base.slice(0, base.length - 10)}/inference/go/v1`
-  }
-  if (base.endsWith("/zen/v1")) {
-    return `${base.slice(0, base.length - 7)}/inference/v1`
-  }
-  return null
+let planless = ""
+cache(64) let wallets: Map<string, Wallet> = new Map()
+
+function identity(): string uses secrets, files, shell {
+  return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("zen")?.key)
 }
 
-door function gone(base: string): bool {
-  return goneBases.includes(base)
+door function noteNoPlan(key: string) {
+  planless = key
 }
 
-door function moved(base: string) {
-  if (!goneBases.includes(base)) {
-    goneBases.push(base)
-  }
+door function withoutPlan(key: string): bool {
+  return planless == key
 }
 
-function zenServingBase(base: string): string {
-  return gone(base) ? (zenFallbackBase(base) ?? base) : base
+door function walletBefore(model: string, wallet: Wallet): Wallet | null {
+  const before = wallets.get(model)
+  wallets.set(model, wallet)
+  return before
 }
 
 function zenApiBase(): string uses shell {
-  return zenServingBase(compatRoadAccounts.apiBase("zen"))
+  return compatRoadAccounts.apiBase("zen")
 }
 
 function zenGoApiBase(): string uses shell {
@@ -40,7 +36,47 @@ function zenGoApiBase(): string uses shell {
   while (base.endsWith("/")) {
     base = base.slice(0, base.length - 1)
   }
-  return zenServingBase(base)
+  return base
+}
+
+function originOf(base: string): string {
+  const at = base.indexOf("/", 8)
+  return at < 0 ? base : base.slice(0, at)
+}
+
+function pathOf(base: string): string {
+  const at = base.indexOf("/", 8)
+  return at < 0 ? "" : base.slice(at)
+}
+
+function doorPerForm(base: string): bool {
+  return pathOf(base).startsWith("/inference/")
+}
+
+function rootOf(base: string): string {
+  return doorPerForm(base) ? base.slice(0, base.length - 3) : base
+}
+
+function addressOf(wallet: Wallet, shape: zenPins.ZenWireShape, model: string): string uses shell {
+  const base = wallet == "go" ? zenGoApiBase() : zenApiBase()
+  const root = rootOf(base)
+  const split = doorPerForm(base)
+  switch (shape) {
+    case "chat":
+      return `${root}${split ? "/openai/v1" : ""}/chat/completions`
+    case "responses":
+      return `${root}${split ? "/openai/v1" : ""}/responses`
+    case "anthropic":
+      return `${root}${split ? "/anthropic/v1" : ""}/messages`
+    case "google":
+      return `${root}${split ? "/google/v1beta" : ""}/models/${percent.encode(model)}:streamGenerateContent?alt=sse`
+    case "interactions":
+      return `${root}${split ? "/google/v1beta" : ""}/interactions`
+  }
+}
+
+function onGo(path: string): bool uses shell {
+  return path.startsWith(`${pathOf(rootOf(zenGoApiBase()))}/`)
 }
 
 function zenGoUsageUrl(): string uses shell {

@@ -1,7 +1,6 @@
-const MISTRAL_OBSERVED_AT = "2026-10-09"
-const MISTRAL_EFFORTS = ["none", "high"]
-const MISTRAL_HOSTED_DEEPSEEK_IDS = ["deepseek-v4-1-flash-1017"]
-const MISTRAL_PREFIXES = ["mistral-", "ministral-", "codestral-", "zai-glm-"]
+const MISTRAL_HOSTED_DEEPSEEK_IDS = [modelIds.DEEPSEEK_V4_1_FLASH_1017.value]
+const PROVIDER = "mistral/"
+const MISTRAL_PREFIXES = ["mistral-", "ministral-", "codestral-", "zai-glm-", "magistral-", "open-mistral-"]
 const MISTRAL_OTHER_LINES = ["embed", "ocr", "moderation", "saba", "transcribe", "tts"]
 
 type MistralDisplayPin = {
@@ -12,6 +11,7 @@ type MistralDisplayPin = {
   source?: string,
   retirement?: string,
   contextWindow: int,
+  outputMax?: int,
   costInPerMtok: float,
   cachedInPerMtok?: float,
   costOutPerMtok: float,
@@ -31,28 +31,30 @@ const MISTRAL_DISPLAY_PINS: MistralDisplayPin[] = [
   { observedAt: "2026-12-09", contextWindow: 262_144, tools: true, structuredOutputs: true, images: true, reasoning: false, efforts: [], id: "ministral-8b-2512", aliases: ["ministral-8b-latest"], displayName: "Ministral 3 8B", source: "https://docs.mistral.ai/inference/pricing", costInPerMtok: 0.15, costOutPerMtok: 0.15 },
   { observedAt: "2026-12-09", contextWindow: 262_144, tools: true, structuredOutputs: true, images: true, reasoning: false, efforts: [], id: "ministral-3b-2512", aliases: ["ministral-3b-latest"], displayName: "Ministral 3 3B", source: "https://docs.mistral.ai/inference/pricing", costInPerMtok: 0.1, costOutPerMtok: 0.1 },
   { observedAt: "2026-10-25", contextWindow: 131_072, tools: true, structuredOutputs: true, images: false, reasoning: false, efforts: [], id: "codestral-2508", retirement: "2026-12-31", aliases: ["codestral-latest"], displayName: "Codestral", source: "https://docs.mistral.ai/inference/pricing", costInPerMtok: 0.3, cachedInPerMtok: 0.03, costOutPerMtok: 0.9 },
-  { observedAt: "2026-12-09", contextWindow: 1_000_000, tools: true, structuredOutputs: true, images: true, reasoning: true, efforts: ["low", "high", "max"], id: "zai-glm-5-4", aliases: [], displayName: "Z.ai GLM 5.4", source: "https://docs.mistral.ai/models/zai-glm-5-4", costInPerMtok: 1.4, cachedInPerMtok: 0.14, costOutPerMtok: 4.4 },
-  { observedAt: "2026-12-09", contextWindow: 1_000_000, tools: true, structuredOutputs: true, images: false, reasoning: true, efforts: ["low", "high", "max"], id: "zai-glm-5-3", aliases: ["zai-glm-5", "zai-glm-latest"], displayName: "Z.ai GLM 5.3", source: "https://docs.mistral.ai/models/zai-glm-5-3", costInPerMtok: 1.4, cachedInPerMtok: 0.14, costOutPerMtok: 4.4 },
-  { observedAt: "2026-10-25", contextWindow: 1_000_000, tools: true, structuredOutputs: true, images: true, reasoning: true, efforts: ["low", "high", "max"], id: "zai-glm-5-3-flash", aliases: [], displayName: "Z.ai GLM 5.3 Flash", source: "https://docs.mistral.ai/models/zai-glm-5-3-flash", costInPerMtok: 0.15, cachedInPerMtok: 0.03, costOutPerMtok: 0.5 },
-  { observedAt: "2026-12-09", contextWindow: 1_000_000, tools: true, structuredOutputs: true, images: true, reasoning: true, efforts: [], id: "deepseek-v4-1-flash-1017", aliases: [], displayName: "DeepSeek V4.1 Flash 1017", source: "https://docs.mistral.ai/models/deepseek-v4-flash-1017", costInPerMtok: 0.3, cachedInPerMtok: 0.007, costOutPerMtok: 1.2 }
+  { observedAt: "2026-12-26", contextWindow: 1_000_000, outputMax: 131_072, tools: true, structuredOutputs: true, images: true, reasoning: true, efforts: ["low", "high", "max"], id: "zai-glm-5-4", aliases: [], displayName: "Z.ai GLM 5.4", source: "https://docs.mistral.ai/models/zai-glm-5-4", costInPerMtok: 1.4, cachedInPerMtok: 0.18, costOutPerMtok: 4.4 },
+  { observedAt: "2026-12-26", contextWindow: 1_000_000, outputMax: 131_072, tools: true, structuredOutputs: true, images: false, reasoning: true, efforts: ["low", "high", "max"], id: "zai-glm-5-3", aliases: ["zai-glm-5", "zai-glm-latest"], displayName: "Z.ai GLM 5.3", source: "https://docs.mistral.ai/models/zai-glm-5-3", costInPerMtok: 1.4, cachedInPerMtok: 0.14, costOutPerMtok: 4.4 },
+  { observedAt: "2026-12-26", contextWindow: 1_000_000, outputMax: 131_072, tools: true, structuredOutputs: true, images: true, reasoning: true, efforts: ["low", "high", "max"], id: "zai-glm-5-3-flash", aliases: [], displayName: "Z.ai GLM 5.3 Flash", source: "https://docs.mistral.ai/models/zai-glm-5-3-flash", costInPerMtok: 0.15, cachedInPerMtok: 0.03, costOutPerMtok: 0.5 },
+  { observedAt: "2026-12-26", contextWindow: 1_000_000, outputMax: 131_072, tools: true, structuredOutputs: true, images: true, reasoning: true, efforts: [], id: modelIds.DEEPSEEK_V4_1_FLASH_1017.value, aliases: [], displayName: "DeepSeek V4.1 Flash 1017", source: "https://docs.mistral.ai/models/deepseek-v4-flash-1017", costInPerMtok: 0.3, cachedInPerMtok: 0.007, costOutPerMtok: 1.2 },
+  { observedAt: "2026-12-26", contextWindow: 1_048_576, outputMax: 262_144, tools: true, structuredOutputs: true, images: true, reasoning: true, efforts: ["low", "high", "max"], id: "mistral-5-flash", aliases: ["mistral-5-0-flash"], displayName: "Mistral 5 Flash", source: "https://docs.mistral.ai/models/mistral-5-flash", costInPerMtok: 0.21, cachedInPerMtok: 0.025, costOutPerMtok: 0.6 },
+  { observedAt: "2026-12-26", contextWindow: 1_048_576, outputMax: 262_144, tools: true, structuredOutputs: true, images: true, reasoning: true, efforts: ["low", "high", "max"], id: "mistral-5-nano", aliases: ["mistral-5-0-nano"], displayName: "Mistral 5 Nano", source: "https://docs.mistral.ai/models/mistral-5-nano", costInPerMtok: 0.105, cachedInPerMtok: 0.0125, costOutPerMtok: 0.3 }
 ]
 
-function bareId(id: string): string {
-  return builtInModelTable.stripContextAnnotations(id.trim().toLowerCase())
+function isMistralModelId(model: string): bool {
+  const id = builtInModelTable.bareId(model)
+  return id == "mistral" || id.startsWith(PROVIDER) || MISTRAL_HOSTED_DEEPSEEK_IDS.includes(id) || MISTRAL_PREFIXES.some(prefix => id.startsWith(prefix))
 }
 
-function isMistralModelId(model: string): bool {
-  const id = bareId(model)
-  return id == "mistral" || MISTRAL_HOSTED_DEEPSEEK_IDS.includes(id) || MISTRAL_PREFIXES.some(prefix => id.startsWith(prefix))
+function selector(id: string): string {
+  return isMistralModelId(id) ? id : `${PROVIDER}${id}`
 }
 
 function isMistralChatModelId(model: string): bool {
-  const id = bareId(model)
-  return (MISTRAL_HOSTED_DEEPSEEK_IDS.includes(id) || MISTRAL_PREFIXES.some(prefix => id.startsWith(prefix))) && !routeLaw.names(id, MISTRAL_OTHER_LINES)
+  const id = builtInModelTable.bareId(model)
+  return id != "" && !manifest.nameMatchesAny(id, MISTRAL_OTHER_LINES)
 }
 
 function mistralDisplayPin(id: string): MistralDisplayPin | null {
-  const bare = bareId(id)
+  const bare = builtInModelTable.bareId(route.bare("mistral", id.trim()))
   return MISTRAL_DISPLAY_PINS.find(pin => pin.id == bare || pin.aliases.includes(bare))
 }
 

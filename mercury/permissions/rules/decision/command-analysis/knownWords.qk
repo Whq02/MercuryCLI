@@ -1,0 +1,862 @@
+const PIPE = "/dev/fd/63"
+const MOST_VALUES = 1000
+const MOST_LISTINGS = 16
+const COMPUTED = ["basename", "dirname", "echo", "printf"]
+const WRAPPERS = ["time", "command", "builtin", "exec", "noglob", "nocorrect"]
+const MOVERS = ["set", "shift"]
+const SOURCES = ["source", "."]
+const WRITERS = ["read", "mapfile", "readarray", "getopts", "let", "eval", "trap", "alias", "fc", "coproc", "bind", "complete", "compgen", "enable", "hash", "export", "declare", "typeset", "local", "readonly", "unset", "unsetenv", "printf", "wait", "source", "."]
+const FED_FILE = regex.compile("^/(?:dev|proc)/", "")
+const MANAGED = regex.compile("^(?:_|IFS|REPLY|MAPFILE|COPROC|S?RANDOM|SECONDS|LINENO|OPT(?:ARG|IND|ERR)|PIPESTATUS|DIRSTACK|FUNCNAME|GROUPS|HIST\\w+|HOSTNAME|P?PID|E?UID|USER|LOGNAME|SHLVL|COLUMNS|LINES|TIMEFORMAT|TMOUT|PS[0-4]|PROMPT_\\w+|BASH\\w*|COMP_\\w+|READLINE_\\w+|EPOCH\\w+)\$", "")
+const OWN_SPLIT = regex.compile("(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])", "")
+const NAME_LETTER = regex.compile("[A-Za-z0-9_]", "")
+const BLANK = regex.compile("\\s+", "")
+const SETS_NUMBER = regex.compile("^\\s*(?:(?:<<|>>|[-+*/%&|^])?=(?!=)|\\+\\+|--)", "")
+const COUNTS = regex.compile("(?:\\+\\+|--)\\s*\$", "")
+const PRINTERS = ["pwd", "cd", "cat", "git", "mktemp"]
+const LEAVES_FILES = ["cd", "pushd", "popd", "pwd", "echo", "printf", "true", "false", ":", "test", "[", "export", "unset", "set", "shift", "local", "read", "return", "exit", "break", "continue", "sleep", "wait", "type", "which", "hash", "date", "uname", "whoami", "hostname", "id", "seq", "basename", "dirname", "realpath", "readlink", "ls", "cat", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "paste", "column", "nl", "tac", "rev", "comm", "cmp", "diff", "grep", "rg", "jq", "stat", "file", "du", "df", "tree", "awk", "ps", "mktemp", "mkdir", "rm", "rmdir", "touch", "chmod"]
+const FIND_ACTS = regex.compile("^-(?:exec|execdir|ok|okdir|fls|fprint|fprint0|fprintf)\$", "")
+const OUTPUTS = [">", ">>", ">|", "&>", "&>>", ">&"]
+const NO_SPLIT = ["IFS=", "IFS=\"\"", "IFS=''", "IFS=\$'\\n'"]
+const READ_FLAGS = ["-r", "-d", "-rd", "''", "\"\"", "\$'\\0'"]
+const GIT_LEAVES_FILES = ["status", "diff", "log", "show", "grep", "ls-files", "ls-tree", "rev-parse", "rev-list", "branch", "describe", "merge-base", "for-each-ref", "remote", "blame", "shortlog", "cat-file", "fetch", "add", "commit", "tag"]
+const LISTERS = ["git", "ls", "find", "echo", "printf", "cat", "basename", "dirname", "head", "tail", "sort", "uniq", "tac", "grep", "rg", "awk", "cut"]
+const PLAIN_FLAGS = regex.compile("^-[rgx]+\$", "")
+const POSITION = regex.compile("^(?:[1-9]\\d*|[@*#])\$", "")
+const READS_POSITION = regex.compile("\\\$(?:[1-9@*#]|\\{[#!]?[1-9@*#])|(?<![\\w-])shift(?![\\w-])", "")
+const SENDS_FUNCTIONS = regex.compile("(?<![\\w-])(?:export|declare|typeset)\\s+-\\w*[fx]|(?<![\\w-])set\\s+-\\w*a|allexport", "")
+const NAMES_OPTION = regex.compile("^[-+]\\w*o\$", "")
+const BRACES = regex.compile("[\${}]", "g")
+const COUNT_ALWAYS = regex.compile("^\\\$(?:[?\$#]|\\{[?\$#]\\}|\\{#\\w+(?:\\[[@*]\\])?\\})\$", "")
+const COUNT_SOMETIMES = regex.compile("^(?:!|RANDOM|SECONDS|LINENO|UID|EUID|PPID|BASHPID|EPOCHSECONDS)\$", "")
+const PLAIN_NAME = regex.compile("^[A-Za-z_][A-Za-z0-9_]*\$", "")
+const QUIET_REDIRECT = regex.compile("^2>\\s*/dev/null\$", "")
+const MOVES = regex.compile("(?:^|[\\s;&|({])(?:cd|pushd|popd)(?=\$|[\\s;&|)])", "")
+
+type Span = { from: int, to: int }
+
+type Write = { name: string, at: int, given: bashParser.TsNode[], kind: "set" | "each" | "lines" | "count", plain: bool, own: bool, set: Span }
+
+type Ground = { from: int, to: int, quiet: bool, program: string }
+
+type Body = { name: string, node: bashParser.TsNode, set: Span }
+
+type Call = { name: string, at: int, given: bashParser.TsNode[] }
+
+type Gathered = { writes: Write[], grounds: Ground[], heads: bashParser.TsNode[], bodies: Body[], calls: Call[], ran: Ran[], again: Span[], deaf: bool }
+
+type Prints = (node: bashParser.TsNode) => string | null uses files, shell, random
+
+type Ran = { at: int, words: string[] }
+
+type Shows = (stages: string[][], cwd: string) => string[] | null uses files, shell
+
+type Known = { values: Map<string, string[]>, own: string[], set: Map<string, Span[]>, standing: string[], whole: bool, sourced: bool, lists: Map<string, string[][]>, bodies: Body[], heard: string[], ran: Ran[], again: Span[], prints: Prints | null, shows: Shows | null, numbers: bool }
+
+const NOTHING: Known = { values: new Map(), own: [], set: new Map(), standing: [], whole: false, sourced: false, lists: new Map(), bodies: [], heard: [], ran: [], again: [], prints: null, shows: null, numbers: false }
+
+function within(nodes: bashParser.TsNode[], mut found: Gathered) {
+  for (const node of nodes) {
+    gather(node, found, node.endIndex, node.endIndex)
+  }
+}
+
+function statements(node: bashParser.TsNode, mut found: Gathered, end: int) {
+  for (let i = 0; i < node.children.length; i += 1) {
+    const child = node.children[i]
+    const behind = i + 1 < node.children.length && node.children[i + 1].type == "&"
+    gather(child, found, behind ? child.endIndex : end, child.endIndex)
+  }
+}
+
+function gather(node: bashParser.TsNode, mut found: Gathered, end: int, chain: int) {
+  switch (node.type) {
+    case "variable_assignment":
+      assigned(node, found, false, node.endIndex, end)
+    case "command":
+      command(node, found)
+    case "declaration_command":
+      declared(node, found, end)
+    case "unset_command": {
+      found.grounds.push({ from: node.startIndex, to: node.endIndex, quiet: false, program: "" })
+      found.deaf = found.deaf || commandViews.hasDynamic(node)
+      within(node.children, found)
+    }
+    case "test_command", "arithmetic_expansion", "c_style_for_statement": {
+      const counts = node.type != "test_command" || (node.children.length > 0 && node.children[0].type == "((")
+      const head = node.children.find(child => child.type == "))") ?? node
+      found.grounds.push({ from: node.startIndex, to: head.endIndex, quiet: !counts, program: counts ? "((" : "[" })
+      if (counts) {
+        counted(node.children.filter(child => child.startIndex < head.endIndex), found, end)
+      }
+      within(node.children, found)
+    }
+    case "comment":
+      found.grounds.push({ from: node.startIndex, to: node.endIndex, quiet: true, program: "" })
+    case "list": {
+      const cut = node.children.findIndex(child => child.type == "&&" || child.type == "||")
+      const joined = cut >= 0 && node.children[cut].type == "&&"
+      for (let i = 0; i < node.children.length; i += 1) {
+        const child = node.children[i]
+        const seen = joined ? chain : child.endIndex
+        gather(child, found, i < cut ? end : seen, seen)
+      }
+    }
+    case "if_statement": {
+      const other = node.children.find(child => child.type == "elif_clause" || child.type == "else_clause")
+      const shut = other == null ? node.endIndex : other.startIndex
+      for (let i = 0; i < node.children.length; i += 1) {
+        const child = node.children[i]
+        const alone = child.startIndex >= shut || (i + 1 < node.children.length && node.children[i + 1].type == "&")
+        gather(child, found, alone ? child.endIndex : shut, child.endIndex)
+      }
+    }
+    case "for_statement":
+      looped(node, found)
+    case "function_definition": {
+      const name = node.children.find(child => child.type == "word")
+      found.again.push({ from: node.startIndex, to: node.endIndex })
+      if (name != null) {
+        found.bodies.push({ name: name.text, node, set: { from: node.endIndex, to: end } })
+      }
+      within(node.children, found)
+    }
+    case "pipeline": {
+      const last = node.children.length > 0 ? node.children[node.children.length - 1] : node
+      if (node.children.every(child => child.type != "|&")) {
+        readLoop(last, node.children.slice(0, node.children.length - 2), found)
+      }
+      within(node.children, found)
+    }
+    case "redirected_statement": {
+      const body = node.children.length > 0 ? node.children[0] : node
+      const fed = node.children.slice(1).filter(child => !child.children.some(part => OUTPUTS.includes(part.type)) || child.type != "file_redirect")
+      if (fed.length == 1) {
+        const inner = fed[0].children.filter(child => child.type == "process_substitution").flatMap(exactWords.substitutionStatements)
+        readLoop(body, inner.length > 0 ? inner : fed, found)
+      }
+      const quiet = body.type == "command" && !writes(programOf(body))
+      for (const child of node.children) {
+        if (child.type == "heredoc_redirect") {
+          found.grounds.push({ from: child.startIndex, to: child.endIndex, quiet, program: programOf(body) })
+        }
+        gather(child, found, end, chain)
+      }
+    }
+    case "file_redirect": {
+      const target = node.children.length > 0 ? node.children[node.children.length - 1] : node
+      if (node.children.some(child => OUTPUTS.includes(child.type)) && target.type != "number" && target.text != "/dev/null") {
+        found.ran.push({ at: node.startIndex, words: [">", commandViews.literalOf(target) ?? ""] })
+      }
+      within(node.children, found)
+    }
+    case "negated_command":
+      for (const child of node.children) {
+        gather(child, found, end, chain)
+      }
+    case "variable_assignments", "compound_statement":
+      statements(node, found, end)
+    case "do_group":
+      found.again.push({ from: node.startIndex, to: node.endIndex })
+      statements(node, found, node.endIndex)
+    case "program", "ERROR", "elif_clause", "else_clause", "case_item", "subshell", "command_substitution", "process_substitution":
+      statements(node, found, node.endIndex)
+    default:
+      within(node.children, found)
+  }
+}
+
+function counted(nodes: bashParser.TsNode[], mut found: Gathered, end: int) {
+  for (const node of nodes) {
+    const at = node.children.findIndex(child => child.type == "variable_name")
+    const changes = node.type == "postfix_expression" || node.type == "unary_expression" || (node.children.length > 1 && regex.test(SETS_NUMBER, node.children[1].text))
+    if (at >= 0 && changes) {
+      const name = node.children[at]
+      found.writes.push({ name: name.text, at: name.startIndex, given: [], kind: "count", plain: true, own: false, set: { from: node.endIndex, to: end } })
+    }
+    counted(node.children.filter(child => child.type != "arithmetic_expansion" && child.type != "command_substitution"), found, end)
+  }
+}
+
+function assigned(node: bashParser.TsNode, mut found: Gathered, own: bool, from: int, end: int) {
+  const name = node.children.length > 0 ? node.children[0] : node
+  const given = node.children.slice(2)
+  if (name.type == "variable_name") {
+    const plain = node.children.length > 1 && node.children[1].type == "=" && given.every(child => child.type != "array")
+    found.writes.push({ name: name.text, at: name.startIndex, given, kind: "set", plain, own, set: { from, to: end } })
+  }
+  within(given, found)
+}
+
+function declared(node: bashParser.TsNode, mut found: Gathered, end: int) {
+  const keyword = node.children.length > 0 ? node.children[0].type : ""
+  const plain = keyword == "export" || node.children.slice(1).every(child => child.type == "variable_assignment" || child.type == "variable_name" || regex.test(PLAIN_FLAGS, child.text))
+  const own = keyword != "export" && keyword != "readonly" && !node.children.some(child => child.type == "word" && child.text.includes("g"))
+  found.grounds.push({ from: node.startIndex, to: node.endIndex, quiet: plain, program: "" })
+  for (const child of node.children) {
+    if (child.type == "variable_assignment" && plain) {
+      assigned(child, found, own, node.endIndex, end)
+    } else if (child.type == "variable_assignment") {
+      within(child.children, found)
+    } else {
+      if (child.type == "variable_name" && plain && keyword != "export" && keyword != "readonly") {
+        found.writes.push({ name: child.text, at: child.startIndex, given: [], kind: "set", plain, own, set: { from: node.endIndex, to: end } })
+      }
+      found.deaf = found.deaf || commandViews.hasDynamic(child)
+      within([child], found)
+    }
+  }
+}
+
+function looped(node: bashParser.TsNode, mut found: Gathered) {
+  const listed = node.children.findIndex(child => child.type == "in")
+  const body = node.children.findIndex(child => child.type == "do_group")
+  if (body > 1 && node.children[0].type == "for" && node.children[1].type == "variable_name") {
+    const name = node.children[1]
+    const given = listed < 0 ? [] : node.children.slice(listed + 1, body).filter(child => child.type != ";")
+    found.writes.push({ name: name.text, at: name.startIndex, given, kind: "each", plain: listed >= 0, own: false, set: { from: node.children[body].startIndex, to: node.children[body].endIndex } })
+  }
+  within(node.children, found)
+}
+
+function readLoop(node: bashParser.TsNode, given: bashParser.TsNode[], mut found: Gathered) {
+  const asked = node.type == "while_statement" && node.children.length > 1 ? node.children[1] : node
+  const splits = asked.children.some(child => child.type == "variable_assignment" && !NO_SPLIT.includes(child.text))
+  const words = asked.type == "command" && !splits && programOf(asked) == "read" ? wordsIn(asked).slice(1).filter(word => !READ_FLAGS.includes(word.text)) : []
+  const body = node.children.find(child => child.type == "do_group")
+  if (words.length != 1 || words[0].type != "word" || !regex.test(PLAIN_NAME, words[0].text) || body == null || given.length == 0) {
+    return
+  }
+  found.writes.push({ name: words[0].text, at: words[0].startIndex, given, kind: "lines", plain: true, own: false, set: { from: body.startIndex, to: body.endIndex } })
+}
+
+function wordsIn(node: bashParser.TsNode): bashParser.TsNode[] {
+  return node.children.filter(child => !["variable_assignment", "file_redirect", "herestring_redirect"].includes(child.type))
+}
+
+function programOf(node: bashParser.TsNode): string {
+  const words = wordsIn(node)
+  return words.length > 0 ? commandViews.literalOf(words[0]) ?? "" : ""
+}
+
+function writes(program: string): bool {
+  return WRITERS.includes(program) || WRAPPERS.includes(program)
+}
+
+function command(node: bashParser.TsNode, mut found: Gathered) {
+  const words = wordsIn(node)
+  const program = programOf(node)
+  const wraps = WRAPPERS.includes(program)
+  const wrapped = wraps ? words.map(word => commandViews.literalOf(word) ?? "") : []
+  const loud = WRITERS.includes(program) || wrapped.some(word => WRITERS.includes(word) || MOVERS.includes(word))
+  found.grounds.push({ from: node.startIndex, to: node.endIndex, quiet: !loud, program })
+  found.ran.push({ at: node.startIndex, words: words.map(word => commandViews.literalOf(word) ?? "") })
+  if (loud && (wraps ? words.some(word => commandViews.hasDynamic(word)) || wrapped.some(word => SOURCES.includes(word)) : unheard(program, words.slice(1)))) {
+    found.deaf = true
+  }
+  let first = wraps ? 1 : 0
+  while (wraps && first < words.length && words[first].text.startsWith("-")) {
+    first += 1
+  }
+  if (first < words.length && commandViews.hasDynamic(words[first])) {
+    found.heads.push(words[first])
+  } else if (first < words.length && (!wraps || program == "time")) {
+    const name = commandViews.literalOf(words[first]) ?? ""
+    found.deaf = found.deaf || (wraps && name.includes("="))
+    found.calls.push({ name, at: node.startIndex, given: words.slice(first + 1) })
+  }
+  for (const child of node.children) {
+    within(child.type == "variable_assignment" ? child.children.slice(2) : [child], found)
+  }
+}
+
+function unheard(program: string, rest: bashParser.TsNode[]): bool {
+  const first = rest.length > 0 ? rest[0] : null
+  if (SOURCES.includes(program)) {
+    return first == null || commandViews.hasDynamic(first) || regex.test(FED_FILE, first.text)
+  }
+  if (first == null || !rest.some(word => commandViews.hasDynamic(word))) {
+    return false
+  }
+  switch (program) {
+    case "printf":
+      return first.text.startsWith("-v") ? commandViews.hasDynamic(first) || (rest.length > 1 && commandViews.hasDynamic(rest[1])) : commandViews.hasDynamic(first) && rest.length > 2
+    case "wait":
+      return rest.some(word => word.text.startsWith("-"))
+    case "trap":
+      return rest.slice(1).some(word => word.text != "EXIT" && word.text != "0")
+  }
+  return true
+}
+
+function letter(text: string, at: int): bool {
+  return at >= 0 && at < text.length && regex.test(NAME_LETTER, text[at])
+}
+
+function onlyRead(name: string, text: string, found: Gathered): bool {
+  let at = text.indexOf(name)
+  while (at >= 0) {
+    if (!harmless(name, at, text, found)) {
+      return false
+    }
+    at = text.indexOf(name, at + 1)
+  }
+  return true
+}
+
+function groundAt(at: int, found: Gathered): Ground | null {
+  let ground: Ground | null = null
+  for (const one of found.grounds) {
+    if (one.from <= at && at < one.to && (ground == null || one.to - one.from <= ground.to - ground.from)) {
+      ground = one
+    }
+  }
+  return ground
+}
+
+function scopeAt(at: int, bodies: Body[]): string {
+  let scope: Body | null = null
+  for (const body of bodies) {
+    if (body.node.startIndex <= at && at < body.node.endIndex && (scope == null || body.node.startIndex > scope.node.startIndex)) {
+      scope = body
+    }
+  }
+  return scope == null ? "" : scope.name
+}
+
+function spoken(word: string, text: string): bool {
+  let at = text.indexOf(word)
+  while (at >= 0) {
+    if (!letter(text, at - 1) && !letter(text, at + word.length)) {
+      return true
+    }
+    at = text.indexOf(word, at + 1)
+  }
+  return false
+}
+
+function sourcedFirst(source: Call, text: string, found: Gathered): bool {
+  const file = paths.basename("posix", source.given.length > 0 ? commandViews.literalOf(source.given[0]) ?? "" : "")
+  if (file == "" || scopeAt(source.at, found.bodies) != "" || found.writes.some(write => write.at < source.at)) {
+    return false
+  }
+  let at = text.indexOf(file)
+  while (at >= 0) {
+    const ground = groundAt(at, found)
+    if (ground == null || ![...SOURCES, "["].includes(ground.program)) {
+      return false
+    }
+    at = text.indexOf(file, at + 1)
+  }
+  return true
+}
+
+function harmless(name: string, at: int, text: string, found: Gathered): bool {
+  const end = at + name.length
+  if (letter(text, end)) {
+    return true
+  }
+  const ground = groundAt(at, found)
+  const quiet = ground != null && ground.quiet && found.bodies.every(body => body.name != ground.program)
+  if (letter(text, at - 1)) {
+    let start = at
+    while (letter(text, start - 1)) {
+      start -= 1
+    }
+    return quiet || ground == null || start == 0 || text[start - 1] != "-"
+  }
+  if (at > 0 && text[at - 1] == "\$") {
+    return true
+  }
+  if (at > 1 && text[at - 1] == "{" && text[at - 2] == "\$") {
+    return !text.startsWith("=", end) && !text.startsWith(":=", end)
+  }
+  if (ground != null && ground.program == "((") {
+    return (!regex.test(SETS_NUMBER, text.slice(end, ground.to)) && !regex.test(COUNTS, text.slice(ground.from, at))) || found.writes.some(write => write.at == at)
+  }
+  return quiet || (at > 0 && text[at - 1] == "-") || found.writes.some(write => write.at == at)
+}
+
+function plainName(node: bashParser.TsNode): string | null {
+  if (node.children.length < 2 || (node.type == "expansion" && !exactWords.plainExpansion(node))) {
+    return null
+  }
+  const name = node.children[1]
+  if (node.type == "simple_expansion" && name.text.length > 1 && regex.test(POSITION, name.text)) {
+    return null
+  }
+  return name.type == "variable_name" || regex.test(POSITION, name.text) ? name.text : null
+}
+
+function spread(node: bashParser.TsNode): bool {
+  return node.type == "string" && node.text == "\"\$@\""
+}
+
+function positioned(name: string, node: bashParser.TsNode, known: Known): string[] | null {
+  const lists = known.lists.get(scopeAt(node.startIndex, known.bodies))
+  if (lists == null || (!known.whole && (name == "@" || name == "*"))) {
+    return null
+  }
+  const at = parseInt(name) ?? 0
+  return [...new Set(lists.map(list => name == "#" ? `${list.length}` : (at == 0 ? list.join(" ") : (at > list.length ? "" : list[at - 1]))))]
+}
+
+function named(node: bashParser.TsNode, known: Known, folders: string[] | null): string[] | null uses files, shell {
+  const name = plainName(node)
+  if (name == null) {
+    return null
+  }
+  if (regex.test(POSITION, name)) {
+    return positioned(name, node, known)
+  }
+  if (known.standing.includes(name)) {
+    const home = startingEnvironment.toolShellStartingEnv().get("HOME") ?? ""
+    return name == "PWD" ? folders : (home == "" ? null : [home])
+  }
+  const values = known.values.get(known.own.includes(name) && scopeAt(node.startIndex, known.bodies) == "" ? outside(name) : name)
+  if (values == null || (known.set.get(name) ?? []).some(span => span.from <= node.startIndex && node.startIndex < span.to)) {
+    return values
+  }
+  if (known.sourced || startingEnvironment.toolShellStartingEnv().get(name) != null) {
+    return null
+  }
+  return values.includes("") ? values : [...values, ""]
+}
+
+function numbered(node: bashParser.TsNode, known: Known): string[] | null {
+  const name = regex.replace(BRACES, node.text, "")
+  if (!known.numbers || known.set.has(name)) {
+    return null
+  }
+  return regex.test(COUNT_ALWAYS, node.text) ? listedNames.NUMBERS : (regex.test(COUNT_SOMETIMES, name) ? [...listedNames.NUMBERS, ""] : null)
+}
+
+function crossed(left: string[], right: string[]): string[] | null {
+  if (left.length * right.length > MOST_VALUES) {
+    return null
+  }
+  let out: string[] = []
+  for (const a of left) {
+    for (const b of right) {
+      if (!out.includes(a + b)) {
+        out.push(a + b)
+      }
+    }
+  }
+  return out
+}
+
+function quotedValues(node: bashParser.TsNode, known: Known, folders: string[] | null): string[] | null uses files, shell, random {
+  let values = [""]
+  let cursor = node.startIndex + 1
+  for (const child of node.children) {
+    if (child.type == "\"") {
+      continue
+    }
+    let part = [exactWords.unescapeQuoted(node.text.slice(cursor - node.startIndex, child.startIndex - node.startIndex))]
+    cursor = child.endIndex
+    if (commandViews.hasDynamic(child)) {
+      const inner = valuesOf(child, known, folders, true)
+      if (inner == null || (plainName(child) == "@" && inner.some(value => regex.test(BLANK, value)))) {
+        return null
+      }
+      part = inner.map(value => part[0] + strings.leadingSpace(child.text) + value)
+    } else {
+      part = [part[0] + exactWords.unescapeQuoted(child.text)]
+    }
+    const next = crossed(values, part)
+    if (next == null) {
+      return null
+    }
+    values = next
+  }
+  const last = exactWords.unescapeQuoted(node.text.slice(cursor - node.startIndex, node.text.length - 1))
+  return values.map(value => value + last)
+}
+
+function valuesOf(node: bashParser.TsNode, known: Known, folders: string[] | null, quoted: bool): string[] | null uses files, shell, random {
+  if (!commandViews.hasDynamic(node)) {
+    const word = commandViews.literalOf(node)
+    return word == null ? null : [word]
+  }
+  let values: string[] | null = null
+  switch (node.type) {
+    case "arithmetic_expansion":
+      values = known.numbers ? listedNames.NUMBERS : null
+    case "simple_expansion", "expansion":
+      values = named(node, known, folders) ?? numbered(node, known)
+    case "command_substitution": {
+      const lines = printedLines(node, known, folders)
+      values = lines != null && lines.length == 0 ? [""] : lines
+    }
+    case "string":
+      return spread(node) ? valuesOf(node.children[1], known, folders, true) : quotedValues(node, known, folders)
+    case "command_name":
+      return node.children.length > 0 ? valuesOf(node.children[0], known, folders, quoted) : null
+    case "concatenation": {
+      let all = [""]
+      for (const child of node.children) {
+        const part = valuesOf(child, known, folders, false)
+        const next = part == null ? null : crossed(all, part)
+        if (next == null) {
+          return null
+        }
+        all = next
+      }
+      return all
+    }
+  }
+  return values == null || quoted || (known.whole && !values.some(value => regex.test(BLANK, value))) ? values : null
+}
+
+function printedLines(node: bashParser.TsNode, known: Known, folders: string[] | null): string[] | null uses files, shell, random {
+  const printed = known.prints == null ? null : known.prints(node)
+  if (printed != null) {
+    return [printed]
+  }
+  const inner = exactWords.substitutionStatements(node)
+  return inner.length == 1 ? linesOf(inner[0].type == "pipeline" ? inner[0].children : inner, node.startIndex, known, folders) : null
+}
+
+function leavesFiles(words: string[], read: string[]): bool {
+  const program = words.length > 0 ? words[0] : ""
+  switch (program) {
+    case ">":
+      return read.length == 0 || (words[1] != "" && !read.includes(paths.basename("posix", words[1])))
+    case "git":
+      return words.length > 1 && GIT_LEAVES_FILES.includes(words[1])
+    case "find":
+      return !words.some(word => regex.test(FIND_ACTS, word))
+    case "xargs": {
+      const ran = words.findIndex((word, i) => i > 0 && !word.startsWith("-"))
+      return ran > 0 && !words[ran - 1].startsWith("-I") && leavesFiles(words.slice(ran), read)
+    }
+  }
+  return LEAVES_FILES.includes(program)
+}
+
+function settled(at: int, known: Known, read: string[]): bool {
+  const around = known.again.filter(one => one.from <= at && at < one.to).map(one => one.to)
+  return known.ran.every(one => (one.at >= at && around.every(end => one.at >= end)) || leavesFiles(one.words, read) || (one.words.length > 0 && known.heard.includes(one.words[0])))
+}
+
+function stagesOf(part: bashParser.TsNode, known: Known, folders: string[] | null): string[][] | null uses files, shell, random {
+  const last = part.children.length > 0 ? part.children[part.children.length - 1] : part
+  switch (part.type) {
+    case "redirected_statement": {
+      const rest = part.children.slice(1).filter(child => !regex.test(QUIET_REDIRECT, child.text))
+      const copied = rest.length == 1 && rest[0].type == "heredoc_redirect" && part.children[0].text == "cat"
+      return rest.length == 0 || copied ? stagesOf(copied ? rest[0] : part.children[0], known, folders) : null
+    }
+    case "heredoc_redirect": {
+      const body = bashParser.childOfType(part, "heredoc_body")
+      return body == null || commandViews.hasDynamic(body) ? null : [["printf", "%s", body.text]]
+    }
+    case "file_redirect", "herestring_redirect": {
+      const plain = part.children.length == 2 && (part.children[0].type == "<" || part.children[0].type == "<<<")
+      const values = plain ? valuesOf(last, known, folders, true) : null
+      return values == null ? null : values.map(value => part.type == "file_redirect" ? ["cat", value] : ["printf", "%s", value])
+    }
+    case "command": {
+      let stages: string[][] = []
+      for (const way of wordsIn(part).length == part.children.length ? readings(part.children.map(word => wordsOf(word, known, folders))) : [[null]]) {
+        let stage: string[] = []
+        for (const word of way) {
+          if (word == null) {
+            return null
+          }
+          stage.push(word)
+        }
+        stages.push(stage)
+      }
+      return stages
+    }
+  }
+  return null
+}
+
+function counts(part: bashParser.TsNode): bool {
+  const command = part.type == "redirected_statement" && part.children.length > 0 ? part.children[0] : part
+  return listedNames.countsOnly(command.type == "command" ? wordsIn(command).map(word => commandViews.literalOf(word) ?? "") : [], command != part)
+}
+
+function linesOf(parts: bashParser.TsNode[], at: int, known: Known, folders: string[] | null): string[] | null uses files, shell, random {
+  if (known.numbers && known.shows != null && parts.length > 0 && counts(parts[parts.length - 1])) {
+    return [...listedNames.NUMBERS, ""]
+  }
+  let ways: string[][][] = [[]]
+  for (const part of parts.filter(part => part.type != "|")) {
+    const stages = stagesOf(part, known, folders)
+    if (stages == null || ways.length * stages.length > MOST_VALUES) {
+      return null
+    }
+    ways = ways.flatMap(way => stages.map(stage => [...way, stage]))
+  }
+  const read = ways.flatMap(way => way.flatMap(stage => listedNames.filesRead(stage) ?? [])).map(path => paths.basename("posix", path))
+  const computed = read.length == 0 && ways.every(way => way.length > 0 && way[0].length > 0 && COMPUTED.includes(way[0][0]))
+  if (known.shows == null || folders == null || (!computed && (ways.length > MOST_LISTINGS || !settled(at, known, read)))) {
+    return null
+  }
+  let lines: Set<string> = new Set()
+  for (const folder of folders) {
+    for (const way of ways) {
+      const shown = known.shows(way, folder)
+      if (shown == null) {
+        return null
+      }
+      for (const line of shown) {
+        lines.add(line)
+      }
+    }
+  }
+  return [...lines]
+}
+
+function wordsOf(node: bashParser.TsNode, known: Known, folders: string[] | null): string[][] | null uses files, shell, random {
+  if (node.type == "process_substitution") {
+    return [[PIPE]]
+  }
+  if (node.type == "command_name" && node.children.length > 0) {
+    return wordsOf(node.children[0], known, folders)
+  }
+  if (spread(node)) {
+    return known.lists.get(scopeAt(node.startIndex, known.bodies)) ?? null
+  }
+  if (node.type == "command_substitution") {
+    const lines = known.whole ? printedLines(node, known, folders) : null
+    return lines == null ? null : [lines.flatMap(line => regex.split(BLANK, line)).filter(word => word != "")]
+  }
+  const bare = node.type == "simple_expansion" || node.type == "expansion"
+  const values = valuesOf(node, known, folders, bare)
+  if (values == null || (bare && !known.whole)) {
+    return null
+  }
+  return values.map(value => bare ? regex.split(BLANK, value).filter(word => word != "") : [value])
+}
+
+function readings(words: (string[][] | null)[]): (string | null)[][] {
+  let made: (string | null)[][] = [[]]
+  for (const word of words) {
+    let ways: (string | null)[][] = [[null]]
+    if (word != null && made.length * word.length <= MOST_VALUES) {
+      ways = word.map(way => way.map(one => one))
+    }
+    let next: (string | null)[][] = []
+    for (const lead of made) {
+      for (const way of ways) {
+        next.push(lead.concat(way))
+      }
+    }
+    made = next
+  }
+  return made
+}
+
+function outside(name: string): string {
+  return `${name} `
+}
+
+function writesOf(key: string, found: Gathered): Write[] {
+  const name = key.trim()
+  return found.writes.filter(write => write.name == name && (key == name || !(write.own && scopeAt(write.at, found.bodies) != "")))
+}
+
+function valuesGiven(writesOfName: Write[], known: Known, folders: string[] | null): string[] | null uses files, shell, random {
+  let all: string[] = []
+  for (const write of writesOfName) {
+    let given: string[] = write.kind == "set" && write.given.length == 0 ? [""] : []
+    const lines = write.kind == "lines" ? linesOf(write.given, write.at, known, folders) : []
+    if (lines == null || lines.some(line => line.includes("\\")) || (write.kind == "count" && !known.numbers)) {
+      return null
+    }
+    given = given.concat(lines.map(line => line.trim()), write.kind == "count" ? listedNames.NUMBERS : [])
+    for (const node of write.kind == "lines" ? [] : write.given) {
+      if (write.kind == "each") {
+        const ways = wordsOf(node, known, folders)
+        if (ways == null) {
+          return null
+        }
+        for (const way of ways) {
+          given = given.concat(way)
+        }
+        continue
+      }
+      const values = valuesOf(node, known, folders, true)
+      if (values == null) {
+        return null
+      }
+      const homes = node.type == "word" || node.type == "concatenation"
+      given = given.concat(values.map(value => homes && value.startsWith("~") ? pathValidation.expandTilde(value) : value))
+      if (given.some(value => value.startsWith("~"))) {
+        return null
+      }
+    }
+    all = [...new Set(all.concat(given))]
+    if (all.length > MOST_VALUES) {
+      return null
+    }
+  }
+  return all
+}
+
+function listsGiven(scope: string, found: Gathered, known: Known, folders: string[] | null): string[][] | null uses files, shell, random {
+  let lists: string[][] = scope == "" ? [[]] : []
+  const shifted = found.calls.some(call => call.name == "shift" && scopeAt(call.at, found.bodies) == scope)
+  for (const call of found.calls) {
+    const inside = scopeAt(call.at, found.bodies) == scope
+    let given = call.given
+    if (inside && call.name == "set") {
+      const at = placedAt(given)
+      if (at == null) {
+        continue
+      }
+      given = given.slice(at)
+    } else if (scope == "" || call.name != scope) {
+      continue
+    }
+    for (const way of readings(given.map(word => wordsOf(word, known, folders)))) {
+      let list: string[] = []
+      for (const word of way) {
+        if (word == null) {
+          return null
+        }
+        list.push(word)
+      }
+      for (let from = 0; from <= list.length; from += 1) {
+        if (from == 0 || shifted) {
+          listed(lists, list.slice(from))
+        }
+      }
+    }
+    if (lists.length > MOST_VALUES) {
+      return null
+    }
+  }
+  return lists
+}
+
+function listed(mut lists: string[][], list: string[]) {
+  if (!lists.some(one => one.length == list.length && one.every((word, i) => word == list[i]))) {
+    lists.push(list)
+  }
+}
+
+function placedAt(given: bashParser.TsNode[]): int | null {
+  let at = 0
+  while (at < given.length) {
+    const word = commandViews.literalOf(given[at])
+    if (word == "--") {
+      return at + 1
+    }
+    if (word == null || word == "-" || !(word.startsWith("-") || word.startsWith("+"))) {
+      return at
+    }
+    at += regex.test(NAMES_OPTION, word) ? 2 : 1
+  }
+  return null
+}
+
+function startsIn(text: string, cwd: string, found: Gathered): string[] | null uses files, shell {
+  if (!regex.test(MOVES, text)) {
+    return [cwd]
+  }
+  const first = found.calls.length > 0 ? found.calls[0] : null
+  const target = first != null && first.name == "cd" && first.given.length == 1 ? commandViews.literalOf(first.given[0]) : null
+  if (first == null || target == null || target.startsWith("-") || text.slice(0, first.at).trim() != "" || regex.test(MOVES, text.slice(first.given[0].endIndex))) {
+    return null
+  }
+  const entered = paths.join(filesPath.style(), cwd, pathValidation.expandTilde(target))
+  return text.slice(first.given[0].endIndex).trim().startsWith("&&") ? [entered] : [cwd, entered]
+}
+
+function knownWords(root: bashParser.TsNode, text: string, cwd: string, prints: Prints | null, shows: Shows | null, numbers: bool): Known uses files, shell, random {
+  let found: Gathered = { writes: [], grounds: [], heads: [], bodies: [], calls: [], ran: [], again: [], deaf: false }
+  gather(root, found, root.endIndex, root.endIndex)
+  const sources = found.calls.filter(call => SOURCES.includes(call.name))
+  if (found.deaf || root.type == "ERROR" || !sources.every(source => sourcedFirst(source, text, found))) {
+    return NOTHING
+  }
+  const loud = found.grounds.filter(ground => !ground.quiet).map(ground => text.slice(ground.from, ground.to)).join("\n")
+  const defined = prints == null || regex.test(SENDS_FUNCTIONS, text) ? [] : [...new Set(found.bodies.map(body => body.name))]
+  const heard = defined.filter(name => !spoken(name, loud))
+  let scopes = prints == null || MOVERS.some(word => spoken(word, loud)) ? [] : (sources.length > 0 ? heard : ["", ...heard])
+  let known: Known = { values: new Map(), own: [], set: new Map(), standing: [], whole: !regex.test(OWN_SPLIT, text), sourced: sources.length > 0, lists: new Map(), bodies: found.bodies, heard, ran: found.ran, again: found.again, prints: found.bodies.some(body => PRINTERS.includes(body.name)) ? null : prints, shows: found.bodies.some(body => LISTERS.includes(body.name)) ? null : shows, numbers }
+  for (const name of prints == null ? [] : ["HOME", "PWD"]) {
+    if (!found.writes.some(write => write.name == name) && onlyRead(name, text, found)) {
+      known.standing.push(name)
+    }
+  }
+  let left: string[] = []
+  for (const write of found.writes) {
+    known.set.set(write.name, (known.set.get(write.name) ?? []).concat([write.set]))
+    if (!left.includes(write.name) && !regex.test(MANAGED, write.name) && !regex.test(exactWords.LOOKUP_VARIABLE, write.name) && onlyRead(write.name, text, found)) {
+      left.push(write.name)
+    }
+  }
+  known.own = [...new Set(found.writes.filter(write => write.own && scopeAt(write.at, found.bodies) != "").map(write => write.name))]
+  left = left.concat(left.filter(name => known.own.includes(name)).map(outside)).filter(key => writesOf(key, found).every(write => write.plain && (write.kind == "each" || write.kind == "lines" || prints != null)))
+  const folders = startsIn(text, cwd, found)
+  for (const name of left) {
+    known.values.set(name, [])
+  }
+  for (const scope of scopes) {
+    known.lists.set(scope, [])
+  }
+  let moved = true
+  while (moved) {
+    moved = false
+    for (const name of left) {
+      const values = valuesGiven(writesOf(name, found), known, folders)
+      if (values == null) {
+        left = left.filter(one => one != name)
+        known.values.delete(name)
+        moved = true
+      } else if (values.length > (known.values.get(name) ?? []).length) {
+        known.values.set(name, values)
+        moved = true
+      }
+    }
+    for (const scope of scopes) {
+      const lists = listsGiven(scope, found, known, folders)
+      if (lists == null) {
+        scopes = scopes.filter(one => one != scope)
+        known.lists.delete(scope)
+        moved = true
+      } else if (lists.length > (known.lists.get(scope) ?? []).length) {
+        known.lists.set(scope, lists)
+        moved = true
+      }
+    }
+  }
+  for (const name of left.filter(name => (known.values.get(name) ?? []).length == 0)) {
+    known.values.delete(name)
+  }
+  for (const scope of scopes.filter(scope => (known.lists.get(scope) ?? []).length == 0)) {
+    known.lists.delete(scope)
+  }
+  const programs = found.heads.flatMap(head => (wordsOf(head, known, folders) ?? []).flatMap(way => way.slice(0, 1)))
+  return programs.some(program => writes(program) || MOVERS.includes(program) || defined.includes(program)) ? NOTHING : known
+}
+
+function runs(name: string, at: int, known: Known): bool {
+  return known.heard.includes(name) && known.bodies.some(body => body.name == name && body.set.from <= at && at < body.set.to)
+}
+
+function withWords(script: string, words: string[] | null): string {
+  if (!regex.test(READS_POSITION, script) || (words != null && words.length == 0)) {
+    return script
+  }
+  return `set -- ${words == null ? "\"\$0\"" : bashAst.shellCommandText(words)}\n${script}`
+}
+
+function told(script: string, at: int, known: Known, later: bool): string {
+  const lists = later && known.bodies.length > 0 ? null : known.lists.get(scopeAt(at, known.bodies))
+  let said = ""
+  for (const [name, values] of known.values) {
+    const covered = (known.set.get(name) ?? []).some(span => span.from <= at && at < span.to)
+    if (covered && values.length == 1 && (script.includes(`\$${name}`) || script.includes(`\${${name}}`))) {
+      said += `${name}=${bashAst.shellCommandText([values[0]])}\n`
+    }
+  }
+  return withWords(said + script, lists == null || lists.length != 1 ? null : lists[0])
+}

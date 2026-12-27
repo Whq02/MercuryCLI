@@ -11,6 +11,7 @@ type AccountSlot = {
   signInEmail?: string,
   active: bool,
   envPinned: bool,
+  direct?: bool,
   signedIn: bool,
   expired?: bool,
   stateNote?: string,
@@ -20,14 +21,20 @@ type AccountSlot = {
 
 type FamilySlotGroup = { family: string, credentialed: bool, identity?: string, slots: AccountSlot[] }
 
-type Held = { groups: FamilySlotGroup[], epoch: int, plan: string }
+type Held = { groups: FamilySlotGroup[], epoch: int, plan: string, marks: Map<string, string> }
 
-let held: Held = { groups: [], epoch: 0, plan: "" }
+let held: Held = { groups: [], epoch: 0, plan: "", marks: new Map() }
+
+function markOf(slots: AccountSlot[], signedInAt: int): string {
+  const parts = slots.filter(slot => slot.signedIn).map(slot => [slot.id, slot.kind, slot.keyFingerprint ?? "", slot.signInEmail ?? "", slot.active ? "active" : ""].join("\u{1f}"))
+  return parts.length == 0 ? "" : credentialIdentity.credentialFingerprint(`${parts.join("\u{1e}")}\u{1e}${signedInAt}`)
+}
 
 function storesOf(family: string): string[] uses files, shell {
   let ids: string[] = []
+  const accounts = route.accounts()
   for (const row of route.logins()) {
-    if (familyOfStore(row[0]) == family) {
+    if (familyOfStore(accounts, row[0]) == family) {
       ids.push(row[0])
     }
   }
@@ -45,8 +52,8 @@ function storesOf(family: string): string[] uses files, shell {
   return ids
 }
 
-function familyOfStore(id: string): string {
-  for (const row of route.accounts()) {
+function familyOfStore(accounts: string[][], id: string): string {
+  for (const row of accounts) {
     if (row[0] == id) {
       return row[1]
     }
@@ -84,7 +91,7 @@ function slotsOfStore(family: string, id: string, plan: string): AccountSlot[] u
       }
       out = [{ family, id: "xai:oauth", name: "subscription", kind: "oauth", kindLabel: xaiAccounts.GROK_SUBSCRIPTION_LABEL, identity: slot.identity == "" ? "Grok account" : slot.identity, active: slot.active, envPinned: false, signedIn: true , removal: { kind: "signed", route: "xai-oauth" } }, ...out]
     } else {
-      out.push({ family, id: `${family}:subscription`, name: "chatgpt", kind: "subscription", kindLabel: plan == "" ? "subscription" : `${plan} subscription`, identity: slot.identity == "" ? slot.label : slot.identity, active: slot.active, envPinned: false, signedIn: true , removal: { kind: "signed", route: "openai-subscription" } })
+      out.push({ family, id: `${family}:subscription`, name: "chatgpt", direct: openaiAccounts.direct(), kind: "subscription", kindLabel: plan == "" ? "subscription" : `${plan} subscription`, identity: slot.identity == "" ? slot.label : slot.identity, active: slot.active, envPinned: false, signedIn: true , removal: { kind: "signed", route: "openai-subscription" } })
     }
   }
   return out
@@ -223,9 +230,20 @@ door function readAccounts(claudePlan: string, claudeEmail: string) uses files, 
     groups.push({ family, credentialed: slots.some(slot => slot.signedIn), identity, slots })
   }
   const plan = oauthLifecycle.subscriptionType() ?? claudePlan
-  if (groups != held.groups || plan != held.plan) {
-    held = { groups, epoch: held.epoch + 1, plan }
+  const signIns = signInLedger.readSignInLedger()
+  let marks: Map<string, string> = new Map()
+  for (const group of groups) {
+    marks.set(group.family, markOf(group.slots, signIns.get(group.family)?.at ?? 0))
   }
+  held = { groups, epoch: groups != held.groups || plan != held.plan ? held.epoch + 1 : held.epoch, plan, marks }
+}
+
+door function marks(): Map<string, string> {
+  return held.marks
+}
+
+door function accountMark(family: string): string {
+  return held.marks.get(family) ?? ""
 }
 
 door function deriveFamilySlotGroups(): FamilySlotGroup[] {

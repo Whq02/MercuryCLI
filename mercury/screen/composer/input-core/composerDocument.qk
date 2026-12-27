@@ -1,10 +1,10 @@
 type ShelfItemKind = "file" | "image" | "selection" | "large-paste" | "artifact" | "session-ref" | "resource"
 
-type ShelfItem = { id: string, kind: ShelfItemKind, ref: string, label: string, state: "ready" | "missing" | "too-large", bytes?: int, lines?: int }
+type ShelfItem = { id: string, kind: ShelfItemKind, ref: string }
 
-type ComposerDocument = { v: int, scope: string, body: string, items: ShelfItem[] }
+type ComposerDocument = { items: ShelfItem[] }
 
-type ShelfInput = { kind: ShelfItemKind, ref: string, label: string, state?: "ready" | "missing" | "too-large", bytes?: int, lines?: int }
+type ShelfInput = { kind: ShelfItemKind, ref: string }
 
 const HEX = "0123456789abcdef"
 
@@ -17,16 +17,16 @@ function mintItemId(): string uses random {
   return id
 }
 
-function createComposerDocument(scope: string): ComposerDocument {
-  return { v: 1, scope, body: "", items: [] }
+function createComposerDocument(): ComposerDocument {
+  return { items: [] }
 }
 
 function normalizePastedLines(raw: string): string {
-  return wrap.plain(raw.split("\r\n").join("\n").split("\r").join("\n"))
+  return wrap.plain(raw.includes("\r") ? raw.replaceAll("\r\n", "\n").replaceAll("\r", "\n") : raw)
 }
 
 function normalizePastedInput(raw: string): string {
-  return normalizePastedLines(raw).split("\t").join("    ")
+  return composerText.expandTabs(normalizePastedLines(raw))
 }
 
 function addShelfItem(doc: ComposerDocument, item: ShelfInput): ComposerDocument uses random {
@@ -34,5 +34,5 @@ function addShelfItem(doc: ComposerDocument, item: ShelfInput): ComposerDocument
   if (pureRefKinds.includes(item.kind) && doc.items.some(i => i.kind == item.kind && i.ref == item.ref)) {
     return doc
   }
-  return { ...doc, items: [...doc.items, { id: mintItemId(), kind: item.kind, ref: item.ref, label: item.label, state: item.state ?? "ready", bytes: item.bytes, lines: item.lines }] }
+  return { ...doc, items: [...doc.items, { id: mintItemId(), kind: item.kind, ref: item.ref }] }
 }

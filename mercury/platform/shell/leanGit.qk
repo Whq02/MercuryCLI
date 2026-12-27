@@ -1,0 +1,128 @@
+const HASH_BYTES = 8
+const LEAST_COMMITS_OF_ONE = 3
+const YEAR_BYTES = 5
+const COMMIT = regex.compile("^commit ([0-9a-f]{40})( \\(.+\\))?$", "")
+const HINT = regex.compile("^\\s+\\(use \"git .+\\)$", "")
+
+type Commit = { name: string, author: string, day: string, message: string[], to: int }
+
+function taken(lines: string[], at: int, kinds: Set<printedKinds.Kind>): leanTests.Taken | null {
+  const line = lines[at]
+  if (kinds.has("history") && line.startsWith("commit ")) {
+    return history(lines, at)
+  }
+  if (kinds.has("changes") && line.startsWith("diff --git a/")) {
+    return changed(lines, at)
+  }
+  if (kinds.has("status") && line.endsWith(")") && (regex.test(HINT, line) || line == "no changes added to commit (use \"git add\" and/or \"git commit -a\")" || line == "nothing added to commit but untracked files present (use \"git add\" to track)")) {
+    return { to: at + 1, rows: [] }
+  }
+  return null
+}
+
+function dayOf(date: string): string {
+  const parts = date.split(" ").filter(part => part != "")
+  const month = parts.length > 4 ? textFormat.MONTHS.indexOf(parts[1]) : -1
+  if (month >= 0) {
+    return `${parts[4]}-${String(month + 1).padStart(2, "0")}-${parts[2].padStart(2, "0")}`
+  }
+  return date.length > 10 && date.charAt(4) == "-" && date.charAt(7) == "-" ? date.slice(0, 10) : date
+}
+
+function commitAt(lines: string[], at: int): Commit | null {
+  const found = at < lines.length ? regex.find(COMMIT, lines[at], 0) : null
+  if (found == null) {
+    return null
+  }
+  const name = `${(regex.group(found, lines[at], 1) ?? "").slice(0, HASH_BYTES)}${regex.group(found, lines[at], 2) ?? ""}`
+  let author = ""
+  let day = ""
+  let to = at + 1
+  while (to < lines.length && lines[to] != "") {
+    if (lines[to].startsWith("Author: ")) {
+      author = lines[to].slice(8).trim()
+    } else if (lines[to].startsWith("Date: ")) {
+      day = dayOf(lines[to].slice(6).trim())
+    } else if (!lines[to].startsWith("Merge: ")) {
+      return null
+    }
+    to += 1
+  }
+  if (author == "" || day == "") {
+    return null
+  }
+  to += 1
+  let message: string[] = []
+  while (to < lines.length && (lines[to].startsWith("    ") || lines[to] == "" && to + 1 < lines.length && lines[to + 1].startsWith("    "))) {
+    if (lines[to].trim() != "") {
+      message.push(lines[to].slice(4))
+    }
+    to += 1
+  }
+  while (to < lines.length && lines[to] == "") {
+    to += 1
+  }
+  return { name, author, day, message, to }
+}
+
+function history(lines: string[], at: int): leanTests.Taken | null {
+  let commits: Commit[] = []
+  let next = commitAt(lines, at)
+  while (next != null) {
+    commits.push(next)
+    next = commitAt(lines, next.to)
+  }
+  if (commits.length == 0) {
+    return null
+  }
+  const one = commits.length >= LEAST_COMMITS_OF_ONE && commits.every(commit => commit.author == commits[0].author)
+  let told: Set<string> = new Set()
+  let again = false
+  let day = ""
+  let rows: string[] = []
+  for (const commit of commits) {
+    const when = commit.day == day ? "" : day != "" && commit.day.slice(0, YEAR_BYTES) == day.slice(0, YEAR_BYTES) ? `${commit.day.slice(YEAR_BYTES)} ` : `${commit.day} `
+    day = commit.day
+    rows.push(`${commit.name} ${when}${one ? "" : `${commit.author.split(" <")[0]}: `}${commit.message.length == 0 ? "" : commit.message[0]}`)
+    for (const line of commit.message.slice(1)) {
+      again = again || told.has(line)
+      if (!told.has(line)) {
+        told.add(line)
+        rows.push(` ${line}`)
+      }
+    }
+  }
+  const by = one ? resultText.fill(shellResultWords.BY, [["author", commits[0].author]]) : ""
+  const head = [by, again ? shellResultWords.TOLD_ONCE : ""].filter(part => part != "").join(" ")
+  return { to: commits[commits.length - 1].to, rows: head == "" ? rows : [`[${head}]`, ...rows] }
+}
+
+function changed(lines: string[], at: int): leanTests.Taken | null {
+  let from = ""
+  let into = ""
+  let note = ""
+  let to = at + 1
+  while (to < lines.length) {
+    const line = lines[to]
+    if (line.startsWith("--- ")) {
+      from = line.slice(4)
+    } else if (line.startsWith("+++ ")) {
+      into = line.slice(4)
+      to += 1
+      break
+    } else if (line.startsWith("new file mode ")) {
+      note = " (new)"
+    } else if (line.startsWith("deleted file mode ")) {
+      note = " (deleted)"
+    } else if (line.startsWith("rename from ")) {
+      note = ` (was ${line.slice(12)})`
+    } else if (!line.startsWith("index ") && !line.startsWith("similarity index ") && !line.startsWith("dissimilarity index ") && !line.startsWith("rename to ")) {
+      break
+    }
+    to += 1
+  }
+  const both = lines[at].slice(13)
+  const half = both.indexOf(" b/")
+  const path = into.startsWith("b/") ? into.slice(2) : from.startsWith("a/") ? from.slice(2) : half < 0 || both.lastIndexOf(" b/") != half ? "" : both.slice(half + 3)
+  return path == "" ? null : { to, rows: [`diff ${path.trimEnd()}${note}`] }
+}

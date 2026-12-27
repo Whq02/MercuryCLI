@@ -71,10 +71,10 @@ function loopFileAbsentDynamicTick(): string uses shell {
 }
 
 function capLoopFile(content: string): string {
-  if (secretRefusal.units(content) <= LOOP_FILE_BYTE_CAP) {
+  if (utf8.count(content) <= LOOP_FILE_BYTE_CAP) {
     return content
   }
-  const limit = concourseAdmission.slice16(content, LOOP_FILE_BYTE_CAP).length
+  const limit = utf8.slice(content, 0, LOOP_FILE_BYTE_CAP).length
   const boundary = content.lastIndexOf("\n", limit)
   const cutAt = boundary > 0 ? boundary : limit
   return `${content.slice(0, cutAt)}${prompts.loopFileTruncated(LOOP_FILE_BYTE_CAP)}`

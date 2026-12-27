@@ -72,10 +72,6 @@ function frameReader(): Reader {
   return { held: "" }
 }
 
-function pending(r: Reader): bool {
-  return r.held.length > 0
-}
-
 function push(mut r: Reader, chunk: string): Frame[] fails FrameError {
   const joined = r.held + chunk
   let out: Frame[] = []
@@ -171,6 +167,6 @@ function httpFault(status: int, body: string): Fault {
     return connectFault(parsed, status, false)
   }
   const message = wirecore.at(nested, "message")
-  const said = message != null && message.kind == "string" ? message.string : body.trim().slice(0, 300)
+  const said = message != null && message.kind == "string" ? message.string : utf8.slice(body.trim(), 0, 300)
   return { kind: "http-error", code: `http-${status}`, message: `Cursor answered HTTP ${status}${said != "" ? `: ${said}` : ""}`, retryable: status == 408 || status == 429 || status >= 500, status }
 }

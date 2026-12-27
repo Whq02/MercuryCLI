@@ -46,7 +46,7 @@ function agyRowLines(facts: AgyRowFacts | null): string[] | null uses files {
     return [suspension.text]
   }
   if (facts.found == null) {
-    return ["Install Google's agy in a terminal, then open this row again:", agyBinary.agyInstallCommand()]
+    return ["Install Google's agy in a terminal, then open this row again:", vendors.agyInstallCommand()]
   }
   return null
 }
@@ -54,9 +54,9 @@ function agyRowLines(facts: AgyRowFacts | null): string[] | null uses files {
 function runAgyRow(): AgyRun uses files, shell, network, clock, random, screen, secrets {
   const lines = agyRowLines(refreshAgyRowFacts())
   if (lines != null) {
-    return { ok: false, lines: lines ?? [], sessionId: "" }
+    return { ok: false, lines: lines, sessionId: "" }
   }
-  const born = bornSession.bornSession({ workspaceDir: processState.getOriginalCwd(), model: agyModel.AGY_MODEL, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null })
+  const born = bornSession.bornSession({ workspaceDir: filesCwd.getOriginalCwd(), model: agyModel.AGY_MODEL, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null })
   if (!born.ok) {
     return { ok: false, lines: [born.reason], sessionId: "" }
   }

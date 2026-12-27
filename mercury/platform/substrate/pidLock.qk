@@ -2,11 +2,11 @@ type LivenessPolarity = "assume-alive" | "assume-dead"
 
 type PidLockHolder = { owner: string, pid: int, acquiredAt: int, procStart?: string }
 
-type PidLockAcquire = { held: bool, fresh: bool, by: PidLockHolder | null }
+type PidLockAcquire = { held: bool, by: PidLockHolder | null }
 
 type PidLockReleaseReceipt = { outcome: "removed" | "absent" | "not-held" | "deferred" | "failed", attempts: int, fsCode?: string }
 
-type NotRemoved = { path: string, outcome: "deferred" | "failed", fsCode?: string, attempts: int, atMs: int }
+type NotRemoved = { path: string, outcome: "deferred" | "failed", fsCode?: string, attempts: int }
 
 type RetriedSuccess = { path: string, attempts: int, atMs: int }
 
@@ -48,7 +48,7 @@ function tag(): string uses random {
 }
 
 function ownStart(): string | null uses files, shell {
-  return processLiveness.currentProcStart() ?? ownerWatch.getProcessStartToken(shell.self())
+  return processLiveness.startToken(shell.self())
 }
 
 function liveTokenFor(holder: PidLockHolder | null): string | null uses files, shell {
@@ -157,10 +157,6 @@ function payloadOf(fields: Map<string, json.Value>, owner: string, procStart: st
   return json.stringify(record)
 }
 
-function unlinkQuietly(path: string) uses files {
-  files.remove(path) catch {}
-}
-
 function claimLockAtomically(path: string, payload: string): Claim uses files, shell, clock, random, screen {
   const temp = `${path}.claim-${shell.self()}-${tag()}`
   try {
@@ -189,7 +185,7 @@ function claimLockAtomically(path: string, payload: string): Claim uses files, s
       log(`acquire failed at ${path}: ${wx.path}`)
     }
   }
-  unlinkQuietly(temp)
+  quietly.remove(temp)
   return claim
 }
 
@@ -258,11 +254,11 @@ function tryAcquireReclaimToken(reclaimPath: string, reclaimPayload: string): "w
   const takenRead = readRawClassified(taken)
   if (takenRead.kind == "unreadable" || (takenRead.kind == "ok" && takenRead.raw != raw && !isReclaimTokenStale(takenRead.raw))) {
     if (restoreMovedLock(taken, reclaimPath, takenRead)) {
-      unlinkQuietly(taken)
+      quietly.remove(taken)
     }
     return "busy"
   }
-  unlinkQuietly(taken)
+  quietly.remove(taken)
   return claimLockAtomically(reclaimPath, reclaimPayload) == "won" ? "won" : "reaped"
 }
 
@@ -273,7 +269,7 @@ function jitter(): int uses random {
 function acquirePidLock(path: string, owner: string, liveness: LivenessPolarity, extra: Map<string, json.Value> = new Map()): PidLockAcquire uses files, shell, clock, random, screen {
   if (owner == "") {
     log(`refused to claim ${path}: empty owner identity`)
-    return { held: false, fresh: false, by: null }
+    return { held: false, by: null }
   }
   const procStart = ownStart()
   const payload = payloadOf(extra, owner, procStart)
@@ -282,18 +278,18 @@ function acquirePidLock(path: string, owner: string, liveness: LivenessPolarity,
     let claim = claimLockAtomically(path, payload)
     if (claim == "noparent") {
       try {
-        folders.make(paths.dirname(durablePublish.style(), path))
+        folders.make(paths.dirname(filesPath.style(), path))
       } catch (e: NotFound | Denied) {
         log(`acquire failed at ${path}: ${e.path}`)
-        return { held: false, fresh: false, by: null }
+        return { held: false, by: null }
       }
       claim = claimLockAtomically(path, payload)
     }
     if (claim == "won") {
-      return { held: true, fresh: true, by: null }
+      return { held: true, by: null }
     }
     if (claim != "held") {
-      return { held: false, fresh: false, by: null }
+      return { held: false, by: null }
     }
     const holder = readHolder(path)
     if (holder != null && holder.owner == owner) {
@@ -303,15 +299,15 @@ function acquirePidLock(path: string, owner: string, liveness: LivenessPolarity,
           files.writeNew(temp, payload, 0o600)
           durablePublish.renameWithWin32RetrySync(temp, path)
         } catch (restampErr: NotFound | Denied | Exists) {
-          unlinkQuietly(temp)
+          quietly.remove(temp)
           log(`adopt re-stamp failed: ${restampErr.path}`)
-          return { held: false, fresh: false, by: holder }
+          return { held: false, by: holder }
         }
       }
-      return { held: true, fresh: false, by: null }
+      return { held: true, by: null }
     }
     if (holder != null && judgeAlive(holder, liveness)) {
-      return { held: false, fresh: false, by: holder }
+      return { held: false, by: holder }
     }
     const judged = readRawRecord(path)
     if (judged == null) {
@@ -338,13 +334,13 @@ function acquirePidLock(path: string, owner: string, liveness: LivenessPolarity,
     return settled
   }
   const by = readHolder(path)
-  return { held: false, fresh: false, by }
+  return { held: false, by }
 }
 
 function reapAndClaim(path: string, payload: string, judged: string, liveness: LivenessPolarity): PidLockAcquire | null uses files, shell, clock, random, screen {
   const current = readRawRecord(path)
   if (current == null) {
-    return claimLockAtomically(path, payload) == "won" ? { held: true, fresh: true, by: null } : null
+    return claimLockAtomically(path, payload) == "won" ? { held: true, by: null } : null
   }
   if (current != judged) {
     return null
@@ -356,18 +352,18 @@ function reapAndClaim(path: string, payload: string, judged: string, liveness: L
     return null
   } catch (e: Denied) {
     log(`stale-record move-aside failed at ${path}: ${e.path}`)
-    return { held: false, fresh: false, by: null }
+    return { held: false, by: null }
   }
   const takenRead = readRawClassified(taken)
   const takenHolder = takenRead.kind == "ok" ? parseHolder(takenRead.raw) : null
   if (takenRead.kind == "unreadable" || (takenRead.kind == "ok" && takenRead.raw != judged && takenHolder != null && judgeAlive(takenHolder, liveness))) {
     if (restoreMovedLock(taken, path, takenRead)) {
-      unlinkQuietly(taken)
+      quietly.remove(taken)
     }
-    return takenHolder != null ? { held: false, fresh: false, by: takenHolder } : null
+    return takenHolder != null ? { held: false, by: takenHolder } : null
   }
-  unlinkQuietly(taken)
-  return claimLockAtomically(path, payload) == "won" ? { held: true, fresh: true, by: null } : null
+  quietly.remove(taken)
+  return claimLockAtomically(path, payload) == "won" ? { held: true, by: null } : null
 }
 
 function restampPidLock(path: string, owner: string, extra: Map<string, json.Value>): bool uses files, shell, clock, random, screen {
@@ -405,7 +401,7 @@ function restampPidLock(path: string, owner: string, extra: Map<string, json.Val
   } catch (e: NotFound | Denied | Exists) {
     log(`record update failed at ${path}: ${e.path}`)
   }
-  unlinkQuietly(temp)
+  quietly.remove(temp)
   return landed
 }
 
@@ -440,7 +436,7 @@ function noteLockRelease(label: string, receipt: PidLockReleaseReceipt): PidLock
 
 function settle(path: string, receipt: PidLockReleaseReceipt): PidLockReleaseReceipt uses clock {
   if (receipt.outcome == "deferred" || receipt.outcome == "failed") {
-    noteNotRemoved({ path, outcome: receipt.outcome == "deferred" ? "deferred" : "failed", fsCode: receipt.fsCode, attempts: receipt.attempts, atMs: clock.now() })
+    noteNotRemoved({ path, outcome: receipt.outcome == "deferred" ? "deferred" : "failed", fsCode: receipt.fsCode, attempts: receipt.attempts })
   } else if (receipt.outcome == "removed" && receipt.attempts > 1) {
     noteRetriedSuccess({ path, attempts: receipt.attempts, atMs: clock.now() })
   }
@@ -490,13 +486,12 @@ function releasePidLock(path: string, owner: string): PidLockReleaseReceipt uses
   return settle(path, { outcome: "failed", attempts: 0 })
 }
 
-function probePidLock(path: string, liveness: LivenessPolarity, reclaimStale: bool = false, cachedLiveness: bool = false): PidLockHolder | null uses files, shell, clock, random, screen {
+function probePidLock(path: string, liveness: LivenessPolarity, reclaimStale: bool = false): PidLockHolder | null uses files, shell, clock, random, screen {
   const holder = readHolder(path)
   if (holder == null) {
     return null
   }
-  const token = cachedLiveness ? processLiveness.procStartToken(holder.pid) ?? ownerWatch.getProcessStartToken(holder.pid) : liveTokenFor(holder)
-  if (holderAlive(holder, liveness, token)) {
+  if (holderAlive(holder, liveness, liveTokenFor(holder))) {
     return holder
   }
   if (!reclaimStale) {
@@ -526,7 +521,7 @@ function probePidLock(path: string, liveness: LivenessPolarity, reclaimStale: bo
     keepTaken = !restoreMovedLock(taken, path, takenRead)
   }
   if (!keepTaken) {
-    unlinkQuietly(taken)
+    quietly.remove(taken)
   }
   return null
 }

@@ -43,7 +43,7 @@ function textField(frontmatter: Map<string, json.Value>, key: string): string | 
 
 function flagText(frontmatter: Map<string, json.Value>, key: string): string {
   const value = frontmatter.get(key)
-  return value == null ? "" : frontmatterParser.valueText(value).toLowerCase()
+  return value == null ? "" : jsonvalue.scriptText(value).toLowerCase()
 }
 
 function fromSkillMd(name: string, menuDescription: string, description: string, modelDescription: string, skillMd: string): loadSkillsDir.Skill {
@@ -67,18 +67,19 @@ function getBundledSkills(): loadSkillsDir.Skill[] uses files, shell {
   skills.push(debugSkill.skill())
   skills.push(skillify.skill())
   skills.push(mercuryDocs.skill())
-  skills.push(fromSkillMd("code-review", "Examine your changes, a commit, a branch or a pull request for faults", skillCodeReviewWords.DESCRIPTION.today, skillCodeReviewWords.DESCRIPTION.text, "---\nname: code-review\nargument-hint: \"[target]\"\n---\n" + skillCodeReviewWords.BODY.text))
-  skills.push(fromSkillMd("deep-research", "Search many sources for an answer. Crewmates examine each claim", skillDeepResearchWords.DESCRIPTION.today, skillDeepResearchWords.DESCRIPTION.text, "---\nname: deep-research\nargument-hint: \"<question>\"\n---\n" + skillDeepResearchWords.BODY.text))
-  skills.push(fromSkillMd("extension-maker", "Make or repair an extension", skillExtensionMakerWords.DESCRIPTION.today, skillExtensionMakerWords.DESCRIPTION.text, "---\nname: extension-maker\n---\n" + skillExtensionMakerWords.BODY.text))
-  skills.push(fromSkillMd("image-generation", "Make or change an image or a video", skillImageGenerationWords.DESCRIPTION.today, skillImageGenerationWords.DESCRIPTION.text, "---\nname: image-generation\nargument-hint: \"<image to make or edit>\"\n---\n" + skillImageGenerationWords.BODY.text))
-  skills.push(fromSkillMd("mcp-smithy", "Make an MCP server", skillMcpSmithyWords.DESCRIPTION.today, skillMcpSmithyWords.DESCRIPTION.text, "---\nname: mcp-smithy\nargument-hint: \"<purpose> [stdio|http] [python]\"\n---\n" + skillMcpSmithyWords.BODY.text))
-  skills.push(fromSkillMd("provider-apis", "Write code that calls the API of a model provider", skillProviderApisWords.DESCRIPTION.today, skillProviderApisWords.DESCRIPTION.text, "---\nname: provider-apis\nargument-hint: \"[provider road or task]\"\n---\n" + skillProviderApisWords.BODY.text))
-  skills.push(fromSkillMd("skill-forge", "Write or repair a skill", skillSkillForgeWords.DESCRIPTION.today, skillSkillForgeWords.DESCRIPTION.text, "---\nname: skill-forge\nargument-hint: \"<skill name or path> [purpose]\"\n---\n" + skillSkillForgeWords.BODY.text))
+  skills.push(fromSkillMd("code-review", "Examine your changes, a commit, a branch or a pull request for faults", skillCodeReviewWords.DESCRIPTION.today, skillCodeReviewWords.DESCRIPTION.text, "---\nname: code-review\nargument-hint: \"[target]\"\n---\n" + skillCodeReviewWords.BODY))
+  skills.push(fromSkillMd("deep-research", "Search many sources for an answer. Crewmates examine each claim", skillDeepResearchWords.DESCRIPTION.today, skillDeepResearchWords.DESCRIPTION.text, "---\nname: deep-research\nargument-hint: \"<question>\"\n---\n" + skillDeepResearchWords.BODY))
+  skills.push(fromSkillMd("extension-maker", "Make or repair an extension", skillExtensionMakerWords.DESCRIPTION.today, skillExtensionMakerWords.DESCRIPTION.text, "---\nname: extension-maker\n---\n" + skillExtensionMakerWords.BODY))
+  skills.push(fromSkillMd("image-generation", "Make or change an image or a video", skillImageGenerationWords.DESCRIPTION.today, skillImageGenerationWords.DESCRIPTION.text, "---\nname: image-generation\nargument-hint: \"<image to make or edit>\"\n---\n" + skillImageGenerationWords.BODY))
+  skills.push(fromSkillMd("mcp-smithy", "Make an MCP server", skillMcpSmithyWords.DESCRIPTION.today, skillMcpSmithyWords.DESCRIPTION.text, "---\nname: mcp-smithy\nargument-hint: \"<purpose> [stdio|http] [python]\"\n---\n" + skillMcpSmithyWords.BODY))
+  skills.push(fromSkillMd("provider-apis", "Write code that calls the API of a model provider", skillProviderApisWords.DESCRIPTION.today, skillProviderApisWords.DESCRIPTION.text, "---\nname: provider-apis\nargument-hint: \"[provider road or task]\"\n---\n" + skillProviderApisWords.BODY))
+  skills.push(fromSkillMd("skill-forge", "Write or repair a skill", skillSkillForgeWords.DESCRIPTION.today, skillSkillForgeWords.DESCRIPTION.text, "---\nname: skill-forge\nargument-hint: \"<skill name or path> [purpose]\"\n---\n" + skillSkillForgeWords.BODY))
+  skills.push(fromSkillMd("wish", "Change Mercury itself", skillWishWords.DESCRIPTION, skillWishWords.DESCRIPTION, "---\nname: wish\ndisable-model-invocation: true\nargument-hint: \"<what is different>\"\n---\n" + skillWishWords.BODY))
   if (namesCron.isSaturnSchedulingEnabled()) {
     skills.push(loop.skill())
     skills.push(scheduleSkill.skill())
   }
-  skills.push(fromSkillMd("research", "Write a report with citations from papers or your documents", skillResearchWords.DESCRIPTION.today, skillResearchWords.DESCRIPTION.text, "---\nargument-hint: \"[question or corpus]\"\nuser-invocable: false\n---\n" + skillResearchWords.BODY.text))
+  skills.push(fromSkillMd("research", "Write a report with citations from papers or your documents", skillResearchWords.DESCRIPTION.today, skillResearchWords.DESCRIPTION.text, "---\nargument-hint: \"[question or corpus]\"\nuser-invocable: false\n---\n" + skillResearchWords.BODY))
   return skills
 }
 
@@ -118,6 +119,8 @@ function bundledPrompt(skill: loadSkillsDir.Skill, args: string, history: dialog
       text = loop.loopPromptForInput(args)
     case "schedule":
       text = scheduleSkill.prompt(args)
+    case "wish":
+      text = staticPrompt(skill, args).split("`mercury wish").join(`\`${wishes.command()} wish`)
     default:
       text = staticPrompt(skill, args)
   }
@@ -134,10 +137,6 @@ door function extractedFor(name: string): string | null {
 
 door function keepExtracted(name: string, dir: string) {
   extracted.set(name, dir)
-}
-
-function joined(base: string, relative: string): string uses files {
-  return paths.join(filesPath.style(), base, relative)
 }
 
 function standsAsFolder(path: string): bool uses files {
@@ -157,7 +156,7 @@ function standsAsFile(path: string): bool uses files {
 function foldersUnder(baseDir: string, written: [string, string][]): string[] uses files {
   let folders = [baseDir]
   for (const pair of written) {
-    let dir = paths.dirname(filesPath.style(), joined(baseDir, pair[0]))
+    let dir = paths.dirname(filesPath.style(), filesPath.join(baseDir, pair[0]))
     while (dir.length > baseDir.length) {
       if (!folders.includes(dir)) {
         folders.push(dir)
@@ -175,7 +174,7 @@ function standsWhole(baseDir: string, written: [string, string][]): bool uses fi
     }
   }
   for (const pair of written) {
-    if (!standsAsFile(joined(baseDir, pair[0]))) {
+    if (!standsAsFile(filesPath.join(baseDir, pair[0]))) {
       return false
     }
   }
@@ -205,7 +204,7 @@ function extractSkillFiles(written: [string, string][], baseDir: string): string
     }
   }
   for (const [relative, content] of written) {
-    const path = joined(baseDir, relative)
+    const path = filesPath.join(baseDir, relative)
     const present = catch files.lstat(path)
     if (present.ok) {
       fail files.Denied { path, code: "EEXIST" }
@@ -222,9 +221,9 @@ function extractedSkillDir(name: string, written: [string, string][]): string | 
     return standing
   }
   const root = filesystem.getBundledSkillsRoot()
-  const folder = standing == null ? name : `${name}-${loadSkillsDir.hex(random.bytes(8))}`
+  const folder = standing == null ? name : `${name}-${numerals.hex(random.bytes(8))}`
   try {
-    const dir = extractSkillFiles(written, joined(root, folder))
+    const dir = extractSkillFiles(written, filesPath.join(root, folder))
     keepExtracted(name, dir)
     return dir
   } catch (e: files.NotFound | files.Denied) {

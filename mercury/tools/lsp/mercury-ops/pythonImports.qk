@@ -1,0 +1,178 @@
+const UNDEFINED = "reportUndefinedVariable"
+const IMPORTS = ["import_statement", "import_from_statement", "future_import_statement"]
+const SEARCH_MS = 10000
+const HIT_BYTES = 4194304
+const MODULES = ["abc", "argparse", "ast", "asyncio", "base64", "bisect", "collections", "contextlib", "copy", "csv", "dataclasses", "datetime", "decimal", "enum", "functools", "glob", "hashlib", "heapq", "html", "http", "importlib", "inspect", "io", "itertools", "json", "logging", "math", "operator", "os", "pathlib", "pickle", "platform", "pprint", "queue", "random", "re", "secrets", "shlex", "shutil", "signal", "socket", "sqlite3", "statistics", "string", "struct", "subprocess", "sys", "tempfile", "textwrap", "threading", "time", "traceback", "types", "typing", "unittest", "urllib", "uuid", "warnings", "weakref", "zipfile"]
+const LIBRARY: Map<string, string> = {
+  dataclass: "dataclasses", field: "dataclasses", asdict: "dataclasses", Path: "pathlib", PurePath: "pathlib", defaultdict: "collections", Counter: "collections", OrderedDict: "collections", deque: "collections", namedtuple: "collections",
+  partial: "functools", lru_cache: "functools", cache: "functools", cached_property: "functools", reduce: "functools", wraps: "functools", chain: "itertools", groupby: "itertools", islice: "itertools",
+  Any: "typing", Callable: "typing", ClassVar: "typing", Dict: "typing", Final: "typing", Generic: "typing", Iterable: "typing", Iterator: "typing", List: "typing", Literal: "typing", NamedTuple: "typing", Optional: "typing", Protocol: "typing", Sequence: "typing", Set: "typing", Tuple: "typing", TypedDict: "typing", TypeVar: "typing", Union: "typing", cast: "typing", overload: "typing", TYPE_CHECKING: "typing",
+  datetime: "datetime", timedelta: "datetime", timezone: "datetime", date: "datetime", Decimal: "decimal", Enum: "enum", IntEnum: "enum", StrEnum: "enum", auto: "enum", ABC: "abc", abstractmethod: "abc", contextmanager: "contextlib", suppress: "contextlib", TestCase: "unittest", mock: "unittest", deepcopy: "copy", dedent: "textwrap", uuid4: "uuid", sleep: "time", perf_counter: "time"
+}
+
+const COMPANY: Map<string, string> = { field: "dataclass", asdict: "dataclass", auto: "Enum", cache: "@cache" }
+const CAPITAL = regex.compile("^_*[A-Z][A-Za-z0-9_]", "")
+
+type Found = { module: string, name: string }
+
+type Use = { acts: bool, holds: bool, first: int }
+
+function undefinedNames(diagnostics: json.Value[]): string[] {
+  const names = diagnostics.filter(d => wirecore.text(d, "code") == UNDEFINED).map(d => wirecore.text(d, "message").split("\"")[1] ?? "")
+  return names.filter((name, k) => name != "" && names.indexOf(name) == k)
+}
+
+function usesOf(tree: treesitter.Tree, text: string, names: string[]): Map<string, Use> {
+  let out: Map<string, Use> = new Map()
+  for (const node of tree.nodes) {
+    const name = node.type == "identifier" ? text.slice(node.start, node.end) : ""
+    if (!names.includes(name)) {
+      continue
+    }
+    const above = tree.nodes[node.parent]
+    let within = above
+    let typed = false
+    while (!typed && within.parent >= 0 && !within.type.endsWith("_statement") && !within.type.endsWith("_definition")) {
+      const next = tree.nodes[within.parent]
+      typed = within.type == "type" || within.type == "argument_list" && next.type == "class_definition"
+      within = next
+    }
+    if (IMPORTS.includes(within.type)) {
+      continue
+    }
+    let use = out.get(name) ?? { acts: false, holds: false, first: node.start }
+    use.acts = use.acts || typed || above.type == "call" && node.field == "function" || above.type == "decorator" || regex.test(CAPITAL, name)
+    use.holds = use.holds || above.type == "attribute" && node.field == "object"
+    out.set(name, use)
+  }
+  return out
+}
+
+function steps(folder: string, stem: string): int {
+  let at = folder
+  let ups = 0
+  while (at != "" && !pythonMove.under(stem, at)) {
+    at = fileTree.parentPath(at)
+    ups += 1
+  }
+  return ups * 2 + stem.slice(at.length + 1).split("/").length + (stem.split("/").some(part => part.startsWith("test")) ? 100 : 0)
+}
+
+function definers(w: lspServerManager.World, root: string, own: string, names: string[]): Map<string, string> uses files, shell, clock {
+  if (names.length == 0) {
+    return new Map()
+  }
+  const listed = names.map(regex.escape).join("|")
+  const capitals = names.filter(name => regex.test(CAPITAL, name)).map(regex.escape).join("|")
+  const denial = filesystem.readDenial(permissionDoor.toolPermissionContext(), root)
+  const args = ["--null", "-n", "--with-filename", "--max-columns", "400", "--type-add", "served:*.py", "--type", "served", "-e", `^(class|def|async\\s+def)\\s+(${listed})\\b${capitals == "" ? "" : `|^(${capitals})\\s*[:=]`}`]
+  const answer = ripgrep.ripGrepAnswer(args, root, SEARCH_MS, w.seat, [], null, null, globPattern.linkPolicy(root, false, (path, real) => filesystem.readDeniedBy(denial, real)), HIT_BYTES) catch {
+    return new Map()
+  }
+  const folder = fileTree.parentPath(filesPath.slashed(own))
+  let best: Map<string, string> = new Map()
+  for (const row of answer.lines) {
+    const cut = row.indexOf("\0")
+    const path = cut < 0 ? own : filesPath.expandPath(row.slice(0, cut), root)
+    if (path == own || filesystem.readDeniedBy(denial, path)) {
+      continue
+    }
+    const text = row.slice(row.indexOf(":", cut + 1) + 1)
+    const stem = pythonMove.stemOf(path)
+    for (const name of names) {
+      const known = best.get(name)
+      if (symbolPlace.wordAt(text.split("=")[0].split("(")[0], name, 0) >= 0 && (known == null || steps(folder, stem) < steps(folder, known))) {
+        best.set(name, stem)
+      }
+    }
+  }
+  return best
+}
+
+function speaksRelative(path: string, text: string): bool uses files {
+  const folder = paths.dirname(filesPath.style(), path)
+  if (!pythonMove.isPackage(filesPath.slashed(folder)) || text.includes("\nfrom .")) {
+    return text.includes("\nfrom .")
+  }
+  const entries = files.list(folder) catch {
+    return false
+  }
+  for (const entry of entries.filter(each => each.name.endsWith(".py"))) {
+    const body = files.read(paths.join(filesPath.style(), folder, entry.name)) catch {
+      continue
+    }
+    if (body.startsWith("from .") || body.includes("\nfrom .")) {
+      return true
+    }
+  }
+  return false
+}
+
+function addedTo(path: string, text: string, tree: treesitter.Tree, found: Found[], uses: Map<string, Use>): string {
+  const site: pythonMove.Site = { path, folder: "", next: "", text, tree }
+  const top = tree.nodes[0].children.filter(i => tree.nodes[i].named)
+  const used = found.map(each => uses.get(each.name)?.first ?? text.length)
+  const body = top.find(i => tree.nodes[i].type.endsWith("_definition") || used.some(at => at < tree.nodes[i].end)) ?? -1
+  const imports = top.filter(i => IMPORTS.includes(tree.nodes[i].type) && (body < 0 || tree.nodes[i].start < tree.nodes[body].start))
+  let patches: pythonMove.Patch[] = []
+  let grown: Map<int, string[]> = new Map()
+  let fresh: Map<string, string[]> = new Map()
+  for (const each of found) {
+    const held = each.module == "" ? null : imports.find(i => tree.nodes[i].type == "import_from_statement" && pythonMove.held(site, pythonMove.field(site, i, "module_name")[0] ?? i) == each.module && pythonMove.field(site, i, "name").length > 0)
+    if (held == null) {
+      fresh.set(each.module, [...(fresh.get(each.module) ?? []), each.name].sorted())
+    } else {
+      grown.set(held, [...(grown.get(held) ?? []), each.name].sorted())
+    }
+  }
+  for (const [i, names] of grown) {
+    const last = pythonMove.field(site, i, "name")
+    const end = tree.nodes[last[last.length - 1]].end
+    patches.push({ start: end, end, text: `, ${names.join(", ")}` })
+  }
+  const own = (module: string) => module == "" ? 0 : LIBRARY.values().includes(module) ? 1 : 2
+  const modules = fresh.keys().sorted((a, b) => own(a) != own(b) ? own(a) - own(b) : a < b ? -1 : 1)
+  const lines = modules.flatMap(module => module == "" ? (fresh.get("") ?? []).map(name => `import ${name}`) : [`from ${module} import ${(fresh.get(module) ?? []).join(", ")}`])
+  if (lines.length > 0 && imports.length > 0) {
+    const end = tree.nodes[imports[imports.length - 1]].end
+    patches.push({ start: end, end, text: `\n${lines.join("\n")}` })
+  } else if (lines.length > 0) {
+    const first = top.find((i, k) => tree.nodes[i].type != "comment" && !(k == 0 && text.slice(tree.nodes[i].start, tree.nodes[i].start + 3) == "\"\"\"")) ?? -1
+    const at = first < 0 ? text.length : tree.nodes[first].start
+    patches.push({ start: at, end: at, text: `${lines.join("\n")}\n\n\n` })
+  }
+  let out = text
+  for (const patch of patches.sorted((a, b) => b.start - a.start)) {
+    out = out.slice(0, patch.start) + patch.text + out.slice(patch.end)
+  }
+  return out
+}
+
+function missingImports(mut w: lspServerManager.World, path: string, text: string, diagnostics: json.Value[]): json.Value uses files, shell, network, clock {
+  const missing = undefinedNames(diagnostics)
+  const i = lspServerManager.getServerForFile(w, path)
+  const tree = missing.length == 0 || i < 0 ? null : refactorSyntax.parsed("python", text) catch {
+    return null
+  }
+  if (tree == null) {
+    return null
+  }
+  const uses = usesOf(tree, text, missing)
+  const acting = missing.filter(name => uses.get(name)?.acts == true)
+  const own = definers(w, w.servers[i].config.workspaceFolder, path, acting)
+  const near = speaksRelative(path, text)
+  let found: Found[] = []
+  for (const name of missing) {
+    const stem = own.get(name)
+    const use = uses.get(name)
+    if (stem != null) {
+      found.push({ module: near ? pythonMove.relativeName(fileTree.parentPath(filesPath.slashed(path)), stem, 1) : pythonMove.absoluteName(stem), name })
+    } else if (LIBRARY.has(name) && (use?.acts == true || use?.holds == true) && text.includes(COMPANY.get(name) ?? "")) {
+      found.push({ module: LIBRARY.get(name) ?? "", name })
+    } else if (MODULES.includes(name) && use?.holds == true) {
+      found.push({ module: "", name })
+    }
+  }
+  const after = found.length == 0 ? text : addedTo(path, text, tree, found, uses)
+  return after == text ? null : opsTypes.detail([["title", nativeActions.TITLES.get("source.addMissingImports") ?? ""], ["kind", "source.addMissingImports"], ["edit", nativeActions.between(path, text, after)], ["planned", true]])
+}

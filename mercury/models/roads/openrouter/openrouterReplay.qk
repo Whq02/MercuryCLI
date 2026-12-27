@@ -1,3 +1,27 @@
+function takesMarks(model: string): bool uses files, shell, secrets {
+  if (openrouterCache.ALIBABA_EXPLICIT.includes(model)) return true
+  if (!model.startsWith("qwen/") || model.includes(":") || parseInt(model.slice(model.lastIndexOf("-") + 1)) != null) return false
+  const price = openrouterCatalogue.openrouterListedModel(`openrouter/${model}`)?.pricing
+  return (modelCost.perMtokFromPerToken(price?.inputCacheWrite) ?? 0.0) > 0.0 && price?.inputCacheRead != null
+}
+
+function unsealed(turn: dialog.Turn): bool {
+  if (turn.role != "assistant" || !turn.parts.some(part => part.kind == "call")) return false
+  return !turn.parts.some(part => part.kind == "thinking" && part.binding.startsWith("completions/openrouter/") && part.text.includes("\"reasoning_details\""))
+}
+
+function chatSearch(model: string, request: dialog.Request): bool uses files, shell, secrets {
+  return request.enablePromptCaching != false && request.toolChoiceNone != true && (request.toolChoice ?? "") == "" && takesMarks(model) && !stepMemory.any("before OpenRouter tool search", request.history, unsealed)
+}
+
+function searchRefused(target: route.Target, fault: dialog.Fault): bool {
+  return target.wire == "completions" && completions.has(target.variant, "portable-search") && [400, 404, 422].includes(fault.status ?? 0)
+}
+
+function searchElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null {
+  return searchRefused(target, fault) ? compatChatCallModel.responsesWithSearch(target) : null
+}
+
 function mixedUpstreamRetry(payload: string, fault: dialog.Fault): driver.Replay | null {
   if (fault.status != 400 || !fault.message.toLowerCase().includes("encrypted reasoning or compaction content from multiple providers")) {
     return null

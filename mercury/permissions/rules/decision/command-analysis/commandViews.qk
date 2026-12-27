@@ -1,5 +1,6 @@
 const DYNAMIC_KINDS = ["simple_expansion", "expansion", "command_substitution", "process_substitution", "arithmetic_expansion", "ansi_c_string", "translated_string"]
 const MAX_FOLDERS = 8
+const MOST_SAID = 64
 const ESCAPED = regex.compile("\\\\([\\s\\S])", "g")
 const STRING_ESCAPED = regex.compile("\\\\([\"\\\\\$`])", "g")
 const PLACED_HOME = regex.compile("^~([+-])(?=\\/|\$)", "")
@@ -7,11 +8,11 @@ const OPERATOR_TYPE = regex.compile("^[<>&|]+\$", "")
 const QUOTED_START = regex.compile("['\"\\\\]", "")
 const RUN_IN_BODY = regex.compile("\\\$\\((?!\\()|`", "")
 
-type Feed = { kind: "none" } | { kind: "unknown" } | { kind: "said", said: string[] } | { kind: "tree", roots: string[], names: regex.Regex[], exact: bool }
+type Feed = { kind: "none" } | { kind: "unknown" } | { kind: "said", said: string[] } | { kind: "names", names: string[] } | { kind: "tree", roots: string[], found: string[] | null, exact: bool }
 
 type ViewRedirect = { op: string, target: string | null }
 
-type View = { argv: (string | null)[], redirects: ViewRedirect[], feed: Feed, cwds: string[], left: string[], cwdKnown: bool, text: string }
+type View = { argv: (string | null)[], again: bool, redirects: ViewRedirect[], feed: Feed, cwds: string[], left: string[], cwdKnown: bool, text: string, at: int }
 
 type LooseRedirect = { op: string, target: string | null, cwds: string[], left: string[], cwdKnown: bool }
 
@@ -23,7 +24,9 @@ type Entered = { folders: string[], from: string[] }
 
 type Scope = { cwds: string[], left: string[], cwdKnown: bool, entered: Entered | null }
 
-type Views = { views: View[], loose: LooseRedirect[], broken: bool }
+type Walked = { body: int, cwds: string[], left: string[], cwdKnown: bool }
+
+type Views = { views: View[], loose: LooseRedirect[], bodies: Walked[], broken: bool, known: knownWords.Known }
 
 type HandedDown = (name: string, words: string[]) => Feed uses files, shell fails shell.NotStarted
 
@@ -38,15 +41,6 @@ function hasDynamic(node: bashParser.TsNode): bool {
 
 function hasSubstitution(node: bashParser.TsNode): bool {
   return node.type == "command_substitution" || node.children.some(hasSubstitution)
-}
-
-function childOfType(node: bashParser.TsNode, wanted: string): bashParser.TsNode | null {
-  for (const child of node.children) {
-    if (child.type == wanted) {
-      return child
-    }
-  }
-  return null
 }
 
 function literalOf(node: bashParser.TsNode): string | null {
@@ -90,32 +84,46 @@ function placedPath(path: string, stand: Stand): Placed {
   return { path: `.${path.slice(2)}`, folders: sign == "+" ? stand.cwds : stand.left }
 }
 
-function nameOf(node: bashParser.TsNode): string | null {
-  return literalOf(childOfType(node, "command_name") ?? node)
+function foldersOf(scope: Scope): string[] | null {
+  return scope.cwdKnown ? scope.cwds : null
 }
 
-function feedOf(node: bashParser.TsNode, handedDown: HandedDown): Feed uses files, shell {
+function nameOf(node: bashParser.TsNode): string | null {
+  return literalOf(bashParser.childOfType(node, "command_name") ?? node)
+}
+
+function feedOf(node: bashParser.TsNode, scope: Scope, known: knownWords.Known, handedDown: HandedDown): Feed uses files, shell, random {
   if (node.type != "command") {
     return UNKNOWN
   }
-  let said: string[] = []
+  let words: (string[][] | null)[] = []
   for (const child of node.children) {
-    if (child.type == "command_name" || child.type == "variable_assignment" || child.type == "file_redirect" || child.type == "herestring_redirect") {
-      continue
+    if (child.type != "variable_assignment" && child.type != "file_redirect" && child.type != "herestring_redirect") {
+      words.push(knownWords.wordsOf(child, known, foldersOf(scope)))
     }
-    const word = literalOf(child)
-    if (word == null) {
-      return UNKNOWN
-    }
-    said.push(word)
   }
-  const name = nameOf(node)
-  return name == null ? UNKNOWN : handedDown(name, said)
+  let said: string[] = []
+  const argvs = knownWords.readings(words)
+  for (const argv of argvs) {
+    let plain: string[] = []
+    for (const word of argv) {
+      if (word == null) {
+        return UNKNOWN
+      }
+      plain.push(word)
+    }
+    const fed = plain.length == 0 ? UNKNOWN : handedDown(plain[0], plain.slice(1))
+    if (argvs.length == 1 || fed.kind != "said") {
+      return argvs.length == 1 ? fed : UNKNOWN
+    }
+    said = said.concat(fed.said)
+  }
+  return { kind: "said", said }
 }
 
-function redirectOf(node: bashParser.TsNode): ViewRedirect {
+function redirectsOf(node: bashParser.TsNode, scope: Scope, known: knownWords.Known): ViewRedirect[] uses files, shell, random {
   let op = ""
-  let target: string | null = null
+  let targets: string[] | null = null
   let targeted = false
   for (const child of node.children) {
     const isOp = regex.test(OPERATOR_TYPE, child.type)
@@ -124,15 +132,26 @@ function redirectOf(node: bashParser.TsNode): ViewRedirect {
     }
     if (!isOp && child.type != "file_descriptor" && !targeted) {
       targeted = true
-      target = literalOf(child)
+      targets = child.type == "process_substitution" ? [knownWords.PIPE] : knownWords.valuesOf(child, known, foldersOf(scope), true)
     }
   }
-  return { op, target }
+  return targets == null ? [{ op, target: null }] : targets.map(target => ({ op, target }))
 }
 
-function redirect(mut walked: Views, node: bashParser.TsNode, scope: Scope) {
-  const found = redirectOf(node)
-  walked.loose.push({ op: found.op, target: found.target, cwds: scope.cwds, left: scope.left, cwdKnown: scope.cwdKnown })
+function redirect(mut walked: Views, node: bashParser.TsNode, scope: Scope, handedDown: HandedDown, enter: Enter) uses files, shell, random {
+  for (const found of redirectsOf(node, scope, walked.known)) {
+    walked.loose.push({ op: found.op, target: found.target, cwds: scope.cwds, left: scope.left, cwdKnown: scope.cwdKnown })
+  }
+  walkInner(walked, node, scope, handedDown, enter)
+}
+
+function takesNames(node: bashParser.TsNode): bool {
+  const command = node.type == "redirected_statement" && node.children.length > 0 ? node.children[0] : node
+  return bashParser.childOfType(command, "command_name")?.text == "xargs"
+}
+
+function handedOn(names: string[]): Feed {
+  return names.length > MOST_SAID ? { kind: "names", names } : { kind: "said", said: [names.join("\n")] }
 }
 
 function heredocText(body: bashParser.TsNode | null): Feed {
@@ -151,7 +170,7 @@ function walkHeredoc(mut walked: Views, child: bashParser.TsNode, inner: bashPar
       for (const piece of part.children) {
         walk(walked, piece, scope, NONE, handedDown, enter)
       }
-      const start = childOfType(child, "heredoc_start")
+      const start = bashParser.childOfType(child, "heredoc_start")
       const quoted = regex.test(QUOTED_START, start == null ? "" : start.text)
       if (!quoted && regex.test(RUN_IN_BODY, part.text) && !hasSubstitution(part)) {
         walked.broken = true
@@ -174,9 +193,10 @@ function filledArgv(node: bashParser.TsNode, argv: (string | null)[]): (string |
 }
 
 function walkCommand(mut walked: Views, node: bashParser.TsNode, mut scope: Scope, feed: Feed, handedDown: HandedDown, enter: Enter) uses files, shell, random {
-  let argv: (string | null)[] = []
+  let words: (string[][] | null)[] = []
   let redirects: ViewRedirect[] = []
   let fed = feed
+  const folders = foldersOf(scope)
   for (const child of node.children) {
     if (child.type == "variable_assignment") {
       for (const part of child.children) {
@@ -185,53 +205,97 @@ function walkCommand(mut walked: Views, node: bashParser.TsNode, mut scope: Scop
       continue
     }
     if (child.type == "file_redirect") {
-      redirects.push(redirectOf(child))
+      redirects = redirects.concat(redirectsOf(child, scope, walked.known))
+      walkInner(walked, child, scope, handedDown, enter)
       continue
     }
     if (child.type == "herestring_redirect") {
-      let said: string[] = []
-      let known = true
+      let said: string[] | null = [""]
       for (const part of child.children) {
         if (part.type == "<<<") {
           continue
         }
-        const word = literalOf(part)
-        if (word == null) {
-          known = false
-        } else {
-          said.push(word)
-        }
+        const values = knownWords.valuesOf(part, walked.known, folders, true)
+        said = values == null || said == null ? null : knownWords.crossed(said, values)
       }
-      fed = known ? { kind: "said", said: [said.join(" ")] } : UNKNOWN
+      fed = said == null ? UNKNOWN : { kind: "said", said }
       continue
     }
-    argv.push(literalOf(child))
+    words.push(knownWords.wordsOf(child, walked.known, folders))
     walk(walked, child, scope, NONE, handedDown, enter)
   }
-  if (argv.some(word => word == null)) {
-    argv = filledArgv(node, argv)
+  let argvs = knownWords.readings(words)
+  if (argvs.length == 1 && argvs[0].some(word => word == null)) {
+    argvs = [filledArgv(node, argvs[0])]
   }
-  walked.views.push({ argv, redirects, feed: fed, cwds: scope.cwds, left: scope.left, cwdKnown: scope.cwdKnown, text: node.text })
-  const name = argv.length > 0 ? argv[0] : null
   scope.entered = null
-  if (name == "cd" || name == "pushd") {
-    const target = argv.length > 1 ? argv[1] : null
-    if (argv.length != 2 || target == null || target == "-" || target.startsWith("-")) {
-      scope.cwdKnown = false
-      return
+  let entered: string[] = []
+  let lost = false
+  for (let i = 0; i < argvs.length; i += 1) {
+    const argv = argvs[i]
+    walked.views.push({ argv, again: i > 0, redirects, feed: fed, cwds: scope.cwds, left: scope.left, cwdKnown: scope.cwdKnown, text: node.text, at: node.startIndex })
+    const name = argv.length > 0 ? argv[0] : null
+    if (name == "cd" || name == "pushd") {
+      const target = argv.length == 2 ? argv[1] : null
+      if (target == null || target.startsWith("-")) {
+        lost = true
+        continue
+      }
+      const place = placedPath(target, { cwds: scope.cwds, left: scope.left })
+      entered = entered.concat(place.folders.map(folder => enter(folder, place.path)))
+    } else if (name == "popd") {
+      lost = true
     }
-    const place = placedPath(target, { cwds: scope.cwds, left: scope.left })
-    const entered = [...new Set(place.folders.map(folder => enter(folder, place.path)))]
-    const next = [...new Set(scope.cwds.concat(entered))]
-    if (next.length > MAX_FOLDERS) {
-      scope.cwdKnown = false
-      return
-    }
+  }
+  entered = [...new Set(entered)]
+  const next = [...new Set(scope.cwds.concat(entered))]
+  if (lost || next.length > MAX_FOLDERS) {
+    scope.cwdKnown = false
+    return
+  }
+  if (entered.length > 0) {
     scope.entered = { folders: entered, from: scope.cwds }
     scope.left = [...new Set(scope.left.concat(scope.cwds))]
     scope.cwds = next
-  } else if (name == "popd") {
-    scope.cwdKnown = false
+    return
+  }
+  for (const name of new Set(argvs.map(calledIn))) {
+    walkBodies(walked, name, scope, handedDown, enter)
+  }
+}
+
+function calledIn(argv: (string | null)[]): string {
+  const words = argv.length > 0 && argv[0] == "time" ? argv.slice(1).filter(word => word != "-p") : argv
+  return words.length > 0 ? words[0] ?? "" : ""
+}
+
+function walkBodies(mut walked: Views, name: string, mut scope: Scope, handedDown: HandedDown, enter: Enter) uses files, shell, random {
+  const line = walked.known
+  for (const body of line.bodies.filter(body => body.name == name)) {
+    const before = walked.bodies.filter(one => one.body == body.node.startIndex)
+    if (before.some(one => one.cwdKnown == scope.cwdKnown && (!scope.cwdKnown || scope.cwds.every(folder => one.cwds.includes(folder))))) {
+      continue
+    }
+    walked.bodies.push({ body: body.node.startIndex, cwds: scope.cwds, left: scope.left, cwdKnown: scope.cwdKnown })
+    if (scope.cwdKnown) {
+      walkInside(walked, body.node, scope, handedDown, enter)
+    } else {
+      const stood = before.length > 0 ? before[0] : { body: body.node.startIndex, cwds: scope.cwds, left: scope.left, cwdKnown: true }
+      let first: Scope = { cwds: stood.cwds, left: stood.left, cwdKnown: stood.cwdKnown, entered: null }
+      walked.known = { ...knownWords.NOTHING, bodies: line.bodies }
+      walkInside(walked, body.node, first, handedDown, enter)
+      walked.known = line
+    }
+  }
+}
+
+function walkInside(mut walked: Views, body: bashParser.TsNode, mut scope: Scope, handedDown: HandedDown, enter: Enter) uses files, shell, random {
+  for (const part of body.children) {
+    if (part.type == "file_redirect") {
+      redirect(walked, part, scope, handedDown, enter)
+    } else {
+      walk(walked, part, scope, NONE, handedDown, enter)
+    }
   }
 }
 
@@ -254,40 +318,49 @@ function walk(mut walked: Views, node: bashParser.TsNode, mut scope: Scope, feed
       return
     case "pipeline":
       let fed = feed
-      for (const child of node.children) {
+      for (let i = 0; i < node.children.length; i += 1) {
+        const child = node.children[i]
         if (child.type == "|" || child.type == "|&") {
           continue
         }
         walk(walked, child, scope, fed, handedDown, enter)
-        fed = feedOf(child, handedDown)
+        fed = feedOf(child, scope, walked.known, handedDown)
+        const handed = fed.kind != "said" && i + 2 < node.children.length && takesNames(node.children[i + 2]) && node.children.every(one => one.type != "|&")
+        const names = handed ? knownWords.linesOf(node.children.slice(0, i + 1), node.startIndex, walked.known, foldersOf(scope)) : null
+        fed = names == null ? fed : handedOn(names)
       }
       return
     case "redirected_statement":
-      const heredoc = childOfType(node, "heredoc_redirect")
-      const text = heredocText(heredoc == null ? null : childOfType(heredoc, "heredoc_body"))
+      const heredoc = bashParser.childOfType(node, "heredoc_redirect")
+      const text = heredocText(heredoc == null ? null : bashParser.childOfType(heredoc, "heredoc_body"))
       let inner: bashParser.TsNode | null = null
       for (const child of node.children) {
         if (inner == null && child.type != "file_redirect" && child.type != "heredoc_redirect") {
           inner = child
         }
       }
+      const read = inner != null && text.kind == "none" && takesNames(inner) ? node.children.filter(child => bashParser.childOfType(child, "<") != null) : []
+      const names = read.length == 1 ? knownWords.linesOf(read, node.startIndex, walked.known, foldersOf(scope)) : null
+      const fed = names == null ? feed : handedOn(names)
       for (const child of node.children) {
         if (child.type == "file_redirect") {
-          redirect(walked, child, scope)
+          redirect(walked, child, scope, handedDown, enter)
         } else if (child.type == "heredoc_redirect") {
           walkHeredoc(walked, child, inner, scope, text, handedDown, enter)
         } else {
-          walk(walked, child, scope, text.kind == "none" ? feed : text, handedDown, enter)
+          walk(walked, child, scope, text.kind == "none" ? fed : text, handedDown, enter)
         }
       }
       return
     case "command":
       walkCommand(walked, node, scope, feed, handedDown, enter)
       return
+    case "function_definition":
+      walked.bodies.push({ body: node.startIndex, cwds: scope.cwds, left: scope.left, cwdKnown: scope.cwdKnown })
   }
   for (const child of node.children) {
     if (child.type == "file_redirect") {
-      redirect(walked, child, scope)
+      redirect(walked, child, scope, handedDown, enter)
       continue
     }
     const entered = scope.entered
@@ -305,15 +378,15 @@ function walkInner(mut walked: Views, node: bashParser.TsNode, scope: Scope, han
   let inner: Scope = { cwds: scope.cwds, left: scope.left, cwdKnown: scope.cwdKnown, entered: null }
   for (const child of node.children) {
     if (child.type == "file_redirect") {
-      redirect(walked, child, inner)
+      redirect(walked, child, inner, handedDown, enter)
     } else {
       walk(walked, child, inner, NONE, handedDown, enter)
     }
   }
 }
 
-function commandViews(root: bashParser.TsNode, cwd: string, handedDown: HandedDown, enter: Enter): Views uses files, shell, random {
-  let walked: Views = { views: [], loose: [], broken: false }
+function commandViews(root: bashParser.TsNode, cwd: string, known: knownWords.Known, handedDown: HandedDown, enter: Enter): Views uses files, shell, random {
+  let walked: Views = { views: [], loose: [], bodies: [], broken: false, known }
   let scope: Scope = { cwds: [cwd], left: [], cwdKnown: true, entered: null }
   walk(walked, root, scope, NONE, handedDown, enter)
   return walked

@@ -5,15 +5,6 @@ type FileFacts = { operation: string, title: string, subtitle: string, question:
 const FOOTER_KEYS = `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc cancel`
 const FRAME_COLUMNS = 2
 
-function basename(path: string): string {
-  const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
-  return cut < 0 ? path : path.slice(cut + 1)
-}
-
-function question(words: string): string {
-  return style.paint(words, { ...style.plain(), bold: true })
-}
-
 function relativeSubtitle(path: string): string uses files, shell {
   return paths.relative(filesPath.style(), filesCwd.getCwd(""), path) ?? path
 }
@@ -23,6 +14,9 @@ function symlinkLine(path: string): string uses files, shell {
     return ""
   }
   const expanded = filesPath.expandPath(path, filesCwd.getCwd(""))
+  if (otherComputer.closed(expanded)) {
+    return ""
+  }
   const stat = files.lstat(expanded) catch {
     return ""
   }
@@ -45,7 +39,7 @@ function factsFor(t: tool.Tool, given: json.Value, seat: string): FileFacts | nu
     return FileWritePermissionRequest.writeFacts(given, SqliteDeletePermissionRequest.prepared(given, seat))
   }
   if (t.name == "Edit") {
-    return FileEditPermissionRequest.editFacts(given)
+    return FileEditPermissionRequest.editFacts(given, seat)
   }
   if (t.name == "NotebookEdit") {
     return NotebookEditPermissionRequest.notebookFacts(given)
@@ -68,7 +62,7 @@ function factsForName(name: string, given: json.Value, sqliteDeletion?: SqliteDe
     case "Write":
       return FileWritePermissionRequest.writeFacts(given, sqliteDeletion)
     case "Edit":
-      return FileEditPermissionRequest.editFacts(given)
+      return FileEditPermissionRequest.editFacts(given, "")
     case "NotebookEdit":
       return NotebookEditPermissionRequest.notebookFacts(given)
     case "RecordConvention":
@@ -102,7 +96,7 @@ function bodyRows(file: FileFacts, columns: int, termRows: int, expanded: bool):
   const budget: int | null = expanded ? null : consentBodyBudget.consentBodyBudget(termRows)
   const width = consentBodyBudget.consentContentWidth(columns)
   if (body.kind == "edit") {
-    return EditDiff.EditDiff(theme, body.path, { hunks: body.hunks, firstLine: null }, width, columns, budget)
+    return EditDiff.EditDiff(theme, body.path, { hunks: body.hunks }, width, columns, budget)
   }
   if (body.kind == "write" || body.kind == "lines") {
     return FileWritePermissionRequest.WriteDiff(theme, body, max(1, width - FRAME_COLUMNS), budget)

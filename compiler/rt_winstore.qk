@@ -374,6 +374,13 @@ function private(h: block, fd: handle): handle {
   return sole(sd, owner) ? fd : -1
 }
 
+function ownedBy(h: block, fd: handle, owner: block): bool {
+  const sd = rt_heap.scratch(h, 264)
+  const read = syscall(READ_SECURITY, fd, 1, sd, 256, sd + 256, 0) & 0xffffffff
+  const at = load(sd + 4) & 0xffffffff
+  return read == 0 && at != 0 && same(sd + at, owner)
+}
+
 function user(h: block): int {
   const info = rt_heap.scratch(h, 128)
   return (syscall(QUERY_TOKEN, -4, 1, info, 120, info + 120, 0) & 0xffffffff) == 0 ? load(info) : 0

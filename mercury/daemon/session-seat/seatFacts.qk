@@ -1,14 +1,19 @@
 const FACTS_DEBOUNCE_MS = 250
+const UNSEEN_NUMBERS_MS = 2000
+const WHOLE_FACTS_MS = 5000
 
-type Refresh = { kind: "waiting", ticket: int } | { kind: "ready", ticket: int } | { kind: "asking", ticket: int, generation: int, again: bool }
+type Refresh = { kind: "waiting", ticket: int, due: clock.Awake } | { kind: "ready", ticket: int } | { kind: "asking", ticket: int, generation: int, again: clock.Awake | null }
 
 type Unwritten = { words: string, text: string }
 
-type Landed = { written: bool, said: string }
+type Landed = { written: bool, said: string, facts: seatProjections.SessionFactsV1 | null }
+
+type Whole = { sessionId: string, digest: string, atMs: int, written: clock.Awake }
 
 let refreshes: Map<string, Refresh> = new Map()
 let lastTicket = 0
 let unwritten: Map<string, Unwritten> = new Map()
+cache(64) let wholes: Map<string, Whole> = new Map()
 
 function zeroUsage(): json.Value {
   let out: Map<string, json.Value> = new Map()
@@ -36,14 +41,6 @@ function skeletonAnswer(rec: concourseRecord.ConcourseWorkerRecordV1): json.Valu
   return { kind: "map", map: out }
 }
 
-function jsonOf(text: string): json.Value {
-  try {
-    return json.parse(text)
-  } catch {
-    return null
-  }
-}
-
 
 function runnerEntryOf(row: rosterTypes.WireRosterEntry | null): seatProjections.RunnerEntryV1 | null {
   if (row == null) {
@@ -61,7 +58,7 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   const saturnFacts = saturn.saturnFactsOf(rec)
   const entry = seatState.rosterRow(short)
   const seat = seatState.seatOf(short)
-  const answered = seat.lastAnswer
+  const answered = seatState.answerOf(seat)
   const answer: json.Value = answered != null && answered.kind == "map" ? answered : skeletonAnswer(rec)
   const now = clock.now()
   let facts: Map<string, json.Value> = new Map()
@@ -81,9 +78,9 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   if (seat.generation > 0) {
     facts.set("runnerGeneration", jsonvalue.number(seat.generation))
   }
-  facts.set("queueReady", { kind: "bool", bool: seat.lastAnswer != null })
-  const effective = wirecore.text(wirecore.at(seat.lastAnswer, "model"), "effective")
-  const setting = wirecore.text(wirecore.at(seat.lastAnswer, "model"), "setting")
+  facts.set("queueReady", { kind: "bool", bool: answered != null })
+  const effective = wirecore.text(wirecore.at(answered, "model"), "effective")
+  const setting = wirecore.text(wirecore.at(answered, "model"), "setting")
   facts.set("model", { kind: "map", map: { effective: jsonvalue.text(effective != "" ? effective : rec.modelKey), setting: jsonvalue.text(setting != "" ? setting : rec.modelKey) } })
   const pending = rec.pendingModelKey
   facts.set("pendingModel", pending == null ? null : jsonvalue.text(pending))
@@ -113,7 +110,7 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   }
   const schedules = saturnFacts.schedules
   if (schedules != null) {
-    facts.set("schedules", jsonOf(json.stringify(schedules)))
+    facts.set("schedules", wirecore.parse(json.stringify(schedules)))
   }
   const held = saturnFacts.heldFireCount
   if (held != null) {
@@ -124,7 +121,7 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   }
   const runnerFact = seatProjections.runnerStateFactOf(runnerEntryOf(entry), now)
   if (runnerFact != null) {
-    facts.set("runner", jsonOf(json.stringify(runnerFact)))
+    facts.set("runner", wirecore.parse(json.stringify(runnerFact)))
   }
   facts.set("daemonPid", jsonvalue.number(shell.self()))
   seatState.publishActivity(short, null)
@@ -133,30 +130,79 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
     daemonLogStamp.say(`[daemon] ${short}: ${landed.said}`)
   }
   if (landed.written) {
-    phoneDoor.factsPublished(rec.sessionId)
+    phoneDoor.factsPublished(rec.sessionId, landed.facts)
   }
 }
 
 door function land(short: string, claim: int, sessionId: string, given: Map<string, json.Value>, now: int, busy: bool): Landed uses files, shell, screen, network, clock, random, secrets {
   if (!seatState.factsClaimStands(short, claim)) {
-    return { written: false, said: "" }
+    return { written: false, said: "", facts: null }
+  }
+  const at = seatState.factsStamped(short, now, busy)
+  const digest = standing(given)
+  const owed = unwritten.has(short)
+  if (!owed && liveLanded(wholes.get(short), sessionId, digest, at, given)) {
+    return { written: true, said: "", facts: null }
   }
   let facts = given
-  facts.set("atMs", jsonvalue.number(seatState.factsStamped(short, now, busy)))
+  facts.set("atMs", jsonvalue.number(at))
   const text = json.stringify({ kind: "map", map: facts })
-  const owed = unwritten.has(short)
+  const folder = seatProjections.sessionFactsDir(null)
+  const path = seatProjections.sessionFactsPath(sessionId, null)
   try {
-    seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(sessionId, null), text)
+    if (busy || works(given.get("work"))) {
+      seatProjections.show(folder, path, text)
+    } else {
+      seatProjections.publish(folder, path, text)
+    }
   } catch (e: NotFound | Denied) {
     unwritten.set(short, { words: diskRoom.words(e.kind == "Denied" ? e.code : "ENOENT"), text })
     if (owed) {
-      return { written: false, said: "" }
+      return { written: false, said: "", facts: null }
     }
     jobs.kept(spawn rewrite(short))
-    return { written: false, said: `its facts were not written: ${e}` }
+    return { written: false, said: `its facts were not written: ${e}`, facts: null }
   }
   unwritten.delete(short)
-  return { written: true, said: owed ? "its facts are written again" : "" }
+  wholes.set(short, { sessionId, digest, atMs: at, written: clock.awake() })
+  return { written: true, said: owed ? "its facts are written again" : "", facts: seatProjections.sessionFactsOf(text) }
+}
+
+function works(work: json.Value): bool {
+  return work != null && work.kind == "list" && work.list.some(row => workCounts.statusRuns(wirecore.text(row, "status")))
+}
+
+function standing(facts: Map<string, json.Value>): string {
+  let rest = facts
+  rest.delete("atMs")
+  rest.delete("askedAtMs")
+  rest.delete("box")
+  rest.set("usage", wirecore.without(facts.get("usage"), "totalDurationMs"))
+  const work = facts.get("work")
+  if (work != null && work.kind == "list") {
+    rest.set("work", { kind: "list", list: work.list.map(row => wirecore.without(row, "phase")) })
+  }
+  return numerals.hex(shash256.digestText(json.stringify({ kind: "map", map: rest })))
+}
+
+function liveLanded(whole: Whole | null, sessionId: string, digest: string, at: int, facts: Map<string, json.Value>): bool uses files, shell, clock {
+  if (whole == null || whole.sessionId != sessionId || whole.digest != digest || clock.awake() - whole.written >= WHOLE_FACTS_MS) {
+    return false
+  }
+  let phases: Map<string, json.Value> = new Map()
+  const work = facts.get("work")
+  for (const row of work != null && work.kind == "list" ? work.list : []) {
+    const phase = wirecore.at(row, "phase")
+    if (phase == null) {
+      continue
+    }
+    phases.set(wirecore.text(row, "id"), phase)
+  }
+  const live: json.Value = { kind: "map", map: { schema: jsonvalue.number(1), sessionId: jsonvalue.text(sessionId), factsAtMs: jsonvalue.number(whole.atMs), atMs: jsonvalue.number(at), askedAtMs: facts.get("askedAtMs"), phases: { kind: "map", map: phases } } }
+  seatProjections.show(seatProjections.sessionLiveDir(null), seatProjections.sessionLivePath(sessionId, null), json.stringify(live)) catch {
+    return false
+  }
+  return true
 }
 
 door function paid(short: string): bool {
@@ -183,26 +229,42 @@ function rewrite(short: string): int uses files, shell, screen, network, clock, 
   return 0
 }
 
-door function requestSessionFacts(short: string, immediate: bool) uses files, shell, screen, network, clock, random, secrets {
+function requestSessionFacts(short: string, immediate: bool) uses files, shell, screen, network, clock, random, secrets {
+  refreshWithin(short, immediate ? 0 : FACTS_DEBOUNCE_MS)
+}
+
+function requestNumbers(short: string) uses files, shell, screen, network, clock, random, secrets {
+  refreshWithin(short, isSeen(short) ? FACTS_DEBOUNCE_MS : UNSEEN_NUMBERS_MS)
+}
+
+function isSeen(short: string): bool uses files, shell, clock {
+  const rec = seatState.liveRecordByShort(short)
+  return rec == null || rec.focusedAt != null || rec.attachedAt != null || directory.isAttended()
+}
+
+door function refreshWithin(short: string, delayMs: int) uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.awake()
   const current = refreshes.get(short)
   if (current != null) {
     if (current.kind == "asking") {
       if (seatState.hasSeat(short) && seatState.seatOf(short).generation == current.generation) {
-        refreshes.set(short, { kind: "asking", ticket: current.ticket, generation: current.generation, again: true })
+        const due = delayMs > FACTS_DEBOUNCE_MS ? now + delayMs : now
+        const again = current.again
+        refreshes.set(short, { kind: "asking", ticket: current.ticket, generation: current.generation, again: again != null && again <= due ? again : due })
         return
       }
-    } else if (current.kind == "ready" || !immediate) {
+    } else if (current.kind == "ready" || current.due <= now + delayMs) {
       return
     }
   }
   lastTicket += 1
   const ticket = lastTicket
-  if (immediate) {
-    refreshes.set(short, { kind: "ready", ticket })
-  } else {
-    refreshes.set(short, { kind: "waiting", ticket })
-  }
-  jobs.kept(spawn fire(short, ticket, immediate ? 0 : FACTS_DEBOUNCE_MS))
+  refreshes.set(short, dueIn(ticket, delayMs, now))
+  jobs.kept(spawn fire(short, ticket, delayMs))
+}
+
+function dueIn(ticket: int, delayMs: int, now: clock.Awake): Refresh {
+  return delayMs > 0 ? { kind: "waiting", ticket, due: now + delayMs } : { kind: "ready", ticket }
 }
 
 door function beginRefresh(short: string, ticket: int): int | null {
@@ -215,7 +277,7 @@ door function beginRefresh(short: string, ticket: int): int | null {
     return null
   }
   const generation = seatState.seatOf(short).generation
-  refreshes.set(short, { kind: "asking", ticket, generation, again: false })
+  refreshes.set(short, { kind: "asking", ticket, generation, again: null })
   return generation
 }
 
@@ -225,10 +287,17 @@ door function finishRefresh(short: string, ticket: int) uses files, shell, scree
     return
   }
   refreshes.delete(short)
-  if (current.kind == "asking" && current.again && seatState.hasSeat(short) && seatState.seatOf(short).generation == current.generation) {
-    refreshes.set(short, { kind: "ready", ticket })
-    jobs.kept(spawn fire(short, ticket, 0))
+  if (current.kind != "asking") {
+    return
   }
+  const again = current.again
+  if (again == null || !seatState.hasSeat(short) || seatState.seatOf(short).generation != current.generation) {
+    return
+  }
+  const now = clock.awake()
+  const delayMs = max(0, again - now)
+  refreshes.set(short, dueIn(ticket, delayMs, now))
+  jobs.kept(spawn fire(short, ticket, delayMs))
 }
 
 function fire(short: string, ticket: int, delayMs: int): int uses files, shell, screen, network, clock, random, secrets {
@@ -240,9 +309,10 @@ function fire(short: string, ticket: int, delayMs: int): int uses files, shell, 
     return 0
   }
   try {
+    const asked = clock.now()
     const result = runnerConnection.request(short, "session/facts", { kind: "map", map: new Map() }, 30000)
     if (seatState.hasSeat(short) && seatState.seatOf(short).generation == generation) {
-      onFactsAnswer(short, result)
+      onFactsAnswer(short, result, asked)
     }
   } catch (e: peer.PeerClosed) {
     return 0
@@ -259,11 +329,7 @@ function fire(short: string, ticket: int, delayMs: int): int uses files, shell, 
 function seatScheduleDeps(): saturn.ScheduleOpDepsV1 {
   return {
     deriveAccount: modelKey => {
-      try {
-        return saturnAccount.deriveScheduleAccountForModel(modelKey)
-      } catch (e: shell.NotStarted) {
-        return { kind: "no", reason: `${e.command} did not start (code ${e.code})`, code: "unreachable" }
-      }
+      return saturnAccount.deriveScheduleAccountForModel(modelKey)
     },
     signOutsOf: modelKey => {
       try {
@@ -273,11 +339,7 @@ function seatScheduleDeps(): saturn.ScheduleOpDepsV1 {
       }
     },
     preflight: (account, nextFireMs) => {
-      try {
-        return saturnAccount.scheduleAccountVerdict(account, nextFireMs, saturnAccount.readLiveAccountFacts(account))
-      } catch (e: shell.NotStarted) {
-        return { state: "unreachable" }
-      }
+      return saturnAccount.scheduleAccountVerdict(account, nextFireMs, saturnAccount.readLiveAccountFacts(account))
     },
   }
 }
@@ -288,7 +350,7 @@ function pushScheduleRoster(short: string): bool uses files, shell, screen, netw
     return false
   }
   const schedules = saturn.saturnFactsOf(rec).schedules ?? []
-  const listed = jsonOf(json.stringify(schedules))
+  const listed = wirecore.parse(json.stringify(schedules))
   pushLater(short, { kind: "map", map: { schedules: seatWire.scheduleRosterToWire(listed) } })
   return true
 }
@@ -322,13 +384,14 @@ function pushScheduleRosterForSession(sessionId: string): bool uses files, shell
   return pushed
 }
 
-function onFactsAnswer(short: string, result: json.Value) uses files, shell, screen, network, clock, random, secrets {
-  const answer = seatWire.sessionFactsFromWire(result)
-  if (answer == null) {
+function onFactsAnswer(short: string, result: json.Value, asked: int) uses files, shell, screen, network, clock, random, secrets {
+  let answer = seatWire.sessionFactsFromWire(result)
+  if (answer == null || answer.kind != "map") {
     return
   }
+  answer.map.set("askedAtMs", jsonvalue.number(asked))
   let seat = seatState.seatOf(short)
-  seat.lastAnswer = answer
+  seatState.answered(seat, answer)
   seatState.putHeld(seat)
   maybeResolveSessionKit(short, answer)
   applySessionScheduleAnswer(short, answer)
@@ -337,7 +400,7 @@ function onFactsAnswer(short: string, result: json.Value) uses files, shell, scr
 
 function scheduleOp(raw: json.Value): string {
   const op = wirecore.text(raw, "op")
-  return op == "add" || op == "remove" || op == "pause" || op == "resume" ? op : ""
+  return op == "add" || op == "remove" || op == "pause" || op == "resume" || op == "rearm" ? op : ""
 }
 
 function preflightJson(verdict: saturn.ScheduleAccountVerdictV1): json.Value {
@@ -358,7 +421,7 @@ function preflightJson(verdict: saturn.ScheduleAccountVerdictV1): json.Value {
 
 function applyScheduleOp(sessionId: string, raw: json.Value, by: string): saturn.ScheduleOpOutcome uses files, shell, screen, network, clock, random, secrets {
   const req = json.parse<saturn.ScheduleOpRequestV1>(json.stringify(raw)) catch {
-    return { outcome: "refused", detail: "schedule refused — op must be add|remove|pause|resume" }
+    return { outcome: "refused", detail: "schedule refused — op must be add|remove|pause|resume|rearm" }
   }
   try {
     const out = saturn.applyConcourseScheduleOp(sessionId, req, by, seatScheduleDeps())
@@ -381,7 +444,7 @@ function answerSeatScheduleEdit(short: string, params: json.Value): json.Value u
   const raw = seatWire.scheduleEditFromWire(wirecore.at(params, "edit"))
   const op = scheduleOp(raw)
   if (op == "") {
-    return { kind: "map", map: { outcome: jsonvalue.text("refused"), detail: jsonvalue.text("schedule refused — op must be add|remove|pause|resume") } }
+    return { kind: "map", map: { outcome: jsonvalue.text("refused"), detail: jsonvalue.text("schedule refused — op must be add|remove|pause|resume|rearm") } }
   }
   const out = applyScheduleOp(rec.sessionId, raw, `model:${rec.sessionId}`)
   const detail = out.detail
@@ -408,6 +471,9 @@ function answerSeatScheduleEdit(short: string, params: json.Value): json.Value u
   const preflight = out.preflight
   if (preflight != null) {
     answer.set("preflight", preflightJson(preflight))
+  }
+  if (out.watched == true) {
+    answer.set("watched", { kind: "bool", bool: true })
   }
   return { kind: "map", map: answer }
 }

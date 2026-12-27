@@ -1,0 +1,96 @@
+const GAPS = regex.compile("[\\s_-]+", "g")
+const PARTS = regex.compile("^(\\S+) \\((\\S+)\\)$", "")
+const NONE = 0
+const ALIKE = 1
+const SAME = 2
+const MEANS: Map<string, string[]> = {
+  alert: ["sheet", "dialog", "systemdialog"],
+  alertdialog: ["sheet", "dialog", "systemdialog"],
+  anchor: ["link"],
+  button: ["menubutton", "popupbutton", "togglebutton", "link"],
+  check: ["checkbox"],
+  checkbox: ["switch", "toggle", "togglebutton"],
+  columnheader: ["cell", "button"],
+  combo: ["combobox", "popupbutton", "menubutton"],
+  combobox: ["popupbutton", "menubutton"],
+  dataitem: ["cell", "row"],
+  dialog: ["sheet", "systemdialog", "applicationdialog"],
+  document: ["webarea", "textarea"],
+  dropdown: ["popupbutton", "combobox", "menubutton"],
+  edit: ["textfield", "textarea", "combobox"],
+  editbox: ["textfield", "textarea", "combobox"],
+  entry: ["textfield", "textarea", "combobox"],
+  frame: ["window"],
+  graphic: ["image"],
+  grid: ["table", "outline"],
+  gridcell: ["cell"],
+  heading: ["statictext"],
+  hyperlink: ["link"],
+  icon: ["image"],
+  img: ["image"],
+  input: ["textfield", "textarea", "combobox"],
+  item: ["row", "cell", "menuitem", "statictext"],
+  label: ["statictext"],
+  link: ["button"],
+  list: ["table", "outline"],
+  listbox: ["list", "table", "outline"],
+  listitem: ["row", "cell", "statictext"],
+  menu: ["menubaritem", "menubutton", "menuitem"],
+  menubaritem: ["menu", "menuitem", "menubutton"],
+  option: ["menuitem", "row", "cell", "radiobutton", "statictext"],
+  page: ["webarea"],
+  pagetab: ["tabbutton", "radiobutton"],
+  paragraph: ["statictext"],
+  password: ["securetextfield", "textfield"],
+  picture: ["image"],
+  popup: ["popupbutton", "menubutton", "combobox"],
+  popupbutton: ["combobox", "menubutton"],
+  progressbar: ["progressindicator"],
+  pushbutton: ["button"],
+  radio: ["radiobutton"],
+  range: ["slider"],
+  search: ["searchfield", "textfield", "combobox"],
+  searchbox: ["searchfield", "textfield", "combobox"],
+  searchfield: ["textfield", "combobox"],
+  select: ["popupbutton", "combobox", "menubutton"],
+  spinbox: ["incrementor", "stepper", "textfield"],
+  spinbutton: ["incrementor", "stepper", "textfield"],
+  spinner: ["incrementor", "stepper", "textfield"],
+  spreadsheet: ["table", "grid"],
+  stepper: ["incrementor"],
+  switch: ["checkbox", "toggle", "togglebutton"],
+  tab: ["tabbutton", "radiobutton"],
+  tabitem: ["tabbutton", "radiobutton"],
+  table: ["outline", "grid"],
+  tablecell: ["cell"],
+  tablist: ["tabgroup", "radiogroup"],
+  tablerow: ["row"],
+  text: ["statictext", "textfield", "textarea"],
+  textarea: ["textfield"],
+  textbox: ["textfield", "textarea", "combobox"],
+  textentry: ["textfield", "textarea", "combobox"],
+  textfield: ["textarea", "combobox"],
+  textinput: ["textfield", "textarea", "combobox"],
+  tickbox: ["checkbox"],
+  toggle: ["checkbox", "switch", "togglebutton"],
+  togglebutton: ["checkbox", "switch", "button"],
+  tree: ["outline", "table"],
+  treegrid: ["outline", "table"],
+  treeitem: ["row", "outlinerow", "cell"],
+  treeview: ["outline", "table"],
+}
+
+function plain(role: string): string {
+  const bare = regex.replace(GAPS, role.toLowerCase(), "")
+  return bare.startsWith("ax") ? bare.slice(2) : bare
+}
+
+function fit(role: string, asked: string): int {
+  const parts = regex.find(PARTS, role, 0)
+  const kinds = parts == null ? [plain(role)] : [plain(role), plain(regex.group(parts, role, 1) ?? ""), plain(regex.group(parts, role, 2) ?? "")]
+  if (kinds.includes(asked)) {
+    return SAME
+  }
+  const means = MEANS.get(asked)
+  return means != null && kinds.some(kind => means.includes(kind)) ? ALIKE : NONE
+}

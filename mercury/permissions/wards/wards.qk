@@ -4,7 +4,7 @@ type PendingToolCall = {
   toolName: string,
   input: json.Value,
   shellCommand: string | null,
-  readHead: ((path: string) => string | null uses files) | null,
+  readHead: ((path: string) => string | null uses files, shell) | null,
   resolvePath: ((path: string) => ResolvedPath uses files, shell fails shell.NotStarted) | null,
   startingFolder: string | null,
   isMercurySource: ((path: string) => bool uses files, shell fails shell.NotStarted) | null,
@@ -83,7 +83,6 @@ const DRIVE_HOME = regex.compile("^[a-zA-Z]:\\/", "")
 const DRIVE_PATH = regex.compile("^[a-zA-Z]:[\\\\/]", "")
 const BLANK_RUN = regex.compile("[ \\t]+", "")
 const SPACE_RUN = regex.compile("\\s+", "")
-const ESCAPABLE = regex.compile("[.*+?^\${}()|\\[\\]\\\\]", "")
 const PATH_BREAK = regex.compile("[\\\\/]", "")
 
 const ALLOWED: WardVerdict = { allow: true, rule: null, project: false, excerpt: "", line: 0, target: "", generator: null, sources: null, unread: null, said: null }
@@ -125,26 +124,6 @@ const BUILTIN = compiled(wardRules.BUILTIN_WARDS, false)
 const AUTONOMOUS = compiled(wardRules.AUTONOMOUS_WARDS, false)
 const REFUSAL = compiled(wardRules.REFUSAL_WARDS, false)
 
-function firstChars(text: string, most: int): string {
-  let at = 0
-  let units = 0
-  while (at < text.length) {
-    const lead = text.charCodeAt(at)
-    const size = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
-    const wide = size == 4 ? 2 : 1
-    if (units + wide > most) {
-      break
-    }
-    units += wide
-    at += size
-  }
-  return text.slice(0, at)
-}
-
-function slashed(text: string): string {
-  return text.split("\\").join("/")
-}
-
 function withoutTrailing(text: string, drop: string[]): string {
   let end = text.length
   while (end > 0 && drop.includes(text[end - 1])) {
@@ -153,12 +132,8 @@ function withoutTrailing(text: string, drop: string[]): string {
   return text.slice(0, end)
 }
 
-function escapeRegex(text: string): string {
-  return regex.replace(ESCAPABLE, text, "\\\$&")
-}
-
 function escapeHomePattern(spelling: string): string {
-  return regex.test(DRIVE_PATH, spelling) ? regex.split(PATH_BREAK, spelling).map(part => escapeRegex(part)).join("[/\\\\]") : escapeRegex(spelling)
+  return regex.test(DRIVE_PATH, spelling) ? regex.split(PATH_BREAK, spelling).map(part => strings.escapeRegExp(part)).join("[/\\\\]") : strings.escapeRegExp(spelling)
 }
 
 function declaredGenerator(lines: string[]): string | null {
@@ -189,7 +164,7 @@ function leadingMarkerHit(re: regex.Regex, head: string): MarkerHit | null {
     if (m == null) {
       continue
     }
-    return { excerpt: firstChars(lines[i].slice(m.start, m.end), 80), line: i + 1, generator: declaredGenerator(lines) }
+    return { excerpt: utf8.slice(lines[i].slice(m.start, m.end), 0, 80), line: i + 1, generator: declaredGenerator(lines) }
   }
   return null
 }
@@ -197,9 +172,9 @@ function leadingMarkerHit(re: regex.Regex, head: string): MarkerHit | null {
 function windowsRemovalPatterns(): regex.Regex[] uses shell {
   const env = hostEnv.hostEnv("window")
   const profile = env.get("USERPROFILE") ?? ""
-  const home = withoutTrailing(slashed(profile != "" ? profile : env.get("HOME") ?? ""), ["/"])
+  const home = withoutTrailing(filesPath.slashed(profile != "" ? profile : env.get("HOME") ?? ""), ["/"])
   function escape(path: string): string {
-    return regex.split(PATH_BREAK, path).map(part => escapeRegex(part)).join("[/\\\\]")
+    return regex.split(PATH_BREAK, path).map(part => strings.escapeRegExp(part)).join("[/\\\\]")
   }
   const homes = regex.test(DRIVE_HOME, home) ? [escape(home), escape(`/${home[0]}${home.slice(2)}`), escape(`/mnt/${home[0]}${home.slice(2)}`)] : []
   function targetOf(alternatives: string[]): string {
@@ -222,22 +197,15 @@ function windowsRemovalPatterns(): regex.Regex[] uses shell {
   return out
 }
 
-function realTargetHome(home: string): string uses files {
-  const real = files.realpath(home) catch {
-    return home
-  }
-  return real
-}
-
 function wardHomes(): string[] uses files, shell {
   const home = filesPath.homedir()
   let out: string[] = []
   if (home == "") {
     return out
   }
-  const real = realTargetHome(home)
+  const real = quietly.real(home)
   for (const spelling of real == home ? [home] : [home, real]) {
-    const trimmed = withoutTrailing(regex.test(DRIVE_PATH, spelling) ? slashed(spelling) : spelling, ["/"])
+    const trimmed = withoutTrailing(regex.test(DRIVE_PATH, spelling) ? filesPath.slashed(spelling) : spelling, ["/"])
     if ((trimmed.startsWith("/") || regex.test(DRIVE_HOME, trimmed)) && !out.includes(trimmed)) {
       out.push(trimmed)
     }
@@ -251,10 +219,10 @@ function homePatterns(): HomePatterns uses files, shell {
   for (const spelling of wardHomes()) {
     if (regex.test(DRIVE_HOME, spelling)) {
       driveSpellings.push(escapeHomePattern(spelling))
-      driveSpellings.push(escapeRegex(`/${spelling[0]}${spelling.slice(2)}`))
-      driveSpellings.push(escapeRegex(`/mnt/${spelling[0]}${spelling.slice(2)}`))
+      driveSpellings.push(strings.escapeRegExp(`/${spelling[0]}${spelling.slice(2)}`))
+      driveSpellings.push(strings.escapeRegExp(`/mnt/${spelling[0]}${spelling.slice(2)}`))
     } else {
-      posixSpellings.push(escapeRegex(spelling))
+      posixSpellings.push(strings.escapeRegExp(spelling))
     }
   }
   const posixHome = posixSpellings.length == 0 ? null : `(?:${posixSpellings.join("|")})`
@@ -312,7 +280,7 @@ function ownHomeNames(): string[] uses files, shell {
 function otherUserDeletePatterns(): regex.Regex[] uses files, shell {
   const own = ownHomeNames()
   const heads = files.system() == "windows" ? [...OTHER_HOME_HEADS, ...OTHER_HOME_HEADS_WINDOWS] : OTHER_HOME_HEADS
-  const notOwn = own.length == 0 ? "" : `(?!(?:${own.map(name => escapeRegex(name)).join("|")})(?:[\\/\\\\]|\\s|\$|["']))`
+  const notOwn = own.length == 0 ? "" : `(?!(?:${own.map(name => strings.escapeRegExp(name)).join("|")})(?:[\\/\\\\]|\\s|\$|["']))`
   const target = `(?:${heads.join("|")})${notOwn}[^\\/\\\\\\s"']+(?:[\\/\\\\][^\\s"']*)?`
   let out: regex.Regex[] = []
   for (const source of [
@@ -358,29 +326,24 @@ function isCommentLine(line: string): bool {
   return t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")
 }
 
-function stringAt(input: json.Value, key: string): string | null {
-  const found = wirecore.at(input, key)
-  return found != null && found.kind == "string" ? found.string : null
-}
-
 function editedText(input: json.Value): string {
   let parts: string[] = []
-  const newString = stringAt(input, "new_string")
+  const newString = wirecore.textOrNull(input, "new_string")
   if (newString != null) {
     parts.push(newString)
   }
-  const newSource = stringAt(input, "new_source")
+  const newSource = wirecore.textOrNull(input, "new_source")
   if (newSource != null) {
     parts.push(newSource)
   }
   for (const hunk of wirecore.list(input, "hunks")) {
-    const replace = stringAt(hunk, "replace")
+    const replace = wirecore.textOrNull(hunk, "replace")
     if (replace == null) {
       continue
     }
     parts.push(replace)
   }
-  const append = stringAt(input, "append")
+  const append = wirecore.textOrNull(input, "append")
   if (append != null) {
     parts.push(append)
   }
@@ -423,10 +386,10 @@ function extractTargets(pending: PendingToolCall): WardTarget[] {
   const input = pending.input
   const name = pending.toolName
   if (EDIT_TOOLS.includes(name)) {
-    return [{ scope: "edit", path: stringAt(input, "file_path") ?? stringAt(input, "notebook_path") ?? "", text: editedText(input), oldText: stringAt(input, "old_string"), whole: false, asGiven: false }]
+    return [{ scope: "edit", path: wirecore.textOrNull(input, "file_path") ?? wirecore.textOrNull(input, "notebook_path") ?? "", text: editedText(input), oldText: wirecore.textOrNull(input, "old_string"), whole: false, asGiven: false }]
   }
   if (name == "Write") {
-    return [{ scope: "edit", path: stringAt(input, "file_path") ?? "", text: stringAt(input, "content") ?? "", oldText: null, whole: true, asGiven: false }]
+    return [{ scope: "edit", path: wirecore.textOrNull(input, "file_path") ?? "", text: wirecore.textOrNull(input, "content") ?? "", oldText: null, whole: true, asGiven: false }]
   }
   if (name == "ChangeSet") {
     let out: WardTarget[] = []
@@ -434,18 +397,18 @@ function extractTargets(pending: PendingToolCall): WardTarget[] {
       if (member == null || member.kind != "map") {
         continue
       }
-      out.push(editTarget(stringAt(member, "file_path") ?? "", editedText(member)))
+      out.push(editTarget(wirecore.textOrNull(member, "file_path") ?? "", editedText(member)))
     }
-    const patch = stringAt(input, "patch")
+    const patch = wirecore.textOrNull(input, "patch")
     return patch == null ? out : out.concat(patchTargets(patch))
   }
   if (name == "AstEdit") {
-    return [editTarget(stringAt(input, "path") ?? "", stringAt(input, "rewrite") ?? "")]
+    return [editTarget(wirecore.textOrNull(input, "path") ?? "", wirecore.textOrNull(input, "rewrite") ?? "")]
   }
   if (name == "Structure") {
     let parts: string[] = []
     for (const key of ["replacement", "newValue", "to", "newModule"]) {
-      const part = stringAt(input, key)
+      const part = wirecore.textOrNull(input, key)
       if (part == null) {
         continue
       }
@@ -454,11 +417,11 @@ function extractTargets(pending: PendingToolCall): WardTarget[] {
     return parts.length == 0 ? [] : [editTarget("", parts.join("\n"))]
   }
   if (name == "Git") {
-    const content = stringAt(input, "content")
-    if (stringAt(input, "op") != "resolve" || content == null) {
+    const content = wirecore.textOrNull(input, "content")
+    if (wirecore.textOrNull(input, "op") != "resolve" || content == null) {
       return []
     }
-    return [{ scope: "edit", path: stringAt(input, "path") ?? "", text: content, oldText: null, whole: true, asGiven: true }]
+    return [{ scope: "edit", path: wirecore.textOrNull(input, "path") ?? "", text: content, oldText: null, whole: true, asGiven: true }]
   }
   if (LSP_TOOLS.includes(name)) {
     const apply = wirecore.at(input, "apply")
@@ -467,7 +430,7 @@ function extractTargets(pending: PendingToolCall): WardTarget[] {
     }
     let out: WardTarget[] = []
     for (const key of ["filePath", "targetPath", "newPath"]) {
-      const path = stringAt(input, key) ?? ""
+      const path = wirecore.textOrNull(input, key) ?? ""
       if (path != "") {
         out.push(editTarget(path, ""))
       }
@@ -505,10 +468,10 @@ function bindPath(target: WardTarget, pending: PendingToolCall): Bound uses file
   }
   const resolve = pending.resolvePath
   const resolved: ResolvedPath = resolve == null ? { path: given, root: null } : resolve(given)
-  const path = slashed(resolved.path)
+  const path = filesPath.slashed(resolved.path)
   const rootGiven = resolved.root ?? ""
   if (rootGiven != "") {
-    const root = slashed(rootGiven)
+    const root = filesPath.slashed(rootGiven)
     const base = root.endsWith("/") ? root : `${root}/`
     if (path.startsWith(base) || (regex.test(DRIVE_HOME, base) && path.toLowerCase().startsWith(base.toLowerCase()))) {
       return { relative: path.slice(base.length), absolute: resolved.path }
@@ -551,13 +514,13 @@ function lineResolvesInsideProject(line: string, resolvePath: (path: string) => 
   let resolvedAny = false
   for (const expanded of operandsOf(line, operand, homes)) {
     const resolved = resolvePath(expanded)
-    const root = slashed(resolved.root ?? "")
+    const root = filesPath.slashed(resolved.root ?? "")
     if (root == "") {
       continue
     }
     resolvedAny = true
     const base = root.endsWith("/") ? root : `${root}/`
-    const path = slashed(resolved.path)
+    const path = filesPath.slashed(resolved.path)
     if (!(regex.test(DRIVE_HOME, base) ? path.toLowerCase().startsWith(base.toLowerCase()) : path.startsWith(base))) {
       return false
     }
@@ -566,7 +529,7 @@ function lineResolvesInsideProject(line: string, resolvePath: (path: string) => 
 }
 
 function wardNormalizedSlashedPath(text: string): string uses files {
-  return files.system() == "windows" ? slashed(text).toLowerCase() : slashed(text)
+  return files.system() == "windows" ? filesPath.slashed(text).toLowerCase() : filesPath.slashed(text)
 }
 
 function lineResolvesInsideFolder(line: string, resolvePath: (path: string) => ResolvedPath uses files, shell fails shell.NotStarted, folder: string, operand: regex.Regex | null, homes: string[]): bool uses files, shell {
@@ -602,7 +565,7 @@ function evaluateTarget(wards: Ward[], pending: PendingToolCall, target: WardTar
       continue
     }
     if (target.scope == "edit") {
-      const slashedPath = slashed(target.path)
+      const slashedPath = filesPath.slashed(target.path)
       const pathRe = ward.path
       if (ward.pathHeld || (pathRe != null && !regex.test(pathRe, target.path) && (slashedPath == target.path || !regex.test(pathRe, slashedPath)))) {
         continue
@@ -627,7 +590,7 @@ function evaluateTarget(wards: Ward[], pending: PendingToolCall, target: WardTar
             continue
           }
           const matched = bound.relative.slice(m.start, m.end)
-          return denied(ward, firstChars(matched.startsWith("/") ? matched.slice(1) : matched, 80), 0, target.path, entry.row.generator, entry.row.sources)
+          return denied(ward, utf8.slice(matched.startsWith("/") ? matched.slice(1) : matched, 0, 80), 0, target.path, entry.row.generator, entry.row.sources)
         }
       }
       const marker = ward.marker
@@ -709,7 +672,7 @@ function evaluateTarget(wards: Ward[], pending: PendingToolCall, target: WardTar
             continue
           }
         }
-        return denied(ward, firstChars(matched, 80), wholeCommand ? text.slice(0, m.start).split("\n").length : i + 1, target.path != "" ? target.path : pending.toolName, null, null)
+        return denied(ward, utf8.slice(matched, 0, 80), wholeCommand ? text.slice(0, m.start).split("\n").length : i + 1, target.path != "" ? target.path : pending.toolName, null, null)
       }
     }
   }
@@ -739,7 +702,7 @@ function parseProjectWardsWithReport(jsonText: string): ProjectWards {
   let out: wardRules.WardRule[] = []
   for (let i = 0; i < parsed.list.length; i += 1) {
     const entry = parsed.list[i]
-    const given = stringAt(entry, "name") ?? ""
+    const given = wirecore.textOrNull(entry, "name") ?? ""
     if (entry == null || entry.kind != "map") {
       problems.push(`rule #${i + 1} is not an object \u{2014} dropped`)
       continue
@@ -748,13 +711,13 @@ function parseProjectWardsWithReport(jsonText: string): ProjectWards {
     if (given == "") {
       problems.push(`rule #${i + 1} has no name \u{2014} kept as '${name}'`)
     }
-    let teach = stringAt(entry, "teach") ?? ""
+    let teach = wirecore.textOrNull(entry, "teach") ?? ""
     if (teach == "") {
       teach = prompts.projectWardNoTeach(name)
       problems.push(`rule '${name}' has no teach text \u{2014} a default was synthesized (the deny still stands)`)
     }
     const scopeRaw = wirecore.at(entry, "scope")
-    const scopeText = stringAt(entry, "scope")
+    const scopeText = wirecore.textOrNull(entry, "scope")
     const scopeFolded = scopeText == null ? "" : scopeText.trim().toLowerCase()
     if (scopeFolded != "edit" && scopeFolded != "bash") {
       problems.push(`rule '${name}' scope ${json.stringify(scopeRaw)} is not 'edit' or 'bash' \u{2014} dropped (it can guard nothing)`)
@@ -765,7 +728,7 @@ function parseProjectWardsWithReport(jsonText: string): ProjectWards {
     }
     let flags: string | null = null
     const flagsRaw = wirecore.at(entry, "flags")
-    const flagsText = stringAt(entry, "flags")
+    const flagsText = wirecore.textOrNull(entry, "flags")
     if (flagsText != null) {
       const cleaned = regex.replace(SPACE_RUN, flagsText, "")
       if (cleaned != flagsText) {
@@ -793,7 +756,7 @@ function parseProjectWardsWithReport(jsonText: string): ProjectWards {
       } else if (wardPattern(p.string, flags ?? "u") != null) {
         patterns.push(p.string)
       } else {
-        problems.push(`rule '${name}' pattern ${json.stringify(firstChars(p.string, 40))} does not compile \u{2014} that pattern is dropped`)
+        problems.push(`rule '${name}' pattern ${json.stringify(utf8.slice(p.string, 0, 40))} does not compile \u{2014} that pattern is dropped`)
       }
     }
     if (patterns.length == 0) {
@@ -808,8 +771,8 @@ function parseProjectWardsWithReport(jsonText: string): ProjectWards {
       scope: scopeFolded,
       patterns,
       flags,
-      pathPattern: stringAt(entry, "pathPattern"),
-      allowPathPattern: stringAt(entry, "allowPathPattern"),
+      pathPattern: wirecore.textOrNull(entry, "pathPattern"),
+      allowPathPattern: wirecore.textOrNull(entry, "allowPathPattern"),
       leadingMarker: null,
       homePath: null,
       newContentOnly: newOnly != null && newOnly.kind == "bool" && newOnly.bool,
@@ -842,8 +805,4 @@ function buildWardDenial(verdict: WardVerdict, toolName: string): string {
     return prompts.wardDenialUnread(rule.name, toolName, unread, verdict.excerpt, where, rule.teach)
   }
   return prompts.wardDenial(rule.name, toolName, verdict.excerpt, where, verdict.said, rule.teach, verdict.sources, verdict.generator, rule.refusal)
-}
-
-function buildUntrustedFolderDenial(toolName: string): string {
-  return prompts.wardUntrustedFolderDenial(toolName)
 }

@@ -1,4 +1,12 @@
+type Refused = { seat: string, assumed: int, stated: string }
+
+type Trying = { refused: Refused, before: int | null }
+
+type Held = { limit: int, assumed: int, stated: string }
+
 cache(32) let stated: Map<string, int> = new Map()
+
+cache(32) let trying: Map<string, Trying> = new Map()
 
 function untagged(model: string): string {
   let out = ""
@@ -34,6 +42,52 @@ door function noteAt(scope: string, limitTokens: int): bool {
 
 door function statedAt(scope: string): int | null {
   return stated.size == 0 ? null : stated.get(scope)
+}
+
+door function tryAt(scope: string, refused: Refused, limitTokens: int) {
+  if (limitTokens <= 0 || limitTokens >= refused.assumed) {
+    return
+  }
+  if (trying.get(scope)?.refused.seat != refused.seat) {
+    trying.set(scope, { refused, before: stated.get(scope) })
+  }
+  stated.set(scope, limitTokens)
+}
+
+door function heldAt(scope: string, seat: string): Held | null {
+  const tried = trying.get(scope)
+  const limit = stated.get(scope)
+  if (tried == null || limit == null || tried.refused.seat != seat) {
+    return null
+  }
+  trying.delete(scope)
+  return { limit, assumed: tried.refused.assumed, stated: tried.refused.stated }
+}
+
+door function dropAt(scope: string, seat: string) {
+  const tried = trying.get(scope)
+  if (tried == null || tried.refused.seat != seat) {
+    return
+  }
+  trying.delete(scope)
+  const before = tried.before
+  if (before == null) {
+    stated.delete(scope)
+  } else {
+    stated.set(scope, before)
+  }
+}
+
+function tryWithin(model: string, refused: Refused, limitTokens: int) {
+  tryAt(scopeOf(model), refused, limitTokens)
+}
+
+function heldWithin(model: string, seat: string): Held | null {
+  return heldAt(scopeOf(model), seat)
+}
+
+function dropped(model: string, seat: string) {
+  dropAt(scopeOf(model), seat)
 }
 
 function noteProviderStatedWindow(model: string, limitTokens: int): bool {

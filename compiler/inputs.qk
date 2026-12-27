@@ -1,5 +1,6 @@
 type Unit = { at: int, end: int }
 
+const PARSER = "tsRuntime"
 
 function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>, target: schema.Target, data: string, from: int, to: int, door: string, pack: int) uses files fails NotFound | Denied {
   let spaces: Map<string, string> = new Map()
@@ -136,6 +137,7 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
     }
   }
   translate(t, given)
+  parsers(t, given)
   if (t.error != "") {
     return
   }
@@ -267,15 +269,53 @@ function translate(mut t: schema.Tree, given: Map<string, string>) uses files fa
     if (named && supplied(t, b.space) < 0) {
       const held = given.get(b.path)
       const data = held != null ? held : files.read(b.path)
-      const text = wasmsource.source(data, b)
-      if (text.startsWith("!")) {
-        const why = text.slice(1, text.length)
-        t.error = `${b.path}: ${why}`
+      const made = wasmsource.source(data, b, null, [])
+      if (made.error != "") {
+        t.error = `${b.path}: ${made.error}`
         return
       }
       t.carried.set(b.path, data)
-      add(t, { name: b.space, path: b.path, text: text, supplied: true })
+      add(t, { name: b.space, path: b.path, text: made.text, supplied: true })
     }
+  }
+}
+
+function parsers(mut t: schema.Tree, given: Map<string, string>) uses files fails NotFound | Denied {
+  const mark = PARSER + "."
+  let wanted: string[] = []
+  for (const file of t.files) {
+    if (file.supplied && file.text.indexOf(mark) >= 0) {
+      const pieces = file.text.split(mark)
+      for (let k = 1; k < pieces.length; k += 1) {
+        wanted.push(pieces[k].slice(0, pieces[k].indexOf("(")))
+      }
+    }
+  }
+  if (wanted.length == 0 || supplied(t, PARSER) >= 0) {
+    return
+  }
+  let paths = ["vendor/treesitter/tree-sitter.wasm"]
+  for (const path of given.keys()) {
+    if (path.startsWith("vendor/treesitter/tree-sitter-")) {
+      paths.push(path)
+    }
+  }
+  let peers: wasmsource.Peer[] = []
+  for (let k = 0; k < paths.length; k += 1) {
+    const held = given.get(paths[k])
+    peers.push({ space: k == 0 ? PARSER : wasmsource.space(paths[k]), path: paths[k], number: k, mod: wasmsource.parse(held != null ? held : files.read(paths[k])) })
+  }
+  const base = peers[0]
+  for (const peer of peers) {
+    const first = peer.number == 0
+    const b: wasmsource.Binding = { space: peer.space, path: peer.path, state: "treesitter.Engine", host: "treesitter.native", doors: "", functions: peer.number << 12, cells: first ? 16 : 144, tables: first ? 272 : 276, wanted: first ? wanted : [] }
+    const made = wasmsource.source(peer.mod.data, b, first ? null : base, first ? peers.slice(1, peers.length) : [])
+    if (made.error != "") {
+      t.error = `${peer.path}: ${made.error}`
+      return
+    }
+    t.carried.set(`${peer.path}#tables`, made.data)
+    add(t, { name: peer.space, path: peer.path, text: made.text, supplied: true })
   }
 }
 
@@ -351,7 +391,7 @@ function add(mut t: schema.Tree, source: schema.Source) {
 }
 
 function library(): string[] {
-  return ["library/network.qk", "library/linecut.qk", "library/contentCoding.qk", "library/brotli.qk", "library/zstd.qk", "library/zlib.qk", "library/wirebase64.qk", "mercury/transport/loophttp.qk", "secure/aesblock.qk", "secure/aesgcm.qk", "secure/bigfield.qk", "secure/certchain.qk", "secure/certnames.qk", "secure/certpolicy.qk", "secure/certtime.qk", "secure/chacha.qk", "secure/chachapoly.qk", "secure/clientcert.qk", "secure/der.qk", "secure/events.qk", "secure/ghash.qk", "secure/httpagent.qk", "secure/httpwire.qk", "secure/keccak.qk", "secure/mlkem768.qk", "secure/p256.qk", "secure/p256sign.qk", "secure/p256verify.qk", "secure/p384verify.qk", "secure/poly1305.qk", "secure/rsapkcs.qk", "secure/rsapss.qk", "secure/secureio.qk", "secure/shash256.qk", "secure/shash384.qk", "secure/shkdf.qk", "secure/shmac.qk", "secure/sysroots.qk", "secure/tlsalerts.qk", "secure/tlshandshake.qk", "secure/tlshello.qk", "secure/tlsrecord.qk", "secure/tlsschedule.qk", "secure/tunnel.qk", "secure/x25519.qk", "secure/x509.qk"]
+  return ["library/network.qk", "library/linecut.qk", "library/contentCoding.qk", "library/brotli.qk", "library/zstd.qk", "library/wasm.qk", "library/zlib.qk", "library/wirebase64.qk", "library/loophttp.qk", "secure/aesblock.qk", "secure/aesgcm.qk", "secure/bigfield.qk", "secure/certchain.qk", "secure/certnames.qk", "secure/certpolicy.qk", "secure/certtime.qk", "secure/chacha.qk", "secure/chachapoly.qk", "secure/clientcert.qk", "secure/der.qk", "secure/events.qk", "secure/ghash.qk", "secure/httpagent.qk", "secure/httpwire.qk", "secure/keccak.qk", "secure/mlkem768.qk", "secure/p256.qk", "secure/p256sign.qk", "secure/p256verify.qk", "secure/p384verify.qk", "secure/p521verify.qk", "secure/poly1305.qk", "secure/rsapkcs.qk", "secure/rsapss.qk", "secure/secureio.qk", "secure/shash256.qk", "secure/shash384.qk", "secure/shkdf.qk", "secure/shmac.qk", "secure/sysroots.qk", "secure/tlsalerts.qk", "secure/tlshandshake.qk", "secure/tlshello.qk", "secure/tlsrecord.qk", "secure/tlsschedule.qk", "secure/tunnel.qk", "secure/x25519.qk", "secure/x509.qk", "secure/ed25519.qk", "secure/shash512.qk"]
 }
 
 function models(): string[] {
@@ -377,8 +417,14 @@ function models(): string[] {
     "mercury/transport/jsonlines.qk",
     "mercury/transport/awsevents.qk",
     "mercury/wires/anthropic.qk",
+    "mercury/wires/anthropicThread.qk",
+    "mercury/wires/spokenAnswer.qk",
     "mercury/wires/responses.qk",
     "mercury/wires/completions.qk",
+    "mercury/wires/afterResult.qk",
+    "mercury/wires/seatsAtWork.qk",
+    "mercury/wires/writtenRuns.qk",
+    "mercury/wires/loadedTool.qk",
     "mercury/wires/generatecontent.qk",
     "mercury/wires/interactions.qk",
     "mercury/wires/ollamachat.qk",
@@ -388,6 +434,7 @@ function models(): string[] {
     "mercury/engine/requests/wireDumpReader.qk",
     "mercury/models/roads/openai/streamCutForensics.qk",
     "mercury/transport/relayStream.qk",
+    "mercury/transport/chatLine.qk",
     "mercury/models/agent-host/remote/relayArm.qk",
     "mercury/models/roads/openai/openaiClient.qk",
     "mercury/models/roads/openrouter/openrouterCache.qk",
@@ -444,7 +491,6 @@ function models(): string[] {
     "mercury/engine/messages/apiFilters.qk",
     "mercury/engine/message-shapes/resultPairing.qk",
     "mercury/engine/message-shapes/turnCut.qk",
-    "mercury/engine/message-shapes/imageRequestFit.qk",
     "library/utf8.qk",
     "mercury/models/roads/zai/zaiClient.qk",
     "library/regexprog.qk",
@@ -495,7 +541,7 @@ function lines(text: string): string[] {
 }
 
 function catalogue(): string[] {
-  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_epoch", "rt_fail", "rt_fileops", "rt_files", "rt_handles", "rt_hash", "rt_heap", "rt_job", "rt_journal", "rt_simulation", "rt_linux", "rt_linuxpath", "rt_list", "rt_lookup", "rt_macos", "rt_macospath", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_heldprocess", "rt_random", "rt_real", "rt_resolv", "rt_record", "rt_safeopen", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_windowspath", "rt_winstore", "rt_strings", "rt_utf8", "math", "json", "spelt", "rt_codec", "rt_shellfail", "shell", "rt_posixstore", "rt_secrets", "faults", "rt_arena", "rt_constants", "rt_fault", "rt_own", "rt_native", "rt_segment"]
+  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_epoch", "rt_fail", "rt_fileops", "rt_files", "rt_handles", "rt_hash", "rt_heap", "rt_job", "rt_journal", "rt_simulation", "rt_linux", "rt_linuxpath", "rt_list", "rt_lookup", "rt_macos", "rt_macospath", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_heldprocess", "rt_random", "rt_real", "rt_resolv", "rt_record", "rt_safeopen", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_windowspath", "rt_winstore", "rt_strings", "rt_utf8", "math", "json", "spelt", "rt_codec", "rt_shellfail", "shell", "rt_posixstore", "rt_processes", "rt_secrets", "faults", "rt_arena", "rt_atonce", "rt_constants", "rt_fault", "rt_own", "rt_native", "rt_segment", "rt_census"]
 }
 
 function stem(path: string): string {

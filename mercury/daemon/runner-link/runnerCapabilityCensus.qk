@@ -1,21 +1,60 @@
 type CapabilityHold = { kind: string, count: int, external: bool, words: string }
 
-const WAITING_CREWMATE = "waiting crewmate"
+const COMES_BACK_SOON_MS = 2 * sweep.RECONCILE_TICK_MS
 
-function runnerCapabilityHolds(pendingControlRequests: int): CapabilityHold[] uses files, shell, clock {
-  let holds: CapabilityHold[] = []
-  if (pendingControlRequests > 0) {
-    holds.push({ kind: "pending control request", count: pendingControlRequests, external: false, words: "" })
+function counted(kind: string, count: int, external: bool): CapabilityHold {
+  return { kind, count, external, words: "" }
+}
+
+function saying(kind: string, count: int, words: string): CapabilityHold {
+  return { kind, count, external: false, words }
+}
+
+function backgroundCount(): int {
+  let busy = shellTaskState.owned("").length
+  for (const seat of crew.seated()) {
+    busy += shellTaskState.owned(seat.name).length + (seat.state == "running" ? 1 : 0)
   }
-  const browsers = browserActor.liveBrowserSessionCensus().length
-  if (browsers > 0) {
-    holds.push({ kind: "browser", count: browsers, external: true, words: "" })
+  return busy
+}
+
+function waitingAgents(now: int): CapabilityHold {
+  const waits = crewmateLifecycle.awaited()
+  if (waits.probes > 0) {
+    return saying("waiting agent", waits.probes, waits.probes == 1 ? "1 agent waits for its provider and continues when it answers" : `${waits.probes} agents wait for their provider and continue when it answers`)
   }
-  const services = serviceManager.liveServiceChildren().length
-  if (services > 0) {
-    holds.push({ kind: "service", count: services, external: true, words: "" })
+  const at = waits.at
+  return saying("waiting agent", at != null && at - now < COMES_BACK_SOON_MS ? 1 : 0, `an agent that waits continues in less than ${COMES_BACK_SOON_MS / 60000} minutes`)
+}
+
+function runnerCapabilityHolds(rest: bool): CapabilityHold[] uses files, shell, clock {
+  const live = runnerPorts.state()
+  const busy = backgroundCount()
+  let holds = [
+    counted("pending control request", peer.pendingCount(live.peer), false),
+    counted("browser", browserActor.rows().length, true),
+    counted("service", serviceManager.liveServiceChildren().length, true),
+    saying("turn", live.inFlight ? 1 : 0, "a turn is running"),
+    saying("prompt", commandQueue.nextBegins() && runnerRows.closesFor(clock.now()) == 0 ? 1 : 0, "a prompt is queued"),
+    saying("background task", busy, `${busy} background task(s) still running`)
+  ]
+  if (rest) {
+    holds = holds.concat([
+      counted("debugger", dapActor.liveDebuggers(), true),
+      counted("Eval program", kernelManager.kept(), true),
+      counted("hook", background.stillRunning(), true),
+      counted("MCP server", mcpClient.programsInUse(), true),
+      saying("sample page", sampleListener.pageIsOpen(clock.awake()) ? 1 : 0, "its sample page is open in a browser"),
+      counted("CI watcher", runWatch.watching(), false),
+      counted("schedule edit", sessionScheduleBridge.pendingScheduleEditCount(), false),
+      waitingAgents(clock.now())
+    ])
   }
-  return holds
+  return holds.filter(hold => hold.count > 0)
+}
+
+function runnerHoldWords(rest: bool): string | null uses files, shell, clock {
+  return capabilityHoldWords(runnerCapabilityHolds(rest))
 }
 
 function capabilityHoldWords(holds: CapabilityHold[]): string | null {

@@ -1,22 +1,33 @@
 const CREWMATE_DEFAULT_EFFORT = "high"
-const CREWMATE_DEFAULT_MAX_CONCURRENT = 8
+const MOST_AT_ONCE = 16
+const FEWEST_AT_ONCE = 8
+const GIGABYTE = 1073741824
 
 type CrewmateDefaults = { effort: string, effortSource: "setting" | "convention", model: string | null, maxConcurrent: int, maxConcurrentSource: "setting" | "convention" }
 
 type Concurrency = { cap: int, source: "env" | "setting" | "convention" }
 
-function crewmateDefaultsOf(record: json.Value): CrewmateDefaults {
+function atOnceHere(): int uses shell {
+  return max(FEWEST_AT_ONCE, min(MOST_AT_ONCE, shell.machine().memory / GIGABYTE))
+}
+
+function underChat(level: string): string {
+  const at = gptPins.wireEffortRank(level)
+  return at < 0 || at > gptPins.wireEffortRank(CREWMATE_DEFAULT_EFFORT) ? CREWMATE_DEFAULT_EFFORT : level
+}
+
+function crewmateDefaultsOf(record: json.Value, atOnce: int, chatEffort: string): CrewmateDefaults {
   const effortWord = wirecore.text(record, "defaultEffort")
   const effort = effortLadder.EFFORT_LEVELS.includes(effortWord) ? effortWord : ""
   const modelWord = wirecore.text(record, "defaultModel").trim()
   const model: string | null = modelWord != "" && modelWord.toLowerCase() != "inherit" ? modelWord : null
   const capRaw = wirecore.at(record, "maxConcurrent")
   const cap = capRaw != null && capRaw.kind == "int" && capRaw.int > 0 ? capRaw.int : 0
-  return { effort: effort != "" ? effort : CREWMATE_DEFAULT_EFFORT, effortSource: effort != "" ? "setting" : "convention", model, maxConcurrent: cap > 0 ? cap : CREWMATE_DEFAULT_MAX_CONCURRENT, maxConcurrentSource: cap > 0 ? "setting" : "convention" }
+  return { effort: effort != "" ? effort : underChat(chatEffort), effortSource: effort != "" ? "setting" : "convention", model, maxConcurrent: cap > 0 ? cap : atOnce, maxConcurrentSource: cap > 0 ? "setting" : "convention" }
 }
 
 function crewmateDefaults(): CrewmateDefaults uses files, shell {
-  return crewmateDefaultsOf(globalConfig.getGlobalConfigRaw().get("agents") ?? null)
+  return crewmateDefaultsOf(globalConfig.getGlobalConfigRaw().get("agents") ?? null, atOnceHere(), crew.leadEffort())
 }
 
 function defaultCrewmateEffort(): string uses files, shell {

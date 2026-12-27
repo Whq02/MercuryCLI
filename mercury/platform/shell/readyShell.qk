@@ -1,0 +1,294 @@
+const READS_BY_SIZE = [4, 1]
+
+const FORGETS_HOW = "unset __mercury_size __mercury_command; SECONDS=0"
+
+const SETS_ITS_NAME = [5, 0]
+
+const OWN = "___"
+
+const TELLS_NOTHING = `${OWN}&&e\\val "$${OWN}"`
+
+const FORGETS_OWN = `unset -f ${OWN}; unset __mercury_size ${OWN}; SECONDS=0`
+
+const COUNTS_AS_AFTER_SOURCE = ": ${BASH_ARGC-}; "
+
+const MOST_LEVELS = 999
+
+const STARTS_AFTER_MS = 5
+
+const STARTS_AFTER_MS_WINDOWS = 300
+
+const RESTS_AFTER_MS = 120000
+
+const AFTER_TURN_MS = 2500
+
+const ANSWERS_WITHIN_MS = 20000
+
+const ASKS = "?"
+
+const STAND = 1
+
+const STAND_WINDOWS = 2
+
+type Shell = "bash" | "powershell"
+
+type Start = { argv: string[], env: Map<string, string> }
+
+type BashStart = { start: Start, forgets: string }
+
+type Ready = { child: int, argv: string[], env: Map<string, string>, confined: bool, serial: int }
+
+let standing: Ready[] = []
+
+let starting: Map<string, int> = new Map()
+
+let serials = 0
+
+let quietAt: clock.Awake | null = null
+
+let powerShellReads = true
+
+door function atRest() uses clock {
+  if (quietAt == null) quietAt = clock.awake()
+}
+
+door function comesBack(): bool uses clock {
+  const at = quietAt
+  if (at == null) return false
+  quietAt = null
+  const elapsed = clock.awake() - at
+  return serials > 0 && elapsed >= AFTER_TURN_MS && elapsed < RESTS_AFTER_MS
+}
+
+door function kept(child: int, argv: string[], env: Map<string, string>, confined: bool, wanted: int) uses shell, clock {
+  if (matching(standing, argv).length >= wanted) {
+    shell.stop(child)
+    return
+  }
+  serials += 1
+  standing.push({ child, argv, env, confined, serial: serials })
+  jobs.kept(spawn rests(serials))
+}
+
+door function taken(serial: int): Ready | null {
+  const at = standing.findIndex(each => each.serial == serial)
+  if (at < 0) return null
+  const had = standing[at]
+  standing.splice(at, 1)
+  return had
+}
+
+function matching(ready: Ready[], argv: string[]): Ready[] {
+  return ready.filter(each => each.argv[0] == argv[0])
+}
+
+door function standsFor(argv: string[]): Ready[] {
+  return matching(standing, argv)
+}
+
+door function didNotRead() {
+  powerShellReads = false
+}
+
+door function reads(kind: Shell): bool {
+  return kind == "bash" || powerShellReads
+}
+
+door function follows(kind: Shell, { argv, env }: Start, confined: bool, secrets: string[], resuming: bool = false) uses files, shell, clock, secrets {
+  if (!reads(kind)) {
+    return
+  }
+  const windows = files.system() == "windows"
+  const wanted = windows && kind == "bash" ? STAND_WINDOWS : STAND
+  const pending = starting.get(argv[0]) ?? 0
+  const missing = wanted - standsFor(argv).length - pending
+  if (missing > 0) {
+    starting.set(argv[0], pending + missing)
+    const delay = windows && !resuming ? STARTS_AFTER_MS_WINDOWS : STARTS_AFTER_MS
+    for (let i = 0; i < missing; i += 1) {
+      jobs.kept(spawn stands(argv, env, confined, secrets, wanted, delay))
+    }
+  }
+}
+
+function nothing(): Start {
+  return { argv: [], env: new Map() }
+}
+
+function hasReached(version: string, wanted: int[]): bool {
+  const numbers = version.split(".").map(part => parseInt(part) ?? 0)
+  const minor = numbers.length > 1 ? numbers[1] : 0
+  return numbers[0] > wanted[0] || numbers[0] == wanted[0] && minor >= wanted[1]
+}
+
+function readsInto(name: string, bySize: bool): string {
+  return `LC_ALL=C TMOUT= IFS= read -r __mercury_size && LC_ALL=C TMOUT= IFS= read -r ${bySize ? "-N" : "-d '' -n"} "$__mercury_size" ${name}`
+}
+
+function startFor(record: shellRecord.ShellRecord, before: string, given: Map<string, string>): BashStart uses files {
+  const path = given.get("PATH")
+  const first = before == "" ? "" : `${before} && `
+  if (path == null || !hasReached(record.version, SETS_ITS_NAME)) {
+    const reads = readsInto("__mercury_command", hasReached(record.version, READS_BY_SIZE))
+    return { start: { argv: [record.path, "--norc", "-c", `${first}${reads} && eval "$__mercury_command"`], env: given }, forgets: FORGETS_HOW }
+  }
+  let env = new Map([...given])
+  let names: string[] = []
+  const level = int(given.get("SHLVL") ?? "") ?? 0
+  if (level < 1 || level >= MOST_LEVELS) {
+    env.set("SHLVL", "1")
+    names.push("SHLVL=1")
+  }
+  const windows = files.system() == "windows"
+  if (!windows) {
+    const program = shellQuote.quote([record.path])
+    const folder = `${paths.dirname("posix", record.path)}:`
+    env.set("PATH", `${folder}${path}`)
+    names.push(`BASH_ARGV0=${program}`, `BASH=${program}`, `PATH=\${PATH/${shellQuoting.posixSingleQuote(folder)}/}`)
+  }
+  env.set(`BASH_FUNC_${OWN}%%`, `() { ${names.length == 0 ? "" : `${names.join(" ")}; `}${first}${readsInto(OWN, true)}; }`)
+  return { start: { argv: [windows ? record.path : paths.basename("posix", record.path), "-Bc", TELLS_NOTHING], env }, forgets: `${before.includes("source ") ? COUNTS_AS_AFTER_SOURCE : ""}${FORGETS_OWN}` }
+}
+
+function noFolder(): string uses files, shell {
+  return files.system() == "windows" ? shell.env("SystemRoot") ?? "C:\\Windows" : "/"
+}
+
+function begins(argv: string[], env: Map<string, string>, confined: bool, secrets: string[]): int uses files, shell, secrets fails shell.NotStarted {
+  return shell.start(argv, { cwd: noFolder(), env, confine: confined, secrets })
+}
+
+door function arrived(child: int, argv: string[], env: Map<string, string>, confined: bool, wanted: int) uses shell, clock {
+  const pending = starting.get(argv[0]) ?? 0
+  if (pending > 1) {
+    starting.set(argv[0], pending - 1)
+  } else {
+    starting.delete(argv[0])
+  }
+  if (child >= 0) kept(child, argv, env, confined, wanted)
+}
+
+function stands(argv: string[], env: Map<string, string>, confined: bool, secrets: string[], wanted: int, afterMs: int): int uses files, shell, clock, secrets {
+  clock.sleep(afterMs)
+  const child = begins(argv, env, confined, secrets) catch { -1 }
+  arrived(child, argv, env, confined, wanted)
+  return 0
+}
+
+door function cooling(serial: int, expires: clock.Awake): { ticket: int, left: int } uses clock {
+  const at = quietAt
+  const now = clock.awake()
+  const left = min(expires - now, at == null ? RESTS_AFTER_MS : at + AFTER_TURN_MS - now)
+  if (left <= 0 || !standing.some(item => item.serial == serial)) {
+    return { ticket: 0, left: 0 }
+  }
+  const ticket = jobs.signal()
+  jobs.heeds(ticket)
+  return { ticket, left }
+}
+
+function rests(serial: int): int uses shell, clock {
+  const expires = clock.awake() + RESTS_AFTER_MS
+  while (true) {
+    const wait = cooling(serial, expires)
+    if (wait.ticket == 0) {
+      break
+    }
+    clock.wait(wait.ticket, wait.left)
+  }
+  const old = taken(serial)
+  if (old != null) {
+    shell.stop(old.child)
+  }
+  return 0
+}
+
+function answered(child: int, question: string): string | null uses shell, clock {
+  const until = clock.awake() + ANSWERS_WITHIN_MS
+  let said = ""
+  try {
+    shell.write(child, `${ASKS}${question}\n`)
+    while (!said.includes("\n")) {
+      const seen = shell.read(child, max(1, until - clock.awake()))
+      said += seen.stdout
+      if (seen.code != -1) {
+        break
+      }
+    }
+  } catch (e: shell.Closed | shell.TimedOut) {
+    return null
+  }
+  return said.includes("\n") ? said : null
+}
+
+function asked({ argv, env }: Start, question: string): string | null uses files, shell, clock {
+  for (const had of standsFor(argv)) {
+    if (taken(had.serial) == null) {
+      continue
+    }
+    const said = answered(had.child, question)
+    if (said != null) {
+      kept(had.child, had.argv, had.env, had.confined, STAND)
+      return said
+    }
+    shell.stop(had.child)
+  }
+  if (!reads("powershell")) {
+    return null
+  }
+  const child = shell.start(argv, { cwd: noFolder(), env }) catch {
+    return null
+  }
+  const said = answered(child, question)
+  if (said == null) {
+    didNotRead()
+  }
+  shell.stop(child)
+  return said
+}
+
+function fits(had: Ready, argv: string[], env: Map<string, string>, confined: bool): bool {
+  if (had.confined != confined || had.argv.join("\0") != argv.join("\0") || had.env.size != env.size) {
+    return false
+  }
+  for (const [name, value] of env) {
+    if (had.env.get(name) != value) {
+      return false
+    }
+  }
+  return true
+}
+
+function gave(child: int, launch: shellExec.Launch): bool uses shell {
+  try {
+    shell.write(child, launch.kind == "bash" ? `${launch.text.length}\n${launch.text}` : launch.text)
+  } catch (e: shell.Closed) {
+    return false
+  }
+  shell.endInput(child)
+  return true
+}
+
+function plainly(plain: shellExec.Plain, env: Map<string, string>, confined: bool, secrets: string[]): int uses shell, secrets fails shell.NotStarted {
+  return shell.start(plain.argv, { cwd: plain.cwd, env, confine: confined, secrets })
+}
+
+function start(launch: shellExec.Launch, confined: bool, secrets: string[]): int uses files, shell, secrets fails shell.NotStarted {
+  const plain = launch.plain
+  if (plain != null && !reads(launch.kind)) {
+    return plainly(plain, launch.env, confined, secrets)
+  }
+  const { ahead, start } = launch
+  for (const had of standsFor(ahead.argv)) {
+    if (taken(had.serial) == null) {
+      continue
+    }
+    if (fits(had, ahead.argv, ahead.env, confined) && gave(had.child, launch)) {
+      return had.child
+    }
+    shell.stop(had.child)
+  }
+  const child = begins(start.argv, start.env, confined, secrets)
+  gave(child, launch)
+  return child
+}

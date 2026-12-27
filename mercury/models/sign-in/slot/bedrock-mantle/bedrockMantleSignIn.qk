@@ -1,6 +1,7 @@
 const CONSOLE = "console.aws.amazon.com"
 const API_KEYS_PAGE = `https://${providerPages.BEDROCK_CONSOLE}`
 const SERVICE = "bedrock-mantle"
+const CONVERSE_ONLY = regex.compile("claude-(?:3|opus-4-[156]|sonnet-4)", "")
 
 function regionOf(typed: string | null): string | null {
   const region = (typed ?? "").trim().toLowerCase()
@@ -15,6 +16,14 @@ function mantleHost(region: string): string {
   return `bedrock-mantle.${region}.api.aws`
 }
 
+function runtimeHost(region: string): string {
+  return `bedrock-runtime.${region}.amazonaws.com`
+}
+
+function controlHost(region: string): string {
+  return `bedrock.${region}.amazonaws.com`
+}
+
 function notARegion(typed: string): string {
   return `${typed.trim()} is not an AWS Region: type its code, such as us-east-1, and sign in again.`
 }
@@ -23,14 +32,14 @@ function hosts(fields: Map<string, string>): string[] {
   let out = [CONSOLE]
   const region = regionOf(fields.get("region"))
   if (region != null) {
-    out.push(mantleHost(region ?? ""))
+    out.push(mantleHost(region), runtimeHost(region), controlHost(region))
     if (fields.get("road") == "aws") {
-      out.push(bedrockMantleSts.stsHost(region ?? ""))
+      out.push(bedrockMantleSts.stsHost(region))
     }
   }
   const ssoRegion = regionOf(fields.get("ssoRegion"))
   if (ssoRegion != null) {
-    out.push(bedrockMantleSso.portalHost(ssoRegion ?? ""))
+    out.push(bedrockMantleSso.portalHost(ssoRegion))
   }
   return out
 }
@@ -47,7 +56,7 @@ function awsLogin(keys: bedrockMantleSts.Minted, fields: Map<string, string>): s
   let secrets: Map<string, string> = { secretAccessKey: keys.secretAccessKey }
   const token = keys.sessionToken
   if (token != null) {
-    secrets.set("sessionToken", token ?? "")
+    secrets.set("sessionToken", token)
   }
   return { accessToken: keys.accessKeyId, expiresAtMs: keys.expiresAtMs, fields: all, secrets }
 }
@@ -69,7 +78,7 @@ function checkedList(run: slotSignIn.Run, region: string, headers: Map<string, s
 }
 
 function keyLogin(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen fails slotSignIn.Failed | slotSignIn.Stopped {
-  slotRun.open(run, API_KEYS_PAGE, "")
+  slotRun.openBeside(run, API_KEYS_PAGE)
   slotRun.say("In the Amazon Bedrock console, API keys makes a key. A short-term key works only in the Region it was made in.")
   const typed = slotRun.ask(run, { name: "region", label: "AWS Region", hint: "the Region the key was made in, such as us-east-1" })
   const region = regionOf(typed)
@@ -77,19 +86,19 @@ function keyLogin(run: slotSignIn.Run): slotSignIn.Login uses files, shell, netw
     fail slotSignIn.Failed { message: notARegion(typed) }
   }
   const accessToken = slotRun.ask(run, { name: "key", label: "Amazon Bedrock API key", secret: "masked" }).trim()
-  const where = region ?? ""
+  const where = region
   checkedList(run, where, { authorization: `Bearer ${accessToken}` }, (status: int): string => `Amazon Bedrock refused this key in ${where} (HTTP ${status}): a short-term key works only in the Region it was made in, and the key's IAM principal needs bedrock-mantle:CallWithBearerToken to use a key on bedrock-mantle and bedrock-mantle:CreateInference to run a model; make a key in the console's API keys and sign in again.`)
   return { accessToken, fields: { region: where } }
 }
 
 function declaredEnv(run: slotSignIn.Run): Map<string, string> uses shell fails slotSignIn.Failed {
   let env: Map<string, string> = new Map()
-  for (const name of ["AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_SESSION_NAME"]) {
+  for (const name of signInList.AWS_NAMES) {
     const value = slotIo.env(run, name)
     if (value == null) {
       continue
     }
-    env.set(name, value ?? "")
+    env.set(name, value)
   }
   return env
 }
@@ -106,15 +115,15 @@ function profileLogin(run: slotSignIn.Run): slotSignIn.Login uses files, shell, 
   const profile = bedrockMantleAwsFiles.awsProfile(run, env, name)
   const refusal = profile.plan.refusal
   if (refusal != null) {
-    fail slotSignIn.Failed { message: refusal ?? "" }
+    fail slotSignIn.Failed { message: refusal }
   }
   const standing = firstRegion(env) ?? regionOf(profile.region)
-  const typed = slotRun.ask(run, { name: "region", label: "AWS Region", hint: standing == null ? "such as us-east-1" : `empty for ${standing ?? ""}`, optional: standing != null })
+  const typed = slotRun.ask(run, { name: "region", label: "AWS Region", hint: standing == null ? "such as us-east-1" : `empty for ${standing}`, optional: standing != null })
   const region = typed.trim() == "" ? standing : regionOf(typed)
   if (region == null) {
     fail slotSignIn.Failed { message: notARegion(typed) }
   }
-  const where = region ?? ""
+  const where = region
   slotIo.field(run, "road", "aws")
   slotIo.field(run, "region", where)
   let keys: bedrockMantleSts.Minted = { accessKeyId: "", secretAccessKey: "" }
@@ -131,7 +140,7 @@ function profileLogin(run: slotSignIn.Run): slotSignIn.Login uses files, shell, 
     if (value == null) {
       continue
     }
-    fields.set(learned, value ?? "")
+    fields.set(learned, value)
   }
   return awsLogin(keys, fields)
 }
@@ -145,7 +154,7 @@ function ambient(env: Map<string, string>): slotStore.Ambient | null {
   const region = firstRegion(env)
   const bearer = (env.get("AWS_BEARER_TOKEN_BEDROCK") ?? "").trim()
   if (bearer != "") {
-    return region == null ? { login: null, envName: "AWS_BEARER_TOKEN_BEDROCK", lacks: "AWS_REGION with the Region the key was made in" } : { login: { accessToken: bearer, fields: { region: region ?? "" } }, envName: "AWS_BEARER_TOKEN_BEDROCK", lacks: "" }
+    return region == null ? { login: null, envName: "AWS_BEARER_TOKEN_BEDROCK", lacks: "AWS_REGION with the Region the key was made in" } : { login: { accessToken: bearer, fields: { region: region } }, envName: "AWS_BEARER_TOKEN_BEDROCK", lacks: "" }
   }
   const accessKeyId = (env.get("AWS_ACCESS_KEY_ID") ?? "").trim()
   const secretAccessKey = (env.get("AWS_SECRET_ACCESS_KEY") ?? "").trim()
@@ -159,7 +168,7 @@ function ambient(env: Map<string, string>): slotStore.Ambient | null {
     return { login: null, envName: "AWS_ACCESS_KEY_ID", lacks: "AWS_REGION with the Region of Amazon Bedrock to use" }
   }
   const token = (env.get("AWS_SESSION_TOKEN") ?? "").trim()
-  return { login: awsLogin({ accessKeyId, secretAccessKey, sessionToken: token != "" ? token : null }, { region: region ?? "" }), envName: "AWS_ACCESS_KEY_ID", lacks: "" }
+  return { login: awsLogin({ accessKeyId, secretAccessKey, sessionToken: token != "" ? token : null }, { region: region }), envName: "AWS_ACCESS_KEY_ID", lacks: "" }
 }
 
 function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped | shell.NotStarted {
@@ -171,9 +180,9 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
   const profile = bedrockMantleAwsFiles.awsProfile(run, declaredEnv(run), name)
   const refusal = profile.plan.refusal
   if (refusal != null) {
-    fail slotSignIn.Ended { message: refusal ?? "" }
+    fail slotSignIn.Ended { message: refusal }
   }
-  return awsLogin(bedrockMantleAwsFiles.awsCredentials(profile.plan, run, region ?? "", name), login.fields ?? new Map())
+  return awsLogin(bedrockMantleAwsFiles.awsCredentials(profile.plan, run, region, name), login.fields ?? new Map())
 }
 
 function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
@@ -196,14 +205,23 @@ function awsKeysOf(login: slotSignIn.Login): bedrockMantleSigv4.AwsKeys | null {
 
 function signed(login: slotSignIn.Login, method: string, url: string, body: string | null, nowMs: int): Map<string, string> | null {
   const keys = awsKeysOf(login)
-  return keys == null ? null : bedrockMantleSigv4.signedHeaders(url, method, body, "", keys, regionOf(login.fields?.get("region")) ?? "", SERVICE, nowMs)
+  const service = url.startsWith(`https://${SERVICE}.`) ? SERVICE : "bedrock"
+  return keys == null ? null : bedrockMantleSigv4.signedHeaders(url, method, body, "", keys, regionOf(login.fields?.get("region")) ?? "", service, nowMs)
+}
+
+function route(login: slotSignIn.Login, model: string): slotSignIn.Route | null {
+  if (!claudeDoor.named(model)) {
+    return null
+  }
+  const region = regionOf(login.fields?.get("region")) ?? ""
+  return { dialect: "messages", baseUrl: `https://${model.startsWith("anthropic.") ? mantleHost(region) : runtimeHost(region)}/anthropic`, bearer: false }
 }
 
 function shape(login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped uses clock {
   const method = sent.method
   const url = sent.url
   const body = sent.body
-  return { body, headers: signed(login, method, url, body, clock.now()) ?? new Map() }
+  return { body, headers: signed(login, method, url, body, clock.now()) ?? (claudeDoor.named(sent.model) ? { "x-api-key": login.accessToken } : new Map()) }
 }
 
 function gptModel(id: string): bool {
@@ -214,21 +232,36 @@ function gptModel(id: string): bool {
   }
 }
 
-function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInModel[] uses files, network, clock, random fails slotSignIn.Failed | slotSignIn.Stopped {
-  const host = mantleHost(regionOf(login.fields?.get("region")) ?? "")
-  const url = `https://${host}/v1/models`
-  const answer = slotIo.fetch(run, "GET", url, signed(login, "GET", url, null, slotIo.now()) ?? { authorization: `Bearer ${login.accessToken}` }, "")
-  if (answer.status < 200 || answer.status >= 300) {
+function read(login: slotSignIn.Login, run: slotSignIn.Run, url: string): slotSignIn.Answer uses network, clock fails slotSignIn.Failed | slotSignIn.Stopped {
+  return slotIo.fetch(run, "GET", url, signed(login, "GET", url, null, slotIo.now()) ?? { authorization: `Bearer ${login.accessToken}` }, "")
+}
+
+function textsOf(body: string, list: string, key: string): string[] {
+  return wirecore.list(wirecore.parse(body), list).map(row => wirecore.text(row, key))
+}
+
+function profiles(login: slotSignIn.Login, run: slotSignIn.Run, region: string): string[] uses network, clock fails slotSignIn.Stopped {
+  try {
+    const answer = read(login, run, `https://${controlHost(region)}/inference-profiles?maxResults=1000&type=SYSTEM_DEFINED`)
+    return answer.status == 200 ? textsOf(answer.text, "inferenceProfileSummaries", "inferenceProfileId") : []
+  } catch (e: slotSignIn.Failed) {
+    return []
+  }
+}
+
+function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInModel[] uses files, shell, network, clock, random fails slotSignIn.Failed | slotSignIn.Stopped {
+  const region = regionOf(login.fields?.get("region")) ?? ""
+  const host = mantleHost(region)
+  const answer = read(login, run, `https://${host}/v1/models`)
+  const routed = profiles(login, run, region).filter(claudeDoor.named)
+  if ((answer.status < 200 || answer.status >= 300) && routed.length == 0) {
     fail slotSignIn.Failed { message: `${host} answered HTTP ${answer.status} for its model list.` }
   }
-  let models: slotSignIn.SignInModel[] = []
-  const data = wirecore.at(wirecore.parse(answer.text), "data")
-  for (const row of data != null && data.kind == "list" ? data.list : []) {
-    const id = wirecore.at(row, "id")
-    if (id == null || id.kind != "string" || !gptModel(id.string)) {
-      continue
-    }
-    models.push({ id: id.string })
+  const served = textsOf(answer.text, "data", "id")
+  const claude = (routed.length > 0 ? routed : served.filter(claudeDoor.named)).filter(id => !regex.test(CONVERSE_ONLY, id))
+  let out: slotSignIn.SignInModel[] = claude.map(id => claudeDoor.rowOf(id, "cloud", id.startsWith("global.") ? 100 : 110))
+  for (const id of served.filter(gptModel)) {
+    out.push({ id })
   }
-  return models
+  return out
 }

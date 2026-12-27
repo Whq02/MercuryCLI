@@ -1,16 +1,18 @@
-const LONGEST_PARSEABLE_COMMAND = 10000
+const LONGEST_PARSEABLE_COMMAND = 250000
+const LONG_COMMAND = 10000
+const MOST_PARTS = 8000
 
 const WORD_LISTS = ["command", "declaration_command", "unset_command"]
 
-const STATEMENT_STARTS = ["if", "while", "until", "for", "select", "case", "function"]
-
 const DECLARATION_WORDS = ["declare", "typeset", "export", "readonly", "local"]
+
+const COMPOUND_WORDS = ["if", "while", "until", "for", "select", "case"]
 
 type Heredoc = { delimiter: string, quoted: bool, strip: bool }
 
 type P = { s: string, at: int, bad: bool, notes: bashParser.TsNode[], noteDepth: int[], depth: int, closers: string, ticks: int }
 
-type RawParse = { kind: "tree", root: bashParser.TsNode } | { kind: "none" } | { kind: "aborted" }
+type RawParse = { kind: "tree", root: bashParser.TsNode } | { kind: "none" } | { kind: "long" }
 
 function node(p: P, kind: string, start: int, end: int, children: bashParser.TsNode[]): bashParser.TsNode {
   return { type: kind, text: p.s.slice(start, end), startIndex: start, endIndex: end, children }
@@ -65,20 +67,12 @@ function blank(c: string): bool {
   return c == " " || c == "\t" || c == "\r" || c == "\x0b" || c == "\x0c"
 }
 
-function space(c: string): bool {
-  return blank(c) || c == "\n"
-}
-
 function special(c: string): bool {
-  return c == "'" || c == "\"" || c == "<" || c == ">" || c == "{" || c == "}" || c == "[" || c == "]" || c == "(" || c == ")" || c == "`" || c == "$" || c == "|" || c == "&" || c == ";" || c == "\\" || space(c)
+  return c == "'" || c == "\"" || c == "<" || c == ">" || c == "{" || c == "}" || c == "[" || c == "]" || c == "(" || c == ")" || c == "`" || c == "$" || c == "|" || c == "&" || c == ";" || c == "\\" || strings.space(c)
 }
 
 function identStart(c: string): bool {
   return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c == "_"
-}
-
-function identPart(c: string): bool {
-  return identStart(c) || (c >= "0" && c <= "9")
 }
 
 function digit(c: string): bool {
@@ -120,7 +114,7 @@ function wordLength(p: P, from: int): int {
   }
   const first = s[i]
   if (first == "\\") {
-    if (i + 1 >= s.length || space(s[i + 1])) {
+    if (i + 1 >= s.length || strings.space(s[i + 1])) {
       return 0
     }
     i += 2
@@ -132,7 +126,7 @@ function wordLength(p: P, from: int): int {
   while (i < s.length) {
     const c = s[i]
     if (c == "\\") {
-      if (i + 1 < s.length && !space(s[i + 1])) {
+      if (i + 1 < s.length && !strings.space(s[i + 1])) {
         i += 2
       } else if (i + 1 < s.length && s[i + 1] == " ") {
         i += 2
@@ -166,7 +160,7 @@ function numberLength(p: P, from: int): int {
   }
   if (i < s.length && s[i] == "#") {
     let j = i + 1
-    while (j < s.length && (identPart(s[j]) || s[j] == "@")) {
+    while (j < s.length && (asciiKinds.wordText(s[j]) || s[j] == "@")) {
       j += 1
     }
     if (j > i + 1) {
@@ -189,25 +183,7 @@ function nextWord(p: P): string {
   return length == 0 ? "" : p.s.slice(p.at, p.at + length)
 }
 
-function utf16Length(text: string): int {
-  let n = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const b = text.charCodeAt(i)
-    if (b < 0x80 || b >= 0xc0) {
-      n += b >= 0xf0 ? 2 : 1
-    }
-  }
-  return n
-}
-
-door function parseCommandRaw(command: string): RawParse {
-  const previous = scopedParse
-  if (previous != null && previous.command == command) {
-    return { kind: "tree", root: previous.root }
-  }
-  if (command == "" || utf16Length(command) > LONGEST_PARSEABLE_COMMAND) {
-    return { kind: "none" }
-  }
+function wholeTree(command: string): bashParser.TsNode {
   let p: P = { s: command, at: 0, bad: false, notes: [], noteDepth: [], depth: 0, closers: "", ticks: 0 }
   let kids: bashParser.TsNode[] = []
   statements(p, kids, [])
@@ -224,6 +200,36 @@ door function parseCommandRaw(command: string): RawParse {
   }
   if (p.bad || misreadWordList(root) != null) {
     root.type = "ERROR"
+  }
+  return root
+}
+
+function partsLeft(part: bashParser.TsNode, most: int): int {
+  let left = most - 1
+  for (const child of part.children) {
+    if (left < 0) {
+      return left
+    }
+    left = partsLeft(child, left)
+  }
+  return left
+}
+
+door function parseCommandRaw(command: string): RawParse {
+  const previous = scopedParse
+  if (previous != null && previous.command == command) {
+    return { kind: "tree", root: previous.root }
+  }
+  if (command == "") {
+    return { kind: "none" }
+  }
+  const size = utf8.count(command)
+  if (size > LONGEST_PARSEABLE_COMMAND) {
+    return { kind: "long" }
+  }
+  const root = wholeTree(command)
+  if (size > LONG_COMMAND && partsLeft(root, MOST_PARTS) < 0) {
+    return { kind: "long" }
   }
   rememberTree(command, root)
   if (parseScopeDepth > 0) {
@@ -436,8 +442,23 @@ function redirected(mut p: P, body: bashParser.TsNode, herestrings: bool): bashP
   return kids.length == 1 ? body : branch(p, "redirected_statement", kids)
 }
 
+function timedCompound(p: P): int | null {
+  let ahead: P = { ...p, at: p.at + 4 }
+  skip(ahead, false)
+  if (at(ahead, "-p") && blank(ch(ahead, 2))) {
+    ahead.at += 2
+    skip(ahead, false)
+  }
+  const opens = at(ahead, "(") || (at(ahead, "{") && strings.space(ch(ahead, 1))) || (at(ahead, "[[") && strings.space(ch(ahead, 2))) || COMPOUND_WORDS.includes(nextWord(ahead))
+  return opens ? ahead.at : null
+}
+
 function bodyOf(mut p: P, stops: string[]): bashParser.TsNode | null {
-  if (at(p, "!") && space(ch(p, 1))) {
+  const timed = nextWord(p) == "time" ? timedCompound(p) : null
+  if (timed != null) {
+    p.at = timed
+  }
+  if (at(p, "!") && strings.space(ch(p, 1))) {
     return negated(p, stops)
   }
   if (at(p, "((")) {
@@ -446,13 +467,13 @@ function bodyOf(mut p: P, stops: string[]): bashParser.TsNode | null {
   if (at(p, "(")) {
     return subshell(p)
   }
-  if (at(p, "[[") && space(ch(p, 2))) {
+  if (at(p, "[[") && strings.space(ch(p, 2))) {
     return testCommand(p, "[[", "]]")
   }
-  if (at(p, "[") && space(ch(p, 1))) {
+  if (at(p, "[") && strings.space(ch(p, 1))) {
     return testCommand(p, "[", "]")
   }
-  if (at(p, "{") && space(ch(p, 1))) {
+  if (at(p, "{") && strings.space(ch(p, 1))) {
     return compound(p)
   }
   const word = nextWord(p)
@@ -773,10 +794,10 @@ function caseItem(mut p: P): bashParser.TsNode | null {
 
 function casePattern(mut p: P, first: bool): bashParser.TsNode | null {
   let i = p.at
-  while (i < p.s.length && !space(p.s[i]) && p.s[i] != ")" && p.s[i] != "|" && p.s[i] != ";" && p.s[i] != "\"" && p.s[i] != "'" && p.s[i] != "$" && p.s[i] != "`") {
+  while (i < p.s.length && !strings.space(p.s[i]) && p.s[i] != ")" && p.s[i] != "|" && p.s[i] != ";" && p.s[i] != "\"" && p.s[i] != "'" && p.s[i] != "$" && p.s[i] != "`") {
     i += 1
   }
-  if (first && i > p.at && (i >= p.s.length || p.s[i] == ")" || p.s[i] == "|" || space(p.s[i]))) {
+  if (first && i > p.at && (i >= p.s.length || p.s[i] == ")" || p.s[i] == "|" || strings.space(p.s[i]))) {
     return take(p, "extglob_pattern", i - p.at)
   }
   return literal(p)
@@ -849,7 +870,7 @@ function identLength(p: P, from: int): int {
     return 0
   }
   let i = from + 1
-  while (i < p.s.length && identPart(p.s[i])) {
+  while (i < p.s.length && asciiKinds.wordText(p.s[i])) {
     i += 1
   }
   return i - from
@@ -909,7 +930,7 @@ function assignment(mut p: P): bashParser.TsNode {
   put(p, kids, take(p, at(p, "+=") ? "+=" : "=", at(p, "+=") ? 2 : 1))
   if (at(p, "(")) {
     put(p, kids, array(p))
-  } else if (!space(ch(p, 0)) && ch(p, 0) != "" && ch(p, 0) != ";" && ch(p, 0) != "|" && ch(p, 0) != "&" && ch(p, 0) != ")") {
+  } else if (!strings.space(ch(p, 0)) && ch(p, 0) != "" && ch(p, 0) != ";" && ch(p, 0) != "|" && ch(p, 0) != "&" && ch(p, 0) != ")") {
     if (ch(p, 0) == "#") {
       const length = wordLength(p, p.at + 1) + 1
       put(p, kids, take(p, "word", length))
@@ -1072,7 +1093,7 @@ function command(mut p: P): bashParser.TsNode | null {
       p.at += 1
       continue
     }
-    if (at(p, "=~") || (at(p, "==") && space(ch(p, 2)))) {
+    if (at(p, "=~") || (at(p, "==") && strings.space(ch(p, 2)))) {
       put(p, kids, take(p, p.s.slice(p.at, p.at + 2), 2))
       skip(p, false)
       const right = literal(p)
@@ -1185,7 +1206,7 @@ function redirect(mut p: P, herestrings: bool): bashParser.TsNode | null {
   let any = false
   while (true) {
     skip(p, false)
-    if (endsWords(p) || redirectAhead(p)) {
+    if ((endsWords(p) && !at(p, "<(") && !at(p, ">(")) || redirectAhead(p)) {
       break
     }
     const value = literal(p)
@@ -1209,7 +1230,7 @@ function heredoc(mut p: P, mut kids: bashParser.TsNode[]): bashParser.TsNode {
   const start = p.at
   let quoted = false
   let delimiter = ""
-  while (p.at < p.s.length && !space(p.s[p.at]) && p.s[p.at] != ";" && p.s[p.at] != "|" && p.s[p.at] != "&" && p.s[p.at] != "<" && p.s[p.at] != ">" && p.s[p.at] != ")" && p.s[p.at] != "(") {
+  while (p.at < p.s.length && !strings.space(p.s[p.at]) && p.s[p.at] != ";" && p.s[p.at] != "|" && p.s[p.at] != "&" && p.s[p.at] != "<" && p.s[p.at] != ">" && p.s[p.at] != ")" && p.s[p.at] != "(") {
     const c = p.s[p.at]
     if (c == "'" || c == "\"") {
       quoted = true
@@ -1320,7 +1341,7 @@ function heredocBody(mut p: P, mut kids: bashParser.TsNode[], doc: Heredoc) {
     return
   }
   const endStart = closesHeredoc(p, endLine, doc)
-  while (bodyStart < endLine && space(p.s[bodyStart])) {
+  while (bodyStart < endLine && strings.space(p.s[bodyStart])) {
     bodyStart += 1
   }
   if (endLine >= p.at) {
@@ -1384,33 +1405,13 @@ function concatenates(p: P, i: int): bool {
   if (p.closers != "" && p.closers.includes(c)) {
     return false
   }
-  if (space(c) || c == ";" || c == "|" || c == "&" || c == ")" || c == "<" || c == ">" || c == "(" || (c == "`" && p.ticks > 0)) {
+  if (strings.space(c) || c == ";" || c == "|" || c == "&" || c == ")" || c == "<" || c == ">" || c == "(" || (c == "`" && p.ticks > 0)) {
     return false
   }
-  if (c == "\\" && i + 1 < p.s.length && (p.s[i + 1] == "\n" || space(p.s[i + 1]))) {
+  if (c == "\\" && i + 1 < p.s.length && (p.s[i + 1] == "\n" || strings.space(p.s[i + 1]))) {
     return false
   }
   return true
-}
-
-function endingDollar(p: P): bool {
-  if (!at(p, "$")) {
-    return false
-  }
-  let name = identLength(p, p.at + 1)
-  if (name == 0) {
-    while (digit(ch(p, 1 + name))) {
-      name += 1
-    }
-  }
-  if (name == 0) {
-    return false
-  }
-  const next = ch(p, 1 + name)
-  if (next == "" || special(next)) {
-    return false
-  }
-  return !(next == "=" || next == ":" || next == "%" || next == "#" || next == "@" || next == "?")
 }
 
 function literal(mut p: P): bashParser.TsNode | null {
@@ -1424,10 +1425,6 @@ function literal(mut p: P): bashParser.TsNode | null {
   let kids: bashParser.TsNode[] = [first]
   enter(p)
   while (concatenates(p, p.at)) {
-    if (kids.length >= 2 && endingDollar(p)) {
-      put(p, kids, take(p, "$", 1))
-      break
-    }
     const next = primary(p)
     if (next == null) {
       break
@@ -1755,7 +1752,7 @@ function expansionWordsIn(mut p: P, mut kids: bashParser.TsNode[]) {
     const value = literal(p)
     if (value == null) {
       const start = p.at
-      while (p.at < p.s.length && p.s[p.at] != "}" && !space(p.s[p.at])) {
+      while (p.at < p.s.length && p.s[p.at] != "}" && !strings.space(p.s[p.at])) {
         p.at += 1
       }
       if (p.at == start) {
@@ -1812,7 +1809,7 @@ function string(mut p: P): bashParser.TsNode {
       break
     }
     let lead = p.at
-    while (lead < p.s.length && space(p.s[lead])) {
+    while (lead < p.s.length && strings.space(p.s[lead])) {
       lead += 1
     }
     const content = contentLength(p, p.at)
@@ -2130,7 +2127,7 @@ function testOperatorAhead(p: P): int {
   while (identStart(ch(p, i))) {
     i += 1
   }
-  return space(ch(p, i)) || ch(p, i) == "" ? i : 0
+  return strings.space(ch(p, i)) || ch(p, i) == "" ? i : 0
 }
 
 function testExpression(mut p: P, close: string, floor: int): bashParser.TsNode | null {
@@ -2179,13 +2176,13 @@ function testExpression(mut p: P, close: string, floor: int): bashParser.TsNode 
     skip(p, true)
     if (op == "=~") {
       const start = p.at
-      while (p.at < p.s.length && !space(p.s[p.at]) && !closingTest(p, close)) {
+      while (p.at < p.s.length && !strings.space(p.s[p.at]) && !closingTest(p, close)) {
         p.at += 1
       }
       put(p, kids, node(p, "regex", start, p.at, []))
     } else if ((op == "==" || op == "!=" || op == "=") && close == "]]" && globbed(p)) {
       const start = p.at
-      while (p.at < p.s.length && !space(p.s[p.at])) {
+      while (p.at < p.s.length && !strings.space(p.s[p.at])) {
         p.at += 1
       }
       put(p, kids, node(p, "extglob_pattern", start, p.at, []))
@@ -2205,7 +2202,7 @@ function testExpression(mut p: P, close: string, floor: int): bashParser.TsNode 
 
 function globbed(p: P): bool {
   let i = p.at
-  while (i < p.s.length && !space(p.s[i])) {
+  while (i < p.s.length && !strings.space(p.s[i])) {
     const c = p.s[i]
     if (c == "*" || c == "?" || c == "[") {
       return true
@@ -2223,7 +2220,7 @@ function testPrimary(mut p: P, close: string): bashParser.TsNode | null {
   if (closingTest(p, close)) {
     return null
   }
-  if (at(p, "!") && space(ch(p, 1))) {
+  if (at(p, "!") && strings.space(ch(p, 1))) {
     let kids: bashParser.TsNode[] = []
     enter(p)
     put(p, kids, take(p, "!", 1))

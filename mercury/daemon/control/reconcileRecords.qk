@@ -1,4 +1,4 @@
-type DaemonRecordsReconcile = { state: "live" | "clean" | "reconciled", cleaned: string[], deadPid: int | null, reason: string }
+type DaemonRecordsReconcile = { state: "live" | "clean" | "reconciled", cleaned: string[], deadPid: int | null }
 
 function there(path: string): bool uses files {
   try {
@@ -10,25 +10,25 @@ function there(path: string): bool uses files {
 }
 
 function reconcileDaemonRecords(): DaemonRecordsReconcile uses files, shell, network, clock, random, screen {
-  const supPath = controlSocket.daemonStatePath()
+  const supPath = daemonHome.daemonStatePath()
   const lockPath = controlSocket.daemonLockPath()
   const keyPath = controlSocket.controlKeyPath()
-  const sup = controlSocket.readDaemonState()
+  const sup = daemonHome.readDaemonState()
   if (sup != null && planeRecords.recordedDaemonLives(sup)) {
-    return { state: "live", cleaned: [], deadPid: null, reason: `daemon pid ${sup.pid} alive` }
+    return { state: "live", cleaned: [], deadPid: null }
   }
   const lockHolder = planeRecords.lockHeldByLivePidSync()
   if (lockHolder != null) {
-    return { state: "live", cleaned: [], deadPid: null, reason: `daemon.lock held by live pid ${lockHolder}` }
+    return { state: "live", cleaned: [], deadPid: null }
   }
   const supExists = there(supPath)
   const lockExists = there(lockPath)
   const keyExists = there(keyPath)
   if (!supExists && !lockExists && !keyExists) {
-    return { state: "clean", cleaned: [], deadPid: null, reason: "no daemon records on disk" }
+    return { state: "clean", cleaned: [], deadPid: null }
   }
   if (controlSocket.daemonControlRpc(controlSocket.request("ping"), { timeoutMs: 900 }).ok) {
-    return { state: "live", cleaned: [], deadPid: null, reason: "control socket answered ping" }
+    return { state: "live", cleaned: [], deadPid: null }
   }
   let cleaned: string[] = []
   if (supExists) {
@@ -46,5 +46,5 @@ function reconcileDaemonRecords(): DaemonRecordsReconcile uses files, shell, net
   const deadPid = sup?.pid
   const reason = deadPid == null ? "no live daemon and control socket silent" : shell.alive(deadPid) ? `daemon pid ${deadPid} belongs to another process now and control socket silent` : `daemon pid ${deadPid} not running and control socket silent`
   debugLog.logForDebugging(`[daemon-records] reconciled stale daemon records (${reason}): removed ${cleaned.join(", ")}`, "debug")
-  return { state: "reconciled", cleaned, deadPid, reason }
+  return { state: "reconciled", cleaned, deadPid }
 }

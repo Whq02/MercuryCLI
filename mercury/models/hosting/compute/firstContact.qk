@@ -12,7 +12,7 @@ function hostKeySavedWords(saved: HostKeySaved): string {
 }
 
 function knownHosts(): string uses files, shell {
-  return hostStore.joined(hostStore.hostDirectory(), "known_hosts")
+  return filesPath.join(hostStore.hostDirectory(), "known_hosts")
 }
 
 function savedKey(name: string): string | null uses files, shell {
@@ -64,7 +64,7 @@ function hostKeyChangedWords(label: string, said: string, nothing: string): stri
   const kept = keptAt == null ? knownHosts() : (regex.group(keptAt, said, 1) ?? "").trim()
   const nameAt = regex.find(KEY_HOST, said, 0)
   const name = nameAt == null ? null : regex.group(nameAt, said, 1)
-  const forget = name == null ? `remove its line from ${kept}` : `forget its old key with ssh-keygen -R ${boxExecution.shQuote(name)} -f ${boxExecution.shQuote(kept)}`
+  const forget = name == null ? `remove its line from ${kept}` : `forget its old key with ssh-keygen -R ${shellQuoting.posixSingleQuote(name)} -f ${shellQuoting.posixSingleQuote(kept)}`
   return `${label}${itemGap.GAP}its host key has changed${sent == null ? "" : `${itemGap.GAP}it now sends ${regex.group(sent, said, 1) ?? ""} ${regex.group(sent, said, 2) ?? ""}`}${itemGap.GAP}${nothing}\nIf you rebuilt the machine, that is why: ${forget} and start again. If you did not, something may sit between this computer and it.`
 }
 
@@ -75,14 +75,14 @@ function testIt(target: hostSsh.SshTarget): string {
   const key = target.key ?? ""
   const port = target.port ?? 0
   const user = target.user ?? ""
-  return `Test it: ssh${key != "" ? ` -i ${boxExecution.shQuote(key)}` : ""}${port != 0 ? ` -p ${port}` : ""} ${user != "" ? `${user}@` : ""}${target.host} true`
+  return `Test it: ssh${key != "" ? ` -i ${shellQuoting.posixSingleQuote(key)}` : ""}${port != 0 ? ` -p ${port}` : ""} ${user != "" ? `${user}@` : ""}${target.host} true`
 }
 
-function reachBox(label: string, target: hostSsh.SshTarget, stopped: () => bool): HostKeySaved | null uses files, shell, clock fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+function reachBox(lease: string | null, label: string, target: hostSsh.SshTarget, stopped: () => bool): HostKeySaved | null uses files, shell, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
   const watch = watchHostKey(target) catch (e: hostStore.HostFailed) {
     fail computeTransport.ComputeFailed { message: e.message }
   }
-  const probe = computeTransport.reach(target, "true", stopped)
+  const probe = (lease != null ? machineLine.reached(lease, target, stopped) : null) ?? computeTransport.reach(target, "true", stopped)
   if (probe.code == 0) {
     return savedAfter(watch)
   }

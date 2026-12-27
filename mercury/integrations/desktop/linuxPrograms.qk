@@ -1,0 +1,98 @@
+type Program = { id: string, names: string[], kind: string[], keys: string[], command: string }
+
+const SECTION = "[Desktop Entry]"
+const FIELD_CODES = regex.compile("%[a-zA-Z]", "g")
+const ASSIGNED = regex.compile("^[A-Za-z_][A-Za-z0-9_]*=", "")
+const LINE_ESCAPES = regex.compile("\\\\\\\\", "g")
+const NO_FRONT = "_TIME1"
+const START_MS = 5000
+
+function folders(): string[] uses shell {
+  const own = shell.env("XDG_DATA_HOME") ?? `${shell.env("HOME") ?? ""}/.local/share`
+  const shared = (shell.env("XDG_DATA_DIRS") ?? "").split(":").filter(each => each != "")
+  const all = [own, ...shared, "/usr/local/share", "/usr/share", "/var/lib/snapd/desktop", `${own}/flatpak/exports/share`, "/var/lib/flatpak/exports/share"]
+  return [...new Set(all.map(each => `${each}/applications`))]
+}
+
+function entryOf(path: string): Map<string, string> uses files {
+  let held: Map<string, string> = new Map()
+  const text = files.read(path) catch { return held }
+  let inside = false
+  for (const line of text.split("\n")) {
+    if (line.startsWith("[")) {
+      inside = line.trim() == SECTION
+      continue
+    }
+    const cut = line.indexOf("=")
+    const key = line.slice(0, max(cut, 0)).trim()
+    if (!inside || cut < 1 || held.has(key)) {
+      continue
+    }
+    held.set(key, line.slice(cut + 1).trim())
+  }
+  return held
+}
+
+function programOf(command: string): string {
+  const words = command.replaceAll("\"", "").split(" ").filter(word => word != "" && word != "env" && !regex.test(ASSIGNED, word))
+  return words.length == 0 ? "" : words[0].slice(words[0].lastIndexOf("/") + 1)
+}
+
+function program(path: string, id: string, tongues: string[]): Program | null uses files {
+  const held = entryOf(path)
+  const command = held.get("Exec") ?? ""
+  if (held.get("Type") != "Application" || command == "" || ["NoDisplay", "Hidden", "Terminal"].some(key => held.get(key) == "true")) {
+    return null
+  }
+  const said = (key: string): string[] => [...tongues.map(tongue => held.get(`${key}[${tongue}]`) ?? ""), held.get(key) ?? ""].filter(name => name != "")
+  const windows = held.get("StartupWMClass")
+  const keys = windows != null ? [windows, id] : [id, id.slice(id.lastIndexOf(".") + 1), id.slice(id.lastIndexOf("_") + 1), programOf(command)]
+  return { id, names: said("Name"), kind: said("GenericName"), keys: keys.map(desktopNames.plain), command }
+}
+
+function installed(): Program[] uses files, shell {
+  const tongue = (shell.env("LC_ALL") ?? shell.env("LC_MESSAGES") ?? shell.env("LANG") ?? "").split(".")[0]
+  const tongues = tongue.length < 2 ? [] : [tongue, tongue.split("_")[0]]
+  let seen: Map<string, Program | null> = new Map()
+  for (const folder of folders()) {
+    const entries = files.list(folder) catch { continue }
+    for (const name of entries.map(each => each.name).filter(each => each.endsWith(".desktop"))) {
+      const id = name.slice(0, name.length - ".desktop".length)
+      if (!seen.has(id)) {
+        seen.set(id, program(`${folder}/${name}`, id, tongues))
+      }
+    }
+  }
+  return seen.values().filter(each => each != null)
+}
+
+function named(wanted: string): Program[] uses files, shell {
+  const asked = desktopNames.plain(wanted)
+  if (asked == "") {
+    return []
+  }
+  const all = installed()
+  const exact = all.filter(each => each.names.some(name => desktopNames.plain(name) == asked))
+  if (exact.length > 0) {
+    return exact
+  }
+  const keyed = all.filter(each => each.keys.includes(asked))
+  if (keyed.length > 0) {
+    return keyed
+  }
+  const words = ` ${wanted.toLowerCase()} `
+  const near = all.filter(each => [...each.names, ...each.kind].some(name => ` ${name.toLowerCase()} `.includes(words)))
+  return near.length == 1 ? near : []
+}
+
+function appOf(found: Program): nativeHost.HostApp {
+  return { identity: found.id, name: found.names[0] ?? found.id, pid: null, title: null, bounds: null, windowId: null, tty: null, bundlePath: null }
+}
+
+function start(found: Program): bool uses files, shell, clock {
+  let env = envStamps.scrubSessionEnvStamps(subprocessEnv.subprocessEnv("window", true)).env
+  env.set("DESKTOP_STARTUP_ID", `mercury-${shell.self()}-${clock.now()}${NO_FRONT}`)
+  const command = regex.replace(LINE_ESCAPES, regex.replace(FIELD_CODES, found.command.replaceAll("%%", "\u{0}"), "").replaceAll("\u{0}", "%"), "\\")
+  const done = shell.run(`setsid -f ${shellQuote.quote(["/bin/sh", "-c", `exec ${command}`])} </dev/null >/dev/null 2>&1`, { env, timeout: START_MS }) catch { return false }
+  return done.code == 0
+}

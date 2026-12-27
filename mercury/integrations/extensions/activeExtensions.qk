@@ -2,7 +2,6 @@ type ActiveExtension = {
   entry: extensionRoster.RosterEntry,
   manifest: json.Value,
   root: string,
-  health: extensionHealth.Health,
   resolution: extensionContributions.Resolution,
   switches: Map<string, json.Value>,
   options: Map<string, json.Value>,
@@ -26,7 +25,7 @@ function activated(entry: extensionRoster.RosterEntry, computed: extensionHealth
   }
   const record = entry.record
   const switches = (record == null ? null : extensionRecords.sub(record, "switches")) ?? extensionRecords.defaultSwitches()
-  return { entry, manifest: entry.manifest, root, health: computed.health, resolution, switches, options }
+  return { entry, manifest: entry.manifest, root, resolution, switches, options }
 }
 
 function computeActiveSet(cwd: string): ActiveSet uses files, shell, clock, random, secrets {
@@ -82,7 +81,7 @@ door function publishActiveSet(next: ActiveSet | null) {
 
 function activeFor(kind: string): ActiveExtension[] {
   const kept = held()
-  return kept == null ? [] : kept.active.filter(ext => extensionRecords.flag(ext.switches, kind) && sessionKitPin.processKitExtensionOn(wirecore.text(ext.manifest, "name")))
+  return kept == null ? [] : kept.active.filter(ext => jsonvalue.isTrue(ext.switches.get(kind)) && sessionKitPin.processKitExtensionOn(wirecore.text(ext.manifest, "name")))
 }
 
 function onlyIn(kit: sessionKit.SessionKitV1, kind: string): ActiveExtension[] uses files, shell, secrets {
@@ -92,7 +91,7 @@ function onlyIn(kit: sessionKit.SessionKitV1, kind: string): ActiveExtension[] u
       continue
     }
     const ext = activated(entry, extensionHealth.computeHealth(entry), new Map())
-    if (ext == null || !extensionRecords.flag(ext.switches, kind)) {
+    if (ext == null || !jsonvalue.isTrue(ext.switches.get(kind))) {
       continue
     }
     out.push(ext)

@@ -1,0 +1,115 @@
+type Commands = { tree: desktopDriver.DesktopTree, indices: int[], elsewhere: bool }
+
+const COMMAND_ROLE = "AXMenuItem"
+const APART = regex.compile("\\s*(?:>|\\u2192|\\u25b8)\\s*", "")
+const DOTS = regex.compile("(?:\\u2026|\\.{3})$", "")
+const COMMANDS_SHOWN = 8
+
+function plain(title: string): string {
+  return regex.replace(DOTS, fastRoad.normalized(title), "").trim()
+}
+
+function pathIn(name: string | null): string[] {
+  return regex.split(APART, name ?? "").map(plain).filter(part => part != "")
+}
+
+function isCommand(target: fastRoad.ElementTarget): bool {
+  const role = target.role
+  return role == null ? pathIn(target.name).length > 1 : roleWords.fit(COMMAND_ROLE, roleWords.plain(role)) != roleWords.NONE
+}
+
+function menusOver(tree: desktopDriver.DesktopTree, index: int): string[] {
+  let over: string[] = []
+  let depth = tree.elements[index].depth
+  for (let at = index - 1; at >= 0 && depth > 1; at -= 1) {
+    const each = tree.elements[at]
+    if (each.depth >= depth) {
+      continue
+    }
+    depth = each.depth
+    if (each.role.startsWith("AXMenuBarItem") || each.role.startsWith(COMMAND_ROLE)) {
+      over = [each.title ?? "", ...over]
+    }
+  }
+  return over
+}
+
+function holdsMenu(tree: desktopDriver.DesktopTree, index: int): bool {
+  return index + 1 < tree.elements.length && tree.elements[index + 1].depth > tree.elements[index].depth
+}
+
+function under(over: string[], menus: string[]): bool {
+  let left = menus
+  for (const menu of over) {
+    if (left.length > 0 && plain(menu) == left[0]) {
+      left = left.slice(1)
+    }
+  }
+  return left.length == 0
+}
+
+function commandsOf(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, target: fastRoad.ElementTarget): Commands | null uses files, shell, clock, screen {
+  const path = target.text == null ? pathIn(target.name) : []
+  const near = commandsIn(driver, app, target, path)
+  return near == null || near.indices.length > 0 || path.length < 2 ? near : commandsIn(driver, app, target, [])
+}
+
+function commandsIn(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, target: fastRoad.ElementTarget, path: string[]): Commands | null uses files, shell, clock, screen {
+  const read = driver.commands
+  if (read == null || (target.role != null && !isCommand(target)) || (target.name == null && target.text == null)) {
+    return null
+  }
+  const answer = read(app, path)
+  if (answer.state != "ok") {
+    return null
+  }
+  const tree = answer.value
+  const names = pathIn(target.name)
+  const text = plain(target.text ?? "")
+  const whole = target.role == null && text != ""
+  let indices: int[] = []
+  let elsewhere: int[] = []
+  for (let index = 0; index < tree.elements.length; index += 1) {
+    const title = plain(tree.elements[index].title ?? "")
+    if (tree.elements[index].command != true || title == "" || (whole ? title != text : !title.includes(text)) || holdsMenu(tree, index)) {
+      continue
+    }
+    if (names.length > 0 && title != names[names.length - 1]) {
+      continue
+    }
+    if (under(menusOver(tree, index), names.slice(0, max(0, names.length - 1)))) {
+      indices.push(index)
+    } else {
+      elsewhere.push(index)
+    }
+  }
+  return { tree, indices: indices.length > 0 ? indices : elsewhere, elsewhere: indices.length == 0 }
+}
+
+function pathOf(tree: desktopDriver.DesktopTree, index: int): string {
+  return [...menusOver(tree, index), tree.elements[index].title ?? ""].join(" > ")
+}
+
+function commandWords(found: Commands): string {
+  return found.indices.slice(0, COMMANDS_SHOWN).map(index => json.stringify(pathOf(found.tree, index))).join(", ")
+}
+
+function aim(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, mut plan: computerPlan.ActPlan, refusal: computerResult.Words): computerResult.Words | null uses files, shell, clock, screen {
+  const target = input.target
+  if (target == null || !plan.missing || input.action != "click" || (target.name == null && target.text == null)) {
+    return refusal
+  }
+  const found = commandsOf(driver, front, target)
+  if (found == null || found.indices.length == 0) {
+    return found != null && found.tree.truncated ? computerResult.join([refusal, computerResultWords.MENUS_CUT], "\n") : refusal
+  }
+  plan.missing = false
+  const nth = target.nth
+  const at = nth ?? (found.indices.length == 1 ? 1 : 0)
+  if (found.elsewhere || at < 1 || at > found.indices.length) {
+    return resultText.format(found.elsewhere ? computerResultWords.COMMANDS_ELSEWHERE : computerResultWords.COMMANDS, [["target", metaComputer.targetWords(target)], ["count", `${found.indices.length}`], ["commands", commandWords(found)]])
+  }
+  plan.element = screenMap.rowOf(found.tree, found.indices[at - 1])
+  plan.point = null
+  return null
+}

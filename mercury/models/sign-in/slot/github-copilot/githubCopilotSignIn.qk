@@ -118,7 +118,7 @@ function consent(run: slotSignIn.Run, api: string, token: string, surface: strin
   for (let at = 0; at < asking.length; at += CONSENT_BATCH) {
     for (const id of asking.slice(at, at + CONSENT_BATCH)) {
       try {
-        slotIo.fetch(run, "POST", `${api}/models/${webUrl.encodeURIComponent(id)}/policy`, headers, "{\"state\":\"enabled\"}")
+        slotIo.fetch(run, "POST", `${api}/models/${percent.component(id)}/policy`, headers, "{\"state\":\"enabled\"}")
       } catch (e: slotSignIn.Failed) {
       }
     }
@@ -152,17 +152,16 @@ function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network
   return { accessToken: token, who: who != "" ? who : null, fields }
 }
 
-function responses(model: string): bool {
-  return slotPins.GITHUB_COPILOT_RESPONSES.value.some(prefix => model.startsWith(prefix))
-}
-
-function count(value: json.Value): int {
-  return value != null && value.kind == "int" && value.int > 0 ? value.int : 0
+function dialectOf(model: string, served: string[]): "chat-completions" | "responses" | "messages" {
+  if (served.includes("/responses") || (served.length == 0 && slotPins.GITHUB_COPILOT_RESPONSES.value.some(prefix => model.startsWith(prefix)))) {
+    return "responses"
+  }
+  return served.includes("/v1/messages") || (served.length == 0 && model.startsWith("claude-")) ? "messages" : "chat-completions"
 }
 
 function tierMax(tier: json.Value): int {
-  const prompt = count(wirecore.at(tier, "max_prompt_tokens"))
-  return prompt > 0 ? prompt : count(wirecore.at(tier, "context_max"))
+  const prompt = jsonvalue.positive(wirecore.at(tier, "max_prompt_tokens")) ?? 0
+  return prompt > 0 ? prompt : jsonvalue.positive(wirecore.at(tier, "context_max")) ?? 0
 }
 
 function firstOf(values: int[]): int {
@@ -178,35 +177,38 @@ function modelOf(row: json.Value): slotSignIn.SignInModel | null {
   const id = wirecore.text(row, "id")
   const capabilities = wirecore.at(row, "capabilities")
   const kind = wirecore.at(capabilities, "type")
-  if (wirecore.text(wirecore.at(row, "policy"), "state") == "disabled" || (kind != null && kind.kind == "string" && kind.string != "chat") || slotPins.GITHUB_COPILOT_MESSAGES.value.some(prefix => id.startsWith(prefix))) {
+  if (wirecore.text(wirecore.at(row, "policy"), "state") == "disabled" || (kind != null && kind.kind == "string" && kind.string != "chat")) {
     return null
   }
   const limits = wirecore.at(capabilities, "limits")
   const supports = wirecore.at(capabilities, "supports")
   const prices = wirecore.at(wirecore.at(row, "billing"), "token_prices")
   const defaultTier = tierMax(wirecore.at(prices, "long_context")) > 0 ? tierMax(wirecore.at(prices, "default")) : 0
-  const ceilings = [firstOf([count(wirecore.at(limits, "max_context_window_tokens")), count(wirecore.at(row, "context_length"))]), count(wirecore.at(limits, "max_prompt_tokens")), defaultTier].filter(value => value > 0)
+  const ceilings = [firstOf([jsonvalue.positive(wirecore.at(limits, "max_context_window_tokens")) ?? 0, jsonvalue.positive(wirecore.at(row, "context_length")) ?? 0]), jsonvalue.positive(wirecore.at(limits, "max_prompt_tokens")) ?? 0, defaultTier].filter(value => value > 0)
   let contextWindow = 0
   for (const ceiling of ceilings) {
     contextWindow = contextWindow == 0 ? ceiling : min(contextWindow, ceiling)
   }
-  const reply = firstOf([count(wirecore.at(limits, "max_output_tokens")), count(wirecore.at(row, "max_completion_tokens")), count(wirecore.at(limits, "max_non_streaming_output_tokens"))])
+  const reply = firstOf([jsonvalue.positive(wirecore.at(limits, "max_output_tokens")) ?? 0, jsonvalue.positive(wirecore.at(row, "max_completion_tokens")) ?? 0, jsonvalue.positive(wirecore.at(limits, "max_non_streaming_output_tokens")) ?? 0])
   const vision = wirecore.at(supports, "vision")
-  let efforts: string[] = []
-  if (responses(id)) {
-    for (const word of wirecore.list(supports, "reasoning_effort")) {
-      if (word == null || word.kind != "string") {
-        continue
-      }
-      efforts.push(word.string)
-    }
-  }
+  const pictures = wirecore.at(limits, "vision")
+  const most = jsonvalue.positive(wirecore.at(pictures, "max_prompt_images")) ?? 0
+  const bytes = jsonvalue.positive(wirecore.at(pictures, "max_prompt_image_size")) ?? 0
+  const formats = wirecore.texts(pictures, "supported_media_types")
+  const efforts = wirecore.texts(supports, "reasoning_effort")
+  const search = wirecore.at(supports, "tool_search")
+  const dialect = dialectOf(id, wirecore.texts(row, "supported_endpoints"))
   return {
     id,
     contextWindow: contextWindow > 0 ? contextWindow : null,
     maxOutputTokens: reply > 0 ? (contextWindow > 0 ? min(reply, contextWindow) : reply) : null,
     images: vision != null && vision.kind == "bool" ? vision.bool : null,
-    efforts: efforts.length > 0 ? efforts : null
+    maxImages: most > 0 ? most : null,
+    maxImageBytes: bytes > 0 ? bytes : null,
+    imageFormats: formats.length > 0 ? formats : null,
+    efforts: efforts.length > 0 ? efforts : null,
+    dialect,
+    takes: dialect == "chat-completions" ? (id.startsWith("gemini-") ? "opaque+google" : "opaque") : dialect == "messages" && search != null && search.kind == "bool" && search.bool ? "search" : null
   }
 }
 
@@ -234,25 +236,19 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     dialect: "chat-completions",
     headers,
     models: slotPins.GITHUB_COPILOT.models,
-    liveList: true,
-    skip: ["^gemini-"]
+    liveList: true
   }
 }
 
 function route(_login: slotSignIn.Login, model: string): slotSignIn.Route | null {
-  return responses(model) ? { dialect: "responses" } : null
-}
-
-function said(row: json.Value, key: string): string {
-  const value = wirecore.at(row, key)
-  return value != null && value.kind == "string" ? value.string : ""
+  return { dialect: dialectOf(model, []) }
 }
 
 function initiatorOf(rows: json.Value[]): string {
   let answered = -1
   for (let i = 0; i < rows.length; i += 1) {
-    const role = said(rows[i], "role")
-    const kind = said(rows[i], "type")
+    const role = wirecore.text(rows[i], "role")
+    const kind = wirecore.text(rows[i], "type")
     if (role == "assistant" || kind == "function_call" || kind == "reasoning") {
       answered = i
     }
@@ -261,7 +257,7 @@ function initiatorOf(rows: json.Value[]): string {
   if (rows.length > 0 && since.length == 0) {
     return "agent"
   }
-  return since.some(row => said(row, "role") == "tool" || said(row, "type") == "function_call_output") ? "agent" : "user"
+  return since.some(row => wirecore.text(row, "role") == "tool" || wirecore.text(row, "type") == "function_call_output" || wirecore.list(row, "content").some(part => wirecore.text(part, "type") == "tool_result")) ? "agent" : "user"
 }
 
 function carriesImage(value: json.Value): bool {
@@ -271,11 +267,11 @@ function carriesImage(value: json.Value): bool {
   if (value == null || value.kind != "map") {
     return false
   }
-  const kind = said(value, "type")
-  return kind == "image_url" || kind == "input_image" || value.map.values().some(item => carriesImage(item))
+  const kind = wirecore.text(value, "type")
+  return kind == "image" || kind == "image_url" || kind == "input_image" || value.map.values().some(item => carriesImage(item))
 }
 
-function shape(_login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped {
+function shape(_login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped uses random {
   const body = sent.body
   let headers: Map<string, string> = new Map()
   const parsed = json.parse(body) catch {
@@ -290,6 +286,9 @@ function shape(_login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shap
   const initiator = initiatorOf(rows)
   headers.set("x-initiator", initiator)
   headers.set("x-interaction-type", `conversation-${initiator}`)
+  if (sent.url.endsWith("/v1/messages")) {
+    headers.set("x-client-session-id", processState.getSessionId())
+  }
   if (carriesImage({ kind: "list", list: rows })) {
     headers.set("copilot-vision-request", "true")
   }

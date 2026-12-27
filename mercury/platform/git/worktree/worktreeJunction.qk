@@ -1,0 +1,57 @@
+const GENERIC_WRITE = 0x40000000
+const OPEN_EXISTING = 3
+const OPEN_REPARSE_FOLDER = 0x02200000
+const FSCTL_SET_REPARSE_POINT = 0x900a4
+const MOUNT_POINT = 0xa0000003
+const MAX_REPARSE_DATA = 16384
+
+door function point(source: string, target: string): bool uses shell fails system.Missing {
+  const open = windowsJobs.fn(windowsJobs.KERNEL32, "CreateFileW")
+  const control = windowsJobs.fn(windowsJobs.KERNEL32, "DeviceIoControl")
+  const close = windowsJobs.fn(windowsJobs.KERNEL32, "CloseHandle")
+  const path = windowsJobs.wide(`\\\\?\\${target}`)
+  const handle = system.call(open, "ppppppp>p", [path.at, GENERIC_WRITE, 7, 0, OPEN_EXISTING, OPEN_REPARSE_FOLDER, 0])
+  system.release(path.at)
+  if (handle == -1) {
+    return false
+  }
+  const prefix = "\\??\\"
+  const name = windowsJobs.wide(`${prefix}${source}`)
+  const substitute = name.units * 2
+  const display = substitute - prefix.length * 2
+  const size = 16 + substitute + 2 + display + 2
+  let made = false
+  if (size <= MAX_REPARSE_DATA) {
+    const data = system.memory(size + 4)
+    system.setWord(data, 4, MOUNT_POINT)
+    system.setWord(data + 4, 2, size - 8)
+    system.setWord(data + 10, 2, substitute)
+    system.setWord(data + 12, 2, substitute + 2)
+    system.setWord(data + 14, 2, display)
+    system.write(data + 16, system.read(name.at, substitute))
+    system.write(data + 16 + substitute + 2, system.read(name.at + prefix.length * 2, display))
+    made = system.call(control, "pppppppp>i", [handle, FSCTL_SET_REPARSE_POINT, data, size, 0, 0, data + size, 0]) != 0
+    system.release(data)
+  }
+  system.release(name.at)
+  system.call(close, "p>i", [handle])
+  return made
+}
+
+function make(source: string, target: string): bool uses files, shell {
+  if (files.system() != "windows" || source.slice(1, 3) != ":\\" || target.slice(1, 3) != ":\\") {
+    return false
+  }
+  files.mkdir(target) catch {
+    return false
+  }
+  const made = point(source, target) catch (e: system.Missing) {
+    false
+  }
+  if (!made) {
+    files.remove(target) catch {
+      return false
+    }
+  }
+  return made
+}

@@ -1,8 +1,331 @@
-function answered(method: string, requestId: string): string uses files, shell {
-  if (method == "elicitation/create") {
-    return protocolClient.result(requestId, "{\"action\":\"cancel\"}")
+const ELICIT = "elicitation/create"
+const QUESTIONS_ON_A_CARD = 4
+const MOST_WORDS = 1000
+const CHIP_CHARS = 12
+const DECLINE = "Decline"
+const NOTHING = "No answer"
+const YES = "Yes"
+const NO = "No"
+const OPEN = "Open the page"
+const OPEN_AGAIN = "Open the page again"
+const CONTINUE = "Continue"
+const SPACES = regex.compile("\\s+", "g")
+const WHOLE = regex.compile("^[-+]?\\d+$", "")
+const NUMBER = regex.compile("^[-+]?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?$", "")
+const EMAIL = regex.compile("^[^\\s@]+@[^\\s@]+$", "")
+const LINK = regex.compile("^[A-Za-z][A-Za-z0-9+.-]*:\\S+$", "")
+const DAY = regex.compile("^\\d{4}-\\d{2}-\\d{2}$", "")
+const MOMENT = regex.compile("^\\d{4}-\\d{2}-\\d{2}[Tt ]\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:[Zz]|[-+]\\d{2}:\\d{2})$", "")
+const PAGE = regex.compile("^https?://[^\\s\\x00-\\x1f\\x7f]+$", "i")
+
+failure Unanswered { ms: int }
+
+type Choice = { label: string, value: json.Value }
+
+type Kind = "text" | "number" | "integer" | "one" | "many"
+
+type Field = { name: string, title: string, about: string, kind: Kind, choices: Choice[], presets: string[], required: bool, schema: json.Value }
+
+type Taken = { value: json.Value, empty: bool, wrong: string }
+
+function action(name: string): json.Value {
+  return { kind: "map", map: { action: jsonvalue.text(name) } }
+}
+
+function heard(server: string, key: string, message: json.Value): string | null uses files, shell, screen, network, clock, random, secrets {
+  const method = wirecore.text(message, "method")
+  const id = json.stringify(wirecore.at(message, "id"))
+  if (method != ELICIT) {
+    return protocolClient.answerServerRequest(method, id)
   }
-  return protocolClient.answerServerRequest(method, requestId)
+  const question = { id, params: wirecore.at(message, "params"), gone: false }
+  const asked = mcpProgress.asked(server, key, question, !runtimePosture.isUnattendedRun())
+  if (asked == null) {
+    return protocolClient.result(id, json.stringify(action("cancel")))
+  }
+  if (asked.first) {
+    begun(server, asked, question)
+  }
+  return null
+}
+
+door function begun(server: string, asked: mcpProgress.Asked, question: mcpProgress.Question) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn answered(server, asked.key, asked.person, question))
+}
+
+function answered(server: string, key: string, person: tool.Use, first: mcpProgress.Question): int uses files, shell, screen, network, clock, random, secrets {
+  let question: mcpProgress.Question | null = first
+  while (question != null) {
+    const { id, params } = question
+    const said = answer(server, params, person, [])
+    const { stood, next } = mcpProgress.answered(key, id)
+    const conn = mcpClient.connection(server)
+    if (stood && conn != null) {
+      mcpClient.exchange(conn, protocolClient.result(id, json.stringify(said)), "", 30000, null)
+    }
+    question = next
+  }
+  return 0
+}
+
+function takenBack(server: string, params: json.Value) {
+  const call = mcpProgress.takenBack(server, json.stringify(wirecore.at(params, "requestId")))
+  if (call != "") {
+    toolExecution.free(call, toolExecution.UNDECIDED)
+  }
+}
+
+function answer(server: string, params: json.Value, person: tool.Use, opened: string[]): json.Value uses files, shell, screen, network, clock, random, secrets {
+  try {
+    return wirecore.text(params, "mode") == "url" ? action(pageAnswer(server, params, person, opened)) : formAnswer(server, params, person)
+  } catch (e: Unanswered) {
+    mcpProgress.nobodyAnswered(person.id, e.ms)
+    return action("cancel")
+  }
+}
+
+function answerTo(server: string, method: string, params: json.Value, person: tool.Use | null, opened: string[]): json.Value uses files, shell, screen, network, clock, random, secrets fails mcpClient.Failed {
+  if (method == "roots/list") {
+    return wirecore.parse(protocolClient.rootsList())
+  }
+  if (method != ELICIT) {
+    fail mcpClient.Failed { message: prompts.mcpAsksUnknown(server, method) }
+  }
+  if (person == null) {
+    return action("cancel")
+  }
+  if (runtimePosture.isUnattendedRun()) {
+    mcpProgress.nobodyAnswered(person.id, 0)
+  }
+  return mcpProgress.leftAlone(person.id) ? action("cancel") : answer(server, params, person, opened)
+}
+
+function plain(text: string): string {
+  return utf8.clip(unicodeSanitization.withoutHidden(text).trim(), MOST_WORDS)
+}
+
+function label(text: string): string {
+  return regex.replace(SPACES, plain(text), " ")
+}
+
+function chip(text: string): string {
+  return utf8.clip(text, CHIP_CHARS)
+}
+
+function pageAnswer(server: string, params: json.Value, person: tool.Use, opened: string[]): string uses files, shell, screen, network, clock, random, secrets fails Unanswered {
+  const url = wirecore.text(params, "url")
+  const message = plain(wirecore.text(params, "message"))
+  if (!regex.test(PAGE, url) || unicodeSanitization.withoutHidden(url) != url || toolPolicy.getMaxExposedRiskForServer(server) == "low") {
+    return "decline"
+  }
+  const host = mcpUtils.urlTarget(url)[0]
+  const again = opened.includes(url)
+  const options: interviewController.AskedOption[] = [...(again ? [{ label: CONTINUE, description: "You are done on the page" }] : []), { label: again ? OPEN_AGAIN : OPEN, description: host }, { label: DECLINE, description: "" }]
+  const said = put([{ id: "page", question: `${server} asks: ${message}\n${url}`, header: chip(server), options }], person)?.get("page")
+  if (said == null || said == DECLINE) {
+    return said == null ? "cancel" : "decline"
+  }
+  if (said == CONTINUE) {
+    return "accept"
+  }
+  if (said != OPEN && said != OPEN_AGAIN) {
+    return "cancel"
+  }
+  hostBrowser.openBrowser(url)
+  return "accept"
+}
+
+function formAnswer(server: string, params: json.Value, person: tool.Use): json.Value uses files, shell, screen, network, clock, random, secrets fails Unanswered {
+  const lead = `${server} asks: ${plain(wirecore.text(params, "message"))}`
+  const fields = fieldsOf(wirecore.at(params, "requestedSchema"))
+  if (fields.length == 0) {
+    const said = put([{ id: "yes", question: lead, header: chip(server), options: [{ label: YES, description: "" }, { label: NO, description: "" }] }], person)?.get("yes")
+    return said == YES ? { kind: "map", map: { action: jsonvalue.text("accept"), content: { kind: "map", map: new Map() } } } : action(said == NO ? "decline" : "cancel")
+  }
+  let content: Map<string, json.Value> = new Map()
+  let wrongs: Map<string, string> = new Map()
+  let left = fields
+  while (left.length > 0) {
+    const asked = left.slice(0, QUESTIONS_ON_A_CARD)
+    const card = asked.map((field, at) => questionOf(field, at == 0 ? lead : "", wrongs.get(field.name) ?? "", at == 0, fields.length == 1 ? server : field.title))
+    const said = put(card, person)
+    if (said == null) {
+      return action("cancel")
+    }
+    let again: Field[] = []
+    for (let at = 0; at < asked.length; at += 1) {
+      const field = asked[at]
+      const words = said.get(field.name) ?? ""
+      const own = card[at].options.some(option => option.label == words) && !field.choices.some(choice => choice.label == words) && !field.presets.includes(words)
+      if (own && words == DECLINE) {
+        return action("decline")
+      }
+      const taken = takenBy(field, own ? "" : words)
+      if (taken.wrong != "") {
+        wrongs.set(field.name, taken.wrong)
+        again.push(field)
+      } else if (!taken.empty) {
+        content.set(field.name, taken.value)
+      }
+    }
+    left = again.concat(left.slice(asked.length))
+  }
+  return { kind: "map", map: { action: jsonvalue.text("accept"), content: { kind: "map", map: content } } }
+}
+
+function put(questions: interviewController.AskedQuestion[], person: tool.Use): Map<string, string> | null uses files, shell, screen, network, clock, random, secrets fails Unanswered {
+  const given = wirecore.parse(json.stringify({ questions }))
+  const began = clock.awake()
+  const decided = toolExecution.canUseTool(AskUserQuestionTool.TOOL, given, person, null, mcpLimits.mcpCallIdleLimitMs())
+  if (decided.unanswered == true) {
+    fail Unanswered { ms: clock.awake() - began }
+  }
+  const back = decided.updatedInput ?? null
+  if (decided.behavior != "allow" || !["", "answers-submitted"].includes(wirecore.text(wirecore.at(back, "outcome"), "kind"))) {
+    return null
+  }
+  const answers = wirecore.at(back, "answers")
+  if (answers == null || answers.kind != "map") {
+    return null
+  }
+  let out: Map<string, string> = new Map()
+  for (const asked of questions) {
+    const id = asked.id ?? ""
+    const said = wirecore.text(answers, id)
+    out.set(id, said == "" ? wirecore.text(answers, asked.question) : said)
+  }
+  return out
+}
+
+function questionOf(field: Field, lead: string, wrong: string, declines: bool, header: string): interviewController.AskedQuestion {
+  let options: interviewController.AskedOption[] = field.choices.map(choice => ({ label: choice.label, description: field.presets.includes(choice.label) ? "Default" : "" }))
+  if (field.choices.length == 0) {
+    options = field.presets.map(preset => ({ label: preset, description: "Default" }))
+  }
+  for (const own of field.kind == "many" ? [] : [field.required ? "" : NOTHING, declines && options.length > 0 ? DECLINE : ""]) {
+    if (own != "" && !options.some(option => option.label == own)) {
+      options.push({ label: own, description: "" })
+    }
+  }
+  const about = field.about != "" || wrong != "" ? field.about : field.title != field.name || lead == "" ? field.title : ""
+  const lines = [lead, wrong == "" ? "" : `${field.title}: ${wrong}`, about].filter(line => line != "")
+  return { id: field.name, question: lines.join("\n"), header: chip(header), options, multiSelect: field.kind == "many" }
+}
+
+function fieldsOf(schema: json.Value): Field[] {
+  const properties = wirecore.at(schema, "properties")
+  if (properties == null || properties.kind != "map") {
+    return []
+  }
+  const required = jsonvalue.strings(wirecore.at(schema, "required"))
+  let out: Field[] = []
+  for (const [name, schema] of properties.map) {
+    out.push(fieldOf(name, schema, required.includes(name)))
+  }
+  return out
+}
+
+function fieldOf(name: string, schema: json.Value, required: bool): Field {
+  const type = wirecore.text(schema, "type")
+  const choices = type == "boolean" ? withChoice(withChoice([], YES, wirecore.parse("true")), NO, wirecore.parse("false")) : choicesOf(type == "array" ? wirecore.at(schema, "items") : schema)
+  const preset = wirecore.at(schema, "default")
+  const given = preset != null && preset.kind == "list" ? preset.list : preset == null ? [] : [preset]
+  const usual = choices.filter(choice => given.some(one => one == choice.value))
+  const presets = choices.length > 0 ? usual.map(choice => choice.label) : given.map(wordOf).filter(word => word != "")
+  const title = label(wirecore.text(schema, "title"))
+  const kind: Kind = type == "array" ? "many" : choices.length > 0 ? "one" : type == "number" ? "number" : type == "integer" ? "integer" : "text"
+  const ordered = kind == "one" ? usual.concat(choices.filter(choice => !presets.includes(choice.label))) : choices
+  return { name, title: title == "" ? name : title, about: plain(wirecore.text(schema, "description")), kind, choices: ordered, presets, required, schema }
+}
+
+function wordOf(value: json.Value): string {
+  return value == null ? "" : value.kind == "string" ? label(value.string) : json.stringify(value)
+}
+
+function choicesOf(schema: json.Value): Choice[] {
+  let out: Choice[] = []
+  const names = wirecore.list(schema, "enumNames")
+  const values = wirecore.list(schema, "enum")
+  for (let i = 0; i < values.length; i += 1) {
+    out = withChoice(out, i < names.length ? wordOf(names[i]) : "", values[i])
+  }
+  for (const each of wirecore.list(schema, "oneOf").concat(wirecore.list(schema, "anyOf"))) {
+    out = withChoice(out, label(wirecore.text(each, "title")), wirecore.at(each, "const"))
+  }
+  return out
+}
+
+function withChoice(choices: Choice[], title: string, value: json.Value): Choice[] {
+  const word = wordOf(value)
+  const label = title == "" ? word : choices.some(choice => choice.label == title) ? `${title} (${word})` : title
+  return value == null || choices.some(choice => choice.label == label) ? choices : choices.concat([{ label, value }])
+}
+
+function takenBy(field: Field, words: string): Taken {
+  const said = words.trim() == "" && field.kind == "many" ? field.presets.map(preset => json.stringify(preset)).join(", ") : words.trim()
+  const chosen = field.kind == "many" ? several(said, field.choices) : field.choices.filter(choice => [choice.label.toLowerCase(), wordOf(choice.value).toLowerCase()].includes(said.toLowerCase()))
+  if (chosen.length == 0 && said == "") {
+    return field.required ? wrong("an answer is necessary") : { value: null, empty: true, wrong: "" }
+  }
+  switch (field.kind) {
+    case "one":
+      return chosen.length == 0 ? wrong("select one of these") : taken(chosen[0].value)
+    case "many": {
+      const why = amiss(chosen.length, field.schema, "minItems", "maxItems", "select")
+      return why != "" ? wrong(why) : taken({ kind: "list", list: chosen.map(choice => choice.value) })
+    }
+    case "number":
+    case "integer": {
+      if (!regex.test(field.kind == "integer" ? WHOLE : NUMBER, said)) {
+        return wrong(field.kind == "integer" ? "a whole number is necessary" : "a number is necessary")
+      }
+      const value = wirecore.parse(said.startsWith("+") ? said.slice(1) : said)
+      const low = wirecore.at(field.schema, "minimum")
+      const high = wirecore.at(field.schema, "maximum")
+      if (low != null && amount(value) < amount(low)) {
+        return wrong(`${json.stringify(low)} or more is necessary`)
+      }
+      return high != null && amount(value) > amount(high) ? wrong(`${json.stringify(high)} or less is necessary`) : taken(value)
+    }
+    default: {
+      const format = wirecore.text(field.schema, "format")
+      const why = format == "email" && !regex.test(EMAIL, said) ? "an email address is necessary" : format == "uri" && !regex.test(LINK, said) ? "an address with its scheme is necessary, for example https://…" : format == "date" && !regex.test(DAY, said) ? "a date is necessary: YYYY-MM-DD" : format == "date-time" && !regex.test(MOMENT, said) ? "a date and a time are necessary: YYYY-MM-DDThh:mm:ssZ" : amiss(utf8.count(said), field.schema, "minLength", "maxLength", "characters:")
+      return why != "" ? wrong(why) : taken(jsonvalue.text(said))
+    }
+  }
+}
+
+function several(said: string, choices: Choice[]): Choice[] {
+  const quoted = choices.filter(choice => said.includes(json.stringify(choice.label)))
+  let left = quoted.length == 0 ? said.toLowerCase() : ""
+  let named: string[] = quoted.map(choice => choice.label)
+  while (left != "") {
+    const next = choices.map(choice => choice.label).filter(label => `${left},`.startsWith(`${label.toLowerCase()},`)).sort((a, b) => b.length - a.length).at(0)
+    if (next == null) {
+      return []
+    }
+    named.push(next)
+    left = left.slice(next.toLowerCase().length + 1).trim()
+  }
+  return choices.filter(choice => named.includes(choice.label))
+}
+
+function wrong(why: string): Taken {
+  return { value: null, empty: false, wrong: why }
+}
+
+function taken(value: json.Value): Taken {
+  return { value, empty: false, wrong: "" }
+}
+
+function amiss(count: int, schema: json.Value, least: string, most: string, what: string): string {
+  const low = wirecore.number(schema, least)
+  const high = wirecore.at(schema, most) == null ? count : wirecore.number(schema, most)
+  return count < low ? `${what} ${low} or more` : count > high ? `${what} ${high} or less` : ""
+}
+
+function amount(value: json.Value): float {
+  return parseNumber(json.stringify(value)) ?? 0.0
 }
 
 function urlElicitations(error: json.Value): json.Value[] {

@@ -71,7 +71,7 @@ function sharedFiles(members: ideTransaction.TxContribution[]): string[] uses fi
   for (const member of members) {
     let own: string[] = []
     for (const path of member.paths) {
-      const file = capsule.toPosixSeparators(path)
+      const file = filesPath.posixSeparators(path)
       if (!own.includes(file)) {
         own.push(file)
       }
@@ -100,7 +100,7 @@ function recordFold(root: string, source: ideTransaction.TxContribution, members
   const names = members.map(member => member.lane).join(" + ")
   const command = verification.command ?? "fold"
   if (landed) {
-    effectObserver.observeToolTerminal({ owner, cwd: root, toolName: "Fold", toolUseId: id, input: { lane: verdict.laneId }, ok: true, durationMs: verification.durationMs, effect: { operation: "fold.land", outcome: "succeeded", changedPaths: source.paths, evidence: `${names} at ${verdict.commitSha}`, startedAt: now, completedAt: now } })
+    effectObserver.observeToolTerminal({ owner, cwd: root, toolName: "Fold", toolUseId: id, input: { lane: verdict.laneId }, ok: true, effect: { operation: "fold.land", outcome: "succeeded", changedPaths: source.paths, evidence: `${names} at ${verdict.commitSha}`, startedAt: now, completedAt: now } })
   }
   const shared = sharedFiles(members)
   const problem = `Combined ${names} failed: ${command}\n${verification.outputTail ?? verification.state}\nFiles to take: ${(shared.length > 0 ? shared : source.paths).join(", ")}. Repair and fold ${verdict.laneId} again.`
@@ -152,7 +152,7 @@ function seatWaits(seat: string, words: string) {
 function waitingNoted(ports: foldContracts.FoldPorts, worktreePath: string, waiting: foldContracts.FoldWaiting) {
   const words = foldWaitingWords(waiting)
   if (ports.leases == "lane") {
-    crewWorktreeReminder.noteCrewWorktreeFold(worktreePath, { line: `Fold queued: ${words}.`, words })
+    crewWorktreeReminder.noteCrewWorktreeFold(worktreePath, { line: `Fold queued: ${words}.` })
     return
   }
   const seat = ports.seat
@@ -204,6 +204,9 @@ function foldVerdictLine(verdict: foldContracts.FoldVerdict): string {
   const next = verdict.next
   const stage = verdict.stage
   const reason = verdict.reason
+  if (stage == "uncommitted") {
+    return `Fold landed: the changes of lane ${verdict.laneId} are in the files of ${where}, not committed (${checked}). ${next ?? ""}`
+  }
   if (verdict.status == "landed") {
     return `Fold landed: lane ${verdict.laneId} is on ${where} at ${(verdict.commitSha ?? "").slice(0, 12)} (${stage == null ? "nothing to merge" : stage}; ${checked}).${next != null ? ` ${next}` : ""}`
   }
@@ -217,6 +220,21 @@ function foldVerdictLine(verdict: foldContracts.FoldVerdict): string {
   return `Fold ${verdict.status == "merge_blocked" ? "blocked" : "set aside"} (${reason == null ? "no reason recorded" : reason}; ${checked}).${kept}${named}${next != null ? ` ${next}` : ""}${tail}`
 }
 
+function ontoFiles(lane: FinishedLane, verdict: foldContracts.FoldVerdict, ports: foldContracts.FoldPorts): foldContracts.FoldVerdict uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  const checkout = foldGit.checkoutOfBranch(lane.worktreePath, verdict.target)
+  const put = checkout == null ? null : uncommitted.putIn(lane.worktreePath, checkout)
+  if (checkout == null || put == null) {
+    return verdict
+  }
+  const branch = verdict.laneBranch
+  const tip = verdict.laneTip
+  if (branch != null && tip != null) {
+    foldGit.dropRef(checkout, `refs/heads/${branch}`, tip)
+  }
+  foldLeases.settle(ports, lane.worktreePath)
+  return { ...verdict, status: "landed", reason: null, paths: null, omittedPaths: null, laneBranch: null, stage: "uncommitted", next: [crewResultWords.NOT_COMMITTED, ...crewWorktreeReminder.staysWords(put)].join(" ") }
+}
+
 function foldFinishedLane(lane: FinishedLane, ports: foldContracts.FoldPorts): foldContracts.FoldVerdict | null uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped {
   crewWorktreeReminder.noteCrewWorktreeFold(lane.worktreePath, null)
   if (!lane.completed || !foldAsked(lane.mergeBack)) {
@@ -225,14 +243,14 @@ function foldFinishedLane(lane: FinishedLane, ports: foldContracts.FoldPorts): f
   if (lane.mergeBack == null && foldQueue.targetOf(lane.worktreePath) == null) {
     return null
   }
-  const verdict = foldWithSettings({ worktreePath: lane.worktreePath, again: `ResumeCrewmate to:"${lane.agentId}"`, leases: lane.leases, name: lane.name }, { ...ports, leases: "lane", agentId: lane.agentId })
+  const own: foldContracts.FoldPorts = { ...ports, leases: "lane", agentId: lane.agentId }
+  const folded = foldWithSettings({ worktreePath: lane.worktreePath, again: `ResumeCrewmate to:"${lane.agentId}"`, leases: lane.leases, name: lane.name }, own)
+  const verdict = folded.reason == "target_overlap" ? ontoFiles(lane, folded, own) : folded
   const where = verdict.target
-  const reason = verdict.reason
   const left = foldLeftIn(lane.worktreePath, verdict)
   const beyond = left != null && left.files.length + left.commits > 0 ? ` ${foldLeftWords(left, where)}.` : ""
   crewWorktreeReminder.noteCrewWorktreeFold(lane.worktreePath, {
-    line: `${foldVerdictLine(verdict)}${beyond}`,
-    words: verdict.status == "landed" ? `folded onto ${where}${beyond != "" ? `, worktree holds more: ${lane.worktreePath}` : ""}` : `fold ${verdict.status == "merge_blocked" ? "blocked" : "set aside"} (${reason == null ? "no reason recorded" : reason}), worktree left: ${lane.worktreePath}`
+    line: `${foldVerdictLine(verdict)}${beyond}`
   })
   return verdict
 }

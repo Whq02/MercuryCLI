@@ -10,7 +10,8 @@ function countGeminiDocuments(model: string, documents: dialog.Part[]): document
   if (files.length < documents.length) {
     return documentCount.uncounted("Mercury asks Gemini to count a PDF alone")
   }
-  const auth = geminiAccounts.resolveGeminiRequestAuth(null, false)
+  geminiAccounts.renewedAhead(null)
+  const auth = geminiAccounts.resolveGeminiRequestAuth(null)
   if (auth == null || (auth.account.kind != "api-key" && auth.account.kind != "oauth")) {
     return documentCount.uncounted("Gemini has no call that counts one for this sign-in")
   }

@@ -7,13 +7,21 @@ const DELETE_OPTIONS: commandLine.Option[] = [
   { flags: "--yes", words: "Do not ask" },
 ]
 
+const WHY_OPTIONS: commandLine.Option[] = [
+  { flags: "--all", words: "Show each action with what it changed, and each finding, not only the six that cost the most time" },
+  { flags: "--call <n>", words: "Show each question that this call asked the desktop, with its answer and its time" },
+  { flags: "--cases <folder>", words: "Write each failed step to a file in this folder, with all that the tool saw and did" },
+  { flags: "--step <n>", words: "With --call, show only this step" },
+]
+
 const GROUP: subcommands.Group = {
   name: "sessions",
-  words: "List or delete saved sessions",
+  words: "List or delete saved sessions, or find the step of computer use that failed",
   options: LIST_OPTIONS,
   subs: [
     { name: "list", args: "", words: "List the saved sessions of this project with their ids, the latest first", options: LIST_OPTIONS, run: listAction },
     { name: "delete", args: "<id>", words: "Delete one saved session with its transcript. Mercury asks first. It does not delete a session that runs now", options: DELETE_OPTIONS, run: deleteAction },
+    { name: "why", args: "[id]", words: "Tell which step of computer use failed in a session, why it failed, and where the time went. The default is the last session of this project that used the computer", options: WHY_OPTIONS, run: whyAction },
   ],
   run: listAction,
 }
@@ -42,7 +50,7 @@ function sessionsListCli(all: bool, limitGiven: int | null): int uses files, she
   const projectsDir = transcriptsPaths.getProjectsDir() ?? ""
   const lite = all ? sessionListings.allProjectSessionStats() : sessionListings.sessionFilesLite(projectStore, cwd)
   const logs = listedSessions.readListedSessions(lite, limit, now)
-  const live = queries.boardHomedSessionIds()
+  const live = queries.runningSessionIds()
   if (logs.length == 0) {
     screen.print(all ? `No saved sessions under ${projectsDir}.` : `No saved sessions for this project (${projectStore}); ${cli} sessions list --all reads every project.`)
     return 0
@@ -68,6 +76,8 @@ function sessionsListCli(all: bool, limitGiven: int | null): int uses files, she
 }
 
 type SavedSession = { row: transcriptPruneDoor.DeletedRow, store: string }
+
+type Named = { saved: SavedSession | null, end: int }
 
 function savedSessionNamed(sessionId: string, projectStore: string): SavedSession | null uses files, shell fails files.NotFound | files.Denied {
   const style = filesPath.style()
@@ -96,26 +106,81 @@ function savedSessionNamed(sessionId: string, projectStore: string): SavedSessio
   return null
 }
 
-function sessionsDeleteCli(given: string, yes: bool): int uses files, shell, clock, random, screen {
+function named(verb: string, given: string, projectStore: string): Named uses files, shell, screen {
   const cli = product.binaryName()
   const sessionId = uuid.validateUuid(given.trim())
   if (sessionId == null) {
-    screen.error(`${cli} sessions delete needs a session id (a UUID): ${json.stringify(given)} is not one.`)
-    return 2
+    screen.error(`${cli} sessions ${verb} needs a session id (a UUID): ${json.stringify(given)} is not one.`)
+    return { saved: null, end: 2 }
   }
-  const projectStore = sessionStoragePortable.getProjectDir(filesCwd.getOriginalCwd()) ?? ""
   const saved = savedSessionNamed(sessionId, projectStore) catch {
     e => {
-      screen.error(`${cli} sessions delete: ${e.path} could not be read.`)
-      return 1
+      screen.error(`${cli} sessions ${verb}: ${e.path} could not be read.`)
+      return { saved: null, end: 1 }
     }
   }
   if (saved == null) {
     screen.error(`No saved session ${sessionId}: nothing in this project's sessions (${projectStore}) or the other project stores under ${transcriptsPaths.getProjectsDir() ?? ""}.`)
     screen.error(`The roster is /sessions inside ${cli}; a session's id is the UUID in its .jsonl file name.`)
+  }
+  return { saved, end: saved == null ? 1 : 0 }
+}
+
+function whyAction(operands: string[], given: Map<string, string[]>): int uses files, shell, clock, random, screen {
+  const cli = product.binaryName()
+  const projectStore = sessionStoragePortable.getProjectDir(filesCwd.getOriginalCwd()) ?? ""
+  const asked = operands.at(0)
+  const found: Named = asked == null ? { saved: null, end: 0 } : named("why", asked, projectStore)
+  if (found.end != 0) {
+    return found.end
+  }
+  const path = found.saved?.row.fullPath ?? sessionListings.sessionFilesLite(projectStore, null).find(each => desktopReader.stepped(each.fullPath))?.fullPath
+  if (path == null) {
+    screen.error(`No session of this project used the computer (${projectStore}). \`${cli} sessions why <id>\` reads a session of a different project.`)
     return 1
   }
-  const offer = transcriptPruneDoor.buildSessionDeleteOffer(saved.row, `session ${sessionId}`, queries.boardHomedSessionIds())
+  const job = desktopReader.read(path) catch {
+    e => {
+      screen.error(`${cli} sessions why: ${e.path} could not be read.`)
+      return 1
+    }
+  }
+  if (job.deeds.length == 0) {
+    screen.error(`No agent of this session used the computer: ${path}.`)
+    return 1
+  }
+  const call = parseInt(commandLine.text(given, "call") ?? "") ?? 0
+  if (call < 0 || call > job.deeds.length) {
+    screen.error(`This session has ${job.deeds.length} calls of the Computer tool: --call ${call} is not one.`)
+    return 2
+  }
+  const list = desktopCause.findings(job)
+  for (const line of call > 0 ? desktopStory.timeline(job, call - 1, parseInt(commandLine.text(given, "step") ?? "") ?? 0) : desktopCause.story(job, list, paths.basename(filesPath.style(), path).replace(".jsonl", ""), commandLine.on(given, "all"))) {
+    screen.print(line)
+  }
+  const into = commandLine.text(given, "cases")
+  if (into == null) {
+    return 0
+  }
+  const count = desktopCase.save(path, job, list, into) catch {
+    e => {
+      screen.error(`${e.path} could not be written.`)
+      return 1
+    }
+  }
+  screen.print(count == 0 ? "No file is written. No step failed, or the session is from an older version of Mercury." : `${count} failed step${count == 1 ? " is" : "s are"} in ${into}.`)
+  return count == 0 ? 1 : 0
+}
+
+function sessionsDeleteCli(given: string, yes: bool): int uses files, shell, clock, random, screen {
+  const projectStore = sessionStoragePortable.getProjectDir(filesCwd.getOriginalCwd()) ?? ""
+  const asked = named("delete", given, projectStore)
+  const saved = asked.saved
+  if (saved == null) {
+    return asked.end
+  }
+  const sessionId = saved.row.sessionId
+  const offer = transcriptPruneDoor.buildSessionDeleteOffer(saved.row, `session ${sessionId}`, queries.runningSessionIds())
   if (offer == null) {
     screen.error(`Session ${sessionId} is live: the background process that hosts your sessions (the daemon) runs it now. Stop it first, then delete it.`)
     return 1
@@ -148,5 +213,8 @@ function sessionsDeleteCli(given: string, yes: bool): int uses files, shell, clo
     sidecars.push("the prompts that you typed in it")
   }
   screen.print(`Deleted session ${sessionId}: the transcript${sidecars.length > 0 ? ` and ${sidecars.join(" and ")}` : ""} \u{2014} ${kib(receipt.bytesFreed)} freed.`)
+  for (const words of transcriptPruneDoor.copiesTold(receipt, false)) {
+    screen.print(words)
+  }
   return 0
 }

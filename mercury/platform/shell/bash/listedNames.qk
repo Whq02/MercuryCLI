@@ -1,0 +1,325 @@
+const MOST_LISTED = 5000
+const GIT_LOG_WORDS = regex.compile("^(?:-\\d+|-n\\d+|-z|--(?:name-only|name-status|oneline|no-merges|all|reverse|no-renames|no-color|(?:format|pretty|since|until|author|diff-filter)=.*))\$", "")
+const MOST_LOOKED_AT = 20000
+const GIT_LISTS: Map<string, regex.Regex> = {
+  "ls-files": regex.compile("^(?:-[cdmokz]+|-t|--(?:cached|deleted|modified|others|exclude-standard|full-name|directory|no-empty-directory|deduplicate))\$", ""),
+  "ls-tree": regex.compile("^(?:-[rtz]+|--(?:name-only|name-status|full-tree|full-name))\$", ""),
+  diff: regex.compile("^(?:--(?:name-only|name-status|cached|staged|relative|no-renames|no-color|merge-base|diff-filter=[A-Za-z]+)|-z)\$", ""),
+  "diff-tree": regex.compile("^(?:-[rmcz]+|--(?:name-only|name-status|no-commit-id|root|no-renames|diff-filter=[A-Za-z]+))\$", ""),
+  log: GIT_LOG_WORDS, show: GIT_LOG_WORDS,
+  status: regex.compile("^(?:-s|-z|--short|--porcelain(?:=v1)?|-u(?:all|no|normal)?|--untracked-files(?:=(?:all|no|normal))?|--no-renames)\$", ""),
+}
+const GIT_PRINTS_NAMES = regex.compile("^(?:--name-only|--name-status|-s|--short|--porcelain(?:=v1)?)\$", "")
+const GIT_SEARCH_WORDS = regex.compile("^(?:-[iwvEFPGIaehlL]+|--(?:name-only|files-with-matches|files-without-match|ignore-case|word-regexp|extended-regexp|fixed-strings|perl-regexp))\$", "")
+const GIT_SEARCH_NAMES = regex.compile("^(?:-[A-Za-z]*[lL][A-Za-z]*|--(?:name-only|files-with-matches|files-without-match))\$", "")
+const SEARCH_NAMES: Map<string, string[]> = { grep: ["-l", "-L", "--files-with-matches", "--files-without-match"], rg: ["-l", "--files", "--files-with-matches", "--files-without-match"] }
+const FOLLOWS_LINKS: Map<string, string[]> = { grep: ["-R", "-S", "--dereference-recursive"], rg: ["-L", "--follow"] }
+const RG_KEEPS_IGNORED = regex.compile("^(?:-u|--unrestricted|--no-ignore.*)\$", "")
+const LS_FLAGS = regex.compile("^-[1aAtrSUucdGlh]+\$", "")
+const NUMBER = "[0-9]*"
+const NUMBERS = [NUMBER, "0"]
+const UNKNOWN = "\u{1}"
+const LONG_LISTING = `${UNKNOWN} `.repeat(8)
+const COUNTS_ONE: Map<string, regex.Regex> = {
+  wc: regex.compile("^-[lwcm]\$", ""), date: regex.compile("^(?:-u|\\+(?:%[sYmdHMSjyuN])+)\$", ""), nproc: regex.compile("^--all\$", ""), id: regex.compile("^-[ug]\$", ""),
+}
+const COUNTS_MATCHES = regex.compile("^-[civwxEFP]+\$", "")
+const PRINTS_SEARCHED = regex.compile("^-(?:[rRhHnivwEFPoa]+|e|m\\d*|[ABC]\\d*)\$", "")
+const LS_SHOWS_DOTS = regex.compile("[aA]", "")
+const FIND_OTHER_ENDS = regex.compile("^-(?:exec|execdir|ok|okdir|delete|ls|fls|printf|fprint|fprint0|fprintf)\$", "")
+const KEEPS_LINES: Map<string, regex.Regex> = {
+  head: regex.compile("^(?:-n ?|--lines=|-)\\d+\$", ""), tail: regex.compile("^(?:-n ?\\+?|--lines=\\+?|-|\\+)\\d+\$", ""), sort: regex.compile("^(?:-[rnuRVfgMhbs]+|-k ?[\\d.,rnf]+|--(?:reverse|unique|numeric-sort|version-sort))\$", ""),
+  uniq: regex.compile("^-[diu]+\$", ""), tac: regex.compile("^(?!)\$", ""), cat: regex.compile("^(?!)\$", ""), grep: regex.compile("^-[viEFwxP]+\$", ""),
+}
+const VALUED = ["-n", "-k"]
+const WORD_BREAK = regex.compile("[\\u{0}\\n]", "")
+const BETWEEN_NAMES = regex.compile("[\\s,;:=|\"'`<>()\\[\\]{}]+", "")
+const PLAIN_FORMATS = ["%s", "%s\\n", "%s\\0"]
+const MOST_BYTES = 1000000
+
+function countsOnly(words: string[], fed: bool): bool {
+  const program = words.length > 0 ? words[0] : ""
+  const flags = COUNTS_ONE.get(program)
+  const rest = words.slice(1)
+  if (program == "grep") {
+    const options = rest.filter(word => word.startsWith("-"))
+    return options.length > 0 && options.every(option => regex.test(COUNTS_MATCHES, option)) && options.some(option => option.includes("c")) && rest.length - options.length <= (fed ? 1 : 2)
+  }
+  return flags != null && rest.every(word => regex.test(flags, word)) && (program == "nproc" || rest.length > 0)
+}
+
+function shownLines(stages: string[][], cwd: string, dotted: bool): string[] | null uses files, shell {
+  let lines: string[] | null = null
+  if (stages.slice(1).some(stage => filesRead(stage) == null)) {
+    return null
+  }
+  for (let i = 0; i < stages.length; i += 1) {
+    const field = lineFields.fieldAsked(stages[i])
+    const read = filesRead(stages[i])
+    if (read == null) {
+      lines = listed(stages[i], cwd, dotted)
+    } else if (read.length > 0) {
+      lines = linesInside(read, cwd, dotted)
+    }
+    if (lines == null || field == null) {
+      continue
+    }
+    lines = lines.map(line => lineFields.fieldOf(line, field))
+  }
+  return lines != null && lines.length <= MOST_LISTED && !lines.some(line => line.includes(UNKNOWN)) ? lines : null
+}
+
+function textOf(path: string, cwd: string): string | null uses files, shell {
+  const full = paths.join(filesPath.style(), cwd, pathValidation.expandTilde(path))
+  if (otherComputer.closed(full)) {
+    return null
+  }
+  const facts = files.stat(full) catch {
+    return null
+  }
+  if (facts.kind != "file" || facts.size > MOST_BYTES) {
+    return null
+  }
+  return files.read(full) catch {
+    return null
+  }
+}
+
+function linesInside(read: string[], cwd: string, dotted: bool): string[] | null uses files, shell {
+  let lines: string[] = []
+  for (const operand of read) {
+    const plain = textOf(operand, cwd)
+    for (const path of plain != null ? [operand] : searchNames.spelledPaths(operand, cwd, dotted) ?? [operand]) {
+      const text = plain ?? textOf(path, cwd)
+      if (text == null) {
+        return null
+      }
+      lines = lines.concat(regex.split(WORD_BREAK, text))
+    }
+  }
+  return lines.filter(line => line != "")
+}
+
+function wordsInside(read: string[], cwd: string, dotted: bool): string[] uses files, shell {
+  return read.flatMap(path => searchNames.spelledPaths(path, cwd, dotted) ?? []).flatMap(path => {
+    const text = textOf(path, cwd) ?? ""
+    return regex.split(WORD_BREAK, text).concat(regex.split(BETWEEN_NAMES, text))
+  }).filter(word => word != "").slice(0, MOST_LISTED)
+}
+
+function filesRead(stage: string[]): string[] | null {
+  const field = lineFields.fieldAsked(stage)
+  if (field != null) {
+    return field.read
+  }
+  const keeps = KEEPS_LINES.get(stage[0])
+  let words: string[] = []
+  for (let i = 1; i < stage.length; i += 1) {
+    const joined = VALUED.includes(stage[i]) && stage[0] != "grep" && i + 1 < stage.length
+    words.push((joined ? `${stage[i]} ${stage[i + 1]}` : stage[i]).split(stage[i].startsWith("-") || stage[i].startsWith("+") ? NUMBER : UNKNOWN).join("0"))
+    i += joined ? 1 : 0
+  }
+  const loose = words.filter(word => !word.startsWith("-") && (stage[0] == "grep" || keeps == null || !regex.test(keeps, word)))
+  if (keeps == null || words.some(word => word.startsWith("-") && !regex.test(keeps, word)) || (stage[0] == "grep" && loose.length == 0) || (stage[0] == "uniq" && loose.length > 1)) {
+    return null
+  }
+  return stage[0] == "grep" ? loose.slice(1) : loose
+}
+
+function listed(words: string[], cwd: string, dotted: bool): string[] | null uses files, shell {
+  switch (words.length > 0 ? words[0] : "") {
+    case "git":
+      return gitListed(words.slice(1), cwd)
+    case "ls":
+      return lsListed(words.slice(1), cwd, dotted)
+    case "find":
+      return findListed(words.slice(1), cwd, dotted)
+    case "grep", "rg":
+      return searchListed(words[0], words.slice(1), cwd, dotted)
+    case "seq":
+      return words.length > 1 && words.slice(1).every(word => word == NUMBER || parseInt(word) != null) ? NUMBERS : null
+    case "wc": {
+      const counted = searchNames.spelledAll(words.slice(1).filter(word => !word.startsWith("-")), cwd, dotted)
+      return countsOnly(words.filter(word => word == "wc" || word.startsWith("-")), false) ? NUMBERS.flatMap(number => [...counted, "total"].map(name => `${number} ${name}`)) : null
+    }
+    case "echo":
+      return words.length > 1 && words[1].startsWith("-") ? null : regex.split(WORD_BREAK, words.slice(1).join(" "))
+    case "printf":
+      return words.length > 2 && PLAIN_FORMATS.includes(words[1]) ? words.slice(2).flatMap(word => regex.split(WORD_BREAK, word)) : null
+    case "basename":
+      return (words.length == 2 || words.length == 3) && !words[1].startsWith("-") ? [withoutEnd(paths.basename("posix", words[1]), words.length == 3 ? words[2] : "")] : null
+    case "dirname":
+      return words.length == 2 && !words[1].startsWith("-") ? [paths.dirname("posix", words[1])] : null
+  }
+  return null
+}
+
+function withoutEnd(name: string, end: string): string {
+  return end != "" && name != end && name.endsWith(end) ? name.slice(0, name.length - end.length) : name
+}
+
+function gitListed(words: string[], cwd: string): string[] | null uses files, shell {
+  const cut = words.includes("--") ? words.indexOf("--") : words.length
+  const options = words.slice(1, cut).filter(word => word.startsWith("-"))
+  if (words.length > 0 && words[0] == "grep") {
+    const searches = options.every(option => regex.test(GIT_SEARCH_WORDS, option)) && options.some(option => regex.test(GIT_SEARCH_NAMES, option)) && options.length + 2 == cut
+    return searches ? gitLines(["ls-files", "--"].concat(words.slice(cut + 1)), cwd) : null
+  }
+  const flags = words.length > 0 ? GIT_LISTS.get(words[0]) : null
+  if (flags == null || !options.every(option => regex.test(flags, option)) || (words[0] != "ls-files" && !options.some(option => regex.test(GIT_PRINTS_NAMES, option)))) {
+    return null
+  }
+  return gitLines(words, cwd)
+}
+
+function gitLines(words: string[], cwd: string): string[] | null uses files, shell {
+  const answer = gitPrintedNames.answered(words, cwd)
+  return answer.kind == "text" ? regex.split(WORD_BREAK, answer.text).filter(line => line != "") : null
+}
+
+function searchListed(program: string, args: string[], cwd: string, dotted: bool): string[] | null uses files, shell {
+  const options = bashPathValidation.walkOptions(args, program == "rg" ? bashPathValidation.RG_GRAMMAR : bashPathValidation.GREP_GRAMMAR).filter(option => option.flag).map(option => option.name)
+  const named = options.some(option => (SEARCH_NAMES.get(program) ?? []).includes(option))
+  if (!named && !args.every(arg => !arg.startsWith("-") || regex.test(PRINTS_SEARCHED, arg))) {
+    return null
+  }
+  const names = bashPathValidation.searchedNames(program, args)
+  const follows = options.some(option => (FOLLOWS_LINKS.get(program) ?? []).includes(option))
+  const skips = program == "rg" && !options.some(option => regex.test(RG_KEEPS_IGNORED, option))
+  const roots = bashPathValidation.extractOperands(program, args, "")
+  let out: string[] = []
+  for (const root of roots) {
+    for (const spelled of searchNames.spelledPaths(root, cwd, dotted) ?? [root]) {
+      const folder = paths.join(filesPath.style(), cwd, spelled)
+      const kept = skips && !otherComputer.closed(folder) ? gitLines(["ls-files", "-co", "--exclude-standard", "-z"], folder) : null
+      const below = kept == null ? filesBelow(names, spelled, [[]], cwd, follows) : keptBelow(names, spelled, kept, cwd, follows)
+      if (below == null || out.length + below.length > MOST_LISTED) {
+        return null
+      }
+      out = out.concat(below)
+    }
+  }
+  const plain = roots.length == 1 && roots[0] == "." && !args.includes(".") ? out.map(name => name.slice(2)) : []
+  const found = plain.length > 0 && program == "rg" ? plain : out.concat(plain)
+  return named ? found : foundLines(found, options.includes("-n"))
+}
+
+function foundLines(names: string[], numbered: bool): string[] {
+  const numbers = numbered ? NUMBERS.map(number => `${number}:`) : [""]
+  return numbers.flatMap(number => [`${number}${UNKNOWN}`, ...names.map(name => `${name}:${number}${UNKNOWN}`)])
+}
+
+function keptBelow(names: searchNames.SearchNames, root: string, kept: string[], cwd: string, follows: bool): string[] | null uses files, shell {
+  let within: string[][] = []
+  let out: string[] = []
+  for (const name of kept) {
+    const parts = name.split("/").filter(part => part != "")
+    const path = `${root}/${name}`
+    if (!parts.slice(0, parts.length - 1).every(folder => searchNames.enters(names, folder))) {
+      continue
+    }
+    if (bashPathValidation.folderReading(paths.join(filesPath.style(), cwd, path))) {
+      within.push(parts)
+    } else if (searchNames.opens(names, paths.join(filesPath.style(), cwd, path), cwd)) {
+      out.push(path)
+    }
+  }
+  const inner = filesBelow(names, root, within.filter(parts => searchNames.enters(names, parts[parts.length - 1])), cwd, follows)
+  return inner == null ? null : out.concat(inner)
+}
+
+function filesBelow(names: searchNames.SearchNames, root: string, from: string[][], cwd: string, follows: bool): string[] | null uses files, shell {
+  let queue = from
+  let out: string[] = []
+  let looked = 0
+  while (queue.length > 0) {
+    const inside = queue[queue.length - 1]
+    queue = queue.slice(0, queue.length - 1)
+    const path = [root, ...inside].join("/")
+    const entries = searchNames.entriesOf(path, cwd)
+    if (entries == null) {
+      out.push(path)
+    }
+    for (const entry of entries ?? []) {
+      looked += 1
+      if (entry.kind == "folder" && searchNames.enters(names, entry.name)) {
+        queue.push([...inside, entry.name])
+      } else if (entry.kind != "folder" && searchNames.opens(names, paths.join(filesPath.style(), cwd, `${path}/${entry.name}`), cwd)) {
+        out.push(`${path}/${entry.name}`)
+      }
+      if (entry.kind == "link" && follows) {
+        return null
+      }
+    }
+    if (looked > MOST_LOOKED_AT || out.length > MOST_LISTED) {
+      return null
+    }
+  }
+  return out
+}
+
+function lsListed(words: string[], cwd: string, dotted: bool): string[] | null uses files, shell {
+  const flags = words.filter(word => word.startsWith("-"))
+  const operands = words.filter(word => !word.startsWith("-"))
+  if (!flags.every(flag => regex.test(LS_FLAGS, flag))) {
+    return null
+  }
+  const dots = flags.some(flag => regex.test(LS_SHOWS_DOTS, flag))
+  const lead = flags.some(flag => flag.includes("l")) ? LONG_LISTING : ""
+  const itself = flags.some(flag => flag.includes("d"))
+  let out: string[] = []
+  for (const operand of operands.length == 0 ? ["."] : operands) {
+    const spelled = searchNames.spelledPaths(operand, cwd, dotted)
+    if (spelled == null) {
+      return null
+    }
+    for (const path of spelled) {
+      const entries = itself ? null : searchNames.entriesOf(path, cwd)
+      if (entries == null) {
+        out.push(lead + path)
+        continue
+      }
+      out = out.concat(entries.map(entry => entry.name).filter(name => dots || !name.startsWith(".")).map(name => lead + name))
+    }
+  }
+  return out
+}
+
+type Standing = { root: string, inside: string[] }
+
+function findListed(words: string[], cwd: string, dotted: bool): string[] | null uses files, shell {
+  const expression = findNames.expressionOf(words)
+  if (expression.some(word => regex.test(FIND_OTHER_ENDS, word))) {
+    return null
+  }
+  let queue: Standing[] = []
+  for (const root of bashPathValidation.extractOperands("find", words, "")) {
+    for (const spelled of searchNames.spelledPaths(root, cwd, dotted) ?? [root]) {
+      queue.push({ root: spelled, inside: [] })
+    }
+  }
+  let out: string[] = []
+  let looked = 0
+  while (queue.length > 0) {
+    const below = queue[queue.length - 1]
+    queue = queue.slice(0, queue.length - 1)
+    const path = [below.root, ...below.inside].join("/")
+    const entries = searchNames.entriesOf(path, cwd)
+    if (findNames.mayList(expression, below.root, below.inside, entries != null ? "folder" : "")) {
+      out.push(path)
+    }
+    for (const entry of entries ?? []) {
+      looked += 1
+      const inside = [...below.inside, entry.name]
+      if (searchNames.descends(entry, paths.join(filesPath.style(), cwd, `${path}/${entry.name}`), findNames.follows(expression))) {
+        queue.push({ root: below.root, inside })
+      } else if (findNames.mayList(expression, below.root, inside, entry.kind)) {
+        out.push(`${path}/${entry.name}`)
+      }
+    }
+    if (looked > MOST_LOOKED_AT || out.length > MOST_LISTED) {
+      return null
+    }
+  }
+  return out
+}

@@ -85,7 +85,7 @@ function applyEvent(s: InterviewSessionState, event: InterviewEvent): InterviewS
       }
       const prior = qs.committed
       const priorCommits = prior != null ? [...qs.priorCommits, prior] : qs.priorCommits
-      return withQuestion(s, questionId, { question: qs.question, committed: value, note: qs.note, priorCommits })
+      return withQuestion(s, questionId, { ...qs, committed: value, draft: null, priorCommits })
     }
     case "note-set": {
       if (qs == null) {

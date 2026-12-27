@@ -1,12 +1,7 @@
 type OpAnswer = { result: resultText.Pair, outcome: string }
 
-function text(args: Map<string, json.Value>, key: string): string {
-  const value = args.get(key)
-  return value != null && value.kind == "string" ? value.string : ""
-}
-
 function folderOf(args: Map<string, json.Value>, seat: string): string uses files, shell {
-  const cwd = text(args, "cwd")
+  const cwd = jsonvalue.textAt(args, "cwd")
   const base = filesCwd.getCwd(seat)
   return cwd.trim() != "" ? filesPath.expandPath(cwd, base) : base
 }
@@ -37,7 +32,7 @@ function choicesOf(resolutions: json.Value[]): conflictRegions.RegionChoice[] {
 }
 
 function editDenial(file: string, root: string, given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
-  const judged = filesystem.checkWritePermissionForTool({ name: "Git", path: filesPath.expandPath(file, root), seat }, given, context, null)
+  const judged = toolHooks.judgedWrite({ name: "Git", path: filesPath.expandPath(file, root), seat }, given, context)
   const reason = judged.decisionReason
   return judged.behavior == "deny" && (reason != null && reason.type == "rule" || filesystem.isLeaseDenial(judged)) ? judged : null
 }
@@ -47,7 +42,7 @@ function validateInput(given: json.Value, use: tool.Use): tool.Validation uses f
     return tool.validation(gitResultWords.GIT_GRAPH_DISABLED)
   }
   const args = given != null && given.kind == "map" ? given.map : new Map()
-  const cwd = text(args, "cwd")
+  const cwd = jsonvalue.textAt(args, "cwd")
   if (cwd.trim() != "") {
     const folder = folderOf(args, use.seat)
     try {
@@ -69,7 +64,7 @@ function validateInput(given: json.Value, use: tool.Use): tool.Validation uses f
     named.push([key, value.string])
   }
   for (const key of ["paths", "files"]) {
-    for (const value of strings(wirecore.at(given, key))) {
+    for (const value of jsonvalue.strings(wirecore.at(given, key))) {
       named.push([key, value])
     }
   }
@@ -80,7 +75,7 @@ function validateInput(given: json.Value, use: tool.Use): tool.Validation uses f
     }
   }
   for (const group of wirecore.list(given, "groups")) {
-    for (const value of strings(wirecore.at(group, "files"))) {
+    for (const value of jsonvalue.strings(wirecore.at(group, "files"))) {
       named.push(["groups.files", value])
     }
   }
@@ -89,14 +84,14 @@ function validateInput(given: json.Value, use: tool.Use): tool.Validation uses f
       return tool.validation(gitResult.gitDashed(pair[0]))
     }
   }
-  const op = text(args, "op")
+  const op = jsonvalue.textAt(args, "op")
   if (op == "resolve" && args.get("resolutions") != null && (args.get("path") != null || args.get("take") != null || args.get("content") != null)) {
     return tool.validation(gitResultWords.GIT_RESOLVE_BOTH)
   }
   if (op == "plan" && wirecore.list(given, "groups").length == 0) {
     return tool.validation(gitResultWords.GIT_PLAN_GROUPS)
   }
-  if ((op == "apply" || op == "verify") && text(args, "planId") == "") {
+  if ((op == "apply" || op == "verify") && jsonvalue.textAt(args, "planId") == "") {
     return tool.validation(gitResult.gitNeedsPlanId(op))
   }
   return ""
@@ -104,8 +99,8 @@ function validateInput(given: json.Value, use: tool.Use): tool.Validation uses f
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   const args = given != null && given.kind == "map" ? given.map : new Map()
-  const op = text(args, "op")
-  const cwd = text(args, "cwd")
+  const op = jsonvalue.textAt(args, "op")
+  const cwd = jsonvalue.textAt(args, "cwd")
   const named = cwd.trim() != ""
   const folder = folderOf(args, seat)
   let resolutionFiles: string[] = []
@@ -130,7 +125,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
       }
     }
   }
-  const path = text(args, "path")
+  const path = jsonvalue.textAt(args, "path")
   if (path != "" && (op == "fileAtRef" || op == "tree" || op == "resolve")) {
     const placed = needsRepository(op, args) ? repoFolder.resolveRepoFolder(folder) : null
     const root = placed != null && placed.state != "refused" ? placed.root : folder
@@ -149,10 +144,10 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     }
     return { behavior: "allow", message: "", updatedInput: given }
   }
-  const listed = strings(wirecore.at(given, "files")).join(", ")
+  const listed = jsonvalue.strings(wirecore.at(given, "files")).join(", ")
   let what = prompts.gitAskResolveConflict(path)
   if (op == "apply") {
-    what = prompts.gitAskApply(text(args, "planId"))
+    what = prompts.gitAskApply(jsonvalue.textAt(args, "planId"))
   } else if (op == "stage") {
     what = prompts.gitAskStage(listed)
   } else if (op == "restore") {
@@ -190,7 +185,7 @@ function statusOp(root: string): OpAnswer uses files, shell {
 }
 
 function diffOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
-  const scopeText = text(args, "scope")
+  const scopeText = jsonvalue.textAt(args, "scope")
   let opts: observe.DiffOptions = { scope: "worktree" }
   if (scopeText == "staged") {
     opts.scope = "staged"
@@ -200,7 +195,7 @@ function diffOp(args: Map<string, json.Value>, root: string): OpAnswer uses file
     opts.scope = "range"
   }
   if (args.has("ref")) {
-    opts.ref = text(args, "ref")
+    opts.ref = jsonvalue.textAt(args, "ref")
   }
   const listed = tasks.stringsOf(args.get("paths"))
   if (listed != null) {
@@ -228,7 +223,7 @@ function diffOp(args: Map<string, json.Value>, root: string): OpAnswer uses file
 }
 
 function showOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
-  const sha = text(args, "sha")
+  const sha = jsonvalue.textAt(args, "sha")
   if (sha == "") {
     return failedOp(gitResultWords.GIT_SHOW_NEEDS_SHA)
   }
@@ -241,6 +236,9 @@ function showOp(args: Map<string, json.Value>, root: string): OpAnswer uses file
   let lines = [`${c.sha.slice(0, 12)} ${c.subject}`, `${c.author} <${c.authorEmail}> \u{b7} ${c.date} \u{b7} parents: ${parents == "" ? "(root)" : parents}`]
   for (const f of c.files.slice(0, 30)) {
     lines.push(`  ${f.status} ${f.path}`)
+  }
+  if (c.files.length > 30) {
+    lines.push(prompts.gitMoreOfCommit(c.files.length - 30, c.sha))
   }
   lines.push(prompts.gitCommitRecord(c.sha))
   return quiet(resultText.data(lines.join("\n")))
@@ -266,7 +264,7 @@ function conflictsOp(root: string, owner: string): OpAnswer uses files, shell, r
   }
   let lines: string[] = []
   for (const c of all) {
-    lines.push(`  ${c.id} ${c.path} (base ${c.base.length}L \u{b7} ours ${c.ours.length}L \u{b7} theirs ${c.theirs.length}L) \u{2014} mercury://git/conflict/${c.id}`)
+    lines.push(`  ${c.id} ${c.path} (base ${c.lines.base}L \u{b7} ours ${c.lines.ours}L \u{b7} theirs ${c.lines.theirs}L) \u{2014} mercury://git/conflict/${c.id}`)
     const regions = c.regions ?? []
     for (const r of regions.slice(0, 50)) {
       lines.push(`    ${r.id} lines ${r.startLine}-${r.endLine} \u{2014} mercury://git/conflict/${c.id}/${r.id}`)
@@ -279,8 +277,8 @@ function conflictsOp(root: string, owner: string): OpAnswer uses files, shell, r
 }
 
 function mergebaseOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
-  const a = text(args, "refA")
-  const b = text(args, "refB")
+  const a = jsonvalue.textAt(args, "refA")
+  const b = jsonvalue.textAt(args, "refB")
   if (a == "" || b == "") {
     return failedOp(gitResultWords.GIT_MERGEBASE_NEEDS_REFS)
   }
@@ -293,8 +291,8 @@ function mergebaseOp(args: Map<string, json.Value>, root: string): OpAnswer uses
 }
 
 function fileAtRefOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
-  const ref = text(args, "ref")
-  const path = text(args, "path")
+  const ref = jsonvalue.textAt(args, "ref")
+  const path = jsonvalue.textAt(args, "path")
   if (ref == "" || path == "") {
     return failedOp(gitResultWords.GIT_FILE_AT_REF_NEEDS)
   }
@@ -321,11 +319,11 @@ function fileAtRefOp(args: Map<string, json.Value>, root: string): OpAnswer uses
 }
 
 function treeOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
-  const ref = text(args, "ref")
+  const ref = jsonvalue.textAt(args, "ref")
   if (ref == "") {
     return failedOp(gitResultWords.GIT_TREE_NEEDS_REF)
   }
-  const sub = text(args, "path")
+  const sub = jsonvalue.textAt(args, "path")
   const read = observe.gitTreeAtRef(root, ref, sub)
   const t = read.tree
   if (t == null) {
@@ -340,8 +338,8 @@ function treeOp(args: Map<string, json.Value>, root: string): OpAnswer uses file
 }
 
 function compareOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
-  const a = text(args, "refA")
-  const b = text(args, "refB")
+  const a = jsonvalue.textAt(args, "refA")
+  const b = jsonvalue.textAt(args, "refB")
   if (a == "" || b == "") {
     return failedOp(gitResultWords.GIT_COMPARE_NEEDS_REFS)
   }
@@ -370,26 +368,13 @@ function compareOp(args: Map<string, json.Value>, root: string): OpAnswer uses f
   return quiet(resultText.data(lines.join("\n")))
 }
 
-function strings(v: json.Value): string[] {
-  let out: string[] = []
-  if (v != null && v.kind == "list") {
-    for (const item of v.list) {
-      if (item == null || item.kind != "string") {
-        continue
-      }
-      out.push(item.string)
-    }
-  }
-  return out
-}
-
 function hunkSelections(v: json.Value): Map<string, string[]> | null {
   if (v == null || v.kind != "map") {
     return null
   }
   let out: Map<string, string[]> = new Map()
   for (const [file, ids] of v.map) {
-    out.set(file, strings(ids))
+    out.set(file, jsonvalue.strings(ids))
   }
   return out
 }
@@ -400,13 +385,13 @@ function groupsOf(v: json.Value): gitGraphContracts.GitPlanGroup[] {
     return out
   }
   for (const item of v.list) {
-    let group: gitGraphContracts.GitPlanGroup = { files: strings(wirecore.at(item, "files")), message: wirecore.text(item, "message") }
+    let group: gitGraphContracts.GitPlanGroup = { files: jsonvalue.strings(wirecore.at(item, "files")), message: wirecore.text(item, "message") }
     const hunks = hunkSelections(wirecore.at(item, "hunks"))
     if (hunks != null) {
       group.hunks = hunks
     }
     if (wirecore.at(item, "checks") != null) {
-      group.checks = strings(wirecore.at(item, "checks"))
+      group.checks = jsonvalue.strings(wirecore.at(item, "checks"))
     }
     const depends = wirecore.at(item, "dependsOn")
     if (depends != null && depends.kind == "list") {
@@ -429,8 +414,8 @@ function planOp(args: Map<string, json.Value>, root: string, owner: string): OpA
   let touched: string[] | null = null
   if (fileHistory.fileHistoryEnabled()) {
     touched = []
-    for (const tracked of fileHistory.fileHistoryState().trackedFiles) {
-      touched.push(filesPath.expandPath(tracked, root))
+    for (const tracked of fileHistory.trackedFiles()) {
+      touched.push(fileHistory.maybeExpandFilePath(tracked))
     }
   }
   const prepared = gitPlan.preparePlan(owner, root, groups, touched)
@@ -478,13 +463,13 @@ function planOp(args: Map<string, json.Value>, root: string, owner: string): OpA
   return { result: resultText.join(notes, "\n"), outcome: "succeeded" }
 }
 
-function applyOp(args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, shell, clock, random {
-  const planId = text(args, "planId")
+function applyOp(args: Map<string, json.Value>, root: string, owner: string, use: tool.Use): OpAnswer uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  const planId = jsonvalue.textAt(args, "planId")
   if (planId == "") {
     return failedOp(gitResultWords.APPLY_EMPTY)
   }
   const seat = owner == "main" ? "" : owner
-  const out = gitPlan.applyPlan(owner, planId, () => seat != "" && crew.halted(seat))
+  const out = gitPlan.applyPlan(owner, planId, () => seat != "" && crew.halted(seat), use)
   if (out.state == "refused") {
     let failure = gitResult.join(resultText.data(`apply refused [${out.code}]:`), " ", out.reason)
     if (out.commitsCreated.length > 0) {
@@ -504,7 +489,7 @@ function applyOp(args: Map<string, json.Value>, root: string, owner: string): Op
 }
 
 function stageOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell, random {
-  const chosen = strings(args.get("files") ?? null)
+  const chosen = jsonvalue.strings(args.get("files") ?? null)
   if (chosen.length == 0) {
     return failedOp(gitResultWords.STAGE_EMPTY)
   }
@@ -513,17 +498,12 @@ function stageOp(args: Map<string, json.Value>, root: string): OpAnswer uses fil
 }
 
 function restoreOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell, random {
-  const chosen = strings(args.get("files") ?? null)
+  const chosen = jsonvalue.strings(args.get("files") ?? null)
   if (chosen.length == 0) {
     return failedOp(gitResultWords.RESTORE_EMPTY)
   }
   const out = gitPlan.restoreStaged(root, chosen)
   return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(gitResult.join(resultText.format(gitResultWords.REFUSED, [["op", "restore"]]), " ", out.reason))
-}
-
-function whole(args: Map<string, json.Value>, key: string): int | null {
-  const v = args.get(key)
-  return v != null && v.kind == "int" ? v.int : null
 }
 
 function findingsOf(v: json.Value): repoHost.ReviewFinding[] {
@@ -545,7 +525,7 @@ function unavailableOp(note: string, remedy: string): OpAnswer {
 }
 
 function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, clock, shell, screen, random, network {
-  const pr = whole(args, "pr")
+  const pr = jsonvalue.intOf(args.get("pr"))
   switch (op) {
     case "reviewContext": {
       const out = repoHost.composeReviewContext(root, pr)
@@ -561,12 +541,12 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
       if (!repoHost.repoHostEnabled()) {
         return failedOp(gitResult.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
       }
-      const kind = text(args, "searchKind")
-      const query = text(args, "query")
+      const kind = jsonvalue.textAt(args, "searchKind")
+      const query = jsonvalue.textAt(args, "query")
       if (kind == "" || query == "") {
         return failedOp(gitResultWords.GIT_HOST_SEARCH_NEEDS)
       }
-      const out = repoHost.searchHost(root, kind == "code" ? "code" : kind == "commits" ? "commits" : kind == "prs" ? "prs" : "issues", query, whole(args, "limit"))
+      const out = repoHost.searchHost(root, kind == "code" ? "code" : kind == "commits" ? "commits" : kind == "prs" ? "prs" : "issues", query, jsonvalue.intOf(args.get("limit")))
       if (out.state != "ok") {
         return unavailableOp(out.note, out.remedy)
       }
@@ -579,9 +559,9 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
       if (!repoHost.repoHostEnabled()) {
         return failedOp(gitResult.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
       }
-      const file = text(args, "file")
+      const file = jsonvalue.textAt(args, "file")
       if (file != "") {
-        const out = repoHost.fetchPrDiffPage(root, file, whole(args, "page") ?? 0, pr)
+        const out = repoHost.fetchPrDiffPage(root, file, jsonvalue.intOf(args.get("page")) ?? 0, pr)
         if (out.state != "ok") {
           return unavailableOp(out.note, out.remedy)
         }
@@ -598,7 +578,7 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
       if (!repoHost.repoHostEnabled()) {
         return failedOp(gitResult.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
       }
-      const run = text(args, "run")
+      const run = jsonvalue.textAt(args, "run")
       if (run != "") {
         const out = repoHost.fetchRun(root, run, false)
         if (out.state != "ok") {
@@ -606,9 +586,11 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
         }
         const r = out.run
         const url = r.url
-        return quiet(resultText.data([`run ${r.id} (${r.workflow}) \u{2014} ${r.status}${r.conclusion != "" ? ` / ${r.conclusion}` : ""} \u{b7} ${r.title}`, ...r.jobs.map(j => `  ${j.name}: ${j.status}${j.conclusion != "" ? ` / ${j.conclusion}` : ""}`), ...(url != null && url != "" ? [url] : [])].join("\n")))
+        const jobs = repoHost.unpassedFirst(r.jobs)
+        const more = jobs.length > 20 ? [prompts.gitMoreOfRun(jobs.length - 20, r.id)] : []
+        return quiet(resultText.data([`run ${r.id} (${r.workflow}) \u{2014} ${r.status}${r.conclusion != "" ? ` / ${r.conclusion}` : ""} \u{b7} ${r.title}`, ...jobs.slice(0, 20).map(j => `  ${j.name}: ${j.status}${j.conclusion != "" ? ` / ${j.conclusion}` : ""}`), ...more, ...(url != null && url != "" ? [url] : [])].join("\n")))
       }
-      const out = repoHost.fetchRuns(root, whole(args, "limit"))
+      const out = repoHost.fetchRuns(root, jsonvalue.intOf(args.get("limit")))
       if (out.state != "ok") {
         return unavailableOp(out.note, out.remedy)
       }
@@ -618,7 +600,7 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
       if (!repoHost.repoHostEnabled()) {
         return failedOp(gitResult.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
       }
-      const run = text(args, "run")
+      const run = jsonvalue.textAt(args, "run")
       if (run == "") {
         return failedOp(gitResultWords.GIT_RUN_WATCH_NEEDS)
       }
@@ -650,8 +632,8 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
       if (ctx.state != "ok") {
         return failedOp(gitResult.gitReviewRecordUnavailable(ctx.note, ctx.remedy))
       }
-      let input: repoHost.RecordReviewInput = { root, scope: ctx.context.scope, inspected: strings(args.get("inspected") ?? null), findings: findingsOf(args.get("findings") ?? null), allowedPaths: ctx.context.files.map(f => f.path) }
-      const note = text(args, "reviewNote")
+      let input: repoHost.RecordReviewInput = { root, scope: ctx.context.scope, inspected: jsonvalue.strings(args.get("inspected") ?? null), findings: findingsOf(args.get("findings") ?? null), allowedPaths: ctx.context.files.map(f => f.path) }
+      const note = jsonvalue.textAt(args, "reviewNote")
       if (note != "") {
         input.note = note
       }
@@ -691,13 +673,13 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
     case "plan":
       return planOp(args, root, owner)
     case "apply":
-      return applyOp(args, root, owner)
+      return applyOp(args, root, owner, use)
     case "stage":
       return stageOp(args, root)
     case "restore":
       return restoreOp(args, root)
     case "verify": {
-      const planId = text(args, "planId")
+      const planId = jsonvalue.textAt(args, "planId")
       return planId == "" ? failedOp(gitResultWords.VERIFY_EMPTY) : quiet(gitPlan.verifyPlan(owner, root, planId))
     }
     case "resolve": {
@@ -719,8 +701,8 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
         const out = conflictRegions.applyResolution(plan, owner != "main" && crew.halted(owner), toolHooks.withOwnFile(cleared, plan.indexPath))
         return out.ok ? { result: resultText.data(out.detail), outcome: "succeeded" } : failedOp(resultText.data(`resolve refused: ${out.reason}`))
       }
-      const path = text(args, "path")
-      const take = text(args, "take")
+      const path = jsonvalue.textAt(args, "path")
+      const take = jsonvalue.textAt(args, "take")
       const content = args.get("content") ?? null
       if (path == "" || (take == "" && content == null)) {
         return failedOp(gitResultWords.RESOLVE)
@@ -735,7 +717,7 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
 
 function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses files, shell, random {
   const args = given != null && given.kind == "map" ? given.map : new Map()
-  if (text(args, "op") != "resolve") {
+  if (jsonvalue.textAt(args, "op") != "resolve") {
     return []
   }
   const placed = repoFolder.resolveRepoFolder(folderOf(args, seat))
@@ -744,8 +726,23 @@ function filesWritten(given: json.Value, seat: string): writtenFiles.File[] uses
   }
   const resolutions = args.get("resolutions") ?? null
   const plan = resolutions != null && resolutions.kind == "list" ? conflictRegions.prepareResolution(seat == "" ? "main" : seat, placed.root, choicesOf(resolutions.list), json.stringify(resolutions)).plan : null
-  const named = plan == null ? [text(args, "path")].filter(path => path != "") : plan.files.map(file => file.path)
+  const named = plan == null ? [jsonvalue.textAt(args, "path")].filter(path => path != "") : plan.files.map(file => file.path)
   return named.map(path => writtenFiles.file(paths.join(filesPath.style(), placed.root, path)))
+}
+
+function startedCommands(given: json.Value, seat: string): bashPermissions.StartedCommand[] uses files, shell {
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  const op = jsonvalue.textAt(args, "op")
+  if (op == "apply") {
+    const plan = gitPlan.getPlan(seat == "" ? "main" : seat, jsonvalue.textAt(args, "planId"))
+    return plan == null ? [] : plan.groups.map(group => ({ command: bashAst.shellCommandText(["git", ...gitPlan.commitWords(group.message)]), cwd: plan.root }))
+  }
+  if (op != "stage" && op != "restore") {
+    return []
+  }
+  const placed = repoFolder.resolveRepoFolder(folderOf(args, seat))
+  const words = op == "stage" ? ["git", "add", "--"] : ["git", "restore", "--staged", "--"]
+  return placed.state == "refused" ? [] : [{ command: bashAst.shellCommandText([...words, ...jsonvalue.strings(args.get("files") ?? null)]), cwd: placed.root }]
 }
 
 function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, random, network, secrets fails tools.Refused {
@@ -753,7 +750,8 @@ function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, cloc
     fail tools.Refused { why: prompts.FIELDS }
   }
   const args = given.map
-  const op = text(args, "op")
+  const op = jsonvalue.textAt(args, "op")
+  commandRoad.heard(use, startedCommands(given, use.seat))
   const startedAt = clock.now()
   const folder = folderOf(args, use.seat)
   let answer: OpAnswer = { result: resultText.data(""), outcome: "failed" }
@@ -776,5 +774,5 @@ function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, cloc
   out.set("outcome", jsonvalue.text(answer.outcome))
   const operation = op == "apply" ? "git.commit" : `git.${op}`
   const outcome: dialog.ToolEffectOutcome = answer.outcome == "failed" ? "failed" : answer.outcome == "succeeded" ? "succeeded" : answer.outcome == "indeterminate" ? "indeterminate" : "no-change"
-  return { kind: "result", id: use.id, text: answer.result.today, modelText: resultText.changed(answer.result.today, answer.result.text), failed: outcome == "failed", toolUseResult: { kind: "map", map: out }, effect: { outcome, operation, changedPaths: [], evidence: answer.result.today.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() } }
+  return { kind: "result", id: use.id, text: answer.result.today, modelText: resultText.changed(answer.result.today, answer.result.text), failed: outcome == "failed", toolUseResult: { kind: "map", map: out }, effect: { outcome, operation, changedPaths: [], evidence: utf8.slice(answer.result.today.split("\n")[0], 0, 160), startedAt, completedAt: clock.now() } }
 }

@@ -21,12 +21,12 @@ function pairs(params: Map<string, string>): string[][] {
   return out
 }
 
-function post(run: slotSignIn.Run, url: string, params: Map<string, string>, asJson: bool, headers: Map<string, string>): Posted uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+function post(run: slotSignIn.Run, url: string, params: Map<string, string>, asJson: bool, headers: Map<string, string>, ms?: int): Posted uses network fails slotSignIn.Failed | slotSignIn.Stopped {
   let sent: Map<string, string> = { accept: "application/json", "content-type": asJson ? "application/json" : "application/x-www-form-urlencoded" }
   for (const name in headers) {
     sent.set(name, headers.get(name) ?? "")
   }
-  const answer = slotIo.fetch(run, "POST", url, sent, asJson ? json.stringify(params) : percent.query(pairs(params)))
+  const answer = slotIo.fetchWithin(run, "POST", url, sent, asJson ? json.stringify(params) : percent.query(pairs(params)), ms ?? slotIo.REQUEST_DEADLINE_MS)
   const parsed = wirecore.parse(answer.text)
   const empty: Map<string, json.Value> = new Map()
   return { status: answer.status, body: parsed != null && parsed.kind == "map" ? parsed : empty }
@@ -96,7 +96,7 @@ function renew(run: slotSignIn.Run, grant: slotSignIn.RefreshGrant, login: slotS
   if (scope != "") {
     params.set("scope", scope)
   }
-  const answer = post(run, grant.tokenUrl, params, grant.tokenBody == "json", grant.headers ?? new Map())
+  const answer = post(run, grant.tokenUrl, params, grant.tokenBody == "json", grant.headers ?? new Map(), refreshTurn.DEADLINE_MS)
   const error = wirecore.at(answer.body, "error")
   if (answer.status == 200 && error == null) {
     return loginOfAnswer(run, answer.body, login)
@@ -104,5 +104,5 @@ function renew(run: slotSignIn.Run, grant: slotSignIn.RefreshGrant, login: slotS
   if (answer.status >= 400 && answer.status < 500 && error != null && error.kind == "string" && error.string == "invalid_grant") {
     fail slotSignIn.Ended { message: refusedWith(answer) }
   }
-  fail slotSignIn.Failed { message: refusedWith(answer) }
+  fail slotSignIn.Failed { message: refusedWith(answer), status: answer.status }
 }

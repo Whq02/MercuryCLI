@@ -1,0 +1,10 @@
+const MILLIONTHS = 1000000.0
+
+function ofShare(share: float): float {
+  const percent = share * 100.0
+  return Math.abs(percent) < MILLIONTHS ? Math.round(percent * MILLIONTHS) / MILLIONTHS : percent
+}
+
+function whole(used: float): int {
+  return Math.floor(Math.max(0.0, used))
+}

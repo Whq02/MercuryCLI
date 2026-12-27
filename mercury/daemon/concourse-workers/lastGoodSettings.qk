@@ -47,7 +47,21 @@ function cardAnswered(): bool uses files, shell {
   return open.length > 0 && !open.some(fault => answeredAt(fault.file ?? "") != stateOf(fault.file ?? ""))
 }
 
+function alreadyRead(): bool uses files, shell {
+  const at = settings.settle()
+  for (const source of OWN_SOURCES) {
+    const place = settings.heldPath(source)
+    if (place == null) return false
+    const path = place.path
+    if (path == null) continue
+    const read = settings.heldFile(path)
+    if (read == null || read.errors.length > 0) return false
+  }
+  return at == settings.readingNow()
+}
+
 function ofThisProcess(): Map<string, json.Value> uses files, shell {
+  if (alreadyRead()) return new Map()
   const held = catch heldNow()
   return held.ok ? held.value : new Map()
 }
@@ -114,9 +128,10 @@ function handedTo(sessionId: string | null): string | null uses files, shell {
 
 function listedAsRunner(): bool uses files, shell, network, clock {
   for (let i = 0; i < LISTED_TRIES; i += 1) {
-    const reply = controlSocket.daemonControlRpc(controlSocket.request("list"), { timeoutMs: 2000 })
+    const reply = controlSocket.daemonControlRpc(controlSocket.request("list"), { timeoutMs: 2000, knowHost: true })
     const jobs = reply.fields.get("jobs")
-    if (!reply.ok || jobs == null || jobs.kind != "list") {
+    const daemon = reply.answeredBy
+    if (!reply.ok || jobs == null || jobs.kind != "list" || daemon == null || !peerProcess.runsThisProgram(daemon.pid)) {
       return false
     }
     if (jobs.list.some(job => wirecore.number(job, "pid") == shell.self())) {

@@ -1,9 +1,178 @@
 type Event = { callback: int, counter: int }
 
+type Letter = { words: int[], kept: int, lost: int }
+
 type Console = { callback: int, counter: int, argument: int }
 
 function event(h: block): Event {
   return { callback: nativeEventAddress(), counter: nativeEpochBase() + 16 }
+}
+
+const STRAYS = 40
+const STRAY = 48
+const POST = 56
+const FELL = 64
+const TOLD = 72
+const BOXES = 0x2000
+const OPENED = BOXES + 8
+const BELL = BOXES + 16
+const BOX = BOXES + 128
+const STRIDE = 256
+const ENTRY = 16
+const OPEN = 0
+const ANSWER = 8
+const PLACE = 16
+const KEEPER = 24
+const TAKEN = 32
+const LETTERS = 40
+const INSIDE = 128
+const ROOM = 136
+const TAIL = 144
+const LOST = 152
+const MOST = 64
+const LETTER = 64
+
+function mailbox(h: block, answer: int): int {
+  return opened(h, answer, 0, 0)
+}
+
+function keeping(h: block, answer: int, place: int, keeper: int): int {
+  if (place < 0 || place > 5 || keeper == 0) {
+    return rt_fault.raise(h, literal("system.mailbox: name the word to keep, 0 to 5, and the address of the C function that keeps it"))
+  }
+  return opened(h, answer, place, keeper)
+}
+
+function opened(h: block, answer: int, place: int, keeper: int): int {
+  const state = load(h + rt_job.STATE)
+  const root = nativeEpochBase()
+  if (load(root + POST) == 0) {
+    const made = rt_os.reserve(BOX + layout.MAILBOXES * STRIDE)
+    if (made == 0 || state == 0 && !rt_os.startAlarm(h, made + BELL)) { return rt_fail.stop(4) }
+    store(made + BOXES, state)
+    store(root + POST, made)
+  }
+  const post = load(root + POST)
+  let k = 0
+  let box = 0
+  while (box == 0 && k < layout.MAILBOXES) {
+    store(post + OPENED, load(post + OPENED) + 1)
+    const next = post + BOX + (load(post + OPENED) % layout.MAILBOXES) * STRIDE
+    if (load(next + OPEN) == 0 && rt_arena.claim(next + INSIDE, 0) == 0) { box = next }
+    k += 1
+  }
+  if (box == 0) {
+    return rt_fault.raise(h, literal("system.mailbox: too many mailboxes are open: close one with system.closeMailbox"))
+  }
+  if (load(box + LETTERS) == 0) { store(box + LETTERS, rt_os.reserve(MOST * LETTER)) }
+  if (load(box + LETTERS) == 0 || state != 0 && !rt_job.mailed(h, state)) { return rt_fail.stop(4) }
+  store(box + ANSWER, answer)
+  store(box + PLACE, place)
+  store(box + KEEPER, keeper)
+  store(box + TAKEN, load(box + TAIL))
+  store(box + LOST, 0)
+  store(box + ROOM, MOST)
+  rt_arena.place(box + OPEN, 1)
+  return nativeMailAddress() + (box - post - BOX) / STRIDE * ENTRY
+}
+
+function put(a: int, b: int, c: int, d: int, e: int, f: int, k: int): int {
+  const post = heap()
+  const box = post + BOX + k * STRIDE
+  rt_arena.claim(box + INSIDE, 1)
+  const answer = rt_arena.claim(box + OPEN, 0) == 0 ? 0 : load(box + ANSWER)
+  if (rt_arena.claim(box + OPEN, 0) != 0) {
+    if (rt_arena.claim(box + ROOM, -1) < 1) {
+      rt_arena.claim(box + ROOM, 1)
+      rt_arena.claim(box + LOST, 1)
+    } else {
+      sent(post, box, a, b, c, d, e, f)
+    }
+  }
+  rt_arena.claim(box + INSIDE, -1)
+  return answer
+}
+
+function sent(post: block, box: block, a: int, b: int, c: int, d: int, e: int, f: int) {
+  const words = stackBytes(56)
+  store(words, a)
+  store(words + 8, b)
+  store(words + 16, c)
+  store(words + 24, d)
+  store(words + 32, e)
+  store(words + 40, f)
+  if (load(box + KEEPER) != 0) {
+    const call = stackBytes(256)
+    store(call, load(words + 8 * load(box + PLACE)))
+    rt_native.enter(load(box + KEEPER), call)
+    store(words + 48, load(call + 152))
+  }
+  const ticket = rt_arena.claim(box + TAIL, 1)
+  const letter = load(box + LETTERS) + (ticket & (MOST - 1)) * LETTER
+  rt_bytes.copy(letter + 8, words, 56)
+  rt_arena.place(letter, ticket + 1)
+  if (load(post + BOXES) != 0) { rt_job.rung(load(post + BOXES)) } else { rt_os.wake(post + BELL) }
+}
+
+function boxed(h: block, address: int): int {
+  const post = load(nativeEpochBase() + POST)
+  const at = address - nativeMailAddress()
+  const box = post + BOX + at / ENTRY * STRIDE
+  if (post == 0 || at < 0 || at >= layout.MAILBOXES * ENTRY || at % ENTRY != 0 || load(box + OPEN) == 0) {
+    return rt_fault.raise(h, literal("give an address that system.mailbox gave and that system.closeMailbox did not close"))
+  }
+  return box
+}
+
+function empty(box: block): bool {
+  const taken = load(box + TAKEN)
+  return rt_arena.claim(load(box + LETTERS) + (taken & (MOST - 1)) * LETTER, 0) != taken + 1
+}
+
+function taken(h: block, box: block): text {
+  if (empty(box)) { return 0 }
+  const at = load(box + TAKEN)
+  const packed = rt_text.make(h, 64)
+  rt_bytes.copy(packed + layout.TEXT, load(box + LETTERS) + (at & (MOST - 1)) * LETTER + 8, 56)
+  const lost = rt_arena.claim(box + LOST, 0)
+  rt_arena.claim(box + LOST, -lost)
+  store(packed + layout.TEXT + 56, lost)
+  store(box + TAKEN, at + 1)
+  rt_arena.claim(box + ROOM, 1)
+  return packed
+}
+
+function letter(h: block, address: int, limit: number): text {
+  const box = boxed(h, address)
+  const bell = load(nativeEpochBase() + POST) + BELL
+  const end = rt_clock.deadline(h, limit)
+  let left = limit
+  while (empty(box) && left > 0) {
+    if (rt_os.arrived(h, load(bell), left) != 0) { rt_os.quieted(bell) }
+    left = rt_clock.remaining(h, end)
+  }
+  return taken(h, box)
+}
+
+function read(packed: string | null): Letter | null {
+  if (packed == null) { return null }
+  let words: int[] = []
+  for (let k = 0; k < 6; k += 1) { words.push(rt_fileops.word(packed, 8 * k)) }
+  return { words, kept: rt_fileops.word(packed, 48), lost: rt_fileops.word(packed, 56) }
+}
+
+function closeMailbox(h: block, address: int) {
+  const box = boxed(h, address)
+  rt_arena.place(box + OPEN, 0)
+  if (load(h + rt_job.STATE) != 0) { rt_job.unmailed(load(h + rt_job.STATE), box) }
+}
+
+function strayed(h: block): int {
+  const root = nativeEpochBase()
+  rt_arena.claim(root + STRAYS, -load(root + STRAYS))
+  const words = literal("a thread that is not this program's own called the function at ")
+  const rest = literal(" through system.callback: the function did not run, and that thread got 0. Give the library an address of system.mailbox")
+  return rt_fault.raise(h, rt_text.joined(h, rt_text.joined(h, words, rt_fault.place(h, load(root + STRAY), 0)), rest))
 }
 
 function console(h: block): Console {

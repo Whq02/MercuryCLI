@@ -1,7 +1,5 @@
 const FILE_NAME = "keybindings.json"
 
-const WRAPPER_SHAPE = "{ \"bindings\": [ { \"context\": \"...\", \"bindings\": { ... } } ] }"
-
 type KeybindingsLoadResult = { bindings: keysTypes.ParsedBinding[], warnings: keysValidate.KeybindingWarning[] }
 
 type Layer = "user" | "project"
@@ -9,8 +7,6 @@ type Layer = "user" | "project"
 type ParsedLayer = { blocks: keysTypes.KeybindingBlock[] | null, raw: json.Value[], warnings: keysValidate.KeybindingWarning[] }
 
 type Cut = { from: int, to: int }
-
-type Scan = { end: int, cuts: Cut[] }
 
 function isKeybindingCustomizationEnabled(): bool {
   return true
@@ -28,8 +24,8 @@ function getProjectKeybindingsPath(): string uses files {
   return files.system() == "windows" ? `${projectConfig.MERCURY_PROJECT_DIR}\\${FILE_NAME}` : `${projectConfig.MERCURY_PROJECT_DIR}/${FILE_NAME}`
 }
 
-function refuse(message: string, suggestion: string): ParsedLayer {
-  return { blocks: null, raw: [], warnings: [{ type: "parse_error", severity: "error", message, suggestion }] }
+function refuse(message: string): ParsedLayer {
+  return { blocks: null, raw: [], warnings: [{ type: "parse_error", severity: "error", message }] }
 }
 
 function isBlockShape(value: json.Value): bool {
@@ -211,20 +207,19 @@ function lastWins(text: string): string {
 }
 
 function parseLayer(raw: string, layer: Layer): ParsedLayer {
-  const shape = `Use the shape ${WRAPPER_SHAPE}`
   const text = utf8.unmarked(raw)
   const value = json.parse(lastWins(text)) catch (e: json.BadJson) {
-    return refuse(`Invalid JSON in the ${layer} keybindings file: Unexpected token in JSON at position ${e.at}`, "Fix the JSON syntax or delete the file")
+    return refuse(`Invalid JSON in the ${layer} keybindings file: Unexpected token in JSON at position ${e.at}`)
   }
   if (value == null || value.kind != "map" || !value.map.has("bindings")) {
-    return refuse(`The ${layer} keybindings file must have a "bindings" array`, shape)
+    return refuse(`The ${layer} keybindings file must have a "bindings" array`)
   }
   const blocks = value.map.get("bindings")
   if (blocks == null || blocks.kind != "list") {
-    return refuse(`The ${layer} keybindings file's "bindings" must be an array`, shape)
+    return refuse(`The ${layer} keybindings file's "bindings" must be an array`)
   }
   if (!blocks.list.every(isBlockShape)) {
-    return refuse(`The ${layer} keybindings file has an invalid block: every entry must be { "context": string, "bindings": object }`, shape)
+    return refuse(`The ${layer} keybindings file has an invalid block: every entry must be { "context": string, "bindings": object }`)
   }
   return { blocks: blocks.list.map(blockOf), raw: blocks.list, warnings: keysValidate.checkDuplicateKeysInJson(raw) }
 }
@@ -298,4 +293,3 @@ function modifiedOf(path: string | null): int uses files {
   }
   return stat.modified
 }
-

@@ -2,7 +2,7 @@ const DELETE_PROGRAMS = ["rm", "unlink", "rmdir", "rd", "ri", "del", "erase", "r
 const SLASH_DELETES = ["rd", "rmdir", "del", "erase"]
 const LISTERS = ["get-childitem", "gci", "dir", "ls"]
 const FETCHERS = ["curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm"]
-const SCRIPT_RUNNERS = ["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "mksh", "yash", "csh", "tcsh", "eval", "source", ".", "invoke-expression", "iex"]
+const SCRIPT_RUNNERS = [...scripts.POSIX_SHELLS, "eval", "source", ".", "invoke-expression", "iex"]
 const SYSTEM_TREES = ["etc", "usr", "bin", "sbin", "lib", "lib64", "opt", "boot", "dev", "proc", "sys", "System", "Library", "Applications", "cores"]
 const WINDOWS_SYSTEM_FOLDERS = ["windows", "program files", "program files (x86)", "programdata"]
 const EVERYTHING = regex.compile("^(?:[*?.]|\\[[^\\]]+\\])*\\*(?:[*?.]|\\[[^\\]]+\\])*\$", "")
@@ -13,7 +13,6 @@ const WRITE_REDIRECTS = [">", ">>", ">|", "&>", "&>>", ">&"]
 const FIND_NARROWING = ["-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-newer", "-anewer", "-cnewer", "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-size", "-empty", "-user", "-group", "-uid", "-gid", "-perm", "-inum", "-samefile", "-links", "-lname", "-ilname"]
 const PINNED_AT = regex.compile("^git\\+\\S+@[0-9a-f]{7,40}(?:#\\S*)?\$", "i")
 const PINNED_HASH = regex.compile("^(?:git\\+\\S+|git:\\/\\/\\S+|ssh:\\/\\/\\S+|https?:\\/\\/\\S+|(?:github|gitlab|bitbucket|gist):\\S+|[\\w.-]+\\/[\\w.-]+)#(?:commit=)?[0-9a-f]{7,40}\$", "i")
-const GIT_VALUED = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]
 const CONFIG_VALUED = ["--file", "-f", "--blob", "--type", "-t", "--default", "--comment", "--value", "--url"]
 const CONFIG_READS = ["--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--get-color", "--get-colorbool"]
 const CONFIG_WRITES = ["--add", "--unset", "--unset-all", "--replace-all", "--remove-section", "--rename-section", "--edit", "-e"]
@@ -78,7 +77,7 @@ const DELETE_WORD = regex.compile("(?<![\\w.-])(?:rm|unlink|rmdir|rd|ri|del|eras
 const IO_DELETE = regex.compile("\\[(?:System\\.)?IO\\.(File|Directory)\\]::Delete\\(\\s*(?:'([^']*)'|\"([^\"]*)\")\\s*(,\\s*\\\$true)?", "i")
 const SPACES = " \t\n\r\u{b}\u{c}"
 
-type RefusalWorld = { read: reading.ReadWorld, platform: string, drive: string, homes: string[], windowsHome: string | null, startingFolder: string | null, resolvePath: ((path: string) => wards.ResolvedPath uses files, shell fails shell.NotStarted) | null, toolName: string, folder: string, standing: string[] | null }
+type RefusalWorld = { read: reading.ReadWorld, platform: string, drive: string, homes: string[], windowsHome: string | null, startingFolder: string | null, resolvePath: ((path: string) => wards.ResolvedPath uses files, shell fails shell.NotStarted) | null, folder: string, standing: string[] | null }
 
 type Hit = { ward: string, at: int, excerpt: string, line: int, unread: string | null, said: string | null }
 
@@ -88,7 +87,7 @@ type LinkReach = { link: string, source: string }
 
 type Mention = { ward: string, word: string }
 
-type WindowsSegments = { share: bool, segments: string[], content: bool }
+type WindowsSegments = { share: bool, segments: string[] }
 
 type Call = { to: string, concurrent: bool, at: int }
 
@@ -112,10 +111,6 @@ function same(a: string | null, b: string, world: RefusalWorld): bool {
     return false
   }
   return folds(world) ? folded(a) == folded(b) : a == b
-}
-
-function segmentsOf(path: string): string[] {
-  return path.split("/").filter(part => part != "")
 }
 
 function segmentAt(segments: string[], at: int): string | null {
@@ -229,7 +224,7 @@ function posixPath(word: string, cwd: string | null, world: RefusalWorld): strin
 function homesRoots(world: RefusalWorld): string[] {
   let roots = ["/Users", "/home"]
   for (const home of world.homes) {
-    const segments = segmentsOf(posixPath(home, null, world) ?? home)
+    const segments = bridge.remotePieces(posixPath(home, null, world) ?? home)
     const parent = segmentAt(segments, segments.length - 2)
     if (segments.length >= 2 && (same(parent, "Users", world) || same(parent, "home", world))) {
       roots.push(`/${segments.slice(0, segments.length - 1).join("/")}`)
@@ -267,7 +262,7 @@ function leads(segments: string[], head: string[], world: RefusalWorld): bool {
 }
 
 function protectedRoot(path: string, world: RefusalWorld): string | null {
-  let segments = segmentsOf(path)
+  let segments = bridge.remotePieces(path)
   const content = segments.length > 0 && regex.test(EVERYTHING, segments[segments.length - 1])
   const varScratch = same(segmentAt(segments, 0), "var", world) && (segmentAt(segments, 1) == "tmp" || segmentAt(segments, 1) == "folders") && segments.length > 2
   const privateScratch = same(segmentAt(segments, 0), "private", world) && ((segmentAt(segments, 1) == "tmp" && segments.length > 2) || (segmentAt(segments, 1) == "var" && (segmentAt(segments, 2) == "tmp" || segmentAt(segments, 2) == "folders") && segments.length > 3))
@@ -284,7 +279,7 @@ function protectedRoot(path: string, world: RefusalWorld): string | null {
     }
   }
   for (const root of homesRoots(world)) {
-    const base = segmentsOf(root)
+    const base = bridge.remotePieces(root)
     if (segments.length <= base.length + 1 && leads(segments, base, world)) {
       return whole
     }
@@ -308,12 +303,12 @@ function underOwnHome(segments: string[], home: string[], world: RefusalWorld): 
 }
 
 function otherUserHome(path: string, world: RefusalWorld): bool {
-  const segments = segmentsOf(path)
-  if (world.homes.some(home => underOwnHome(segments, segmentsOf(posixPath(home, null, world) ?? home), world))) {
+  const segments = bridge.remotePieces(path)
+  if (world.homes.some(home => underOwnHome(segments, bridge.remotePieces(posixPath(home, null, world) ?? home), world))) {
     return false
   }
   for (const root of homesRoots(world)) {
-    const base = segmentsOf(root)
+    const base = bridge.remotePieces(root)
     if (segments.length <= base.length || !leads(segments, base, world)) {
       continue
     }
@@ -464,7 +459,7 @@ function windowsSegments(path: string): WindowsSegments {
   if (content) {
     segments = segments.slice(0, segments.length - 1)
   }
-  return { share, segments, content }
+  return { share, segments }
 }
 
 function windowsRoot(path: string, world: RefusalWorld): string | null {
@@ -608,10 +603,6 @@ function recurseParameter(word: string): bool {
   return lower.length >= 2 && lower.startsWith("-r") && "-recurse".startsWith(lower)
 }
 
-function letterFlag(word: string): bool {
-  return word.length >= 2 && word[0] == "-" && word.slice(1).split("").every(layers.letter)
-}
-
 function slashSwitches(word: string): bool {
   if (word.length < 2 || word.length % 2 != 0) {
     return false
@@ -671,7 +662,7 @@ function deleteOf(layer: reading.Layer, first: bool, command: reading.ReadComman
         if (joinedAt >= 0 && joinedAt < commands.length) {
           const joined = commands[joinedAt]
           if (layers.programOf(joined.argv.length > 0 ? joined.argv[0] : "") == "join-path") {
-            operands.push(joined.argv.slice(1).filter(part => !letterFlag(part)).join("/"))
+            operands.push(joined.argv.slice(1).filter(part => !bashAst.letterCluster(part)).join("/"))
           }
         }
       }
@@ -984,13 +975,13 @@ function writtenPath(word: string, command: reading.ReadCommand, at: int, world:
 
 function underSomeHome(segments: string[], world: RefusalWorld): string[] | null {
   for (const home of world.homes) {
-    const base = segmentsOf(placedHome(home, world))
+    const base = bridge.remotePieces(placedHome(home, world))
     if (leads(segments, base, world)) {
       return segments.slice(base.length)
     }
   }
   for (const root of homesRoots(world)) {
-    const base = segmentsOf(root)
+    const base = bridge.remotePieces(root)
     if (segments.length > base.length && leads(segments, base, world)) {
       return segments.slice(base.length + 1)
     }
@@ -1015,7 +1006,7 @@ function wardOfWrite(word: string, command: reading.ReadCommand, at: int, world:
   if (regex.test(DISK_NODE, path)) {
     return "no-device-write"
   }
-  const segments = segmentsOf(path)
+  const segments = bridge.remotePieces(path)
   if (pair(segments, ".git", "hooks", world)) {
     return "git-internals-write"
   }
@@ -1049,7 +1040,7 @@ function gitConfigWard(layer: reading.Layer, command: reading.ReadCommand, at: i
   const argv = layer.argv
   let i = 1
   while (i < argv.length && argv[i].startsWith("-")) {
-    i += GIT_VALUED.includes(argv[i]) ? 2 : 1
+    i += spawnArgs.VALUE_GLOBALS.includes(argv[i]) ? 2 : 1
   }
   if (i >= argv.length || argv[i].toLowerCase() != "config") {
     return null
@@ -1471,6 +1462,11 @@ function startsDetached(flag: string): bool {
   return flag.length >= 3 && (flag[1] == "d" || flag[1] == "D") && flag[2] == "m"
 }
 
+function hidesItsAddress(layer: reading.Layer): bool {
+  const destination = layer.program == "ssh" || layer.program == "mosh" ? sshDestination(layer.argv) : null
+  return destination != null && !layers.wordKnown(destination)
+}
+
 function brokeredStartWard(layer: reading.Layer): bool uses files {
   const program = layer.program
   const argv = layer.argv
@@ -1484,7 +1480,7 @@ function brokeredStartWard(layer: reading.Layer): bool uses files {
     let at = 1
     while (at < argv.length) {
       const word = argv[at]
-      if (letterFlag(word)) {
+      if (bashAst.letterCluster(word)) {
         const value = at + 1 < argv.length ? argv[at + 1] : ""
         if (word.includes("a") && (regex.test(TERMINAL_APPLICATIONS, value) || (regex.test(APP_PATH, value) && !regex.test(SYSTEM_APPLICATIONS, value)))) {
           return true
@@ -1513,7 +1509,7 @@ function brokeredStartWard(layer: reading.Layer): bool uses files {
     return tmuxCommands(argv).some(head => TMUX_STARTS.includes(abbreviated(head, TMUX_COMMANDS, TMUX_ALIAS_NAMES, TMUX_ALIAS_TARGETS) ?? ""))
   }
   if (program == "screen") {
-    const flags = argv.slice(1).filter(letterFlag)
+    const flags = argv.slice(1).filter(bashAst.letterCluster)
     if (flags.some(startsDetached) || (flags.some(flag => flag == "-d" || flag == "-D") && flags.includes("-m"))) {
       return true
     }
@@ -1668,9 +1664,9 @@ function innerCommands(command: reading.ReadCommand, commands: reading.ReadComma
   return out
 }
 
-function hitAt(mut hits: Hit[], read: reading.ShellRead, ward: string, at: int, unread: string | null) {
+function hitAt(mut hits: Hit[], read: reading.ShellRead, ward: string, at: int, unread: string | null, said: string | null = null) {
   const command = read.commands[at]
-  hits.push({ ward, at, excerpt: excerptOf(command.text), line: command.line, unread, said: null })
+  hits.push({ ward, at, excerpt: excerptOf(command.text), line: command.line, unread, said })
 }
 
 function cmdRunIndex(layer: reading.Layer): int {
@@ -1842,7 +1838,7 @@ function judgeShellRead(read: reading.ShellRead, world: RefusalWorld, pending: w
         hitAt(hits, read, "systemd-persist", at, null)
       }
       if (brokeredStartWard(layer)) {
-        hitAt(hits, read, "brokered-start", at, null)
+        hitAt(hits, read, "brokered-start", at, null, hidesItsAddress(layer) ? prompts.WARD_SSH_ADDRESS : null)
       }
       if ((program == "perl" || program == "ruby") && argv.some(word => regex.test(FORK_WHILE_FORK, word))) {
         hitAt(hits, read, "no-fork-bomb", at, null)
@@ -2033,11 +2029,11 @@ function worldOf(pending: wards.PendingToolCall, cwd: string): RefusalWorld uses
   const named = paths.basename("posix", parent)
   const holdsHomes = wardHost.wardPathFoldsCase(platform) ? ["users", "home"].includes(named.toLowerCase()) : named == "Users" || named == "home"
   const read: reading.ReadWorld = { cwd: wardHost.wardPosixWorldCwd(cwd, platform), home, homesRoot: holdsHomes ? parent : (platform == "darwin" ? "/Users" : "/home"), ownNames: wards.ownHomeNames(), user: null, uid: null, windows: false, folderOf: null, returnsTo: null }
-  return { read, platform, drive: (shell.env("SystemDrive") ?? "C:").slice(0, 2), homes, windowsHome: wardHost.wardWindowsHomeEnv(platform), startingFolder: pending.startingFolder, resolvePath: pending.resolvePath, toolName: pending.toolName, folder: cwd, standing: null }
+  return { read, platform, drive: (shell.env("SystemDrive") ?? "C:").slice(0, 2), homes, windowsHome: wardHost.wardWindowsHomeEnv(platform), startingFolder: pending.startingFolder, resolvePath: pending.resolvePath, folder: cwd, standing: null }
 }
 
 function addPlace(mut places: string[], folder: string | null) {
-  if (folder == null || places.includes(folder) || !(places.length < 8)) {
+  if (folder == null || places.includes(folder)) {
     return
   }
   places.push(folder)
@@ -2079,7 +2075,7 @@ function judgeVerdict(pending: wards.PendingToolCall, text: string, dialect: rea
   if (!byText.allow) {
     return byText
   }
-  const outside = unread.text == text && dialect == "posix" ? textReader.shellTextOutsideFileHeredocs(text) : unread.text
+  const outside = unread.text == text && dialect == "posix" ? textReader.dropHeredocBodies(text) : unread.text
   const named = mention(outside)
   if (named == null) {
     return verdictOf(judgeShellRead(effective, world, pending), pending.toolName)

@@ -8,17 +8,17 @@ type Stop = () => void uses files, shell, network, clock, random, secrets
 
 type Released = () => bool uses files
 
-type ReadBill = () => float | null uses files, shell, network, clock, random, secrets
+type Report = { since: int, read: (since: int) => Map<string, float> uses files, shell, network, clock, random, secrets }
 
-type Pending = { id: int, quote: CiQuote, reserved: int, estimated: int, network: int, ended: bool, stop: Stop[], released: Released[], bill: ReadBill[] }
+type Invoice = { account: string, instance: string, report: Report }
 
-type Ledger = { vendor: CiProvider, limit: int, billed: int, estimated: int, pending: Pending[], withdrawn: bool }
+type Pending = { id: int, quote: CiQuote, reserved: int, estimated: int, network: int, ended: bool, stop: Stop[], released: Released[], account?: string, instance?: string, billed: int, billAsk: int }
 
-type Balance = { spent: int, estimated: int, reserved: int, left: int }
+type Ledger = { vendor: CiProvider, limit: int, asks: int, reports: Map<string, Report>, estimated: int, pending: Pending[], withdrawn: bool }
+
+type Balance = { billed: int, spent: int, estimated: int, reserved: int, left: int }
 
 type Held = { budget: int, row: Pending }
-
-const SCALE = 100000000
 
 const SCALE_USD: float = 100000000.0
 
@@ -69,24 +69,26 @@ function total(usd: float): int fails Refused {
 function balanceOf(ledger: Ledger): Balance {
   let reserved = 0
   let estimated = ledger.estimated
+  let billed = 0
   for (const row of ledger.pending) {
     reserved += row.reserved
-    estimated += row.estimated
+    billed += row.billed
+    estimated += row.billed == 0 ? row.estimated : 0
   }
-  const spent = ledger.billed + estimated
-  return { spent, estimated, reserved, left: max(0, ledger.limit - spent - reserved) }
+  const spent = billed + estimated
+  return { spent, billed, estimated, reserved, left: max(0, ledger.limit - spent - reserved) }
 }
 
 function statusOf(ledger: Ledger): string {
   const b = balanceOf(ledger)
-  const basis = b.spent == 0 ? "" : b.estimated == 0 ? " (billed)" : ledger.billed == 0 ? " (estimated)" : ` (${dollars(ledger.billed)} billed, ${dollars(b.estimated)} estimated)`
+  const basis = b.spent == 0 ? "" : b.estimated == 0 ? " (billed)" : b.billed == 0 ? " (estimated)" : ` (${dollars(b.billed)} billed, ${dollars(b.estimated)} estimated)`
   return `${ciProviderName(ledger.vendor)}${itemGap.GAP}${dollars(ledger.limit)} total${itemGap.GAP}${dollars(b.spent)} spent${basis}${itemGap.GAP}${dollars(b.reserved)} reserved${itemGap.GAP}${dollars(b.left)} left`
 }
 
 door function open(vendor: CiProvider, usd: float): int fails Refused {
   const limit = total(usd)
   handles += 1
-  ledgers.set(handles, { vendor, limit, billed: 0, estimated: 0, pending: [], withdrawn: false })
+  ledgers.set(handles, { vendor, limit, asks: 0, reports: new Map(), estimated: 0, pending: [], withdrawn: false })
   return handles
 }
 
@@ -119,9 +121,41 @@ door function change(budget: int, usd: float) fails Refused {
   ledgers.set(budget, ledger)
 }
 
-door function left(budget: int): string {
+door function remaining(budget: int): int {
   const ledger = ledgers.get(budget)
-  return dollars(ledger == null ? 0 : balanceOf(ledger).left)
+  return ledger == null ? 0 : balanceOf(ledger).left
+}
+
+function left(budget: int): string {
+  return dollars(remaining(budget))
+}
+
+function fit(budget: int, quote: CiQuote, timeGiven: bool, networkGiven: bool): CiQuote fails Refused {
+  const room = remaining(budget)
+  const compute = units(quote.pricePerHour * quote.seconds / 3600.0)
+  const requested = units(quote.networkUsd)
+  if (compute + requested <= room || room == 0) {
+    return quote
+  }
+  let network = requested
+  if (!networkGiven && requested > 0) {
+    if (compute < room) {
+      network = room - compute
+    } else if (!timeGiven) {
+      network = min(requested, max(1, room / 10))
+    }
+  }
+  let seconds = quote.seconds
+  if (!timeGiven && compute > room - network && room > network) {
+    seconds = Math.floor(usdOf(room - network) * 3600.0 / quote.pricePerHour)
+    if (units(quote.pricePerHour * seconds / 3600.0) > room - network) {
+      seconds -= 1
+    }
+  }
+  if (seconds < 1 || network >= room) {
+    return quote
+  }
+  return { ...quote, seconds, networkUsd: network == requested ? quote.networkUsd : usdOf(network) }
 }
 
 door function status(budget: int): string {
@@ -148,7 +182,7 @@ door function reserve(budget: int, quote: CiQuote): int fails Refused {
     fail Refused { message: `${statusOf(ledger)}. This start needs ${dollars(cost)}${network != 0 ? ` including ${dollars(network)} for network` : ""}. Nothing was rented.` }
   }
   reservations += 1
-  ledger.pending.push({ id: reservations, quote, reserved: cost, estimated: 0, network, ended: false, stop: [], released: [], bill: [] })
+  ledger.pending.push({ id: reservations, quote, reserved: cost, estimated: 0, network, ended: false, stop: [], released: [], billed: 0, billAsk: 0 })
   ledgers.set(budget, ledger)
   return reservations
 }
@@ -195,12 +229,57 @@ door function addEstimate(budget: int, amount: int) {
   ledgers.set(budget, ledger)
 }
 
-door function addBilled(budget: int, amount: int) {
+door function accountReport(budget: int, invoice: Invoice): Report {
   let ledger = ledgers.get(budget)
-  if (ledger == null) {
+  if (ledger == null || ledger.withdrawn) {
+    return invoice.report
+  }
+  const old = ledger.reports.get(invoice.account)
+  if (old != null && old.since <= invoice.report.since) {
+    return old
+  }
+  ledger.reports.set(invoice.account, invoice.report)
+  ledgers.set(budget, ledger)
+  return invoice.report
+}
+
+door function reportsOf(budget: int): Map<string, Report> {
+  const ledger = ledgers.get(budget)
+  return ledger == null ? new Map() : ledger.reports
+}
+
+door function nextAsk(budget: int): int {
+  if (!ledgers.has(budget)) {
+    return 0
+  }
+  ledgers[budget].asks += 1
+  return ledgers[budget].asks
+}
+
+function billed(budget: int, account: string, report: Report) uses files, shell, network, clock, random, secrets {
+  const ask = nextAsk(budget)
+  revised(budget, account, ask, report.read(report.since))
+}
+
+door function revised(budget: int, account: string, ask: int, amounts: Map<string, float>) {
+  let ledger = ledgers.get(budget)
+  if (ledger == null || amounts.size == 0) {
     return
   }
-  ledger.billed += amount
+  ledger.pending = ledger.pending.map(row => {
+    const instance = row.instance
+    if (row.account != account || instance == null) {
+      return row
+    }
+    const amount = amounts.get(instance)
+    if (amount == null || ask < row.billAsk) {
+      return row
+    }
+    const billed = units(amount) catch {
+      return row
+    }
+    return { ...row, reserved: 0, billed, billAsk: ask }
+  })
   ledgers.set(budget, ledger)
 }
 
@@ -226,54 +305,33 @@ function outstanding(reservation: int, stop: Stop, released: Released) uses file
   }
 }
 
-function readBill(reservation: int, bill: ReadBill) uses files, shell, network, clock, random, secrets {
-  const amount = bill()
-  const held = heldRow(reservation)
-  if (amount == null || held == null) {
-    return
-  }
-  const billed = units(amount) catch {
-    return
-  }
-  addBilled(held.budget, billed)
-  dropRow(held)
-}
-
-function stopped(reservation: int, elapsedMs: int, bill: ReadBill | null, hourly: float | null) uses files, shell, network, clock, random, secrets {
+function stopped(reservation: int, elapsedMs: int, bill: Invoice | null, hourly: float | null) uses files, shell, network, clock, random, secrets {
   const first = heldRow(reservation)
   if (first == null || first.row.ended) {
     return
   }
   let row = first.row
-  row.ended = true
-  row.stop = []
-  row.released = []
-  putRow({ budget: first.budget, row })
-  if (bill != null) {
-    readBill(reservation, bill)
-    const still = heldRow(reservation)
-    if (still == null) {
-      return
-    }
-    row = still.row
-    row.bill = [bill]
-    putRow({ budget: first.budget, row })
-  }
-  const seconds = (elapsedMs + 999) / 1000
-  if (seconds < 1) {
-    return
-  }
+  const seconds = max(1, (elapsedMs + 999) / 1000)
   const lifetime = vendorOf(first.budget) == "modal" ? min(row.quote.seconds, seconds) : seconds
   row.estimated = units((hourly ?? row.quote.pricePerHour) * lifetime / 3600.0) catch {
     return
   }
-  row.reserved = row.network
   if (bill == null && row.network == 0) {
     addEstimate(first.budget, row.estimated)
-    dropRow({ budget: first.budget, row })
+    dropRow(first)
     return
   }
-  putRow({ budget: first.budget, row })
+  row.ended = true
+  row.stop = []
+  row.released = []
+  row.reserved = row.network
+  if (bill == null) {
+    putRow({ budget: first.budget, row })
+    return
+  }
+  putRow({ budget: first.budget, row: { ...row, account: bill.account, instance: bill.instance } })
+  const report = accountReport(first.budget, bill)
+  billed(first.budget, bill.account, report)
 }
 
 door function rowsOf(budget: int): Pending[] {
@@ -287,6 +345,7 @@ door function withdrawLedger(budget: int): Pending[] {
     return []
   }
   ledger.withdrawn = true
+  ledger.reports = new Map()
   ledgers.set(budget, ledger)
   return ledger.pending
 }
@@ -297,9 +356,10 @@ function refresh(budget: int) uses files, shell, network, clock, random, secrets
       if (row.released[0]()) {
         row.stop[0]()
       }
-    } else if (row.bill.length > 0) {
-      readBill(row.id, row.bill[0])
     }
+  }
+  for (const [account, report] of reportsOf(budget)) {
+    billed(budget, account, report)
   }
 }
 

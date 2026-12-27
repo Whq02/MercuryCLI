@@ -80,7 +80,7 @@ function flattened(text: string): string {
       broke = false
     }
   }
-  return out.slice(0, savedPromptsStore.MAX_SAVED_PROMPT_CHARS)
+  return utf8.slice(out, 0, savedPromptsStore.MAX_SAVED_PROMPT_CHARS)
 }
 
 function committed(s: State, value: string): Pressed {

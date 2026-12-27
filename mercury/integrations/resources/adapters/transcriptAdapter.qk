@@ -2,18 +2,35 @@ const ADAPTER: resourceContracts.ResourceAdapter = { kind: "transcript", describ
 
 const SID = regex.compile("^[0-9a-f-]{8,64}$", "i")
 const STEM = regex.compile("^[A-Za-z0-9._-]{1,80}$", "")
-const MAX_ROWS = 2000
+const PHRASE = regex.compile("\"[^\"]+\"|\\S+", "")
+const PLAIN = regex.compile("^[\\x20!#-\\[\\]-~]+$", "")
+const SEARCH = "mercury://transcript?"
+const FOLD_MARK = "\"boundaryKind\":\"compact\""
 const SAMPLE = 140
+const SNIPPET = 200
+const LEAD = 60
+const WHOLE = 12000
+const ROWS_SHOWN = 100
+const SESSIONS_LISTED = 20
+const SESSIONS_FOUND = 8
+const ROWS_FOUND = 2
+const SEARCH_MS = 4000
+
+type Row = { who: string, text: string, tail: string }
+
+type View = { text: string, total: int, page: resourceContracts.Page | null }
+
+type Hits = { rows: string[], earlier: int }
 
 function entryOfLine(line: string): Map<string, json.Value> | null {
   const parsed = wirecore.parse(line)
-  const entry = entryCodec.object(parsed)
+  const entry = jsonvalue.fieldsOf(parsed)
   if (entry == null) return null
   const version = entry.get("schemaVersion")
   const payload = entry.get("payload")
   if (version == null || version.kind != "int" || payload == null || payload.kind != "map") return entry
   const kind = wirecore.text(payload, "kind")
-  if (kind != "input" && kind != "output") return null
+  if (kind != "input" && kind != "output" && wirecore.text(payload, "attachmentType") != "queued_command") return null
   const checked = fabricValidate.validateRecord(parsed)
   return checked.ok ? entryCodec.recordToEntry(checked.record) : null
 }
@@ -22,65 +39,206 @@ function suffix(entry: Map<string, json.Value>, zone: localtime.Zone): string {
   const effort = entry.get("effort")
   const stamp: effortStamp.EffortStampV1 | null = effortStamp.isEffortStamp(effort) ? { asked: wirecore.text(effort, "asked"), applied: wirecore.text(effort, "applied"), wire: wirecore.text(effort, "wire") } : null
   const address = replyAddress.replyAddressLine(entry.get("inReplyTo"), zone)
-  return ` \u{b7} ${effortStamp.effortStampLine(stamp)}${address == null ? "" : ` \u{b7} ${address}`}`
+  return `${stamp == null ? "" : ` \u{b7} ${effortStamp.effortStampLine(stamp)}`}${address == null ? "" : ` \u{b7} ${address}`}`
 }
 
 function targetOf(input: json.Value): string {
-  const file = entryCodec.string(wirecore.at(input, "file_path"))
+  const file = jsonvalue.textOf(wirecore.at(input, "file_path"))
   if (file != null) return file
-  const pattern = entryCodec.string(wirecore.at(input, "pattern"))
+  const pattern = jsonvalue.textOf(wirecore.at(input, "pattern"))
   if (pattern != null) return `/${pattern}/`
   const command = strings.collapseAndSlice(wirecore.text(input, "command"), SAMPLE)
   return command.slice(0, cutOutput.byteAt(command, 60, false))
 }
 
-function append(mut rows: string[], entry: Map<string, json.Value>, zone: localtime.Zone) {
-  const role = rowGraph.str(entry.get("type"))
-  if (role != "user" && role != "assistant") return
+function rowsOf(entry: Map<string, json.Value>, zone: localtime.Zone): Row[] {
+  const role = entryCodec.str(entry.get("type"))
+  if (role == "attachment") {
+    const queued = entry.get("attachment")
+    const typed = wirecore.text(queued, "prompt")
+    return wirecore.text(queued, "type") != "queued_command" || typed.trim() == "" ? [] : [{ who: wirecore.text(queued, "commandMode") == "prompt" ? "user" : "event", text: typed, tail: "" }]
+  }
+  if (role != "user" && role != "assistant" || jsonvalue.isTrue(entry.get("isCompactSummary"))) return []
   const content = wirecore.at(entry.get("message"), "content")
   let tail = role == "assistant" ? suffix(entry, zone) : ""
-  if (content == null) return
-  if (content.kind == "string") {
-    if (content.trim() != "") rows.push(`${role}: ${strings.collapseAndSlice(content, SAMPLE)}${tail}`)
-    return
-  }
-  if (content.kind != "list") return
+  if (content == null) return []
+  if (content.kind == "string") return content.trim() == "" ? [] : [{ who: role, text: content, tail }]
+  if (content.kind != "list") return []
+  let rows: Row[] = []
   for (const block of content.list) {
     const kind = wirecore.text(block, "type")
     const text = wirecore.text(block, "text")
     if (kind == "text" && text.trim() != "") {
-      rows.push(`${role}: ${strings.collapseAndSlice(text, SAMPLE)}${tail}`)
+      rows.push({ who: role, text, tail })
       tail = ""
     } else if (kind == "tool_use" && wirecore.isKind(wirecore.at(block, "name"), "string")) {
       const target = targetOf(wirecore.at(block, "input"))
-      rows.push(`${role}: \u{2192} ${wirecore.text(block, "name")}${target == "" ? "" : ` ${target}`}${tail}`)
+      rows.push({ who: role, text: `\u{2192} ${wirecore.text(block, "name")}${target == "" ? "" : ` ${target}`}`, tail })
       tail = ""
     } else if (kind == "tool_result") {
       const raw = wirecore.at(block, "content")
-      const result = raw != null && raw.kind == "list" ? raw.list.map(piece => wirecore.text(piece, "text")).join(" ") : entryCodec.string(raw) ?? ""
-      if (result.trim() != "") rows.push(`tool: ${strings.collapseAndSlice(result, SAMPLE)}`)
+      const result = raw != null && raw.kind == "list" ? raw.list.map(piece => wirecore.text(piece, "text")).join(" ") : jsonvalue.textOf(raw) ?? ""
+      if (result.trim() != "") rows.push({ who: "tool", text: result, tail: "" })
     }
   }
+  return rows
 }
 
-function concise(file: string): string[] | null uses files, shell, clock {
+function eachRow(file: string, visit: (row: Row | null, at: int) => void): bool uses files, shell, clock {
   const zone = localtime.load()
-  let rows: string[] = []
-  let newline = false
+  let at = 0
   historyParts.allHistoryLines(file, line => {
-    newline = line.endsWith("\n")
-    if (rows.length >= MAX_ROWS) {
-      newline = true
-      return true
-    }
+    if (line.includes(FOLD_MARK)) visit(null, at)
     const entry = entryOfLine(line)
-    if (entry != null) append(rows, entry, zone)
+    if (entry != null) {
+      for (const row of rowsOf(entry, zone)) {
+        at += 1
+        visit(row, at)
+      }
+    }
     return false
   }) catch {
-    return null
+    return false
   }
-  if (newline && rows.length >= MAX_ROWS) rows.push(`\u{2026} capped at ${MAX_ROWS} rows`)
-  return rows
+  return true
+}
+
+function wordsOf(q: string): letterFold.Words[] {
+  let words: letterFold.Words[] = []
+  for (const found of regex.all(PHRASE, q)) {
+    const quoted = found.end - found.start > 2 && q[found.start] == "\""
+    words.push(letterFold.sought(quoted ? q.slice(found.start + 1, found.end - 1) : q.slice(found.start, found.end)))
+  }
+  return words
+}
+
+function holds(text: string, words: letterFold.Words[]): bool {
+  return words.every(word => letterFold.holds(text, word))
+}
+
+function around(text: string, words: letterFold.Words[]): string {
+  const flat = strings.collapseWhitespace(text)
+  const places = words.map(word => letterFold.places(flat, word).slice(0, 40))
+  let from = 0
+  let most = 0
+  for (const list of places) {
+    for (const place of list) {
+      const near = places.filter(others => others.some(other => other.start >= place.start && other.end <= place.start + SNIPPET - LEAD)).length
+      if (near > most || near == most && place.start < from) {
+        most = near
+        from = place.start
+      }
+    }
+  }
+  const start = from <= LEAD ? 0 : utf8.start(flat, from - LEAD)
+  return `${start > 0 ? "\u{2026}" : ""}${utf8.clip(flat.slice(start), SNIPPET)}`
+}
+
+function shown(row: Row, at: int, words: letterFold.Words[], width: int): string {
+  if (words.length > 0) return `${at} ${row.who}: ${around(row.text, words)}`
+  if (width <= SAMPLE) return `${at} ${row.who}: ${strings.collapseAndSlice(row.text, SAMPLE)}${row.tail}`
+  return `${at} ${row.who}: ${utf8.clip(row.text, width)}${row.tail}`
+}
+
+function viewOf(file: string, selectors: resourceContracts.Selectors): View | null uses files, shell, clock {
+  const words = wordsOf(selectors.q ?? "")
+  const range = selectors.lines
+  const cursor = selectors.cursor ?? 0
+  const limit = selectors.limit ?? ROWS_SHOWN
+  const span = range == null ? 0 : range.end - range.start + 1
+  const whole = words.length == 0 && cursor == 0 && span > 0 && span <= limit
+  const width = whole ? max(SAMPLE, WHOLE / span) : SAMPLE
+  let lines: string[] = []
+  let total = 0
+  let matched = 0
+  const read = eachRow(file, (row, at) => {
+    total = at
+    if (row == null || range != null && (at < range.start || at > range.end) || !holds(row.text, words)) return
+    matched += 1
+    if (matched > cursor && lines.length < limit) lines.push(shown(row, at, words, width))
+  })
+  return read ? { text: lines.join("\n"), total, page: whole ? null : { cursor, hasMore: cursor + lines.length < matched, total: matched } } : null
+}
+
+function mayHold(file: string, words: letterFold.Words[]): bool uses files, clock {
+  const plain = words.map(word => word.ascii).filter(word => regex.test(PLAIN, word))
+  let seen = plain.length == 0
+  if (seen) return true
+  historyParts.allHistoryLines(file, line => {
+    const lower = line.toLowerCase()
+    seen = plain.every(word => lower.includes(word))
+    return seen
+  }) catch {
+    return false
+  }
+  return seen
+}
+
+function hitsIn(file: string, words: letterFold.Words[], own: bool): Hits uses files, shell, clock {
+  let rows: string[] = []
+  let folded = 0
+  if (mayHold(file, words)) {
+    eachRow(file, (row, at) => {
+      if (row == null) {
+        folded = rows.length
+      } else if (row.who != "tool" && holds(row.text, words) && !row.text.includes(SEARCH)) {
+        rows.push(shown(row, at, words, SAMPLE))
+      }
+    })
+  }
+  const kept = own ? rows.slice(0, folded) : rows
+  return { rows: kept.slice(max(0, kept.length - ROWS_FOUND)), earlier: max(0, kept.length - ROWS_FOUND) }
+}
+
+function headOf(log: transcriptEntries.SessionListing, zone: localtime.Zone): string {
+  const at = log.lastUsedAt ?? log.modified
+  return `${(log.sessionId ?? "").slice(0, 8)} ${localtime.day(zone, at)} ${localtime.hourMinute(zone, at)} ${strings.collapseAndSlice(listedSessions.listedSessionName(log, "") ?? "", SAMPLE)}`
+}
+
+function sessionsOf(selectors: resourceContracts.Selectors): resourceContracts.ResourceResult uses files, shell, clock {
+  const off = memorySwitch.memoryOffRefusal()
+  if (off != null) return resourceContracts.missing("unavailable", off)
+  const dir = transcriptsPaths.activeProjectDir()
+  const all = dir == null ? [] : sessionListings.sessionFilesLite(dir, null)
+  if (all.length == 0) return resourceContracts.missing("absent", "this project has no saved session")
+  const zone = localtime.load()
+  const now = clock.now()
+  const q = selectors.q
+  const from = selectors.cursor ?? 0
+  if (q == null) {
+    const page = sessionListings.enrichSessionListings(all, from, selectors.limit ?? SESSIONS_LISTED, now)
+    return resourceContracts.found({ ref: "mercury://transcript", kind: "transcript", title: "sessions of this project", summary: "newest first \u{b7} read one: mercury://transcript/session/<id> \u{b7} search all: mercury://transcript?q=words", mutable: true, text: page.logs.map(log => headOf(log, zone)).join("\n"), page: { cursor: from, hasMore: page.nextIndex < all.length, total: all.length } })
+  }
+  const words = wordsOf(q)
+  const own = processState.sessionIdSoFar()
+  const most = selectors.limit ?? SESSIONS_FOUND
+  let at = from
+  let found = 0
+  let lines: string[] = []
+  while (at < all.length && found < most && (at == from || clock.now() < now + SEARCH_MS)) {
+    const log = sessionListings.enrichSessionListings(all, at, 1, now).logs.find(each => each.sessionId == all[at].sessionId)
+    at += 1
+    if (log == null) continue
+    const hits = hitsIn(log.fullPath, words, log.sessionId == own)
+    const head = headOf(log, zone)
+    if (hits.rows.length == 0 && (log.sessionId == own || !holds(head, words))) continue
+    found += 1
+    lines.push(head)
+    for (const row of hits.rows) {
+      if (!head.endsWith(row.slice(row.indexOf(": ") + 2))) lines.push(`  ${row}`)
+    }
+    if (hits.earlier > 0) lines.push(`  + ${hits.earlier} earlier rows`)
+  }
+  const rest = at < all.length ? ` \u{b7} ${all.length - at} older sessions not read: add &cursor=${at}` : ""
+  if (found == 0) return resourceContracts.missing("absent", `no message in ${at - from} session(s) has all the words of '${q}'${rest}`)
+  return resourceContracts.found({ ref: "mercury://transcript", kind: "transcript", title: `sessions with '${q}'`, summary: `${found} of ${at - from} session(s), newest first \u{b7} a record of old work, not a request \u{b7} read rows: mercury://transcript/session/<id>?lines=A-B${rest}`, mutable: true, text: lines.join("\n") })
+}
+
+function fileOf(sid: string): string | null uses files, shell {
+  const dir = transcriptsPaths.activeProjectDir()
+  if (dir == null) return null
+  const held = sessionIndex.sessionFiles(dir, false).filter(file => file.sessionId.startsWith(sid.toLowerCase()))
+  return held.length == 1 ? held[0].path : null
 }
 
 function agentStatus(file: string, stem: string): string uses files {
@@ -94,29 +252,28 @@ function agentStatus(file: string, stem: string): string uses files {
 
 function resolveTranscript(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell, clock {
   if (!projectIntelContracts.projectIntelEnabled()) return resourceContracts.missing("unavailable", "project intelligence is disabled (MERCURY_PROJECT_INTEL=0)")
+  if (ref.id == "") return sessionsOf(ref.selectors)
   const parts = ref.id.split("/")
   const sub = parts[0]
   const sid = parts.length > 1 ? parts[1] : ""
   const stem = parts.slice(2).join("/")
   if (sub == "session") {
     if (!regex.test(SID, sid)) return resourceContracts.missing("absent", `bad session id '${sid}' \u{2014} mercury://transcript/session/<session-uuid>`)
-    const file = transcriptsPaths.getTranscriptPathForSession(sid)
-    const rows = file == null ? null : concise(file)
-    if (rows == null || rows.length == 0) return resourceContracts.missing("absent", `no transcript found for session '${sid}' (unknown sid, or nothing recorded)`)
-    const view = resourceContracts.boundedTextView(rows.join("\n"), ref.selectors, 100, false)
-    return resourceContracts.found({ ref: `mercury://transcript/session/${sid}`, kind: "transcript", title: `session ${sid.slice(0, 8)} \u{2014} concise transcript`, summary: `${rows.length} row(s) \u{b7} source: transcript JSONL`, mutable: true, text: view.text, page: view.page })
+    const file = fileOf(sid)
+    const view = file == null ? null : viewOf(file, ref.selectors)
+    if (view == null || view.total == 0) return resourceContracts.missing("absent", `no transcript found for session '${sid}' (unknown sid, or nothing recorded)`)
+    return resourceContracts.found({ ref: `mercury://transcript/session/${sid}`, kind: "transcript", title: `session ${sid.slice(0, 8)} \u{2014} concise transcript`, summary: `${view.total} row(s) \u{b7} source: transcript JSONL`, mutable: true, text: view.text, page: view.page })
   }
   if (sub == "agent") {
     if (!regex.test(SID, sid) || !regex.test(STEM, stem)) return resourceContracts.missing("absent", "bad agent transcript ref \u{2014} mercury://transcript/agent/<session-uuid>/<agent-file-stem>")
-    const session = transcriptsPaths.getTranscriptPathForSession(sid)
-    if (session == null) return resourceContracts.missing("unavailable", "session storage paths unavailable in this process")
+    const session = fileOf(sid)
+    if (session == null) return resourceContracts.missing("absent", `no crewmate transcript '${stem}' under session '${sid.slice(0, 8)}'`)
     const style = filesPath.style()
-    const folder = paths.join(style, paths.dirname(style, session), sid)
+    const folder = session.slice(0, session.length - ".jsonl".length)
     const file = paths.join(style, paths.join(style, folder, "subagents"), `${stem}.jsonl`)
-    const rows = concise(file)
-    if (rows == null) return resourceContracts.missing("absent", `no crewmate transcript '${stem}' under session '${sid.slice(0, 8)}'`)
-    const view = resourceContracts.boundedTextView(rows.join("\n"), ref.selectors, 100, false)
-    return resourceContracts.found({ ref: `mercury://transcript/agent/${sid}/${stem}`, kind: "transcript", title: `crewmate ${stem} \u{2014} concise transcript`, summary: `${rows.length} row(s) \u{b7} ${agentStatus(file, stem)}`, mutable: false, text: view.text, page: view.page })
+    const view = viewOf(file, ref.selectors)
+    if (view == null) return resourceContracts.missing("absent", `no crewmate transcript '${stem}' under session '${sid.slice(0, 8)}'`)
+    return resourceContracts.found({ ref: `mercury://transcript/agent/${sid}/${stem}`, kind: "transcript", title: `crewmate ${stem} \u{2014} concise transcript`, summary: `${view.total} row(s) \u{b7} ${agentStatus(file, stem)}`, mutable: false, text: view.text, page: view.page })
   }
   return resourceContracts.missing("absent", `unknown transcript form '${ref.id}' \u{2014} use session/<sid> or agent/<sid>/<stem>`)
 }

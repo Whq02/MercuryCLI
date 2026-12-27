@@ -6,8 +6,6 @@ const WINDOW_TAIL_READ_BYTES = 16384
 
 type Watch = { size: int, quietSince: clock.Awake, told: bool }
 
-type OutputExcerpt = { output: string, totalBytes: int }
-
 function armStallWatchdog(now: clock.Awake): Watch {
   return { size: 0, quietSince: now, told: false }
 }
@@ -41,15 +39,10 @@ function clean(raw: string): string {
   return plain.slice(start).trimEnd()
 }
 
-function readBackgroundOutputExcerpt(outputPath: string): OutputExcerpt uses files {
-  let totalBytes = 0
-  try {
-    totalBytes = files.stat(outputPath).size
-  } catch (e: NotFound | Denied) {
-    return { output: "", totalBytes: 0 }
-  }
-  if (totalBytes == 0) {
-    return { output: "", totalBytes: 0 }
+function readBackgroundOutputExcerpt(outputPath: string, from: int = 0): string uses files {
+  const totalBytes = shellProcess.sized(outputPath) - from
+  if (totalBytes <= 0) {
+    return ""
   }
   let o = cutOutput.options(cutOutput.BG_SHELL_OUTPUT_CAP_CHARS, cutOutput.BG_SHELL_OUTPUT_HEAD_SHARE)
   o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
@@ -58,25 +51,15 @@ function readBackgroundOutputExcerpt(outputPath: string): OutputExcerpt uses fil
   o.path = outputPath
   try {
     if (totalBytes <= INLINE_FULL_READ_CEILING_BYTES) {
-      const whole = clean(files.read(outputPath))
-      return { output: whole == "" ? "" : cutOutput.cut(whole, o).text, totalBytes }
+      const whole = clean(files.part(outputPath, from, totalBytes))
+      return whole == "" ? "" : cutOutput.cut(whole, o).text
     }
-    const head = clean(files.part(outputPath, 0, WINDOW_HEAD_READ_BYTES))
-    const tail = clean(files.part(outputPath, totalBytes - WINDOW_TAIL_READ_BYTES, WINDOW_TAIL_READ_BYTES))
-    return { output: cutOutput.cutFileHeadAndTail(head, tail, o).text, totalBytes }
+    const head = clean(files.part(outputPath, from, WINDOW_HEAD_READ_BYTES))
+    const tail = clean(files.part(outputPath, from + totalBytes - WINDOW_TAIL_READ_BYTES, WINDOW_TAIL_READ_BYTES))
+    return cutOutput.cutFileHeadAndTail(head, tail, o).text
   } catch (e: NotFound | Denied) {
-    return { output: "", totalBytes }
+    return ""
   }
-}
-
-function flat(text: string): string {
-  let words: string[] = []
-  for (const word of text.split("\n").join(" ").split("\t").join(" ").split("\r").join(" ").split(" ")) {
-    if (word != "") {
-      words.push(word)
-    }
-  }
-  return words.join(" ")
 }
 
 function recordLaunch(id: string, kind: taskLaunchLedger.TaskLaunchKind, persistent: bool) uses files, shell, clock, random, screen {
@@ -84,14 +67,15 @@ function recordLaunch(id: string, kind: taskLaunchLedger.TaskLaunchKind, persist
   if (task == null) {
     return
   }
-  taskLaunchLedger.recordTaskLaunch(processState.getSessionId(), { v: 0, taskId: id, kind, toolUseId: task.toolUseId, description: task.description, command: task.command, persistent, outputPath: kind == "monitor" ? null : task.outputFile, pid: task.pid > 0 ? task.pid : null, startToken: null, armedAt: task.startTime })
+  taskLaunchLedger.recordTaskLaunch(processState.getSessionId(), { v: 0, taskId: id, kind, toolUseId: task.toolUseId, description: task.description, command: task.command, persistent, outputPath: task.outputFile, pid: task.pid > 0 ? task.pid : null, startToken: null, armedAt: task.startTime, seat: task.seat })
 }
 
 function backgroundTask(id: string, capMs: int): bool uses files, shell, clock, random, screen {
+  recordLaunch(id, "shell", false)
   if (!shellTaskState.background(id, capMs)) {
+    taskLaunchLedger.forgetTaskLaunches(processState.getSessionId(), [id])
     return false
   }
-  recordLaunch(id, "shell", false)
   taskExecution.projectShellTask(id, "local_bash")
   return true
 }
@@ -106,11 +90,41 @@ function artifactPathFor(task: shellTaskState.LocalShellTaskState): string uses 
   return task.outputFile
 }
 
-function recordEnded(task: shellTaskState.LocalShellTaskState, kind: string | null) uses files, shell, clock, random, screen {
+function howEnded(task: shellTaskState.LocalShellTaskState): string {
+  switch (task.killedBy) {
+    case "operator": return prompts.ENDED_BY_USER
+    case "lead": return prompts.ENDED_BY_LEAD
+    case "hardcap": return prompts.endedAtLimit(shellProcess.HARD_CAP_MULTIPLIER, textFormat.formatTimeLimit(task.timeout))
+    case "expired": return prompts.endedAtTime(textFormat.formatTimeLimit(task.timeout))
+    case "unstarted": return prompts.ENDED_UNSTARTED
+    default: return prompts.endedWithCode(task.code)
+  }
+}
+
+function endOf(task: shellTaskState.LocalShellTaskState): taskLaunchLedger.TaskEnd {
+  return { status: task.status == "killed" ? "stopped" : task.status == "completed" ? "completed" : "failed", code: task.killedBy == "" ? task.code : null, how: howEnded(task), at: task.endTime }
+}
+
+function labelOf(command: string, description: string): string {
+  return description.trim() == "" || description.trim() == command.trim() ? "" : cutOutput.cutLine(strings.oneLine(description), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
+}
+
+function endNotice(kind: taskLaunchLedger.TaskLaunchKind, id: string, toolUseId: string, command: string, description: string, outputFile: string, end: taskLaunchLedger.TaskEnd, output: string): systemNotice.Notice uses files, secrets {
+  const shown = cutOutput.cutLine(strings.oneLine(command), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
+  const label = labelOf(command, description)
+  const value = prompts.taskNotification(id, toolUseId, shown, outputFile, outputFile == "" ? "" : cutOutput.readFileCall(outputFile, { bytes: shellProcess.sized(outputFile) }), end.status, end.code, kind == "service" ? prompts.serviceSummary(description, end.how) : prompts.backgroundSummary(label, end.how), output)
+  return systemNotice.ended(kind == "monitor" ? "monitor" : "task", storedKeys.withoutKeys(value), [id])
+}
+
+function recordEnded(task: shellTaskState.LocalShellTaskState, kind: string | null, told: bool) uses files, shell, clock, random, screen {
   const sessionId = processState.getSessionId()
   const interrupted = task.killedBy == "interrupt"
   const outcome = taskOutcomeEnvelope.shellOutcomeState(task.code, interrupted, task.killedBy)
-  taskLaunchLedger.settleTaskLaunch(sessionId, task.id)
+  if (told && task.seat != "") {
+    taskLaunchLedger.endTaskLaunch(sessionId, task.id, endOf(task))
+  } else if (!told && task.killedBy != "closing") {
+    taskLaunchLedger.forgetTaskLaunches(sessionId, [task.id])
+  }
   let envelope: taskOutcomeEnvelope.TaskOutcomeEnvelope = { v: 0, taskId: task.id, taskType: "local_bash", command: task.command, spawnedAs: "confirmed", state: outcome.state, exitCode: task.code, interrupted, startTime: task.startTime, endTime: task.endTime, durationMs: 0, output: { artifactPath: artifactPathFor(task) } }
   if (kind != null) {
     envelope.kind = kind
@@ -132,27 +146,25 @@ function recordEnded(task: shellTaskState.LocalShellTaskState, kind: string | nu
   shellTaskState.recordedEnd(task.id)
 }
 
-function settleEndedShell(id: string) uses files, shell, clock, random, screen, network, secrets {
+function settleEndedShell(id: string, pipelineStatus: int[]) uses files, shell, clock, random, screen, network, secrets {
   const task = shellTaskState.look(id)
   if (task == null) {
     return
   }
-  recordEnded(task, null)
+  const told = shellTaskState.notify(id)
+  recordEnded(task, null, told)
   reviewerPolicy.shellTaskEnded(id)
-  if (!shellTaskState.notify(id)) {
+  const cut = boundedOutput.forget(task.outputFile)
+  if (!told) {
     return
   }
-  const stopped = task.status == "killed"
-  if (!stopped && task.verifyCwd != "") {
-    verificationState.recordShellCommandOutcome(task.command, task.code, task.verifyCwd, resolveOwner.processOwnerForLane(task.seat), null, task.verificationStart)
+  if (task.status != "killed" && task.verifyCwd != "") {
+    verificationState.recordShellCommandOutcome(task.command, task.code, task.verifyCwd, resolveOwner.processOwnerForLane(task.seat), pipelineStatus.length == 0 ? null : pipelineStatus, task.verificationStart)
   }
-  const status = stopped ? "stopped" : task.code == 0 ? "completed" : "failed"
-  const command = cutOutput.cutLine(flat(task.command), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
-  const label = task.description.trim() == "" || task.description.trim() == task.command.trim() ? "" : cutOutput.cutLine(flat(task.description), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
-  const summary = prompts.backgroundSummary(label, status, task.code)
-  const excerpt = readBackgroundOutputExcerpt(task.outputFile)
-  const value = prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile, { bytes: excerpt.totalBytes }), status, task.code, summary, excerpt.output)
-  shellTaskState.queue(task.seat, systemNotice.task(storedKeys.withoutKeys(value)), id)
+  const hidden = task.code == 0 ? commandSemantics.failedBeforeThePipe(task.command, pipelineStatus, task.seat) : []
+  const excerpt = `${readBackgroundOutputExcerpt(task.outputFile)}${hidden.map(line => `\n${line.text}`).join("")}`
+  const output = cut == null ? excerpt : `${excerpt}\n${resultText.format(shellResultWords.FLOOD, [["size", textFormat.formatFileSize(boundedOutput.whole(shellProcess.sized(task.outputFile), cut))]]).text}`
+  tells(task.seat, endNotice("shell", id, task.toolUseId, task.command, task.description, task.outputFile, endOf(task), output), task.killedBy == "operator")
 }
 
 function looksLikeInteractivePrompt(tail: string): bool {
@@ -181,11 +193,11 @@ function wordByte(c: int): bool {
   return c >= 48 && c <= 57 || c >= 97 && c <= 122 || c == 95
 }
 
-function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: int, now: clock.Awake): Watch uses files, clock, secrets {
+function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: int, now: clock.Awake): Watch uses files, clock, secrets, shell, random, screen {
   if (watch.told) {
     return watch
   }
-  if (size > watch.size) {
+  if (size != watch.size) {
     return { size, quietSince: now, told: false }
   }
   if (now - watch.quietSince < WATCHDOG_STALL_THRESHOLD_MS) {
@@ -201,14 +213,13 @@ function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: i
     return { size: watch.size, quietSince: now, told: false }
   }
   const summary = prompts.backgroundBlocked(task.description, storedKeys.withoutKeys(tail.trimEnd()))
-  shellTaskState.queue(task.seat, systemNotice.task(prompts.taskNotification(task.id, task.toolUseId, "", task.outputFile, "", "", 0, summary, "")), "")
+  tells(task.seat, systemNotice.task(prompts.taskNotification(task.id, task.toolUseId, "", task.outputFile, "", "", null, summary, "")))
   return { size: watch.size, quietSince: now, told: true }
 }
 
-function taken(seat: string): string[] uses clock {
-  let framed: string[] = []
-  for (const raw of shellTaskState.drain(seat)) {
-    framed.push(prompts.backgroundFinished(raw.text))
+function tells(seat: string, notice: systemNotice.Notice, rides: bool = false) uses files, shell, clock, random, screen {
+  commandQueue.takes({ value: notice, ride: rides ? "rides" : "wakes", priority: "next", seat: seat == "" ? null : seat, beside: true }, clock.now())
+  if (seat == "") {
+    taskLaunchLedger.heard([notice])
   }
-  return framed
 }

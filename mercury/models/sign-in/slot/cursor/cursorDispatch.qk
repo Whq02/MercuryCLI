@@ -60,7 +60,7 @@ function merged(streamed: Map<string, json.Value> | null, completion: Map<string
 }
 
 function complete(mut r: Reader, at: int, mcpArgs: string) fails cursorProto.ProtoError {
-  r.calls[at].args = merged(r.calls[at].args ?? cursorHistory.objectOf(wirecore.parse(r.calls[at].streamed)), argsOf(mcpArgs))
+  r.calls[at].args = merged(r.calls[at].args ?? jsonvalue.fieldsOf(wirecore.parse(r.calls[at].streamed)), argsOf(mcpArgs))
 }
 
 function open(mut r: Reader, envelope: string, toolCall: string | null, mut out: dialog.Event[]): int uses random fails cursorProto.ProtoError {
@@ -134,48 +134,48 @@ function exec(mut r: Reader, request: string, mut out: dialog.Event[]) uses rand
   const execId = cursorProto.textOf(cursorProto.one(request, 15))
   const asked = cursorProto.fields(request).find(field => !EXEC_ENVELOPE.includes(field.no) && field.wire == 2)
   if (asked != null && asked.no == 10) {
-    r.writes.push(cursorProto.message(2, cursorProto.join([cursorProto.uint(1, id), cursorProto.text(15, execId), cursorProto.message(10, cursorProto.message(1, cursorProto.message(1, r.context)))])))
+    r.writes.push(protobuf.message(2, cursorProto.join([protobuf.varint(1, id), cursorProto.text(15, execId), protobuf.message(10, protobuf.message(1, protobuf.message(1, r.context)))])))
     return
   }
   if (asked != null && asked.no == 11) {
-    const at = open(r, "", cursorProto.message(15, cursorProto.message(1, asked.data)), out)
+    const at = open(r, "", protobuf.message(15, protobuf.message(1, asked.data)), out)
     if (at >= 0) {
       complete(r, at, asked.data)
     }
-    r.writes.push(cursorProto.message(2, cursorProto.join([cursorProto.uint(1, id), cursorProto.text(15, execId), cursorProto.message(11, cursorProto.message(1, cursorProto.message(1, cursorProto.message(1, cursorProto.text(1, HANDOFF)))))])))
+    r.writes.push(protobuf.message(2, cursorProto.join([protobuf.varint(1, id), cursorProto.text(15, execId), protobuf.message(11, protobuf.message(1, protobuf.message(1, protobuf.message(1, cursorProto.text(1, HANDOFF)))))])))
     return
   }
-  r.writes.push(cursorProto.message(5, cursorProto.message(2, cursorProto.join([cursorProto.uint(1, id), cursorProto.text(2, `this kind of step is ${NOT_SERVED}`), cursorProto.text(4, "unknown_exec_variant")]))))
-  r.writes.push(cursorProto.message(5, cursorProto.message(1, cursorProto.uint(1, id))))
+  r.writes.push(protobuf.message(5, protobuf.message(2, cursorProto.join([protobuf.varint(1, id), cursorProto.text(2, `this kind of step is ${NOT_SERVED}`), cursorProto.text(4, "unknown_exec_variant")]))))
+  r.writes.push(protobuf.message(5, protobuf.message(1, protobuf.varint(1, id))))
 }
 
 function kv(mut r: Reader, request: string) fails cursorProto.ProtoError {
-  const id = cursorProto.uint(1, cursorProto.numberOf(cursorProto.one(request, 1)))
+  const id = protobuf.varint(1, cursorProto.numberOf(cursorProto.one(request, 1)))
   const get = cursorProto.one(request, 2)
   const set = cursorProto.one(request, 3)
   if (get != null) {
     const blob = r.blobs.get(cursorHistory.hexOf(cursorProto.one(get.data, 1)?.data ?? ""))
-    r.writes.push(cursorProto.message(3, id + cursorProto.message(2, blob == null ? "" : cursorProto.message(1, blob))))
+    r.writes.push(protobuf.message(3, id + protobuf.message(2, blob == null ? "" : protobuf.message(1, blob))))
   } else if (set != null) {
     const key = cursorHistory.hexOf(cursorProto.one(set.data, 1)?.data ?? "")
     const data = cursorProto.one(set.data, 2)?.data ?? ""
     r.blobs.set(key, data)
     r.serverBlobs.set(key, data)
-    r.writes.push(cursorProto.message(3, id + cursorProto.message(3, "")))
+    r.writes.push(protobuf.message(3, id + protobuf.message(3, "")))
   }
 }
 
 function query(mut r: Reader, asked: string) fails cursorProto.ProtoError {
-  const id = cursorProto.uint(1, cursorProto.numberOf(cursorProto.one(asked, 1)))
+  const id = protobuf.varint(1, cursorProto.numberOf(cursorProto.one(asked, 1)))
   const kind = cursorProto.fields(asked).find(field => field.no != 1 && field.wire == 2)?.no
   if (kind == null || kind == 8) {
     return
   }
-  const answer = kind == 3 ? cursorProto.message(1, cursorProto.message(3, cursorProto.text(1, `Interactive questions are ${NOT_SERVED}`)))
-    : kind == 4 ? cursorProto.message(2, cursorProto.text(1, `Mode switches are ${NOT_SERVED}`))
-    : kind == 7 ? cursorProto.message(1, cursorProto.message(2, cursorProto.text(1, `Plan files are ${NOT_SERVED}`)))
-    : cursorProto.message(1, "")
-  r.writes.push(cursorProto.message(6, id + cursorProto.message(kind, answer)))
+  const answer = kind == 3 ? protobuf.message(1, protobuf.message(3, cursorProto.text(1, `Interactive questions are ${NOT_SERVED}`)))
+    : kind == 4 ? protobuf.message(2, cursorProto.text(1, `Mode switches are ${NOT_SERVED}`))
+    : kind == 7 ? protobuf.message(1, protobuf.message(2, cursorProto.text(1, `Plan files are ${NOT_SERVED}`)))
+    : protobuf.message(1, "")
+  r.writes.push(protobuf.message(6, id + protobuf.message(kind, answer)))
 }
 
 function read(mut r: Reader, payload: string): dialog.Event[] uses random fails cursorProto.ProtoError {
@@ -210,7 +210,7 @@ function completed(r: Reader): dialog.Event[] {
     if (call.name == "") {
       continue
     }
-    const args = call.args ?? cursorHistory.objectOf(wirecore.parse(call.streamed.trim() == "" ? "{}" : call.streamed))
+    const args = call.args ?? jsonvalue.fieldsOf(wirecore.parse(call.streamed.trim() == "" ? "{}" : call.streamed))
     out.push(wirecore.event("call_stop", call.index, call.id, call.name, args == null ? call.streamed : json.stringify(args)))
   }
   return out

@@ -1,0 +1,216 @@
+type Held = { x: x11Desktop.X11, window: int, selection: int }
+
+type Part = { kind: int, bytes: string }
+
+const PROPERTY = "MERCURY_CLIPBOARD"
+const CREATE_WINDOW = 1
+const CHANGE_PROPERTY = 18
+const GET_PROPERTY = 20
+const SET_OWNER = 22
+const GET_OWNER = 23
+const CONVERT = 24
+const SEND_EVENT = 25
+const APPEND = 2
+const PROPERTY_NOTIFY = 28
+const SELECTION_CLEAR = 29
+const SELECTION_REQUEST = 30
+const SELECTION_NOTIFY = 31
+const EVENT_MASK = 0x800
+const PROPERTY_CHANGES = 0x400000
+const ATOM_INTEGER = 19
+const WHOLE = 0x1fffffff
+const PLAIN_LIMIT = 65535
+const PACKET = 4096
+const ANSWER_MS = 8000
+const HOLD_MS = 60000
+const TEXT_KINDS = ["UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "TEXT", "STRING"]
+
+function opened(): Held uses files, shell, network fails x11Desktop.X11Fault {
+  let x = x11Desktop.connect()
+  const window = x.base + 1
+  let body = x11Desktop.words([window, x.root])
+  for (const value of [0, 0, 1, 1, 0, 1]) {
+    x11Desktop.put16(body, value)
+  }
+  body.push(...x11Desktop.words([0, EVENT_MASK, PROPERTY_CHANGES]))
+  x11Desktop.send(x, x11Desktop.request(CREATE_WINDOW, 0, body))
+  const selection = x11Desktop.atom(x, "CLIPBOARD")
+  return { x, window, selection }
+}
+
+function event(mut x: x11Desktop.X11, limitMs: int): int[] | null uses network fails x11Desktop.X11Fault {
+  while (x.pending.length < 32) {
+    try {
+      const chunk = network.receive(x.fd, PACKET, limitMs)
+      if (chunk.length == 0) {
+        fail x11Desktop.X11Fault { note: "the X server closed the connection" }
+      }
+      x.pending.push(...chunk)
+    } catch (e: network.TimedOut) {
+      return null
+    } catch (e: network.Closed) {
+      fail x11Desktop.X11Fault { note: "the X server closed the connection" }
+    }
+  }
+  const head = x.pending.slice(0, 32)
+  x.pending = x.pending.slice(32)
+  return head
+}
+
+function awaited(mut h: Held, kind: int): int[] | null uses network, clock fails x11Desktop.X11Fault {
+  const end = clock.awake() + ANSWER_MS
+  while (true) {
+    const left = end - clock.awake()
+    const head = left <= 0 ? null : event(h.x, left)
+    if (head == null) {
+      return null
+    }
+    if ((head[0] & 0x7f) == kind && (kind != PROPERTY_NOTIFY || head[16] == 0)) {
+      return head
+    }
+  }
+  return null
+}
+
+function property(mut h: Held): Part uses network fails x11Desktop.X11Fault {
+  const head = x11Desktop.replyHead(h.x, x11Desktop.request(GET_PROPERTY, 1, x11Desktop.words([h.window, x11Desktop.atom(h.x, PROPERTY), 0, 0, WHOLE])))
+  const size = x11Desktop.u32(head, 4) * 4
+  const ready = min(size, h.x.pending.length)
+  let parts = [String.fromCharCode(...h.x.pending.slice(0, ready))]
+  h.x.pending = h.x.pending.slice(ready)
+  let rest = size - ready
+  while (rest > 0) {
+    const bytes = network.receiveText(h.x.fd, rest, ANSWER_MS) catch {
+      fail x11Desktop.X11Fault { note: "the X server stopped answering" }
+    }
+    if (bytes == "") {
+      fail x11Desktop.X11Fault { note: "the X server closed the connection" }
+    }
+    parts.push(bytes)
+    rest -= bytes.length
+  }
+  return { kind: x11Desktop.u32(head, 8), bytes: parts.join("").slice(0, x11Desktop.u32(head, 16) * (head[1] / 8)) }
+}
+
+function converted(mut h: Held, target: string): Part | null uses network, clock fails x11Desktop.X11Fault {
+  const wanted = x11Desktop.atom(h.x, target)
+  const pieces = x11Desktop.atom(h.x, "INCR")
+  x11Desktop.send(h.x, x11Desktop.request(CONVERT, 0, x11Desktop.words([h.window, h.selection, wanted, x11Desktop.atom(h.x, PROPERTY), 0])))
+  const answer = awaited(h, SELECTION_NOTIFY)
+  if (answer == null || x11Desktop.u32(answer, 20) == 0) {
+    return null
+  }
+  let whole = property(h)
+  if (whole.kind != pieces) {
+    return whole
+  }
+  let parts: string[] = []
+  while (awaited(h, PROPERTY_NOTIFY) != null) {
+    whole = property(h)
+    if (whole.bytes == "") {
+      return { ...whole, bytes: parts.join("") }
+    }
+    parts.push(whole.bytes)
+  }
+  return null
+}
+
+function kinds(): string[] uses files, shell, network, clock fails x11Desktop.X11Fault {
+  let h = opened()
+  try {
+    const list = converted(h, "TARGETS")?.bytes.bytes() ?? []
+    let out: string[] = []
+    for (let at = 0; at + 4 <= list.length; at += 4) {
+      out.push(x11Desktop.atomName(h.x, x11Desktop.u32(list, at)))
+    }
+    return out
+  } finally {
+    network.close(h.x.fd)
+  }
+}
+
+function read(kind: string): string | null uses files, shell, network, clock fails x11Desktop.X11Fault {
+  let h = opened()
+  try {
+    return converted(h, kind)?.bytes ?? null
+  } finally {
+    network.close(h.x.fd)
+  }
+}
+
+function put(mut h: Held, most: int, window: int, name: int, kind: int, format: int, data: string) uses network fails x11Desktop.X11Fault {
+  const size = 6 + (data.length + 3) / 4
+  const large = size > PLAIN_LIMIT
+  if (large && size >= most) {
+    fail x11Desktop.X11Fault { note: "the text is larger than the X server takes" }
+  }
+  let head = [CHANGE_PROPERTY, 0]
+  x11Desktop.put16(head, large ? 0 : size)
+  if (large) {
+    x11Desktop.put32(head, size + 1)
+  }
+  head.push(...x11Desktop.words([window, name, kind, format, data.length / (format / 8)]))
+  h.x.sequence = (h.x.sequence + 1) & 0xffff
+  try {
+    network.send(h.x.fd, head, ANSWER_MS)
+    network.sendText(h.x.fd, data + "\0".repeat((4 - data.length % 4) % 4), ANSWER_MS)
+  } catch {
+    fail x11Desktop.X11Fault { note: "the X server closed the connection" }
+  }
+}
+
+function raw(values: int[]): string {
+  return String.fromCharCode(...x11Desktop.words(values))
+}
+
+function hold(text: string, held: () => void uses files, screen): void uses files, shell, screen, network, clock fails x11Desktop.X11Fault {
+  let h = opened()
+  try {
+    serve(h, text, held)
+  } finally {
+    network.close(h.x.fd)
+  }
+}
+
+function serve(mut h: Held, text: string, held: () => void uses files, screen) uses files, screen, network, clock fails x11Desktop.X11Fault {
+  const latin = !text.bytes().some(byte => byte > 127)
+  const names = latin ? TEXT_KINDS : TEXT_KINDS.slice(0, 4)
+  const atoms = names.map(name => x11Desktop.atom(h.x, name))
+  const targets = x11Desktop.atom(h.x, "TARGETS")
+  const time = x11Desktop.atom(h.x, "TIMESTAMP")
+  const large = x11Desktop.extension(h.x, "BIG-REQUESTS")
+  const most = x11Desktop.u32(x11Desktop.replyHead(h.x, x11Desktop.request(large, 0, [])), 8)
+  x11Desktop.send(h.x, x11Desktop.request(CHANGE_PROPERTY, APPEND, x11Desktop.words([h.window, x11Desktop.atom(h.x, PROPERTY), x11Desktop.ATOM_STRING, 8, 0])))
+  const stamped = awaited(h, PROPERTY_NOTIFY)
+  const since = stamped == null ? 0 : x11Desktop.u32(stamped, 12)
+  x11Desktop.send(h.x, x11Desktop.request(SET_OWNER, 0, x11Desktop.words([h.window, h.selection, since])))
+  if (x11Desktop.u32(x11Desktop.replyHead(h.x, x11Desktop.request(GET_OWNER, 0, x11Desktop.words([h.selection]))), 8) != h.window) {
+    fail x11Desktop.X11Fault { note: "another program keeps the clipboard" }
+  }
+  held()
+  while (true) {
+    const ask = event(h.x, HOLD_MS)
+    const kind = ask == null ? 0 : ask[0] & 0x7f
+    if (ask == null || (kind != SELECTION_REQUEST && kind != SELECTION_CLEAR)) {
+      continue
+    }
+    if (kind == SELECTION_CLEAR) {
+      return
+    }
+    const asker = x11Desktop.u32(ask, 12)
+    const target = x11Desktop.u32(ask, 20)
+    const place = x11Desktop.u32(ask, 24) == 0 ? target : x11Desktop.u32(ask, 24)
+    const at = atoms.indexOf(target)
+    if (target == targets) {
+      put(h, most, asker, place, x11Desktop.ATOM_ATOM, 32, raw([targets, time, ...atoms]))
+    } else if (target == time) {
+      put(h, most, asker, place, ATOM_INTEGER, 32, raw([since]))
+    } else if (at >= 0) {
+      put(h, most, asker, place, names[at] == "TEXT" ? atoms[0] : target, 8, text)
+    }
+    const given = target == targets || target == time || at >= 0
+    let note = [SELECTION_NOTIFY, 0, 0, 0]
+    note.push(...x11Desktop.words([x11Desktop.u32(ask, 4), asker, h.selection, target, given ? place : 0, 0, 0]))
+    x11Desktop.send(h.x, x11Desktop.request(SEND_EVENT, 0, x11Desktop.words([asker, 0]).concat(note)))
+  }
+}

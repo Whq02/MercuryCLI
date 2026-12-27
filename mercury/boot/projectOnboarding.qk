@@ -1,6 +1,7 @@
 type Hint = { cwd: string, text: string }
 
 const ONBOARDING_SEEN_COUNT_LIMIT = 4
+const ORIENT = "Run /orient to write a MERCURY.md of standing orders for this project"
 const ONBOARDING_MEMO_CAP = 50
 
 let hints: Map<string, Hint | null> = new Map()
@@ -14,7 +15,7 @@ function empty(cwd: string): bool uses files {
   const entries = files.list(cwd) catch {
     return false
   }
-  return entries.length == 0
+  return entries.every(entry => entry.name.startsWith("."))
 }
 
 door function projectOnboardingHint(cwd: string): Hint | null uses files, shell {
@@ -41,7 +42,11 @@ function readHint(cwd: string): Hint | null uses files, shell {
   if (adaptersIndex.composedGuideFilesAt(cwd).length > 0) {
     return null
   }
-  return { cwd, text: "Run /orient to write a MERCURY.md of standing orders for this project" }
+  return { cwd, text: ORIENT }
+}
+
+function offered(hint: Hint | null, signedIn: bool): Hint | null {
+  return hint != null && !signedIn && hint.text == ORIENT ? null : hint
 }
 
 let shown = false

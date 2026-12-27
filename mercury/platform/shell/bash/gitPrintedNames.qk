@@ -1,0 +1,396 @@
+const ANSWER_WITHIN_MS = 5000
+const MOST_ANSWER_BYTES = 16777216
+
+const PRINTS_TEXT = regex.compile("^(?:-[p]|--patch|--patch-with-stat|--patch-with-raw|-U\\d*|--unified(?:=\\d+)?|--binary|--check)\$", "")
+const PRINTS_NO_TEXT = regex.compile("^(?:-s|--no-patch|--quiet|--name-only|--name-status|--stat(?:=.*)?|--stat-[\\w-]+=.*|--numstat|--shortstat|--dirstat(?:[=-].*)?|-X.*|--cumulative|--summary|--compact-summary|--raw)\$", "")
+const PAINTS = regex.compile("^(?:--exit-code|--no-color|--color(?:=.*)?|--color-moved(?:=.*)?|--no-color-moved|--color-moved-ws=.*|--no-color-moved-ws|--word-diff(?:=.*)?|--word-diff-regex=.*|--color-words(?:=.*)?|--ws-error-highlight=.*|--minimal|--patience|--histogram|--diff-algorithm=.*|--anchored=.*|--indent-heuristic|--no-indent-heuristic|-W|--function-context|--inter-hunk-context=.*|--src-prefix=.*|--dst-prefix=.*|--no-prefix|--default-prefix|--line-prefix=.*|--abbrev(?:=.*)?|--no-abbrev|--full-index|--format=.*|--pretty(?:=.*)?|--oneline|--abbrev-commit|--no-abbrev-commit|--date=.*|--relative-date|--decorate(?:=.*)?|--no-decorate|--notes(?:=.*)?|--show-notes(?:=.*)?|--no-notes|--standard-notes|--no-standard-notes|-O.+|--encoding=.*|--expand-tabs(?:=.*)?|--no-expand-tabs|--no-ext-diff|--no-textconv|-z|--output-indicator-(?:new|old|context)=.*|--diff-filter=.*[^ADMTUX*].*)\$", "")
+const SELECTS = regex.compile("^(?:--cached|--staged|--merge-base|-R|-a|--text|-w|--ignore-all-space|-b|--ignore-space-change|--ignore-space-at-eol|--ignore-cr-at-eol|--ignore-blank-lines|-I.+|--ignore-matching-lines=.*|--diff-filter=.*|-S.+|-G.+|--pickaxe-all|--pickaxe-regex|--find-object=.*|-M.*|--find-renames(?:=.*)?|-C.*|--find-copies(?:=.*)?|--find-copies-harder|-B.*|--break-rewrites(?:=.*)?|-D|--irreversible-delete|--no-renames|--rename-empty|--no-rename-empty|-l\\d+|--ignore-submodules(?:=.*)?|-m|-c|--cc|--first-parent|--diff-merges=.*|--no-diff-merges|--remerge-diff|--combined-all-paths|-[0123]|--base|--ours|--theirs|-q|-r|-t|--root|--no-commit-id|--always)\$", "")
+const MERGE_FORMAT = regex.compile("^(?:-c|--cc|--remerge-diff|--diff-merges=.*)\$", "")
+const VALUED = ["-S", "-G", "-I", "--find-object", "--ignore-matching-lines"]
+const HARMLESS_SETTING = regex.compile("^(?:core\\.pager|core\\.quotepath|pager\\.[\\w-]+|color\\.[\\w.-]+|advice\\.[\\w-]+|diff\\.(?:noprefix|mnemonicprefix|srcprefix|dstprefix|colormoved|colormovedws|wserrorhighlight|algorithm|context|interhunkcontext|indentheuristic|statgraphwidth|statnamewidth|wordregex))=", "i")
+const HARMLESS_GLOBAL = regex.compile("^(?:--no-pager|--paginate|-[pP]|--no-optional-locks|--no-advice)\$", "")
+const PATHSPEC_GLOBAL = regex.compile("^--(?:literal|glob|noglob|icase)-pathspecs\$", "")
+const GIT_VARIABLE = regex.compile("(?:^|[\\s;&|({])(?:export\\s+|env\\s+)?(GIT_[A-Z_]+)=", "g")
+const HARMLESS_VARIABLE = ["GIT_PAGER", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_EDITOR"]
+const REFLOG_SELECTOR = regex.compile("@\\{[^}]*\\}", "g")
+const STASH_NUMBER = regex.compile("^(\\d+)\$", "")
+const STATUS_PAINTS = regex.compile("^--(?:no-)?(?:branch|show-stash|ahead-behind|renames|column|untracked-files|ignored|ignore-submodules)\$|^--(?:find-renames|column|untracked-files|ignored|ignore-submodules)(?:=.*)?\$", "")
+const PORCELAIN = regex.compile("^--porcelain(?:=.*)?\$", "")
+const KEEPS_TERSE = regex.compile("^--(?:long|no-long|no-short|no-porcelain)\$", "")
+const SHORT_CLUSTER = regex.compile("^-[A-Za-z]", "")
+const NAMES_ONLY = ["--no-ext-diff", "--no-textconv", "--name-only", "--no-renames", "-z"]
+const LOG_PAINTS = regex.compile("^--(?:oneline|graph|no-graph|reverse|abbrev-commit|no-abbrev-commit|no-abbrev|abbrev=\\d+|decorate(?:=.*)?|no-decorate|(?:format|pretty|date|encoding|notes|show-notes)=.*|pretty|notes|no-notes|show-signature|parents|children|source|log-size)\$", "s")
+const LOG_SELECTS = regex.compile("^(?:-\\d+|-n\\d+|--(?:max-count|skip|since|until|after|before|author|committer|grep|branches|tags|remotes|glob|exclude)=.*|--(?:all|branches|tags|remotes|merges|no-merges|first-parent|follow|topo-order|date-order|author-date-order|invert-grep|all-match|regexp-ignore-case|extended-regexp|fixed-strings|perl-regexp|full-history|simplify-merges|left-right|cherry-pick|cherry-mark|left-only|right-only|boundary|not)|-[iEFPm])\$", "s")
+const LOG_VALUED = ["-n", "--max-count", "--skip", "--since", "--until", "--after", "--before", "--author", "--committer", "--grep", "--format", "--pretty", "--date"]
+const PATHSPEC_GLOB = regex.compile("[*?[]", "")
+const GREP_REACHES_MORE = regex.compile("^--(?:no-index|untracked|no-exclude-standard|recurse-submodules)\$", "")
+const GREP_VALUED = ["-e", "-f", "-A", "-B", "-C", "-m", "--max-count", "--max-depth", "--threads", "--context", "--after-context", "--before-context", "-O", "--open-files-in-pager"]
+
+type GitPatchQuestion = { label: string, steps: string[], globals: string[], probe: string[], operands: string[], named: string[], second: string[] | null, relative: bool, typed: string[], stash: string | null, instead: string[] | null }
+
+type GitQuestion = { kind: "question", question: GitPatchQuestion } | { kind: "unread", unread: string }
+
+type GitAnswer = { kind: "names", base: string, names: string[] } | { kind: "unanswered" } | { kind: "failed" }
+
+type GitText = { kind: "text", text: string } | { kind: "unanswered" } | { kind: "failed" }
+
+type GitFront = { kind: "front", steps: string[], globals: string[] } | { kind: "unread", unread: string }
+
+function namesObjectPath(operand: string): bool {
+  const plain = regex.replace(REFLOG_SELECTOR, operand, "")
+  return plain.includes(":") && !plain.startsWith(":/")
+}
+
+function gitVariableSet(command: string): string | null {
+  for (const found of regex.all(GIT_VARIABLE, command)) {
+    const name = found.groups[2] < 0 ? "" : command.slice(found.groups[2], found.groups[3])
+    if (!HARMLESS_VARIABLE.includes(name)) {
+      return name
+    }
+  }
+  return null
+}
+
+function unreadOption(label: string, option: string): GitQuestion {
+  return { kind: "unread", unread: `git ${label} is given ${option}, an option Mercury does not read for what it prints` }
+}
+
+function gitPatchQuestion(words: string[]): GitQuestion | null {
+  const at = spawnArgs.gitSubcommandIndex(words)
+  if (at >= words.length) {
+    return null
+  }
+  const subcommand = words[at]
+  let rest = words.slice(at + 1)
+  if (subcommand == "status") {
+    return statusQuestion(words, at)
+  }
+  const stash = subcommand == "stash"
+  if (stash) {
+    if (rest.length == 0 || rest[0] != "show") {
+      return null
+    }
+    rest = rest.slice(1)
+  } else if (!["diff", "show", "diff-tree", "diff-index", "diff-files"].includes(subcommand)) {
+    return null
+  }
+  const label = stash ? "stash show" : subcommand
+  const cut = rest.indexOf("--")
+  const before = cut == -1 ? rest : rest.slice(0, cut)
+  const after = cut == -1 ? rest.slice(rest.length) : rest.slice(cut + 1)
+  let kept: string[] = []
+  let operands: string[] = []
+  let text = false
+  let silent = false
+  let merged = false
+  let relative = false
+  let unknown: string | null = stash && cut != -1 ? "--" : null
+  let unfollowed: string | null = null
+  let i = 0
+  while (i < before.length) {
+    const word = before[i]
+    if (!word.startsWith("-") || word == "-") {
+      operands.push(word)
+    } else if (stash && spawnArgs.STASH_OWN_FLAGS.includes(word)) {
+      kept.push(word)
+    } else if (regex.test(PRINTS_TEXT, word) || (!stash && word == "-u")) {
+      text = true
+    } else if (regex.test(PRINTS_NO_TEXT, word)) {
+      silent = true
+    } else if (regex.test(PAINTS, word)) {
+      i += 1
+      continue
+    } else if (word == "--no-index") {
+      return null
+    } else if (word == "--relative" || word == "--no-relative") {
+      relative = word == "--relative"
+      kept.push(word)
+    } else if (word.startsWith("--relative=")) {
+      if (unfollowed == null) {
+        unfollowed = word
+      }
+    } else if (word == "-O") {
+      i += 1
+    } else if (VALUED.includes(word)) {
+      i += 1
+      if (i >= before.length) {
+        if (unknown == null) {
+          unknown = word
+        }
+      } else {
+        kept.push(word)
+        kept.push(before[i])
+      }
+    } else if (regex.test(SELECTS, word)) {
+      kept.push(word)
+      if (regex.test(MERGE_FORMAT, word)) {
+        merged = true
+      }
+    } else if (unknown == null) {
+      unknown = word
+    }
+    i += 1
+  }
+  if (unknown != null) {
+    return unreadOption(label, unknown)
+  }
+  const optioned = stash && before.some(word => word.startsWith("-") && word != "-" && !spawnArgs.STASH_OWN_FLAGS.includes(word))
+  if (!(text || ((subcommand == "diff" || subcommand == "show" || optioned || merged) && !silent))) {
+    return null
+  }
+  const commits = subcommand == "show" ? operands.filter(operand => !namesObjectPath(operand)) : operands
+  if (subcommand == "show" && operands.length > 0 && commits.length == 0 && after.length == 0) {
+    return null
+  }
+  if (unfollowed != null) {
+    return unreadOption(label, unfollowed)
+  }
+  const front = globalsOf(words, at)
+  if (front.kind == "unread") {
+    return { kind: "unread", unread: front.unread }
+  }
+  let own: string[] = NAMES_ONLY.slice(0)
+  if (subcommand == "show") {
+    own.push("--format=")
+  }
+  if (subcommand == "diff-tree") {
+    own = own.concat(["-r", "--no-commit-id"])
+  }
+  const named: string[] = stash ? ["stash", "show"] : [subcommand]
+  const tail: string[] = cut == -1 ? [] : ["--"].concat(after)
+  const probe = front.globals.concat(named, kept, own, commits, tail)
+  const stashed = stash ? regex.replace(STASH_NUMBER, operands.length > 0 ? operands[0] : "0", "stash@{\$1}") : null
+  return { kind: "question", question: { label, steps: front.steps, globals: front.globals, probe, operands: commits, named: after, second: null, relative, typed: words, stash: stashed, instead: null } }
+}
+
+function logQuestion(words: string[], at: int): GitQuestion | null {
+  const rest = words.slice(at + 1)
+  const cut = rest.indexOf("--")
+  const before = cut == -1 ? rest : rest.slice(0, cut)
+  let kept: string[] = []
+  let text = false
+  let i = 0
+  while (i < before.length) {
+    const word = before[i]
+    if (!word.startsWith("-") || regex.test(LOG_SELECTS, word) || regex.test(SELECTS, word)) {
+      kept.push(word)
+      text = text || regex.test(MERGE_FORMAT, word)
+    } else if (word == "-u" || regex.test(PRINTS_TEXT, word)) {
+      text = true
+    } else if (LOG_VALUED.includes(word) || VALUED.includes(word)) {
+      kept = kept.concat(before.slice(i, i + 2))
+      i += 1
+    } else if (!regex.test(LOG_PAINTS, word) && !regex.test(PAINTS, word) && !regex.test(PRINTS_NO_TEXT, word)) {
+      return unreadOption("log", word)
+    }
+    i += 1
+  }
+  if (!text) {
+    return null
+  }
+  const front = globalsOf(words, at)
+  if (front.kind == "unread") {
+    return { kind: "unread", unread: front.unread }
+  }
+  const own = kept.includes("--follow") ? NAMES_ONLY.filter(option => option != "--no-renames") : NAMES_ONLY
+  const probe = front.globals.concat(["log"], kept, own, ["--format="], cut == -1 ? [] : rest.slice(cut))
+  return { kind: "question", question: { label: "log", steps: front.steps, globals: front.globals, probe, operands: [], named: [], second: null, relative: false, typed: words, stash: null, instead: null } }
+}
+
+function gitMayPrint(words: string[], cwd: string, asked: string[]): bool uses files, shell {
+  const at = spawnArgs.gitSubcommandIndex(words)
+  const subcommand = at < words.length ? words[at] : ""
+  if (asked.length == 0) {
+    return false
+  }
+  if (subcommand == "grep") {
+    return gitMaySearch(words, at, cwd, asked)
+  }
+  const question = subcommand == "log" ? logQuestion(words, at) : gitPatchQuestion(words)
+  if (question == null) {
+    return false
+  }
+  const answer: GitAnswer = question.kind == "unread" ? { kind: "unanswered" } : gitNamesPrinted(question.question, cwd)
+  return answer.kind != "names" || answer.names.some(name => asked.includes(paths.join(filesPath.style(), answer.base, name)))
+}
+
+function gitMaySearch(words: string[], at: int, cwd: string, asked: string[]): bool uses files, shell {
+  const front = globalsOf(words, at)
+  const rest = words.slice(at + 1)
+  const cut = rest.indexOf("--")
+  const before = cut == -1 ? rest : rest.slice(0, cut)
+  if (front.kind == "unread" || before.some(word => regex.test(GREP_REACHES_MORE, word))) {
+    return true
+  }
+  let folder = cwd
+  for (const step of front.steps) {
+    folder = paths.join(filesPath.style(), folder, step)
+  }
+  const patterned = before.some(word => word == "-e" || word == "-f")
+  const loose = before.filter((word, i) => !word.startsWith("-") && !(i > 0 && GREP_VALUED.includes(before[i - 1])))
+  const named = (patterned ? loose : loose.slice(1)).filter(word => !folders.exists(paths.join(filesPath.style(), folder, word)))
+  if (named.some(namesObjectPath)) {
+    return true
+  }
+  const trees = named.filter(word => !word.startsWith(":") && !regex.test(PATHSPEC_GLOB, word))
+  return [["ls-files"], ...trees.map(tree => ["ls-tree", "-r", "--name-only", tree])].some(ask => {
+    const known = answered(["--literal-pathspecs", ...ask, "-z", "--", ...asked], folder)
+    return known.kind != "text" || known.text != ""
+  })
+}
+
+function answered(probe: string[], folder: string): GitText uses files, shell {
+  let env = subprocessEnv.subprocessEnv("own", false)
+  env.set("GIT_OPTIONAL_LOCKS", "0")
+  try {
+    const out = shell.run(spawnArgs.hardGit(probe, folder), { cwd: folder, timeout: ANSWER_WITHIN_MS, env })
+    return out.code == 0 ? { kind: "text", text: out.stdout } : { kind: "failed" }
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return { kind: "unanswered" }
+  }
+}
+
+function globalsOf(words: string[], at: int): GitFront {
+  let steps: string[] = []
+  let globals: string[] = ["-c", "diff.relative=false"]
+  let i = 0
+  while (i < at) {
+    const word = words[i]
+    if (word == "-C") {
+      i += 1
+      steps.push(i < words.length ? words[i] : "")
+    } else if (word == "-c") {
+      i += 1
+      const setting = i < words.length ? words[i] : ""
+      if (!regex.test(HARMLESS_SETTING, setting)) {
+        return { kind: "unread", unread: `git is given the setting ${setting} on its command line` }
+      }
+    } else if (regex.test(PATHSPEC_GLOBAL, word)) {
+      globals.push(word)
+    } else if (!regex.test(HARMLESS_GLOBAL, word)) {
+      return { kind: "unread", unread: `git is given ${word} on its command line` }
+    }
+    i += 1
+  }
+  return { kind: "front", steps, globals }
+}
+
+function statusQuestion(words: string[], at: int): GitQuestion | null {
+  const rest = words.slice(at + 1)
+  const cut = rest.indexOf("--")
+  let verbose = 0
+  let long = true
+  let terse = false
+  for (const word of cut == -1 ? rest : rest.slice(0, cut)) {
+    if (word == "--no-verbose") {
+      verbose = 0
+    } else if (word.length > 2 && "--verbose".startsWith(word)) {
+      verbose += 1
+    } else if (word == "--short" || regex.test(PORCELAIN, word)) {
+      long = false
+    } else if (word == "--null" || word == "--no-null") {
+      terse = word == "--null"
+    } else if (regex.test(STATUS_PAINTS, word)) {
+      continue
+    } else if (word.startsWith("--")) {
+      long = true
+      if (!regex.test(KEEPS_TERSE, word)) {
+        terse = false
+      }
+    } else if (regex.test(SHORT_CLUSTER, word)) {
+      for (const letter of word.slice(1).split("")) {
+        if (letter == "u" || letter == "M") {
+          break
+        }
+        if (letter == "v") {
+          verbose += 1
+        } else if (letter == "s") {
+          long = false
+        } else if (letter == "z") {
+          terse = true
+        }
+      }
+    }
+  }
+  if (verbose == 0 || !long || terse) {
+    return null
+  }
+  const front = globalsOf(words, at)
+  if (front.kind == "unread") {
+    return { kind: "unread", unread: front.unread }
+  }
+  const asked = (range: string[]): string[] => front.globals.concat(["diff"], NAMES_ONLY, range)
+  const instead = words.slice(0, at).concat(["diff", verbose > 1 ? "HEAD" : "--cached"])
+  return { kind: "question", question: { label: "status", steps: front.steps, globals: front.globals, probe: asked(["--cached"]), operands: [], named: [], second: verbose > 1 ? asked([]) : null, relative: false, typed: words, stash: null, instead } }
+}
+
+function gitNamesPrinted(question: GitPatchQuestion, cwd: string): GitAnswer uses files, shell {
+  const first = namesAnswered(question, question.probe, cwd)
+  const secondProbe = question.second
+  if (secondProbe == null || first.kind == "unanswered") {
+    return first
+  }
+  const second = namesAnswered(question, secondProbe, cwd)
+  if (second.kind == "unanswered" || first.kind == "failed" || (second.kind != "failed" && first.kind == "names" && first.names.length == 0)) {
+    return second
+  }
+  if (second.kind == "failed" || (second.kind == "names" && second.names.length == 0)) {
+    return first
+  }
+  if (first.kind == "names" && second.kind == "names") {
+    return { kind: "names", base: first.base, names: first.names.concat(second.names) }
+  }
+  return first
+}
+
+function folderAsked(question: GitPatchQuestion, cwd: string): string uses files {
+  let folder = cwd
+  for (const step of question.steps) {
+    folder = paths.join(filesPath.style(), folder, step)
+  }
+  return folder
+}
+
+function namesAnswered(question: GitPatchQuestion, probe: string[], cwd: string): GitAnswer uses files, shell {
+  const folder = folderAsked(question, cwd)
+  if (!folders.exists(folder)) {
+    return { kind: "unanswered" }
+  }
+  const answer = answered(probe, folder)
+  if (answer.kind != "text") {
+    return answer.kind == "failed" ? { kind: "failed" } : { kind: "unanswered" }
+  }
+  if (answer.text.length > MOST_ANSWER_BYTES) {
+    return { kind: "unanswered" }
+  }
+  let names: string[] = []
+  for (const record of answer.text.split("\u{0}")) {
+    if (record.includes("\n")) {
+      names.push(record)
+      names.push(record.slice(record.lastIndexOf("\n") + 1))
+    } else {
+      names.push(record)
+    }
+  }
+  names = names.filter(name => name != "")
+  if (names.length == 0) {
+    return { kind: "names", base: folder, names }
+  }
+  const base = question.relative ? folder : gitRoot.findGitRoot(folder)
+  return base == null ? { kind: "unanswered" } : { kind: "names", base, names }
+}
+
+function gitLeavingOut(question: GitPatchQuestion, names: string[]): string {
+  const excludes = names.map(name => `:(exclude,top)${name}`)
+  const stash = question.stash
+  if (stash != null) {
+    return bashAst.shellCommandText(["git", "diff", `${stash}^1`, stash, "--", ":/"].concat(excludes))
+  }
+  const instead = question.instead
+  if (instead != null) {
+    return bashAst.shellCommandText(["git"].concat(instead, ["--", ":/"], excludes))
+  }
+  const cut = question.typed.indexOf("--")
+  const typed = cut == -1 ? question.typed.concat(["--", ":/"]) : question.typed
+  return bashAst.shellCommandText(["git"].concat(typed, excludes))
+}

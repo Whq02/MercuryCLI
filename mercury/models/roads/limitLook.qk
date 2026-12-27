@@ -1,0 +1,59 @@
+const LOOK_EVERY_MS = 120000
+const STILL_FULL = 95
+const SAME_TIME_MS = 60000
+const TRY_EVERY_MS = 600000
+
+cache(16) let lookedAt: Map<string, int> = new Map()
+cache(64) let fullAt: Map<string, int> = new Map()
+cache(64) let triedAt: Map<string, int> = new Map()
+
+function worthLooking(waitMs: int): bool {
+  return waitMs > LOOK_EVERY_MS
+}
+
+door function due(family: string, now: int): bool {
+  const last = lookedAt.get(family)
+  if (last != null && stampOrder.fresh(last, LOOK_EVERY_MS, now)) {
+    return false
+  }
+  lookedAt.set(family, now)
+  return true
+}
+
+door function tryDue(road: string, since: int, now: int, everyMs: int): bool {
+  if (now - max(triedAt.get(road) ?? since, since) < everyMs) {
+    return false
+  }
+  triedAt.set(road, now)
+  return true
+}
+
+function worthTrying(family: string, model: string, since: int): bool uses clock {
+  return tryDue(`${family} ${model}`, since, clock.now(), TRY_EVERY_MS)
+}
+
+door function lifted(road: string, full: bool, since: int, now: int): bool {
+  if (full) {
+    fullAt.set(road, now)
+    return false
+  }
+  return (fullAt.get(road) ?? -1) >= since
+}
+
+function look(family: string, model: string) uses files, screen, shell, network, clock, random, secrets {
+  providerUsage.refreshFamilyUsage(family, model, "open")
+}
+
+function endsAt(family: string, model: string, since: int, statedMs: int): int uses files, screen, shell, clock, random, secrets {
+  const now = clock.now()
+  const view = providerUsage.usageForProvider(family, model)
+  const reached = providerUsage.reachedLimits({ ...view, windows: planLimit.windowsOf(view, model) }, model, now, STILL_FULL)
+  if (lifted(`${family} ${model}`, reached.length > 0, since, now)) {
+    return now
+  }
+  let ends = reached.length == 0 ? statedMs : now
+  for (const limit of reached) {
+    ends = max(ends, limit.endsAtMs ?? statedMs)
+  }
+  return ends < statedMs - SAME_TIME_MS ? ends : statedMs
+}

@@ -45,25 +45,20 @@ function leaseRefusalForProgram(root: string, text: string, written: string[], s
   return leaseGate.leaseRefusalForProgram(root, text, written, leaseHolders.acting(seat))
 }
 
-function stringAt(given: json.Value, name: string): string | null {
-  const value = wirecore.at(given, name)
-  return value != null && value.kind == "string" && value.string != "" ? value.string : null
-}
-
 function writtenPathsOf(name: string, given: json.Value): string[] {
   if (name == "Write" || name == "Edit") {
-    const path = stringAt(given, "file_path")
+    const path = wirecore.filled(wirecore.at(given, "file_path"))
     return path == null ? [] : [sqliteTargetPreview.hostPartOfWriteTarget(path)]
   }
   if (name == "NotebookEdit") {
-    const path = stringAt(given, "notebook_path")
+    const path = wirecore.filled(wirecore.at(given, "notebook_path"))
     return path == null ? [] : [path]
   }
   if (name == "ChangeSet") {
     let written: string[] = []
     for (const change of wirecore.list(given, "changes")) {
       for (const field of ["file_path", "new_path"]) {
-        const path = stringAt(change, field)
+        const path = wirecore.filled(wirecore.at(change, field))
         if (path == null || written.includes(path)) {
           continue
         }

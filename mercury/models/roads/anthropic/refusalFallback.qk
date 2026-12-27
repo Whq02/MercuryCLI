@@ -1,0 +1,38 @@
+const FIELD_REFUSED = regex.compile("\\bfallbacks\\b|server-side-fallback", "")
+const NEVER_RETRIED = ["general_harms", "reasoning_extraction"]
+const BILLED_UNSAID = ["bio", "frontier_llm", "reasoning_extraction"]
+
+let refusing = false
+
+door function refused(): bool {
+  return refusing
+}
+
+door function refuse() {
+  refusing = true
+}
+
+function asked(target: route.Target, request: dialog.Request): bool uses shell {
+  return !refused() && target.family == "anthropic" && messagesDoor.of(target) == "own" && ((request.seat ?? "") != "" || !runtimePosture.canAnswerAsks()) && modelEffort.isTurnOwningQuerySource(request.querySource ?? null)
+}
+
+function namesField(fault: dialog.Fault): bool {
+  return fault.status == 400 && regex.test(FIELD_REFUSED, fault.wire ?? fault.message)
+}
+
+function fieldRefused(sent: dialog.Request, reply: dialog.Reply): bool {
+  const fault = reply.fault
+  if (sent.fallbacks != true || fault == null || !namesField(fault)) {
+    return false
+  }
+  refuse()
+  return true
+}
+
+function skippedOnThread(request: dialog.Request, reply: dialog.Reply): bool {
+  return request.fallbacks == true && reply.fault == null && reply.stop == "refusal" && reply.fallback == null && !NEVER_RETRIED.includes(reply.refusal?.category ?? "")
+}
+
+function billed(attempt: dialog.Declined): bool {
+  return attempt.usage.output > 0 || BILLED_UNSAID.includes(attempt.category)
+}

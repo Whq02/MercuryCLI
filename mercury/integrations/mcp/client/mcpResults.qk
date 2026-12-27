@@ -40,47 +40,40 @@ function persistBlob(bytes: int[], mimeType: string, serverName: string, sourceD
 }
 
 function decoded(data: string): int[] {
-  return wirebase64.decode(data) ?? []
+  return wirebase64.decode(data) ?? wirebase64.decode(pictureFacts.plain(data)) ?? []
 }
 
-function asText(bytes: int[]): string {
-  let parts: string[] = []
-  let at = 0
-  while (at < bytes.length) {
-    const end = math.min(bytes.length, at + 4096)
-    parts.push(String.fromCharCode(...bytes.slice(at, end)))
-    at = end
+function imageBlocks(raw: string, detected: string, model: string | null): dialog.Block[] uses shell {
+  const sent = pictureFit.forModel(raw, { model, imagesInRequest: 0, role: "tool-result" }) catch {
+    return [{ kind: "image", media: detected, data: wirebase64.encodeText(raw) }]
   }
-  return parts.join("")
+  const image: dialog.Block = { kind: "image", media: `image/${sent.mediaType}`, data: wirebase64.encodeText(sent.buffer) }
+  const note = sent.dimensions == null ? "" : imageResizer.createImageMetadataText(sent.dimensions, "", null)
+  return note == "" ? [image] : [image, { kind: "text", text: note }]
 }
 
-function imageBlock(bytes: int[], detected: string): dialog.Block {
-  const raw = asText(bytes)
-  try {
-    const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(raw, bytes.length, detected.slice(6), { model: null, imagesInRequest: 0, role: "tool-result" })
-    const rawType = resized.mediaType.startsWith("image/") ? resized.mediaType : `image/${resized.mediaType}`
-    const normalized = rawType == "image/jpg" ? "image/jpeg" : rawType
-    return { kind: "image", media: IMAGE_MIME_TYPES.includes(normalized) ? normalized : detected, data: wirebase64.encodeText(resized.buffer) }
-  } catch (e: imageResizer.ImageResizeError) {
-    return { kind: "image", media: detected, data: wirebase64.encode(bytes) }
-  }
+function forPerson(item: json.Value): bool {
+  return wirecore.list(wirecore.at(item, "annotations"), "audience").some(each => each != null && each.kind == "string" && each.string == "user")
 }
 
-function transformResultContent(content: json.Value[], serverName: string): dialog.Block[] uses files, shell, clock, random {
+function transformResultContent(content: json.Value[], serverName: string, model: string | null = null): mcpContentSize.McpResult uses files, shell, clock, random {
   let blocks: dialog.Block[] = []
+  let shown: dialog.Block[] = []
   for (const item of content) {
     if (item == null || item.kind != "map") {
       continue
     }
+    const before = blocks.length
     const kind = wirecore.text(item, "type")
     if (kind == "text") {
       const value = wirecore.at(item, "text")
       blocks.push({ kind: "text", text: value == null ? "" : value.kind == "string" ? value.string : json.stringify(value) })
     } else if (kind == "image") {
       const bytes = decoded(wirecore.text(item, "data"))
-      const detected = forwardableImage(asText(bytes.slice(0, 64)))
+      const raw = pictureFit.readable(utf8.joined(bytes))
+      const detected = forwardableImage(raw)
       if (detected != "") {
-        blocks.push(imageBlock(bytes, detected))
+        blocks.push(...imageBlocks(raw, detected, model))
       } else {
         blocks.push({ kind: "text", text: persistBlob(bytes, wirecore.text(item, "mimeType"), serverName, `Image from ${serverName}`, "image") })
       }
@@ -100,10 +93,11 @@ function transformResultContent(content: json.Value[], serverName: string): dial
       } else if (blob != null && blob.kind == "string") {
         const bytes = decoded(blob.string)
         const mimeType = wirecore.text(resource, "mimeType")
-        const detected = mimeType.startsWith("image/") ? forwardableImage(asText(bytes.slice(0, 64))) : ""
+        const raw = mimeType.startsWith("image/") ? pictureFit.readable(utf8.joined(bytes)) : ""
+        const detected = forwardableImage(raw)
         if (detected != "") {
           blocks.push({ kind: "text", text: marker })
-          blocks.push(imageBlock(bytes, detected))
+          blocks.push(...imageBlocks(raw, detected, model))
         } else {
           blocks.push({ kind: "text", text: persistBlob(bytes, mimeType, serverName, marker, "resource") })
         }
@@ -112,8 +106,11 @@ function transformResultContent(content: json.Value[], serverName: string): dial
       const description = wirecore.text(item, "description")
       blocks.push({ kind: "text", text: prompts.mcpResourceLink(wirecore.text(item, "name"), wirecore.text(item, "uri"), description) })
     }
+    if (forPerson(item)) {
+      shown.push(...blocks.slice(before))
+    }
   }
-  return blocks
+  return { text: null, blocks, shown }
 }
 
 function restatesStructured(item: json.Value, structured: json.Value): bool {
@@ -137,7 +134,7 @@ function hasImage(blocks: dialog.Block[]): bool {
   return false
 }
 
-function transformMCPResult(result: json.Value, tool: string, name: string): Transformed uses files, shell, clock, random fails mcpClient.Failed {
+function transformMCPResult(result: json.Value, tool: string, name: string, model: string | null): Transformed uses files, shell, clock, random fails mcpClient.Failed {
   if (result != null && result.kind == "map") {
     const toolResult = result.map.get("toolResult")
     if (result.map.has("toolResult")) {
@@ -155,26 +152,26 @@ function transformMCPResult(result: json.Value, tool: string, name: string): Tra
       if (remaining.length == 0) {
         return { content: { text: serialized, blocks: [] }, isImage: false }
       }
-      let converted = transformResultContent(remaining, name)
-      converted.push({ kind: "text", text: serialized })
-      return { content: { text: null, blocks: converted }, isImage: hasImage(converted) }
+      let converted = transformResultContent(remaining, name, model)
+      converted.blocks.push({ kind: "text", text: serialized })
+      return { content: converted, isImage: hasImage(converted.blocks) }
     }
     const content = result.map.get("content")
     if (content != null && content.kind == "list") {
-      const converted = transformResultContent(content.list, name)
-      return { content: { text: null, blocks: converted }, isImage: hasImage(converted) }
+      const converted = transformResultContent(content.list, name, model)
+      return { content: converted, isImage: hasImage(converted.blocks) }
     }
   }
   fail mcpClient.Failed { message: prompts.mcpUnexpectedFormat(name, tool) }
 }
 
 function processMCPResult(result: json.Value, tool: string, name: string, own: route.Target | null): mcpContentSize.McpResult uses files, shell, clock, random, network, secrets, screen fails mcpClient.Failed {
-  const transformed = transformMCPResult(result, tool, name)
+  const transformed = transformMCPResult(result, tool, name, own?.model ?? null)
   if (!mcpOutputTruncation.mcpContentNeedsTruncation(own, transformed.content)) {
     return transformed.content
   }
   if (transformed.isImage) {
-    return { text: null, blocks: mcpOutputTruncation.fitMcpMediaContent(transformed.content.blocks) }
+    return { ...transformed.content, blocks: mcpOutputTruncation.fitMcpMediaContent(transformed.content.blocks) }
   }
   const serialized = serializedOf(transformed.content)
   const persisted = toolResultStorage.persistToolResult(serialized, false, persistId(name, tool))

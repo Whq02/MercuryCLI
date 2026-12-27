@@ -6,13 +6,6 @@ let titleAsked: string | null = null
 let titleQuery: string | null = null
 let titleItems: fileSuggestions.SuggestionItem[] = []
 
-function progressiveHintOf(command: commands.Command | null, input: string, name: string): string {
-  if (command == null) {
-    return ""
-  }
-  return command.argumentHint != "" && input == `/${name} ` ? command.argumentHint : ""
-}
-
 function ladderChannelTarget(input: string, cursor: int, mode: textInput.InputMode, seats: boardStore.Seat[]): fileSuggestions.SuggestionItem[] | null {
   if (mode != "prompt") {
     return null
@@ -25,16 +18,15 @@ function ladderChannelTarget(input: string, cursor: int, mode: textInput.InputMo
 }
 
 function ladderCommands(input: string, cursor: int, mode: textInput.InputMode, list: commands.Command[], recent: commands.Command[]): useTypeahead.Shown {
-  if (mode != "prompt" || !input.startsWith("/") || cursor <= 0 || commandSuggestions.hasCommandArgs(input)) {
+  if (mode != "prompt" || !input.startsWith("/") || cursor <= 0) {
     return useTypeahead.nothing()
   }
-  const spaceIndex = input.indexOf(" ")
-  if (spaceIndex != -1) {
-    const name = input.slice(1, spaceIndex)
-    const command = list.find(command => commands.getCommandName(command) == name || command.name == name)
-    if (command != null) {
-      return { ...useTypeahead.nothing(), argumentHint: progressiveHintOf(command, input, name) }
-    }
+  const named = input.endsWith(" ") ? list.find(command => input == `/${commands.getCommandName(command)} ` || input == `/${command.name} `) : null
+  if (named != null) {
+    return { ...useTypeahead.nothing(), argumentHint: named.argumentHint }
+  }
+  if (commandSuggestions.hasCommandArgs(input)) {
+    return useTypeahead.nothing()
   }
   return { ...useTypeahead.nothing(), suggestions: commandSuggestions.generateCommandSuggestions(input, list, recent) }
 }
@@ -43,16 +35,26 @@ function handlesCommands(input: string, cursor: int, mode: textInput.InputMode):
   return mode == "prompt" && input.startsWith("/") && cursor > 0 && !commandSuggestions.hasCommandArgs(input)
 }
 
-function ladderPaths(input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int): fileSuggestions.SuggestionItem[] {
-  if (mode == "bash") {
+function ladderPaths(search: string, windows: bool, home: string, now: int): fileSuggestions.SuggestionItem[] {
+  fileSuggestions.searchByName()
+  return pathCompletion.isPathLikeToken(search) ? pathCompletion.getPathCompletions(search, pathCompletion.DEFAULT_MAX_RESULTS, windows, home, now) : search == "" ? [] : fileSuggestions.suggestions(search, false, windows, home, now)
+}
+
+function ladderResources(named: string, servers: connectorTypes.McpRosterEntryV1[]): fileSuggestions.SuggestionItem[] {
+  if (named == "") {
     return []
   }
-  const token = typeaheadTokens.extractCompletionToken(input, cursor, true)
-  if (token == null || !token.token.startsWith("@")) {
-    return []
+  const search = letterFold.fold(named)
+  let items: fileSuggestions.SuggestionItem[] = []
+  for (const server of servers) {
+    for (const resource of server.resources ?? []) {
+      const shown = `${server.name}:${resource.uri}`
+      if (items.length < pathCompletion.DEFAULT_MAX_RESULTS && (letterFold.fold(shown).includes(search) || letterFold.fold(resource.name).includes(search))) {
+        items.push({ id: `mcp-resource-${shown}`, displayText: shown, description: resource.name })
+      }
+    }
   }
-  const search = typeaheadTokens.extractSearchToken(token)
-  return pathCompletion.isPathLikeToken(search) ? pathCompletion.getPathCompletions(search, pathCompletion.DEFAULT_MAX_RESULTS, windows, home, now) : search == "" ? [] : fileSuggestions.generateFileSuggestions(search, false, windows, home)
+  return items
 }
 
 function mentionByte(c: int): bool {
@@ -68,7 +70,7 @@ function mentionStart(input: string, cursor: int): int {
     return -1
   }
   const start = at - 1
-  if (start > 0 && !commandSuggestions.blankByte(input.charCodeAt(start - 1))) {
+  if (start > 0 && !asciiKinds.blank(input.charCodeAt(start - 1))) {
     return -1
   }
   return start

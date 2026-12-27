@@ -1,7 +1,7 @@
 type Sso = { startUrl: string, ssoRegion: string, accountId: string, roleName: string, cache: string }
 
 function ssoCacheShaped(name: string): bool {
-  return name.length == 45 && name.endsWith(".json") && name.slice(0, 40).split("").every(c => (c >= "0" && c <= "9") || (c >= "a" && c <= "f"))
+  return name.length == 45 && name.endsWith(".json") && utf8.slice(name, 0, 40).split("").every(c => (c >= "0" && c <= "9") || (c >= "a" && c <= "f"))
 }
 
 function ssoCacheName(key: string): string {
@@ -20,7 +20,7 @@ function ssoCredentials(run: slotSignIn.Run, sso: Sso, path: string, profile: st
   if (read == null) {
     fail slotSignIn.Ended { message: `IAM Identity Center has no sign-in cached at ${path}: ${again}.` }
   }
-  const cached = wirecore.parse(read ?? "")
+  const cached = wirecore.parse(read)
   if (cached == null) {
     fail slotSignIn.Ended { message: `${path} is not a sign-in Mercury can read: ${again}.` }
   }
@@ -39,7 +39,7 @@ function ssoCredentials(run: slotSignIn.Run, sso: Sso, path: string, profile: st
   }
   slotIo.secret(accessToken)
   const host = portalHost(sso.ssoRegion)
-  const answer = slotIo.fetch(run, "GET", `https://${host}/federation/credentials?account_id=${webUrl.encodeURIComponent(sso.accountId)}&role_name=${webUrl.encodeURIComponent(sso.roleName)}`, { "x-amz-sso_bearer_token": accessToken }, "")
+  const answer = slotIo.fetch(run, "GET", `https://${host}/federation/credentials?account_id=${percent.component(sso.accountId)}&role_name=${percent.component(sso.roleName)}`, { "x-amz-sso_bearer_token": accessToken }, "")
   if (answer.status == 401 || answer.status == 403 || answer.status == 404) {
     fail slotSignIn.Ended { message: `IAM Identity Center refused the role ${sso.roleName} in account ${sso.accountId} (HTTP ${answer.status}): check sso_account_id and sso_role_name, or ${again}.` }
   }

@@ -1,18 +1,18 @@
 const NOUS_DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
-const NOUS_REFRESH_TOKEN_HEADER = "x-nous-refresh-token"
 const NOUS_SIGNIN_EXPIRED_LINE = "Nous Portal sign-in expired \u{2014} sign in again (/logins nous) or use an API key"
 const NOUS_SIGNIN_AUTH_REMEDY = "Nous Portal sign-in expired \u{2014} sign in again (/logins nous) or use an API key; the Portal refused the sign-in token."
 const NOUS_SIGN_IN_LABEL = "Nous Portal sign-in"
 const NOUS_API_BASE_URL = "https://inference-api.nousresearch.com/v1"
 const NOUS_GRANT_DEAD_CODES = ["invalid_grant", "invalid_token", "refresh_token_reused"]
 const REFRESH_SKEW_MS = 120000
-const STILL_REFRESHING = "The Nous sign-in is still refreshing in another session."
 const EXCHANGE_DEADLINE_MS = 15000
 const AUTH_FILE_NAME = "nous-auth.json"
 const ACCESS = "nous-signin"
 const REFRESH = "nous-signin-refresh"
 const PREFERS_KEY = "nous-prefers-key"
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
+
+const FORMER: sharedPair.Former = { file: ".nous-auth.json", under: "tokens", byHolder: null, marks: sharedPair.marksOf(REFRESH), person: samePerson, follow: followed, exchange: exchanged, written: theirPair }
 
 type NousTokens = { accessToken: string, refreshToken: string, expiresAtMs?: int, scope?: string, inferenceBase?: string, accountId?: string }
 
@@ -32,7 +32,7 @@ type Read = { tokens: NousTokens | null, error: string }
 
 type Row = { env: bool, held: bool, refreshable: bool, saved: bool, keyPreferred: bool }
 
-let refreshTrouble = ""
+const RENEWAL: refreshTurn.Road = { name: "Nous", door: "/logins nous", lock: ".nous-refresh.lock", held: heldToken, expires: () => readAuth().expiresAtMs, margin, exchange: renewal }
 
 function authFilePath(): string | null uses files, shell {
   const folder = settings.home()
@@ -42,7 +42,7 @@ function authFilePath(): string | null uses files, shell {
   return files.system() == "windows" ? `${folder}\\${AUTH_FILE_NAME}` : `${folder}/${AUTH_FILE_NAME}`
 }
 
-function readAuth(): AuthFile uses files, shell {
+function heldAuth(): AuthFile uses files, shell fails files.Denied {
   const path = authFilePath()
   if (path == null) {
     return { version: 1 }
@@ -50,29 +50,21 @@ function readAuth(): AuthFile uses files, shell {
   try {
     const file: AuthFile = json.parse(files.read(path))
     return file
-  } catch {
+  } catch (e: files.NotFound | json.BadJson | json.Mismatch) {
     return { version: 1 }
   }
 }
 
-function writeAuth(file: AuthFile): bool uses files, shell {
-  const folder = settings.home()
+function readAuth(): AuthFile uses files, shell {
+  return heldAuth() catch {
+    return { version: 1 }
+  }
+}
+
+function changeAuth(change: (file: AuthFile) => AuthFile): bool uses files, shell {
   const path = authFilePath()
-  if (folder == null || path == null) {
-    return false
-  }
-  const record: AuthFile = { ...file, version: 1 }
-  const body = `${json.stringify(record)}\n`
-  try {
-    files.write(path, body)
-    signInLedger.noteCredentialChange()
-    return true
-  } catch (e: Denied | NotFound) {
-  }
-  try {
-    files.mkdir(folder)
-    files.write(path, body)
-  } catch (e: Denied | NotFound) {
+  const empty: AuthFile = { version: 1 }
+  if (path == null || !signInLedger.changeFacts(path, empty, change)) {
     return false
   }
   signInLedger.noteCredentialChange()
@@ -92,20 +84,20 @@ function connected(): bool uses secrets, files, shell {
   return row().held
 }
 
+function signInEnded(): bool uses secrets, files, shell {
+  const stored = row()
+  return stored.held && (!stored.refreshable || nousSigninRefusal() != null)
+}
+
 function wins(): bool uses secrets, files, shell {
   const stored = row()
-  return !stored.env && stored.held && !(stored.keyPreferred && stored.saved)
+  return stored.held && !setAside.isAside("nous", "sign-in") && (setAside.isAside("nous", "api-key") || !stored.env && !(stored.keyPreferred && stored.saved))
 }
 
 function nousSigninRefusal(): NousSigninRefusal | null uses files, shell {
   const file = readAuth()
   const refusal = file.refused
   return refusal != null && refusal.fingerprint == file.fingerprint ? refusal : null
-}
-
-function expired(): bool uses files, shell, secrets {
-  const stored = row()
-  return stored.held && (!stored.refreshable || nousSigninRefusal() != null)
 }
 
 function nousSigninRefusalNote(status: int, code: string, message: string): string {
@@ -131,41 +123,77 @@ door function preferStoredKey(): bool uses secrets, files, shell {
   return true
 }
 
-function takenOver(record: json.Value) uses files, shell, secrets {
+function theirTokens(record: json.Value): NousTokens | null {
   const held = wirecore.at(record, "tokens")
   if (held == null) {
-    return
+    return null
   }
   const tokens: NousTokens = json.parse(json.stringify(held)) catch {
-    return
+    return null
   }
-  if (tokens.accessToken.trim() == "") {
+  return tokens.accessToken.trim() == "" ? null : tokens
+}
+
+function samePerson(record: json.Value): bool uses files, shell {
+  const theirs = theirTokens(record)?.accountId ?? ""
+  return theirs != "" && theirs == readAuth().accountId
+}
+
+function followed(record: json.Value, token: string, _now: int): refreshTurn.Renewal uses files, shell, clock, secrets {
+  const tokens = theirTokens(record)
+  return tokens == null ? refreshTurn.HELD : landed(tokens, token)
+}
+
+function landed(tokens: NousTokens, token: string): refreshTurn.Renewal uses files, shell, clock, secrets {
+  const landing = refreshTurn.landing(REFRESH, token, pairOf(tokens))
+  if (landing.state == "renewed") {
+    keepFacts(tokens, null)
+  }
+  return landing
+}
+
+function theirPair(held: Map<string, json.Value>): Map<string, json.Value> uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  return sharedPair.withPair(held, "expiresAtMs", secureStorage.get(ACCESS) ?? "", secureStorage.get(REFRESH) ?? "", readAuth().expiresAtMs)
+}
+
+function takenOver(record: json.Value) uses files, shell, secrets, clock {
+  const tokens = theirTokens(record)
+  if (tokens == null) {
     return
   }
   const refused = catch json.parse<NousSigninRefusal>(json.stringify(wirecore.at(record, "refused")))
-  if (keep(tokens, refused.ok ? refused.value : null) == "" && wirecore.text(record, "preferredSource") == "api-key") {
+  if (keep(tokens, refused.ok ? refused.value : null) != "") {
+    return
+  }
+  sharedPair.saw(REFRESH, tokens.refreshToken, tokens.refreshToken)
+  if (wirecore.text(record, "preferredSource") == "api-key") {
     preferStoredKey()
   }
 }
 
-door function keep(tokens: NousTokens, refused?: NousSigninRefusal): string uses files, shell, secrets {
+function pairOf(tokens: NousTokens): secureStorage.Changes {
+  let pair: secureStorage.Changes = new Map()
+  pair.set(REFRESH, tokens.refreshToken != "" ? tokens.refreshToken : null)
+  pair.set(ACCESS, tokens.accessToken)
+  return pair
+}
+
+door function keep(tokens: NousTokens, refused?: NousSigninRefusal): string uses files, shell, secrets, clock {
   try {
-    secureStorage.set(ACCESS, tokens.accessToken)
-    if (tokens.refreshToken != "") {
-      secureStorage.set(REFRESH, tokens.refreshToken)
-    } else if (secureStorage.marked(REFRESH)) {
-      secureStorage.remove(REFRESH)
-    }
+    secureStorage.change(pairOf(tokens))
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
   } catch (e: secrets.Denied) {
     return "the sign-in store cannot be updated"
   }
-  return writeAuth({ version: 1, expiresAtMs: tokens.expiresAtMs, scope: tokens.scope, inferenceBase: tokens.inferenceBase, accountId: tokens.accountId, fingerprint: credentialIdentity.credentialFingerprint(tokens.accessToken), refused }) ? "" : "the Nous auth file could not be written"
+  return keepFacts(tokens, refused) ? "" : "the Nous auth file could not be written"
 }
 
-door function writeNousTokens(tokens: NousTokens): string uses files, shell, secrets {
-  refreshTrouble = ""
+function keepFacts(tokens: NousTokens, refused: NousSigninRefusal | null): bool uses files, shell {
+  return changeAuth(_kept => ({ version: 1, expiresAtMs: tokens.expiresAtMs, scope: tokens.scope, inferenceBase: tokens.inferenceBase, accountId: tokens.accountId, fingerprint: credentialIdentity.credentialFingerprint(tokens.accessToken), refused }))
+}
+
+door function writeNousTokens(tokens: NousTokens): string uses files, shell, secrets, clock {
   try {
     if (secureStorage.marked(PREFERS_KEY)) {
       secureStorage.remove(PREFERS_KEY)
@@ -178,14 +206,13 @@ door function writeNousTokens(tokens: NousTokens): string uses files, shell, sec
   return keep(tokens)
 }
 
-door function clearStoredNousSignin() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+door function clearStoredNousSignin() uses files, shell, secrets, clock fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH, PREFERS_KEY]) {
     if (secureStorage.marked(name)) {
       secureStorage.remove(name)
     }
   }
-  writeAuth({ version: 1 })
-  refreshTrouble = ""
+  changeAuth(_kept => ({ version: 1 }))
 }
 
 door function accessToken(): string uses secrets, files, shell fails modelaccess.Unsigned {
@@ -193,9 +220,6 @@ door function accessToken(): string uses secrets, files, shell fails modelaccess
     const token = secureStorage.get(ACCESS)
     if (token == null || secureStorage.get(REFRESH) == null) {
       fail modelaccess.Unsigned { why: `${NOUS_SIGNIN_EXPIRED_LINE}.` }
-    }
-    if (refreshTrouble != "") {
-      fail modelaccess.Unsigned { why: `${refreshTrouble}. ${nousLogin.NOUS_KEY_LEG_OFFER}` }
     }
     return token
   } catch (e: secrets.Exposed) {
@@ -211,16 +235,12 @@ function signed(): Map<string, string> uses secrets, files, shell fails modelacc
   return headers
 }
 
-function portalBase(): string uses shell {
-  return nousUsageState.nousPortalBase()
-}
-
-function post(path: string, pairs: string[][], extra: Map<string, string>): NousPortalAnswer uses shell, network {
+function post(path: string, pairs: string[][], extra: Map<string, string>, deadlineMs: int): NousPortalAnswer uses shell, network {
   let headers: Map<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
   for (const name of extra.keys()) {
     headers.set(name, extra.get(name) ?? "")
   }
-  const answer = fetchDeadline.fetchWithProviderDeadline("nous", EXCHANGE_DEADLINE_MS, "POST", `${portalBase()}${path}`, headers, percent.query(pairs))
+  const answer = fetchDeadline.exchange("nous", deadlineMs, `${nousUsageState.nousPortalBase()}${path}`, headers, percent.query(pairs))
   if (answer.status == 0) {
     return { status: 0, body: null, edge: "", error: "the Nous Portal did not answer" }
   }
@@ -293,12 +313,12 @@ function tokensFromNousBody(body: json.Value, oldRefresh: string, old: AuthFile,
   if (refreshToken == "") {
     return { tokens: null, error: "the Portal returned no refresh token" }
   }
-  const claims = openaiAccounts.decodeJwtPayload(accessToken)
+  const claims = crypto.jwtClaims(accessToken)
   const lasts = positive(body, "expires_in")
-  const claimed = positive(claims, "exp")
+  const claimed = openaiAccounts.jwtEndsAt(accessToken, now)
   const scope = wirecore.text(body, "scope").trim()
   const subject = wirecore.text(claims, "sub")
-  return { tokens: { accessToken, refreshToken, expiresAtMs: lasts != null ? now + lasts * 1000 : claimed != null ? claimed * 1000 : null, scope: scope != "" ? scope : old.scope, inferenceBase: trustedInferenceBase(wirecore.text(body, "inference_base_url")) ?? old.inferenceBase, accountId: subject.length > 0 && subject.length < 256 ? subject : old.accountId }, error: "" }
+  return { tokens: { accessToken, refreshToken, expiresAtMs: lasts != null ? now + lasts * 1000 : claimed, scope: scope != "" ? scope : old.scope, inferenceBase: trustedInferenceBase(wirecore.text(body, "inference_base_url")) ?? old.inferenceBase, accountId: subject.length > 0 && subject.length < 256 ? subject : old.accountId }, error: "" }
 }
 
 function verificationUrl(value: string): string | null uses shell {
@@ -306,12 +326,12 @@ function verificationUrl(value: string): string | null uses shell {
   if (at == null || authority(value).includes("@")) {
     return null
   }
-  return (!at.plain && nousHost(at.host)) || sameBox(at, route.origin(portalBase())) ? value : null
+  return (!at.plain && nousHost(at.host)) || sameBox(at, route.origin(nousUsageState.nousPortalBase())) ? value : null
 }
 
 function startNousDeviceAuth(now: int): Started uses files, shell, network {
   const client = nousClientContract.presentedNousClient()
-  const result = post("/api/oauth/device/code", [["client_id", client.clientId], ["scope", client.scope]], new Map())
+  const result = post("/api/oauth/device/code", [["client_id", client.clientId], ["scope", client.scope]], new Map(), EXCHANGE_DEADLINE_MS)
   if (result.error != "") {
     return { start: null, error: result.error }
   }
@@ -345,7 +365,7 @@ function startNousDeviceAuth(now: int): Started uses files, shell, network {
 }
 
 function pollNousDeviceToken(start: NousDeviceAuthStart, now: int): NousDevicePoll uses shell, network {
-  const result = post("/api/oauth/token", [["grant_type", NOUS_DEVICE_CODE_GRANT], ["client_id", start.clientId], ["device_code", start.deviceCode]], new Map())
+  const result = post("/api/oauth/token", [["grant_type", NOUS_DEVICE_CODE_GRANT], ["client_id", start.clientId], ["device_code", start.deviceCode]], new Map(), EXCHANGE_DEADLINE_MS)
   if (result.error != "") {
     return { state: "unanswered", tokens: null, words: result.error }
   }
@@ -377,72 +397,54 @@ function reused(words: string): bool {
   return words.toLowerCase().includes("reuse")
 }
 
-door function refresh(now: int): string uses files, shell, clock, network, secrets {
-  return refreshTurn.taken(".nous-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshUnderLock)
+function margin(): int {
+  return REFRESH_SKEW_MS
 }
 
-door function troubled(words: string) {
-  refreshTrouble = words
-}
-
-door function refreshUnderLock(now: int): string uses files, shell, clock, network, secrets {
-  try {
-    const old = secureStorage.get(REFRESH)
-    const refused = nousSigninRefusal()
-    if (old == null || refused != null) {
-      return refused != null ? nousSigninRefusalNote(refused.status, refused.code, refused.message) : NOUS_SIGNIN_EXPIRED_LINE
-    }
-    const file = readAuth()
-    const client = nousClientContract.presentedNousClient()
-    const result = post("/api/oauth/token", [["grant_type", "refresh_token"], ["client_id", client.clientId]], { "x-nous-refresh-token": old })
-    if (result.error != "") {
-      return result.error
-    }
-    if (result.status == 200) {
-      const read = tokensFromNousBody(result.body, old, file, now)
-      const tokens = read.tokens
-      if (tokens == null) {
-        return read.error
-      }
-      const trouble = keep(tokens)
-      if (trouble != "") {
-        return trouble
-      }
-      troubled("")
-      return ""
-    }
-    const code = wirecore.text(result.body, "error")
-    const words = described(result.body)
-    if (NOUS_GRANT_DEAD_CODES.includes(code) || reused(words) || (code == "" && (result.status == 401 || result.status == 403) && result.edge == "")) {
-      const verdict = code != "" ? code : "invalid_grant"
-      const kept = words.trim().slice(0, 256)
-      troubled("")
-      secureStorage.remove(REFRESH)
-      writeAuth({ ...file, refused: { fingerprint: file.fingerprint ?? "", status: result.status, code: verdict, message: kept != "" ? kept : `HTTP ${result.status}`, observedAtMs: now } })
-      return nousSigninRefusalNote(result.status, verdict, words)
-    }
-    const trouble = `the Nous Portal could not refresh the sign-in (HTTP ${result.status}${words != "" ? `: ${words}` : ""}) \u{2014} the stored sign-in is kept`
-    const expires = file.expiresAtMs
-    troubled(expires == null || expires <= now ? trouble : "")
-    return `${trouble}; retry shortly`
-  } catch (e: secrets.Exposed) {
-    return "The sign-in store is not private."
-  } catch (e: secrets.Denied) {
-    return "Cannot update the sign-in store."
+function heldToken(): string uses secrets, files, shell {
+  const token = accessToken() catch {
+    return ""
   }
+  return token
 }
 
-function fresh(now: int): bool uses files, shell {
-  const expires = readAuth().expiresAtMs
-  return expires != null && expires > now + REFRESH_SKEW_MS
+function renewal(now: int): refreshTurn.Renewal uses files, shell, clock, network, random, screen, secrets fails secrets.Exposed | secrets.Denied {
+  const old = secureStorage.get(REFRESH)
+  const refused = nousSigninRefusal()
+  if (old == null || refused != null) {
+    return refreshTurn.ended(refused != null ? nousSigninRefusalNote(refused.status, refused.code, refused.message) : NOUS_SIGNIN_EXPIRED_LINE)
+  }
+  return sharedPair.renewal(RENEWAL, FORMER, old, now)
 }
 
-door function refreshWhenDue(now: int): string uses files, shell, clock, network, secrets {
-  return fresh(now) ? "" : refreshUnderLock(now)
-}
-
-function currentTokens(now: int): string uses files, shell, clock, network, secrets {
-  return fresh(now) ? "" : refreshTurn.taken(".nous-refresh.lock", REFRESH, STILL_REFRESHING, now, refreshWhenDue)
+door function exchanged(old: string, now: int): refreshTurn.Renewal uses files, shell, clock, network, secrets fails secrets.Exposed | secrets.Denied {
+  const file = heldAuth() catch (e: files.Denied) {
+    return refreshTurn.later(`${e.path} could not be read`)
+  }
+  const client = nousClientContract.presentedNousClient()
+  const result = post("/api/oauth/token", [["grant_type", "refresh_token"], ["client_id", client.clientId]], { "x-nous-refresh-token": old }, refreshTurn.DEADLINE_MS)
+  if (!refreshTurn.stands(REFRESH, old)) {
+    return refreshTurn.HELD
+  }
+  if (result.error != "") {
+    return refreshTurn.later(result.error)
+  }
+  if (result.status == 200) {
+    const read = tokensFromNousBody(result.body, old, file, now)
+    const tokens = read.tokens
+    return tokens == null ? refreshTurn.ended(read.error) : landed(tokens, old)
+  }
+  const code = wirecore.text(result.body, "error")
+  const words = described(result.body)
+  if (NOUS_GRANT_DEAD_CODES.includes(code) || reused(words) || (code == "" && (result.status == 401 || result.status == 403) && result.edge == "")) {
+    const verdict = code != "" ? code : "invalid_grant"
+    const said = utf8.slice(words.trim(), 0, 256)
+    refreshTurn.dropped(REFRESH, old)
+    changeAuth(kept => ({ ...kept, refused: { fingerprint: file.fingerprint ?? "", status: result.status, code: verdict, message: said != "" ? said : `HTTP ${result.status}`, observedAtMs: now } }))
+    return refreshTurn.ended(nousSigninRefusalNote(result.status, verdict, words))
+  }
+  const trouble = `the Nous Portal could not refresh the sign-in (HTTP ${result.status}${words != "" ? `: ${words}` : ""}) \u{2014} the stored sign-in is kept`
+  return result.edge != "" ? refreshTurn.later(trouble) : refreshTurn.answered(result.status, trouble)
 }
 
 function nousApiBase(signin: bool): string uses files, shell {
@@ -460,13 +462,13 @@ function nousTarget(target: route.Target): route.Target uses files, shell {
   return home == null || (flagRegistry.flagEnv("MERCURY_NOUS_API_BASE") ?? "").trim() != "" ? target : { ...target, host: home.host, path: `${home.path}/chat/completions` }
 }
 
-function nousListRoad(now: int): compatRoadCatalogue.ListRoad | null uses clock, files, shell, network, secrets {
+function nousListRoad(): compatRoadCatalogue.ListRoad | null uses clock, files, shell, network, secrets, random, screen {
   if (!wins()) {
     return null
   }
-  currentTokens(now)
+  refreshTurn.fresh(RENEWAL)
   const headers = signed() catch {
     return null
   }
-  return { url: `${nousApiBase(true)}/models`, headers }
+  return { url: `${nousApiBase(true)}/models`, headers, renewal: RENEWAL }
 }

@@ -1,5 +1,11 @@
 const MISSION_MET_SENTINEL = "<<<GOAL-MET>>>"
 
+function beforeMissionMetSentinel(arriving: string): string {
+  const at = (arriving.lastIndexOf("\n")) + 1
+  const line = arriving.slice(at).trim()
+  return line != "" && MISSION_MET_SENTINEL.startsWith(line) ? arriving.slice(0, at) : arriving
+}
+
 function withoutMissionMetSentinel(text: string): string {
   if (!text.includes(MISSION_MET_SENTINEL)) {
     return text

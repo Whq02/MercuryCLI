@@ -40,10 +40,6 @@ function bedrockRegion(): Region uses shell {
   return { region: BEDROCK_DEFAULT_REGION }
 }
 
-function bedrockChatCompletionsUrl(region: string): string {
-  return `https://bedrock-runtime.${region}.amazonaws.com/openai/v1/chat/completions`
-}
-
 function withoutKey(text: string, key: string): string {
   const quoted = json.stringify({ kind: "string", string: key })
   return text.split(key).join("[redacted]").split(quoted.slice(1, quoted.length - 1)).join("[redacted]")

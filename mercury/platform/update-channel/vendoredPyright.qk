@@ -1,0 +1,70 @@
+const BUNDLES = ["dist/pyright-internal.js", "dist/vendor.js"]
+const LITERAL = "JSON.parse('"
+const MESSAGES = `${LITERAL}{"CallHierarchy":{"library":"`
+const ENGLISH = `${MESSAGES}Library"`
+
+function lean(root: string): string[] uses files fails files.Denied {
+  const style = filesPath.style()
+  let written: string[] = []
+  for (const name of BUNDLES) {
+    const changed = files.update(paths.join(style, root, name), text => {
+      const made = text == null ? null : oneByte(inEnglish(text))
+      return made == text ? null : made
+    })
+    if (changed) {
+      written.push(name)
+    }
+  }
+  return written
+}
+
+function inEnglish(text: string): string {
+  if (!text.includes(ENGLISH)) {
+    return text
+  }
+  let parts: string[] = []
+  let from = 0
+  let at = text.indexOf(MESSAGES)
+  while (at >= 0) {
+    const end = ended(text, at + LITERAL.length)
+    if (!text.startsWith(ENGLISH, at)) {
+      parts.push(text.slice(from, at), "{}")
+      from = end
+    }
+    at = text.indexOf(MESSAGES, end)
+  }
+  parts.push(text.slice(from))
+  return parts.join("")
+}
+
+function ended(text: string, start: int): int {
+  let at = start
+  while (at < text.length && text.charCodeAt(at) != 39) {
+    at += text.charCodeAt(at) == 92 ? 2 : 1
+  }
+  return at + 2
+}
+
+function oneByte(text: string): string {
+  let parts: string[] = []
+  let from = 0
+  let at = 0
+  while (at < text.length) {
+    if (text.charCodeAt(at) < 0xc4) {
+      at += 1
+      continue
+    }
+    parts.push(text.slice(from, at), escaped(text.codePointAt(at)))
+    at = utf8.next(text, at)
+    from = at
+  }
+  parts.push(text.slice(from))
+  return parts.join("")
+}
+
+function escaped(point: int): string {
+  if (point > 0xffff) {
+    return escaped(0xd7c0 + (point >> 10)) + escaped(0xdc00 + (point & 0x3ff))
+  }
+  return `\\u${point.toString(16).padStart(4, "0")}`
+}

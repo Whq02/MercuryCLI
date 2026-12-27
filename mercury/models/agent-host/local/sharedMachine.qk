@@ -8,8 +8,6 @@ type Up = { lease: runnerLease.RunnerLease, hub: runnerSync.Hub, program: string
 
 type Machine = { id: string, ask: MachineAsk, seats: Map<string, Room>, homes: Map<string, string>, purses: Map<string, float>, doing: string, up: Up | null, over: bool, unended: bool, unheard: bool, why: string, sent: string[], replacedUsd: float, lease: string }
 
-type Spent = { usd: float, words: string }
-
 const START_MS = 300000
 
 const TRIES = 4
@@ -297,7 +295,7 @@ function rented(id: string, ask: MachineAsk, seats: int, cancelled: () => bool):
     if (unkept != "") {
       fail failed(unkept)
     }
-    if (rental.listUnconfirmedVastRentals().some(each => each.runnerId == run)) {
+    if (!runnerLease.released(run)) {
       fail failed(why)
     }
     replaced(id, offer.perHourUsd * (clock.mark() - began) / HOUR_MS)
@@ -334,9 +332,14 @@ function bringUp(id: string): int uses files, shell, network, clock, random, sec
     leased(id, lease.id)
     const stopped = () => isOver(id) || runnerLease.stopped(lease.id)
     doing(id, MERCURY_GOES)
-    const staged = payload.stageRunnerPayload(lease.target, null, preparing(id, MERCURY_GOES), stopped)
+    const syncing = spawn runnerSync.syncHub(lease.target, lease.workdir, ask.checkout.repo, ask.checkout.commit, ask.checkout.branch, stopped)
+    const staged = payload.stageRunnerPayload(lease.target, null, preparing(id, MERCURY_GOES), stopped) catch (e) {
+      await syncing catch {
+      }
+      fail e
+    }
     doing(id, "your commits go to the machine")
-    const hub = runnerSync.syncHub(lease.target, lease.workdir, ask.checkout.repo, ask.checkout.commit, ask.checkout.branch, stopped)
+    const hub = await syncing
     ready(id, { lease, hub, program: staged.program })
   } catch (e: computeTransport.ComputeFailed) {
     why = e.message
@@ -408,8 +411,8 @@ function endedBy(id: string): string uses clock {
   return up != null && leftMs(up.lease) <= LAST_MS ? limitOf(machine.ask) : ""
 }
 
-function headOf(repo: string, branch: string, stopped: () => bool): string uses files, shell {
-  return computeTransport.checked("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `refs/heads/${branch}^{commit}`], { cwd: repo, inputFile: null, outputFile: null }, stopped) catch {
+function headOf(repo: string, ref: string, stopped: () => bool): string uses files, shell {
+  return computeTransport.checked("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`], { cwd: repo, inputFile: null, outputFile: null }, stopped) catch {
     return ""
   }
 }
@@ -422,7 +425,7 @@ function branchSent(id: string, up: Up) uses files, shell, clock, random {
   const stopped = () => isOver(id)
   const repo = ask.checkout.repo
   const sent = sentHeads(id)
-  const head = headOf(repo, up.hub.branch, stopped)
+  const head = headOf(repo, `refs/heads/${up.hub.branch}`, stopped)
   if (head == "" || sent.includes(head)) {
     return
   }
@@ -430,14 +433,14 @@ function branchSent(id: string, up: Up) uses files, shell, clock, random {
     if (computeTransport.execute("git", ["merge-base", "--is-ancestor", up.hub.commit, head], { cwd: repo, inputFile: null, outputFile: null }, stopped).code != 0) {
       return
     }
-    const news = computeTransport.checked("git", ["log", "--reverse", `--max-count=${NEWS_COMMITS}`, "--format=%h %s", "--end-of-options", head, ...sent.map(each => `^${each}`)], { cwd: repo, inputFile: null, outputFile: null }, stopped)
+    const news = computeTransport.checked("git", ["log", "--reverse", `--max-count=${NEWS_COMMITS}`, "--format=%h %s", head, ...sent.map(each => `^${each}`)], { cwd: repo, inputFile: null, outputFile: null }, stopped)
     runnerSync.syncMore(up.lease.target, up.hub, repo, head, sent, `refs/heads/${up.hub.branch}`, stopped)
     sentTo(id, head)
     const homes = machineOf(id)?.homes ?? new Map()
     if (homes.size == 0) {
       return
     }
-    computeTransport.remote(up.lease.target, homes.values().map(home => `git -C ${boxExecution.shQuote(`${home}/repo`)} fetch -q origin || :`).join("\n"), { cwd: null, inputFile: null, outputFile: null }, stopped)
+    computeTransport.remote(up.lease.target, homes.values().map(home => `git -C ${shellQuoting.posixSingleQuote(`${home}/repo`)} fetch -q origin || :`).join("\n"), { cwd: null, inputFile: null, outputFile: null }, stopped)
     ask.onBranch(homes.keys(), up.hub.branch, news.split("\n").filter(line => line != ""))
   } catch (e: computeTransport.ComputeFailed) {
   } catch (e: computeTransport.ComputeStopped) {

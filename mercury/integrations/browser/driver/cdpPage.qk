@@ -65,6 +65,20 @@ function mainFrame(w: sessionShapes.World, h: int, p: int): string
   return w.holds[h].pages[p].target
 }
 
+function fromForm(w: sessionShapes.World, h: int, p: int): bool
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
+  const main = mainFrame(w, h, p)
+  for (const r of w.holds[h].pages[p].requests) {
+    if (r.navigation && !r.done && r.frame == main && r.method == "POST") {
+      return true
+    }
+  }
+  const at = frameAt(w, h, p, main)
+  return at >= 0 && w.holds[h].pages[p].frames[at].sent
+}
+
 function children(w: sessionShapes.World, h: int, p: int, id: string): string[] {
   let out: string[] = []
   for (const f of w.holds[h].pages[p].frames) {
@@ -112,7 +126,7 @@ function ensureFrame(mut w: sessionShapes.World, h: int, p: int, id: string, par
     }
     return at
   }
-  w.holds[h].pages[p].frames.push({ id, parent, url: "", name: "", loader: "", events: [], started: false, session })
+  w.holds[h].pages[p].frames.push({ id, parent, url: "", loader: "", sent: false, events: [], started: false, session })
   return w.holds[h].pages[p].frames.length - 1
 }
 
@@ -142,69 +156,72 @@ function removeFrame(mut w: sessionShapes.World, h: int, p: int, id: string) {
 function applyEvent(mut w: sessionShapes.World, h: int, p: int, method: string, session: string, params: json.Value) {
   switch (method) {
     case "Page.frameAttached": {
-      ensureFrame(w, h, p, cdp.text(params, "frameId"), cdp.text(params, "parentFrameId"), session)
+      ensureFrame(w, h, p, wirecore.text(params, "frameId"), wirecore.text(params, "parentFrameId"), session)
     }
     case "Page.frameNavigated": {
-      const frame = cdp.field(params, "frame")
-      const id = cdp.text(frame, "id")
-      const parent = cdp.text(frame, "parentId")
+      const frame = wirecore.at(params, "frame")
+      const id = wirecore.text(frame, "id")
+      const parent = wirecore.text(frame, "parentId")
       if (parent == "") {
         for (const child of children(w, h, p, id)) {
           removeFrame(w, h, p, child)
         }
       }
       const at = ensureFrame(w, h, p, id, parent, session)
-      w.holds[h].pages[p].frames[at].name = cdp.text(frame, "name")
-      w.holds[h].pages[p].frames[at].url = `${cdp.text(frame, "url")}${cdp.text(frame, "urlFragment")}`
+      w.holds[h].pages[p].frames[at].url = `${wirecore.text(frame, "url")}${wirecore.text(frame, "urlFragment")}`
       if (parent == "") {
         w.holds[h].pages[p].url = w.holds[h].pages[p].frames[at].url
       }
     }
     case "Page.navigatedWithinDocument": {
-      const at = frameAt(w, h, p, cdp.text(params, "frameId"))
+      const at = frameAt(w, h, p, wirecore.text(params, "frameId"))
       if (at >= 0) {
-        w.holds[h].pages[p].frames[at].url = cdp.text(params, "url")
+        w.holds[h].pages[p].frames[at].url = wirecore.text(params, "url")
+        w.holds[h].pages[p].frames[at].sent = w.holds[h].pages[p].frames[at].sent && wirecore.text(params, "navigationType") != "historyApi"
         if (w.holds[h].pages[p].frames[at].parent == "") {
-          w.holds[h].pages[p].url = cdp.text(params, "url")
+          w.holds[h].pages[p].url = wirecore.text(params, "url")
         }
       }
     }
     case "Page.frameDetached": {
-      if (cdp.text(params, "reason") != "swap") {
-        removeFrame(w, h, p, cdp.text(params, "frameId"))
+      if (wirecore.text(params, "reason") != "swap") {
+        removeFrame(w, h, p, wirecore.text(params, "frameId"))
       }
     }
     case "Page.lifecycleEvent": {
-      const at = frameAt(w, h, p, cdp.text(params, "frameId"))
+      const at = frameAt(w, h, p, wirecore.text(params, "frameId"))
       if (at >= 0) {
-        const name = cdp.text(params, "name")
+        const name = wirecore.text(params, "name")
         if (name == "init") {
-          w.holds[h].pages[p].frames[at].loader = cdp.text(params, "loaderId")
+          const loader = wirecore.text(params, "loaderId")
+          const asked = requestAt(w, h, p, loader)
+          w.holds[h].pages[p].frames[at].loader = loader
+          w.holds[h].pages[p].frames[at].sent = asked >= 0 && w.holds[h].pages[p].requests[asked].method == "POST"
           w.holds[h].pages[p].frames[at].events = []
         }
         w.holds[h].pages[p].frames[at].events.push(name)
       }
     }
     case "Page.frameStartedLoading": {
-      const at = frameAt(w, h, p, cdp.text(params, "frameId"))
+      const at = frameAt(w, h, p, wirecore.text(params, "frameId"))
       if (at >= 0) {
         w.holds[h].pages[p].frames[at].started = true
       }
     }
     case "Page.frameStoppedLoading": {
-      const at = frameAt(w, h, p, cdp.text(params, "frameId"))
+      const at = frameAt(w, h, p, wirecore.text(params, "frameId"))
       if (at >= 0) {
         w.holds[h].pages[p].frames[at].events.push("DOMContentLoaded")
         w.holds[h].pages[p].frames[at].events.push("load")
       }
     }
     case "Runtime.executionContextCreated": {
-      const context = cdp.field(params, "context")
-      const aux = cdp.field(context, "auxData")
-      const frame = cdp.text(aux, "frameId")
+      const context = wirecore.at(params, "context")
+      const aux = wirecore.at(context, "auxData")
+      const frame = wirecore.text(aux, "frameId")
       if (frame != "") {
-        const name = cdp.text(context, "name")
-        const world = cdp.flag(aux, "isDefault") ? "main" : name == UTILITY_WORLD ? "utility" : name
+        const name = wirecore.text(context, "name")
+        const world = wirecore.isTrue(aux, "isDefault") ? "main" : name == UTILITY_WORLD ? "utility" : name
         let kept: sessionShapes.Context[] = []
         for (const c of w.holds[h].pages[p].contexts) {
           if (!(c.frame == frame && c.world == world)) {
@@ -235,19 +252,23 @@ function applyEvent(mut w: sessionShapes.World, h: int, p: int, method: string, 
       w.holds[h].pages[p].contexts = kept
     }
     case "Network.requestWillBeSent": {
-      const request = cdp.field(params, "request")
-      const id = cdp.text(params, "requestId")
-      const kind = cdp.text(params, "type")
+      const request = wirecore.at(params, "request")
+      const id = wirecore.text(params, "requestId")
+      const kind = wirecore.text(params, "type")
+      w.holds[h].pages[p].asked += 1
+      if (kind == "XHR" || kind == "Fetch" || kind == "Ping" || wirecore.text(request, "method") != "GET") {
+        w.holds[h].pages[p].wrote += 1
+      }
       const entry: sessionShapes.Request = {
-        id, frame: cdp.text(params, "frameId"), loader: cdp.text(params, "loaderId"), url: cdp.text(request, "url"), method: cdp.text(request, "method"),
-        type: kind, navigation: id == cdp.text(params, "loaderId") && kind == "Document", status: 0, statusText: "", fromCache: false, contentType: null, done: false, failure: "",
-        base: 0, baseText: "", wantsExtra: false, extras: [], extraHops: 0, postData: cdp.text(request, "postData")
+        id, frame: wirecore.text(params, "frameId"), url: wirecore.text(request, "url"), method: wirecore.text(request, "method"),
+        type: kind, navigation: id == wirecore.text(params, "loaderId") && kind == "Document", status: 0, statusText: "", fromCache: false, done: false, failure: "",
+        base: 0, baseText: "", wantsExtra: false, extras: [], extraHops: 0, postData: wirecore.text(request, "postData"), serial: w.holds[h].pages[p].asked
       }
       const at = requestAt(w, h, p, id)
       if (at >= 0) {
-        if (cdp.field(params, "redirectResponse") != null) {
+        if (wirecore.at(params, "redirectResponse") != null) {
           entry.extras = w.holds[h].pages[p].requests[at].extras
-          entry.extraHops = w.holds[h].pages[p].requests[at].extraHops + (cdp.flag(params, "redirectHasExtraInfo") ? 1 : 0)
+          entry.extraHops = w.holds[h].pages[p].requests[at].extraHops + (wirecore.isTrue(params, "redirectHasExtraInfo") ? 1 : 0)
         }
         w.holds[h].pages[p].requests[at] = entry
       } else {
@@ -257,44 +278,46 @@ function applyEvent(mut w: sessionShapes.World, h: int, p: int, method: string, 
         }
       }
     }
+    case "Network.webSocketFrameSent": {
+      w.holds[h].pages[p].wrote += 1
+    }
     case "Network.requestServedFromCache": {
-      const at = requestAt(w, h, p, cdp.text(params, "requestId"))
+      const at = requestAt(w, h, p, wirecore.text(params, "requestId"))
       if (at >= 0) {
         w.holds[h].pages[p].requests[at].fromCache = true
       }
     }
     case "Network.responseReceived": {
-      const at = requestAt(w, h, p, cdp.text(params, "requestId"))
+      const at = requestAt(w, h, p, wirecore.text(params, "requestId"))
       if (at >= 0) {
-        const response = cdp.field(params, "response")
+        const response = wirecore.at(params, "response")
         w.holds[h].pages[p].requests[at].base = cdp.whole(response, "status")
-        w.holds[h].pages[p].requests[at].baseText = cdp.text(response, "statusText")
-        w.holds[h].pages[p].requests[at].wantsExtra = cdp.flag(params, "hasExtraInfo")
+        w.holds[h].pages[p].requests[at].baseText = wirecore.text(response, "statusText")
+        w.holds[h].pages[p].requests[at].wantsExtra = wirecore.isTrue(params, "hasExtraInfo")
         settleStatus(w, h, p, at)
-        if (cdp.flag(response, "fromDiskCache") || cdp.flag(response, "fromPrefetchCache")) {
+        if (wirecore.isTrue(response, "fromDiskCache") || wirecore.isTrue(response, "fromPrefetchCache")) {
           w.holds[h].pages[p].requests[at].fromCache = true
         }
-        w.holds[h].pages[p].requests[at].contentType = header(cdp.field(response, "headers"), "content-type")
       }
     }
     case "Network.responseReceivedExtraInfo": {
-      const at = requestAt(w, h, p, cdp.text(params, "requestId"))
+      const at = requestAt(w, h, p, wirecore.text(params, "requestId"))
       if (at >= 0) {
-        w.holds[h].pages[p].requests[at].extras.push({ status: cdp.whole(params, "statusCode"), text: statusLine(cdp.text(params, "headersText")) })
+        w.holds[h].pages[p].requests[at].extras.push({ status: cdp.whole(params, "statusCode"), text: statusLine(wirecore.text(params, "headersText")) })
         settleStatus(w, h, p, at)
       }
     }
     case "Network.loadingFinished": {
-      const at = requestAt(w, h, p, cdp.text(params, "requestId"))
+      const at = requestAt(w, h, p, wirecore.text(params, "requestId"))
       if (at >= 0) {
         w.holds[h].pages[p].requests[at].done = true
       }
     }
     case "Network.loadingFailed": {
-      const at = requestAt(w, h, p, cdp.text(params, "requestId"))
+      const at = requestAt(w, h, p, wirecore.text(params, "requestId"))
       if (at >= 0) {
         w.holds[h].pages[p].requests[at].done = true
-        w.holds[h].pages[p].requests[at].failure = cdp.text(params, "errorText")
+        w.holds[h].pages[p].requests[at].failure = wirecore.text(params, "errorText")
       }
     }
     case "Inspector.targetCrashed": {
@@ -362,12 +385,12 @@ function requestAt(w: sessionShapes.World, h: int, p: int, id: string): int
 }
 
 function arm(mut w: sessionShapes.World, h: int, session: string, frame: bool) uses network, random, secrets {
-  cdp.post(w, h, session, "Network.enable", "{}")
+  cdp.post(w, h, session, "Network.enable", `{"maxTotalBufferSize":0,"maxResourceBufferSize":0}`)
   cdp.post(w, h, session, "Page.enable", "{}")
   cdp.post(w, h, session, "Page.getFrameTree", "{}")
   cdp.post(w, h, session, "Page.setLifecycleEventsEnabled", `{"enabled":true}`)
   cdp.post(w, h, session, "Runtime.enable", "{}")
-  cdp.post(w, h, session, "Page.addScriptToEvaluateOnNewDocument", `{"source":"//# sourceURL=pptr:internal","worldName":${cdp.quote(UTILITY_WORLD)}}`)
+  cdp.post(w, h, session, "Page.addScriptToEvaluateOnNewDocument", `{"source":"//# sourceURL=pptr:internal","worldName":${wirecore.quote(UTILITY_WORLD)}}`)
   if (!frame) {
     cdp.post(w, h, session, "Performance.enable", "{}")
     cdp.post(w, h, session, "Log.enable", "{}")
@@ -376,7 +399,7 @@ function arm(mut w: sessionShapes.World, h: int, session: string, frame: bool) u
 }
 
 function isolate(mut w: sessionShapes.World, h: int, p: int, frame: string) uses network, random, secrets {
-  cdp.post(w, h, frameSession(w, h, p, frame), "Page.createIsolatedWorld", `{"frameId":${cdp.quote(frame)},"worldName":${cdp.quote(UTILITY_WORLD)},"grantUniveralAccess":true}`)
+  cdp.post(w, h, frameSession(w, h, p, frame), "Page.createIsolatedWorld", `{"frameId":${wirecore.quote(frame)},"worldName":${wirecore.quote(UTILITY_WORLD)},"grantUniveralAccess":true}`)
 }
 
 function viewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport) uses network, random, secrets
@@ -385,7 +408,7 @@ function viewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.V
 {
   const session = w.holds[h].pages[p].session
   const orientation = v.isLandscape ? `{"angle":90,"type":"landscapePrimary"}` : `{"angle":0,"type":"portraitPrimary"}`
-  const scale = v.deviceScaleFactor == 0.0 ? "1" : cdp.floatText(v.deviceScaleFactor)
+  const scale = v.deviceScaleFactor == 0.0 ? "1" : `${v.deviceScaleFactor}`
   cdp.post(w, h, session, "Emulation.setDeviceMetricsOverride", `{"mobile":${v.isMobile},"width":${v.width},"height":${v.height},"deviceScaleFactor":${scale},"screenOrientation":${orientation}}`)
   cdp.post(w, h, session, "Emulation.setTouchEmulationEnabled", `{"enabled":${v.hasTouch}}`)
   w.holds[h].pages[p].viewport = v
@@ -432,12 +455,21 @@ function waitContext(mut w: sessionShapes.World, h: int, target: string, frame: 
   return -1
 }
 
+const REPLACED = [
+  "Execution context was destroyed", "Cannot find context with specified id", "Inspected target navigated or closed", "Argument should belong to the same JavaScript world as target object",
+  "Node with given id does not belong to the document", "Could not find object with given id", "Could not find node with given id", "No node with given id found", "Invalid remote object id", "Node is detached from document", "Not attached to an active page"
+]
+
+function replaced(message: string): bool {
+  return REPLACED.some(each => message.includes(each))
+}
+
 function value(arg: string): string {
   return `{"value":${arg}}`
 }
 
 function handle(object: string): string {
-  return `{"objectId":${cdp.quote(object)}}`
+  return `{"objectId":${wirecore.quote(object)}}`
 }
 
 function evaluate(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: clock.Awake): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | Thrown {
@@ -453,7 +485,7 @@ function navigating(w: sessionShapes.World, h: int, target: string): bool {
   return p >= 0 && w.holds[h].pages[p].wiring.navWatch.pendingUrl != null
 }
 
-function evaluateSoft(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, soft: clock.Awake): cdp.Soft uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | Thrown {
+function evaluateSoft(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, soft: clock.Awake, until: clock.Awake): cdp.Soft uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | Thrown {
   let tries = 0
   while (true) {
     let at = -1
@@ -463,21 +495,22 @@ function evaluateSoft(mut w: sessionShapes.World, h: int, target: string, frame:
       if (navigating(w, h, target)) {
         return { got: null, abandoned: true }
       }
-      at = waitContext(w, h, target, frame, world, clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+      at = waitContext(w, h, target, frame, world, until)
     }
     const p = pageAt(w, h, target)
     const context = w.holds[h].pages[p].contexts[at]
-    const call = `{"functionDeclaration":${cdp.quote(fn)},"executionContextId":${context.id},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true,"objectGroup":"op"}`
+    const call = `{"functionDeclaration":${wirecore.quote(fn)},"executionContextId":${context.id},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true,"objectGroup":"op"}`
     try {
-      const answer = cdp.callSoft(w, h, context.session, "Runtime.callFunctionOn", call, soft, target)
+      const left = until - clock.awake()
+      const answer = cdp.callSoft(w, h, context.session, "Runtime.callFunctionOn", call, soft, left < 1 ? 1 : left, target)
       if (answer.abandoned) {
         return answer
       }
-      const thrown = cdp.field(answer.got, "exceptionDetails")
+      const thrown = wirecore.at(answer.got, "exceptionDetails")
       if (thrown != null) {
         fail Thrown { message: exceptionText(thrown) }
       }
-      return { got: cdp.field(answer.got, "result"), abandoned: false }
+      return { got: wirecore.at(answer.got, "result"), abandoned: false }
     } catch (e: cdp.Protocol) {
       tries += 1
       const destroyed = e.message.includes("Execution context was destroyed") || e.message.includes("Cannot find context with specified id")
@@ -496,15 +529,15 @@ function evaluating(mut w: sessionShapes.World, h: int, target: string, frame: s
     const at = waitContext(w, h, target, frame, world, until)
     const p = pageAt(w, h, target)
     const context = w.holds[h].pages[p].contexts[at]
-    const call = `{"functionDeclaration":${cdp.quote(fn)},"executionContextId":${context.id},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true,"objectGroup":"op"}`
+    const call = `{"functionDeclaration":${wirecore.quote(fn)},"executionContextId":${context.id},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true,"objectGroup":"op"}`
     const left = until - clock.awake()
     try {
       const got = cdp.callWithin(w, h, context.session, "Runtime.callFunctionOn", call, left < floor ? floor : left)
-      const thrown = cdp.field(got, "exceptionDetails")
+      const thrown = wirecore.at(got, "exceptionDetails")
       if (thrown != null) {
         fail Thrown { message: exceptionText(thrown) }
       }
-      return cdp.field(got, "result")
+      return wirecore.at(got, "result")
     } catch (e: cdp.Protocol) {
       tries += 1
       const destroyed = e.message.includes("Execution context was destroyed") || e.message.includes("Cannot find context with specified id")
@@ -532,27 +565,27 @@ function forget(mut w: sessionShapes.World, h: int, target: string, id: int) {
 }
 
 function exceptionText(details: json.Value): string {
-  const exception = cdp.field(details, "exception")
-  const description = cdp.text(exception, "description")
+  const exception = wirecore.at(details, "exception")
+  const description = wirecore.text(exception, "description")
   if (description != "") {
     return description.split("\n")[0]
   }
-  const value = cdp.field(exception, "value")
+  const value = wirecore.at(exception, "value")
   if (value != null && value.kind == "string") {
     return value.string
   }
-  return cdp.text(details, "text")
+  return wirecore.text(details, "text")
 }
 
 function onObject(mut w: sessionShapes.World, h: int, session: string, object: string, fn: string, args: string[], byValue: bool, until: clock.Awake): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Thrown {
-  const call = `{"functionDeclaration":${cdp.quote(fn)},"objectId":${cdp.quote(object)},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true}`
+  const call = `{"functionDeclaration":${wirecore.quote(fn)},"objectId":${wirecore.quote(object)},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true}`
   const left = until - clock.awake()
   const got = cdp.callWithin(w, h, session, "Runtime.callFunctionOn", call, left < 1000 ? 1000 : left)
-  const thrown = cdp.field(got, "exceptionDetails")
+  const thrown = wirecore.at(got, "exceptionDetails")
   if (thrown != null) {
     fail Thrown { message: exceptionText(thrown) }
   }
-  return cdp.field(got, "result")
+  return wirecore.at(got, "result")
 }
 
 function lifecycleNames(waitUntil: string): string[] {
@@ -586,7 +619,7 @@ function lifecycleDone(w: sessionShapes.World, h: int, p: int, frame: string, ex
   return true
 }
 
-type Response = { status: int, statusText: string, fromCache: bool, url: string }
+type Response = { status: int, statusText: string, fromCache: bool }
 
 function navigationResponse(w: sessionShapes.World, h: int, p: int, request: string): Response | null {
   if (request == "") {
@@ -597,7 +630,7 @@ function navigationResponse(w: sessionShapes.World, h: int, p: int, request: str
     return null
   }
   const r = w.holds[h].pages[p].requests[at]
-  return { status: r.status, statusText: r.statusText, fromCache: r.fromCache, url: r.url }
+  return { status: r.status, statusText: r.statusText, fromCache: r.fromCache }
 }
 
 function loaderOf(w: sessionShapes.World, h: int, p: int, frame: string): string {
@@ -659,12 +692,12 @@ function bounded(mut w: sessionShapes.World, h: int, session: string, method: st
 function goto(mut w: sessionShapes.World, h: int, target: string, url: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
   let x = watching(w, h, target, waitUntil, timeoutMs)
   const p = pageAt(w, h, target)
-  const answer = bounded(w, h, w.holds[h].pages[p].session, "Page.navigate", `{"url":${cdp.quote(url)},"frameId":${cdp.quote(x.frame)}}`, x)
-  const errorText = cdp.text(answer, "errorText")
+  const answer = bounded(w, h, w.holds[h].pages[p].session, "Page.navigate", `{"url":${wirecore.quote(url)},"frameId":${wirecore.quote(x.frame)}}`, x)
+  const errorText = wirecore.text(answer, "errorText")
   if (errorText != "" && errorText != "net::ERR_HTTP_RESPONSE_CODE_FAILURE") {
     fail cdp.Protocol { method: "Page.navigate", message: prompts.browserDriverNavigateFailed(errorText, url) }
   }
-  x.newDocumentOnly = cdp.text(answer, "loaderId") != ""
+  x.newDocumentOnly = wirecore.text(answer, "loaderId") != ""
   return watch(w, h, x)
 }
 
@@ -676,7 +709,7 @@ function setContent(mut w: sessionShapes.World, h: int, target: string, html: st
   if (f >= 0) {
     w.holds[h].pages[p].frames[f].events = []
   }
-  bounded(w, h, w.holds[h].pages[p].session, "Page.setDocumentContent", `{"frameId":${cdp.quote(x.frame)},"html":${cdp.quote(html)}}`, x)
+  bounded(w, h, w.holds[h].pages[p].session, "Page.setDocumentContent", `{"frameId":${wirecore.quote(x.frame)},"html":${wirecore.quote(html)}}`, x)
   watch(w, h, x)
 }
 
@@ -698,8 +731,11 @@ function captureScreenshot(mut w: sessionShapes.World, h: int, target: string, b
     fail Detached { message: prompts.BROWSER_DRIVER_DETACHED_CONTEXT }
   }
   const clipped = clip == "" ? "" : `,"clip":${clip}`
-  const got = cdp.call(w, h, w.holds[h].pages[p].session, "Page.captureScreenshot", `{"format":"png","optimizeForSpeed":false,"fromSurface":true${clipped},"captureBeyondViewport":${beyond}}`)
-  return cdp.text(got, "data")
+  const asked = cdp.callOnPage(w, h, w.holds[h].pages[p].session, "Page.captureScreenshot", `{"format":"png","optimizeForSpeed":false,"fromSurface":true${clipped},"captureBeyondViewport":${beyond}}`, target)
+  if (asked.abandoned) {
+    fail cdp.Protocol { method: "Page.captureScreenshot", message: prompts.BROWSER_DRIVER_NAVIGATED }
+  }
+  return wirecore.text(asked.got, "data")
 }
 
 function goBack(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {

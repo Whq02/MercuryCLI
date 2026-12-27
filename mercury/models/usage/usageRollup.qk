@@ -9,8 +9,7 @@ type TranscriptUsageRollup = {
   credentialUsage: Map<string, Map<string, Map<string, processState.ModelUsage>>>,
   credentialUnpricedTurns: Map<string, Map<string, Map<string, int>>>,
   totalCostUSD: float,
-  responses: int,
-  files: int
+  responses: int
 }
 
 type CountedRow = { seq: int, at: int, uuid: string, key: string, model: string, usage: modelCost.UsageLike, stated: float | null, workload: string | null, credential: string | null }
@@ -18,6 +17,8 @@ type CountedRow = { seq: int, at: int, uuid: string, key: string, model: string,
 type Counted = { usage: modelCost.UsageLike, stated: float | null }
 
 type Scanned = { rows: CountedRow[], read: bool }
+
+type Told = { uuid: string, row: CountedRow | null }
 
 function count(value: json.Value): int {
   const read = catalogueBody.whole(value)
@@ -44,7 +45,7 @@ function countedUsageOf(raw: json.Value, timestamp: string): Counted | null {
   }
   const started = count(wirecore.at(raw, "request_started_at_ms"))
   const startedAtMs = started > 0 ? started : stamped(timestamp)
-  const stated = modelCost.statedChargeUSD(catalogueBody.amount(wirecore.at(raw, "stated_cost_usd")))
+  const stated = modelCost.statedChargeUSD(jsonvalue.floatOf(wirecore.at(raw, "stated_cost_usd")))
   const searches = count(wirecore.at(wirecore.at(raw, "server_tool_use"), "web_search_requests"))
   const oneHour = count(wirecore.at(wirecore.at(raw, "cache_creation"), "ephemeral_1h_input_tokens"))
   let usage: modelCost.UsageLike = {
@@ -72,6 +73,11 @@ function countedUsageOf(raw: json.Value, timestamp: string): Counted | null {
   return null
 }
 
+function bills(line: string): bool {
+  const told = transcriptDecode.head(line)
+  return told.kind == "" || told.kind == "output" || told.named == "spend"
+}
+
 function billed(entry: Map<string, json.Value>): bool {
   const kind = entryCodec.str(entry.get("type"))
   return kind == "assistant" || kind == "spend"
@@ -94,48 +100,72 @@ function countedRowOf(entry: Map<string, json.Value>, seq: int): CountedRow | nu
   const id = wirecore.text(message, "id")
   const uuid = entryCodec.str(entry.get("uuid"))
   const workload = entryCodec.str(entry.get("workload"))
-  let row: CountedRow = { seq, at: stamped(entryCodec.str(entry.get("timestamp"))), uuid, key: id != "" ? id : uuid, model, usage: counted.usage, stated: counted.stated, workload: null, credential: spendCredential.recordedCredential(entryCodec.string(entry.get("sentOn"))) }
+  let row: CountedRow = { seq, at: stamped(entryCodec.str(entry.get("timestamp"))), uuid, key: id != "" ? id : uuid, model, usage: counted.usage, stated: counted.stated, workload: null, credential: spendCredential.recordedCredential(jsonvalue.textOf(entry.get("sentOn"))) }
   if (workload != "") {
     row.workload = workload
   }
   return row
 }
 
+function toldOf(entry: Map<string, json.Value>): Told {
+  return { uuid: entryCodec.str(entry.get("uuid")), row: countedRowOf(entry, 0) }
+}
+
+function toldIn(line: string): Told | null {
+  const entry = bills(line) ? transcriptDecode.weighed(line, false).entry : null
+  return entry == null || !billed(entry) ? null : toldOf(entry)
+}
+
 function scanned(path: string): Scanned uses files, clock {
-  const there = catch files.stat(path)
-  if (!there.ok) {
+  let spent: string[] = []
+  let indexing = !processState.isSessionPersistenceDisabled()
+  try {
+    for (const extent of historyParts.wholeExtents(path)) {
+      const marks = extent.path == path ? resumeSnapshot.marked(path, extent.start, extent.end, true) : resumeSnapshot.partMarks(extent, indexing)
+      spent.push(...marks.spent)
+    }
+  } catch (e: historyParts.HistoryChanged | files.NotFound | files.Denied) {
     return { rows: [], read: false }
   }
-  let byUuid: Map<string, CountedRow> = new Map()
-  let seq = 0
-  historyParts.allHistoryLines(path, line => {
-    if (!line.includes("\"output\"") && !line.includes("\"metaKind\":\"spend\"")) {
-      return false
-    }
-    for (const entry of transcriptDecode.decodeTranscriptBuffer(line).entries) {
-      seq += 1
-      if (!billed(entry)) {
-        continue
-      }
-      const row = countedRowOf(entry, seq)
-      if (row == null) {
-        byUuid.delete(entryCodec.str(entry.get("uuid")))
-      } else {
-        byUuid.set(row.uuid, row)
-      }
-    }
-    return false
-  }) catch {
-    return { rows: [], read: false }
+  return { rows: responses(spent), read: true }
+}
+
+type RowCount = { last: int, byUuid: Map<string, CountedRow> }
+
+function emptyCount(): RowCount {
+  return { last: 0, byUuid: new Map() }
+}
+
+function includeRow(mut count: RowCount, told: Told) {
+  const row = told.row
+  count.last += 1
+  if (row == null) {
+    count.byUuid.delete(told.uuid)
+  } else {
+    count.byUuid.set(row.uuid, { ...row, seq: count.last })
   }
+}
+
+function responses(spent: string[]): CountedRow[] {
+  let count = emptyCount()
+  for (const block of spent) {
+    for (const line of block.split("\n")) {
+      const told: Told = json.parse(line) catch { continue }
+      includeRow(count, told)
+    }
+  }
+  return byResponseOrder(count)
+}
+
+function byResponseOrder(count: RowCount): CountedRow[] {
   let byResponse: Map<string, CountedRow> = new Map()
-  for (const row of byUuid.values()) {
+  for (const row of count.byUuid.values()) {
     const prior = byResponse.get(row.key)
     if (prior == null || prior.seq < row.seq) {
       byResponse.set(row.key, row)
     }
   }
-  return { rows: byResponse.values().sorted((a, b) => a.seq - b.seq), read: true }
+  return byResponse.values().sorted((a, b) => a.seq - b.seq)
 }
 
 function foldUsage(record: processState.ModelUsage, usage: modelCost.UsageLike, cost: float): processState.ModelUsage {
@@ -217,15 +247,16 @@ function billOf(row: CountedRow): string {
 }
 
 function crewmateRows(path: string): Scanned uses files, clock {
+  const replies = crewmateTranscriptReader.crewmateReplies(path) catch {
+    return { rows: [], read: false }
+  }
   let rows: CountedRow[] = []
-  crewmateTranscriptReader.crewmateReplies(path, reply => {
+  for (const reply of replies) {
     const row = countedReplyOf(reply, rows.length)
     if (row == null) {
-      return
+      continue
     }
     rows.push(row)
-  }) catch {
-    return { rows: [], read: false }
   }
   return { rows, read: true }
 }
@@ -234,7 +265,6 @@ function rollupTranscriptUsage(mut rollup: TranscriptUsageRollup, scan: Scanned,
   if (!scan.read) {
     return
   }
-  rollup.files += 1
   if (scan.rows.length == 0) return
   const read = catch modelOverrides.snapshot()
   const current: modelOverrides.Snapshot | null = read.ok ? read.value : null
@@ -251,7 +281,7 @@ function rollupTranscriptUsage(mut rollup: TranscriptUsageRollup, scan: Scanned,
 }
 
 function emptyUsageRollup(): TranscriptUsageRollup {
-  return { modelUsage: new Map(), unpricedTurns: new Map(), unpricedCeilingUSD: new Map(), workloadUsage: new Map(), workloadUnpricedTurns: new Map(), credentialUsage: new Map(), credentialUnpricedTurns: new Map(), totalCostUSD: 0.0, responses: 0, files: 0 }
+  return { modelUsage: new Map(), unpricedTurns: new Map(), unpricedCeilingUSD: new Map(), workloadUsage: new Map(), workloadUnpricedTurns: new Map(), credentialUsage: new Map(), credentialUnpricedTurns: new Map(), totalCostUSD: 0.0, responses: 0 }
 }
 
 function crewmatePaths(dir: string, depth: int): string[] uses files {
@@ -279,15 +309,32 @@ function listCrewmateTranscriptPaths(transcriptPath: string, sessionId: string):
   return crewmatePaths(`${folder}/${sessionId}/subagents`, 0).sorted()
 }
 
-function rollupSessionUsage(transcriptPath: string, sessionId: string): TranscriptUsageRollup uses files, shell, screen, clock, random, secrets {
+type Sources = { records: string[], seats: string[] }
+
+function sources(transcriptPath: string, sessionId: string): Sources uses files {
+  return { records: [transcriptPath, ...listCrewmateTranscriptPaths(transcriptPath, sessionId)], seats: crewmateTranscriptReader.crewmateTranscriptFilesIn(transcriptPath).map(seat => seat.path) }
+}
+
+const SEAT_READS = 4
+
+function rollupSessionUsage(read: Sources, spent: string[] | null): TranscriptUsageRollup uses files, shell, screen, clock, random, secrets {
+  return rollupReadUsage(read, spent == null ? null : responses(spent))
+}
+
+function rollupReadUsage(read: Sources, spent: CountedRow[] | null): TranscriptUsageRollup uses files, shell, screen, clock, random, secrets {
   let rollup = emptyUsageRollup()
   let bills: Map<string, bool> = new Map()
-  rollupTranscriptUsage(rollup, scanned(transcriptPath), bills)
-  for (const agentPath of listCrewmateTranscriptPaths(transcriptPath, sessionId)) {
-    rollupTranscriptUsage(rollup, scanned(agentPath), bills)
+  for (let i = 0; i < read.records.length; i += 1) {
+    rollupTranscriptUsage(rollup, i == 0 && spent != null ? { rows: spent, read: true } : scanned(read.records[i]), bills)
   }
-  for (const seat of crewmateTranscriptReader.crewmateTranscriptFilesIn(transcriptPath)) {
-    rollupTranscriptUsage(rollup, crewmateRows(seat.path), bills)
+  for (let start = 0; start < read.seats.length; start += SEAT_READS) {
+    let batch: Job<Scanned>[] = []
+    for (let i = start; i < min(start + SEAT_READS, read.seats.length); i += 1) {
+      batch.push(spawn crewmateRows(read.seats[i]))
+    }
+    for (const scan of batch) {
+      rollupTranscriptUsage(rollup, await scan, bills)
+    }
   }
   return rollup
 }

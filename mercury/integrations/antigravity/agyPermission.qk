@@ -36,7 +36,7 @@ function agyPermissionVerdict(req: json.Value, cwd: string, getPermissionContext
   const titled = wirecore.at(toolCall, "title")
   const sanitized = externalSeatAsk.sanitizeExternalCardText(titled != null && titled.kind == "string" ? titled.string : "", 160)
   const detail = acpProfile.sanitizeRawInputDetail(wirecore.at(toolCall, "rawInput"))
-  let ask: AgyPermissionAsk = { toolCallId: wirecore.text(toolCall, "toolCallId"), title: sanitized != "" ? sanitized : "agy action", targets: paths.slice(0, 6).map(p => externalSeatAsk.sanitizeExternalCardText(p, 160)), options, paths, cwd, getPermissionContext }
+  let ask: AgyPermissionAsk = { toolCallId: wirecore.text(toolCall, "toolCallId"), title: sanitized != "" ? sanitized : "agy action", targets: paths.map(p => externalSeatAsk.sanitizeExternalCardText(p, 160)), options, paths, cwd, getPermissionContext }
   if (toolKind != null) {
     ask.toolKind = toolKind
   }

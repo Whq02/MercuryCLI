@@ -67,11 +67,11 @@ function copyeditAdvice(facts: copyeditFacts.CopyeditFacts): string[] {
 }
 
 function copyeditLabelWidth(facts: copyeditFacts.CopyeditFacts): int {
-  return Math.max(glyphs.displayWidth(COPYEDIT_WORDS.off), ...facts.rows.map(candidate => glyphs.displayWidth(candidate.row.label))) + GAP
+  return Math.max(wrap.width(COPYEDIT_WORDS.off), ...facts.rows.map(candidate => wrap.width(candidate.row.label))) + GAP
 }
 
 function widest(words: string[]): int {
-  return Math.max(...words.map(word => glyphs.displayWidth(word))) + GAP
+  return Math.max(...words.map(word => wrap.width(word))) + GAP
 }
 
 function fitText(facts: copyeditFacts.CopyeditFacts, candidate: copyeditFacts.CopyeditRowFacts): string {
@@ -91,7 +91,7 @@ function copyeditCells(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.Co
     { key: "needs", text: `needs ${localServerMemory.gibWords(row.fit.neededBytes)}`, tone: "faint", width: widest(needs) },
     { key: "fit", text: fit, tone: fit == "fits" ? "faint" : "warn", width: widest(["does not fit", `CPU${itemGap.GAP}slow`, "GPU + CPU", ...facts.rows.map(candidate => fitText(facts, candidate))]) },
     { key: "state", text: stateWords(row.place.state), tone: "faint", width: widest(STATE_WORDS) },
-    { key: "best", text: row.best ? "best fit" : "", tone: "info", width: glyphs.displayWidth("best fit") }
+    { key: "best", text: row.best ? "best fit" : "", tone: "info", width: wrap.width("best fit") }
   ]
   for (const drop of DROP_ORDER) {
     if (cells.reduce((sum, cell) => sum + cell.width, 0) <= width) {
@@ -103,7 +103,7 @@ function copyeditCells(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.Co
 }
 
 function copyeditFolder(row: copyeditFacts.CopyeditRowFacts): string uses files, shell {
-  return paths.dirname(gitRoot.style(), copyeditFiles.copyeditFilePath(row.row, row.place.folder))
+  return paths.dirname(filesPath.style(), copyeditFiles.copyeditFilePath(row.row, row.place.folder))
 }
 
 function copyeditCard(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.CopyeditRowFacts): string uses files, shell {

@@ -2,7 +2,7 @@ failure GgufFailed { message: string }
 
 type GgufModel = { recipe: recipes.HostRecipe, kvBytesPerToken?: int, header?: ggufHeader.GgufHeader, headers?: ggufHeader.GgufHeader[], raws?: string[], fit?: localWindowFit.LocalWindowFit, derived?: ggufFit.GgufFit, today?: ggufFit.GgufFitOption, folder?: string, words: string, error?: string }
 
-type GgufPlan = { window: int, cache: string, fits: bool, needBytes: int, takesBytes: int }
+type GgufPlan = { window: int, fits: bool, needBytes: int, takesBytes: int }
 
 type GgufSizing = { machineBytes: int, platform: string }
 
@@ -24,13 +24,8 @@ const REPO_ID = regex.compile("^[A-Za-z0-9][A-Za-z0-9._-]*\\/[A-Za-z0-9][A-Za-z0
 const FIRST_READ = 262144
 const LAST_READ = 67108864
 
-function baseName(path: string): string {
-  const at = path.lastIndexOf("/")
-  return at < 0 ? path : path.slice(at + 1)
-}
-
 function ggufModelName(recipe: recipes.HostRecipe): string {
-  return regex.replace(GGUF_TAIL, regex.replace(FIRST_SHARD, baseName(recipe.weightFile ?? ""), ""), "")
+  return regex.replace(GGUF_TAIL, regex.replace(FIRST_SHARD, filesPath.afterSlash(recipe.weightFile ?? ""), ""), "")
 }
 
 function ggufRowName(recipe: recipes.HostRecipe): string {
@@ -65,7 +60,7 @@ function windowFitOf(recipe: recipes.HostRecipe, header: ggufHeader.GgufHeader, 
   if (geometry == null || trained == null || trained <= 0 || trained != Math.trunc(trained)) {
     return null
   }
-  return localWindow.cappedLocalWindowFit(localWindowFit.fitLocalWindow({ name: ggufModelName(recipe), weightsBytes: bytesOfGb(recipe.weightsGb), geometry, trainedMax: Math.trunc(trained), machineBytes, usableBytes: localServerTruth.defaultMachineTruth(platform, machineBytes, machineBytes).usableMemoryBytes, cacheType: "f16", slots: 1 }))
+  return localWindow.cappedLocalWindowFit(localWindowFit.fitLocalWindow({ weightsBytes: bytesOfGb(recipe.weightsGb), geometry, trainedMax: Math.trunc(trained), machineBytes, usableBytes: localServerTruth.defaultMachineTruth(platform, machineBytes, machineBytes).usableMemoryBytes, cacheType: "f16", slots: 1 }))
 }
 
 function ggufDraftHeadOnly(headers: ggufHeader.GgufHeader[]): bool {
@@ -125,8 +120,8 @@ function ggufTooLargeWords(recipe: recipes.HostRecipe, limitBytes: int, wholeByt
   return wholeBytes != null && bytes <= wholeBytes ? `${needs}${itemGap.GAP}${localServerMemory.gibWords(limitBytes)} of the card is free` : `does not fit${itemGap.GAP}${needs} of ${localServerMemory.gibWords(wholeBytes ?? limitBytes)}`
 }
 
-function ggufHubOptions(): HubOptions uses files, shell, secrets {
-  const token = hfRecipes.huggingFaceTokenRead()
+function ggufHubOptions(): HubOptions uses files, shell, secrets, network, clock, random, screen {
+  const token = hfRecipes.huggingFaceTokenToSend()
   match (token) {
     { state: "ok", token: key } => {
       return { base: hfRecipes.huggingFaceHubBase(), token: key }
@@ -233,7 +228,7 @@ function ggufFitWords(model: GgufModel): string | null {
     return `fits${itemGap.GAP}${localServerMemory.tokensWords(model.fit?.window ?? 0)} ctx ${ggufFit.ggufCacheWords("f16")}`
   }
   if (choice != null && choice.kind == "derived" && choice.option.fits && choice.option.window < (derived.chosen?.window ?? 0)) {
-    return `fits${itemGap.GAP}${ggufFit.ggufWindowWords(choice.option.window)} ctx ${ggufFit.ggufCacheWords(choice.option.cache)}`
+    return `fits${itemGap.GAP}${hostTune.tokens(choice.option.window)} ctx ${ggufFit.ggufCacheWords(choice.option.cache)}`
   }
   return ggufFit.ggufFitRowWords(derived)
 }
@@ -243,27 +238,23 @@ function ggufPlanOf(model: GgufModel, choice: GgufChoice | null): GgufPlan | nul
   if (choice != null) {
     match (choice) {
       { kind: "derived", option } => {
-        return { window: option.window, cache: option.cache, fits: option.fits, needBytes: option.needBytes, takesBytes: option.takesBytes }
+        return { window: option.window, fits: option.fits, needBytes: option.needBytes, takesBytes: option.takesBytes }
       },
       { kind: "today" } => {
         if (fit != null) {
-          return { window: fit.window, cache: fit.cacheType, fits: fit.fits, needBytes: model.today?.needBytes ?? fit.totalBytes, takesBytes: model.today?.takesBytes ?? fit.totalBytes }
+          return { window: fit.window, fits: fit.fits, needBytes: model.today?.needBytes ?? fit.totalBytes, takesBytes: model.today?.takesBytes ?? fit.totalBytes }
         }
       }
     }
   }
   const smallest = model.derived?.smallest
   if (smallest != null) {
-    return { window: smallest.window, cache: smallest.cache, fits: false, needBytes: smallest.needBytes, takesBytes: smallest.takesBytes }
+    return { window: smallest.window, fits: false, needBytes: smallest.needBytes, takesBytes: smallest.takesBytes }
   }
   if (fit != null) {
-    return { window: fit.window, cache: fit.cacheType, fits: false, needBytes: fit.totalBytes, takesBytes: fit.totalBytes }
+    return { window: fit.window, fits: false, needBytes: fit.totalBytes, takesBytes: fit.totalBytes }
   }
   return null
-}
-
-function ggufDefaultPlan(model: GgufModel): GgufPlan | null {
-  return ggufPlanOf(model, ggufDefaultChoice(model))
 }
 
 function localGgufHeader(path: string): ggufHeader.GgufHeader uses files fails GgufFailed, files.NotFound, files.Denied {
@@ -301,7 +292,7 @@ function ggufShardPaths(first: string): string[] {
 }
 
 function shardWords(index: int, shards: string[]): string {
-  return shards.length == 1 ? baseName(shards[0]) : `part ${index + 1} of ${shards.length} (${baseName(shards[index])})`
+  return shards.length == 1 ? filesPath.afterSlash(shards[0]) : `part ${index + 1} of ${shards.length} (${filesPath.afterSlash(shards[index])})`
 }
 
 function localGgufHeaders(directory: string, weightFile: string): ggufHeader.GgufHeader[] uses files fails GgufFailed {
@@ -392,7 +383,7 @@ function hubGgufModel(repo: string, revision: string, recipe: recipes.HostRecipe
   const read = ggufHeader.readGgufHeader(ggufHeader.hubFileUrl(base, repo, revision, recipe.weightFile ?? ""), options.token)
   const header = read.header
   if (!read.ok || header == null) {
-    return ggufModelRow(recipe, [], sizing, read.words)
+    return ggufModelRow(recipe, [], sizing, read.status == 401 || read.status == 403 ? hfRecipes.closedWords(repo, options.token) : read.words)
   }
   let headers = [header]
   let raws = [read.raw]
@@ -410,7 +401,7 @@ function hubGgufModel(repo: string, revision: string, recipe: recipes.HostRecipe
 }
 
 function familyOf(group: hfRecipes.QuantGroup): string {
-  const name = baseName(group.files[0].path).toUpperCase()
+  const name = filesPath.afterSlash(group.files[0].path).toUpperCase()
   const at = name.lastIndexOf(group.quant)
   return at < 0 ? name : name.slice(0, at)
 }

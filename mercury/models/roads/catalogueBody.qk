@@ -1,11 +1,22 @@
 const MODELS_ENDPOINT_NOT_JSON = "the models endpoint answered a body that is not JSON"
 const SERVICE_WORDS_MAX = 240
+const MOST = 9007199254740991
 const EMPTY_CATALOGUE = "This account's model list is empty. Use /model to refresh it."
 const KEY_WORDS = ["api key", "api_key", "api-key", "apikey", "access token", "token expired", "credential", "unauthorized", "unauthorised", "authentication", "login fail", "secret key"]
 
 type ServiceWords = { code?: string, message?: string }
 
 type CatalogueState = "unread" | "live" | "empty"
+
+function first(mut seen: Map<string, bool>, value: string): bool {
+  if (seen.has(value)) return false
+  seen.set(value, true)
+  return true
+}
+
+function afterId(body: json.Value): string {
+  return flag(body, "has_more") == true ? wirecore.text(body, "last_id").trim() : ""
+}
 
 function str(value: json.Value): string | null {
   if (value == null || value.kind != "string" || value.string.trim() == "") {
@@ -14,34 +25,23 @@ function str(value: json.Value): string | null {
   return value.string.trim()
 }
 
-function amount(value: json.Value): float | null {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "int") {
-    const exact: float = value.int
-    return exact
-  }
-  if (value.kind == "decimal") {
-    return parseNumber(value.literal)
-  }
-  return null
-}
-
 function whole(value: json.Value): int | null {
   if (value == null) {
     return null
   }
+  let read = 0
   if (value.kind == "int") {
-    return value.int
-  }
-  if (value.kind == "decimal") {
-    const read = parseNumber(value.literal)
-    if (read != null && !isNaN(read)) {
-      return Math.floor(read)
+    read = value.int
+  } else if (value.kind == "decimal") {
+    const stated = parseNumber(value.literal)
+    if (stated == null || isNaN(stated)) {
+      return null
     }
+    read = Math.floor(stated)
+  } else {
+    return null
   }
-  return null
+  return read > MOST || read < -MOST ? null : read
 }
 
 function positive(row: json.Value, key: string): int | null {
@@ -75,7 +75,7 @@ function price(value: json.Value): float | null {
     const read = parseNumber(value.string.trim())
     return read != null && !isNaN(read) && read >= 0 ? read : null
   }
-  const read = amount(value)
+  const read = jsonvalue.floatOf(value)
   return read != null && read >= 0 ? read : null
 }
 
@@ -101,10 +101,7 @@ function serviceWordsOf(body: json.Value): ServiceWords {
       message = str(next)
     }
   }
-  if (message != null && message.length > SERVICE_WORDS_MAX) {
-    message = `${message.slice(0, SERVICE_WORDS_MAX)}\u{2026}`
-  }
-  return { code, message }
+  return { code, message: message == null ? null : utf8.clip(message, SERVICE_WORDS_MAX) }
 }
 
 function wordsNameTheKey(words: ServiceWords): bool {
@@ -147,4 +144,9 @@ function checkCatalogueRows(family: string, listed: bool, raw: int, decoded: int
     return ""
   }
   return `${family} model list could not be read: ${listed ? "no listed row could be read" : "no model array was returned"}`
+}
+
+function rate(value: json.Value): float | null {
+  const read = jsonvalue.floatOf(value)
+  return read != null && read >= 0 ? read : null
 }

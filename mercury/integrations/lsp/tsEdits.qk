@@ -37,11 +37,6 @@ function lineStart(t: tsNative.Source, offset: int): int {
   return t.lines[tsNative.position(t, offset).line]
 }
 
-function lineEnd(text: string, at: int): int {
-  const end = text.indexOf("\n", at)
-  return end < 0 ? text.length : end + 1
-}
-
 function indent(t: tsNative.Source, offset: int): string {
   const start = lineStart(t, offset)
   let at = start
@@ -105,7 +100,7 @@ function semi(t: tsNative.Source): string {
     if (!prop && !["VariableStatement", "ExpressionStatement", "DoStatement", "ContinueStatement", "BreakStatement", "ReturnStatement", "ThrowStatement", "DebuggerStatement", "TypeAliasDeclaration", "ImportDeclaration", "ImportEqualsDeclaration", "ExportDeclaration", "ExportAssignment", "PropertyDeclaration"].includes(n.kind)) continue
     const last = t.text.slice(n.end - 1, n.end)
     if (last == ";") yes += 1
-    else if (!prop || last != "," && lineEnd(t.text, n.end) <= tsNative.skip(t.text, n.end, t.text.length)) no += 1
+    else if (!prop || last != "," && patch.lineEnd(t.text, n.end) <= tsNative.skip(t.text, n.end, t.text.length)) no += 1
     if (yes + no == 5) break
   }
   return yes == 0 && no > 1 ? "" : ";"

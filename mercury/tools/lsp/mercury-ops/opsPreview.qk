@@ -74,6 +74,7 @@ function changeViewOf(operation: string, state: string, cwd: string, given: work
 
 function planFiles(given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>): PlannedSet uses files {
   let planned: Planned[] = []
+  const beside = given.filter(file => !file.create).map(file => snapshots.get(opsShared.uriToFilePath(file.uri)) ?? "").find(text => text.includes("\n")) ?? ""
   for (const file of given) {
     const abs = opsShared.uriToFilePath(file.uri)
     const snapshot = snapshots.get(abs) ?? null
@@ -84,7 +85,7 @@ function planFiles(given: workspaceEditApply.FileEdits[], snapshots: Map<string,
     if (!applied.ok) {
       return { ok: false, planned: [], reason: applied.reason }
     }
-    planned.push({ abs, originalText: snapshot, newText: applied.text, editCount: applied.editCount, create: file.create })
+    planned.push({ abs, originalText: snapshot, newText: file.create ? syncFileRead.inLineEndsOf(beside, applied.text) : applied.text, editCount: applied.editCount, create: file.create })
   }
   return { ok: true, planned, reason: "" }
 }

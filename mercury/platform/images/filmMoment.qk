@@ -1,0 +1,57 @@
+const CLOCK = "(?:\\d+:)?\\d{1,3}:\\d{2}(?:\\.\\d+)?"
+const SPOKEN = "\\d+h(?:\\d+m)?(?:\\d+(?:\\.\\d+)?s)?|\\d+m(?:\\d+(?:\\.\\d+)?s)?|\\d+(?:\\.\\d+)?s"
+const SELECTOR = regex.compile(`^(.+\\.(?:${fileTranscript.MEDIA_EXTENSIONS.join("|")}|m4v)):(${CLOCK}|${SPOKEN})(-(${CLOCK}|${SPOKEN})?)?$`, "i")
+const UNIT = regex.compile("(\\d+(?:\\.\\d+)?)([hms])", "gi")
+const END = -1
+
+type Moment = { from: int, to: int | null }
+
+type Target = { path: string, moment: Moment }
+
+function thousandths(seconds: string): int {
+  const dot = seconds.indexOf(".")
+  const whole = dot < 0 ? seconds : seconds.slice(0, dot)
+  const rest = dot < 0 ? "" : seconds.slice(dot + 1, dot + 4)
+  return (int(whole) ?? 0) * 1000 + (int(rest.padEnd(3, "0")) ?? 0)
+}
+
+function milliseconds(time: string): int {
+  if (time.includes(":")) {
+    const parts = time.split(":")
+    let before = 0
+    for (const part of parts.slice(0, parts.length - 1)) {
+      before = before * 60 + (int(part) ?? 0)
+    }
+    return before * 60000 + thousandths(parts[parts.length - 1])
+  }
+  let total = 0
+  for (const found of regex.all(UNIT, time)) {
+    const count = thousandths(regex.group(found, time, 1) ?? "")
+    const unit = (regex.group(found, time, 2) ?? "").toLowerCase()
+    total += unit == "h" ? count * 3600 : unit == "m" ? count * 60 : count
+  }
+  return total
+}
+
+function target(path: string): Target | null {
+  const found = regex.find(SELECTOR, path, 0)
+  if (found == null) {
+    return null
+  }
+  const from = milliseconds(regex.group(found, path, 2) ?? "")
+  const named = regex.group(found, path, 4)
+  const to = named == null ? null : milliseconds(named)
+  const open = regex.group(found, path, 3) != null
+  return {
+    path: regex.group(found, path, 1) ?? "",
+    moment: to == null ? { from, to: open ? END : null } : { from: min(from, to), to: max(from, to) }
+  }
+}
+
+function clock(ms: int): string {
+  const seconds = ms / 1000
+  const tenth = ms % 1000 / 100
+  const minutes = seconds / 60
+  const head = minutes >= 60 ? `${minutes / 60}:${String(minutes % 60).padStart(2, "0")}` : `${minutes}`
+  return `${head}:${String(seconds % 60).padStart(2, "0")}${tenth == 0 ? "" : `.${tenth}`}`
+}

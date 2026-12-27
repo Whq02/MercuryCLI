@@ -7,6 +7,7 @@ const LIST_MAX = 50
 const INTENT_ROW_MAX = 120
 const ROOT_MEMO_CAP = 256
 const ROOT_MARKERS = ["package.json", "go.mod", "Cargo.toml", "CMakeLists.txt"]
+const HELD_MS = 60000
 const ID_PATTERN = regex.compile("^[a-z][a-z0-9-]{2,79}$", "")
 const AUTO_PREFIX = regex.compile("^\\[auto\\] ", "")
 
@@ -38,6 +39,8 @@ type FinishTransactionOptions = { id: string, verdict: TxVerdict, unresolved?: s
 
 type OpenId = { id: string | null }
 
+type Held = { record: TxRecord, raw: string, steps: TxStep[], first: int, since: clock.Mark | null }
+
 failure TxFault { message: string, modelMessage?: string }
 
 let rootMemo: Map<string, string> = new Map()
@@ -60,6 +63,62 @@ door function seededOpen(root: string): OpenId | null {
 
 door function keepOpen(root: string, id: string | null) {
   openIndex.set(root, { id })
+}
+
+let held: Map<string, Held> = new Map()
+
+door function heldFor(root: string): Held | null {
+  return held.get(root)
+}
+
+door function keepHeld(root: string, now: Held | null) {
+  if (now == null) {
+    held.delete(root)
+    return
+  }
+  held.set(root, now)
+}
+
+door function heldRoots(): string[] {
+  return held.keys()
+}
+
+door function heldStep(root: string, id: string, step: TxStep): Held | null uses files, shell, clock, random, screen {
+  let now = held.get(root)
+  if (now == null || now.record.id != id) {
+    return null
+  }
+  if (appendTransactionStep(now.record, step)) {
+    now.steps.push(step)
+    if (now.since == null) {
+      now.since = clock.mark()
+    }
+    held.set(root, now)
+  }
+  return now
+}
+
+door function settledHeld(root: string, id: string, through: int, raw: string, theirs: TxRecord | null): TxRecord | null uses files, shell, clock, random, screen {
+  let now = held.get(root)
+  if (now == null || now.record.id != id) {
+    return null
+  }
+  const written = min(max(0, through - now.first), now.steps.length)
+  now.steps = now.steps.slice(written)
+  now.first += written
+  if (now.steps.length == 0) {
+    now.since = null
+  }
+  if (theirs != null) {
+    let record = theirs
+    for (const step of now.steps) {
+      appendTransactionStep(record, step)
+    }
+    now.record = record
+  }
+  now.raw = raw
+  held.set(root, now)
+  return now.record
 }
 
 function ideLoopEnabled(): bool uses shell {
@@ -101,20 +160,6 @@ function storeDir(root: string): string uses files, shell, clock, random, screen
   return projectHomeStores.projectHomeStore(root, [STORE_SEGMENT])
 }
 
-function stringsOf(value: json.Value): string[] | null {
-  if (value == null || value.kind != "list") {
-    return null
-  }
-  let out: string[] = []
-  for (const item of value.list) {
-    if (item == null || item.kind != "string") {
-      return null
-    }
-    out.push(item.string)
-  }
-  return out
-}
-
 function decodeCheck(whole: json.Value): checkCoverage.CheckTarget | null fails TxFault {
   const raw = whole
   if (raw == null || raw.kind != "map" || !raw.map.has("tree")) {
@@ -138,7 +183,7 @@ function decodeCheck(whole: json.Value): checkCoverage.CheckTarget | null fails 
   if (tool != null && tool.kind == "string") {
     check.tool = tool.string
   }
-  const covered = stringsOf(wirecore.at(raw, "covered"))
+  const covered = jsonvalue.onlyStrings(wirecore.at(raw, "covered"))
   if (covered != null) {
     check.covered = covered
   }
@@ -205,7 +250,7 @@ function decodeStep(whole: json.Value): TxStep | null fails TxFault {
   if (check != null) {
     step.check = check
   }
-  const touched = stringsOf(wirecore.at(raw, "paths"))
+  const touched = jsonvalue.onlyStrings(wirecore.at(raw, "paths"))
   if (touched != null) {
     step.paths = touched
   }
@@ -292,16 +337,17 @@ function decodeRecord(whole: json.Value): TxRecord | null fails TxFault {
   return record
 }
 
-function readRecordFile(dir: string, file: string, root: string): TxRecord | null uses files fails TxFault {
-  const filePath = paths.join(filesPath.style(), dir, file)
-  let raw = ""
+function recordText(filePath: string): string | null uses files fails TxFault {
   try {
-    raw = files.read(filePath)
+    return files.read(filePath)
   } catch (e: NotFound) {
     return null
   } catch (e: Denied) {
     fail TxFault { message: `EACCES: permission denied, open '${filePath}'` }
   }
+}
+
+function recordOf(raw: string, filePath: string, root: string): TxRecord fails TxFault {
   const parsed = json.parse(raw) catch {
     const words = resultText.format(txResultWords.CORRUPT, [["path", filePath], ["detail", jsonfault.message(raw) ?? "Unexpected end of JSON input"]])
     fail TxFault { message: words.today, modelMessage: words.text }
@@ -317,21 +363,120 @@ function readRecordFile(dir: string, file: string, root: string): TxRecord | nul
   return record
 }
 
+function readRecordFile(dir: string, file: string, root: string): TxRecord | null uses files fails TxFault {
+  const filePath = paths.join(filesPath.style(), dir, file)
+  const raw = recordText(filePath)
+  return raw == null ? null : recordOf(raw, filePath, root)
+}
+
 function getTransaction(id: string, from: string): TxRecord | null uses files, shell, clock, random, screen fails TxFault {
   if (!isRecordId(id)) {
     return null
   }
   const root = resolveRoot(from)
-  return readRecordFile(storeDir(root), `${id}.json`, root)
+  const filePath = paths.join(filesPath.style(), storeDir(root), `${id}.json`)
+  const raw = recordText(filePath)
+  const now = heldFor(root)
+  if (now == null || now.record.id != id) {
+    return raw == null ? null : recordOf(raw, filePath, root)
+  }
+  if (raw == null) {
+    keepHeld(root, null)
+    return null
+  }
+  if (raw == now.raw) {
+    return now.record
+  }
+  const theirs = recordOf(raw, filePath, root)
+  if (theirs.verdict != "open") {
+    keepHeld(root, null)
+    return theirs
+  }
+  return settledHeld(root, id, 0, raw, theirs) ?? theirs
+}
+
+function viewed(id: string, root: string): TxRecord | null uses files, shell, clock, random, screen fails TxFault {
+  const now = heldFor(root)
+  if (now != null && now.record.id == id) {
+    return now.record
+  }
+  if (!isRecordId(id)) {
+    return null
+  }
+  const filePath = paths.join(filesPath.style(), storeDir(root), `${id}.json`)
+  const raw = recordText(filePath)
+  if (raw == null) {
+    return null
+  }
+  const record = recordOf(raw, filePath, root)
+  if (record.verdict == "open") {
+    keepHeld(root, { record, raw, steps: [], first: 0, since: null })
+  }
+  return record
+}
+
+function written(root: string) uses files, shell, clock, random, screen fails TxFault {
+  const now = heldFor(root)
+  if (now == null || now.steps.length == 0) {
+    return
+  }
+  const id = now.record.id
+  const through = now.first + now.steps.length
+  const filePath = paths.join(filesPath.style(), storeDir(root), `${id}.json`)
+  const raw = recordText(filePath)
+  if (raw == null) {
+    keepHeld(root, null)
+    return
+  }
+  if (raw == now.raw) {
+    settledHeld(root, id, through, persist(now.record, root), null)
+    return
+  }
+  let record = recordOf(raw, filePath, root)
+  if (record.verdict != "open") {
+    keepHeld(root, null)
+    return
+  }
+  for (const step of now.steps) {
+    appendTransactionStep(record, step)
+  }
+  settledHeld(root, id, through, persist(record, root), record)
+}
+
+function settle(from: string, whole: bool) uses files, shell, clock, random, screen fails TxFault {
+  const root = resolveRoot(from)
+  const now = heldFor(root)
+  if (now == null || now.steps.length == 0) {
+    return
+  }
+  const since = now.since
+  if (!whole && since != null && clock.mark() - since < HELD_MS) {
+    return
+  }
+  written(root)
+}
+
+function settleAll() uses files, shell, clock, random, screen fails TxFault {
+  for (const root of heldRoots()) {
+    written(root)
+  }
 }
 
 function latestTransaction(from: string): TxRecord | null uses files, shell, clock, random, screen fails TxFault {
   const root = resolveRoot(from)
+  const now = heldFor(root)
+  if (now != null) {
+    const mine = getTransaction(now.record.id, root)
+    if (mine != null && mine.verdict == "open") {
+      return mine
+    }
+  }
   return readRecordFile(storeDir(root), POINTER_FILE, root)
 }
 
 function listTransactions(from: string): TxListRow[] uses files, shell, clock, random, screen fails TxFault {
   const root = resolveRoot(from)
+  written(root)
   const dir = storeDir(root)
   let rows: TxListRow[] = []
   let entries: files.Entry[] = []
@@ -351,7 +496,7 @@ function listTransactions(from: string): TxListRow[] uses files, shell, clock, r
     if (record == null) {
       continue
     }
-    rows.push({ id: record.id, intent: record.intent.slice(0, INTENT_ROW_MAX), verdict: record.verdict, openedAt: record.openedAt })
+    rows.push({ id: record.id, intent: utf8.slice(record.intent, 0, INTENT_ROW_MAX), verdict: record.verdict, openedAt: record.openedAt })
   }
   return rows.sorted((a, b) => b.openedAt - a.openedAt).slice(0, LIST_MAX)
 }
@@ -368,15 +513,17 @@ function openTransactionIdFor(from: string): string | null uses files, shell, cl
   return id
 }
 
-function persist(record: TxRecord, root: string) uses files, shell, clock, random, screen fails TxFault {
+function persist(record: TxRecord, root: string): string uses files, shell, clock, random, screen fails TxFault {
   const dir = storeDir(root)
   const body = `${json.stringify(record, 2)}\n`
+  const kept = paths.join(filesPath.style(), dir, `${record.id}.json`)
   try {
-    durablePublish.durableAtomicPublishSync(paths.join(filesPath.style(), dir, `${record.id}.json`), body, {})
-    durablePublish.durableAtomicPublishSync(paths.join(filesPath.style(), dir, POINTER_FILE), body, {})
+    durablePublish.durableAtomicPublishSync(kept, body, {})
+    durablePublish.durableTwinSync(paths.join(filesPath.style(), dir, POINTER_FILE), kept, body)
   } catch (e: durablePublish.DurablePublishError) {
     fail TxFault { message: e.message }
   }
+  return body
 }
 
 function openTransaction(opts: OpenTransactionOptions): TxRecord uses files, shell, clock, random, screen fails TxFault {
@@ -384,11 +531,11 @@ function openTransaction(opts: OpenTransactionOptions): TxRecord uses files, she
   const now = clock.now()
   const steps = opts.steps ?? []
   const elided = (opts.elided ?? 0) + max(0, steps.length - STEP_CAP)
-  let record: TxRecord = { _v: 1, id: `${RECORD_PREFIX}${now}-${transactionPlane.hex(random.bytes(3))}`, intent: opts.intent, owner: opts.owner, projectRoot: root, verdict: "open", steps: steps.slice(max(0, steps.length - STEP_CAP)), outstanding: opts.outstanding ?? [], contributors: opts.contributors ?? [], unresolved: [], openedAt: now }
+  let record: TxRecord = { _v: 1, id: `${RECORD_PREFIX}${now}-${numerals.hex(random.bytes(3))}`, intent: opts.intent, owner: opts.owner, projectRoot: root, verdict: "open", steps: steps.slice(max(0, steps.length - STEP_CAP)), outstanding: opts.outstanding ?? [], contributors: opts.contributors ?? [], unresolved: [], openedAt: now }
   if (elided > 0) {
     record.elided = elided
   }
-  persist(record, root)
+  keepHeld(root, { record, raw: persist(record, root), steps: [], first: 0, since: null })
   keepOpen(root, record.id)
   return record
 }
@@ -403,33 +550,43 @@ function sameAuto(row: TxStep, step: TxStep): bool {
   return mine != null && theirs != null && row.kind == step.kind && theirs.toolUseId == mine.toolUseId && theirs.lane == mine.lane
 }
 
-function noteStep(opts: NoteStepOptions): NoteStepResult uses files, shell, clock, random, screen, network, secrets fails TxFault {
-  const root = resolveRoot(opts.from)
-  let record = getTransaction(opts.id, root)
+function notOpen(id: string, record: TxRecord | null): NoteStepResult {
   if (record == null) {
-    const words = resultText.format(txResultWords.NO_RECORD, [["id", opts.id]])
+    const words = resultText.format(txResultWords.NO_RECORD, [["id", id]])
     return { record: null, reason: words.today, modelReason: words.text }
   }
-  if (record.verdict != "open") {
-    return refused(`transaction ${opts.id} is ${record.verdict} \u{2014} open a new transaction to keep working`)
+  return refused(`transaction ${id} is ${record.verdict} \u{2014} open a new transaction to keep working`)
+}
+
+function noteStep(opts: NoteStepOptions): NoteStepResult uses files, shell, clock, random, screen, network, secrets fails TxFault {
+  const root = resolveRoot(opts.from)
+  const record = viewed(opts.id, root)
+  if (record == null || record.verdict != "open") {
+    return notOpen(opts.id, record)
   }
-  const step = opts.step
+  const step: TxStep = { ...opts.step, summary: utf8.slice(opts.step.summary, 0, SUMMARY_MAX) }
   for (const row of record.steps) {
     if (sameAuto(row, step)) {
       return { record, reason: "" }
     }
   }
   for (const ref of step.refs) {
-    const resolved: resourceContracts.ResourceResult = resourceRegistry.resolveResource(ref, { owner: opts.owner, cwd: opts.from, engineModel: null, seat: opts.seat }).result catch (e: files.Locked) {
+    const resolved: resourceContracts.ResourceResult = resourceRegistry.resolveResource(ref, { owner: opts.owner, cwd: opts.from, engineModel: null, seat: opts.seat }).result catch (e: files.Locked | files.Changed) {
       { state: "busy", resource: null, note: "" }
     }
     if (resolved.state != "ok") {
-      return refused(`evidence ref ${ref} does not resolve (${resolved.state}${resolved.note != "" ? ` \u{2014} ${resolved.note.slice(0, 160)}` : ""}); every ref must resolve at note time`)
+      return refused(`evidence ref ${ref} does not resolve (${resolved.state}${resolved.note != "" ? ` \u{2014} ${utf8.slice(resolved.note, 0, 160)}` : ""}); every ref must resolve at note time`)
     }
   }
-  appendTransactionStep(record, { ...step, summary: step.summary.slice(0, SUMMARY_MAX) })
-  persist(record, root)
-  return { record, reason: "" }
+  const now = heldStep(root, opts.id, step)
+  if (now == null) {
+    return notOpen(opts.id, getTransaction(opts.id, root))
+  }
+  const since = now.since
+  if (step.outcome == "failed" || step.outcome == "indeterminate" || (now.record.outstanding ?? []).length != (record.outstanding ?? []).length || (since != null && clock.mark() - since >= HELD_MS)) {
+    written(root)
+  }
+  return { record: heldFor(root)?.record ?? now.record, reason: "" }
 }
 
 function lastLandedChangeIndex(steps: TxStep[]): int {
@@ -451,7 +608,7 @@ function isCheckStep(step: TxStep): bool {
 
 function shortStep(step: TxStep): string {
   const text = regex.replace(AUTO_PREFIX, step.summary, "").split(" \u{2014} ")[0]
-  return text.length > 100 ? `${text.slice(0, 99)}\u{2026}` : text
+  return utf8.clip(text, 100)
 }
 
 function evidenceGapOf(check: TxStep): string | null uses files, shell, clock, random, screen {
@@ -600,6 +757,7 @@ function outstandingPairs(record: TxRecord): resultText.Pair[] uses files {
 
 function finishTransaction(opts: FinishTransactionOptions): NoteStepResult uses files, shell, clock, random, screen fails TxFault {
   const root = resolveRoot(opts.from)
+  written(root)
   let record = getTransaction(opts.id, root)
   if (record == null) {
     const words = resultText.format(txResultWords.NO_RECORD, [["id", opts.id]])
@@ -618,6 +776,7 @@ function finishTransaction(opts: FinishTransactionOptions): NoteStepResult uses 
   record.verdict = opts.verdict
   record.finishedAt = clock.now()
   persist(record, root)
+  keepHeld(root, null)
   keepOpen(root, null)
   txAutoCapture.clearTxJournal(root)
   return { record, reason: "", unresolved }

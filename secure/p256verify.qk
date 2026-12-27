@@ -27,7 +27,7 @@ function coefficients(curve: p256.Curve, digest: int[], signature: int[]): Coeff
   for (const octet of digest) {
     bits = bits | octet
   }
-  if ((digest.length != 32 && digest.length != 48) || bits >> 8 != 0 || !p256.normalized(n)) {
+  if ((digest.length != 32 && digest.length != 48 && digest.length != 64) || bits >> 8 != 0 || !p256.normalized(n)) {
     return null
   }
   const pair = der.read(signature, 0, signature.length)

@@ -155,7 +155,7 @@ function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: (
       }
       return got.value
     }
-    const message = messageOf(() => {
+    const message = hostVendors.failureWords(() => {
       fail got.failure
     })
     if (message == EXHAUSTED) {
@@ -164,7 +164,7 @@ function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: (
       }
       const earlier = last
       if (earlier != null) {
-        noteFailure(messageOf(earlier), { label: options.label, operation, elapsed: clock.now() - started, counts: kinds })
+        noteFailure(hostVendors.failureWords(earlier), { label: options.label, operation, elapsed: clock.now() - started, counts: kinds })
         earlier()
       }
       noteFailure(EXHAUSTED, { label: options.label, operation, elapsed: clock.now() - started, counts: kinds })
@@ -194,8 +194,4 @@ function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: (
       fail got.failure
     }
   }
-}
-
-function messageOf(failed: () => void fails hostVendors.VendorFailure): string {
-  return hostVendors.failureWords(failed)
 }

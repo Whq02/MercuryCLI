@@ -1,5 +1,7 @@
 const PRIVATE_NAME_SUFFIXES = ["localhost", "local", "internal", "intranet", "private", "corp", "home", "lan", "test", "example", "invalid", "onion", "arpa", "localdomain"]
 
+const EVERY_ADDRESS = "0.0.0.0"
+
 function bare(hostname: string): string {
   let host = hostname.toLowerCase()
   if (host.startsWith("[")) {
@@ -28,8 +30,20 @@ function isPrivateReaderHost(hostname: string): bool {
   return false
 }
 
+function thisComputer(hostname: string): bool {
+  const host = bare(hostname)
+  const v4 = metadataProxy.ipv4(host)
+  const v6 = metadataProxy.ipv6(host)
+  return host == "localhost" || host.endsWith(".localhost") || host == EVERY_ADDRESS || v4 != null && v4[0] == 127 || v6 != null && v6[7] == 1 && v6.slice(0, 7).every(part => part == 0)
+}
+
+function ownAddresses(hostname: string): string[] {
+  const host = bare(hostname)
+  return isIP(host) && host != EVERY_ADDRESS ? [host] : ["127.0.0.1", "::1"]
+}
+
 function metadataHost(hostname: string): bool {
-  return metadataProxy.metadataHost(bare(hostname))
+  return metadataProxy.refusedHost(bare(hostname))
 }
 
 function metadataSafeAddresses(hostname: string): string[] uses network fails fetchErrors.FetchRefused {

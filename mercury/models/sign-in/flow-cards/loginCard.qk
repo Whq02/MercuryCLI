@@ -1,6 +1,9 @@
+type Sign = { way: string, ends: "code" | "device" | "address", slot?: string }
+
 type Card = {
   family: string,
   row: string,
+  signs: Sign[],
   keyPage?: string,
   short?: string,
   title?: string,

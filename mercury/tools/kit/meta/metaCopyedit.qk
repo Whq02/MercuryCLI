@@ -1,7 +1,3 @@
-function userFacingName(): string {
-  return namesCopyedit.COPYEDIT_TOOL_NAME
-}
-
 function isReadOnly(): bool {
   return true
 }

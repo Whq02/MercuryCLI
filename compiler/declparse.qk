@@ -8,6 +8,15 @@ function file(mut t: schema.Tree, mut b: schema.Table, unit: int) {
     syntax.end(t)
     if (t.error == "") {
       if (t.reviewing) { freshcheck.signature(t, id, from) }
+      if (t.files[unit].supplied) {
+        const first = t.tokens[from] & 16777215
+        if (t.nodes[id].tag == tag.TYPE_DECL && first == lex.TYPE) {
+          b.unnamed.set(id, true)
+          b.private.set(id, true)
+        } else if (t.nodes[id].tag == tag.FN && (first == lex.FUNCTION || first == lex.FN)) {
+          b.private.set(id, true)
+        }
+      }
       bindings.root(t, b, id, unit)
     }
   }
@@ -50,7 +59,7 @@ function declaration(mut t: schema.Tree): int {
     syntax.advance(t, 1)
     const at = syntax.name(t)
     let typeParams = generics(t)
-    const decl = ast.at(t, tag.TYPE_DECL, syntax.at(t, at), at, [fields(t, false)])
+    const decl = ast.at(t, tag.TYPE_DECL, syntax.at(t, at), at, [arm(t)])
     return generic(t, at, decl, typeParams)
   }
   if (syntax.sees(t, lex.DOOR)) {
@@ -69,16 +78,20 @@ function declaration(mut t: schema.Tree): int {
   }
   if (syntax.text(t) == "sealed") {
     const start = syntax.take(t)
+    if (syntax.eat(t, lex.CONST)) {
+      return seals.declare(t, start)
+    }
     syntax.want(t, lex.TYPE)
     const outer = typeDecl(t)
     if (t.error == "") {
       const declared = t.nodes[outer].tag == tag.GENERIC ? t.nodes[outer].kids[0] : outer
       if (t.nodes[declared].target == typekey.ALIAS) {
-        diag.located(t, start, "seal the record where its fields are declared, not an alias")
+        diag.bad(t, start, "seal the record where its fields are declared, not an alias")
       } else {
         for (const arm of ast.typeDeclArms(t, declared)) {
           t.nodes[arm].target = SEALED
         }
+        seals.gate(t, declared)
       }
     }
     return outer
@@ -116,7 +129,8 @@ function functionDecl(mut t: schema.Tree): int {
     diag.bad(t, at, `rename ${syntax.at(t, at)}: ${syntax.at(t, at)} is the value null, so a call of it would call nothing`)
   }
   let typeParams = generics(t)
-  const params = fields(t, true)
+  let taken: int[] = []
+  const params = fields(t, true, taken)
   const written = syntax.eat(t, lex.COLON) ? t.cursor : -1
   const guarded = written >= 0 && syntax.kind(t) == tokenkind.ID && syntax.at(t, written + 1) == "is"
   if (guarded) {
@@ -148,9 +162,10 @@ function functionDecl(mut t: schema.Tree): int {
   let found: vows.Vow[] = []
   vows.read(t, at, params, found)
   const vowed = found.length > 0
-  const skimmed = t.skimming && typeParams.length == 0 && !vowed
+  const skimmed = t.skimming && typeParams.length == 0 && !vowed && taken.length == 0
   const open = t.cursor
   children[3] = skimmed ? skip(t) : stmtparse.routine(t)
+  atoms.lead(t, children[3], taken)
   if (vowed && t.error == "") {
     vows.bind(t, at, children[3], result, found)
   }
@@ -192,22 +207,23 @@ function failureNames(mut t: schema.Tree): string[] {
   return names
 }
 
-function fields(mut t: schema.Tree, params: bool): int {
+function fields(mut t: schema.Tree, params: bool, mut taken: int[]): int {
   const open = syntax.want(t, params ? lex.LP : lex.LC)
   const close = params ? lex.RP : lex.RC
   let items: int[] = []
   while (t.error == "" && !syntax.eat(t, close)) {
     const kind = !params ? tag.FIELD : syntax.eat(t, lex.MUT) ? tag.MUT_PARAM : tag.PARAM
+    if (!params) { unwritten(t) }
     if (params && syntax.sees(t, lex.SPREAD)) {
       diag.bad(t, t.cursor, "take the list whole, as xs: int[], and have callers pass a list: there are no rest parameters")
-    } else if (params && (syntax.sees(t, lex.LB) || syntax.sees(t, lex.LC))) {
-      diag.bad(t, t.cursor, `take one named parameter and take it apart in the body, as in const ${syntax.sees(t, lex.LB) ? "[a, b]" : "{ x, y }"} = p`)
     }
-    const at = params ? syntax.name(t) : syntax.kind(t) == tokenkind.STRING && syntax.plain(syntax.text(t)) ? syntax.take(t) : syntax.field(t)
+    const open = t.cursor
+    const apart = params && atoms.apart(t, taken)
+    const at = apart ? open : params ? syntax.name(t) : syntax.kind(t) == tokenkind.STRING && syntax.plain(syntax.text(t)) ? syntax.take(t) : syntax.field(t)
     const absent = syntax.eat(t, lex.QUESTION)
     let preset = -1
     let ty = -1
-    if (params && syntax.sees(t, lex.ASSIGN)) {
+    if (params && !apart && syntax.sees(t, lex.ASSIGN)) {
       syntax.advance(t, 1)
       preset = exprparse.expr(t, 0)
       const kind = t.error == "" ? t.nodes[preset].tag : 0
@@ -223,7 +239,8 @@ function fields(mut t: schema.Tree, params: bool): int {
       }
     }
     if (t.error == "" && preset >= 0 && !settled(t, preset)) {
-      diag.bad(t, at, `give ${syntax.at(t, at)} a default written out whole, a number, a text, true, false, null, [] or new Map(): a caller that leaves ${syntax.at(t, at)} out is given this value where it calls`)
+      const name = apart ? "it" : syntax.at(t, at)
+      diag.bad(t, at, `give ${name} a default written out whole, a number, a text, true, false, null, [] or new Map(): a caller that leaves ${name} out is given this value where it calls`)
     }
     if (absent) {
       t.nodes[ty].text = syntax.optional(t.nodes[ty].text)
@@ -237,7 +254,8 @@ function fields(mut t: schema.Tree, params: bool): int {
         t.nodes[ty].text = syntax.callable(sig)
       }
     }
-    const made = ast.word(t, params && t.changing.size > 0 && t.changing.has((t.tokens[at] >> 24)) ? tag.MUT_PARAM : kind, at, preset >= 0 ? [ty, preset] : [ty])
+    const kids = preset >= 0 ? [ty, preset] : [ty]
+    const made = apart ? ast.at(t, kind, destructure.hidden(open), at, kids) : ast.word(t, params && t.changing.size > 0 && t.changing.has((t.tokens[at] >> 24)) ? tag.MUT_PARAM : kind, at, kids)
     if (absent) {
       t.nodes[made].target = typekey.OMITTED
     }
@@ -317,6 +335,9 @@ function alternatives(mut t: schema.Tree, mut arms: int[]): bool {
     const start = t.cursor
     if (syntax.eat(t, lex.NULL) || syntax.eat(t, lex.NONE)) {
       nullable = true
+    } else if (syntax.text(t) == "undefined") {
+      syntax.advance(t, 1)
+      nullable = true
     } else if (syntax.kind(t) == tokenkind.STRING || syntax.text(t) == "{" && syntax.at(t, start + 1) != "[") {
       arms.push(arm(t))
     } else {
@@ -376,7 +397,8 @@ function generic(mut t: schema.Tree, at: int, decl: int, mut kids: int[]): int {
 }
 
 function arm(mut t: schema.Tree): int {
-  return syntax.kind(t) == tokenkind.STRING ? label(t) : fields(t, false)
+  let spare: int[] = []
+  return syntax.kind(t) == tokenkind.STRING ? label(t) : fields(t, false, spare)
 }
 
 function label(mut t: schema.Tree): int {
@@ -387,12 +409,13 @@ function label(mut t: schema.Tree): int {
 function binding(mut t: schema.Tree, kind: int): int {
   const at = syntax.name(t)
   const annotation = syntax.eat(t, lex.COLON) ? typeName(t) : -1
+  if (t.error == "" && kind == tag.LET_DECL && annotation >= 0 && !syntax.sees(t, lex.ASSIGN)) {
+    t.nodes[annotation].text = syntax.optional(t.nodes[annotation].text)
+    return ast.word(t, kind, at, [annotation, ast.leaf(t, tag.NONE_LIT, "", at)])
+  }
   if (t.error == "" && !syntax.sees(t, lex.ASSIGN)) {
     const word = kind == tag.GLOBAL || kind == tag.CONST_DECL ? "const" : "let"
     const name = syntax.at(t, at)
-    if (annotation >= 0 && t.nodes[annotation].text == "readonly") {
-      diag.bad(t, at, "remove readonly: every value is plain data, so nothing else changes it")
-    }
     const spelled = annotation < 0 ? "" : t.nodes[annotation].text.split("|").join(" | ")
     const typed = annotation < 0 ? "" : `: ${spelled}`
     diag.bad(t, at, word == "const" ? `write const ${name}${typed} = and its value` : spelled.endsWith(" | null") ? `write let ${name}${typed} = null, or another first value` : `write let ${name}${typed} = and a first value, or let ${name}: ${annotation < 0 ? "T" : spelled} | null = null to give it one later`)
@@ -408,7 +431,7 @@ function spell(mut t: schema.Tree): string {
     return spelling
   }
   const next = t.tokens[t.cursor + 1] & 16777215
-  if ((next == lex.NULL || next == lex.NONE) && (t.tokens[t.cursor + 2] & 16777215) != lex.OR) {
+  if ((next == lex.NULL || next == lex.NONE || syntax.at(t, t.cursor + 1) == "undefined") && (t.tokens[t.cursor + 2] & 16777215) != lex.OR) {
     syntax.advance(t, 2)
     return syntax.optional(spelling)
   }
@@ -419,7 +442,15 @@ function spell(mut t: schema.Tree): string {
   return nullable ? syntax.optional(made) : made
 }
 
+function unwritten(mut t: schema.Tree) {
+  const next = t.tokens[t.cursor + 1]
+  if (syntax.text(t) == "readonly" && (((next >> 24) & 7) == tokenkind.ID || ((next >> 24) & 7) == tokenkind.STRING || (next & 16777215) == lex.LP || (next & 16777215) == lex.LC || (next & 16777215) == lex.LB)) {
+    syntax.advance(t, 1)
+  }
+}
+
 function plain(mut t: schema.Tree): string {
+  unwritten(t)
   if (syntax.sees(t, lex.LP) && called(t)) {
     syntax.advance(t, 1)
     return functionType(t)

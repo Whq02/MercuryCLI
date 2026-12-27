@@ -1,13 +1,15 @@
 const FLAG = "--read-image"
 const HALT_POLL_MS = 100
 
-type Job = { path: string, maxTokens: int, crop: int[], scale: float, model: string }
+type Job = { path: string, place: string, maxTokens: int, crop: int[], scale: float, model: string, role: imageResizer.ImageRole, capped: bool }
 
-type Answer = { read?: readImage.ImageRead, failed?: textLane.Failed }
+type Answer = { read?: readImage.ImageRead, failed?: textLane.Failed, missing?: string, denied?: Refusal }
 
-function readApart(job: Job, seat: string | null): readImage.ImageRead uses files, shell fails textLane.Failed {
+type Refusal = { path: string, code: string }
+
+function readApart(file: judgedFile.File, job: Job, seat: string | null): readImage.ImageRead uses files, shell fails textLane.Failed {
   const child = shell.start([shell.program(), FLAG, json.stringify(job)], { env: shell.environ() }) catch {
-    return readImage.readHere(job)
+    return readImage.readHere(file, job)
   }
   const done = ended(child, seat)
   const answer: Answer = json.parse(done.stdout) catch {
@@ -16,11 +18,18 @@ function readApart(job: Job, seat: string | null): readImage.ImageRead uses file
   if (answer.failed != null) {
     fail answer.failed
   }
+  if (answer.missing != null) {
+    fail files.NotFound { path: answer.missing }
+  }
+  const denied = answer.denied
+  if (denied != null) {
+    fail files.Denied { path: denied.path, code: denied.code }
+  }
   const read = answer.read
   if (read == null || read.output.type != "image") {
     fail textLane.Failed { message: done.stderr.trim() }
   }
-  return { ...read, bytes: readImage.textOf(wirebase64.decode(read.output.base64) ?? []) }
+  return { ...read, bytes: utf8.joined(wirebase64.decode(read.output.base64) ?? []) }
 }
 
 function ended(child: int, seat: string | null): shell.Output uses shell fails textLane.Failed {
@@ -42,9 +51,13 @@ function mainOfWorker(args: string[]): int uses files, shell, screen {
   }
   let answer: Answer = {}
   try {
-    answer.read = { ...readImage.readHere(job), bytes: "" }
+    answer.read = { ...readImage.readHere(judgedFile.at(job.path, job.place), job), bytes: "" }
   } catch (e: textLane.Failed) {
     answer.failed = e
+  } catch (e: files.NotFound) {
+    answer.missing = e.path
+  } catch (e: files.Denied) {
+    answer.denied = { path: e.path, code: e.code }
   }
   screen.write(json.stringify(answer))
   return 0

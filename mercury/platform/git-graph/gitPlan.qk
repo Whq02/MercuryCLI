@@ -5,7 +5,7 @@ const B_PATH = regex.compile(" b/(.+)$", "")
 
 type OwnerPlans = { plans: Map<string, gitGraphContracts.GitPlan>, order: string[], evicted: string[] }
 
-type RawHunk = { id: string, file: string, header: string, raw: string[] }
+type RawHunk = { id: string, header: string, raw: string[] }
 
 type RawFilePatch = { file: string, headerLines: string[], hunks: RawHunk[] }
 
@@ -17,7 +17,7 @@ type Prepared = { plan: gitGraphContracts.GitPlan | null, reason: resultText.Pai
 
 type CommitCreated = { sha: string, message: string }
 
-type Applied = { state: "applied" | "refused", plan: gitGraphContracts.GitPlan | null, commits: gitGraphContracts.PlanCommit[], code: string, reason: resultText.Pair, commitsCreated: CommitCreated[] }
+type Applied = { state: "applied" | "refused", commits: gitGraphContracts.PlanCommit[], code: string, reason: resultText.Pair, commitsCreated: CommitCreated[] }
 
 type IndexOp = { ok: bool, detail: resultText.Pair, reason: resultText.Pair }
 
@@ -35,40 +35,9 @@ door function put(owner: string, owned: OwnerPlans) {
   }
 }
 
-door function everyOwner(): string[] {
-  return owners.keys()
-}
-
 function getPlan(owner: string, id: string): gitGraphContracts.GitPlan | null {
   const owned = peek(owner)
   return owned == null ? null : owned.plans.get(id)
-}
-
-function findPlan(id: string): gitGraphContracts.GitPlan | null {
-  for (const owner of everyOwner()) {
-    const found = getPlan(owner, id)
-    if (found == null) {
-      continue
-    }
-    return found
-  }
-  return null
-}
-
-function listPlans(owner: string): gitGraphContracts.GitPlan[] {
-  const owned = peek(owner)
-  let out: gitGraphContracts.GitPlan[] = []
-  if (owned == null) {
-    return out
-  }
-  for (const id of owned.order) {
-    const plan = owned.plans.get(id)
-    if (plan == null) {
-      continue
-    }
-    out.push(plan)
-  }
-  return out
 }
 
 function planExpired(owner: string, id: string): bool {
@@ -109,7 +78,7 @@ function parseRawPatches(raw: string): RawFilePatch[] {
     if (line.startsWith("diff --git ") || line.startsWith("@@")) {
       if (open && out.length > 0) {
         const file = out[out.length - 1].file
-        out[out.length - 1].hunks.push({ id: observe.hunkId(file, header, lines.join("\n")), file, header, raw: lines })
+        out[out.length - 1].hunks.push({ id: observe.hunkId(file, header, lines.join("\n")), header, raw: lines })
       }
       open = false
       if (line.startsWith("@@")) {
@@ -130,21 +99,21 @@ function parseRawPatches(raw: string): RawFilePatch[] {
   }
   if (open && out.length > 0) {
     const file = out[out.length - 1].file
-    out[out.length - 1].hunks.push({ id: observe.hunkId(file, header, lines.join("\n")), file, header, raw: lines })
+    out[out.length - 1].hunks.push({ id: observe.hunkId(file, header, lines.join("\n")), header, raw: lines })
   }
   return out
 }
 
 function ran(root: string, args: string[], env: Map<string, string>, input: string | null): Ran uses files, shell, random {
-  const shown = ["git", ...spawnArgs.gitArgs(args, root)].join(" ")
+  const shown = ["git", ...spawnArgs.hardArgs(args, root)].join(" ")
   let inputFile = ""
   if (input != null) {
-    inputFile = paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-gitplan-input-${transactionPlane.hex(random.bytes(8))}`)
+    inputFile = paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-gitplan-input-${numerals.hex(random.bytes(8))}`)
     files.write(inputFile, input) catch {
       return { status: -1, stdout: "", message: `Command failed: ${shown}` }
     }
   }
-  const argv = ["git", ...spawnArgs.gitArgs(inputFile == "" ? args : args.map(arg => arg == "-" || arg == "--stdin" ? inputFile : arg), root)]
+  const argv = spawnArgs.hardGit(inputFile == "" ? args : args.map(arg => arg == "-" || arg == "--stdin" ? inputFile : arg), root)
   let out: Ran = { status: -1, stdout: "", message: `Command failed: ${shown}` }
   try {
     const run = shell.run(argv, { cwd: root, timeout: GIT_TIMEOUT_MS, env: plainWords.env(env, files.system()) })
@@ -178,12 +147,12 @@ function chosenHunks(patch: RawFilePatch, ids: string[]): RawHunk[] {
 }
 
 function tempIndex(kind: string): string uses shell, random, files {
-  return paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-gitplan-${kind}-${transactionPlane.hex(random.bytes(8))}`)
+  return paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-gitplan-${kind}-${numerals.hex(random.bytes(8))}`)
 }
 
 function simulateHunkSequence(root: string, groups: gitGraphContracts.GitPlanGroup[], patches: Map<string, RawFilePatch>): string | null uses files, shell, random {
   const index = tempIndex("sim")
-  let env = subprocessEnv.subprocessEnv("own", false)
+  let env = subprocessEnv.subprocessEnv("window", false)
   env.set("GIT_INDEX_FILE", index)
   let fault: string | null = null
   const read = ran(root, ["read-tree", "HEAD"], env, null)
@@ -207,7 +176,7 @@ function simulateHunkSequence(root: string, groups: gitGraphContracts.GitPlanGro
       }
       const applied = ran(root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patchText(patch, chosen))
       if (applied.status != 0) {
-        fault = `group ${gi + 1} ('${g.message.slice(0, 40)}'), file '${file}': ${applied.message.split("\n")[0]}`
+        fault = `group ${gi + 1} ('${utf8.slice(g.message, 0, 40)}'), file '${file}': ${applied.message.split("\n")[0]}`
       }
     }
   }
@@ -345,7 +314,7 @@ function refusedPlan(reason: resultText.Pair): Prepared {
 }
 
 function sliced(message: string): string {
-  return message.slice(0, 40)
+  return utf8.slice(message, 0, 40)
 }
 
 function preparePlan(owner: string, root: string, given: gitGraphContracts.GitPlanGroup[], mercuryTouched: string[] | null): Prepared uses files, shell, clock, random {
@@ -497,7 +466,7 @@ function preparePlan(owner: string, root: string, given: gitGraphContracts.GitPl
     }
     identity.set("originalGroups", list)
   }
-  let plan: gitGraphContracts.GitPlan = { id: `gp-${hash.sha1Hex(json.stringify(identity)).slice(0, 12)}`, createdAt: clock.now(), state: "proposed", root, digest: status.digest, head: status.head, groups, exclusions, ambiguous }
+  let plan: gitGraphContracts.GitPlan = { id: `gp-${hash.sha1Hex(json.stringify(identity)).slice(0, 12)}`, state: "proposed", root, digest: status.digest, head: status.head, groups, exclusions, ambiguous }
   if (mercuryTouched != null) {
     plan.provenance = provenance
   }
@@ -513,7 +482,7 @@ function refusedApply(code: string, reason: resultText.Pair, commits: gitGraphCo
   for (const c of commits) {
     created.push({ sha: c.sha, message: c.message })
   }
-  return { state: "refused", plan: null, commits: [], code, reason, commitsCreated: created }
+  return { state: "refused", commits: [], code, reason, commitsCreated: created }
 }
 
 function sortedLines(text: string): string[] {
@@ -532,7 +501,11 @@ function failedPlan(owner: string, plan: gitGraphContracts.GitPlan, note: string
   return suffix
 }
 
-function applyPlan(owner: string, planId: string, cancelled: () => bool): Applied uses files, shell, clock, random {
+function commitWords(message: string): string[] {
+  return ["commit", "--no-verify", "--quiet", "-m", message]
+}
+
+function applyPlan(owner: string, planId: string, cancelled: () => bool, use: tool.Use): Applied uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   const plan = getPlan(owner, planId)
   if (plan == null) {
     return refusedApply("absent", resultText.format(gitResultWords.NO_PLAN, [["id", planId]]), [])
@@ -586,7 +559,7 @@ function applyPlan(owner: string, planId: string, cancelled: () => bool): Applie
       return refusedApply("cancelled", resultText.format(gitResultWords.CANCELED_LATER, [["count", `${commits.length}`], ["suffix", suffix]]), commits)
     }
     const tmpIndex = tempIndex("commit")
-    let env = subprocessEnv.subprocessEnv("own", false)
+    let env = subprocessEnv.subprocessEnv("window", false)
     env.set("GIT_OPTIONAL_LOCKS", "0")
     env.set("GIT_INDEX_FILE", tmpIndex)
     let fault = ""
@@ -633,7 +606,8 @@ function applyPlan(owner: string, planId: string, cancelled: () => bool): Applie
       } else if (staged.length == 0) {
         fault = "empty staged set — an empty commit is refused"
       } else {
-        const made = ran(plan.root, ["commit", "--quiet", "--no-verify", "-m", group.message], env, null)
+        commandRoad.program(use, ["git", ...commitWords(group.message)], plan.root)
+        const made = ran(plan.root, commitWords(group.message), env, null)
         fault = made.status == 0 ? "" : made.message
       }
     }
@@ -644,8 +618,8 @@ function applyPlan(owner: string, planId: string, cancelled: () => bool): Applie
     files.remove(tmpIndex) catch {
     }
     if (fault != "") {
-      const suffix = failedPlan(owner, plan, `group ${index + 1} failed: ${fault.slice(0, 200)}`, commits)
-      return refusedApply("io", resultText.format(gitResultWords.FAILED, [["index", `${index + 1}`], ["total", `${plan.groups.length}`], ["error", fault.slice(0, 200)], ["count", `${commits.length}`], ["suffix", suffix]]), commits)
+      const suffix = failedPlan(owner, plan, `group ${index + 1} failed: ${utf8.slice(fault, 0, 200)}`, commits)
+      return refusedApply("io", resultText.format(gitResultWords.FAILED, [["index", `${index + 1}`], ["total", `${plan.groups.length}`], ["error", utf8.slice(fault, 0, 200)], ["count", `${commits.length}`], ["suffix", suffix]]), commits)
     }
     const matches = committed.join("\n") == wantedFiles.join("\n")
     const txn = transactionPlane.beginTransaction({ owner, kind: "git.commit", inputRefs: [`mercury://git/plan/${planId}`], expectedVersions: [plan.digest] })
@@ -655,7 +629,7 @@ function applyPlan(owner: string, planId: string, cancelled: () => bool): Applie
       listed.push(f)
     }
     details.set("files", listed)
-    const ev = evidencePlane.recordCanonicalEvidence({ owner, kind: "change", origin: "observed", claim: matches ? `git commit ${sha.slice(0, 8)} created (group ${index + 1}/${plan.groups.length}): ${group.message.split("\n")[0].slice(0, 80)} — name-only verified ${committed.length} file(s)` : `commit ${sha.slice(0, 8)} contains [${committed.join(", ")}] ≠ planned — STOPPED`, refs: [`mercury://git/commit/${sha}`, `mercury://git/plan/${planId}`], details })
+    const ev = evidencePlane.recordCanonicalEvidence({ owner, kind: "change", origin: "observed", claim: matches ? `git commit ${sha.slice(0, 8)} created (group ${index + 1}/${plan.groups.length}): ${utf8.slice(group.message.split("\n")[0], 0, 80)} — name-only verified ${committed.length} file(s)` : `commit ${sha.slice(0, 8)} contains [${committed.join(", ")}] ≠ planned — STOPPED`, refs: [`mercury://git/commit/${sha}`, `mercury://git/plan/${planId}`], details })
     transactionPlane.transitionTransaction(owner, txn.id, "applying", {})
     transactionPlane.transitionTransaction(owner, txn.id, "applied", { effectRef: `mercury://evidence/${ev.id}`, resultRefs: [`mercury://git/commit/${sha}`] })
     transactionPlane.transitionTransaction(owner, txn.id, "settled", {})
@@ -666,9 +640,9 @@ function applyPlan(owner: string, planId: string, cancelled: () => bool): Applie
       return refusedApply("verify", resultText.format(gitResultWords.UNPLANNED, [["sha", sha.slice(0, 8)], ["actual", committed.join(", ")], ["wanted", wantedFiles.join(", ")], ["suffix", suffix]]), commits)
     }
   }
-  const updated: gitGraphContracts.GitPlan = { ...plan, state: "applied", appliedAt: clock.now(), commits }
+  const updated: gitGraphContracts.GitPlan = { ...plan, state: "applied", commits }
   keepPlan(owner, updated)
-  return { state: "applied", plan: updated, commits, code: "", reason: resultText.data(""), commitsCreated: [] }
+  return { state: "applied", commits, code: "", reason: resultText.data(""), commitsCreated: [] }
 }
 
 function refusedIndex(reason: resultText.Pair): IndexOp {
@@ -682,13 +656,13 @@ function stageSelection(root: string, chosenFiles: string[], hunks: Map<string, 
   if (chosenFiles.length == 0) {
     return refusedIndex(gitResultWords.STAGE_EMPTY)
   }
-  const env = subprocessEnv.subprocessEnv("own", false)
+  const env = subprocessEnv.subprocessEnv("window", false)
   for (const file of chosenFiles) {
     const wanted = hunks == null ? null : hunks.get(file)
     if (wanted == null) {
       const added = ran(root, ["add", "--", file], env, null)
       if (added.status != 0) {
-        return refusedIndex(resultText.data(`stage failed: ${added.message.slice(0, 200)}`))
+        return refusedIndex(resultText.data(`stage failed: ${utf8.slice(added.message, 0, 200)}`))
       }
       continue
     }
@@ -702,7 +676,7 @@ function stageSelection(root: string, chosenFiles: string[], hunks: Map<string, 
     }
     const applied = ran(root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patchText(patches[0], chosen))
     if (applied.status != 0) {
-      return refusedIndex(resultText.data(`stage failed: ${applied.message.slice(0, 200)}`))
+      return refusedIndex(resultText.data(`stage failed: ${utf8.slice(applied.message, 0, 200)}`))
     }
   }
   const staged = (observe.tryGit(root, ["diff", "--cached", "--name-only"]) ?? "").split("\n").filter(line => line != "")
@@ -716,9 +690,9 @@ function restoreStaged(root: string, chosenFiles: string[]): IndexOp uses files,
   if (chosenFiles.length == 0) {
     return refusedIndex(gitResultWords.RESTORE_EMPTY)
   }
-  const restored = ran(root, ["restore", "--staged", "--", ...chosenFiles], subprocessEnv.subprocessEnv("own", false), null)
+  const restored = ran(root, ["restore", "--staged", "--", ...chosenFiles], subprocessEnv.subprocessEnv("window", false), null)
   if (restored.status != 0) {
-    return refusedIndex(resultText.data(`restore failed: ${restored.message.slice(0, 200)}`))
+    return refusedIndex(resultText.data(`restore failed: ${utf8.slice(restored.message, 0, 200)}`))
   }
   return { ok: true, detail: resultText.format(gitResultWords.UNSTAGE, [["files", chosenFiles.join(", ")]]), reason: resultText.data("") }
 }
@@ -726,11 +700,22 @@ function restoreStaged(root: string, chosenFiles: string[]): IndexOp uses files,
 const SIDES_HELD: Map<string, string> = { DD: "base", AU: "ours", UD: "base ours", UA: "theirs", DU: "base theirs", AA: "ours theirs" }
 
 function leadHex(text: string, width: int): string {
-  return transactionPlane.hex(text.slice(0, width).bytes())
+  return numerals.hex(text.slice(0, width).bytes())
+}
+
+function settledAs(target: string, was: string | null, now: string, cleared: toolHooks.Cleared): string uses files, shell, clock, random {
+  try {
+    personFile.swap(target, was, now, cleared)
+    return ""
+  } catch (e: personFile.Moved) {
+    return `${target} changed while Mercury resolved it`
+  } catch (e: filesFile.AtomicWriteRefusal) {
+    return e.message
+  }
 }
 
 function resolveConflict(owner: string, root: string, path: string, take: string, content: string | null, cleared: toolHooks.Cleared): IndexOp uses files, shell, clock, random {
-  const read = observe.gitStatus(root)
+  const read = observe.gitChanges(root)
   const status = read.status
   if (status == null) {
     return refusedIndex(gitResult.unavailableText(read.unavailable))
@@ -755,12 +740,16 @@ function resolveConflict(owner: string, root: string, path: string, take: string
       }
     }
   }
-  const env = subprocessEnv.subprocessEnv("own", false)
+  const env = subprocessEnv.subprocessEnv("window", false)
   const target = paths.join(filesPath.style(), root, path)
   const lacking = toolHooks.lacking(cleared, [target])
   if (lacking != null) {
     return refusedIndex(resultText.data(lacking))
   }
+  if (personFile.kindAt(target) == "link" && (wide || take == "")) {
+    return refusedIndex(resultText.data(`resolve failed: ${path} is a link. Use take \`ours\` or \`theirs\``))
+  }
+  const held = quietly.read(target)
   let fault = ""
   if (wide) {
     let pieces: string[] = []
@@ -780,24 +769,20 @@ function resolveConflict(owner: string, root: string, path: string, take: string
       }
     }
     if (fault == "") {
-      files.write(target, pieces.join("")) catch {
-        fault = `EACCES: permission denied, open '${target}'`
-      }
+      fault = settledAs(target, held, pieces.join(""), cleared)
     }
   } else if (take != "") {
     const checked = ran(root, ["checkout", take == "ours" ? "--ours" : "--theirs", "--", path], env, null)
     fault = checked.status == 0 ? "" : checked.message
   } else {
-    files.write(target, content ?? "") catch {
-      fault = `EACCES: permission denied, open '${target}'`
-    }
+    fault = settledAs(target, held, content ?? "", cleared)
   }
   if (fault == "") {
     const added = ran(root, ["add", "--", path], env, null)
     fault = added.status == 0 ? "" : added.message
   }
   if (fault != "") {
-    return refusedIndex(resultText.data(`resolve failed: ${fault.slice(0, 200)}`))
+    return refusedIndex(resultText.data(`resolve failed: ${utf8.slice(fault, 0, 200)}`))
   }
   const ev = evidencePlane.recordCanonicalEvidence({ owner, kind: "change", origin: "observed", claim: `conflict '${path}' resolved (${take != "" ? take : "explicit content"}) and staged`, refs: ["mercury://git/status"] })
   return { ok: true, detail: resultText.data([`resolved '${path}' — staged; evidence mercury://evidence/${ev.id}`, ...spawnArgs.gitFilterSkipMessages(root)].join("\n")), reason: resultText.data("") }

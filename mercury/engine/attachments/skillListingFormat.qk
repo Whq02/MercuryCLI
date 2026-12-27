@@ -42,7 +42,7 @@ function clipDescription(description: string, limit: int, width: bool): string {
     const cut = truncate.truncateToWidth(description, limit)
     head = cut.slice(0, cut.length - truncate.ELLIPSIS.length)
   } else {
-    head = description.slice(0, limit - 1)
+    head = utf8.slice(description, 0, limit - 1)
   }
   const sentence = sentenceEnd(head)
   if (sentence > 0 && sentence * 10 >= limit * 7) {

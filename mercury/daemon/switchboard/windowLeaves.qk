@@ -39,7 +39,7 @@ function leaving(): Map<string, json.Value> uses shell {
 }
 
 function tellDaemonTheWindowLeaves() uses files, shell, network, clock, random, screen {
-  if (tellsOnce()) {
+  if (!windowStep.going() && tellsOnce()) {
     controlSocket.daemonControlRpc(leaving(), { timeoutMs: TELL_BUDGET_MS })
   }
 }
@@ -49,9 +49,6 @@ function armWindowLeaves() {
     return
   }
   concurrentSessions.keepOwnRecordUntil(() => {
-    try {
-      tellDaemonTheWindowLeaves()
-    } catch (e: shell.NotStarted) {
-    }
+    tellDaemonTheWindowLeaves()
   })
 }

@@ -17,7 +17,7 @@ function sentByEmulation(input: opsSchema.Input): Sent | null {
   if (!headers && !hasCredentials) {
     return null
   }
-  const username = credentials == null ? "" : cdp.text(credentials, "username")
+  const username = credentials == null ? "" : wirecore.text(credentials, "username")
   let secret: string | null = null
   if (credentials != null) {
     secret = cdp.maybe(credentials, "secret")
@@ -30,6 +30,10 @@ function sendsByEmulation(input: opsSchema.Input): bool {
 }
 
 function actDetail(input: opsSchema.Input): string {
+  return `${actTarget(input)}${input.dialog == null ? "" : prompts.browserActDialog(input.dialogText)}`
+}
+
+function actTarget(input: opsSchema.Input): string {
   const selector = input.selector
   switch (input.op) {
     case "viewport": {
@@ -37,13 +41,15 @@ function actDetail(input: opsSchema.Input): string {
       return prompts.browserActWith(sent == null ? "" : sent.words)
     }
     case "click":
-      return ` ${selector ?? prompts.browserPoint(input.x ?? 0.0, input.y ?? 0.0)}`
+      return ` ${selector ?? prompts.browserPoint(input.x ?? 0.0, input.y ?? 0.0)}${prompts.browserClickWay(input.button ?? "left", input.doubleClick ?? false, input.modifiers ?? [])}`
+    case "drag":
+      return ` ${selector ?? prompts.browserPoint(input.x ?? 0.0, input.y ?? 0.0)} \u{2192} ${input.to ?? ""}`
     case "type": {
       const secret = input.secretRef
       if (secret != null) {
         return prompts.browserActSecret(secret, selector ?? "")
       }
-      return prompts.browserActChars(wiring.utf16Length(input.text ?? ""), selector ?? "")
+      return prompts.browserActChars(utf8.count(input.text ?? ""), selector ?? "")
     }
     case "scroll":
       return ` ${selector ?? prompts.browserBy(input.dy ?? 0.0)}`
@@ -59,6 +65,8 @@ function actDetail(input: opsSchema.Input): string {
     }
     case "hover":
       return ` ${selector ?? ""}`
+    case "script":
+      return ` ${page.preview((input.script ?? "").trim().split("\n")[0], 70)}`
     case "upload": {
       const files = input.files ?? []
       return prompts.browserActUpload(files.length == 1 ? files[0] : prompts.browserFileCount(files.length), selector ?? "")
@@ -141,6 +149,16 @@ function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.In
     const refusal = prompts.browserAttachedDownload(attached.endpoint)
     return denied(refusal, refusal)
   }
+  if (attached != null && input.op == "script" && !permissionMode.modeBypassesPermissions(context.mode)) {
+    return denied(prompts.BROWSER_SCRIPT_ATTACHED, prompts.BROWSER_SCRIPT_ATTACHED)
+  }
+  const asleep = wakeOps.sleeper(w, asked)
+  if (asleep != null) {
+    const origin = owners.originOf(asleep.url)
+    if (ruleVerdict(rules, `origin:${origin}`) == "deny") {
+      return ruleDenied(rules, prompts.browsingDeed(origin), `origin:${origin}`)
+    }
+  }
   let sent: Sent | null = null
   if (input.op == "viewport") {
     sent = sentByEmulation(input)
@@ -172,6 +190,9 @@ function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.In
       return guarded(prompts.browserOpenAttachedAsk(url ?? "", inTab, target, attached.endpoint), prompts.browserOpenAttachedReason(target), "")
     }
     return { behavior: "ask", message: prompts.browserOpenAsk(url ?? "", inTab, target), suggestions: shellRuleMatching.suggestionForExactCommand("Browser", `origin:${target}`) }
+  }
+  if (asleep != null) {
+    wakeOps.judge(w, asleep, input.op)
   }
   const s = owners.activeSession(w, tab ?? sessionShapes.MAIN_TAB)
   if (s < 0 || w.tabs[s].crashed && !failures.CRASH_OPEN_OPS.includes(input.op)) {

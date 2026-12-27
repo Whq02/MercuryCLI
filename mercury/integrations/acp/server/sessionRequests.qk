@@ -1,13 +1,5 @@
 const PROTOCOL_VERSION = 1
 
-function bool(value: bool): json.Value {
-  return { kind: "bool", bool: value }
-}
-
-function map(entries: Map<string, json.Value>): json.Value {
-  return { kind: "map", map: entries }
-}
-
 function methodData(method: string): Map<string, json.Value> {
   let data: Map<string, json.Value> = new Map()
   data.set("method", jsonvalue.text(method))
@@ -29,7 +21,7 @@ function route(method: string, params: json.Value): json.Value uses files, shell
       return initialize(params)
     case "authenticate":
       acpSignIn.acpAuthenticate(params, state.auth())
-      return map(new Map())
+      return jsonvalue.map(new Map())
     case "session/new":
       return sessionNew(params)
     case "session/load":
@@ -72,29 +64,29 @@ function initialize(params: json.Value): json.Value {
   const auth = acpSignIn.acpClientAuthFacts(caps)
   state.setClient(facts, auth)
   let prompt: Map<string, json.Value> = new Map()
-  prompt.set("image", bool(true))
-  prompt.set("audio", bool(false))
-  prompt.set("embeddedContext", bool(true))
+  prompt.set("image", jsonvalue.flag(true))
+  prompt.set("audio", jsonvalue.flag(false))
+  prompt.set("embeddedContext", jsonvalue.flag(true))
   let mcp: Map<string, json.Value> = new Map()
-  mcp.set("http", bool(true))
-  mcp.set("sse", bool(true))
+  mcp.set("http", jsonvalue.flag(true))
+  mcp.set("sse", jsonvalue.flag(true))
   let sessionCaps: Map<string, json.Value> = new Map()
-  sessionCaps.set("list", map(new Map()))
+  sessionCaps.set("list", jsonvalue.map(new Map()))
   let agentCaps: Map<string, json.Value> = new Map()
-  agentCaps.set("loadSession", bool(true))
-  agentCaps.set("promptCapabilities", map(prompt))
-  agentCaps.set("mcpCapabilities", map(mcp))
-  agentCaps.set("sessionCapabilities", map(sessionCaps))
+  agentCaps.set("loadSession", jsonvalue.flag(true))
+  agentCaps.set("promptCapabilities", jsonvalue.map(prompt))
+  agentCaps.set("mcpCapabilities", jsonvalue.map(mcp))
+  agentCaps.set("sessionCapabilities", jsonvalue.map(sessionCaps))
   let info: Map<string, json.Value> = new Map()
   info.set("name", jsonvalue.text("mercury"))
   info.set("title", jsonvalue.text("Mercury"))
   info.set("version", jsonvalue.text(product.MERCURY_VERSION))
   let out: Map<string, json.Value> = new Map()
   out.set("protocolVersion", { kind: "int", int: PROTOCOL_VERSION })
-  out.set("agentCapabilities", map(agentCaps))
+  out.set("agentCapabilities", jsonvalue.map(agentCaps))
   out.set("authMethods", acpSignIn.acpAuthMethods(auth))
-  out.set("agentInfo", map(info))
-  return map(out)
+  out.set("agentInfo", jsonvalue.map(info))
+  return jsonvalue.map(out)
 }
 
 function requireSignIn() uses files, shell, secrets, network, clock, random, screen fails acpConnection.RequestError {
@@ -133,7 +125,7 @@ function adoptLater(sessionId: string, childKey: string, fresh: bool): int uses 
 
 function sessionNew(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails acpConnection.RequestError {
   requireSignIn()
-  const sessionId = oauthLifecycle.uuid(random.bytes(16))
+  const sessionId = uuid.formatted(random.bytes(16))
   attach.attachSession(sessionId, wirecore.text(params, "cwd"), "", "", modes.rememberedOffer(), wirecore.at(params, "mcpServers"))
   settleModelOffer(sessionId, true)
   const s = state.sessionOf(sessionId)
@@ -141,7 +133,7 @@ function sessionNew(params: json.Value): json.Value uses files, shell, screen, n
   out.set("sessionId", jsonvalue.text(sessionId))
   out.set("modes", modes.modesFor("default"))
   out.set("configOptions", modes.configOptionsFor("default", s == null ? null : s.offer))
-  return map(out)
+  return jsonvalue.map(out)
 }
 
 function internal(message: string): acpConnection.RequestError {
@@ -152,7 +144,7 @@ function loaded(modeId: string, offer: childSession.ModelOffer | null): json.Val
   let out: Map<string, json.Value> = new Map()
   out.set("modes", modes.modesFor(modeId))
   out.set("configOptions", modes.configOptionsFor(modeId, offer))
-  return map(out)
+  return jsonvalue.map(out)
 }
 
 function sessionLoad(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails acpConnection.RequestError {
@@ -164,11 +156,11 @@ function sessionLoad(params: json.Value): json.Value uses files, shell, screen, 
     return loaded(attached.modeId, attached.offer)
   }
   const dir = sessionStoragePortable.getProjectDir(cwd) ?? ""
-  const transcriptPath = paths.join(filesPath.style(), dir, `${requested}.jsonl`)
+  const transcriptPath: transcriptsPaths.Record = paths.join(filesPath.style(), dir, `${requested}.jsonl`)
   const savedMode = modes.readSavedMode(cwd, requested)
-  let transcript: string | null = null
+  let transcript: replay.Loaded | null = null
   try {
-    transcript = files.read(transcriptPath)
+    transcript = replay.loadTranscript(transcriptPath)
   } catch (e: files.Denied) {
     fail internal(`session '${requested}' cannot be loaded: cannot open the record ${transcriptPath}: permission denied`)
   } catch (e: files.NotFound) {
@@ -176,28 +168,17 @@ function sessionLoad(params: json.Value): json.Value uses files, shell, screen, 
   if (transcript == null && savedMode == null) {
     fail internal(`unknown session '${requested}' — no transcript or saved mode exists for it here`)
   }
-  const read = replay.loadTranscript(transcript ?? "")
   if (state.closedTransport()) {
     fail internal("the ACP connection closed during session/load")
   }
-  let modeId = savedMode
-  if (modeId == null) {
-    for (const row of read.rows) {
-      const mode = row.get("permissionMode")
-      if (rowGraph.typeOf(row) != "user" || entryCodec.yes(row.get("isSidechain") ?? null) || entryCodec.yes(row.get("isMeta") ?? null) || mode == null || mode.kind != "string") {
-        continue
-      }
-      modeId = mode.string
-    }
-  }
-  let chosen = modeId ?? "default"
+  let chosen = savedMode ?? transcript?.mode ?? "default"
   if (!modes.permissionModesOffered().some(mode => mode.id == chosen) || (chosen == "flow" && !permissionSetup.isFlowGateEnabled()) || chosen == "sovereign") {
     screen.error(`[acp] saved permission mode '${chosen}' is not resumed here — resuming in the default mode`)
     chosen = "default"
   }
   const s = attach.attachSession(requested, cwd, transcript != null ? requested : "", chosen, modes.rememberedOffer(), wirecore.at(params, "mcpServers"))
   settleModelOffer(requested, false)
-  for (const update of replay.replayUpdatesOf(replay.withoutRetractedReplies(read.line))) {
+  for (const update of replay.replayUpdatesOf(replay.withoutRetractedReplies(transcript?.line ?? []))) {
     attach.sessionUpdate(requested, update)
   }
   const held = state.sessionOf(requested)
@@ -248,7 +229,7 @@ function sessionPrompt(params: json.Value): json.Value uses files, shell, screen
       }
       let out: Map<string, json.Value> = new Map()
       out.set("stopReason", jsonvalue.text(verdict.stopReason))
-      return map(out)
+      return jsonvalue.map(out)
     }
     if (state.closedTransport()) {
       fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details("ACP connection closed") }
@@ -270,7 +251,7 @@ function sessionSetMode(params: json.Value): json.Value uses files, shell, scree
     fail acpConnection.RequestError { code: -32602, message: `unknown mode '${modeId}' — modes: ${ids.join(", ")}`, data: null }
   }
   modes.setSessionMode(sessionId, modeId)
-  return map(new Map())
+  return jsonvalue.map(new Map())
 }
 
 function valueWords(value: json.Value): string {
@@ -300,7 +281,7 @@ function sessionSetConfigOption(params: json.Value): json.Value uses files, shel
     const after = state.sessionOf(sessionId)
     let out: Map<string, json.Value> = new Map()
     out.set("configOptions", modes.configOptionsFor(s.modeId, after == null ? offer : after.offer))
-    return map(out)
+    return jsonvalue.map(out)
   }
   if (configId != "permission-mode") {
     fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details(`unknown config option '${configId}' — options: ${modes.configOptionIds(s.modeId, offer)}`) }
@@ -312,7 +293,7 @@ function sessionSetConfigOption(params: json.Value): json.Value uses files, shel
   modes.setSessionMode(sessionId, value.string)
   let out: Map<string, json.Value> = new Map()
   out.set("configOptions", modes.configOptionsFor(value.string, offer))
-  return map(out)
+  return jsonvalue.map(out)
 }
 
 function sessionList(params: json.Value): json.Value uses files, shell, clock fails acpConnection.RequestError {
@@ -339,14 +320,14 @@ function sessionList(params: json.Value): json.Value uses files, shell, clock fa
     if (title != null) {
       row.set("title", jsonvalue.text(title))
     }
-    sessions.push(map(row))
+    sessions.push(jsonvalue.map(row))
   }
   let result: Map<string, json.Value> = new Map()
   result.set("sessions", sessions)
   if (all.length > cursor + limit) {
     result.set("nextCursor", jsonvalue.text(`${cursor + limit}`))
   }
-  return map(result)
+  return jsonvalue.map(result)
 }
 
 function sessionClose(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
@@ -362,7 +343,7 @@ function sessionClose(params: json.Value): json.Value uses files, shell, screen,
     childSession.forget(s.childKey)
     state.drop(s.id)
   }
-  return map(new Map())
+  return jsonvalue.map(new Map())
 }
 
 function sessionCancel(params: json.Value) uses files, shell, screen, network, clock, random, secrets {

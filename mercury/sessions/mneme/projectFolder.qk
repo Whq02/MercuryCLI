@@ -1,0 +1,274 @@
+type Here = { number: string, store: string, seen: int }
+
+type Bring = { store: string, since: int, ofPath: bool }
+
+type Mark = { at: string, away: int, number: string, first: string, remote: string, was: string[], from: string, before: string[], bring: Bring[], untold: bool, here: Here | null }
+
+type Store = { name: string, mark: Mark }
+
+type Left = { name: string, mark: Mark, says: repositorySigns.Verdict, away: bool }
+
+type Choice = { projects: string, dir: string, number: string, path: string, store: string, from: string, before: string[], bring: Bring[], keepsSigns: bool, writes: "nothing" | "news" | "all" }
+
+const FOLDER_FILE = "folder.json"
+const MOST_NUMBERS = 8
+const KEPT_FILES = ["current.jsonl", "library.json", "pins.json"]
+const BLANK: Mark = { at: "", away: 0, number: "", first: "", remote: "", was: [], from: "", before: [], bring: [], untold: false, here: null }
+
+let held: Choice | null = null
+
+door function heldFor(projects: string, dir: string, number: string): Choice | null {
+  const had = held
+  return had != null && had.projects == projects && had.dir == dir && (number == "" || number == had.number) ? had : null
+}
+
+door function hold(choice: Choice): Choice {
+  held = choice
+  return choice
+}
+
+function numberOf(dir: string): string uses files {
+  const facts = files.stat(dir) catch {
+    return ""
+  }
+  return facts.kind != "folder" || facts.inode == 0 || facts.created == 0 ? "" : `${facts.inode}:${facts.created}`
+}
+
+function markIn(parsed: json.Value): Mark {
+  const here = wirecore.at(parsed, "here")
+  return {
+    at: wirecore.text(parsed, "at"),
+    away: jsonvalue.intOf(wirecore.at(parsed, "away")) ?? 0,
+    number: wirecore.text(parsed, "number"),
+    first: wirecore.text(parsed, "first"),
+    remote: wirecore.text(parsed, "remote"),
+    was: wirecore.list(parsed, "was").map(each => entryCodec.str(each)),
+    from: wirecore.text(parsed, "from"),
+    before: wirecore.list(parsed, "before").map(each => entryCodec.str(each)),
+    bring: wirecore.list(parsed, "bring").map(each => ({ store: wirecore.text(each, "store"), since: jsonvalue.intOf(wirecore.at(each, "since")) ?? 0, ofPath: jsonvalue.isTrue(wirecore.at(each, "ofPath")) })),
+    untold: jsonvalue.isTrue(wirecore.at(parsed, "untold")),
+    here: here == null ? null : { number: wirecore.text(here, "number"), store: wirecore.text(here, "store"), seen: jsonvalue.intOf(wirecore.at(here, "seen")) ?? 0 }
+  }
+}
+
+function markOf(projects: string, store: string): Mark | null uses files {
+  const text = files.read(paths.join(filesPath.style(), filesPath.join(projects, store), FOLDER_FILE)) catch {
+    return null
+  }
+  const parsed = json.parse(text) catch {
+    return null
+  }
+  return markIn(parsed)
+}
+
+function isBare(value: json.Value): bool {
+  return value == null || (value.kind == "string" && value == "") || (value.kind == "list" && value.list.length == 0) || (value.kind == "bool" && !value.bool) || (value.kind == "int" && value == 0)
+}
+
+function marked(projects: string, store: string, dir: string, change: (mark: Mark) => Mark) uses files {
+  const folder = filesPath.join(projects, store)
+  ledger.ensured(folder)
+  try {
+    files.update(paths.join(filesPath.style(), folder, FOLDER_FILE), text => {
+      const parsed = json.parse(text ?? "{}") catch {
+        return null
+      }
+      let row: Map<string, json.Value> = jsonvalue.fieldsOf(parsed) ?? new Map()
+      if (!row.has("dir")) {
+        row.set("schema", 1)
+        row.set("dir", dir)
+      }
+      for (const [key, value] of jsonvalue.fieldsOf(wirecore.parse(json.stringify(change(markIn(parsed))))) ?? new Map()) {
+        if (isBare(value)) {
+          row.delete(key)
+        } else {
+          row.set(key, value)
+        }
+      }
+      const next = `${json.stringify(jsonvalue.map(row))}\n`
+      return next == text ? null : next
+    })
+  } catch (e: files.NotFound | files.Denied) {
+    return
+  }
+}
+
+type Owner = { stamp: string, numbers: string[], signed: bool }
+
+function stores(projects: string, number: string, repository: bool): Store[] uses files {
+  let out: Store[] = []
+  let publishing = true
+  for (const group of projectLookups.groups(projects, "memory")) {
+    let known: Map<string, Owner> = new Map()
+    projectLookups.read(group, known)
+    let next: Map<string, Owner> = new Map()
+    for (const name of group.names) {
+      const prior = known.get(name)
+      const stamp = fileStamp.at(paths.join(filesPath.style(), filesPath.join(projects, name), FOLDER_FILE))
+      if (prior != null && stamp != "" && prior.stamp == stamp && !prior.numbers.includes(number) && !(repository && prior.signed)) {
+        next.set(name, prior)
+        continue
+      }
+      const mark = markOf(projects, name)
+      if (mark == null || mark.number == "") {
+        continue
+      }
+      if (stamp != "") {
+        next.set(name, { stamp, numbers: [mark.number, ...mark.was], signed: mark.first != "" || mark.remote != "" })
+      }
+      out.push({ name, mark })
+    }
+    publishing = publishing && projectLookups.save(group, known, next)
+  }
+  return out.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+}
+
+function signsOf(mark: Mark): repositorySigns.Signs {
+  return { first: mark.first, remote: mark.remote }
+}
+
+function stands(mark: Mark): bool uses files, shell {
+  if (!folders.folder(mark.at)) {
+    return false
+  }
+  return numberOf(mark.at) == mark.number || repositorySigns.verdict(signsOf(mark), repositorySigns.look(mark.at, [signsOf(mark)])) != "other"
+}
+
+function libraryOf(projects: string, store: string): string uses files {
+  const style = filesPath.style()
+  return paths.join(style, paths.join(style, filesPath.join(projects, store), "memory"), "library")
+}
+
+function changedAt(projects: string, store: string): int uses files {
+  const library = libraryOf(projects, store)
+  let newest = 0
+  for (const name of KEPT_FILES) {
+    const facts = files.stat(paths.join(filesPath.style(), library, name)) catch {
+      continue
+    }
+    newest = max(newest, facts.modified / 1000000)
+  }
+  return newest
+}
+
+function sameFolder(one: string, other: string): bool uses files {
+  return one == other || directoryIdentity.directoryIdentity(one).key == directoryIdentity.directoryIdentity(other).key
+}
+
+function isAway(mark: Mark, dir: string): bool uses files, shell {
+  return mark.number != "" && !sameFolder(mark.at, dir) && stands(mark)
+}
+
+function storeAt(projects: string, dir: string, path: string): string uses files {
+  const here = markOf(projects, path)?.here
+  return here != null && here.number == numberOf(dir) ? here.store : path
+}
+
+function choose(projects: string, dir: string, path: string): Choice uses files, shell {
+  const number = numberOf(dir)
+  const mark = markOf(projects, path)
+  const here = mark?.here
+  const plain: Choice = { projects, dir, number, path, store: path, from: "", before: [], bring: mark?.bring ?? [], keepsSigns: true, writes: "nothing" }
+  if (number == "" || (mark != null && mark.number == number && mark.at == dir)) {
+    return plain
+  }
+  const own = here != null && here.number == number ? markOf(projects, here.store) : null
+  if (here != null && own != null && own.number == number) {
+    const came: Bring[] = changedAt(projects, path) > here.seen ? [{ store: path, since: here.seen, ofPath: (mark ?? BLANK).away > 0 }] : []
+    return { ...plain, store: here.store, bring: [...own.bring, ...came], writes: came.length == 0 && own.at == dir ? "nothing" : "news" }
+  }
+  return searched(plain, here?.store ?? path)
+}
+
+function searched(plain: Choice, latest: string): Choice uses files, shell {
+  const { projects, dir, number, path } = plain
+  const repository = repositorySigns.isRepository(dir)
+  const all = stores(projects, number, repository)
+  const marks = [...new Set([latest, path])].map(name => ({ name, mark: markOf(projects, name) ?? BLANK })).filter(each => each.mark.number != "" || changedAt(projects, each.name) > 0)
+  const names = marks.map(each => each.name)
+  const now = repositorySigns.look(dir, marks.map(each => signsOf(each.mark)))
+  const left: Left[] = marks.map(each => ({ name: each.name, mark: each.mark, says: repositorySigns.verdict(signsOf(each.mark), now), away: isAway(each.mark, dir) }))
+  const mine = all.find(each => each.mark.number == number && (numberOf(each.mark.at) != number || sameFolder(each.mark.at, dir)))
+  const kept = left.find(each => each.says == "same") ?? left.find(each => each.says == "unknown")
+  const former = all.find(each => each.mark.was.includes(number))
+  let choice: Choice = { ...plain, store: names.includes(path) ? `${path}-${sessionStoragePortable.shortProjectHash(number)}` : path, bring: [], writes: "all" }
+  const known = mine ?? former
+  if (known != null) {
+    const from = sameFolder(known.mark.at, dir) || changedAt(projects, known.name) == 0 ? "" : known.mark.at
+    const taken = mine == null && isAway(known.mark, dir)
+    choice = taken ? { ...choice, from, bring: [{ store: known.name, since: 0, ofPath: false }] } : { ...choice, store: known.name, from, bring: known.mark.bring }
+  } else if (kept != null) {
+    choice = kept.away ? { ...choice, bring: [{ store: kept.name, since: 0, ofPath: false }] } : { ...choice, store: kept.name, bring: kept.mark.bring, keepsSigns: kept.says == "same" }
+  } else {
+    const twin = repository ? twinOf(projects, dir, all.filter(each => !names.includes(each.name))) : null
+    choice = twin == null ? choice : { ...choice, store: twin.name, from: twin.mark.at, bring: twin.mark.bring }
+  }
+  for (const each of left) {
+    const changed = changedAt(projects, each.name)
+    if (each.name == choice.store || changed == 0 || choice.bring.some(one => one.store == each.name)) {
+      continue
+    }
+    if (each.away) {
+      const since = max(each.mark.away, each.mark.here?.seen ?? 0)
+      if (each.name == path && changed > since) {
+        choice.bring.push({ store: path, since, ofPath: true })
+      }
+    } else if (each.says == "same" || each.mark.number == "") {
+      choice.bring.push({ store: each.name, since: 0, ofPath: false })
+    } else {
+      choice.before.push(each.name)
+    }
+  }
+  return choice
+}
+
+function twinOf(projects: string, dir: string, others: Store[]): Store | null uses files, shell {
+  const now = repositorySigns.look(dir, others.map(each => signsOf(each.mark)))
+  const gone = others.filter(each => repositorySigns.verdict(signsOf(each.mark), now) == "same" && !stands(each.mark)).map(each => ({ each, at: changedAt(projects, each.name) }))
+  return gone.sorted((a, b) => b.at - a.at).at(0)?.each
+}
+
+function settle(choice: Choice): Choice uses files {
+  if (choice.writes == "nothing") {
+    return choice
+  }
+  const { projects, dir, number, path, store } = choice
+  if (store == path && gitRoot.kindOf(projects, path) == "") {
+    return choice
+  }
+  const remote = repositorySigns.remoteOf(dir)
+  const seen = changedAt(projects, path)
+  const left = store == path ? 0 : max(1, changedAt(projects, store))
+  marked(projects, store, dir, mark => {
+    if (mark.number == number && (mark.at == dir || choice.writes == "news")) {
+      return choice.writes == "news" ? { ...mark, at: dir, away: mark.away == 0 ? left : mark.away, bring: choice.bring } : mark
+    }
+    const signs: repositorySigns.Signs = choice.keepsSigns ? signsOf(mark) : { first: "", remote: "" }
+    return {
+      ...mark,
+      at: dir,
+      away: store == path || mark.away == 0 ? left : mark.away,
+      number,
+      first: signs.first,
+      remote: signs.remote == "" ? remote : signs.remote,
+      was: mark.number == "" || mark.number == number ? mark.was : [mark.number, ...mark.was].slice(0, MOST_NUMBERS),
+      from: choice.from == "" ? mark.from : choice.from,
+      before: [...new Set([...mark.before, ...choice.before])],
+      bring: choice.bring,
+      untold: mark.untold || choice.from != "" || choice.before.length > 0
+    }
+  })
+  if (store != path) {
+    marked(projects, path, dir, mark => ({ ...mark, here: { number, store, seen } }))
+  }
+  return { ...choice, writes: "nothing" }
+}
+
+function signed(choice: Choice) uses files, shell {
+  const mark = markOf(choice.projects, choice.store)
+  if (mark == null || mark.number != choice.number || mark.first != "") {
+    return
+  }
+  const signs = repositorySigns.signsOf(choice.dir)
+  marked(choice.projects, choice.store, choice.dir, was => was.number == choice.number ? { ...was, first: signs.first, remote: signs.remote } : was)
+}

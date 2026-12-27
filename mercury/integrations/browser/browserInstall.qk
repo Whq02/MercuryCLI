@@ -2,9 +2,7 @@ type InstallPlan = { buildId: string, cacheDir: string, pinned: bool, downloadBy
 
 type InstallResult = { buildId: string, executablePath: string, sizeBytes: int }
 
-type PersistedPlan = { buildId: string, plannedAt: int, expired: bool }
-
-type Planned = { buildId: string, plannedAt: int }
+type PersistedPlan = { buildId: string, expired: bool }
 
 const STABLE_BUILD_DEADLINE_MS = 12000
 const INSTALL_PLAN_TTL_MS = 600000
@@ -93,7 +91,7 @@ function installPlanLines(plan: InstallPlan): string[] {
 function stableBuildId(): string uses network fails failures.Failed {
   let answer: network.Response = { status: 0, headers: {}, body: "" }
   try {
-    answer = network.request({ method: "GET", url: VERSIONS_URL, timeoutMs: STABLE_BUILD_DEADLINE_MS })
+    answer = network.request({ method: "GET", url: VERSIONS_URL, wholeMs: STABLE_BUILD_DEADLINE_MS })
   } catch (e: network.TimedOut) {
     fail failures.Failed { message: browserDriverText.stableDeadline(STABLE_BUILD_DEADLINE_MS) }
   } catch (e: network.Unreachable | network.Closed | network.Untrusted) {
@@ -105,11 +103,11 @@ function stableBuildId(): string uses network fails failures.Failed {
   const data = json.parse(answer.body) catch {
     fail failures.Failed { message: browserDriverText.versionsUnreadable(VERSIONS_URL) }
   }
-  const channels = cdp.field(data, "channels")
+  const channels = wirecore.at(data, "channels")
   if (channels != null && channels.kind == "map") {
     for (const key of channels.map.keys()) {
       if (key.toLowerCase() == "stable") {
-        const version = cdp.text(channels.map.get(key), "version")
+        const version = wirecore.text(channels.map.get(key), "version")
         if (version != "") {
           return version
         }
@@ -121,7 +119,7 @@ function stableBuildId(): string uses network fails failures.Failed {
 
 function probeDownloadBytes(platform: string, buildId: string): int uses network {
   try {
-    const head = network.request({ method: "HEAD", url: downloadUrl(platform, buildId), timeoutMs: 6000 })
+    const head = network.request({ method: "HEAD", url: downloadUrl(platform, buildId), wholeMs: 6000 })
     const length = parseInt(head.headers.get("content-length") ?? "") ?? 0
     return head.status >= 200 && head.status <= 299 && length > 0 ? length : -1
   } catch (e: network.TimedOut | network.Unreachable | network.Closed | network.Untrusted) {
@@ -144,12 +142,12 @@ function planBrowserInstall(pinnedBuildId: string | null): InstallPlan uses file
 }
 
 function installPlanPath(): string uses files, shell {
-  return `${browserResolver.browserPlanDir()}${browserResolver.separator()}.install-plan.json`
+  return `${browserResolver.browserCacheDir()}${browserResolver.separator()}.install-plan.json`
 }
 
 function persistInstallPlan(buildId: string) uses files, shell, clock fails files.NotFound | files.Denied {
-  folders.make(browserResolver.browserPlanDir()) catch {}
-  files.write(installPlanPath(), `{"buildId":${cdp.quote(buildId)},"plannedAt":${clock.now()}}`)
+  folders.make(browserResolver.browserCacheDir()) catch {}
+  files.write(installPlanPath(), `{"buildId":${wirecore.quote(buildId)},"plannedAt":${clock.now()}}`)
 }
 
 function readPersistedInstallPlan(): PersistedPlan | null uses files, shell, clock {
@@ -159,13 +157,13 @@ function readPersistedInstallPlan(): PersistedPlan | null uses files, shell, clo
   const raw = json.parse(text) catch {
     return null
   }
-  const buildId = cdp.field(raw, "buildId")
-  const plannedAt = cdp.field(raw, "plannedAt")
+  const buildId = wirecore.at(raw, "buildId")
+  const plannedAt = wirecore.at(raw, "plannedAt")
   if (buildId == null || buildId.kind != "string" || plannedAt == null || plannedAt.kind != "int" && plannedAt.kind != "decimal") {
     return null
   }
   const at = cdp.whole(raw, "plannedAt")
-  return { buildId: buildId.string, plannedAt: at, expired: !stampOrder.fresh(at, INSTALL_PLAN_TTL_MS, clock.now()) }
+  return { buildId: buildId.string, expired: !stampOrder.fresh(at, INSTALL_PLAN_TTL_MS, clock.now()) }
 }
 
 function clearPersistedInstallPlan() uses files, shell {
@@ -183,7 +181,7 @@ function removeIfEmptyDir(dir: string) uses files {
 
 function download(url: string, archivePath: string) uses files, network fails failures.Failed {
   try {
-    const got = network.download(url, archivePath, pinnedDownload.PINNED_DOWNLOAD_DEADLINE_MS, 0xffffffff)
+    const got = network.download({ method: "GET", url }, archivePath, 0xffffffff)
     if (got.status != 200 || !got.whole) {
       fail failures.Failed { message: browserDriverText.downloadStatus(got.status, url) }
     }
@@ -266,6 +264,7 @@ function installManagedBrowser(buildId: string): InstallResult uses files, shell
     removeIfEmptyDir(buildDir)
     fail e
   }
+  browserLibraries.bring(executablePath)
   let sizeBytes = -1
   for (const m of browserResolver.listManagedBrowsers()) {
     if (m.buildId == buildId) {

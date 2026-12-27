@@ -13,8 +13,6 @@ const SWAY_TICK_MS = 700
 const SLEEP_SWAY_TICK_MS = 2100
 const SLEEP_TICK_MS = 900
 
-const ZERO_SWAY_ANCHOR: SwayAnchor = { phase: 0, at: 0 }
-
 let idleOn = true
 
 door function noteIdle(on: bool) {

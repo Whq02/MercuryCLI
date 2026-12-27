@@ -4,11 +4,11 @@ type CaptureResolution = { state: "ok", detail: string } | { state: "none", note
 
 type CaptureStreamErrors = { transient: int, lastTransient: string | null, fatal: string | null }
 
-type CaptureResult = { durationMs: int, silent: bool, autoStopped: bool, streamErrors: CaptureStreamErrors }
+type CaptureResult = { durationMs: int, silent: bool, streamErrors: CaptureStreamErrors }
 
 type CaptureHandle = { id: int, startedAt: int }
 
-type Recording = { began: clock.Awake, bytes: int, silent: bool, stderr: string, ending: "record" | "finish" | "cancel", ended: bool, waiter: int, autoStopped: bool }
+type Recording = { began: clock.Awake, bytes: int, silent: bool, stderr: string, ending: "record" | "finish" | "cancel", ended: bool, waiter: int }
 
 const CAPTURE_BOUND_MS = 300000
 
@@ -41,14 +41,14 @@ function microphonePermissionHint(): string uses files {
 
 function openFault(said: string): string uses files {
   if (files.system() == "linux" && said.includes("libasound")) {
-    return "voice needs the package libasound2 (Debian, Ubuntu) or alsa-lib (Fedora): install it, then type /voice again"
+    return "voice needs the package libasound2t64 (Ubuntu 24.04 and later, Debian 13 and later), libasound2 (earlier Ubuntu and Debian) or alsa-lib (Fedora): install it, then type /voice again"
   }
   return `the microphone could not be opened (${said}) \u{2014} ${microphonePermissionHint()}`
 }
 
 door function opened(): int {
   started += 1
-  recordings.set(started, { began: clock.awake(), bytes: 0, silent: true, stderr: "", ending: "record", ended: false, waiter: 0, autoStopped: false })
+  recordings.set(started, { began: clock.awake(), bytes: 0, silent: true, stderr: "", ending: "record", ended: false, waiter: 0 })
   return started
 }
 
@@ -63,7 +63,7 @@ door function heard(id: int, stdout: string, stderr: string) {
   }
   if (stderr != "") {
     const tail = r.stderr + stderr
-    r.stderr = tail.slice(Math.max(0, tail.length - 2000))
+    r.stderr = tail.slice(utf8.start(tail, tail.length - 2000))
   }
   recordings.set(id, r)
 }
@@ -111,7 +111,6 @@ door function boundPassed(id: int): bool {
   if (r == null || r.ending != "record" || clock.awake() - r.began < CAPTURE_BOUND_MS) {
     return false
   }
-  r.autoStopped = true
   recordings.set(id, r)
   return true
 }
@@ -226,7 +225,7 @@ function stop(handle: CaptureHandle): CaptureResult uses files, clock fails Capt
     const last = said == "" ? "" : ` (${said.split("\n").at(-1) ?? ""})`
     fail CaptureError { message: `vendored produced no audio${last} \u{2014} ${microphonePermissionHint()}` }
   }
-  return { durationMs: wav.durationForBytes(r.bytes, 16000, 1), silent: r.silent, autoStopped: r.autoStopped, streamErrors: errors }
+  return { durationMs: wav.durationForBytes(r.bytes, 16000, 1), silent: r.silent, streamErrors: errors }
 }
 
 function cancel(handle: CaptureHandle) {

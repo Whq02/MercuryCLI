@@ -18,7 +18,7 @@ function sampleAt(stops: int[], num: int, den: int): int {
     return exact
   }
   const share: float = rest
-  return mercuryTokens.mixAt(stops[i], stops[i + 1], share / den)
+  return color.mixed(stops[i], stops[i + 1], share / den)
 }
 
 function rampSegments(text: string, stops: int[], offsetCells: int, totalCells: int): RampSegment[] {

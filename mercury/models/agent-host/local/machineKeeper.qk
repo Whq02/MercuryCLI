@@ -16,8 +16,9 @@ const GLANCE_MS = 50
 
 let owned: Map<string, int> = new Map()
 
-function holdOf(lease: string, holder: "keeper" | "owner"): string uses files, shell {
-  return hostStore.joined(hostStore.joined(hostStore.hostDirectory(), "runners"), `${lease}.${holder}`)
+function holdOf(lease: string, holder: "keeper" | "owner" | "detached"): string uses files, shell {
+  const host = filesPath.join(hostStore.hostHome(), "host")
+  return filesPath.join(filesPath.join(host, "runners"), `${lease}.${holder}`)
 }
 
 function stateOf(lease: string, holder: "keeper" | "owner"): "held" | "free" | "unknown" uses files, shell {
@@ -35,6 +36,18 @@ function stands(lease: string): bool uses files, shell {
   return stateOf(lease, "keeper") == "held"
 }
 
+door function watching(lease: string): bool uses files, shell {
+  return owned.has(lease) || stands(lease)
+}
+
+function leaveRunning(lease: string) uses files, shell {
+  if (!folders.exists(holdOf(lease, "owner")) && !folders.exists(holdOf(lease, "keeper"))) {
+    return
+  }
+  files.writeNew(holdOf(lease, "detached"), "", 0o600) catch {
+  }
+}
+
 door function own(lease: string): bool uses files, shell {
   if (owned.has(lease)) {
     return true
@@ -46,6 +59,14 @@ door function own(lease: string): bool uses files, shell {
   return true
 }
 
+door function owns(lease: string): bool {
+  return owned.has(lease)
+}
+
+function openerGone(lease: string): bool uses files, shell {
+  return runnerLease.live(lease) == null && (owns(lease) || stateOf(lease, "owner") == "free")
+}
+
 door function letGo(lease: string) uses files, shell {
   const hold = owned.get(lease)
   if (hold == null) {
@@ -55,24 +76,52 @@ door function letGo(lease: string) uses files, shell {
   owned.delete(lease)
 }
 
-function watch(lease: string): string uses files, shell, clock {
-  if (!own(lease)) {
-    return refused(`${holdOf(lease, "owner")} could not be locked`)
-  }
+function log(): string uses files, shell {
+  return filesPath.join(hostStore.hostDirectory(), "keeper.log")
+}
+
+function launch(lease: string, ageMs: int) uses files, shell fails shell.NotStarted {
   const env = profileCarry.childPin()
   let whole = subprocessEnv.subprocessEnv("own", false)
   for (const [name, value] of env) {
     whole.set(name, value)
   }
-  const log = hostStore.joined(hostStore.hostDirectory(), "keeper.log")
-  const started = catch shell.detach([shell.program(), KEEPER_FLAG, lease, `${runnerLease.ageMs(lease)}`], { cwd: hostStore.hostDirectory(), append: log, env: whole, secrets: true })
-  if (!started.ok) {
-    return refused(`code ${started.failure.code}`)
+  shell.detach([shell.program(), KEEPER_FLAG, lease, `${ageMs}`], { cwd: hostStore.hostDirectory(), append: log(), env: whole, secrets: true })
+}
+
+function standAgain() uses files, shell, clock {
+  const list = runnerLease.listRunnerRecords() catch {
+    return
+  }
+  for (const record of list.records) {
+    const ageMs = max(0, clock.now() - dates.parse(record.startedAt)) catch {
+      continue
+    }
+    const over = ageMs >= runnerLease.lifeMs(record.startedAt, record.expiresAt)
+    if (record.vendor == "box" || record.status == "released" || (over && record.vendor == "modal") || stands(record.id)) {
+      continue
+    }
+    launch(record.id, ageMs) catch {
+      continue
+    }
+  }
+}
+
+function watch(lease: string, waitForKeeper: bool = true): string uses files, shell, clock {
+  if (!own(lease)) {
+    return refused(`${holdOf(lease, "owner")} could not be locked`)
+  }
+  launch(lease, runnerLease.ageMs(lease)) catch (e: shell.NotStarted) {
+    letGo(lease)
+    return refused(`code ${e.code}`)
+  }
+  if (!waitForKeeper) {
+    return ""
   }
   const from = clock.mark()
   while (!stands(lease)) {
     if (clock.mark() - from >= STANDS_WITHIN_MS) {
-      return refused(`${log} tells more`)
+      return refused(`${log()} tells more`)
     }
     clock.sleep(GLANCE_MS)
   }
@@ -97,7 +146,7 @@ function held(lease: string): int | null uses files, shell, clock {
   return null
 }
 
-function runKeeper(argv: string[]): int uses files, shell, network, clock, random, secrets {
+function runKeeper(argv: string[]): int uses files, shell, network, clock, random, secrets, screen {
   const began = clock.mark() - (int(argv.at(2) ?? "") ?? 0)
   const lease = argv.at(1) ?? ""
   const hold = held(lease)
@@ -107,35 +156,114 @@ function runKeeper(argv: string[]): int uses files, shell, network, clock, rando
   try {
     return keep(lease, began)
   } finally {
+    letGo(lease)
     files.unlock(hold)
     files.remove(holdOf(lease, "keeper")) catch {
     }
     files.remove(holdOf(lease, "owner")) catch {
     }
+    files.remove(holdOf(lease, "detached")) catch {
+    }
   }
 }
 
-function keep(lease: string, began: clock.Mark): int uses files, shell, network, clock, random, secrets {
+function abandon(record: runnerLease.RunnerRecord, until: clock.Mark) uses files, shell, network, clock, random, secrets, screen {
+  const lease = record.id
+  const path = runnerFollow.followerLockPath(lease)
+  const owner = hash.hexOf(random.bytes(16))
+  if (!pidLock.acquirePidLock(path, owner, "assume-dead").held) {
+    return
+  }
+  try {
+    if (folders.exists(holdOf(lease, "detached"))) {
+      return
+    }
+    if (record.kind == "agent") {
+      cloudAgent.recoverCommits(record, until)
+    }
+    runnerLease.releaseRecord(record, "cancelled") catch {
+      return
+    }
+    if (record.kind == "agent") {
+      cloudAgent.forgetCloudAgent(lease)
+    } else {
+      cloudCi.forgetCloudCi(lease)
+    }
+  } finally {
+    pidLock.releasePidLock(path, owner)
+  }
+}
+
+function profileState(home: string): "present" | "away" | "removed" uses files {
+  try {
+    files.stat(home)
+    return "present"
+  } catch (e: files.Denied) {
+    return "away"
+  } catch (e: files.NotFound) {
+    const originalProfile = files.list("..") catch {
+      return "away"
+    }
+    return originalProfile.length == 0 ? "removed" : "away"
+  }
+}
+
+function keep(lease: string, began: clock.Mark): int uses files, shell, network, clock, random, secrets, screen {
   let goneAt: clock.Mark | null = null
   let endFrom: clock.Mark | null = null
   let triedAt: clock.Mark | null = null
+  let known: runnerLease.RunnerRecord | null = null
+  const firstLook = clock.mark()
+  const home = hostStore.hostHome()
   while (true) {
-    const record = runnerLease.readRunnerRecord(lease) catch {
-      return 0
+    const state = profileState(home)
+    if (state == "removed") {
+      return 1
+    }
+    if (state == "away") {
+      clock.sleep(LOOK_EVERY_MS)
+      continue
+    }
+    const read = catch runnerLease.readRunnerRecord(lease)
+    if (read.ok) {
+      known = read.value
+    }
+    const record = known
+    if (record == null) {
+      if (clock.mark() - firstLook >= GIVE_UP_MS) {
+        return 1
+      }
+      clock.sleep(LOOK_EVERY_MS)
+      continue
     }
     if (record.status == "released") {
       return 0
     }
     const now = clock.mark()
-    goneAt = stateOf(lease, "owner") == "free" ? goneAt ?? now : null
-    const orphan = goneAt != null && now - goneAt >= OWNER_GONE_FOR_MS
-    const over = now - began >= runnerLease.lifeMs(record.startedAt, record.expiresAt)
+    goneAt = (owns(lease) || stateOf(lease, "owner") == "free") && !folders.exists(holdOf(lease, "detached")) ? goneAt ?? now : null
+    const orphan = goneAt != null && now - goneAt >= OWNER_GONE_FOR_MS && own(lease)
+    const end = began + runnerLease.lifeMs(record.startedAt, record.expiresAt)
+    const over = now >= end
     if (over || orphan || record.status == "unconfirmed") {
       const since = endFrom ?? now
       endFrom = since
       if (triedAt == null || now - triedAt >= AGAIN_EVERY_MS) {
         triedAt = now
-        runnerLease.releaseRunnerRecord(lease, orphan ? "cancelled" : over ? "deadline" : "completed") catch {
+        if (goneAt != null && record.status == "running" && record.kind != "machine") {
+          abandon(record, now + min(OWNER_GONE_FOR_MS, end - now))
+        } else {
+          let coming: Job<bool>[] = []
+          for (const seat of goneAt != null && record.status == "running" ? cloudAgent.seatsOn(lease, now + min(LOOK_EVERY_MS, end - now)) : []) {
+            coming.push(spawn cloudAgent.bringHome(seat, clock.mark() + min(OWNER_GONE_FOR_MS, end - now)))
+          }
+          for (const each of coming) {
+            await each
+          }
+          runnerLease.releaseRecord(record, record.status == "unconfirmed" ? "completed" : orphan ? "cancelled" : "deadline") catch {
+          }
+        }
+        if (runnerLease.released(lease)) {
+          return 0
         }
       }
       if (orphan && now - since >= GIVE_UP_MS) {

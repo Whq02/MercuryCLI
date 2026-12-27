@@ -64,12 +64,6 @@ function press(mut p: ChoicePick, key: keys.Key, tokens: mercuryTokens.Tokens): 
   return settled(out.events)
 }
 
-function clicked(mut p: ChoicePick, action: string): Outcome uses files, shell {
-  const out = MercuryModelPicker.clicked(p.props, p.state, action, p.slot)
-  p.state = out.state
-  return settled(out.events)
-}
-
 function drawn(p: ChoicePick, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn uses files, shell {
   return MercuryModelPicker.draw(p.props, p.state, p.slot, tokens)
 }

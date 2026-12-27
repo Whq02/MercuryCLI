@@ -93,7 +93,7 @@ function run(root: string, id: string): resourceContracts.ResourceResult uses fi
   const r = out.run
   const state = stateOf(r.status, r.conclusion)
   let lines = [r.title, state]
-  for (const job of r.jobs) lines.push(`  ${job.name}: ${stateOf(job.status, job.conclusion)}`)
+  for (const job of repoHost.unpassedFirst(r.jobs)) lines.push(`  ${job.name}: ${stateOf(job.status, job.conclusion)}`)
   const url = r.url
   if (url != null && url != "") lines.push(url)
   return resourceContracts.found({ ref: `mercury://repo/run/${r.id}`, kind: "repo", title: `run ${r.id} (${r.workflow})`, summary: `${state} · ${r.title}`, version: r.id, mutable: r.status != "completed", structured: wirecore.parse(json.stringify(r)), text: lines.join("\n") })

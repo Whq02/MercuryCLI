@@ -20,15 +20,20 @@ The answer goes to standard output. Warnings and errors go to standard error. Th
 | A different folder | `mercury --project /path/to/repo run "..."` |
 | A git worktree of its own | `mercury run "..." -w nightly` |
 
-With `-w nightly`, the run works in `.mercury/worktrees/nightly` on the branch `worktree-nightly`. The worktree stays after the run.
+With `-w nightly`, the run works in `.mercury/worktrees/nightly` on the branch `worktree-nightly`. The worktree stays after the run, and the next run with this name uses it again:
 
-Write the prompt before an option that takes a list, for example `--allowed-tools`. If not, the option takes the prompt as a list item, and Mercury says `No prompt reached run`.
+- If the worktree has no commit and no changed file of its own, Mercury first moves it to your current commit.
+- If it has, the run continues with them. Standard error then says how old the worktree is, for example `3 commits behind main, 1 file not committed`.
 
-If the run starts crewmates, it waits for them. A shell command in the background stops when the run ends.
+For a new worktree in each run, add the date to the name: `-w nightly-$(date +%F)`.
+
+Write the prompt before an option that takes more than one value, for example `--allowed-tools`. If not, the option takes the prompt as one of its values, and Mercury says `No prompt reached run`.
+
+The run waits for its crewmates and for its shell commands in the background. When one ends, the model gets the result and continues. The run does not wait for a server, or for a command without an end, for example `tail -f`: they stop when the run ends. If a command runs for more than two minutes, the model decides if the run waits for it.
 
 ## Get JSON from a run
 
-`--format json` prints one JSON object on one line. This is the output of one run. It has line breaks added, and it does not show each field:
+`--format json` prints one JSON object on one line. This is the output of one run. Here it is on many lines, and it does not show each field:
 
 ```json
 {"type":"outcome","schema":1,"turn":1,"status":"completed",
@@ -42,12 +47,13 @@ If the run starts crewmates, it waits for them. A shell command in the backgroun
 | --- | --- |
 | `status` | `completed`, or the reason why the run is not complete. See [the exit codes](#what-the-exit-codes-mean). |
 | `answer` | Last text of the model. Without `--format`, the run prints only this. |
-| `error` | `message` is a sentence and `class` is one word for your program. |
-| `denials` | Each refused tool call: `tool`, `call_id`, `input`. |
+| `error` | `message` is a sentence and `class` is one word for your program. At a limit of the provider, `resets_at` is the time when it ends, in seconds since 1 January 1970. |
+| `denials` | Each tool call that your rules, a hook or a question without an answer refused: `tool`, `call_id`, `input`. |
+| `wards` | Each tool call that [a ward](TRUST.md#a-command-was-refused-by-a-ward) refused, or let through with a warning: `ward`, `tool`, `call_id`, `effect`. If there are none, the field is absent. |
 | `notices` | Warnings. If there are none, the field is absent. |
 | `steps`, `wall_ms` | The number of model replies, and the time in milliseconds. |
 | `usage`, `cost_usd` | The tokens and the cost in US dollars. A Claude subscription has no cost here. |
-| `session_id` | Use this id with `--resume`. |
+| `session_id` | Use this identifier with `--resume`. |
 
 ### Get set fields, not text
 
@@ -66,6 +72,7 @@ The output of this run has `"structured":{"files":["src/sum.ts"]}`. If the model
 | 0 | Complete. This does not tell you that the answer is correct. |
 | 1 | Not complete, or Mercury refused to start the run. |
 | 2 | Incorrect command line. Mercury sent nothing to a model. |
+| 75 | The provider refused the run at [a limit of your account](#a-run-reaches-a-limit-of-your-account). Run it again later. |
 | 130, 143, 129 | Stopped by a signal: `SIGINT` (`ctrl+c`), `SIGTERM`, `SIGHUP`. On Windows, `Ctrl+Break` gives 149. |
 
 With `--format json` or `rows`, you get an outcome each time, also when Mercury does not start the run. The field `status` tells the reason:
@@ -76,9 +83,43 @@ With `--format json` or `rows`, you get an outcome each time, also when Mercury 
 | `failed` | Mercury or the provider had an error, for example `API Error: Not logged in`. Read `error.message`. |
 | `time_limit`, `budget_limit` | The run reached `--max-time` or `--budget`. |
 | `schema_unmet` | No correct value for `--schema` in five tries. |
-| `loop_stopped` | Three failed tool calls with the same arguments. |
+| `loop_stopped` | One tool call gave the same error 25 times with the same arguments and no pause. |
 | `refused` | Mercury did not start: incorrect option, unknown model or session, a session that is open in a different window, or a slash command that needs the screen. |
 | `interrupted` | You or the system stopped the run. |
+
+## A run reaches a limit of your account
+
+If the limit ends in 20 minutes or less, the run waits. Then it continues. If the provider ends the limit before that time, the run continues then. Standard error tells you, for example `Anthropic says this account's session limit is reached on Opus 5.6   resets 3:04pm. The run goes on then.`
+
+If the limit ends later, the run stops with exit code 75. The message names the limit and its end, as the window does: `Anthropic says this account's session limit is reached on Opus 5.6   resets 3:04pm`. With `--format json`, the field `error.resets_at` has the same time.
+
+If Mercury has a second account of the same provider, the last line of the run names it, for example `To continue with the saved Anthropic API key, add --allow-key. Each request then costs money.`
+
+| Option | What it permits |
+| --- | --- |
+| `--allow-key` | The run can change to your API key. Each request then costs money. If you use the GLM Coding Plan or OpenCode Go, the run can change to the balance of that account. |
+| `--allow-sign-in` | The run can change to your other sign-in. That account then sends and pays. |
+
+Standard error then says `Anthropic says this account's session limit is reached on Opus 5.6   resets 3:04pm. The run goes on with the saved Anthropic API key.` After the limit, the run uses its first account again. The change applies only to that run. To limit the cost, add `--budget`.
+
+To permit a change in each run and each chat, set `credentials.allowKey` or `credentials.allowSignIn` to `true` in `~/.quicksilver/settings.json`. A project cannot set them.
+
+To change the longest wait, set `MERCURY_RECOVERY_BUDGET_MINUTES`. With `0`, the run waits until the limit ends. To stop that run earlier, use `--max-time`.
+
+The session stays. To continue it after the limit, run `mercury run "Continue" -c`.
+
+## A sign-in ends, and Mercury has an API key
+
+A provider can end your sign-in, or you can sign out while a run works. If Mercury has an API key of the same provider, the run can go on with the key. Each request then costs money. Standard error tells you, for example `OpenAI refused the account in use. The run goes on with the saved OpenAI API key.`
+
+- To use the sign-in again, sign in with `mercury auth login`.
+- If you do not want this change, remove the key in `/accounts`.
+
+## The safety check of Claude declines a request
+
+Anthropic checks each request to a Claude model, and the check can decline correct work, for example in computer security or biology. In a run, a different Claude model then answers that request, and usually also the next requests. Anthropic selects the model, and each model has its own price. Standard error gives the names, for example `asked Opus 5.6, answered Opus 5.5 (refusal: cyber)`. This also applies to each crewmate, and the chat then gets this line.
+
+If no other model answers, the run stops with exit code 1 and the reason, for example `Opus 5.6 blocked this turn`. In a chat, your own turn always stops, and you can choose a different model.
 
 ## A run says that nobody could answer
 
@@ -116,9 +157,11 @@ A run starts in Flow, as a chat does. In Flow, the agent works in the project wi
 
 The mode and the rules of your settings also apply to a run. A saved Sovereign mode does not. [Trust and permissions](TRUST.md) tells how to write a rule.
 
-## A run does not read `MERCURY.md`
+## A folder that you did not trust
 
-In a folder that you did not trust, a run works without `MERCURY.md`, project settings, skills, hooks and MCP servers. Standard error names the hooks and MCP servers that it left out. It says nothing about `MERCURY.md`. Deny rules and ask rules of the project still apply.
+In a folder that you did not trust, a run reads `MERCURY.md` and the other instruction files of the folder. An instruction file there cannot include a file from outside the folder. The run works without project settings, skills, hooks and MCP servers. `mercury health` names what it left out, for example `settings and hooks of repo not used â€¦ the folder is not trusted`. Deny rules and ask rules of the project still apply.
+
+For its own work in that folder, Mercury also starts no program of the folder, for example a language server in `node_modules`. It uses your programs. A tool, for example `Bash` or `Test`, can start a program of the folder if your mode and your rules permit it.
 
 To trust a folder, start `mercury` in it one time and answer `Trust this folder?`. No command does this. On a computer without a screen, add the folder to `.mercury.json` in Mercury's home folder, `~/.quicksilver`:
 
@@ -141,7 +184,7 @@ mercury run "Fix the failing test" --max-time 10m --budget 2.50
 
 `--max-time` takes `600` (seconds), `90s`, `10m` or `1h30m`. When the time is up, Mercury stops the command or the reply that is not complete. It prints `Reached the maximum run time (10m)`.
 
-`--budget` is in US dollars. The run ends after the model reply that reaches it, so the cost can be higher than the budget. Mercury counts only replies that have a known price. For a subscription or a local model, use `--max-time`.
+`--budget` is in US dollars. The run ends after the model reply that reaches it, so the cost can be higher than the budget. The budget applies only to replies that have a known price. For a subscription or a local model, use `--max-time`.
 
 Without these options, a run that makes no progress for 20 minutes ends with `unattended turn: no progress for 20m`. The variable `MERCURY_HEADLESS_IDLE_MINUTES` sets a different time, and `0` removes this limit.
 
@@ -154,8 +197,8 @@ Each run is a saved session. The Session Manager and `mercury sessions list` sho
 | Option | Effect |
 | --- | --- |
 | `-c` | Continues the last session of this folder. |
-| `-r <id>` | Continues the session with that id. A run does not accept a title here. |
-| `--fork` | With `-c` or `-r`: continues in a copy. The first session does not change. |
+| `-r <id>` | Continues the session with that identifier. A run does not accept a title here. |
+| `--fork` | With `-c` or `-r`: copies the session and continues in the new one. The first session does not change. |
 | `--title "Nightly check"` | Sets the title of the session. |
 | `--ephemeral` | Keeps no session. With `-c`, it reads the last session and adds nothing to it. |
 
@@ -185,7 +228,7 @@ Other commands need the screen: `The /config command is an interactive surface â
 | `tool_update` | Progress of a shell command or an `Eval` cell | `{"type":"tool_update","tick":2,"source":"eval","line":"0","elapsed_s":1,"turn":1}` |
 | `tool_result` | End of the tool: `ok`, `error` or `aborted` | `{"type":"tool_result","status":"ok","output":"src/sum.ts:2:  // TODO: refuse NaN","turn":1}` |
 | `step` | End of one model reply, with its tokens | `{"type":"step","model":"claude-haiku-5-5","stop":"end_turn","usage":{"input_tokens":1200,"output_tokens":42},"turn":1}` |
-| `wait` | Wait for the provider: `first_byte`, `retry`, `done` | `{"type":"wait","state":"retry","attempt":1,"of":10,"reason":"a 503","delay_ms":526,"http_status":503,"turn":1}` |
+| `wait` | Wait for the provider: `first_byte`, `retry`, `done` | `{"type":"wait","state":"retry","attempt":1,"reason":"a 503","delay_ms":294,"http_status":503,"turn":1}` |
 | `heartbeat` | Data from the provider that has no text | `{"type":"heartbeat","turn":1}` |
 | `task` | Start, progress or end of a crewmate or of a background command | `{"type":"task","state":"ended","summary":"Crewmate \"Report at once\" completed","status":"completed"}` |
 | `notice` | Warning or error | `{"type":"notice","level":"warning","text":"Bash was not approved; the run continued with other tools.","turn":1}` |
@@ -209,10 +252,11 @@ printf '%s\n' '{"type":"prompt","id":"p1","content":"Summarize src"}' | mercury 
 ```
 
 - Send a prompt. Wait for its `outcome`. Then send the next prompt. If you do not wait, Mercury can put two prompts in one turn with one outcome. The field `message_ids` of the `turn` row shows them.
-- `content` is a string, or a list of `{"type":"text","text":"..."}` and `{"type":"image","media_type":"image/png","data":"<base64>"}`.
+- `content` is a string, or an array of `{"type":"text","text":"..."}` and `{"type":"image","media_type":"image/png","data":"<base64>"}`.
 - A prompt with its own `"schema":{...}` always gets its own turn. `--schema` applies to the other prompts.
 - `{"type":"shell","command":"git status"}` runs a shell command in the session.
 - An incorrect row gives a `notice` with the code `input_refused`, and the run continues. A line that is not JSON ends the run. The last turn sets the exit code.
+- If the chat has a row with the same `id`, also from an earlier run, the new row gets a `notice` with the code `input_refused`: use a new `id`, or none.
 
 ## Let a program operate a chat
 
@@ -256,7 +300,7 @@ The runner takes these options of `mercury run`: `--model`, `--mode`, `--allowed
 | Your program sends | The runner answers |
 | --- | --- |
 | `initialize`, always first | `{"protocol":1,"runner":{"version":"2.0.0","pid":123},"session_id":"..."}` |
-| `queue/add` with a row of `--input rows` | `{"accepted":true}`, or `false` if it already has that id |
+| `queue/add` with a row of `--input rows` | `{"accepted":true}`, or `false` if it already has that identifier |
 | `queue/withdraw` with `{"id":"p1"}` | `{"withdrawn":true,"text":"..."}` if the prompt still waits |
 | `turn/interrupt` with `{}` | `{"interrupted":true}`, and then the outcome `interrupted` |
 | `session/set_mode` with `{"mode":"default"}` | `{"mode":"default"}`. The mode changes immediately. |
@@ -265,8 +309,8 @@ The runner takes these options of `mercury run`: `--model`, `--mode`, `--allowed
 | `session/rewind` with `{"user_message_id":"p1","mode":"code"}` | The files that it put back to their state before that prompt. This needs `"file_checkpoints":true` in `initialize`. |
 
 - Rows arrive as `{"method":"row","params":{...}}`. They are the rows of `--format rows`.
-- A permission question is the request `permission/request`. It has `tool_name`, `title`, `input`, `reason` and `suggestions`. Answer with its `id` and `{"outcome":"allow"}` or `{"outcome":"deny","message":"..."}`. The model reads your `message`. The runner waits until you answer.
-- The ids of the runner also start at 1. A message with `method` is from the runner. A message without `method` is an answer to you.
+- A permission question is the message `permission/request`. It has `tool_name`, `title`, `input`, `reason` and `suggestions`. Answer with its `id` and `{"outcome":"allow"}` or `{"outcome":"deny","message":"..."}`. The model reads your `message`. The runner waits until you answer.
+- The identifiers of the runner also start at 1. A message with `method` is from the runner. A message without `method` is an answer to you.
 - With `"holds_asks":false`, the runner refuses each question, as a run does.
 - To end the session, close standard input. The exit code is 0 if the last turn is complete.
 
@@ -278,7 +322,7 @@ For an agent that uses MCP, see [Mercury as an MCP server](MCP-SERVER.md).
 
 ### VS Code, Cursor, Windsurf and VSCodium
 
-Run `mercury bridge install` in a terminal. Then reload the editor window. The editor command `Mercury: Open Chat` opens a chat. Its keys are `ctrl+alt+m`, and `cmd+alt+m` on macOS. `mercury bridge uninstall` removes the extension.
+Run `mercury bridge install` in a terminal. Then load the editor window again. The editor command `Mercury: Open Chat` opens a chat. Its keys are `ctrl+alt+m`, and `cmd+alt+m` on macOS. `mercury bridge uninstall` removes the extension.
 
 ### Zed and other editors
 
@@ -302,8 +346,8 @@ If the editor says `Authentication required`, run `mercury acp --login` in a ter
 | --- | --- |
 | `mercury usage --json` | What each signed-in provider says about your usage |
 | `mercury usage --history --days 30 --json` | Tokens and approximate cost by day, model and project, from the sessions on this computer |
-| `mercury models --json` | Models that your sign-ins can use, with their ids and efforts |
-| `mercury sessions list --limit 5` | Text, not JSON. The line of a session starts with its id. |
+| `mercury models --json` | Models that your sign-ins can use, with their identifiers and efforts |
+| `mercury sessions list --limit 5` | Text, not JSON. The line of a session starts with its identifier. |
 | `mercury sessions delete <id> --yes` | Deletes one session without a question |
 
 ## Run Mercury in CI
@@ -317,7 +361,7 @@ git diff origin/main... | mercury run "Review this change. List only defects." -
 
 - Always write `--model`. A new machine has no settings, and the default model costs more.
 - [Providers](PROVIDERS.md) lists the variable of each provider.
-- The folder is not trusted on a new machine. See [A run does not read `MERCURY.md`](#a-run-does-not-read-mercurymd).
+- The folder is not trusted on a new machine. See [A folder that you did not trust](#a-folder-that-you-did-not-trust).
 
 ### Use a container
 

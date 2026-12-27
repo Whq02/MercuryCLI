@@ -1,0 +1,68 @@
+function local(t: schema.Tree, mut calls: callers.Calls, id: int) {
+  const value = t.nodes[id].kids[1]
+  if (value < 0 || t.nodes[value].kids.length != 0 || t.nodes[id].text.startsWith("[")) { return }
+  if (t.nodes[value].tag != tag.MAP_LIT && t.nodes[value].tag != tag.LIST_LIT) { return }
+  const block = callers.above(calls, id)
+  if (block >= 0 && t.nodes[block].tag == tag.BLOCK) { calls.filled.set(id, -1) }
+}
+
+function quiet(t: schema.Tree, id: int): bool {
+  if (id < 0) { return false }
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME || kind >= tag.INTEGER && kind <= tag.NONE_LIT || kind == tag.FLOAT_LIT) { return true }
+  if (kind == tag.TEMPLATE) {
+    for (const kid of t.nodes[id].kids) {
+      if (kid >= 0 && (!typekey.primitive(t.nodes[kid].ty) || !quiet(t, kid))) { return false }
+    }
+    return true
+  }
+  if (kind == tag.BINARY) {
+    const op = t.nodes[id].text
+    if (op != "+" && op != "-" && op != "*" && op != "==" && op != "!=") { return false }
+  } else if (kind != tag.RECORD_LIT && kind != tag.ENTRY && kind != tag.LIST_LIT && kind != tag.TERNARY) {
+    return false
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (!quiet(t, kid)) { return false }
+  }
+  return true
+}
+
+function fill(t: schema.Tree, calls: callers.Calls, id: int): int {
+  const member = callers.above(calls, id)
+  if (member < 0 || t.nodes[member].tag != tag.MEMBER || t.nodes[member].kids[0] != id) { return -1 }
+  const call = callers.above(calls, member)
+  if (call < 0 || t.nodes[call].tag != tag.CALL || t.nodes[call].kids[0] != member) { return -1 }
+  const op = t.nodes[call].target
+  if (op != builtin.PUSH && op != builtin.SET) { return -1 }
+  const stmt = callers.above(calls, call)
+  if (stmt < 0 || t.nodes[stmt].tag != tag.CALL_STMT) { return -1 }
+  for (const arg of ast.tail(t, call, 1)) {
+    if (!quiet(t, arg)) { return -1 }
+  }
+  return call
+}
+
+function seen(t: schema.Tree, mut calls: callers.Calls, id: int) {
+  const root = t.nodes[id].ref
+  const first = calls.filled.get(root)
+  if (first == null) { return }
+  const call = fill(t, calls, id)
+  if (call < 0) { calls.filled.delete(root) }
+  else if (first < 0) { calls.filled.set(root, call) }
+}
+
+function check(t: schema.Tree, mut b: schema.Table, calls: callers.Calls) {
+  if (b.mains.length == 0 || t.verified.size > 0) { return }
+  const home = statements.home(t, b)
+  let errors = calls.fields
+  for (const root of calls.filled.keys()) {
+    if (errors.length >= uncalled.MOST) { break }
+    const first = calls.filled.get(root)
+    if (first == null || first < 0 || !uncalled.owned(t, home, root)) { continue }
+    const at = diag.where(t, t.nodes[first].tok)
+    const name = t.nodes[root].text
+    errors.push(diag.at(t, t.nodes[root].tok, `remove ${name} and the writes to it: ${at} fills it and nothing reads it`))
+  }
+  if (errors.length > 0) { b.error = errors.join("\n") }
+}

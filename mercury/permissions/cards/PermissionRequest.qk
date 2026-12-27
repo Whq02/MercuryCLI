@@ -58,7 +58,7 @@ function shellFacts(toolName: string, command: string, suggestions: permissions.
   const powershell = toolName == POWERSHELL_TOOL_NAME
   return {
     suggestions,
-    suggestLabel: suggestions.length == 0 ? "" : (shellAskParts.generateShellSuggestionsLabel(suggestions, ruleToolOf(toolName), originalCwd, !powershell) ?? ""),
+    suggestLabel: suggestions.length == 0 ? "" : selfUpdate.offersIt(suggestions) ? "Yes, and let Mercury update itself from now on" : (shellAskParts.generateShellSuggestionsLabel(suggestions, ruleToolOf(toolName), originalCwd, !powershell) ?? ""),
     reasonType,
     warning: powershell ? "" : destructiveCommandWarning.getDestructiveCommandWarning(command) ?? "",
     explainable: permissionExplainer.isPermissionExplainerEnabled()
@@ -82,6 +82,9 @@ function suggestedBashRuleContents(suggestions: permissions.PermissionUpdate[]):
 }
 
 function seedEditablePrefix(command: string, suggestions: permissions.PermissionUpdate[], reasonType: string): Seed {
+  if (selfUpdate.offersIt(suggestions)) {
+    return { prefix: null, hadWildcard: false }
+  }
   let raw: string | null = null
   if (reasonType == "subcommandResults") {
     const contents = suggestedBashRuleContents(suggestions)
@@ -221,7 +224,7 @@ function press(s: State, key: keys.Key, columns: int, words: string): Pressed {
     const noteKey = choice.noteKey
     const chosenInput = choice.input
     if (noteKey != null && chosenInput != null) {
-      return { state: next, answer: { outcome: "allow", feedback: "", rules: choice.rules, input: typed == "" ? chosenInput : withField(chosenInput, noteKey, { kind: "string", string: typed }) } }
+      return { state: next, answer: { outcome: "allow", feedback: "", rules: choice.rules, input: typed == "" ? chosenInput : wirecore.withField(chosenInput, noteKey, { kind: "string", string: typed }) } }
     }
     return { state: next, answer: { outcome: "allow", feedback: chosenInput == null ? pressed.feedback : typed, rules: choice.rules, input: chosenInput, effect: choice.effect } }
   }
@@ -367,16 +370,20 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
   }
   const nothing: string[] = []
   const changeSet = card.changeSet
-  const body = [
+  const named = consentReasonBudget.commandReason(ask.decided)
+  const above = [
     ...(changeSet == null ? nothing : ChangeSetPermissionRequest.body(changeSet, columns, termRows, s.expanded)),
     ...(card.body == "" ? nothing : ConsentBodyText(card.body, "", card.after, width, termRows, s.expanded)),
     ...(card.started == "" ? nothing : ConsentBodyText(card.started, "", "", width, termRows, s.expanded)),
     ...card.lines.flatMap(line => wrap.lines(line, width)),
-    ...(card.lead == "" ? nothing : wrap.lines(card.lead, width)),
-    ...dimmed(card.description, width),
-    ...(card.unexplained == true ? nothing : PermissionRuleExplanation.PermissionRuleExplanation(ask.decided, mode, width)),
+    ...(card.lead == "" ? nothing : wrap.lines(card.lead, width))
+  ]
+  const below = [
+    ...(card.unexplained == true ? nothing : named != "" ? s.expanded ? wrap.lines(named, width) : ConsentBodyText(named, "", "", width, termRows, false) : PermissionRuleExplanation.PermissionRuleExplanation(ask.decided, mode, width)),
     ...(card.prompt ? PermissionPrompt.PermissionPrompt(card.question, s.prompt, choices, width, t) : [style.paint(card.question, { ...style.plain(), bold: true }), ...PermissionPrompt.rows(s.prompt, choices, width, t)])
   ]
+  const room = termRows - consentReasonBudget.ROWS_ROUND_THE_CARD_TEXT - above.length - below.length
+  const body = [...above, ...consentReasonBudget.rowsWithin(card.description, width, room).map(row => ThemedText.dimColor(row)), ...below]
   return PermissionDialog.PermissionDialog(card.title, "", ask.crewmate, queue, mode, body, columns)
 }
 
@@ -402,9 +409,9 @@ function cardFor(ask: CardAsk): CardFacts uses files, shell, clock, screen, rand
     case "Browser":
       return BrowserPermissionRequest.browserCard(ask)
     case "Correct", "Retain":
-      return MemoryRulePermissionRequest.isMemoryRuleCard(ask.reasonType) ? MemoryRulePermissionRequest.memoryRuleCard(ask) : fallbackCard(ask.toolName, ask.given, ask.description, ask.command)
+      return MemoryRulePermissionRequest.isMemoryRuleCard(ask.reasonType) ? MemoryRulePermissionRequest.memoryRuleCard(ask) : fallbackCard(ask.toolName, ask.given, ask.description, ask.command, ask.reasonType)
     case "Git":
-      return GitPermissionRequest.gitCard(ask.given, ask.description, ask.command)
+      return GitPermissionRequest.gitCard(ask.given, ask.description, ask.command, ask.reasonType)
     case "Skill":
       return SkillPermissionRequest.skillCard(ask.given)
     case "Computer":
@@ -416,7 +423,7 @@ function cardFor(ask: CardAsk): CardFacts uses files, shell, clock, screen, rand
   if (media != null) {
     return MediaPermissionRequest.mediaCard(ask, media)
   }
-  return fallbackCard(ask.toolName, ask.given, ask.description, ask.command)
+  return fallbackCard(ask.toolName, ask.given, ask.description, ask.command, ask.reasonType)
 }
 
 function reasonTypeOf(reason: permissions.PermissionDecisionReason | null): string {
@@ -447,25 +454,14 @@ function reasonTextOf(reason: permissions.PermissionDecisionReason | null): stri
   }
 }
 
-function withField(value: json.Value, key: string, field: json.Value): json.Value {
-  let map: Map<string, json.Value> = new Map()
-  if (value != null && value.kind == "map") {
-    for (const [name, item] of value.map) {
-      map.set(name, item)
-    }
-  }
-  map.set(key, field)
-  return { kind: "map", map }
-}
-
 function describedFor(toolName: string, given: json.Value, fixed: string): string {
   switch (toolName) {
     case "WebSearch":
       return `Mercury wants to search the web for: ${wirecore.text(given, "query")}`
     case "Browser":
       return BrowserPermissionRequest.describedFor(given)
-    case "Debug":
-      return prompts.DEBUG_DESCRIPTION
+    case "Launch", "Test", "Git", "Journey", "Monitor", "Service", "Debug":
+      return ""
     case "Eval":
       return evalWords.SHORT_DESCRIPTION.today
     default:
@@ -473,9 +469,9 @@ function describedFor(toolName: string, given: json.Value, fixed: string): strin
   }
 }
 
-function fallbackChoices(toolName: string, displayName: string, command: string | null): CardChoice[] uses files, shell {
+function fallbackChoices(toolName: string, displayName: string, command: string | null, reasonType: string): CardChoice[] uses files, shell {
   let choices: CardChoice[] = [{ value: "yes", label: "Yes", outcome: "allow", rules: [], feedback: "accept" }]
-  if (!runsCode(toolName, command) && permissionsLoader.shouldShowAlwaysAllowOptions()) {
+  if (!runsCode(toolName, command) && reasonType != "rule" && reasonType != "safetyCheck" && permissionsLoader.shouldShowAlwaysAllowOptions()) {
     choices.push({ value: "yes-dont-ask-again", label: `Yes, and don't ask again for ${style.paint(displayName, { ...style.plain(), bold: true })} in this project`, outcome: "allow", rules: [{ type: "addRules", rules: [{ toolName }], behavior: "allow", destination: "localSettings" }], feedback: "" })
   }
   choices.push({ value: "no", label: NO_LABEL, outcome: "deny", rules: [], feedback: "reject" })
@@ -496,30 +492,14 @@ function mcpCardName(toolName: string): string | null {
   return `${server} - ${found.tool}${MCP_SUFFIX}`
 }
 
-function fallbackCard(toolName: string, given: json.Value, description: string, command: string | null): CardFacts uses files, shell {
+function fallbackCard(toolName: string, given: json.Value, description: string, command: string | null, reasonType: string): CardFacts uses files, shell {
   const raw = mcpCardName(toolName) ?? toolViewsRegistry.userFacingName(toolName, given)
   const mcp = raw.endsWith(MCP_SUFFIX)
   const displayName = mcp ? raw.slice(0, raw.length - MCP_SUFFIX.length) : raw
   const useMessage = toolViewsRegistry.renderToolUseMessage(toolName, given, true) ?? ""
   const lines = description.split("\n")
   const described = lines.length <= 3 ? description : `${lines.slice(0, 3).join("\n")}\u{2026}`
-  return { title: "Tool use", body: `${displayName}(${useMessage})`, after: mcp ? ThemedText.dimColor(MCP_SUFFIX) : "", started: sentOrStarted(toolName, given, command, useMessage).join("\n"), lines: [], lead: "", description: described, question: PermissionPrompt.QUESTION, prompt: true, choices: fallbackChoices(toolName, displayName, command) }
-}
-
-function shownValue(value: json.Value): string {
-  if (value == null) {
-    return "null"
-  }
-  switch (value.kind) {
-    case "string":
-      return value.string
-    case "map":
-      return "[object Object]"
-    case "list":
-      return value.list.map(item => item == null ? "" : shownValue(item)).join(",")
-    default:
-      return json.stringify(value)
-  }
+  return { title: "Tool use", body: `${displayName}(${useMessage})`, after: mcp ? ThemedText.dimColor(MCP_SUFFIX) : "", started: sentOrStarted(toolName, given, command, useMessage).join("\n"), lines: [], lead: "", description: described, question: PermissionPrompt.QUESTION, prompt: true, choices: fallbackChoices(toolName, displayName, command, reasonType) }
 }
 
 function sentOrStarted(toolName: string, given: json.Value, command: string | null, shown: string): string[] {
@@ -531,7 +511,7 @@ function sentOrStarted(toolName: string, given: json.Value, command: string | nu
     const env = wirecore.at(given, "env")
     if (env != null && env.kind == "map") {
       for (const [name, value] of env.map) {
-        lines.push(`${name}=${shownValue(value)}`)
+        lines.push(`${name}=${jsonvalue.scriptText(value)}`)
       }
     }
     const cwd = wirecore.at(given, "cwd")
@@ -600,4 +580,3 @@ function ofSeat(ask: externalSeatAsk.ExternalSeatPermissionAsk): Ask {
   const card: CardFacts = { title: `${ask.displayName} permission`, body: toolKind != "" ? `${toolKind}: ${ask.title}` : ask.title, after: "", started: ask.targets.join("\n"), lines: [], lead: "", description, question: PermissionPrompt.QUESTION, prompt: true, choices, unexplained: true }
   return { id: ask.askId, callId: "", source: "seat", toolName: "", kind: "card", title: card.title, text: "", description: "", folder: "", crewmate: `\u{25b3} ${ask.displayName} (${ask.adapterKind})`, decided: { behavior: "ask", message: "" }, debugHint: false, card }
 }
-

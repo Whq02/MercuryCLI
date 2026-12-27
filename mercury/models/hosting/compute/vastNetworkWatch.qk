@@ -63,7 +63,7 @@ function watchVastNetworkCharges(options: VastNetworkWatchOptions) uses network,
       misses += 1
       const blindSince = firstMissAt ?? clock.awake()
       firstMissAt = blindSince
-      let cause = computeTransport.stripTerminalControls(e.message).slice(0, 160)
+      let cause = utf8.slice(computeTransport.stripTerminalControls(e.message), 0, 160)
       if (cause == "") {
         cause = "no answer"
       }

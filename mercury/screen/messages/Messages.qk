@@ -1,15 +1,17 @@
 const PAGE_OVERLAP_ROWS = 2
 const TOP = 1000000000
+const SPAN_ROWS = 1 << 20
+const ROWS_SINCE = 40
 
-type State = { scroll: int, expanded: bool, cursor: string }
+type State = { scroll: int, expanded: bool, cursor: string, cursorItem: int }
 
-type Notice = { at: int, when?: int, level: "info" | "warning" | "error" | "suggestion", text: string, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int }, crewRunning?: bool }
+type Notice = { at: int, when?: int, level: "info" | "warning" | "error" | "suggestion" | "recovery", text: string, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int }, crewRunning?: bool }
 
 type Row =
   | { kind: "prompt", at: int | null, text: string, drained?: bool, main?: bool }
   | { kind: "queued", text: string }
   | { kind: "cut", why: string }
-  | { kind: "fold", text: string }
+  | { kind: "fold", text: string, older: bool }
   | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool, seq: int }
   | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool, model: string, replyTo: json.Value }
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, hook?: hookWait.HookWait, withheld: bool, reports?: json.Value[] }
@@ -22,15 +24,15 @@ type Row =
   | { kind: "fault", at: int | null, text: string }
   | { kind: "attachment", attachment: string, fields: json.Value }
   | { kind: "bash-input", at: int | null, text: string, id: string }
-  | { kind: "bash-output", text: string }
+  | { kind: "bash-output", text: string, latest?: bool }
   | { kind: "memory-input", text: string, seed: int }
   | { kind: "channel", text: string }
   | { kind: "resource-update", text: string }
   | { kind: "image" }
   | { kind: "notice", detail?: string, level: "info" | "warning" | "error" | "suggestion" | "recovery", text: string }
-  | { kind: "system", level: "info" | "warning" | "error" | "suggestion", text: string, note: SystemTextMessage.SystemNote }
+  | { kind: "system", level: "info" | "warning" | "error" | "suggestion" | "recovery", text: string, note: SystemTextMessage.SystemNote }
   | { kind: "folding", status: foldStatus.FoldStatus }
-  | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool, owner?: bool, cloud?: string, fold?: string[] }
+  | { kind: "crew", at: int | null, name: string, slot: int | null, words: string | crew.Line, seat: string, blocker: bool, owner?: bool, cloud?: string, fold?: string[] }
   | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice, held?: bool, attached?: bool }
   | { kind: "advisor", at: int | null, origin: noticeRows.AdvisorOrigin, lines: string[] }
   | { kind: "saturn", at: int | null, origin: noticeRows.SaturnOrigin, block: noticeRows.TaskNotice }
@@ -42,32 +44,83 @@ type Enlist = { text: string, at: int | null, launching: bool, posted: bool, age
 
 type Attached = { row: Row, at: int | null }
 
-type Piece = { index: int, rows: string[] }
+type Changed = { at: int, call: string }
+
+type Stray = { row: string, call: string, fields: json.Value }
+
+type Joined = { name: string, described: string }
+
+type Carry = {
+  anchored: bool,
+  replied: bool,
+  previousPrompt: int,
+  turnPrompt: int,
+  baselineUnknown: bool,
+  beforeFold: bool,
+  withheld: bool,
+  answered: int,
+  called: string,
+  stood: int,
+  thoughts: int,
+  tally: turnReceipt.TurnReceiptCounts
+}
+
+type Span = {
+  number: int,
+  at: int,
+  opens: int,
+  closes: int | null,
+  opening: bool,
+  carry: Carry,
+  joined: Joined[],
+  later: string[],
+  changed: Map<string, Changed>,
+  strayed: string[],
+  hung: Stray[],
+  disclosed: bool,
+  since: int | null,
+  delivered: Set<string>,
+  shellLater: bool,
+  foldedLater: bool,
+  thinking: "all" | "latest" | "none"
+}
+
+type Scene = { live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], seats: Map<string, string>, focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool }
+
+type Sheet = { rows: Row[], carry: Carry, joined: Joined[], changed: Map<string, Changed>, strayed: Stray[], disclosed: int[], since: int | null, told: bool, shell: bool }
 
 type Walk = {
+  number: int,
+  seats: Map<string, string>,
   rows: Row[],
   anchored: bool,
   replied: bool,
   previousPrompt: int,
   turnPrompt: int,
   baselineUnknown: bool,
+  beforeFold: bool,
   withheld: bool,
   answer: int,
+  answered: int,
   work: int,
   described: Map<string, string>,
   joined: Map<string, int>,
+  enlisted: Joined[],
   slots: Map<string, int>,
   posted: Set<string>,
   placed: Map<string, int>,
-  changed: Map<string, int>,
-  called: int,
+  changed: Map<string, Changed>,
+  called: string,
+  hangsEarlier: string[],
+  strayed: Stray[],
+  disclosed: int[],
   stood: int,
   thoughts: int,
   launchedAt: int
 }
 
 function start(): State {
-  return { scroll: 0, expanded: false, cursor: "" }
+  return { scroll: 0, expanded: false, cursor: "", cursorItem: -1 }
 }
 
 function notch(key: keys.Key): int {
@@ -103,12 +156,22 @@ function working(state: AppStateStore.AppState, width: int): string[] {
   if (!state.chrome.cockpit) {
     return Spinner.SpinnerWithVerb(live, theme, state.now, width, true, false, reduced, tail)
   }
-  const band = Spinner.textActive(live) && !reduced && !still ? Spinner.StreamingHoldRow(live, state.now, room) : Spinner.SpinnerWithVerb(live, theme, state.now, room, false, true, reduced, tail)
+  const band = Spinner.textStands(live, state.now) && !reduced && !still ? Spinner.StreamingHoldRow(live, state.now, room) : Spinner.SpinnerWithVerb(live, theme, state.now, room, false, true, reduced, tail)
   return banded(state, band, width, critter)
 }
 
+let lastRule: { width: int, ink: int, row: string } | null = null
+
+door function bandRule(width: int, ink: int): string {
+  const last = lastRule
+  if (last != null && last.width == width && last.ink == ink) return last.row
+  const row = color.paint(repeat("\u{2500}", width).join(""), ink)
+  lastRule = { width, ink, row }
+  return row
+}
+
 function banded(state: AppStateStore.AppState, capsule: string[], width: int, critter: bool): string[] {
-  const rule = color.paint(repeat("\u{2500}", width).join(""), useMercuryTokens.tokens().borderStrong)
+  const rule = bandRule(width, useMercuryTokens.tokens().borderStrong)
   if (!critter) {
     return [...capsule, rule]
   }
@@ -123,10 +186,7 @@ function banded(state: AppStateStore.AppState, capsule: string[], width: int, cr
   return [...rows, rule]
 }
 
-function keyOf(list: Row[], index: int): string
-  requires index >= 0 && index < list.length
-{
-  const row = list[index]
+function keyOf(row: Row, item: int): string {
   switch (row.kind) {
     case "call":
       return row.call.kind == "call" ? `tool:${dialog.idOf(row.call)}` : ""
@@ -139,11 +199,11 @@ function keyOf(list: Row[], index: int): string
     case "thinking":
       return row.seq < 0 ? "" : `thinking:${row.seq}`
     case "prompt", "reply":
-      return `row:${index}`
+      return `row:${item}`
     case "task", "advisor", "saturn":
-      return `task:${index}`
+      return `task:${item}`
     case "crew":
-      return (row.fold ?? []).length > 0 ? `crew:${index}` : ""
+      return (row.fold ?? []).length > 0 ? `crew:${item}` : ""
   }
   return ""
 }
@@ -152,30 +212,41 @@ function holds(s: State): bool {
   return s.cursor != ""
 }
 
-function cursorRow(state: AppStateStore.AppState): Row | null {
-  const list = rows(state)
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    if (keyOf(list, i) == state.messages.cursor) {
-      return list[i]
+function cursorItem(mut desk: Desk): int uses files, clock {
+  const { cursor, cursorItem } = desk.state.messages
+  const number = cursorItem / SPAN_ROWS
+  if (cursor == "" || cursorItem < 0 || number > desk.last) {
+    return -1
+  }
+  const rows = sheetOf(desk, number).rows
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    if (keyOf(rows[i], number * SPAN_ROWS + i) == cursor) {
+      return number * SPAN_ROWS + i
     }
   }
-  return null
+  return -1
 }
 
-function copied(mut state: AppStateStore.AppState, key: keys.Key): string {
-  const row = state.messages.cursor == "" || key.name != "text" || key.ctrl ? null : cursorRow(state)
+function cursorRow(state: AppStateStore.AppState, width: int): Row | null uses files, clock {
+  let desk = openDesk(state, width)
+  const item = cursorItem(desk)
+  return item < 0 ? null : rowAt(desk, item)
+}
+
+function copied(mut state: AppStateStore.AppState, key: keys.Key, width: int): string uses files, clock {
+  const row = state.messages.cursor == "" || key.name != "text" || key.ctrl ? null : cursorRow(state, width)
   if (row == null || key.text != "c" && key.text != "p") {
     return ""
   }
-  const text = key.text == "c" ? messageActions.copyTextOf(row) : row.kind == "call" ? messageActions.primaryInputValue(row.call) : ""
+  const text = key.text == "c" ? messageActions.copyTextOf(bodied(state.book.contents, row)) : row.kind == "call" ? messageActions.primaryInputValue(row.call) : ""
   if (text != "") {
     state.messages.cursor = ""
   }
   return text
 }
 
-function actionsBar(state: AppStateStore.AppState, width: int): string[] {
-  const row = state.messages.cursor == "" ? null : cursorRow(state)
+function actionsBar(state: AppStateStore.AppState, width: int): string[] uses files, clock {
+  const row = state.messages.cursor == "" ? null : cursorRow(state, width)
   return row == null ? [] : messageActions.MessageActionsBar(useMercuryTokens.theme(), row, pointer.open(state.pointer, state.messages.cursor), width)
 }
 
@@ -194,31 +265,13 @@ function wholeLines(live: streamToScreen.Live): streamToScreen.Block[] {
   return blocks
 }
 
-function rows(state: AppStateStore.AppState, mirror: bool = false): Row[] {
-  const live = state.motion.reducedMotion ? { ...state.live, blocks: wholeLines(state.live) } : state.live
-  const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
-  const hosted = focusedConnector.hasFocusedSession()
-  const launchedAt = hosted || mirror ? state.swarmLaunchedAt : boardStore.launchedAt()
-  const board = state.transcript.frozen >= 0 ? state.boardLines.filter(line => line.at <= state.transcript.openedAt) : state.boardLines
-  let list = transcriptRows(history, live, noticesOf(state), board, state.crewmatePlate != null, state.verbose || state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted, mirror, state.messages.expanded)
-  const folding = state.folding
-  if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
-    list.push({ kind: "folding", status: folding })
-  }
-  for (let i = 0; i < state.queued.length; i += 1) {
-    list.push({ kind: "queued", text: state.queued[i] })
-  }
-  return list
+function standing(state: AppStateStore.AppState): int {
+  return state.book.base + state.history.length
 }
 
-function steer(mut state: AppStateStore.AppState, key: keys.Key, width: int, height: int): bool {
-  const list = rows(state)
-  let at = -1
-  for (let i = list.length - 1; i >= 0 && at < 0; i -= 1) {
-    if (keyOf(list, i) == state.messages.cursor) {
-      at = i
-    }
-  }
+function steer(mut state: AppStateStore.AppState, key: keys.Key, width: int, height: int): bool uses files, clock {
+  let desk = openDesk(state, width)
+  const at = cursorItem(desk)
   const entering = state.messages.cursor == ""
   if (entering && !(key.name == "up" && key.shift)) {
     return false
@@ -241,106 +294,576 @@ function steer(mut state: AppStateStore.AppState, key: keys.Key, width: int, hei
   if (!back && !onward) {
     return true
   }
-  let next = entering || at < 0 ? list.length : at
-  const step = back ? -1 : 1
-  next += step
-  while (next >= 0 && next < list.length && (keyOf(list, next) == "" || (key.shift && list[next].kind != "prompt"))) {
-    next += step
+  const step = (from: int) => back ? itemBefore(desk, from) : itemAfter(desk, from)
+  let next = at < 0 ? (back ? lastItem(desk) : -1) : step(at)
+  while (next >= 0 && (keyOf(rowAt(desk, next), next) == "" || (key.shift && rowAt(desk, next).kind != "prompt"))) {
+    next = step(next)
   }
-  if (next < 0 || next >= list.length) {
+  if (next < 0) {
     if (onward && !key.shift) {
       state.messages.cursor = ""
       state.messages.scroll = 0
     }
     return true
   }
-  state.messages.cursor = keyOf(list, next)
-  const tok = useMercuryTokens.tokens()
-  const theme = useMercuryTokens.theme()
-  let below = 0
-  for (let i = list.length - 1; i > next; i -= 1) {
-    below += draw(tok, theme, state, list, i, width).length
-  }
-  const size = draw(tok, theme, state, list, next, width).length
-  const room = max(1, height - (state.chrome.cockpit ? working(state, width).length : 0))
-  if (below < state.messages.scroll) {
-    state.messages.scroll = below
-  } else if (below + size > state.messages.scroll + room) {
-    state.messages.scroll = max(0, below + size - room)
-  }
+  state.messages.cursor = keyOf(rowAt(desk, next), next)
+  state.messages.cursorItem = next
+  pane.reveal(desk, state, next, height, max(1, height - (state.chrome.cockpit ? working(state, width).length : 0)))
   return true
 }
 
-function latest(state: AppStateStore.AppState, width: int, want: int): string[] {
-  let all: string[] = []
-  for (const piece of pieces(state, width, want, TOP)) {
-    for (const row of piece.rows) {
-      all.push(row)
-    }
-  }
-  return all
-}
+type RowStyle = { width: int, tokens: mercuryTokens.Tokens, theme: themeTheme.Theme, zone: localtime.Zone, depth: style.Depth, verbose: bool, cursor: string, hover: string, opened: string[], user: string, frozen: bool, plate: TranscriptNameplate.CrewmatePlate | null, faultFacts: AssistantTextMessage.Facts, model: string, joiner: int, uncoloured: bool, stripped: bool, mirror: bool }
+type RowPaint = { row: Row, previous: Row | null, lines: string[], broken: bool }
 
-type RowStyle = { width: int, tokens: mercuryTokens.Tokens, theme: themeTheme.Theme, zone: localtime.Zone, depth: style.Depth, verbose: bool, cursor: string, hover: string, opened: string[] }
-type RowPaint = { row: Row, previous: Row | null, lines: string[] }
+type Viewport = { path: string, style: RowStyle, rows: Map<int, RowPaint> }
 
-type FixedPieces = { list: Row[], want: int, first: int, pieces: Piece[] }
+type Desk = { opened: int, state: AppStateStore.AppState, width: int, mirror: bool, view: RowStyle, scene: Scene, first: int, floor: int, last: int, frozen: int, sheets: Map<int, Sheet>, prior: Map<int, RowPaint>, kept: Map<int, RowPaint>, drawn: Map<int, string[]> }
 
-type Viewport = { style: RowStyle, rows: Map<int, RowPaint>, fixed: FixedPieces | null }
+type Composed = { turns: dialog.Turn[], span: Span, scene: Scene, sheet: Sheet, seen: int }
 
+const SHEETS_KEPT = 8
+const CHATS_KEPT = 3
+
+cache(128) let composed: Map<string, Composed> = new Map()
+cache(1024) let counts: Map<string, int> = new Map()
 let lastViewport: Viewport | null = null
 
-door function priorPaint(view: RowStyle): Viewport | null {
-  const last = lastViewport
-  return last != null && last.style == view ? last : null
-}
-
-door function painted(view: RowStyle, rows: Map<int, RowPaint>, fixed: FixedPieces | null) {
-  lastViewport = rows.size == 0 ? null : { style: view, rows, fixed }
-}
-
-function pieces(state: AppStateStore.AppState, width: int, want: int, first: int, mirror: bool = false): Piece[] {
-  const tok = useMercuryTokens.tokens()
-  const theme = useMercuryTokens.theme()
-  const list = rows(state, mirror)
-  const view: RowStyle = { width, tokens: tok, theme, zone: state.zone, depth: state.depth, verbose: state.verbose || state.messages.expanded, cursor: state.messages.cursor, hover: state.pointer.hover, opened: state.pointer.opened }
-  const prior = priorPaint(view)
-  const fixed = prior?.fixed
-  if (fixed != null && fixed.want == want && fixed.first == first && fixed.list == list) return fixed.pieces
-  let paintedRows: Map<int, RowPaint> = new Map()
-  let found: Piece[] = []
-  let count = 0
-  let i = list.length - 1
-  while (i >= 0 && (count < want || i >= first)) {
-    const row = list[i]
-    const stable = row.kind == "crew" && row.seat == "" || row.kind == "task"
-    const previous: Row | null = row.kind == "task" && i > 0 ? list[i - 1] : null
-    const cached = stable && prior != null ? prior.rows.get(i) : null
-    const drawn = cached != null && cached.row == row && cached.previous == previous ? cached.lines : draw(tok, theme, state, list, i, width, mirror)
-    if (stable) paintedRows.set(i, { row, previous, lines: drawn })
-    found.push({ index: i, rows: drawn })
-    count += drawn.length
-    i -= 1
+function leaveInk(turns: dialog.Turn[]) {
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.text.length > daemonTranscript.HELD_BYTES) messagesMarkdown.leave(part.text)
+    }
   }
-  const pieces = found.reverse()
-  painted(view, paintedRows, paintedRows.size == pieces.length ? { list, want, first, pieces } : null)
-  return pieces
 }
 
-type TranscriptInputs = { history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool, latestThought: bool }
-
-let lastTranscript: { inputs: TranscriptInputs, list: Row[] } | null = null
-
-door function transcriptRows(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool, latestThought: bool): Row[] {
-  const inputs: TranscriptInputs = { history, live: { ...live, sampledAt: 0, sampled: 0, smoothed: 0.0, rate: 0 }, notices, timeline, focused, verbose, launchedAt, fold, unblocked, follow, mirror, latestThought }
-  const last = lastTranscript
-  if (last != null && last.inputs == inputs) return last.list
-  const list = compose(history, live, notices, timeline, focused, verbose, launchedAt, fold, unblocked, follow, mirror, latestThought)
-  lastTranscript = { inputs, list }
-  return list
+door function leaveView(book: chatBook.Book, history: dialog.Turn[]) {
+  const path = book.contents?.path ?? ""
+  if (lastViewport?.path == path) lastViewport = null
+  leaveInk(history)
+  for (const [key, sheet] of composed) {
+    if (key.startsWith(`chat\n${path}\n`) || key.startsWith(`mirror\n${path}\n`)) {
+      leaveInk(sheet.turns)
+      composed.delete(key)
+    }
+  }
+  chatBook.leavePages(book)
 }
 
-function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool, latestThought: bool): Row[] {
+door function priorPaint(view: RowStyle): Map<int, RowPaint> {
+  const last = lastViewport
+  return last != null && last.style == view ? last.rows : new Map()
+}
+
+door function keepPaint(path: string, view: RowStyle, rows: Map<int, RowPaint>) {
+  lastViewport = { path, style: view, rows }
+}
+
+door function composedBefore(key: string, turns: dialog.Turn[], span: Span, scene: Scene, desk: int): Sheet | null {
+  const held = composed.get(key)
+  if (held == null || held.turns != turns || held.span != span || held.scene != scene) {
+    return null
+  }
+  composed.delete(key)
+  composed.set(key, { ...held, seen: desk })
+  return held.sheet
+}
+
+door function keepComposed(key: string, made: Composed) {
+  composed.delete(key)
+  composed.set(key, made)
+  let chats: string[] = []
+  for (const each of composed.keys().reverse()) {
+    const chat = each.slice(0, each.lastIndexOf("\n"))
+    if (chats.includes(chat)) {
+      continue
+    }
+    if (chats.length < CHATS_KEPT) {
+      chats.push(chat)
+    } else {
+      composed.delete(each)
+    }
+  }
+  for (const [each, held] of composed) {
+    if (composed.size <= SHEETS_KEPT || held.seen > made.seen - chatBook.DESKS_BACK) {
+      break
+    }
+    composed.delete(each)
+  }
+}
+
+door function dropComposed(key: string) {
+  composed.delete(key)
+}
+
+door function counted(key: string): int | null {
+  return counts.get(key)
+}
+
+door function keepCounted(key: string, count: int) {
+  counts.set(key, count)
+}
+
+function openDesk(state: AppStateStore.AppState, width: int, mirror: bool = false, floor: int = 0): Desk {
+  const live = state.motion.reducedMotion ? { ...state.live, blocks: wholeLines(state.live) } : state.live
+  const hosted = focusedConnector.hasFocusedSession()
+  const frozen = state.transcript.frozen
+  const verbose = state.verbose || state.messages.expanded
+  const scene: Scene = {
+    live: { ...live, sampledAt: 0, sampled: 0, smoothed: 0.0, rate: 0 },
+    notices: state.notices,
+    timeline: frozen >= 0 ? state.boardLines.filter(line => line.at <= state.transcript.openedAt) : state.boardLines,
+    seats: crew.seatsById(),
+    focused: state.crewmatePlate != null,
+    verbose,
+    launchedAt: hosted || mirror ? state.swarmLaunchedAt : boardStore.launchedAt(),
+    fold: state.fold,
+    unblocked: state.composer.asks.length == 0,
+    follow: hosted,
+    mirror
+  }
+  const view: RowStyle = { width, tokens: useMercuryTokens.tokens(), theme: useMercuryTokens.theme(), zone: state.zone, depth: state.depth, verbose, cursor: state.messages.cursor, hover: state.pointer.hover, opened: state.pointer.opened, user: state.user, frozen: frozen >= 0, plate: state.crewmatePlate, faultFacts: state.faultFacts, model: state.model, joiner: wrap.joinerCells(), uncoloured: CliHighlightedCode.coloringSkipped(), stripped: CliHighlightedCode.colorsStripped(), mirror }
+  return { opened: chatBook.deskOpened(), state, width, mirror, view, scene, first: floor == 0 ? 0 : chatBook.numberAt(state.book, floor + 1), floor, last: frozen >= 0 ? chatBook.numberAt(state.book, frozen) : chatBook.newest(state.book), frozen, sheets: new Map(), prior: priorPaint(view), kept: new Map(), drawn: new Map() }
+}
+
+function closeDesk(desk: Desk) {
+  keepPaint(desk.state.book.contents?.path ?? "", desk.view, desk.kept)
+}
+
+function recordScene(fold: foldResult.Fold | null): Scene {
+  return { live: streamToScreen.idle(), notices: [], timeline: [], seats: new Map(), focused: false, verbose: false, launchedAt: 0, fold, unblocked: true, follow: true, mirror: false }
+}
+
+type Reach = { book: chatBook.Book, scene: Scene, expanded: bool, last: int, joined: string[], strayed: Stray[], disclosed: int[], told: bool, shell: bool, delivered: Set<string> }
+
+function reachOf(mut desk: Desk): Reach uses files, clock {
+  const last = sheetOf(desk, desk.last)
+  const state = desk.state
+  return { book: state.book, scene: desk.scene, expanded: state.messages.expanded, last: desk.last, joined: last.joined.map(one => one.name), strayed: last.strayed, disclosed: last.disclosed, told: last.told, shell: last.shell, delivered: deliveredPosts(state.history) }
+}
+
+function lastSpan(desk: Desk, at: int): Span {
+  const contents = desk.state.book.contents
+  const span = contents == null ? wholeSpan() : recordMap.spanOf(contents, desk.last)
+  return { ...span, at, closes: null, thinking: desk.state.messages.expanded ? "latest" : "all" }
+}
+
+function spanOver(reach: Reach, contents: recordMap.Contents, number: int, at: int): Span {
+  let span = recordMap.spanOf(contents, number)
+  span.at = at
+  span.later = span.later.concat(reach.joined)
+  span.hung = span.hung.concat(reach.strayed)
+  span.disclosed = span.disclosed || reach.disclosed.includes(number)
+  span.shellLater = span.shellLater || reach.shell
+  if (span.since != null) {
+    for (const id of reach.delivered) span.delivered.add(id)
+  }
+  if (reach.expanded) {
+    span.thinking = !reach.told && contents.stretches[number].told && !contents.stretches.slice(number + 1, reach.last).some(each => each.told) ? "latest" : "none"
+  }
+  return span
+}
+
+function rowsRead(reach: Reach, number: int): Row[] uses files, clock {
+  const contents = reach.book.contents
+  if (contents == null) {
+    return []
+  }
+  const page = chatBook.painted(reach.book, contents, number, recordMap.stretchTurns(contents, number))
+  return compose(page.turns, spanOver(reach, contents, number, page.at), { ...reach.scene, notices: noticesOf(reach.scene.notices, page.shown) }).rows
+}
+
+function sheetOf(mut desk: Desk, number: int): Sheet uses files, clock {
+  const held = desk.sheets.get(number)
+  if (held != null) {
+    return held
+  }
+  const state = desk.state
+  const page = chatBook.page(state.book, number, state.history, state.shown)
+  let turns = number == desk.last && desk.frozen >= 0 ? page.turns.slice(0, desk.frozen - page.at) : page.turns
+  const contents = state.book.contents
+  let span = number == desk.last || contents == null ? lastSpan(desk, page.at) : spanOver(reachOf(desk), contents, number, page.at)
+  if (number == desk.first && desk.floor > page.at) {
+    turns = turns.slice(desk.floor - page.at)
+    span = { ...span, at: desk.floor, carry: freshCarry() }
+  }
+  const scene = { ...desk.scene, notices: noticesOf(state.notices, page.shown) }
+  const key = sheetKey(desk, number)
+  let sheet = composedBefore(key, turns, span, scene, desk.opened)
+  if (sheet == null) {
+    sheet = compose(turns, span, scene)
+    keepComposed(key, { turns, span, scene, sheet, seen: desk.opened })
+  }
+  if (number == desk.last) {
+    sheet.rows = sheet.rows.concat(waitingRows(state))
+  }
+  desk.sheets.set(number, sheet)
+  return sheet
+}
+
+function sheetKey(desk: Desk, number: int): string {
+  return `${desk.mirror ? "mirror" : "chat"}\n${desk.state.book.contents?.path ?? ""}\n${number}`
+}
+
+function waitingRows(state: AppStateStore.AppState): Row[] {
+  let rows: Row[] = []
+  const folding = state.folding
+  if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
+    rows.push({ kind: "folding", status: folding })
+  }
+  for (const text of state.queued) {
+    rows.push({ kind: "queued", text })
+  }
+  return rows
+}
+
+function leave(mut desk: Desk, number: int) {
+  if (number == desk.last) {
+    return
+  }
+  const count = desk.sheets.get(number)?.rows?.length ?? 0
+  desk.sheets.delete(number)
+  for (let i = 0; i < count; i += 1) {
+    desk.drawn.delete(number * SPAN_ROWS + i)
+    desk.kept.delete(number * SPAN_ROWS + i)
+  }
+}
+
+function forget(mut desk: Desk, number: int) {
+  if (number == desk.last) {
+    return
+  }
+  leave(desk, number)
+  dropComposed(sheetKey(desk, number))
+  const contents = desk.state.book.contents
+  if (contents == null || number >= desk.state.book.from) {
+    return
+  }
+  chatBook.dropPage(chatBook.pageKey(contents, number))
+}
+
+function rowAt(mut desk: Desk, item: int): Row uses files, clock {
+  return sheetOf(desk, item / SPAN_ROWS).rows[item % SPAN_ROWS]
+}
+
+function standsAt(mut desk: Desk, item: int): int uses files, clock {
+  let number = item / SPAN_ROWS
+  let place = item % SPAN_ROWS
+  while (item >= 0 && number <= desk.last) {
+    const rows = sheetOf(desk, number).rows.length
+    if (place < rows) {
+      return number * SPAN_ROWS + place
+    }
+    place -= rows
+    number += 1
+  }
+  return -1
+}
+
+function foundAgain(mut desk: Desk, opening: Row[], item: int): int uses files, clock {
+  const back = opening.length - 1 - item
+  let items: int[] = []
+  let at = lastItem(desk)
+  while (at >= 0 && items.length <= back + ROWS_SINCE) {
+    items.push(at)
+    at = itemBefore(desk, at)
+  }
+  for (let off = 0; off <= ROWS_SINCE; off += 1) {
+    for (const place of [back + off, back - off]) {
+      if (place >= 0 && place < items.length && rowAt(desk, items[place]) == opening[item]) {
+        return items[place]
+      }
+    }
+  }
+  return items.length == 0 ? 0 : items[min(back, items.length - 1)]
+}
+
+type Shift = { closed: int, opening: Row[] }
+
+function carried(mut desk: Desk, shift: Shift, item: int): int uses files, clock {
+  if (shift.opening.length > 0) {
+    return foundAgain(desk, shift.opening, max(0, min(item, shift.opening.length - 1)))
+  }
+  if (item / SPAN_ROWS != shift.closed) {
+    return item
+  }
+  const stands = standsAt(desk, item)
+  return stands < 0 ? item : stands
+}
+
+function carriedPoint(mut desk: Desk, shift: Shift, point: selection.Point | null): selection.Point | null uses files, clock {
+  return point == null ? null : { ...point, item: carried(desk, shift, point.item) }
+}
+
+function carriedKey(mut desk: Desk, shift: Shift, key: string): string uses files, clock {
+  const colon = key.indexOf(":")
+  const kind = colon < 0 ? "" : key.slice(0, colon)
+  const item = kind == "row" || kind == "task" || kind == "crew" ? parseInt(key.slice(colon + 1)) : null
+  return item == null ? key : `${kind}:${carried(desk, shift, item)}`
+}
+
+function carriedOver(mut state: AppStateStore.AppState, mut desk: Desk, shift: Shift) uses files, clock {
+  const chosen = state.pointer.selection
+  state.pointer.selection = { ...chosen, anchor: carriedPoint(desk, shift, chosen.anchor), focus: carriedPoint(desk, shift, chosen.focus), low: carriedPoint(desk, shift, chosen.low), high: carriedPoint(desk, shift, chosen.high) }
+  if (state.messages.cursor != "") {
+    state.messages.cursor = carriedKey(desk, shift, state.messages.cursor)
+    state.messages.cursorItem = carried(desk, shift, state.messages.cursorItem)
+  }
+  let opened: string[] = []
+  for (const key of state.pointer.opened) {
+    opened.push(carriedKey(desk, shift, key))
+  }
+  state.pointer.opened = opened
+}
+
+function renumbered(mut state: AppStateStore.AppState, before: AppStateStore.AppState, width: int) uses files, clock {
+  if (before.book.contents == null && state.book.contents != null) {
+    arrived(state, before, width)
+    return
+  }
+  const closed = chatBook.newest(before.book)
+  if (!chatBook.grownFrom(state.book, before.book) || !selection.held(state.pointer.selection) && state.pointer.opened.length == 0 && (state.messages.cursor == "" || state.messages.cursorItem / SPAN_ROWS != closed)) {
+    return
+  }
+  let desk = openDesk(state, width)
+  carriedOver(state, desk, { closed, opening: [] })
+}
+
+function arrived(mut state: AppStateStore.AppState, before: AppStateStore.AppState, width: int) uses files, clock {
+  let loose = openDesk({ ...before, transcript: useChatSearch.start() }, width)
+  const opening = sheetOf(loose, 0).rows
+  if (opening.length == 0) {
+    return
+  }
+  const added = standing(state) - standing(before)
+  if (state.transcript.frozen >= 0) {
+    state.transcript.frozen += added
+  }
+  state.notices = state.notices.map(notice => ({ ...notice, at: notice.at + added }))
+  let desk = openDesk(state, width)
+  const shift: Shift = { closed: 0, opening }
+  carriedOver(state, desk, shift)
+  useChatSearch.goBack(state, carriedPlace(desk, shift, useChatSearch.place(state)))
+  state.transcript.before = carriedPlace(desk, shift, state.transcript.before)
+  const anchor = state.transcript.search.anchor
+  state.transcript.search.anchor = anchor == null ? null : carriedPlace(desk, shift, anchor)
+}
+
+function carriedPlace(mut desk: Desk, shift: Shift, place: useChatSearch.Place): useChatSearch.Place uses files, clock {
+  const hold = place.hold
+  return hold == null ? place : { scroll: hold.top ? TOP : place.scroll, hold: { ...hold, item: carried(desk, shift, hold.item), last: carried(desk, shift, hold.last) } }
+}
+
+function itemBefore(mut desk: Desk, item: int): int uses files, clock {
+  if (item % SPAN_ROWS > 0) {
+    return item - 1
+  }
+  for (let number = item / SPAN_ROWS - 1; number >= desk.first; number -= 1) {
+    const count = sheetOf(desk, number).rows.length
+    if (count > 0) {
+      return number * SPAN_ROWS + count - 1
+    }
+  }
+  return -1
+}
+
+function itemAfter(mut desk: Desk, item: int): int uses files, clock {
+  const own = item / SPAN_ROWS
+  if (item % SPAN_ROWS + 1 < sheetOf(desk, own).rows.length) {
+    return item + 1
+  }
+  for (let number = own + 1; number <= desk.last; number += 1) {
+    if (sheetOf(desk, number).rows.length > 0) {
+      return number * SPAN_ROWS
+    }
+  }
+  return -1
+}
+
+function lastItem(mut desk: Desk): int uses files, clock {
+  return itemBefore(desk, (desk.last + 1) * SPAN_ROWS)
+}
+
+function firstItem(mut desk: Desk): int uses files, clock {
+  return sheetOf(desk, desk.first).rows.length > 0 ? desk.first * SPAN_ROWS : itemAfter(desk, desk.first * SPAN_ROWS)
+}
+
+function stretchLines(mut desk: Desk, number: int): string[] uses files, clock {
+  let lines: string[] = []
+  for (let i = 0; i < sheetOf(desk, number).rows.length; i += 1) {
+    lines.push(...linesOf(desk, number * SPAN_ROWS + i))
+  }
+  return lines
+}
+
+function heightOf(mut desk: Desk, number: int): int uses files, clock {
+  const contents = desk.state.book.contents
+  const key = contents == null || number == desk.last || number == desk.first ? "" : `${chatBook.pageKey(contents, number)}\n${desk.width}`
+  const known = key == "" ? null : counted(key)
+  if (known != null) {
+    return known
+  }
+  const height = stretchLines(desk, number).length
+  if (key != "") {
+    keepCounted(key, height)
+  }
+  return height
+}
+
+function unfolded(desk: Desk, row: Row, item: int): bool {
+  const key = keyOf(row, item)
+  return row.kind != "group" || desk.view.verbose || key != "" && pointer.open(desk.state.pointer, key)
+}
+
+function bodied(contents: recordMap.Contents | null, row: Row): Row uses files, clock {
+  if (contents == null) {
+    return row
+  }
+  if (row.kind == "call" && row.result != null) {
+    return { ...row, result: recordMap.bodied(contents, row.result) }
+  }
+  if (row.kind == "group") {
+    return { ...row, group: { ...row.group, members: row.group.members.map(member => member.result == null ? member : { ...member, result: recordMap.bodied(contents, member.result) }) } }
+  }
+  return row
+}
+
+type Bottom = { from: int, lines: string[] }
+
+type KeptBottom = { item: int, row: Row, previous: Row | null, style: RowStyle, part: Bottom }
+
+let lastBottom: KeptBottom | null = null
+
+door function previousBottom(): KeptBottom | null {
+  return lastBottom
+}
+
+door function keepBottom(value: KeptBottom) {
+  lastBottom = value
+}
+
+function bottomOf(mut desk: Desk, item: int, height: int): Bottom uses files, clock {
+  const row = rowAt(desk, item)
+  if (desk.mirror || row.kind != "reply" || row.live || row.text.length <= daemonTranscript.HELD_BYTES || row.text.length > chatBook.PAGES_WEIGHT) {
+    return { from: 0, lines: linesOf(desk, item) }
+  }
+  const before = itemBefore(desk, item)
+  const previous: Row | null = before < 0 ? null : rowAt(desk, before)
+  if (previous != null && (previous.kind != "prompt" || previous.text.length > daemonTranscript.HELD_BYTES)) {
+    return { from: 0, lines: linesOf(desk, item) }
+  }
+  const held = previousBottom()
+  if (held != null && held.item == item && height <= held.part.lines.length && held.style == desk.view && held.row == row && held.previous == previous) {
+    return held.part
+  }
+  const lines = linesOf(desk, item)
+  const saved = desk.kept.get(item)
+  if (saved != null && !saved.broken && lines.length > height) {
+    const from = max(0, lines.length - max(height, 2 * desk.state.rows))
+    keepBottom({ item, row, previous, style: desk.view, part: { from, lines: lines.slice(from) } })
+  }
+  return { from: 0, lines }
+}
+
+function lineCount(mut desk: Desk, item: int): int uses files, clock {
+  const part = bottomOf(desk, item, 1)
+  return part.from + part.lines.length
+}
+
+function linesOf(mut desk: Desk, item: int): string[] uses files, clock {
+  const drawn = desk.drawn.get(item)
+  if (drawn != null) {
+    return drawn
+  }
+  const row = rowAt(desk, item)
+  const before = itemBefore(desk, item)
+  const previous: Row | null = before < 0 ? null : rowAt(desk, before)
+  const compared: Row | null = row.kind == "crew" ? null : previous
+  const last = desk.prior.get(item)
+  const stands = last != null && (settled(row) ? last.row == row && last.previous == compared : last.broken && last.row.kind == row.kind)
+  const owed = grammarInk.owedCount()
+  let broken = stands && last != null && last.broken
+  let lines = stands && last != null ? last.lines : []
+  if (!stands) {
+    lines = drawnRow(desk, row, previous, item) catch (e: Fault) {
+      broken = true
+      const told = RowErrorBoundary.RowErrorBoundary(e, desk.width)
+      previous == null ? told : ["", ...told]
+    }
+  }
+  desk.drawn.set(item, lines)
+  if (broken || settled(row) && grammarInk.owedCount() == owed) {
+    desk.kept.set(item, { row, previous: compared, lines, broken })
+  }
+  return lines
+}
+
+function drawnRow(desk: Desk, row: Row, previous: Row | null, item: int): string[] uses files, clock {
+  return draw(desk, unfolded(desk, row, item) ? bodied(desk.state.book.contents, row) : row, previous, item)
+}
+
+function callsShown(state: AppStateStore.AppState, view: pane.Pane): dialog.Part[] uses files, clock {
+  let desk = openDesk(state, view.width)
+  let calls: dialog.Part[] = []
+  let last = -1
+  for (const item of view.items) {
+    if (item == last || item < 0 || item / SPAN_ROWS > desk.last || item % SPAN_ROWS >= sheetOf(desk, item / SPAN_ROWS).rows.length) {
+      continue
+    }
+    last = item
+    const row = rowAt(desk, item)
+    if (row.kind == "call") {
+      calls.push(row.call)
+    } else if (row.kind == "group") {
+      calls.push(...row.group.members.map(member => member.call))
+    }
+  }
+  return calls
+}
+
+function repliesAfter(mut desk: Desk, item: int): int uses files, clock {
+  let count = 0
+  const own = item / SPAN_ROWS
+  for (let number = own; number <= desk.last; number += 1) {
+    const contents = desk.state.book.contents
+    const key = contents == null || number == own || number == desk.last ? "" : `${chatBook.pageKey(contents, number)}\nreplies`
+    const known = key == "" ? null : counted(key)
+    const here = known ?? useChatScroll.countUnseenAssistantTurns(sheetOf(desk, number).rows, number == own ? item % SPAN_ROWS + 1 : 0)
+    if (key != "" && known == null) {
+      keepCounted(key, here)
+    }
+    count += here
+  }
+  return count
+}
+
+function settled(row: Row): bool {
+  switch (row.kind) {
+    case "prompt", "receipt", "task":
+      return true
+    case "thinking", "reply":
+      return !row.live
+    case "call":
+      return row.result != null && !row.running && row.hook == null
+    case "group":
+      return row.group.members.length > 0 && row.group.members.every(member => member.result != null && !member.running && member.hook == null) && !useMinDisplayTime.held(dialog.idOf(row.group.members[0].call))
+    case "crew":
+      return row.seat == ""
+  }
+  return false
+}
+
+function freshCarry(): Carry {
+  return { anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, beforeFold: false, withheld: false, answered: -1, called: "", stood: 0, thoughts: 0, tally: turnReceipt.emptyCounts() }
+}
+
+function wholeSpan(): Span {
+  return { number: 0, at: 0, opens: 0, closes: null, opening: false, carry: freshCarry(), joined: [], later: [], changed: new Map(), strayed: [], hung: [], disclosed: false, since: null, delivered: new Set(), shellLater: false, foldedLater: false, thinking: "all" }
+}
+
+function compose(history: dialog.Turn[], span: Span, scene: Scene): Sheet {
+  const { live, notices, timeline, focused, verbose, launchedAt, unblocked, follow, mirror } = scene
+  const fold = span.number == 0 ? scene.fold : null
+  const closes = span.closes
   let results: Map<string, dialog.Part> = new Map()
   for (const turn of history) {
     if (turn.role == "user") {
@@ -368,20 +891,40 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   const posts: crew.Line[] = follow && !focused ? [...byEvent.values()] : []
   let sent = 0
   let keptFrom = 0
-  if (follow && fold != null && history.length > 0 && systemMessages.isFoldBoundaryMessage(history[0])) {
+  let since = span.since
+  let delivered = span.delivered
+  if (follow && fold != null && history.length > 0 && ladder.isFoldCapsule(history[0])) {
     const foldedAt = history[0].at ?? 0
     keptFrom = max(0, history.findIndex(turn => (turn.at ?? foldedAt) < foldedAt))
-    const from = keptFrom == 0 ? foldedAt : openedAt(history[keptFrom])
-    const delivered = deliveredPosts(history)
-    while (sent < posts.length && posts[sent].at < from && !delivered.has(posts[sent].eventId ?? "")) sent += 1
+    since = keptFrom == 0 ? foldedAt : openedAt(history[keptFrom])
+    for (const id of deliveredPosts(history)) delivered.add(id)
   }
-  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots, posted: new Set(), placed: new Map(), changed: new Map(), called: -1, stood: 0, thoughts: 0, launchedAt }
-  let tally = turnReceipt.emptyCounts()
+  while (since != null && sent < posts.length && posts[sent].at < since && !delivered.has(posts[sent].eventId ?? "")) sent += 1
+  let posted: Set<string> = new Set()
+  let stood = span.carry.stood
+  while (span.number > 0 && sent < posts.length && posts[sent].at <= span.opens) {
+    posted.add(posts[sent].eventId ?? "")
+    stood = max(stood, posts[sent].at)
+    sent += 1
+  }
+  let described: Map<string, string> = new Map()
+  for (const one of span.joined) {
+    if (focused) break
+    described.set(one.name, one.described)
+    if (!slots.has(one.name)) slots.set(one.name, slots.size + 1)
+  }
+  let w: Walk = { number: span.number, seats: scene.seats, rows: [], anchored: span.carry.anchored, replied: span.carry.replied, previousPrompt: span.carry.previousPrompt, turnPrompt: span.carry.turnPrompt, baselineUnknown: span.carry.baselineUnknown, beforeFold: span.carry.beforeFold, withheld: span.carry.withheld, answer: -1, answered: span.carry.answered, work: -1, described, joined: new Map(), enlisted: [], slots, posted, placed: new Map(), changed: span.changed, called: span.carry.called, hangsEarlier: span.strayed, strayed: [], disclosed: [], stood, thoughts: span.carry.thoughts, launchedAt }
+  let tally = span.carry.tally
   let noticed = 0
+  while (span.number > 0 && noticed < notices.length && notices[noticed].at <= span.at) noticed += 1
   let called: string[] = []
   let enlists: Enlist[] = []
-  for (let at = 0; at < history.length; at += 1) {
+  const began = live.blocks.find(block => (block.kind == "thinking" || block.kind == "text") && block.at != null)?.at
+  let typed = history.length
+  while (closes == null && typed > 0 && daemonTranscript.typedSince(history[typed - 1], began)) typed -= 1
+  for (let at = 0; at < typed; at += 1) {
     const turn = history[at]
+    let within = 0
     const answers = bringsResults(turn)
     if (answers) {
       for (const part of turn.parts) {
@@ -396,18 +939,15 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
     }
     enlistAll(w, board ?? [], enlists)
-    while (noticed < notices.length && notices[noticed].at <= at) {
-      showBefore(w, posts, sent, notices[noticed])
-      placeNotice(w, tally, notices[noticed], board)
-      noticed += 1
-    }
-    if (at >= keptFrom) showThrough(w, posts, sent, openedAt(turn))
+    const spoke = turn.role == "assistant" ? turn.thoughtAt ?? turn.saidAt : null
+    showNotices(w, tally, board, posts, sent, notices, noticed, span.at + at, spoke)
+    if (at >= keptFrom) showThrough(w, posts, sent, spoke ?? openedAt(turn))
     const boardWake = wokenByBoard(turn)
     if (boardWake) {
       settle(w, tally)
       w.anchored = true
     }
-    if (turn.role == "assistant") w.stood = turn.at ?? w.stood
+    if (turn.role == "assistant") w.stood = spoke ?? turn.at ?? w.stood
     const recoveryLine = turn.recoveryLine
     if (recoveryLine != null && turn.stop != "stream_cut") {
       w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
@@ -477,7 +1017,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             if (queued != null && wirecore.text(fields, "commandMode") == "task-notification") {
               noticeText(w, board, systemNotice.task(queued), deliveredTime(fields, when))
             } else if (queued != null && userText(w, board, queued, false, when)) {
-              w.rows.push({ kind: "fold", text: queued })
+              w.rows.push({ kind: "fold", text: queued, older: false })
               break
             }
             for (let i = from; i < w.rows.length; i += 1) {
@@ -507,14 +1047,17 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         }
         const drawn = w.rows.length
         if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, stamp(w, part.rowAt ?? turn.at ?? null, null), part.id, part.system ?? false, operatorTurns.fromMain(turn))) {
-          w.rows.push({ kind: "fold", text: part.text })
-          if (at == 0 && fold != null) {
-            const asked = fold.asked
+          const older = span.foldedLater || history.slice(at + 1).some(later => ladder.isFoldCapsule(later))
+          w.rows.push({ kind: "fold", text: part.text, older })
+          if (at == 0 && (fold != null || older && span.number == 0)) {
+            const asked = older ? null : fold?.asked
             if (asked != null) {
               userText(w, board, asked.text, false, asked.at)
               turnReceipt.addCounts(tally, asked.counts)
             }
-            w.previousPrompt = fold.after
+            w.previousPrompt = turnReceipt.promptTokensOf(turn.keptUsage ?? null)
+            w.baselineUnknown = w.previousPrompt < 0
+            w.beforeFold = !older
           }
           break
         }
@@ -529,8 +1072,13 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         w.rows.push(row)
       }
     } else {
+      const kept = turnReceipt.promptTokensOf(turn.keptUsage ?? null)
       const prompt = turnReceipt.promptTokensOf(turn.usage)
-      if (prompt >= 0) {
+      if (kept >= 0) {
+        w.previousPrompt = turn.keptAfter ?? w.previousPrompt
+        w.turnPrompt = kept
+      } else if (prompt >= 0) {
+        afterFold(w, scene.fold)
         w.turnPrompt = prompt
       }
       called = []
@@ -541,13 +1089,25 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
       const grouped: CrewCall[] = verbose ? [] : groupedCrewCalls(turn.parts.filter(part => part.kind == "call"), results)
       let replyTo: json.Value = turn.inReplyTo ?? null
+      const ended = spoke == null ? 0 : turn.at ?? 0
+      let came = at + 1
+      while (came < typed && (daemonTranscript.typedAt(history[came]) ?? ended) < ended) came += 1
       for (const part of turn.parts) {
+        const begun = spoke == null ? null : part.kind == "text" ? turn.saidAt : part.kind == "call" ? turn.at : null
+        if (begun != null) {
+          while (at + within + 1 < came && (history[at + within + 1].at ?? 0) < begun) {
+            within += 1
+            typedRows(w, tally, board, posts, sent, history[at + within])
+          }
+          showNotices(w, tally, board, posts, sent, notices, noticed, span.at + at, begun)
+          if (at >= keptFrom) showThrough(w, posts, sent, begun)
+        }
         if (part.kind == "thinking") {
           thought(w, wirethought.read(part))
         } else if (part.kind == "text" && turn.apiError == true) {
           w.rows.push({ kind: "fault", at: turn.at, text: part.text })
         } else if (part.kind == "text") {
-          w.rows.push({ kind: "reply", at: turn.at, text: part.text, live: false, withheld: false, model: turn.model ?? "", replyTo })
+          w.rows.push({ kind: "reply", at: turn.saidAt ?? turn.at, text: part.text, live: false, withheld: false, model: turn.model ?? "", replyTo })
           replyTo = null
           const said = part.text.trim()
           if (said != "") {
@@ -563,7 +1123,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           if (grouped.length == 0 || !grouped.some(member => dialog.idOf(member.call) == part.id)) {
             w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id) && (result == null || live.hooks.has(part.id)), started: streamToScreen.since(live, part.id), hook: live.hooks.get(part.id), withheld: false })
             w.work = w.rows.length - 1
-            w.called = w.work
+            w.called = part.id
             w.placed.set(part.id, w.work)
           } else if (dialog.idOf(grouped[0].call) == part.id) {
             w.rows.push({ kind: "crewgroup", at: turn.at, members: grouped, withheld: false })
@@ -577,19 +1137,35 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           }
         }
       }
+      while (at + within + 1 < came) {
+        within += 1
+        typedRows(w, tally, board, posts, sent, history[at + within])
+      }
     }
-    const next = at + 1 < history.length ? history[at + 1] : null
+    const next = at + within + 1 < typed ? history[at + within + 1] : null
     if (turn.role == "assistant" && !(next != null && bringsResults(next))) {
       enlistAll(w, board ?? [], enlists)
+    }
+    if (spoke != null) {
+      showNotices(w, tally, board, posts, sent, notices, noticed, span.at + at, turn.at)
+      if (at >= keptFrom) showThrough(w, posts, sent, turn.at ?? spoke)
+      w.stood = turn.at ?? w.stood
     }
     if (recoveryLine != null && turn.stop == "stream_cut") {
       w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
     }
-    if (endsTurn(turn) && (next == null || opensTurn(next))) settle(w, tally)
+    if (endsTurn(turn) && (next == null ? closes == null || span.opening : opensTurn(next))) settle(w, tally)
+    at += within
   }
-  if (live.blocks.some(block => block.kind == "text" || block.kind == "thinking")) showThrough(w, posts, sent, null)
+  if (closes != null) {
+    enlistAll(w, board ?? [], enlists)
+    showNotices(w, tally, board, posts, sent, notices, noticed, span.at + history.length, null)
+    showThrough(w, posts, sent, closes)
+    return sheet(w, tally, span, scene, since, false)
+  }
   const liveAt: int | null = live.began > 0 ? live.began : null
   if (live.prompt >= 0) {
+    afterFold(w, scene.fold)
     w.turnPrompt = live.prompt
   }
   let liveCalls: dialog.Part[] = []
@@ -600,16 +1176,20 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   }
   let liveEnlists: Enlist[] = []
   let enlistRound = -1
+  let late = typed
   for (const block of live.blocks) {
     if (block.round != enlistRound) {
       enlistAll(w, board ?? [], liveEnlists)
       enlistRound = block.round
     }
-    while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
-      showBefore(w, posts, sent, notices[noticed])
-      placeNotice(w, tally, notices[noticed], board)
-      noticed += 1
+    const started = block.kind == "call" ? streamToScreen.since(live, block.id) : 0
+    const begun = block.kind != "call" ? block.at : started > 0 ? started : null
+    while (begun != null && late < history.length && (history[late].at ?? 0) < begun) {
+      typedRows(w, tally, board, posts, sent, history[late])
+      late += 1
     }
+    showNotices(w, tally, board, posts, sent, notices, noticed, span.at + history.length + 2 * block.round, begun)
+    if (block.kind == "thinking" || block.kind == "text") showThrough(w, posts, sent, begun)
     if (block.kind == "thinking") {
       pondering(w, block.text)
     } else if (block.kind == "text") {
@@ -619,7 +1199,6 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       w.rows.push({ kind: "prompt", at: block.at, text: block.text, drained: true })
     } else if (!calls.has(block.id)) {
       const result = results.get(block.id)
-      const started = streamToScreen.since(live, block.id)
       if (started > 0) showThrough(w, posts, sent, started)
       const called = dialog.call(block.id, block.name, block.text)
       turnReceipt.countToolUse(tally, block.id, block.name)
@@ -641,6 +1220,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   enlistAll(w, board ?? [], liveEnlists)
+  for (const turn of history.slice(late)) {
+    typedRows(w, tally, board, posts, sent, turn)
+  }
   for (let rest = noticed; rest < notices.length; rest += 1) {
     showBefore(w, posts, sent, notices[rest])
     if (notices[rest].system != null || notices[rest].pending != null) {
@@ -675,7 +1257,38 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   if (!live.busy || turnReceipt.hasActivity(tally)) {
     settle(w, tally)
   }
-  return thinkingRuns(collapseReadSearch.collapseReadSearchGroups(verbose ? w.rows : foldShellNotices(w.rows), unblocked && live.busy && live.label != toolVerb.WAITING_VERB), verbose, latestThought)
+  return sheet(w, tally, span, scene, since, unblocked && live.busy && live.label != toolVerb.WAITING_VERB)
+}
+
+function typedRows(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts, board: crew.Line[] | null, posts: crew.Line[], mut sent: int, turn: dialog.Turn) {
+  if (turnReceipt.hasActivity(tally)) settle(w, tally)
+  showThrough(w, posts, sent, turn.at)
+  for (const part of turn.parts) {
+    if (part.kind == "text") userText(w, board, part.text, part.asWritten ?? false, turn.at, part.id, part.system ?? false)
+  }
+}
+
+function sheet(mut w: Walk, tally: turnReceipt.TurnReceiptCounts, span: Span, scene: Scene, since: int | null, unblockedTurn: bool): Sheet {
+  const carry: Carry = { anchored: w.anchored, replied: w.replied, previousPrompt: w.previousPrompt, turnPrompt: w.turnPrompt, baselineUnknown: w.baselineUnknown, beforeFold: w.beforeFold, withheld: w.withheld, answered: w.answer >= 0 ? w.number : w.answered, called: w.called, stood: w.stood, thoughts: w.thoughts, tally }
+  for (const stray of span.hung) {
+    hang(w, stray.call, stray.fields)
+  }
+  if (span.disclosed) {
+    disclose(w, w.answer)
+  }
+  for (const [name, at] of w.joined) {
+    const row = w.rows[at]
+    if (row.kind == "crew" && span.later.includes(name)) {
+      w.rows[at] = { ...row, seat: "" }
+    }
+  }
+  const shell = w.rows.findLastIndex(row => row.kind == "bash-output")
+  if (shell >= 0 && !span.shellLater) {
+    w.rows[shell] = { ...w.rows[shell], latest: true }
+  }
+  const told = w.rows.some(row => row.kind == "prompt" || row.kind == "thinking" && !row.redacted)
+  const collapsed = collapseReadSearch.collapseReadSearchGroups(scene.verbose ? w.rows : foldShellNotices(w.rows), unblockedTurn)
+  return { rows: thinkingRuns(collapsed, scene.verbose, span.thinking), carry, joined: w.enlisted, changed: w.changed, strayed: w.strayed, disclosed: w.disclosed, since, told, shell: shell >= 0 }
 }
 
 function shownThought(row: Row): string[] {
@@ -698,18 +1311,18 @@ function latestThinking(list: Row[]): int {
   return -1
 }
 
-function thinkingRuns(list: Row[], opened: bool, latestThought: bool): Row[] {
+function thinkingRuns(list: Row[], opened: bool, thinking: "all" | "latest" | "none"): Row[] {
   let out: Row[] = []
   let lead = -1
   let texts: string[] = []
-  const latest = latestThought ? latestThinking(list) : -1
+  const latest = thinking == "latest" ? latestThinking(list) : -1
   for (let index = 0; index < list.length; index += 1) {
     const row = list[index]
     const thought = shownThought(row)
-    if (thought.length > 0 && latestThought && index != latest) {
+    if (thought.length > 0 && thinking != "all" && index != latest) {
       continue
     }
-    const said = latestThought ? thought.slice(max(0, thought.length - 1)) : thought
+    const said = thinking != "all" ? thought.slice(max(0, thought.length - 1)) : thought
     if (said.length > 0) {
       if (lead < 0) {
         lead = out.length
@@ -740,8 +1353,8 @@ function joinRun(mut out: Row[], lead: int, texts: string[]) {
 }
 
 function crewmateNamed(call: dialog.Part): bool {
-  const given = toolViewsRegistry.parsed(dialog.textOf(call))
-  return toolViewsRegistry.field(given, "name") != "" || toolViewsRegistry.field(given, "description") != ""
+  const given = wirecore.parse(dialog.textOf(call))
+  return wirecore.text(given, "name") != "" || wirecore.text(given, "description") != ""
 }
 
 function crewByCall(seats: helmLanesModelTypes.CrewSeat[]): Map<string, crewFacts.CrewmateFacts> {
@@ -800,35 +1413,36 @@ function shownNotice(shown: daemonTranscript.Shown): Notice {
     return { at: shown.at, level: "info", text: "", pending: { value: shown.notice, sentAt: shown.sentAt } }
   }
   const row = shown.row
-  let level: "info" | "warning" | "error" | "suggestion" = "info"
-  if (row.level == "warning") {
-    level = "warning"
-  } else if (row.level == "error") {
-    level = "error"
+  const level: "info" | "warning" | "error" | "recovery" = match (row.level) {
+    "warning" => "warning",
+    "error" => "error",
+    "recovery" => "recovery",
+    _ => "info"
   }
   let subtype: "seat_receipt" | "model_transition" | "away_summary" = "seat_receipt"
   if (row.kind == "model_transition") {
     subtype = "model_transition"
   } else if (row.kind == "away_summary") {
     subtype = "away_summary"
+  } else if (row.kind == "command" || row.kind == "cut_answer" || row.kind == "seat_receipt") {
   }
   return { at: shown.at, when: row.atMs, level, text: row.content, system: { subtype, previous: row.previous, applied: row.applied, recap: row.recap ?? null } }
 }
 
-function noticesOf(state: AppStateStore.AppState): Notice[] {
-  if (state.shown.length == 0) {
-    return state.notices
+function noticesOf(notices: Notice[], among: daemonTranscript.Shown[]): Notice[] {
+  if (among.length == 0) {
+    return notices
   }
   let out: Notice[] = []
   let i = 0
-  for (const shown of state.shown) {
-    while (i < state.notices.length && state.notices[i].at <= shown.at) {
-      out.push(state.notices[i])
+  for (const shown of among) {
+    while (i < notices.length && notices[i].at <= shown.at) {
+      out.push(notices[i])
       i += 1
     }
     out.push(shownNotice(shown))
   }
-  return out.concat(state.notices.slice(i))
+  return out.concat(notices.slice(i))
 }
 
 function placeNotice(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts, notice: Notice, board: crew.Line[] | null) {
@@ -880,7 +1494,7 @@ function noticeText(mut w: Walk, board: crew.Line[] | null, notice: systemNotice
     return
   }
   const blocks = tasks.length > 0 ? tasks : noticeRows.noticeOfText(said, true) ?? []
-  const replies: crew.Line[] = board == null || tasks.length == 0 ? [] : crew.hearing(said).filter(line => line.via == crew.VIA_REPLY)
+  const replies: crew.Line[] = board == null || tasks.length == 0 ? [] : crew.hearing(said, w.seats).filter(line => line.via == crew.VIA_REPLY)
   for (let i = 0; i < blocks.length; i += 1) {
     const reply = replies.length == blocks.length ? replies[i] : null
     if (reply == null || !parkedRow(w, crew.origin(board ?? [], reply), at)) {
@@ -894,7 +1508,7 @@ function parkedRow(mut w: Walk, origin: crew.Line, at: int | null): bool {
   if (origin.via != crew.VIA_REPLY || waiting == null) {
     return false
   }
-  w.rows.push({ kind: "crew", at: stamp(w, origin.at > 0 ? origin.at : at, at), name: origin.from, slot: w.slots.get(origin.from), words: boardChat.parkedWords(waiting), seat: "", blocker: false, fold: noticeRows.noticeLines(origin.text) })
+  w.rows.push({ kind: "crew", at: stamp(w, origin.at > 0 ? origin.at : at, at), name: origin.from, slot: w.slots.get(origin.from), words: boardChat.parkedWords(waiting), seat: "", blocker: false, fold: noticeRows.noticeLines(crew.said(origin)) })
   return true
 }
 
@@ -914,7 +1528,7 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
     w.rows.push({ kind: "cut", why: turnCut.turnCutWhy(cut) })
   } else if (said.startsWith(prompts.TURNOVER_INTRO)) {
     return true
-  } else if (said.startsWith(prompts.BACKGROUND_FINISHED_HEAD) || (said.startsWith(`<${messageTags.TASK_NOTIFICATION_TAG}>`) && noticeRows.tagged(said, "summary").startsWith(text.BACKGROUND_COMMAND_SUMMARY))) {
+  } else if (said.startsWith(prompts.BACKGROUND_FINISHED_HEAD) || said.startsWith(prompts.BACKGROUND_RUNS_HEAD) || (said.startsWith(`<${messageTags.TASK_NOTIFICATION_TAG}>`) && noticeRows.tagged(said, "summary").startsWith(text.BACKGROUND_COMMAND_SUMMARY))) {
     for (const block of noticeRows.taskNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
     }
@@ -925,7 +1539,7 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
       w.rows.push({ kind: "task", at, delivered: null, block })
     }
   } else if (board != null && crew.posted(said)) {
-    heard(w, board ?? [], said, at)
+    heard(w, board, said, at)
   } else if (reminderOnly(said)) {
     return false
   } else if (text.operatorWordsOf(said) != null) {
@@ -1011,8 +1625,8 @@ function enlistAll(mut w: Walk, board: crew.Line[], mut enlists: Enlist[]) {
 }
 
 function leadPosted(mut w: Walk, board: crew.Line[], input: string) {
-  const given = toolViewsRegistry.parsed(input)
-  const text = toolViewsRegistry.field(given, "text") != "" ? toolViewsRegistry.field(given, "text") : toolViewsRegistry.field(given, "message")
+  const given = wirecore.parse(input)
+  const text = wirecore.text(given, "text") != "" ? wirecore.text(given, "text") : wirecore.text(given, "message")
   const origin = crew.origin(board, { from: crew.LEAD, to: [], kind: "", text, at: 0, via: "" })
   if (text != "" && origin.at > 0 && origin.filtered != true) {
     w.rows.push({ kind: "crew", at: origin.at, name: crew.LEAD, slot: null, words: party.addressedWords(text, origin.to), seat: "", blocker: false })
@@ -1020,15 +1634,17 @@ function leadPosted(mut w: Walk, board: crew.Line[], input: string) {
 }
 
 function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, agent: string, seat: string) {
-  const given = toolViewsRegistry.parsed(input)
-  const description = toolViewsRegistry.field(given, "description")
-  const asked = toolViewsRegistry.field(given, "name")
+  const given = wirecore.parse(input)
+  const description = wirecore.text(given, "description")
+  const asked = wirecore.text(given, "name")
   const name = asked != "" ? asked : seat != "" ? seat : description
   if (name == "") {
     return
   }
-  const team = toolViewsRegistry.field(given, "team")
-  w.described.set(name, asked == "" || description == "" ? name : description)
+  const team = wirecore.text(given, "team")
+  const described = asked == "" || description == "" ? name : description
+  w.described.set(name, described)
+  w.enlisted.push({ name, described })
   if (w.slots.size == 0 && w.launchedAt > 0 && w.launchedAt >= (at ?? 0)) {
     w.rows.push({ kind: "crew", at, name: crew.LEAD, slot: null, words: party.SWARM_LAUNCHED, seat: "", blocker: false })
   }
@@ -1039,11 +1655,11 @@ function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, a
   if (earlier != null) {
     const was = w.rows[earlier]
     if (was.kind == "crew") {
-      w.rows[earlier] = { kind: "crew", at: was.at, name: was.name, slot: was.slot, words: was.words, seat: "", blocker: false }
+      w.rows[earlier] = { ...was, seat: "", blocker: false }
     }
   }
   w.joined.set(name, w.rows.length)
-  w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: team == "" ? party.JOINED : `${party.JOINED}${itemGap.GAP}team ${team}`, seat: launching ? "" : crew.seatOf(agent) == "" ? agent : crew.seatOf(agent), blocker: false })
+  w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: team == "" ? party.JOINED : `${party.JOINED}${itemGap.GAP}team ${team}`, seat: launching ? "" : w.seats.get(agent) ?? agent, blocker: false })
 }
 
 function showThrough(mut w: Walk, posts: crew.Line[], mut sent: int, until: int | null) {
@@ -1054,14 +1670,34 @@ function showThrough(mut w: Walk, posts: crew.Line[], mut sent: int, until: int 
   }
 }
 
+function arrivedAt(notice: Notice): int | null {
+  return notice.pending?.sentAt ?? notice.when
+}
+
 function showBefore(mut w: Walk, posts: crew.Line[], mut sent: int, notice: Notice) {
-  const when = notice.pending?.sentAt ?? notice.when
+  const when = arrivedAt(notice)
   if (when == null) return
   showThrough(w, posts, sent, when)
 }
 
+function showNotices(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts, board: crew.Line[] | null, posts: crew.Line[], mut sent: int, notices: Notice[], mut noticed: int, through: int, until: int | null) {
+  while (noticed < notices.length && notices[noticed].at <= through && (until == null || (arrivedAt(notices[noticed]) ?? until) <= until)) {
+    showBefore(w, posts, sent, notices[noticed])
+    placeNotice(w, tally, notices[noticed], board)
+    noticed += 1
+  }
+}
+
 function stamp(w: Walk, at: int | null, until: int | null): int | null {
   return at == null ? null : max(at, until == null ? w.stood : min(w.stood, until))
+}
+
+function crewWords(mut open: crew.Opened, words: string | crew.Line): string {
+  if (typeof words == "string") {
+    return words
+  }
+  const said = crew.saidIn(open, words)
+  return words.to.length == 0 ? said : words.owner == true ? `@${words.to[0]} ${said}` : party.addressedWords(said, words.to)
 }
 
 function showPost(mut w: Walk, line: crew.Line, at: int | null) {
@@ -1071,12 +1707,11 @@ function showPost(mut w: Walk, line: crew.Line, at: int | null) {
     w.posted.add(id)
   }
   w.stood = at ?? w.stood
-  const words = line.to.length == 0 ? line.text : line.owner == true ? `@${line.to[0]} ${line.text}` : party.addressedWords(line.text, line.to)
-  w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words, seat: "", blocker: line.kind == "blocker", owner: line.owner == true, cloud: line.cloud })
+  w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: line, seat: "", blocker: line.kind == "blocker", owner: line.owner == true, cloud: line.cloud })
 }
 
 function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | null) {
-  for (const line of crew.hearing(text)) {
+  for (const line of crew.hearing(text, w.seats)) {
     const origin = crew.origin(board, line)
     if (origin.filtered == true) {
       continue
@@ -1086,7 +1721,8 @@ function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | n
       continue
     }
     if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
-      w.rows.push({ kind: "task", at, delivered, block: line.from == "" ? noticeRows.summaryNoticeBlock(line.kind, line.text) : noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.described ?? line.from, noticeRows.taskStatusOf(line.kind), line.kept == true ? line.text : "", line.text) })
+      const said = crew.said(line)
+      w.rows.push({ kind: "task", at, delivered, block: line.from == "" ? noticeRows.summaryNoticeBlock(line.kind, said) : noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.described ?? line.from, noticeRows.taskStatusOf(line.kind), line.kept == true ? said : "", said) })
     } else {
       showPost(w, origin, at)
     }
@@ -1175,20 +1811,17 @@ function typedPrompt(said: string): bool {
   return said.trim() != "" && turnCut.turnCutOfText(said) == null && !said.startsWith(prompts.TURNOVER_INTRO) && !said.startsWith(prompts.BACKGROUND_FINISHED_HEAD) && !said.startsWith("<system-reminder>") && !said.startsWith("<task-notification>")
 }
 
-function lastName(path: string): string {
-  return path.slice(max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1)
-}
-
 function changedBy(mut w: Walk, result: dialog.Part) {
-  const at = result.kind == "result" ? w.placed.get(result.id) : null
-  if (at == null || result.kind != "result") return
+  const row = result.kind == "result" ? w.placed.get(result.id) : null
+  if (row == null || result.kind != "result") return
   const given = result.toolUseResult ?? null
   const path = wirecore.text(given, "filePath")
-  if (path != "") w.changed.set(path, at)
+  const change: Changed = { at: w.number * SPAN_ROWS + row, call: result.id }
+  if (path != "") w.changed.set(path, change)
   for (const file of wirecore.list(wirecore.at(given, "changeView"), "files")) {
     const name = wirecore.text(file, "file")
-    w.changed.set(name, at)
-    w.changed.set(lastName(name), at)
+    w.changed.set(name, change)
+    w.changed.set(filesPath.lastName(name), change)
   }
 }
 
@@ -1196,15 +1829,30 @@ function reported(mut w: Walk, part: dialog.Part): bool {
   if (part.kind != "text" || part.attachment != "diagnostics") return false
   const fields = part.fields
   if (fields == null) return false
-  let at = -1
+  const told = part.row ?? ""
+  if (told != "" && w.hangsEarlier.includes(told)) return true
+  let latest: Changed | null = null
   for (const file of wirecore.list(fields, "files")) {
     const path = DiagnosticsDisplay.splitUri(wirecore.text(file, "uri")).path
-    at = max(at, w.changed.get(path) ?? w.changed.get(lastName(path)) ?? -1)
+    const change = w.changed.get(path) ?? w.changed.get(filesPath.lastName(path))
+    if (change == null || latest != null && change.at <= latest.at) {
+      continue
+    }
+    latest = change
   }
-  at = at < 0 ? w.called : at
-  if (at < 0) return false
-  const row = w.rows[at]
-  if (row.kind != "call") return false
+  const call = latest == null ? w.called : latest.call
+  if (call == "") return false
+  if (!w.placed.has(call)) {
+    w.strayed.push({ row: told, call, fields })
+    return true
+  }
+  return hang(w, call, fields)
+}
+
+function hang(mut w: Walk, call: string, fields: json.Value): bool {
+  const at = w.placed.get(call)
+  const row = at == null ? null : w.rows[at]
+  if (at == null || row == null || row.kind != "call") return false
   w.rows[at] = { ...row, reports: [...(row.reports ?? []), fields] }
   return true
 }
@@ -1254,6 +1902,14 @@ function leadsPrompt(part: dialog.Part): bool {
   return part.kind == "text" && part.meta == true && part.attachment != "queued_command"
 }
 
+function afterFold(mut w: Walk, fold: foldResult.Fold | null) {
+  if (!w.beforeFold) {
+    return
+  }
+  w.beforeFold = false
+  w.previousPrompt = fold == null ? -1 : fold.after
+}
+
 function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
   turnReceipt.settleTally(tally)
   let delta: int | null = null
@@ -1274,11 +1930,14 @@ function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
     w.rows.push({ kind: "receipt", counts: tally, delta, withheld: false })
     receipt = w.rows.length - 1
   }
-  if (w.withheld) {
+  if (w.withheld && w.answer < 0 && w.answered >= 0) {
+    w.disclosed.push(w.answered)
+  } else if (w.withheld) {
     disclose(w, w.answer >= 0 ? w.answer : receipt >= 0 ? receipt : w.work)
   }
   w.withheld = false
   w.answer = -1
+  w.answered = -1
   w.work = -1
   tally = turnReceipt.emptyCounts()
   w.replied = false
@@ -1304,11 +1963,8 @@ function stamps(row: Row): bool {
   return row.kind == "reply" || row.kind == "group" || row.kind == "crewgroup"
 }
 
-function isAssistantContinuationRow(list: Row[], index: int): bool {
-  if (index <= 0 || index >= list.length) {
-    return false
-  }
-  return agentSide(list[index]) && agentSide(list[index - 1]) && stamps(list[index - 1]) && !hooked(list[index - 1])
+function isAssistantContinuationRow(row: Row, before: Row | null): bool {
+  return before != null && agentSide(row) && agentSide(before) && stamps(before) && !hooked(before)
 }
 
 function hooked(row: Row): bool {
@@ -1340,29 +1996,20 @@ function item(theme: themeTheme.Theme, state: AppStateStore.AppState, rows: stri
   return clickable ? out.map(row => click.bare(compositor.fit(row, width), action)) : out
 }
 
-function latestShellOutput(list: Row[], index: int): bool {
-  for (let i = list.length - 1; i > index; i -= 1) {
-    if (list[i].kind == "bash-output") {
-      return false
-    }
-  }
-  return true
-}
-
-function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStateStore.AppState, list: Row[], index: int, width: int, mirror: bool = false): string[]
-  requires index >= 0 && index < list.length
-{
-  const row = list[index]
+function draw(desk: Desk, row: Row, before: Row | null, at: int): string[] {
+  const { state, width, mirror } = desk
+  const tok = desk.view.tokens
+  const theme = desk.view.theme
   const zone = state.zone
   const user = state.user
   const now = state.now
-  const key = keyOf(list, index)
+  const key = keyOf(row, at)
   const verbose = state.verbose || state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && !bare(row) && row.kind != "cut" && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(list[index - 1]) : attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && (list[index - 1].kind != "command" || answeredByUser(list[index - 1]))))
+  const addMargin = before != null && !bare(row) && row.kind != "cut" && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(before) : attachmentBorn(row) || attachmentBorn(before) || !(userSide(row) && userSide(before) && (before.kind != "command" || answeredByUser(before))))
   const transcriptScreen = state.transcript.frozen >= 0
-  const plated = !transcriptScreen && !isAssistantContinuationRow(list, index)
+  const plated = !transcriptScreen && !isAssistantContinuationRow(row, before)
   let body: string[] = []
   let under: string[] = []
   let header = ""
@@ -1377,9 +2024,10 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "cut":
       body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
     case "fold":
-      body = FoldBoundaryMessage.FoldBoundaryMessage(state.fold, width)
-      if (FoldSummary.shown(state.fold, state.messages.expanded)) {
-        body = [...body, "", ...FoldSummary.FoldSummary(tok, row.text, state.fold, state.messages.expanded, shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", state.system), width)]
+      const facts = row.older ? null : state.fold
+      body = FoldBoundaryMessage.FoldBoundaryMessage(facts, width)
+      if (FoldSummary.shown(facts, state.messages.expanded)) {
+        body = [...body, "", ...FoldSummary.FoldSummary(tok, row.text, facts, state.messages.expanded, shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", state.system), width)]
       }
     case "thinking":
       if (row.redacted) {
@@ -1422,7 +2070,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = GroupedToolUseContent.GroupedToolUseContent(tok, row.members.map(member => ({ call: member.call, result: member.result, facts: byCall.get(dialog.idOf(member.call)), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
     }
     case "group": {
-      const plate = !isAssistantContinuationRow(list, index) ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
+      const plate = !isAssistantContinuationRow(row, before) ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       const backgroundChord = !transcriptScreen && row.group.members.some(member => member.running && dialog.nameOf(member.call) == "Bash") ? interruptKeys.backgroundHintChord(state) : null
       body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, true, backgroundChord, now, width, !mirror)
       clickable = !verbose
@@ -1449,7 +2097,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "bash-input":
       body = UserBashInputMessage.UserBashInputMessage(theme, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, user, state.crewmatePlate), row.text, width).concat(ShellLiveTail.ShellLiveTail(row.id, state.columns, state.rows, now, width))
     case "bash-output":
-      body = UserBashOutputMessage.UserBashOutputMessage(theme, row.text, verbose || latestShellOutput(list, index), width)
+      body = UserBashOutputMessage.UserBashOutputMessage(theme, row.text, verbose || row.latest == true, width)
     case "memory-input":
       body = UserMemoryInputMessage.UserMemoryInputMessage(theme, row.text, row.seed)
     case "channel":
@@ -1470,7 +2118,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "crew": {
       const facts: crewFacts.CrewmateFacts | null = row.seat == "" ? null : useCrewmateView.crewmateFacts(row.seat, state.crew)
       const at: int | null = row.at == null && facts != null ? facts.startedAt : row.at
-      body = CrewChatRow.CrewChatRow(tok, zone, { at, name: row.name, slot: row.slot, content: row.words, blocker: row.blocker, owner: row.owner == true, cloud: row.cloud, fold: row.fold ?? [], open: expanded }, facts, now, state.columns, width)
+      let open = crew.closed()
+      body = CrewChatRow.CrewChatRow(tok, zone, { at, name: row.name, slot: row.slot, content: crewWords(open, row.words), blocker: row.blocker, owner: row.owner == true, cloud: row.cloud, fold: row.fold ?? [], open: expanded }, facts, now, state.columns, width)
       clickable = !verbose && (row.fold ?? []).length > 0
     }
     case "saturn":
@@ -1516,7 +2165,7 @@ function inProgressNames(live: streamToScreen.Live, id: string): string[] {
     }
     for (const block of live.blocks) {
       if (block.kind == "call" && block.id == other) {
-        const name = toolViewsRegistry.userFacingName(block.name, toolViewsRegistry.parsed(block.text))
+        const name = toolViewsRegistry.userFacingName(block.name, wirecore.parse(block.text))
         names.push(name == "" ? block.name : name)
         break
       }

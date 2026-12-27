@@ -4,8 +4,6 @@ type AgentPlan = {
   capUsd?: float,
   buildsDefaultImage?: bool,
   defaultImageBuildEstimateSeconds?: int,
-  defaultImageCountsAgainstLimit?: bool,
-  cachedImageId?: string,
   vast?: rental.VastRentalCardFacts,
   ratePerHourUsd?: float,
   limitSeconds?: int,
@@ -21,6 +19,7 @@ type AgentPlan = {
 }
 
 type AgentIo = {
+  link?: vendorKeys.LinkRunner,
   cwd: string,
   stopped: () => bool,
   write: ((text: string) => void uses screen, files, shell, clock),
@@ -30,11 +29,13 @@ type AgentIo = {
 
 type AgentRecord = { capability: string, models: string[], maxUsd: float, maxCalls: int, calls: int, spentUsd: float, repo: string, base: string, worktree: string, offset: int, pulled: string, program?: string }
 
+type Way = { repo: string, base: string, worktree: string, pulled: string }
+
 type Parsed = { target: string, task: string, maxUsd: float, maxCalls: int, models: string[], spec: computeAdmission.RunnerSpec }
 
-type Opened = { plan: Parsed, repo: string, lease: runnerLease.RunnerLease }
+type Opened = { plan: Parsed, repo: string, lease: runnerLease.RunnerLease, upload: runnerSync.Upload }
 
-type Followed = { code: int, ref?: string, head?: string, commits: int, log?: pullBack.PulledCommit[], steers?: string[], links?: pullBack.PulledLink[], collides?: string[][], controlChars?: string[], uninspected?: string }
+type Followed = { code: int, ref?: string, head?: string, commits: int, steers?: string[], links?: pullBack.PulledLink[], collides?: string[][], controlChars?: string[], uninspected?: string, rest?: pullBack.Rest, restLost?: bool }
 
 type AgentRow = {
   runner: string,
@@ -71,6 +72,8 @@ type AgentRow = {
   head?: string,
   commits?: int,
   log?: pullBack.PulledCommit[],
+  rest?: pullBack.Rest,
+  restLost?: bool,
   failed?: string,
   steers?: string[],
   links?: pullBack.PulledLink[],
@@ -84,6 +87,8 @@ type AgentRow = {
 }
 
 const CLOUD_AGENT_CALLS_IN_FLIGHT = 4
+
+const AGAIN_EVERY_MS = 1000
 
 const DEFAULT_MAX_CALLS = 1000
 
@@ -136,12 +141,12 @@ function refused(message: string): computeTransport.ComputeFailed {
 }
 
 function recordPath(id: string): string uses files, shell {
-  return hostStore.joined(hostStore.joined(hostStore.hostDirectory(), "runners"), `${id}.relay`)
+  return filesPath.join(filesPath.join(hostStore.hostDirectory(), "runners"), `${id}.relay`)
 }
 
 function save(id: string, record: AgentRecord) uses files, shell, clock, random fails computeTransport.ComputeFailed {
   hold(id, record)
-  fileStore.publishAtomicSync(recordPath(id), `${json.stringify(record)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+  durablePublish.changed(recordPath(id), _text => `${json.stringify(held(id) ?? record)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
     fail refused(e.message)
   }
 }
@@ -251,13 +256,92 @@ function advised(row: AgentRow, steers: string[] | null, links: pullBack.PulledL
 }
 
 function returned(id: string, followed: Followed): AgentRow {
-  let row = advised({ runner: id, type: "returned", code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits }, followed.steers, followed.links, followed.collides, followed.controlChars, followed.uninspected)
+  let row = advised({ runner: id, type: "returned", code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits, rest: followed.rest, restLost: followed.restLost }, followed.steers, followed.links, followed.collides, followed.controlChars, followed.uninspected)
   if (row.uninspected != null) {
     row.warning = row.uninspected
   } else if (row.steers != null || row.links != null || row.collides != null || row.controlChars != null) {
     row.warning = "these run or steer on this computer once merged; read them first"
   }
   return row
+}
+
+function commitsRow(id: string, got: pullBack.PulledBack): AgentRow {
+  return advised({ runner: id, type: "commits", ref: got.ref == "" ? null : got.ref, head: got.head, commits: got.commits, log: got.log, rest: got.rest }, got.steers, got.links, got.collides, got.controlChars, got.uninspected)
+}
+
+door function recoveryExpired(until: clock.Mark): bool {
+  return clock.mark() >= until
+}
+
+function recoverCommits(lease: runnerLease.RunnerRecord, until: clock.Mark): bool uses files, shell, clock, random {
+  const id = lease.id
+  const target = lease.target
+  const from = lease.from
+  if (target == null || (from == null && !folders.exists(recordPath(id)))) {
+    return false
+  }
+  let row: AgentRow = { runner: id, type: "failed", words: "The agent stopped. Commits that did not arrive were lost." }
+  let kept = false
+  try {
+    let way: Way = { repo: from?.repo ?? "", base: from?.base ?? "", worktree: `${lease.workdir}/repo`, pulled: "" }
+    if (from == null) {
+      const record = json.parse<AgentRecord>(files.read(recordPath(id)))
+      way = { repo: record.repo, base: record.base, worktree: record.worktree, pulled: record.pulled }
+    }
+    const source: pullBack.PullBackSource = { target: { ...target, strictHostKey: true }, worktree: way.worktree, base: way.base }
+    let nothing = false
+    while (!kept) {
+      const got = catch pullBack.pullBack(source, way.repo, id, way.pulled, true, () => recoveryExpired(until))
+      if (got.ok) {
+        const back = got.value.back
+        kept = got.value.kept
+        nothing = back == null
+        row = back == null ? row : commitsRow(id, back)
+      }
+      if (!kept && recoveryExpired(until)) {
+        break
+      }
+      clock.sleep(kept ? 0 : AGAIN_EVERY_MS)
+    }
+    if (kept && nothing) {
+      return true
+    }
+  } catch {
+  }
+  try {
+    runnerEvents.runnerEventWriter(id)
+    runnerEvents.append(id, json.stringify(row))
+  } catch (e: computeTransport.ComputeFailed) {
+  } finally {
+    runnerEvents.close(id)
+  }
+  return kept
+}
+
+function bringHome(lease: runnerLease.RunnerRecord, until: clock.Mark): bool uses files, shell, network, clock, random, secrets {
+  const target = lease.target
+  const talk = target == null ? null : spawn cloudChat.bring(target, lease.workdir, lease.id, until, () => recoveryExpired(until))
+  const kept = recoverCommits(lease, until)
+  if (talk != null) {
+    await talk
+  }
+  const told: runnerLease.RunnerRecord = { ...lease, kept }
+  runnerLease.save(told) catch {
+  }
+  runnerLease.releaseRecord(told, "cancelled") catch {
+  }
+  return kept
+}
+
+function seatsOn(machine: string, until: clock.Mark): runnerLease.RunnerRecord[] uses files, shell, clock {
+  while (true) {
+    const list = catch runnerLease.listRunnerRecords()
+    if ((list.ok && list.value.unread.length == 0) || clock.mark() >= until) {
+      return list.ok ? list.value.records.filter(each => each.machine == machine && (each.status == "running" || each.status == "opening")) : []
+    }
+    clock.sleep(AGAIN_EVERY_MS)
+  }
+  return []
 }
 
 function lostWords(vendor: string, id: string, lost: string): string {
@@ -280,7 +364,7 @@ function ledgerSaved(id: string, ledger: relayServer.RelayLedger) uses files, sh
   }
 }
 
-function follow(place: runnerSession.RunnerPlace, io: AgentIo, key: string, stopped: () => bool): Followed uses files, shell, screen, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.RunnerLost | runnerFollow.FollowBroken {
+function follow(place: runnerSession.RunnerPlace, io: AgentIo, key: string, fresh: bool, stopped: () => bool): Followed uses files, shell, screen, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.RunnerLost | runnerFollow.FollowBroken {
   const id = place.id
   const record = held(id) ?? fail refused(`Runner ${id} has no agent started from this computer to follow; mercury cloud logs ${id} shows its log.`)
   const budgetUsd = record.maxUsd
@@ -292,29 +376,54 @@ function follow(place: runnerSession.RunnerPlace, io: AgentIo, key: string, stop
     fail refused(e.message)
   }
   const source: pullBack.PullBackSource = { target: place.target, worktree: place.worktree, base: record.base }
-  let committing: Set<string> = new Set()
+  let named = record.pulled
+  let fetched = named
   let posting: Map<string, AgentRow> = new Map()
   let pulled: Followed = { code: 1, commits: 0 }
-  function pullOnce() uses files, shell, screen, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  function pullOnce(last: bool, halted: () => bool) uses files, shell, screen, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
     const now = held(id)
     if (now == null) {
       return
     }
-    const got = pullBack.pullBack(source, now.repo, id, now.pulled, stopped)
+    const { back: got, kept } = pullBack.pullBack(source, now.repo, id, now.pulled, last, halted)
+    if (last && !kept) {
+      pulled.restLost = true
+    }
     if (got == null) {
       return
     }
     save(id, { ...(held(id) ?? now), pulled: got.head })
-    pulled = { ...pulled, ref: got.ref, head: got.head, commits: got.commits, log: got.log, steers: got.steers, links: got.links, collides: got.collides, controlChars: got.controlChars, uninspected: got.uninspected }
-    event(io, advised({ runner: id, type: "commits", ref: got.ref, head: got.head, commits: got.commits, log: got.log }, got.steers, got.links, got.collides, got.controlChars, got.uninspected))
+    if (got.ref != "") {
+      pulled = { ...pulled, ref: got.ref, commits: got.commits }
+    }
+    pulled = { ...pulled, head: got.head, rest: got.rest, steers: got.steers, links: got.links, collides: got.collides, controlChars: got.controlChars, uninspected: got.uninspected }
+    event(io, commitsRow(id, got))
+  }
+  function bringNamed() uses files, shell, screen, clock, random {
+    if (named == fetched || named == held(id)?.pulled) {
+      return
+    }
+    try {
+      pullOnce(false, stopped)
+      fetched = named
+    } catch (e: computeTransport.ComputeFailed) {
+      event(io, { runner: id, type: "commits", failed: e.message })
+    } catch (e: computeTransport.ComputeStopped) {
+    }
   }
   try {
     pulled.code = runnerSession.followRunner(place, relay, {
+      fresh,
       offset: () => held(id)?.offset ?? 0,
       active: () => leaseRuns(id, true),
       waiting: (words, waitMs) => {
         flushWarnings(io, id, key)
         event(io, { runner: id, type: "reconnecting", words, waitMs })
+      },
+      head: commit => {
+        flushWarnings(io, id, key)
+        named = commit
+        bringNamed()
       },
       rows: (lines, bytes) => {
         flushWarnings(io, id, key)
@@ -326,11 +435,7 @@ function follow(place: runnerSession.RunnerPlace, io: AgentIo, key: string, stop
           event(io, { runner: id, type: "agent", row })
           const call = wirecore.text(row, "call_id")
           const type = wirecore.text(row, "type")
-          const tool = wirecore.text(row, "tool")
-          if (type == "tool_call" && (tool == "Bash" || tool == "Git")) {
-            committing.add(call)
-          }
-          if (type == "tool_call" && tool == "CrewBoard") {
+          if (type == "tool_call" && wirecore.text(row, "tool") == "CrewBoard") {
             const post = wirecore.at(row, "input")
             const text = wirecore.at(post, "text")
             if (wirecore.text(post, "op") == "post" && text != null && text.kind == "string") {
@@ -343,14 +448,7 @@ function follow(place: runnerSession.RunnerPlace, io: AgentIo, key: string, stop
             if (posted != null && wirecore.text(row, "status") != "error") {
               event(io, posted)
             }
-          }
-          if ((type == "tool_result" && committing.delete(call)) || type == "outcome") {
-            try {
-              pullOnce()
-            } catch (e: computeTransport.ComputeFailed) {
-              event(io, { runner: id, type: "commits", failed: e.message })
-            } catch (e: computeTransport.ComputeStopped) {
-            }
+            bringNamed()
           }
         }
         const now = held(id)
@@ -360,8 +458,13 @@ function follow(place: runnerSession.RunnerPlace, io: AgentIo, key: string, stop
         save(id, { ...now, offset: now.offset + bytes }) catch {
         }
       }
-    }, stopped)
-    pullOnce()
+    }, stopped) catch (e: computeTransport.ComputeStopped) {
+      const until = clock.mark() + pullBack.LAST_PULL_MS
+      pullOnce(true, () => recoveryExpired(until)) catch {
+      }
+      fail e
+    }
+    pullOnce(true, stopped)
     return pulled
   } finally {
     const ledger = relayServer.relayLedger(relay.id)
@@ -393,30 +496,39 @@ function openAgent(args: string[], io: AgentIo, key: string): Opened | null uses
     fail refused(refusal)
   }
   const spec = plan.spec
-  const repo = computeTransport.checked("git", ["rev-parse", "--show-toplevel"], { cwd: io.cwd, inputFile: null, outputFile: null }, io.stopped)
+  const repo = runnerSync.committedRepo(io.cwd, io.stopped)
   if (spec.vendor == "box") {
     runnerLease.savedRunnerBox(spec.name)
+  }
+  if (io.link?.(spec.vendor) == false) {
+    return null
   }
   let card: AgentPlan = { target: plan.target, vendor: spec.vendor, capUsd: spec.vendor == "modal" ? spec.capUsd : null, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, callsInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT }
   let prepared: rental.Prepared | null = null
   if (spec.vendor == "vast") {
-    const priced = rental.prepareVastRental({ vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image }, io.stopped)
+    const priced = rental.prepareVastRental({ askId: spec.askId, maxMs: spec.maxMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image }, io.stopped)
     const facts = priced.facts
     prepared = priced
     card = { ...card, vast: facts, ratePerHourUsd: facts.ratePerHourUsd, limitSeconds: facts.limitSeconds, estimatedComputeUsd: facts.estimatedComputeUsd, inetUpCostPerGb: facts.inetUpCostPerGb, inetDownCostPerGb: facts.inetDownCostPerGb, maxNetworkUsd: facts.maxNetworkUsd, unconfirmedNotices: facts.unconfirmedNotices }
   } else if (spec.vendor == "modal" && (spec.image ?? "") == "") {
     const facts = rental.modalDefaultImageFacts(null)
-    card = { ...card, buildsDefaultImage: facts.buildsDefaultImage, defaultImageBuildEstimateSeconds: facts.defaultImageBuildEstimateSeconds, defaultImageCountsAgainstLimit: facts.defaultImageCountsAgainstLimit, cachedImageId: facts.cachedImageId }
+    card = { ...card, buildsDefaultImage: facts.buildsDefaultImage, defaultImageBuildEstimateSeconds: facts.defaultImageBuildEstimateSeconds }
   }
   const confirm = io.confirm
   if (confirm != null && !confirm(card)) {
     return null
   }
   projectConsent.sealProjectSettings(repo)
-  payload.readyToRent(spec.vendor, preparing(io), io.stopped)
-  const write = io.write
-  const lease = runnerLease.openRunnerLease(spec, io.stopped, { onProgress: io.onProgress ?? (progress => write(`${json.stringify(progress)}\n`)), onWarning: words => warned(key, words), prepared, targetLabel: plan.target, kind: "agent" })
-  return { plan, repo, lease }
+  const upload = runnerSync.prepare(repo, false, io.stopped)
+  try {
+    payload.readyToRent(spec.vendor, preparing(io), io.stopped)
+    const write = io.write
+    const lease = runnerLease.openRunnerLease(spec, io.stopped, { onProgress: io.onProgress ?? (progress => write(`${json.stringify(progress)}\n`)), onWarning: words => warned(key, words), prepared, targetLabel: plan.target, kind: "agent" })
+    return { plan, repo, lease, upload }
+  } catch (e) {
+    upload.close()
+    fail e
+  }
 }
 
 function runCloudAgent(args: string[], io: AgentIo): int uses files, shell, screen, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError {
@@ -458,11 +570,13 @@ function runCloudAgent(args: string[], io: AgentIo): int uses files, shell, scre
       flushWarnings(io, id, key)
       const vast = lease.vendor == "vast"
       event(io, { runner: id, type: "lease", vendor: lease.vendor, pricePerHour: lease.vendor == "box" ? null : lease.pricePerHour, inetUpCostPerGb: vast ? lease.inetUpCostPerGb : null, inetDownCostPerGb: vast ? lease.inetDownCostPerGb : null, networkFree: vast ? lease.networkFree : null, maxNetworkUsd: vast ? lease.maxNetworkUsd : null, expiresAt: lease.expiresAt, hostKeySaved: lease.hostKeySaved })
-      const staged = payload.stageRunnerPayload(lease.target, plan.spec.vendor == "modal" && (plan.spec.cacheVolume ?? "") != "" ? "/mercury-cache/mercury-runner" : null, preparing(io), stopped)
-      if (runnerLease.stoppedByOperator(id)) {
-        fail refused("operator")
+      const syncing = spawn runnerSync.syncCommit(lease.target, lease.workdir, opened.upload, stopped)
+      const staged = payload.stageRunnerPayload(lease.target, plan.spec.vendor == "modal" && (plan.spec.cacheVolume ?? "") != "" ? "/mercury-cache/mercury-runner" : null, preparing(io), stopped) catch (e) {
+        await syncing catch {
+        }
+        fail e
       }
-      const synced = runnerSync.syncCommit(lease.target, lease.workdir, { repo, commit: "HEAD", trackedPatch: false }, stopped)
+      const synced = await syncing
       if (runnerLease.stoppedByOperator(id)) {
         fail refused("operator")
       }
@@ -470,21 +584,14 @@ function runCloudAgent(args: string[], io: AgentIo): int uses files, shell, scre
       const capability = hash.hexOf(random.bytes(32))
       save(id, { capability, models: plan.models, maxUsd: plan.maxUsd, maxCalls: plan.maxCalls, calls: 0, spentUsd: 0.0, repo, base: synced.commit, worktree: synced.worktree, offset: 0, pulled: synced.commit, program: staged.program })
       const place: runnerSession.RunnerPlace = { id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree: synced.worktree, program: staged.program }
-      const capabilityFile = paths.join(style, scratch, "capability")
-      const promptFile = paths.join(style, scratch, "prompt")
-      try {
-        folders.make(scratch)
-        files.chmod(scratch, 0o700)
-        files.writeNew(capabilityFile, `${capability}\n`, 0o600)
-        files.writeNew(promptFile, plan.task, 0o600)
-      } catch (e: NotFound | Denied | files.Exists) {
+      const request = runnerSession.launchRequest(scratch, capability, plan.task) catch {
         fail refused(`This computer could not write the runner\u{2019}s launch files in ${scratch}.`)
       }
-      runnerSession.launchRunner(place, { program: staged.program, author: runnerSync.authorOf(repo, id), model: plan.models[0], capabilityFile, promptFile }, stopped)
-      files.remove(capabilityFile) catch {
+      runnerSession.launchRunner(place, { program: staged.program, author: runnerSync.authorOf(repo, id), model: plan.models[0], request }, stopped)
+      files.remove(request.path) catch {
       }
       event(io, { runner: id, type: "started", models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, ref: pullBack.pullBackRef(id) })
-      const followed = follow(place, io, key, stopped)
+      const followed = follow(place, io, key, true, stopped)
       reason = followed.code == 0 ? "completed" : "failed"
       event(io, returned(id, followed))
       return followed.code
@@ -498,6 +605,7 @@ function runCloudAgent(args: string[], io: AgentIo): int uses files, shell, scre
   } catch (e: computeTransport.ComputeStopped) {
     broken = e.reason
   }
+  opened.upload.close()
   flushWarnings(io, id, key)
   const limit = runnerLease.networkLimit(id)
   const quiet = limit != null || runnerLease.stopped(id) || runnerLease.stoppedByOperator(id)
@@ -557,17 +665,18 @@ function attachCloudAgent(id: string, io: AgentIo): int uses files, shell, scree
   const key = hash.hexOf(random.bytes(8))
   const stopWatch = runnerLease.onOperatorStop(id, () => down(id, true))
   const stopped = () => io.stopped() || takenDown(id)
-  const byOperator = () => stopped() && leaseOperatorStopped(id)
+  const byOperator = () => stopped() && runnerLease.stoppedByOperator(id)
   try {
     const lease = running()
     const target = lease.target ?? fail refused(`Runner ${id} is ${lease.status}; mercury cloud ls lists the runners that still run.`)
     const record = held(id) ?? fail refused(`Runner ${id} has no agent started from this computer to follow; mercury cloud logs ${id} shows its log.`)
     runnerEvents.runnerEventWriter(id)
+    machineLine.open(id, target)
     try {
       event(io, { runner: id, type: "attached", offset: record.offset, calls: record.calls, spentUsd: record.spentUsd })
       let followed: Followed | null = null
       try {
-        followed = follow({ id, target: { ...target, strictHostKey: true }, workdir: lease.workdir, worktree: record.worktree, program: record.program }, io, key, stopped)
+        followed = follow({ id, target: { ...target, strictHostKey: true }, workdir: lease.workdir, worktree: record.worktree, program: record.program }, io, key, false, stopped)
       } catch (e: runnerFollow.RunnerLost) {
         if (!byOperator()) {
           fail refused(lostWords(lease.vendor, id, e.message))
@@ -596,6 +705,7 @@ function attachCloudAgent(id: string, io: AgentIo): int uses files, shell, scree
       event(io, { runner: id, type: "finished", reason })
       return followed.code
     } finally {
+      machineLine.close(id, target)
       runnerEvents.close(id)
     }
   } finally {
@@ -603,11 +713,4 @@ function attachCloudAgent(id: string, io: AgentIo): int uses files, shell, scree
     down(id, false)
     runnerFollow.releaseRunnerFollower(id, follower)
   }
-}
-
-function leaseOperatorStopped(id: string): bool uses files, shell {
-  const lease = runnerLease.readRunnerRecord(id) catch {
-    return false
-  }
-  return lease.reason == "operator"
 }

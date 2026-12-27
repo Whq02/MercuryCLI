@@ -1,0 +1,17 @@
+let seats: Set<string> = new Set()
+
+door function begun(seat: string) {
+  seats.add(seat)
+}
+
+door function over(seat: string) {
+  seats.delete(seat)
+}
+
+door function has(seat: string): bool {
+  return seats.has(seat)
+}
+
+door function count(): int {
+  return seats.size
+}

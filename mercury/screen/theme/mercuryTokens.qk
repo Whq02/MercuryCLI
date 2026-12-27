@@ -44,16 +44,6 @@ type Tokens = {
   agentAccents: AgentAccent[]
 }
 
-function channel(from: int, to: int, t: float): int {
-  const a = from & 255
-  const b = to & 255
-  return Math.round(a + (b - a) * t)
-}
-
-function mixAt(from: int, to: int, t: float): int {
-  return (channel(from >> 16, to >> 16, t) << 16) | (channel(from >> 8, to >> 8, t) << 8) | channel(from, to, t)
-}
-
 function part(from: int, to: int, num: int, den: int): int {
   const a = from & 255
   const twice = 2 * (a * den + ((to & 255) - a) * num)
@@ -78,7 +68,7 @@ function walked(first: int, steps: int): float {
 
 function stepped(from: int, to: int, first: int, steps: int): int {
   const exact = blend(from, to, first + 5 * steps, 100)
-  return exact >= 0 ? exact : mixAt(from, to, walked(first, steps))
+  return exact >= 0 ? exact : color.mixed(from, to, walked(first, steps))
 }
 
 function deriveAccentSoft(accent: int, primaryInk: int): int {
@@ -105,13 +95,6 @@ function reaches(la: int, lb: int, tenths: int): bool {
   const high = la >= lb ? la : lb
   const low = la >= lb ? lb : la
   return 10 * (high + LIGHT_BIAS) >= tenths * (low + LIGHT_BIAS)
-}
-
-function contrastRatio(a: int, b: int): float {
-  const la = luminance(a)
-  const lb = luminance(b)
-  const high: float = (la >= lb ? la : lb) + LIGHT_BIAS
-  return high / ((la >= lb ? lb : la) + LIGHT_BIAS)
 }
 
 function deriveSelectionBand(accent: int, ground: int, primaryInk: int, mutedInk: int): int {
@@ -162,7 +145,7 @@ function spectralRamp(role: int, ground: int, stops: int, tenths: int): int[] {
     } else {
       const tMin = walked(20, first)
       const share: float = i
-      out.push(mixAt(ground, role, tMin + (1 - tMin) * (share / (stops - 1))))
+      out.push(color.mixed(ground, role, tMin + (1 - tMin) * (share / (stops - 1))))
     }
   }
   return out

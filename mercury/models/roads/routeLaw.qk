@@ -49,6 +49,12 @@ function qualifiedWireId(model: string): string {
   return trimmed
 }
 
+function vendorWireId(family: string, model: string): string {
+  const name = model.trim()
+  const inner = route.bare(family, name)
+  return inner.includes("/") ? inner : name
+}
+
 function slug(text: string): bool {
   if (text == "") {
     return false
@@ -66,11 +72,6 @@ function slug(text: string): bool {
 function slugs(text: string, least: int, most: int): bool {
   const parts = text.split("/")
   return parts.length >= least && parts.length <= most && parts.every(part => slug(part))
-}
-
-function names(text: string, words: string[]): bool {
-  const lowered = text.toLowerCase()
-  return words.some(word => lowered.includes(word))
 }
 
 type WireIdVerdict = { ok: bool, wireId: string, healed: bool, reason: string }

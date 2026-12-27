@@ -11,10 +11,9 @@ type ProjectReport = { rules: wardRules.WardRule[], problems: string[], loss: st
 
 type Deepest = { real: string, tail: string[] }
 
-type Engaged = { attended: wards.Ward[], unattended: wards.Ward[] }
+type Engaged = { attended: wards.Ward[], unattended: wards.Ward[], project: wards.Ward[] }
 
 let wardFirings: Map<string, WardFiring[]> = new Map()
-let engaged: Map<string, Engaged> = new Map()
 ring(256) let unjudgedSaid: string[] = []
 
 door function noteWardFiring(sessionId: string, firing: WardFiring) {
@@ -40,14 +39,6 @@ door function unjudgedSaidOnce(sessionId: string): bool {
   }
   unjudgedSaid.push(sessionId)
   return false
-}
-
-door function engagedFor(sessionId: string): Engaged | null {
-  return engaged.get(sessionId)
-}
-
-door function keepEngaged(sessionId: string, rules: Engaged) {
-  engaged.set(sessionId, rules)
 }
 
 function readTargetHead(path: string, bytes: int): string | null uses files {
@@ -110,34 +101,22 @@ function deepestExisting(path: string): Deepest uses files {
   return { real: real ?? realAt(0) ?? root, tail: segments.slice(found) }
 }
 
-function joined(real: string, tail: string[]): string uses files {
-  let out = real
-  for (const segment of tail) {
-    out = paths.join(filesPath.style(), out, segment)
-  }
-  return out
-}
-
 function realTargetPath(path: string): string uses files {
   if (!paths.isAbsolute(filesPath.style(), path) || path.length > TARGET_PATH_MAX) {
     return path
   }
   const deepest = deepestExisting(path)
-  return joined(deepest.real, deepest.tail)
-}
-
-function homeSpellings(): string[] uses files, shell {
-  return wards.wardHomes()
+  return hostPaths.joinedAll(deepest.real, deepest.tail)
 }
 
 function resolveTarget(path: string, cwd: string, fallback: string): wards.ResolvedPath uses files, shell {
   const style = filesPath.style()
   const expanded = filesPath.expandPath(path, cwd)
-  if (expanded.length > TARGET_PATH_MAX) {
+  if (expanded.length > TARGET_PATH_MAX || otherComputer.closed(expanded)) {
     return { path: expanded, root: fallback }
   }
   const deepest = deepestExisting(expanded)
-  const resolved = joined(deepest.real, deepest.tail)
+  const resolved = hostPaths.joinedAll(deepest.real, deepest.tail)
   let dir = deepest.tail.length == 0 ? paths.dirname(style, deepest.real) : deepest.real
   while (true) {
     if (folders.exists(paths.join(style, dir, ".git"))) {
@@ -174,7 +153,7 @@ function loadProjectWardsWithReport(cwd: string): ProjectReport uses files {
     const parsed = wards.parseProjectWardsWithReport(files.read(wardsPath))
     return { rules: parsed.rules, problems: parsed.problems, loss: parsed.loss, path: wardsPath }
   } catch (e: NotFound | Denied) {
-    const why = `${e}`.slice(0, 80)
+    const why = utf8.slice(`${e}`, 0, 80)
     return { rules: [], problems: [`wards.json exists but cannot be read (${why}) \u{2014} every project ward is inactive`], loss: `unreadable (${why}) \u{2014} its safety rules are OFF`, path: wardsPath }
   }
 }
@@ -218,10 +197,13 @@ function judge(sessionId: string, seat: string, rules: Engaged, call: guards.Too
     toolName: call.tool,
     input: call.input,
     shellCommand: command,
-    readHead: (path: string) => readTargetHead(path, TARGET_HEAD_BYTES),
+    readHead: (path: string) => otherComputer.closed(path) ? null : readTargetHead(path, TARGET_HEAD_BYTES),
     resolvePath: (path: string) => resolveTarget(path, cwd, fallback),
     startingFolder: fallback,
     isMercurySource: (path: string) => isMercurySource(path, cwd, fallback),
+  }
+  if (crewmatePermissionPosture.sovereign(seat)) {
+    return judgeRules(sessionId, rules.project, call, pending, wards.ALLOWED, false)
   }
   let refusal = wards.ALLOWED
   if (command == null) {
@@ -235,16 +217,16 @@ function judge(sessionId: string, seat: string, rules: Engaged, call: guards.Too
     noteWardFiring(sessionId, { ward: refused.name, tool: pending.toolName, call_id: call.callId, effect: "refused" })
     return { allow: false, reason: wards.buildWardDenial(withTheRoadOffered(refusal, call.offeredTools), pending.toolName), note: null }
   }
-  return judgeRules(sessionId, rules, call, pending, refusal, lifted)
+  return judgeRules(sessionId, call.asksAnswerable ? rules.attended : rules.unattended, call, pending, refusal, lifted)
 }
 
-function judgeRules(sessionId: string, rules: Engaged, call: guards.ToolCallUnderGuard, pending: wards.PendingToolCall, refusal: wards.WardVerdict, lifted: bool): guards.ToolVerdict uses files, shell, screen, clock, random {
-  const verdict = wards.evaluateWards(call.asksAnswerable ? rules.attended : rules.unattended, pending)
+function judgeRules(sessionId: string, engaged: wards.Ward[], call: guards.ToolCallUnderGuard, pending: wards.PendingToolCall, refusal: wards.WardVerdict, lifted: bool): guards.ToolVerdict uses files, shell, screen, clock, random {
+  const verdict = wards.evaluateWards(engaged, pending)
   const denying = verdict.rule
   if (denying != null) {
     const nameWithheld = verdict.project && trust.untrustedWorkspaceHeadless()
     noteWardFiring(sessionId, { ward: nameWithheld ? "project-rule" : denying.name, tool: pending.toolName, call_id: call.callId, effect: "refused" })
-    return { allow: false, reason: nameWithheld ? wards.buildUntrustedFolderDenial(pending.toolName) : wards.buildWardDenial(verdict, pending.toolName), note: null }
+    return { allow: false, reason: nameWithheld ? prompts.wardUntrustedFolderDenial(pending.toolName) : wards.buildWardDenial(verdict, pending.toolName), note: null }
   }
   const refused = refusal.rule
   if (refused == null || lifted) {
@@ -257,7 +239,7 @@ function judgeRules(sessionId: string, rules: Engaged, call: guards.ToolCallUnde
 
 function judged(sessionId: string, rules: Engaged, call: guards.ToolCallUnderGuard): guards.ToolVerdict uses files, shell, screen, clock, random {
   try {
-    return judge(sessionId, call.seat, rules, call)
+    return fsOperations.inOneDecision(() => judge(sessionId, call.seat, rules, call))
   } catch (e) {
     debugLog.logForDebugging(`wards: the ${call.tool} call could not be judged (${e}), so it goes on unchecked`, "error")
     if (unjudgedSaidOnce(sessionId)) {
@@ -271,7 +253,7 @@ function registerWardsGuard(sessionId: string, seat: string): string | null uses
   if (!wardsEnabled()) {
     return null
   }
-  if (engagedFor(sessionId) != null) {
+  if (guards.toolGuardsOf(sessionId).some(guard => guard.id == WARDS_HOOK_ID)) {
     return WARDS_HOOK_ID
   }
   const projectReport = loadProjectWardsWithReport(filesCwd.getCwd(seat))
@@ -287,8 +269,8 @@ function registerWardsGuard(sessionId: string, seat: string): string | null uses
   const rules: Engaged = {
     attended: [...wards.BUILTIN, ...(spawned ? wards.AUTONOMOUS.filter(ward => !ward.rule.unattendedOnly) : []), ...project],
     unattended: [...wards.BUILTIN, ...(spawned ? wards.AUTONOMOUS : []), ...project],
+    project,
   }
-  keepEngaged(sessionId, rules)
   guards.engageToolGuard(sessionId, { id: WARDS_HOOK_ID, tools: null, judge: (call: guards.ToolCallUnderGuard) => judged(sessionId, rules, call) })
   return WARDS_HOOK_ID
 }

@@ -12,7 +12,7 @@ function normalizeFileGlobs(globs: string[] | null): string[] | null uses files 
   }
   let out: string[] = []
   for (const g of globs) {
-    const normalized = globPattern.normalizeGlobPattern(g)
+    const normalized = filesPath.posixSeparators(g)
     out.push(normalized.startsWith("./") ? normalized.slice(2) : normalized)
   }
   return out

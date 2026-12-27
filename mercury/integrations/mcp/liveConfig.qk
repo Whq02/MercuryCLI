@@ -1,4 +1,4 @@
-const LIVE_WATCH_STEP_MS = 1000
+const LOOK_AGAIN_MS = 60000
 const CONFIGURED_SCOPES = ["user", "local", "project", "enterprise"]
 
 let watching = false
@@ -44,10 +44,6 @@ door function noteAdded(names: string[], at: int) {
   }
 }
 
-door function addedAt(): Map<string, int> {
-  return added
-}
-
 function written(config: mcpServerRecords.ServerConfig): string {
   return json.stringify(mcpServerRecords.configJson(config))
 }
@@ -59,26 +55,25 @@ function refresh() uses files, network, shell, clock, random, secrets, screen {
   const kit = sessionKitPin.sessionKitOf()
   let known: string[] = []
   if (kit != null && kit.mcpKnown != null) {
-    known = kit.mcpKnown ?? []
+    known = kit.mcpKnown
   } else {
     known = (kit?.mcp ?? []).concat(disabledRecord.disabledMcpServerNamesIn(configProjectConfig.getCurrentProjectConfig()))
   }
   const before = previousConfigs()
   if (trust.checkHasTrustDialogAccepted() && !serverConfigs.doesEnterpriseMcpConfigExist()) {
     for (const [name, config] of serverConfigs.filterMcpServersByPolicy(serverConfigs.getProjectMcpConfigs().servers)) {
-      if (refusedNames().includes(name) || mcpUtils.getProjectMcpServerStatus(name, config) != "pending") {
+      if (refusedNames().includes(name) || serverChoices.standingOf(name, config) != "pending") {
         continue
       }
       const was = before.get(name)
       if (known.includes(name) && was != null && was.scope == "project" && written(was) == written(config)) {
         continue
       }
-      const raw = mcpUtils.mcpConfigAsWritten(config)
-      const answer = runnerAsks.askProjectMcp(name, raw.url != "" ? raw.url : raw.command)
+      const answer = runnerAsks.askProjectMcp(name, config)
       if (answer.outcome == "allow") {
-        mcpUtils.recordProjectMcpServerChoices([{ name, config }], [], false, "localSettings")
+        serverChoices.record([{ name, config }], [], false)
       } else {
-        if (!answer.unanswered && !answer.failed) mcpUtils.recordProjectMcpServerChoices([], [name], false, "localSettings")
+        if (!answer.unanswered && !answer.failed) serverChoices.record([], [name], false)
         refuse(name)
       }
     }
@@ -95,7 +90,7 @@ function refresh() uses files, network, shell, clock, random, secrets, screen {
   }
   let names: string[] = []
   for (const name of next.keys()) {
-    if (sessionKit.isKitMcpName(name) && !membership.isMcpOrgan(name)) {
+    if (strings.idShaped(name) && !membership.isMcpOrgan(name)) {
       names.push(name)
     }
   }
@@ -118,47 +113,54 @@ function refresh() uses files, network, shell, clock, random, secrets, screen {
     }
     noteAdded(born, clock.now())
   }
-  reconcile(next, before)
+  reconcile(next, before, serverConfigs.offeredServers())
   keepPrevious(next)
 }
 
-function reconcile(next: Map<string, mcpServerRecords.ServerConfig>, before: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets, screen {
+function reconcile(next: Map<string, mcpServerRecords.ServerConfig>, before: Map<string, mcpServerRecords.ServerConfig>, offered: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets, screen {
   for (const row of mcpClient.connections()) {
     const configured = CONFIGURED_SCOPES.includes(row.config.scope) || before.has(row.name)
-    if (!configured || next.has(row.name)) {
+    if (!configured || next.has(row.name) || row.config.offer != null && offered.has(row.name)) {
       continue
     }
     mcpClient.clearServerCache(row.name)
-    mcpClient.forget(row.name)
+  }
+  for (const [name, config] of offered) {
+    mcpClient.offer(name, config)
   }
   for (const [name, config] of next) {
     if (!membership.isMcpCatalogueMember(name)) {
       continue
     }
     const row = mcpClient.connection(name)
-    if (row != null && written(row.config) == written(config)) {
+    if (row != null && row.config.offer == null && written(row.config) == written(config)) {
       continue
     }
-    mcpClient.clearServerCache(name)
-    mcpClient.forget(name)
-    mcpClient.connectToServer(name, config)
-    mcpClient.discover(name)
+    mcpClient.reconnect(name, config)
   }
 }
 
-function fingerprint(): string uses files, shell {
-  return `${changeDetector.currentGeneration()}\t${globalConfig.stampOf(globalConfig.getGlobalMercuryFile())}`
+door function lookTicket(): int {
+  return jobs.signal()
+}
+
+function fingerprint(ticket: int): string uses files, shell {
+  changeDetector.foldersStirred(ticket)
+  return `${changeDetector.currentGeneration(ticket)}\t${globalConfig.stampOf(globalConfig.getGlobalMercuryFile())}`
 }
 
 function watch(): int uses files, network, shell, clock, random, secrets, screen {
   changeDetector.initialize()
-  let seen = fingerprint()
+  let seen = fingerprint(0)
   refresh()
   while (true) {
-    clock.sleep(LIVE_WATCH_STEP_MS)
-    const now = fingerprint()
-    if (now != seen) {
+    const ticket = lookTicket()
+    const now = fingerprint(ticket)
+    if (now == seen) {
+      clock.wait(ticket, LOOK_AGAIN_MS)
+    } else {
       seen = now
+      globalConfig.readGlobalConfigAgain()
       refresh()
     }
   }

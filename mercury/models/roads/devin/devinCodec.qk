@@ -15,10 +15,6 @@ type DevinUserStatus = { email: string, planName: string, daily?: DevinQuotaWind
 
 failure Undecodable { what: string }
 
-function str(field: int, text: string): string {
-  return text == "" ? "" : protobuf.text(field, text)
-}
-
 function hostOsFamily(): string uses files {
   const system = files.target()
   return system.startsWith("windows-") ? "windows" : system.startsWith("macos-") ? "darwin" : "linux"
@@ -27,8 +23,8 @@ function hostOsFamily(): string uses files {
 function devinMetadata(token: string, identity: "cli" | "catalogue"): string uses shell, files {
   const cli = identity == "cli"
   const version = cli ? slotClientRelease.presentedRelease("devin") : DEVIN_CATALOGUE_VERSION
-  const last = cli ? str(28, DEVIN_CLIENT) : protobuf.message(30, DEVIN_CATALOGUE_DISPLAYS.map(value => protobuf.base128(value)).join(""))
-  return str(1, cli ? "devin-cli" : DEVIN_CLIENT) + str(2, version) + str(3, devinAccounts.devinWireCredential(token)) + str(4, "en") + str(5, hostOsFamily()) + str(7, version) + str(12, DEVIN_CLIENT) + last
+  const last = cli ? protobuf.text(28, DEVIN_CLIENT) : protobuf.message(30, DEVIN_CATALOGUE_DISPLAYS.map(value => protobuf.base128(value)).join(""))
+  return protobuf.text(1, cli ? "devin-cli" : DEVIN_CLIENT) + protobuf.text(2, version) + protobuf.text(3, devinAccounts.devinWireCredential(token)) + protobuf.text(4, "en") + protobuf.text(5, hostOsFamily()) + protobuf.text(7, version) + protobuf.text(12, DEVIN_CLIENT) + last
 }
 
 function devinUnaryRequest(token: string, identity: "cli" | "catalogue"): string uses shell, files {

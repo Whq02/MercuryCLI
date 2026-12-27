@@ -1,4 +1,4 @@
-type Layout = { plan: usagePlan.UsageSection[], bands: usagePlan.UsageSection[][], cards: string[][][], heights: int[], columns: usageCompact.Columns, footerRows: int, capacity: int }
+type Layout = { bands: usagePlan.UsageSection[][], cards: string[][][], heights: int[], columns: usageCompact.Columns, footerRows: int, capacity: int }
 
 function families(state: AppStateStore.AppState): providerUsage.ProviderFamilyPresence[] {
   let live: providerUsage.ProviderFamilyPresence[] = []
@@ -6,7 +6,7 @@ function families(state: AppStateStore.AppState): providerUsage.ProviderFamilyPr
     const spend = providerUsageSpend.spendForRoute(family.id)
     let shown = family
     if (family.id == "anthropic" && family.usage.sourceKind == "subscription-oauth") {
-      shown.usage = providerUsage.anthropicSubscriptionUsage(state.model)
+      shown.usage = providerUsage.anthropicSubscriptionUsage(state.model, state.now)
       shown.usage.readerNote = anthropicUsageState.anthropicUsageReaderNote(state.now, false)
     }
     shown.usage.spend = spend
@@ -21,6 +21,28 @@ function plan(state: AppStateStore.AppState): usagePlan.UsageSection[] {
 
 function lookOf(state: AppStateStore.AppState, columns: usageCompact.Columns): usageLines.Look {
   return { colW: columns.colW, meterW: columns.meterW, zone: state.zone, now: state.now, model: state.model, effort: state.effort, quotaExpanded: state.composer.popup?.quotaExpanded, tok: useMercuryTokens.tokens() }
+}
+
+function smallLook(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): usageLines.Look {
+  return { ...lookOf(state, usageCompact.usageColumns(geometry.inner, 1)), resetKey: "first" }
+}
+
+function spoken(families: providerUsage.ProviderFamilyPresence[], model: string, effort: string, now: int): string uses files, shell {
+  let state = AppStateStore.getDefaultAppState(localtime.load())
+  state.usageFamilies = families
+  state.model = model
+  state.effort = effort
+  state.now = now
+  const signedIn = plan(state).filter(section => section.family.rental != null || usagePlan.credentialed(section))
+  if (signedIn.length == 0) {
+    return "No account is signed in."
+  }
+  return usageCompact.usageCompactLines(signedIn, { ...lookOf(state, usageCompact.usageColumns(80, 1)), resetKey: "none" }).map(line => line.heading ? `\n**${sentenceOf(line.text)}**\n` : `- ${sentenceOf(line.text)}`).join("\n").trim()
+}
+
+function sentenceOf(line: string): string {
+  const facts = line.trim().split(itemGap.GAP)
+  return facts.length == 1 ? facts[0] : `${facts[0]}: ${facts.slice(1).join(", ")}`
 }
 
 function layout(state: AppStateStore.AppState, width: int, rowBudget: int): Layout {
@@ -46,7 +68,7 @@ function layout(state: AppStateStore.AppState, width: int, rowBudget: int): Layo
     heights.push(height)
   }
   const body = usageCompact.usageBodyRows(rowBudget)
-  return { plan: sections, bands, cards, heights, columns, footerRows: body.footerRows, capacity: body.capacity }
+  return { bands, cards, heights, columns, footerRows: body.footerRows, capacity: body.capacity }
 }
 
 function windowOf(l: Layout, position: int): usageCompact.Window {
@@ -117,15 +139,13 @@ function UsageFull(state: AppStateStore.AppState, width: int, rowBudget: int, po
   return rows
 }
 
+function planSignedIn(family: providerUsage.ProviderFamilyPresence): bool {
+  return family.subscriptionLabel != null || family.planSignedIn == true
+}
+
 function line(state: AppStateStore.AppState): string {
   const live = families(state)
-  let subscriptions = 0
-  for (const family of live) {
-    if (family.subscriptionLabel == null) {
-      continue
-    }
-    subscriptions += 1
-  }
+  const subscriptions = live.filter(planSignedIn).length
   const session: usageLine.UsageSession = { model: state.model, effort: state.effort, localServer: live.find(family => family.id == "local")?.localServer ?? null }
   const sessionFamily = routeLaw.declaredRouteOf(state.model)
   for (const family of live) {
@@ -154,21 +174,22 @@ function folded(request: settingsPopup.SettingsPopupRequest, total: int, rows: i
 
 function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   if (!geometry.compact) {
-    return { rows: UsageFull(state, geometry.inner, geometry.rowBudget, request.position), line: line(state), hint: USAGE_HINT }
+    return { rows: UsageFull(state, geometry.inner, geometry.rowBudget, request.position), line: line(state), hint: USAGE_HINT, warning: planResets.askingWords() }
   }
-  const lines = usageCompact.usageCompactLines(plan(state), lookOf(state, usageCompact.usageColumns(geometry.inner, 1)))
+  const lines = usageCompact.usageCompactLines(plan(state), smallLook(state, geometry))
   const rows = max(0, geometry.rowBudget)
   const view = folded(request, lines.length, rows)
   return {
     rows: usageCompact.UsageCompact(lines, view.cursor, view.offset, geometry.inner, rows),
     line: line(state),
     hint: USAGE_HINT,
+    warning: planResets.askingWords(),
     marker: rows > 0 ? settingsPopup.settingsPopupMarker(view.cursor + 1, lines.length) : null
   }
 }
 
 function foldedPress(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
-  const total = usageCompact.usageCompactLines(plan(state), lookOf(state, usageCompact.usageColumns(geometry.inner, 1))).length
+  const total = usageCompact.usageCompactLines(plan(state), smallLook(state, geometry)).length
   const rows = max(0, geometry.rowBudget)
   const view = folded(request, total, rows)
   let cursor = view.cursor
@@ -188,9 +209,52 @@ function foldedPress(request: settingsPopup.SettingsPopupRequest, state: AppStat
   return { position: next.cursor, note: `${next.offset}` }
 }
 
+function nextOffer(state: AppStateStore.AppState): providerUsage.ActiveSourceUsage | null {
+  const offers = plan(state).map(section => section.family.usage).filter(usage => planResets.next(usage.resets ?? [], state.now) != null || planResets.useless(usage.resets ?? [], state.now) != null)
+  const at = offers.findIndex(usage => planResets.asked(usage.provider) != null)
+  return offers.length == 0 ? null : offers[(at + 1) % offers.length]
+}
+
+function resetPress(state: AppStateStore.AppState, key: keys.Key): bool {
+  if (key.name != "text" || key.ctrl || key.alt) {
+    return false
+  }
+  const open = planResets.open()
+  if (open?.stage == "asked" && (key.text == "y" || key.text == "n")) {
+    if (key.text == "n") {
+      planResets.refused()
+    } else if (planResets.agreed(state.now)) {
+      anthropicUsageState.want("open")
+    }
+    return true
+  }
+  if (key.text != "u") {
+    return false
+  }
+  if (open != null && open.stage == "unsure") {
+    planResets.ask(open.family, open.reset, state.now)
+    return true
+  }
+  const usage = nextOffer(state)
+  if (usage == null) {
+    return false
+  }
+  const helps = planResets.next(usage.resets ?? [], state.now)
+  const useless = planResets.useless(usage.resets ?? [], state.now)
+  if (helps != null) {
+    planResets.ask(usage.provider, helps, state.now)
+  } else if (useless != null) {
+    planResets.refuse(usage.provider, useless, state.now)
+  }
+  return true
+}
+
 function press(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
   if (key.name == "text" && key.text == "r" && !key.ctrl && !key.alt && showingError(state)) {
     anthropicUsageState.want("operator")
+    return { position: request.position }
+  }
+  if (resetPress(state, key)) {
     return { position: request.position }
   }
   if (geometry.compact) {
@@ -200,7 +264,7 @@ function press(request: settingsPopup.SettingsPopupRequest, state: AppStateStore
     const family = state.usageFamilies.find(row => row.id == "gemini")
     const figures = family?.usage.figures ?? []
     if (figures.some(figure => figure.key.startsWith(geminiPlanQuota.PLAN_QUOTA_PREFIX))) {
-      const view = usageLines.planQuota(figures, lookOf(state, usageCompact.usageColumns(geometry.inner, 1)))
+      const view = usageLines.planQuota(figures, smallLook(state, geometry))
       if (view.others.length > 0) {
         return { position: request.position, quotaExpanded: !(request.quotaExpanded ?? false) }
       }

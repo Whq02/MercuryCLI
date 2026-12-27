@@ -1,14 +1,15 @@
 const ORDER = "engine:switch:"
 const PULL_PACE_WINDOW_MS = 15000
 const SWITCH_STEP_MS = 50
+const INSTALL_LONGEST_MS = 3600000
 
-type Road = { acts: Map<string, engineFacts.EngineRoadAct>, notice: string | null, version: int, stopping: string[], switched: setupTypes.SessionSwitch | null }
+type Road = { acts: Map<string, engineFacts.EngineRoadAct>, notice: string | null, version: int, stopping: string[], switched: setupTypes.SessionSwitch | null, coming: string[], missed: string | null }
 
 type SwitchOutcome = { ok: bool, switched: bool, words: string }
 
 type Reader = (again: bool) => engineFacts.EngineFacts uses files, shell, clock, random, screen fails files.Denied
 
-let road: Road = { acts: new Map(), notice: null, version: 0, stopping: [], switched: null }
+let road: Road = { acts: new Map(), notice: null, version: 0, stopping: [], switched: null, coming: [], missed: null }
 
 door function engineRoadVersion(): int {
   return road.version
@@ -31,9 +32,47 @@ door function setAct(key: string, act: engineFacts.EngineRoadAct | null) {
   road.version += 1
 }
 
+door function installBegun(): bool {
+  if (road.acts.has("install")) {
+    return false
+  }
+  road.acts.set("install", { kind: "installing" })
+  road.version += 1
+  return true
+}
+
+door function installing(ticket: int): bool {
+  jobs.heeds(ticket)
+  return road.acts.has("install")
+}
+
 door function setNotice(notice: string | null) {
   road.notice = notice
   road.version += 1
+}
+
+door function coming(ticket: int = 0): string | null {
+  jobs.heeds(ticket)
+  return road.coming.at(-1)
+}
+
+door function setsOut(label: string) {
+  road.coming.push(label)
+  road.missed = null
+}
+
+door function ends(label: string, missed: string | null) {
+  const at = road.coming.lastIndexOf(label)
+  road.coming = road.coming.filter((_, i) => i != at)
+  if (road.coming.length == 0) {
+    road.missed = missed
+  }
+}
+
+door function takeMissed(): string | null {
+  const words = road.missed
+  road.missed = null
+  return words
 }
 
 door function stopAsked(key: string) {
@@ -87,6 +126,11 @@ function warn(text: string) uses screen, clock {
   seatReceipts.mintImmediateReceipt(text, "warning", null)
 }
 
+function failed(words: string) uses screen, clock {
+  setNotice(words)
+  warn(`\u{25b2} ${words}${itemGap.GAP}/model tries again`)
+}
+
 function switchSession(model: string): setupTypes.SessionSwitch uses files, shell, clock, screen {
   switchAsked(model)
   chat.repaint(clock.now())
@@ -97,7 +141,7 @@ function switchSession(model: string): setupTypes.SessionSwitch uses files, shel
     }
     pace.beat(SWITCH_STEP_MS, "the engine switch the user asked for has no wake of its own")
   }
-  return { settled: "unavailable", settledBy: "none", saved: "" }
+  return { settled: "unavailable", saved: "" }
 }
 
 function saveDefault(model: string): setupTypes.SessionSwitch uses files, shell, clock, screen {
@@ -107,16 +151,16 @@ function saveDefault(model: string): setupTypes.SessionSwitch uses files, shell,
   } catch (e: files.Denied) {
     saved = ""
   }
-  return { settled: "unavailable", settledBy: "none", settledDetail: "the in-process engine has no state setter here", saved }
+  return { settled: "unavailable", settledDetail: "the in-process engine has no state setter here", saved }
 }
 
 function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
   const applied = pickerApply.applyWhereItRuns(chatting, model, clock.now())
   if (applied.refused) {
-    switchedTo({ settled: "refused", settledBy: applied.by, settledDetail: applied.words, saved: "" })
+    switchedTo({ settled: "refused", settledDetail: applied.words, saved: "" })
     return "done"
   }
-  switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: applied.by, saved: persistModelChoice.persistModelChoice(model).sentence })
+  switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", saved: persistModelChoice.persistModelChoice(model).sentence })
   return "done"
 }
 
@@ -130,9 +174,9 @@ function switchToEngine(served: localEngineContracts.EngineServed): SwitchOutcom
   return { ok: result.ok, switched: result.settled == "applied" || result.settled == "queued" || result.settled == "no-op", words: result.words }
 }
 
-function pulled(row: localEngineContracts.EngineModelRow): bool uses files, shell, clock, random, screen {
+function pulled(row: localEngineContracts.EngineModelRow, window: int | null): bool uses files, shell, clock, random, screen {
   const key = row.repo
-  setAct(key, engineFacts.pullActOf(row.bytesOnDisk, row.downloadBytes ?? null, {}))
+  setAct(key, engineFacts.pullActOf(row.bytesOnDisk, row.downloadBytes ?? null, {}, false, window))
   let readings: enginePull.PullSample[] = []
   try {
     enginePull.pullCheckpoint(row.repo, progress => {
@@ -140,34 +184,34 @@ function pulled(row: localEngineContracts.EngineModelRow): bool uses files, shel
       while (readings.length > 2 && readings[readings.length - 1].at - readings[0].at > PULL_PACE_WINDOW_MS) {
         readings = readings.slice(1)
       }
-      setAct(key, engineFacts.pullActOf(progress.bytes, progress.totalBytes, enginePull.pullPace(readings, progress.totalBytes)))
+      setAct(key, engineFacts.pullActOf(progress.bytes, progress.totalBytes, enginePull.pullPace(readings, progress.totalBytes), progress.away, window))
     }, () => stopRequested(key))
   } catch (e: enginePull.EnginePullError) {
     setAct(key, null)
     if (e.stopped) {
-      setNotice(`the download stopped${itemGap.GAP}it resumes next time`)
-      return false
+      setNotice(e.message)
+    } else {
+      failed(`${localEngineIdentity.ENGINE_WORDS} could not pull ${row.label}${itemGap.GAP}${e.message}`)
     }
-    warn(engineFacts.feedPullFailed(row.label, e.message))
     return false
   }
   seatReceipts.mintImmediateReceipt(engineFacts.feedPulled(row.label, row.downloadBytes ?? row.bytesOnDisk), "info", null)
   return true
 }
 
-function started(row: localEngineContracts.EngineModelRow, window: int) uses files, shell, network, clock, random, screen, secrets {
+function started(row: localEngineContracts.EngineModelRow, window: int): bool uses files, shell, network, clock, random, screen, secrets {
   const key = row.repo
   const name = row.shortName
-  setAct(key, { kind: "starting", name, port: 0, seconds: 0 })
+  setAct(key, { kind: "starting", port: 0 })
   let served: engineServe.EngineStarted | null = null
   try {
-    served = engineServe.startEngine({ repo: row.repo, window, name, port: row.port, promptCacheGib: row.promptCacheGib }, {
+    served = engineServe.startEngine({ repo: row.repo, window, name, port: row.port }, {
       ...engineServe.plainIo(),
       stopped: () => stopRequested(key),
-      onPort: pick => setAct(key, { kind: "starting", name, port: pick.port, seconds: 0 }),
-      onLoading: seconds => {
+      onPort: pick => setAct(key, { kind: "starting", port: pick.port }),
+      onLoading: _seconds => {
         const act = engineRoadActs().get(key)
-        setAct(key, { kind: "starting", name, port: act != null && act.kind == "starting" ? act.port : 0, seconds })
+        setAct(key, { kind: "starting", port: act != null && act.kind == "starting" ? act.port : 0 })
       }
     })
   } catch (e: engineServe.EngineStartError) {
@@ -185,22 +229,19 @@ function started(row: localEngineContracts.EngineModelRow, window: int) uses fil
       } else {
         warn(engineFacts.feedRefused(name, window, refusal))
       }
-      return
+      return false
     }
     const tight = e.tight
     if (tight != null) {
       setAct(key, { kind: "tight", window, needBytes: tight.needBytes, freeBytes: tight.freeBytes, offers: tight.offers, holds: tight.window })
       warn(engineFacts.feedTight(tight.needBytes, tight.freeBytes, tight.offers, tight.window ?? null))
-      return
+      return false
     }
     setAct(key, null)
     setNotice(e.message)
-    return
+    return false
   }
   const started = served
-  if (started == null) {
-    return
-  }
   setAct(key, null)
   const switched = switchToEngine(started.served)
   const busy = engineServe.readServedRecord("session")?.busy
@@ -209,19 +250,19 @@ function started(row: localEngineContracts.EngineModelRow, window: int) uses fil
   const said: string[] = switched.ok && switched.switched ? [] : [switched.words]
   const parts = [...said, ...started.warnings]
   setNotice(parts.length > 0 ? parts.join(itemGap.GAP) : null)
+  return switched.ok
 }
 
-function serveEngineRow(row: localEngineContracts.EngineModelRow, window: int) uses files, shell, network, clock, random, screen, secrets {
+function serveEngineRow(row: localEngineContracts.EngineModelRow, window: int | null, read: Reader): bool uses files, shell, network, clock, random, screen, secrets fails files.Denied {
   const key = row.repo
   const running = engineRoadActs().get(key)
   if (running != null && (running.kind == "pulling" || running.kind == "starting")) {
-    return
+    return false
   }
   released(key)
-  if (row.state != "not-pulled" || pulled(row)) {
-    started(row, window)
-  }
+  const serves = (row.state != "not-pulled" || pulled(row, window)) && started(row, window ?? read(false).rows.find(candidate => candidate.repo == key)?.window ?? row.window)
   released(key)
+  return serves
 }
 
 function stopEngineRow(repo: string, served: localEngineContracts.EngineServed[]): string uses files, shell, network, clock, random, screen, secrets fails engineServe.EngineStopFailed {
@@ -251,60 +292,75 @@ function stopEngineRow(repo: string, served: localEngineContracts.EngineServed[]
 }
 
 function installLlamaCppThen(plan: engineInstall.LlamaCppInstallPlan): bool uses files, shell, clock, screen {
-  setAct("install", { kind: "installing" })
+  while (!installBegun()) {
+    const ticket = jobs.signal()
+    if (installing(ticket)) {
+      clock.wait(ticket, INSTALL_LONGEST_MS)
+    }
+    if (localEngine.findLocalEngine(null).llamacpp.found) {
+      return true
+    }
+  }
   const outcome = engineInstall.installLlamaCpp(plan, line => setAct("install", { kind: "installing", line }), null)
   setAct("install", null)
   if (!outcome.ok) {
-    warn(`\u{25b2} llama.cpp did not install${itemGap.GAP}${outcome.line}${itemGap.GAP}/model tries again`)
+    failed(`llama.cpp did not install${itemGap.GAP}${outcome.line}`)
     return false
   }
   const engine = localEngine.findLocalEngine(null)
   if (!engine.llamacpp.found) {
-    warn(`\u{25b2} llama.cpp is not installed${itemGap.GAP}/model installs it`)
+    failed("llama.cpp is not installed")
     return false
   }
   seatReceipts.mintImmediateReceipt(`${engine.words} installed${itemGap.GAP}${localEngineIdentity.ENGINE_WORDS}`, "info", null)
   return true
 }
 
-function onEngineAct(act: engineRows.EngineAct, read: Reader) uses files, shell, network, clock, random, screen, secrets fails engineServe.EngineStopFailed {
+function serveAsked(repo: string, chosen: bool, window: int, facts: engineFacts.EngineFacts, read: Reader): bool uses files, shell, network, clock, random, screen, secrets fails engineServe.EngineStopFailed | files.Denied {
+  const plan = facts.install
+  const row = facts.rows.find(candidate => candidate.repo == repo)
+  if (row == null) {
+    return false
+  }
+  if (plan != null) {
+    const installed = installLlamaCppThen(plan)
+    read(true)
+    if (!installed) {
+      return false
+    }
+  }
+  let stopTail: string | null = null
+  const served = facts.served.find(candidate => candidate.repo == repo)
+  if (row.state == "serving" && served != null) {
+    const lead = `stopped ${served.name}${itemGap.GAP}`
+    const stopResult = stopEngineRow(repo, facts.served)
+    if (stopResult.startsWith(lead)) {
+      stopTail = stopResult.slice(lead.length)
+    }
+  }
+  const shown = chosen || (plan == null && row.state != "not-pulled")
+  const serves = serveEngineRow({ ...row, state: row.state == "serving" ? "on-disk" : row.state }, shown ? window : null, read)
+  if (stopTail != null) {
+    const standing = engineRoadNotice()
+    setNotice(standing != null ? `${standing}${itemGap.GAP}${stopTail}` : stopTail)
+  }
+  return serves
+}
+
+function onEngineAct(act: engineRows.EngineAct, read: Reader): bool uses files, shell, network, clock, random, screen, secrets fails engineServe.EngineStopFailed {
   const facts = read(false)
   const plan = facts.install
+  setNotice(null)
   switch (act.kind) {
     case "install":
       if (plan != null && installLlamaCppThen(plan)) {
         read(true)
       }
-    case "serve": {
-      const wanted = act.row.repo
-      const row = facts.rows.find(candidate => candidate.repo == wanted)
-      if (row == null) {
-        return
-      }
-      if (plan != null) {
-        const installed = installLlamaCppThen(plan)
-        read(true)
-        if (!installed) {
-          return
-        }
-      }
-      let stopTail: string | null = null
-      const served = facts.served.find(candidate => candidate.repo == row.repo)
-      if (row.state == "serving" && served != null) {
-        const lead = `stopped ${served.name}${itemGap.GAP}`
-        const stopResult = stopEngineRow(row.repo, facts.served)
-        if (stopResult.startsWith(lead)) {
-          stopTail = stopResult.slice(lead.length)
-        }
-      }
-      serveEngineRow({ ...row, state: row.state == "serving" ? "on-disk" : row.state }, act.window)
-      if (stopTail != null) {
-        const standing = engineRoadNotice()
-        setNotice(standing != null ? `${standing}${itemGap.GAP}${stopTail}` : stopTail)
-      }
-    }
+    case "serve":
+      return serveAsked(act.row.repo, act.chosen, act.window, facts, read)
     case "stop":
       setNotice(stopEngineRow(act.row.repo, facts.served))
     case "switch":
   }
+  return false
 }

@@ -5,7 +5,6 @@ const DESCRIPTION_MAX = 200
 const SWITCH_KINDS = ["hooks", "servers", "language", "skills", "keybindings"]
 const CONTRIBUTION_KINDS = ["skills", "commands", "hooks", "servers", "language", "keybindings"]
 const KNOWN_TOP_LEVEL_KEYS = ["name", "version", "description", "author", "homepage", "license", "mercury", "contributes", "needs", "module"]
-const COMPANION_KINDS = ["computer"]
 const COMPANION_REFUSAL = "contributes.companion: a companion for computer use comes only with an extension that ships inside Mercury, never with one that is installed"
 const HOOK_KEYS = ["run", "name", "match", "shell", "timeout", "background", "wake", "once", "watch"]
 const STDIO_KEYS = ["type", "command", "args", "env"]
@@ -23,27 +22,9 @@ const SERVER_PREFIX = "ext:"
 
 type ManifestParse = { ok: bool, manifest: json.Value, errors: string[], warnings: string[] }
 
-type ManifestRead = { status: "ok" | "missing" | "invalid", manifest: json.Value, errors: string[], warnings: string[], path: string }
+type ManifestRead = { status: "ok" | "missing" | "invalid", manifest: json.Value, errors: string[], warnings: string[] }
 
 type ParsedId = { name: string, label: string }
-
-function kindWord(value: json.Value): string {
-  if (value == null) {
-    return "null"
-  }
-  return match (value.kind) {
-    "map" => "object",
-    "list" => "array",
-    "int" => "number",
-    "decimal" => "number",
-    "bool" => "boolean",
-    _ => value.kind,
-  }
-}
-
-function at(path: string, key: string): string {
-  return path == "" ? key : `${path}.${key}`
-}
 
 function item(path: string, index: int): string {
   return `${path}[${index}]`
@@ -54,7 +35,7 @@ function issue(mut errors: string[], path: string, message: string) {
 }
 
 function expected(mut errors: string[], path: string, want: string, value: json.Value, present: bool) {
-  issue(errors, path, `Invalid input: expected ${want}, received ${present ? kindWord(value) : "undefined"}`)
+  issue(errors, path, `Invalid input: expected ${want}, received ${present ? jsonvalue.kindName(value) : "undefined"}`)
 }
 
 function strictKeys(mut errors: string[], path: string, record: Map<string, json.Value>, known: string[]) {
@@ -78,11 +59,11 @@ function stringField(mut errors: string[], path: string, record: Map<string, jso
     return null
   }
   if (value == null || value.kind != "string") {
-    expected(errors, at(path, key), "string", value, present)
+    expected(errors, strings.dotted(path, key), "string", value, present)
     return null
   }
   if (value.string.length < min) {
-    issue(errors, at(path, key), `Too small: expected string to have >=${min} characters`)
+    issue(errors, strings.dotted(path, key), `Too small: expected string to have >=${min} characters`)
     return null
   }
   return value.string
@@ -91,27 +72,8 @@ function stringField(mut errors: string[], path: string, record: Map<string, jso
 function boolField(mut errors: string[], path: string, record: Map<string, json.Value>, key: string) {
   const value = record.get(key)
   if (record.has(key) && (value == null || value.kind != "bool")) {
-    expected(errors, at(path, key), "boolean", value, true)
+    expected(errors, strings.dotted(path, key), "boolean", value, true)
   }
-}
-
-function isNumber(value: json.Value): bool {
-  return value != null && (value.kind == "int" || value.kind == "decimal")
-}
-
-function numberOf(value: json.Value): float {
-  if (value == null) {
-    return 0.0
-  }
-  if (value.kind == "int") {
-    let n: float = 0.0
-    n = n + value.int
-    return n
-  }
-  if (value.kind == "decimal") {
-    return parseFloat(value.literal)
-  }
-  return 0.0
 }
 
 function stringList(mut errors: string[], path: string, record: Map<string, json.Value>, key: string, min: int) {
@@ -120,15 +82,15 @@ function stringList(mut errors: string[], path: string, record: Map<string, json
     return
   }
   if (value == null || value.kind != "list") {
-    expected(errors, at(path, key), "array", value, true)
+    expected(errors, strings.dotted(path, key), "array", value, true)
     return
   }
   let index = 0
   for (const entry of value.list) {
     if (entry == null || entry.kind != "string") {
-      expected(errors, item(at(path, key), index), "string", entry, true)
+      expected(errors, item(strings.dotted(path, key), index), "string", entry, true)
     } else if (entry.string.length < min) {
-      issue(errors, item(at(path, key), index), `Too small: expected string to have >=${min} characters`)
+      issue(errors, item(strings.dotted(path, key), index), `Too small: expected string to have >=${min} characters`)
     }
     index += 1
   }
@@ -140,12 +102,12 @@ function stringRecord(mut errors: string[], path: string, record: Map<string, js
     return
   }
   if (value == null || value.kind != "map") {
-    expected(errors, at(path, key), "record", value, true)
+    expected(errors, strings.dotted(path, key), "record", value, true)
     return
   }
   for (const [name, entry] of value.map) {
     if (entry == null || entry.kind != "string") {
-      expected(errors, at(at(path, key), name), "string", entry, true)
+      expected(errors, strings.dotted(strings.dotted(path, key), name), "string", entry, true)
     }
   }
 }
@@ -162,16 +124,16 @@ function checkHook(mut errors: string[], path: string, value: json.Value) {
   const matcher = stringField(errors, path, hook, "match", true, 0)
   const shellValue = hook.get("shell")
   if (hook.has("shell") && (shellValue == null || shellValue.kind != "string" || (shellValue.string != "bash" && shellValue.string != "powershell"))) {
-    issue(errors, at(path, "shell"), "Invalid option: expected one of \"bash\"|\"powershell\"")
+    issue(errors, strings.dotted(path, "shell"), "Invalid option: expected one of \"bash\"|\"powershell\"")
   }
   const timeout = hook.get("timeout")
   if (hook.has("timeout")) {
-    if (!isNumber(timeout)) {
-      expected(errors, at(path, "timeout"), "number", timeout, true)
-    } else if (numberOf(timeout) <= 0.0) {
-      issue(errors, at(path, "timeout"), "Too small: expected number to be >0")
-    } else if (numberOf(timeout) > 2147483.0) {
-      issue(errors, at(path, "timeout"), `Too big: expected number to be <=${contract.HOOK_TIMEOUT_MAX_S}`)
+    if (!jsonvalue.isNumber(timeout)) {
+      expected(errors, strings.dotted(path, "timeout"), "number", timeout, true)
+    } else if ((jsonvalue.floatOf(timeout) ?? 0.0) <= 0.0) {
+      issue(errors, strings.dotted(path, "timeout"), "Too small: expected number to be >0")
+    } else if ((jsonvalue.floatOf(timeout) ?? 0.0) > 2147483.0) {
+      issue(errors, strings.dotted(path, "timeout"), `Too big: expected number to be <=${contract.HOOK_TIMEOUT_MAX_S}`)
     }
   }
   for (const key of ["background", "wake", "once"]) {
@@ -196,7 +158,7 @@ function checkServer(mut errors: string[], path: string, value: json.Value) {
     strictKeys(local, path, server, REMOTE_KEYS)
     const url = stringField(local, path, server, "url", false, 1)
     if (url != null && !regex.test(HTTP_URL, url)) {
-      issue(local, at(path, "url"), "must start with http:// or https:// (the transport rides HTTP; `${option.KEY}` substitutes in the rest)")
+      issue(local, strings.dotted(path, "url"), "must start with http:// or https:// (the transport rides HTTP; `${option.KEY}` substitutes in the rest)")
     }
     stringRecord(local, path, server, "headers")
   } else {
@@ -223,7 +185,7 @@ function checkOption(mut errors: string[], path: string, value: json.Value) {
   strictKeys(errors, path, option, OPTION_KEYS)
   const kind = option.get("type")
   if (kind == null || kind.kind != "string" || !OPTION_TYPES.includes(kind.string)) {
-    issue(errors, at(path, "type"), "Invalid option: expected one of \"string\"|\"number\"|\"boolean\"|\"directory\"|\"file\"")
+    issue(errors, strings.dotted(path, "type"), "Invalid option: expected one of \"string\"|\"number\"|\"boolean\"|\"directory\"|\"file\"")
   }
   stringField(errors, path, option, "title", true, 0)
   stringField(errors, path, option, "description", true, 0)
@@ -232,8 +194,8 @@ function checkOption(mut errors: string[], path: string, value: json.Value) {
   }
   for (const key of ["min", "max"]) {
     const bound = option.get(key)
-    if (option.has(key) && !isNumber(bound)) {
-      expected(errors, at(path, key), "number", bound, true)
+    if (option.has(key) && !jsonvalue.isNumber(bound)) {
+      expected(errors, strings.dotted(path, key), "number", bound, true)
     }
   }
 }
@@ -247,17 +209,17 @@ function checkLanguage(mut errors: string[], path: string, value: json.Value) {
   strictKeys(errors, path, config, LANGUAGE_KEYS)
   const command = config.get("command")
   if (command == null || command.kind != "string") {
-    expected(errors, at(path, "command"), "string", command, config.has("command"))
+    expected(errors, strings.dotted(path, "command"), "string", command, config.has("command"))
   } else if (command.string == "") {
-    issue(errors, at(path, "command"), "LSP server \"command\" cannot be empty")
+    issue(errors, strings.dotted(path, "command"), "LSP server \"command\" cannot be empty")
   } else if (command.string.includes(" ") && !paths.isAbsolute("posix", command.string) && !paths.isAbsolute("windows", command.string)) {
-    issue(errors, at(path, "command"), "LSP server \"command\" must be a single executable \u{2014} move arguments into the \"args\" array (an absolute path may contain spaces)")
+    issue(errors, strings.dotted(path, "command"), "LSP server \"command\" must be a single executable \u{2014} move arguments into the \"args\" array (an absolute path may contain spaces)")
   }
   const mapping = config.get("extensionToLanguage")
   if (mapping == null || mapping.kind != "map") {
-    expected(errors, at(path, "extensionToLanguage"), "record", mapping, config.has("extensionToLanguage"))
+    expected(errors, strings.dotted(path, "extensionToLanguage"), "record", mapping, config.has("extensionToLanguage"))
   } else if (mapping.map.size == 0) {
-    issue(errors, at(path, "extensionToLanguage"), "extensionToLanguage must declare at least one file extension")
+    issue(errors, strings.dotted(path, "extensionToLanguage"), "extensionToLanguage must declare at least one file extension")
   }
 }
 
@@ -275,16 +237,16 @@ function checkContributes(mut errors: string[], value: json.Value) {
   const hooks = contributes.get("hooks")
   if (contributes.has("hooks")) {
     if (hooks == null || hooks.kind != "map") {
-      expected(errors, at(path, "hooks"), "record", hooks, true)
+      expected(errors, strings.dotted(path, "hooks"), "record", hooks, true)
     } else {
       for (const [event, entries] of hooks.map) {
         if (entries == null || entries.kind != "list") {
-          expected(errors, at(at(path, "hooks"), event), "array", entries, true)
+          expected(errors, strings.dotted(strings.dotted(path, "hooks"), event), "array", entries, true)
           continue
         }
         let index = 0
         for (const entry of entries.list) {
-          checkHook(errors, item(at(at(path, "hooks"), event), index), entry)
+          checkHook(errors, item(strings.dotted(strings.dotted(path, "hooks"), event), index), entry)
           index += 1
         }
       }
@@ -293,20 +255,20 @@ function checkContributes(mut errors: string[], value: json.Value) {
   const servers = contributes.get("servers")
   if (contributes.has("servers")) {
     if (servers == null || servers.kind != "map") {
-      expected(errors, at(path, "servers"), "record", servers, true)
+      expected(errors, strings.dotted(path, "servers"), "record", servers, true)
     } else {
       for (const [key, server] of servers.map) {
-        checkServer(errors, at(at(path, "servers"), key), server)
+        checkServer(errors, strings.dotted(strings.dotted(path, "servers"), key), server)
       }
     }
   }
   const language = contributes.get("language")
   if (contributes.has("language")) {
     if (language == null || language.kind != "map") {
-      expected(errors, at(path, "language"), "record", language, true)
+      expected(errors, strings.dotted(path, "language"), "record", language, true)
     } else {
       for (const [key, config] of language.map) {
-        checkLanguage(errors, at(at(path, "language"), key), config)
+        checkLanguage(errors, strings.dotted(strings.dotted(path, "language"), key), config)
       }
     }
   }
@@ -327,13 +289,13 @@ function checkNeeds(mut errors: string[], value: json.Value) {
   const options = declared.get("options")
   if (declared.has("options")) {
     if (options == null || options.kind != "map") {
-      expected(errors, at(path, "options"), "record", options, true)
+      expected(errors, strings.dotted(path, "options"), "record", options, true)
     } else {
       for (const [key, option] of options.map) {
         if (!regex.test(OPTION_KEY, key)) {
-          issue(errors, at(at(path, "options"), key), "option keys are identifiers (letters, digits, underscore)")
+          issue(errors, strings.dotted(strings.dotted(path, "options"), key), "option keys are identifiers (letters, digits, underscore)")
         }
-        checkOption(errors, at(at(path, "options"), key), option)
+        checkOption(errors, strings.dotted(strings.dotted(path, "options"), key), option)
       }
     }
   }
@@ -394,6 +356,7 @@ function parseManifestValue(raw: json.Value, strict: bool): ManifestParse {
   let record = raw.map
   for (const key of record.keys()) {
     if (!KNOWN_TOP_LEVEL_KEYS.includes(key)) {
+      record.delete(key)
       const line = `unknown top-level key "${key}"`
       if (strict) {
         errors.push(line)
@@ -438,18 +401,18 @@ function parseManifestText(text: string, strict: bool): ManifestParse {
 function readManifest(dir: string, strict: bool): ManifestRead uses files {
   const path = paths.join(filesPath.style(), dir, extensionPaths.MANIFEST_FILE)
   const text = files.read(path) catch {
-    NotFound => return { status: "missing", manifest: null, errors: [], warnings: [], path }
-    e => return { status: "invalid", manifest: null, errors: [`manifest unreadable: EACCES: permission denied, open '${path}'`], warnings: [], path }
+    NotFound => return pluginFormat.read(dir, strict)
+    e => return { status: "invalid", manifest: null, errors: [`manifest unreadable: EACCES: permission denied, open '${path}'`], warnings: [] }
   }
   const parsed = parseManifestText(text, strict)
   if (!parsed.ok) {
-    return { status: "invalid", manifest: null, errors: parsed.errors, warnings: parsed.warnings, path }
+    return { status: "invalid", manifest: null, errors: parsed.errors, warnings: parsed.warnings }
   }
   const pathErrors = manifestPathErrors(parsed.manifest, dir)
   if (pathErrors.length > 0) {
-    return { status: "invalid", manifest: null, errors: pathErrors, warnings: parsed.warnings, path }
+    return { status: "invalid", manifest: null, errors: pathErrors, warnings: parsed.warnings }
   }
-  return { status: "ok", manifest: parsed.manifest, errors: [], warnings: parsed.warnings, path }
+  return { status: "ok", manifest: parsed.manifest, errors: [], warnings: parsed.warnings }
 }
 
 function resolveInsideRoot(root: string, declared: string): string | null uses files {
@@ -469,36 +432,14 @@ function resolveInsideRoot(root: string, declared: string): string | null uses f
   return candidate
 }
 
-function field(manifest: json.Value, key: string): json.Value {
-  return manifest != null && manifest.kind == "map" ? manifest.map.get(key) : null
-}
-
-function textOf(manifest: json.Value, key: string): string {
-  const value = field(manifest, key)
-  return value != null && value.kind == "string" ? value.string : ""
-}
-
 function contributes(manifest: json.Value): Map<string, json.Value> {
-  const value = field(manifest, "contributes")
+  const value = wirecore.at(manifest, "contributes")
   return value != null && value.kind == "map" ? value.map : new Map()
 }
 
 function needsOf(manifest: json.Value): Map<string, json.Value> {
-  const value = field(manifest, "needs")
+  const value = wirecore.at(manifest, "needs")
   return value != null && value.kind == "map" ? value.map : new Map()
-}
-
-function strings(value: json.Value): string[] {
-  let out: string[] = []
-  if (value != null && value.kind == "list") {
-    for (const entry of value.list) {
-      if (entry == null || entry.kind != "string") {
-        continue
-      }
-      out.push(entry.string)
-    }
-  }
-  return out
 }
 
 function manifestPathErrors(manifest: json.Value, root: string): string[] uses files {
@@ -506,7 +447,7 @@ function manifestPathErrors(manifest: json.Value, root: string): string[] uses f
   const given = contributes(manifest)
   for (const kind of ["skills", "commands"]) {
     let index = 0
-    for (const dir of strings(given.get(kind))) {
+    for (const dir of jsonvalue.strings(given.get(kind))) {
       if (resolveInsideRoot(root, dir) == null) {
         errors.push(`contributes.${kind}[${index}]: path "${dir}" resolves outside the extension root`)
       }
@@ -532,16 +473,21 @@ function canonicalJson(value: json.Value): string {
   return json.stringify(value)
 }
 
+function manifestFile(root: string): string uses files {
+  const style = filesPath.style()
+  return !folders.exists(paths.join(style, root, extensionPaths.MANIFEST_FILE)) && folders.exists(paths.join(style, root, pluginFormat.PLUGIN_FILE)) ? pluginFormat.PLUGIN_FILE : extensionPaths.MANIFEST_FILE
+}
+
 function contributionsHash(manifest: json.Value, root: string): string uses files {
   let files: Map<string, json.Value> = new Map()
-  for (const [rel, digest] of extensionTree.treeFileDigests(root, [extensionPaths.MANIFEST_FILE])) {
+  for (const [rel, digest] of extensionTree.treeFileDigests(root, [manifestFile(root)])) {
     files.set(rel, digest)
   }
   let whole: Map<string, json.Value> = new Map()
   whole.set("contributes", { kind: "map", map: contributes(manifest) })
   whole.set("needs", { kind: "map", map: needsOf(manifest) })
   whole.set("files", { kind: "map", map: files })
-  return `sha256:${loadSkillsDir.hex(hash.sha256Digest(canonicalJson({ kind: "map", map: whole })))}`
+  return `sha256:${numerals.hex(shash256.digestText(canonicalJson({ kind: "map", map: whole })))}`
 }
 
 function shortHash(hash: string | null): string {
@@ -580,6 +526,10 @@ function parseServerRuntimeName(runtimeName: string): ParsedId | null {
   return { name: rest.slice(0, colon), label: rest.slice(colon + 1) }
 }
 
+function isOffered(name: string): bool {
+  return regex.test(NAME_PATTERN, name) || pluginFormat.isName(name)
+}
+
 function isReservedLabel(label: string): bool {
   return RESERVED_LABELS.includes(label)
 }
@@ -588,7 +538,7 @@ function contributionCounts(manifest: json.Value): Map<string, int> {
   const given = contributes(manifest)
   let counts: Map<string, int> = new Map()
   for (const kind of ["skills", "commands"]) {
-    const count = strings(given.get(kind)).length
+    const count = jsonvalue.strings(given.get(kind)).length
     if (count > 0) {
       counts.set(kind, count)
     }

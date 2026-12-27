@@ -36,14 +36,6 @@ function buildContextInspectionPlan(seat: string, history: dialog.Turn[], offere
   return { messages: view, reasons, unknownFields }
 }
 
-function pctOf(tokens: int, window: int): string {
-  if (window <= 0) {
-    return "0.0%"
-  }
-  const tenths = (tokens * 1000 + window / 2) / window
-  return `${tenths / 10}.${tenths % 10}%`
-}
-
 function renderContextUsageMarkdown(data: analyzeContext.ContextData): string {
   let lines = ["## Context Usage", "", `**Model:** ${data.model}`, `**Tokens:** ${textFormat.formatTokens(data.totalTokens)} / ${textFormat.formatModelWindow(data.rawMaxTokens, localCatalogue.isLocalModelId(data.model))} (${data.percentage}%)`]
   const ordinary = data.categories.filter(cat => cat.name != FREE_SPACE_CATEGORY && cat.name != AUTO_FOLD_BUFFER_CATEGORY && cat.tokens > 0)
@@ -52,13 +44,13 @@ function renderContextUsageMarkdown(data: analyzeContext.ContextData): string {
   if (ordinary.length > 0) {
     lines = lines.concat(["", "### Estimated usage by category", "", "| Category | Tokens | Percentage |", "|----------|--------|------------|"])
     for (const cat of ordinary) {
-      lines.push(`| ${cat.name} | ${textFormat.formatTokens(cat.tokens)} | ${pctOf(cat.tokens, data.rawMaxTokens)} |`)
+      lines.push(`| ${cat.name} | ${textFormat.formatTokens(cat.tokens)} | ${contextCommand.percent(cat.tokens, data.rawMaxTokens)} |`)
     }
     if (freeSpace != null) {
-      lines.push(`| ${freeSpace.name} | ${textFormat.formatTokens(freeSpace.tokens)} | ${pctOf(freeSpace.tokens, data.rawMaxTokens)} |`)
+      lines.push(`| ${freeSpace.name} | ${textFormat.formatTokens(freeSpace.tokens)} | ${contextCommand.percent(freeSpace.tokens, data.rawMaxTokens)} |`)
     }
     if (buffer != null) {
-      lines.push(`| ${buffer.name} | ${textFormat.formatTokens(buffer.tokens)} | ${pctOf(buffer.tokens, data.rawMaxTokens)} |`)
+      lines.push(`| ${buffer.name} | ${textFormat.formatTokens(buffer.tokens)} | ${contextCommand.percent(buffer.tokens, data.rawMaxTokens)} |`)
     }
   }
   if (data.mcpTools.length > 0) {
@@ -96,7 +88,7 @@ function renderContextUsageMarkdown(data: analyzeContext.ContextData): string {
 
 function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, random, clock, network {
   const offered = useChatSession.offeredParts(chatting.selector)
-  const plan = buildContextInspectionPlan("", transcriptReader.history(chatting.kept.record), offered.request.tools.map(tool => tool.name), offered.request.model)
+  const plan = buildContextInspectionPlan("", useChatSession.whole(chatting.kept.record).history, offered.request.tools.map(tool => tool.name), offered.request.model)
   const data = analyzeContext.analyzeContextUsage(chatting.target, plan.messages, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), 0, plan.messages)
   return processSlashCommand.said("context", "", renderContextUsageMarkdown(data), true, chatting)
 }

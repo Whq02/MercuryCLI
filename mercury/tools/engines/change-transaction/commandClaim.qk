@@ -1,0 +1,283 @@
+const SHORT_RUN_MS = 5000
+const QUICK_RUN_MS = 1000
+const NEXT_WRITE_MS = 100
+const NEXT_OF_MANY_MS = 1000
+const LAST_WRITE_MS = 1000
+const WORDS_ASKED = 200
+const BREAKS = regex.compile("[\\s'\"`;|&()<>=,:\\[\\]{}\$!#]+", "")
+const ENDS = regex.compile("^(?:\\.{1,2}/)+|/+\$", "g")
+const GLOB = regex.compile("[*?]", "")
+const RUN_FILE = regex.compile("(?:^|[\\s;|&(])(?:\\S*/)?(?:sh|bash|zsh|python[0-9.]*|node|ruby|perl|php|deno|bun|tsx|ts-node|pwsh)(?:\\s+-\\S+)*\\s+([^\\s;|&<>-]\\S*)", "")
+const SETTINGS = regex.compile("config|rc\$|\\.(?:json|ya?ml|toml|ini)\$", "i")
+const GIT_WRITES = regex.compile("\\bgit\\b[^|;&\\n]* (?:checkout|restore|reset|stash|merge|rebase|revert|pull|switch|clean|apply|am|cherry-pick|rm|mv)\\b", "")
+const IN_PLACE = regex.compile("\\b(?:g?sed|perl|ruby)\\b[^|;&\\n]* -\\w*i|\\bsd\\b|\\bpatch\\b", "")
+const FIXES = regex.compile("(?:^|[^a-z0-9])(?:fix|fixes|fixer|fmt|format|formats|formatter|reformat|prettier|black|isort|rustfmt|gofmt|goimports|gofumpt|autopep8|yapf|rubocop|swiftformat|ktlint|codemods?|jscodeshift|migrat\\w*|makemigrations|generat\\w*|codegen|gen|updat\\w*|upgrade|bump|convert|rename|replace|rewrite|refactor|transform|translate|sync|write|(?:write|append)(?:text)?file\\w*|apply|scaffold|-u|-w)(?:\$|[^a-z0-9])", "i")
+const MOVES = regex.compile("(?:^|[\\s;|&(])(?:cd|pushd|chdir|set-location|push-location|git\\s+-C|make\\s+-C)\\s+[\"']?([^\\s\"';|&<>]+)", "i")
+const FAR = regex.compile("^(?:[/~\\\\]|\\.\\.(?:[/\\\\]|\$))", "")
+const MOVES_FILES = regex.compile("(?:^|[\\s;|&(])(?:mv|move|ren|rename|(?:move|rename)-item)(?:\$|\\s)", "i")
+const CLEANS_ALL = regex.compile("\\bgit\\b[^|;&\\n]* clean\\b[^|;&\\n]* -\\w*x", "i")
+const RUNS_ITSELF = regex.compile("\\.(?:exe|cmd|bat|com|ps1)\$", "i")
+const GIT_KEEPS = regex.compile("\\bgit\\b[^|;&\\n]* (?:add|commit|push|fetch|tag|config)\\b", "")
+const PUTS = regex.compile("(?:^|[\\s;|&(])(?:rm|rmdir|mv|cp|ln|touch|truncate|dd|install|tar|unzip|gunzip|gzip|rsync|curl|wget|del|ren|move|copy|(?:remove|move|copy|rename|set|clear|new|add)-(?:item|content)|out-file)(?:\$|\\s)", "i")
+const LOOKS_ONLY = regex.compile("(?:^|[^a-z0-9])(?:tests?|testing|check|checks|typecheck|lint|spec|specs|e2e|coverage|verify|validate|audit|start|serve|preview|watch|logs|status|version|help)(?:\$|[^a-z0-9])", "i")
+const OF_TESTS = regex.compile("(?:^|/)(?:__snapshots__|__pycache__|\\.pytest_cache|\\.mypy_cache|\\.ruff_cache|\\.nyc_output|coverage)/|(?:^|/)\\.coverage\$|\\.(?:snap|ambr|pyc)\$", "")
+const PACKAGE_PROGRAMS = regex.compile("(?:^|[^a-z0-9-])(?:npm|npx|yarn|pnpm|bun|deno|cargo|go|poetry|uv|pdm|pip|pipenv|bundle|gem|composer|mix|dart|flutter|pod|swift|dotnet|nuget|nix)(?:\$|[^a-z0-9-])", "")
+const INSTALLS = regex.compile("(?:^|\\s)(?:install|i|ci|add|remove|rm|uninstall|un|update|up|upgrade|get|tidy|init|sync|lock|link|dedupe|version|require|yarn\\s*\$)(?:\$|\\s)", "")
+const GENERATES = regex.compile("(?:^|[\\s:/])(?:g|gen|generat\\w*|create\\w*|new|init|add|scaffold\\w*|start(?:app|project)|codegen|make:\\w+)(?:\$|[\\s:@])", "i")
+const LOCK_FILES = regex.compile("(?:^|[.-])lock(?:\$|[.-])|^npm-shrinkwrap\\.json\$|^go\\.sum\$|^Package\\.resolved\$|^packages\\.lock\\.json\$|\\.lockb?\$", "i")
+const AT_ONCE = ["cd", "pushd", "export", "set", "source", ".", ":", "true", "echo", "pwd"]
+const PACKAGE_FILES = ["package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "deno.json", "deno.lock", "Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "pyproject.toml", "poetry.lock", "uv.lock", "pdm.lock", "Pipfile", "Pipfile.lock", "Gemfile", "Gemfile.lock", "composer.json", "composer.lock", "mix.exs", "mix.lock", "pubspec.yaml", "pubspec.lock", "Podfile", "Podfile.lock", "Package.swift", "Package.resolved", "packages.lock.json", "flake.lock"]
+
+type Kind = "posix" | "powershell" | "code"
+
+type Command = { text: string, kind: Kind, cwd: string }
+
+type Seen = { id: int, path: string, made: bool, at: int, ours: bool }
+
+type Parts = { known: string, other: string, targets: string[], first: bool, last: bool, through: bool }
+
+function commandOf(name: string, given: json.Value, cwd: string): Command | null uses files, shell {
+  if (name == "Eval") {
+    return { text: wirecore.text(given, "code"), kind: "code", cwd }
+  }
+  if (name != "Bash" && name != "PowerShell") {
+    return name == "Git" ? { text: `git ${wirecore.text(given, "op")}`, kind: "posix", cwd } : null
+  }
+  const at = wirecore.text(given, "cwd")
+  return { text: wirecore.text(given, "command"), kind: name == "Bash" ? "posix" : "powershell", cwd: at == "" ? cwd : filesPath.expandPath(at, cwd) }
+}
+
+function looksOnly(command: reading.ReadCommand): bool uses files, shell, clock, random, screen {
+  if (command.argv.length == 0 || command.redirects.some(redirect => redirect.op.includes(">") && redirect.target != "/dev/null")) {
+    return command.argv.length == 0 && command.redirects.length == 0
+  }
+  const reads = tool.readsOnly(BashTool.TOOL, { kind: "map", map: { command: { kind: "string", string: command.text } } }, "") catch (e: shell.NotStarted) {
+    false
+  }
+  if (reads) {
+    return true
+  }
+  const known = layers.layersOf(command.argv, null).some(layer => leaseTargets.readFormOf(leaseTargets.launched(layer))?.writes.length == 0)
+  const acts = sweeps(command.text) || regex.test(PUTS, paths.basename("posix", command.argv[0]))
+  return known || regex.test(GIT_KEEPS, command.text) || regex.test(LOOKS_ONLY, command.text) && !acts
+}
+
+function sweeps(text: string): bool {
+  return [GIT_WRITES, IN_PLACE, FIXES].some(each => regex.test(each, text))
+}
+
+function writer(text: string): bool {
+  return sweeps(text) || regex.test(PUTS, text)
+}
+
+function textOf(command: reading.ReadCommand): string {
+  return command.input == null ? command.text : `${command.text}\n${command.input}`
+}
+
+function partsOf(command: Command): Parts uses files, shell, clock, random, screen {
+  const read = command.kind == "code" ? null : storeHomes.readForFloors(command.text, command.kind == "powershell", command.cwd, null, null).read
+  if (read == null || read.unread != null || read.commands.length == 0) {
+    return writer(command.text) ? { known: command.text, other: "", targets: [], first: true, last: true, through: true } : { known: "", other: command.text, targets: [], first: false, last: false, through: false }
+  }
+  let lines: Map<int, reading.ReadCommand[]> = new Map()
+  for (let at = 0; at < read.commands.length; at += 1) {
+    const line = read.commands[at].stages.at(-1)?.pipeline ?? -1 - at
+    lines.set(line, [...(lines.get(line) ?? []), read.commands[at]])
+  }
+  let known = command.text
+  let writing: bool[] = []
+  let other: string[] = []
+  let targets: string[] = []
+  for (const line of lines.values()) {
+    targets.push(...line.flatMap(each => each.redirects).filter(redirect => redirect.op.includes(">") && !redirect.op.includes("&") && !redirect.target.startsWith("&") && redirect.target != "/dev/null").map(redirect => redirect.target))
+    targets.push(...line.filter(each => paths.basename("posix", each.argv.at(0) ?? "") == "tee").flatMap(each => each.argv.slice(1).filter(word => !word.startsWith("-"))))
+    const looks = line.every(looksOnly)
+    const knows = !looks && line.some(each => writer(textOf(each)))
+    if (knows || writing.length > 0 || !line.every(each => AT_ONCE.includes(each.argv.at(0) ?? ""))) {
+      writing.push(knows)
+    }
+    if (knows) {
+      continue
+    }
+    if (!looks) {
+      other.push(...line.map(textOf))
+    }
+    for (const each of line) {
+      known = known.replace(each.text, " ").replace(each.input ?? " ", " ")
+    }
+  }
+  const within = !writing.includes(true)
+  return { known: writer(known) ? known : "", other: other.join("\n"), targets: wordsOf(targets.join("\n")), first: within || writing[0], last: within || writing[writing.length - 1], through: within || !writing.includes(false) }
+}
+
+function acting(command: Command): string uses files, shell, clock, random, screen {
+  const { known, other, targets } = partsOf(command)
+  return [known, other, ...targets].join("\n")
+}
+
+function writes(command: Command): bool uses files, shell, clock, random, screen {
+  return partsOf(command).known != ""
+}
+
+function wordsOf(text: string): string[] {
+  let words: Set<string> = new Set()
+  for (const word of regex.split(BREAKS, text)) {
+    const plain = regex.replace(ENDS, word.replaceAll("\\", "/"), "")
+    if (plain == "" || plain == "." || plain == ".." || plain == "/" || plain.startsWith("-")) {
+      continue
+    }
+    words.add(plain)
+  }
+  return [...words]
+}
+
+function moves(command: Command): bool {
+  return regex.test(MOVES_FILES, command.text)
+}
+
+function placesIn(command: Command): string[] uses files, shell, clock, random, screen {
+  return wordsOf(acting(command)).filter(word => !regex.test(GLOB, word))
+}
+
+function names(command: Command, word: string, path: string): bool uses files, shell {
+  const asked = `/${word.toLowerCase()}`
+  const own = `/${path.toLowerCase()}`
+  return paths.basename("posix", asked) == paths.basename("posix", own) && (own.endsWith(asked) || asked.endsWith(own) || !folders.exists(filesPath.expandPath(word, command.cwd)))
+}
+
+function covers(command: Command, word: string, path: string): bool uses files, shell {
+  const name = paths.basename("posix", word)
+  const glob = regex.find(GLOB, word, 0)
+  if (glob != null) {
+    const folder = word.slice(0, glob.start)
+    const within = folder.slice(0, folder.lastIndexOf("/") + 1)
+    const last = regex.compile(`^${name.split("*").map(part => regex.escape(part).replaceAll("\\?", ".")).join(".*")}\$`, "i") catch {
+      return false
+    }
+    return (within == "" || `/${path}`.includes(`/${within}`)) && regex.test(last, paths.basename("posix", path))
+  }
+  return names(command, word, path) || `/${path}/`.includes(`/${word}/`) || word.startsWith("/") && path.startsWith(`${word}/`)
+}
+
+function madeAfter(word: string, path: string): bool {
+  const name = paths.basename("posix", path)
+  const stem = strings.lettersAndDigits(name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : name)
+  const asked = strings.lettersAndDigits(word)
+  return asked.length >= 4 && stem.includes(asked)
+}
+
+function inRows(seen: Seen[], least: int, apart: int, near: (from: int, to: int) => bool): Set<int> {
+  const row = seen.filter(each => each.at >= 0).sorted((a, b) => a.at - b.at)
+  let found: Set<int> = new Set()
+  let from = 0
+  for (let i = 1; i <= row.length; i += 1) {
+    if (i < row.length && row[i].at - row[i - 1].at <= apart) {
+      continue
+    }
+    const together = row.slice(from, i)
+    if (i > from && near(row[from].at, row[i - 1].at) && new Set(together.map(each => each.path)).size >= least) {
+      for (const each of together) {
+        found.add(each.id)
+      }
+    }
+    from = i
+  }
+  return found
+}
+
+function outside(top: string, place: string): bool uses files, shell {
+  const system = filesPath.style()
+  return !paths.within(system, top, place) && !place.startsWith("/dev/") && (paths.within(system, filesPath.tmpdir(), top) || !paths.within(system, filesPath.tmpdir(), place) && !place.startsWith("/tmp/"))
+}
+
+function program(place: string): bool uses files {
+  try {
+    const stats = files.stat(place)
+    return stats.kind == "file" && ((stats.mode & 0o111) != 0 && files.system() != "windows" || regex.test(RUNS_ITSELF, place))
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function beyond(command: Command, top: string): bool uses files, shell, clock, random, screen {
+  const text = acting(command)
+  if (text.trim() == "") {
+    return false
+  }
+  if (regex.test(CLEANS_ALL, text)) {
+    return true
+  }
+  const system = filesPath.style()
+  let at = regex.find(MOVES, command.text, 0)
+  while (at != null) {
+    if (outside(top, filesPath.expandPath(regex.group(at, command.text, 1) ?? "", command.cwd))) {
+      return true
+    }
+    at = regex.find(MOVES, command.text, at.end)
+  }
+  return regex.split(BREAKS, text).slice(0, WORDS_ASKED).some(word => {
+    const place = regex.test(FAR, word) && !regex.test(GLOB, word) ? filesPath.expandPath(word, command.cwd) : ""
+    const folder = paths.dirname(system, place)
+    return place != "" && outside(top, place) && !program(place) && (folders.exists(place) || paths.dirname(system, folder) != folder && folders.exists(folder))
+  })
+}
+
+function aims(command: Command, words: string[], text: string): bool uses files, shell {
+  let runs: string[] = []
+  let at = regex.find(RUN_FILE, text, 0)
+  while (at != null) {
+    runs.push(...wordsOf(regex.group(at, text, 1) ?? ""))
+    at = regex.find(RUN_FILE, text, at.end)
+  }
+  return words.some(word => !runs.includes(word) && !regex.test(GLOB, word) && !regex.test(SETTINGS, word) && folders.exists(filesPath.expandPath(word, command.cwd)))
+}
+
+function accounted(command: Command, began: int, ended: int, seen: Seen[], whole: bool): Set<int> uses files, shell, clock, random, screen {
+  let found = new Set(seen.filter(each => regex.test(OF_TESTS, each.path)).map(each => each.id))
+  const { known, other, targets, first, last, through } = partsOf(command)
+  const text = `${known}\n${other}`
+  const ran = ended - began
+  const words = wordsOf(known)
+  const others = wordsOf(other)
+  const packages = regex.test(PACKAGE_PROGRAMS, text)
+  const installs = regex.test(INSTALLS, text)
+  const generates = regex.test(GENERATES, text)
+  const beneath = new Set(seen.map(each => each.path).filter(path => words.some(word => covers(command, word, path))))
+  let firsts: Map<string, int> = new Map()
+  let lasts: Map<string, int> = new Map()
+  for (const { path, id } of seen) {
+    firsts.set(path, firsts.get(path) ?? id)
+    lasts.set(path, id)
+  }
+  const turn = (each: Seen) => through || firsts.get(each.path) == lasts.get(each.path) || first && firsts.get(each.path) == each.id || last && lasts.get(each.path) == each.id
+  const near = (from: int, to: int, start: int) => first && from - began <= start || last && ended - to <= LAST_WRITE_MS
+  const fixes = regex.test(FIXES, known)
+  const patience = (each: Seen) => through || fixes && words.some(word => names(command, word, each.path)) ? SHORT_RUN_MS : QUICK_RUN_MS
+  const its = seen.filter(each => beneath.has(each.path))
+  const begins = its.reduce((least, each) => each.at < 0 ? least : min(least, each.at), ended)
+  const stops = its.reduce((most, each) => max(most, each.at), 0)
+  const many = inRows(its, 3, NEXT_OF_MANY_MS, (from, to) => through || first && from == begins && from - began <= SHORT_RUN_MS || last && to == stops && ended - to <= LAST_WRITE_MS)
+  for (const each of seen) {
+    const name = paths.basename("posix", each.path)
+    const inTime = turn(each) && (each.at <= 0 || near(each.at, each.at, patience(each)) || many.has(each.id))
+    if (
+      targets.some(word => covers(command, word, each.path)) ||
+      inTime && beneath.has(each.path) ||
+      (each.made || ran <= QUICK_RUN_MS) && others.some(word => names(command, word, each.path)) ||
+      each.made && generates && [...words, ...others].some(word => covers(command, word, each.path) || madeAfter(word, each.path)) ||
+      packages && PACKAGE_FILES.includes(name) && (installs || regex.test(LOCK_FILES, name))
+    ) {
+      found.add(each.id)
+    }
+  }
+  if (!sweeps(known) || !whole || found.size > 0 || aims(command, [...words, ...others], text)) {
+    return found
+  }
+  const together = inRows(seen, 2, NEXT_WRITE_MS, (from, to) => through || near(from, to, SHORT_RUN_MS))
+  for (const each of seen) {
+    if (turn(each) && (ran <= QUICK_RUN_MS || together.has(each.id) || each.ours && ran <= SHORT_RUN_MS)) {
+      found.add(each.id)
+    }
+  }
+  return found
+}

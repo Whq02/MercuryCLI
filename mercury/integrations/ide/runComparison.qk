@@ -36,7 +36,7 @@ function failureSeen(row: pythonTests.TestCaseResult | null): CaseSeen {
   if (tokens.length > 0) {
     const last = tokens[tokens.length - 1]
     const saw = regex.group(last, message, 1) ?? "unexpected"
-    reproducer = { saw: saw == "reported" ? "reported" : saw == "other" ? "other" : "unexpected", detail: (regex.group(last, message, 2) ?? "").trim().slice(0, 200) }
+    reproducer = { saw: saw == "reported" ? "reported" : saw == "other" ? "other" : "unexpected", detail: utf8.slice((regex.group(last, message, 2) ?? "").trim(), 0, 200) }
   }
   return { outcome: row?.outcome == "errored" ? "errored" : "failed", message: message != "" ? message : null, reproducer }
 }
@@ -239,7 +239,7 @@ function failureWords(seen: CaseSeen): string {
     return `${reproducerWords(reproducer.saw)}${reproducer.detail != "" ? ` (${reproducer.detail})` : ""}`
   }
   const lines = (seen.message ?? "").split("\n").map(line => line.trim()).filter(line => line != "")
-  return lines.length > 0 ? lines.slice(lines.length > 2 ? lines.length - 2 : 0).join(" \u{b7} ").slice(0, 240) : "no failure text recorded"
+  return lines.length > 0 ? utf8.slice(lines.slice(lines.length > 2 ? lines.length - 2 : 0).join(" \u{b7} "), 0, 240) : "no failure text recorded"
 }
 
 function runLine(when: string, run: ComparedRun): string {

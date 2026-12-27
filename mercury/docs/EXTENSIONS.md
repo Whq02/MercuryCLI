@@ -32,7 +32,9 @@ mercury extensions add https://git.example.com/team/shelf.git
 mercury extensions install team-tools
 ```
 
-To get one branch or one tag, write its name after the address: `https://git.example.com/team/shelf.git#v0.1.0`.
+A source can also contain an extension in the format [Agent Plugins](https://agent-plugins.org), which other agents also read. It is a folder with the file `plugin.json`. The steps and the card are the same. Mercury uses its skills, its MCP servers and its hooks.
+
+To get one branch, one tag or one commit, write it after the address: `https://git.example.com/team/shelf.git#v0.1.0`, or `#3f2a9c1` for a commit. An extension from one commit gets no update.
 
 ## What your approval permits
 
@@ -57,7 +59,7 @@ Your approval is for the files that you saw. If one of them changes, Mercury ask
 
 ## Disable or enable an extension
 
-Open `/extensions`. Select the extension. Then press `space`. The line below the list says `team-tools off — this chat and new chats in this folder.` To enable it again, press `space` again.
+Open `/extensions`. Select the extension. Then press `space`. The line below the extensions says `team-tools off — this chat and new chats in this folder.` To enable it again, press `space` again.
 
 To disable it in all folders, type `mercury extensions disable team-tools@team-shelf` in a terminal. The text after `@` is the name of the source. A chat that runs keeps the extension until you press `r` in `/extensions`. `mercury extensions enable` does the opposite.
 
@@ -72,28 +74,28 @@ To disable only a part of an extension:
 An extension can ask for values, for example an API key. After your approval, Mercury asks for the necessary values. To change a value later:
 
 1. Open `/extensions`. Select the extension. Then press `o`.
-2. Write the value. Then press `↵`. `esc` skips a value.
+2. Write the value. Then press `↵`. An empty value goes back to the default. `esc` skips a value.
 3. Press `r`.
 
-A `sensitive` value shows as dots. Mercury does not put it in the settings file, and the model does not see it. The hooks and servers of that extension get it.
+A `sensitive` value shows `•` for each character. Mercury does not put it in the settings file, and the model does not see it. The hooks and servers of that extension get it.
 
 ## Update an extension, or go back
 
 Mercury does not update an extension automatically.
 
 1. Open `/extensions`. Press `tab` to go to `sources`.
-2. Select the source. Then press `u`. The line below the list says `team-shelf: 1 update found`.
+2. Select the source. Then press `u`. The line below the sources says `team-shelf: 1 update found`.
 3. Press `tab` to go back. Select the extension. Then press `U`.
 4. If its files changed, the card opens again. `+` marks a new line and `−` marks a removed line. To approve, press `↵`. To keep your version, press `k`.
 5. Press `r`.
 
-To go back to the version before the update, press `P`. You can do this until the new version loads one time without a fault.
+To go back to the previous version, press `P`. You can do this until the new version loads one time without a fault.
 
 In a terminal, use `mercury extensions refresh`. Then use `mercury extensions update team-tools@team-shelf`.
 
 ## Uninstall or block an extension
 
-To uninstall an extension, open `/extensions` and select it. Press `x`. Then press `↵`. This removes its files, your approval, its options and its data. If it has data, Mercury asks first: `y` deletes the data and `k` keeps it.
+To remove an extension, open `/extensions` and select it. Press `x`. Then press `↵`. This removes its files, your approval, its options and its data. If it has data, Mercury asks first: `y` deletes the data and `k` keeps it.
 
 To remove a source, press `tab` to go to `sources`. Select the source. Press `x`. Then press `↵`. The extensions that you installed from it stay. `y` removes them also.
 
@@ -111,14 +113,34 @@ If an extension does not move, the first chat says `team-tools@team-shelf was no
 
 ## The extensions that Mercury has
 
-Mercury has four extensions of its own. Only `computerpilot` is on. To enable a different one, open `/extensions` and select it. Then press `space`.
+Mercury has five extensions of its own. Only `computerpilot` is on. To enable a different one, open `/extensions` and select it. Then press `space`.
 
 | Extension | What it does |
 | --- | --- |
 | `blender` | It lets the model work in Blender. You must have Blender on your computer. |
 | `computerpilot` | It shows a small message bar while Mercury uses your screen: [Computer use](COMPUTER-USE.md#the-message-bar-computer-pilot). |
+| `jev` | Your model can ask Jev, a service of TypeSafe, for a second opinion: [Jev](#jev-a-second-opinion-for-the-model). |
 | `mercury-media` | It makes images on your computer. To enable it, use `/imagesetup`: [Images and video](MEDIA.md). |
 | `paraphrase` | It sends a text to `scribbr.co.uk`, and that service writes it in different words. In Default and Flow mode, Mercury asks before it sends the text. |
+
+### Jev: a second opinion for the model
+
+With the extension `jev`, your model can ask Jev, a service of TypeSafe, a closed question about facts. The answer is a number. Each question has a cost, and TypeSafe gets the facts.
+
+1. Open `/extensions`. Select `jev`. Then press `space`.
+2. Paste your TypeSafe key. Then press `↵`. You can also set `TYPESAFE_API_KEY`.
+
+To use OpenRouter, press `esc` in step 2. Press `o`. Then write `true` at `openrouter`. OpenRouter then gets the facts, and Mercury uses your OpenRouter key from `/logins`.
+
+From the next prompt, the model has the tool `second_opinion`. The chat shows each answer and its cost. The options set its limits:
+
+| Option | Value |
+| --- | --- |
+| `allowance` | It is the largest cost of a chat with TypeSafe. The default is `20` ($20.00). `/clear` starts a new total. |
+| `openrouter_allowance` | It is the same for OpenRouter. |
+| `pace` | It is the largest number of requests in one minute. The default is `100`. |
+| `request_ceiling` | It is the largest number of requests in a chat. Without a value there is no limit. |
+| `crewmates` | `false` keeps the tool from your crewmates. |
 
 ## Make an extension
 
@@ -207,7 +229,7 @@ After each edit, the row in `/extensions` reads `changed — re-approve`. Press 
 
 CAUTION: Until you approve the change, a new chat does not have the extension. Its hooks also do not run. The chat says `1 extension changed and is off until you approve it`.
 
-While you write an extension, you can use it without an approval: start `mercury --extension .mercury/extensions/team-tools`. This is for one session. After an edit, press `r` in `/extensions`.
+While you write an extension, you can use it without an approval: start `mercury --extension .mercury/extensions/team-tools`. This is for one session. After a change, press `r` in `/extensions`.
 
 ### The fields of the file
 
@@ -231,9 +253,9 @@ You can use these names in a command: `${MERCURY_EXTENSION_ROOT}` is the folder 
 
 Put the folder of the extension in its own git repository, with `mercury-extension.json` in the root. Give the address to the other users. They use the steps in [Install an extension](#install-an-extension).
 
-For more than one extension in a repository, start with `mercury extensions scaffold team-shelf --source`. It writes `mercury-extensions.json`, the list of the extensions, and a README.
+For more than one extension in a repository, start with `mercury extensions scaffold team-shelf --source`. It writes `mercury-extensions.json`, which names the extensions, and a README.
 
-For each new version, change `version` in `mercury-extension.json`. A list must have the same version.
+For each new version, change `version` in `mercury-extension.json`. If you have `mercury-extensions.json`, it must have the same version.
 
 ## Write a skill
 
@@ -251,7 +273,7 @@ A skill is a text that tells the model how to do a task. The model reads it when
    Read the git log of the last day. Write three lines: yesterday, today, blocked.
    ```
 
-3. In a chat, type `/standup`. If you ask for a standup text in your own words, the model finds the skill by its `description`.
+3. In a chat, type `/standup`. If you ask for that text in your own words, the model finds the skill by its `description`.
 
 You do not have to start Mercury again. A chat that runs can use the skill immediately. Mercury also reads the skills in the folders `.claude/skills` and `.agents/skills`, in the project and in your home folder.
 
@@ -271,7 +293,7 @@ You can also ask Mercury to write the skill. `/skillify` makes a skill from the 
 | `model` | It selects a model for this one prompt: `haiku`. |
 | `context: fork` | It gives the skill to a crewmate. Your chat gets only the answer. |
 | `paths` | It hides the skill from the model until the model opens a file that matches: `src/**/*.ts`. |
-| `hooks` | It starts [hooks](HOOKS.md) with the skill. They run until the chat closes. |
+| `hooks` | It starts [hooks](HOOKS.md) with the skill. They run until the chat closes. If the skill has `context: fork`, its hooks run for the crewmate and stop when the crewmate stops. |
 
 In the text, `$ARGUMENTS` is all that you type after the name, and `$0` is the first word. `${MERCURY_SKILL_DIR}` is the folder of the skill. `` !`git status` `` runs this command first and puts its output in the text.
 
@@ -281,7 +303,7 @@ Open `/skills`. Select the skill. Then press `↵`. Each press sets the next sta
 
 ### A skill does not show
 
-- The path must be `skills/NAME/SKILL.md`, with `SKILL.md` in capital letters. Mercury does not read `skills/NAME.md`.
+- The path must be `skills/NAME/SKILL.md`, with `SKILL.md` in uppercase letters. Mercury does not read `skills/NAME.md`.
 - Mercury reads the skills of a project only if you trust the folder.
 - `/skills` shows `off` if the skill is disabled in this folder.
 - Type `mercury health` in a terminal. The line `Skill files` names each file that Mercury refused, with the reason.
@@ -302,7 +324,7 @@ Open `/skills`. Select the skill. Then press `↵`. Each press sets the next sta
 | `the folder must be named after the extension` | Give the folder and the field `name` the same name. |
 | `needs Mercury ≥ 3.0.0` | Update Mercury. This extension does not work with your version. |
 | `catalogue says 0.2.0, manifest says 0.1.0` | In the source, write the same version in the two files. |
-| `no mercury-extensions.json or mercury-extension.json at the root` | Correct the address. It is not a source of extensions. |
+| `no mercury-extensions.json, mercury-extension.json or plugin.json at the root` | Correct the address. It is not a source of extensions. |
 | `names no host — type the full URL` | Write the full address, with `https://`. |
 | `authentication refused by` | Git cannot read the repository. First, make `git clone` work in a terminal. |
 | `is already enabled from` | You have this extension from two sources. Disable one of them. |

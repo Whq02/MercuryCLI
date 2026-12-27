@@ -65,24 +65,47 @@ function nixInstall(): bool uses files, shell {
   return nixInstallRoot.root(shell.program()) != null
 }
 
-function decideFaceNotice(cache: UpdateNoticeCacheV1 | null, runningVersion: string, installedVersion: string | null): string | null {
-  const available = cache?.available
-  if (cache == null || cache.runningVersion != runningVersion || available == null) {
+function homebrewVersion(roots: installLayout.LayoutRoots): string | null uses files, shell {
+  if (roots.isWindows) {
     return null
   }
-  if (!updateVersionStillAvailable(available.version, runningVersion, installedVersion) || cache.faceAnnounced == available.version) {
-    return null
+  for (const dir of (shell.env("PATH") ?? "").split(":").filter(dir => dir.startsWith("/"))) {
+    const command = files.realpath(paths.join("posix", dir, product.binaryName())) catch {
+      continue
+    }
+    const manifest = files.read(paths.join("posix", paths.dirname("posix", paths.dirname("posix", command)), "libexec/manifest.json")) catch {
+      continue
+    }
+    const version = wirecore.at(wirecore.parse(manifest), "version")
+    if (version == null || version.kind != "string" || channelCore.parsePrivateVersion(version.string) == null) {
+      continue
+    }
+    return version.string
   }
-  return available.version
+  return null
+}
+
+function newestAvailable(versions: (string | null)[], runningVersion: string, installedVersion: string | null): string | null {
+  let newest: string | null = null
+  for (const version of versions) {
+    if (version == null || !updateVersionStillAvailable(version, newest ?? runningVersion, installedVersion)) {
+      continue
+    }
+    newest = version
+  }
+  return newest
 }
 
 function takeFaceUpdateNotice(): string | null uses files, shell, clock, random, screen {
   if (!flagRegistry.flagEnabled("MERCURY_UPDATE_NOTICE") || nixInstall()) {
     return null
   }
-  const cache = readUpdateNoticeCache()
-  const version = decideFaceNotice(cache, product.MERCURY_VERSION, installedVersionFor(installLayout.resolveLayoutRoots()))
-  if (version == null || cache == null) {
+  const running = product.MERCURY_VERSION
+  const roots = installLayout.resolveLayoutRoots()
+  const cache = readUpdateNoticeCache() ?? { checkedAtMs: 0, runningVersion: running, available: null, faceAnnounced: null }
+  const cached = cache.runningVersion == running ? cache.available?.version ?? null : null
+  const version = newestAvailable([cached, homebrewVersion(roots)], running, installedVersionFor(roots))
+  if (version == null || cache.faceAnnounced == version) {
     return null
   }
   writeUpdateNoticeCache({ ...cache, faceAnnounced: version })
@@ -96,7 +119,7 @@ function updateNoticeCachePath(): string | null uses files, shell {
 
 function readUpdateNoticeCache(): UpdateNoticeCacheV1 | null uses files, shell {
   const path = updateNoticeCachePath()
-  const raw = path == null ? null : wirecore.parse(filesFile.readFileSafe(path) ?? "")
+  const raw = path == null ? null : wirecore.parse(quietly.read(path) ?? "")
   if (raw == null || raw.kind != "map") {
     return null
   }
@@ -131,11 +154,9 @@ function writeUpdateNoticeCache(cache: UpdateNoticeCacheV1) uses files, shell, c
   if (cache.faceAnnounced != null) {
     record.set("faceAnnounced", cache.faceAnnounced)
   }
-  const tmp = `${path}.tmp-${shell.self()}`
   try {
     folders.make(paths.dirname(filesPath.style(), path))
-    files.write(tmp, json.stringify(record))
-    files.rename(tmp, path)
+    files.bufferedWrite(path, json.stringify(record))
   } catch (e: NotFound | Denied) {
     debugLog.logForDebugging(`update notice: cache write failed: ${e.path}`, "debug")
   }
@@ -144,6 +165,11 @@ function writeUpdateNoticeCache(cache: UpdateNoticeCacheV1) uses files, shell, c
 function runQuietUpdateCheck(roots: installLayout.LayoutRoots, runningVersion: string): string | null uses files, shell, network, clock, random, screen {
   const cache = readUpdateNoticeCache()
   const installed = installedVersionFor(roots)
+  const listed = listedVersion(roots, cache, runningVersion, installed)
+  return newestAvailable([listed, homebrewVersion(roots)], runningVersion, installed)
+}
+
+function listedVersion(roots: installLayout.LayoutRoots, cache: UpdateNoticeCacheV1 | null, runningVersion: string, installed: string | null): string | null uses files, shell, network, clock, random, screen {
   const carried = cache?.faceAnnounced ?? null
   const decision = decideQuietCheck(cache, clock.now(), runningVersion, installed)
   if (decision.action == "skip") {
@@ -193,6 +219,7 @@ door function checkTaken(token: int): updateService.CheckOutcome | null uses fil
 
 door function checkDropped(token: int) {
   jobs.cancel(token)
+  jobs.release(token)
 }
 
 function checkWithin(roots: installLayout.LayoutRoots, limitMs: int): updateService.CheckOutcome | null uses files, shell, network, clock, screen, random {

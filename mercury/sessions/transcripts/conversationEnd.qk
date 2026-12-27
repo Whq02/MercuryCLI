@@ -1,8 +1,8 @@
-type Point = { id: string, parent: string, role: "turn" | "result" | "quiet" | "fence", group: string, keptAnchor: string, keptTail: string }
+type Point = { row: leanRow.Row, id: string, parent: string, role: "turn" | "result" | "quiet" | "fence", group: string, keptAnchor: string, keptTail: string }
 
-type Choice = { primary: string, end: string, shown: string, fence: string, relinks: Map<string, string>, late: Map<string, string> }
+type Choice = { end: string, relinks: Map<string, string> }
 
-type Elected = { primary: string, rows: Map<string, json.Value>[] }
+type Elected = { rows: leanRow.Row[] }
 
 function isToolUseResultMessage(row: Map<string, json.Value>): bool {
   if (rowGraph.typeOf(row) != "user") {
@@ -12,30 +12,29 @@ function isToolUseResultMessage(row: Map<string, json.Value>): bool {
   if (content == null || content.kind != "list" || content.list.length == 0) {
     return row.has("toolUseResult")
   }
-  const first = entryCodec.object(content.list[0])
-  return (first != null && rowGraph.str(first.get("type")) == "tool_result") || row.has("toolUseResult")
+  const first = jsonvalue.fieldsOf(content.list[0])
+  return (first != null && entryCodec.str(first.get("type")) == "tool_result") || row.has("toolUseResult")
 }
 
-function roleOf(row: Map<string, json.Value>): "turn" | "result" | "quiet" | "fence" {
-  const kind = rowGraph.typeOf(row)
-  if (kind == "assistant") {
+function roleOf(row: leanRow.Row): "turn" | "result" | "quiet" | "fence" {
+  if (row.type == "assistant") {
     return "turn"
   }
-  if (kind == "user") {
-    return isToolUseResultMessage(row) ? "result" : "turn"
+  if (row.type == "user") {
+    return leanRow.answers(row) ? "result" : "turn"
   }
-  return rowGraph.isFoldBoundary(row) ? "fence" : "quiet"
+  return leanRow.fence(row) ? "fence" : "quiet"
 }
 
-function pointOf(row: Map<string, json.Value>): Point {
-  const segment = rowGraph.segmentOf(row)
-  const role = roleOf(row)
-  const messageId = rowGraph.messageIdOf(row)
+function pointOf(row: leanRow.Row): Point {
+  const segment = leanRow.segmentOf(row)
+  const messageId = leanRow.reply(row)
   return {
-    id: rowGraph.uuidOf(row),
-    parent: rowGraph.parentOf(row),
-    role,
-    group: messageId != "" ? messageId : rowGraph.uuidOf(row),
+    row,
+    id: row.uuid,
+    parent: row.parent,
+    role: roleOf(row),
+    group: messageId != "" ? messageId : row.uuid,
     keptAnchor: segment == null ? "" : segment.anchorUuid,
     keptTail: segment == null ? "" : segment.tailUuid,
   }
@@ -64,6 +63,19 @@ function groupAt(points: Map<string, Point>, relinks: Map<string, string>, p: Po
   return turn == null ? p.group : turn.group
 }
 
+function answersTurnOf(points: Map<string, Point>, relinks: Map<string, string>, stand: Point, result: Point, longest: int): bool {
+  const answered = leanRow.blocks(result.row).map(block => block.call ?? "")
+  let turn = turnOf(points, relinks, stand, longest)
+  const group = turn?.group
+  for (let steps = 0; turn != null && turn.group == group && steps <= longest; steps += 1) {
+    if (leanRow.blocks(turn.row).some(block => block.type == "tool_use" && answered.includes(block.id ?? ""))) {
+      return true
+    }
+    turn = turnOf(points, relinks, above(points, relinks, turn), longest)
+  }
+  return false
+}
+
 function reaches(points: Map<string, Point>, relinks: Map<string, string>, from: Point | null, target: string, longest: int): bool {
   let point = from
   let steps = 0
@@ -80,6 +92,25 @@ function reaches(points: Map<string, Point>, relinks: Map<string, string>, from:
   return false
 }
 
+function behind(points: Map<string, Point>, relinks: Map<string, string>, from: Point, fence: string, longest: int, mut known: Map<string, bool>): bool {
+  let walked: string[] = []
+  let point: Point | null = from
+  let found = false
+  while (point != null && walked.length <= longest) {
+    const before = known.get(point.id)
+    if (before != null || point.id == fence) {
+      found = before ?? true
+      break
+    }
+    walked.push(point.id)
+    point = above(points, relinks, point)
+  }
+  for (const id of walked) {
+    known.set(id, found)
+  }
+  return found
+}
+
 function chooseBehind(ordered: Point[], points: Map<string, Point>, fenceAt: int): Choice | null {
   const longest = ordered.length
   const fence: Point | null = fenceAt < 0 ? null : ordered[fenceAt]
@@ -92,7 +123,9 @@ function chooseBehind(ordered: Point[], points: Map<string, Point>, fenceAt: int
     if (stand != null && point.parent != stand.id) {
       const parent: Point | null = point.parent == "" ? null : points.get(point.parent)
       if (point.role == "result") {
-        if (groupAt(points, relinks, parent, longest) != groupAt(points, relinks, stand, longest)) {
+        if (parent == null && point.parent != "" && answersTurnOf(points, relinks, stand, point, longest)) {
+          relinks.set(point.id, stand.id)
+        } else if (groupAt(points, relinks, parent, longest) != groupAt(points, relinks, stand, longest)) {
           late.set(point.id, stand.id)
           continue
         }
@@ -111,9 +144,10 @@ function chooseBehind(ordered: Point[], points: Map<string, Point>, fenceAt: int
   let blocks: Map<string, string> = new Map()
   let continued: Map<string, bool> = new Map()
   let lastTurn: Map<string, int> = new Map()
+  let known: Map<string, bool> = new Map()
   for (let index = 0; index < ordered.length; index += 1) {
     const point = ordered[index]
-    if (point.role != "turn" || (fence != null && !reaches(points, relinks, point, fence.id, longest))) {
+    if (point.role != "turn" || (fence != null && !behind(points, relinks, point, fence.id, longest, known))) {
       continue
     }
     const upper = turnOf(points, relinks, above(points, relinks, point), longest)
@@ -167,7 +201,7 @@ function chooseBehind(ordered: Point[], points: Map<string, Point>, fenceAt: int
     underLate = underLate || (primary.parent != "" && late.has(primary.parent))
     primary = above(points, relinks, primary) ?? turn
   }
-  return { primary: primary.id, end: end.id, shown: underLate ? end.id : primary.id, fence: fence == null ? "" : fence.id, relinks, late }
+  return { end: end.id, relinks }
 }
 
 function choose(ordered: Point[]): Choice | null {
@@ -186,18 +220,29 @@ function choose(ordered: Point[]): Choice | null {
   return behindFence ?? chooseBehind(ordered, points, -1)
 }
 
-function electConversationEnd(g: rowGraph.Graph): Elected | null uses clock {
+function pointsOf(g: rowGraph.Graph): Point[] uses clock {
   let facts: Point[] = []
   let walked = 0
   for (const id of rowGraph.inOrder(g)) {
     walked += 1
     if (walked % 1024 == 0) clock.sleep(0)
-    const row = g.rows.get(id) ?? new Map()
-    if (row.get("isSidechain") == null || !entryCodec.yes(row.get("isSidechain"))) {
-      facts.push(pointOf(row))
+    const row = g.rows.get(id)
+    if (row == null || leanRow.sidechain(row)) {
+      continue
     }
+    facts.push(pointOf(row))
   }
-  const choice = choose(facts)
+  return facts
+}
+
+function rowsEndingAt(g: rowGraph.Graph, tip: string): leanRow.Row[] uses clock {
+  let seen: Map<string, bool> = new Map()
+  const relinks: Map<string, string> = choose(pointsOf(g))?.relinks ?? new Map()
+  return rowGraph.decorate(g, rowGraph.ancestry(g, tip, seen, relinks), seen, relinks).filter(row => !leanRow.sidechain(row))
+}
+
+function electConversationEnd(g: rowGraph.Graph): Elected | null uses clock {
+  const choice = choose(pointsOf(g))
   if (choice == null) {
     return null
   }
@@ -205,6 +250,6 @@ function electConversationEnd(g: rowGraph.Graph): Elected | null uses clock {
   let seen: Map<string, bool> = new Map()
   const path = rowGraph.ancestry(g, choice.end, seen, choice.relinks)
   clock.sleep(0)
-  const rows = rowGraph.decorate(g, path, seen).filter(row => !entryCodec.yes(row.get("isSidechain")))
-  return { primary: choice.primary, rows }
+  const rows = rowGraph.decorate(g, path, seen, choice.relinks).filter(row => !leanRow.sidechain(row))
+  return { rows }
 }

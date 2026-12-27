@@ -8,7 +8,7 @@ door function writerId(): string uses shell, random {
   if (held != null) {
     return held
   }
-  const minted = `${shell.self()}-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 8)}`
+  const minted = `${shell.self()}-${uuid.formatted(random.bytes(16)).slice(0, 8)}`
   writer = minted
   return minted
 }

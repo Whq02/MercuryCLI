@@ -1,4 +1,3 @@
-const LOCAL_SETUP_COMMAND = "/localsetup"
 const LOCAL_SETUP_OFFER = "or /localsetup sets one up"
 const LOCAL_SETUP_PICKER_OFFER = `no local server${itemGap.GAP}/localsetup sets one up`
 const LOCAL_SETUP_CHOOSE_TITLE = "choose the model"

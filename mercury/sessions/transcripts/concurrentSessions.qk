@@ -12,7 +12,6 @@ type WindowsSeen = { stamp: string, windows: RecordedWindow[] }
 
 const PRIVATE_FILE = 0o600
 
-growing with recordedShellGroups let ownShells: int[] = []
 let ownRecordStaysUntil: cleanupRegistry.Cleanup | null = null
 let windowsSeen: WindowsSeen = { stamp: "", windows: [] }
 
@@ -111,6 +110,7 @@ function registerSession(kind: SessionKind): bool uses files, shell, clock, rand
   }
   daemonHome.ensureDaemonHomeDir(sessionsDir())
   retentionRule.noteDayOfUse()
+  retentionSweep.noteDaysOfThisProject()
   try {
     writeOwnRecord(record)
   } catch (e: NotFound | Denied) {
@@ -133,12 +133,6 @@ function recordOwnScreen(sessionId: string) uses files, shell {
 
 function hasOnScreen(pid: int, sessionId: string): bool uses files, shell {
   return (recordAt(recordPathOf(pid))?.onScreen ?? sessionId) == sessionId
-}
-
-function updateSessionName(name: string) uses files, shell {
-  if (name != "") {
-    patchOwnRecord("name", name)
-  }
 }
 
 function recordAt(path: string): Recorded | null uses files {
@@ -180,14 +174,26 @@ function recordedToolShell(leader: int, kept: int[]): ToolShell | null uses file
   return null
 }
 
+function windowsStamp(): string uses files, shell {
+  const found = files.stat(sessionsDir()) catch {
+    return ""
+  }
+  return `${found.modified}:${found.size}:${found.inode}`
+}
+
 function recordedWindows(): RecordedWindow[] uses files, shell {
   const dir = sessionsDir()
-  const found = catch files.stat(dir)
-  const stamp = found.ok ? `${found.value.modified}:${found.value.size}:${found.value.inode}` : ""
+  const stamp = windowsStamp()
   const seen = seenWindows(stamp)
   if (seen != null) {
     return seen
   }
+  const windows = windowsIn(dir)
+  keepSeenWindows(stamp, windows)
+  return windows
+}
+
+function windowsIn(dir: string): RecordedWindow[] uses files {
   let windows: RecordedWindow[] = []
   const names = files.list(dir) catch {
     return windows
@@ -207,61 +213,9 @@ function recordedWindows(): RecordedWindow[] uses files, shell {
     windows.push({ pid, folder, recordedAtMs: startedAt })
   }
   windows.sort((a, b) => a.recordedAtMs - b.recordedAtMs)
-  keepSeenWindows(stamp, windows)
   return windows
 }
 
 function forgetWindow(pid: int) uses files, shell {
   unlinkQuietly(recordPathOf(pid))
-}
-
-door function shellsNoted(pids: int[]): bool {
-  const first = ownShells.length == 0
-  for (const pid of pids) {
-    if (!ownShells.includes(pid)) {
-      ownShells.push(pid)
-    }
-  }
-  return first
-}
-
-door function shellsHeld(): int[] {
-  return ownShells
-}
-
-function groupStillHolds(leader: int): bool uses shell {
-  try {
-    const probed = shell.run(`kill -0 -- -${leader}`, { timeout: 2000, env: shell.environ() })
-    return probed.code == 0 || probed.stderr.includes("not permitted")
-  } catch (e: shell.TimedOut | shell.NotStarted) {
-    return true
-  }
-}
-
-function keepLiveShellGroups() uses files, shell {
-  for (const leader of shellsHeld()) {
-    if (!groupStillHolds(leader)) {
-      unlinkQuietly(shellsPathOf(leader))
-    }
-  }
-}
-
-function noteToolShells(pids: int[]) uses files, shell, clock {
-  if (shellsNoted(pids)) {
-    cleanupRegistry.registerCleanup(() => {
-      try {
-        keepLiveShellGroups()
-      } catch (e: shell.NotStarted) {
-      }
-    })
-  }
-  const at = clock.now()
-  for (const pid of pids) {
-    try {
-      files.write(shellsPathOf(pid), `${pid} ${at} ${shell.self()}\n`)
-      files.chmod(shellsPathOf(pid), PRIVATE_FILE)
-    } catch (e: NotFound | Denied) {
-      return
-    }
-  }
 }

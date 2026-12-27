@@ -3,6 +3,7 @@ type Point = { x: float, y: float, serial: int }
 const CLEARED = 56
 const BAR = 64
 const SIZE = BAR + 8
+const STOPS = 256
 let publisher: View | null = null
 
 door function kernel(name: string): int uses shell fails system.Missing {
@@ -37,7 +38,7 @@ door function unix(path: string, mac: bool): int uses shell fails system.Missing
 function open(path: string, writing: bool): View | null uses files, shell {
   const os = files.system()
   if (writing) {
-    files.remove(path) catch {}
+    forget(path)
     files.writeNew(path, "\0".repeat(SIZE), 0o600) catch { return null }
   } else {
     const bytes = files.read(path) catch { return null }
@@ -72,20 +73,25 @@ door function publish(view: View | null): View | null {
   return old
 }
 
-function start(path: string) uses files, shell {
-  close(publish(open(path, true)))
+function start(path: string, joined: bool = false) uses files, shell {
+  close(publish((joined ? open(path, false) : null) ?? open(path, true)))
+  stopHeard()
 }
 
-function stop(path: string) uses files, shell {
-  const view = publish(null)
-  close(view)
-  if (view == null) {
-    return
-  }
+function forget(path: string) uses files {
   files.remove(path) catch {}
 }
 
-door function point(x: float, y: float): int uses shell, clock {
+function stop(path: string, last: bool = true) uses files, shell {
+  const view = publish(null)
+  close(view)
+  if (view == null || !last) {
+    return
+  }
+  forget(path)
+}
+
+door function placed(x: float, y: float): int uses shell, clock {
   const writer = publisher
   if (writer == null) { return 0 }
   const base = writer.address
@@ -96,6 +102,21 @@ door function point(x: float, y: float): int uses shell, clock {
   system.setReal(slot + 8, 8, y)
   system.setWord(slot + 16, 8, serial)
   system.setWord(base, 1, next)
+  return serial
+}
+
+door function barOf(view: View): int uses shell {
+  return system.word(view.address + BAR, 8)
+}
+
+door function barHere(): int uses shell {
+  const view = publisher
+  return view == null ? 0 : barOf(view)
+}
+
+function point(x: float, y: float): int uses files, shell, clock {
+  const serial = placed(x, y)
+  pilotBell.ring(barHere())
   return serial
 }
 
@@ -121,6 +142,7 @@ door function read(view: View, seen: int): Point | null uses shell, clock {
 }
 
 let control: View | null = null
+let heard = 0
 
 door function watch(view: View | null) {
   control = view
@@ -131,12 +153,17 @@ door function requestStop() uses shell {
   if (view == null) {
     return
   }
-  system.setWord(view.address + 1, 1, 1)
+  system.setWord(view.address + 1, 1, (system.word(view.address + 1, 1) + 1) % STOPS)
 }
 
 door function stopRequested(): bool uses shell {
   const view = publisher
-  return view != null && system.word(view.address + 1, 1) != 0
+  return view != null && system.word(view.address + 1, 1) != heard
+}
+
+door function stopHeard() uses shell {
+  const view = publisher
+  heard = view == null ? 0 : system.word(view.address + 1, 1)
 }
 
 
@@ -154,11 +181,16 @@ door function stands(view: View): bool uses shell {
 }
 
 door function standing(view: View): int uses shell {
-  return stands(view) ? system.word(view.address + BAR, 8) : 0
+  return stands(view) ? barOf(view) : 0
 }
 
-door function camera(view: View, active: bool) uses shell {
+door function films(view: View, active: bool) uses shell {
   system.setWord(view.address + 3, 1, active ? 1 : 0)
+}
+
+function camera(view: View, active: bool) uses files, shell {
+  films(view, active)
+  pilotBell.ring(barOf(view))
 }
 
 door function barUp(): bool uses shell {
@@ -179,13 +211,13 @@ door function visible(view: View): bool uses shell {
 }
 
 function waitForClear(serial: int, timeout: int) uses shell, clock {
-  const end = clock.now() + timeout
-  while (serial != 0 && !clearedFor(serial) && clock.now() < end) {
+  const end = clock.awake() + timeout
+  while (serial != 0 && !clearedFor(serial) && clock.awake() < end) {
     clock.sleep(1)
   }
 }
 
-function waitForFrame(view: View, timeout: int): bool uses shell, clock {
+function waitForFrame(view: View, timeout: int): bool uses files, shell, clock {
   camera(view, true)
   const end = clock.awake() + timeout
   while (visible(view)) {

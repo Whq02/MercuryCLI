@@ -4,17 +4,12 @@ type PullFile = { path: string, size: int | null }
 
 type PullList = { revision: string, files: PullFile[] }
 
-type PullLine = { id: int, until: int, heard: int, nap: int }
+type PullLine = { id: int, until: int, wait: brokenLine.Wait }
 
 const PART_SUFFIX = ".incomplete"
 const PART_REVISION = 12
-const PULL_REQUEST_DEADLINE_MS = 1800000
 const PULL_PROGRESS_MS = 1000
 const PULL_DEADLINE_MS = 12 * 3600000
-const PULL_PATIENCE_MS = 300000
-const PULL_NAP_MS = 1000
-const PULL_LONGEST_NAP_MS = 30000
-const PULL_GLANCE_MS = 100
 const PULL_UNSIZED_BYTES = 0x1000000000000
 const PULL_STOPPED = "The pull was stopped."
 const PULL_LINE_WORDS = "Hugging Face is unreachable"
@@ -57,7 +52,7 @@ function bankDownloadPlan(recipe: recipes.HostRecipe): DownloadPlan uses files, 
   const weight = recipe.weightFile
   if (weight != null) {
     const dir = paths.dirname("posix", weight)
-    return { include: [dir == "." ? "*.gguf" : `${dir}/*`] }
+    return { include: [dir == "." ? "*.gguf" : `${glob.literal(dir)}/*`] }
   }
   return { include: [] }
 }
@@ -115,21 +110,6 @@ function pullList(recipe: recipes.HostRecipe, plan: DownloadPlan, token: string 
   return { revision: plan.revision ?? tree.revision ?? "main", files: listed.map(file => ({ path: file.path, size: file.size })) }
 }
 
-function nativePath(path: string): string uses files {
-  return files.system() == "windows" ? path.split("/").join("\\") : path
-}
-
-function sizeOf(path: string): int | null uses files {
-  const stat = files.lstat(path) catch {
-    return null
-  }
-  return stat.kind == "file" ? stat.size : null
-}
-
-function redacted(words: string, token: string | null): string {
-  return token == null || token == "" ? words : words.split(token).join("[redacted]")
-}
-
 function partOf(target: string, revision: string): string {
   return `${target}.${revision.slice(0, PART_REVISION)}${PART_SUFFIX}`
 }
@@ -137,8 +117,8 @@ function partOf(target: string, revision: string): string {
 function heldBytes(list: PullList, path: string): int uses files {
   let bytes = 0
   for (const file of list.files) {
-    const target = paths.join(filesPath.style(), path, nativePath(file.path))
-    bytes += sizeOf(target) ?? sizeOf(partOf(target, list.revision)) ?? 0
+    const target = paths.join(filesPath.style(), path, filesPath.native(file.path))
+    bytes += quietly.fileSize(target) ?? quietly.fileSize(partOf(target, list.revision)) ?? 0
   }
   return bytes
 }
@@ -181,24 +161,20 @@ function watchProgress(id: int, list: PullList, path: string, want: string, prog
 
 function dropped(mut line: PullLine, grew: bool, stopped: () => bool) uses clock fails hostStore.HostFailed {
   if (grew) {
-    line = { ...line, heard: clock.now(), nap: PULL_NAP_MS }
+    brokenLine.heard(line.wait)
     return
   }
-  if (line.heard == 0 || clock.now() - line.heard >= PULL_PATIENCE_MS) {
+  if (brokenLine.over(line.wait)) {
     fail hostStore.HostFailed { message: PULL_LINE_WORDS }
   }
   lineSeen(line.id, false)
-  const until = clock.now() + line.nap
-  while (!stopped() && clock.now() < until) {
-    clock.sleep(PULL_GLANCE_MS)
-  }
-  line.nap = min(line.nap * 2, PULL_LONGEST_NAP_MS)
+  brokenLine.rest(line.wait, stopped)
 }
 
-function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, path: string, token: string | null, stopped: () => bool, mut line: PullLine, mut placed: string[]) uses files, shell, network, clock fails hostStore.HostFailed {
-  const target = paths.join(filesPath.style(), path, nativePath(file.path))
+function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, path: string, token: (() => string | null uses files, shell, network, clock, random, screen, secrets), stopped: () => bool, mut line: PullLine, mut placed: string[]) uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
+  const target = paths.join(filesPath.style(), path, filesPath.native(file.path))
   const size = file.size
-  if (size != null && sizeOf(target) == size) {
+  if (size != null && quietly.fileSize(target) == size) {
     return
   }
   const part = partOf(target, revision)
@@ -207,10 +183,6 @@ function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, 
     folders.make(paths.dirname(filesPath.style(), part))
   } catch (e: files.NotFound | files.Denied) {
     fail hostStore.HostFailed { message: `${e.path} could not be made` }
-  }
-  let headers: Map<string, string> = new Map()
-  if (token != null && token != "") {
-    headers.set("Authorization", `Bearer ${token}`)
   }
   const url = ggufHeader.hubFileUrl(hfRecipes.huggingFaceHubBase() ?? "https://huggingface.co", recipe.model, revision, file.path)
   while (true) {
@@ -221,23 +193,25 @@ function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, 
     if (left <= 0) {
       fail hostStore.HostFailed { message: "The download timed out." }
     }
-    const have = sizeOf(part) ?? 0
+    const have = quietly.fileSize(part) ?? 0
+    const key = token()
+    let headers: Map<string, string> = new Map()
+    if (key != null && key != "") {
+      headers.set("Authorization", `Bearer ${key}`)
+    }
     let done: network.Downloaded | null = null
     try {
-      done = network.resume({ method: "GET", url, headers }, part, min(left, PULL_REQUEST_DEADLINE_MS), size ?? PULL_UNSIZED_BYTES, stopped, "deferred")
+      done = network.resume({ method: "GET", url, headers, wholeMs: left }, part, size ?? PULL_UNSIZED_BYTES, stopped, "deferred")
     } catch (e: network.Unreachable | network.TimedOut | network.Closed) {
       if (!stopped()) {
-        dropped(line, (sizeOf(part) ?? 0) > have, stopped)
+        dropped(line, (quietly.fileSize(part) ?? 0) > have, stopped)
       }
       continue
     } catch (e) {
-      fail hostStore.HostFailed { message: redacted(`${file.path}: ${e}`, token) }
-    }
-    if (done == null) {
-      fail hostStore.HostFailed { message: `${file.path}: the download did not start` }
+      fail hostStore.HostFailed { message: strings.redacted(`${file.path}: ${e}`, key) }
     }
     if (done.status == 401 || done.status == 403) {
-      fail hostStore.HostFailed { message: `${file.path}: Hugging Face answered HTTP ${done.status}${token == null ? ": this repository needs a Hugging Face sign-in" : ": the Hugging Face token cannot read this repository"}` }
+      fail hostStore.HostFailed { message: `${file.path}: Hugging Face answered HTTP ${done.status}${key == null ? ": this repository needs a Hugging Face sign-in" : ": the Hugging Face token cannot read this repository"}` }
     }
     if (done.status != 200 && done.status != 206 && done.status != 416) {
       fail hostStore.HostFailed { message: `${file.path}: Hugging Face answered HTTP ${done.status}` }
@@ -257,17 +231,17 @@ function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, 
     fail hostStore.HostFailed { message: `${file.path} could not be put in place: ${e.path}` }
   }
   placed.push(target)
-  line.heard = clock.now()
+  brokenLine.heard(line.wait)
 }
 
-function pullIntoBank(recipe: recipes.HostRecipe, folder: string, token: string | null, progress: hostBank.BankProgress, stopped: () => bool): hostBank.BankReceipt uses files, shell, network, clock, random fails hostStore.HostFailed {
+function pullIntoBank(recipe: recipes.HostRecipe, folder: string, token: (() => string | null uses files, shell, network, clock, random, screen, secrets), progress: hostBank.BankProgress, stopped: () => bool): hostBank.BankReceipt uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
   const path = hostBank.bankModelPath(folder, recipe)
   try {
     folders.make(path)
   } catch (e: files.NotFound | files.Denied) {
     fail hostStore.HostFailed { message: `${e.path} could not be made` }
   }
-  const list = pullList(recipe, bankDownloadPlan(recipe), token)
+  const list = pullList(recipe, bankDownloadPlan(recipe), token())
   let bytes = 0
   for (const file of list.files) {
     bytes += file.size ?? 0
@@ -275,7 +249,7 @@ function pullIntoBank(recipe: recipes.HostRecipe, folder: string, token: string 
   const want = hostBank.bytesWords(bytes > 0 ? bytes : Math.trunc(recipe.weightsGb * 1000000000))
   let placed: string[] = []
   const id = pullBegan()
-  let line: PullLine = { id, until: clock.now() + PULL_DEADLINE_MS, heard: 0, nap: PULL_NAP_MS }
+  let line: PullLine = { id, until: clock.now() + PULL_DEADLINE_MS, wait: brokenLine.wait() }
   const watcher = spawn watchProgress(id, list, path, want, progress)
   try {
     for (const file of list.files) {
@@ -286,7 +260,7 @@ function pullIntoBank(recipe: recipes.HostRecipe, folder: string, token: string 
     await watcher
     const held = heldBytes(list, path)
     const kept = held > 0 ? `${itemGap.GAP}${hostBank.bytesWords(held)} of ${want} stays here, and the next pull goes on from there` : ""
-    fail hostStore.HostFailed { message: `${redacted(e.message, token)}${kept}` }
+    fail hostStore.HostFailed { message: `${strings.redacted(e.message, token())}${kept}` }
   }
   pullEnded(id)
   await watcher

@@ -1,5 +1,13 @@
-function pressRefused(key: string, keys: string[]): resultText.Pair {
-  return resultText.format(browserActionResultWords.PRESS_REFUSED, [["key", key], ["keys", keys.join(", ")]])
+function pressUnknown(key: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.PRESS_UNKNOWN, [["key", key]])
+}
+
+function pressClipboard(keys: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.PRESS_CLIPBOARD, [["keys", keys]])
+}
+
+function pressText(keys: string, desc: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.PRESS_TEXT, [["keys", keys], ["desc", desc]])
 }
 
 function notClickable(op: string): resultText.Pair {
@@ -18,6 +26,28 @@ function goneMidOp(op: string): resultText.Pair {
   return resultText.format(browserActionResultWords.GONE_MID_OP, [["op", op]])
 }
 
+function goneComesBack(op: string, tab: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.GONE_COMES_BACK, [["op", op], ["tab", tab]])
+}
+
+function woken(tab: string, asleep: sessionShapes.Resting, where: string, back: restingTabs.Returned): resultText.Pair {
+  let fields: resultText.Pair[] = back.whole ? [] : [browserActionResultWords.FIELDS_NEW]
+  if (back.back > 0) {
+    fields.push(resultText.format(browserActionResultWords.FIELDS_BACK, [["count", `${back.back}`]]))
+  }
+  if (back.lost > 0) {
+    fields.push(resultText.format(browserActionResultWords.FIELDS_LOST, [["count", `${back.lost}`]]))
+  }
+  if (asleep.bare) {
+    fields.push(browserActionResultWords.HEADERS_GONE)
+  }
+  return webResultText.compose(browserActionResultWords.WOKEN, [["tab", webResultText.raw(tab)], ["reason", webResultText.raw(asleep.reason)], ["where", webResultText.raw(where)], ["fields", webResultText.join(fields, "")]])
+}
+
+function wakeFailed(op: string, tab: string, asleep: sessionShapes.Resting, why: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.WAKE_FAILED, [["op", webResultText.raw(op)], ["tab", webResultText.raw(tab)], ["reason", webResultText.raw(asleep.reason)], ["url", webResultText.raw(asleep.url)], ["why", why]])
+}
+
 function interrupted(op: string): resultText.Pair {
   return resultText.format(browserActionResultWords.INTERRUPTED, [["op", op]])
 }
@@ -28,6 +58,25 @@ function opFailed(op: string, message: resultText.Pair): resultText.Pair {
 
 function refusedBy(op: string, reason: string): resultText.Pair {
   return resultText.format(browserActionResultWords.REFUSED_BY, [["op", op], ["reason", reason]])
+}
+
+function news(fresh: changes.Said, order: changes.Said, gone: changes.Said, still: bool): resultText.Pair {
+  let parts: resultText.Pair[] = []
+  for (const [said, template] of [[fresh, browserActionResultWords.NEW_ROWS], [order, browserActionResultWords.ORDER_ROWS]]) {
+    if (said.rows.length > 0) {
+      parts.push(resultText.format(template, [["rows", said.rows.join("\n")]]))
+    }
+    if (said.more > 0) {
+      parts.push(resultText.format(browserActionResultWords.MORE_ROWS, [["count", `${said.more}`]]))
+    }
+  }
+  if (gone.rows.length > 0) {
+    parts.push(resultText.format(browserActionResultWords.GONE_ROWS, [["rows", gone.rows.join(", ")], ["more", gone.more > 0 ? ` (+${gone.more})` : ""]]))
+  }
+  if (parts.length == 0 && still) {
+    parts.push(browserActionResultWords.SAME_ROWS)
+  }
+  return webResultText.join(parts, "")
 }
 
 function note(text: resultText.Pair): resultText.Pair {
@@ -234,8 +283,16 @@ function noElement(selector: string, deadline: int, absentNote: string, where: r
   return webResultText.compose(browserActionResultWords.NO_ELEMENT, [["selector", webResultText.raw(selector)], ["deadline", webResultText.raw(`${deadline}`)], ["absentNote", webResultText.raw(absentNote)], ["where", where], ["layer", layer]])
 }
 
-function noElementPlain(selector: string, deadline: int): resultText.Pair {
-  return resultText.format(browserActionResultWords.NO_ELEMENT_PLAIN, [["selector", selector], ["deadline", `${deadline}`]])
+function changedMidOp(op: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.CHANGED_MID_OP, [["op", op]])
+}
+
+function nodeGone(selector: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.NODE_GONE, [["selector", selector]])
+}
+
+function firstOfMany(count: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.FIRST_OF_MANY, [["count", `${count}`]])
 }
 
 function linkIs(words: resultText.Pair): resultText.Pair {
@@ -338,12 +395,52 @@ function selected(selector: string, via: string, chosen: string, where: string):
   return resultText.format(browserActionResultWords.SELECTED, [["selector", selector], ["via", via], ["chosen", chosen], ["where", where]])
 }
 
+function selectNavigated(selector: string, via: string, chosen: string, where: string, from: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SELECT_NAVIGATED, [["selector", selector], ["via", via], ["chosen", chosen], ["where", where], ["from", from]])
+}
+
 function pressed(keys: string, where: string): resultText.Pair {
   return resultText.format(browserActionResultWords.PRESSED, [["keys", keys], ["where", where]])
 }
 
 function pressNavigated(keys: string, where: string, from: string): resultText.Pair {
   return resultText.format(browserActionResultWords.PRESS_NAVIGATED, [["keys", keys], ["where", where], ["from", from]])
+}
+
+function dragDone(from: string, to: string, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.DRAGGED, [["from", from], ["to", to], ["where", where]])
+}
+
+function dragRefused(selector: string, refusal: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.DRAG_REFUSED, [["selector", webResultText.raw(selector)], ["refusal", refusal]])
+}
+
+function dragOutside(x: float, y: float): resultText.Pair {
+  return resultText.format(browserActionResultWords.DRAG_OUTSIDE, [["x", `${x}`], ["y", `${y}`]])
+}
+
+function scriptValue(where: string, length: int, value: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SCRIPT_VALUE, [["where", where], ["length", `${length}`], ["value", value]])
+}
+
+function scriptCut(where: string, length: int, cap: int, value: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SCRIPT_CUT, [["where", where], ["length", `${length}`], ["cap", `${cap}`], ["value", value]])
+}
+
+function scriptThrew(where: string, message: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SCRIPT_THREW, [["where", where], ["message", message]])
+}
+
+function scriptLate(where: string, deadline: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.SCRIPT_LATE, [["where", where], ["deadline", `${deadline}`]])
+}
+
+function scriptStuck(where: string, deadline: int): resultText.Pair {
+  return resultText.format(browserActionResultWords.SCRIPT_STUCK, [["where", where], ["deadline", `${deadline}`]])
+}
+
+function scriptLeft(where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SCRIPT_LEFT, [["where", where]])
 }
 
 function hovered(selector: string, where: string): resultText.Pair {
@@ -384,6 +481,14 @@ function fileInput(desc: string): resultText.Pair {
 
 function buttonInput(desc: string, kind: string): resultText.Pair {
   return resultText.format(browserActionResultWords.BUTTON_INPUT, [["desc", desc], ["kind", kind]])
+}
+
+function leftDialog(dialog: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.LEFT_DIALOG, [["dialog", dialog]])
+}
+
+function oneLine(desc: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.ONE_LINE, [["desc", desc]])
 }
 
 function notTextInput(desc: string, kind: string): resultText.Pair {
@@ -514,6 +619,10 @@ function lateDownload(fresh: bool, words: resultText.Pair): resultText.Pair {
   return webResultText.compose(template, [["words", words]])
 }
 
+function onItsWay(pending: string): resultText.Pair {
+  return note(resultText.format(browserActionResultWords.ON_ITS_WAY, [["pending", pending]]))
+}
+
 function navigating(pending: string, deadline: int, waitFor: bool, url: string): resultText.Pair {
   const template = waitFor ? browserActionResultWords.NAVIGATING_WAIT : browserActionResultWords.NAVIGATING_REPEAT
   return resultText.format(template, [["pending", pending], ["deadline", `${deadline}`], ["url", url]])
@@ -627,8 +736,24 @@ function viewportAnswer(viewport: string, where: string, reloaded: bool): result
   return resultText.format(template, [["viewport", viewport], ["where", where]])
 }
 
+function movedOn(where: string, from: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.MOVED_ON, [["where", where], ["from", from]])
+}
+
 function typed(chars: int, desc: string, enter: bool, valueLength: int, where: string): resultText.Pair {
   return resultText.format(browserActionResultWords.TYPED, [["chars", `${chars}`], ["desc", desc], ["plus", enter ? " + Enter" : ""], ["length", valueLength < 0 ? "" : ` (value now ${valueLength} chars)`], ["where", where]])
+}
+
+function scrolledIn(what: string, dy: float, top: int, most: int, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.SCROLLED_IN, [["what", what], ["dy", `${Math.round(dy)}`], ["top", `${top}`], ["most", `${most}`], ["where", where]])
+}
+
+function fieldSet(desc: string, value: string, enter: bool, where: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.FIELD_SET, [["desc", desc], ["value", json.stringify(value)], ["plus", enter ? " + Enter" : ""], ["where", where]])
+}
+
+function fieldKept(desc: string, kind: string, form: string, given: string, value: string): resultText.Pair {
+  return resultText.format(browserActionResultWords.FIELD_KEPT, [["desc", desc], ["kind", kind], ["form", form], ["given", json.stringify(given)], ["value", json.stringify(value)]])
 }
 
 function attachedTabs(endpoint: string, product: string, count: int): resultText.Pair {

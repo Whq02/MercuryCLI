@@ -24,5 +24,5 @@ function resolved(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resou
   for (const key of ["goal", "policy", "outcome"]) {
     structured.set(key, wirecore.at(whole, key))
   }
-  return { state: "ok", resource: { ref: "mercury://mission/current", kind: "mission", title: `mission ${view.missionId}`, summary: row == null ? "mission view" : row.line, mutable: true, version: view.missionId, structured: entryCodec.value(structured), text: detail.join("\n"), children: [{ ref: "mercury://mission/current?child=record", title: "record", summary: "the full typed MissionView (JSON)" }] }, note: "" }
+  return { state: "ok", resource: { ref: "mercury://mission/current", kind: "mission", title: `mission ${view.missionId}`, summary: row == null ? "mission view" : row.line, mutable: true, version: view.missionId, structured: jsonvalue.map(structured), text: detail.join("\n"), children: [{ ref: "mercury://mission/current?child=record", title: "record", summary: "the full typed MissionView (JSON)" }] }, note: "" }
 }

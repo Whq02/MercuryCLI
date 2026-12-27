@@ -12,13 +12,29 @@ const BOARD_FILES_CAP: resultText.Pair = { today: "A post holds at most 32 files
 
 const BOARD_FILES_RELATIVE: resultText.Pair = { today: "Files must be exact paths relative to the task repository.", text: "Give exact file paths relative to the task repository." }
 
-const BOARD_CORRECTION_NAMES: resultText.Pair = { today: "A correction names its earlier post with corrects.", text: "For a correction, set corrects to the earlier post." }
-
 const BOARD_NOT_IN_WAVE: resultText.Pair = { today: "The earlier post is not in this wave.", text: "This wave does not include the earlier post." }
 
-const BOARD_ANSWER_NAMES: resultText.Pair = { today: "An answer names an ask or your own earlier post with replyTo.", text: "For an answer, set replyTo to a question or your own earlier post." }
+const BOARD_NO_POST: resultText.Pair = { today: "This board has no post #{number}. The last post is #{last}.", text: "This board has no post #{number}. The last post is #{last}." }
 
-const BOARD_REPLY_THREAD: resultText.Pair = { today: "The reply belongs to the earlier post’s thread.", text: "Use the thread of the earlier post for the reply." }
+const BOARD_POSTED: resultText.Pair = { today: "", text: "Post #{number} is on the board." }
+
+const BOARD_POSTED_BEFORE: resultText.Pair = { today: "", text: "Post #{number} was on the board before." }
+
+const BOARD_ACTIVE: resultText.Pair = { today: "", text: "Active recipients: {names}." }
+
+const BOARD_INTERRUPTED = "Interrupted: {names}."
+
+const BOARD_UNKNOWN: resultText.Pair = { today: "", text: "No seat has this name: {names}." }
+
+const BOARD_NOTHING_NEW: resultText.Pair = { today: "", text: "No new posts after #{count}." }
+
+const BOARD_NO_MATCH = "No post agrees with the read filter."
+
+const BOARD_SKIPPED: resultText.Pair = { today: "", text: "Posts that you saw before: {count}. To read them again, use since: 0 or since: <number>." }
+
+const BOARD_PAGE_CUT = "[\u{2026}] shows where a long post is cut. To read a full post, use since: <number - 1> and snapshot: <number>."
+
+const BOARD_PAGE_EARLIER = "Earlier posts that are not here: {count}. To read them, use since: {since} and snapshot: {snapshot}."
 
 const BOARD_TEAM_LABEL: resultText.Pair = { today: "Use a team label of letters, numbers, dots, dashes or underscores; all and general are reserved.", text: "Use letters, numbers, dots, dashes or underscores for the team label. Do not use all or general." }
 
@@ -46,15 +62,11 @@ const BOARD_CAPTAIN_NEEDS_SEAT: resultText.Pair = { today: "swarm_captain needs 
 
 const BOARD_TEAM_NEEDS_SEAT: resultText.Pair = { today: "swarm_team needs seat and team.", text: "Give seat and team for swarm_team." }
 
-const BOARD_POST_NEEDS: resultText.Pair = { today: "A post needs kind and text.", text: "Give kind and text for a post." }
-
 const BOARD_PAYLOADS_ON_POST: resultText.Pair = { today: "payloads travel on op: \"post\"; remove payloads from this call.", text: "Use payloads only with op: \"post\". Remove payloads from this call." }
 
 const BOARD_URGENT_LEAD_ONLY: resultText.Pair = { today: "Only the lead interrupts a seat; post without urgent and it reads this at its next boundary.", text: "Only the lead can interrupt a seat. Post without urgent. The seat reads the post at its next boundary." }
 
-const BOARD_URGENT_NAMED: resultText.Pair = { today: "An urgent post names each seat it cuts; @all and a team label are refused, so one post cannot cut a whole crew.", text: "Name each seat to interrupt. An urgent post cannot use @all or a team label to interrupt a whole crew." }
-
-const BOARD_REREAD: resultText.Pair = { today: "Use since: 0 or since: <seq> to re-read deliberately.", text: "To read again, use since: 0 or since: <seq>." }
+const BOARD_URGENT_NAMED: resultText.Pair = { today: "An urgent post starts with the name of each seat it cuts, or has it in to; @all and a team label are refused, so one post cannot cut a whole crew.", text: "Start the post with the name of each seat to interrupt, or give the names in `to`. An urgent post cannot use @all or a team label to interrupt a whole crew." }
 
 const BOARD_LAUNCH_HINT: resultText.Pair = { today: "Launch swarm seats with the Crewmate tool; ToolSearch select:Crewmate loads it. Posting here does not launch agents.", text: "Use Crewmate to launch swarm seats. ToolSearch select:Crewmate loads it. Board posts do not launch agents." }
 
@@ -62,7 +74,15 @@ const BOARD_LEAD_LAUNCHES: resultText.Pair = { today: "The lead launches seats."
 
 const BOARD_BAD_INPUT: resultText.Pair = { today: "pass one JSON object with the fields CrewBoard lists", text: "Pass one JSON object with the listed CrewBoard fields." }
 
-const BOARD_NOBODY_ACTS: resultText.Pair = { today: "Nobody will act on this post: no addressed seat is running and no wake is queued. A parked seat resumes only when the post names it (@name) or its declared wait matches; @all alone wakes nobody. ResumeCrewmate restarts a finished or stopped seat.", text: "No seat will act. No recipient runs. No seat is in the queue to wake. A parked seat wakes only for @name or a match to its declared condition. @all alone wakes none. ResumeCrewmate restarts a finished or stopped seat." }
+const BOARD_NOBODY_ACTS: resultText.Pair = { today: "Nobody will act on this post: no addressed seat is running and no wake is queued. A parked seat resumes only when its declared wait matches or a post is for it: the post starts with @name, has the name in to or answers its question; @all alone wakes nobody. ResumeCrewmate restarts a finished or stopped seat.", text: "No recipient runs, and no seat is in the queue to wake. A parked seat wakes when its declared condition occurs, or for a post to it. That post starts with @name, has the name in `to`, or answers its question. @all alone wakes none. ResumeCrewmate restarts a finished or stopped seat." }
+
+const WAKES: resultText.Pair = { today: "This post starts a turn, and a turn sends the seat's whole chat: {names}.", text: "This post starts a turn. Each turn sends the full chat of the seat: {names}." }
+
+const NAMED_INSIDE: resultText.Pair = { today: "A name inside the text does not wake a seat that has ended: {names}. It gets this post with its next turn; to wake it, start a post with @{name}.", text: "A name inside the text does not wake an ended seat: {names}. The seat gets this post with its next turn. To wake it, start a post with @{name}." }
+
+const WAIT_MET: resultText.Pair = { today: "Post {seq} from {name} already matches this wait, and you get it now. To wait for a later post, declare the wait again.", text: "Post #{seq} from {name} already matches this condition. You get that post now. To wait for a later post, declare the condition again." }
+
+const WAIT_ENDED: resultText.Pair = { today: "{seat} has ended and posts again only in a new turn; to wake it, start a post with @{name}.", text: "Ended seat: {seat}. It posts again only in a new turn. To wake it, start a post with @{name}." }
 
 const URGENT_PAUSED: resultText.Pair = { today: "The operator has paused it, and an urgent post does not lift a pause; it reads this post at its next boundary once the operator lets it go.", text: "The operator paused this seat. An urgent post cannot end the pause. The seat reads this at the next boundary after the operator ends the pause." }
 
@@ -76,17 +96,13 @@ const CLOUD_NO_CAPTAIN: resultText.Pair = { today: "A cloud seat cannot be appoi
 
 const CLOUD_POSTS_THROUGH_DOOR: resultText.Pair = { today: "A cloud seat must post through its cloud door.", text: "A cloud seat must use its cloud door to post." }
 
-const CREWMATE_LAUNCHED_BACKGROUND: resultText.Pair = { today: "Crewmate launched in the background.", text: "The crewmate started in the background." }
+const CREWMATE_LAUNCHED_BACKGROUND: resultText.Pair = { today: "Crewmate launched in the background.", text: "It started in the background." }
 
 const RESUMED_WAITS_TURN: resultText.Pair = { today: " It waits its turn: {atWork} of {most} are at work ({door}) and {inLine} wait.", text: "\n\nThe crewmate waits for its turn. Active crewmates: {atWork} of {most} ({door}). Crewmates that wait: {inLine}." }
 
-const CREWMATE_WAITS_TURN: resultText.Pair = { today: "Crewmate launched in the background; it waits its turn: {atWork} of {most} are at work ({door}) and {inLine} wait.", text: "The crewmate waits for its turn in the background. Active crewmates: {atWork} of {most} ({door}). Crewmates that wait: {inLine}." }
+const CREWMATE_WAITS_TURN: resultText.Pair = { today: "Crewmate launched in the background; it waits its turn: {atWork} of {most} are at work ({door}) and {inLine} wait.", text: "It waits for its turn in the background. Active crewmates: {atWork} of {most} ({door}). Crewmates that wait: {inLine}." }
 
-const CREWMATE_WORKING_BACKGROUND: resultText.Pair = { today: "The crewmate is working in the background — you will be notified automatically when it completes.", text: "The crewmate runs in the background. You get an automatic notice when it finishes." }
-
-const CREWMATE_DO_NOT_REPEAT: resultText.Pair = { today: "Do not repeat the launched crewmate's work: keep off the same files and subject matter — either pick up something disjoint or give the user a one-line note about the launch and stop.", text: "Do not repeat its work or use the same files or subject. Do separate work. Or tell the user about the launch in one line. Then stop." }
-
-const CREWMATE_NOTE_AND_STOP: resultText.Pair = { today: "Give the user a one-line note about the launch and stop — emit nothing further; the results will arrive in a later message.", text: "Tell the user about the launch in one line. Stop there. A later message gives the results." }
+const CREWMATE_WORKING_BACKGROUND: resultText.Pair = { today: "The crewmate is working in the background — you will be notified automatically when it completes.", text: "You get a notice when it finishes. Until then do separate work, or stop." }
 
 const CREWMATE_PARTIAL_WORK: resultText.Pair = { today: "Output above was captured before the failure as partial work and must not be read as a conclusion; its work is kept on the crewmate's transcript.", text: "The output above is partial work before the failure, not a conclusion. The transcript keeps this work." }
 
@@ -114,7 +130,7 @@ const RESUME_MAIN: resultText.Pair = { today: "Cannot resume \"main\": the main 
 
 const RESUME_LEAD_ONLY_OVERRIDES: resultText.Pair = { today: "Only the lead can interrupt a seat or change its model or effort. Ask the lead on its next active turn.", text: "Only the lead can interrupt a seat or change its model or effort. Ask on the next active lead turn." }
 
-const RESUME_LEAD_ONLY: resultText.Pair = { today: "Only the lead resumes a seat with ResumeCrewmate. A CrewBoard post that names a finished seat gives it a turn; a seat that was stopped or paused waits for the lead, so ask the lead on its next active turn.", text: "Only the lead can use ResumeCrewmate to resume a seat. A CrewBoard post that names a finished seat gives it a turn. Stopped or paused seats wait for the lead. Ask the lead on its next active turn." }
+const RESUME_LEAD_ONLY: resultText.Pair = { today: "Only the lead resumes a seat with ResumeCrewmate. A CrewBoard post that starts with the name of a finished seat gives it a turn; a seat that was stopped or paused waits for the lead, so ask the lead on its next active turn.", text: "Only the lead can use ResumeCrewmate to resume a seat. A CrewBoard post that starts with the name of a finished seat gives it a turn. Stopped or paused seats wait for the lead. Ask the lead on its next active turn." }
 
 const PAUSE_IN_FORCE: resultText.Pair = { today: "The operator pause is still in force.", text: "The operator pause continues." }
 
@@ -128,11 +144,9 @@ const REPLACE_CAPTAIN: resultText.Pair = { today: "Name a replacement captain fo
 
 const SEAT_RUNNING: resultText.Pair = { today: "A seat named {name} is running on this board; stop it, or launch this one under another name.", text: "Seat {name} runs on this board. Stop it or use a different name for this launch." }
 
-const OUTPUT: resultText.Pair = { today: "Output file: {path} (progress may be inspected with the read tool or a shell tail ONLY when the user asks).", text: "Output file: {path}. Check progress with the read tool or a shell tail only if the user asks." }
-
 const FAILED: resultText.Pair = { today: "Crewmate execution failed: {error}", text: "Crewmate failed: {error}" }
 
-const ENGINE: resultText.Pair = { today: "engine: {provider} ({model}) via the native in-process transport", text: "engine: {provider} ({model}), native in-process transport" }
+const ENGINE: resultText.Pair = { today: "engine: {provider} ({model}) via the native in-process transport", text: "Model: {model} ({provider})" }
 
 
 const CWD_ABSOLUTE: resultText.Pair = { today: "cwd must be an absolute directory: {spelling} (the session folder is {session})", text: "Use an absolute directory for cwd: {spelling}. Session folder: {session}" }
@@ -171,15 +185,17 @@ const HELD_MANY: resultText.Pair = { today: "{names} are named but cannot be wok
 
 const OVERRIDES_MANY: resultText.Pair = { today: " Its {list} were not applied: a running crewmate keeps its model and effort; name them again on ResumeCrewmate once it has finished.", text: " Did not apply {list}. The model and effort stay the same while the crewmate runs. Give them again to ResumeCrewmate after it finishes." }
 
-const CONTINUE_ID: resultText.Pair = { today: "agentId: {agentId} (internal — do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id.", text: "agentId: {agentId} (internal). Do not tell the user this id. To continue, send ResumeCrewmate to this id." }
+const CONTINUE_ID: resultText.Pair = { today: "agentId: {agentId} (internal — do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id.", text: "agentId for ResumeCrewmate, not for the user: {agentId}" }
 
-const CONTINUE_NAME: resultText.Pair = { today: "agentId: {agentId} (internal — do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id or to its name \"{name}\".", text: "agentId: {agentId} (internal). Do not tell the user this id. To continue, send ResumeCrewmate to this id or to its name \"{name}\"." }
+const CONTINUE_NAME: resultText.Pair = { today: "agentId: {agentId} (internal — do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id or to its name \"{name}\".", text: "agentId for ResumeCrewmate, not for the user: {agentId}. Its name: \"{name}\"" }
 
 const INTERRUPTED: resultText.Pair = { today: "The foreground request was not kept: the turn it ran in was interrupted, so the crewmate was handed to the background to finish on its own.", text: "The foreground turn was interrupted. The crewmate now finishes on its own in the background." }
 
 const BACKGROUND: resultText.Pair = { today: "The foreground request was not kept: the crewmate was moved to the background (ctrl+b, or it ran past the foreground threshold).", text: "The crewmate moved from the foreground to the background after `ctrl+b` or the foreground time limit." }
 
 const QUEUED: resultText.Pair = { today: "The foreground request was not kept: the operator sent a message while the crewmate held the turn, so the crewmate was handed to the background to finish on its own and the message follows in this turn.", text: "The operator sent a message during the foreground turn. The crewmate now finishes on its own in the background. The message follows in this turn." }
+
+const ASKED: resultText.Pair = { today: "The foreground request was not kept: a crewmate needs your answer, so the crewmate was handed to the background to finish on its own and the message follows in this turn.", text: "A crewmate needs your answer. This crewmate now finishes on its own in the background. The message follows in this turn." }
 
 const ALWAYS: resultText.Pair = { today: "The foreground request was not kept: this crewmate type always runs in the background.", text: "The foreground request did not apply. This crewmate type always runs in the background." }
 
@@ -209,13 +225,29 @@ const NOT_WRITTEN: resultText.Pair = { today: "{reason}. Nothing was posted.", t
 
 const PARENT_CHECKOUT: resultText.Pair = { today: " NOTE: its worktree is gone (already folded or cleaned) — the revived crewmate runs in the PARENT checkout; anything it edits lands in the real tree.", text: " NOTE: A fold or cleanup removed the worktree. The crewmate now runs in the PARENT checkout. Its edits change the actual tree." }
 
+const EARLIER_WORK: resultText.Pair = { today: " Its earlier work is on the branch {branch}.", text: " Its earlier work is on the branch {branch}." }
+
 const PARENT_DIRECTORY: resultText.Pair = { today: " NOTE: its recorded directory{path} is gone — the continued crewmate runs in the session's own directory, {directory}; anything it edits lands there.", text: " NOTE: The recorded directory{path} is gone. The crewmate now runs in the session directory, {directory}. Its edits go there." }
 
 const WORKTREE: resultText.Pair = { today: "Worktree kept: {path}{at}{tail}", text: "Worktree kept: {path}{at}{tail}" }
 
-const CLEAN: resultText.Pair = { today: "{age} old, {detail}; the seven-day janitor removes it on {date} unless you keep it", text: "{age} old, {detail}. The seven-day cleanup removes it on {date} unless you keep it." }
+const CLEAN: resultText.Pair = { today: "{age} old, {detail}; Mercury removes it after 7 days of use, unless you lock it with git worktree lock", text: "{age} old, {detail}. Mercury removes it after 7 days of use. To keep it, use `git worktree lock`." }
 
-const DIRTY: resultText.Pair = { today: "{age} old; {detail} — never removed by the machine: decide what to keep", text: "{age} old. {detail}. The machine never removes it. Decide what to keep." }
+const DIRTY: resultText.Pair = { today: "{age} old; {detail}; {end}", text: "{age} old. {detail}. {end}" }
+
+const WORK_TAKEN = "This command puts the changes in your files: `{line}`."
+
+const WORK_KEEPS = "Your uncommitted changes in {files} stay in your files. The worktree does not have them."
+
+const WORK_APART = "Do not copy {files} from the worktree: that version does not have your uncommitted changes. To see the difference: `{line}`."
+
+const NOT_COMMITTED = "The changes are in your files and not committed, because you have uncommitted changes in the same files."
+
+const WORK_MOVES: resultText.Pair = { today: "after 30 days of use Mercury puts this work on the branch {branch} and removes the folder", text: "After 30 days of use Mercury puts this work on the branch `{branch}` and removes the folder." }
+
+const WORK_STAYS: resultText.Pair = { today: "after 30 days of use Mercury removes the folder; the branch {branch} stays", text: "After 30 days of use Mercury removes the folder. The branch `{branch}` stays." }
+
+const UNOWNED: resultText.Pair = { today: "{age} old; {detail} — never removed by the machine: decide what to keep", text: "{age} old. {detail}. The machine never removes it. Decide what to keep." }
 
 const REVIEW_ABSOLUTE: resultText.Pair = { today: "review_receipt must be an absolute path", text: "Use an absolute path for review_receipt." }
 
@@ -235,13 +267,15 @@ const CLOUD_PRICE: resultText.Pair = { today: "Nothing was rented: Mercury has n
 
 const CLOUD_WHERE: resultText.Pair = { today: "Mercury rents no machine from {target}. It rents from {list}; box:NAME is a machine of your own.", text: "Mercury does not rent machines from {target}. Providers: {list}. For a machine of the user, use box:NAME." }
 
-const CLOUD_NO_COMMIT: resultText.Pair = { today: "A rented machine gets the committed work of a Git repository, and this folder has none. Commit first.", text: "A rented machine gets the committed work of a Git repository. This folder has no commit. Commit first." }
+const CLOUD_NO_COMMIT: resultText.Pair = { today: "The machine gets the committed work of a Git repository, and this folder has none. Commit first, or give the project folder in `cwd`.", text: "The machine gets the committed work of a Git repository. This folder has no commit. Commit first, or give the project folder in `cwd`." }
 
 const CLOUD_NO_KEY: resultText.Pair = { today: "No provider key is stored, so nothing was rented.", text: "No provider key is stored. Nothing was rented." }
 
 const CLOUD_NO_MACHINE: resultText.Pair = { today: "No provider lists a machine of that size now, so nothing was rented. Ask for fewer cores or less memory, or try again in a few minutes.", text: "No provider lists a machine of that size now. Nothing was rented. Ask for a smaller number of cores or a smaller memory, or try again after five minutes." }
 
 const CLOUD_NAME: resultText.Pair = { today: "A cloud seat needs a name.", text: "Give the cloud seat a name." }
+
+const CLOUD_SILENT: resultText.Pair = { today: "", text: "No answer from {target} for {silent}. Crewmate {name} can still work there, and Mercury tries to connect for {left} more.{commits} To stop it, use TaskStop." }
 
 const CLOUD_STOP: resultText.Pair = { today: "The cloud seat was stopped before it started.", text: "The cloud seat stopped before it started." }
 
@@ -318,7 +352,5 @@ const DIGEST_ERROR: resultText.Pair = { today: "write 16 to 64 lowercase hex cha
 const RANGE_ERROR: resultText.Pair = { today: "write [firstLine, lastLine], both 1-based", text: "Give [firstLine, lastLine]. Both start at 1" }
 
 const REVIEW_REALPATH: resultText.Pair = { today: "ENOENT: no such file or directory, realpath '{path}'", text: "ENOENT: no such file or directory, realpath '{path}'" }
-
-const REVIEW_BWRAP: resultText.Pair = { today: "Reviewer verification needs filesystem confinement: bubblewrap is unavailable; no command ran.", text: "A reviewer runs a program only in its sandbox, and bubblewrap, which makes the sandbox on Linux, is not installed. No command ran." }
 
 const REVIEW_PLATFORM: resultText.Pair = { today: "Reviewer verification needs filesystem confinement, unavailable on this platform; no command ran.", text: "A reviewer runs a program only in its sandbox, and this system has no sandbox for it. No command ran." }

@@ -1,6 +1,6 @@
 type Run = (operands: string[], given: Map<string, string[]>) => int uses files, shell, screen, network, clock, random, secrets, memory fails ShellFailed | FileError | NetFailure | JsonError
 
-type Sub = { name: string, args: string, words: string, options: commandLine.Option[], arguments?: string[][], after?: () => string, run: Run }
+type Sub = { name: string, also?: string[], hidden?: bool, args: string, words: string, options: commandLine.Option[], arguments?: string[][], after?: () => string, passesOn?: (operands: string[]) => bool, run: Run }
 
 type Group = { name: string, words: string, options: commandLine.Option[], subs: Sub[], run?: Run }
 
@@ -11,7 +11,7 @@ function subTerm(sub: Sub): string {
 }
 
 function groupPage(group: Group): commandLine.Page {
-  let commands: commandLine.Term[] = group.subs.map(sub => ({ term: subTerm(sub), words: sub.words }))
+  let commands: commandLine.Term[] = group.subs.filter(sub => sub.hidden != true).map(sub => ({ term: subTerm(sub), words: sub.words }))
   commands.push(HELP_TERM)
   return { usage: `${product.binaryName()} ${group.name} [options] [command]`, words: group.words, arguments: [], options: group.options, commands }
 }
@@ -28,7 +28,7 @@ function subPageText(group: Group, sub: Sub, wide: int): string {
 
 function subNamed(group: Group, name: string): Sub | null {
   for (const sub of group.subs) {
-    if (sub.name == name) {
+    if (sub.name == name || (sub.also ?? []).includes(name)) {
       return sub
     }
   }
@@ -63,10 +63,12 @@ function runSub(group: Group, sub: Sub, rest: string[]): int uses files, shell, 
     screen.print(subPageText(group, sub, commandHelp.helpWidth()))
     return 0
   }
-  if (parsed.unknown.length > 0) {
+  const passesOn = sub.passesOn
+  if (parsed.unknown.length > 0 && (passesOn == null || !passesOn(parsed.operands))) {
     screen.error(commandLine.unknownOption(parsed.unknown[0], sub.options))
     return 2
   }
+  const operands = parsed.operands.concat(parsed.unknown)
   const wanted = slots(sub.args)
   let variadic = false
   for (let i = 0; i < wanted.length; i += 1) {
@@ -74,21 +76,23 @@ function runSub(group: Group, sub: Sub, rest: string[]): int uses files, shell, 
     if (slot.endsWith("...]") || slot.endsWith("...>")) {
       variadic = true
     }
-    if (slot.startsWith("<") && i >= parsed.operands.length) {
+    if (slot.startsWith("<") && i >= operands.length) {
       screen.error(`error: missing required argument '${slot.slice(1, slot.length - 1)}'`)
       return 2
     }
   }
-  if (!variadic && parsed.operands.length > wanted.length) {
-    screen.error(commandLine.excess(sub.name, wanted.length, parsed.operands))
+  if (!variadic && operands.length > wanted.length) {
+    screen.error(commandLine.excess(sub.name, wanted.length, operands))
     return 2
   }
-  return sub.run(parsed.operands, parsed.given)
+  return sub.run(operands, parsed.given)
 }
 
 function runGroup(group: Group, rest: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
-  let names = group.subs.map(sub => sub.name)
-  names.push("help")
+  let names = ["help"]
+  for (const sub of group.subs) {
+    names = names.concat([sub.name], sub.also ?? [])
+  }
   const parsed = commandLine.parse(group.options, names, rest)
   if (parsed.fault != "") {
     screen.error(parsed.fault)

@@ -1,9 +1,4 @@
-const CONTEXT_SUFFIX = regex.compile("\\[(?:[0-9]+m|served)\\]", "gi")
 const CLAUDE_ID = regex.compile("claude-[a-z0-9-]+", "")
-
-function normalizeModelStringForAPI(model: string): string {
-  return regex.replace(CONTEXT_SUFFIX, model, "")
-}
 
 function firstPartyString(key: string): string uses files, shell {
   return pinnedModelIds.getPinnedModelIds().get(key) ?? builtInModelTable.firstPartyOf(key)
@@ -57,9 +52,9 @@ function canonicalName(id: string): string {
 }
 
 function getCanonicalName(name: string, pins: string[][] | null = null): string uses files, shell {
-  return canonicalName(pinnedModelIds.resolveOverriddenModel(normalizeModelStringForAPI(name), pins))
+  return canonicalName(pinnedModelIds.resolveOverriddenModel(builtInModelTable.stripContextAnnotations(name), pins))
 }
 
 function firstPartyNameToCanonical(name: string): string {
-  return canonicalName(normalizeModelStringForAPI(name))
+  return canonicalName(builtInModelTable.stripContextAnnotations(name))
 }

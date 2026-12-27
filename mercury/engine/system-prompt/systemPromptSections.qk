@@ -46,5 +46,6 @@ function resolveSystemPromptSections(sections: SystemPromptSection[]): (string |
 
 function clearSystemPromptSections() {
   processState.clearSystemPromptSectionState()
+  recordedComposition.hear(null)
   entryKnapsack.forgetComposed()
 }

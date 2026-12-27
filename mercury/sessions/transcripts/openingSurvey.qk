@@ -1,0 +1,70 @@
+type Preview = { map: recordMap.RecordMap | null, spent: usageRollup.CountedRow[] | null }
+
+type Part = { marks: recordMap.FoldMark[], spent: usageRollup.Told[] }
+
+type Section = { part: Part, ends: recordLines.Ends }
+
+function inLines(start: int, lines: string[]): Part {
+  let marks: recordMap.FoldMark[] = []
+  let bills: usageRollup.Told[] = []
+  let at = start
+  for (const raw of lines) {
+    const mark = recordMap.foldMark(raw, at, 0, raw.length)
+    if (mark != null) marks.push(mark)
+    const bill = usageRollup.toldIn(raw)
+    if (bill != null) bills.push(bill)
+    at += raw.length + 1
+  }
+  return { marks, spent: bills }
+}
+
+function section(path: string, span: recordLines.Span): Section uses files {
+  const cut = recordLines.cut(path, null, span)
+  return { part: inLines(cut.at, cut.lines), ends: cut.ends }
+}
+
+function surveyed(path: string, stat: files.Stat): Preview | null uses files, clock {
+  let live = recordMap.firstLive()
+  let known = live
+  let count = usageRollup.emptyCount()
+  let open: recordLines.Piece = { at: 0, text: "" }
+  for (const spans of recordLines.rounds(0, stat.size, resumeSnapshot.ROUND_SPANS)) {
+    if (spans[0].at > 0) clock.sleep(0)
+    let sections: Section[] = []
+    for (const span of spans) {
+      sections.push(arena section(path, span))
+    }
+    if (sections.some(each => each.ends.failed)) return null
+    const seams = recordLines.seams(sections.map(each => each.ends), open)
+    let next = 0
+    for (const read of sections) {
+      if (read.ends.head == null) continue
+      const seam = seams[next]
+      next += 1
+      for (const part of [inLines(seam.at, [seam.text]), read.part]) {
+        for (const bill of part.spent) usageRollup.includeRow(count, bill)
+        for (const mark of part.marks) {
+          if (recordMap.toFold(live, mark)) known = live
+        }
+      }
+    }
+  }
+  if (open.text != "") return null
+  const map = recordMap.read(path, known)
+  if (map == null || map.end != stat.size) return null
+  const after = files.stat(path) catch { return null }
+  if (after.device != stat.device || after.inode != stat.inode || after.size != stat.size || after.modified != stat.modified || after.changed != stat.changed) return null
+  recordMap.holdMap(path, map)
+  return { map, spent: usageRollup.byResponseOrder(count) }
+}
+
+function opened(path: string): Preview uses files, clock {
+  if (recordMap.heldMap(path) == null && heldRecords.heldOf(path) == null) {
+    const stat = catch files.stat(path)
+    if (stat.ok && stat.value.size > recordLines.SLICE_BYTES && historyParts.historyHead(path).before == 0) {
+      const preview = surveyed(path, stat.value)
+      if (preview != null) return preview
+    }
+  }
+  return { map: recordMap.current(path), spent: null }
+}

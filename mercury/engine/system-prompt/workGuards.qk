@@ -1,0 +1,62 @@
+sealed const GIT_RULES = "Git in this repository: commit only when the user asks for one, and never push unless asked. Never change the git config. A failing hook is investigated and fixed, never skipped (no `--no-verify`, no `--no-gpg-sign`); after a failed pre-commit hook there is no new commit, so the fix lands in a fresh commit, never an amend. Amend, force-push, `reset --hard`, `checkout .`, `restore .`, `clean -f` and `branch -D` only on an explicit ask. Stage named files, never `git add -A` or `git add .`; `git status` never with `-uall`; nothing staged means no commit. Git's interactive `-i` flag and `rebase --no-edit` do not work here, and a commit message travels in a quoted heredoc"
+sealed const CREWMATE_RULE = "Commit, push, write the git config, stage all files (`add -A`), delete branches or discard changes (`checkout`, `restore`, `stash`, `reset --hard`, `clean`) only when your brief asks: the changes can be the user's."
+sealed const NO_HANDOFF_FILE = "never write your own handoff file into the project."
+const RULES = "gitRules"
+const ABOUT_GIT = regex.compile("(^|[^\\w.-])(git|gh|github|commits?|committed|push|pushed|branch(es)?|merges?|merged|rebased?|worktrees?|pull requests?|prs?)([^\\w-]|$)", "i")
+
+sealed type Guards = { rules: string, note: string }
+
+function gitRules(): string uses files, shell {
+  if (!gitSettings.shouldIncludeGitInstructions()) {
+    return ""
+  }
+  const attribution = attributionText.getAttributionTexts()
+  return [`${GIT_RULES}${attribution.commit != "" ? " with the attribution trailer" : ""}:`, prompts.gitRulesCommit(attribution.commit), prompts.gitRulesGithub(bash.BASH_TOOL_NAME, attribution.pr)].join("\n\n")
+}
+
+function noHandoffFile(): string {
+  return NO_HANDOFF_FILE
+}
+
+function openingFor(context: string[][], brief: string): string[][] {
+  return context.filter(pair => pair[0] != RULES || brief == "" || regex.test(ABOUT_GIT, brief))
+}
+
+function rulesIn(context: string[][]): string {
+  const pair = context.find(each => each[0] == RULES)
+  return pair == null ? "" : pair[1]
+}
+
+function lead(model: string): Guards uses files, shell, clock {
+  const own = turnPrompt.briefs().custom != null || recordedComposition.recordedComposition(model) != null
+  return { rules: own ? "" : rulesIn(requestContext.getSystemContext()), note: "" }
+}
+
+function crewmate(context: string[][]): Guards {
+  return { rules: rulesIn(context), note: CREWMATE_RULE }
+}
+
+function earlier(context: string[][]): Guards {
+  return { rules: rulesIn(context), note: "" }
+}
+
+function asTold(): Guards {
+  return { rules: "", note: "" }
+}
+
+function isRules(segment: string): bool {
+  return segment.startsWith(`${RULES}: `)
+}
+
+function segment(guards: Guards): string {
+  return guards.rules == "" ? "" : `${RULES}: ${guards.rules}`
+}
+
+function besides(context: string[][]): string[][] {
+  return context.filter(pair => pair[0] != RULES)
+}
+
+function laid(guards: Guards, systemPrompt: string[]): string[] {
+  const missing = [segment(guards), guards.note].filter(words => words != "" && !systemPrompt.some(each => each.includes(words)))
+  return missing.length == 0 ? systemPrompt : [...systemPrompt, ...missing]
+}

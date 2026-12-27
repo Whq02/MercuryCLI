@@ -1,0 +1,54 @@
+const LISTEN = 2
+const ESTABLISHED = 5
+const OWNER_PID_ALL = 5
+const ERROR_INSUFFICIENT_BUFFER = 122
+
+type Row = { state: int, localAddr: int, localPort: int, remoteAddr: int, remotePort: int, pid: int }
+
+type Table = { rows: Row[], fault: string | null }
+
+type Shape = { family: int, bytes: int, state: int, local: int, remote: int, pid: int }
+
+const V4: Shape = { family: 2, bytes: 24, state: 0, local: 4, remote: 12, pid: 20 }
+const V6: Shape = { family: 23, bytes: 56, state: 48, local: 0, remote: 24, pid: 52 }
+
+function portOf(word: int): int {
+  return ((word & 255) << 8) | ((word >> 8) & 255)
+}
+
+door function onWindows(shape: Shape): Table uses shell {
+  let table = 0
+  let call = 0
+  try {
+    call = system.find(system.open("iphlpapi.dll"), "GetExtendedTcpTable")
+  } catch (e: system.Missing) {
+    return { rows: [], fault: `${e.name} could not be loaded` }
+  }
+  const size = system.memory(4)
+  let answer = system.call(call, "pppppp>u", [0, size, 0, shape.family, OWNER_PID_ALL, 0])
+  let tries = 0
+  while (answer == ERROR_INSUFFICIENT_BUFFER && tries < 4) {
+    if (table != 0) {
+      system.release(table)
+    }
+    table = system.memory(system.word(size, 4))
+    answer = system.call(call, "pppppp>u", [table, size, 0, shape.family, OWNER_PID_ALL, 0])
+    tries += 1
+  }
+  system.release(size)
+  if (answer != 0) {
+    if (table != 0) {
+      system.release(table)
+    }
+    return { rows: [], fault: `GetExtendedTcpTable answered ${answer}` }
+  }
+  let rows: Row[] = []
+  const wide = shape.family == V6.family ? 20 : 4
+  const count = system.word(table, 4)
+  for (let i = 0; i < count; i += 1) {
+    const at = table + 4 + i * shape.bytes
+    rows.push({ state: system.word(at + shape.state, 4), localAddr: system.word(at + shape.local, 4), localPort: portOf(system.word(at + shape.local + wide, 4)), remoteAddr: system.word(at + shape.remote, 4), remotePort: portOf(system.word(at + shape.remote + wide, 4)), pid: system.word(at + shape.pid, 4) })
+  }
+  system.release(table)
+  return { rows, fault: null }
+}

@@ -1,12 +1,10 @@
 type MistralModelFacts = { contextWindow?: int, reasoning?: bool, images?: bool, tools?: bool, efforts: string[] }
 
 function decodeMistralModel(raw: json.Value): compatRoadCatalogue.Live | null {
-  const id = wirecore.text(raw, "id")
-  if (!mistralPins.isMistralChatModelId(id)) {
-    return null
-  }
+  const id = wirecore.text(raw, "id").trim()
   const capabilities = wirecore.at(raw, "capabilities")
-  if (catalogueBody.denied(capabilities, "completion_chat")) {
+  const chat = catalogueBody.flag(capabilities, "completion_chat")
+  if (id == "" || chat == false || (chat == null && !(mistralPins.isMistralModelId(id) && mistralPins.isMistralChatModelId(id)))) {
     return null
   }
   let aliases: string[] = []
@@ -17,7 +15,7 @@ function decodeMistralModel(raw: json.Value): compatRoadCatalogue.Live | null {
     }
     aliases.push(name)
   }
-  return { id: id.trim(), created: catalogueBody.since(raw, "created"), aliases, contextWindow: catalogueBody.positive(raw, "max_context_length"), reasoning: catalogueBody.flag(capabilities, "reasoning"), vision: catalogueBody.flag(capabilities, "vision"), tools: catalogueBody.flag(capabilities, "function_calling"), deprecation: catalogueBody.str(wirecore.at(raw, "deprecation")) }
+  return { id, created: catalogueBody.since(raw, "created"), aliases, contextWindow: catalogueBody.positive(raw, "max_context_length"), reasoning: catalogueBody.flag(capabilities, "reasoning"), vision: catalogueBody.flag(capabilities, "vision"), tools: catalogueBody.flag(capabilities, "function_calling"), deprecation: catalogueBody.str(wirecore.at(raw, "deprecation")) }
 }
 
 function mistralRank(model: compatRoadCatalogue.Live): int {
@@ -35,27 +33,28 @@ function mistralRank(model: compatRoadCatalogue.Live): int {
 
 function mistralRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = mistralPins.mistralDisplayPin(model.id)
-  return { id: model.id, displayName: mistralPins.mistralDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
+  return { id: mistralPins.selector(model.id), displayName: mistralPins.mistralDisplayName(model.id), observedAt: pin?.observedAt ?? instants.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
 function mistralPin(id: string): compatRoadCatalogue.Pin | null {
   const pin = mistralPins.mistralDisplayPin(id)
-  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow }
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
 }
 
 function mistralWireId(model: string): string {
-  return model.trim()
+  return route.bare("mistral", model.trim())
 }
 
 function mistralModelFacts(id: string): MistralModelFacts {
   const pin = mistralPins.mistralDisplayPin(id)
+  const kin = pin ?? mistralPins.MISTRAL_DISPLAY_PINS[0]
   const live = compatRoadCatalogue.listedModel("mistral", compatRoadCatalogue.held("mistral"), id)
-  let facts: MistralModelFacts = { contextWindow: pin?.contextWindow, reasoning: pin?.reasoning, images: pin?.images, tools: pin?.tools, efforts: [] }
+  let facts: MistralModelFacts = { contextWindow: pin?.contextWindow, reasoning: kin.reasoning, images: pin?.images, tools: pin?.tools, efforts: [] }
   if (live != null) {
     facts = { contextWindow: live.contextWindow ?? facts.contextWindow, reasoning: live.reasoning ?? facts.reasoning, images: live.vision ?? facts.images, tools: live.tools ?? facts.tools, efforts: [] }
   }
   if (facts.reasoning ?? false) {
-    facts.efforts = pin?.efforts ?? familyPins.LEVELS_NONE_HIGH.value
+    facts.efforts = kin.efforts
   }
   return facts
 }

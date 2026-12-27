@@ -4,7 +4,7 @@ function stopVerb(reapWorkers: bool): Stopped uses files, shell, screen, network
   let workers: rosterTypes.LiveWorkerFact[] = []
   if (reapWorkers) {
     const live = roster.liveWorkerFacts()
-    const parked = park.parkAllConcourseSessions("daemon:stop", "parked \u{2014} the daemon was stopped", false, false)
+    const parked = park.parkAllConcourseSessions("daemon:stop", "parked \u{2014} the daemon was stopped")
     daemonLogStamp.say(`[daemon] stop parks every active session: parked ${parked.parked.length}, released ${parked.released.length} newborn(s), skipped ${parked.skipped.length}${parked.refused.length > 0 ? `, refused ${parked.refused.join(", ")}` : ""}`)
     for (const w of live) {
       if (roster.kill(w.short, "SIGTERM")) {
@@ -31,6 +31,7 @@ function shutdownDaemon(signal: string, workspace: string) uses files, shell, sc
   }
   controlServer.closeListener()
   rosterEnd.askedSettled()
+  concourseDispatch.landAhead()
   controlServer.unpublishOwnPlane()
   controlSocket.clearControlKey()
   controlSocket.clearDaemonState()
@@ -47,4 +48,5 @@ function shutdownDaemon(signal: string, workspace: string) uses files, shell, sc
       daemonLogStamp.say(`[daemon] pid ${supersededBy.pid} (build ${supersededBy.buildTree ?? "unstamped"}) is already serving; exiting without spawning a successor`)
     }
   }
+  sessionEndHooks.awaitLast(signal)
 }

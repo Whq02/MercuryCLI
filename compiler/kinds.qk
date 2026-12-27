@@ -1,0 +1,143 @@
+type Look = { found: string[], seen: Map<string, string[]> }
+
+type Arm = { subject: int, labels: string[], rest: bool }
+
+const MOST = 12
+
+const SAME = ["==", "==="]
+
+const OTHER = ["!=", "!=="]
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  let found: string[] = []
+  for (const fn of b.functions) {
+    const body = t.nodes[fn].kids[3]
+    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
+      let look: Look = { found: [], seen: new Map() }
+      walk(t, b, look, body, false)
+      for (const said of look.found) {
+        found.push(said)
+      }
+    }
+  }
+  if (found.length > 0 && b.error == "") {
+    b.error = found.slice(0, MOST).join("\n")
+  }
+}
+
+function walk(t: schema.Tree, b: schema.Table, mut look: Look, id: int, inner: bool) {
+  if (id < 0) {
+    return
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.IF_STMT && !inner) {
+    chain(t, b, look, id)
+  }
+  if (t.nodes[id].tag == tag.BINARY && (SAME.indexOf(t.nodes[id].text) >= 0 || OTHER.indexOf(t.nodes[id].text) >= 0)) {
+    const label = quoted(t, kids)
+    if (label >= 0) {
+      note(t, look, kids[1 - label], t.nodes[kids[label]].text)
+    }
+  }
+  for (let i = 0; i < kids.length; i += 1) {
+    walk(t, b, look, kids[i], t.nodes[id].tag == tag.IF_STMT && i == 2 && kids[i] >= 0 && t.nodes[kids[i]].tag == tag.IF_STMT)
+  }
+}
+
+function quoted(t: schema.Tree, kids: int[]): int {
+  return t.nodes[kids[1]].tag == tag.STRING_LIT ? 1 : t.nodes[kids[0]].tag == tag.STRING_LIT ? 0 : -1
+}
+
+function note(t: schema.Tree, mut look: Look, subject: int, label: string) {
+  const name = measures.spelled(t, subject, 0)
+  let had = look.seen.get(name)
+  if (had == null) {
+    look.seen.set(name, [label])
+    return
+  }
+  had.push(label)
+  look.seen.set(name, had)
+}
+
+function chain(t: schema.Tree, b: schema.Table, mut look: Look, head: int) {
+  let at = head
+  let subject = -1
+  let name = ""
+  let named: string[] = []
+  let arms = 0
+  while (at >= 0 && t.nodes[at].tag == tag.IF_STMT) {
+    let arm: Arm = { subject: -1, labels: [], rest: false }
+    tested(t, t.nodes[at].kids[0], arm)
+    if (arm.subject < 0 || arm.rest) {
+      return
+    }
+    const spelled = measures.spelled(t, arm.subject, 0)
+    if (subject >= 0 && spelled != name) {
+      return
+    }
+    subject = arm.subject
+    name = spelled
+    for (const label of arm.labels) {
+      named.push(label)
+    }
+    arms += 1
+    const next = t.nodes[at].kids.length > 2 ? t.nodes[at].kids[2] : -1
+    if (next >= 0 && t.nodes[next].tag != tag.IF_STMT) {
+      return
+    }
+    at = next
+  }
+  if (arms < 2 || !kind(t, subject)) {
+    return
+  }
+  const ref = t.nodes[subject].ref
+  const before = look.seen.get(name)
+  let left: string[] = []
+  for (const label of typekey.labels(t, b, ref >= 0 ? t.nodes[ref].ty : t.nodes[subject].ty)) {
+    if (named.indexOf(label) < 0 && (before == null || before.indexOf(label) < 0)) {
+      left.push(`"${label}"`)
+    }
+  }
+  if (left.length > 0) {
+    look.found.push(diag.at(t, t.nodes[head].tok, `write else if (${name} == ${left[0]}) { } with what ${left.join(" and ")} ${left.length > 1 ? "do" : "does"} here, also when that is nothing. These tests read ${name} and name some of its kinds, and no else takes the others. So ${left.join(" and ")} ${left.length > 1 ? "pass" : "passes"} here without a word, and a kind that the type gets later does also`))
+  }
+}
+
+function kind(t: schema.Tree, id: int): bool {
+  const text = t.nodes[id].text
+  return (t.nodes[id].tag == tag.MEMBER || t.nodes[id].tag == tag.OPTIONAL_MEMBER || t.nodes[id].tag == tag.NAME) && (text == "kind" || text.endsWith("Kind"))
+}
+
+function tested(t: schema.Tree, id: int, mut arm: Arm) {
+  if (id < 0 || t.nodes[id].tag != tag.BINARY) {
+    return
+  }
+  const kids = t.nodes[id].kids
+  const op = t.nodes[id].text
+  if (op == "||") {
+    tested(t, kids[0], arm)
+    tested(t, kids[1], arm)
+    return
+  }
+  if (op == "&&") {
+    tested(t, kids[0], arm)
+    if (arm.subject < 0) {
+      tested(t, kids[1], arm)
+    }
+    return
+  }
+  const label = SAME.indexOf(op) >= 0 || OTHER.indexOf(op) >= 0 ? quoted(t, kids) : -1
+  if (label < 0) {
+    return
+  }
+  const side = kids[1 - label]
+  if (arm.subject >= 0 && measures.spelled(t, side, 0) != measures.spelled(t, arm.subject, 0)) {
+    return
+  }
+  arm.subject = side
+  if (OTHER.indexOf(op) >= 0) {
+    arm.rest = true
+  } else {
+    arm.labels.push(t.nodes[kids[label]].text)
+  }
+}

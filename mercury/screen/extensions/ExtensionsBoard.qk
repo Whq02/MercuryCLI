@@ -177,17 +177,6 @@ function sourcePropsOf(s: State, cols: int, t: mercuryTokens.Tokens): navigableP
   return SourceView.sourceProps(sourceLabel(s), s.facts.entries, s.facts.health, s.facts.sources, s.kb, slotOf(s, cols, 1, t), s.facts.now, t)
 }
 
-function optionsOpened(s: State, entry: extensionRoster.RosterEntry): State {
-  if (entry.root == null || entry.manifest == null) {
-    return noted(s, `${entry.name}: no manifest to read options from`)
-  }
-  const schema = jsonvalue.mapOf(extensionManifest.needsOf(entry.manifest).get("options"))
-  if (schema.size == 0) {
-    return noted(s, `${entry.name} declares no options`)
-  }
-  return { ...s, slot: { kind: "option", id: entry.id, schema, keys: [...schema.keys()], index: 0, text: "" } }
-}
-
 function ordered(s: State, text: string): Pressed {
   return { state: s, act: "order", text: `${ORDER}${text}` }
 }
@@ -262,9 +251,6 @@ function boardAnswered(s: State, p: navigablePanesViews.NavigablePanesProps<exte
       const verb = extensionRowActions.verbOf(boardActionsOf(s), r.action, row)
       if (row.kind == "src") {
         return verb == "" ? stay(next) : ordered(next, `${verb}:${row.row.label}`)
-      }
-      if (verb == "options") {
-        return stay(optionsOpened(next, row.entry))
       }
       if (verb == "card") {
         return ordered(next, `card-entry:${row.entry.id}`)
@@ -353,7 +339,7 @@ function extPress(s: State, id: string, key: keys.Key, cols: int, termRows: int)
     case "ext-uninstall":
       return ordered(toBoard(next, back), `uninstall-confirm:${id}`)
     case "ext-options":
-      return stay(optionsOpened(toBoard(next, back), entry))
+      return ordered(toBoard(next, back), `options:${id}`)
     case "ext-block":
       return ordered(next, `block-entry:${id}`)
     case "ext-previous":

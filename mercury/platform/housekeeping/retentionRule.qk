@@ -7,17 +7,19 @@ function daysOfUsePath(): string | null uses files, shell {
 
 function daysOfUse(): int[] uses files, shell {
   const path = daysOfUsePath()
-  const text = path == null ? "" : files.read(path) catch {
-    ""
-  }
   let days: int[] = []
-  for (const line of text.split("\n")) {
-    const day = parseInt(line)
-    if (day == null || day == days.at(-1)) {
-      continue
-    }
-    days.push(day)
+  if (path == null) {
+    return days
   }
+  try {
+    for (const line of files.lines(path)) {
+      const day = parseInt(line)
+      if (day == null || day == days.at(-1)) {
+        continue
+      }
+      days.push(day)
+    }
+  } catch { }
   return days
 }
 

@@ -3,14 +3,8 @@ const LINUX_NON_SNAP_CANDIDATES = ["/opt/microsoft/powershell/7/pwsh", "/usr/bin
 let found = ""
 let looked = false
 
-function resolveLink(path: string): string uses files {
-  return files.realpath(path) catch {
-    return path
-  }
-}
-
 function isUnderSnap(path: string): bool uses files {
-  return path.startsWith("/snap/") || resolveLink(path).startsWith("/snap/")
+  return path.startsWith("/snap/") || quietly.real(path).startsWith("/snap/")
 }
 
 function isFile(path: string): bool uses files {

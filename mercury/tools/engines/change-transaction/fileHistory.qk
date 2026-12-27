@@ -1,22 +1,37 @@
 const MAX_SNAPSHOTS = 100
 const MAX_FAILURES_LISTED = 10
 const RACY_MTIME_WINDOW_MS = 2000
+const DIGEST = regex.compile("^[0-9a-f]{64}$", "")
+const NOT_OURS = "another"
+const NOT_SAVED = "not-saved"
+const MARKS = regex.compile("[\\s,;'\"`(){}\\[\\]]+", "g")
+const MOST_COMPARED = 4194304
+const MOST_COUNTED = 1048576
+const LOOKS_END_MS = 3000
 
-type FileHistoryBackup = { backupFileName: string | null, version: int, backupTime: int, sourceSize: int | null, sourceMtimeMs: int | null }
+type Beside = "" | "only" | "before" | "after" | "run" | "back" | "seen"
 
-type FileHistorySnapshot = { messageId: string, trackedFileBackups: Map<string, FileHistoryBackup>, timestamp: int }
+const BESIDE: Beside[] = ["only", "before", "after", "run", "back", "seen"]
 
-type RewindUndo = { messageId: string, trackedFileBackups: Map<string, FileHistoryBackup>, timestamp: int, restoredDigests: Map<string, string | null> }
+type FileHistoryBackup = { backupFileName: string | null, state: string | null, mode: int | null, sourceSize: int | null, unsaved: string | null, left: string | null, theirs: bool, beside: Beside }
 
-type FileHistoryState = { snapshots: FileHistorySnapshot[], trackedFiles: string[], snapshotSequence: int, rewindUndo: RewindUndo | null }
+type Ran = { covered: int, added: int, removed: int, counted: bool }
 
-failure RestoreThrew { message: string }
+type FileHistorySnapshot = { messageId: string, trackedFileBackups: Map<string, FileHistoryBackup>, timestamp: int, ran?: Ran }
 
-type RestoreOptions = { dryRun: bool, ownerKey: string, seat: string, filePath: string | null, undo: bool }
+type Looked = { modified: int, size: int, state: string, words: string }
 
-type RestoreResult = { ok: bool, changed: string[], insertions: int, deletions: int, dryRun: bool, kind: "" | "no-checkpoint" | "drift" | "backup-missing" | "restore-failed", paths: string[], detail: string }
+type FileHistoryState = { snapshots: FileHistorySnapshot[], looked: Map<string, Looked>, told: Map<string, string>, coming: Map<string, string>, rewindUndo: FileHistorySnapshot | null }
 
-growing(history.trackedFiles) with trackedFiles let history: FileHistoryState = { snapshots: [], trackedFiles: [], snapshotSequence: 0, rewindUndo: null }
+type RestoreOptions = { dryRun: bool, ownerKey: string, filePath: string | null, undo: bool }
+
+type RestoreResult = { ok: bool, changed: string[], insertions: int, deletions: int, dryRun: bool, kind: "" | "no-checkpoint" | "drift" | "backup-missing" | "restore-failed", kept: string[], detail: string }
+
+growing(history.looked, history.told) with files let history: FileHistoryState = { snapshots: [], looked: new Map(), told: new Map(), coming: new Map(), rewindUndo: null }
+
+let programs: Map<string, int> = new Map()
+
+let returning: Set<string> = new Set()
 
 door function fileHistoryState(): FileHistoryState {
   return history
@@ -24,6 +39,182 @@ door function fileHistoryState(): FileHistoryState {
 
 door function putFileHistoryState(next: FileHistoryState) {
   history = next
+}
+
+door function putRewindUndo(undo: FileHistorySnapshot | null) {
+  history.rewindUndo = undo
+}
+
+door function returns(keys: string[]) {
+  returning = new Set(keys)
+}
+
+door function comesBack(key: string): bool {
+  return returning.has(key)
+}
+
+door function program(seat: string, change: int) {
+  const running = (programs.get(seat) ?? 0) + change
+  if (running > 0) {
+    programs.set(seat, running)
+  } else {
+    programs.delete(seat)
+  }
+}
+
+door function programsOver(seat: string) {
+  programs.delete(seat)
+}
+
+door function programRuns(): bool {
+  return programs.size > 0
+}
+
+type Span = { began: int, ended: int }
+
+let spans: Map<string, Span> = new Map()
+
+door function ran(seat: string, began: int, ended: int) {
+  spans.set(seat, { began: math.min(began, spans.get(seat)?.began ?? began), ended })
+}
+
+door function takeSpan(seat: string): Span | null {
+  const span = spans.get(seat)
+  spans.delete(seat)
+  return span
+}
+
+door function headId(): string {
+  return history.snapshots.at(-1)?.messageId ?? ""
+}
+
+function ofCommand(beside: Beside): bool {
+  return beside == "run" || beside == "back"
+}
+
+function byCommand(row: FileHistoryBackup): bool {
+  return ofCommand(row.beside) || row.beside == "seen"
+}
+
+door function trackedFiles(): string[] {
+  let keys: string[] = []
+  for (const [key, row] of history.snapshots.at(-1)?.trackedFileBackups ?? new Map()) {
+    if (!byCommand(row)) {
+      keys.push(key)
+    }
+  }
+  return keys
+}
+
+door function commandsNoted(messageId: string, ran: Ran) {
+  const at = indexIn(history.snapshots, messageId)
+  if (at < 0) {
+    return
+  }
+  const had = history.snapshots[at].ran ?? { covered: 0, added: 0, removed: 0, counted: true }
+  history.snapshots[at].ran = { covered: had.covered + ran.covered, added: had.added + ran.added, removed: had.removed + ran.removed, counted: had.counted && ran.counted }
+}
+
+function indexIn(snapshots: FileHistorySnapshot[], messageId: string): int {
+  let at = snapshots.length - 1
+  while (at >= 0 && snapshots[at].messageId != messageId) {
+    at -= 1
+  }
+  return at
+}
+
+door function rowAt(messageId: string, key: string): FileHistoryBackup | null {
+  const at = indexIn(history.snapshots, messageId)
+  return at < 0 ? null : history.snapshots[at].trackedFileBackups.get(key)
+}
+
+door function placed(messageId: string, key: string, before: FileHistoryBackup | null, row: FileHistoryBackup): bool {
+  const at = indexIn(history.snapshots, messageId)
+  if (at < 0) {
+    return true
+  }
+  if (history.snapshots[at].trackedFileBackups.get(key) != before) {
+    return false
+  }
+  history.snapshots[at].trackedFileBackups.set(key, row)
+  return true
+}
+
+type Leaving = { messageId: string, key: string, state: string, size: int, words: string, beside: bool, step: takeBack.Change | null }
+
+door function comes(key: string, state: string) {
+  history.coming.set(key, state)
+}
+
+door function comesNot(leaving: Leaving[]) {
+  for (const { key } of leaving) {
+    history.coming.delete(key)
+  }
+}
+
+door function own(key: string, state: string): bool {
+  return history.coming.get(key) == state
+}
+
+door function landed(leaving: Leaving, modified: int): string {
+  history.coming.delete(leaving.key)
+  const from = indexIn(history.snapshots, leaving.messageId)
+  const row = from < 0 ? null : history.snapshots[from].trackedFileBackups.get(leaving.key)
+  if (row == null) {
+    return leaving.messageId
+  }
+  history.looked.set(leaving.key, { modified, size: leaving.size, state: leaving.state, words: leaving.words })
+  let at = history.snapshots.length - 1
+  while (at > from && history.snapshots[at].trackedFileBackups.get(leaving.key)?.state == leaving.state) {
+    at -= 1
+  }
+  const open = history.snapshots[at].trackedFileBackups.get(leaving.key) ?? { ...row, left: null, theirs: false, beside: "" }
+  const beside: Beside = !leaving.beside ? (ofCommand(open.beside) ? "" : open.beside) : open.left == null || open.beside == "only" || open.beside == "seen" ? "only" : "after"
+  history.snapshots[at].trackedFileBackups.set(leaving.key, { ...open, left: leaving.state, beside })
+  return history.snapshots[at].messageId
+}
+
+function left(leaving: Leaving, modified: int) uses files, shell, clock, random {
+  if (leaving.step != null) {
+    takeBack.noted(leaving.step)
+  }
+  const owner = landed(leaving, modified)
+  if (owner == leaving.messageId) {
+    return
+  }
+  for (const id of [leaving.messageId, owner]) {
+    const row = rowAt(id, leaving.key)
+    if (row == null) {
+      continue
+    }
+    record(id, { [leaving.key]: row })
+  }
+}
+
+door function lookedAt(key: string): Looked | null {
+  return history.looked.get(key)
+}
+
+door function remember(key: string, seen: Looked) {
+  history.looked.set(key, seen)
+}
+
+door function told(key: string): string | null {
+  return history.told.get(key)
+}
+
+door function tell(rows: Map<string, FileHistoryBackup>) {
+  for (const [key, row] of rows) {
+    history.told.set(key, row.left ?? "nothing")
+  }
+}
+
+function record(messageId: string, rows: Map<string, FileHistoryBackup>) uses files, shell, clock, random {
+  if (rows.size == 0) {
+    return
+  }
+  tell(rows)
+  transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue({ messageId, trackedFileBackups: rows, timestamp: clock.now() }), true)
 }
 
 let requested = false
@@ -56,16 +247,49 @@ function fileHistoryEnabled(): bool uses files, shell, clock {
   return source == "interactive" || source == "seat" || source == "initialize"
 }
 
+function standingPath(path: string): string uses files {
+  try {
+    return files.realpath(path)
+  } catch (e: files.NotFound | files.Denied) {
+    const system = filesPath.style()
+    const folder = files.realpath(paths.dirname(system, path)) catch {
+      return path
+    }
+    return paths.join(system, folder, paths.basename(system, path))
+  }
+}
+
+cache(8) let projects: Map<string, string> = new Map()
+
+door function projectAt(path: string): string | null {
+  return projects.get(path)
+}
+
+door function keepProject(path: string, place: string) {
+  projects.set(path, place)
+}
+
+function projectFolder(): string uses files, shell {
+  const path = processState.getProjectRoot()
+  const known = projectAt(path)
+  if (known != null) {
+    return known
+  }
+  const place = files.realpath(path) catch {
+    return path
+  }
+  keepProject(path, place)
+  return place
+}
+
 function toTrackingKey(filePath: string): string uses files, shell {
   const system = filesPath.style()
   if (!paths.isAbsolute(system, filePath)) {
     return filePath
   }
-  const cwd = processState.getOriginalCwd()
-  if (filePath.startsWith(cwd)) {
-    return paths.relative(system, cwd, filePath) ?? filePath
-  }
-  return filePath
+  const place = standingPath(filePath)
+  const inside = paths.relative(system, projectFolder(), place)
+  return inside == null || inside.startsWith("..") || paths.isAbsolute(system, inside) ? place : inside
 }
 
 function maybeExpandFilePath(trackingKey: string): string uses files, shell {
@@ -73,152 +297,446 @@ function maybeExpandFilePath(trackingKey: string): string uses files, shell {
   if (paths.isAbsolute(system, trackingKey)) {
     return trackingKey
   }
-  return paths.join(system, processState.getOriginalCwd(), trackingKey)
+  return paths.join(system, projectFolder(), trackingKey)
 }
 
 function backupDirectory(sessionId: string): string uses files, shell {
   return `${settings.home() ?? "."}/file-history/${sessionId}`
 }
 
-function backupFileName(filePath: string, version: int): string {
-  return `${hash.sha256Hex(filePath).slice(0, 16)}@v${version}`
-}
-
 function backupPath(name: string): string uses files, shell, random {
   return `${backupDirectory(processState.getSessionId())}/${name}`
 }
 
-function statOf(path: string): files.Stat | null uses files {
+function stateOf(bytes: string | null): string {
+  return bytes == null ? "" : hash.sha256Hex(bytes)
+}
+
+function modeAt(path: string): int | null uses files {
   try {
-    return files.stat(path)
+    return files.stat(path).mode
   } catch (e: files.NotFound | files.Denied) {
     return null
   }
 }
 
-function hinted(version: int, name: string | null, now: int, stats: files.Stat | null): FileHistoryBackup {
-  if (stats == null || now - stats.modified / 1000000 < RACY_MTIME_WINDOW_MS) {
-    return { backupFileName: name, version, backupTime: now, sourceSize: null, sourceMtimeMs: null }
+function copyOf(bytes: string | null, state: string, path: string): FileHistoryBackup uses files, shell, random, clock {
+  const row: FileHistoryBackup = { backupFileName: bytes == null ? null : state, state, mode: bytes == null ? null : modeAt(path), sourceSize: null, unsaved: null, left: null, theirs: false, beside: "" }
+  if (bytes == null) {
+    return row
   }
-  return { backupFileName: name, version, backupTime: now, sourceSize: stats.size, sourceMtimeMs: stats.modified / 1000000 }
+  const at = backupPath(state)
+  try {
+    const size = files.stat(at).size catch (e: files.NotFound) {
+      -1
+    }
+    if (size != bytes.length) {
+      tools.parents(backupDirectory(processState.getSessionId()))
+      diskFlush.write(at, bytes)
+    }
+    return row
+  } catch (e: files.NotFound) {
+    return { ...row, unsaved: "ENOENT" }
+  } catch (e: files.Denied) {
+    return { ...row, unsaved: e.code }
+  }
 }
 
-function createBackup(filePath: string, version: int, now: int): FileHistoryBackup uses files, shell, random, clock {
-  const stats = statOf(filePath)
-  if (stats == null) {
-    return { backupFileName: null, version, backupTime: now, sourceSize: null, sourceMtimeMs: null }
-  }
-  const name = backupFileName(filePath, version)
-  try {
-    const bytes = files.read(filePath)
-    tools.parents(backupDirectory(processState.getSessionId()))
-    diskFlush.write(backupPath(name), bytes)
-  } catch (e: files.NotFound | files.Denied) {
-    return { backupFileName: null, version, backupTime: now, sourceSize: null, sourceMtimeMs: null }
-  }
-  return hinted(version, name, now, stats)
+type Look = { state: string, bytes: string | null, read: bool, refused: string }
+
+function wordsOf(bytes: string): string {
+  return bytes.length > MOST_COMPARED ? "" : hash.sha256Hex(regex.replace(MARKS, bytes, ""))
 }
 
-function readOrNull(path: string): string | null uses files {
+function look(key: string, path: string, whole: bool): Look uses files, clock {
+  const seen = lookedAt(key)
   try {
-    return files.read(path)
-  } catch (e: files.NotFound | files.Denied) {
+    const stats = files.stat(path)
+    if (seen != null && seen.size == stats.size && seen.modified == stats.modified && !(whole && seen.words == "" && seen.size <= MOST_COMPARED)) {
+      return { state: seen.state, bytes: null, read: false, refused: "" }
+    }
+    const bytes = files.read(path)
+    const state = stateOf(bytes)
+    const settled = clock.now() - stats.modified / 1000000 >= RACY_MTIME_WINDOW_MS
+    remember(key, { modified: settled ? stats.modified : -1, size: bytes.length, state, words: whole ? wordsOf(bytes) : "" })
+    return { state, bytes, read: true, refused: "" }
+  } catch (e: files.NotFound) {
+    remember(key, { modified: 0, size: -1, state: "", words: "" })
+    return { state: "", bytes: null, read: true, refused: "" }
+  } catch (e: files.Denied) {
+    return { state: "", bytes: null, read: false, refused: e.code }
+  }
+}
+
+function nextRow(row: FileHistoryBackup | null, was: string | null, state: string, own: bool, path: string): FileHistoryBackup | null uses files, shell, random, clock {
+  if (row == null) {
+    return copyOf(was, state, path)
+  }
+  if (row.state == null) {
     return null
   }
-}
-
-function fileHistoryTrackEdit(filePath: string, messageId: string) uses files, shell, clock, random {
-  fileHistoryTrackEdits([filePath], messageId)
-}
-
-function fileHistoryTrackEdits(paths: string[], messageId: string) uses files, shell, clock, random {
-  if (!fileHistoryEnabled()) return
-  const state = fileHistoryState()
-  const head = state.snapshots.at(-1)
-  if (head == null) return
-  let added: Map<string, FileHistoryBackup> = new Map()
-  for (const filePath of paths) {
-    const key = toTrackingKey(filePath)
-    if (head.trackedFileBackups.has(key) || added.has(key)) continue
-    added.set(key, createBackup(filePath, 1, clock.now()))
+  if (row.left == null) {
+    return row.state == state && row.unsaved == null ? null : { ...copyOf(was, state, path), beside: row.beside }
   }
-  if (added.size == 0) return
-  const next = fileHistoryState()
-  const current = next.snapshots.at(-1)
-  if (current == null || current.messageId != head.messageId) return
-  let backups = current.trackedFileBackups
-  let fresh: Map<string, FileHistoryBackup> = new Map()
-  let tracked = next.trackedFiles
-  for (const [key, backup] of added) {
-    if (backups.has(key)) continue
-    backups.set(key, backup)
-    fresh.set(key, backup)
-    if (!tracked.includes(key)) tracked.push(key)
+  if (row.beside == "only" || row.beside == "seen" || ofCommand(row.beside) && row.left != state) {
+    return !own && row.left == state ? null : { ...copyOf(was, state, path), beside: "before" }
   }
-  const latest = { ...current, trackedFileBackups: backups }
-  let snapshots = next.snapshots.slice(0, next.snapshots.length - 1)
-  snapshots.push(latest)
-  putFileHistoryState({ ...next, snapshots, trackedFiles: tracked })
-  transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue({ ...latest, trackedFileBackups: fresh }), true)
+  return row.left == state || row.state == state || row.theirs ? null : { ...row, theirs: true }
 }
 
-function fileHistoryMakeSnapshot(messageId: string): string uses files, shell, clock, random {
-  const cleared = fileHistoryState()
-  putFileHistoryState({ ...cleared, rewindUndo: null })
+function stateBefore(key: string, path: string, was: string | null): string uses files {
+  const seen = lookedAt(key)
+  if (was == null || seen == null || seen.size != was.length) {
+    return stateOf(was)
+  }
+  const stats = files.stat(path) catch (e: files.NotFound | files.Denied) {
+    return stateOf(was)
+  }
+  return stats.modified == seen.modified && stats.size == seen.size ? seen.state : stateOf(was)
+}
+
+function openPrompt(): string uses files, shell, clock {
+  const on = fileHistoryEnabled() catch (e: files.Denied) {
+    true
+  }
+  return on ? headId() : ""
+}
+
+type Change = { path: string, was: string | null, now: string | null }
+
+function before(changes: Change[]): Leaving[] uses files, shell, clock, random {
+  const messageId = openPrompt()
+  for (const { path } of changes) {
+    commandFiles.quietAt(path)
+  }
+  let leaving: Leaving[] = []
+  let rows: Map<string, FileHistoryBackup> = new Map()
+  for (const { path, was, now } of changes) {
+    if (messageId == "") {
+      leaving.push({ messageId, key: "", state: "", size: 0, words: "", beside: false, step: null })
+      continue
+    }
+    const key = toTrackingKey(path)
+    const state = stateOf(now)
+    const from = stateBefore(key, path, was)
+    const step: takeBack.Change = { prompt: messageId, key, path, from, to: state, was, now }
+    if (comesBack(key)) {
+      const row = cameBack(messageId, key, path, was, state)
+      if (row != null) rows.set(key, row)
+      leaving.push({ messageId, key: "", state, size: 0, words: "", beside: false, step })
+      continue
+    }
+    const fresh = kept(messageId, key, was, from, true)
+    const row = rowAt(messageId, key)
+    if (row != null && (fresh || told(key) != state)) {
+      rows.set(key, { ...row, left: state })
+    }
+    comes(key, state)
+    leaving.push({ messageId, key, state, size: now == null ? -1 : now.length, words: "", beside: false, step })
+  }
+  record(messageId, rows)
+  return leaving
+}
+
+function notLeft(leaving: Leaving[]) uses files, shell, clock, random {
+  comesNot(leaving)
+  let rows: Map<string, FileHistoryBackup> = new Map()
+  for (const { messageId, key } of leaving) {
+    const row = rowAt(messageId, key)
+    if (row == null) {
+      continue
+    }
+    rows.set(key, row)
+  }
+  record(leaving.at(0)?.messageId ?? "", rows)
+}
+
+function kept(messageId: string, key: string, was: string | null, state: string, ours: bool): bool uses files, shell, clock, random {
+  let marked = false
+  while (true) {
+    const row = rowAt(messageId, key)
+    if (own(key, state)) {
+      return marked
+    }
+    if (!marked && row != null && row.state != null && state != (row.left ?? row.state) && programRuns()) {
+      const words = was == null ? "" : wordsOf(was)
+      takeBack.seen(messageId, key, row.left ?? row.state, state)
+      left({ messageId, key, state, size: was == null ? -1 : was.length, words, beside: true, step: null }, -1)
+      marked = true
+      continue
+    }
+    const next = nextRow(row, was, state, ours, maybeExpandFilePath(key))
+    if (next == null || next == row) {
+      return marked
+    }
+    if (placed(messageId, key, row, next)) {
+      return true
+    }
+  }
+}
+
+function alters(before: string, after: string): bool {
+  return before == "" || before != after
+}
+
+type Window = { seat: string, messageId: string, began: int, command: commandClaim.Command | null, ticket: commandFiles.Ticket | null }
+
+function beside(seat: string, command: commandClaim.Command | null = null): Window uses files, shell, clock, random, screen {
+  const began = clock.now()
+  const messageId = openPrompt()
+  if (messageId == "") {
+    return { seat, messageId, began, command, ticket: null }
+  }
+  let rows: Map<string, FileHistoryBackup> = new Map()
+  for (const key of trackedFiles()) {
+    const now = look(key, maybeExpandFilePath(key), true)
+    if (now.read && kept(messageId, key, now.bytes, now.state, false)) {
+      const row = rowAt(messageId, key)
+      if (row != null) rows.set(key, row)
+    }
+  }
+  record(messageId, rows)
+  program(seat, 1)
+  return { seat, messageId, began, command, ticket: command == null || elsewhere(seat, command.cwd) ? null : commandFiles.begins(messageId, command) }
+}
+
+function elsewhere(seat: string, cwd: string): bool uses files, shell {
+  return seat != "" && gitRoot.findGitRoot(cwd) != gitRoot.findGitRoot(filesCwd.getCwd(""))
+}
+
+type Moved = { id: int, key: string, state: string, before: Looked, seen: Looked, bytes: string | null }
+
+function settled(window: Window, covers: bool = false) uses files, shell, clock, random, screen {
+  const { seat, messageId, began, command, ticket } = window
+  const ended = clock.now()
+  ran(seat, began, ended)
+  if (messageId == "") {
+    return
+  }
+  let rows: Map<string, FileHistoryBackup> = new Map()
+  let changed: Moved[] = []
+  let held: commandFiles.Held[] = []
+  try {
+    for (const key of trackedFiles()) {
+      const before = lookedAt(key)
+      const now = look(key, maybeExpandFilePath(key), true)
+      const seen = lookedAt(key)
+      if (!now.read || before == null || seen == null || now.state == before.state) {
+        continue
+      }
+      changed.push({ id: changed.length, key, state: now.state, before, seen, bytes: now.bytes })
+    }
+    const claimed: Set<int> = command == null || ticket != null || changed.length == 0 ? new Set() : commandClaim.accounted(command, began, ended, changed.map(each => ({ id: each.id, path: filesPath.slashed(each.key), made: each.before.size < 0, at: each.seen.modified / 1000000, ours: true })), false)
+    for (const { id, key, state, before, seen, bytes } of changed) {
+      const beside = ticket != null || !claimed.has(id) && (alters(before.words, seen.words) || command != null && !commandClaim.writes(command))
+      if (beside) {
+        held.push({ key, had: rowAt(messageId, key)?.beside ?? "" })
+      }
+      if (beside && ticket == null) {
+        takeBack.seen(messageId, key, before.state, state)
+      }
+      const step: takeBack.Change | null = beside ? null : { prompt: messageId, key, path: maybeExpandFilePath(key), from: before.state, to: state, was: null, now: bytes }
+      left({ messageId, key, state, size: seen.size, words: seen.words, beside, step }, seen.modified)
+      const row = rowAt(messageId, key)
+      if (row == null) {
+        continue
+      }
+      rows.set(key, row)
+    }
+  } finally {
+    program(seat, -1)
+    if (ticket != null) {
+      commandFiles.ends(ticket, ended, covers && seat == "", held)
+    }
+  }
+  record(messageId, rows)
+}
+
+function commandsRan(group: commandFiles.Group, top: string, found: commandFiles.Found) uses files, shell, clock, random, screen {
+  const { messageId, members } = group
+  const tracked = new Set(trackedFiles())
+  const held = members.flatMap(member => member.held)
+  const changes = found.changes.map(change => ({ key: toTrackingKey(filesPath.join(top, change.path)), change }))
+  const own = new Set(keysIn(fileHistoryState().snapshots, row => row.beside == "run"))
+  const movers = changes.some(each => each.change.older != "") ? members.filter(member => commandClaim.moves(member.command)) : []
+  const seen = changes.filter(each => !unsure(each.change, movers)).flatMap(({ key, change }) => change.parts.map(part => ({ id: part.id, path: change.path, made: change.was == null, at: part.at, ours: tracked.has(key) || own.has(key) })))
+  let claimed: Set<int> = new Set()
+  for (const member of members) {
+    for (const id of commandClaim.accounted(member.command, member.began, member.ended, seen.filter(each => commandFiles.during(member, each.at)), true)) {
+      claimed.add(id)
+    }
+  }
+  const writers = members.filter(member => commandClaim.writes(member.command))
+  const marksOnly = (part: commandFiles.Part, now: string | null) => part.was != null && now != null && writers.some(member => commandFiles.during(member, part.at)) && !alters(wordsOf(part.was), wordsOf(now))
+  const gone = new Set(changes.flatMap(({ change }) => change.parts.filter(part => part.left == "" && part.was != null && claimed.has(part.id)).map(part => moveOf(stateOf(part.was), change.path))))
+  const places = changes.some(each => each.change.at == commandFiles.UNTIMED) ? members.flatMap(member => commandClaim.placesIn(member.command)) : []
+  let rows: Map<string, FileHistoryBackup> = new Map()
+  let ran: Ran = { covered: 0, added: 0, removed: 0, counted: true }
+  let room = MOST_COUNTED
+  let all = found.whole
+  for (const { key, change } of changes) {
+    const path = maybeExpandFilePath(key)
+    const move = moveOf(change.left, change.path)
+    if (unsure(change, movers) && !(gone.has(move) && (change.at != commandFiles.UNTIMED || places.some(place => `/${change.path}/`.includes(`/${place}/`))))) {
+      all = false
+      continue
+    }
+    const now = bytesLeft(path, change.left)
+    const steps = change.parts.map((part, i) => ({ prompt: messageId, key, path, from: stateOf(part.was), to: part.left, was: part.was, now: i + 1 < change.parts.length ? change.parts[i + 1].was : now }))
+    const its = change.parts.map((part, i) => !change.lost && (claimed.has(part.id) || marksOnly(part, steps[i].now)))
+    if (tracked.has(key)) {
+      const kept = heldRow(messageId, key, path, change, held.find(each => each.key == key), !its.includes(false))
+      all = all && kept != "seen"
+      const row = kept == "had" ? rowAt(messageId, key) : null
+      if (row != null) {
+        rows.set(key, row)
+        takeBack.noted({ prompt: messageId, key, path, from: stateOf(change.was), to: change.left, was: change.was, now })
+      } else if (held.some(each => each.key == key)) {
+        stepped(steps, its)
+      }
+      continue
+    }
+    const ours = !change.lost && (!its.includes(false) || change.was == null && gone.has(move))
+    const row = rowAt(messageId, key)
+    const next = ranRow(row, change, path, ours)
+    if (!placed(messageId, key, row, next)) {
+      all = false
+      continue
+    }
+    rows.set(key, next)
+    all = all && ours
+    if (!ours) {
+      stepped(steps, its)
+      continue
+    }
+    if (now != null || change.left == "") {
+      takeBack.noted({ prompt: messageId, key, path, from: stateOf(change.was), to: change.left, was: change.was, now })
+    }
+    room -= (change.was ?? "").length + (now ?? "").length
+    const counts = room < 0 ? [0, 0] : lineDiffCounts(key, change.was ?? "", now ?? "")
+    ran = { ...ran, added: ran.added + counts[0], removed: ran.removed + counts[1], counted: room >= 0 }
+  }
+  const changed = found.changes.map(change => change.path)
+  ran.covered = all ? members.filter(member => member.covers && !commandClaim.beyond(member.command, top) && !commandFiles.vanished(member, top, changed)).length : 0
+  if (rows.size == 0 && ran.covered == 0) {
+    return
+  }
+  commandsNoted(messageId, ran)
+  tell(rows)
+  transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue({ messageId, trackedFileBackups: rows, timestamp: clock.now(), ran: fileHistoryState().snapshots.find(each => each.messageId == messageId)?.ran }), true)
+}
+
+function stepped(steps: takeBack.Change[], its: bool[]) uses files, shell, clock, random {
+  for (let i = 0; i < steps.length; i += 1) {
+    if (its[i] && its.includes(false)) {
+      takeBack.noted(steps[i])
+    } else {
+      takeBack.seen(steps[i].prompt, steps[i].key, steps[i].from, steps[i].to)
+    }
+  }
+}
+
+function bytesLeft(path: string, state: string): string | null uses files, shell, random {
+  const now = state == "" ? null : quietly.read(path)
+  return state == "" || stateOf(now) == state ? now : commandFiles.bytesAt(state)
+}
+
+function moveOf(state: string, path: string): string {
+  return state == stateOf("") ? `${state}/${paths.basename("posix", path)}` : state
+}
+
+function unsure(change: commandFiles.Change, movers: commandFiles.Member[]): bool {
+  return change.older != "" && (change.older == "shown now" || change.at == commandFiles.UNTIMED || movers.some(member => commandFiles.during(member, change.at)))
+}
+
+function cameBack(messageId: string, key: string, path: string, was: string | null, left: string): FileHistoryBackup | null uses files, shell, clock, random {
+  const row = rowAt(messageId, key)
+  if (row?.left == left) {
+    return null
+  }
+  const next: FileHistoryBackup = { ...ranRow(row, { path, was, lost: false, older: "", mode: modeAt(path), left, at: 0, parts: [] }, path, true), beside: row?.beside == "run" ? "run" : "back" }
+  return placed(messageId, key, row, next) ? next : null
+}
+
+function heldRow(messageId: string, key: string, path: string, change: commandFiles.Change, held: commandFiles.Held | null, own: bool): "had" | "as it is" | "seen" uses files, shell, clock, random {
+  const row = rowAt(messageId, key)
+  if (held == null || row == null || row.left != change.left) {
+    return "as it is"
+  }
+  if (!own || change.lost) {
+    return "seen"
+  }
+  const unknown = held.had == "only" || held.had == "after"
+  const next: FileHistoryBackup = unknown ? { ...copyOf(change.was, stateOf(change.was), path), mode: change.mode, left: change.left, beside: "before" } : { ...row, beside: held.had }
+  return placed(messageId, key, row, next) ? "had" : "seen"
+}
+
+function ranRow(row: FileHistoryBackup | null, change: commandFiles.Change, path: string, own: bool): FileHistoryBackup uses files, shell, clock, random {
+  const state = change.lost ? NOT_OURS : stateOf(change.was)
+  if (row != null && row.left == state && (!own || ofCommand(row.beside))) {
+    return { ...row, left: change.left, beside: own ? "run" : "seen" }
+  }
+  const kept: FileHistoryBackup = change.lost ? { backupFileName: null, state, mode: null, sourceSize: null, unsaved: NOT_OURS, left: null, theirs: false, beside: "" } : copyOf(change.was, state, path)
+  return { ...kept, mode: change.mode, left: change.left, beside: own ? "run" : "seen" }
+}
+
+function rowForPrompt(messageId: string, key: string, row: FileHistoryBackup): FileHistoryBackup uses files, shell, clock, random {
+  const path = maybeExpandFilePath(key)
+  const now = look(key, path, false)
+  if (now.read && programRuns() && kept(messageId, key, now.bytes, now.state, false)) {
+    const own = rowAt(messageId, key)
+    if (own != null) record(messageId, { [key]: own })
+  }
+  if (now.refused != "") {
+    return { backupFileName: null, state: "", mode: null, sourceSize: null, unsaved: now.refused, left: null, theirs: false, beside: "" }
+  }
+  if (row.unsaved == null && row.state == now.state) {
+    return { ...row, left: null, theirs: false, beside: "" }
+  }
+  const bytes = now.read ? now.bytes : quietly.read(path)
+  return copyOf(bytes, stateOf(bytes), path)
+}
+
+door function prompted(snapshot: FileHistorySnapshot) {
+  let rows = snapshot.trackedFileBackups
+  for (const [key, row] of history.snapshots.at(-1)?.trackedFileBackups ?? new Map()) {
+    if (!rows.has(key) && !byCommand(row)) {
+      rows.set(key, { ...row, left: null, theirs: false, beside: "" })
+    }
+  }
+  history.snapshots.push({ ...snapshot, trackedFileBackups: rows })
+  if (history.snapshots.length > MAX_SNAPSHOTS) {
+    history.snapshots = history.snapshots.slice(history.snapshots.length - MAX_SNAPSHOTS)
+  }
+  history.told = new Map()
+  history.rewindUndo = null
+}
+
+function fileHistoryMakeSnapshot(messageId: string): string uses files, shell, clock, random, screen {
   if (!fileHistoryEnabled()) {
+    putRewindUndo(null)
     return ""
   }
-  const state = fileHistoryState()
+  programsOver("")
+  const prior = fileHistoryState().snapshots.at(-1)
   let backups: Map<string, FileHistoryBackup> = new Map()
-  const now = clock.now()
-  if (state.snapshots.length > 0) {
-    const previous = state.snapshots[state.snapshots.length - 1]
-    for (const key of state.trackedFiles) {
-      const prior = previous.trackedFileBackups.get(key)
-      const nextVersion = prior == null ? 1 : prior.version + 1
-      const fullPath = maybeExpandFilePath(key)
-      const stats = statOf(fullPath)
-      if (stats == null) {
-        backups.set(key, { backupFileName: null, version: nextVersion, backupTime: now, sourceSize: null, sourceMtimeMs: null })
-        continue
+  if (prior != null) {
+    for (const [key, row] of prior.trackedFileBackups) {
+      if (!byCommand(row)) {
+        backups.set(key, rowForPrompt(prior.messageId, key, row))
       }
-      let priorName: string | null = null
-      if (prior != null) {
-        priorName = prior.backupFileName
-      }
-      if (prior != null && priorName != null) {
-        if (prior.sourceSize == stats.size && prior.sourceMtimeMs == stats.modified / 1000000) {
-          backups.set(key, prior)
-          continue
-        }
-        const current = readOrNull(fullPath)
-        const saved = readOrNull(backupPath(priorName))
-        if (current != null && saved != null && current == saved) {
-          backups.set(key, hinted(prior.version, priorName, prior.backupTime, stats))
-          continue
-        }
-      }
-      backups.set(key, createBackup(fullPath, nextVersion, now))
     }
   }
-  const live = fileHistoryState()
-  if (live.snapshots.length > 0) {
-    const livePrevious = live.snapshots[live.snapshots.length - 1]
-    for (const key of live.trackedFiles) {
-      const entry = livePrevious.trackedFileBackups.get(key)
-      if (backups.has(key) || entry == null) {
-        continue
-      }
-      backups.set(key, entry)
-    }
+  const snapshot: FileHistorySnapshot = { messageId, trackedFileBackups: backups, timestamp: clock.now() }
+  prompted(snapshot)
+  commandFiles.prompted(filesCwd.getCwd(""))
+  return transcriptsWriter.fileHistoryNote(messageId, snapshotValue(snapshot), false)
+}
+
+function prepareOpeningLook() uses files, shell, clock, random, screen {
+  if (fileHistoryEnabled()) {
+    commandFiles.prompted(filesCwd.getCwd(""))
   }
-  const committed: FileHistorySnapshot = { messageId, trackedFileBackups: backups, timestamp: now }
-  let snapshots = [...live.snapshots, committed]
-  if (snapshots.length > MAX_SNAPSHOTS) {
-    snapshots = snapshots.slice(snapshots.length - MAX_SNAPSHOTS)
-  }
-  putFileHistoryState({ ...live, snapshots, snapshotSequence: live.snapshotSequence + 1 })
-  return transcriptsWriter.fileHistoryNote(messageId, snapshotValue(committed), false)
 }
 
 door function snapshotsAfterFold(rows: Set<string>, boundary: string): FileHistorySnapshot[] {
@@ -241,82 +759,221 @@ function fileHistoryFollowFold(kept: dialog.Turn[], boundary: string) uses files
   for (const snapshot of snapshotsAfterFold(rows, boundary)) {
     transcriptsWriter.recordFileHistorySnapshot(snapshot.messageId, snapshotValue(snapshot), false)
   }
+  const undo = fileHistoryState().rewindUndo
+  if (undo == null) {
+    return
+  }
+  transcriptsWriter.recordFileHistoryUndo(snapshotValue(undo))
 }
 
 function snapshotValue(snapshot: FileHistorySnapshot): json.Value {
   let backups: Map<string, json.Value> = new Map()
+  let commands: Map<string, json.Value> = new Map()
   for (const [key, backup] of snapshot.trackedFileBackups) {
     let row: Map<string, json.Value> = new Map()
-    const name = backup.backupFileName
+    const name = backup.backupFileName ?? (backup.unsaved != null ? NOT_SAVED : null)
     row.set("backupFileName", name == null ? null : name)
-    row.set("version", backup.version)
-    row.set("backupTime", dates.iso(backup.backupTime))
     const size = backup.sourceSize
     if (size != null) {
       row.set("sourceSize", size)
     }
-    const mtime = backup.sourceMtimeMs
-    if (mtime != null) {
-      row.set("sourceMtimeMs", mtime)
+    const mode = backup.mode
+    if (mode != null) {
+      row.set("mode", mode)
     }
-    backups.set(key, entryCodec.value(row))
+    const left = backup.left
+    if (backup.state != null || left != null) {
+      row.set("left", left == null ? null : left)
+    }
+    if (backup.theirs) {
+      row.set("theirs", true)
+    }
+    if (backup.beside != "") {
+      row.set("beside", backup.beside)
+    }
+    const unsaved = backup.unsaved
+    if (unsaved != null) {
+      row.set("unsaved", unsaved)
+    }
+    if (byCommand(backup)) {
+      commands.set(key, jsonvalue.map(row))
+    } else {
+      backups.set(key, jsonvalue.map(row))
+    }
   }
   let out: Map<string, json.Value> = new Map()
   out.set("messageId", snapshot.messageId)
-  out.set("trackedFileBackups", entryCodec.value(backups))
+  out.set(transcriptsFold.FILES, jsonvalue.map(backups))
+  if (commands.size > 0) {
+    out.set(transcriptsFold.COMMAND_FILES, jsonvalue.map(commands))
+  }
   out.set("timestamp", dates.iso(snapshot.timestamp))
-  return entryCodec.value(out)
+  const ran = snapshot.ran
+  if (ran != null) {
+    out.set("ran", { kind: "map", map: { covered: ran.covered, added: ran.added, removed: ran.removed, counted: ran.counted } })
+  }
+  return jsonvalue.map(out)
 }
 
-function msOf(v: json.Value): int {
-  if (v == null || v.kind != "string") {
+function ranOf(value: json.Value): Ran | null {
+  const ran = wirecore.at(value, "ran")
+  return ran == null || ran.kind != "map" ? null : { covered: wirecore.number(ran, "covered"), added: wirecore.number(ran, "added"), removed: wirecore.number(ran, "removed"), counted: jsonvalue.isTrue(wirecore.at(ran, "counted")) }
+}
+
+type CommandFacts = { id: string, covered: int, files: string[], count: int, added: int, removed: int, counted: bool }
+
+function commandFacts(): CommandFacts[] {
+  let facts: CommandFacts[] = []
+  for (const snapshot of fileHistoryState().snapshots) {
+    const ran = snapshot.ran
+    if (ran == null) {
+      continue
+    }
+    const files = keysIn([snapshot], row => row.beside == "run")
+    facts.push({ id: snapshot.messageId, covered: ran.covered, files: files.slice(0, 2), count: files.length, added: ran.added, removed: ran.removed, counted: ran.counted })
+  }
+  return facts
+}
+
+function backupOf(value: json.Value): FileHistoryBackup {
+  const row = jsonvalue.fieldsOf(value) ?? new Map()
+  const given = jsonvalue.textOf(row.get("backupFileName") ?? null)
+  const name = given == NOT_SAVED ? null : given
+  const size = row.get("sourceSize") ?? null
+  const mode = row.get("mode") ?? null
+  const known = row.has("left") && (name == null || regex.test(DIGEST, name))
+  const beside = BESIDE.find(each => each == jsonvalue.textOf(row.get("beside") ?? null)) ?? ""
+  return { backupFileName: name, state: given == NOT_SAVED ? NOT_OURS : known ? name ?? "" : null, mode: mode != null && mode.kind == "int" ? mode : null, sourceSize: size != null && size.kind == "int" ? size : null, unsaved: jsonvalue.textOf(row.get("unsaved") ?? null), left: jsonvalue.textOf(row.get("left") ?? null), theirs: jsonvalue.isTrue(row.get("theirs") ?? null), beside }
+}
+
+function snapshotOf(value: json.Value, mut keys: Map<string, string>): FileHistorySnapshot uses files, shell {
+  let backups: Map<string, FileHistoryBackup> = new Map()
+  for (const field of [transcriptsFold.FILES, transcriptsFold.COMMAND_FILES]) {
+    for (const [name, row] of transcriptsFold.filesOf(value, field)) {
+      const backup = backupOf(row)
+      const key = keys.get(name) ?? toTrackingKey(backup.state == null && backup.left == null ? paths.join(filesPath.style(), filesCwd.getOriginalCwd(), name) : name)
+      keys.set(name, key)
+      backups.set(key, backup)
+    }
+  }
+  const at = dates.parse(wirecore.text(value, "timestamp")) catch {
+    0
+  }
+  return { messageId: wirecore.text(value, "messageId"), trackedFileBackups: backups, timestamp: at, ran: ranOf(value) }
+}
+
+function sinceTheRecord(given: Map<string, FileHistoryBackup>): Map<string, FileHistoryBackup> uses files, shell, random {
+  const rested = modifiedAt(transcriptsPaths.getTranscriptPath() ?? "")
+  let rows: Map<string, FileHistoryBackup> = new Map()
+  for (const [key, row] of given) {
+    if (row.state != null || row.left != null) {
+      continue
+    }
+    const path = maybeExpandFilePath(key)
+    rows.set(key, { ...row, left: rested > 0 && modifiedAt(path) > rested ? NOT_OURS : stateOf(quietly.read(path)) })
+  }
+  return rows
+}
+
+function modifiedAt(path: string): int uses files {
+  try {
+    return files.stat(path).modified
+  } catch (e: files.NotFound | files.Denied) {
     return 0
   }
-  const ms = dates.parse(v) catch {
-    return 0
-  }
-  return ms
 }
 
-function intOrNull(v: json.Value): int | null {
-  return v != null && v.kind == "int" ? v : null
-}
-
-function fileHistoryRestoreStateFromSnapshots(given: json.Value[]) uses files, shell, clock {
+function fileHistoryRestoreStateFromSnapshots(given: json.Value[], undo: json.Value) uses files, shell, clock, random from chatReturns {
   if (!fileHistoryEnabled()) {
     return
   }
-  let tracked: string[] = []
+  let keys: Map<string, string> = new Map()
   let snapshots: FileHistorySnapshot[] = []
-  for (const raw of given.slice(max(0, given.length - MAX_SNAPSHOTS))) {
-    let backups: Map<string, FileHistoryBackup> = new Map()
-    const rows = entryCodec.object(wirecore.at(raw, "trackedFileBackups")) ?? new Map()
-    for (const [key, row] of rows) {
-      const normalized = toTrackingKey(key)
-      if (!tracked.includes(normalized)) {
-        tracked.push(normalized)
-      }
-      const name = wirecore.at(row, "backupFileName")
-      backups.set(normalized, { backupFileName: name != null && name.kind == "string" ? name : null, version: intOrNull(wirecore.at(row, "version")) ?? 1, backupTime: msOf(wirecore.at(row, "backupTime")), sourceSize: intOrNull(wirecore.at(row, "sourceSize")), sourceMtimeMs: intOrNull(wirecore.at(row, "sourceMtimeMs")) })
-    }
-    snapshots.push({ messageId: wirecore.text(raw, "messageId"), trackedFileBackups: backups, timestamp: msOf(wirecore.at(raw, "timestamp")) })
+  for (const value of given.slice(max(0, given.length - MAX_SNAPSHOTS))) {
+    snapshots.push(snapshotOf(value, keys))
   }
-  putFileHistoryState({ snapshots, trackedFiles: tracked, snapshotSequence: snapshots.length, rewindUndo: null })
+  const last = snapshots.pop()
+  const found = last == null ? null : sinceTheRecord(last.trackedFileBackups)
+  if (last != null && found != null) {
+    let rows = last.trackedFileBackups
+    for (const [key, row] of found) {
+      rows.set(key, row)
+    }
+    snapshots.push({ ...last, trackedFileBackups: rows })
+  }
+  putFileHistoryState({ snapshots, looked: new Map(), told: new Map(), coming: new Map(), rewindUndo: undo == null ? null : snapshotOf(undo, keys) })
+  if (last == null || found == null) {
+    return
+  }
+  record(last.messageId, found)
 }
 
-function resolveTargetBackup(state: FileHistoryState, trackedFileBackups: Map<string, FileHistoryBackup>, key: string): FileHistoryBackup | null {
-  const own = trackedFileBackups.get(key)
-  if (own != null) {
-    return own
-  }
-  for (const candidate of state.snapshots) {
-    const entry = candidate.trackedFileBackups.get(key)
-    if (entry == null || entry.version != 1) {
+type WayBack = { copy: FileHistoryBackup | null, left: string | null, theirs: bool, beside: bool, alone: bool, seen: string | null, later: FileHistoryBackup | null }
+
+const NO_WAY: WayBack = { copy: null, left: null, theirs: false, beside: false, alone: false, seen: null, later: null }
+
+function wayBack(snapshots: FileHistorySnapshot[], key: string): WayBack {
+  let way = NO_WAY
+  for (const snapshot of snapshots) {
+    const row = snapshot.trackedFileBackups.get(key)
+    if (row == null) {
       continue
     }
-    return entry
+    if (row.state != null && row.left == null) {
+      if (way.copy != null) {
+        way.left = way.left ?? row.state
+      }
+      continue
+    }
+    if (way.alone && row.state != way.left) {
+      way = NO_WAY
+    }
+    if (way.copy == null) {
+      if (row.beside == "only" || row.beside == "seen") {
+        way.seen = way.seen ?? row.state
+        continue
+      }
+      way.copy = row
+      way.beside = row.beside == "after"
+      way.alone = ofCommand(row.beside)
+    } else {
+      way.later = row.state == "" ? way.later : row.beside == "before" ? row : way.later ?? (way.beside && row.state == way.left ? row : null)
+      way.beside = way.beside || row.beside != "" && !ofCommand(row.beside)
+      way.theirs = way.theirs || way.left != null && row.state != null && row.state != way.left && row.beside != "before"
+      way.alone = way.alone && byCommand(row)
+    }
+    way.theirs = way.theirs || row.theirs
+    way.left = row.left
   }
-  return null
+  return way
+}
+
+function agentSince(snapshots: FileHistorySnapshot[], key: string): takeBack.Ends {
+  let from: string[] = []
+  let to: string | null = null
+  for (const snapshot of snapshots) {
+    const row = snapshot.trackedFileBackups.get(key)
+    if (row == null || row.left == null) {
+      continue
+    }
+    const unknown = row.beside == "only" || row.beside == "seen"
+    if (!unknown) {
+      from.push(row.state ?? NOT_OURS)
+    }
+    to = unknown || row.beside == "after" ? null : row.left
+  }
+  return { from, to }
+}
+
+function carriesHis(snapshots: FileHistorySnapshot[], ways: Map<string, WayBack>, key: string): bool {
+  const made = snapshots.map(snapshot => snapshot.trackedFileBackups.get(key)).find(row => row?.state == "")?.left ?? ""
+  if (made == "") {
+    return false
+  }
+  return keysIn(snapshots, row => row.state == made && row.left == "").some(from => {
+    const way = ways.get(from)
+    return way != null && (way.theirs || way.beside || way.copy == null)
+  })
 }
 
 function fileHistoryCanRestore(messageId: string): bool uses files, shell, clock {
@@ -352,206 +1009,232 @@ function lineDiffCounts(key: string, before: string, after: string): int[] {
   return [added, removed]
 }
 
-function restoreRefused(kind: "no-checkpoint" | "drift" | "backup-missing" | "restore-failed", paths: string[], detail: string): RestoreResult {
-  return { ok: false, changed: [], insertions: 0, deletions: 0, dryRun: false, kind, paths, detail }
+function restoreRefused(kind: "no-checkpoint" | "drift" | "backup-missing" | "restore-failed", detail: string): RestoreResult {
+  return { ok: false, changed: [], insertions: 0, deletions: 0, dryRun: false, kind, kept: [], detail }
 }
 
-function driftedSinceLastTouch(seat: string, filePath: string, current: string) : bool uses files {
-  const known = fileStateCache.get(seat, filePath)
-  if (known == null) {
-    return false
+type RestorePair = { path: string, copy: FileHistoryBackup | null, current: string | null, planned: string | null, error: string }
+
+function savedCopy(store: string, copy: FileHistoryBackup | null): string | null uses files {
+  const name = copy?.backupFileName
+  const bytes = name == null ? null : quietly.read(`${store}/${name}`)
+  if (copy == null || bytes == null) {
+    return null
   }
-  const stats = statOf(filePath)
-  if (stats == null || !fileStateCache.movedOnDisk(known, stats.modified / 1000000)) {
-    return false
-  }
-  const fullView = (known.offset == null || known.offset == 0) && known.limit == null
-  if (fullView || known.isPartialView) {
-    return known.content != current && known.content.split("\r\n").join("\n") != current.split("\r\n").join("\n")
-  }
-  return true
+  return copy.state != null ? (stateOf(bytes) == copy.state ? bytes : null) : copy.sourceSize == null || copy.sourceSize == bytes.length ? bytes : null
 }
 
-type RestorePair = { path: string, current: string | null, planned: string | null, error: string }
-
-function readPair(path: string, store: string, target: FileHistoryBackup | null): RestorePair uses files {
-  if (target == null) return { path, current: null, planned: null, error: "" }
+function readPair(path: string, store: string, way: WayBack | null): RestorePair uses files {
+  if (way == null || way.copy == null) return { path, copy: null, current: null, planned: null, error: "" }
   let current: string | null = null
   try {
     current = files.read(path)
   } catch (e: files.NotFound) {
     current = null
   } catch (e: files.Denied) {
-    return { path, current: null, planned: null, error: `EACCES: permission denied, open '${e.path}'` }
+    return { path, copy: null, current: null, planned: null, error: `EACCES: permission denied, open '${e.path}'` }
   }
-  const name = target.backupFileName
-  const planned = name == null ? null : readOrNull(`${store}/${name}`)
-  return { path, current, planned, error: "" }
+  const copy = way.beside && current == null ? way.later ?? way.copy : way.copy
+  return { path, copy, current, planned: savedCopy(store, copy), error: "" }
 }
 
-function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreResult uses files, shell, clock, random fails RestoreThrew {
-  const state = fileHistoryState()
-  let backupsOf: Map<string, FileHistoryBackup> | null = null
-  const undo = state.rewindUndo
-  if (opts.undo) {
-    if (undo != null && undo.messageId == messageId) {
-      backupsOf = undo.trackedFileBackups
-    }
-  } else {
-    for (let i = state.snapshots.length - 1; i >= 0; i -= 1) {
-      if (state.snapshots[i].messageId == messageId) {
-        backupsOf = state.snapshots[i].trackedFileBackups
-        break
+function keysIn(snapshots: FileHistorySnapshot[], wanted: (row: FileHistoryBackup) => bool): string[] {
+  let keys: Set<string> = new Set()
+  for (const snapshot of snapshots) {
+    for (const [key, row] of snapshot.trackedFileBackups) {
+      if (wanted(row)) {
+        keys.add(key)
       }
     }
   }
-  if (backupsOf == null) {
-    return restoreRefused("no-checkpoint", [], "no saved files at this point — the checkpoint store holds nothing for it")
+  return [...keys]
+}
+
+function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreResult uses files, shell, clock, random {
+  commandFiles.settledBy(LOOKS_END_MS)
+  const state = fileHistoryState()
+  const undo = opts.undo && state.rewindUndo?.messageId == messageId ? state.rewindUndo : null
+  const from = opts.undo ? -1 : indexIn(state.snapshots, messageId)
+  if (undo == null && from < 0) {
+    return restoreRefused("no-checkpoint", "no saved files at this point — the checkpoint store holds nothing for it")
+  }
+  let ways: Map<string, WayBack> = new Map()
+  const since = undo != null ? [] : state.snapshots.slice(from)
+  if (undo != null) {
+    for (const [key, row] of undo.trackedFileBackups) {
+      ways.set(key, { ...NO_WAY, copy: row, left: row.left, alone: row.beside == "run" })
+    }
+  } else {
+    for (const key of keysIn(since, _row => true)) {
+      ways.set(key, wayBack(since, key))
+    }
   }
   const chosen = opts.filePath
-  let keys: string[] = []
+  let keys = ways.keys()
   if (chosen != null) {
     const selected = toTrackingKey(chosen)
-    if (!state.trackedFiles.includes(selected)) {
-      return restoreRefused("no-checkpoint", [selected], `${selected} is not tracked at this checkpoint — nothing was restored`)
+    if (!ways.has(selected)) {
+      return restoreRefused("no-checkpoint", `${selected} is not tracked at this checkpoint — nothing was restored`)
     }
     keys = [selected]
-  } else if (opts.undo) {
-    keys = backupsOf.keys()
-  } else {
-    keys = state.trackedFiles
   }
   const store = backupDirectory(processState.getSessionId())
   let targets: changeSetCommit.CommitTarget[] = []
   let changed: string[] = []
-  let drifted: string[] = []
+  let yours: string[] = []
+  let rest: string[] = []
+  const idsOf = (snapshots: FileHistorySnapshot[]) => new Set(snapshots.map(snapshot => snapshot.messageId))
+  const steps = takeBack.steps({ time: (undo ?? since[0]).timestamp, before: idsOf(state.snapshots.slice(0, max(0, from))), after: idsOf(since) })
   let missing: string[] = []
+  let unsaved: string[] = []
+  let stays: string[] = []
   let insertions = 0
   let deletions = 0
   for (let start = 0; start < keys.length; start += changeSetContracts.CHANGESET_MAX_FILES) {
     const end = min(start + changeSetContracts.CHANGESET_MAX_FILES, keys.length)
     let batch: Job<RestorePair>[] = []
-    let wanted: (FileHistoryBackup | null)[] = []
     for (let i = start; i < end; i += 1) {
-      const target = resolveTargetBackup(state, backupsOf, keys[i])
-      wanted.push(target)
-      batch.push(spawn readPair(maybeExpandFilePath(keys[i]), store, target))
+      batch.push(spawn readPair(maybeExpandFilePath(keys[i]), store, ways.get(keys[i])))
     }
     for (let i = 0; i < batch.length; i += 1) {
       const key = keys[start + i]
       const pair = await batch[i] catch (e: Fault) {
-        return restoreRefused("restore-failed", [key], `${key}: ${e.what} at ${e.at} — nothing was restored`)
+        return restoreRefused("restore-failed", `${key}: ${e.what} at ${e.at} — nothing was restored`)
       }
-      if (pair.error != "") return restoreRefused("restore-failed", [key], `${key}: ${pair.error} — nothing was restored`)
-      const target = wanted[i]
-      if (target == null) {
+      const way = ways.get(key)
+      if (pair.error != "") {
+        if (way?.alone != true) return restoreRefused("restore-failed", `${key}: ${pair.error} — nothing was restored`)
+        stays.push(key)
+        continue
+      }
+      const copy = pair.copy
+      if (way == null || copy == null && way.seen == null) {
+        continue
+      }
+      const current = copy == null ? quietly.read(pair.path) : pair.current
+      const absent = copy != null && copy.backupFileName == null && copy.unsaved == null
+      const mine = steps.get(key) ?? []
+      const was = copy?.state ?? ""
+      const taken = undo == null ? takeBack.taken(mine, agentSince(since, key), current) : takeBack.taken(takeBack.fromStep(mine, was, way.left ?? ""), { from: [was], to: way.left }, current)
+      const stands = taken != null ? taken.text == current : copy == null ? way.seen == stateOf(current) : absent ? current == null : pair.planned != null && current == pair.planned
+      const his = way.theirs || way.left != null && way.left != stateOf(current)
+      if (taken?.clash == true) {
+        yours.push(key)
+        continue
+      }
+      const carries = taken != null ? taken.text == null && carriesHis(since, ways, key) : copy == null
+      if (stands ? taken?.mixed == true : carries) {
+        stays.push(key)
+      }
+      if (stands || carries) {
+        continue
+      }
+      if (taken?.mixed == true) {
+        rest.push(key)
+      }
+      const planned = taken != null ? taken.text : pair.planned
+      if (taken == null && way.alone && (way.theirs || way.left != stateOf(current) || copy?.unsaved != null || !absent && planned == null || absent && carriesHis(since, ways, key))) {
+        stays.push(key)
+        continue
+      }
+      if (taken == null && his) {
+        yours.push(key)
+        continue
+      }
+      if (taken == null && way.beside && current != null) {
+        stays.push(key)
+        continue
+      }
+      const why = taken != null ? null : copy?.unsaved
+      if (why != null) {
+        unsaved.push(`${key} (${why})`)
+        continue
+      }
+      if (taken == null && !absent && planned == null) {
         missing.push(key)
-        continue
-      }
-      const filePath = pair.path
-      const current = pair.current
-      const planned = pair.planned
-      if (opts.undo && undo != null && (undo.restoredDigests.get(key) ?? "") != (current == null ? "" : hash.sha256Hex(current))) {
-        drifted.push(key)
-        continue
-      }
-      if (target.backupFileName != null && (planned == null || (target.sourceSize != null && target.sourceSize != planned.length))) {
-        missing.push(key)
-        continue
-      }
-      if (current == null && planned == null) {
-        continue
-      }
-      if (current != null && planned != null && current == planned) {
-        continue
-      }
-      if (current != null && driftedSinceLastTouch(opts.seat, filePath, current)) {
-        drifted.push(key)
         continue
       }
       const originalBytes = current ?? ""
       const plannedBytes = planned ?? ""
-      if (!opts.dryRun) targets.push({ canonicalPath: filePath, originalDigest: hash.sha256Hex(originalBytes), plannedDigest: hash.sha256Hex(plannedBytes), originalBytes, plannedBytes, kind: current == null ? "create" : planned == null ? "delete" : "write" })
+      if (!opts.dryRun) targets.push({ canonicalPath: pair.path, originalDigest: hash.sha256Hex(originalBytes), plannedDigest: hash.sha256Hex(plannedBytes), originalBytes, plannedBytes, kind: current == null ? "create" : planned == null ? "delete" : "write", mode: current == null ? copy?.mode : null })
       changed.push(key)
       const counts = lineDiffCounts(key, originalBytes, plannedBytes)
       insertions += counts[0]
       deletions += counts[1]
     }
   }
-  if (drifted.length > 0) {
-    return restoreRefused("drift", drifted, `${listPaths(drifted)} changed outside this session since its last edit — nothing was restored; reconcile it, then /rewind again`)
+  if (unsaved.length > 0) {
+    return restoreRefused("backup-missing", `no copy of ${listPaths(unsaved)} was saved before that change — nothing was restored`)
   }
   if (missing.length > 0) {
-    return restoreRefused("backup-missing", missing, `the saved copy of ${listPaths(missing)} is gone from the checkpoint store — nothing was restored`)
+    return restoreRefused("backup-missing", `the saved copy of ${listPaths(missing)} is gone from the checkpoint store — nothing was restored`)
   }
+  const kept = [...stays, ...yours]
+  const stay = [
+    stays.length == 0 ? "" : rewindStats.staysLine(listPaths(stays), stays.length),
+    yours.length == 0 ? "" : rewindStats.yoursLine(listPaths(yours), yours.length),
+    rest.length == 0 ? "" : rewindStats.restLine(listPaths(rest), rest.length),
+  ].filter(line => line != "").join("; ")
   if (opts.dryRun || targets.length == 0) {
-    return { ok: true, changed, insertions, deletions, dryRun: opts.dryRun, kind: "", paths: [], detail: "" }
+    return { ok: true, changed, insertions, deletions, dryRun: opts.dryRun, kind: "", kept, detail: stay }
   }
-  let undoNext: RewindUndo | null = null
-  if (!opts.undo) {
-    const undoId = uuid.randomUUID()
-    let saved: Map<string, FileHistoryBackup> = new Map()
-    let digests: Map<string, string | null> = new Map()
-    const now = clock.now()
-    let prepared = false
-    for (let i = 0; i < targets.length; i += 1) {
-      const t = targets[i]
-      let name: string | null = null
-      if (t.kind != "create") {
-        name = `${backupFileName(t.canonicalPath, 0)}-${undoId}`
-        if (!prepared) {
-          try {
-            tools.parents(store)
-            prepared = true
-          } catch (e: files.NotFound) {
-            fail RestoreThrew { message: `ENOENT: no such file or directory, mkdir '${e.path}'` }
-          } catch (e: files.Denied) {
-            fail RestoreThrew { message: `EACCES: permission denied, mkdir '${e.path}'` }
-          }
-        }
-        try {
-          diskFlush.write(`${store}/${name}`, t.originalBytes)
-        } catch (e: files.NotFound) {
-          fail RestoreThrew { message: `ENOENT: no such file or directory, open '${e.path}'` }
-        } catch (e: files.Denied) {
-          fail RestoreThrew { message: `EACCES: permission denied, open '${e.path}'` }
-        }
-        if (readOrNull(`${store}/${name}`) != t.originalBytes) {
-          return restoreRefused("restore-failed", [changed[i]], "the pre-rewind snapshot could not be verified — nothing was restored")
-        }
-      }
-      saved.set(changed[i], { backupFileName: name, version: 0, backupTime: now, sourceSize: t.originalBytes.length, sourceMtimeMs: null })
-      digests.set(changed[i], t.kind == "delete" ? null : t.plannedDigest)
-    }
-    undoNext = { messageId: undoId, trackedFileBackups: saved, timestamp: now, restoredDigests: digests }
+  const alone = changed.filter(key => ways.get(key)?.alone == true || ways.get(key)?.copy == null)
+  const undoNext = undo == null ? undoOf(targets, changed, new Set(alone)) : null catch (e: Unsaved) {
+    return restoreRefused("restore-failed", `no copy of ${e.file} could be saved before the restore — nothing was restored`)
   }
-  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: opts.ownerKey, source: changeSetCommit.OPERATOR_SOURCE, planDigest: changeSetCommit.commitPlanDigest(targets), targets, cleared: toolHooks.operatorsOwn(targets.map(t => t.canonicalPath)) })
+  returns(alone)
+  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: opts.ownerKey, source: changeSetCommit.OPERATOR_SOURCE, planDigest: changeSetCommit.commitPlanDigest(targets), targets, cleared: toolHooks.recordedPlaces(targets.map(t => t.canonicalPath)) })
+  returns([])
   switch (outcome.kind) {
     case "committed", "replayed": {
-      for (const t of targets) {
-        if (t.kind == "delete") {
-          fileStateCache.delete(opts.seat, t.canonicalPath)
-          continue
-        }
-        const stats = statOf(t.canonicalPath)
-        fileStateCache.set(opts.seat, t.canonicalPath, fileStateCache.held(t.plannedBytes.split("\r\n").join("\n"), stats == null ? clock.now() : stats.modified / 1000000, null, null, false, false))
-      }
-      putFileHistoryState({ ...fileHistoryState(), rewindUndo: undoNext })
+      putRewindUndo(undoNext)
+      transcriptsWriter.recordFileHistoryUndo(undoNext == null ? null : snapshotValue(undoNext))
       const leases = outcome.leasesWrittenThrough
-      const detail = leases == null ? "" : `the restore wrote through file leases: ${leases.join("; ")}`
-      return { ok: true, changed, insertions, deletions, dryRun: false, kind: "", paths: [], detail }
+      const detail = [stay, leases == null ? "" : `the restore wrote through file leases: ${leases.join("; ")}`].filter(line => line != "").join("; ")
+      return { ok: true, changed, insertions, deletions, dryRun: false, kind: "", kept, detail }
     }
     case "stale":
-      return restoreRefused("drift", outcome.stalePaths, `${listPaths(outcome.stalePaths)} changed while the restore was being prepared — nothing was restored; /rewind again`)
+      return restoreRefused("drift", `${listPaths(outcome.stalePaths)} changed while the restore was being prepared — nothing was restored; /rewind again`)
     case "cancelled":
-      return restoreRefused("restore-failed", [], "the restore was cancelled before any file was written")
+      return restoreRefused("restore-failed", "the restore was cancelled before any file was written")
     case "in-flight":
-      return restoreRefused("restore-failed", [], "another apply is still committing these files — nothing was restored; /rewind again once it settles")
+      return restoreRefused("restore-failed", "another apply is still committing these files — nothing was restored; /rewind again once it settles")
     case "failed-restored":
-      return restoreRefused("restore-failed", [], `the restore could not land and every file was put back: ${outcome.reason}`)
+      return restoreRefused("restore-failed", `the restore could not land and every file was put back: ${outcome.reason}`)
     case "indeterminate":
-      return restoreRefused("restore-failed", outcome.divergedPaths, `the restore was interrupted: ${outcome.landedPaths.length} file(s) restored, ${listPaths(outcome.divergedPaths)} could not be put back without overwriting later bytes (${outcome.reason}) — the tree is mixed; check those files by hand`)
+      return restoreRefused("restore-failed", `the restore was interrupted: ${listPaths(outcome.divergedPaths)} changed while it ran (${outcome.reason}), and ${outcome.restoredPaths.length} file(s) are as before the restore — the tree is mixed; check those files by hand`)
   }
+}
+
+function changedSince(messageId: string): string[] uses files, shell, clock, random {
+  commandFiles.settledBy(LOOKS_END_MS)
+  const snapshots = fileHistoryState().snapshots
+  const from = indexIn(snapshots, messageId)
+  if (from < 0) {
+    return []
+  }
+  const since = snapshots.slice(from)
+  const store = backupDirectory(processState.getSessionId())
+  return keysIn(since, _row => true).filter(key => {
+    const copy = wayBack(since, key).copy ?? since.map(snapshot => snapshot.trackedFileBackups.get(key)).find(row => row?.beside == "only" || row?.beside == "seen")
+    const now = quietly.read(maybeExpandFilePath(key))
+    return copy != null && (copy.state != null ? copy.state != stateOf(now) : savedCopy(store, copy) != now)
+  })
+}
+
+failure Unsaved { file: string }
+
+function undoOf(targets: changeSetCommit.CommitTarget[], keys: string[], alone: Set<string>): FileHistorySnapshot uses files, shell, clock, random fails Unsaved {
+  let rows: Map<string, FileHistoryBackup> = new Map()
+  for (let i = 0; i < targets.length; i += 1) {
+    const t = targets[i]
+    const row = t.kind == "create" ? copyOf(null, "", t.canonicalPath) : copyOf(t.originalBytes, t.originalDigest, t.canonicalPath)
+    if (t.kind != "create" && savedCopy(backupDirectory(processState.getSessionId()), row) != t.originalBytes) {
+      fail Unsaved { file: `${keys[i]} (${row.unsaved ?? "EIO"})` }
+    }
+    rows.set(keys[i], { ...row, left: t.kind == "delete" ? "" : t.plannedDigest, beside: alone.has(keys[i]) ? "run" : "" })
+  }
+  return { messageId: uuid.randomUUID(), trackedFileBackups: rows, timestamp: clock.now() }
 }
 
 function copyFileHistoryForResume(snapshots: json.Value[], from: string, to: string) uses files, shell {
@@ -560,19 +1243,15 @@ function copyFileHistoryForResume(snapshots: json.Value[], from: string, to: str
   }
   let names: Set<string> = new Set()
   for (const snapshot of snapshots) {
-    const rows = entryCodec.object(wirecore.at(snapshot, "trackedFileBackups")) ?? new Map()
-    for (const row of rows.values()) {
-      const name = wirecore.text(row, "backupFileName")
-      if (name != "") {
-        names.add(name)
-      }
+    for (const name of transcriptsFold.copiesOf(snapshot)) {
+      names.add(name)
     }
   }
   bringBackups([...names], from, to)
 }
 
 function bringBackups(names: string[], from: string, to: string) uses files, shell {
-  for (const name of names) {
+  for (const name of new Set([...names, ...takeBack.copies(backupDirectory(from))])) {
     const target = `${backupDirectory(to)}/${name}`
     files.stat(target) catch {
       const text = files.read(`${backupDirectory(from)}/${name}`) catch {

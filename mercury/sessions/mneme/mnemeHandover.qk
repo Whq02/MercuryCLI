@@ -19,7 +19,7 @@ function listOldNotes(memoryDir: string): string[] uses files {
 }
 
 function handoverReceiptPath(dir: string): string uses files {
-  return paths.join(gitRoot.style(), dir, HANDOVER_FILE)
+  return paths.join(filesPath.style(), dir, HANDOVER_FILE)
 }
 
 function receiptOf(raw: string): HandoverReceipt | null {
@@ -54,8 +54,8 @@ function receiptOf(raw: string): HandoverReceipt | null {
     ranAt,
     memoryDir: wirecore.text(parsed, "memoryDir"),
     notes,
-    facts: transcriptMessages.number(wirecore.at(parsed, "facts")),
-    pinned: transcriptMessages.number(wirecore.at(parsed, "pinned")),
+    facts: jsonvalue.intOf(wirecore.at(parsed, "facts")) ?? 0,
+    pinned: jsonvalue.intOf(wirecore.at(parsed, "pinned")) ?? 0,
     pages,
     skipped,
     consolidated: consolidated != null && consolidated.kind == "bool" && consolidated
@@ -87,7 +87,7 @@ function handoverDue(memoryDir: string): bool uses files, shell {
   if (!mnemePaths.isMnemeEnabled()) {
     return false
   }
-  const library = paths.join(gitRoot.style(), memoryDir, "library")
+  const library = paths.join(filesPath.style(), memoryDir, "library")
   const p = handoverReceiptPath(library)
   const there = files.stat(p) catch {
     return listOldNotes(memoryDir).length > 0
@@ -101,7 +101,7 @@ function intakeFailed(problem: string): IntakeResult {
   return { receipt: null, problem }
 }
 
-type NoteHead = { name: string, description: string, type: string, card: bool }
+type NoteHead = { description: string, type: string, card: bool }
 
 type OldNote = { head: NoteHead, body: string }
 
@@ -122,7 +122,7 @@ const SPACES = regex.compile("\\s+", "")
 
 function readNote(raw: string): OldNote {
   const text = utf8.unmarked(raw).split("\r\n").join("\n")
-  let head: NoteHead = { name: "", description: "", type: "", card: false }
+  let head: NoteHead = { description: "", type: "", card: false }
   const front = regex.find(FRONT_MATTER, text, 0)
   if (front == null) {
     return { head, body: text }
@@ -132,7 +132,7 @@ function readNote(raw: string): OldNote {
     if (top != null) {
       const value = (regex.group(top, line, 2) ?? "").trim()
       switch (regex.group(top, line, 1) ?? "") {
-        case "name": head.name = value
+        case "name":
         case "description": head.description = value
         case "type": head.type = value
       }
@@ -190,26 +190,16 @@ function routeNote(head: NoteHead): Route {
   return { topic: "notes", pin: false }
 }
 
-function handoverRewriter(rows: mnemeConsolidate.AssignedRow[], catalog: mnemeConsolidate.CatalogRow[]): mnemeConsolidate.MnemeDraft {
-  let draft = mnemeConsolidate.deterministicRewriter(rows, catalog)
-  for (let i = 0; i < draft.blocks.length; i += 1) {
-    const summary = HANDOVER_PAGES.get(draft.blocks[i].topicSlug)
-    if (summary == null) {
-      continue
-    }
-    draft.blocks[i].summary = summary
-  }
-  return draft
-}
-
 function stageNotes(memoryDir: string, dir: string): IntakeResult uses files, shell, clock, random {
   const prior = readHandoverReceipt(dir)
   if (prior != null) return { receipt: prior, problem: null }
+  const unread = mnemeUnread.mnemeUnreadSentence(null, [handoverReceiptPath(dir)])
+  if (unread != null) return intakeFailed(unread)
   const names = listOldNotes(memoryDir)
   if (names.length == 0) return intakeFailed("no notes to take in")
   let receipt: HandoverReceipt = { version: 1, ranAt: dates.iso(clock.now()), memoryDir, notes: 0, facts: 0, pinned: 0, pages: new Map(), skipped: [], consolidated: false }
   for (const name of names) {
-    const raw = files.read(paths.join(gitRoot.style(), memoryDir, name)) catch {
+    const raw = files.read(paths.join(filesPath.style(), memoryDir, name)) catch {
       receipt.skipped.push({ file: name, reason: "unreadable" })
       continue
     }
@@ -234,24 +224,28 @@ function stageNotes(memoryDir: string, dir: string): IntakeResult uses files, sh
     receipt.pages.set(route.topic, (receipt.pages.get(route.topic) ?? 0) + stored)
   }
   receipt.consolidated = receipt.facts == 0
-  if (!mnemeLibrary.publishLibraryFile(handoverReceiptPath(dir), json.stringify(receipt))) {
+  if (!savedReceipt(dir, receipt)) {
     return intakeFailed("could not save the intake receipt")
   }
   return { receipt, problem: null }
 }
 
+function savedReceipt(dir: string, receipt: HandoverReceipt): bool uses files {
+  return mnemeStore.noted(handoverReceiptPath(dir), text => text == null || receiptOf(text) != null ? json.stringify(receipt) : null)
+}
+
 function takeNotesIn(): IntakeResult uses files, shell, clock, random {
   const home = mnemePaths.getMnemeHome()
   if (home == null || !mnemePaths.isMnemeEnabled()) return intakeFailed("memory off")
-  const dir = paths.join(gitRoot.style(), home, "library")
+  const dir = paths.join(filesPath.style(), home, "library")
   const staged = stageNotes(home, dir)
   const receipt = staged.receipt
   if (receipt == null || receipt.consolidated) return staged
-  const out = mnemeConsolidate.maybeConsolidate(dir, true, handoverRewriter)
-  if (out.reason.startsWith("error: ")) return intakeFailed(out.reason.slice(7))
+  const out = mnemeConsolidate.consolidate(dir, true, HANDOVER_PAGES)
+  if (out.failure != "") return intakeFailed(out.failure)
   if (!out.consolidated) return staged
   const done = { ...receipt, consolidated: true }
-  if (!mnemeLibrary.publishLibraryFile(handoverReceiptPath(dir), json.stringify(done))) {
+  if (!savedReceipt(dir, done)) {
     return intakeFailed("could not save the intake receipt")
   }
   return { receipt: done, problem: null }

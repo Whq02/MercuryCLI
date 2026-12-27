@@ -72,12 +72,6 @@ const GITHUB_COPILOT_RESPONSES: Words = {
   value: ["grok-4.", "gpt-5", "gpt-6", "oswe", "mai-"]
 }
 
-const GITHUB_COPILOT_MESSAGES: Words = {
-  source: "src/models/sign-in/slot/github-copilot/signIn.ts",
-  observedAt: "2026-12-19",
-  value: ["claude-haiku-", "claude-sonnet-", "claude-opus-", "claude-fable-", "claude-mythos-"]
-}
-
 const GITHUB_COPILOT: Catalogue = {
   source: "src/models/sign-in/slot/github-copilot/signIn.ts",
   observedAt: "2026-12-19",
@@ -130,6 +124,38 @@ const GOOGLE_VERTEX_PROJECT: Catalogue = {
     { id: "gemini-4-carbon", contextWindow: 1048576, images: true, efforts: ["low", "medium", "high"] },
     { id: "gemini-4-argon", contextWindow: 1048576, images: true, efforts: ["low", "medium", "high"] },
     { id: "gemini-3.8-flash", contextWindow: 1048576, maxOutputTokens: 65536, images: true }
+  ]
+}
+
+const GOOGLE_VERTEX_CLAUDE: Catalogue = {
+  source: "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed",
+  observedAt: "2026-12-24",
+  models: [
+    { id: "claude-fable-5-2" },
+    { id: "claude-fable-5-1" },
+    { id: "claude-fable-5" },
+    { id: "claude-opus-5-6" },
+    { id: "claude-opus-5-5" },
+    { id: "claude-opus-5" },
+    { id: "claude-opus-4-8" },
+    { id: "claude-opus-4-7" },
+    { id: "claude-opus-4-6" },
+    { id: "claude-sonnet-5-6" },
+    { id: "claude-sonnet-5-5" },
+    { id: "claude-sonnet-5" },
+    { id: "claude-sonnet-4-6" },
+    { id: "claude-haiku-5-5" },
+    { id: "claude-haiku-4-5@20251001" }
+  ]
+}
+
+const GOOGLE_VERTEX_CLAUDE_REGION: Catalogue = {
+  source: "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed",
+  observedAt: "2026-12-24",
+  models: [
+    { id: "claude-opus-4-6" },
+    { id: "claude-sonnet-4-6" },
+    { id: "claude-haiku-4-5@20251001" }
   ]
 }
 

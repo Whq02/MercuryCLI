@@ -13,7 +13,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.data(p, t.nodes[ast.tail(t, id, 1)[0]].text)
     ilist.call(p, "rt_fail.unset", 2)
   }
-  if (fresh.bare(t, id) && !early(kind)) {
+  if (fresh.bare(t, id) && !early(kind) && !gathers(t.nodes[id].target)) {
     holds.made(p)
   }
   transform(t, b, p, id, arm)
@@ -21,6 +21,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function early(kind: int): bool {
   return kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.ARROW
+}
+
+function gathers(target: string): bool {
+  return target == builtin.MAP || target == builtin.FILTER || target == builtin.FLATMAP || target == builtin.CONCAT
 }
 
 function produce(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -65,7 +69,7 @@ function produce(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     case tag.NONE_LIT:
       ilist.number(p, kind == tag.INTEGER ? integer(t.nodes[id].text) : t.nodes[id].text == "true" ? 1 : 0)
     case tag.STRING_LIT:
-      ilist.dataAt(p, t.nodes[id].text, (t.nodes[id].tok >> 3) + 1)
+      ilist.dataAt(p, t.nodes[id].text, b.recheck.has(t.nodes[id].tok) ? 0 : (t.nodes[id].tok >> 3) + 1)
     case tag.INDEX:
       index(t, b, p, id)
     case tag.UNARY:
@@ -120,9 +124,7 @@ function lift(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   value(t, b, p, body)
   p.lifts.pop()
   p.lifts.pop()
-  if (fresh.owned(t, id)) {
-    holds.keep(t, p, body)
-  }
+  emitop.settle(t, p, id, body)
   if (!sure) {
     if (typekey.scalar(t.nodes[body].ty) && (t.nodes[body].m & 15) != builtin.WRAP) {
       box(p)
@@ -172,12 +174,24 @@ function found(t: schema.Tree, id: int): int {
 
 function tested(t: schema.Tree, mut p: schema.Piece, ty: int) {
   const inner = t.plains[typekey.base(t, ty)]
-  if (inner == typekey.STRING || typekey.scalar(inner)) {
+  if (inner == typekey.STRING || typekey.absent(t, ty) && typekey.scalar(inner)) {
     const absent = ilist.label(p)
     ilist.dup(p)
     ilist.zero(p, absent)
     raw(p, inner == typekey.STRING ? layout.LENGTH : layout.FIELDS)
     ilist.here(p, absent)
+  }
+  if (typekey.real(inner)) {
+    const held = ilist.temp(p)
+    ilist.save(p, held)
+    ilist.load(p, held)
+    ilist.number(p, 0)
+    emitop.binary(t, p, ">", typekey.FLOAT)
+    ilist.load(p, held)
+    ilist.number(p, 0)
+    emitop.binary(t, p, "<", typekey.FLOAT)
+    ilist.binary(p, "|")
+    return
   }
   copies.apply(p, "!=", 0)
 }
@@ -447,7 +461,7 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const lookup = t.nodes[id].target == builtin.GET
   const mark = p.given.length
   const root = emitcall.root(t, b, receiver)
-  const writes = t.nodes[offset].kids.length > 0 && emitcall.writes(t, b, offset, root)
+  const writes = t.nodes[offset].kids.length > 0 && emitcall.overtaken(t, b, offset, root)
   if (writes && root >= 0 && given(p, offset) < 0) {
     emitwrite.follow(p, t, id, emitwrite.first(t, b, p, id))
   }

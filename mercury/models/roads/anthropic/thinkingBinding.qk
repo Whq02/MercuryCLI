@@ -6,12 +6,17 @@ const THINKING_READ_BY_ALL: string[] = cataloguePins.THINKING_READ_BY_ALL.value
 
 const THINKING_READ_BY: Map<string, string[]> = cataloguePins.THINKING_READ_BY.value
 
+function servedName(model: string): string {
+  const leaf = model.slice(model.lastIndexOf("/") + 1)
+  return claudeDoor.named(leaf) ? leaf : model
+}
+
 function isSameModel(a: string, b: string): bool uses files, shell {
   if (a == b) {
     return true
   }
   const pins = pinnedModelIds.readOverrides()
-  return modelNames.getCanonicalName(a, pins) == modelNames.getCanonicalName(b, pins)
+  return modelNames.getCanonicalName(servedName(a), pins) == modelNames.getCanonicalName(servedName(b), pins)
 }
 
 function readsThinkingOf(target: string, writer: string): bool uses files, shell {
@@ -31,25 +36,8 @@ function readsThinkingOf(target: string, writer: string): bool uses files, shell
   return reads != null && reads.includes(from)
 }
 
-cache(4) let prefixDigests: Map<string, string> = new Map()
-
-door function prefixDigestKnown(prefix: string): string | null {
-  return prefixDigests.get(prefix)
-}
-
-door function keepPrefixDigest(prefix: string, digest: string) {
-  prefixDigests.set(prefix, digest)
-}
-
 function thinkingPrefixDigest(system: dialog.TextBlockParam[], r: dialog.Request): string {
-  const prefix = anthropic.prefixJson(system, r)
-  const known = prefixDigestKnown(prefix)
-  if (known != null) {
-    return known
-  }
-  const digest = hash.sha256Hex(prefix).slice(0, 32)
-  keepPrefixDigest(prefix, digest)
-  return digest
+  return fixedPrefix.digestOf(`thinking ${r.deferral ?? ""}`, system.map(block => block.text), r.tools, () => anthropic.prefixJson(system, r)).slice(0, 32)
 }
 
 function unsigned(part: dialog.Part): bool {
@@ -64,6 +52,9 @@ function unsigned(part: dialog.Part): bool {
 }
 
 function stripUnsignedThinkingBlocks(history: dialog.Turn[]): dialog.Turn[] {
+  if (!stepMemory.any("unsigned thinking", history, turn => turn.role == "assistant" && turn.parts.some(unsigned))) {
+    return history
+  }
   return history.map(turn => {
     if (turn.role != "assistant" || !turn.parts.some(unsigned)) {
       return turn
@@ -89,6 +80,25 @@ function stripThinkingFromIndex(history: dialog.Turn[], fromIndex: int): dialog.
   return out
 }
 
+const BLOCK_REFUSED = ["bound to a different conversation", "in `thinking` block", "blocks in the latest assistant message cannot be modified"]
+
+function refusedByDoor(sent: dialog.Turn[], fault: dialog.Fault): bool {
+  const words = (fault.wire ?? fault.message).toLowerCase()
+  if (fault.status != 400 || !BLOCK_REFUSED.some(each => words.includes(each))) {
+    return false
+  }
+  let marks: DeadThinkingMark[] = []
+  for (const turn of sent) {
+    const messageId = turn.id
+    if (messageId == null || turn.role != "assistant" || !turn.parts.some(part => part.kind == "thinking")) {
+      continue
+    }
+    marks.push({ messageId, blockIndex: 0 })
+  }
+  markDropped(marks)
+  return marks.length > 0
+}
+
 type WriterReading = { same: bool, reads: bool }
 
 function writerReading(writer: string, target: string): WriterReading uses files, shell {
@@ -110,15 +120,13 @@ function carriesThinking(turn: dialog.Turn, target: string, prefix: string | nul
   return carriedBy(turn, writerReading(turn.model ?? "", target), prefix, dropped)
 }
 
-function stripThinkingBoundElsewhere(history: dialog.Turn[], prefix: string): dialog.Turn[] {
+function stripThinkingBoundElsewhere(history: dialog.Turn[], prefix: string, refused: Map<string, int[]>): dialog.Turn[] {
   let last = -1
-  for (let i = 0; i < history.length; i += 1) {
-    const turn = history[i]
-    const bound = turn.thinkingPrefix
-    if (turn.role != "assistant" || bound == null || bound == prefix || !turn.parts.some(part => part.kind == "thinking")) {
-      continue
+  for (const at of stepMemory.where("bound thinking", history, turn => turn.role == "assistant" && turn.parts.some(part => part.kind == "thinking"))) {
+    const bound = history[at].thinkingPrefix
+    if ((bound != null && bound != prefix) || refused.has(history[at].id ?? "")) {
+      last = at
     }
-    last = i
   }
   if (last < 0) {
     return history
@@ -151,6 +159,7 @@ function stripThinkingFromOtherModels(history: dialog.Turn[], target: string, pr
 
 const SETTING_LABELS: Map<string, string> = { mode: "the permission mode", code: "Code mode", profile: "the response profile" }
 
+const LEFT_OUT = "Preserved thinking:"
 const DROP_KINDS = ["none", "first", "lawful", "recurrent"]
 
 const DROP_PATH = regex.compile("^messages\\.(\\d+)\\.content\\.(\\d+)$", "")
@@ -215,10 +224,22 @@ type ForeignThinking = { count: int, models: string[] }
 
 type Receipt = { key: string, text: string }
 
-growing with conversationOwners let dropStates: Map<string, OwnerDropState> = new Map()
+cache(256) let dropStates: Map<string, OwnerDropState> = new Map()
 cache(256) let rewriteNoticed: Set<string> = new Set()
 growing(droppedMarks, droppedMarks[]) with affectedMessages let droppedMarks: Map<string, int[]> = new Map()
 cache(256) let switchReceipts: Set<string> = new Set()
+
+let leftOut: Map<string, string> = new Map()
+
+door function tellLeftOut(seat: string, line: string) {
+  leftOut.set(seat, line)
+}
+
+door function takeLeftOut(seat: string): string | null {
+  const line = leftOut.get(seat)
+  leftOut.delete(seat)
+  return line
+}
 
 door function firstReceipt(key: string): bool {
   if (switchReceipts.has(key)) {
@@ -577,7 +598,7 @@ function expectedToCarry(turn: dialog.Turn, target: string, standing: string | n
   if (isSameModel(model, target)) {
     return true
   }
-  if (!thinkingPolicy.thinkingCarryRides() || factsCapabilities.getModelKnowledgeCutoff(model) != factsCapabilities.getModelKnowledgeCutoff(target) || promptTier.promptTierOf(model) != promptTier.promptTierOf(target)) {
+  if (!providers.isFirstPartyAnthropicBaseUrl() || factsCapabilities.getModelKnowledgeCutoff(model) != factsCapabilities.getModelKnowledgeCutoff(target) || promptTier.promptTierOf(model) != promptTier.promptTierOf(target)) {
     return false
   }
   return carriesThinking(turn, target, standing, dropped)
@@ -628,7 +649,7 @@ function modelSwitchReceipt(owner: string, history: dialog.Turn[], currentModel:
 }
 
 function thinkingDropLedgerPath(): string uses files, shell {
-  return `${envUtils.getMercuryHome() ?? "."}/preserved-thinking.json`
+  return `${settings.home() ?? "."}/preserved-thinking.json`
 }
 
 function sessionRecord(previous: ThinkingDropLedger | null, sessionId: string, drops: int, accountSwitches: int, lawfulDrops: int, notice: string | null): LedgerSession {
@@ -644,7 +665,11 @@ function recordThinkingDropLedger(given: DropOutcome, model: string, notice: str
     return
   }
   const sessionId = processState.getSessionId()
-  const previous = readThinkingDropLedger()
+  const at = dates.format(clock.now()) ?? ""
+  changeThinkingDropLedger(previous => dropped(previous, given, sessionId, at, model, notice))
+}
+
+function dropped(previous: ThinkingDropLedger | null, given: DropOutcome, sessionId: string, at: string, model: string, notice: string | null): ThinkingDropLedger {
   let outcome = given
   const priorLast = previous?.last
   if (outcome.part == null && outcome.kind == "recurrent" && priorLast != null && priorLast.part != null && priorLast.kind != "lawful") {
@@ -661,7 +686,7 @@ function recordThinkingDropLedger(given: DropOutcome, model: string, notice: str
   const keepPriorFault = isLawful && sameSession && priorLast != null && (priorLast.kind == "rewrite" || priorLast.kind == "recurrent" || (priorLast.kind == "first" && (priorLast.part ?? "") != ""))
   const behind = outcome.behind ?? 0
   const fresh: LedgerLast = {
-    at: dates.format(clock.now()) ?? "",
+    at,
     kind: outcome.kind,
     lawful: outcome.lawful,
     detail: outcome.detail,
@@ -673,22 +698,26 @@ function recordThinkingDropLedger(given: DropOutcome, model: string, notice: str
     part: outcome.part,
     behind: behind > 0 ? behind : null
   }
-  writeThinkingDropLedger({ last: keepPriorFault && priorLast != null ? priorLast : fresh, longestRun: max(previous?.longestRun ?? 0, isLawful ? 0 : outcome.consecutive), session: nextSession })
+  return { last: keepPriorFault && priorLast != null ? priorLast : fresh, longestRun: max(previous?.longestRun ?? 0, isLawful ? 0 : outcome.consecutive), session: nextSession }
 }
 
 function recordPrefixRewriteLedger(part: string, path: string, model: string, notice: string | null) uses files, shell, clock, random, screen {
-  const previous = readThinkingDropLedger()
-  writeThinkingDropLedger({
-    last: { at: dates.format(clock.now()) ?? "", kind: "rewrite", lawful: null, reason: null, path, count: 0, consecutive: 1, model, part },
+  const sessionId = processState.getSessionId()
+  const at = dates.format(clock.now()) ?? ""
+  changeThinkingDropLedger(previous => ({
+    last: { at, kind: "rewrite", lawful: null, reason: null, path, count: 0, consecutive: 1, model, part },
     longestRun: max(previous?.longestRun ?? 0, 1),
-    session: sessionRecord(previous, processState.getSessionId(), 0, 0, 0, notice)
-  })
+    session: sessionRecord(previous, sessionId, 0, 0, 0, notice)
+  }))
 }
 
-function writeThinkingDropLedger(ledger: ThinkingDropLedger) uses files, shell, clock, random, screen {
+function changeThinkingDropLedger(change: (previous: ThinkingDropLedger | null) => ThinkingDropLedger) uses files, shell, clock, random, screen {
   const path = thinkingDropLedgerPath()
   folders.make(paths.dirname(filesPath.style(), path)) catch { }
-  files.write(path, `${json.stringify(ledger, 2)}\n`) catch {
+  files.update(path, text => {
+    const held = catch json.parse<ThinkingDropLedger>(text ?? "")
+    return `${json.stringify(change(held.ok ? held.value : null), 2)}\n`
+  }) catch {
     e => {
       debugLog.logForDebugging(`preserved thinking: the health ledger could not be written (${e})`, "warn")
     }
@@ -714,12 +743,6 @@ function readThinkingDropLedgerStrict(): ThinkingDropLedger | null uses files, s
   }
   return json.parse<ThinkingDropLedger>(raw) catch {
     fail healthReport.Waits { file: `thinking drop ledger at ${path} is malformed` }
-  }
-}
-
-function readThinkingDropLedger(): ThinkingDropLedger | null uses files, shell {
-  return readThinkingDropLedgerStrict() catch {
-    return null
   }
 }
 
@@ -865,7 +888,7 @@ function preservedThinkingFreshHealth(ledger: ThinkingDropLedger, sessionId: str
   }
 }
 
-function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: bool, history: dialog.Turn[], reply: dialog.Reply, model: string, settings: string) uses files, shell, clock, random, screen {
+function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: bool, history: dialog.Turn[], reply: dialog.Reply, model: string, settings: string, seat: string) uses files, shell, clock, random, screen {
   const allDrops = reply.transformations ?? []
   const prefixVerdict = turnOwning ? prefixLedger.takePrefixVerdict(rosterOwner) : prefixLedger.takeSidePrefixVerdict(rosterOwner)
   if (allDrops.length > 0) {
@@ -896,7 +919,10 @@ function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: b
     const lawful = outcome.kind == "lawful"
     debugLog.logForDebugging(`preserved thinking: ${lawful ? "note" : "warning"}: ${dropNotice}`, "debug")
     chat.noticed(lawful ? "info" : "warning", dropNotice)
-  } else if (rewrite != null && outcome.kind == "none" && !(!thinkingPolicy.thinkingCarryRides() && (rewrite.path.startsWith("system") || rewrite.path.startsWith("tools")))) {
+    if (!lawful && rewrite == null) {
+      tellLeftOut(seat, dropNotice)
+    }
+  } else if (rewrite != null && outcome.kind == "none" && !(!providers.isFirstPartyAnthropicBaseUrl() && (rewrite.path.startsWith("system") || rewrite.path.startsWith("tools")))) {
     const rewriteNotice = describePrefixRewrite(rewrite.part, rewrite.path)
     if (turnOwning) {
       recordPrefixRewriteLedger(rewrite.part, rewrite.path, model, rewriteNotice)

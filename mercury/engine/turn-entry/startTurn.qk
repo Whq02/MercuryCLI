@@ -1,18 +1,19 @@
 type Begin = { turn: int, line: string, parts: dialog.Part[], riding?: dialog.Part[], effort?: string, id?: string, sentAt?: int, unasked?: bool }
 
-function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, input: operatorInput.Input | null, given: dialog.Part[], id: string, submittedAt?: int, snapshot?: string, consumed?: string[]): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, input: operatorInput.Input | null, given: dialog.Part[], id: string, submittedAt?: int, snapshot?: string, consumed?: string[], mode?: string, modeChosen?: bool): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const line = input == null ? "" : operatorInput.line(input)
   const found = transcriptReader.read(kept.record)
   if (found == null) {
     return null
   }
-  if (found.begun != "") {
+  if (found.begun != null) {
     chat.say("another turn is in progress")
     return null
   }
+  resumeSnapshot.turnBegins(kept.record, found.end)
   const turn = found.turn + 1
   let out: string[] = [`{"kind":"begin","turn":${turn}`]
-  const riding = given.length > 0 || !processBashCommand.written(line) ? ridingParts(clock.now()) : []
+  const riding = transcriptMessages.withRows({ role: "user", parts: given.length > 0 || !processBashCommand.written(line) ? ridingParts(clock.now()) : [] }).parts
   if (riding.length > 0) {
     out.push(",\"riding\":[")
     transcriptsWriter.parts(riding, out)
@@ -26,7 +27,7 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   transcriptsWriter.text("setting", kept.setting, out)
   transcriptsWriter.text("line", line, out)
   out.push(",\"parts\":[")
-  transcriptsWriter.parts(processUserInput.fitInputImages(given, selector), out)
+  transcriptsWriter.parts(transcriptMessages.withRows({ role: "user", parts: processUserInput.fitInputImages(given, selector), id }).parts, out)
   out.push("]")
   if (kept.effort != "") {
     transcriptsWriter.text("effort", kept.effort, out)
@@ -38,33 +39,44 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   if (turnId != "") {
     transcriptsWriter.text("turnId", turnId, out)
   }
-  if (hookMatching.hooksFor("turn.start", hookFire.scopeOf("")).length > 0) {
+  if (mode != null) {
+    transcriptsWriter.text("mode", mode, out)
+  }
+  if (modeChosen == true) {
+    out.push(",\"modeChosen\":true")
+  }
+  const hooked = hookMatching.hooksFor("turn.start", hookFire.scopeOf("")).length > 0
+  if (hooked) {
     out.push(",\"unasked\":true")
   }
   out.push("}")
   const begun = out.join("")
-  let opening: string[] = consumed ?? []
+  let opening: string[] = (consumed ?? []).concat(commandQueue.rowsOver(""))
   opening.push(begun)
   if (snapshot != null && snapshot != "") opening.push(snapshot)
-  if (!transcriptsWriter.keep(kept.record, opening.join("\n"))) {
+  const writing = transcriptsWriter.begin(kept.record, opening.join("\n"))
+  const asksFirst = given.length > 0 && !hooked
+  if (!asksFirst && !transcriptsWriter.stands(writing)) {
     return null
   }
-  return pick(target, selector, allowed, kept, found.end, begun, line)
+  return pick(target, selector, allowed, kept, found.end, begun, asksFirst ? writing : 0)
 }
 
-function ridingParts(now: int): dialog.Part[] uses clock {
+function ridingParts(now: int): dialog.Part[] uses files, shell, clock, random, screen {
   let riding: dialog.Part[] = []
-  for (const notice of commandQueue.takeRidingNotices(now)) {
-    riding = riding.concat(attachmentDrain.queuedParts(notice, now))
-  }
-  for (const raw of shellTaskState.drain("")) {
-    riding.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw.text), meta: true, attachment: "queued_command" })
+  for (const kept of commandQueue.takeRiding(now)) {
+    riding = riding.concat(kept.thing.beside == true ? [{ ...attachmentDrain.besideResults(kept), meta: true, attachment: "queued_command" }] : attachmentDrain.queuedParts(kept, now))
   }
   return riding
 }
 
 door function keptTurn(target: route.Target, selector: string, allowed: bool, record: string, recordEnd: int, begun: string): int uses files, shell, screen, network, clock, random, secrets {
   return jobs.kept(spawn useChatSession.turn(target, selector, allowed, record, recordEnd, begun))
+}
+
+door function unasked(token: int) uses files, shell, screen, network, clock, random, secrets {
+  jobs.cancel(token)
+  jobs.release(token)
 }
 
 door function turned(token: int): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
@@ -75,17 +87,22 @@ door function turned(token: int): string uses files, shell, screen, network, clo
   return await job
 }
 
-function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, recordEnd: int, begun: string, line: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, recordEnd: int, begun: string, writing: int): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   try {
     const began: Begin = json.parse(begun)
     try {
-      const ended = turned(keptTurn(target, selector, allowed, kept.record, recordEnd, begun))
+      const turn = keptTurn(target, selector, allowed, kept.record, recordEnd, begun)
+      if (!transcriptsWriter.stands(writing)) {
+        unasked(turn)
+        return null
+      }
+      turnDriver.reached("stands")
+      const ended = turned(turn)
       const note: transcriptEntries.Note = json.parse(ended.slice(ended.lastIndexOf("\n") + 1))
       if (note.kind != "end" || !transcriptsWriter.keep(kept.record, ended)) {
         return null
       }
       kept.status = note.status
-      kept.last = line
       return kept
     } catch (e: Fault) {
       const words = `${e.what} at ${e.at}`
@@ -96,7 +113,6 @@ function pick(target: route.Target, selector: string, allowed: bool, mut kept: t
         return null
       }
       kept.status = 1
-      kept.last = line
       chat.say(words)
       return kept
     }

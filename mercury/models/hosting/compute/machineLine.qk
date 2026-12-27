@@ -1,0 +1,312 @@
+type Line = { path: string, leases: Set<string>, child: int, turn: int, heard: int, heardAt: int | null, broken: int, last: computeTransport.Ran | null, carried: int, lost: int }
+
+type Standing = { socket: string, turn: int }
+
+const BEAT_MS = 2000
+
+const FRESH_MS = 2 * BEAT_MS
+
+const AGAIN_MOST_MS = 60000
+
+const ASLEEP_MS = 10000
+
+const SURE_WITHIN_MS = 1500
+
+const GLANCE_MS = 20
+
+const FORWARD_WITHIN_MS = 5000
+
+const MOST_CARRIED = 6
+
+const TURNED_AWAY = regex.compile("Permission denied|REMOTE HOST IDENTIFICATION HAS CHANGED", "")
+
+let lines: Map<string, Line> = new Map()
+
+let asked = 0
+
+function socketOf(path: string, turn: int): string {
+  return `${path}.${turn}`
+}
+
+function keyOf(target: hostSsh.SshTarget): string {
+  return json.stringify([target.host, `${target.port ?? 22}`, target.user ?? "", target.key ?? "", target.pinnedHostsFile ?? ""])
+}
+
+door function lineOf(key: string): Line | null {
+  return lines.get(key)
+}
+
+door function joins(key: string, lease: string, path: string): bool {
+  const line = lines.get(key)
+  if (line != null) {
+    lines[key].leases.add(lease)
+    return false
+  }
+  lines.set(key, { path, leases: new Set([lease]), child: -1, turn: 0, heard: 0, heardAt: null, broken: 0, last: null, carried: 0, lost: 0 })
+  return true
+}
+
+door function leaves(key: string, lease: string): int {
+  const line = lines.get(key)
+  if (line == null) {
+    return -1
+  }
+  lines[key].leases.delete(lease)
+  if (line.leases.size > (line.leases.has(lease) ? 1 : 0)) {
+    return -1
+  }
+  lines.delete(key)
+  return line.child
+}
+
+door function begun(key: string, path: string, child: int, turn: int): bool {
+  const line = lines.get(key)
+  if (line == null || line.path != path) {
+    return false
+  }
+  lines.set(key, { ...line, child, turn, heardAt: null, carried: 0 })
+  return true
+}
+
+door function answered(key: string, path: string, heard: int): bool {
+  const line = lines.get(key)
+  if (line == null || line.path != path) {
+    return false
+  }
+  lines.set(key, { ...line, heard: max(line.heard, heard), heardAt: clock.ticks() })
+  return true
+}
+
+door function doubted(key: string) {
+  if (lines.has(key)) {
+    lines[key].heardAt = null
+  }
+}
+
+door function standingNow(key: string): Standing | null {
+  const line = lines.get(key)
+  const at = line?.heardAt
+  return line != null && at != null && clock.ticks() - at < FRESH_MS * 1000000 ? { socket: socketOf(line.path, line.turn), turn: line.turn } : null
+}
+
+door function broke(key: string, path: string, last: computeTransport.Ran | null, lost: int): bool {
+  const line = lines.get(key)
+  if (line == null || line.path != path) {
+    return false
+  }
+  lines.set(key, { ...line, heardAt: null, broken: line.broken + 1, last, lost: line.lost + lost })
+  return true
+}
+
+door function takes(key: string, socket: string, more: int): bool {
+  const line = lines.get(key)
+  if (line == null || socketOf(line.path, line.turn) != socket || line.carried + more > MOST_CARRIED) {
+    return false
+  }
+  lines.set(key, { ...line, carried: line.carried + more })
+  return true
+}
+
+door function nextAsked(): int {
+  asked += 1
+  return asked
+}
+
+door function stands(key: string, target: hostSsh.SshTarget, path: string): int uses files, shell, clock {
+  return jobs.kept(spawn standing(key, target, path))
+}
+
+function ask(child: int, turn: int): bool uses shell {
+  shell.write(child, `${turn}\n`) catch {
+    return false
+  }
+  return true
+}
+
+function start(target: hostSsh.SshTarget, socket: string): int uses files, shell {
+  try {
+    const child = shell.start([hostSsh.sshProgram("ssh"), "-o", "ControlMaster=yes", "-o", `ControlPath=${socket}`, "-o", "ControlPersist=no", ...computeTransport.runnerSshArgs(target, false), "cat"], { env: computeTransport.cloudChildEnv() })
+    ask(child, 0)
+    return child
+  } catch {
+    return -1
+  }
+}
+
+function lastSaid(text: string): int {
+  return int(text.trim().split("\n").at(-1) ?? "") ?? 0
+}
+
+function pauseAfter(awayMs: int): int {
+  return awayMs < computeTransport.CONNECT_AGAIN_FOR_MS ? computeTransport.CONNECT_AGAIN_EVERY_MS : min(awayMs / 4, AGAIN_MOST_MS)
+}
+
+function standing(key: string, target: hostSsh.SshTarget, path: string): int uses files, shell, clock {
+  let heardAt = clock.awake()
+  let turn = 0
+  while (true) {
+    turn += 1
+    const child = start(target, socketOf(path, turn))
+    if (child < 0) {
+      broke(key, path, null, 0)
+      return 0
+    }
+    let wanted = begun(key, path, child, turn)
+    let said = ""
+    let code = -1
+    let passedAt = clock.mark()
+    let owed = 0
+    let owedBy = passedAt
+    while (wanted && code == -1 && (owed == 0 || clock.mark() < owedBy)) {
+      if (owed == 0 && clock.mark() - passedAt > ASLEEP_MS) {
+        owed = nextAsked()
+        owedBy = clock.mark() + SURE_WITHIN_MS
+        ask(child, owed)
+      }
+      passedAt = clock.mark()
+      try {
+        const seen = shell.read(child, owed == 0 ? BEAT_MS : max(1, owedBy - passedAt))
+        code = seen.code
+        said = computeTransport.kept(said + seen.stderr)
+        if (seen.stdout == "" || code != -1) {
+          wanted = lineOf(key)?.path == path
+          continue
+        }
+        const heard = lastSaid(seen.stdout)
+        wanted = answered(key, path, heard)
+        heardAt = clock.awake()
+        owed = heard >= owed ? 0 : owed
+      } catch (e: shell.TimedOut) {
+        ask(child, 0)
+        wanted = lineOf(key)?.path == path
+      } catch (e: shell.Closed) {
+        code = 255
+      }
+    }
+    if (code == -1) {
+      shell.stop(child)
+    }
+    const lost = code == -1 && owed != 0
+    if (!wanted || !broke(key, path, { code, stdout: "", stderr: said }, lost ? 1 : 0)) {
+      return 0
+    }
+    if (lost) {
+      heardAt = clock.awake()
+    } else {
+      clock.sleep(pauseAfter(clock.awake() - heardAt))
+    }
+  }
+  return 0
+}
+
+function open(lease: string, target: hostSsh.SshTarget) uses files, shell, clock, random {
+  if (files.system() == "windows") {
+    return
+  }
+  const folder = controlSocket.controlTempFolder() catch {
+    return
+  }
+  const key = keyOf(target)
+  const path = `${folder}/line-${hash.hexOf(random.bytes(6))}`
+  if (joins(key, lease, path)) {
+    stands(key, target, path)
+  }
+}
+
+function reached(lease: string, target: hostSsh.SshTarget, stopped: () => bool): computeTransport.Ran | null uses files, shell, clock, random fails computeTransport.ComputeStopped {
+  open(lease, target)
+  const key = keyOf(target)
+  const giveUpAt = clock.awake() + computeTransport.CONNECT_AGAIN_FOR_MS
+  let broken = 0
+  while (true) {
+    const line = lineOf(key)
+    if (line == null) {
+      return null
+    }
+    if (line.heardAt != null) {
+      return { code: 0, stdout: "", stderr: "" }
+    }
+    if (line.broken > broken) {
+      broken = line.broken
+      const last = line.last
+      if (last == null || !computeTransport.neverConnected(last)) {
+        return last != null && regex.test(TURNED_AWAY, last.stderr) ? last : null
+      }
+      if (clock.awake() >= giveUpAt) {
+        return last
+      }
+    }
+    if (stopped()) {
+      fail computeTransport.ComputeStopped { reason: "stopped" }
+    }
+    clock.sleep(GLANCE_MS)
+  }
+  return null
+}
+
+function close(lease: string, target: hostSsh.SshTarget) uses shell {
+  const child = leaves(keyOf(target), lease)
+  if (child >= 0) {
+    shell.stop(child)
+  }
+}
+
+function pathTo(target: hostSsh.SshTarget): string {
+  return standingNow(keyOf(target))?.socket ?? "none"
+}
+
+function told(socket: string, order: "forward" | "cancel", there: string, here: string, host: string): bool uses files, shell {
+  const ran = shell.run([hostSsh.sshProgram("ssh"), "-F", "/dev/null", "-O", order, "-o", `ControlPath=${socket}`, "-R", `${there}:${here}`, host], { env: computeTransport.cloudChildEnv(), timeout: FORWARD_WITHIN_MS }) catch {
+    return false
+  }
+  return ran.code == 0
+}
+
+function carry(target: hostSsh.SshTarget, there: string, here: string, tried: int): Standing | null uses files, shell {
+  const key = keyOf(target)
+  const now = standingNow(key)
+  if (now == null || now.turn == tried || !takes(key, now.socket, 1)) {
+    return null
+  }
+  if (told(now.socket, "forward", there, here, target.host)) {
+    return now
+  }
+  takes(key, now.socket, -1)
+  return { socket: "", turn: now.turn }
+}
+
+function standingTurn(target: hostSsh.SshTarget): int {
+  return standingNow(keyOf(target))?.turn ?? 0
+}
+
+function standsAnew(target: hostSsh.SshTarget, turn: int): bool {
+  const now = standingTurn(target)
+  return now != 0 && now != turn
+}
+
+function losses(target: hostSsh.SshTarget): int {
+  return lineOf(keyOf(target))?.lost ?? 0
+}
+
+function letDown(socket: string, target: hostSsh.SshTarget, there: string, here: string) uses files, shell {
+  told(socket, "cancel", there, here, target.host)
+  takes(keyOf(target), socket, -1)
+}
+
+function sure(target: hostSsh.SshTarget) uses shell, clock {
+  const key = keyOf(target)
+  const line = lineOf(key)
+  if (line == null || line.heardAt == null) {
+    return
+  }
+  const turn = nextAsked()
+  const until = clock.mark() + SURE_WITHIN_MS
+  const sent = ask(line.child, turn)
+  while (sent && clock.mark() < until) {
+    if ((lineOf(key)?.heard ?? turn) >= turn) {
+      return
+    }
+    clock.sleep(GLANCE_MS)
+  }
+  doubted(key)
+}

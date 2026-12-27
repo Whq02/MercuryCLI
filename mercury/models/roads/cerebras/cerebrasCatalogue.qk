@@ -19,7 +19,7 @@ function cerebrasRank(model: compatRoadCatalogue.Live): int {
 
 function cerebrasRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = cerebrasPins.cerebrasDisplayPin(model.id)
-  return { id: cerebrasPins.cerebrasQualifiedId(model.id), displayName: cerebrasPins.cerebrasDisplayName(model.id), observedAt: pin != null ? cerebrasPins.CEREBRAS_OBSERVED_AT : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
+  return { id: cerebrasPins.cerebrasQualifiedId(model.id), displayName: cerebrasPins.cerebrasDisplayName(model.id), observedAt: pin != null ? cerebrasPins.CEREBRAS_OBSERVED_AT : instants.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
 function cerebrasPin(id: string): compatRoadCatalogue.Pin | null {
@@ -28,5 +28,5 @@ function cerebrasPin(id: string): compatRoadCatalogue.Pin | null {
 }
 
 function cerebrasImages(id: string): bool {
-  return cerebrasPins.cerebrasDisplayPin(id)?.images ?? false
+  return cerebrasPins.cerebrasDisplayPin(id)?.images ?? true
 }

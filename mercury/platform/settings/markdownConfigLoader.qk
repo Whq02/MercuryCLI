@@ -16,8 +16,8 @@ function extractDescriptionFromMarkdown(content: string, defaultDescription: str
       }
       withoutHeading = line.slice(rest)
     }
-    if (withoutHeading.length > 100) {
-      return `${withoutHeading.slice(0, 97)}...`
+    if (utf8.count(withoutHeading) > 100) {
+      return `${utf8.slice(withoutHeading, 0, 97)}...`
     }
     return withoutHeading
   }
@@ -53,18 +53,6 @@ function parseSlashCommandToolsFromFrontmatter(value: json.Value): string[] {
   return parsed.includes("*") ? ["*"] : parsed
 }
 
-function folder(path: string): bool uses files {
-  try {
-    return files.stat(path).kind == "folder"
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
-function insideTree(path: string, root: string): bool {
-  return path == root || path.startsWith(`${root}/`)
-}
-
 function getProjectDirsUpToHome(subdir: string, cwd: string, homes: string[]): string[] uses files, shell {
   const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
   let level = paths.normalize(style, cwd)
@@ -72,7 +60,7 @@ function getProjectDirsUpToHome(subdir: string, cwd: string, homes: string[]): s
   let boundary = gitRoot.findGitRoot(cwd)
   if (boundary != null) {
     const outer = gitRoot.findGitRoot(filesCwd.getOriginalCwd())
-    if (outer != null && paths.normalize(style, outer) != paths.normalize(style, boundary) && insideTree(boundary, outer)) {
+    if (outer != null && paths.normalize(style, outer) != paths.normalize(style, boundary) && filesPath.insideTree(boundary, outer)) {
       const innerRoot = git.findCanonicalGitRoot(boundary)
       const outerRoot = git.findCanonicalGitRoot(outer)
       if (innerRoot != null && outerRoot != null && paths.normalize(style, innerRoot) != paths.normalize(style, outerRoot)) {
@@ -88,7 +76,7 @@ function getProjectDirsUpToHome(subdir: string, cwd: string, homes: string[]): s
     }
     for (const name of homes) {
       const path = paths.join(style, level, `${name}/${subdir}`)
-      if (folder(path)) {
+      if (folders.folder(path)) {
         dirs.push(path)
       }
     }

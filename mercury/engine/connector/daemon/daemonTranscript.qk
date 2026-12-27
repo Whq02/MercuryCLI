@@ -1,16 +1,18 @@
 type LivePhase = "thinking" | "tool" | "responding" | "idle"
 
-type LiveTurnState = { inFlight: bool, phase: LivePhase, unresolvedToolUseIDs: string[], turnStartedAtMs: int | null }
+type LiveTurnState = { phase: LivePhase, unresolvedToolUseIDs: string[], turnStartedAtMs: int | null }
 
-const IDLE_TURN_STATE: LiveTurnState = { inFlight: false, phase: "idle", unresolvedToolUseIDs: [], turnStartedAtMs: null }
+const IDLE_TURN_STATE: LiveTurnState = { phase: "idle", unresolvedToolUseIDs: [], turnStartedAtMs: null }
 
 type UserRow = { uuid: string, ids: string[], text: string, at: int | null, meta: bool, results: bool }
 
-type RowFacts = { users: UserRow[], messages: Set<string>, texts: Map<string, string[]>, foldedTextIds?: Set<string>, issued: Map<string, int>, live: LiveTurnState }
+type RowFacts = { users: UserRow[], messages: Set<string>, texts: Set<string>, foldedTextIds?: Set<string>, left: Set<string>, issued: Map<string, int>, live: LiveTurnState }
 
-type Reading = { history: dialog.Turn[], rows: RowFacts, fold: foldResult.Fold | null }
+type Reading = { map: recordMap.RecordMap | null, from: int, history: dialog.Turn[], rows: RowFacts, fold: foldResult.Fold | null }
 
 type DisplayRow = { row: daemonShared.DisplayRowV1, anchor: int, parts: int }
+
+type Place = { anchor: int, parts: int }
 
 type Shown =
   | { kind: "display", row: daemonShared.DisplayRowV1, at: int }
@@ -20,21 +22,25 @@ type State = {
   path: string,
   lastFingerprint: string,
   read: bool,
+  map: recordMap.RecordMap | null,
   history: dialog.Turn[],
   rows: RowFacts,
   fold: foldResult.Fold | null,
+  foldAt: string,
+  leftAt: Place | null,
   displayRows: DisplayRow[],
-  painted: dialog.Turn[],
+  painted: standIns.Page,
+  book: chatBook.Book,
   shown: Shown[],
-  rowsAfterTail: int,
   unreadableFingerprint: string
 }
 
-type FactsState = { users: UserRow[], messages: Set<string>, texts: Map<string, string[]>, issued: Map<string, int>, open: string[], lastPromptMs: int | null, lastAssistantMs: int | null, lastKind: string }
+type FactsState = { users: UserRow[], messages: Set<string>, texts: Set<string>, leaving: string[], left: Set<string>, issued: Map<string, int>, open: string[], lastPromptMs: int | null, lastAssistantMs: int | null, lastKind: string }
 
-type Followed = { file: string, end: int, cursor: liveHistory.Cursor | null }
+type Followed = { file: string, end: int, cursor: liveHistory.Cursor | null, map: recordMap.RecordMap | null, from: int, whole: int }
 
-type FollowedRecord = { history: dialog.Turn[], size: int, modified: int }
+const HELD_BYTES = 524288
+const FACTS_HELD = 1024
 
 type HeldAt = { from: int, generation: int }
 
@@ -43,42 +49,23 @@ type Step = { reading: Reading, followed: Followed, facts: FactsState }
 let followed: Map<string, Followed> = new Map()
 let facts: Map<string, FactsState> = new Map()
 
-const NO_ROWS: RowFacts = { users: [], messages: new Set(), texts: {}, issued: {}, live: IDLE_TURN_STATE }
+const NO_ROWS: RowFacts = { users: [], messages: new Set(), texts: new Set(), left: new Set(), issued: {}, live: IDLE_TURN_STATE }
 
 function fresh(path: string): State {
-  return { path, lastFingerprint: "", read: false, history: [], rows: NO_ROWS, fold: null, displayRows: [], painted: [], shown: [], rowsAfterTail: 0, unreadableFingerprint: "" }
+  return { path, lastFingerprint: "", read: false, map: null, history: [], rows: NO_ROWS, fold: null, foldAt: "", leftAt: null, displayRows: [], painted: standIns.open(NO_ROWS, ""), book: chatBook.loose(), shown: [], unreadableFingerprint: "" }
 }
 
-function fingerprint(path: string): string uses files {
-  const stat = files.stat(path) catch {
-    return ""
-  }
-  return `${stat.device}:${stat.inode}:${stat.size}:${stat.modified}:${stat.changed}`
+function oversized(history: dialog.Turn[]): bool {
+  return history.some(turn => turn.parts.some(part => part.kind == "text" && part.text.length > HELD_BYTES))
 }
 
-function followedRecord(s: State, path: string): FollowedRecord | null {
-  const at = s.lastFingerprint.split(":")
-  if (!s.read || s.path != path || at.length != 5) {
-    return null
-  }
-  return { history: s.history, size: int(at[2]) ?? 0, modified: int(at[3]) ?? 0 }
-}
-
-function sizeOf(path: string): int uses files {
-  const stat = files.stat(path) catch {
-    return -1
-  }
-  return stat.size
+function left(s: State): State {
+  return { ...fresh(s.path), fold: s.fold, foldAt: s.foldAt, leftAt: endOf(s), displayRows: s.displayRows }
 }
 
 function blocksOf(row: Map<string, json.Value>): json.Value[] {
   const content = rowGraph.messageOf(row).get("content") ?? null
   return content != null && content.kind == "list" ? content : []
-}
-
-function blockField(block: json.Value, key: string): string {
-  const fields = entryCodec.object(block)
-  return fields == null ? "" : entryCodec.str(fields.get(key) ?? null)
 }
 
 function userText(row: Map<string, json.Value>): string {
@@ -88,8 +75,8 @@ function userText(row: Map<string, json.Value>): string {
   }
   let out = ""
   for (const block of blocksOf(row)) {
-    if (blockField(block, "type") == "text") {
-      out += blockField(block, "text")
+    if (wirecore.text(block, "type") == "text") {
+      out += wirecore.text(block, "text")
     }
   }
   return out
@@ -114,8 +101,36 @@ function rowIds(row: Map<string, json.Value>): string[] {
   return ids
 }
 
+function holds(rows: RowFacts, role: string, id: string): bool {
+  return role == "user" ? rows.users.some(row => row.ids.includes(id)) : rows.texts.has(id) || rows.foldedTextIds?.has(id) == true
+}
+
+function factsOf(turns: dialog.Turn[]): RowFacts {
+  return { ...NO_ROWS, texts: new Set(turns.filter(turn => turn.role == "assistant").map(turn => turn.id ?? "")) }
+}
+
 function freshFacts(): FactsState {
-  return { users: [], messages: new Set(), texts: new Map(), issued: new Map(), open: [], lastPromptMs: null, lastAssistantMs: null, lastKind: "" }
+  return { users: [], messages: new Set(), texts: new Set(), leaving: [], left: new Set(), issued: new Map(), open: [], lastPromptMs: null, lastAssistantMs: null, lastKind: "" }
+}
+
+function newestOf(ids: Set<string>): Set<string> {
+  return ids.size > 2 * FACTS_HELD ? new Set([...ids].slice(-FACTS_HELD)) : ids
+}
+
+function newestFacts(mut f: FactsState) {
+  if (f.users.length > 2 * FACTS_HELD) {
+    f.users = f.users.slice(-FACTS_HELD)
+  }
+  f.messages = newestOf(f.messages)
+  f.texts = newestOf(f.texts)
+  f.left = newestOf(f.left)
+  if (f.issued.size > 2 * FACTS_HELD) {
+    let issued: Map<string, int> = new Map()
+    for (const call of f.issued.keys().slice(-FACTS_HELD)) {
+      issued.set(call, f.issued[call])
+    }
+    f.issued = issued
+  }
 }
 
 function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
@@ -123,7 +138,9 @@ function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
   if (kind == "clear") {
     f.users = []
     f.messages = new Set()
-    f.texts = new Map()
+    f.texts = new Set()
+    f.leaving = []
+    f.left = new Set()
     f.issued = new Map()
     f.open = []
     f.lastPromptMs = null
@@ -131,9 +148,22 @@ function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
     f.lastKind = ""
     return
   }
+  if (kind == "queue-operation") {
+    const id = entryCodec.str(row.get("commandUuid") ?? null)
+    if (id != "" && entryCodec.str(row.get("operation") ?? null) != "enqueue") {
+      f.leaving.push(id)
+    }
+    return
+  }
   const at = transcriptMessages.stamp(row)
+  if (kind == "attachment" || kind == "user") {
+    for (const id of f.leaving) {
+      f.left.add(id)
+    }
+    f.leaving = []
+  }
   if (kind == "attachment") {
-    const attachment = entryCodec.object(row.get("attachment") ?? null)
+    const attachment = jsonvalue.fieldsOf(row.get("attachment") ?? null)
     if (attachment != null && entryCodec.str(attachment.get("type") ?? null) == "queued_command" && entryCodec.str(attachment.get("commandMode") ?? null) != "task-notification") {
       const source = entryCodec.str(attachment.get("source_uuid") ?? null)
       if (source != "") {
@@ -145,14 +175,14 @@ function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
   if (kind == "user") {
     let results = false
     for (const block of blocksOf(row)) {
-      if (blockField(block, "type") == "tool_result") {
+      if (wirecore.text(block, "type") == "tool_result") {
         results = true
-        const id = blockField(block, "tool_use_id")
+        const id = wirecore.text(block, "tool_use_id")
         f.open = f.open.filter(call => call != id)
       }
     }
     const text = userText(row)
-    const meta = entryCodec.yes(row.get("isMeta") ?? null)
+    const meta = jsonvalue.isTrue(row.get("isMeta") ?? null)
     f.users.push({ uuid: rowGraph.uuidOf(row), ids: rowIds(row), text, at, meta, results })
     if (!results && !meta && !text.trimStart().startsWith("<bash-input>") && !syntheticText(text) && at != null) {
       f.lastPromptMs = at
@@ -171,9 +201,9 @@ function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
   }
   const blocks = blocksOf(row)
   for (const block of blocks) {
-    const kind = blockField(block, "type")
+    const kind = wirecore.text(block, "type")
     if (kind == "tool_use") {
-      const call = blockField(block, "id")
+      const call = wirecore.text(block, "id")
       if (call != "") {
         f.open.push(call)
         if (at != null) {
@@ -181,13 +211,11 @@ function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
         }
       }
     } else if (kind == "text" && id != "") {
-      let said = f.texts.get(id) ?? []
-      said.push(blockField(block, "text"))
-      f.texts.set(id, said)
+      f.texts.add(id)
     }
   }
   if (blocks.length > 0) {
-    const last = blockField(blocks[blocks.length - 1], "type")
+    const last = wirecore.text(blocks[blocks.length - 1], "type")
     f.lastKind = last == "thinking" || last == "redacted_thinking" ? "thinking" : last == "tool_use" ? "tool" : "responding"
   }
 }
@@ -196,7 +224,7 @@ function rowFactsOf(f: FactsState): RowFacts {
   const promptOpen = f.lastPromptMs != null && (f.lastAssistantMs == null || f.lastAssistantMs < f.lastPromptMs - 1)
   const inFlight = f.open.length > 0 || f.lastKind == "thinking" || promptOpen
   const phase: LivePhase = !inFlight ? "idle" : f.open.length > 0 ? "tool" : "thinking"
-  return { users: f.users, messages: f.messages, texts: f.texts, issued: f.issued, live: { inFlight, phase, unresolvedToolUseIDs: f.open, turnStartedAtMs: inFlight ? f.lastPromptMs : null } }
+  return { users: f.users, messages: f.messages, texts: f.texts, left: f.left, issued: f.issued, live: { phase, unresolvedToolUseIDs: f.open, turnStartedAtMs: inFlight ? f.lastPromptMs : null } }
 }
 
 door function forget(path: string) {
@@ -214,43 +242,105 @@ door function readRecord(path: string): Reading | null uses files, clock {
   return step.reading
 }
 
+function glance(path: string): Reading | null uses files, clock {
+  return glanceAt(recordMap.current(path))
+}
+
+function glanceAt(map: recordMap.RecordMap | null): Reading | null uses files, clock {
+  return map == null ? null : heldStep(map, 0)?.reading
+}
+
 function nextStep(path: string, had: Followed | null, known: FactsState): Step | null uses files, clock {
   const stat = files.stat(path) catch {
     return null
   }
   const file = `${stat.device}:${stat.inode}`
-  const prior = had == null || had.file != file ? null : had.cursor
-  if (had != null && prior != null) {
+  const held = had?.map
+  if (had != null && held != null && had.file == file) {
     const got = files.notesFrom(path, had.end) catch {
       return null
     }
-    const entries = transcriptDecode.decodeTranscriptBuffer(got.text).entries
-    let kept = known
-    const step = got.from == had.end ? extendedStep(prior, file, entries, got.end, kept) : null
-    if (step != null) {
-      return step
+    const map = got.from == had.end ? recordMap.grown(held, got.text) : null
+    if (map != null) {
+      return addedStep(had, held, map, got.text, known) ?? heldStep(map, had.from)
     }
   }
-  const view = resumeSnapshot.cached(path)
-  const viewed = view == null || !resumeSnapshot.current(view, stat) ? null : view.rows
-  if (view != null && viewed != null) {
-    return { reading: { history: view.result.history, rows: rowFactsOf(viewed), fold: view.result.fold }, followed: { file, end: stat.size, cursor: shown(view.cursor) }, facts: viewed }
-  }
-  const read = resumeSnapshot.followable(path, file, stat.size)
-  if (read != null) {
-    return { reading: { history: read.past.history, rows: rowFactsOf(read.rows), fold: read.past.fold }, followed: { file, end: read.end, cursor: shown(read.cursor) }, facts: read.rows }
-  }
-  const whole = files.notesFrom(path, 0) catch {
+  const map = recordMap.current(path)
+  return map == null ? null : heldStep(map, 0)
+}
+
+function pastOf(reading: Reading): transcriptReader.Past {
+  return { ...(reading.map?.contents?.past ?? transcriptReader.empty()), history: reading.history }
+}
+
+function addedStep(had: Followed, before: recordMap.RecordMap, map: recordMap.RecordMap, text: string, known: FactsState): Step | null uses files, clock {
+  const prior = had.cursor
+  if (prior == null) {
     return null
   }
-  return projectedStep(path, file, transcriptDecode.decodeTranscriptBuffer(whole.text).entries, whole.end)
+  const entries = recordMap.entriesOf(text, { names: before.index.names, receipts: map.index.receipts })
+  let next = liveHistory.extended(prior, entries)
+  if (next == null) {
+    return null
+  }
+  let facts = known
+  for (const entry of entries) {
+    factsStep(facts, entry)
+  }
+  newestFacts(facts)
+  const stretches = map.contents.stretches
+  let from = had.from
+  while (from < before.contents.stretches.length - 1 && map.weight - stretches[from + 1].weight >= HELD_BYTES) {
+    from += 1
+  }
+  const whole = max(had.whole, stretches[stretches.length - 1].weight)
+  if (recordMap.wholeFrom(map, HELD_BYTES) - whole >= HELD_BYTES) {
+    return heldStep(map, from)
+  }
+  if (from > had.from) {
+    next.past.history = next.past.history.slice(stretches[from].first - stretches[had.from].first)
+  }
+  return { reading: { map, from, history: next.past.history, rows: rowFactsOf(facts), fold: next.past.fold }, followed: { file: had.file, end: map.end, cursor: shown(next), map, from, whole }, facts }
+}
+
+function heldFrom(map: recordMap.RecordMap): int {
+  const newest = map.contents.stretches.length - 1
+  let from = newest
+  while (from > 0 && (from == newest || map.weight - map.contents.stretches[from].weight < HELD_BYTES)) {
+    from -= 1
+  }
+  return from
+}
+
+function heldStep(source: recordMap.RecordMap, least: int): Step | null uses files, clock {
+  let map = source
+  const from = max(least, heldFrom(map))
+  const read = recordMap.newestTurns(map, from, HELD_BYTES)
+  if (read == null) {
+    return null
+  }
+  if ((read.damaged || map.damaged) && map.contents.work.damage == null) {
+    const start = read.damaged ? map.contents.stretches[from].start : 0
+    const damage = transcriptReader.damageIn(map.contents.path, start, map.end)
+    if (damage.malformed + damage.invalid > 0) {
+      map.contents.work.damage = transcriptReader.damageCounts(damage)
+    }
+  }
+  let facts = freshFacts()
+  for (const entry of read.entries) {
+    factsStep(facts, entry)
+  }
+  newestFacts(facts)
+  const past = { ...map.contents.past, history: read.turns }
+  const cursor: liveHistory.Cursor | null = map.contents.own ? { record: map.contents.path, tip: read.tip, lastId: read.lastId, turn: map.marks.starts, open: map.marks.open, asking: null, past } : null
+  return { reading: { map, from, history: read.turns, rows: rowFactsOf(facts), fold: past.fold }, followed: { file: map.contents.file, end: map.end, cursor, map, from, whole: recordMap.wholeFrom(map, HELD_BYTES) }, facts }
 }
 
 door function readHeld(path: string, text: string, from: int, end: int, generation: int): Reading | null uses clock {
   const file = `held:${generation}`
   const had = followed.get(path)
   const prior = had == null || had.file != file ? null : had.cursor
-  const entries = transcriptDecode.decodeTranscriptBuffer(text).entries
+  const entries = transcriptDecode.entries(text)
   let kept = facts.get(path) ?? freshFacts()
   let step: Step | null = null
   if (had != null && prior != null && from == had.end) {
@@ -268,7 +358,7 @@ door function readHeld(path: string, text: string, from: int, end: int, generati
 }
 
 function shown(cursor: liveHistory.Cursor | null): liveHistory.Cursor | null {
-  return cursor == null ? null : { ...cursor, past: { ...cursor.past, fileHistorySnapshots: [] } }
+  return cursor == null ? null : { ...cursor, past: { ...cursor.past, asked: [], fileHistorySnapshots: [], fileHistoryUndo: null } }
 }
 
 door function heldAt(path: string): HeldAt {
@@ -280,27 +370,23 @@ door function heldAt(path: string): HeldAt {
 }
 
 function extendedStep(prior: liveHistory.Cursor, file: string, entries: Map<string, json.Value>[], end: int, mut kept: FactsState): Step | null uses clock {
-  const next = liveHistory.extended(prior, file, entries) catch {
-    return null
-  }
+  const next = liveHistory.extended(prior, entries)
   if (next == null) {
     return null
   }
   for (const entry of entries) {
     factsStep(kept, entry)
   }
-  return { reading: { history: next.past.history, rows: rowFactsOf(kept), fold: next.past.fold }, followed: { file, end, cursor: shown(next) }, facts: kept }
+  return { reading: { map: null, from: 0, history: next.past.history, rows: rowFactsOf(kept), fold: next.past.fold }, followed: { file, end, cursor: shown(next), map: null, from: 0, whole: 0 }, facts: kept }
 }
 
 function projectedStep(path: string, file: string, all: Map<string, json.Value>[], end: int): Step | null uses clock {
-  const full = liveHistory.project(path, file, all) catch {
-    return null
-  }
+  const full = liveHistory.project(path, file, all)
   let fresh = freshFacts()
   for (const entry of all) {
     factsStep(fresh, entry)
   }
-  return { reading: { history: full.past.history, rows: rowFactsOf(fresh), fold: full.past.fold }, followed: { file, end, cursor: shown(full.cursor) }, facts: fresh }
+  return { reading: { map: null, from: 0, history: full.past.history, rows: rowFactsOf(fresh), fold: full.past.fold }, followed: { file, end, cursor: shown(full.cursor), map: null, from: 0, whole: 0 }, facts: fresh }
 }
 
 function anchorAfter(history: dialog.Turn[], turn: dialog.Turn): int {
@@ -313,28 +399,89 @@ function anchorAfter(history: dialog.Turn[], turn: dialog.Turn): int {
   return -1
 }
 
-function displayRowsAfterFold(rows: DisplayRow[], was: dialog.Turn[], now: dialog.Turn[]): DisplayRow[] {
+function firstOf(map: recordMap.RecordMap | null, from: int): int {
+  return map == null ? 0 : map.contents.stretches[from].first
+}
+
+function displayRowsAfterFold(s: State, reading: Reading): DisplayRow[] {
+  const was = s.history
+  const first = firstOf(s.map, s.book.from)
   let out: DisplayRow[] = []
-  for (const d of rows) {
-    const before = min(d.anchor, was.length)
-    const anchor = before > 0 ? anchorAfter(now, was[before - 1]) : was.length > 0 ? anchorAfter(now, was[0]) - 1 : 0
+  for (const d of s.displayRows) {
+    const before = min(d.anchor - first, was.length)
+    if (before < 0 || was.length == 0 && d.anchor > 0) {
+      continue
+    }
+    const anchor = before > 0 ? anchorAfter(reading.history, was[before - 1]) : was.length > 0 ? anchorAfter(reading.history, was[0]) - 1 : 0
     if (anchor >= 0) {
-      out.push({ ...d, anchor })
+      out.push({ ...d, anchor: firstOf(reading.map, reading.from) + anchor })
     }
   }
   return out
 }
 
-function take(mut s: State, reading: Reading, at: string) {
-  let rows = reading.rows
-  if (reading.fold != null && reading.history.length > 0 && systemMessages.isFoldBoundaryMessage(reading.history[0])) {
-    const same = s.fold != null && s.history.length > 0 && s.history[0].at == reading.history[0].at
-    rows.foldedTextIds = same ? s.rows.foldedTextIds : new Set(s.rows.texts.keys())
-    s.displayRows = same ? s.displayRows : displayRowsAfterFold(s.displayRows, s.history, reading.history)
+function foldOf(map: recordMap.RecordMap | null, history: dialog.Turn[]): string {
+  if (map != null) {
+    return `${map.contents.file}:${map.contents.stretches[0].start}`
   }
+  return history.length > 0 && ladder.isFoldCapsule(history[0]) ? `${history[0].at ?? 0}` : ""
+}
+
+function startsOf(reading: Reading, rows: DisplayRow[]): Map<int, int> {
+  const commands = rows.filter(d => d.row.kind == "command")
+  let starts: Map<int, int> = new Map()
+  for (let number = 1; number <= reading.from; number += 1) {
+    const first = firstOf(reading.map, number)
+    starts.set(number, first + commands.filter(d => d.anchor <= first).length)
+  }
+  return starts
+}
+
+function placedByTime(d: DisplayRow, reading: Reading): DisplayRow {
+  let before = reading.history.length
+  while (before > 0 && (reading.history[before - 1].at ?? 0) > d.row.atMs) {
+    before -= 1
+  }
+  const last = before > 0 ? reading.history[before - 1] : null
+  return { ...d, anchor: firstOf(reading.map, reading.from) + before, parts: last != null && last.role == "user" ? last.parts.length : 0 }
+}
+
+function belowTheReply(d: DisplayRow, reading: Reading): DisplayRow {
+  const at = d.anchor - firstOf(reading.map, reading.from)
+  const reply = d.row.kind == "command" && at >= 0 && at < reading.history.length ? reading.history[at] : null
+  const stood = reply?.thoughtAt ?? reply?.saidAt
+  return stood != null && stood <= d.row.atMs ? { ...d, anchor: d.anchor + 1, parts: 0 } : d
+}
+
+function take(mut s: State, reading: Reading, at: string) {
+  if (!s.read && s.leftAt == null) {
+    s.displayRows = s.displayRows.map(d => placedByTime(d, reading))
+  }
+  let rows = reading.rows
+  const foldAt = foldOf(reading.map, reading.history)
+  if (reading.fold != null) {
+    const same = s.fold != null && s.foldAt == foldAt
+    rows.foldedTextIds = same ? s.rows.foldedTextIds : s.rows.texts
+    s.displayRows = same ? s.displayRows : displayRowsAfterFold(s, reading)
+  }
+  if (reading.map == null || s.map == null || s.map.contents.epoch != reading.map.contents.epoch) {
+    const starts = startsOf(reading, s.displayRows)
+    s.book = { ...chatBook.loose(), from: reading.from, base: starts.get(reading.from) ?? 0, bases: starts }
+  }
+  while (s.book.from < reading.from) {
+    const start = chatBook.startOf(s.book, s.book.from)
+    s.book.bases.set(s.book.from, start)
+    s.book.base = s.book.cuts.length > 0 ? s.book.cuts[0] + s.book.base : firstOf(reading.map, s.book.from + 1)
+    s.book.cuts = s.book.cuts.slice(1).map(cut => cut - (s.book.base - start))
+    s.book.from += 1
+  }
+  s.displayRows = s.displayRows.map(d => belowTheReply(d, reading))
+  s.map = reading.map
   s.history = reading.history
   s.rows = rows
   s.fold = reading.fold
+  s.foldAt = foldAt
+  s.leftAt = null
   s.read = true
   s.lastFingerprint = at
   s.unreadableFingerprint = ""
@@ -349,26 +496,19 @@ function hasUnreadTranscript(s: State, now: string): bool {
   return now != "" && now != s.lastFingerprint && now != s.unreadableFingerprint
 }
 
-function issuedAtMs(s: State, ids: string[]): Map<string, int> {
-  let out: Map<string, int> = new Map()
-  for (const id of ids) {
-    const at = s.rows.issued.get(id)
-    if (at == null) {
-      continue
-    }
-    out.set(id, at)
-  }
-  return out
+function endOf(s: State): Place {
+  const last = s.history.length > 0 ? s.history[s.history.length - 1] : null
+  return s.leftAt ?? { anchor: firstOf(s.map, s.book.from) + s.history.length, parts: last != null && last.role == "user" ? last.parts.length : 0 }
 }
 
 function addDisplayRow(mut s: State, row: daemonShared.DisplayRowV1) {
   const kept = row.kind == "away_summary" ? s.displayRows.filter(d => d.row.kind != "away_summary") : s.displayRows
-  const last = s.history.length > 0 ? s.history[s.history.length - 1] : null
-  s.displayRows = [...kept, { row, anchor: s.history.length, parts: last != null && last.role == "user" ? last.parts.length : 0 }]
+  const end = endOf(s)
+  s.displayRows = [...kept, { row, anchor: end.anchor, parts: end.parts }]
 }
 
-function dropCutAnswers(mut s: State) {
-  s.displayRows = s.displayRows.filter(d => d.row.kind != "cut_answer")
+function dropRows(mut s: State, kind: string) {
+  s.displayRows = s.displayRows.filter(d => d.row.kind != kind)
 }
 
 function followCrew(mut s: State, line: string | null): bool {
@@ -429,6 +569,16 @@ function endedRunResults(s: State, facts: seatProjections.SessionFactsV1 | null,
   return [{ role: "user", parts, at: reply.at }]
 }
 
+function typedAt(turn: dialog.Turn): int | null {
+  const first = turn.role == "user" && turn.parts.length > 0 ? turn.parts[0] : null
+  return first != null && first.kind == "text" && (first.row ?? "").startsWith("command:") ? turn.at ?? 0 : null
+}
+
+function typedSince(turn: dialog.Turn, since: int | null): bool {
+  const at = typedAt(turn)
+  return since != null && at != null && at >= since
+}
+
 function commandTurn(row: daemonShared.DisplayRowV1, index: int): dialog.Turn {
   const key = `command:${row.atMs}:${index}`
   return { role: "user", at: row.atMs, parts: [
@@ -437,65 +587,115 @@ function commandTurn(row: daemonShared.DisplayRowV1, index: int): dialog.Turn {
   ] }
 }
 
-function paint(mut s: State, held: dialog.Turn[], afterTail: dialog.Turn[], answered: dialog.Turn[]) {
-  let rows: dialog.Turn[] = []
+function bookOf(reading: Reading): chatBook.Book {
+  const base = firstOf(reading.map, reading.from)
+  const contents = reading.map?.contents
+  return { ...chatBook.loose(), contents, from: reading.from, base, cuts: (contents?.stretches ?? []).slice(reading.from + 1).map(each => each.first - base) }
+}
+
+function rowsWithin(rows: DisplayRow[], number: int, first: int, next: int | null): DisplayRow[] {
+  return rows.filter(d => (number == 0 || d.anchor > first) && (next == null || d.anchor <= next))
+}
+
+function stripped(mut page: standIns.Page, turns: dialog.Turn[], first: int, base: int, displayRows: DisplayRow[], answered: dialog.Turn[]): Shown[] {
   let shown: Shown[] = []
   let from = 0
   let answeredIn = false
   let i = 0
-  while (i < s.displayRows.length) {
-    const at = min(s.displayRows[i].anchor, s.history.length)
-    for (let pos = from; pos < at; pos += 1) {
-      rows.push(s.history[pos])
-    }
-    from = at
-    const last = at > 0 && s.history[at - 1].role == "user" ? s.history[at - 1] : null
+  while (i < displayRows.length) {
+    const to = max(from, min(displayRows[i].anchor - first, turns.length))
+    const last = to > 0 && turns[to - 1].role == "user" ? turns[to - 1] : null
+    const parts = displayRows[i].parts
     let used = -1
-    const first = s.displayRows[i].parts
-    if (last != null && first > 0 && first < last.parts.length) {
-      rows[rows.length - 1].parts = last.parts.slice(0, first)
-      used = first
+    if (last != null && parts > 0 && parts < last.parts.length) {
+      standIns.written(page, turns.slice(from, to - 1).concat({ ...last, parts: last.parts.slice(0, parts) }))
+      used = parts
+    } else if (to > from) {
+      standIns.written(page, turns.slice(from, to))
     }
-    if (at == s.history.length) {
-      rows.push(...answered)
+    from = to
+    if (to == turns.length) {
+      for (const turn of answered) {
+        standIns.own(page, turn)
+      }
       answeredIn = true
     }
-    while (i < s.displayRows.length && min(s.displayRows[i].anchor, s.history.length) == at) {
-      const d = s.displayRows[i]
+    while (i < displayRows.length && min(displayRows[i].anchor - first, turns.length) <= to) {
+      const d = displayRows[i]
       if (last != null && used >= 0 && d.parts > used) {
-        rows.push({ ...last, parts: last.parts.slice(used, d.parts) })
+        standIns.written(page, [{ ...last, parts: last.parts.slice(used, d.parts) }])
         used = d.parts
       }
       if (d.row.kind == "command") {
-        rows.push(commandTurn(d.row, i))
+        standIns.own(page, commandTurn(d.row, i))
       } else if (d.row.kind == "cut_answer") {
         const cut = d.row.turn
-        if (cut != null && !s.rows.texts.has(cut.id ?? "")) {
-          rows.push(cut)
+        if (cut != null) {
+          standIns.stand(page, cut)
         }
       } else {
-        shown.push({ kind: "display", row: d.row, at: rows.length })
+        shown.push({ kind: "display", row: d.row, at: base + page.turns.length })
       }
       i += 1
     }
     if (last == null || used < 0 || used >= last.parts.length) {
       continue
     }
-    rows.push({ ...last, parts: last.parts.slice(used) })
+    standIns.written(page, [{ ...last, parts: last.parts.slice(used) }])
   }
-  for (let pos = from; pos < s.history.length; pos += 1) {
-    rows.push(s.history[pos])
+  if (from == 0) {
+    standIns.written(page, turns)
+  } else if (from < turns.length) {
+    standIns.written(page, turns.slice(from))
   }
   if (!answeredIn) {
-    rows.push(...answered)
+    for (const turn of answered) {
+      standIns.own(page, turn)
+    }
   }
-  rows.push(...held)
-  rows.push(...afterTail)
-  s.painted = rows
-  s.shown = shown
-  s.rowsAfterTail = afterTail.length
+  return shown
 }
 
-function tailAnchor(s: State): int {
-  return s.painted.length - s.rowsAfterTail
+function paint(mut s: State, speaking: string, held: standIns.Row[], answered: dialog.Turn[]) {
+  const number = s.book.from
+  const first = firstOf(s.map, number)
+  const starts = (s.map?.contents?.stretches ?? []).slice(number + 1).map(each => each.first).filter(start => start - first <= s.history.length)
+  let page = standIns.open(s.rows, speaking)
+  let shown: Shown[] = []
+  let cuts: int[] = []
+  let from = first
+  for (let i = 0; i <= starts.length; i += 1) {
+    const next = i < starts.length ? starts[i] : null
+    const turns = next == null && from == first ? s.history : s.history.slice(from - first, next == null ? s.history.length : next - first)
+    shown = shown.concat(stripped(page, turns, from, s.book.base, rowsWithin(s.displayRows, number + i, from, next), next == null ? answered : []))
+    if (next == null) {
+      continue
+    }
+    cuts.push(page.turns.length)
+    from = next
+  }
+  for (const row of held.sorted((a, b) => a.seq - b.seq)) {
+    standIns.stand(page, row.turn)
+  }
+  s.painted = page
+  s.book = { ...s.book, contents: s.map?.contents, cuts, aside: number == 0 ? [] : s.displayRows.filter(d => d.anchor <= first) }
+  s.shown = shown
+}
+
+function foldedSince(s: State, at: int): bool {
+  const last = systemMessages.findLastFoldBoundaryIndex(s.history)
+  return last >= 0 && (s.history[last].at ?? 0) >= at
+}
+
+function standing(s: State): int {
+  return s.book.base + s.painted.turns.length
+}
+
+function didSoFar(s: State): awaySummary.Worked {
+  return workedIn(s.map?.contents ?? null, s.history, firstOf(s.map, s.book.from))
+}
+
+function workedIn(contents: recordMap.Contents | null, history: dialog.Turn[], first: int): awaySummary.Worked {
+  const newest = contents == null ? null : contents.stretches[contents.stretches.length - 1]
+  return awaySummary.worked(contents == null ? awaySummary.noWork() : contents.work, newest == null ? history : history.slice(newest.first - first))
 }

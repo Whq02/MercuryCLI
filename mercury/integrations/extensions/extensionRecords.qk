@@ -1,5 +1,4 @@
-
-type RecordsRead = { ok: bool, data: Map<string, Map<string, json.Value>>, exists: bool, error: string, path: string, problem: string }
+type RecordsRead = { ok: bool, data: Map<string, Map<string, json.Value>>, exists: bool, error: string, problem: string }
 
 const SOURCE_KINDS = ["git", "folder", "archive"]
 
@@ -11,13 +10,8 @@ function defaultSwitches(): Map<string, json.Value> {
   return out
 }
 
-function text(record: Map<string, json.Value>, key: string): string | null {
-  const value = record.get(key)
-  return value != null && value.kind == "string" ? value.string : null
-}
-
 function textOr(record: Map<string, json.Value>, key: string): string {
-  return text(record, key) ?? ""
+  return jsonvalue.textOf(record.get(key)) ?? ""
 }
 
 function sub(record: Map<string, json.Value>, key: string): Map<string, json.Value> | null {
@@ -25,26 +19,8 @@ function sub(record: Map<string, json.Value>, key: string): Map<string, json.Val
   return value != null && value.kind == "map" ? value.map : null
 }
 
-function flag(record: Map<string, json.Value>, key: string): bool {
-  const value = record.get(key)
-  return value != null && value.kind == "bool" && value.bool
-}
-
-function kindWord(value: json.Value): string {
-  if (value == null) {
-    return "null"
-  }
-  return match (value.kind) {
-    "map" => "object",
-    "list" => "array",
-    "int" => "number",
-    "decimal" => "number",
-    _ => value.kind == "bool" ? "boolean" : value.kind,
-  }
-}
-
 function expected(_key: string, want: string, value: json.Value): string {
-  return `Invalid input: expected ${want}, received ${kindWord(value)}`
+  return `Invalid input: expected ${want}, received ${jsonvalue.kindName(value)}`
 }
 
 function checkText(record: Map<string, json.Value>, key: string, nullable: bool, optional: bool): string | null {
@@ -115,27 +91,36 @@ function installedProblem(value: json.Value): string | null {
 function readRecordsFile(path: string, what: string, keyed: string, check: (value: json.Value) => string | null): RecordsRead uses files {
   let empty: Map<string, Map<string, json.Value>> = new Map()
   const raw = files.read(path) catch {
-    NotFound => return { ok: true, data: empty, exists: false, error: "", path, problem: "" }
-    e => return { ok: false, data: empty, exists: true, error: `unreadable: EACCES: permission denied, open '${path}'`, path, problem: "" }
+    NotFound => return { ok: true, data: empty, exists: false, error: "", problem: "" }
+    e => return { ok: false, data: empty, exists: true, error: unreadable(path), problem: "" }
   }
+  return recordsIn(raw, what, keyed, check)
+}
+
+function unreadable(path: string): string {
+  return `unreadable: EACCES: permission denied, open '${path}'`
+}
+
+function recordsIn(raw: string, what: string, keyed: string, check: (value: json.Value) => string | null): RecordsRead {
+  let empty: Map<string, Map<string, json.Value>> = new Map()
   const parsed = json.parse(raw) catch (e) {
-    return { ok: false, data: empty, exists: true, error: `not JSON: Unexpected token at position ${e.at}`, path, problem: "" }
+    return { ok: false, data: empty, exists: true, error: `not JSON: Unexpected token at position ${e.at}`, problem: "" }
   }
   if (parsed == null || parsed.kind != "map") {
-    return { ok: false, data: empty, exists: true, error: `${what} must be an object keyed by ${keyed}`, path, problem: "" }
+    return { ok: false, data: empty, exists: true, error: `${what} must be an object keyed by ${keyed}`, problem: "" }
   }
   let data: Map<string, Map<string, json.Value>> = new Map()
   for (const [key, value] of parsed.map) {
     const problem = check(value)
     if (problem != null) {
-      return { ok: false, data: empty, exists: true, error: `${what}: "${key}": ${problem}`, path, problem: "" }
+      return { ok: false, data: empty, exists: true, error: `${what}: "${key}": ${problem}`, problem: "" }
     }
     if (value == null || value.kind != "map") {
       continue
     }
     data.set(key, value.map)
   }
-  return { ok: true, data, exists: true, error: "", path, problem: "" }
+  return { ok: true, data, exists: true, error: "", problem: "" }
 }
 
 function readSources(): RecordsRead uses files, shell {
@@ -174,11 +159,6 @@ function documentOf(data: Map<string, Map<string, json.Value>>): json.Value {
   return { kind: "map", map: out }
 }
 
-function writeDurable(path: string, body: string) uses files {
-  makeFolder(paths.dirname(filesPath.style(), path))
-  files.write(path, body)
-}
-
 function makeFolder(path: string) uses files {
   const present = catch files.stat(path)
   if (present.ok) {
@@ -194,16 +174,41 @@ function makeFolder(path: string) uses files {
   }
 }
 
-function writeSources(data: Map<string, Map<string, json.Value>>) uses files, shell {
-  writeDurable(extensionPaths.getSourcesFile(), slowOperations.jsonStringify(documentOf(data), 2) + "\n")
-}
-
-function writeInstalled(data: Map<string, Map<string, json.Value>>) uses files, shell {
+function installedText(data: Map<string, Map<string, json.Value>>): string {
   let records: Map<string, Map<string, json.Value>> = new Map()
   for (const [id, record] of data) {
     records.set(id, withChannelsSwitch(record))
   }
-  writeDurable(extensionPaths.getInstalledFile(), slowOperations.jsonStringify(documentOf(records), 2) + "\n")
+  return slowOperations.jsonStringify(documentOf(records), 2) + "\n"
+}
+
+failure Unread { words: string }
+
+function changed(path: string, what: string, change: (text: string | null) => string | null fails Unread): string uses files, clock {
+  try {
+    durablePublish.changed(path, change, {})
+  } catch (e: Unread) {
+    return `${what} is ${e.words}`
+  } catch (e: durablePublish.DurablePublishError) {
+    return e.phase == "read" ? `${what} is ${unreadable(path)}` : `${what} could not be updated: EACCES: permission denied, open '${path}'`
+  }
+  return ""
+}
+
+function standing(text: string | null, what: string, keyed: string, check: (value: json.Value) => string | null): Map<string, Map<string, json.Value>> fails Unread {
+  if (text == null) {
+    return new Map()
+  }
+  const read = recordsIn(text, what, keyed, check)
+  if (!read.ok) {
+    fail Unread { words: read.error }
+  }
+  return read.data
+}
+
+function changeInstalled(change: (current: Map<string, Map<string, json.Value>>) => Map<string, Map<string, json.Value>>): string uses files, shell, clock {
+  const path = extensionPaths.getInstalledFile()
+  return changed(path, "installed.json", text => installedText(change(standing(text, "installed.json", "id", installedProblem))))
 }
 
 function readRosterInstalled(reconcile: (installed: Map<string, Map<string, json.Value>>) => Map<string, Map<string, json.Value>> uses files, shell, clock): RecordsRead uses files, shell, clock {
@@ -216,38 +221,38 @@ function readRosterInstalled(reconcile: (installed: Map<string, Map<string, json
   if (data == current.data && !channelsMissing) {
     return current
   }
-  try {
-    writeInstalled(data)
-    return { ...current, data, exists: true }
-  } catch (e: files.NotFound | files.Denied) {
-    let unchanged: Map<string, Map<string, json.Value>> = new Map()
-    for (const [id, record] of current.data) {
-      const next = data.get(id)
-      if (next == null || next != record) {
-        continue
+  let settled = data
+  const problem = changeInstalled(held => {
+    settled = held
+    for (const [id, record] of data) {
+      if (current.data.get(id) != record) {
+        settled.set(id, record)
       }
-      unchanged.set(id, record)
     }
-    return { ...current, data: unchanged, problem: `installed.json could not be updated: EACCES: permission denied, open '${e.path}'` }
+    for (const id of current.data.keys()) {
+      if (!data.has(id)) {
+        settled.delete(id)
+      }
+    }
+    return settled
+  })
+  if (problem == "") {
+    return { ...current, data: settled, exists: true }
   }
+  let unchanged: Map<string, Map<string, json.Value>> = new Map()
+  for (const [id, record] of current.data) {
+    const next = data.get(id)
+    if (next == null || next != record) {
+      continue
+    }
+    unchanged.set(id, record)
+  }
+  return { ...current, data: unchanged, problem }
 }
 
-function updateInstalled(mutate: (current: Map<string, Map<string, json.Value>>) => Map<string, Map<string, json.Value>>): string uses files, shell {
-  const read = readInstalled()
-  if (!read.ok) {
-    return `installed.json is ${read.error}`
-  }
-  writeInstalled(mutate(read.data))
-  return ""
-}
-
-function updateSources(mutate: (current: Map<string, Map<string, json.Value>>) => Map<string, Map<string, json.Value>>): string uses files, shell {
-  const read = readSources()
-  if (!read.ok) {
-    return `sources.json is ${read.error}`
-  }
-  writeSources(mutate(read.data))
-  return ""
+function updateSources(mutate: (current: Map<string, Map<string, json.Value>>) => Map<string, Map<string, json.Value>>): string uses files, shell, clock {
+  const path = extensionPaths.getSourcesFile()
+  return changed(path, "sources.json", text => slowOperations.jsonStringify(documentOf(mutate(standing(text, "sources.json", "label", sourceProblem))), 2) + "\n")
 }
 
 function logAct(line: string) uses files, shell, clock {

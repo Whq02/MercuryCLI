@@ -1,0 +1,74 @@
+type Stamps = { whole: int, last: int, order: int, kids: Map<string, Stamps>, gone: Map<string, int> }
+
+function fresh(rev: int): Stamps {
+  return { whole: rev, last: rev, order: 0, kids: new Map(), gone: new Map() }
+}
+
+function named(value: json.Value): Map<string, json.Value> | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "map") {
+    return value.map.has("") ? null : value.map
+  }
+  if (value.kind != "list") {
+    return null
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const item of value.list) {
+    const id = wirecore.text(item, "id")
+    if (id == "" || out.has(id)) return null
+    out.set(id, item)
+  }
+  return out
+}
+
+function isList(value: json.Value): bool {
+  return value != null && value.kind == "list"
+}
+
+function restamp(mut held: Stamps, was: json.Value, is: json.Value, rev: int) {
+  const before = named(was)
+  const now = named(is)
+  if (before == null || now == null || isList(was) != isList(is)) {
+    held = fresh(rev)
+    return
+  }
+  held.last = rev
+  for (const key of before.keys()) {
+    if (now.has(key)) continue
+    held.kids.delete(key)
+    if (!isList(is)) held.gone.set(key, rev)
+  }
+  for (const [key, value] of now) {
+    if (!before.has(key)) {
+      held.gone.delete(key)
+      held.kids.set(key, fresh(rev))
+      continue
+    }
+    const old = before.get(key) ?? null
+    if (old == value) {
+      continue
+    }
+    let kid = held.kids.get(key) ?? fresh(held.whole)
+    restamp(kid, old, value, rev)
+    held.kids.set(key, kid)
+  }
+  if (isList(is) && before.keys() != now.keys()) held.order = rev
+}
+
+function since(held: Stamps, value: json.Value, rev: int): json.Value {
+  const now = named(value)
+  if (now == null || held.whole > rev) {
+    return { kind: "list", list: [value] }
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, at] of held.gone) {
+    if (at > rev) out.set(key, { kind: "list", list: [] })
+  }
+  for (const [key, kid] of held.kids) {
+    if (kid.last > rev) out.set(key, since(kid, now.get(key) ?? null, rev))
+  }
+  if (held.order > rev) out.set("", { kind: "list", list: now.keys().map(id => jsonvalue.text(id)) })
+  return { kind: "map", map: out }
+}

@@ -10,14 +10,32 @@ function words(code: string): string {
   return full(code) ? FULL : code == "ENOENT" ? "no such file or directory" : code == "EROFS" ? "the disk is read-only" : "permission denied"
 }
 
+function roomless(folder: string): bool uses files {
+  const free = files.free(folder) catch {
+    return false
+  }
+  return free < PROBE_BYTES
+}
+
+function fullForPrompt(folder: string): bool uses files, shell {
+  const free = files.free(folder) catch { 0 }
+  return free < PROBE_BYTES && full(refusal(folder))
+}
+
 function refusal(folder: string): string uses files, shell {
   const probe = paths.join(filesPath.style(), folder, `.write-probe-${shell.self()}`)
+  shell.hold()
   try {
-    files.write(probe, repeat(" ", PROBE_BYTES).join(""))
+    files.remove(probe) catch {}
+    files.writeNew(probe, repeat(" ", PROBE_BYTES).join(""), 0o600)
     files.remove(probe)
+    return ""
+  } catch (e: files.Exists) {
     return ""
   } catch (e: NotFound | Denied) {
     files.remove(probe) catch {}
     return e.kind == "Denied" ? e.code : "ENOENT"
+  } finally {
+    shell.release()
   }
 }

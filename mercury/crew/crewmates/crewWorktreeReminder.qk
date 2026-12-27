@@ -1,17 +1,13 @@
-const CREW_JANITOR_DAYS = 7
 const DAY_MS = 86400000
+const OBJECT_DIGITS = 12
+const NAMED_MOST = 8
 
-type CrewWorktreeLeftoverV1 = { name: string, path: string, branch: string | null, head: string | null, gitRoot: string | null, state: "clean" | "uncommitted" | "unreachable" | "unowned", detail: string, changedAt: int, janitorAt: int }
+type CrewWorktreeLeftoverV1 = { path: string, head: string | null, state: "clean" | "uncommitted" | "unreachable" | "unowned", detail: string, end: resultText.Pair, changedAt: int }
 
-type Fold = { line: string, words: string }
+type Fold = { line: string }
 
 cache(64) let noted: Map<string, CrewWorktreeLeftoverV1> = new Map()
 let folded: Map<string, Fold> = new Map()
-
-door function crewWorktreeLeftWords(path: string): string {
-  const fold = folded.get(path)
-  return fold == null ? `worktree left: ${path}` : fold.words
-}
 
 function crewWorktreeAgeWords(ms: int): string {
   const minutes = ms / 60000
@@ -26,29 +22,71 @@ function crewWorktreeAgeWords(ms: int): string {
   return `${days} day${days == 1 ? "" : "s"}`
 }
 
-function crewWorktreeLeftoverOf(name: string, path: string, branch: string | null, gitRoot: string | null, nowMs: int): CrewWorktreeLeftoverV1 uses files, shell {
+function takeLine(work: uncommitted.Work, project: string): string uses files, shell {
+  const here = gitRoot.findGitRoot(filesCwd.getCwd(""))
+  const into = here != null && git.findCanonicalGitRoot(here) == project ? here : project
+  const patch = `git diff-tree -p --binary ${work.from.slice(0, OBJECT_DIGITS)} ${work.to.slice(0, OBJECT_DIGITS)} | git apply`
+  return !windowsShellRoad.bashToolAvailable() ? `cmd /c 'cd /d "${into}" && ${patch}'` : `cd ${shellQuote.quote([into])} && ${patch}`
+}
+
+function namesOf(files: string[]): string {
+  const named = files.slice(0, NAMED_MOST).map(name => `\`${name}\``).join(", ")
+  return files.length > NAMED_MOST ? `${named} and ${files.length - NAMED_MOST} more files` : named
+}
+
+function staysWords(work: uncommitted.Work): string[] {
+  return work.stays.length == 0 ? [] : [resultText.fill(crewResultWords.WORK_KEEPS, [["files", namesOf(work.stays)]])]
+}
+
+function workEnd(path: string, project: string | null, committedOn: string | null): resultText.Pair uses files, shell, random {
+  const stays = resultText.format(committedOn == null ? crewResultWords.WORK_MOVES : crewResultWords.WORK_STAYS, [["branch", committedOn ?? foldContracts.laneBranchOf(foldContracts.laneIdOf(path))]])
+  const work = uncommitted.work(path)
+  if (project == null || work == null || work.files.size == 0) {
+    return stays
+  }
+  let said: string[] = []
+  if (work.from != work.to) {
+    said.push(resultText.fill(crewResultWords.WORK_TAKEN, [["line", takeLine(work, project)]]))
+  }
+  said = said.concat(staysWords(work))
+  if (work.apart.length > 0) {
+    said.push(resultText.fill(crewResultWords.WORK_APART, [["files", namesOf(work.apart)], ["line", `git diff ${work.from.slice(0, OBJECT_DIGITS)} ${work.now.slice(0, OBJECT_DIGITS)} -- ${shellQuote.quote(work.apart.slice(0, NAMED_MOST))}`]]))
+  }
+  return { today: stays.today, text: [...said, stays.text].join(" ") }
+}
+
+function crewWorktreeLeftoverOf(path: string, branch: string | null, gitRoot: string | null, nowMs: int): CrewWorktreeLeftoverV1 uses files, shell, random {
   let changedAt = nowMs
   try {
     changedAt = files.stat(path).modified / 1000000
   } catch (e: NotFound | Denied) {
     changedAt = nowMs
   }
-  const verdict = worktree.worktreeRemovalSafe(path, branch)
+  const verdict = delta.worktreeRemovalSafe(path, branch)
   const head = worktreeGit.git(["rev-parse", "--short", "HEAD"], path)
   const short = head.stdout.trim()
   let state: "clean" | "uncommitted" | "unreachable" | "unowned" = "clean"
   if (!verdict.safe) {
     state = verdict.state == "uncommitted" ? "uncommitted" : verdict.state == "unreachable" ? "unreachable" : "unowned"
   }
-  return { name, path, branch, head: head.code == 0 && short != "" ? short : null, gitRoot, state, detail: verdict.safe ? "clean and reachable" : verdict.detail, changedAt, janitorAt: changedAt + CREW_JANITOR_DAYS * DAY_MS }
+  const ignored = gitRoot == null || state == "unowned" ? [] : delta.ignoredWork(path, gitRoot) ?? []
+  const beside = ignored.length == 0 ? "" : `, and ${numerals.plural(ignored.length, "file")} that git ignores (${delta.listed(ignored)})`
+  return { path, head: head.code == 0 && short != "" ? short : null, state, detail: `${verdict.safe ? "clean and reachable" : verdict.detail}${beside}`, end: workEnd(path, state == "clean" || state == "unowned" ? null : gitRoot, state == "unreachable" ? branch : null), changedAt }
 }
 
 function crewWorktreeReminderTail(leftover: CrewWorktreeLeftoverV1, nowMs: int): resultText.Pair uses files, shell {
   const age = crewWorktreeAgeWords(max(0, nowMs - leftover.changedAt))
   if (leftover.state == "clean") {
-    return resultText.format(crewResultWords.CLEAN, [["age", age], ["detail", leftover.detail], ["date", localtime.day(localtime.load(), leftover.janitorAt)]])
+    return resultText.format(crewResultWords.CLEAN, [["age", age], ["detail", leftover.detail]])
   }
-  return resultText.format(crewResultWords.DIRTY, [["age", age], ["detail", leftover.detail]])
+  if (leftover.state == "unowned") {
+    return resultText.format(crewResultWords.UNOWNED, [["age", age], ["detail", leftover.detail]])
+  }
+  return crewResult.nested(crewResultWords.DIRTY, [["age", age], ["detail", leftover.detail]], "end", leftover.end)
+}
+
+function crewWorktreeStateWords(leftover: CrewWorktreeLeftoverV1): string {
+  return leftover.state == "clean" || leftover.state == "unowned" ? leftover.detail : `${leftover.detail}. ${leftover.end.text}`
 }
 
 door function noteCrewWorktreeFold(path: string, fold: Fold | null) {

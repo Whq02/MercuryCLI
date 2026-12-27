@@ -8,7 +8,7 @@ const CONFIG_SEARCH_PLACEHOLDER = "Search settings\u{2026}"
 
 const CONFIG_LIST_CHROME_ROWS = 3
 
-type ConfigListWindow = { sel: int, off: int, hiddenBelow: int, overflows: bool }
+type ConfigListWindow = { sel: int, off: int, hiddenBelow: int }
 
 function CONFIG_ROW_MARK(): string {
   return glyphs.GLYPH.chevronRight
@@ -43,5 +43,5 @@ function configListWindow(selected: int, offset: int, total: int, windowSize: in
     off = sel - size + 1
   }
   off = max(0, min(off, max(0, total - size)))
-  return { sel, off, hiddenBelow: max(0, total - off - size), overflows: total > size }
+  return { sel, off, hiddenBelow: max(0, total - off - size) }
 }

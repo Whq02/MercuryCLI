@@ -8,12 +8,13 @@ async function sqliteQueryWork(job) {
     try {
         const url = pathToFileURL(job.file);
         url.search = job.immutable ? '?mode=ro&immutable=1' : '?mode=ro';
-        db = new DatabaseSync(url.href, {
-            readOnly: true,
-            allowExtension: false,
-            defensive: true,
-            timeout: 3000
-        });
+        const open = ()=>new DatabaseSync(url.href, {
+                readOnly: true,
+                allowExtension: false,
+                defensive: true,
+                timeout: 3000
+            });
+        db = job.held ? openHeld(job.held, open) : open();
         db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY');
         const introspection = new Set([
             'table_info',

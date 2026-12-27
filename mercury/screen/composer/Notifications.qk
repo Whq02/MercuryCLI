@@ -42,15 +42,16 @@ function noticeRowWayOut(current: notificationQueue.Notification | null): string
   return current == null || wayOut == null || wayOut == "" ? "" : inked(wayOut, current.color ?? null)
 }
 
-function NoticeWords(seam: bool, words: string, wayOut: string, detail: string, room: int, muted: int): string {
-  const lead = seam ? color.paint(itemGap.GAP, muted) : ""
+function noticeRow(current: notificationQueue.Notification | null, room: int, muted: int): string {
+  const words = noticeRowText(current)
+  const wayOut = noticeRowWayOut(current)
   const exit = wayOut == "" ? "" : color.paint(itemGap.GAP, muted) + wayOut
-  const tail = detail == "" ? "" : color.paint(itemGap.GAP, muted) + detail
-  const fixed = wrap.width(lead) + wrap.width(exit)
-  if (fixed + wrap.width(words) + wrap.width(tail) <= room) {
-    return lead + words + exit + tail
+  if (words == "" || wrap.width(words) + wrap.width(exit) > room) {
+    return ""
   }
-  return lead + wrap.clip(words, max(0, room - fixed), "\u{2026}") + exit
+  const detail = noticeRowDetail(current)
+  const tail = detail == "" ? "" : color.paint(itemGap.GAP, muted) + detail
+  return wrap.width(words) + wrap.width(exit) + wrap.width(tail) <= room ? words + exit + tail : words + exit
 }
 
 function noticeRowBlock(current: notificationQueue.Notification | null): string[] {
@@ -61,9 +62,30 @@ function noticeRowBlock(current: notificationQueue.Notification | null): string[
   return rows.length <= NOTICE_BLOCK_MAX_ROWS ? rows : [...rows.slice(0, NOTICE_BLOCK_MAX_ROWS - 1), rows[rows.length - 1]]
 }
 
-function noticeBlockRows(current: notificationQueue.Notification | null): int {
-  const block = noticeRowBlock(current)
-  return current == null || current.block == null ? 0 : min(NOTICE_BLOCK_MAX_ROWS, max(1, block.length))
+function noticeRows(current: notificationQueue.Notification | null, room: int, muted: int): string[] {
+  if (current == null) {
+    return []
+  }
+  if (current.block != null) {
+    return noticeRowBlock(current)
+  }
+  if (noticeRowText(current) == "") {
+    return []
+  }
+  const row = noticeRow(current, room, muted)
+  if (row != "") {
+    return [row]
+  }
+  const shade = current.color ?? null
+  const wayOut = noticeRowWayOut(current)
+  const words = footerNoticeLine(current.text).split(itemGap.GAP).map(item => inked(item, shade))
+  const rows = itemGap.rows(wayOut == "" ? words : [...words, wayOut], max(1, room))
+  if (rows.length <= NOTICE_BLOCK_MAX_ROWS) {
+    return rows
+  }
+  const exit = wayOut == "" ? "" : color.paint(itemGap.GAP, muted) + wayOut
+  const kept = itemGap.rows(words, max(1, room))
+  return [...kept.slice(0, NOTICE_BLOCK_MAX_ROWS - 1), wrap.clip(kept.slice(NOTICE_BLOCK_MAX_ROWS - 1).join(" "), max(0, room - wrap.width(exit)), "\u{2026}") + exit]
 }
 
 function Notifications(facts: useComposerState.Facts, columns: int): string[] {
@@ -74,7 +96,9 @@ function Notifications(facts: useComposerState.Facts, columns: int): string[] {
   if (refused != null) {
     rows = wrap.lines(color.paint(refused, tokens.failureText), columns)
   } else if (gate.state == "not-logged-in") {
-    rows.push(color.paint(`Not logged in${itemGap.GAP}Run ${LOGIN_COMMAND}`, tokens.failureText))
+    if (engineRoad.coming() == null) {
+      rows.push(color.paint(`Not logged in${itemGap.GAP}Run ${LOGIN_COMMAND}`, tokens.failureText))
+    }
   } else if (gate.state == "provider-missing") {
     for (const segment of gate.steering.split(itemGap.GAP)) {
       rows.push(color.paint(segment, tokens.warning))

@@ -10,6 +10,8 @@ const NO_MATCHES_FOUND: resultText.Pair = { today: "No matches found", text: "No
 
 const SEARCH_DID_NOT_FINISH: resultText.Pair = { today: "the search did not finish", text: "the search did not finish" }
 
+const PLACES_HERE_ONLY: resultText.Pair = { today: "Places are found only on this computer. For a path on another computer, search the content.", text: "Mercury finds places only in local files. Use content for a remote path." }
+
 const SEARCH_INTERRUPTED: resultText.Pair = { today: "The search was interrupted before it finished.", text: "Search interrupted before completion." }
 
 const LOOKAROUND_REWRITE: resultText.Pair = { today: "use \\b word boundaries instead of lookaround ((?<![A-Za-z])system(?![A-Za-z]) becomes \\bsystem\\b)", text: "use \`\\b\` word boundaries, not lookaround: \`(?<![A-Za-z])system(?![A-Za-z])\` becomes \`\\bsystem\\b\`" }
@@ -44,7 +46,33 @@ const ENV_WITHHELD: resultText.Pair = { today: "Withheld: {names} — Mercury as
 
 const INCOMPLETE_SEARCH: resultText.Pair = { today: "(INCOMPLETE SEARCH — {reason})", text: "(INCOMPLETE SEARCH — {reason})" }
 
+const NOT_SEARCHED: resultText.Pair = { today: "· not searched: {parts}", text: "· Not searched: {parts}. To search one, give it as \`path\`." }
+
+const LEFT_IGNORED: resultText.Pair = { today: "{count} under ignore rules ({names})", text: "{count} ignored ({names})" }
+
+const LEFT_NUL: resultText.Pair = { today: "{count} {unit} with a NUL byte ({names})", text: "{count} {unit} with a NUL byte ({names})" }
+
+const LEFT_LINKS: resultText.Pair = { today: "{count} {unit} out of the project ({names})", text: "{count} {unit} out of the project ({names})" }
+
+const LEFT_INNER: resultText.Pair = { today: "{count} {unit} inside a linked folder ({names})", text: "{count} {unit} inside a linked folder ({names})" }
+
+const LEFT_SAME: resultText.Pair = { today: "{count} {unit} to files in this answer ({names})", text: "{count} {unit} to files in this answer ({names})" }
+
+const CUT_AT_NUL: resultText.Pair = { today: "· {count} {unit} not searched after a NUL byte: {names}", text: "· {count} {unit} not searched after a NUL byte: {names}" }
+
+const CUT_AT: resultText.Pair = { today: "{path} from byte {at}", text: "{path} from byte {at}" }
+
+const LINKS_SHOWN: resultText.Pair = { today: "· links: {names}", text: "· Links: {names}" }
+
+const LINK_TO: resultText.Pair = { today: "{path} -> {to}", text: "{path} -> {to}" }
+
 const FILES_NOT_READ: resultText.Pair = { today: "{count} {unit} could not be read, the first: {path}", text: "{count} {unit} not read. First: {path}" }
+
+const REFUSED_READ: resultText.Pair = { today: "{path} ({code}: {reason})", text: "{path} ({code}: {reason})" }
+
+const REFUSED_REST: resultText.Pair = { today: "{path} from byte {at} ({code}: {reason})", text: "{path} from byte {at} ({code}: {reason})" }
+
+const WIDE_REST: resultText.Pair = { today: "{path} from byte {at} (UTF-16 limit: {mib} MiB)", text: "{path} from byte {at} (UTF-16 limit: {mib} MiB)" }
 
 const MATCHED_WITH_PCRE2: resultText.Pair = { today: "matched with PCRE2: the pattern uses {construct}", text: "PCRE2 matched because the pattern uses {construct}" }
 
@@ -67,5 +95,7 @@ const SEARCH_TIMED_OUT: resultText.Pair = { today: "The search timed out after {
 const SEARCH_TIMED_OUT_PARTIAL: resultText.Pair = { today: "the search timed out after {seconds} seconds — the walk did not finish, so this answer is PARTIAL ({kept} line(s) kept); narrow the path or the pattern", text: "Search timeout after {seconds} seconds. Search incomplete. Partial result. Lines kept: {kept}. Narrow the path or pattern." }
 
 const SEARCH_INTERRUPTED_PARTIAL: resultText.Pair = { today: "the search was interrupted before it finished, so this answer is PARTIAL ({kept} line(s) kept)", text: "Search interrupted before completion. Partial result. Lines kept: {kept}." }
+
+const SEARCH_SPENT: resultText.Pair = { today: "the pattern took more than {steps} steps to go back through one text, so the search stopped — this answer is PARTIAL ({kept} line(s) kept); write a simpler pattern", text: "The pattern used more than {steps} steps. Search incomplete. Partial result. Lines kept: {kept}. Use a simple pattern." }
 
 const SEARCH_OVERFLOWED: resultText.Pair = { today: "the search output exceeded the {megabytes}MB cap — results beyond it were dropped, so this answer is PARTIAL ({kept} line(s) kept); narrow the path or the pattern", text: "Search output exceeded {megabytes} MB. Other results omitted. Partial result. Lines kept: {kept}. Narrow the path or pattern." }

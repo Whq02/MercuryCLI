@@ -9,7 +9,7 @@ function localReceipt(mut state: AppStateStore.AppState) {
   if (line == null) {
     return
   }
-  state.notices.push({ at: state.history.length + 2 * state.live.round, level: "warning", text: line, crewRunning: true })
+  state.notices.push({ at: Messages.standing(state) + 2 * state.live.round, level: "warning", text: line, crewRunning: true })
 }
 
 function interruptFocusedTurn(now: int): bool uses files, shell, network, clock, random {

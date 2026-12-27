@@ -1,4 +1,4 @@
-const INSTRUCTIONS: resultText.Pair = { today: "Drives the running Blender over the Mercury bridge, a token-authed loopback connection served by its add-on, or runs Blender headless when no bridge answers and Blender is located. A bridge error returns {code, message, hint}. Paths (blend_open's path, render_still's outputPath, python_run's script, headless blend) resolve against the working directory and stay inside it.\n\nThe connection holds across blend_open and renders. Headless, each process ends with the call and no state is kept: name blend on the next call. Every op that changes something asks permission.", text: "Use the Mercury bridge to operate a Blender that is open. The bridge is a loopback connection with a token, and the Blender add-on supplies it. When no bridge answers and Mercury finds Blender, Mercury starts Blender with no window. A bridge error gives `{code, message, hint}`. Paths (`blend_open` path, `render_still` outputPath, `python_run` script, headless blend) start at the working directory and must stay in it.\n\nThe connection stays open across `blend_open` and `render_still`. With no window, each process stops after one op and keeps no state: give blend again with the next op.\n\nEach op that makes a change asks for permission." }
+const INSTRUCTIONS = "Use the Mercury bridge to operate a Blender that is open. The bridge is a loopback connection with a token, and the Blender add-on supplies it. When no bridge answers and Mercury finds Blender, Mercury starts Blender with no window. A bridge error gives `{code, message, hint}`. Paths (`blend_open` path, `render_still` outputPath, `python_run` script, headless blend) start at the working directory and must stay in it.\n\nThe connection stays open across `blend_open` and `render_still`. With no window, each process stops after one op and keeps no state: give blend again with the next op.\n\nEach op that makes a change asks for permission."
 
 const SCENE_INFO: resultText.Pair = { today: "read the scene", text: "Read the scene." }
 
@@ -20,8 +20,8 @@ const INSTALL: resultText.Pair = { today: "blender_bridge_install writes mercury
 
 const UNINSTALL: resultText.Pair = { today: "blender_bridge_uninstall removes the entire mercury_blender_bridge add-on directory (token and config included) from the user addon home", text: "`blender_bridge_uninstall` removes all of the `mercury_blender_bridge` add-on folder, with its token and configuration, from the user add-on folder." }
 
-const FIELD_BLEND: resultText.Pair = { today: "headless blend: name blend on the next call", text: "The .blend file that Blender opens when it has no window." }
+const FIELD_BLEND = "The .blend file that Blender opens when it has no window."
 
-const FIELD_SHOW_PICTURES: resultText.Pair = { today: "show returns up to four pictures it wrote with the answer (path, or {path, crop, scale} as in Read)", text: "Up to four pictures that the op writes, to give with the answer (path, or `{path, crop, scale}` as in Read)." }
+const FIELD_SHOW_PICTURES = "Up to four pictures that the op writes, to give with the answer (path, or `{path, crop, scale}` as in Read)."
 
-const FIELD_SHOW_RENDER: resultText.Pair = { today: "with show: true returns the picture", text: "With no window, `true` gives the picture with the answer." }
+const FIELD_SHOW_RENDER = "With no window, `true` gives the picture with the answer."

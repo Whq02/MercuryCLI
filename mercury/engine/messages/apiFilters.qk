@@ -7,8 +7,7 @@ function isBlankText(part: dialog.Part): bool {
 }
 
 function ranOutOfOutput(turn: dialog.Turn): bool {
-  const stop = turn.stop ?? ""
-  return stop == "max_tokens" || stop == "model_context_window_exceeded"
+  return dialog.ranOut(turn.stop ?? "")
 }
 
 function repliesCutWhileThinking(history: dialog.Turn[]): string[] {

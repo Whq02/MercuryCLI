@@ -1,5 +1,4 @@
 const WALK_LINE_BYTES = 2000
-const SPACE_RUN = regex.compile("\\s+", "")
 
 type SearchDoorKind = "chromium" | "keyless"
 
@@ -54,18 +53,11 @@ function emptyAnswerLine(failure: searchContract.SearchFailure, answered: bool):
   return webResultText.compose(answered ? webSearchResultWords.EMPTY_NEXT : webSearchResultWords.EMPTY_LAST, [["message", failure.message]])
 }
 
-function collapseSpaces(text: string): string {
-  return jsSpace.trim(regex.replace(SPACE_RUN, text, " "))
-}
-
 function walkFailureLine(failures: searchContract.SearchFailure[], empties: bool[], plan: SearchDoorPlan): resultText.Pair {
-  let line = webSearchResultWords.NO_SOURCE
-  const terms = webSearchResultWords.TERMS
-  for (const failure of failures) {
-    if (failure.message.today.includes(terms.today)) {
-      line = webResultText.join([line, terms], " ")
-      break
-    }
+  const terms = webSearchResultWords.TERMS.today
+  let { today, text } = webSearchResultWords.NO_SOURCE
+  if (failures.some(failure => failure.message.today.includes(terms))) {
+    today = `${today} ${terms}`
   }
   let facts: resultText.Pair[] = []
   for (let i = 0; i < failures.length; i += 1) {
@@ -73,12 +65,13 @@ function walkFailureLine(failures: searchContract.SearchFailure[], empties: bool
   }
   facts.push(...plan.closed)
   for (const fact of facts) {
-    const today = `${line.today} ${collapseSpaces(fact.today.split(terms.today).join(""))}`
-    if (today.length < WALK_LINE_BYTES) {
-      line = { today, text: `${line.text} ${collapseSpaces(fact.text.split(terms.text).join(""))}` }
+    const next = `${today} ${jsSpace.trim(jsSpace.collapse(fact.today.split(terms).join("")))}`
+    if (next.length < WALK_LINE_BYTES) {
+      today = next
+      text = `${text} ${jsSpace.trim(jsSpace.collapse(fact.text))}`
     }
   }
-  return line
+  return { today, text }
 }
 
 function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): Walked uses files, shell, screen, network, clock, random, secrets {
@@ -91,7 +84,7 @@ function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): W
   const cached = searchPacing.takeCachedSearch(request)
   if (cached != null) {
     const id = searchPacing.nextSearchGroupId(cached.via)
-    return { run: { via: cached.via, tier: cached.tier, hits: cached.hits, sequence: [{ kind: "hits", toolUseId: id, hits: cached.hits }], queries: cached.queries, notes: [...(cached.notes ?? []), searchPacing.cachedAnswerNote(metaWebSearch.searchBackendLabel(cached.via))], cached: true }, failure: webResultText.raw("") }
+    return { run: { via: cached.via, tier: cached.tier, hits: cached.hits, sequence: [{ toolUseId: id, hits: cached.hits }], queries: cached.queries, notes: [...(cached.notes ?? []), searchPacing.cachedAnswerNote(metaWebSearch.searchBackendLabel(cached.via))], cached: true }, failure: webResultText.raw("") }
   }
   let failures: searchContract.SearchFailure[] = []
   let empties: bool[] = []
@@ -124,7 +117,7 @@ function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): W
         }
         notes.push(empties[i] ? emptyAnswerLine(failures[i], true) : searchContract.failureLine(failures[i]))
       }
-      return { run: { via: success.via, tier: success.tier, hits, sequence: [{ kind: "hits", toolUseId: id, hits }], queries, notes, cached: false }, failure: webResultText.raw("") }
+      return { run: { via: success.via, tier: success.tier, hits, sequence: [{ toolUseId: id, hits }], queries, notes, cached: false }, failure: webResultText.raw("") }
     }
     const failure = outcome.failure
     if (failure == null) {

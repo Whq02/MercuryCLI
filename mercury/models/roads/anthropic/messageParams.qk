@@ -9,11 +9,3 @@ function contentWithCacheMarker(turn: dialog.Turn, enablePromptCaching: bool, ou
 function encodeAnthropicTurn(turn: dialog.Turn, addCache: bool, enablePromptCaching: bool, outside: int): int {
   return addCache ? contentWithCacheMarker(turn, enablePromptCaching, outside) : -1
 }
-
-function userMessageToMessageParam(message: dialog.Turn, addCache: bool, enablePromptCaching: bool, outside: int): int {
-  return encodeAnthropicTurn(message, addCache, enablePromptCaching, outside)
-}
-
-function assistantMessageToMessageParam(message: dialog.Turn, addCache: bool, enablePromptCaching: bool, outside: int): int {
-  return encodeAnthropicTurn(message, addCache, enablePromptCaching, outside)
-}

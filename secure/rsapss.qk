@@ -1,10 +1,6 @@
-function hash(bits: int, data: int[]): int[] {
-  return bits == 256 ? shash256.digest(data) : shash384.digest(data)
-}
-
 function verify(bits: int, modulus: int[], exponent: int[], digest: int[], signature: int[]): bool {
   const h = bits / 8
-  if ((bits != 256 && bits != 384) || digest.length != h) {
+  if ((bits != 256 && bits != 384 && bits != 512) || digest.length != h) {
     return false
   }
   const em = bigfield.powmod(signature, exponent, modulus)
@@ -28,7 +24,7 @@ function verify(bits: int, modulus: int[], exponent: int[], digest: int[], signa
   let at = keep == 0 ? 1 : 0
   for (let counter = 0; at < end; counter += 1) {
     input[h + 3] = counter
-    const mask = hash(bits, input)
+    const mask = shmac.digest(bits, input)
     for (let i = 0; i < h && at < end; i += 1) {
       let byte = em[at] ^ mask[i]
       if (at == 0) {
@@ -44,7 +40,7 @@ function verify(bits: int, modulus: int[], exponent: int[], digest: int[], signa
       at += 1
     }
   }
-  const expected = hash(bits, salted)
+  const expected = shmac.digest(bits, salted)
   for (let i = 0; i < h; i += 1) {
     diff = diff | (expected[i] ^ input[i])
   }

@@ -1,0 +1,143 @@
+const WINDOW_END = regex.compile("^\\[(?:lines? )?(?:\\d+-)?(\\d+) of (\\d+)(?:\\]| )", "")
+const FOLDED = regex.compile("^\\[(\\d+)-(\\d+): .*\\]$", "")
+const BOUNDS = regex.compile(" (\\d+)-(\\d+)(?=[,)\\] ])", "g")
+const TAIL = regex.compile("^(?:\\(anchor: [fr]a:|\\[\\d+ unresolved merge-conflict )", "")
+
+type Printed = { line: int, last: int, text: string }
+
+type Fold = { start: int, end: int, bounds: int[] }
+
+type Counted = { lines: int[], total: int, folds: Fold[] }
+
+type Reading = { lines: Map<int, string>, printed: int[], total: int, folds: Fold[] }
+
+function printedAt(row: string): Printed | null {
+  if (row.length == 0 || row.charCodeAt(0) < 48 || row.charCodeAt(0) > 57) {
+    return null
+  }
+  const first = strings.digitsEnd(row, 0)
+  let at = first
+  let through = -1
+  if (strings.codeAt(row, at) == 45 && strings.digitsEnd(row, at + 1) > at + 1) {
+    through = strings.digitsEnd(row, at + 1)
+    at = through
+  }
+  if (strings.codeAt(row, at) == 35 && hexEnd(row, at + 1) > at + 1) {
+    at = hexEnd(row, at + 1)
+  }
+  const line = strings.codeAt(row, at) == 9 ? int(row.slice(0, first)) : null
+  if (line == null) {
+    return null
+  }
+  return { line, last: through < 0 ? line : int(row.slice(first + 1, through)) ?? line, text: row.slice(at + 1) }
+}
+
+function hexEnd(row: string, from: int): int {
+  let at = from
+  while (at < row.length && (row.charCodeAt(at) >= 48 && row.charCodeAt(at) <= 57 || row.charCodeAt(at) >= 97 && row.charCodeAt(at) <= 102)) {
+    at += 1
+  }
+  return at
+}
+
+function tailOf(rows: string[]): int {
+  let end = rows.length
+  while (end > 0 && rows[end - 1] == "") {
+    end -= 1
+  }
+  if (end > 0 && rows[end - 1] == "</system-reminder>") {
+    while (end > 0 && rows[end - 1] != "<system-reminder>") {
+      end -= 1
+    }
+    end -= 1
+    if (end > 0 && rows[end - 1] == "") {
+      end -= 1
+    }
+  }
+  while (end > 0 && regex.test(TAIL, rows[end - 1])) {
+    end -= 1
+  }
+  return rows.slice(end).some(row => row != "") ? end : rows.length
+}
+
+function numberIn(row: string, found: regex.Match, group: int): int {
+  return int(row.slice(found.groups[group * 2], found.groups[group * 2 + 1])) ?? 0
+}
+
+function foldAt(row: string, next: int, first: bool): Fold | null {
+  const found = next == 0 && !first || !row.startsWith("[") ? null : regex.find(FOLDED, row, 0)
+  if (found == null) {
+    return null
+  }
+  const start = numberIn(row, found, 1)
+  const end = numberIn(row, found, 2)
+  if (start == 0 || end < start || !first && start < next) {
+    return null
+  }
+  const inner = regex.all(BOUNDS, row).flatMap(one => [numberIn(row, one, 1), numberIn(row, one, 2)])
+  return { start, end, bounds: [start, end, ...inner.filter(line => line > start && line < end)] }
+}
+
+function counted(rows: string[]): Counted {
+  let lines: int[] = []
+  let folds: Fold[] = []
+  let next = 0
+  let total = 0
+  for (const row of rows) {
+    const fold = foldAt(row, next, lines.length == 0)
+    if (fold != null) {
+      folds.push(fold)
+      lines.push(0)
+      next = fold.end + 1
+      continue
+    }
+    const printed = printedAt(row)
+    if (printed != null) {
+      lines.push(printed.line)
+      next = printed.last + 1
+      continue
+    }
+    const end = next == 0 || !row.startsWith("[") ? null : regex.find(WINDOW_END, row, 0)
+    const last = end == null ? 0 : int(row.slice(end.groups[2], end.groups[3])) ?? 0
+    if (end != null && last > 0 && (last == next - 1 || last == next - 2)) {
+      total = int(row.slice(end.groups[4], end.groups[5])) ?? 0
+      if (last == next - 2) {
+        lines[lines.length - 1] = 0
+      }
+      next = 0
+    } else if (row.startsWith("[\u{2026} ") && row.includes(" omitted")) {
+      next = 0
+    }
+    lines.push(next)
+    next += next == 0 ? 0 : 1
+  }
+  for (let i = tailOf(rows); i < rows.length; i += 1) {
+    lines[i] = 0
+  }
+  return { lines, total, folds }
+}
+
+function read(text: string): Reading {
+  const rows = text.split("\n")
+  const { lines, total, folds } = counted(rows)
+  let found: Map<int, string> = new Map()
+  let printed: int[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    if (lines[i] == 0) {
+      continue
+    }
+    const at = printedAt(rows[i])
+    found.set(lines[i], at?.text ?? rows[i])
+    if (at == null) {
+      continue
+    }
+    printed.push(lines[i])
+  }
+  return { lines: found, printed, total, folds }
+}
+
+function eachNumbered(text: string): string {
+  const rows = text.split("\n")
+  const { lines } = counted(rows)
+  return rows.map((row, i) => lines[i] == 0 || printedAt(row) != null ? row : `${lines[i]}\t${row}`).join("\n")
+}

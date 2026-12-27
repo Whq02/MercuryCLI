@@ -4,6 +4,26 @@ const HUMAN_CLICK_DWELL_MAX_MS = 38
 const HUMAN_CLICK_HOLD_MIN_MS = 14
 const HUMAN_CLICK_HOLD_MAX_MS = 32
 const HUMAN_TYPE_BUDGET_MS = 400
+const CORRECTIONS = 5
+const ASKED_MS = 250
+const BETWEEN_CLICKS_MS = 60
+
+const ARM = `right => {
+  const watch = { came: false };
+  for (const kind of ['click', 'auxclick', 'contextmenu']) addEventListener(kind, () => { watch.came = true; }, { capture: true, once: true });
+  if (right) addEventListener('contextmenu', event => event.preventDefault(), { once: true });
+  return watch;
+}`
+
+const CAME = `watch => watch.came`
+
+const STANDS = `element => element.isConnected`
+
+type Way = { button: cdpInput.Button, count: int, modifiers: string[] }
+
+const PLAIN: Way = { button: "left", count: 1, modifiers: [] }
+
+type Aim = { point: sessionShapes.Point, box: cdpElement.Box | null }
 
 const SAFE_POINT = `(el, x, y) => {
         let hit = document.elementFromPoint(x, y)
@@ -76,55 +96,175 @@ function humanMoveTo(mut w: sessionShapes.World, t: int, to: sessionShapes.Point
   }
 }
 
-function pickTargetPoint(mut w: sessionShapes.World, t: int, found: opsTargets.Found, until: clock.Awake): sessionShapes.Point uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function boxOf(mut w: sessionShapes.World, t: int, found: opsTargets.Found, until: clock.Awake): cdpElement.Box | null uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
-  const base = cdpElement.clickablePoint(w, at.h, at.target, found.frame, found.object, until)
-  let box: cdpElement.Box | null = null
   try {
-    box = cdpElement.boundingBox(w, at.h, at.target, found.frame, found.object, until)
+    return cdpElement.boundingBox(w, at.h, at.target, found.frame, found.object, until)
   } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return null
   }
-  if (box == null || box.width < 10.0 || box.height < 10.0) {
-    return base
-  }
-  const jx = base.x + (unit() - 0.5) * Math.min(8.0, box.width * 0.2)
-  const jy = base.y + (unit() - 0.5) * Math.min(6.0, box.height * 0.2)
-  if (found.frame != cdpPage.mainFrame(w, at.h, at.p)) {
-    return base
-  }
-  let safe = false
-  try {
-    const got = cdpPage.evaluate(w, at.h, at.target, found.frame, "main", SAFE_POINT, [cdpPage.handle(found.object), cdpPage.value(cdp.floatText(jx)), cdpPage.value(cdp.floatText(jy))], true, until)
-    safe = cdp.flag(got, "value")
-  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
-  }
-  if (safe) {
-    return { x: jx, y: jy }
-  }
-  return base
 }
 
-function humanClickPoint(mut w: sessionShapes.World, t: int, x: float, y: float, recheck: opsTargets.Found | null): opsTargets.Refusal uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
-  humanMoveTo(w, t, { x, y })
-  pause(w, t, HUMAN_CLICK_DWELL_MIN_MS + Math.floor(unit() * (HUMAN_CLICK_DWELL_MAX_MS - HUMAN_CLICK_DWELL_MIN_MS + 1)))
-  if (recheck != null) {
-    const refusal = opsTargets.clickGate(w, t, recheck)
-    if (refusal.words.today != "") {
-      return refusal
-    }
-  }
+function hits(mut w: sessionShapes.World, t: int, found: opsTargets.Found, x: float, y: float, until: clock.Awake): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
-  cdpInput.mouseDown(w, at.h, at.p)
-  pause(w, t, HUMAN_CLICK_HOLD_MIN_MS + Math.floor(unit() * (HUMAN_CLICK_HOLD_MAX_MS - HUMAN_CLICK_HOLD_MIN_MS + 1)))
-  cdpInput.mouseUp(w, at.h, at.p)
-  return { words: webResultText.raw(""), covered: false }
+  try {
+    return wirecore.isTrue(cdpPage.evaluate(w, at.h, at.target, found.frame, "main", SAFE_POINT, [cdpPage.handle(found.object), cdpPage.value(`${x}`), cdpPage.value(`${y}`)], true, until), "value")
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return false
+  }
+}
+
+function pickTarget(mut w: sessionShapes.World, t: int, found: opsTargets.Found, until: clock.Awake): Aim uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = page.where(w, t)
+  const base = cdpElement.clickablePoint(w, at.h, at.target, found.frame, found.object, until)
+  const box = boxOf(w, t, found, until)
+  if (box == null || box.width < 10.0 || box.height < 10.0 || found.frame != cdpPage.mainFrame(w, at.h, at.p)) {
+    return { point: base, box }
+  }
+  const x = base.x + (unit() - 0.5) * Math.min(8.0, box.width * 0.2)
+  const y = base.y + (unit() - 0.5) * Math.min(6.0, box.height * 0.2)
+  return { point: hits(w, t, found, x, y, until) ? { x, y } : base, box }
+}
+
+function moved(mut w: sessionShapes.World, t: int, found: opsTargets.Found, aim: Aim, until: clock.Awake): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const before = aim.box
+  const now = boxOf(w, t, found, until)
+  if (before == null || now == null || now.x == before.x && now.y == before.y) {
+    return false
+  }
+  const inside = aim.point.x > now.x && aim.point.x < now.x + now.width && aim.point.y > now.y && aim.point.y < now.y + now.height
+  const at = page.where(w, t)
+  return !inside || found.frame == cdpPage.mainFrame(w, at.h, at.p) && !hits(w, t, found, aim.point.x, aim.point.y, until)
+}
+
+function humanReach(mut w: sessionShapes.World, t: int, found: opsTargets.Found, dwell: int): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const until = opsTargets.protocolUntil()
+  let aim = pickTarget(w, t, found, until)
+  humanMoveTo(w, t, aim.point)
+  pause(w, t, dwell)
+  let still = true
+  for (let step = 0; step < CORRECTIONS && moved(w, t, found, aim, until); step += 1) {
+    still = false
+    const at = page.where(w, t)
+    cdpElement.scrollIntoView(w, at.h, at.target, found.frame, found.object, until)
+    aim = pickTarget(w, t, found, until)
+    cdpInput.mouseMove(w, at.h, at.p, aim.point.x, aim.point.y)
+    w.tabs[t].cursor = aim.point
+  }
+  return still
+}
+
+function clickDwell(): int uses random {
+  return HUMAN_CLICK_DWELL_MIN_MS + Math.floor(unit() * (HUMAN_CLICK_DWELL_MAX_MS - HUMAN_CLICK_DWELL_MIN_MS + 1))
+}
+
+function clickHold(): int uses random {
+  return HUMAN_CLICK_HOLD_MIN_MS + Math.floor(unit() * (HUMAN_CLICK_HOLD_MAX_MS - HUMAN_CLICK_HOLD_MIN_MS + 1))
+}
+
+function aimAt(mut w: sessionShapes.World, t: int, found: opsTargets.Found) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const aim = pickTarget(w, t, found, opsTargets.protocolUntil())
+  const at = page.where(w, t)
+  cdpInput.mouseMove(w, at.h, at.p, aim.point.x, aim.point.y)
+  w.tabs[t].cursor = aim.point
+}
+
+type Click = { refusal: opsTargets.Refusal, lost: bool }
+
+function humanClick(mut w: sessionShapes.World, t: int, selector: string, found: opsTargets.Found, recheck: bool, way: Way): Click uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const still = humanReach(w, t, found, clickDwell())
+  const now = opsTargets.standing(w, t, selector, found)
+  const same = now.object == found.object
+  if (!same) {
+    aimAt(w, t, now)
+  }
+  const refusal: opsTargets.Refusal = recheck || !same ? opsTargets.clickGate(w, t, now) : { words: webResultText.raw(""), covered: false }
+  if (refusal.words.today != "") {
+    return { refusal, lost: false }
+  }
+  const lost = press(w, t, still && same && !opsTargets.redraws(w, t, found.frame) ? clickHold() : 0, now, way)
+  if (lost || !same) {
+    opsTargets.redrawn(w, t, found.frame)
+  }
+  return { refusal, lost }
+}
+
+function wayOf(input: opsSchema.Input): Way {
+  return { button: input.button == "right" ? "right" : input.button == "middle" ? "middle" : "left", count: input.doubleClick ?? false ? 2 : 1, modifiers: input.modifiers ?? [] }
+}
+
+function humanClickPoint(mut w: sessionShapes.World, t: int, x: float, y: float, way: Way) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  humanMoveTo(w, t, { x, y })
+  pause(w, t, clickDwell())
+  press(w, t, clickHold(), null, way)
+}
+
+function armed(mut w: sessionShapes.World, t: int, found: opsTargets.Found | null, right: bool): string uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const at = page.where(w, t)
+  if (at.p < 0 || found == null && !right) {
+    return ""
+  }
+  const frame = found == null ? cdpPage.mainFrame(w, at.h, at.p) : found.frame
+  try {
+    return wirecore.text(cdpPage.evaluateSoft(w, at.h, at.target, frame, "utility", ARM, [cdpPage.value(`${right}`)], false, clock.awake(), opsTargets.protocolUntil()).got, "objectId")
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return ""
+  }
+}
+
+function asked(mut w: sessionShapes.World, t: int, frame: string, world: string, fn: string, object: string): bool | null uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const at = page.where(w, t)
+  try {
+    const answer = cdpPage.evaluateSoft(w, at.h, at.target, frame, world, fn, [cdpPage.handle(object)], true, clock.awake(), clock.awake() + ASKED_MS)
+    return answer.abandoned ? null : wirecore.isTrue(answer.got, "value")
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return null
+  }
+}
+
+function pressOnce(mut w: sessionShapes.World, t: int, hold: int, found: opsTargets.Found | null, button: cdpInput.Button, count: int): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  const at = page.where(w, t)
+  if (hold == 0) {
+    cdpInput.mouseClick(w, at.h, at.p, button, count)
+    return false
+  }
+  let acted = false
+  try {
+    cdpInput.mouseDown(w, at.h, at.p, button, count)
+    acted = found != null && asked(w, t, found.frame, "main", STANDS, found.object) != true
+    pause(w, t, hold)
+  } catch (e: cdp.Protocol | cdp.Halted) {
+    cdpInput.mouseUp(w, at.h, at.p, button, count) catch {}
+    fail e
+  }
+  cdpInput.mouseUp(w, at.h, at.p, button, count)
+  return acted
+}
+
+function press(mut w: sessionShapes.World, t: int, hold: int, found: opsTargets.Found | null, way: Way): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  const at = page.where(w, t)
+  const watch = armed(w, t, found, way.button == "right")
+  let acted = false
+  cdpInput.hold(w, at.h, at.p, way.modifiers)
+  try {
+    acted = pressOnce(w, t, hold, found, way.button, 1)
+    if (way.count == 2) {
+      pause(w, t, BETWEEN_CLICKS_MS)
+      pressOnce(w, t, hold, null, way.button, 2)
+    }
+  } catch (e: cdp.Protocol | cdp.Halted) {
+    cdpInput.release(w, at.h, at.p, way.modifiers) catch {}
+    fail e
+  }
+  cdpInput.release(w, at.h, at.p, way.modifiers)
+  return found != null && watch != "" && !acted && asked(w, t, found.frame, "utility", CAME, watch) == false && asked(w, t, found.frame, "main", STANDS, found.object) == false
 }
 
 function boundary(c: int): bool {
   return c >= 9 && c <= 13 || c == 32 || c == 160 || c == 5760 || c >= 8192 && c <= 8202 || c == 8232 || c == 8233 || c == 8239 || c == 8287 || c == 12288 || c == 65279 || c == 46 || c == 44 || c == 59 || c == 33 || c == 63 || c == 45
 }
 
-function humanTypeText(mut w: sessionShapes.World, t: int, text: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+function humanTypeText(mut w: sessionShapes.World, t: int, text: string, lineEnd: cdpInput.LineEnd) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   let chars: string[] = []
   for (const piece of text) {
     chars.push(piece)
@@ -142,7 +282,7 @@ function humanTypeText(mut w: sessionShapes.World, t: int, text: string) uses fi
   const at = page.where(w, t)
   for (let i = 0; i < chars.length; i += 1) {
     const ch = chars[i]
-    cdpInput.typeText(w, at.h, at.p, ch)
+    cdpInput.typeText(w, at.h, at.p, ch, lineEnd)
     if (i + 1 < chars.length) {
       const point = ch.codePointAt(0)
       const boost = boundary(point) ? (half < 8 ? half : 8) : 0

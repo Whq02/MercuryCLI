@@ -1,34 +1,22 @@
 const PREFIX_LEDGER_FILE = "prefix-ledger.json"
+const PREFIX_LEDGER_TAIL_FILE = "prefix-ledger.tail.jsonl"
 const PREFIX_RECORD_RETENTION_DAYS_DEFAULT = 30
 const RECORD_HEAD_BYTES = 4096
 
 type PrefixRecordRemoval = { record: bool, folder: bool }
 
-type PrefixRecordSweepReceipt = { seen: int, kept: int, live: int, expired: string[], orphaned: string[] }
-
-function sessionSegment(sessionId: string): string {
-  let out = ""
-  let run = false
-  for (let i = 0; i < sessionId.length; i += 1) {
-    const c = sessionId[i]
-    const kept = (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "." || c == ":" || c == "-"
-    if (kept) {
-      out += c
-      run = false
-    } else if (!run) {
-      out += "-"
-      run = true
-    }
-  }
-  return out == "" ? "session" : out
-}
+type PrefixRecordSweepReceipt = { kept: int, live: int, expired: string[], orphaned: string[] }
 
 function sessionRecordsRoot(): string uses files, shell {
-  return `${envUtils.getMercuryHome() ?? "."}/sessions`
+  return `${settings.home() ?? "."}/sessions`
 }
 
 function prefixLedgerPath(sessionId: string): string uses files, shell {
-  return `${sessionRecordsRoot()}/${sessionSegment(sessionId)}/${PREFIX_LEDGER_FILE}`
+  return `${sessionRecordsRoot()}/${filesPath.sessionFolder(sessionId)}/${PREFIX_LEDGER_FILE}`
+}
+
+function prefixLedgerTailPath(sessionId: string): string uses files, shell {
+  return `${sessionRecordsRoot()}/${filesPath.sessionFolder(sessionId)}/${PREFIX_LEDGER_TAIL_FILE}`
 }
 
 function prefixRecordRetentionDays(): int uses shell {
@@ -62,6 +50,7 @@ function removePrefixRecordIn(folder: string): PrefixRecordRemoval uses files, s
     }
   }
   removal.record = removed
+  files.remove(`${folder}/${PREFIX_LEDGER_TAIL_FILE}`) catch { }
   const entries = files.list(folder) catch {
     return removal
   }
@@ -80,7 +69,7 @@ function removePrefixRecordIn(folder: string): PrefixRecordRemoval uses files, s
 }
 
 function removePrefixRecord(sessionId: string): PrefixRecordRemoval uses files, shell, clock, random, screen {
-  return removePrefixRecordIn(`${sessionRecordsRoot()}/${sessionSegment(sessionId)}`)
+  return removePrefixRecordIn(`${sessionRecordsRoot()}/${filesPath.sessionFolder(sessionId)}`)
 }
 
 function recordTranscriptStamp(path: string): string | null uses files {
@@ -108,19 +97,19 @@ door function sweepAtBoot(): int uses files, shell, clock, random, screen {
 }
 
 function bootSweep(): int uses files, shell, clock, random, screen {
-  sweepPrefixRecords(concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null).map(rec => rec.sessionId))
+  sweepPrefixRecords([...concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null).map(rec => rec.sessionId), ...concourseStore.olderSessions()])
   return 0
 }
 
 function sweepPrefixRecords(liveSessionIds: string[]): PrefixRecordSweepReceipt uses files, shell, clock, random, screen {
   const root = sessionRecordsRoot()
-  let receipt: PrefixRecordSweepReceipt = { seen: 0, kept: 0, live: 0, expired: [], orphaned: [] }
+  let receipt: PrefixRecordSweepReceipt = { kept: 0, live: 0, expired: [], orphaned: [] }
   const entries = files.list(root) catch {
     return receipt
   }
-  let live: string[] = [sessionSegment(processState.getSessionId())]
+  let live: string[] = [filesPath.sessionFolder(processState.getSessionId())]
   for (const id of liveSessionIds) {
-    live.push(sessionSegment(id))
+    live.push(filesPath.sessionFolder(id))
   }
   let unreadRegistry: string | null = null
   for (const entry of entries) {
@@ -151,7 +140,7 @@ function sweepPrefixRecords(liveSessionIds: string[]): PrefixRecordSweepReceipt 
     if (sessionId == null || sessionId.kind != "string") {
       continue
     }
-    live.push(sessionSegment(sessionId.string))
+    live.push(filesPath.sessionFolder(sessionId.string))
   }
   const retentionDays = prefixRecordRetentionDays()
   const cutoff = retentionRule.cutoffMs(retentionDays)
@@ -164,7 +153,6 @@ function sweepPrefixRecords(liveSessionIds: string[]): PrefixRecordSweepReceipt 
     const facts = files.stat(path) catch {
       continue
     }
-    receipt.seen += 1
     if (live.includes(entry.name)) {
       receipt.live += 1
       receipt.kept += 1

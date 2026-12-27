@@ -1,10 +1,14 @@
-function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, clock, random, secrets {
-  const line = chat.surveyed(usagePlan.byRecency(providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, chatting.selector), usagePlan.liveSignInRecency()), clock.now())
-  if (line == null) {
-    processSlashCommand.refuseUnavailable(command)
-    return "done"
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, network, clock, random, secrets {
+  if (!chat.screened()) {
+    usage.readNow(chatting.selector)
+    return processSlashCommand.toldAlone("usage", Usage.spoken(families(chatting.selector), chatting.selector, chatting.effort, clock.now()), true, chatting)
   }
-  chat.popup(settingsPopup.request("usage", line, Usage.USAGE_HINT, 150, 29))
+  planResets.refused()
+  chat.popup(settingsPopup.request("usage", chat.surveyed(families(chatting.selector), clock.now()) ?? "", Usage.USAGE_HINT, 150, 29))
   anthropicUsageState.want("pane")
   return "done"
+}
+
+function families(selector: string): providerUsage.ProviderFamilyPresence[] uses files, shell, secrets, clock, screen, random {
+  return usagePlan.byRecency(providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, selector), usagePlan.liveSignInRecency())
 }

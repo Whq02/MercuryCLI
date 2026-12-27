@@ -1,0 +1,44 @@
+type PackageOwner = { kind: "nix" | "mise", name: string, update: string, rollback: string, removal: string, evidence: string }
+
+const MISE_RECORD = ".mise.backend.toml"
+
+function owner(program: string): PackageOwner | null uses files {
+  const nix = nixInstallRoot.root(program)
+  if (nix != null) {
+    return {
+      kind: "nix",
+      name: "Nix",
+      update: "update the flake input or the profile that provides it",
+      rollback: "Run `nix profile rollback` to roll back the whole profile. For a flake, restore the previous lock file and rebuild.",
+      removal: "Run `nix profile list`, then `nix profile remove NAME` with the name from the list. For a flake, remove Mercury from your configuration and rebuild.",
+      evidence: `${nix}/nix-support/mercury`
+    }
+  }
+  const style = filesPath.style()
+  const real = files.realpath(program) catch { return null }
+  const record = paths.join(style, paths.dirname(style, paths.dirname(style, real)), MISE_RECORD)
+  const kept = files.read(record) catch { return null }
+  const tool = named(kept)
+  if (tool == "") { return null }
+  return {
+    kind: "mise",
+    name: "mise",
+    update: `run \`mise upgrade --bump ${tool}\``,
+    rollback: `Run \`mise use -g ${tool}@VERSION\` with the version that you want.`,
+    removal: `Run \`mise unuse -g ${tool}\`.`,
+    evidence: record
+  }
+}
+
+function named(record: string): string {
+  const line = record.split("\n").map(each => each.trim()).find(each => each.startsWith("full = \"") && each.endsWith("\"")) ?? ""
+  return line.slice(8, max(8, line.length - 1))
+}
+
+function updateWords(owner: PackageOwner): string {
+  return `this Mercury was installed by ${owner.name}; ${owner.update}`
+}
+
+function manages(owner: PackageOwner): string {
+  return `${owner.name} manages \`mercury\`.`
+}

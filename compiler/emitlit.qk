@@ -7,7 +7,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.heap(p)
     ilist.number(p, typekey.key(t, ty) == typekey.INT ? 0 : 1)
     ilist.number(p, typekey.heap(typekey.value(t, ty)) ? 1 : 0)
-    ilist.call(p, "rt_map.make", 3)
+    if (t.nodes[id].kids.length == 0) {
+      ilist.call(p, "rt_map.empty", 3)
+      return
+    }
+    ilist.number(p, t.nodes[id].kids.length)
+    ilist.call(p, "rt_map.reserved", 4)
     holds.made(p)
     for (const entry of t.nodes[id].kids) {
       ilist.dup(p)

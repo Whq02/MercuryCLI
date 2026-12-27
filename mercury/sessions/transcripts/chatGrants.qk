@@ -1,0 +1,13 @@
+type ChatGrants = { folder: string, rules: string[] }
+
+function note(chat: string, kept: ChatGrants): string {
+  return `{"kind":"grants","chat":${json.stringify(chat)},"folder":${json.stringify(kept.folder)},"rules":${json.stringify(kept.rules)}}`
+}
+
+function ofFields(fields: Map<string, json.Value>, chat: string | null): ChatGrants | null {
+  const rules = fields.get("rules")
+  if (chat == null || entryCodec.str(fields.get("chat")) != chat || rules == null || rules.kind != "list") {
+    return null
+  }
+  return { folder: entryCodec.str(fields.get("folder")), rules: rules.list.flatMap(rule => rule != null && rule.kind == "string" ? [rule.string] : []) }
+}

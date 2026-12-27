@@ -4,7 +4,6 @@ const TICK = 80
 
 const IDLE = 500
 
-const HELD = 30
 
 const PASTE = 1048576
 
@@ -221,7 +220,7 @@ function menuOf(p: Profiles, columns: int, rows: int, glow: splashCore.Phase | n
     selIdx: p.sel,
     summaryProfile: "",
     summaryHarness: "",
-    environment: bootEnvironment.bootEnvironment(p.mainModel, processState.getOriginalCwd(), ""),
+    environment: bootEnvironment.bootEnvironment(p.mainModel, filesCwd.getOriginalCwd(), ""),
     statusRight: !read.ok ? "the profiles cannot be listed" : status ?? `${all.length} profile${all.length == 1 ? "" : "s"}`,
     legend: !read.ok ? "esc back" : face.kind == "rename" ? `type a name${itemGap.GAP}\u{21b5} save${itemGap.GAP}esc cancel` : face.kind == "remove" ? `y / \u{21b5} remove${itemGap.GAP}n / esc cancel` : `\u{2191}\u{2193} move${itemGap.GAP}n new${itemGap.GAP}r rename${canRemove ? `${itemGap.GAP}\u{232b} remove` : ""}${itemGap.GAP}esc back`,
     legendClassic: null,
@@ -305,7 +304,7 @@ function BootProfilesScreen(core: splashCore.Core, motion: bool): bool uses file
   paint(p, clock.now())
   while (!p.done) {
     const shimmering = p.motion && !splashCore.glowSettled(clock.now() - p.began)
-    const bytes = screen.keys(p.reader.pending != "" ? HELD : shimmering ? TICK : IDLE)
+    const bytes = screen.keys(p.reader.pending != "" ? keys.hold(p.reader) : shimmering ? TICK : IDLE)
     if (bytes == null) {
       break
     }
@@ -314,7 +313,7 @@ function BootProfilesScreen(core: splashCore.Core, motion: bool): bool uses file
     if (bytes != "") {
       found = keys.feed(reader, bytes)
       p.fed = clock.now()
-    } else if (clock.now() - p.fed >= HELD) {
+    } else if (clock.now() - p.fed >= keys.hold(reader)) {
       found = keyCarry.expire(reader)
       if (reader.pending != "" || reader.pasting) p.fed = clock.now()
     }

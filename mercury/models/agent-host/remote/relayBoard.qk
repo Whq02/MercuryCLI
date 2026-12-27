@@ -1,10 +1,8 @@
-type RemoteCloudSeatInfo = { name: string, team: string | null, captain: string | null, branch?: string }
+type RemoteCloudSeatInfo = { name: string, team: string | null, captain: string | null, branch?: string, rest?: bool, folder?: string, forgot?: bool }
 
-type BoardPacket = { text: string, eventIds: string[], named: bool, lead: bool, from: string[] }
+type BoardPacket = { text: string, eventIds: string[] }
 
-type Answered = { status: int, body: string, down: string }
-
-const BOARD_TUNNEL_DOWN = "the cloud board tunnel is down"
+type Answered = { status: int, body: string }
 
 const OPEN_LIMIT_MS = 30000
 
@@ -12,7 +10,7 @@ const RECEIVE_BYTES = 65536
 
 const NOT_KEY = regex.compile("[^A-Za-z0-9_-]", "")
 
-const REMOTE_BOARD_SCHEMA = `{"type":"object","properties":{"op":{"type":"string","enum":["read","post"],"description":${json.stringify(cloudBoardWords.FIELD_OP.text)}},"clientOpId":{"type":"string","minLength":1,"maxLength":64,"description":${json.stringify(cloudBoardWords.FIELD_CLIENT_OP_ID.text)}},"kind":{"type":"string","enum":["ask","answer","blocker","result","correction"],"description":${json.stringify(cloudBoardWords.FIELD_KIND.text)}},"text":{"type":"string","minLength":1,"description":${json.stringify(cloudBoardWords.FIELD_TEXT.text)}},"mentions":{"type":"array","items":{"type":"string"},"maxItems":8,"description":${json.stringify(cloudBoardWords.FIELD_MENTIONS.text)}},"about":{"type":"string","maxLength":200,"description":${json.stringify(cloudBoardWords.FIELD_ABOUT.text)}},"replyTo":{"type":"string","maxLength":160,"description":${json.stringify(cloudBoardWords.FIELD_REPLY_TO.text)}},"corrects":{"type":"string","maxLength":160,"description":${json.stringify(cloudBoardWords.FIELD_CORRECTS.text)}},"acknowledge":{"type":"array","items":{"type":"string","maxLength":160},"maxItems":32,"description":${json.stringify(cloudBoardWords.FIELD_ACKNOWLEDGE.text)}}},"required":["op"],"additionalProperties":false}`
+const REMOTE_BOARD_SCHEMA = `{"type":"object","properties":{"op":{"type":"string","enum":["read","post"],"description":${json.stringify(cloudBoardWords.FIELD_OP)}},"clientOpId":{"type":"string","minLength":1,"maxLength":${cloudDoor.CLOUD_KEY_MAX_CHARS},"description":${json.stringify(cloudBoardWords.FIELD_CLIENT_OP_ID)}},"kind":{"type":"string","enum":["ask","answer","blocker","result","correction"],"description":${json.stringify(cloudBoardWords.FIELD_KIND)}},"text":{"type":"string","minLength":1,"description":${json.stringify(cloudBoardWords.FIELD_TEXT)}},"mentions":{"type":"array","items":{"type":"string"},"maxItems":${cloudDoor.CLOUD_MENTIONS_MAX},"description":${json.stringify(cloudBoardWords.FIELD_MENTIONS)}},"about":{"type":"string","maxLength":${cloudDoor.CLOUD_ABOUT_MAX_CHARS},"description":${json.stringify(cloudBoardWords.FIELD_ABOUT)}},"replyTo":{"type":"string","maxLength":${cloudDoor.MAX_ID_CHARS},"description":${json.stringify(cloudBoardWords.FIELD_REPLY_TO)}},"corrects":{"type":"string","maxLength":${cloudDoor.MAX_ID_CHARS},"description":${json.stringify(cloudBoardWords.FIELD_CORRECTS)}},"acknowledge":{"type":"array","items":{"type":"string","maxLength":${cloudDoor.MAX_ID_CHARS}},"maxItems":${cloudDoor.CLOUD_ACK_MAX},"description":${json.stringify(cloudBoardWords.FIELD_ACKNOWLEDGE)}}},"required":["op"],"additionalProperties":false}`
 
 const TOOL: tool.Tool = {
   checkPermissions: tool.allows,
@@ -24,7 +22,6 @@ const TOOL: tool.Tool = {
   call: remoteCall,
   deferred: false,
   alwaysLoad: true,
-  loadInFullOnCloud: true,
   maxResultSizeChars: 100000,
   searchHint: deferredWords.CLOUD_BOARD,
   searchKeywords: ["swarm", "board", "posts", "messages", "crew"],
@@ -43,7 +40,7 @@ door function cloudSeat(): RemoteCloudSeatInfo | null {
 }
 
 function remotePrompt(): string {
-  return cloudBoardWords.PROMPT.text
+  return cloudBoardWords.PROMPT
 }
 
 function readsOnly(given: json.Value, _seat: string): bool {
@@ -73,41 +70,35 @@ function remoteCloudSeatInfo(): RemoteCloudSeatInfo | null uses shell {
   return { name, team: trimmedEnv("MERCURY_CLOUD_SEAT_TEAM"), captain: trimmedEnv("MERCURY_CLOUD_SEAT_CAPTAIN") }
 }
 
-function exchange(link: relayArm.RelayLink, path: string, body: string): Answered uses network, clock {
-  const bytes = body.bytes()
+function exchange(link: relayArm.RelayLink, path: string, body: string): Answered | null uses network, clock {
   let fd = -1
   try {
     fd = network.connect(link.socketPath, OPEN_LIMIT_MS)
-  } catch (e: network.Unreachable) {
-    return { status: 0, body: "", down: e.code }
-  } catch (e: network.TimedOut | network.Closed | files.NotFound | files.Denied) {
-    return { status: 0, body: "", down: "ECONNREFUSED" }
+  } catch (e: network.Unreachable | network.TimedOut | network.Closed | files.NotFound | files.Denied) {
+    return null
   }
-  const head = `POST ${path} HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer ${link.capability}\r\nContent-Type: application/json\r\nContent-Length: ${bytes.length}\r\nConnection: close\r\n\r\n`
-  let held: int[] = []
+  const head = `POST ${path} HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer ${link.capability}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`
+  let text = ""
   try {
-    network.send(fd, head.bytes().concat(bytes), OPEN_LIMIT_MS)
+    network.sendText(fd, head + body, OPEN_LIMIT_MS)
     while (true) {
-      const heard = network.receive(fd, RECEIVE_BYTES, OPEN_LIMIT_MS)
-      if (heard.length == 0) {
+      const heard = network.receiveText(fd, RECEIVE_BYTES, OPEN_LIMIT_MS)
+      if (heard == "") {
         break
       }
-      for (const b of heard) {
-        held.push(b)
-      }
+      text += heard
     }
   } catch (e: network.Closed | network.TimedOut) {
     network.close(fd)
-    return { status: 0, body: "", down: "ECONNRESET" }
+    return null
   }
   network.close(fd)
-  const text = String.fromCharCode(...held)
   const end = text.indexOf("\r\n\r\n")
   if (end < 0) {
-    return { status: 0, body: "", down: "ECONNRESET" }
+    return null
   }
   const words = text.slice(0, end).split(" ")
-  return { status: words.length > 1 ? int(words[1]) ?? 0 : 0, body: text.slice(end + 4), down: "" }
+  return { status: words.length > 1 ? int(words[1]) ?? 0 : 0, body: text.slice(end + 4) }
 }
 
 type BoardReply = { data: json.Value, modelReason?: string }
@@ -132,33 +123,23 @@ function sendBoardOp(path: string, payload: json.Value): BoardReply uses files, 
     return refusedOp(cloudBoardWords.RELAY)
   }
   const body = json.stringify(payload)
-  let ladder: reconnectLadder.ReconnectLadder | null = null
-  while (true) {
-    const answered = exchange(link, path, body)
-    if (answered.down == "") {
-      const parsed = json.parse(answered.body) catch {
-        return relayStatus(answered.status)
-      }
-      const ok = wirecore.at(parsed, "ok")
-      if (ok != null && ok.kind == "bool") {
-        return { data: parsed }
-      }
-      const refused = wirecore.at(parsed, "refused")
-      if (refused != null && refused.kind == "string") {
-        return refusedOp(resultText.data(refused.string))
-      }
-      return relayStatus(answered.status)
-    }
-    const cause: reconnectLadder.OutageCause = { code: answered.down, words: BOARD_TUNNEL_DOWN }
-    let climbing = ladder ?? reconnectLadder.openReconnectLadder(cause, reconnectLadder.reconnectBudgetMs())
-    const wait = reconnectLadder.nextReconnect(climbing, cause)
-    ladder = climbing
-    if (wait.waitMs <= 0) {
-      return refusedOp(cloudBoardWords.TIMEOUT)
-    }
-    clock.sleep(wait.waitMs)
+  let answered = exchange(link, path, body)
+  while (answered == null) {
+    clock.sleep(relayStream.AGAIN_MS)
+    answered = exchange(link, path, body)
   }
-  return refusedOp(cloudBoardWords.TIMEOUT)
+  const parsed = json.parse(answered.body) catch {
+    return relayStatus(answered.status)
+  }
+  const ok = wirecore.at(parsed, "ok")
+  if (ok != null && ok.kind == "bool") {
+    return { data: parsed }
+  }
+  const refused = wirecore.at(parsed, "refused")
+  if (refused != null && refused.kind == "string") {
+    return refusedOp(resultText.data(refused.string))
+  }
+  return relayStatus(answered.status)
 }
 
 function okOf(v: json.Value): bool {
@@ -209,7 +190,7 @@ function remoteBoardRead(acknowledge: string[]): BoardReply uses files, shell, n
 }
 
 function sanitizeKey(raw: string): string uses random {
-  const cleaned = regex.replace(NOT_KEY, raw, "_").slice(0, 64)
+  const cleaned = regex.replace(NOT_KEY, raw, "_").slice(0, cloudDoor.CLOUD_KEY_MAX_CHARS)
   return cleaned.length > 0 ? cleaned : hash.hexOf(random.bytes(16))
 }
 
@@ -241,30 +222,21 @@ function remoteBoardBoundary(seen: string[]): BoardPacket | null uses files, she
   if (!packet.ok || packet.events.length == 0) {
     return null
   }
+  remoteBoardAcknowledge(packet.events.map(event => event.eventId))
   const fresh = packet.events.filter(event => !seen.includes(event.eventId))
   if (fresh.length == 0) {
     return null
   }
   return {
     text: `${prompts.BOARD_PACKET_RULE}\n${fresh.map(formatRemoteEvent).join("\n")}`,
-    eventIds: fresh.map(event => event.eventId),
-    named: true,
-    lead: fresh.some(event => event.role == "lead" || event.from == "main"),
-    from: fresh.filter(event => event.role != "owner").map(event => event.from)
+    eventIds: fresh.map(event => event.eventId)
   }
 }
 
 function remoteBoardAcknowledge(ids: string[]) uses files, shell, network, clock {
-  let unique: string[] = []
-  for (const id of ids) {
-    if (id.length > 0 && id.length <= 160 && !unique.includes(id)) {
-      unique.push(id)
-    }
+  for (let at = 0; at < ids.length; at += cloudDoor.CLOUD_ACK_MAX) {
+    remoteBoardRead(ids.slice(at, at + cloudDoor.CLOUD_ACK_MAX))
   }
-  if (unique.length == 0) {
-    return
-  }
-  remoteBoardRead(unique.slice(0, 32))
 }
 
 function remoteCloudSeatBrief(info: RemoteCloudSeatInfo): string {
@@ -275,7 +247,10 @@ function remoteCloudSeatBrief(info: RemoteCloudSeatInfo): string {
     "Use CrewBoard to read posts delivered to you and post replies or results.",
     "You may post to main, your captain, your team, or the author of a post sent to you; address recipients in mentions (never @all).",
     "Plain output reaches no other seat: your words reach a seat only as a CrewBoard post or in your final result.",
-    info.branch == null ? "" : `Your commits go back to main as you make them. New commits of ${info.branch} arrive at origin while you work: take them with \`git pull --rebase\` before each commit.`
+    info.branch == null ? "" : `Your commits go back to main as you make them. New commits of ${info.branch} arrive at origin while you work: take them with \`git pull --rebase\` before each commit.`,
+    info.folder == null ? "" : `Your folder is now ${info.folder}. The paths of your last run do not exist.`,
+    info.forgot == true ? "The chat of your last run is not available. Read the commits and the files in this folder." : "",
+    info.rest == true ? "Your last run left work in this folder that is not committed. To see it, use `git status`." : ""
   ].filter(line => line != "").join(" ")
 }
 
@@ -283,9 +258,9 @@ function remoteCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
   if (wirecore.text(given, "op") == "read") {
     return reply(use, remoteBoardRead(wirecore.list(given, "acknowledge").map(id => (id != null && id.kind == "string") ? id.string : "")))
   }
-  const kind = wirecore.text(given, "kind")
+  const kind = boardStore.kindOf(wirecore.text(given, "kind"), wirecore.text(given, "replyTo"), wirecore.text(given, "corrects"))
   const text = wirecore.text(given, "text")
-  if (kind == "" || text == "") {
+  if (text == "") {
     return reply(use, refusedOp(cloudBoardWords.POST))
   }
   const opId = wirecore.text(given, "clientOpId")

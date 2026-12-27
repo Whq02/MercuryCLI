@@ -48,7 +48,7 @@ function commandOnPathRow(): healthReport.CheckResult uses files, shell {
   if (p.kind == "managed") {
     const warning = installPath.commandOnPathWarning(roots, found)
     if (warning == null) {
-      return { status: "ok", evidence: `the \`${name}\` your shell runs is the stable command ${found.state == "stable" ? found.resolved : roots.shimPath}` }
+      return { status: "ok", evidence: found.state == "stable" ? `the \`${name}\` your shell runs is the stable command ${found.resolved}` : `the \`${name}\` your shell runs is ${found.resolved}, which starts the stable command ${roots.shimPath}` }
     }
     return { status: "warn", evidence: warning[0], fix: warning[1] }
   }

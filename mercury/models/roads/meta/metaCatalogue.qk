@@ -13,7 +13,7 @@ function metaRank(model: compatRoadCatalogue.Live): int {
 
 function metaRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = metaPins.metaDisplayPin(model.id)
-  return { id: model.id, displayName: metaPins.metaDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
+  return { id: model.id, displayName: metaPins.metaDisplayName(model.id), observedAt: pin?.observedAt ?? instants.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
 }
 
 function metaPin(id: string): compatRoadCatalogue.Pin | null {
@@ -26,7 +26,7 @@ function metaWireId(model: string): string {
 }
 
 function metaEfforts(id: string): string[] {
-  return metaPins.metaDisplayPin(id)?.efforts ?? []
+  return metaPins.metaDisplayPin(id)?.efforts ?? metaPins.META_DISPLAY_PINS[0].efforts
 }
 
 function metaImages(id: string): bool {

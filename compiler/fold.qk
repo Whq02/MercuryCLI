@@ -8,10 +8,13 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   const arrow = args[0]
   const start = args[1]
   const first = b.needed.length
-  const found = expressions.infer(t, b, s, start, expected)
+  t.nodes[arrow].target = builtin.REDUCE
+  const plain = expected != 0 && t.nodes[start].tag != tag.NONE_LIT && !t.waits.has(t.nodes[arrow].tok) ? typekey.base(t, expected) : expected
+  const found = expressions.infer(t, b, s, start, plain)
   const split = b.needed.length
-  const total = expected == 0 ? found : expected
+  const total = expected == 0 || found == plain ? found : expected
   if (b.error != "") {
+    widened(t, b, arrow, start)
     return total
   }
   if (total == typekey.VOID) {
@@ -22,8 +25,8 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     diag.reject(t, b, start, "give the total a type where it goes, as in const best: int | null = xs.reduce((best, x) => x, null)")
     return 0
   }
-  t.nodes[arrow].target = builtin.REDUCE
   closures.check(t, b, s, arrow, [total, item].slice(0, t.nodes[t.nodes[arrow].kids[0]].kids.length), total)
+  if (t.nodes[t.nodes[arrow].kids[1]].tag != tag.BLOCK) { widened(t, b, arrow, t.nodes[arrow].kids[1]) }
   needs.order(b, first, split)
   ast.locate(t, s.fn, ast.home(t, arrow))
   let read = closures.captures(t, b, arrow)
@@ -38,6 +41,20 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     }
   }
   return total
+}
+
+function widened(mut t: schema.Tree, b: schema.Table, arrow: int, value: int) {
+  if (b.error != "" && b.misfit >= 0 && t.nodes[arrow].tag == tag.ARROW && t.nodes[arrow].target == builtin.REDUCE && gives(t, value, b.misfit)) {
+    t.waits.set(t.nodes[arrow].tok, true)
+  }
+}
+
+function gives(t: schema.Tree, id: int, misfit: int): bool {
+  const node = t.nodes[id]
+  if (id == misfit) {
+    return node.tag == tag.NONE_LIT || node.ty > 0 && typekey.base(t, node.ty) != node.ty
+  }
+  return node.tag == tag.TERNARY && (gives(t, node.kids[1], misfit) || gives(t, node.kids[2], misfit)) || node.tag == tag.BINARY && node.text == "??" && gives(t, node.kids[1], misfit)
 }
 
 function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {

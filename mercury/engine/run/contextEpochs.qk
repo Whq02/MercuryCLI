@@ -4,19 +4,12 @@ type ContextTransition = {
   kind: ContextTransitionKind,
   reason: string,
   at: int,
-  tokensBefore: int | null,
-  tokensAfter: int | null,
-  preservedTailCount: int | null,
 }
 
-type CapsuleState = { version: int, state: "installed" | "degraded" | "none", reason: string }
+type CapsuleState = { state: "installed" | "degraded" | "none", reason: string }
 
 type ContextEpochState = {
   epoch: int,
-  lastAppliedPlanDigest: string | null,
-  lastAppliedPlanAt: int | null,
-  lastTransition: ContextTransition | null,
-  capsule: CapsuleState,
   degraded: string[],
 }
 
@@ -25,10 +18,6 @@ growing with contextOwners let epochs: Map<string, ContextEpochState> = new Map(
 function created(): ContextEpochState {
   return {
     epoch: 0,
-    lastAppliedPlanDigest: null,
-    lastAppliedPlanAt: null,
-    lastTransition: null,
-    capsule: { version: 1, state: "none", reason: "no compaction yet" },
     degraded: [],
   }
 }
@@ -43,24 +32,18 @@ door function getContextEpoch(owner: string): ContextEpochState {
   return fresh
 }
 
-door function recordAppliedPlan(owner: string, digest: string, now: int) {
-  const s = epochs.get(owner) ?? created()
-  epochs.set(owner, { ...s, lastAppliedPlanDigest: digest, lastAppliedPlanAt: now })
-}
-
 function advanceContextEpoch(owner: string, transition: ContextTransition, capsule: CapsuleState | null): int uses files, shell, clock, random, screen {
-  const epoch = advancedEpoch(owner, transition, capsule)
+  const epoch = advancedEpoch(owner, capsule)
   if (runCoordinator.getRunSnapshot(owner) != null) {
     runCoordinator.noteRunEvent(owner, { type: "context-epoch", at: transition.at, epoch, kind: transition.kind, reason: transition.reason })
   }
   return epoch
 }
 
-door function advancedEpoch(owner: string, transition: ContextTransition, capsule: CapsuleState | null): int {
+door function advancedEpoch(owner: string, capsule: CapsuleState | null): int {
   const s = epochs.get(owner) ?? created()
-  let next: ContextEpochState = { ...s, epoch: s.epoch + 1, lastTransition: transition }
+  let next: ContextEpochState = { ...s, epoch: s.epoch + 1 }
   if (capsule != null) {
-    next.capsule = capsule
     if (capsule.state == "degraded") {
       const kept = [...next.degraded, `epoch ${next.epoch}: ${capsule.reason}`]
       next.degraded = kept.length > 8 ? kept.slice(kept.length - 8) : kept

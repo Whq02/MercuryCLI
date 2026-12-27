@@ -1,0 +1,30 @@
+type Written = { record: string, tabs: string }
+
+const NONE = "[]"
+
+let written: Written = { record: "", tabs: NONE }
+
+door function last(record: string): string {
+  return written.record == record ? written.tabs : NONE
+}
+
+door function wrote(record: string, tabs: string) {
+  written = { record, tabs }
+}
+
+function keep(tabs: string) uses files, shell, clock, random {
+  const live = runnerPorts.state()
+  if (live.record == "" || tabs == last(live.record)) {
+    return
+  }
+  wrote(live.record, tabs)
+  transcriptsWriter.kept(live.record, keptTabs.line(live.sessionId, tabs))
+}
+
+function comeBack(kept: keptTabs.KeptTab[] | null) uses files, shell, random from chatReturns {
+  if (kept == null || kept.length == 0) {
+    return
+  }
+  wrote(runnerPorts.state().record, json.stringify(kept))
+  browserActor.awaits(resolveOwner.processOwnerForLane(null), kept)
+}

@@ -23,7 +23,7 @@ function open(toolName: string, path: string, input: json.Value, use: tool.Use):
   try {
     const remote = bridge.remoteWriteTarget(toolName, path.trim(), rules, ask)
     if (remote.kind == "missing") {
-      return { path: remote.path, target: remote, meta: { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }, found: null, modified: 0, generation: null }
+      return { path: remote.path, target: remote, meta: syncFileRead.NO_FILE, found: null, modified: 0, generation: null }
     }
     if (remote.kind != "file") fail refusedWords(resultText.format(notebookResultWords.REGULAR, [["filePath", remote.path], ["kind", remote.kind]]))
     if (toolName == "Edit" && remote.size > fileFacts.ONE_GIB) fail refusedWords(fileFacts.tooLargeToEdit(remote.size))
@@ -34,7 +34,7 @@ function open(toolName: string, path: string, input: json.Value, use: tool.Use):
     if (saved != null && (saved.remoteGeneration != null && generation != null ? saved.remoteGeneration != generation : fresh.mtimeMs > saved.timestamp)) {
       fail refusedWords(otherSession.modified())
     }
-    return { path: remote.path, target: remote, meta: { content, rawContent, encoding, lineEndings, losslessDecode }, found: fresh.found, modified: fresh.mtimeMs, generation }
+    return { path: remote.path, target: remote, meta: { bytes: null, content, rawContent, encoding, lineEndings, losslessDecode }, found: fresh.found, modified: fresh.mtimeMs, generation }
   } catch (e: bridge.RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
     fail Refused { message: e.message }
   }

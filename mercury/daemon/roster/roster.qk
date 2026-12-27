@@ -25,8 +25,6 @@ type Retarget =
   | { kind: "spawn" }
   | { kind: "end", child: int, pid: int, turnActive: bool, waiting: int }
 
-const DELIVERED_ID_CAP = 500
-
 const SPACES = regex.compile("\\s+", "")
 
 const ROLE_HEAD = regex.compile("^MERCURY_", "")
@@ -37,6 +35,9 @@ let options: rosterTypes.RosterOptions = { dir: "", maxInflight: 0, onDegraded: 
 let inFlight = 0
 let asked: Map<string, int> = new Map()
 let respawnTokens = 0
+cache(256) let promised: Map<string, clock.Awake> = new Map()
+
+const PROMISE_MS = 600000
 
 door function configure(opts: rosterTypes.RosterOptions) {
   options = opts
@@ -79,7 +80,7 @@ door function liveWorkerFacts(): rosterTypes.LiveWorkerFact[] {
       continue
     }
     const ll = h.longLived
-    let fact: rosterTypes.LiveWorkerFact = { short: h.entry.short, kind: "one-shot", purpose: `${h.entry.source} run: ${regex.replace(SPACES, h.entry.prompt, " ").slice(0, 48)}` }
+    let fact: rosterTypes.LiveWorkerFact = { short: h.entry.short, kind: "one-shot", purpose: `${h.entry.source} run: ${utf8.slice(regex.replace(SPACES, h.entry.prompt, " "), 0, 48)}` }
     if (ll != null) {
       fact = { short: h.entry.short, kind: "long-lived", purpose: `${regex.replace(ROLE_HEAD, ll.spec.role, "").toLowerCase()} seat` }
     }
@@ -153,6 +154,11 @@ door function has(short: string): rosterTypes.RosterPresence {
   return { alive: h.entry.outcome == null, present: true, ready: h.entry.state == "running" }
 }
 
+door function leaving(short: string): bool {
+  const h = handles.get(short)
+  return h != null && h.entry.outcome == null && h.longLived?.intentionalStop == true
+}
+
 function wireEntry(h: rosterTypes.WorkerHandle, now: int, idleMs: int, maxTurnMs: int): rosterTypes.WireRosterEntry {
   const entry = h.entry
   let e: rosterTypes.WireRosterEntry = { short: entry.short, sessionId: entry.sessionId, prompt: entry.prompt, source: entry.source, state: entry.state, pid: entry.pid, startedAt: entry.startedAt, cliVersion: entry.cliVersion, outcome: entry.outcome, via: entry.via, cwd: entry.cwd, worktree: entry.worktree }
@@ -207,7 +213,20 @@ function list(): rosterTypes.WireRosterEntry[] uses shell, clock {
 }
 
 function freshSeat(spec: headlessRun.RunnerChildSpec, cfg: longLivedRespawn.LongLivedRespawnConfig): rosterTypes.LongLivedSeat {
-  return { spec, cfg, respawns: 0, lifetimeCrashes: 0, lastSpawnAt: 0, intentionalStop: false, turnEdges: 0, seenDispatchIds: [], spawnGeneration: 0, stderrTail: "", connected: false }
+  return { spec, cfg, respawns: 0, lifetimeCrashes: 0, lastSpawnAt: 0, intentionalStop: false, turnEdges: 0, spawnGeneration: 0, stderrTail: "", connected: false }
+}
+
+door function freeName(used: string[]): string | null uses clock {
+  const now = clock.awake()
+  for (let n = 1; n <= used.length + 4096; n += 1) {
+    const candidate = `${concourseAdmission.CONCOURSE_SHORT_PREFIX}${n}`
+    const at = promised.get(candidate)
+    if (!used.includes(candidate) && !handles.has(candidate) && (at == null || now - at >= PROMISE_MS)) {
+      promised.set(candidate, now)
+      return candidate
+    }
+  }
+  return null
 }
 
 door function claimShort(short: string, spec: headlessRun.RunnerChildSpec, cfg: longLivedRespawn.LongLivedRespawnConfig, sessionId: string, now: int): bool {
@@ -217,6 +236,7 @@ door function claimShort(short: string, spec: headlessRun.RunnerChildSpec, cfg: 
   }
   const entry: rosterTypes.RosterEntry = { short, sessionId, prompt: `[long-lived ${spec.role}]`, source: "dispatch", state: "spawning", startedAt: now, cliVersion: product.MERCURY_VERSION, via: "runner", cwd: spec.cwd }
   handles.set(short, { entry, child: -1, childExited: false, longLived: freshSeat(spec, cfg), releasing: false, stopping: false })
+  promised.delete(short)
   degradedSeats.delete(short)
   return true
 }
@@ -272,7 +292,6 @@ door function noteSpawned(short: string, child: int, pid: int, now: int): int {
   ll.waitingOnAgents = 0
   ll.contextPct = null
   ll.lastDeliveredAt = null
-  ll.clearInFlight = false
   ll.lastErrorText = null
   ll.ready = false
   ll.claimedAt = null
@@ -672,54 +691,27 @@ door function doorOpen(short: string): bool {
   return ll != null && ll.connected
 }
 
-door function reapSettled(keepRecent: int) {
-  if (keepRecent > 0) {
-    let settled: rosterTypes.WorkerHandle[] = []
-    for (const h of handles.values()) {
-      if (h.entry.outcome == null) {
-        continue
-      }
-      settled.push(h)
-    }
-    if (settled.length <= keepRecent) {
-      return
-    }
-    settled.sort((a, b) => a.entry.startedAt - b.entry.startedAt)
-    for (const h of settled.slice(0, settled.length - keepRecent)) {
-      handles.delete(h.entry.short)
-    }
-    return
-  }
+door function settledBeyond(keepRecent: int): string[] {
+  let settled: rosterTypes.WorkerHandle[] = []
   for (const h of handles.values()) {
     if (h.entry.outcome == null) {
       continue
     }
-    handles.delete(h.entry.short)
+    settled.push(h)
   }
+  if (settled.length <= keepRecent) {
+    return []
+  }
+  settled.sort((a, b) => a.entry.startedAt - b.entry.startedAt)
+  return settled.slice(0, settled.length - keepRecent).map(h => h.entry.short)
 }
 
-door function setSeatPause(short: string, pause: rosterTypes.SeatPause | null): bool {
+door function dropSettled(short: string) {
   const h = handles.get(short)
-  if (h == null) {
-    return false
+  if (h == null || h.entry.outcome == null) {
+    return
   }
-  let ll = h.longLived
-  if (ll == null) {
-    return false
-  }
-  ll.paused = pause
-  h.longLived = ll
-  handles.set(short, h)
-  return true
-}
-
-door function seatPause(short: string): rosterTypes.SeatPause | null {
-  const h = handles.get(short)
-  if (h == null) {
-    return null
-  }
-  const ll = h.longLived
-  return ll == null ? null : ll.paused
+  handles.delete(short)
 }
 
 door function seatOf(short: string): rosterTypes.LongLivedSeat | null {
@@ -742,93 +734,6 @@ door function putSpec(short: string, spec: headlessRun.RunnerChildSpec, running:
   }
   h.longLived = ll
   handles.set(short, h)
-}
-
-door function currentLongLivedEffort(short: string): string | null {
-  const h = handles.get(short)
-  if (h == null) {
-    return null
-  }
-  const ll = h.longLived
-  return ll == null ? null : ll.spec.effort
-}
-
-door function currentLongLivedModel(short: string): string | null {
-  const h = handles.get(short)
-  if (h == null) {
-    return null
-  }
-  const ll = h.longLived
-  return ll == null ? null : ll.spec.model
-}
-
-door function currentLongLivedGeneration(short: string): int | null {
-  const h = handles.get(short)
-  if (h == null) {
-    return null
-  }
-  const ll = h.longLived
-  return ll == null ? null : ll.spawnGeneration
-}
-
-door function hasSeenDispatch(short: string, requestId: string): bool {
-  const h = handles.get(short)
-  if (h == null) {
-    return false
-  }
-  const ll = h.longLived
-  return ll != null && ll.seenDispatchIds.includes(requestId)
-}
-
-door function markSeenDispatch(short: string, requestId: string) {
-  const h = handles.get(short)
-  if (h == null) {
-    return
-  }
-  let ll = h.longLived
-  if (ll == null) {
-    return
-  }
-  if (!ll.seenDispatchIds.includes(requestId)) {
-    ll.seenDispatchIds.push(requestId)
-  }
-  if (ll.seenDispatchIds.length > DELIVERED_ID_CAP) {
-    ll.seenDispatchIds = ll.seenDispatchIds.slice(ll.seenDispatchIds.length - DELIVERED_ID_CAP)
-  }
-  h.longLived = ll
-  handles.set(short, h)
-}
-
-door function noteDispatchTick(short: string, delivered: int, now: int): bool {
-  const h = handles.get(short)
-  if (h == null) {
-    return false
-  }
-  let ll = h.longLived
-  if (ll == null) {
-    return false
-  }
-  if (delivered > 0) {
-    ll.lastDeliveredAt = now
-    h.longLived = ll
-    handles.set(short, h)
-  }
-  return true
-}
-
-door function beginClear(short: string, threshold: int, idle: bool): bool {
-  const h = handles.get(short)
-  if (h == null) {
-    return false
-  }
-  let ll = h.longLived
-  if (ll == null || ll.clearInFlight == true || !idle || (ll.contextPct ?? 0) < threshold) {
-    return false
-  }
-  ll.clearInFlight = true
-  h.longLived = ll
-  handles.set(short, h)
-  return true
 }
 
 door function retargetPlan(short: string, idle: bool): Retarget {
@@ -859,20 +764,6 @@ door function retargetPlan(short: string, idle: bool): Retarget {
     return { kind: "none" }
   }
   return { kind: "end", child: h.child, pid: h.entry.pid ?? 0, turnActive: ll.turnActive == true, waiting: ll.waitingOnAgents ?? 0 }
-}
-
-door function reconfigureFailed(short: string) {
-  const h = handles.get(short)
-  if (h == null) {
-    return
-  }
-  let ll = h.longLived
-  if (ll == null) {
-    return
-  }
-  ll.reconfiguring = false
-  h.longLived = ll
-  handles.set(short, h)
 }
 
 door function takeQueuedRetarget(short: string, idle: bool): bool {
@@ -915,14 +806,9 @@ door function noteClaim(short: string, spec: headlessRun.RunnerChildSpec, sessio
   return generation
 }
 
-door function liveChildren(): int[] {
-  let children: int[] = []
-  for (const h of handles.values()) {
-    if (h.entry.outcome == null && childLive(h)) {
-      children.push(h.child)
-    }
-  }
-  return children
+door function dispatches(ticket: int): int {
+  jobs.heeds(ticket)
+  return inFlight
 }
 
 door function dispatchSlot(short: string): string {
@@ -953,10 +839,6 @@ door function dispatchEnded(short: string, outcome: string, state: rosterTypes.R
   handles.set(short, h)
 }
 
-function registerLongLived(short: string, spec: headlessRun.RunnerChildSpec): rosterTypes.Registered uses files, shell, screen, network, clock, random, secrets {
-  return rosterSpawn.registerLongLived(short, spec)
-}
-
 function rowText(row: json.Value): string {
   const content = wirecore.at(row, "content")
   if (content != null && content.kind == "string") {
@@ -973,14 +855,19 @@ function rowText(row: json.Value): string {
   return texts.join("\n")
 }
 
+function looksFirst(row: json.Value): bool {
+  return wirecore.text(wirecore.at(row, "origin"), "watch") != ""
+}
+
 function reply(short: string, row: json.Value, policy: "bounded" | "confirm-written"): runnerConnection.QueueAck uses files, shell, screen, network, clock, random, secrets {
   const command = wirecore.text(row, "type") == "prompt" && !commands.lineSendsModelRequest(rowText(row))
-  const open = replyOpen(short, clock.now(), !command)
+  const turns = !command && !looksFirst(row)
+  const open = replyOpen(short, clock.now(), turns)
   if (open.kind == "no") {
     return { accepted: false, reason: open.reason, pending: false }
   }
-  const worker = rosterSpawn.concourse(short)
-  if (worker && !command) {
+  const worker = concourseAdmission.isConcourse(short)
+  if (worker && turns) {
     concourseMarks.markDeliveryBehind(short)
   }
   const ack = runnerConnection.deliver(short, row, policy == "confirm-written")
@@ -1017,48 +904,6 @@ function kill(short: string, signal: string): bool uses files, shell, screen, ne
   return true
 }
 
-function endRemainingNow() uses shell {
-  for (const child of liveChildren()) {
-    shell.stop(child)
-  }
-}
-
-function askedSettled() uses clock {
-  rosterEnd.askedSettled()
-}
-
-function isWorkerBusy(short: string): bool uses shell, clock {
-  return retarget.isWorkerBusy(short)
-}
-
-function autoClearIfContextFull(short: string): bool uses files, shell, screen, network, clock, random, secrets {
-  return retarget.autoClearIfContextFull(short)
-}
-
-function reconfigureLongLived(short: string, model: string | null, effort: string | null): rosterTypes.Reconfigured uses files, shell, screen, network, clock, random, secrets {
-  return retarget.reconfigureLongLived(short, model, effort)
-}
-
-function patchSeatModel(short: string, model: string, signOuts: int | null): bool {
-  return retarget.patchSeatModel(short, model, signOuts)
-}
-
-function patchSeatEffort(short: string, effort: string): bool {
-  return retarget.patchSeatEffort(short, effort)
-}
-
-function patchSeatMode(short: string, mode: string): bool {
-  return retarget.patchSeatMode(short, mode)
-}
-
-function patchSeatClaim(short: string, patch: rosterTypes.SeatClaimPatch): headlessRun.RunnerChildSpec | null uses files, shell, screen, network, clock, random, secrets {
-  return retarget.patchSeatClaim(short, patch)
-}
-
-function onDispatchTick(short: string, delivered: int) uses files, shell, screen, network, clock, random, secrets {
-  retarget.onDispatchTick(short, delivered)
-}
-
 function dispatch(d: rosterTypes.DispatchBody): rosterTypes.DispatchOutcome uses files, shell, screen, clock, random, secrets {
   const short = d.short != null && d.short != "" ? d.short : `w-${uuid.randomUUID().slice(0, 8)}`
   const opts = rosterOptions()
@@ -1087,7 +932,7 @@ function dispatch(d: rosterTypes.DispatchBody): rosterTypes.DispatchOutcome uses
     awaitDispatch(short, child, headlessRun.getRunTimeoutMs())
   } else {
     dispatchEnded(short, "failed", "crashed")
-    reapSettled(32)
+    rosterLife.reapEnded()
   }
   return { ok: true, short, pid: entry.pid, via: "headless" }
 }
@@ -1099,35 +944,35 @@ door function awaitDispatch(short: string, child: int, limit: int) uses files, s
 const RUN_KILL_GRACE_MS = 5000
 const RUN_MAXBUF_BYTES = 1024 * 1024
 
-type FireResult = { code: int, killed: bool, stdout: string }
+type FireResult = { code: int, killed: bool }
 
 function drainDispatch(child: int, limit: int): FireResult uses files, shell, clock {
-  let until = clock.now() + limit
+  let until = clock.awake() + limit
   let timedOut = false
   let stdout = ""
   while (true) {
-    const left = until - clock.now()
+    const left = until - clock.awake()
     if (left <= 0) {
       if (timedOut || !processes.supportsGracefulSigterm()) {
         shell.stop(child)
-        return { code: -1, killed: true, stdout }
+        return { code: -1, killed: true }
       }
       timedOut = true
       rosterEnd.killGroup(child, shell.pid(child), "TERM")
-      until = clock.now() + RUN_KILL_GRACE_MS
+      until = clock.awake() + RUN_KILL_GRACE_MS
       continue
     }
     const piece = shell.read(child, left) catch {
       shell.TimedOut => continue
-      _ => return { code: -1, killed: true, stdout }
+      _ => return { code: -1, killed: true }
     }
     if (piece.stdout != "") {
       stdout += piece.stdout
       if (stdout.length > RUN_MAXBUF_BYTES) stdout = stdout.slice(-RUN_MAXBUF_BYTES)
     }
-    if (piece.code >= 0) return { code: piece.code, killed: shell.signal(child) != null, stdout }
+    if (piece.code >= 0) return { code: piece.code, killed: shell.signal(child) != null }
   }
-  return { code: -1, killed: true, stdout }
+  return { code: -1, killed: true }
 }
 
 function finishDispatch(short: string, child: int, limit: int) uses files, shell, clock {
@@ -1139,5 +984,5 @@ function finishDispatch(short: string, child: int, limit: int) uses files, shell
   } else {
     dispatchEnded(short, "failed", "crashed")
   }
-  reapSettled(32)
+  rosterLife.reapEnded()
 }

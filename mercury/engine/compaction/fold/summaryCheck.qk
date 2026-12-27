@@ -37,18 +37,13 @@ function letter(point: int): bool {
   return !mark
 }
 
-function step(text: string, at: int): int {
-  const c = text.charCodeAt(at)
-  return c < 0xc0 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4
-}
-
 function hasWords(text: string): bool {
   let at = 0
   while (at < text.length) {
     if (letter(text.codePointAt(at))) {
       return true
     }
-    at += step(text, at)
+    at += pruneDigest.step(text, at)
   }
   return false
 }
@@ -59,7 +54,7 @@ function wordsIn(text: string): int {
   let at = 0
   while (at < text.length) {
     const point = text.codePointAt(at)
-    const joins = inside && (point == 39 || point == 0x2019) && at + step(text, at) < text.length && letter(text.codePointAt(at + step(text, at)))
+    const joins = inside && (point == 39 || point == 0x2019) && at + pruneDigest.step(text, at) < text.length && letter(text.codePointAt(at + pruneDigest.step(text, at)))
     if (letter(point) || joins) {
       if (!inside) {
         words += 1
@@ -68,15 +63,9 @@ function wordsIn(text: string): int {
     } else {
       inside = false
     }
-    at += step(text, at)
+    at += pruneDigest.step(text, at)
   }
   return words
-}
-
-function unwrapped(text: string, open: string, close: string): string | null {
-  const from = text.indexOf(open)
-  const to = from < 0 ? -1 : text.indexOf(close, from + open.length)
-  return to < 0 ? null : text.slice(from + open.length, to)
 }
 
 function unfenced(text: string): string {
@@ -95,7 +84,7 @@ function unfenced(text: string): string {
 }
 
 function summaryBody(text: string): string {
-  let body = text
+  let body = operatorRules.without(text)
   const opened = body.indexOf("<analysis>")
   const closed = opened < 0 ? -1 : body.indexOf("</analysis>", opened)
   if (closed >= 0) {
@@ -103,7 +92,7 @@ function summaryBody(text: string): string {
   }
   body = body.trim()
   for (let pass = 0; pass < 3; pass += 1) {
-    const inner = (unwrapped(body, "<summary>", "</summary>") ?? body).trim()
+    const inner = (strings.between(body, "<summary>", "</summary>") ?? body).trim()
     const bare = unfenced(inner).trim()
     if (bare == body) {
       break
@@ -222,7 +211,7 @@ function quoted(text: string): string {
 }
 
 function outputLimit(stop: string): bool {
-  return stop == "max_tokens" || stop == "length"
+  return dialog.ranOut(stop) || stop == "length"
 }
 
 function summaryAnswerFault(reply: dialog.Reply, instructed: bool): string | null {

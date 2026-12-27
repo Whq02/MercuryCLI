@@ -2,19 +2,21 @@ const READ_TOOL_NAME = "Read"
 const EDIT_TOOL_NAME = "Edit"
 const WRITE_TOOL_NAME = "Write"
 const REPEATED_RESULT_TAG = "Identical result:"
-const PERSISTED_PATH_PHRASE = "Full output saved to: "
+const PERSISTED_PATH_PHRASE = "Full output"
+const SCREENS_COLD_MINUTES = 5
 
-type PruneTrigger = { pressure: bool, supersededOnly: bool, minimumTokensSaved: int | null }
+type PruneTrigger = { pressure: bool, supersededOnly: bool, minimumTokensSaved: int | null, keepsStepOnly?: bool, keepsShort?: int, protectsNewest?: int }
 
 type Replacement = { id: string, text: string }
 
 type Replaced = { turn: int, part: int, id: string, text: string }
 
+type Note = { at: int, replacements: Replaced[] }
+
 type Projected = {
   messages: dialog.Turn[],
   cleared: int,
   tokensSaved: int,
-  gapMinutes: int,
   clearedReadPaths: string[],
   clearedIds: string[],
   replacements: Replaced[],
@@ -22,11 +24,19 @@ type Projected = {
 }
 
 function timeBased(): PruneTrigger {
-  return { pressure: false, supersededOnly: false, minimumTokensSaved: null }
+  return { pressure: false, supersededOnly: false, minimumTokensSaved: null, keepsShort: pruneProtections.SHORT_AFTER_REST_TOKENS }
 }
 
 function pressure(): PruneTrigger {
   return { pressure: true, supersededOnly: true, minimumTokensSaved: null }
+}
+
+function refill(): PruneTrigger {
+  return { pressure: true, supersededOnly: false, minimumTokensSaved: pruneProtections.PRUNE_MINIMUM_SAVING_TOKENS, keepsStepOnly: true }
+}
+
+function refillToStep(): PruneTrigger {
+  return { ...refill(), protectsNewest: 0 }
 }
 
 function estimateMessageTokens(messages: dialog.Turn[]): int {
@@ -37,10 +47,6 @@ function estimateMessageTokens(messages: dialog.Turn[]): int {
     }
   }
   return (total * 4 + 2) / 3
-}
-
-function estimateContextTokens(messages: dialog.Turn[]): int {
-  return roughTokenEstimation.roughTokenCountEstimationForMessages(messages)
 }
 
 function filePathOf(part: dialog.Part): string | null {
@@ -62,36 +68,81 @@ function persistedReferenceOf(content: string): string | null {
   return content.slice(start, end < 0 ? content.length : end)
 }
 
-function gapMinutesOf(messages: dialog.Turn[], now: int): int | null {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index].role == "assistant") {
-      const at = messages[index].at
-      return at == null ? null : (now - at) / 60000
+function wordsOf(part: dialog.Part): string {
+  if (part.kind != "result") {
+    return ""
+  }
+  const blocks = part.blocks ?? []
+  if (blocks.length == 0) {
+    return dialog.said(part.text, part.modelText)
+  }
+  let texts: string[] = []
+  for (const block of blocks) {
+    if (block.kind == "text") {
+      texts.push(block.modelText ?? (block.text == part.text ? dialog.said(block.text, part.modelText) : block.text))
     }
   }
-  return null
+  return texts.join("\n")
 }
 
-function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigger: PruneTrigger, config: timeBasedPruneConfig.TimeBasedPruneConfig, now: int): Projected | null {
-  let gapMinutes = 0
-  if (!trigger.pressure) {
-    if (!config.enabled || !mainThread) {
-      return null
-    }
-    const gap = gapMinutesOf(messages, now)
-    if (gap == null || gap < config.thresholdMinutes) {
-      return null
-    }
-    gapMinutes = gap
+function pictureTokens(part: dialog.Part): int {
+  return imageRequestFit.picturesOf(part).length * roughTokenEstimation.MEDIA_BLOCK_TOKENS
+}
+
+function pictureWords(picture: dialog.Picture): string {
+  const size = pictureFacts.size(picture.data)
+  const shown = size == null ? `${max(1, picture.data.length * 3 / 4096)} KB` : `${size.width}x${size.height}`
+  return resultText.fill(attachmentWords.PRUNED_PICTURE, [["media", picture.media], ["size", shown]])
+}
+
+function answeredAt(messages: dialog.Turn[]): int | null {
+  return messages.findLast(turn => turn.role == "assistant")?.at
+}
+
+function gapMinutesOf(messages: dialog.Turn[], now: int): int | null {
+  const at = answeredAt(messages)
+  return at == null ? null : (now - at) / 60000
+}
+
+function rested(messages: dialog.Turn[], minutes: int, now: int): bool {
+  const gap = gapMinutesOf(messages, now)
+  return minutes == 0 || gap != null && gap >= minutes
+}
+
+function replaced(id: string, text: string, failed: bool, row: string | null, batch: string): dialog.Part {
+  const prefix = prompts.PRUNE_DIGEST_PREFIX
+  const receipt: dialog.Receipt | null = !failed && text.startsWith(prefix) && text.endsWith("]") && !text.includes("\n") ? { tool: READ_TOOL_NAME, prefix, batch } : null
+  return { kind: "result", id, text, failed, receipt, row: row == null ? null : transcriptMessages.derived(row, text) }
+}
+
+type Cleared = { kept: bool, small: bool, lines: string[], tokens: int }
+
+function clearedOf(short: int, block: dialog.Part): Cleared {
+  const words = wordsOf(block)
+  const tokens = roughTokenEstimation.estimateContentTokens(words)
+  const small = tokens <= short
+  if (small) {
+    return { kept: imageRequestFit.picturesOf(block).length == 0, small, lines: words == "" ? [] : [words], tokens }
+  }
+  const persistedRef = persistedReferenceOf(words)
+  return { kept: false, small, lines: persistedRef == null ? [pruneDigest.digestOf(words)] : [pruneDigest.digestOf(words), persistedRef], tokens }
+}
+
+function projectTimeBasedPrune(messages: dialog.Turn[], trigger: PruneTrigger, config: timeBasedPruneConfig.TimeBasedPruneConfig, now: int): Projected | null {
+  if (!trigger.pressure && (!config.enabled || !rested(messages, config.thresholdMinutes, now))) {
+    return null
   }
   const supersededOnly = trigger.supersededOnly
+  const short = trigger.keepsShort ?? pruneProtections.PLACEHOLDER_COST_FLOOR_TOKENS
   let candidateIds: string[] = []
+  let stepCalls = 0
   let readPathsById: Map<string, string> = new Map()
   let fileOpPathById: Map<string, string> = new Map()
   for (const message of messages) {
     if (message.role != "assistant") {
       continue
     }
+    const before = candidateIds.length
     for (const block of message.parts) {
       if (block.kind != "call") {
         continue
@@ -109,22 +160,28 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
       }
       readPathsById.set(block.id, filePath)
     }
+    stepCalls = candidateIds.length > before ? candidateIds.length - before : stepCalls
   }
   if (candidateIds.length == 0) {
     return null
   }
   let resultTokensById: Map<string, int> = new Map()
+  let newestReadOf: Map<string, string> = new Map()
   for (const message of messages) {
     if (message.role != "user") {
       continue
     }
     for (const block of message.parts) {
       if (block.kind == "result") {
-        resultTokensById.set(block.id, roughTokenEstimation.estimateContentTokens(block.text))
+        resultTokensById.set(block.id, roughTokenEstimation.estimateContentTokens(wordsOf(block)) + pictureTokens(block))
+        const readPath = readPathsById.get(block.id)
+        if (readPath != null && !block.failed && !pruneDigest.isClearedOrDigested(block.text) && !block.text.startsWith(REPEATED_RESULT_TAG) && !block.text.startsWith(prompts.FILE_UNCHANGED_STUB)) {
+          newestReadOf.set(readPath, block.id)
+        }
       }
     }
   }
-  const keepCount = max(1, config.keepRecent)
+  const keepCount = trigger.keepsStepOnly == true ? stepCalls : max(1, config.keepRecent)
   let protectedIds: Map<string, bool> = new Map()
   for (const id of candidateIds.slice(max(0, candidateIds.length - keepCount))) {
     protectedIds.set(id, true)
@@ -132,7 +189,7 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
   let newestTokens = 0
   for (let i = candidateIds.length - 1; i >= 0; i -= 1) {
     const tokens = resultTokensById.get(candidateIds[i]) ?? 0
-    if (newestTokens + tokens > pruneProtections.PROTECT_NEWEST_TOOL_OUTPUT_TOKENS) {
+    if (newestTokens + tokens > (trigger.protectsNewest ?? pruneProtections.PROTECT_NEWEST_TOOL_OUTPUT_TOKENS)) {
       break
     }
     newestTokens += tokens
@@ -191,16 +248,33 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
         if (block.kind != "result" || !clearIds.has(block.id) || pruneDigest.isClearedOrDigested(block.text)) {
           continue
         }
-        const tokens = roughTokenEstimation.estimateContentTokens(block.text)
-        if (!pruneProtections.isBelowPlaceholderFloor(tokens)) {
+        const tokens = roughTokenEstimation.estimateContentTokens(wordsOf(block))
+        if (tokens > short) {
           availableTokens += tokens
         }
+        availableTokens += pictureTokens(block)
       }
     }
     if (availableTokens < minimumSaving) {
       return null
     }
   }
+  let clearing: dialog.Part[] = []
+  for (const message of messages) {
+    if (message.role != "user") {
+      continue
+    }
+    for (const block of message.parts) {
+      if (block.kind == "result" && clearIds.has(block.id) && !pruneDigest.isClearedOrDigested(block.text)) {
+        clearing.push(block)
+      }
+    }
+  }
+  let made: Cleared[] = []
+  for (const block of clearing) {
+    made.push(arena clearedOf(short, block))
+  }
+  let next = 0
   let cleared = 0
   let tokensSaved = 0
   let firstModifiedIndex = -1
@@ -222,24 +296,24 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
         nextContent.push(block)
         continue
       }
-      const originalTokens = roughTokenEstimation.estimateContentTokens(block.text)
-      if (pruneProtections.isBelowPlaceholderFloor(originalTokens)) {
+      const one = made[next]
+      next += 1
+      if (one.kept) {
         nextContent.push(block)
         continue
       }
-      const digest = pruneDigest.digestOf(block.text)
-      const persistedRef = persistedReferenceOf(block.text)
-      const replacement = persistedRef != null ? `${digest}\n${persistedRef}` : digest
-      tokensSaved += supersededOnly ? max(0, originalTokens - roughTokenEstimation.estimateContentTokens(replacement)) : originalTokens
+      const pictures = imageRequestFit.picturesOf(block)
+      const replacement = [...one.lines, ...pictures.map(pictureWords)].join("\n")
+      tokensSaved += pictures.length * roughTokenEstimation.MEDIA_BLOCK_TOKENS + (one.small ? 0 : supersededOnly ? max(0, one.tokens - roughTokenEstimation.estimateContentTokens(replacement)) : one.tokens)
       cleared += 1
       clearedIds.push(block.id)
       const readPath = readPathsById.get(block.id)
-      if (readPath != null) {
+      if (readPath != null && newestReadOf.get(readPath) == block.id) {
         clearedReadPaths.push(readPath)
       }
       replacements.push({ turn: msgIndex, part: partIndex, id: block.id, text: replacement })
       modified = true
-      nextContent.push({ ...block, text: replacement })
+      nextContent.push(replaced(block.id, replacement, block.failed, block.row ?? null, replacements[0].id))
     }
     if (!modified) {
       nextMessages.push(message)
@@ -257,48 +331,132 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
   for (let i = 0; i < nextMessages.length; i += 1) {
     stripped.push(i >= firstModifiedIndex ? verbatimTail.withoutThinking(nextMessages[i]) : nextMessages[i])
   }
-  return { messages: stripped, cleared, tokensSaved, gapMinutes, clearedReadPaths, clearedIds, replacements, firstModifiedIndex }
+  return { messages: stripped, cleared, tokensSaved, clearedReadPaths, clearedIds, replacements, firstModifiedIndex }
 }
 
-function pruneMessages(messages: dialog.Turn[], mainThread: bool, trigger: PruneTrigger, now: int): Projected | null uses shell {
+function withoutOldScreens(messages: dialog.Turn[], seat: string, lighter: Projected | null, cold: bool, now: int): Projected | null uses files, shell, random {
+  const before = lighter?.messages ?? messages
+  const replacements = screenshotRetention.old(before, resolveOwner.processOwnerForLane(seat), cold)
+  if (replacements.length == 0) {
+    return lighter
+  }
+  let tokens = 0
+  for (const each of replacements) {
+    tokens += pictureTokens(before[each.turn].parts[each.part])
+  }
+  const ids = replacements.map(each => each.id)
+  return {
+    messages: pruned(before, { at: now, replacements }),
+    cleared: (lighter?.cleared ?? 0) + ids.length,
+    tokensSaved: (lighter?.tokensSaved ?? 0) + tokens,
+    clearedReadPaths: lighter?.clearedReadPaths ?? [],
+    clearedIds: [...lighter?.clearedIds ?? [], ...ids],
+    replacements: [...lighter?.replacements ?? [], ...replacements],
+    firstModifiedIndex: min(lighter?.firstModifiedIndex ?? messages.length, replacements[0].turn)
+  }
+}
+
+type Draft = { before: dialog.Turn[], keepRecent: int, projected: Projected }
+
+let draft: Draft | null = null
+
+door function keepDraft(next: Draft | null) {
+  draft = next
+}
+
+function prepareDraft(before: dialog.Turn[], now: int): dialog.Turn[] | null uses shell {
+  keepDraft(null)
+  const config = timeBasedPruneConfig.getTimeBasedPruneConfig()
+  if (!config.enabled || !rested(before, config.thresholdMinutes, now)) return null
+  const projected = projectTimeBasedPrune(before, timeBased(), config, now)
+  if (projected == null) return null
+  keepDraft({ before, keepRecent: config.keepRecent, projected })
+  return projected.messages
+}
+
+door function projectedDraft(messages: dialog.Turn[], keepRecent: int): Projected | null {
+  const held = draft
+  if (held == null || held.keepRecent != keepRecent || messages.length < held.before.length) return null
+  const past = held.before
+  for (let i = messages.sameUntil(past); i < past.length; i += 1) {
+    if (past[i] != messages[i]) return null
+  }
+  const tail = messages.slice(past.length)
+  if (tail.some(turn => turn.role != "user" || turn.parts.some(part => part.kind == "result"))) return null
+  return { ...held.projected, messages: held.projected.messages.concat(tail.map(verbatimTail.withoutThinking)) }
+}
+
+function timeProjection(messages: dialog.Turn[], seat: string, trigger: PruneTrigger, config: timeBasedPruneConfig.TimeBasedPruneConfig, now: int): Projected | null {
+  if (seat == "" && trigger == timeBased() && config.enabled && rested(messages, config.thresholdMinutes, now)) {
+    const ready = projectedDraft(messages, config.keepRecent)
+    if (ready != null) return ready
+  }
+  return projectTimeBasedPrune(messages, trigger, config, now)
+}
+
+function afterRest(messages: dialog.Turn[], seat: string, now: int): Projected | null uses files, shell, random {
+  const lighter = timeProjection(messages, seat, timeBased(), { ...timeBasedPruneConfig.getTimeBasedPruneConfig(), thresholdMinutes: 0 }, now)
+  return withoutOldScreens(messages, seat, lighter, true, now)
+}
+
+function pruneMessages(messages: dialog.Turn[], seat: string, trigger: PruneTrigger, model: string, now: int): Projected | null uses files, shell, random {
   foldWarningSuppression.clearFoldWarningSuppression()
-  const projected = projectTimeBasedPrune(messages, mainThread, trigger, timeBasedPruneConfig.getTimeBasedPruneConfig(), now)
+  const projected = trigger.pressure ? projectTimeBasedPrune(messages, trigger, timeBasedPruneConfig.getTimeBasedPruneConfig(), now) : atRest(messages, seat, trigger, model, now)
   if (projected != null) {
     foldWarningSuppression.suppressFoldWarning()
   }
   return projected
 }
 
+function atRest(messages: dialog.Turn[], seat: string, trigger: PruneTrigger, model: string, now: int): Projected | null uses files, shell, random {
+  const over = cacheLife.over(seat, model, now, answeredAt(messages))
+  if (over == true) {
+    return afterRest(messages, seat, now)
+  }
+  const light = cacheLife.weighs(seat, model, now) ? afterRest(messages, seat, now) : null
+  if (light != null) {
+    cacheLife.lightens(seat, model, roughTokenEstimation.roughTokenCountEstimationForMessages(light.messages), roughTokenEstimation.roughTokenCountEstimationForMessages(messages))
+  }
+  const lighter = over == false ? null : timeProjection(messages, seat, trigger, timeBasedPruneConfig.getTimeBasedPruneConfig(), now)
+  return withoutOldScreens(messages, seat, lighter, over == null && rested(messages, SCREENS_COLD_MINUTES, now), now)
+}
+
+function readsLeavingAtRest(messages: dialog.Turn[], seat: string, model: string, now: int): string[] uses files, shell, random {
+  const over = cacheLife.over(seat, model, now, answeredAt(messages))
+  if (over == false) {
+    return []
+  }
+  const config = timeBasedPruneConfig.getTimeBasedPruneConfig()
+  const due = timeProjection(messages, seat, timeBased(), over == true ? { ...config, thresholdMinutes: 0 } : config, now)
+  return due == null ? [] : due.clearedReadPaths
+}
+
 function pruneNote(at: int, replacements: Replaced[]): string {
   return json.stringify({ kind: "prune", at, replacements })
 }
 
-function pruned(history: dialog.Turn[], replacements: Replaced[]): dialog.Turn[] {
-  let first = history.length
+function pruned(history: dialog.Turn[], note: Note): dialog.Turn[] {
   let texts: Map<string, string> = new Map()
-  for (const each of replacements) {
-    if (each.turn >= 0 && each.turn < history.length && each.part >= 0 && each.part < history[each.turn].parts.length) {
-      const part = history[each.turn].parts[each.part]
-      if (part.kind == "result" && part.id == each.id) {
-        texts.set(`${each.turn}:${each.part}`, each.text)
-        first = min(first, each.turn)
-      }
-    }
+  for (const each of note.replacements) {
+    texts.set(each.id, each.text)
   }
-  let out: dialog.Turn[] = []
-  for (let at = 0; at < history.length; at += 1) {
-    const turn = history[at]
-    if (at < first) {
-      out.push(turn)
-      continue
-    }
-    let parts: dialog.Part[] = []
-    for (let index = 0; index < turn.parts.length; index += 1) {
-      const part = turn.parts[index]
-      const text = texts.get(`${at}:${index}`)
-      parts.push(part.kind == "result" && text != null ? dialog.result(part.id, text, part.failed) : part)
-    }
-    out.push(verbatimTail.withoutThinking({ ...turn, parts }))
+  const first = history.findIndex(turn => turn.parts.some(part => part.kind == "result" && texts.has(part.id)))
+  if (first < 0) {
+    return history
+  }
+  let out = history.slice(0, first)
+  const batch = note.replacements[0].id
+  for (const turn of history.slice(first)) {
+    const shortened = turn.parts.some(part => part.kind == "result" && texts.has(part.id)) ? { ...turn, parts: turn.parts.map(part => shortenedBy(part, texts, batch)) } : turn
+    out.push((turn.at ?? 0) <= note.at ? verbatimTail.withoutThinking(shortened) : shortened)
   }
   return out
+}
+
+function shortenedBy(part: dialog.Part, texts: Map<string, string>, batch: string): dialog.Part {
+  if (part.kind != "result") {
+    return part
+  }
+  const text = texts.get(part.id)
+  return text == null ? part : replaced(part.id, text, part.failed, part.row ?? null, batch)
 }

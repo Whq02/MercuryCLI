@@ -112,10 +112,6 @@ function settingsFor(snapshot: mediaSetup.MediaSnapshot, root: string): mediaSet
   return snapshot.host == null ? { ...given, root } : given
 }
 
-function stopFlag(): bool {
-  return stopped()
-}
-
 function progressOf(title: string): (event: mediaSetup.MediaProgress) => void uses files, shell, clock, random, screen {
   return event => {
     const words = mediaSetup.mediaProgressWords(event)
@@ -155,19 +151,19 @@ function runWith(given: mediaSettings.MediaSettings): (args: string[], onProgres
 
 function pullWorkOf(plan: mediaSetup.MediaPullPlan, given: mediaSettings.MediaSettings): Work {
   return () => {
-    mediaSetup.pullMedia(plan, consent, runWith(given), progressOf(plan.title), stopFlag)
+    mediaSetup.pullMedia(plan, consent, runWith(given), progressOf(plan.title), stopped)
     return 0
   }
 }
 
 function addWorkOf(source: string, root: string, given: mediaSettings.MediaSettings): Work {
   return () => {
-    const added = mediaSetup.mediaAddPlan(source, root, given, stopFlag)
+    const added = mediaSetup.mediaAddPlan(source, root, given, stopped)
     const progress = progressOf(added.plan.title)
     if (added.remote) {
-      mediaSetup.pullMedia(added.plan, consent, runWith(given), progress, stopFlag)
+      mediaSetup.pullMedia(added.plan, consent, runWith(given), progress, stopped)
     } else {
-      pulled(added.plan.args, progress, stopFlag, given)
+      pulled(added.plan.args, progress, stopped, given)
     }
     sourceTaken()
     return 0
@@ -493,7 +489,7 @@ function testImage(model: string, allowed: bool, target: route.Target, selector:
   }
   const prompt = "A red apple on a wooden table, soft daylight"
   const input = json.stringify({ model, prompt, width: 256, height: 256, wait: true, cwd: filesCwd.getCwd("") })
-  const part = dialog.call(loadSkillsDir.hex(random.bytes(16)), name, input)
+  const part = dialog.call(numerals.hex(random.bytes(16)), name, input)
   if (part.kind != "call") {
     fail mediaSettings.MediaFailed { message: "Image cancelled." }
   }
@@ -507,7 +503,7 @@ function testImage(model: string, allowed: bool, target: route.Target, selector:
     fail mediaSettings.MediaFailed { message: refusalOf(result.text) }
   }
   const meta = json.parse(result.text) catch {
-    fail mediaSettings.MediaFailed { message: "image_generate answered text that is not JSON: " + result.text.slice(0, 200) }
+    fail mediaSettings.MediaFailed { message: "image_generate answered text that is not JSON: " + utf8.slice(result.text, 0, 200) }
   }
   const path = wirecore.text(meta, "path")
   if (path == "") {

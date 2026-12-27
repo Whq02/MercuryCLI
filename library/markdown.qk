@@ -1,15 +1,17 @@
-type Box = { kind: string, id: int, offset: int, marker: string, size: int, shown: bool, filled: bool, mark: string, number: int }
+type Box = { kind: string, id: int, offset: int, marker: string, size: int, shown: bool, bare: string, mark: string, number: int }
 
 type Mark = { mark: string, number: int, end: int }
 
 type Links = "source" | "hyperlink" | "url"
 
-type Look = { highlight?: (language: string, code: string) => string, text: style.Style, code: style.Style, block: style.Style, bullets: string[], bar: string, fences: bool, rule: string, soft: bool, links: Links, headingGap: int, hang: bool, strike: bool, grid: style.Style, cells: style.Style }
+type Look = { highlight?: (language: string, code: string, grows: bool) => string, text: style.Style, code: style.Style, block: style.Style, bullets: string[], bar: string, fences: bool, rule: string, soft: bool, links: Links, headingGap: int, hang: bool, strike: bool, grid: style.Style, cells: style.Style }
 
-type Stream = { width: int, look: Look, lead: string, parts: string[], boxes: Box[], leaf: string, lines: string[], fence: fence.Fence | null, aligns: string[], held: int, blank: bool, extra: int, under: int[], said: bool, ids: int, out: string[], fed: int, seen: int, wide: int, kept: string[] }
+type Laid = { text: string, width: int, rows: string[] }
+
+type Stream = { width: int, look: Look, lead: string, parts: string[], boxes: Box[], leaf: string, lines: string[], fence: fence.Fence | null, aligns: string[], held: int, blank: bool, extra: int, under: int[], said: bool, ids: int, out: string[], fed: int, seen: int, wide: int, kept: string[], laid: Laid[] }
 
 function start(width: int): Stream {
-  return { width: width, look: look(), lead: "", parts: [], boxes: [], leaf: "", lines: [], fence: null, aligns: [], held: 0, blank: false, extra: 0, under: [], said: false, ids: 0, out: [], fed: 0, seen: -1, wide: 0, kept: [] }
+  return { width: width, look: look(), lead: "", parts: [], boxes: [], leaf: "", lines: [], fence: null, aligns: [], held: 0, blank: false, extra: 0, under: [], said: false, ids: 0, out: [], fed: 0, seen: -1, wide: 0, kept: [], laid: [] }
 }
 
 function look(): Look {
@@ -38,6 +40,7 @@ function draft(mut s: Stream): string[] {
   if (s.leaf != "table" || s.seen != s.fed || s.wide != s.width) {
     let copy = s
     s.kept = flush(copy, true)
+    s.laid = copy.laid
     s.seen = s.fed
     s.wide = s.width
   }
@@ -60,7 +63,7 @@ function flush(mut s: Stream, partial: bool): string[] {
     s.lines = []
     paragraph(s, lines, true)
   }
-  shut(s, 0)
+  shut(s, 0, partial)
   return take(s)
 }
 
@@ -92,7 +95,7 @@ function line(mut s: Stream, raw: string, partial: bool) {
         }
       }
     } else if (blank(text, pos)) {
-      going = b.filled
+      going = b.bare == ""
     } else {
       going = ind >= b.offset
       if (going) {
@@ -108,7 +111,7 @@ function line(mut s: Stream, raw: string, partial: bool) {
   const empty = blank(text, pos)
   if (!empty) {
     for (let i = 0; i < depth; i += 1) {
-      s.boxes[i].filled = true
+      s.boxes[i].bare = ""
     }
   }
   if (all && s.leaf == "fence") {
@@ -116,7 +119,7 @@ function line(mut s: Stream, raw: string, partial: bool) {
     if (f != null) {
       const rest = text.slice(pos, text.length)
       if (fence.closes(f, rest)) {
-        fencedCode(s, f, s.lines)
+        fencedCode(s, f, s.lines, partial)
         s.lines = []
         if (s.look.fences) {
           show(s, fence.foot(f))
@@ -159,7 +162,7 @@ function line(mut s: Stream, raw: string, partial: bool) {
       if (at(text, pos) == 32) {
         pos += 1
       }
-      s.boxes.push({ kind: "quote", id: s.ids, offset: 0, marker: "", size: 2, shown: true, filled: true, mark: "", number: 0 })
+      s.boxes.push({ kind: "quote", id: s.ids, offset: 0, marker: "", size: 2, shown: true, bare: "", mark: "", number: 0 })
       s.ids += 1
       depth = s.boxes.length
       made = true
@@ -176,6 +179,7 @@ function line(mut s: Stream, raw: string, partial: bool) {
       shut(s, depth)
       s.leaf = "fence"
       s.fence = f
+      s.laid = []
       if (s.look.fences) {
         show(s, fence.head(f))
       }
@@ -204,7 +208,7 @@ function line(mut s: Stream, raw: string, partial: bool) {
       const bare = blank(text, m.end)
       const pad = bare || gap > 4 ? 1 : gap
       pos = m.end + (bare ? gap : pad)
-      s.boxes.push(item(s, m.mark, number, ind + m.end - p + pad, !bare))
+      s.boxes.push(item(s, m.mark, number, ind + m.end - p + pad, bare ? text.slice(p, m.end) : ""))
       s.ids += 1
       depth = s.boxes.length
       made = true
@@ -253,19 +257,32 @@ function line(mut s: Stream, raw: string, partial: bool) {
   s.lines.push(strip(text, pos))
 }
 
-function fencedCode(mut s: Stream, f: fence.Fence, lines: string[]) {
+function fencedCode(mut s: Stream, f: fence.Fence, lines: string[], grows: bool) {
   const highlight = s.look.highlight
   if (highlight == null || lines.length == 0) {
     return
   }
-  const text = lines.join("\n")
-  const painted = highlight(f.info, text)
-  for (const row of painted.split("\n")) {
-    show(s, style.paint(row, s.look.block))
+  const painted = highlight(f.info, lines.join("\n"), grows).split("\n")
+  for (let i = 0; i < painted.length; i += 1) {
+    if (i > 0 && i < s.laid.length && s.laid[i].width == s.width && s.laid[i].text == painted[i]) {
+      s.out.push(...s.laid[i].rows)
+      continue
+    }
+    const from = s.out.length
+    show(s, style.paint(painted[i], s.look.block))
+    const row: Laid = { text: painted[i], width: s.width, rows: s.out.slice(from) }
+    if (i < s.laid.length) {
+      s.laid[i] = row
+    } else {
+      s.laid.push(row)
+    }
+  }
+  if (!grows) {
+    s.laid = []
   }
 }
 
-function shut(mut s: Stream, depth: int) {
+function shut(mut s: Stream, depth: int, partial: bool = false) {
   const leaf = s.leaf
   const lines = s.lines
   s.leaf = ""
@@ -277,7 +294,7 @@ function shut(mut s: Stream, depth: int) {
   } else if (leaf == "fence") {
     const f = s.fence
     if (f != null) {
-      fencedCode(s, f, lines)
+      fencedCode(s, f, lines, partial)
     }
     if (f != null && s.look.fences) {
       show(s, fence.foot(f))
@@ -289,14 +306,18 @@ function shut(mut s: Stream, depth: int) {
   s.fence = null
   s.held = 0
   while (s.boxes.length > depth) {
-    if (!s.boxes[s.boxes.length - 1].shown) {
-      put(s, "")
+    const box = s.boxes[s.boxes.length - 1]
+    if (!box.shown && box.bare == "") {
+      show(s, "")
     }
     s.boxes.pop()
+    if (!box.shown && box.bare != "") {
+      show(s, style.paint(box.bare, s.look.text))
+    }
   }
 }
 
-function item(s: Stream, mark: string, number: int, offset: int, filled: bool): Box {
+function item(s: Stream, mark: string, number: int, offset: int, bare: string): Box {
   let level = 0
   for (const b of s.boxes) {
     if (b.kind == "item") {
@@ -305,7 +326,7 @@ function item(s: Stream, mark: string, number: int, offset: int, filled: bool): 
   }
   const bullets = s.look.bullets
   const bullet = mark == "." || mark == ")" ? String(number) + mark + " " : bullets[level % bullets.length]
-  return { kind: "item", id: s.ids, offset: offset, marker: bullet, size: wrap.width(bullet), shown: false, filled: filled, mark: mark, number: number }
+  return { kind: "item", id: s.ids, offset: offset, marker: bullet, size: wrap.width(bullet), shown: false, bare, mark: mark, number: number }
 }
 
 function ids(s: Stream): int[] {
@@ -759,14 +780,6 @@ function hold(text: string, from: int): bool {
   let i = from
   while (at(text, i) == 32) {
     i += 1
-  }
-  let digits = i
-  while (at(text, digits) >= 48 && at(text, digits) <= 57) {
-    digits += 1
-  }
-  if (digits > i) {
-    const c = at(text, digits)
-    return c == -1 || (c == 46 || c == 41) && digits + 1 == text.length
   }
   while (i < text.length && sign(text.charCodeAt(i))) {
     i += 1

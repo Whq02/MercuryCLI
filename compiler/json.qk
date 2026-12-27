@@ -4,8 +4,27 @@ type Open = Value[] | Map<string, Value>
 
 type BadJson = { at: int }
 
-failure Mismatch
+type Mismatch = { why: string }
 
+type Look = { v: Value, mode: string, refs: string[], names: string[], each: string, at: int, place: string, found: string, wanted: string, rise: int }
+
+type Lack = { place: string, found: string, wanted: string, rise: int }
+
+type Arm = { chooser: string, label: string, tests: string[], names: string[], refs: string[] }
+
+type Digest = { opt: bool, kind: string, each: string, wanted: string, labels: string[], forms: string[], arms: Arm[] }
+
+failure Misfit
+
+const BETWEEN = "\x1f"
+const ARMS = "\x1e"
+const HOLDS = "\x1d"
+const ENTRIES = "\x1b"
+const FITS = 0
+const LACKS = 1
+const WAITS = 2
+const STEPS = 4000000
+const NOT_FINITE = ": json.stringify writes a float that is not finite as null; give the field the type float | null, or keep the number finite"
 const RAW = "\x08\t\n\x0c\r\"\\/"
 const SHORT = "btnfr\"\\/"
 
@@ -149,16 +168,14 @@ function digits(text: string, at: int): int {
 }
 
 function stop(s: string, mut i: int): int {
+  i = plainEnd(s, i)
   while (i < s.length) {
     const c = s.charCodeAt(i)
-    if (c < 32 || c == 34 || c == 92) {
-      return c
+    const n = c < 128 ? 0 : rune(s, i, c)
+    if (n < 1) {
+      return n == 0 ? c : n
     }
-    const n = c < 128 ? 1 : rune(s, i, c)
-    if (n < 0) {
-      return n
-    }
-    i += n
+    i = plainEnd(s, i + n)
   }
   return -1
 }
@@ -198,7 +215,7 @@ function escape(text: string, mut at: int): string fails BadJson {
   const high = c == 117 ? hex(text, at + 2) : -1
   const low = code(text, at + 6) == 92 && code(text, at + 7) == 117 ? hex(text, at + 8) : -1
   const pair = high >= 0xd800 && high < 0xdc00 && low >= 0xdc00 && low < 0xe000
-  if (high < 0 || (high >= 0xd800 && high < 0xe000 && !pair)) {
+  if (high < 0) {
     fail BadJson { at: at }
   }
   at += pair ? 12 : 6
@@ -381,4 +398,266 @@ function pretty(text: string, space: int): string {
 
 function quote(s: string, mut out: string[]) {
   out.push(quoteToken(s))
+}
+
+function misfit(v: Value, ref: string, pieces: string[]): string {
+  let stack: Look[] = []
+  let known: Map<string, Digest> = new Map()
+  let lack: Lack = { place: "", found: "", wanted: "", rise: 0 }
+  let state = step(v, ref, pieces, known, stack, lack)
+  let steps = 0
+  while (stack.length > 0 && steps < STEPS) {
+    steps += 1
+    const top = stack.length - 1
+    const mode = stack[top].mode
+    const held = stack[top].v
+    if (state == LACKS && mode != "any") {
+      if (mode == "fields" && lack.place == "" && lack.found == "null" && !has(held, stack[top].names[stack[top].at])) {
+        lack.found = "nothing"
+      }
+      lack.place = segment(stack[top]) + lack.place
+      lack.rise += 2
+      stack.pop()
+      continue
+    }
+    if (state == FITS && mode == "any") {
+      stack.pop()
+      continue
+    }
+    if (state == LACKS) {
+      nearer(stack, lack)
+    }
+    if (state != WAITS) {
+      stack[top].at += 1
+    }
+    const k = stack[top].at
+    if (k >= (mode == "list" ? count(held) : stack[top].refs.length)) {
+      state = FITS
+      if (mode == "any" && stack[top].rise >= 0) {
+        lack.place = stack[top].place
+        lack.found = stack[top].found
+        lack.wanted = stack[top].wanted
+        lack.rise = stack[top].rise
+        state = LACKS
+      }
+      stack.pop()
+      continue
+    }
+    if (mode == "list") {
+      state = step(item(held, k), stack[top].each, pieces, known, stack, lack)
+    } else if (mode == "map") {
+      state = step(field(held, stack[top].refs[k]), stack[top].each, pieces, known, stack, lack)
+    } else if (mode == "fields") {
+      state = step(field(held, stack[top].names[k]), stack[top].refs[k], pieces, known, stack, lack)
+    } else {
+      state = step(held, stack[top].refs[k], pieces, known, stack, lack)
+    }
+  }
+  if (stack.length > 0 || state != LACKS) {
+    return "the value does not fit the type"
+  }
+  const place = lack.place == "" ? "the value" : lack.place.startsWith(".") ? lack.place.slice(1, lack.place.length) : lack.place
+  return `${place}: ${lack.found} where ${lack.wanted} is wanted${lack.found == "null" && lack.wanted == "a float" ? NOT_FINITE : ""}`
+}
+
+function count(v: Value): int {
+  return v != null && v.kind == "list" ? v.list.length : 0
+}
+
+function segment(look: Look): string {
+  return look.mode == "list" ? `[${look.at}]` : "." + (look.mode == "map" ? look.refs[look.at] : look.names[look.at])
+}
+
+function nearer(mut stack: Look[], lack: Lack) {
+  const top = stack.length - 1
+  if (lack.rise > stack[top].rise) {
+    stack[top].place = lack.place
+    stack[top].found = lack.found
+    stack[top].wanted = lack.wanted
+    stack[top].rise = lack.rise
+    return
+  }
+  if (lack.rise == stack[top].rise && lack.place == stack[top].place && ` or ${stack[top].wanted} or `.indexOf(` or ${lack.wanted} or `) < 0) {
+    stack[top].wanted = `${stack[top].wanted} or ${lack.wanted}`
+  }
+}
+
+function shaped(pieces: string[], name: string): string {
+  const head = ENTRIES + name.slice(0, name.indexOf("x") + 1)
+  const key = ENTRIES + name + HOLDS
+  for (const piece of pieces) {
+    const at = piece.startsWith(head) ? piece.indexOf(key) : -1
+    if (at >= 0) {
+      const end = piece.indexOf(ENTRIES, at + key.length)
+      return piece.slice(at + key.length, end < 0 ? piece.length : end)
+    }
+  }
+  return ""
+}
+
+function digest(pieces: string[], mut known: Map<string, Digest>, ref: string): Digest {
+  const had = known.get(ref)
+  if (had != null) {
+    return had
+  }
+  let d: Digest = { opt: false, kind: "v", each: "", wanted: "", labels: [], forms: [], arms: [] }
+  let shape = ref
+  while (shape.startsWith("@") || shape.startsWith("?")) {
+    d.opt = d.opt || shape.startsWith("?")
+    shape = shape.startsWith("?") ? shape.slice(1, shape.length) : shaped(pieces, shape.slice(1, shape.length))
+  }
+  const kind = shape.slice(0, 1)
+  const rest = shape.slice(1, shape.length)
+  if (kind == "s" || kind == "i" || kind == "b" || kind == "f") {
+    d.kind = kind
+    d.wanted = kind == "s" ? "a string" : kind == "i" ? "an int" : kind == "b" ? "a bool" : "a float"
+  } else if (kind == "\"") {
+    d.kind = kind
+    d.labels = rest.split(BETWEEN)
+    d.wanted = among(d.labels)
+  } else if (kind == "[" || kind == "{") {
+    d.kind = kind
+    d.each = rest
+    d.wanted = kind == "[" ? "a list" : "an object"
+  } else if (kind == "|") {
+    d.kind = kind
+    d.forms = rest.split(BETWEEN)
+  } else if (kind == "(" || kind == "#") {
+    d.kind = "("
+    d.wanted = "an object"
+    for (const part of rest.split(ARMS)) {
+      if (part.startsWith("^") && kind == "(") {
+        d.forms.push(part.slice(1, part.length))
+      } else if (part != "" && !part.startsWith("^")) {
+        d.arms.push(entries(part))
+      }
+    }
+    if (d.forms.length > 0 && d.arms.length > 0) {
+      d.forms.push("#" + rest)
+    }
+  }
+  known.set(ref, d)
+  return d
+}
+
+function entries(part: string): Arm {
+  let arm: Arm = { chooser: "", label: "", tests: [], names: [], refs: [] }
+  for (const entry of part.split(BETWEEN)) {
+    const cut = entry.indexOf(HOLDS)
+    const name = entry.slice(1, cut)
+    const held = entry.slice(cut + 1, entry.length)
+    if (entry.startsWith("=")) {
+      arm.chooser = name
+      arm.label = held
+    } else if (entry.startsWith("~")) {
+      arm.tests.push(name)
+      arm.tests.push(held)
+    } else {
+      arm.names.push(name)
+      arm.refs.push(held)
+    }
+  }
+  return arm
+}
+
+function seen(v: Value, there: bool): string {
+  if (!there) {
+    return "nothing"
+  }
+  if (v == null) {
+    return "null"
+  }
+  if (v.kind == "list") {
+    return "a list"
+  }
+  if (v.kind == "map") {
+    return "an object"
+  }
+  if (v.kind == "string") {
+    return v.length > 40 ? `a string of ${v.length} bytes` : stringify(v)
+  }
+  return stringify(v)
+}
+
+function lacks(mut lack: Lack, place: string, rise: int, v: Value, there: bool, wanted: string): int {
+  lack.place = place
+  lack.found = seen(v, there)
+  lack.wanted = wanted
+  lack.rise = rise
+  return LACKS
+}
+
+function label(v: Value): string {
+  return v != null && v.kind == "string" ? v : BETWEEN
+}
+
+function among(labels: string[]): string {
+  let said = ""
+  for (let i = 0; i < labels.length; i += 1) {
+    said = said + (i == 0 ? "" : i + 1 < labels.length ? ", " : " or ") + stringify(labels[i])
+  }
+  return said
+}
+
+function step(given: Value, ref: string, pieces: string[], mut known: Map<string, Digest>, mut stack: Look[], mut lack: Lack): int {
+  const d = digest(pieces, known, ref)
+  if (d.kind == "v" || given == null && d.opt) {
+    return FITS
+  }
+  if (d.kind == "s") {
+    return given != null && given.kind == "string" ? FITS : lacks(lack, "", 0, given, true, d.wanted)
+  }
+  if (d.kind == "i") {
+    return given != null && given.kind == "int" ? FITS : lacks(lack, "", 0, given, true, d.wanted)
+  }
+  if (d.kind == "b") {
+    return given != null && given.kind == "bool" ? FITS : lacks(lack, "", 0, given, true, d.wanted)
+  }
+  if (d.kind == "f") {
+    return given != null && (given.kind == "int" || given.kind == "decimal") ? FITS : lacks(lack, "", 0, given, true, d.wanted)
+  }
+  if (d.kind == "\"") {
+    return d.labels.indexOf(label(given)) >= 0 ? FITS : lacks(lack, "", 0, given, true, d.wanted)
+  }
+  if (d.kind == "|" || d.forms.length > 0) {
+    stack.push({ v: given, mode: "any", refs: d.forms, names: [], each: "", at: 0, place: "", found: "", wanted: "", rise: -1 })
+    return WAITS
+  }
+  if (d.kind == "[") {
+    if (given == null || given.kind != "list") {
+      return lacks(lack, "", 0, given, true, d.wanted)
+    }
+    stack.push({ v: given, mode: "list", refs: [], names: [], each: d.each, at: 0, place: "", found: "", wanted: "", rise: -1 })
+    return WAITS
+  }
+  if (given == null || given.kind != "map") {
+    return lacks(lack, "", 0, given, true, d.wanted)
+  }
+  if (d.kind == "{") {
+    stack.push({ v: given, mode: "map", refs: given.map.keys(), names: [], each: d.each, at: 0, place: "", found: "", wanted: "", rise: -1 })
+    return WAITS
+  }
+  let labels: string[] = []
+  let chooser = ""
+  for (const arm of d.arms) {
+    if (arm.chooser != "") {
+      const got = given.map.get(arm.chooser)
+      if (got == null || got.kind != "string") {
+        return lacks(lack, "." + arm.chooser, 1, got, given.map.has(arm.chooser), "a string")
+      }
+      if (label(got) != arm.label) {
+        chooser = arm.chooser
+        labels.push(arm.label)
+        continue
+      }
+    }
+    for (let i = 0; i + 1 < arm.tests.length; i += 2) {
+      if (label(given.map.get(arm.tests[i])) != arm.tests[i + 1]) {
+        return lacks(lack, "." + arm.tests[i], 2, given.map.get(arm.tests[i]), given.map.has(arm.tests[i]), among([arm.tests[i + 1]]))
+      }
+    }
+    stack.push({ v: given, mode: "fields", refs: arm.refs, names: arm.names, each: "", at: 0, place: "", found: "", wanted: "", rise: -1 })
+    return WAITS
+  }
+  return chooser == "" ? FITS : lacks(lack, "." + chooser, 1, given.map.get(chooser), true, among(labels))
 }

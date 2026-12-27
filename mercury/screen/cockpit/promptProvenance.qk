@@ -2,19 +2,14 @@ type AbsentDynamic = { name: string, reason: string }
 
 type PromptComposition = { contract: behaviourContract.BehaviourContract, composedSegments: string[], absentDynamic: AbsentDynamic[] }
 
-type ProvenanceSectionRecord = { group: string, name: string, scope: string, owner: string, cacheClass: string, chars: int, sha8: string }
-
-type ProvenanceTotals = { digest: string, totalChars: int, segmentCount: int, openaiChars: int }
+type ProvenanceSectionRecord = { name: string, owner: string, cacheClass: string, chars: int }
 
 type PromptProvenance = {
   digest: string,
   totalChars: int,
   segmentCount: int,
-  openaiChars: int,
-  recordedAt: string,
   sections: ProvenanceSectionRecord[],
   absent: AbsentDynamic[],
-  previous: ProvenanceTotals | null,
 }
 
 let lastProvenance: PromptProvenance | null = null
@@ -30,23 +25,17 @@ door function readPromptProvenance(): PromptProvenance | null {
 function recordPromptComposition(composition: PromptComposition) uses clock {
   const contract = composition.contract
   const openai = contract.sections.filter(s => s.scope != "anthropic-only")
-  let openaiChars = 0
   for (let i = 0; i < openai.length; i += 1) {
-    openaiChars += splashCore.jsLength(openai[i].text) + (i < openai.length - 1 ? 2 : 0)
   }
   let totalChars = 0
   for (const segment of composition.composedSegments) {
-    totalChars += splashCore.jsLength(segment)
+    totalChars += utf8.count(segment)
   }
-  const previous = readPromptProvenance()
   keepPromptProvenance({
     digest: contract.digest,
     totalChars,
     segmentCount: composition.composedSegments.length,
-    openaiChars,
-    recordedAt: dates.iso(clock.now()),
-    sections: contract.sections.map(s => ({ group: s.group, name: s.name, scope: s.scope, owner: s.owner, cacheClass: s.cacheClass, chars: splashCore.jsLength(s.text), sha8: hash.sha256Hex(s.text).slice(0, 8) })),
+    sections: contract.sections.map(s => ({ name: s.name, owner: s.owner, cacheClass: s.cacheClass, chars: utf8.count(s.text) })),
     absent: composition.absentDynamic,
-    previous: previous == null ? null : { digest: previous.digest, totalChars: previous.totalChars, segmentCount: previous.segmentCount, openaiChars: previous.openaiChars },
   })
 }

@@ -3,9 +3,11 @@ type CapsuleKind = { section: string, cadence: "state" | "event" }
 const SKILLS = "Skills"
 
 const CAPSULE_KINDS: string[][] = [
+  ["first_look", "Screen", "event"],
   ["file", "Files", "event"],
   ["already_read_file", "Files", "event"],
   ["edited_text_file", "Files", "event"],
+  ["changed_files", "Files", "event"],
   ["edited_image_file", "Files", "event"],
   ["pdf_reference", "Files", "event"],
   ["dropped_image_file", "Files", "event"],

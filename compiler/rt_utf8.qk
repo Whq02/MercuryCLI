@@ -31,7 +31,7 @@ function decode(text: text, at: number): int {
 
 function unit(h: block, text: text, at: number): int {
   const found = decode(text, at)
-  return rt_text.from(h, text + layout.TEXT + at, found < 0 ? 0 - found : found & 7)
+  return rt_text.piece(h, text + layout.TEXT + at, found < 0 ? 0 - found : found & 7)
 }
 
 function point(text: text, at: number): int {
@@ -48,8 +48,7 @@ function encode(h: block, value: int): int {
   }
   const scalar = value >= 0xd800 && value < 0xe000 ? 0xfffd : value
   const size = scalar < 0x80 ? 1 : scalar < 0x800 ? 2 : scalar < 0x10000 ? 3 : 4
-  const out = rt_text.make(h, size)
-  const base = out + layout.TEXT
+  const base = stackBytes(8)
   let rest = scalar
   let i = size - 1
   while (i > 0) {
@@ -58,7 +57,7 @@ function encode(h: block, value: int): int {
     i -= 1
   }
   store8(base, size == 1 ? rest : ((0xff00 >> size) & 0xff) | rest)
-  return out
+  return rt_text.piece(h, base, size)
 }
 
 function byte(h: block, value: int): int {

@@ -1,0 +1,494 @@
+const LINE_CHARS = 4
+const UNKNOWN = "    "
+const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+const PAIRS = pairs()
+const MOST_BYTES = 4194304
+const MOST_WHOLE_BYTES = 262144
+
+type Row = { number: int, count: int, now: int, every: int }
+
+type Shown = { start: int, end: int, every: int }
+
+type Numbers = { rows: Row[], before: Row[], round: string, fresh: Row[], shifted: bool }
+
+type Pieces = { first: int, whole: bool, lines: string | null, shown: readThrough.LineRange[], owed: readThrough.LineRange[] }
+
+type Held = { first: int, whole: bool, lines: string[], shown: readThrough.LineRange[], owed: readThrough.LineRange[], numbers: Numbers }
+
+type Now = { above: int, whole: bool, text: string, lines: string[] }
+
+type News = { held: Held, rows: string, whole: bool, seen: readThrough.LineRange[] }
+
+type Known = { pieces: Pieces | null, numbers: Numbers | null }
+
+type Stand = { start: int, lost: int, now: int, why: "" | "unseen" | "moved" | "counted", places: int[], counted: int[] }
+
+function pairs(): string[] {
+  let out: string[] = []
+  for (const first of DIGITS.split("")) {
+    for (const second of DIGITS.split("")) {
+      out.push(first + second)
+    }
+  }
+  return out
+}
+
+function sumOf(line: string): string {
+  const sum = cksum.over(0, line)
+  return PAIRS[sum >> 12 & 4095] + PAIRS[sum & 4095]
+}
+
+function sumsIn(lines: string): string[] {
+  let out: string[] = []
+  for (let at = 0; at < lines.length; at += LINE_CHARS) {
+    out.push(lines.slice(at, at + LINE_CHARS))
+  }
+  return out
+}
+
+function sumsOf(text: string): string[] {
+  return lineAnchors.anchorDomainLines(text).map(sumOf)
+}
+
+function put(mut rows: Row[], number: int, count: int, now: int, every: int) {
+  if (count < 1) {
+    return
+  }
+  const last = rows.length - 1
+  if (last >= 0 && rows[last].every == every && rows[last].number + rows[last].count == number && (rows[last].now == 0 ? now == 0 : now == rows[last].now + rows[last].count)) {
+    rows[last].count += count
+  } else {
+    rows.push({ number, count, now, every })
+  }
+}
+
+function numbered(ranges: readThrough.LineRange[], every: int): Shown[] {
+  return ranges.map(range => ({ start: range.start, end: range.end, every }))
+}
+
+function linesOf(shown: Shown[]): readThrough.LineRange[] {
+  return readThrough.coalesceLineRanges(shown.map(range => ({ start: range.start, end: range.end })))
+}
+
+function rowsOf(shown: Shown[]): Row[] {
+  let out: Row[] = []
+  for (const every of [0, windowText.NUMBER_EVERY, 1]) {
+    const ranges = linesOf(shown.filter(range => range.every == every))
+    out = replaced(out, ranges.map(range => ({ number: range.start, count: range.end - range.start + 1, now: range.start, every })))
+  }
+  return out
+}
+
+function laid(rows: Row[], fresh: Row[]): Row[] {
+  return replaced(replaced(rows, fresh), stillPrinted(rows, fresh))
+}
+
+function stillPrinted(rows: Row[], fresh: Row[]): Row[] {
+  let out: Row[] = []
+  let first = 0
+  for (const { number, count, now, every } of rows) {
+    while (first < fresh.length && fresh[first].number + fresh[first].count <= number) {
+      first += 1
+    }
+    for (let i = first; i < fresh.length && fresh[i].number < number + count; i += 1) {
+      const next = fresh[i]
+      if (every == 0 || next.every == 1 || next.every == every || now == 0 || next.now == 0 || now - number != next.now - next.number) {
+        continue
+      }
+      const from = math.max(number, next.number)
+      put(out, from, math.min(number + count, next.number + next.count) - from, now + from - number, every)
+    }
+  }
+  return out
+}
+
+function replaced(rows: Row[], fresh: Row[]): Row[] {
+  let out: Row[] = []
+  let next = 0
+  for (const { number, count, now, every } of rows) {
+    let at = number
+    const end = number + count
+    while (at < end) {
+      while (next < fresh.length && fresh[next].number + fresh[next].count <= at) {
+        put(out, fresh[next].number, fresh[next].count, fresh[next].now, fresh[next].every)
+        next += 1
+      }
+      const cut = next < fresh.length ? math.min(end, fresh[next].number) : end
+      if (cut > at) {
+        put(out, at, cut - at, now == 0 ? 0 : now + at - number, every)
+        at = cut
+      } else {
+        at = math.min(end, fresh[next].number + fresh[next].count)
+      }
+    }
+  }
+  for (const { number, count, now, every } of fresh.slice(next)) {
+    put(out, number, count, now, every)
+  }
+  return out
+}
+
+function carried(rows: Row[], changes: filesFile.EndingChange[]): Row[] {
+  let out: Row[] = []
+  for (const { number, count, now, every } of rows) {
+    if (now == 0) {
+      put(out, number, count, 0, every)
+      continue
+    }
+    const end = now + count
+    let at = now
+    let shift = 0
+    for (const { start, removed, added } of changes) {
+      if (start + removed >= at) {
+        const from = math.min(end, start + 1)
+        if (from > at) {
+          put(out, number + at - now, from - at, at + shift, every)
+          at = from
+        }
+        const past = math.min(end, start + removed + 1)
+        put(out, number + at - now, past - at, 0, every)
+        at = math.max(at, past)
+      }
+      if (at >= end) {
+        break
+      }
+      shift += added - removed
+    }
+    put(out, number + at - now, end - at, at + shift, every)
+  }
+  return out
+}
+
+function printed(seat: string, path: string, shown: Shown[]) uses files {
+  const state = fileStateCache.get(seat, path)
+  if (state == null || state.unseenByModel) {
+    return
+  }
+  fileStateCache.set(seat, path, { ...state, numbers: answered(numbersOf(state), fileStateCache.roundOf(seat), shown) })
+}
+
+const NO_NUMBERS: Numbers = { rows: [], before: [], round: "", fresh: [], shifted: false }
+
+function numbersOf(state: fileStateCache.FileState): Numbers {
+  return state.numbers ?? { ...NO_NUMBERS, rows: plainRows(state) }
+}
+
+function inRound(numbers: Numbers, round: string): Numbers {
+  if (round != "" && numbers.round == round) {
+    return numbers
+  }
+  const rows = laid(numbers.rows, numbers.fresh)
+  return { rows, before: rows, round, fresh: [], shifted: numbers.shifted }
+}
+
+function answered(numbers: Numbers, round: string, shown: Shown[]): Numbers {
+  return freshened(inRound(numbers, round), rowsOf(shown))
+}
+
+function freshened(numbers: Numbers, fresh: Row[]): Numbers {
+  if (numbers.round != "") {
+    return { ...numbers, fresh: laid(numbers.fresh, fresh) }
+  }
+  const rows = laid(numbers.rows, fresh)
+  return { ...numbers, rows, before: rows }
+}
+
+function rowAt(rows: Row[], line: int): Row | null {
+  return rows.find(row => line >= row.number && line < row.number + row.count)
+}
+
+function placeIn(rows: Row[], line: int): int | null {
+  const row = rowAt(rows, line)
+  return row == null ? null : row.now == 0 ? 0 : row.now + line - row.number
+}
+
+function standsAt(rows: Row[], place: int): bool {
+  return rows.some(row => row.now > 0 && place >= row.now && place < row.now + row.count)
+}
+
+function printedIn(rows: Row[], line: int): bool {
+  const every = rowAt(rows, line)?.every ?? 0
+  return every > 0 && line % every == 0
+}
+
+function standOf(numbers: Numbers, range: readThrough.LineRange): Stand {
+  const ends = range.start == range.end ? [range.start] : [range.start, range.end]
+  const places = ends.map(line => placeIn(numbers.rows, line) ?? 0)
+  let by = 0
+  for (let line = range.start; line <= range.end; line += 1) {
+    const now = placeIn(numbers.rows, line)
+    if (now == null) {
+      return { start: 0, lost: line, now: 0, why: "unseen", places, counted: [] }
+    }
+    const followed = now == line || now > 0 && placeIn(numbers.before, line) == line
+    if (!followed || line > range.start && now - line != by) {
+      return { start: 0, lost: line, now, why: "moved", places: [...places, now, line], counted: [] }
+    }
+    by = now - line
+  }
+  const counted = ends.filter(line => !printedIn(numbers.rows, line))
+  return { start: range.start + by, lost: counted.at(0) ?? 0, now: 0, why: counted.length == 0 ? "" : "counted", places, counted: counted.map(line => line + by) }
+}
+
+function rewritten(rows: Row[], changes: filesFile.EndingChange[]): Row[] {
+  let out: Row[] = []
+  let shift = 0
+  for (const { start, removed, added } of changes) {
+    const first = start + 1 + math.max(0, shift)
+    const last = math.min(start + removed, start + shift + added)
+    for (const { number, count, now, every } of rows) {
+      const from = math.max(first, number)
+      if (now == number) {
+        put(out, from, math.min(last, number + count - 1) - from + 1, from, every)
+      }
+    }
+    shift += added - removed
+  }
+  return out
+}
+
+function standing(ranges: readThrough.LineRange[], changes: filesFile.EndingChange[]): readThrough.LineRange[] {
+  let out: readThrough.LineRange[] = []
+  for (const { count, now } of carried(rowsOf(numbered(ranges, 0)), changes)) {
+    if (now > 0) {
+      out.push({ start: now, end: now + count - 1 })
+    }
+  }
+  return out
+}
+
+function shifting(changes: filesFile.EndingChange[]): bool {
+  return changes.some(change => change.added != change.removed)
+}
+
+function numbersAfter(numbers: Numbers, changes: filesFile.EndingChange[]): Numbers {
+  return freshened({ ...numbers, rows: carried(numbers.rows, changes), fresh: carried(numbers.fresh, changes), shifted: numbers.shifted || shifting(changes) }, rewritten(numbers.rows, changes))
+}
+
+function recalled(lines: string[], unknown: string, whole: bool, shown: readThrough.LineRange[], numbers: Numbers): Held {
+  return { first: 1, whole, lines: lines.map(line => line == unknown ? UNKNOWN : sumOf(line)), shown, owed: [], numbers }
+}
+
+function stateOf(held: Held, timestamp: int): fileStateCache.FileState {
+  const { first, whole, lines, shown, owed, numbers } = held
+  return { ...fileStateCache.held("", timestamp, 1, 0, true, null), pieces: { first, whole, lines: lines.join(""), shown, owed }, numbers }
+}
+
+function wholeNow(text: string): Now {
+  return { above: 0, whole: true, text, lines: lineAnchors.anchorDomainLines(text) }
+}
+
+function heldBy(state: fileStateCache.FileState): Held | null {
+  const pieces = state.pieces
+  if (pieces != null) {
+    const lines = pieces.lines
+    return { ...pieces, lines: lines == null ? sumsOf(state.content) : sumsIn(lines), numbers: numbersOf(state) }
+  }
+  const whole = fileFacts.isFullReadEntry(state)
+  if (!whole && state.isPartialView) {
+    return null
+  }
+  const first = whole ? 1 : math.max(1, state.offset ?? 1)
+  const lines = sumsOf(state.content)
+  const shown: readThrough.LineRange = { start: first, end: first + lines.length - 1 }
+  return { first, whole, lines, shown: lines.length == 0 ? [] : [shown], owed: [], numbers: numbersOf(state) }
+}
+
+function heldAt(state: fileStateCache.FileState, round: string): Held | null {
+  const held = heldBy(state)
+  return held == null ? null : { ...held, numbers: inRound(held.numbers, round) }
+}
+
+function nowAt(file: judgedFile.File, held: Held, full: bool): Now | null uses files, shell, clock {
+  const large = file.stat.size > MOST_BYTES
+  if (large && held.whole || full && file.stat.size > MOST_WHOLE_BYTES) {
+    return null
+  }
+  const above = large ? held.first - 1 : 0
+  const count = large ? held.lines.length : -1
+  try {
+    const { content } = ideToolBridge.readRangeViaIde(file.path, above, count, -1) ?? readFileInRange.readFileInRange(file, above, count, -1)
+    return { above, whole: !large, text: content, lines: lineAnchors.anchorDomainLines(content) }
+  } catch (_e: ideToolBridge.IdeFailed | files.NotFound | files.Denied | readFileInRange.FileTooLarge | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
+    return null
+  }
+}
+
+function touched(known: readThrough.LineRange[], change: difference.Change, total: int): bool {
+  const { before, removed } = change
+  if (removed == 0 && before == total) {
+    return known.length == 1 && known[0].start <= 1 && known[0].end >= total
+  }
+  const first = removed == 0 ? math.max(1, before) : before + removed
+  return known.some(range => range.start <= first && range.end > before)
+}
+
+function placed(ranges: readThrough.LineRange[], places: int[]): readThrough.LineRange[] {
+  let out: readThrough.LineRange[] = []
+  for (const { start, end } of ranges) {
+    for (let line = math.max(1, start); line <= end && line <= places.length; line += 1) {
+      const at = places[line - 1]
+      const last = out.length - 1
+      if (at == 0) {
+        continue
+      }
+      if (last >= 0 && out[last].end + 1 == at) {
+        out[last].end = at
+      } else {
+        out.push({ start: at, end: at })
+      }
+    }
+  }
+  return readThrough.coalesceLineRanges(out)
+}
+
+function shifted(ranges: readThrough.LineRange[], by: int): readThrough.LineRange[] {
+  return ranges.map(range => ({ start: range.start + by, end: range.end + by }))
+}
+
+function placesOf(was: string[], next: string[], changes: difference.Change[]): int[] {
+  return lineAnchors.placesAfter(was, next, changes.map(change => ({ start: change.before, removed: change.removed, added: change.added })))
+}
+
+function moved(held: Held, now: Now): Held {
+  const next = now.lines.map(sumOf)
+  const apart = now.whole && !held.whole
+  const top = apart && held.first > 1 ? [UNKNOWN] : []
+  const was = [...top, ...held.lines, ...(apart ? [UNKNOWN] : [])]
+  const above = held.first - 1 - top.length
+  const changes = difference.changes(was, next)
+  const spans: filesFile.EndingChange[] = changes.map(change => ({ start: change.before, removed: change.removed, added: change.added }))
+  const places = lineAnchors.placesAfter(was, next, spans)
+  const shown = shifted(held.shown, 0 - above)
+  const owing = shifted(held.owed, 0 - above)
+  const known = readThrough.coalesceLineRanges([...shown, ...owing])
+  let owed = placed(owing, places)
+  for (const change of changes) {
+    if (!touched(known, change, was.length)) {
+      continue
+    }
+    const { after, added } = change
+    owed.push(added > 0 ? { start: after + 1, end: after + added } : { start: math.max(1, after), end: math.max(1, math.min(after + 1, next.length)) })
+  }
+  return { first: now.above + 1, whole: now.whole, lines: next, shown: shifted(placed(shown, places), now.above), owed: shifted(readThrough.coalesceLineRanges(owed), now.above), numbers: { ...held.numbers, shifted: held.numbers.shifted || shifting(spans), rows: followed(held.numbers.rows, places, above, now.above), fresh: followed(held.numbers.fresh, places, above, now.above) } }
+}
+
+function followed(rows: Row[], places: int[], from: int, to: int): Row[] {
+  let out: Row[] = []
+  for (const { number, count, now, every } of rows) {
+    for (let i = 0; i < count; i += 1) {
+      const line = now + i - from
+      const place = now == 0 || line < 1 || line > places.length ? 0 : places[line - 1]
+      put(out, number + i, 1, place == 0 ? 0 : place + to, every)
+    }
+  }
+  return out
+}
+
+function unread(now: Now): Held {
+  return { first: 1, whole: true, lines: now.lines.map(sumOf), shown: [], owed: [], numbers: NO_NUMBERS }
+}
+
+function withPrinted(numbers: Numbers, lines: readThrough.LineRange[]): Numbers {
+  const fresh = rowsOf(numbered(lines, 1))
+  return lines.length == 0 ? numbers : { ...numbers, rows: laid(numbers.rows, fresh), before: laid(numbers.before, fresh) }
+}
+
+function searched(seat: string, path: string, body: string, modified: int, lines: readThrough.LineRange[]) uses files {
+  const state = fileStateCache.get(seat, path)
+  if (lines.length == 0 || state != null && (state.unseenByModel || fileStateCache.movedOnDisk(state, modified))) {
+    return
+  }
+  fileStateCache.set(seat, path, state == null ? stateOf({ ...unread(wholeNow(body)), shown: lines, numbers: withPrinted(NO_NUMBERS, lines) }, modified) : { ...state, numbers: withPrinted(numbersOf(state), lines) })
+}
+
+function read(previous: fileStateCache.FileState | null, range: readFileInRange.ReadFileRangeResult | null, shown: Shown[], round: string): Known {
+  const same = range != null && previous?.timestamp == range.mtimeMs ? previous : null
+  const text = range?.text
+  if (range == null || text == null || range.totalBytes > MOST_BYTES) {
+    return { pieces: null, numbers: answered(same == null ? NO_NUMBERS : numbersOf(same), round, shown) }
+  }
+  const known = same?.pieces
+  if (same != null && known != null && known.whole && known.lines != null) {
+    return { pieces: withShown(known, shown), numbers: answered(numbersOf(same), round, shown) }
+  }
+  const now = wholeNow(text)
+  const held = previous == null ? null : heldBy(previous)
+  const base: Held = held == null ? unread(now) : moved({ ...held, numbers: inRound(held.numbers, round) }, now)
+  const { first, whole, lines, owed } = base
+  return { pieces: withShown({ first, whole, lines: lines.join(""), shown: base.shown, owed }, shown), numbers: answered(base.numbers, round, shown) }
+}
+
+function plainRows(state: fileStateCache.FileState): Row[] {
+  const pieces = state.pieces
+  if (pieces != null) {
+    return rowsOf(numbered(pieces.shown, 0))
+  }
+  const whole = fileFacts.isFullReadEntry(state)
+  if (state.content == "" || !whole && state.isPartialView) {
+    return []
+  }
+  const first = whole ? 1 : math.max(1, state.offset ?? 1)
+  return [{ number: first, count: editResult.lineCountOf(state.content), now: first, every: 0 }]
+}
+
+function withShown(pieces: Pieces, rows: Shown[]): Pieces {
+  const shown = linesOf(rows)
+  return { ...pieces, shown: readThrough.coalesceLineRanges([...pieces.shown, ...shown]), owed: pieces.owed.filter(range => readThrough.linesOutside([range], shown).length > 0) }
+}
+
+function afterWrite(read: fileStateCache.FileState | null, own: fileStateCache.Written, round: string): Known {
+  const { before, after, changes, seen, stated } = own
+  const held = read == null || read.pieces == null && fileFacts.readStillMatches(read, before) ? null : heldBy(read)
+  const start = read == null ? NO_NUMBERS : inRound(numbersOf(read), round)
+  const found = held == null ? null : moved({ ...held, numbers: start }, wholeNow(before))
+  let owed: readThrough.LineRange[] = []
+  if (found != null && found.owed.length > 0) {
+    const next = sumsOf(after)
+    owed = placed(found.owed, placesOf(found.lines, next, difference.changes(found.lines, next)))
+  }
+  const total = lineAnchors.anchorDomainLines(after).length
+  const known = found?.numbers ?? start
+  const spans = read == null ? [] : changes ?? changesOf(before, after)
+  const after = numbersAfter(known, spans)
+  const rows = seen != null ? after.rows : replaced([{ number: 1, count: total, now: 1, every: 0 }], after.rows)
+  const numbers = answered({ ...after, rows }, round, stated)
+  const shown = readThrough.coalesceLineRanges([...seen ?? [{ start: 1, end: total }], ...standing(found?.shown ?? [], spans)])
+  const whole = owed.length == 0 && readThrough.linesOutside([{ start: 1, end: total }], shown).length == 0
+  return { pieces: whole ? null : { first: 1, whole: true, lines: null, shown, owed }, numbers }
+}
+
+function changesOf(before: string, after: string): filesFile.EndingChange[] {
+  return difference.changes(lineAnchors.anchorDomainLines(before), lineAnchors.anchorDomainLines(after)).map(change => ({ start: change.before, removed: change.removed, added: change.added }))
+}
+
+function told(held: Held, now: Now, room: int, around: int): News {
+  let before: string[] = []
+  let at = 1
+  for (const { start, end } of shifted(held.owed, 0 - now.above)) {
+    before.push(...now.lines.slice(at - 1, start - 1), "\0")
+    at = end + 1
+  }
+  before.push(...now.lines.slice(at - 1))
+  const made = held.owed.length == 0 ? { rows: "", whole: true } : editMatching.changedRows(before.join("\n"), now.lines.join("\n"), now.above + 1, around)
+  const rows = room >= 0 && made.rows.length > room ? "" : made.rows
+  const whole = made.whole && rows == made.rows && (rows != "" || held.owed.length == 0)
+  const seen = whole ? readThrough.widenLineRanges(held.owed, around, now.above + now.lines.length) : []
+  return { held: { ...held, shown: readThrough.coalesceLineRanges([...held.shown, ...seen]), owed: [] }, rows, whole, seen }
+}
+
+function learned(seat: string, path: string, read: fileStateCache.FileState, news: News, now: Now, modified: int, place: string | null, round: string) uses files {
+  const { first, whole, lines, shown } = news.held
+  const full = fileFacts.isFullReadEntry(read)
+  const partial = !full || read.isPartialView
+  if (full) snapshotRing.follow(seat, [path], now.text)
+  const state = fileStateCache.held(full ? now.text : "", modified, full ? null : 1, full ? null : 0, partial, null)
+  fileStateCache.set(seat, path, { ...state, place, pieces: partial ? { first, whole, lines: full ? null : lines.join(""), shown, owed: [] } : null, numbers: answered(news.held.numbers, round, numbered(news.seen, 1)) })
+  const generation = seenLines.fileGeneration(path)
+  if (generation == null) {
+    return
+  }
+  for (const { start, end } of shown) {
+    seenLines.recordDisplayedLines(seat, path, generation, start, now.lines.slice(start - 1 - now.above, end - now.above).join("\n"), windowText.MAX_DISPLAY_LINE_CHARS)
+  }
+}

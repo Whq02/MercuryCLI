@@ -15,3 +15,40 @@ function modified(): resultText.Pair uses files, shell, random {
 function unread(): resultText.Pair uses files, shell, random {
   return resultText.append(writeResultWords.UNREAD, liveSessions())
 }
+
+function sinceRead(seat: string, path: string, modified: int, read: fileStateCache.FileState, content: string, refusal: resultText.Pair): resultText.Pair uses files {
+  const held = readPieces.heldAt(read, fileStateCache.roundOf(seat))
+  if (held == null) {
+    return refusal
+  }
+  const now = readPieces.wholeNow(utf8.unmarked(content))
+  const news = readPieces.told(readPieces.moved(held, now), now, -1, editMatching.TWO_FILE_SNIPPET_CONTEXT_LINES)
+  if (news.rows == "") {
+    return refusal
+  }
+  const rows = resultText.format(writeResultWords.CHANGED_SINCE, [["rows", news.rows]])
+  if (!news.whole) {
+    return resultText.compose([refusal, rows, writeResultWords.READ_AGAIN])
+  }
+  readPieces.learned(seat, path, read, news, now, modified, read.place ?? null, fileStateCache.roundOf(seat))
+  return resultText.compose([refusal, rows, writeResultWords.LINES_READ])
+}
+
+function during(seat: string, was: string | null, moved: personFile.Moved): resultText.Pair uses files, shell, random {
+  const now = moved.now
+  if (now == null) {
+    return resultText.append(writeResultWords.GONE_DURING, liveSessions())
+  }
+  const text = readFileInRange.wholeReadText(readFileInRange.decodeWhole(now))
+  const before = was == null ? "" : readFileInRange.wholeReadText(readFileInRange.decodeWhole(was))
+  const changed = editMatching.changedRows(before, text, 1, editMatching.TWO_FILE_SNIPPET_CONTEXT_LINES)
+  const read = fileStateCache.get(seat, moved.path)
+  const held = changed.whole && read != null && !read.isPartialView && fileFacts.isFullReadEntry(read) && fileFacts.readStillMatches(read, before) ? readPieces.heldAt(read, fileStateCache.roundOf(seat)) : null
+  if (held != null) {
+    const now = readPieces.wholeNow(text)
+    const news = readPieces.told(readPieces.moved(held, now), now, -1, editMatching.TWO_FILE_SNIPPET_CONTEXT_LINES)
+    fileStateCache.set(seat, moved.path, { ...fileStateCache.held(text, moved.modified / 1000000, null, null, false, null), numbers: readPieces.answered(news.held.numbers, fileStateCache.roundOf(seat), readPieces.numbered(news.seen, 1)) })
+  }
+  const rows = resultText.format(writeResultWords.CHANGED_DURING, [["rows", changed.rows]])
+  return resultText.compose([rows, held != null ? writeResultWords.ROWS_READ : writeResultWords.READ_AGAIN, liveSessions()])
+}

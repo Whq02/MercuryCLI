@@ -1,4 +1,23 @@
-function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target, halted: bool, turnId: string, roundID: string): dialog.Part[] uses files, shell, screen, network, clock, random, secrets {
+function runningFirst(seat: string, mut batches: toolOrchestration.CallBatch[], at: int): int {
+  let running: toolOrchestration.ClaimedCall[] = []
+  let waiting: toolOrchestration.ClaimedCall[] = []
+  for (const batch of batches.slice(at)) {
+    for (const call of batch.calls) {
+      if (earlyStarts.wasStarted(seat, dialog.idOf(call.part))) {
+        running.push(call)
+      } else {
+        waiting.push(call)
+      }
+    }
+  }
+  if (running.length == 0) return at
+  if (waiting.length == 0) return batches.length
+  const active = toolOrchestration.batchesOf(running)
+  batches = [...batches.slice(0, at), ...active, ...toolOrchestration.batchesOf(waiting)]
+  return at + active.length
+}
+
+function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target, halted: bool, turnId: string, roundID: string, refused: toolCallGate.RefusedToolCall[]): dialog.Part[] uses files, shell, screen, network, clock, random, secrets {
   let results: dialog.Part[] = []
   const seat = request.seat ?? ""
   if (!halted && seat != "" && reply.parts.some(part => part.kind == "call")) {
@@ -13,19 +32,31 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
   let claimed: toolOrchestration.ClaimedCall[] = []
   for (const part of reply.parts) {
     if (part.kind == "call") {
-      claimed.push({ part, ordinal: claimed.length, claim: halted ? { kind: "exclusive" } : toolBatching.batchClaimOf(part, offeredNames, seat) })
+      claimed.push({ part, ordinal: claimed.length, claim: halted || modelReply.refusalFor(refused, part) != null ? { kind: "exclusive" } : toolBatching.batchClaimOf(part, offeredNames, seat) })
     }
   }
   let reached = 0
-  for (const batch of toolOrchestration.batchesOf(claimed)) {
+  let batches = toolOrchestration.batchesOf(claimed)
+  let waitAt = 0
+  const key = seat == "" ? pauseGate.PAUSE_GATE_MAIN_SEAT : seat
+  for (let at = 0; at < batches.length; at += 1) {
     halted = halted || crew.halted(seat)
+    if (!halted && at >= waitAt && pauseGate.holds(key)) {
+      waitAt = runningFirst(seat, batches, at)
+      if (at == waitAt && modelReply.refusalFor(refused, batches[at].calls[0].part) == null) {
+        crew.parked(session.crew, dialog.nameOf(batches[at].calls[0].part))
+        halted = crew.halted(seat)
+      }
+    }
+    const batch = batches[at]
     const first = batch.calls[0].ordinal
-    if (!halted && first >= reached) {
+    if (!halted && at >= waitAt && first >= reached) {
       const stretch = toolOrchestration.stretchFrom(claimed, first)
       crew.launching(stretch, session.crew)
       reached = first + stretch.length
     }
     let landed: dialog.Part[] = []
+    const refusal = modelReply.refusalFor(refused, batch.calls[0].part)
     if (halted) {
       for (const call of batch.calls) {
         session.model += 1
@@ -33,26 +64,28 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
         runnerRows.cutOff(crew.parentCall(seat), cut, clock.now())
         landed.push(cut)
       }
-    } else if (batch.calls.length == 1) {
+    } else if (refusal != null) {
       const part = batch.calls[0].part
       session.model += 1
-      crew.parked(session.crew, dialog.nameOf(part))
       crew.running(session.crew, part)
       crew.rowed(seat, part, clock.now())
-      const early = earlyStarts.wasStarted(seat, dialog.idOf(part)) ? earlyStarts.take(seat, dialog.idOf(part)) : null
-      const result = early ?? toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history, true)
+      const result = dialog.result(dialog.idOf(part), toolCallGate.toolCallRefusalResultText(refusal), true)
       crew.finished(session.crew, result)
       runnerRows.finished(crew.parentCall(seat), result, clock.now())
       landed.push(result)
+    } else if (batch.calls.length == 1) {
+      const part = batch.calls[0].part
+      session.model += 1
+      crew.running(session.crew, part)
+      crew.rowed(seat, part, clock.now())
+      landed.push(settled(part, request.tools, allowed, target, request.model, seat, request.history, session.crew, false))
     } else {
-      let jobs: Job<dialog.Part fails Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
+      let jobs: Job<dialog.Part fails files.Changed | Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
       for (const call of batch.calls) {
         session.model += 1
-        crew.parked(session.crew, dialog.nameOf(call.part))
         crew.running(session.crew, call.part)
         crew.rowed(seat, call.part, clock.now())
-        const early = earlyStarts.wasStarted(seat, dialog.idOf(call.part))
-        jobs.push(spawn settled(call.part, request.tools, allowed, target, request.model, seat, request.history, session.crew, early))
+        jobs.push(spawn settled(call.part, request.tools, allowed, target, request.model, seat, request.history, session.crew, true))
       }
       for (let i = 0; i < batch.calls.length; i += 1) {
         const part = batch.calls[i].part
@@ -69,7 +102,7 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
     for (let i = 0; i < batch.calls.length; i += 1) {
       const call = batch.calls[i]
       let result = landed[i]
-      if (!halted) {
+      if (!halted && refusal == null) {
         const args = wirecore.parse(dialog.textOf(call.part))
         const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, dialog.nameOf(call.part), dialog.idOf(call.part), args, result, request.history)
         if (result.kind == "result" && !result.failed && toolExecution.showsSourceRows(dialog.nameOf(call.part))) {
@@ -92,12 +125,12 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
   return results
 }
 
-function settled(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], who: crew.Crew, early: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function settled(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], who: crew.Crew, parallel: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
-  const result = (early ? earlyStarts.take(seat, part.id) : null) ?? toolExecution.invoke(part, offered, allowed, target, model, seat, history, true)
+  const result = earlyStarts.take(seat, part) ?? toolExecution.invoke(part, offered, allowed, target, model, seat, history, true)
   crew.finished(who, result)
   runnerRows.finished(crew.parentCall(seat), result, clock.now())
-  toolOrchestration.end(seat, part.id)
+  if (parallel) toolOrchestration.end(seat, part.id)
   return result
 }

@@ -1,11 +1,11 @@
 function generateKeybindingsTemplate(system: string): string {
   let reserved: string[] = []
-  for (const entry of reservedShortcuts.getReservedShortcuts(system)) {
+  for (const entry of reservedShortcuts.reservedShortcutsFor(system)) {
     reserved.push(reservedShortcuts.normalizeKeyForComparison(entry.key))
   }
   let blocks: json.Value[] = []
   for (const block of defaultBindings.DEFAULT_BINDINGS(system)) {
-    if (!keysValidate.isUserConfigContext(block.context)) {
+    if (!keysValidate.isValidContext(block.context)) {
       continue
     }
     let kept: Map<string, json.Value> = new Map()
@@ -13,7 +13,7 @@ function generateKeybindingsTemplate(system: string): string {
       if (reserved.includes(reservedShortcuts.normalizeKeyForComparison(pattern))) {
         continue
       }
-      kept.set(pattern, writeBindings.actionValue(value))
+      kept.set(pattern, jsonvalue.textOrNull(value))
     }
     if (kept.size == 0) {
       continue

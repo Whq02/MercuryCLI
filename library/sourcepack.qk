@@ -1,0 +1,35 @@
+type Entry = { path: string, runs: bool, text: string }
+
+failure BadPack { path: string }
+
+function pack(entries: Entry[]): string {
+  let out: string[] = []
+  for (const entry of entries) {
+    out.push(`${entry.path}\n${entry.runs ? "runs" : "text"} ${entry.text.length}\n`, entry.text)
+  }
+  return zstd.compress(out.join(""))
+}
+
+function unpack(data: string): Entry[] fails BadPack {
+  const text = zstd.decompress(data) catch {
+    fail BadPack { path: "" }
+  }
+  let out: Entry[] = []
+  let at = 0
+  while (at < text.length) {
+    const first = text.indexOf("\n", at)
+    const second = first < 0 ? -1 : text.indexOf("\n", first + 1)
+    if (second < 0) {
+      fail BadPack { path: out.length == 0 ? "" : out[out.length - 1].path }
+    }
+    const path = text.slice(at, first)
+    const facts = text.slice(first + 1, second).split(" ")
+    const size = facts.length == 2 ? parseInt(facts[1]) : null
+    if (size == null || second + 1 + size > text.length) {
+      fail BadPack { path }
+    }
+    out.push({ path, runs: facts[0] == "runs", text: text.slice(second + 1, second + 1 + size) })
+    at = second + 1 + size
+  }
+  return out
+}

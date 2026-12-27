@@ -28,9 +28,9 @@ const UPDATED: resultText.Pair = { today: "Updated task {id} ({fields})", text: 
 
 const NO_ID: resultText.Pair = { today: "No task found with id {id}", text: "No task with id {id}." }
 
-const STOPPED: resultText.Pair = { today: "Stopped task {id} ({command}).", text: "Stopped task {id} ({command})." }
+const STOPPED: resultText.Pair = { today: "Stopped task {id} ({command}).", text: "Stopped {id} ({command})." }
 
-const FINISHED: resultText.Pair = { today: "Task {id} ({description}) had already {ended} at {at}; nothing was stopped; its output file is {path} — read it directly; ResumeCrewmate to that id resumes it", text: "Task {id} ({description}) had already {ended} at {at}. Nothing stopped. Read the output file directly: {path}. To resume, use ResumeCrewmate with that id." }
+const ENDED_FOR_GOOD: resultText.Pair = { today: "Task {id} ({description}) had already {ended} at {at}; board posts do not wake it from now on, only ResumeCrewmate to that id does; its output file is {path} — read it directly", text: "Task {id} ({description}) had already {ended} at {at}. Board posts do not wake it now. Only ResumeCrewmate with that id starts it again. Read the output file directly: {path}." }
 
 const NOT_FOUND: resultText.Pair = { today: "Task not found", text: "Task not found." }
 
@@ -50,13 +50,13 @@ const LATE: resultText.Pair = { today: " The kill was issued but the process had
 
 const EDGES: resultText.Pair = { today: "Dependency edges were not applied — missing task endpoints: {edges}. ", text: "No change to dependency edges. Missing task endpoints: {edges}. " }
 
-const INTERRUPT: resultText.Pair = { today: " It was interrupted by the stop (exit code {code}).", text: " The stop request interrupted it (exit code {code})." }
+const INTERRUPT: resultText.Pair = { today: " It was interrupted by the stop (exit code {code}).", text: " Exit code {code}." }
 
-const EXIT: resultText.Pair = { today: " It settled with exit code {code}.", text: " It ended with exit code {code}." }
+const EXIT: resultText.Pair = { today: " It settled with exit code {code}.", text: " Exit code {code}." }
 
-const ONE: resultText.Pair = { today: " The stop ended {count} process", text: " The stop ended {count} process" }
+const ONE: resultText.Pair = { today: " The stop ended {count} process", text: " {count} process ended" }
 
-const MANY: resultText.Pair = { today: " The stop ended {count} processes", text: " The stop ended {count} processes" }
+const MANY: resultText.Pair = { today: " The stop ended {count} processes", text: " {count} processes ended" }
 
 const REMAIN: resultText.Pair = { today: "; {count} did not confirm ending within the reap bound", text: ". {count} did not confirm exit within the time limit" }
 

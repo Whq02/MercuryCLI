@@ -1,31 +1,31 @@
-type SessionSpec = { owner: string, id: string, adapterKey: string, program: string, args: string[], runtimeArgs?: string[], launchExtras?: Map<string, json.Value>, env?: Map<string, string>, module?: string, cwd: string, stopOnEntry: bool, breakpoints: Map<string, dapClient.BreakSpec[]>, noDebug: bool }
+type SessionSpec = { owner: string, id: string, adapterKey: string, program: string, args: string[], runtimeArgs?: string[], launchExtras?: Map<string, json.Value>, env?: Map<string, string>, module?: string, cwd: string, stopOnEntry: bool, breakpoints: Map<string, dapClient.BreakSpec[]>, noDebug: bool, pid?: int }
 
-type Created = { ok: bool, label: string, error: string }
+type Created = { ok: bool, label: string, error: string, note: string }
 
 type StopAsk = { owner: string, id: string, timeoutMs: int }
 
-type StopOutcome = { state: string, reason: string, threadId: int, label: string, ended: string, output: string[] }
+type StopOutcome = { state: string, reason: string, threadId: int, label: string, ended: string, output: string[], where: string }
 
 function created(mut w: dapClient.World, body: string): string uses files, network, clock, shell, screen, random {
   const spec = json.parse<SessionSpec>(body) catch {
-    return json.stringify({ ok: false, label: "", error: "unreadable session spec" })
+    return json.stringify({ ok: false, label: "", error: "unreadable session spec", note: "" })
   }
-  const opts: dapLaunch.Options = { program: spec.program, args: spec.args, cwd: spec.cwd, stopOnEntry: spec.stopOnEntry, breakpoints: spec.breakpoints, mode: "launch", pid: -1, port: -1, host: "", noDebug: spec.noDebug, runtimeArgs: spec.runtimeArgs, launchExtras: spec.launchExtras, env: spec.env, module: spec.module }
+  const opts: dapLaunch.Options = { program: spec.program, args: spec.args, cwd: spec.cwd, stopOnEntry: spec.stopOnEntry, breakpoints: spec.breakpoints, mode: spec.pid == null ? "launch" : "attach", pid: spec.pid ?? -1, port: -1, host: "", noDebug: spec.noDebug, runtimeArgs: spec.runtimeArgs, launchExtras: spec.launchExtras, env: spec.env, module: spec.module }
   try {
     const i = dapLaunch.create(w, spec.owner, spec.id, spec.adapterKey, opts)
-    const made: Created = { ok: true, label: w.sessions[i].label, error: "" }
+    const made: Created = { ok: true, label: w.sessions[i].label, error: "", note: w.sessions[i].spec.launchNote }
     return json.stringify(made)
   } catch (e: dapClient.DapFailed) {
-    const failed: Created = { ok: false, label: "", error: e.message }
+    const failed: Created = { ok: false, label: "", error: e.message, note: "" }
     return json.stringify(failed)
   } catch (e: dapClient.DapCancelled) {
-    const failed: Created = { ok: false, label: "", error: "cancelled" }
+    const failed: Created = { ok: false, label: "", error: "cancelled", note: "" }
     return json.stringify(failed)
   }
 }
 
 function stopped(mut w: dapClient.World, body: string): string uses files, network, clock, shell, screen, random {
-  let outcome: StopOutcome = { state: "gone", reason: "", threadId: -1, label: "", ended: "", output: [] }
+  let outcome: StopOutcome = { state: "gone", reason: "", threadId: -1, label: "", ended: "", output: [], where: "" }
   const asked = json.parse<StopAsk>(body) catch {
     return json.stringify(outcome)
   }
@@ -50,8 +50,9 @@ function stopped(mut w: dapClient.World, body: string): string uses files, netwo
       }
       return json.stringify(outcome)
     }
-    if (state == "timeout" || r < 0) {
+    if (state == "timeout" || state == "serving" || r < 0) {
       outcome.state = "running"
+      outcome.reason = r < 0 ? "" : w.sessions[r].serves
       return json.stringify(outcome)
     }
     const at = dapClient.treeStopped(w, r, 0)
@@ -64,6 +65,7 @@ function stopped(mut w: dapClient.World, body: string): string uses files, netwo
     outcome.reason = last.reason
     outcome.threadId = last.threadId
     outcome.label = w.sessions[at].label
+    outcome.where = debugStop.stopText(w, at, last.threadId, last.reason, last.description)
     return json.stringify(outcome)
   } catch (e: dapClient.DapCancelled) {
     outcome.state = "cancelled"

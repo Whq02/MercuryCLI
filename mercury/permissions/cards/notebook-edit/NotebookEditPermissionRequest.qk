@@ -35,7 +35,7 @@ function notebookFacts(given: json.Value): FilePermissionDialog.FileFacts uses f
   const mode = asked == "" ? "replace" : asked
   let language = notebookEditCall.DEFAULT_LANGUAGE
   let cells: json.Value[] | null = null
-  if (path != "") {
+  if (path != "" && !otherComputer.closed(path)) {
     let raw = ""
     try {
       raw = files.read(path)
@@ -65,7 +65,7 @@ function notebookFacts(given: json.Value): FilePermissionDialog.FileFacts uses f
     code: (mode == "delete" ? oldSource : newSource).split("\n")
   }
   const verb = asked == "insert" ? "insert this cell into" : asked == "delete" ? "delete this cell from" : "make this edit to"
-  return FilePermissionDialog.facts(path, "write", "Edit notebook", path == "" ? "" : FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question(`Do you want to ${verb} ${FilePermissionDialog.basename(path)}?`), { kind: "notebook", path, hunks: [], lines: [], text: "", notebook: facts })
+  return FilePermissionDialog.facts(path, "write", "Edit notebook", path == "" ? "" : FilePermissionDialog.relativeSubtitle(path), style.bold(`Do you want to ${verb} ${filesPath.lastName(path)}?`), { kind: "notebook", path, hunks: [], lines: [], text: "", notebook: facts })
 }
 
 function NotebookEditDiff(theme: themeTheme.Theme, facts: NotebookFacts, width: int, budget: int | null): string[] {

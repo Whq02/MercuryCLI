@@ -29,30 +29,12 @@ function isUuid(text: string): bool {
   return matches(UUID_PATTERN, text)
 }
 
-function pathValue(path: json.Value[]): json.Value {
-  return { kind: "list", list: path }
-}
-
-function received(value: json.Value): string {
-  if (value == null) {
-    return "null"
-  }
-  switch (value.kind) {
-    case "string": return "string"
-    case "int": return "number"
-    case "decimal": return "number"
-    case "bool": return "boolean"
-    case "list": return "array"
-  }
-  return "object"
-}
-
 function typeIssue(mut issues: json.Value[], expected: string, path: json.Value[], value: json.Value | null, missing: bool) {
   let issue: Map<string, json.Value> = new Map()
   issue.set("expected", expected)
   issue.set("code", "invalid_type")
-  issue.set("path", pathValue(path))
-  issue.set("message", `Invalid input: expected ${expected}, received ${missing ? "undefined" : received(value)}`)
+  issue.set("path", jsonvalue.list(path))
+  issue.set("message", `Invalid input: expected ${expected}, received ${missing ? "undefined" : jsonvalue.kindName(value)}`)
   issues.push({ kind: "map", map: issue })
 }
 
@@ -62,7 +44,7 @@ function sizeIssue(mut issues: json.Value[], origin: string, big: bool, bound: i
   issue.set("code", big ? "too_big" : "too_small")
   issue.set(big ? "maximum" : "minimum", bound)
   issue.set("inclusive", true)
-  issue.set("path", pathValue(path))
+  issue.set("path", jsonvalue.list(path))
   const unit = origin == "array" ? "items" : "characters"
   issue.set("message", `${big ? "Too big" : "Too small"}: expected ${origin} to have ${big ? "<=" : ">="}${bound} ${unit}`)
   issues.push({ kind: "map", map: issue })
@@ -74,7 +56,7 @@ function patternIssue(mut issues: json.Value[], source: string, path: json.Value
   issue.set("code", "invalid_format")
   issue.set("format", "regex")
   issue.set("pattern", `/${source}/`)
-  issue.set("path", pathValue(path))
+  issue.set("path", jsonvalue.list(path))
   issue.set("message", `Invalid string: must match pattern /${source}/`)
   issues.push({ kind: "map", map: issue })
 }
@@ -87,7 +69,7 @@ function formatIssue(mut issues: json.Value[], format: string, message: string, 
   if (format == "uuid") {
     issue.set("pattern", `/${UUID_PATTERN}/`)
   }
-  issue.set("path", pathValue(path))
+  issue.set("path", jsonvalue.list(path))
   issue.set("message", message)
   issues.push({ kind: "map", map: issue })
 }
@@ -95,7 +77,7 @@ function formatIssue(mut issues: json.Value[], format: string, message: string, 
 function customIssue(mut issues: json.Value[], message: string, path: json.Value[]) {
   let issue: Map<string, json.Value> = new Map()
   issue.set("code", "custom")
-  issue.set("path", pathValue(path))
+  issue.set("path", jsonvalue.list(path))
   issue.set("message", message)
   issues.push({ kind: "map", map: issue })
 }
@@ -117,7 +99,7 @@ function unknownKeys(mut issues: json.Value[], fields: Map<string, json.Value>, 
   let issue: Map<string, json.Value> = new Map()
   issue.set("code", "unrecognized_keys")
   issue.set("keys", { kind: "list", list: extra })
-  issue.set("path", pathValue(path))
+  issue.set("path", jsonvalue.list(path))
   issue.set("message", `Unrecognized key${extra.length == 1 ? "" : "s"}: ${quoted.join(", ")}`)
   issues.push({ kind: "map", map: issue })
 }
@@ -321,7 +303,7 @@ function grantOf(mut issues: json.Value[], value: json.Value, path: json.Value[]
 
 function parseAccess(text: string): Grant[] fails Invalid {
   const parsed = json.parse(text) catch {
-    fail Invalid { message: `Unexpected token in JSON: ${json.stringify(text.slice(0, 32))} is not valid JSON` }
+    fail Invalid { message: `Unexpected token in JSON: ${json.stringify(utf8.slice(text, 0, 32))} is not valid JSON` }
   }
   let issues: json.Value[] = []
   let grants: Grant[] = []
@@ -404,7 +386,7 @@ function launchingSession(cwd: string): string | null uses files, shell, clock {
     }
   }
   if (files.system() == "windows") {
-    const parent = windowsJobs.parentPid()
+    const parent = shell.process(shell.self())?.parent
     for (const row of workers) {
       if (parent == null || row.pid != parent || queries.sessionOwnedByLiveWorker(row.sessionId) == null) {
         continue
@@ -430,7 +412,7 @@ function launchingSession(cwd: string): string | null uses files, shell, clock {
     }
     return null
   }
-  if (!processes.posixProcessTableSupported() || workers.length == 0) {
+  if (workers.length == 0) {
     return null
   }
   const table = operatorCaller.processTable()
@@ -438,7 +420,7 @@ function launchingSession(cwd: string): string | null uses files, shell, clock {
     return null
   }
   let seen: int[] = []
-  let pid = table.get(shell.self())?.ppid
+  let pid = table.get(shell.self())?.parent
   while (pid != null && pid > 0 && !seen.includes(pid)) {
     seen.push(pid)
     for (const row of workers) {
@@ -447,7 +429,7 @@ function launchingSession(cwd: string): string | null uses files, shell, clock {
       }
       return row.sessionId
     }
-    pid = table.get(pid)?.ppid
+    pid = table.get(pid)?.parent
   }
   return null
 }
@@ -460,11 +442,11 @@ function modeWithinCeiling(mode: string, ceiling: string): bool {
 }
 
 function ownershipFolder(): string uses files, shell {
-  return paths.join(gitRoot.style(), paths.join(gitRoot.style(), envUtils.getMercuryHome() ?? "", "mcp-server"), "sessions")
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), settings.home() ?? "", "mcp-server"), "sessions")
 }
 
 function ownershipPath(id: string): string uses files, shell fails Invalid {
-  return paths.join(gitRoot.style(), ownershipFolder(), `${sessionIdOf(id)}.json`)
+  return paths.join(filesPath.style(), ownershipFolder(), `${sessionIdOf(id)}.json`)
 }
 
 function owned(cwd: string, id: string): Owned | null uses files, shell {
@@ -483,7 +465,7 @@ function owned(cwd: string, id: string): Owned | null uses files, shell {
 function recordOwner(cwd: string, id: string, client: string, mode: string) uses files, shell fails Invalid | FileError {
   const path = ownershipPath(id)
   const folder = ownershipFolder()
-  const parent = paths.dirname(gitRoot.style(), folder)
+  const parent = paths.dirname(filesPath.style(), folder)
   if (!folders.exists(parent)) {
     files.mkdir(parent)
     files.chmod(parent, 448)

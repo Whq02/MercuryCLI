@@ -1,0 +1,99 @@
+function local(root: string, store: string, args: string[]): foldGit.GitAnswer uses files, shell {
+  let env: Map<string, string> = new Map()
+  env.set("GIT_ALLOW_PROTOCOL", "file")
+  env.set("GIT_NO_LAZY_FETCH", "1")
+  return foldGit.git(root, [...foldGit.quietHooks(), `--git-dir=${store}`, `--work-tree=${root}`, ...args], { env })
+}
+
+function keptFor(root: string, admin: string): string uses files, shell {
+  let pending = [filesPath.join(admin, "modules")]
+  while (pending.length > 0) {
+    const dir = pending.pop() ?? ""
+    let entries: files.Entry[] = []
+    try {
+      entries = files.listUnsorted(dir)
+    } catch (e: NotFound) {
+      continue
+    } catch (e: Denied) {
+      return "Git cannot read the commits of a `submodule`"
+    }
+    if (entries.some(item => item.name == "HEAD" && item.kind == "file")) {
+      const privateTips = local(root, dir, ["rev-list", "--max-count=1", "HEAD", "--all", "--reflog", "--not", "--remotes"])
+      if (privateTips.code != 0) {
+        return "Git cannot read the commits of a `submodule`"
+      }
+      if (privateTips.stdout.trim() != "") {
+        return "a `submodule` has a commit that no remote has"
+      }
+      pending.push(filesPath.join(dir, "modules"))
+    } else {
+      for (const entry of entries) {
+        if (entry.kind == "folder") {
+          pending.push(filesPath.join(dir, entry.name))
+        }
+      }
+    }
+  }
+  return ""
+}
+
+function fetch(root: string, store: string, source: string, commit: string): bool uses files, shell {
+  const got = local(root, store, ["fetch", "--no-write-fetch-head", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "--", source, `${commit}:refs/mercury/kept/${commit}`])
+  return got.code == 0
+}
+
+function present(root: string, store: string, commit: string): bool uses files, shell {
+  return local(root, store, ["cat-file", "-e", `${commit}^{commit}`]).code == 0
+}
+
+function firstCopy(root: string, store: string, source: string, commit: string): bool uses files, shell, random {
+  const stage = `${store}.mercury-${uuid.randomUUID()}`
+  try {
+    folders.make(paths.dirname(filesPath.style(), store))
+    const format = commit.length == 64 ? "sha256" : "sha1"
+    const made = local(root, stage, ["init", "--quiet", `--object-format=${format}`])
+    if (made.code != 0) {
+      return false
+    }
+    const origin = local(root, source, ["remote", "get-url", "origin"])
+    if (origin.code == 0 && local(root, stage, ["remote", "add", "--", "origin", origin.stdout.trimEnd()]).code != 0) {
+      return false
+    }
+    if (!fetch(root, stage, source, commit)) {
+      return false
+    }
+    files.rename(stage, store)
+    return true
+  } catch (e: NotFound | Denied) {
+    return present(root, store, commit)
+  } finally {
+    worktreeClone.removeTree(stage)
+  }
+}
+
+function carry(root: string, admin: string, lanes: string[], path: string, commit: string): bool uses files, shell, random {
+  const style = filesPath.style()
+  for (const lane of lanes) {
+    const from = baseline.resolveWorktreeAdminDir(lane)
+    const module = baseline.resolveWorktreeAdminDir(filesPath.join(lane, path))
+    if (from == null || module == null) {
+      continue
+    }
+    const source = files.realpath(module) catch {
+      continue
+    }
+    const modules = files.realpath(filesPath.join(from, "modules")) catch {
+      continue
+    }
+    const name = paths.relative(style, modules, source)
+    if (name == null || name == "" || !paths.within(style, modules, source) || !present(root, source, commit)) {
+      continue
+    }
+    const store = filesPath.join(filesPath.join(admin, "modules"), name)
+    if (quietly.stands(store)) {
+      return present(root, store, commit) || fetch(root, store, source, commit)
+    }
+    return firstCopy(root, store, source, commit)
+  }
+  return true
+}

@@ -1,0 +1,81 @@
+const EXTENSION = "jev@mercury"
+const BLOCK = "jev"
+const KEY = "typesafe"
+const CARRIED_AT = "carriedAt"
+const OLD_WINDOWS_MS = 2592000000
+const NUMBERS = [["allowanceUsd", "allowance"], ["openrouterAllowanceUsd", "openrouter_allowance"], ["pacePerMinute", "pace"], ["requestCeiling", "request_ceiling"]]
+
+door function keyKept(): bool uses secrets {
+  return secrets.marked(KEY) catch {
+    return false
+  }
+}
+
+function optionsOf(block: json.Value, key: string): Map<string, json.Value> {
+  let options: Map<string, json.Value> = new Map()
+  if (wirecore.text(block, "road") == "openrouter") {
+    options.set("openrouter", true)
+  }
+  for (const [from, to] of NUMBERS) {
+    const value = wirecore.at(block, from)
+    if (value == null) {
+      continue
+    }
+    options.set(to, value)
+  }
+  if (extensionOptions.valueText(wirecore.at(block, "subagents")) == "false") {
+    options.set("crewmates", false)
+  }
+  if (key != "") {
+    options.set("api_key", key)
+  }
+  return options
+}
+
+door function copied(block: json.Value): string uses files, shell, clock, random, screen, secrets {
+  const key = secureStorage.get(KEY) catch (e: secrets.Exposed | secrets.Denied) {
+    return "its key could not be read"
+  }
+  const shipped = bundledExtensions.metadataOf(extensionManifest.parseExtensionId(EXTENSION)?.name ?? "")
+  const schema = extensionNeeds.schemaOf(shipped == null ? null : bundledExtensions.manifestOf(shipped))
+  const refused = extensionOptions.saveOptionValues(EXTENSION, schema, optionsOf(block, key ?? ""))
+  if (refused != "" || extensionOptions.valueText(wirecore.at(block, "enabled")) != "true") {
+    return refused
+  }
+  return extensionInstall.setSwitch(EXTENSION, true, "everywhere")
+}
+
+door function cleared() uses files, shell, clock, screen, secrets {
+  try {
+    secureStorage.remove(KEY)
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    screen.error("Mercury could not remove the old copy of your TypeSafe key.")
+    return
+  }
+  globalConfig.saveGlobalConfig(BLOCK, null)
+}
+
+function carry() uses files, shell, clock, random, screen, secrets {
+  const block = globalConfig.getGlobalConfigRaw().get(BLOCK)
+  if (block == null && !keyKept()) {
+    return
+  }
+  const at = wirecore.number(block, CARRIED_AT)
+  if (at > 0) {
+    if (clock.now() - at > OLD_WINDOWS_MS) {
+      cleared()
+    }
+    return
+  }
+  if (globalConfig.configParseFailure() != null) {
+    return
+  }
+  const refused = copied(block)
+  if (refused != "") {
+    screen.error(`Mercury could not move JEV to its extension: ${refused}`)
+    return
+  }
+  let marked = jsonvalue.mapOf(block)
+  marked.set(CARRIED_AT, clock.now())
+  globalConfig.saveGlobalConfig(BLOCK, { kind: "map", map: marked })
+}

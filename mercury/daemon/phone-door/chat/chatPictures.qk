@@ -1,0 +1,148 @@
+const HEAD_CHARS = 87380
+
+const HEAD_BYTES = 262144
+
+const ORIGINAL_MOST_BYTES = 41943040
+
+const ID_CHARS = 32
+
+type Original = { path: string, bytes: int, width: int, height: int, turned: bool }
+
+type Place = { record: int, bytes: int, at: int, original: Original | null }
+
+type Kept = { transcript: string, place: Place }
+
+type Result = { own: string, record: int, bytes: int, content: json.Value, used: json.Value, cwd: string, calls: Map<string, chatEntries.Call> }
+
+type Held = { call: string, data: string }
+
+type Named = { call: string, id: string, place: Place, name: json.Value }
+
+type Size = { width: int, height: int, turned: bool, clear: bool }
+
+function heldIn(content: json.Value): Held[] {
+  let held: Held[] = []
+  for (const block of jsonvalue.listOf(content)) {
+    const result = wirecore.text(block, "type") == "tool_result"
+    for (const inner of result ? jsonvalue.listOf(wirecore.at(block, "content")) : [block]) {
+      const source = wirecore.at(inner, "source")
+      if (wirecore.text(inner, "type") == "image" && wirecore.text(source, "type") == "base64") {
+        held.push({ call: wirecore.text(block, "tool_use_id"), data: wirecore.text(source, "data") })
+      }
+    }
+  }
+  return held
+}
+
+function photoId(message: string, at: int): string {
+  return `${message}.${at}`
+}
+
+function bytesOf(data: string): string | null {
+  const decoded = wirebase64.decode(data)
+  return decoded == null ? null : String.fromCharCode(...decoded)
+}
+
+function sizeIn(bytes: string): Size | null {
+  const header = imageProcessorJs.imageDimensionsFromHeader(bytes)
+  if (header == null || header.format == "bmp" || header.width < 1 || header.height < 1) {
+    return null
+  }
+  return { width: header.width, height: header.height, turned: jpegTurn.onItsSide(jpegTurn.of(bytes)), clear: pictureFit.mayBeClear(bytes, header.format) }
+}
+
+function sizeOf(data: string): Size | null {
+  const head = bytesOf(data.slice(0, HEAD_CHARS))
+  const size = head == null ? null : sizeIn(head)
+  if (size != null || data.length <= HEAD_CHARS) {
+    return size
+  }
+  const whole = bytesOf(data)
+  return whole == null ? null : sizeIn(whole)
+}
+
+function sameShape(one: Size, other: Size): bool {
+  const across = one.width * other.height
+  return Math.abs(across - other.width * one.height) <= across / 50 + max(one.width, one.height)
+}
+
+function originalAt(path: string, bytes: int | null, kept: Size): Original | null uses files {
+  const info = files.stat(path) catch {
+    return null
+  }
+  if (info.kind != "file" || info.size > ORIGINAL_MOST_BYTES || (bytes != null && info.size != bytes)) {
+    return null
+  }
+  const head = files.part(path, 0, min(HEAD_BYTES, info.size)) catch {
+    return null
+  }
+  const size = sizeIn(head)
+  return size != null && sameShape(size, kept) ? { path, bytes: info.size, width: size.width, height: size.height, turned: size.turned } : null
+}
+
+function originalOf(result: Result, call: string, kept: Size): Original | null uses files, shell {
+  const taken = wirecore.text(result.used, "imagePath")
+  if (taken != "") {
+    return originalAt(taken, null, kept)
+  }
+  const input = result.calls.get(call)?.input ?? null
+  const path = wirecore.text(input, "file_path")
+  const bytes = wirecore.at(wirecore.at(result.used, "file"), "originalSize")
+  if (path == "" || wirecore.at(input, "crop") != null || wirecore.text(result.used, "type") != "image" || bytes == null || bytes.kind != "int") {
+    return null
+  }
+  return originalAt(filesPath.expandPath(path, result.cwd), bytes.int, kept)
+}
+
+function nameOf(id: string, kept: Size, original: Original | null): json.Value {
+  const own = original == null ? { width: kept.width, height: kept.height } : { width: original.width, height: original.height }
+  const size = pictureFit.wholeSize(own.width, own.height)
+  const turned = original?.turned ?? kept.turned
+  return { kind: "map", map: { id: jsonvalue.text(id), width: jsonvalue.number(turned ? size.height : size.width), height: jsonvalue.number(turned ? size.width : size.height), clear: { kind: "bool", bool: kept.clear } } }
+}
+
+function namedIn(result: Result): Named[] uses files, shell {
+  const held = heldIn(result.content)
+  let named: Named[] = []
+  for (let at = 0; at < held.length; at += 1) {
+    const { call, data } = held[at]
+    const kept = sizeOf(data)
+    if (kept == null) {
+      continue
+    }
+    const id = hash.sha256Hex(`${result.own}\n${at}`).slice(0, ID_CHARS)
+    const original = held.length == 1 ? originalOf(result, call, kept) : null
+    named.push({ call, id, place: { record: result.record, bytes: result.bytes, at, original }, name: nameOf(id, kept, original) })
+  }
+  return named
+}
+
+function dataAt(kept: Kept): string | null uses files {
+  const stored = chatRecords.recordAt(kept.transcript, kept.place.record, kept.place.bytes)
+  const held = stored == null ? [] : heldIn(chatEntries.contentIn(stored.row))
+  return kept.place.at < held.length ? held[kept.place.at].data : null
+}
+
+function originalBytes(original: Original): string | null uses files {
+  const bytes = files.read(original.path) catch {
+    return null
+  }
+  const size = bytes.length == original.bytes ? sizeIn(bytes) : null
+  return size != null && size.width == original.width && size.height == original.height ? bytes : null
+}
+
+function wholeOf(kept: Kept): string | null uses files {
+  const original = kept.place.original
+  const bytes = original == null ? null : originalBytes(original)
+  if (bytes != null) {
+    return bytes
+  }
+  const data = dataAt(kept)
+  return data == null ? null : bytesOf(data)
+}
+
+function forSmall(kept: Kept): string | null uses files {
+  const original = kept.place.original
+  const upright = original != null && original.turned ? originalBytes(original) : null
+  return upright == null ? dataAt(kept) : wirebase64.encodeText(upright)
+}

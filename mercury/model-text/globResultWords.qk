@@ -2,6 +2,8 @@ const GLOB_TRUNCATED: resultText.Pair = { today: "(Results are truncated to a sa
 
 const IGNORED_PATHS_LINE: resultText.Pair = { today: "· {count} {unit} under ignore rules not listed", text: "· Ignore rules exclude {count} {unit} from this list." }
 
+const NOT_LISTED: resultText.Pair = { today: "· not listed: {parts}", text: "· Not listed: {parts}. To list one, give it as \`path\`." }
+
 const DIRECTORY_DOES_NOT_EXIST: resultText.Pair = { today: "Directory does not exist: {path}. Note: your current working directory is {cwd}.", text: "Directory not found: {path}. Current working directory: {cwd}." }
 
 const NOT_DIRECTORY: resultText.Pair = { today: "Path is not a directory: {path}", text: "Not a directory: {path}" }

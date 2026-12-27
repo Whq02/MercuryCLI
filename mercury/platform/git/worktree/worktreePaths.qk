@@ -14,7 +14,7 @@ function rootContainsCwd(root: string, cleanCwd: string): bool uses files {
   if (cleanRoot.endsWith("/") || cleanRoot.endsWith("\\")) {
     return cleanCwd.startsWith(cleanRoot)
   }
-  const sep = gitRoot.style() == "windows" ? "\\" : "/"
+  const sep = filesPath.style() == "windows" ? "\\" : "/"
   return cleanCwd.startsWith(cleanRoot + sep) || cleanCwd.startsWith(cleanRoot + "/") || cleanCwd.startsWith(cleanRoot + "\\")
 }
 
@@ -34,7 +34,7 @@ function listedPaths(stdout: string): string[] {
 }
 
 function getWorktreePaths(cwd: string): string[] uses files, shell {
-  const result = worktreeGit.runGitProgram([gitExe.gitExe(), "worktree", "list", "--porcelain"], cwd, worktreeGit.RUN_TIMEOUT_MS)
+  const result = worktreeGit.runGitProgram(spawnArgs.ownGit(["worktree", "list", "--porcelain"], cwd), cwd, worktreeGit.RUN_TIMEOUT_MS)
   if (result.code != 0 || result.stdout == "") {
     return []
   }

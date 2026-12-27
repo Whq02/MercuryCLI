@@ -1,16 +1,28 @@
-let trustAccepted = false
+const ANSWER = "hasTrustDialogAccepted"
+const REFUSED = "hasTrustDialogRefused"
+const SETTLED = "hasSettledOlderTrust"
+const HOME_ANSWER = "hasHomeTrustDialogAccepted"
+const KNOWN = "projectsBeforeSettling"
 
-door function trustAcceptedSoFar(): bool {
-  return trustAccepted
+type Answer = "yes" | "no" | "none"
+
+let trustedGround = ""
+let answered = false
+
+door function groundTrusted(): string {
+  return trustedGround
 }
 
-door function noteTrustAccepted() {
-  trustAccepted = true
+door function noteGroundTrusted(folder: string) {
+  trustedGround = folder
 }
 
-function isHomeDirectory(dir: string): bool uses files, shell {
-  const style = filesPath.style()
-  return configProjectConfig.normalizePathForConfigKey(paths.normalize(style, dir)) == configProjectConfig.normalizePathForConfigKey(filesPath.homedir())
+door function answeredHere(): bool {
+  return answered
+}
+
+door function noteAnswered() {
+  answered = true
 }
 
 function ancestorKeys(start: string): string[] uses files {
@@ -27,87 +39,209 @@ function ancestorKeys(start: string): string[] uses files {
   return out
 }
 
-function grantedUnder(config: Map<string, json.Value>, keys: string[]): bool {
+function recordAt(config: Map<string, json.Value>, key: string): json.Value {
   const projects = config.get("projects")
-  if (projects == null || projects.kind != "map") {
-    return false
-  }
-  for (const key of keys) {
-    const accepted = wirecore.at(projects.map.get(key), "hasTrustDialogAccepted")
-    if (accepted == null || accepted.kind != "bool" || !accepted.bool) {
-      continue
-    }
-    return true
-  }
-  return false
+  return projects != null && projects.kind == "map" ? projects.map.get(key) ?? null : null
+}
+
+function settled(config: Map<string, json.Value>): bool {
+  return wirecore.boolOrNull({ kind: "map", map: config }, SETTLED) == true
 }
 
 function homeAccepted(config: Map<string, json.Value>): bool {
-  const accepted = config.get("hasHomeTrustDialogAccepted")
-  return accepted != null && accepted.kind == "bool" && accepted.bool
+  return wirecore.boolOrNull({ kind: "map", map: config }, HOME_ANSWER) == true
 }
 
-function trustDialogAnswer(): bool uses files, shell {
-  if (processState.getSessionTrustAccepted()) {
-    return true
-  }
-  const config = globalConfig.getGlobalConfigRaw()
-  const cwd = filesCwd.getCwd("")
-  if (isHomeDirectory(cwd) && homeAccepted(config)) {
-    return true
-  }
-  if (grantedUnder(config, [configProjectConfig.getProjectPathForConfig()]) || grantedUnder(config, ancestorKeys(cwd))) {
-    return true
-  }
-  const named = filesCwd.shellSpelling()
-  return named != "" && grantedUnder(config, ancestorKeys(named))
+function ownAnswer(config: Map<string, json.Value>, key: string): Answer {
+  const record = recordAt(config, key)
+  return wirecore.boolOrNull(record, ANSWER) == true ? "yes" : wirecore.boolOrNull(record, REFUSED) == true ? "no" : "none"
 }
 
-function checkHasTrustDialogAccepted(): bool uses files, shell {
-  if (trustAcceptedSoFar()) {
-    return true
-  }
-  const answer = trustDialogAnswer()
-  if (answer) {
-    noteTrustAccepted()
-  }
-  return answer
+function projectRoot(folder: string): string | null uses files, shell {
+  const root = gitRoot.findGitRoot(folder)
+  return root == null || projectBoundary.nonProjectRootKindOf(root) != null ? null : root
 }
 
-function untrustedWorkspaceHeadless(): bool uses files, shell {
-  return processState.getIsNonInteractiveSession() && !checkHasTrustDialogAccepted()
+function wholeRepository(root: string): string uses files, shell {
+  const whole = git.findCanonicalGitRoot(root)
+  return whole == null || projectBoundary.nonProjectRootKindOf(whole) != null ? root : whole
+}
+
+function foldersWithYes(config: json.Value): string[] uses files, shell {
+  const projects = wirecore.at(config, "projects")
+  let found: string[] = []
+  if (projects != null && projects.kind == "map") {
+    for (const [key, record] of projects.map) {
+      if (wirecore.boolOrNull(record, ANSWER) == true) found.push(paths.normalize(filesPath.style(), key))
+    }
+  }
+  return wirecore.boolOrNull(config, HOME_ANSWER) == true ? found.concat([projectBoundary.homeDirectory()]) : found
+}
+
+function answerAbove(config: Map<string, json.Value>, folder: string): Answer uses files {
+  for (const key of ancestorKeys(folder)) {
+    const own = ownAnswer(config, key)
+    if (own != "none") {
+      return own
+    }
+  }
+  return "none"
+}
+
+function standing(config: Map<string, json.Value>, folder: string): Answer uses files, shell {
+  const here = answerAbove(config, folder)
+  const root = here == "none" ? projectRoot(folder) : null
+  return root == null ? here : answerAbove(config, wholeRepository(root))
 }
 
 function isPathTrusted(dir: string): bool uses files, shell {
   const config = globalConfig.getGlobalConfigRaw()
-  const resolved = paths.normalize(filesPath.style(), dir)
-  if (isHomeDirectory(resolved) && homeAccepted(config)) {
-    return true
-  }
-  return grantedUnder(config, ancestorKeys(resolved))
+  const folder = paths.normalize(filesPath.style(), dir)
+  return homeAccepted(config) && projectBoundary.isHomeDirectory(folder) || standing(config, folder) == "yes"
 }
 
-function setPathTrusted(dir: string): string uses files, shell, clock {
-  const key = configProjectConfig.normalizePathForConfigKey(paths.normalize(filesPath.style(), dir))
-  if (isHomeDirectory(dir)) {
-    processState.setSessionTrustAccepted(true)
-    return globalConfig.updateGlobalConfig(config => {
-      if (homeAccepted(config)) {
-        return config
-      }
-      let next = config
-      next.set("hasHomeTrustDialogAccepted", true)
-      return next
-    })
+function onlyFromAbove(dir: string): bool uses files, shell {
+  const config = globalConfig.getGlobalConfigRaw()
+  const folder = paths.normalize(filesPath.style(), dir)
+  const root = configProjectConfig.normalizePathForConfigKey(projectRoot(folder) ?? folder)
+  if (homeAccepted(config) && projectBoundary.isHomeDirectory(folder) || ownAnswer(config, configProjectConfig.normalizePathForConfigKey(wholeProject(folder))) == "yes") {
+    return false
   }
-  return globalConfig.updateGlobalConfig(config => {
-    if (grantedUnder(config, [key])) {
-      return config
+  for (const key of ancestorKeys(folder)) {
+    if (ownAnswer(config, key) == "yes") {
+      return false
     }
-    let record = configProjectConfig.recordOf(config, key)
-    record.set("hasTrustDialogAccepted", true)
-    return configProjectConfig.withRecordReplaced(config, key, record)
+    if (key == root) {
+      return true
+    }
+  }
+  return true
+}
+
+function hasYes(folder: string): bool uses files, shell {
+  const yes = isPathTrusted(folder) catch {
+    return false
+  }
+  return yes
+}
+
+function checkHasTrustDialogAccepted(): bool uses files, shell {
+  const ground = filesCwd.getCwd("")
+  if (groundTrusted() == ground) {
+    return true
+  }
+  const trusted = isPathTrusted(ground)
+  if (trusted) {
+    noteGroundTrusted(ground)
+  }
+  return trusted
+}
+
+function projectHeld(): bool uses files, shell {
+  return !checkHasTrustDialogAccepted()
+}
+
+function untrustedWorkspaceHeadless(): bool uses files, shell {
+  return processState.getIsNonInteractiveSession() && projectHeld()
+}
+
+function wholeProject(dir: string): string uses files, shell {
+  const folder = paths.normalize(filesPath.style(), dir)
+  const root = projectRoot(folder)
+  return root == null ? folder : wholeRepository(root)
+}
+
+function withField(config: Map<string, json.Value>, key: string, field: string): Map<string, json.Value> {
+  let record = configProjectConfig.recordOf(config, key)
+  record.set(field, true)
+  return configProjectConfig.withRecordReplaced(config, key, record)
+}
+
+function anyYes(config: Map<string, json.Value>): bool {
+  const projects = config.get("projects")
+  return projects != null && projects.kind == "map" && projects.map.values().some(record => wirecore.boolOrNull(record, ANSWER) == true)
+}
+
+function trustFolder(dir: string): string uses files, shell, clock {
+  const folder = paths.normalize(filesPath.style(), dir)
+  const home = projectBoundary.isHomeDirectory(folder)
+  const key = configProjectConfig.normalizePathForConfigKey(folder)
+  return globalConfig.updateGlobalConfig(config => {
+    let next = config
+    if (!anyYes(config)) {
+      next.set(SETTLED, true)
+    }
+    if (home) {
+      next.set(HOME_ANSWER, true)
+      return next
+    }
+    return withField(next, key, ANSWER)
   })
+}
+
+function trustGround() uses files, shell, clock {
+  const ground = filesCwd.getCwd("")
+  trustFolder(wholeProject(ground))
+  noteAnswered()
+  noteGroundTrusted(ground)
+}
+
+function knownKeys(config: Map<string, json.Value>): string[] uses files, shell {
+  const projects = config.get("projects")
+  let found = projects != null && projects.kind == "map" ? Object.keys(projects.map) : []
+  for (const folder of projectStoreIdentity.foldersWithChats(transcriptsPaths.getProjectsDir() ?? "")) {
+    if (!found.includes(configProjectConfig.normalizePathForConfigKey(folder))) {
+      found.push(configProjectConfig.normalizePathForConfigKey(folder))
+    }
+  }
+  return found.filter(key => ownAnswer(config, key) != "yes")
+}
+
+function knownBefore(dir: string): bool uses files, shell {
+  const key = configProjectConfig.normalizePathForConfigKey(paths.normalize(filesPath.style(), dir))
+  return wirecore.list({ kind: "map", map: globalConfig.getGlobalConfigRaw() }, KNOWN).some(had => had != null && had.kind == "string" && (had.string == key || had.string.startsWith(`${key}/`)))
+}
+
+function settledNow(config: Map<string, json.Value>, known: string[]): Map<string, json.Value> {
+  let next = config
+  next.set(SETTLED, true)
+  if (known.length > 0) {
+    next.set(KNOWN, { kind: "list", list: known.map(jsonvalue.text) })
+  }
+  return next
+}
+
+function sameFolderAnswered(config: Map<string, json.Value>): string uses files, shell {
+  const named = filesCwd.shellSpelling()
+  if (named == "") {
+    return ""
+  }
+  for (const key of ancestorKeys(named)) {
+    if (ownAnswer(config, key) != "yes") {
+      continue
+    }
+    const folder = files.realpath(key) catch {
+      return ""
+    }
+    const real = configProjectConfig.normalizePathForConfigKey(folder)
+    return real != key && ownAnswer(config, real) == "none" && ancestorKeys(filesCwd.getCwd("")).includes(real) ? real : ""
+  }
+  return ""
+}
+
+function settleAnswers() uses files, shell, clock, random, screen {
+  const config = globalConfig.getGlobalConfigRaw()
+  const older = !settled(config) && anyYes(config)
+  const same = sameFolderAnswered(config)
+  if (!older && same == "") {
+    return
+  }
+  const known = older ? knownKeys(config) : []
+  globalConfig.updateGlobalConfig(now => {
+    const next = older && !settled(now) ? settledNow(now, known) : now
+    return same == "" ? next : withField(next, same, ANSWER)
+  })
+  settings.resetSettingsCache()
 }
 
 function recordPermissionPosture(bypassArmed: bool, envArmed: bool, flagArmed: bool, dialogSuppressed: bool, now: int) uses files, shell, clock {

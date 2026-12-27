@@ -61,7 +61,7 @@ function memoryFrontPage(): healthReport.CheckResult uses files, shell {
 }
 
 function memoryVerbsRow(): healthReport.CheckResult uses files, shell, clock {
-  if (!memoryVerbs.memoryVerbsEnabled()) {
+  if (!mnemePaths.isMnemeEnabled()) {
     return { status: "off", evidence: `Retain/Recall/Reflect/Correct absent \u{2014} ${memoryVerbs.memoryVerbsWhyNot() ?? "unknown"}` }
   }
   const status = mnemeMaintenance.mnemeStatus()
@@ -80,7 +80,7 @@ function semanticEmbedder(): healthReport.CheckResult uses files, shell {
 
 function contextResume(): healthReport.CheckResult uses files, shell, secrets {
   const model = focusedConnector.focusedSessionModelFacts()?.effective ?? engineModel.getEngineModel()
-  const usage = contextUsageLive.getLiveContextUsage(chat.history(), model)
+  const usage = contextUsageLive.getLiveContextUsage(chat.history(), model, chatBook.before(chat.book()).fill)
   const arms = [
     autoFoldWindow.foldSettingsText(autoFoldWindow.seated(model)),
     `keep-tail ${verbatimTail.isMercuryFoldKeepTailEnabled() ? "on" : "off"}`,

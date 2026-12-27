@@ -2,37 +2,35 @@ type DeferralWireVerdict = { form: string, why: string }
 
 const DEFERRAL_WIRE_CAPABILITY: Map<string, string> = {
   anthropic: "gateway-evidence",
-  openai: "text",
-  zai: "text",
+  openai: "text-door",
+  zai: "text-door",
   moonshot: "text-append",
   deepseek: "text-append",
-  xai: "text",
-  meta: "text",
-  "openai-compat": "text",
+  xai: "text-door",
+  meta: "text-door",
+  "openai-compat": "text-door",
   openrouter: "openrouter-native",
-  gemini: "text",
-  huggingface: "text",
+  gemini: "text-door",
+  huggingface: "text-door",
   local: "text-append",
-  mistral: "text",
-  nous: "text",
-  zen: "text",
-  minimax: "text",
-  together: "text",
-  cohere: "text",
-  groq: "text",
-  melious: "text",
-  orcarouter: "text",
-  cerebras: "text",
-  fireworks: "text",
-  qwen: "text",
-  devin: "text",
-  bedrock: "text",
+  mistral: "text-door",
+  nous: "text-door",
+  zen: "text-door",
+  minimax: "text-door",
+  together: "text-door",
+  cohere: "text-door",
+  groq: "text-door",
+  melious: "text-door",
+  orcarouter: "text-door",
+  cerebras: "text-door",
+  fireworks: "text-door",
+  qwen: "text-door",
+  devin: "text-door",
+  bedrock: "text-door",
 }
 
 function gatewayHost(): string | null uses shell {
-  const base = shell.env("ANTHROPIC_BASE_URL") catch {
-    return null
-  }
+  const base = shell.env("ANTHROPIC_BASE_URL")
   if (base == null || base == "") {
     const local = providers.localAnthropicGateway()
     return local == "" ? null : local
@@ -62,7 +60,7 @@ function homeLaneWireForm(): DeferralWireVerdict uses files, shell, clock {
   return { form: "text", why: "gateway-unprobed" }
 }
 
-function deferralWireFormFor(model: string): DeferralWireVerdict uses files, shell, clock {
+function deferralWireFormFor(model: string, history?: dialog.Turn[]): DeferralWireVerdict uses files, shell, clock {
   if (model.trim() == "") {
     return { form: "text", why: "no-route" }
   }
@@ -70,12 +68,15 @@ function deferralWireFormFor(model: string): DeferralWireVerdict uses files, she
   if (family == "") {
     return homeLaneWireForm()
   }
-  const capability = DEFERRAL_WIRE_CAPABILITY.get(family) ?? "text"
+  const capability = DEFERRAL_WIRE_CAPABILITY.get(family) ?? "text-door"
   if (capability == "gateway-evidence") {
     return homeLaneWireForm()
   }
   if (family == "meta" && metaPins.isMetaChatModelId(route.bare(family, model))) {
     return { form: "meta-native", why: "first-party-contract" }
+  }
+  if (family == "openai" && openaiCatalogue.resolveOpenaiAccount()?.direct == true) {
+    return { form: "text-append", why: "sign-in-without-tool-search" }
   }
   if (family == "openai") {
     const name = route.bare(family, model)
@@ -87,14 +88,25 @@ function deferralWireFormFor(model: string): DeferralWireVerdict uses files, she
       return { form: "openai-native", why: "first-party-contract" }
     }
   }
-  const geminiBase = (shell.env("MERCURY_GEMINI_API_BASE") ?? "").trim()
-  if (family == "gemini" && route.pick(model)?.wire == "interactions" && (geminiBase == "" || geminiBase == "https://generativelanguage.googleapis.com/v1beta")) {
-    return { form: "gemini-native", why: "first-party-contract" }
+  if (family == "gemini") {
+    const slot = accountSlots.activeSlot("gemini")
+    const kind = slot?.id == "gemini:plan" ? "plan" : slot?.id == "gemini:ai-plan" ? "ai-plan" : slot?.kind ?? ""
+    const target = route.pick(model)
+    if (target != null && geminiCallModel.usesInteractions(target.model, kind, geminiAccounts.geminiApiBase(), history ?? [])) {
+      return { form: "gemini-native", why: "first-party-contract" }
+    }
   }
   if (capability == "text-append" && !textAppendAccepted(family, model)) {
-    return { form: family == "local" ? "text-door" : "text", why: "model-without-dynamic-tools" }
+    return { form: family == "local" && localPromptProfile.localSmall(model) ? "text" : "text-door", why: "model-without-dynamic-tools" }
+  }
+  if (family == "zen" && zenCatalogue.zenWholeClaude(route.bare(family, model)) && !messagesDoor.refuses(family)) {
+    return { form: "block", why: "provider-list" }
   }
   if (family == "openai-compat") {
+    const listed = compatCatalogue.displayedModel(model.startsWith(idSpaces.COMPAT_MODEL_PREFIX) ? model.slice(idSpaces.COMPAT_MODEL_PREFIX.length) : model).capabilities
+    if (listed?.dialect == "messages" && listed?.takes != null) {
+      return { form: "block", why: "provider-page" }
+    }
     const engine = compatEngineOf(model)
     if (engine?.dialect == "llamacpp") {
       return { form: "text-door", why: "model-without-dynamic-tools" }
@@ -120,7 +132,7 @@ function compatEngineOf(model: string): CompatEngine | null uses files, shell {
   }
   const name = compatAccounts.compatModelNames(model)?.name
   const host = name == null ? null : keyHost.keyHosts().find(entry => entry.id == name)
-  return host == null ? null : { hostPodId: null, dialect: host.dialect ?? null }
+  return host == null ? null : { hostPodId: null, dialect: host.dialect }
 }
 
 function textAppendAccepted(family: string, model: string): bool uses shell {
@@ -132,13 +144,9 @@ function textAppendAccepted(family: string, model: string): bool uses shell {
   }
   if (family == "moonshot") {
     const id = model.trim().toLowerCase()
-    return moonshotCatalogue.moonshotListedModel(id)?.supportsDynamicTools ?? kimiPins.KIMI_DYNAMIC_TOOL_MODELS.includes(id)
+    return moonshotCatalogue.moonshotListedModel(id)?.supportsDynamicTools ?? (kimiPins.isKimiK3(id) || id == "kimi-for-coding")
   }
   return true
-}
-
-function toolReferenceWireAccepted(): bool uses files, shell, clock {
-  return homeLaneWireForm().form == "block"
 }
 
 function deferralSearchIsServerSide(form: string): bool {
@@ -157,7 +165,7 @@ function supportsToolDeferral(model: string, form: string): bool uses shell {
     return false
   }
   const family = routeLaw.declaredRouteOf(model)
-  return (family != null && family != "anthropic") || !thinkingPolicy.thinkingCarryRides()
+  return (family != null && family != "anthropic") || !providers.isFirstPartyAnthropicBaseUrl()
 }
 
 ring(256) let refusedSearch: string[] = []
@@ -168,6 +176,13 @@ door function searchRefused(model: string): bool {
 
 door function noteUnsupported(name: string) {
   if (!refusedSearch.includes(name)) refusedSearch.push(name)
+}
+
+function definitionsWanted(target: route.Target, request: dialog.Request, fault: dialog.Fault): bool uses files, shell, clock, random, screen {
+  const words = (fault.wire ?? fault.said ?? fault.message).toLowerCase()
+  if (!refusedTools.REFUSED_STATUSES.includes(fault.status ?? 0) || !words.includes("tools") || !request.tools.some(t => t.deferred == true) || deferralWireFormFor(request.model).form != "openai-native" || !responses.askWhole(target.model)) return false
+  debugLog.logForDebugging(`Responses refused a tool that waits for its search, by its name alone, for ${target.model} (HTTP ${fault.status ?? 0}). Retrying with each definition whole. ${fault.message}`, "debug")
+  return true
 }
 
 sealed type SearchRetry = { request: dialog.Request, status: int, reason: "namespace" | "unsupported" }
@@ -186,9 +201,10 @@ function retryWithoutSearch(request: dialog.Request, fault: dialog.Fault): Searc
 }
 
 function formForRequest(request: dialog.Request, model: string): DeferralWireVerdict uses files, shell, clock {
-  const wire = deferralWireFormFor(model)
+  const wire = deferralWireFormFor(model, request.history)
+  if (request.direct == true) return { form: "text-append", why: "sign-in-without-tool-search" }
   if (wire.form == "meta-native" && request.tools.some(tool => tool.name == namesToolSearch.TOOL_SEARCH_TOOL_NAME)) {
-    return { form: "text", why: "client-tool-search" }
+    return { form: "text-door", why: "client-tool-search" }
   }
   if (request.deferral == "text-late" && wire.form == "openai-native") return { form: "text-late", why: "tool-search-refused" }
   return wire

@@ -9,9 +9,14 @@ const CANCELLED: clip.VoiceClipAnswer = { kind: "refused", refused: "cancelled",
 let running: Running | null = null
 let serials = 0
 let cancelled: string[] = []
+cache(16) let answered: Map<string, clip.VoiceClipAnswer> = new Map()
 
 function named(device: string, op: string): string {
   return `${device}\n${op}`
+}
+
+function recording(device: string, op: string, digest: string): string {
+  return `${named(device, op)}\n${digest}`
 }
 
 function digestOf(audio: json.Value): string {
@@ -83,12 +88,12 @@ door function finished(serial: int): Running | null {
   return r
 }
 
-door function released(from: int) {
-  const r = running
-  if (r == null || r.from != from) {
-    return
-  }
-  running = null
+door function keepAnswer(key: string, said: clip.VoiceClipAnswer) {
+  answered.set(key, said)
+}
+
+door function answeredBefore(key: string): clip.VoiceClipAnswer | null {
+  return answered.get(key)
 }
 
 door function noteCancelled(key: string) {
@@ -105,9 +110,13 @@ door function wasCancelled(key: string): bool {
 function transcribing(taken: Running, audio: clip.VoiceClip): int uses files, shell, clock {
   const said = clip.transcribeClip(audio, () => stopAsked(taken.serial))
   const settled = finished(taken.serial)
-  if (settled != null) {
-    answer(settled.from, settled.op, settled.stopped ? CANCELLED : said)
+  if (settled == null) {
+    return 0
   }
+  if (!settled.stopped) {
+    keepAnswer(recording(settled.device, settled.op, settled.clip), said)
+  }
+  answer(settled.from, settled.op, settled.stopped ? CANCELLED : said)
   return 0
 }
 
@@ -122,9 +131,15 @@ function transcribe(from: machine.Conn, got: json.Value) uses files, shell, cloc
     return
   }
   const audio = wirecore.at(got, "audio")
+  const digest = digestOf(audio)
+  const before = answeredBefore(recording(from.device, op, digest))
+  if (before != null) {
+    answer(from.id, op, before)
+    return
+  }
   const now = standing()
   if (now != null) {
-    if (now.device != from.device || now.op != op || now.clip != digestOf(audio)) {
+    if (now.device != from.device || now.op != op || now.clip != digest) {
       answer(from.id, op, { kind: "refused", refused: "busy", words: BUSY })
       return
     }
@@ -141,7 +156,7 @@ function transcribe(from: machine.Conn, got: json.Value) uses files, shell, cloc
     answer(from.id, op, { kind: "refused", refused: "unsupported", words: clip.FORMAT_WORDS })
     return
   }
-  const taken = begin(from.device, op, digestOf(audio), from.id)
+  const taken = begin(from.device, op, digest, from.id)
   spawnTranscribing(taken, { mediaType: wirecore.text(audio, "media_type"), bytes: String.fromCharCode(...bytes) })
 }
 
@@ -166,10 +181,6 @@ function heard(from: machine.Conn, kind: string, got: json.Value): bool uses fil
     return true
   }
   return false
-}
-
-function left(id: int) {
-  released(id)
 }
 
 function end() {

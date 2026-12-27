@@ -1,6 +1,6 @@
 failure StrictViolation { why: string }
 
-type StrictToolSchemaForm = { strict: bool, schema: json.Value, relaxed: string[], reason: string }
+type StrictToolSchemaForm = { strict: bool, schema: json.Value, reason: string }
 
 type Budget = { properties: int, enumValues: int, chars: int }
 
@@ -282,7 +282,7 @@ function convert(raw: json.Value, path: string, depth: int, mut budget: Budget, 
 
 function toOpenaiStrictToolSchema(schema: json.Value): StrictToolSchemaForm {
   if (schema == null || schema.kind != "map") {
-    return { strict: false, schema: null, relaxed: [], reason: "G2 the root is not a schema object" }
+    return { strict: false, schema: null, reason: "G2 the root is not a schema object" }
   }
   let relaxed: string[] = []
   let budget: Budget = { properties: 0, enumValues: 0, chars: 0 }
@@ -290,15 +290,15 @@ function toOpenaiStrictToolSchema(schema: json.Value): StrictToolSchemaForm {
     const converted = convert(schema, "", 0, budget, relaxed)
     const union = converted.get("anyOf")
     if (union != null && union.kind == "list") {
-      return { strict: false, schema: null, relaxed: [], reason: violation("G2", "the root must be one object, not a union", "") }
+      return { strict: false, schema: null, reason: violation("G2", "the root must be one object, not a union", "") }
     }
     const kind = converted.get("type")
     const properties = converted.get("properties")
     if (kind == null || kind.kind != "string" || kind.string != "object" || properties == null || properties.kind != "map") {
-      return { strict: false, schema: null, relaxed: [], reason: violation("G2", "the root must be an object with properties", "") }
+      return { strict: false, schema: null, reason: violation("G2", "the root must be an object with properties", "") }
     }
-    return { strict: true, schema: { kind: "map", map: converted }, relaxed, reason: "" }
+    return { strict: true, schema: { kind: "map", map: converted }, reason: "" }
   } catch (e: StrictViolation) {
-    return { strict: false, schema: null, relaxed: [], reason: e.why }
+    return { strict: false, schema: null, reason: e.why }
   }
 }

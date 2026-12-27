@@ -1,5 +1,3 @@
-const DEFAULT_RULE_CHAR = "\u{2500}"
-
 function rule(text: string, ink: int | null): string {
   return ink == null ? style.paint(text, { ...style.plain(), dim: true }) : color.paint(text, ink)
 }

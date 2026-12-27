@@ -34,16 +34,8 @@ function weightManifest(recipe: recipes.HostRecipe): recipes.HostWeightManifest 
   return row
 }
 
-function manifestBytes(manifest: recipes.HostWeightManifest): int {
-  let total = 0
-  for (const file of manifest.files) {
-    total += file.size
-  }
-  return total
-}
-
 function weightCheckScript(manifest: recipes.HostWeightManifest, directory: string, fetch: bool, options: WeightScriptOptions): string {
-  const totalBytes: float = manifestBytes(manifest)
+  const totalBytes: float = bankManifest.manifestBytes(manifest)
   const totalGb = totalBytes / 1000000000.0
   return `import hashlib, json, pathlib, os, random, threading, time
 m = json.loads(${json.stringify(json.stringify(manifest))})
@@ -180,7 +172,7 @@ print('MERCURY_WEIGHTS ' + json.dumps({'sha256': verified[0], 'sampleManifestSha
 `
 }
 
-function terminateVerified(api: hostVendors.HostVendor, id: string, readOnly: hostRetry.HostReadOnly, label: string) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+function terminateVerified(api: hostVendors.HostVendor, id: string, readOnly: hostRetry.HostReadOnly, label: string) uses files, shell, clock, network, random, screen, secrets fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
   try {
     hostVendors.terminate(api, id, readOnly)
   } catch (e: hostHttp.HostVendorHttpError) {
@@ -211,7 +203,7 @@ function checkFailed(record: hostStore.HostRecord, recipe: recipes.HostRecipe, v
   if (!downloading && current.state == "kept") {
     return { message }
   }
-  const stop: download.DownloadFailure = downloading ? download.downloadFailure(message, recipe) : { words: `Weights check did not finish: ${message.split("\n")[0].slice(0, 240)}`, bytes: null }
+  const stop: download.DownloadFailure = downloading ? download.downloadFailure(message, recipe) : { words: `Weights check did not finish: ${utf8.slice(message.split("\n")[0], 0, 240)}`, bytes: null }
   const partial = stop.bytes
   const failed: hostVolumes.KeptVolume = { ...current, state: "failed", verifiedSums: null, preparingPod: record.id, partialBytes: partial == null ? null : Math.round(partial), error: stop.words }
   hostVolumes.writeKeptVolume(failed) catch {
@@ -228,7 +220,7 @@ function checkWeights(record: hostStore.HostRecord, recipe: recipes.HostRecipe, 
   const setup = "if ! command -v python3 >/dev/null; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv; fi; "
   let downloading = false
   let output = ""
-  const checked = catch hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), `${setup}python3 -c ${boxExecution.shQuote(weightCheckScript(manifest, directory, false, { fully: record.verifyWeightsFully, sampleManifestSha256: volume.verifiedSums?.sampleManifestSha256, progressPath }))}`], download.keptRunMs(recipe), null)
+  const checked = catch hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), `${setup}python3 -c ${shellQuoting.posixSingleQuote(weightCheckScript(manifest, directory, false, { fully: record.verifyWeightsFully, sampleManifestSha256: volume.verifiedSums?.sampleManifestSha256, progressPath }))}`], download.keptRunMs(recipe), null)
   if (checked.ok) {
     output = checked.value
   } else {
@@ -238,8 +230,8 @@ function checkWeights(record: hostStore.HostRecord, recipe: recipes.HostRecipe, 
     downloading = true
     mark("downloading weights to kept disk")
     hostVolumes.writeKeptVolume({ ...volume, state: "preparing", verifiedSums: null, error: null, partialBytes: null, preparingPod: record.id })
-    const install = `set -e; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv; python3 -m venv /workspace/mercury-weights-hf; /workspace/mercury-weights-hf/bin/pip install ${hfCli.HF_HUB_PIP_SPECS.map(boxExecution.shQuote).join(" ")}; `
-    const fetched = catch hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), `${install}/workspace/mercury-weights-hf/bin/python -c ${boxExecution.shQuote(weightCheckScript(manifest, directory, true, { progressPath, deadlineSeconds: download.keptDownloadMinutes(recipe) * 60 }))}`], download.keptRunMs(recipe), null)
+    const install = `set -e; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv; python3 -m venv /workspace/mercury-weights-hf; /workspace/mercury-weights-hf/bin/pip install ${hfCli.HF_HUB_PIP_SPECS.map(shellQuoting.posixSingleQuote).join(" ")}; `
+    const fetched = catch hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), `${install}/workspace/mercury-weights-hf/bin/python -c ${shellQuoting.posixSingleQuote(weightCheckScript(manifest, directory, true, { progressPath, deadlineSeconds: download.keptDownloadMinutes(recipe) * 60 }))}`], download.keptRunMs(recipe), null)
     if (!fetched.ok) {
       fail checkFailed(record, recipe, volume, true, fetched.failure.message)
     }
@@ -252,7 +244,7 @@ function checkWeights(record: hostStore.HostRecord, recipe: recipes.HostRecipe, 
   const verified: WeightReceipt | null = json.parse<WeightReceipt>(line.slice(WEIGHTS_MARK.length)) catch {
     null
   }
-  if (verified == null || !regex.test(SHA_HEX, verified.sha256) || !regex.test(SHA_HEX, verified.sampleManifestSha256) || !(verified.check == "sampled" || verified.check == "full") || verified.files != manifest.files.length || verified.bytes != manifestBytes(manifest)) {
+  if (verified == null || !regex.test(SHA_HEX, verified.sha256) || !regex.test(SHA_HEX, verified.sampleManifestSha256) || !(verified.check == "sampled" || verified.check == "full") || verified.files != manifest.files.length || verified.bytes != bankManifest.manifestBytes(manifest)) {
     fail checkFailed(record, recipe, volume, downloading, "The weight receipt does not match the pinned manifest.")
   }
   const check: "sampled" | "full" = verified.check == "sampled" ? "sampled" : "full"

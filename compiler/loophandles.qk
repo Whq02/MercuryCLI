@@ -1,7 +1,7 @@
 const CLOSED = -1
 const EXIT = -2
 
-type Resource = { open: int, root: int, field: string, release: string, stack: int[] }
+type Resource = { open: int, root: int, field: string, release: string, stack: int[], job?: jobresults.Owner }
 type Path = { stop: int, again: int, faults: Map<string, int> }
 
 function check(t: schema.Tree, mut b: schema.Table) {
@@ -98,6 +98,14 @@ function suffix(t: schema.Tree, b: schema.Table, parents: int[], start: int, fir
       for (let k = kids.length - 1; k >= 0 && kids[k] != next; k -= 1) {
         after = through(t, b, h, path, kids[k], after)
       }
+    } else if (h.job != null && kind == tag.RETURN_STMT) {
+      after = jobresults.returned(t, b, h, kids[0]) ? CLOSED : id
+    } else if (h.job != null && (kind == tag.IF_STMT || kind == tag.TERNARY) && next == kids[0]) {
+      const yes = through(t, b, h, path, kids[1], after)
+      after = yes == CLOSED ? through(t, b, h, path, kids[2], after) : yes
+    } else if (h.job != null && (kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF)) {
+      path.stop = after
+      path.again = EXIT
     } else if (kind == tag.SWITCH_STMT) {
       path.stop = after
     } else if (kind == tag.TRY_STMT && next == kids[0]) {
@@ -109,6 +117,7 @@ function suffix(t: schema.Tree, b: schema.Table, parents: int[], start: int, fir
 
 function same(t: schema.Tree, h: Resource, id: int): bool {
   if (id < 0) { return false }
+  if (h.job != null) { return jobresults.same(t, h, id) }
   if (h.open >= 0 && id == h.open) { return true }
   let left = id
   let field = ""
@@ -136,6 +145,7 @@ function gives(t: schema.Tree, h: Resource, id: int): bool {
 }
 
 function consumes(t: schema.Tree, b: schema.Table, h: Resource, id: int): bool {
+  if (h.job != null) { return jobresults.takes(t, b, h, id) }
   const kids = t.nodes[id].kids
   const target = t.nodes[id].target
   if (target == "#" + h.release && kids.length > 1 && same(t, h, kids[1])) { return true }
@@ -146,10 +156,11 @@ function consumes(t: schema.Tree, b: schema.Table, h: Resource, id: int): bool {
   }
   const fn = t.nodes[id].ref
   if (fn < 0 || t.nodes[fn].tag != tag.FN || h.stack.indexOf(fn) >= 0) { return false }
+  if (freshcheck.retained(t, fn)) { return true }
   const params = t.nodes[t.nodes[fn].kids[0]].kids
   for (let i = 1; i < kids.length && i <= params.length; i += 1) {
     if (!same(t, h, kids[i])) { continue }
-    let inner: Resource = { open: -1, root: params[i - 1], field: "", release: h.release, stack: h.stack }
+    let inner: Resource = { open: -1, root: params[i - 1], field: "", release: h.release, stack: h.stack, job: null }
     inner.stack.push(fn)
     const path: Path = { stop: EXIT, again: EXIT, faults: new Map() }
     if (through(t, b, inner, path, t.nodes[fn].kids[3], fn) == CLOSED) { return true }
@@ -217,11 +228,16 @@ function through(t: schema.Tree, b: schema.Table, h: Resource, path: Path, id: i
   if (kind == tag.CONTINUE_STMT) { return path.again == EXIT ? id : path.again }
   if (kind == tag.FAIL_STMT) { return failed(path.faults, needs.failing(t, b, id), id, after) }
   if (kind == tag.RETURN_STMT) {
+    if (h.job != null) { return through(t, b, h, path, kids[0], jobresults.returned(t, b, h, kids[0]) ? CLOSED : id) }
     const exported = h.open >= 0 && h.field != "" && t.nodes[h.root].tag == tag.MUT_PARAM
     const leaves = exported || (h.open >= 0 || kids[0] >= 0 && t.nodes[kids[0]].tag == tag.RECORD_LIT) && gives(t, h, kids[0])
     return through(t, b, h, path, kids[0], leaves ? CLOSED : id)
   }
-  if (kind == tag.ASSIGN && same(t, h, kids[0]) && !same(t, h, kids[1])) { return through(t, b, h, path, kids[1], id) }
+  if (kind == tag.ASSIGN && (h.job == null ? same(t, h, kids[0]) : jobresults.overwritten(t, h, kids[0])) && !same(t, h, kids[1])) { return through(t, b, h, path, kids[1], id) }
+  if (h.job != null && kind == tag.BINARY && (t.nodes[id].text == "&&" || t.nodes[id].text == "||" || t.nodes[id].text == "??")) {
+    const right = through(t, b, h, path, kids[1], after)
+    return through(t, b, h, path, kids[0], right == CLOSED ? after : right)
+  }
   if (kind == tag.IF_STMT || kind == tag.TERNARY) {
     const branch = present(t, h, kids[0])
     let left = branch < 0 ? CLOSED : through(t, b, h, path, kids[1], after)
@@ -244,6 +260,7 @@ function through(t: schema.Tree, b: schema.Table, h: Resource, path: Path, id: i
   }
   if (kind == tag.TRY_STMT) { return through(t, b, h, caught(t, b, h, path, id, after), kids[0], after) }
   if (kind == tag.UNARY && t.nodes[id].text == "spawn") {
+    if (h.job != null) { return consumes(t, b, h, kids[0]) ? CLOSED : after }
     for (const arg of ast.tail(t, kids[0], 1)) {
       if (gives(t, h, arg)) { return CLOSED }
     }

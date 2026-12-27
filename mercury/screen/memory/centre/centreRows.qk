@@ -35,8 +35,10 @@ function buildCentreRows(view: centreRefs.View, query: string, zone: localtime.Z
   const pinSeqs = lib.pins.map(p => p.seq)
   if (view == "overview" && query.trim().length > 0) {
     let rows: centreRefs.CentreRow[] = []
+    const folder = filesCwd.getOriginalCwd()
+    const project = gitRoot.findGitRoot(folder) ?? folder
     for (const dir of lib.dirs) {
-      for (const r of memoryRefs.collectMemoryRefs(query, 12, dir, null, [])) {
+      for (const r of memoryRefs.collectMemoryRefs(query, 12, dir, project, [])) {
         if (rows.length >= 12) {
           break
         }
@@ -58,7 +60,7 @@ function buildCentreRows(view: centreRefs.View, query: string, zone: localtime.Z
     }
     for (let i = 0; i < lib.pending.length; i += 1) {
       const row = lib.pending[i]
-      const label = `${memoryCentreLayout.humanStamp(zone, row.ts)}  recent${itemGap.GAP}${row.text}`
+      const label = `${memoryCentreLayout.humanStamp(zone, row.ts)}  recent${itemGap.GAP}${mnemeBuffer.oneLine(row.text)}`
       if (centreRefs.matches(query, label)) {
         const first: centreRefs.CentreRow = { id: `pending-${i}`, kind: "ref", label, ref: centreRefs.pendingRef(row, i, zone) }
         rows = [first].concat(rows)
@@ -140,7 +142,7 @@ function buildCentreRows(view: centreRefs.View, query: string, zone: localtime.Z
     enabled: st.enabled,
     offStep: memorySwitch.memoryOffStep(),
     entryCount: st.entryCount,
-    recent: st.buffered + st.pendingConsuming,
+    recent: st.buffered,
     historyCount: st.historyCount,
     topicCount: st.topicCount,
     newestFact: memoryCentreLayout.newestOf(newestFacts),
@@ -152,7 +154,8 @@ function buildCentreRows(view: centreRefs.View, query: string, zone: localtime.Z
     sessionId,
     journal: st.enabled && journal.journalEnabled() ? { enabled: true, entries: journal.readJournal(null) } : { enabled: false, entries: [] },
     intake,
-    maintenance: { due: st.due, dueReason: st.dueReason, running: st.running, degraded: st.degraded, lastConsolidatedAt: st.lastConsolidatedAt, receipts },
+    earlier: st.enabled ? mnemeMoved.earlier() : null,
+    maintenance: { due: st.due, dueReason: st.dueReason, lastConsolidatedAt: st.lastConsolidatedAt, receipts },
     files: MemoryCentreView.instructionFileFacts()
   }, zone)
   return rows.map(row => ({ id: row.id, kind: "overview", label: row.section, cells: memoryCentreLayout.overviewCells(row), overview: row }))

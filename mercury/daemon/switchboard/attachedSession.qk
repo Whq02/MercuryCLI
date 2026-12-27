@@ -8,8 +8,8 @@ function completeHandback(kind: "detach" | "valve-resume", sessionId: string, mi
   ask.set("by", { kind: "string", string: "operator" })
   ask.set("mintedAtMs", { kind: "int", int: minted })
   const reply = controlSocket.daemonControlRpc(ask, { timeoutMs: 20000 })
-  const outcome = protocol.text(reply.fields, "outcome")
-  const detail = protocol.text(reply.fields, "detail")
+  const outcome = jsonvalue.textAt(reply.fields, "outcome")
+  const detail = jsonvalue.textAt(reply.fields, "detail")
   const applied = reply.ok && (outcome == "applied" || outcome == "noop")
   const nothingToDo = reply.ok && outcome == "refused" && (detail.includes("unknown-session") || detail.includes("re-entered"))
   if (applied || nothingToDo) {
@@ -39,7 +39,7 @@ function healStaleAttachRecords(): int uses files, shell, screen, network, clock
       continue
     }
     const pid = attachingPid(rec.attachedBy)
-    if (pid != null && ownerWatch.isProcessAlive(pid)) {
+    if (pid != null && pidAlive.pidAlive(pid)) {
       continue
     }
     if (completeHandback("detach", rec.sessionId, null)) {
@@ -47,13 +47,4 @@ function healStaleAttachRecords(): int uses files, shell, screen, network, clock
     }
   }
   return healed
-}
-
-function handBack(): int uses files, shell, screen, network, clock, random, secrets {
-  let handedBack = 0
-  const marker = concourseSnapshot.readConcoursePendingHandback()
-  if (marker != null && completeHandback(marker.kind, marker.sessionId, marker.mintedAtMs)) {
-    handedBack += 1
-  }
-  return handedBack + healStaleAttachRecords()
 }

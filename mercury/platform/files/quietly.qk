@@ -1,0 +1,66 @@
+function read(path: string): string | null uses files {
+  return files.read(path) catch {
+    return null
+  }
+}
+
+function real(path: string): string uses files {
+  return files.realpath(path) catch {
+    return path
+  }
+}
+
+function realOrNull(path: string): string | null uses files {
+  return files.realpath(path) catch {
+    return null
+  }
+}
+
+function stands(path: string): bool uses files {
+  files.lstat(path) catch {
+    return false
+  }
+  return true
+}
+
+function isFile(path: string): bool uses files {
+  const seen = files.stat(path) catch {
+    return false
+  }
+  return seen.kind == "file"
+}
+
+function kind(path: string): string uses files {
+  const seen = files.stat(path) catch {
+    return ""
+  }
+  return seen.kind
+}
+
+function size(path: string): int uses files {
+  const seen = files.stat(path) catch {
+    return 0
+  }
+  return seen.size
+}
+
+function fileSize(path: string): int | null uses files {
+  const seen = files.lstat(path) catch {
+    return null
+  }
+  return seen.kind == "file" ? seen.size : null
+}
+
+function entries(folder: string): files.Entry[] uses files {
+  return files.list(folder) catch {
+    return []
+  }
+}
+
+function remove(path: string) uses files {
+  files.remove(path) catch {}
+}
+
+function removeFolder(path: string) uses files {
+  folders.remove(path) catch {}
+}

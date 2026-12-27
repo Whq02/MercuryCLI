@@ -1,0 +1,133 @@
+type Board = { wire: waylandWire.Wire, manager: int, device: int, offers: Map<int, string[]>, chosen: int }
+
+const MANAGERS = ["ext_data_control_manager_v1", "zwlr_data_control_manager_v1"]
+const SEAT = "wl_seat"
+const REGISTRY = 2
+const CREATE_SOURCE = 0
+const GET_DEVICE = 1
+const SET_SELECTION = 0
+const DATA_OFFER = 0
+const SELECTION = 1
+const OFFER = 0
+const RECEIVE = 0
+const SEND = 0
+const CANCELLED = 1
+const CHUNK = 65536
+const HOLD_MS = 60000
+const TAKER_MS = 5000
+
+door function opened(): Board | null uses shell fails waylandWire.WireFault | system.Missing {
+  let wire = waylandWire.connect()
+  const found = waylandWire.globals(wire)
+  const name = MANAGERS.find(each => found.has(each))
+  const seat = found.get(SEAT)
+  const control = name == null ? null : found.get(name)
+  if (name == null || seat == null || control == null) {
+    waylandWire.close(wire)
+    return null
+  }
+  const place = waylandWire.bound(wire, REGISTRY, SEAT, seat, 1)
+  const manager = waylandWire.bound(wire, REGISTRY, name, control, 1)
+  const device = waylandWire.fresh(wire)
+  waylandWire.send(wire, manager, GET_DEVICE, waylandWire.word(device) + waylandWire.word(place))
+  let offers: Map<int, string[]> = new Map()
+  let chosen = 0
+  waylandWire.settled(wire, event => {
+    if (event.object == device && event.opcode == DATA_OFFER) {
+      offers.set(byteWords.u32(event.body, 0), [])
+    } else if (event.object == device && event.opcode == SELECTION) {
+      chosen = byteWords.u32(event.body, 0)
+    } else if (event.opcode == OFFER && offers.has(event.object)) {
+      offers.set(event.object, [...offers.get(event.object) ?? [], waylandWire.textAt(event.body, 0)])
+    }
+  })
+  return { wire, manager, device, offers, chosen }
+}
+
+door function kinds(): string[] | null uses shell fails waylandWire.WireFault | system.Missing {
+  const board = opened()
+  if (board == null) {
+    return null
+  }
+  waylandWire.close(board.wire)
+  return board.offers.get(board.chosen) ?? []
+}
+
+door function read(kind: string): string uses shell fails waylandWire.WireFault | system.Missing {
+  const board = opened()
+  if (board == null || board.offers.get(board.chosen)?.includes(kind) != true) {
+    return ""
+  }
+  const pair = system.memory(8)
+  waylandWire.c("pipe2", "pp>i", [pair, 0x80000])
+  const from = system.word(pair, 4)
+  const into = system.word(pair + 4, 4)
+  system.release(pair)
+  let parts: string[] = []
+  const data = system.memory(CHUNK)
+  try {
+    try {
+      waylandWire.send(board.wire, board.chosen, RECEIVE, waylandWire.text(kind), into)
+    } finally {
+      waylandWire.c("close", "p>i", [into])
+    }
+    while (waylandWire.ready(from, waylandWire.READABLE, waylandWire.ANSWER_MS)) {
+      const got = waylandWire.c("read", "ppp>p", [from, data, CHUNK])
+      if (got <= 0) {
+        break
+      }
+      parts.push(system.read(data, got))
+    }
+  } finally {
+    waylandWire.c("close", "p>i", [from])
+    system.release(data)
+    waylandWire.close(board.wire)
+  }
+  return parts.join("")
+}
+
+door function given(file: int, text: string) uses shell fails system.Missing {
+  waylandWire.c("fcntl", "ppp>i", [file, 4, 0x800])
+  const data = windowNative.bytes(text)
+  let at = 0
+  while (at < text.length && waylandWire.ready(file, waylandWire.WRITABLE, TAKER_MS)) {
+    const put = waylandWire.c("write", "ppp>p", [file, data + at, text.length - at])
+    if (put <= 0) {
+      break
+    }
+    at += put
+  }
+  system.release(data)
+  waylandWire.c("close", "p>i", [file])
+}
+
+door function hold(text: string, held: () => void uses files, screen): bool uses files, shell, screen fails waylandWire.WireFault | system.Missing {
+  let board = opened()
+  if (board == null) {
+    return false
+  }
+  const source = waylandWire.fresh(board.wire)
+  waylandWire.send(board.wire, board.manager, CREATE_SOURCE, waylandWire.word(source))
+  for (const kind of x11Clipboard.TEXT_KINDS) {
+    waylandWire.send(board.wire, source, OFFER, waylandWire.text(kind))
+  }
+  waylandWire.send(board.wire, board.device, SET_SELECTION, waylandWire.word(source))
+  waylandWire.settled(board.wire, _event => {})
+  held()
+  while (true) {
+    const event = waylandWire.next(board.wire, HOLD_MS)
+    if (event == null || event.object != source) {
+      continue
+    }
+    if (event.opcode == CANCELLED) {
+      waylandWire.close(board.wire)
+      return true
+    }
+    const file = event.opcode == SEND ? board.wire.files.shift() : null
+    if (file == null) {
+      continue
+    }
+    given(file, text)
+  }
+  return true
+}

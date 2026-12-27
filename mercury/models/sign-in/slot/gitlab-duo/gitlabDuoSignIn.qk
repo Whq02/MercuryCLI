@@ -49,15 +49,15 @@ function routingOf(login: slotSignIn.Login): Map<string, string> {
 }
 
 function duoToken(run: slotSignIn.Run, gitlabToken: string): Duo | null uses network fails slotSignIn.Failed | slotSignIn.Stopped {
-  const answer = slotIo.fetch(run, "POST", `${GITLAB}/api/v4/ai/third_party_agents/direct_access`, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${gitlabToken}` }, "{\"feature_flags\":{\"DuoAgentPlatformNext\":true}}")
+  const answer = slotIo.fetchWithin(run, "POST", `${GITLAB}/api/v4/ai/third_party_agents/direct_access`, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${gitlabToken}` }, "{\"feature_flags\":{\"DuoAgentPlatformNext\":true}}", slotIo.REQUEST_DEADLINE_MS)
   if (answer.status == 401) {
     return null
   }
   if (answer.status == 403) {
-    fail slotSignIn.Failed { message: "GitLab Duo is not turned on for this GitLab account (HTTP 403). Turn on GitLab Duo for your account or its group, then sign in again." }
+    fail slotSignIn.Failed { message: "GitLab Duo is not turned on for this GitLab account (HTTP 403). Turn on GitLab Duo for your account or its group, then sign in again.", status: answer.status }
   }
   if (answer.status < 200 || answer.status > 299) {
-    fail slotSignIn.Failed { message: `GitLab did not hand out a GitLab Duo token (HTTP ${answer.status}).` }
+    fail slotSignIn.Failed { message: `GitLab did not hand out a GitLab Duo token (HTTP ${answer.status}).`, status: answer.status }
   }
   const body = wirecore.parse(answer.text)
   const token = textOf(wirecore.text(body, "token"))
@@ -102,11 +102,21 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
     }
   }
   const gitlab = slotRenewals.renew(run, { tokenUrl: TOKEN_URL, clientId: client, tokenParams: [["redirect_uri", redirect]] }, { accessToken: standing ?? login.accessToken, refreshToken: login.refreshToken })
-  const duo = duoToken(run, gitlab.accessToken)
-  if (duo == null) {
-    fail slotSignIn.Failed { message: "GitLab refused the token it had just renewed (HTTP 401)." }
+  try {
+    const duo = duoToken(run, gitlab.accessToken)
+    if (duo == null) {
+      fail slotSignIn.Failed { message: "GitLab refused the token it had just renewed (HTTP 401).", status: 401 }
+    }
+    return joined(gitlab, duo, slotIo.now(), client, redirect, login.who)
+  } catch (e: slotSignIn.Failed) {
+    fail slotSignIn.Failed { ...e, kept: halfway(login, gitlab) }
   }
-  return joined(gitlab, duo, slotIo.now(), client, redirect, login.who)
+}
+
+function halfway(login: slotSignIn.Login, gitlab: slotSignIn.Login): slotSignIn.Login {
+  let fields = login.fields ?? new Map()
+  fields.set("gitlabExpires", `${gitlab.expiresAtMs ?? 0}`)
+  return { ...login, refreshToken: gitlab.refreshToken, fields, secrets: { gitlab: gitlab.accessToken } }
 }
 
 function wire(login: slotSignIn.Login): slotSignIn.SignInWire {

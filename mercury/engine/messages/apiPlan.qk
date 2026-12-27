@@ -44,29 +44,38 @@ function sameRecord(left: dialog.Part, right: dialog.Part): bool {
   return a == null || b == null || a == b
 }
 
-function reorderedRun(run: dialog.Turn[]): dialog.Turn[] {
+function attachmentsLate(parts: dialog.Part[]): bool {
+  let rest = false
+  for (const part of parts) {
+    const attachment = rowKind(part) == "attachment"
+    if (attachment && rest) return true
+    rest = part.kind != "result" && !attachment
+  }
+  return false
+}
+
+function attachmentsFirst(parts: dialog.Part[]): dialog.Part[] {
+  if (!attachmentsLate(parts)) return parts
   let out: dialog.Part[] = []
-  let attachments: dialog.Part[] = []
   let rest: dialog.Part[] = []
-  let moved = false
-  for (const turn of run) {
-    const answers = turn.parts.some(part => part.kind == "result")
-    for (const part of turn.parts) {
-      if (part.kind == "result") {
-        out.push(...attachments)
-        out.push(...rest)
-        out.push(part)
-        attachments = []
-        rest = []
-      } else if (answers || rowKind(part) == "attachment") {
-        moved = moved || rest.length > 0
-        attachments.push(part)
-      } else {
-        rest.push(part)
-      }
+  for (const part of parts) {
+    if (part.kind == "result") {
+      out.push(...rest)
+      out.push(part)
+      rest = []
+    } else if (rowKind(part) == "attachment") {
+      out.push(part)
+    } else {
+      rest.push(part)
     }
   }
-  return moved ? [{ ...run[0], parts: out.concat(attachments, rest) }] : run
+  return out.concat(rest)
+}
+
+function reorderedRun(run: dialog.Turn[]): dialog.Turn[] {
+  let parts: dialog.Part[] = []
+  for (const turn of run) parts.push(...turn.parts)
+  return attachmentsLate(parts) ? [{ ...run[0], parts: attachmentsFirst(parts) }] : run
 }
 
 function reorderAttachmentsForAPI(history: dialog.Turn[]): dialog.Turn[] {
@@ -165,6 +174,11 @@ function scopeMessages(history: dialog.Turn[], enabled: bool): ScopedMessages {
   return { turns, reminders }
 }
 
+function remindsNow(messages: ScopedMessages): bool {
+  const last = messages.reminders.at(-1)
+  return last != null && messages.turns.slice(last.after + 1).every(turn => turn.parts.length == 0)
+}
+
 function joined(content: dialog.Part[], row: Row, scoped: bool): dialog.Part[] {
   if (content.length == 0) {
     return row.parts
@@ -191,7 +205,7 @@ function joined(content: dialog.Part[], row: Row, scoped: bool): dialog.Part[] {
 
 function dropEmptyTextBlocks(turn: dialog.Turn): dialog.Turn {
   if (turn.role == "user") {
-    const kept = turn.parts.filter(part => part.kind != "text" || part.text != "")
+    const kept = turn.parts.filter(part => part.kind != "text" || part.text.trim() != "")
     if (kept.length == turn.parts.length && kept.length > 0) {
       return turn
     }
@@ -221,7 +235,28 @@ function hookNotice(hook: dialog.HookRow, after: bool): dialog.Part[] {
   return notice == null || (hook.event == "tool.after") != after ? [] : [{ kind: "text", id: "", text: notice, meta: true, attachment: "hook" }]
 }
 
-function forModel(part: dialog.Part): dialog.Part {
+const SENT_MEDIA = ["image/png", "image/jpeg", "image/gif", "image/webp"]
+
+function unsent(picture: dialog.Picture): bool {
+  return picture.data == "" || !SENT_MEDIA.includes(picture.media)
+}
+
+function broken(part: dialog.Part): bool {
+  if (part.kind == "image") return part.stored == null && unsent({ media: part.media, data: part.data })
+  if (part.kind == "document") return part.data == ""
+  if (part.kind == "call") return part.text != "" && !part.text.trimStart().startsWith("{")
+  return part.kind == "result" && ((part.images ?? []).some(unsent) || (part.blocks ?? []).some(block => block.kind == "image" && unsent({ media: block.media, data: block.data })))
+}
+
+function sendable(part: dialog.Part): dialog.Part {
+  if (!broken(part)) return part
+  if (part.kind == "document") return dialog.text("[document]")
+  if (part.kind == "call") return { ...part, text: wirecore.parse(part.text) == null ? "{}" : `{"input":${part.text}}` }
+  return withImages(part, (picture, _at) => unsent(picture) ? attachmentWords.ELIDED : null)
+}
+
+function forModel(given: dialog.Part): dialog.Part {
+  const part = sendable(given)
   if (part.kind == "text" && part.modelText != null) {
     return { ...part, text: part.modelText, modelText: null }
   }
@@ -243,7 +278,7 @@ function forModel(part: dialog.Part): dialog.Part {
 }
 
 function modelTurn(turn: dialog.Turn): dialog.Turn {
-  if (!turn.parts.some(part => (part.kind == "text" && part.modelText != null) || (turn.role == "user" && part.kind == "result" && (part.modelText != null || (part.hooks ?? []).some(hook => hook.notice != null))))) {
+  if (!turn.parts.some(part => broken(part) || (part.kind == "text" && part.modelText != null) || (turn.role == "user" && part.kind == "result" && (part.modelText != null || (part.hooks ?? []).some(hook => hook.notice != null))))) {
     return turn
   }
   let parts: dialog.Part[] = []
@@ -342,6 +377,183 @@ function requestConversationPlan(history: dialog.Turn[], scoped: bool = false): 
   return resultPairing.pairConversationMessages(finishApiContent(projectForAnthropic(planned(history), scoped)))
 }
 
+const PLANS_A_SEAT = 4
+const CUT_TRIES = 4
+const CUT_REACH = 64
+
+type Road = { kind: "anthropic", scoped: bool } | { kind: "family", binding: string }
+
+type Planned = { road: Road, input: dialog.Turn[], output: dialog.Turn[], from: int, kept: int, calls: Set<string>, plain: bool }
+
+let plans: Map<string, Planned[]> = new Map()
+let plansFirst: Planned[] = []
+
+function continues(held: Planned, road: Road, history: dialog.Turn[]): bool {
+  return held.road == road && dialog.sameChat(held.input, history)
+}
+
+door function plannedTaken(seat: string, road: Road, history: dialog.Turn[]): Planned | null {
+  const held = plans.get(seat) ?? []
+  for (let i = 0; i < held.length; i += 1) {
+    if (continues(held[i], road, history)) {
+      const found = held[i]
+      plans.set(seat, [...held.slice(0, i), ...held.slice(i + 1)])
+      return found
+    }
+  }
+  return null
+}
+
+door function keepPlanned(seat: string, now: Planned) {
+  plans.set(seat, [now, ...(plans.get(seat) ?? [])].slice(0, PLANS_A_SEAT))
+  if (seat == "" && !plansFirst.some(held => continues(held, now.road, now.input))) {
+    plansFirst.push(now)
+  }
+}
+
+door function released(seat: string) {
+  if (seat != "") {
+    plans.delete(seat)
+  } else if (plansFirst.length > 0) {
+    plans.set(seat, plansFirst)
+    plansFirst = []
+  }
+}
+
+door function rested() {
+  const lead = plans.get("")
+  plans = lead == null ? new Map() : new Map([["", lead]])
+}
+
+door function forgotten() {
+  plans = new Map()
+  plansFirst = []
+}
+
+function unusual(turn: dialog.Turn): bool {
+  return turn.role == "assistant" && turn.parts.every(part => part.kind == "thinking" || (part.kind == "text" && part.text.trim() == ""))
+}
+
+function placeOf(output: dialog.Turn[], turn: dialog.Turn, floor: int): int {
+  for (let i = output.length - 1; i >= floor && i >= output.length - CUT_REACH; i -= 1) {
+    if (output[i] == turn) {
+      return i
+    }
+  }
+  return -1
+}
+
+function planFor(road: Road, history: dialog.Turn[]): dialog.Turn[] {
+  return road.kind == "family" ? requestFamilyPlan(history, road.binding) : requestConversationPlan(history, road.scoped)
+}
+
+function begunByUser(turns: dialog.Turn[]): dialog.Turn[] {
+  return turns.length == 0 || turns[0].role == "user" ? turns : [{ role: "user", parts: [dialog.text(prompts.NO_CONTENT_MESSAGE)] }, ...turns]
+}
+
+function plannedWhole(history: dialog.Turn[], road: Road): Planned {
+  const output = begunByUser(planFor(road, history))
+  let from = history.length
+  let kept = output.length
+  let tries = 0
+  for (let at = history.length - 1; at >= 0 && tries < CUT_TRIES; at -= 1) {
+    if (history[at].role == "assistant") {
+      tries += 1
+      const place = placeOf(output, history[at], 0)
+      if (place >= 0) {
+        from = at
+        kept = place
+      }
+    }
+  }
+  let calls: Set<string> = new Set()
+  let plain = true
+  for (let i = 0; i < from; i += 1) {
+    plain = plain && !unusual(history[i])
+    for (const part of history[i].parts) {
+      if (part.kind == "call") {
+        calls.add(part.id)
+      }
+    }
+  }
+  return { road, input: history, output, from, kept, calls, plain }
+}
+
+function plannedOn(held: Planned, history: dialog.Turn[], road: Road): Planned | null {
+  if (!held.plain) {
+    return null
+  }
+  const same = history.sameUntil(held.input)
+  if (held.input.length - same > CUT_REACH) {
+    return null
+  }
+  for (let i = same; i < held.input.length; i += 1) {
+    if (unusual(held.input[i])) {
+      return null
+    }
+  }
+  let at = -1
+  let place = -1
+  let tries = 0
+  for (let i = same - 1; i >= held.from && tries < CUT_TRIES && at < 0; i -= 1) {
+    if (history[i].role == "assistant") {
+      tries += 1
+      place = placeOf(held.output, history[i], held.kept)
+      if (place >= 0) {
+        at = i
+      }
+    }
+  }
+  if (at < 0) {
+    return null
+  }
+  let calls = held.calls
+  for (let i = held.from; i < at; i += 1) {
+    if (unusual(history[i])) {
+      return null
+    }
+    for (const part of history[i].parts) {
+      if (part.kind == "call") {
+        calls.add(part.id)
+      }
+    }
+  }
+  for (let i = at; i < history.length; i += 1) {
+    if (unusual(history[i])) {
+      return null
+    }
+    for (const part of history[i].parts) {
+      if ((part.kind == "call" || part.kind == "result") && calls.has(part.id)) {
+        return null
+      }
+    }
+  }
+  let again = planFor(road, history.slice(at))
+  for (let i = 0; i < again.length && place + i < held.output.length; i += 1) {
+    if (again[i] == held.output[place + i]) {
+      again[i] = held.output[place + i]
+    }
+  }
+  return { road, input: history, output: [...held.output.slice(0, place), ...again], from: at, kept: place, calls, plain: true }
+}
+
+function planOn(seat: string, history: dialog.Turn[], road: Road): dialog.Turn[] {
+  const held = plannedTaken(seat, road, history)
+  const now = (held == null ? null : plannedOn(held, history, road)) ?? plannedWhole(history, road)
+  if (history.length > 0 && seatsAtWork.has(seat)) {
+    keepPlanned(seat, now)
+  }
+  return now.output
+}
+
+function requestConversationPlanFor(seat: string, history: dialog.Turn[], scoped: bool): dialog.Turn[] {
+  return planOn(seat, history, { kind: "anthropic", scoped })
+}
+
+function requestFamilyPlanFor(seat: string, history: dialog.Turn[], binding: string): dialog.Turn[] {
+  return planOn(seat, stripImagesRefusedByStamp(history), { kind: "family", binding })
+}
+
 function pureKindOf(turn: dialog.Turn): string {
   if (turn.parts.length == 0) {
     return ""
@@ -376,29 +588,55 @@ function holdsImage(turn: dialog.Turn): bool {
   return turn.role == "user" && turn.parts.some(part => part.kind == "image" || (part.kind == "result" && ((part.images ?? []).length > 0 || (part.blocks ?? []).some(block => block.kind == "image"))))
 }
 
-function withoutImages(part: dialog.Part, gone: (data: string) => bool, elided: string): dialog.Part {
-  if (part.kind == "image") return gone(part.data) ? dialog.text(elided) : part
-  if (part.kind != "result") return part
-  const blocks = part.blocks ?? []
-  const images = part.images ?? []
-  const kept = images.filter(image => !gone(image.data))
-  if (blocks.some(block => block.kind == "image" && gone(block.data))) {
-    let visible: dialog.Block[] = []
-    let text = ""
-    for (const block of blocks) {
-      if (block.kind == "image" && !gone(block.data)) {
-        visible.push(block)
-        continue
-      }
-      const words = block.kind == "image" ? elided : block.modelText ?? (block.text == part.text ? dialog.said(block.text, part.modelText) : block.text)
-      visible.push({ kind: "text", text: words })
-      text += words
-    }
-    return { ...part, images: kept.length == 0 ? null : kept, blocks: visible, text, modelText: null }
+function withImages(part: dialog.Part, instead: (picture: dialog.Picture, at: int) => string | dialog.Picture | null): dialog.Part {
+  if (part.kind == "image") {
+    const other = instead({ media: part.media, data: part.data }, 0)
+    return other == null ? part : typeof other == "string" ? dialog.text(other) : { ...part, media: other.media, data: other.data }
   }
-  if (kept.length == images.length) return part
-  const text = dialog.said(part.text, part.modelText) + elided.repeat(images.length - kept.length)
-  return { ...part, images: kept.length == 0 ? null : kept, text, modelText: null }
+  if (part.kind != "result") return part
+  let kept: dialog.Picture[] = []
+  let told: string[] = []
+  let changed = false
+  const blocks = part.blocks ?? []
+  if (blocks.some(block => block.kind == "image")) {
+    let visible: dialog.Block[] = []
+    let text: string[] = []
+    let at = 0
+    for (const block of blocks) {
+      let words = ""
+      if (block.kind == "image") {
+        const other = instead({ media: block.media, data: block.data }, at) ?? { media: block.media, data: block.data }
+        at += 1
+        if (typeof other != "string") {
+          changed = changed || other.data.length != block.data.length || other.media != block.media
+          kept.push(other)
+          visible.push({ kind: "image", media: other.media, data: other.data })
+          continue
+        }
+        told.push(other)
+        words = other
+      } else {
+        words = block.modelText ?? (block.text == part.text ? dialog.said(block.text, part.modelText) : block.text)
+      }
+      visible.push({ kind: "text", text: words })
+      if (words != "") text.push(words)
+    }
+    if (told.length > 0) return { ...part, images: kept.length == 0 ? null : kept, blocks: visible, text: text.join("\n"), modelText: null }
+    return changed ? { ...part, images: kept, blocks: visible } : part
+  }
+  const images = part.images ?? []
+  for (let at = 0; at < images.length; at += 1) {
+    const other = instead(images[at], at) ?? images[at]
+    if (typeof other == "string") {
+      told.push(other)
+      continue
+    }
+    changed = changed || other.data.length != images[at].data.length || other.media != images[at].media
+    kept.push(other)
+  }
+  if (told.length == 0) return changed ? { ...part, images: kept } : part
+  const said = dialog.said(part.text, part.modelText)
+  return { ...part, images: kept.length == 0 ? null : kept, text: [...(said == "" ? [] : [said]), ...told].join("\n"), modelText: null }
 }
 
 function stripImagesRefusedByStamp(history: dialog.Turn[]): dialog.Turn[] {
@@ -420,7 +658,7 @@ function stripImagesRefusedByStamp(history: dialog.Turn[]): dialog.Turn[] {
   }
   let out: dialog.Turn[] = []
   for (let at = 0; at < history.length; at += 1) {
-    out.push(claimed.includes(at) ? { ...history[at], parts: history[at].parts.map(part => withoutImages(part, _data => true, attachmentWords.ELIDED.text)) } : history[at])
+    out.push(claimed.includes(at) ? { ...history[at], parts: history[at].parts.map(part => withImages(part, (_picture, _at) => attachmentWords.ELIDED)) } : history[at])
   }
   return out
 }
@@ -438,9 +676,17 @@ function asRecorded(history: dialog.Turn[]): dialog.Turn[] {
   return out
 }
 
-function projectForFamily(history: dialog.Turn[]): dialog.Turn[] {
+function ownReplies(history: dialog.Turn[], binding: string): dialog.Turn[] {
+  const foreign = (part: dialog.Part): bool => part.kind == "server" || part.kind == "thinking" && part.binding != binding || part.kind == "call" && part.providerBinding != null && part.providerBinding != binding
+  return history.map(turn => !turn.parts.some(foreign) ? turn : {
+    ...turn,
+    parts: turn.parts.flatMap(part => part.kind == "call" && foreign(part) ? [{ ...part, providerText: null, providerBinding: null }] : foreign(part) ? [] : [part])
+  })
+}
+
+function requestFamilyPlan(history: dialog.Turn[], binding: string): dialog.Turn[] {
   let out: dialog.Turn[] = []
-  for (const turn of asRecorded(planned(stripImagesRefusedByStamp(history)))) {
+  for (const turn of asRecorded(planned(ownReplies(history, binding)))) {
     if (turn.role != "user") {
       out.push(turn)
       continue
@@ -448,18 +694,111 @@ function projectForFamily(history: dialog.Turn[]): dialog.Turn[] {
     const answers = turn.parts.some(part => part.kind == "result")
     let own: dialog.Part[] = []
     let apart: dialog.Turn[] = []
+    let ask: dialog.Turn[] = []
     for (const part of turn.parts) {
       if (capsuleReceipt(part)) {
         continue
       }
-      if (rowKind(part) != "attachment" && rowKind(part) != "rules") {
+      if (ask.length > 0 || part.kind == "text" && part.closes == true) {
+        ask.push({ ...turn, parts: [part] })
+      } else if (rowKind(part) != "attachment" && rowKind(part) != "rules") {
         own.push(part)
       } else if (part.kind != "text" || part.text != "") {
         apart.push({ role: "user", parts: [part] })
       }
     }
     const said: dialog.Turn[] = own.length > 0 ? [{ ...turn, parts: own }] : []
-    out.push(...(answers ? said.concat(apart) : apart.concat(said)))
+    out.push(...(answers ? said.concat(apart) : apart.concat(said)), ...ask)
   }
   return coalesceAdjacentUsers(resultPairing.pairSplitMessages(out))
+}
+
+type ReceiptRun = { lastTurn: int, lastReply: int, saved: int }
+
+type Receipt = { mark: dialog.Receipt, line: string }
+
+function receipt(history: dialog.Turn[], at: int): Receipt | null {
+  if (at + 1 >= history.length) return null
+  const asked = history[at]
+  const given = history[at + 1]
+  if (asked.role != "assistant" || given.role != "user" || asked.parts.length != 1 || given.parts.length != 1) return null
+  const answer = given.parts[0]
+  const call = asked.parts[0]
+  if (answer.kind != "result" || call.kind != "call" || call.id != answer.id) return null
+  const mark = answer.receipt
+  if (mark == null || mark.tool != call.name || !answer.text.startsWith(mark.prefix) || !answer.text.endsWith("]")) return null
+  if (answer.failed || answer.blocks != null || answer.images != null || answer.references != null || answer.hooks != null || answer.modelText != null || answer.text.includes("\n")) return null
+  if (call.extraContent != null || call.searchItem != null || call.callNamespace != null || call.text.includes("\n")) return null
+  const detail = answer.text.slice(mark.prefix.length, answer.text.length - 1).trimStart()
+  return { mark, line: `${json.stringify(call.id)}\t${call.text}\t${detail}` }
+}
+
+function turnBefore(turn: int, runs: ReceiptRun[]): int {
+  let saved = 0
+  for (const run of runs) {
+    if (run.lastTurn > turn) break
+    saved += run.saved
+  }
+  return turn - 2 * saved
+}
+
+function replyBefore(reply: int, runs: ReceiptRun[]): int {
+  let saved = 0
+  for (const run of runs) {
+    if (run.lastReply > reply) break
+    saved += run.saved
+  }
+  return reply - saved
+}
+
+function movedMark(mark: dialog.CacheMarker | null, runs: ReceiptRun[]): dialog.CacheMarker | null {
+  return mark == null ? null : { ...mark, turn: turnBefore(mark.turn, runs) }
+}
+
+function withReceipts(request: dialog.Request): dialog.Request {
+  const history = request.history
+  const tools = request.toolSteps ?? []
+  const efforts = request.effortSteps ?? []
+  const prefix = request.prefix
+  const marks = [prefix?.marker, prefix?.head, prefix?.earlier]
+  let kept: dialog.Turn[] = []
+  let runs: ReceiptRun[] = []
+  let from = 0
+  let replies = 0
+  for (let at = 0; at < history.length; at += 1) {
+    const turn = history[at]
+    if (turn.role != "assistant" || turn.parts.length == 0) continue
+    replies += 1
+    const start = receipt(history, at)
+    if (start == null) continue
+    const result = history[at + 1]
+    const first = result.parts[0]
+    if (first.kind != "result") continue
+    let rest: string[] = []
+    let next = at + 2
+    while (next + 1 < history.length) {
+      const entry = receipt(history, next)
+      if (entry == null || entry.mark != start.mark) break
+      if (tools.some(step => step.beforeReply == replies) || efforts.some(step => step.after == next - 1 || step.after == next)) break
+      if (marks.some(mark => mark != null && mark.turn >= next - 1 && mark.turn <= next + 1)) break
+      rest.push(entry.line)
+      replies += 1
+      next += 2
+    }
+    if (rest.length == 0) continue
+    const label = start.mark.prefix.slice(1, start.mark.prefix.length - 1)
+    const text = `${first.text}\n[Later ${start.mark.tool} calls: ID, input, ${label}]\n${rest.join("\n")}`
+    kept.push(...history.slice(from, at + 1), { ...result, parts: [{ ...first, text, receipt: null }] })
+    from = next
+    at = next - 1
+    runs.push({ lastTurn: at, lastReply: replies, saved: rest.length })
+  }
+  if (runs.length == 0) return request
+  kept.push(...history.slice(from))
+  return {
+    ...request, history: kept,
+    prefix: prefix == null ? null : { ...prefix, marker: movedMark(prefix.marker, runs), head: movedMark(prefix.head, runs), earlier: movedMark(prefix.earlier, runs) },
+    toolSteps: tools.map(step => ({ ...step, beforeReply: replyBefore(step.beforeReply, runs) })),
+    effortSteps: efforts.map(step => ({ ...step, after: turnBefore(step.after, runs) }))
+  }
 }

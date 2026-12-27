@@ -28,6 +28,12 @@ function lose(h: block, ptr: block): int {
   return 0
 }
 
+function clear(h: block, at: block): int {
+  const held = load(at)
+  store(at, 0)
+  return lose(h, held)
+}
+
 function drop(ptr: block, todo: int): int {
   if (ptr == 0) {
     return todo
@@ -86,7 +92,7 @@ function release(h: block, ptr: block): int {
         if (kind == layout.MAP_REFS_TAG) {
           todo = each(load(block + layout.VALUES), count, todo)
         }
-        rt_heap.free(h, keys)
+        if (keys != block + layout.MAP_ITEMS) rt_heap.free(h, keys)
       }
     } else if (kind == layout.JOB_TAG) {
       if (load(block + rt_job.GIVES) != 0) {
@@ -141,6 +147,28 @@ function same(a: int, b: int): int {
   return result
 }
 
+function until(a: list, b: list): int {
+  const left = load(a + layout.LENGTH)
+  if (a == b) {
+    return left
+  }
+  const right = load(b + layout.LENGTH)
+  const most = left < right ? left : right
+  const first = load(a + layout.DATA)
+  const second = load(b + layout.DATA)
+  const deep = load(load(a + layout.SHAPE)) == layout.REFS_TAG
+  let i = 0
+  while (i < most) {
+    const x = load(first + i * 8)
+    const y = load(second + i * 8)
+    if (x != y && (!deep || same(x, y) == 0)) {
+      return i
+    }
+    i += 1
+  }
+  return most
+}
+
 function level(cell: slot, a: int, b: text): int {
   if (a == b) {
     return 1
@@ -178,8 +206,8 @@ function level(cell: slot, a: int, b: text): int {
         return 0
       }
     } else {
-      const entry = load(rt_hash.find(b, load(load(a + layout.DATA) + i * 8), 0))
-      if (entry == 0 || item(cell, load(load(a + layout.VALUES) + i * 8), load(load(b + layout.VALUES) + (entry & 4294967295) * 8 - 8), deep) == 0) {
+      const entry = rt_hash.index(b, load(load(a + layout.DATA) + i * 8))
+      if (entry < 0 || item(cell, load(load(a + layout.VALUES) + i * 8), load(load(b + layout.VALUES) + entry * 8), deep) == 0) {
         return 0
       }
     }

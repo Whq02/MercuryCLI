@@ -14,7 +14,7 @@ const POINT_AT_THE_BUILT_FILES = "point phone.app at the folder of the phone app
 
 type DoorHost = { home: string, pid: int, sock: string }
 
-type DoorRecord = { on: bool, offRequested: bool, id: string, appTakenAt: string | null, releases: int, agreedAt: string | null, port: int | null, app: string | null, host: DoorHost | null }
+type DoorRecord = { on: bool, offRequested: bool, id: string, appTakenAt: string | null, releases: int, agreedAt: string | null, port: int | null, app: string | null, host: DoorHost | null, switchedAt: int | null }
 
 type DoorChange = { on?: "on" | "off" | "off-requested", appTakenAt?: string | null, releases?: int, agreedAt?: string | null, port?: int | null, app?: string | null, host?: DoorHost | null, clearAppTakenAt?: bool, clearApp?: bool, clearPort?: bool, clearHost?: bool, clearAgreed?: bool }
 
@@ -29,19 +29,15 @@ type CopyInto = { door: string, taking: string }
 failure Unfit { words: string }
 
 function doorFolderIn(home: string): string uses files {
-  return paths.join(gitRoot.style(), home, "phone-door")
+  return paths.join(filesPath.style(), home, "phone-door")
 }
 
 function familyDoorFolder(): string uses files, shell {
   return doorFolderIn(profiles.firstProfileHome())
 }
 
-function joined(folder: string, name: string): string uses files {
-  return paths.join(gitRoot.style(), folder, name)
-}
-
 function doorRecordPath(folder: string): string uses files {
-  return joined(folder, RECORD)
+  return filesPath.join(folder, RECORD)
 }
 
 function listed(path: string): files.Entry[] uses files {
@@ -59,7 +55,7 @@ function made(folder: string) uses files {
 }
 
 function madeFolder(path: string) uses files {
-  const parent = paths.dirname(gitRoot.style(), path)
+  const parent = paths.dirname(filesPath.style(), path)
   if (parent != path && !folders.exists(parent)) {
     madeFolder(parent)
   }
@@ -75,7 +71,7 @@ function familyDoorLock(folder: string): HeldDoorLock | null uses files, clock {
   made(folder)
   for (let tried = 0; tried <= LOCK_TRIES; tried += 1) {
     try {
-      return { folder, lock: files.lock(joined(folder, LOCK)) }
+      return { folder, lock: files.lock(filesPath.join(folder, LOCK)) }
     } catch (e: files.Locked) {
       clock.sleep(LOCK_PAUSE_MS)
     } catch (e: NotFound | Denied) {
@@ -106,7 +102,7 @@ function agreedOn(folder: string): bool uses files {
 }
 
 function servedAppIn(folder: string): string uses files {
-  return joined(folder, APP)
+  return filesPath.join(folder, APP)
 }
 
 function hostOf(value: json.Value): DoorHost | null {
@@ -154,6 +150,7 @@ function readDoorRecord(folder: string): DoorRecord | null uses files fails Unre
     fail Unreadable { words: misread }
   }
   const offRequested = m.get("offRequested") ?? null
+  const switched = m.get("switchedAt") ?? null
   const agreedAt = typeof agreed == "string" ? agreed : null
   return {
     on: on.bool,
@@ -165,24 +162,25 @@ function readDoorRecord(folder: string): DoorRecord | null uses files fails Unre
     port: port != null && port.kind == "int" ? port.int : null,
     app: typeof app == "string" ? app : null,
     host: hostOf(host),
+    switchedAt: switched != null && switched.kind == "int" && switched.int > 0 ? switched.int : null,
   }
-}
-
-function textValue(text: string | null): json.Value {
-  return text == null ? null : { kind: "string", string: text }
 }
 
 function recordJson(r: DoorRecord): string {
   let m: Map<string, json.Value> = new Map()
   m.set("on", { kind: "bool", bool: r.on })
   m.set("id", { kind: "string", string: r.id })
-  m.set("appTakenAt", textValue(r.appTakenAt))
+  m.set("appTakenAt", jsonvalue.textOrNull(r.appTakenAt))
   m.set("releases", { kind: "int", int: r.releases })
-  m.set("agreedAt", textValue(r.agreedAt))
+  m.set("agreedAt", jsonvalue.textOrNull(r.agreedAt))
   m.set("port", r.port == null ? null : { kind: "int", int: r.port })
-  m.set("app", textValue(r.app))
+  m.set("app", jsonvalue.textOrNull(r.app))
   const host = r.host
   m.set("host", host == null ? null : { kind: "map", map: { home: { kind: "string", string: host.home }, pid: { kind: "int", int: host.pid }, sock: { kind: "string", string: host.sock } } })
+  const switched = r.switchedAt
+  if (switched != null) {
+    m.set("switchedAt", { kind: "int", int: switched })
+  }
   if (r.offRequested) {
     m.set("offRequested", { kind: "bool", bool: true })
   }
@@ -191,7 +189,7 @@ function recordJson(r: DoorRecord): string {
 
 function writeDoorRecord(held: HeldDoorLock, change: DoorChange): DoorRecord uses files, shell, clock, random fails Unreadable | durablePublish.DurablePublishError {
   const before = readDoorRecord(held.folder)
-  let record: DoorRecord = before ?? { on: false, offRequested: false, id: oauthLifecycle.uuid(random.bytes(16)), appTakenAt: null, releases: 0, agreedAt: null, port: null, app: null, host: null }
+  let record: DoorRecord = before ?? { on: false, offRequested: false, id: uuid.formatted(random.bytes(16)), appTakenAt: null, releases: 0, agreedAt: null, port: null, app: null, host: null, switchedAt: null }
   if (change.appTakenAt != null || change.clearAppTakenAt == true) record.appTakenAt = change.appTakenAt ?? null
   if (change.releases != null) record.releases = change.releases
   if (change.agreedAt != null || change.clearAgreed == true) record.agreedAt = change.agreedAt ?? null
@@ -202,6 +200,7 @@ function writeDoorRecord(held: HeldDoorLock, change: DoorChange): DoorRecord use
   if (on != null) {
     record.on = on == "on"
     record.offRequested = on == "off-requested"
+    record.switchedAt = clock.now()
   }
   const text = recordJson(record)
   if (before == null || recordJson(before) != text) {
@@ -216,18 +215,18 @@ function doorCopies(theirs: string, ours: string): DoorCopy[] uses files fails N
   const entries = files.list(theirs)
   let names: string[] = []
   if (entries.some(entry => entry.name == AWAY)) {
-    for (const entry of files.list(joined(theirs, AWAY))) {
+    for (const entry of files.list(filesPath.join(theirs, AWAY))) {
       if (entry.kind == "file" && entry.name.endsWith(".json")) {
-        names.push(joined(AWAY, entry.name))
+        names.push(filesPath.join(AWAY, entry.name))
       }
     }
   }
   if (entries.some(entry => entry.name == REVS)) names.push(REVS)
   let copies: DoorCopy[] = []
   for (const name of names) {
-    const text = files.read(joined(theirs, name))
+    const text = files.read(filesPath.join(theirs, name))
     json.parse(text)
-    const path = joined(ours, name)
+    const path = filesPath.join(ours, name)
     const before: string | null = files.read(path) catch (e: NotFound) { null }
     copies.push({ path, text, before })
   }
@@ -249,6 +248,11 @@ function keepOff(theirs: string, ours: string): bool uses files, shell, clock, r
   try {
     const current = readDoorRecord(ours) catch { fail projectCarry.Unverified }
     if (current == null || !current.on) return false
+    const switched = current.switchedAt
+    if (switched != null) {
+      const changed = files.lstat(doorRecordPath(theirs)) catch { fail projectCarry.Unverified }
+      if (changed.modified / 1000000 <= switched) return false
+    }
     if (!profileCarry.current() || runningCarry.ownFile(doorRecordPath(ours)) == null) fail projectCarry.Unverified
     writeDoorRecord(held, { on: "off-requested" }) catch { fail projectCarry.Unverified }
     return true
@@ -270,34 +274,34 @@ function publishRows(path: string, before: json.Value[], rows: json.Value[]) use
   const original = json.stringify({ kind: "list", list: before })
   const text = json.stringify({ kind: "list", list: rows })
   if (original == text) return
-  if (!profileCarry.current() || !runningCarry.ownFolder(paths.dirname(gitRoot.style(), path))) fail projectCarry.Unverified
+  if (!profileCarry.current() || !runningCarry.ownFolder(paths.dirname(filesPath.style(), path))) fail projectCarry.Unverified
   if (original != json.stringify({ kind: "list", list: awayRows(path) })) fail projectCarry.Unverified
   fileStore.publishAtomicSync(path, text, { mode: 0o600, parent: "must-stand" })
 }
 
 function pairedAfter(theirs: string, ours: string, since: int): int uses files, shell, clock, random fails projectCarry.Unverified | files.Denied | durablePublish.DurablePublishError {
   if (!runningCarry.ownFolder(ours) || runningCarry.ownFile(doorRecordPath(ours)) == null) return 0
-  const from = joined(theirs, AWAY)
+  const from = filesPath.join(theirs, AWAY)
   if (!runningCarry.ownFolder(theirs) || !runningCarry.ownFolder(from) || runningCarry.ownFile(doorRecordPath(theirs)) == null) return 0
   const previous = readDoorRecord(theirs) catch { fail projectCarry.Unverified }
   if (previous == null) return 0
-  const old = awayRows(joined(from, pairing.PHONES_FILE))
-  const marks = awayRows(joined(from, siblingPairing.UNPAIRED_FILE))
+  const old = awayRows(filesPath.join(from, pairing.PHONES_FILE))
+  const marks = awayRows(filesPath.join(from, siblingPairing.UNPAIRED_FILE))
   if (old.length == 0 && marks.length == 0) return 0
   const held = familyDoorLock(ours)
   if (held == null) fail projectCarry.Unverified
   try {
-    const to = joined(ours, AWAY)
+    const to = filesPath.join(ours, AWAY)
     if (!profileCarry.current() || !runningCarry.prepare(to)) fail projectCarry.Unverified
-    const devices = joined(to, pairing.PHONES_FILE)
-    const unpaired = joined(to, siblingPairing.UNPAIRED_FILE)
+    const devices = filesPath.join(to, pairing.PHONES_FILE)
+    const unpaired = filesPath.join(to, siblingPairing.UNPAIRED_FILE)
     const here = awayRows(devices)
     const prior = awayRows(unpaired)
     let latest: Map<string, int> = new Map()
     let removals: Map<string, json.Value> = new Map()
     for (const row of prior.concat(marks)) {
       const node = wirecore.text(row, "node")
-      const at = siblingPairing.instantMs(wirecore.text(row, "at"))
+      const at = instants.read(wirecore.text(row, "at"))
       if (at == null || !regex.test(reach.DIGEST, node)) fail projectCarry.Unverified
       if (at <= (latest.get(node) ?? 0)) continue
       latest.set(node, at)
@@ -311,7 +315,7 @@ function pairedAfter(theirs: string, ours: string, since: int): int uses files, 
       const row = all[i]
       const phone = pairing.phoneOf(row)
       if (phone == null) fail projectCarry.Unverified
-      const at = siblingPairing.instantMs(phone.pairedAt) ?? 0
+      const at = instants.read(phone.pairedAt) ?? 0
       const node = phone.node?.id ?? ""
       if (latest.has(node) && at <= (latest.get(node) ?? 0)) continue
       if (i < here.length) {
@@ -340,7 +344,7 @@ function pairedAfter(theirs: string, ours: string, since: int): int uses files, 
 function takenOver(theirs: string, ours: string) uses files, shell, network, clock, random {
   if (folders.exists(doorRecordPath(ours)) || !folders.exists(doorRecordPath(theirs))) return
   const home = settings.home()
-  const later = home != null && folders.exists(joined(home, projectCarry.RECEIPT))
+  const later = home != null && folders.exists(filesPath.join(home, projectCarry.RECEIPT))
   const held = familyDoorLock(ours)
   if (held == null) return
   let written: DoorCopy[] = []
@@ -348,11 +352,11 @@ function takenOver(theirs: string, ours: string) uses files, shell, network, clo
     const read = readDoorRecord(theirs)
     if (read != null && readDoorRecord(ours) == null && !stillHosted(read)) {
       for (const copy of doorCopies(theirs, ours)) {
-        made(paths.dirname(gitRoot.style(), copy.path))
+        made(paths.dirname(filesPath.style(), copy.path))
         fileStore.publishAtomicSync(copy.path, copy.text, { mode: 0o600, parent: "must-stand" })
         written.push(copy)
       }
-      fileStore.publishAtomicSync(doorRecordPath(ours), `${recordJson({ ...read, on: read.on && !later, appTakenAt: null, app: null, host: null })}\n`, { mode: 0o600 })
+      fileStore.publishAtomicSync(doorRecordPath(ours), `${recordJson({ ...read, on: read.on && !later, appTakenAt: null, app: null, host: null, switchedAt: null })}\n`, { mode: 0o600 })
     }
   } catch (e: NotFound | Denied | json.BadJson | Unreadable | durablePublish.DurablePublishError) {
     for (const copy of written) {
@@ -367,9 +371,13 @@ function takenOver(theirs: string, ours: string) uses files, shell, network, clo
 }
 
 function revsReservedIn(folder: string): int uses files {
-  const text = files.read(joined(folder, REVS)) catch {
+  const text = files.read(filesPath.join(folder, REVS)) catch {
     return 0
   }
+  return throughIn(text)
+}
+
+function throughIn(text: string): int {
   const read = json.parse(text) catch {
     return 0
   }
@@ -377,11 +385,12 @@ function revsReservedIn(folder: string): int uses files {
   return through != null && through.kind == "int" && through.int > 0 ? through.int : 0
 }
 
-function reserveRevs(held: HeldDoorLock, from: int): int uses files, shell, clock, random {
-  const through = max(revsReservedIn(held.folder), from + REVS_RESERVED_AHEAD)
-  try {
-    fileStore.publishAtomicSync(joined(held.folder, REVS), `{"through":${through}}\n`, { mode: 0o600 })
-  } catch (e: durablePublish.DurablePublishError) {
+function reserveRevs(held: HeldDoorLock, from: int): int uses files, clock {
+  let through = from + REVS_RESERVED_AHEAD
+  durablePublish.changed(filesPath.join(held.folder, REVS), text => {
+    through = max(text == null ? 0 : throughIn(text), from + REVS_RESERVED_AHEAD)
+    return `{"through":${through}}\n`
+  }, { mode: 0o600 }) catch {
     return revsReservedIn(held.folder)
   }
   return through
@@ -406,7 +415,7 @@ function stands(path: string, kind: string): bool uses files {
 
 function missingPage(dir: string): string | null uses files {
   for (const name of [APP_PAGE, SET_UP_PAGE]) {
-    if (!stands(joined(dir, name), "file")) {
+    if (!stands(filesPath.join(dir, name), "file")) {
       return name
     }
   }
@@ -426,8 +435,8 @@ function moveCopy(from: string, to: string) uses files fails Unfit {
 }
 
 function liesIn(inner: string, outer: string): bool uses files {
-  const from = paths.relative(gitRoot.style(), outer, inner)
-  return from != null && (from == "" || from == "." || (from != ".." && !from.startsWith("../") && !paths.isAbsolute(gitRoot.style(), from)))
+  const from = paths.relative(filesPath.style(), outer, inner)
+  return from != null && (from == "" || from == "." || (from != ".." && !from.startsWith("../") && !paths.isAbsolute(filesPath.style(), from)))
 }
 
 function real(path: string): string uses files fails Unfit {
@@ -506,14 +515,14 @@ function copyFolder(from: string, to: string, into: CopyInto, above: string[], l
     if (entry.name == leaveOut) {
       continue
     }
-    const source = joined(from, entry.name)
+    const source = filesPath.join(from, entry.name)
     const at = files.stat(source) catch {
       fail Unfit { words: `${source} could not be read` }
     }
     if (at.kind == "folder") {
-      copyFolder(source, joined(to, entry.name), into, inside, "")
+      copyFolder(source, filesPath.join(to, entry.name), into, inside, "")
     } else if (at.kind == "file") {
-      copyFile(source, joined(to, entry.name))
+      copyFile(source, filesPath.join(to, entry.name))
     } else {
       fail Unfit { words: `${source} is neither a file nor a folder` }
     }
@@ -538,21 +547,21 @@ function sameFolder(from: string, copy: string, into: CopyInto, above: string[])
     return false
   }
   for (const entry of names) {
-    const source = joined(from, entry.name)
+    const source = filesPath.join(from, entry.name)
     const at = files.stat(source) catch {
       fail Unfit { words: `${source} could not be read` }
     }
-    const kept = files.lstat(joined(copy, entry.name)) catch {
+    const kept = files.lstat(filesPath.join(copy, entry.name)) catch {
       return false
     }
     if (at.kind == "folder") {
-      if (!sameFolder(source, joined(copy, entry.name), into, inside)) return false
+      if (!sameFolder(source, filesPath.join(copy, entry.name), into, inside)) return false
       continue
     }
     if (at.kind != "file") {
       fail Unfit { words: `${source} is neither a file nor a folder` }
     }
-    if (kept.kind != "file" || kept.size != at.size || !sameBytes(source, joined(copy, entry.name))) {
+    if (kept.kind != "file" || kept.size != at.size || !sameBytes(source, filesPath.join(copy, entry.name))) {
       return false
     }
   }
@@ -586,7 +595,7 @@ function unlockCopy(path: string) uses files {
     if (at.kind == "folder") {
       files.chmod(path, 0o700)
       for (const entry of listed(path)) {
-        unlockCopy(joined(path, entry.name))
+        unlockCopy(filesPath.join(path, entry.name))
       }
     } else if (at.kind == "file") {
       files.chmod(path, 0o600)
@@ -626,7 +635,7 @@ function takeApp(folder: string, from: string): AppTake uses files fails Unfit {
   }
   try {
     copyFolder(from, taking, { door, taking }, [], APP_PAGE)
-    copyFile(joined(from, APP_PAGE), joined(taking, APP_PAGE))
+    copyFile(filesPath.join(from, APP_PAGE), filesPath.join(taking, APP_PAGE))
     const lost = missingPage(taking)
     if (lost != null) {
       fail Unfit { words: `${lost} disappeared during the copy` }

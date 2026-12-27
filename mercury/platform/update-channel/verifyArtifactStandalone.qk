@@ -12,7 +12,7 @@ function launcherNotice(argv: string[]) uses files, shell, screen, clock {
     return
   }
   const style = filesPath.style()
-  const dir = paths.dirname(style, provenanceNotice.realpathSafe(shell.program()))
+  const dir = paths.dirname(style, quietly.real(shell.program()))
   if (!folders.exists(paths.join(style, dir, "manifest.json"))) {
     return
   }

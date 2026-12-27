@@ -39,16 +39,11 @@ function bytes(text: string): int | null {
 
 function apply() uses files, shell, memory {
   const wanted = chosen(wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "memoryLimit"))
-  memory.limit(wanted ?? memory.installed())
-}
-
-function built(): int uses files, shell {
-  const wanted = chosen(wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "memoryLimit"))
-  return wanted == null ? 0 : wanted == 0 ? -1 : wanted
+  memory.limit(wanted ?? shell.machine().memory)
 }
 
 function facts(): Facts uses shell, memory {
-  return { installed: memory.installed(), used: memory.used(), outside: shell.env("QUICKSILVER_MEMORY") ?? "" }
+  return { installed: shell.machine().memory, used: memory.used(), outside: shell.env("QUICKSILVER_MEMORY") ?? "" }
 }
 
 function words(limit: int): string {

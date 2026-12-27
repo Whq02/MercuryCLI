@@ -1,0 +1,3 @@
+const DESCRIPTION = "If your final answer has more than two sentences, give it to the user with this tool, not as text. Then the user reads each word while you write it. This ends your turn."
+
+const SHOWN = "The user sees this answer."

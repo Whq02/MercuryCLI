@@ -17,22 +17,22 @@ function fmtDur(ms: int): string {
 }
 
 function workerRow(w: Map<string, json.Value>, stallMs: int): DaemonWorkerRow {
-  const busy = protocol.flag(w, "busy")
-  const turnMs = protocol.number(w, "turnElapsedMs")
-  const model = protocol.text(w, "model")
-  const effort = protocol.text(w, "effort")
-  const ctx = protocol.number(w, "contextPct")
+  const busy = jsonvalue.isTrue(w.get("busy"))
+  const turnMs = jsonvalue.intOf(w.get("turnElapsedMs"))
+  const model = jsonvalue.textAt(w, "model")
+  const effort = jsonvalue.textAt(w, "effort")
+  const ctx = jsonvalue.intOf(w.get("contextPct"))
   return {
-    short: protocol.text(w, "short"),
-    state: protocol.text(w, "state"),
+    short: jsonvalue.textAt(w, "short"),
+    state: jsonvalue.textAt(w, "state"),
     model: model != "" ? model : "?",
     effort: effort != "" ? effort : "?",
     ctx: ctx != null ? `${ctx}%` : "\u{2013}",
-    respawns: protocol.number(w, "respawns") ?? 0,
+    respawns: jsonvalue.intOf(w.get("respawns")) ?? 0,
     busy,
     elapsed: busy && turnMs != null && turnMs > 0 ? fmtDur(turnMs) : "",
     stalled: busy && turnMs != null && turnMs > stallMs,
-    outcome: protocol.text(w, "outcome")
+    outcome: jsonvalue.textAt(w, "outcome")
   }
 }
 

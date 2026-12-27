@@ -1,6 +1,6 @@
 const PROBE_TIMEOUT_MS = 10000
 
-type MoonshotObservedBalance = { observedAtMs: int, availableBalance: float, voucherBalance?: float, cashBalance?: float }
+type MoonshotObservedBalance = { observedAtMs: int, availableBalance: float }
 
 type MoonshotKeyProbe = { state: "confirmed", balance: MoonshotObservedBalance } | { state: "refused", status: int } | { state: "unverified", message: string }
 
@@ -37,11 +37,11 @@ function decodeMoonshotBalance(body: json.Value, nowMs: int): MoonshotObservedBa
   if (data == null || data.kind != "map") {
     return null
   }
-  const available = catalogueBody.amount(wirecore.at(data, "available_balance"))
+  const available = jsonvalue.floatOf(wirecore.at(data, "available_balance"))
   if (available == null) {
     return null
   }
-  return { observedAtMs: nowMs, availableBalance: available, voucherBalance: catalogueBody.amount(wirecore.at(data, "voucher_balance")), cashBalance: catalogueBody.amount(wirecore.at(data, "cash_balance")) }
+  return { observedAtMs: nowMs, availableBalance: available }
 }
 
 function fetchMoonshotBalance(key: string): MoonshotKeyProbe uses shell, network, clock {
@@ -123,16 +123,8 @@ function kimiManagedUsageError(): string uses files, shell, secrets {
   return managed(activeSignInIdentity()).error
 }
 
-function wireNumber(value: json.Value): float | null {
-  if (value == null) {
-    return null
-  }
-  const read = value.kind == "string" ? (value.string.trim() == "" ? null : parseNumber(value.string.trim())) : catalogueBody.amount(value)
-  return read != null && read - read == 0.0 ? read : null
-}
-
 function wireInt(value: json.Value): int | null {
-  const read = wireNumber(value)
+  const read = jsonvalue.statedNumber(value)
   return read == null ? null : Math.trunc(read)
 }
 
@@ -148,7 +140,7 @@ function wireInstant(value: json.Value): int | null {
       return null
     }
   }
-  const read = catalogueBody.amount(value)
+  const read = jsonvalue.floatOf(value)
   if (read == null || read - read != 0.0 || read <= 0.0) {
     return null
   }
@@ -197,7 +189,7 @@ function wireCounts(r: json.Value): Counts | null {
 }
 
 function wireRatio(r: json.Value): float | null {
-  const ratio = wireNumber(wirecore.at(r, "used_ratio") ?? wirecore.at(r, "usedRatio"))
+  const ratio = jsonvalue.statedNumber(wirecore.at(r, "used_ratio") ?? wirecore.at(r, "usedRatio"))
   return ratio != null && ratio >= 0.0 ? ratio : null
 }
 
@@ -225,7 +217,7 @@ function decodeExtraUsage(raw: json.Value): KimiExtraUsage | null {
   if (wirecore.text(balance, "type") != "BOOSTER") {
     return null
   }
-  const left = wireNumber(wirecore.at(balance, "amountLeft"))
+  const left = jsonvalue.statedNumber(wirecore.at(balance, "amountLeft"))
   if (left == null || left != Math.trunc(left) * 1.0 || Math.abs(left) > 9007199254740991.0) {
     return null
   }
@@ -317,17 +309,20 @@ function fetchKimiManagedUsage(accessToken: string, region: string, identity: st
   return { state: "confirmed", usage: decoded }
 }
 
-function refreshKimiManagedUsage(force: bool): bool uses files, shell, network, clock, secrets {
+function refreshKimiManagedUsage(force: bool): bool uses files, shell, network, clock, secrets, random, screen {
+  refreshTurn.fresh(moonshotAccounts.RENEWAL)
   const now = clock.now()
   const identity = activeSignInIdentity()
   const seen = managed(identity).usage
   if (identity == "none" || (!force && seen != null && now - seen.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS)) {
     return false
   }
-  moonshotAccounts.currentTokens(now)
   const token = moonshotAccounts.accessToken() catch {
     return false
   }
-  fetchKimiManagedUsage(token, moonshotAccounts.moonshotLoginRegion(), identity)
+  const read = fetchKimiManagedUsage(token, moonshotAccounts.moonshotLoginRegion(), identity)
+  if (read.state == "refused" && read.status == 401 && refreshTurn.good(refreshTurn.taken(moonshotAccounts.RENEWAL, token))) {
+    fetchKimiManagedUsage(moonshotAccounts.heldToken(), moonshotAccounts.moonshotLoginRegion(), activeSignInIdentity())
+  }
   return true
 }

@@ -2,28 +2,24 @@ const READ_RANGES_NAMED = 5
 
 type Include = "read" | "content" | "none" | "current"
 
-type Carry = { windows: readThrough.CarriedWindow[], ranges: readThrough.LineRange[], rest: readThrough.LineRange[], generation: string }
+type Carry = { windows: readThrough.CarriedWindow[], rest: readThrough.LineRange[], generation: string }
 
-type Knowledge = { verdict: "known" | "refused" | "carry", message: resultText.Pair, unread: bool, gaps: readThrough.LineRange[], carry: Carry | null, unshown: bool }
+type Knowledge = { verdict: "known" | "refused" | "carry", message: resultText.Pair, gaps: readThrough.LineRange[], carry: Carry | null, unshown: bool }
 
 type ReadLines = { ranges: readThrough.LineRange[], recorded: readThrough.LineRange[], ledger: readThrough.LineRange[], earlier: bool, attachmentOnly: bool, separate: bool }
 
-type Named = { lines: readThrough.LineRange[] | null, missing: resultText.Pair, hunks: bool }
+type Named = { lines: readThrough.LineRange[] | null, missing: resultText.Pair }
 
 type CarryAsk = { generation: string | null, oldString: string | null }
 
 type SameCall = { text: resultText.Pair, sentence: resultText.Pair, ranges: readThrough.LineRange[] }
 
 function known(): Knowledge {
-  return { verdict: "known", message: resultText.data(""), unread: false, gaps: [], carry: null, unshown: false }
+  return { verdict: "known", message: resultText.data(""), gaps: [], carry: null, unshown: false }
 }
 
-function refused(message: resultText.Pair, unread: bool): Knowledge {
-  return { verdict: "refused", message, unread, gaps: [], carry: null, unshown: false }
-}
-
-function lineCountOf(content: string): int {
-  return editResult.lineCountOf(content)
+function refused(message: resultText.Pair): Knowledge {
+  return { verdict: "refused", message, gaps: [], carry: null, unshown: false }
 }
 
 function linesOfMatches(content: string, oldString: string, replaceAll: bool): readThrough.LineRange[] | null {
@@ -33,7 +29,7 @@ function linesOfMatches(content: string, oldString: string, replaceAll: bool): r
   }
   let ranges: readThrough.LineRange[] = []
   const height = actual.split("\n").length - 1
-  const lastLine = lineCountOf(content)
+  const lastLine = editResult.lineCountOf(content)
   let from = 0
   let line = 1
   let at = content.indexOf(actual)
@@ -87,7 +83,7 @@ function seenRanges(ranges: readThrough.LineRange[]): seenLines.SeenRange[] {
 }
 
 function planCarry(content: string, expandedPath: string, gaps: readThrough.LineRange[]): readThrough.ReadThroughPlan {
-  return readThrough.planReadThrough(content, readThrough.widenLineRanges(gaps, readThrough.READ_THROUGH_MARGIN, lineCountOf(content)), expandedPath, readThrough.readWindowBound(), 1)
+  return readThrough.planReadThrough(content, readThrough.widenLineRanges(gaps, readThrough.READ_THROUGH_MARGIN, editResult.lineCountOf(content)), expandedPath, readThrough.readWindowBound())
 }
 
 function planUnreadLines(expandedPath: string, currentContent: string, gaps: readThrough.LineRange[], generationAtRead: string | null): Carry | null uses files {
@@ -102,26 +98,25 @@ function planUnreadLines(expandedPath: string, currentContent: string, gaps: rea
   for (const window of plan.windows) {
     ranges.push({ start: window.start, end: window.end })
   }
-  return { windows: plan.windows, ranges, rest: readThrough.linesOutside(gaps, ranges), generation: generationAtRead }
+  return { windows: plan.windows, rest: readThrough.linesOutside(gaps, ranges), generation: generationAtRead }
 }
 
-function recordCarry(owner: string, expandedPath: string, generation: string, windows: readThrough.CarriedWindow[]) uses clock {
+function recordCarry(owner: string, expandedPath: string, generation: string, windows: readThrough.CarriedWindow[]) {
   for (const window of windows) {
     seenLines.recordSeenLines(owner, expandedPath, generation, window.start, window.end - window.start + 1, [])
-    snapshotRing.rememberAnchoredSnapshot(owner, window.anchor, window.content, expandedPath, clock.now())
   }
 }
 
 function readLinesOf(entry: fileStateCache.FileState | null, currentContent: string, includeRead: bool, generation: string | null, ledger: seenLines.Seen | null): ReadLines {
   let ranges: readThrough.LineRange[] = []
-  const currentBody = fileFacts.splitLeadingBom(currentContent)
+  const currentBody = utf8.unmarked(currentContent)
   let earlier = false
   let attachmentOnly = false
   if (includeRead && entry != null) {
     if (entry.isPartialView) {
       attachmentOnly = true
     } else {
-      const count = lineCountOf(entry.content)
+      const count = editResult.lineCountOf(entry.content)
       if (fileFacts.isFullReadEntry(entry)) {
         if (entry.content == currentBody && count > 0) {
           ranges.push({ start: 1, end: count })
@@ -132,7 +127,7 @@ function readLinesOf(entry: fileStateCache.FileState | null, currentContent: str
         const start = math.max(1, entry.offset ?? 1)
         const shown = entry.content.split("\n").length
         if (currentBody.split("\n").slice(start - 1, start - 1 + shown).join("\n") == entry.content) {
-          ranges.push({ start, end: math.max(start, math.min(start + shown - 1, lineCountOf(currentBody))) })
+          ranges.push({ start, end: math.max(start, math.min(start + shown - 1, editResult.lineCountOf(currentBody))) })
         } else {
           earlier = true
         }
@@ -174,8 +169,8 @@ function readKnowledgeWords(displayPath: string, read: ReadLines, addressed: rea
   return resultText.compose([reads, address, covers, "."])
 }
 
-function clippedReadRefusal(owner: string, path: string, displayPath: string, content: string, touched: readThrough.LineRange[] | null, oldString: string | null): resultText.Pair uses files {
-  const cuts = seenLines.columnCutsOf(owner, path, seenLines.fileGeneration(path))
+function clippedReadRefusal(owner: string, path: string, displayPath: string, content: string, touched: readThrough.LineRange[] | null, oldString: string | null, generation: string | null): resultText.Pair {
+  const cuts = seenLines.columnCutsOf(owner, path, generation)
   if (cuts.length == 0 || touched == null) {
     return resultText.data("")
   }
@@ -215,31 +210,13 @@ function clippedReadRefusal(owner: string, path: string, displayPath: string, co
   return resultText.data("")
 }
 
-function rangeAnchorWindow(anchor: string): readThrough.LineRange | null {
-  const parsed = snapshotAnchor.parseAnchor(anchor)
-  if (parsed == null || parsed.kind != "range") {
-    return null
-  }
-  return parsed.lineCount > 0 ? { start: parsed.startLine, end: parsed.startLine + parsed.lineCount - 1 } : null
-}
-
-function readKnowledge(owner: string, expandedPath: string, displayPath: string, currentContent: string, expectedAnchor: string, touched: readThrough.LineRange[] | null, includeRead: Include, named: Named | null, carry: CarryAsk | null): Knowledge uses files, shell, random {
-  const clipped = clippedReadRefusal(owner, expandedPath, displayPath, currentContent, touched, carry == null ? null : carry.oldString)
+function readKnowledge(owner: string, expandedPath: string, displayPath: string, currentContent: string, touched: readThrough.LineRange[] | null, includeRead: Include, named: Named | null, carry: CarryAsk | null): Knowledge uses files, shell, random {
+  const clipped = clippedReadRefusal(owner, expandedPath, displayPath, currentContent, touched, carry == null ? null : carry.oldString, seenLines.fileGeneration(expandedPath))
   if (clipped.today != "") {
-    return refused(clipped, false)
+    return refused(clipped)
   }
   const entry = fileStateCache.get(owner, expandedPath)
   if (includeRead == "read" && entry != null && readCoversRanges(entry, touched)) {
-    return known()
-  }
-  let anchorOk = false
-  let anchorFailure = ""
-  if (expectedAnchor != "") {
-    const check = snapshotAnchor.checkAnchor(expectedAnchor, currentContent, displayPath)
-    anchorOk = check.ok
-    anchorFailure = check.ok ? "" : snapshotAnchor.formatAnchorFailure(check, expectedAnchor)
-  }
-  if (expectedAnchor.startsWith("fa:") && anchorOk) {
     return known()
   }
   const generation = seenLines.fileGeneration(expandedPath)
@@ -256,10 +233,7 @@ function readKnowledge(owner: string, expandedPath: string, displayPath: string,
     read.separate = true
     read.ranges = read.ledger
   }
-  const anchorFailed = expectedAnchor != "" && !anchorOk
-  const bound = named != null && named.hunks && anchorOk ? rangeAnchorWindow(expectedAnchor) : null
-  const outsideBound = bound != null && addressed != null && readThrough.linesOutside(addressed, [bound]).length > 0
-  const admissible = !read.earlier && !anchorFailed && !outsideBound && generation != null
+  const admissible = !read.earlier && generation != null
   let unshown = false
   let carried: Carry | null = null
   let gaps: readThrough.LineRange[] = []
@@ -268,7 +242,7 @@ function readKnowledge(owner: string, expandedPath: string, displayPath: string,
     const planned = gaps.length > 0 ? planUnreadLines(expandedPath, currentContent, gaps, carry.generation) : null
     if (planned != null && planned.rest.length == 0 && admissible) {
       if (read.ranges.length > 0) {
-        return { verdict: "carry", message: resultText.data(""), unread: false, gaps, carry: planned, unshown: false }
+        return { verdict: "carry", message: resultText.data(""), gaps, carry: planned, unshown: false }
       }
       unshown = true
       carried = planned
@@ -276,9 +250,6 @@ function readKnowledge(owner: string, expandedPath: string, displayPath: string,
   }
   const unread = read.ranges.length == 0 && !read.separate
   let failed: resultText.Pair[] = []
-  if (anchorFailed) {
-    failed.push(unread ? resultText.format(coverageResultWords.NOT_FROM_READ, [["path", displayPath]]) : resultText.compose([coverageResultWords.CHECK, anchorFailure]))
-  }
   if (generation == null) {
     failed.push(coverageResultWords.GENERATION)
   } else if (read.earlier) {
@@ -289,11 +260,9 @@ function readKnowledge(owner: string, expandedPath: string, displayPath: string,
   const words = readKnowledgeWords(displayPath, read, unread ? null : addressed, named == null ? coverageResultWords.OLD : named.missing)
   const why = neverRead ? coverageResultWords.UNREAD : read.earlier ? coverageResultWords.CHANGED : resultText.data("")
   const others = why.today == "" ? resultText.data("") : otherSession.liveSessions()
-  const normal = unread || (!anchorFailed && !outsideBound)
-  const opening = normal ? resultText.append(coverageResultWords.BEFORE, why) : anchorFailed ? coverageResultWords.MISMATCH : resultText.format(coverageResultWords.BOUND, [["ranges", boundWords(bound)]])
-  const lead = resultText.compose([opening, normal ? coverageResultWords.EDIT : coverageResultWords.NEEDS, coverageResultWords.NEED, ".", normal ? others : resultText.data("")])
-  const message = resultText.join([lead, resultText.join(failed, " "), words], " ")
-  return { verdict: "refused", message, unread, gaps, carry: carried, unshown: neverRead && others.today == "" && unshown }
+  const lead = resultText.compose([coverageResultWords.BEFORE, why, coverageResultWords.NEED, others])
+  const message: resultText.Pair = { today: [lead.today, failed.map(each => each.today).join(" "), words.today].join(" "), text: `${lead.text}${words.text}` }
+  return { verdict: "refused", message, gaps, carry: carried, unshown: neverRead && others.today == "" && unshown }
 }
 
 function carriedByExactText(knowledge: Knowledge, content: string, oldString: string): Knowledge {
@@ -352,7 +321,7 @@ function mapRangesThroughPatch(ranges: readThrough.LineRange[], hunks: diff.Stru
 function sameCallReadThrough(gaps: readThrough.LineRange[], before: string, after: string, patch: diff.StructuredPatchHunk[], expandedPath: string): SameCall {
   const oneGap = gaps.length == 1 && gaps[0].start == gaps[0].end
   const unread = resultText.format(oneGap ? editResultWords.GAP : editResultWords.GAPS, [["ranges", readThrough.spellLineRanges(gaps)]])
-  const mapped = after == before ? gaps : mapRangesThroughPatch(gaps, patch, math.max(1, lineCountOf(after)))
+  const mapped = after == before ? gaps : mapRangesThroughPatch(gaps, patch, math.max(1, editResult.lineCountOf(after)))
   const plan = planCarry(after, expandedPath, mapped)
   if (plan.windows.length == 0) {
     const sentence = resultText.compose([unread, "."])
@@ -367,28 +336,24 @@ function sameCallReadThrough(gaps: readThrough.LineRange[], before: string, afte
   return { text: resultText.compose([sentence, "\n\n", readThrough.renderCarriedWindows(plan.windows)]), sentence, ranges: shown }
 }
 
-function knowledgeBeforeWrite(owner: string, expandedPath: string, displayPath: string, content: string, expectedAnchor: string, generation: string | null, ledger: seenLines.Seen | null): readThrough.LineRange[] uses files {
-  const lastLine = lineCountOf(content)
-  if (lastLine == 0) {
+function knowledgeBeforeWrite(owner: string, expandedPath: string, content: string, generation: string | null, ledger: seenLines.Seen | null): readThrough.LineRange[] uses files {
+  if (editResult.lineCountOf(content) == 0) {
     return []
   }
-  let ranges = readLinesOf(fileStateCache.get(owner, expandedPath), content, true, generation, ledger).ranges
-  if (expectedAnchor != "" && snapshotAnchor.checkAnchor(expectedAnchor, content, displayPath).ok) {
-    let window: readThrough.LineRange | null = { start: 1, end: lastLine }
-    if (!expectedAnchor.startsWith("fa:")) {
-      window = rangeAnchorWindow(expectedAnchor)
-    }
-    if (window != null) {
-      ranges.push(window)
-    }
-  }
-  return readThrough.coalesceLineRanges(ranges)
+  const entry = fileStateCache.get(owner, expandedPath)
+  return readLinesOf(entry?.folded == true ? null : entry, content, true, generation, ledger).ranges
 }
 
-function noMatchWords(owner: string, expandedPath: string, displayPath: string, expectedAnchor: string, currentContent: string, oldString: string, newString: string): resultText.Pair uses files, shell, random {
-  const read = knowledgeBeforeWrite(owner, expandedPath, displayPath, currentContent, expectedAnchor, seenLines.fileGeneration(expandedPath), seenLines.seenLinesOf(owner, expandedPath, null))
-  const hint = editResult.noMatchHint(currentContent, oldString, newString, read, expandedPath)
-  return hint.today == "" ? hint : resultText.compose(["\n", hint])
+function noMatchWords(owner: string, expandedPath: string, currentContent: string, oldString: string, newString: string): resultText.Pair uses files, shell, random {
+  const read = knowledgeBeforeWrite(owner, expandedPath, currentContent, seenLines.fileGeneration(expandedPath), seenLines.seenLinesOf(owner, expandedPath, null))
+  const today = editResult.noMatchHint(currentContent, oldString, newString, read, expandedPath)
+  const whole: readThrough.LineRange[] = filesystem.matchingRuleForInput(expandedPath, permissionDoor.toolPermissionContext(), "read", "deny") == null ? [{ start: 1, end: editResult.lineCountOf(currentContent) }] : []
+  const near = editResult.nearestLines(currentContent, oldString, newString, read)
+  const { text, shown } = near.shown.length > 0 ? near : editResult.nearestLines(currentContent, oldString, newString, whole)
+  if (shown.length > 0) {
+    readPieces.printed(owner, expandedPath, readPieces.numbered(shown, 1))
+  }
+  return { today: today == "" ? "" : `\n${today}`, text: text == "" ? "" : ` ${text}` }
 }
 
 function authoredLinesOf(hunks: diff.StructuredPatchHunk[]): readThrough.LineRange[] {
@@ -416,24 +381,107 @@ function stampOwnEditAsSeen(owner: string, expandedPath: string, generation: str
   if (generation == null) {
     return
   }
-  const lastLine = math.max(1, lineCountOf(updatedFile))
+  const lastLine = math.max(1, editResult.lineCountOf(updatedFile))
   const shifted = patch.length == 0 ? known : mapRangesThroughPatch(known, patch, lastLine)
   const authored = authoredLinesOf(patch)
   for (const range of readThrough.coalesceLineRanges(shifted.concat(authored))) {
     seenLines.recordSeenLines(owner, expandedPath, generation, range.start, range.end - range.start + 1, [])
   }
-  seenLines.recordLinesWritten(owner, expandedPath, generation, seenRanges(authored))
+  seenLines.recordLaneWrite(owner, expandedPath, generation, seenRanges(authored))
 }
 
-function readKnowledgeRefusal(owner: string, expandedPath: string, displayPath: string, currentContent: string, expectedAnchor: string, touched: readThrough.LineRange[] | null, includeRead: Include): resultText.Pair uses files, shell, random {
+function readKnowledgeRefusal(owner: string, expandedPath: string, displayPath: string, currentContent: string, touched: readThrough.LineRange[] | null, includeRead: Include): resultText.Pair uses files, shell, random {
   if (includeRead == "current") {
     const entry = fileStateCache.get(owner, expandedPath)
     return entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, currentContent) ? otherSession.modified() : resultText.data("")
   }
-  const knowledge = readKnowledge(owner, expandedPath, displayPath, currentContent, expectedAnchor, touched, includeRead, null, null)
+  const knowledge = readKnowledge(owner, expandedPath, displayPath, currentContent, touched, includeRead, null, null)
   return knowledge.verdict != "refused" ? resultText.data("") : knowledge.message
 }
 
-function boundWords(bound: readThrough.LineRange | null): string {
-  return bound == null ? "" : readThrough.spellLineRanges([bound])
+function wholeKnown(seat: string, path: string, content: string): bool uses files, shell, random {
+  const entry = fileStateCache.shown(seat, path)
+  return entry != null && !entry.isPartialView && fileFacts.isFullReadEntry(entry) && fileFacts.readStillMatches(entry, content) || seenLines.wholeFileSeen(seat, path, content)
+}
+
+type Proof = { hunks: editHunks.EditHunkInput[], shown: readThrough.LineRange[] | null, refusal: resultText.Pair | null }
+
+function refusedHunk(hunks: editHunks.EditHunkInput[], refusal: resultText.Pair): Proof {
+  return { hunks, shown: null, refusal }
+}
+
+function lostBy(stand: readPieces.Stand, dated: bool, shifted: bool, proven: bool): "moved" | "counted" | "dated" | null {
+  if (stand.why == "moved") {
+    return "moved"
+  }
+  if (dated && stand.why != "unseen") {
+    return shifted ? "dated" : null
+  }
+  return stand.why == "" || proven ? null : "counted"
+}
+
+function namedPlace(body: string, rows: readPieces.Row[], hunk: editHunks.EditHunkInput, line: int, now: int): int {
+  const places = [now, line].filter(place => place > 0 && readPieces.standsAt(rows, place) && editHunks.provesCount(body, { start: place, end: place }, hunk, [place]))
+  return places.length == 1 ? places[0] : 0
+}
+
+function provenByRows(seat: string, path: string, modified: int, content: string, hunks: editHunks.EditHunkInput[], given: lineAnchors.Given[], program: bool, dated: bool): Proof uses files, shell, random {
+  const unproven: Proof = { hunks, shown: null, refusal: null }
+  if (program && !editHunks.allAnchored(hunks)) {
+    const plain = hunks.find(hunk => lineAnchors.parseHashedLinesSpelling(hunk.lines) == null)
+    return refusedHunk(hunks, resultText.append(resultText.format(hunkResultWords.HASH_LINE, [["spelling", plain?.lines ?? ""], ["count", `${lineAnchors.LINE_ANCHOR_HEX}`]]), hunkResultWords.NOT_WRITTEN))
+  }
+  const read = fileStateCache.shown(seat, path)
+  const body = utf8.unmarked(content)
+  const plan = editHunks.planHunks(body, hunks, given)
+  if (!plan.ok) {
+    const words = editHunks.refusalText(plan)
+    return refusedHunk(hunks, read == null ? words : otherSession.sinceRead(seat, path, modified, read, content, words))
+  }
+  const held = read == null ? null : readPieces.heldAt(read, fileStateCache.roundOf(seat))
+  const same = read != null && read.pieces == null && !read.isPartialView && fileFacts.readStillMatches(read, content)
+  const found = held == null || same ? held : readPieces.moved(held, readPieces.wholeNow(body))
+  const generation = seenLines.fileGeneration(path)
+  const seen = seenLines.seenLinesOf(seat, path, generation)?.ranges ?? []
+  const numbers = readPieces.withPrinted(found?.numbers ?? readPieces.NO_NUMBERS, seenLines.numberedLinesOf(seat, path, generation))
+  let placed: editHunks.EditHunkInput[] = []
+  let lost: lineAnchors.Lost[] = []
+  for (let i = 0; i < hunks.length; i += 1) {
+    const hunk = hunks[i]
+    const asked = editHunks.parseHunkRange(hunk.lines)
+    if (asked == null) {
+      placed.push(hunk)
+      continue
+    }
+    const range: readThrough.LineRange = { start: asked.start, end: math.max(asked.start, math.min(asked.end, plan.totalLines)) }
+    const stand = readPieces.standOf(numbers, range)
+    if (stand.why == "unseen" && readPieces.rowAt(numbers.fresh, stand.lost) != null) {
+      return refusedHunk(hunks, resultText.append(coverageResultWords.BEFORE, hunkResultWords.NOT_WRITTEN))
+    }
+    if (stand.why == "unseen" && readThrough.linesOutside([range], lineRanges(seen)).length > 0) {
+      return unproven
+    }
+    const named = stand.why == "moved" && range.start == range.end ? namedPlace(body, numbers.rows, hunk, stand.lost, stand.now) : 0
+    if (named > 0) {
+      placed.push({ ...hunk, lines: `${named}` })
+      continue
+    }
+    const end = stand.start + range.end - range.start
+    const why = lostBy(stand, dated, numbers.shifted, stand.why == "counted" && editHunks.provesCount(body, { start: stand.start, end }, hunk, stand.counted))
+    if (why != null) {
+      const line = stand.lost == 0 ? range.start : stand.lost
+      lost.push({ hunk: i + 1, spelling: hunk.lines, line, now: stand.now, why: why == "counted" && seenLines.numberedBefore(seat, path, line) ? "moved" : why, places: stand.why == "unseen" ? [range.start, range.end] : stand.places })
+      continue
+    }
+    placed.push({ ...hunk, lines: stand.start == end ? `${end}` : `${stand.start}-${end}` })
+  }
+  if (lost.length == 0) {
+    return { hunks: placed, shown: found?.shown ?? plan.spans.map(span => ({ start: span.start, end: span.end })), refusal: null }
+  }
+  const { words, shown } = lineAnchors.lostLinesRefusal(lost, lineAnchors.pageOf(body))
+  const said = resultText.append(words, hunkResultWords.NOT_WRITTEN)
+  const refusal = read == null ? said : otherSession.sinceRead(seat, path, modified, read, content, said)
+  readPieces.printed(seat, path, readPieces.numbered(shown, 1))
+  snapshotRing.remember(seat, path, body)
+  return refusedHunk(hunks, refusal)
 }

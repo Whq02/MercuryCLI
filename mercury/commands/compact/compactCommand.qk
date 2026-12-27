@@ -38,6 +38,9 @@ function failureLine(e: foldLimits.Failed): string {
 }
 
 function call(args: string, mut chatting: chat.Chatting, fromMessageId?: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (agyModel.isAgyModel(chatting.selector)) {
+    return processSlashCommand.said("compact", args, utilityModel.AGY_COMPACT_WORDS, false, chatting)
+  }
   const past = transcriptReader.past(chatting.kept.record)
   const partial = fromMessageId != null
   const start = fromMessageId == null ? 0 : controlHandlers.operatorTurnAt(past.history, fromMessageId)
@@ -72,12 +75,11 @@ function call(args: string, mut chatting: chat.Chatting, fromMessageId?: string)
     entries: partial ? [] : past.entries,
     now: partial ? "" : past.now,
     rules: past.rules,
-    asked: past.asked,
     openerAt: -1,
     ledger: past.ledger,
     instructions: args,
     auto: false,
-    refold: { isRefold: false, turnsSincePreviousFold: -1, autoFoldThreshold: ceiling, previousFoldTurnId: "", mustShrink: !partial },
+    refold: { autoFoldThreshold: ceiling, mustShrink: !partial },
     overflow: null,
     zone: localtime.load()
   }
@@ -89,13 +91,14 @@ function call(args: string, mut chatting: chat.Chatting, fromMessageId?: string)
       return landedFold(fromNotes.value, args, chatting, past, fromMessageId)
     }
   }
+  const asks = partial ? [] : turnAsk.asks(turnAsk.standing(history, -1, true))
   const projected = partial ? null : projection.projectManualFold(history, meter, past.now, {
     keepTail: verbatimTail.isMercuryFoldKeepTailEnabled(),
     tokenBudget,
     density,
-    ask: null,
-    selectTail: opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, density, maxRounds: opts.maxRounds, fits: opts.fits }),
-    fitsUnder: foldConversation.makeFitsUnder({ messages: history, turnAsk: null, density }),
+    asks,
+    selectTail: opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, density, maxRounds: opts.maxRounds, fits: opts.fits, asks }),
+    fitsUnder: foldConversation.makeFitsUnder({ messages: history, asks, density }),
     base: 0,
     landing: verbatimTail.foldLandingCeiling(ceiling, history, density, meter.density.residuals, autoFoldWindow.getTurnReserveTokens(seated)),
     ceiling,
@@ -123,6 +126,10 @@ function landedFold(result: foldResult.FoldResult, args: string, mut chatting: c
     foldStatusAndRestore.ended("", "failed", now, "the record could not be written", null)
     chat.settled(past.history, providerUsage.activeSourceUsage(chatting.selector), now)
     return refused(args, chatting, "Error during compaction: the record could not be written")
+  }
+  const rules = result.rules ?? null
+  if (rules != null) {
+    operatorRules.ruled(chatting.kept, now, rules)
   }
   foldWarningSuppression.suppressFoldWarning()
   postFoldCleanup.runPostFoldCleanup("", result.history)

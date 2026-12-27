@@ -38,6 +38,10 @@ function allocatePasteId(c: useComposerState.Composer): Allocated {
   return { composer: { ...c, nextPasteId: candidate + 1 }, id: candidate }
 }
 
+function putBack(c: useComposerState.Composer, back: imageStore.PastedAgain, mode: textInput.InputMode): useComposerState.Composer {
+  return { ...c, mode, input: input.insert(input.clear(c.input), back.text), pastedContents: back.pastedContents, nextPasteId: max(c.nextPasteId, scanText(back.text, 0) + 1) }
+}
+
 function insertAtCursor(c: useComposerState.Composer, text: string): useComposerState.Composer {
   const currentText = c.input.text
   const range = composerSelection.range(c)
@@ -58,23 +62,43 @@ function insertAtCursor(c: useComposerState.Composer, text: string): useComposer
   return { ...c, selection: composerSelection.idle(), input: { ...c.input, text: head + payload + tail, at: (head + payload).length, goal: -1 } }
 }
 
-function insertAtomic(c: useComposerState.Composer, text: string): useComposerState.Composer {
-  return insertAtCursor(c, text)
-}
-
 const IMAGE_ATTACHED_MS = 4000
 const IMAGE_FAILED_MS = 10000
 const NO_IMAGE_MS = 1000
 
-function handleImagePaste(c: useComposerState.Composer, image: imagePaste.ImageWithDimensions, filename: string | null, sourcePath: string | null, now: int): useComposerState.Composer {
+type PlacedImage = { composer: useComposerState.Composer, id: int, put: string }
+
+function placeImage(c: useComposerState.Composer): PlacedImage {
   const allocated = allocatePasteId({ ...c, mode: "prompt" })
-  const id = allocated.id
-  let pastes = allocated.composer.pastedContents
+  let inserted = insertAtCursor(allocated.composer, promptHistory.formatImageRef(allocated.id))
+  const at = inserted.input.at
+  const behind = inserted.input.text.slice(at)
+  const apart = behind != "" && !input.blank(behind.charCodeAt(0)) ? " " : ""
+  inserted.input = { ...inserted.input, text: `${inserted.input.text.slice(0, at)}${apart}${behind}`, at: at + apart.length }
+  const put = inserted.input.text.slice(min(c.input.at, at), at + apart.length)
+  return { id: allocated.id, put, composer: { ...inserted, deferredSpace: behind == "", buffer: useInputUndo.pushAtomic(c.buffer, c.input.text, c.input.at, c.pastedContents) } }
+}
+
+function fillImage(c: useComposerState.Composer, id: int, image: imagePaste.ImageWithDimensions, filename: string | null, sourcePath: string | null, now: int): useComposerState.Composer {
+  let pastes = c.pastedContents
   pastes.set(id, { id, type: "image", content: image.base64, mediaType: image.mediaType, filename: filename ?? `image-${id}.png`, dimensions: image.dimensions, sourcePath })
-  const before = { ...allocated.composer, pastedContents: pastes }
-  const imageRef = promptHistory.formatImageRef(id)
-  const inserted = insertAtomic(before, imageRef)
-  return { ...inserted, pasting: false, deferredSpace: true, buffer: useInputUndo.pushAtomic(c.buffer, c.input.text, c.input.at, c.pastedContents), notifications: notificationQueue.enqueueNotification(c.notifications, { key: `image-attached-${id}`, text: `${imageRef} attached \u{2014} ${imageResizer.describeAttachedImage(image.dimensions, image.byteLength)}`, priority: "low", timeoutMs: IMAGE_ATTACHED_MS }, now) }
+  return { ...c, pasting: false, pastedContents: pastes, notifications: notificationQueue.enqueueNotification(c.notifications, { key: `image-attached-${id}`, text: `${promptHistory.formatImageRef(id)} attached \u{2014} ${imageResizer.describeAttachedImage(image.dimensions, image.byteLength)}`, priority: "low", timeoutMs: IMAGE_ATTACHED_MS }, now) }
+}
+
+function withdrawImage(c: useComposerState.Composer, put: string): useComposerState.Composer {
+  const text = c.input.text
+  const chip = text.includes(put) ? put : put.trim()
+  const start = text.indexOf(chip)
+  if (start < 0) {
+    return c
+  }
+  const end = start + chip.length
+  return { ...c, deferredSpace: false, input: { ...c.input, text: text.slice(0, start) + text.slice(end), at: c.input.at >= end ? c.input.at - chip.length : min(c.input.at, start), goal: -1 } }
+}
+
+function handleImagePaste(c: useComposerState.Composer, image: imagePaste.ImageWithDimensions, filename: string | null, sourcePath: string | null, now: int): useComposerState.Composer {
+  const placed = placeImage(c)
+  return fillImage(placed.composer, placed.id, image, filename, sourcePath, now)
 }
 
 function handleImageError(c: useComposerState.Composer, message: string, now: int): useComposerState.Composer {
@@ -118,13 +142,13 @@ function splitPasteCandidates(text: string): string[] {
 }
 
 function hasImageCandidate(text: string, windows: bool): bool {
-  return splitPasteCandidates(text).some(candidate => imagePath.isImageFilePath(candidate, windows))
+  return imagePath.namesImage(text) && splitPasteCandidates(text).some(candidate => imagePath.isImageFilePath(candidate, windows))
 }
 
 function handleTextPaste(before: useComposerState.Composer, raw: string, rows: int): useComposerState.Composer {
   const c = { ...before, pasting: false, deferredSpace: false }
-  const stored = composerText.stripControls(composerDocument.normalizePastedLines(raw))
-  const display = composerText.expandTabs(stored)
+  const stored = composerDocument.normalizePastedLines(raw)
+  const display = stored.length > imagePaste.PASTE_THRESHOLD ? stored : composerText.expandTabs(stored)
   const lineCount = promptHistory.getPastedTextRefNumLines(display)
   if (c.input.text == "" && lineCount == 0 && display.length <= imagePaste.PASTE_THRESHOLD && inputModes.getModeFromInput(display) == "bash") {
     const remainder = inputModes.getValueFromInput(display)
@@ -137,7 +161,7 @@ function handleTextPaste(before: useComposerState.Composer, raw: string, rows: i
     promptHistory.keepPaste(contentHash, stored)
     let pastes = allocated.composer.pastedContents
     pastes.set(allocated.id, { id: allocated.id, type: "text", content: stored, contentHash })
-    return insertAtomic({ ...allocated.composer, pastedContents: pastes }, promptHistory.formatPastedTextRef(allocated.id, lineCount))
+    return insertAtCursor({ ...allocated.composer, pastedContents: pastes }, promptHistory.formatPastedTextRef(allocated.id, lineCount))
   }
-  return insertAtomic(c, display)
+  return insertAtCursor(c, display)
 }

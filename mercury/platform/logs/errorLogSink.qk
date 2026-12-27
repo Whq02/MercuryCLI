@@ -65,10 +65,8 @@ function appendBounded(path: string, line: string) uses files, shell, clock, ran
 }
 
 function boundedMessage(text: string): string {
-  if (text.length <= LOG_RECORD_MESSAGE_CEILING) {
-    return text
-  }
-  return `${text.slice(0, LOG_RECORD_MESSAGE_CEILING)} \u{2026} (${text.length} characters, cut at ${LOG_RECORD_MESSAGE_CEILING})`
+  const letters = utf8.count(text)
+  return letters <= LOG_RECORD_MESSAGE_CEILING ? text : `${utf8.slice(text, 0, LOG_RECORD_MESSAGE_CEILING)} \u{2026} (${letters} characters, cut at ${LOG_RECORD_MESSAGE_CEILING})`
 }
 
 function record(fields: Map<string, json.Value>): string {

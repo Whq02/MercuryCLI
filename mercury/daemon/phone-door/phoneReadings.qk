@@ -1,0 +1,193 @@
+const REPLIES_SAY_IT = "anthropic"
+const NOTHING_TO_READ = ["local"]
+const LOOKS_EVERY_MS = 1000
+const TOLD_EVERY_MS = 10000
+const TOLD_WITHIN_MS = 3000
+const KEEPER_LOOKS_FOR_MS = 25000
+
+type Looked = { profile: int, own: bool, daemonDir: string, chat: string, family: string, model: string }
+
+type Told = { what: string, at: clock.Mark }
+
+let open: string[] = []
+let readAt: Map<string, clock.Mark> = new Map()
+let reading: string[] = []
+let told: Map<int, Told> = new Map()
+let besides = ""
+let keeperLooks: Looked[] = []
+let keeperLooksUntil: clock.Mark | null = null
+let keeperLookDue: clock.Mark | null = null
+
+door function forget() {
+  open = []
+  readAt = new Map()
+}
+
+function keyOf(each: Looked): string {
+  return `${each.chat} ${each.family}`
+}
+
+door function opened(looked: Looked[]): bool {
+  return looked.some(each => !open.includes(keyOf(each)))
+}
+
+door function wanted(looked: Looked[], ended: string[], old: string[]): Looked[] {
+  const now = clock.mark()
+  let out: Looked[] = []
+  for (const each of looked) {
+    const soon = !open.includes(keyOf(each)) || each.family != REPLIES_SAY_IT || ended.includes(each.family)
+    if (reading.includes(each.family) || NOTHING_TO_READ.includes(each.family) || !(soon || old.includes(each.family))) {
+      continue
+    }
+    const last = readAt.get(each.family)
+    const left = last == null ? 0 : max(0, last + (soon ? usageFreshness.USAGE_POLL_TTL_MS : usageFreshness.USAGE_RESPONSE_FRESH_MS) - now)
+    if (left > 0) {
+      doorClock.within(left)
+      continue
+    }
+    readAt.set(each.family, now)
+    reading.push(each.family)
+    out.push(each)
+  }
+  open = looked.map(keyOf)
+  return out
+}
+
+door function done(family: string) {
+  reading = reading.filter(one => one != family)
+}
+
+door function begin(each: Looked) uses files, screen, shell, network, clock, random, secrets {
+  jobs.kept(spawn read(each))
+}
+
+function read(each: Looked): int uses files, screen, shell, network, clock, random, secrets {
+  try {
+    providerUsage.refreshFamilyUsage(each.family, each.model, "open")
+    phoneUsage.sourceRead(each.family, providerUsage.usageForProvider(each.family, each.model))
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`[phone-door] the usage of ${each.family} could not be read: ${e.what} at ${e.at}`, "warn")
+  }
+  done(each.family)
+  directory.numbersMoved()
+  phoneDoor.wantLogins()
+  return 0
+}
+
+function readFor(looked: Looked[], now: int) uses files, screen, shell, network, clock, random, secrets {
+  for (const each of wanted(looked, phoneUsage.familiesWith(phoneUsage.over, now), phoneUsage.familiesWith(phoneUsage.isStale, now))) {
+    begin(each)
+  }
+}
+
+door function besidesMoved(stamps: string): bool {
+  const same = stamps == besides
+  besides = stamps
+  return !same
+}
+
+door function toTell(looked: Looked[]): Looked[][] {
+  const now = clock.mark()
+  let groups: Map<int, Looked[]> = new Map()
+  for (const each of looked) groups.set(each.profile, (groups.get(each.profile) ?? []).concat([each]))
+  let out: Looked[][] = []
+  let next: Map<int, Told> = new Map()
+  for (const [profile, group] of groups) {
+    const what = group.map(keyOf).join(" ")
+    const last = told.get(profile)
+    if (last != null && last.what == what && now - last.at < TOLD_EVERY_MS) {
+      next.set(profile, last)
+      continue
+    }
+    next.set(profile, { what, at: now })
+    out.push(group)
+  }
+  told = next
+  return out
+}
+
+door function tell(looked: Looked[]) uses files, shell, network, clock {
+  jobs.kept(spawn telling(looked))
+}
+
+function telling(looked: Looked[]): int uses files, shell, network, clock {
+  const member = profiles.familyHomes().find(row => row.id == looked[0].profile)
+  if (member != null) {
+    let ask = keeper.doorAsk("state")
+    ask.set("looks", { kind: "list", list: looked.map((each: Looked): json.Value => ({ kind: "map", map: { chat: jsonvalue.text(each.chat), family: jsonvalue.text(each.family), model: jsonvalue.text(each.model) } })) })
+    controlSocket.forMember(member, ask, TOLD_WITHIN_MS)
+  }
+  return 0
+}
+
+function beat(now: int) uses files, screen, shell, network, clock, random, secrets {
+  const looked = directory.looked(chatWatch.watched())
+  const own = looked.filter(each => each.own)
+  const beside = looked.filter(each => !each.own)
+  if (looked.length > 0) {
+    doorClock.within(LOOKS_EVERY_MS)
+    const moved = phoneUsage.follow()
+    const keptMoved = besidesMoved(beside.map(each => logins.keptStamp(each.daemonDir)).join(" "))
+    if (moved || keptMoved || (opened(own) && phoneUsage.unsettled())) {
+      directory.numbersMoved()
+    }
+  }
+  readFor(own, now)
+  for (const group of toTell(beside)) {
+    tell(group)
+  }
+}
+
+door function keeperLooksAt(looked: Looked[]) {
+  const now = clock.mark()
+  keeperLooks = looked
+  keeperLooksUntil = now + KEEPER_LOOKS_FOR_MS
+  keeperLookDue = now
+}
+
+function heardFromTheKeeper(looks: json.Value) {
+  if (looks == null || looks.kind != "list") {
+    return
+  }
+  keeperLooksAt(looks.list.map((each: json.Value): Looked => ({ profile: 0, own: true, daemonDir: "", chat: wirecore.text(each, "chat"), family: wirecore.text(each, "family"), model: wirecore.text(each, "model") })))
+}
+
+door function keeperLooksNow(ticket: int = 0): bool {
+  jobs.heeds(ticket)
+  const until = keeperLooksUntil
+  return until != null && clock.mark() < until
+}
+
+door function dueIn(ticket: int): int {
+  jobs.heeds(ticket)
+  const due = keeperLookDue
+  return due == null ? clock.NO_DEADLINE : max(0, due - clock.mark())
+}
+
+door function lookOfTheKeeper(): Looked[] | null {
+  const now = clock.mark()
+  const due = keeperLookDue
+  const until = keeperLooksUntil
+  if (due == null || until == null || now < due) {
+    return null
+  }
+  if (now >= until) {
+    keeperLooks = []
+    keeperLooksUntil = null
+    keeperLookDue = null
+  } else {
+    keeperLookDue = now + LOOKS_EVERY_MS
+  }
+  return keeperLooks
+}
+
+function beatForTheKeeper(now: int) uses files, screen, shell, network, clock, random, secrets {
+  const looked = lookOfTheKeeper()
+  if (looked == null) {
+    return
+  }
+  if (looked.length > 0 && phoneUsage.follow()) {
+    phoneDoor.wantLogins()
+  }
+  readFor(looked, now)
+}

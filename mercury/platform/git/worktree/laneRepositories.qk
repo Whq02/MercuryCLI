@@ -1,0 +1,45 @@
+function path(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(filesPath.style(), home, ".worktree-repositories")
+}
+
+function known(): string[] uses files, shell {
+  const list = path()
+  let roots: string[] = []
+  if (list == null) {
+    return roots
+  }
+  const text = files.read(list) catch {
+    return roots
+  }
+  for (const root of text.split("\n")) {
+    if (root != "" && !roots.includes(root)) {
+      roots.push(root)
+    }
+  }
+  return roots
+}
+
+function rewritten(change: (text: string | null) => string | null) uses files, shell, clock, random, screen {
+  const list = path()
+  if (list == null) {
+    return
+  }
+  files.update(list, change) catch (e) {
+    debugLog.logForDebugging(`the list of the repositories with worktrees was not written: ${e}`, "warn")
+  }
+}
+
+function note(root: string) uses files, shell, clock, random, screen {
+  if (root.includes("\n")) {
+    return
+  }
+  rewritten(text => (text ?? "").split("\n").includes(root) ? null : `${text ?? ""}${root}\n`)
+}
+
+function forget(root: string) uses files, shell, clock, random, screen {
+  rewritten(text => {
+    const roots = (text ?? "").split("\n").filter(line => line != "")
+    return roots.includes(root) ? roots.filter(line => line != root).map(line => `${line}\n`).join("") : null
+  })
+}

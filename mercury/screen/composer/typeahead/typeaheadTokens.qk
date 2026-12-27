@@ -1,67 +1,54 @@
-type Token = { token: string, startPos: int, isQuoted: bool }
+type Token = { search: string, start: int, end: int, quoted: bool }
 
-function blank(text: string, at: int): bool {
-  const c = text.charCodeAt(at)
-  return c == 32 || (c >= 9 && c <= 13)
-}
-
-function tokenEnd(text: string, from: int): int {
-  let end = from
-  while (end < text.length && !blank(text, end)) {
-    end += 1
-  }
-  return end
-}
-
-function extractCompletionToken(text: string, cursorPos: int, includeAtSymbol: bool): Token | null {
-  if (text == "") {
+function quotedAt(text: string, cursor: int): Token | null {
+  if (cursor <= 0) {
     return null
   }
-  const clamped = max(0, min(cursorPos, text.length))
-  if (includeAtSymbol) {
-    let quoteStart = -1
-    for (let i = clamped - 1; i >= 0 && quoteStart < 0 && text.charCodeAt(i) != 10; i -= 1) {
-      if (text.slice(i, i + 2) == "@\"") {
-        quoteStart = i
-      }
-    }
-    if (quoteStart >= 0) {
-      const closeQuote = text.indexOf("\"", quoteStart + 2)
-      const endPos = closeQuote < 0 ? text.length : closeQuote + 1
-      if (endPos >= clamped) {
-        return { token: text.slice(quoteStart, endPos), startPos: quoteStart, isQuoted: true }
-      }
-    }
-    const lastAt = text.slice(0, clamped).lastIndexOf("@")
-    if (lastAt >= 0 && (lastAt == 0 || blank(text, lastAt - 1)) && tokenEnd(text, lastAt) >= clamped) {
-      return { token: text.slice(lastAt, tokenEnd(text, clamped)), startPos: lastAt, isQuoted: false }
-    }
+  const line = text.lastIndexOf("\n", cursor - 1) + 1
+  let at = text.lastIndexOf("@\"", cursor - 1)
+  while (at >= line && !mentions.opens(text, at)) {
+    at = at == 0 ? -1 : text.lastIndexOf("@\"", at - 1)
   }
-  let start = clamped
-  while (start > 0 && !blank(text, start - 1)) {
-    start -= 1
+  if (at < line) {
+    return null
   }
-  const end = tokenEnd(text, clamped)
-  return start == end ? null : { token: text.slice(start, end), startPos: start, isQuoted: false }
+  const close = mentions.closingQuote(text, at + 2)
+  if (close >= 0 && close < cursor - 1) {
+    return null
+  }
+  const last = close >= 0 ? close : max(cursor, at + 2)
+  return { search: text.slice(at + 2, last), start: at, end: close >= 0 ? close + 1 : last, quoted: true }
 }
 
-function extractSearchToken(t: Token): string {
-  if (!t.isQuoted) {
-    return t.token.startsWith("@") ? t.token.slice(1) : t.token
+function mentionAt(text: string, cursor: int): Token | null {
+  const quoted = quotedAt(text, cursor)
+  if (quoted != null) {
+    return quoted
   }
-  let inner = t.token.startsWith("@") ? t.token.slice(1) : t.token
-  if (inner.startsWith("\"")) {
-    inner = inner.slice(1)
+  let at = cursor <= 0 ? -1 : text.lastIndexOf("@", cursor - 1)
+  while (at >= 0 && !mentions.opens(text, at)) {
+    at = text.lastIndexOf("@", at - 1)
   }
-  return inner.endsWith("\"") ? inner.slice(0, inner.length - 1) : inner
+  const end = at < 0 ? -1 : mentions.wordEnd(text, at)
+  return end < cursor ? null : { search: text.slice(at + 1, end), start: at, end, quoted: false }
 }
 
-function formatReplacementValue(displayText: string, mode: textInput.InputMode, hasAtPrefix: bool, needsQuotes: bool, isQuoted: bool, isComplete: bool): string {
-  const space = isComplete ? " " : ""
-  if (needsQuotes || isQuoted) {
-    return `${mode == "bash" ? "" : "@"}"${displayText}"${space}`
+function taken(input: string, token: Token, path: string, goesOn: bool): useTypeahead.Replaced {
+  const value = token.quoted ? `@"${path}"` : mentions.written(path)
+  const before = input.slice(0, token.start) + value
+  const after = input.slice(token.end)
+  if (!goesOn) {
+    return { text: `${before} ${after}`, at: before.length + 1 }
   }
-  return `${hasAtPrefix ? "@" : ""}${displayText}${space}`
+  return { text: before + after, at: value.endsWith("\"") ? before.length - 1 : before.length }
+}
+
+function outOfQuotes(before: input.Input, typed: input.Input): input.Input {
+  const at = typed.at
+  if (typed.text.length != before.text.length + 1 || at < 2 || typed.text[at - 1] != " " || typed.text[at - 2] != "/" && typed.text[at - 2] != "\\" || typed.text.slice(at, at + 1) != "\"" || quotedAt(typed.text, at) == null) {
+    return typed
+  }
+  return { ...typed, text: `${typed.text.slice(0, at - 1)}" ${typed.text.slice(at + 1)}`, at: at + 1 }
 }
 
 function shellCompletionTypeOf(id: string): string {

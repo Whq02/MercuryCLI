@@ -44,6 +44,6 @@ function findAgy(): AgyFound | null uses files, shell {
   return null
 }
 
-function agyInstallCommand(): string uses files {
-  return vendors.agyInstallCommand()
+function notInstalled(): string uses files {
+  return `Google's agy is not installed. Install it with: ${vendors.agyInstallCommand()}`
 }

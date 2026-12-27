@@ -6,14 +6,17 @@ function crewmateResultFilePath(record: string, agentId: string): string {
   return `${record}.${agentId}.json`
 }
 
-function writeCrewmateResultFile(record: string, agentId: string, file: Map<string, json.Value>) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+function changeCrewmateResultFile(record: string, agentId: string, change: (held: Map<string, json.Value> | null) => Map<string, json.Value> | null) uses files, clock fails durablePublish.DurablePublishError {
   const path = crewmateResultFilePath(record, agentId)
-  const text = json.stringify({ kind: "map", map: file })
   if (processState.isSessionPersistenceDisabled()) {
-    heldRecords.replace(path, text)
+    const next = change(resultIn(heldRecords.heldOf(path)?.text))
+    if (next != null) heldRecords.replace(path, json.stringify({ kind: "map", map: next }))
     return
   }
-  fileStore.publishAtomic(path, text)
+  durablePublish.changed(path, text => {
+    const next = change(resultIn(text))
+    return next == null ? null : json.stringify({ kind: "map", map: next })
+  }, {})
 }
 
 function readCrewmateResultFile(record: string, agentId: string): Map<string, json.Value> | null uses files {
@@ -22,31 +25,33 @@ function readCrewmateResultFile(record: string, agentId: string): Map<string, js
   const content = held != null ? held.text : files.read(path) catch {
     return null
   }
-  const parsed = json.parse(content) catch {
+  return resultIn(content)
+}
+
+function resultIn(content: string | null): Map<string, json.Value> | null {
+  const parsed = json.parse(content ?? "") catch {
     return null
   }
-  const file = entryCodec.object(parsed)
-  if (file == null || transcriptMessages.number(file.get("schema") ?? null) != 1 || !STATUSES.includes(entryCodec.str(file.get("status") ?? null))) {
+  const file = jsonvalue.fieldsOf(parsed)
+  if (file == null || (jsonvalue.intOf(file.get("schema") ?? null) ?? 0) != 1 || !STATUSES.includes(entryCodec.str(file.get("status") ?? null))) {
     return null
   }
   return file
 }
 
 function amendCrewmateResultPayloads(record: string, agentId: string, payloads: json.Value[]) uses files, shell, clock, random, screen {
-  let file = readCrewmateResultFile(record, agentId)
-  if (file == null) {
-    return
-  }
-  file.set("payloads", { kind: "list", list: payloads })
   try {
-    writeCrewmateResultFile(record, agentId, file)
+    changeCrewmateResultFile(record, agentId, held => {
+      let file = held
+      file?.set("payloads", { kind: "list", list: payloads })
+      return file
+    })
   } catch (e: durablePublish.DurablePublishError) {
     debugLog.logForDebugging(`runAgent: the result file of crewmate ${agentId} could not be written: ${e.message}`, "error")
   }
 }
 
-function acceptedOutcomeOf(record: string, agentId: string): AcceptedOutcome | null uses files {
-  const file = readCrewmateResultFile(record, agentId)
+function acceptedIn(file: Map<string, json.Value> | null): AcceptedOutcome | null {
   if (file == null) {
     return null
   }
@@ -80,54 +85,56 @@ function roadOf(model: string, schema: string): json.Value {
 function publishCrewmateResult(record: string, agentId: string, agentType: string, model: string, contract: structuredOutputContract.StructuredContract, settled: structuredResult.Yield, finalTurn: structuredResult.FinalTurn | null, ended: "completed" | "stopped" | "failed", payloads: json.Value[]) uses files, shell, screen, clock, random {
   const settledAt = dates.iso(clock.now())
   const accepted = settled.status == "valid" || settled.status == "repaired"
-  const kept = accepted ? null : acceptedOutcomeOf(record, agentId)
-  let file: Map<string, json.Value> = new Map()
-  file.set("schema", { kind: "int", int: 1 })
-  file.set("agentId", { kind: "string", string: agentId })
-  file.set("agentType", { kind: "string", string: agentType })
-  if (kept != null) {
-    file.set("status", { kind: "string", string: kept.status })
-    if (kept.data != null) {
-      file.set("data", kept.data)
-    }
-    file.set("acceptedAt", { kind: "string", string: kept.acceptedAt })
-  } else {
-    file.set("status", { kind: "string", string: settled.status })
-    if (settled.data != null) {
-      file.set("data", settled.data)
-    }
-    if (settled.issues != "") {
-      file.set("issues", { kind: "string", string: settled.issues })
-    }
-    if (accepted) {
-      file.set("acceptedAt", { kind: "string", string: settledAt })
-    }
-  }
-  file.set("contract", { kind: "map", map: { source: { kind: "string", string: contract.source }, mode: { kind: "string", string: contract.mode } } })
-  file.set("road", roadOf(model, contract.schema))
-  let repair: Map<string, json.Value> = new Map()
-  repair.set("turns", { kind: "int", int: settled.repairTurns })
-  if (finalTurn != null) {
-    let turn: Map<string, json.Value> = new Map()
-    turn.set("forced", { kind: "bool", bool: finalTurn.forced })
-    const why = finalTurn.why
-    if (!finalTurn.forced && why != null) {
-      turn.set("why", { kind: "string", string: why })
-    }
-    repair.set("finalTurn", { kind: "map", map: turn })
-  }
-  file.set("repair", { kind: "map", map: repair })
-  let run: Map<string, json.Value> = new Map()
-  run.set("ended", { kind: "string", string: ended })
-  run.set("yielded", { kind: "string", string: settled.status })
-  if (kept != null && settled.issues != "") {
-    run.set("issues", { kind: "string", string: settled.issues })
-  }
-  file.set("run", { kind: "map", map: run })
-  file.set("payloads", { kind: "list", list: payloads })
-  file.set("settledAt", { kind: "string", string: settledAt })
   try {
-    writeCrewmateResultFile(record, agentId, file)
+    changeCrewmateResultFile(record, agentId, held => {
+      const kept = accepted ? null : acceptedIn(held)
+      let file: Map<string, json.Value> = new Map()
+      file.set("schema", { kind: "int", int: 1 })
+      file.set("agentId", { kind: "string", string: agentId })
+      file.set("agentType", { kind: "string", string: agentType })
+      if (kept != null) {
+        file.set("status", { kind: "string", string: kept.status })
+        if (kept.data != null) {
+          file.set("data", kept.data)
+        }
+        file.set("acceptedAt", { kind: "string", string: kept.acceptedAt })
+      } else {
+        file.set("status", { kind: "string", string: settled.status })
+        if (settled.data != null) {
+          file.set("data", settled.data)
+        }
+        if (settled.issues != "") {
+          file.set("issues", { kind: "string", string: settled.issues })
+        }
+        if (accepted) {
+          file.set("acceptedAt", { kind: "string", string: settledAt })
+        }
+      }
+      file.set("contract", { kind: "map", map: { source: { kind: "string", string: contract.source }, mode: { kind: "string", string: contract.mode } } })
+      file.set("road", roadOf(model, contract.schema))
+      let repair: Map<string, json.Value> = new Map()
+      repair.set("turns", { kind: "int", int: settled.repairTurns })
+      if (finalTurn != null) {
+        let turn: Map<string, json.Value> = new Map()
+        turn.set("forced", { kind: "bool", bool: finalTurn.forced })
+        const why = finalTurn.why
+        if (!finalTurn.forced && why != null) {
+          turn.set("why", { kind: "string", string: why })
+        }
+        repair.set("finalTurn", { kind: "map", map: turn })
+      }
+      file.set("repair", { kind: "map", map: repair })
+      let run: Map<string, json.Value> = new Map()
+      run.set("ended", { kind: "string", string: ended })
+      run.set("yielded", { kind: "string", string: settled.status })
+      if (kept != null && settled.issues != "") {
+        run.set("issues", { kind: "string", string: settled.issues })
+      }
+      file.set("run", { kind: "map", map: run })
+      file.set("payloads", { kind: "list", list: payloads })
+      file.set("settledAt", { kind: "string", string: settledAt })
+      return file
+    })
   } catch (e: durablePublish.DurablePublishError) {
     debugLog.logForDebugging(`runAgent: the result file of crewmate ${agentId} could not be written: ${e.message}`, "error")
   }

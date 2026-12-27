@@ -32,6 +32,10 @@ function declare(mut t: schema.Tree, fixed: bool): int {
   return ast.at(t, tag.BLOCK, "", open, items)
 }
 
+function preset(t: schema.Tree, read: int): bool {
+  return read >= 0 && t.nodes[t.nodes[read].kids[1]].tag == tag.BINARY
+}
+
 function each(mut t: schema.Tree): int {
   const open = t.cursor
   let own: int[] = []
@@ -41,7 +45,7 @@ function each(mut t: schema.Tree): int {
   const iterable = exprparse.expr(t, 0)
   syntax.want(t, lex.RP)
   const body = stmtparse.early(t, stmtparse.clause(t), "continue")
-  if (t.error != "" || rest >= 0 || reads.length != 2) {
+  if (t.error != "" || rest >= 0 || reads.length != 2 || preset(t, reads[0]) || preset(t, reads[1])) {
     own.push(body)
     return ast.at(t, tag.FOR_OF, `[${open}]`, open, [iterable, ast.at(t, tag.BLOCK, "", open, own)])
   }
@@ -84,10 +88,12 @@ function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[
       named = true
     } else {
       const name = syntax.name(t)
-      if (syntax.sees(t, lex.ASSIGN)) {
-        diag.bad(t, t.cursor, "drop the default: a list too short for its pattern stops the program")
+      let value = reading(t, open, name, reads.length)
+      const sign = t.cursor
+      if (syntax.eat(t, lex.ASSIGN)) {
+        value = ast.at(t, tag.BINARY, "??", sign, [value, exprparse.expr(t, 0)])
       }
-      const item = local(t, fixed, name, reading(t, open, name, reads.length))
+      const item = local(t, fixed, name, value)
       reads.push(item)
       own.push(item)
       named = true
@@ -133,6 +139,8 @@ function fill(mut t: schema.Tree, value: int, reads: int[], rest: int) {
   for (let i = 0; i < reads.length; i += 1) {
     if (reads[i] < 0) {
       diag.located(t, t.nodes[values[i]].tok, "leave this value out instead of skipping its place")
+    } else if (preset(t, reads[i])) {
+      t.nodes[t.nodes[reads[i]].kids[1]].kids = [values[i], t.nodes[t.nodes[reads[i]].kids[1]].kids[1]]
     } else {
       t.nodes[reads[i]].kids[1] = values[i]
     }
@@ -180,6 +188,89 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     expressions.infer(t, b, s, items[i], t.nodes[fields[i]].ty)
   }
   return ty
+}
+
+const ENTRY = "entry"
+
+function marked(mut t: schema.Tree, given: int, ty: string) {
+  if (!ty.startsWith("{0:")) {
+    return
+  }
+  if (ty.endsWith("}[]")) { entries(t, given) } else if (ty.endsWith("}")) { entry(t, given) }
+}
+
+function entry(mut t: schema.Tree, id: int) {
+  if (t.nodes[id].tag == tag.LIST_LIT && t.nodes[id].kids.length == 2 && t.nodes[t.nodes[id].kids[0]].tag != tag.ENTRY && t.nodes[t.nodes[id].kids[1]].tag != tag.ENTRY) {
+    t.nodes[id].text = ENTRY
+  }
+}
+
+function entries(mut t: schema.Tree, given: int) {
+  const kids = t.nodes[given].kids
+  let items = kids
+  if (t.nodes[given].tag == tag.CALL) {
+    const arrow = kids.length == 2 && t.nodes[kids[0]].text == "map" && t.nodes[kids[1]].tag == tag.ARROW ? kids[1] : -1
+    const body = arrow < 0 ? -1 : t.nodes[arrow].kids[1]
+    items = []
+    if (body >= 0 && t.nodes[body].tag == tag.BLOCK) { closures.returns(t, body, items) } else if (body >= 0) { items.push(body) }
+  } else if (t.nodes[given].tag != tag.LIST_LIT) {
+    return
+  }
+  for (const item of items) {
+    entry(t, item)
+  }
+}
+
+function copied(mut t: schema.Tree, id: int): bool {
+  const kids = t.nodes[id].kids
+  const name = t.nodes[kids[0]].text
+  if (kids.length != 2 || t.nodes[kids[0]].tag != tag.MEMBER || t.nodes[t.nodes[kids[0]].kids[0]].text != "spelt") {
+    return false
+  }
+  const given = t.nodes[kids[1]].ty
+  const same = t.forms[given] == typekey.MAP && (name == "mapped" || name == "gathered" && typekey.value(t, given) == typekey.BOOL)
+  if (same) { t.nodes[id] = t.nodes[kids[1]] }
+  return same
+}
+
+function turned(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): bool {
+  const kids = t.nodes[id].kids
+  const name = t.nodes[kids[0]].text
+  const owner = t.nodes[kids[0]].tag == tag.MEMBER ? t.nodes[kids[0]].kids[0] : -1
+  if (kids.length < 2 || owner < 0 || t.nodes[owner].tag != tag.NAME) {
+    return false
+  }
+  const space = t.nodes[owner].text
+  const pairs = space == "Object" && name == "fromEntries" && kids.length == 2
+  const list = space == "Array" && name == "from" && kids.length == 2 && t.nodes[kids[1]].tag != tag.RECORD_LIT
+  const record = space == "Object" && name == "assign" && t.nodes[kids[1]].tag == tag.RECORD_LIT && t.nodes[kids[1]].kids.length == 0
+  if (!pairs && !list && !record || scopes.local(t, s, ast.key(t, owner)) >= 0 || bindings.found(b, syntax.named(s.module, space)) >= 0) {
+    return false
+  }
+  if (pairs) {
+    const tok = t.nodes[id].tok
+    t.nodes[id].kids = [ast.add(t, tag.MEMBER, "mapped", tok, [ast.add(t, tag.NAME, "spelt", tok, t.emptyKids)]), kids[1]]
+    bindings.note(t, b)
+    return true
+  }
+  let items: int[] = []
+  for (const arg of kids.slice(list ? 1 : 2, kids.length)) {
+    items.push(ast.add(t, tag.ENTRY, "...", (t.nodes[arg].tok >> 3 << 3) | tokenkind.PUNCT, [arg]))
+  }
+  t.nodes[id].tag = list ? tag.LIST_LIT : tag.RECORD_LIT
+  t.nodes[id].kids = items
+  return true
+}
+
+function typed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  let types: int[] = []
+  for (const item of t.nodes[id].kids) {
+    const ty = expressions.infer(t, b, s, item, 0)
+    if (ty == typekey.VOID) { diag.reject(t, b, item, "put a value here, not a call that returns nothing") }
+    if (ty == 0 || ty == typekey.VOID) { return 0 }
+    types.push(ty)
+  }
+  return made(t, b, id, types)
 }
 
 function made(mut t: schema.Tree, mut b: schema.Table, id: int, types: int[]): int {

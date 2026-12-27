@@ -1,0 +1,27 @@
+const CHANGES = "{file} is {lasts} long. These {count} pictures are from the times when it changes. `{file}:1m30s` gives one picture, `{file}:1:30-2:30` a part."
+
+const STILL = "{file} is {lasts} long. The picture stays the same. `{file}:1m30s` gives one picture, `{file}:1:30-2:30` a part."
+
+const AT = "{file} at {time}:"
+
+const ONE = "{file} at {time} of {lasts}."
+
+const PAST_END = "{file} is {lasts} long. It has no picture at {time}."
+
+const SILENT = "This video has no sound."
+
+function opening(file: string, lasts: int, count: int): string {
+  return resultText.fill(count > 1 ? CHANGES : STILL, [["file", file], ["lasts", filmMoment.clock(lasts)], ["count", `${count}`]])
+}
+
+function at(file: string, time: int): string {
+  return resultText.fill(AT, [["file", file], ["time", filmMoment.clock(time)]])
+}
+
+function one(file: string, lasts: int, time: int): string {
+  return resultText.fill(ONE, [["file", file], ["lasts", filmMoment.clock(lasts)], ["time", filmMoment.clock(time)]])
+}
+
+function pastEnd(file: string, lasts: int, time: int): string {
+  return resultText.fill(PAST_END, [["file", file], ["lasts", filmMoment.clock(lasts)], ["time", filmMoment.clock(time)]])
+}

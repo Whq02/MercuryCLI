@@ -12,7 +12,10 @@ const WINDOW_CLOSED: HolderThatLeft = { words: "the window closed", stopped: "st
 const MERCURY_CLOSED: HolderThatLeft = { words: "Mercury was closed", stopped: "stopped: Mercury closed" }
 const PHONE_DOOR_CLOSED: HolderThatLeft = { words: "the phone\u{2019}s door closed", stopped: "stopped: phone\u{2019}s door closed" }
 const PHONE_UNPAIRED: HolderThatLeft = { words: "the phone was unpaired", stopped: "stopped: phone unpaired" }
-const HOLDERS_THAT_LEFT: HolderThatLeft[] = [WINDOW_CLOSED, MERCURY_CLOSED, PHONE_DOOR_CLOSED, PHONE_UNPAIRED]
+const DAEMON_ENDED: HolderThatLeft = { words: "the daemon ended", stopped: "stopped: daemon ended" }
+const MERCURY_MOVED: HolderThatLeft = { words: "Mercury moved this chat to another version", stopped: "stopped: Mercury moved" }
+const CLOSED_BY_HAND: HolderThatLeft[] = [WINDOW_CLOSED, MERCURY_CLOSED, MERCURY_MOVED, PHONE_DOOR_CLOSED, PHONE_UNPAIRED]
+const HOLDERS_THAT_LEFT: HolderThatLeft[] = [...CLOSED_BY_HAND, DAEMON_ENDED]
 
 function interruptedToolsLine(toolNames: string[]): string {
   let names: string[] = []
@@ -99,12 +102,28 @@ function turnCutResultText(cut: TurnCut, toolName: string): string {
   return cut.kind == "idle-timeout" ? `${prompts.CUT_OFF_BY}${why}` : `${prompts.CUT_OFF_WITH}${why}`
 }
 
+function unrunResultText(cut: TurnCut): string {
+  const left = holderLeftOf(cut)
+  if (left != null) {
+    return holderLeftUnanswered(left)
+  }
+  return cut.kind == "operator" ? prompts.CANCEL_MESSAGE : turnCutResultText(cut, "")
+}
+
 function isCutResultText(text: string): bool {
   return text.startsWith(prompts.CUT_OFF_WITH) || text.startsWith(prompts.CUT_OFF_BY)
 }
 
+function cutOffByOneOf(holders: HolderThatLeft[], text: string): bool {
+  return holders.some(left => text.startsWith(`${prompts.CUT_OFF_WITH}${left.words} before `))
+}
+
 function isHolderLeftResultText(text: string): bool {
-  return HOLDERS_THAT_LEFT.some(left => text.startsWith(`${prompts.CUT_OFF_WITH}${left.words} before `))
+  return cutOffByOneOf(HOLDERS_THAT_LEFT, text)
+}
+
+function isClosedByHandResultText(text: string): bool {
+  return cutOffByOneOf(CLOSED_BY_HAND, text)
 }
 
 function turnCutOfText(text: string): TurnCut | null {

@@ -20,7 +20,7 @@ function sessionJobsHolding(pid: int, startedAtMs: int | null, homes: string[]):
 }
 
 function ownHome(): string[] uses files, shell {
-  return [envUtils.getMercuryHome() ?? ""]
+  return [settings.home() ?? ""]
 }
 
 function sessionMakersAbove<T>(peer: { pid: int, startedAtMs: int }, homes: T[], homeOf: (of: T) => string): SessionMakers<T> uses files, shell {

@@ -1,0 +1,190 @@
+type Look = { calls: callers.Calls, known: Map<int, bool>, found: string[] }
+
+const MOST = 12
+
+const DEEP = 6
+
+const OWN = ["pattern", "patterns", "glob", "globs", "wildcard", "escaped", "literal"]
+
+const WHOLE = ["get", "at", "find", "slice", "trim", "toLowerCase", "toUpperCase", "split", "join", "filter", "sorted", "keys", "values", "concat", "map"]
+
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
+  let look: Look = { calls: graph, known: new Map(), found: [] }
+  for (const fn of b.functions) {
+    if (t.nodes[fn].kids[3] >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
+      walk(t, look, fn, t.nodes[fn].kids[3])
+    }
+  }
+  if (look.found.length > 0 && b.error == "") {
+    b.error = look.found.slice(0, MOST).join("\n")
+  }
+}
+
+function walk(t: schema.Tree, mut look: Look, fn: int, id: int) {
+  if (id < 0) {
+    return
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.TEMPLATE || t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "+") {
+    for (let i = 0; i < kids.length; i += 1) {
+      const before = i > 0 ? words(t, kids[i - 1]) : ""
+      const after = i + 1 < kids.length ? words(t, kids[i + 1]) : ""
+      if (t.nodes[kids[i]].tag != tag.STRING_LIT && (wild(after) || before.endsWith("**/")) && !settled(t, look, fn, kids[i], 0)) {
+        tell(t, look, kids[i])
+      }
+    }
+  }
+  for (const kid of kids) {
+    walk(t, look, fn, kid)
+  }
+}
+
+function words(t: schema.Tree, id: int): string {
+  return t.nodes[id].tag == tag.STRING_LIT ? t.nodes[id].text : ""
+}
+
+function wild(text: string): bool {
+  return text == "/*" || text == "/**" || text.startsWith("/*.") || text.startsWith("/**/")
+}
+
+function tell(t: schema.Tree, mut look: Look, id: int) {
+  const name = measures.spelled(t, id, 0)
+  const said = diag.at(t, t.nodes[id].tok, `write glob.literal(${name}) in place of ${name}: a name can contain a character that has a function in a pattern, for example [ in "a[b]". Then the pattern is for a different path. If ${name} is a pattern, use pattern in its name`)
+  if (look.found.indexOf(said) < 0) {
+    look.found.push(said)
+  }
+}
+
+function settled(t: schema.Tree, mut look: Look, fn: int, id: int, depth: int): bool {
+  if (id < 0) {
+    return true
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  const ty = t.nodes[id].ty
+  if (kind >= tag.INTEGER && kind <= tag.BOOL_LIT || kind == tag.STRING_LIT || kind == tag.NONE_LIT || ty == typekey.INT || ty == typekey.BOOL || ty == typekey.FLOAT || own(t.nodes[id].text)) {
+    return true
+  }
+  if (depth > DEEP) {
+    return false
+  }
+  if (kind == tag.NAME) {
+    return named(t, look, fn, t.nodes[id].ref, depth + 1)
+  }
+  if (kind == tag.CALL) {
+    return called(t, look, fn, id, depth + 1)
+  }
+  if (kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.INDEX) {
+    const root = callers.rootOf(t, id)
+    return own(t.nodes[id].text) || t.nodes[id].ref >= 0 && t.nodes[t.nodes[id].ref].tag == tag.GLOBAL || root >= 0 && t.nodes[root].tag == tag.GLOBAL
+  }
+  const from = kind == tag.TERNARY ? 1 : 0
+  for (const kid of kids.slice(from, kids.length)) {
+    if (!settled(t, look, fn, kid, depth + 1)) {
+      return false
+    }
+  }
+  return kids.length > 0
+}
+
+function own(name: string): bool {
+  for (const word of measures.words(name)) {
+    if (OWN.indexOf(word) >= 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function named(t: schema.Tree, mut look: Look, fn: int, ref: int, depth: int): bool {
+  const kind = ref < 0 ? 0 : t.nodes[ref].tag
+  if (kind == tag.GLOBAL) {
+    return true
+  }
+  if (kind == tag.FOR_OF) {
+    return settled(t, look, fn, t.nodes[ref].kids[0], depth)
+  }
+  if (kind == tag.CONST_DECL || kind == tag.LET_DECL) {
+    const value = t.nodes[ref].kids.length > 1 ? t.nodes[ref].kids[1] : -1
+    return value >= 0 && settled(t, look, fn, value, depth) && (kind == tag.CONST_DECL || changes(t, look, fn, ref, t.nodes[fn].kids[3], depth))
+  }
+  if (kind != tag.PARAM && kind != tag.MUT_PARAM) {
+    return false
+  }
+  const place = callers.paramsOf(t, fn).indexOf(ref)
+  if (place < 0) {
+    return handed(t, look, fn, ref, depth)
+  }
+  let at = callers.first(look.calls, fn)
+  if (at < 0) {
+    return false
+  }
+  while (at >= 0) {
+    const args = ast.tail(t, look.calls.links[at], 1)
+    if (place < args.length && !settled(t, look, look.calls.links[at + 1], args[place], depth + 1)) {
+      return false
+    }
+    at = look.calls.links[at + 2]
+  }
+  return true
+}
+
+function changes(t: schema.Tree, mut look: Look, fn: int, ref: int, id: int, depth: int): bool {
+  if (id < 0) {
+    return true
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.ASSIGN && callers.rootOf(t, kids[0]) == ref && !settled(t, look, fn, kids[1], depth)) {
+    return false
+  }
+  for (const kid of kids) {
+    if (!changes(t, look, fn, ref, kid, depth)) {
+      return false
+    }
+  }
+  return true
+}
+
+function handed(t: schema.Tree, mut look: Look, fn: int, param: int, depth: int): bool {
+  let at = callers.above(look.calls, param)
+  while (at >= 0 && t.nodes[at].tag != tag.CALL) {
+    at = callers.above(look.calls, at)
+  }
+  const callee = at < 0 ? -1 : t.nodes[at].kids[0]
+  return callee >= 0 && t.nodes[callee].tag == tag.MEMBER && settled(t, look, fn, t.nodes[callee].kids[0], depth)
+}
+
+function called(t: schema.Tree, mut look: Look, fn: int, id: int, depth: int): bool {
+  const ref = t.nodes[id].ref
+  if (ref < 0 || t.nodes[ref].tag != tag.FN) {
+    const callee = t.nodes[id].kids[0]
+    return callee >= 0 && t.nodes[callee].tag == tag.MEMBER && WHOLE.indexOf(t.nodes[callee].text) >= 0 && settled(t, look, fn, t.nodes[callee].kids[0], depth)
+  }
+  if (own(t.nodes[ref].text)) {
+    return true
+  }
+  const known = look.known.get(ref)
+  if (known != null) {
+    return known
+  }
+  look.known.set(ref, true)
+  const answer = gives(t, look, ref, t.nodes[ref].kids[3], depth)
+  look.known.set(ref, answer)
+  return answer
+}
+
+function gives(t: schema.Tree, mut look: Look, fn: int, id: int, depth: int): bool {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return true
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.RETURN_STMT) {
+    return kids.length == 0 || settled(t, look, fn, kids[0], depth)
+  }
+  for (const kid of kids) {
+    if (!gives(t, look, fn, kid, depth)) {
+      return false
+    }
+  }
+  return true
+}

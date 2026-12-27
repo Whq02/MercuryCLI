@@ -1,3 +1,5 @@
+const STARTS_HERE = "A new conversation starts here, without the messages before it."
+
 function fresh(mut chatting: chat.Chatting, now: int): bool uses files, shell, screen, secrets, clock, random {
   const record = chatting.kept.record
   const title = transcriptReader.past(record).title
@@ -20,7 +22,7 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
     const outcome = hopIntoSession.clearFocusedSession()
     if (outcome.cleared) {
       const record = daemonConnector.recordPathOf(focusedConnector.focusedSessionId())
-      chatting.kept = { ...chatting.kept, record, status: 0, last: "" }
+      chatting.kept = { ...chatting.kept, record, status: 0 }
       crew.attach(record)
       chat.entitled("")
     }
@@ -28,6 +30,7 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   }
   if (!fresh(chatting, clock.now())) {
     chatting.status = 1
+    return "done"
   }
-  return "done"
+  return chat.screened() ? "done" : processSlashCommand.toldAlone("clear", STARTS_HERE, false, chatting)
 }

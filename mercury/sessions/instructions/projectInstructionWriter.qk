@@ -4,7 +4,7 @@ const FRESH_ENTRY_HEADER = "# MERCURY.md\nStanding orders for the Mercury harnes
 
 type CaptureResult =
   | { action: "recorded", path: string, created: bool }
-  | { action: "updated", path: string }
+  | { action: "updated", path: string, was: string }
   | { action: "already-recorded", path: string }
   | { action: "replace-miss", path: string, searched: string[] }
   | { action: "invalid", reason: string }
@@ -15,7 +15,13 @@ type ParsedEstateFile = { path: string, raw: string, content: string, includePat
 
 type EstateRead = { ok: bool, file: ParsedEstateFile | null, error: string }
 
-type CapturePlan = { write: bool, result: CaptureResult, path: string, before: string, after: string }
+type CapturePlan = { write: bool, result: CaptureResult, path: string, fresh: bool, before: string, after: string }
+
+type Holder = { file: ParsedEstateFile, index: int, line: string }
+
+const MOST_HOLDERS_NAMED = 6
+const HOLDER_CHARS = 100
+const SECOND_SENTENCE = regex.compile("[.!?]\\s+\\S", "")
 
 function projectInstructionRoot(cwd: string): string uses files {
   return gitRoot.findGitRoot(cwd) ?? cwd
@@ -59,19 +65,19 @@ function heading(trimmed: string): bool {
   while (n < trimmed.length && trimmed[n] == "#") {
     n += 1
   }
-  return n >= 1 && n <= 6 && (n == trimmed.length || sourceText.space(trimmed[n]))
+  return n >= 1 && n <= 6 && (n == trimmed.length || strings.space(trimmed[n]))
 }
 
 function withoutImports(text: string): string {
   let out = ""
   let i = 0
   while (i < text.length) {
-    if (text[i] == "@" && (i == 0 || sourceText.space(text[i - 1]))) {
+    if (text[i] == "@" && (i == 0 || strings.space(text[i - 1]))) {
       let end = i + 1
       while (end < text.length) {
         if (text[end] == "\\" && end + 1 < text.length && text[end + 1] == " ") {
           end += 2
-        } else if (text[end] == "\\" || sourceText.space(text[end])) {
+        } else if (text[end] == "\\" || strings.space(text[end])) {
           break
         } else {
           end += 1
@@ -160,32 +166,28 @@ function estateClosure(entryPath: string, root: string): ParsedEstateFile[] uses
 
 function bulletLength(line: string): int {
   let n = 0
-  while (n < line.length && sourceText.space(line[n])) {
+  while (n < line.length && strings.space(line[n])) {
     n += 1
   }
   if (n >= line.length || (line[n] != "-" && line[n] != "*")) {
     return 0
   }
   let end = n + 1
-  while (end < line.length && sourceText.space(line[end])) {
+  while (end < line.length && strings.space(line[end])) {
     end += 1
   }
   return end > n + 1 ? end : 0
 }
 
-function ruleAsLine(rule: string): string {
-  return sourceText.oneSpaced(rule).trim()
-}
-
 function normalizeRuleLine(line: string): string {
   const trimmed = line.trim()
-  const spaced = sourceText.oneSpaced(trimmed.slice(bulletLength(trimmed)))
+  const spaced = strings.oneSpaced(trimmed.slice(bulletLength(trimmed)))
   return (spaced.endsWith(".") ? spaced.slice(0, spaced.length - 1) : spaced).toLowerCase()
 }
 
 function appendRuleToContent(raw: string, rule: string): string {
   let end = raw.length
-  while (end > 0 && sourceText.space(raw[end - 1])) {
+  while (end > 0 && strings.space(raw[end - 1])) {
     end -= 1
   }
   const trimmedEnd = raw.slice(0, end)
@@ -197,11 +199,11 @@ function appendRuleToContent(raw: string, rule: string): string {
 }
 
 function held(result: CaptureResult): CapturePlan {
-  return { write: false, result, path: "", before: "", after: "" }
+  return { write: false, result, path: "", fresh: false, before: "", after: "" }
 }
 
 function planProjectInstruction(cwd: string, given: string, replaces: string | null): CapturePlan uses files, shell {
-  const rule = ruleAsLine(given)
+  const rule = strings.collapseWhitespace(given)
   if (rule == "") {
     return held({ action: "invalid", reason: "an empty rule records nothing" })
   }
@@ -211,7 +213,7 @@ function planProjectInstruction(cwd: string, given: string, replaces: string | n
     if (replaces != null) {
       return held({ action: "replace-miss", path: entry.path, searched: [] })
     }
-    return { write: true, result: { action: "recorded", path: entry.path, created: true }, path: entry.path, before: "", after: `${FRESH_ENTRY_HEADER}\n- ${rule}\n` }
+    return { write: true, result: { action: "recorded", path: entry.path, created: true }, path: entry.path, fresh: true, before: "", after: `${FRESH_ENTRY_HEADER}\n- ${rule}\n` }
   }
   const entryRead = readEstateFileStrict(entry.path)
   if (!entryRead.ok) {
@@ -223,21 +225,25 @@ function planProjectInstruction(cwd: string, given: string, replaces: string | n
     if (needle == "") {
       return held({ action: "invalid", reason: "an empty replaces matches nothing" })
     }
+    let holders: Holder[] = []
     for (const file of closure) {
-      let lines = file.raw.split("\n")
-      let index = -1
-      for (let i = 0; i < lines.length && index == -1; i += 1) {
+      const lines = file.raw.split("\n")
+      for (let i = 0; i < lines.length; i += 1) {
         if (lines[i].includes(needle)) {
-          index = i
+          holders.push({ file, index: i, line: lines[i] })
         }
       }
-      if (index == -1) {
-        continue
-      }
-      lines[index] = `${lines[index].slice(0, bulletLength(lines[index]))}${rule}`
-      return { write: true, result: { action: "updated", path: file.path }, path: file.path, before: file.raw, after: lines.join("\n") }
     }
-    return held({ action: "replace-miss", path: entry.path, searched: closure.map(f => f.path) })
+    if (holders.length == 0) {
+      return held({ action: "replace-miss", path: entry.path, searched: closure.map(f => f.path) })
+    }
+    const one = holders[0]
+    if (holders.length > 1 || !oneRule(one.line)) {
+      return held({ action: "invalid", reason: notOneRule(holders) })
+    }
+    let lines = one.file.raw.split("\n")
+    lines[one.index] = `${one.line.slice(0, bulletLength(one.line))}${rule}`
+    return { write: true, result: { action: "updated", path: one.file.path, was: one.line.trim() }, path: one.file.path, fresh: false, before: one.file.raw, after: lines.join("\n") }
   }
   const normalized = normalizeRuleLine(rule)
   for (const file of closure) {
@@ -254,30 +260,49 @@ function planProjectInstruction(cwd: string, given: string, replaces: string | n
   }
   const target = targetRead.file
   const currentRaw = target == null ? "" : target.raw
-  return { write: true, result: { action: "recorded", path: targetPath, created: false }, path: targetPath, before: currentRaw, after: appendRuleToContent(currentRaw, rule) }
+  return { write: true, result: { action: "recorded", path: targetPath, created: false }, path: targetPath, fresh: target == null, before: currentRaw, after: appendRuleToContent(currentRaw, rule) }
 }
 
-function captureProjectInstruction(plan: CapturePlan, cleared: toolHooks.Cleared): CaptureResult uses files, shell fails NotFound | Denied {
+function oneRule(line: string): bool {
+  if (bulletLength(line) > 0) {
+    return true
+  }
+  const text = line.trim()
+  return text != "" && !"#>|`".includes(text[0]) && !regex.test(SECOND_SENTENCE, text)
+}
+
+function notOneRule(holders: Holder[]): string uses files {
+  const system = filesPath.style()
+  const named = holders.slice(0, MOST_HOLDERS_NAMED).map(holder => `${paths.basename(system, holder.file.path)}:${holder.index + 1}: ${utf8.slice(holder.line.trim(), 0, HOLDER_CHARS)}`).join("\n")
+  const more = holders.length > MOST_HOLDERS_NAMED ? `\nand ${holders.length - MOST_HOLDERS_NAMED} more` : ""
+  if (holders.length > 1) {
+    return `\`replaces\` stands in ${holders.length} lines, so nothing was written. Give words that only the line of the old rule holds:\n${named}${more}`
+  }
+  return `\`replaces\` stands in a line that is not one rule (a heading, or more than one sentence), so nothing was written. Change that line with Edit, or record the rule without \`replaces\`:\n${named}`
+}
+
+function captureProjectInstruction(plan: CapturePlan, cleared: toolHooks.Cleared): CaptureResult uses files, shell, clock, random {
   if (!plan.write) {
     return plan.result
   }
-  const lacking = toolHooks.lacking(cleared, [plan.path])
-  if (lacking != null) {
-    return { action: "invalid", reason: lacking }
+  try {
+    personFile.swap(plan.path, plan.fresh ? null : plan.before, plan.after, cleared)
+  } catch (e: personFile.Moved) {
+    return { action: "invalid", reason: `${plan.path} changed after Mercury read it, so nothing was written. Record the rule again` }
+  } catch (e: filesFile.AtomicWriteRefusal) {
+    return { action: "invalid", reason: e.message }
   }
-  folders.make(paths.dirname(fsOperations.style(), plan.path)) catch {}
-  files.write(plan.path, plan.after)
   instructionFiles.clearInstructionFileCaches()
   return plan.result
 }
 
 function describeCaptureResult(result: CaptureResult): string uses files {
-  const system = fsOperations.style()
+  const system = filesPath.style()
   switch (result.action) {
     case "recorded":
       return `Recorded in ${paths.basename(system, result.path)}${result.created ? " (born now)" : ""} \u{2014} ${result.path}${itemGap.GAP}the user finds it in /memory by its words`
     case "updated":
-      return `Updated the existing rule in ${paths.basename(system, result.path)} \u{2014} ${result.path}${itemGap.GAP}the user finds it in /memory by its words`
+      return `Updated the existing rule in ${paths.basename(system, result.path)} \u{2014} ${result.path}${itemGap.GAP}the line was: ${result.was}${itemGap.GAP}the user finds it in /memory by its words`
     case "already-recorded":
       return `Already recorded in ${paths.basename(system, result.path)} \u{2014} nothing written`
     case "replace-miss":

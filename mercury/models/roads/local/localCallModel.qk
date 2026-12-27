@@ -84,7 +84,7 @@ function refuses(record: localDiscovery.LocalModelRecord): bool uses network {
     return false
   }
   try {
-    network.close(tunnel.open(at.host, at.port, ANSWER_MS))
+    network.close(network.open(at.host, at.port, ANSWER_MS))
   } catch (e: network.Unreachable) {
     return reconnectLadder.outageIsRefusal(e.code)
   } catch (e: network.TimedOut) {
@@ -169,14 +169,13 @@ function localToolTokens(tools: dialog.Tool[]): int {
   if (tools.length == 0) {
     return 0
   }
-  let wire: string[] = []
-  completions.appendTools(tools, wire)
+  const wire = `[${completions.toolLines(tools).join(",")}]`
   const missing = tools.filter(t => t.description == "").length * LOCAL_UNRENDERED_DESCRIPTION_BYTES
-  return Math.ceil(roughTokenEstimation.textTokenWeight(wire.join(""), 3.9) + missing / 3.9)
+  return Math.ceil(roughTokenEstimation.textTokenWeight(wire, 3.9) + missing / 3.9)
 }
 
 function localPreComposeEstimate(request: dialog.Request, tools: dialog.Tool[]): int {
-  return streamIdleBudget.estimateRequestTokens({ ...request, tools: [] }) + localToolTokens(tools)
+  return streamIdleBudget.estimateRequestTokens({ ...request, tools: [] }, "local") + localToolTokens(tools)
 }
 
 function localCompositionFits(held: bool, window: int, estimate: int): bool {
@@ -210,7 +209,7 @@ function localPromptFit(record: localDiscovery.LocalModelRecord, request: dialog
   }
   let remedy = localCatalogue.LOCAL_WINDOW_REMEDY
   if (held) {
-    const own = localWindow.chooseLocalWindow(record, estimate, localWindow.localWindowSettingOf(record), localWindow.localWindowTruth()).window
+    const own = localWindow.chooseLocalWindow(record, estimate, localWindow.localWindowSettingOf(record), localServerTruth.cachedLocalMachineTruth()).window
     const after = own == null ? "" : `; once it is ejected, Mercury loads it itself at a ${own}-token window`
     remedy = `Mercury did not load this instance and leaves it as it is: in LM Studio, eject the model or load it there with a larger window${after}.`
   }
@@ -315,7 +314,7 @@ function admit(target: route.Target, request: dialog.Request, now: int, show: bo
     words.push("replay")
   }
   const key = localApiKey.keyFor(record.baseUrl)
-  return { refusal: "", kind: "", target: { family: "local", wire: ollama ? "ollamachat" : "completions", host: at.host, port: at.port, path: at.path, model: record.instanceId ?? record.id, auth: key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: record.server } }
+  return { refusal: "", kind: "", target: { family: "local", wire: ollama ? "ollamachat" : "completions", host: at.host, port: at.port, path: at.path, model: record.instanceId ?? record.id, auth: key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: record.server }, notes: settled.notes }
 }
 
 function prepared(target: route.Target, asked: dialog.Request): dialog.Request uses files, shell, random, secrets {
@@ -344,7 +343,7 @@ function prepared(target: route.Target, asked: dialog.Request): dialog.Request u
     return { ...request, extra: ollamaExtras(record, request, effortValue, output ?? 0) }
   }
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
-  const args: compatWire.LaneExtrasArgs = { wireModel: target.model, effortValue, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: output, conversationKey: "", session: processState.getSessionId(), owner, cacheDomainKey: "", policy: null }
+  const args: compatWire.LaneExtrasArgs = { wireModel: target.model, effortValue, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: output, conversationKey: "", session: processState.getSessionId(), owner, cacheDomainKey: "", headKey: "", policy: null }
   return { ...request, extra: json.stringify(compatWire.buildLocalExtras(args, record.server, localModelAcceptsEffort(record), null, stated)) }
 }
 
@@ -396,8 +395,12 @@ function ollamaExtras(record: localDiscovery.LocalModelRecord, request: dialog.R
   return json.stringify(extras)
 }
 
+function rootOf(target: route.Target): string {
+  return `${target.plain == false ? "https" : "http"}://${target.host}:${target.port}`
+}
+
 function credential(target: route.Target): string | null uses files, shell, clock, random, screen, secrets {
-  return localApiKey.keyFor(`${target.plain == false ? "https" : "http"}://${target.host}:${target.port}`)
+  return localApiKey.keyFor(rootOf(target))
 }
 
 function remedy(): compatChatCallModel.Remedy {
@@ -415,24 +418,20 @@ function llamaCppTurn(target: route.Target, request: dialog.Request, fault: dial
   if (target.endpoint != "mercury" && target.endpoint != "llamacpp") {
     return null
   }
-  const record = recordOf(target)
-  if (record == null) {
-    return null
-  }
-  const root = record.baseUrl.endsWith("/v1") ? record.baseUrl.slice(0, record.baseUrl.length - 3) : record.baseUrl
+  const root = rootOf(target)
   const compute = ggufFault.isComputeError(fault.said ?? fault.message)
   const outage = reconnectLadder.outageCauseOf(fault)
   const refused = outage != null && reconnectLadder.outageIsRefusal(outage.code)
-  const deadPid = record.server == "mercury" && refused ? record.enginePid : null
-  const gone = record.server == "llamacpp" && refused ? ggufRecover.goneServiceOf(root) : null
-  const died = deadPid != null || gone != null
+  const engineEnded = target.endpoint == "mercury" && refused
+  const gone = target.endpoint == "llamacpp" && refused ? ggufRecover.goneServiceOf(root) : null
+  const died = engineEnded || gone != null
   if (!compute && (!died || replayed)) {
     return null
   }
   if (replayed) {
-    return { again: false, suffix: ggufFault.ggufStillFailingWords(root, record.server == "mercury" ? "/model" : "/localsetup") }
+    return { again: false, suffix: ggufFault.ggufStillFailingWords(root, target.endpoint == "mercury" ? "/model" : "/localsetup") }
   }
-  const service = gone ?? ggufRecover.startedServiceOf(root, deadPid)
+  const service = gone ?? ggufRecover.startedServiceOf(root, engineEnded)
   if (service == null) {
     return compute ? { again: false, suffix: ggufFault.ggufForeignComputeErrorWords(root) } : null
   }
@@ -440,7 +439,10 @@ function llamaCppTurn(target: route.Target, request: dialog.Request, fault: dial
     const words = ggufFault.ggufTurnRestartWords(root, ggufRecover.ggufGpuMemorySaid(service))
     withRetry.notice({ ...fault, message: words }, 0, 1, 1, show, request)
   }
+  const publish = show && runnerRows.isArmed()
+  if (publish) engineLoading.reportLoading(target.model, clock.now(), localEngineIdentity.ENGINE_LOAD_WAIT_MS)
   const restart = ggufRecover.restartGgufServer(service, root, died, () => withRetry.stopped(request))
+  if (publish) runnerRows.waited(clock.now())
   if (!restart.ok || withRetry.stopped(request)) {
     return { again: false, suffix: restart.words == "" ? "" : ` ${restart.words}` }
   }
@@ -466,7 +468,7 @@ function markedCalls(reply: dialog.Reply, tools: dialog.Tool[]): dialog.Reply us
   if (said == "") {
     return reply
   }
-  const facts = tools.map(tool => ({ name: tool.name, inputSchema: schemaTyping.parseJson(tool.schema) }))
+  const facts = tools.map(tool => ({ name: tool.name, inputSchema: wirecore.parse(tool.schema) }))
   const extracted = toolCallMarkup.extractToolCallMarkup(said, facts)
   if (extracted == null) {
     return reply
@@ -481,7 +483,7 @@ function markedCalls(reply: dialog.Reply, tools: dialog.Tool[]): dialog.Reply us
   }
   const stem = numerals.hex(random.bytes(4))
   for (let i = 0; i < extracted.calls.length; i += 1) {
-    parts.push({ kind: "call", id: `markup_${stem}_${i}`, name: extracted.calls[i].name, text: extracted.calls[i].argumentsRaw })
+    parts.push(loadedTool.called({ kind: "call", id: `markup_${stem}_${i}`, name: extracted.calls[i].name, text: extracted.calls[i].argumentsRaw }))
   }
   return { ...reply, parts }
 }

@@ -1,4 +1,3 @@
-const XAI_PRICING_PAGE = "https://docs.grok.com/developers/pricing"
 const XAI_RETIRED_ALIASES: Map<string, string> = new Map()
 const XAI_OTHER_LINES = ["imagine", "image", "video", "voice", "audio", "multi-agent"]
 
@@ -7,6 +6,7 @@ type XaiLongContext = { costInPerMtok: float, costOutPerMtok: float, cachedInPer
 type XaiDisplayPin = {
   id: string,
   displayName: string,
+  aliases?: string[],
   observedAt: string,
   source?: string,
   contextWindow?: int,
@@ -27,13 +27,13 @@ type XaiDisplayPin = {
 }
 
 const XAI_DISPLAY_PINS: XaiDisplayPin[] = [
-  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-12", source: "https://docs.grok.com/developers/models", id: "grok-4.7", displayName: "Grok 4.7", knowledgeCutoff: "May 2026", contextWindow: 500_000, reasoning: true, efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", costInPerMtok: 2, cachedInPerMtok: 0.5, costOutPerMtok: 6, longContext: { costInPerMtok: 4, cachedInPerMtok: 1, costOutPerMtok: 12 } },
+  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-12", source: "https://docs.grok.com/developers/models", id: "grok-4.7", aliases: ["grok-4.7-latest"], displayName: "Grok 4.7", knowledgeCutoff: "May 2026", contextWindow: 500_000, reasoning: true, efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", costInPerMtok: 2, cachedInPerMtok: 0.5, costOutPerMtok: 6, longContext: { costInPerMtok: 4, cachedInPerMtok: 1, costOutPerMtok: 12 } },
   { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-09", source: "https://docs.grok.com/developers/pricing", id: "grok-4.7-build-fast", displayName: "Grok 4.7 Fast", contextWindow: 500_000, reasoning: true, efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", costInPerMtok: 4, cachedInPerMtok: 1, costOutPerMtok: 12, longContext: { costInPerMtok: 6, cachedInPerMtok: 1.5, costOutPerMtok: 18 } },
-  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-09", source: "https://docs.grok.com/developers/pricing", id: "grok-4.6", displayName: "Grok 4.6", contextWindow: 500_000, reasoning: true, efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", costInPerMtok: 2, cachedInPerMtok: 0.5, costOutPerMtok: 6, longContext: { costInPerMtok: 4, cachedInPerMtok: 1, costOutPerMtok: 12 } },
-  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-09", source: "https://docs.grok.com/developers/pricing", id: "grok-4.5", displayName: "Grok 4.5", contextWindow: 500_000, reasoning: true, efforts: ["low", "medium", "high"], defaultEffort: "high", costInPerMtok: 2, cachedInPerMtok: 0.3, costOutPerMtok: 6, longContext: { costInPerMtok: 4, cachedInPerMtok: 0.6, costOutPerMtok: 12 } },
-  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-19", source: "https://docs.grok.com/developers/model-capabilities/text/reasoning.md", id: "grok-4.3", displayName: "Grok 4.3", contextWindow: 1_000_000, reasoning: true, efforts: ["none", "low", "medium"], defaultEffort: "low", costInPerMtok: 1.25, cachedInPerMtok: 0.2, costOutPerMtok: 2.5, longContext: { costInPerMtok: 2.5, cachedInPerMtok: 0.4, costOutPerMtok: 5 } },
-  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-09", source: "https://docs.grok.com/developers/pricing", id: "grok-4.20-0309-reasoning", displayName: "Grok 4.20", contextWindow: 1_000_000, reasoning: true, costInPerMtok: 1.25, cachedInPerMtok: 0.2, costOutPerMtok: 2.5, longContext: { costInPerMtok: 2.5, cachedInPerMtok: 0.4, costOutPerMtok: 5 } },
-  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-09", source: "https://docs.grok.com/developers/pricing", id: "grok-4.20-0309-non-reasoning", displayName: "Grok 4.20 (Non-Reasoning)", contextWindow: 1_000_000, reasoning: false, efforts: [], costInPerMtok: 1.25, cachedInPerMtok: 0.2, costOutPerMtok: 2.5, longContext: { costInPerMtok: 2.5, cachedInPerMtok: 0.4, costOutPerMtok: 5 } }
+  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-09", source: "https://docs.grok.com/developers/pricing", id: "grok-4.6", aliases: ["grok-4.6-latest"], displayName: "Grok 4.6", contextWindow: 500_000, reasoning: true, efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", costInPerMtok: 2, cachedInPerMtok: 0.5, costOutPerMtok: 6, longContext: { costInPerMtok: 4, cachedInPerMtok: 1, costOutPerMtok: 12 } },
+  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-26", source: "https://docs.grok.com/developers/models/grok-4.5", id: "grok-4.5", aliases: ["grok-4.5-latest", "grok-build-latest"], displayName: "Grok 4.5", contextWindow: 500_000, reasoning: true, efforts: ["low", "medium", "high"], defaultEffort: "high", costInPerMtok: 2, cachedInPerMtok: 0.3, costOutPerMtok: 6, longContext: { costInPerMtok: 4, cachedInPerMtok: 0.6, costOutPerMtok: 12 } },
+  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-19", source: "https://docs.grok.com/developers/model-capabilities/text/reasoning.md", id: "grok-4.3", aliases: ["grok-4.3-latest"], displayName: "Grok 4.3", contextWindow: 1_000_000, reasoning: true, efforts: ["none", "low", "medium"], defaultEffort: "low", costInPerMtok: 1.25, cachedInPerMtok: 0.2, costOutPerMtok: 2.5, longContext: { costInPerMtok: 2.5, cachedInPerMtok: 0.4, costOutPerMtok: 5 } },
+  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-26", source: "https://docs.grok.com/developers/models/grok-4.20-0309-reasoning", id: "grok-4.20-0309-reasoning", aliases: ["grok-4.20-reasoning-latest", "grok-4.20", "grok-4.20-reasoning", "grok-4.20-0309", "grok-4.20-beta-0309-reasoning", "grok-4.20-beta", "grok-4.20-beta-0309", "grok-4.20-beta-latest", "grok-4.20-beta-latest-reasoning", "grok-4.20-beta-reasoning", "grok-4.20-experimental-beta-0304-reasoning", "grok-4.20-experimental-beta-0304", "grok-4.20-experimental-beta-reasoning-latest", "grok-4.20-experimental-beta-latest", "grok-4.20-reasoning-gv2"], displayName: "Grok 4.20", contextWindow: 1_000_000, reasoning: true, costInPerMtok: 1.25, cachedInPerMtok: 0.2, costOutPerMtok: 2.5, longContext: { costInPerMtok: 2.5, cachedInPerMtok: 0.4, costOutPerMtok: 5 } },
+  { tools: true, structuredOutputs: true, temperature: true, images: true, longContextThreshold: 200_000, observedAt: "2026-12-26", source: "https://docs.grok.com/developers/models/grok-4.20-0309-non-reasoning", id: "grok-4.20-0309-non-reasoning", aliases: ["grok-4.20-non-reasoning", "grok-4.20-non-reasoning-latest", "grok-4.20-beta-non-reasoning", "grok-4.20-beta-latest-non-reasoning", "grok-4.20-experimental-beta-0304-non-reasoning", "grok-4.20-experimental-beta-non-reasoning-latest", "grok-4.20-beta-0309-non-reasoning", "grok-4.20-non-reasoning-gv2"], displayName: "Grok 4.20 (Non-Reasoning)", contextWindow: 1_000_000, reasoning: false, efforts: [], costInPerMtok: 1.25, cachedInPerMtok: 0.2, costOutPerMtok: 2.5, longContext: { costInPerMtok: 2.5, cachedInPerMtok: 0.4, costOutPerMtok: 5 } }
 ]
 
 function isXaiModelId(model: string): bool {
@@ -51,7 +51,7 @@ function xaiCurrentModelId(id: string): string {
 
 function xaiDisplayPin(id: string): XaiDisplayPin | null {
   const current = xaiCurrentModelId(id.trim().toLowerCase())
-  return XAI_DISPLAY_PINS.find(pin => pin.id == current)
+  return XAI_DISPLAY_PINS.find(pin => pin.id == current || (pin.aliases ?? []).includes(current))
 }
 
 function xaiDisplayName(id: string): string {
@@ -59,5 +59,5 @@ function xaiDisplayName(id: string): string {
 }
 
 function isXaiChatModelId(id: string): bool {
-  return id.toLowerCase().startsWith("grok-") && !routeLaw.names(id, XAI_OTHER_LINES)
+  return id.toLowerCase().startsWith("grok-") && !manifest.nameMatchesAny(id, XAI_OTHER_LINES)
 }

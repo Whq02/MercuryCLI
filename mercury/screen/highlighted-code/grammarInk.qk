@@ -1,9 +1,8 @@
-type Paint = { start: int, end: int, role: string }
-
 type Theme = { keyword: int, storage: int, type: int, name: int, className: int, key: int, string: int, value: int, params: int, comment: int, operator: int, variable: int, punctuation: int }
 
 const MONOKAI_EXTENDED: Theme = { keyword: 0xF92672, storage: 0x66D9EF, type: 0xA6E22E, name: 0xA6E22E, className: 0xA6E22E, key: 0xA6E22E, string: 0xE6DB74, value: 0xBE84FF, params: 0xFD971F, comment: 0x75715E, operator: 0xF92672, variable: 0xFFFFFF, punctuation: 0xF8F8F2 }
 const GITHUB: Theme = { keyword: 0xA71D5D, storage: 0xA71D5D, type: 0x0086B3, name: 0x795DA3, className: 0x000000, key: 0x0086B3, string: 0x183691, value: 0x0086B3, params: 0x0086B3, comment: 0x969896, operator: 0xA71D5D, variable: 0x0086B3, punctuation: 0x333333 }
+const ROLES = ["keyword", "storage", "type", "name", "className", "key", "string", "value", "params", "comment", "operator", "variable", "punctuation"]
 const STORAGE_KEYWORDS = "const let var function class type interface enum namespace module def fn func struct trait impl".split(" ")
 
 function languageFor(info: string): grammarRegistry.GrammarRegistryEntry | null {
@@ -72,7 +71,7 @@ function leaf(node: treesitter.Node, parent: string, text: string, language: str
   if (language == "json" && "{}[],:".includes(kind)) {
     return "punctuation"
   }
-  if (kind.startsWith("keyword") || !node.named && (text.charCodeAt(node.start) == 35 || letter(text.charCodeAt(node.start)))) {
+  if (kind.startsWith("keyword") || !node.named && (text.charCodeAt(node.start) == 35 || asciiKinds.letter(text.charCodeAt(node.start)))) {
     const word = text.slice(node.start, node.end)
     if (STORAGE_KEYWORDS.includes(word)) {
       return "storage"
@@ -104,12 +103,8 @@ function leaf(node: treesitter.Node, parent: string, text: string, language: str
   return ""
 }
 
-function letter(c: int): bool {
-  return c >= 65 && c <= 90 || c >= 97 && c <= 122
-}
-
-function spans(tree: treesitter.Tree, language: string): Paint[] {
-  let paints: Paint[] = []
+function spans(tree: treesitter.Tree, language: string): int[] {
+  let marks: int[] = []
   let through = 0
   for (const node of tree.nodes) {
     if (node.missing || node.start < through || node.start >= node.end) {
@@ -136,10 +131,10 @@ function spans(tree: treesitter.Tree, language: string): Paint[] {
           through += 1
         }
       }
-      paints.push({ start: node.start, end: through, role })
+      marks.push(node.start << 32 | (through - node.start) << 8 | ROLES.indexOf(role))
     }
   }
-  return paints
+  return marks
 }
 
 function ink(theme: Theme, role: string): int {
@@ -160,108 +155,255 @@ function ink(theme: Theme, role: string): int {
   }
 }
 
-function painted(code: string, paints: Paint[], dark: bool): string {
+function painted(code: string, marks: int[], dark: bool): string {
   const theme = dark ? MONOKAI_EXTENDED : GITHUB
+  const inks = ROLES.map(role => ink(theme, role))
   let at = 0
   let out: string[] = []
-  for (const p of paints) {
-    if (p.start < at || p.start >= code.length) {
+  for (const mark of marks) {
+    const start = mark >> 32
+    if (start < at || start >= code.length) {
       continue
     }
-    const end = min(p.end, code.length)
-    const rgb = ink(theme, p.role)
-    out.push(code.slice(at, p.start))
-    out.push(code.slice(p.start, end).split("\n").map(part => color.paint(part, rgb)).join("\n"))
+    const end = min(start + (mark >> 8 & 0xffffff), code.length)
+    const rgb = inks[mark & 255]
+    out.push(code.slice(at, start))
+    out.push(code.slice(start, end).split("\n").map(part => color.paint(part, rgb)).join("\n"))
     at = end
   }
   out.push(code.slice(at))
   return out.join("")
 }
 
-const HIGHLIGHT_CACHE_LIMIT = 500
+const MARKS_BYTES = 262144
+const FRAME_MS = 16
+const RESTS = 20
+const REST_MOST_MS = 500
 
-let highlightCache: Map<string, string> = new Map()
+type Marked = { marks: int[], asked: int }
 
-type Work = { key: string, lang: grammarRegistry.GrammarRegistryEntry, code: string, dark: bool }
+let marked: Map<string, Marked> = new Map()
+let markedBytes = 0
+let frame = 0
+
+type Work = { key: string, lang: grammarRegistry.GrammarRegistryEntry, code: string, grows: bool }
+
+type Turn = { item: Work | null, rest: int, ticket: int }
+
+type Grown = { language: string, code: string, marks: int[], dark: bool, painted: string | null }
 
 let waiting: Map<string, Work> = new Map()
+let grown: Grown | null = null
+let newest: Work | null = null
+let readAt: clock.Awake | null = null
+let restMs = 0
+let resting = 0
 let reading = false
 let repaint = false
-let warmed: grammarFacility.LoadedEngine | null = null
+let owed = 0
+let listener = 0
 
-door function takeEngine(): grammarFacility.LoadedEngine | null {
-  const engine = warmed
-  warmed = null
-  return engine
+door function listen(): int {
+  listener = jobs.signal()
+  return listener
 }
 
-door function ready(): bool uses files, shell, network, clock {
-  if (!reading && waiting.size > 0) {
+door function due() {
+  if (listener != 0) {
+    jobs.wake(listener)
+    listener = 0
+  }
+}
+
+door function owedCount(): int {
+  return owed
+}
+
+function ready(): bool uses clock {
+  reads()
+  return changed()
+}
+
+door function reads() uses clock {
+  if (!reading && (waiting.size > 0 || newest != null)) {
     reading = true
     jobs.kept(spawn coloring())
   }
+}
+
+door function waits(ticket: int = 0): bool {
+  jobs.heeds(ticket)
+  return reading || waiting.size > 0
+}
+
+function settled(ms: int) uses clock {
+  reads()
+  const until = clock.awake() + ms
+  while (clock.awake() < until) {
+    const ticket = jobs.signal()
+    if (!waits(ticket)) {
+      return
+    }
+    pace.within(ticket, until - clock.awake(), "code is drawn once, in its colours")
+  }
+}
+
+door function changed(): bool {
   const changed = repaint
   repaint = false
+  if (changed) {
+    frame += 1
+  }
   return changed
 }
 
-door function nextWork(engine: grammarFacility.LoadedEngine | null): Work | null {
+door function nextWork(): Turn uses clock {
+  resting = 0
   for (const item of waiting.values()) {
-    return item
+    return { item, rest: 0, ticket: 0 }
   }
-  warmed = engine
-  reading = false
-  return null
+  const item = newest
+  const rest = readAt == null ? 0 : restMs - (clock.awake() - readAt)
+  if (item != null && rest > 0) {
+    resting = jobs.signal()
+    return { item: null, rest, ticket: resting }
+  }
+  newest = null
+  if (item == null) {
+    reading = false
+  }
+  return { item, rest: 0, ticket: 0 }
 }
 
-door function cached(item: Work, text: string) {
-  waiting.delete(item.key)
-  if (highlightCache.size >= HIGHLIGHT_CACHE_LIMIT) {
-    for (const oldest of highlightCache.keys()) {
-      highlightCache.delete(oldest)
+function weight(key: string, marks: int[]): int {
+  return 2 * key.length + 8 * marks.length
+}
+
+function kept(mut all: Map<string, Marked>, bytes: int, now: int, key: string, marks: int[]): int {
+  all.set(key, { marks, asked: now })
+  let total = bytes + weight(key, marks)
+  for (const [oldest, held] of all) {
+    if (total <= MARKS_BYTES || held.asked == now) {
       break
     }
+    total -= weight(oldest, held.marks)
+    all.delete(oldest)
   }
-  highlightCache.set(item.key, text)
-  repaint = repaint || text != item.code
+  return total
 }
 
-function coloring(): int uses files, shell, network, clock {
-  let engine = takeEngine()
-  while (true) {
-    const item = nextWork(engine)
-    if (item == null) {
-      return 0
+door function landed(item: Work, marks: int[], tookMs: int): int uses clock {
+  if (item.grows) {
+    grown = { language: item.key, code: item.code, marks, dark: false, painted: null }
+    readAt = clock.awake()
+    restMs = min(REST_MOST_MS, tookMs * RESTS)
+  } else {
+    waiting.delete(item.key)
+    markedBytes = kept(marked, markedBytes, frame, item.key, marks)
+    if (grown != null && item.code.startsWith(grown.code)) {
+      grown = null
     }
+  }
+  repaint = repaint || marks.length > 0
+  return waiting.size
+}
+
+function coloring(): int uses clock {
+  let shown = clock.awake()
+  while (true) {
+    const turn = nextWork()
+    const item = turn.item
+    if (item == null) {
+      if (turn.rest == 0) {
+        return 0
+      }
+      pace.within(turn.ticket, turn.rest, "a block that grows is read again after a rest of twenty times its last reading")
+      continue
+    }
+    const began = clock.awake()
+    let marks: int[] = []
     try {
-      let parser = engine ?? grammarFacility.loadGrammarEngine()
-      engine = null
-      const parsed = grammarFacility.parsePolyglot(parser, item.lang, item.code, false)
-      engine = parser
-      cached(item, painted(item.code, spans(parsed.tree, item.lang.name), item.dark))
+      const tree = grammarParser.forInk(item.lang, item.code)
+      marks = spans(tree, item.lang.name)
     } catch (err: grammarFacility.Unavailable) {
-      cached(item, item.code)
+      marks = []
+    }
+    const left = landed(item, marks, clock.awake() - began)
+    if (left == 0 || clock.awake() - shown >= FRAME_MS) {
+      due()
+      shown = clock.awake()
     }
   }
   return 0
 }
 
-door function highlight(language: string, prepared: string, dark: bool): string {
-  const key = `${dark}\0${language}\0${prepared}`
-  const hit = highlightCache.get(key)
-  if (hit != null) {
-    highlightCache.delete(key)
-    highlightCache.set(key, hit)
-    return hit
+function grownInto(held: Grown | null, language: string, prepared: string): Grown | null {
+  return held != null && held.language == language && prepared.startsWith(held.code) ? held : null
+}
+
+function inked(held: Grown, dark: bool): Grown {
+  return held.painted != null && held.dark == dark ? held : { ...held, dark, painted: painted(held.code, held.marks, dark) }
+}
+
+function soFar(held: Grown | null, prepared: string, dark: bool): string {
+  return held == null ? prepared : (inked(held, dark).painted ?? held.code) + prepared.slice(held.code.length)
+}
+
+door function grow(language: string, prepared: string, dark: bool): string {
+  const held = grownInto(grown, language, prepared)
+  if (held == null || held.code.length != prepared.length) {
+    const lang = languageFor(language)
+    if (lang == null || cliHighlight.shouldSkipHighlight(prepared)) {
+      return prepared
+    }
+    newest = { key: language, lang, code: prepared, grows: true }
+    if (!reading) {
+      due()
+    }
   }
-  if (waiting.has(key) || cliHighlight.shouldSkipHighlight(prepared)) {
+  if (held == null) {
     return prepared
+  }
+  const shown = inked(held, dark)
+  grown = shown
+  return soFar(shown, prepared, dark)
+}
+
+door function highlight(language: string, prepared: string, dark: bool): string {
+  if (cliHighlight.shouldSkipHighlight(prepared)) {
+    return prepared
+  }
+  const key = `${language}\0${hash.sha256Hex(prepared)}`
+  const hit = marked.get(key)
+  if (hit != null) {
+    marked.delete(key)
+    marked.set(key, { marks: hit.marks, asked: frame })
+    return painted(prepared, hit.marks, dark)
+  }
+  if (newest != null && prepared.startsWith(newest.code)) {
+    newest = null
+  }
+  const last = grownInto(grown, language, prepared)
+  if (last != null && last.code == prepared) {
+    markedBytes = kept(marked, markedBytes, frame, key, last.marks)
+    grown = null
+    return painted(prepared, last.marks, dark)
+  }
+  if (waiting.has(key)) {
+    owed += 1
+    return soFar(last, prepared, dark)
   }
   const lang = languageFor(language)
   if (lang != null) {
-    waiting.set(key, { key, lang, code: prepared, dark })
+    waiting.set(key, { key, lang, code: prepared, grows: false })
+    owed += 1
+    due()
+    if (resting != 0) {
+      jobs.wake(resting)
+      resting = 0
+    }
   }
-  return prepared
+  return soFar(last, prepared, dark)
 }
 
 door function busy(): bool {

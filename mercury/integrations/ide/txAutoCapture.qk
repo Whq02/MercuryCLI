@@ -40,7 +40,7 @@ door function journalStepped(root: string, owner: string, step: ideTransaction.T
       landed += 1
     }
   }
-  journal.record.intent = `auto: ${landed} change(s) in ${changed.length} file(s) \u{2014} ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ", \u{2026}" : ""}`.slice(0, 120)
+  journal.record.intent = utf8.slice(`auto: ${landed} change(s) in ${changed.length} file(s) \u{2014} ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ", \u{2026}" : ""}`, 0, 120)
   journals.set(root, journal)
   return journal
 }
@@ -75,7 +75,7 @@ door function claimInstall(): bool {
 }
 
 function txAutoCaptureEnabled(): bool uses shell {
-  return ideTransaction.ideLoopEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_TX_AUTOCAPTURE"))
+  return ideTransaction.ideLoopEnabled() && !flagOff.flagReadsOff(flagRegistry.flagEnv("MERCURY_TX_AUTOCAPTURE"))
 }
 
 function classifyEffectStep(effect: dialog.ToolEffect): ideTransaction.TxStepKind | null {
@@ -142,6 +142,17 @@ function takeFailureReminder(from: string): string | null uses files, shell {
   const pending = reminderOf(root)
   keepReminder(root, null)
   return pending
+}
+
+function settleAtTurnEnd(from: string, lead: bool) uses files, shell, clock, random, screen {
+  if (!txAutoCaptureEnabled()) {
+    return
+  }
+  try {
+    ideTransaction.settle(from, lead)
+  } catch (e: ideTransaction.TxFault) {
+    debugLog.logForDebugging(`txAutoCapture: ${e.message}`, "debug")
+  }
 }
 
 function txJournalFor(from: string): ideTransaction.TxRecord | null uses files, shell {
@@ -216,8 +227,8 @@ function captureIntoJournal(root: string, owner: string, given: ideTransaction.T
   if (failed.length == 0) {
     keepReminder(root, null)
   } else if (step.outcome == "failed" || step.outcome == "indeterminate" || reminderOf(root) != null) {
-    const check = regex.replace(WHITESPACE, ideTransaction.outstandingPairs(record)[0].text, " ").slice(0, 200)
-    keepReminder(root, resultText.fill(txResultWords.REMINDER.text, [["count", `${failed.length}`], ["check", check]]))
+    const check = utf8.slice(regex.replace(WHITESPACE, ideTransaction.outstandingPairs(record)[0].text, " "), 0, 200)
+    keepReminder(root, resultText.fill(txResultWords.REMINDER, [["count", `${failed.length}`], ["check", check]]))
   }
 }
 
@@ -306,7 +317,7 @@ function onTerminal(event: effectObserver.ToolTerminalEvent) uses files, shell, 
   }
   const listed = touched.length > 0 ? `${touched.slice(0, 3).join(", ")}${touched.length > 3 ? ", \u{2026}" : ""}` : "(no file written)"
   const summary = kind == "apply" ? `[auto] ${effect.operation}: ${listed} \u{2014} ${effect.evidence}` : `[auto] ${effect.operation}: ${effect.evidence}`
-  let step: ideTransaction.TxStep = { kind, outcome, refs: kind == "apply" && receipt != null ? [`mercury://receipt/${receipt.id}`] : [], summary: summary.slice(0, 300), at: effect.completedAt, auto: { toolUseId } }
+  let step: ideTransaction.TxStep = { kind, outcome, refs: kind == "apply" && receipt != null ? [`mercury://receipt/${receipt.id}`] : [], summary: utf8.slice(summary, 0, 300), at: effect.completedAt, auto: { toolUseId } }
   if (ran != null || (ideTransaction.isCheckKind(kind) && (outcome == "failed" || outcome == "indeterminate"))) {
     let check: checkCoverage.CheckTarget = { dir, tree: verificationState.computeWorkingTreeDigest(dir, true), startedAt: effect.startedAt, scope: event.toolName == "Test" ? "Test" : effect.operation, tool: event.toolName, command: `${event.toolName} ${json.stringify(event.input)}` }
     const tests = ran == null ? null : ran.tests
@@ -332,7 +343,7 @@ function onEvidence(owner: string, record: verificationState.EvidenceRecord, cwd
     return
   }
   const root = ideTransaction.resolveRoot(cwd)
-  let noted: ideTransaction.TxStep = { kind: step.kind == "test" ? "test" : step.kind == "build" ? "build" : "verify", at: step.at, outcome: step.outcome, refs: [], summary: `[auto] ${record.scope}: ${record.scope == "read-back" ? record.coverage : record.command.slice(0, 160)} \u{2014} ${record.ok ? "green" : "RED"}`.slice(0, 300), auto: { toolUseId: `evidence:${record.ranAt}:${record.seq}:${nextEvidence()}` } }
+  let noted: ideTransaction.TxStep = { kind: step.kind == "test" ? "test" : step.kind == "build" ? "build" : "verify", at: step.at, outcome: step.outcome, refs: [], summary: `[auto] ${record.scope}: ${record.scope == "read-back" ? record.coverage : utf8.slice(record.command, 0, 160)} \u{2014} ${record.ok ? "green" : "RED"}`.slice(0, 300), auto: { toolUseId: `evidence:${record.ranAt}:${record.seq}:${nextEvidence()}` } }
   const check = step.check
   if (check != null) {
     noted.check = check
@@ -348,5 +359,12 @@ function installTxAutoCapture() {
   if (claimInstall()) {
     effectObserver.subscribeToolTerminal(onTerminal)
     verificationState.subscribeEvidenceRecorded(onEvidence)
+    cleanupRegistry.registerCleanup(() => {
+      try {
+        ideTransaction.settleAll()
+      } catch (e: ideTransaction.TxFault) {
+        debugLog.logForDebugging(`txAutoCapture: ${e.message}`, "debug")
+      }
+    })
   }
 }

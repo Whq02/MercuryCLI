@@ -23,7 +23,7 @@ type MintedKey = { key: string, facts: MintedFacts }
 
 type ResolvedKey = { key: string, source: KeySource }
 
-type OpenrouterAccountRef = { kind: "oauth-key" | "api-key", label: string, keySource: KeySource }
+type OpenrouterAccountRef = { keySource: KeySource }
 
 type Exchanged = { key: string, error: string }
 
@@ -45,26 +45,31 @@ function openrouterAuthPathForDisplay(): string uses files, shell {
   return paths.join(filesPath.style(), settings.home() ?? ".", OPENROUTER_AUTH_FILE_NAME)
 }
 
-function readAuthFile(): OpenrouterAuthFile uses files, shell {
+function heldAuthFile(): OpenrouterAuthFile uses files, shell fails files.Denied {
   try {
     const file: OpenrouterAuthFile = json.parse(files.read(openrouterAuthPathForDisplay()))
     return file
-  } catch {
+  } catch (e: files.NotFound | json.BadJson | json.Mismatch) {
     return { version: 1 }
   }
 }
 
-function writeAuthFile(file: OpenrouterAuthFile): bool uses files, shell {
-  try {
-    const record: OpenrouterAuthFile = { ...file, version: 1 }
-    signInLedger.publishSignInRecord(openrouterAuthPathForDisplay(), `${json.stringify(record)}\n`)
-  } catch (e: Denied | NotFound) {
+function readAuthFile(): OpenrouterAuthFile uses files, shell {
+  return heldAuthFile() catch {
+    return { version: 1 }
+  }
+}
+
+function changeAuthFile(change: (file: OpenrouterAuthFile) => OpenrouterAuthFile): bool uses files, shell {
+  const empty: OpenrouterAuthFile = { version: 1 }
+  if (!signInLedger.changeFacts(openrouterAuthPathForDisplay(), empty, change)) {
     return false
   }
   signInLedger.noteCredentialChange()
   catalogueEpoch.bumpCatalogueEpoch()
   return true
 }
+
 
 door function mintedSecret(): string | null uses secrets, files, shell {
   try {
@@ -80,6 +85,10 @@ door function mintedExpired(): bool uses secrets, files, shell {
   } catch {
     return false
   }
+}
+
+door function mintedSends(): bool uses secrets, files, shell {
+  return (envKey() == null || setAside.isAside("openrouter", "api-key")) && (mintedSecret() ?? "").trim() != "" && !mintedExpired() && !setAside.isAside("openrouter", "sign-in")
 }
 
 function mintedExpiry(): string uses files, shell {
@@ -100,7 +109,7 @@ function readMintedOpenrouterKey(): MintedKey | null uses files, shell, secrets 
   return { key, facts: readAuthFile().minted ?? { mintedAtMs: 0 } }
 }
 
-door function keepMinted(key: string): string uses secrets, files, shell {
+door function keepMinted(key: string): string uses secrets, files, shell, clock {
   try {
     secureStorage.set(MINTED, key)
     if (secureStorage.marked(MINTED_EXPIRED)) {
@@ -114,15 +123,15 @@ door function keepMinted(key: string): string uses secrets, files, shell {
   return ""
 }
 
-function writeMintedOpenrouterKey(key: string, now: int): string uses files, shell, secrets {
+function writeMintedOpenrouterKey(key: string, now: int): string uses files, shell, secrets, clock {
   const trouble = keepMinted(key)
   if (trouble != "") {
     return trouble
   }
-  return writeAuthFile({ version: 1, minted: { mintedAtMs: now, label: OPENROUTER_KEY_LABEL }, refused: null }) ? "" : "the OpenRouter auth file could not be written"
+  return changeAuthFile(_file => ({ version: 1, minted: { mintedAtMs: now, label: OPENROUTER_KEY_LABEL }, refused: null })) ? "" : "the OpenRouter auth file could not be written"
 }
 
-door function dropMinted() uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+door function dropMinted() uses secrets, files, shell, clock fails secrets.Exposed | secrets.Denied {
   for (const name of [MINTED, MINTED_EXPIRED]) {
     if (secureStorage.marked(name)) {
       secureStorage.remove(name)
@@ -137,10 +146,9 @@ door function markExpired() uses secrets {
   }
 }
 
-function disconnectOpenrouterOauthKey() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+function disconnectOpenrouterOauthKey() uses files, shell, secrets, clock fails secrets.Exposed | secrets.Denied {
   dropMinted()
-  const file = readAuthFile()
-  writeAuthFile({ ...file, minted: null })
+  changeAuthFile(file => ({ ...file, minted: null }))
 }
 
 function markOpenrouterMintedKeyExpired(expected: MintedKey, message: string): bool uses files, shell, secrets {
@@ -150,11 +158,10 @@ function markOpenrouterMintedKeyExpired(expected: MintedKey, message: string): b
   }
   const said = message != "" ? message : "key endpoint returned HTTP 401"
   markExpired()
-  const file = readAuthFile()
-  return writeAuthFile({ ...file, minted: { ...current.facts, expiredMessage: said } })
+  return changeAuthFile(file => ({ ...file, minted: { ...current.facts, expiredMessage: said } }))
 }
 
-function takenOver(text: string, now: int): bool uses files, shell, secrets {
+function takenOver(text: string, now: int): bool uses files, shell, secrets, clock {
   const whole = wirecore.parse(text)
   const minted = wirecore.at(whole, "minted")
   const key = wirecore.text(minted, "key").trim()
@@ -180,7 +187,7 @@ function takenOver(text: string, now: int): bool uses files, shell, secrets {
     const seen = wirecore.number(refused, "observedAtMs")
     file.refused = { fingerprint, source, status: wirecore.number(refused, "status"), message: wirecore.text(refused, "message"), observedAtMs: seen > 0 ? seen : now }
   }
-  return (file.minted != null || file.refused != null) && writeAuthFile(file)
+  return (file.minted != null || file.refused != null) && changeAuthFile(_file => file)
 }
 
 function openrouterKeySourceWords(source: KeySource): string {
@@ -192,16 +199,14 @@ function openrouterRefusalNote(refusal: OpenrouterKeyRefusal): string {
 }
 
 function markOpenrouterKeyRefused(key: ResolvedKey, status: int, message: string, now: int) uses files, shell {
-  const file = readAuthFile()
-  writeAuthFile({ ...file, refused: { fingerprint: credentialIdentity.credentialFingerprint(key.key), source: key.source, status, message: message.trim() != "" ? message.trim() : `HTTP ${status}`, observedAtMs: now } })
+  changeAuthFile(file => ({ ...file, refused: { fingerprint: credentialIdentity.credentialFingerprint(key.key), source: key.source, status, message: message.trim() != "" ? message.trim() : `HTTP ${status}`, observedAtMs: now } }))
 }
 
 function forgetOpenrouterKeyRefusal() uses files, shell {
-  const file = readAuthFile()
-  if (file.refused == null) {
+  if (readAuthFile().refused == null) {
     return
   }
-  writeAuthFile({ ...file, refused: null })
+  changeAuthFile(file => ({ ...file, refused: null }))
 }
 
 function clearOpenrouterKeyRefusal(key: ResolvedKey | null) uses files, shell {
@@ -227,13 +232,13 @@ door function storedKey(): string | null uses secrets, files, shell {
 }
 
 function resolveOpenrouterApiKey(): ResolvedKey | null uses files, shell, secrets {
+  const minted = mintedSends() ? readMintedOpenrouterKey() : null
+  if (minted != null) {
+    return { key: minted.key, source: "oauth" }
+  }
   const fromEnv = envKey()
   if (fromEnv != null) {
     return { key: fromEnv, source: "env" }
-  }
-  const minted = readMintedOpenrouterKey()
-  if (minted != null && !mintedExpired()) {
-    return { key: minted.key, source: "oauth" }
   }
   const command = providerKeyCommand.kept("openrouter", signInLedger.signInLedgerEpoch())?.key
   if (command != null) {
@@ -253,9 +258,9 @@ function resolveOpenrouterAccount(): OpenrouterAccountRef | null uses files, she
     return null
   }
   if (key.source == "oauth") {
-    return { kind: "oauth-key", label: OAUTH_KEY_LABEL, keySource: "oauth" }
+    return { keySource: "oauth" }
   }
-  return { kind: "api-key", label: openrouterKeyLabel(key.source), keySource: key.source }
+  return { keySource: key.source }
 }
 
 function openrouterKeyRefusal(): OpenrouterKeyRefusal | null uses files, shell, secrets {

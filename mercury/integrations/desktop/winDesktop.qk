@@ -1,13 +1,16 @@
-type WinFound = { automation: int, window: int, element: int }
+type Shown = { window: int, rows: desktopDriver.DesktopTreeElement[], elements: int[] }
 
 type WinRect = { left: int, top: int, right: int, bottom: int }
 
-type WinWalk = { walker: int, cache: int, started: clock.Awake, maxDepth: int, maxCount: int, depthTruncates: bool, elements: desktopDriver.DesktopTreeElement[], truncated: bool, timedOut: bool, unanswered: bool, webSurface: bool }
+type WinWalk = { reader: AutomationClient, whole: bool, lists: int[], viewOnly: bool, names: string[], seat: int, cells: int, focus: desktopDriver.DesktopTreeElement | null, started: clock.Awake, maxDepth: int, maxCount: int, depthTruncates: bool, elements: desktopDriver.DesktopTreeElement[], kept: int[], truncated: bool, timedOut: bool, unanswered: bool, webSurface: bool }
 
 failure WinFault { note: string }
 
+const OWN_KEYS = 0x4d455243
+const LETTERS_AT_ONCE = 200
 const USER32 = "user32.dll"
 const GDI32 = "gdi32.dll"
+const DWMAPI = "dwmapi.dll"
 const KERNEL32 = "kernel32.dll"
 const ADVAPI32 = "advapi32.dll"
 const OLE32 = "ole32.dll"
@@ -18,12 +21,17 @@ const OBSERVATION_COUNT = 200
 const CLICKABLE_SCAN_STEP = 2.0
 const CLICKABLE_SCAN_ROWS = 40
 const TREE_BUDGET_MS = 6000
+const PLAIN_DPI = 96.0
+const LINE_MOST_PX = 60.0
 const TREE_VALUE_CHARS = 300
 const WEB_FRAMEWORKS = ["Chrome", "Gecko"]
+const UNTOUCHED_KINDS = [50004, 50008, 50009, 50010, 50018, 50021, 50023, 50028, 50030, 50032, 50033, 50036]
+const DESCENT_LEVELS = 64
 const UNANSWERED_HRESULT = -2146233083
 
-const CLSID_CUIAUTOMATION = "ff48dba4-60ef-4201-aa87-54103eef594e"
-const IID_IUIAUTOMATION = "30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"
+const CLSID_CUIAUTOMATION8 = "e22ad333-b25f-460c-83d0-0581107395c9"
+const IID_IUIAUTOMATION2 = "34723aff-0c9d-49d0-9896-7ab52df8cd8a"
+const AUTOMATION2_PUT_AUTO_SET_FOCUS = 59
 const IID_VALUE_PATTERN = "a94cd8b1-0844-4cd6-9d2d-640537ab39e9"
 const IID_SCROLL_ITEM_PATTERN = "b488300f-d015-4f19-9c29-bb595e3645ef"
 const IID_TOGGLE_PATTERN = "94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70"
@@ -38,6 +46,7 @@ const UIA_CONTROL_TYPE = 30003
 const UIA_LOCALIZED_CONTROL_TYPE = 30004
 const UIA_NAME = 30005
 const UIA_HAS_KEYBOARD_FOCUS = 30008
+const UIA_IS_ENABLED = 30010
 const UIA_IS_PASSWORD = 30019
 const UIA_NATIVE_WINDOW_HANDLE = 30020
 const UIA_IS_OFFSCREEN = 30022
@@ -55,19 +64,39 @@ const UIA_TOGGLE_PATTERN = 10015
 const UIA_SCROLL_ITEM_PATTERN = 10017
 const TREE_SCOPE_CHILDREN = 2
 const TREE_SCOPE_SUBTREE = 7
+const GW_OWNER = 4
+const KIND_EDIT = 50004
+const KIND_TEXT = 50020
+const KIND_CELL = 50029
+const CELLS_MOST = 200
+const SCROLL_CLIMB = 3
+const CELL_PARTS_MOST = 24
+const KIND_WINDOW = 50032
+const KIND_TREE_ITEM = 50024
+const KIND_MENU_BAR = 50010
+const KIND_SCROLL_BAR = 50014
+const KIND_TITLE_BAR = 50037
+const KIND_APP_BAR = 50040
+const DIRECTION_MARKS = regex.compile("[\u{200e}\u{200f}]", "g")
+const ES_MULTILINE = 0x0004
+const DIALOG_CLASS = "#32770"
 
 const AUTOMATION_COMPARE = 3
 const AUTOMATION_ROOT = 5
 const AUTOMATION_FROM_POINT = 7
 const AUTOMATION_FROM_HANDLE_CACHED = 10
+const AUTOMATION_FROM_POINT_CACHED = 11
 const AUTOMATION_FOCUSED_CACHED = 12
 const AUTOMATION_CONTROL_WALKER = 14
+const AUTOMATION_RAW_WALKER = 16
 const AUTOMATION_CACHE_REQUEST = 20
 const AUTOMATION_TRUE_CONDITION = 21
 const CACHE_ADD_PROPERTY = 3
 const CACHE_ADD_PATTERN = 4
+const CACHE_PUT_SCOPE = 7
 const WALKER_PARENT = 3
 const WALKER_FIRST_CHILD = 4
+const WALKER_PARENT_CACHED = 9
 const WALKER_FIRST_CHILD_CACHED = 10
 const WALKER_NEXT_SIBLING_CACHED = 12
 const ARRAY_LENGTH = 3
@@ -75,13 +104,21 @@ const ARRAY_ELEMENT = 4
 const ELEMENT_FIND_ALL_CACHED = 8
 const ELEMENT_CURRENT_PATTERN_AS = 14
 const ELEMENT_CACHED_PATTERN_AS = 15
+const ELEMENT_UPDATED = 9
+const ELEMENT_CURRENT_PATTERN = 16
+const ELEMENT_CACHED_CHILDREN = 19
+const ELEMENT_CURRENT_CLASS = 30
+const GECKO_DATE_PART = "datetime-edit-field"
+const ELEMENT_CURRENT_ENABLED = 28
 const ELEMENT_CURRENT_IS_PASSWORD = 35
+const ELEMENT_CURRENT_OFFSCREEN = 38
 const ELEMENT_CURRENT_BOUNDS = 43
 const ELEMENT_CACHED_PROCESS_ID = 52
 const ELEMENT_CACHED_CONTROL_TYPE = 53
 const ELEMENT_CACHED_LOCALIZED_TYPE = 54
 const ELEMENT_CACHED_NAME = 55
 const ELEMENT_CACHED_KEYBOARD_FOCUS = 58
+const ELEMENT_CACHED_ENABLED = 60
 const ELEMENT_CACHED_IS_PASSWORD = 67
 const ELEMENT_CACHED_WINDOW_HANDLE = 68
 const ELEMENT_CACHED_OFFSCREEN = 70
@@ -150,7 +187,9 @@ const DEVMODE_SIZE = 220
 const ENUM_CURRENT_SETTINGS = 0xffffffff
 const MONITOR_INFO_SIZE = 104
 const MONITOR_PRIMARY = 0x00000001
-const SRCCOPY_CAPTUREBLT = 0x40cc0020
+const MONITOR_NEAREST = 2
+const PAGE_MS = 1500
+const PAGE_POLL_MS = 40
 const COINIT_MULTITHREADED = 0
 const CLSCTX_INPROC_SERVER = 1
 const FORMAT_MESSAGE_SYSTEM = 0x1200
@@ -176,22 +215,6 @@ door function wide(text: string): int uses shell {
   return at
 }
 
-function fromUnits(units: int[]): string {
-  let out = ""
-  let i = 0
-  while (i < units.length) {
-    const unit = units[i]
-    if (unit >= 0xd800 && unit < 0xdc00 && i + 1 < units.length && units[i + 1] >= 0xdc00 && units[i + 1] < 0xe000) {
-      out += String.fromCodePoint(0x10000 + ((unit - 0xd800) << 10) + (units[i + 1] - 0xdc00))
-      i += 2
-      continue
-    }
-    out += String.fromCodePoint(unit >= 0xd800 && unit < 0xe000 ? 0xfffd : unit)
-    i += 1
-  }
-  return out
-}
-
 door function readWide(at: int, count: int): string uses shell {
   let units: int[] = []
   for (let i = 0; i < count; i += 1) {
@@ -201,7 +224,7 @@ door function readWide(at: int, count: int): string uses shell {
     }
     units.push(unit)
   }
-  return fromUnits(units)
+  return windowsJobs.fromUnits(units)
 }
 
 door function guid(text: string): int uses shell {
@@ -256,18 +279,6 @@ door function outPointer(object: int, slot: int, args: int[]): int uses shell {
   return status == 0 ? value : 0
 }
 
-door function outStatus(object: int, slot: int, args: int[]): int uses shell {
-  const out = system.memory(8)
-  let all = [object]
-  for (const arg of args) {
-    all.push(arg)
-  }
-  all.push(out)
-  const status = system.call(method(object, slot), `${"p".repeat(all.length)}>i`, all)
-  system.release(out)
-  return status
-}
-
 door function outInt(object: int, slot: int): int | null uses shell {
   const out = system.memory(8)
   const status = system.call(method(object, slot), "pp>i", [object, out])
@@ -294,6 +305,22 @@ door function outBstr(object: int, slot: int): string | null uses shell fails sy
   }
   const length = system.word(bstr - 4, 4) / 2
   const text = readWide(bstr, length)
+  system.call(fn(OLEAUT32, "SysFreeString"), "p>v", [bstr])
+  return text
+}
+
+door function bstrOf(text: string): int uses shell fails system.Missing {
+  const units = wide(text)
+  const bstr = system.call(fn(OLEAUT32, "SysAllocString"), "p>p", [units])
+  system.release(units)
+  return bstr
+}
+
+door function takeBstr(bstr: int): string | null uses shell fails system.Missing {
+  if (bstr == 0) {
+    return null
+  }
+  const text = readWide(bstr, system.word(bstr - 4, 4) / 2)
   system.call(fn(OLEAUT32, "SysFreeString"), "p>v", [bstr])
   return text
 }
@@ -394,6 +421,14 @@ door function permissions(): desktopDriver.DesktopPermissions uses shell fails s
   return { session, screenCapture: "not-required", input: "not-required", reason: reasons.length == 0 ? null : reasons.join("; ") }
 }
 
+door function zoomOf(monitor: int): float uses shell fails system.Missing {
+  const dpi = system.memory(8)
+  const read = system.call(fn("shcore.dll", "GetDpiForMonitor"), "pppp>i", [monitor, 0, dpi, dpi + 4]) == 0
+  const dots = system.word(dpi, 4)
+  system.release(dpi)
+  return read && dots > 0 ? dots / PLAIN_DPI : 1.0
+}
+
 door function monitorOf(x: int, y: int): desktopDriver.DesktopDisplay | null uses shell fails system.Missing {
   const monitor = system.call(fn(USER32, "MonitorFromPoint"), "pp>p", [(y << 32) | (x & 0xffffffff), 0])
   if (monitor == 0) {
@@ -414,7 +449,7 @@ door function monitorOf(x: int, y: int): desktopDriver.DesktopDisplay | null use
   if (frame == null) {
     return null
   }
-  let display: desktopDriver.DesktopDisplay = { index: 0, id: device, originX: frame.x, originY: frame.y, width: frame.width, height: frame.height, scale: 1.0, primary: (flags & MONITOR_PRIMARY) != 0 }
+  let display: desktopDriver.DesktopDisplay = { index: 0, id: device, originX: frame.x, originY: frame.y, width: frame.width, height: frame.height, scale: 1.0, primary: (flags & MONITOR_PRIMARY) != 0, zoom: zoomOf(monitor) }
   const workArea = rectFrame(work)
   if (workArea != null) {
     display.work = workArea
@@ -457,10 +492,11 @@ door function displays(): desktopDriver.DesktopDisplay[] uses shell fails system
   return out
 }
 
-door function capture(display: desktopDriver.DesktopDisplay): png.Pixels32 uses shell fails system.Missing | WinFault {
+door function capture(display: desktopDriver.DesktopDisplay, wide: int, high: int): png.Pixels32 uses shell fails system.Missing | WinFault {
   enterDpi()
-  const width = Math.round(display.width)
-  const height = Math.round(display.height)
+  const area: winBackground.Area = { x: Math.trunc(display.originX), y: Math.trunc(display.originY), width: Math.round(display.width), height: Math.round(display.height) }
+  const width = wide > 0 && high > 0 ? wide : area.width
+  const height = wide > 0 && high > 0 ? high : area.height
   if (width <= 0 || height <= 0) {
     fail WinFault { note: `no display ${display.index} area to capture` }
   }
@@ -471,13 +507,13 @@ door function capture(display: desktopDriver.DesktopDisplay): png.Pixels32 uses 
   const memory = system.call(fn(GDI32, "CreateCompatibleDC"), "p>p", [screen])
   const bitmap = system.call(fn(GDI32, "CreateCompatibleBitmap"), "ppp>p", [screen, width, height])
   const previous = system.call(fn(GDI32, "SelectObject"), "pp>p", [memory, bitmap])
-  const blit = system.call(fn(GDI32, "BitBlt"), "ppppppppp>i", [memory, 0, 0, width, height, screen, Math.trunc(display.originX), Math.trunc(display.originY), SRCCOPY_CAPTUREBLT])
-  const blitError = blit == 0 ? lastError("BitBlt") : ""
+  const copied = winBackground.laid(memory, { x: 0, y: 0, width, height }, screen, area, true)
+  const copyError = copied ? "" : lastError("StretchBlt")
   system.call(fn(GDI32, "SelectObject"), "pp>p", [memory, previous])
   let failure = ""
   let bytes = ""
-  if (blit == 0) {
-    failure = blitError
+  if (!copied) {
+    failure = copyError
   } else {
     const info = system.memory(44)
     system.setWord(info, 4, 40)
@@ -521,17 +557,8 @@ door function processImage(pid: int): string | null uses shell fails system.Miss
   return text
 }
 
-function baseOf(image: string): string {
-  const cut = max(image.lastIndexOf("\\"), image.lastIndexOf("/"))
-  return image.slice(cut + 1)
-}
-
-function identityOf(image: string): string {
-  return baseOf(image).toLowerCase()
-}
-
 function nameOf(image: string): string {
-  const base = baseOf(image)
+  const base = filesPath.lastName(image)
   const dot = base.lastIndexOf(".")
   return dot > 0 ? base.slice(0, dot) : base
 }
@@ -564,7 +591,8 @@ door function ownerOf(window: int): int uses shell fails system.Missing {
   system.call(fn(USER32, "GetWindowThreadProcessId"), "pp>u", [window, pid])
   const owner = system.word(pid, 4)
   system.release(pid)
-  return owner
+  const core = winNames.coreOf(window)
+  return core == 0 ? owner : ownerOf(core)
 }
 
 door function applicationOf(window: int): nativeHost.HostApp uses shell fails system.Missing | WinFault {
@@ -580,7 +608,8 @@ door function applicationOf(window: int): nativeHost.HostApp uses shell fails sy
     fail WinFault { note: "the frontmost window's owner process could not be read" }
   }
   const cut = max(image.lastIndexOf("\\"), image.lastIndexOf("/"))
-  return { identity: identityOf(image), name: nameOf(image), pid, title: windowTitle(window), bounds: windowBounds(window), windowId: `${window}`, tty: null, bundlePath: cut < 0 ? null : image.slice(0, cut) }
+  const owner = system.call(fn(USER32, "GetWindow"), "pp>p", [window, GW_OWNER])
+  return { identity: filesPath.lastName(image).toLowerCase(), name: winNames.nameOf(window, pid, image), pid, title: windowTitle(window), bounds: windowBounds(window), windowId: `${window}`, tty: null, bundlePath: cut < 0 ? null : image.slice(0, cut), system: winBackground.SYSTEM_PROGRAMS.includes(filesPath.lastName(image).toLowerCase()), zoom: zoomOf(system.call(fn(USER32, "MonitorFromWindow"), "pp>p", [window, MONITOR_NEAREST])), owner: owner == 0 ? null : `${owner}` }
 }
 
 door function frontmostApplication(): nativeHost.HostApp uses shell fails system.Missing | WinFault {
@@ -600,7 +629,7 @@ door function ownTerminalApplication(): nativeHost.HostApp uses shell fails syst
   return applicationOf(console)
 }
 
-type AutomationClient = { api: int, request: int, walker: int }
+type AutomationClient = { api: int, request: int, whole: int, walker: int, raw: int }
 
 let client: AutomationClient | null = null
 let enteredAutomation = false
@@ -612,20 +641,28 @@ door function enterAutomation() uses shell fails system.Missing {
   }
 }
 
-door function automation(): int uses shell fails system.Missing | WinFault {
+type Made = { object: int, status: int }
+
+door function created(kind: string, context: int, face: string): Made uses shell fails system.Missing {
   enterAutomation()
-  const clsid = guid(CLSID_CUIAUTOMATION)
-  const iid = guid(IID_IUIAUTOMATION)
+  const clsid = guid(kind)
+  const iid = guid(face)
   const out = system.memory(8)
-  const status = system.call(fn(OLE32, "CoCreateInstance"), "ppppp>i", [clsid, 0, CLSCTX_INPROC_SERVER, iid, out])
-  const made = system.word(out, 8)
+  const status = system.call(fn(OLE32, "CoCreateInstance"), "ppppp>i", [clsid, 0, context, iid, out])
+  const object = status == 0 ? system.word(out, 8) : 0
   system.release(out)
   system.release(clsid)
   system.release(iid)
-  if (status != 0 || made == 0) {
-    fail WinFault { note: `UI Automation is unavailable: ${systemMessage(status)}` }
+  return { object, status }
+}
+
+door function automation(): int uses shell fails system.Missing | WinFault {
+  const made = created(CLSID_CUIAUTOMATION8, CLSCTX_INPROC_SERVER, IID_IUIAUTOMATION2)
+  if (made.object == 0) {
+    fail WinFault { note: `UI Automation is unavailable: ${systemMessage(made.status)}` }
   }
-  return made
+  system.call(method(made.object, AUTOMATION2_PUT_AUTO_SET_FOCUS), "pp>i", [made.object, 0])
+  return made.object
 }
 
 door function treeCache(automation: int): int uses shell fails system.Missing | WinFault {
@@ -633,7 +670,7 @@ door function treeCache(automation: int): int uses shell fails system.Missing | 
   if (cache == 0) {
     fail WinFault { note: "UI Automation refused a cache request" }
   }
-  for (const property of [UIA_NAME, UIA_CONTROL_TYPE, UIA_LOCALIZED_CONTROL_TYPE, UIA_BOUNDING_RECTANGLE, UIA_IS_OFFSCREEN, UIA_HAS_KEYBOARD_FOCUS, UIA_IS_PASSWORD, UIA_FRAMEWORK_ID, UIA_PROCESS_ID, UIA_NATIVE_WINDOW_HANDLE, UIA_IS_DIALOG, UIA_VALUE_VALUE, UIA_TOGGLE_TOGGLE_STATE, UIA_RANGE_VALUE_VALUE, UIA_SELECTION_ITEM_IS_SELECTED]) {
+  for (const property of [UIA_NAME, UIA_CONTROL_TYPE, UIA_LOCALIZED_CONTROL_TYPE, UIA_BOUNDING_RECTANGLE, UIA_IS_OFFSCREEN, UIA_HAS_KEYBOARD_FOCUS, UIA_IS_ENABLED, UIA_IS_PASSWORD, UIA_FRAMEWORK_ID, UIA_PROCESS_ID, UIA_NATIVE_WINDOW_HANDLE, UIA_IS_DIALOG, UIA_VALUE_VALUE, UIA_TOGGLE_TOGGLE_STATE, UIA_RANGE_VALUE_VALUE, UIA_SELECTION_ITEM_IS_SELECTED]) {
     system.call(method(cache, CACHE_ADD_PROPERTY), "pp>i", [cache, property])
   }
   for (const pattern of [UIA_VALUE_PATTERN, UIA_SCROLL_PATTERN, UIA_TOGGLE_PATTERN, UIA_RANGE_VALUE_PATTERN, UIA_SELECTION_ITEM_PATTERN]) {
@@ -652,16 +689,27 @@ door function automationClient(): AutomationClient uses shell fails system.Missi
       fail e
     }
   }
-  const made: AutomationClient = { api, request, walker: outPointer(api, AUTOMATION_CONTROL_WALKER, []) }
+  const whole = treeCache(api) catch {
+    e => {
+      comRelease(request)
+      comRelease(api)
+      fail e
+    }
+  }
+  system.call(method(whole, CACHE_PUT_SCOPE), "pp>i", [whole, TREE_SCOPE_SUBTREE])
+  const made: AutomationClient = { api, request, whole, walker: outPointer(api, AUTOMATION_CONTROL_WALKER, []), raw: outPointer(api, AUTOMATION_RAW_WALKER, []) }
   client = made
   return made
 }
 
 door function closeAutomation() uses shell fails system.Missing {
+  keepShown(null)
   const active = client
   if (active != null) {
     client = null
+    comRelease(active.raw)
     comRelease(active.walker)
+    comRelease(active.whole)
     comRelease(active.request)
     comRelease(active.api)
   }
@@ -678,12 +726,19 @@ door function patternAs(element: int, slot: int, pattern: int, iid: string): int
   return found
 }
 
-function numberWords(number: float): string {
-  return Math.floor(number) == number && Math.abs(number) < 1e15 ? `${Math.trunc(number)}` : `${number}`
+function numberWords(number: float): string | null {
+  return !Number.isFinite(number) ? null : Math.floor(number) == number && Math.abs(number) < 1e15 ? `${Math.trunc(number)}` : `${number}`
 }
 
-door function cachedValue(element: int): string | null uses shell fails system.Missing {
-  const value = patternAs(element, ELEMENT_CACHED_PATTERN_AS, UIA_VALUE_PATTERN, IID_VALUE_PATTERN)
+door function isChosen(element: int): bool | null uses shell {
+  const selection = patternAs(element, ELEMENT_CACHED_PATTERN_AS, UIA_SELECTION_ITEM_PATTERN, IID_SELECTION_ITEM_PATTERN)
+  const chosen = selection == 0 ? null : outBool(selection, SELECTION_CACHED_IS_SELECTED)
+  comRelease(selection)
+  return chosen
+}
+
+door function cachedValue(element: int, kind: int): string | null uses shell fails system.Missing {
+  const value = kind == winFields.KIND_SLIDER ? 0 : patternAs(element, ELEMENT_CACHED_PATTERN_AS, UIA_VALUE_PATTERN, IID_VALUE_PATTERN)
   if (value != 0) {
     const text = outBstr(value, VALUE_CACHED)
     comRelease(value)
@@ -706,13 +761,8 @@ door function cachedValue(element: int): string | null uses shell fails system.M
     comRelease(range)
     return status == 0 ? numberWords(number) : null
   }
-  const selection = patternAs(element, ELEMENT_CACHED_PATTERN_AS, UIA_SELECTION_ITEM_PATTERN, IID_SELECTION_ITEM_PATTERN)
-  if (selection != 0) {
-    const selected = outBool(selection, SELECTION_CACHED_IS_SELECTED)
-    comRelease(selection)
-    return selected == null ? null : selected ? "1" : "0"
-  }
-  return null
+  const selected = isChosen(element)
+  return selected == null ? null : selected ? "1" : "0"
 }
 
 function windowsControlType(kind: int): string {
@@ -753,8 +803,8 @@ function windowsWord(kind: int, framework: string): string {
   return windowsControlType(kind)
 }
 
-function windowsRole(kind: int, framework: string, password: bool, scrolls: bool, dialog: bool, switched: bool): string {
-  const word = windowsWord(kind, framework)
+function windowsRole(kind: int, framework: string, password: bool, scrolls: bool, dialog: bool, switched: bool, lines: bool): string {
+  const word = lines && !password ? "AXTextArea" : windowsWord(kind, framework)
   if (word == "AXButton" && !dialog && switched) {
     return "AXCheckBox (AXSwitch)"
   }
@@ -773,6 +823,35 @@ function windowsRole(kind: int, framework: string, password: bool, scrolls: bool
   return word
 }
 
+door function modal(window: int): bool uses shell fails system.Missing {
+  const owner = system.call(fn(USER32, "GetWindow"), "pp>p", [window, GW_OWNER])
+  return winBackground.className(window) == DIALOG_CLASS || (owner != 0 && system.call(fn(USER32, "IsWindowEnabled"), "p>i", [owner]) == 0)
+}
+
+door function multiline(window: int): bool uses shell fails system.Missing {
+  const name = winBackground.baseClass(winBackground.className(window))
+  return (name == "edit" || name.startsWith("richedit")) && (system.call(fn(USER32, "GetWindowLongPtrW"), "pp>p", [window, winBackground.GWL_STYLE]) & ES_MULTILINE) != 0
+}
+
+door function manyLines(text: string | null, frame: desktopDriver.DesktopBounds | null): bool uses shell fails system.Missing {
+  const scale = (0.0 + system.call(fn(USER32, "GetDpiForSystem"), ">u", [])) / PLAIN_DPI
+  return (text != null && text.includes("\n")) || (frame != null && frame.height > LINE_MOST_PX * scale)
+}
+
+door function isGeckoDatePart(element: int): bool uses shell fails system.Missing {
+  return (outBstr(element, ELEMENT_CURRENT_CLASS) ?? "").startsWith(GECKO_DATE_PART)
+}
+
+door function holdsDateParts(element: int): bool uses shell fails system.Missing {
+  const reader = automationClient() catch (e: WinFault) {
+    return false
+  }
+  const first = outPointer(reader.walker, WALKER_FIRST_CHILD_CACHED, [element, reader.request])
+  const holds = first != 0 && isGeckoDatePart(first)
+  comRelease(first)
+  return holds
+}
+
 door function treeRow(element: int, depth: int): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
   const kind = outInt(element, ELEMENT_CACHED_CONTROL_TYPE) ?? 0
   const named = outBstr(element, ELEMENT_CACHED_NAME)
@@ -789,21 +868,32 @@ door function treeRow(element: int, depth: int): desktopDriver.DesktopTreeElemen
     dialog = outBool(newer, ELEMENT9_CACHED_IS_DIALOG) ?? false
     comRelease(newer)
   }
-  const value = cachedValue(element)
+  const own = cachedHandle(element)
+  const handle = kind == KIND_WINDOW || kind == KIND_EDIT ? own : 0
+  dialog = dialog || (kind == KIND_WINDOW && handle != 0 && modal(handle))
+  const held = kind == KIND_APP_BAR ? null : winFields.valueIn(kind, own) ?? cachedValue(element, kind)
+  const cell = kind == KIND_EDIT && framework == "DirectUI"
+  const value = held == null ? null : cell ? regex.replace(DIRECTION_MARKS, held, "") : strings.unixLines(held)
   const localized = outBstr(element, ELEMENT_CACHED_LOCALIZED_TYPE)
   const switched = localized != null && localized.toLowerCase().includes("switch")
-  const role = windowsRole(kind, framework, password, scroll != 0, dialog, switched)
-  const swap = role == "AXStaticText" && value == null
-  const title = swap ? null : name
+  const frame = rectFrame(outRect(element, ELEMENT_CACHED_BOUNDS))
+  const offscreen = outBool(element, ELEMENT_CACHED_OFFSCREEN)
+  const unseenRoot = kind == KIND_TREE_ITEM && frame == null && offscreen == false
+  const dated = winFields.isDate(kind, own) || (kind == winFields.KIND_GROUP && framework == "Gecko" && name != null && holdsDateParts(element))
+  const role = unseenRoot ? "AXGroup" : cell ? "AXStaticText" : dated ? "AXDateField" : windowsRole(kind, framework, password, scroll != 0, dialog, switched, kind == KIND_EDIT && (handle != 0 ? multiline(handle) : manyLines(value, frame)))
+  const swap = role == "AXStaticText" && value == null && !cell
+  const title = swap || cell ? null : name
   const shown = swap ? name : value
-  let row: desktopDriver.DesktopTreeElement = { depth, role, title: title == null ? null : macDesktop.clipped(title, TREE_VALUE_CHARS), value: shown == null ? null : macDesktop.clipped(shown, TREE_VALUE_CHARS), frame: rectFrame(outRect(element, ELEMENT_CACHED_BOUNDS)) }
+  let row: desktopDriver.DesktopTreeElement = { depth, role, title: title == null ? null : toolViewsBrowser.clip(title, TREE_VALUE_CHARS), value: shown == null ? null : toolViewsBrowser.clip(shown, TREE_VALUE_CHARS), frame }
   const focused = outBool(element, ELEMENT_CACHED_KEYBOARD_FOCUS)
   if (focused != null) {
     row.focused = focused
   }
-  const offscreen = outBool(element, ELEMENT_CACHED_OFFSCREEN)
   if (offscreen != null) {
     row.offscreen = offscreen
+  }
+  if (outBool(element, ELEMENT_CACHED_ENABLED) == false) {
+    row.disabled = true
   }
   return row
 }
@@ -820,11 +910,168 @@ door function foregroundOf(pid: int): int uses shell fails system.Missing | WinF
   return front
 }
 
-door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement): WinFound uses shell fails system.Missing | WinFault {
+door function hasPattern(element: int, pattern: int): bool uses shell {
+  const found = outPointer(element, ELEMENT_CURRENT_PATTERN, [pattern])
+  comRelease(found)
+  return found != 0
+}
+
+door function parentOf(element: int): int uses shell fails system.Missing {
+  const reader = automationClient() catch (e: WinFault) {
+    return 0
+  }
+  return outPointer(reader.walker, WALKER_PARENT_CACHED, [element, reader.request])
+}
+
+door function holding(element: int, at: desktopDriver.DesktopPoint): bool uses shell {
+  const frame = rectFrame(outRect(element, ELEMENT_CACHED_BOUNDS))
+  return winBackground.holds(frame, at) && outBool(element, ELEMENT_CACHED_OFFSCREEN) != true
+}
+
+door function elementAt(window: int, at: desktopDriver.DesktopPoint): int uses shell fails system.Missing {
+  const reader = automationClient() catch (e: WinFault) {
+    return 0
+  }
+  if (winBackground.rootAt(at) == window) {
+    const hit = outPointer(reader.api, AUTOMATION_FROM_POINT_CACHED, [packedPoint(at.x, at.y), reader.request])
+    if (hit != 0) {
+      return hit
+    }
+  }
+  let found = outPointer(reader.api, AUTOMATION_FROM_HANDLE_CACHED, [window, reader.request])
+  for (let level = 0; found != 0 && level < DESCENT_LEVELS; level += 1) {
+    let next = 0
+    let child = outPointer(reader.walker, WALKER_FIRST_CHILD_CACHED, [found, reader.request])
+    while (child != 0) {
+      const after = outPointer(reader.walker, WALKER_NEXT_SIBLING_CACHED, [child, reader.request])
+      if (holding(child, at)) {
+        comRelease(next)
+        next = child
+      } else {
+        comRelease(child)
+      }
+      child = after
+    }
+    if (next == 0) {
+      break
+    }
+    comRelease(found)
+    found = next
+  }
+  return found
+}
+
+door function holdsMore(element: int): bool uses shell fails system.Missing {
+  const reader = automationClient() catch (e: WinFault) {
+    return false
+  }
+  const first = outPointer(reader.walker, WALKER_FIRST_CHILD_CACHED, [element, reader.request])
+  comRelease(first)
+  return first != 0
+}
+
+door function editorAt(window: int, spot: desktopDriver.DesktopPoint | null, climb: int): codeKeys.Editor | null uses shell fails system.Missing {
+  let at = spot == null ? 0 : elementAt(window, spot)
+  let editor: codeKeys.Editor | null = null
+  for (let step = 0; at != 0 && editor != "code" && step < climb; step += 1) {
+    const kind = outInt(at, ELEMENT_CACHED_CONTROL_TYPE)
+    const rich = kind == KIND_EDIT ? step > 0 || holdsMore(at) : kind == winFields.KIND_GROUP && outBool(at, ELEMENT_CACHED_KEYBOARD_FOCUS) == true
+    editor = codeKeys.editorOf(outBstr(at, ELEMENT_CURRENT_CLASS) ?? "", rich) ?? editor
+    const above = editor == "code" || kind == winFields.KIND_DOCUMENT ? 0 : parentOf(at)
+    comRelease(at)
+    at = above
+  }
+  comRelease(at)
+  return editor
+}
+
+door function standingWindow(pid: int, target: int): int uses shell fails system.Missing | WinFault {
+  if (target == 0) {
+    return foregroundOf(pid)
+  }
+  if (system.call(fn(USER32, "IsWindow"), "p>i", [target]) == 0 || ownerOf(target) != pid) {
+    fail WinFault { note: nativeHost.WINDOW_GONE }
+  }
+  return target
+}
+
+door function cachedHandle(element: int): int uses shell {
+  const out = system.memory(8)
+  const status = system.call(method(element, ELEMENT_CACHED_WINDOW_HANDLE), "pp>i", [element, out])
+  const handle = system.word(out, 8)
+  system.release(out)
+  return status == 0 ? handle : 0
+}
+
+let shown: Shown | null = null
+
+door function released(elements: int[]) uses shell {
+  for (const element of elements) {
+    comRelease(element)
+  }
+}
+
+door function keepShown(next: Shown | null) uses shell {
+  const before = shown?.elements ?? []
+  shown = next
+  released(before)
+}
+
+function chosenOf(count: int, nth: int | null): int {
+  return nth != null ? (nth >= 0 && nth < count ? nth : -1) : (count == 1 ? 0 : -1)
+}
+
+door function shownElement(window: int, wanted: desktopDriver.DesktopTreeElement, request: int): int uses shell fails system.Missing {
+  const held = shown
+  if (held == null || held.window != window) {
+    return 0
+  }
+  let matches: int[] = []
+  for (let index = 0; index < held.rows.length; index += 1) {
+    if (held.elements[index] != 0 && matchingElement(held.rows[index], wanted)) {
+      matches.push(held.elements[index])
+    }
+  }
+  const chosen = chosenOf(matches.length, wanted.nth ?? null)
+  const fresh = chosen < 0 ? 0 : outPointer(matches[chosen], ELEMENT_UPDATED, [request])
+  if (fresh == 0 || matchingElement(treeRow(fresh, 0), wanted)) {
+    return fresh
+  }
+  comRelease(fresh)
+  return 0
+}
+
+door function sameBefore(window: int, wanted: desktopDriver.DesktopTreeElement): int {
+  const held = shown
+  if (held == null || held.window != window) {
+    return wanted.nth ?? 0
+  }
+  const same = held.rows.filter(row => row.role == wanted.role && row.title == wanted.title)
+  return max(0, same.findIndex(row => nativeHost.sameFrame(row.frame, wanted.frame)))
+}
+
+door function intoView(element: int): int | null uses shell fails system.Missing {
+  if (winItems.broughtInTree(element)) {
+    return 0
+  }
+  const pattern = patternAs(element, ELEMENT_CURRENT_PATTERN_AS, UIA_SCROLL_ITEM_PATTERN, IID_SCROLL_ITEM_PATTERN)
+  if (pattern == 0) {
+    return null
+  }
+  const status = system.call(method(pattern, SCROLL_ITEM_INTO_VIEW), "p>i", [pattern])
+  comRelease(pattern)
+  return status
+}
+
+door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement, target: int): int uses shell, clock fails system.Missing | WinFault {
   const reader = automationClient()
   const automation = reader.api
   const cache = reader.request
-  const front = foregroundOf(pid)
+  const front = standingWindow(pid, target)
+  const seen = shownElement(front, wanted, cache)
+  if (seen != 0) {
+    return seen
+  }
   const window = outPointer(automation, AUTOMATION_FROM_HANDLE_CACHED, [front, cache])
   if (window == 0) {
     fail WinFault { note: "the focused window has no automation element" }
@@ -836,8 +1083,8 @@ door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement):
   }
   const found = outPointer(window, ELEMENT_FIND_ALL_CACHED, [TREE_SCOPE_SUBTREE, condition, cache])
   comRelease(condition)
+  comRelease(window)
   if (found == 0) {
-    comRelease(window)
     fail WinFault { note: "the window tree could not be read" }
   }
   const count = outInt(found, ARRAY_LENGTH) ?? 0
@@ -854,36 +1101,92 @@ door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement):
     }
   }
   comRelease(found)
-  const nth = wanted.nth
-  const chosen = nth != null ? (nth >= 0 && nth < matches.length ? nth : -1) : (matches.length == 1 ? 0 : -1)
-  if (chosen < 0) {
-    for (const element of matches) {
-      comRelease(element)
-    }
-    comRelease(window)
+  const chosen = chosenOf(matches.length, wanted.nth ?? null)
+  released(matches.filter((_element, index) => index != chosen))
+  if (chosen >= 0) {
+    return matches[chosen]
+  }
+  const far = matches.length > 0 ? 0 : winItems.brought(front, wanted, sameBefore(front, wanted))
+  if (far == 0) {
     fail WinFault { note: nativeHost.ELEMENT_NOT_UNIQUE }
   }
-  for (let i = 0; i < matches.length; i += 1) {
-    if (i != chosen) {
-      comRelease(matches[i])
-    }
-  }
-  return { automation, window, element: matches[chosen] }
+  return far
 }
 
-door function childrenOf(walk: WinWalk, element: int): { list: int[], unanswered: bool } uses shell {
+door function listOf(array: int): int[] uses shell {
+  let list: int[] = []
+  const count = array == 0 ? 0 : outInt(array, ARRAY_LENGTH) ?? 0
+  for (let index = 0; index < count; index += 1) {
+    const element = outPointer(array, ARRAY_ELEMENT, [index])
+    if (element != 0) {
+      list.push(element)
+    }
+  }
+  comRelease(array)
+  return list
+}
+
+door function childrenOf(walk: WinWalk, element: int): { list: int[], unanswered: bool } uses shell, clock {
+  if (walk.whole) {
+    return { list: listOf(outPointer(element, ELEMENT_CACHED_CHILDREN, [])), unanswered: false }
+  }
+  const reader = walk.reader
   let list: int[] = []
   const out = system.memory(8)
-  let status = system.call(method(walk.walker, WALKER_FIRST_CHILD_CACHED), "pppp>i", [walk.walker, element, walk.cache, out])
+  let status = system.call(method(reader.walker, WALKER_FIRST_CHILD_CACHED), "pppp>i", [reader.walker, element, reader.request, out])
   let child = system.word(out, 8)
   while (status == 0 && child != 0) {
     list.push(child)
+    if (list.length > walk.maxCount || clock.awake() - walk.started > TREE_BUDGET_MS) {
+      break
+    }
     system.setWord(out, 8, 0)
-    status = system.call(method(walk.walker, WALKER_NEXT_SIBLING_CACHED), "pppp>i", [walk.walker, child, walk.cache, out])
+    status = system.call(method(reader.walker, WALKER_NEXT_SIBLING_CACHED), "pppp>i", [reader.walker, child, reader.request, out])
     child = system.word(out, 8)
   }
   system.release(out)
   return { list, unanswered: status == UNANSWERED_HRESULT }
+}
+
+door function wordsIn(reader: AutomationClient, cell: int, title: string): int[] uses shell {
+  const near = (slot: int, element: int): int => outPointer(reader.raw, slot, [element, reader.request])
+  let found: int[] = []
+  let waiting = [near(WALKER_FIRST_CHILD_CACHED, cell)]
+  for (let part = 0; part < CELL_PARTS_MOST && waiting.length > 0; part += 1) {
+    const at = waiting.pop() ?? 0
+    if (at == 0) {
+      continue
+    }
+    waiting.push(near(WALKER_NEXT_SIBLING_CACHED, at))
+    const text = outInt(at, ELEMENT_CACHED_CONTROL_TYPE) == KIND_TEXT
+    if (!text) {
+      waiting.push(near(WALKER_FIRST_CHILD_CACHED, at))
+    }
+    const name = text ? outBstr(at, ELEMENT_CACHED_NAME) ?? "" : ""
+    if (name != "" && !title.includes(name)) {
+      found.push(at)
+    } else {
+      comRelease(at)
+    }
+  }
+  released(waiting.filter(element => element != 0))
+  return found
+}
+
+door function hasChild(walk: WinWalk, element: int): bool uses shell {
+  if (walk.whole) {
+    const held = listOf(outPointer(element, ELEMENT_CACHED_CHILDREN, []))
+    for (const child of held) {
+      comRelease(child)
+    }
+    return held.length > 0
+  }
+  const out = system.memory(8)
+  const status = system.call(method(walk.reader.walker, WALKER_FIRST_CHILD), "ppp>i", [walk.reader.walker, element, out])
+  const child = system.word(out, 8)
+  system.release(out)
+  comRelease(child)
+  return (status == 0 && child != 0) || status == UNANSWERED_HRESULT
 }
 
 door function visit(walk: WinWalk, root: int, depth: int): WinWalk uses shell, clock fails system.Missing {
@@ -893,40 +1196,71 @@ door function visit(walk: WinWalk, root: int, depth: int): WinWalk uses shell, c
   while (stack.length > 0) {
     const element = stack.pop() ?? 0
     const level = depths.pop() ?? 0
+    if (element < 0) {
+      state = winItems.filled(state, -element - 1)
+      continue
+    }
     const late = clock.awake() - state.started > TREE_BUDGET_MS
     if (state.elements.length >= state.maxCount || late) {
       state.truncated = true
       state.timedOut = state.timedOut || late
       comRelease(element)
-      for (const rest of stack) {
-        comRelease(rest)
-      }
+      released(stack.filter(waiting => waiting > 0))
       return state
     }
-    state.elements.push(treeRow(element, level))
+    let row = treeRow(element, level)
+    if (state.seat != 0 && cachedHandle(element) == state.seat) {
+      row.focused = true
+    }
+    if (row.focused == true) {
+      state.focus = { ...row, depth: 0 }
+    }
+    const list = state.lists.length == 0 ? 0 : cachedHandle(element)
+    if (list != 0 && state.lists.includes(list)) {
+      row.rows = winRows.count(list)
+      state.elements.push(row)
+      state.kept.push(element)
+      const read: winRows.Rows = level < state.maxDepth ? winRows.under(list, level + 1, state.viewOnly, state.maxCount - state.elements.length, level + 1 < state.maxDepth) : { rows: [], cut: true }
+      state.elements = state.elements.concat(read.rows)
+      state.kept = state.kept.concat(read.rows.map(_row => 0))
+      state.truncated = state.truncated || read.cut
+      continue
+    }
+    state.elements.push(row)
+    state.kept.push(element)
     const framework = outBstr(element, ELEMENT_CACHED_FRAMEWORK) ?? ""
     state.webSurface = state.webSurface || WEB_FRAMEWORKS.includes(framework)
+    const kind = outInt(element, ELEMENT_CACHED_CONTROL_TYPE) ?? 0
+    if (kind == KIND_SCROLL_BAR) {
+      continue
+    }
     if (level < state.maxDepth) {
-      const read = childrenOf(state, element)
+      if (winItems.HOLDER_ROLES.includes(row.role) && !WEB_FRAMEWORKS.includes(framework)) {
+        stack.push(-state.elements.length)
+        depths.push(level)
+      }
+      let read = childrenOf(state, element)
+      const cell = kind == KIND_CELL && WEB_FRAMEWORKS.includes(framework)
+      state.cells += cell ? 1 : 0
+      if (cell && !state.viewOnly && state.cells <= CELLS_MOST) {
+        const told = read.list.map(child => outBstr(child, ELEMENT_CACHED_NAME) ?? "")
+        read.list = read.list.concat(wordsIn(state.reader, element, `${row.title ?? ""} ${told.join(" ")}`))
+      }
       if (read.unanswered) {
         state.truncated = true
         state.unanswered = true
       }
       for (let i = read.list.length - 1; i >= 0; i -= 1) {
+        if (kind == KIND_TITLE_BAR && outInt(read.list[i], ELEMENT_CACHED_CONTROL_TYPE) == KIND_MENU_BAR) {
+          comRelease(read.list[i])
+          continue
+        }
         stack.push(read.list[i])
         depths.push(level + 1)
       }
-    } else if (state.depthTruncates) {
-      const out = system.memory(8)
-      const status = system.call(method(state.walker, WALKER_FIRST_CHILD), "ppp>i", [state.walker, element, out])
-      const child = system.word(out, 8)
-      system.release(out)
-      comRelease(child)
-      if ((status == 0 && child != 0) || status == UNANSWERED_HRESULT) {
-        state.truncated = true
-      }
+    } else if (state.depthTruncates && hasChild(state, element)) {
+      state.truncated = true
     }
-    comRelease(element)
   }
   return state
 }
@@ -1016,10 +1350,29 @@ door function focusedRow(automation: int, walker: int, cache: int, pid: int, wit
 function treeAnswer(walk: WinWalk, focused: desktopDriver.DesktopTreeElement | null, scope: string, observation: bool, windowId: string | null): nativeHost.HostTree {
   const web = observation ? null : walk.elements.some(element => element.role.startsWith("AXWebArea")) ? "available" : walk.truncated ? null : "absent"
   const reason = walk.timedOut ? `the walk stopped after ${TREE_BUDGET_MS} ms` : walk.unanswered ? desktopDriver.TREE_UNANSWERED_REASON : null
-  return { elements: walk.elements, focused, truncated: walk.truncated, reason, scope, webContent: web, webAccessibility: observation ? null : true, webSurface: walk.webSurface && !observation ? true : null, windowId }
+  return { elements: walk.elements, cells: walk.viewOnly && walk.cells > 0, focused, truncated: walk.truncated, reason, scope, webContent: web, webAccessibility: observation ? null : true, webSurface: walk.webSurface && !observation ? true : null, windowId }
 }
 
-door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: string, observation: bool): nativeHost.HostTree uses shell, clock fails system.Missing | WinFault {
+door function glance(reader: AutomationClient, handle: int, window: int, seat: int): { elements: desktopDriver.DesktopTreeElement[], focus: desktopDriver.DesktopTreeElement | null } uses shell fails system.Missing {
+  const top = treeRow(window, 0)
+  let elements = [top]
+  for (const owned of winBackground.owned(handle)) {
+    const element = outPointer(reader.api, AUTOMATION_FROM_HANDLE_CACHED, [owned, reader.request])
+    if (element != 0) {
+      elements.push(treeRow(element, 1))
+      comRelease(element)
+    }
+  }
+  if (seat == handle) {
+    return { elements, focus: { ...top, focused: true } }
+  }
+  const held = seat == 0 ? 0 : outPointer(reader.api, AUTOMATION_FROM_HANDLE_CACHED, [seat, reader.request])
+  const focus = held == 0 ? null : treeRow(held, 0)
+  comRelease(held)
+  return { elements, focus: focus == null ? null : { ...focus, focused: true } }
+}
+
+door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: string, observation: bool, target: int, under: desktopDriver.DesktopTreeElement | null, viewOnly: bool, names: string[]): nativeHost.HostTree uses shell, clock fails system.Missing | WinFault {
   enterDpi()
   const reader = automationClient()
   const automation = reader.api
@@ -1029,19 +1382,46 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
     fail WinFault { note: "UI Automation refused a tree walker" }
   }
   const started = clock.awake()
-  const front = system.call(fn(USER32, "GetForegroundWindow"), ">p", [])
-  const handle = front != 0 && ownerOf(front) == pid ? front : 0
-  const window = handle == 0 ? 0 : outPointer(automation, AUTOMATION_FROM_HANDLE_CACHED, [handle, cache])
+  const front = target != 0 ? target : system.call(fn(USER32, "GetForegroundWindow"), ">p", [])
+  const handle = front != 0 && system.call(fn(USER32, "IsWindow"), "p>i", [front]) != 0 && ownerOf(front) == pid ? front : 0
+  if (target != 0 && handle == 0) {
+    fail WinFault { note: nativeHost.WINDOW_GONE }
+  }
+  if (handle != 0) {
+    winBackground.draws(handle)
+  }
+  const seat = handle == 0 ? 0 : winBackground.seatOf(winBackground.threadOf(handle)).focus
+  const lists = handle == 0 ? [] : winRows.lists(handle)
+  let walk: WinWalk = { reader, whole: false, lists, viewOnly, names, seat, cells: 0, focus: null, started, maxDepth, maxCount, depthTruncates: true, elements: [], kept: [], truncated: false, timedOut: false, unanswered: false, webSurface: false }
+  if (under != null && !observation) {
+    const found = uniqueElement(pid, under, handle)
+    walk.maxDepth = under.depth + maxDepth
+    walk = visit(walk, found, under.depth)
+    keepShown({ window: handle, rows: walk.elements, elements: walk.kept })
+    return treeAnswer(walk, focusedRow(automation, walker, cache, pid, 0) ?? walk.focus, scope, false, `${handle}`)
+  }
+  const asWhole = !observation && scope == "window" && handle != 0 && lists.length == 0 ? outPointer(automation, AUTOMATION_FROM_HANDLE_CACHED, [handle, reader.whole]) : 0
+  walk.whole = asWhole != 0
+  const window = asWhole != 0 ? asWhole : handle == 0 ? 0 : outPointer(automation, AUTOMATION_FROM_HANDLE_CACHED, [handle, cache])
   if (observation) {
     if (window == 0) {
       fail WinFault { note: "the focused window is unavailable" }
     }
-    let walk: WinWalk = { walker, cache, started, maxDepth: OBSERVATION_DEPTH, maxCount: OBSERVATION_COUNT, depthTruncates: false, elements: [], truncated: false, timedOut: false, unanswered: false, webSurface: false }
+    walk.maxDepth = OBSERVATION_DEPTH
+    walk.maxCount = OBSERVATION_COUNT
+    walk.depthTruncates = false
+    if (winBackground.drawsItself(handle)) {
+      const seen = glance(reader, handle, window, seat)
+      const held = focusedRow(automation, walker, cache, pid, window)
+      comRelease(window)
+      return treeAnswer({ ...walk, elements: seen.elements }, held ?? seen.focus, "window", true, null)
+    }
     system.call(method(window, 1), "p>u", [window])
     walk = visit(walk, window, 0)
     const focused = focusedRow(automation, walker, cache, pid, window)
     comRelease(window)
-    return treeAnswer(walk, focused, "window", true, null)
+    released(walk.kept)
+    return treeAnswer(walk, focused ?? walk.focus, "window", true, null)
   }
   let windows: int[] = []
   if (scope == "window") {
@@ -1054,10 +1434,11 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
     windows = topLevelWindows(automation, cache, pid)
   }
   if (windows.length == 0) {
-    fail WinFault { note: "the application answered no accessibility element (no such process, or it is not responding)" }
+    fail WinFault { note: nativeHost.NOT_ANSWERED }
   }
   const image = processImage(pid)
-  let walk: WinWalk = { walker, cache, started, maxDepth, maxCount, depthTruncates: true, elements: [{ depth: 0, role: "AXApplication", title: image == null ? null : nameOf(image), value: null, frame: null }], truncated: false, timedOut: false, unanswered: false, webSurface: false }
+  walk.elements.push({ depth: 0, role: "AXApplication", title: image == null ? null : winNames.nameOf(handle, pid, image), value: null, frame: null })
+  walk.kept.push(0)
   for (const each of windows) {
     if (walk.truncated || maxDepth < 1) {
       walk.truncated = true
@@ -1066,7 +1447,20 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
     }
     walk = visit(walk, each, 1)
   }
-  const focused = focusedRow(automation, walker, cache, pid, 0)
+  for (const popup of scope == "window" && handle != 0 && !walk.truncated ? winBackground.popups(handle) : []) {
+    const name = winBackground.className(popup)
+    const apart = name == winBackground.MENU_CLASS ? !walk.kept.some(element => element != 0 && cachedHandle(element) == popup) : name.startsWith(winBackground.QT_PREFIX) && !winBackground.ownedBy(popup, handle)
+    const shown = !apart ? 0 : outPointer(automation, AUTOMATION_FROM_HANDLE_CACHED, [popup, walk.whole ? reader.whole : cache])
+    if (shown != 0) {
+      walk = visit(walk, shown, 1)
+    }
+  }
+  const focused = focusedRow(automation, walker, cache, pid, 0) ?? walk.focus
+  if (scope == "window") {
+    keepShown({ window: handle, rows: walk.elements, elements: walk.kept })
+  } else {
+    released(walk.kept)
+  }
   return treeAnswer(walk, focused, scope, false, scope == "window" && handle != 0 ? `${handle}` : null)
 }
 
@@ -1100,7 +1494,7 @@ door function pidUnder(x: float, y: float): int | null uses shell fails system.M
 }
 
 door function wheelIntoView(pid: int, window: int, element: int, started: clock.Awake): nativeHost.ScrollRead uses shell, clock fails system.Missing {
-  const viewport = elementFrame(window)
+  const viewport = windowBounds(window)
   if (viewport == null) {
     return { scrolled: false, road: null, frame: elementFrame(element), reason: `${nativeHost.WHEEL_FAILED}: the window's frame is unavailable` }
   }
@@ -1136,28 +1530,42 @@ door function wheelIntoView(pid: int, window: int, element: int, started: clock.
   return { scrolled: false, road: null, frame, reason: nativeHost.WHEEL_FAILED }
 }
 
-door function scrollToVisible(pid: int, wanted: desktopDriver.DesktopTreeElement, wheel: bool): nativeHost.ScrollRead uses shell, clock fails system.Missing | WinFault {
+door function broughtBy(element: int, before: desktopDriver.DesktopBounds | null): desktopDriver.DesktopBounds | null uses shell, clock fails system.Missing {
+  let frame = settledFrame(element, before)
+  let holder = parentOf(element)
+  for (let step = 0; holder != 0 && step < SCROLL_CLIMB && nativeHost.sameFrame(frame, before) && outBool(element, ELEMENT_CURRENT_OFFSCREEN) == true; step += 1) {
+    if (intoView(holder) == 0) {
+      frame = settledFrame(element, before)
+    }
+    const above = parentOf(holder)
+    comRelease(holder)
+    holder = above
+  }
+  comRelease(holder)
+  return frame
+}
+
+door function scrollToVisible(pid: int, wanted: desktopDriver.DesktopTreeElement, wheel: bool, target: int): nativeHost.ScrollRead uses shell, clock fails system.Missing | WinFault {
   enterDpi()
   const started = clock.awake()
-  const found = uniqueElement(pid, wanted)
-  const pattern = patternAs(found.element, ELEMENT_CURRENT_PATTERN_AS, UIA_SCROLL_ITEM_PATTERN, IID_SCROLL_ITEM_PATTERN)
+  const found = uniqueElement(pid, wanted, target)
+  const before = elementFrame(found)
+  const status = intoView(found)
+  winBackground.frontBack()
   let answer: nativeHost.ScrollRead = { scrolled: false, road: null, frame: null, reason: null }
-  if (pattern != 0) {
-    const before = elementFrame(found.element)
-    const status = system.call(method(pattern, SCROLL_ITEM_INTO_VIEW), "p>i", [pattern])
-    comRelease(pattern)
-    answer = status == 0 ? { scrolled: true, road: nativeHost.ROAD_ACTION, frame: settledFrame(found.element, before), reason: null } : { scrolled: false, road: null, frame: before, reason: `${nativeHost.SCROLL_UNSUPPORTED}; the pattern answered ${systemMessage(status)}` }
-  } else if (wheel) {
-    answer = wheelIntoView(pid, found.window, found.element, started)
+  if (status != null) {
+    answer = status == 0 ? { scrolled: true, road: nativeHost.ROAD_ACTION, frame: broughtBy(found, before), reason: null } : { scrolled: false, road: null, frame: before, reason: `${nativeHost.SCROLL_UNSUPPORTED}; the pattern answered ${systemMessage(status)}` }
+  } else if (wheel && system.call(fn(USER32, "GetForegroundWindow"), ">p", []) == standingWindow(pid, target)) {
+    answer = wheelIntoView(pid, standingWindow(pid, target), found, started)
   } else {
-    answer = { scrolled: false, road: null, frame: elementFrame(found.element), reason: nativeHost.SCROLL_UNSUPPORTED }
+    answer = { scrolled: false, road: null, frame: elementFrame(found), reason: nativeHost.SCROLL_UNSUPPORTED }
   }
-  comRelease(found.element)
-  comRelease(found.window)
+  comRelease(found)
   return answer
 }
 
-door function hits(automation: int, element: int, x: int, y: int): bool uses shell {
+door function hits(element: int, x: int, y: int): bool uses shell fails system.Missing | WinFault {
+  const automation = automationClient().api
   const hit = outPointer(automation, AUTOMATION_FROM_POINT, [(y << 32) | (x & 0xffffffff)])
   if (hit == 0) {
     return false
@@ -1173,28 +1581,27 @@ function rowY(frame: desktopDriver.DesktopBounds, rows: int, row: int): int {
   return Math.round(Math.max(Math.min(frame.y + at * frame.height / many, frame.y + frame.height - 1.0), frame.y))
 }
 
-door function clickablePoint(pid: int, wanted: desktopDriver.DesktopTreeElement): nativeHost.ClickRead uses shell fails system.Missing | WinFault {
+door function clickablePoint(pid: int, wanted: desktopDriver.DesktopTreeElement, target: int): nativeHost.ClickRead uses shell, clock fails system.Missing | WinFault {
   enterDpi()
-  const found = uniqueElement(pid, wanted)
+  const found = uniqueElement(pid, wanted, target)
+  const disabled = outBool(found, ELEMENT_CURRENT_ENABLED) == false
   const point = system.memory(8)
   const got = system.memory(4)
-  const status = system.call(method(found.element, ELEMENT_CLICKABLE_POINT), "ppp>i", [found.element, point, got])
+  const status = system.call(method(found, ELEMENT_CLICKABLE_POINT), "ppp>i", [found, point, got])
   const px = signed32(system.word(point, 4))
   const py = signed32(system.word(point + 4, 4))
   const gotIt = system.word(got, 4) != 0
   system.release(point)
   system.release(got)
   if (status != 0) {
-    comRelease(found.element)
-    comRelease(found.window)
+    comRelease(found)
     return { x: null, y: null, road: null, reason: `the clickable point could not be read: ${systemMessage(status)}` }
   }
   if (gotIt) {
-    comRelease(found.element)
-    comRelease(found.window)
-    return { x: 0.0 + px, y: 0.0 + py, road: "native", reason: null }
+    comRelease(found)
+    return { x: 0.0 + px, y: 0.0 + py, road: "native", reason: null, disabled }
   }
-  const frame = elementFrame(found.element)
+  const frame = elementFrame(found)
   let answer: nativeHost.ClickRead = { x: null, y: null, road: null, reason: "UI Automation reports no clickable point for it and no point of its frame hits it (covered, or scrolled out of its pane)" }
   if (frame == null) {
     answer = { x: null, y: null, road: null, reason: "no clickable point and no frame" }
@@ -1204,20 +1611,19 @@ door function clickablePoint(pid: int, wanted: desktopDriver.DesktopTreeElement)
       const y = rowY(frame, rows, row)
       for (const column of [0.5, 0.25, 0.75]) {
         const x = Math.round(frame.x + frame.width * column)
-        if (!hits(found.automation, found.element, x, y)) {
+        if (!hits(found, x, y)) {
           continue
         }
         let last = row
-        while (last < rows && hits(found.automation, found.element, x, rowY(frame, rows, last + 1))) {
+        while (last < rows && hits(found, x, rowY(frame, rows, last + 1))) {
           last += 1
         }
-        answer = { x: 0.0 + x, y: 0.0 + rowY(frame, rows, (row + last) / 2), road: "hit-test", reason: null }
+        answer = { x: 0.0 + x, y: 0.0 + rowY(frame, rows, (row + last) / 2), road: "hit-test", reason: null, disabled }
         break rows
       }
     }
   }
-  comRelease(found.element)
-  comRelease(found.window)
+  comRelease(found)
   return answer
 }
 
@@ -1226,25 +1632,38 @@ door function currentValueOf(pattern: int): string | null uses shell fails syste
   return value == null || value == "" ? null : value
 }
 
-door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text: string): nativeHost.ValueRead uses shell, clock fails system.Missing | WinFault {
+door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text: string, target: int): nativeHost.ValueRead uses files, shell, network, clock fails system.Missing | WinFault {
   enterDpi()
-  const found = uniqueElement(pid, wanted)
-  const secure = wanted.role.includes("Secure") || (outBool(found.element, ELEMENT_CURRENT_IS_PASSWORD) ?? false)
-  const pattern = patternAs(found.element, ELEMENT_CURRENT_PATTERN_AS, UIA_VALUE_PATTERN, IID_VALUE_PATTERN)
-  comRelease(found.element)
-  comRelease(found.window)
+  const found = uniqueElement(pid, wanted, target)
+  const secure = wanted.role.includes("Secure") || (outBool(found, ELEMENT_CURRENT_IS_PASSWORD) ?? false)
+  try {
+    const own = winFields.filled(pid, target, found, text, secure) ?? winFields.spelled(pid, target, found, text)
+    if (own != null) {
+      return own
+    }
+    const offered = winFields.offers(found, text)
+    const chosen = offered ? winFields.picked(pid, target, found, text) : null
+    if (chosen != null) {
+      return chosen
+    }
+    const put = valuePut(found, text, secure)
+    return put.set || secure || offered ? put : winFields.picked(pid, target, found, text) ?? put
+  } finally {
+    comRelease(found)
+  }
+}
+
+door function valuePut(found: int, text: string, secure: bool): nativeHost.ValueRead uses shell, clock fails system.Missing {
+  const pattern = patternAs(found, ELEMENT_CURRENT_PATTERN_AS, UIA_VALUE_PATTERN, IID_VALUE_PATTERN)
   if (pattern == 0) {
     return { set: false, value: null, reason: nativeHost.VALUE_UNSUPPORTED }
   }
-  const readOnly = outBool(pattern, VALUE_CURRENT_READ_ONLY) ?? true
-  if (readOnly) {
-    const now = secure ? null : currentValueOf(pattern)
+  const before = secure ? null : currentValueOf(pattern)
+  if (outBool(pattern, VALUE_CURRENT_READ_ONLY) ?? true) {
     comRelease(pattern)
-    return { set: false, value: now, reason: nativeHost.VALUE_UNSUPPORTED }
+    return { set: false, value: before, reason: nativeHost.VALUE_UNSUPPORTED }
   }
-  const units = wide(text)
-  const bstr = system.call(fn(OLEAUT32, "SysAllocString"), "p>p", [units])
-  system.release(units)
+  const bstr = bstrOf(text)
   const status = system.call(method(pattern, VALUE_SET), "pp>i", [pattern, bstr])
   system.call(fn(OLEAUT32, "SysFreeString"), "p>v", [bstr])
   if (status != 0) {
@@ -1266,6 +1685,10 @@ door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text:
     value = currentValueOf(pattern)
   }
   comRelease(pattern)
+  if (value == before && value != wantedValue) {
+    return { set: false, value, reason: nativeHost.VALUE_UNSUPPORTED }
+  }
+  winBackground.choiceTold(cachedHandle(found))
   return { set: true, value, reason: null }
 }
 
@@ -1297,6 +1720,7 @@ door function send(inputs: int[][]) uses shell fails system.Missing | WinFault {
       system.setWord(at + 8, 2, input[1])
       system.setWord(at + 10, 2, input[2])
       system.setWord(at + 12, 4, input[3])
+      system.setWord(at + 24, 8, OWN_KEYS)
     }
   }
   const sent = system.call(fn(USER32, "SendInput"), "ppp>u", [inputs.length, buffer, INPUT_SIZE])
@@ -1358,17 +1782,18 @@ door function mouseButton(button: desktopDriver.DesktopButton, down: bool) uses 
   send([mouseInput(0, 0, 0, buttonFlag(button, down))])
 }
 
-door function scroll(deltaX: int, deltaY: int) uses shell fails system.Missing | WinFault {
+door function scroll(deltaX: int, deltaY: int) uses shell, clock fails system.Missing | WinFault {
   enterDpi()
-  let inputs: int[][] = []
-  if (deltaY != 0) {
-    inputs.push(mouseInput(0, 0, -deltaY * WHEEL_DELTA, MOUSE_WHEEL))
-  }
-  if (deltaX != 0) {
-    inputs.push(mouseInput(0, 0, deltaX * WHEEL_DELTA, MOUSE_HWHEEL))
-  }
-  if (inputs.length > 0) {
+  for (const { x, y } of desktopWheel.turnsOf(deltaX, deltaY)) {
+    let inputs: int[][] = []
+    if (y != 0) {
+      inputs.push(mouseInput(0, 0, -y * WHEEL_DELTA, MOUSE_WHEEL))
+    }
+    if (x != 0) {
+      inputs.push(mouseInput(0, 0, x * WHEEL_DELTA, MOUSE_HWHEEL))
+    }
     send(inputs)
+    winHands.pause(desktopWheel.GAP_MS)
   }
 }
 
@@ -1427,15 +1852,10 @@ door function key(name: string, down: bool, shifted: bool, active: desktopDriver
   send(inputs)
 }
 
-door function typeChar(character: string) uses shell fails system.Missing | WinFault {
-  enterDpi()
-  if (character == "\n" || character == "\r") {
-    send([keyInput(VK_RETURN, 0, 0), keyInput(VK_RETURN, 0, KEY_UP)])
-    return
-  }
-  if (character == "\t") {
-    send([keyInput(VK_TAB, 0, 0), keyInput(VK_TAB, 0, KEY_UP)])
-    return
+function letterInputs(character: string): int[][] {
+  if (character == "\n" || character == "\r" || character == "\t") {
+    const code = character == "\t" ? VK_TAB : VK_RETURN
+    return [keyInput(code, 0, 0), keyInput(code, 0, KEY_UP)]
   }
   const point = character.codePointAt(0)
   const units = point > 0xffff ? [0xd800 + ((point - 0x10000) >> 10), 0xdc00 + ((point - 0x10000) & 0x3ff)] : [point]
@@ -1444,5 +1864,304 @@ door function typeChar(character: string) uses shell fails system.Missing | WinF
     inputs.push(keyInput(0, unit, KEY_UNICODE))
     inputs.push(keyInput(0, unit, KEY_UNICODE | KEY_UP))
   }
-  send(inputs)
+  return inputs
+}
+
+door function typeChar(character: string) uses shell fails system.Missing | WinFault {
+  enterDpi()
+  send(letterInputs(character))
+}
+
+door function typeWords(text: string) uses shell, clock fails system.Missing | WinFault {
+  enterDpi()
+  const letters = nativeHost.characters(text)
+  const owed = winBackground.loanNow()
+  for (let at = 0; at < letters.length; at += LETTERS_AT_ONCE) {
+    if (at > 0 && owed != null) {
+      winBackground.lettersRead(owed.window)
+    }
+    let inputs: int[][] = []
+    for (const letter of letters.slice(at, at + LETTERS_AT_ONCE)) {
+      inputs = inputs.concat(letterInputs(letter))
+    }
+    send(inputs)
+  }
+}
+
+function guarded<T>(run: () => T uses files, shell, network, clock fails system.Missing | WinFault): T uses files, shell, network, clock fails desktopPlatform.Fault {
+  try {
+    return run()
+  } catch (e: WinFault) {
+    fail desktopPlatform.Fault { note: e.note }
+  } catch (e: system.Missing) {
+    fail desktopPlatform.Fault { note: `${nativeHost.MISSING_CALL}: ${e}` }
+  }
+}
+
+function done(run: () => void uses files, shell, clock fails system.Missing | WinFault) uses files, shell, clock fails desktopPlatform.Fault {
+  try {
+    run()
+  } catch (e: WinFault) {
+    fail desktopPlatform.Fault { note: e.note }
+  } catch (e: system.Missing) {
+    fail desktopPlatform.Fault { note: `${nativeHost.MISSING_CALL}: ${e}` }
+  }
+}
+
+function permissionsRead(_request: bool): desktopDriver.DesktopPermissions uses shell {
+  const read = permissions() catch (e: system.Missing) {
+    return { session: "unknown", screenCapture: "unknown", input: "unknown", reason: `${nativeHost.MISSING_CALL}: ${e}` }
+  }
+  return read
+}
+
+let pageless = 0
+
+door function pagelessNow(): int {
+  return pageless
+}
+
+door function keepPageless(window: int) {
+  pageless = window
+}
+
+door function lacksPage(ask: nativeHost.HostAsk, tree: nativeHost.HostTree): bool uses shell fails system.Missing {
+  const window = ask.window ?? 0
+  return window != 0 && window != pagelessNow() && ask.scope == "window" && !ask.observation && ask.element == null && !tree.elements.some(element => element.role.startsWith("AXWebArea")) && winBackground.holdsPage(window) && !nativeHost.questionAlone(tree.elements)
+}
+
+function treeRead(ask: nativeHost.HostAsk): nativeHost.HostTree uses shell, clock {
+  const read = (): nativeHost.HostTree => accessibilityTree(ask.pid, ask.depth, ask.count, ask.scope, ask.observation, ask.window ?? 0, ask.element, ask.rows == "view", ask.names ?? [])
+  try {
+    let tree = read()
+    const end = clock.awake() + PAGE_MS
+    while (lacksPage(ask, tree)) {
+      if (clock.awake() >= end) {
+        keepPageless(ask.window ?? 0)
+        break
+      }
+      clock.sleep(PAGE_POLL_MS)
+      tree = read()
+    }
+    return tree
+  } catch (e: WinFault) {
+    return nativeHost.refusedTree(e.note)
+  } catch (e: system.Missing) {
+    return nativeHost.refusedTree(`${nativeHost.MISSING_CALL}: ${e}`)
+  }
+}
+
+door function scrollAt(at: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) uses shell, clock fails system.Missing | WinFault {
+  mouseMove(at)
+  scroll(deltaX, deltaY)
+}
+
+door function laidOver(window: int, element: int, seen: desktopPlatform.Pointed, turns: int): desktopPlatform.Pointed uses shell, clock fails system.Missing {
+  const covered = window != 0 && winCover.underLayer(window, element, seen.at, turns)
+  winCover.keepBelow(covered ? element : 0)
+  if (!covered) {
+    comRelease(element)
+  }
+  return { ...seen, covered }
+}
+
+door function shownPoint(pid: int, wanted: desktopDriver.DesktopTreeElement, target: int, turns: int = 1): desktopPlatform.Pointed | null uses shell, clock fails system.Missing | WinFault {
+  const stands = wanted.frame
+  const listed = target != 0 && stands != null && winBackground.overlay(target, nativeHost.centreOf(stands)) != target
+  if (target == 0 || (!listed && system.call(fn(USER32, "GetForegroundWindow"), ">p", []) == target)) {
+    const first = clickablePoint(pid, wanted, target)
+    const x = first.x
+    const y = first.y
+    if (x == null || y == null) {
+      return null
+    }
+    const stands: desktopPlatform.Pointed = { at: { x, y }, scrolled: false, disabled: first.disabled == true }
+    if (winCover.pageAt(target, stands.at) == 0) {
+      return stands
+    }
+    const seen = uniqueElement(pid, wanted, target) catch (e: WinFault) {
+      return stands
+    }
+    return laidOver(target, seen, stands, turns)
+  }
+  const found = uniqueElement(pid, wanted, target)
+  const disabled = outBool(found, ELEMENT_CURRENT_ENABLED) == false
+  const frame = rectFrame(outRect(found, ELEMENT_CACHED_BOUNDS))
+  const offscreen = outBool(found, ELEMENT_CACHED_OFFSCREEN) ?? false
+  const bounds = frame == null ? null : winCover.viewOf(target, frame)
+  if (frame == null || bounds == null || offscreen) {
+    comRelease(found)
+    return null
+  }
+  const left = Math.max(frame.x, bounds.x)
+  const top = Math.max(frame.y, bounds.y)
+  const right = Math.min(frame.x + frame.width, bounds.x + bounds.width)
+  const bottom = Math.min(frame.y + frame.height, bounds.y + bounds.height)
+  const part: desktopDriver.DesktopBounds = { x: left, y: top, width: right - left, height: bottom - top }
+  if (part.width < 1.0 || part.height < 1.0 || (turns == 1 && desktopCover.barely(part, frame, bounds))) {
+    comRelease(found)
+    return null
+  }
+  return laidOver(target, found, { at: { x: left + (right - left) / 2.0, y: top + (bottom - top) / 2.0 }, scrolled: false, disabled }, turns)
+}
+
+door function heldPoint(field: int, target: int): desktopPlatform.Pointed uses shell, clock fails system.Missing | WinFault {
+  let holder = parentOf(field)
+  while (holder != 0 && nativeHost.sizeless(elementFrame(holder))) {
+    const above = parentOf(holder)
+    comRelease(holder)
+    holder = above
+  }
+  const before = holder == 0 ? null : elementFrame(holder)
+  const scrolled = holder != 0 && outBool(holder, ELEMENT_CURRENT_OFFSCREEN) == true && intoView(holder) == 0
+  const frame = scrolled ? settledFrame(holder, before) : before
+  comRelease(holder)
+  const part = frame == null ? null : desktopCover.within(frame, winCover.viewOf(target, frame))
+  if (part == null) {
+    comRelease(field)
+    fail WinFault { note: nativeHost.NOT_IN_VIEW }
+  }
+  winCover.keepBelow(field)
+  return { at: nativeHost.centreOf(part), scrolled, covered: true }
+}
+
+door function pointOf(pid: int, wanted: desktopDriver.DesktopTreeElement, target: int): desktopPlatform.Pointed uses shell, clock fails system.Missing | WinFault {
+  const row = target == 0 ? null : winRows.placeOf(target, wanted)
+  if (row != null) {
+    return { at: row.at, scrolled: row.scrolled }
+  }
+  if (target != 0 && nativeHost.takesText(wanted.role) && nativeHost.sizeless(wanted.frame)) {
+    const field = uniqueElement(pid, wanted, target)
+    if (nativeHost.sizeless(elementFrame(field))) {
+      return heldPoint(field, target)
+    }
+    comRelease(field)
+  }
+  const first = shownPoint(pid, wanted, target)
+  if (first != null) {
+    return { ...first, scrolled: wanted.offscreen == true }
+  }
+  const moved = scrollToVisible(pid, wanted, true, target)
+  const frame = moved.frame
+  if (!moved.scrolled || frame == null) {
+    fail WinFault { note: moved.scrolled ? nativeHost.ELEMENT_NOT_UNIQUE : moved.reason ?? nativeHost.NOT_IN_VIEW }
+  }
+  const stands: desktopPlatform.Pointed = { at: nativeHost.centreOf(frame), scrolled: true }
+  const again = shownPoint(pid, { ...wanted, frame }, target, desktopCover.MOVED_TURNS) catch (e: WinFault) {
+    return stands
+  }
+  if (again == null && winCover.pagesIn(target).length > 0 && winCover.pageAt(target, stands.at) == 0) {
+    fail WinFault { note: nativeHost.NOT_IN_VIEW }
+  }
+  return again != null ? { ...again, scrolled: true } : stands
+}
+
+door function windowOwner(window: int): desktopPlatform.Owned uses shell fails system.Missing {
+  if (system.call(fn(USER32, "IsWindow"), "p>i", [window]) == 0) {
+    return { pid: 0, bounds: null }
+  }
+  return { pid: ownerOf(window), bounds: windowBounds(window), title: windowTitle(window) }
+}
+
+door function windowApplication(pid: int, window: int): nativeHost.HostApp uses shell, clock fails system.Missing | WinFault {
+  enterDpi()
+  if (window > 0) {
+    return applicationOf(standingWindow(pid, window))
+  }
+  const key = winBackground.keyWindow(pid)
+  return { ...applicationOf(key), opened: winBackground.cameUp(pid, key) }
+}
+
+function real(run: () => void uses shell, clock fails system.Missing | WinFault, release: bool = false) uses shell, clock fails system.Missing | WinFault {
+  winBackground.summon(release)
+  run()
+  winBackground.lentInput()
+}
+
+door function watched(asked: bool): bool uses shell, clock {
+  return winBackground.watching(asked) catch {
+    return false
+  }
+}
+
+function platform(): desktopPlatform.Platform {
+  return {
+    proven: true,
+    readsAhead: true,
+    prepare: () => done(() => {
+      automationClient()
+    }),
+    permissions: permissionsRead,
+    gateReady: _gate => false,
+    displays: () => guarded(() => displays()),
+    capture: (display, region, width, height) => guarded(() => capture(region == null ? display : { ...display, originX: region.x, originY: region.y, width: region.width, height: region.height }, width, height)),
+    frontmost: () => guarded(() => frontmostApplication()),
+    window: (pid, window) => guarded(() => windowApplication(pid, window)),
+    editor: (_pid, window, spot, climb) => guarded(() => editorAt(window, spot, climb)),
+    owner: window => guarded(() => windowOwner(window)),
+    barred: (window, ms) => guarded(() => winBackground.barred(window, ms)),
+    show: window => guarded(() => winBackground.unfolded(window)),
+    picture: (window, bounds, area, width, height) => guarded(() => winBackground.picture(window, bounds, area, width, height)),
+    look: (window, width, height) => guarded(() => winBackground.look(window, width, height)),
+    plane: (window, _bounds, of) => guarded(() => winBackground.plane(window, of)),
+    mark: window => guarded(() => winBackground.mark(window)),
+    ownTerminal: (_identity, _tty, _front) => guarded(() => ownTerminalApplication()),
+    tree: treeRead,
+    cursor: () => guarded(() => cursor()),
+    move: at => done(() => winBackground.aimed() ? winBackground.move(at) : real(() => mouseMove(at))),
+    button: (button, down, at, count) => done(() => winBackground.aimed() ? winBackground.button(button, down, at, count) : real(() => mouseButton(button, down), !down)),
+    click: (at, button, count) => done(() => {
+      if (!winBackground.aimed() || !winBackground.click(at, button, count)) {
+        real(() => click(at, button, count))
+      }
+    }),
+    drag: (_button, at) => done(() => winBackground.aimed() ? winBackground.drag(at) : real(() => mouseMove(at))),
+    scroll: (at, deltaX, deltaY) => done(() => winBackground.aimed() ? winBackground.scroll(at, deltaX, deltaY) : real(() => scrollAt(at, deltaX, deltaY))),
+    key: (name, down, shifted, active) => done(() => winBackground.aimed() ? winBackground.key(name, down, shifted, active) : real(() => key(name, down, shifted, active), !down)),
+    typeChar: character => done(() => {
+      if (!winBackground.aimed() || !winBackground.typeChar(character)) {
+        real(() => typeChar(character))
+      }
+    }),
+    carries: (_pid, waitMs) => {
+      return winBackground.carries(waitMs) catch (e: system.Missing) {
+        return false
+      }
+    },
+    typeWords: text => done(() => real(() => typeWords(text))),
+    landed: () => {
+      winBackground.landed() catch (e: system.Missing) {
+        return
+      }
+    },
+    under: at => guarded(() => winBackground.under(at)),
+    frontBack: pid => done(() => winBackground.frontSeen(pid)),
+    watch: asked => watched(asked),
+    keyed: (_pid, window) => guarded(() => winBackground.keyed(window)),
+    aim: (ask, _bounds, held, at) => guarded(() => winBackground.aim(ask, held, at)),
+    unaim: () => winBackground.unaim(),
+    raise: (pid, window) => winBackground.wish(pid, window),
+    forward: (pid, window) => guarded(() => {
+      winBackground.wish(pid, window)
+      winBackground.summon(false)
+      return true
+    }),
+    lend: (pid, window, keys) => guarded(() => winBackground.lentRoad(pid, window, keys)),
+    grip: (window, at) => guarded(() => winBackground.gripped(window, at)),
+    carry: (window, from, to) => guarded(() => winShell.carried(window, from, to)),
+    rest: () => done(() => {
+      winBackground.rest()
+      closeAutomation()
+    }),
+    press: (pid, window, element) => guarded(() => winBackground.press(pid, window, element)),
+    point: (pid, window, element) => guarded(() => pointOf(pid, element, window)),
+    scrollToVisible: (pid, window, element, wheel) => guarded(() => scrollToVisible(pid, element, wheel, window)),
+    reach: element => guarded(() => winCover.reach(element.role)),
+    setValue: (pid, window, element, text) => guarded(() => setValue(pid, element, text, window)),
+    readElement: (pid, window, element) => guarded(() => winBackground.readElement(pid, window, element)),
+    findApplication: name => guarded(() => winNames.findApplication(name)),
+    installed: name => guarded(() => winPrograms.installed(name)),
+    start: name => guarded(() => winPrograms.start(name)),
+    clickablePoint: (pid, element) => guarded(() => clickablePoint(pid, element, 0)),
+  }
 }

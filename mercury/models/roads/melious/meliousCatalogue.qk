@@ -75,7 +75,7 @@ function decodeMeliousModel(raw: json.Value): compatRoadCatalogue.Live | null {
 }
 
 function meliousRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
-  return { id: `melious/${model.id}`, displayName: model.id, observedAt: compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow, listedLive: true }
+  return { id: `melious/${model.id}`, displayName: model.id, observedAt: instants.day(fetchedAtMs), contextWindow: model.contextWindow, listedLive: true }
 }
 
 function meliousListedModel(id: string): compatRoadCatalogue.Live | null {
@@ -87,5 +87,5 @@ function meliousEfforts(id: string): string[] {
 }
 
 function meliousImages(id: string): bool {
-  return meliousListedModel(id)?.vision ?? false
+  return meliousListedModel(id)?.vision ?? true
 }

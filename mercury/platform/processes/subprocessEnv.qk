@@ -1,7 +1,5 @@
 const ALWAYS_STRIP_TOKEN_VARS = ["MERCURY_OAUTH_TOKEN", ...knownAgentClis.AGENT_CLI_SESSION_ENV_VARS]
 
-const STORED_TOKEN_SCRUB_VARS = [...ALWAYS_STRIP_TOKEN_VARS, "MERCURY_OAUTH_TOKEN_FILE_DESCRIPTOR", ...knownAgentClis.AGENT_CLI_TOKEN_FD_ENV_VARS]
-
 const CI_SCRUB_EXTRA = [
   "MERCURY_OAUTH_TOKEN", ...knownAgentClis.AGENT_CLI_SESSION_ENV_VARS, "ANTHROPIC_FOUNDRY_API_KEY", "MERCURY_PROVIDER_HEADERS",
   "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_LOGS_HEADERS", "OTEL_EXPORTER_OTLP_METRICS_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
@@ -17,10 +15,11 @@ const TOOL_SHELL_DEFAULTS: Map<string, string> = {
   GIT_TERMINAL_PROMPT: "0", PAGER: "cat", GIT_PAGER: "cat",
   MERCURY: "1", AGENT: "1", AI_AGENT: "mercury", NO_COLOR: "1", FORCE_COLOR: "0",
   GH_PAGER: "cat", GLAB_PAGER: "cat", MANPAGER: "cat", PSQL_PAGER: "cat", AWS_PAGER: "", LESS: "-FRX", BAT_PAGER: "", DELTA_PAGER: "cat",
-  EDITOR: "true", VISUAL: "true", GIT_EDITOR: "true", GIT_ASKPASS: "", SSH_ASKPASS: "", PYTHONUNBUFFERED: "1",
+  EDITOR: "true", VISUAL: "true", GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true", GIT_ASKPASS: "", SSH_ASKPASS: "", PYTHONUNBUFFERED: "1",
   npm_config_yes: "false", npm_config_update_notifier: "false", npm_config_fund: "false", npm_config_audit: "false", npm_config_progress: "false",
   PNPM_CONFIG_UPDATE_NOTIFIER: "false", YARN_ENABLE_PROGRESS_BARS: "0", YARN_ENABLE_TELEMETRY: "0", YARN_PREFER_INTERACTIVE: "0",
-  CARGO_TERM_COLOR: "never", CARGO_TERM_PROGRESS_WHEN: "never", PIP_NO_INPUT: "1", TF_INPUT: "0", GH_PROMPT_DISABLED: "1"
+  CARGO_TERM_COLOR: "never", CARGO_TERM_PROGRESS_WHEN: "never", PIP_NO_INPUT: "1", PIP_DISABLE_PIP_VERSION_CHECK: "1", TF_INPUT: "0", TF_IN_AUTOMATION: "1", GH_PROMPT_DISABLED: "1",
+  DEBIAN_FRONTEND: "noninteractive", COMPOSER_NO_INTERACTION: "1", CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
 }
 
 function toolShellEnv(env: Map<string, string>, overrides: Map<string, string>, platform: string): Map<string, string> {
@@ -109,9 +108,9 @@ function deleteNames(mut env: Map<string, string>, names: string[], platform: st
   }
 }
 
-function subprocessEnv(whose: hostEnv.Whose, stripProviderCredentials: bool): Map<string, string> uses files, shell {
+function subprocessEnv(whose: hostEnv.Whose, stripProviderCredentials: bool, of: hostEnv.Held | null = null): Map<string, string> uses files, shell {
   const platform = files.system()
-  const env = hostSpawn.utf8Python(hostEnv.hostEnv(whose), platform)
+  const env = hostSpawn.utf8Python(hostEnv.hostEnv(whose, of), platform)
   const scrubForCI = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_ENV_SCRUB"))
   const isolateCredentials = stripProviderCredentials || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION"))
   let flagged = false
@@ -188,15 +187,12 @@ function wordly(text: string): bool {
   return true
 }
 
-function identifier(name: string): bool {
-  return name != "" && !(name[0] >= "0" && name[0] <= "9") && wordly(name)
-}
-
 function loginExportsCarried(exported: Map<string, string>): Map<string, string> uses files, shell {
   let carried: Map<string, string> = new Map()
   for (const [name, value] of exported) {
-    if (identifier(name) && !shellKeepsToItself(name)) {
-      carried.set(name, value)
+    const given = files.system() != "windows" ? value : name == "PATH" ? value.split(":").filter(folder => utf8.valid(folder)).join(":") : utf8.valid(value) ? value : ""
+    if (strings.identifier(name) && !shellKeepsToItself(name) && (given != "" || value == "")) {
+      carried.set(name, given)
     }
   }
   scrub(carried, envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_ENV_SCRUB")), envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION")), files.system())
@@ -224,10 +220,11 @@ function withLoginExports(env: Map<string, string>, carried: Map<string, string>
       changed = true
     }
   }
-  const own = env.get("PATH") ?? ""
-  const path = hostSpawn.loginPathOverride(own, carried, platform)
-  if (path != null && path != own) {
-    gained.set("PATH", path)
+  const key = hostSpawn.pathKeyOf(env, platform)
+  const own = env.get(key) ?? ""
+  const path = hostSpawn.mergeLoginPath(own, carried.get("PATH") ?? "", platform)
+  if (path != own) {
+    gained.set(key, path)
     changed = true
   }
   return changed ? gained : env
@@ -239,8 +236,20 @@ function languageServerEnv(whose: hostEnv.Whose): Map<string, string> uses files
   return clone
 }
 
-function handedOnSecrets(whose: hostEnv.Whose, stripProviderCredentials: bool): string[] uses files, shell {
-  if (hostEnv.carried(whose)) {
+function serverEnv(withoutKeys: bool): Map<string, string> uses files, shell {
+  let env = subprocessEnv("person", false)
+  if (withoutKeys && hostEnv.windowHeld() != null) {
+    deleteNames(env, credentialEnvSpellings.unnamedKeyNames(), files.system())
+  }
+  return env
+}
+
+function serverSecrets(withoutKeys: bool): string[] uses files, shell {
+  return withoutKeys ? [] : handedOnSecrets("person", false)
+}
+
+function handedOnSecrets(whose: hostEnv.Whose, stripProviderCredentials: bool, of: hostEnv.Held | null = null): string[] uses files, shell {
+  if (hostEnv.carried(whose, of)) {
     return []
   }
   const platform = files.system()

@@ -28,7 +28,6 @@ const CHECKLIST_DONE_KEYS = "\u{21b5} or esc closes"
 const TITLE_COLUMN = 12
 const ASK_STEP_MS = 50
 const REPAINT_MS = 100
-const INPUT_MAX = 400
 
 let checklist: ChecklistState = fresh(0, "")
 
@@ -320,11 +319,6 @@ function SetupChecklist(width: int, rowBudget: int, tokens: mercuryTokens.Tokens
   return { rows, line: state.title, hint: hintOf(state) }
 }
 
-function cleaned(text: string): string {
-  const flat = text.replaceAll("\r", "").replaceAll("\n", "").replaceAll("\t", "")
-  return flat.length > INPUT_MAX ? flat.slice(0, INPUT_MAX) : flat
-}
-
 function press(key: keys.Key, width: int): Pressed {
   const state = current()
   const done = state.done
@@ -354,7 +348,7 @@ function press(key: keys.Key, width: int): Pressed {
       return { back: false, close: false, note: null }
     }
     const applied = input.apply(field, key, max(1, width), BaseTextInput.look(placeholder, "", 1, -1)).input
-    const text = cleaned(applied.text)
+    const text = SetupInput.cleaned(applied.text)
     typing(text == applied.text ? applied : input.insert(input.create(history.create(0)), text))
     return { back: false, close: false, note: null }
   }

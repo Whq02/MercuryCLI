@@ -7,7 +7,6 @@ type State = {
   turnChars: int,
   turnOutputTokens: int | null,
   thinkingChars: int,
-  thinkingBlocks: int,
   firstByteAtMs: int | null,
   stateWord: string,
   agentsWaiting: int,
@@ -29,17 +28,17 @@ type State = {
 type Inputs = {
   factsBusy: bool,
   deliveredSendAtMs: int | null,
+  betweenTurns: bool,
   transcriptLive: daemonTranscript.LiveTurnState,
   issued: Map<string, int>,
   foldStillRuns: bool,
   work: connectorTypes.WorkRowV1[],
-  factsTurnStartedAt: int | null,
-  now: int
+  factsTurnStartedAt: int | null
 }
 
 type Effects = { changed: bool, inFlight: bool, clearTail: bool, redressQueued: bool, dropRunningFold: bool }
 
-type Pressed = { hard: bool, pressedAtMs: int }
+type Pressed = { hard: bool }
 
 function fresh(): State {
   return {
@@ -47,7 +46,6 @@ function fresh(): State {
     turnChars: 0,
     turnOutputTokens: null,
     thinkingChars: 0,
-    thinkingBlocks: 0,
     firstByteAtMs: null,
     stateWord: "",
     agentsWaiting: 0,
@@ -130,7 +128,6 @@ function tailGone(mut s: State) {
   s.turnChars = 0
   s.turnOutputTokens = null
   s.thinkingChars = 0
-  s.thinkingBlocks = 0
   s.firstByteAtMs = null
   s.stateWord = ""
   s.agentsWaiting = 0
@@ -143,14 +140,13 @@ function takeTail(mut s: State, tail: seatProjections.SessionTailV1) {
   s.turnChars = tail.turnChars ?? 0
   s.turnOutputTokens = tail.turnOutputTokens
   s.thinkingChars = max(0, tail.turnThinkingChars ?? 0)
-  s.thinkingBlocks = max(0, tail.turnThinkingBlocks ?? 0)
   s.firstByteAtMs = tail.firstByteAtMs
-  const word = tail.stateWord == "compacting" || tail.stateWord == "waiting-on-agents" ? tail.stateWord ?? "" : ""
+  const word = tail.stateWord == "compacting" || tail.stateWord == "waiting-on-agents" ? tail.stateWord : ""
   s.stateWord = word
   s.agentsWaiting = word == "waiting-on-agents" ? max(1, tail.waitingOnAgents ?? 1) : 0
   s.wait = tail.wait
   s.lastEventAtMs = tail.lastEventAtMs
-  const block = tail.streamBlock == "thinking" || tail.streamBlock == "text" || tail.streamBlock == "tool_use" ? tail.streamBlock ?? "" : ""
+  const block = tail.streamBlock == "thinking" || tail.streamBlock == "text" || tail.streamBlock == "tool_use" ? tail.streamBlock : ""
   s.streamBlock = block
   s.blockSinceMs = block != "" ? tail.blockSinceMs : null
 }
@@ -168,10 +164,8 @@ function turnFacts(s: State): seatLive.LiveTurnFactsV1 {
     hooks,
     replyChars: max(0, s.turnChars - s.thinkingChars),
     thinkingChars: s.thinkingChars,
-    thinkingBlocks: s.thinkingBlocks,
     wireOutputTokens: s.turnOutputTokens,
     firstByteAtMs: s.firstByteAtMs,
-    lastByteAtMs: s.effective.inFlight ? s.lastEventAtMs : null,
     wait: s.wait
   }
 }
@@ -197,7 +191,8 @@ function phaseOf(s: State, inFlight: bool, foldStillRuns: bool, transcriptPhase:
 }
 
 function recomputeLive(mut s: State, x: Inputs): Effects {
-  const inFlight = x.factsBusy || x.deliveredSendAtMs != null
+  const runs = x.factsBusy || x.deliveredSendAtMs != null
+  const inFlight = runs || x.betweenTurns
   const phase = phaseOf(s, inFlight, x.foldStillRuns, x.transcriptLive.phase)
   const agentsWaiting = phase == "waiting" ? s.agentsWaiting : 0
   const waitingOn: workCounts.WorkCountsV1 | null = phase == "waiting" ? workCounts.workCounts(x.work) : null
@@ -227,14 +222,14 @@ function recomputeLive(mut s: State, x: Inputs): Effects {
   const changed = inFlight != prev.inFlight || phase != prev.phase || agentsWaiting != prev.agentsWaiting || waitingWords != prevWords || turnStartedAtMs != prev.turnStartedAtMs || inProgress.length != prev.inProgressToolUseIDs.length || inProgress.some(id => !prev.inProgressToolUseIDs.includes(id))
   let latchReleased = false
   const pressedAt = s.interruptPressedAtMs
-  if (pressedAt != null && interruptLatch.interruptLatchRelease(pressedAt, inFlight, x.transcriptLive.turnStartedAtMs) != null) {
+  if (pressedAt != null && interruptLatch.interruptLatchRelease(pressedAt, runs, x.transcriptLive.turnStartedAtMs) != null) {
     s.interruptPressedAtMs = null
     s.interrupting = false
     s.hardStopping = false
     latchReleased = true
   }
   let redressQueued = false
-  if (!inFlight) {
+  if (!runs) {
     s.turnChars = 0
     s.turnOutputTokens = null
     if ((prev.inFlight || s.stateWord != "waiting-on-agents") && s.stateWord != "") {
@@ -252,7 +247,7 @@ function recomputeLive(mut s: State, x: Inputs): Effects {
   if (changed) {
     s.effective = next
   }
-  return { changed: changed || latchReleased, inFlight, clearTail: !inFlight, redressQueued, dropRunningFold: !inFlight }
+  return { changed: changed || latchReleased, inFlight: runs, clearTail: !runs, redressQueued, dropRunningFold: !runs }
 }
 
 function pressInterrupt(mut s: State, now: int): Pressed | null {
@@ -266,7 +261,7 @@ function pressInterrupt(mut s: State, now: int): Pressed | null {
     s.interrupting = true
     s.interruptPressedAtMs = now
   }
-  return { hard, pressedAtMs: now }
+  return { hard }
 }
 
 function undoInterrupt(mut s: State, hard: bool) {
@@ -286,16 +281,6 @@ function livenessDue(mut s: State, now: int): bool {
   return true
 }
 
-function waitField(wait: json.Value, key: string): json.Value {
-  const fields = entryCodec.object(wait)
-  return fields == null ? null : fields.get(key) ?? null
-}
-
-function waitInt(wait: json.Value, key: string): int | null {
-  const value = waitField(wait, key)
-  return value != null && value.kind == "int" ? value : null
-}
-
 function status(s: State, seat: seatLive.SeatStatusV1, factsTurnFloorAtMs: int | null, deliveredSendAtMs: int | null, streamIdleTimeoutMs: int | null, now: int): seatLive.SeatStatusV1 {
   const live = s.effective
   const wait: json.Value = live.inFlight ? s.wait : null
@@ -305,8 +290,8 @@ function status(s: State, seat: seatLive.SeatStatusV1, factsTurnFloorAtMs: int |
   if (live.inFlight && lastEvent != null) {
     quietMs = max(0, now - max(lastEvent, floor ?? lastEvent))
   }
-  const firstByte = entryCodec.str(waitField(wait, "kind")) == "first-byte"
-  const watchdogMs: int | null = firstByte ? waitInt(wait, "budgetMs") : streamIdleTimeoutMs
+  const firstByte = entryCodec.str(wirecore.at(wait, "kind")) == "first-byte"
+  const watchdogMs: int | null = firstByte ? wirecore.intOrNull(wait, "budgetMs") : streamIdleTimeoutMs
   let phaseMs: int | null = null
   let toolBudgetMs: int | null = null
   if (live.inFlight) {

@@ -32,16 +32,14 @@ function responsePictures(pictures: dialog.Picture[], allowed: string[], mut out
   }
 }
 
-function body(r: dialog.Request, budget: int | null): string fails dialog.Fault {
-  const responseMedia = r.responseMedia ?? []
-  let out: string[] = ["{\"contents\":["]
+function runText(r: dialog.Request, from: int, until: int, responseMedia: string[]): string fails dialog.Fault {
+  let out: string[] = []
   let names: Map<string, string> = new Map()
   let natives: Map<string, bool> = new Map()
   let gap = ""
-  const chat = r.chatSystem
   let role = ""
   let opened = 0
-  for (const turn of r.history) {
+  for (const turn of r.history.slice(from, until)) {
     const speaker = turn.role == "assistant" ? "model" : "user"
     if (speaker != role) {
       if (role != "") {
@@ -72,10 +70,10 @@ function body(r: dialog.Request, budget: int | null): string fails dialog.Fault 
           out.push(part.text)
           cover = part.id
           if (cover != "") {
-            const sent = wirecore.parse(part.text)
-            if (sent != null && wirecore.text(wirecore.at(sent, "functionCall"), "id") == cover) {
-              natives.set(cover, true)
-            }
+            const sent = wirecore.at(wirecore.parse(part.text), "functionCall")
+            const name = wirecore.text(sent, "name")
+            if (name != "") names.set(cover, name)
+            if (wirecore.text(sent, "id") == cover) natives.set(cover, true)
           }
         case "text":
           if (part.text != "" && (covered == "" || part.id != covered)) {
@@ -84,7 +82,7 @@ function body(r: dialog.Request, budget: int | null): string fails dialog.Fault 
             out.push("}")
           }
         case "call":
-          names.set(part.id, part.name)
+          if (covered == "" || part.id != covered || !names.has(part.id)) names.set(part.id, part.name)
           if (covered == "" || part.id != covered) {
             const claude = geminiCodec.geminiPlanServesClaude(r.model)
             if (claude) {
@@ -139,6 +137,25 @@ function body(r: dialog.Request, budget: int | null): string fails dialog.Fault 
     } else {
       out.push("]}")
     }
+  }
+  return out.join("")
+}
+
+function body(r: dialog.Request, budget: int | null): string fails dialog.Fault {
+  const responseMedia = r.responseMedia ?? []
+  let out: string[] = ["{\"contents\":["]
+  const chat = r.chatSystem
+  let gap = ""
+  const by = `generatecontent ${r.model} ${r.pdfSupported == true} ${responseMedia.join(" ")}`
+  let runs = writtenRuns.open(r, by)
+  while (writtenRuns.left(r, runs)) {
+    const until = writtenRuns.until(r, runs)
+    writtenRuns.add(runs, until, runText(r, runs.at, until, responseMedia))
+  }
+  for (const text of writtenRuns.close(r, runs)) {
+    out.push(gap)
+    out.push(text)
+    gap = ","
   }
   out.push("]")
   const system = chat == null ? dialog.instructions(r) : chat.system
@@ -203,7 +220,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   const wrapped = wirecore.at(sent, "response")
   const data = wrapped != null && wirecore.at(sent, "error") == null ? wrapped : sent
   if (data == null || data.kind != "map") {
-    return [failed(state, wirecore.fault("protocol", "the provider sent an event that could not be read"))]
+    return [failed(state, wirecore.unreadable("the provider sent an event that could not be read"))]
   }
   const problem = wirecore.at(data, "error")
   if (problem != null) {
@@ -302,9 +319,10 @@ function tally(mut state: Stream, meta: json.Value, mut out: dialog.Event[]) {
     output: math.max(wirecore.number(meta, "candidatesTokenCount"), 0) + thoughts,
     cached,
     reasoning: thoughts,
-    total: -1, written: -1
+    total: -1, written: -1,
+    statedCost: wirecore.statedCost(meta) ?? state.usage.statedCost
   }
-  if (usage.fresh != state.usage.fresh || usage.output != state.usage.output || usage.cached != state.usage.cached || usage.reasoning != state.usage.reasoning) {
+  if (usage.statedCost != state.usage.statedCost || usage.fresh != state.usage.fresh || usage.output != state.usage.output || usage.cached != state.usage.cached || usage.reasoning != state.usage.reasoning) {
     state.usage = usage
     out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: usage })
   }

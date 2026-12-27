@@ -43,10 +43,6 @@ function earlyWarningName(claim: string): string uses files, shell, secrets {
   return claim == "overage" ? "extra usage" : limitReachedName(claim)
 }
 
-function rateLimitWindowName(claim: string): string uses files, shell, secrets {
-  return earlyWarningName(claim)
-}
-
 function warningUpsell(claim: string | null): string | null uses files, shell, secrets {
   if (claim != "five_hour") {
     return null
@@ -108,7 +104,7 @@ function earlyWarningMessage(limits: anthropicLimits.AnthropicLimits, nowMs: int
   const resets = limits.resetsAt
   const resetClause = resets != null && resets != 0 ? resetWords(resets, nowMs) : ""
   const utilization = limits.utilization
-  const percentage = utilization != null ? Math.floor(utilization * 100.0) : 0
+  const percentage = utilization != null ? usagePercent.whole(usagePercent.ofShare(utilization)) : 0
   if (percentage != 0 && resets != null && resets != 0) {
     return `Anthropic says this account has used ${percentage}% of its ${name}${resetClause}${upsellClause}`
   }
@@ -145,7 +141,7 @@ function getRateLimitMessage(limits: anthropicLimits.AnthropicLimits, model: str
   }
   if (limits.status == "allowed_warning") {
     const utilization = limits.utilization
-    if (utilization != null && usageTiers.usageWarningTier(utilization * 100.0) == null) {
+    if (utilization != null && usageTiers.usageWarningTier(usagePercent.ofShare(utilization)) == null) {
       return null
     }
     const message = earlyWarningMessage(limits, nowMs)
@@ -160,11 +156,6 @@ function getRateLimitMessage(limits: anthropicLimits.AnthropicLimits, model: str
 function getRateLimitErrorMessage(limits: anthropicLimits.AnthropicLimits, model: string, nowMs: int): string | null uses files, shell, secrets {
   const result = getRateLimitMessage(limits, model, nowMs)
   return result != null && result.severity == "error" ? result.message : null
-}
-
-function getRateLimitWarning(limits: anthropicLimits.AnthropicLimits, model: string, nowMs: int): string | null uses files, shell, secrets {
-  const result = getRateLimitMessage(limits, model, nowMs)
-  return result != null && result.severity == "warning" ? result.message : null
 }
 
 function getUpsellMessage(shouldShowUpsell: bool): string | null {

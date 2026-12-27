@@ -1,0 +1,442 @@
+const FLAG = "--film-frames"
+const AV_FOUNDATION = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
+const FILMS = ["mp4", "mov", "webm", "mkv"]
+const MOST_FRAMES = 8
+const MOST_LOOKS = 120
+const LOOK_STEP_MS = 250
+const WIDE = 192
+const HIGH = 108
+const CELL = 4
+const ALIKE = 14
+const MAC_ALIKE = 9
+const SIDE_PX = 1568
+const COMMAND_LIMIT_MS = 60000
+const READ_SLICE_MS = 200
+const KEYFRAME_STEP_MS = 4000
+const FORWARD_STEP_MS = 2000
+const BATCH = 48
+const BATCH_LIMIT_MS = 20000
+const SYSTEM_LIBRARY = "/usr/lib/libSystem.B.dylib"
+const GLOBAL_BLOCK = 0x10000000
+const READ_LIMIT_MS = 120000
+const FRAME_BYTES = WIDE * HIGH * 3
+const INPUT = ["-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,webm", "-i"]
+const LASTS = regex.compile("Duration: (\\d+:\\d+:\\d+\\.\\d+)", "")
+const PICTURES = regex.compile("Stream #[^\\n]*: Video:(?![^\\n]*\\(attached pic\\))", "")
+const SOUND = regex.compile("Stream #[^\\n]*: Audio:", "")
+
+type Look = { at: int, cells: int[] }
+
+type Taken = { image: int, at: int }
+
+type Frame = { at: int, media: string, data: string }
+
+type Shown = { lasts: int, sound: bool, frames: Frame[] }
+
+type MacFilm = { lasts: int, sound: bool, looking: int, showing: int, context: int, imageAt: int }
+
+type Reader = { lasts: int, sound: bool, alike: int, looks: (from: int, to: int, step: int) => Look[] uses files, shell, picture: (at: int) => string | null uses files, shell }
+
+function cellsOf(pixels: string, from: int, stride: int): int[] {
+  let cells: int[] = []
+  for (let row = 0; row < HIGH; row += CELL) {
+    for (let column = 0; column < WIDE; column += CELL) {
+      for (let colour = 0; colour < 3; colour += 1) {
+        let sum = 0
+        for (let y = row; y < row + CELL; y += 1) {
+          for (let x = column; x < column + CELL; x += 1) {
+            sum += pixels.charCodeAt(from + (y * WIDE + x) * stride + colour)
+          }
+        }
+        cells.push(sum / (CELL * CELL))
+      }
+    }
+  }
+  return cells
+}
+
+function apart(a: Look, b: Look): int {
+  let first = 0
+  let second = 0
+  let third = 0
+  for (let i = 0; i < a.cells.length; i += 1) {
+    const by = Math.abs(a.cells[i] - b.cells[i])
+    if (by > first) {
+      third = second
+      second = first
+      first = by
+    } else if (by > second) {
+      third = second
+      second = by
+    } else if (by > third) {
+      third = by
+    }
+  }
+  return (first + second + third) / 3
+}
+
+function changes(looks: Look[], alike: int): int[] {
+  let picked: int[] = looks.length == 0 ? [] : [0]
+  let news = looks.map(look => apart(look, looks[0]))
+  while (picked.length > 0 && picked.length < MOST_FRAMES) {
+    let most = 0
+    for (let i = 1; i < news.length; i += 1) {
+      most = news[i] > news[most] ? i : most
+    }
+    if (news[most] < alike) {
+      break
+    }
+    let at = most
+    while (news[at - 1] >= alike && apart(looks[at - 1], looks[most]) < alike) {
+      at -= 1
+    }
+    picked.push(at)
+    news = news.map((far, i) => min(far, apart(looks[i], looks[most])))
+  }
+  picked.sort()
+  return picked
+}
+
+function began(reader: Reader, before: Look, look: Look): int uses files, shell {
+  let from = before.at
+  let at = look.at
+  while (at - from > LOOK_STEP_MS) {
+    const middle = (from + at) / 2
+    const seen = reader.looks(middle, middle, 0)
+    if (seen.length > 0 && apart(seen[0], look) < reader.alike) {
+      at = middle
+    } else {
+      from = middle
+    }
+  }
+  return at
+}
+
+function timesOf(reader: Reader, from: int, to: int): int[] uses files, shell {
+  const step = max(LOOK_STEP_MS, (to - from) / MOST_LOOKS)
+  const looks = reader.looks(from, to, step)
+  return changes(looks, reader.alike).map(i => i == 0 ? looks[0].at : began(reader, looks[i - 1], looks[i]))
+}
+
+function framed(reader: Reader, from: int, to: int, model: string): Shown uses files, shell {
+  let frames: Frame[] = []
+  if (from < reader.lasts) {
+    const last = to < 0 ? reader.lasts : min(to, reader.lasts)
+    for (const at of last == from ? [from] : timesOf(reader, from, last)) {
+      const picture = reader.picture(at)
+      if (picture == null) {
+        continue
+      }
+      const fit = pictureFit.forModel(picture, { model: model == "" ? null : model, imagesInRequest: 0, role: "tool-result" }) catch {
+        continue
+      }
+      frames.push({ at, media: `image/${fit.mediaType}`, data: wirebase64.encodeText(fit.buffer) })
+    }
+  }
+  return { lasts: reader.lasts, sound: reader.sound, frames }
+}
+
+function shown(path: string, from: int, to: int, model: string): Shown | null uses files, shell {
+  const own = macReader(path) ?? windowsReader(path)
+  const film = own == null ? null : framed(own, from, to, model)
+  if (film != null && (film.frames.length > 0 || from >= film.lasts)) {
+    return film
+  }
+  const other = commandReader(path)
+  return other == null ? film : framed(other, from, to, model)
+}
+
+door function timeAt(ms: int): int uses shell {
+  const time = system.memory(24)
+  system.setWord(time, 8, ms)
+  system.setWord(time + 8, 4, 1000)
+  system.setWord(time + 12, 4, 1)
+  system.setWord(time + 16, 8, 0)
+  return time
+}
+
+door function millisecondsAt(time: int): int uses shell {
+  const scale = system.word(time + 8, 4)
+  return scale == 0 || (system.word(time + 12, 4) & 1) == 0 ? -1 : system.word(time, 8) * 1000 / scale
+}
+
+door function sent(receiver: int, name: string, args: int[]): int uses shell fails system.Missing {
+  return system.call(macDesktop.objc("objc_msgSend"), `pp${"p".repeat(args.length)}>p`, [receiver, macDesktop.selector(name), ...args])
+}
+
+door function sentText(receiver: int, name: string, args: int[], text: string): int uses shell fails system.Missing {
+  const held = macDesktop.cfString(text)
+  const answer = held == 0 ? 0 : sent(receiver, name, [...args, held])
+  macDesktop.release(held)
+  return answer
+}
+
+door function boxedTime(ms: int): int uses shell fails system.Missing {
+  const time = timeAt(ms)
+  const kind = macDesktop.cString("{?=qiIq}")
+  const value = sent(macDesktop.classNamed("NSValue"), "valueWithBytes:objCType:", [time, kind])
+  system.release(kind)
+  system.release(time)
+  return value
+}
+
+door function within(generator: int, ms: int) uses shell fails system.Missing {
+  const value = boxedTime(ms)
+  sentText(generator, "setValue:forKey:", [value], "requestedTimeToleranceBefore")
+  sentText(generator, "setValue:forKey:", [value], "requestedTimeToleranceAfter")
+}
+
+door function imageAt(generator: int, ms: int): Taken uses shell fails system.Missing {
+  const pool = macDesktop.poolPush()
+  const place = system.memory(48)
+  const time = timeAt(ms)
+  try {
+    const name = macDesktop.selector("copyCGImageAtTime:actualTime:error:")
+    const call = sent(macDesktop.classNamed("NSInvocation"), "invocationWithMethodSignature:", [sent(generator, "methodSignatureForSelector:", [name])])
+    system.setWord(place, 8, place + 24)
+    system.setWord(place + 8, 8, 0)
+    system.setWord(place + 16, 8, 0)
+    system.setWord(place + 32, 8, 0)
+    sent(call, "setTarget:", [generator])
+    sent(call, "setSelector:", [name])
+    sent(call, "setArgument:atIndex:", [time, 2])
+    sent(call, "setArgument:atIndex:", [place, 3])
+    sent(call, "setArgument:atIndex:", [place + 8, 4])
+    sent(call, "invoke", [])
+    sent(call, "getReturnValue:", [place + 16])
+    return { image: system.word(place + 16, 8), at: millisecondsAt(place + 24) }
+  } finally {
+    system.release(time)
+    system.release(place)
+    macDesktop.poolPop(pool)
+  }
+}
+
+door function generatorOf(asset: int, side: int): int uses shell fails system.Missing {
+  const generator = sent(macDesktop.classNamed("AVAssetImageGenerator"), "assetImageGeneratorWithAsset:", [asset])
+  sent(generator, "setAppliesPreferredTrackTransform:", [1])
+  system.call(macDesktop.objc("objc_msgSend"), "pp2>v", [generator, macDesktop.selector("setMaximumSize:")], [side * 1.0, side * 1.0])
+  within(generator, 0)
+  return generator
+}
+
+door function lookOf(context: int, image: int, at: int): Look uses shell fails system.Missing {
+  system.call(macDesktop.cg("CGContextDrawImage"), "p4p>v", [context, image], [0.0, 0.0, WIDE * 1.0, HIGH * 1.0])
+  macDesktop.release(image)
+  return { at, cells: cellsOf(system.read(system.call(macDesktop.cg("CGBitmapContextGetData"), "p>p", [context]), WIDE * HIGH * 4), 0, 4) }
+}
+
+door function batch(film: MacFilm, times: int[]): Look[] uses shell fails system.Missing {
+  const asked = sent(macDesktop.classNamed("NSMutableArray"), "array", [])
+  for (const ms of times) {
+    sent(asked, "addObject:", [boxedTime(ms)])
+  }
+  const box = system.mailbox(0, film.imageAt, macDesktop.cg("CGImageRetain"))
+  const block = system.memory(48)
+  system.setWord(block, 8, macDesktop.symbol(SYSTEM_LIBRARY, "_NSConcreteGlobalBlock"))
+  system.setWord(block + 8, 4, GLOBAL_BLOCK)
+  system.setWord(block + 16, 8, box)
+  system.setWord(block + 24, 8, block + 32)
+  system.setWord(block + 40, 8, 32)
+  sent(film.looking, "generateCGImagesAsynchronouslyForTimes:completionHandler:", [asked, block])
+  let seen: Look[] = []
+  for (const ms of times) {
+    const letter = system.letter(box, BATCH_LIMIT_MS)
+    if (letter == null) {
+      sent(film.looking, "cancelAllCGImageGeneration", [])
+      break
+    }
+    if (letter.kept != 0) {
+      seen.push(lookOf(film.context, letter.kept, ms))
+    }
+  }
+  system.closeMailbox(box)
+  return seen
+}
+
+door function pictureAt(generator: int, ms: int): string | null uses shell fails system.Missing {
+  let image = imageAt(generator, ms).image
+  if (image == 0) {
+    within(generator, LOOK_STEP_MS)
+    image = imageAt(generator, ms).image
+    within(generator, 0)
+  }
+  if (image == 0) {
+    return null
+  }
+  const picture = nativeImage.pictureData(image, true)
+  macDesktop.release(image)
+  return picture
+}
+
+door function tracks(asset: int, kind: string): int uses shell fails system.Missing {
+  const found = sentText(asset, "tracksWithMediaType:", [], kind)
+  return found == 0 ? 0 : sent(found, "count", [])
+}
+
+door function macFilm(path: string): MacFilm | null uses files, shell fails system.Missing {
+  windowNative.load(AV_FOUNDATION)
+  macDesktop.poolPush()
+  const asset = sent(macDesktop.classNamed("AVURLAsset"), "URLAssetWithURL:options:", [sentText(macDesktop.classNamed("NSURL"), "fileURLWithPath:", [], path), 0])
+  const pictures = asset == 0 ? 0 : tracks(asset, "vide")
+  const time = timeAt(0)
+  if (pictures > 0) {
+    sent(sentText(asset, "valueForKey:", [], "duration"), "getValue:", [time])
+  }
+  const lasts = millisecondsAt(time)
+  system.release(time)
+  if (lasts <= 0) {
+    return null
+  }
+  const looking = generatorOf(asset, WIDE * 2)
+  const showing = generatorOf(asset, SIDE_PX)
+  const space = system.call(macDesktop.cg("CGColorSpaceCreateDeviceRGB"), ">p", [])
+  const context = system.call(macDesktop.cg("CGBitmapContextCreate"), "ppppppp>p", [0, WIDE, HIGH, 8, WIDE * 4, space, 5])
+  macDesktop.release(space)
+  return { lasts, sound: tracks(asset, "soun") > 0, looking, showing, context, imageAt: files.target().includes("x86") ? 1 : 2 }
+}
+
+door function macLooks(film: MacFilm, from: int, to: int, step: int): Look[] uses shell fails system.Missing {
+  let times: int[] = []
+  for (let at = from; at <= to; at += max(1, step)) {
+    times.push(at)
+  }
+  let seen: Look[] = []
+  within(film.looking, 0)
+  for (let i = 0; step > 0 && step < FORWARD_STEP_MS && i < times.length; i += BATCH) {
+    seen.push(...batch(film, times.slice(i, i + BATCH)))
+  }
+  if (seen.length > 0) {
+    return seen
+  }
+  for (const at of times) {
+    if (at == from + step) {
+      within(film.looking, step / 2)
+    }
+    const taken = imageAt(film.looking, at)
+    if (taken.image == 0) {
+      continue
+    }
+    seen.push(lookOf(film.context, taken.image, taken.at))
+  }
+  return seen
+}
+
+function macReader(path: string): Reader | null uses files, shell {
+  if (files.system() != "macos") {
+    return null
+  }
+  const film = macFilm(path) catch {
+    return null
+  }
+  if (film == null) {
+    return null
+  }
+  return {
+    lasts: film.lasts,
+    sound: film.sound,
+    alike: MAC_ALIKE,
+    looks: (from, to, step) => {
+      return macLooks(film, from, to, step) catch { return [] }
+    },
+    picture: at => {
+      return pictureAt(film.showing, at) catch { return null }
+    }
+  }
+}
+
+function windowsReader(path: string): Reader | null uses shell {
+  if (files.system() != "windows") {
+    return null
+  }
+  const film = filmWindows.opened(path) catch {
+    return null
+  }
+  if (film == null) {
+    return null
+  }
+  return {
+    lasts: film.lasts,
+    sound: film.sound,
+    alike: ALIKE,
+    looks: (from, to, step) => filmWindows.looks(film, from, to, step),
+    picture: at => {
+      return filmWindows.picture(film, at) catch { return null }
+    }
+  }
+}
+
+function seconds(ms: int): string {
+  return `${ms / 1000}.${String(ms % 1000).padStart(3, "0")}`
+}
+
+function command(args: string[]): shell.Output | null uses files, shell {
+  return ffmpeg.runFfmpeg(["-nostdin", "-hide_banner", ...args], COMMAND_LIMIT_MS) catch { return null }
+}
+
+function commandReader(path: string): Reader | null uses files, shell {
+  const told = command([...INPUT, path])?.stderr ?? ""
+  const lasting = regex.find(LASTS, told, 0)
+  if (lasting == null || !regex.test(PICTURES, told)) {
+    return null
+  }
+  return {
+    lasts: filmMoment.milliseconds(regex.group(lasting, told, 1) ?? ""),
+    sound: regex.test(SOUND, told),
+    alike: ALIKE,
+    looks: (from, to, step) => {
+      const whole = step == 0 ? ["-frames:v", "1"] : ["-t", seconds(to - from)]
+      const rate = step == 0 ? "" : `fps=1000/${step},`
+      const keyed = step >= KEYFRAME_STEP_MS ? ["-skip_frame", "nokey"] : []
+      const pixels = command(["-loglevel", "error", ...keyed, "-ss", seconds(from), ...INPUT, path, "-map", "0:V:0", ...whole, "-vf", `${rate}scale=${WIDE}:${HIGH}:flags=area`, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])?.stdout ?? ""
+      let seen: Look[] = []
+      for (let i = 0; (i + 1) * FRAME_BYTES <= pixels.length; i += 1) {
+        seen.push({ at: from + i * step, cells: cellsOf(pixels, i * FRAME_BYTES, 3) })
+      }
+      return seen
+    },
+    picture: at => {
+      const side = `scale=w='min(${SIDE_PX},iw)':h='min(${SIDE_PX},ih)':force_original_aspect_ratio=decrease`
+      const picture = command(["-loglevel", "error", "-ss", seconds(at), ...INPUT, path, "-map", "0:V:0", "-frames:v", "1", "-vf", side, "-q:v", "3", "-c:v", "mjpeg", "-f", "image2pipe", "-"])?.stdout ?? ""
+      return picture == "" ? null : picture
+    }
+  }
+}
+
+function read(path: string, moment: filmMoment.Moment | null, model: string, cancelled: () => bool): Shown | null uses files, shell, clock {
+  const from = moment?.from ?? 0
+  const to = moment == null ? filmMoment.END : moment.to ?? from
+  const child = shell.start([shell.program(), FLAG, path, `${from}`, `${to}`, model], { env: shell.environ() }) catch {
+    return null
+  }
+  const until = clock.awake() + READ_LIMIT_MS
+  let told = ""
+  let code = -1
+  while (code == -1) {
+    if (cancelled() || clock.awake() > until) {
+      shell.stop(child)
+      return null
+    }
+    const seen = shell.read(child, READ_SLICE_MS) catch {
+      shell.TimedOut => continue
+      shell.Closed => return null
+    }
+    told += seen.stdout
+    code = seen.code
+  }
+  const film = json.parse<Shown>(told) catch {
+    return null
+  }
+  return code == 0 ? film : null
+}
+
+function mainOfWorker(args: string[]): int uses files, shell, screen {
+  const from = int(args.at(1) ?? "")
+  const to = int(args.at(2) ?? "")
+  const film = args.length != 4 || from == null || to == null ? null : shown(args[0], from, to, args[3])
+  if (film == null) {
+    return 1
+  }
+  screen.write(json.stringify(film))
+  return 0
+}

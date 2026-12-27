@@ -17,36 +17,37 @@ function extensionOf(path: string): string {
   return dot <= slash + 1 ? "" : path.slice(dot + 1).toLowerCase()
 }
 
-function extractDocumentText(path: string): string uses files, shell, random, clock, network fails DocumentRefusal {
+function extractDocumentText(file: judgedFile.File): string uses files, shell, random, clock, network fails DocumentRefusal {
   let reader = rpcChild.closed("line")
   try {
-    return extractWithReader(reader, path)
+    return extractWithReader(reader, file)
   } finally {
     rpcChild.close(reader)
   }
 }
 
-function extractWithReader(mut reader: rpcChild.Channel, path: string, seat?: string): string uses files, shell, random, clock, network fails DocumentRefusal {
+function extractWithReader(mut reader: rpcChild.Channel, file: judgedFile.File, seat?: string): string uses files, shell, random, clock, network fails DocumentRefusal {
+  const path = file.path
   const ext = extensionOf(path)
   if (ext == "pdf") {
     let document: pdfText.PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }
     try {
-      document = pdfText.extractPdfText(path, mediaLimits.PDF_MAX_EXTRACT_SIZE, seat)
+      document = pdfText.extractPdfText(file, mediaLimits.PDF_MAX_EXTRACT_SIZE, seat)
     } catch (e: pdfText.PdfTextRefusal) {
       fail DocumentRefusal { message: e.message, modelMessage: e.modelMessage }
     }
     let pages = document.pages
-    let bytes = ""
+    const scanned = pages.filter(page => !page.hasTextLayer).map(page => page.pageNumber)
+    const bytes = scanned.length == 0 ? "" : judgedFile.whole(file).text catch {
+      fail DocumentRefusal { message: prompts.lspNoSuchFile("open", path) }
+    }
+    const recognised = ocr.recognisePdfPages(file, bytes, scanned, true)
     for (let i = 0; i < pages.length; i += 1) {
-      if (pages[i].hasTextLayer) {
+      const at = scanned.indexOf(pages[i].pageNumber)
+      if (at < 0) {
         continue
       }
-      if (bytes == "") {
-        bytes = files.read(path) catch {
-          fail DocumentRefusal { message: prompts.lspNoSuchFile("open", path) }
-        }
-      }
-      const read = ocr.recognisePdfPage(path, bytes, pages[i].pageNumber)
+      const read = recognised[at]
       if (!read.ok) {
         fail DocumentRefusal { message: readResultText.pdfPageUnreadable(path, pages[i].pageNumber, pages[i].hasImages, read.message), modelMessage: readResultText.pdfPageUnreadable(path, pages[i].pageNumber, pages[i].hasImages, read.modelMessage ?? read.message, true) }
       }
@@ -54,20 +55,17 @@ function extractWithReader(mut reader: rpcChild.Channel, path: string, seat?: st
     }
     return pdfText.renderPdfText({ ...document, pages }, 1, document.pageCount)
   }
-  const info = files.stat(path) catch {
+  if (file.stat.kind != "file") {
     fail DocumentRefusal { message: prompts.documentNotRegular(path) }
   }
-  if (info.kind != "file") {
-    fail DocumentRefusal { message: prompts.documentNotRegular(path) }
-  }
-  if (info.size > sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES) {
+  if (file.stat.size > sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES) {
     fail DocumentRefusal { message: readResultText.documentOverContainerLimit(path), modelMessage: readResultText.documentOverContainerLimit(path, true) }
   }
-  const bytes = files.read(path) catch {
+  const bytes = judgedFile.whole(file).text catch {
     fail DocumentRefusal { message: prompts.documentNotRegular(path) }
   }
   const dir = toolResultStorage.getToolResultsDir()
-  const cached = dir == null ? "" : paths.join(filesPath.style(), dir, `document-text-v4-${hash.sha256Hex(`${bytes}${ext}`)}.txt`)
+  const cached = dir == null ? "" : paths.join(filesPath.style(), dir, `document-text-v6-${hash.sha256Hex(`${bytes}${ext}`)}.txt`)
   if (cached != "") {
     try {
       return files.read(cached)
@@ -82,7 +80,7 @@ function extractWithReader(mut reader: rpcChild.Channel, path: string, seat?: st
   }
   if (cached != "") {
     toolResultStorage.ensureToolResultsDir()
-    const stage = `${cached}.${oauthLifecycle.uuid(random.bytes(16))}`
+    const stage = `${cached}.${uuid.formatted(random.bytes(16))}`
     files.write(stage, text) catch {
       return text
     }

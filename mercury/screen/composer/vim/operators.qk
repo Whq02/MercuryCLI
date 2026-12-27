@@ -1,6 +1,6 @@
 const INDENT_UNIT = "  "
 
-type OperatorContext = { text: string, offset: int, columns: int, mode: vimState.VimMode, inserted: string, persistent: vimState.PersistentState, replaying: bool, undo: bool, help: bool }
+type OperatorContext = { text: string, offset: int, columns: int, mode: vimState.VimMode, persistent: vimState.PersistentState, replaying: bool, undo: bool }
 
 function cursorOf(ctx: OperatorContext): textCursor.Cursor {
   return textCursor.fromText(ctx.text, ctx.columns, ctx.offset)
@@ -8,7 +8,6 @@ function cursorOf(ctx: OperatorContext): textCursor.Cursor {
 
 function enterInsert(mut ctx: OperatorContext, offset: int) {
   ctx.offset = offset
-  ctx.inserted = ""
   ctx.mode = "INSERT"
 }
 
@@ -56,12 +55,8 @@ function applyOperator(op: string, start: int, end: int, linewise: bool, mut ctx
   }
 }
 
-function countNewlines(text: string): int {
-  return text.split("\n").length - 1
-}
-
 function logicalLineIndex(ctx: OperatorContext): int {
-  return countNewlines(ctx.text.slice(0, ctx.offset))
+  return cutOutput.countNewlines(ctx.text.slice(0, ctx.offset))
 }
 
 function offsetOfLine(lines: string[], idx: int): int {
@@ -113,7 +108,7 @@ function executeOperatorMotion(op: string, motion: string, count: int, mut ctx: 
     }
     const wordEnd = motion == "w" ? textCursor.endOfVimWord(c) : textCursor.endOfWORD(c)
     start = cursor.offset
-    end = textCursor.nextOffset(cursor.text, wordEnd.offset)
+    end = grapheme.next(cursor.text, wordEnd.offset)
     if (end <= start) {
       return
     }
@@ -140,7 +135,7 @@ function executeOperatorMotion(op: string, motion: string, count: int, mut ctx: 
         }
       }
     } else if (motions.isInclusiveMotion(motion) && target.offset > cursor.offset) {
-      end = textCursor.nextOffset(cursor.text, target.offset)
+      end = grapheme.next(cursor.text, target.offset)
     } else if (motion == "w" || motion == "W") {
       const lastStart = motions.resolveMotion(motion, cursor, count - 1).offset
       const lineEnd = ctx.text.indexOf("\n", lastStart)
@@ -165,7 +160,7 @@ function executeOperatorFind(op: string, findType: string, char: string, count: 
   let end = 0
   if (findType == "f" || findType == "t") {
     start = cursor.offset
-    end = textCursor.nextOffset(cursor.text, target)
+    end = grapheme.next(cursor.text, target)
   } else {
     start = target
     end = cursor.offset
@@ -219,7 +214,7 @@ function executeX(count: int, mut ctx: OperatorContext) {
   }
   let end = start
   for (let i = 0; i < count && end < limit; i += 1) {
-    const next = textCursor.nextOffset(ctx.text, end)
+    const next = grapheme.next(ctx.text, end)
     if (next <= end || next > limit) {
       break
     }
@@ -246,7 +241,7 @@ function executeReplace(char: string, count: int, mut ctx: OperatorContext) {
   let end = start
   let replaced = 0
   while (replaced < count && end < limit) {
-    const next = textCursor.nextOffset(ctx.text, end)
+    const next = grapheme.next(ctx.text, end)
     if (next <= end || next > limit) {
       break
     }
@@ -280,7 +275,7 @@ function executeToggleCase(count: int, mut ctx: OperatorContext) {
   let end = start
   let out = ""
   for (let i = 0; i < count && end < limit; i += 1) {
-    const next = textCursor.nextOffset(ctx.text, end)
+    const next = grapheme.next(ctx.text, end)
     if (next <= end || next > limit) {
       break
     }
@@ -344,7 +339,7 @@ function executePaste(after: bool, count: int, mut ctx: OperatorContext) {
     inserted += reg
   }
   const atLineEnd = ctx.offset >= ctx.text.length || ctx.text[ctx.offset] == "\n"
-  const insertPos = after && !atLineEnd ? textCursor.nextOffset(ctx.text, ctx.offset) : ctx.offset
+  const insertPos = after && !atLineEnd ? grapheme.next(ctx.text, ctx.offset) : ctx.offset
   ctx.text = ctx.text.slice(0, insertPos) + inserted + ctx.text.slice(insertPos)
   ctx.offset = insertPos + lastGraphemeStart(inserted)
 }
@@ -395,7 +390,7 @@ function executeOperatorG(op: string, count: int, mut ctx: OperatorContext) {
     return
   }
   const curLine = logicalLineIndex(ctx)
-  const targetLine = countNewlines(ctx.text.slice(0, target.offset))
+  const targetLine = cutOutput.countNewlines(ctx.text.slice(0, target.offset))
   applyLineRange(op, ctx.text.split("\n"), min(curLine, targetLine), max(curLine, targetLine), ctx)
   recordChange(ctx, operatorChange(op, "G", count))
 }
@@ -407,7 +402,7 @@ function executeOperatorGg(op: string, count: int, mut ctx: OperatorContext) {
     return
   }
   const curLine = logicalLineIndex(ctx)
-  const targetLine = countNewlines(ctx.text.slice(0, target.offset))
+  const targetLine = cutOutput.countNewlines(ctx.text.slice(0, target.offset))
   applyLineRange(op, ctx.text.split("\n"), min(curLine, targetLine), max(curLine, targetLine), ctx)
   recordChange(ctx, operatorChange(op, "gg", count))
 }

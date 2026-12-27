@@ -5,16 +5,15 @@ const SEEN_LINES_HELD_ROWS = 4096
 const SEEN_LINES_HELD_USES = 1024
 const SEEN_LINES_OWNER_CAP = 32
 const LANE_WRITES_CAP = 32
-const NUMBERED_LINE = regex.compile("^([0-9]+)(?:#[0-9a-f]+)?\t", "")
 const TRUNCATED_TAIL = regex.compile("… \\[truncated [0-9]+ characters\\]$", "")
 
 type SeenRange = { start: int, end: int }
 
 type ColumnCut = { line: int, visibleChars: int }
 
-type FileLedger = { generation: string, cuts: ColumnCut[], ranges: SeenRange[] }
+type FileLedger = { generation: string, cuts: ColumnCut[], ranges: SeenRange[], numbered: SeenRange[] }
 
-type ShownLine = { row: int, line: int, visibleChars?: int }
+type ShownLine = { row: int, line: int, visibleChars?: int, numbered?: bool }
 
 type ShownRows = { path: string, generation: string, rows: string[], lines: ShownLine[] }
 
@@ -24,7 +23,7 @@ type LedgerState = { files: Map<string, FileLedger>, handed: Map<string, HandedR
 
 type Seen = { generation: string, ranges: SeenRange[] }
 
-type SeenLinesVerdict = { ok: bool, unseen: SeenRange[], hint: string }
+type SeenLinesVerdict = { ok: bool, unseen: SeenRange[] }
 
 type ShownUse = { toolUseId?: string, calledByProgram?: bool }
 
@@ -34,7 +33,7 @@ type Rebuilt = { files: int, lines: int }
 
 type Current = { generation: string, content: string }
 
-type Shown = { path: string, shown: Map<int, string>, written: string | null }
+type Shown = { path: string, shown: Map<int, string>, written: string | null, authored: string[] }
 
 let owners: Map<string, LedgerState> = new Map()
 let laneWrites: Map<string, Map<string, FileLedger>> = new Map()
@@ -64,6 +63,21 @@ door function putLaneWrites(lane: string, files: Map<string, FileLedger>) {
       laneWrites.delete(laneWrites.keys()[0])
     }
   }
+}
+
+door function shelved(owner: string, lane: string) {
+  owners.delete(owner)
+  laneWrites.delete(lane)
+}
+
+function returned(owner: string, lane: string, seen: LedgerState | null, written: Map<string, FileLedger> | null) {
+  if (seen != null && peekState(owner) == null) {
+    putState(owner, seen)
+  }
+  if (written == null || laneWritesOf(lane) != null) {
+    return
+  }
+  putLaneWrites(lane, written)
 }
 
 door function addHeldRow(key: string, shown: ShownRows) {
@@ -176,7 +190,7 @@ function laneOf(owner: string): string uses files, shell, random {
     const id = ownerKey.parseOwnerKey(owner)
     return `${id.workspace}|${id.sessionId}|${id.lane}`
   } catch (e: ownerKey.NotOwnerKey) {
-    return `${processState.getOriginalCwd()}|${processState.getSessionId()}|${owner == "" ? ownerKey.MAIN_LANE : ownerKey.agentLane(owner)}`
+    return `${filesCwd.getOriginalCwd()}|${processState.getSessionId()}|${owner == "" ? ownerKey.MAIN_LANE : ownerKey.agentLane(owner)}`
   }
 }
 
@@ -189,15 +203,11 @@ function recordLaneWrite(owner: string, path: string, generation: string, ranges
   const entry = written.get(path)
   const kept = entry != null && entry.generation == generation ? entry.ranges : []
   written.delete(path)
-  written.set(path, { generation, cuts: [], ranges: coalesce([...kept, ...ranges]).slice(0, SEEN_LINES_RANGE_CAP) })
+  written.set(path, { generation, cuts: [], ranges: coalesce([...kept, ...ranges]).slice(0, SEEN_LINES_RANGE_CAP), numbered: [] })
   while (written.size > SEEN_LINES_FILE_CAP) {
     written.delete(written.keys()[0])
   }
   putLaneWrites(lane, written)
-}
-
-function recordLinesWritten(owner: string, path: string, generation: string, ranges: SeenRange[]) uses files, shell, random {
-  recordLaneWrite(owner, path, generation, ranges)
 }
 
 function laneWrittenRanges(owner: string, path: string, generation: string): SeenRange[] uses files, shell, random {
@@ -222,7 +232,7 @@ function recordSeenLines(owner: string, path: string, generation: string, startL
   if (lineCount <= 0 || startLine < 1) {
     return
   }
-  let entry: FileLedger = { generation, ranges: [], cuts: columnCutsOf(owner, path, generation) }
+  let entry: FileLedger = { generation, ranges: [], cuts: columnCutsOf(owner, path, generation), numbered: [] }
   const known = peekFile(owner, path)
   if (known != null && known.generation == generation) {
     entry = known
@@ -274,7 +284,7 @@ function recordSeenLines(owner: string, path: string, generation: string, startL
       ranges.push(k.range)
     }
   }
-  putFile(owner, path, { generation, cuts: keptCuts, ranges })
+  putFile(owner, path, { generation, cuts: keptCuts, ranges, numbered: entry.numbered })
 }
 
 function withoutCutLines(ranges: SeenRange[], cuts: ColumnCut[]): SeenRange[] {
@@ -312,7 +322,8 @@ function withoutCutLines(ranges: SeenRange[], cuts: ColumnCut[]): SeenRange[] {
 
 function retainColumnCuts(owner: string, path: string, generation: string, cuts: ColumnCut[]) {
   const entry = peekFile(owner, path)
-  putFile(owner, path, { generation, ranges: withoutCutLines(entry != null && entry.generation == generation ? entry.ranges : [], cuts), cuts })
+  const same = entry != null && entry.generation == generation ? entry : null
+  putFile(owner, path, { generation, ranges: withoutCutLines(same?.ranges ?? [], cuts), cuts, numbered: same?.numbered ?? [] })
 }
 
 function bytesTail(generation: string): string | null {
@@ -354,12 +365,35 @@ function heldKey(owner: string, toolUseId: string): string {
 }
 
 function recordShownRows(owner: string, shown: ShownRows, reach: int) {
+  let numbered: SeenRange[] = []
   for (const l of shown.lines) {
     if (l.row < reach) {
       const visible = l.visibleChars
       recordSeenLines(owner, shown.path, shown.generation, l.line, 1, visible == null ? [] : [{ line: l.line, visibleChars: visible }])
+      if (l.numbered == true) {
+        numbered.push({ start: l.line, end: l.line })
+      }
     }
   }
+  const entry = peekFile(owner, shown.path)
+  if (numbered.length == 0 || entry == null) {
+    return
+  }
+  putFile(owner, shown.path, { ...entry, numbered: coalesce([...entry.numbered, ...numbered]).slice(0, SEEN_LINES_RANGE_CAP) })
+}
+
+function numberedLinesOf(owner: string, path: string, generation: string | null): SeenRange[] {
+  const entry = peekFile(owner, path)
+  return entry != null && entry.generation == generation ? entry.numbered : []
+}
+
+function linesNotSeen(owner: string, path: string, generation: string | null, total: int): readThrough.LineRange[] uses files, shell, random {
+  const seen = generation == null ? null : seenLinesOf(owner, path, generation)
+  return seen == null || seen.generation != generation ? [] : readThrough.linesOutside([{ start: 1, end: total }], seen.ranges.map(range => ({ start: range.start, end: range.end })))
+}
+
+function numberedBefore(owner: string, path: string, line: int): bool {
+  return peekFile(owner, path)?.numbered.some(range => line >= range.start && line <= range.end) == true
 }
 
 type Display = { lines: string[], starts: Map<string, int[]> }
@@ -582,13 +616,6 @@ function seenLinesOf(owner: string, path: string, generation: string | null): Se
   return { generation: at, ranges: withoutCutLines(coalesce([...own, ...written]), entry != null && entry.generation == at ? entry.cuts : []) }
 }
 
-function lineCountOfText(text: string): int {
-  if (text == "") {
-    return 0
-  }
-  return text.split("\n").length - (text.endsWith("\n") ? 1 : 0)
-}
-
 function generationOfWrittenBytes(path: string, bytes: string): string | null uses files {
   const stats = regularStat(path)
   if (stats == null || stats.size != bytes.length) {
@@ -599,7 +626,7 @@ function generationOfWrittenBytes(path: string, bytes: string): string | null us
 }
 
 function recordWholeFileSeen(owner: string, path: string, generation: string, content: string) uses files, shell, random {
-  const lines = lineCountOfText(content)
+  const lines = cutOutput.lineCountOf(content)
   recordSeenLines(owner, path, generation, 1, lines, [])
   if (lines > 0) {
     recordLaneWrite(owner, path, generation, [{ start: 1, end: lines }])
@@ -615,7 +642,7 @@ function wholeFileSeen(owner: string, path: string, content: string): bool uses 
   if (seen == null || seen.generation != generation) {
     return false
   }
-  const lastLine = lineCountOfText(content)
+  const lastLine = cutOutput.lineCountOf(content)
   if (lastLine <= 0) {
     return false
   }
@@ -627,11 +654,7 @@ function wholeFileSeen(owner: string, path: string, content: string): bool uses 
   return false
 }
 
-function spellRange(r: SeenRange): string {
-  return r.start == r.end ? `${r.start}` : `${r.start}-${r.end}`
-}
-
-function checkSeenLines(owner: string, path: string, generation: string, spans: editHunks.HunkSpan[], displayPath: string | null): SeenLinesVerdict uses files, shell, random {
+function checkSeenLines(owner: string, path: string, generation: string, spans: editHunks.HunkSpan[]): SeenLinesVerdict uses files, shell, random {
   const seen = seenLinesOf(owner, path, generation)
   const ranges = seen != null && seen.generation == generation ? seen.ranges : []
   let unseen: SeenRange[] = []
@@ -657,15 +680,10 @@ function checkSeenLines(owner: string, path: string, generation: string, spans: 
     }
   }
   if (unseen.length == 0) {
-    return { ok: true, unseen: [], hint: "" }
+    return { ok: true, unseen: [] }
   }
   const merged = coalesce(unseen).slice(0, 8)
-  let spelled: string[] = []
-  for (const r of merged) {
-    spelled.push(spellRange(r))
-  }
-  const first = merged[0]
-  return { ok: false, unseen: merged, hint: `lines ${spelled.join(", ")} of ${displayPath ?? path} were never displayed this session — Read(offset: ${first.start}, limit: ${first.end - first.start + 1}) the smallest missing range (and the others if needed), then re-apply` }
+  return { ok: false, unseen: merged }
 }
 
 function insertOf(span: editHunks.HunkSpan): string {
@@ -748,7 +766,7 @@ function shiftSeenLinesAfterApply(owner: string, path: string, fromGeneration: s
     }
     running += repLines - removed
   }
-  putFile(owner, path, { generation: newGeneration, cuts: [], ranges: coalesce([...newRanges, ...authored]).slice(0, SEEN_LINES_RANGE_CAP) })
+  putFile(owner, path, { generation: newGeneration, cuts: [], ranges: coalesce([...newRanges, ...authored]).slice(0, SEEN_LINES_RANGE_CAP), numbered: [] })
   recordLaneWrite(owner, path, newGeneration, authored)
 }
 
@@ -759,7 +777,7 @@ function moveSeenLines(owner: string, fromPath: string, toPath: string, newGener
     const writtenEntry = written.get(fromPath)
     if (writtenEntry != null) {
       written.delete(fromPath)
-      written.set(toPath, { generation: newGeneration, cuts: [], ranges: writtenEntry.ranges })
+      written.set(toPath, { generation: newGeneration, cuts: [], ranges: writtenEntry.ranges, numbered: [] })
       putLaneWrites(lane, written)
     }
   }
@@ -772,7 +790,7 @@ function moveSeenLines(owner: string, fromPath: string, toPath: string, newGener
     return
   }
   state.files.delete(fromPath)
-  state.files.set(toPath, { generation: newGeneration, ranges: entry.ranges, cuts: entry.cuts })
+  state.files.set(toPath, { generation: newGeneration, ranges: entry.ranges, cuts: entry.cuts, numbered: entry.numbered })
   putState(owner, state)
 }
 
@@ -789,22 +807,6 @@ function dropSeenLines(owner: string, path: string) uses files, shell, random {
   }
   written.delete(path)
   putLaneWrites(lane, written)
-}
-
-function shownLinesOf(text: string): Map<int, string> {
-  let shown: Map<int, string> = new Map()
-  for (const line of text.split("\n")) {
-    const found = regex.find(NUMBERED_LINE, line, 0)
-    if (found == null) {
-      continue
-    }
-    const number = int(line.slice(found.groups[2], found.groups[3]))
-    if (number == null) {
-      continue
-    }
-    shown.set(number, line.slice(found.end))
-  }
-  return shown
 }
 
 function inputPath(text: string): string | null {
@@ -840,8 +842,35 @@ function writtenContent(text: string): string | null {
   }
 }
 
+function authoredTexts(input: json.Value): string[] {
+  let texts: string[] = []
+  for (const name of ["new_string", "append"]) {
+    texts.push(wirecore.text(input, name))
+  }
+  for (const hunk of wirecore.list(input, "hunks")) {
+    texts.push(wirecore.text(hunk, "replace"))
+  }
+  return texts.filter(text => text.trim() != "")
+}
+
+function authoredLines(content: string, texts: string[]): Map<int, string> {
+  const lines = content.split("\n")
+  let out: Map<int, string> = new Map()
+  for (const text of texts) {
+    const at = content.indexOf(text)
+    if (at < 0 || content.indexOf(text, at + 1) >= 0) {
+      continue
+    }
+    const first = filesFile.newlines(content, 0, at)
+    for (let i = 0; i < text.split("\n").length - (text.endsWith("\n") ? 1 : 0); i += 1) {
+      out.set(first + i + 1, lines[first + i])
+    }
+  }
+  return out
+}
+
 function rebuildSeenLinesFromTranscript(owner: string, turns: dialog.Turn[], excludedResultIds: string[]): Rebuilt uses files, shell, random {
-  let pathOfUse: Map<string, { path: string, tool: string, content: string | null }> = new Map()
+  let pathOfUse: Map<string, { path: string, tool: string, content: string | null, authored: string[] }> = new Map()
   let results: Shown[] = []
   for (const turn of turns) {
     if (turn.role != "assistant" && turn.role != "user") {
@@ -853,7 +882,7 @@ function rebuildSeenLinesFromTranscript(owner: string, turns: dialog.Turn[], exc
         if (path == null) {
           continue
         }
-        pathOfUse.set(part.id, { path, tool: part.name, content: part.name == "Write" ? writtenContent(part.text) : null })
+        pathOfUse.set(part.id, { path, tool: part.name, content: part.name == "Write" ? writtenContent(part.text) : null, authored: part.name == "Edit" ? authoredTexts(wirecore.parse(part.text)) : [] })
         continue
       }
       if (part.kind != "result" || part.failed || excludedResultIds.includes(part.id)) {
@@ -865,10 +894,10 @@ function rebuildSeenLinesFromTranscript(owner: string, turns: dialog.Turn[], exc
       }
       const written = use.content
       if (use.tool == "Write" && written != null) {
-        results.push({ path: use.path, shown: new Map(), written })
+        results.push({ path: use.path, shown: new Map(), written, authored: [] })
         continue
       }
-      results.push({ path: use.path, shown: shownLinesOf(part.text), written: null })
+      results.push({ path: use.path, shown: readRows.read(dialog.said(part.text, part.modelText)).lines, written: null, authored: use.authored })
     }
   }
   let current: Map<string, Current | null> = new Map()
@@ -894,7 +923,11 @@ function rebuildSeenLinesFromTranscript(owner: string, turns: dialog.Turn[], exc
       continue
     }
     const fileLines = state.content.split("\n")
-    for (const [line, body] of result.shown) {
+    let known = result.shown
+    for (const [line, body] of authoredLines(state.content, result.authored)) {
+      known.set(line, body)
+    }
+    for (const [line, body] of known) {
       if (line < 1 || line > fileLines.length) {
         continue
       }

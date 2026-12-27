@@ -1,0 +1,59 @@
+function sleeper(w: sessionShapes.World, asked: opsSchema.Input): sessionShapes.Resting | null {
+  const input = downloads.downloadAct(asked)
+  if (opsSchema.TABLESS_OPS.includes(input.op) || input.op == "close" || asked.op == "open" && input.url != null) {
+    return null
+  }
+  return restingTabs.find(w, input.tab ?? sessionShapes.MAIN_TAB)
+}
+
+function judged(input: opsSchema.Input): bool {
+  return opsSchema.ACT_OPS.includes(input.op) && input.op != "open" || opsPermissions.sendsByEmulation(input)
+}
+
+function wake(mut w: sessionShapes.World, asleep: sessionShapes.Resting, op: string): resultText.Pair | null uses files, network, shell, clock, random, secrets {
+  const tab = asleep.tab
+  const input: opsSchema.Input = { ...opsSchema.blank("open"), tab, url: asleep.url == "about:blank" ? null : asleep.url }
+  let done: browserOps.OpDone = { result: webResultText.raw(""), outcome: "failed" }
+  let back: restingTabs.Returned = { whole: false, back: 0, lost: 0 }
+  let halted = false
+  try {
+    done = navigateOps.openOp(w, { input, tab, sessionAtEntry: -1, crashedAtEntry: false }, asleep)
+    const opened = owners.activeSession(w, tab)
+    if (done.outcome == "succeeded" && opened >= 0) {
+      const got = restingTabs.returned(w, opened, asleep.state, asleep.touched)
+      back = { ...got, whole: got.whole && asleep.page != "" }
+      const at = page.where(w, opened)
+      cdp.post(w, at.h, w.holds[at.h].pages[at.p].session, "Page.resetNavigationHistory", "{}")
+    }
+  } catch (e: cdp.Halted) {
+    halted = true
+  } catch (e: failures.Failed) {
+    done.result = e.message
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout) {
+    done.result = webResultText.raw(e.message)
+  }
+  const t = owners.activeSession(w, tab)
+  if (halted || done.outcome != "succeeded" || t < 0) {
+    if (t >= 0) {
+      owners.leaveHold(w, t, false)
+    }
+    return halted ? browserActionText.interrupted(op) : browserActionText.wakeFailed(op, tab, asleep, done.result)
+  }
+  restingTabs.forget(w, tab)
+  const checked = w.checkedActOrigin
+  const bound = checked?.bound
+  if (checked != null && bound != null && bound.page == asleep.page) {
+    w.checkedActOrigin = { ...checked, bound: { ...bound, page: w.tabs[t].target } }
+  }
+  w.tabs[t].woken = webResultText.join([browserActionText.woken(tab, asleep, page.pageWhere(w, t), back), done.result], "")
+  return null
+}
+
+function judge(mut w: sessionShapes.World, asleep: sessionShapes.Resting, op: string) uses files, network, shell, clock, random, secrets {
+  const fault = wake(w, asleep, op)
+  for (let i = 0; i < w.resting.length; i += 1) {
+    if (w.resting[i].tab == asleep.tab) {
+      w.resting[i].fault = fault
+    }
+  }
+}

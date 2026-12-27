@@ -1,0 +1,57 @@
+const HEAD = "Paused, because this version cannot run its command: "
+
+type Carried = { watch: string, paused?: bool, note?: string }
+
+function commandOf(schedule: saturn.SaturnScheduleV1): string | null {
+  const action = schedule.action
+  return action.kind == "fire" ? action.watch : null
+}
+
+function carriedBy(schedule: saturn.SaturnScheduleV1): Carried | null {
+  const note = schedule.note ?? ""
+  if (!note.startsWith(HEAD)) {
+    return null
+  }
+  return json.parse<Carried>(note.slice(HEAD.length)) catch {
+    return null
+  }
+}
+
+function laid(rec: concourseRecord.ConcourseWorkerRecordV1): concourseRecord.ConcourseWorkerRecordV1 {
+  const standing = rec.schedules ?? []
+  if (!standing.some(schedule => commandOf(schedule) != null)) {
+    return rec
+  }
+  let schedules: saturn.SaturnScheduleV1[] = []
+  for (const schedule of standing) {
+    const action = schedule.action
+    const watch = commandOf(schedule)
+    if (action.kind != "fire" || watch == null) {
+      schedules.push(schedule)
+      continue
+    }
+    const carried: Carried = { watch, paused: schedule.paused, note: schedule.note }
+    schedules.push({ ...schedule, action: { ...action, watch: null }, paused: true, note: `${HEAD}${json.stringify(carried)}` })
+  }
+  return { ...rec, schedules }
+}
+
+function taken(rec: concourseRecord.ConcourseWorkerRecordV1): concourseRecord.ConcourseWorkerRecordV1 {
+  let commands: Map<string, string> = new Map()
+  let schedules: saturn.SaturnScheduleV1[] = []
+  for (const schedule of rec.schedules ?? []) {
+    const action = schedule.action
+    const carried = carriedBy(schedule)
+    if (action.kind != "fire" || carried == null) {
+      schedules.push(schedule)
+      continue
+    }
+    commands.set(schedule.id, carried.watch)
+    schedules.push({ ...schedule, action: { ...action, watch: carried.watch }, paused: schedule.paused == true ? carried.paused : null, note: carried.note })
+  }
+  if (commands.size == 0) {
+    return rec
+  }
+  const heldFires = (rec.heldFires ?? []).map(held => ({ ...held, envelope: { ...held.envelope, watch: commands.get(held.scheduleId) ?? held.envelope.watch } }))
+  return { ...rec, schedules, heldFires: rec.heldFires == null ? null : heldFires }
+}

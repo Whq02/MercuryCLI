@@ -114,7 +114,7 @@ function enumerateExtraSources(here: string): WorkspaceDiffSource[] uses files, 
       break
     }
     budget -= 1
-    out.push({ type: "lane", label: laneDisplayName(wt.path).slice(0, 14), worktreePath: wt.path })
+    out.push({ type: "lane", label: utf8.slice(laneDisplayName(wt.path), 0, 14), worktreePath: wt.path })
   }
   return out
 }

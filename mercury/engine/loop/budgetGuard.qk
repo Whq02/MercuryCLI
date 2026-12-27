@@ -11,6 +11,7 @@ const MAX_TURNS_CLOSING_TEXT = "The turn budget is spent: no further tool call w
 
 let limits: RunLimits = { maxTurns: null, maxBudgetUsd: null, maxTimeMs: null, deadline: null }
 let reached: Reached | null = null
+let looked: float | null = null
 
 door function arm(maxTurns: int | null, maxBudgetUsd: string | null, maxTimeMs: int | null) {
   limits = { maxTurns, maxBudgetUsd, maxTimeMs, deadline: maxTimeMs == null ? null : clock.awake() + maxTimeMs }
@@ -64,6 +65,29 @@ function timeLimitSentence(maxTimeMs: int): string {
   return `Reached the maximum run time (${deadline.formatLimit(maxTimeMs)})`
 }
 
+function ownCost(key: string): float | null uses files, shell {
+  const value = wirecore.at(wirecore.at(settings.getInitialSettings(), "session"), key)
+  return value == null ? null : value.kind == "int" ? value.int : value.kind == "decimal" ? parseNumber(value.literal) : null
+}
+
+function limited(): bool uses files, shell {
+  return runLimits().maxBudgetUsd != null || ownCost("maxCost") != null
+}
+
+door function crossed(spentUsd: float): string | null uses files, shell {
+  const before = looked
+  const line = ownCost("warnCost")
+  looked = spentUsd
+  if (line == null || before == null || before >= line || spentUsd < line) {
+    return null
+  }
+  return unpricedNoted(`This chat has cost ${spendSpelling.formatCost(spentUsd, 4)}. Your line is ${spendSpelling.formatCost(line, 4)} (session.warnCost in settings.json)`)
+}
+
+function seatHeld(sentence: string): string {
+  return `The cost limit of this chat stops this crewmate before its next request. ${sentence}`
+}
+
 function overdue(now: clock.Awake): Reached | null {
   const run = runLimits()
   const due = run.deadline
@@ -76,28 +100,35 @@ function msToDeadline(now: clock.Awake): int {
   return due == null || due <= now ? clock.NO_DEADLINE : due - now
 }
 
-function spent(spentUsd: float): Closing | null {
+function spent(spentUsd: float): Closing | null uses files, shell {
   const budget = runLimits().maxBudgetUsd
-  if (budget == null || spentUsd < (parseNumber(budget) ?? 0.0)) {
+  const own = budget == null ? ownCost("maxCost") : null
+  const most = budget == null ? own : parseNumber(budget) ?? 0.0
+  if (most == null || spentUsd < most) {
     return null
   }
-  const sentence = budgetLimitSentence(budget)
+  const sentence = budget != null ? budgetLimitSentence(budget) : unpricedNoted(`This chat has cost ${spendSpelling.formatCost(spentUsd, 4)}. Your limit is ${spendSpelling.formatCost(most, 4)}; to go on, raise session.maxCost in settings.json`)
   return { status: "budget_limit", sentence, cut: sentence }
 }
 
-function unpaid(spentUsd: float, leastUsd: float | null): Closing | null {
+function unpaid(spentUsd: float, leastUsd: float | null): Closing | null uses files, shell {
   const budget = runLimits().maxBudgetUsd
-  const most = budget == null ? null : parseNumber(budget)
+  const own = budget == null ? ownCost("maxCost") : null
+  const most = budget == null ? own : parseNumber(budget)
   if (most == null || leastUsd == null || spentUsd + leastUsd <= most) {
     return null
+  }
+  if (own != null) {
+    const said = unpricedNoted(`This chat has cost ${spendSpelling.formatCost(spentUsd, 4)}, and the next request costs at least ${spendSpelling.formatCost(leastUsd, 4)}. Your limit is ${spendSpelling.formatCost(own, 4)}; to go on, raise session.maxCost in settings.json`)
+    return { status: "budget_limit", sentence: said, cut: said }
   }
   const sentence = unpricedNoted(`Stopped before a model call the budget of \$${most} could not pay: ${spendSpelling.formatCost(spentUsd, 4)} spent, and the call's input alone would cost at least ${spendSpelling.formatCost(leastUsd, 4)}; start Mercury again with a larger --budget to go on`)
   return { status: "budget_limit", sentence, cut: sentence }
 }
 
-function closing(lead: bool, seatMaxTurns: int | null, turnCount: int, now: clock.Awake, spentUsd: float): Closing | null {
+function closing(lead: bool, seatMaxTurns: int | null, turnCount: int, now: clock.Awake, spentUsd: float): Closing | null uses files, shell {
   const run = runLimits()
-  const over = lead ? spent(spentUsd) : null
+  const over = spent(spentUsd)
   if (over != null) {
     return over
   }

@@ -11,7 +11,6 @@ type Board = { sel: int, form: BootSaturnScreen.SaturnFormStateV1 | null, formSe
 type Held = {
   facts: BootSaturnScreen.SaturnScreenFactsV1,
   entries: splashCore.BootMenuEntry[],
-  atMs: int,
   models: string[],
   projects: string[],
   mainModel: string,
@@ -64,11 +63,10 @@ function gather(previous: Held | null, mainModel: string): Held uses files, shel
   return {
     facts,
     entries: facts.rows.map(row => BootSaturnScreen.saturnEntryOf(row, now)),
-    atMs: now,
     models: BootSaturnScreen.liveModelOptions(),
     projects: BootSaturnScreen.liveProjectDirs(processState.getSessionId(), now),
     mainModel,
-    cwd: processState.getOriginalCwd(),
+    cwd: filesCwd.getOriginalCwd(),
     shown: identityWords.accountIdentityShown(),
     system: files.system(),
     compiled: previous?.compiled ?? null,
@@ -276,7 +274,7 @@ function typed(prompt: FormPrompt, key: keys.Key): FormPrompt {
   }
   const joined = prompt.draft + clean
   const cap = BootSaturnScreen.formPromptCap(prompt.field)
-  return { ...prompt, draft: splashCore.jsLength(joined) > cap ? wrap.clip(joined, cap, "") : joined }
+  return { ...prompt, draft: utf8.count(joined) > cap ? wrap.clip(joined, cap, "") : joined }
 }
 
 function editRow(board: Board, form: BootSaturnScreen.SaturnFormStateV1, h: Held): Board {
@@ -411,7 +409,10 @@ function edited(row: BootSaturnScreen.SaturnScreenRowV1, op: string, doneWord: s
   return reply.ok && applied ? `${doneWord} '${row.facts.id}' \u{2014} ${detailText ?? "receipted"}` : `${op} refused \u{2014} ${detailText ?? (reply.error != "" ? reply.error : "no detail")}`
 }
 
-function ranNow(row: BootSaturnScreen.SaturnScreenRowV1, now: int): string uses files, shell, network, clock {
+function ranNow(row: BootSaturnScreen.SaturnScreenRowV1, now: int): string uses files, shell, network, clock, screen, secrets {
+  if (row.held.some(held => held.scheduleId == row.schedule.id && held.reason == "account-mismatch")) {
+    return row.box ? BootSaturnScreen.runBoxRearmNote(row.schedule) : edited(row, "rearm", "released")
+  }
   const action = row.schedule.action
   if (action.kind != "fire") {
     return "run-now takes fire schedules; a birth fires on its own clock"
@@ -508,7 +509,7 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
 function call(chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets, random {
   keep(gather(null, chatting.selector))
   if (!chat.popup(request(fresh()))) {
-    chat.note("/schedule opens in the chat screen.")
+    processSlashCommand.refuseOutsideTheWindow("schedule")
   }
   return "done"
 }

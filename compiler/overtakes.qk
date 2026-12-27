@@ -1,0 +1,540 @@
+type Look = { calls: callers.Calls, holds: Map<int, bool>, lets: Map<int, bool>, hands: Map<string, bool>, pours: Map<string, int[]>, moves: Map<string, bool>, found: string[] }
+
+type Flow = { from: Map<int, bool>, ends: int[], moves: bool }
+
+const MOST = 12
+
+const DEPTH = 3
+
+const HANDED = 2
+
+const ASKED = 400
+
+const LOCKS = ["files.lock", "files.lockRange"]
+
+const MAKES = ["files.mkdir", "files.writeNew", "files.writeNew.timed", "files.link"]
+
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
+  let look: Look = { calls: graph, holds: new Map(), lets: new Map(), hands: new Map(), pours: new Map(), moves: new Map(), found: [] }
+  hold(t, look)
+  for (const fn of graph.reads.keys()) {
+    const mine = graph.reads.get(fn)
+    const others = graph.writes.get(fn)
+    if (mine == null || others == null) {
+      continue
+    }
+    for (const key of mine.keys()) {
+      if (others.has(key) && !below(t, look, fn, key)) {
+        meets(t, look, fn, key)
+      }
+    }
+  }
+  if (look.found.length > 0 && b.error == "") {
+    b.error = look.found.slice(0, MOST).join("\n")
+  }
+}
+
+function hold(t: schema.Tree, mut look: Look) {
+  let givers: int[] = []
+  let makers: int[] = []
+  let asks: int[] = []
+  for (let i = 0; i < look.calls.doors.length; i += 2) {
+    const fn = look.calls.doors[i]
+    const call = look.calls.doors[i + 1]
+    const name = readings.operation(t, call)
+    const args = ast.tail(t, call, 1)
+    if (LOCKS.indexOf(name) >= 0) {
+      look.holds.set(fn, true)
+      if (returned(t, fn, call)) {
+        givers.push(fn)
+      }
+    } else if (name == "files.unlock" || name == "files.remove" && named(t, args[0], 0)) {
+      look.lets.set(fn, true)
+    } else if (MAKES.indexOf(name) >= 0) {
+      const path = args[name == "files.link" ? 1 : 0]
+      const place = callers.paramsOf(t, fn).indexOf(t.nodes[path].ref)
+      if (named(t, path, 0)) {
+        look.holds.set(fn, true)
+        makers.push(fn)
+        makers.push(0)
+      } else if (place >= 0) {
+        asks.push(fn)
+        asks.push(place)
+      }
+    }
+  }
+  for (let i = 0; i < asks.length; i += 2) {
+    let at = callers.first(look.calls, asks[i])
+    while (at >= 0) {
+      const caller = look.calls.links[at + 1]
+      const args = ast.tail(t, look.calls.links[at], 1)
+      const place = asks[i + 1] < args.length ? callers.paramsOf(t, caller).indexOf(t.nodes[args[asks[i + 1]]].ref) : -1
+      if (asks[i + 1] < args.length && named(t, args[asks[i + 1]], 0)) {
+        look.holds.set(caller, true)
+        makers.push(caller)
+        makers.push(1)
+      } else if (place >= 0 && asks.length < ASKED) {
+        asks.push(caller)
+        asks.push(place)
+      }
+      at = look.calls.links[at + 2]
+    }
+  }
+  for (let i = 0; i < givers.length; i += 1) {
+    let at = callers.first(look.calls, givers[i])
+    while (at >= 0) {
+      const caller = look.calls.links[at + 1]
+      if (!look.holds.has(caller)) {
+        look.holds.set(caller, true)
+        if (returned(t, caller, look.calls.links[at])) {
+          givers.push(caller)
+        }
+      }
+      at = look.calls.links[at + 2]
+    }
+  }
+  for (let i = 0; i < makers.length; i += 2) {
+    let at = callers.first(look.calls, makers[i])
+    while (at >= 0) {
+      const caller = look.calls.links[at + 1]
+      if (!look.holds.has(caller)) {
+        look.holds.set(caller, true)
+        if (makers[i + 1] < HANDED && (!lets(t, look, caller, makers[i]) || returned(t, caller, look.calls.links[at]))) {
+          makers.push(caller)
+          makers.push(makers[i + 1] + 1)
+        }
+      }
+      at = look.calls.links[at + 2]
+    }
+  }
+}
+
+function lets(t: schema.Tree, look: Look, fn: int, maker: int): bool {
+  if (look.lets.has(fn)) {
+    return true
+  }
+  let sites: int[] = []
+  within(t, sites, t.nodes[fn].kids[3])
+  for (const site of sites) {
+    const ref = t.nodes[site].ref
+    if (ref < 0 || ref == maker || t.nodes[ref].tag != tag.FN || t.nodes[ref].kids[3] < 0) {
+      continue
+    }
+    let inner: int[] = []
+    within(t, inner, t.nodes[ref].kids[3])
+    for (const each of inner) {
+      if (look.lets.has(ref) || t.nodes[each].ref >= 0 && t.nodes[each].ref != maker && look.lets.has(t.nodes[each].ref)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function named(t: schema.Tree, id: int, depth: int): bool {
+  const word = t.nodes[id].text
+  if (word.indexOf("Lock") >= 0 || begins(word, word.indexOf("lock")) || begins(word, word.indexOf("LOCK"))) {
+    return true
+  }
+  const ref = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
+  if (ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL && depth < HANDED && named(t, t.nodes[ref].kids[1], depth + 1)) {
+    return true
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0 && named(t, kid, depth)) {
+      return true
+    }
+  }
+  return false
+}
+
+function begins(word: string, at: int): bool {
+  const last = at > 0 ? word.charCodeAt(at - 1) | 32 : 0
+  return at >= 0 && (last < 97 || last > 122)
+}
+
+function returned(t: schema.Tree, fn: int, mark: int): bool {
+  let from: Map<int, bool> = new Map()
+  from.set(mark, true)
+  const body = t.nodes[fn].kids[3]
+  settle(t, from, body)
+  return gives(t, from, body)
+}
+
+function settle(t: schema.Tree, mut from: Map<int, bool>, body: int) {
+  let before = -1
+  while (from.size != before) {
+    before = from.size
+    spread(t, from, body)
+  }
+}
+
+function gives(t: schema.Tree, from: Map<int, bool>, id: int): bool {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return false
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.RETURN_STMT) {
+    return kids.length > 0 && mentions(t, from, kids[0])
+  }
+  for (const kid of kids) {
+    if (gives(t, from, kid)) {
+      return true
+    }
+  }
+  return false
+}
+
+function mentions(t: schema.Tree, from: Map<int, bool>, id: int): bool {
+  if (id < 0) {
+    return false
+  }
+  if (from.has(id)) {
+    return true
+  }
+  const node = t.nodes[id]
+  if (node.ty == typekey.BOOL) {
+    return false
+  }
+  if (node.tag == tag.NAME) {
+    return node.ref >= 0 && from.has(node.ref)
+  }
+  for (const kid of node.tag == tag.TERNARY ? node.kids.slice(1, 3) : node.kids) {
+    if (mentions(t, from, kid)) {
+      return true
+    }
+  }
+  return false
+}
+
+function spread(t: schema.Tree, mut from: Map<int, bool>, id: int) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if ((kind == tag.CONST_DECL || kind == tag.LET_DECL) && kids.length > 1 && mentions(t, from, kids[1])) {
+    from.set(id, true)
+  } else if (kind == tag.ASSIGN && mentions(t, from, kids[1])) {
+    marked(from, callers.rootOf(t, kids[0]))
+  } else if (kind == tag.FOR_OF) {
+    looped(t, from, id)
+  } else if (kind == tag.CALL) {
+    called(t, from, id)
+  }
+  for (const kid of kids) {
+    spread(t, from, kid)
+  }
+}
+
+function marked(mut from: Map<int, bool>, decl: int) {
+  if (decl >= 0) {
+    from.set(decl, true)
+  }
+}
+
+function looped(t: schema.Tree, mut from: Map<int, bool>, id: int) {
+  let any = false
+  for (const kid of t.nodes[id].kids) {
+    any = any || kid >= 0 && t.nodes[kid].tag != tag.BLOCK && mentions(t, from, kid)
+  }
+  if (!any) {
+    return
+  }
+  from.set(id, true)
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0 && (t.nodes[kid].tag == tag.CONST_DECL || t.nodes[kid].tag == tag.LET_DECL)) {
+      from.set(kid, true)
+    }
+  }
+}
+
+function called(t: schema.Tree, mut from: Map<int, bool>, id: int) {
+  const args = ast.tail(t, id, 1)
+  const callee = t.nodes[id].kids[0]
+  let any = false
+  for (const arg of args) {
+    any = any || mentions(t, from, arg)
+  }
+  if (!any) {
+    return
+  }
+  if (callee >= 0 && t.nodes[callee].tag == tag.MEMBER) {
+    marked(from, callers.rootOf(t, callee))
+  }
+  const ref = t.nodes[id].ref
+  if (ref < 0 || t.nodes[ref].tag != tag.FN) {
+    return
+  }
+  const params = callers.paramsOf(t, ref)
+  for (let i = 0; i < args.length && i < params.length; i += 1) {
+    if (t.nodes[params[i]].tag == tag.MUT_PARAM) {
+      marked(from, callers.rootOf(t, args[i]))
+    }
+  }
+}
+
+function below(t: schema.Tree, look: Look, fn: int, key: string): bool {
+  let sites: int[] = []
+  within(t, sites, t.nodes[fn].kids[3])
+  for (const site of sites) {
+    const reads = look.calls.reads.get(t.nodes[site].ref)
+    const writes = look.calls.writes.get(t.nodes[site].ref)
+    if (reads == null || writes == null) {
+      continue
+    }
+    for (const each of reads.keys()) {
+      if (writes.has(each) && callers.passed(t, fn, each, site) == key) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function within(t: schema.Tree, mut sites: int[], id: int) {
+  if (id < 0) {
+    return
+  }
+  if (t.nodes[id].tag == tag.CALL) {
+    sites.push(id)
+  }
+  for (const kid of t.nodes[id].kids) {
+    within(t, sites, kid)
+  }
+}
+
+function flow(t: schema.Tree, mut look: Look, fn: int, key: string, read: bool): Flow {
+  let flow: Flow = { from: new Map(), ends: [], moves: false }
+  let sites: int[] = []
+  within(t, sites, t.nodes[fn].kids[3])
+  for (const site of sites) {
+    const ref = t.nodes[site].ref
+    if (ref < 0) {
+      opened(t, flow, fn, key, site, read)
+    } else if (t.nodes[ref].tag == tag.FN) {
+      const reads = look.calls.reads.get(ref)
+      const writes = look.calls.writes.get(ref)
+      if (read && reads != null) {
+        for (const each of reads.keys()) {
+          if (callers.passed(t, fn, each, site) == key && handed(t, look, ref, each)) {
+            flow.from.set(site, true)
+          }
+        }
+      }
+      if (writes != null) {
+        for (const each of writes.keys()) {
+          if (callers.passed(t, fn, each, site) == key) {
+            for (const place of poured(t, look, ref, each)) {
+              flow.ends.push(site)
+              flow.ends.push(place)
+            }
+            flow.moves = flow.moves || look.moves.has(`${ref} ${each}`)
+          }
+        }
+      }
+    }
+  }
+  if (flow.moves) {
+    for (const site of sites) {
+      staged(t, look, flow, fn, site)
+    }
+  }
+  return flow
+}
+
+function opened(t: schema.Tree, mut flow: Flow, fn: int, key: string, site: int, read: bool) {
+  if (!t.nodes[site].target.startsWith("#files.")) {
+    return
+  }
+  const name = readings.operation(t, site)
+  const args = ast.tail(t, site, 1)
+  const moves = name == "files.rename"
+  if (args.length < 1 || moves && args.length < 2 || readings.spot(t, callers.paramsOf(t, fn), args[moves ? 1 : 0], 0) != key) {
+    return
+  }
+  if (read && callers.READS.indexOf(name) >= 0) {
+    flow.from.set(site, true)
+  } else if (moves) {
+    flow.moves = true
+  } else if (callers.WRITES.indexOf(name) >= 0) {
+    flow.ends.push(site)
+    flow.ends.push(1)
+  }
+}
+
+function staged(t: schema.Tree, mut look: Look, mut flow: Flow, fn: int, site: int) {
+  const ref = t.nodes[site].ref
+  if (ref < 0) {
+    const name = t.nodes[site].target.startsWith("#files.") ? readings.operation(t, site) : ""
+    if (name == "files.write" || name == "files.writeNew" || name == "files.append") {
+      flow.ends.push(site)
+      flow.ends.push(1)
+    }
+    return
+  }
+  if (t.nodes[ref].tag != tag.FN || ref == fn) {
+    return
+  }
+  for (const place of lays(t, look, ref)) {
+    flow.ends.push(site)
+    flow.ends.push(place)
+  }
+}
+
+function lays(t: schema.Tree, mut look: Look, fn: int): int[] {
+  let out: int[] = []
+  for (let i = 0; i < look.calls.doors.length; i += 2) {
+    if (look.calls.doors[i] != fn) {
+      continue
+    }
+    const call = look.calls.doors[i + 1]
+    const name = readings.operation(t, call)
+    const args = ast.tail(t, call, 1)
+    if ((name == "files.write" || name == "files.writeNew" || name == "files.append") && args.length > 1) {
+      for (const place of fedBy(t, fn, [call, 1])) {
+        out.push(place)
+      }
+    }
+  }
+  return out
+}
+
+function handed(t: schema.Tree, mut look: Look, fn: int, key: string): bool {
+  if (t.nodes[fn].ty == typekey.VOID || t.nodes[fn].ty == typekey.BOOL) {
+    return false
+  }
+  const mark = `${fn} ${key}`
+  const known = look.hands.get(mark)
+  if (known != null) {
+    return known
+  }
+  look.hands.set(mark, false)
+  const mine = flow(t, look, fn, key, true)
+  let from = mine.from
+  const body = t.nodes[fn].kids[3]
+  settle(t, from, body)
+  const answer = gives(t, from, body)
+  look.hands.set(mark, answer)
+  return answer
+}
+
+function poured(t: schema.Tree, mut look: Look, fn: int, key: string): int[] {
+  const mark = `${fn} ${key}`
+  const known = look.pours.get(mark)
+  if (known != null) {
+    return known
+  }
+  look.pours.set(mark, [])
+  const mine = flow(t, look, fn, key, false)
+  const places = fedBy(t, fn, mine.ends)
+  look.pours.set(mark, places)
+  if (mine.moves && mine.ends.length == 0) {
+    look.moves.set(mark, true)
+  }
+  return places
+}
+
+function fedBy(t: schema.Tree, fn: int, ends: int[]): int[] {
+  const params = callers.paramsOf(t, fn)
+  const body = t.nodes[fn].kids[3]
+  let out: int[] = []
+  for (let i = 0; i < params.length; i += 1) {
+    let from: Map<int, bool> = new Map()
+    from.set(params[i], true)
+    settle(t, from, body)
+    if (landed(t, from, ends) >= 0) {
+      out.push(i)
+    }
+  }
+  return out
+}
+
+function landed(t: schema.Tree, from: Map<int, bool>, ends: int[]): int {
+  for (let i = 0; i < ends.length; i += 2) {
+    const args = ast.tail(t, ends[i], 1)
+    if (ends[i + 1] < args.length && mentions(t, from, args[ends[i + 1]])) {
+      return ends[i]
+    }
+  }
+  return -1
+}
+
+function meets(t: schema.Tree, mut look: Look, fn: int, key: string) {
+  const mine = flow(t, look, fn, key, true)
+  if (mine.from.size == 0 || mine.ends.length == 0) {
+    return
+  }
+  let read = mine.from.keys()[0]
+  for (const each of mine.from.keys()) {
+    read = t.nodes[each].tok < t.nodes[read].tok ? each : read
+  }
+  let from = mine.from
+  settle(t, from, t.nodes[fn].kids[3])
+  const end = landed(t, from, mine.ends)
+  if (end < 0 || t.nodes[end].tok < t.nodes[read].tok && !inside(look, read, end) || held(t, look, fn, end, 0)) {
+    return
+  }
+  const said = diag.at(t, t.nodes[end].tok, `write files.update(path, text => …) in place of this line and the read at ${diag.where(t, t.nodes[read].tok)}. A different job or program can write the file between the two, and then this line removes its change`)
+  if (look.found.indexOf(said) < 0) {
+    look.found.push(said)
+  }
+}
+
+function inside(look: Look, id: int, outer: int): bool {
+  let at = id
+  while (at >= 0 && at != outer) {
+    at = callers.above(look.calls, at)
+  }
+  return at == outer
+}
+
+function held(t: schema.Tree, look: Look, fn: int, node: int, depth: int): bool {
+  if (look.holds.has(fn) || lent(t, look, node)) {
+    return true
+  }
+  let at = depth > DEPTH ? -1 : callers.first(look.calls, fn)
+  if (at < 0) {
+    return false
+  }
+  while (at >= 0) {
+    const caller = look.calls.links[at + 1]
+    if (caller != fn && !held(t, look, caller, look.calls.links[at], depth + 1)) {
+      return false
+    }
+    at = look.calls.links[at + 2]
+  }
+  return true
+}
+
+function lent(t: schema.Tree, look: Look, node: int): bool {
+  let at = node
+  while (at >= 0) {
+    const up = callers.above(look.calls, at)
+    if (up >= 0 && t.nodes[at].tag == tag.ARROW && t.nodes[up].tag == tag.CALL && lends(t, look, t.nodes[up].ref, 0)) {
+      return true
+    }
+    at = up
+  }
+  return false
+}
+
+function lends(t: schema.Tree, look: Look, fn: int, depth: int): bool {
+  if (fn < 0 || t.nodes[fn].tag != tag.FN || depth > HANDED) {
+    return false
+  }
+  if (look.holds.has(fn)) {
+    return true
+  }
+  const params = callers.paramsOf(t, fn)
+  let sites: int[] = []
+  within(t, sites, t.nodes[fn].kids[3])
+  for (const site of sites) {
+    for (const arg of ast.tail(t, site, 1)) {
+      if (t.nodes[arg].tag == tag.NAME && params.indexOf(t.nodes[arg].ref) >= 0 && t.types[t.nodes[arg].ty].indexOf("=>") >= 0 && lends(t, look, t.nodes[site].ref, depth + 1)) {
+        return true
+      }
+    }
+  }
+  return false
+}

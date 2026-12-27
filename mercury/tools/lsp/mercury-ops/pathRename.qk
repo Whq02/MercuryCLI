@@ -43,36 +43,16 @@ function movedFiles(from: string, to: string): string[] uses files {
   return out
 }
 
-function movePath(oldPath: string, newPath: string, isDirectory: bool, cleared: toolHooks.Cleared): string uses files, clock {
-  const lacking = isDirectory ? null : toolHooks.lacking(cleared, [oldPath, newPath])
-  if (lacking != null) {
-    return lacking
-  }
-  folders.make(paths.dirname(filesPath.style(), newPath)) catch {}
+function movePath(oldPath: string, newPath: string, cleared: toolHooks.Cleared): string uses files, shell, clock, random {
   try {
-    durablePublish.renameWithWin32RetrySync(oldPath, newPath)
+    personFile.move(oldPath, newPath, cleared)
     return ""
-  } catch (e: NotFound) {
-    return prompts.lspRenameMissing(oldPath, newPath)
-  } catch (e: Denied) {
-    let onDevice = true
-    try {
-      onDevice = files.stat(oldPath).device == files.stat(paths.dirname(filesPath.style(), newPath)).device
-    } catch (e: NotFound | Denied) {
-    }
-    if (onDevice) {
-      return prompts.lspRenameDenied(oldPath, newPath)
-    }
-    if (isDirectory) {
-      return prompts.LSP_MOVE_FILE_CROSS_DEVICE
-    }
-    try {
-      files.copy(oldPath, newPath)
-      files.remove(oldPath)
-      return ""
-    } catch (e: NotFound | Denied) {
-      return prompts.lspRenameDenied(oldPath, newPath)
-    }
+  } catch (e: personFile.Moved) {
+    return `EEXIST: file already exists, rename '${oldPath}' -> '${newPath}'`
+  } catch (e: personFile.Apart) {
+    return prompts.LSP_MOVE_FILE_CROSS_DEVICE
+  } catch (e: filesFile.AtomicWriteRefusal) {
+    return e.message
   }
 }
 
@@ -81,7 +61,7 @@ function folderPrefix(path: string): string uses files {
   return path.endsWith(separator) ? path : `${path}${separator}`
 }
 
-function followReads(seat: string, oldPath: string, newPath: string, isDirectory: bool, movedText: string) uses files {
+function followReads(seat: string, oldPath: string, newPath: string, isDirectory: bool, moved: files.Seen | null) uses files {
   if (isDirectory) {
     const prefix = folderPrefix(oldPath)
     for (const key of fileStateCache.keys(seat)) {
@@ -95,11 +75,11 @@ function followReads(seat: string, oldPath: string, newPath: string, isDirectory
     }
     return
   }
-  fileStateCache.delete(seat, oldPath)
-  try {
-    fileStateCache.set(seat, newPath, fileStateCache.held(movedText.split("\r\n").join("\n"), files.stat(newPath).modified / 1000000, null, null, false, false))
-  } catch (e: NotFound | Denied) {
+  if (moved == null) {
+    fileStateCache.delete(seat, oldPath)
+    return
   }
+  fileStateCache.wrote(seat, { path: newPath, before: moved.text, after: moved.text, modified: moved.stat.modified / 1000000, changes: [], seen: null, stated: [] }, oldPath)
 }
 
 function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, network, clock, shell, screen, random fails lspServerManager.LspError {
@@ -121,8 +101,10 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     return moveFailed(ideLspText.lspMoveFileSourceUnchecked(display, prompts.lspNoAccess("stat", oldPath)), "source unchecked \u{2014} nothing moved")
   }
   try {
-    files.stat(newPath)
-    return moveFailed(ideLspText.lspMoveFileTargetExists(newDisplay), "target exists \u{2014} nothing moved")
+    if (!otherComputer.closed(newPath)) {
+      files.stat(newPath)
+      return moveFailed(ideLspText.lspMoveFileTargetExists(newDisplay), "target exists \u{2014} nothing moved")
+    }
   } catch (e: NotFound) {
   } catch (e: Denied) {
     return moveFailed(ideLspText.lspMoveFileTargetUnchecked(newDisplay, prompts.lspNoAccess("stat", newPath)), "target unchecked \u{2014} nothing moved")
@@ -178,6 +160,17 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     given = fan.files
     snapshots = fan.snapshots
     supportNote = editCount == 0 ? prompts.lspMoveFileNoEdits(askable.join(" + ")) : prompts.lspMoveFileEdits(editCount, askable.join(" + "))
+  } else if (claimants.some(name => pathRenameFanOut.pythonServer(w, name))) {
+    const python = claimants.find(name => pathRenameFanOut.pythonServer(w, name)) ?? ""
+    given = pythonMove.importEdits(w, python, oldPath, newPath, isDirectory)
+    for (const file of given) {
+      const path = opsShared.uriToFilePath(file.uri)
+      snapshots.set(path, opsShared.syncFileFromDisk(w, path, env.seat))
+    }
+    if (given.length > PATH_RENAME_FILE_CAP) {
+      return moveFailed(ideLspText.lspMoveFileCap(given.length, PATH_RENAME_FILE_CAP), `file cap exceeded (${given.length})`)
+    }
+    supportNote = given.length == 0 ? prompts.lspMoveFileNoEdits(python) : prompts.lspMoveFileEdits(given.reduce((sum, file) => sum + file.edits.length, 0), python)
   } else if (claimants.length > 0) {
     supportNote = prompts.lspMoveFileNoIntelligence(claimants.join(" + "), claimants.length == 1, isDirectory)
   } else {
@@ -198,7 +191,7 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     }
   }
   const moving = !isDirectory ? [oldPath, newPath] : toolHooks.openCall(env.seat, useId)?.guarded == true ? movedFiles(oldPath, newPath) : []
-  const proof = toolHooks.proofFor(env.seat, useId, moving.concat(given.map(file => opsShared.uriToFilePath(file.uri))))
+  const proof = toolHooks.proofFor(env.seat, useId, moving.concat(given.map(file => opsShared.uriToFilePath(file.uri))), isDirectory ? [oldPath, newPath] : [])
   const cleared = proof.cleared
   if (cleared == null) {
     return opsTypes.unjudged(proof.unjudged)
@@ -217,7 +210,7 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     }
     editedPaths = applied.written
   }
-  const moveFault = movePath(oldPath, newPath, isDirectory, cleared)
+  const moveFault = movePath(oldPath, newPath, cleared)
   if (moveFault != "") {
     let stuck = opsTypes.paired(ideLspText.lspMoveFileIndeterminate(moveFault, display), editedPaths.length, editedPaths.length, "indeterminate", "edits landed; move failed")
     stuck.applied = 1
@@ -241,12 +234,19 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
       }
     }
   }
-  let movedText = ""
+  const pairs = isDirectory ? movedFiles(oldPath, newPath) : [oldPath, newPath]
+  for (const name of claimants.filter(each => pathRenameFanOut.pythonServer(w, each))) {
+    const events = pairs.map((path, k) => `{"uri":${json.stringify(hostPaths.documentUri(path))},"type":${k % 2 == 0 ? 3 : 1}}`)
+    lspServerInstance.sendNotification(w, lspServerManager.find(w, name), "workspace/didChangeWatchedFiles", `{"changes":[${events.join(",")}]}`) catch (e: lspServerManager.LspError) {
+      continue
+    }
+  }
+  let movedFile: files.Seen | null = null
   if (!isDirectory) {
     try {
-      movedText = files.read(newPath)
-      lspDiagnosticRegistry.snapshotDiagnosticsBeforeWrite(w, newPath, null, movedText, lspServerManager.getDocumentVersion(w, newPath), env.seat)
-      lspServerManager.openFile(w, newPath, movedText)
+      movedFile = judgedFile.whole(judgedFile.own(newPath))
+      lspDiagnosticRegistry.snapshotDiagnosticsBeforeWrite(w, newPath, null, movedFile.text, lspServerManager.getDocumentVersion(w, newPath), env.seat)
+      lspServerManager.openFile(w, newPath, movedFile.text)
     } catch (e: NotFound | Denied | lspServerManager.LspError) {
     }
   }
@@ -257,7 +257,7 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     } catch (e: NotFound | Denied | lspServerManager.LspError) {
     }
   }
-  followReads(env.seat, oldPath, newPath, isDirectory, movedText)
+  followReads(env.seat, oldPath, newPath, isDirectory, movedFile)
   let postMoveNote = ideLspWords.LSP_MOVE_FILE_DIRECTORY_MOVED
   if (!isDirectory) {
     const settled = afterWrite.awaitDiagnosticStabilization(w, newPath)

@@ -9,7 +9,7 @@ function chooseWindow(root: string, tag: string, now: int): setupTypes.WindowCho
   if (size == null) {
     fail setupTypes.SetupFailed { message: `${root}/api/tags states no size for ${tag}` }
   }
-  const info = setupIo.rec(wirecore.at(setupIo.rec(show), "model_info"))
+  const info = jsonvalue.recordOf(wirecore.at(jsonvalue.recordOf(show), "model_info"))
   if (info == null) {
     fail setupTypes.SetupFailed { message: `${root}/api/show gave no model_info for ${tag}` }
   }
@@ -17,7 +17,7 @@ function chooseWindow(root: string, tag: string, now: int): setupTypes.WindowCho
   if (geometry == null) {
     fail setupTypes.SetupFailed { message: `the KV geometry of ${tag} could not be read from model_info` }
   }
-  const arch = setupIo.str(wirecore.at(info, "general.architecture"))
+  const arch = wirecore.stated(wirecore.at(info, "general.architecture"))
   const trainedMax = (arch != null ? setupIo.num(wirecore.at(info, `${arch}.context_length`)) : null) ?? listed.trainedContext
   const truth = localServerTruth.readLocalMachineTruth("ollama", now)
   let model: localWindowFit.FitModel = { name: tag, weightsBytes: size, geometry }
@@ -26,5 +26,5 @@ function chooseWindow(root: string, tag: string, now: int): setupTypes.WindowCho
   }
   const fit = localWindow.cappedLocalWindowFit(localWindowFit.fitLocalWindowOn(truth, model, setupIo.parallelSlotsSetting(), null))
   localWindow.writeLocalWindowSetting({ id: tag, server: "ollama", baseUrl: `${root}/v1` }, { kind: "tokens", tokens: fit.window })
-  return { fit, tag, window: fit.window, words: fit.words }
+  return { words: fit.words }
 }

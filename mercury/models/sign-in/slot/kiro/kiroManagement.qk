@@ -98,14 +98,10 @@ function effortsOf(schema: json.Value): string[] | null {
   return efforts.length > 0 ? efforts : null
 }
 
-function count(value: json.Value): int {
-  return value != null && value.kind == "int" && value.int > 0 ? value.int : 0
-}
-
 function modelOf(row: json.Value): slotSignIn.SignInModel | null {
   const limits = wirecore.at(row, "tokenLimits")
-  const window = count(wirecore.at(limits, "maxInputTokens"))
-  const reply = count(wirecore.at(limits, "maxOutputTokens"))
+  const window = jsonvalue.positive(wirecore.at(limits, "maxInputTokens")) ?? 0
+  const reply = jsonvalue.positive(wirecore.at(limits, "maxOutputTokens")) ?? 0
   const id = wirecore.text(row, "modelId").trim()
   if (id == "" || window == 0 || reply == 0) {
     return null
@@ -122,7 +118,7 @@ function modelOf(row: json.Value): slotSignIn.SignInModel | null {
 
 function kiroModels(run: slotSignIn.Run, login: slotSignIn.Login, region: string): slotSignIn.SignInModel[] uses files, random, network fails slotSignIn.Failed | slotSignIn.Stopped {
   const profileArn = login.fields?.get("profileArn")
-  const fields = profileArn != null ? `"origin":"KIRO_CLI","profileArn":${wirecore.quote(profileArn ?? "")}` : "\"origin\":\"KIRO_CLI\""
+  const fields = profileArn != null ? `"origin":"KIRO_CLI","profileArn":${wirecore.quote(profileArn)}` : "\"origin\":\"KIRO_CLI\""
   let models: slotSignIn.SignInModel[] = []
   for (const page of pagesOf(run, region, login.accessToken, "ListAvailableModels", fields, slotClientRelease.releaseOf("kiro", login))) {
     for (const raw of wirecore.list(page, "models")) {

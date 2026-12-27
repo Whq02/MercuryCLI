@@ -10,9 +10,9 @@ function printDocument(html: string, input: documentSchema.Input, seat: string):
     }
     return null
   }
-  let w = sessionShapes.world(seat == "" ? "main" : seat, `document-${oauthLifecycle.uuid(random.bytes(16))}`)
+  let w = sessionShapes.world(seat == "" ? "main" : seat, `document-${uuid.formatted(random.bytes(16))}`)
   try {
-    const ensured = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: "", births: false, downloads: null })
+    const ensured = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: "", births: false, downloads: null, comesBack: false })
     if (ensured.state != "") {
       fail documentSchema.DocumentError { message: ensured.note == "" ? ensured.state : ensured.note }
     }
@@ -28,9 +28,9 @@ function printDocument(html: string, input: documentSchema.Input, seat: string):
     const footer = pageNumbers ? "<div style=\"font-size:9px;width:100%;text-align:center\"><span class=\"pageNumber\"></span></div>" : "<span></span>"
     const params = `{"landscape":false,"displayHeaderFooter":${pageNumbers},"headerTemplate":"<span></span>","footerTemplate":${json.stringify(footer)},"printBackground":true,"scale":1,"paperWidth":${letter ? 8.5 : 8.2677},"paperHeight":${letter ? 11 : 11.6929},"marginTop":${json.stringify(margin)},"marginBottom":${json.stringify(margin)},"marginLeft":${json.stringify(margin)},"marginRight":${json.stringify(margin)},"pageRanges":"","preferCSSPageSize":false,"generateTaggedPDF":true,"generateDocumentOutline":false}`
     const printed = cdp.call(w, h, session, "Page.printToPDF", params)
-    const data = cdp.text(printed, "data")
+    const data = wirecore.text(printed, "data")
     sessionLaunch.closeBrowserSession(w)
-    return readImage.textOf(wirebase64.decode(data) ?? [])
+    return utf8.joined(wirebase64.decode(data) ?? [])
   } catch (e: cdp.Protocol) {
     sessionLaunch.closeBrowserSession(w)
     fail documentSchema.DocumentError { message: e.message }

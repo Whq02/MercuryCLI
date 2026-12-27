@@ -119,11 +119,10 @@ function withWarning(detail: json.Value, text: string): json.Value {
   return { kind: "map", map: data }
 }
 
-function reply(data: Map<string, json.Value>, modelDetail: json.Value): string | null {
-  if (modelDetail == null) return null
+function reply(data: Map<string, json.Value>, modelDetail: json.Value): string {
   let shown = copy(data)
-  shown.set("detail", modelDetail)
-  return json.stringify({ kind: "map", map: shown }, null, 2)
+  if (modelDetail != null) shown.set("detail", modelDetail)
+  return json.stringify({ kind: "map", map: shown })
 }
 
 function inputError(e: documentSchema.DocumentError): resultText.Pair {

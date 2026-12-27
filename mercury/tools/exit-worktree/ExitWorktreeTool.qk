@@ -2,6 +2,8 @@ const EXIT_WORKTREE_TOOL_NAME = "ExitWorktree"
 
 type Input = { action: "keep" | "remove" | "merge", discard_changes?: bool }
 
+type TakenDown = { stands: string, kept: worktree.Kept | null }
+
 type WorktreeChangeCounts = { uncommittedFiles: int, unmergedCommits: int }
 
 const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput: validated, name: EXIT_WORKTREE_TOOL_NAME, maxResultSizeChars: 100000, description: deferredPrompts.EXIT_WORKTREE_DESCRIPTION, modelDescription: exitWorktreeWords.DESCRIPTION.text, schema: deferredPrompts.EXIT_WORKTREE_SCHEMA, call, deferred: true, searchHint: deferredWords.EXIT_WORKTREE, isReadOnly: (_given, _seat) => false }
@@ -45,11 +47,9 @@ function validateInput(input: Input, held: session.WorktreeSession): tool.Valida
   return tool.validation(gitResult.worktreeHasWork(parts))
 }
 
-function restoreOriginalDirectory(originalCwd: string) uses files, shell {
-  filesCwd.keep(originalCwd)
-  filesCwd.settle("")
+function restoreOriginalDirectory(originalCwd: string) uses files, shell fails files.NotFound | files.Denied {
+  chatPlace.stands(originalCwd)
   hooksConfigSnapshot.refreshHooksSnapshot()
-  instructionFiles.clearInstructionFileCaches()
 }
 
 function endTmux(held: session.WorktreeSession) uses files, shell {
@@ -58,6 +58,18 @@ function endTmux(held: session.WorktreeSession) uses files, shell {
     return
   }
   worktree.runTmuxSync(["kill-session", "-t", name], held.originalCwd, false)
+}
+
+function takenDown(held: session.WorktreeSession, keepsIgnored: bool): TakenDown uses files, shell, clock, random, screen {
+  const locked = worktree.lockWords(held.worktreePath)
+  if (locked != "") {
+    return { stands: locked, kept: null }
+  }
+  endTmux(held)
+  const kept = worktree.cleanupWorktree(keepsIgnored) catch (e: worktree.WorktreeError) {
+    return { stands: e.message, kept: null }
+  }
+  return { stands: "", kept }
 }
 
 function validated(given: json.Value, _use: tool.Use): tool.Validation uses files, shell {
@@ -94,16 +106,19 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     const landed = verdict.status == "landed"
     const left = landed ? foldDoor.foldLeftIn(held.worktreePath, verdict) : null
     const emptied = left != null && left.files.length + left.commits == 0
+    let down: TakenDown = { stands: "", kept: null }
     if (emptied) {
-      endTmux(held)
-      worktree.cleanupWorktree() catch (e: worktree.WorktreeError) {
-        fail tools.Refused { why: e.message }
+      down = takenDown(held, true)
+      if (down.stands != "") {
+        worktree.keepWorktree() catch (e: worktree.WorktreeError) {
+          fail tools.Refused { why: e.message }
+        }
       }
       restoreOriginalDirectory(held.originalCwd)
     }
     const stays = resultText.format(gitResultWords.STAYS, [["path", held.worktreePath]])
     const kept = left == null ? gitResultWords.UNREADABLE : resultText.data(foldDoor.foldLeftWords(left, verdict.target))
-    const where = emptied ? resultText.format(gitResultWords.AFTER_FOLD, [["cwd", held.originalCwd]]) : landed ? gitResult.join(kept, ". ", stays) : stays
+    const where = emptied ? gitResult.worktreeAfterFold(held.worktreePath, down.stands, down.kept, held.originalCwd) : landed ? gitResult.join(kept, ". ", stays) : stays
     const record = json.parse(json.stringify(verdict)) catch {
       fail tools.Refused { why: prompts.FIELDS }
     }
@@ -124,9 +139,9 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     message = gitResult.worktreeKept(held.worktreePath, branch ?? "", held.originalCwd, tmux ?? "")
   } else {
     const counts = countWorktreeChanges(held) ?? { uncommittedFiles: 0, unmergedCommits: 0 }
-    endTmux(held)
-    worktree.cleanupWorktree() catch (e: worktree.WorktreeError) {
-      fail tools.Refused { why: e.message }
+    const down = takenDown(held, input.discard_changes != true)
+    if (down.stands != "") {
+      fail gitResult.refused(gitResult.worktreeNotRemoved(held.worktreePath, down.stands))
     }
     restoreOriginalDirectory(held.originalCwd)
     let discarded: string[] = []
@@ -138,7 +153,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     }
     out.set("discardedFiles", counts.uncommittedFiles)
     out.set("discardedCommits", counts.unmergedCommits)
-    message = gitResult.worktreeRemoved(held.worktreePath, branch ?? "", discarded, held.originalCwd)
+    message = gitResult.worktreeRemoved(held.worktreePath, branch ?? "", discarded, down.kept, held.originalCwd)
   }
   out.set("message", message.today)
   return { ...dialog.result(use.id, message.today, false, resultText.changed(message.today, message.text)), toolUseResult: out }

@@ -46,7 +46,7 @@ function rows(state: AppStateStore.AppState, crew: useCrewmateModel.CrewmateIden
   if (form == "line") {
     return [identityLine(state, crew, tok, dot + modelFacts(state, crew, tok) + dot + placeFacts(state, tok), columns), rule]
   }
-  const turns = operatorTurns(state.history)
+  const turns = chatBook.before(state.book).turns + operatorTurns(state.history)
   const counted = turns > 0 ? dot + color.paint(glyphs.GLYPH.turns, tok.textMuted) + color.paint(String(turns), tok.textSecondary) : ""
   const room = max(0, columns - 3)
   return [

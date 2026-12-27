@@ -1,6 +1,9 @@
+const BALANCE = "your OpenCode balance"
+const ZEN_WIRES: Map<zenPins.ZenWireShape, string> = { chat: "completions", responses: "responses", anthropic: "anthropic", google: "generatecontent", interactions: "interactions" }
+
 function buildZenExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
   const pin = zenPins.zenDisplayPin(args.wireModel)
-  const vocabulary = pin?.efforts ?? []
+  const vocabulary = zenCatalogue.zenEfforts(args.wireModel)
   const asked = args.effortValue
   let effort: string | null = null
   if (vocabulary.length > 0) {
@@ -35,27 +38,60 @@ function zenToolRefusal(model: string): string {
   return zenPins.zenDisplayPin(model)?.tools == false ? `OpenCode Zen model '${zenPins.zenWireId(model)}' does not support tool calls.` : ""
 }
 
-function zenAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses shell, secrets {
+function zenAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses files, shell, secrets, clock {
   const lastError = snapshot?.lastError ?? ""
   if (lastError.includes("refused the credential")) {
     return { refusal: `${lastError} \u{2014} /logins zen replaces the key.`, kind: "auth", model: asked }
   }
-  const base = zenAccounts.zenApiBase()
-  const root = base.slice(base.indexOf("/", 8))
-  const responses = zenPins.zenWireShapeOf(asked) == "responses"
-  return { refusal: "", kind: "", model: asked, path: `${root}${responses ? "/responses" : "/chat/completions"}`, wire: responses ? "responses" : null, notes: compatChatCallModel.namedNote("OpenCode Zen", asked, snapshot, true, "gateway"), unlisted: snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("zen", snapshot, asked) == null }
+  const model = compatRoadCatalogue.listedModel("zen", snapshot, asked)
+  const subscribed = snapshot?.models.some(each => each.plan != null) ?? false
+  const rests = setAside.isAside("zen", "plan")
+  const wallet = walletOf(model)
+  const shape = zenCatalogue.zenShape(asked)
+  let notes = compatChatCallModel.namedNote("OpenCode Zen", asked, snapshot, true, "gateway") ?? []
+  const paid = walletNote(asked, wallet, model?.plan == "paid" && !rests, model?.plan == null && subscribed)
+  if (paid != null) {
+    notes.push(paid)
+  }
+  return { refusal: "", kind: "", model: asked, at: route.address(zenAccounts.addressOf(wallet, shape, asked)), wire: ZEN_WIRES.get(shape), takes: zenCatalogue.zenWholeClaude(asked) ? "cloud" : null, notes: notes.length == 0 ? null : notes, unlisted: snapshot != null && snapshot.fetchedAtMs > 0 && model == null }
 }
 
-function zenElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null uses shell {
-  const status = fault.status ?? 0
-  if ((status != 404 && status != 410) || !target.path.startsWith("/zen/")) {
+function walletOf(model: compatRoadCatalogue.Live | null): zenAccounts.Wallet uses files, shell, secrets {
+  return model?.plan != null && !zenAccounts.withoutPlan(zenAccounts.identity()) && !setAside.isAside("zen", "plan") ? "go" : "balance"
+}
+
+function slot(model: string): string uses files, shell, secrets {
+  return setAside.isAside("zen", "plan") ? "balance" : walletOf(zenCatalogue.zenListed(model)) == "go" ? "plan" : ""
+}
+
+function walletNote(model: string, wallet: zenAccounts.Wallet, ended: bool, besideGo: bool): string | null {
+  const before = zenAccounts.walletBefore(model, wallet)
+  if (before == wallet) {
     return null
   }
-  return { ...target, path: `/inference/${target.path.slice(5)}` }
+  if (wallet == "go") {
+    return before == null ? null : prompts.ZEN_GO_PAYS
+  }
+  return ended ? prompts.ZEN_GO_ENDED : besideGo ? prompts.ZEN_BALANCE_PAYS : null
 }
 
-function zenSettled(target: route.Target) {
-  if (target.path.startsWith("/inference/")) {
-    zenAccounts.moved(target.path.startsWith("/inference/go/") ? "https://opencode.ai/zen/go/v1" : "https://opencode.ai/zen/v1")
+function planRefused(fault: dialog.Fault): bool {
+  return fault.status == 403 && (fault.body ?? "").includes("EntitlementError")
+}
+
+function onBalance(target: route.Target): route.Target uses shell {
+  return { ...target, path: route.address(zenAccounts.addressOf("balance", zenCatalogue.zenShape(target.model), target.model))?.path ?? target.path }
+}
+
+function zenElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null uses files, shell, secrets, clock {
+  if (!zenAccounts.onGo(target.path) || !planRefused(fault)) {
+    return null
   }
+  zenAccounts.noteNoPlan(zenAccounts.identity())
+  return zenCatalogue.zenListed(target.model)?.plan == "unread" ? onBalance(target) : null
+}
+
+function zenPaid(target: route.Target, reply: dialog.Reply): dialog.Reply uses shell {
+  const told = wirecore.text(wirecore.parse(reply.usage.statedCost ?? ""), "wallet")
+  return told == "go" || told == "go-plus" || (told == "" && zenAccounts.onGo(target.path)) ? { ...reply, sentOn: "sign-in" } : reply
 }

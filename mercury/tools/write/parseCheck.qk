@@ -4,18 +4,14 @@ const PLACE_IN_BRACKETS = regex.compile("\\s*\\(line \\d+(?:, column \\d+)?\\)",
 const PLACE_WORD = regex.compile("\\b(?:line|column|position|offset)\\s+\\d+", "i")
 const PARSE_ERROR_HEAD = regex.compile("^(?:(?:JSON|YAML)\\s+Parse error|BuildMessage):\\s*", "i")
 const PLACE_TAIL = regex.compile("\\s+at line \\d+, column \\d+:?$", "i")
+const LINE = regex.compile("\\bline (\\d+)", "i")
 const SPACES = regex.compile("\\s+", "")
-const LANGUAGE_NAMES: Map<string, string> = { typescript: "TypeScript", javascript: "JavaScript", tsx: "TSX", "c-sharp": "C#", cpp: "C++", css: "CSS", php: "PHP", powershell: "PowerShell", ini: "INI", html: "HTML", toml: "TOML" }
+const LANGUAGE_NAMES: Map<string, string> = { typescript: "TypeScript", javascript: "JavaScript", tsx: "TSX", "c-sharp": "C#", cpp: "C++", css: "CSS", php: "PHP", ini: "INI", html: "HTML", toml: "TOML" }
 
-let grammarEngine: grammarFacility.LoadedEngine | null = null
-
-function baseName(filePath: string): string {
-  const cut = filePath.lastIndexOf("/") > filePath.lastIndexOf("\\") ? filePath.lastIndexOf("/") : filePath.lastIndexOf("\\")
-  return filePath.slice(cut + 1)
-}
+const UNSURE_GRAMMARS = ["powershell"]
 
 function formatForPath(filePath: string): string {
-  const base = baseName(filePath)
+  const base = filesPath.lastName(filePath)
   const dot = base.lastIndexOf(".")
   const ext = dot > 0 ? base.slice(dot).toLowerCase() : ""
   if (ext == ".json") {
@@ -74,43 +70,57 @@ function sourceParseErrors(tree: treesitter.Tree): SourceParseError[] {
   return errors
 }
 
-door function errorsIn(lang: grammarRegistry.GrammarRegistryEntry, text: string): SourceParseError[] uses files, shell, network, clock fails grammarFacility.Unavailable {
-  if (grammarEngine == null) {
-    grammarEngine = grammarFacility.loadGrammarEngine()
-  }
-  const parsed = grammarFacility.parsePolyglot(grammarEngine, lang, utf8.unmarked(text), false)
+function errorsIn(lang: grammarRegistry.GrammarRegistryEntry, text: string): SourceParseError[] uses clock fails grammarFacility.Unavailable {
+  const parsed = grammarFacility.parsePolyglot(lang, utf8.unmarked(text), false)
   return sourceParseErrors(parsed.tree)
 }
 
 function checkSourceParseError(filePath: string, before: string | null, after: string): string | null uses files, shell, network, clock {
   const language = grammarFacility.languageForFile(filePath)
-  if (language == null) {
+  if (language == null || UNSURE_GRAMMARS.includes(language.name)) {
     return null
   }
-  grammarHost.awaitWarm()
   try {
     const afterErrors = errorsIn(language, after)
     if (afterErrors.length == 0) {
       return null
     }
-    let remaining: Map<string, int> = new Map()
-    if (before != null) {
-      for (const error of errorsIn(language, before)) {
-        remaining.set(error.key, (remaining.get(error.key) ?? 0) + 1)
-      }
+    const stood = before == null ? [] : errorsIn(language, before)
+    const places = before == null || stood.length == 0 ? [] : linesNow(before, after)
+    let more: Map<string, int> = new Map()
+    let old: Set<string> = new Set()
+    for (const error of stood) {
+      more.set(error.key, (more.get(error.key) ?? 0) - 1)
+      old.add(`${places[error.line - 1]} ${error.key}`)
     }
     for (const error of afterErrors) {
-      const count = remaining.get(error.key) ?? 0
-      if (count == 0) {
-        const name = LANGUAGE_NAMES.get(language.name) ?? language.name.slice(0, 1).toUpperCase() + language.name.slice(1)
-        return prompts.sourceParseError(name, error.line, error.node)
-      }
-      remaining.set(error.key, count - 1)
+      more.set(error.key, (more.get(error.key) ?? 0) + 1)
     }
-    return null
+    const fresh = afterErrors.find(error => (more.get(error.key) ?? 0) > 0 && !old.has(`${error.line} ${error.key}`))
+    if (fresh == null) {
+      return null
+    }
+    const name = LANGUAGE_NAMES.get(language.name) ?? language.name.slice(0, 1).toUpperCase() + language.name.slice(1)
+    return prompts.sourceParseError(name, fresh.line, fresh.node)
   } catch (e: grammarFacility.Unavailable) {
     return null
   }
+}
+
+function linesNow(before: string, after: string): int[] {
+  const was = before.split("\n")
+  const now = after.split("\n")
+  return lineAnchors.placesAfter(was, now, difference.changes(was, now).map(change => ({ start: change.before, removed: change.removed, added: change.added })))
+}
+
+function lineOf(err: string): int {
+  const found = regex.find(LINE, err, 0)
+  return found == null ? 0 : int(regex.group(found, err, 1) ?? "") ?? 0
+}
+
+function above(before: string, beforeErr: string, after: string, afterErr: string): bool {
+  const line = lineOf(beforeErr)
+  return line > 0 && lineOf(afterErr) < (linesNow(before, after).at(line - 1) ?? 0)
 }
 
 function skillProblem(text: string): string | null {
@@ -126,13 +136,13 @@ function skillProblem(text: string): string | null {
   if (description == null || description.kind != "string" || description.string.trim() == "") {
     return prompts.SKILL_NEEDS_DESCRIPTION
   }
-  if (parser.utf16Length(description.string.trim()) > skillListingFormat.MAX_LISTING_DESC_CHARS) {
+  if (utf8.count(description.string.trim()) > skillListingFormat.MAX_LISTING_DESC_CHARS) {
     return prompts.skillDescriptionTooLong(skillListingFormat.MAX_LISTING_DESC_CHARS)
   }
   return null
 }
 
-function coveredByLsp(w: lspServerManager.World, filePath: string): bool uses files {
+function coveredByLsp(mut w: lspServerManager.World, filePath: string): bool uses files, shell {
   for (const k of lspServerManager.getServersForFile(w, filePath)) {
     if (w.servers[k].state == "running") {
       return true
@@ -141,10 +151,19 @@ function coveredByLsp(w: lspServerManager.World, filePath: string): bool uses fi
   return false
 }
 
+function settingsPath(path: string): bool uses files, shell {
+  return filesystem.isSettingsFilePath(path) catch {
+    return false
+  }
+}
+
 function checkIntroducedParseError(filePath: string, beforeContent: string | null, afterContent: string, hasLspServer: bool): string | null uses files, shell, network, clock {
-  if (baseName(filePath) == "SKILL.md") {
+  if (filesPath.lastName(filePath) == "SKILL.md") {
     const problem = skillProblem(afterContent)
     return problem != null && (beforeContent == null || problem != skillProblem(beforeContent)) ? problem : null
+  }
+  if (settingsPath(filePath)) {
+    return validateSettingsEdit.newNote(beforeContent, afterContent)
   }
   if (hasLspServer) {
     return null
@@ -159,7 +178,7 @@ function checkIntroducedParseError(filePath: string, beforeContent: string | nul
   }
   if (beforeContent != null) {
     const beforeErr = parseOnce(format, beforeContent)
-    if (beforeErr != null && normalizeParseError(beforeErr) == normalizeParseError(afterErr)) {
+    if (beforeErr != null && normalizeParseError(beforeErr) == normalizeParseError(afterErr) && !above(beforeContent, beforeErr, afterContent, afterErr)) {
       return null
     }
   }

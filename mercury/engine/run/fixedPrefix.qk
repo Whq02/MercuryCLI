@@ -1,0 +1,56 @@
+type Kept = { kind: string, system: string[], tools: dialog.Tool[], digest: string, tokens: int }
+
+const KINDS = 5
+
+let kept: Kept[] = []
+
+door function known(kind: string, system: string[], tools: dialog.Tool[]): Kept | null {
+  for (const each of kept) {
+    if (each.kind == kind && each.tools == tools && each.system == system) {
+      return each
+    }
+  }
+  return null
+}
+
+door function keep(each: Kept) {
+  const most = KINDS * stepMemory.lanes()
+  if (most > 0) {
+    kept = [each, ...kept].slice(0, most)
+  }
+}
+
+door function forgotten() {
+  kept = []
+}
+
+function digestOf(kind: string, system: string[], tools: dialog.Tool[], text: () => string): string {
+  const had = known(kind, system, tools)
+  if (had != null) {
+    return had.digest
+  }
+  const digest = hash.sha256Hex(text())
+  keep({ kind, system, tools, digest, tokens: 0 })
+  return digest
+}
+
+function tokensOf(kind: string, system: string[], tools: dialog.Tool[], count: () => int): int {
+  const had = known(kind, system, tools)
+  if (had != null) {
+    return had.tokens
+  }
+  const tokens = count()
+  keep({ kind, system, tools, digest: "", tokens })
+  return tokens
+}
+
+function gaugeOf(system: string[], tools: dialog.Tool[]): dialog.RequestGaugeFixed {
+  const had = known("gauge", system, tools)
+  if (had != null) {
+    return { digest: had.digest, tokens: had.tokens }
+  }
+  const text = [...system, ...tools.map(tool => `${tool.name}\n${tool.description}\n${tool.schema}`)].join("\n")
+  const fixed = { digest: hash.sha256Hex(text), tokens: roughTokenEstimation.estimateContentTokens(text) }
+  keep({ kind: "gauge", system, tools, digest: fixed.digest, tokens: fixed.tokens })
+  return fixed
+}

@@ -13,7 +13,13 @@ function buildMoonshotExtras(args: compatWire.LaneExtrasArgs): Map<string, json.
   if (output != null) {
     extras.set("max_completion_tokens", output)
   }
-  extras.set("prompt_cache_key", cacheDomain.mintConversationCacheKey(args.conversationKey))
+  extras.set("prompt_cache_key", args.headKey)
+  if (args.cacheTtl == "1h") {
+    let kept: Map<string, json.Value> = new Map()
+    kept.set("mode", "implicit")
+    kept.set("ttl", "1h")
+    extras.set("prompt_cache_options", kept)
+  }
   return extras
 }
 

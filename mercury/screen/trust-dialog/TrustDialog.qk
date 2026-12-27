@@ -62,15 +62,3 @@ function trustCard(inner: int, tight: int, selected: int, tone: int, folder: str
   boxed.push(color.paint(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`, tone))
   return boxed
 }
-
-function trustHere(cwd: string) uses files, shell, clock {
-  if (trust.isHomeDirectory(cwd)) {
-    trust.setPathTrusted(cwd)
-    return
-  }
-  configProjectConfig.saveCurrentProjectConfig(current => {
-    let next = current
-    next.set("hasTrustDialogAccepted", true)
-    return next
-  })
-}

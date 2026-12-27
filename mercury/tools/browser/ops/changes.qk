@@ -1,0 +1,282 @@
+const LOOK_WAIT_MS = 2000
+const LOOK_MOST_MS = 200
+const CALM_MS = 80
+const LATE_MS = 300
+const SUGGESTED_MS = 400
+const CALM_MOST_MS = 500
+const ANSWER_MOST_MS = 1500
+const SHOWN_ROWS = 14
+const SHOWN_CHARS = 1200
+const GONE_NAMED = 3
+const KEPT_ROWS = 4000
+const ANSWERED = ["Fetch", "XHR"]
+const URGENT = ["alert", "alertdialog", "dialog", "status"]
+
+const CALM = `(calm, least, suggested, limit) => new Promise(done => {
+  const began = performance.now();
+  let due = began + least;
+  const watch = new MutationObserver(() => { due = performance.now() + calm; });
+  watch.observe(document, { childList: true, characterData: true, subtree: true });
+  const field = document.activeElement;
+  const suggests = field !== null && field.matches('[role=combobox], [role=searchbox], [type=search], [aria-autocomplete], [aria-controls], input[list]');
+  const look = () => {
+    const left = Math.min(Math.max(due, suggests ? began + suggested : 0), began + limit) - performance.now();
+    if (left > 0) {
+      setTimeout(look, left);
+      return;
+    }
+    watch.disconnect();
+    done(true);
+  };
+  look();
+})`
+
+type Said = { rows: string[], more: int }
+
+type Group = { urgent: bool, lines: string[] }
+
+function look(mut w: sessionShapes.World, t: int, found: opsTargets.Found | null): sessionShapes.Look | null uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const at = page.where(w, t)
+  const attached = owners.sessionAttached(w, t)
+  if (at.p < 0 || opsSettle.pending(w, t, false) || attached && !owners.originApproved(w, owners.originOf(page.url(w, t)))) {
+    return null
+  }
+  const frame = cdpPage.mainFrame(w, at.h, at.p)
+  const document = cdpPage.loaderOf(w, at.h, at.p, frame)
+  const asked = w.holds[at.h].pages[at.p].asked
+  const began = clock.awake()
+  let seen: sessionShapes.Look | null = null
+  try {
+    const tree = cdpAccessibility.snapshot(w, at.h, at.target, frame, !attached, 0, began, began + LOOK_WAIT_MS)
+    seen = { document, rows: page.rowsOf(tree), target: found == null ? 0 : opsTargets.backendOf(w, t, found), asked }
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    seen = null
+  }
+  const now = page.where(w, t)
+  if (now.p >= 0) {
+    const took = clock.awake() - began
+    const had = w.holds[now.h].pages[now.p].lookMs
+    w.holds[now.h].pages[now.p].lookMs = had == 0 ? took : min(had, took)
+    w.holds[now.h].pages[now.p].treeOf.set(frame, document)
+  }
+  return opsSettle.pending(w, t, false) ? null : seen
+}
+
+function told(mut w: sessionShapes.World, t: int, seen: sessionShapes.Look) {
+  const at = page.where(w, t)
+  if (at.p >= 0) {
+    w.holds[at.h].pages[at.p].told = seen.rows.length > KEPT_ROWS ? null : seen
+  }
+}
+
+function lastTold(w: sessionShapes.World, t: int, document: string): sessionShapes.Look | null {
+  const at = page.where(w, t)
+  const last = at.p < 0 ? null : w.holds[at.h].pages[at.p].told
+  return last == null || last.document != document ? null : last
+}
+
+function before(mut w: sessionShapes.World, t: int, found: opsTargets.Found | null): sessionShapes.Look | null uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const at = page.where(w, t)
+  return at.p >= 0 && w.holds[at.h].pages[at.p].lookMs > LOOK_MOST_MS ? null : look(w, t, found)
+}
+
+function answering(w: sessionShapes.World, t: int, asked: int): bool {
+  const at = page.where(w, t)
+  return at.p >= 0 && w.holds[at.h].pages[at.p].requests.some(request => request.serial > asked && !request.done && ANSWERED.includes(request.type))
+}
+
+function calm(mut w: sessionShapes.World, t: int, least: int, suggested: int): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const at = page.where(w, t)
+  if (at.p < 0) {
+    return false
+  }
+  try {
+    const waits = [CALM_MS, least, suggested, CALM_MOST_MS].map(ms => cdpPage.value(`${ms}`))
+    return !cdpPage.evaluateSoft(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), "utility", CALM, waits, true, clock.awake(), clock.awake() + LOOK_WAIT_MS).abandoned
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return false
+  }
+}
+
+function words(row: sessionShapes.TreeRow): string {
+  return `${page.rowHead(row)} ${row.state}`
+}
+
+function speaks(row: sessionShapes.TreeRow): bool {
+  return row.role != "StaticText" || row.name.trim() != ""
+}
+
+function apart(rows: sessionShapes.TreeRow[], others: sessionShapes.TreeRow[], key: (row: sessionShapes.TreeRow) => string): sessionShapes.TreeRow[] {
+  let left: Map<string, int> = new Map()
+  for (const other of others) {
+    const k = key(other)
+    left.set(k, (left.get(k) ?? 0) + 1)
+  }
+  let out: sessionShapes.TreeRow[] = []
+  for (const row of rows) {
+    const k = key(row)
+    const n = left.get(k) ?? 0
+    if (n > 0) {
+      left.set(k, n - 1)
+    } else {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function below(rows: sessionShapes.TreeRow[], node: int): int[] {
+  const at = node == 0 ? -1 : rows.findIndex(row => row.node == node)
+  let out: int[] = []
+  for (let i = at; i >= 0 && i < rows.length && (i == at || rows[i].depth > rows[at].depth); i += 1) {
+    out.push(i)
+  }
+  return out
+}
+
+function grouped(rows: sessionShapes.TreeRow[], fresh: sessionShapes.TreeRow[]): Group[] {
+  const wanted: Set<int> = new Set(fresh.map(row => row.at))
+  let groups: Group[] = []
+  let open: int[] = []
+  for (const row of rows) {
+    while (open.length > 0 && open[open.length - 1] >= row.depth) {
+      open.pop()
+    }
+    if (!wanted.has(row.at)) {
+      continue
+    }
+    if (open.length == 0) {
+      groups.push({ urgent: false, lines: [] })
+    }
+    const last = groups.length - 1
+    groups[last].urgent = groups[last].urgent || URGENT.includes(row.role)
+    groups[last].lines.push(page.rowLine({ ...row, focused: false }, open.length + 2))
+    open.push(row.depth)
+  }
+  return groups
+}
+
+function shown(groups: Group[]): Said {
+  let said: string[] = []
+  let chars = 0
+  let more = 0
+  for (const line of groups.filter(group => group.urgent).concat(groups.filter(group => !group.urgent)).flatMap(group => group.lines)) {
+    if (said.length >= SHOWN_ROWS || chars + line.length > SHOWN_CHARS) {
+      more += 1
+      continue
+    }
+    said.push(line)
+    chars += line.length
+  }
+  return { rows: said, more }
+}
+
+function gone(rows: sessionShapes.TreeRow[], lost: sessionShapes.TreeRow[]): Said {
+  const wanted: Set<int> = new Set(lost.map(row => row.at))
+  let heads: string[] = []
+  let below: int[] = []
+  let cover = -1
+  for (const row of rows) {
+    if (cover >= 0 && row.depth <= cover) {
+      cover = -1
+    }
+    if (!wanted.has(row.at)) {
+      continue
+    }
+    if (cover >= 0) {
+      below[below.length - 1] += 1
+      continue
+    }
+    cover = row.depth
+    heads.push(page.rowHead(row))
+    below.push(0)
+  }
+  return { rows: heads.slice(0, GONE_NAMED).map((head, i) => below[i] == 0 ? head : prompts.browserGoneRow(head, below[i])), more: max(0, heads.length - GONE_NAMED) }
+}
+
+type Change = { fresh: sessionShapes.TreeRow[], lost: sessionShapes.TreeRow[], moved: sessionShapes.TreeRow[] }
+
+function byNode(row: sessionShapes.TreeRow): string {
+  return `${row.node} ${words(row)}`
+}
+
+function once(rows: sessionShapes.TreeRow[], key: (row: sessionShapes.TreeRow) => string): Set<string> {
+  let counts: Map<string, int> = new Map()
+  for (const row of rows) {
+    counts.set(key(row), (counts.get(key(row)) ?? 0) + 1)
+  }
+  return new Set(rows.map(key).filter(each => counts.get(each) == 1))
+}
+
+function reordered(before: sessionShapes.TreeRow[], after: sessionShapes.TreeRow[], key: (row: sessionShapes.TreeRow) => string): sessionShapes.TreeRow[] {
+  const known = once(before, key)
+  const there = once(after, key)
+  const was = before.filter(row => known.has(key(row)) && there.has(key(row)))
+  const now = after.filter(row => known.has(key(row)) && there.has(key(row)))
+  let first = 0
+  while (first < now.length && key(was[first]) == key(now[first])) {
+    first += 1
+  }
+  let end = now.length
+  while (end > first && key(was[end - 1]) == key(now[end - 1])) {
+    end -= 1
+  }
+  return now.slice(first, end)
+}
+
+function alike(before: sessionShapes.TreeRow[], after: sessionShapes.TreeRow[]): bool {
+  return before.length == after.length && before.every((row, i) => words(row) == words(after[i]))
+}
+
+function ahead(rows: sessionShapes.TreeRow[], at: int): int {
+  for (let i = at - 1; i >= 0; i -= 1) {
+    if (rows[i].role != "StaticText") {
+      return rows[i].node
+    }
+  }
+  return 0
+}
+
+function compared(before: sessionShapes.TreeRow[], after: sessionShapes.TreeRow[], own: int[], target: int): Change {
+  const other = apart(after, before, byNode)
+  const was = apart(before, after, byNode)
+  const now: Set<int> = new Set(other.map(row => row.node))
+  const fresh = apart(other, was, words).filter(row => !own.includes(row.at) && speaks(row))
+  const renewed: Set<int> = new Set(fresh.filter(row => row.role == "StaticText").map(row => ahead(after, row.at)))
+  const lost = apart(was, other, words).filter(row => (row.node == 0 || !now.has(row.node)) && (own.length == 0 || row.node != target) && speaks(row))
+  const moved = reordered(before, after, byNode)
+  return { fresh, lost: lost.filter(row => row.role != "StaticText" || !renewed.has(ahead(before, row.at))), moved: moved.length > 0 ? moved : reordered(before, after, words) }
+}
+
+function since(mut w: sessionShapes.World, t: int, start: sessionShapes.Look | null, own: bool, still: bool): resultText.Pair uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  let waited = false
+  while (start != null) {
+    const after = calm(w, t, waited ? LATE_MS : CALM_MS, own && !waited ? SUGGESTED_MS : 0) ? look(w, t, null) : null
+    if (after == null || after.document != start.document) {
+      break
+    }
+    const typed = own ? below(after.rows, after.rows.find(row => row.focused)?.node ?? 0).concat(below(after.rows, start.target)) : []
+    const change = compared(start.rows, after.rows, typed, start.target)
+    if (waited || change.fresh.length > 0 || !answering(w, t, start.asked) && (!still || change.lost.length + change.moved.length > 0)) {
+      const known = lastTold(w, t, after.document) ?? start
+      told(w, t, after)
+      const whole = compared(known.rows, after.rows, typed, start.target)
+      const acted: Set<int> = new Set(change.fresh.map(row => row.at))
+      const groups = grouped(after.rows, change.fresh).concat(grouped(after.rows, whole.fresh.filter(row => !acted.has(row.at))))
+      return browserActionText.news(shown(groups), shown(grouped(after.rows, change.moved)), gone(known.rows, whole.lost), still && alike(known.rows, after.rows))
+    }
+    waited = true
+    const last = clock.awake() + ANSWER_MOST_MS
+    while (answering(w, t, start.asked) && clock.awake() < last) {
+      opsSettle.pumpTab(w, t, clock.awake() + 20)
+    }
+  }
+  const pending = page.pendingUrl(w, t)
+  return pending == null ? webResultText.raw("") : browserActionText.onItsWay(pending)
+}
+
+function called(before: sessionShapes.Look | null, selector: string): string {
+  const node = cdpQuery.numbered(selector)
+  const row = before == null || node < 0 ? null : before.rows.find(row => row.node == node) ?? null
+  return row == null ? selector : `${selector} (${page.rowHead(row)})`
+}

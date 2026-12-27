@@ -1,9 +1,14 @@
-const BUSY_RETRY_RUNGS_MS = [1000, 2000, 4000, 8000, 16000, 30000]
+const BUSY_RETRY_RUNGS_MS = [300, 700, 1500, 3000]
+const BROKEN_FIRST_MS = 100
+const BUSY_RETRY_STEADY_MS = 5000
+const BUSY_RETRY_MOST_MS = 20000
+const BUSY_RETRY_SHARE = 60
+const BUSY_RETRY_BUDGET_MS = 61000
 const BUSY_RETRY_QUIET_MS = 2000
 
 type BusyRetryLadder = { budgetMs: int, startedAtMs: int, rung: int, spentMs: int, waitsMs: int[] }
 
-type BusyRetryStep = { waitMs: int, quiet: bool, attempt: int, total: int }
+type BusyRetryStep = { waitMs: int, quiet: bool, attempt: int }
 
 function isBusyRefusal(fault: dialog.Fault): bool {
   const status = fault.status ?? 0
@@ -26,54 +31,53 @@ function takesBusyLadder(fault: dialog.Fault): bool {
 }
 
 function openBusyRetryLadder(nowMs: int): BusyRetryLadder {
-  let whole = 0
-  for (const ms of BUSY_RETRY_RUNGS_MS) {
-    whole += ms
-  }
-  return { budgetMs: whole, startedAtMs: nowMs, rung: 0, spentMs: 0, waitsMs: [] }
+  return { budgetMs: BUSY_RETRY_BUDGET_MS, startedAtMs: nowMs, rung: 0, spentMs: 0, waitsMs: [] }
 }
 
 function floorOf(ms: int): int {
   return max(1, (ms * 3 + 3) / 4)
 }
 
-function nextBusyRetry(mut ladder: BusyRetryLadder, askedMs: int, nowMs: int, spread: float): BusyRetryStep | null {
-  const left = ladder.budgetMs - ladder.spentMs
-  if (ladder.rung >= BUSY_RETRY_RUNGS_MS.length || left <= 0 || askedMs > left) {
+function steadyMs(sinceMs: int): int {
+  return min(BUSY_RETRY_MOST_MS, max(BUSY_RETRY_STEADY_MS, sinceMs / BUSY_RETRY_SHARE))
+}
+
+function rungMsAt(rung: int, sinceMs: int): int {
+  return rung < BUSY_RETRY_RUNGS_MS.length ? BUSY_RETRY_RUNGS_MS[rung] : steadyMs(sinceMs)
+}
+
+function turnedAway(fault: dialog.Fault): bool {
+  const status = fault.status ?? 0
+  return fault.inStream != true && (status == 429 || status >= 500)
+}
+
+function nextBusyRetry(mut ladder: BusyRetryLadder, fault: dialog.Fault, askedMs: int, nowMs: int, spread: float): BusyRetryStep | null {
+  const since = max(ladder.spentMs, nowMs - ladder.startedAtMs)
+  const left = ladder.budgetMs - since
+  if (left <= 0 || askedMs > left) {
     return null
   }
-  const rungMs = BUSY_RETRY_RUNGS_MS[ladder.rung]
-  const floorMs = floorOf(rungMs)
-  let reserveMs = 0
-  for (let rung = ladder.rung + 1; rung < BUSY_RETRY_RUNGS_MS.length; rung += 1) {
-    reserveMs += floorOf(BUSY_RETRY_RUNGS_MS[rung])
-  }
-  const availableMs = left >= floorMs + reserveMs ? left - reserveMs : left
+  const rungMs = ladder.rung == 0 && !isBusyRefusal(fault) ? BROKEN_FIRST_MS : rungMsAt(ladder.rung, since)
   const jittered = Math.round(rungMs + rungMs * (2.0 * spread - 0.25))
-  let waitMs = min(min(max(floorMs, jittered), BUSY_RETRY_RUNGS_MS[BUSY_RETRY_RUNGS_MS.length - 1]), availableMs)
-  if (askedMs > waitMs) {
-    waitMs = askedMs
-  }
+  const waitMs = max(askedMs, min(min(max(floorOf(rungMs), jittered), max(rungMs, BUSY_RETRY_STEADY_MS)), left))
   const attempt = ladder.rung + 1
-  let total = attempt
-  let remaining = left - waitMs
-  for (let rung = ladder.rung + 1; rung < BUSY_RETRY_RUNGS_MS.length && remaining > 0; rung += 1) {
-    total += 1
-    remaining -= min(BUSY_RETRY_RUNGS_MS[rung], remaining)
-  }
   const quiet = nowMs - ladder.startedAtMs < BUSY_RETRY_QUIET_MS
   ladder.rung += 1
   ladder.spentMs += waitMs
   ladder.waitsMs.push(waitMs)
-  return { waitMs, quiet, attempt, total }
+  return { waitMs, quiet, attempt }
 }
 
 const ORDINALS = ["second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
 
 function busyRecoveryDetail(provider: string, fault: dialog.Fault, waitsMs: int[]): string {
   const waits = waitsMs.map(ms => recoveryBudget.retrySeconds(ms, "wait"))
-  const list = waits.length <= 1 ? waits.join("") : `${waits.slice(0, waits.length - 1).join(", ")} and ${waits[waits.length - 1]}`
-  const ordinal = waits.length == 0 ? "next" : ORDINALS[min(waits.length, ORDINALS.length) - 1]
+  let whole = 0
+  for (const ms of waitsMs) {
+    whole += ms
+  }
+  const list = waits.length <= 1 ? waits.join("") : waits.length > ORDINALS.length ? `${waits.length} waits of ${responses.waitWords(whole)} in all` : `${waits.slice(0, waits.length - 1).join(", ")} and ${waits[waits.length - 1]}`
+  const ordinal = waits.length == 0 ? "next" : waits.length > ORDINALS.length ? "last" : ORDINALS[waits.length - 1]
   const status = fault.status == null ? "" : ` HTTP ${fault.status ?? 0}`
   const message = fault.said ?? fault.message
   const words = message == "" ? "" : `: ${message}`
@@ -86,7 +90,8 @@ function recovered(reply: dialog.Reply, ladder: BusyRetryLadder, fault: dialog.F
   return { ...reply, recoveryLine: `${provider} was busy${itemGap.GAP}answered after ${n} ${n == 1 ? "retry" : "retries"} (${seconds} s)`, recoveryDetail: busyRecoveryDetail(provider, fault, ladder.waitsMs) }
 }
 
-function openForTurn(now: int): BusyRetryLadder uses files, shell {
+function openForTurn(now: int, patient: bool): BusyRetryLadder uses files, shell {
   const ladder = openBusyRetryLadder(now)
-  return { ...ladder, budgetMs: min(ladder.budgetMs, recoveryBudget.recoveryBudgetMs()) }
+  const patience = recoveryBudget.recoveryBudgetMs()
+  return { ...ladder, budgetMs: patient ? patience : min(ladder.budgetMs, patience) }
 }

@@ -16,7 +16,7 @@ function fresh(): Store {
 }
 
 function checkedLeaseStorage(file: string, create: bool): bool uses files fails StoreFault {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const dir = paths.dirname(style, file)
   try {
     if (files.lstat(dir).kind != "folder") {
@@ -75,13 +75,6 @@ function writeStore(file: string, store: Store) uses files fails StoreFault {
   }
 }
 
-function there(path: string): bool uses files {
-  files.lstat(path) catch {
-    return false
-  }
-  return true
-}
-
 function slugOf(reason: string): string {
   let slug = ""
   for (const c of reason.toLowerCase()) {
@@ -106,7 +99,7 @@ function setLeaseStoreAside(file: string, reason: string): string uses files, cl
   }
   const named = `${file}.set-aside-${stamp}Z-${slugOf(reason)}`
   let aside = named
-  for (let copy = 2; there(aside); copy += 1) {
+  for (let copy = 2; quietly.stands(aside); copy += 1) {
     aside = `${named}-${copy}`
   }
   try {
@@ -116,7 +109,7 @@ function setLeaseStoreAside(file: string, reason: string): string uses files, cl
   } catch (e: files.Denied) {
     fail StoreFault { kind: "unreadable", words: `${file} could not be set aside` }
   }
-  const words = `The lease store ${file} could not be read (${reason}) and was set aside as ${paths.basename(gitRoot.style(), aside)}. Every lease it held is gone, in every worktree of this repository: each agent takes its leases again with lease_take before it writes.`
+  const words = `The lease store ${file} could not be read (${reason}) and was set aside as ${paths.basename(filesPath.style(), aside)}. Every lease it held is gone, in every worktree of this repository: each agent takes its leases again with lease_take before it writes.`
   writeStore(file, { ...fresh(), notices: [{ at, words }] })
   return words
 }
@@ -163,7 +156,9 @@ function foreignLeasesCovering(store: Store, target: string, holder: leaseHolder
     return []
   }
   const exact = probesOf([target])
-  return byPath(store.leases.filter(lease => exact.includes(lease.path) && !holds(lease, holder)))
+  const covering = store.leases.filter(lease => exact.includes(lease.path))
+  const closest = covering.filter(lease => holds(lease, holder)).reduce((most, lease) => max(most, lease.path.length), 0)
+  return byPath(covering.filter(lease => lease.path.length > closest && !holds(lease, holder)))
 }
 
 function foreignLeasesInside(store: Store, target: string, holder: leaseHolders.LeaseHolder): ProjectLease[] {

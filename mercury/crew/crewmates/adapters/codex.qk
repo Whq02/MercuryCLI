@@ -66,10 +66,6 @@ door function nextEvent(cid: int): int {
   return found.eventSeq + 1
 }
 
-function note(words: string) uses files, shell, clock, random, screen {
-  debugLog.logForDebugging(words, "debug")
-}
-
 function lineHeard(cid: int, line: string) uses files, shell, screen, network, clock, random, secrets {
   const parsed = json.parse(line) catch {
     return
@@ -84,9 +80,7 @@ function lineHeard(cid: int, line: string) uses files, shell, screen, network, c
   if (seatId == null) {
     return
   }
-  seatBridge.seatEvent(seatId, { sourceEventId: `${method.string}-${seq}`, kind: method.string, payload: wirecore.at(parsed, "params"), atMs: clock.now() }) catch (e: files.Denied | files.NotFound) {
-    note(`[crew/codex] activity not kept: ${e.kind}`)
-  }
+  seatBridge.seatEvent(seatId, { sourceEventId: `${method.string}-${seq}`, kind: method.string, payload: wirecore.at(parsed, "params"), atMs: clock.now() })
 }
 
 function exited(cid: int, child: int) uses files, shell, screen, network, clock, random, secrets {
@@ -97,7 +91,7 @@ function exited(cid: int, child: int) uses files, shell, screen, network, clock,
     return
   }
   seatBridge.seatLifecycle(seatId, "exited") catch (e: files.Denied | files.NotFound) {
-    note(`[crew/codex] seat lifecycle not kept: ${e.kind}`)
+    debugLog.logForDebugging(`[crew/codex] seat lifecycle not kept: ${e.kind}`, "debug")
   }
 }
 
@@ -114,7 +108,7 @@ function ensureChild(cid: int): int uses files, shell, screen, network, clock, r
   if (state != null && state.child != 0) {
     return state.child
   }
-  const child = ndjsonChild.realNdjsonChild("codex", ["app-server"], null, subprocessEnv.subprocessEnv("window", false))
+  const child = ndjsonChild.realNdjsonChild("codex", ["app-server"], null, subprocessEnv.subprocessEnv("person", false))
   childSet(cid, child)
   ndjsonChild.onLine(child, lineListener(cid))
   ndjsonChild.onExit(child, exitListener(cid, child))
@@ -164,11 +158,7 @@ function handshake(cid: int): seatBridge.SeatHandshakeResult uses files, shell, 
   }
   const agent = wirecore.at(wirecore.at(result.parsed, "result"), "userAgent")
   const userAgent = agent != null && agent.kind == "string" ? agent.string : null
-  let raw: Map<string, json.Value> = new Map()
-  if (userAgent != null) {
-    raw.set("userAgent", jsonvalue.text(userAgent))
-  }
-  return { protocol: "codex-app-server@jsonrpc-initialize", revision: userAgent ?? "unknown-revision", declared: codexDeclaredCapabilities(), raw: { kind: "map", map: raw } }
+  return { protocol: "codex-app-server@jsonrpc-initialize", revision: userAgent ?? "unknown-revision", declared: codexDeclaredCapabilities() }
 }
 
 door function retired(cid: int) {
@@ -194,7 +184,6 @@ function transportOf(cid: int): seatBridge.ExternalSeatTransport {
   return {
     adapterKind: "codex",
     displayName: "Codex",
-    mercuryOwnsProcess: true,
     handshake: () => handshake(cid),
     bindSeat: (seatId, _agentId) => bound(cid, seatId),
     detach: () => detach(cid)

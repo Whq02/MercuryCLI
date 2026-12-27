@@ -10,7 +10,7 @@ const READ_SAFE_WHOLE_BYTES = 262144
 
 type Options = { maxChars: int, headShare: int, maxLineChars: int, noun: string, path: string, road: string, note: string, totalBytes: int }
 
-type Cut = { text: string, head: string, tail: string, cut: bool, headEndIndex: int, tailStartIndex: int, shownChars: int, omittedChars: int, omittedLines: int, totalChars: int, totalLines: int, marker: string }
+type Cut = { text: string, cut: bool, shownChars: int, marker: string }
 
 type Clamped = { text: string, omittedChars: int, omittedBytes: int, firstClampedLine: int }
 
@@ -34,7 +34,7 @@ function readFileCall(filePath: string, opts: ReadCall): string {
   return prompts.readFileCall(quoted, opts.offset ?? 1, opts.limit ?? READ_SLICE_LIMIT, false, slice)
 }
 
-function cutLinesForModel(lines: string[], maxChars: int, roads: string[]): string[] {
+function cutLinesForModel(lines: string[], maxChars: int, road: (index: int) => string): string[] {
   let out: string[] = []
   for (let index = 0; index < lines.length; index += 1) {
     const source = lines[index]
@@ -42,10 +42,16 @@ function cutLinesForModel(lines: string[], maxChars: int, roads: string[]): stri
       out.push(source)
     } else {
       const o = options(maxChars, 0)
-      out.push(lineModeCut(source, { ...o, noun: "line", road: roads[index] }).text)
+      out.push(lineModeCut(source, { ...o, noun: "line", road: road(index) }).text)
     }
   }
   return out
+}
+
+const CUT_LINE = regex.compile("\\[\u{2026} [\\d,]+ [a-z]+ omitted", "")
+
+function cutIn(line: string): bool {
+  return regex.test(CUT_LINE, line)
 }
 
 function formatCutMarker(omitted: string, shown: string, total: string, noun: string, road: string, note: string): string {
@@ -95,11 +101,7 @@ function tailEdge(text: string, index: int): int {
 }
 
 function within(text: string, maxChars: int): bool {
-  return text.length <= maxChars || utf8.count(text) <= maxChars
-}
-
-function unitsTo(text: string, at: int): int {
-  return utf8.count(text.slice(0, at))
+  return text.length <= maxChars || (text.length + 2) / 3 <= maxChars && utf8.count(text) <= maxChars
 }
 
 function byteAt(text: string, unit: int, up: bool): int {
@@ -130,7 +132,7 @@ function snapWordEnd(text: string, maxChars: int, minPercent: int): int {
   if (graphemeBound >= text.length) {
     return text.length
   }
-  const floor = byteAt(text, unitsTo(text, graphemeBound) * minPercent / 100, false)
+  const floor = byteAt(text, strings.unitsTo(text, graphemeBound) * minPercent / 100, false)
   for (let i = graphemeBound; i > floor; i -= 1) {
     if (spaced(text.charAt(i))) {
       let trimmed = i
@@ -155,7 +157,7 @@ function snapSentenceOrWordEnd(text: string, maxChars: int): int {
   if (graphemeBound >= text.length) {
     return text.length
   }
-  const bound = unitsTo(text, graphemeBound)
+  const bound = strings.unitsTo(text, graphemeBound)
   const sentenceFloor = byteAt(text, bound * 6 / 10, false)
   for (let i = graphemeBound; i > sentenceFloor; i -= 1) {
     const ch = text.charAt(i - 1)
@@ -220,7 +222,7 @@ function findBlockHeadEnd(text: string, maxChars: int): int {
   if (limit >= text.length) {
     return text.length
   }
-  const units = unitsTo(text, limit)
+  const units = strings.unitsTo(text, limit)
   const paraIdx = text.lastIndexOf("\n\n", byteAt(text, units >= 2 ? units - 2 : 0, false))
   if (paraIdx >= byteAt(text, units * 7 / 10, true)) {
     return paraIdx
@@ -234,7 +236,7 @@ function findBlockHeadEnd(text: string, maxChars: int): int {
 
 function findBlockTailStart(text: string, minIndex: int, budget: int): int {
   const total = utf8.count(text)
-  const least = unitsTo(text, minIndex)
+  const least = strings.unitsTo(text, minIndex)
   const rawStart = least > total - budget ? least : total - budget
   if (rawStart >= total) {
     return text.length
@@ -263,15 +265,15 @@ function clampLinesInBlock(text: string, maxLineChars: int): Clamped {
     if (size <= maxLineChars) {
       lines.push(line)
     } else {
-      const room = maxLineChars - utf8.count(formatCutMarker(`${prompts.grouped(size)} chars`, "", "", "", "", "")) - 1
+      const room = maxLineChars - utf8.count(formatCutMarker(`${numerals.grouped(size)} chars`, "", "", "", "", "")) - 1
       const end = headEdge(line, snapWordEnd(line, room > 0 ? room : 0, 70))
-      const omitted = size - unitsTo(line, end)
+      const omitted = size - strings.unitsTo(line, end)
       if (firstClampedLine < 0) {
         firstClampedLine = index
       }
       omittedChars += omitted
       omittedBytes += line.length - end
-      const marker = formatCutMarker(`${prompts.grouped(omitted)} chars`, "", "", "", "", "")
+      const marker = formatCutMarker(`${numerals.grouped(omitted)} chars`, "", "", "", "", "")
       lines.push(end == 0 ? (utf8.count(marker) <= maxLineChars ? marker : "\u{2026}") : `${line.slice(0, end)} ${marker}`)
     }
     index += 1
@@ -295,18 +297,17 @@ function lineModeCut(text: string, o: Options): Cut
   requires o.maxChars >= 1
   ensures !result.cut || result.shownChars <= o.maxChars
 {
-  const totalLines = lineCountOf(text)
   const total = utf8.count(text)
   if (total <= o.maxChars) {
-    return { text, head: text, tail: "", cut: false, headEndIndex: text.length, tailStartIndex: text.length, shownChars: total, omittedChars: 0, omittedLines: 0, totalChars: total, totalLines, marker: "" }
+    return { text, cut: false, shownChars: total, marker: "" }
   }
   const candidate = text.slice(0, snapSentenceOrWordEnd(text, o.maxChars)).trimEnd()
   const end = headEdge(text, candidate.length)
   const head = text.slice(0, end)
   const shown = utf8.count(head)
   const omittedChars = total - shown
-  const marker = formatCutMarker(`${prompts.grouped(omittedChars)} chars`, prompts.grouped(shown), prompts.grouped(total), o.noun, road(o, lineCountOf(head)), o.note)
-  return { text: `${head} ${marker}`, head, tail: "", cut: true, headEndIndex: end, tailStartIndex: text.length, shownChars: shown, omittedChars, omittedLines: totalLines - lineCountOf(head), totalChars: total, totalLines, marker }
+  const marker = formatCutMarker(`${numerals.grouped(omittedChars)} chars`, numerals.grouped(shown), numerals.grouped(total), o.noun, road(o, lineCountOf(head)), o.note)
+  return { text: `${head} ${marker}`, cut: true, shownChars: shown, marker }
 }
 
 function fitted(o: Options, text: string, totalLines: int, file: bool, tailChunk: string): Cut
@@ -331,11 +332,7 @@ function fitted(o: Options, text: string, totalLines: int, file: bool, tailChunk
 }
 
 function cutFileHeadAndTail(headChunk: string, tailChunk: string, o: Options): Cut {
-  return fitted(o, headChunk, 0, true, tailChunk)
-}
-
-function sized(bytes: int): string {
-  return textFormat.formatFileSize(bytes)
+  return fitted(o, headChunk.slice(0, headChunk.length - utf8.pending(headChunk)), 0, true, tailChunk.slice(utf8.ahead(tailChunk, 0)))
 }
 
 function fileWindow(headChunk: string, tailChunk: string, o: Options, room: int): Cut {
@@ -347,7 +344,7 @@ function fileWindow(headChunk: string, tailChunk: string, o: Options, room: int)
   let syntheticCloseFence = ""
   const headFence = fenceStateOf(headRaw)
   if (headFence.open) {
-    if (unitsTo(headRaw, headFence.openedLineStart) >= headBudget / 4) {
+    if (strings.unitsTo(headRaw, headFence.openedLineStart) >= headBudget / 4) {
       headEnd = headFence.openedLineStart > 0 && headChunk.charAt(headFence.openedLineStart - 1) == "\n" ? headFence.openedLineStart - 1 : headFence.openedLineStart
       headRaw = headChunk.slice(0, headEnd)
     } else {
@@ -366,15 +363,13 @@ function fileWindow(headChunk: string, tailChunk: string, o: Options, room: int)
   const tailTrimmed = tailRaw.slice(skip)
   const head = clampLinesInBlock(headTrimmed, o.maxLineChars)
   const tail = clampLinesInBlock(tailTrimmed, o.maxLineChars)
-  const headLines = lineCountOf(headTrimmed)
-  const tailLines = lineCountOf(tailTrimmed)
   const shownBytes = headTrimmed.length - head.omittedBytes + tailTrimmed.length - tail.omittedBytes
   const total = o.totalBytes
   const omittedBytes = total - shownBytes > 0 ? total - shownBytes : 0
-  const marker = formatCutMarker(sized(omittedBytes), sized(shownBytes), sized(total), o.noun, road(o, completeHeadLines(headChunk, headTrimmed, head.firstClampedLine)), o.note)
+  const marker = formatCutMarker(textFormat.formatFileSize(omittedBytes), textFormat.formatFileSize(shownBytes), textFormat.formatFileSize(total), o.noun, road(o, completeHeadLines(headChunk, headTrimmed, head.firstClampedLine)), o.note)
   const headOut = head.text + syntheticCloseFence
   const tailOut = tail.text
-  return { text: tailOut == "" ? `${headOut}\n${marker}` : `${headOut}\n${marker}\n${tailOut}`, head: headOut, tail: tailOut, cut: true, headEndIndex: headTrimmed.length - head.omittedBytes, tailStartIndex: total - (tailTrimmed.length - tail.omittedBytes), shownChars: shownBytes, omittedChars: omittedBytes, omittedLines: 0, totalChars: total, totalLines: headLines + tailLines, marker }
+  return { text: tailOut == "" ? `${headOut}\n${marker}` : `${headOut}\n${marker}\n${tailOut}`, cut: true, shownChars: shownBytes, marker }
 }
 
 function cutForModel(text: string, maxChars: int, headShare: float, note: string): string {
@@ -389,7 +384,7 @@ function cut(text: string, o: Options): Cut {
       return fitted(o, text, totalLines, false, "")
     }
     const total = utf8.count(text)
-    return { text: clamped.text, head: clamped.text, tail: "", cut: clamped.omittedChars > 0, headEndIndex: text.length, tailStartIndex: text.length, shownChars: total - clamped.omittedChars, omittedChars: clamped.omittedChars, omittedLines: 0, totalChars: total, totalLines, marker: "" }
+    return { text: clamped.text, cut: clamped.omittedChars > 0, shownChars: total - clamped.omittedChars, marker: "" }
   }
   return fitted(o, text, totalLines, false, "")
 }
@@ -407,7 +402,7 @@ function blockWindow(text: string, o: Options, totalLines: int, room: int): Cut 
   let syntheticCloseFence = ""
   const headFence = fenceStateOf(headRaw)
   if (headFence.open) {
-    if (unitsTo(headRaw, headFence.openedLineStart) >= headBudget / 4) {
+    if (strings.unitsTo(headRaw, headFence.openedLineStart) >= headBudget / 4) {
       headEnd = headFence.openedLineStart > 0 && text.charAt(headFence.openedLineStart - 1) == "\n" ? headFence.openedLineStart - 1 : headFence.openedLineStart
       headRaw = text.slice(0, headEnd)
     } else {
@@ -424,7 +419,7 @@ function blockWindow(text: string, o: Options, totalLines: int, room: int): Cut 
     if (stateBeforeTail.open) {
       const fence = repeat(stateBeforeTail.char, stateBeforeTail.length).join("")
       const close = closing(tailRaw, stateBeforeTail)
-      if (close >= 0 && unitsTo(tailRaw, close) <= utf8.count(tailRaw) / 2) {
+      if (close >= 0 && strings.unitsTo(tailRaw, close) <= utf8.count(tailRaw) / 2) {
         tailStart = tailEdge(text, tailStart + close)
         tailRaw = text.slice(tailStart)
       } else {
@@ -451,11 +446,11 @@ function blockWindow(text: string, o: Options, totalLines: int, room: int): Cut 
   const useBytes = o.totalBytes >= 0
   const shownBytes = headRaw.length + tailRaw.length - head.omittedBytes - tail.omittedBytes
   const omittedBytes = useBytes ? (o.totalBytes - shownBytes > 0 ? o.totalBytes - shownBytes : 0) : 0
-  const sizePart = useBytes ? sized(omittedBytes) : `${prompts.grouped(omittedChars)} chars`
-  const marker = formatCutMarker(omittedLines > 1 ? `${sizePart} (${prompts.grouped(omittedLines)} lines)` : sizePart, useBytes ? sized(shownBytes) : prompts.grouped(shownChars), useBytes ? sized(o.totalBytes) : prompts.grouped(total), o.noun, road(o, completeHeadLines(text, headRaw, head.firstClampedLine)), o.note)
+  const sizePart = useBytes ? textFormat.formatFileSize(omittedBytes) : `${numerals.grouped(omittedChars)} chars`
+  const marker = formatCutMarker(omittedLines > 1 ? `${sizePart} (${numerals.grouped(omittedLines)} lines)` : sizePart, useBytes ? textFormat.formatFileSize(shownBytes) : numerals.grouped(shownChars), useBytes ? textFormat.formatFileSize(o.totalBytes) : numerals.grouped(total), o.noun, road(o, completeHeadLines(text, headRaw, head.firstClampedLine)), o.note)
   const headOut = head.text + syntheticCloseFence
   const tailOut = tail.text == "" ? "" : syntheticOpenFence + tail.text
-  return { text: tailOut == "" ? `${headOut}\n${marker}` : `${headOut}\n${marker}\n${tailOut}`, head: headOut, tail: tailOut, cut: true, headEndIndex: headEnd, tailStartIndex: tailStart, shownChars, omittedChars, omittedLines, totalChars: total, totalLines, marker }
+  return { text: tailOut == "" ? `${headOut}\n${marker}` : `${headOut}\n${marker}\n${tailOut}`, cut: true, shownChars, marker }
 }
 
 function closing(tailRaw: string, state: FenceState): int {

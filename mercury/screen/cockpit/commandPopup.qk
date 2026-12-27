@@ -26,10 +26,6 @@ door function lease(token: int, leased: bool) {
   claim.leased = leased
 }
 
-function holdCommandPopup(token: int) {
-  lease(token, true)
-}
-
 function releaseCommandPopup(token: int) {
   lease(token, false)
 }

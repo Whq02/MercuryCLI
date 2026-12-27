@@ -120,19 +120,8 @@ function isStaticElementType(type: powershellParser.ElementClass | null): bool {
   return type == null || type == "StringConstant" || type == "Parameter"
 }
 
-function unquoted(raw: string): string {
-  let v = raw
-  if (v.startsWith("'") || v.startsWith("\"")) {
-    v = v.slice(1)
-  }
-  if (v.endsWith("'") || v.endsWith("\"")) {
-    v = v.slice(0, v.length - 1)
-  }
-  return v
-}
-
 function isUnsafeLeafName(raw: string): bool {
-  const v = unquoted(raw)
+  const v = strings.unquoted(raw)
   return v.includes("/") || v.includes("\\") || v == "." || v == ".."
 }
 
@@ -223,10 +212,6 @@ function extractPaths(element: powershellParser.ParsedCommandElement): ExtractRe
   return { paths: found, operation: config.operation, unvalidatable, optionalWrite: config.optionalWrite, hasConfig: true }
 }
 
-function other(reason: string): permissions.PermissionDecisionReason {
-  return { type: "other", reason }
-}
-
 function notAllowed(resolvedPath: string, reason: permissions.PermissionDecisionReason): ResolveResult {
   return { allowed: false, resolvedPath, reason }
 }
@@ -238,8 +223,8 @@ function resolveOperandPath(path: string, cwd: string): string {
   return `${cwd}/${path}`
 }
 
-function canonicalise(path: string): string uses files {
-  return fsOperations.safeResolvePath(path).resolvedPath
+function canonicalise(path: string): string uses files, shell {
+  return fsOperations.resolvedForCheck(path).resolvedPath
 }
 
 function matchDeny(path: string, context: permissions.ToolPermissionContext, permType: string): permissions.PermissionRule | null uses files, shell {
@@ -247,7 +232,7 @@ function matchDeny(path: string, context: permissions.ToolPermissionContext, per
 }
 
 function resolveAndDecide(rawPath: string, cwd: string, context: permissions.ToolPermissionContext, operation: string): ResolveResult uses files, shell, random {
-  let path = pathValidation.expandTilde(unquoted(rawPath))
+  let path = pathValidation.expandTilde(strings.unquoted(rawPath))
   const remote = filesystem.checkUncPathPermission(path, context, operation == "read" ? "read" : "edit")
   if (remote != null) {
     const reason = remote.decisionReason
@@ -255,24 +240,24 @@ function resolveAndDecide(rawPath: string, cwd: string, context: permissions.Too
   }
   path = path.split("\\").join("/")
   if (path.includes("`")) {
-    return notAllowed(path, other("A backtick escape cannot be statically validated."))
+    return notAllowed(path, powershellPermissions.other("A backtick escape cannot be statically validated."))
   }
   if (path.includes("::")) {
-    return notAllowed(path.slice(path.indexOf("::") + 2), other("A module-qualified provider path cannot be statically validated."))
+    return notAllowed(path.slice(path.indexOf("::") + 2), powershellPermissions.other("A module-qualified provider path cannot be statically validated."))
   }
   if (windowsPath.containsWindowsDevicePath(path)) {
-    return notAllowed(path, other(windowsPath.WINDOWS_DEVICE_PATH_MESSAGE))
+    return notAllowed(path, powershellPermissions.other(windowsPath.WINDOWS_DEVICE_PATH_MESSAGE))
   }
   if (path.includes("$") || path.includes("%")) {
-    return notAllowed(path, other("Variable-expansion syntax requires manual approval."))
+    return notAllowed(path, powershellPermissions.other("Variable-expansion syntax requires manual approval."))
   }
   if (regex.test(files.system() == "windows" ? WINDOWS_PROVIDER : POSIX_PROVIDER, path)) {
-    return notAllowed(path, other(`The path ${path} uses a non-filesystem provider.`))
+    return notAllowed(path, powershellPermissions.other(`The path ${path} uses a non-filesystem provider.`))
   }
   const glob = regex.find(GLOB_CHAR, path, 0)
   if (glob != null) {
     if (operation != "read") {
-      return notAllowed(path, other("Globs are not allowed in write operations; provide an exact path."))
+      return notAllowed(path, powershellPermissions.other("Globs are not allowed in write operations; provide an exact path."))
     }
     const head = regex.replace(LAST_SEGMENT, path.slice(0, glob.start), "")
     const resolved = resolveOperandPath(head == "" ? "." : head, cwd)
@@ -280,7 +265,7 @@ function resolveAndDecide(rawPath: string, cwd: string, context: permissions.Too
     if (deny != null) {
       return notAllowed(resolved, { type: "rule", rule: deny })
     }
-    return notAllowed(resolved, other("A glob cannot be statically validated because symlinks inside the expansion are not examined."))
+    return notAllowed(resolved, powershellPermissions.other("A glob cannot be statically validated because symlinks inside the expansion are not examined."))
   }
   return decideResolved(canonicalise(resolveOperandPath(path, cwd)), context, operation)
 }
@@ -292,7 +277,7 @@ function decideResolved(resolved: string, context: permissions.ToolPermissionCon
     return notAllowed(resolved, { type: "rule", rule: deny })
   }
   if (operation == "write") {
-    if (filesystem.checkEditableInternalPath(resolved, null).behavior == "allow") {
+    if (filesystem.checkEditableInternalPath(resolved, null, context).behavior == "allow") {
       return { allowed: true, resolvedPath: resolved, reason: null }
     }
     const safety = filesystem.checkPathSafetyForAutoEdit(resolved, null, context)
@@ -313,11 +298,11 @@ function decideResolved(resolved: string, context: permissions.ToolPermissionCon
 }
 
 function isDangerousRemovalRawPath(path: string): bool uses files, shell {
-  return pathValidation.isDangerousRemovalPath(pathValidation.expandTilde(unquoted(path)).split("\\").join("/"))
+  return pathValidation.isDangerousRemovalPath(pathValidation.expandTilde(strings.unquoted(path)).split("\\").join("/"))
 }
 
 function dangerousRemovalDeny(path: string): permissions.PermissionResult {
-  return { behavior: "deny", message: `Remove-Item of "${path}" is refused: this location is under blanket protection against deletion and cannot be approved.`, decisionReason: other(`Dangerous removal of a protected path: ${path}`) }
+  return { behavior: "deny", message: `Remove-Item of "${path}" is refused: this location is under blanket protection against deletion and cannot be approved.`, decisionReason: powershellPermissions.other(`Dangerous removal of a protected path: ${path}`) }
 }
 
 function formatDirs(): string uses files, shell {
@@ -347,13 +332,13 @@ function redirMessage(decision: ResolveResult): string uses files, shell {
   return reasonWords(decision) ?? `Writing the redirection target ${decision.resolvedPath} needs permission. The starting folder is ${formatDirs()}.`
 }
 
-function isRuleReason(decision: ResolveResult): bool {
-  const reason = decision.reason
-  return reason != null && reason.type == "rule"
-}
-
-function editGrant(resolvedPath: string): permissions.PermissionUpdate uses files, shell {
-  return permissionUpdate.createEditRuleSuggestion(filesystem.getDirectoryForPath(resolvedPath), "session") ?? { type: "addRules", rules: [{ toolName: "Edit", ruleContent: `/${resolvedPath.split("\\").join("/")}` }], behavior: "allow", destination: "session" }
+function editGrant(resolvedPath: string): permissions.PermissionUpdate[] uses files, shell {
+  const folder = permissionUpdate.createEditRuleSuggestion(filesystem.getDirectoryForPath(resolvedPath), "session")
+  if (folder != null) {
+    return [folder]
+  }
+  const file = filesystem.pathPattern(resolvedPath)
+  return file == null ? [] : [{ type: "addRules", rules: [{ toolName: "Edit", ruleContent: file }], behavior: "allow", destination: "session" }]
 }
 
 function askForPath(canonical: string, decision: ResolveResult, operation: string): permissions.PermissionResult uses files, shell {
@@ -366,7 +351,7 @@ function askForPath(canonical: string, decision: ResolveResult, operation: strin
         suggestions.push(suggestion)
       }
     } else {
-      suggestions.push(editGrant(decision.resolvedPath))
+      suggestions = suggestions.concat(editGrant(decision.resolvedPath))
       suggestions.push({ type: "setMode", destination: "session", mode: "flow" })
     }
   }
@@ -390,15 +375,16 @@ function checkOneCommand(command: powershellParser.ParsedCommandElement, cwd: st
   const extracted = extractPaths(command)
   const canonical = powershellReadOnlyValidation.resolveToCanonical(command.name)
   if (extracted.operation != "read" && !extracted.optionalWrite && extracted.paths.length == 0 && extracted.hasConfig) {
-    return { behavior: "ask", message: `${canonical} has no determinable write target.`, decisionReason: other("A write operation with no target.") }
+    return { behavior: "ask", message: `${canonical} has no determinable write target.`, decisionReason: powershellPermissions.other("A write operation with no target.") }
   }
   let firstAsk: permissions.PermissionResult | null = null
   for (const rawPath of extracted.paths) {
-    if (canonical == REMOVAL_CANONICAL && isDangerousRemovalRawPath(rawPath)) {
+    const refusesRemoval = canonical == REMOVAL_CANONICAL && !permissionMode.modeBypassesPermissions(context.mode)
+    if (refusesRemoval && isDangerousRemovalRawPath(rawPath)) {
       return dangerousRemovalDeny(rawPath)
     }
     const decision = resolveAndDecide(rawPath, cwd, context, extracted.operation)
-    if (canonical == REMOVAL_CANONICAL && isDangerousRemovalRawPath(decision.resolvedPath)) {
+    if (refusesRemoval && isDangerousRemovalRawPath(decision.resolvedPath)) {
       return dangerousRemovalDeny(decision.resolvedPath)
     }
     if (!decision.allowed) {
@@ -420,7 +406,7 @@ function checkOneCommand(command: powershellParser.ParsedCommandElement, cwd: st
     return firstAsk
   }
   if (extracted.unvalidatable) {
-    return { behavior: "ask", message: `${canonical} has an argument (array literal, sub-expression, or unrecognised parameter) beyond static checking.`, decisionReason: other("An unvalidatable path argument.") }
+    return { behavior: "ask", message: `${canonical} has an argument (array literal, sub-expression, or unrecognised parameter) beyond static checking.`, decisionReason: powershellPermissions.other("An unvalidatable path argument.") }
   }
   return null
 }
@@ -432,7 +418,7 @@ function checkPathConstraints(parsed: powershellParser.ParsedPowerShellCommand, 
   let firstAsk: permissions.PermissionResult | null = null
   for (const statement of powershellParser.getPipelineSegments(parsed)) {
     if (compoundCommandHasCd && firstAsk == null) {
-      firstAsk = { behavior: "ask", message: "This compound changes the working directory (Set-Location / Push-Location / Pop-Location / New-PSDrive), so relative paths cannot be validated against the original working directory.", decisionReason: other("A compound directory change makes relative paths unresolvable.") }
+      firstAsk = { behavior: "ask", message: "This compound changes the working directory (Set-Location / Push-Location / Pop-Location / New-PSDrive), so relative paths cannot be validated against the original working directory.", decisionReason: powershellPermissions.other("A compound directory change makes relative paths unresolvable.") }
     }
     for (const cmd of statement.commands.concat(statement.nestedCommands)) {
       const verdict = checkOneCommand(cmd, cwd, context)
@@ -461,7 +447,7 @@ function checkPathConstraints(parsed: powershellParser.ParsedPowerShellCommand, 
       }
       if (firstAsk == null) {
         const asked: permissions.PermissionResult = { behavior: "ask", message, decisionReason: reason ?? { type: "workingDir", reason: message } }
-        firstAsk = decision.resolvedPath != "" ? { ...asked, suggestions: [editGrant(decision.resolvedPath), { type: "setMode", destination: "session", mode: "flow" }] } : asked
+        firstAsk = decision.resolvedPath != "" ? { ...asked, suggestions: [...editGrant(decision.resolvedPath), { type: "setMode", destination: "session", mode: "flow" }] } : asked
       }
     }
   }

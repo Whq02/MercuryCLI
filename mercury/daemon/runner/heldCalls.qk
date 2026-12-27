@@ -1,0 +1,86 @@
+type Held = { unstarted: string[], sent: string[], whole: bool }
+
+type Answer = { text: string, failed: bool }
+
+const STOPPED = [prompts.INTERRUPT_MESSAGE, prompts.NOT_ANSWERED, evalResultWords.ABORT.today, evalResultWords.ABORT.text]
+
+function named(name: string, input: string): string {
+  const what = crewmateTranscriptReader.summarizeToolInput(input)
+  return "`" + name + "`" + (what == "" ? "" : ` (${what})`)
+}
+
+function skipped(answer: Answer): bool {
+  return answer.failed && (turnCut.isCutResultText(answer.text) || turnCut.isInterruptedResultText(answer.text))
+}
+
+function stopped(answer: Answer): bool {
+  return skipped(answer) || answer.failed && STOPPED.some(words => answer.text.includes(words))
+}
+
+function endedByTheLeave(behind: dialog.Turn[], crewmate: bool): bool {
+  let rows: string[] = []
+  for (const turn of behind) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.meta != true && part.attachment == null) {
+        rows.push(part.text)
+      }
+    }
+  }
+  if (rows.length == 0) {
+    return true
+  }
+  const cut = turnCut.turnCutOfText(rows[0])
+  return cut != null && (turnCut.holderLeftOf(cut) != null || crewmate && rows.length == 1 && cut.kind == "operator")
+}
+
+function heldIn(turns: dialog.Turn[], crewmate: bool): Held {
+  let held: Held = { unstarted: [], sent: [], whole: true }
+  let answers: Map<string, Answer> = new Map()
+  for (let at = turns.length - 1; at >= 0; at -= 1) {
+    const turn = turns[at]
+    if (turn.role == "user") {
+      for (const part of turn.parts) {
+        if (part.kind == "result") {
+          answers.set(part.id, { text: part.text, failed: part.failed })
+          held.whole = held.whole && !part.failed
+        }
+      }
+      continue
+    }
+    if (!endedByTheLeave(turns.slice(at + 1), crewmate)) {
+      return held
+    }
+    let behind = false
+    for (const part of turn.parts) {
+      if (part.kind != "call") {
+        continue
+      }
+      const answer = answers.get(part.id)
+      if (answer != null && !stopped(answer)) {
+        continue
+      }
+      if (answer != null && (shellTools.SHELL_TOOL_NAMES.includes(part.name) || behind && skipped(answer))) {
+        held.unstarted.push(named(part.name, part.text))
+      } else {
+        held.sent.push(named(part.name, part.text))
+      }
+      held.whole = false
+      behind = true
+    }
+    return held
+  }
+  return held
+}
+
+function words(held: Held): string {
+  let said: string[] = []
+  if (held.unstarted.length > 0) {
+    const one = held.unstarted.length == 1
+    said.push(`${held.unstarted.join(", ")} ${one ? "was not started. Ignore its result. Ask for it again." : "were not started. Ignore their results. Ask for them again."}`)
+  }
+  if (held.sent.length > 0) {
+    const one = held.sent.length == 1
+    said.push(`${held.sent.join(", ")} ${one ? "was sent, but gave no answer. Examine its effect before you ask for it again." : "were sent, but gave no answers. Examine their effects before you ask for them again."}`)
+  }
+  return said.join(" ")
+}

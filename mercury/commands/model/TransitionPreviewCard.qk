@@ -1,7 +1,3 @@
-function fmtTokens(n: int): string {
-  return numerals.grouped(n)
-}
-
 function windowSourceWords(plan: modelTransition.TransitionPlan): string {
   const fact = plan.window
   if (fact == null) {
@@ -31,7 +27,7 @@ function windowRowWords(plan: modelTransition.TransitionPlan, fromLabel: string,
   const model = fact.countModel
   const counted = model != null ? `the last count on ${engineModel.renderModelName(model)}` : "estimated"
   const room = fact.count < fact.window ? ", which leaves no room for a reply" : ""
-  return `the conversation is about ${fmtTokens(fact.count)} tokens by Mercury's count (${counted}); ${toLabel}'s window is ${fmtTokens(fact.window)} tokens (${windowSourceWords(plan)})${room} \u{2014} confirm folds the conversation on ${fromLabel} before the first request on ${toLabel}`
+  return `the conversation is about ${numerals.grouped(fact.count)} tokens by Mercury's count (${counted}); ${toLabel}'s window is ${numerals.grouped(fact.window)} tokens (${windowSourceWords(plan)})${room} \u{2014} confirm folds the conversation on ${fromLabel} before the first request on ${toLabel}`
 }
 
 function TransitionPreviewCard(plan: modelTransition.TransitionPlan, fromLabel: string, toLabel: string, staled: "" | "stale-source" | "stale-capability", targetUsability: providerUsability.ProviderUsability | null, width: int, t: mercuryTokens.Tokens): string[] {

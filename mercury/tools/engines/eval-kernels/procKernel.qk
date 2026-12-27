@@ -39,11 +39,11 @@ function admit(listener: int, child: int, token: string): int uses network, shel
       fd = network.accept(listener, 100)
       let head = ""
       while (head.length < evalProtocol.UNPROVEN_SOCKET_CAP && (clock.ticks() / 1000000) < until) {
-        const data = network.receive(fd, evalProtocol.UNPROVEN_SOCKET_CAP - head.length, 500)
-        if (data.length == 0) {
+        const data = network.receiveText(fd, evalProtocol.UNPROVEN_SOCKET_CAP - head.length, 500)
+        if (data == "") {
           break
         }
-        head += String.fromCharCode(...data)
+        head += data
         const nl = head.indexOf("\n")
         if (nl >= 0) {
           if (evalProtocol.parsed(head.slice(0, nl), token)?.t == "ready") {
@@ -69,7 +69,7 @@ function launch(language: string, interpreter: string, cwd: string, confined: bo
     listener = network.listen("127.0.0.1", 0)
     const argv = [interpreter, runner, "--protocol-port", String(network.port(listener))]
     child = shell.start(argv, { cwd, env: kernelEnv.buildKernelEnv(language), confine: confined })
-    shell.write(child, json.stringify({ t: "hello", token, cwd, homes: envUtils.homesGuarded() }) + "\n")
+    shell.write(child, json.stringify({ t: "hello", token, cwd, homes: envUtils.homesGuarded(), stores: protectedPaths.storeFolders() }) + "\n")
     const conn = admit(listener, child, token)
     network.close(listener)
     if (conn >= 0) {

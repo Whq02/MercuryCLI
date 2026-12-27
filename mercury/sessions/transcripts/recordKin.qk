@@ -1,0 +1,81 @@
+const ROW_HEAD_BYTES = 512
+const RECORD_ID = regex.compile("\"recordId\":\"([^\"]+)\"", "")
+const BIRTHS = "births"
+
+type Kin = { births: Map<string, string[]> }
+
+function birthsOf(record: string): string[] uses files {
+  const head = historyParts.historyHead(record)
+  let births: string[] = []
+  for (const extent of [...historyParts.sealedExtents(head), head]) {
+    const row = files.part(extent.path, extent.start, ROW_HEAD_BYTES) catch {
+      continue
+    }
+    const id = regex.find(RECORD_ID, row, 0)
+    if (id == null) {
+      continue
+    }
+    births.push(regex.group(id, row, 1) ?? "")
+  }
+  return births
+}
+
+function birthsLeftIn(folder: string): string[] uses files {
+  const text = files.read(paths.join(filesPath.style(), folder, BIRTHS)) catch {
+    return []
+  }
+  return text.split("\n")
+}
+
+function leaveBirths(folder: string, births: string[]) uses files, shell, clock, random, screen {
+  files.write(paths.join(filesPath.style(), folder, BIRTHS), births.join("\n")) catch (e) {
+    debugLog.logForDebugging(`cleanup: the files that a branch uses in ${folder} go after the retention window: ${e}`, "error")
+  }
+}
+
+function removeSpent(folder: string): bool uses files {
+  const left: files.Entry[] = files.list(folder) catch {
+    return false
+  }
+  if (left.some(entry => entry.name != BIRTHS)) {
+    return false
+  }
+  try {
+    for (const entry of left) {
+      files.remove(paths.join(filesPath.style(), folder, entry.name))
+    }
+    files.remove(folder)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function kinIn(store: string): Kin uses files {
+  let births: Map<string, string[]> = new Map()
+  const entries: files.Entry[] = files.list(store) catch {
+    return { births }
+  }
+  for (const entry of entries) {
+    const chat = entry.name.split(".")[0]
+    if (entry.kind != "file" || entry.name != `${chat}.jsonl`) {
+      continue
+    }
+    for (const birth of birthsOf(paths.join(filesPath.style(), store, entry.name))) {
+      births.set(birth, [...(births.get(birth) ?? []), chat])
+    }
+  }
+  return { births }
+}
+
+function kinOf(kin: Kin, births: string[], chat: string): string[] {
+  let found: string[] = []
+  for (const birth of births) {
+    for (const other of kin.births.get(birth) ?? []) {
+      if (other != chat && !found.includes(other)) {
+        found.push(other)
+      }
+    }
+  }
+  return found
+}

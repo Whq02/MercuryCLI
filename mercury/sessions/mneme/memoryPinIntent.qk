@@ -2,7 +2,13 @@ type Sentence = { start: int, end: int, text: string }
 
 type Witness = { directive: string, sentence: Sentence }
 
-type Span = { start: int, end: int }
+type Span = { start: int, end: int, words: string }
+
+type Request = { at: int, text: string, history: dialog.Turn[] }
+
+type Pin = { words: string, directive: memoryApplicability.PinIntent }
+
+type Phrase = { terms: string[], prefix: int[], required: int }
 
 const MEMORY_ASK_SCAN = regex.compile("\\b(?:((?:do\\s*n['’]?t|do\\s+not|never|cannot|can['’]?t|can\\s+never|no\\s+need\\s+to|stop)\\s+(?:remember(?:ed|ing|s)?|memori[sz](?:e|ed|es|ing)|sav(?:e|ed|es|ing)|stor(?:e|ed|es|ing)|not(?:e|ed|es|ing)|log(?:ged|ging|s)?|keep(?:ing|s)?|retain(?:ed|ing|s)?|record(?:ed|ing|s)?|pin(?:ned|ning|s)?)|(?:do|did|can|could|would)\\s+you\\s+(?:still\\s+|even\\s+)?remember)|(remember(?:ed|ing|s)?|memori[sz](?:e|ed|es|ing)|(?:do\\s*n['’]?t|do\\s+not|never|please\\s+do\\s+not)\\s+forget|from\\s+now\\s+on|standing\\s+rule|make\\s+(?:this|that|it)\\s+a\\s+rule|(?:keep|bear)\\s+(?:(?:this|that|it|these)\\s+)?in\\s+mind|keep\\s+(?:this|that|it|these)|keep\\s+(?:a\\s+)?(?:note|track)\\s+of|pin\\s+(?:this|that|it|these)|retain\\s+(?:this|that|it|these)|(?:use|call)\\s+(?:the\\s+)?retain(?:\\s+tool)?|note(?=\\s*:)|note\\s+to\\s+self|note\\s+(?:this|that|it|these|down)|(?:make|take|keep)\\s+a\\s+note|(?:write|jot)\\s+(?:(?:this|that|it|these)\\s+)?down|(?:save|add|store|put|record|log|keep)\\s+(?:(?:this|that|it|these)\\s+|(?:\\S+\\s+){0,3}?facts?\\s+)?(?:to|in|into)\\s+(?:your\\s+|the\\s+)?memory|(?:save|add|store|put|record|log|keep)\\s+(?:\\S+\\s+){0,12}?(?:(?:to|in|into)\\s+(?:(?:the|this)\\s+)?(?:your|project(?:['’]s)?)\\s+(?:\\S+\\s+)?memory|(?:with|using|via)\\s+(?:the\\s+)?retain(?:\\s+tool)?)|(?:save|store|record)\\s+(?:this|that|these)\\s+facts?|log\\s+(?:this|that|it)|remind\\s+me|next\\s+time|for\\s+(?:future|later)\\s+(?:sessions?|reference|runs?)|(?:that|this|it)\\s+replaces\\s+the\\s+(?:old|earlier|previous)\\s+(?:rule|one)|instead\\s+of\\s+the\\s+(?:old|earlier|previous)\\s+(?:rule|one)|(?:update|change|fix|correct)\\s+(?:the|that|this|my|your)\\s+(?:memory|note|fact|record|rule)|merke?\\s+dir|n['’]oublie\\s+pas|souviens[-\\s]toi|recuerda|no\\s+(?:lo\\s+|te\\s+)?olvides|ricorda(?:ti)?|non\\s+dimenticare|lembre(?:-se)?)|(no\\s+wait|never\\s*mind|scratch\\s+that|forget\\s+(?:this|that|it|these|what\\s+i\\s+(?:just\\s+)?said)|ignore\\s+what\\s+i\\s+(?:just\\s+)?said))\\b", "i")
 const FORGET_ASK = regex.compile("\\b(?:forget|unpin|(?:do\\s*n['’]?t|do\\s+not|stop)\\s+remember(?:ing)?|(?:delete|remove|erase|drop)\\s+(?:\\S+\\s+){0,12}?(?:memory|memories|facts?|rules?|notes?)|vergiss|oublie|olvida|dimentica|esque(?:ce|ça))\\b", "i")
@@ -13,8 +19,9 @@ const REQUEST_FORM = regex.compile("\\b(?:please\\s+|pls\\s+)?(?:(?:make|keep|sa
 const RULE_WORDS = regex.compile("\\b(?:standing rules?|rules?|preferences?|from now on|always|never|every (?:time|release|session|chat)|(?:i|we) (?:like|prefer|want)|pin (?:this|it|that|these))\\b", "i")
 const SECOND_HAND = regex.compile("\\b(?:example|quote|quoted|document|draft|says|said|wrote|not\\s+(?:a\\s+)?rule)\\b", "i")
 const SUFFIX = regex.compile("^[\\s.!;,—-]*(?:please\\s+|pls\\s+)?(?:remember\\s+(?:this|that)|pin\\s+(?:this|it|that)|(?:make|keep|save|pin)\\s+(?:this|it|that)\\s+(?:as\\s+)?(?:a\\s+)?(?:standing\\s+)?(?:rule|preference))\\s*[.!]?\\s*$", "i")
-const ACCEPTANCE = regex.compile("^[\\s\"']*(?:(?:ok(?:ay)?|yes|yeah|yep|sure|please|pls)[\\s,.!]*)*(?:pin\\s+(?:it|that|this)|(?:make|keep|save)\\s+(?:it|that|this)\\s+(?:as\\s+)?(?:a\\s+)?(?:standing\\s+)?(?:rule|preference)|remember\\s+(?:it|that|this))(?:\\s+(?:as\\s+)?(?:a\\s+)?(?:standing\\s+)?(?:rule|preference))?[\\s.!]*$", "i")
+const ACCEPTANCE = regex.compile("^[\\s\"']*(?:(?:ok(?:ay)?|yes|yeah|yep|sure|please|pls)[\\s,.!]*)*(?:(?:could|can|would|will)\\s+you\\s+(?:please\\s+)?)?(?:pin\\s+(?:it|that|this|these)|(?:make|keep|save)\\s+(?:it|that|this)\\s+(?:as\\s+)?(?:a\\s+)?(?:standing\\s+)?(?:rule|preference)|remember\\s+(?:it|that|this))(?:\\s+(?:as\\s+)?(?:a\\s+)?(?:standing\\s+)?(?:rule|preference))?(?:\\s+for\\s+me)?(?:[,\\s]+please)?[\\s.!?]*$", "i")
 const SENTENCE = regex.compile("[^.!?;\\n]+(?:[.!?;]+|\\n|$)", "")
+const SPACE = regex.compile("\\s", "")
 const FENCE = regex.compile("```|~~~", "")
 const TAG = regex.compile("</?[a-z][^>]*>", "i")
 const QUOTED_LINE = regex.compile("^\\s*>", "")
@@ -27,37 +34,16 @@ const CORRECT_ROAD = "say \"remember: \u{2026} instead of \u{2026}\" or correct 
 const CREWMATE_RETAIN_REFUSAL = "Retain is refused: a crewmate never writes memory \u{2014} put the finding in your report; the lead decides what is remembered"
 const CREWMATE_CORRECT_REFUSAL = "Correct is refused: a crewmate never writes memory \u{2014} put the finding in your report; the lead decides what is remembered"
 
-function humanText(turn: dialog.Turn): string | null {
-  if (turn.role != "user" || turn.parts.some(part => part.kind == "result")) {
-    return null
-  }
-  let texts: string[] = []
-  for (const part of turn.parts) {
-    if (part.kind == "text" && part.meta != true) {
-      texts.push(part.text)
+function latestPinIntent(history: dialog.Turn[], crewmate: bool): Request | null {
+  if (!crewmate) {
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      const text = operatorRules.ownWords(history[i]).join("\n")
+      if (text.trim() != "") {
+        return { at: i, text, history }
+      }
     }
   }
-  return texts.length == 0 ? null : texts.join("\n")
-}
-
-function latestPinIntent(history: dialog.Turn[], crewmate: bool): memoryApplicability.PinIntent | null {
-  if (crewmate) {
-    return null
-  }
-  let latest: memoryApplicability.PinIntent | null = null
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const text = humanText(history[i])
-    if (text == null) {
-      continue
-    }
-    if (latest == null) {
-      latest = { messageId: `turn:${i}`, text }
-      continue
-    }
-    latest.earlier = text
-    break
-  }
-  return latest
+  return null
 }
 
 type MemoryAsk = { asked: int, withdrawn: int }
@@ -85,7 +71,7 @@ function asksForCorrection(text: string, op: string): bool {
 
 function quotedAsk(text: string): string {
   const line = text.split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "").join(" ").trim()
-  return line.length > MEMORY_ASK_CLIP ? `${line.slice(0, MEMORY_ASK_CLIP - 1)}\u{2026}` : line
+  return utf8.clip(line, MEMORY_ASK_CLIP)
 }
 
 function retainAskRefusal(latest: string | null): string {
@@ -150,24 +136,91 @@ function directiveOf(sentence: string): string | null {
   return leading != null ? leading : headOf(REQUEST_FORM, head)
 }
 
-function normalise(text: string): string {
-  let out = text.trim()
-  while (out.endsWith(".") || out.endsWith("!")) {
-    out = out.slice(0, out.length - 1)
-  }
-  return out.toLowerCase()
+function blank(text: string, at: int): bool {
+  const c = text.charCodeAt(at)
+  return c < 128 ? c == 32 || (c >= 9 && c <= 13) : regex.test(SPACE, text.slice(at, utf8.next(text, at)))
 }
 
-function spanIn(text: string, content: string): Span | null {
-  const wanted = normalise(content)
-  if (wanted == "") {
+function punctuation(text: string, at: int): bool {
+  return text.charCodeAt(at) <= 63 && ".,;:!?".includes(text[at])
+}
+
+function term(text: string, from: int): Sentence | null {
+  let start = from
+  while (start < text.length && blank(text, start)) {
+    start = utf8.next(text, start)
+  }
+  if (start == text.length) return null
+  let end = utf8.next(text, start)
+  if (!punctuation(text, start)) {
+    while (end < text.length && !blank(text, end) && !punctuation(text, end)) {
+      end = utf8.next(text, end)
+    }
+  }
+  const marked = end - start > 2 && "-*_".includes(text[start]) && text[start] == text[end - 1]
+  const raw = marked ? text.slice(start + 1, end - 1) : text.slice(start, end)
+  return { start, end, text: raw.toLowerCase() }
+}
+
+function advanced(wanted: Phrase, length: int, word: string): int {
+  let count = length
+  while (count > 0 && wanted.terms[count] != word) {
+    count = wanted.prefix[count - 1]
+  }
+  return wanted.terms[count] == word ? count + 1 : count
+}
+
+function phrase(content: string): Phrase {
+  let wanted: Phrase = { terms: [], prefix: [], required: 1 }
+  let at = 0
+  while (at < content.length) {
+    const m = term(content, at)
+    if (m == null) break
+    at = m.end
+    const word = m.text
+    const count = wanted.terms.length == 0 ? 0 : advanced(wanted, wanted.prefix.at(-1) ?? 0, word)
+    wanted.terms.push(word)
+    wanted.prefix.push(count)
+    if (word != "." && word != "!") wanted.required = wanted.terms.length
+  }
+  return wanted
+}
+
+function found(text: string, wanted: Phrase): Span | null {
+  const n = wanted.terms.length
+  let starts: int[] = []
+  let seen = 0
+  let matched = 0
+  let best = 0
+  let start = 0
+  let end = 0
+  let at = 0
+  while (at < text.length && best < n) {
+    const m = term(text, at)
+    if (m == null) break
+    at = m.end
+    if (seen < n) {
+      starts.push(m.start)
+    } else {
+      starts[seen % n] = m.start
+    }
+    seen += 1
+    matched = advanced(wanted, matched, m.text)
+    if (matched >= wanted.required && matched > best) {
+      best = matched
+      start = starts[(seen - matched) % n]
+      end = m.end
+    }
+  }
+  return best == 0 ? null : { start, end, words: text.slice(start, end) }
+}
+
+function spanIn(text: string, wanted: Phrase, accepted: bool): Span | null {
+  const span = found(text, wanted)
+  if (span == null) {
     return null
   }
-  const start = text.toLowerCase().indexOf(wanted)
-  if (start < 0) {
-    return null
-  }
-  const end = start + wanted.length
+  const { start, end } = span
   const before = text.slice(0, start)
   if (regex.all(FENCE, before).length % 2 == 1 || regex.test(TAG, before)) {
     return null
@@ -179,6 +232,9 @@ function spanIn(text: string, content: string): Span | null {
   const holder = rows.find(row => row.start <= start && start < row.end)
   if (holder == null) {
     return null
+  }
+  if (accepted) {
+    return regex.test(NEGATED, unfilled(holder.text)) || regex.test(SECOND_HAND, text.slice(holder.start, start)) ? null : span
   }
   let witness: Witness | null = null
   let list: Witness | null = null
@@ -215,29 +271,32 @@ function spanIn(text: string, content: string): Span | null {
   if (!regex.test(RULE_WORDS, `${witness.sentence.text} ${holder.text} ${witness.directive == "" ? text.slice(end) : ""}`)) {
     return null
   }
-  return { start, end }
+  return span
 }
 
-function pinIntentSpan(intent: memoryApplicability.PinIntent | null, content: string): Span | null {
-  if (intent == null || intent.messageId == "" || content.trim() == "") {
+function pinIntentSpan(intent: Request | null, content: string): Pin | null {
+  if (intent == null || content.trim() == "") {
     return null
   }
-  const own = spanIn(intent.text, content)
+  const wanted = phrase(content)
+  const own = spanIn(intent.text, wanted, false)
   if (own != null) {
-    return own
+    return { words: own.words, directive: { messageId: `turn:${intent.at}`, text: intent.text } }
   }
-  const earlier = intent.earlier
-  if (earlier == null || !regex.test(ACCEPTANCE, intent.text)) {
+  if (!regex.test(ACCEPTANCE, intent.text)) {
     return null
   }
-  const stated = spanIn(earlier, content)
-  if (stated != null) {
-    return stated
+  const pin = regex.test(RULE_WORDS, intent.text)
+  for (let i = intent.at - 1; i >= 0; i -= 1) {
+    const text = operatorRules.ownWords(intent.history[i]).join("\n")
+    if (text.trim() == "") {
+      continue
+    }
+    const earlier = spanIn(text, wanted, pin || regex.test(RULE_WORDS, text))
+    if (earlier == null) {
+      continue
+    }
+    return { words: earlier.words, directive: { messageId: `turn:${i}`, text } }
   }
-  const wanted = normalise(content)
-  const start = earlier.toLowerCase().indexOf(wanted)
-  if (start < 0 || !regex.test(RULE_WORDS, earlier)) {
-    return null
-  }
-  return { start, end: start + wanted.length }
+  return null
 }

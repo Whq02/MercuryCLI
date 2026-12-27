@@ -77,12 +77,18 @@ function invalidateRemovedReads(owner: string, seat: string, before: dialog.Turn
 function plannedHistory(seat: string, history: dialog.Turn[], offered: string[], model: string, pruning: bool): dialog.Turn[] uses files, shell, random, clock, screen {
   const afterRewinds = checkpointRewind.projectRewoundWindows(history)
   const owner = resolveOwner.processOwnerForLane(seat)
-  const staged = contextSelection.runSelectionStage(afterRewinds, contextSelection.resolveSelectionPolicy(null), contextSelection.candidateIndexFor(owner), contextSelection.resolveSelectionBudget(null).budget)
-  if (pruning) {
-    contextSelection.keepCandidateIndex(owner, staged.index)
+  const policy = contextSelection.resolveSelectionPolicy(null)
+  const budget = contextSelection.resolveSelectionBudget(null).budget
+  let selected = afterRewinds
+  if (pruning || (policy == "bounded-optional" && budget != null)) {
+    const staged = contextSelection.runSelectionStage(afterRewinds, policy, contextSelection.candidateIndexFor(owner), budget)
+    if (pruning) {
+      contextSelection.keepCandidateIndex(owner, staged.index)
+    }
+    selected = staged.view
   }
   const unbounded = tools.records(offered).filter(t => t.maxResultSizeChars == toolResultStorage.UNBOUNDED).map(t => t.name)
-  const applied = toolResultStorage.budgetApplied(seat, staged.view, pruning, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], model)
+  const applied = toolResultStorage.budgetApplied(seat, selected, pruning, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], model)
   if (afterRewinds.length < history.length || applied.replaced > 0 || applied.standing > 0) {
     invalidateRemovedReads(owner, seat, history, applied.view)
   }

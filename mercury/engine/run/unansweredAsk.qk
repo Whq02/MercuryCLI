@@ -3,7 +3,7 @@ const SPACES = regex.compile("\\s+", "")
 
 type UnansweredAsk = { tool: string, input?: json.Value }
 
-type Blocker = { message: string, class: vocabulary.ErrorClass, detail: string[] }
+type Blocker = { message: string, detail: string[] }
 
 function askNobodyAnswered(decision: permissions.PermissionResult | null): bool {
   if (decision == null) {
@@ -31,7 +31,7 @@ function askNobodyAnswered(decision: permissions.PermissionResult | null): bool 
 
 function clampQuestion(text: string): string {
   const flat = regex.replace(SPACES, text, " ").trim()
-  return flat.length > QUESTION_CHARS ? `${flat.slice(0, QUESTION_CHARS - 1)}\u{2026}` : flat
+  return utf8.clip(flat, QUESTION_CHARS)
 }
 
 function questionsOf(ask: UnansweredAsk): string[] {
@@ -68,5 +68,5 @@ function unansweredAsksBlocker(asks: UnansweredAsk[]): Blocker {
     parts.push(`${tools.join(", ")} asked for an answer nobody could give, so the run could not do what was asked`)
     detail.push(`resume when: the ask can be answered \u{2014} pre-approve a tool at launch with --allowed-tools ${tools.join(",")}, start in a permission mode that does not stop there with --mode, or run under a host that answers asks (mercury runner)`)
   }
-  return { message: `Blocked on the operator: ${parts.join("; ")}`, class: "blocked", detail }
+  return { message: `Blocked on the operator: ${parts.join("; ")}`, detail }
 }

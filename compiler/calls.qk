@@ -1,8 +1,10 @@
 function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const before = b.wrote
+  const ran = b.ran
   const known = methods.infer(t, b, s, id, expected)
   if (known != 0) {
-    if (before == b.wrote && b.error == "" && quiet(t.nodes[id].target)) {
+    if (!quiet(t.nodes[id].target)) { b.ran += 1 }
+    if (before == b.wrote && ran == b.ran && b.error == "" && quiet(t.nodes[id].target)) {
       const named = t.nodes[id].kids[0]
       if (t.nodes[named].tag == tag.MEMBER) {
         expressions.consume(t, t.nodes[named].kids[0])
@@ -28,10 +30,15 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     name = module == "models" && !t.files[file].supplied ? asked(t, id, name) : spelled(module, name)
   } else if (module == "json" && name == "quoteToken") {
     return overloads.resolve(t, b, s, id, name, [typekey.STRING], 1, builtin.JSON_TOKEN, typekey.STRING)
+  } else if (module == "json" && name == "plainEnd") {
+    return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.INT], 2, builtin.JSON_PLAIN, typekey.INT)
   } else if (module == "aesgcm" && name == "cipher") {
     return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.STRING, typekey.STRING, typekey.STRING, typekey.INT, typekey.INT, typekey.BOOL], 7, builtin.CIPHER, t.nulls[typekey.STRING])
   } else if (module == "aesgcm" && name == "ciphers") {
     return overloads.resolve(t, b, s, id, name, [], 0, builtin.CIPHERS, typekey.BOOL)
+  } else if (module == "shash256" && name == "compress") {
+    const words = typekey.list(t, typekey.INT)
+    return overloads.resolve(t, b, s, id, name, [words, typekey.STRING, typekey.INT, typekey.INT], 4, builtin.DIGEST, words)
   } else if (module.startsWith("rt_")) {
     const code = intrinsic(name)
     if (code != "") {
@@ -70,7 +77,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return 0
   }
   const found = name == t.nodes[callee].text ? bindings.global(t, b, callee, file, module) : bindings.symbol(t, b, callee, syntax.named(module, name))
-  const decl = found >= 0 && t.nodes[found].tag == tag.GENERIC ? specialize.call(t, b, s, id, found) : found
+  const decl = found >= 0 && t.nodes[found].tag == tag.GENERIC ? specialize.call(t, b, s, id, found, expected) : found
   if (decl < 0) {
     return 0
   }
@@ -98,11 +105,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     let spelled: string[] = []
     for (let i = 0; i < count; i += 1) {
       const param = params[i]
-      spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + t.nodes[param].text + ": " + t.types[t.nodes[param].ty])
+      const name = t.nodes[param].text.startsWith("[") ? "" : t.nodes[param].text + ": "
+      spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + name + t.types[t.nodes[param].ty])
     }
     diag.reject(t, b, callee, "pass " + String(count) + (count == 1 ? " argument" : " arguments") + " to " + label + "(" + spelled.join(", ") + ")")
     return 0
   }
+  t.nodes[id].ref = decl
   const top = s.top
   if (t.nodes[list].ref >= 0) {
     nested.arguments(t, b, s, id, list)
@@ -110,11 +119,11 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   lend(t, b, s, id, params, 0)
   s.top = top
+  b.ran += 1
   if (b.wrote > before) {
     t.nodes[id].m = t.nodes[id].m | 16
   }
   t.nodes[id].target = t.nodes[decl].target
-  t.nodes[id].ref = decl
   if (vowed && b.error == "") {
     t.vowCalls.set(s.fn, true)
     vows.decide(t, b, s, id, decl)
@@ -151,6 +160,7 @@ function quiet(target: string): bool {
     case builtin.SPLIT:
     case builtin.LOWER:
     case builtin.TRIM:
+    case builtin.TIMES:
     case builtin.TRIM_END:
     case builtin.PARSE:
     case builtin.SURE:
@@ -286,10 +296,14 @@ function intrinsic(name: string): string {
       return callbackAbi.WATCH_EVENTS
     case "nativeWatchTake":
       return callbackAbi.WATCH_TAKE
+    case "nativeInputHeard":
+      return callbackAbi.INPUT_HEARD
     case "nativeEventAddress":
       return callbackAbi.EPOCH
     case "nativeConsoleAddress":
       return callbackAbi.CONSOLE
+    case "nativeMailAddress":
+      return callbackAbi.MAIL
     case "nativeEpochBase":
       return callbackAbi.ROOT
   }

@@ -4,6 +4,7 @@ const CLOUD_TEXT_MAX_BYTES = 8192
 const CLOUD_ABOUT_MAX_CHARS = 200
 const CLOUD_MENTIONS_MAX = 8
 const CLOUD_ACK_MAX = 32
+const CLOUD_KEY_MAX_CHARS = 64
 const CLOUD_WINDOW_POSTS = 20
 const CLOUD_WINDOW_MS = 600000
 const CLOUD_RUN_POSTS = 200
@@ -19,7 +20,7 @@ const RUN_LIMIT_REFUSAL = "A cloud seat posts 200 times a run and this run has; 
 const ACK_REFUSAL = "acknowledge must name posts this seat was sent."
 const RATE_LIMIT_POST = "Too many board operations per second; nothing was posted. Wait a second and try again."
 const RATE_LIMIT_READ = "Too many board operations per second. Wait a second and try again."
-const KEY_PATTERN = regex.compile("^[A-Za-z0-9_-]{1,64}$", "")
+const KEY_PATTERN = regex.compile(`^[A-Za-z0-9_-]{1,${CLOUD_KEY_MAX_CHARS}}$`, "")
 const CONTROL_CHARS = regex.compile("[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x{9f}\\x{61c}\\x{200e}\\x{200f}\\x{202a}-\\x{202e}\\x{2066}-\\x{2069}]", "")
 const SEAT_FORBIDDEN_CHARS = regex.compile("[@*\\[\\]<>]", "")
 const ALLOWED_POST_FIELDS = ["key", "kind", "text", "mentions", "about", "replyTo", "corrects"]
@@ -33,7 +34,7 @@ error Unfit { reason: string }
 
 type CloudDoorOptions = { agent: string, name: string, team: string | null, lease: string, target: string, live: (() => bool) }
 
-type CloudDoor = { handle: int, agent: string, name: string, team: string | null, lease: string, target: string, live: (() => bool) }
+type CloudDoor = { handle: int, agent: string, name: string, lease: string, live: (() => bool) }
 
 type CloudBoardEvent = { eventId: string, kind: string, from: string, role: "peer" | "lead" | "owner" | "system" | "cloud", thread: string, replyTo?: string, about?: string, text: string, at: string }
 
@@ -45,11 +46,11 @@ type Asked = { agent: string, name: string, team: string | null, lease: string, 
 
 type Ids = { event: string, thread: string, notice: string }
 
-type Settled = { name: string, team: string, heldDelay: int }
+type Settled = { name: string, heldDelay: int }
 
 type Seated = { agent: string, name: string, lease: string }
 
-type Parsed = { key: string, kind: string, text: string, about: string, mentions: string[], replyTo: string | null, corrects: string | null }
+type Parsed = { key: string, kind: string, text: string, about: string, mentions: string[], called: string[], replyTo: string | null, corrects: string | null }
 
 type Posted = { result: CloudPostResult, publish: bool, wakeDelay: int }
 
@@ -159,23 +160,9 @@ function unposted(reason: string): Posted {
   return { result: refusedPost(reason), publish: false, wakeDelay: -1 }
 }
 
-function codePoints(text: string): int {
-  let points = 0
-  let at = 0
-  while (at < text.length) {
-    at = utf8.next(text, at)
-    points += 1
-  }
-  return points
-}
-
-function seatKey(raw: string): string {
-  return boardStore.seatKey(raw)
-}
-
 function checkSeatIdentity(agent: string, name: string) fails CloudDoorRefused {
-  const nameKey = seatKey(name)
-  const agentKey = seatKey(agent)
+  const nameKey = boardStore.seatKey(name)
+  const agentKey = boardStore.seatKey(agent)
   if (agent.trim() == "" || nameKey == "") {
     fail refusal("A seat needs a valid name.")
   }
@@ -220,7 +207,7 @@ function idAt(obj: Map<string, json.Value>, key: string, refusedWith: string): s
   if (value == null || value.kind != "string" || value.string.length == 0 || value.string.length > MAX_ID_CHARS) {
     fail Unfit { reason: refusedWith }
   }
-  return value.string
+  return boardStore.bareId(value.string)
 }
 
 function parsedPost(raw: string | null): Parsed fails Unfit {
@@ -231,7 +218,7 @@ function parsedPost(raw: string | null): Parsed fails Unfit {
   }
   const key = obj.get("key")
   if (key == null || key.kind != "string" || !regex.test(KEY_PATTERN, key.string)) {
-    fail Unfit { reason: "A cloud post needs a key of 1 to 64 letters, digits, dashes or underscores; nothing was posted." }
+    fail Unfit { reason: `A cloud post needs a key of 1 to ${CLOUD_KEY_MAX_CHARS} letters, digits, dashes or underscores; nothing was posted.` }
   }
   const kind = obj.get("kind")
   if (kind == null || kind.kind != "string" || !ALLOWED_KINDS.includes(kind.string)) {
@@ -255,7 +242,7 @@ function parsedPost(raw: string | null): Parsed fails Unfit {
       fail Unfit { reason: "about must be a string; nothing was posted." }
     }
     about = crewFrames.withoutRecordHeads(stripCloudControls(rawAbout.string))
-    if (codePoints(about) > CLOUD_ABOUT_MAX_CHARS) {
+    if (strings.characters(about) > CLOUD_ABOUT_MAX_CHARS) {
       fail Unfit { reason: `about must be at most ${CLOUD_ABOUT_MAX_CHARS} characters; nothing was posted.` }
     }
   }
@@ -281,17 +268,11 @@ function parsedPost(raw: string | null): Parsed fails Unfit {
   }
   const replyTo = idAt(obj, "replyTo", REPLY_REFUSAL)
   const corrects = idAt(obj, "corrects", CORRECTS_REFUSAL)
-  if (kind.string == "correction" && corrects == null) {
-    fail Unfit { reason: CORRECTS_REFUSAL }
-  }
-  if (kind.string == "answer" && replyTo == null) {
-    fail Unfit { reason: REPLY_REFUSAL }
-  }
-  const addressed = boardStore.unique(mentions.concat(boardStore.namesIn(text)))
+  const addressed = strings.unique(mentions.concat(boardStore.namesIn(text))).sorted()
   if (addressed.length > CLOUD_MENTIONS_MAX) {
     fail Unfit { reason: `A cloud post may carry at most ${CLOUD_MENTIONS_MAX} mentions; nothing was posted.` }
   }
-  return { key: key.string, kind: kind.string, text, about, mentions: addressed, replyTo, corrects }
+  return { key: key.string, kind: kind.string, text, about, mentions: addressed, called: mentions.concat(boardStore.namesAhead(text)), replyTo, corrects }
 }
 
 function parsedRead(raw: string | null): string[] fails Unfit {
@@ -310,8 +291,9 @@ function parsedRead(raw: string | null): string[] fails Unfit {
       if (id == null || id.kind != "string" || id.string.length == 0 || id.string.length > MAX_ID_CHARS) {
         fail Unfit { reason: ACK_REFUSAL }
       }
-      if (!ackIds.includes(id.string)) {
-        ackIds.push(id.string)
+      const given = boardStore.bareId(id.string)
+      if (!ackIds.includes(given)) {
+        ackIds.push(given)
       }
     }
   }
@@ -366,12 +348,6 @@ function pushWakeEvent(mut b: boardStore.Board, agent: string, event: string, se
   }
 }
 
-function addOnce(mut list: string[], value: string) {
-  if (!list.includes(value)) {
-    list.push(value)
-  }
-}
-
 function addAddress(mut addresses: string[], label: string) {
   if (!addresses.some(one => one.toLowerCase() == label.toLowerCase())) {
     addresses.push(label)
@@ -379,27 +355,8 @@ function addAddress(mut addresses: string[], label: string) {
 }
 
 function nameTaken(b: boardStore.Board, agent: string, name: string): bool {
-  const key = seatKey(name)
-  return b.members.some(one => one.enrolled && one.agent != agent && seatKey(one.name) == key) || b.enrollments.some(one => one.agent != agent && seatKey(one.name) == key)
-}
-
-function reserving(mut b: boardStore.Board, agent: string, name: string, team: string, sender: string) fails CloudDoorRefused {
-  if (sender != LEAD) {
-    fail refusal("Only the lead launches board seats.")
-  }
-  checkSeatIdentity(agent, name)
-  if (boardStore.member(b, agent) != null) {
-    fail refusal("This seat is already enrolled; use swarm_captain to appoint it.")
-  }
-  const label = team == "" ? "" : boardStore.canonicalTeam(b, team)
-  if (nameTaken(b, agent, name)) {
-    fail CloudDoorRefused { message: nameHeld(name), nameTaken: true }
-  }
-  boardStore.checkEnrollment(b, agent, label, false) catch (e: tools.Refused) {
-    fail refusal(e.why)
-  }
-  b.enrollments = b.enrollments.filter(one => one.agent != agent)
-  b.enrollments.push({ agent, name, team: label, captain: false })
+  const key = boardStore.seatKey(name)
+  return b.members.some(one => one.enrolled && one.agent != agent && boardStore.seatKey(one.name) == key) || b.enrollments.some(one => one.agent != agent && boardStore.seatKey(one.name) == key)
 }
 
 function opening(mut b: boardStore.Board, asked: Asked, ids: Ids, now: int, stamp: string): Settled fails CloudDoorRefused {
@@ -412,7 +369,7 @@ function opening(mut b: boardStore.Board, asked: Asked, ids: Ids, now: int, stam
   }
   if (known >= 0 && seated >= 0) {
     const keptName = b.members[known].name
-    if (seatKey(keptName) != seatKey(asked.name)) {
+    if (boardStore.seatKey(keptName) != boardStore.seatKey(asked.name)) {
       fail refusal(`Resuming cloud seat ${asked.agent} must keep its name ${keptName}.`)
     }
     const existingTeam = boardStore.teamOf(b, asked.agent)
@@ -440,7 +397,7 @@ function opening(mut b: boardStore.Board, asked: Asked, ids: Ids, now: int, stam
       }
     }
     b.cloud = cloud
-    return { name: keptName, team: settledTeam, heldDelay }
+    return { name: keptName, heldDelay }
   }
   if (nameTaken(b, asked.agent, asked.name)) {
     fail CloudDoorRefused { message: nameHeld(asked.name), nameTaken: true }
@@ -462,7 +419,7 @@ function opening(mut b: boardStore.Board, asked: Asked, ids: Ids, now: int, stam
       fail refusal(e.why)
     }
   }
-  const top = boardStore.latest(b)
+  const top = boardPacks.count(b)
   b.members.push({ agent: asked.agent, name: asked.name, enrolled: true, joined: top, cursor: top })
   wakeEnroll(b, asked.agent)
   if (team != "") {
@@ -479,10 +436,10 @@ function opening(mut b: boardStore.Board, asked: Asked, ids: Ids, now: int, stam
   }
   b.cloud = cloud
   const joined: boardStore.Post = { clientOpId: `lifecycle:joined:${ids.event}`, kind: "notice", text: `Joined${itemGap.GAP}cloud${itemGap.GAP}${asked.target}`, threadId: "", replyTo: "", corrects: "", taskId: "", about: "", mentions: [], relatedTasks: [], files: [], refs: [], lifecycle: { kind: "joined", event: "", result: "" } }
-  boardStore.posting(b, { agent: asked.agent, name: asked.name }, joined, ids.event, ids.thread, now, stamp, true, asked.lease) catch (e: tools.Refused) {
-    return { name: asked.name, team, heldDelay: -1 }
+  boardStore.posting(b, { agent: asked.agent, name: asked.name }, joined, ids.event, ids.thread, now, stamp, true, asked.lease, new Map()) catch (e: tools.Refused) {
+    return { name: asked.name, heldDelay: -1 }
   }
-  return { name: asked.name, team, heldDelay: -1 }
+  return { name: asked.name, heldDelay: -1 }
 }
 
 function closing(mut b: boardStore.Board, agent: string, lease: string): bool {
@@ -494,9 +451,7 @@ function closing(mut b: boardStore.Board, agent: string, lease: string): bool {
       b.wakeSeats[i] = { ...b.wakeSeats[i], state: "parked" }
     }
   }
-  let cloud = boardStore.cloudOf(b)
-  cloud.heldWakes = cloud.heldWakes.filter(one => one.cloudAgent != agent)
-  b.cloud = cloud
+  released(b, agent)
   return true
 }
 
@@ -509,12 +464,22 @@ function flushing(mut b: boardStore.Board, agent: string, lease: string, now: in
   if (!leaseMatches(b, agent, lease)) {
     return { woke: false, rearmMs: -1 }
   }
-  let cloud = boardStore.cloudOf(b)
-  const seated = seatAt(cloud, agent)
-  const left = holdLeft(cloud.seats[seated], now)
+  const seated = seatAt(boardStore.cloudOf(b), agent)
+  const left = holdLeft(boardStore.cloudOf(b).seats[seated], now)
   if (left > 0) {
     return { woke: false, rearmMs: left }
   }
+  const woke = released(b, agent)
+  if (woke) {
+    let cloud = boardStore.cloudOf(b)
+    cloud.seats[seated] = { ...cloud.seats[seated], nextWakeAt: now + CLOUD_WAKE_INTERVAL_MS }
+    b.cloud = cloud
+  }
+  return { woke, rearmMs: -1 }
+}
+
+function released(mut b: boardStore.Board, agent: string): bool {
+  let cloud = boardStore.cloudOf(b)
   const heldWakes = cloud.heldWakes.filter(one => one.cloudAgent == agent).sorted((x, y) => x.seq - y.seq)
   cloud.heldWakes = cloud.heldWakes.filter(one => one.cloudAgent != agent)
   const seats = boardStore.seatsOf(b)
@@ -536,7 +501,7 @@ function flushing(mut b: boardStore.Board, agent: string, lease: string, now: in
     }
     const wait = seat.wait
     const teamForCaptain = seat.captain && seat.team != "" && event.addresses.some(address => boardStore.labelKey(address.startsWith("@") ? address.slice(1) : address) == boardStore.labelKey(seat.team))
-    if (boardStore.namesSeat(event, seat) || teamForCaptain) {
+    if (boardStore.callsSeat(event, seat) || teamForCaptain) {
       pushWakeEvent(b, held.recipient, held.event, held.seq, 0)
     } else if (wait != null && boardStore.matchesWait(event, wait, held.recipient)) {
       pushWakeEvent(b, held.recipient, held.event, held.seq, wait.version)
@@ -548,11 +513,8 @@ function flushing(mut b: boardStore.Board, agent: string, lease: string, now: in
       woke = true
     }
   }
-  if (woke) {
-    cloud.seats[seated] = { ...cloud.seats[seated], nextWakeAt: now + CLOUD_WAKE_INTERVAL_MS }
-  }
   b.cloud = cloud
-  return { woke, rearmMs: -1 }
+  return woke
 }
 
 function delivered(b: boardStore.Board, agent: string, event: string): bool {
@@ -569,10 +531,9 @@ function posting(mut b: boardStore.Board, own: Seated, parsed: Parsed, ids: Ids,
     return unposted(CLOUD_DOOR_STOPPED)
   }
   const clientOpId = `cloud:${own.lease}:${parsed.key}`
-  for (const prior of b.events) {
-    if (prior.agent == agent && prior.post.clientOpId == clientOpId) {
-      return { result: { ok: true, reason: "", eventId: prior.eventId, thread: prior.threadId, replay: true }, publish: false, wakeDelay: -1 }
-    }
+  const prior = boardStore.postedBefore(b, agent, clientOpId)
+  if (prior != null) {
+    return { result: { ok: true, reason: "", eventId: prior.eventId, thread: prior.threadId, replay: true }, publish: false, wakeDelay: -1 }
   }
   const corrects = parsed.corrects
   const replyTo = parsed.replyTo
@@ -599,37 +560,44 @@ function posting(mut b: boardStore.Board, own: Seated, parsed: Parsed, ids: Ids,
   const replyAuthorSeat = replyTo != null && question != null && question.authorRole != "owner" && question.agent != agent ? seatOf(seats, question.agent) : null
   let resolved: string[] = []
   let addresses: string[] = []
+  let called: string[] = []
+  const addressed = (mention: string, name: string) => {
+    addAddress(addresses, name)
+    if (parsed.called.includes(mention)) {
+      addAddress(called, name)
+    }
+  }
   for (const mention of parsed.mentions) {
     const lowered = boardStore.folded(mention)
     if (lowered == "all" || lowered == "owner") {
       return unposted(ADDRESS_REFUSAL)
     }
     if (lowered == LEAD) {
-      addOnce(resolved, LEAD)
-      addAddress(addresses, LEAD)
+      strings.addOnce(resolved, LEAD)
+      addressed(mention, LEAD)
       continue
     }
     if (team != "" && boardStore.labelKey(mention) == boardStore.labelKey(team)) {
       let any = false
       for (const one of seats) {
         if (one.agent != agent && one.team != "" && boardStore.labelKey(one.team) == boardStore.labelKey(team)) {
-          addOnce(resolved, one.agent)
+          strings.addOnce(resolved, one.agent)
           any = true
         }
       }
       if (any) {
-        addAddress(addresses, team)
+        addressed(mention, team)
       }
       continue
     }
     if (captainSeat != null && named(captainSeat, lowered)) {
-      addOnce(resolved, captainSeat.agent)
-      addAddress(addresses, captainSeat.name)
+      strings.addOnce(resolved, captainSeat.agent)
+      addressed(mention, captainSeat.name)
       continue
     }
     if (replyAuthorSeat != null && named(replyAuthorSeat, lowered)) {
-      addOnce(resolved, replyAuthorSeat.agent)
-      addAddress(addresses, replyAuthorSeat.name)
+      strings.addOnce(resolved, replyAuthorSeat.agent)
+      addressed(mention, replyAuthorSeat.name)
       continue
     }
     return unposted(ADDRESS_REFUSAL)
@@ -638,8 +606,9 @@ function posting(mut b: boardStore.Board, own: Seated, parsed: Parsed, ids: Ids,
     const replyTarget = question.authorRole == "owner" ? LEAD : question.agent
     const there = seatOf(seats, replyTarget)
     if (replyTarget != agent && there != null) {
-      addOnce(resolved, replyTarget)
+      strings.addOnce(resolved, replyTarget)
       addAddress(addresses, replyTarget == LEAD ? LEAD : there.name)
+      addAddress(called, replyTarget == LEAD ? LEAD : there.name)
     }
   } else if (corrects != null && question != null && parsed.mentions.length == 0) {
     const first = question.post.replyTo == "" || !delivered(b, agent, question.post.replyTo) ? null : boardStore.eventById(b, question.post.replyTo)
@@ -649,8 +618,9 @@ function posting(mut b: boardStore.Board, own: Seated, parsed: Parsed, ids: Ids,
         continue
       }
       if (prev == LEAD || prev == captain || (team != "" && there.team != "" && boardStore.labelKey(there.team) == boardStore.labelKey(team)) || (first != null && prev == first.agent)) {
-        addOnce(resolved, prev)
+        strings.addOnce(resolved, prev)
         addAddress(addresses, prev == LEAD ? LEAD : there.name)
+        addAddress(called, prev == LEAD ? LEAD : there.name)
       }
     }
   }
@@ -687,7 +657,7 @@ function posting(mut b: boardStore.Board, own: Seated, parsed: Parsed, ids: Ids,
   }
   const mentions = resolved.sorted()
   const threadId = question != null ? question.threadId : ids.thread
-  const post: boardStore.Post = { clientOpId, kind: parsed.kind, text: parsed.text, threadId: "", replyTo: replyTo ?? "", corrects: corrects ?? "", taskId: "", about: parsed.about, mentions: addresses, relatedTasks: [], files: [], refs: [], lifecycle: boardStore.noLifecycle() }
+  const post: boardStore.Post = { clientOpId, kind: parsed.kind, text: parsed.text, threadId: "", replyTo: replyTo ?? "", corrects: corrects ?? "", taskId: "", about: parsed.about, mentions: called, relatedTasks: [], files: [], refs: [], lifecycle: boardStore.noLifecycle() }
   const event = boardStore.append(b, {
     post, seq: 0, eventId: ids.event, agent, authorName: own.name, team, captain: false, authorRole: "cloud", target: row.target,
     addresses, mentions, recipients: seats.filter(one => resolved.includes(one.agent)), unknownMentions: [], taskId: "",
@@ -709,21 +679,21 @@ function posting(mut b: boardStore.Board, own: Seated, parsed: Parsed, ids: Ids,
     const waitMatches = wait != null && (!wait.standing || one.state == "parked") && boardStore.matchesWait(event, wait, one.agent)
     const failed = seatFailed(b, one.agent)
     if (wait != null && waitMatches && wait.predicate.kind == "seat" && wait.predicate.agent == agent) {
-      addOnce(deliverySet, one.agent)
+      strings.addOnce(deliverySet, one.agent)
       if (!failed) {
         seatWaiters.set(one.agent, wait.version)
-        addOnce(wakeTargets, one.agent)
+        strings.addOnce(wakeTargets, one.agent)
       }
       continue
     }
     if (!resolved.includes(one.agent)) {
       continue
     }
-    if (!failed && (waitMatches || (one.state == "parked" && boardStore.namesSeat(event, one)))) {
+    if (!failed && (waitMatches || (one.state == "parked" && boardStore.callsSeat(event, one)))) {
       addressedWakes.set(one.agent, wait != null && waitMatches ? wait.version : 0)
-      addOnce(wakeTargets, one.agent)
+      strings.addOnce(wakeTargets, one.agent)
     } else if (captain == one.agent) {
-      addOnce(wakeTargets, one.agent)
+      strings.addOnce(wakeTargets, one.agent)
     }
   }
   const held = holdLeft(row, now)
@@ -794,7 +764,6 @@ function reading(mut b: boardStore.Board, agent: string, lease: string, ackIds: 
 }
 
 function published() uses files, shell, screen, network, clock, random, secrets {
-  crew.boardChanged()
   boardSeam.saved()
   boardSeam.dispatchWakes()
 }
@@ -835,11 +804,6 @@ function flushHeldWakes(door: CloudDoor) uses files, shell, screen, network, clo
   }
 }
 
-function reserveCloudLaunch(agent: string, name: string, team: string | null, sender: string) uses random fails CloudDoorRefused {
-  boardSeam.opened()
-  boardStore.cloudReserve(agent, name, team ?? "", sender)
-}
-
 function openCloudDoor(options: CloudDoorOptions): CloudDoor uses files, shell, screen, network, clock, random, secrets fails CloudDoorRefused {
   boardSeam.opened()
   const agent = options.agent.trim()
@@ -858,16 +822,16 @@ function openCloudDoor(options: CloudDoorOptions): CloudDoor uses files, shell, 
     fail refusal("A cloud seat needs a target.")
   }
   checkSeatIdentity(agent, name)
-  if (seatKey(agent) == LEAD) {
+  if (boardStore.seatKey(agent) == LEAD) {
     fail refusal(crewResultWords.BOARD_MAIN_RESERVED.today)
   }
   if (team != null && !boardStore.validTeam(team)) {
     fail refusal(crewResultWords.BOARD_TEAM_LABEL.today)
   }
   const now = clock.now()
-  const settled = boardStore.cloudOpen({ agent, name, team, lease, target }, { event: boardSeam.uuid(), thread: boardSeam.uuid(), notice: "" }, now, dates.iso(now))
+  const settled = boardStore.cloudOpen({ agent, name, team, lease, target }, { event: uuid.randomUUID(), thread: uuid.randomUUID(), notice: "" }, now, dates.iso(now))
   published()
-  const door: CloudDoor = { handle: admitted(), agent, name: settled.name, team: settled.team == "" ? null : settled.team, lease, target, live: options.live }
+  const door: CloudDoor = { handle: admitted(), agent, name: settled.name, lease, live: options.live }
   if (settled.heldDelay >= 0) {
     armWakeTimer(door, settled.heldDelay)
   }
@@ -892,7 +856,7 @@ function post(door: CloudDoor, raw: string | null): CloudPostResult uses files, 
   const parsed = parsedPost(raw) catch (e: Unfit) {
     return refusedPost(e.reason)
   }
-  const posted = boardStore.cloudPost({ agent: door.agent, name: door.name, lease: door.lease }, parsed, { event: boardSeam.uuid(), thread: boardSeam.uuid(), notice: boardSeam.uuid() }, now, dates.iso(now))
+  const posted = boardStore.cloudPost({ agent: door.agent, name: door.name, lease: door.lease }, parsed, { event: uuid.randomUUID(), thread: uuid.randomUUID(), notice: uuid.randomUUID() }, now, dates.iso(now))
   if (posted.wakeDelay >= 0) {
     armWakeTimer(door, posted.wakeDelay)
   }

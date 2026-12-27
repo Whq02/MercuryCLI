@@ -1,4 +1,4 @@
-type AskAnswer = { outcome: "allow" | "deny", input: json.Value, rules: json.Value[], message: string, stop: bool, by: string, unanswered: bool, failed: bool }
+type AskAnswer = { outcome: "allow" | "deny", input: json.Value, rules: json.Value[], message: string, by: string, unanswered: bool, failed: bool }
 
 const DOOR_CLOSED_CAUSE = "the host closed the runner door while the ask was pending"
 
@@ -7,8 +7,9 @@ function armed(): bool {
   return live.peer > 0 && live.capabilities.holds_asks
 }
 
-function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decided: permissions.PermissionResult, seat: string, freed: () => bool): AskAnswer uses files, shell, clock, random {
+function askPermission(t: tool.Tool, use: tool.Use, input: json.Value, decided: permissions.PermissionResult, commands: string[], freed: (heed: peer.Heed) => bool uses clock, until: clock.Awake | null): AskAnswer uses files, shell, clock, random {
   const toolName = t.name
+  const seat = use.seat
   const live = runnerPorts.state()
   if (live.peer == 0 || !live.capabilities.holds_asks) {
     return unanswered(toolName, "this run has no host to answer it")
@@ -16,7 +17,7 @@ function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decid
   const key = transcriptMessages.mint()
   let params: Map<string, json.Value> = new Map()
   params.set("kind", { kind: "string", string: "tool" })
-  params.set("tool_use_id", { kind: "string", string: toolUseId })
+  params.set("tool_use_id", { kind: "string", string: use.id })
   params.set("tool_name", { kind: "string", string: toolName })
   params.set("title", { kind: "string", string: describeToolAction(toolName, input) })
   if (t.mcpInfo != null) {
@@ -44,6 +45,9 @@ function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decid
     const cwd = wirecore.at(input, "cwd")
     params.set("cwd", { kind: "string", string: shellExec.resolveShellCwd(cwd != null && cwd.kind == "string" ? cwd.string : null, seat) })
   }
+  if (commands.length > 0) {
+    params.set("commands", { kind: "list", list: commands.map(one => jsonvalue.text(one)) })
+  }
   const reason = serializeDecisionReason(decided.decisionReason ?? null)
   if (reason != "") {
     params.set("reason", { kind: "string", string: reason })
@@ -55,10 +59,11 @@ function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decid
   if (seat != "") {
     params.set("agent_id", { kind: "string", string: crew.agentOf(seat) })
   }
-  return askHost(live, key, toolUseId, toolName, seat, params, freed)
+  const recorded = use.recorded
+  return askHost(live, key, use.id, toolName, seat, recorded?.id == use.id && recorded?.tool == toolName, params, freed, until)
 }
 
-function askProjectMcp(name: string, target: string): AskAnswer uses files, shell, clock, random {
+function askProjectMcp(name: string, config: mcpServerRecords.ServerConfig): AskAnswer uses files, shell, clock, random {
   const live = runnerPorts.state()
   if (live.peer == 0 || !live.capabilities.holds_asks) return unanswered("MCP", "this run has no host to answer it")
   const key = transcriptMessages.mint()
@@ -68,17 +73,20 @@ function askProjectMcp(name: string, target: string): AskAnswer uses files, shel
   params.set("tool_use_id", toolUseId)
   params.set("tool_name", "MCP")
   params.set("title", `Trust new project MCP server ${name}`)
-  params.set("input", entryCodec.value({ server: name, target, scope: "project" }))
-  params.set("reason", "MCP servers may execute code or access external systems. Use this project server?")
-  return askHost(live, key, toolUseId, "MCP", "", params, () => false)
+  params.set("input", jsonvalue.map({ server: name, target: serverEntry.words(config).join(itemGap.GAP), scope: "project" }))
+  params.set("reason", `${serverEntry.warning([config])} Use this project server?`)
+  return askHost(live, key, toolUseId, "MCP", "", false, params, _ => false, null)
 }
 
-function askHost(live: runnerPorts.Live, key: string, toolUseId: string, toolName: string, seat: string, mut params: Map<string, json.Value>, freed: () => bool): AskAnswer uses files, shell, clock, random {
+function askHost(live: runnerPorts.Live, key: string, toolUseId: string, toolName: string, seat: string, ofItsCall: bool, mut params: Map<string, json.Value>, freed: (heed: peer.Heed) => bool uses clock, until: clock.Awake | null): AskAnswer uses files, shell, clock, random {
   params.set("mode", { kind: "string", string: live.mode })
   params.set("request_id", { kind: "string", string: key })
-  const recorded = seat == "" && live.record != "" && transcriptsWriter.askRaised(live.record, key, toolUseId, toolName, null)
+  if (!ofItsCall) {
+    params.set("virtual", { kind: "bool", bool: true })
+  }
+  const recorded = ofItsCall && seat == "" && live.record != "" && transcriptsWriter.askRaised(live.record, key, toolUseId, toolName, null)
   hostAskLiveness.noteParked()
-  const answer = asked(live.peer, params, toolName, seat, freed)
+  const answer = asked(live.peer, params, toolName, seat, freed, until)
   hostAskLiveness.noteSettled()
   if (recorded) {
     transcriptsWriter.askLeft(live.record, key, toolUseId, leftHow(answer), answer.outcome == "allow", answer.by == "" || answer.unanswered ? null : answer.by)
@@ -130,27 +138,26 @@ function leftHow(answer: AskAnswer): string {
   return answer.by == sessionVerbs.ASK_LEFT_BY_NOBODY || answer.unanswered || answer.failed ? "withdrawn" : "answered"
 }
 
-function asked(peerId: int, params: Map<string, json.Value>, toolName: string, seat: string, freed: () => bool): AskAnswer uses clock {
-  const cut = () => seat == "" ? runnerPorts.interrupted() : crew.leftBy(seat) != null
+function asked(peerId: int, params: Map<string, json.Value>, toolName: string, seat: string, freed: (heed: peer.Heed) => bool uses clock, until: clock.Awake | null): AskAnswer uses clock {
+  const cut = (heed: peer.Heed) => seat == "" ? runnerPorts.interrupted(heed.ticket) : crew.leftBy(seat, heed.ticket) != null
   try {
-    const answer = peer.requestUnless(peerId, "permission/request", { kind: "map", map: params }, () => freed() || cut())
+    const answer = peer.requestUnless(peerId, "permission/request", { kind: "map", map: params }, heed => freed(heed) || cut(heed), () => until == null ? clock.NO_DEADLINE : until - clock.awake())
     const by = wirecore.text(answer, "by")
-    const stop = wirecore.at(answer, "stop")
     if (wirecore.text(answer, "outcome") == "allow") {
-      return { outcome: "allow", input: wirecore.at(answer, "input"), rules: wirecore.list(answer, "rules"), message: "", stop: false, by, unanswered: false, failed: false }
+      return { outcome: "allow", input: wirecore.at(answer, "input"), rules: wirecore.list(answer, "rules"), message: "", by, unanswered: false, failed: false }
     }
-    return { outcome: "deny", input: null, rules: [], message: wirecore.text(answer, "message"), stop: stop != null && stop.kind == "bool" && stop.bool, by, unanswered: by == sessionVerbs.ASK_LEFT_BY_TIMEOUT || by == sessionVerbs.ASK_LEFT_BY_NOBODY, failed: false }
+    return { outcome: "deny", input: null, rules: [], message: wirecore.text(answer, "message"), by, unanswered: by == sessionVerbs.ASK_LEFT_BY_TIMEOUT || by == sessionVerbs.ASK_LEFT_BY_NOBODY, failed: false }
   } catch (e: peer.PeerClosed) {
     return unanswered(toolName, DOOR_CLOSED_CAUSE)
   } catch (e: wireErrors.RpcError) {
-    const left = cut() ? turnCut.holderLeftOf(turnCut.turnCutOf(crew.haltReason(seat))) : null
+    const left = cut({ ticket: 0 }) ? turnCut.holderLeftOf(turnCut.turnCutOf(crew.haltReason(seat))) : null
     if (left != null) {
-      return { outcome: "deny", input: null, rules: [], message: turnCut.holderLeftUnanswered(left), stop: false, by: "", unanswered: true, failed: false }
+      return { outcome: "deny", input: null, rules: [], message: turnCut.holderLeftUnanswered(left), by: "", unanswered: true, failed: false }
     }
-    return { outcome: "deny", input: null, rules: [], message: `Tool permission request failed: ${e.message}`, stop: false, by: "", unanswered: false, failed: true }
+    return { outcome: "deny", input: null, rules: [], message: `Tool permission request failed: ${e.message}`, by: "", unanswered: false, failed: true }
   }
 }
 
 function unanswered(toolName: string, cause: string): AskAnswer {
-  return { outcome: "deny", input: null, rules: [], message: rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, cause), stop: false, by: "", unanswered: true, failed: false }
+  return { outcome: "deny", input: null, rules: [], message: prompts.unansweredAskRejectMessage(toolName, cause), by: "", unanswered: true, failed: false }
 }

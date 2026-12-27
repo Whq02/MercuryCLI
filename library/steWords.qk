@@ -1343,19 +1343,19 @@ function compileVocabulary(): Vocabulary {
   return vocab
 }
 
-let dictionary: Vocabulary = compileVocabulary()
+const VOCABULARY = compileVocabulary()
 
-door function lookup(word: string): int {
-  return dictionary.roles.get(word) ?? 0
+function lookup(word: string): int {
+  return VOCABULARY.roles.get(word) ?? 0
 }
 
-door function entryFor(word: string): Entry | null {
-  const i = dictionary.roots.get(word)
+function entryFor(word: string): Entry | null {
+  const i = VOCABULARY.roots.get(word)
   return i == null ? null : DICTIONARY[i]
 }
 
-door function conflict(): string {
-  return dictionary.conflict
+function conflict(): string {
+  return VOCABULARY.conflict
 }
 
 function describe(entry: Entry): string {

@@ -1,0 +1,686 @@
+type Change = { path: string, change: sourceparts.Change }
+
+type Wish = { id: int, words: string, at: int, version: string, changes: Change[], waits: string }
+
+type Kept = { last: int, builds: int, base: string, wishes: Wish[] }
+
+type Drift = { now: Map<string, string>, was: Map<string, string> }
+
+type Put = { wish: Wish, ms: int, version: string }
+
+type Carried = { stand: Wish[], wait: Wish[] }
+
+failure Refused { why: string }
+
+const GIVEN = ".mercury/given.zst"
+const KEPT = "wishes.json"
+const PARTS = ["mercury/", "library/", "secure/"]
+const BUILD_MS = 900000
+const NAMED = 3
+const BROKE = "The changed Mercury did not start. This is Mercury without your wishes."
+const STARTS = 2
+const STANDS_MS = 3000
+const BEGUN = "starts.txt"
+const ASKED = "asked.json"
+const TOLD = "told.txt"
+const MOVES = "wish-moves.txt"
+const DOORS: [string, string][] = [["files", "files"], ["shell", "commands"], ["network", "the network"], ["secrets", "keys"]]
+const AREAS: [string, string][] = [
+  ["mercury/permissions/", "what Mercury asks you before it acts"],
+  ["mercury/models/sign-in/", "your sign-ins"],
+  ["mercury/platform/secure-storage/", "how your keys are kept"],
+  ["mercury/platform/secrets/", "how your keys are kept"],
+  ["mercury/transport/", "what Mercury sends"],
+  ["mercury/wires/", "what Mercury sends"],
+  ["secure/", "what Mercury sends"],
+  ["mercury/platform/update-channel/", "how Mercury updates"],
+  ["mercury/platform/wishes/", "how your wishes are kept"],
+]
+
+function join(parts: string[]): string uses files {
+  let out = parts[0]
+  for (const part of parts.slice(1, parts.length)) {
+    out = paths.join(filesPath.style(), out, part)
+  }
+  return out
+}
+
+function home(): string uses files, shell fails Refused {
+  const at = settings.primaryHome()
+  if (at == null || at == "") {
+    fail Refused { why: "Mercury has no home folder here" }
+  }
+  return join([at, "wishes"])
+}
+
+function folder(): string uses files, shell fails Refused {
+  return join([home(), product.MERCURY_VERSION])
+}
+
+function blank(): Kept {
+  return { last: 0, builds: 0, base: "", wishes: [] }
+}
+
+function kept(): Kept uses files, shell fails Refused {
+  const path = join([home(), KEPT])
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: files.NotFound) {
+    return blank()
+  } catch (e: files.Denied) {
+    fail Refused { why: `${path} cannot be read` }
+  }
+  const found: Kept = json.parse(text) catch {
+    fail Refused { why: `${path} cannot be read as the list of your wishes` }
+  }
+  return found
+}
+
+function keep(next: Kept) uses files, shell fails Refused {
+  const path = join([home(), KEPT])
+  files.write(path, `${json.stringify(next)}\n`) catch {
+    fail Refused { why: `${path} cannot be written` }
+  }
+}
+
+function pack(): string {
+  return carried(".mercury/source.zst")
+}
+
+function entries(): sourcepack.Entry[] fails Refused {
+  if (pack() == "") {
+    fail Refused { why: "this Mercury was built without its source" }
+  }
+  return sourcepack.unpack(pack()) catch {
+    fail Refused { why: "the source in this Mercury is not whole" }
+  }
+}
+
+function original(): Map<string, string> uses files, shell fails Refused {
+  let out: Map<string, string> = new Map()
+  for (const entry of entries()) {
+    if (PARTS.some(part => entry.path.startsWith(part))) {
+      out.set(entry.path, entry.text)
+    }
+  }
+  return out
+}
+
+function lay(): string uses files, shell, clock fails Refused {
+  rootsHere()
+  const to = folder()
+  if (folders.exists(join([to, "LANGUAGE.md"]))) {
+    return to
+  }
+  const staging = `${to}.new`
+  try {
+    folders.remove(staging)
+    layAt(staging, true)
+    folders.remove(to)
+    files.rename(staging, to)
+  } catch (e: files.NotFound | files.Denied) {
+    fail Refused { why: `${e.path} cannot be written` }
+  }
+  return to
+}
+
+function layAt(to: string, whole: bool) uses files, shell fails Refused | files.NotFound | files.Denied {
+  let there: Map<string, bool> = new Map()
+  for (const entry of entries()) {
+    if (!whole && PARTS.some(part => entry.path.startsWith(part))) {
+      continue
+    }
+    write(to, entry.path, entry.text, entry.runs, there)
+    if (entry.path.startsWith("compiler/")) {
+      write(to, `.mercury/quick.src/${entry.path.slice(9, entry.path.length)}`, entry.text, false, there)
+    }
+  }
+  for (const name of carriedVendor.FILES) {
+    const text = carriedVendor.text(name)
+    if (text == null) {
+      continue
+    }
+    write(to, name.split("{target}").join(files.target()), text, false, there)
+  }
+  write(to, GIVEN, pack(), false, there)
+}
+
+function layTools() uses files, shell fails Refused {
+  const at = folder()
+  try {
+    dropMade(at)
+    folders.remove(join([at, "compiler"]))
+    layAt(at, false)
+  } catch (e: files.NotFound | files.Denied) {
+    fail Refused { why: `${e.path} cannot be written` }
+  }
+}
+
+function dropMade(at: string) uses files fails files.NotFound | files.Denied {
+  folders.remove(join([at, ".mercury"]))
+}
+
+function write(base: string, path: string, text: string, runs: bool, mut there: Map<string, bool>) uses files fails files.NotFound | files.Denied {
+  const at = join([base, path])
+  const dir = paths.dirname(filesPath.style(), at)
+  if (!there.has(dir)) {
+    folders.make(dir)
+    there.set(dir, true)
+  }
+  files.bufferedWrite(at, text)
+  if (runs) {
+    files.chmod(at, 0o755)
+  }
+}
+
+function wished(source: Map<string, string>, wishes: Wish[]): Map<string, string> fails Refused {
+  let out: Map<string, string> = new Map()
+  for (const wish of wishes) {
+    const clash = applied(source, out, wish)
+    if (clash != "") {
+      fail Refused { why: `wish ${wish.id} does not fit any more: ${clash}` }
+    }
+  }
+  return out
+}
+
+function applied(source: Map<string, string>, mut out: Map<string, string>, wish: Wish): string {
+  let by: Map<string, sourceparts.Change[]> = new Map()
+  for (const one of wish.changes) {
+    by.set(one.path, [...(by.get(one.path) ?? []), one.change])
+  }
+  let next: Map<string, string> = new Map()
+  for (const [path, changes] of by) {
+    const now = out.get(path) ?? source.get(path) ?? ""
+    const merged = sourceparts.applied(now, changes)
+    if (merged.clashes.length > 0) {
+      return `${path}: ${merged.clashes.join(", ")}`
+    }
+    next.set(path, merged.text)
+  }
+  for (const [path, text] of next) {
+    out.set(path, text)
+  }
+  return ""
+}
+
+function sources(base: string, part: string, mut out: string[]) uses files fails files.NotFound | files.Denied {
+  for (const entry of files.list(join([base, part]))) {
+    const path = `${part}/${entry.name}`
+    if (entry.kind == "folder") {
+      sources(base, path, out)
+    } else if (entry.kind == "file" && !entry.name.startsWith(".")) {
+      out.push(path)
+    }
+  }
+}
+
+function drift(others: Wish[]): Drift uses files, shell fails Refused {
+  const at = folder()
+  const source = original()
+  const before = wished(source, others)
+  let there: string[] = []
+  let out: Drift = { now: new Map(), was: new Map() }
+  try {
+    for (const part of PARTS) {
+      sources(at, part.slice(0, part.length - 1), there)
+    }
+    for (const path of there) {
+      const text = files.read(join([at, path]))
+      const was = before.get(path) ?? source.get(path) ?? ""
+      if (text != was) {
+        out.now.set(path, text)
+        out.was.set(path, was)
+      }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    fail Refused { why: `${e.path} cannot be read; \`${product.binaryName()} wish open\` lays the source out` }
+  }
+  for (const path of source.keys()) {
+    const was = before.get(path) ?? source.get(path) ?? ""
+    if (was != "" && !there.includes(path)) {
+      out.now.set(path, "")
+      out.was.set(path, was)
+    }
+  }
+  return out
+}
+
+function standing(wishes: Wish[]): Wish[] {
+  return wishes.filter(wish => wish.waits == "")
+}
+
+function unfinished(): string[] uses files, shell fails Refused {
+  return drift(standing(kept().wishes)).was.keys().sorted()
+}
+
+function clean() uses files, shell fails Refused {
+  lay_out(drift(standing(kept().wishes)).was)
+}
+
+function made(words: string): Wish uses files, shell, clock fails Refused {
+  const known = kept()
+  const drifted = drift(standing(known.wishes))
+  let changes: Change[] = []
+  for (const [path, text] of drifted.now) {
+    changes.push(...sourceparts.changes(drifted.was.get(path) ?? "", text).map(change => ({ path, change })))
+  }
+  if (changes.length == 0) {
+    fail Refused { why: `nothing is changed in ${folder()}: change the files there first` }
+  }
+  return { id: known.last + 1, words, at: clock.now(), version: product.MERCURY_VERSION, changes, waits: "" }
+}
+
+function lay_out(texts: Map<string, string>) uses files, shell fails Refused {
+  const at = folder()
+  let there: Map<string, bool> = new Map()
+  try {
+    for (const [path, text] of texts) {
+      if (text == "") {
+        files.remove(join([at, path]))
+      } else {
+        write(at, path, text, false, there)
+      }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    fail Refused { why: `${e.path} cannot be written` }
+  }
+}
+
+function built(): string uses files, shell fails Refused {
+  const at = folder()
+  layTools()
+  const windows = files.system() == "windows"
+  const how = ["--target", files.target(), "--source", GIVEN]
+  const line = windows ? ["cmd", "/d", "/c", ".\\build.cmd", ...how] : ["/bin/sh", "./build", ...how]
+  const ran = shell.run(line, { cwd: at, env: shell.environ(), timeout: BUILD_MS }) catch {
+    fail Refused { why: `the build in ${at} did not end` }
+  }
+  if (ran.code != 0) {
+    const said = `${ran.stdout}\n${ran.stderr}`.split("\n").filter(line => line.trim() != "" && !line.startsWith("the build makes")).join("\n")
+    fail Refused { why: `the compiler refuses this, and nothing was changed:\n${said}` }
+  }
+  const program = programAt()
+  if (windows) {
+    files.rename(join([at, ".mercury", "bin", "quicksilver"]), program) catch (e: files.NotFound | files.Denied) { fail Refused { why: `${e.path} cannot be written` } }
+  }
+  return program
+}
+
+function programAt(): string uses files, shell fails Refused {
+  return join([folder(), ".mercury", "bin", files.system() == "windows" ? "quicksilver.exe" : "quicksilver"])
+}
+
+function doorsOf(text: string): string[] {
+  const head = text.trimStart().split("\n")[0]
+  const from = head.indexOf(" uses ")
+  if (from < 0) {
+    return []
+  }
+  const rest = head.slice(from + 6, head.length)
+  let end = rest.length
+  for (const stop of [" fails ", " from ", " {"]) {
+    const at = rest.indexOf(stop)
+    end = at >= 0 && at < end ? at : end
+  }
+  return rest.slice(0, end).split(",").map(door => door.trim()).filter(door => door != "")
+}
+
+function touches(changes: Change[]): string[] {
+  let out: string[] = []
+  for (const one of changes) {
+    for (const door of one.change.after == "" ? [] : doorsOf(one.change.after)) {
+      if (!out.includes(door)) {
+        out.push(door)
+      }
+    }
+  }
+  return out.sorted()
+}
+
+function areas(changes: Change[]): string[] {
+  let out: string[] = []
+  for (const [start, words] of AREAS) {
+    if (changes.some(one => one.path.startsWith(start)) && !out.includes(words)) {
+      out.push(words)
+    }
+  }
+  return out
+}
+
+function powers(changes: Change[]): string {
+  const doors = touches(changes)
+  const held = DOORS.filter(pair => doors.includes(pair[0])).map(pair => pair[1])
+  const hand = held.length == 0 ? "the changed code uses no file, command, network or key" : `the changed code uses ${held.join(", ")}`
+  const where = areas(changes)
+  return where.length == 0 ? hand : `${hand}, and it changes ${where.join(" and ")}`
+}
+
+function counted(changes: Change[]): string {
+  return `${changes.length} ${changes.length == 1 ? "declaration" : "declarations"}`
+}
+
+function asks(): string uses files, shell, clock {
+  let changes: Change[] = []
+  try {
+    changes = made("").changes
+  } catch (e: Refused) {
+    changes = []
+  }
+  files.write(join([home(), ASKED]), json.stringify(changes)) catch { return "it changes Mercury itself" }
+  if (changes.length == 0) {
+    return "it changes Mercury itself"
+  }
+  let names: string[] = []
+  for (const one of changes) {
+    const name = paths.basename("posix", one.path)
+    if (!names.includes(name)) {
+      names.push(name)
+    }
+  }
+  const more = names.length > NAMED ? ` and ${names.length - NAMED} more` : ""
+  return `it changes ${counted(changes)} in ${names.slice(0, NAMED).join(", ")}${more}; ${powers(changes)}`
+}
+
+function running(): string uses files, shell {
+  const program = shell.program()
+  if (files.system() != "windows") {
+    return program
+  }
+  const roots = installLayout.resolveLayoutRoots()
+  const version = installLayout.readCurrentVersion(roots)
+  if (version == null || !installPath.sameFile(program, installLayout.nativePath(roots), true)) {
+    return program
+  }
+  return files.realpath(installLayout.commandPathOf(roots, version)) catch { return program }
+}
+
+function rootsHere(): installLayout.LayoutRoots uses files, shell fails Refused {
+  const program = running()
+  if (installLayout.managedCommand(program) != null) {
+    return installLayout.resolveLayoutRoots()
+  }
+  const at = settings.primaryHome()
+  if (sourceDeployment.activeRoot(program) == null || at == null) {
+    fail Refused { why: `this Mercury runs from ${program}. A package manager or a person put it there, and only the Mercury that \`${product.binaryName()} install\` made can change itself` }
+  }
+  return sourceDeployment.roots(at)
+}
+
+function inUse(): bool uses files, shell {
+  const roots = rootsHere() catch { return true }
+  return installLayout.isWished(installLayout.readCurrentVersion(roots) ?? "")
+}
+
+function command(): string uses files, shell {
+  const roots = rootsHere() catch { return product.binaryName() }
+  const word = installLayout.managedCommand(running())
+  return word != null && which.whichSync(word, "own") != null ? word : shellQuote.quote([roots.shimPath])
+}
+
+function installed(roots: installLayout.LayoutRoots, program: string, name: string, digest: string) uses files, shell, clock, screen, random fails Refused {
+  const lock = installLayout.acquireUpdateLock(roots)
+  if (lock.state != "acquired") {
+    fail Refused { why: lock.state == "held" ? "another update is running" : lock.note }
+  }
+  try {
+    const release = installLayout.readPreviousVersion(roots)
+    const result = installLayout.installPayload(roots, program, name, digest, null, false, update.quietProgress, null)
+    if (result.state == "failed") {
+      fail Refused { why: `${result.stage}: ${result.note}` }
+    }
+    if (release != null) {
+      installLayout.writePreviousPointer(roots, release) catch (e: files.NotFound | files.Denied | installLayout.PointerHeld) {
+        debugLog.logForDebugging("the way back goes to the Mercury without wishes", "debug")
+      }
+    }
+    installLayout.dropWished(roots, name)
+  } finally {
+    installLayout.releaseUpdateLock(lock.lock)
+  }
+}
+
+function put(program: string, mut known: Kept): string uses files, shell, clock, random, screen fails Refused {
+  const roots = rootsHere()
+  const current = installLayout.readCurrentVersion(roots) ?? ""
+  if (!installLayout.isWished(current)) {
+    known.base = current
+  }
+  known.builds += 1
+  const name = `${product.MERCURY_VERSION}${channelCore.WISHED}${known.builds}`
+  const digest = files.digest(program) catch {
+    fail Refused { why: `${program} cannot be read` }
+  }
+  installed(roots, program, name, digest)
+  dropMade(folder()) catch (e: files.NotFound | files.Denied) { debugLog.logForDebugging(`what the build made stays: ${e.path}`, "debug") }
+  return name
+}
+
+function asAsked(next: Wish) uses files, shell fails Refused {
+  const path = join([home(), ASKED])
+  const asked = files.read(path) catch {
+    fail Refused { why: `no card showed this change to the user. Nothing was changed: run ${command()} wish on "WORDS" again, as a command of its own` }
+  }
+  files.remove(path) catch { return }
+  if (asked.trim() == "[]") {
+    fail Refused { why: "the card could not show this change, because the same command makes it. Nothing was changed: run this command again, and no other command with it" }
+  }
+  if (asked != json.stringify(next.changes)) {
+    fail Refused { why: "the source changed after the card was shown. Nothing was changed: run this command again" }
+  }
+}
+
+function on(words: string, asked: bool): Put uses files, shell, clock, screen, random fails Refused {
+  const began = clock.mark()
+  const next = made(words)
+  if (asked) {
+    asAsked(next)
+  }
+  const program = built()
+  if (json.stringify(made(words).changes) != json.stringify(next.changes)) {
+    fail Refused { why: "the source changed while Mercury was built. Nothing was changed: run this command again" }
+  }
+  const differs = wishTrial.differs(program, settings.home() ?? "", home())
+  if (differs != "") {
+    fail Refused { why: `${differs}\nnothing was changed` }
+  }
+  let known = kept()
+  const version = put(program, known)
+  known.last = next.id
+  known.wishes.push(next)
+  keep(known)
+  return { wish: next, ms: clock.mark() - began, version }
+}
+
+function back(roots: installLayout.LayoutRoots, base: string) uses files, shell, clock, screen, random fails Refused {
+  if (base == "" || !installLayout.versionDirIntact(roots, base)) {
+    fail Refused { why: `the Mercury without wishes (${base}) is not on this computer; \`${product.binaryName()} update\` brings it` }
+  }
+  installed(roots, "", base, "")
+}
+
+function relaid(now: Wish[], next: Wish[]): int uses files, shell fails Refused {
+  const source = original()
+  const before = wished(source, standing(now))
+  const after = wished(source, standing(next))
+  let texts: Map<string, string> = new Map()
+  for (const path of [...before.keys(), ...after.keys()]) {
+    texts.set(path, after.get(path) ?? source.get(path) ?? "")
+  }
+  lay_out(texts)
+  return after.size
+}
+
+function leftOpen(paths: string[]): string {
+  return `changed there and not in use:\n  ${paths.join("\n  ")}\n\`${product.binaryName()} wish open --clean\` removes these changes`
+}
+
+function off(ids: int[]): string uses files, shell, clock, random, screen fails Refused {
+  let known = kept()
+  const left = known.wishes.filter(wish => !ids.includes(wish.id))
+  if (left.length == known.wishes.length) {
+    fail Refused { why: "there is no such wish" }
+  }
+  if (standing(left).length == standing(known.wishes).length) {
+    known.wishes = left
+    keep(known)
+    return installLayout.readCurrentVersion(rootsHere()) ?? known.base
+  }
+  const open = standing(left).length == 0 ? [] : unfinished()
+  if (open.length > 0) {
+    fail Refused { why: `${leftOpen(open)}\nThen run this command again` }
+  }
+  const after = relaid(known.wishes, left)
+  let version = known.base
+  if (after == 0) {
+    back(rootsHere(), known.base)
+  } else {
+    const before = json.stringify(known)
+    const program = built()
+    if (json.stringify(kept()) != before) {
+      fail Refused { why: `another chat changed the wishes while Mercury was built. Nothing was changed: run \`${product.binaryName()} wish open --clean\`, then this command again` }
+    }
+    version = put(program, known)
+  }
+  known.wishes = left
+  keep(known)
+  return version
+}
+
+function withoutThem(program: string): bool uses files, shell {
+  const known = kept() catch { return false }
+  const style = filesPath.style()
+  return known.base != "" && paths.basename(style, paths.dirname(style, program)) == known.base
+}
+
+function changed(program: string): bool uses files {
+  const style = filesPath.style()
+  return installLayout.isWished(paths.basename(style, paths.dirname(style, program)))
+}
+
+function begun(): int uses files, shell {
+  try {
+    return parseInt(files.read(join([home(), BEGUN])).trim()) ?? 0
+  } catch (e: files.NotFound | files.Denied | Refused) {
+    return 0
+  }
+}
+
+function neverStarts(): bool uses files, shell {
+  return begun() >= STARTS || (bootBeacon.readBootAttemptResidue()?.count ?? 0) >= STARTS
+}
+
+door function begins() uses files, shell, clock {
+  const path = join([home(), BEGUN]) catch { return }
+  files.write(path, `${begun() + 1}`) catch { return }
+  jobs.kept(spawn standsLater())
+}
+
+function standsLater() uses files, shell, clock {
+  clock.sleep(STANDS_MS)
+  stands()
+}
+
+function stands() uses files, shell {
+  const path = join([home(), BEGUN]) catch { return }
+  files.remove(path) catch { return }
+}
+
+function moves(command: int) uses files, shell fails Refused {
+  files.write(join([rootsHere().versionsDir, MOVES]), `${command}`) catch (e: files.NotFound | files.Denied) { fail Refused { why: `${e.path} cannot be written` } }
+}
+
+function takesTheMove(): int | null uses files, shell {
+  try {
+    const path = join([rootsHere().versionsDir, MOVES])
+    const mine = `${path}.${shell.self()}`
+    files.rename(path, mine)
+    const command = parseInt(files.read(mine).trim())
+    files.remove(mine)
+    return command
+  } catch (e: files.NotFound | files.Denied | Refused) {
+    return null
+  }
+}
+
+function toldOnce(): string uses files, shell {
+  const path = join([home(), TOLD]) catch { return "" }
+  const words = files.read(path) catch { return "" }
+  files.remove(path) catch { return "" }
+  return words
+}
+
+function setAside(): string uses files, shell, clock, screen, random fails Refused {
+  let known = kept()
+  const roots = rootsHere()
+  back(roots, known.base)
+  relaid(known.wishes, [])
+  for (let i = 0; i < known.wishes.length; i += 1) {
+    known.wishes[i].waits = "the changed Mercury did not start"
+  }
+  keep(known)
+  bootBeacon.clearBootAttempts()
+  stands()
+  files.write(join([home(), TOLD]), BROKE) catch (e: files.NotFound | files.Denied) { debugLog.logForDebugging(`the window does not hear why: ${e.path}`, "debug") }
+  return installLayout.commandPathOf(roots, known.base)
+}
+
+function carry(): Carried uses files, shell, clock, screen, random fails Refused {
+  let known = kept()
+  const source = original()
+  lay()
+  let texts: Map<string, string> = new Map()
+  for (let i = 0; i < known.wishes.length; i += 1) {
+    known.wishes[i].waits = applied(source, texts, known.wishes[i])
+  }
+  let stands = false
+  while (!stands && known.wishes.some(wish => wish.waits == "")) {
+    lay_out(texts)
+    const refused = tried()
+    stands = refused == ""
+    if (stands) {
+      continue
+    }
+    const at = blamed(known.wishes, refused)
+    known.wishes[at].waits = refused
+    let next = wished(source, known.wishes.filter(wish => wish.waits == ""))
+    for (const path of texts.keys()) {
+      next.set(path, next.get(path) ?? source.get(path) ?? "")
+    }
+    texts = next
+  }
+  if (stands) {
+    put(programAt(), known)
+  }
+  keep(known)
+  dropOlder()
+  return { stand: known.wishes.filter(wish => wish.waits == ""), wait: known.wishes.filter(wish => wish.waits != "") }
+}
+
+function dropOlder() uses files, shell, clock, random, screen fails Refused {
+  const here = home()
+  const entries = files.list(here) catch { return }
+  for (const entry of entries) {
+    if (entry.kind == "folder" && entry.name != product.MERCURY_VERSION) {
+      folders.remove(join([here, entry.name])) catch (e: files.Denied) { debugLog.logForDebugging(`the source of an earlier version stays: ${e.path}`, "debug") }
+    }
+  }
+}
+
+function tried(): string uses files, shell, clock, random, screen fails Refused {
+  try {
+    return wishTrial.differs(built(), settings.home() ?? "", home())
+  } catch (e: Refused) {
+    return e.why
+  }
+}
+
+function blamed(wishes: Wish[], refused: string): int {
+  for (let i = wishes.length - 1; i >= 0; i -= 1) {
+    if (wishes[i].waits == "" && wishes[i].changes.some(one => refused.includes(`${one.path}:`))) {
+      return i
+    }
+  }
+  return wishes.findLastIndex(wish => wish.waits == "")
+}

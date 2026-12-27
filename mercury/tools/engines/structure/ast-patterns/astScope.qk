@@ -1,4 +1,4 @@
-type AstScopeFile = { abs: string, rel: string, lang: grammarRegistry.GrammarRegistryEntry }
+type AstScopeFile = { abs: string, rel: string, lang: grammarRegistry.GrammarRegistryEntry, throughLink: bool }
 
 type Count = { key: string, count: int }
 
@@ -124,10 +124,10 @@ function resolveAstScope(path: string | null, glob: string | null, langName: str
     if (!astLanguages.isCarried(fileLang)) {
       fail AstRefused { refused: astLanguages.uncarriedRefusal(fileLang, display) }
     }
-    if (readable != null && !admits(readable, target, false)) {
+    if (readable != null && !admits(readable, target, true)) {
       fail AstRefused { refused: ideAstText.astReadDenied(display) }
     }
-    return { root: paths.dirname(filesPath.style(), target), target, display, singleFile: true, files: [{ abs: target, rel: paths.basename(filesPath.style(), target), lang: fileLang }], skippedNoGrammar: [], skippedUncarried: [], skippedDenied: 0, skippedUnreadable: null, truncatedWalk: false, glob, lang }
+    return { root: paths.dirname(filesPath.style(), target), target, display, singleFile: true, files: [{ abs: target, rel: paths.basename(filesPath.style(), target), lang: fileLang, throughLink: true }], skippedNoGrammar: [], skippedUncarried: [], skippedDenied: 0, skippedUnreadable: null, truncatedWalk: false, glob, lang }
   }
   if (kind != "folder") {
     fail AstRefused { refused: ideAstText.astNeitherFileNorDirectory(display) }
@@ -159,7 +159,7 @@ function resolveAstScope(path: string | null, glob: string | null, langName: str
       skippedDenied += 1
       continue
     }
-    scoped.push({ abs, rel: f.rel, lang: f.lang })
+    scoped.push({ abs, rel: f.rel, lang: f.lang, throughLink: f.throughLink })
   }
   const first = discovered.firstUnreadable
   return { root: target, target, display, singleFile: false, files: scoped, skippedNoGrammar: byCount(discovered.skippedNoGrammar), skippedUncarried: byCount(uncarried), skippedDenied, skippedUnreadable: discovered.skippedUnreadable > 0 && first != null ? { count: discovered.skippedUnreadable, firstPath: first.path, firstError: first.error } : null, truncatedWalk: discovered.truncatedWalk, glob: given, lang }

@@ -27,7 +27,7 @@ function substituted(text: string, values: Map<string, json.Value>, schema: Map<
     const key = regex.group(found, text, 1) ?? ""
     const declared = schema.get(key)
     const value = values.get(key)
-    if (content && declared != null && declared.kind == "map" && extensionRecords.flag(declared.map, "sensitive")) {
+    if (content && declared != null && declared.kind == "map" && jsonvalue.isTrue(declared.map.get("sensitive"))) {
       out += `<option ${key}: set by the operator, not shown>`
     } else if (value == null && !values.has(key)) {
       out += text.slice(found.start, found.end)
@@ -56,7 +56,7 @@ function optionEnvName(key: string): string {
   return `${OPTION_ENV_PREFIX}${out.toUpperCase()}`
 }
 
-door function takenOver(stored: json.Value) uses secrets, files, shell {
+door function takenOver(stored: json.Value) uses secrets, files, shell, clock {
   if (stored == null || stored.kind != "map") {
     return
   }
@@ -80,6 +80,20 @@ door function takenOver(stored: json.Value) uses secrets, files, shell {
   }
 }
 
+door function secretsUnread(): bool uses secrets, files, shell {
+  try {
+    secureStorage.get(EXTENSION_SECRETS)
+    return false
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    return true
+  }
+}
+
+door function variable(option: json.Value): string uses secrets {
+  const name = wirecore.text(option, "env")
+  return name == "" ? "" : (secrets.env(name) ?? "").trim()
+}
+
 door function storedExtensionSecrets(id: string): Map<string, json.Value> uses secrets, files, shell {
   const stored = secureStorage.get(EXTENSION_SECRETS) catch {
     return new Map()
@@ -96,6 +110,9 @@ door function storedExtensionSecrets(id: string): Map<string, json.Value> uses s
 
 function loadOptionValues(id: string, schema: Map<string, json.Value>) : Map<string, json.Value> uses files, shell, secrets {
   let values: Map<string, json.Value> = new Map()
+  if (schema.size == 0) {
+    return values
+  }
   for (const [key, option] of schema) {
     if (option == null || option.kind != "map" || !option.map.has("default")) {
       continue
@@ -114,21 +131,31 @@ function loadOptionValues(id: string, schema: Map<string, json.Value>) : Map<str
   for (const [key, value] of storedExtensionSecrets(id)) {
     values.set(key, value)
   }
+  for (const [key, option] of schema) {
+    const given = variable(option)
+    if (given != "") {
+      values.set(key, given)
+    }
+  }
   return values
 }
 
-function isOptionSet(id: string, schema: Map<string, json.Value>, key: string): bool uses files, shell, secrets {
-  const value = loadOptionValues(id, schema).get(key)
+function isFilled(value: json.Value): bool {
   if (value == null) {
     return false
   }
   if (value.kind == "string") {
     return value.string != ""
   }
-  if (value.kind == "list") {
-    return value.list.length > 0
-  }
-  return true
+  return value.kind != "list" || value.list.length > 0
+}
+
+function isSensitive(option: json.Value): bool {
+  return option != null && option.kind == "map" && jsonvalue.isTrue(option.map.get("sensitive"))
+}
+
+function isOptionSet(id: string, schema: Map<string, json.Value>, key: string): bool uses files, shell, secrets {
+  return isFilled(loadOptionValues(id, schema).get(key))
 }
 
 function optionEnv(values: Map<string, json.Value>): Map<string, string> {
@@ -139,36 +166,26 @@ function optionEnv(values: Map<string, json.Value>): Map<string, string> {
   return env
 }
 
-door function forgetExtensionSecrets(id: string) uses secrets, files, shell {
-  const stored = secureStorage.get(EXTENSION_SECRETS) catch {
-    return
+function secretsWithout(stored: string | null, id: string): string | null {
+  const parsed = stored == null ? null : wirecore.parse(stored)
+  if (parsed == null || parsed.kind != "map" || !parsed.map.has(id)) {
+    return stored
   }
-  if (stored == null) {
-    return
-  }
-  const blob = json.parse(stored) catch {
-    return
-  }
-  if (blob == null || blob.kind != "map" || !blob.map.has(id)) {
-    return
-  }
-  let rest: Map<string, json.Value> = new Map()
-  for (const [key, value] of blob.map) {
-    if (key != id) {
-      rest.set(key, value)
-    }
-  }
+  let rest = parsed.map
+  rest.delete(id)
+  return rest.size == 0 ? null : json.stringify({ kind: "map", map: rest })
+}
+
+door function forgetExtensionSecrets(id: string): bool uses secrets, files, shell, clock {
   try {
-    if (rest.size == 0) {
-      secureStorage.remove(EXTENSION_SECRETS)
-    } else {
-      secureStorage.set(EXTENSION_SECRETS, json.stringify({ kind: "map", map: rest }))
-    }
+    secureStorage.rewrite(EXTENSION_SECRETS, stored => secretsWithout(stored, id))
+    return true
   } catch (e: secrets.Exposed | secrets.Denied) {
+    return false
   }
 }
 
-function deleteOptionValues(id: string): bool uses files, shell, secrets {
+function deleteOptionValues(id: string): bool uses files, shell, secrets, clock {
   forgetExtensionSecrets(id)
   if (extensionBlocklist.at(settings.getInitialSettings(), ["extensions", "options", id]) == null) {
     return false
@@ -194,13 +211,11 @@ function optionSchemaFor(id: string): Map<string, json.Value> uses files, shell 
   return read.status == "ok" ? jsonvalue.mapOf(extensionManifest.needsOf(read.manifest).get("options")) : new Map()
 }
 
-function saveOptionValues(id: string, schema: Map<string, json.Value>, values: Map<string, json.Value>): string uses files, shell, secrets {
+function saveOptionValues(id: string, schema: Map<string, json.Value>, values: Map<string, json.Value>): string uses files, shell, secrets, clock {
   let plain: Map<string, json.Value> = new Map()
   let sensitive: Map<string, json.Value> = new Map()
   for (const [key, value] of values) {
-    const declared = schema.get(key)
-    const isSensitive = declared != null && declared.kind == "map" && extensionRecords.flag(declared.map, "sensitive")
-    if (isSensitive) {
+    if (isSensitive(schema.get(key))) {
       sensitive.set(key, valueText(value))
     } else {
       plain.set(key, value)
@@ -228,31 +243,35 @@ function saveOptionValues(id: string, schema: Map<string, json.Value>, values: M
   return ""
 }
 
-door function keepExtensionSecrets(id: string, sensitive: Map<string, json.Value>): bool uses secrets, files, shell {
-  let blob: Map<string, json.Value> = new Map()
-  try {
-    const stored = secureStorage.get(EXTENSION_SECRETS)
-    if (stored != null) {
-      const parsed = json.parse(stored)
-      if (parsed != null && parsed.kind == "map") {
-        blob = parsed.map
-      }
-    }
-  } catch {
+function clearOptionValue(id: string, key: string, sensitive: bool): string uses files, shell, secrets, clock {
+  if (sensitive) {
+    return keepExtensionSecrets(id, { [key]: null }) ? "" : `secure store write failed for ${id}`
   }
-  let mine: Map<string, json.Value> = new Map()
+  const error = settings.updateSettingsForSource("userSettings", settings.patchAt(["extensions", "options", id, key], null))
+  return error == "" ? "" : `settings write failed for ${id}: ${error}`
+}
+
+function secretsWith(stored: string | null, id: string, sensitive: Map<string, json.Value>): string {
+  const parsed = stored == null ? null : wirecore.parse(stored)
+  let blob: Map<string, json.Value> = parsed != null && parsed.kind == "map" ? parsed.map : new Map()
   const held = blob.get(id)
-  if (held != null && held.kind == "map") {
-    mine = held.map
-  }
+  let mine: Map<string, json.Value> = held != null && held.kind == "map" ? held.map : new Map()
   for (const [key, value] of sensitive) {
-    mine.set(key, value)
+    if (value == null) {
+      mine.delete(key)
+    } else {
+      mine.set(key, value)
+    }
   }
   blob.set(id, { kind: "map", map: mine })
+  return json.stringify({ kind: "map", map: blob })
+}
+
+door function keepExtensionSecrets(id: string, sensitive: Map<string, json.Value>): bool uses secrets, files, shell, clock {
   try {
-    secureStorage.set(EXTENSION_SECRETS, json.stringify({ kind: "map", map: blob }))
+    secureStorage.rewrite(EXTENSION_SECRETS, stored => secretsWith(stored, id, sensitive))
     return true
-  } catch {
+  } catch (e: secrets.Exposed | secrets.Denied) {
     return false
   }
 }

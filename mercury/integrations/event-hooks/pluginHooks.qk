@@ -1,0 +1,203 @@
+const EVENTS: [string, string][] = [["SessionStart", "session.start"], ["UserPromptSubmit", "turn.start"], ["PreToolUse", "tool.before"], ["PostToolUse", "tool.after"], ["Stop", "turn.answer"]]
+const TAKES_CONTEXT = ["SessionStart", "UserPromptSubmit", "PostToolUse"]
+const WRITES = ["Write", "Document"]
+const EDITS = ["Edit", "NotebookEdit", "AstEdit", "Structure", "RecordConvention"]
+const ERROR_TAG = regex.compile("</?tool_use_error>", "g")
+
+type Profile = { name: string, input: json.Value }
+
+function eventOf(portable: string): string {
+  return EVENTS.find(pair => pair[0] == portable)?.[1] ?? ""
+}
+
+function shellCommand(tool: string, input: json.Value, seat: string): string uses files, shell {
+  const starts = toolList.startsOf(tool)
+  const commands = ["own", "line"].includes(starts.kind) ? startedCommands.by(starts, input, seat) : []
+  return commands.length == 1 ? commands[0].command : ""
+}
+
+function readFile(input: json.Value, seat: string): string uses files, shell {
+  const given = wirecore.text(input, "file_path")
+  if (given == "" || given.includes("://")) {
+    return ""
+  }
+  const path = filesPath.expandPath(given, filesCwd.getCwd(seat))
+  const stat = catch files.stat(path)
+  const inside = path.lastIndexOf(":") > 1 && folders.exists(path.slice(0, path.lastIndexOf(":")))
+  return stat.ok ? stat.value.kind == "file" ? path : "" : inside ? "" : path
+}
+
+type Change = { op: string, path: string, to: string, edited: bool }
+
+function changesOfSet(input: json.Value, seat: string): Change[] {
+  if (wirecore.text(input, "op") != "apply") {
+    return []
+  }
+  const plan = changeSetStore.getChangeSetPlan(seat, wirecore.text(input, "plan_id"))
+  if (plan != null) {
+    return plan.targets.filter(target => target.changed).map(target => ({ op: target.fileOp, path: target.requestedPath, to: target.newPath ?? "", edited: target.originalDigest != target.plannedDigest }))
+  }
+  return wirecore.list(input, "changes").map(change => ({ op: wirecore.text(change, "op"), path: wirecore.text(change, "file_path"), to: wirecore.text(change, "new_path"), edited: wirecore.list(change, "edits").length + wirecore.list(change, "hunks").length > 0 }))
+}
+
+function operation(kind: string, path: string): json.Value {
+  return { kind: "map", map: { kind, path } }
+}
+
+function changes(tool: string, input: json.Value, seat: string, written: hookMatching.Written[]): json.Value[] uses files, shell, clock, random, screen, network, secrets {
+  if (tool == "ChangeSet") {
+    const whole = (path: string) => filesPath.expandPath(path, filesCwd.getCwd(seat))
+    let out: json.Value[] = []
+    for (const change of changesOfSet(input, seat)) {
+      const kind = change.op == "create" ? "write" : change.op == "delete" ? "delete" : "edit"
+      if (change.op != "move" || change.edited) {
+        out.push(operation(kind, whole(change.path)))
+      }
+      if (change.op == "move") {
+        out.push({ kind: "map", map: { kind: "move", from: whole(change.path), to: whole(change.to) } })
+      }
+    }
+    return out
+  }
+  const kind = WRITES.includes(tool) ? "write" : EDITS.includes(tool) ? "edit" : ""
+  const writes = toolList.writesOf(tool)
+  if (kind == "" || writes.kind != "own" && writes.kind != "named") {
+    return []
+  }
+  const files = written.length > 0 ? written.map(file => file.path) : writes.of(input, seat).map(file => file.path)
+  return files.map(path => operation(kind, path))
+}
+
+function profileOf(tool: string, input: json.Value, seat: string, written: hookMatching.Written[]): Profile | null uses files, shell, clock, random, screen, network, secrets {
+  const mcp = mcpClient.allTools().find(def => def.wire == tool)
+  if (mcp != null) {
+    const given = normalizeToolSchema.restoreRenamedArgumentKeys(mcpToolNames.wireSafeMcpToolName(mcp.server, mcp.name), input)
+    return { name: "mcp", input: { kind: "map", map: { name: mcp.name, arguments: jsonvalue.map(jsonvalue.mapOf(given)) } } }
+  }
+  const command = shellCommand(tool, input, seat)
+  if (command != "") {
+    return { name: "shell", input: { kind: "map", map: { command } } }
+  }
+  const path = tool == "Read" ? readFile(input, seat) : ""
+  if (path != "") {
+    return { name: "file.read", input: { kind: "map", map: { path } } }
+  }
+  const operations = changes(tool, input, seat, written)
+  if (operations.length > 0) {
+    return { name: "file.modify", input: { kind: "map", map: { operations: { kind: "list", list: operations } } } }
+  }
+  const url = tool == "WebFetch" ? wirecore.text(input, "url") : ""
+  if (url.startsWith("https://") || url.startsWith("http://")) {
+    return { name: "web.fetch", input: { kind: "map", map: { url } } }
+  }
+  const query = tool == "WebSearch" ? wirecore.text(input, "query") : ""
+  return query == "" ? null : { name: "web.search", input: { kind: "map", map: { queries: { kind: "list", list: [jsonvalue.text(query)] } } } }
+}
+
+function shown(text: string): json.Value {
+  return { kind: "list", list: [{ kind: "map", map: { type: "text", text } }] }
+}
+
+function found(output: json.Value): json.Value {
+  let items: json.Value[] = []
+  for (const result of wirecore.list(output, "results")) {
+    for (const hit of wirecore.list(result, "content")) {
+      let item: Map<string, json.Value> = { url: wirecore.text(hit, "url"), title: wirecore.text(hit, "title") }
+      const snippet = wirecore.text(hit, "snippet")
+      if (snippet != "") {
+        item.set("snippet", snippet)
+      }
+      items.push({ kind: "map", map: item })
+    }
+  }
+  return { kind: "list", list: items }
+}
+
+function resultOf(profile: Profile, payload: Map<string, json.Value>): Map<string, json.Value> | null {
+  const output = payload.get("output") ?? null
+  const error = regex.replace(ERROR_TAG, jsonvalue.textOf(payload.get("error") ?? null) ?? "", "")
+  const failed = error != ""
+  switch (profile.name) {
+    case "mcp":
+      return failed ? null : { content: shown(jsonvalue.textOf(output) ?? json.stringify(output)) }
+    case "shell": {
+      if (wirecore.at(output, "code") == null) {
+        return null
+      }
+      const said = failed ? wirecore.text(output, "capture") : [wirecore.text(output, "stdout"), wirecore.text(output, "stderr")].filter(part => part != "").join("\n")
+      return { output: said, exit_code: wirecore.number(output, "code") }
+    }
+    case "file.read":
+      return failed ? { error } : wirecore.text(output, "type") == "text" ? { content: shown(wirecore.text(wirecore.at(output, "file"), "content")) } : null
+    case "file.modify":
+      return failed ? { error } : new Map()
+    case "web.fetch": {
+      const code = wirecore.number(output, "code")
+      return failed || code < 100 || code > 599 || wirecore.text(output, "codeText") == "Not fetched" ? null : { status_code: code, content: shown(wirecore.text(output, "result")) }
+    }
+    default:
+      return failed ? { error } : { items: found(output) }
+  }
+}
+
+function profileJson(event: string, payload: Map<string, json.Value>, seat: string, written: hookMatching.Written[]): json.Value uses files, shell, clock, random, screen, network, secrets {
+  const profile = profileOf(jsonvalue.textOf(payload.get("tool") ?? null) ?? "", payload.get("input") ?? null, seat, written)
+  if (profile == null) {
+    return null
+  }
+  let made: Map<string, json.Value> = { name: profile.name, input: profile.input }
+  if (event == "PostToolUse") {
+    const result = resultOf(profile, payload)
+    if (result == null) {
+      return null
+    }
+    made.set("result", { kind: "map", map: result })
+  }
+  return { kind: "map", map: made }
+}
+
+function given(event: string, payload: Map<string, json.Value>, seat: string, written: hookMatching.Written[]): string uses files, shell, clock, random, screen, network, secrets {
+  let made: Map<string, json.Value> = { hook_event_name: event, session_id: payload.get("session_id") ?? null, cwd: payload.get("cwd") ?? null }
+  if (event == "UserPromptSubmit") {
+    made.set("prompt", payload.get("prompt") ?? "")
+  }
+  if (event == "Stop") {
+    made.set("continuation_active", payload.get("again") ?? false)
+  }
+  if (event == "PreToolUse" || event == "PostToolUse") {
+    made.set("tool_use_id", payload.get("call_id") ?? "")
+    made.set("tool_name", payload.get("tool") ?? "")
+    made.set("tool_input", payload.get("input") ?? null)
+    if (event == "PostToolUse") {
+      made.set("tool_result", payload.get("output") ?? payload.get("error") ?? null)
+    }
+    const profile = profileJson(event, payload, seat, written)
+    if (profile != null) {
+      made.set("tool_profile", profile)
+    }
+  }
+  return json.stringify({ kind: "map", map: made })
+}
+
+function answered(event: string, stdout: string): hookAnswer.ReadAnswer {
+  const text = stdout.trim()
+  let answer = hookAnswer.empty()
+  if (text == "") {
+    return { kind: "answer", answer, text: "" }
+  }
+  const value = json.parse(text) catch {
+    return hookAnswer.fault("its output is not one JSON object")
+  }
+  const fields = jsonvalue.mapOf(value)
+  const said = (key: string) => jsonvalue.textOf(fields.get(key) ?? null) ?? ""
+  if (TAKES_CONTEXT.includes(event) && fields.size == 1 && said("additional_context") != "") {
+    answer.context = said("additional_context")
+  } else if (event == "PreToolUse" && fields.size == 1 && said("decision") == "allow") {
+    answer.permission = "allow"
+  } else if (["UserPromptSubmit", "PreToolUse", "Stop"].includes(event) && fields.size == 2 && said("reason") != "" && said("decision") == (event == "Stop" ? "continue" : "deny")) {
+    answer.block = said("reason")
+  } else {
+    return hookAnswer.fault(`its output is not an answer to ${event}`)
+  }
+  return { kind: "answer", answer, text: "" }
+}

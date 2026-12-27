@@ -1,5 +1,7 @@
 type TerminalGround = { state: "painted" | "original" | "unknown", color: int }
 
+const SYNC_BEGIN = "\x1b[?2026h"
+
 let painted = false
 let paintedSpec = 0
 let paintedBy = ""
@@ -55,6 +57,15 @@ door function guardModes(modes: string) uses screen {
   terminalModes = modes
 }
 
+door function handsOver() uses screen {
+  const modes = terminalModes
+  if (modes == null) {
+    return
+  }
+  const kept = modes.split(compositor.leave()).join("").split(shutdownRestoration.SYNC_END).join("")
+  screen.raw(SYNC_BEGIN + kept + (painted ? restored() : ""))
+}
+
 door function finishTerminal() uses screen {
   screen.cooked()
   terminalModes = null
@@ -94,17 +105,8 @@ function shouldHonorNoColor(): bool uses shell {
   return noColor != "" && (force == null || !["", "1", "2", "3", "true"].includes(force))
 }
 
-function hexSpec(rgb: int): string {
-  const digits = "0123456789ABCDEF"
-  let out = "#"
-  for (let shift = 20; shift >= 0; shift -= 4) {
-    out += digits[(rgb >> shift) & 15]
-  }
-  return out
-}
-
 function oasisBgSet(rgb: int): string {
-  return `\x1b]10;${hexSpec(mercuryPalette.IVORY)}\x07\x1b]11;${hexSpec(rgb)}\x07`
+  return `\x1b]10;${color.hexOf(mercuryPalette.IVORY)}\x07\x1b]11;${color.hexOf(rgb)}\x07`
 }
 
 function oasisBgSpec(spec: string): string {

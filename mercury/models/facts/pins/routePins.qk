@@ -43,12 +43,6 @@ const FAMILY_HEADS: fallbackPins.Observation<Map<string, string>> = {
   value: { fable: "fable52", opus: "opus55", sonnet: "sonnet55", haiku: "haiku55" }
 }
 
-const GEMINI_KEY_INTERACTIONS_MODELS: fallbackPins.Observation<string[]> = {
-  source: "src/models/roads/gemini/geminiCallModel.ts",
-  observedAt: "2026-12-19",
-  value: ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"]
-}
-
 const ALIBABA_EXPLICIT: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/openrouter/openrouterCache.ts",
   observedAt: "2026-12-19",

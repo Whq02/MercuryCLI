@@ -1,13 +1,5 @@
-function log(line: string) uses files, shell, clock, random, screen {
-  debugLog.logForDebugging(line, "debug")
-}
-
-function concourse(short: string): bool {
-  return short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)
-}
-
 function registerLongLived(short: string, spec: headlessRun.RunnerChildSpec): rosterTypes.Registered uses files, shell, screen, network, clock, random, secrets {
-  if (!roster.claimShort(short, spec, longLivedRespawn.DEFAULT_LONG_LIVED_CONFIG, oauthLifecycle.uuid(random.bytes(16)), clock.now())) {
+  if (!roster.claimShort(short, spec, longLivedRespawn.DEFAULT_LONG_LIVED_CONFIG, uuid.formatted(random.bytes(16)), clock.now())) {
     return { ok: false, error: "a live worker already holds this id" }
   }
   const pid = spawnLongLived(short)
@@ -29,46 +21,28 @@ function hooksFor(generation: int, opts: rosterTypes.RosterOptions): runnerConne
       try {
         classifyRow(s, generation, row)
         forwardRow(s, row)
-      } catch (e: shell.NotStarted) {
-        hookFailed(s, "onRow", `${e.command} did not start (code ${e.code})`)
       } catch (e: NotFound | Denied) {
         hookFailed(s, "onRow", `${e.path} could not be used`)
       }
     },
     onAsk: (s, params, requestId) => {
-      try {
-        return holdAsk(s, params, requestId)
-      } catch (e: shell.NotStarted) {
-        hookFailed(s, "onAsk", `${e.command} did not start (code ${e.code})`)
-        return answerValue("deny", rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"))
-      } catch (e: NotFound | Denied) {
-        hookFailed(s, "onAsk", `${e.path} could not be used`)
-        return answerValue("deny", rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"))
-      }
+      return holdAsk(s, params, requestId)
     },
     onApplied: (s, params) => {
-      try {
-        forwardApplied(s, params)
-      } catch (e: shell.NotStarted) {
-        hookFailed(s, "onApplied", `${e.command} did not start (code ${e.code})`)
-      } catch (e: NotFound | Denied) {
-        hookFailed(s, "onApplied", `${e.path} could not be used`)
-      }
+      forwardApplied(s, params)
     },
-    onFactsMoved: s => {
+    onFactsMoved: (s, numbers) => {
       const moved = roster.rosterOptions().onFactsMoved
       if (moved == null) {
         return
       }
-      moved(s)
+      moved(s, numbers)
     },
     onScheduleEdit: opts.onScheduleEdit,
     onCloudSeatAsk: opts.onCloudSeatAsk,
     onProtocolError: (s, error) => {
       try {
         refuseRunner(s, generation, error)
-      } catch (e: shell.NotStarted) {
-        hookFailed(s, "onProtocolError", `${e.command} did not start (code ${e.code})`)
       } catch (e: NotFound | Denied) {
         hookFailed(s, "onProtocolError", `${e.path} could not be used`)
       }
@@ -77,20 +51,12 @@ function hooksFor(generation: int, opts: rosterTypes.RosterOptions): runnerConne
     onExit: (s, code) => {
       try {
         rosterLife.handleExit(s, generation, code)
-      } catch (e: shell.NotStarted) {
-        hookFailed(s, "onExit", `${e.command} did not start (code ${e.code})`)
       } catch (e: NotFound | Denied) {
         hookFailed(s, "onExit", `${e.path} could not be used`)
       }
     },
     log: (s, line) => {
-      try {
-        log(`[daemon] ${s}: ${line}`)
-      } catch (e: shell.NotStarted) {
-        hookFailed(s, "log", `${e.command} did not start (code ${e.code})`)
-      } catch (e: NotFound | Denied) {
-        hookFailed(s, "log", `${e.path} could not be used`)
-      }
+      debugLog.logForDebugging(`[daemon] ${s}: ${line}`, "debug")
     }
   }
 }
@@ -102,27 +68,27 @@ function spawnLongLived(short: string): int | null uses files, shell, screen, ne
   }
   const gate = spawnedBy.assertSpawnCwd(ticket.spec.cwd)
   if (gate.kind == "no") {
-    log(`[daemon] long-lived ${short} REFUSED — ${gate.reason}`)
+    debugLog.logForDebugging(`[daemon] long-lived ${short} REFUSED — ${gate.reason}`, "debug")
     roster.refuseSpawn(short, gate.reason)
     return null
   }
   const spawned = catch headlessRun.spawnRunnerChild(ticket.spec, ticket.generation > 0)
   if (!spawned.ok) {
-    log(`[daemon] long-lived spawn failed for ${short}: the runner did not start (code ${spawned.failure.code})`)
+    debugLog.logForDebugging(`[daemon] long-lived spawn failed for ${short}: the runner did not start (code ${spawned.failure.code})`, "debug")
     return null
   }
   const child = spawned.value
   const generation = roster.noteSpawned(short, child.child, child.pid, clock.now())
   let startInstant: string | null = null
-  if (concourse(short)) {
-    startInstant = ownerWatch.getProcessStartInstant(child.pid)
+  if (concourseAdmission.isConcourse(short)) {
+    startInstant = ownerWatch.getProcessStartToken(child.pid)
     if (!ticket.spec.unclaimed) {
       concourseMarks.markConcourseWorkerRespawn(short, child.pid, startInstant)
     }
   }
   runnerConnection.close(short, "the seat was relaunched")
   const opts = roster.rosterOptions()
-  runnerConnection.connect(short, child.child, child.capabilities, hooksFor(generation, opts), clock.now())
+  runnerConnection.connect(short, child.child, child.handed, child.capabilities, hooksFor(generation, opts), clock.now())
   roster.noteConnected(short, generation, startInstant)
   watchReady(short, generation)
   const relaunched = opts.onChildRelaunched
@@ -142,7 +108,7 @@ function awaitReady(short: string, generation: int): int uses files, shell, scre
     return 0
   }
   const bootMs: float = runnerConnection.bootMs(short, clock.now())
-  log(`[daemon] ${short}: the runner answered initialize after ${Math.round(bootMs / 1000.0)} s`)
+  debugLog.logForDebugging(`[daemon] ${short}: the runner answered initialize after ${Math.round(bootMs / 1000.0)} s`, "debug")
   const ready = roster.rosterOptions().onChildReady
   if (ready != null) {
     ready(short)
@@ -161,7 +127,7 @@ function awaitLoaded(short: string, generation: int): int uses files, shell, scr
   const ll = roster.seatOf(short)
   const claimedAt = ll == null ? null : ll.claimedAt
   const loadMs: float = clock.now() - (claimedAt ?? clock.now())
-  log(`[daemon] ${short}: the claimed session is loaded after ${Math.round(loadMs / 1000.0)} s`)
+  debugLog.logForDebugging(`[daemon] ${short}: the claimed session is loaded after ${Math.round(loadMs / 1000.0)} s`, "debug")
   const ready = roster.rosterOptions().onChildReady
   if (ready != null) {
     ready(short)
@@ -183,14 +149,14 @@ function holdAsk(short: string, params: json.Value, requestId: int): json.Value 
     if (held.ok) {
       return held.value
     }
-    log(`[daemon] onAsk(${short}) hook threw: ${held.failure.message}`)
+    debugLog.logForDebugging(`[daemon] onAsk(${short}) hook threw: ${held.failure.message}`, "debug")
   }
-  return answerValue("deny", rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"))
+  return answerValue("deny", prompts.unansweredAskRejectMessage(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"))
 }
 
 function refuseRunner(short: string, generation: int, error: wireErrors.RpcErrorShape) uses files, shell, screen, network, clock, random, secrets {
-  log(`[daemon] ${short}: the runner's wire was refused — ${error.message}`)
-  if (roster.noteRefused(short, generation, error.message) && concourse(short)) {
+  debugLog.logForDebugging(`[daemon] ${short}: the runner's wire was refused — ${error.message}`, "debug")
+  if (roster.noteRefused(short, generation, error.message) && concourseAdmission.isConcourse(short)) {
     concourseMarks.markConcourseWorkerTurnSettled(short)
   }
   const h = roster.handleOf(short)
@@ -230,9 +196,6 @@ function agentsOf(row: json.Value): int {
 }
 
 function classifyRow(short: string, generation: int, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
-  if (read.requestLeft(row) || read.isOutcome(row)) {
-    admitWarm.left(short)
-  }
   let contextPct: int | null = null
   const usage = longLivedRespawn.occupancyOfRow(row)
   const ll = roster.seatOf(short)
@@ -243,7 +206,7 @@ function classifyRow(short: string, generation: int, row: json.Value) uses files
   if (read.turnWaiting(row)) {
     waiting = agentsOf(row)
   }
-  const edge = roster.noteRowFacts(short, generation, { contextPct, waiting, opened: longLivedRespawn.isTurnOpenRow(row), outcome: longLivedRespawn.isOutcomeRow(row), errorText: longLivedRespawn.errorTextOfOutcome(row) }, clock.now())
+  const edge = roster.noteRowFacts(short, generation, { contextPct, waiting, opened: read.turnOpened(row), outcome: read.isOutcome(row), errorText: longLivedRespawn.errorTextOfOutcome(row) }, clock.now())
   if (!edge.settled) {
     return
   }

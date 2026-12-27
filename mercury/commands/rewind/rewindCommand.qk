@@ -1,5 +1,6 @@
 const ORDER = "rewind:"
 const OPEN = "rewind:open"
+const BACK = "rewind:back"
 const RECEIPT_TIMEOUT_MS = 8000
 
 function rewindReceiptLine(receipt: connectorTypes.RewindReceiptV1): string {
@@ -10,11 +11,17 @@ function rewindReceiptLine(receipt: connectorTypes.RewindReceiptV1): string {
   const stats = receipt.code
   if (stats != null) {
     const n = stats.filesChanged.length
-    parts.push(n == 0 ? "files already matched" : `${n} file${n == 1 ? "" : "s"} restored (+${stats.insertions} -${stats.deletions})`)
+    const kept = stats.filesKept ?? []
+    if (n > 0 || kept.length == 0) {
+      parts.push(n == 0 ? "files already matched" : `${n} file${n == 1 ? "" : "s"} restored (+${stats.insertions} -${stats.deletions})`)
+    }
+    if (kept.length > 0) {
+      parts.push(rewindStats.staysLine(rewindStats.describeFiles(kept), kept.length))
+    }
   }
   const conversation = receipt.conversation
   if (conversation != null) {
-    const removed = transcriptMessages.number(wirecore.at(conversation, "removed"))
+    const removed = jsonvalue.intOf(wirecore.at(conversation, "removed")) ?? 0
     parts.push(`conversation wound back \u{2014} ${removed} message${removed == 1 ? "" : "s"} left the model's view (the transcript keeps them)`)
   }
   return `rewound: ${parts.join(itemGap.GAP)}`
@@ -23,7 +30,7 @@ function rewindReceiptLine(receipt: connectorTypes.RewindReceiptV1): string {
 function asked(req: connectorTypes.RewindRequestV1): connectorTypes.RewindReceiptV1 uses files, shell, network, clock, random, screen {
   const id = focusedConnector.focusedSessionId()
   if (id == "") {
-    return noSessionConnector.rewind(req)
+    return noSessionConnector.rewind()
   }
   if (req.dryRun != true && daemonConnector.turnActive(id)) {
     daemonConnector.interrupt(id, clock.now())
@@ -32,13 +39,39 @@ function asked(req: connectorTypes.RewindRequestV1): connectorTypes.RewindReceip
   return daemonVerbs.rewind(id, req, clock.now())
 }
 
-function call(chatting: chat.Chatting): processSlashCommand.Answer uses files, clock, shell, screen, random {
+function points(chatting: chat.Chatting): RewindPicker.State uses files, clock, shell, screen, random {
   const id = focusedConnector.focusedSessionId()
-  const history = id == "" ? transcriptReader.history(chatting.kept.record) : daemonConnector.records(id)
+  const older = chatBook.older(daemonConnector.book(id))
+  const held = id == "" ? transcriptReader.history(chatting.kept.record) : daemonConnector.records(id)
   const checkpoints = id == "" ? noSessionConnector.NO_CHECKPOINTS : daemonConnector.checkpointFacts(id)
-  if (!chat.surface({ kind: "rewind", rewind: RewindPicker.start(history, checkpoints, rewindStats.findMutatingShellToolUseIds(history)) })) {
-    chat.note("/rewind opens in the chat screen.")
+  return RewindPicker.start(older, held, checkpoints, rewindStats.findMutatingShellToolUseIds(older.turns.concat(held)))
+}
+
+function call(chatting: chat.Chatting): processSlashCommand.Answer uses files, clock, shell, screen, random {
+  if (!chat.surface({ kind: "rewind", rewind: points(chatting) })) {
+    processSlashCommand.refuseOutsideTheWindow("rewind")
   }
+  return "done"
+}
+
+function undo(chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, clock, random, screen {
+  const last = RewindPicker.lastPoint(points(chatting))
+  const turn = RewindPicker.chosen(last)
+  if (turn == null) {
+    chat.toast({ key: "rewind-receipt", text: "nothing to restore", priority: "high", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
+    return "done"
+  }
+  const id = RewindPicker.idOf(turn)
+  let receipt = asked({ userMessageId: id, mode: "both" })
+  if (receipt.outcome == "refused" && (receipt.refusal == "no-checkpoint" || receipt.refusal == "capture-off")) {
+    receipt = asked({ userMessageId: id, mode: "conversation" })
+  }
+  const refused = receipt.outcome == "refused"
+  if (!refused) {
+    chat.rewindDone(receipt.outcome == "applied" && receipt.conversation != null, turn)
+  }
+  chat.untoast("rewind-receipt", clock.now())
+  chat.toast({ key: "rewind-receipt", text: refused ? `Not restored \u{2014} ${receipt.detail ?? receipt.refusal ?? "the session refused the rewind"}` : rewindReceiptLine(receipt), priority: "high", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
   return "done"
 }
 
@@ -48,7 +81,7 @@ function branch(messageId: string, rerun: bool) uses files, shell, network, cloc
     chat.rewindFailed("a run is in flight \u{2014} esc to interrupt it first")
     return
   }
-  const source = seat == "" ? "" : daemonConnector.transcriptFile(seat)
+  const source = seat == "" ? "" : daemonConnector.recordPathOf(seat)
   if (source == "") {
     chat.rewindFailed(rerun ? "no transcript file to branch from \u{2014} the chat owns no session yet" : "this session has no transcript file to branch from")
     return
@@ -60,7 +93,7 @@ function branch(messageId: string, rerun: bool) uses files, shell, network, cloc
   }
   const cwd = daemonConnector.workspace(seat).cwd
   const provider = engineModel.renderModelName(daemonConnector.modelFacts(seat).effective)
-  const result = branchManifest.createBranchSession(source, rerun ? index : index + 1, rerun ? "rewind" : "fork", cwd, null, provider == "" ? cwd : provider)
+  const result = branchManifest.createBranchSession(source, rerun ? index : index + 1, rerun ? "rewind" : "fork", cwd, null, provider == "" ? cwd : provider, daemonConnector.permissionMode(seat))
   const manifest = result.manifest
   if (manifest == null) {
     chat.rewindFailed(result.reason)
@@ -77,18 +110,25 @@ function branch(messageId: string, rerun: bool) uses files, shell, network, cloc
     chat.rewindFailed(`branch created but not loadable \u{2014} ${product.binaryName()} --resume ${id}`)
     return
   }
-  const opened = hopIntoSession.focusResumedSession(id, result.branchTranscriptPath, { title: null, permissionMode: chat.readAppState(state => state.permissionMode), model: null, effort: null, restart: false })
+  const opened = hopIntoSession.focusResumedSession(id, result.branchTranscriptPath, { title: null, permissionMode: null, model: null, effort: null, restart: false })
   if (!opened.ok) {
     chat.rewindFailed(opened.reason)
     return
   }
-  chat.rewindDone(true)
-  chat.toast({ key: "rerun-branch-created", text: `${receipt}prompt staged, Enter reruns; the source session is untouched`, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
+  const ready = chat.rewindDone(true)
+  chat.toast({ key: "rerun-branch-created", text: `${receipt}prompt staged, ${ready ? "Enter reruns; " : ""}the source session is untouched`, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
 }
 
 function obey(order: string, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, clock, random, screen, secrets {
   if (order == "open") {
     return call(chatting)
+  }
+  if (order == "back") {
+    const picker = points(chatting)
+    if (picker.checkpoints.undo != null) {
+      chat.surface({ kind: "rewind", rewind: picker })
+    }
+    return "done"
   }
   if (order.startsWith(RewindPicker.BRANCH) || order.startsWith(RewindPicker.RERUN)) {
     const rerun = order.startsWith(RewindPicker.RERUN)
@@ -133,6 +173,9 @@ function obey(order: string, chatting: chat.Chatting): processSlashCommand.Answe
     return "done"
   }
   chat.rewindDone(receipt.outcome == "applied" && receipt.conversation != null && !undoing)
-  chat.toast({ key: "rewind-receipt", text: rewindReceiptLine(receipt), priority: "high", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
+  chat.untoast("rewind-receipt", clock.now())
+  if (!undoing || receipt.code != null || receipt.outcome != "applied") {
+    chat.toast({ key: "rewind-receipt", text: rewindReceiptLine(receipt), priority: "high", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
+  }
   return "done"
 }

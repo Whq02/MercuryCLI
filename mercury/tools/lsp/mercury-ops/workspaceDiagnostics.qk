@@ -6,11 +6,6 @@ type Walk = { seen: string[], included: string[], unclaimed: string[], unreadabl
 
 type Inspected = { abs: string, pulled: opsPull.Pulled | null, what: string, remedy: string }
 
-function foldCaseInsensitivePath(path: string): string uses files {
-  const system = files.system()
-  return system == "macos" || system == "windows" ? path.toLowerCase() : path
-}
-
 function canRead(walk: Walk, filePath: string): bool uses files, shell, random {
   let input: Map<string, json.Value> = new Map()
   input.set("filePath", filePath)
@@ -18,8 +13,8 @@ function canRead(walk: Walk, filePath: string): bool uses files, shell, random {
   return behavior == "allow" || behavior == "ask" && walk.approved.includes(filePath)
 }
 
-function includeFile(w: lspServerManager.World, mut walk: Walk, abs: string, physical: string) uses files, shell, random {
-  const key = foldCaseInsensitivePath(physical)
+function includeFile(mut w: lspServerManager.World, mut walk: Walk, abs: string, physical: string) uses files, shell, random {
+  const key = hostPaths.foldCaseInsensitivePath(physical)
   if (walk.seen.includes(key)) {
     return
   }
@@ -33,8 +28,8 @@ function includeFile(w: lspServerManager.World, mut walk: Walk, abs: string, phy
   }
 }
 
-function walkDirectory(w: lspServerManager.World, mut walk: Walk, dir: string, physical: string) uses files, shell, random {
-  const key = foldCaseInsensitivePath(physical)
+function walkDirectory(mut w: lspServerManager.World, mut walk: Walk, dir: string, physical: string) uses files, shell, random {
+  const key = hostPaths.foldCaseInsensitivePath(physical)
   if (walk.seen.includes(key)) {
     return
   }
@@ -79,7 +74,7 @@ function listed(cwd: string, items: string[]): string uses files {
   return `${shown.join(", ")}${items.length > 5 ? ` (+${items.length - 5} more)` : ""}`
 }
 
-function inspectFailure(w: lspServerManager.World, abs: string, e: lspServerManager.LspError, cwd: string): Inspected uses files {
+function inspectFailure(mut w: lspServerManager.World, abs: string, e: lspServerManager.LspError, cwd: string): Inspected uses files, shell {
   const primary = lspServerManager.getServerForFile(w, abs)
   if (e.start && primary >= 0) {
     const words = opsPull.unavailableWords(w, [{ server: w.servers[primary].name, stage: "start", cause: e.cause, start: true }], abs, cwd)
@@ -222,10 +217,10 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
           errors += opsShared.countErrors(pulled.items)
           warnings += opsShared.countWarnings(pulled.items)
           totalDiagnostics += pulled.items.length
-          lspDiagnosticRegistry.noteDiagnosticsShown(w, env.seat, report.abs, publishedDiagnostics.convertDiagnostics(pulled.items))
-          for (const item of opsShared.sortDiagnostics(pulled.items)) {
-            lines.push(ideResult.verbatim(opsShared.formatDiagnosticLine(display, item)))
-          }
+          const sorted = opsShared.sortDiagnostics(pulled.items)
+          const converted = publishedDiagnostics.convertDiagnostics(sorted)
+          lspDiagnosticRegistry.noteDiagnosticsShown(w, env.seat, report.abs, converted)
+          lines.push({ today: sorted.map(item => opsShared.formatDiagnosticLine(display, item)).join("\n  "), text: lspRows.complaints(display, converted) })
         }
         if (pulled.failed.length > 0) {
           lines.push(ideWorkspaceText.lspWorkspaceRowPartly(display, opsPull.unavailableWords(w, pulled.failed, report.abs, env.cwd).what))
@@ -277,14 +272,15 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
   if (lines.length == 0) {
     summary += complete ? prompts.LSP_WORKSPACE_ALL_CLEAN : prompts.LSP_WORKSPACE_NONE_FOUND
   }
-  let body = ideResult.verbatim(summary)
+  let body: ideResult.Note = { today: summary, text: prompts.lspWorkspaceCounts(complete, summary, answered, errors, warnings) }
   if (leftOut.length > 0) {
     const list = ideResult.sequence(leftOut, "; ")
     const omitted: ideResult.Note = { today: prompts.lspWorkspaceNotChecked(list.today), text: prompts.lspWorkspaceNotChecked(list.text) }
     body = ideResult.join(body, "\n", omitted)
   }
   if (lines.length > 0) {
-    body = ideResult.join(body, "\n  ", ideResult.sequence(lines, "\n  "))
+    const list = ideResult.sequence(lines, "\n  ")
+    body = { today: `${body.today}\n  ${list.today}`, text: `${body.text}\n${lines.map(line => line.text).join("\n")}` }
   }
   if (remedies.length > 0) {
     body = ideResult.join(body, "\n", ideWorkspaceText.lspWorkspaceWhatHelps(remedies.join("; ")))

@@ -30,13 +30,11 @@ type FactList = { id: string, label: string, ref: memoryRefs.MemoryRef }
 
 type PinnedRule = { label: string, ref: memoryRefs.MemoryRef }
 
-const WARNING_STATES = ["off", "over", "due", "degraded", "no note", "unclosed"]
+const WARNING_STATES = ["off", "over", "due", "no note", "unclosed"]
 
 const QUIET_STATES = ["none", "first", "\u{2014}"]
 
 const NEXT_SESSION_WORDS = "this chat keeps what it loaded; new sessions get this"
-
-const SOVEREIGN_SOURCE_MARK = " (sovereign)"
 
 const SEQ_REF = regex.compile("^mneme:(\\d+)$", "")
 
@@ -94,7 +92,7 @@ function sourceWords(source: string, text: string): string {
   if (source == "") {
     return ""
   }
-  const sovereign = source.endsWith(SOVEREIGN_SOURCE_MARK) ? " under sovereign" : ""
+  const sovereign = source.includes(memoryVerbs.SOVEREIGN_SOURCE_MARK) ? " under sovereign" : ""
   if (source == "operator") {
     return "from /memory"
   }
@@ -130,8 +128,6 @@ function topicRef(row: mnemeFrontPage.IndexLine): memoryRefs.MemoryRef {
   return {
     refId: `mneme-topic:${slug}`,
     kind: "mneme-topic",
-    store: "mneme",
-    scope: "project",
     status: "current",
     summary: row.line.slice(2),
     why: `${row.facts} fact${row.facts == 1 ? "" : "s"} on ${row.slugs.length} page${row.slugs.length == 1 ? "" : "s"}`,
@@ -140,17 +136,19 @@ function topicRef(row: mnemeFrontPage.IndexLine): memoryRefs.MemoryRef {
   }
 }
 
+function summaryOf(text: string): string {
+  const one = mnemeBuffer.oneLine(text)
+  return utf8.clip(one, 140)
+}
+
 function factRef(entry: mnemeTopicDocs.MnemeEntry, slug: string, state: memoryRefs.FactState, zone: localtime.Zone): memoryRefs.MemoryRef {
   return {
     refId: `mneme:${entry.seq}`,
     kind: "mneme-fact",
-    store: "mneme",
-    scope: "project",
     status: state.status,
-    confidence: state.confidence,
     confirmedAt: state.confirmedAt,
     missingPaths: state.missingPaths,
-    summary: entry.text.length > 140 ? `${entry.text.slice(0, utf8.start(entry.text, 139))}\u{2026}` : entry.text,
+    summary: summaryOf(entry.text),
     source: entry.source,
     capturedAt: entry.time,
     why: `saved ${memoryCentreLayout.humanStamp(zone, entry.time)} ${sourceWords(entry.source, "")}`,
@@ -163,7 +161,7 @@ function pinnedRuleRow(row: mnemeFrontPage.Loaded, state: memoryRefs.FactState, 
   const size = mnemeFrontPage.pinnedLine(row.entry, row.pin).length + 1
   const asked = row.pin.asked ?? false
   return {
-    label: `${mnemeUsage.formatTextSize(size)} chars${itemGap.GAP}${asked ? "asked for by you" : "pinned by Mercury"}${itemGap.GAP}${row.entry.text}`,
+    label: `${mnemeUsage.formatTextSize(size)} chars${itemGap.GAP}${asked ? "asked for by you" : "pinned by Mercury"}${itemGap.GAP}${mnemeBuffer.oneLine(row.entry.text)}`,
     ref: { ...factRef(row.entry, row.slug, state, zone), why: `pinned ${memoryCentreLayout.humanStamp(zone, row.pin.at)}${asked ? `${itemGap.GAP}asked for by you` : `${itemGap.GAP}by Mercury`}`, tier: 1 }
   }
 }
@@ -183,7 +181,7 @@ function factListRows(docs: mnemeTopicDocs.MnemeTopicDoc[], pins: int[], usage: 
     const ref = factRef(row.entry, row.slug, memoryRefs.factMemoryState(row.entry, records, usage, now, null), zone)
     return {
       id: `fact-${row.entry.seq}`,
-      label: `${memoryCentreLayout.humanStamp(zone, row.entry.time)}  ${pins.includes(row.entry.seq) ? `pinned${itemGap.GAP}` : ref.status == "stale" ? `stale${itemGap.GAP}` : ""}${row.entry.text}`,
+      label: `${memoryCentreLayout.humanStamp(zone, row.entry.time)}  ${pins.includes(row.entry.seq) ? `pinned${itemGap.GAP}` : ref.status == "stale" ? `stale${itemGap.GAP}` : ""}${mnemeBuffer.oneLine(row.entry.text)}`,
       ref
     }
   })
@@ -193,10 +191,8 @@ function pendingRef(row: mnemeBuffer.MnemeObservation, index: int, zone: localti
   return {
     refId: `mneme-pending:${index + 1}`,
     kind: "mneme-pending",
-    store: "mneme",
-    scope: "project",
     status: "unconsolidated",
-    summary: row.text.length > 140 ? `${row.text.slice(0, utf8.start(row.text, 139))}\u{2026}` : row.text,
+    summary: summaryOf(row.text),
     source: row.source,
     capturedAt: row.ts,
     why: `saved ${memoryCentreLayout.humanStamp(zone, row.ts)} ${sourceWords(row.source, "")}${itemGap.GAP}consolidates at the next maintenance pass`,
@@ -243,8 +239,8 @@ function statusWordsOf(ref: memoryRefs.MemoryRef, zone: localtime.Zone): string 
 }
 
 function matches(query: string, text: string): bool {
-  const needle = query.trim().toLowerCase()
-  return needle == "" || text.toLowerCase().includes(needle)
+  const needle = letterFold.fold(query.trim())
+  return needle == "" || letterFold.fold(text).includes(needle)
 }
 
 function printable(input: string): string {

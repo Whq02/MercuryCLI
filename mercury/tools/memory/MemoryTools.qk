@@ -1,10 +1,10 @@
-const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: prompts.RETAIN_DESCRIPTION, schema: deferredPrompts.RETAIN_SCHEMA, prompt: retainPrompt, enabled: memoryOn, call: retainCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: deferredWords.RETAIN, searchKeywords: ["durable"] }
+const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: prompts.RETAIN_DESCRIPTION, schema: deferredPrompts.RETAIN_SCHEMA, prompt: retainPrompt, enabled: mnemePaths.isMnemeEnabled, call: retainCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: deferredWords.RETAIN, searchKeywords: ["durable"] }
 
-const RECALL: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesMemory.RECALL_TOOL_NAME, description: prompts.RECALL_DESCRIPTION, schema: deferredPrompts.RECALL_SCHEMA, prompt: recallPrompt, enabled: memoryOn, call: recallCall, validateInput: recallInput, deferred: true, searchHint: deferredWords.RECALL }
+const RECALL: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesMemory.RECALL_TOOL_NAME, description: prompts.RECALL_DESCRIPTION, schema: deferredPrompts.RECALL_SCHEMA, prompt: recallPrompt, enabled: mnemePaths.isMnemeEnabled, call: recallCall, validateInput: recallInput, deferred: true, searchHint: deferredWords.RECALL }
 
-const CORRECT: tool.Tool = { name: namesMemory.CORRECT_TOOL_NAME, description: prompts.CORRECT_DESCRIPTION, schema: deferredPrompts.CORRECT_SCHEMA, prompt: correctPrompt, enabled: memoryOn, call: correctCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: deferredWords.CORRECT, searchKeywords: ["correct", "supersede", "amend", "retract", "memory"] }
+const CORRECT: tool.Tool = { name: namesMemory.CORRECT_TOOL_NAME, description: prompts.CORRECT_DESCRIPTION, schema: deferredPrompts.CORRECT_SCHEMA, prompt: correctPrompt, enabled: mnemePaths.isMnemeEnabled, call: correctCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: deferredWords.CORRECT, searchKeywords: ["correct", "supersede", "amend", "retract", "memory"] }
 
-const REFLECT: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesMemory.REFLECT_TOOL_NAME, description: prompts.REFLECT_DESCRIPTION, schema: deferredPrompts.REFLECT_SCHEMA, prompt: reflectPrompt, enabled: memoryOn, call: reflectCall, deferred: true, searchHint: deferredWords.REFLECT }
+const REFLECT: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesMemory.REFLECT_TOOL_NAME, description: prompts.REFLECT_DESCRIPTION, schema: deferredPrompts.REFLECT_SCHEMA, prompt: reflectPrompt, enabled: mnemePaths.isMnemeEnabled, call: reflectCall, deferred: true, searchHint: deferredWords.REFLECT }
 
 function reflectPrompt(): string {
   return deferredPrompts.REFLECT_PROMPT
@@ -22,10 +22,6 @@ function recallPrompt(): string {
   return deferredPrompts.RECALL_PROMPT
 }
 
-function memoryOn(): bool uses files, shell {
-  return memoryVerbs.memoryVerbsEnabled()
-}
-
 function itemsOf(given: json.Value): memoryVerbs.RetainItemInput[] {
   let out: memoryVerbs.RetainItemInput[] = []
   for (const each of wirecore.list(given, "items")) {
@@ -38,7 +34,7 @@ function itemsOf(given: json.Value): memoryVerbs.RetainItemInput[] {
     if (topic != null && topic.kind == "string") {
       item.topic = topic
     }
-    if (entryCodec.yes(wirecore.at(each, "pin"))) {
+    if (jsonvalue.isTrue(wirecore.at(each, "pin"))) {
       item.pin = true
     }
     const replaces = wirecore.at(each, "replaces")
@@ -66,13 +62,13 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
         outcomes.push(memoryVerbs.refused(index, "memory is off \u{2014} nothing was stored"))
       }
     } else {
-      const asked = ruleCard.askedReplacements(items, dir)
+      const intent = memoryPinIntent.latestPinIntent(use.history, crewmate)
+      const asked = ruleCard.askedReplacements(items, intent, dir)
       let verdict: ruleCard.RuleVerdict | null = null
       if (asked.length > 0) {
         verdict = ruleCard.askRuleCard(RETAIN, given, ruleCard.ruleCardText(namesMemory.RETAIN_TOOL_NAME, asked.map(a => a.change), ""), asked.map(a => a.change.rule), use)
       }
-      prepareRecall()
-      outcomes = memoryVerbs.retainItems(items, { session: processState.getSessionId(), crewmate: use.seat, pinIntent: memoryPinIntent.latestPinIntent(use.history, crewmate), authority: verdict != null && verdict.ok ? verdict.via : "" }, dir)
+      outcomes = memoryVerbs.retainItems(items, { session: processState.getSessionId(), crewmate: use.seat, pinIntent: intent, authority: verdict != null && verdict.ok ? verdict.via : "" }, dir)
       if (verdict != null && !verdict.ok) {
         for (const a of asked) {
           for (let i = 0; i < outcomes.length; i += 1) {
@@ -119,8 +115,10 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
   shown.set("conflicts", { kind: "list", list: conflicts })
   if (pinnedItemStored(items, outcomes)) {
     const landed = mnemeMaintenance.runDueMaintenance("retain", false)
+    const why = landed.failure ?? landed.reason
     shown.set("shelf", { kind: "bool", bool: landed.consolidated })
-    lines.push(landed.consolidated ? recallResultWords.PIN_READY : resultText.format(recallResultWords.PIN_LATER, [["reason", landed.reason]]))
+    shown.set("waits", { kind: "string", string: landed.failure ?? "" })
+    lines.push(landed.consolidated ? recallResultWords.PIN_READY : resultText.format(recallResultWords.PIN_LATER, [["reason", why]]))
   }
   const head = `${stored} stored · ${refusedCount} refused\n`
   const words: resultText.Pair = { today: head + lines.map(row => row.today).join("\n"), text: head + lines.map(row => row.text).join("\n") }
@@ -131,15 +129,10 @@ function pinnedItemStored(items: memoryVerbs.RetainItemInput[], outcomes: memory
   return outcomes.some(outcome => outcome.status == "stored" && outcome.replaced == null && outcome.index < items.length && ((items[outcome.index].pin ?? false) || (items[outcome.index].replaces ?? "").trim() != ""))
 }
 
-function prepareRecall() uses files, shell, network, clock, screen {
-  const pin = embedModels.resolveEmbedModelPin()
-  const checked = embedModels.checkEmbedModel(pin)
+function prepareRecall() uses files, shell, clock {
+  const checked = embedModels.checkEmbedModel(embedModels.resolveEmbedModelPin())
   if (checked.state == "absent" && checked.row.name == embedModels.EMBED_DEFAULT_MODEL) {
-    const line = optionalAdapters.fetchLine("bge-base-en")
-    if (line != null) {
-      screen.print(line)
-    }
-    optionalAdapters.ensureCarried("bge-base-en") catch { return }
+    optionalAdapters.carriedNow("bge-base-en")
   }
 }
 
@@ -150,7 +143,7 @@ function recallInput(given: json.Value, _use: tool.Use): tool.Validation {
   return ""
 }
 
-function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, network, screen {
+function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random {
   const query = wirecore.text(given, "query")
   const read = wirecore.text(given, "read")
   const dirs = mnemePaths.libraryDirs()
@@ -185,13 +178,15 @@ function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
     const answer = reply(use, empty, false)
     return { ...answer, toolUseResult: { kind: "map", map: shown } }
   }
-  const catalog = output.catalog.length > 0 ? `\nTopics: ${output.catalog.map(row => `${row.slug} (${row.summary.slice(0, 60)})`).join(" \u{b7} ")}` : ""
+  const catalog = output.catalog.length > 0 ? `\nTopics: ${output.catalog.map(row => `${row.slug} (${utf8.slice(row.summary, 0, 60)})`).join(" \u{b7} ")}` : ""
   const cut = mnemePointers.limitCutLine(output)
   const header = resultText.format(recallResultWords.POINTERS, [["count", `${output.pointers.length}`], ["order", mnemeIndex.recallRankingWords()]])
   const data = `${cut == null ? "" : `${cut}\n`}${output.pointers.map(mnemePointers.renderPointerLine).join("\n")}${catalog}`
   const part = reply(use, joined(header, { today: data, text: data }), false)
   return { ...part, toolUseResult: { kind: "map", map: shown } }
 }
+
+const NO_WORDS: resultText.Pair = { today: "", text: "" }
 
 function joined(left: resultText.Pair, right: resultText.Pair): resultText.Pair {
   return { today: left.today + right.today, text: left.text + right.text }
@@ -208,7 +203,7 @@ function ruleAnswerWords(via: string, verb: string, history: bool): resultText.P
     const text = resultText.fill(recallResultWords.SOVEREIGN.text, [["verb", verb], ["extra", history ? recallResultWords.HISTORY.text : ""]])
     return { today: original, text }
   }
-  return { today: "", text: "" }
+  return NO_WORDS
 }
 
 function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random, network, secrets {
@@ -223,7 +218,7 @@ function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   }
   const consolidated = memoryVerbs.consolidatedIdOf(givenId, dir)
   const id = consolidated ?? givenId
-  const followed: resultText.Pair = consolidated == null ? { today: "", text: "" } : resultText.format(recallResultWords.FOLLOWED, [["id", givenId], ["seq", consolidated]])
+  const followed = consolidated == null ? NO_WORDS : resultText.format(recallResultWords.FOLLOWED, [["id", givenId], ["seq", consolidated]])
   let correction: memoryVerbs.CorrectInput = { op, id, content: wirecore.text(given, "content"), replacementId: wirecore.text(given, "replacementId"), reason: wirecore.text(given, "reason"), session: processState.getSessionId(), authority: "" }
   const rule = ruleCard.askedRuleOf(id, dir)
   let outcome: memoryVerbs.CorrectOutcome | null = null
@@ -245,23 +240,18 @@ function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
       outcome = memoryVerbs.correctMemory(correction, dir, clock.now())
     }
   }
-  if (outcome == null) {
-    return reply(use, joined({ today: `${op} refused (error): `, text: `${op} refused (error): ` }, followed), true)
-  }
   const verb = op == "retract" ? "unpinned and struck" : "corrected"
   if (!outcome.ok && outcome.code == "user-kept-rule") {
     return correctReply(use, joined({ today: outcome.message, text: outcome.message }, followed), false, outcome)
   }
   if (outcome.ok && outcome.draft) {
-    const newId = outcome.newId
-    const replacedBy = outcome.replacedBy
-    const tail = newId != null ? resultText.format(recallResultWords.REPLACED_DRAFT, [["newId", newId]]) : replacedBy != null ? resultText.format(recallResultWords.SUPERSEDED_DRAFT, [["replacedBy", `${replacedBy}`]]) : recallResultWords.REMOVED_DRAFT
-    const message: resultText.Pair = { today: resultText.fill(recallResultWords.PENDING.today, [["op", op], ["id", outcome.targetId], ["tail", tail.today]]), text: resultText.fill(recallResultWords.PENDING.text, [["op", op], ["id", outcome.targetId], ["tail", tail.text]]) }
+    const message = resultText.format(recallResultWords.STRUCK, [["op", op], ["id", id]])
     return correctReply(use, joined(message, ruleAnswerWords(outcome.via, verb, false)), false, outcome)
   }
   if (outcome.ok) {
     const message = resultText.format(recallResultWords.SAVED, [["op", op], ["old", `${outcome.targetSeq}`], ["new", `${outcome.newSeq}`], ["slug", outcome.slug]])
-    return correctReply(use, joined(joined(message, ruleAnswerWords(outcome.via, verb, true)), followed), false, outcome)
+    const placed = id.startsWith("pending:") ? resultText.format(recallResultWords.FOLLOWED, [["id", id], ["seq", `seq:${outcome.targetSeq}`]]) : followed
+    return correctReply(use, joined(joined(message, ruleAnswerWords(outcome.via, verb, true)), placed), false, outcome)
   }
   const message = `${op} refused (${outcome.code}): ${outcome.message}`
   return correctReply(use, joined({ today: message, text: message }, followed), true, outcome)
@@ -275,8 +265,6 @@ function correctReply(use: tool.Use, words: resultText.Pair, failed: bool, outco
   shown.set("targetSeq", { kind: "int", int: outcome.targetSeq })
   shown.set("newSeq", { kind: "int", int: outcome.newSeq })
   shown.set("targetId", { kind: "string", string: outcome.targetId })
-  const newId = outcome.newId
-  shown.set("newId", newId == null ? null : { kind: "string", string: newId })
   shown.set("code", { kind: "string", string: outcome.code })
   const conflict = outcome.conflict
   if (conflict != null) {
@@ -322,7 +310,7 @@ function reflectCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     return recallOnly(use, "no citable records recalled (only topic headings matched) \u{2014} here is the raw recall", recall.hits)
   }
   const asked = `Question: ${query}${framing != "" ? `\nFraming: ${framing}` : ""}\n\nMemory records:\n${sheet.join("\n")}`
-  const answer = oneShotCompletion.oneShotCompletion(use.target, asked, `${prompts.REFLECT_SYSTEM}${prompts.MEMORY_EVIDENCE_CONTRACT}`) catch (e: oneShotCompletion.CompletionFailed) {
+  const answer = oneShotCompletion.oneShotCompletion(use.model, asked, `${prompts.REFLECT_SYSTEM}${prompts.MEMORY_EVIDENCE_CONTRACT}`) catch (e: oneShotCompletion.CompletionFailed) {
     return recallOnly(use, `no synthesis: ${e.message}`, recall.hits)
   }
   const cited = memoryCitations.synthesisCitations(answer)

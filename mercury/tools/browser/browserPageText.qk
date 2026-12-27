@@ -1,3 +1,7 @@
+function restingTab(tab: string, url: string): resultText.Pair {
+  return resultText.format(browserPageResultWords.RESTING_TAB, [["tab", tab], ["url", url]])
+}
+
 function moreTabs(left: int, next: int): resultText.Pair {
   return resultText.format(browserPageResultWords.MORE_TABS, [["left", `${left}`], ["next", `${next}`]])
 }

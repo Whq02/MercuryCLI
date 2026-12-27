@@ -10,7 +10,7 @@ type Needs = {
   keepTail: bool,
   tokenBudget: int,
   density: float,
-  ask: verbatimTail.Ask | null,
+  asks: verbatimTail.Ask[],
   selectTail: TailSelector,
   fitsUnder: FitsUnder,
   base: int,

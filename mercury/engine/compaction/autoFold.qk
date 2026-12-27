@@ -1,6 +1,8 @@
 const MAX_CONSECUTIVE_FAILURES = 3
 const RAPID_REFILL_TURN_WINDOW = 2
 const RAPID_REFILL_LIMIT = 3
+const FILLERS_KEPT = 8
+const CLEAR_COVER_TENTHS = 12
 const FOLD_PAUSED_KEY = "automatic compaction failed"
 
 type AutoFoldTrackingState = {
@@ -9,7 +11,8 @@ type AutoFoldTrackingState = {
   turnId: string,
   consecutiveFailures: int | null,
   consecutiveRapidRefills: int | null,
-  rapidRefillPaused: bool
+  rapidRefillPaused: bool,
+  fillers: string[]
 }
 
 function foldBreakerText(nonInteractive: bool): string {
@@ -27,14 +30,21 @@ function rapidRefillPauseText(nonInteractive: bool): string {
   return `Automatic compaction is paused for the rest of this run; ${remedy}.`
 }
 
-function rapidRefillCount(tracking: AutoFoldTrackingState | null): int {
-  if (tracking == null) {
+function fillerOf(turns: dialog.Turn[]): string {
+  const step = turns.findLast(turn => turn.role == "assistant")
+  const calls = step == null ? [] : step.parts.map(part => part.kind == "call" ? `${part.name}\n${part.text}` : "").filter(words => words != "")
+  return calls.length == 0 ? "" : hash.sha256Hex(calls.join("\n"))
+}
+
+function fillsAgain(tracking: AutoFoldTrackingState | null): bool {
+  return tracking != null && tracking.folded && tracking.turnCounter < RAPID_REFILL_TURN_WINDOW
+}
+
+function rapidRefillCount(tracking: AutoFoldTrackingState | null, filler: string): int {
+  if (tracking == null || !fillsAgain(tracking)) {
     return 0
   }
-  if (tracking.folded && tracking.turnCounter < RAPID_REFILL_TURN_WINDOW) {
-    return (tracking.consecutiveRapidRefills ?? 0) + 1
-  }
-  return 0
+  return filler != "" && !tracking.fillers.includes(filler) ? 0 : (tracking.consecutiveRapidRefills ?? 0) + 1
 }
 
 type AutoFolded = {
@@ -42,6 +52,8 @@ type AutoFolded = {
   consecutiveFailures: int | null,
   consecutiveRapidRefills: int | null,
   rapidRefillBreakerTripped: bool,
+  fillers: string[],
+  clears: pruneToolResults.PruneTrigger | null,
   measuredRawTokenCount: int | null,
   refusal: string | null,
   paused: bool,
@@ -59,7 +71,6 @@ type Asking = {
   entries: foldEntries.Entry[],
   now: string,
   rules: operatorRules.Rule[],
-  asked: transcriptReader.Asked[],
   openerAt: int,
   ledger: foldLedger.FoldLedger | null,
   zone: localtime.Zone,
@@ -70,7 +81,7 @@ type Asking = {
 type FixedPrefixOverflow = { prefixTokens: int, thresholdTokens: int }
 
 function notFolded(priorFailures: int | null, measuredRawTokenCount: int | null, refusal: string | null): AutoFolded {
-  return { result: null, consecutiveFailures: priorFailures, consecutiveRapidRefills: null, rapidRefillBreakerTripped: false, measuredRawTokenCount, refusal, paused: false }
+  return { result: null, consecutiveFailures: priorFailures, consecutiveRapidRefills: null, rapidRefillBreakerTripped: false, fillers: [], clears: null, measuredRawTokenCount, refusal, paused: false }
 }
 
 function foldModelFor(seated: string): string uses files, shell, secrets {
@@ -127,18 +138,26 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
   const manual = a.seat != "" && crew.takeCompact(a.seat) && !forced
   let shouldFold = forced || (manual && a.head.length > 0)
   let measuredRawTokenCount: int | null = null
+  let overTokens = overflow == null ? null : overflowSignal.overflowGapTokens(overflow)
   let heldByFixedMaterial = false
   if (!forced && !manual) {
-    const raw = messageContextFill.messageContextFill([...a.head, ...a.carry]).tokens
+    const turns = [...a.head, ...a.carry]
+    const raw = messageContextFill.messageContextFill(turns).tokens
     const tokenCount = raw - snipTokensFreed
     measuredRawTokenCount = raw
     if (autoFoldWindow.isAutoFoldEnabled(s) && !contextWindowWarmup.awaitContextWindowSource(a.request.model, raw, clock.now())) {
       return notFolded(priorFailures, measuredRawTokenCount, null)
     }
+    let counted = tokenCount
     if (autoFoldWindow.isAutoFoldEnabled(s)) {
-      const due = windowHold.workingWindow(a.seat, s, tokenCount).foldLine
+      const due = windowHold.workingWindow(a.seat, s, tokenCount, turns).foldLine
       const level = autoFoldWindow.calculateTokenWarningState(tokenCount, s, null, { kind: "line", tokens: due }).level
-      shouldFold = level == "compact" || level == "blocked"
+      const room = outputFit.callRoomOf(turns, a.request.model, fixedTokens)
+      const wired = room.tokens - snipTokensFreed
+      const cramped = wired > room.limit
+      counted = cramped ? max(tokenCount, wired) : tokenCount
+      shouldFold = level == "compact" || level == "blocked" || cramped
+      overTokens = counted - due
     }
     if (shouldFold && a.head.length == 0) {
       return notFolded(priorFailures, measuredRawTokenCount, null)
@@ -147,13 +166,13 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
       const blockingLimit = autoFoldWindow.windowHolding(s, tokenCount).blockingLimit
       const whole = autoFoldWindow.getBlockingLimit(s, null)
       const oneTurnReserve = (whole + autoFoldWindow.SUMMARY_RESERVE_MAX_WINDOW_DIVISOR - 1) / autoFoldWindow.SUMMARY_RESERVE_MAX_WINDOW_DIVISOR
-      if (fixedTokens + oneTurnReserve > blockingLimit || tokenCount < autoFoldWindow.getAutoFoldThresholdWithFixed(s, fixedTokens)) {
+      if (fixedTokens + oneTurnReserve > blockingLimit || counted < autoFoldWindow.getAutoFoldThresholdWithFixed(s, fixedTokens)) {
         heldByFixedMaterial = true
         shouldFold = false
       }
     }
     if (!shouldFold && !heldByFixedMaterial && envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_CTX_COMPACTION")) && autoFoldWindow.isAutoFoldEnabled(s)) {
-      shouldFold = tryAdvanceTrigger(advance, tokenCount, s, a.turnCounter, windowHold.workingWindow(a.seat, s, tokenCount).foldLine)
+      shouldFold = tryAdvanceTrigger(advance, tokenCount, s, a.turnCounter, windowHold.workingWindow(a.seat, s, tokenCount, turns).foldLine)
     }
   }
   if (!shouldFold) {
@@ -162,13 +181,22 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
   if (!forced && !manual && detectFixedPrefixOverflow(a.head, s, snipTokensFreed, fixedTokens) != null) {
     return notFolded(priorFailures, measuredRawTokenCount, null)
   }
-  const consecutiveRapidRefills = rapidRefillCount(tracking)
+  const filler = fillerOf(a.head)
+  const fillers = [...(tracking?.fillers ?? []), filler].slice(-FILLERS_KEPT)
+  const consecutiveRapidRefills = rapidRefillCount(tracking, filler)
   const rapidRefillBreakerTripped = consecutiveRapidRefills >= RAPID_REFILL_LIMIT
+  const over = overTokens
+  if (!manual && !rapidRefillBreakerTripped && over != null && fillsAgain(tracking)) {
+    for (const trigger of [pruneToolResults.refill(), pruneToolResults.refillToStep()]) {
+      const cleared = pruneToolResults.projectTimeBasedPrune([...a.head, ...a.carry], trigger, timeBasedPruneConfig.getTimeBasedPruneConfig(), clock.now())
+      if (cleared == null || cleared.tokensSaved * 10 < over * CLEAR_COVER_TENTHS) {
+        continue
+      }
+      return { ...notFolded(0, measuredRawTokenCount, null), consecutiveRapidRefills, fillers, clears: trigger }
+    }
+  }
   const refold: foldResult.RefoldInfo = {
-    isRefold: tracking != null && tracking.folded,
-    turnsSincePreviousFold: tracking != null && tracking.folded ? tracking.turnCounter : -1,
     autoFoldThreshold: autoFoldWindow.getAutoFoldThresholdWithFixed(s, fixedTokens),
-    previousFoldTurnId: tracking == null ? "" : tracking.turnId,
     mustShrink: manual
   }
   const started = clock.now()
@@ -185,7 +213,6 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
       entries: a.entries,
       now: a.now,
       rules: a.rules,
-      asked: a.asked,
       openerAt: a.openerAt,
       ledger: a.ledger,
       instructions: "",
@@ -199,20 +226,20 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
       const fromNotes = catch foldConversation.foldConversation({ ...input, notes })
       if (fromNotes.ok) {
         foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", fromNotes.value.preFoldTokenCount, forced)
-        return { result: fromNotes.value, consecutiveFailures: 0, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
+        return { result: fromNotes.value, consecutiveFailures: 0, consecutiveRapidRefills, rapidRefillBreakerTripped, fillers, clears: null, measuredRawTokenCount, refusal: null, paused: false }
       }
     }
     const result = foldConversation.foldConversation(input)
     foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", result.preFoldTokenCount, forced)
-    return { result, consecutiveFailures: 0, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
+    return { result, consecutiveFailures: 0, consecutiveRapidRefills, rapidRefillBreakerTripped, fillers, clears: null, measuredRawTokenCount, refusal: null, paused: false }
   } catch (e: foldLimits.Failed) {
     foldStatusAndRestore.ended(a.seat, e.cause == "abort" ? "cancelled" : "failed", clock.now(), e.message, null)
     if (e.cause == "abort") {
       return notFolded(priorFailures, measuredRawTokenCount, forced ? foldLimits.ERROR_MESSAGE_USER_ABORT : null)
     }
     if (e.cause == "history") {
-      return { result: null, consecutiveFailures: MAX_CONSECUTIVE_FAILURES, consecutiveRapidRefills: null, rapidRefillBreakerTripped: false, measuredRawTokenCount, refusal: refusals.foldPausedForHistoryText(e.message, a.nonInteractive), paused: true }
+      return { result: null, consecutiveFailures: MAX_CONSECUTIVE_FAILURES, consecutiveRapidRefills: null, rapidRefillBreakerTripped: false, fillers, clears: null, measuredRawTokenCount, refusal: refusals.foldPausedForHistoryText(e.message, a.nonInteractive), paused: true }
     }
-    return { result: null, consecutiveFailures: (priorFailures ?? 0) + 1, consecutiveRapidRefills: null, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: e.message, paused: false, refused: e.fault }
+    return { result: null, consecutiveFailures: (priorFailures ?? 0) + 1, consecutiveRapidRefills: null, rapidRefillBreakerTripped, fillers, clears: null, measuredRawTokenCount, refusal: e.message, paused: false, refused: e.fault }
   }
 }

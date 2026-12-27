@@ -1,9 +1,17 @@
+function forHistory(selector: string, served: string | null): string {
+  return selector.includes("/") ? selector : served ?? selector
+}
+
+function fromHistory(model: string, key: string): string {
+  return forHistory(requestGauge.modelOfKey(key), model)
+}
+
 function servedModelOfAssistantRow(row: json.Value): string | null {
   if (wirecore.text(row, "type") != "assistant") {
     return null
   }
   const model = wirecore.text(wirecore.at(row, "message"), "model")
-  return model != "" && model != factories.SYNTHETIC_MODEL ? model : null
+  return model != "" && model != factories.SYNTHETIC_MODEL ? fromHistory(model, wirecore.text(wirecore.at(row, "contextGauge"), "key")) : null
 }
 
 function billingSafeRetainedForm(servedModel: string): string uses files, shell, secrets {

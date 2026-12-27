@@ -40,7 +40,7 @@ function recordedModelOf(history: dialog.Turn[]): string {
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const model = thinkingBinding.servedModelOf(history[i])
     if (model == null) continue
-    return model
+    return retainedModel.fromHistory(model, history[i].contextGauge?.key ?? "")
   }
   return ""
 }
@@ -143,6 +143,10 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
     const refusal = wireErrors.refused(why.words, why.kind, new Map())
     fail refusal
   }
+  const window = windowEnvironments.parsed(params.environment ?? null)
+  if (window != null) {
+    windowEnvironments.taken(window)
+  }
   const boundAt = clock.now()
   peer.holdScope(live.peer, "session")
   debugLog.logForDebugging(`[session-runner] claim bound: session ${sid}${selector != "" ? ` on ${selector}` : ""}${resume ? " — loading the conversation" : ""}`, "debug")
@@ -162,45 +166,23 @@ function endAsColdRunnerWould(message: string) uses screen, shell {
   runnerPorts.endWith(1, shell.here())
 }
 
-function readHistory(record: string): transcriptReader.Past uses files, shell, screen, clock {
-  let waiting = false
-  let missing = false
-  while (true) {
-    try {
-      const history = transcriptReader.readPast(record)
-      if (waiting) screen.error(`[runner] file access to ${record} returned`)
-      return history
-    } catch (e: files.NotFound) {
-      if (missing) return transcriptReader.empty()
-      missing = true
-    } catch (e: files.Denied) {
-      missing = false
-    }
-    if (!waiting) screen.error(`[runner] the session record ${record} could not be read; waiting for file access to return`)
-    waiting = true
-    if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return transcriptReader.empty()
-    pace.beat(250, "another runner holds the session")
-  }
-  return transcriptReader.empty()
-}
-
 function settle(claimed: Claimed): int uses files, shell, screen, network, clock, random, secrets {
   const live = runnerPorts.state()
   let target = claimed.target
   let selector = claimed.selector
   runnerRows.claimed(claimed.sid)
-  crewIdentity.bootCrewIdentity(claimed.sid, filesCwd.getCwd(""))
+  processState.switchSession(claimed.sid)
+  const back = claimed.resume ? chatReturns.comesBack(claimed.sid, claimed.record) : null
+  crewIdentity.bootBeside(claimed.sid, filesCwd.getCwd(""))
   systemPromptSections.clearSystemPromptSections()
-  if (claimed.resume) {
-    resumeSnapshot.prime(claimed.record)
-    const resumed = readHistory(claimed.record)
-    if (resumed.history.length == 0) {
+  if (back != null) {
+    if (!back.any) {
       endAsColdRunnerWould(`No conversation found for session id ${claimed.sid}`)
       runnerPorts.settlingAs(false)
       peer.releaseScope(live.peer, "session")
       return 1
     }
-    const recorded = target == null && !live.modelPinned ? recordedModelOf(resumed.history) : ""
+    const recorded = target == null && !live.modelPinned ? back.model : ""
     if (recorded != "") {
       try {
         const opened = callModelRouter.resolve(recorded, claimed.effort)
@@ -210,18 +192,11 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
         runnerRows.noticed("warning", runnerModel.recordedModelUnusableWords(recorded, callModelRouter.words(e), true), "", clock.now())
       }
     }
-    processState.switchSession(claimed.sid)
-    fileHistory.fileHistoryRestoreStateFromSnapshots(resumed.fileHistorySnapshots)
-    sessionCost.restoreCostStateForSession(claimed.sid, claimed.record)
-    runnerPorts.resumed(claimed.sid)
-    runnerRows.resumedAt(priorTurnCount(resumed.history))
-  } else {
-    processState.switchSession(claimed.sid)
   }
   const effort = claimed.effort != "" ? claimed.effort : live.effort
-  const mode = claimed.mode != "" ? claimed.mode : live.mode
+  const mode = claimed.mode != "" ? permissionMode.permissionModeFromString(claimed.mode) : live.mode
   if (claimed.mode != "") {
-    permissionSetup.setPermissionModeWithGuards(permissionMode.permissionModeFromString(claimed.mode), "claim")
+    permissionSetup.setPermissionModeWithGuards(mode, "claim")
     runtimePosture.markSessionPermissionModeAtClaim(claimed.mode)
     runtimePosture.markSessionBootRules(permissionDoor.toolPermissionContext())
   }
@@ -244,7 +219,7 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
   runnerPorts.seated(claimed.sid, claimed.record, claimed.title)
   runLaunch.startSessionServices()
   const now = runnerPorts.state()
-  if (claimed.resume && watchBuildBehind.concourseWorker()) resumeHydration.hydrateRunner(now)
+  chatReturns.goesOn(now)
   const titleTarget = now.target
   if (claimed.title != "" && titleTarget != null) {
     const kept = conversationRecovery.open(claimed.record, modelCommand.setting(titleTarget, now.selector, now.allowed))

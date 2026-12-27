@@ -1,12 +1,8 @@
-function stated(value: json.Value): string | null {
-  return value != null && value.kind == "string" && value.string.trim() != "" ? value.string : null
-}
-
 function decodeDeepseekModel(raw: json.Value): compatRoadCatalogue.Live | null {
   if (raw == null || raw.kind != "map") {
     return null
   }
-  const id = stated(wirecore.at(raw, "id"))
+  const id = wirecore.stated(wirecore.at(raw, "id"))
   if (id == null) {
     return null
   }
@@ -28,12 +24,12 @@ function decodeDeepseekModel(raw: json.Value): compatRoadCatalogue.Live | null {
   if (modalities != null && modalities.kind == "list" && modalities.list.every(value => value != null && value.kind == "string")) {
     images = modalities.list.some(value => value != null && value.kind == "string" && value.string == "image")
   }
-  const defaultEffort = stated(wirecore.at(effort, "default_level"))
-  const name = stated(wirecore.at(raw, "name")) ?? stated(wirecore.at(raw, "display_name"))
+  const defaultEffort = wirecore.stated(wirecore.at(effort, "default_level"))
+  const name = wirecore.stated(wirecore.at(raw, "name")) ?? wirecore.stated(wirecore.at(raw, "display_name"))
   return {
     id: deepseekPins.deepseekCurrentModelId(id.trim().toLowerCase()),
     created: 0,
-    ownedBy: stated(wirecore.at(raw, "owned_by")),
+    ownedBy: wirecore.stated(wirecore.at(raw, "owned_by")),
     displayName: name == null ? null : name.trim(),
     contextWindow: catalogueBody.positive(raw, "context_window"),
     outputMax: catalogueBody.positive(raw, "max_output_tokens"),
@@ -55,7 +51,7 @@ function deepseekRank(model: compatRoadCatalogue.Live): int {
 function deepseekRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = deepseekPins.deepseekDisplayPin(model.id)
   const facts = model.displayName != null || model.contextWindow != null || model.outputMax != null || model.vision != null
-  return { id: model.id, displayName: model.displayName ?? pin?.displayName ?? deepseekPins.deepseekDisplayName(model.id), observedAt: pin != null && !facts ? pin.observedAt : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
+  return { id: model.id, displayName: model.displayName ?? pin?.displayName ?? deepseekPins.deepseekDisplayName(model.id), observedAt: pin != null && !facts ? pin.observedAt : instants.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
 function deepseekPin(id: string): compatRoadCatalogue.Pin | null {
@@ -72,9 +68,9 @@ function deepseekLiveModel(id: string): compatRoadCatalogue.Live | null {
 }
 
 function deepseekEfforts(id: string): string[] {
-  return deepseekPins.deepseekEfforts(id, deepseekLiveModel(id)?.efforts)
+  return deepseekLiveModel(id)?.efforts ?? deepseekPins.DEEPSEEK_EFFORTS
 }
 
 function deepseekImages(id: string): bool {
-  return deepseekLiveModel(id)?.vision ?? deepseekPins.deepseekDisplayPin(id)?.images ?? false
+  return deepseekLiveModel(id)?.vision ?? deepseekPins.deepseekDisplayPin(id)?.images ?? true
 }

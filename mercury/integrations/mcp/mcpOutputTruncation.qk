@@ -39,11 +39,14 @@ function fitMcpMediaContent(content: dialog.Block[]): dialog.Block[] uses shell 
   let remaining = maxTokens * CHARS_PER_TOKEN
   const imageCharge = mcpContentSize.IMAGE_TOKEN_ESTIMATE * CHARS_PER_TOKEN
   let kept: dialog.Block[] = []
+  let pictures = 0
+  let texts = 0
   for (const block of content) {
     match (block) {
       { kind: "text", text } => {
         if (remaining <= 0) {
-          break
+          texts += 1
+          continue
         }
         const size = utf8.count(text)
         if (size <= remaining) {
@@ -52,27 +55,33 @@ function fitMcpMediaContent(content: dialog.Block[]): dialog.Block[] uses shell 
         } else {
           kept.push({ kind: "text", text: cutOutput.cutForModel(text, remaining, 1.0, `exceeded the ${maxTokens}-token MCP output limit`) })
           remaining = 0
-          break
         }
       }
-      { kind: "image", media, data } => {
+      { kind: "image", data } => {
         if (remaining >= imageCharge) {
           kept.push(block)
           remaining -= imageCharge
         } else if (remaining > 0) {
-          const bytes = remaining * 3 / 4
-          if (bytes <= 0) {
-            continue
-          }
           try {
-            const smaller = imageResizer.compressImageBuffer(mcpResults.asText(mcpResults.decoded(data)), bytes, media)
-            kept.push({ kind: "image", media: smaller.mediaType, data: smaller.base64 })
-            remaining -= smaller.base64.length
+            const smaller = pictureFit.forModel(utf8.joined(mcpResults.decoded(data)), { model: null, imagesInRequest: 0, role: "tool-result" }, remaining * 3 / 4)
+            const sent = wirebase64.encodeText(smaller.buffer)
+            if (sent.length > remaining) {
+              pictures += 1
+            } else {
+              kept.push({ kind: "image", media: `image/${smaller.mediaType}`, data: sent })
+              remaining -= sent.length
+            }
           } catch (e: imageResizer.ImageResizeError) {
+            pictures += 1
           }
+        } else {
+          pictures += 1
         }
       }
     }
+  }
+  if (pictures + texts > 0) {
+    kept.push({ kind: "text", text: prompts.mcpNotShown(pictures, texts) })
   }
   return kept
 }

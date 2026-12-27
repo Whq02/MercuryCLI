@@ -1,6 +1,8 @@
 const MATCH_TEXT_LINES = 4
 const MATCH_LINE_CHARS = 160
 const CAPTURE_CHARS = 80
+const LANGUAGES_NAMED = 3
+const KIN = [["typescript", "tsx", "javascript", "vue", "svelte", "astro"], ["c", "cpp", "objc"]]
 
 type LeftOut = { rel: string, note: ideResult.Note, refusal: ideResult.Note }
 
@@ -23,19 +25,19 @@ function renderMatch(m: astPatternSearch.AstMatch): string[] {
   const codeLines = m.text.split("\n")
   let out = [`${matchLocation(m)} [${m.nodeType}]`]
   for (const l of codeLines.slice(0, MATCH_TEXT_LINES)) {
-    out.push(`  ${strings.clipWithEllipsis(l, MATCH_LINE_CHARS)}`)
+    out.push(`  ${utf8.clip(l, MATCH_LINE_CHARS)}`)
   }
   if (codeLines.length > MATCH_TEXT_LINES) {
     out.push(`  \u{2026} +${codeLines.length - MATCH_TEXT_LINES} more lines`)
   }
   if (m.captures.length > 0) {
-    let shown: string[] = []
-    for (const c of m.captures) {
-      shown.push(`${c.key} = ${strings.clipWithEllipsis(c.text.split("\n")[0], CAPTURE_CHARS)}${c.text.includes("\n") ? " \u{2026}" : ""}`)
-    }
-    out.push(`  captures: ${shown.join(" \u{b7} ")}`)
+    out.push(`  ${captured(m)}`)
   }
   return out
+}
+
+function captured(m: astPatternSearch.AstMatch): string {
+  return `captures: ${m.captures.map(c => `${c.key} = ${utf8.clip(c.text.split("\n")[0], CAPTURE_CHARS)}${c.text.includes("\n") ? " \u{2026}" : ""}`).join(" \u{b7} ")}`
 }
 
 function plural(n: int): string {
@@ -66,13 +68,7 @@ function renderSearchTrailer(scope: astScope.AstScope, result: astPatternSearch.
     }
     out.push(ideAstText.astNotSearched(refused.join("; ")))
   }
-  if (result.parseFailures.length > 0) {
-    let shown: string[] = []
-    for (const f of result.parseFailures.slice(0, 5)) {
-      shown.push(`${f.rel} (${f.message})`)
-    }
-    out.push(ideAstText.astDidNotParse(shown.join("; "), result.parseFailures.length > 5 ? result.parseFailures.length - 5 : 0))
-  }
+  out = out.concat(notParsed(result))
   if (scope.skippedNoGrammar.length > 0) {
     let n = 0
     for (const s of scope.skippedNoGrammar) {
@@ -87,6 +83,19 @@ function renderSearchTrailer(scope: astScope.AstScope, result: astPatternSearch.
     }
     out.push(ideAstText.astSkippedUncarried(n, astScope.describeSkipped(scope.skippedUncarried, 6)))
   }
+  return out.concat(outOfReach(scope, result))
+}
+
+function notParsed(result: astPatternSearch.AstSearchResult): ideResult.Note[] {
+  if (result.parseFailures.length == 0) {
+    return []
+  }
+  const shown = result.parseFailures.slice(0, 5).map(f => `${f.rel} (${f.message})`)
+  return [ideAstText.astDidNotParse(shown.join("; "), math.max(0, result.parseFailures.length - 5))]
+}
+
+function outOfReach(scope: astScope.AstScope, result: astPatternSearch.AstSearchResult): ideResult.Note[] {
+  let out: ideResult.Note[] = []
   if (scope.skippedDenied > 0) {
     out.push(ideAstText.astSkippedDenied(scope.skippedDenied))
   }
@@ -101,7 +110,30 @@ function renderSearchTrailer(scope: astScope.AstScope, result: astPatternSearch.
     out.push(ideAstWords.AST_WALK_STOPPED)
   }
   if (result.truncatedParse) {
-    out.push(ideAstText.astParseStopped(astLanguages.AST_BOUNDS.maxFilesParsed))
+    out.push(ideAstText.astParseStopped(result.filesParsed))
   }
   return out
+}
+
+function hidden(scope: astScope.AstScope, result: astPatternSearch.AstSearchResult, found: bool): string[] {
+  let out: string[] = []
+  const broken = result.recovered.slice(0, 5).map(file => `${file.rel} (${file.notes.join("; ")})`)
+  if (broken.length > 0) {
+    out.push(ideAstText.astSyntaxErrors(broken.join(", "), result.recovered.length - broken.length))
+  }
+  const refused = result.patternRefusals.filter(r => !found || result.languagesSearched.some(l => kin(l.key, r.lang)))
+  if (refused.length > 0) {
+    out.push(ideAstText.astNotSearched(refused.map(r => `${r.files} ${r.lang} file${plural(r.files)} (${r.note})`).join("; ")).text)
+  }
+  return out.concat(notParsed(result).concat(outOfReach(scope, result)).map(note => note.text))
+}
+
+function nothingFound(scope: astScope.AstScope, result: astPatternSearch.AstSearchResult, shown: string): string {
+  const langs = result.languagesSearched.slice(0, LANGUAGES_NAMED).map(lang => `${lang.count} ${lang.key}`).join(", ")
+  const head = langs == "" ? ideResult.fill(ideResultWords.astNoMatches, { shown }).text : ideAstText.astNoneIn(shown, `${langs} ${prompts.astEditFiles(scope.files.length)}`)
+  return [head].concat(hidden(scope, result, false)).join("\n")
+}
+
+function kin(one: string, other: string): bool {
+  return KIN.some(group => group.includes(one) && group.includes(other))
 }

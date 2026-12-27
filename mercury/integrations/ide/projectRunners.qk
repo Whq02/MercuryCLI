@@ -6,33 +6,39 @@ const MAX_OUTPUT_BYTES = 8388608
 const TEST_FILE_SCAN_CAP = 400
 const CASE_PARSE_CAP = 50
 const RUNNER_MANIFESTS = ["package.json", "Cargo.toml", "go.mod"]
-const SUB_PACKAGE_SKIP = ["node_modules", "dist", "build", "out", "coverage", "target", "vendor", "venv", "__pycache__"]
+const SUB_PACKAGE_SKIP = [...capsule.SKIPPED_FOLDERS, "target"]
 const SUB_PACKAGE_SCAN_CAP = 200
+const SUB_PACKAGE_DEPTH = 4
 const NODE_TEST_SCRIPT = regex.compile("\\bnode\\s+(--experimental-strip-types\\s+)?--test\\b", "")
 const NODE_TEST_FILE = regex.compile("\\.test\\.([cm]?[jt]s|[jt]sx)$", "")
-const TAP_NOT_OK = regex.compile("^not ok \\d+ - (.+?)(?: #.*)?$", "m")
 const TAP_ESCAPED = regex.compile("\\\\([\\\\#])", "g")
 const TAP_TESTS = regex.compile("^# tests (\\d+)$", "m")
 const TAP_PASS = regex.compile("^# pass (\\d+)$", "m")
 const TAP_FAIL = regex.compile("^# fail (\\d+)$", "m")
 const TAP_SKIPPED = regex.compile("^# skipped (\\d+)$", "m")
 const TAP_CANCELLED = regex.compile("^# cancelled (\\d+)$", "m")
-const CARGO_FAILED = regex.compile("^test (\\S+) \\.\\.\\. FAILED$", "m")
-const CARGO_OK = regex.compile("^test (\\S+) \\.\\.\\. ok$", "m")
+const CARGO_FAILED = regex.compile("^test (.+?)(?: - (?:should panic|compile fail|compile))? \\.\\.\\. FAILED$", "m")
+const CARGO_OK = regex.compile("^test (.+?)(?: - (?:should panic|compile fail|compile))? \\.\\.\\. ok$", "m")
+const CARGO_DOC_TEST = regex.compile("^(\\S.*?) - (?:(.+) )?\\(line \\d+\\)$", "")
+const CARGO_ERROR = regex.compile("^(error(?:\\[\\w+\\])?): (.+)(?:\\n *--> ([^\\n:]+):(\\d+):\\d+)?", "m")
+const CARGO_ERROR_TOTAL = regex.compile("^(?:could not compile|aborting due to|test failed, to rerun|doctest failed, to rerun|\\d+ targets? failed)", "")
 const CARGO_SUMMARY = regex.compile("^test result: \\w+\\. (\\d+) passed; (\\d+) failed; (\\d+) ignored;", "m")
-const NODE_TEST_CASE_ROW = regex.compile("^\\s+(?:not )?ok \\d+ - ", "m")
-const NODE_NO_CASE = regex.compile("^1\\.\\.0$", "m")
 const ANSI = regex.compile("\\x1b\\[[0-9;]*m", "g")
-const NODE_CASE_REPORTER = "data:text/javascript,export%20default%20async%20function*%20(source)%20%7B%0A%20%20for%20await%20(const%20%7B%20type%2C%20data%20%7D%20of%20source)%20%7B%0A%20%20%20%20if%20((type%20!%3D%3D%20'test%3Apass'%20%26%26%20type%20!%3D%3D%20'test%3Afail')%20%7C%7C%20data.skip%20%7C%7C%20data.todo%20%7C%7C%20data.details%3F.type%20%3D%3D%3D%20'suite')%20continue%0A%20%20%20%20yield%20JSON.stringify(%5Btype%2C%20data.file%2C%20data.fullName%20%3F%3F%20data.name%5D)%20%2B%20'%5Cn'%0A%20%20%7D%0A%7D"
+const NODE_CASE_REPORTER = "data:text/javascript,import%20%7B%20resolve%20%7D%20from%20'node%3Apath'%3B%0A%0Aexport%20default%20async%20function*%20(source)%20%7B%0A%20%20const%20said%20%3D%20%7B%7D%3B%0A%20%20for%20await%20(const%20%7B%20type%2C%20data%20%7D%20of%20source)%20%7B%0A%20%20%20%20if%20((type%20%3D%3D%3D%20'test%3Astderr'%20%7C%7C%20type%20%3D%3D%3D%20'test%3Adiagnostic')%20%26%26%20data.file)%20%7B%0A%20%20%20%20%20%20const%20file%20%3D%20resolve(data.file)%3B%0A%20%20%20%20%20%20said%5Bfile%5D%20%3D%20%60%24%7Bsaid%5Bfile%5D%20%3F%3F%20''%7D%24%7Bdata.message.trimEnd()%7D%5Cn%60.slice(0%2C%204000)%3B%0A%20%20%20%20%7D%0A%20%20%20%20if%20(type%20!%3D%3D%20'test%3Apass'%20%26%26%20type%20!%3D%3D%20'test%3Afail')%20continue%3B%0A%20%20%20%20const%20kind%20%3D%20data.details%3F.type%20%3D%3D%3D%20'suite'%20%3F%20'suite'%20%3A%20data.nesting%20%3D%3D%3D%200%20%26%26%20resolve(data.name)%20%3D%3D%3D%20data.file%20%3F%20'file'%20%3A%20'test'%3B%0A%20%20%20%20yield%20JSON.stringify(%7B%0A%20%20%20%20%20%20passed%3A%20type%20%3D%3D%3D%20'test%3Apass'%2C%0A%20%20%20%20%20%20file%3A%20data.file%20%3F%3F%20''%2C%0A%20%20%20%20%20%20name%3A%20data.fullName%20%3F%3F%20data.name%2C%0A%20%20%20%20%20%20nesting%3A%20data.nesting%2C%0A%20%20%20%20%20%20kind%2C%0A%20%20%20%20%20%20aside%3A%20data.skip%20!%3D%3D%20undefined%20%7C%7C%20data.todo%20!%3D%3D%20undefined%2C%0A%20%20%20%20%20%20said%3A%20kind%20%3D%3D%3D%20'file'%20%26%26%20type%20%3D%3D%3D%20'test%3Afail'%20%3F%20said%5Bdata.file%5D%20%7C%7C%20%60exit%20code%20%24%7Bdata.details%3F.error%3F.exitCode%7D%60%20%3A%20''%2C%0A%20%20%20%20%7D)%20%2B%20'%5Cn'%3B%0A%20%20%7D%0A%7D%0A"
 const NODE_NOT_OK_ROW = regex.compile("^\\s*not ok \\d+ - (.+?)(?: #.*)?$", "")
+const NODE_TODO_ROW = regex.compile(" # TODO\\b", "")
+const NODE_PLACE = regex.compile("(?:file://)?((?:[A-Za-z]:)?[/\\\\][^\\n:()]+):(\\d+)", "")
+const NODE_ERROR_LINE = regex.compile("^\\w*Error(?: \\[\\w+\\])?: ", "")
 const NODE_ROW_END = regex.compile("^\\s*(?:(?:not )?ok \\d+ |\\.\\.\\.)", "")
 const NODE_YAML_START = regex.compile("^(\\s*)---\\s*$", "")
 const NODE_LOCATION = regex.compile("location:\\s*'([^']+):(\\d+):\\d+'", "")
-const NODE_FIELD = regex.compile("^(\\s+)(error|actual|expected|diff):\\s*(.*)$", "")
+const NODE_FIELD = regex.compile("^(\\s+)(type|failureType|error|actual|expected|diff):\\s*(.*)$", "")
 const NODE_BLOCK_SCALAR = regex.compile("^[|>][+-]?$", "")
 const NODE_QUOTED = regex.compile("^(['\"])(.*)\\1$", "")
 const NOT_SPACE = regex.compile("\\S", "")
-const CARGO_SECTION = regex.compile("^---- (\\S+) stdout ----$", "m")
+const CARGO_SECTION = regex.compile("^---- (.+) stdout ----$", "m")
+const CARGO_NO_PANIC = regex.compile("^note: (test did not panic as expected)(?: at ([^\\s:]+\\.rs):(\\d+):\\d+)?", "m")
+const CARGO_RESULT_ERROR = regex.compile("^Error: .+$", "m")
 const CARGO_MODERN_PANIC = regex.compile("panicked at ([^\\s:]+\\.rs):(\\d+):\\d+:\\n?([\\s\\S]*?)(?=\\n(?:note:|stack backtrace:|failures:|test result:)|$)", "")
 const CARGO_LEGACY_PANIC = regex.compile("panicked at '([^']*)',\\s*([^\\s:]+\\.rs):(\\d+):\\d+", "")
 const GO_FAIL_ROW = regex.compile("^\\s*--- FAIL: (\\S+)", "")
@@ -45,6 +51,8 @@ const JEST_HEADER_ROW = regex.compile("^\\s*\u{25cf} (.+)$", "")
 const JEST_WARNING = regex.compile("^(Validation|Deprecation) Warning", "")
 const JEST_STOP_ROW = regex.compile("^\\s*(?:\u{25cf} |Test Suites:|Tests:)", "")
 const JEST_LOCATION = regex.compile("at .*\\(([^)]+?\\.[cm]?[jt]sx?):(\\d+):\\d+\\)", "")
+const NODE_TEST_NAME = regex.compile("^(?:test|test-.+|.+[._-]test)\\.[cm]?[jt]s$", "")
+const NODE_FOLDER_DEPTH = 12
 const SCRIPT_SOURCE = regex.compile("\\.[cm]?[jt]sx?$", "")
 const NODE_SOURCE = regex.compile("\\.[cm]?[jt]s$", "")
 const IN_NODE_MODULES = regex.compile("(^|/)node_modules/", "")
@@ -54,13 +62,14 @@ const LEADING_DOT_SLASH = regex.compile("^(?:\\./)+", "")
 const TRAILING_SLASHES = regex.compile("/+$", "")
 const JEST_NO_MATCH = [regex.compile("^Pattern: .* - 0 matches$", "m"), regex.compile("^No tests found.*$", "m"), regex.compile("^Tests:\\s+\\d+ skipped, \\d+ total$", "m")]
 const VITEST_NO_MATCH = [regex.compile("^No test files found.*$", "m"), regex.compile("^filter: .*$", "m"), regex.compile("^\\s*Tests\\s+\\d+ skipped.*$", "m")]
-const NODE_NO_MATCH = [regex.compile("^Could not find .*$", "m"), regex.compile("^1\\.\\.0$", "m")]
+const NODE_NO_MATCH = [regex.compile("^Could not find .*$", "m")]
 const GO_NO_MATCH = [regex.compile("testing: warning: no tests to run", ""), regex.compile("\\[no test files\\]", "")]
+const DOTNET_NO_MATCH = [regex.compile("^No test matches the given testcase filter.*$", "m"), regex.compile("^No test is available in .*$", "m")]
 const CARGO_NO_MATCH = [regex.compile("^test result: \\w+\\. 0 passed; 0 failed;.*$", "m"), regex.compile("^running 0 tests$", "m")]
 
 type RunnerKind = "test" | "check" | "build"
 
-type RunnerSelection = "node-pattern" | "file" | "cargo-filter" | "go-pattern" | "none"
+type RunnerSelection = "node-pattern" | "file" | "cargo-filter" | "go-pattern" | "dotnet-filter" | "none"
 
 type Availability = { state: "ok" } | { state: "unavailable", reason: string, remedy: string }
 
@@ -78,15 +87,23 @@ type Parsed = { counts: pythonTests.TestCounts | null, failures: string[] }
 
 type CaseIds = { passedIds: string[], failedIds: string[] }
 
+type NodeRow = { passed: bool, file: string, name: string, nesting: int, kind: string, aside: bool, said: string }
+
+type NodeRead = { ran: int, unmatched: int, passedIds: string[], failedIds: string[], failures: string[], said: Map<string, string> }
+
 type ChangedSelection = { state: "ok", argv: string[], label: string } | { state: "unavailable", reason: string, remedy: string }
 
-type RunnerRunOptions = { from: string, selection?: string, selectionKind?: "node" | "path", selectionLabel?: string, argvOverride?: string[], timeoutMs?: int, env?: Map<string, string>, provenance?: pythonTests.TestRunProvenance, seat?: string }
+type RunnerRunOptions = { from: string, selection?: string, selectionKind?: "node" | "path", selectionLabel?: string, argvOverride?: string[], timeoutMs?: int, env?: Map<string, string>, provenance?: pythonTests.TestRunProvenance, use: tool.Use }
 
-type RunnerRunOutcome = { state: "ok", record: pythonTests.TestRunRecord } | { state: "unavailable", reason: string, remedy: string } | { state: "stale-profile", reason: string, profiles: RunnerProfile[] }
+type RunnerAsked = { selection?: string, selectionKind?: "node" | "path", selectionLabel?: string, argvOverride?: string[] }
 
-type TestLane = { lane: "python", framework?: pythonTests.TestFramework } | { lane: "runner", profile: RunnerProfile } | { lane: "runner-missing", runner: string, below?: SubPackage[] } | { lane: "ambiguous", options: string[] } | { lane: "sub-packages", root: string, packages: SubPackage[], runner?: string } | { lane: "manifest-error", error: string }
+type RunnerCommand = { state: "ok", argv: string[], label: string } | { state: "unavailable", reason: string, remedy: string }
 
-type NodeTestDebugShim = { state: "ok", framework: "node-test", program: string, runtimeArgs: string[], cwd: string, note: string } | { state: "unavailable", reason: string, remedy: string }
+type RunnerRunOutcome = { state: "ok", record: pythonTests.TestRunRecord } | { state: "unavailable", reason: string, remedy: string } | { state: "stale-profile", reason: string }
+
+type TestLane = { lane: "python", beside?: SubPackage[], also?: RunnerProfile[], root?: string | null } | { lane: "runner", profile: RunnerProfile } | { lane: "runner-missing", runner: string, below?: SubPackage[] } | { lane: "ambiguous", options: string[] } | { lane: "sub-packages", root: string, packages: SubPackage[], runner?: string } | { lane: "manifest-error", error: string }
+
+type NodeTestDebugShim = { state: "ok", framework: "node-test", program: string, runtimeArgs: string[], cwd: string } | { state: "unavailable", reason: string, remedy: string }
 
 type Combined = { combined: string, code: int | null, errMsg: string | null }
 
@@ -149,7 +166,7 @@ function resolveRunnerBinary(bin: string): string | null uses files, shell {
 function findRunnerRoot(from: string): string | null uses files, shell {
   let dir = filesPath.expandPath(from, filesCwd.getCwd(""))
   for (let i = 0; i < 24; i += 1) {
-    if (folders.exists(paths.join(filesPath.style(), dir, "package.json")) || folders.exists(paths.join(filesPath.style(), dir, "Cargo.toml")) || folders.exists(paths.join(filesPath.style(), dir, "go.mod"))) {
+    if (folders.exists(paths.join(filesPath.style(), dir, "package.json")) || folders.exists(paths.join(filesPath.style(), dir, "Cargo.toml")) || folders.exists(paths.join(filesPath.style(), dir, "go.mod")) || dotnetTests.subjectIn(dir) != null) {
       return dir
     }
     const parent = paths.dirname(filesPath.style(), dir)
@@ -277,7 +294,7 @@ function cargoProfiles(root: string): RunnerProfile[] uses files, shell {
   }
   const availability = binaryAvailability("cargo", "install the Rust toolchain (rustup)")
   return [
-    { id: profileId([manifest, "cargo", "test"]), runner: "cargo", kind: "test", title: "cargo test", source: "Cargo.toml", root, command: ["cargo", "test"], selection: "cargo-filter", availability },
+    { id: profileId([manifest, "cargo", "test"]), runner: "cargo", kind: "test", title: "cargo test", source: "Cargo.toml", root, command: ["cargo", "test", "--no-fail-fast"], selection: "cargo-filter", availability },
     { id: profileId([manifest, "cargo", "check"]), runner: "cargo", kind: "check", title: "cargo check", source: "Cargo.toml", root, command: ["cargo", "check", "-q"], selection: "none", availability },
     { id: profileId([manifest, "cargo", "build"]), runner: "cargo", kind: "build", title: "cargo build", source: "Cargo.toml", root, command: ["cargo", "build", "-q"], selection: "none", availability }
   ]
@@ -295,6 +312,21 @@ function goProfiles(root: string): RunnerProfile[] uses files, shell {
   ]
 }
 
+function dotnetProfiles(root: string): RunnerProfile[] uses files, shell {
+  const subject = dotnetTests.subjectIn(root)
+  if (subject == null || dotnetTests.ownRunner(root)) {
+    return []
+  }
+  const found = resolveRunnerBinary("dotnet") != null ? "dotnet" : dotnetServer.host()
+  const availability: Availability = found != "" ? { state: "ok" } : { state: "unavailable", reason: "no .NET SDK was found", remedy: "install the .NET SDK (dotnet.microsoft.com/download)" }
+  const bin = found != "" ? found : "dotnet"
+  const manifest = paths.join(filesPath.style(), root, subject)
+  return [
+    { id: profileId([manifest, "dotnet", "test"]), runner: "dotnet", kind: "test", title: `dotnet test ${subject}`, source: subject, root, command: [bin, "test", subject], selection: "dotnet-filter", availability },
+    { id: profileId([manifest, "dotnet", "build"]), runner: "dotnet", kind: "build", title: `dotnet build ${subject}`, source: subject, root, command: [bin, "build", subject], selection: "none", availability }
+  ]
+}
+
 function discoverRunnerProfiles(from: string): Discovery uses files, shell {
   if (!pythonTests.pythonTestsEnabled()) {
     return { root: null, profiles: [] }
@@ -304,26 +336,47 @@ function discoverRunnerProfiles(from: string): Discovery uses files, shell {
     return { root: null, profiles: [] }
   }
   const js = jsProfiles(root)
-  return { root, profiles: [...js.profiles, ...cargoProfiles(root), ...goProfiles(root)], manifestError: js.manifestError }
+  return { root, profiles: [...js.profiles, ...cargoProfiles(root), ...goProfiles(root), ...dotnetProfiles(root)], manifestError: js.manifestError }
+}
+
+function subFolders(root: string, at: string): string[] uses files {
+  const entries = files.list(paths.join(filesPath.style(), root, at)) catch {
+    return []
+  }
+  const kept = entries.sorted((a, b) => tools.localeOrder(a.name, b.name)).slice(0, SUB_PACKAGE_SCAN_CAP)
+  return kept.filter(e => e.kind == "folder" && !e.name.startsWith(".") && !SUB_PACKAGE_SKIP.includes(e.name)).map(e => at == "" ? e.name : `${at}/${e.name}`)
+}
+
+function nearestBelow(root: string, holds: (dir: string) => bool uses files): string[] uses files {
+  let level = subFolders(root, "")
+  for (let depth = 0; depth < SUB_PACKAGE_DEPTH; depth += 1) {
+    const found = level.filter(at => holds(paths.join(filesPath.style(), root, at)))
+    if (found.length > 0) {
+      return found
+    }
+    level = level.flatMap(at => subFolders(root, at)).slice(0, SUB_PACKAGE_SCAN_CAP)
+  }
+  return []
+}
+
+function manifestsOf(dir: string): string[] uses files {
+  const subject = dotnetTests.subjectIn(dir)
+  return [...RUNNER_MANIFESTS.filter(m => folders.exists(paths.join(filesPath.style(), dir, m))), ...(subject == null ? [] : [subject])]
 }
 
 function discoverSubPackages(root: string): SubPackage[] uses files, shell {
-  const entries = files.list(root) catch {
-    return []
+  return nearestBelow(root, dir => manifestsOf(dir).length > 0).map(at => {
+    const dir = paths.join(filesPath.style(), root, at)
+    return { dir: at, manifests: manifestsOf(dir), profiles: [...jsProfiles(dir).profiles, ...cargoProfiles(dir), ...goProfiles(dir), ...dotnetProfiles(dir)] }
+  })
+}
+
+function pythonBelow(here: string): string | null uses files, shell {
+  if (hasPythonMarker(here)) {
+    return null
   }
-  let out: SubPackage[] = []
-  for (const e of entries.sorted((a, b) => tools.localeOrder(a.name, b.name)).slice(0, SUB_PACKAGE_SCAN_CAP)) {
-    if (e.kind != "folder" || e.name.startsWith(".") || SUB_PACKAGE_SKIP.includes(e.name)) {
-      continue
-    }
-    const dir = paths.join(filesPath.style(), root, e.name)
-    const manifests = RUNNER_MANIFESTS.filter(m => folders.exists(paths.join(filesPath.style(), dir, m)))
-    if (manifests.length == 0) {
-      continue
-    }
-    out.push({ dir: e.name, manifests, profiles: [...jsProfiles(dir).profiles, ...cargoProfiles(dir), ...goProfiles(dir)] })
-  }
-  return out
+  const found = nearestBelow(here, dir => pythonProject.marked(dir) && hasPythonTestFiles(dir))
+  return found.length == 1 ? paths.join(filesPath.style(), here, found[0]) : null
 }
 
 function subPackageTestRunners(sub: SubPackage): string[] {
@@ -342,21 +395,18 @@ function groupInt(re: regex.Regex, text: string): int | null {
 }
 
 function tapName(m: regex.Match, line: string): string {
-  return regex.replace(TAP_ESCAPED, grouped(m, line, 1), "$1").trim()
+  return regex.replace(TAP_ESCAPED, strings.captured(line, m, 1), "$1").trim()
 }
 
-function parseNodeTestTap(out: string): Parsed {
-  let failures: string[] = []
-  for (const m of regex.all(TAP_NOT_OK, out)) {
-    failures.push(tapName(m, out))
-  }
+function parseNodeTestTap(out: string, read: NodeRead | null): Parsed {
+  const failures = read?.failures ?? []
   const tests = groupInt(TAP_TESTS, out)
   const pass = groupInt(TAP_PASS, out)
   const failing = groupInt(TAP_FAIL, out)
   if (tests == null || pass == null || failing == null) {
     return { counts: null, failures }
   }
-  return { counts: { passed: pass, failed: failing + (groupInt(TAP_CANCELLED, out) ?? 0), skipped: groupInt(TAP_SKIPPED, out) ?? 0, errored: 0 }, failures }
+  return { counts: { passed: pass - (read?.unmatched ?? 0), failed: failing + (groupInt(TAP_CANCELLED, out) ?? 0), skipped: groupInt(TAP_SKIPPED, out) ?? 0, errored: 0 }, failures }
 }
 
 function parseCargoTest(out: string): Parsed {
@@ -392,6 +442,8 @@ function noMatchPatterns(runner: pythonTests.RunnerFramework): regex.Regex[] {
       return GO_NO_MATCH
     case "cargo":
       return CARGO_NO_MATCH
+    case "dotnet":
+      return DOTNET_NO_MATCH
   }
   return []
 }
@@ -411,53 +463,146 @@ function runnerNoMatchWords(runner: pythonTests.RunnerFramework, out: string): s
   return words.length == 0 ? null : words.slice(0, 2).join(pythonTests.JOINER)
 }
 
-function nodeCaseIds(root: string, file: string): CaseIds uses files {
-  let passedIds: string[] = []
-  let failedIds: string[] = []
+function nodeRead(root: string, file: string): NodeRead | null uses files {
   const seen = files.stat(file) catch {
-    return { passedIds, failedIds }
+    return null
   }
   if (seen.size > MAX_OUTPUT_BYTES) {
-    return { passedIds, failedIds }
+    return null
   }
   const raw = files.read(file) catch {
-    return { passedIds, failedIds }
+    return null
   }
+  let rows: NodeRow[] = []
   for (const line of raw.split("\n")) {
-    if (line == "") {
+    const row = json.parse<NodeRow>(line) catch {
       continue
     }
-    const row = json.parse(line) catch {
-      return { passedIds, failedIds }
-    }
-    if (row == null || row.kind != "list" || row.list.length < 3) {
-      continue
-    }
-    const kind = row.list[0]
-    const testFile = row.list[1]
-    const name = row.list[2]
-    if (testFile == null || testFile.kind != "string" || name == null || name.kind != "string") {
-      continue
-    }
-    const id = `${relIfUnder(root, testFile.string)}::${name.string}`
-    if (kind != null && kind.kind == "string" && kind.string == "test:pass") {
-      passedIds.push(id)
-    }
-    if (kind == null || kind.kind != "string" || kind.string != "test:fail") {
-      continue
-    }
-    failedIds.push(id)
+    rows.push(row)
   }
-  return { passedIds, failedIds }
+  let read: NodeRead = { ran: 0, unmatched: 0, passedIds: [], failedIds: [], failures: [], said: new Map() }
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    const path = relIfUnder(root, row.file)
+    const id = row.kind == "file" ? path : `${path}::${row.name}`
+    if (row.kind == "file" && row.passed) {
+      read.unmatched += 1
+      continue
+    }
+    if (row.kind != "suite") {
+      read.ran += 1
+    }
+    if (row.aside) {
+      continue
+    }
+    if (row.passed) {
+      if (row.kind != "suite") {
+        read.passedIds.push(id)
+      }
+      continue
+    }
+    if (row.kind != "suite") {
+      read.failedIds.push(id)
+    }
+    if (row.said != "") {
+      read.said.set(row.name, row.said)
+    }
+    if (failsByItself(rows, i) && !read.failures.includes(id)) {
+      read.failures.push(id)
+    }
+  }
+  return read
+}
+
+function failsByItself(rows: NodeRow[], at: int): bool {
+  const row = rows[at]
+  if (row.kind == "suite") {
+    for (let i = at - 1; i >= 0 && rows[i].file == row.file && rows[i].nesting > row.nesting; i -= 1) {
+      if (!rows[i].passed && !rows[i].aside) {
+        return false
+      }
+    }
+    return true
+  }
+  for (let i = at + 1; i < rows.length && rows[i].file == row.file; i += 1) {
+    if (rows[i].nesting < row.nesting) {
+      return rows[i].kind == "suite"
+    }
+  }
+  return true
+}
+
+function nodeTestFiles(dir: string, inTests: bool, depth: int, mut out: string[]) uses files {
+  const entries = files.list(dir) catch {
+    return
+  }
+  for (const e of entries.sorted((a, b) => tools.localeOrder(a.name, b.name))) {
+    const path = paths.join(filesPath.style(), dir, e.name)
+    if (e.kind == "folder") {
+      if (depth > 0 && e.name != "node_modules" && !e.name.startsWith(".")) {
+        nodeTestFiles(path, inTests || e.name == "test", depth - 1, out)
+      }
+    } else if (regex.test(NODE_TEST_NAME, e.name) || inTests && regex.test(NODE_SOURCE, e.name) && !e.name.endsWith(".d.ts")) {
+      out.push(path)
+    }
+  }
+}
+
+function nodeSelection(ids: string[]): string[] {
+  let targets: string[] = []
+  let names: string[] = []
+  let whole = false
+  for (const id of ids) {
+    const sep = id.indexOf("::")
+    const head = sep == -1 ? id : id.slice(0, sep)
+    if (!regex.test(SCRIPT_SOURCE, head)) {
+      names.push(runnerReporters.nodeNamePattern(id))
+      continue
+    }
+    if (!targets.includes(head)) {
+      targets.push(head)
+    }
+    if (sep == -1) {
+      whole = true
+    } else {
+      names.push(`^${runnerReporters.nodeNamePattern(id.slice(sep + 2))}$`)
+    }
+  }
+  const pattern = names.join("|")
+  return whole || pattern.length > COMMAND_LINE_ROOM && targets.length > 0 ? targets : ["--test-name-pattern", pattern, ...targets]
+}
+
+function scriptSelection(runner: string, id: string): string[] {
+  const sep = id.indexOf("::")
+  const file = sep != -1 && regex.test(SCRIPT_SOURCE, id.slice(0, sep)) ? id.slice(0, sep) : ""
+  return file == "" ? ["-t", runnerReporters.jsCasePattern(runner, id, false)] : ["-t", runnerReporters.jsCasePattern(runner, id.slice(sep + 2), true), file]
 }
 
 function reporterFileFlag(runner: pythonTests.RunnerFramework): string | null {
   return runner == "vitest" || runner == "jest" ? "--outputFile=" : null
 }
 
+function dotnetReports(dir: string): string[] uses files {
+  const entries = files.list(dir) catch {
+    return []
+  }
+  let out: string[] = []
+  for (const entry of entries.filter(each => each.name.endsWith(".trx"))) {
+    const text = files.read(paths.join(filesPath.style(), dir, entry.name)) catch {
+      continue
+    }
+    out.push(text)
+  }
+  return out
+}
+
 function readReporter(profile: RunnerProfile, reporterFile: string | null, combined: string): runnerReporters.ReporterRead | null uses files {
   if (profile.kind != "test") {
     return null
+  }
+  if (profile.runner == "dotnet") {
+    const reports = reporterFile == null ? [] : dotnetReports(paths.dirname(filesPath.style(), reporterFile))
+    return reports.length == 0 ? null : dotnetTests.readResults(reports, profile.root)
   }
   if (reporterFile != null) {
     const text = files.read(reporterFile) catch {
@@ -490,19 +635,28 @@ function relIfUnder(root: string, p: string): string uses files {
 }
 
 function failureMessage(lines: string[]): string {
-  return lines.map(line => regex.replace(ANSI, line, "").trim()).filter(l => l != "").join(pythonTests.JOINER).slice(0, 300)
+  return utf8.slice(lines.map(line => regex.replace(ANSI, line, "").trim()).filter(l => l != "").join(pythonTests.JOINER), 0, 300)
 }
 
-function grouped(m: regex.Match, text: string, k: int): string {
-  return regex.group(m, text, k) ?? ""
+function nodeFileFailure(row: pythonTests.TestCaseResult, said: string, root: string): pythonTests.TestCaseResult uses files {
+  const lines = said.split("\n").map(l => l.trim()).filter(l => l != "")
+  const message = lines.find(l => regex.test(NODE_ERROR_LINE, l)) ?? lines[0] ?? ""
+  for (const m of regex.all(NODE_PLACE, said)) {
+    const named = strings.captured(said, m, 1)
+    const file = relIfUnder(root, webUrl.decodeURIComponent(named) ?? named)
+    if (!paths.isAbsolute(filesPath.style(), file) && !regex.test(IN_NODE_MODULES, file)) {
+      return { ...row, file, line: int(strings.captured(said, m, 2)), message }
+    }
+  }
+  return { ...row, message }
 }
 
-function nodeTestCases(out: string, root: string): pythonTests.TestCaseResult[] uses files {
+function nodeTestCases(out: string, root: string, said: Map<string, string>): pythonTests.TestCaseResult[] uses files {
   let cases: pythonTests.TestCaseResult[] = []
   const lines = out.split("\n")
   for (let i = 0; i < lines.length; i += 1) {
     const m = regex.find(NODE_NOT_OK_ROW, lines[i], 0)
-    if (m == null) {
+    if (m == null || regex.test(NODE_TODO_ROW, lines[i])) {
       continue
     }
     let row: pythonTests.TestCaseResult = { id: tapName(m, lines[i]), outcome: "failed" }
@@ -515,23 +669,23 @@ function nodeTestCases(out: string, root: string): pythonTests.TestCaseResult[] 
       }
       const start = regex.find(NODE_YAML_START, line, 0)
       if (start != null) {
-        indent = grouped(start, line, 1).length
+        indent = strings.captured(line, start, 1).length
       }
       const loc = regex.find(NODE_LOCATION, line, 0)
       if (loc != null) {
-        row.file = relIfUnder(root, grouped(loc, line, 1))
-        row.line = int(grouped(loc, line, 2))
+        row.file = relIfUnder(root, strings.captured(line, loc, 1))
+        row.line = int(strings.captured(line, loc, 2))
       }
       const field = regex.find(NODE_FIELD, line, 0)
-      if (field == null || (indent != -1 && grouped(field, line, 1).length != indent)) {
+      if (field == null || (indent != -1 && strings.captured(line, field, 1).length != indent)) {
         continue
       }
-      const value = grouped(field, line, 3)
-      const fieldIndent = grouped(field, line, 1).length
+      const value = strings.captured(line, field, 3)
+      const fieldIndent = strings.captured(line, field, 1).length
       let parts: string[] = []
       if (value != "" && !regex.test(NODE_BLOCK_SCALAR, value)) {
         const quoted = regex.find(NODE_QUOTED, value, 0)
-        parts.push(quoted != null ? grouped(quoted, value, 2) : value)
+        parts.push(quoted != null ? strings.captured(value, quoted, 2) : value)
       } else {
         let size = 0
         while (j + 1 < lines.length) {
@@ -542,13 +696,16 @@ function nodeTestCases(out: string, root: string): pythonTests.TestCaseResult[] 
           }
           j += 1
           if (size < 300 && next.trim() != "") {
-            const part = next.trim().slice(0, 300 - size)
+            const part = next.trim().slice(0, utf8.start(next.trim(), 300 - size))
             parts.push(part)
             size += part.length
           }
         }
       }
-      fields.set(grouped(field, line, 2), parts)
+      fields.set(strings.captured(line, field, 2), parts)
+    }
+    if ((fields.get("type") ?? []).includes("suite") && (fields.get("failureType") ?? []).includes("subtestsFailed")) {
+      continue
     }
     const error = fields.get("error") ?? []
     let values: string[] = []
@@ -557,14 +714,15 @@ function nodeTestCases(out: string, root: string): pythonTests.TestCaseResult[] 
       if (said == null) {
         continue
       }
-      values.push(`${key}: ${failureMessage(said).slice(0, 70)}`)
+      values.push(`${key}: ${utf8.slice(failureMessage(said), 0, 70)}`)
     }
-    const message = failureMessage([(error[0] ?? "").slice(0, values.length > 0 ? 100 : 300), ...values, ...error.slice(1), ...(fields.get("diff") ?? [])])
+    const message = failureMessage([utf8.slice(error[0] ?? "", 0, values.length > 0 ? 100 : 300), ...values, ...error.slice(1), ...(fields.get("diff") ?? [])])
     if (message != "") {
       row.message = message
     }
     if (cases.length < CASE_PARSE_CAP) {
-      cases.push(row)
+      const own = said.get(row.id)
+      cases.push(own == null ? row : nodeFileFailure(row, own, root))
     }
   }
   return cases
@@ -574,24 +732,57 @@ function cargoCases(out: string, root: string): pythonTests.TestCaseResult[] use
   let cases: pythonTests.TestCaseResult[] = []
   const heads = regex.all(CARGO_SECTION, out)
   for (let k = 0; k < heads.length; k += 1) {
-    const name = grouped(heads[k], out, 1)
+    const name = strings.captured(out, heads[k], 1)
     const body = out.slice(heads[k].end, k + 1 < heads.length ? heads[k + 1].start : out.length)
     let row: pythonTests.TestCaseResult = { id: name, outcome: "failed" }
     const modern = regex.find(CARGO_MODERN_PANIC, body, 0)
     const legacy = regex.find(CARGO_LEGACY_PANIC, body, 0)
     if (modern != null) {
-      row.file = relIfUnder(root, grouped(modern, body, 1))
-      row.line = int(grouped(modern, body, 2))
-      const said = grouped(modern, body, 3)
+      row.file = relIfUnder(root, strings.captured(body, modern, 1))
+      row.line = int(strings.captured(body, modern, 2))
+      const said = strings.captured(body, modern, 3)
       if (said.trim() != "") {
         row.message = failureMessage(said.split("\n"))
       }
     } else if (legacy != null) {
-      row.message = failureMessage(grouped(legacy, body, 1).split("\n"))
-      row.file = relIfUnder(root, grouped(legacy, body, 2))
-      row.line = int(grouped(legacy, body, 3))
+      row.message = failureMessage(strings.captured(body, legacy, 1).split("\n"))
+      row.file = relIfUnder(root, strings.captured(body, legacy, 2))
+      row.line = int(strings.captured(body, legacy, 3))
+    } else {
+      const calm = regex.find(CARGO_NO_PANIC, body, 0)
+      const given = regex.find(CARGO_RESULT_ERROR, body, 0)
+      if (calm != null) {
+        row.message = strings.captured(body, calm, 1)
+        if (strings.captured(body, calm, 2) != "") {
+          row.file = relIfUnder(root, strings.captured(body, calm, 2))
+          row.line = int(strings.captured(body, calm, 3))
+        }
+      } else if (given != null) {
+        row.message = body.slice(given.start, given.end)
+      }
+      const at = row.file == null ? testDebugPlans.locateRustTest(root, name) : []
+      if (at.length > 0) {
+        row.file = relIfUnder(root, at[0].file)
+        row.line = at[0].line
+      }
     }
     if (cases.length < CASE_PARSE_CAP) {
+      cases.push(row)
+    }
+  }
+  return cases
+}
+
+function cargoBuildErrors(out: string, root: string): pythonTests.TestCaseResult[] uses files {
+  let cases: pythonTests.TestCaseResult[] = []
+  for (const m of regex.all(CARGO_ERROR, out)) {
+    const said = strings.captured(out, m, 2)
+    if (regex.test(CARGO_ERROR_TOTAL, said) || cases.length >= CASE_PARSE_CAP) {
+      continue
+    }
+    const file = strings.captured(out, m, 3)
+    const row: pythonTests.TestCaseResult = { id: strings.captured(out, m, 1), outcome: "errored", message: said, file: file != "" ? relIfUnder(root, file) : null, line: int(strings.captured(out, m, 4)) }
+    if (!cases.some(c => c.message == row.message && c.file == row.file && c.line == row.line)) {
       cases.push(row)
     }
   }
@@ -606,16 +797,16 @@ function goCases(out: string): pythonTests.TestCaseResult[] {
     if (m == null) {
       continue
     }
-    let row: pythonTests.TestCaseResult = { id: grouped(m, lines[i], 1), outcome: "failed" }
+    let row: pythonTests.TestCaseResult = { id: strings.captured(lines[i], m, 1), outcome: "failed" }
     const until = Math.min(i + 10, lines.length)
     for (let j = i + 1; j < until; j += 1) {
       const loc = regex.find(GO_LOCATION_ROW, lines[j], 0)
       if (loc == null) {
         continue
       }
-      row.file = grouped(loc, lines[j], 1)
-      row.line = int(grouped(loc, lines[j], 2))
-      let detail = [grouped(loc, lines[j], 3)]
+      row.file = strings.captured(lines[j], loc, 1)
+      row.line = int(strings.captured(lines[j], loc, 2))
+      let detail = [strings.captured(lines[j], loc, 3)]
       while (j + 1 < lines.length && regex.test(GO_DETAIL_ROW, lines[j + 1]) && !regex.test(GO_RUN_ROW, lines[j + 1])) {
         j += 1
         detail.push(lines[j])
@@ -651,7 +842,7 @@ function vitestCases(out: string, root: string): pythonTests.TestCaseResult[] us
     }
     const message = failureMessage(detail)
     if (cases.length < CASE_PARSE_CAP) {
-      cases.push({ id: grouped(m, clean, 2).trim(), outcome: "failed", file: relIfUnder(root, grouped(m, clean, 1)), message: message != "" ? message : null })
+      cases.push({ id: strings.captured(clean, m, 2).trim(), outcome: "failed", file: relIfUnder(root, strings.captured(clean, m, 1)), message: message != "" ? message : null })
     }
   }
   return cases
@@ -665,7 +856,7 @@ function jestCases(out: string, root: string): pythonTests.TestCaseResult[] uses
     if (m == null) {
       continue
     }
-    const header = grouped(m, lines[i], 1).trim()
+    const header = strings.captured(lines[i], m, 1).trim()
     if (header.startsWith("Test suite failed") || header == "Console" || regex.test(JEST_WARNING, header)) {
       continue
     }
@@ -678,8 +869,8 @@ function jestCases(out: string, root: string): pythonTests.TestCaseResult[] uses
       }
       const loc = regex.find(JEST_LOCATION, line, 0)
       if (loc != null) {
-        row.file = relIfUnder(root, grouped(loc, line, 1))
-        row.line = int(grouped(loc, line, 2))
+        row.file = relIfUnder(root, strings.captured(line, loc, 1))
+        row.line = int(strings.captured(line, loc, 2))
         break
       }
       detail.push(line)
@@ -695,10 +886,10 @@ function jestCases(out: string, root: string): pythonTests.TestCaseResult[] uses
   return cases
 }
 
-function parseRunnerCases(runner: pythonTests.RunnerFramework, out: string, root: string): pythonTests.TestCaseResult[] uses files {
+function parseRunnerCases(runner: pythonTests.RunnerFramework, out: string, root: string, node: NodeRead | null): pythonTests.TestCaseResult[] uses files {
   switch (runner) {
     case "node-test":
-      return nodeTestCases(out, root)
+      return nodeTestCases(out, root, node?.said ?? new Map())
     case "cargo":
       return cargoCases(out, root)
     case "go":
@@ -732,7 +923,7 @@ function focusedOn(profile: RunnerProfile, targets: string[], argv: string[]): C
 }
 
 function changedRunnerSelection(profile: RunnerProfile): ChangedSelection uses files, shell {
-  const s = observe.gitStatus(profile.root)
+  const s = observe.gitChanges(profile.root)
   const status = s.status
   if (status == null) {
     return { state: "unavailable", reason: s.unavailable?.note ?? "not a git repository", remedy: "changed-file selection needs a git repository" }
@@ -779,37 +970,62 @@ function changedRunnerSelection(profile: RunnerProfile): ChangedSelection uses f
       }
       return focusedOn(profile, pkgs, ["go", "test", "-json", ...pkgs.map(p => p == "." ? "." : `./${p}`)])
     }
+    case "dotnet": {
+      const own = changed.filter(f => dotnetTests.ends(f, [...dotnetTests.SOURCES, ...dotnetTests.PROJECTS])).map(f => paths.join(filesPath.style(), profile.root, f))
+      if (own.length == 0) {
+        return { state: "unavailable", reason: "no changed .NET file", remedy: "run the full profile instead" }
+      }
+      const filters = own.filter(dotnetTests.holdsTests).map(f => dotnetTests.filterOf(f) ?? "").filter(each => each != "")
+      return filters.length == own.length ? focusedOn(profile, filters, [...profile.command, "--filter", filters.join("|")]) : { state: "ok", argv: profile.command.slice(), label: `all (${own.length} changed file(s), not only tests)` }
+    }
     case "cargo":
       return { state: "unavailable", reason: "cargo test selects by NAME filter, not by file \u{2014} a changed-file mapping would be a guess", remedy: "run the full profile, or pass node:<name-filter>" }
   }
   return { state: "unavailable", reason: `runner '${profile.runner}' has no changed-file selection`, remedy: "run the full profile" }
 }
 
-function runCombined(bin: string, args: string[], root: string, env: Map<string, string>, timeoutMs: int, seat: string | null): Combined uses files, shell, clock {
-  const run = childSettle.settleChildRun({ argv: [bin, ...args], cwd: root, env, timeoutMs, headCap: MAX_OUTPUT_BYTES / 4, tailCap: MAX_OUTPUT_BYTES - MAX_OUTPUT_BYTES / 4, apart: false, seat })
-  const errMsg = run.spawnError != null ? run.spawnError : run.timedOut ? `timed out after ${Math.round(timeoutMs / 1000)}s \u{2014} the run was abandoned and its process tree ended` : run.aborted ? "the run was interrupted \u{2014} its process tree was ended" : run.signal != null ? `killed by ${run.signal}` : null
+function runCombined(program: commandRoad.Judged, root: string, env: Map<string, string>, timeoutMs: int, seat: string): Combined uses files, shell, clock {
+  const run = childSettle.settleChildRun({ program, cwd: root, env, timeoutMs, headCap: MAX_OUTPUT_BYTES / 4, tailCap: MAX_OUTPUT_BYTES - MAX_OUTPUT_BYTES / 4, apart: false, seat })
+  const errMsg = run.spawnError != null ? run.spawnError : run.timedOut ? `timed out after ${Math.round(timeoutMs / 1000.0)}s \u{2014} the run was abandoned and its process tree ended` : run.aborted ? "the run was interrupted \u{2014} its process tree was ended" : run.signal != null ? `killed by ${run.signal}` : null
   const code = run.timedOut || run.aborted ? null : run.code
   const combined = run.dropped > 0 ? `${run.head}\n${cutOutput.formatCutMarker(textFormat.formatFileSize(run.dropped), "", "", "", "", "head and tail retained")}\n${run.tail}` : run.head + run.tail
   return { combined, code, errMsg: errMsg != null && code == null ? errMsg : null }
 }
 
-function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | null, opts: RunnerRunOptions): RunnerRunOutcome uses files, shell, clock, random, screen, network {
-  const from = opts.from
-  let profile: RunnerProfile | null = given
-  if (profile == null) {
-    const found = discoverRunnerProfiles(from)
-    for (const p of found.profiles) {
-      if (p.id == profileIdOrProfile) {
-        profile = p
-      }
-    }
-    if (profile == null) {
-      return { state: "stale-profile", reason: `no runner profile '${profileIdOrProfile}' in the current discovery \u{2014} the manifest changed or the id is stale`, profiles: found.profiles }
-    }
+function cargoDocWord(name: string): string {
+  const doc = regex.find(CARGO_DOC_TEST, name, 0)
+  if (doc == null) {
+    return ""
   }
-  if (profile.availability.state == "unavailable") {
-    return { state: "unavailable", reason: profile.availability.reason, remedy: profile.availability.remedy }
+  const words = (strings.captured(name, doc, 2) != "" ? strings.captured(name, doc, 2) : strings.captured(name, doc, 1)).split(" ")
+  return words[words.length - 1]
+}
+
+function goPackage(root: string, asked: string): string uses files {
+  const kind = files.stat(asked).kind catch {
+    "file"
   }
+  const at = relIfUnder(root, kind == "folder" ? asked : paths.dirname(filesPath.style(), asked)).split("\\").join("/")
+  const own = at == "" || at == "." ? "." : `./${at}`
+  return kind == "folder" ? `${own}/...` : own
+}
+
+function cargoTarget(root: string, asked: string): string[] | null uses files {
+  const names = relIfUnder(root, asked).split("\\").join("/").split("/")
+  const file = names[names.length - 1]
+  const tests = names.lastIndexOf("tests")
+  const src = names.lastIndexOf("src")
+  if (!file.endsWith(".rs") || tests < 0 && src < 0) {
+    return null
+  }
+  if (tests > src) {
+    return ["--test", names.length > tests + 2 ? names[tests + 1] : file.slice(0, file.length - 3)]
+  }
+  const modules = [...names.slice(src + 1, names.length - 1), file.slice(0, file.length - 3)].filter(name => !["mod", "lib", "main"].includes(name))
+  return modules.length == 0 ? ["--lib", "--bins"] : [`${modules.join("::")}::`]
+}
+
+function runnerCommand(profile: RunnerProfile, opts: RunnerAsked): RunnerCommand uses files, shell {
   let argv = profile.command.slice()
   let selectionLabel = "all"
   const asked = opts.selection ?? ""
@@ -818,20 +1034,41 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
     selectionLabel = opts.selectionLabel ?? "changed"
   } else if (asked != "") {
     switch (profile.selection) {
-      case "node-pattern":
-        if (opts.selectionKind == "path") {
-          argv.push(asked)
-        } else {
-          argv.push("--test-name-pattern", asked)
+      case "node-pattern": {
+        const kind = files.stat(asked).kind catch {
+          "file"
         }
+        const place = relIfUnder(profile.root, asked)
+        if (opts.selectionKind != "path") {
+          argv.push(...nodeSelection([asked]))
+        } else if (kind != "folder") {
+          argv.push(asked)
+        } else if (place != "") {
+          let found: string[] = []
+          nodeTestFiles(asked, place.split("\\").join("/").split("/").includes("test"), NODE_FOLDER_DEPTH, found)
+          const targets = found.map(file => relIfUnder(profile.root, file))
+          if (targets.length == 0) {
+            return { state: "unavailable", reason: `node finds no test file in ${place}`, remedy: "name a test file: node runs x.test.js, x-test.js, x_test.js, test-x.js, test.js and the files of a folder with the name test" }
+          }
+          if (targets.join(" ").length > COMMAND_LINE_ROOM) {
+            return { state: "unavailable", reason: `${place} has ${targets.length} test files, too many for one command`, remedy: "give a folder below it, or run the profile whole" }
+          }
+          argv.push(...targets)
+        }
+      }
       case "file":
-        argv.push(asked)
+        argv.push(...(opts.selectionKind == "path" ? [asked] : scriptSelection(profile.runner, asked)))
       case "cargo-filter", "go-pattern": {
-        if (opts.selectionKind == "path") {
+        const target = opts.selectionKind == "path" && profile.selection == "cargo-filter" ? cargoTarget(profile.root, asked) : null
+        if (opts.selectionKind == "path" && profile.selection == "go-pattern") {
+          argv[argv.length - 1] = goPackage(profile.root, asked)
+        } else if (target != null) {
+          argv.push(...target)
+        } else if (opts.selectionKind == "path") {
           return { state: "unavailable", reason: `profile '${profile.title}' selects tests by name, not by file`, remedy: "pass node (a test name from discover) instead of path, or run the profile whole" }
-        }
-        if (profile.selection == "cargo-filter") {
-          argv.push(asked)
+        } else if (profile.selection == "cargo-filter") {
+          const doc = cargoDocWord(asked)
+          argv.push(...(doc == "" ? [asked] : ["--doc", doc]))
         } else {
           const sep = opts.selectionKind == "node" ? asked.indexOf("::") : -1
           const goName = sep == -1 ? asked : asked.slice(sep + 2)
@@ -848,18 +1085,68 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
           argv = [...argv.slice(0, argv.length - 1), "-run", goPattern, argv[argv.length - 1]]
         }
       }
+      case "dotnet-filter": {
+        const kind = files.stat(asked).kind catch {
+          "file"
+        }
+        if (opts.selectionKind == "path" && kind == "folder") {
+          const below = nearestBelow(asked, dir => dotnetTests.subjectIn(dir) != null)
+          if (below.length != 1) {
+            return { state: "unavailable", reason: `${relIfUnder(profile.root, asked)} holds ${below.length} .NET projects`, remedy: "give the folder of one project, or run the profile whole" }
+          }
+          const dir = paths.join(filesPath.style(), asked, below[0])
+          argv[argv.length - 1] = paths.join(filesPath.style(), relIfUnder(profile.root, dir), dotnetTests.subjectIn(dir) ?? "")
+        } else {
+          const filter = opts.selectionKind == "path" ? dotnetTests.filterOf(asked) : dotnetTests.nodeFilter(asked, profile.root)
+          if (filter == null) {
+            return { state: "unavailable", reason: `${relIfUnder(profile.root, asked)} names no test class`, remedy: "give a test file, or node with the name of a test" }
+          }
+          argv.push("--filter", filter)
+        }
+      }
       case "none":
         return { state: "unavailable", reason: `profile '${profile.title}' does not support a selection`, remedy: "run the profile without file/node, or pick a test profile" }
     }
     selectionLabel = opts.selectionLabel ?? `nodes:${asked}`
   }
+  return { state: "ok", argv, label: selectionLabel }
+}
+
+function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | null, opts: RunnerRunOptions): RunnerRunOutcome uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
+  const from = opts.from
+  let profile: RunnerProfile | null = given
+  if (profile == null) {
+    const found = discoverRunnerProfiles(from)
+    for (const p of found.profiles) {
+      if (p.id == profileIdOrProfile) {
+        profile = p
+      }
+    }
+    if (profile == null) {
+      return { state: "stale-profile", reason: `no runner profile '${profileIdOrProfile}' in the current discovery \u{2014} the manifest changed or the id is stale` }
+    }
+  }
+  if (profile.availability.state == "unavailable") {
+    return { state: "unavailable", reason: profile.availability.reason, remedy: profile.availability.remedy }
+  }
+  const made = runnerCommand(profile, { selection: opts.selection, selectionKind: opts.selectionKind, selectionLabel: opts.selectionLabel, argvOverride: opts.argvOverride })
+  if (made.state == "unavailable") {
+    return { state: "unavailable", reason: made.reason, remedy: made.remedy }
+  }
+  let argv = made.argv
+  const selectionLabel = made.label
+  const judged = commandRoad.program(opts.use, argv, profile.root)
   const nodeCases = profile.runner == "node-test" && opts.provenance != null && argv.includes("--test-reporter")
-  const reporterDir = profile.kind == "test" && (nodeCases || reporterFileFlag(profile.runner) != null) ? childSettle.scratchFolder("mercury-runner-report-") : null
+  const dotnet = profile.kind == "test" && profile.runner == "dotnet"
+  const reporterDir = profile.kind == "test" && (nodeCases || dotnet || reporterFileFlag(profile.runner) != null) ? childSettle.scratchFolder("mercury-runner-report-") : null
   const reporterFile = reporterDir != null ? paths.join(filesPath.style(), reporterDir, "report.json") : null
-  if (reporterFile != null && !nodeCases) {
+  if (reporterFile != null && !nodeCases && !dotnet) {
     argv.push(`${reporterFileFlag(profile.runner) ?? ""}${reporterFile}`)
   }
   let args = argv.slice(1)
+  if (reporterDir != null && dotnet) {
+    args.push("--logger", "trx", "--results-directory", reporterDir)
+  }
   if (nodeCases && reporterFile != null) {
     const at = args.indexOf("--test-reporter") + 2
     args = [...args.slice(0, at), "--test-reporter-destination", "stdout", "--test-reporter", NODE_CASE_REPORTER, "--test-reporter-destination", reporterFile, ...args.slice(at)]
@@ -868,31 +1155,35 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
   const startedAt = clock.now()
   const began = clock.awake()
   const id = `run-${startedAt}-rp${nextRunSeq()}`
-  const bin = argv[0]
   const timeoutMs = opts.timeoutMs ?? RUN_TIMEOUT_MS
   let env = subprocessEnv.subprocessEnv("window", false)
-  env.set("CI", shell.env("CI") ?? "1")
+  env.set("CI", hostEnv.windowVar("CI") ?? "1")
   env.set("NO_COLOR", "1")
-  for (const [k, v] of opts.env ?? new Map()) {
+  for (const [k, v] of [...(profile.runner == "dotnet" ? dotnetTests.ENGLISH : new Map()), ...(opts.env ?? new Map())]) {
     env.set(k, v)
   }
-  const result = runCombined(bin, args, profile.root, env, timeoutMs, opts.seat ?? null)
+  const result = runCombined(commandRoad.withOwnWords(judged, [argv[0], ...args]), profile.root, env, timeoutMs, opts.use.seat)
   const combined = result.combined
   const reporter = readReporter(profile, nodeCases ? null : reporterFile, combined)
-  const identities: CaseIds | null = nodeCases && reporterFile != null ? nodeCaseIds(profile.root, reporterFile) : reporter != null ? { passedIds: reporter.passedIds, failedIds: reporter.failedIds } : null
+  const node = nodeCases && reporterFile != null ? nodeRead(profile.root, reporterFile) : null
+  const identities: CaseIds | null = node != null ? { passedIds: node.passedIds, failedIds: node.failedIds } : reporter != null ? { passedIds: reporter.passedIds, failedIds: reporter.failedIds } : null
   if (reporterDir != null) {
     folders.remove(reporterDir) catch {}
   }
-  const parsed: Parsed = reporter != null ? { counts: reporter.counts, failures: reporter.failures } : profile.runner == "node-test" ? parseNodeTestTap(combined) : profile.runner == "cargo" ? parseCargoTest(combined) : { counts: null, failures: [] }
+  const parsed: Parsed = reporter != null ? { counts: reporter.counts, failures: reporter.failures } : profile.runner == "node-test" ? parseNodeTestTap(combined, node) : profile.runner == "cargo" ? parseCargoTest(combined) : { counts: null, failures: [] }
   const exitOk = result.code == 0 && result.errMsg == null
   const failedByCounts = parsed.counts != null && parsed.counts.failed > 0
   const ranCount = parsed.counts == null ? null : parsed.counts.passed + parsed.counts.failed + parsed.counts.errored
   const noMatchWords = profile.kind == "test" ? runnerNoMatchWords(profile.runner, combined) : null
-  const noCaseRan = profile.runner == "node-test" ? parsed.counts != null && regex.test(NODE_NO_CASE, combined) && !regex.test(NODE_TEST_CASE_ROW, combined) : ranCount == 0
+  const noCaseRan = node != null ? node.ran == 0 && node.failures.length == 0 : ranCount == 0
   const noMatch = profile.kind == "test" && result.errMsg == null && (noCaseRan || (ranCount == null && noMatchWords != null))
   const noMatchReason = `${selectionLabel == "all" ? "no test ran" : `no test matched ${selectionLabel}`} \u{2014} ${noMatchWords ?? `${profile.runner} reported no test case`}${selectionLabel == "rerun-failed" ? "; run the full profile to refresh its case names" : ""}`
   let verdictNotes: string[] = noMatch ? [noMatchReason] : []
-  if (parsed.counts == null && profile.kind == "test" && !noMatch) {
+  const stopped = profile.kind == "test" && parsed.counts == null && !exitOk && result.errMsg == null
+  const unbuilt = !stopped ? [] : profile.runner == "cargo" ? cargoBuildErrors(combined, profile.root) : dotnet ? dotnetTests.buildErrors(combined, profile.root).slice(0, CASE_PARSE_CAP) : []
+  if (unbuilt.length > 0) {
+    verdictNotes.push("the code does not compile, so no test ran")
+  } else if (parsed.counts == null && profile.kind == "test" && !noMatch) {
     verdictNotes.push(`counts not parsed for ${profile.runner} \u{2014} exit state is the only verdict`)
   }
   if (result.errMsg != null) {
@@ -910,13 +1201,13 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
     if (identities != null) {
       named = { passed: identities.passedIds, failed: identities.failedIds }
     } else if (profile.runner == "cargo") {
-      named = { passed: regex.all(CARGO_OK, combined).map(m => grouped(m, combined, 1)), failed: parsed.failures }
+      named = { passed: regex.all(CARGO_OK, combined).map(m => strings.captured(combined, m, 1)), failed: parsed.failures }
     }
   }
   if (named != null) {
     opts.provenance?.cases(named.passed, named.failed)
   }
-  const cases: pythonTests.TestCaseResult[] = noMatch ? [] : reporter != null ? reporter.cases : runFailed ? parseRunnerCases(profile.runner, combined, profile.root) : []
+  const cases: pythonTests.TestCaseResult[] = unbuilt.length > 0 ? unbuilt : noMatch ? [] : reporter != null ? reporter.cases : runFailed ? parseRunnerCases(profile.runner, combined, profile.root, node) : []
   const outputLines = combined.split("\n")
   let outputArtifactRef: string | null = null
   if (outputLines.length > OUTPUT_TAIL_LINES) {
@@ -929,8 +1220,8 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
     }
   }
   const diagnosticsNote = `${lspActor.pendingCount()} pending LSP diagnostic(s)`
-  const failures: string[] = noMatch ? [] : parsed.failures.length > 0 ? parsed.failures : runFailed ? cases.map(c => c.id) : []
-  const counts: pythonTests.TestCounts = noMatch ? { passed: 0, failed: 0, skipped: parsed.counts?.skipped ?? 0, errored: 0 } : parsed.counts ?? { passed: 0, failed: exitOk ? 0 : 1, skipped: 0, errored: result.errMsg != null ? 1 : 0 }
+  const failures: string[] = noMatch || unbuilt.length > 0 ? [] : parsed.failures.length > 0 ? parsed.failures : runFailed ? cases.map(c => c.id) : []
+  const counts: pythonTests.TestCounts = noMatch ? { passed: 0, failed: 0, skipped: parsed.counts?.skipped ?? 0, errored: 0 } : parsed.counts ?? { passed: 0, failed: exitOk || unbuilt.length > 0 ? 0 : 1, skipped: 0, errored: unbuilt.length > 0 ? unbuilt.length : result.errMsg != null ? 1 : 0 }
   const record: pythonTests.TestRunRecord = {
     schema: 1,
     id,
@@ -938,7 +1229,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
     selection: selectionLabel,
     command: argv,
     cwd: profile.root,
-    interpreter: resolveRunnerBinary(bin) ?? bin,
+    interpreter: resolveRunnerBinary(argv[0]) ?? argv[0],
     startedAt,
     order: stamp.order,
     durationMs: clock.awake() - began,
@@ -958,21 +1249,20 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
     identities: named != null ? pythonTests.namedCases(named.passed, named.failed) : null
   }
   try {
-    pythonTests.persistTestRun(profile.root, record)
+    pythonTests.persistTestRun(record)
   } catch (e: durablePublish.DurablePublishError) {
     debugLog.logForDebugging(`projectRunners: run record persistence failed: ${e.message}`, "error")
   }
   return { state: "ok", record }
 }
 
+function hasPythonMarker(root: string): bool uses files {
+  return ["pyproject.toml", "setup.py", "setup.cfg", "conftest.py"].some(f => folders.exists(paths.join(filesPath.style(), root, f)))
+}
+
 function hasPythonSignal(from: string, skipDirs: string[]): bool uses files, shell {
   const root = findRunnerRoot(from) ?? filesPath.expandPath(from, filesCwd.getCwd(""))
-  for (const f of ["pyproject.toml", "setup.py", "setup.cfg", "conftest.py"]) {
-    if (folders.exists(paths.join(filesPath.style(), root, f))) {
-      return true
-    }
-  }
-  return pythonProject.findPythonTestFiles(root, skipDirs).length > 0
+  return hasPythonMarker(root) || pythonProject.findPythonTestFiles(root, skipDirs).length > 0
 }
 
 function hasPythonTestFiles(root: string): bool uses files {
@@ -980,12 +1270,14 @@ function hasPythonTestFiles(root: string): bool uses files {
 }
 
 function resolveTestLane(from: string, explicit: string): TestLane uses files, shell {
+  const here = filesPath.expandPath(from, filesCwd.getCwd(""))
   if (explicit == "pytest" || explicit == "unittest") {
-    return { lane: "python", framework: explicit }
+    return { lane: "python", root: pythonBelow(here) }
   }
   const found = discoverRunnerProfiles(from)
-  const testProfiles = found.profiles.filter(p => p.kind == "test")
-  const here = filesPath.expandPath(from, filesCwd.getCwd(""))
+  const all = found.profiles.filter(p => p.kind == "test")
+  const others = all.filter(p => p.runner != "dotnet")
+  const testProfiles = explicit != "" || others.length == 0 ? all : others
   const below = found.root == null && pythonTests.pythonTestsEnabled() ? discoverSubPackages(here) : []
   if (explicit != "") {
     for (const p of testProfiles) {
@@ -1006,11 +1298,14 @@ function resolveTestLane(from: string, explicit: string): TestLane uses files, s
     }
     return { lane: "runner-missing", runner: explicit, below: below.length > 0 ? below : null }
   }
+  const nested = found.root == null ? pythonBelow(here) : null
   if (below.length > 0) {
-    if (hasPythonSignal(from, below.map(s => s.dir))) {
-      return { lane: "python" }
+    if (nested != null || hasPythonSignal(from, below.map(s => s.dir))) {
+      return { lane: "python", beside: below.filter(s => subPackageTestRunners(s).length > 0), root: nested }
     }
-    const declaring = below.filter(s => subPackageTestRunners(s).length > 0)
+    const testing = below.filter(s => subPackageTestRunners(s).length > 0)
+    const known = testing.filter(s => subPackageTestRunners(s).some(runner => runner != "dotnet"))
+    const declaring = known.length > 0 ? known : testing
     if (declaring.length == 1 && subPackageTestRunners(declaring[0]).length == 1) {
       for (const p of declaring[0].profiles) {
         if (p.kind == "test") {
@@ -1020,8 +1315,8 @@ function resolveTestLane(from: string, explicit: string): TestLane uses files, s
     }
     return { lane: "sub-packages", root: here, packages: below }
   }
-  if (hasPythonSignal(from, [])) {
-    return { lane: "python" }
+  if (nested != null || hasPythonSignal(from, [])) {
+    return { lane: "python", also: all, root: nested }
   }
   if (testProfiles.length == 0) {
     if (found.manifestError != null) {
@@ -1041,10 +1336,11 @@ function resolveTestLane(from: string, explicit: string): TestLane uses files, s
   return { lane: "ambiguous", options: runners }
 }
 
-function rerunRunnerFailures(record: pythonTests.TestRunRecord, from: string, provenance: pythonTests.TestRunProvenance | null, seat: string): RunnerRunOutcome uses files, shell, clock, random, screen, network {
+function rerunRunnerFailures(record: pythonTests.TestRunRecord, provenance: pythonTests.TestRunProvenance | null, use: tool.Use): RunnerRunOutcome uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   if (record.failures.length == 0) {
     return { state: "unavailable", reason: `run ${record.id} has no parsed failing nodes (${record.framework})`, remedy: "run the full profile again \u{2014} rerun-failed needs parseable failures (node-test/cargo)" }
   }
+  const from = record.cwd
   const found = discoverRunnerProfiles(from)
   let profile: RunnerProfile | null = null
   for (const p of found.profiles) {
@@ -1053,39 +1349,44 @@ function rerunRunnerFailures(record: pythonTests.TestRunRecord, from: string, pr
     }
   }
   if (profile == null) {
-    return { state: "stale-profile", reason: `no ${record.framework} test profile in the current discovery`, profiles: found.profiles }
+    return { state: "stale-profile", reason: `no ${record.framework} test profile in the current discovery` }
   }
   const runner = profile.runner
-  let patterns: string[] = []
-  for (const name of record.failures) {
-    if (runner == "vitest" || runner == "jest") {
-      let parts: string[] | null = null
-      for (const c of record.cases) {
-        if (parts == null && c.id == name) {
-          parts = c.nameParts
-        }
-      }
-      patterns.push(runnerReporters.jsTestNamePattern(runner, name, parts))
-    } else {
-      patterns.push(runnerReporters.nodeNamePattern(name))
-    }
-  }
-  const joined = patterns.join("|")
   switch (runner) {
-    case "vitest", "jest":
-      return runRunnerProfile(profile.id, profile, { from, argvOverride: [...profile.command, "-t", joined], selectionLabel: "rerun-failed", provenance, seat })
+    case "node-test":
+      return runRunnerProfile(profile.id, profile, { from, argvOverride: [...profile.command, ...nodeSelection(record.failures)], selectionLabel: "rerun-failed", provenance, use })
+    case "vitest", "jest": {
+      let patterns: string[] = []
+      for (const name of record.failures) {
+        let parts: string[] | null = null
+        for (const c of record.cases) {
+          if (parts == null && c.id == name) {
+            parts = c.nameParts
+          }
+        }
+        patterns.push(runnerReporters.jsTestNamePattern(runner, name, parts))
+      }
+      return runRunnerProfile(profile.id, profile, { from, argvOverride: [...profile.command, "-t", patterns.join("|")], selectionLabel: "rerun-failed", provenance, use })
+    }
+    case "dotnet":
+      return runRunnerProfile(profile.id, profile, { from, argvOverride: [...profile.command, "--filter", dotnetTests.failedFilter(record.failures)], selectionLabel: "rerun-failed", provenance, use })
     case "cargo": {
       let names: string[] = []
+      let exact = ["--exact"]
       for (const f of record.failures) {
-        if (!names.includes(f)) {
-          names.push(f)
+        const doc = cargoDocWord(f)
+        const name = doc == "" ? f : doc
+        if (doc != "") {
+          exact = []
+        }
+        if (!names.includes(name)) {
+          names.push(name)
         }
       }
-      return runRunnerProfile(profile.id, profile, { from, argvOverride: [...profile.command, "--", "--exact", ...names], selectionLabel: "rerun-failed", provenance, seat })
+      return runRunnerProfile(profile.id, profile, { from, argvOverride: [...profile.command, "--", ...exact, ...names], selectionLabel: "rerun-failed", provenance, use })
     }
   }
-  const selection = runner == "node-test" ? joined : runner == "go" ? runnerReporters.goRunPattern(record.failures) : record.failures[0]
-  return runRunnerProfile(profile.id, profile, { from, selection, selectionLabel: "rerun-failed", provenance, seat })
+  return runRunnerProfile(profile.id, profile, { from, selection: runnerReporters.goRunPattern(record.failures), selectionLabel: "rerun-failed", provenance, use })
 }
 
 function buildNodeTestDebugShim(nodeId: string, from: string): NodeTestDebugShim uses files, shell, clock, random, screen {
@@ -1127,7 +1428,6 @@ function buildNodeTestDebugShim(nodeId: string, from: string): NodeTestDebugShim
     framework: "node-test",
     program,
     runtimeArgs: [`--test-name-pattern=^${runnerReporters.nodeNamePattern(name)}$`],
-    cwd: root,
-    note: `debug shim for '${name}' (node-test) \u{2014} node runs ${paths.basename(filesPath.style(), program)} directly under js-debug with the anchored name filter; breakpoints bind in the real files`
+    cwd: root
   }
 }

@@ -49,7 +49,7 @@ function resolveFormatOwner(mut w: lspServerManager.World, env: opsTypes.OpEnv, 
     }
     reports.push(prompts.lspFormatClaimantLacks(name, prompts.lspFormatCapabilityName(want)))
   }
-  const extension = lspServerManager.extensionOf(env.absolutePath)
+  const extension = filesPath.extname(env.absolutePath)
   let rows: string[] = []
   for (const line of reports) {
     rows.push(`  ${line}`)

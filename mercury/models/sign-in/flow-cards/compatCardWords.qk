@@ -26,11 +26,6 @@ function moved(state: AddEndpointState, draft: string): AddEndpointMove {
   return { state, draft, next: "", done: "", ok: false, back: false }
 }
 
-function addressHostPort(baseUrl: string): string {
-  const url = webUrl.parse(baseUrl)
-  return url == null ? baseUrl : url.port == "" ? url.hostname : `${url.hostname}:${url.port}`
-}
-
 function takenEndpointNames(): string[] uses files, shell, secrets {
   let taken: string[] = ["default"]
   const configured = compatAccounts.configuredCompatEndpoints() catch {
@@ -120,12 +115,12 @@ function countWords(n: int): string {
 
 function readingResultLine(baseUrl: string, reading: Reading): string {
   if (reading.kind == "listed") {
-    return `${addressHostPort(baseUrl)} listed ${countWords(reading.models.length)}.`
+    return `${webUrl.hostPort(baseUrl)} listed ${countWords(reading.models.length)}.`
   }
   if (reading.kind == "needs-key") {
     return `The server asks for a key (HTTP ${reading.status}). Paste one, or esc back.`
   }
-  return `${addressHostPort(baseUrl)} did not answer (${reading.words}). Check the address, or esc back.`
+  return `${webUrl.hostPort(baseUrl)} did not answer (${reading.words}). Check the address, or esc back.`
 }
 
 function readEndpointModels(baseUrl: string, key: string): Reading uses shell, network {
@@ -153,7 +148,7 @@ function addEndpointPrompt(step: string): string {
 }
 
 function addEndpointHeading(state: AddEndpointState): string {
-  return state.baseUrl != "" && state.step != "address" ? `${loginFamilyRows.ADD_ENDPOINT_TITLE}${itemGap.GAP}${addressHostPort(state.baseUrl)}` : loginFamilyRows.ADD_ENDPOINT_TITLE
+  return state.baseUrl != "" && state.step != "address" ? `${loginFamilyRows.ADD_ENDPOINT_TITLE}${itemGap.GAP}${webUrl.hostPort(state.baseUrl)}` : loginFamilyRows.ADD_ENDPOINT_TITLE
 }
 
 function addEndpointInfoLines(state: AddEndpointState, draft: string): string[] {
@@ -165,7 +160,7 @@ function addEndpointInfoLines(state: AddEndpointState, draft: string): string[] 
     lines.push(`Its models will be compat/${draft.trim() != "" ? draft.trim() : "<name>"}/<model>.`)
   }
   if (state.step == "reading") {
-    lines.push(`Reading the model list from ${addressHostPort(state.baseUrl)}\u{2026}`)
+    lines.push(`Reading the model list from ${webUrl.hostPort(state.baseUrl)}\u{2026}`)
   }
   if (state.found != "" && state.step != "address" && state.step != "reading") {
     lines.push(state.found)
@@ -289,13 +284,19 @@ function hostPrefixLine(host: keyHost.KeyHost, key: string): string {
   return prefix != null && !key.startsWith(prefix) ? `This key does not start with ${prefix}, as ${host.label} keys do; it was stored anyway.` : ""
 }
 
+function keyRefusedBy(endpoint: compatEndpoints.CompatEndpoint): string uses files, shell, clock, random, screen, secrets {
+  const error = compatCatalogue.cachedCompatCatalogue(endpoint)?.error ?? ""
+  const found = regex.find(KEY_REFUSED, error, 0)
+  return found == null ? "" : `${endpoint.label} refused this key (${regex.group(found, error, 0) ?? ""}).`
+}
+
 function hostListLine(host: keyHost.KeyHost): string uses files, shell, clock, random, screen, secrets {
   const endpoint = loginFamilyRows.configuredEndpoints().find(entry => entry.name == host.id)
   if (endpoint == null) {
     const limit = hostLimitLine(host)
     return limit != "" ? limit : `${host.label} is not offered yet.`
   }
-  const where = addressHostPort(endpoint.baseUrl)
+  const where = webUrl.hostPort(endpoint.baseUrl)
   const builtIn = endpoint.builtIn ?? false
   const shownUnder = builtIn ? host.label : endpoint.name
   if (!host.liveList && builtIn) {

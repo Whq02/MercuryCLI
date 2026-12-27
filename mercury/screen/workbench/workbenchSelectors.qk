@@ -1,12 +1,12 @@
 type ExecutionFact = { id: string, kind: string, label: string, state: string, startedAt?: int, updatedAt: int, metadata?: json.Value, outputRef?: string }
 
-type RichTaskFact = { id: string, taskType: string, description?: string, status?: string, agentId?: string, agentType?: string, model?: string, crewmateName?: string }
+type RichTaskFact = { taskType: string, description?: string, agentId?: string, model?: string }
 
 type RunFacts = { objective?: string, lifecycle?: string, phase?: string, nextAction?: string, blocker?: string, changedPaths?: string[], totalChangedPaths?: int, verificationState?: string }
 
-type CrewmateMetaFact = { agentType?: string, worktreePath?: string, model?: string, effortOverride?: string }
+type CrewmateMetaFact = { worktreePath?: string, model?: string, effortOverride?: string }
 
-type ArtifactHeadFact = { id: string, kind: string, title: string, latestVersion: int, status: string, treeDigest?: string, openComments: int, updatedAt: int }
+type ArtifactHeadFact = { id: string, kind: string, title: string, latestVersion: int, status: string, treeDigest?: string, openComments: int }
 
 type GitWorktreeLaneFact = { path: string, branch?: string, head?: string }
 

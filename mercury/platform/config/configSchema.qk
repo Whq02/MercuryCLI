@@ -1,6 +1,6 @@
 type PastedContent = { id: int, type: "text" | "image", content: string, contentHash?: string, mediaType?: string, filename?: string, dimensions?: imageResizer.ImageDimensions, sourcePath?: string, stored?: json.Value }
 
-type HistoryEntry = { display: string, pastedContents: Map<int, PastedContent> }
+type HistoryEntry = { display: string, pastedContents: Map<int, PastedContent>, follows?: string }
 
 type GlobalConfig = {
   numStartups: int,
@@ -10,6 +10,7 @@ type GlobalConfig = {
   lastReleaseNotesSeen?: string,
   fileCheckpointingEnabled: bool,
   hasHomeTrustDialogAccepted?: bool,
+  hasSettledOlderTrust?: bool,
   projects?: Map<string, json.Value>,
   skillUsage?: Map<string, json.Value>,
   theme: string,
@@ -57,7 +58,6 @@ type GlobalConfig = {
   helperModel?: json.Value,
   copyeditEngine?: string,
   copyeditVoice?: string,
-  jev?: json.Value,
   launchEffortUnpins?: json.Value,
   tipsHistory: Map<string, json.Value>,
   hasSeenTasksHint?: bool,

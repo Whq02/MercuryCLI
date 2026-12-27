@@ -99,14 +99,14 @@ function boxNameFits(name: string): bool {
 }
 
 function boxesDirectory(): string uses files, shell {
-  return hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "boxes"))
+  return hostStore.ensureDirectory(filesPath.join(hostStore.hostDirectory(), "boxes"))
 }
 
 function boxPath(name: string): string uses files, shell fails hostStore.HostFailed {
   if (!boxNameFits(name)) {
     fail hostStore.HostFailed { message: `Invalid box name: ${name}` }
   }
-  return hostStore.joined(boxesDirectory(), `${name}.json`)
+  return filesPath.join(boxesDirectory(), `${name}.json`)
 }
 
 function boxRead(text: string): HostBox | null {
@@ -145,7 +145,7 @@ function removeBox(name: string): bool uses files, shell fails hostStore.HostFai
 }
 
 function listBoxes(): HostBox[] uses files, shell {
-  const names = files.list(hostStore.joined(hostStore.hostDirectory(), "boxes")) catch {
+  const names = files.list(filesPath.join(hostStore.hostDirectory(), "boxes")) catch {
     return []
   }
   let boxes: HostBox[] = []
@@ -153,7 +153,7 @@ function listBoxes(): HostBox[] uses files, shell {
     if (!entry.name.endsWith(".json")) {
       continue
     }
-    const text = files.read(hostStore.joined(boxesDirectory(), entry.name)) catch {
+    const text = files.read(filesPath.join(boxesDirectory(), entry.name)) catch {
       continue
     }
     const box = boxRead(text)

@@ -2,7 +2,7 @@ type CloudAsk = { target?: string, cores?: int, memory_gb?: int, max_usd?: float
 
 type Account = { words: string, perCall: bool }
 
-type Member = { launch: cloudSeat.SeatLaunch, name: string, ask: CloudAsk, room: sharedMachine.Room, account: Account, repo: string, commit: string, resumed: bool }
+type Member = { launch: cloudSeat.SeatLaunch, name: string, ask: CloudAsk, room: sharedMachine.Room, account: Account, repo: string, commit: string, rest: string, chat: string, purse: string }
 
 type Launched = { callId: string, done: crew.Launch }
 
@@ -30,10 +30,6 @@ const BOX = "box:"
 
 const PLAN: providerUsage.ActiveUsageShape = "subscription-windows"
 
-function refusal(words: resultText.Pair): tools.Refused {
-  return crewResult.refusal(words)
-}
-
 function accountOf(on: callModelRouter.Opened): Account uses files, shell, screen, clock, random, secrets {
   const family = on.target.family
   if (family == "local" && (compatRefusals.loopbackHost(on.target.host) || hostCluster.privateIp(on.target.host))) {
@@ -49,7 +45,7 @@ function accountOf(on: callModelRouter.Opened): Account uses files, shell, scree
 
 function headOf(repo: string): string uses files, shell fails tools.Refused {
   return computeTransport.checked("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: repo, inputFile: null, outputFile: null }, () => chat.stopped()) catch {
-    fail refusal(crewResultWords.CLOUD_NO_COMMIT)
+    fail crewResult.refusal(crewResultWords.CLOUD_NO_COMMIT)
   }
 }
 
@@ -62,18 +58,18 @@ function branchOf(repo: string): string uses files, shell {
 
 function member(launch: cloudSeat.SeatLaunch): Member uses files, shell, secrets, screen, clock, random fails tools.Refused {
   if (cloudSeat.cloudRunnersMode() == "off") {
-    fail refusal(crewResultWords.CLOUD_OFF)
+    fail crewResult.refusal(crewResultWords.CLOUD_OFF)
   }
   if (launch.captain) {
-    fail refusal(crewResultWords.CLOUD_NO_CAPTAIN)
+    fail crewResult.refusal(crewResultWords.CLOUD_NO_CAPTAIN)
   }
   const ask = json.parse<CloudAsk>(json.stringify(launch.cloud)) catch {
-    fail refusal(grepResultWords.FIELDS)
+    fail crewResult.refusal(grepResultWords.FIELDS)
   }
   const given = launch.name
   const name = given != null ? given.trim() : crew.freeName(launch.description.trim())
   if (name == "") {
-    fail refusal(crewResultWords.CLOUD_NAME)
+    fail crewResult.refusal(crewResultWords.CLOUD_NAME)
   }
   const model = launch.on.selector
   const refused = cloudAgent.modelRefusal(model)
@@ -85,12 +81,12 @@ function member(launch: cloudSeat.SeatLaunch): Member uses files, shell, secrets
     "unpriced"
   }
   if (account.perCall && basis == "unpriced") {
-    fail refusal(resultText.format(crewResultWords.CLOUD_PRICE, [["model", model]]))
+    fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_PRICE, [["model", model]]))
   }
   const repo = computeTransport.checked("git", ["rev-parse", "--show-toplevel"], { cwd: launch.cwd, inputFile: null, outputFile: null }, () => chat.stopped()) catch {
-    fail refusal(crewResultWords.CLOUD_NO_COMMIT)
+    fail crewResult.refusal(crewResultWords.CLOUD_NO_COMMIT)
   }
-  return { launch, name, ask, room: { cores: Math.max(1, ask.cores ?? SEAT_CORES), memoryGb: Math.max(1, ask.memory_gb ?? SEAT_GB) }, account, repo, commit: headOf(repo), resumed: false }
+  return { launch, name, ask, room: { cores: Math.max(1, ask.cores ?? SEAT_CORES), memoryGb: Math.max(1, ask.memory_gb ?? SEAT_GB) }, account, repo, commit: headOf(repo), rest: "", chat: "", purse: "" }
 }
 
 function kinds(members: Member[]): groupAsk.AgentKind[] {
@@ -150,7 +146,7 @@ function counts(members: int): int[] {
 function placement(vendor: hostVendors.HostVendorId, members: Member[]): Placement | null uses files, shell, clock, network, secrets fails tools.Refused | computeTransport.ComputeFailed {
   for (const count of counts(members.length)) {
     if (chat.stopped()) {
-      fail refusal(crewResultWords.CLOUD_STOP)
+      fail crewResult.refusal(crewResultWords.CLOUD_STOP)
     }
     const shares = shared(members, count)
     const need = largest(shares)
@@ -168,7 +164,7 @@ function vendorsFor(target: string): hostVendors.HostVendorId[] fails tools.Refu
   }
   const named = machineOffers.MACHINE_VENDORS.find(each => each == target)
   if (named == null) {
-    fail refusal(resultText.format(crewResultWords.CLOUD_WHERE, [["target", target], ["list", machineOffers.MACHINE_VENDORS.join(", ")]]))
+    fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_WHERE, [["target", target], ["list", machineOffers.MACHINE_VENDORS.join(", ")]]))
   }
   return [named]
 }
@@ -191,18 +187,18 @@ function auto(target: string, members: Member[], limits: Limits): Limits uses fi
     fail missing("cloudRunners.seat.targets")
   }
   if (!targets.some(each => each != null && each.kind == "string" && each.string == target)) {
-    fail refusal(resultText.format(crewResultWords.CLOUD_TARGET, [["target", target]]))
+    fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_TARGET, [["target", target]]))
   }
   const seatUsd = hostHttp.num(seat, "modelBudgetUsd") ?? fail missing("cloudRunners.seat.modelBudgetUsd")
-  const calls = hostHttp.whole(seat, "maxCalls") ?? fail missing("cloudRunners.seat.maxCalls")
-  const seconds = hostHttp.whole(seat, "maxSeconds") ?? fail missing("cloudRunners.seat.maxSeconds")
+  const calls = wirecore.intOrNull(seat, "maxCalls") ?? fail missing("cloudRunners.seat.maxCalls")
+  const seconds = wirecore.intOrNull(seat, "maxSeconds") ?? fail missing("cloudRunners.seat.maxSeconds")
   const machineUsd = target.startsWith(BOX) ? 0.0 : hostHttp.num(seat, "capUsd") ?? fail missing("cloudRunners.seat.capUsd")
   const billed = members.filter(each => each.account.perCall).length
   return { ...limits, machineUsd: Math.min(limits.machineUsd, machineUsd), modelUsd: Math.min(limits.modelUsd, seatUsd * billed), maxMs: Math.min(limits.maxMs, seconds * 1000), maxCalls: calls }
 }
 
 function missing(name: string): tools.Refused {
-  return refusal(resultText.format(crewResultWords.CLOUD_MISSING, [["name", name]]))
+  return crewResult.refusal(resultText.format(crewResultWords.CLOUD_MISSING, [["name", name]]))
 }
 
 function limitsOf(members: Member[]): Limits {
@@ -265,7 +261,7 @@ function rentedPlan(target: string, members: Member[], agents: groupAsk.AgentKin
     ready = keyed(vendors)
   }
   if (ready.length == 0) {
-    fail refusal(crewResultWords.CLOUD_NO_KEY)
+    fail crewResult.refusal(crewResultWords.CLOUD_NO_KEY)
   }
   return busyWhile(agents, typed, () => {
     let best: Placement | null = null
@@ -286,7 +282,7 @@ function rentedPlan(target: string, members: Member[], agents: groupAsk.AgentKin
     if (why != "") {
       fail tools.Refused { why }
     }
-    fail refusal(crewResultWords.CLOUD_NO_MACHINE)
+    fail crewResult.refusal(crewResultWords.CLOUD_NO_MACHINE)
   })
 }
 
@@ -301,7 +297,7 @@ function hourly(found: Placement): float {
 
 function runOf(member: Member, machine: string, group: string, target: string, limits: Limits): cloudSeat.SeatRun {
   const launch = member.launch
-  return { agentId: launch.agentId, callId: launch.callId, name: member.name, team: launch.team, description: launch.description, prompt: launch.prompt, on: launch.on, wanted: launch.wanted, allowed: launch.allowed, background: launch.background, resumed: member.resumed, machine, group, target, repo: member.repo, commit: member.commit, room: member.room, modelUsd: member.account.perCall ? limits.modelUsd : null, maxCalls: limits.maxCalls }
+  return { agentId: launch.agentId, callId: launch.callId, name: member.name, team: launch.team, description: launch.description, prompt: launch.prompt, on: launch.on, wanted: launch.wanted, allowed: launch.allowed, background: launch.background, resumed: member.purse != "", machine, group, target, repo: member.repo, commit: member.commit, rest: member.rest, chat: member.chat, room: member.room, modelUsd: member.account.perCall ? limits.modelUsd : null, maxCalls: limits.maxCalls }
 }
 
 function rooms(share: Member[]): Map<string, sharedMachine.Room> {
@@ -353,7 +349,7 @@ function onRented(target: string, members: Member[], agents: groupAsk.AgentKind[
   const needed = Math.min(limits.machineUsd, (rate * limits.maxMs / HOUR_MS + networkUsd) * count)
   const eachUsd = (needed < limits.machineUsd ? Math.min(limits.machineUsd, Math.ceil(needed + limits.modelUsd) - limits.modelUsd) : needed) / count
   if (eachUsd <= networkUsd) {
-    fail refusal(crewResultWords.CLOUD_NO_BUDGET)
+    fail crewResult.refusal(crewResultWords.CLOUD_NO_BUDGET)
   }
   if (mode == "ask") {
     asked(groupAsk.card({ agents, vendor: found.vendor, machine: { count, cores: found.offers[0].cores * count, memoryGb: found.offers[0].memoryGb * count, perHourUsd: rate * count }, joins: false, mostUsd: eachUsd * count + limits.modelUsd }))
@@ -375,18 +371,19 @@ function onRented(target: string, members: Member[], agents: groupAsk.AgentKind[
 
 function onRunning(machine: sharedMachine.Machine, members: Member[], agents: groupAsk.AgentKind[], mode: string, limits: Limits): Launched[] uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const vendor = machine.ask.vendor
-  const back = members.every(each => each.resumed)
+  const back = members.every(each => each.purse != "")
   if (mode == "ask" && !back) {
     asked(groupAsk.card({ agents, vendor: vendor == "box" ? null : vendor, box: machine.ask.box, machine: vendor == "box" ? null : { count: 1, cores: 0, memoryGb: 0, perHourUsd: machine.ask.rateUsd }, joins: true, mostUsd: limits.modelUsd > 0.0 ? limits.modelUsd : null }))
   }
   if (sharedMachine.isOver(machine.id)) {
-    fail refusal(crewResultWords.CLOUD_NO_MACHINE)
+    fail crewResult.refusal(crewResultWords.CLOUD_NO_MACHINE)
   }
   for (const each of members) {
     sharedMachine.joined(machine.id, each.launch.agentId, each.room)
   }
-  const group = back ? machine.ask.group : uuid.randomUUID()
-  const own = back ? { ...limits, modelUsd: machine.ask.modelUsd } : limits
+  const purse = members[0].purse
+  const group = !back ? uuid.randomUUID() : machine.purses.has(purse) ? purse : machine.ask.group
+  const own = back ? { ...limits, modelUsd: machine.purses.get(group) ?? machine.ask.modelUsd } : limits
   sharedMachine.pursed(machine.id, group, own.modelUsd)
   return begun(members, machine.id, group, machine.ask.label, own)
 }
@@ -420,7 +417,7 @@ function launchAll(launches: cloudSeat.SeatLaunch[]): Launched[] uses files, she
   let out: Launched[] = []
   let groups: Map<string, Member[]> = new Map()
   boardSeam.opened()
-  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
+  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.accountEmail())
   for (const launch of launches) {
     try {
       boardStore.reserve(launch.agentId, launch.name ?? launch.agentId, launch.team ?? "", false, boardStore.LEAD, crew.liveAgents())
@@ -447,15 +444,16 @@ function resumeCloudCrewmate(record: cloudSeat.CloudSeatRecord, message: string,
   const on = callModelRouter.open(record.model, "") catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: callModelRouter.words(e) }
   }
-  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
+  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.accountEmail())
   const launch: cloudSeat.SeatLaunch = { agentId: record.agentId, callId, name: record.name, description: record.description, team: record.team, captain: false, background: true, prompt: message, on, wanted: "", allowed, cwd: record.repo, cloud: null }
-  const each: Member = { launch, name: record.name, ask: { target: record.target }, room: record.room, account: accountOf(on), repo: record.repo, commit: record.lastHead ?? headOf(record.repo), resumed: true }
+  const back = cloudSeat.broughtBack(record)
+  const each: Member = { launch, name: record.name, ask: { target: record.target }, room: record.room, account: accountOf(on), repo: record.repo, commit: back.lastHead ?? headOf(record.repo), rest: back.lastRest ?? "", chat: back.lastChat ?? "", purse: record.group }
   group([each])
   return crew.outputFile(record.name)
 }
 
 function interruptCloudCrewmate(agentId: string, message: string, callId: string, allowed: bool): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   cloudSeat.stopAndWait(agentId)
-  const record = cloudSeat.cloudSeatRecordOf(agentId) ?? fail refusal(crewResultWords.CLOUD_RECORD)
+  const record = cloudSeat.cloudSeatRecordOf(agentId) ?? fail crewResult.refusal(crewResultWords.CLOUD_RECORD)
   return resumeCloudCrewmate(record, message, callId, allowed)
 }

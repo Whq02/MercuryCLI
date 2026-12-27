@@ -1,3 +1,5 @@
+const LINKS_NAMED = 3
+
 function asBool(name: string, model?: bool): string { return resultText.render(grepResultWords.AS_BOOL, [["name", name]], model) }
 
 function asWhole(name: string, model?: bool): string { return resultText.render(grepResultWords.AS_WHOLE, [["name", name]], model) }
@@ -25,6 +27,10 @@ function envWithheld(named: string[], model?: bool): string { return resultText.
 
 function filesNotRead(count: int, path: string, model?: bool): string { return resultText.render(grepResultWords.FILES_NOT_READ, [["count", `${count}`], ["unit", prompts.plural(count, "file or folder", "files or folders")], ["path", path]], model) }
 
+function refusedRead(path: string, code: string, from: int): string { return resultText.render(from > 0 ? grepResultWords.REFUSED_REST : grepResultWords.REFUSED_READ, [["path", path], ["at", `${from}`], ["code", code], ["reason", readCall.denialReason(code)]]) }
+
+function wideRest(path: string, most: int): string { return resultText.render(grepResultWords.WIDE_REST, [["path", path], ["at", `${most}`], ["mib", `${most / 1048576}`]]) }
+
 function incompleteSearch(reason: string, model?: bool): string { return resultText.render(grepResultWords.INCOMPLETE_SEARCH, [["reason", reason]], model) }
 
 function matchedWithPcre2(construct: string, model?: bool): string { return resultText.render(grepResultWords.MATCHED_WITH_PCRE2, [["construct", construct]], model) }
@@ -45,9 +51,40 @@ function searchTimedOutPartial(seconds: int, kept: int, model?: bool): string { 
 
 function searchInterruptedPartial(kept: int, model?: bool): string { return resultText.render(grepResultWords.SEARCH_INTERRUPTED_PARTIAL, [["kept", `${kept}`]], model) }
 
+function searchSpent(steps: int, kept: int, model?: bool): string { return resultText.render(grepResultWords.SEARCH_SPENT, [["steps", numerals.grouped(steps)], ["kept", `${kept}`]], model) }
+
 function searchOverflowed(megabytes: int, kept: int, model?: bool): string { return resultText.render(grepResultWords.SEARCH_OVERFLOWED, [["megabytes", `${megabytes}`], ["kept", `${kept}`]], model) }
 
-function ignoredPathsLine(ignored: int, model?: bool): string { return resultText.render(globResultWords.IGNORED_PATHS_LINE, [["count", prompts.grouped(ignored)], ["unit", prompts.plural(ignored, "path", "paths")]], model) }
+function ignoredPathsLine(ignored: int, model?: bool): string { return resultText.render(globResultWords.IGNORED_PATHS_LINE, [["count", numerals.grouped(ignored)], ["unit", prompts.plural(ignored, "path", "paths")]], model) }
+
+function some(names: string[], count: int): string { return names.join(", ") + (count > names.length ? ", …" : "") }
+
+function leftIgnored(files: int, folders: int, names: string[], model?: bool): string {
+  let counts: string[] = []
+  if (files > 0) counts.push(`${numerals.grouped(files)} ${prompts.plural(files, "file", "files")}`)
+  if (folders > 0) counts.push(`${numerals.grouped(folders)} ${prompts.plural(folders, "folder", "folders")}`)
+  return resultText.render(grepResultWords.LEFT_IGNORED, [["count", counts.join(" and ")], ["names", some(names, files + folders)]], model)
+}
+
+function leftNul(count: int, names: string[], model?: bool): string { return resultText.render(grepResultWords.LEFT_NUL, [["count", numerals.grouped(count)], ["unit", prompts.plural(count, "file", "files")], ["names", some(names, count)]], model) }
+
+function leftLinks(count: int, names: string[], model?: bool): string { return resultText.render(grepResultWords.LEFT_LINKS, [["count", numerals.grouped(count)], ["unit", prompts.plural(count, "link", "links")], ["names", some(names, count)]], model) }
+
+function leftInner(count: int, names: string[], model?: bool): string { return resultText.render(grepResultWords.LEFT_INNER, [["count", numerals.grouped(count)], ["unit", prompts.plural(count, "link", "links")], ["names", some(names, count)]], model) }
+
+function leftSame(count: int, names: string[], model?: bool): string { return resultText.render(grepResultWords.LEFT_SAME, [["count", numerals.grouped(count)], ["unit", prompts.plural(count, "link", "links")], ["names", some(names, count)]], model) }
+
+function notSearched(parts: string[], model?: bool): string { return resultText.render(grepResultWords.NOT_SEARCHED, [["parts", parts.join("; ")]], model) }
+
+function notListed(parts: string[], model?: bool): string { return resultText.render(globResultWords.NOT_LISTED, [["parts", parts.join("; ")]], model) }
+
+function cutAtNul(count: int, names: string[], model?: bool): string { return resultText.render(grepResultWords.CUT_AT_NUL, [["count", numerals.grouped(count)], ["unit", prompts.plural(count, "file", "files")], ["names", some(names, count)]], model) }
+
+function cutAt(path: string, at: int, model?: bool): string { return resultText.render(grepResultWords.CUT_AT, [["path", path], ["at", `${at}`]], model) }
+
+function linksShown(names: string[], model?: bool): string { return resultText.render(grepResultWords.LINKS_SHOWN, [["names", some(names.slice(0, LINKS_NAMED), names.length)]], model) }
+
+function linkTo(path: string, to: string, model?: bool): string { return resultText.render(grepResultWords.LINK_TO, [["path", path], ["to", to]], model) }
 
 function directoryDoesNotExist(path: string, cwd: string, suggestion: string, model?: bool): string { return resultText.render(globResultWords.DIRECTORY_DOES_NOT_EXIST, [["path", path], ["cwd", cwd]], model) + (suggestion == "" ? "" : resultText.render(grepResultWords.SUGGESTION, [["suggestion", suggestion]], model)) }
 

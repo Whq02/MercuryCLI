@@ -24,7 +24,6 @@ const LIVE_UNKNOWN_ROW_WORDS = `live${itemGap.GAP}unknown to mercury`
 const GPT_CONNECT_OPTION_VALUE = "__hermes_gpt_connect__"
 const ANTHROPIC_CONNECT_OPTION_VALUE = "__mercury_anthropic_connect__"
 const KEY_CONNECT_PREFIX = "__mercury_connect__:"
-const KEY_LANES = ["zai", "moonshot", "deepseek", "xai", "meta", "compat", "mistral", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 
 const SECTION_ORDER = [
   "Mercury \u{2014} OpenAI models",
@@ -77,7 +76,7 @@ type KeyLaneEmpty = { label: string, description: string, descriptionForModel?: 
 
 type KeyLane = { group: string, providerName: string, provider: string, connectHint: string, connectLabel?: string, engineWords?: string, empty?: KeyLaneEmpty }
 
-type KeyLaneListState = { kind: "live" | "pin" | "unread", count: int, reading: bool, error?: string }
+type KeyLaneListState = { kind: "live" | "pin" | "unread", reading: bool, error?: string }
 
 type KeyLaneRead = { pins: KeyLanePin[], state?: KeyLaneListState }
 
@@ -434,14 +433,15 @@ function getQualifiedGptOptions(): ModelOption[] {
     listed.push(id)
     const label = gptPins.gptDisplayName(id) ?? candidate.displayName
     out.push({
-      value: id,
+      value: routeLaw.declaredRouteOf(id) == "openai" ? id : `openai/${id}`,
       label,
-      description: candidate.unparsed ? LIVE_UNKNOWN_ROW_WORDS : "",
-      descriptionForModel: candidate.unparsed
+      description: candidate.unparsed && candidate.pin == null ? LIVE_UNKNOWN_ROW_WORDS : "",
+      descriptionForModel: candidate.unparsed && candidate.pin == null
         ? `${label} (${id}) \u{2014} listed live by the connected ${source} but unknown to Mercury's catalogue (no GPT grammar or pin names it); offered under its raw id on the native OpenAI Responses engine, where the provider's own answer decides.`
         : `${label} (${id}) \u{2014} a GPT primary agent from the live catalogue on the native OpenAI Responses engine, billed to the connected ${source}.`,
       group: OPENAI_MODEL_GROUP,
-      liveUnknown: candidate.unparsed ? true : null
+      statedContextWindow: candidate.live.contextWindow ?? candidate.pin?.contextWindow,
+      liveUnknown: candidate.pin == null ? true : null
     })
   }
   for (const pin of gptPins.GPT_DISPLAY_PINS) {
@@ -549,9 +549,9 @@ function pinOf(row: compatRoadCatalogue.Row, unknown: bool): KeyLanePin {
 
 function listStateOf(source: compatRoadCatalogue.Source, failed: string | null): KeyLaneListState {
   if (source.kind == "live") {
-    return { kind: "live", count: source.count, reading: false }
+    return { kind: "live", reading: false }
   }
-  return { kind: "unread", count: 0, reading: failed == null, error: failed }
+  return { kind: "unread", reading: failed == null, error: failed }
 }
 
 function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead {
@@ -568,12 +568,12 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead {
     case "qwen":
       const qwen = qwenCatalogue.held()
       const qwenError = qwen?.lastError
-      return { pins: qwenCatalogue.qwenCatalogueRows(credentialed), state: qwen != null && qwen.fetchedAtMs > 0 && !(qwen.needsBinding ?? false) ? { kind: "live", count: qwen.models.length, reading: false } : { kind: "unread", count: 0, reading: qwenError == null, error: qwenError } }
+      return { pins: qwenCatalogue.qwenCatalogueRows(credentialed), state: qwen != null && qwen.fetchedAtMs > 0 && !(qwen.needsBinding ?? false) ? { kind: "live", reading: false } : { kind: "unread", reading: qwenError == null, error: qwenError } }
     case "devin":
       const devin = devinCatalogue.devinCatalogueRows()
       const devinError = devinCatalogue.getCachedDevinCatalogue()?.lastError
-      return { pins: devin.rows, state: devin.source.kind == "live" ? { kind: "live", count: devin.source.count ?? 0, reading: false } : { kind: "unread", count: 0, reading: devinError == null, error: devinError } }
-    case "bedrock": return { pins: bedrockCatalogue.bedrockCatalogueRows(), state: { kind: "pin", count: 0, reading: false } }
+      return { pins: devin.rows, state: devin.source.kind == "live" ? { kind: "live", reading: false } : { kind: "unread", reading: devinError == null, error: devinError } }
+    case "bedrock": return { pins: bedrockCatalogue.bedrockCatalogueRows(), state: { kind: "pin", reading: false } }
   }
   return { pins: [] }
 }
@@ -635,18 +635,15 @@ function keyLaneProviderRows(): ModelOption[] {
   let out: ModelOption[] = []
   for (const lane of keyLanes()) {
     const credentialed = accountSlots.credentialed(lane.provider)
-    try {
-      const read = keyLaneRead(lane.provider, credentialed)
-      const state = read.state
-      const empty = lane.empty
-      if (empty != null && credentialed && read.pins.length == 0 && state != null && state.kind == "live") {
-        out.push({ value: keyConnectValue(lane.provider), label: empty.label, description: empty.description, descriptionForModel: empty.descriptionForModel, group: lane.group })
-        continue
-      }
-      for (const row of keyLaneGroupRows(lane, credentialed, read.pins, state)) {
-        out.push(row)
-      }
-    } catch {
+    const read = keyLaneRead(lane.provider, credentialed)
+    const state = read.state
+    const empty = lane.empty
+    if (empty != null && credentialed && read.pins.length == 0 && state != null && state.kind == "live") {
+      out.push({ value: keyConnectValue(lane.provider), label: empty.label, description: empty.description, descriptionForModel: empty.descriptionForModel, group: lane.group })
+      continue
+    }
+    for (const row of keyLaneGroupRows(lane, credentialed, read.pins, state)) {
+      out.push(row)
     }
   }
   for (const row of compatRows()) {
@@ -809,25 +806,12 @@ function getModelOptions(): ModelOption[] {
   return ordered
 }
 
-function slug(text: string, longest: int): bool {
-  if (text.length == 0 || text.length > longest) {
-    return false
-  }
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45)) {
-      return false
-    }
-  }
-  return true
-}
-
 function wrapped(value: string, tail: string): string | null {
   if (!value.startsWith("__mercury_") || !value.endsWith(tail)) {
     return null
   }
   const name = value.slice(10, value.length - tail.length)
-  return slug(name, name.length) ? name : null
+  return strings.slug(name, name.length) ? name : null
 }
 
 function isSentinelValue(v: string): bool {
@@ -839,10 +823,10 @@ function parseKeyConnectValue(value: string): string | null {
     return null
   }
   const provider = value.slice(KEY_CONNECT_PREFIX.length)
-  if (provider.startsWith("compat/") && slug(provider.slice(7), 32)) {
+  if (provider.startsWith("compat/") && strings.slug(provider.slice(7), 32)) {
     return provider
   }
-  return KEY_LANES.includes(provider) ? provider : null
+  return provider == "compat" || computedDefault.KEY_LANES.includes(provider) ? provider : null
 }
 
 function signInFamilyOfRow(value: string): string | null {

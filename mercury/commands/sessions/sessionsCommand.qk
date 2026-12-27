@@ -17,7 +17,7 @@ function flipping(here: string): int uses files, shell, screen, clock {
   }
   const root = processState.getProjectRoot()
   const now = clock.now()
-  const ring = transcriptEntries.sortSessionListings(listedSessions.listedSessionsOf(all, here)).filter(log => sessionFilter.isProjectSession(log, root, now) && !clearedSessions.isSessionCleared(sessionListings.sessionIdOfListing(log) ?? ""))
+  const ring = transcriptEntries.sortSessionListings(listedSessions.listedSessionsOf(all, here)).filter(log => sessionFilter.isProjectSession(log, root, now) && !clearedSessions.isListingCleared(log))
   if (ring.length > 0) {
     chat.orderDue(`${ORDER}${FLIP_TO}${ring[0].fullPath}`)
     return 0
@@ -29,9 +29,10 @@ function flipping(here: string): int uses files, shell, screen, clock {
 
 function byArgument(argument: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   const now = clock.now()
-  const logs = sessionListings.listRepoSessionsProgressive(worktreePaths.getWorktreePaths(processState.getOriginalCwd()), now).logs
-  const active = transcriptsPaths.activeProjectDir()
-  const uuid = sessionStoragePortable.validateUuid(argument) ?? sessionIdentifier.resolveSessionIdPrefix(argument, active == null ? [] : [active])
+  const folders = worktreePaths.getWorktreePaths(filesCwd.getOriginalCwd())
+  const logs = sessionListings.listRepoSessionsProgressive(folders, now).logs
+  const stores = [transcriptsPaths.activeProjectDir(), ...folders.map(folder => sessionStoragePortable.getProjectDir(folder))].flatMap(dir => dir == null ? [] : [dir])
+  const uuid = sessionStoragePortable.validateUuid(argument) ?? sessionIdentifier.resolveSessionIdPrefix(argument, stores)
   if (uuid != null) {
     const matches = transcriptEntries.sortSessionListings(logs.filter(log => sessionListings.sessionIdOfListing(log) == uuid))
     const record = matches.length > 0 ? matches[0].fullPath : sessionListings.findSessionRecord(uuid)

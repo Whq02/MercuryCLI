@@ -68,7 +68,3 @@ function foldRefusedForHistoryText(providerWords: string, nonInteractive: bool):
 function foldPausedForHistoryText(providerWords: string, nonInteractive: bool): string {
   return `${foldRefusedForHistoryText(providerWords, nonInteractive)} Automatic compaction is paused for the rest of this run.`
 }
-
-function foldWindowRefusalText(window: int, sourceWords: string, estTokens: int, remedy: string): string {
-  return `${FOLD_WINDOW_REFUSAL_KEY} (${overflowSignal.fmt(window)} tokens, ${sourceWords}): its own request (\u{2248}${(estTokens + 500) / 1000}k tokens) does not fit and the server would silently truncate it. ${remedy}.`
-}

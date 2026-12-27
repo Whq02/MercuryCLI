@@ -54,44 +54,37 @@ function sanitizePathComponent(input: string): string {
 }
 
 function getTasksDir(taskListId: string): string uses files, shell {
-  return paths.join(gitRoot.style(), paths.join(gitRoot.style(), settings.home() ?? ".", "tasks"), sanitizePathComponent(taskListId))
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), settings.home() ?? ".", "tasks"), sanitizePathComponent(taskListId))
 }
 
 function getTaskPath(taskListId: string, taskId: string): string uses files, shell {
-  return paths.join(gitRoot.style(), getTasksDir(taskListId), `${sanitizePathComponent(taskId)}.json`)
+  return paths.join(filesPath.style(), getTasksDir(taskListId), `${sanitizePathComponent(taskId)}.json`)
 }
 
 function ensureTasksDir(taskListId: string) uses files, shell fails TaskStoreFault {
   const dir = getTasksDir(taskListId)
-  const tasksRoot = paths.dirname(gitRoot.style(), dir)
-  for (const folder of [paths.dirname(gitRoot.style(), tasksRoot), tasksRoot, dir]) {
+  const tasksRoot = paths.dirname(filesPath.style(), dir)
+  for (const folder of [paths.dirname(filesPath.style(), tasksRoot), tasksRoot, dir]) {
     try {
       files.mkdir(folder)
     } catch (e: NotFound | Denied) {
-      if (!isFolder(folder)) {
+      if (!folders.folder(folder)) {
         fail TaskStoreFault { message: `ENOENT: no such file or directory, mkdir '${e.path}'` }
       }
     }
   }
 }
 
-function isFolder(path: string): bool uses files {
-  const stat = files.stat(path) catch {
-    return false
-  }
-  return stat.kind == "folder"
-}
-
 function highWatermarkPath(taskListId: string): string uses files, shell {
-  return paths.join(gitRoot.style(), getTasksDir(taskListId), ".highwatermark")
+  return paths.join(filesPath.style(), getTasksDir(taskListId), ".highwatermark")
 }
 
 function epochPath(taskListId: string): string uses files, shell {
-  return paths.join(gitRoot.style(), getTasksDir(taskListId), ".epoch")
+  return paths.join(filesPath.style(), getTasksDir(taskListId), ".epoch")
 }
 
 function listLockPath(taskListId: string): string uses files, shell {
-  return paths.join(gitRoot.style(), getTasksDir(taskListId), ".lock")
+  return paths.join(filesPath.style(), getTasksDir(taskListId), ".lock")
 }
 
 function taskLockPath(taskListId: string, taskId: string): string uses files, shell {
@@ -153,32 +146,17 @@ function listTaskIdsOnDisk(taskListId: string): string[] uses files, shell {
   return ids.sorted(byCreationOrder)
 }
 
-function numericId(id: string): int | null {
-  if (id == "") {
-    return null
-  }
-  let value = 0
-  for (let i = 0; i < id.length; i += 1) {
-    const c = id.charCodeAt(i)
-    if (c < 48 || c > 57) {
-      return null
-    }
-    value = value * 10 + (c - 48)
-  }
-  return value
-}
-
 function leadingNumber(id: string): int | null {
   let end = 0
   while (end < id.length && id.charCodeAt(end) >= 48 && id.charCodeAt(end) <= 57) {
     end += 1
   }
-  return end == 0 ? null : numericId(id.slice(0, end))
+  return end == 0 ? null : numerals.whole(id.slice(0, end))
 }
 
 function byCreationOrder(a: string, b: string): int {
-  const na = numericId(a)
-  const nb = numericId(b)
+  const na = numerals.whole(a)
+  const nb = numerals.whole(b)
   if (na != null && nb != null && na != nb) {
     return na - nb
   }
@@ -223,7 +201,7 @@ function sweepDeadEpochTasks(taskListId: string): int uses files, shell fails Ta
     if (!isTaskBodyName(entry.name)) {
       continue
     }
-    const path = paths.join(gitRoot.style(), getTasksDir(taskListId), entry.name)
+    const path = paths.join(filesPath.style(), getTasksDir(taskListId), entry.name)
     const raw = files.read(path) catch {
       continue
     }
@@ -246,10 +224,6 @@ function sweepDeadEpochTasks(taskListId: string): int uses files, shell fails Ta
   return removed
 }
 
-function wordList(values: string[]): json.Value {
-  return { kind: "list", list: values.map(jsonvalue.text) }
-}
-
 function stringsOf(value: json.Value | null): string[] | null {
   if (value == null || value.kind != "list") {
     return null
@@ -262,11 +236,6 @@ function stringsOf(value: json.Value | null): string[] | null {
     out.push(item.string)
   }
   return out
-}
-
-function optionalWords(fields: Map<string, json.Value>, key: string): string | null {
-  const value = fields.get(key)
-  return value != null && value.kind == "string" ? value.string : null
 }
 
 function taskOf(parsed: json.Value): Task | null {
@@ -301,11 +270,11 @@ function taskOf(parsed: json.Value): Task | null {
     return null
   }
   let task: Task = { id: id.string, subject: subject.string, description: description.string, status: status.string == "in_progress" ? "in_progress" : status.string == "completed" ? "completed" : "pending", blocks, blockedBy }
-  const activeForm = optionalWords(fields, "activeForm")
+  const activeForm = jsonvalue.textOf(fields.get("activeForm"))
   if (activeForm != null) {
     task.activeForm = activeForm
   }
-  const owner = optionalWords(fields, "owner")
+  const owner = jsonvalue.textOf(fields.get("owner"))
   if (owner != null) {
     task.owner = owner
   }
@@ -332,8 +301,8 @@ function storedFields(task: Task): Map<string, json.Value> {
     fields.set("owner", jsonvalue.text(owner))
   }
   fields.set("status", jsonvalue.text(task.status))
-  fields.set("blocks", wordList(task.blocks))
-  fields.set("blockedBy", wordList(task.blockedBy))
+  fields.set("blocks", jsonvalue.texts(task.blocks))
+  fields.set("blockedBy", jsonvalue.texts(task.blockedBy))
   const metadata = task.metadata
   if (metadata != null) {
     fields.set("metadata", { kind: "map", map: metadata })
@@ -462,8 +431,8 @@ function deleteTask(taskListId: string, taskId: string): bool uses files, shell,
       continue
     }
     let updates: Map<string, json.Value> = new Map()
-    updates.set("blocks", wordList(blocks))
-    updates.set("blockedBy", wordList(blockedBy))
+    updates.set("blocks", jsonvalue.texts(blocks))
+    updates.set("blockedBy", jsonvalue.texts(blockedBy))
     updateTask(taskListId, task.id, updates)
   }
   notifyTasksUpdated()
@@ -478,12 +447,12 @@ function blockTask(taskListId: string, fromTaskId: string, toTaskId: string): bo
   }
   if (!fromTask.blocks.includes(toTaskId)) {
     let updates: Map<string, json.Value> = new Map()
-    updates.set("blocks", wordList([...fromTask.blocks, toTaskId]))
+    updates.set("blocks", jsonvalue.texts([...fromTask.blocks, toTaskId]))
     updateTask(taskListId, fromTaskId, updates)
   }
   if (!toTask.blockedBy.includes(fromTaskId)) {
     let updates: Map<string, json.Value> = new Map()
-    updates.set("blockedBy", wordList([...toTask.blockedBy, fromTaskId]))
+    updates.set("blockedBy", jsonvalue.texts([...toTask.blockedBy, fromTaskId]))
     updateTask(taskListId, toTaskId, updates)
   }
   return true

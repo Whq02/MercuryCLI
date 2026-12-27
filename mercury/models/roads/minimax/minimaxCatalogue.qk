@@ -1,6 +1,6 @@
 const MINIMAX_AUTH_CODES = [1004, 2049]
 
-type MinimaxModelFacts = { contextWindow?: int, outputMax?: int, thinking?: minimaxPins.MinimaxThinkingDial, images?: bool, tools?: bool, efforts: string[] }
+type MinimaxModelFacts = { thinking?: minimaxPins.MinimaxThinkingDial, images?: bool, tools?: bool, efforts: string[] }
 
 function decodeMinimaxModel(raw: json.Value): compatRoadCatalogue.Live | null {
   const id = wirecore.text(raw, "id")
@@ -37,7 +37,7 @@ function minimaxRank(model: compatRoadCatalogue.Live): int {
 
 function minimaxRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = minimaxPins.minimaxDisplayPin(model.id)
-  return { id: model.id, displayName: minimaxPins.minimaxDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
+  return { id: minimaxPins.selector(model.id), displayName: minimaxPins.minimaxDisplayName(model.id), observedAt: pin?.observedAt ?? instants.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }
 }
 
 function minimaxPin(id: string): compatRoadCatalogue.Pin | null {
@@ -46,7 +46,7 @@ function minimaxPin(id: string): compatRoadCatalogue.Pin | null {
 }
 
 function minimaxLookupId(model: string): string {
-  return builtInModelTable.stripContextAnnotations(model.trim())
+  return builtInModelTable.stripContextAnnotations(routeLaw.qualifiedWireId(model))
 }
 
 function minimaxWireId(model: string): string {
@@ -57,9 +57,10 @@ function minimaxWireId(model: string): string {
 function minimaxModelFacts(id: string): MinimaxModelFacts {
   const pin = minimaxPins.minimaxDisplayPin(id)
   if (pin == null) {
-    return { efforts: [] }
+    const newest = minimaxPins.MINIMAX_DISPLAY_PINS[0]
+    return { thinking: newest.thinking, efforts: newest.efforts }
   }
-  return { contextWindow: pin.contextWindow, outputMax: pin.outputMax, images: pin.images, tools: pin.tools, thinking: pin.thinking, efforts: pin.efforts }
+  return { images: pin.images, tools: pin.tools, thinking: pin.thinking, efforts: pin.efforts }
 }
 
 function minimaxEfforts(id: string): string[] {

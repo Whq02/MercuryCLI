@@ -1,6 +1,6 @@
-type FlagKind = "default-on" | "opt-in" | "value" | "mixed"
+type FlagKind = "default-on" | "opt-in" | "value"
 
-type FlagSpec = { env: string, kind: FlagKind, summary: string, off: string, selfStamped?: bool }
+type FlagSpec = { env: flagNames.Flag, kind: FlagKind, summary: string, off: string, selfStamped?: bool }
 
 function held(env: string): string | null uses shell {
   return shell.env(env)
@@ -57,4 +57,8 @@ function flagPair(name: flagNames.Flag, value: string): Map<string, string> {
     out.set(spelling, value)
   }
   return out
+}
+
+function flagText(env: flagNames.Flag): string uses shell {
+  return (flagEnv(env) ?? "").trim()
 }

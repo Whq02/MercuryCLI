@@ -62,17 +62,6 @@ function reserved(name: string): bool {
   return false
 }
 
-function boundBytes(text: string, most: int): string {
-  let out = ""
-  for (const piece of text) {
-    if (out.length + piece.length > most) {
-      return out
-    }
-    out += piece
-  }
-  return out
-}
-
 function trimEnd(text: string, chars: string): string {
   let end = text.length
   while (end > 0 && chars.includes(text[end - 1])) {
@@ -103,9 +92,9 @@ function safeName(name: string): string {
   }
   const dot = clean.lastIndexOf(".")
   const ext = dot > 0 && clean.length - dot <= 32 ? clean.slice(dot) : ""
-  const stem = trimEnd(boundBytes(ext == "" ? clean : clean.slice(0, dot), MAX_SAFE_NAME_BYTES - ext.length), " .")
+  const stem = trimEnd(strings.head(ext == "" ? clean : clean.slice(0, dot), MAX_SAFE_NAME_BYTES - ext.length), " .")
   const joined = `${stem == "" ? "download" : stem}${ext}`
-  return reserved(joined) ? `_${boundBytes(joined, MAX_SAFE_NAME_BYTES - 1)}` : joined
+  return reserved(joined) ? `_${strings.head(joined, MAX_SAFE_NAME_BYTES - 1)}` : joined
 }
 
 function moveTransfer(mut w: sessionShapes.World, guid: string, state: string, received: int, total: int) uses files, shell, clock {

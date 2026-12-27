@@ -1,0 +1,203 @@
+const LEAST = 40
+
+function mention(t: schema.Tree, mut calls: callers.Calls, id: int) {
+  const fn = t.nodes[id].ref
+  if (fn < 0 || fn >= t.nodes.length || t.nodes[fn].tag != tag.FN) { return }
+  const parent = callers.above(calls, id)
+  if (parent < 0 || t.nodes[parent].tag != tag.CALL || t.nodes[parent].ref != fn || t.nodes[parent].kids[0] != id) {
+    calls.exposed.set(fn, true)
+  }
+}
+
+function protect(t: schema.Tree, b: schema.Table, id: int, mut held: Map<int, bool>) {
+  if (id < 0) { return }
+  const kind = t.nodes[id].tag
+  if (kind == tag.CALL || kind == tag.NAME || kind == tag.MEMBER) { held.set(t.nodes[id].ref, true) }
+  if (kind == tag.STRING_LIT && t.nodes[id].text.indexOf(".") > 0) {
+    const ref = b.symbols.get(t.nodes[id].text)
+    if (ref != null) { held.set(ref, true) }
+  }
+  for (const kid of t.nodes[id].kids) { protect(t, b, kid, held) }
+}
+
+function local(t: schema.Tree, b: schema.Table, calls: callers.Calls, fn: int, unit: int): bool {
+  if (!b.private.has(fn) || calls.exposed.has(fn) || t.vowCalls.has(fn) || vows.held(t, fn) || entry.isMain(t, fn)) { return false }
+  const kids = t.nodes[fn].kids
+  if (kids.length != 4 || kids[3] < 0 || t.nodes[fn].ty == typekey.VOID || t.nodes[kids[2]].kids.length != 0 || t.nodes[kids[0]].target != "" || ast.fnGuard(t, fn) >= 0) { return false }
+  for (const param of t.nodes[kids[0]].kids) {
+    if (t.nodes[param].tag != tag.PARAM || t.nodes[param].kids.length != 1 || t.nodes[param].target != "") { return false }
+  }
+  const first = callers.first(calls, fn)
+  for (let i = first; i >= 0; i = calls.links[i + 2]) {
+    const caller = calls.links[i + 1]
+    const call = calls.links[i]
+    if (caller == fn || syntax.unit(t, t.nodes[caller].tok) != unit || t.nodes[t.nodes[call].kids[0]].tag != tag.NAME) { return false }
+    let parent = callers.above(calls, call)
+    if (parent < 0) { return false }
+    while (parent >= 0) {
+      const kind = t.nodes[parent].tag
+      if (kind == tag.ARROW || kind == tag.UNARY && t.nodes[parent].text == "spawn") { return false }
+      parent = callers.above(calls, parent)
+    }
+  }
+  return first >= 0
+}
+
+function matches(t: schema.Tree, one: int, other: int): bool {
+  const left = callers.paramsOf(t, one)
+  const right = callers.paramsOf(t, other)
+  if (left.length != right.length || t.nodes[one].ty != t.nodes[other].ty || t.nodes[t.nodes[one].kids[1]].text != t.nodes[t.nodes[other].kids[1]].text) { return false }
+  for (let i = 0; i < left.length; i += 1) {
+    if (t.nodes[left[i]].ty != t.nodes[right[i]].ty || t.nodes[t.nodes[left[i]].kids[0]].text != t.nodes[t.nodes[right[i]].kids[0]].text) { return false }
+  }
+  return true
+}
+
+function shadows(t: schema.Tree, id: int, name: string): bool {
+  if (id < 0) { return false }
+  const kind = t.nodes[id].tag
+  if (t.nodes[id].text == name && (kind == tag.PARAM || kind == tag.MUT_PARAM || kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.CATCH)) { return true }
+  for (const kid of t.nodes[id].kids) {
+    if (shadows(t, kid, name)) { return true }
+  }
+  return false
+}
+
+function spelling(t: schema.Tree, b: schema.Table, calls: callers.Calls, fn: int, other: int): string {
+  const home = bindings.moduleOf(t, fn)
+  const source = bindings.moduleOf(t, other)
+  const word = source == home ? t.nodes[other].text : source
+  if (!syntax.plain(word) || source != home && b.symbols.has(syntax.named(home, word))) { return "" }
+  for (let i = callers.first(calls, fn); i >= 0; i = calls.links[i + 2]) {
+    if (shadows(t, calls.links[i + 1], word)) { return "" }
+  }
+  return source == home ? word : syntax.named(source, t.nodes[other].text)
+}
+
+function forwards(t: schema.Tree, eligible: Map<int, bool>, fn: int): int {
+  const call = readings.only(t, fn)
+  if (call < 0 || t.nodes[call].tag != tag.CALL || (t.nodes[call].m & 15) != 0) { return -1 }
+  const to = t.nodes[call].ref
+  if (to == fn || !eligible.has(to) || !matches(t, fn, to)) { return -1 }
+  const args = t.nodes[call].kids
+  const params = callers.paramsOf(t, fn)
+  if (params.length == 0 || args.length != params.length + 1) { return -1 }
+  for (let i = 0; i < params.length; i += 1) {
+    const arg = args[i + 1]
+    if (t.nodes[arg].tag != tag.NAME || t.nodes[arg].ref != params[i] || (t.nodes[arg].m & 15) != 0) { return -1 }
+  }
+  return to
+}
+
+function recursive(t: schema.Tree, b: schema.Table, fn: int): bool {
+  let live: Map<int, bool> = new Map()
+  let queue: int[] = []
+  growth.named(t, b, fn, live, queue)
+  for (let i = 0; i < queue.length && !live.has(fn); i += 1) {
+    growth.named(t, b, queue[i], live, queue)
+  }
+  return live.has(fn)
+}
+
+function count(t: schema.Tree, id: int): int {
+  if (id < 0) { return 0 }
+  let n = 1
+  const args = t.nodes[id].kids
+  const first = t.nodes[id].tag == tag.CALL && t.nodes[id].ref >= 0 ? 1 : 0
+  for (let i = first; i < args.length; i += 1) { n += count(t, args[i]) }
+  return n
+}
+
+function same(t: schema.Tree, a: int, b: int, mut names: Map<int, int>, mut sites: int[]): bool {
+  if (a < 0 || b < 0) { return a == b }
+  const kind = t.nodes[a].tag
+  if (kind != t.nodes[b].tag || t.nodes[a].ty != t.nodes[b].ty || t.nodes[a].target != t.nodes[b].target || (t.nodes[a].m & 15) != (t.nodes[b].m & 15)) { return false }
+  if (kind == tag.ARROW || kind == tag.CATCH || kind == tag.MATCH_ARM || kind == tag.FN || kind == tag.UNARY && t.nodes[a].text == "spawn") { return false }
+  const x = t.nodes[a].ref
+  const y = t.nodes[b].ref
+  if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF) {
+    names.set(a, b)
+  } else if (kind == tag.NAME && names.has(x)) {
+    if (names.get(x) != y) { return false }
+  } else {
+    if (x != y) { return false }
+    const left = t.nodes[a].text
+    const right = t.nodes[b].text
+    if (left != right) {
+      if (kind != tag.STRING_LIT && kind != tag.INTEGER && !(kind == tag.BINARY && (left == "<" && right == "<=" || left == "<=" && right == "<" || left == ">" && right == ">=" || left == ">=" && right == ">"))) { return false }
+      sites.push(a)
+      sites.push(b)
+    }
+  }
+  const left = t.nodes[a].kids
+  const right = t.nodes[b].kids
+  if (left.length != right.length) { return false }
+  for (let i = 0; i < left.length; i += 1) {
+    if (!same(t, left[i], right[i], names, sites)) { return false }
+  }
+  return true
+}
+
+function twin(t: schema.Tree, mut b: schema.Table, calls: callers.Calls, fn: int, other: int): bool {
+  if (!matches(t, fn, other)) { return false }
+  let names: Map<int, int> = new Map()
+  const left = callers.paramsOf(t, fn)
+  const right = callers.paramsOf(t, other)
+  for (let i = 0; i < left.length; i += 1) { names.set(left[i], right[i]) }
+  let sites: int[] = []
+  if (!same(t, t.nodes[fn].kids[3], t.nodes[other].kids[3], names, sites)) { return false }
+  for (const id of sites) {
+    const at = t.nodes[id].tag == tag.INTEGER ? callers.above(calls, id) : id
+    if (at >= 0) { b.recheck.set(t.nodes[at].tok, true) }
+  }
+  return sites.length == 0
+}
+
+function check(t: schema.Tree, mut b: schema.Table, calls: callers.Calls) {
+  if (b.mains.length == 0 || t.verified.size > 0) { return }
+  const home = statements.home(t, b)
+  let held: Map<int, bool> = new Map()
+  for (const gate of t.gates) {
+    for (const name of gate.doors) { held.set(bindings.found(b, name), true) }
+  }
+  for (const id of t.roots) {
+    if (t.nodes[id].tag == tag.GLOBAL || t.nodes[id].tag == tag.MEMORY) { protect(t, b, t.nodes[id].kids[1], held) }
+  }
+  let published: Map<string, bool> = new Map()
+  for (const path of inputs.models()) { published.set(path, true) }
+  let eligible: Map<int, bool> = new Map()
+  for (const fn of b.functions) {
+    if (held.has(fn) || !uncalled.owned(t, home, fn)) { continue }
+    const unit = syntax.unit(t, t.nodes[fn].tok)
+    if (!published.has(t.files[unit].path) && local(t, b, calls, fn, unit)) { eligible.set(fn, true) }
+  }
+  let peers: Map<string, int[]> = new Map()
+  let errors: string[] = []
+  for (const fn of eligible.keys()) {
+    if (errors.length >= uncalled.MOST) { break }
+    const name = t.nodes[fn].text
+    const to = forwards(t, eligible, fn)
+    if (to >= 0 && !recursive(t, b, fn)) {
+      const use = spelling(t, b, calls, fn, to)
+      if (use == "") { continue }
+      errors.push(diag.at(t, t.nodes[fn].tok, `call ${use} in place of ${name} and remove ${name}: it only passes its parameters on`))
+      continue
+    }
+    const n = count(t, t.nodes[fn].kids[3])
+    if (n < LEAST) { continue }
+    const key = `${t.nodes[fn].ty}:${callers.paramsOf(t, fn).length}:${t.nodes[t.nodes[fn].kids[3]].kids.length}:${n}`
+    const prior = peers.get(key)
+    let group: int[] = prior == null ? [] : prior
+    for (const other of group) {
+      if (twin(t, b, calls, fn, other) && !recursive(t, b, fn) && !recursive(t, b, other)) {
+        const use = spelling(t, b, calls, fn, other)
+        if (use == "") { continue }
+        errors.push(diag.at(t, t.nodes[fn].tok, `call ${use} in place of ${name} and remove ${name}: it does the same as ${diag.where(t, t.nodes[other].tok)}`))
+        break
+      }
+    }
+    group.push(fn)
+    peers.set(key, group)
+  }
+  if (errors.length > 0) { b.error = errors.join("\n") }
+}

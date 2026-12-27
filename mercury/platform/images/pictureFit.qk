@@ -1,0 +1,313 @@
+const FLAG = "--fit-picture"
+
+const SMALL_SIDE = 720
+
+const SMALL_QUALITY = 60
+
+const WHOLE_QUALITY = 80
+
+const FINE_QUALITY = 85
+
+const ROUGH_QUALITY = 40
+
+const JPEG_OF_PNG = 0.7
+
+const MOST_PIXELS = 5242880
+
+const HEAVY_BYTES = 1048576
+
+const WITHIN_MS = 20000
+
+const RESULT_BYTES = 262144
+
+const TOKEN_PATCH = 28
+
+const SAMPLE_SIDE = 256
+
+const LIGHT = 160
+
+const WHITE = 255
+
+const HEIF_BRANDS = ["heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1"]
+
+const AVIF_BRANDS = ["avif", "avis"]
+
+const BLACK = 0
+
+type Coding = "png" | "jpeg"
+
+type Size = { width: int, height: int }
+
+type Held = { bytes: string, format: string, own: Size, pixels: imageProcessor.Pixels | null, laid: imageProcessor.Pixels | null, at: Size }
+
+function small(base64: string): string | null uses shell {
+  return fitted("small", base64)
+}
+
+function whole(base64: string): string | null uses shell {
+  return fitted("whole", base64)
+}
+
+function fitted(which: "small" | "whole", base64: string): string | null uses shell {
+  const child = shell.start([shell.program(), FLAG, which], { env: shell.environ() }) catch {
+    return null
+  }
+  try {
+    shell.write(child, `${base64}\n`)
+    const done = shell.wait(child, WITHIN_MS)
+    return done.code == 0 && done.stdout != "" ? done.stdout : null
+  } catch (e: shell.Closed | shell.TimedOut) {
+    return null
+  } finally {
+    shell.stop(child)
+  }
+}
+
+function wholeSize(width: int, height: int): Size {
+  if (width * height <= MOST_PIXELS) {
+    return { width, height }
+  }
+  const pixels: float = width * height
+  const share = Math.sqrt(MOST_PIXELS / pixels)
+  return { width: max(1, Math.floor(width * share)), height: max(1, Math.floor(height * share)) }
+}
+
+function isHeavy(bytes: int, width: int, height: int): bool {
+  return bytes > HEAVY_BYTES || width * height > MOST_PIXELS
+}
+
+function mayBeClear(bytes: string, format: string): bool {
+  return format == "gif" || format == "webp" || (format == "png" && bytes.length > 25 && bytes.charCodeAt(25) >= 3)
+}
+
+function isClear(pixels: imageProcessor.Pixels): bool {
+  for (let at = 3; at < pixels.rgba.length; at += 4) {
+    if (pixels.rgba.charCodeAt(at) < 255) {
+      return true
+    }
+  }
+  return false
+}
+
+function drawn(bytes: string, format: string, size: Size, wanted: string): string | null uses shell {
+  const made = nativeImage.resize(bytes, size.width, size.height, wanted, format)
+  return made != null && desktopPreview.sized(made, wanted, size.width, size.height) ? made : null
+}
+
+function pixelsOf(bytes: string): imageProcessor.Pixels | null {
+  const pixels = imageProcessor.decodeImage(bytes) catch {
+    return null
+  }
+  return pixels
+}
+
+function holding(bytes: string, header: imageProcessorJs.HeaderDimensions): Held {
+  const own: Size = { width: header.width, height: header.height }
+  return { bytes, format: header.format, own, pixels: null, laid: null, at: own }
+}
+
+function pixelsAt(mut held: Held, size: Size): imageProcessor.Pixels | null uses shell {
+  const png = drawn(held.bytes, held.format, size, "png")
+  if (png != null) {
+    return pixelsOf(png)
+  }
+  if (held.pixels == null) {
+    held.pixels = pixelsOf(held.bytes)
+  }
+  return held.pixels
+}
+
+function smallPixels(mut held: Held): imageProcessor.Pixels | null uses shell {
+  const pixels = pixelsAt(held, imageProcessor.insideSize(held.own.width, held.own.height, SMALL_SIDE, SMALL_SIDE) ?? held.own)
+  return pixels == null ? null : imageProcessor.resizeInside(pixels, SMALL_SIDE, SMALL_SIDE)
+}
+
+function systemKind(bytes: string): string {
+  const brand = bytes.slice(4, 8) == "ftyp" ? bytes.slice(8, 12) : ""
+  if (HEIF_BRANDS.includes(brand)) {
+    return "heif"
+  }
+  return AVIF_BRANDS.includes(brand) ? "avif" : bytes.startsWith("II*\0") || bytes.startsWith("MM\0*") ? "tiff" : ""
+}
+
+function readable(bytes: string): string uses shell {
+  const kind = systemKind(bytes)
+  return kind == "" ? bytes : nativeImage.photo(bytes, kind) ?? bytes
+}
+
+function forModel(bytes: string, options: imageResizer.ResizeOptions, mostBytes: int | null = null, mostTokens: int | null = null): imageResizer.ResizeResult uses shell fails imageResizer.ImageResizeError {
+  const caps = imageResizer.resolveCaps(options)
+  const most = min(caps.rawBytes, mostBytes ?? caps.rawBytes)
+  const header = imageProcessorJs.imageDimensionsFromHeader(bytes)
+  if (header == null || header.width < 1 || header.height < 1) {
+    const known = readable(bytes)
+    return known == bytes ? unmeasured(bytes, most, imageResizer.limitWords(caps, options.role)) : forModel(known, options, mostBytes, mostTokens)
+  }
+  const turn = jpegTurn.of(bytes)
+  const own = standingSize(bytes) ?? { width: header.width, height: header.height }
+  const allowed = imageResizer.fitDimensions(own.width, own.height, caps)
+  const size = withinTokens(allowed ?? own, mostTokens)
+  let held = holding(bytes, header)
+  const paper = paperUnder(held)
+  const original: imageResizer.ResizeResult = { buffer: bytes, mediaType: header.format, dimensions: between(own, own, null) }
+  const sendable = allowed == null && header.format != "bmp" && bytes.length <= caps.rawBytes
+  if (sendable && size == own && bytes.length <= most && paper == null && turn == jpegTurn.UPRIGHT) {
+    return original
+  }
+  let coding: Coding = header.format == "jpeg" || pngGuess(bytes.length, header.format, own, size) > most ? "jpeg" : "png"
+  let quality = FINE_QUALITY
+  let sent = size
+  let made = coded(held, sent, coding, { paper, quality, turn })
+  for (let again = 0; made != null && made.length > (again < 2 ? most : caps.rawBytes) && again < 4; again += 1) {
+    const share = most * 1.0 / made.length
+    if (quality == ROUGH_QUALITY) {
+      sent = scaled(sent, 0.97 * Math.pow(share, 0.625))
+    }
+    quality = max(ROUGH_QUALITY, Math.floor(quality * Math.pow(0.97 * (coding == "png" ? Math.min(1.0, share / JPEG_OF_PNG) : share), 0.85)))
+    coding = "jpeg"
+    made = coded(held, sent, coding, { paper, quality, turn })
+  }
+  if (made != null && made.length <= caps.rawBytes) {
+    return { buffer: made, mediaType: coding, dimensions: between(own, sent, paper) }
+  }
+  if (made == null && sendable) {
+    return original
+  }
+  const words = prompts.imageSizeWords(own.width, own.height, textFormat.formatFileSize(bytes.length), textFormat.formatFileSize(imageResizer.base64LengthOf(bytes.length)))
+  const limits = imageResizer.limitWords(caps, options.role)
+  fail imageResizer.ImageResizeError { message: made == null ? prompts.imageNotReencoded(words, limits, "") : prompts.imageSmallestOver(words, sent.width, sent.height, "JPEG", limits) }
+}
+
+function standingSize(bytes: string): Size | null {
+  const header = imageProcessorJs.imageDimensionsFromHeader(bytes)
+  if (header == null) {
+    return null
+  }
+  return jpegTurn.onItsSide(jpegTurn.of(bytes)) ? { width: header.height, height: header.width } : { width: header.width, height: header.height }
+}
+
+function unmeasured(bytes: string, most: int, limits: string): imageResizer.ResizeResult fails imageResizer.ImageResizeError {
+  const kind = tools.media(bytes)
+  if (kind == "") {
+    const other = systemKind(bytes)
+    fail imageResizer.ImageResizeError { message: bytes == "" ? prompts.IMAGE_BUFFER_EMPTY : other == "" ? prompts.IMAGE_NOT_AN_IMAGE : prompts.imageNotConverted(other.toUpperCase()) }
+  }
+  if (bytes.length > most) {
+    fail imageResizer.ImageResizeError { message: prompts.imageUndecodable(textFormat.formatFileSize(bytes.length), textFormat.formatFileSize(imageResizer.base64LengthOf(bytes.length)), limits) }
+  }
+  return { buffer: bytes, mediaType: kind.slice(6), dimensions: null }
+}
+
+function needsCoding(bytes: string, caps: imageResizer.Caps): bool {
+  const header = imageProcessorJs.imageDimensionsFromHeader(bytes)
+  return header == null ? systemKind(bytes) != "" : (header.format == "bmp" || mayBeClear(bytes, header.format) || jpegTurn.of(bytes) != jpegTurn.UPRIGHT || imageResizer.fitDimensions(header.width, header.height, caps) != null)
+}
+
+function between(own: Size, sent: Size, paper: int | null): imageResizer.ImageDimensions {
+  const dimensions: imageResizer.ImageDimensions = { originalWidth: own.width, originalHeight: own.height, displayWidth: sent.width, displayHeight: sent.height }
+  return paper == null ? dimensions : { ...dimensions, clearParts: paper == BLACK ? "black" : "white" }
+}
+
+function scaled(size: Size, share: float): Size {
+  return { width: max(1, Math.floor(size.width * share)), height: max(1, Math.floor(size.height * share)) }
+}
+
+function withinTokens(size: Size, most: int | null): Size {
+  const patches: float = imageResizer.patchCountOf(size.width, size.height, TOKEN_PATCH)
+  return most == null || patches <= most ? size : scaled(size, Math.sqrt(most / patches) * 0.95)
+}
+
+function pngGuess(bytes: int, format: string, own: Size, size: Size): int {
+  const pixels: float = size.width * size.height
+  if (format != "png") {
+    return Math.round(pixels * 1.5)
+  }
+  return size == own ? bytes : Math.round(bytes * 1.5 * pixels / (own.width * own.height))
+}
+
+function paperUnder(mut held: Held): int | null uses shell {
+  if (!mayBeClear(held.bytes, held.format)) {
+    return null
+  }
+  const seen = pixelsAt(held, imageProcessor.insideSize(held.own.width, held.own.height, SAMPLE_SIDE, SAMPLE_SIDE) ?? held.own)
+  if (seen == null || !isClear(seen)) {
+    return null
+  }
+  let light = 0
+  let ink = 0
+  for (let at = 0; at < seen.rgba.length; at += 4) {
+    const alpha = seen.rgba.charCodeAt(at + 3)
+    light += (seen.rgba.charCodeAt(at) * 3 + seen.rgba.charCodeAt(at + 1) * 6 + seen.rgba.charCodeAt(at + 2)) / 10 * alpha
+    ink += alpha
+  }
+  return light > ink * LIGHT ? BLACK : WHITE
+}
+
+function coded(mut held: Held, size: Size, coding: Coding, finish: nativeImage.Finish): string | null uses shell {
+  const native = nativeImage.resize(held.bytes, size.width, size.height, coding, held.format, false, finish)
+  if (native != null && desktopPreview.sized(native, coding, size.width, size.height)) {
+    return native
+  }
+  const stored: Size = jpegTurn.onItsSide(finish.turn) ? { width: size.height, height: size.width } : size
+  if (held.laid == null || held.at != stored) {
+    const pixels = pixelsAt(held, stored)
+    if (pixels == null) {
+      return null
+    }
+    held.laid = laidOn(jpegTurn.standing(imageProcessor.resizeInside(pixels, stored.width, stored.height), finish.turn), finish.paper ?? WHITE)
+    held.at = stored
+  }
+  return coding == "png" ? imageProcessor.encodePng(held.laid) : imageProcessor.encodeJpeg(held.laid, finish.quality)
+}
+
+function laidOn(pixels: imageProcessor.Pixels, paper: int): imageProcessor.Pixels {
+  if (!isClear(pixels)) {
+    return pixels
+  }
+  let rows: string[] = []
+  const stride = pixels.width * 4
+  for (let row = 0; row < pixels.height; row += 1) {
+    let out: int[] = []
+    for (let at = row * stride; at < (row + 1) * stride; at += 4) {
+      const alpha = pixels.rgba.charCodeAt(at + 3)
+      for (let colour = 0; colour < 3; colour += 1) {
+        out.push((pixels.rgba.charCodeAt(at + colour) * alpha + paper * (255 - alpha)) / 255)
+      }
+      out.push(255)
+    }
+    rows.push(String.fromCharCode(...out))
+  }
+  return { ...pixels, rgba: rows.join("") }
+}
+
+function encoded(pixels: imageProcessor.Pixels, quality: int): string {
+  return isClear(pixels) ? imageProcessor.encodePng(pixels) : imageProcessor.encodeJpeg(pixels, quality)
+}
+
+function wholeOf(mut held: Held): string | null uses shell {
+  const size = wholeSize(held.own.width, held.own.height)
+  const seen = mayBeClear(held.bytes, held.format) ? smallPixels(held) : null
+  const made = drawn(held.bytes, held.format, size, seen != null && isClear(seen) ? "png" : "jpeg")
+  if (made != null) {
+    return made
+  }
+  const pixels = pixelsAt(held, held.own)
+  return pixels == null ? null : encoded(imageProcessor.resizeInside(pixels, size.width, size.height), WHOLE_QUALITY)
+}
+
+function mainOfWorker(args: string[]): int uses shell, screen {
+  const decoded = wirebase64.decode(screen.readLine() ?? "")
+  const bytes = String.fromCharCode(...(decoded ?? []))
+  const header = imageProcessorJs.imageDimensionsFromHeader(bytes)
+  if (header == null || header.width < 1 || header.height < 1) {
+    return 1
+  }
+  let held = holding(bytes, header)
+  const pixels = args.at(0) == "small" ? smallPixels(held) : null
+  const made = pixels == null ? wholeOf(held) : encoded(pixels, SMALL_QUALITY)
+  if (made == null) {
+    return 1
+  }
+  screen.write(jpegTurn.turned(made, jpegTurn.of(bytes)))
+  return 0
+}

@@ -5,32 +5,32 @@ const MAX_CONSECUTIVE_AUTO_FOLD_FAILURES = 3
 
 type FoldPolicyState = { lastFiredTurn: int | null, rearmed: bool }
 
-type DecideFoldResult = { action: "none" | "compact", reason: string, state: FoldPolicyState }
+type DecideFoldResult = { action: "none" | "compact", state: FoldPolicyState }
 
-function keep(reason: string, lastFiredTurn: int | null, rearmed: bool): DecideFoldResult {
-  return { action: "none", reason, state: { lastFiredTurn, rearmed } }
+function keep(lastFiredTurn: int | null, rearmed: bool): DecideFoldResult {
+  return { action: "none", state: { lastFiredTurn, rearmed } }
 }
 
 function decideFold(percentage: int | null, state: FoldPolicyState, turn: int | null): DecideFoldResult {
   const lastFiredTurn = state.lastFiredTurn
   const rearmed = state.rearmed
   if (percentage == null) {
-    return keep("no usage signal (fail-closed)", lastFiredTurn, rearmed)
+    return keep(lastFiredTurn, rearmed)
   }
   if (turn == null) {
-    return keep("no turn counter (fail-closed)", lastFiredTurn, rearmed)
+    return keep(lastFiredTurn, rearmed)
   }
   const nowRearmed = rearmed || percentage < FOLD_REARM_BELOW_PCT
   if (percentage < FOLD_THRESHOLD_PCT) {
-    return keep(`fill ${percentage}% below threshold ${FOLD_THRESHOLD_PCT}%`, lastFiredTurn, nowRearmed)
+    return keep(lastFiredTurn, nowRearmed)
   }
   if (!nowRearmed) {
-    return keep(`disarmed until fill dips below ${FOLD_REARM_BELOW_PCT}% (last fire bought no room yet)`, lastFiredTurn, nowRearmed)
+    return keep(lastFiredTurn, nowRearmed)
   }
   if (lastFiredTurn != null && turn - lastFiredTurn < FOLD_COOLDOWN_TURNS) {
-    return keep(`cooldown: fired at turn ${lastFiredTurn}, ${FOLD_COOLDOWN_TURNS - (turn - lastFiredTurn)} turns left`, lastFiredTurn, nowRearmed)
+    return keep(lastFiredTurn, nowRearmed)
   }
-  return { action: "compact", reason: `window fill ${percentage}% >= ${FOLD_THRESHOLD_PCT}% \u{2014} advance compaction`, state: { lastFiredTurn: turn, rearmed: false } }
+  return { action: "compact", state: { lastFiredTurn: turn, rearmed: false } }
 }
 
 function foldBreakerAllows(consecutiveFailures: int | null): bool {

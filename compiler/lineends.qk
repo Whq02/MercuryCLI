@@ -1,0 +1,145 @@
+type Look = { calls: callers.Calls, found: string[], known: Map<int, int> }
+
+const MOST = 12
+
+const DEEP = 6
+
+const NONE = -1
+
+const OTHER = -2
+
+const SAME = ["==", "!=", "===", "!=="]
+
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
+  let look: Look = { calls: graph, found: [], known: new Map() }
+  for (const fn of b.functions) {
+    const body = t.nodes[fn].kids[3]
+    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
+      walk(t, look, fn, body)
+    }
+  }
+  if (look.found.length > 0 && b.error == "") {
+    b.error = look.found.slice(0, MOST).join("\n")
+  }
+}
+
+function walk(t: schema.Tree, mut look: Look, fn: int, id: int) {
+  if (id < 0) {
+    return
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.CALL && kids.length > 1 && reader(t, id)) {
+    tell(t, look, kids[1], origin(t, look, fn, kids[1], 0), "A text with a line end is not a number for this call, so the number in the file is not read")
+  }
+  if (t.nodes[id].tag == tag.BINARY && SAME.indexOf(t.nodes[id].text) >= 0) {
+    for (const side of [0, 1]) {
+      if (word(t, kids[1 - side])) {
+        tell(t, look, kids[side], origin(t, look, fn, kids[side], 0), `A text with a line end is not ${measures.spelled(t, kids[1 - side], 0)}, so the word in the file is not read`)
+      }
+    }
+  }
+  for (const kid of kids) {
+    walk(t, look, fn, kid)
+  }
+}
+
+function tell(t: schema.Tree, mut look: Look, id: int, from: int, why: string) {
+  if (from < 0) {
+    return
+  }
+  const name = measures.spelled(t, id, 0)
+  const said = diag.at(t, t.nodes[id].tok, `write ${name}.trim() in place of ${name}. That is the full text of a file, from ${diag.where(t, t.nodes[from].tok)}, and a file that a person or a program wrote has a line end after its last line. ${why}`)
+  if (look.found.indexOf(said) < 0) {
+    look.found.push(said)
+  }
+}
+
+function reader(t: schema.Tree, id: int): bool {
+  const target = t.nodes[id].target
+  if (target == builtin.PARSE || target == builtin.DECIMAL) {
+    return true
+  }
+  const callee = t.nodes[id].kids[0]
+  return target == builtin.SURE && callee >= 0 && !(t.nodes[callee].tag == tag.NAME && t.nodes[callee].text == "float")
+}
+
+function word(t: schema.Tree, id: int): bool {
+  if (id < 0) {
+    return false
+  }
+  const text = t.nodes[id].text
+  return t.nodes[id].tag == tag.STRING_LIT && text != "" && !text.endsWith("\n")
+}
+
+function origin(t: schema.Tree, mut look: Look, fn: int, id: int, depth: int): int {
+  if (id < 0 || depth > DEEP) {
+    return NONE
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.UNARY && t.nodes[id].text == "catch") {
+    return origin(t, look, fn, kids[0], depth + 1)
+  }
+  if (kind == tag.NAME) {
+    return named(t, look, fn, t.nodes[id].ref, depth + 1)
+  }
+  if (kind != tag.CALL) {
+    return NONE
+  }
+  const ref = t.nodes[id].ref
+  if (ref < 0) {
+    return t.nodes[id].target.startsWith("#files.") && doortable.called(t.doors, t.nodes[id].target).name == "files.read" ? id : NONE
+  }
+  if (t.nodes[ref].tag != tag.FN) {
+    return NONE
+  }
+  const known = look.known.get(ref)
+  if (known != null) {
+    return known
+  }
+  look.known.set(ref, NONE)
+  const answer = gives(t, look, ref, t.nodes[ref].kids[3], depth + 1)
+  look.known.set(ref, answer)
+  return answer
+}
+
+function named(t: schema.Tree, mut look: Look, fn: int, ref: int, depth: int): int {
+  const kind = ref < 0 ? 0 : t.nodes[ref].tag
+  if (kind == tag.CONST_DECL) {
+    return t.nodes[ref].kids.length > 1 ? origin(t, look, fn, t.nodes[ref].kids[1], depth) : NONE
+  }
+  if (kind != tag.PARAM) {
+    return NONE
+  }
+  const place = callers.paramsOf(t, fn).indexOf(ref)
+  let at = place < 0 ? -1 : callers.first(look.calls, fn)
+  while (at >= 0) {
+    const args = ast.tail(t, look.calls.links[at], 1)
+    const from = place < args.length ? origin(t, look, look.calls.links[at + 1], args[place], depth + 1) : NONE
+    if (from >= 0) {
+      return from
+    }
+    at = look.calls.links[at + 2]
+  }
+  return NONE
+}
+
+function gives(t: schema.Tree, mut look: Look, fn: int, id: int, depth: int): int {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return NONE
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.RETURN_STMT) {
+    if (kids.length == 0 || t.nodes[kids[0]].tag == tag.NONE_LIT || t.nodes[kids[0]].tag == tag.STRING_LIT) {
+      return NONE
+    }
+    const from = origin(t, look, fn, kids[0], depth)
+    return from >= 0 ? from : OTHER
+  }
+  let all = NONE
+  for (const kid of kids) {
+    const one = gives(t, look, fn, kid, depth)
+    all = one == NONE ? all : one == OTHER || all == OTHER ? OTHER : all >= 0 ? all : one
+  }
+  return all
+}

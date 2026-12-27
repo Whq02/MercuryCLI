@@ -1,8 +1,8 @@
 function reloadIfNeeded(mut w: sessionShapes.World, s: int, needed: bool) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
-  if (!needed) {
+  const at = page.where(w, s)
+  if (!needed || cdpPage.fromForm(w, at.h, at.p)) {
     return
   }
-  const at = page.where(w, s)
   cdpPage.reload(w, at.h, at.target, "load", 30000)
 }
 
@@ -15,7 +15,7 @@ function viewportSizeOp(mut w: sessionShapes.World, s: int, width: int, height: 
   const vp = page.viewportOf(w, now)
   let shown = ""
   if (vp != null && vp.deviceScaleFactor != 0.0) {
-    shown = cdp.floatText(vp.deviceScaleFactor)
+    shown = `${vp.deviceScaleFactor}`
   }
   return { result: browserActionText.viewportSet(width, height, shown, page.pageWhere(w, s)), outcome: "succeeded" }
 }
@@ -38,7 +38,7 @@ function viewportEmulationOp(mut w: sessionShapes.World, s: int, run: browserOps
   const input = run.input
   const at = page.where(w, s)
   const applied = browserEmulation.applyEmulation(w, at.h, at.p, request, browserEmulation.sizeOf(input.width, input.height, input.deviceScaleFactor), answers, owners.sessionAttached(w, s))
-  const paired = cdp.maybe(cdp.field(request, "credentials"), "secret")
+  const paired = cdp.maybe(wirecore.at(request, "credentials"), "secret")
   let failedCredentials = false
   for (const line of applied.failures) {
     if (line.today.startsWith("credentials")) {
@@ -73,7 +73,7 @@ function viewportAnswer(mut w: sessionShapes.World, s: int, run: browserOps.OpRu
     const device = held.device
     lines.push(device == null ? browserActionResultWords.KEPT_EMULATED : browserActionText.keptDevice(device, input.deviceScaleFactor == null))
   }
-  const reset = cdp.field(input.emulation, "reset")
+  const reset = wirecore.at(input.emulation, "reset")
   if (reset != null && reset.kind == "bool" && reset.bool && applied.lines.length == 0 && applied.failures.length == 0) {
     lines.push(browserActionResultWords.BASELINE_RESTORED)
   }
@@ -99,5 +99,5 @@ function viewportAnswer(mut w: sessionShapes.World, s: int, run: browserOps.OpRu
 }
 
 function devicesOp(): browserOps.OpDone {
-  return { result: browserActionText.devices(browserEmulation.deviceNames()), outcome: "no-change" }
+  return { result: browserActionText.devices(cdpDevices.deviceNames()), outcome: "no-change" }
 }

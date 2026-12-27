@@ -4,7 +4,7 @@ const CACHE_MAX = 500
 
 function cachePath(): string | null uses files, shell {
   const home = settings.home()
-  return home == null ? null : paths.join(gitRoot.style(), home, "cleared-sessions.json")
+  return home == null ? null : paths.join(filesPath.style(), home, "cleared-sessions.json")
 }
 
 type MapRead = { map: Map<string, int> | null, kind: "" | "held" | "broken-map" | "unreadable", error: string }
@@ -16,12 +16,20 @@ function readMapStrict(path: string): MapRead uses files {
   } catch (e: files.NotFound) {
     return { map: new Map(), kind: "", error: "" }
   } catch (e: files.Denied) {
-    return { map: null, kind: files.system() == "windows" ? "held" : "unreadable", error: `the cleared sessions map ${path} could not be read: permission denied` }
+    return unread(path)
   }
+  return mapIn(raw, path)
+}
+
+function unread(path: string): MapRead uses files {
+  return { map: null, kind: files.system() == "windows" ? "held" : "unreadable", error: `the cleared sessions map ${path} could not be read: permission denied` }
+}
+
+function mapIn(raw: string, path: string): MapRead {
   const parsed = json.parse(raw) catch {
     return { map: null, kind: "broken-map", error: `the cleared sessions map ${path} is not valid JSON` }
   }
-  const rows = entryCodec.object(parsed)
+  const rows = jsonvalue.fieldsOf(parsed)
   if (rows == null) {
     return { map: null, kind: "broken-map", error: `the cleared sessions map ${path} is not a JSON object` }
   }
@@ -62,27 +70,35 @@ function markSessionClearedRidingOut(sessionId: string, now: int): ClearedMarkRe
   return marked
 }
 
-function markOnce(sessionId: string, now: int, path: string): ClearedMarkResult uses files, shell, clock, random {
-  const read = readMapStrict(path)
-  const map = read.map
-  if (map == null) {
-    return { ok: false, kind: read.kind, error: read.error }
-  }
-  let kept: Map<string, json.Value> = new Map()
-  kept.set(sessionId, now)
-  for (const [id, at] of map) {
-    if (id != sessionId && kept.size < CACHE_MAX) {
-      kept.set(id, at)
+function markOnce(sessionId: string, now: int, path: string): ClearedMarkResult uses files, clock {
+  let read: MapRead = { map: new Map(), kind: "", error: "" }
+  durablePublish.changed(path, text => {
+    read = text == null ? { map: new Map(), kind: "", error: "" } : mapIn(text, path)
+    const map = read.map
+    if (map == null) {
+      return null
     }
-  }
-  durablePublish.durableAtomicPublishSync(path, `${json.stringify(entryCodec.value(kept), null, 2)}\n`, {}) catch (e) {
+    let kept: Map<string, json.Value> = new Map()
+    kept.set(sessionId, now)
+    for (const [id, at] of map) {
+      if (id != sessionId && kept.size < CACHE_MAX) {
+        kept.set(id, at)
+      }
+    }
+    return `${json.stringify(jsonvalue.map(kept), null, 2)}\n`
+  }, {}) catch (e) {
+    if (e.phase == "read") {
+      const refused = unread(path)
+      return { ok: false, kind: refused.kind, error: refused.error }
+    }
     return { ok: false, kind: e.phase == "rename" && durablePublish.isHeldFileErrnoCode(e.fsCode) ? "held" : "write-failed", error: e.message }
   }
-  return { ok: true, kind: "", error: "" }
+  return { ok: read.map != null, kind: read.kind, error: read.error }
 }
 
-function isSessionCleared(sessionId: string): bool uses files, shell {
-  return sessionId != "" && readMap().has(sessionId)
+function isListingCleared(log: transcriptEntries.SessionListing): bool uses files, shell {
+  const at = clearedSessionAt(sessionListings.sessionIdOfListing(log) ?? "")
+  return at != null && (log.lastUsedAt ?? 0) <= at
 }
 
 function clearedSessionAt(sessionId: string): int | null uses files, shell {

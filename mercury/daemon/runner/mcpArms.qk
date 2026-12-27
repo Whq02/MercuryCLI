@@ -3,7 +3,7 @@ const NOT_A_MEMBER = "the server is off, unapproved, denied by policy, or no lon
 function roster(): connectorTypes.McpRosterEntryV1[] {
   let out: connectorTypes.McpRosterEntryV1[] = []
   for (const conn of mcpClient.connections()) {
-    out.push({ name: conn.name, type: conn.type, proxy: conn.config.type == "claudeai-proxy", toolCount: conn.type == "connected" ? mcpClient.toolsOf(conn.name).length : null, error: conn.error })
+    out.push({ name: conn.name, type: conn.type, proxy: conn.config.type == "claudeai-proxy", toolCount: conn.type == "connected" ? mcpClient.toolsOf(conn.name).length : null, error: conn.error, offer: conn.config.offer })
   }
   return out
 }
@@ -15,7 +15,7 @@ function mcpAction(name: string, action: string): wireMethods.McpActionResult us
   }
   const config = permittedConfig(name)
   const live = mcpClient.connection(name)
-  if (config == null || !membership.isMcpCatalogueMember(name) || live != null && live.type == "disabled") {
+  if (config == null || !membership.isMcpCatalogueMember(name) || live != null && live.type == "disabled" && live.config.offer == null) {
     return { outcome: "refused", detail: NOT_A_MEMBER }
   }
   if (mcpOAuth.signingIn(name)) return { outcome: "refused", detail: "sign-in is already in progress" }
@@ -27,9 +27,7 @@ function mcpAction(name: string, action: string): wireMethods.McpActionResult us
     const begun = mcpOAuth.performMCPOAuthFlow(name, config, false)
     return begun.error != "" ? { outcome: "refused", detail: begun.error } : { outcome: "applied", detail: `Signing in to ${name} (browser)` }
   }
-  mcpClient.clearServerCache(name)
-  mcpClient.connectToServer(name, config)
-  mcpClient.discover(name)
+  mcpClient.reconnect(name, config)
   const client = mcpClient.connection(name)
   if (client != null && client.type == "connected") {
     return { outcome: "applied", detail: `${name} connected` }
@@ -61,24 +59,25 @@ function mcpTools(name: string, model: string): wireMethods.McpToolsResult uses 
 
 function dialMcpServer(name: string, on: bool): connectorTypes.KitDialReceiptV1 uses files, network, shell, clock, random, secrets, screen {
   const live = mcpClient.connection(name)
-  const config = !on && live != null ? live.config : permittedConfig(name)
+  if (!on && live != null) {
+    if (live.type == "disabled") {
+      return { outcome: "noop" }
+    }
+    mcpClient.switchOff(name, null)
+    return { outcome: "applied" }
+  }
+  const config = permittedConfig(name)
   if (config == null) {
     return { outcome: "refused", detail: "no configuration found for this server" }
   }
   if (!on) {
-    if (live != null && live.type == "disabled") {
-      return { outcome: "noop" }
-    }
-    mcpClient.clearServerCache(name)
-    mcpClient.keep(mcpClient.fresh(name, config, "disabled"))
+    mcpClient.switchOff(name, config)
     return { outcome: "applied" }
   }
   if (live != null && live.type != "disabled") {
     return { outcome: "noop" }
   }
-  mcpClient.forget(name)
-  mcpClient.connectToServer(name, config)
-  mcpClient.discover(name)
+  mcpClient.reconnect(name, config)
   const client = mcpClient.connection(name)
   if (client == null || client.type != "connected") {
     return { outcome: "refused", detail: client?.error ?? `server is ${client?.type ?? "absent"}` }
@@ -87,6 +86,9 @@ function dialMcpServer(name: string, on: bool): connectorTypes.KitDialReceiptV1 
 }
 
 function permittedConfig(name: string): mcpServerRecords.ServerConfig | null uses files, shell {
+  if (mcpClient.connection(name)?.config.offer != null) {
+    globalConfig.readGlobalConfigAgain()
+  }
   return bulkParts.fenceMcpPrefixCollisions(serverConfigs.getAllMcpConfigs().servers).survivors.get(name)
 }
 
@@ -142,7 +144,7 @@ function setSessionKit(params: json.Value): json.Value uses files, shell, screen
   if (kit.resolved == false) {
     const active = activeExtensions.held()
     const extensions: string[] = active == null ? [] : active.active.map(ext => wirecore.text(ext.manifest, "name"))
-    sessionKitPin.completeProcessSessionKit(kitCompletion.completeSessionKitFromRoster(kit, { mcpNames: mcpClient.connections().map(row => row.name), skills, extensions }))
+    sessionKitPin.completeProcessSessionKit(kitCompletion.completeSessionKitFromRoster(kit, { mcpNames: mcpClient.connections().filter(row => row.config.offer == null).map(row => row.name), skills, extensions }))
   }
   const result: wireMethods.SetKitResult = { applied: true, connected, disconnected, errors }
   return wirecore.parse(json.stringify(result))

@@ -29,15 +29,6 @@ const MODEL_GROUP_FAMILIES: string[][] = [
 
 type AnthropicDoor = "subscription" | "api-key" | "bearer"
 
-function familyOfModelGroup(group: string): string | null {
-  for (const row of MODEL_GROUP_FAMILIES) {
-    if (row[0] == group) {
-      return row[1]
-    }
-  }
-  return null
-}
-
 function groupOfFamily(family: string): string | null {
   for (const row of MODEL_GROUP_FAMILIES) {
     if (row[1] == family) {
@@ -45,10 +36,6 @@ function groupOfFamily(family: string): string | null {
     }
   }
   return null
-}
-
-function capitalise(word: string): string {
-  return word == "" ? word : word.charAt(0).toUpperCase() + word.slice(1)
 }
 
 function anthropicDoorLabel(door: AnthropicDoor): string {
@@ -59,7 +46,7 @@ function anthropicDoorLabel(door: AnthropicDoor): string {
     return "bearer token"
   }
   const plan = accountSlots.claudePlan()
-  return plan != "" ? `Claude ${capitalise(plan)} login` : "Claude login"
+  return plan != "" ? `Claude ${strings.capitalize(plan)} login` : "Claude login"
 }
 
 function doorLabelOfSlot(family: string, slot: accountSlots.AccountSlot): string {
@@ -71,7 +58,7 @@ function doorLabelOfSlot(family: string, slot: accountSlots.AccountSlot): string
       return "API key"
     }
     const plan = slot.kindLabel.endsWith("subscription") ? slot.kindLabel.slice(0, slot.kindLabel.length - 12).trimEnd() : slot.kindLabel
-    return plan != "" && plan != slot.kindLabel ? `ChatGPT ${capitalise(plan)} login` : "ChatGPT login"
+    return plan != "" && plan != slot.kindLabel ? `ChatGPT ${strings.capitalize(plan)} login` : "ChatGPT login"
   }
   if (family == "openrouter") {
     return slot.kindLabel == "OAuth-minted key" ? "OAuth key" : "API key"

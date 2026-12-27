@@ -1,5 +1,4 @@
 const USAGE = `Usage: \`/lsp status\` lists the language servers of this workspace${itemGap.GAP}\`/lsp restart [<server>]\` restarts one of them, or all of them.`
-const NOT_RUNNING = "The language servers are not running in this session."
 
 function notStarted(why: string): string {
   return `The language servers did not start: ${why}`
@@ -17,13 +16,14 @@ function rosterOf(w: lspServerManager.World): string[] {
   return w.servers.map(server => server.name)
 }
 
-function statusText(w: lspServerManager.World): string uses files, shell, network {
+function statusText(mut w: lspServerManager.World): string uses files, shell, network {
   const lines = serverStatus.serverStatusLines(w, "", w.cwd)
   return lines.length == 0 ? ideLspWords.NO_LSP_SERVERS_CONFIGURED.today : lines.join("\n")
 }
 
 function restarted(mut w: lspServerManager.World, target: string): string uses files, shell, network, clock {
   if (target == "") {
+    for (let i = 0; i < w.servers.length; i += 1) w.servers[i].replacing = true
     const stopped = lspServerManager.shutdown(w)
     lspServerManager.initialize(w)
     let outcomes: string[] = []

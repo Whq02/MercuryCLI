@@ -3,13 +3,9 @@ const NOTICE = "not-moved.json"
 
 type Left = { id: string, reason: string }
 
-function joined(root: string, name: string): string uses files {
-  return paths.join(filesPath.style(), root, name)
-}
-
 function validId(id: string): bool {
   const parts = extensionManifest.parseExtensionId(id)
-  return parts != null && regex.test(extensionManifest.NAME_PATTERN, parts.name) && regex.test(extensionManifest.NAME_PATTERN, parts.label) && !extensionManifest.isReservedLabel(parts.label)
+  return parts != null && extensionManifest.isOffered(parts.name) && extensionManifest.isOffered(parts.label) && !extensionManifest.isReservedLabel(parts.label)
 }
 
 function plainTree(root: string, to: string | null): bool uses files fails NotFound | Denied {
@@ -17,8 +13,8 @@ function plainTree(root: string, to: string | null): bool uses files fails NotFo
   if (to != null) folders.make(to)
   for (const child of files.list(root)) {
     if (child.name == ".git") continue
-    const source = joined(root, child.name)
-    const target = to == null ? null : joined(to, child.name)
+    const source = filesPath.join(root, child.name)
+    const target = to == null ? null : filesPath.join(to, child.name)
     if (child.kind == "folder") {
       if (child.name == "node_modules" || !plainTree(source, target)) return false
     } else if (child.kind != "file") {
@@ -32,23 +28,23 @@ function plainTree(root: string, to: string | null): bool uses files fails NotFo
 }
 
 function matches(manifest: json.Value, name: string, version: string): bool {
-  return extensionManifest.textOf(manifest, "name") == name && extensionManifest.textOf(manifest, "version") == version && extensionHealth.versionFloorUnmet(extensionManifest.textOf(manifest, "mercury")) == null
+  return wirecore.text(manifest, "name") == name && wirecore.text(manifest, "version") == version && extensionHealth.versionFloorUnmet(wirecore.text(manifest, "mercury")) == null
 }
 
 function installedCopy(old: string, id: string, row: Map<string, json.Value>, stage: string): string uses files, shell fails NotFound | Denied {
   const name = extensionRecords.textOr(row, "name")
   const version = extensionRecords.textOr(row, "version")
   const versionDir = extensionPaths.versionFolderName(version) catch { return "invalid version" }
-  const parent = joined(old, "installed")
-  const owner = joined(parent, extensionPaths.idFolderName(id))
-  const from = joined(owner, versionDir)
+  const parent = filesPath.join(old, "installed")
+  const owner = filesPath.join(parent, extensionPaths.idFolderName(id))
+  const from = filesPath.join(owner, versionDir)
   if (id != extensionManifest.extensionId(name, extensionRecords.textOr(row, "label")) || extensionRecords.textOr(row, "path") != from || !folders.exists(from)) return "installed copy not found"
   folders.remove(stage)
   if (files.lstat(parent).kind != "folder" || files.lstat(owner).kind != "folder" || !plainTree(from, stage)) return "the folder contains a link or external dependencies"
   const read = extensionManifest.readManifest(stage, false)
   if (read.status == "missing") return "the manifest is missing"
   if (read.status != "ok") {
-    const raw = wirecore.parse(files.read(joined(stage, extensionPaths.MANIFEST_FILE)))
+    const raw = wirecore.parse(files.read(filesPath.join(stage, extensionPaths.MANIFEST_FILE)))
     return extensionManifest.contributes(raw).has("agents") ? "Mercury 2.0 does not load extension agents" : "Mercury 2.0 cannot load this manifest"
   }
   if (!matches(read.manifest, name, version)) return "the manifest does not match this version of Mercury or the installed record"
@@ -57,15 +53,15 @@ function installedCopy(old: string, id: string, row: Map<string, json.Value>, st
 }
 
 function moveInstalled(old: string, root: string, pending: string) uses files, shell, clock, random fails NotFound | Denied | durablePublish.DurablePublishError {
-  const previous = extensionRecords.readRecordsFile(joined(old, extensionPaths.INSTALLED_FILE), extensionPaths.INSTALLED_FILE, "id", _ => null)
-  const from = extensionRecords.readRecordsFile(joined(old, extensionPaths.SOURCES_FILE), extensionPaths.SOURCES_FILE, "label", extensionRecords.sourceProblem)
+  const previous = extensionRecords.readRecordsFile(filesPath.join(old, extensionPaths.INSTALLED_FILE), extensionPaths.INSTALLED_FILE, "id", _ => null)
+  const from = extensionRecords.readRecordsFile(filesPath.join(old, extensionPaths.SOURCES_FILE), extensionPaths.SOURCES_FILE, "label", extensionRecords.sourceProblem)
   const now = extensionRecords.readInstalled()
   const sources = extensionRecords.readSources()
   if (!previous.ok || !previous.exists || !from.ok || !now.ok || !sources.ok) return
   let installed = now.data
   let known = sources.data
   let left: Left[] = []
-  const stage = joined(root, ".copying-1.1")
+  const stage = filesPath.join(root, ".copying-1.1")
   for (const [id, row] of previous.data) {
     if (!validId(id) || installed.has(id)) continue
     const label = extensionRecords.textOr(row, "label")
@@ -93,19 +89,19 @@ function moveInstalled(old: string, root: string, pending: string) uses files, s
   }
   folders.remove(stage)
   if (known.size != sources.data.size) fileStore.publishAtomicSync(extensionPaths.getSourcesFile(), json.stringify(extensionRecords.documentOf(known), 2), { mode: 0o600 })
-  if (left.length > 0) fileStore.publishAtomicSync(joined(root, NOTICE), json.stringify(left), { mode: 0o600 })
+  if (left.length > 0) fileStore.publishAtomicSync(filesPath.join(root, NOTICE), json.stringify(left), { mode: 0o600 })
   if (installed.size != now.data.size) fileStore.publishAtomicSync(extensionPaths.getInstalledFile(), json.stringify(extensionRecords.documentOf(installed), 2), { mode: 0o600 })
   files.remove(pending)
 }
 
 function takeOver(theirs: string, ours: string) uses files, shell, clock, random {
   const root = extensionPaths.getExtensionsRoot()
-  const old = joined(theirs, "extensions")
-  const pending = joined(ours, PENDING)
+  const old = filesPath.join(theirs, "extensions")
+  const pending = filesPath.join(ours, PENDING)
   if (!folders.exists(pending) && (folders.exists(globalConfig.getGlobalMercuryFile()) || folders.exists(root))) return
-  if (!folders.exists(joined(old, extensionPaths.INSTALLED_FILE))) return
+  if (!folders.exists(filesPath.join(old, extensionPaths.INSTALLED_FILE))) return
   folders.make(ours) catch { return }
-  const lock = files.lock(joined(ours, ".extensions.lock")) catch { return }
+  const lock = files.lock(filesPath.join(ours, ".extensions.lock")) catch { return }
   try {
     if (files.lstat(old).kind == "folder" && (folders.exists(pending) || !folders.exists(root))) {
       if (!folders.exists(pending)) files.writeNew(pending, "1.1", 0o600)
@@ -121,7 +117,7 @@ function replacement(id: string): bool uses files, shell {
   const parsed = extensionManifest.parseExtensionId(id)
   if (parsed == null) return false
   const source = extensionRecords.sourcesOrEmpty().get(parsed.label)
-  if (source == null || extensionBlocklist.matchBlock([id, parsed.label, extensionRecords.text(source, "where")]) != null) return false
+  if (source == null || extensionBlocklist.matchBlock([id, parsed.label, jsonvalue.textOf(source.get("where"))]) != null) return false
   const read = extensionSources.readSourceCatalogue(parsed.label, source)
   const entry = read.catalogue?.extensions.find(item => item.name == parsed.name)
   if (entry == null || entry.git != null) return false
@@ -136,8 +132,8 @@ function replacement(id: string): bool uses files, shell {
 function takeNotice(): string[] uses files, shell {
   const root = extensionPaths.getExtensionsRoot()
   const home = settings.home()
-  if (home == null || folders.exists(joined(home, PENDING))) return []
-  const path = joined(root, NOTICE)
+  if (home == null || folders.exists(filesPath.join(home, PENDING))) return []
+  const path = filesPath.join(root, NOTICE)
   const left = json.parse<Left[]>(files.read(path)) catch { return [] }
   const installed = extensionRecords.installedOrEmpty()
   let lines: string[] = []

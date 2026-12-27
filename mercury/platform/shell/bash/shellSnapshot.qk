@@ -6,7 +6,12 @@ const PATH_LEFT_WITHOUT_PROGRAMS = 96
 
 const LOGIN_EXPORTS_MARK = "__MERCURY_LOGIN_EXPORTS__"
 const LOGIN_ALIASES_MARK = "__MERCURY_LOGIN_ALIASES__"
+const AGENT_HELD_MARK = "\0__MERCURY_AGENT_HELD__\0"
 const PRINTS_EXPORTS = "printf '\\0%s\\0' __MERCURY_LOGIN_EXPORTS__; env -0; printf '%s\\0' __MERCURY_LOGIN_EXPORTS__"
+const PRINTS_OPTIONS = "shopt -p; printf '\\0'; set +o; printf '\\0'; set -f; IFS=$'\\n'"
+const PRINTS_FUNCTIONS = "for __mercury_line in $(declare -F); do declare -f -- \"${__mercury_line##* }\"; printf '\\0'; done; printf '\\0'"
+const HOLDS_THE_AGENT = "{ printf '\\0%s\\0' __MERCURY_AGENT_HELD__; read -r __mercury_line; }"
+const PRINTS_ALIASES = "for __mercury_name in \"${!BASH_ALIASES[@]}\"; do printf '%s\\0%s\\0' \"$__mercury_name\" \"${BASH_ALIASES[$__mercury_name]}\"; done"
 const ZSH_PRINTS_EXPORTS = "'builtin' 'printf' '\\0%s\\0' '__MERCURY_LOGIN_EXPORTS__'; '/usr/bin/env' '-0'; 'builtin' 'printf' '%s\\0' '__MERCURY_LOGIN_EXPORTS__'; 'builtin' 'unsetopt' 'rcs'"
 const ZSH_PRINTS_ALIASES = "'builtin' 'printf' '\\0%s\\0' '__MERCURY_LOGIN_ALIASES__'; 'builtin' 'alias' '-rL'; 'builtin' 'printf' '\\0%s\\0' '__MERCURY_LOGIN_ALIASES__'"
 
@@ -16,7 +21,7 @@ const THEN_RESTART = "then restart Mercury"
 
 type LoginFilesRead = { files: string, only: string, asked: string, other: string }
 
-type BoundedRun = { exitCode: int | null, signal: bool, stdout: string, stderr: string, killed: bool, overflowed: bool, unstarted: string | null, exported: Map<string, string> | null, aliases: string[] }
+type BoundedRun = { exitCode: int | null, stdout: string, stderr: string, killed: bool, overflowed: bool, unstarted: string | null, exported: Map<string, string> | null, aliases: string[] }
 
 const BASH_READS: LoginFilesRead = { files: LOGIN_FILES, only: INTERACTIVE_ONLY, asked: "`bash -l -c true`", other: "`exec zsh -l`" }
 
@@ -24,18 +29,7 @@ let carriedFromZsh: Map<string, string> | null = null
 let zshSettled = false
 let zshAliasLines: string[] = []
 cache(32) let carriedFromBash: Map<string, Map<string, string>> = new Map()
-ring(256) let loginRunsThatFailed: string[] = []
 growing with shellAgents let agentsOfTheSession: string[] = []
-
-door function loginRunFailed(shellPath: string): bool {
-  return loginRunsThatFailed.includes(shellPath)
-}
-
-door function noteFailedLoginRun(shellPath: string) {
-  if (!loginRunsThatFailed.includes(shellPath)) {
-    loginRunsThatFailed.push(shellPath)
-  }
-}
 
 door function loginExports(shellPath: string): Map<string, string> | null {
   return carriedFromZsh ?? carriedFromBash.get(shellPath)
@@ -117,14 +111,17 @@ function aliasesSaidBy(said: string): string[] {
   return lines.slice(0, SNAPSHOT_ALIAS_LIMIT)
 }
 
-function runBounded(line: string, env: Map<string, string>, timeoutMs: int, login: bool): BoundedRun uses shell, clock {
-  let run: BoundedRun = { exitCode: null, signal: false, stdout: "", stderr: "", killed: false, overflowed: false, unstarted: null, exported: null, aliases: [] }
+function runBounded(argv: string[], env: Map<string, string>, timeoutMs: int): BoundedRun uses files, shell, clock {
+  let run: BoundedRun = { exitCode: null, stdout: "", stderr: "", killed: false, overflowed: false, unstarted: null, exported: null, aliases: [] }
   let child = -1
   try {
-    child = shell.start(line, { env })
+    child = shell.start(argv, { env })
   } catch (e: shell.NotStarted) {
     run.unstarted = `exit ${e.code}`
     return run
+  }
+  if (files.system() != "windows") {
+    shell.endInput(child)
   }
   const deadline = clock.awake() + timeoutMs + SNAPSHOT_PATH_PROBE_SETTLE_GRACE_MS
   while (true) {
@@ -155,6 +152,13 @@ function runBounded(line: string, env: Map<string, string>, timeoutMs: int, logi
     }
     run.stdout += piece.stdout
     run.stderr += piece.stderr
+    if (run.stdout.endsWith(AGENT_HELD_MARK)) {
+      cleanupRegistry.registerCleanup(() => {
+        shell.stop(child)
+      })
+      run.exitCode = 0
+      return { ...run, exported: exportedBy(run.stdout, env) }
+    }
     if (run.stdout.length + run.stderr.length > SNAPSHOT_OUTPUT_LIMIT) {
       shell.stop(child)
       run.overflowed = true
@@ -162,20 +166,9 @@ function runBounded(line: string, env: Map<string, string>, timeoutMs: int, logi
     }
   }
   shell.stop(child)
-  if (!login) {
-    return run
-  }
   const said = run.stdout
   const nul = said.indexOf("\x00")
   return { ...run, stdout: nul == -1 ? said : said.slice(0, nul), exported: exportedBy(said, env), aliases: aliasesSaidBy(said) }
-}
-
-function quoted(word: string): string {
-  return shellQuote.quote([word])
-}
-
-function argvLine(file: string, args: string[]): string {
-  return `exec ${[file, ...args].map(word => quoted(word)).join(" ")} </dev/null`
 }
 
 function zshReads(): LoginFilesRead uses shell {
@@ -210,7 +203,7 @@ function loginRunLeftNothing(outcome: BoundedRun, read: LoginFilesRead): shellRe
     return { why: "the login run was ended by a signal", change: `Restart Mercury; if this comes back, run ${read.asked} in a terminal to see which of ${read.files} ends the shell.` }
   }
   if (outcome.exitCode == PATH_LEFT_WITHOUT_PROGRAMS && read.files == LOGIN_FILES) {
-    return { why: "the login files leave PATH without awk, sed, head or cat, which the login run needs to carry anything", change: `Keep /usr/bin and /bin on PATH in ${LOGIN_FILES}, ${THEN_RESTART}.` }
+    return { why: "the login files leave PATH without env, which the login run needs to carry anything", change: `Keep /usr/bin and /bin on PATH in ${LOGIN_FILES}, ${THEN_RESTART}.` }
   }
   return { why: `the login run ended with exit ${outcome.exitCode}`, change: `Find the line in ${read.files} that ends the shell (an \`exit\`, or a command that fails under \`set -e\`) and run it ${read.only}, ${THEN_RESTART}.` }
 }
@@ -226,21 +219,18 @@ function zshOfTheUser(): string | null uses files, shell, clock {
   if (files.system() == "windows") {
     return null
   }
-  return shellRecord.zshNamedBeforeBash([subprocessEnv.subprocessEnv("window", false).get("SHELL"), userinfo.read().shell])
+  return shellRecord.zshNamedBeforeBash([subprocessEnv.subprocessEnv("person", false).get("SHELL"), userinfo.read().shell])
 }
 
-function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses shell, clock {
-  if (exported == null || exported == "" || agentKept(exported)) {
+function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses files, shell, clock {
+  if (files.system() == "windows" || exported == null || exported == "" || agentKept(exported)) {
     return
   }
   const pid = parseInt(exported, 10)
   if (pid == null || pid <= 1) {
     return
   }
-  const named = shell.run(["ps", "-o", "comm=", "-p", String(pid)], { timeout: 5000, env: shell.environ() }) catch {
-    return
-  }
-  if (!named.stdout.trim().endsWith("ssh-agent")) {
+  if (shell.process(pid)?.name != "ssh-agent") {
     return
   }
   if (!reached) {
@@ -248,10 +238,7 @@ function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses
     return
   }
   cleanupRegistry.registerCleanup(() => {
-    try {
-      endAgent(pid)
-    } catch (e: shell.NotStarted) {
-    }
+    endAgent(pid)
   })
 }
 
@@ -261,7 +248,7 @@ function endAgent(pid: int) uses shell {
 
 function carriedBy(run: BoundedRun, supplies: bool): Map<string, string> | null uses files, shell, clock {
   const exported = supplies && !run.killed && run.exitCode == 0 ? run.exported : null
-  const reached = exported != null && exported.has("SSH_AUTH_SOCK") && !subprocessEnv.subprocessEnv("window", false).has("SSH_AUTH_SOCK")
+  const reached = exported != null && exported.has("SSH_AUTH_SOCK") && !subprocessEnv.subprocessEnv("person", false).has("SSH_AUTH_SOCK")
   const loginExported = run.exported
   settleAgentOfTheLoginFiles(loginExported == null ? null : loginExported.get("SSH_AGENT_PID"), reached)
   if (exported == null) {
@@ -279,11 +266,11 @@ function zshLoginFilesRead(zsh: string, session: bool): string[] uses files, she
   if (had != null) {
     return had
   }
-  let env = subprocessEnv.subprocessEnv("window", false)
+  let env = subprocessEnv.subprocessEnv("person", false)
   env.set("GIT_EDITOR", "true")
   env.set("MERCURY", "1")
   env.set("SHELL_SESSIONS_DISABLE", "1")
-  const run = runBounded(argvLine(zsh, ["-l", "-i", "-c", `${ZSH_PRINTS_ALIASES}; ${ZSH_PRINTS_EXPORTS}`]), env, SNAPSHOT_CAPTURE_BOUND_MS, true)
+  const run = runBounded([zsh, "-l", "-i", "-c", `${ZSH_PRINTS_ALIASES}; ${ZSH_PRINTS_EXPORTS}`], env, SNAPSHOT_CAPTURE_BOUND_MS)
   const carried = carriedBy(run, session)
   let absence: shellRecord.LoginFilesAbsence | null = null
   if (run.killed || run.exitCode != 0) {
@@ -306,64 +293,33 @@ function randomSnapshotSuffix(): string uses random {
   return suffix
 }
 
-function loginPathEntries(carried: Map<string, string> | null, captured: Map<string, string>): string[] uses files {
-  const platform = files.system()
-  let held: string[] = []
-  let login: string[] = []
-  for (const [name, value] of captured) {
-    if (hostSpawn.toolShellEnvKey(name, platform) == "PATH") {
-      held = platform == "windows" ? value.split(";").map(entry => windowsPaths.windowsPathToPosixPath(entry)) : value.split(":")
-    }
-  }
-  for (const [name, value] of carried ?? new Map()) {
-    if (hostSpawn.toolShellEnvKey(name, platform) == "PATH") {
-      login = value.split(":")
-    }
-  }
-  return login.filter(entry => entry != "" && !held.includes(entry))
+function captureScript(reads: string[], said: string, agent: string): string uses files {
+  const lines = [
+    ...reads.map(path => `source ${shellQuote.quoteOne(path)} < /dev/null`),
+    `command -v env >/dev/null 2>&1 || exit ${PATH_LEFT_WITHOUT_PROGRAMS}`,
+    PRINTS_EXPORTS,
+    `{ ${PRINTS_OPTIONS}; ${PRINTS_FUNCTIONS}; ${PRINTS_ALIASES}; } >| ${shellQuote.quoteOne(said)}`
+  ]
+  return [...lines, ...(files.system() == "windows" ? [`[ "\${SSH_AUTH_SOCK-}" = ${shellQuote.quoteOne(agent)} ] || ${HOLDS_THE_AGENT}`] : [])].join("\n")
 }
 
-function appendsPathEntries(entries: string[]): string {
-  return `for __mercury_entry in ${entries.map(entry => quoted(entry)).join(" ")}; do case ":$PATH:" in *":$__mercury_entry:"*) ;; *) PATH="$PATH:$__mercury_entry" ;; esac; done; export PATH; unset __mercury_entry`
-}
-
-type Capture = { snapshotFilePath: string, configFile: string | null, collectDefinitions: bool, checkPrograms: bool }
-
-function buildCaptureScript(p: Capture): string uses files {
-  let lines: string[] = [`SNAPSHOT_FILE=${quoted(p.snapshotFilePath)}`]
-  const groupMark = loginShell.loginGroupMarkLine("__MERCURY_LOGIN_GROUP__")
-  if (groupMark != null) {
-    lines.push(groupMark)
+function definitionsSaid(said: string): string[] | null uses files {
+  const parts = nulParts(said)
+  const functionsEnd = parts.indexOf("", 2)
+  if (functionsEnd == -1) {
+    return null
   }
-  lines.push(p.configFile != null ? `source ${quoted(p.configFile)} < /dev/null` : "# no user config file to source")
-  lines.push(PRINTS_EXPORTS)
-  if (p.checkPrograms) {
-    lines.push(`for __mercury_program in awk sed head cat; do command -v "$__mercury_program" >/dev/null 2>&1 || exit ${PATH_LEFT_WITHOUT_PROGRAMS}; done`)
+  let lines = ["unalias -a 2>/dev/null || true", "{ shopt -s extglob"]
+  for (const body of parts.slice(2, functionsEnd)) {
+    lines.push(`eval ${shellQuoting.posixSingleQuote(body)}`)
   }
-  lines.push("echo \"# Mercury shell environment snapshot\" >| \"$SNAPSHOT_FILE\"")
-  lines.push("echo \"unalias -a 2>/dev/null || true\" >> \"$SNAPSHOT_FILE\"")
-  if (p.collectDefinitions) {
-    lines.push("echo \"# Functions\" >> \"$SNAPSHOT_FILE\"")
-    lines.push(shellRecord.SNAPSHOT_READS_FUNCTIONS)
-    lines.push("for __mercury_fn in $(declare -F | awk '{print $NF}'); do")
-    lines.push("  printf 'eval %q\\n' \"$(declare -f -- \"$__mercury_fn\")\" >> \"$SNAPSHOT_FILE\"")
-    lines.push("done")
-    lines.push("echo \"} >/dev/null 2>&1\" >> \"$SNAPSHOT_FILE\"")
-    lines.push("echo \"# Shell Options\" >> \"$SNAPSHOT_FILE\"")
-    for (const option of shellRecord.SNAPSHOT_OPTIONS) {
-      lines.push(option)
+  lines.push("} >/dev/null 2>&1", parts[0], ...parts[1].split("\n").filter(line => line.startsWith("set -o ")), "shopt -s expand_aliases")
+  for (let i = functionsEnd + 1; i + 1 < parts.length; i += 2) {
+    if (files.system() != "windows" || !parts[i + 1].includes("winpty")) {
+      lines.push(`alias -- ${parts[i]}=${shellQuoting.posixSingleQuote(parts[i + 1])}`)
     }
-    lines.push("echo \"# Aliases\" >> \"$SNAPSHOT_FILE\"")
-    const aliasFilter = loginShell.snapshotAliasPipelineFilter()
-    lines.push(`( set +o posix 2>/dev/null; alias )${aliasFilter} | sed 's/^alias /alias -- /' | head -n 1000 >> "$SNAPSHOT_FILE"`)
-  } else {
-    lines.push(shellRecord.SNAPSHOT_KEEPS_ALIASES)
   }
-  lines.push("if [ ! -f \"$SNAPSHOT_FILE\" ]; then")
-  lines.push("  echo \"snapshot file was not created\" >&2")
-  lines.push("  exit 1")
-  lines.push("fi")
-  return lines.join("\n")
+  return lines
 }
 
 function dropped(path: string) uses files {
@@ -373,10 +329,20 @@ function dropped(path: string) uses files {
   }
 }
 
+function filesToRead(hostBash: bool): string[] uses files, shell {
+  const home = loginShell.homeOfTheShell()
+  const login = hostBash ? [] : loginShell.BASH_LOGIN_FILES.map(name => `${home}/${name}`).filter(path => folders.exists(path)).slice(0, 1)
+  return [...login, ...[`${home}/${shellRecord.SNAPSHOT_PROFILE.file}`].filter(path => folders.exists(path))]
+}
+
 function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: bool): string | null uses files, shell, clock, random {
   const scratch = keptNowhere
   const session = !scratch
   const hostBash = loginShell.isHostPosixBash()
+  const reads = filesToRead(hostBash)
+  if (!hostBash && reads.length == 0) {
+    return null
+  }
   const mercuryHome = settings.home() ?? "."
   let snapshotDir = `${mercuryHome}/shell-snapshots`
   if (scratch) {
@@ -391,49 +357,28 @@ function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: boo
   } catch (e: NotFound | Denied) {
     if (!folders.exists(snapshotDir)) {
       const why = `the folder ${snapshotDir} could not be made (${e.path}), so no login run was tried`
-      if (hostBash) {
-        shellRecord.noteLoginFiles({ why, change: `Make ${mercuryHome} a folder Mercury can write in, or name another in MERCURY_CONFIG_DIR, ${THEN_RESTART}.` })
-      }
+      shellRecord.noteLoginFiles({ why, change: `Make ${mercuryHome} a folder Mercury can write in, or name another in MERCURY_CONFIG_DIR, ${THEN_RESTART}.` })
       return null
     }
   }
-  const profile = shellRecord.SNAPSHOT_PROFILE
-  const userHome = shell.env("HOME") ?? ""
-  const configFile = `${userHome}/${profile.file}`
-  const hasConfigFile = folders.exists(configFile)
-  let hasLoginFile = false
-  for (const name of loginShell.BASH_LOGIN_FILES) {
-    if (folders.exists(`${userHome}/${name}`)) {
-      hasLoginFile = true
-    }
-  }
-  const snapshotFilePath = `${snapshotDir}/snapshot-${profile.kind}-${clock.now()}-${randomSnapshotSuffix()}.sh`
-  const stagingFilePath = scratch ? snapshotFilePath : `${snapshotFilePath}.tmp`
-  const baseEnv = subprocessEnv.subprocessEnv("window", false)
-  const captureScript = buildCaptureScript({
-    snapshotFilePath: stagingFilePath,
-    configFile: hasConfigFile ? configFile : null,
-    collectDefinitions: hostBash || hasConfigFile || hasLoginFile,
-    checkPrograms: hostBash
-  })
-  let captureEnv = baseEnv
-  if (!hostBash) {
-    captureEnv.set("SHELL", record.path)
-  }
+  const snapshotFilePath = `${snapshotDir}/snapshot-${shellRecord.SNAPSHOT_PROFILE.kind}-${clock.now()}-${randomSnapshotSuffix()}.sh`
+  const saidFilePath = `${snapshotFilePath}.tmp`
+  let captureEnv = windowsShellRoad.environmentUnder(record, subprocessEnv.subprocessEnv("person", false))
   captureEnv.set("GIT_EDITOR", "true")
   captureEnv.set("MERCURY", "1")
+  if (!hostBash) {
+    captureEnv.set("SHELL", record.path)
+    captureEnv.set("SSH_ASKPASS", "false")
+    captureEnv.set("SSH_ASKPASS_REQUIRE", "force")
+  }
+  const script = captureScript(reads, saidFilePath, captureEnv.get("SSH_AUTH_SOCK") ?? "")
+  const argv = hostBash ? [record.path, "-c", "-l", script] : [record.path, "--noprofile", "-l", "-c", msysArgv.protectBackslashRunsFromMsysArgv(script)]
   const userZsh = zshOfTheUser()
-  const args = ["-c", "-l", captureScript]
-  const capture = spawn runBounded(argvLine(record.path, args), captureEnv, SNAPSHOT_CAPTURE_BOUND_MS, true)
+  const capture = spawn runBounded(argv, captureEnv, SNAPSHOT_CAPTURE_BOUND_MS)
   const zshAliases = userZsh != null ? zshLoginFilesRead(userZsh, session) : []
   const run = await capture catch (e: Fault) {
-    if (loginShell.remembersFailedLoginRun(session)) {
-      noteFailedLoginRun(record.path)
-    }
-    if (hostBash) {
-      shellRecord.noteLoginFiles({ why: `${e.what} at ${e.at}`, change: THEN_RESTART })
-    }
-    dropped(stagingFilePath)
+    shellRecord.noteLoginFiles({ why: `${e.what} at ${e.at}`, change: THEN_RESTART })
+    dropped(saidFilePath)
     return null
   }
   const carried = carriedBy(run, loginShell.carriesBashLoginExports(session, userZsh != null))
@@ -441,46 +386,34 @@ function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: boo
     keepBashExports(record.path, carried)
   }
   if (run.killed || run.exitCode != 0) {
-    if (loginShell.remembersFailedLoginRun(session)) {
-      noteFailedLoginRun(record.path)
-    }
-    if (hostBash) {
-      shellRecord.noteLoginFiles(loginRunLeftNothing(run, BASH_READS))
-    }
-    dropped(stagingFilePath)
+    shellRecord.noteLoginFiles(loginRunLeftNothing(run, BASH_READS))
+    dropped(saidFilePath)
     return null
   }
-  if (!folders.exists(stagingFilePath)) {
-    if (loginShell.remembersFailedLoginRun(session)) {
-      noteFailedLoginRun(record.path)
-    }
-    if (hostBash) {
-      shellRecord.noteLoginFiles(loginRunHandedOver(BASH_READS))
-    }
+  let said = ""
+  try {
+    said = files.read(saidFilePath)
+  } catch (e: NotFound | Denied) {
+    shellRecord.noteLoginFiles(loginRunHandedOver(BASH_READS))
     return null
   }
-  if (hostBash) {
-    shellRecord.noteLoginFiles(null)
+  dropped(saidFilePath)
+  const lines = definitionsSaid(said)
+  if (lines == null) {
+    shellRecord.noteLoginFiles(loginRunHandedOver(BASH_READS))
+    return null
   }
+  shellRecord.noteLoginFiles(null)
   if (scratch) {
-    dropped(stagingFilePath)
     try {
       files.remove(snapshotDir)
     } catch (e: NotFound | Denied) {
     }
     return null
   }
-  const added = loginPathEntries(loginExports(record.path), baseEnv)
   try {
-    if (added.length > 0) {
-      files.append(stagingFilePath, `${appendsPathEntries(added)}\n`)
-    }
-    if (zshAliases.length > 0) {
-      files.append(stagingFilePath, `${zshAliases.join("\n")}\n`)
-    }
-    files.rename(stagingFilePath, snapshotFilePath)
+    files.write(snapshotFilePath, `${[...lines, ...zshAliases].join("\n")}\n`)
   } catch (e: NotFound | Denied) {
-    dropped(stagingFilePath)
     return null
   }
   cleanupRegistry.registerCleanup(() => {

@@ -139,7 +139,7 @@ function crewmateWaitWords(wait: CrewmateWaitV1 | null, nowMs: int | null): stri
     case "first-byte":
       return `waiting for the first byte${counter != null ? `${itemGap.GAP}${counter}` : ""}, limit ${crewmateWaitBudget(wait.budgetMs ?? 0)}`
     case "retry": {
-      const ladder = wait.attempt != null ? ` (retry ${wait.attempt}${wait.of != null ? ` of ${wait.of}` : ""})` : ""
+      const ladder = wait.attempt != null ? ` (retry ${recoveryBudget.counted(wait.attempt, wait.of ?? null)})` : ""
       return `retrying in ${crewmateWaitBudget((wait.budgetMs ?? 0) - (nowMs == null ? 0 : nowMs - wait.sinceMs))} \u{2014} ${wait.reason ?? "a provider fault"}${ladder}`
     }
     case "replying":

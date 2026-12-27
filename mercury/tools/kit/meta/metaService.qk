@@ -1,9 +1,5 @@
 const SERVICE_MUTATING_OPS = ["start", "stop", "restart", "input"]
 
-function userFacingName(): string {
-  return "Service"
-}
-
 function getToolUseSummary(op: string | null, name: string | null): string | null {
   if (op == null || op == "") {
     return null

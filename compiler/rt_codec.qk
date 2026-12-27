@@ -431,14 +431,15 @@ function next(h: block, f: int): int {
       return -1
     }
     const shape = load(f + 56)
-    const made = kind > 0 && load(shape + 8) == layout.CODE_KEY
+    const first = load(shape + 8)
+    const made = first == layout.CODE_KEY || first <= layout.NATIVE_KEY
     const field = load(value + layout.FIELDS + i * 8)
     const key = made ? load(shape + 8 + i * 16) : 0
     store(f + 16, i + 1)
     if (key == layout.CELL_KEY || key == layout.WORD_KEY) {
       return rt_journal.stop(0x203a64726f636572, 0x6620646572616873, 0xa6e6f6974636e75, 24)
     }
-    if (key == layout.CODE_KEY) {
+    if (made && i == 0) {
       return chosen(f, field < 0 ? field << 1 : ((field - anchor(h)) << 1) | 1, 0)
     }
     return chosen(f, field, load(shape + 16 + i * 16))
@@ -646,8 +647,7 @@ function wanted(f: int): int {
   }
   const shape = load(f + 32)
   const i = load(f + 16)
-  const made = load(shape + 8) == layout.CODE_KEY
-  return made && load(shape + 8 + i * 16) == layout.CODE_KEY ? 0 : load(shape + 16 + i * 16)
+  return load(shape + 16 + i * 16)
 }
 
 function filled(h: block, f: int, child: int): int {
@@ -665,8 +665,12 @@ function filled(h: block, f: int, child: int): int {
     store(f + 56, 0)
   } else {
     const shape = load(f + 32)
-    if (load(shape + 8) == layout.CODE_KEY && load(shape + 8 + i * 16) == layout.CODE_KEY) {
-      store(value + layout.FIELDS, (child & 1) == 0 ? child >> 1 : (child >> 1) + anchor(h))
+    const first = load(shape + 8)
+    if (i == 0 && first <= layout.NATIVE_KEY) {
+      const local = (first & 1) == 0
+      store(value + layout.FIELDS, local ? shape + (first - layout.NATIVE_KEY) / 2 : (first - layout.JOB_KEY) / 2)
+    } else if (i == 0 && first == layout.CODE_KEY) {
+      return damaged()
     } else {
       rt_record.put(value, i, child)
     }
@@ -690,4 +694,33 @@ function value(h: block, answer: int, heap: block): int {
   const whole = load(reader) == load(reader + 8)
   rt_heap.free(h, reader)
   return whole ? result : damaged()
+}
+
+function sameArguments(past: block, current: block, size: number): bool {
+  const shapes = rt_job.registry(heap())
+  let first = 0
+  let at = 0
+  while (at < size) {
+    const kind = load(current + at)
+    if (kind >= ARM) {
+      const shape = shapeAt(shapes, kind - ARM)
+      if (load(shape) > 0 && load(shape + 8) <= layout.NATIVE_KEY) {
+        const field = at + 16
+        if (rt_bytes.compare(current + first, past + first, field - first) != 0 || ((load(current + field) ^ load(past + field)) & 1) != 0) return false
+        first = field + 8
+        at = first
+      } else {
+        at += 8
+      }
+    } else if (kind == ABSENT) {
+      at += 8
+    } else if (kind == layout.STRING_TAG) {
+      at += 16 + ((load(current + at + 8) + 7) & -8)
+    } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+      at += 24
+    } else {
+      at += 16
+    }
+  }
+  return rt_bytes.compare(current + first, past + first, size - first) == 0
 }

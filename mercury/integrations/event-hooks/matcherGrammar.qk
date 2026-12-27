@@ -1,16 +1,11 @@
-const COMMAND_TOOLS = ["Bash", "PowerShell"]
 const READERS = ["Read", "NotebookRead", "Glob", "Grep"]
-
-function word(c: string): bool {
-  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_"
-}
 
 function toolName(text: string): bool {
   if (text == "") {
     return false
   }
   for (let i = 0; i < text.length; i += 1) {
-    if (!word(text[i])) {
+    if (!asciiKinds.wordText(text[i])) {
       return false
     }
   }
@@ -25,7 +20,7 @@ function mcpServerGlob(text: string): bool {
 }
 
 function ruleArgumentOf(name: string): string {
-  if (COMMAND_TOOLS.includes(name)) {
+  if (toolList.startsOf(name).kind != "nothing") {
     return "command"
   }
   if (READERS.includes(name) || toolList.writesOf(name).kind != "unnamed") {
@@ -80,7 +75,7 @@ function ruleClausesOf(matcher: string): permissions.PermissionRuleValue[] | nul
 function namesOnly(matcher: string): bool {
   let plain = true
   for (let i = 0; i < matcher.length; i += 1) {
-    if (!word(matcher[i]) && matcher[i] != "|") {
+    if (!asciiKinds.wordText(matcher[i]) && matcher[i] != "|") {
       plain = false
     }
   }
@@ -127,7 +122,7 @@ function matcherArgumentFault(matcher: string | null): string | null {
     if (clause.ruleContent == null || ruleArgumentOf(clause.toolName) != "") {
       continue
     }
-    return `match reads the arguments of these tools only: ${COMMAND_TOOLS.concat(["WebFetch"], READERS).join(", ")} and the tools that name the files they write. ${clause.toolName} is not one of them: ${json.stringify({ kind: "string", string: matcher })}`
+    return `match reads the arguments of these tools only: ${toolList.starting().concat(["WebFetch"], READERS).join(", ")} and the tools that name the files they write. ${clause.toolName} is not one of them: ${json.stringify({ kind: "string", string: matcher })}`
   }
   return null
 }

@@ -1,0 +1,180 @@
+const MOST = 12
+
+const NAMED = 3
+
+const DOOR = ["driver.local", "driver.next", "driver.open"]
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  if (t.verified.size > 0) {
+    return
+  }
+  if (b.mains.length == 0) {
+    lent(t, b)
+    return
+  }
+  const live = b.named.size > 0 ? b.named : growth.reached(t, b)
+  const root = statements.home(t, b)
+  let shared: Map<string, bool> = new Map()
+  for (const path of inputs.models()) {
+    shared.set(path, true)
+  }
+  let alive: Map<int, bool> = new Map()
+  for (const each of live.keys()) {
+    alive.set(t.nodes[each].tok, true)
+  }
+  let lends: Map<string, bool> = new Map()
+  let kept: Map<int, bool> = new Map()
+  let queue: int[] = []
+  for (const each of t.roots) {
+    if (!shared.has(t.files[syntax.unit(t, t.nodes[each].tok)].path) || DOOR.indexOf(nameOf(t, each)) < 0) {
+      continue
+    }
+    lends.set(nameOf(t, each), true)
+    if (!alive.has(t.nodes[each].tok) && judged(t, root, each)) {
+      kept.set(each, true)
+      queue.push(each)
+    }
+  }
+  for (let at = 0; at < queue.length; at += 1) {
+    growth.named(t, b, queue[at], kept, queue)
+  }
+  for (const each of kept.keys()) {
+    alive.set(t.nodes[each].tok, true)
+  }
+  let idle: int[] = []
+  let below: Map<int, bool> = new Map()
+  for (const each of t.roots) {
+    if (alive.has(t.nodes[each].tok) || !judged(t, root, each) || read(t, b, each)) {
+      continue
+    }
+    idle.push(each)
+    alive.set(t.nodes[each].tok, true)
+    for (const other of under(t, b, each, live)) {
+      below.set(other, true)
+    }
+  }
+  let found: string[] = []
+  for (const each of idle) {
+    if (found.length < MOST && !below.has(each)) {
+      found.push(told(t, each, under(t, b, each, live), shared))
+    }
+  }
+  if (idle.length > 0 && found.length == 0) {
+    found.push(told(t, idle[0], under(t, b, idle[0], live), shared))
+  }
+  for (const id of b.unnamed.keys()) {
+    if (found.length >= MOST) { break }
+    if (!owned(t, root, id)) { continue }
+    found.push(diag.at(t, t.nodes[id].tok, `remove type ${t.nodes[id].text} or use it: nothing names it`))
+  }
+  for (const name of DOOR) {
+    if (found.length < MOST && !lends.has(name) && seals.present(t, name)) {
+      found.push(`compiler/uncalled.qk:5:7: remove "${name}" from DOOR: the program has no ${name}`)
+    }
+  }
+  if (found.length > 0) {
+    b.error = found.join("\n")
+  }
+}
+
+function lent(t: schema.Tree, mut b: schema.Table) {
+  let reached: Map<int, bool> = new Map()
+  let queue: int[] = []
+  let ours = false
+  for (const each of t.roots) {
+    const path = t.files[syntax.unit(t, t.nodes[each].tok)].path
+    if (path.startsWith("library/")) {
+      ours = ours || path == "library/models.qk"
+      reached.set(each, true)
+      queue.push(each)
+    }
+  }
+  if (!ours) {
+    return
+  }
+  for (let at = 0; at < queue.length; at += 1) {
+    growth.named(t, b, queue[at], reached, queue)
+  }
+  let names: Map<string, bool> = new Map()
+  for (const each of reached.keys()) {
+    names.set(nameOf(t, each), true)
+  }
+  for (const name of DOOR) {
+    if (!names.has(name) && b.error == "") {
+      b.error = `compiler/uncalled.qk:5:7: remove "${name}" from DOOR: library/models.qk does not reach ${name}`
+    }
+  }
+}
+
+function read(t: schema.Tree, b: schema.Table, each: int): bool {
+  for (const gate of t.gates) {
+    if (gate.except >= 0 && seals.constant(t, gate.except) == each) {
+      return true
+    }
+  }
+  if (t.nodes[each].text == "TERMS" && t.files[syntax.unit(t, t.nodes[each].tok)].path.endsWith("Terms.qk")) {
+    return true
+  }
+  if (orders(t, each)) {
+    return true
+  }
+  return t.nodes[each].text == "CHECKED_RECURSION" && syntax.unit(t, t.nodes[each].tok) == syntax.unit(t, t.nodes[b.mains[0]].tok)
+}
+
+function orders(t: schema.Tree, each: int): bool {
+  const value = t.nodes[each].tag == tag.GLOBAL ? t.nodes[each].kids[1] : -1
+  if (value < 0 || t.nodes[value].tag != tag.CALL || t.nodes[value].target != builtin.CARRIED) {
+    return false
+  }
+  return t.nodes[t.nodes[value].kids[1]].text.endsWith(".qkorder")
+}
+
+function judged(t: schema.Tree, root: string | null, each: int): bool {
+  const kind = t.nodes[each].tag
+  if (kind != tag.GLOBAL && kind != tag.MEMORY && (kind != tag.FN || t.nodes[each].kids[3] < 0)) {
+    return false
+  }
+  return owned(t, root, each)
+}
+
+function owned(t: schema.Tree, root: string | null, each: int): bool {
+  const file = t.files[syntax.unit(t, t.nodes[each].tok)]
+  return file.supplied && !file.path.startsWith("compiler/") && !file.path.startsWith("library/") && statements.own(root, file.path)
+}
+
+function under(t: schema.Tree, b: schema.Table, each: int, live: Map<int, bool>): int[] {
+  let seen: Map<int, bool> = new Map()
+  seen.set(each, true)
+  let queue: int[] = [each]
+  for (let at = 0; at < queue.length; at += 1) {
+    growth.named(t, b, queue[at], seen, queue)
+  }
+  let out: int[] = []
+  for (const other of queue) {
+    if (other != each && !live.has(other)) {
+      out.push(other)
+    }
+  }
+  return out
+}
+
+function told(t: schema.Tree, each: int, others: int[], shared: Map<string, bool>): string {
+  let names: string[] = []
+  for (const other of others) {
+    if (names.length < NAMED) {
+      names.push(nameOf(t, other))
+    }
+  }
+  const more = others.length > names.length ? ` and ${others.length - names.length} more` : ""
+  const along = names.length == 0 ? "" : ` with ${names.join(", ")}${more}, which only it uses`
+  const name = nameOf(t, each)
+  const hint = shared.has(t.files[syntax.unit(t, t.nodes[each].tok)].path) ? `. If library/models.qk calls ${name}, write "${name}" in DOOR in compiler/uncalled.qk` : ""
+  if (t.nodes[each].tag == tag.FN) {
+    return diag.at(t, t.nodes[each].tok, `call ${name} where its work is necessary, or remove it${along}: main does not reach a call of ${name}${hint}`)
+  }
+  return diag.at(t, t.nodes[each].tok, `use ${name}, or remove it${along}: main does not reach a function that names it${hint}`)
+}
+
+function nameOf(t: schema.Tree, each: int): string {
+  return `${bindings.moduleOf(t, each)}.${t.nodes[each].text.split("<")[0]}`
+}

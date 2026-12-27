@@ -1,26 +1,12 @@
 type Pending = { setting: string | null }
 
-type ModelTransitionReceipt = {
-  previous: string | null,
-  requested: string | null,
-  applied: string | null,
-  resolution: "applied" | "cancelled-pending",
-  boundary: "idle" | "turn-boundary",
-  crossProvider: bool,
-  cacheDisposition: "none" | "keyed-sections-recompute-once"
-}
-
-type TransitionStateSlice = { engineModel: string | null, engineModelForSession: string | null, pendingModelSwitch: Pending | null, lastModelTransition?: ModelTransitionReceipt }
+type TransitionStateSlice = { engineModel: string | null, engineModelForSession: string | null, pendingModelSwitch: Pending | null }
 
 type SettledSelection =
   | { kind: "no-op" }
-  | { kind: "cancelled-pending", patch: TransitionStateSlice, receipt: ModelTransitionReceipt }
-  | { kind: "queued", patch: TransitionStateSlice, crossProvider: bool }
-  | { kind: "applied", patch: TransitionStateSlice, receipt: ModelTransitionReceipt }
-
-type Boundary = { patch: TransitionStateSlice, receipt: ModelTransitionReceipt }
-
-type SeatReceiptState = "applied" | "queued" | "no-op" | "refused"
+  | { kind: "cancelled-pending" }
+  | { kind: "queued" }
+  | { kind: "applied" }
 
 type TransitionDispositionClass = "carried-exact" | "tool-results-exact" | "thinking-continuity-reset" | "stateless-replay-reset" | "image-degraded" | "unknown-block-degraded"
 
@@ -73,33 +59,20 @@ function currentOf(prev: TransitionStateSlice): string | null {
   return prev.engineModel
 }
 
-function settleModelSelection(prev: TransitionStateSlice, next: string | null, turnActive: bool, boundary: "idle" | "turn-boundary"): SettledSelection {
+function settleModelSelection(prev: TransitionStateSlice, next: string | null, turnActive: bool): SettledSelection {
   const current = currentOf(prev)
   const pending = prev.pendingModelSwitch
   if (resolvedOf(current) == resolvedOf(next)) {
     if (pending != null) {
-      const receipt: ModelTransitionReceipt = { previous: current, requested: pending.setting, applied: current, resolution: "cancelled-pending", boundary, crossProvider: false, cacheDisposition: "none" }
-      return { kind: "cancelled-pending", patch: { ...prev, pendingModelSwitch: null, lastModelTransition: receipt }, receipt }
+      return { kind: "cancelled-pending" }
     }
     return { kind: "no-op" }
   }
-  const crossProvider = crossesProvider(current, next)
+  crossesProvider(current, next)
   if (turnActive) {
-    return { kind: "queued", patch: { ...prev, pendingModelSwitch: { setting: next } }, crossProvider }
+    return { kind: "queued" }
   }
-  const receipt: ModelTransitionReceipt = { previous: current, requested: next, applied: next, resolution: "applied", boundary, crossProvider, cacheDisposition: "keyed-sections-recompute-once" }
-  return { kind: "applied", patch: { engineModel: next, engineModelForSession: null, pendingModelSwitch: null, lastModelTransition: receipt }, receipt }
-}
-
-function settlePendingAtBoundary(prev: TransitionStateSlice): Boundary | null {
-  const pending = prev.pendingModelSwitch
-  if (pending == null) {
-    return null
-  }
-  const next = pending.setting
-  const current = currentOf(prev)
-  const receipt: ModelTransitionReceipt = { previous: current, requested: next, applied: next, resolution: "applied", boundary: "turn-boundary", crossProvider: crossesProvider(current, next), cacheDisposition: "keyed-sections-recompute-once" }
-  return { patch: { engineModel: next, engineModelForSession: null, pendingModelSwitch: null, lastModelTransition: receipt }, receipt }
+  return { kind: "applied" }
 }
 
 function crossesProvider(from: string | null, next: string | null): bool {

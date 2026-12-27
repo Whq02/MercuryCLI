@@ -1,4 +1,4 @@
-type PathEntryOutcome = { state: "on-path" | "reachable" | "present" | "would-write" | "written" | "refused", dir: string, targets: string[], resolved: string, reason: string, line: string, note: string }
+type PathEntryOutcome = { state: "on-path" | "reachable" | "present" | "would-write" | "written" | "refused", dir: string, targets: string[], resolved: string, reason: string, line: string }
 
 type UserPathRead = { state: "ok" | "absent" | "failed", value: string, kind: "ExpandString" | "String", note: string }
 
@@ -10,6 +10,8 @@ const MADE_FILE_MARK = "quicksilver-made-this-file"
 
 const WIN32_USER_PATH_STORE = "the user PATH (HKCU\\Environment)"
 
+const VERSION_ANSWER_MS = 5000
+
 const BASH_LOGIN_FILES = [".bash_profile", ".bash_login", ".profile"]
 
 const WIN32_READ_USER_PATH_PS1 = "$ErrorActionPreference = 'Stop'\ntry { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }\n$key = $null\ntry {\n  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $false)\n} catch {\n  Write-Output ('FAILED ' + $PSItem.Exception.Message)\n  exit 0\n}\nif ($null -eq $key) { Write-Output 'FAILED HKCU\\Environment could not be opened'; exit 0 }\ntry {\n  $raw = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)\n  if ($null -eq $raw) { Write-Output 'ABSENT'; exit 0 }\n  $kind = $key.GetValueKind('Path')\n  Write-Output ('KIND ' + $kind.ToString())\n  Write-Output ('VALUE ' + [string]$raw)\n} finally { $key.Close() }\n"
@@ -17,7 +19,7 @@ const WIN32_READ_USER_PATH_PS1 = "$ErrorActionPreference = 'Stop'\ntry { [Consol
 const WIN32_WRITE_USER_PATH_PS1 = "$ErrorActionPreference = 'Stop'\ntry { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }\n$expected = [string]$env:QUICKSILVER_PATH_EXPECTED\n$value = [string]$env:QUICKSILVER_PATH_VALUE\n$kindName = [string]$env:QUICKSILVER_PATH_KIND\nif (-not $value) { Write-Output 'EMPTY refusing to write an empty PATH'; exit 0 }\n$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)\nif ($null -eq $key) { Write-Output 'FAILED HKCU\\Environment could not be opened for writing'; exit 0 }\ntry {\n  $current = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)\n  if (($null -eq $current) -or ([string]$current -cne $expected)) { Write-Output 'MOVED the user PATH changed since it was read; nothing was written'; exit 0 }\n  $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString\n  if ($kindName -eq 'String') { $kind = [Microsoft.Win32.RegistryValueKind]::String }\n  $key.SetValue('Path', $value, $kind)\n} finally { $key.Close() }\ntry {\n  Add-Type -Namespace QuicksilverInstall -Name Env -MemberDefinition @'\n[DllImport(\"user32.dll\", SetLastError = true, CharSet = CharSet.Auto)]\npublic static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);\n'@\n  $result = [UIntPtr]::Zero\n  [QuicksilverInstall.Env]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result) | Out-Null\n} catch { }\nWrite-Output 'WRITTEN'\n"
 
 function blank(state: "on-path" | "reachable" | "present" | "would-write" | "written" | "refused", dir: string, line: string): PathEntryOutcome {
-  return { state, dir, targets: [], resolved: "", reason: "", line, note: "" }
+  return { state, dir, targets: [], resolved: "", reason: "", line }
 }
 
 function spellUnderHome(dir: string, home: string, prefix: string): string {
@@ -101,7 +103,7 @@ function decidePosix(roots: installLayout.LayoutRoots, first: bool = false): Dec
   } else if (name == "bash") {
     let login = join(home, ".profile")
     for (const candidate of BASH_LOGIN_FILES) {
-      if (filesFile.readFileSafe(join(home, candidate)) == null) {
+      if (quietly.read(join(home, candidate)) == null) {
         continue
       }
       login = join(home, candidate)
@@ -116,7 +118,7 @@ function decidePosix(roots: installLayout.LayoutRoots, first: bool = false): Dec
   const command = (made: bool): string => name == "fish" ? fishConfText(spelled, first) : `${shGuardedLine(spelled, made, first)}\n`
   const consulted = name == "fish" ? targets.concat([join(join(join(home, ".config"), "fish"), "config.fish")]) : targets
   const naming = consulted.filter(target => {
-    const content = filesFile.readFileSafe(target)
+    const content = quietly.read(target)
     if (content == null) {
       return false
     }
@@ -128,7 +130,7 @@ function decidePosix(roots: installLayout.LayoutRoots, first: bool = false): Dec
   }
   let texts: string[] = []
   for (const target of unnamed) {
-    const current = filesFile.readFileSafe(target)
+    const current = quietly.read(target)
     const lead = current == null || current == "" || current.endsWith("\n") ? "" : "\n"
     texts.push(`${lead}${command(current == null)}`)
   }
@@ -185,7 +187,7 @@ function readUserPath(): UserPathRead uses files, shell {
     }
   }
   if (kind == "" || value == null) {
-    return { ...failed, note: `unexpected reader output: ${out.slice(0, 120)}` }
+    return { ...failed, note: `unexpected reader output: ${utf8.slice(out, 0, 120)}` }
   }
   if (kind != "ExpandString" && kind != "String") {
     return { ...failed, note: `the user PATH value has kind ${kind}; only REG_EXPAND_SZ and REG_SZ are written` }
@@ -264,11 +266,9 @@ function ensureBinDirOnPath(roots: installLayout.LayoutRoots, force: bool): Path
   }
   const read = decision.windowsRead
   if (roots.isWindows && read != null) {
-    const extra: Map<string, string> = { QUICKSILVER_PATH_EXPECTED: read.value, QUICKSILVER_PATH_VALUE: decision.windowsValue, QUICKSILVER_PATH_KIND: read.kind }
-    const out = runPowerShell(WIN32_WRITE_USER_PATH_PS1, extra)
-    const first = (out ?? "").split("\n").at(0) ?? ""
-    if (!first.startsWith("WRITTEN")) {
-      return refusal(roots, out == null ? "no PowerShell found (pwsh or powershell)" : first != "" ? first : "the registry write printed nothing")
+    const refused = writeUserPath(read, decision.windowsValue)
+    if (refused != "") {
+      return refusal(roots, refused)
     }
     const current = shell.env("PATH") ?? ""
     shell.setenv("PATH", force ? `${roots.binDir};${current}` : `${current};${roots.binDir}`)
@@ -288,6 +288,18 @@ function ensureBinDirOnPath(roots: installLayout.LayoutRoots, force: bool): Path
   }
   shell.setenv("PATH", `${roots.binDir}:${shell.env("PATH") ?? ""}`)
   return { ...decision.outcome, state: "written", targets: written }
+}
+
+function writeUserPath(read: UserPathRead, value: string): string uses files, shell {
+  const out = runPowerShell(WIN32_WRITE_USER_PATH_PS1, new Map([["QUICKSILVER_PATH_EXPECTED", read.value], ["QUICKSILVER_PATH_VALUE", value], ["QUICKSILVER_PATH_KIND", read.kind]]))
+  const first = (out ?? "").split("\n").at(0) ?? ""
+  return first.startsWith("WRITTEN") ? "" : out == null ? "no PowerShell found (pwsh or powershell)" : first != "" ? first : "the registry write printed nothing"
+}
+
+function leaveUserPath(roots: installLayout.LayoutRoots): bool uses files, shell {
+  const read = readUserPath()
+  const rest = read.value.split(";").filter(entry => !userPathListsDir(entry, roots.binDir)).join(";")
+  return read.state == "ok" && rest != "" && rest != read.value && writeUserPath(read, rest) == ""
 }
 
 function describePathTarget(target: string): string uses files, shell {
@@ -343,8 +355,19 @@ function thisMercuryCommand(): string uses files, shell {
   return ownCommandWord(installProvenance.resolveInstallProvenance().kind, commandOnPath(roots), shell.program(), roots.isWindows)
 }
 
+function startsActiveVersion(roots: installLayout.LayoutRoots, found: CommandOnPath): bool uses files, shell {
+  const active = installLayout.readCurrentVersion(roots)
+  if (found.state != "other" || active == null) {
+    return false
+  }
+  const said = shell.run([found.resolved, "--version"], { timeout: VERSION_ANSWER_MS, env: shell.environ() }) catch {
+    return false
+  }
+  return said.code == 0 && said.stdout.trim() == `Mercury ${active}`
+}
+
 function commandOnPathWarning(roots: installLayout.LayoutRoots, found: CommandOnPath, stableWords: string = "the stable command"): string[] | null uses files, shell {
-  if (found.state == "stable") {
+  if (found.state == "stable" || startsActiveVersion(roots, found)) {
     return null
   }
   const name = product.binaryName()

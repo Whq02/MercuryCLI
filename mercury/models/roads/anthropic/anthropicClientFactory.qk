@@ -36,7 +36,7 @@ function defaultHeaders(road: anthropicClient.Road, betas: string): Map<string, 
     headers.set("anthropic-beta", betas)
   }
   if (providers.isFirstPartyAnthropicBaseUrl()) {
-    headers.set(CLIENT_REQUEST_ID_HEADER, oauthLifecycle.uuid(random.bytes(16)))
+    headers.set(CLIENT_REQUEST_ID_HEADER, uuid.formatted(random.bytes(16)))
   }
   return headers
 }

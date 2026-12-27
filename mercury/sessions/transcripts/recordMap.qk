@@ -1,0 +1,1238 @@
+const STRETCH_BYTES = 262144
+const STRETCH_RAW_BYTES = 8388608
+const RETRY_BYTES = 65536
+const SLICE_BYTES = 262144
+const HELD_BYTES = 25165824
+const HEAD_BYTES = 640
+const FOOT_BYTES = 320
+const LIGHT_BYTES = 1048576
+const SAMPLE_BYTES = 4096
+
+const RECORD_ID = "\"recordId\":\""
+const OCCURRED_AT = "\"occurredAt\":\""
+const PAYLOAD = "\"payload\":{\"kind\":\""
+const SESSION_META = "session-meta"
+const META_KIND = "\",\"metaKind\":\""
+const RESULT = "input\",\"content\":[{\"kind\":\"tool-result\",\"callId\":\""
+const BODY = "\",\"body\":\""
+const BODY_ENDS = "\",\"isError\":"
+const PARENT = "\"annotations\":{\"parentUuid\":\""
+const PARENT_ID = "\"parentId\":\""
+const ON_THE_CHAIN = "\",\"isSidechain\":false,"
+const THIS_FORMAT = "\"version\":\"2."
+const OWN_MARK = "\"quicksilver\":{"
+const TURN_MARK = "\"metaKind\":\"turn-"
+const FAILED = "\"isError\":true"
+const MOVED = "\"backgroundedByUser\":true"
+const ASIDE = "\"isSidechain\":true"
+const FOLD = "boundary\",\"boundaryKind\":\"compact\""
+const BOUNDARY = "boundary"
+const SEGMENT = "\"preservedSegment\":{"
+const PICTURE = "\"source\":{\"type\":\"base64\","
+const FILE_BEFORE = "\"originalFile\":\""
+const PICTURE_DATA = "\"data\":\""
+
+const PLAIN_TOOLS = ["Read", "NotebookRead", "Grep", "Glob", "WebSearch", "WebFetch", "Bash", "Browser"]
+
+type Counts = { prompts: int, turns: int, fill: int }
+
+const NOTHING: Counts = { prompts: 0, turns: 0, fill: 0 }
+
+type Stretch = { start: int, weight: int, first: int, opens: int, opening: bool, carry: Messages.Carry, before: Counts, tip: string, told: bool, shell: bool }
+
+type Enlisted = { stretch: int, name: string, described: string }
+
+type Hole = { from: int, to: int, parent: string }
+
+type Piece = { from: int, to: int, parent: string | null }
+
+type Contents = {
+  path: string,
+  file: string,
+  epoch: int,
+  own: bool,
+  past: transcriptReader.Past,
+  recap: dialog.Part | null,
+  wound: Hole[],
+  fence: int,
+  stretches: Stretch[],
+  joined: Enlisted[],
+  strayed: Messages.Stray[],
+  disclosed: int[],
+  delivered: Set<string>,
+  since: int | null,
+  changed: Map<string, Messages.Changed>,
+  asked: dialog.Turn | null,
+  pasted: int,
+  work: awaySummary.Worked
+}
+
+type Line = { at: int, weight: int, entry: Map<string, json.Value> }
+
+type Light = { entry: Map<string, json.Value> | null, weight: int, call: string, unread: int }
+
+type Entries = { entries: Map<string, json.Value>[], bodies: Map<string, dialog.InRecord>, damaged?: bool }
+
+type Selected = { entries: Map<string, json.Value>[], damaged: bool }
+
+type Plan = { own: bool, from: int, solid: [int, int][], wound: Hole[], surveyed: int }
+
+type Marks = { starts: int, open: bool, briefs: int[] }
+
+type Live = { fence: int, past: transcriptReader.Past, marks: Marks }
+
+type Scan = { map: RecordMap, live: Live, plan: Plan }
+
+type PageIndex = { names: Map<string, string>, receipts: Map<string, string> }
+
+const EMPTY_INDEX: PageIndex = { names: new Map(), receipts: new Map() }
+
+type RecordMap = {
+  contents: Contents,
+  end: int,
+  heard: int,
+  plan: Plan,
+  open: Line[],
+  ids: Set<string>,
+  index: PageIndex,
+  weight: int,
+  bodies: Map<string, dialog.InRecord>,
+  retry: int,
+  fence: int,
+  opened: Live,
+  marks: Marks,
+  again: int,
+  folds: bool,
+  sought: string[],
+  wanted: string,
+  outgrown: bool,
+  damaged: bool
+}
+
+const WHOLE_KEPT = 2
+
+cache(4) let maps: Map<string, RecordMap> = new Map()
+let epochs = 0
+
+door function heldMap(path: string): RecordMap | null {
+  return maps.get(path)
+}
+
+door function holdMap(path: string, map: RecordMap) {
+  maps.delete(path)
+  maps.set(path, map)
+  for (const each of maps.keys().slice(0, -WHOLE_KEPT)) {
+    const held = maps.get(each)
+    if (held == null || held.end < LIGHT_BYTES) {
+      maps.delete(each)
+    } else {
+      maps.set(each, closedPart(held))
+    }
+  }
+}
+
+door function leavePages(path: string) {
+  const held = maps.get(path)
+  if (held == null) return
+  maps.set(path, closedPart(held))
+}
+
+function closedPart(m: RecordMap): RecordMap {
+  const open = openStretch(m)
+  return { ...m, open: [], ids: new Set(), index: EMPTY_INDEX, bodies: new Map(), weight: open.weight, end: open.start, heard: max(m.heard, m.end) }
+}
+
+door function nextEpoch(): int {
+  epochs += 1
+  return epochs
+}
+
+function freshMap(path: string, file: string, start: int, live: Live, sought: string[], plan: Plan): RecordMap {
+  const contents: Contents = {
+    path,
+    file,
+    epoch: nextEpoch(),
+    own: plan.own,
+    past: live.past,
+    recap: null,
+    wound: plan.wound,
+    fence: live.fence,
+    stretches: [{ start, weight: 0, first: 0, opens: 0, opening: false, carry: Messages.freshCarry(), before: NOTHING, tip: "", told: false, shell: false }],
+    joined: [],
+    strayed: [],
+    disclosed: [],
+    delivered: new Set(),
+    since: null,
+    changed: new Map(),
+    asked: null,
+    pasted: 0,
+    work: awaySummary.noWork()
+  }
+  return { contents, end: start, heard: 0, plan, open: [], ids: new Set(), index: EMPTY_INDEX, weight: 0, bodies: new Map(), retry: 0, fence: live.fence, opened: live, marks: live.marks, again: -1, folds: false, sought, wanted: "", outgrown: false, damaged: false }
+}
+
+function word(text: string, at: int): string {
+  const end = text.indexOf("\"", at)
+  return end < 0 ? "" : text.slice(at, end)
+}
+
+function after(text: string, mark: string): string {
+  const at = text.indexOf(mark)
+  return at < 0 ? "" : word(text, at + mark.length)
+}
+
+function parsed(line: string, original?: string): Map<string, json.Value> | null {
+  const value = json.parse(line) catch { return null }
+  if (original != null && !transcriptDecode.sealed(original, value)) {
+    return null
+  }
+  const record = jsonvalue.fieldsOf(value)
+  if (record == null || !transcriptDecode.isRecordLine(record)) {
+    return null
+  }
+  const checked = fabricValidate.validateRecord(value)
+  return !checked.ok || fabricValidate.bodyShapeIssue(checked.record) != null ? null : entryCodec.recordToEntry(checked.record)
+}
+
+function resultHead(line: string, head: string, call: string): Map<string, json.Value> | null {
+  const at = line.lastIndexOf(PARENT)
+  if (at < 0) {
+    return null
+  }
+  const parent = word(line, at + PARENT.length)
+  if (!line.startsWith(ON_THE_CHAIN, at + PARENT.length + parent.length) || !line.includes(THIS_FORMAT, max(0, line.length - FOOT_BYTES)) || line.includes(FAILED) || line.includes(MOVED) || line.lastIndexOf(RECORD_ID) != head.indexOf(RECORD_ID)) {
+    return null
+  }
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "tool_result")
+  block.set("tool_use_id", call)
+  let entry: Map<string, json.Value> = new Map()
+  entry.set("parentUuid", parent)
+  entry.set("uuid", after(head, RECORD_ID))
+  entry.set("timestamp", after(head, OCCURRED_AT))
+  entry.set("type", "user")
+  entry.set("message", jsonvalue.map(transcriptMessages.message("user", jsonvalue.list([jsonvalue.map(block)]))))
+  return entry
+}
+
+function metaOf(head: string, from: int): string {
+  return head.startsWith(META_KIND, from + SESSION_META.length) ? word(head, from + SESSION_META.length + META_KIND.length) : ""
+}
+
+function marked(mut marks: Marks, mut past: transcriptReader.Past, line: string, meta: string, at: int, end: int) {
+  if (leanRow.settles(meta)) {
+    marks.briefs.push(at, end)
+    return
+  }
+  switch (meta) {
+    case "turn-start", "turn-end":
+      marks.open = meta == "turn-start"
+      marks.starts += marks.open ? 1 : 0
+    case "custom-title":
+      past.title = entryCodec.str((parsed(line) ?? new Map()).get("customTitle"))
+    case "rules":
+      const entry = parsed(line) ?? new Map()
+      past.rules = json.parse(json.stringify(entryCodec.orList(entry.get("rules")))) catch { return }
+    case "clear":
+      past = { ...transcriptReader.empty(), began: jsonvalue.intOf((parsed(line) ?? new Map()).get("at")) ?? 0 }
+  }
+}
+
+function noted(mut m: RecordMap, line: string, meta: string, at: int) {
+  marked(m.marks, m.contents.past, line, meta, at, at + line.length)
+  switch (meta) {
+    case "turn-start", "turn-end":
+      m.outgrown = m.outgrown || !m.contents.own && line.includes(OWN_MARK)
+    case "clear":
+      m.again = at + line.length
+      m.folds = true
+  }
+}
+
+function openStretch(m: RecordMap): Stretch {
+  return m.contents.stretches[m.contents.stretches.length - 1]
+}
+
+function closedTip(m: RecordMap): string {
+  const closed = m.contents.stretches.length - 2
+  return closed < 0 ? "" : m.contents.stretches[closed].tip
+}
+
+function rewoundTo(entry: Map<string, json.Value>): string {
+  if (!jsonvalue.isTrue(entry.get("isMeta"))) {
+    return ""
+  }
+  const content = rowGraph.messageOf(entry).get("content")
+  const text = content != null && content.kind == "string" ? content.string : ""
+  return text.startsWith(`<${prompts.REWIND_RECORD_TAG}`) ? checkpointRewind.attributeOf(text, "turn") : ""
+}
+
+function taken(mut m: RecordMap, line: string, at: int) uses clock {
+  const head = line.slice(0, HEAD_BYTES)
+  const from = head.indexOf(PAYLOAD) + PAYLOAD.length
+  const kind = from < PAYLOAD.length ? "" : word(head, from)
+  if (kind == SESSION_META) {
+    if (at >= m.fence && at >= m.heard) {
+      noted(m, line, metaOf(head, from), at)
+    }
+    return
+  }
+  const hole = m.contents.wound.find(each => each.from <= at && at <= each.to)
+  if (hole != null && at < hole.to) {
+    if (at == m.fence) {
+      folded(m, parsed(line) ?? new Map())
+    }
+    return
+  }
+  const light = lightEntry(line, head, from, kind, m.index)
+  m.damaged = m.damaged || light.entry == null && line.trim() != ""
+  if (light.call != "") {
+    m.bodies.set(light.call, { at, length: line.length, bytes: light.unread })
+  }
+  if (light.entry != null) {
+    const entry = hole == null ? light.entry : rowGraph.withParent(light.entry, hole.parent)
+    if (at > m.fence && opens(m, entry) && !transcriptDecode.intact(line)) {
+      m.damaged = true
+    } else {
+      joined(m, entry, at)
+    }
+  }
+  m.weight += light.weight
+}
+
+function lean(line: string): string {
+  const slim = unpictured(line)
+  const at = slim.indexOf(FILE_BEFORE)
+  const end = at < 0 ? -1 : stringEnd(slim, at + FILE_BEFORE.length)
+  return end < 0 ? slim : slim.slice(0, at + FILE_BEFORE.length) + slim.slice(end)
+}
+
+function stringEnd(text: string, from: int): int {
+  let at = text.indexOf("\"", from)
+  while (at >= 0) {
+    let escapes = 0
+    while (at - escapes > from && text.charCodeAt(at - escapes - 1) == 92) {
+      escapes += 1
+    }
+    if (escapes % 2 == 0) {
+      return at
+    }
+    at = text.indexOf("\"", at + 1)
+  }
+  return -1
+}
+
+function unpictured(line: string): string {
+  let at = line.indexOf(PICTURE)
+  let out: string[] = []
+  let from = 0
+  while (at >= 0) {
+    const data = line.indexOf(PICTURE_DATA, at)
+    const end = data < 0 ? -1 : line.indexOf("\"", data + PICTURE_DATA.length)
+    if (end < 0) {
+      break
+    }
+    out.push(line.slice(from, data + PICTURE_DATA.length))
+    from = end
+    at = line.indexOf(PICTURE, end)
+  }
+  return from == 0 ? line : out.join("") + line.slice(from)
+}
+
+function entriesOf(text: string, known?: PageIndex): Map<string, json.Value>[] {
+  let index = known ?? EMPTY_INDEX
+  return selected(text, false, index).entries
+}
+
+function selected(text: string, check: bool, mut index: PageIndex): Selected {
+  let damaged = false
+  let entries: Map<string, json.Value>[] = []
+  let from = 0
+  let end = text.indexOf("\n")
+  while (end >= 0) {
+    const line = text.slice(from, end)
+    from = end + 1
+    end = text.indexOf("\n", from)
+    const entry = line == "" ? null : parsed(line.slice(0, HEAD_BYTES).includes(RESULT) ? lean(line) : line, check ? transcriptDecode.trimmed(line) : null)
+    if (entry == null) {
+      damaged = damaged || line.trim() != ""
+      continue
+    }
+    entries.push(forWindow(entry, index))
+  }
+  return { entries, damaged }
+}
+
+function forWindow(entry: Map<string, json.Value>, mut index: PageIndex): Map<string, json.Value> {
+  if (rowGraph.typeOf(entry) == "assistant") {
+    named(index.names, entry)
+    return entry
+  }
+  const output = jsonvalue.fieldsOf(entry.get("toolUseResult") ?? null)
+  const events = output?.get("events")
+  if (output == null || events == null || events.kind != "list") return entry
+  const blocks = blocksOf(entry)
+  if (blocks.length != 1 || index.names.get(wirecore.text(blocks[0], "tool_use_id")) != "CrewBoard") return entry
+  let summary = output
+  summary.delete("events")
+  summary.set("eventCount", { kind: "int", int: events.list.length })
+  let shown = entry
+  shown.set("toolUseResult", jsonvalue.map(summary))
+  const block = jsonvalue.fieldsOf(blocks[0])
+  const text = jsonvalue.textOf(block?.get("content") ?? null)
+  if (block == null || text == null || text == "") return shown
+  const earlier = index.receipts.get(text)
+  if (earlier == null) {
+    index.receipts.set(text, text)
+    return shown
+  }
+  let result = block
+  result.set("content", earlier)
+  let message = jsonvalue.fieldsOf(entry.get("message")) ?? new Map()
+  message.set("content", jsonvalue.list([jsonvalue.map(result)]))
+  shown.set("message", jsonvalue.map(message))
+  return shown
+}
+
+function bodyLength(line: string, from: int): int {
+  const start = line.startsWith(BODY, from) ? from + BODY.length : -1
+  const end = start < 0 ? -1 : line.indexOf(BODY_ENDS, start)
+  if (end <= start) {
+    return 0
+  }
+  const sample = line.slice(start, min(end, start + SAMPLE_BYTES))
+  return (end - start) * (sample.length - sample.split("\\").length + 1) / sample.length
+}
+
+function lightEntry(line: string, head: string, from: int, kind: string, mut index: PageIndex): Light {
+  const result = kind == "input" && head.startsWith(RESULT, from)
+  if (result) {
+    const call = word(head, from + RESULT.length)
+    const entry = PLAIN_TOOLS.includes(index.names.get(call) ?? "") ? resultHead(line, head, call) : null
+    if (entry != null) {
+      return { entry, weight: line.length, call, unread: bodyLength(line, from + RESULT.length + call.length) }
+    }
+  }
+  const kept = result ? lean(line) : line
+  const entry = parsed(kept)
+  return { entry: entry == null ? null : forWindow(entry, index), weight: kept.length, call: "", unread: 0 }
+}
+
+function named(mut names: Map<string, string>, entry: Map<string, json.Value>) {
+  for (const block of blocksOf(entry)) {
+    if (wirecore.text(block, "type") == "tool_use" && !gitOperationTracking.mayOperate(wirecore.text(wirecore.at(block, "input"), "command"))) {
+      names.set(wirecore.text(block, "id"), wirecore.text(block, "name"))
+    }
+  }
+}
+
+function opens(m: RecordMap, entry: Map<string, json.Value>): bool {
+  const type = rowGraph.typeOf(entry)
+  return rowGraph.isFoldBoundary(entry) || (type == "user" || type == "assistant") && rowGraph.parentOf(entry) == "" && (m.open.length > 0 || m.contents.stretches.length > 1)
+}
+
+function joined(mut m: RecordMap, entry: Map<string, json.Value>, at: int) uses clock {
+  const type = rowGraph.typeOf(entry)
+  const uuid = rowGraph.uuidOf(entry)
+  if (uuid == "" || jsonvalue.isTrue(entry.get("isSidechain")) || !(type == "user" || type == "assistant" || type == "attachment" || type == "system" || type == "progress")) {
+    return
+  }
+  let row = entry
+  if (rowGraph.isFoldBoundary(entry)) {
+    if (at > m.fence) {
+      m.again = at
+      m.folds = true
+      return
+    }
+    if (m.plan.from < m.fence) {
+      m.outgrown = m.outgrown || at >= m.plan.surveyed
+      return
+    }
+    m.wanted = keptIds(entry).find(id => !m.ids.has(id) && !m.sought.includes(id)) ?? ""
+    if (m.wanted != "") {
+      m.again = m.fence
+      return
+    }
+    if (at == m.fence) {
+      folded(m, entry)
+    }
+    row = slim(entry)
+  } else if (type == "assistant") {
+    cut(m, entry, at)
+  }
+  if (at > m.fence && opens(m, entry)) {
+    m.again = at
+    return
+  }
+  const parent = rowGraph.parentOf(entry)
+  const known = m.ids.has(parent) || parent == closedTip(m)
+  const back = rewoundTo(entry)
+  if (at >= m.plan.surveyed && m.contents.stretches.length > 1 && (!known && parent != "" || back != "" && !m.ids.has(back))) {
+    m.outgrown = true
+  }
+  m.open.push({ at, weight: m.weight, entry: row })
+  m.ids.add(uuid)
+}
+
+function keptIds(boundary: Map<string, json.Value>): string[] {
+  const segment = rowGraph.segmentOf(boundary)
+  return segment == null ? [] : segment.keptUuids ?? [segment.headUuid]
+}
+
+function folded(mut m: RecordMap, boundary: Map<string, json.Value>) {
+  let st = transcriptsFold.freshFold()
+  transcriptsFold.step(st, boundary)
+  m.contents.recap = transcriptsFold.recapOf(st.past)
+  m.contents.past.fold = st.past.fold
+}
+
+function slim(boundary: Map<string, json.Value>): Map<string, json.Value> {
+  let row = boundary
+  let meta: Map<string, json.Value> = new Map()
+  const segment = wirecore.at(boundary.get("compactMetadata"), "preservedSegment")
+  if (segment != null) {
+    meta.set("preservedSegment", segment)
+  }
+  row.set("compactMetadata", jsonvalue.map(meta))
+  row.delete("quicksilver")
+  return row
+}
+
+function blocksOf(entry: Map<string, json.Value>): json.Value[] {
+  return wirecore.list(entry.get("message"), "content")
+}
+
+function calls(entry: Map<string, json.Value>): bool {
+  return blocksOf(entry).some(block => wirecore.text(block, "type") == "tool_use")
+}
+
+type Opening = { speaks: bool, thinks: bool }
+
+function openingOf(entry: Map<string, json.Value>): Opening {
+  let thinks = false
+  for (const block of blocksOf(entry)) {
+    const type = wirecore.text(block, "type")
+    if (type == "text" && wirecore.text(block, "text").trim() != "") {
+      return { speaks: true, thinks }
+    }
+    if (type != "text" && type != "thinking" && type != "redacted_thinking") {
+      return { speaks: false, thinks }
+    }
+    thinks = thinks || type != "text"
+  }
+  return { speaks: false, thinks }
+}
+
+function readsOn(entry: Map<string, json.Value>): bool {
+  for (const block of blocksOf(entry)) {
+    if (wirecore.text(block, "type") == "tool_use") {
+      return collapseReadSearch.getToolSearchOrReadInfo(wirecore.text(block, "name"), wirecore.at(block, "input")).isCollapsible
+    }
+  }
+  return true
+}
+
+function endsThinking(rows: Messages.Row[]): bool {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    if (!Messages.drawsNothing(rows[i], false)) {
+      return rows[i].kind == "thinking"
+    }
+  }
+  return false
+}
+
+function whollyAnswered(turns: dialog.Turn[]): bool {
+  const last = turns[turns.length - 1]
+  if (turns.length < 2 || last.role != "user") {
+    return false
+  }
+  const answers = last.parts.filter(part => part.kind == "result").map(part => dialog.idOf(part))
+  return answers.length > 0 && turns[turns.length - 2].parts.every(part => part.kind != "call" || answers.includes(part.id))
+}
+
+function saidItsLast(turn: dialog.Turn): bool {
+  return turn.role == "assistant" && turn.parts.some(part => part.kind == "text") && !turn.parts.some(part => part.kind == "call")
+}
+
+function cut(mut m: RecordMap, next: Map<string, json.Value>, at: int) uses clock {
+  const open = openStretch(m)
+  if (m.weight - open.weight < STRETCH_BYTES && at - open.start < STRETCH_RAW_BYTES || at < m.retry || m.sought.length > 0 && at <= m.fence) {
+    return
+  }
+  const spoken = m.open.findLastIndex(line => rowGraph.typeOf(line.entry) == "assistant")
+  if (spoken < 0 || spoken == m.open.length - 1) {
+    return
+  }
+  const earliest = m.open[spoken + 1].at
+  if (m.plan.solid.some(run => run[0] < earliest && at <= run[1])) {
+    return
+  }
+  const answered = m.open.slice(spoken + 1).some(line => conversationEnd.isToolUseResultMessage(line.entry))
+  const speaks = openingOf(next)
+  if (answered ? !speaks.speaks && readsOn(next) && readsOn(m.open[spoken].entry) : calls(m.open[spoken].entry)) {
+    return
+  }
+  m.retry = at + RETRY_BYTES
+  let st = transcriptsFold.freshFold()
+  let offsets: Map<string, int> = new Map()
+  const lines = [...m.open, { at, weight: m.weight, entry: next }]
+  for (const line of lines) {
+    transcriptsFold.step(st, line.entry)
+    offsets.set(rowGraph.uuidOf(line.entry), line.at)
+  }
+  const chain = transcriptsFold.withoutOperatorRewinds(transcriptsFold.chainEndingAt(st, rowGraph.uuidOf(next)))
+  const last = chain.length - 1
+  let asked = last
+  while (asked > 0 && chain[asked - 1].type != "assistant") {
+    asked -= 1
+  }
+  if (last < 1 || chain[last].uuid != rowGraph.uuidOf(next) || asked == 0 || asked == last) {
+    return
+  }
+  const to = answered ? last : asked
+  const start = offsets.get(chain[to].uuid) ?? -1
+  if (start <= open.start || chain.slice(0, to).some(row => (offsets.get(row.uuid) ?? 0) >= start) || chain.slice(to).some(row => (offsets.get(row.uuid) ?? 0) < start) || m.plan.solid.some(run => run[0] < start && start <= run[1])) {
+    return
+  }
+  const turns = leftInRecord(turnsIn(m.contents, chain.slice(0, to), open.first), m.bodies)
+  const said = transcriptMessages.turnsOfRows(chain.slice(asked, last).map(leanRow.mapOf))
+  if (turns.length == 0 || said.length == 0 || (answered ? !whollyAnswered(turns) : !saidItsLast(turns[turns.length - 1]))) {
+    return
+  }
+  const opens = leanRow.stampOf(chain[to]) ?? 0
+  const opening = !answered && Messages.opensTurn(said[0])
+  const sheet = Messages.compose(turns, { ...spanOf(m.contents, m.contents.stretches.length - 1), closes: opens, opening, foldedLater: start <= m.fence }, Messages.recordScene(m.contents.past.fold))
+  if (answered && (speaks.thinks && endsThinking(sheet.rows) || !speaks.speaks && readsOn(next) && collapseReadSearch.endsOpen(sheet.rows))) {
+    return
+  }
+  attachedText.notedRows(chain.slice(0, to).map(leanRow.mapOf))
+  closed(m, turns, sheet, chain[to - 1].uuid, { start, weight: lines.find(line => line.at == start)?.weight ?? m.weight, first: open.first + turns.length, opens, opening, carry: sheet.carry, before: counted(open.before, turns), tip: "", told: false, shell: false })
+  named(m.index.names, next)
+}
+
+function closed(mut m: RecordMap, turns: dialog.Turn[], sheet: Messages.Sheet, tip: string, next: Stretch) {
+  const number = m.contents.stretches.length - 1
+  m.contents.stretches[number] = { ...m.contents.stretches[number], tip, told: sheet.told, shell: sheet.shell }
+  m.contents.stretches.push(next)
+  for (const one of sheet.joined) {
+    m.contents.joined.push({ stretch: number, name: one.name, described: one.described })
+  }
+  m.contents.strayed = m.contents.strayed.concat(sheet.strayed)
+  m.contents.disclosed = m.contents.disclosed.concat(sheet.disclosed)
+  m.contents.changed = sheet.changed
+  m.contents.since = sheet.since
+  if (m.contents.past.fold != null || m.plan.from < m.fence) {
+    for (const id of Messages.deliveredPosts(turns)) {
+      m.contents.delivered.add(id)
+    }
+  }
+  m.contents.asked = turns.findLast(turn => promptsPanelRows.turnPromptRows(turn, 0, 0).length > 0) ?? m.contents.asked
+  m.contents.pasted = max(m.contents.pasted, useComposerAttachments.highestHistoryReferenceId(turns))
+  m.contents.work = awaySummary.worked(m.contents.work, turns)
+  m.bodies = new Map()
+  m.open = m.open.filter(line => line.at >= next.start)
+  m.ids = new Set(m.open.map(line => rowGraph.uuidOf(line.entry)))
+  m.index = EMPTY_INDEX
+  for (const line of m.open) {
+    named(m.index.names, line.entry)
+  }
+}
+
+function counted(before: Counts, turns: dialog.Turn[]): Counts {
+  return {
+    prompts: before.prompts + operatorTurns.countOperatorTurns(turns),
+    turns: before.turns + CompactIdentityBand.operatorTurns(turns),
+    fill: messageContextFill.messageContextFill(turns, before.fill).tokens
+  }
+}
+
+function turnsIn(c: Contents, chain: leanRow.Row[], first: int): dialog.Turn[] uses clock {
+  return transcriptsFold.turnsOfChain(c.own ? chain : conversationRecovery.readableMessages(chain), c.recap, first)
+}
+
+function spanOf(c: Contents, number: int): Messages.Span {
+  const own = c.stretches[number]
+  const next = number + 1 < c.stretches.length ? c.stretches[number + 1] : null
+  return {
+    number,
+    at: own.first,
+    opens: own.opens,
+    closes: next?.opens,
+    opening: next?.opening ?? false,
+    carry: own.carry,
+    joined: c.joined.filter(one => one.stretch < number).map(one => ({ name: one.name, described: one.described })),
+    later: c.joined.filter(one => one.stretch > number).map(one => one.name),
+    changed: next == null ? c.changed : new Map(),
+    strayed: c.strayed.map(stray => stray.row),
+    hung: c.strayed,
+    disclosed: c.disclosed.includes(number),
+    since: c.since,
+    delivered: c.delivered,
+    shellLater: c.stretches.slice(number + 1).some(each => each.shell),
+    foldedLater: next != null && next.start <= c.fence,
+    thinking: "all"
+  }
+}
+
+function withLines(mut m: RecordMap, text: string, start: int) uses clock {
+  let at = start
+  let from = 0
+  let end = text.indexOf("\n")
+  while (end >= 0 && m.again < 0) {
+    const line = text.slice(from, end + 1)
+    taken(m, line, at)
+    at += line.length
+    from = end + 1
+    end = text.indexOf("\n", from)
+  }
+}
+
+type Text = { at: int, text: string }
+
+type Source = { path: string, end: int, most: int, next: int, rest: string, held: Text[], bytes: int, failed: bool }
+
+function sourceAt(path: string, start: int, end: int, most: int): Source {
+  return { path, end, most, next: start, rest: "", held: [], bytes: 0, failed: false }
+}
+
+function readOn(mut src: Source): bool uses files, clock {
+  const at = src.next - src.rest.length
+  let text = src.rest
+  while (src.next < src.end) {
+    if (src.held.length > 0) clock.sleep(0)
+    const bytes = files.part(src.path, src.next, min(SLICE_BYTES - src.next % SLICE_BYTES, src.end - src.next)) catch { "" }
+    if (bytes.length == 0) {
+      src.failed = true
+      return false
+    }
+    src.next += bytes.length
+    const cut = bytes.lastIndexOf("\n") + 1
+    if (cut == 0) {
+      text += bytes
+      continue
+    }
+    src.rest = bytes.slice(cut)
+    src.held.push({ at, text: text + bytes.slice(0, cut) })
+    src.bytes += src.held[src.held.length - 1].text.length
+    while (src.held.length > 1 && src.bytes - src.held[0].text.length >= src.most) {
+      src.bytes -= src.held[0].text.length
+      src.held.shift()
+    }
+    return true
+  }
+  return false
+}
+
+function holds(src: Source, at: int): bool {
+  return src.held.length > 0 && src.held[0].at <= at
+}
+
+function eachText(mut src: Source, start: int, visit: (text: string, at: int) => bool uses files, clock): bool uses files, clock {
+  if (!holds(src, start)) {
+    src = sourceAt(src.path, start, src.end, src.most)
+  }
+  let at = start
+  while (true) {
+    const piece = src.held.find(each => at < each.at + each.text.length)
+    if (piece == null) {
+      if (!readOn(src)) {
+        return !src.failed
+      }
+      continue
+    }
+    if (!visit(at == piece.at ? piece.text : piece.text.slice(at - piece.at), at)) {
+      return true
+    }
+    at = piece.at + piece.text.length
+  }
+  return true
+}
+
+function textIn(src: Source, from: int, to: int): string uses files {
+  if (!holds(src, from) || to > src.next - src.rest.length) {
+    return files.part(src.path, from, to - from) catch { return "" }
+  }
+  let out: string[] = []
+  for (const piece of src.held) {
+    if (from < piece.at + piece.text.length && piece.at < to) {
+      out.push(piece.text.slice(max(0, from - piece.at), min(piece.text.length, to - piece.at)))
+    }
+  }
+  return out.join("")
+}
+
+function lineAt(src: Source, at: int): string uses files, clock {
+  let from = holds(src, at) ? src : sourceAt(src.path, at, src.end, 0)
+  let line = ""
+  eachText(from, at, (text, _at) => {
+    line = text.slice(0, text.indexOf("\n") + 1)
+    return false
+  })
+  return line
+}
+
+type FoldMark = { at: int, end: int, meta: string | null, line: string }
+
+function foldMark(text: string, base: int, from: int, stop: int): FoldMark | null {
+  const kind = text.indexOf(PAYLOAD, from) + PAYLOAD.length
+  if (kind < PAYLOAD.length || kind >= stop) return null
+  const at = base + from
+  const end = base + stop + 1
+  if (text.startsWith(SESSION_META, kind)) {
+    const meta = metaOf(text.slice(from, min(stop, from + HEAD_BYTES)), kind - from)
+    const line = meta == "clear" || meta == "custom-title" || meta == "rules" ? text.slice(from, stop) : ""
+    return { at, end, meta, line }
+  }
+  return text.startsWith(FOLD, kind) && !text.slice(kind, min(stop, kind + HEAD_BYTES)).includes(ASIDE) ? { at, end, meta: null, line: "" } : null
+}
+
+function toFold(mut now: Live, mark: FoldMark): bool {
+  const meta = mark.meta
+  if (meta == null) {
+    now.fence = mark.at
+    return true
+  }
+  marked(now.marks, now.past, mark.line, meta, mark.at, mark.end)
+  if (meta != "clear") return false
+  now.fence = mark.end
+  return true
+}
+
+function firstLive(): Live {
+  return { fence: -1, past: transcriptReader.empty(), marks: { starts: 0, open: false, briefs: [] } }
+}
+
+function lastFold(mut src: Source, start: int, known: Live): Live uses files, clock {
+  let now = known
+  let stands = known
+  let since = start
+  eachText(src, start, (text, base) => {
+    let from = 0
+    let stop = text.indexOf("\n")
+    while (stop >= 0) {
+      const mark = foldMark(text, base, from, stop)
+      if (mark != null && toFold(now, mark)) {
+        stands = now
+        since = now.fence
+      }
+      from = stop + 1
+      stop = text.indexOf("\n", from)
+    }
+    return base + text.length - since < HELD_BYTES - SLICE_BYTES
+  })
+  return stands
+}
+
+function planned(src: Source, fence: int, own: bool): Plan uses files, clock {
+  return headKept(src, fence, own) ?? { own, from: max(0, fence), solid: [], wound: [], surveyed: 0 }
+}
+
+function scanned(mut src: Source, file: string, from: Live, given: Plan): Scan | null uses files, clock {
+  let live = from
+  let plan = given
+  let start = plan.from
+  let m = freshMap(src.path, file, start, live, [], plan)
+  while (true) {
+    const read = eachText(src, start, (text, at) => {
+      withLines(m, text, at)
+      return m.again < 0 && !m.outgrown
+    })
+    if (!read) {
+      return null
+    }
+    if (m.again < 0) {
+      break
+    }
+    let sought: string[] = []
+    if (m.wanted != "") {
+      sought = [...m.sought, m.wanted]
+      start = offsetOf(src, m.wanted, start)
+    } else {
+      live = { fence: m.again, past: m.contents.past, marks: m.marks }
+      start = m.again
+      if (m.folds && plan.surveyed == 0) {
+        live = lastFold(src, m.again, live)
+        plan = planned(src, live.fence, plan.own)
+        start = plan.from
+      }
+    }
+    m = freshMap(src.path, file, start, live, sought, plan)
+  }
+  m.end = src.end
+  return { map: m, live, plan }
+}
+
+function offsetOf(src: Source, id: string, before: int): int uses files {
+  const needle = `${RECORD_ID}${id}"`
+  let end = before
+  while (end > 0) {
+    const from = max(0, end - SLICE_BYTES)
+    const bytes = textIn(src, from, min(before, end + HEAD_BYTES))
+    if (bytes == "") {
+      return before
+    }
+    const hit = bytes.lastIndexOf(needle)
+    const line = hit < 0 ? -1 : bytes.lastIndexOf("\n", hit)
+    if (hit >= 0 && (line >= 0 || from == 0)) {
+      return from + line + 1
+    }
+    end = hit >= 0 ? from + hit : from
+  }
+  return before
+}
+
+function linkOf(line: string): [string, string] | null {
+  const at = line.lastIndexOf(PARENT)
+  const parent = at >= 0 ? word(line, at + PARENT.length) : after(line, PARENT_ID)
+  const id = after(line.slice(0, HEAD_BYTES), RECORD_ID)
+  return id == "" ? null : [id, parent]
+}
+
+function surveyed(mut src: Source, begin: int, own: bool): Plan uses files, clock {
+  let plan: Plan = { own, from: begin, solid: [], wound: [], surveyed: src.end }
+  let offsets: Map<string, int> = new Map()
+  let ends: Map<string, int> = new Map()
+  let parents: Map<string, string> = new Map()
+  let tip = ""
+  eachText(src, begin, (text, start) => {
+    let from = 0
+    let stop = text.indexOf("\n")
+    while (stop >= 0) {
+      const line = text.slice(from, stop + 1)
+      const at = start + from
+      from = stop + 1
+      stop = text.indexOf("\n", from)
+      const kind = after(line.slice(0, HEAD_BYTES), PAYLOAD)
+      if (kind == SESSION_META) {
+        continue
+      }
+      const link = linkOf(line)
+      if (link == null) {
+        continue
+      }
+      const stands = link[1] == "" || link[1] == tip ? null : offsets.get(link[1])
+      if (stands != null) {
+        for (const hole of plan.wound.filter(each => each.from <= stands && stands < each.to)) {
+          plan.solid.push([hole.from, hole.to])
+        }
+        plan.wound = plan.wound.filter(each => stands < each.from || stands >= each.to)
+        plan.solid.push([stands, at])
+      }
+      const back = line.includes(prompts.REWIND_RECORD_TAG) ? rewoundTo(parsed(line) ?? new Map()) : ""
+      const target = back == "" ? null : offsets.get(back)
+      if (target != null) {
+        plan.wound = plan.wound.filter(each => each.from < target)
+        plan.wound.push({ from: target, to: at, parent: parents.get(back) ?? "" })
+      }
+      const tail = kind == BOUNDARY ? keptHead(line)?.tailUuid ?? "" : ""
+      const kept = ends.get(tail)
+      if (kept != null) {
+        plan.wound = plan.wound.filter(each => each.from < kept)
+        plan.wound.push({ from: kept, to: at + line.length, parent: tail })
+      }
+      ends.set(link[0], at + line.length)
+      offsets.set(link[0], at)
+      parents.set(link[0], link[1])
+      tip = link[0]
+    }
+    return true
+  })
+  return plan
+}
+
+function keptHead(line: string): rowGraph.Segment | null {
+  const row = line.includes(SEGMENT) ? parsed(line) : null
+  return row != null && rowGraph.keepsHead(row) ? rowGraph.segmentOf(row) : null
+}
+
+function headKept(src: Source, fence: int, own: bool): Plan | null uses files, clock {
+  const fold = fence < 0 ? "" : lineAt(src, fence)
+  const head = keptHead(fold)
+  if (head == null) {
+    return null
+  }
+  const tail = offsetOf(src, head.tailUuid, fence)
+  const from = offsetOf(src, head.headUuid, tail + 1)
+  if (tail == fence || from > tail) {
+    return null
+  }
+  const link = linkOf(lineAt(src, from))
+  if (link != null && link[1] != "" && lineAt(src, offsetOf(src, link[1], from)).includes(SEGMENT)) {
+    return null
+  }
+  const hole: Hole = { from: tail + lineAt(src, tail).length, to: fence + fold.length, parent: head.tailUuid }
+  return { own, from, solid: [], wound: [hole], surveyed: 0 }
+}
+
+function lastTurnIsOwn(path: string, end: int): bool uses files, clock {
+  let own = false
+  transcriptBytes.transcriptLinesInReverse(path, 0, end, -1, line => {
+    const marked = line.includes(TURN_MARK)
+    own = marked && line.includes(OWN_MARK)
+    return marked
+  }) catch { return false }
+  return own
+}
+
+function read(path: string, known: Live | null = null): RecordMap | null uses files, clock {
+  const stat = files.stat(path) catch { return null }
+  const end = recordLines.finished(path) catch { return null }
+  const file = `${stat.device}:${stat.inode}`
+  const own = lastTurnIsOwn(path, end)
+  let src = sourceAt(path, 0, end, HELD_BYTES)
+  const live = known ?? lastFold(src, 0, firstLive())
+  const plain = scanned(src, file, live, planned(src, live.fence, own))
+  if (plain == null || !plain.map.outgrown) {
+    return plain?.map
+  }
+  const survey = surveyed(src, plain.map.contents.stretches[0].start, own)
+  return scanned(src, file, plain.live, { ...survey, from: plain.plan.from })?.map
+}
+
+function briefs(path: string): int[] | null uses files, clock {
+  return heldMap(path) == null ? null : current(path)?.marks?.briefs
+}
+
+function grown(map: RecordMap, text: string): RecordMap | null uses clock {
+  let m = map
+  withLines(m, text, m.end)
+  if (m.outgrown || m.again >= 0) {
+    return null
+  }
+  m.end += text.length
+  return m
+}
+
+function current(path: string): RecordMap | null uses files, clock {
+  const stat = files.stat(path) catch { return null }
+  const had = heldMap(path)
+  let map: RecordMap | null = null
+  let known: Live | null = null
+  if (had != null && had.contents.file == `${stat.device}:${stat.inode}` && had.end <= stat.size) {
+    const added = files.notesFrom(path, had.end) catch { return null }
+    if (added.from == had.end) {
+      map = grown(had, added.text)
+      known = had.opened
+    }
+  }
+  map = map ?? read(path, known)
+  if (map != null) {
+    if (stat.size > map.end || map.contents.work.incomplete == true) {
+      map.contents.work.incomplete = stat.size > map.end
+    }
+    holdMap(path, map)
+  }
+  return map
+}
+
+function chainOf(c: Contents, number: int, st: transcriptsFold.FoldState): leanRow.Row[] uses clock {
+  return transcriptsFold.withoutOperatorRewinds(transcriptsFold.chainEndingAt(st, c.stretches[number].tip))
+}
+
+function pieces(c: Contents, start: int, end: int): Piece[] {
+  let out: Piece[] = []
+  let at = start
+  let parent: string | null = null
+  for (const hole of c.wound) {
+    if (hole.to < at || hole.from >= end) {
+      continue
+    }
+    if (hole.from > at) {
+      out.push({ from: at, to: hole.from, parent })
+    }
+    at = hole.to
+    parent = hole.parent
+  }
+  if (at < end) {
+    out.push({ from: at, to: end, parent })
+  }
+  return out
+}
+
+function bridged(entry: Map<string, json.Value>, parent: string | null): Map<string, json.Value> {
+  return parent == null ? entry : rowGraph.withParent(entry, parent)
+}
+
+function entriesIn(c: Contents, start: int, end: int, mut index: PageIndex): Selected | null uses files {
+  let damaged = false
+  let entries: Map<string, json.Value>[] = []
+  for (const piece of pieces(c, start, end)) {
+    const text = files.part(c.path, piece.from, piece.to - piece.from) catch { return null }
+    const own = selected(text, true, index)
+    damaged = damaged || own.damaged
+    for (let i = 0; i < own.entries.length; i += 1) {
+      entries.push(i == 0 ? bridged(own.entries[i], piece.parent) : own.entries[i])
+    }
+  }
+  return { entries, damaged }
+}
+
+function rawText(c: Contents, number: int): string | null uses files {
+  let text = ""
+  for (const piece of pieces(c, c.stretches[number].start, c.stretches[number + 1].start)) {
+    text += files.part(c.path, piece.from, piece.to - piece.from) catch { return null }
+  }
+  return text
+}
+
+function stretchTurns(c: Contents, number: int): dialog.Turn[] uses files, clock {
+  const own = c.stretches[number]
+  let st = transcriptsFold.freshFold()
+  let index = EMPTY_INDEX
+  for (const entry of entriesIn(c, own.start, c.stretches[number + 1].start, index)?.entries ?? []) {
+    transcriptsFold.step(st, entry)
+  }
+  return turnsIn(c, chainOf(c, number, st), own.first)
+}
+
+function heavy(c: Contents, number: int): bool {
+  return c.own && number + 1 < c.stretches.length && c.stretches[number + 1].weight - c.stretches[number].weight > LIGHT_BYTES
+}
+
+function lightEntries(c: Contents, start: int, end: int): Entries uses files, clock {
+  let read: Entries = { entries: [], bodies: new Map() }
+  let index = EMPTY_INDEX
+  for (const piece of pieces(c, start, end)) {
+    let parent = piece.parent
+    let src = sourceAt(c.path, piece.from, piece.to, 0)
+    eachText(src, piece.from, (text, from) => {
+      let at = from
+      for (const line of text.split("\n")) {
+        const length = line.length + 1
+        const head = line.slice(0, HEAD_BYTES)
+        const body = head.indexOf(PAYLOAD) + PAYLOAD.length
+        const kind = body < PAYLOAD.length ? "" : word(head, body)
+        const light = line == "" || kind == SESSION_META ? null : lightEntry(line, head, body, kind, index)
+        if (light != null && light.call != "") {
+          read.bodies.set(light.call, { at, length, bytes: light.unread })
+        }
+        if (light != null && light.entry != null) {
+          read.entries.push(bridged(light.entry, parent))
+          parent = null
+        }
+        at += length
+      }
+      return true
+    })
+  }
+  return read
+}
+
+function lightTurns(c: Contents, number: int): dialog.Turn[] uses files, clock {
+  const own = c.stretches[number]
+  const end = recordLines.finished(c.path) catch { return [] }
+  const read = lightEntries(c, own.start, number + 1 < c.stretches.length ? c.stretches[number + 1].start : end)
+  let st = transcriptsFold.freshFold()
+  for (const entry of read.entries) {
+    transcriptsFold.step(st, entry)
+  }
+  return leftInRecord(turnsIn(c, chainOf(c, number, st), own.first), read.bodies)
+}
+
+function leftInRecord(turns: dialog.Turn[], bodies: Map<string, dialog.InRecord>): dialog.Turn[] {
+  if (bodies.size == 0) {
+    return turns
+  }
+  return turns.map(turn => turn.role != "user" ? turn : { ...turn, parts: turn.parts.map(part => part.kind == "result" && part.text == "" ? { ...part, inRecord: bodies.get(part.id) } : part) })
+}
+
+function bodied(c: Contents, part: dialog.Part): dialog.Part uses files, clock {
+  const place = part.kind == "result" ? part.inRecord : null
+  if (part.kind != "result" || place == null) {
+    return part
+  }
+  const line = files.part(c.path, place.at, place.length) catch { return part }
+  for (const turn of transcriptMessages.turnsOfRows(entriesOf(line))) {
+    for (const whole of turn.parts) {
+      if (whole.kind == "result" && whole.id == part.id) {
+        return { ...whole, hooks: part.hooks }
+      }
+    }
+  }
+  return part
+}
+
+function lightLines(m: RecordMap, held: int): int {
+  if (!m.contents.own) {
+    return 0
+  }
+  const spoken = m.open.findLastIndex(line => rowGraph.typeOf(line.entry) == "assistant")
+  const near = m.open.findIndex(line => m.weight - line.weight < held)
+  return max(0, near < 0 ? spoken : min(spoken, near))
+}
+
+function wholeFrom(m: RecordMap, held: int): int {
+  const light = lightLines(m, held)
+  return light == 0 ? openStretch(m).weight : m.open[light].weight
+}
+
+type Newest = { turns: dialog.Turn[], entries: Map<string, json.Value>[], tip: string, lastId: string, damaged: bool }
+
+function newestEntries(m: RecordMap, from: int, held: int): Entries | null uses files, clock {
+  const c = m.contents
+  let index: PageIndex = { names: new Map(), receipts: m.index.receipts }
+  let read: Entries = { entries: [], bodies: new Map() }
+  for (let number = from; number < c.stretches.length - 1; number += 1) {
+    const start = c.stretches[number].start
+    const end = c.stretches[number + 1].start
+    if (heavy(c, number)) {
+      const light = lightEntries(c, start, end)
+      read.entries.push(...light.entries)
+      for (const [call, place] of light.bodies) read.bodies.set(call, place)
+      continue
+    }
+    const whole = entriesIn(c, start, end, index)
+    if (whole == null) {
+      return null
+    }
+    read.entries.push(...whole.entries)
+    if (whole.damaged) read.damaged = true
+  }
+  const light = lightLines(m, held)
+  const last = entriesIn(c, light == 0 ? openStretch(m).start : m.open[light].at, m.end, index)
+  if (last == null) {
+    return null
+  }
+  if (last.damaged) read.damaged = true
+  let rest = last.entries
+  if (light > 0 && rest.length > 0) {
+    rest[0] = rowGraph.withParent(rest[0], rowGraph.parentOf(m.open[light].entry))
+    read.entries.push(...m.open.slice(0, light).map(line => line.entry))
+    for (const [call, place] of m.bodies) read.bodies.set(call, place)
+  }
+  read.entries.push(...rest)
+  return read
+}
+
+function newestTurns(m: RecordMap, from: int, held: int): Newest | null uses files, clock {
+  const c = m.contents
+  const start = c.stretches[from].start
+  const read = newestEntries(m, from, held)
+  if (read == null) {
+    return null
+  }
+  let st = transcriptsFold.freshFold()
+  if (!c.own && from > 0) {
+    for (const piece of pieces(c, c.stretches[from - 1].start, start)) {
+      const before = files.part(c.path, piece.from, piece.to - piece.from) catch { return null }
+      for (const line of before.split("\n")) {
+        const mark = line.includes(TURN_MARK) ? parsed(line) : null
+        if (mark == null) {
+          continue
+        }
+        transcriptsFold.step(st, mark)
+      }
+    }
+  }
+  for (const entry of read.entries) {
+    transcriptsFold.step(st, entry)
+  }
+  let chain = transcriptsFold.chainEndingAt(st, "")
+  const last = chain.length == 0 ? null : chain[chain.length - 1]
+  if (!c.own) {
+    chain = conversationRecovery.deserializeMessages(chain, st.turnEnd, st.turnOpen)
+  }
+  attachedText.notedRows(chain.map(leanRow.mapOf))
+  const turns = transcriptsFold.turnsOfChain(transcriptsFold.withoutOperatorRewinds(chain), c.recap, c.stretches[from].first)
+  return { turns: leftInRecord(turns, read.bodies), entries: read.entries, damaged: read.damaged == true, tip: last == null ? "" : last.uuid, lastId: last == null ? "" : leanRow.reply(last) }
+}

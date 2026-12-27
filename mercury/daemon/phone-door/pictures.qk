@@ -1,0 +1,114 @@
+const PATH = "/phone/pictures/"
+
+const SMALL = "small"
+
+const LIGHT_BYTES = 40960
+
+const ITS_OWN_SMALL_SIDE = 1080
+
+const MADE_AT_ONCE = 4
+
+const TURN_MS = 5
+
+const NOT_HERE = "This picture is not in this chat."
+
+cache(32) let smalls: Map<string, string> = new Map()
+
+let making = 0
+
+door function smallKept(id: string): string | null {
+  return smalls.get(id)
+}
+
+door function keepSmall(id: string, bytes: string) {
+  smalls.set(id, bytes)
+}
+
+door function begins(): bool {
+  if (making >= MADE_AT_ONCE) {
+    return false
+  }
+  making += 1
+  return true
+}
+
+door function ends() {
+  making -= 1
+}
+
+function names(path: string): bool {
+  return path.startsWith(PATH)
+}
+
+function itsOwnSmall(bytes: string): bool {
+  const size = imageProcessorJs.imageDimensionsFromHeader(bytes)
+  return size != null && max(size.width, size.height) <= ITS_OWN_SMALL_SIDE
+}
+
+function inTurn(fit: () => string | null uses shell): string | null uses shell, clock {
+  while (!begins()) {
+    pace.beat(TURN_MS, "a picture waits while four are fitted")
+  }
+  try {
+    return fit()
+  } finally {
+    ends()
+  }
+}
+
+function smallOf(id: string, kept: chatPictures.Kept): string | null uses files, shell, clock {
+  const known = smallKept(id)
+  if (known != null) {
+    return known
+  }
+  const data = chatPictures.forSmall(kept)
+  if (data == null) {
+    return null
+  }
+  const light = wirebase64.decodedLength(data) <= LIGHT_BYTES ? chatPictures.bytesOf(data) : null
+  if (light != null && itsOwnSmall(light)) {
+    return light
+  }
+  const made = inTurn(() => pictureFit.small(data))
+  if (made == null) {
+    return chatPictures.bytesOf(data)
+  }
+  keepSmall(id, made)
+  return made
+}
+
+function wholeOf(kept: chatPictures.Kept): string | null uses files, shell, clock {
+  const bytes = chatPictures.wholeOf(kept)
+  const size = bytes == null ? null : imageProcessorJs.imageDimensionsFromHeader(bytes)
+  if (bytes == null || size == null || !pictureFit.isHeavy(bytes.length, size.width, size.height)) {
+    return bytes
+  }
+  const data = wirebase64.encodeText(bytes)
+  const made = inTurn(() => pictureFit.whole(data))
+  return made == null || (made.length >= bytes.length && size.width * size.height <= pictureFit.MOST_PIXELS) ? bytes : made
+}
+
+function route(asked: requests.Asked): listener.Answer uses files, shell, clock, random, network {
+  const found = pairing.authenticated(asked)
+  if (found.kind == "answer") {
+    return found.answer
+  }
+  const parts = asked.path.slice(PATH.length).split("/")
+  const small = parts.length == 3 && parts[2] == SMALL
+  const kept = parts.length == 2 || small ? chatWatch.picture(parts[0], parts[1]) : null
+  if (kept == null) {
+    return requests.words(404, NOT_HERE, [])
+  }
+  const id = parts[1]
+  const tag = `"${id}${small ? `-${SMALL}` : ""}"`
+  const headers = requests.withHeaders(requests.everyAnswer(), [["Cache-Control", "private, max-age=604800, immutable"], ["ETag", tag], ["Cross-Origin-Resource-Policy", "same-site"]])
+  if (listener.one(asked.request, "if-none-match") == tag) {
+    return { status: 304, headers, body: "", close: false }
+  }
+  const body = small ? smallOf(id, kept) : wholeOf(kept)
+  if (body == null) {
+    return requests.words(404, NOT_HERE, [])
+  }
+  const type = imageResizer.detectImageFormatFromBuffer(body)
+  return { status: 200, headers: requests.withHeaders(headers, [["Content-Type", type], ["Content-Length", String(body.length)], ["Content-Disposition", `inline; filename="mercury.${type.slice(6)}"`]]), body, close: false }
+}

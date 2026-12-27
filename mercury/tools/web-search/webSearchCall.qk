@@ -4,7 +4,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   const walked = searchDoor.performWebSearch(WebSearchTool.requestOf(input), use)
   const run = walked.run
   if (run == null) {
-    return dialog.result(use.id, prompts.toolUseError(walked.failure.today), true, prompts.toolUseError(walked.failure.text))
+    return tools.refusedWith(use.id, walked.failure.today, walked.failure.text)
   }
   const elapsed: float = clock.awake() - started
   const result = searchOutput.mapSearchResult(run)

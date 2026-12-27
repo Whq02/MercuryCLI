@@ -1,5 +1,9 @@
 type RetainedChoice = { modelKey: string, signOuts: int | null }
 
+type RetainedMode = { mode: string, chosen: bool, lost: bool }
+
+const MODE_LOST = "Mercury did not find the mode of this chat, so it opened in Default"
+
 function resumeModelChoiceOf(sessionId: string, workspaceDir: string): RetainedChoice | null uses files, shell, secrets, clock {
   const fromRecord = concourseStore.readSessionWorkers().values().filter(r => r.sessionId == sessionId && r.keyless != true).sorted((a, b) => b.spawnedAt - a.spawnedAt).at(0)
   if (fromRecord != null) {
@@ -40,30 +44,70 @@ function resumeModelKeyOf(sessionId: string, workspaceDir: string): string | nul
   return resumeModelChoiceOf(sessionId, workspaceDir)?.modelKey
 }
 
-function resumeEffortOf(sessionId: string, workspaceId: string): string | null uses files, shell, clock {
-  const home = sessionStoragePortable.getProjectDir(workspaceId)
-  if (home == null) {
+function effortOn(line: string): string | null {
+  if (!line.includes("\"effort\"")) {
     return null
   }
-  let saved: string | null = null
-  transcriptReader.scanTranscriptLinesBackward(`${home}/${sessionId}.jsonl`, line => {
-    if (!line.includes("effort")) {
-      return false
-    }
-    const row = json.parse(line) catch {
-      return false
-    }
-    if (row == null || row.kind != "map") {
-      return false
-    }
-    const entry: json.Value = wirecore.text(row, "recordId") != "" && row.map.has("payload") ? { kind: "map", map: entryCodec.recordToEntry(row.map) } : row
-    if (wirecore.text(entry, "type") != "assistant") {
-      return false
-    }
-    saved = effortLadder.requestedLevel(wirecore.text(wirecore.at(entry, "effort"), "asked"))
-    return saved != null
+  const row = wirecore.parse(line)
+  const payload = wirecore.at(row, "payload")
+  if (wirecore.text(payload, "metaKind") == "turn-start") {
+    return effortLadder.requestedLevel(wirecore.text(wirecore.at(wirecore.at(payload, "fields"), "quicksilver"), "effort"))
+  }
+  const record = jsonvalue.fieldsOf(row)
+  const entry: json.Value = record == null || payload == null ? row : { kind: "map", map: entryCodec.recordToEntry(record) }
+  return wirecore.text(entry, "type") == "assistant" ? effortLadder.requestedLevel(wirecore.text(wirecore.at(entry, "effort"), "asked")) : null
+}
+
+type Kept = { effort: string | null, mode: chatMode.Found }
+
+type Seen = { stamp: string, kept: Kept }
+
+cache(4) let seen: Map<string, Seen> = new Map()
+
+door function previous(record: string): Seen | null {
+  return seen.get(record)
+}
+
+door function remember(record: string, stamp: string, kept: Kept) {
+  seen.set(record, { stamp, kept })
+}
+
+function keptIn(record: string): Kept uses files, clock {
+  const last = previous(record)
+  if (last != null && fileStamp.at(record) == last.stamp) return last.kept
+  let effort: string | null = null
+  let look = chatMode.looking(record)
+  const live = transcriptReader.scanTranscriptLinesBackward(record, line => {
+    effort = effort ?? effortOn(line)
+    if (!look.done) look = chatMode.looked(look, line)
+    return effort != null && look.done
   }, -1)
-  return saved
+  const kept: Kept = { effort, mode: look.found }
+  if (live != null) remember(record, fileStamp.of(live), kept)
+  return kept
+}
+
+function resumeModeOf(sessionId: string, record: string, workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>, found: chatMode.Found | null = null): RetainedMode | null uses files, shell, clock {
+  const ran = workers.values().filter(r => r.sessionId == sessionId && r.permissionMode != null).sorted((a, b) => b.spawnedAt - a.spawnedAt).at(0) ?? concourseStore.older(sessionId)
+  const mode = ran?.permissionMode
+  if (mode != null) {
+    return { mode, chosen: ran?.permissionModeTyped == true, lost: false }
+  }
+  const read = found ?? chatMode.read(record)
+  const own = read.own
+  if (own != null) {
+    return { ...own, lost: false }
+  }
+  const parent = branchManifest.parentOf(record)
+  const parents = parent == "" || parent == sessionId ? null : resumeModeOf(parent, `${paths.dirname(filesPath.style(), record)}/${parent}.jsonl`, workers)
+  if (parents != null && !parents.lost) {
+    return parents
+  }
+  const copied = read.before
+  if (copied != null) {
+    return { ...copied, lost: false }
+  }
+  return read.windowed || parents != null ? { mode: "default", chosen: true, lost: true } : null
 }
 
 function codeModeChoiceOf(previous: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell, clock {

@@ -22,7 +22,7 @@ function tellFailedMcpServers(wire: bool) uses files, shell, screen, clock {
     if (!freshFailed(server.name)) {
       continue
     }
-    const words = mcpUtils.mcpServerFailedWords(server.name, server.reason)
+    const words = mcpUtils.mcpServerFailedWords(server.name, server.reason, server.again)
     runnerRows.noticed("warning", words, vocabulary.MCP_SERVER_FAILED_CODE, clock.now())
     if (!wire) {
       warnAtBoot.warn(words)

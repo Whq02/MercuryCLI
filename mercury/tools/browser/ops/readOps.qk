@@ -1,4 +1,3 @@
-
 function statusOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets {
   return { result: page.statusReport(w, run.input), outcome: "no-change" }
 }
@@ -22,20 +21,23 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
       fail failures.Failed { message: browserActionResultWords.PAGE_GONE }
     }
     const frame = surface
+    const last = until > clock.awake() + 1000 ? until : opsTargets.protocolUntil()
     try {
       if (!text) {
-        let backend = 0
-        if (root != null) {
-          const described = cdp.call(w, at.h, cdpPage.frameSession(w, at.h, at.p, root.frame), "DOM.describeNode", `{"objectId":${cdp.quote(root.object)}}`)
-          backend = cdp.whole(cdp.field(described, "node"), "backendNodeId")
+        const backend = root == null ? 0 : opsTargets.backendOf(w, s, root)
+        const document = cdpPage.loaderOf(w, at.h, at.p, frame)
+        w.holds[at.h].pages[at.p].treeOf.set(frame, document)
+        const rows = page.rowsOf(cdpAccessibility.snapshot(w, at.h, at.target, frame, !owners.sessionAttached(w, s), backend, until, last))
+        if (root == null && frame == cdpPage.mainFrame(w, at.h, at.p)) {
+          changes.told(w, s, { document, rows, target: 0, asked: 0 })
         }
-        value = page.serializeAxTree(cdpAccessibility.snapshot(w, at.h, at.target, frame, !owners.sessionAttached(w, s), backend, until > clock.awake() + 1000 ? until : clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS))
-      } else if (root != null) {
-        const got = cdpPage.onObject(w, at.h, cdpPage.frameSession(w, at.h, at.p, root.frame), root.object, page.DEEP_TEXT_OF, [cdpPage.handle(root.object), page.shadowWords()], true, until > clock.awake() + 1000 ? until : clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
-        value = cdp.text(got, "value")
+        value = page.serializeAxTree(rows)
       } else {
-        const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, until > clock.awake() + 1000 ? until : clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
-        value = cdp.text(got, "value")
+        const got = root != null ? cdpPage.evaluateSoft(w, at.h, at.target, root.frame, "main", page.DEEP_TEXT_OF, [cdpPage.handle(root.object), page.shadowWords()], true, until, last) : cdpPage.evaluateSoft(w, at.h, at.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, until, last)
+        if (got.abandoned) {
+          return { result: browserActionText.extractNavigating(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
+        }
+        value = wirecore.text(got.got, "value")
       }
       read = true
     } catch (e: cdp.Protocol) {
@@ -51,7 +53,7 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
         }
         const at2 = page.where(w, s)
         const got = cdpPage.evaluate(w, at2.h, at2.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
-        value = cdp.text(got, "value")
+        value = wirecore.text(got, "value")
         read = true
       } else {
         fail e
@@ -60,7 +62,8 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
   }
   const at = page.where(w, s)
   const where = !opsSchema.frameGiven(input) ? page.pageWhere(w, s) : cdpPage.frameUrl(w, at.h, at.p, root == null ? surface : root.frame)
-  return { result: page.capExtract(prompts.browserExtractHeader(text, scope, where), `${page.frameListing(w, s)}\n${value}`, input.offset ?? 0.0), outcome: "no-change" }
+  const told = page.capExtract(prompts.browserExtractHeader(text, scope, where), `${page.frameListing(w, s)}\n${text ? "" : `${prompts.BROWSER_TREE_SELECTORS}\n`}${value}`, input.offset ?? 0.0)
+  return { result: root == null ? told : webResultText.join([told, opsSettle.matchNote(w, s)], ""), outcome: "no-change" }
 }
 
 function consoleOp(w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, shell {
@@ -167,7 +170,7 @@ function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun,
   let shown = saved
   if (factsCapabilities.modelReceivesImageBlocks(engineModel.getEngineModel())) {
     try {
-      const img = readImage.readImageWithTokenBudget(file, readImage.IMAGE_TOKEN_BUDGET_DEFAULT, [], 1.0, "", null)
+      const img = readImage.readImageWithTokenBudget(judgedFile.own(file), readImage.IMAGE_TOKEN_BUDGET_DEFAULT, [], 1.0, "", null)
       const inlined = img.output
       if (inlined.type == "image") {
         const inlineBytes = inlined.base64.length * 3 / 4
@@ -208,7 +211,7 @@ function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun,
     const horizontal = precision6(sw / ratio / shown.width)
     const vertical = precision6(sh / ratio / shown.height)
     if (horizontal != 1.0 || vertical != 1.0) {
-      scaleNote = prompts.browserShotScale(shown.width, shown.height, Math.round(sw / ratio), Math.round(sh / ratio), cdp.floatText(horizontal), cdp.floatText(vertical))
+      scaleNote = prompts.browserShotScale(shown.width, shown.height, Math.round(sw / ratio), Math.round(sh / ratio), `${horizontal}`, `${vertical}`)
     }
   }
   const viewport = vp == null && owners.sessionAttached(w, s) ? prompts.BROWSER_WINDOW_OWN_SIZE : vp == null ? prompts.browserViewportFact(-1, -1) : prompts.browserViewportFact(vp.width, vp.height)

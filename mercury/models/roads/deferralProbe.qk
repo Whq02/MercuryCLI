@@ -74,30 +74,14 @@ function recordGatewayProbe(host: string, record: GatewayProbeRecord) uses files
   }
   const path = `${home}/${STORE_FILE}`
   let hosts: Map<string, GatewayProbeRecord> = new Map()
-  let raw = ""
-  try {
-    raw = files.read(path)
-  } catch (e: files.NotFound) {
-  } catch {
-    debugLog.logForDebugging(`deferralProbe: existing store at ${path} could not be read; skipping write`, "debug")
+  files.update(path, text => {
+    const store = catch json.parse<ProbeStoreFile>(text ?? "")
+    hosts = store.ok && store.value.version == 1 ? store.value.hosts : new Map()
+    hosts.set(host, record)
+    return json.stringify({ version: 1, hosts })
+  }) catch {
+    debugLog.logForDebugging(`deferralProbe: the store at ${path} could not be written`, "debug")
     return
-  }
-  if (raw != "") {
-    try {
-      const store = json.parse<ProbeStoreFile>(raw)
-      if (store.version == 1) {
-        hosts = store.hosts
-      }
-    } catch {
-    }
-  }
-  hosts.set(host, record)
-  const stage = `${path}.${shell.self()}.tmp`
-  try {
-    files.write(stage, json.stringify({ version: 1, hosts }))
-    files.rename(stage, path)
-  } catch {
-    files.remove(stage) catch { }
   }
   keepStore(path, hosts)
 }
@@ -108,7 +92,7 @@ function gatewayProbeBody(model: string): string {
 
 function firstLine(text: string): string {
   const line = text.split("\n").find(each => each.trim() != "") ?? ""
-  return line.length > 200 ? `${line.slice(0, 200)}\u{2026}` : line
+  return utf8.clip(line, 200)
 }
 
 function classifyGatewayProbe(answer: GatewayProbeAnswer): GatewayProbeClassification {
@@ -140,10 +124,11 @@ door function firstProbeOf(host: string): bool {
   return true
 }
 
-function asked(road: anthropicClient.Road, body: string): GatewayProbeAnswer uses files, shell, network, clock, random, secrets {
+function asked(road: anthropicClient.Road, body: string): GatewayProbeAnswer uses files, shell, network, clock, random, secrets, screen {
   let headers = anthropicClientFactory.defaultHeaders(road, PROBE_BETA_HEADER)
   const way = roadList.way(road.kind)
   if (way != null) {
+    refreshTurn.fresh(way.renewal)
     const signed = way.sign() catch {
       return { status: null, bodyText: "the sign-in could not sign the probe" }
     }
@@ -165,18 +150,17 @@ function asked(road: anthropicClient.Road, body: string): GatewayProbeAnswer use
   return answer.status == 0 ? { status: null, bodyText: answer.error } : { status: answer.status, bodyText: answer.body }
 }
 
-function probed(host: string, model: string, road: anthropicClient.Road): int uses files, shell, network, clock, random, screen, secrets {
+function probed(host: string, model: string, road: anthropicClient.Road) uses files, shell, network, clock, random, screen, secrets {
   const answer = asked(road, gatewayProbeBody(engineModel.normalizeModelStringForAPI(model)))
   const classification = classifyGatewayProbe(answer)
   if (classification.kind == "verdict") {
     recordGatewayProbe(host, { verdict: classification.verdict, evidence: classification.evidence, status: answer.status, probedAt: dates.iso(clock.now()) })
   }
   debugLog.logForDebugging(`deferral probe of ${host}: ${classification.kind == "verdict" ? classification.verdict : classification.reason} (${classification.evidence})`, "debug")
-  return 0
 }
 
-door function startGatewayProbe(host: string, model: string, road: anthropicClient.Road) uses files, shell, network, clock, random, screen, secrets {
+function probeGateway(host: string, model: string, road: anthropicClient.Road) uses files, shell, network, clock, random, screen, secrets {
   if (gatewayProbePolicyAllows() && firstProbeOf(host)) {
-    jobs.kept(spawn probed(host, model, road))
+    probed(host, model, road)
   }
 }

@@ -2,10 +2,6 @@ type WatchedRoot = { watch: int, root: string }
 
 type WatchRead = { gone: bool, changes: rt_fileops.Change[] }
 
-function ignoringSpecialFiles(rule: ((candidatePath: string, kind: string) => bool) | null): (candidatePath: string, kind: string) => bool {
-  return (candidatePath, kind) => kind == "pipe" || kind == "socket" || kind == "device" || (rule != null && rule(candidatePath, kind))
-}
-
 function resolveWatchRoot(p: string): string uses files {
   if (files.system() != "windows") {
     return p

@@ -29,7 +29,7 @@ function quarantineName(base: string): string uses clock {
 }
 
 function cut(reason: string): string {
-  return reason.slice(0, 300)
+  return utf8.slice(reason, 0, 300)
 }
 
 function ledgerFault(event: StoreRecoveryEvent): string | null uses files, shell {
@@ -80,10 +80,6 @@ function quarantineDamagedStore(store: string, path: string, rawBytes: string | 
   return event
 }
 
-function recordStoreReadDegradation(store: string, path: string, reason: string) uses files, shell, clock, random, screen {
-  appendLedger({ ts: dates.iso(clock.now()), store, path, reason: cut(reason), quarantinePath: null, resumedFrom: "empty", kind: "read-degrade" })
-}
-
 function copiedAside(path: string, asideAt: (stamp: int) => string): string uses files, clock fails files.Exists {
   const bytes = files.read(path)
   const stamp = clock.now()
@@ -130,20 +126,24 @@ function recordRefusedDurableFile(store: string, path: string, reason: string): 
 
 function readStoreRecoveryEvents(): StoreRecoveryEvent[] uses files, shell, clock, random, screen fails files.Denied {
   const ledger = storeRecoveryLedgerPath()
-  const text = files.read(ledger) catch (e: files.NotFound) {
-    return []
-  }
   let out: StoreRecoveryEvent[] = []
   let dropped = 0
-  for (const line of text.split("\n")) {
-    if (line.trim() == "") {
-      continue
+  try {
+    for (const line of files.lines(ledger)) {
+      if (line.trim() == "") {
+        continue
+      }
+      const row = json.parse<LedgerRow>(line) catch {
+        dropped += 1
+        continue
+      }
+      out.push({ ts: row.ts, store: row.store, path: row.path ?? "", reason: row.reason ?? "", quarantinePath: row.quarantinePath ?? null, resumedFrom: row.resumedFrom ?? "empty", kind: row.kind })
+      if (out.length > 2 * MAX_LEDGER_ROWS) {
+        out = out.slice(MAX_LEDGER_ROWS)
+      }
     }
-    const row = json.parse<LedgerRow>(line) catch {
-      dropped += 1
-      continue
-    }
-    out.push({ ts: row.ts, store: row.store, path: row.path ?? "", reason: row.reason ?? "", quarantinePath: row.quarantinePath ?? null, resumedFrom: row.resumedFrom ?? "empty", kind: row.kind })
+  } catch (e: files.NotFound) {
+    return []
   }
   if (dropped > 0) {
     const reason = `${dropped} ledger row(s) not decodable as recovery events: skipped`

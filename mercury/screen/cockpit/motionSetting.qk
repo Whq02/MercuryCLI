@@ -30,13 +30,6 @@ function motionValueWords(setting: string): string uses files, shell {
   return `auto${itemGap.GAP}${motionGovernor.governedMotionLevel(motionGovernor.readMotion(), "clock")}`
 }
 
-function motionReceiptWords(setting: string): string uses files, shell {
-  if (setting == "auto") {
-    return `motion follows the machine again (${motionValueWords("auto")}) \u{2014} applies now`
-  }
-  return `motion ${setting}${itemGap.GAP}set by you \u{2014} applies now`
-}
-
 function motionDetailLines(): string[] uses files, shell {
   const facts = motionGovernor.motionGovernorFacts(motionGovernor.readMotion())
   let lines = [`now: ${facts.effective}${facts.posture == "auto" ? ` (auto \u{2014} the governor says ${facts.level})` : " (set by you)"}`, `reduced cadence: ${facts.reducedPeriodMs} ms a tick (${motionGovernor.REDUCED_FLOOR_MS} ms floor)`]

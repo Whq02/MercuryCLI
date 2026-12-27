@@ -10,7 +10,7 @@ type SearchRequest = { query: string, allowedDomains?: string[], blockedDomains?
 
 type SearchFailureKind = "no-backend" | "rate-limited" | "parse-failed" | "network" | "key-refused" | "provider-refused" | "aborted"
 
-type SequenceEntry = { kind: "hits", toolUseId: string, hits: SearchHit[] }
+type SequenceEntry = { toolUseId: string, hits: SearchHit[] }
 
 type SearchFailure = { kind: SearchFailureKind, via: metaWebSearch.SearchVia, message: resultText.Pair }
 
@@ -24,10 +24,6 @@ function searchFailure(kind: SearchFailureKind, via: metaWebSearch.SearchVia, me
 
 function searchSuccess(via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: SearchHit[], notes: resultText.Pair[] | null): SearchOutcome {
   return { success: { via, tier, hits, notes }, failure: null }
-}
-
-function searchUserAgent(): string {
-  return webUserAgent.webUserAgent()
 }
 
 function hitHost(url: string): string | null {
@@ -132,28 +128,6 @@ function filterHitsByDomain(hits: SearchHit[], allowedDomains: string[] | null, 
   return kept
 }
 
-function unitsOf(text: string): int {
-  let n = 0
-  for (const piece of text) {
-    n += piece.length == 4 ? 2 : 1
-  }
-  return n
-}
-
-function sliceUnits(text: string, most: int): string {
-  let n = 0
-  let at = 0
-  for (const piece of text) {
-    const size = piece.length == 4 ? 2 : 1
-    if (n + size > most) {
-      return text.slice(0, at)
-    }
-    n += size
-    at += piece.length
-  }
-  return text
-}
-
 function httpUrl(url: string): bool {
   const lower = url.slice(0, 8).toLowerCase()
   return lower.startsWith("http://") || lower.startsWith("https://")
@@ -174,7 +148,7 @@ function normaliseHits(hits: SearchHit[], maxResults: int): SearchHit[] {
     }
     seen.push(url)
     const snippet = jsSpace.trim(hit.snippet)
-    out.push({ title: sliceUnits(title == "" ? url : title, TITLE_MAX_CHARS), url, snippet: unitsOf(snippet) > MAX_SNIPPET_CHARS ? `${sliceUnits(snippet, MAX_SNIPPET_CHARS - 1)}…` : snippet, source_type: hit.source_type })
+    out.push({ title: utf8.slice(title == "" ? url : title, 0, TITLE_MAX_CHARS), url, snippet: utf8.count(snippet) > MAX_SNIPPET_CHARS ? `${utf8.slice(snippet, 0, MAX_SNIPPET_CHARS - 1)}…` : snippet, source_type: hit.source_type })
     if (out.length >= count) {
       break
     }
@@ -220,82 +194,6 @@ function operatorSearchQuery(request: SearchRequest): string {
   return parts.join(" ")
 }
 
-const HEX = "0123456789ABCDEF"
-
-function percent(byte: int): string {
-  return `%${HEX[byte >> 4]}${HEX[byte & 15]}`
-}
-
-function encodeComponent(text: string): string {
-  let out = ""
-  for (const byte of text.bytes()) {
-    const c = String.fromCharCode(byte)
-    if ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || "-_.!~*'()".includes(c)) {
-      out += c
-    } else {
-      out += percent(byte)
-    }
-  }
-  return out
-}
-
-function formEncode(text: string): string {
-  let out = ""
-  for (const byte of text.bytes()) {
-    const c = String.fromCharCode(byte)
-    if ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || "*-._".includes(c)) {
-      out += c
-    } else if (c == " ") {
-      out += "+"
-    } else {
-      out += percent(byte)
-    }
-  }
-  return out
-}
-
-function formBody(pairs: string[][]): string {
-  let parts: string[] = []
-  for (const pair of pairs) {
-    parts.push(`${formEncode(pair[0])}=${formEncode(pair[1])}`)
-  }
-  return parts.join("&")
-}
-
-function withQuery(base: string, pairs: string[][]): string {
-  if (pairs.length == 0) {
-    return base
-  }
-  return `${base}${base.includes("?") ? "&" : "?"}${formBody(pairs)}`
-}
-
-function hexValue(c: string): int {
-  const upper = c.toUpperCase()
-  const at = HEX.indexOf(upper)
-  return upper.length == 1 ? at : -1
-}
-
-function formDecode(text: string): string {
-  let bytes: int[] = []
-  let i = 0
-  while (i < text.length) {
-    const c = text[i]
-    if (c == "+") {
-      bytes.push(32)
-      i += 1
-      continue
-    }
-    if (c == "%" && i + 2 < text.length && hexValue(text[i + 1]) >= 0 && hexValue(text[i + 2]) >= 0) {
-      bytes.push(hexValue(text[i + 1]) * 16 + hexValue(text[i + 2]))
-      i += 3
-      continue
-    }
-    bytes.push(text.charCodeAt(i))
-    i += 1
-  }
-  return utf8.repair(String.fromCharCode(...bytes))
-}
-
 function queryParam(url: string, name: string): string | null {
   const question = url.indexOf("?")
   if (question < 0) {
@@ -308,9 +206,9 @@ function queryParam(url: string, name: string): string | null {
   }
   for (const pair of query.split("&")) {
     const eq = pair.indexOf("=")
-    const key = formDecode(eq >= 0 ? pair.slice(0, eq) : pair)
+    const key = requestUrl.formDecoded(eq >= 0 ? pair.slice(0, eq) : pair)
     if (key == name) {
-      return formDecode(eq >= 0 ? pair.slice(eq + 1) : "")
+      return requestUrl.formDecoded(eq >= 0 ? pair.slice(eq + 1) : "")
     }
   }
   return null

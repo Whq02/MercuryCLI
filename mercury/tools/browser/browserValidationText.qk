@@ -18,10 +18,6 @@ function secretGrammar(field: string, ref: string): resultText.Pair {
   return resultText.format(browserValidationResultWords.SECRET_GRAMMAR, [["field", field], ["ref", ref]])
 }
 
-function pressAllowlist(keys: string[]): resultText.Pair {
-  return resultText.format(browserValidationResultWords.PRESS_ALLOWLIST, [["keys", keys.join(", ")]])
-}
-
 function noScheme(url: string): resultText.Pair {
   return resultText.format(browserValidationResultWords.NO_SCHEME, [["url", url]])
 }

@@ -4,18 +4,34 @@ const PROPERTY_CLASS_STRIP = regex.compile("[\\p{Cf}\\p{Co}\\p{Cn}]", "u")
 
 const EXPLICIT_RANGE_STRIP = regex.compile("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF\\uE000-\\uF8FF]", "u")
 
+const CONTROLS = [0, 8, 11, 31, 127, 159]
+const TEXT_SPACES = [160, 160, 5760, 5760, 8192, 8203, 8239, 8239, 8287, 8287, 12288, 12288]
+const SPACES = TEXT_SPACES.concat([8232, 8233, 65279, 65279])
+const JOINERS = [8204, 8207]
+const MARKS = JOINERS.concat([8234, 8238, 8288, 8297])
+
+const PLAIN = regex.compile("^[\\t\\n -~]*\$", "")
+
+type Span = { from: int, to: int }
+
+type Letter = { code: int, at: int }
+
 failure DidNotConverge { begins: string }
+
+function withoutHidden(text: string): string {
+  return regex.replace(EXPLICIT_RANGE_STRIP, regex.replace(PROPERTY_CLASS_STRIP, text, ""), "")
+}
 
 function partiallySanitizeUnicode(prompt: string): string fails DidNotConverge {
   let current = prompt
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {
-    const cleaned = regex.replace(EXPLICIT_RANGE_STRIP, regex.replace(PROPERTY_CLASS_STRIP, unicodeNormalize.normalize(current, "NFKC"), ""), "")
+    const cleaned = withoutHidden(unicodeNormalize.normalize(current, "NFKC"))
     if (cleaned == current) {
       return current
     }
     current = cleaned
   }
-  fail DidNotConverge { begins: prompt.slice(0, 100) }
+  fail DidNotConverge { begins: utf8.slice(prompt, 0, 100) }
 }
 
 function recursivelySanitizeUnicode(value: json.Value): json.Value fails DidNotConverge {
@@ -56,25 +72,58 @@ function hexWord(code: int): string {
   return out
 }
 
-function firstCodeIn(command: string, ranges: int[]): int {
-  for (const ch of command) {
-    const code = ch.codePointAt(0)
-    for (let i = 0; i + 1 < ranges.length; i += 2) {
-      if (code >= ranges[i] && code <= ranges[i + 1]) {
-        return code
-      }
+function within(code: int, ranges: int[]): bool {
+  for (let i = 0; i + 1 < ranges.length; i += 2) {
+    if (code >= ranges[i] && code <= ranges[i + 1]) {
+      return true
     }
   }
-  return -1
+  return false
 }
 
-function hiddenCommandCharacterReason(command: string, includeCodePoint: bool): string | null {
+function hiddenLetters(command: string): Letter[] {
+  let letters: Letter[] = []
+  if (regex.test(PLAIN, command)) {
+    return letters
+  }
+  let at = 0
+  let hidden = false
+  for (const ch of command) {
+    const code = ch.codePointAt(0)
+    letters.push({ code, at })
+    at += ch.length
+    hidden = hidden || within(code, CONTROLS) || within(code, SPACES) || within(code, MARKS)
+  }
+  return hidden ? letters : []
+}
+
+function holdsWideSpace(text: string): bool {
+  return hiddenLetters(text).some(letter => within(letter.code, TEXT_SPACES))
+}
+
+function otherScript(letters: Letter[], i: int): bool {
+  const code = i >= 0 && i < letters.length ? letters[i].code : 0
+  return code > 159 && !within(code, SPACES) && !within(code, MARKS)
+}
+
+function hiddenCommandCharacterReason(command: string, texts: () => Span[], includeCodePoint: bool): string | null {
+  const letters = hiddenLetters(command)
+  if (letters.length == 0) {
+    return null
+  }
+  const spans = texts()
+
+  function belongs(i: int): bool {
+    const letter = letters[i]
+    return within(letter.code, JOINERS) ? otherScript(letters, i - 1) || otherScript(letters, i + 1) : within(letter.code, TEXT_SPACES) && spans.some(span => span.from <= letter.at && letter.at < span.to)
+  }
+
   const checks: string[] = ["Contains control characters", "Contains invisible Unicode whitespace characters", "Contains invisible Unicode direction or zero-width characters"]
-  const classes: int[][] = [[0, 8, 11, 31, 127, 159], [160, 160, 5760, 5760, 8192, 8203, 8232, 8233, 8239, 8239, 8287, 8287, 12288, 12288, 65279, 65279], [8204, 8207, 8234, 8238, 8288, 8297]]
+  const classes: int[][] = [CONTROLS, SPACES, MARKS]
   for (let index = 0; index < checks.length; index += 1) {
-    const code = firstCodeIn(command, classes[index])
-    if (code >= 0) {
-      return includeCodePoint ? `${checks[index]} (U+${hexWord(code)})` : checks[index]
+    const found = letters.findIndex((letter, i) => within(letter.code, classes[index]) && !belongs(i))
+    if (found >= 0) {
+      return includeCodePoint ? `${checks[index]} (U+${hexWord(letters[found].code)})` : checks[index]
     }
   }
   return null

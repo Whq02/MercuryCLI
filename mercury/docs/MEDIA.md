@@ -9,7 +9,7 @@ Mercury can make images and video with a model on your own computer. It can also
 This needs no account and costs nothing. It needs disk space, memory and time. It operates on a Mac with Apple silicon, and on Windows and Linux computers with an Intel or AMD processor.
 
 1. In a chat, type `/imagesetup`. A card shows the space on your disk and one row for each model.
-2. The first row is `stable-diffusion.cpp`, the program that runs the models. Press `p`. Then press `y`. The download is approximately 40 MB, or 900 MB on Windows with an NVIDIA card.
+2. The first row is `stable-diffusion.cpp`, the program that runs the models. Press `p`. Then press `y`. Mercury downloads approximately 40 MB, or 900 MB on Windows with an NVIDIA card.
 3. Select a model with `↑` and `↓`. Press `p`. Then press `y`.
 4. When the row shows `installed`, press `t`. Mercury makes a test image and shows it with its path.
 5. Press `esc`. Then ask in the chat: `Make an image of a heron in the rain`.
@@ -28,20 +28,20 @@ The image is a file in the folder `media` of your project. In Default mode, Merc
 - **Memory:** A row shows `fits` if the computer has this memory and 8 GiB more for your other programs. If not, it shows `needs more memory`.
 - **Time:** The row shows the seconds that one image took on a different computer. Without a graphics card, one image can take many minutes.
 - **Rows that start with `realesrgan` or `controlnet`:** These are helpers for the other models. They do not make an image alone.
-- **To stop a download:** Press `esc`. Mercury keeps the part that it has, and `p` continues from there.
+- **To stop while Mercury downloads:** Press `esc`. Mercury keeps the part that it has, and `p` continues from there.
 - **To change the default model:** Select an installed row. Then press `d`. In a prompt, you can also name a model: `Make the image with flux2-klein-4b`.
 
 To change a picture, write its name in the prompt: `Make boat.png look like a painting`.
 
 ## Add your own image model
 
-Type `/imagesetup add` and the path or the link of a model file. The file must be a complete `Stable Diffusion` model in the format `.safetensors` or `.gguf`:
+Type `/imagesetup add` and the path or the address of a model file. The file must be a complete `Stable Diffusion` model in the format `.safetensors` or `.gguf`:
 
 ```text
 /imagesetup add ~/Downloads/my-model.safetensors
 ```
 
-Mercury copies the file and shows a new row with `your own file`. For a link to Hugging Face or Civitai, it first shows the size and asks. To use the new model without its name in each prompt, select its row. Then press `d`.
+Mercury copies the file and shows a new row with `your own file`. For an address at Hugging Face or Civitai, it first shows the size and asks. To use the new model without its name in each prompt, select its row. Then press `d`.
 
 A small model is the right choice for a computer with 16 GB of memory, because the models in the table need more.
 
@@ -95,13 +95,13 @@ You need an API key of the MiniMax Open Platform with credit. A plan for the cha
 
 3. Start a new chat. Ask for the video: `Make a video of five seconds, 16:9: a paper boat moves across a quiet pond`.
 
-In Flow mode, Mercury sends the request immediately, and MiniMax charges for it. In Default mode, Mercury first shows a card with the provider, the model, your words, the length and the folder. To change the mode, press `shift+tab`. See [Select when Mercury asks](TRUST.md#select-when-mercury-asks).
+In Flow mode, Mercury asks MiniMax for the video immediately, and MiniMax charges for it. In Default mode, Mercury first shows a card with the provider, the model, your words, the duration and the folder. To change the mode, press `shift+tab`. See [Select when Mercury asks](TRUST.md#select-when-mercury-asks).
 
 Then Mercury waits for the video, for a maximum of 20 minutes. The file goes into the folder `videos` of your project. If `ffmpeg` is installed, Mercury also saves one picture from the video.
 
 | Option | Values |
 | --- | --- |
-| Length | Seconds. The default is 5. |
+| Duration | Seconds. The default is 5. |
 | Form | `16:9` is the default. You can also write a different one, for example `9:16`. |
 | Resolution | `768P` is the default. `MiniMax-H3` also has `480P` and `2K`. |
 

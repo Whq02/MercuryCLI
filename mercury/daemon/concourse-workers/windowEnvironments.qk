@@ -1,6 +1,6 @@
-type Held = { by: string, env: Map<string, string> }
+const FOLLOWS_MS = 5000
 
-const ADDRESSES = ["ANTHROPIC_BASE_URL", "DASHSCOPE_BASE_URL", "HF_ENDPOINT", "OLLAMA_HOST", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
+type Held = { by: string, from: string, env: Map<string, string> }
 
 let held: Map<string, Held> = new Map()
 
@@ -19,32 +19,90 @@ function sent(env: Map<string, string>): json.Value {
 function tell(mut ask: Map<string, json.Value>) uses files, shell {
   ask.set("environment", sent(ofThisWindow()))
   ask.set("environmentOf", jsonvalue.text(`operator:${shell.self()}`))
+  ask.set("environmentFrom", jsonvalue.text(harnessGround.startGround()))
   lastGoodSettings.tell(ask)
 }
 
 function heard(sessionId: string, ask: Map<string, json.Value>) uses files, shell {
   lastGoodSettings.heard(sessionId, ask)
-  const env = parsed(ask.get("environment"))
-  if (sessionId == "" || env == null) {
+  const told = heldIn(ask)
+  if (sessionId == "" || told == null) {
     return
   }
-  keep(sessionId, protocol.text(ask, "environmentOf"), env)
+  const before = toldFor(sessionId)
+  keep(sessionId, told)
+  if (toldFor(sessionId) != before) {
+    const runs = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+    if (runs != null) {
+      handOn(runs.runnerId, sessionId)
+    }
+  }
 }
 
-function accountNames(): string[] {
-  let names = credentialEnvSpellings.keyNames().concat(ADDRESSES)
-  for (const signIn of signInList.SIGN_INS) {
-    names.push(...(signIn.plainEnv ?? []))
+function follows(sessionId: string): bool uses files, shell, network, clock {
+  const told = toldFor(sessionId)
+  if (told == null) {
+    return false
   }
-  return names
+  const by = told.by == "" ? `operator:${shell.self()}` : told.by
+  let ask = controlSocket.request(sessionVerbs.daemonOp("windowEnvironment"))
+  ask.set("action", jsonvalue.text(sessionVerbs.daemonAction("windowEnvironment")))
+  ask.set("sessionId", jsonvalue.text(sessionId))
+  ask.set("by", jsonvalue.text(by))
+  ask.set("environment", sent(told.env))
+  ask.set("environmentOf", jsonvalue.text(by))
+  ask.set("environmentFrom", jsonvalue.text(told.from))
+  const settings = lastGoodSettings.toldFor(sessionId)
+  if (settings != null) {
+    ask.set("lastGoodSettings", settings)
+  }
+  return controlSocket.daemonControlRpc(ask, { timeoutMs: FOLLOWS_MS, knowHost: false }).ok
+}
+
+function heldIn(ask: Map<string, json.Value>): Held | null uses files {
+  const env = parsed(ask.get("environment"))
+  return env == null ? null : { by: jsonvalue.textAt(ask, "environmentOf"), from: jsonvalue.textAt(ask, "environmentFrom"), env }
+}
+
+function standsIn(from: string, workspaceDir: string): bool uses files {
+  if (from == "") {
+    return false
+  }
+  const folder = concourseAdmission.canonicalWorkspaceId(from)
+  const chats = concourseAdmission.canonicalWorkspaceId(workspaceDir)
+  const repository = git.findCanonicalGitRoot(chats)
+  return git.isInsideDirectory(folder, chats) || repository != null && repository != gitRoot.findGitRoot(chats) && repository == git.findCanonicalGitRoot(folder)
+}
+
+function ofChat(sessionId: string, told: Held, workspaceDir: string | null): Held uses files {
+  const had = toldFor(sessionId)
+  return had == null || had.by == told.by || workspaceDir == null || standsIn(told.from, workspaceDir) ? told : had
+}
+
+function handedTo(sessionId: string | null): string | null {
+  const env = sessionId == null ? null : heldFor(sessionId)
+  return env == null ? null : ndjsonSafeStringify.ndjsonSafeStringify(sent(env))
+}
+
+function takeHanded(flag: string | null) uses files, shell, screen, secrets {
+  const env = flag == null ? null : parsed(wirecore.parse(screen.readLine() ?? ""))
+  if (env == null) {
+    return
+  }
+  taken(env)
+}
+
+function taken(env: Map<string, string>) uses files, shell, secrets {
+  hostEnv.windowTaken(env)
+  storedKeys.guardKeysOf(env)
+  shell.setenv("TZ", hostEnv.personVar("TZ"))
 }
 
 function accountsOf(env: Map<string, string>): string {
-  const names = accountNames()
   let found: string[] = []
   for (const [name, value] of env) {
     const upper = name.toUpperCase()
-    if (value != "" && (names.includes(upper) || upper.startsWith("MERCURY_") && ["_KEY", "_TOKEN", "_URL", "_REGION"].some(end => upper.endsWith(end)))) {
+    if (value != "" && (managedEnvVars.ACCOUNTS.includes(upper) || upper.startsWith("MERCURY_") && ["_KEY", "_TOKEN", "_URL", "_BASE", "_REGION"].some(end => upper.endsWith(end)))) {
       found.push(`${upper}=${value}`)
     }
   }
@@ -55,9 +113,28 @@ function hasOtherAccounts(env: Map<string, string>): bool uses files, shell {
   return accountsOf(env) != accountsOf(ofThisWindow())
 }
 
+function mercurysOwn(env: Map<string, string>): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  for (const [name, value] of env) {
+    if (managedEnvVars.isMercuryName(name)) {
+      out.set(name.toUpperCase(), value)
+    }
+  }
+  return out
+}
+
+function needsOwnProcess(env: Map<string, string>): bool uses files, shell {
+  return hasOtherAccounts(env) || mercurysOwn(env) != mercurysOwn(ofThisWindow())
+}
+
 function runnerEnvironment(sessionId: string | null): Map<string, string> | null uses files, shell {
   const env = sessionId == null ? null : heldFor(sessionId)
-  return env != null && hasOtherAccounts(env) ? env : null
+  return env != null && needsOwnProcess(env) ? env : null
+}
+
+function onOtherAccounts(sessionId: string): bool uses files, shell {
+  const env = heldFor(sessionId)
+  return env != null && hasOtherAccounts(env)
 }
 
 function parsed(value: json.Value): Map<string, string> | null uses files {
@@ -81,19 +158,20 @@ function parsed(value: json.Value): Map<string, string> | null uses files {
   return env
 }
 
-door function kept(sessionId: string, by: string, env: Map<string, string>, live: string[]) {
+door function kept(sessionId: string, told: Held, live: string[]) {
   let next: Map<string, Held> = new Map()
   for (const [id, carried] of held) {
     if (live.includes(id)) {
       next.set(id, carried)
     }
   }
-  next.set(sessionId, { by, env })
+  next.set(sessionId, next.values().find(each => each == told) ?? told)
   held = next
 }
 
-function keep(sessionId: string, by: string, env: Map<string, string>) uses files, shell {
-  kept(sessionId, by, env, concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null).map(r => r.sessionId))
+function keep(sessionId: string, told: Held) uses files, shell {
+  const live = concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null)
+  kept(sessionId, ofChat(sessionId, told, live.find(r => r.sessionId == sessionId)?.workspaceId), live.map(r => r.sessionId))
 }
 
 door function heldFor(sessionId: string): Map<string, string> | null {
@@ -118,12 +196,4 @@ function handOn(short: string, sessionId: string) {
     return
   }
   runnerConnection.notify(short, sessionVerbs.runnerName("windowEnvironment"), { kind: "map", map: { session_id: jsonvalue.text(sessionId), environment: sent(env) } })
-}
-
-function handOnTo(short: string) uses files, shell {
-  const rec = concourseStore.readSessionWorkers().get(short)
-  if (rec == null || rec.endedAt != null) {
-    return
-  }
-  handOn(short, rec.sessionId)
 }

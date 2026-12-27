@@ -1,6 +1,12 @@
 let epoch = 0
 
-door function catalogueEpoch(): int {
+door function catalogueEpoch(ticket: int = 0): int {
+  jobs.heeds(ticket)
+  return epoch
+}
+
+door function heeded(ticket: int): int {
+  jobs.heeds(ticket)
   return epoch
 }
 

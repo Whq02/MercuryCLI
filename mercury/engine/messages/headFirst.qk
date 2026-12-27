@@ -1,17 +1,42 @@
 const CONSTANT = ["deferred_tools_delta", "mcp_instructions_delta", "skill_listing"]
 const SESSION = "session_context"
+const OPENING: dialog.Opening = { groups: [{ from: CONSTANT, edge: true }, { from: ["user_context"], edge: true }, { from: [SESSION], edge: false }], whole: true, sessionKernels: true }
+const PROJECT_FIRST: dialog.Opening = { groups: [{ from: ["user_context"], edge: true }, { from: CONSTANT, edge: false }, { from: [SESSION], edge: false }], whole: true }
+const EARLIER_OPENING: dialog.Opening = { groups: [{ from: CONSTANT, edge: true }, { from: [SESSION], edge: false }], whole: false }
 
-type Laid = { system: dialog.TextBlockParam[], history: dialog.Turn[] }
+type Laid = { system: dialog.TextBlockParam[], history: dialog.Turn[], tools: dialog.Tool[] }
+
+type Session = { text: string, tools: dialog.Tool[] }
 
 type Told = { system: dialog.SystemText, session: string }
 
 type ToldChat = { system: dialog.ChatSystem, session: string }
 
-function constant(part: dialog.Part): bool {
-  return part.kind == "text" && CONSTANT.includes(part.attachment ?? "")
+function among(part: dialog.Part, names: string[]): bool {
+  return part.kind == "text" && names.includes(part.attachment ?? "")
 }
 
-function opening(history: dialog.Turn[]): int {
+function catalogue(part: dialog.Part): bool {
+  return among(part, CONSTANT)
+}
+
+function constant(part: dialog.Part): bool {
+  return catalogue(part) || part.kind == "text" && part.attachment == userContext.ATTACHMENT && wirecore.text(part.fields ?? null, "position") == "opening"
+}
+
+function inOriginalPosition(part: dialog.Part, history: dialog.Turn[]): dialog.Part {
+  if (part.kind != "text" || part.attachment != userContext.ATTACHMENT || part.text != userContext.latestUserContextBody(history)) return part
+  for (const turn of history) {
+    if (turn.role != "user") break
+    if (!turn.parts.some(previous => previous.kind == "text" && previous.attachment == userContext.ATTACHMENT && previous.text == part.text)) continue
+    let fields: Map<string, json.Value> = jsonvalue.fieldsOf(part.fields ?? null) ?? new Map()
+    fields.set("position", "opening")
+    return { ...part, fields: jsonvalue.map(fields) }
+  }
+  return part
+}
+
+function opens(history: dialog.Turn[]): int {
   let first = 0
   while (first < history.length && history[first].parts.length == 0) first += 1
   return first < history.length && history[first].role == "user" ? first : -1
@@ -21,35 +46,88 @@ function reminder(session: string): dialog.Part {
   return { kind: "text", id: "", text: text.wrapInSystemReminder(session.trimEnd()), meta: true, attachment: SESSION }
 }
 
-function told(history: dialog.Turn[], first: int, session: string): dialog.Turn[] {
-  const turn = history[first]
-  const parts = [...turn.parts.filter(constant), reminder(session), ...turn.parts.filter(part => !constant(part))]
-  return [...history.slice(0, first), { ...turn, parts }, ...history.slice(first + 1)]
+function boundRow(turn: dialog.Turn): json.Value {
+  const row = turn.parts.findLast(part => part.kind == "text" && part.attachment == "bound_prefix")
+  return row == null || row.kind != "text" ? null : row.fields ?? null
 }
 
-function lay(system: dialog.TextBlockParam[], history: dialog.Turn[]): Laid {
-  const first = opening(history)
+function lastReply(history: dialog.Turn[], before: int): int {
+  return history.slice(0, before).findLastIndex(turn => turn.role == "assistant")
+}
+
+function heldTo(history: dialog.Turn[]): string {
+  const own = history.findIndex(turn => wirecore.at(boundRow(turn), "head") != null)
+  const held = own < 0 ? lastReply(history, history.length) : lastReply(history, max(0, lastReply(history, own)))
+  return held < 0 ? "" : history[held].id ?? ""
+}
+
+function refusedIn(head: json.Value): dialog.Refused | null {
+  const refused = wirecore.at(head, "refused")
+  if (refused == null) {
+    return null
+  }
+  return json.parse(json.stringify(refused)) catch {
+    return null
+  }
+}
+
+function headOf(history: dialog.Turn[], boundKey: string): dialog.Head {
+  const rows = toolEconomy.boundPrefixes(history).map(boundRow)
+  if (rows.length == 0) {
+    return { opening: toolEconomy.latchAt(boundKey)?.opening ?? OPENING, key: "", heldTo: "" }
+  }
+  const own = rows.findLast(fields => wirecore.text(fields, "boundKey") == boundKey) ?? null
+  const head = wirecore.at(own ?? rows[rows.length - 1], "head")
+  const held = wirecore.at(rows[0], "head") == null ? heldTo(history) : ""
+  if (head == null) {
+    return { opening: EARLIER_OPENING, key: "", heldTo: held }
+  }
+  const recorded: dialog.Opening = json.parse(json.stringify(wirecore.at(head, "opening"))) catch {
+    return { opening: OPENING, key: "", heldTo: held }
+  }
+  return { opening: recorded, key: wirecore.text(head, "key"), heldTo: held, refused: refusedIn(wirecore.at(own, "head")) }
+}
+
+function told(history: dialog.Turn[], first: int, session: string, opening: dialog.Opening): dialog.Turn[] {
+  let end = first + 1
+  while (opening.whole && end < history.length && history[end].role == "user") end += 1
+  const run = history.slice(first, end)
+  const names = opening.groups.flatMap(group => group.from)
+  let head: dialog.Part[] = []
+  for (const group of opening.groups) {
+    const parts = group.from.includes(SESSION) ? [reminder(session)] : run.flatMap(turn => turn.parts).filter(part => among(part, group.from))
+    head.push(...parts.map((part, i) => part.kind == "text" ? { ...part, text: opening.whole ? part.text.trimEnd() : part.text, edge: group.edge && i == parts.length - 1 } : part))
+  }
+  const said = run.map(turn => turn.parts.some(part => among(part, names)) ? { ...turn, parts: turn.parts.filter(part => !among(part, names)) } : turn)
+  return [...history.slice(0, first), { ...said[0], parts: [...head, ...said[0].parts] }, ...said.slice(1).filter(turn => turn.parts.length > 0), ...history.slice(end)]
+}
+
+function sessionFacts(opening: dialog.Opening, text: string, tools: dialog.Tool[]): Session {
+  const at = opening.sessionKernels == true ? tools.findIndex(tool => tool.name == EvalTool.TOOL.name && tool.deferred != true && tool.description.startsWith(evalPrompt.WIRE)) : -1
+  if (at < 0) return { text, tools }
+  const tool = tools[at]
+  const lines = tool.description.slice(evalPrompt.WIRE.length)
+  if (lines == "") return { text, tools }
+  let declarations = tools
+  declarations[at] = { ...tool, description: evalPrompt.WIRE.trimEnd() }
+  return { text: `${text.trimEnd()}\n\n# ${tool.name}\n${lines}`, tools: declarations }
+}
+
+function lay(system: dialog.TextBlockParam[], history: dialog.Turn[], opening: dialog.Opening, tools: dialog.Tool[] = []): Laid {
+  const first = opens(history)
   const session = system.find(block => block.session == true)
   if (session == null || first < 0) {
-    return { system, history }
+    return { system, history, tools }
   }
-  return { system: system.filter(block => block.session != true), history: told(history, first, session.text) }
+  const facts = sessionFacts(opening, session.text, tools)
+  return { system: system.filter(block => block.session != true), history: told(history, first, facts.text, opening), tools: facts.tools }
 }
 
-function withSession(history: dialog.Turn[], session: string): dialog.Turn[] {
-  if (session.trim() == "") {
-    return history
-  }
-  const first = opening(history)
-  return first < 0 ? [{ role: "user", parts: [reminder(session)] }, ...history] : told(history, first, session)
-}
-
-function constantEnd(turn: dialog.Turn): int {
-  for (let i = 1; i < turn.parts.length; i += 1) {
-    const part = turn.parts[i]
-    if (part.kind == "text" && part.attachment == SESSION) {
-      return i - 1
-    }
-  }
-  return -1
+function withSession(request: dialog.Request, session: string): dialog.Request {
+  if (session.trim() == "") return request
+  const opening = request.head?.opening ?? OPENING
+  const facts = sessionFacts(opening, session, request.tools)
+  const first = opens(request.history)
+  const history: dialog.Turn[] = first < 0 ? [{ role: "user", parts: [reminder(facts.text)] }, ...request.history] : told(request.history, first, facts.text, opening)
+  return { ...request, history, tools: facts.tools }
 }

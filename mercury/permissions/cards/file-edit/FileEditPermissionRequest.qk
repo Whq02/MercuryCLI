@@ -3,9 +3,12 @@ type EditInput = { file_path: string, old_string?: string, new_string?: string, 
 type Preview = { edits: editMatching.FileEdit[], unreadable: string }
 
 function contentOf(path: string): string | null uses files, shell {
+  if (otherComputer.closed(path)) {
+    return null
+  }
   let read = ""
   try {
-    read = files.read(filesPath.expandPath(path, filesCwd.getCwd("")))
+    read = files.read(path)
   } catch (e: files.NotFound) {
     return ""
   } catch (e: files.Denied) {
@@ -14,10 +17,10 @@ function contentOf(path: string): string | null uses files, shell {
   return utf8.unmarked(read).split("\r\n").join("\n")
 }
 
-function previewAppendOrSection(input: EditInput): Preview uses files, shell {
-  const content = contentOf(input.file_path)
+function previewAppendOrSection(input: EditInput, path: string): Preview uses files, shell {
+  const content = contentOf(path)
   if (content == null) {
-    return { edits: [], unreadable: `Could not read ${FilePermissionDialog.basename(input.file_path)} to preview this edit` }
+    return { edits: [], unreadable: `Could not read ${filesPath.lastName(input.file_path)} to preview this edit` }
   }
   const appended = input.append ?? ""
   const heading = input.section ?? ""
@@ -31,15 +34,18 @@ function previewAppendOrSection(input: EditInput): Preview uses files, shell {
   return { edits: [{ old_string: content, new_string: updated, replace_all: false }], unreadable: "" }
 }
 
-function previewEdits(input: EditInput): Preview uses files, shell {
+function previewEdits(input: EditInput, path: string, seat: string): Preview uses files, shell, random {
   if ((input.append ?? "") != "" || (input.section ?? "") != "") {
-    return previewAppendOrSection(input)
+    return previewAppendOrSection(input, path)
   }
   const hunks = input.hunks ?? []
   if (hunks.length > 0) {
-    const content = contentOf(input.file_path)
+    const modified = fileHistory.modifiedAt(path) / 1000000
+    const content = contentOf(path)
     if (content != null) {
-      const plan = editHunks.planHunks(content, hunks, input.expected_anchor ?? null)
+      const given = snapshotRing.givenOf(seat, [path], content)
+      const placed = readKnowledge.provenByRows(seat, path, modified, content, hunks, given, false, input.expected_anchor != null).hunks
+      const plan = editHunks.planHunks(content, placed, given)
       if (plan.ok) {
         return { edits: editHunks.hunksToEdits(content, plan), unreadable: "" }
       }
@@ -53,14 +59,15 @@ function editSubtitle(path: string): string uses files, shell {
   return target.isRemotePath(path) ? path : FilePermissionDialog.relativeSubtitle(path)
 }
 
-function editFacts(given: json.Value): FilePermissionDialog.FileFacts uses files, shell {
+function editFacts(given: json.Value, seat: string): FilePermissionDialog.FileFacts uses files, shell, random {
   const path = wirecore.text(given, "file_path")
   const input = json.parse<EditInput>(json.stringify(given)) catch {
-    return { ...FilePermissionDialog.facts(path, "write", "Edit file", editSubtitle(path), FilePermissionDialog.question(`Do you want to make this edit to ${FilePermissionDialog.basename(path)}?`), { kind: "edit", path, hunks: [], lines: [], text: "" }), remotePath: target.isRemotePath(path) }
+    return { ...FilePermissionDialog.facts(path, "write", "Edit file", editSubtitle(path), style.bold(`Do you want to make this edit to ${filesPath.lastName(path)}?`), { kind: "edit", path, hunks: [], lines: [], text: "" }), remotePath: target.isRemotePath(path) }
   }
-  const preview = previewEdits(input)
+  const full = filesPath.expandPath(path, filesCwd.getCwd(seat))
+  const preview = previewEdits(input, full, seat)
   const body: FilePermissionDialog.FileBody = preview.unreadable != ""
     ? { kind: "warning", path, hunks: [], lines: [], text: preview.unreadable }
-    : { kind: "edit", path, hunks: EditDiff.loadDiff(filesPath.expandPath(path, filesCwd.getCwd("")), preview.edits).hunks, lines: [], text: "" }
-  return { ...FilePermissionDialog.facts(path, "write", "Edit file", editSubtitle(path), FilePermissionDialog.question(`Do you want to make this edit to ${FilePermissionDialog.basename(path)}?`), body), remotePath: target.isRemotePath(path) }
+    : { kind: "edit", path, hunks: EditDiff.loadDiff(full, preview.edits).hunks, lines: [], text: "" }
+  return { ...FilePermissionDialog.facts(path, "write", "Edit file", editSubtitle(path), style.bold(`Do you want to make this edit to ${filesPath.lastName(path)}?`), body), remotePath: target.isRemotePath(path) }
 }

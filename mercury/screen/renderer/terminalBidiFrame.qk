@@ -14,12 +14,15 @@ const UNLINK = "\x1b]8;;\x1b\\"
 
 const BLANK_LINE = "\x1b[M\x1b[L"
 
-function holdsRtl(frame: compositor.Frame): bool {
-  for (const row of frame.rows) {
-    if (bidi.containsRtl(row)) {
+let plain: string[] = []
+
+door function holdsRtl(frame: compositor.Frame): bool {
+  for (let y = 0; y < frame.rows.length; y += 1) {
+    if ((y >= plain.length || plain[y] != frame.rows[y]) && bidi.containsRtl(frame.rows[y])) {
       return true
     }
   }
+  plain = frame.rows
   return false
 }
 
@@ -28,13 +31,12 @@ function rowHoldsRtl(frame: compositor.Frame, y: int): bool {
 }
 
 function terminalBidiFrame(frame: compositor.Frame): compositor.Frame uses files, shell {
-  if (!holdsRtl(frame)) {
-    return frame
-  }
   const profile = terminalTextCells.terminalTextCells()
-  if (!profile.shapeRtl && !bidi.needsSoftwareBidi()) {
-    return frame
-  }
+  return profile.shapeRtl || bidi.needsSoftwareBidi() ? transformed(frame, profile) : frame
+}
+
+function transformed(frame: compositor.Frame, profile: terminalTextCells.TextCellProfile): compositor.Frame uses files, shell {
+  if (!holdsRtl(frame)) return frame
   let rows: string[] = []
   let changed = false
   for (let y = 0; y < frame.rows.length; y += 1) {
@@ -51,10 +53,8 @@ function terminalBidiFrame(frame: compositor.Frame): compositor.Frame uses files
 
 function laidRow(frame: compositor.Frame, y: int, profile: terminalTextCells.TextCellProfile): Laid uses files, shell {
   const split = cellsOf(frame.rows[y], frame.row == y ? frame.column : -1)
-  const reordered = bidi.reorderBidi(split.cells, split.caret)
-  const cells = reordered ?? split.cells
-  const shaped = profile.shapeRtl ? bidi.shapeBidiForTerminal(cells, profile.isolates, split.caret) : null
-  return { lead: split.lead, cells: shaped ?? cells, moved: reordered != null || shaped != null }
+  const moved = profile.shapeRtl ? bidi.shapeBidiForTerminal(split.cells, profile.isolates, split.caret) : bidi.reorderBidi(split.cells, split.caret)
+  return { lead: split.lead, cells: moved ?? split.cells, moved: moved != null }
 }
 
 function ownColumn(frame: compositor.Frame, y: int, column: int): int uses files, shell {
@@ -71,13 +71,12 @@ function ownColumn(frame: compositor.Frame, y: int, column: int): int uses files
   return column
 }
 
-function unorderedByTerminal(out: string, before: compositor.Frame, after: compositor.Frame): string uses shell {
-  const explicit = terminalTextCells.terminalTextCells().explicitBidi
-  if (out == "" || explicit == "none" || !holdsRtl(after)) {
-    return out
+function order(before: compositor.Frame, after: compositor.Frame, explicit: string): string {
+  if (explicit == "none" || !holdsRtl(after) || before == after) {
+    return ""
   }
   if (explicit == "window") {
-    return BIDI_EXPLICIT + out
+    return BIDI_EXPLICIT
   }
   let marked: string[] = []
   for (let y = 0; y < after.rows.length; y += 1) {
@@ -85,7 +84,7 @@ function unorderedByTerminal(out: string, before: compositor.Frame, after: compo
       marked.push(`\x1b[${y + 1};1H${BIDI_EXPLICIT}`)
     }
   }
-  return marked.length == 0 ? out : KEEP_CURSOR + marked.join("") + BACK_TO_CURSOR + out
+  return marked.length == 0 ? "" : KEEP_CURSOR + marked.join("") + BACK_TO_CURSOR
 }
 
 function standing(last: compositor.Frame, width: int, height: int): compositor.Frame uses screen {
@@ -95,17 +94,23 @@ function standing(last: compositor.Frame, width: int, height: int): compositor.F
   return last.width == width && last.height == height ? compositor.start() : last
 }
 
-function drawn(last: compositor.Frame, after: compositor.Frame): string uses files, shell, screen {
-  const before = standing(last, after.width, after.height)
-  const old = terminalBidiFrame(before)
-  const next = terminalBidiFrame(after)
-  return unmarked(old, next, last) + unorderedByTerminal(compositor.draw(old, next), before, after)
+function drawn(last: compositor.Frame, after: compositor.Frame, erase: string = ""): string uses files, shell, screen {
+  const text = update(standing(last, after.width, after.height), after, last, erase, null, true)
+  return text != "" && screen.resized(after.width, after.height) ? "" : text
+}
+
+function update(before: compositor.Frame, after: compositor.Frame, last: compositor.Frame, erase: string, measured: compositor.Measured | null, sync: bool): string uses files, shell {
+  const profile = terminalTextCells.terminalTextCells()
+  const transform = profile.shapeRtl || bidi.needsSoftwareBidi()
+  const old = transform ? transformed(before, profile) : before
+  const next = transform ? transformed(after, profile) : after
+  const prepare = erase + (profile.isolates ? unmarked(old, next, last) : "") + order(before, after, profile.explicitBidi)
+  const apart = !capabilities.syncDeliveryNow()
+  const fills = apart && capabilities.fillsOpenedRows()
+  return sync ? compositor.draw(old, next, measured, prepare, apart, fills) : prepare + compositor.compose(old, next, measured, apart, fills)
 }
 
 function unmarked(old: compositor.Frame, next: compositor.Frame, last: compositor.Frame): string uses files, shell {
-  if (!terminalTextCells.terminalTextCells().isolates) {
-    return ""
-  }
   if (old.width != next.width || old.height != next.height) {
     const shown = old.width == 0 ? terminalBidiFrame(last) : old
     return shown.width == 0 || shown.rows.some(row => opensWithMark(row)) ? `\x1b[H\x1b[${next.height}M` : ""

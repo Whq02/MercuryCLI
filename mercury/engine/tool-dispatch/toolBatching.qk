@@ -1,8 +1,11 @@
 type BatchClaim = { kind: "exclusive" } | { kind: "free" } | { kind: "reads", path: string } | { kind: "writes", path: string }
 
 function canonicalPath(raw: string, seat: string): string uses files, shell {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let probe = filesPath.expandPath(raw, filesCwd.getCwd(seat))
+  if (otherComputer.closed(probe)) {
+    return hostPaths.foldHostCaseInsensitivePath(probe)
+  }
   let tail: string[] = []
   while (true) {
     const found = files.realpath(probe) catch {

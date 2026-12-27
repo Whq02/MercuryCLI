@@ -104,10 +104,14 @@ function llamaProjectionsFile(configHome: string): string uses files, shell {
 }
 
 function readLlamaProjections(file: string): Map<string, LlamaProjection> uses files {
-  let rows: Map<string, LlamaProjection> = new Map()
   const text = files.read(file) catch {
-    return rows
+    return new Map()
   }
+  return projectionsIn(text)
+}
+
+function projectionsIn(text: string): Map<string, LlamaProjection> {
+  let rows: Map<string, LlamaProjection> = new Map()
   let parsed: json.Value = null
   try {
     parsed = json.parse(text)
@@ -125,19 +129,18 @@ function readLlamaProjections(file: string): Map<string, LlamaProjection> uses f
   return rows
 }
 
-function keepLlamaProjection(file: string, key: string, projection: LlamaProjection) uses files, shell, clock, random {
-  let rows = readLlamaProjections(file)
-  rows.delete(key)
-  rows.set(key, projection)
-  const keys = rows.keys()
-  let kept: Map<string, LlamaProjection> = new Map()
-  for (const k of keys.slice(Math.max(0, keys.length - PROJECTIONS_KEPT))) {
-    kept.set(k, rows.get(k) ?? projection)
-  }
-  try {
-    fileStore.publishAtomicSync(file, json.stringify(kept) + "\n", { mode: 0o600 })
-  } catch (e: durablePublish.DurablePublishError) {
-  }
+function keepLlamaProjection(file: string, key: string, projection: LlamaProjection) uses files, clock {
+  durablePublish.changed(file, text => {
+    let rows: Map<string, LlamaProjection> = text == null ? new Map() : projectionsIn(text)
+    rows.delete(key)
+    rows.set(key, projection)
+    const keys = rows.keys()
+    let kept: Map<string, LlamaProjection> = new Map()
+    for (const k of keys.slice(Math.max(0, keys.length - PROJECTIONS_KEPT))) {
+      kept.set(k, rows.get(k) ?? projection)
+    }
+    return json.stringify(kept) + "\n"
+  }, { mode: 0o600 }) catch {}
 }
 
 function projectionStat(path: string): json.Value uses files {
@@ -158,7 +161,7 @@ function llamaProjectionKeyOf(server: ProjectionServer, deviceBytes: int, stats:
     return null
   }
   const key = `[${json.stringify(PROJECTION_READING)},${json.stringify(server.path)},${json.stringify(server.build ?? "")},${json.stringify(server.commit ?? "")},${deviceBytes},[${stats.map(row => json.stringify(row)).join(",")}],[${args.map(arg => json.stringify(arg)).join(",")}]]`
-  return numerals.hex(shash256.digest(key.bytes()))
+  return numerals.hex(shash256.digestText(key))
 }
 
 function freePort(): int | null uses network, random {

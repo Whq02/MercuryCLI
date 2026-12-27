@@ -30,15 +30,15 @@ function CrewmatePromptDisplay(theme: themeTheme.Theme, prompt: string, width: i
 }
 
 function renderToolUseMessage(input: json.Value): string | null {
-  const description = toolViewsRegistry.field(input, "description")
-  if (description == "" || toolViewsRegistry.field(input, "prompt") == "") {
+  const description = wirecore.text(input, "description")
+  if (description == "" || wirecore.text(input, "prompt") == "") {
     return null
   }
   return wrap.plain(description)
 }
 
 function renderToolUseTag(input: json.Value, sessionModel: string): string {
-  const model = toolViewsRegistry.field(input, "model")
+  const model = wirecore.text(input, "model")
   if (model == "" || model == sessionModel) {
     return ""
   }
@@ -47,10 +47,6 @@ function renderToolUseTag(input: json.Value, sessionModel: string): string {
 
 function formatDuration(ms: int): string {
   return ms >= 1000 ? textFormat.formatSecondsShort(ms, false, false) : `${ms}ms`
-}
-
-function pluralise(count: int, noun: string): string {
-  return `${count} ${noun}${count == 1 ? "" : "s"}`
 }
 
 function CrewmateResponseDisplay(theme: themeTheme.Theme, content: json.Value[], width: int): string[] {
@@ -94,14 +90,14 @@ function launchedMessage(theme: themeTheme.Theme, prompt: string, isTranscriptMo
 
 function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, output: json.Value, verbose: bool, isTranscriptMode: bool, width: int): string[] {
   const status = wirecore.text(output, "status")
-  const prompt = wirecore.text(output, "prompt") != "" ? wirecore.text(output, "prompt") : toolViewsRegistry.field(input, "prompt")
+  const prompt = wirecore.text(output, "prompt") != "" ? wirecore.text(output, "prompt") : wirecore.text(input, "prompt")
   if (output == null || status == "async_launched") {
     return launchedMessage(theme, prompt, isTranscriptMode, width)
   }
   if (status != "completed" && status != "failed") {
     return []
   }
-  let stats = [pluralise(wirecore.number(output, "totalToolUseCount") > 0 ? wirecore.number(output, "totalToolUseCount") : 0, "tool use")]
+  let stats = [numerals.plural(wirecore.number(output, "totalToolUseCount") > 0 ? wirecore.number(output, "totalToolUseCount") : 0, "tool use")]
   const context = wirecore.number(output, "contextTokens")
   if (context > 0) {
     stats.push(`${textFormat.formatTokens(context)} context`)
@@ -137,12 +133,12 @@ function CrewmateRows(launched: GroupedMember[], now: int, width: int): string[]
   let rows: string[] = []
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i]
-    const input = toolViewsRegistry.parsed(dialog.textOf(entry.call))
+    const input = wirecore.parse(dialog.textOf(entry.call))
     const output: json.Value = entry.result.kind == "result" ? entry.result.toolUseResult ?? null : null
     const facts = entry.facts
     const receiptTokens = wirecore.number(output, "totalTokens")
     const tokensLabel: string | null = facts != null ? crewFacts.crewTokensSummary(facts) : receiptTokens > 0 ? `${textFormat.formatTokens(receiptTokens)} spent` : null
-    const description = toolViewsRegistry.field(input, "description")
+    const description = wirecore.text(input, "description")
     rows = rows.concat(CrewmateProgressLine.CrewmateProgressLine({ description: description == "" ? null : description, model: facts == null ? null : crewFacts.crewModelLabel(facts), timeWords: facts == null ? null : crewFacts.crewTimeWords(facts, now), tokensLabel, statusLine: facts == null ? null : crewFacts.crewPhaseWords(facts, now), lastToolInfo: null, isLast: i == entries.length - 1, isResolved: true, isAsync: false }, width))
   }
   return rows
@@ -152,7 +148,7 @@ function renderGroupedCrewmateToolUse(members: GroupedMember[], now: int, width:
   let allBackground = members.length > 0
   let waiting = 0
   for (const member of members) {
-    const input = toolViewsRegistry.parsed(dialog.textOf(member.call))
+    const input = wirecore.parse(dialog.textOf(member.call))
     const output: json.Value = member.result.kind == "result" ? member.result.toolUseResult ?? null : null
     const waits = wirecore.at(output, "waitsTurn")
     if (waits != null && waits.kind == "bool" && waits.bool) {
@@ -170,4 +166,3 @@ function renderGroupedCrewmateToolUse(members: GroupedMember[], now: int, width:
   const header = allBackground ? style.paint(`${members.length} background crewmates launched${turns}`, { ...style.plain(), bold: true }) : `${style.paint(headerText, { ...style.plain(), bold: true })} ${CtrlOToExpand.CtrlOToExpand(true)}`
   return [header, ...CrewmateRows(members, now, width)]
 }
-

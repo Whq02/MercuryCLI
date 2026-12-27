@@ -105,29 +105,8 @@ function word(key: string): string {
   return LLM_HOST_WORDS.get(key) ?? key
 }
 
-function hostHuggingfaceScopeWords(knownScope: bool): string {
-  return knownScope ? `Hugging Face: this sign-in lacks Inference Endpoints management (HTTP 403)${itemGap.GAP}sign in again with /logins huggingface.` : "Hugging Face: sign in again with /logins huggingface to grant Inference Endpoints management (HTTP 403)."
-}
-
 function hostWindowWords(window: int | null): string {
   return window == null ? "window not stated by server" : `${numerals.grouped(window)} tokens${itemGap.GAP}served window`
-}
-
-function fixed(value: float, places: int): string {
-  return spendSpelling.fixed(value, places)
-}
-
-function trimmed(value: float, places: int): string {
-  let text = fixed(value, places)
-  if (text.includes(".")) {
-    while (text.endsWith("0")) {
-      text = text.slice(0, text.length - 1)
-    }
-    if (text.endsWith(".")) {
-      text = text.slice(0, text.length - 1)
-    }
-  }
-  return text
 }
 
 function hourMinute(zone: localtime.Zone, ms: int): string {
@@ -140,12 +119,12 @@ function hourMinute(zone: localtime.Zone, ms: int): string {
 
 function hostReplyWords(model: string, reply: string, elapsedMs: float, outputTokens: int | null): string {
   const seconds = max(0.001, elapsedMs / 1000.0)
-  const tokens = outputTokens == null ? "" : `${itemGap.GAP}${outputTokens} output tokens${itemGap.GAP}${fixed(widened(outputTokens) / seconds, 1)} tokens/s (whole turn)`
-  return `${model}${itemGap.GAP}${json.stringify(reply)}${itemGap.GAP}${fixed(seconds, 2)} s${tokens}`
+  const tokens = outputTokens == null ? "" : `${itemGap.GAP}${outputTokens} output tokens${itemGap.GAP}${spendSpelling.fixed(hostCosts.widened(outputTokens) / seconds, 1)} tokens/s (whole turn)`
+  return `${model}${itemGap.GAP}${json.stringify(reply)}${itemGap.GAP}${spendSpelling.fixed(seconds, 2)} s${tokens}`
 }
 
 function ceilTo(value: float, step: int): int {
-  return Math.ceil(value / widened(step)) * step
+  return Math.ceil(value / hostCosts.widened(step)) * step
 }
 
 function hostSetupEstimate(engine: string | null, pythonInstall: string | null, image: string, diskGb: int, weightsGb: float | null, kept: bool): string {
@@ -158,8 +137,8 @@ function hostSetupEstimate(engine: string | null, pythonInstall: string | null, 
   const fast = max(5, ceilTo(size / 60.0, 5))
   const slow = max(5, ceilTo(size / 30.0, 5))
   const loadMinutes = max(3, Math.ceil(size / 70.0))
-  const weights = kept ? "weights kept" : `downloads ${trimmed(size, 2)} GB ~${fast == slow ? `${fast}` : `${fast}\u{2013}${slow}`} min`
-  const total = ceilTo(widened(engineMinutes + (kept ? 0 : slow) + loadMinutes), 5)
+  const weights = kept ? "weights kept" : `downloads ${hostCosts.trimmed(size, 2)} GB ~${fast == slow ? `${fast}` : `${fast}\u{2013}${slow}`} min`
+  const total = ceilTo(hostCosts.widened(engineMinutes + (kept ? 0 : slow) + loadMinutes), 5)
   return `${engineWords}${itemGap.GAP}${weights}${itemGap.GAP}loads ~${loadMinutes} min${itemGap.GAP}~${total} min total`
 }
 
@@ -178,10 +157,10 @@ function hostTokensWords(n: int): string {
     if (n % 1048576 == 0) {
       return `${n / 1048576}M`
     }
-    const tenths = fixed(widened(n) / 1048576.0, 1)
+    const tenths = spendSpelling.fixed(hostCosts.widened(n) / 1048576.0, 1)
     return `${tenths.endsWith(".0") ? tenths.slice(0, tenths.length - 2) : tenths}M`
   }
-  return `${max(1, Math.round(widened(n) / 1024.0))}k`
+  return `${max(1, Math.round(hostCosts.widened(n) / 1024.0))}k`
 }
 
 function hostEngineOomWords(contextTokens: int | null, budgetTokens: int | null): string {
@@ -194,7 +173,7 @@ function hostEngineDeadChatWords(id: string, vendor: string | null, price: float
   const context = death.contextTokens ?? 0
   const budget = death.budgetTokens ?? 0
   const what = death.oom ? `the engine ran out of GPU memory${context > 0 ? ` at ${hostTokensWords(context)} tokens of context` : ""}${budget > 0 ? ` (the recipe\u{2019}s budget was ${hostTokensWords(budget)})` : ""}: ${death.line}` : `the engine died after setup: ${death.line}`
-  return `${hostMachineName(vendor ?? "runpod", id)}${itemGap.GAP}${what}${itemGap.GAP}the machine stays up and bills $${fixed(price, 2)}/hr${itemGap.GAP}Resume in /llmhost restarts the engine${death.oom ? "; a shorter conversation or the Tune screen\u{2019}s smaller context fits" : ""}`
+  return `${hostMachineName(vendor ?? "runpod", id)}${itemGap.GAP}${what}${itemGap.GAP}the machine stays up and bills $${spendSpelling.fixed(price, 2)}/hr${itemGap.GAP}Resume in /llmhost restarts the engine${death.oom ? "; a shorter conversation or the Tune screen\u{2019}s smaller context fits" : ""}`
 }
 
 type PaidPod = { id: string, name: string, status: string, cost: float, startedAt?: string, createdAt: string, vendor?: string, stateWords?: string, spentUsd?: float, spentThrough?: string }
@@ -213,7 +192,7 @@ function hostPaidPodWords(pod: PaidPod, step: string | null, recordStartedAt: st
     if (spent != null && through != null) {
       const at = catch dates.parse(through)
       const clockWords = at.ok ? hourMinute(zone, at.value) : through
-      parts.push(`$${fixed(spent, 2)} billed through ${clockWords}`)
+      parts.push(`$${spendSpelling.fixed(spent, 2)} billed through ${clockWords}`)
     }
     return parts.join(itemGap.GAP)
   }
@@ -223,17 +202,13 @@ function hostPaidPodWords(pod: PaidPod, step: string | null, recordStartedAt: st
   }
   const startedText = recordStartedAt ?? pod.startedAt ?? pod.createdAt
   const started = catch dates.parse(startedText)
-  const cost = started.ok ? `${(max(0, now - started.value) * 60) / 3600000} min${itemGap.GAP}~$${fixed(pod.cost * widened(max(0, now - started.value)) / 3600000.0, 2)} so far + storage` : ""
+  const cost = started.ok ? `${(max(0, now - started.value) * 60) / 3600000} min${itemGap.GAP}~$${spendSpelling.fixed(pod.cost * hostCosts.widened(max(0, now - started.value)) / 3600000.0, 2)} so far + storage` : ""
   const state = step != null && step.startsWith("paused") ? "paused" : pod.status.toLowerCase()
-  return `${identity}${itemGap.GAP}${state}${itemGap.GAP}$${fixed(pod.cost, 2)}/hr${cost != "" ? `${itemGap.GAP}${cost}` : ""}`
+  return `${identity}${itemGap.GAP}${state}${itemGap.GAP}$${spendSpelling.fixed(pod.cost, 2)}/hr${cost != "" ? `${itemGap.GAP}${cost}` : ""}`
 }
 
 function hostReadyWords(label: string, model: string, price: float, startedAt: string, switched: bool, now: int): string {
   const started = catch dates.parse(startedAt)
-  const hours = started.ok ? widened(max(0, now - started.value)) / 3600000.0 : 0.0
-  return `${label} ready${itemGap.GAP}${switched ? "now your model" : `/model ${model}`}\n~$${fixed(price * hours, 2)} so far + storage.`
-}
-
-function widened(n: int): float {
-  return n * 1.0
+  const hours = started.ok ? hostCosts.widened(max(0, now - started.value)) / 3600000.0 : 0.0
+  return `${label} ready${itemGap.GAP}${switched ? "now your model" : `/model ${model}`}\n~$${spendSpelling.fixed(price * hours, 2)} so far + storage.`
 }

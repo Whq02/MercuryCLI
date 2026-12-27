@@ -5,6 +5,7 @@ const KILL_ESCALATION_GRACE_MS = 1500
 const READ_GLANCE_MS = 1
 const PUMP_NAP_MOST_MS = 20
 const WAIT_NAP_MS = 5
+const SETTLED_KEPT = 64
 
 type LineListener = (line: string) => void uses files, shell, screen, network, clock, random, secrets
 
@@ -17,14 +18,12 @@ type Settled = { code: int | null, reason: string | null }
 type LineAwait = { ok: bool, parsed: json.Value, reason: string }
 
 type ChildState = {
-  cmd: string,
   outbox: string[],
   lineListeners: Map<int, LineListener>,
   exitListeners: Map<int, ExitListener>,
   settled: Settled | null,
   stderrRing: string,
   fault: string | null,
-  started: bool,
   pid: int,
   reaping: bool
 }
@@ -33,15 +32,15 @@ type Watch = { result: LineAwait | null, malformed: int }
 
 failure NotExited { message: string }
 
-growing with childProcesses let children: Map<int, ChildState> = new Map()
+let children: Map<int, ChildState> = new Map()
 let made = 0
 let listenersMade = 0
 let watches: Map<int, Watch> = new Map()
 let watchesMade = 0
 
-door function opened(cmd: string): int {
+door function opened(): int {
   made += 1
-  children.set(made, { cmd, outbox: [], lineListeners: new Map(), exitListeners: new Map(), settled: null, stderrRing: "", fault: null, started: false, pid: 0, reaping: false })
+  children.set(made, { outbox: [], lineListeners: new Map(), exitListeners: new Map(), settled: null, stderrRing: "", fault: null, pid: 0, reaping: false })
   return made
 }
 
@@ -54,7 +53,7 @@ door function startedAs(id: int, pid: int) {
   if (found == null) {
     return
   }
-  children.set(id, { ...found, started: true, pid })
+  children.set(id, { ...found, pid })
 }
 
 door function takeOutbox(id: int): string[] {
@@ -80,7 +79,7 @@ door function stderrHeard(id: int, chunk: string) {
     return
   }
   const ring = found.stderrRing + chunk
-  children.set(id, { ...found, stderrRing: ring.length > STDERR_TAIL_BYTES ? ring.slice(ring.length - STDERR_TAIL_BYTES) : ring })
+  children.set(id, { ...found, stderrRing: ring.length > STDERR_TAIL_BYTES ? ring.slice(utf8.start(ring, ring.length - STDERR_TAIL_BYTES)) : ring })
 }
 
 door function settledAs(id: int, code: int | null, reason: string | null): ExitListener[] {
@@ -88,8 +87,27 @@ door function settledAs(id: int, code: int | null, reason: string | null): ExitL
   if (found == null || found.settled != null) {
     return []
   }
-  children.set(id, { ...found, settled: { code, reason }, outbox: [] })
-  return found.exitListeners.values()
+  const listeners = found.exitListeners.values()
+  children.set(id, { ...found, settled: { code, reason }, outbox: [], lineListeners: new Map(), exitListeners: new Map() })
+  let oldest = 0
+  let settledNow = 0
+  for (const [each, child] of children) {
+    if (child.settled == null) {
+      continue
+    }
+    settledNow += 1
+    if (oldest == 0 || each < oldest) {
+      oldest = each
+    }
+  }
+  if (settledNow > SETTLED_KEPT) {
+    children.delete(oldest)
+  }
+  return listeners
+}
+
+door function forgotten(id: int): bool {
+  return id > 0 && id <= made && !children.has(id)
 }
 
 door function lineListenersOf(id: int): LineListener[] {
@@ -153,14 +171,12 @@ door function offExit(id: int, token: int) {
   children.set(id, found)
 }
 
-door function stderrTail(id: int): string {
-  const found = children.get(id)
-  return found == null ? "" : found.stderrRing
-}
-
 function settledOf(id: int): Settled | null {
   const found = stateOf(id)
-  return found == null ? null : found.settled
+  if (found == null) {
+    return forgotten(id) ? { code: null, reason: null } : null
+  }
+  return found.settled
 }
 
 function onExit(id: int, listener: ExitListener): int uses files, shell, screen, network, clock, random, secrets {
@@ -170,10 +186,6 @@ function onExit(id: int, listener: ExitListener): int uses files, shell, screen,
     return 0
   }
   return listenExit(id, listener)
-}
-
-function note(words: string) uses files, shell, clock, random, screen {
-  debugLog.logForDebugging(words, "debug")
 }
 
 function settle(id: int, code: int | null, reason: string | null) uses files, shell, screen, network, clock, random, secrets {
@@ -189,7 +201,7 @@ function deliverLine(id: int, line: string) uses files, shell, screen, network, 
 }
 
 function realNdjsonChild(cmd: string, args: string[], cwd: string | null, env: Map<string, string>): int uses files, shell, screen, network, clock, random, secrets {
-  const id = opened(cmd)
+  const id = opened()
   launched(id, cmd, args, cwd, env)
   return id
 }
@@ -209,7 +221,7 @@ function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map
   const argv = [programs.programPath(cmd, env), ...args]
   const child = started(argv, cwd, env) catch {
     const why = windowsBatchLine.refusal(argv) ?? `spawn ${cmd} ENOENT`
-    note(`[crew/ndjsonChild:${cmd}] child error: ${why}`)
+    debugLog.logForDebugging(`[crew/ndjsonChild:${cmd}] child error: ${why}`, "debug")
     settle(id, null, why)
     return -1
   }
@@ -254,7 +266,7 @@ function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map
         if (discardingOversizedLine) {
           discardingOversizedLine = false
           oversizedLinesDropped += 1
-          note(`[crew/ndjsonChild:${cmd}] dropped an oversized line (> ${MAX_LINE_BUFFER_BYTES} bytes buffered) \u{2014} resynced at the next newline (total dropped: ${oversizedLinesDropped})`)
+          debugLog.logForDebugging(`[crew/ndjsonChild:${cmd}] dropped an oversized line (> ${MAX_LINE_BUFFER_BYTES} bytes buffered) \u{2014} resynced at the next newline (total dropped: ${oversizedLinesDropped})`, "debug")
         } else if (line != "") {
           deliverLine(id, line)
         }
@@ -270,7 +282,7 @@ function pump(id: int, cmd: string, args: string[], cwd: string | null, env: Map
     if (seen.stderr != "") {
       moved = true
       stderrHeard(id, seen.stderr)
-      note(`[crew/ndjsonChild:${cmd}] stderr: ${seen.stderr.slice(0, 200)}`)
+      debugLog.logForDebugging(`[crew/ndjsonChild:${cmd}] stderr: ${utf8.slice(seen.stderr, 0, 200)}`, "debug")
     }
     const ended = seen.code >= 0
     if (!ended && shell.pid(child) == 0 && exitSeenAt == null) {
@@ -344,7 +356,7 @@ function pidOf(id: int): int {
 
 function reaped(id: int): int uses files, shell, clock, random, screen {
   killAndWait(id, KILL_ESCALATION_GRACE_MS) catch (e: NotExited) {
-    note(`[crew/ndjsonChild] ${e.message}`)
+    debugLog.logForDebugging(`[crew/ndjsonChild] ${e.message}`, "debug")
   }
   return 0
 }
@@ -396,7 +408,7 @@ function watchLine(watch: int, pred: LineMatch, line: string) uses files, shell,
   }
   const parsed = json.parse(line) catch {
     if (watchMalformed(watch) == 1) {
-      note(`[crew/ndjsonChild] unparseable frame (first sample): ${line.slice(0, 200)}`)
+      debugLog.logForDebugging(`[crew/ndjsonChild] unparseable frame (first sample): ${utf8.slice(line, 0, 200)}`, "debug")
     }
     return
   }

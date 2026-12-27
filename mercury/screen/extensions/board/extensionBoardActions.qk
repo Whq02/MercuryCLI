@@ -85,7 +85,7 @@ function fetchJob(id: string, name: string, url: string, ref: string | null): Do
     }
     label = outcome.label
   }
-  const from = label ?? ""
+  const from = label
   hear(`installing ${name}\u{2026}`)
   return { kind: "fetch", add: added, label: from, install: extensionInstall.installFromSource(from, name, line => hear(line)), id }
 }
@@ -116,11 +116,7 @@ door function taken(): Done | null uses files, shell, network, clock, random, se
   }
 }
 
-function cwd(): string uses files, shell {
-  return filesCwd.getOriginalCwd()
-}
-
-function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoard.Facts uses files, shell, clock {
+function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoard.Facts uses files, shell, clock, secrets {
   const now = clock.now()
   let health: Map<string, extensionHealth.Health> = new Map()
   for (const row of set.healthById) {
@@ -133,14 +129,14 @@ function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoar
   const sources = extensionSources.listSources(now)
   let blocked: Map<string, string> = new Map()
   for (const row of sources) {
-    const match = extensionBlocklist.matchBlock([row.label, extensionRecords.text(row.record, "where")])
+    const match = extensionBlocklist.matchBlock([row.label, jsonvalue.textOf(row.record.get("where"))])
     if (match == null) {
       continue
     }
     blocked.set(row.label, match.by)
   }
   const session = focusedConnector.focusedSessionId()
-  const states = session != "" ? daemonConnector.stampedKit(session)?.extensions ?? new Map() : kitStore.extensionStatesForWorkspace(processState.getOriginalCwd())
+  const states = session != "" ? daemonConnector.stampedKit(session)?.extensions ?? new Map() : kitStore.extensionStatesForWorkspace(filesCwd.getOriginalCwd())
   let chatOff: string[] = []
   let chatOn: string[] = []
   let entries: extensionRoster.RosterEntry[] = []
@@ -150,16 +146,17 @@ function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoar
       entries.push({ ...entry, switchedOn: false, pending: null })
     } else if (!entry.switchedOn && states.get(entry.name) == "on") {
       chatOn.push(entry.name)
+      health.set(entry.id, extensionHealth.computeHealth(entry).health)
       entries.push({ ...entry, switchedOn: true })
     } else {
       entries.push(entry)
     }
   }
-  return { entries, health, problems: set.roster.problems, sources, pending, blocked, subtitle: paths.basename(filesPath.style(), cwd()), now, chatOff, chatOn }
+  return { entries, health, problems: set.roster.problems, sources, pending, blocked, subtitle: paths.basename(filesPath.style(), filesCwd.getOriginalCwd()), now, chatOff, chatOn }
 }
 
 function factsNow(): ExtensionsBoard.Facts uses files, shell, clock, random, secrets {
-  return factsOf(activeExtensions.computeActiveSet(cwd()), extensionBoot.isExtensionsPending())
+  return factsOf(activeExtensions.computeActiveSet(filesCwd.getOriginalCwd()), extensionBoot.isExtensionsPending())
 }
 
 function refreshed(s: ExtensionsBoard.State): ExtensionsBoard.State uses files, shell, clock, random, secrets {
@@ -186,7 +183,7 @@ function opened(s: ExtensionsBoard.State, spec: extensionBoardShapes.CardSpec): 
 
 function whereOf(entry: extensionRoster.RosterEntry): string | null {
   const source = entry.source
-  return source == null ? null : extensionRecords.text(source, "where")
+  return source == null ? null : jsonvalue.textOf(source.get("where"))
 }
 
 function openCardForEntry(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, secrets {
@@ -201,9 +198,9 @@ function openCardForEntry(s: ExtensionsBoard.State, entry: extensionRoster.Roste
   const record = entry.record
   const pending = record == null ? null : extensionRecords.sub(record, "pendingUpdate")
   if (record != null && pending != null) {
-    return opened(s, { id: entry.id, cardKind: "update", root: extensionRecords.textOr(pending, "path"), label: entry.label, where: whereOf(entry), commit: extensionRecords.text(pending, "commit"), previous: { root: extensionRecords.textOr(record, "path"), version: extensionRecords.textOr(record, "version") }, back })
+    return opened(s, { id: entry.id, cardKind: "update", root: extensionRecords.textOr(pending, "path"), label: entry.label, where: whereOf(entry), commit: jsonvalue.textOf(pending.get("commit")), previous: { root: extensionRecords.textOr(record, "path"), version: extensionRecords.textOr(record, "version") }, back })
   }
-  return opened(s, { id: entry.id, cardKind: entry.home == "project" ? "project folder" : "install", root, label: entry.label, where: whereOf(entry) ?? (entry.home == "project" ? root : null), commit: record == null ? null : extensionRecords.text(record, "commit"), previous: null, back })
+  return opened(s, { id: entry.id, cardKind: entry.home == "project" ? "project folder" : "install", root, label: entry.label, where: whereOf(entry) ?? (entry.home == "project" ? root : null), commit: record == null ? null : jsonvalue.textOf(record.get("commit")), previous: null, back })
 }
 
 function installedCard(s: ExtensionsBoard.State, out: extensionInstall.InstallOutcome, label: string, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, clock, random, secrets {
@@ -214,10 +211,10 @@ function installedCard(s: ExtensionsBoard.State, out: extensionInstall.InstallOu
   let where: string | null = null
   for (const row of next.facts.sources) {
     if (row.label == label) {
-      where = extensionRecords.text(row.record, "where")
+      where = jsonvalue.textOf(row.record.get("where"))
     }
   }
-  return opened(next, { id: out.id, cardKind: "install", root: out.root, label, where, commit: extensionRecords.text(out.record, "commit"), previous: null, back })
+  return opened(next, { id: out.id, cardKind: "install", root: out.root, label, where, commit: jsonvalue.textOf(out.record.get("commit")), previous: null, back })
 }
 
 function doInstall(s: ExtensionsBoard.State, label: string, name: string, back: extensionBoardShapes.BoardSeed): ExtensionsBoard.State uses files, shell, network, clock, screen {
@@ -240,30 +237,31 @@ function doReload(s: ExtensionsBoard.State, after: string | null): ExtensionsBoa
   if (busy()) {
     return s
   }
-  startReload(cwd(), after)
+  startReload(filesCwd.getOriginalCwd(), after)
   return { ...s, busy: true }
 }
 
-function startOptionsWalk(s: ExtensionsBoard.State, id: string, root: string): ExtensionsBoard.State | null uses files, shell, secrets {
-  const read = extensionManifest.readManifest(root, false)
-  if (read.status != "ok") {
-    return null
-  }
-  const schema = jsonvalue.mapOf(extensionManifest.needsOf(read.manifest).get("options"))
-  if (schema.size == 0) {
-    return null
-  }
-  let keys: string[] = []
-  for (const [key, option] of schema) {
-    if (option == null || option.kind != "map" || !extensionRecords.flag(option.map, "required") || extensionOptions.isOptionSet(id, schema, key)) {
-      continue
-    }
-    keys.push(key)
-  }
+function startOptionsWalk(s: ExtensionsBoard.State, id: string, manifest: json.Value): ExtensionsBoard.State | null uses files, shell, secrets {
+  const schema = extensionNeeds.schemaOf(manifest)
+  const keys = extensionNeeds.unsetOptions(schema, extensionOptions.loadOptionValues(id, schema))
   if (keys.length == 0) {
     return null
   }
-  return { ...s, slot: { kind: "option", id, schema, keys, index: 0, text: "" } }
+  return optionShown(s, id, schema, keys, 0)
+}
+
+function optionsOpened(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, secrets {
+  if (entry.root == null || entry.manifest == null) {
+    return ExtensionsBoard.noted(s, `${entry.name}: no manifest to read options from`)
+  }
+  const schema = extensionNeeds.schemaOf(entry.manifest)
+  return schema.size == 0 ? ExtensionsBoard.noted(s, `${entry.name} declares no options`) : optionShown(s, entry.id, schema, [...schema.keys()], 0)
+}
+
+function optionShown(s: ExtensionsBoard.State, id: string, schema: Map<string, json.Value>, keys: string[], index: int): ExtensionsBoard.State uses files, shell, secrets {
+  const key = keys[index]
+  const value = extensionOptions.isSensitive(schema.get(key)) ? null : extensionOptions.loadOptionValues(id, schema).get(key)
+  return { ...s, slot: { kind: "option", id, schema, keys, index, text: value == null ? "" : extensionOptions.valueText(value) } }
 }
 
 function cardApprove(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSpec, scope: "everywhere" | "project"): ExtensionsBoard.State uses files, shell, clock, random, secrets, screen {
@@ -279,7 +277,7 @@ function cardApprove(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSp
     }
   }
   const next = ExtensionsBoard.toBoard(refreshed(s), { section: "installed", row: `ext:${card.id}` })
-  return startOptionsWalk(next, card.id, card.root) ?? ExtensionsBoard.noted(next, `${card.id} approved${itemGap.GAP}r reloads`)
+  return startOptionsWalk(next, card.id, extensionManifest.readManifest(card.root, false).manifest) ?? ExtensionsBoard.noted(next, `${card.id} approved${itemGap.GAP}r reloads`)
 }
 
 function keptWords(card: extensionBoardShapes.CardSpec): string {
@@ -334,11 +332,14 @@ function openUninstallConfirm(s: ExtensionsBoard.State, entry: extensionRoster.R
   return { ...s, slot: { kind: "uninstall", id: entry.id, name: entry.name, version: preview?.version ?? entry.version, label: entry.label, dataBytes: preview?.dataBytes ?? 0, inPlace: entry.home == "project" } }
 }
 
-function chatSwitched(s: ExtensionsBoard.State, name: string, on: bool, standingOn: bool): ExtensionsBoard.State {
+function chatSwitched(s: ExtensionsBoard.State, name: string, on: bool, standingOn: bool): ExtensionsBoard.State uses files, shell, secrets {
   let facts = s.facts
   let entries: extensionRoster.RosterEntry[] = []
   for (const entry of facts.entries) {
     entries.push(entry.name == name ? { ...entry, switchedOn: on, pending: on ? entry.pending : null } : entry)
+    if (entry.name == name && on && !standingOn) {
+      facts.health.set(entry.id, extensionHealth.computeHealth(entry).health)
+    }
   }
   facts.entries = entries
   facts.chatOn = facts.chatOn.filter(each => each != name).concat(on && !standingOn ? [name] : [])
@@ -382,8 +383,9 @@ function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry)
   if (receipt.outcome == "refused") {
     return ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, entry.name))
   }
-  kitStore.setExtensionStateForWorkspace(session != "" ? focusedConnector.workspace().projectRoot : processState.getOriginalCwd(), entry.name, on, standingOn)
-  return chatSwitched(refreshed(ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, `${entry.name} ${on ? "on" : "off"}`))), entry.name, on, standingOn)
+  kitStore.setExtensionStateForWorkspace(session != "" ? focusedConnector.workspace().projectRoot : filesCwd.getOriginalCwd(), entry.name, on, standingOn)
+  const next = chatSwitched(refreshed(ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, `${entry.name} ${on ? "on" : "off"}`))), entry.name, on, standingOn)
+  return on ? startOptionsWalk(next, entry.id, entry.manifest) ?? next : next
 }
 
 function toggleBlockEntry(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random, secrets {
@@ -492,23 +494,27 @@ function doSwapPrevious(s: ExtensionsBoard.State, entry: extensionRoster.RosterE
   return refreshed(ExtensionsBoard.noted(s, `${entry.name} swapped back${itemGap.GAP}r reloads`))
 }
 
+function optionPassed(s: ExtensionsBoard.State): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+  const slot = s.slot
+  if (slot == null || slot.kind != "option") {
+    return s
+  }
+  return slot.index + 1 < slot.keys.length ? optionShown(s, slot.id, slot.schema, slot.keys, slot.index + 1) : refreshed({ ...s, slot: null })
+}
+
 function optionSaved(s: ExtensionsBoard.State): ExtensionsBoard.State uses files, shell, clock, random, secrets {
   const slot = s.slot
   if (slot == null || slot.kind != "option") {
     return s
   }
-  const keyName = slot.keys[slot.index]
-  let values: Map<string, json.Value> = new Map()
-  values.set(keyName, extensionBoardSlot.optionValue(slot.schema.get(keyName), slot.text))
-  const refused = extensionOptions.saveOptionValues(slot.id, slot.schema, values)
+  const key = slot.keys[slot.index]
+  const option = slot.schema.get(key)
+  const refused = slot.text.trim() == "" ? extensionOptions.clearOptionValue(slot.id, key, extensionOptions.isSensitive(option)) : extensionOptions.saveOptionValues(slot.id, slot.schema, { [key]: extensionBoardSlot.optionValue(option, slot.text) })
   if (refused != "") {
     return { ...s, note: refused, slot: null }
   }
-  if (slot.index + 1 < slot.keys.length) {
-    return { ...s, slot: { kind: "option", id: slot.id, schema: slot.schema, keys: slot.keys, index: slot.index + 1, text: "" } }
-  }
   extensionBoot.setExtensionsPending(true)
-  return refreshed({ ...s, slot: null, note: "options saved" })
+  return optionPassed({ ...s, note: "options saved" })
 }
 
 function toggledKind(s: ExtensionsBoard.State, kind: string, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random, secrets {
@@ -554,6 +560,8 @@ function obeyed(s: ExtensionsBoard.State, order: string): ExtensionsBoard.State 
     }
     case "option-save":
       return optionSaved(s)
+    case "option-pass":
+      return optionPassed(s)
     case "approve":
     case "card-keep":
     case "card-uninstall":
@@ -597,6 +605,8 @@ function obeyed(s: ExtensionsBoard.State, order: string): ExtensionsBoard.State 
       return viewed(ExtensionsBoard.noted(s, null), entry)
     case "card-entry":
       return openCardForEntry(s, entry, backHere)
+    case "options":
+      return optionsOpened(s, entry)
     case "toggle":
       return toggleRow(s, entry)
     case "toggle-ext":
@@ -634,7 +644,7 @@ function updated(s: ExtensionsBoard.State, out: extensionInstall.UpdateOutcome, 
   if (pending == null) {
     return ExtensionsBoard.noted(next, `${name}: the fetched update is missing its record`)
   }
-  return opened(ExtensionsBoard.noted(next, null), { id, cardKind: "update", root: extensionRecords.textOr(pending, "path"), label: entry?.label ?? "", where: entry == null ? null : whereOf(entry), commit: extensionRecords.text(pending, "commit"), previous: { root: extensionRecords.textOr(out.record, "path"), version: out.from }, back })
+  return opened(ExtensionsBoard.noted(next, null), { id, cardKind: "update", root: extensionRecords.textOr(pending, "path"), label: entry?.label ?? "", where: entry == null ? null : whereOf(entry), commit: jsonvalue.textOf(pending.get("commit")), previous: { root: extensionRecords.textOr(out.record, "path"), version: out.from }, back })
 }
 
 function applied(start: ExtensionsBoard.State, done: Done): ExtensionsBoard.State uses files, shell, clock, random, screen, secrets {

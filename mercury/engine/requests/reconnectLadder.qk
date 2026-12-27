@@ -23,10 +23,6 @@ type OutageCause = { code: string, words: string }
 
 type ReconnectLadder = { capMs: int, began: clock.Awake, firstWaitMs: int, ceilingMs: int, reconnects: int, spent: bool, cause: OutageCause }
 
-function reconnectBudgetMs(): int uses files, shell {
-  return recoveryBudget.recoveryBudgetMs()
-}
-
 function outageWordsOf(code: string): string | null {
   for (const pair of OUTAGE_WORDS) {
     if (pair[0] == code) {
@@ -83,30 +79,13 @@ function reconnectRungMs(ladder: ReconnectLadder, reconnect: int): int {
   return min(rung, ladder.ceilingMs)
 }
 
-function reconnectsWithin(ladder: ReconnectLadder, fromReconnect: int, leftMs: int): int {
-  if (leftMs <= 0) {
-    return 0
-  }
-  let count = 0
-  let remaining = leftMs
-  for (let rung = fromReconnect; remaining > 0; rung += 1) {
-    const rungMs = reconnectRungMs(ladder, rung)
-    if (rungMs >= ladder.ceilingMs) {
-      return count + (remaining + ladder.ceilingMs - 1) / ladder.ceilingMs
-    }
-    count += 1
-    remaining -= rungMs
-  }
-  return count
-}
-
 function nextReconnect(mut ladder: ReconnectLadder, cause: OutageCause): recoveryBudget.OutageWaitFacts uses clock {
   ladder.cause = cause
   const words = outageCauseWords(cause)
   const left = ladder.spent ? 0 : ladder.capMs - (clock.awake() - ladder.began)
   if (left <= 0) {
     ladder.spent = true
-    return { cause: words, code: cause.code, reconnect: ladder.reconnects, of: ladder.reconnects, waitMs: 0, rungMs: reconnectRungMs(ladder, ladder.reconnects + 1), capMs: ladder.capMs, leftMs: 0, spent: true }
+    return { cause: words, reconnect: ladder.reconnects, waitMs: 0, capMs: ladder.capMs, leftMs: 0, spent: true }
   }
   const reconnect = ladder.reconnects + 1
   const rungMs = reconnectRungMs(ladder, reconnect)
@@ -114,8 +93,7 @@ function nextReconnect(mut ladder: ReconnectLadder, cause: OutageCause): recover
   const leftMs = left - waitMs
   ladder.reconnects = reconnect
   ladder.spent = leftMs <= 0
-  const of = ladder.capMs >= recoveryBudget.UNBOUNDED ? reconnect : reconnect + reconnectsWithin(ladder, reconnect + 1, leftMs)
-  return { cause: words, code: cause.code, reconnect, of, waitMs, rungMs, capMs: ladder.capMs, leftMs, spent: leftMs <= 0 }
+  return { cause: words, reconnect, waitMs, capMs: ladder.capMs, leftMs, spent: leftMs <= 0 }
 }
 
 function reconnectBudgetSpentWords(ladder: ReconnectLadder): string uses clock {

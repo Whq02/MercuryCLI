@@ -11,7 +11,7 @@ const NEWEST_ROW = regex.compile("leave the model out for its newest row \\(([^)
 let flight: BirthFlight | null = null
 
 function newHere(): BirthRequest uses files, shell {
-  return { workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }
+  return { workspaceDir: filesCwd.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }
 }
 
 function refusedBirth(reason: string): BirthOutcome {
@@ -19,7 +19,7 @@ function refusedBirth(reason: string): BirthOutcome {
 }
 
 function raisedSeats(reply: protocol.DaemonReply): string {
-  const ceiling = protocol.number(reply.fields, "ceiling")
+  const ceiling = jsonvalue.intOf(reply.fields.get("ceiling"))
   return `/seats ${ceiling == null ? "N" : `${ceiling + 1}`}`
 }
 
@@ -38,8 +38,7 @@ function operatorFacingBirthReason(reason: string): string {
 function admitFields(req: BirthRequest, birthKey: string, model: string | null, title: string | null, effort: string | null, facts: bootBirthFacts.BootBirthFacts, waitForSeatMs: int): Map<string, json.Value> uses files, shell {
   let asked: Map<string, json.Value> = new Map()
   asked.set("op", jsonvalue.text("sessionAdmit"))
-  asked.set("environment", windowEnvironments.sent(windowEnvironments.ofThisWindow()))
-  lastGoodSettings.tell(asked)
+  windowEnvironments.tell(asked)
   asked.set("workspaceDir", jsonvalue.text(req.workspaceDir))
   asked.set("birthKey", jsonvalue.text(birthKey))
   const given = facts.sessionId
@@ -122,24 +121,19 @@ door function seatWaitLanded(): BirthOutcome | null uses files, shell, network, 
   focusedConnector.landingEnded()
   const job: Job<BirthOutcome> | null = jobs.taken(token)
   if (job == null) {
-    bootBirthFacts.settleLandingWords()
     return refusedBirth("no reply")
   }
   try {
     return await job
   } catch (e: Fault) {
-    bootBirthFacts.settleLandingWords()
     return refusedBirth(e.what + " at " + e.at)
   }
 }
 
 function admitAndEnter(req: BirthRequest, model: string | null, title: string | null, effort: string | null, facts: bootBirthFacts.BootBirthFacts): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
-  const birthKey = oauthLifecycle.uuid(random.bytes(16))
-  let reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, facts, 0), { timeoutMs: 60000 })
-  if (!reply.ok && reply.code == "ENOCONN" && ensureDaemon.ensureOwnedDaemonWithOutcome(true).ok) {
-    reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, facts, 0), { timeoutMs: 60000 })
-  }
-  if (!reply.ok && protocol.text(reply.fields, "refusal") == "runtime-ceiling") {
+  const birthKey = uuid.formatted(random.bytes(16))
+  let reply = ensureDaemon.askDaemon(admitFields(req, birthKey, model, title, effort, facts, 0), 60000)
+  if (!reply.ok && jsonvalue.textAt(reply.fields, "refusal") == "runtime-ceiling") {
     seatReceipts.mintImmediateReceipt(`\u{25b2} ${seatWaitWords(reply)}`, "warning", null)
     reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, facts, SEAT_WAIT_MS), { timeoutMs: 60000 })
   }
@@ -147,12 +141,12 @@ function admitAndEnter(req: BirthRequest, model: string | null, title: string | 
 }
 
 function entered(req: BirthRequest, reply: protocol.DaemonReply): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
-  const sessionId = protocol.text(reply.fields, "sessionId")
+  const sessionId = jsonvalue.textAt(reply.fields, "sessionId")
   if (!reply.ok || sessionId == "") {
     if (reply.code == "ENOCONN" || reply.code == "ETIMEDOUT") {
       return refusedBirth(`the daemon was unreachable \u{2014} ${reply.error}`)
     }
-    if (protocol.text(reply.fields, "refusal") == "runtime-ceiling") {
+    if (jsonvalue.textAt(reply.fields, "refusal") == "runtime-ceiling") {
       return refusedBirth(seatRefusalWords(reply))
     }
     return refusedBirth(operatorFacingBirthReason(reply.error == "" ? "the session could not start" : reply.error))
@@ -164,7 +158,7 @@ function entered(req: BirthRequest, reply: protocol.DaemonReply): BirthOutcome u
     debugLog.logForDebugging(`[switchboard] born session ${sessionId} could not be entered: ${hop.reason}`, "debug")
     return refusedBirth(operatorFacingBirthReason(hop.reason))
   }
-  const note = protocol.text(reply.fields, "note")
+  const note = jsonvalue.textAt(reply.fields, "note")
   if (note != "") {
     daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${note}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
   }
@@ -183,19 +177,16 @@ function birth(req: BirthRequest): BirthOutcome uses files, shell, network, cloc
   const shown = (screenRoad ? startModel.born() : null) ?? bootBirthFacts.screenBirthModel()
   const resolved = shown == null && !agyModel.isAgyModel(req.model ?? "") ? null : bootBirthFacts.birthModelOf(facts, req.model, shown)
   const effort = modelEffort.birthEffort(facts.effort)
-  bootBirthFacts.armLandingWords({ model: resolved, effort, permissionMode: req.permissionMode ?? facts.permissionMode })
   focusedConnector.emitFocusedSessionConnectorChanged()
-  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
+  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome("person")
   if (!ensured.ok) {
     startModel.bornIn("")
-    bootBirthFacts.settleLandingWords()
     return refusedBirth(`${ensured.reason} \u{2014} \u{21b5} retries`)
   }
   const given = (req.title ?? "").trim()
   const title = req.titleGiven ? given == "" ? null : given : bootBirthFacts.takeBootTitle()
   const outcome = admitAndEnter(req, resolved, title, effort, facts)
   startModel.bornIn(outcome.ok ? outcome.sessionId : "")
-  bootBirthFacts.settleLandingWords()
   return outcome
 }
 

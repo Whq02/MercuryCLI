@@ -1,0 +1,230 @@
+const SLICE_BYTES = 262144
+const STEP_BYTES = 16384
+
+type Line = { at: int, end: int, text: string }
+
+type Span = { at: int, to: int }
+
+type Piece = { at: int, text: string }
+
+type Ends = { head: string | null, rest: Piece, failed: bool }
+
+type Cut = { at: int, lines: string[], ends: Ends }
+
+type Lines = {
+  path: string,
+  held: string | null,
+  back: bool,
+  start: int,
+  end: int,
+  at: int,
+  slice: string,
+  base: int,
+  from: int,
+  carry: string[],
+  mark: int,
+  step: int,
+}
+
+function over(path: string, start: int, end: int): Lines {
+  return { path, held: heldText(path), back: false, start, end, at: start, slice: "", base: start, from: 0, carry: [], mark: -1, step: STEP_BYTES }
+}
+
+function backwards(path: string, start: int, end: int): Lines {
+  return { path, held: heldText(path), back: true, start, end, at: end, slice: "", base: end, from: 0, carry: [], mark: -1, step: STEP_BYTES }
+}
+
+function heldText(path: string): string | null {
+  return heldRecords.heldOf(path)?.text
+}
+
+function size(path: string): int uses files fails files.NotFound | files.Denied {
+  const held = heldText(path)
+  return held == null ? files.stat(path).size : held.length
+}
+
+function whole(path: string): Lines uses files fails files.NotFound | files.Denied {
+  return over(path, 0, size(path))
+}
+
+function finished(path: string): int uses files fails files.NotFound | files.Denied {
+  let end = size(path)
+  let step = STEP_BYTES
+  while (end > 0) {
+    const from = max(0, end - step)
+    const cut = range(path, from, end).lastIndexOf("\n")
+    if (cut >= 0) {
+      return from + cut + 1
+    }
+    end = from
+    step *= 2
+  }
+  return 0
+}
+
+function startsLine(path: string, at: int): bool uses files fails files.NotFound | files.Denied {
+  return at == 0 || range(path, at - 1, at) == "\n"
+}
+
+function part(it: Lines, at: int, count: int): string uses files fails files.NotFound | files.Denied {
+  const held = it.held
+  return held == null ? files.part(it.path, at, count) : held.slice(at, at + count)
+}
+
+function range(path: string, at: int, end: int): string uses files fails files.NotFound | files.Denied {
+  const held = heldText(path)
+  return held == null ? files.part(path, at, end - at) : held.slice(at, end)
+}
+
+function next(mut it: Lines): Line | null uses files, clock fails files.NotFound | files.Denied {
+  return it.back ? earlier(it) : later(it)
+}
+
+function later(mut it: Lines): Line | null uses files, clock fails files.NotFound | files.Denied {
+  while (true) {
+    const nl = it.slice.indexOf("\n", it.from)
+    if (nl >= 0) {
+      const piece = it.slice.slice(it.from, nl)
+      const at = it.carry.length > 0 ? it.mark : it.base + it.from
+      it.from = nl + 1
+      if (it.carry.length == 0) {
+        return { at, end: it.base + nl + 1, text: piece }
+      }
+      it.carry.push(piece)
+      const text = it.carry.join("")
+      it.carry = []
+      return { at, end: it.base + nl + 1, text }
+    }
+    if (it.from < it.slice.length) {
+      if (it.carry.length == 0) {
+        it.mark = it.base + it.from
+      }
+      it.carry.push(it.slice.slice(it.from))
+    }
+    it.slice = ""
+    it.from = 0
+    if (it.at >= it.end) {
+      return null
+    }
+    if (it.at > it.start) clock.sleep(0)
+    const bytes = part(it, it.at, min(SLICE_BYTES, it.end - it.at))
+    if (bytes.length == 0) {
+      it.at = it.end
+      return null
+    }
+    it.base = it.at
+    it.at += bytes.length
+    it.slice = bytes
+  }
+  return null
+}
+
+function earlier(mut it: Lines): Line | null uses files, clock fails files.NotFound | files.Denied {
+  while (true) {
+    const nl = it.from > 0 ? it.slice.lastIndexOf("\n", it.from - 1) : -1
+    if (nl >= 0) {
+      const close = it.mark
+      const piece = close < 0 ? "" : it.slice.slice(nl + 1, it.from)
+      it.mark = it.base + nl
+      it.from = nl
+      if (close < 0) {
+        it.carry = []
+        continue
+      }
+      if (it.carry.length == 0) {
+        return { at: it.base + nl + 1, end: close + 1, text: piece }
+      }
+      it.carry.push(piece)
+      const text = it.carry.reverse().join("")
+      it.carry = []
+      return { at: it.base + nl + 1, end: close + 1, text }
+    }
+    if (it.from > 0 && it.mark >= 0) {
+      it.carry.push(it.slice.slice(0, it.from))
+    }
+    it.slice = ""
+    it.from = 0
+    if (it.at <= it.start) {
+      const close = it.mark
+      it.mark = -1
+      if (close < 0) {
+        return null
+      }
+      const text = it.carry.reverse().join("")
+      it.carry = []
+      return { at: it.start, end: close + 1, text }
+    }
+    if (it.at < it.end) clock.sleep(0)
+    const low = max(it.start, (it.at - 1) / it.step * it.step)
+    it.step = min(SLICE_BYTES, it.step * 4)
+    const bytes = part(it, low, it.at - low)
+    if (bytes.length != it.at - low) {
+      fail files.Denied { path: it.path, code: "EIO" }
+    }
+    it.base = low
+    it.at = low
+    it.slice = bytes
+    it.from = bytes.length
+  }
+  return null
+}
+
+function rounds(start: int, end: int, most: int): Span[][] {
+  let rounds: Span[][] = []
+  let spans: Span[] = []
+  let at = start
+  while (at < end) {
+    const to = min(end, (at / SLICE_BYTES + 1) * SLICE_BYTES)
+    spans.push({ at, to })
+    at = to
+    if (spans.length == most || at == end) {
+      rounds.push(spans)
+      spans = []
+    }
+  }
+  return rounds
+}
+
+function reach(path: string, held: string | null, at: int, count: int): string uses files fails files.NotFound | files.Denied {
+  if (held != null) {
+    return held.slice(at, at + count)
+  }
+  const bytes = files.part(path, at, count)
+  if (bytes.length != count) {
+    fail files.Denied { path, code: "EIO" }
+  }
+  return bytes
+}
+
+function cut(path: string, held: string | null, span: Span): Cut uses files {
+  const text = reach(path, held, span.at, span.to - span.at) catch {
+    return { at: span.at, lines: [], ends: { head: null, rest: { at: span.at, text: "" }, failed: true } }
+  }
+  const first = text.indexOf("\n")
+  if (first < 0) {
+    return { at: span.at, lines: [], ends: { head: null, rest: { at: span.at, text }, failed: false } }
+  }
+  let lines: string[] = []
+  let from = first + 1
+  let nl = text.indexOf("\n", from)
+  while (nl >= 0) {
+    lines.push(text.slice(from, nl))
+    from = nl + 1
+    nl = text.indexOf("\n", from)
+  }
+  return { at: span.at + first + 1, lines, ends: { head: text.slice(0, first), rest: { at: span.at + from, text: text.slice(from) }, failed: false } }
+}
+
+function seams(cuts: Ends[], mut open: Piece): Piece[] {
+  let seams: Piece[] = []
+  for (const ends of cuts) {
+    const head = ends.head
+    if (head == null) {
+      open.text += ends.rest.text
+      continue
+    }
+    seams.push({ at: open.at, text: open.text + head })
+    open = ends.rest
+  }
+  return seams
+}

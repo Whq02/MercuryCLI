@@ -14,11 +14,11 @@ type LlmHostSearch = { placeholder: string, query: string, note?: string }
 
 type LlmHostQuestion = { step: string, title: string, found: string, willRun: string, lines?: string[], rows?: LlmHostRow[], keys?: LlmHostKey[], initial?: string, secret?: bool, fullDetails?: bool, tail?: bool, search?: LlmHostSearch, list?: LlmHostList, wake?: int }
 
-type LlmHostHost = { id: string, price: float, startedAt: string, status: string, step?: string, canResume?: bool, resumeLabel?: string, canTune?: bool, managed?: bool, stateWords?: string }
+type LlmHostHost = { id: string, price: float, startedAt: string, status: string, step?: string, stateWords?: string }
 
-type LlmHostEvent = { title: string, words: string, host?: LlmHostHost }
+type LlmHostEvent = { words: string, host?: LlmHostHost }
 
-type LlmHostResult = { ok: bool, words: string, model?: string, reply?: string, elapsedMs?: int, registered?: bool }
+type LlmHostResult = { ok: bool, words: string, model?: string, reply?: string, registered?: bool }
 
 type LlmHostAsk = (question: LlmHostQuestion) => string | null uses files, shell, clock, screen
 
@@ -38,10 +38,6 @@ door function bump() {
 
 door function wakeCount(): int {
   return wakes
-}
-
-function w(key: string): string {
-  return llmhostWords.word(key)
 }
 
 function editable() uses files, shell fails HostRefused {
@@ -239,23 +235,23 @@ function replyText(reply: dialog.Reply): string {
 function checkLlmHostReply(model: string): LlmHostResult uses files, shell, network, clock, random, screen, secrets {
   const target = route.pick(model)
   if (target == null) {
-    return { ok: false, model, registered: true, words: `${w("failed")}${itemGap.GAP}${model} has no road` }
+    return { ok: false, model, registered: true, words: `${llmhostWords.word("failed")}${itemGap.GAP}${model} has no road` }
   }
   const started = clock.awake()
-  const request: dialog.Request = { model: target.model, systemPrompt: [w("replySystem")], history: [{ role: "user", parts: [dialog.text(w("replyPrompt"))] }], tools: [], maxOutput: 0, effort: "", querySource: "main_thread", enablePromptCaching: false, thinking: "disabled" }
+  const request: dialog.Request = { model: target.model, systemPrompt: [llmhostWords.word("replySystem")], history: [{ role: "user", parts: [dialog.text(llmhostWords.word("replyPrompt"))] }], tools: [], maxOutput: 0, effort: "", querySource: "main_thread", enablePromptCaching: false, thinking: "disabled" }
   const reply = withRetry.receive(target, request, false)
   const elapsedMs = clock.awake() - started
   const text = replyText(reply)
   const fault = reply.fault
   const settled = reply.stop == "end_turn" || reply.stop == "stop"
   if (fault != null || text.trim() == "" || !settled) {
-    return { ok: false, model, reply: text, elapsedMs, registered: true, words: `${w("failed")}${itemGap.GAP}${fault != null ? fault.message : w("empty")}` }
+    return { ok: false, model, reply: text, registered: true, words: `${llmhostWords.word("failed")}${itemGap.GAP}${fault != null ? fault.message : llmhostWords.word("empty")}` }
   }
-  return { ok: true, model, reply: text, elapsedMs, registered: true, words: llmhostWords.hostReplyWords(model, text, elapsedMs * 1.0, reply.usage.output) }
+  return { ok: true, model, reply: text, registered: true, words: llmhostWords.hostReplyWords(model, text, elapsedMs * 1.0, reply.usage.output) }
 }
 
 function stopped(registered: bool): LlmHostResult {
-  return { ok: false, registered, words: registered ? w("stoppedSaved") : w("stopped") }
+  return { ok: false, registered, words: registered ? llmhostWords.word("stoppedSaved") : llmhostWords.word("stopped") }
 }
 
 function probeEndpoint(name: string, baseUrl: string, dialect: string | null, headers: Map<string, string> | null): compatEndpoints.CompatEndpoint {
@@ -288,10 +284,6 @@ function nameFits(name: string): bool {
     }
   }
   return true
-}
-
-function redacted(text: string, key: string | null): string {
-  return key == null || key == "" ? text : text.split(key).join("[redacted]")
 }
 
 function hostedModelId(endpoint: compatEndpoints.CompatEndpoint, selected: string): string {
@@ -333,18 +325,18 @@ function runLlmHost(ask: LlmHostAsk, emit: LlmHostEmit): LlmHostResult uses file
     }
     const endpoints = configured.filter(endpoint => !(endpoint.builtIn ?? false))
     if (endpoints.length > 0) {
-      let rows: LlmHostRow[] = [{ value: "__add__", label: w("add") }]
+      let rows: LlmHostRow[] = [{ value: "__add__", label: llmhostWords.word("add") }]
       for (const endpoint of endpoints) {
         rows.push({ value: endpoint.name, label: `${endpoint.label}${itemGap.GAP}${endpoint.baseUrl}` })
       }
-      const choice = ask({ step: "servers", title: w("servers"), found: "", willRun: "", rows })
+      const choice = ask({ step: "servers", title: llmhostWords.word("servers"), found: "", willRun: "", rows })
       if (choice == null) {
         return stopped(registered)
       }
       existing = endpoints.find(endpoint => endpoint.name == choice)
       const picked = existing
       if (picked != null) {
-        action = ask({ step: "action", title: w("action"), found: picked.baseUrl, willRun: "", rows: [{ value: "recheck", label: w("recheck") }, { value: "repoint", label: w("repoint") }, { value: "remove", label: w("remove") }] }) ?? "stop"
+        action = ask({ step: "action", title: llmhostWords.word("action"), found: picked.baseUrl, willRun: "", rows: [{ value: "recheck", label: llmhostWords.word("recheck") }, { value: "repoint", label: llmhostWords.word("repoint") }, { value: "remove", label: llmhostWords.word("remove") }] }) ?? "stop"
         if (action == "stop") {
           return stopped(registered)
         }
@@ -352,20 +344,20 @@ function runLlmHost(ask: LlmHostAsk, emit: LlmHostEmit): LlmHostResult uses file
     }
     const held = existing
     if (held != null && action == "remove") {
-      const answer = ask({ step: "remove", title: w("remove"), found: held.name, willRun: "Delete only this endpoint and its stored key. Environment keys and the server are untouched.", rows: [{ value: "remove", label: w("remove") }, { value: "cancel", label: w("cancel") }] })
+      const answer = ask({ step: "remove", title: llmhostWords.word("remove"), found: held.name, willRun: "Delete only this endpoint and its stored key. Environment keys and the server are untouched.", rows: [{ value: "remove", label: llmhostWords.word("remove") }, { value: "cancel", label: llmhostWords.word("cancel") }] })
       if (answer != "remove") {
         return stopped(registered)
       }
       editable()
       forgetStoredKey(held.name)
       writeEndpoint(held.name, null, held)
-      return { ok: true, words: w("removed") }
+      return { ok: true, words: llmhostWords.word("removed") }
     }
     const recheck = held != null && action == "recheck"
     let baseUrl = held?.baseUrl ?? ""
     if (!recheck) {
       while (true) {
-        const value = ask({ step: "address", title: w("address"), found: w("addressFound"), willRun: w("addressRun"), initial: baseUrl })
+        const value = ask({ step: "address", title: llmhostWords.word("address"), found: llmhostWords.word("addressFound"), willRun: llmhostWords.word("addressRun"), initial: baseUrl })
         if (value == null) {
           return stopped(registered)
         }
@@ -374,7 +366,7 @@ function runLlmHost(ask: LlmHostAsk, emit: LlmHostEmit): LlmHostResult uses file
           baseUrl = read.value
           break
         }
-        emit({ title: w("address"), words: "Use an http(s) address without credentials, query or fragment." })
+        emit({ words: "Use an http(s) address without credentials, query or fragment." })
       }
     }
     if (held != null && held.baseUrl != baseUrl && envKeyOf(held.name) != null) {
@@ -395,7 +387,7 @@ function runLlmHost(ask: LlmHostAsk, emit: LlmHostEmit): LlmHostResult uses file
         if (e.status != 401 && e.status != 403) {
           fail HostRefused { message: e.message }
         }
-        const answer = ask({ step: "key", title: w("key"), found: w("keyRequired"), willRun: w("keyRun"), secret: true })
+        const answer = ask({ step: "key", title: llmhostWords.word("key"), found: llmhostWords.word("keyRequired"), willRun: llmhostWords.word("keyRun"), secret: true })
         if (answer == null) {
           return stopped(registered)
         }
@@ -404,28 +396,28 @@ function runLlmHost(ask: LlmHostAsk, emit: LlmHostEmit): LlmHostResult uses file
       }
     }
     if (reading.models.length == 0) {
-      fail HostRefused { message: w("noModels") }
+      fail HostRefused { message: llmhostWords.word("noModels") }
     }
-    emit({ title: w("address"), words: `${baseUrl}${itemGap.GAP}${reading.models.length} models` })
+    emit({ words: `${baseUrl}${itemGap.GAP}${reading.models.length} models` })
     const detected = reading.dialect ?? (recheck ? held?.dialect : null)
-    const picked = recheck ? held?.dialect ?? "chat-completions" : ask({ step: "dialect", title: w("dialect"), found: detected ?? w("dialectUnknown"), willRun: w("dialectRun"), rows: dialectRows(detected) })
+    const picked = recheck ? held?.dialect ?? "chat-completions" : ask({ step: "dialect", title: llmhostWords.word("dialect"), found: detected ?? llmhostWords.word("dialectUnknown"), willRun: llmhostWords.word("dialectRun"), rows: dialectRows(detected) })
     if (picked == null) {
       return stopped(registered)
     }
     if (!llmhostWords.LLM_HOST_DIALECTS.some(row => row.value == picked)) {
-      fail HostRefused { message: w("inputError") }
+      fail HostRefused { message: llmhostWords.word("inputError") }
     }
     const dialect = picked
-    emit({ title: w("dialect"), words: dialect })
+    emit({ words: dialect })
     if (!suppliedKey && !recheck) {
-      const answer = ask({ step: "key", title: w("key"), found: w("keyOptional"), willRun: w("keyRun"), secret: true })
+      const answer = ask({ step: "key", title: llmhostWords.word("key"), found: llmhostWords.word("keyOptional"), willRun: llmhostWords.word("keyRun"), secret: true })
       if (answer == null) {
         return stopped(registered)
       }
       key = answer.trim() != "" ? answer.trim() : null
       suppliedKey = key != null
     }
-    emit({ title: w("key"), words: key != null ? "key present" : "no key" })
+    emit({ words: key != null ? "key present" : "no key" })
     probe = { ...probe, dialect }
     reading = compatProbe.inspectCompatServer(probe, key, false) catch (e: compatProbe.ProbeFailed) {
       fail HostRefused { message: e.message }
@@ -434,18 +426,18 @@ function runLlmHost(ask: LlmHostAsk, emit: LlmHostEmit): LlmHostResult uses file
     for (const model of reading.models) {
       modelRows.push({ value: model, label: `${model}${itemGap.GAP}${llmhostWords.hostWindowWords(windowOf(reading, model))}` })
     }
-    const selected = reading.models.length == 1 ? reading.models[0] : ask({ step: "model", title: w("model"), found: `${reading.models.length} models listed by the server`, willRun: w("modelRun"), rows: modelRows })
+    const selected = reading.models.length == 1 ? reading.models[0] : ask({ step: "model", title: llmhostWords.word("model"), found: `${reading.models.length} models listed by the server`, willRun: llmhostWords.word("modelRun"), rows: modelRows })
     if (selected == null) {
       return stopped(registered)
     }
     if (!reading.models.includes(selected)) {
-      fail HostRefused { message: w("inputError") }
+      fail HostRefused { message: llmhostWords.word("inputError") }
     }
-    emit({ title: w("model"), words: `${selected}${itemGap.GAP}${llmhostWords.hostWindowWords(windowOf(reading, selected))}` })
+    emit({ words: `${selected}${itemGap.GAP}${llmhostWords.hostWindowWords(windowOf(reading, selected))}` })
     let name = held?.name ?? "llmhost"
     if (held == null) {
       while (true) {
-        const answer = ask({ step: "name", title: w("name"), found: w("nameFound"), willRun: w("nameRun"), initial: name })
+        const answer = ask({ step: "name", title: llmhostWords.word("name"), found: llmhostWords.word("nameFound"), willRun: llmhostWords.word("nameRun"), initial: name })
         if (answer == null) {
           return stopped(registered)
         }
@@ -453,10 +445,10 @@ function runLlmHost(ask: LlmHostAsk, emit: LlmHostEmit): LlmHostResult uses file
         if (nameFits(name) && endpointNamed(name) == null) {
           break
         }
-        emit({ title: w("name"), words: "Choose an unused name with 1\u{2013}32 lowercase letters, digits or hyphens." })
+        emit({ words: "Choose an unused name with 1\u{2013}32 lowercase letters, digits or hyphens." })
       }
     }
-    const confirm = ask({ step: "confirm", title: w("confirm"), found: `${name}${itemGap.GAP}${baseUrl}${itemGap.GAP}${dialect}${itemGap.GAP}${selected}`, willRun: recheck ? w("recheckRun") : w("confirmRun"), rows: [{ value: "run", label: recheck ? w("check") : w("register") }, { value: "cancel", label: w("cancel") }] })
+    const confirm = ask({ step: "confirm", title: llmhostWords.word("confirm"), found: `${name}${itemGap.GAP}${baseUrl}${itemGap.GAP}${dialect}${itemGap.GAP}${selected}`, willRun: recheck ? llmhostWords.word("recheckRun") : llmhostWords.word("confirmRun"), rows: [{ value: "run", label: recheck ? llmhostWords.word("check") : llmhostWords.word("register") }, { value: "cancel", label: llmhostWords.word("cancel") }] })
     if (confirm != "run") {
       return stopped(registered)
     }
@@ -506,11 +498,11 @@ function runLlmHost(ask: LlmHostAsk, emit: LlmHostEmit): LlmHostResult uses file
       registerHostWindow([model], contextWindow)
     }
     saveModelEfforts(model, compatEffort.hostModelEfforts(selected, dialect, reading.efforts.get(selected)))
-    emit({ title: w("done"), words: `/model ${model}` })
+    emit({ words: `/model ${model}` })
     const result = checkLlmHostReply(model)
-    return { ...result, words: redacted(result.words, key), reply: result.reply == null ? null : redacted(result.reply ?? "", key) }
+    return { ...result, words: strings.redacted(result.words, key), reply: result.reply == null ? null : strings.redacted(result.reply, key) }
   } catch (e: HostRefused) {
-    return { ok: false, registered, words: `${registered ? `Provider saved${itemGap.GAP}` : ""}${redacted(e.message, key)}` }
+    return { ok: false, registered, words: `${registered ? `Provider saved${itemGap.GAP}` : ""}${strings.redacted(e.message, key)}` }
   }
 }
 

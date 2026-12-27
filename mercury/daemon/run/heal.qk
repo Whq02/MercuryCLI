@@ -1,12 +1,12 @@
-const PLANE_HEAL_COALESCE_MS = 250
 const PLANE_HEAL_FLOOR_MS = 30000
 
 let recordUnreadSaid = ""
 let planeSeen = ""
 let installedSeen = ""
 let installedTreeSeen: string | null = null
-let nextLook: clock.Mark | null = null
 let nextFloor: clock.Mark | null = null
+let moves = 0
+let movesSeen = 0
 
 door function unreadSaid(): string {
   return recordUnreadSaid
@@ -37,20 +37,65 @@ door function installedTree(): string | null {
   return installedTreeSeen
 }
 
+door function filesMoved() {
+  moves += 1
+}
+
 door function looksDue(): string {
   const now = clock.mark()
-  const look = nextLook
   const floor = nextFloor
-  let due = ""
-  if (look == null || now >= look) {
-    nextLook = now + PLANE_HEAL_COALESCE_MS
-    due = "look"
-  }
+  const moved = moves != movesSeen
+  movesSeen = moves
   if (floor == null || now >= floor) {
     nextFloor = now + PLANE_HEAL_FLOOR_MS
-    due = "floor"
+    return "floor"
   }
-  return due
+  return moved ? "look" : ""
+}
+
+door function dueIn(ticket: int): int {
+  jobs.heeds(ticket)
+  const floor = nextFloor
+  return moves != movesSeen || floor == null ? 0 : max(0, floor - clock.mark())
+}
+
+door function folderTicket(): int {
+  return jobs.signal()
+}
+
+function follows(folder: string, stamp: () => string uses files, shell): int uses files, shell, clock {
+  let seen = stamp()
+  while (true) {
+    const watched = catch watchRoot.watchArrival(folder)
+    let hears = true
+    while (hears) {
+      const ticket = folderTicket()
+      if (watched.ok) {
+        files.wakes(ticket, watched.value.watch)
+        const read = watchRoot.readWatch(watched.value, 0)
+        hears = !read.gone && (read.changes.length == 0 || folders.exists(folder))
+      } else {
+        hears = false
+      }
+      const now = stamp()
+      if (now != seen) {
+        seen = now
+        filesMoved()
+      }
+      if (hears) {
+        clock.wait(ticket, clock.NO_DEADLINE)
+      }
+    }
+    if (watched.ok) {
+      watchRoot.stopWatch(watched.value)
+    }
+    clock.sleep(PLANE_HEAL_FLOOR_MS)
+  }
+  return 0
+}
+
+door function followFolder(folder: string, stamp: () => string uses files, shell) uses files, shell, clock {
+  jobs.kept(spawn follows(folder, stamp))
 }
 
 function stampOf(path: string): string uses files {
@@ -61,7 +106,7 @@ function stampOf(path: string): string uses files {
 }
 
 function ownSockPath(): string | null uses files, shell {
-  if (controlSocket.planeShared()) {
+  if (files.system() == "windows") {
     return null
   }
   return controlSocket.ownControlSockPath() catch {
@@ -70,8 +115,8 @@ function ownSockPath(): string | null uses files, shell {
 }
 
 function planeStamp(): string uses files, shell {
-  let names = [controlSocket.controlKeyPath(), controlSocket.daemonStatePath()]
-  if (!controlSocket.planeShared()) {
+  let names = [controlSocket.controlKeyPath(), daemonHome.daemonStatePath()]
+  if (files.system() != "windows") {
     try {
       names.push(controlSocket.controlSockPath())
     } catch (e: controlSocket.ControlFolder) {
@@ -109,7 +154,7 @@ function healCheck() uses files, shell, screen, network, clock, random, secrets 
     return
   }
   let sockMissing = false
-  if (!controlSocket.planeShared()) {
+  if (files.system() != "windows") {
     try {
       sockMissing = !folders.exists(controlSocket.controlSockPath())
     } catch (e: controlSocket.ControlFolder) {
@@ -124,7 +169,7 @@ function healCheck() uses files, shell, screen, network, clock, random, secrets 
   if (record.state == "unreadable") {
     if (record.why != unreadSaid()) {
       sayUnread(record.why)
-      daemonLogStamp.say(`[daemon] the daemon record ${controlSocket.daemonStatePath()} is there and could not be read (${record.why}), so a live owner of the plane cannot be ruled out: the key, the record and the socket are left as they stand \u{2014} the next beat reads it again; if it stays so, move it away`)
+      daemonLogStamp.say(`[daemon] the daemon record ${daemonHome.daemonStatePath()} is there and could not be read (${record.why}), so a live owner of the plane cannot be ruled out: the key, the record and the socket are left as they stand \u{2014} the next beat reads it again; if it stays so, move it away`)
     }
     return
   }
@@ -149,6 +194,9 @@ function healCheck() uses files, shell, screen, network, clock, random, secrets 
   daemonRunState.planeNowServedBy(servedByOther)
   if (planeMoved) {
     phoneDoor.follow()
+  }
+  if (planeMoved && servedByOther != null) {
+    concourseRest.beat()
   }
   const ownDoorOnly = foreignOwner && !takeBack
   const own = ownSockPath()
@@ -191,10 +239,17 @@ function installedCheck() uses files, shell, screen, network, clock, random, sec
   daemonLogStamp.say(`[daemon] the installed build moved to ${tree} \u{2014} ${asked} live session(s) asked for their facts now`)
 }
 
-function armPlaneHeal() uses files, shell {
+function armPlaneHeal() uses files, shell, screen, network, clock, random, secrets {
   planeStamped(planeStamp())
   installedStamped(installedStamp(), handover.deployedRuntime()?.buildTree)
   looksDue()
+  const roots = installLayout.resolveLayoutRoots()
+  followFolder(daemonHome.daemonDir(), planeStamp)
+  followFolder(roots.versionsDir, installedStamp)
+  followFolder(roots.binDir, installedStamp)
+  followFolder(record.familyDoorFolder(), phoneDoor.recordStamp)
+  followFolder(concurrentSessions.sessionsDir(), concurrentSessions.windowsStamp)
+  healCheck()
 }
 
 function beat() uses files, shell, screen, network, clock, random, secrets {

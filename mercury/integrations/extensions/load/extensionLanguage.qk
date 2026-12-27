@@ -4,7 +4,7 @@ function getExtensionLspServers(): builtinServers.Named[] uses files, shell {
     const id = ext.entry.id
     const resolve = (text: string): string => extensionOptions.substituteOptionsInCommand(extensionOptions.substituteRootAndData(text, ext.root, id), ext.options)
     for (const language of ext.resolution.language) {
-      const read = lspTypes.readConfig({ kind: "map", map: language.config }, extensionManifest.textOf(ext.manifest, "name"))
+      const read = lspTypes.readConfig({ kind: "map", map: language.config }, wirecore.text(ext.manifest, "name"))
       if (read == null) {
         continue
       }

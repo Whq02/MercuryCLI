@@ -1,5 +1,3 @@
-const IDLE_PROJECTION_FLOOR_MS = 10000
-const TURN_END_SETTLE_MS = 4000
 const RECALL_TAKEN_LINE = "already taken \u{2014} esc interrupts the turn"
 const RECALL_UNKNOWN_LINE = "nothing queued to take back \u{2014} esc interrupts the turn"
 const QUOTED_WORDS_MAX = 32
@@ -46,6 +44,24 @@ type Seat = {
   version: int
 }
 
+type Picture = {
+  version: int,
+  history: dialog.Turn[],
+  book: chatBook.Book,
+  shown: daemonTranscript.Shown[],
+  fold: foldResult.Fold | null,
+  folding: foldStatus.FoldStatus | null,
+  tail: string,
+  saidAt: int | null,
+  thoughts: string[],
+  thoughtAt: int | null,
+  queued: string[],
+  live: seatLive.SessionLiveV1,
+  opened: int | null,
+  turn: seatLive.LiveTurnFactsV1,
+  status: seatLive.SeatStatusV1
+}
+
 type Seed = { facts: seatProjections.SessionFactsV1 | null, completion: completion.State, now: int }
 
 type Begun = { clientMessageId: string, provisionalId: string, sentAtMs: int }
@@ -54,7 +70,7 @@ type InterruptPress = "idle" | "first" | "repeat"
 
 type AnswerSent = { id: string, askId: string, answer: connectorTypes.AskAnswerV1 }
 
-growing(seats, seats[].tail.landings) with connectedSessions let seats: Map<string, Seat> = new Map()
+growing(seats) with connectedSessions let seats: Map<string, Seat> = new Map()
 let latestHop = -1
 let latestHopSession = ""
 let seenDaemon = 0
@@ -81,7 +97,7 @@ function quoteWords(words: string): string {
       blank = false
     }
   }
-  return folded.length > QUOTED_WORDS_MAX ? `"${folded.slice(0, QUOTED_WORDS_MAX - 1).trimEnd()}\u{2026}"` : `"${folded}"`
+  return utf8.count(folded) > QUOTED_WORDS_MAX ? `"${utf8.slice(folded, 0, QUOTED_WORDS_MAX - 1).trimEnd()}\u{2026}"` : `"${folded}"`
 }
 
 function lostLine(words: string): string {
@@ -124,28 +140,13 @@ function folding(seat: Seat): bool {
 }
 
 function paintSeat(mut seat: Seat) {
-  const tailSeq = seat.tail.tailSeq
-  let sendsPart113 = seat.sends
-  let echoes = sends.echoes(sendsPart113, tailSeq)
-  seat.sends = sendsPart113
-  for (const committed of seat.tail.textRows) {
-    let at = -1
-    for (let i = 0; at < 0 && i < echoes.held.length; i += 1) {
-      if (echoes.held[i].seq > committed.seq) {
-        at = i
-      }
-    }
-    const entry: sends.Held = { seq: committed.seq, turn: committed.turn }
-    if (at < 0) {
-      echoes.held.push(entry)
-    } else {
-      echoes.held = [...echoes.held.slice(0, at), entry, ...echoes.held.slice(at)]
-    }
-  }
   const answered = daemonTranscript.endedRunResults(seat.transcript, seat.facts.facts, carrier.gone(seat.carrier))
-  let transcriptPart129 = seat.transcript
-  daemonTranscript.paint(transcriptPart129, echoes.held.map(entry => entry.turn), echoes.afterTail, answered)
-  seat.transcript = transcriptPart129
+  let sendsPart = seat.sends
+  const held = sends.echoes(sendsPart).concat(daemonTail.standing(seat.tail))
+  seat.sends = sendsPart
+  let transcriptPart = seat.transcript
+  daemonTranscript.paint(transcriptPart, seat.tail.speaking ?? "", held, answered)
+  seat.transcript = transcriptPart
   seat.version += 1
 }
 
@@ -166,20 +167,20 @@ function settledDeliveryOf(seat: Seat): (sentAtMs: int) => bool {
 function recomputeSeat(mut seat: Seat, now: int): bool {
   let livePart = seat.live
   const effects = live.recomputeLive(livePart, {
-    factsBusy: seat.facts.busy,
+    factsBusy: daemonFacts.busy(seat.facts),
     deliveredSendAtMs: carrier.gone(seat.carrier) ? null : sends.deliveredSinceMs(seat.sends),
+    betweenTurns: !carrier.gone(seat.carrier) && daemonFacts.betweenTurns(seat.facts, sends.waits(seat.sends), now),
     transcriptLive: seat.transcript.rows.live,
     issued: seat.transcript.rows.issued,
     foldStillRuns: daemonFold.stillRuns(seat.fold),
     work: seat.facts.facts?.work ?? [],
-    factsTurnStartedAt: seat.facts.facts?.turnStartedAt,
-    now
+    factsTurnStartedAt: seat.facts.facts?.turnStartedAt
   })
   seat.live = livePart
   let painted = false
-  if (effects.clearTail && daemonTail.read(seat.tail) != null) {
+  if (effects.clearTail) {
     let tailPart154 = seat.tail
-    painted = daemonTail.clearTail(tailPart154, seat.transcript.rows, now) || painted
+    painted = daemonTail.settle(tailPart154)
     seat.tail = tailPart154
   }
   if (effects.redressQueued) {
@@ -205,7 +206,7 @@ function recomputeSeat(mut seat: Seat, now: int): bool {
     seat.carrier = carrierPart163
   }
   let completionPart165 = seat.completion
-  const step = completion.stepTurnCompletion(completionPart165, effects.inFlight, seat.facts.busy, daemonTranscript.hasUnreadTranscript(seat.transcript, seat.transcript.lastFingerprint), now)
+  const step = completion.stepTurnCompletion(completionPart165, effects.inFlight, daemonFacts.busy(seat.facts), daemonTranscript.hasUnreadTranscript(seat.transcript, seat.transcript.lastFingerprint), now)
   seat.completion = completionPart165
   if (step.readTranscript) {
     seat.transcript.lastFingerprint = ""
@@ -225,16 +226,25 @@ function seedOf(record: DaemonSessionRecordV1, now: int): Seed uses files, shell
   return { facts, completion: completion.fresh(record.sessionId, facts?.busy ?? false), now }
 }
 
+function seedWork(mut seat: Seat) {
+  let workPart188 = seat.work
+  work.refreshWork(workPart188, seat.facts.facts, false)
+  seat.work = workPart188
+  let workPart189 = seat.work
+  work.refreshCheckpoints(workPart189, seat.facts.facts)
+  seat.work = workPart189
+}
+
 door function adopt(record: DaemonSessionRecordV1, runnerLive: bool, seed: Seed) {
   const had = seats.get(record.sessionId)
   if (had == null) {
     let seat = freshSeat(record, seed)
-    let workPart188 = seat.work
-    work.refreshWork(workPart188, seat.facts.facts, false)
-    seat.work = workPart188
-    let workPart189 = seat.work
-    work.refreshCheckpoints(workPart189, seat.facts.facts)
-    seat.work = workPart189
+    const left = leftTranscripts.get(record.sessionId)
+    if (left != null && left.path == seat.transcript.path) {
+      seat.transcript = left
+    }
+    leftTranscripts.delete(record.sessionId)
+    seedWork(seat)
     seats.set(record.sessionId, seat)
     return
   }
@@ -259,14 +269,14 @@ door function adopt(record: DaemonSessionRecordV1, runnerLive: bool, seed: Seed)
 
 function daemonSessionConnectorFor(record: DaemonSessionRecordV1, runnerLive: bool, now: int): connectorTypes.EngineConnectorV1 uses files, shell {
   adopt(record, runnerLive, seedOf(record, now))
-  return { carrier: "daemon", sessionId: record.sessionId }
+  return { sessionId: record.sessionId }
 }
 
 door function hasSeat(sessionId: string): bool {
   return seats.has(sessionId)
 }
 
-door function markAttached(sessionId: string, on: bool, now: int): bool {
+door function markAttached(sessionId: string, on: bool): bool {
   const found = seats.get(sessionId)
   if (found == null) {
     return false
@@ -281,7 +291,7 @@ door function markAttached(sessionId: string, on: bool, now: int): bool {
     carrier.disarmBusyStall(carrierPart226)
     seat.carrier = carrierPart226
     let tailPart227 = seat.tail
-    daemonTail.detached(tailPart227, now)
+    daemonTail.detached(tailPart227)
     seat.tail = tailPart227
     let livePart228 = seat.live
     live.detached(livePart228)
@@ -293,7 +303,7 @@ door function markAttached(sessionId: string, on: bool, now: int): bool {
 }
 
 function feedPaths(sessionId: string, record: string): string[] uses files, shell {
-  return [seatProjections.sessionFactsPath(sessionId, null), seatProjections.sessionAsksPath(sessionId, null), seatProjections.sessionTailPath(sessionId, null), seatProjections.sessionProgressPath(sessionId, null), record]
+  return [seatProjections.sessionFactsPath(sessionId, null), seatProjections.sessionLivePath(sessionId, null), seatProjections.sessionAsksPath(sessionId, null), seatProjections.sessionTailPath(sessionId, null), seatProjections.sessionProgressPath(sessionId, null), record]
 }
 
 function focusTerminal(): json.Value uses files, shell, clock, random, screen {
@@ -326,8 +336,8 @@ function seatVerb(action: "focus" | "blur", sessionId: string): bool uses files,
   return controlCarrier.yes(reply, "environmentWanted")
 }
 
-function attach(sessionId: string, now: int) uses files, shell, network, clock, random, screen {
-  if (!markAttached(sessionId, true, now)) {
+function attach(sessionId: string) uses files, shell, network, clock, random, screen {
+  if (!markAttached(sessionId, true)) {
     return
   }
   const record = recordPathOf(sessionId)
@@ -401,8 +411,7 @@ function sendWindowEnvironment(sessionId: string) uses files, shell, network, cl
   frame.set("action", sessionVerbs.daemonAction("windowEnvironment"))
   frame.set("sessionId", sessionId)
   frame.set("by", `operator:${shell.self()}`)
-  frame.set("environment", windowEnvironments.sent(windowEnvironments.ofThisWindow()))
-  lastGoodSettings.tell(frame)
+  windowEnvironments.tell(frame)
   const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
   if (!reply.ok) {
     debugLog.logForDebugging(`[engine-connector] the window's environment did not reach ${sessionId}: ${controlCarrier.errorOr(reply, "no reply")}`, "debug")
@@ -422,8 +431,8 @@ function announce(sessionId: string) uses files, shell, network, clock, random, 
   postSeatNotice("attach", sessionId)
 }
 
-function detach(sessionId: string, now: int) uses files, shell, network, clock, random, screen {
-  if (!markAttached(sessionId, false, now)) {
+function detach(sessionId: string) uses files, shell, network, clock, random, screen {
+  if (!markAttached(sessionId, false)) {
     return
   }
   for (const path of feedPaths(sessionId, recordPathOf(sessionId))) {
@@ -431,6 +440,7 @@ function detach(sessionId: string, now: int) uses files, shell, network, clock, 
   }
   daemonTranscript.forget(recordPathOf(sessionId))
   forgetHeld(sessionId)
+  leftBehind(sessionId)
   postSeatNotice("blur", sessionId)
 }
 
@@ -453,11 +463,11 @@ function focusDaemonSession(record: DaemonSessionRecordV1, runnerLive: bool, now
   const connector = daemonSessionConnectorFor(record, runnerLive, now)
   const epoch = focusedConnector.claimHopEpoch()
   hopClaimed(epoch, record.sessionId)
-  attach(record.sessionId, now)
+  attach(record.sessionId)
   beat(record.sessionId, now, false)
   const wanted = focusedConnector.focusedSessionId() == record.sessionId || hopIsLatest(epoch, record.sessionId)
   if (!wanted) {
-    detach(record.sessionId, now)
+    detach(record.sessionId)
   }
   if (!focusedConnector.hopEpochIsCurrent(epoch)) {
     return connector
@@ -465,7 +475,7 @@ function focusDaemonSession(record: DaemonSessionRecordV1, runnerLive: bool, now
   focusedConnector.setFocusedSessionConnector(connector)
   for (const id of attachedSessionIds()) {
     if (id != record.sessionId) {
-      detach(id, now)
+      detach(id)
     }
   }
   return connector
@@ -514,11 +524,14 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
   const held = carrier.factsFromCarrier(carrierPart342, next)
   seat.carrier = carrierPart342
   let factsPart343 = seat.facts
-  const taken = daemonFacts.take(factsPart343, next, held)
+  const taken = daemonFacts.take(factsPart343, held)
   if (openaiLimitState.adoptRunnerUsage(held.usage?.openaiObserved ?? null, now)) {
     anthropicUsageState.recordMoved()
   }
   openaiLimitState.adoptOpenaiWindowFact(held.usage?.openaiWindow ?? null, now)
+  if (providerUsageSlots.adopt(held.usage?.slotsObserved ?? [])) {
+    anthropicUsageState.recordMoved()
+  }
   seat.facts = factsPart343
   let admissionPart344 = seat.admission
   daemonAdmission.runnerReported(admissionPart344, held.runner)
@@ -527,7 +540,6 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
   work.refreshCheckpoints(workPart345, seat.facts.facts)
   seat.work = workPart345
   let factsPart346 = seat.facts
-  daemonFacts.handOn(factsPart346)
   seat.facts = factsPart346
   const settled = next.modelSettled
   const prev = taken.prev
@@ -557,10 +569,10 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
   seat.sends = sendsPart359
   if (queued.retiredWithRunner) {
     let tailPart361 = seat.tail
-    daemonTail.retireTextRowsWithRunner(tailPart361)
+    daemonTail.retireWithRunner(tailPart361)
     seat.tail = tailPart361
     let transcriptPart361 = seat.transcript
-    daemonTranscript.dropCutAnswers(transcriptPart361)
+    daemonTranscript.dropRows(transcriptPart361, "cut_answer")
     seat.transcript = transcriptPart361
   }
   if (queued.demoted) {
@@ -574,7 +586,7 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
   seat.completion = completionPart369
   recomputeSeat(seat, now)
   let sendsPart370 = seat.sends
-  const retired = sends.reconcileSends(sendsPart370, seat.transcript.rows, seat.facts.busy, settledDeliveryOf(seat), now)
+  const retired = sends.reconcileSends(sendsPart370, seat.transcript.rows, daemonFacts.busy(seat.facts), settledDeliveryOf(seat), now)
   seat.sends = sendsPart370
   if (retired) {
     recomputeSeat(seat, now)
@@ -609,6 +621,9 @@ door function tailTaken(sessionId: string, tail: seatProjections.SessionTailV1 |
     return
   }
   let seat = found
+  let factsPart394 = seat.facts
+  daemonFacts.heard(factsPart394, tail)
+  seat.facts = factsPart394
   if (tail == null) {
     let livePart396 = seat.live
     live.tailGone(livePart396)
@@ -617,7 +632,7 @@ door function tailTaken(sessionId: string, tail: seatProjections.SessionTailV1 |
     daemonFold.setLiveFold(foldPart397, null, now)
     seat.fold = foldPart397
     let tailPart398 = seat.tail
-    daemonTail.tailGone(tailPart398, seat.transcript.rows, now)
+    daemonTail.gone(tailPart398)
     seat.tail = tailPart398
   } else {
     let livePart400 = seat.live
@@ -670,6 +685,43 @@ door function heldAnswered(sessionId: string) {
     return
   }
   heldAsks.set(sessionId, { ...was, asking: false })
+}
+
+const LEFT_KEPT = 2
+
+let leftSeats: string[] = []
+cache(64) let leftTranscripts: Map<string, daemonTranscript.State> = new Map()
+
+function unsettled(seat: Seat): bool {
+  return seat.sends.hand != null || seat.sends.sends.length > 0 || seat.sends.echoRows.size > 0 || seat.sends.lostLine != null || seat.delivery.retained != null || seat.delivery.unreadQuestion != null || (seat.unwrittenSaid ?? "") != ""
+}
+
+function atRest(seat: Seat): bool {
+  return !seat.live.effective.inFlight && !unsettled(seat)
+}
+
+door function sessionAtRest(sessionId: string): bool {
+  const seat = seats.get(sessionId)
+  return seat == null || atRest(seat)
+}
+
+door function leftBehind(sessionId: string) {
+  leftSeats = leftSeats.filter(id => id != sessionId)
+  const left = seats.get(sessionId)
+  const release = left != null && left.transcript.map?.damaged == false && left.transcript.lastFingerprint != "" && atRest(left) && daemonTranscript.oversized(left.transcript.history)
+  if (!release) leftSeats.push(sessionId)
+  for (const id of release ? [sessionId] : leftSeats.slice(0, -LEFT_KEPT)) {
+    const seat = seats.get(id)
+    if (seat != null && !seat.attached && unsettled(seat)) {
+      continue
+    }
+    leftSeats = leftSeats.filter(each => each != id)
+    if (seat == null || seat.attached) {
+      continue
+    }
+    leftTranscripts.set(id, daemonTranscript.left(seat.transcript))
+    seats.delete(id)
+  }
 }
 
 door function forgetHeld(sessionId: string) {
@@ -798,19 +850,16 @@ door function recordTaken(sessionId: string, reading: daemonTranscript.Reading |
   daemonTranscript.take(transcriptPart434, reading, at)
   seat.transcript = transcriptPart434
   let tailPart435 = seat.tail
-  daemonTail.releaseTail(tailPart435, seat.transcript.rows, now)
+  daemonTail.retire(tailPart435, seat.transcript.rows, now)
   seat.tail = tailPart435
   let sendsPart436 = seat.sends
-  sends.reconcileSends(sendsPart436, seat.transcript.rows, seat.facts.busy, settledDeliveryOf(seat), now)
+  sends.reconcileSends(sendsPart436, seat.transcript.rows, daemonFacts.busy(seat.facts), settledDeliveryOf(seat), now)
   seat.sends = sendsPart436
   let delivery = seat.delivery
   for (const id of sends.landedIds(seat.sends, seat.transcript.rows)) {
     noteLanded(delivery, id)
   }
   seat.delivery = delivery
-  let tailPart440 = seat.tail
-  daemonTail.retireTextRows(tailPart440, seat.transcript.rows, now)
-  seat.tail = tailPart440
   paintSeat(seat)
   recomputeSeat(seat, now)
   seats.set(sessionId, seat)
@@ -844,8 +893,8 @@ door function verdictTaken(sessionId: string, probe: carrier.Verdict, now: int) 
   const held452 = carrier.probed(carrierPart452, verdict, seat.live.effective.inFlight, seat.facts.facts?.atMs ?? 0, now)
   seat.carrier = carrierPart452
   if (held452) {
-    seat.facts.busy = false
     let factsPart454 = seat.facts
+    daemonFacts.settled(factsPart454, now)
     daemonFacts.strip(factsPart454)
     seat.facts = factsPart454
     let workPart455 = seat.work
@@ -853,20 +902,20 @@ door function verdictTaken(sessionId: string, probe: carrier.Verdict, now: int) 
     seat.work = workPart455
     followCrew(seat)
     recomputeSeat(seat, now)
-    let tailPart455 = seat.tail
-    const cuts = daemonTail.takenTextRows(tailPart455)
-    seat.tail = tailPart455
     let transcriptPart455 = seat.transcript
-    for (const cut of cuts) {
-      daemonTranscript.addDisplayRow(transcriptPart455, { kind: "cut_answer", content: "", level: "info", previous: "", applied: "", atMs: cut.atMs, turn: cut.turn })
+    for (const cut of daemonTail.standing(seat.tail)) {
+      daemonTranscript.addDisplayRow(transcriptPart455, { kind: "cut_answer", content: "", level: "info", previous: "", applied: "", atMs: cut.turn.at ?? now, turn: cut.turn })
     }
     seat.transcript = transcriptPart455
+    let tailPart455 = seat.tail
+    daemonTail.retireWithRunner(tailPart455)
+    seat.tail = tailPart455
     let carrierPart456 = seat.carrier
     const words = carrier.goneWords(carrierPart456, verdict, !returning && !returnFailed)
     seat.carrier = carrierPart456
     if (words != null && !saysLast(seat, words)) {
       let transcriptPart457 = seat.transcript
-      daemonTranscript.addDisplayRow(transcriptPart457, { kind: "seat_receipt", content: words, level: "warning", previous: "", applied: "", atMs: now })
+      daemonTranscript.addDisplayRow(transcriptPart457, { kind: "seat_receipt", content: words, level: words == carrier.CARRIER_DIED_WORDS ? "recovery" : "warning", previous: "", applied: "", atMs: now })
       seat.transcript = transcriptPart457
     }
     paintSeat(seat)
@@ -884,11 +933,29 @@ door function returnDaemon() uses files, shell, network, clock, random, secrets,
   jobs.kept(spawn returned())
 }
 
+const RETURN_AGAIN_MS = 5000
+const RETURN_AGAIN_MOST_MS = 60000
+
+door function heedsDaemon(ticket: int): int {
+  jobs.heeds(ticket)
+  return seenDaemon
+}
+
 function returned(): int uses files, shell, network, clock, random, secrets, screen {
-  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
-  returnEnded(ensured, clock.now())
-  if (!ensured.ok) {
-    return 0
+  let rest = RETURN_AGAIN_MS
+  while (true) {
+    const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome("return")
+    returnEnded(ensured, clock.now())
+    if (ensured.ok) {
+      break
+    }
+    if (ensured.failure?.kind == "standdown") {
+      return 0
+    }
+    const ticket = jobs.signal()
+    heedsDaemon(ticket)
+    clock.wait(ticket, rest)
+    rest = min(rest * 2, RETURN_AGAIN_MOST_MS)
   }
   for (const id of attachedSessionIds()) {
     announce(id)
@@ -898,14 +965,20 @@ function returned(): int uses files, shell, network, clock, random, secrets, scr
 }
 
 door function returnEnded(ensured: ensureDaemon.EnsureDaemonOutcome, now: int) {
-  returning = false
   if (ensured.ok) {
+    returning = false
     seenDaemon = ensured.pid ?? seenDaemon
+    return
+  }
+  if (ensured.failure?.kind == "standdown") {
+    returning = false
+    returnedFor = 0
+  }
+  if (returnFailed) {
     return
   }
   const refusal = ensured.reason
   returnFailed = true
-  returnedFor = 0
   let shown: string[] = []
   for (const [id, seat] of seats) {
     if (seat.attached) {
@@ -921,6 +994,10 @@ door function returnEnded(ensured: ensureDaemon.EnsureDaemonOutcome, now: int) {
     let transcriptPart = seat.transcript
     daemonTranscript.addDisplayRow(transcriptPart, { kind: "seat_receipt", content: refusal, level: "warning", previous: "", applied: "", atMs: now })
     seat.transcript = transcriptPart
+    let admissionPart = seat.admission
+    daemonAdmission.returnFailed(admissionPart)
+    seat.admission = admissionPart
+    recomputeSeat(seat, now)
     paintSeat(seat)
     seats.set(id, seat)
   }
@@ -935,8 +1012,10 @@ door function stallSettled(sessionId: string, now: int): bool {
   let carrierPart = seat.carrier
   carrier.disarmBusyStall(carrierPart)
   seat.carrier = carrierPart
-  const busy = seat.facts.busy
-  seat.facts.busy = false
+  const busy = daemonFacts.busy(seat.facts)
+  let factsPart = seat.facts
+  daemonFacts.settled(factsPart, now)
+  seat.facts = factsPart
   let sendsPart = seat.sends
   const taken = sends.settleDelivered(sendsPart, folding(seat))
   seat.sends = sendsPart
@@ -1047,8 +1126,8 @@ function followRecord(sessionId: string, now: int) uses files, shell, network, c
     }
     return
   }
-  const at = daemonTranscript.fingerprint(record)
-  if (at != "" && at != recordFingerprint(sessionId)) {
+  const at = fileStamp.at(record)
+  if (at != "" && at != recordFingerprint(sessionId) && attachedSessionIds().includes(sessionId)) {
     recordTaken(sessionId, daemonTranscript.readRecord(record), at, now)
   }
 }
@@ -1060,7 +1139,8 @@ function beat(sessionId: string, now: int, readHistory: bool = true): bool uses 
   const before = versionOf(sessionId)
   readClearBirth(sessionId, now)
   const factsPath = seatProjections.sessionFactsPath(sessionId, null)
-  if (projectionFeed.tick(factsPath)) {
+  const factsMoved = projectionFeed.tick(factsPath)
+  if (projectionFeed.tick(seatProjections.sessionLivePath(sessionId, null)) || factsMoved) {
     const next = seatProjections.readSessionFacts(sessionId, null)
     factsTaken(sessionId, next, folders.exists(factsPath), completion.readWorkerMarks(sessionId), now)
   }
@@ -1082,14 +1162,25 @@ function beat(sessionId: string, now: int, readHistory: bool = true): bool uses 
   return versionOf(sessionId) != before
 }
 
+door function betweenTurnsOver(sessionId: string, now: int) {
+  const found = seats.get(sessionId)
+  if (found == null || !found.live.effective.inFlight || daemonFacts.busy(found.facts) || sends.deliveredSinceMs(found.sends) != null || daemonFacts.betweenTurns(found.facts, sends.waits(found.sends), now)) {
+    return
+  }
+  let seat = found
+  recomputeSeat(seat, now)
+  seats.set(sessionId, seat)
+}
+
 function probeCarrier(sessionId: string, now: int) uses files, shell {
+  betweenTurnsOver(sessionId, now)
   if (livenessDue(sessionId, now)) {
     verdictTaken(sessionId, carrier.carrierVerdict(carrierSeen(sessionId)), now)
   }
 }
 
 function follow(sessionId: string, now: int): bool uses files, shell, network, clock, random, screen {
-  attach(sessionId, now)
+  attach(sessionId)
   return beat(sessionId, now)
 }
 
@@ -1126,48 +1217,62 @@ door function seatOf(sessionId: string): Seat | null {
   return seats.get(sessionId)
 }
 
-function sessionId(c: connectorTypes.EngineConnectorV1): string {
-  return c.sessionId
-}
-
 function records(id: string): dialog.Turn[] {
-  return seatOf(id)?.transcript?.painted ?? []
+  return seatOf(id)?.transcript?.painted?.turns ?? []
 }
 
-function foldFacts(id: string): foldResult.Fold | null {
-  return seatOf(id)?.transcript?.fold ?? null
+function picture(id: string, now: int): Picture | null {
+  const seat = seatOf(id)
+  const said = seat == null ? null : daemonTail.read(seat.tail, seat.transcript.rows)
+  return seat == null ? null : {
+    version: seat.version,
+    history: seat.transcript.painted.turns,
+    book: seat.transcript.book,
+    shown: shownIn(seat),
+    fold: seat.transcript.fold,
+    folding: foldingIn(seat, now),
+    tail: said?.text ?? "",
+    saidAt: said?.saidAt,
+    thoughts: daemonTail.thoughts(seat.tail, seat.transcript.rows),
+    thoughtAt: seat.tail.thoughtAt,
+    queued: sends.queuedWords(seat.sends),
+    live: seat.live.effective,
+    opened: seat.facts.facts?.turnOpenedAt,
+    turn: live.turnFacts(seat.live),
+    status: statusIn(seat, now)
+  }
 }
 
 function shownRows(id: string): daemonTranscript.Shown[] {
   const seat = seatOf(id)
-  if (seat == null) return []
+  return seat == null ? [] : shownIn(seat)
+}
+
+function shownIn(seat: Seat): daemonTranscript.Shown[] {
   const facts = seat.facts.facts
   let shown = seat.transcript.shown
   if (facts == null || facts.queueReady == false) return shown
-  const at = seat.transcript.painted.length
+  const at = daemonTranscript.standing(seat.transcript)
   for (const entry of facts.pendingNotices ?? []) {
-    shown.push({ kind: "notice", at, sentAt: entry.sentAt, notice: systemNotice.task(entry.text) })
-  }
-  for (const entry of facts.queue) {
-    if (entry.mode == "task-notification" && entry.isMeta != true) {
-      shown.push({ kind: "notice", at, sentAt: facts.atMs, notice: systemNotice.task(entry.value) })
+    if (!seat.transcript.rows.left.has(entry.id ?? "")) {
+      shown.push({ kind: "notice", at, sentAt: entry.sentAt, notice: systemNotice.task(entry.text) })
     }
   }
   return shown
 }
 
-function followedRecord(id: string, path: string): daemonTranscript.FollowedRecord | null {
+function standing(id: string): int {
   const seat = seatOf(id)
-  return seat == null ? null : daemonTranscript.followedRecord(seat.transcript, path)
+  return seat == null ? 0 : daemonTranscript.standing(seat.transcript)
 }
 
-function sessionRows(id: string): dialog.Turn[] {
-  return seatOf(id)?.transcript?.history ?? []
+function book(id: string): chatBook.Book {
+  return seatOf(id)?.transcript?.book ?? chatBook.loose()
 }
 
-function queuedEchoIds(id: string): string[] {
+function didSoFar(id: string): awaySummary.Worked {
   const seat = seatOf(id)
-  return seat == null ? [] : sends.queuedEchoIds(seat.sends)
+  return seat == null ? awaySummary.noWork() : daemonTranscript.didSoFar(seat.transcript)
 }
 
 function turnActive(id: string): bool {
@@ -1178,37 +1283,13 @@ function sessionLive(id: string): seatLive.SessionLiveV1 {
   return seatOf(id)?.live?.effective ?? seatLive.IDLE_LIVE
 }
 
-function turnFacts(id: string): seatLive.LiveTurnFactsV1 {
-  const seat = seatOf(id)
-  return seat == null ? seatLive.IDLE_TURN_FACTS : live.turnFacts(seat.live)
-}
-
-function tailText(id: string): string | null {
-  const seat = seatOf(id)
-  return seat == null ? null : daemonTail.read(seat.tail)
-}
-
-function tailThoughts(id: string): string[] {
-  const seat = seatOf(id)
-  return seat == null ? [] : daemonTail.thoughts(seat.tail, seat.transcript.rows)
-}
-
-function tailPhase(id: string): string | null {
-  return seatOf(id)?.tail?.store?.currentPhase
-}
-
-function tailAnchor(id: string): int {
-  const seat = seatOf(id)
-  return seat == null ? 0 : daemonTranscript.tailAnchor(seat.transcript)
-}
-
 function progress(id: string): Map<string, seatProjections.SessionProgressEntryV1> {
   return seatOf(id)?.live?.progress ?? new Map()
 }
 
-function fold(id: string, now: int): foldStatus.FoldStatus | null {
-  const seat = seatOf(id)
-  return seat == null ? null : daemonFold.status(daemonFold.fold(seat.fold, now))
+function foldingIn(seat: Seat, now: int): foldStatus.FoldStatus | null {
+  const status = daemonFold.status(daemonFold.fold(seat.fold, now))
+  return status == null || status.exit == null && daemonTranscript.foldedSince(seat.transcript, status.startedAtMs) ? null : status
 }
 
 function asks(id: string): connectorTypes.SessionAskV1[] {
@@ -1223,36 +1304,13 @@ function lostLineOf(id: string): seatLive.LostLineV1 | null {
   return seatOf(id)?.sends?.lostLine
 }
 
-function sendingSinceMs(id: string): int | null {
-  const seat = seatOf(id)
-  return seat == null ? null : sends.pendingSinceMs(seat.sends)
-}
-
 function recallableSend(id: string): connectorTypes.RecallableSendV1 | null {
   const seat = seatOf(id)
   return seat == null ? null : sends.recallableSend(seat.sends)
 }
 
-function queuedSendCount(id: string): int {
-  const seat = seatOf(id)
-  return seat == null ? 0 : sends.queuedSendCount(seat.sends)
-}
-
-function heldForCompaction(id: string): string[] {
-  const seat = seatOf(id)
-  return seat == null ? [] : sends.heldForCompaction(seat.sends)
-}
-
-function lastTurnCompletedAtMs(id: string): int | null {
-  return seatOf(id)?.completion?.completedTurnAtMs
-}
-
 function admissionRefusal(id: string): string | null {
   return seatOf(id)?.admission?.refusedAdmission
-}
-
-function transcriptFile(id: string): string {
-  return recordPathOf(id)
 }
 
 function usageTaken(id: string, now: int) uses files, shell, secrets {
@@ -1271,9 +1329,24 @@ function modelFacts(id: string): connectorTypes.ModelFactsV1 uses files, shell, 
   return daemonFacts.modelFacts(seat.facts, seat.admission.awaitingRunnerFacts, seat.record.modelKey, seat.record.effort, engineModel.getEngineModel())
 }
 
+cache(16) let spent: Map<string, connectorTypes.ModelSpendRowV1[]> = new Map()
+
+door function spentBefore(id: string): connectorTypes.ModelSpendRowV1[] {
+  return spent.get(id) ?? []
+}
+
+door function noteSpent(id: string, rows: connectorTypes.ModelSpendRowV1[]) {
+  spent.set(id, rows)
+}
+
 function usage(id: string): connectorTypes.UsageFactsV1 {
-  const seat = seatOf(id)
-  return seat == null ? noSessionConnector.ZERO_USAGE : daemonFacts.usage(seat.facts)
+  const told = seatOf(id)?.facts?.facts?.usage ?? noSessionConnector.ZERO_USAGE
+  const recorded = spentBefore(id)
+  return tokensIn(told.modelSpend ?? []) < tokensIn(recorded) ? { ...told, modelSpend: recorded } : told
+}
+
+function tokensIn(rows: connectorTypes.ModelSpendRowV1[]): int {
+  return rows.reduce((sum, row) => sum + row.inputTokens + row.outputTokens + row.cacheReadInputTokens + row.cacheCreationInputTokens, 0)
 }
 
 function identity(id: string): connectorTypes.SeatIdentityV1 {
@@ -1297,24 +1370,9 @@ function advisorFacts(id: string): connectorTypes.AdvisorFactsV1 | null {
   return seat == null ? null : daemonFacts.advisorFacts(seat.facts)
 }
 
-function editOutcomes(id: string): connectorTypes.EditOutcomeRowV1[] | null {
-  const seat = seatOf(id)
-  return seat == null ? null : daemonFacts.editOutcomes(seat.facts)
-}
-
-function lspFacts(id: string): connectorTypes.LspFactsV1 | null {
-  const seat = seatOf(id)
-  return seat == null ? null : daemonFacts.lspFacts(seat.facts)
-}
-
 function transcriptStoreFailing(id: string): string | null {
   const seat = seatOf(id)
   return seat == null ? null : daemonFacts.transcriptStoreFailing(seat.facts)
-}
-
-function swarmBoard(id: string): json.Value {
-  const seat = seatOf(id)
-  return seat == null ? null : daemonFacts.swarmBoard(seat.facts)
 }
 
 function workRoster(id: string): connectorTypes.WorkRosterV1 {
@@ -1341,6 +1399,10 @@ function checkpointFacts(id: string): connectorTypes.CheckpointFactsV1 uses file
   return current.checkpoints
 }
 
+function grants(id: string): string[] {
+  return seatOf(id)?.facts.facts?.grants ?? []
+}
+
 function permissionMode(id: string): permissionMode.PermissionMode | null {
   const seat = seatOf(id)
   if (seat == null) {
@@ -1359,9 +1421,7 @@ function stampedKit(id: string): sessionKit.SessionKitV1 | null uses files, shel
   if (seat == null) {
     return null
   }
-  const workers = concourseStore.readSessionWorkers() catch {
-    return null
-  }
+  const workers = concourseStore.readSessionWorkers()
   const stamp = workers.get(seat.record.runnerId)?.kit
   if (stamp == null) {
     return null
@@ -1378,13 +1438,9 @@ function workspace(id: string): connectorTypes.WorkspaceFactsV1 uses files, shel
   return daemonFacts.workspace(seat.facts, seat.record.worktreePath ?? seat.record.workspaceId, seat.record.workspaceId)
 }
 
-function status(id: string, now: int): seatLive.SeatStatusV1 | null {
-  const seat = seatOf(id)
-  if (seat == null) {
-    return null
-  }
+function statusIn(seat: Seat, now: int): seatLive.SeatStatusV1 {
   const facts = seat.facts.facts
-  const floor: int | null = seat.facts.busy ? (facts?.turnOpenedAt ?? facts?.turnStartedAt) : null
+  const floor: int | null = daemonFacts.busy(seat.facts) ? (facts?.turnOpenedAt ?? facts?.turnStartedAt) : null
   const base: seatLive.SeatStatusV1 = {
     title: seat.record.title,
     projectLabel: seat.record.projectLabel,
@@ -1411,7 +1467,7 @@ door function tookSentLine(id: string, clientMessageId: string): bool {
   if (seat.delivery.taken.includes(clientMessageId)) {
     return true
   }
-  if (!sends.carries(seat.transcript.rows, clientMessageId)) {
+  if (!daemonTranscript.holds(seat.transcript.rows, "user", clientMessageId)) {
     return false
   }
   let delivery = seat.delivery
@@ -1429,6 +1485,18 @@ function noteLanded(mut delivery: Delivery, clientMessageId: string) {
   if (delivery.taken.length > TAKEN_KEPT) {
     delivery.taken = delivery.taken.slice(delivery.taken.length - TAKEN_KEPT)
   }
+}
+
+door function dropRecap(id: string) {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return
+  }
+  let transcript = seat.transcript
+  daemonTranscript.dropRows(transcript, "away_summary")
+  seat.transcript = transcript
+  paintSeat(seat)
+  seats.set(id, seat)
 }
 
 door function addDisplayRow(id: string, row: daemonShared.DisplayRowV1) {
@@ -1452,11 +1520,12 @@ door function sendBegun(id: string, draftKey: string, named: string | null, prep
   const unconfirmed: daemonShared.SeatSend | null = named == null ? sends.unconfirmedDraft(seat.sends, draftKey) : null
   const retained = seat.delivery.retained
   const kept: Retained | null = named == null && retained != null && retained.draftKey == draftKey ? retained : null
-  const provisionalId = named ?? unconfirmed?.clientMessageId ?? kept?.id ?? fresh
+  const provisionalId = named ?? unconfirmed?.clientMessageId ?? kept?.id ?? seat.sends.hand?.turn.id ?? fresh
   const mode = input.mode
   const sentAtMs = unconfirmed?.sentAtMs ?? kept?.sentAtMs ?? input.sentAt ?? now
   let sendsPart842 = seat.sends
-  sends.echo(sendsPart842, provisionalId, daemonShared.echoTurn(provisionalId, prepared, sentAtMs, meta), seat.facts.busy)
+  sendsPart842.hand = null
+  sends.echo(sendsPart842, provisionalId, daemonShared.echoTurn(provisionalId, prepared, sentAtMs, meta), daemonFacts.busy(seat.facts) || sends.waitsFor(sendsPart842, provisionalId))
   seat.sends = sendsPart842
   let send: daemonShared.SeatSend = { clientMessageId: provisionalId, draftKey, text: prepared.text, sentAtMs, state: "pending", mode }
   if (!meta && !commands.lineSendsModelRequest(operatorInput.line(prepared))) {
@@ -1474,6 +1543,32 @@ door function sendBegun(id: string, draftKey: string, named: string | null, prep
   recomputeSeat(seat, now)
   seats.set(id, seat)
   return { clientMessageId: provisionalId, provisionalId, sentAtMs }
+}
+
+door function lineTaken(id: string, prepared: operatorInput.Input, clientMessageId: string, now: int) {
+  const found = seats.get(id)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  let sendsPart = seat.sends
+  let tailPart = seat.tail
+  sends.hold(sendsPart, tailPart, clientMessageId, prepared, now, daemonFacts.busy(seat.facts))
+  seat.sends = sendsPart
+  seat.tail = tailPart
+  paintSeat(seat)
+  seats.set(id, seat)
+}
+
+door function lineLeft(id: string) {
+  const found = seats.get(id)
+  if (found == null || found.sends.hand == null) {
+    return
+  }
+  let seat = found
+  seat.sends.hand = null
+  paintSeat(seat)
+  seats.set(id, seat)
 }
 
 door function questionRead(id: string, unread: string | null) {
@@ -1508,13 +1603,9 @@ door function sendSettled(id: string, clientMessageId: string, draftKey: string,
     sends.drop(sendsPart883, clientMessageId)
     seat.sends = sendsPart883
   } else {
-    let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
     let sendsPart886 = seat.sends
-    sends.dressSend(sendsPart886, clientMessageId, seat.facts.busy || folding(seat) ? "queued" : "delivered", folding(seat), out)
+    sends.received(sendsPart886, clientMessageId, folding(seat), now)
     seat.sends = sendsPart886
-    if (out.demoted) {
-      seat.completion.sendDemotedToQueued = true
-    }
   }
   seat.delivery.retained = state == "held" || state == "failed" ? { draftKey, id: clientMessageId, sentAtMs } : null
   if (state == "delivered") {
@@ -1550,7 +1641,7 @@ door function sendUnconfirmed(id: string, clientMessageId: string, now: int) {
     return
   }
   let seat = found
-  let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
+  let out: sends.Reconciled = { painted: false, retiredWithRunner: false, demoted: false, taken: false }
   let sendsPart920 = seat.sends
   sends.dressSend(sendsPart920, clientMessageId, "unconfirmed", folding(seat), out)
   seat.sends = sendsPart920
@@ -1594,7 +1685,7 @@ door function withdrawLanded(id: string, clientMessageId: string, outcome: strin
     let sendsPart949 = seat.sends
     sends.markWithdrawing(sendsPart949, clientMessageId, false)
     seat.sends = sendsPart949
-    let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
+    let out: sends.Reconciled = { painted: false, retiredWithRunner: false, demoted: false, taken: false }
     let sendsPart951 = seat.sends
     sends.dressSend(sendsPart951, clientMessageId, "taken", folding(seat), out)
     seat.sends = sendsPart951
@@ -1630,7 +1721,7 @@ door function interrupt(id: string, now: int): InterruptPress uses files, shell,
   }
   if (!press.hard) {
     let tailPart977 = seat.tail
-    daemonTail.interrupted(tailPart977, seat.transcript.rows, now)
+    daemonTail.interrupted(tailPart977)
     seat.tail = tailPart977
     paintSeat(seat)
   }
@@ -1638,6 +1729,14 @@ door function interrupt(id: string, now: int): InterruptPress uses files, shell,
   seats.set(id, seat)
   jobs.kept(spawn interruptDelivery(id, press.hard, seat.live.interruptPressedAtMs ?? now))
   return press.hard ? "repeat" : "first"
+}
+
+door function stopWaiting(id: string) uses files, shell, network, clock, random {
+  const seat = seats.get(id)
+  if (seat == null || seat.live.effective.inFlight || seat.asks.entries.length != 0) {
+    return
+  }
+  jobs.kept(spawn waitStopDelivery(id))
 }
 
 door function interruptUndone(id: string, hard: bool, at: int) {
@@ -1706,7 +1805,7 @@ function queuedWords(id: string): string[] {
 
 function interruptDelivery(id: string, hard: bool, at: int): int uses files, shell, network, clock, random {
   let fields: Map<string, json.Value> = new Map()
-  fields.set("clientOpId", boardSeam.uuid())
+  fields.set("clientOpId", uuid.randomUUID())
   if (hard) {
     fields.set("hard", true)
   }
@@ -1714,6 +1813,14 @@ function interruptDelivery(id: string, hard: bool, at: int): int uses files, she
   if (!(reply.ok && controlCarrier.said(reply, "outcome") == "applied")) {
     interruptUndone(id, hard, at)
   }
+  return 0
+}
+
+function waitStopDelivery(id: string): int uses files, shell, network, clock, random {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("clientOpId", uuid.randomUUID())
+  fields.set("turnId", crewmatePause.WAIT_TURN)
+  controlCarrier.carrierRpc(controlCarrier.controlFrame("interrupt", id, fields), controlCarrier.RPC_TIMEOUT_MS)
   return 0
 }
 

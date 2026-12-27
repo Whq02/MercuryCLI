@@ -58,6 +58,26 @@ function declared(t: schema.Tree, id: int): int {
   return t.nodes[id].target == records.LIFTED ? t.nulls[ty] : ty
 }
 
+function sure(t: schema.Tree, s: schema.Scope, id: int, ty: int): bool {
+  const held = t.forms[ty] != typekey.OPTIONAL ? ty : s.narrow.get(key(t, s, id))
+  return held != null && t.forms[held] != typekey.OPTIONAL
+}
+
+function unsure(t: schema.Tree, s: schema.Scope, given: int, ty: int, step: string, instead: string, changes: bool): string {
+  const decl = t.nodes[given].tag == tag.NAME && t.nodes[given].text.startsWith("[") ? t.nodes[given].ref : -1
+  const id = decl >= 0 && t.nodes[decl].tag == tag.CONST_DECL && t.nodes[decl].kids[1] >= 0 ? t.nodes[decl].kids[1] : given
+  const named = measures.spelled(t, id, 0)
+  const x = named.indexOf("…") < 0 ? named : ""
+  const tested = key(t, s, id) != -1 && x != ""
+  const other = instead == "" || x == "" || changes && !tested ? "" : `; or ${instead} ${x}${step.startsWith("[") ? "?." : "?"}${step}`
+  const why = `${t.types[ty]} can be null here${other}`
+  if (tested) {
+    return `test ${x} != null before ${x}${step}: ${why}`
+  }
+  const from = x == "" ? "…" : x
+  return changes ? `write let x = ${from}, test x != null, change x and write ${from} = x: ${why}` : `write const x = ${from} on a line before this one and test x != null before x${step}: ${why}`
+}
+
 function lends(t: schema.Tree, s: schema.Scope, arg: int, given: int, wanted: int): bool {
   const narrowed = s.narrow.get(t.nodes[arg].tag == tag.NAME ? t.nodes[arg].ref : key(t, s, arg))
   return given == t.nulls[wanted] && !typekey.scalar(wanted) && narrowed != null && narrowed == wanted
@@ -115,7 +135,9 @@ function key(t: schema.Tree, s: schema.Scope, id: int): int {
     }
     step = t.nodes[step].kids[0]
   }
-  const decl = t.nodes[step].tag == tag.NAME ? scopes.local(t, s, ast.key(t, step)) : -1
+  const own = t.nodes[step].tag == tag.NAME ? scopes.local(t, s, ast.key(t, step)) : -1
+  const set = own < 0 && t.nodes[step].tag == tag.NAME ? t.nodes[step].ref : -1
+  const decl = set >= 0 && t.nodes[set].tag == tag.GLOBAL ? set : own
   if (decl < 0) {
     return -1
   }

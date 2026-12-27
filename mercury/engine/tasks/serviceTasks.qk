@@ -1,0 +1,148 @@
+const LOOK_MS = 1000
+
+type Followed = { project: string, name: string, seat: string, toolUseId: string, pid: int, startToken: string | null, restarts: int, held: bool }
+
+type Fate = { state: "lives" | "ended" | "lost" | "left", end: taskLaunchLedger.TaskEnd | null, output: string }
+
+let followed: Map<string, Followed> = new Map()
+let looking = false
+
+door function follow(row: Followed): bool {
+  const idle = !looking
+  followed.set(row.name, row)
+  looking = true
+  return idle
+}
+
+door function leave(name: string): Followed | null {
+  const row = followed.get(name)
+  followed.delete(name)
+  return row
+}
+
+door function hold(name: string, held: bool) {
+  const row = followed.get(name)
+  if (row == null) {
+    return
+  }
+  followed.set(name, { ...row, held })
+}
+
+door function seatOf(name: string): string | null {
+  return followed.get(name)?.seat
+}
+
+door function ofSeat(seat: string): Followed[] {
+  return [...followed.values()].filter(row => row.seat == seat)
+}
+
+door function due(): Followed[] {
+  looking = followed.size > 0
+  return [...followed.values()]
+}
+
+door function watch(): int uses files, shell, clock, random, screen, secrets {
+  return jobs.kept(spawn look())
+}
+
+function look(): int uses files, shell, clock, random, screen, secrets {
+  while (true) {
+    const rows = due()
+    if (rows.length == 0) {
+      return 0
+    }
+    for (const row of rows) {
+      if (!row.held && !serviceManager.processAlive(row.pid, row.startToken)) {
+        settle(row)
+      }
+    }
+    clock.sleep(LOOK_MS)
+  }
+}
+
+function commandOf(record: serviceContracts.ServiceRecord): string {
+  return [record.spec.command, ...record.spec.args].join(" ")
+}
+
+function rowOf(project: string, record: serviceContracts.ServiceRecord, seat: string, toolUseId: string): Followed {
+  return { project, name: record.spec.name, seat, toolUseId, pid: record.pid ?? 0, startToken: record.startToken, restarts: record.restartCount, held: false }
+}
+
+function began(project: string, record: serviceContracts.ServiceRecord, seat: string, toolUseId: string) uses files, shell, clock, random, screen, secrets {
+  const pid = record.pid
+  taskLaunchLedger.recordTaskLaunch(processState.getSessionId(), { v: 0, taskId: executionProjection.serviceExecutionId(record.spec.name), kind: "service", toolUseId, description: record.spec.name, command: commandOf(record), persistent: record.spec.lifecycle == "project", outputPath: record.logFile, pid, startToken: null, armedAt: record.startedAt ?? clock.now(), seat, project })
+  if (follow(rowOf(project, record, seat, toolUseId))) {
+    watch()
+  }
+}
+
+function endOf(record: serviceContracts.ServiceRecord, restarts: int, how: string): taskLaunchLedger.TaskEnd uses clock {
+  const code = record.lastExitCode
+  const again = restarts > 0 ? prompts.afterRestarts(restarts) : ""
+  const said = how != "" ? how : record.explicitStop ? (record.stoppedBy == "operator" ? prompts.ENDED_BY_USER : prompts.ENDED_BY_CHAT) : code == null ? prompts.ENDED_WITHOUT_CODE : `${prompts.endedWithCode(code, record.lastSignal)}${again}`
+  return { status: record.explicitStop ? "stopped" : code == 0 ? "completed" : "failed", code, how: said, at: record.stoppedAt ?? clock.now() }
+}
+
+function outputOf(record: serviceContracts.ServiceRecord): string uses files {
+  return shellTask.readBackgroundOutputExcerpt(record.logFile, record.logStartByte ?? 0)
+}
+
+function tell(row: Followed, record: serviceContracts.ServiceRecord, how: string = "") uses files, shell, clock, random, screen, secrets {
+  const id = executionProjection.serviceExecutionId(row.name)
+  const end = endOf(record, record.restartCount - row.restarts, how)
+  taskLaunchLedger.endTaskLaunch(processState.getSessionId(), id, end)
+  shellTask.tells(row.seat == "" || crew.held(row.seat) ? row.seat : "", shellTask.endNotice("service", id, row.toolUseId, commandOf(record), row.name, record.logFile, end, outputOf(record)), record.explicitStop)
+}
+
+function settle(row: Followed) uses files, shell, clock, random, screen, secrets {
+  const record = serviceManager.reconcileRecord(row.project, row.name)
+  if (record == null || record.ownerSessionId != processState.getSessionId()) {
+    leave(row.name)
+    taskLaunchLedger.forgetTaskLaunches(processState.getSessionId(), [executionProjection.serviceExecutionId(row.name)])
+  } else if (record.pid != null) {
+    follow({ ...row, pid: record.pid, startToken: record.startToken })
+  } else if (!serviceManager.startsAgain(row.project, row.name) && leave(row.name) != null) {
+    tell(row, record)
+  }
+}
+
+function seatEnds(seat: string) uses files, shell, clock, random, screen {
+  const gone = ofSeat(seat).filter(row => serviceManager.readRecord(row.project, row.name)?.spec.lifecycle == "session")
+  for (const row of gone) {
+    leave(row.name)
+  }
+  taskLaunchLedger.forgetTaskLaunches(processState.getSessionId(), gone.map(row => executionProjection.serviceExecutionId(row.name)))
+}
+
+function stopped(project: string, name: string, seat: string) uses files, shell, clock, random, screen, secrets {
+  const row = leave(name)
+  const record = row == null ? null : serviceManager.readRecord(project, name)
+  if (row != null && record != null && row.seat != seat && (row.seat == "" || crew.held(row.seat))) {
+    tell(row, record, seat == "" ? prompts.ENDED_BY_LEAD : prompts.ENDED_BY_CREWMATE)
+  } else {
+    taskLaunchLedger.forgetTaskLaunches(processState.getSessionId(), [executionProjection.serviceExecutionId(name)])
+  }
+}
+
+function onResume(launch: taskLaunchLedger.TaskLaunchRecord): Fate uses files, shell, clock, random, screen, secrets {
+  const name = launch.description
+  const project = launch.project ?? ""
+  const told = launch.end
+  const record = serviceManager.reconcileRecord(project, name)
+  if (told != null) {
+    return { state: "ended", end: told, output: record == null ? "" : outputOf(record) }
+  }
+  if (record == null || record.ownerSessionId != processState.getSessionId()) {
+    return { state: "left", end: null, output: "" }
+  }
+  if (record.pid != null) {
+    if (follow(rowOf(project, record, launch.seat ?? "", launch.toolUseId))) {
+      watch()
+    }
+    return { state: "lives", end: null, output: "" }
+  }
+  if (record.spec.lifecycle == "session" && record.lastExitCode == null && !record.explicitStop) {
+    return { state: "lost", end: null, output: "" }
+  }
+  return { state: "ended", end: endOf(record, 0, ""), output: outputOf(record) }
+}

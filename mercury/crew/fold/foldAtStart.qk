@@ -1,17 +1,25 @@
 const SHOWN_NAME = regex.compile("^[A-Za-z0-9][\\w./-]{0,99}$", "")
 const COMMIT = regex.compile("^[0-9a-f]{40}(?:[0-9a-f]{24})?$", "")
 
-function foldQueueStands(from: string): bool uses files {
+function queueAt(from: string): foldStore.FoldStore | null uses files {
   const gitDir = gitFilesystem.resolveGitDir(from)
   if (gitDir == null) {
-    return false
+    return null
   }
-  const style = gitRoot.style()
-  const file = paths.join(style, paths.join(style, gitFilesystem.getCommonDir(gitDir) ?? gitDir, foldContracts.FOLD_STORE_FOLDER), foldContracts.FOLD_STORE_FILE)
+  const commonDir = gitFilesystem.getCommonDir(gitDir) ?? gitDir
+  const file = paths.join(filesPath.style(), foldStore.foldStoreFolder(commonDir), foldContracts.FOLD_STORE_FILE)
   files.stat(file) catch {
-    return false
+    return null
   }
-  return true
+  return { file, commonDir }
+}
+
+function foldQueueStands(from: string): bool uses files {
+  return queueAt(from) != null
+}
+
+function foldsAgain(laneId: string): bool uses files {
+  return crew.everyAgent().some(agent => agent.status == "running" && agent.worktreePath != "" && foldContracts.laneIdOf(agent.worktreePath) == laneId)
 }
 
 function settledLine(verdict: foldContracts.FoldVerdict): string {
@@ -32,15 +40,17 @@ function settledLine(verdict: foldContracts.FoldVerdict): string {
 
 function settleWhatEndedLeft(cwd: string) uses files, shell, clock, random, screen {
   try {
-    if (!foldQueueStands(cwd)) {
+    const queue = queueAt(cwd)
+    if (queue == null || foldStore.unsettled(queue).length == 0) {
       return
     }
-    const settled = foldQueue.foldRecover(cwd)
+    const settled = foldQueue.foldRecover(cwd).filter(verdict => !foldsAgain(verdict.laneId))
     if (settled.length == 0) {
       return
     }
-    commandQueue.enqueuePendingNotification({
+    commandQueue.takes({
       value: systemNotice.reminder(`An earlier Mercury process ended in the middle of folding ${settled.length == 1 ? "a lane" : `${settled.length} lanes`} in this repository. This session settled what it left before its first turn:\n${settled.map(verdict => settledLine(verdict)).join("\n")}`),
+      ride: "wakes",
       priority: "next"
     }, clock.now())
   } catch (e: foldContracts.Stopped) {
@@ -51,12 +61,7 @@ function settleWhatEndedLeft(cwd: string) uses files, shell, clock, random, scre
 }
 
 function recoverFoldsAtStart(cwd: string) uses files, shell, clock, random, screen {
-  if (trust.untrustedWorkspaceHeadless()) {
-    return
+  if (!trust.projectHeld()) {
+    settleWhatEndedLeft(cwd)
   }
-  if (!processState.getIsNonInteractiveSession() && !trust.checkHasTrustDialogAccepted()) {
-    processState.holdStepForTrust(() => settleWhatEndedLeft(cwd))
-    return
-  }
-  settleWhatEndedLeft(cwd)
 }

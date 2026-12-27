@@ -11,10 +11,6 @@ function processLspFacts(w: lspServerManager.World): Facts {
   return { manager: w.initState, servers }
 }
 
-function sessionLspFacts(): Facts uses files, shell, network, clock, random {
-  return lspActor.facts()
-}
-
 function isLspToolMounted(): bool uses files, shell {
   for (const row of lspConfig.getAllLspServers(filesCwd.getCwd(""))) {
     if (row.config.command != "" && row.config.extensionToLanguage.size > 0) {

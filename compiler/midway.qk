@@ -1,0 +1,465 @@
+type Look = {
+  calls: callers.Calls,
+  waits: Map<int, int>,
+  uses: Map<int, int[]>,
+  apart: Map<int, bool>,
+  risky: Map<int, bool>,
+  found: string[]
+}
+
+type Order = { read: int, wait: int }
+
+type Write = { site: int, held: int, path: string, values: int[] }
+
+const MOST = 12
+
+const DEEP = 6
+
+const CHANGES = ["set", "push", "add", "unshift", "splice", "delete", "shift", "pop"]
+
+const REPLACES = ["set", "splice"]
+
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
+  if (!t.spawning || !t.sharing && t.shared.size == 0) {
+    return
+  }
+  let look: Look = { calls: graph, waits: new Map(), uses: new Map(), apart: new Map(), risky: new Map(), found: [] }
+  waiting(t, b, look)
+  leaving(t, b, look)
+  for (const fn of b.functions) {
+    if (t.nodes[fn].kids[3] >= 0) {
+      written(t, look, t.nodes[fn].kids[3], [])
+    }
+  }
+  lent(t, b, look)
+  for (const fn of b.functions) {
+    let writes: Write[] = []
+    if (t.nodes[fn].kids[3] >= 0) {
+      scan(t, look, t.nodes[fn].kids[3], writes)
+    }
+    if (writes.length > 0) {
+      const within = stale.charted(t, look.waits, t.nodes[fn].kids[3])
+      for (const write of writes) {
+        judge(t, look, within, write)
+      }
+    }
+  }
+  if (look.found.length > 0 && b.error == "") {
+    b.error = look.found.slice(0, MOST).join("\n")
+  }
+}
+
+function waiting(t: schema.Tree, b: schema.Table, mut look: Look) {
+  let queue: int[] = []
+  for (const fn of b.functions) {
+    if (t.nodes[fn].kids[3] >= 0 && pausesIn(t, look, t.nodes[fn].kids[3])) {
+      look.waits.set(fn, fn)
+      queue.push(fn)
+    }
+  }
+  for (let i = 0; i < queue.length; i += 1) {
+    for (let at = callers.first(look.calls, queue[i]); at >= 0; at = look.calls.links[at + 2]) {
+      const caller = look.calls.links[at + 1]
+      if (!look.waits.has(caller) && !aside(t, look, look.calls.links[at])) {
+        look.waits.set(caller, caller)
+        queue.push(caller)
+      }
+    }
+  }
+}
+
+function pausesIn(t: schema.Tree, look: Look, id: int): bool {
+  if (id < 0 || kept(t, id) || spawns(t, id)) {
+    return false
+  }
+  if (pauses(t, look, id)) {
+    return true
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (pausesIn(t, look, kid)) {
+      return true
+    }
+  }
+  return false
+}
+
+function pauses(t: schema.Tree, look: Look, id: int): bool {
+  const node = t.nodes[id]
+  if (node.tag != tag.CALL) {
+    return node.tag == tag.UNARY && node.text == "await"
+  }
+  if (node.ref >= 0) {
+    return look.waits.has(node.ref)
+  }
+  return node.target == closures.ARROW ? t.sigs[t.outer[t.nodes[node.kids[0]].ty]].doors.length > 0 : doortable.pauses(doortable.called(t.doors, node.target))
+}
+
+function kept(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.ARROW && t.forms[t.nodes[id].ty] == typekey.FUNCTION
+}
+
+function spawns(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "spawn"
+}
+
+function aside(t: schema.Tree, look: Look, id: int): bool {
+  let at = id
+  while (at >= 0 && !kept(t, at) && !spawns(t, at)) {
+    at = callers.above(look.calls, at)
+  }
+  return at >= 0
+}
+
+function leaving(t: schema.Tree, b: schema.Table, mut look: Look) {
+  let held: int[] = []
+  for (const fn of b.functions) {
+    if (t.nodes[fn].kids[3] >= 0) {
+      gather(t, look, held, t.nodes[fn].kids[3])
+    }
+  }
+  let moved = true
+  while (moved) {
+    moved = false
+    for (const decl of held) {
+      const uses = look.uses.get(decl)
+      if (uses == null || look.apart.has(decl)) {
+        continue
+      }
+      for (const use of uses) {
+        if (leaves(t, look, use) || around(t, look, use, decl)) {
+          look.apart.set(decl, true)
+          moved = true
+          break
+        }
+      }
+    }
+  }
+}
+
+function gather(t: schema.Tree, mut look: Look, mut held: int[], id: int) {
+  const node = t.nodes[id]
+  if (node.tag == tag.NAME && node.ref >= 0 && t.forms[t.nodes[node.ref].ty] == typekey.FUNCTION && t.nodes[node.ref].tag != tag.FN) {
+    let known = look.uses.get(node.ref)
+    if (known == null) {
+      held.push(node.ref)
+      known = []
+    }
+    known.push(id)
+    look.uses.set(node.ref, known)
+  }
+  for (const kid of node.kids) {
+    if (kid >= 0) {
+      gather(t, look, held, kid)
+    }
+  }
+}
+
+function leaves(t: schema.Tree, look: Look, id: int): bool {
+  const up = callers.above(look.calls, id)
+  if (up < 0 || spawns(t, up)) {
+    return up >= 0
+  }
+  const node = t.nodes[up]
+  if (node.tag == tag.CONST_DECL) {
+    return look.apart.has(up)
+  }
+  if (node.tag != tag.CALL) {
+    return true
+  }
+  const over = callers.above(look.calls, up)
+  if (over >= 0 && spawns(t, over)) {
+    return true
+  }
+  if (node.kids[0] == id) {
+    return false
+  }
+  if (node.ref < 0 || t.nodes[node.ref].tag != tag.FN) {
+    return true
+  }
+  const place = ast.tail(t, up, 1).indexOf(id)
+  const params = callers.paramsOf(t, node.ref)
+  return place < 0 || place >= params.length || look.apart.has(params[place])
+}
+
+function around(t: schema.Tree, look: Look, id: int, decl: int): bool {
+  let at = callers.above(look.calls, id)
+  while (at >= 0) {
+    if (kept(t, at) && !within(t, at, decl) && leaves(t, look, at)) {
+      return true
+    }
+    at = callers.above(look.calls, at)
+  }
+  return false
+}
+
+function within(t: schema.Tree, arrow: int, decl: int): bool {
+  const at = t.nodes[decl].tok
+  return at >= first(t, arrow) && at <= last(t, arrow)
+}
+
+function first(t: schema.Tree, id: int): int {
+  let at = t.nodes[id].tok
+  for (const kid of t.nodes[id].kids) {
+    const inner = kid < 0 ? at : first(t, kid)
+    if (inner < at) { at = inner }
+  }
+  return at
+}
+
+function last(t: schema.Tree, id: int): int {
+  let at = t.nodes[id].tok
+  for (const kid of t.nodes[id].kids) {
+    const inner = kid < 0 ? at : last(t, kid)
+    if (inner > at) { at = inner }
+  }
+  return at
+}
+
+function written(t: schema.Tree, mut look: Look, id: int, arrows: int[]) {
+  const node = t.nodes[id]
+  let mine = arrows
+  if (kept(t, id) && leaves(t, look, id)) {
+    mine.push(id)
+  }
+  if (mine.length > 0) {
+    for (const place of places(t, id)) {
+      const held = callers.rootOf(t, place)
+      if (held >= 0 && t.nodes[held].tag != tag.MEMORY && !look.risky.has(held)) {
+        for (const arrow of mine) {
+          if (!within(t, arrow, held)) {
+            look.risky.set(held, true)
+            break
+          }
+        }
+      }
+    }
+  }
+  for (const kid of node.kids) {
+    if (kid >= 0) {
+      written(t, look, kid, mine)
+    }
+  }
+}
+
+function places(t: schema.Tree, id: int): int[] {
+  const node = t.nodes[id]
+  if (node.tag == tag.ASSIGN) {
+    return [node.kids[0]]
+  }
+  if (node.tag != tag.CALL) {
+    return []
+  }
+  if (node.ref < 0) {
+    return changes(t, id) ? [t.nodes[node.kids[0]].kids[0]] : []
+  }
+  let out: int[] = []
+  const params = t.nodes[node.ref].tag == tag.FN ? callers.paramsOf(t, node.ref) : []
+  const args = ast.tail(t, id, 1)
+  for (let i = 0; i < args.length && i < params.length; i += 1) {
+    if (t.nodes[params[i]].tag == tag.MUT_PARAM) {
+      out.push(args[i])
+    }
+  }
+  return out
+}
+
+function changes(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  return node.ref < 0 && node.kids.length > 0 && t.nodes[node.kids[0]].tag == tag.MEMBER && CHANGES.indexOf(t.nodes[node.kids[0]].text) >= 0
+}
+
+function lent(t: schema.Tree, b: schema.Table, mut look: Look) {
+  let moved = true
+  while (moved) {
+    moved = false
+    for (const fn of b.functions) {
+      const params = callers.paramsOf(t, fn)
+      for (let i = 0; i < params.length; i += 1) {
+        if (t.nodes[params[i]].tag != tag.MUT_PARAM || look.risky.has(params[i])) {
+          continue
+        }
+        for (let at = callers.first(look.calls, fn); at >= 0; at = look.calls.links[at + 2]) {
+          const args = ast.tail(t, look.calls.links[at], 1)
+          if (i < args.length && look.risky.has(callers.rootOf(t, args[i]))) {
+            look.risky.set(params[i], true)
+            moved = true
+            break
+          }
+        }
+      }
+    }
+  }
+}
+
+function scan(t: schema.Tree, look: Look, id: int, mut writes: Write[]) {
+  const node = t.nodes[id]
+  const set = node.tag == tag.ASSIGN && node.kids.length == 2
+  if (set || node.tag == tag.CALL && node.kids.length > 1 && changes(t, id) && REPLACES.indexOf(t.nodes[node.kids[0]].text) >= 0) {
+    const place = set ? node.kids[0] : t.nodes[node.kids[0]].kids[0]
+    const held = callers.rootOf(t, place)
+    if (held >= 0 && look.risky.has(held)) {
+      writes.push({ site: id, held: held, path: pathOf(t, place), values: set ? [node.kids[1]] : ast.tail(t, id, 1) })
+    }
+  }
+  for (const kid of node.kids) {
+    if (kid >= 0) {
+      scan(t, look, kid, writes)
+    }
+  }
+}
+
+function judge(t: schema.Tree, mut look: Look, within: stale.Body, write: Write) {
+  const node = t.nodes[write.site]
+  const adds = node.tag == tag.ASSIGN && node.text != "="
+  let order: Order = { read: adds ? node.kids[0] : -1, wait: -1 }
+  for (const each of write.values) {
+    follow(t, look, order, write.held, write.path, each)
+  }
+  const name = `${t.nodes[write.held].text}${write.path.split("[")[0]}`
+  if (order.wait >= 0 && stale.inside(within, order.read, order.wait)) {
+    look.found.push(late(t, node.tok, name, order.wait, order.read))
+    return
+  }
+  if (order.wait >= 0) {
+    const said = spelled(t, order.wait)
+    look.found.push(diag.at(t, node.tok, `write const got = ${said}${said == "await" ? " …" : "(…)"} on a line before this one and use got here: this line reads ${name}, waits at ${diag.where(t, t.nodes[order.wait].tok)} and then writes ${name}, and what another job changes there while it waits is lost`))
+    return
+  }
+  if (adds) {
+    return
+  }
+  let body = within
+  body.sites = []
+  for (const site of within.sites) {
+    if (!spawned(t, look, site) && owner(t, look, site) == owner(t, look, write.site)) {
+      body.sites.push(site)
+    }
+  }
+  let taken: int[] = []
+  for (const each of write.values) {
+    sources(t, look, body, each, write.site, write, 0, taken)
+  }
+  for (const read of taken) {
+    const wait = waitAfter(t, look, body, read, write.site)
+    if (wait >= 0 && !again(t, body, write, wait)) {
+      look.found.push(late(t, node.tok, name, wait, read))
+      return
+    }
+  }
+}
+
+function late(t: schema.Tree, tok: int, name: string, wait: int, read: int): string {
+  return diag.at(t, tok, `read ${name} again after ${spelled(t, wait)} at ${diag.where(t, t.nodes[wait].tok)}: this line writes ${name} from what was read at ${diag.where(t, t.nodes[read].tok)}, and what another job changes there in between is lost`)
+}
+
+function spelled(t: schema.Tree, id: int): string {
+  const node = t.nodes[id]
+  switch (node.tag) {
+    case tag.CALL: return spelled(t, node.kids[0])
+    case tag.MEMBER: return `${spelled(t, node.kids[0])}.${node.text}`
+    case tag.FOR_OF: return "the loop"
+  }
+  return node.text
+}
+
+function spawned(t: schema.Tree, look: Look, id: int): bool {
+  let at = id
+  while (at >= 0 && !kept(t, at)) {
+    if (spawns(t, at)) {
+      return true
+    }
+    at = callers.above(look.calls, at)
+  }
+  return false
+}
+
+function owner(t: schema.Tree, look: Look, id: int): int {
+  let at = id
+  while (at >= 0 && !kept(t, at)) {
+    at = callers.above(look.calls, at)
+  }
+  return at
+}
+
+function sources(t: schema.Tree, look: Look, within: stale.Body, id: int, at: int, write: Write, depth: int, mut out: int[]) {
+  if (id < 0 || depth > DEEP || kept(t, id) || spawns(t, id)) {
+    return
+  }
+  const held = callers.rootOf(t, id)
+  if (held == write.held) {
+    if (depth > 0 && meets(pathOf(t, id), write.path)) {
+      out.push(id)
+    }
+    return
+  }
+  if (held >= 0 && t.nodes[id].tag == tag.NAME && (t.nodes[held].tag == tag.LET_DECL || t.nodes[held].tag == tag.CONST_DECL)) {
+    for (const set of stale.reaching(t, within, held, at)) {
+      sources(t, look, within, t.nodes[set].kids[1], set, write, depth + 1, out)
+    }
+    return
+  }
+  for (const kid of t.nodes[id].kids) {
+    sources(t, look, within, kid, at, write, depth, out)
+  }
+}
+
+function waitAfter(t: schema.Tree, look: Look, within: stale.Body, read: int, site: int): int {
+  let at = stale.above(within, read)
+  while (at >= 0 && t.nodes[at].tag != tag.BLOCK && !kept(t, at)) {
+    if (pauses(t, look, at)) {
+      return at
+    }
+    at = stale.above(within, at)
+  }
+  return stale.between(t, within, read, site, -1)
+}
+
+function again(t: schema.Tree, within: stale.Body, write: Write, wait: int): bool {
+  const end = last(t, write.site)
+  for (const id of within.parent.keys()) {
+    if (t.nodes[id].tok > t.nodes[wait].tok && t.nodes[id].tok <= end && callers.rootOf(t, id) == write.held && meets(pathOf(t, id), write.path) && !stale.inside(within, id, t.nodes[write.site].kids[0])) {
+      return true
+    }
+  }
+  return false
+}
+
+function pathOf(t: schema.Tree, id: int): string {
+  const node = t.nodes[id]
+  if (node.tag != tag.MEMBER && node.tag != tag.INDEX) {
+    return ""
+  }
+  const before = pathOf(t, node.kids[0])
+  return before.endsWith("[") ? before : node.tag == tag.INDEX ? before + "[" : `${before}.${node.text}`
+}
+
+function meets(a: string, b: string): bool {
+  return begins(a, b) || begins(b, a)
+}
+
+function begins(path: string, part: string): bool {
+  return path.startsWith(part) && (path.length == part.length || part == "" || part.endsWith("[") || path[part.length] == "." || path[part.length] == "[")
+}
+
+function follow(t: schema.Tree, look: Look, mut order: Order, held: int, path: string, id: int) {
+  if (id < 0 || order.wait >= 0 || kept(t, id) || spawns(t, id)) {
+    return
+  }
+  if (callers.rootOf(t, id) == held) {
+    if (meets(pathOf(t, id), path)) {
+      order.read = id
+    }
+    for (let at = id; t.nodes[at].tag != tag.NAME; at = t.nodes[at].kids[0]) {
+      if (t.nodes[at].tag == tag.INDEX) {
+        follow(t, look, order, held, path, t.nodes[at].kids[1])
+      }
+    }
+    return
+  }
+  for (const kid of t.nodes[id].kids) {
+    follow(t, look, order, held, path, kid)
+  }
+  if (order.wait < 0 && order.read >= 0 && pauses(t, look, id)) {
+    order.wait = id
+  }
+}

@@ -1,4 +1,4 @@
-type PinIntent = { messageId: string, text: string, earlier?: string }
+type PinIntent = { messageId: string, text: string }
 
 type MemoryApplicability = { scope: "global" | "project", purpose?: "safety" | "honesty", role?: "main" | "child", directive: PinIntent }
 
@@ -28,11 +28,11 @@ function applicabilityOf(directive: PinIntent | null): MemoryApplicability | nul
 }
 
 function validatedApplicability(value: json.Value): MemoryApplicability | null {
-  const row = entryCodec.object(value)
+  const row = jsonvalue.fieldsOf(value)
   if (row == null) {
     return null
   }
-  const directive = entryCodec.object(row.get("directive"))
+  const directive = jsonvalue.fieldsOf(row.get("directive"))
   if (directive == null) {
     return null
   }

@@ -1,5 +1,3 @@
-type MediaMenu = "media-root" | "media-image" | "media-video"
-
 type Loaded = { catalogue: mediaCatalogue.MediaCatalogue | null, config: mediaConfig.MediaConfig | null, error: string }
 
 type MediaAsk = { kind: "root", path: string } | { kind: "load" } | { kind: "save" }

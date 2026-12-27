@@ -39,6 +39,8 @@ function userFacingName(name: string, input: json.Value): string {
       return "readMcpResource"
     case "ListMcpResources":
       return "listMcpResources"
+    case agyModel.AGY_MODEL:
+      return agyModel.AGY_MODEL_GROUP
   }
   const mcp = toolViewsMcp.mcpNameOf(name)
   return mcp == null ? name : toolViewsMcp.userFacingName(mcp)
@@ -156,8 +158,6 @@ function getActivityDescription(name: string, input: json.Value): string | null 
     }
     case "ExitWorktree":
       return "Exiting worktree"
-    case "JevEval":
-      return metaJevEval.getActivityDescription(wirecore.text(input, "goal"))
     case "AskAdvisor":
       return metaAskAdvisor.getActivityDescription(wirecore.text(input, "question"))
     case "LspRead": {

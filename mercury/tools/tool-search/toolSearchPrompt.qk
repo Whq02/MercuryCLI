@@ -1,14 +1,14 @@
 const ECONOMY_DEFERRED = ["Crewmate", "Skill", "Test", "LspRead", "AstSearch"]
 const LOCAL_CORE = ["Bash", "PowerShell", "Read", "Edit", "Write", "Glob", "Grep", "ToolSearch", "StructuredOutput"]
 const ANNOUNCED_WITH_PURPOSE = ["Crewmate", "Eval", "ChangeSet"]
-const NAME_SAYS_NOT = ["Checkpoint", "Computer", "Correct", "CrewBoard", "Crewmate", "Document", "Eval", "ChangeSet", "Inspect", "JevEval", "Journey", "Launch", "Monitor", "Recall", "RecordConvention", "Reflect", "Retain", "Rewind", "Service", "Structure", "Transaction"]
+const NAME_SAYS_NOT = ["Checkpoint", "Computer", "Correct", "CrewBoard", "Crewmate", "Document", "Eval", "ChangeSet", "Inspect", "Journey", "Launch", "Monitor", "Recall", "RecordConvention", "Reflect", "Retain", "Rewind", "Service", "Structure", "Transaction"]
 const ANNOUNCEMENT_LINE_HINT_LIMIT = 100
 
 function isMcpToolLike(t: tool.Tool): bool {
   return t.name.startsWith("mcp__")
 }
 
-function isDeferredTool(t: tool.Tool): bool uses shell {
+function isDeferredTool(t: tool.Tool): bool uses files, shell {
   if (t.alwaysLoad == true) {
     return false
   }
@@ -18,10 +18,7 @@ function isDeferredTool(t: tool.Tool): bool uses shell {
   if (t.name == namesToolSearch.TOOL_SEARCH_TOOL_NAME) {
     return false
   }
-  if (t.name == saturnExempt.SATURN_EXEMPT_TOOL && saturnExempt.isSaturnExemptEnabled()) {
-    return false
-  }
-  return t.deferred == true
+  return t.deferred == true && (t.name != "PowerShell" || windowsShellRoad.bashToolAvailable())
 }
 
 function onCloudRoute(model: string): bool {
@@ -29,10 +26,6 @@ function onCloudRoute(model: string): bool {
     return false
   }
   return idSpaces.qualifiedIdSpaceOf(model)?.route != "local"
-}
-
-function loadsInFullFor(t: tool.Tool, model: string): bool {
-  return t.loadInFullOnCloud == true && onCloudRoute(model)
 }
 
 function defersOnCloudFor(t: tool.Tool, model: string): bool {
@@ -43,20 +36,17 @@ function defersOnLocalFor(t: tool.Tool, model: string): bool uses shell {
   if (LOCAL_CORE.includes(t.name) || t.alwaysLoad == true) {
     return false
   }
-  if (t.name == saturnExempt.SATURN_EXEMPT_TOOL && saturnExempt.isSaturnExemptEnabled()) {
-    return false
-  }
   return localPromptProfile.localPromptProfileApplies(model)
 }
 
-function deferredAtStart(t: tool.Tool, model: string, form: string): bool uses shell {
+function deferredAtStart(t: tool.Tool, model: string, form: string): bool uses files, shell {
   if (form == "text-late") {
     return false
   }
   if (form == "openai-native") {
     return !responseGroups.eager(t.name) && t.alwaysLoad != true
   }
-  return (isDeferredTool(t) && !loadsInFullFor(t, model)) || defersOnCloudFor(t, model) || defersOnLocalFor(t, model)
+  return isDeferredTool(t) || defersOnCloudFor(t, model) || defersOnLocalFor(t, model)
 }
 
 function isDeferredToolFor(t: tool.Tool, model: string): bool uses files, shell, clock {
@@ -106,13 +96,16 @@ function trimmedTail(text: string): string {
 }
 
 function getPrompt(form: string, unattended: bool): string {
-  if (form == "openai-native") return responseGroupWords.SEARCH.text
+  if (form == "openai-native") return responseGroupWords.SEARCH
   if (form == "text-late") {
     return prompts.TOOL_SEARCH_LATE_PROMPT
   }
   const location = unattended ? prompts.TOOL_SEARCH_LOCATION_UNATTENDED : prompts.TOOL_SEARCH_LOCATION
   if (form == "text-append") {
     return prompts.toolSearchPrompt(location, prompts.TOOL_SEARCH_APPENDED)
+  }
+  if (form == "text-door") {
+    return prompts.toolSearchPrompt(location, prompts.TOOL_SEARCH_THROUGH)
   }
   if (form != "block") {
     return prompts.toolSearchPrompt(location, prompts.TOOL_SEARCH_IN_LIST)

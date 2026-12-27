@@ -1,11 +1,11 @@
 const ATTACHMENT = "user_context"
 
-function latestUserContextBody(history: dialog.Turn[]): string | null {
-  for (let at = history.length - 1; at >= 0; at -= 1) {
-    const parts = history[at].parts
+function latestBodyWith(history: dialog.Turn[], words: string): string | null {
+  for (const turn of stepMemory.attached(history).reverse()) {
+    const parts = turn.parts
     for (let index = parts.length - 1; index >= 0; index -= 1) {
       const part = parts[index]
-      if (part.kind == "text" && part.attachment == ATTACHMENT) {
+      if (part.kind == "text" && part.attachment == ATTACHMENT && part.text.includes(words)) {
         return part.text
       }
     }
@@ -13,16 +13,24 @@ function latestUserContextBody(history: dialog.Turn[]): string | null {
   return null
 }
 
+function latestUserContextBody(history: dialog.Turn[]): string | null {
+  return latestBodyWith(history, "")
+}
+
+function told(history: dialog.Turn[], key: string): string | null {
+  return latestBodyWith(history, `# ${key}\n`)
+}
+
 function getUserContextAttachment(history: dialog.Turn[], current: string[][], opening: bool): dialog.Part[] {
-  const prior = latestUserContextBody(history)
   let delivered: string[][] = []
   for (const [key, value] of current) {
-    if (opening || key != "environment" && key != "currentDate" && (prior == null || !prior.includes(`# ${key}\n${value}`))) {
+    const before = opening || key == "currentDate" ? null : told(history, key)
+    if (opening || (before == null ? key != "environment" && key != "currentDate" : !before.includes(`# ${key}\n${value}`))) {
       delivered.push([key, value])
     }
   }
   const body = userContextReminder.userContextReminderBody(delivered)
-  if (body == null || prior == body) {
+  if (body == null || latestUserContextBody(history) == body) {
     return []
   }
   return [{ kind: "text", id: "", text: body, meta: true, attachment: ATTACHMENT, fields: { body } }]

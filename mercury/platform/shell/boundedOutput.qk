@@ -1,0 +1,100 @@
+const MOST_BYTES = 134217728
+const HEAD_BYTES = 33554432
+const TAIL_BYTES = 8388608
+const PIECE_BYTES = 1048576
+const LINE_BYTES = 65536
+const LAST_PASSES = 4
+const HEAVY_BYTES = 16777216
+const LOOK_MS = 500
+const GROWS_LOOK_MS = 200
+const HEAVY_LOOK_MS = 40
+const LEAST_LOOK_MS = 20
+
+type Cut = { head: int, note: int, left: int, told: bool }
+
+type Pace = { size: int, grewAt: clock.Awake, nextAt: clock.Awake }
+
+let cuts: Map<string, Cut> = new Map()
+
+door function cutOf(path: string): Cut | null {
+  return cuts.get(path)
+}
+
+door function kept(path: string, cut: Cut) {
+  cuts.set(path, cut)
+}
+
+door function forget(path: string): Cut | null {
+  const cut = cuts.get(path)
+  cuts.delete(path)
+  return cut
+}
+
+door function untold(path: string): Cut | null {
+  const cut = cuts.get(path)
+  if (cut == null || cut.told) {
+    return null
+  }
+  cuts.set(path, { ...cut, told: true })
+  return cut
+}
+
+function whole(size: int, cut: Cut | null): int {
+  return cut == null ? size : size - cut.note + cut.left
+}
+
+function lineBefore(path: string, at: int): int uses files fails NotFound | Denied {
+  const from = max(0, at - LINE_BYTES)
+  const end = files.part(path, from, at - from).lastIndexOf("\n")
+  return end < 0 ? at : from + end + 1
+}
+
+function lineAfter(path: string, at: int): int uses files fails NotFound | Denied {
+  const end = files.part(path, at, LINE_BYTES).indexOf("\n")
+  return end < 0 ? at : at + end + 1
+}
+
+function cutDown(path: string, size: int, tailBytes: int): int uses files {
+  const before = cutOf(path)
+  try {
+    const head = before == null ? lineBefore(path, HEAD_BYTES) : before.head
+    let read = lineAfter(path, size - tailBytes)
+    const left = (before?.left ?? 0) + read - head - (before?.note ?? 0)
+    const note = `${resultText.fill(shellResultWords.LEFT_OUT, [["size", textFormat.formatFileSize(left)]])}\n`
+    files.writeAt(path, head, note)
+    let at = head + note.length
+    let end = size
+    for (let pass = 0; pass < LAST_PASSES && read < end; pass += 1) {
+      while (read < end) {
+        const piece = files.part(path, read, min(PIECE_BYTES, end - read))
+        if (piece == "") {
+          break
+        }
+        files.writeAt(path, at, piece)
+        read += piece.length
+        at += piece.length
+      }
+      end = quietly.size(path)
+    }
+    files.truncate(path, at)
+    kept(path, { head, note: note.length, left, told: before?.told ?? false })
+    return at
+  } catch (e: NotFound | Denied) {
+    return size
+  }
+}
+
+function pace(began: clock.Awake): Pace {
+  return { size: 0, grewAt: began, nextAt: began + LEAST_LOOK_MS }
+}
+
+function looked(mut pace: Pace, path: string, now: clock.Awake) uses files {
+  if (now < pace.nextAt) {
+    return
+  }
+  const came = quietly.size(path)
+  const grewAt = came == pace.size ? pace.grewAt : now
+  const size = came > MOST_BYTES ? cutDown(path, came, TAIL_BYTES) : came
+  const nextMs = grewAt < now ? min(LOOK_MS, max(LEAST_LOOK_MS, (now - grewAt) / 2)) : came > HEAVY_BYTES ? HEAVY_LOOK_MS : GROWS_LOOK_MS
+  pace = { size, grewAt, nextAt: now + nextMs }
+}

@@ -51,9 +51,25 @@ function fit(text: string, at: int, end: int, limit: int, joiner: int = 0): int 
   return i
 }
 
+const SEPARATE_UNITS = -1
+
+function unitCells(text: string, at: int, end: int): int {
+  let count = 0
+  let i = at
+  while (i < end) {
+    const point = utf8.point(text, i)
+    if (point >= 0x20 && (point < 0x7f || point > 0x9f)) {
+      count += point > 0xffff || scalar(point) == 2 ? 2 : 1
+    }
+    i = utf8.next(text, i)
+  }
+  return count
+}
+
 function cluster(text: string, at: int, end: int, joiner: int = 0): int {
   const stop = end < text.length ? end : text.length
   let i = at > 0 ? at : 0
+  if (joiner == SEPARATE_UNITS) return unitCells(text, i, stop)
   let base = 0
   let size = 0
   let joined = 0

@@ -108,29 +108,29 @@ function distinctCalls(history: dialog.Turn[]): dialog.Turn[] {
   return out
 }
 
-type Admitted = { turn: dialog.Turn, calls: string[], tookOut: bool }
+type Admitted = { turn: dialog.Turn, calls: string[] }
 
-function admittedAssistant(turn: dialog.Turn, mut admitted: string[]): Admitted {
+function admittedAssistant(turn: dialog.Turn, mut admitted: Set<string>): Admitted {
   let calls: string[] = []
   let kept: dialog.Part[] = []
   for (const part of turn.parts) {
     if (part.kind != "call") {
       kept.push(part)
-    } else if (!admitted.includes(part.id)) {
-      admitted.push(part.id)
+    } else if (!admitted.has(part.id)) {
+      admitted.add(part.id)
       calls.push(part.id)
       kept.push(part)
     }
   }
   if (kept.length == turn.parts.length) {
-    return { turn, calls, tookOut: false }
+    return { turn, calls }
   }
-  return { turn: { ...turn, parts: kept.length == 0 ? [dialog.text(prompts.TOOL_USE_INTERRUPTED)] : kept }, calls, tookOut: true }
+  return { turn: { ...turn, parts: kept.length == 0 ? [dialog.text(prompts.TOOL_USE_INTERRUPTED)] : kept }, calls }
 }
 
 function ensureToolResultPairing(history: dialog.Turn[]): dialog.Turn[] {
   let out: dialog.Turn[] = []
-  let admitted: string[] = []
+  let admitted: Set<string> = new Set()
   let at = 0
   while (at < history.length) {
     const turn = history[at]

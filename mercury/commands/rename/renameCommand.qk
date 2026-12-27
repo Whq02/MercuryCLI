@@ -1,10 +1,10 @@
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   let rawName = args.trim()
   if (rawName == "") {
-    if (utilityModel.agyOwnsTranscript(utilityModel.focusedTranscriptModel(chatting.selector))) {
+    if (agyModel.isAgyModel(utilityModel.focusedTranscriptModel(chatting.selector))) {
       return processSlashCommand.closed("rename", args, utilityModel.AGY_NAME_WORDS, "system", false, chatting)
     }
-    const history = focusedConnector.hasFocusedSession() ? daemonConnector.sessionRows(focusedConnector.focusedSessionId()) : transcriptReader.history(chatting.kept.record)
+    const history = useChatSession.lately(chatting.kept.record, turns => sessionTitle.saidEnough(turns))
     const generated = generateSessionName.generateSessionName(history, chatting) catch (e: generateSessionName.Failed) {
       return processSlashCommand.closed("rename", args, `Could not generate a session name (${e.reason}). Use /rename <name> to name the session directly.`, "system", false, chatting)
     }
@@ -20,8 +20,9 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   if (name == "") {
     return processSlashCommand.closed("rename", args, "A session name needs visible text.", "system", false, chatting)
   }
-  if (focusedConnector.hasFocusedSession()) {
-    const refused = titleCommand.refusedByDaemon(name)
+  const hosted = titleCommand.hostedSession()
+  if (hosted != "") {
+    const refused = titleCommand.refusedByDaemon(hosted, name)
     if (refused != "") {
       return processSlashCommand.closed("rename", args, `The session was not renamed \u{2014} ${refused}`, "system", false, chatting)
     }

@@ -1,22 +1,61 @@
 type Way = {
   kind: string,
-  before: ((now: int) => string uses files, shell, clock, network, secrets fails shell.NotStarted),
+  family: string,
+  subscribed: (() => bool uses secrets, files, shell),
+  renewal: refreshTurn.Road,
   sign: (() => Map<string, string> uses secrets, files, shell fails modelaccess.Unsigned),
-  refused: ((now: int) => string uses files, shell, clock, network, secrets fails shell.NotStarted),
   words?: ((message: string, why: string) => string),
   authRemedy?: string,
   fresh: bool,
 }
 
 const ROADS: Way[] = [
-  { kind: "claude", before: oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded, sign: oauthLifecycle.signed, refused: oauthLifecycle.handleOAuth401Error, words: oauthLifecycle.refusal, fresh: false },
-  { kind: "chatgpt", before: openaiAccounts.currentSubscriptionTokens, sign: openaiAccounts.signed, refused: openaiAccounts.refresh, words: openaiAccounts.refusal, fresh: true },
-  { kind: "grok", before: xaiOauth.currentTokens, sign: xaiOauth.signed, refused: xaiOauth.refresh, words: xaiOauth.refusal, fresh: true },
-  { kind: "kimi", before: moonshotAccounts.currentTokens, sign: moonshotAccounts.signed, refused: moonshotAccounts.refresh, fresh: true },
-  { kind: "huggingface", before: huggingfaceAccounts.currentTokens, sign: huggingfaceAccounts.signed, refused: huggingfaceAccounts.refresh, fresh: true },
-  { kind: "nous", before: nousOauth.currentTokens, sign: nousOauth.signed, refused: nousOauth.refresh, authRemedy: nousOauth.NOUS_SIGNIN_AUTH_REMEDY, fresh: true },
+  { kind: "claude", family: "anthropic", subscribed: oauthLifecycle.subscribed, renewal: oauthLifecycle.RENEWAL, sign: oauthLifecycle.signed, words: oauthLifecycle.refusal, fresh: false },
+  { kind: "chatgpt", family: "openai", subscribed: openaiAccounts.subscribed, renewal: openaiAccounts.RENEWAL, sign: openaiAccounts.signed, words: openaiAccounts.refusal, fresh: true },
+  { kind: "grok", family: "xai", subscribed: xaiOauth.subscribed, renewal: xaiOauth.RENEWAL, sign: xaiOauth.signed, words: xaiOauth.refusal, fresh: true },
+  { kind: "kimi", family: "moonshot", subscribed: moonshotAccounts.subscribed, renewal: moonshotAccounts.RENEWAL, sign: moonshotAccounts.signed, fresh: true },
+  { kind: "huggingface", family: "huggingface", subscribed: huggingfaceAccounts.subscribed, renewal: huggingfaceAccounts.RENEWAL, sign: huggingfaceAccounts.signed, fresh: true },
+  { kind: "nous", family: "nous", subscribed: nousOauth.wins, renewal: nousOauth.RENEWAL, sign: nousOauth.signed, authRemedy: nousOauth.NOUS_SIGNIN_AUTH_REMEDY, fresh: true },
 ]
+
+const PAIRS: Map<string, string[]> = {
+  anthropic: [oauthLifecycle.ACCESS, oauthLifecycle.REFRESH],
+  openai: [openaiAccounts.ACCESS, openaiAccounts.REFRESH, openaiAccounts.DIRECT_ACCESS, openaiAccounts.DIRECT_REFRESH],
+  xai: [xaiOauth.ACCESS, xaiOauth.REFRESH],
+  moonshot: [moonshotAccounts.ACCESS, moonshotAccounts.REFRESH],
+  huggingface: [huggingfaceAccounts.ACCESS, huggingfaceAccounts.REFRESH],
+  nous: [nousOauth.ACCESS, nousOauth.REFRESH],
+  meta: [metaAccounts.MUSE_ACCESS, metaAccounts.MUSE_KEY],
+  gemini: [geminiAccounts.OAUTH_ACCESS, geminiAccounts.OAUTH_REFRESH, geminiAccounts.PLAN_ACCESS, geminiAccounts.PLAN_REFRESH, geminiAccounts.AI_PLAN_ACCESS, geminiAccounts.AI_PLAN_REFRESH]
+}
+
+door function unread(family: string): bool uses secrets, files, shell {
+  if (signInLedger.readSignInRecord(family) == null) {
+    return false
+  }
+  try {
+    for (const name of [family, ...(PAIRS.get(family) ?? [])]) {
+      secureStorage.get(name)
+    }
+    return false
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    return true
+  }
+}
 
 function way(kind: string): Way | null {
   return ROADS.find(each => each.kind == kind)
+}
+
+function wayOf(family: string): Way | null uses secrets, files, shell {
+  return ROADS.find(each => each.family == family && each.subscribed())
+}
+
+function elsewhere(target: route.Target): refreshTurn.Road | null uses secrets, files, shell, clock {
+  return match (target.family) {
+    "openai-compat" => compatCallModel.renewing(target),
+    "gemini" => geminiAccounts.renewing(null),
+    "meta" => metaAccounts.renewing(),
+    _ => null
+  }
 }

@@ -1,6 +1,8 @@
+const FORMER_RECORD = "{\"kind\":"
+
 type Asked = { turn: int, at: int, line: string }
 
-type Read = { turn: int, status: int, last: string, begun: string, start: int, end: int }
+type Read = { turn: int, status: int, last: string, begun: string | null, end: int }
 
 type Past = {
   history: dialog.Turn[],
@@ -15,6 +17,7 @@ type Past = {
   closes: string,
   asked: Asked[],
   fileHistorySnapshots: json.Value[],
+  fileHistoryUndo: json.Value,
   ledger: foldLedger.FoldLedger | null,
 }
 
@@ -42,17 +45,32 @@ function empty(): Past {
     closes: "",
     asked: [],
     fileHistorySnapshots: [],
+    fileHistoryUndo: null,
     ledger: null,
   }
 }
 
-function recordText(record: string): string | null uses files fails files.NotFound | files.Denied {
-  if (processState.isSessionPersistenceDisabled() || heldRecords.heldOf(record) != null) return heldRecords.textOf(record)
-  files.stat(record) catch (e: files.NotFound) {
-    files.stat(paths.dirname(gitRoot.style(), record))
-    return ""
+type Standing = "absent" | "job" | "notes"
+
+function standing(record: string): Standing uses files fails files.NotFound | files.Denied {
+  if (held(record)) {
+    heldRecords.textOf(record)
+    return "notes"
   }
-  return files.notes(record)
+  files.stat(record) catch (e: files.NotFound) {
+    files.stat(paths.dirname(filesPath.style(), record))
+    return "absent"
+  }
+  try {
+    files.notesFrom(record, recordLines.finished(record))
+  } catch (e: files.Denied) {
+    const facts = files.lstat(record)
+    if (e.code == "EXPOSED" || facts.kind != "file" || facts.links > 1 || files.part(record, 0, 1) == "{") {
+      fail e
+    }
+    return "job"
+  }
+  return "notes"
 }
 
 function refusal(record: string): string uses files, shell, clock {
@@ -60,11 +78,11 @@ function refusal(record: string): string uses files, shell, clock {
     return ""
   }
   try {
-    files.notesFrom(record, files.stat(record).size)
+    files.notesFrom(record, recordLines.finished(record))
   } catch (e: NotFound) {
     return ""
   } catch (e: Denied) {
-    return e.code == "EXPOSED" ? "other accounts can open its record" : deniedWhy(record)
+    return e.code == "EXPOSED" ? "another account owns its record" : deniedWhy(record)
   }
   return ""
 }
@@ -79,78 +97,81 @@ function deniedWhy(record: string): string uses files, clock {
   if (facts.links > 1 && !historyParts.droppedCutFoldName(record, clock.now())) {
     return "its record has a second name"
   }
-  try {
-    files.notes(record)
-  } catch (e: NotFound) {
-    return "its record cannot be read"
-  } catch (e: Denied) {
+  files.part(record, 0, 1) catch {
     return "its record cannot be read"
   }
   return ""
 }
 
-function opened(record: string): string | null uses files, shell, screen, clock, random {
-  let found: string | null = ""
-  let text = ""
+function former(record: string, end: int): bool uses files, clock {
   try {
-    found = recordText(record)
+    for (const line of recordLines.over(record, 0, end)) {
+      if (transcriptDecode.judged(line.text).fault == "") {
+        return false
+      }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+  return true
+}
+
+function opened(record: string): bool uses files, shell, screen, clock, random {
+  let found: Standing = "notes"
+  try {
+    found = standing(record)
   } catch (e: NotFound) {
     chat.say(`cannot open the record: the folder for ${record} does not exist`)
-    return null
+    return false
   } catch (e: Denied) {
     const settles = historyParts.cutFoldWait(record, clock.now())
     if (settles > 0) {
       clock.sleep(settles)
     }
     const mended = historyParts.droppedCutFoldName(record, clock.now())
-    const again = catch recordText(record)
+    const again = catch standing(record)
     if (!mended || !again.ok) {
       const why = refusal(record)
       chat.say(`cannot open the record ${record}: ${why == "" ? "permission denied" : why}`)
-      return null
+      return false
     }
     found = again.value
   }
-  if (found == null) {
+  if (found == "job") {
     const older = transcriptsWriter.aside(record, "older") catch (e) {
       chat.say("cannot open the record")
-      return null
+      return false
     }
     chat.say(`The record ${record} was kept as a job's record, by an older mercury or another program, and this build cannot read its turns. It is kept as ${older}, and this chat starts afresh. If that chat was in a turn, the turn was interrupted: its outcome is unknown and nothing was repeated.`)
-  } else {
-    text = found
   }
-  if (text == "") {
-    if (processState.isSessionPersistenceDisabled()) return ""
+  let lines = 0
+  if (found == "notes") {
+    lines = recordLines.finished(record) catch { 0 }
+  }
+  if (lines == 0) {
+    if (processState.isSessionPersistenceDisabled()) return true
     if (!transcriptsWriter.keep(record, "{\"kind\":\"chat\"}")) {
-      return null
+      return false
     }
-    const again = recordText(record) catch {
+    standing(record) catch {
       chat.say("cannot open the record")
-      return null
+      return false
     }
-    return again
+    return true
   }
-  const first = text.slice(0, max(0, text.indexOf("\n")))
-  if (first.startsWith("{\"kind\":")) {
-    return transcriptsWriter.migrated(record, text)
+  const first = recordLines.range(record, 0, FORMER_RECORD.length) catch { "" }
+  if (first == FORMER_RECORD && former(record, lines)) {
+    return transcriptsWriter.migrated(record)
   }
-  if (held(record)) {
-    return text
+  if (!held(record)) {
+    sealPart.unfolded(record)
   }
-  return sealPart.unfolded(record, text) ?? text
+  return true
 }
 
-function begun(fields: Map<string, json.Value>): string {
-  let note: Map<string, json.Value> = new Map()
-  note.set("kind", "begin")
-  for (const [k, v] of fields) {
-    note.set(k, v)
-  }
-  return json.stringify(entryCodec.value(note))
-}
+type Walk = { read: Read, line: string, today: bool, damaged: bool }
 
-type ReadCursor = { read: Read, line: string, today: bool }
+type ReadCursor = { walk: Walk, identity: string }
 
 cache(1) let cursors: Map<string, ReadCursor> = new Map()
 
@@ -166,111 +187,211 @@ function held(record: string): bool {
   return processState.isSessionPersistenceDisabled() || heldRecords.heldOf(record) != null
 }
 
-function upTo(record: string, end: int): string uses files fails files.NotFound | files.Denied {
-  return (recordText(record) ?? "").slice(0, end)
+function unwritten(record: string): bool uses files {
+  return processState.isSessionPersistenceDisabled() && heldRecords.heldOf(record) == null && !folders.exists(record)
 }
 
-type Opened = { read: Read, text: string }
+function unwalked(): Walk {
+  return { read: { turn: 0, status: 0, last: "", begun: null, end: 0 }, line: "", today: false, damaged: false }
+}
 
-function readWhole(record: string): Opened | null uses files, shell, screen, clock, random {
-  const text = opened(record)
-  if (text == null) {
+const OTHER = 0
+const START = 1
+const LOOSE_START = 2
+const END = 3
+const LOOSE_END = 4
+const ASKED = 5
+
+function passed(raw: string, told: transcriptDecode.Head, asking: bool): bool {
+  return told.kind != "" && raw.endsWith("\"}}") && !(told.kind == "session-meta" && (told.named == "turn-start" || told.named == "turn-end")) && !(asking && told.kind == "input")
+}
+
+function stepped(mut walk: Walk, raw: string) {
+  const value = json.parse(raw) catch {
+    walk.damaged = true
+    return
+  }
+  if (!transcriptDecode.validLine(raw, value)) {
+    walk.damaged = true
+    return
+  }
+  turned(walk, value)
+}
+
+function turned(mut walk: Walk, value: json.Value): int {
+  const rec = jsonvalue.fieldsOf(value) ?? new Map()
+  const payload = jsonvalue.fieldsOf(rec.get("payload")) ?? new Map()
+  const kind = entryCodec.str(payload.get("kind"))
+  const metaKind = entryCodec.str(payload.get("metaKind"))
+  const fields = jsonvalue.fieldsOf(payload.get("fields")) ?? new Map()
+  const own = jsonvalue.fieldsOf(fields.get("quicksilver"))
+  if (kind == "session-meta" && metaKind == "turn-start") {
+    if (own == null) {
+      walk.read.turn += 1
+      walk.read.begun = null
+      walk.line = ""
+      walk.today = true
+      return LOOSE_START
+    }
+    walk.read.turn = jsonvalue.intOf(own.get("turn")) ?? 0
+    walk.line = entryCodec.str(own.get("line"))
+    walk.read.begun = walk.line
+    walk.today = false
+    return START
+  }
+  if (kind == "session-meta" && metaKind == "turn-end") {
+    walk.read.begun = null
+    if (own == null) {
+      walk.read.status = entryCodec.str(fields.get("status")) == "completed" ? 0 : 1
+      walk.read.last = walk.line
+      return LOOSE_END
+    }
+    walk.read.turn = jsonvalue.intOf(own.get("turn")) ?? 0
+    walk.read.status = jsonvalue.intOf(own.get("status")) ?? 0
+    const lost = entryCodec.str(own.get("lost"))
+    walk.read.last = lost != "" ? lost : walk.line
+    return END
+  }
+  if (kind != "input") {
+    return OTHER
+  }
+  if (walk.today && walk.line == "") {
+    const said = transcriptsFold.promptText(entryCodec.recordToEntry(rec))
+    if (said != null) {
+      walk.line = said
+    }
+  }
+  return ASKED
+}
+
+function noted(record: string, mut walk: Walk) uses files, clock fails files.NotFound | files.Denied {
+  const seen = resumeSnapshot.turns(record)
+  const turns = seen.marks.turns
+  for (let i = 0; i + 2 < turns.length; i += 3) {
+    if (turns[i + 2] == ASKED && !(walk.today && walk.line == "")) {
+      continue
+    }
+    stepped(walk, recordLines.range(record, turns[i], turns[i + 1] - 1))
+  }
+  walk.damaged = walk.damaged || seen.marks.torn
+  walk.read.end = seen.end
+}
+
+function readWhole(record: string): Read | null uses files, shell, screen, clock, random {
+  if (!opened(record)) {
     return null
   }
-  return { read: parsed(record, text, { turn: 0, status: 0, last: "", begun: "", start: 0, end: 0 }, "", false), text }
+  let walk = unwalked()
+  noted(record, walk) catch (e: files.NotFound | files.Denied) {
+    return unwalked().read
+  }
+  return walked(record, walk, 0) catch (e: files.NotFound | files.Denied) {
+    return unwalked().read
+  }
+}
+
+const WHOLE_READ_BYTES = 1 << 20
+
+function joinedStatus(record: string): int | null uses files, shell, screen, clock, random {
+  const size = files.stat(record).size catch { 0 }
+  if (size <= WHOLE_READ_BYTES || held(record) || historyParts.historyHead(record).boundary != null || readTranscriptTailSync(record, 1) != "\n") {
+    return read(record)?.status
+  }
+  files.notesFrom(record, size) catch { return read(record)?.status }
+  const opening = files.part(record, 0, FORMER_RECORD.length) catch { return read(record)?.status }
+  if (opening == FORMER_RECORD) {
+    return read(record)?.status
+  }
+  let status = 0
+  scanTranscriptLinesBackward(record, line => {
+    const fields = line.includes("\"metaKind\":\"turn-end\"") ? wirecore.at(wirecore.at(wirecore.parse(line), "payload"), "fields") : null
+    const own = wirecore.at(fields, "quicksilver")
+    if (own != null) {
+      status = max(0, wirecore.number(own, "status"))
+    } else if (fields != null) {
+      status = wirecore.text(fields, "status") == "completed" ? 0 : 1
+    }
+    return fields != null
+  }, -1)
+  return status
 }
 
 function read(record: string): Read | null uses files, shell, screen, clock, random {
   const cursor = cursorOf(record)
-  if (cursor != null && !held(record)) {
-    const notes = files.notesFrom(record, cursor.read.end) catch {
+  if (cursor != null) {
+    const size = recordLines.size(record) catch {
       return null
     }
-    if (notes.from == cursor.read.end) {
-      return notes.text == "" ? cursor.read : parsed(record, notes.text, cursor.read, cursor.line, cursor.today)
-    }
-  }
-  if (cursor != null && held(record)) {
-    const text = recordText(record) catch {
+    const identity = resumeSnapshot.identityOf(record) catch {
       return null
     }
-    if (text != null && text.length >= cursor.read.end) {
-      return text.length == cursor.read.end ? cursor.read : parsed(record, text.slice(cursor.read.end), cursor.read, cursor.line, cursor.today)
+    const follows = recordLines.startsLine(record, cursor.walk.read.end) catch { false }
+    if (identity == cursor.identity && cursor.walk.read.end <= size && follows) {
+      return walked(record, cursor.walk, cursor.walk.read.end) catch (e: files.NotFound | files.Denied) {
+        return cursor.walk.read
+      }
     }
   }
-  return readWhole(record)?.read
+  return readWhole(record)
 }
 
-function parsed(record: string, text: string, from: Read, before: string, wasToday: bool): Read uses files, shell, screen, clock, random {
-  let read = from
-  let line = before
-  let today = wasToday
-  let at = from.end
-  let damaged = false
-  let nextPiece = at + transcriptBytes.PIECE_BYTES
-  for (const each of text.split("\n")) {
-    if (at >= nextPiece) {
-      clock.sleep(0)
-      nextPiece = at + transcriptBytes.PIECE_BYTES
-    }
-    const begins = at
-    at += each.length + 1
-    if (each != "") {
-      const value = json.parse(each) catch {
-        damaged = true
+function damageIn(record: string, start: int, end: int): transcriptDecode.Damage uses files, clock {
+  let found: transcriptDecode.Damage = { malformed: 0, invalid: 0, lines: 0, refused: false }
+  let foreign = false
+  try {
+    for (const each of recordLines.over(record, start, end)) {
+      const told = transcriptDecode.judged(each.text)
+      if (told.fault == "blank") {
         continue
       }
-      if (!transcriptDecode.validLine(each, value)) {
-        damaged = true
+      found.lines += 1
+      if (told.fault == "malformed") {
+        found.malformed += 1
         continue
       }
-      const rec = entryCodec.object(value) ?? new Map()
-      const payload = entryCodec.object(rec.get("payload")) ?? new Map()
-      const kind = entryCodec.str(payload.get("kind"))
-      const metaKind = entryCodec.str(payload.get("metaKind"))
-      const fields = entryCodec.object(payload.get("fields")) ?? new Map()
-      const own = entryCodec.object(fields.get("quicksilver"))
-      if (kind == "session-meta" && metaKind == "turn-start") {
-        if (own != null) {
-          read.begun = begun(own)
-          read.start = begins
-          read.turn = transcriptsFold.number(own.get("turn"))
-          line = entryCodec.str(own.get("line"))
-          today = false
-        } else {
-          read.turn += 1
-          read.begun = ""
-          line = ""
-          today = true
-        }
-      } else if (kind == "session-meta" && metaKind == "turn-end") {
-        if (own != null) {
-          read.turn = transcriptsFold.number(own.get("turn"))
-          read.status = transcriptsFold.number(own.get("status"))
-          const lost = entryCodec.str(own.get("lost"))
-          read.last = lost != "" ? lost : line
-        } else {
-          read.status = entryCodec.str(fields.get("status")) == "completed" ? 0 : 1
-          read.last = line
-        }
-        read.begun = ""
-      } else if (today && line == "" && kind == "input") {
-        const said = transcriptsFold.promptText(entryCodec.recordToEntry(rec))
-        if (said != null) {
-          line = said
-        }
-      }
+      foreign = foreign || told.fault == "foreign"
+      found.invalid += told.fault == "" ? 0 : 1
     }
+  } catch (e: files.NotFound | files.Denied) {
+    return found
   }
-  read.end = from.end + text.length
-  if (!damaged && text.endsWith("\n")) {
-    keepCursor(record, { read, line, today })
+  found.refused = start == 0 && foreign && found.malformed + found.invalid == found.lines
+  return found
+}
+
+function damageCounts(found: transcriptDecode.Damage): string {
+  return `transcript degraded on load: ${found.malformed} malformed, ${found.invalid} invalid of ${found.lines} line(s)`
+}
+
+function tellDamage(record: string, found: transcriptDecode.Damage) uses files, shell, screen, clock, random {
+  chat.say(found.refused ? `transcript refused on load: ${transcriptDecode.TRANSCRIPT_FORMAT_REFUSAL} \u{2014} ${record}${itemGap.GAP}this session resumed WITHOUT its prior records (nothing was repaired)` : `${damageCounts(found)} \u{2014} ${record}${itemGap.GAP}the valid records loaded; nothing was repaired`)
+}
+
+function walked(record: string, given: Walk, from: int): Read uses files, shell, screen, clock, random fails files.NotFound | files.Denied {
+  let walk = given
+  let end = given.read.end
+  const identity = resumeSnapshot.identityOf(record) catch { "" }
+  const size = recordLines.size(record) catch { end }
+  for (const each of recordLines.over(record, given.read.end, size)) {
+    end = each.end
+    const raw = each.text
+    if (raw == "" || passed(raw, transcriptDecode.head(raw), walk.today && walk.line == "")) {
+      continue
+    }
+    stepped(walk, raw)
   }
-  if (damaged && firstTelling(record)) {
-    const decoded = transcriptDecode.decodeTranscriptBuffer(text)
-    chat.say(decoded.refusal != "" ? `transcript refused on load: ${decoded.refusal} \u{2014} ${record}${itemGap.GAP}this session resumed WITHOUT its prior records (nothing was repaired)` : `transcript degraded on load: ${decoded.malformed.length} malformed, ${decoded.invalid.length} invalid of ${decoded.totalLines} line(s) \u{2014} ${record}${itemGap.GAP}the valid records loaded; nothing was repaired`)
+  walk.read.end = end
+  if (!walk.damaged && end > from && identity != "") {
+    keepCursor(record, { walk, identity })
   }
-  return read
+  if (walk.damaged && firstTelling(record)) {
+    tellDamage(record, damageIn(record, from, end))
+  }
+  const later = resumeSnapshot.damageOf(record)
+  if (later != null && later.malformed > 0 && firstTelling(record)) {
+    tellDamage(record, later)
+  }
+  return walk.read
 }
 
 function history(record: string): dialog.Turn[] uses files, clock {
@@ -278,17 +399,25 @@ function history(record: string): dialog.Turn[] uses files, clock {
 }
 
 function readPast(record: string): Past uses files, clock fails files.NotFound | files.Denied {
-  const view = resumeSnapshot.read(record, false)
-  if (view != null) return view.result
-  const empty = empty()
-  const text = recordText(record)
-  if (text == null) {
-    return empty
+  return recorded(record) ? resumeSnapshot.read(record).result : empty()
+}
+
+function recorded(record: string): bool uses files fails files.NotFound | files.Denied {
+  if (!held(record)) {
+    files.stat(record) catch (e: files.NotFound) {
+      files.stat(paths.dirname(filesPath.style(), record))
+      return false
+    }
   }
-  const found = transcriptsFold.recall(text) catch (e) {
-    return empty
-  }
-  return found
+  return true
+}
+
+function outlined(record: string): resumeSnapshot.View uses files, clock fails files.NotFound | files.Denied {
+  return recorded(record) ? resumeSnapshot.outline(record) : resumeSnapshot.blank(0)
+}
+
+function returning(record: string): resumeSnapshot.View uses files, clock fails files.NotFound | files.Denied {
+  return recorded(record) ? resumeSnapshot.returning(record) : resumeSnapshot.blank(0)
 }
 
 function past(record: string): Past uses files, clock {
@@ -306,13 +435,10 @@ function readTranscriptTailSync(path: string, bytes: int): string uses files {
   return tail
 }
 
-function scanTranscriptLinesBackward(path: string, visit: (line: string) => bool, maxBytes: int) uses files, clock {
-  const size = files.stat(path).size catch {
-    return
-  }
-  if (size == 0) {
-    return
-  }
+function scanTranscriptLinesBackward(path: string, visit: (line: string) => bool, maxBytes: int): files.Stat | null uses files, clock {
+  const live = files.stat(path) catch { return null }
+  if (live.size == 0) return null
+  let failed = false
   let remaining = maxBytes
   const each = (bytes: string): bool => {
     const line = bytes.endsWith("\n") ? bytes.slice(0, bytes.length - 1) : bytes
@@ -324,6 +450,7 @@ function scanTranscriptLinesBackward(path: string, visit: (line: string) => bool
     }
     const span = remaining > 0 ? min(end - start, remaining) : end - start
     const stopped = transcriptBytes.transcriptLinesInReverse(partPath, start, end, remaining, each) catch {
+      failed = true
       return true
     }
     if (stopped) {
@@ -334,13 +461,13 @@ function scanTranscriptLinesBackward(path: string, visit: (line: string) => bool
     }
     return remaining == 0
   }
+  if (walk(path, 0, live.size)) {
+    return failed ? null : live
+  }
   const head = historyParts.historyHead(path)
-  if (walk(path, 0, size)) {
-    return
-  }
+  if (head.before == 0) return live
   for (const part of historyParts.sealedExtents(head).reverse()) {
-    if (walk(part.path, part.start, part.end)) {
-      return
-    }
+    if (walk(part.path, part.start, part.end)) break
   }
+  return null
 }

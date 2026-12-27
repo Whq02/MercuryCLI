@@ -1,9 +1,3 @@
 function concourseEnabled(): bool uses files, shell {
   return globalConfig.getGlobalConfig().concourseEnabled != false
 }
-
-function setConcourseEnabled(on: bool) uses files, shell, clock {
-  if (concourseEnabled() != on) {
-    globalConfig.saveGlobalConfig("concourseEnabled", { kind: "bool", bool: on })
-  }
-}

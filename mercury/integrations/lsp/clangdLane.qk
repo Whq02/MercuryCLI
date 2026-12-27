@@ -100,7 +100,7 @@ function builtinClangdServer(cwd: string): builtinServers.Named[] uses files, sh
   if (!probe.available) {
     return []
   }
-  let config = lspTypes.blank(probe.clangdPath, ["--clang-tidy", "--header-insertion=never", "--log=error"], cppExtensionToLanguage(), "mercury-builtin")
+  let config = lspTypes.blank(probe.clangdPath, ["--clang-tidy", "--header-insertion=never", "--log=error"], cppExtensionToLanguage(), "mercury-path")
   config.workspaceFolder = cwd
   config.startupTimeout = 30000
   config.maxRestarts = 2

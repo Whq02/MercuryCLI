@@ -35,15 +35,9 @@ function keptTreesFile(): string | null uses files, shell {
   return home == null ? null : paths.join(filesPath.style(), home, "cache/build-trees")
 }
 
-function keepTrees(path: string, rows: string[]) uses files, shell {
-  const fresh = `${path}.new.${shell.self()}`
-  try {
-    files.mkdir(paths.dirname(filesPath.style(), path)) catch {}
-    files.write(fresh, `${rows.join("\n")}\n`)
-    files.rename(fresh, path)
-  } catch (e: files.NotFound | files.Denied) {
-    files.remove(fresh) catch {}
-  }
+function keepTrees(path: string, rows: string[]) uses files {
+  files.mkdir(paths.dirname(filesPath.style(), path)) catch {}
+  files.bufferedWrite(path, `${rows.join("\n")}\n`) catch {}
 }
 
 function buildTreeOf(binary: string): string | null uses files, shell {
@@ -63,7 +57,7 @@ function buildTreeOf(binary: string): string | null uses files, shell {
   }
   const path = keptTreesFile()
   const mine = `${stamp} `
-  const kept = path == null ? [] : (filesFile.readFileSafe(path) ?? "").split("\n").filter(row => row != "")
+  const kept = path == null ? [] : (quietly.read(path) ?? "").split("\n").filter(row => row != "")
   let tree = (kept.find(row => row.startsWith(mine)) ?? "").slice(mine.length)
   if (!regex.test(TREE, tree)) {
     const digest = files.digest(binary) catch {

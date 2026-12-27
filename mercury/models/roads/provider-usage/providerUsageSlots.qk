@@ -1,0 +1,167 @@
+type SlotRead = { windows: providerUsage.UsageWindowView[], tier?: string, credits?: providerUsage.UsageCreditsView }
+
+type SlotReading = { slot: string, identity: string, when: int, read: SlotRead }
+
+const READERS = ["github-copilot", "kiro", "cursor"]
+const FRESH_MS = 300000
+
+cache(16) let readings: Map<string, SlotReading> = new Map()
+
+door function reading(slot: string, identity: string): SlotReading | null {
+  const held = readings.get(slot)
+  return held != null && held.identity == identity ? held : null
+}
+
+door function remember(next: SlotReading) {
+  readings.set(next.slot, next)
+}
+
+function readable(model: string): signInList.SignIn | null uses files, shell, secrets {
+  const target = compatAccounts.compatModelEndpoint(model) catch {
+    return null
+  }
+  const signIn = target == null ? null : signInList.signInOf(target.endpoint.name)
+  return signIn != null && READERS.includes(signIn.id) ? signIn : null
+}
+
+function identityOf(login: slotSignIn.Login): string {
+  return login.who ?? credentialIdentity.credentialFingerprint(login.refreshToken ?? login.accessToken)
+}
+
+function window(key: string, label: string, usedPct: float, resetsAtMs: int | null, observedAtMs: int, source: usageFreshness.UsageFeed): providerUsage.UsageWindowView {
+  return { key, label, state: "live", usedPct: Math.min(100.0, Math.max(0.0, usedPct)), resetsAtMs, observedAtMs, source, freshForMs: FRESH_MS }
+}
+
+function amount(value: json.Value, key: string): float | null {
+  const held = wirecore.at(value, key)
+  if (held == null) {
+    return null
+  }
+  return held.kind == "int" ? 0.0 + held.int : held.kind == "decimal" ? parseNumber(held.literal) : held.kind == "string" ? parseNumber(held.string.trim()) : null
+}
+
+function instant(value: json.Value, key: string): int | null {
+  const seconds = amount(value, key)
+  if (seconds != null && seconds > 0.0) {
+    return Math.floor(seconds < 100000000000.0 ? seconds * 1000.0 : seconds)
+  }
+  return moment(wirecore.text(value, key))
+}
+
+function moment(text: string): int | null {
+  const whole = text.trim()
+  if (whole == "") {
+    return null
+  }
+  return dates.parse(whole.length == 10 ? `${whole}T00:00:00Z` : whole) catch {
+    return null
+  }
+}
+
+function place(window: providerUsage.UsageWindowView): int {
+  return window.key == "5h" ? 0 : window.key == "7d" ? 1 : 2
+}
+
+function merged(before: SlotRead | null, next: SlotRead, now: int): SlotRead {
+  const kept = (before?.windows ?? []).filter(old => (old.resetsAtMs ?? now + 1) > now && !next.windows.some(each => each.key == old.key))
+  const windows = [...next.windows, ...kept].sorted((a, b) => place(a) - place(b))
+  return { windows, tier: next.tier ?? before?.tier, credits: next.credits ?? before?.credits }
+}
+
+function took(slot: string, identity: string, read: SlotRead, now: int) {
+  remember({ slot, identity, when: now, read: merged(reading(slot, identity)?.read, read, now) })
+}
+
+function asked(signIn: signInList.SignIn, login: slotSignIn.Login, now: int): SlotRead | null uses files, shell, network, clock, random, secrets {
+  const run: slotSignIn.Run = { id: signIn.id, label: signIn.label, card: false, fields: login.fields ?? new Map() }
+  try {
+    switch (signIn.id) {
+      case "github-copilot":
+        return githubCopilotUsage.read(run, login, now)
+      case "kiro":
+        return kiroUsage.read(run, login, now)
+      case "cursor":
+        return cursorUsage.read(run, login, now)
+    }
+  } catch (e: slotSignIn.Failed) {
+    return null
+  } catch (e: slotSignIn.Stopped) {
+    return null
+  }
+  return null
+}
+
+function refresh(model: string, force: bool): bool uses files, shell, network, clock, random, secrets, screen {
+  const signIn = readable(model)
+  const login = signIn == null ? null : slotRefresh.freshSignIn(signIn).login
+  if (signIn == null || login == null) {
+    return false
+  }
+  const now = clock.now()
+  const identity = identityOf(login)
+  const held = reading(signIn.id, identity)
+  if (!force && held != null && now - held.when < usageFreshness.USAGE_POLL_TTL_MS) {
+    return true
+  }
+  const read = asked(signIn, login, now)
+  if (read == null) {
+    return false
+  }
+  took(signIn.id, identity, read, now)
+  return true
+}
+
+function heard(slot: string, headers: Map<string, string>, now: int) uses files, shell, clock, secrets {
+  const windows = slot == "github-copilot" ? githubCopilotUsage.windowsIn(headers, now) : []
+  const signIn = windows.length == 0 ? null : signInList.signInOf(slot)
+  const login = signIn == null ? null : slotRefresh.heldSignIn(signIn).login
+  if (login == null) {
+    return
+  }
+  took(slot, identityOf(login), { windows }, now)
+}
+
+function signedIn(model: string): bool uses files, shell, clock, secrets {
+  const signIn = readable(model)
+  const standing = signIn == null ? null : slotStore.standingSignIn(signIn)
+  return standing != null && standing.state == "signed-in" && standing.source == "stored"
+}
+
+function view(model: string): providerUsage.ActiveSourceUsage | null uses files, shell, clock, secrets {
+  const signIn = readable(model)
+  const login = signIn == null ? null : slotRefresh.heldSignIn(signIn).login
+  if (signIn == null || login == null) {
+    return null
+  }
+  const read = reading(signIn.id, identityOf(login))?.read
+  const windows = read?.windows ?? []
+  return {
+    provider: "openai-compat",
+    sourceKind: "subscription-oauth",
+    label: `${signIn.label} usage`,
+    identity: login.who ?? signIn.label,
+    shape: windows.length > 0 ? "subscription-windows" : "api-spend",
+    windows,
+    pools: [],
+    credits: read?.credits,
+    spend: providerUsage.noSpend(),
+    tier: read?.tier
+  }
+}
+
+door function observed(): SlotReading[] {
+  return [...readings.values()].filter(each => each.read.windows.some(row => row.source == "headers"))
+}
+
+function adopt(told: SlotReading[]): bool {
+  let moved = false
+  for (const each of told) {
+    const held = reading(each.slot, each.identity)
+    if (held != null && held.when >= each.when) {
+      continue
+    }
+    took(each.slot, each.identity, each.read, each.when)
+    moved = true
+  }
+  return moved
+}

@@ -1,16 +1,17 @@
 const MIN_HEAD_ROUNDS = 2
-const LANDING_ROOM_FLOOR_TOKENS = 20000
 const LANDING_ROOM_MAX_SHARE = 2
+const EARLIER_RESULTS_SHARE = 3
+const SHORT_RESULT_BYTES = 1000
 const INCOMPLETE_ROUND = "The recent round is incomplete; the original context is kept."
 const NO_ROOM_FOR_ROUND = "The latest complete round does not fit with the fold obligations; the original context is kept."
 
 type Ask = { at: int, parts: dialog.Part[] }
 
-type TailOpts = { tokenBudget: int, density?: float, maxRounds?: int, fits?: (keep: dialog.Turn[]) => bool, ask?: Ask }
+type TailOpts = { tokenBudget: int, density?: float, maxRounds?: int, fits?: (keep: dialog.Turn[]) => bool, asks?: Ask[] }
 
 type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int, reason: string }
 
-type FoldableResult = { id: string, name: string, file: string, bytes: int, unread: bool }
+type FoldableResult = { id: string, name: string, file: string, bytes: int, unread: bool, newest: bool, part: dialog.Part }
 
 function isMercuryFoldKeepTailEnabled(): bool uses shell {
   const flag = flagRegistry.flagEnv("MERCURY_COMPACT_KEEP_TAIL")
@@ -27,7 +28,7 @@ function withoutThinking(turn: dialog.Turn): dialog.Turn {
 
 function carried(turn: dialog.Turn): dialog.Turn {
   const kept = withoutThinking(turn)
-  return { role: kept.role, parts: kept.parts, at: kept.at, row: kept.row }
+  return { ...kept, id: null, contextGauge: null, usage: null, keptUsage: null, keptAfter: null, thinkingPrefix: null }
 }
 
 function scaleOf(density: float): float {
@@ -39,11 +40,14 @@ function verbatimTailTokens(turns: dialog.Turn[], density: float = 1.0): int {
   return Math.ceil(raw * scaleOf(density))
 }
 
-function askTokens(ask: Ask | null, from: int, density: float = 1.0): int {
-  if (ask == null || ask.at >= from) {
-    return 0
+function askTokens(asks: Ask[], from: int, density: float = 1.0): int {
+  let parts: dialog.Part[] = []
+  for (const ask of asks) {
+    if (ask.at < from) {
+      parts = parts.concat(ask.parts)
+    }
   }
-  return verbatimTailTokens([{ role: "user", parts: ask.parts }], density)
+  return parts.length == 0 ? 0 : verbatimTailTokens([{ role: "user", parts }], density)
 }
 
 function closedTail(turns: dialog.Turn[]): bool {
@@ -97,10 +101,10 @@ function workingRoundsTokens(history: dialog.Turn[], density: float = 1.0): int 
 
 function foldedResultPlaceholder(result: FoldableResult): string {
   const where = result.file == "" ? result.name : `${result.name} ${result.file}`
-  return result.unread ? prompts.unreadResult(overflowSignal.fmt(result.bytes), where) : prompts.foldedResult(overflowSignal.fmt(result.bytes), where)
+  return result.unread ? prompts.unreadResult(numerals.grouped(result.bytes), where) : prompts.foldedResult(numerals.grouped(result.bytes), where)
 }
 
-function foldableResults(keep: dialog.Turn[]): FoldableResult[] {
+function resultsIn(keep: dialog.Turn[]): FoldableResult[] {
   let calls: Map<string, dialog.Part> = new Map()
   for (const turn of keep) {
     if (turn.role == "assistant") {
@@ -112,8 +116,10 @@ function foldableResults(keep: dialog.Turn[]): FoldableResult[] {
     }
   }
   let lastReply = -1
+  let replyBefore = -1
   for (let at = 0; at < keep.length; at += 1) {
     if (keep[at].role == "assistant") {
+      replyBefore = lastReply
       lastReply = at
     }
   }
@@ -131,10 +137,28 @@ function foldableResults(keep: dialog.Turn[]): FoldableResult[] {
       if (call == null || call.kind != "call") {
         continue
       }
-      out.push({ id: part.id, name: call.name, file: wirecore.text(wirecore.parse(call.text), "file_path"), bytes: part.text.length, unread: at > lastReply })
+      out.push({ id: part.id, name: call.name, file: wirecore.text(wirecore.parse(call.text), "file_path"), bytes: part.text.length, unread: at > lastReply, newest: at > replyBefore, part })
     }
   }
-  return out.sort((a, b) => a.unread == b.unread ? b.bytes - a.bytes : a.unread ? 1 : -1)
+  return out
+}
+
+function foldableResults(keep: dialog.Turn[]): FoldableResult[] {
+  return resultsIn(keep).sort((a, b) => a.unread == b.unread ? b.bytes - a.bytes : a.unread ? 1 : -1)
+}
+
+function earlierResults(keep: dialog.Turn[], tokenBudget: int, density: float): FoldableResult[] {
+  let room = tokenBudget / EARLIER_RESULTS_SHARE
+  let out: FoldableResult[] = []
+  for (const result of resultsIn(keep).reverse()) {
+    const tokens = verbatimTailTokens([{ role: "user", parts: [result.part] }], density)
+    if (result.newest || result.bytes < SHORT_RESULT_BYTES || tokens <= room) {
+      room -= tokens
+    } else {
+      out.push(result)
+    }
+  }
+  return out
 }
 
 function withFoldedResults(keep: dialog.Turn[], replacements: Map<string, string>): dialog.Turn[] {
@@ -150,7 +174,7 @@ function withFoldedResults(keep: dialog.Turn[], replacements: Map<string, string
     let parts: dialog.Part[] = []
     for (const part of turn.parts) {
       const text = part.kind == "result" ? replacements.get(part.id) : null
-      parts.push(part.kind == "result" && text != null ? { kind: "result", id: part.id, text, failed: part.failed, row: part.row } : part)
+      parts.push(part.kind == "result" && text != null ? { ...part, text, modelText: null, images: null, references: null, hooks: null, toolUseResult: null, blocks: null, statesError: null, shellRan: null, effect: null } : part)
     }
     out.push({ ...turn, parts })
   }
@@ -172,7 +196,7 @@ function computeVerbatimRecentTail(history: dialog.Turn[], opts: TailOpts): Tail
   if (available <= 0) {
     return null
   }
-  const ask = opts.ask
+  const asks = opts.asks ?? []
   const density = opts.density ?? 1.0
   let counts = [1]
   let tokens = verbatimTailTokens(history.slice(groups[groups.length - 1]), density)
@@ -182,7 +206,7 @@ function computeVerbatimRecentTail(history: dialog.Turn[], opts: TailOpts): Tail
       break
     }
     const from = groups[groups.length - n]
-    if (tokens + askTokens(ask, from, density) <= budget) {
+    if (tokens + askTokens(asks, from, density) <= budget) {
       counts.push(n)
     }
   }
@@ -197,7 +221,7 @@ function computeVerbatimRecentTail(history: dialog.Turn[], opts: TailOpts): Tail
     if (opts.fits?.(keep) == false) {
       continue
     }
-    const estimatedTokens = verbatimTailTokens(keep, density) + askTokens(ask, from, density)
+    const estimatedTokens = verbatimTailTokens(keep, density) + askTokens(asks, from, density)
     const reason = n < within ? "request-budget" : estimatedTokens > budget ? "over-budget" : within < available ? "tail-budget" : "available-rounds"
     return { keep: history.length - from, roundsKept: n, tokenBudget: budget, estimatedTokens, reason }
   }

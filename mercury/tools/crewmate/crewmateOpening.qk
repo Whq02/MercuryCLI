@@ -1,0 +1,7 @@
+const ABOUT_MODELS = regex.compile("(^|[^\\w.-])(models?|llms?|ai|providers?|claude|gpt|gemini|openai|anthropic|prompts?)([^\\w]|$)", "i")
+
+function contextFor(context: string[][], brief: string): string[][] {
+  const told = workGuards.openingFor(context, brief)
+  const colon = prompts.MODEL_CURRENCY_NOTE.indexOf(": ")
+  return brief == "" || regex.test(ABOUT_MODELS, brief) ? [...told, [prompts.MODEL_CURRENCY_NOTE.slice(0, colon), prompts.MODEL_CURRENCY_NOTE.slice(colon + 2)]] : told
+}

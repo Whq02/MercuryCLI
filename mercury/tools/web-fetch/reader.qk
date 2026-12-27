@@ -27,7 +27,7 @@ function readHostedPage(url: webUrl.Url): ReaderResult uses shell, network, cloc
   }
   let response: network.Response = { status: 0, headers: new Map(), body: "" }
   try {
-    response = network.request({ method: "GET", url: `https://r.jina.ai/${page}`, headers: { Accept: "application/json", "X-Engine": "browser", "X-Robots-Txt": "Mercury", "User-Agent": webUserAgent.webUserAgent() }, timeoutMs: 60000 })
+    response = network.request({ method: "GET", url: `https://r.jina.ai/${page}`, headers: { Accept: "application/json", "X-Engine": "browser", "X-Robots-Txt": "Mercury", "User-Agent": webUserAgent.webUserAgent() }, wholeMs: 60000, mostBytes: fetchTransport.PAGE_MAX_BYTES })
   } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
     return { content: "", read: false, notice: webFetchResultWords.READER_COULD_NOT_RETURN }
   }
@@ -51,26 +51,22 @@ function readHostedPage(url: webUrl.Url): ReaderResult uses shell, network, cloc
   } catch (e: json.BadJson | json.Mismatch) {
     return { content: "", read: false, notice: webFetchResultWords.READER_COULD_NOT_RETURN }
   }
-  const code = field(body, "code")
+  const code = wirecore.at(body, "code")
   if (code != null && code.kind == "int" && code.int == 402) {
     return { content: "", read: false, notice: webFetchResultWords.PAYWALL_MESSAGE }
   }
   if (code != null && !(code.kind == "int" && code.int == 200)) {
     return { content: "", read: false, notice: webFetchResultWords.READER_COULD_NOT_SERVE }
   }
-  const data = field(body, "data")
-  const served = field(data, "url")
+  const data = wirecore.at(body, "data")
+  const served = wirecore.at(data, "url")
   if (served == null || served.kind != "string" || !fetchTransport.permittedFetchRedirect(page, served.string)) {
     return { content: "", read: false, notice: webFetchResultWords.READER_UNCONFIRMED }
   }
-  const content = field(data, "content")
+  const content = wirecore.at(data, "content")
   if (content == null || content.kind != "string" || jsSpace.trim(content.string) == "") {
     return { content: "", read: false, notice: webFetchResultWords.READER_NO_TEXT }
   }
   fetchPacing.answered(READER_KEY)
   return { content: content.string, read: true, notice: webFetchResultWords.READER_READ }
-}
-
-function field(value: json.Value, name: string): json.Value {
-  return value != null && value.kind == "map" ? value.map.get(name) : null
 }

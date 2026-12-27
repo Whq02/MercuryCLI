@@ -13,41 +13,47 @@ const NAMED = regex.compile("[\\p{L}\\p{N}]", "u")
 const TRAIL_STOP = regex.compile("^[;|&<>)}\\],]", "")
 const CLOSING_TRAIL = regex.compile("^[)}\\],]", "")
 const DOTTED = regex.compile("[.:[\\]]", "")
-const WEBDAV_HINT = regex.compile("@|DavWWWRoot", "i")
 const SSL_MARKER = regex.compile("([^\\s/;|<>()]{0,255})(?:@SSL@\\d+|@\\d+@SSL)", "i")
 const DAV_ROOT = regex.compile("DavWWWRoot", "i")
+const SHARE_NAME = regex.compile("^\\/+([^/]+)((?:\\/.*)?)$", "s")
+const SHARE_WORD = regex.compile("^\\/+([^\\s/;|&<>()]+)((?:\\/[^\\s;|&<>()]*)?)", "")
+const UPWARD = regex.compile("(?:^|\\/)\\.\\.(?:\\/|$)", "")
+const NAME_BEFORE = regex.compile("[\\p{L}\\p{N}._~*?%\\$\\{}\\/-]+$", "u")
+const OPTION_OR_EXPANSION = regex.compile("^[-/][\\w-]*$|[%\\$}]", "")
+const DRIVE_BEFORE = regex.compile("(?:^|[^\\p{L}\\p{N}])[A-Za-z]:$", "u")
 
-type UncPathRisk = { risky: bool, host: string, form: string, line?: string }
+type UncPathRisk = { risky: bool, host: string, share: string, row: int }
+
+type Share = { host: string, share: string }
 
 type QuotedScript = { start: int, end: int }
 
 type UncOptions = { command: bool, powershell: bool, quotedScripts: QuotedScript[] }
 
-type Marked = { text: string, escapes: bool[] }
+type Marked = { text: string, marks: int[] }
+
+const ESCAPES = 1
+const AFTER_A_QUOTE = 2
 
 const PLAIN: UncOptions = { command: false, powershell: false, quotedScripts: [] }
 
-function at(text: string, index: int): string {
-  return index >= 0 && index < text.length ? text[index] : ""
-}
-
-function escapesOf(input: string, scripts: QuotedScript[]): bool[] {
-  let escapes: bool[] = []
+function marksOf(input: string, scripts: QuotedScript[]): int[] {
+  let marks: int[] = []
   for (let i = 0; i < input.length; i += 1) {
-    escapes.push(false)
+    marks.push(i > 0 && "`'\"".includes(input[i - 1]) ? AFTER_A_QUOTE : 0)
   }
   for (const script of scripts) {
     for (let i = script.start; i < script.end - 1; i += 1) {
-      if (at(input, i) != "\\" || at(input, i - 1) == "\\" || at(input, i + 1) == "\\") {
+      if (input.charAt(i) != "\\" || input.charAt(i - 1) == "\\" || input.charAt(i + 1) == "\\") {
         continue
       }
-      escapes[i] = true
-      if (at(input, i + 1) == "/") {
-        escapes[i + 1] = true
+      marks[i] = ESCAPES
+      if (input.charAt(i + 1) == "/") {
+        marks[i + 1] = ESCAPES
       }
     }
   }
-  return escapes
+  return marks
 }
 
 function replaced(kind: string, text: string, found: regex.Match): string {
@@ -58,24 +64,24 @@ function replaced(kind: string, text: string, found: regex.Match): string {
   if (kind == "unquote") {
     return ""
   }
-  const token = groupOf(text, found, 2)
+  const token = strings.captured(text, found, 2)
   const prefix = matchedText(FILE_SCHEME_SLASHES, token) ?? ""
-  return groupOf(text, found, 1) + prefix + collapsedSlashes(token.slice(prefix.length))
+  return strings.captured(text, found, 1) + prefix + collapsedSlashes(token.slice(prefix.length))
 }
 
 function rewritten(from: Marked, pattern: regex.Regex, kind: string): Marked {
-  let escapes: bool[] = []
+  let marks: int[] = []
   let text = ""
   let last = 0
   for (const found of regex.all(pattern, from.text)) {
     text += from.text.slice(last, found.start)
-    escapes = escapes.concat(from.escapes.slice(last, found.start))
+    marks = marks.concat(from.marks.slice(last, found.start))
     const whole = from.text.slice(found.start, found.end)
     const written = replaced(kind, from.text, found)
     let cursor = 0
     for (let i = 0; i < written.length; i += 1) {
       const place = whole.indexOf(written[i], cursor)
-      escapes.push(place != -1 && from.escapes[found.start + place])
+      marks.push(place == -1 ? 0 : from.marks[found.start + place])
       if (place != -1) {
         cursor = place + 1
       }
@@ -83,21 +89,21 @@ function rewritten(from: Marked, pattern: regex.Regex, kind: string): Marked {
     text += written
     last = found.end
   }
-  return { text: text + from.text.slice(last), escapes: escapes.concat(from.escapes.slice(last)) }
-}
-
-function groupOf(text: string, found: regex.Match, n: int): string {
-  return found.groups[2 * n] < 0 ? "" : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
+  return { text: text + from.text.slice(last), marks: marks.concat(from.marks.slice(last)) }
 }
 
 function hexDigit(c: string): int {
   return "0123456789abcdef".indexOf(c.toLowerCase())
 }
 
-function lineAt(input: string, text: string, index: int): string {
-  const row = text.slice(0, index).split("\n").length - 1
-  const lines = input.split("\n")
-  return (row < lines.length ? lines[row] : input).trim()
+function rowAt(text: string, index: int): int {
+  return text.slice(0, index).split("\n").length - 1
+}
+
+function beginsAPath(text: string, index: int): bool {
+  const ahead = text.slice(0, index)
+  const name = matchedText(NAME_BEFORE, ahead)
+  return name == null ? !regex.test(DRIVE_BEFORE, ahead) : regex.test(OPTION_OR_EXPANSION, name)
 }
 
 function matchedText(re: regex.Regex, text: string): string | null {
@@ -115,31 +121,52 @@ function collapsedSlashes(body: string): string {
   return out + body.slice(last)
 }
 
-function uncPathRisk(input: string, opts: UncOptions): UncPathRisk uses files {
+function uncPathRisk(input: string, opts: UncOptions): UncPathRisk uses files, shell {
+  const risks = risksIn(input, opts)
+  return risks.length == 0 ? { risky: false, host: "", share: "", row: 0 } : risks[0]
+}
+
+function risksIn(input: string, opts: UncOptions): UncPathRisk[] uses files, shell {
+  const named = sharesIn(input, opts)
+  const own = named.length == 0 ? null : ownShare()
+  return own == null ? named : named.filter(risk => risk.host.toLowerCase() != own.host || risk.share.toLowerCase() != own.share)
+}
+
+function ownShare(): Share | null uses files, shell {
+  const names = windowsPaths.stripExtendedLengthPrefix(filesCwd.getOriginalCwd()).split("/").join("\\").toLowerCase().split("\\")
+  return names.length > 3 && names[0] == "" && names[1] == "" && names[3] != "" ? { host: names[2], share: names[3] } : null
+}
+
+function shareAfter(rest: string, command: bool): string {
+  const found = regex.find(command ? SHARE_WORD : SHARE_NAME, rest, 0)
+  return found == null || regex.test(UPWARD, strings.captured(rest, found, 2)) ? "" : strings.captured(rest, found, 1)
+}
+
+function sharesIn(input: string, opts: UncOptions): UncPathRisk[] uses files {
+  let risks: UncPathRisk[] = []
   if (files.system() != "windows") {
-    return { risky: false, host: "", form: "" }
+    return risks
   }
-  const decoded = rewritten({ text: input, escapes: escapesOf(input, opts.quotedScripts) }, PERCENT_CODE, "decode")
+  const decoded = rewritten({ text: input, marks: marksOf(input, opts.quotedScripts) }, PERCENT_CODE, "decode")
   const marked = rewritten(rewritten(decoded, QUOTE_MARK, "unquote"), DRIVE_TOKEN, "drive")
   const spelling = marked.text
   const text = spelling.split("\\").join("/")
   const keepsHostSpelling = opts.command || opts.powershell
-  const extended = regex.find(NAMESPACE, text, 0)
-  if (extended != null) {
-    const raw = groupOf(text, extended, 1)
+  for (const extended of regex.all(NAMESPACE, text)) {
+    const raw = strings.captured(text, extended, 1)
     const spelled = keepsHostSpelling ? (matchedText(HOST_SPELLING, raw) ?? "") : ""
-    return { risky: true, host: spelled == "" ? raw : spelled, form: "namespace-unc", line: lineAt(input, text, extended.start) }
+    risks.push({ risky: true, host: spelled == "" ? raw : spelled, share: shareAfter(text.slice(extended.end), keepsHostSpelling), row: rowAt(text, extended.start) })
   }
   for (const found of regex.all(SHARE_PATH, text)) {
     const whole = text.slice(found.start, found.end)
-    const rawHost = groupOf(text, found, 1)
+    const rawHost = strings.captured(text, found, 1)
     if (rawHost == "?" || rawHost == "." || rawHost == "??") {
       continue
     }
     if (regex.test(FILE_SCHEME, whole) && regex.test(DRIVE_HOST, rawHost)) {
       continue
     }
-    if (text.slice(0, found.start).endsWith(":") && at(spelling, found.start) == "/" && at(spelling, found.start + 1) == "/") {
+    if (text.slice(0, found.start).endsWith(":") && spelling.charAt(found.start) == "/" && spelling.charAt(found.start + 1) == "/") {
       continue
     }
     let host = rawHost
@@ -156,26 +183,30 @@ function uncPathRisk(input: string, opts: UncOptions): UncPathRisk uses files {
       host = named
     }
     const scheme = matchedText(SCHEME_HEAD, whole)
+    if (scheme == null && marked.marks[found.start] != AFTER_A_QUOTE && !beginsAPath(text, found.start)) {
+      continue
+    }
     const run = found.start + (scheme == null ? 0 : scheme.length)
-    const unescaped = marked.escapes.slice(run, found.end - rawHost.length).filter(escape => !escape).length
+    const unescaped = marked.marks.slice(run, found.end - rawHost.length).filter(mark => mark != ESCAPES).length
     if (unescaped < 2) {
       continue
     }
-    return { risky: true, host, form: regex.test(WEBDAV_HINT, whole + text.slice(found.end)) ? "webdav" : "unc", line: lineAt(input, text, found.start) }
+    risks.push({ risky: true, host, share: shareAfter(text.slice(found.end), keepsHostSpelling), row: rowAt(text, found.start) })
   }
   const marker = regex.find(SSL_MARKER, text, 0)
   if (marker != null) {
-    const named = groupOf(text, marker, 1)
-    return { risky: true, host: named == "" ? "(unspecified)" : named, form: "webdav-marker", line: lineAt(input, text, marker.start) }
+    const named = strings.captured(text, marker, 1)
+    risks.push({ risky: true, host: named == "" ? "(unspecified)" : named, share: "", row: rowAt(text, marker.start) })
   }
   const dav = regex.find(DAV_ROOT, text, 0)
   if (dav != null) {
-    return { risky: true, host: "(unspecified)", form: "webdav-marker", line: lineAt(input, text, dav.start) }
+    risks.push({ risky: true, host: "(unspecified)", share: "", row: rowAt(text, dav.start) })
   }
-  return { risky: false, host: "", form: "" }
+  return risks
 }
 
 function uncPathMessage(input: string, risk: UncPathRisk): string {
   const host = risk.host == "(unspecified)" ? "a remote host" : `the remote host ${risk.host}`
-  return `${risk.line ?? input} may reach ${host} over SMB/WebDAV; a UNC path can leak this machine's login \u{2014} Mercury does not open it without explicit permission.`
+  const rows = input.split("\n")
+  return `${(risk.row < rows.length ? rows[risk.row] : input).trim()} may reach ${host} over SMB/WebDAV; a UNC path can leak this machine's login \u{2014} Mercury does not open it without explicit permission.`
 }

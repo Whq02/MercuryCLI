@@ -1,7 +1,6 @@
 const REFRESH_SKEW_MS = 120000
 
-type Fresh = { login: slotSignIn.Login | null, source: string, trouble: string, refusal: string }
-
+type Fresh = { login: slotSignIn.Login | null, refusal: string }
 
 growing with retiredCredentials let dead: Map<string, string> = new Map()
 
@@ -13,101 +12,132 @@ door function bury(token: string, words: string) {
   dead.set(credentialIdentity.credentialFingerprint(token), words)
 }
 
-function refused(words: string): Fresh {
-  return { login: null, source: "", trouble: "", refusal: words }
+function margin(): int {
+  return REFRESH_SKEW_MS
 }
 
-function fresh(login: slotSignIn.Login, now: int): bool {
-  const lasts = login.expiresAtMs ?? 0
-  return lasts == 0 || lasts > now + REFRESH_SKEW_MS
+function storedLogin(id: string): slotSignIn.Login | null uses files, shell, secrets {
+  return slotStore.storedSignIn(id)?.login
 }
 
-const EXCHANGE_DEADLINE_MS = 15000
-
-growing(renewing.dead) with refreshIdentities let renewing: lockedRefresh.LockedRefresh<slotSignIn.Login> = { unsaved: new Map(), dead: new Map(), ownStamps: new Map() }
-
-function tokensOf(login: slotSignIn.Login): lockedRefresh.RefreshablePair {
-  return { accessToken: login.accessToken, refreshToken: login.refreshToken ?? login.accessToken }
-}
-
-function spentLogin(login: slotSignIn.Login): slotSignIn.Login {
-  return { ...login, refreshToken: "" }
-}
-
-function exchanged(signIn: signInList.SignIn, before: slotSignIn.Login): lockedRefresh.RefreshExchange<slotSignIn.Login> uses files, shell, network, clock, random, secrets {
-  const exchange = slotRoster.flowsOf(signIn.id).refresh
-  if (exchange == null) {
-    return { state: "failed", error: `${signIn.label} has no renewal` }
+function renewing(signIn: signInList.SignIn): refreshTurn.Road | null uses files, shell, clock, secrets {
+  const standing = slotStore.standingSignIn(signIn)
+  if (standing.state != "signed-in" || standing.source != "stored" || slotRoster.flowsOf(signIn.id).refresh == null) {
+    return null
   }
+  const id = signIn.id
+  return { name: signIn.label, door: slotWords.signInDoor(id), lock: `${signInList.signInStoreName(id)}.lock`, held: () => storedLogin(id)?.accessToken ?? "", expires: () => storedLogin(id)?.expiresAtMs, margin, exchange: _now => renewal(signIn) }
+}
+
+type Exchanged = { outcome: refreshTurn.Renewal, login: slotSignIn.Login | null }
+
+function exchanged(signIn: signInList.SignIn, before: slotSignIn.Login): Exchanged uses files, shell, network, clock, random, secrets {
+  const exchange = slotRoster.flowsOf(signIn.id).refresh
   const pair = before.refreshToken ?? before.accessToken
   const known = buried(pair)
-  if (known != null) {
-    return { state: "dead", error: known }
+  if (exchange == null || known != null) {
+    return { outcome: refreshTurn.ended(known ?? `${signIn.label} has no renewal`), login: null }
   }
   slotScrub.holdLogin(before)
   const run: slotSignIn.Run = { id: signIn.id, label: signIn.label, card: false, fields: before.fields ?? new Map() }
   try {
     const answered = exchange(before, run)
-    const next: slotSignIn.Login = { accessToken: answered.accessToken, refreshToken: answered.refreshToken ?? before.refreshToken, expiresAtMs: answered.expiresAtMs, who: answered.who ?? before.who, fields: answered.fields ?? before.fields, secrets: answered.secrets ?? before.secrets }
+    const next: slotSignIn.Login = { ...answered, refreshToken: answered.refreshToken ?? before.refreshToken, who: answered.who ?? before.who, fields: answered.fields ?? before.fields, secrets: answered.secrets ?? before.secrets, release: null }
     slotScrub.holdLogin(next)
-    return { state: "refreshed", pair: next }
+    return { outcome: refreshTurn.RENEWED, login: next }
   } catch (e: slotSignIn.Ended) {
     const words = slotScrub.clean(e.message)
     bury(pair, words)
-    return { state: "dead", error: words }
+    return { outcome: refreshTurn.ended(words), login: { ...before, refreshToken: "" } }
   } catch (e: slotSignIn.Failed) {
-    return { state: "failed", error: slotScrub.clean(e.message) }
-  } catch (e: slotSignIn.Stopped) {
-    return { state: "failed", error: "the renewal was stopped" }
-  } catch (e: shell.NotStarted) {
-    return { state: "failed", error: `${signIn.label} could not start ${e.command}` }
-  }
-}
-
-door function renew(signIn: signInList.SignIn, force: bool): lockedRefresh.LockedRefreshAnswer<slotSignIn.Login> uses files, shell, network, clock, random, secrets, screen {
-  return lockedRefresh.renew(renewing, {
-    path: slotStore.signInStorePath(signIn.id),
-    exchangeDeadlineMs: EXCHANGE_DEADLINE_MS,
-    refreshLockFile: "stale-by-holder",
-    force,
-    read: () => slotStore.storedSignIn(signIn.id)?.login,
-    write: login => slotStore.writeSignIn(signIn.id, login, null),
-    fresh: login => fresh(login, clock.now()),
-    tokens: tokensOf,
-    spent: spentLogin,
-    exchange: old => exchanged(signIn, old)
-  })
-}
-
-function freshSignIn(signIn: signInList.SignIn, force: bool): Fresh uses files, shell, network, clock, random, secrets, screen {
-  const standing = slotStore.standingSignIn(signIn)
-  const login = standing.login
-  if (standing.state == "absent" || login == null) {
-    return refused(slotWords.absentWords(signIn))
-  }
-  if (standing.state == "ended") {
-    return refused(slotWords.endedWords(signIn, ""))
-  }
-  if (standing.source == "env" || slotRoster.flowsOf(signIn.id).refresh == null) {
-    return { login, source: standing.source, trouble: "", refusal: "" }
-  }
-  const answer = renew(signIn, force)
-  switch (answer.state) {
-    case "refreshed":
-    case "current":
-      return { login: answer.pair, source: "stored", trouble: "", refusal: "" }
-    case "absent":
-      return refused(slotStore.standingSignIn(signIn).state == "ended" ? slotWords.endedWords(signIn, "") : slotWords.absentWords(signIn))
-    case "dead":
-      return refused(slotWords.endedWords(signIn, answer.error))
-    case "busy":
-    case "failed": {
-      const reason = answer.state == "busy" ? "another Mercury is renewing it" : answer.error
-      const lasts = answer.pair.expiresAtMs ?? 0
-      if (lasts == 0 || lasts > clock.now()) {
-        return { login: answer.pair, source: "stored", trouble: reason, refusal: "" }
-      }
-      return refused(`${signIn.label} could not renew its sign-in (${reason}) and its token has run out: try again, or ${slotWords.signInDoor(signIn.id)} signs in again.`)
+    const words = slotScrub.clean(e.message)
+    const kept = e.kept
+    if (kept != null) {
+      slotScrub.holdLogin(kept)
     }
+    return { outcome: e.status == null ? refreshTurn.ended(words) : refreshTurn.answered(e.status, words), login: kept }
+  } catch (e: slotSignIn.Stopped) {
+    return { outcome: refreshTurn.later("the renewal was stopped"), login: null }
+  } catch (e: shell.NotStarted) {
+    return { outcome: refreshTurn.ended(`${signIn.label} could not start ${e.command}`), login: null }
   }
+}
+
+function theirLogin(record: json.Value): slotSignIn.Login | null {
+  const login = json.parse<slotSignIn.Login>(json.stringify(wirecore.at(record, "login"))) catch {
+    return null
+  }
+  return login.accessToken.trim() == "" ? null : login
+}
+
+function formerOf(signIn: signInList.SignIn): sharedPair.Former {
+  const id = signIn.id
+  return {
+    file: signInList.signInStoreName(id),
+    under: "login",
+    byHolder: true,
+    marks: sharedPair.marksOf(slotStore.secretName(id)),
+    person: record => { const theirs = theirLogin(record)?.who ?? ""; return theirs != "" && theirs == storedLogin(id)?.who },
+    follow: (record, token, _now) => followed(signIn, theirLogin(record), token),
+    exchange: (_token, _now) => landed(signIn),
+    written: _held => loginMap(id)
+  }
+}
+
+function loginMap(id: string): Map<string, json.Value> uses files, shell, secrets {
+  const whole = wirecore.parse(json.stringify(storedLogin(id)))
+  return whole != null && whole.kind == "map" ? whole.map : new Map()
+}
+
+function followed(signIn: signInList.SignIn, login: slotSignIn.Login | null, token: string): refreshTurn.Renewal uses files, shell, clock, secrets {
+  const trouble = login == null ? null : slotStore.renewed(signIn.id, held => held.refreshToken == token, login)
+  return trouble == null ? refreshTurn.HELD : refreshTurn.RENEWED
+}
+
+function renewal(signIn: signInList.SignIn): refreshTurn.Renewal uses files, shell, clock, network, random, screen, secrets fails secrets.Exposed | secrets.Denied {
+  const before = storedLogin(signIn.id)
+  if (before == null || before.refreshToken == "") {
+    return refreshTurn.ended(slotWords.absentWords(signIn))
+  }
+  const pair = before.refreshToken
+  const road = renewing(signIn)
+  return pair == null || road == null ? landed(signIn) : sharedPair.renewal(road, formerOf(signIn), pair, clock.now())
+}
+
+function landed(signIn: signInList.SignIn): refreshTurn.Renewal uses files, shell, network, clock, random, screen, secrets {
+  const before = storedLogin(signIn.id)
+  if (before == null || before.refreshToken == "") {
+    return refreshTurn.HELD
+  }
+  const answer = exchanged(signIn, before)
+  const good = answer.outcome.state == "renewed"
+  const stands = (held: slotSignIn.Login): bool => held.accessToken == before.accessToken && (held.refreshToken == before.refreshToken || (good && held.refreshToken == ""))
+  const login = answer.login
+  if (login == null) {
+    const held = storedLogin(signIn.id)
+    return held != null && stands(held) ? answer.outcome : refreshTurn.HELD
+  }
+  const trouble = slotStore.renewed(signIn.id, stands, login)
+  if (trouble != null && trouble != "") {
+    errorLog.logError(trouble)
+  }
+  return trouble == null ? refreshTurn.HELD : answer.outcome
+}
+
+function heldSignIn(signIn: signInList.SignIn): Fresh uses files, shell, clock, secrets {
+  const standing = slotStore.standingSignIn(signIn)
+  if (standing.state == "ended") {
+    return { login: null, refusal: slotWords.endedWords(signIn) }
+  }
+  const login = standing.state == "absent" ? null : standing.login
+  return { login, refusal: login == null ? slotWords.absentWords(signIn) : "" }
+}
+
+function freshSignIn(signIn: signInList.SignIn): Fresh uses files, shell, network, clock, random, secrets, screen {
+  const road = renewing(signIn)
+  const outcome = road == null ? refreshTurn.HELD : refreshTurn.fresh(road)
+  if (road != null && outcome.state == "later") {
+    return { login: null, refusal: refreshTurn.notRenewed(road, outcome) }
+  }
+  return heldSignIn(signIn)
 }

@@ -84,7 +84,7 @@ function transitionNormal(count: int, inCount: bool, input: string, mut ctx: ope
     case "a":
       const here = operators.cursorOf(ctx)
       const atLineEnd = here.offset >= ctx.text.length || ctx.text[here.offset] == "\n"
-      operators.enterInsert(ctx, atLineEnd ? here.offset : textCursor.nextOffset(here.text, here.offset))
+      operators.enterInsert(ctx, atLineEnd ? here.offset : grapheme.next(here.text, here.offset))
     case "A": operators.enterInsert(ctx, textCursor.endOfLogicalLine(operators.cursorOf(ctx)).offset)
     case "o": operators.executeOpenLine("below", ctx)
     case "O": operators.executeOpenLine("above", ctx)

@@ -1,11 +1,3 @@
-function shQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`
-}
-
-function psQuote(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`
-}
-
 function psFileHash(file: string): string {
   return "(& { $sha = [System.Security.Cryptography.SHA256]::Create(); try { $stream = [System.IO.File]::OpenRead(" + file + "); try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() } finally { $stream.Dispose() } } finally { $sha.Dispose() } })"
 }
@@ -37,13 +29,13 @@ function runBoxScript(box: hostBoxes.HostBox, given: string, timeoutMs: int, env
   const args = windows ? ["-NoProfile", "-NonInteractive", "-EncodedCommand", installPath.encodedPowerShell(`$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n${script}`)] : ["-c", `set -eu\n${script}`]
   const target = boxTarget(box)
   if (target != null) {
-    return hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), windows ? `${executable} ${args.join(" ")}` : `${executable} -c ${shQuote(`set -eu\n${script}`)}`], timeoutMs, null)
+    return hostSsh.hostRun("ssh", [...hostSsh.sshArguments(target), windows ? `${executable} ${args.join(" ")}` : `${executable} -c ${shellQuoting.posixSingleQuote(`set -eu\n${script}`)}`], timeoutMs, null)
   }
   return hostSsh.hostRun(executable, args, timeoutMs, env)
 }
 
 function writeBoxFile(box: hostBoxes.HostBox, path: string, content: string) uses files, shell fails hostStore.HostFailed {
   const base64 = wirebase64.encodeText(content)
-  const script = box.os == "windows" ? `$p=${psQuote(path)}; [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p)) | Out-Null; [IO.File]::WriteAllBytes($p,[Convert]::FromBase64String(${psQuote(base64)}))` : `umask 077; mkdir -p ${shQuote(paths.dirname("posix", path))}; printf %s ${shQuote(base64)}${box.os == "darwin" ? " | base64 -D" : " | base64 -d"} > ${shQuote(path)}`
+  const script = box.os == "windows" ? `$p=${hostSpawn.psQuote(path)}; [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p)) | Out-Null; [IO.File]::WriteAllBytes($p,[Convert]::FromBase64String(${hostSpawn.psQuote(base64)}))` : `umask 077; mkdir -p ${shellQuoting.posixSingleQuote(paths.dirname("posix", path))}; printf %s ${shellQuoting.posixSingleQuote(base64)}${box.os == "darwin" ? " | base64 -D" : " | base64 -d"} > ${shellQuoting.posixSingleQuote(path)}`
   runBoxScript(box, script, 30000, null)
 }

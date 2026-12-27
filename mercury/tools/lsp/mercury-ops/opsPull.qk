@@ -22,10 +22,6 @@ function pulled(kind: string): Pulled {
   return { kind, items: [], docVersion: -1, pulledFrom: [], pushed: [], failed: [], unheard: [], pushOnly: [], detail: "" }
 }
 
-function clearDiagnosticsBaselines(mut w: lspServerManager.World) {
-  w.pulls = new Map()
-}
-
 function claimantFailureWords(w: lspServerManager.World, failure: ClaimantFailure, path: string, cwd: string): Words uses files {
   const i = lspServerManager.find(w, failure.server)
   const s = w.servers[i]
@@ -133,7 +129,7 @@ function pullFileDiagnostics(mut w: lspServerManager.World, absolutePath: string
   let violation = ""
   for (const name of names) {
     const at = lspServerManager.find(w, name)
-    if (w.servers[at].state == "stopped" || w.servers[at].state == "error") {
+    if (w.servers[at].state != "running") {
       try {
         lspServerInstance.start(w, at)
       } catch (e: lspServerManager.LspError) {
@@ -259,10 +255,14 @@ function remedyForUnclaimedExtension(extension: string, cwd: string): string use
       return prompts.lspArmPythonLanes(reasons.join(" — and: "))
     }
   }
+  const held = serverCatalogue.unoffered(extension, cwd)
+  if (held != null) {
+    return prompts.lspCauseAndRemedy(held.cause, held.remedy)
+  }
   let installs: string[] = []
   for (const entry of serverCatalogue.SERVER_CATALOGUE) {
     if (entry.extensionToLanguage.has(extension)) {
-      installs.push(`${entry.label} (${entry.remedy})`)
+      installs.push(`${entry.label} (${serverCatalogue.remedyFor(entry)})`)
     }
   }
   if (installs.length > 0) {

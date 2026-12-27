@@ -408,7 +408,7 @@ function resolveNavigatorPlatform(cleanUa: string): string uses files {
 function stealthSource(languages: string[]): string {
   let quoted: string[] = []
   for (const language of languages) {
-    quoted.push(cdp.quote(language))
+    quoted.push(wirecore.quote(language))
   }
   return `(${STEALTH_INIT})([${quoted.join(",")}])`
 }
@@ -419,7 +419,7 @@ function prepareDocuments(mut w: sessionShapes.World, h: int, p: int, languages:
 {
   const session = w.holds[h].pages[p].session
   cdp.post(w, h, session, "Page.enable", "{}")
-  cdp.post(w, h, session, "Page.addScriptToEvaluateOnNewDocument", `{"source":${cdp.quote(stealthSource(languages))}}`)
+  cdp.post(w, h, session, "Page.addScriptToEvaluateOnNewDocument", `{"source":${wirecore.quote(stealthSource(languages))}}`)
   try {
     cdpPage.evaluate(w, h, w.holds[h].pages[p].target, cdpPage.mainFrame(w, h, p), "main", `function (langs) { (${STEALTH_INIT})(langs) }`, [cdpPage.value(`[${quotedList(languages)}]`)], true, clock.awake() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
   } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
@@ -429,7 +429,7 @@ function prepareDocuments(mut w: sessionShapes.World, h: int, p: int, languages:
 function quotedList(items: string[]): string {
   let out: string[] = []
   for (const item of items) {
-    out.push(cdp.quote(item))
+    out.push(wirecore.quote(item))
   }
   return out.join(",")
 }

@@ -31,10 +31,12 @@ function zaiStatedResetWaitMs(message: string, nowMs: int): int | null {
   return wait
 }
 
+const PLAN_ENDED = 1309
+
 function planLimit(code: int | null): string | null {
   if (code == null) return null
   if (code == 1308 || code == 1310 || (code >= 1316 && code <= 1321)) return "window"
-  if (code == 1309 || code == 1311 || (code >= 1313 && code <= 1315)) return "blocked"
+  if (code == 1311 || (code >= 1313 && code <= 1315)) return "blocked"
   return null
 }
 
@@ -44,7 +46,7 @@ function mapZaiHttpFailure(fault: dialog.Fault, number: int | null, nowMs: int):
   if (beyond != null) {
     return { ...fault, message: beyond + ": " + fault.message, retryable: false, retryMs: -1 }
   }
-  if (number == 1113 || fault.kind == "billing") {
+  if (number == 1113 || number == PLAN_ENDED || fault.kind == "billing") {
     return { ...fault, kind: "billing", retryable: false, retryMs: -1 }
   }
   const headerMs = retryAfter.retryAfterHeaderMs(retryAfter.headerValue(fault.headers, "retry-after"), nowMs)

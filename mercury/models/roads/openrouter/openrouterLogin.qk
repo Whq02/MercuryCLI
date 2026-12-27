@@ -1,4 +1,3 @@
-const OPENROUTER_CONNECT_CANCELLED_RECEIPT = "OpenRouter connect cancelled \u{2014} nothing stored."
 const OPENROUTER_CONNECT_STOPPED_RECEIPT = "OpenRouter connect cancelled \u{2014} if the key exchange was already completing, the minted key still lands; /accounts shows and removes it."
 const OPENROUTER_BROWSER_WORDS = "A browser window should be opening. Authorize Mercury and the loopback listener completes automatically."
 const OPENROUTER_HEADLESS_WORDS = "Open this URL on any signed-in browser; OpenRouter displays an authorization code \u{2014} paste it below."

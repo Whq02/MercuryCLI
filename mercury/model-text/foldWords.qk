@@ -1,0 +1,5 @@
+const FIRST_MESSAGE = "The {sender}'s message that began this chat follows, word for word. It still holds where no later message changed it."
+
+const FIRST_MESSAGE_HEAD = "The first part of the {sender}'s message that began this chat follows, word for word. The summary has the rest of the message. It still holds where no later message changed it."
+
+const RULES_ASK = "After the summary, list the operator's rules:\n<rules>\n- [one rule a line]\n</rules>\nA rule is anything the operator told you to do, told you not to do, or decided, that still holds. Write each rule in the operator's exact words. Copy it from the operator's messages or from the rules block in this conversation, without the words around it. When a later rule changes an earlier rule, write only the later rule. Write no rule of your own and no rule from other sources."

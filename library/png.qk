@@ -26,6 +26,9 @@ function decode(data: string): Image fails BadImage {
       fail BadImage { reason: "a chunk runs past the end" }
     }
     if (name == "IHDR") {
+      if (width != 0 || size < 13) {
+        fail BadImage { reason: "a header this reader does not know" }
+      }
       width = zlib.word(data, body, true)
       height = zlib.word(data, body + 4, true)
       depth = data.charCodeAt(body + 8)

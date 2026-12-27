@@ -3,8 +3,6 @@ const DECLARING_WORDS = ["export", "declare", "local", "readonly", "typeset"]
 const PLAIN_KEYWORDS = ["if", "elif", "while", "until", "!", "{"]
 const MAYBE_KEYWORDS = ["then", "else", "do"]
 const CLOSING_KEYWORDS = ["fi", "done", "esac", "}"]
-const HEREDOC_WORD_BREAK = [" ", "\t", "\r", ";", "|", "&", "(", ")", "<", ">"]
-const HEREDOC_SHELL_WORDS = ["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "eval", "source", ".", "su", "sudo", "doas"]
 const ASSIGNMENT_HEAD = regex.compile("^([A-Za-z_][A-Za-z0-9_]*)(\\+?=)", "")
 const FUNC_PARENS = regex.compile("^([A-Za-z_:@./-][A-Za-z0-9_:@./-]*)\\s*\\(\\s*\\)\\s*", "")
 const FUNC_KEYWORD = regex.compile("^function\\s+([A-Za-z_:@./-][A-Za-z0-9_:@./-]*)(?:\\s*\\(\\s*\\))?\\s*", "")
@@ -36,35 +34,6 @@ function newWalk(source: string, depth: int): Walk {
   return { source, depth, left: source.length * 8 + 4096 }
 }
 
-function groupText(text: string, m: regex.Match, n: int): string | null {
-  const start = m.groups[2 * n]
-  return start < 0 ? null : text.slice(start, m.groups[2 * n + 1])
-}
-
-function heredocShellWord(word: string): bool {
-  const slash = word.lastIndexOf("/")
-  const back = word.lastIndexOf("\\")
-  const cut = slash > back ? slash : back
-  const name = (cut >= 0 ? word.slice(cut + 1) : word).toLowerCase()
-  return HEREDOC_SHELL_WORDS.includes(name.endsWith(".exe") ? name.slice(0, name.length - 4) : name)
-}
-
-function trailingBackslashes(line: string): int {
-  let count = 0
-  while (count < line.length && line[line.length - 1 - count] == "\\") {
-    count += 1
-  }
-  return count
-}
-
-function withoutLeadingTabs(line: string): string {
-  let at = 0
-  while (at < line.length && line[at] == "\t") {
-    at += 1
-  }
-  return line.slice(at)
-}
-
 function unquotedDroppedHeredocBodies(text: string): DroppedBody[] {
   const lines = text.split("\n")
   let dropped: DroppedBody[] = []
@@ -75,11 +44,11 @@ function unquotedDroppedHeredocBodies(text: string): DroppedBody[] {
     let line = lines[i]
     if (bodies.length > 0) {
       let body = bodies[0]
-      while (!body.literal && i + 1 < lines.length && trailingBackslashes(line) % 2 == 1) {
+      while (!body.literal && i + 1 < lines.length && textReader.trailingBackslashes(line) % 2 == 1) {
         i += 1
         line = line.slice(0, line.length - 1) + lines[i]
       }
-      if ((body.dashed ? withoutLeadingTabs(line) : line) == body.terminator) {
+      if ((body.dashed ? textReader.withoutLeadingTabs(line) : line) == body.terminator) {
         bodies = bodies.slice(1)
         if (!body.commands && !body.literal && body.lines.length > 0) {
           dropped.push({ body: body.lines.join("\n"), line: body.line })
@@ -114,7 +83,7 @@ function unquotedDroppedHeredocBodies(text: string): DroppedBody[] {
           quote = ""
         }
       } else if (ch == "'" || ch == "\"") {
-        if (wordAt >= 0 && heredocShellWord(line.slice(wordAt, k))) {
+        if (wordAt >= 0 && textReader.feedsShell(line.slice(wordAt, k))) {
           commands = true
         }
         wordAt = -1
@@ -122,7 +91,7 @@ function unquotedDroppedHeredocBodies(text: string): DroppedBody[] {
       } else if (textReader.commentStart(line, k)) {
         break
       } else if (ch == "<" && k + 1 < line.length && line[k + 1] == "<") {
-        if (wordAt >= 0 && heredocShellWord(line.slice(wordAt, k))) {
+        if (wordAt >= 0 && textReader.feedsShell(line.slice(wordAt, k))) {
           commands = true
         }
         wordAt = -1
@@ -131,12 +100,12 @@ function unquotedDroppedHeredocBodies(text: string): DroppedBody[] {
         if (m == null || m.start != 0) {
           k += 1
         } else {
-          const bare = groupText(rest, m, 5)
-          bodies.push({ terminator: groupText(rest, m, 2) ?? groupText(rest, m, 3) ?? bare ?? "", dashed: groupText(rest, m, 1) == "-", literal: bare == null || groupText(rest, m, 4) != null, commands: false, lines: [], line: i + 2 })
+          const bare = regex.group(m, rest, 5)
+          bodies.push({ terminator: regex.group(m, rest, 2) ?? regex.group(m, rest, 3) ?? bare ?? "", dashed: regex.group(m, rest, 1) == "-", literal: bare == null || regex.group(m, rest, 4) != null, commands: false, lines: [], line: i + 2 })
           k += m.end - 1
         }
-      } else if (HEREDOC_WORD_BREAK.includes(ch)) {
-        if (wordAt >= 0 && heredocShellWord(line.slice(wordAt, k))) {
+      } else if (textReader.HEREDOC_WORD_BREAK.includes(ch)) {
+        if (wordAt >= 0 && textReader.feedsShell(line.slice(wordAt, k))) {
           commands = true
         }
         wordAt = -1
@@ -145,7 +114,7 @@ function unquotedDroppedHeredocBodies(text: string): DroppedBody[] {
       }
       k += 1
     }
-    if (wordAt >= 0 && heredocShellWord(line.slice(wordAt, line.length))) {
+    if (wordAt >= 0 && textReader.feedsShell(line.slice(wordAt, line.length))) {
       commands = true
     }
     for (let b = opened; b < bodies.length; b += 1) {
@@ -167,10 +136,6 @@ function isSpace(text: string, at: int): bool {
   }
   const ch = text[at]
   return ch == " " || ch == "\t" || ch == "\r" || ch == "\n"
-}
-
-function charAt(text: string, at: int): string {
-  return at >= 0 && at < text.length ? text[at] : ""
 }
 
 function skipSpaces(text: string, at: int, end: int): int {
@@ -393,9 +358,9 @@ function splitPipelineStages(text: string, start: int, end: int): StageSpan[] {
       braceDepth -= 1
     } else if (ch == "`") {
       ticks = !ticks
-    } else if (depth == 0 && braceDepth == 0 && !ticks && ch == "|" && charAt(text, i + 1) != "|") {
+    } else if (depth == 0 && braceDepth == 0 && !ticks && ch == "|" && text.charAt(i + 1) != "|") {
       stages.push({ start: stageStart, end: i })
-      if (charAt(text, i + 1) == "&") {
+      if (text.charAt(i + 1) == "&") {
         i += 1
       }
       stageStart = i + 1
@@ -426,7 +391,7 @@ function stripLeadingCasePattern(text: string, start: int, end: int): int {
   let parenDepth = 0
   let at = start
   let afterPipe = false
-  if (charAt(text, at) == "(") {
+  if (text.charAt(at) == "(") {
     at = skipSpaces(text, at + 1, end)
   }
   let i = at
@@ -480,7 +445,7 @@ function stripLeadingCasePattern(text: string, start: int, end: int): int {
     }
     if (isSpace(text, i) && parenDepth == 0) {
       const rest = skipSpaces(text, i, end)
-      if (!afterPipe && charAt(text, rest) != "|" && charAt(text, rest) != ")") {
+      if (!afterPipe && text.charAt(rest) != "|" && text.charAt(rest) != ")") {
         return -1
       }
       i = rest
@@ -549,11 +514,11 @@ function walkBlock(mut t: Walk, mut r: total.Reading, text: string, frame: total
       const found = regex.find(FUNC_PARENS, head, 0) ?? regex.find(FUNC_KEYWORD, head, 0)
       if (found != null && found.start == 0) {
         const bodyAt = lead + found.end
-        const open = charAt(text, bodyAt)
+        const open = text.charAt(bodyAt)
         if (open == "{" || open == "(") {
           const close = findMatching(text, bodyAt, text.length, open, open == "{" ? "}" : ")", t)
           if (close > bodyAt) {
-            const name = groupText(head, found, 1) ?? ""
+            const name = regex.group(found, head, 1) ?? ""
             const inner = text.slice(bodyAt + 1, close)
             while (lineAt < lead && lineAt < text.length) {
               if (text[lineAt] == "\n") {
@@ -566,7 +531,7 @@ function walkBlock(mut t: Walk, mut r: total.Reading, text: string, frame: total
             isolatedNested(t, r, inner, { ...frame, line, body: name, background: false, stages: [], gates: chainGates, maybes: chainMaybes })
             total.defineText(r, name, inner, from)
             let nextAt = skipSpaces(text, close + 1, text.length)
-            if (charAt(text, nextAt) == ";") {
+            if (text.charAt(nextAt) == ";") {
               nextAt += 1
             }
             at = nextAt
@@ -592,9 +557,9 @@ function walkBlock(mut t: Walk, mut r: total.Reading, text: string, frame: total
     unitFrame.maybes = chainMaybes
     const before = r.commands.length
     walkUnit(t, r, text, unit.start, unit.end, unitFrame, caseStack, loopStack)
-    if (caseStack.length > 0 && sep == ";" && (charAt(text, unit.next) == ";" || charAt(text, unit.next) == "&")) {
+    if (caseStack.length > 0 && sep == ";" && (text.charAt(unit.next) == ";" || text.charAt(unit.next) == "&")) {
       let nextAt = unit.next + 1
-      if (charAt(text, unit.next) == ";" && charAt(text, nextAt) == "&") {
+      if (text.charAt(unit.next) == ";" && text.charAt(nextAt) == "&") {
         nextAt += 1
       }
       caseStack[caseStack.length - 1] = { phase: "pattern", maybe: -1 }
@@ -652,9 +617,9 @@ function walkUnit(mut t: Walk, mut r: total.Reading, text: string, start: int, e
       const rest = stripCommentsAndTrim(text, s, end)
       const forMatch = regex.find(FOR_HEADER, rest, 0)
       if (forMatch != null) {
-        const name = groupText(rest, forMatch, 1) ?? ""
-        const items = readListValues(t, r, groupText(rest, forMatch, 2) ?? "", currentFrame)
-        r.scope.set(name, items.length > 0 ? items.slice(0, totalPosix.READING_CAP) : [`\$${name}`])
+        const name = regex.group(forMatch, rest, 1) ?? ""
+        const items = readListValues(t, r, regex.group(forMatch, rest, 2) ?? "", currentFrame)
+        r.scope.set(name, items.length > 0 ? reading.bounded(items) : [`\$${name}`])
         return
       }
       if (regex.test(FOR_ARITHMETIC, rest)) {
@@ -765,7 +730,7 @@ function walkStage(mut t: Walk, mut r: total.Reading, text: string, start: int, 
   if (s >= end) {
     return
   }
-  if (text[s] == "(" && charAt(text, s + 1) == "(") {
+  if (text[s] == "(" && text.charAt(s + 1) == "(") {
     const close = findMatching(text, s, end, "(", ")", t)
     if (close > s) {
       scanSubstitutions(t, r, text, s + 2, close, frame, false)
@@ -833,7 +798,7 @@ function walkStage(mut t: Walk, mut r: total.Reading, text: string, start: int, 
       }
       continue
     }
-    if (text[at] == "(" && charAt(text, at + 1) == "(") {
+    if (text[at] == "(" && text.charAt(at + 1) == "(") {
       const close = findMatching(text, at, end, "(", ")", t)
       if (close > at) {
         scanSubstitutions(t, r, text, at + 2, close, frame, false)
@@ -857,7 +822,7 @@ function walkStage(mut t: Walk, mut r: total.Reading, text: string, start: int, 
       at += 1
       continue
     }
-    if ((text[at] == "<" || text[at] == ">") && charAt(text, at + 1) == "(") {
+    if ((text[at] == "<" || text[at] == ">") && text.charAt(at + 1) == "(") {
       const word = readWord(t, r, text, at, end, frame)
       words.push(word)
       at = word.next
@@ -866,7 +831,7 @@ function walkStage(mut t: Walk, mut r: total.Reading, text: string, start: int, 
     const window = text.slice(at, at + 8 < end ? at + 8 : end)
     const redir = regex.find(REDIRECT_START, window, 0)
     if (redir != null && redir.start == 0) {
-      const op = groupText(window, redir, 2) ?? ""
+      const op = regex.group(redir, window, 2) ?? ""
       at = skipSpaces(text, at + redir.end, end)
       if (at >= end) {
         break
@@ -903,7 +868,7 @@ function walkStage(mut t: Walk, mut r: total.Reading, text: string, start: int, 
       if (assigned != null && assigned.start == 0) {
         const valStart = assigned.end
         const parsed = valStart < word.raw.length ? readWord(t, r, word.raw, valStart, word.raw.length, frame) : blankWord(word.raw.length)
-        env.push({ name: groupText(word.raw, assigned, 1) ?? "", value: parsed.values.length > 0 ? parsed.values[0] : "" })
+        env.push({ name: regex.group(assigned, word.raw, 1) ?? "", value: parsed.values.length > 0 ? parsed.values[0] : "" })
         continue
       }
     }
@@ -932,7 +897,7 @@ function walkStage(mut t: Walk, mut r: total.Reading, text: string, start: int, 
       if (assigned == null || assigned.start != 0) {
         continue
       }
-      const name = groupText(arg.raw, assigned, 1) ?? ""
+      const name = regex.group(assigned, arg.raw, 1) ?? ""
       const valStart = assigned.end
       const parsed = valStart < arg.raw.length ? readWord(t, r, arg.raw, valStart, arg.raw.length, frame) : blankWord(arg.raw.length)
       total.assign(r, name, parsed.values)
@@ -948,9 +913,6 @@ function walkStage(mut t: Walk, mut r: total.Reading, text: string, start: int, 
     if (word.values.length > readings) {
       readings = word.values.length
     }
-  }
-  if (readings > totalPosix.READING_CAP) {
-    readings = totalPosix.READING_CAP
   }
   for (let k = 0; k < readings; k += 1) {
     let argv: string[] = []
@@ -982,7 +944,7 @@ function readTailRedirects(mut t: Walk, mut r: total.Reading, text: string, star
     if (redir == null || redir.start != 0) {
       return { ok: false, input }
     }
-    const op = groupText(window, redir, 2) ?? ""
+    const op = regex.group(redir, window, 2) ?? ""
     at = skipSpaces(text, at + redir.end, end)
     if (at >= end) {
       return { ok: true, input }
@@ -1050,9 +1012,9 @@ function scanSubstitutions(mut t: Walk, mut r: total.Reading, text: string, star
       i += 1
       continue
     }
-    if (ch == "\$" && charAt(text, i + 1) == "(") {
+    if (ch == "\$" && text.charAt(i + 1) == "(") {
       const close = findMatching(text, i + 1, end, "(", ")", t)
-      if (charAt(text, i + 2) == "(") {
+      if (text.charAt(i + 2) == "(") {
         if (close > i) {
           i = close
         }
@@ -1160,14 +1122,14 @@ function readDoubleQuoted(mut t: Walk, mut r: total.Reading, text: string, openA
       i += 2
       continue
     }
-    if (ch == "\$" && charAt(text, i + 1) == "(") {
+    if (ch == "\$" && text.charAt(i + 1) == "(") {
       const close = findMatching(text, i + 1, end, "(", ")", t)
       if (close > i) {
         if (lit != "") {
           values = totalPosix.cross(values, [lit])
           lit = ""
         }
-        if (charAt(text, i + 2) == "(") {
+        if (text.charAt(i + 2) == "(") {
           inner = inner.concat(scanSubstitutions(t, r, text, i + 3, close, frame, false))
           values = totalPosix.cross(values, [reading.UNREAD_PART])
         } else {
@@ -1193,7 +1155,7 @@ function readDoubleQuoted(mut t: Walk, mut r: total.Reading, text: string, openA
         continue
       }
     }
-    if (ch == "\$" && charAt(text, i + 1) == "{") {
+    if (ch == "\$" && text.charAt(i + 1) == "{") {
       const close = findMatching(text, i + 1, end, "{", "}", t)
       if (close > i) {
         if (lit != "") {
@@ -1231,7 +1193,7 @@ function readDoubleQuoted(mut t: Walk, mut r: total.Reading, text: string, openA
 }
 
 function readWord(mut t: Walk, mut r: total.Reading, text: string, start: int, end: int, frame: total.Frame): TokenWord uses files, shell, random {
-  if ((charAt(text, start) == "<" || charAt(text, start) == ">") && charAt(text, start + 1) == "(") {
+  if ((text.charAt(start) == "<" || text.charAt(start) == ">") && text.charAt(start + 1) == "(") {
     const close = findMatching(text, start + 1, end, "(", ")", t)
     if (close > start) {
       const sub = runSubstitution(t, r, text.slice(start + 2, close), frame, true)
@@ -1263,7 +1225,7 @@ function readWord(mut t: Walk, mut r: total.Reading, text: string, start: int, e
       i = close < 0 || close >= end ? end : close + 1
       continue
     }
-    if (ch == "\$" && charAt(text, i + 1) == "'") {
+    if (ch == "\$" && text.charAt(i + 1) == "'") {
       quoted = true
       if (lit != "") {
         values = totalPosix.cross(values, [lit])
@@ -1280,7 +1242,7 @@ function readWord(mut t: Walk, mut r: total.Reading, text: string, start: int, e
       i = j < end ? j + 1 : end
       continue
     }
-    if (ch == "\"" || (ch == "\$" && charAt(text, i + 1) == "\"")) {
+    if (ch == "\"" || (ch == "\$" && text.charAt(i + 1) == "\"")) {
       quoted = true
       if (lit != "") {
         values = totalPosix.cross(values, [lit])
@@ -1299,14 +1261,14 @@ function readWord(mut t: Walk, mut r: total.Reading, text: string, start: int, e
       i += 2
       continue
     }
-    if (ch == "\$" && charAt(text, i + 1) == "(") {
+    if (ch == "\$" && text.charAt(i + 1) == "(") {
       const close = findMatching(text, i + 1, end, "(", ")", t)
       if (close > i) {
         if (lit != "") {
           values = totalPosix.cross(values, [lit])
           lit = ""
         }
-        if (charAt(text, i + 2) == "(") {
+        if (text.charAt(i + 2) == "(") {
           inner = inner.concat(scanSubstitutions(t, r, text, i + 3, close, frame, false))
           values = totalPosix.cross(values, [reading.UNREAD_PART])
         } else {
@@ -1332,7 +1294,7 @@ function readWord(mut t: Walk, mut r: total.Reading, text: string, start: int, e
         continue
       }
     }
-    if (ch == "\$" && charAt(text, i + 1) == "{") {
+    if (ch == "\$" && text.charAt(i + 1) == "{") {
       const close = findMatching(text, i + 1, end, "{", "}", t)
       if (close > i) {
         if (lit != "") {
@@ -1361,7 +1323,7 @@ function readWord(mut t: Walk, mut r: total.Reading, text: string, start: int, e
       }
     }
     const cwd = r.cwd
-    if (i == start && ch == "~" && charAt(text, i + 1) == "+" && cwd != null && (i + 2 == end || charAt(text, i + 2) == "/" || isSpace(text, i + 2))) {
+    if (i == start && ch == "~" && text.charAt(i + 1) == "+" && cwd != null && (i + 2 == end || text.charAt(i + 2) == "/" || isSpace(text, i + 2))) {
       lit += cwd
       i += 2
       continue

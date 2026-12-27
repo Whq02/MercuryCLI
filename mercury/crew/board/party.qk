@@ -14,14 +14,10 @@ function addressedWords(text: string, addresses: string[]): string {
 
 function boardLabelKey(label: string): string {
   let end = label.length
-  while (end > 0 && !named(label.charCodeAt(end - 1))) {
+  while (end > 0 && !asciiKinds.wordByte(label.charCodeAt(end - 1))) {
     end -= 1
   }
   return label.slice(0, end).toLowerCase()
-}
-
-function named(code: int): bool {
-  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 45
 }
 
 function addressees(event: boardStore.Event): string[] {

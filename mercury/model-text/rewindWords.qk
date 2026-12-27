@@ -1,3 +1,9 @@
 const DESCRIPTION = { today: "Restores model context to the active checkpoint at turn end: the next call sees pre-checkpoint context plus report, dropping intermediate messages from model context while keeping them in the operator's transcript (files and git untouched).", text: "Restore model context at turn end to the active checkpoint. The next call sees prior context plus the report. Intermediate messages stay only in the operator's transcript. Files and git do not change." }
 
-const FIELD_REPORT = { today: "Non-empty handoff surviving the rewind: findings, decisions, exact paths, next steps.", text: "Required handoff after rewind: findings, decisions, exact paths and next steps." }
+const FILES_BACK = "The user restored these files to their state before the prompt {prompt}: {files}."
+
+const FILES_KEPT = "These files did not go back, because they also changed while a command ran: {files}."
+
+const FILES_AHEAD = "These files contain changes that this conversation does not show: {files}. Read a file again before you use it."
+
+const FIELD_REPORT = "Required handoff after rewind: findings, decisions, exact paths and next steps."

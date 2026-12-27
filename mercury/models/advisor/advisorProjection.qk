@@ -1,5 +1,6 @@
 function clipAdvisorText(text: string, max: int): string {
-  return text.length > max ? prompts.advisorClipped(text.slice(0, max), text.length - max) : text
+  const more = utf8.count(text) - max
+  return more > 0 ? prompts.advisorClipped(utf8.slice(text, 0, max), more) : text
 }
 
 function clippedValue(value: json.Value, max: int): json.Value {
@@ -21,14 +22,14 @@ function clippedValue(value: json.Value, max: int): json.Value {
       for (const [key, item] of value.map) {
         fields.set(key, clippedValue(item, max))
       }
-      return entryCodec.value(fields)
+      return jsonvalue.map(fields)
     }
   }
   return value
 }
 
 function serializeAdvisorInput(input: json.Value, maxStringChars: int): string {
-  return json.stringify(clippedValue(input ?? entryCodec.value(new Map()), maxStringChars))
+  return json.stringify(clippedValue(input ?? jsonvalue.map(new Map()), maxStringChars))
 }
 
 function advisorTranscriptTail(rows: string[], max: int): string {

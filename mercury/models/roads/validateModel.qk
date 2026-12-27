@@ -51,6 +51,9 @@ function validateModel(model: string): validateModelResult.ValidateModelResult u
   if (!modelAllowlist.isModelAllowed(trimmed)) {
     return validateModelResult.refused(`Model "${trimmed}" is not in the list of available models`)
   }
+  if (agyModel.isAgyModel(trimmed)) {
+    return agyBinary.findAgy() == null ? validateModelResult.refused(agyBinary.notInstalled()) : validateModelResult.valid()
+  }
   if (modelAliases.isModelAlias(lowered) || trimmed == flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION")) {
     return validateModelResult.valid()
   }

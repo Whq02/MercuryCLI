@@ -28,7 +28,7 @@ function serviceMessage(raw: string | null): string | null {
   if (line == "") {
     return null
   }
-  return line.length > MESSAGE_CEILING ? `${line.slice(0, MESSAGE_CEILING - 1)}\u{2026}` : line
+  return utf8.clip(line, MESSAGE_CEILING)
 }
 
 door function storedKey(account: string): string | null uses secrets, files, shell {
@@ -44,14 +44,18 @@ function keyCredential(key: string | null): Credential | null {
   return key == null ? null : { identity: credentialIdentity.credentialFingerprint(key), key, noun: "key" }
 }
 
-function currentCredential(family: string): Credential | null uses secrets, files, shell {
-  if (family == "anthropic" || family == "openai") {
-    const signedIn = family == "anthropic" ? oauthLifecycle.subscribed() : openaiAccounts.subscribed()
-    if (signedIn) {
-      const token = storedKey(family == "anthropic" ? oauthLifecycle.ACCESS : openaiAccounts.ACCESS)
-      return token == null ? null : { identity: credentialIdentity.credentialFingerprint(token), key: token, noun: "sign-in" }
-    }
+function environmentSends(family: string, preferred: bool): bool uses secrets, files, shell {
+  if (family == "anthropic") return !preferred && credentialsAuth.environmentApiKeyHonoured()
+  return family == "openai" && signin.environmentKeyed(family)
+}
+
+function currentCredential(family: string, environmentKey: bool = false): Credential | null uses secrets, files, shell {
+  const way = roadList.wayOf(family)
+  if (way != null) {
+    const token = way.renewal.held()
+    return token == "" ? null : { identity: credentialIdentity.credentialFingerprint(token), key: token, noun: "sign-in" }
   }
+  if (environmentKey) return null
   if (family == "openrouter") {
     const key = openrouterAccounts.resolveOpenrouterApiKey()
     return key == null || key.source == "env" ? null : keyCredential(key.key)
@@ -61,7 +65,7 @@ function currentCredential(family: string): Credential | null uses secrets, file
     return key == null || key.source == "env" ? null : keyCredential(key.key)
   }
   for (const row of route.accounts()) {
-    if (row[1] != family || modelaccess.variable(row[0]) == null || compatRoadAccounts.envKey(row[0]) != null) {
+    if (row[1] != family || route.variable(row[0]) == null || compatRoadAccounts.envKey(row[0]) != null) {
       continue
     }
     const key = storedKey(row[0])
@@ -73,6 +77,12 @@ function currentCredential(family: string): Credential | null uses secrets, file
   return null
 }
 
+function credentialInUse(target: route.Target): string uses secrets, files, shell, clock {
+  const road = roadList.wayOf(target.family)?.renewal ?? roadList.elsewhere(target)
+  const held = road == null ? "" : road.held()
+  return held != "" ? credentialIdentity.credentialFingerprint(held) : currentCredential(target.family)?.identity ?? ""
+}
+
 function readFile(family: string, home: string): RefusalFile | null uses files {
   const path = signInLedger.signInRefusalPath(family, home)
   if (path == null) {
@@ -81,7 +91,11 @@ function readFile(family: string, home: string): RefusalFile | null uses files {
   const text = files.read(path) catch {
     return null
   }
-  const value = wirecore.parse(text)
+  return fileOf(text)
+}
+
+function fileOf(text: string | null): RefusalFile | null {
+  const value = text == null ? null : wirecore.parse(text)
   const version = wirecore.at(value, "version")
   const generation = wirecore.at(value, "generation")
   if (version == null || version.kind != "int" || version.int != 1 || generation == null || generation.kind != "string") {
@@ -107,8 +121,12 @@ function openrouterKeyProbeRefusal(): SignInRefusal | null uses files, shell, se
 }
 
 function readSignInRefusal(family: string): SignInRefusal | null uses files, shell, secrets {
+  return readSelectedRefusal(family, signin.preferred(family))
+}
+
+function readSelectedRefusal(family: string, preferred: bool): SignInRefusal | null uses files, shell, secrets {
   const record = readFile(family, settings.home() ?? ".")?.refusal
-  if (record == null || record.identity != currentCredential(family)?.identity) {
+  if (record == null || record.identity != currentCredential(family, environmentSends(family, preferred))?.identity) {
     return family == "openrouter" ? openrouterKeyProbeRefusal() : null
   }
   return { status: record.status, at: record.at, message: record.message, credential: record.credential }
@@ -126,12 +144,12 @@ function signInRefusalWords(refusal: SignInRefusal, family: string): string {
 }
 
 function captureSignInRequest(family: string, wireCredential: string | null): Observation | null uses files, shell, secrets {
-  const credential = currentCredential(family)
+  const credential = currentCredential(family, wireCredential == null && environmentSends(family, signin.preferred(family)))
   if (credential == null || credential.identity == "none" || (wireCredential != null && wireCredential != credential.key)) {
     return null
   }
   const home = settings.home() ?? "."
-  return { family, home, credential: { identity: credential.identity, noun: credential.noun }, generation: readFile(family, home)?.generation ?? "" }
+  return { family, home, credential: { ...credential, key: null }, generation: readFile(family, home)?.generation ?? "" }
 }
 
 function recorded(generation: string, refusal: StoredRefusal | null): string {
@@ -168,17 +186,15 @@ function observeSignInResponse(request: Observation | null, status: int | null, 
   if (path == null) {
     return
   }
+  const good = status >= 200 && status < 300
+  if (good && held?.refusal?.identity != request.credential.identity) {
+    return
+  }
+  const next = recorded(request.generation, good ? null : { status: status == 401 ? 401 : 403, at: clock.now(), identity: request.credential.identity, message: serviceMessage(message), credential: request.credential.noun })
   try {
-    if (status >= 200 && status < 300) {
-      if (held?.refusal?.identity == request.credential.identity) {
-        signInLedger.publishSignInRecord(path, recorded(request.generation, null))
-        signInLedger.noteCredentialChange()
-      }
-      return
-    }
-    signInLedger.publishSignInRecord(path, recorded(request.generation, { status: status == 401 ? 401 : 403, at: clock.now(), identity: request.credential.identity, message: serviceMessage(message), credential: request.credential.noun }))
+    signInLedger.changeRecord(path, text => (fileOf(text)?.generation ?? "") == request.generation ? next : null)
     signInLedger.noteCredentialChange()
-  } catch (e: Denied | NotFound) {
+  } catch (e: files.Denied) {
     debugLog.logForDebugging(`[accounts] the answer (HTTP ${status}) to the sign-in of ${request.family} could not be recorded: ${e}`, "warn")
   }
 }

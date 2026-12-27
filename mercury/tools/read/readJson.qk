@@ -16,13 +16,14 @@ function version(stats: files.Stat): string {
 function millis(ns: int): string {
   const thousand: float = 1000
   const million: float = 1000000
-  const seconds: float = ns / 1000000000
+  const whole = ns / 1000000000
+  const seconds: float = whole
   const nanos: float = ns % 1000000000
   const ms: float = seconds * thousand + nanos / million
   return `${ms}`
 }
 
-function admitted(path: string, name: string): bool uses files {
+function admitted(file: judgedFile.File, name: string): bool uses files {
   if (readQueryTarget.jsonQueryName(name)) {
     return true
   }
@@ -33,7 +34,7 @@ function admitted(path: string, name: string): bool uses files {
   while (true) {
     let block = ""
     try {
-      block = files.part(path, at, 65536)
+      block = judgedFile.part(file, at, 65536)
     } catch (e: files.NotFound | files.Denied) {
       return false
     }
@@ -74,20 +75,22 @@ function flag(value: string | null, name: string): bool fails QueryFailed {
   fail QueryFailed { message: readResultText.jsonQueryBool(name), modelMessage: readResultText.jsonQueryBool(name, true) }
 }
 
-function statOf(path: string): files.Stat uses files fails QueryFailed {
+function opened(use: tool.Use | null, path: string, additional: bool): judgedFile.File uses files, shell, random fails QueryFailed {
   try {
-    return files.stat(path)
+    return readValidate.opened(use, path, additional)
   } catch (e: files.NotFound) {
     fail QueryFailed { message: `ENOENT: no such file or directory, open '${path}'` }
   } catch (e: files.Denied) {
     fail QueryFailed { message: `EACCES: permission denied, open '${path}'` }
+  } catch (e: textLane.Failed) {
+    fail QueryFailed { message: e.message, modelMessage: e.modelMessage }
   }
 }
 
 function makeDirectory(): string uses files, shell, random {
   const base = paths.join(filesPath.style(), mercuryTempDir.getMercuryTempDir(), "json-queries")
   folders.make(base) catch {}
-  const directory = paths.join(filesPath.style(), base, `read-${shell.self()}-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
+  const directory = paths.join(filesPath.style(), base, `read-${shell.self()}-${uuid.formatted(random.bytes(16)).slice(0, 6)}`)
   try {
     files.mkdir(directory)
   } catch (e: files.NotFound | files.Denied) {
@@ -124,8 +127,9 @@ function queryIn(request: Request, directory: string, offset: int, requestedLimi
   const params = target.parameters
   const limits = request.limits
   const source = jsonQuerySource.withJsonQuerySource({ source: target.source, directory, cwd: request.cwd, seat: request.seat, model: request.model, use: request.use })
-  const stats = statOf(source.path)
-  if (stats.kind == "folder" || !admitted(source.path, source.name)) {
+  const file = source.file
+  const stats = file.stat
+  if (stats.kind == "folder" || !admitted(file, source.name)) {
     return { content: "", numLines: 0, readSource: true }
   }
   const initial = version(stats)
@@ -137,18 +141,18 @@ function queryIn(request: Request, directory: string, offset: int, requestedLimi
   const sourceLines = regex.test(LINE_SOURCES, source.name)
   const originRoom = math.max(1, (limits.maxTokens * 3 - target.source.length - readResultWords.JSON_QUERY_PROVENANCE.today.length - 2048) / 2)
   const limit = sourceLines ? math.min(requestedLimit, math.max(1, originRoom / (`${stats.size + 1}`.length + 2))) : requestedLimit
-  const run = jsonQueryRuntime.runJsonQuery({ path: source.path, query, offset, limit, raw, compact, sourceLines }) catch (e: jsonQueryRuntime.JsonQueryFailed) {
+  const run = jsonQueryRuntime.runJsonQuery({ file, query, offset, limit, raw, compact, sourceLines }) catch (e: jsonQueryRuntime.JsonQueryFailed) {
     fail QueryFailed { message: e.message, modelMessage: e.modelMessage }
   }
-  if (version(statOf(source.path)) != initial) {
+  if (judgedFile.moved(file)) {
     fail QueryFailed { message: readResultText.jsonQueryChangedWhileRunning(target.source), modelMessage: readResultText.jsonQueryChangedWhileRunning(target.source, true) }
   }
   const found = run.origins
   let origins: (int | null)[] = []
   if (found != null) {
-    origins = jsonQueryProvenance.jsonQuerySourceLines(source.path, found, run.shown, run.array, query)
+    origins = jsonQueryProvenance.jsonQuerySourceLines(file, found, run.shown, run.array, query)
   }
-  if (version(statOf(source.path)) != initial) {
+  if (judgedFile.moved(file)) {
     fail QueryFailed { message: readResultText.jsonQueryChangedWhileRunning(target.source), modelMessage: readResultText.jsonQueryChangedWhileRunning(target.source, true) }
   }
   if (jsonQuerySource.remoteChanged(source)) {
@@ -182,7 +186,7 @@ function queryIn(request: Request, directory: string, offset: int, requestedLimi
   }
   if (view.cut) {
     toolResultStorage.ensureToolResultsDir()
-    const artifact = toolResultStorage.getToolResultPath(`json-query-${oauthLifecycle.uuid(random.bytes(16))}`, false)
+    const artifact = toolResultStorage.getToolResultPath(`json-query-${uuid.formatted(random.bytes(16))}`, false)
     if (artifact != null) {
       try {
         files.write(artifact, run.output)

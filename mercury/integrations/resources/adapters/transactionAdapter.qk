@@ -2,7 +2,7 @@ const ADAPTER: resourceContracts.ResourceAdapter = { kind: "transaction", descri
 
 function describeTransaction(t: transaction.TransactionRecord): string {
   const failure = t.failure
-  return `${t.kind} \u{b7} ${t.state}${failure != null ? ` \u{2014} ${failure.code}: ${failure.message.slice(0, 80)}` : ""} \u{b7} ${t.resultRefs.length} result ref(s)`
+  return `${t.kind} \u{b7} ${t.state}${failure != null ? ` \u{2014} ${failure.code}: ${utf8.slice(failure.message, 0, 80)}` : ""} \u{b7} ${t.resultRefs.length} result ref(s)`
 }
 
 function transactionChildren(t: transaction.TransactionRecord): resourceContracts.ResourceChild[] {

@@ -1,48 +1,119 @@
+const FOUNDATION = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+const POWER = "/System/Library/Frameworks/IOKit.framework/IOKit"
+const NO_IDLE_SLEEP = "PreventUserIdleSystemSleep"
+const UTF8 = 0x08000100
+const LEVEL_ON = 255
+const STAYS = 0x80000000
+const SYSTEM_REQUIRED = 1
 const HELPER_SECONDS = 300
 const RESTART_MS = 240000
-const GLANCE_MS = 1000
 
 let referenceCount = 0
+let reason = ""
+let assertion = 0
 let keeperRuns = false
 
-door function held(): int {
-  return referenceCount
+door function startPreventSleep(why: string) uses files, shell, clock {
+  referenceCount += 1
+  if (referenceCount != 1) {
+    return
+  }
+  reason = why
+  const system = files.system()
+  if (system == "linux" && !keeperRuns) {
+    keeperRuns = true
+    jobs.kept(spawn keeper())
+  } else if (system != "linux") {
+    assertion = asserted(system, why)
+  }
+}
+
+door function stopPreventSleep() uses files, shell {
+  referenceCount = max(0, referenceCount - 1)
+  if (referenceCount == 0 && assertion != 0) {
+    dropped(files.system(), assertion)
+    assertion = 0
+  }
+}
+
+door function asserted(host: string, why: string): int uses shell {
+  try {
+    if (host == "windows") {
+      return system.call(system.find(system.open("kernel32.dll"), "SetThreadExecutionState"), "p>u", [STAYS | SYSTEM_REQUIRED])
+    }
+    const foundation = system.open(FOUNDATION)
+    const words = `${NO_IDLE_SLEEP}\0${why}\0`
+    const cell = system.memory(8 + words.length)
+    system.write(cell + 8, words)
+    const text = system.find(foundation, "CFStringCreateWithCString")
+    const kind = system.call(text, "ppp>p", [0, cell + 8, UTF8])
+    const name = system.call(text, "ppp>p", [0, cell + 8 + NO_IDLE_SLEEP.length + 1, UTF8])
+    const failed = system.call(system.find(system.open(POWER), "IOPMAssertionCreateWithName"), "pppp>i", [kind, LEVEL_ON, name, cell])
+    const id = failed == 0 ? system.word(cell, 4) : 0
+    const release = system.find(foundation, "CFRelease")
+    system.call(release, "p>v", [kind])
+    system.call(release, "p>v", [name])
+    system.release(cell)
+    return id
+  } catch (e: system.Missing) {
+    return 0
+  }
+}
+
+door function dropped(host: string, held: int) uses shell {
+  try {
+    if (host == "windows") {
+      system.call(system.find(system.open("kernel32.dll"), "SetThreadExecutionState"), "p>u", [STAYS])
+    } else {
+      system.call(system.find(system.open(POWER), "IOPMAssertionRelease"), "p>i", [held])
+    }
+  } catch (e: system.Missing) {
+    return
+  }
+}
+
+door function heldFor(ticket: int): string {
+  jobs.heeds(ticket)
+  return referenceCount == 0 ? "" : reason
 }
 
 door function keeperEnded() {
   keeperRuns = false
 }
 
-door function startPreventSleep() uses files, shell, clock {
-  referenceCount += 1
-  if (referenceCount == 1 && !keeperRuns && files.system() == "macos") {
-    keeperRuns = true
-    jobs.kept(spawn keeper())
+function helperWords(desktop: string, why: string): string[] {
+  if (desktop == "") return ["systemd-inhibit", "--what=idle", "--who=Mercury", `--why=${why}`]
+  if (desktop.includes("GNOME")) return ["gnome-session-inhibit", "--inhibit", "suspend", "--reason", why]
+  return desktop.includes("KDE") ? ["kde-inhibit", "--power"] : []
+}
+
+function helper(why: string): int uses files, shell {
+  const words = helperWords(shell.env("XDG_CURRENT_DESKTOP") ?? "", why)
+  if (words.length == 0) {
+    return -1
   }
-}
-
-door function stopPreventSleep() {
-  referenceCount = max(0, referenceCount - 1)
-}
-
-function helper(): int uses files, shell {
-  const env = subprocessEnv.subprocessEnv("own", false)
-  const child = shell.start(`exec caffeinate -i -t ${HELPER_SECONDS}`, { env }) catch (e: shell.NotStarted) {
+  const child = shell.start([...words, "sleep", `${HELPER_SECONDS}`], { env: subprocessEnv.subprocessEnv("own", false) }) catch (e: shell.NotStarted) {
     return -1
   }
   return child
 }
 
 function keeper(): int uses files, shell, clock {
-  while (held() > 0) {
-    const child = helper()
+  let ticket = jobs.signal()
+  let why = heldFor(ticket)
+  while (why != "") {
+    const child = helper(why)
+    if (child < 0) {
+      break
+    }
     const until = clock.awake() + RESTART_MS
-    while (held() > 0 && clock.awake() < until) {
-      clock.sleep(GLANCE_MS)
+    while (why != "" && clock.awake() < until) {
+      clock.wait(ticket, until - clock.awake())
+      ticket = jobs.signal()
+      why = heldFor(ticket)
     }
-    if (child >= 0) {
-      shell.stop(child)
-    }
+    processGroup.endProcessTree(shell.pid(child), "TERM")
+    shell.stop(child)
   }
   keeperEnded()
   return 0

@@ -38,19 +38,37 @@ function expandTilde(path: string): string uses files, shell {
   return hostPaths.expandTildeWithHome(path, found)
 }
 
+function denyRuleFor(forms: string[], context: permissions.ToolPermissionContext, toolType: string): permissions.PermissionRule | null uses files, shell {
+  for (const form of forms) {
+    const rule = filesystem.matchingRuleForInput(form, context, toolType, "deny")
+    if (rule == null) {
+      continue
+    }
+    return rule
+  }
+  return null
+}
+
+function denyRuleAt(path: string, cwd: string, context: permissions.ToolPermissionContext, toolType: string): permissions.PermissionRule | null uses files, shell {
+  const unc = filesystem.checkUncPathPermission(path, context, toolType)
+  if (unc != null) {
+    const said = unc.decisionReason
+    return unc.behavior == "deny" && said != null && said.type == "rule" ? said.rule : null
+  }
+  const resolved = fsOperations.resolvedForCheck(paths.join(filesPath.style(), cwd, path)).resolvedPath
+  return denyRuleFor(filesystem.getResolvedWorkingDirPaths(resolved), context, toolType)
+}
+
 function isPathAllowed(resolvedPath: string, context: permissions.ToolPermissionContext, operationType: FileOperationType, precomputed: string[] | null): PathCheckResult uses files, shell, random {
   const pathsToCheck = precomputed ?? filesystem.getResolvedWorkingDirPaths(resolvedPath)
   const toolType = operationType == "read" ? "read" : "edit"
-  for (const candidate of pathsToCheck) {
-    const denyRule = filesystem.matchingRuleForInput(candidate, context, toolType, "deny")
-    if (denyRule == null) {
-      continue
-    }
+  const denyRule = denyRuleFor(pathsToCheck, context, toolType)
+  if (denyRule != null) {
     return { allowed: false, decisionReason: { type: "rule", rule: denyRule } }
   }
   const steering = operationType != "read" && (context.mode == "default" || context.mode == "flow") && filesystem.isInstructionEstatePath(resolvedPath, context.mode == "flow")
   if (operationType != "read") {
-    if (!steering && filesystem.checkEditableInternalPath(resolvedPath, null).behavior == "allow") {
+    if (!steering && filesystem.checkEditableInternalPath(resolvedPath, null, context).behavior == "allow") {
       return { allowed: true, decisionReason: null }
     }
     const safety = filesystem.checkPathSafetyForAutoEdit(resolvedPath, pathsToCheck, context)
@@ -142,15 +160,15 @@ function validatePath(path: string, cwd: string, context: permissions.ToolPermis
   if (expanded.includes("\$") || expanded.includes("%") || expanded.startsWith("=")) {
     return { allowed: false, resolvedPath: expanded, decisionReason: { type: "other", reason: "shell expansion syntax in paths requires manual approval" } }
   }
-  const style = fsOperations.style()
+  const style = filesPath.style()
   if (regex.test(GLOB_META_RE, expanded)) {
     if (operationType != "read") {
       return { allowed: false, resolvedPath: expanded, decisionReason: { type: "other", reason: "glob patterns are not allowed in write operations; specify an exact file path" } }
     }
     const target = expanded.includes("..") ? expanded : globBaseDirectory(expanded)
-    const resolvedPath = fsOperations.safeResolvePath(paths.join(style, cwd, target)).resolvedPath
+    const resolvedPath = fsOperations.resolvedForCheck(paths.join(style, cwd, target)).resolvedPath
     return checked(resolvedPath, isPathAllowed(resolvedPath, context, operationType, null))
   }
-  const resolvedPath = fsOperations.safeResolvePath(paths.join(style, cwd, expanded)).resolvedPath
+  const resolvedPath = fsOperations.resolvedForCheck(paths.join(style, cwd, expanded)).resolvedPath
   return checked(resolvedPath, isPathAllowed(resolvedPath, context, operationType, null))
 }

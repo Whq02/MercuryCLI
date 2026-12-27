@@ -1,0 +1,164 @@
+const PLAN_WORDS = regex.compile("usage limit|limit exhausted|usage quota has been exhausted|(?:hour|week|month) allocated quota exceeded|exhausted your capacity|(?:quota|limit) will reset|reached (?:today's|your monthly)|MONTHLY_REQUEST_COUNT|USAGE_QUOTA_EXCEEDED|(?:enough|insufficient) GitLab credits|GoUsageLimitError|credit balance is insufficient|Extra Usage (?:balance|limit)|user_(?:global|weekly)_rate_limited|\\b(?:free_)?quota_exceeded\\b|overage_limit_reached|additional_spend_limit_reached", "i")
+const LIMIT_ROW = regex.compile("^[^\\n]{1,60} says this account's [^\\n]{1,80} is reached", "")
+const SPAN = regex.compile("\\b(\\d+)[- ]?(h|hr|hour|hours|d|day|days)\\b", "i")
+const HOURS = regex.compile("\\bhour\\b", "i")
+const WEEK = regex.compile("\\bwk\\b|week|\\b7[- ]?d(?:ays?)?\\b", "i")
+const GITLAB_CREDITS = regex.compile("USAGE_QUOTA_EXCEEDED|GitLab credits", "i")
+const MONTH = regex.compile("month|billing cycle|USAGE_QUOTA_EXCEEDED|GitLab credits|\\b30[- ]?d(?:ays?)?\\b", "i")
+const DAY = regex.compile("\\btoday|\\bdaily\\b", "i")
+const REFUSED_WITH = [402, 403, 429]
+const NAMED_WITH = [400, 402, 403, 429]
+const MINIMAX_PLAN_CODES = [2056, 2067]
+const FULL = 100
+const NEARLY_FULL = 95
+const SWITCH_ACCOUNTS = "Switch accounts with /logins to keep working past this window."
+const ASKED_AGAIN_MS = 10000
+const ANSWER_LOOK_MS = 50
+const OPENS_WITHIN_MS = 120000
+const OPENING_LOOK_MS = 15000
+
+type Reached = { name: string, endsAtMs?: int }
+
+cache(16) let askedAt: Map<string, int> = new Map()
+let asking: string[] = []
+
+door function begins(family: string, now: int): "asks" | "waits" | "knows" {
+  if (asking.includes(family)) {
+    return "waits"
+  }
+  const last = askedAt.get(family)
+  if (last != null && stampOrder.fresh(last, ASKED_AGAIN_MS, now)) {
+    return "knows"
+  }
+  asking.push(family)
+  return "asks"
+}
+
+door function answered(family: string, now: int) {
+  asking = asking.filter(each => each != family)
+  askedAt.set(family, now)
+}
+
+function ask(family: string, model: string) uses files, screen, shell, network, clock, random, secrets {
+  let turn = begins(family, clock.now())
+  while (turn == "waits") {
+    clock.sleep(ANSWER_LOOK_MS)
+    turn = begins(family, clock.now())
+  }
+  if (turn == "asks") {
+    providerUsage.refreshFamilyUsage(family, model, "limit")
+    answered(family, clock.now())
+  }
+}
+
+function isLimitRow(text: string): bool {
+  return regex.test(LIMIT_ROW, text)
+}
+
+function nameIn(words: string): string {
+  if (regex.test(WEEK, words)) {
+    return "weekly limit"
+  }
+  if (regex.test(MONTH, words)) {
+    return "monthly limit"
+  }
+  if (regex.test(DAY, words)) {
+    return "daily limit"
+  }
+  const span = regex.find(SPAN, words, 0)
+  if (span != null) {
+    return `${regex.group(span, words, 1) ?? ""}-${(regex.group(span, words, 2) ?? "").toLowerCase().startsWith("h") ? "hour" : "day"} limit`
+  }
+  return regex.test(HOURS, words) ? "5-hour limit" : words == "quota" ? "quota" : "usage limit"
+}
+
+function named(fault: dialog.Fault): string | null {
+  const code = fault.code ?? ""
+  const said = fault.said ?? fault.message
+  const minimax = compatFaults.numberIn(compatFaults.MINIMAX_CODE, code)
+  const window = (minimax != null && MINIMAX_PLAN_CODES.includes(minimax)) || zaiClient.planLimit(compatFaults.numberIn(compatFaults.ZAI_CODE, code)) == "window"
+  return window || regex.test(PLAN_WORDS, code) || regex.test(PLAN_WORDS, said) ? nameIn(`${code} ${said}`) : null
+}
+
+function nextMonth(now: int): int | null {
+  const today = dates.utc(now)
+  return today == null ? null : today.month == 12 ? dates.utcDay(today.year + 1, 1, 1) : dates.utcDay(today.year, today.month + 1, 1)
+}
+
+function windowsOf(view: providerUsage.ActiveSourceUsage, model: string): providerUsage.UsageWindowView[] {
+  return view.provider == "gemini" ? geminiPlanQuota.geminiPlanSessionWindows(view.figures ?? [], { model, usedModels: [] }) : view.windows
+}
+
+function statesWindows(view: providerUsage.ActiveSourceUsage, model: string): bool {
+  return view.shape == "subscription-windows" || windowsOf(view, model).length > 0
+}
+
+function windowTells(status: int | null, family: string, model: string): bool uses files, screen, shell, clock, random, secrets {
+  if (status == 429) {
+    return family == "meta" || (family == "openai-compat" && providerUsageMimo.plan(model) != null)
+  }
+  return statesWindows(providerUsage.usageForProvider(family, model), model)
+}
+
+function opensAt(ends: int | null, now: int): int | null {
+  return ends != null && ends <= now && now - ends < OPENS_WITHIN_MS ? now + OPENING_LOOK_MS : ends
+}
+
+function fullIn(view: providerUsage.ActiveSourceUsage, model: string, now: int, least: int): Reached | null {
+  const apart = view.limited?.windowName
+  if (view.provider == "openai" && apart != null) {
+    return { name: apart, endsAtMs: view.limited?.resetsAtMs }
+  }
+  let last: Reached | null = null
+  for (const window of windowsOf(view, model)) {
+    const ends = opensAt(window.resetsAtMs, now)
+    if (window.state != "live" || usagePercent.whole(window.usedPct ?? 0.0) < least || (ends ?? now + 1) <= now || (last != null && (last.endsAtMs ?? 0) >= (ends ?? 0))) {
+      continue
+    }
+    last = { name: view.provider == "gemini" ? "quota" : nameIn(window.label), endsAtMs: ends }
+  }
+  return last
+}
+
+function reached(target: route.Target, model: string, fault: dialog.Fault, now: int): Reached | null uses files, screen, shell, network, clock, random, secrets {
+  const name = named(fault)
+  if (target.family == "anthropic" || messagesDoor.home(target) || !(name == null ? REFUSED_WITH : NAMED_WITH).includes(fault.status ?? 0) || responses.isSharedLimit(fault)) {
+    return null
+  }
+  const asked = recoveryBudget.providerAskedWaitMs(fault, now) ?? fault.retryMs
+  const wait = asked > 0 ? asked : recoveryBudget.statedResetMs(fault.said ?? "") ?? -1
+  if (name == null && (wait > 0 || !windowTells(fault.status, target.family, model))) {
+    return null
+  }
+  if (target.family == "openai" && fault.kind == "usage-limit" && wait > 0) {
+    openaiLimitState.recordOpenaiUsageLimit(now + wait, "chatgpt-subscription", now, openaiLimitState.limitApart(fault.headers))
+  }
+  ask(target.family, model)
+  const full = fullIn(providerUsage.usageForProvider(target.family, model), model, now, name == null ? FULL : NEARLY_FULL)
+  if (full == null) {
+    return name == null ? null : { name, endsAtMs: wait > 0 ? now + wait : regex.test(GITLAB_CREDITS, `${fault.code ?? ""} ${fault.said ?? ""}`) ? nextMonth(now) : null }
+  }
+  return wait > 0 ? { name: full.name, endsAtMs: now + wait } : full
+}
+
+function rows(target: route.Target, model: string, limit: Reached, now: int): string uses files, screen, shell, clock, random, secrets {
+  const ends = limit.endsAtMs
+  const at = ends == null ? null : textFormat.formatResetTime(ends / 1000, now)
+  const usage = providerUsage.usageForProvider(target.family, model)
+  const lines = [
+    `${compatChatCallModel.providerName(target)} says this account's ${limit.name} is reached on ${engineModel.renderModelName(model)}${at == null ? "" : `${itemGap.GAP}resets ${at}`}`,
+    planResets.atLimit(usage.resets ?? [], usage.carry?.state == "carries", now) ?? "",
+    slotSwitch.slotWallAppendix(target.family).trim(),
+    SWITCH_ACCOUNTS
+  ]
+  return lines.filter(line => line != "").join("\n")
+}
+
+function refusal(target: route.Target, model: string, fault: dialog.Fault, now: int): dialog.Fault | null uses files, screen, shell, network, clock, random, secrets {
+  const limit = reached(target, model, fault, now)
+  if (limit == null) {
+    return null
+  }
+  const ends = limit.endsAtMs
+  return { ...fault, kind: "usage-limit", status: 429, inStream: false, classification: "rate_limit", error: "rate_limit", said: fault.said ?? fault.message, message: rows(target, model, limit, now), retryMs: ends == null ? -1 : max(0, ends - now), statedReset: ends != null, retryable: ends != null }
+}

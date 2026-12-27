@@ -83,11 +83,11 @@ function tokens(text: string): TokenRow[] fails hostHttp.HostVendorShapeError {
   return result
 }
 
-function ensureImage(client: ModalClient, limitMs: int, stopped: () => bool): string uses files, shell, clock, network, random fails modalCli.ModalFailure {
+function ensureImage(client: ModalClient, registryImage: string | null, limitMs: int, stopped: () => bool): string uses files, shell, clock, network, random fails modalCli.ModalFailure {
   if (stopped()) {
     fail failed("The run was stopped.")
   }
-  const output = modalCli.sandbox(client, ["ensure-image"], limitMs)
+  const output = modalCli.sandbox(client, registryImage == null ? ["ensure-image"] : ["ensure-image", registryImage], limitMs)
   const built: ImageRow = json.parse(modalCli.jsonOf(output)) catch {
     fail failed("Modal did not return an image id.")
   }
@@ -141,8 +141,6 @@ const PROXY_SECRET = regex.compile("^ws-[A-Za-z0-9_-]+$", "")
 
 const VOLUME_CHARS = regex.compile("[^a-z0-9._-]+", "g")
 
-const CONTROLS = regex.compile("[\\p{Cc}\\p{Cf}]+", "gu")
-
 const PORT = 30000
 
 const MODAL_KEY_NOTICE = "Mercury runs Modal’s own command-line tool from its folder and hands it your token in its environment only; the endpoint gets a proxy token of its own, deleted at Terminate"
@@ -150,12 +148,6 @@ const MODAL_KEY_NOTICE = "Mercury runs Modal’s own command-line tool from its 
 const MODAL_VOLUME_PRICE = "$0.09 a GiB a month with 1 TiB a month free"
 
 const MODAL_STORAGE_NOTICE = `Billed by the second while a container runs. It sleeps after ${IDLE_MINUTES} min idle and costs $0 asleep. The weights stay on a Modal Volume named for the model, ${MODAL_VOLUME_PRICE}, until you delete it.`
-
-const TOKEN_REFUSED = "Modal refused this token. Make a new one at https://modal.com/settings/tokens and paste both parts. Nothing was saved."
-
-const TOKEN_DENIED = "Modal knows this token but gives it no access to this workspace. Make one with access at https://modal.com/settings/tokens and paste both parts. Nothing was saved."
-
-const TOKEN_SILENT = "Modal did not answer in 30 s. Nothing was saved. Check the connection and paste the token again."
 
 let servers: Map<string, ModalServer> = new Map()
 cache(64) let errorsReadAt: Map<string, int> = new Map()
@@ -201,10 +193,10 @@ function proxyPath(id: string): string uses files, shell fails hostStore.HostFai
   if (!regex.test(APP_NAME, id)) {
     fail failed(`Modal rentals carry one of Mercury\u{2019}s app names; ${id} is not one.`)
   }
-  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "modal-proxy"))
+  const dir = hostStore.ensureDirectory(filesPath.join(hostStore.hostDirectory(), "modal-proxy"))
   files.chmod(dir, 0o700) catch {
   }
-  return hostStore.joined(dir, `${id}.key`)
+  return filesPath.join(dir, `${id}.key`)
 }
 
 function readProxyBearer(id: string): string | null uses files, shell fails hostStore.HostFailed {
@@ -264,21 +256,6 @@ function recordOf(id: string): hostStore.HostRecord | null uses files, shell {
     null
   }
   return record
-}
-
-function checkKey(client: ModalClient) uses files, shell, clock, network, random fails hostVendors.VendorFailure {
-  try {
-    modalCli.call(client, "token info", [], "check the token", 30000)
-  } catch (e: hostHttp.HostVendorNetworkError) {
-    fail hostHttp.HostVendorNetworkError { message: TOKEN_SILENT, reason: e.reason }
-  } catch (e: hostHttp.HostVendorHttpError) {
-    if (e.status == 401 || e.status == 403) {
-      fail hostHttp.HostVendorHttpError { message: e.status == 401 ? TOKEN_REFUSED : TOKEN_DENIED, status: e.status }
-    }
-    fail failed(`${e.message}. Nothing was saved.`)
-  } catch (e: hostStore.HostFailed) {
-    fail failed(`${e.message}. Nothing was saved.`)
-  }
 }
 
 function search(listed: recipes.HostRecipe[]): runpod.HostOffer[] {
@@ -368,7 +345,7 @@ function knock(client: ModalClient, id: string): int uses files, shell, clock, n
   const bearer = readProxyBearer(id) ?? fail failed(`The proxy token of ${id} is not on this computer, so Mercury cannot reach its Server; Terminate it and start again.`)
   const answer = fetchDeadline.fetchWithProviderDeadline("Modal", 15000, "GET", `${origin}/v1/models`, { Authorization: `Bearer ${bearer}` }, "")
   if (answer.status == 0) {
-    fail hostHttp.HostVendorNetworkError { message: `The Server of ${id} did not answer${itemGap.GAP}${modalCli.clean(client, answer.error).split(bearer).join("[redacted]").slice(0, 160)}`, reason: "no answer" }
+    fail hostHttp.HostVendorNetworkError { message: `The Server of ${id} did not answer${itemGap.GAP}${utf8.slice(modalCli.clean(client, answer.error).split(bearer).join("[redacted]"), 0, 160)}`, reason: "no answer" }
   }
   if (answer.status == 401 || answer.status == 403) {
     fail hostHttp.HostVendorHttpError { message: `The Server of ${id} refused its proxy token (HTTP ${answer.status}); Terminate it and start again.`, status: answer.status }
@@ -438,7 +415,7 @@ function create(client: ModalClient, offer: runpod.HostOffer, name: string, now:
   }
   const gpu = GPUS.get(recipe.gpu) ?? fail failed(`Modal does not sell ${recipe.gpu} here; nothing was deployed.`)
   const dir = `/workspace/mercury-host/${recipe.id}`
-  const script = [`mkdir -p ${boxExecution.shQuote(dir)}`, ...hostSsh.hostRecipeFileWrites(recipe, dir), hostSsh.hostEngineScript(recipe, dir, { prebuilt: recipe.engine == "llamacpp", pod: false, host: "0.0.0.0" })].join("\n")
+  const script = [`mkdir -p ${shellQuoting.posixSingleQuote(dir)}`, ...hostSsh.hostRecipeFileWrites(recipe, dir), hostSsh.hostEngineScript(recipe, dir, { prebuilt: recipe.engine == "llamacpp", pod: false, host: "0.0.0.0" })].join("\n")
   const made = modalCli.call(client, "workspace proxy-tokens create", ["--name", name, "--json"], "make a proxy token") catch (e) {
     fail hostHttp.HostCreateError { message: e.message + `${itemGap.GAP}nothing was deployed.`, outcome: "refused" }
   }
@@ -454,7 +431,7 @@ function create(client: ModalClient, offer: runpod.HostOffer, name: string, now:
     fail failed(e.message)
   }
   const timeout = (hostCosts.hostSetupTimeout(recipe) + 999) / 1000
-  const args = ["--image", registryImage(recipe.image), "--port", String(PORT), "--entrypoint", "bash", "--cmd", "-c " + boxExecution.shQuote(script), "--gpu", gpu.modal + ":" + String(recipe.count), "--volume", modalVolume(recipe) + ":" + dir, "--app-name", name, "--target-concurrency", "none", "--scaledown-window", String(IDLE_SECONDS), "--startup-timeout", String(timeout), "-y"]
+  const args = ["--image", registryImage(recipe.image), "--port", String(PORT), "--entrypoint", "bash", "--cmd", "-c " + shellQuoting.posixSingleQuote(script), "--gpu", gpu.modal + ":" + String(recipe.count), "--volume", modalVolume(recipe) + ":" + dir, "--app-name", name, "--target-concurrency", "none", "--scaledown-window", String(IDLE_SECONDS), "--startup-timeout", String(timeout), "-y"]
   try {
     modalCli.call(client, "server deploy", args, "deploy " + name, 3600000)
   } catch (error: hostHttp.HostVendorHttpError) {
@@ -534,7 +511,7 @@ function keptVolumes(client: ModalClient): hostVendor.HostKeptVolume[] uses file
   for (const row of rows) {
     if (row.name.startsWith("mercury-")) {
       const matching = listed.find(recipe => modalVolume(recipe) == row.name)
-      const value: hostVendor.HostKeptVolume = { name: row.name, bytes: weightBytes(client, row.name), createdAt: isoOf(row.created_at) }
+      const value: hostVendor.HostKeptVolume = { name: row.name, bytes: weightBytes(client, row.name) }
       result.push(matching != null ? { ...value, model: matching.model } : value)
     }
   }
@@ -594,7 +571,7 @@ function terminate(client: ModalClient, id: string, readOnly: hostRetry.HostRead
   if (token != null) {
     stopOrGone(client, "workspace proxy-tokens delete", token, "delete the proxy token of " + id)
   }
-  const until = clock.now() + 120000
+  const until = clock.awake() + 120000
   while (true) {
     const listed = catch stillListed(client, id, token, readOnly)
     if (!listed.ok) {
@@ -607,7 +584,7 @@ function terminate(client: ModalClient, id: string, readOnly: hostRetry.HostRead
     if (!listed.value) {
       break
     }
-    if (clock.now() >= until) {
+    if (clock.awake() >= until) {
       fail failed(`Modal still lists ${id} or its proxy token, so the stop is not confirmed and it may still bill. Check https://modal.com/apps and Terminate again.`)
     }
     clock.sleep(2000)

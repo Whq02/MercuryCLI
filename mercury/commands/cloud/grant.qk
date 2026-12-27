@@ -8,7 +8,7 @@ type CiIo = { budget: int | null, cwd: string, stopped: () => bool, write: (line
 
 type StartCi = (args: string[], io: CiIo) => int uses files, shell, network, clock, random, secrets, screen
 
-type Held = { session: string, repo: string, logDir: string, host: operatorCaller.PeerProcess, start: StartCi, manual: CiGrant | null, budgets: Map<string, int>, listener: int, folder: string, address: string }
+type Held = { session: string, repo: string, logDir: string, host: operatorCaller.PeerProcess, start: StartCi, manual: CiGrant | null, budgets: Map<string, int>, listener: int, address: string }
 
 type Frame = { say?: string, exit?: int }
 
@@ -37,7 +37,7 @@ let outbox: Map<int, Frame[]> = new Map()
 let running: Map<int, bool> = new Map()
 
 function vastOffer(maxSeconds: int, askId: int | null, maxNetworkUsd: float | null): rental.VastRentSpec {
-  return { vendor: "vast", maxMs: maxSeconds * 1000, idleMs: 300000, askId, maxNetworkUsd }
+  return { maxMs: maxSeconds * 1000, askId, maxNetworkUsd }
 }
 
 function addressFile(session: string): string uses files, shell fails GrantFailed {
@@ -186,13 +186,12 @@ function close(entry: Held): int[] uses files, shell, network {
   if (!dropped(entry.session, entry.listener)) {
     return []
   }
-  network.close(entry.listener) catch { }
+  network.close(entry.listener)
   const file = addressFile(entry.session) catch { "" }
   if (file != "") {
     files.remove(file) catch { }
   }
   files.remove(entry.address) catch { }
-  files.remove(entry.folder) catch { }
   return [...entry.budgets.values()]
 }
 
@@ -251,25 +250,20 @@ function open(grant: CiWindow, start: StartCi): Held uses files, shell, network,
     }
     closeAll(prior)
   }
-  const folder = paths.join(filesPath.style(), filesPath.tmpdir(), `mc-${uuid.randomUUID()}`)
-  const address = paths.join(filesPath.style(), folder, "grant.sock")
-  files.mkdir(folder) catch (e) {
-    fail GrantFailed { message: `${e}` }
+  const address = localDoor.at(mercuryTempDir.getMercuryTempDir(), `cloud grant ${uuid.randomUUID()}`) catch (e: controlSocket.ControlFolder) {
+    fail GrantFailed { message: e.words }
   }
-  files.chmod(folder, 0o700) catch { }
   const listener = network.listen(address) catch (e) {
-    files.remove(folder) catch { }
     fail GrantFailed { message: `${e}` }
   }
-  const entry: Held = { session: grant.session, repo: grant.repo, logDir: grant.logDir, host: grant.host, start, manual: null, budgets: new Map(), listener, folder, address }
+  const entry: Held = { session: grant.session, repo: grant.repo, logDir: grant.logDir, host: grant.host, start, manual: null, budgets: new Map(), listener, address }
   const file = addressFile(grant.session)
   const parent = file.slice(0, file.lastIndexOf("/"))
   files.mkdir(parent) catch { }
   files.chmod(parent, 0o700) catch { }
   fileStore.publishAtomicSync(file, address + "\n", { mode: 0o600 }) catch (e) {
-    network.close(listener) catch { }
+    network.close(listener)
     files.remove(address) catch { }
-    files.remove(folder) catch { }
     fail GrantFailed { message: `${e}` }
   }
   keep(entry)
@@ -296,7 +290,7 @@ function serve(session: string, listener: int) uses files, shell, network, clock
     }
     const conn = network.accept(listener, 1000) catch {
       TimedOut => {
-        const owner = controlSocket.readDaemonState()
+        const owner = daemonHome.readDaemonState()
         if (!shell.alive(entry.host.pid) || (owner != null && owner.pid != entry.host.pid)) {
           closeAll(entry)
           return
@@ -395,10 +389,10 @@ function asksForSession(asker: operatorCaller.PeerProcess, grant: Held): string[
     closeAll(grant)
     return cloudWords.HOST_GONE
   }
-  if (!placed.ok || protocol.text(placed.fields, "op") != "process-session" || protocol.text(placed.fields, "session") != grant.session) {
+  if (!placed.ok || jsonvalue.textAt(placed.fields, "op") != "process-session" || jsonvalue.textAt(placed.fields, "session") != grant.session) {
     return cloudWords.NOT_THIS_SESSION
   }
-  const args = ciArguments(operatorCaller.processArgv(asker.pid))
+  const args = ciArguments(shell.arguments(asker.pid))
   return args == null ? cloudWords.NOT_PLAIN_CI : args
 }
 
@@ -426,14 +420,14 @@ function sendFrame(conn: int, frame: Frame) uses network {
   if (connGone(conn)) {
     return
   }
-  network.send(conn, `${json.stringify(frame)}\n`.bytes(), 10000) catch {
+  network.sendText(conn, `${json.stringify(frame)}\n`, 10000) catch {
     connClosed(conn)
   }
 }
 
 function watchClose(conn: int) uses network {
   while (!connGone(conn)) {
-    const chunk = network.receive(conn, 4096, 60000) catch {
+    const chunk = network.receiveText(conn, 4096, 60000) catch {
       TimedOut => continue
       _ => {
         connClosed(conn)
@@ -468,7 +462,7 @@ function answer(entry: Held, conn: int) uses files, shell, network, clock, rando
     1
   }
   sendFrame(conn, { exit: code })
-  network.close(conn) catch { }
+  network.close(conn)
   connForget(conn)
 }
 
@@ -592,7 +586,7 @@ function answered(entry: Held, conn: int, request: string[] | string): int uses 
   if (ended != null && wirecore.text(ended, "reason") == "operator") {
     parts.push(cloudWords.stopped(leased == null ? "" : wirecore.text(leased, "vendor")))
   }
-  parts.push(told.length > SAID_MAX ? told.slice(0, SAID_MAX) + "\u{2026}" : told)
+  parts.push(utf8.clip(told, SAID_MAX))
   if (balance != "" && !told.includes(balance)) {
     parts.push(balance)
   }
@@ -616,10 +610,10 @@ function askGrantedCi(session: string, print: (text: string) => void uses files,
   let code: int | null = null
   let pending = ""
   while (true) {
-    const chunk = network.receive(conn, 65536, 86400000) catch {
+    const chunk = network.receiveText(conn, 65536, 86400000) catch {
       TimedOut => continue
       _ => {
-        network.close(conn) catch { }
+        network.close(conn)
         print(cloudWords.NO_GRANT)
         return 1
       }
@@ -627,7 +621,7 @@ function askGrantedCi(session: string, print: (text: string) => void uses files,
     if (chunk.length == 0) {
       break
     }
-    let lines = (pending + String.fromCharCode(...chunk)).split("\n")
+    let lines = (pending + chunk).split("\n")
     pending = lines.pop() ?? ""
     for (const line of lines) {
       const frame = json.parse<Frame>(line) catch { continue }
@@ -641,7 +635,7 @@ function askGrantedCi(session: string, print: (text: string) => void uses files,
       }
     }
   }
-  network.close(conn) catch { }
+  network.close(conn)
   if (code == null) {
     print(cloudWords.SCREEN_LEFT)
   }

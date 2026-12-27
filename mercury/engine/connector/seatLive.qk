@@ -33,13 +33,9 @@ type LiveTurnFactsV1 = {
   hooks: Map<string, hookWait.HookWait>,
   replyChars: int,
   thinkingChars: int,
-  thinkingBlocks?: int,
   wireOutputTokens: int | null,
   firstByteAtMs: int | null,
-  lastByteAtMs?: int | null,
   wait: json.Value
 }
-
-const IDLE_TURN_FACTS: LiveTurnFactsV1 = { hooks: {}, replyChars: 0, thinkingChars: 0, wireOutputTokens: null, firstByteAtMs: null, wait: null }
 
 const IDLE_LIVE: SessionLiveV1 = { inFlight: false, phase: "idle", agentsWaiting: 0, inProgressToolUseIDs: [], toolStartedAtMs: {}, turnStartedAtMs: null, calls: {} }

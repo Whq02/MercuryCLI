@@ -1,6 +1,6 @@
-type ParseEntry = { kind: "word", text: string } | { kind: "op", op: string } | { kind: "comment", comment: string }
+type ParseEntry = { kind: "word", text: string } | { kind: "op", op: string } | { kind: "comment" }
 
-type ShellParseResult = { success: bool, tokens: ParseEntry[], error: string }
+type ShellParseResult = { success: bool, tokens: ParseEntry[] }
 
 const OPERATORS = ["||", "&&", ";;", "|&", "<(", "<<<", ">>", ">&", "&", ";", "(", ")", "|", "<", ">"]
 
@@ -27,7 +27,7 @@ function tryParseShellCommand(cmd: string): ShellParseResult {
       continue
     }
     if (c == 35) {
-      tokens.push({ kind: "comment", comment: cmd.slice(i + 1) })
+      tokens.push({ kind: "comment" })
       break
     }
     const op = operatorAt(cmd, i)
@@ -76,7 +76,7 @@ function tryParseShellCommand(cmd: string): ShellParseResult {
     }
     tokens.push({ kind: "word", text: word })
   }
-  return { success: true, tokens, error: "" }
+  return { success: true, tokens }
 }
 
 function special(s: string, chars: string): bool {

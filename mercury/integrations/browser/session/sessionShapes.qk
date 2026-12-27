@@ -1,6 +1,7 @@
 type ConsoleEntry = { at: int, kind: string, text: string }
 
 const CONSOLE_RING_CAP = 250
+const DIALOG_ACTS = ["click", "press", "type", "select", "script", "drag"]
 const CONSOLE_ENTRY_CAP = 300
 const MAIN_TAB = "main"
 const ENDED_TABS_KEPT = 64
@@ -9,13 +10,15 @@ const POPUP_SETTLE_MS = 3000
 const FIRST_NAVIGATION_SILENCE_MS = 5000
 const FIRST_NAVIGATION_STARTS = 4
 
-type NavFailure = { url: string, errorText: string, at: clock.Awake }
+type NavFailure = { url: string, errorText: string }
 
-type DownloadNotice = { guid: string, url: string, filename: string, bytes: int, type: string | null, at: clock.Awake, done: bool, transfer: string }
+type DownloadNotice = { guid: string, url: string, filename: string, bytes: int, type: string | null, done: bool, transfer: string }
 
 type DownloadHome = { home: string, staging: string, agent: string }
 
 type PopupNote = { url: string, tab: string | null }
+
+type Resting = { tab: string, page: string, url: string, state: string, persist: bool, touched: bool, emulation: PageEmulation | null, opened: EnsureBrowserSessionOptions, reason: string, bare: bool, fault: resultText.Pair | null }
 
 function isBrowserErrorPage(url: string): bool {
   return url.startsWith("chrome-error://")
@@ -23,7 +26,7 @@ function isBrowserErrorPage(url: string): bool {
 
 type Nav = { seq: int, seen: int, web: int }
 
-type Popups = { count: int, last: string, log: PopupNote[] }
+type Popups = { count: int, log: PopupNote[] }
 
 type PolicyBlock = { url: string, reason: string, at: clock.Awake }
 
@@ -35,11 +38,11 @@ type NavWatch = { pendingUrl: string | null, frames: int, abortedAt: clock.Awake
 
 type DocResponse = { url: string, type: string | null }
 
-type Wiring = { consoleRing: ConsoleEntry[], nav: Nav, popups: Popups, navFailure: NavFailure | null, policyBlocks: PolicyBlock[], downloads: Downloads, navWatch: NavWatch, docResponses: DocResponse[], since: int }
+type Wiring = { consoleRing: ConsoleEntry[], consoleCount: int, nav: Nav, popups: Popups, navFailure: NavFailure | null, policyBlocks: PolicyBlock[], downloads: Downloads, navWatch: NavWatch, docResponses: DocResponse[], since: int }
 
 type AttachedBrowser = { endpoint: string, product: string, opened: string[], adopted: int, opensBehind: bool }
 
-type Resolution = { state: string, source: string, family: string, label: string, executablePath: string, buildId: string }
+type Resolution = { source: string, label: string, executablePath: string, buildId: string }
 
 type BrandVersion = { brand: string, version: string }
 
@@ -55,20 +58,19 @@ type FrameSession = { session: string, parent: string, target: string }
 
 type PageKit = { session: string, identity: PageIdentity | null, languages: string[], timeZone: string, presented: PagePresented | null, born: PagePresented | null, fetchHeld: bool, firstRequestUnarmed: bool, frames: FrameSession[] }
 
-type Frame = { id: string, parent: string, url: string, name: string, loader: string, events: string[], started: bool, session: string }
+type Frame = { id: string, parent: string, url: string, loader: string, sent: bool, events: string[], started: bool, session: string }
 
 type Context = { id: int, frame: string, world: string, session: string, util: string }
 
 type Extra = { status: int, text: string }
 
 type Request = {
-  id: string, frame: string, loader: string, url: string, method: string, type: string, navigation: bool, status: int, statusText: string, fromCache: bool,
-  contentType: string | null, done: bool, failure: string, base: int, baseText: string, wantsExtra: bool, extras: Extra[], extraHops: int, postData: string
+  id: string, frame: string, url: string, method: string, type: string, navigation: bool, status: int, statusText: string, fromCache: bool, done: bool, failure: string, base: int, baseText: string, wantsExtra: bool, extras: Extra[], extraHops: int, postData: string, serial: int
 }
 
 type Viewport = { width: int, height: int, deviceScaleFactor: float, isMobile: bool, hasTouch: bool, isLandscape: bool }
 
-type Birth = { opener: string | null, keep: bool, posted: bool, ready: bool, due: clock.Awake | null, waited: bool, died: clock.Awake | null, watching: bool }
+type Birth = { opener: string | null, keep: bool, ready: bool, due: clock.Awake | null, died: clock.Awake | null }
 
 type ConsoleWait = { kind: string, parts: string[], asked: int[], where: string, text: string, shown: string }
 
@@ -111,8 +113,15 @@ type InputState = { x: float, y: float, buttons: int, modifiers: int, pressed: s
 type Page = {
   target: string, session: string, url: string, frames: Frame[], contexts: Context[], requests: Request[], viewport: Viewport | null, closed: bool, crashed: bool, kit: PageKit,
   wiring: Wiring, birth: Birth | null, observe: FirstRequest | null, mend: Mend | null, opening: string | null, consoleWaits: ConsoleWait[], shown: string, emulation: PageEmulation | null,
-  input: InputState, emulatingMobile: bool, emulatingTouch: bool, emulatedNetwork: NetworkState | null, extraHeaders: Header[] | null, chooser: json.Value
+  input: InputState, emulatingMobile: bool, emulatingTouch: bool, emulatedNetwork: NetworkState | null, extraHeaders: Header[] | null, chooser: json.Value,
+  asks: Asks | null, treeOf: Map<string, string>, redrawn: string, asked: int, wrote: int, lookMs: int, told: Look | null, dragged: json.Value
 }
+
+type TreeRow = { at: int, node: int, depth: int, role: string, name: string, state: string, focused: bool, token: string }
+
+type Look = { document: string, rows: TreeRow[], target: int, asked: int }
+
+type Asks = { text: string, session: string }
 
 type Mend = { armed: bool, own: Header[] | null, hints: Header[] }
 
@@ -129,20 +138,20 @@ type LaunchArrivals = { origins: string[] | null, madeProfile: bool }
 type Hold = {
   id: int, wire: cdpSocket.Wire, seq: int, child: int, connected: bool, gone: bool, attached: AttachedBrowser | null, resolution: Resolution,
   sandboxDowngraded: bool, profileOrigin: string | null, profileDir: string | null, tempDir: string, logFile: string, headless: bool,
-  proxy: int, networkRefusal: NetworkRefusal, baseline: PagePresented, pages: Page[], front: string, watched: bool, birthsAsked: bool,
+  proxy: int, baseline: PagePresented, pages: Page[], front: string, watched: bool, birthsAsked: bool,
   downloads: DownloadHome | null, arriving: Arriving[], unwanted: string[], launchArrivals: LaunchArrivals | null, creating: int, product: string, userAgent: string,
-  waits: Wait[], frameTrees: int[], claiming: string[], grantHolders: GrantHolder[], rememberedAuth: string[]
+  waits: Wait[], claiming: string[], grantHolders: GrantHolder[], rememberedAuth: string[], comesBack: bool
 }
 
 type Wait = { id: int, kind: string, target: string, session: string }
 
-type OpenedBy = { tab: string, op: string, posted: bool }
-
 type Point = { x: float, y: float }
 
-type Tab = { tab: string, serial: int, persist: bool, openedBy: OpenedBy | null, crashed: bool, acting: int, actOp: string, touched: bool, left: bool, hold: int, target: string, cursor: Point, clicked: Clicked | null }
+type Tab = { tab: string, serial: int, persist: bool, crashed: bool, acting: int, actOp: string, accepts: bool, answerText: string | null, touched: bool, left: bool, hold: int, target: string, cursor: Point, matched: Matched, clicked: Clicked | null, woken: resultText.Pair | null }
 
 type Clicked = { object: string, frame: string, at: clock.Awake }
+
+type Matched = { visible: int, passed: bool }
 
 type CheckedTarget = { tab: string, page: string, frame: string | null }
 
@@ -156,16 +165,16 @@ type Acted = { tab: string, popups: int }
 
 type HeldSecret = { ref: string, value: string }
 
-type CallState = { acted: Acted[], imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string, watch: string }
+type CallState = { acted: Acted[], imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string, watch: string, needs: string, dismissed: string[], sent: bool }
 
 type World = {
-  owner: string, lane: string, holds: Hold[], tabs: Tab[], ended: Ended[], emulated: Emulated[], pages: int, popups: int,
+  owner: string, lane: string, holds: Hold[], tabs: Tab[], resting: Resting[], kept: keptTabs.KeptTab[], ended: Ended[], emulated: Emulated[], pages: int, popups: int,
   transfers: browserTransfers.TransferBook, launching: bool, disposed: bool, approvedOrigins: string[], approvedSecretPairings: string[],
-  checkedActOrigin: CheckedAct | null, goneAt: clock.Awake | null, activeCalls: int, idleDue: clock.Awake | null, nextHold: int, halted: bool, call: CallState, heldSecrets: HeldSecret[]
+  checkedActOrigin: CheckedAct | null, goneAt: clock.Awake | null, activeCalls: int, idleSince: clock.Awake | null, measuredAt: clock.Awake | null, nextHold: int, call: CallState, heldSecrets: HeldSecret[]
 }
 
 function freshCall(): CallState {
-  return { acted: [], imagePath: null, inlinePath: null, inlineMediaType: null, unread: "", watch: "" }
+  return { acted: [], imagePath: null, inlinePath: null, inlineMediaType: null, unread: "", watch: "", needs: "", dismissed: [], sent: false }
 }
 
 const BROWSER_CLOSE_BOUND_MS = 3000
@@ -173,21 +182,25 @@ const BROWSER_FINISH_BOUND_MS = 10000
 const BROWSER_PROTOCOL_TIMEOUT_MS = 90000
 const NAVIGATION_CAP_MS = 90000
 const BROWSER_IDLE_MS = 300000
+const BROWSER_KEPT_IDLE_MS = 1800000
+const BROWSER_SEARCH_IDLE_MS = 20000
+const BROWSER_MEMORY_BUDGET = 0x100000000
+const BROWSER_MEASURE_MS = 5000
 
 type Ensured = { tab: int, state: string, note: string, modelNote?: string }
 
-type EnsureBrowserSessionOptions = { origin: string | null, headless: bool | null, tab: string, births: bool, downloads: DownloadHome | null }
+type EnsureBrowserSessionOptions = { origin: string | null, headless: bool | null, tab: string, births: bool, downloads: DownloadHome | null, comesBack: bool }
 
 function newWiring(since: int): Wiring {
   return {
-    consoleRing: [], nav: { seq: 0, seen: 0, web: 0 }, popups: { count: 0, last: "", log: [] }, navFailure: null, policyBlocks: [],
+    consoleRing: [], consoleCount: 0, nav: { seq: 0, seen: 0, web: 0 }, popups: { count: 0, log: [] }, navFailure: null, policyBlocks: [],
     downloads: { count: 0, last: null, late: [] }, navWatch: { pendingUrl: null, frames: 0, abortedAt: null }, docResponses: [], since
   }
 }
 
 function world(owner: string, lane: string): World {
   return {
-    owner, lane, holds: [], tabs: [], ended: [], emulated: [], pages: 0, popups: 0, transfers: browserTransfers.newTransferBook(), launching: false,
-    disposed: false, approvedOrigins: [], approvedSecretPairings: [], checkedActOrigin: null, goneAt: null, activeCalls: 0, idleDue: null, nextHold: 1, halted: false, call: freshCall(), heldSecrets: []
+    owner, lane, holds: [], tabs: [], resting: [], kept: [], ended: [], emulated: [], pages: 0, popups: 0, transfers: browserTransfers.newTransferBook(), launching: false,
+    disposed: false, approvedOrigins: [], approvedSecretPairings: [], checkedActOrigin: null, goneAt: null, activeCalls: 0, idleSince: null, measuredAt: null, nextHold: 1, call: freshCall(), heldSecrets: []
   }
 }

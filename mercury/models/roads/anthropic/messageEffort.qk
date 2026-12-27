@@ -1,3 +1,5 @@
+type EffortPlan = { opened: string, steps: dialog.MessageEffortStep[] }
+
 const OUTPUT_CONFIG_WORD = regex.compile("\\boutput_config\\b", "")
 
 ring(256) let refusals: string[] = []
@@ -12,21 +14,53 @@ door function refuse(model: string) {
   }
 }
 
-function messageEffortSteps(model: string, rows: dialog.Turn[], sessionEffort: string): dialog.MessageEffortStep[] {
-  if (refusedFor(model)) {
-    return []
-  }
-  let steps: dialog.MessageEffortStep[] = []
-  let standing = sessionEffort
-  for (let after = 0; after < rows.length; after += 1) {
-    const effort = rows[after].replyEffort
-    if (effort == null || effort == standing) {
+function openingLevel(rows: dialog.Turn[], levels: Map<string, string>): string | null {
+  for (const row of rows) {
+    const level = row.role == "assistant" ? levels.get(row.effort ?? "") : null
+    if (level == null) {
       continue
     }
-    standing = effort
-    steps.push({ after, effort })
+    return level
   }
-  return steps
+  return null
+}
+
+function answers(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "result")
+}
+
+function asks(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind != "result")
+}
+
+function standsAfter(rows: dialog.Turn[], asker: int): int {
+  let at = asker
+  while (at > 0 && rows[at].role == "user" && !answers(rows[at])) {
+    at -= 1
+  }
+  return at > 0 && rows[at].role != "user" ? at : max(asker, 0)
+}
+
+function effortPlan(rows: dialog.Turn[], effort: string, levels: Map<string, string>, start: string | null = null): EffortPlan {
+  const opened = start ?? openingLevel(rows, levels) ?? levels.get(effort) ?? effort
+  let steps: dialog.MessageEffortStep[] = []
+  let standing = opened
+  let asker = -1
+  let wish: string | null = null
+  for (let at = 0; at <= rows.length; at += 1) {
+    if (at < rows.length && rows[at].role == "user") {
+      asker = at
+      wish = asks(rows[at]) ? rows[at].replyEffort : wish
+      continue
+    }
+    const level = levels.get((at == rows.length ? wish ?? effort : rows[at].effort ?? wish) ?? "")
+    if (level == null || level == standing) {
+      continue
+    }
+    steps.push({ after: standsAfter(rows, asker), effort: level })
+    standing = level
+  }
+  return { opened, steps }
 }
 
 function messageEffortRow(effort: string): string {

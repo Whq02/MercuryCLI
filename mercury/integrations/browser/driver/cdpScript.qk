@@ -1,0 +1,132 @@
+const COMPILE_MS = 2000
+const LEAVING_MS = 500
+const PROBE_MS = 300
+const STOP_MS = 1000
+
+const CALLED = "function () { return this(); }"
+
+const SHOWN = `function (value, cap) {
+  let left = 20000;
+  const above = [];
+  const short = text => text.length > 300 ? text.slice(0, 300) + '…' : text;
+  const plain = function (key, each) {
+    if (typeof each === 'bigint') return each + 'n';
+    if (typeof each === 'symbol') return String(each);
+    if (typeof each === 'function') return '[function ' + each.name + ']';
+    if (each === null || typeof each !== 'object') return each;
+    if ((left -= 1) < 0) return '…';
+    if (typeof each.nodeType === 'number' && typeof each.nodeName === 'string') return each.nodeType === 1 ? short(each.outerHTML) : short(each.nodeName + ' ' + (each.nodeValue ?? ''));
+    if (each instanceof Error) return String(each);
+    while (above.length > 0 && above[above.length - 1].holder !== this) above.pop();
+    if (above.some(one => one.each === each)) return '[circular]';
+    const holder = each instanceof Map ? Object.fromEntries(each) : each instanceof Set || each instanceof NodeList || each instanceof HTMLCollection ? [...each] : each;
+    above.push({ each, holder });
+    return holder;
+  };
+  let text;
+  try {
+    text = value.nodeType === 1 ? value.outerHTML : JSON.stringify(value, plain);
+    if (text.startsWith('"')) text = JSON.parse(text);
+  } catch (error) {
+    text = String(value);
+  }
+  return { text: text.slice(0, cap), length: text.length };
+}`
+
+type End = "value" | "threw" | "late" | "stuck" | "left"
+
+type Ran = { end: End, text: string, length: int }
+
+type Answer = { ran: Ran | null, object: json.Value }
+
+function plainly(object: json.Value): string | null {
+  const unserializable = wirecore.text(object, "unserializableValue")
+  if (unserializable != "") {
+    return unserializable
+  }
+  switch (wirecore.text(object, "type")) {
+    case "undefined":
+      return "undefined"
+    case "string":
+      return wirecore.text(object, "value")
+    case "symbol":
+      return wirecore.text(object, "description")
+    case "object", "function":
+      return wirecore.text(object, "subtype") == "null" ? "null" : null
+  }
+  return json.stringify(wirecore.at(object, "value"))
+}
+
+function thrown(details: json.Value): string {
+  const said = cdpPage.exceptionText(details)
+  const frames = cdp.list(wirecore.at(details, "stackTrace"), "callFrames")
+  const at = frames.length == 0 ? details : frames[0]
+  const line = cdp.whole(at, "lineNumber") + 1
+  const url = wirecore.text(at, "url")
+  return url != "" ? `${said} (${url}:${line})` : line > 1 ? prompts.browserScriptLine(said, line) : said
+}
+
+function late(mut w: sessionShapes.World, h: int, target: string, session: string, context: int): Ran uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  if (cdpPage.navigating(w, h, target)) {
+    return { end: "left", text: "", length: 0 }
+  }
+  try {
+    cdp.callWithin(w, h, session, "Runtime.evaluate", `{"expression":"1","contextId":${context}}`, PROBE_MS)
+    return { end: "late", text: "", length: 0 }
+  } catch (e: cdp.Protocol) {
+    cdp.callWithin(w, h, session, "Runtime.terminateExecution", "{}", STOP_MS) catch (e: cdp.Protocol) {
+      return { end: "stuck", text: "", length: 0 }
+    }
+  }
+  return { end: "stuck", text: "", length: 0 }
+}
+
+function asked(mut w: sessionShapes.World, h: int, target: string, session: string, context: int, method: string, params: string, until: clock.Awake): Answer uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  const left = until - clock.awake()
+  try {
+    const answer = cdp.callSoft(w, h, session, method, params, clock.awake() + LEAVING_MS, left < 1 ? 1 : left, target)
+    if (answer.abandoned) {
+      return { ran: { end: "left", text: "", length: 0 }, object: null }
+    }
+    const details = wirecore.at(answer.got, "exceptionDetails")
+    if (details != null) {
+      return { ran: { end: "threw", text: thrown(details), length: 0 }, object: null }
+    }
+    return { ran: null, object: wirecore.at(answer.got, "result") }
+  } catch (e: cdp.Protocol) {
+    if (cdpPage.replaced(e.message)) {
+      return { ran: { end: "left", text: "", length: 0 }, object: null }
+    }
+    if (clock.awake() < until) {
+      fail e
+    }
+    return { ran: late(w, h, target, session, context), object: null }
+  }
+}
+
+function run(mut w: sessionShapes.World, h: int, target: string, frame: string, script: string, cap: int, until: clock.Awake): Ran uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
+  const at = cdpPage.waitContext(w, h, target, frame, "main", until)
+  const context = w.holds[h].pages[cdpPage.pageAt(w, h, target)].contexts[at]
+  const whole = `(${script}\n)`
+  const compiled = cdp.callWithin(w, h, context.session, "Runtime.compileScript", `{"expression":${wirecore.quote(whole)},"sourceURL":"","persistScript":false,"executionContextId":${context.id}}`, COMPILE_MS)
+  const expression = wirecore.at(compiled, "exceptionDetails") == null ? whole : script
+  w.call.sent = true
+  let answer = asked(w, h, target, context.session, context.id, "Runtime.evaluate", `{"expression":${wirecore.quote(expression)},"contextId":${context.id},"replMode":true,"awaitPromise":true,"silent":true,"userGesture":true,"returnByValue":false,"objectGroup":"op"}`, until)
+  if (answer.ran == null && wirecore.text(answer.object, "type") == "function") {
+    answer = asked(w, h, target, context.session, context.id, "Runtime.callFunctionOn", `{"functionDeclaration":${wirecore.quote(CALLED)},"objectId":${wirecore.quote(wirecore.text(answer.object, "objectId"))},"awaitPromise":true,"silent":true,"userGesture":true,"returnByValue":false}`, until)
+  }
+  if (answer.ran == null && wirecore.text(answer.object, "subtype") == "promise") {
+    answer = asked(w, h, target, context.session, context.id, "Runtime.awaitPromise", `{"promiseObjectId":${wirecore.quote(wirecore.text(answer.object, "objectId"))},"returnByValue":false}`, until)
+  }
+  const ended = answer.ran
+  if (ended != null) {
+    return ended
+  }
+  const said = plainly(answer.object)
+  if (said != null) {
+    return { end: "value", text: said, length: utf8.count(said) }
+  }
+  const shown = asked(w, h, target, context.session, context.id, "Runtime.callFunctionOn", `{"functionDeclaration":${wirecore.quote(SHOWN)},"executionContextId":${context.id},"arguments":[${cdpPage.handle(wirecore.text(answer.object, "objectId"))},${cdpPage.value(`${cap}`)}],"silent":true,"returnByValue":true}`, until)
+  const value = wirecore.at(shown.object, "value")
+  return shown.ran ?? { end: "value", text: wirecore.text(value, "text"), length: cdp.whole(value, "length") }
+}

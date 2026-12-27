@@ -43,7 +43,7 @@ function same(a: string, b: string): bool {
 function digest(value: string): string {
   const digits = "0123456789abcdef"
   let out = ""
-  for (const b of shash256.digest(value.bytes())) {
+  for (const b of shash256.digestText(value)) {
     out = out + digits[b >> 4] + digits[b & 15]
   }
   return out
@@ -67,10 +67,6 @@ function approvalCode(): string uses random {
   return text
 }
 
-function escape(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
-}
-
 function quoted(value: string): string {
   let out = ""
   for (let i = 0; i < value.length; i += 1) {
@@ -78,14 +74,6 @@ function quoted(value: string): string {
     out += c == 92 || c == 34 ? `\\${value[i]}` : c < 32 || c > 126 ? " " : value[i]
   }
   return out
-}
-
-function texts(values: string[]): json.Value {
-  let list: json.Value[] = []
-  for (const value of values) {
-    list.push(value)
-  }
-  return { kind: "list", list }
 }
 
 function jsonAnswer(status: int, body: json.Value, headers: Pairs): listener.Answer {
@@ -119,19 +107,11 @@ function html(status: int, title: string, body: string): listener.Answer {
 }
 
 function notice(status: int, text: string): listener.Answer {
-  return html(status, "Mercury", `<p>${escape(text)}</p>`)
+  return html(status, "Mercury", `<p>${xml.escapeMarkup(text)}</p>`)
 }
 
 function empty(status: int, headers: Pairs): listener.Answer {
   return { status, headers, body: "", close: false }
-}
-
-function trimmedSlashes(path: string): string {
-  let end = path.length
-  while (end > 0 && path[end - 1] == "/") {
-    end -= 1
-  }
-  return path.slice(0, end)
 }
 
 function strippedSlash(path: string): string {
@@ -139,15 +119,15 @@ function strippedSlash(path: string): string {
 }
 
 function metadataOf(issuer: string): json.Value {
-  const methods = texts(["client_secret_basic", "client_secret_post", "none"])
+  const methods = jsonvalue.texts(["client_secret_basic", "client_secret_post", "none"])
   let m: Map<string, json.Value> = new Map()
   m.set("issuer", issuer)
   m.set("authorization_endpoint", `${issuer}/oauth/authorize`)
   m.set("token_endpoint", `${issuer}/oauth/token`)
   m.set("revocation_endpoint", `${issuer}/oauth/revoke`)
-  m.set("response_types_supported", texts(["code"]))
-  m.set("grant_types_supported", texts(["authorization_code", "refresh_token"]))
-  m.set("code_challenge_methods_supported", texts(["S256"]))
+  m.set("response_types_supported", jsonvalue.texts(["code"]))
+  m.set("grant_types_supported", jsonvalue.texts(["authorization_code", "refresh_token"]))
+  m.set("code_challenge_methods_supported", jsonvalue.texts(["S256"]))
   m.set("token_endpoint_auth_methods_supported", methods)
   m.set("revocation_endpoint_auth_methods_supported", methods)
   m.set("authorization_response_iss_parameter_supported", true)
@@ -260,14 +240,11 @@ function grantValue(grant: Grant): json.Value {
   m.set("accessExpiresAt", secondsOf(grant.accessExpiresAt))
   m.set("refresh", grant.refresh)
   m.set("refreshExpiresAt", secondsOf(grant.refreshExpiresAt))
-  m.set("retired", texts(grant.retired))
+  m.set("retired", jsonvalue.texts(grant.retired))
   return { kind: "map", map: m }
 }
 
-function stored(path: string): Grant[] | null uses files {
-  const text = files.read(path) catch {
-    return null
-  }
+function grantsIn(text: string): Grant[] | null {
   const value = wirecore.parse(text)
   if (value == null || value.kind != "map" || value.map.size != 1) {
     return null
@@ -287,23 +264,24 @@ function stored(path: string): Grant[] | null uses files {
   return out
 }
 
-function save(g: Gateway, held: Grant[]) uses files, shell fails FileError {
+function save(g: Gateway, held: Grant[]) uses files fails FileError {
   const folder = paths.dirname(filesPath.style(), g.path)
   const there = catch files.stat(folder)
   if (!there.ok) {
     files.mkdir(folder)
     files.chmod(folder, 448)
   }
+  files.update(g.path, _ => grantsText(held), 0o600)
+}
+
+function grantsText(held: Grant[]): string {
   let list: json.Value[] = []
   for (const grant of held) {
     list.push(grantValue(grant))
   }
   let record: Map<string, json.Value> = new Map()
   record.set("grants", { kind: "list", list })
-  const staged = `${g.path}.${shell.self()}.tmp`
-  files.write(staged, json.stringify({ kind: "map", map: record }))
-  files.chmod(staged, 384)
-  files.rename(staged, g.path)
+  return json.stringify({ kind: "map", map: record })
 }
 
 function drop(g: Gateway, mut held: Grant[], at: int) uses files, shell fails FileError {
@@ -316,20 +294,17 @@ function clientNamed(g: Gateway, name: string, id: string): bool {
 }
 
 door function start(g: Gateway) uses files, shell, clock fails FileError {
-  const read = stored(g.path)
-  if (read == null) {
-    return
-  }
   const now = clock.now()
-  grants = []
-  for (const grant of read) {
-    if (grant.resource == g.resource && grant.refreshExpiresAt > now && clientNamed(g, grant.client, grant.client_id)) {
-      grants.push(grant)
+  let standing = grants
+  files.update(g.path, text => {
+    const read = text == null ? null : grantsIn(text)
+    if (read == null) {
+      return null
     }
-  }
-  if (grants.length != read.length) {
-    save(g, grants)
-  }
+    standing = read.filter(grant => grant.resource == g.resource && grant.refreshExpiresAt > now && clientNamed(g, grant.client, grant.client_id))
+    return standing.length == read.length ? null : grantsText(standing)
+  }, 0o600) catch (e: files.NotFound) {}
+  grants = standing
 }
 
 function challengeAnswer(g: Gateway, description: string): listener.Answer {
@@ -382,7 +357,7 @@ function wellKnown(g: Gateway, r: listener.Request, path: string): listener.Answ
   if (asked == "/.well-known/oauth-protected-resource/mcp") {
     let m: Map<string, json.Value> = new Map()
     m.set("resource", g.resource)
-    m.set("authorization_servers", texts([g.issuer]))
+    m.set("authorization_servers", jsonvalue.texts([g.issuer]))
     return metadataAnswer(r, { kind: "map", map: m })
   }
   if (asked == "/.well-known/oauth-authorization-server") {
@@ -433,10 +408,10 @@ function bounce(g: Gateway, redirectUri: string, state: string | null, params: P
 }
 
 function consent(row: Pending, warning: string | null): listener.Answer {
-  const name = escape(row.client.name)
+  const name = xml.escapeMarkup(row.client.name)
   const targets = row.client.send.length
   const reach = `${name} can send outside reports to ${targets} session${targets == 1 ? "" : "s"}${row.client.run ? " and read reports in its own sessions, which spends your model usage. It cannot enter your sessions or approve anything." : ". It cannot start work, approve anything or spend your model usage."}`
-  return html(200, `Connect ${name} to Mercury`, `<p>${reach}</p><p>Enter the approval code shown by <code>${product.binaryName()} mcp-server</code>.</p>${warning != null ? `<p>${escape(warning)}</p>` : ""}<form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${row.id}"><label>Approval code <input name="code" inputmode="numeric" autocomplete="one-time-code" required></label> <button name="decision" value="approve">Approve</button> <button name="decision" value="deny" formnovalidate>Deny</button></form>`)
+  return html(200, `Connect ${name} to Mercury`, `<p>${reach}</p><p>Enter the approval code shown by <code>${product.binaryName()} mcp-server</code>.</p>${warning != null ? `<p>${xml.escapeMarkup(warning)}</p>` : ""}<form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${row.id}"><label>Approval code <input name="code" inputmode="numeric" autocomplete="one-time-code" required></label> <button name="decision" value="approve">Approve</button> <button name="decision" value="deny" formnovalidate>Deny</button></form>`)
 }
 
 function authorize(g: Gateway, mut waiting: Map<string, Pending>, query: Pairs): listener.Answer uses screen, clock, random {
@@ -678,7 +653,7 @@ function revoke(g: Gateway, mut held: Grant[], r: listener.Request): listener.An
 
 door function fetch(g: Gateway, r: listener.Request): listener.Answer | null uses files, shell, screen, clock, random fails FileError {
   const raw = requestUrl.path(r.target)
-  const path = trimmedSlashes(raw)
+  const path = strings.trimTrailing(raw, "/")
   if (path == "/.well-known/oauth-protected-resource") {
     return wellKnown(g, r, "/.well-known/oauth-protected-resource/mcp")
   }

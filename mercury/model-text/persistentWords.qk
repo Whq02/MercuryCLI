@@ -1,0 +1,7 @@
+const MODE = "Persistent mode is on. Continue until the full goal of the user is complete and a check shows that the result is correct. When the user gives a new task, the earlier tasks stay active.\n\nBefore your final answer, make a list of the steps that can improve the result. Do these steps. Then make a new list. Give the final answer only when no step improves the result. If a method does not work, use a different method.\n\nIf you must wait for a process, do other steps first. Then wait with Sleep or Monitor. Give the user each important result immediately, because your final answer stops the task.\n\nObey the instructions of the user. Do not make changes only to use the time."
+
+const DEADLINE = "The time is {now} UTC. The deadline for this task is {deadline} UTC. It replaces an earlier deadline."
+
+const TIME = "The time is {now} UTC."
+
+const ENDED = "Persistent mode is off. Do not use its instructions or its deadline."

@@ -7,12 +7,12 @@ function ensureExtensionsLoaded(): activeExtensions.ActiveSet uses files, shell,
   if (kept != null) {
     return kept
   }
-  return extensionReload.reloaded(filesCwd.getOriginalCwd()).set
+  return extensionReload.reloaded(processState.getProjectRoot()).set
 }
 
 function extensionsHealthRow(): ExtensionsHealthRow uses files, shell, clock, random, secrets {
   const held = activeExtensions.held()
-  const set = held ?? activeExtensions.computeActiveSet(filesCwd.getOriginalCwd())
+  const set = held ?? activeExtensions.computeActiveSet(processState.getProjectRoot())
   if (held == null) {
     activeExtensions.publishActiveSet(null)
   }
@@ -27,7 +27,7 @@ function extensionsHealthRow(): ExtensionsHealthRow uses files, shell, clock, ra
         health = row.health
       }
     }
-    rows.push({ id: entry.id, active: health != null, health })
+    rows.push({ active: health != null, health })
     if (health == null) {
       continue
     }

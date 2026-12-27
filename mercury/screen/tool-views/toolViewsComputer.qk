@@ -1,25 +1,16 @@
 function clip(text: string, cap: int): string {
-  return computerSchema.utf16Length(text) > cap ? `${text.slice(0, workspaceEditApply.unitsToBytes(text, 0, text.length, cap))}\u{2026}` : text
-}
-
-function optional(value: json.Value, key: string): string | null {
-  const found = wirecore.at(value, key)
-  return found != null && found.kind == "string" ? found.string : null
+  return utf8.count(text) > cap ? `${text.slice(0, workspaceEditApply.unitsToBytes(text, 0, text.length, cap))}\u{2026}` : text
 }
 
 function targetOf(value: json.Value): fastRoad.ElementTarget {
   const nth = wirecore.at(value, "nth")
-  return { role: optional(value, "role"), name: optional(value, "name"), text: optional(value, "text"), nth: nth != null && nth.kind == "int" ? nth.int : null }
+  return { role: wirecore.textOrNull(value, "role"), name: wirecore.textOrNull(value, "name"), text: wirecore.textOrNull(value, "text"), nth: nth != null && nth.kind == "int" ? nth.int : null }
 }
 
 function conditionOf(value: json.Value): waitCondition.WaitCondition {
   const dialog = wirecore.at(value, "dialog")
   const gone = wirecore.at(value, "gone")
-  return { role: optional(value, "role"), name: optional(value, "name"), text: optional(value, "text"), title: optional(value, "title"), url: optional(value, "url"), dialog: dialog != null && dialog.kind == "bool" ? dialog.bool : null, focus: optional(value, "focus"), gone: gone != null && gone.kind == "bool" ? gone.bool : null }
-}
-
-function given(input: json.Value, key: string): bool {
-  return wirecore.at(input, key) != null
+  return { role: wirecore.textOrNull(value, "role"), name: wirecore.textOrNull(value, "name"), text: wirecore.textOrNull(value, "text"), title: wirecore.textOrNull(value, "title"), url: wirecore.textOrNull(value, "url"), dialog: dialog != null && dialog.kind == "bool" ? dialog.bool : null, focus: wirecore.textOrNull(value, "focus"), gone: gone != null && gone.kind == "bool" ? gone.bool : null }
 }
 
 function numberWords(input: json.Value, key: string, absent: string = "undefined"): string {
@@ -28,17 +19,17 @@ function numberWords(input: json.Value, key: string, absent: string = "undefined
 }
 
 function startWords(input: json.Value): string {
-  if (given(input, "target")) {
+  if (wirecore.at(input, "target") != null) {
     return metaComputer.targetWords(targetOf(wirecore.at(input, "target")))
   }
-  if (given(input, "ref")) {
+  if (wirecore.at(input, "ref") != null) {
     return `ref ${numberWords(input, "ref")}`
   }
   return `(${numberWords(input, "x")}, ${numberWords(input, "y")})`
 }
 
 function scrollsAtCentre(input: json.Value): bool {
-  return wirecore.text(input, "action") == "scroll" && !given(input, "x") && !given(input, "y") && !given(input, "target") && !given(input, "ref")
+  return wirecore.text(input, "action") == "scroll" && wirecore.at(input, "x") == null && wirecore.at(input, "y") == null && wirecore.at(input, "target") == null && wirecore.at(input, "ref") == null
 }
 
 function renderToolUseMessage(raw: json.Value): string | null {
@@ -61,14 +52,14 @@ function renderToolUseMessage(raw: json.Value): string | null {
     case "click", "doubleClick", "rightClick", "move":
       parts.push(`${startWords(input)}${modifiers}${count > 0 ? ` \u{d7}${count}` : ""}`)
     case "drag":
-      parts.push(`${startWords(input)} \u{2192} ${given(input, "toTarget") ? metaComputer.targetWords(targetOf(wirecore.at(input, "toTarget"))) : `(${numberWords(input, "toX")}, ${numberWords(input, "toY")})`}${modifiers}`)
+      parts.push(`${startWords(input)} \u{2192} ${wirecore.at(input, "toTarget") != null ? metaComputer.targetWords(targetOf(wirecore.at(input, "toTarget"))) : `(${numberWords(input, "toX")}, ${numberWords(input, "toY")})`}${modifiers}`)
     case "scroll":
       parts.push(`${scrollsAtCentre(input) ? "the centre of the last screenshot" : startWords(input)} by ${numberWords(input, "dx", "0")}, ${numberWords(input, "dy", "0")}${modifiers}`)
     case "type": {
       const text = wirecore.at(input, "text")
       if (text != null && text.kind == "string") {
         const quoted = json.stringify(text)
-        parts.push(`"${clip(quoted.slice(1, quoted.length - 1), 30)}" (${computerSchema.utf16Length(text.string)} chars)`)
+        parts.push(`"${clip(quoted.slice(1, quoted.length - 1), 30)}" (${utf8.count(text.string)} chars)`)
       }
     }
     case "key":
@@ -76,21 +67,21 @@ function renderToolUseMessage(raw: json.Value): string | null {
     case "hold":
       parts.push(`${wirecore.text(input, "key")} ${numberWords(input, "durationMs")}ms`)
     case "wait":
-      parts.push(given(input, "until") ? `until ${metaComputer.waitConditionWords(conditionOf(wirecore.at(input, "until")))}` : `${numberWords(input, "durationMs", "1000")}ms`)
+      parts.push(wirecore.at(input, "until") != null ? `until ${metaComputer.waitConditionWords(conditionOf(wirecore.at(input, "until")))}` : `${numberWords(input, "durationMs", "1000")}ms`)
     case "focusApp":
       parts.push(wirecore.text(wirecore.at(input, "focusApp"), "name"))
     case "read": {
       const clipboard = wirecore.at(input, "clipboard")
       if (clipboard != null && clipboard.kind == "bool" && clipboard.bool) {
         parts.push("clipboard")
-      } else if (given(input, "ref")) {
+      } else if (wirecore.at(input, "ref") != null) {
         parts.push(`ref ${numberWords(input, "ref")}`)
-      } else if (given(input, "target")) {
+      } else if (wirecore.at(input, "target") != null) {
         parts.push(metaComputer.targetWords(targetOf(wirecore.at(input, "target"))))
       }
     }
     case "find":
-      if (given(input, "target")) {
+      if (wirecore.at(input, "target") != null) {
         parts.push(metaComputer.targetWords(targetOf(wirecore.at(input, "target"))))
       }
     case "sequence":
@@ -101,7 +92,7 @@ function renderToolUseMessage(raw: json.Value): string | null {
       parts.push(`${startWords(input)} \u{2190} ${clip(path.slice(cut + 1), 30)}`)
     }
     case "fill":
-      parts.push(`${given(input, "target") ? metaComputer.targetWords(targetOf(wirecore.at(input, "target"))) : given(input, "ref") ? `ref ${numberWords(input, "ref")}` : ""} (${wirecore.text(input, "text").length} chars)`)
+      parts.push(`${wirecore.at(input, "target") != null ? metaComputer.targetWords(targetOf(wirecore.at(input, "target"))) : wirecore.at(input, "ref") != null ? `ref ${numberWords(input, "ref")}` : ""} (${wirecore.text(input, "text").length} chars)`)
   }
   return wrap.plain(parts.filter(part => part != "").join(" "))
 }

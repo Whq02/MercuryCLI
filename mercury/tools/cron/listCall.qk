@@ -2,11 +2,6 @@ const PAST_FIRE_GRACE_MS = 60000
 
 type ListOutput = { schedules: saturn.SaturnFactsRowV1[], rosterKnown: bool, pushedAtMs: int | null, pastDueHidden: int }
 
-function field(origin: Map<string, json.Value>, name: string): string {
-  const v = origin.get(name)
-  return v != null && v.kind == "string" ? v.string : ""
-}
-
 function deliveredFireRow(row: saturn.SaturnFactsRowV1, now: int, history: dialog.Turn[]): bool {
   const due = row.nextFireMs
   if (row.kind != "fire" || row.paused == true || due == null || due >= now - PAST_FIRE_GRACE_MS) {
@@ -17,11 +12,11 @@ function deliveredFireRow(row: saturn.SaturnFactsRowV1, now: int, history: dialo
     if (turn.role != "user" || origin == null || origin.kind != "map") {
       continue
     }
-    if (field(origin.map, "kind") != "saturn" || field(origin.map, "scheduleId") != row.id) {
+    if (jsonvalue.textAt(origin.map, "kind") != "saturn" || jsonvalue.textAt(origin.map, "scheduleId") != row.id) {
       continue
     }
     try {
-      if (dates.parse(field(origin.map, "firedAt")) >= due) {
+      if (dates.parse(jsonvalue.textAt(origin.map, "firedAt")) >= due) {
         return true
       }
     } catch (e: dates.BadDate) {

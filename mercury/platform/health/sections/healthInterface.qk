@@ -54,7 +54,7 @@ function themeTokens(): healthReport.CheckResult uses files, shell {
     }
   }
   if (unresolved.length == 0) {
-    return { status: "ok", evidence: `${themeTheme.THEME_NAMES.length} families resolve every role${itemGap.GAP}accent ${oasisBg.hexSpec(accent.accent).toUpperCase()} (${accent.key})` }
+    return { status: "ok", evidence: `${themeTheme.THEME_NAMES.length} families resolve every role${itemGap.GAP}accent ${color.hexOf(accent.accent).toUpperCase()} (${accent.key})` }
   }
   return {
     status: "fail",
@@ -71,4 +71,3 @@ function voiceInput(): healthReport.CheckResult uses files, shell {
   const readiness = voiceSession.describeVoiceReadiness()
   return { status: readiness.ready ? "ok" : "info", evidence: readiness.line, detail: readiness.detail }
 }
-

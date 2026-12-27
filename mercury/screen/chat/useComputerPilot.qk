@@ -28,13 +28,23 @@ door function handsOver(old: int): int uses files, shell, network, clock, random
 }
 
 function useComputerPilot() uses files, shell, network, clock, random, screen, secrets {
-  desktopClaim.armDesktopClaimPoll(true)
+  desktopClaim.armDesktopClaimPoll(() => claimRead())
   const id = companionData.computerCompanionId()
   if (id == null) {
     return
   }
   computerPilot.keepPilot({ id, session: "", held: false, driving: false, open: false, pointsSeen: [], version: -1 })
   keepHooked({ switchToken: companionData.subscribeCompanionSwitch(() => switchedHere()), shortcutToken: companionData.subscribeCompanionShortcut(() => companionHost.companionRestart()), version: changeDetector.currentGeneration() })
+}
+
+function claimRead() uses files, shell, network, clock, random, screen, secrets {
+  const p = computerPilot.pilotNow()
+  if (p == null || p.session == "" || p.session != focusedConnector.focusedSessionId()) {
+    return
+  }
+  computerPilot.claimed(desktopClaim.desktopClaimFileSnapshot().phase == "driving") catch (e: files.Denied) {
+    debugLog.logForDebugging(`computer pilot: the claim could not be followed (${e})`, "warn")
+  }
 }
 
 function switchedHere() uses files, shell, network, clock, random, screen, secrets {
@@ -45,8 +55,8 @@ function switchedHere() uses files, shell, network, clock, random, screen, secre
   }
 }
 
-function left() uses files, shell, network, clock, random, screen {
-  desktopClaim.armDesktopClaimPoll(false)
+function left() uses files, shell, network, clock, random, screen, secrets {
+  desktopClaim.armDesktopClaimPoll(null)
   const h = hookedNow()
   if (h == null) {
     return
@@ -102,7 +112,7 @@ function tick() uses files, shell, network, clock, random, screen, secrets {
     computerPilot.keepPilot({ id: p.id, session, held: false, driving: false, open: false, pointsSeen: [], version: -1 })
   }
   if (session != "") {
-    computerPilot.claimed(desktopClaim.desktopClaimFileSnapshot().phase == "driving")
+    claimRead()
     const h = hookedNow()
     const version = changeDetector.currentGeneration()
     if (h != null && h.version != version) {
@@ -118,7 +128,7 @@ function tick() uses files, shell, network, clock, random, screen, secrets {
     companionHost.companionPump()
   }
   const now = computerPilot.pilotNow()
-  desktopClaim.servePilot(now == null ? "" : now.session, now != null && computerPilot.comes(now))
+  desktopClaim.servesPilot(now == null ? "" : now.session, now != null && computerPilot.comes(now))
   for (const said of computerPilot.takeSaid()) {
     chat.noticed(said.level, said.text)
   }

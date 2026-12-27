@@ -1,0 +1,33 @@
+function wordsOf(file: judgedFile.File, format: string, moment: filmMoment.Moment | null, seat: string, model: string, sees: bool): string uses files, shell, network, clock, random fails textLane.Failed {
+  const cancelled = () => crew.halted(seat)
+  const looked = sees && filmFrames.FILMS.includes(format) ? filmFrames.read(file.place, moment, model, cancelled) : null
+  const film = looked != null && looked.frames.length == 0 && moment == null ? null : looked
+  if (film != null) {
+    const name = paths.basename(filesPath.style(), file.path)
+    const first = film.frames.at(0)
+    if (first == null && moment != null) {
+      fail textLane.Failed { message: filmWords.pastEnd(name, film.lasts, moment.from) }
+    }
+    const single = first != null && moment != null && moment.to == null
+    let parts: toolExecution.Supplement[] = single ? [] : [{ kind: "caption", text: filmWords.opening(name, film.lasts, film.frames.length) }]
+    for (const frame of film.frames) {
+      if (!single) {
+        parts.push({ kind: "caption", text: filmWords.at(name, frame.at) })
+      }
+      parts.push({ kind: "image", media: frame.media, data: frame.data })
+    }
+    toolExecution.newMessages(seat, parts)
+    if (first != null && single) {
+      return filmWords.one(name, film.lasts, first.at)
+    }
+    if (!film.sound) {
+      return filmWords.SILENT
+    }
+  }
+  return fileTranscript.extractMediaTranscript(file, format, cancelled, moment) catch (e: fileTranscript.MediaTranscriptFailed) {
+    if (film == null) {
+      fail textLane.Failed { message: e.message }
+    }
+    return e.message
+  }
+}

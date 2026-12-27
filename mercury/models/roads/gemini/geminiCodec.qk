@@ -100,10 +100,6 @@ function withWords(description: json.Value, words: string[]): string | null {
   return `${base}${closed ? "" : "."} ${tail}`
 }
 
-function mapOf(value: json.Value): Map<string, json.Value> | null {
-  return value != null && value.kind == "map" ? value.map : null
-}
-
 function listOf(value: json.Value): json.Value[] | null {
   return value != null && value.kind == "list" ? value.list : null
 }
@@ -115,7 +111,7 @@ function mergeAllOf(variants: json.Value[]): Map<string, json.Value> | null {
   let properties: Map<string, json.Value> = new Map()
   let required: string[] = []
   for (const variant of variants) {
-    const object = mapOf(variant)
+    const object = jsonvalue.fieldsOf(variant)
     if (object == null) {
       return null
     }
@@ -123,7 +119,7 @@ function mergeAllOf(variants: json.Value[]): Map<string, json.Value> | null {
     if ((type != null && !(type.kind == "string" && type == "object")) || (type == null && !object.has("properties"))) {
       return null
     }
-    for (const [name, schema] of mapOf(object.get("properties") ?? null) ?? new Map()) {
+    for (const [name, schema] of jsonvalue.fieldsOf(object.get("properties") ?? null) ?? new Map()) {
       properties.set(name, schema)
     }
     for (const name of listOf(object.get("required") ?? null) ?? []) {
@@ -147,7 +143,7 @@ function mergeAllOf(variants: json.Value[]): Map<string, json.Value> | null {
 }
 
 function codeAssistSchema(value: json.Value, grammar: string[]): json.Value {
-  const raw = mapOf(value)
+  const raw = jsonvalue.fieldsOf(value)
   if (raw == null) {
     return value != null && value.kind == "bool" ? new Map() : value
   }
@@ -192,7 +188,7 @@ function codeAssistSchema(value: json.Value, grammar: string[]): json.Value {
     }
     if (key == "properties") {
       let table: Map<string, json.Value> = new Map()
-      for (const [name, schema] of mapOf(entry) ?? new Map()) {
+      for (const [name, schema] of jsonvalue.fieldsOf(entry) ?? new Map()) {
         table.set(name, codeAssistSchema(schema, grammar))
       }
       out.set("properties", table)
@@ -270,10 +266,10 @@ function codeAssistSchema(value: json.Value, grammar: string[]): json.Value {
   }
   const merged = allOfMerged
   if (merged != null) {
-    const own = mapOf(out.get("properties") ?? null) ?? new Map()
+    const own = jsonvalue.fieldsOf(out.get("properties") ?? null) ?? new Map()
     out.set("type", "object")
     let properties: Map<string, json.Value> = new Map()
-    for (const [name, schema] of mapOf(merged.get("properties") ?? null) ?? new Map()) {
+    for (const [name, schema] of jsonvalue.fieldsOf(merged.get("properties") ?? null) ?? new Map()) {
       properties.set(name, codeAssistSchema(schema, grammar))
     }
     for (const [name, schema] of own) {
@@ -305,7 +301,7 @@ function codeAssistSchema(value: json.Value, grammar: string[]): json.Value {
 }
 
 function planContent(content: json.Value): json.Value {
-  const map = mapOf(content)
+  const map = jsonvalue.fieldsOf(content)
   if (map == null || wirecore.text(content, "role") != "user") {
     return content
   }
@@ -334,9 +330,9 @@ function planContent(content: json.Value): json.Value {
       kept.push(parts[i])
       continue
     }
-    let part = mapOf(parts[i]) ?? new Map()
-    let answer = mapOf(part.get("functionResponse") ?? null) ?? new Map()
-    let response = mapOf(answer.get("response") ?? null) ?? new Map()
+    let part = jsonvalue.fieldsOf(parts[i]) ?? new Map()
+    let answer = jsonvalue.fieldsOf(part.get("functionResponse") ?? null) ?? new Map()
+    let response = jsonvalue.fieldsOf(answer.get("response") ?? null) ?? new Map()
     const output = response.get("output")
     let joined: string[] = []
     if (output != null) {

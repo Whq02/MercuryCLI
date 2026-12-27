@@ -1,6 +1,6 @@
 type QueueOperation = "enqueue" | "dequeue" | "remove" | "popAll" | "pop" | "restage"
 
-type QueueBlock = { type: "text" | "image", text?: string, media_type?: string }
+type QueueBlock = { type: "text" | "image", text?: string, media_type?: string, data?: string, stored?: json.Value }
 
 type QueueOperationMessage = {
   operation: QueueOperation,
@@ -10,8 +10,10 @@ type QueueOperationMessage = {
   blocks?: QueueBlock[],
   commandUuid?: string,
   mode?: string,
+  news?: string,
   isMeta?: bool,
   sentAt?: string,
   origin?: string,
+  waits?: queueRow.How,
   reason?: "lost",
 }

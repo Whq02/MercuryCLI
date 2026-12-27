@@ -90,7 +90,7 @@ function transcribeClip(clip: VoiceClip, cancelled: () => bool): VoiceClipAnswer
     { state: "ok", path } => {
       heard = transcriberEngine.clip(path, read.pcm, limit, cancelled) catch (e: transcribe.TranscribeError) {
         done()
-        return e.message == transcribe.CANCELLED ? CANCELLED : failed(e.message.split("\n")[0].slice(0, 200))
+        return e.message == transcribe.CANCELLED ? CANCELLED : failed(utf8.slice(e.message.split("\n")[0], 0, 200))
       }
     }
   }

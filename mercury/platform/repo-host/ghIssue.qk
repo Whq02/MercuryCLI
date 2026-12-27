@@ -52,12 +52,12 @@ function checkIssueAccess(slug: string): IssueAccess uses files, shell {
 function fileIssue(i: IssueToFile): FileIssueResult uses files, shell {
   const res = ghRelease.gh(["issue", "create", "--repo", i.slug, "--title", i.title, "--body-file", i.bodyFile], { timeoutMs: CREATE_TIMEOUT_MS })
   if (res.state == "error") {
-    const said = res.stderr.slice(0, 300)
+    const said = utf8.slice(res.stderr, 0, 300)
     return { state: "failed", note: res.enoent ? "the GitHub CLI (gh) is not installed or not on PATH" : `gh issue create failed: ${said != "" ? said : "no output"}`, remedy: `check \`gh auth status\`, then retry \u{2014} or paste the body by hand at ${issuesPageUrl(i.slug)}` }
   }
   const m = regex.find(ISSUE_URL, res.stdout, 0)
   if (m == null) {
-    const printed = res.stdout.trim().slice(0, 200)
+    const printed = utf8.slice(res.stdout.trim(), 0, 200)
     return { state: "failed", note: `gh printed no issue URL: ${printed != "" ? printed : "no output"}`, remedy: `check \`gh issue list --repo ${i.slug}\` \u{2014} the issue may exist; otherwise paste the body by hand at ${issuesPageUrl(i.slug)}` }
   }
   return { state: "filed", url: res.stdout.slice(m.start, m.end) }

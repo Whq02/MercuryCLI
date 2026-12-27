@@ -2,66 +2,7 @@ type FullDecisionOutcome = { decision: permissions.PermissionResult, engineTrace
 
 type Granted = { decision: permissions.PermissionResult, rules: permissions.ToolPermissionContext }
 
-type Call = { tool: permissions.PermissionTool, input: json.Value, toolUseID: string, seat: string }
-
-function guardHookUpdatedInput(rechecked: permissions.PermissionResult | null, toolName: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
-  if (rechecked != null && (rechecked.behavior == "deny" || rechecked.behavior == "ask")) {
-    debugLog.logForDebugging(`PermissionRequest hook allowed ${toolName} with updatedInput, but a ${rechecked.behavior} rule overrides: ${rechecked.message}`, "error")
-    return rechecked
-  }
-  return null
-}
-
-function hookFields(call: Call, suggestions: permissions.PermissionUpdate[] | null): Map<string, json.Value> {
-  let fields: Map<string, json.Value> = new Map()
-  fields.set("tool", call.tool.name)
-  fields.set("input", call.input)
-  fields.set("call_id", call.toolUseID)
-  if (suggestions != null) {
-    fields.set("suggestions", { kind: "list", list: suggestions.map(permissionUpdateSchema.permissionUpdateJson) })
-  }
-  return fields
-}
-
-function consultHeadlessPermissionHooks(call: Call, read: engine.ContextRead, permissionMode: string, suggestions: permissions.PermissionUpdate[] | null): permissions.PermissionResult | null uses files, shell, clock, random, screen, network, secrets {
-  const fired = hookFire.fireHooks("permission.ask", hookFields(call, suggestions), { scope: hookFire.scopeOf(call.seat), budgetMs: 0, permissionMode })
-  const names = fired.outcomes.map(outcome => outcome.name).join(", ")
-  const answer = fired.answer
-  const stop = answer.stop
-  if (stop != null) {
-    debugLog.logForDebugging(`a permission.ask hook (${names}) ended the turn: ${stop}`, "debug")
-    return { behavior: "deny", message: stop, decisionReason: { type: "hook", hookName: names, reason: stop } }
-  }
-  const block = answer.block
-  if (block != null) {
-    return { behavior: "deny", message: block, decisionReason: { type: "hook", hookName: names, reason: block } }
-  }
-  if (answer.permission != "allow") {
-    return null
-  }
-  let finalInput = call.input
-  const rewritten = answer.input
-  if (rewritten != null) {
-    finalInput = { kind: "map", map: rewritten }
-    const rechecked = engine.decideRuleBasedPermissions(call.tool, finalInput, read).decision
-    const overridden = guardHookUpdatedInput(rechecked, call.tool.name)
-    if (overridden != null) {
-      if (overridden.behavior == "deny") {
-        return overridden
-      }
-      return { behavior: "deny", message: overridden.message, decisionReason: overridden.decisionReason ?? { type: "other", reason: "ask rule on hook-rewritten input" } }
-    }
-  }
-  const updates = permissionUpdateSchema.permissionUpdatesOf(answer.rules ?? [])
-  if (updates.length > 0) {
-    permissionUpdate.persistPermissionUpdates(updates)
-    const before = permissionDoor.toolPermissionContext()
-    const after = permissionUpdate.applyPermissionUpdates(before, updates, "permission-answer")
-    permissionDoor.setToolPermissionContext(after)
-    onChangeAppState.permissionModeChanged(before.mode, after.mode)
-  }
-  return { behavior: "allow", message: "", updatedInput: finalInput, decisionReason: { type: "hook", hookName: names, reason: "" } }
-}
+type Call = { tool: permissions.PermissionTool, input: json.Value, seat: string }
 
 function underStandingAllowRules(read: engine.ContextRead): engine.ContextRead {
   return () => {
@@ -84,7 +25,7 @@ function decisionOnceGranted(call: Call, held: permissions.ToolPermissionContext
 
 function askWithCoveringGrant(call: Call, held: permissions.ToolPermissionContext, asked: permissions.PermissionResult): permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets {
   const suggestions = asked.suggestions ?? []
-  if (call.tool.shellCommandOf == null || suggestions.length == 0) {
+  if (call.tool.shellCommandOf == null || suggestions.length == 0 || selfUpdate.offersIt(suggestions)) {
     return asked
   }
   const ruled = suggestions.filter(update => update.type != "setMode")
@@ -119,13 +60,7 @@ function recordStage(mut stages: permissions.WrapperStageRecord[], stage: permis
 }
 
 function decideToolPermissionWithModes(call: Call, read: engine.ContextRead): FullDecisionOutcome uses files, shell, clock, random, screen, network, secrets {
-  fsOperations.openPathDecision()
-  const outcome = decidedWithModes(call, read) catch (e) {
-    fsOperations.closePathDecision()
-    fail e
-  }
-  fsOperations.closePathDecision()
-  return outcome
+  return fsOperations.inOneDecision(() => decidedWithModes(call, read))
 }
 
 function decidedWithModes(call: Call, read: engine.ContextRead): FullDecisionOutcome uses files, shell, clock, random, screen, network, secrets {
@@ -134,18 +69,20 @@ function decidedWithModes(call: Call, read: engine.ContextRead): FullDecisionOut
   const engineDecision = decided.decision ?? { behavior: "ask", message: requestMessage.createPermissionRequestMessage(call.tool.name, null) }
   let stages: permissions.WrapperStageRecord[] = []
   if (engineDecision.behavior != "ask") {
+    if (engineDecision.behavior == "allow" && flowLaw.saysWish(call.input) && read().mode == "sovereign") {
+      wishes.asks()
+    }
     return { decision: engineDecision, engineTrace, wrapper: { stages, decidedBy: "engine" } }
   }
   const held = read()
   if (held.mode == "dontAsk") {
     recordStage(stages, "dontAskConversion", "decided", null)
-    return { decision: { behavior: "deny", message: rejectionText.DONT_ASK_REJECT_MESSAGE(call.tool.name), decisionReason: { type: "mode", mode: "dontAsk" } }, engineTrace, wrapper: { stages, decidedBy: "dontAskConversion" } }
+    return { decision: { behavior: "deny", message: prompts.dontAskRejectMessage(call.tool.name), decisionReason: { type: "mode", mode: "dontAsk" } }, engineTrace, wrapper: { stages, decidedBy: "dontAskConversion" } }
   }
-  let pendingAsk = engineDecision
   if (held.mode == "flow") {
     let flowVerdict = flowPolicy.decideUnderFlow(call.tool, call.input, engineDecision, held, call.seat)
     const offered = flowVerdict.decision.suggestions ?? []
-    if (flowVerdict.stage == "flowLaw" && offered.length > 0 && !suggestionsAllowCall(call, held, offered)) {
+    if (flowVerdict.stage == "flowLaw" && offered.length > 0 && !selfUpdate.offersIt(offered) && !suggestionsAllowCall(call, held, offered)) {
       flowVerdict.decision.suggestions = null
     }
     if (flowVerdict.stage == "flowAllow") {
@@ -165,27 +102,10 @@ function decidedWithModes(call: Call, read: engine.ContextRead): FullDecisionOut
       note = floor
     }
     const stage: permissions.WrapperStageId = flowVerdict.stage == "flowFloors" ? "flowFloors" : "flowLaw"
-    if (held.shouldAvoidPermissionPrompts == true) {
-      recordStage(stages, stage, "pass", note)
-      pendingAsk = flowVerdict.decision
-    } else {
-      recordStage(stages, stage, "decided", note)
-      const decision = flowVerdict.stage == "flowFloors" ? askWithCoveringGrant(call, held, flowVerdict.decision) : flowVerdict.decision
-      return { decision, engineTrace, wrapper: { stages, decidedBy: stage } }
-    }
+    recordStage(stages, stage, "decided", note)
+    const decision = flowVerdict.stage == "flowFloors" ? askWithCoveringGrant(call, held, flowVerdict.decision) : flowVerdict.decision
+    return { decision, engineTrace, wrapper: { stages, decidedBy: stage } }
   }
-  if (held.shouldAvoidPermissionPrompts == true) {
-    const hookDecision = consultHeadlessPermissionHooks(call, read, held.mode, pendingAsk.suggestions)
-    if (hookDecision != null) {
-      recordStage(stages, "headlessHooks", "decided", null)
-      return { decision: hookDecision, engineTrace, wrapper: { stages, decidedBy: "headlessHooks" } }
-    }
-    recordStage(stages, "headlessHooks", "pass", null)
-    recordStage(stages, "headlessAutoDeny", "decided", null)
-    const unchecked = permissionResult.uncheckedReason(pendingAsk)
-    const autoReject = unchecked == null ? rejectionText.AUTO_REJECT_MESSAGE(call.tool.name) : rejectionText.UNCHECKED_REJECT_MESSAGE(call.tool.name, unchecked)
-    const message = pendingAsk.message == engineDecision.message && pendingAsk.decisionReason == engineDecision.decisionReason ? autoReject : `${pendingAsk.message} ${autoReject}`
-    return { decision: { behavior: "deny", message, decisionReason: { type: "asyncAgent", reason: "This session cannot present a permission prompt" } }, engineTrace, wrapper: { stages, decidedBy: "headlessAutoDeny" } }
-  }
-  return { decision: askWithCoveringGrant(call, held, pendingAsk), engineTrace, wrapper: { stages, decidedBy: "engine" } }
+  const told = flowPolicy.wishTold(call.tool, call.input, engineDecision, held, call.seat)
+  return { decision: askWithCoveringGrant(call, held, told), engineTrace, wrapper: { stages, decidedBy: "engine" } }
 }

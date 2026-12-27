@@ -24,12 +24,14 @@ function turnWaitWords(words: resultText.Pair, turn: TurnWait): resultText.Pair 
 
 function launched(l: Launched, description: string, prompt: string): crew.Launch {
   const turn = l.turn
+  const asked = l.backgroundReason == ""
   let lines = [turn == null ? crewResultWords.CREWMATE_LAUNCHED_BACKGROUND : turnWaitWords(crewResultWords.CREWMATE_WAITS_TURN, turn)]
-  if (l.backgroundReason != "") {
+  if (!asked) {
     lines.push(match (l.backgroundReason) {
       "turn-interrupted" => crewResultWords.INTERRUPTED,
       "backgrounded" => crewResultWords.BACKGROUND,
       "message-queued" => crewResultWords.QUEUED,
+      "lead-asked" => crewResultWords.ASKED,
       _ => crewResultWords.ALWAYS
     })
   }
@@ -37,15 +39,11 @@ function launched(l: Launched, description: string, prompt: string): crew.Launch
     lines.push(crewResult.words(l.modelNote, l.modelEngine))
   }
   lines.push(continuationHint(l.agentId, l.agentName))
-  lines.push(crewResultWords.CREWMATE_WORKING_BACKGROUND)
-  if (l.canReadOutputFile) {
-    lines.push(crewResultWords.CREWMATE_DO_NOT_REPEAT)
-    lines.push(resultText.format(crewResultWords.OUTPUT, [["path", l.outputFile]]))
-  } else {
-    lines.push(crewResultWords.CREWMATE_NOTE_AND_STOP)
-  }
-  const message = crewResult.join(lines, "\n")
-  return { text: message.today, modelText: message.text, failed: false, agentId: l.agentId, wait: false, prompt, output: launchedOutput(l, description, prompt) }
+  const waits = crewResultWords.CREWMATE_WORKING_BACKGROUND
+  const rest = l.canReadOutputFile ? [prompts.CREWMATE_DO_NOT_REPEAT, prompts.crewmateOutputFile(l.outputFile)] : [prompts.CREWMATE_NOTE_AND_STOP]
+  const text = [...lines.map(line => line.today), waits.today, ...rest].join("\n")
+  const modelText = [...lines, ...(asked ? [] : [waits])].map(line => line.text).join("\n")
+  return { text, modelText, failed: false, agentId: l.agentId, wait: false, prompt, output: launchedOutput(l, description, prompt) }
 }
 
 function launchPart(callId: string, done: crew.Launch): dialog.Part {
@@ -53,7 +51,7 @@ function launchPart(callId: string, done: crew.Launch): dialog.Part {
 }
 
 function usageBlock(f: Finished): string {
-  return crewFrames.crewElement("usage", `total_tokens: ${f.totalTokens}\ntool_uses: ${f.toolUses}\nduration_ms: ${f.durationMs}`)
+  return factories.tagged("usage", `total_tokens: ${f.totalTokens}\ntool_uses: ${f.toolUses}\nduration_ms: ${f.durationMs}`)
 }
 
 function prose(part: resultText.Pair): resultText.Pair {

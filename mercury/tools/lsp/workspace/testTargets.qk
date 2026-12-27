@@ -112,7 +112,7 @@ function goTags(file: string, text: string): string[] | null uses files {
   return null
 }
 
-function declaredModules(file: string, text: string, known: Set<string>, top: string): string[] uses files, shell, network, clock {
+function declaredModules(file: string, text: string, known: Set<string>, top: string): string[] uses files, clock {
   const style = filesPath.style()
   const tree = workspaceSyntax.tree(grammarFacility.languageByName("rust"), text)
   if (tree == null) {
@@ -123,26 +123,26 @@ function declaredModules(file: string, text: string, known: Set<string>, top: st
   const base = paths.basename(style, file)
   const below = regex.test(MODULE_HOME, base) || here == top ? here : paths.join(style, here, base.endsWith(".rs") ? base.slice(0, base.length - 3) : base)
   let placed: string | null = null
-  for (const node of workspaceSyntax.namedKids(tree, 0)) {
+  for (const node of grammarParser.namedKids(tree, 0)) {
     const type = tree.nodes[node].type
     let path: string | null = null
     if (type == "attribute_item") {
-      const words = workspaceSyntax.nodeText(tree, node)
+      const words = grammarParser.nodeText(tree, node)
       const m = regex.find(MODULE_PATH, words, 0)
       path = m != null ? regex.group(m, words, 1) : null
     }
     let name: string | null = null
     if (type == "mod_item") {
       let body = false
-      for (const child of workspaceSyntax.namedKids(tree, node)) {
+      for (const child of grammarParser.namedKids(tree, node)) {
         if (tree.nodes[child].type == "declaration_list") {
           body = true
         }
       }
       if (!body) {
-        for (const child of workspaceSyntax.namedKids(tree, node)) {
+        for (const child of grammarParser.namedKids(tree, node)) {
           if (name == null && tree.nodes[child].type == "identifier") {
-            name = workspaceSyntax.nodeText(tree, child)
+            name = grammarParser.nodeText(tree, child)
           }
         }
       }
@@ -160,7 +160,7 @@ function declaredModules(file: string, text: string, known: Set<string>, top: st
   return found
 }
 
-function cargoTestTargets(graph: workspaceGraph.Graph, unit: int, changed: string[], mut scope: workspaceScope.ReadScope): CargoTarget[] | null uses files, shell, random, network, clock {
+function cargoTestTargets(graph: workspaceGraph.Graph, unit: int, changed: string[], mut scope: workspaceScope.ReadScope): CargoTarget[] | null uses files, shell, random, clock {
   const style = filesPath.style()
   const top = paths.join(style, graph.units[unit].dir, "tests")
   let mine: string[] = []

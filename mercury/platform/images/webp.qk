@@ -1,7 +1,9 @@
 failure BadImage { message: string }
 
-function u16le(b: string, at: int): int {
-  return b.charCodeAt(at) | (b.charCodeAt(at + 1) << 8)
+type Canvas = { width: int, height: int }
+
+function inside(width: int, height: int, canvas: Canvas) fails BadImage {
+  if (canvas.width > 0 && (width > canvas.width || height > canvas.height)) fail BadImage { message: "WebP frame outside canvas" }
 }
 
 function alphaValues(chunk: string, width: int, height: int): string fails BadImage {
@@ -44,11 +46,10 @@ function firstFrame(frame: png.Image, left: int, top: int, width: int, height: i
   return { width, height, rgba: rows.join("") }
 }
 
-function chunks(data: string, start: int, end: int, animated: bool): png.Image fails BadImage {
+function chunks(data: string, start: int, end: int, animated: bool, canvas: Canvas): png.Image fails BadImage {
   let alpha = ""
   let at = start
-  let width = 0
-  let height = 0
+  let { width, height } = canvas
   while (at + 8 <= end) {
     const kind = data.slice(at, at + 4)
     const size = zlib.word(data, at + 4, false)
@@ -59,15 +60,18 @@ function chunks(data: string, start: int, end: int, animated: bool): png.Image f
       height = 1 + webpVP8.u24(data, at + 7)
       if (width * height > 0xffffffff) fail BadImage { message: "Invalid WebP canvas" }
     } else if (kind == "ANMF" && animated && size >= 16) {
-      const frame = chunks(data, at + 16, at + size, false)
+      const frame = chunks(data, at + 16, at + size, false, { width, height })
       return firstFrame(frame, webpVP8.u24(data, at) * 2, webpVP8.u24(data, at + 3) * 2, width, height)
     } else if (kind == "ALPH") {
       alpha = data.slice(at, at + size)
-    } else if (kind == "VP8L") {
+    } else if (kind == "VP8L" && size >= 5) {
+      const dims = zlib.word(data, at + 1, false)
+      inside(1 + (dims & 16383), 1 + ((dims >> 14) & 16383), { width, height })
       return webpLossless.decode(data.slice(at, at + size))
     } else if (kind == "VP8 " && size >= 10) {
-      const w = u16le(data, at + 6) & 16383
-      const h = u16le(data, at + 8) & 16383
+      const w = byteWords.u16(data, at + 6) & 16383
+      const h = byteWords.u16(data, at + 8) & 16383
+      inside(w, h, { width, height })
       return webpVP8.decode(data.slice(at, at + size), alphaValues(alpha, w, h))
     }
     at += size + (size & 1)
@@ -79,5 +83,5 @@ function decode(data: string): png.Image fails BadImage {
   if (data.length < 20 || !data.startsWith("RIFF") || data.slice(8, 12) != "WEBP") fail BadImage { message: "Invalid WebP container" }
   const end = zlib.word(data, 4, false) + 8
   if (end > data.length) fail BadImage { message: "Truncated WebP file" }
-  return chunks(data, 12, end, true)
+  return chunks(data, 12, end, true, { width: 0, height: 0 })
 }

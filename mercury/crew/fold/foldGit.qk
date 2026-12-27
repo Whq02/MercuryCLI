@@ -32,7 +32,7 @@ type IndexEntry = { mode: string, blob: string }
 
 type Standing = { head: string | null, branch: string | null, touched: string[], staged: string[] }
 
-type Conflict = { path: string, base: string | null, ours: string | null, theirs: string | null, mode: string }
+type Conflict = { path: string, base: string | null, ours: string | null, theirs: string | null }
 
 type Unmergeable = { why: "renamed" | "folder" | "attribute" | "other", path: string, git: string }
 
@@ -52,11 +52,9 @@ type OneMerge = { clean: bool, blob: string }
 
 type ByFile = { merged: MergedTree | null, path: string }
 
-type DirtyPath = { path: string, untracked: bool }
+type DirtyPath = { path: string }
 
 type Head = { branch: string | null, commit: string }
-
-type Resolution = { conflict: Conflict, blob: string }
 
 type SideOf = { tip: string, changed: TreeChange[], moved: Moved[] }
 
@@ -70,20 +68,12 @@ door function keepVersion(found: GitVersion) {
   version = found
 }
 
-function join(base: string, tail: string): string uses files {
-  return paths.join(gitRoot.style(), base, tail)
-}
-
 function firstLine(text: string): string {
   return text.trim().split("\n")[0]
 }
 
-function records(text: string): string[] {
-  return text.split("\u{0}").filter(record => record != "")
-}
-
 function git(cwd: string, args: string[], call: GitCall): GitAnswer uses files, shell {
-  let env = subprocessEnv.subprocessEnv("own", false)
+  let env = subprocessEnv.subprocessEnv("window", false)
   env.set("GIT_TERMINAL_PROMPT", "0")
   env.set("GIT_OPTIONAL_LOCKS", "0")
   const index = call.index
@@ -96,7 +86,7 @@ function git(cwd: string, args: string[], call: GitCall): GitAnswer uses files, 
       env.set(key, more.get(key) ?? "")
     }
   }
-  const out = worktreeGit.runProgram([gitExe.gitExe(), ...args], cwd, env, RUN_LIMIT_MS, call.input ?? "")
+  const out = worktreeGit.runProgram(spawnArgs.ownGit(args, cwd), cwd, env, RUN_LIMIT_MS, call.input ?? "")
   return { code: out.code, stdout: out.stdout, stderr: out.stderr }
 }
 
@@ -111,7 +101,7 @@ function gitSaid(cwd: string, args: string[], call: GitCall): string uses files,
 }
 
 function absolute(base: string, path: string): string uses files {
-  return paths.isAbsolute(gitRoot.style(), path) ? path : paths.normalize(gitRoot.style(), join(base, path))
+  return paths.isAbsolute(filesPath.style(), path) ? path : paths.normalize(filesPath.style(), filesPath.join(base, path))
 }
 
 function worktreeFacts(path: string): WorktreeFacts | null uses files, shell {
@@ -167,7 +157,7 @@ function changeOf(meta: string, path: string): TreeChange | null {
 }
 
 function rawChanges(output: string): TreeChange[] {
-  const fields = records(output)
+  const fields = strings.nulParts(output)
   let changes: TreeChange[] = []
   for (let at = 0; at + 1 < fields.length; at += 2) {
     const change = changeOf(fields[at], fields[at + 1])
@@ -338,7 +328,7 @@ function beforeTab(record: string): string {
 function unmergedPaths(cwd: string, index: string | null): string[] uses files, shell fails foldContracts.Stopped {
   const listed = gitSaid(cwd, ["ls-files", "--unmerged", "-z"], { index })
   let seen: string[] = []
-  for (const record of records(listed)) {
+  for (const record of strings.nulParts(listed)) {
     const path = afterTab(record)
     if (!seen.includes(path)) {
       seen.push(path)
@@ -351,7 +341,7 @@ function entriesAt(cwd: string, paths: string[], index: string | null, tree: str
   let found: Map<string, IndexEntry> = new Map()
   for (const literal of literalChunks(paths)) {
     const listed = index != null ? gitSaid(cwd, ["ls-files", "--stage", "-z", "--", ...literal], { index }) : gitSaid(cwd, ["ls-tree", "-r", "-z", tree, "--", ...literal], {})
-    for (const record of records(listed)) {
+    for (const record of strings.nulParts(listed)) {
       const words = beforeTab(record).split(" ")
       if (words.length >= (index != null ? 2 : 3)) {
         found.set(afterTab(record), { mode: words[0], blob: index != null ? words[1] : words[2] })
@@ -469,7 +459,7 @@ function standingUnder(root: string, index: string): Standing uses files, shell 
   let standing: Standing = { head: null, branch: null, touched: [], staged: [] }
   const oid = "# branch.oid "
   const name = "# branch.head "
-  for (const record of records(gitSaid(root, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"], { index }))) {
+  for (const record of strings.nulParts(gitSaid(root, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"], { index }))) {
     if (record.startsWith(oid)) {
       standing.head = record.slice(oid.length)
     } else if (record.startsWith(name)) {
@@ -492,17 +482,17 @@ function standingUnder(root: string, index: string): Standing uses files, shell 
 
 function mergeHeads(facts: WorktreeFacts): string[] uses files fails foldContracts.Stopped {
   try {
-    return files.read(join(facts.gitDir, "MERGE_HEAD")).split("\n").map(line => line.trim()).filter(line => regex.test(OBJECT_LINE, line))
+    return files.read(filesPath.join(facts.gitDir, "MERGE_HEAD")).split("\n").map(line => line.trim()).filter(line => regex.test(OBJECT_LINE, line))
   } catch (e: files.NotFound) {
     return []
   } catch (e: files.Denied) {
-    fail foldContracts.Stopped { words: `${join(facts.gitDir, "MERGE_HEAD")} could not be read` }
+    fail foldContracts.Stopped { words: `${filesPath.join(facts.gitDir, "MERGE_HEAD")} could not be read` }
   }
 }
 
 function forgetMerge(facts: WorktreeFacts) uses files {
   for (const name of MERGE_FILES) {
-    removed(join(facts.gitDir, name))
+    removed(filesPath.join(facts.gitDir, name))
   }
 }
 
@@ -510,10 +500,10 @@ function mergeUnderWay(facts: WorktreeFacts): Map<string, string> | null uses fi
   let kept: Map<string, string> = new Map()
   for (const name of MERGE_FILES) {
     try {
-      kept.set(name, files.read(join(facts.gitDir, name)))
+      kept.set(name, files.read(filesPath.join(facts.gitDir, name)))
     } catch (e: files.NotFound) {
     } catch (e: files.Denied) {
-      fail foldContracts.Stopped { words: `${join(facts.gitDir, name)} could not be read` }
+      fail foldContracts.Stopped { words: `${filesPath.join(facts.gitDir, name)} could not be read` }
     }
   }
   return kept.has("MERGE_HEAD") ? kept : null
@@ -525,8 +515,8 @@ function resumeMerge(facts: WorktreeFacts, kept: Map<string, string>) uses files
     if (text == null) {
       continue
     }
-    files.write(join(facts.gitDir, name), text) catch {
-      fail foldContracts.Stopped { words: `${join(facts.gitDir, name)} could not be written` }
+    files.write(filesPath.join(facts.gitDir, name), text) catch {
+      fail foldContracts.Stopped { words: `${filesPath.join(facts.gitDir, name)} could not be written` }
     }
   }
 }
@@ -588,7 +578,7 @@ function sidesOf(staged: string[]): Sides[] {
 }
 
 function conflictOf(sides: Sides): Conflict {
-  return { path: sides.path, base: sides.base?.blob, ours: sides.ours?.blob, theirs: sides.theirs?.blob, mode: (sides.theirs ?? sides.ours ?? sides.base)?.mode ?? "100644" }
+  return { path: sides.path, base: sides.base?.blob, ours: sides.ours?.blob, theirs: sides.theirs?.blob }
 }
 
 function conflictsOf(staged: string[]): Conflict[] {
@@ -600,7 +590,7 @@ function mergeOneFile(commonDir: string, sides: Sides, scratch: string, labels: 
   let names: string[] = []
   for (const side of [sides.ours, sides.base, sides.theirs]) {
     if (side == null) {
-      const empty = join(scratch, `empty-${uuid.randomUUID()}`)
+      const empty = filesPath.join(scratch, `empty-${uuid.randomUUID()}`)
       files.write(empty, "") catch {
         fail foldContracts.Stopped { words: `${empty} could not be written` }
       }
@@ -611,7 +601,7 @@ function mergeOneFile(commonDir: string, sides: Sides, scratch: string, labels: 
     if (unpacked.code != 0) {
       return null
     }
-    names.push(join(scratch, unpacked.stdout.trim()))
+    names.push(filesPath.join(scratch, unpacked.stdout.trim()))
   }
   let args = ["merge-file", "--quiet"]
   for (const label of labels) {
@@ -634,7 +624,7 @@ function modeOf(ours: Side, base: Side | null, theirs: Side): string {
 }
 
 function mergeByFile(cwd: string, commonDir: string, index: string, staged: Sides[], labels: string[]): ByFile uses files, shell, random fails foldContracts.Stopped {
-  const scratch = join(filesPath.tmpdir(), `mercury-fold-${uuid.randomUUID()}`)
+  const scratch = filesPath.join(filesPath.tmpdir(), `mercury-fold-${uuid.randomUUID()}`)
   files.mkdir(scratch) catch {
     fail foldContracts.Stopped { words: `${scratch} could not be made` }
   }
@@ -686,7 +676,7 @@ function resolveConflict(cwd: string, index: string, path: string, mode: string,
 }
 
 function renamedBetween(cwd: string, from: string, to: string): Moved[] uses files, shell fails foldContracts.Stopped {
-  const said = records(gitSaid(cwd, ["diff-tree", "-r", "-z", "-M", "--name-status", from, to], {}))
+  const said = strings.nulParts(gitSaid(cwd, ["diff-tree", "-r", "-z", "-M", "--name-status", from, to], {}))
   let moved: Moved[] = []
   let at = 0
   while (at < said.length) {
@@ -701,7 +691,7 @@ function renamedBetween(cwd: string, from: string, to: string): Moved[] uses fil
 }
 
 function holdsUnder(cwd: string, tip: string, folder: string): bool uses files, shell fails foldContracts.Stopped {
-  return records(gitSaid(cwd, ["ls-tree", "-r", "-z", "--name-only", tip, "--", folder], {})).length > 0
+  return strings.nulParts(gitSaid(cwd, ["ls-tree", "-r", "-z", "--name-only", tip, "--", folder], {})).length > 0
 }
 
 function sideOf(cwd: string, base: string, tip: string): SideOf uses files, shell fails foldContracts.Stopped {
@@ -743,8 +733,8 @@ function attributed(cwd: string, commonDir: string, ours: string, paths: string[
   if (paths.length == 0) {
     return null
   }
-  const index = join(commonDir, `index.mercury-fold-${uuid.randomUUID()}`)
-  const empty = join(filesPath.tmpdir(), `mercury-fold-${uuid.randomUUID()}`)
+  const index = filesPath.join(commonDir, `index.mercury-fold-${uuid.randomUUID()}`)
+  const empty = filesPath.join(filesPath.tmpdir(), `mercury-fold-${uuid.randomUUID()}`)
   files.mkdir(empty) catch {
     fail foldContracts.Stopped { words: `${empty} could not be made` }
   }
@@ -766,7 +756,7 @@ function attributedIn(cwd: string, commonDir: string, ours: string, paths: strin
     env.set("GIT_DIR", commonDir)
     env.set("GIT_WORK_TREE", empty)
     for (let at = 0; at < paths.length; at += PATHS_PER_CALL) {
-      const said = records(gitSaid(empty, ["check-attr", "--cached", "-z", "merge", "--", ...paths.slice(at, min(paths.length, at + PATHS_PER_CALL))], { index, env }))
+      const said = strings.nulParts(gitSaid(empty, ["check-attr", "--cached", "-z", "merge", "--", ...paths.slice(at, min(paths.length, at + PATHS_PER_CALL))], { index, env }))
       for (let found = 0; found + 2 < said.length; found += 3) {
         if (said[found + 2] != "unspecified") {
           return said[found]
@@ -796,7 +786,7 @@ function attributesFrom(ours: string): Map<string, string> {
 }
 
 function mergeTrees(cwd: string, commonDir: string, base: string, ours: string, theirs: string): MergedTree uses files, shell, random fails foldContracts.Stopped {
-  const index = join(commonDir, `index.mercury-fold-${uuid.randomUUID()}`)
+  const index = filesPath.join(commonDir, `index.mercury-fold-${uuid.randomUUID()}`)
   try {
     const merged = mergeTreesWith(cwd, commonDir, base, ours, theirs, index)
     removed(index)
@@ -809,7 +799,7 @@ function mergeTrees(cwd: string, commonDir: string, base: string, ours: string, 
 
 function mergeTreesWith(cwd: string, commonDir: string, base: string, ours: string, theirs: string, index: string): MergedTree uses files, shell, random fails foldContracts.Stopped {
     const read = git(cwd, ["read-tree", "-i", "-m", "--aggressive", base, ours, theirs], { index })
-    const staged = read.code == 0 ? sidesOf(records(gitSaid(cwd, ["ls-files", "--unmerged", "-z"], { index }))) : null
+    const staged = read.code == 0 ? sidesOf(strings.nulParts(gitSaid(cwd, ["ls-files", "--unmerged", "-z"], { index }))) : null
     const written = staged != null && staged.length == 0 ? git(cwd, ["write-tree"], { index }) : null
     const settled = written != null && written.code == 0 ? written.stdout.trim() : null
     const version = gitVersion()
@@ -834,7 +824,7 @@ function mergeTreesWith(cwd: string, commonDir: string, base: string, ours: stri
       const made = byFile.merged
       return made == null ? { kind: "unmergeable", unmergeable: { why: "other", path: byFile.path, git: version.words } } : made
     }
-    const said = records(merged.stdout)
+    const said = strings.nulParts(merged.stdout)
     if (merged.code == 0 && said.length > 0) {
       return { kind: "tree", tree: said[0], textual: said[0] != settled }
     }
@@ -845,7 +835,7 @@ function mergeTreesWith(cwd: string, commonDir: string, base: string, ours: stri
 }
 
 function treeWith(cwd: string, commonDir: string, onto: string, from: string, paths: string[]): string | null uses files, shell, random fails foldContracts.Stopped {
-  const index = join(commonDir, `index.mercury-fold-${uuid.randomUUID()}`)
+  const index = filesPath.join(commonDir, `index.mercury-fold-${uuid.randomUUID()}`)
   try {
     gitSaid(cwd, ["read-tree", onto], { index })
     leaveOutOfIndex(cwd, index, paths, from)
@@ -859,24 +849,8 @@ function treeWith(cwd: string, commonDir: string, onto: string, from: string, pa
   }
 }
 
-function treeWithResolutions(cwd: string, commonDir: string, tree: string, resolutions: Resolution[]): string uses files, shell, random fails foldContracts.Stopped {
-  const index = join(commonDir, `index.mercury-fold-${uuid.randomUUID()}`)
-  try {
-    gitSaid(cwd, ["read-tree", tree], { index })
-    for (const each of resolutions) {
-      resolveConflict(cwd, index, each.conflict.path, each.conflict.mode, each.blob)
-    }
-    const written = gitSaid(cwd, ["write-tree"], { index }).trim()
-    removed(index)
-    return written
-  } catch (e: foldContracts.Stopped) {
-    removed(index)
-    fail e
-  }
-}
-
 function quietHooks(): string[] uses files, shell {
-  return ["-c", `core.hooksPath=${join(join(envUtils.getMercuryHome() ?? "", foldContracts.FOLD_STORE_FOLDER), "no-hooks")}`]
+  return ["-c", `core.hooksPath=${filesPath.join(filesPath.join(settings.home() ?? "", foldContracts.FOLD_STORE_FOLDER), "no-hooks")}`]
 }
 
 function placeAt(facts: WorktreeFacts, commit: string) uses files, shell fails foldContracts.Stopped {
@@ -929,7 +903,7 @@ function checkoutSyncs(checkout: string, index: string, from: string, to: string
 
 function differingFrom(checkout: string, index: string): string[] uses files, shell fails foldContracts.Stopped {
   git(checkout, ["update-index", "-q", "--refresh"], { index })
-  return records(gitSaid(checkout, ["diff-files", "--name-only", "-z"], { index }))
+  return strings.nulParts(gitSaid(checkout, ["diff-files", "--name-only", "-z"], { index }))
 }
 
 function indexOfCommit(checkout: string, index: string, commit: string) uses files, shell fails foldContracts.Stopped {
@@ -944,21 +918,21 @@ function restoreFromIndex(checkout: string, index: string, paths: string[]) uses
 }
 
 function dirtyPaths(checkout: string): DirtyPath[] uses files, shell fails foldContracts.Stopped {
-  const listed = records(gitSaid(checkout, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], {}))
-  return listed.filter(record => record.length > 3).map(record => ({ path: record.slice(3), untracked: record.startsWith("??") }))
+  const listed = strings.nulParts(gitSaid(checkout, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], {}))
+  return listed.filter(record => record.length > 3).map(record => ({ path: record.slice(3) }))
 }
 
 function removeEntry(root: string, path: string) uses files fails foldContracts.Stopped {
-  const style = gitRoot.style()
-  const inside = paths.relative(style, root, paths.normalize(style, join(root, path)))
+  const style = filesPath.style()
+  const inside = paths.relative(style, root, paths.normalize(style, filesPath.join(root, path)))
   if (inside == null || inside == "" || inside == ".." || inside.startsWith("../") || inside.startsWith("..\\") || paths.isAbsolute(style, inside)) {
     fail foldContracts.Stopped { words: `${path} is not inside ${root}, so the fold did not remove it` }
   }
-  removed(join(root, inside))
+  removed(filesPath.join(root, inside))
   let folder = paths.dirname(style, inside)
   while (folder != "." && folder != "/" && folder != "") {
     try {
-      files.remove(join(root, folder))
+      files.remove(filesPath.join(root, folder))
     } catch (e: files.NotFound | files.Denied) {
       return
     }

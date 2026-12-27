@@ -1,0 +1,167 @@
+const LIBC = "/usr/lib/libSystem.B.dylib"
+const CAPTURE_KIT = "/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit"
+const REPLAY_KIT = "/System/Library/Frameworks/ReplayKit.framework/ReplayKit"
+const LINE = "RPDaemonProxy"
+const WISH = "quicksilver.camera"
+const OPEN_CLOSED_ON_START = 0x1000000
+const LOCK_ALONE = 2
+const LOCK_NOW = 4
+const LOCK_FREE = 8
+const HELD_BY_ANOTHER = 35
+const LINE_REST_US = 10000
+const GIVE_WAY_US = 3000
+const LOOK_US = 1000
+const TURN_NS = 100000000
+const PATIENCE_NS = 10000000000
+const UPTIME = 8
+const INPUT_WAITS = 1
+const RINGS = 256
+
+type Doors = { program: int, bell: int }
+
+let doors: Doors | null = null
+let held = false
+let since = 0
+let cut = false
+
+door function libc(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol(LIBC, name)
+}
+
+door function opened(path: string): int uses shell fails system.Missing {
+  const name = windowNative.bytes(path)
+  const file = system.call(libc("open"), "pp>i", [name, OPEN_CLOSED_ON_START])
+  system.release(name)
+  return file
+}
+
+door function hung(): int uses shell fails system.Missing {
+  const name = windowNative.bytes(WISH)
+  const out = system.memory(8)
+  const status = system.call(libc("notify_register_file_descriptor"), "pppp>u", [name, out, 0, out + 4])
+  const bell = status == 0 ? system.word(out, 4) : -1
+  system.release(out)
+  system.release(name)
+  return bell
+}
+
+door function doorsHere(): Doors uses shell fails system.Missing {
+  const known = doors
+  if (known != null) {
+    return known
+  }
+  const made: Doors = { program: opened(shell.program()), bell: hung() }
+  doors = made
+  return made
+}
+
+door function now(): int uses shell fails system.Missing {
+  return system.call(libc("clock_gettime_nsec_np"), "p>p", [UPTIME])
+}
+
+door function pauses(us: int) uses shell fails system.Missing {
+  system.call(libc("usleep"), "p>i", [us])
+}
+
+door function granted(program: int): bool uses shell fails system.Missing {
+  const reason = libc("__error")
+  return system.call(libc("flock"), "pp>i", [program, LOCK_ALONE | LOCK_NOW]) == 0 || system.word(system.call(reason, ">p", []), 4) != HELD_BY_ANOTHER
+}
+
+door function rang(ms: int): bool uses shell fails system.Missing {
+  const bell = doorsHere().bell
+  const lines = system.memory(RINGS)
+  system.setWord(lines + 4, 2, INPUT_WAITS)
+  system.setWord(lines + 8, 4, bell)
+  system.setWord(lines + 12, 2, INPUT_WAITS)
+  system.call(libc("poll"), "ppp>i", [lines, 2, ms])
+  const heard = system.word(lines + 14, 2) != 0
+  if (heard) {
+    system.call(libc("read"), "ppp>p", [bell, lines, RINGS])
+  }
+  system.release(lines)
+  return heard
+}
+
+door function waitsForLine(program: int) uses shell fails system.Missing {
+  const name = windowNative.bytes(WISH)
+  const end = now() + PATIENCE_NS
+  let ring = 0
+  while (!granted(program) && now() < end) {
+    if (now() >= ring) {
+      system.call(libc("notify_post"), "p>u", [name])
+      ring = now() + TURN_NS
+    }
+    pauses(LOOK_US)
+  }
+  system.release(name)
+  rang(0)
+}
+
+door function line(): int uses shell fails system.Missing {
+  const kind = macDesktop.classNamed(LINE)
+  return kind == 0 ? 0 : macDesktop.send(kind, "daemonProxy")
+}
+
+door function takes() uses shell fails system.Missing {
+  const program = doorsHere().program
+  const free = granted(program)
+  if (held) {
+    return
+  }
+  if (!free) {
+    waitsForLine(program)
+  }
+  held = true
+  since = now()
+  if (cut) {
+    macDesktop.send(line(), "init")
+    cut = false
+  }
+}
+
+door function letsGo() uses shell fails system.Missing {
+  if (!held) {
+    return
+  }
+  const pool = macDesktop.poolPush()
+  const proxy = line()
+  if (proxy != 0) {
+    macDesktop.send(macDesktop.send(proxy, "connection"), "invalidate")
+    pauses(LINE_REST_US)
+    cut = true
+  }
+  macDesktop.poolPop(pool)
+  system.call(libc("flock"), "pp>i", [doorsHere().program, LOCK_FREE])
+  held = false
+  pauses(GIVE_WAY_US)
+}
+
+door function turnIsOver(): bool uses shell fails system.Missing {
+  return now() - since >= TURN_NS
+}
+
+door function shot(camera: int, form: string, words: int[], numbers: float[]): int uses shell fails system.Missing {
+  return system.call(camera, form, words, numbers)
+}
+
+function picture(camera: int, form: string, words: int[], numbers: float[]): int uses shell fails system.Missing {
+  takes()
+  const image = shot(camera, form, words, numbers)
+  if (turnIsOver() && rang(0)) {
+    letsGo()
+  }
+  return image
+}
+
+function waits(ms: int) uses shell fails system.Missing {
+  if (rang(ms)) {
+    letsGo()
+  }
+}
+
+function warms() uses shell fails system.Missing {
+  windowNative.load(CAPTURE_KIT)
+  windowNative.load(REPLAY_KIT)
+  takes()
+}

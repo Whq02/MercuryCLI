@@ -1,32 +1,43 @@
 type Ended = { reason: string }
 
-function answer(target: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, leadTurn?: end.Turn): int uses files, shell, screen, network, clock, random, secrets {
+function answer(target: route.Target, guards: workGuards.Guards, mut request: dialog.Request, mut session: chat.Session, allowed: bool, leadTurn?: end.Turn): int uses files, shell, screen, network, clock, random, secrets {
   const seat = request.seat ?? ""
+  request.systemPrompt = workGuards.laid(guards, request.systemPrompt)
   if (seat == "") {
     runStop.registerRunStopGuard(processState.getSessionId())
   }
   runTurnObserver.observeTurnStart(request.history, request.querySource ?? null, seat)
   if (seat == "") {
-    advisorRoads.advisorMainTurnOpened(request.history)
+    advisorRoads.advisorMainRound(request.history)
   }
   let ended: Ended = { reason: "completed" }
   if (seat == "") {
     toolExecution.beginUnansweredAsks()
+    wardsGuard.forgetWardFirings(processState.getSessionId())
   }
   skillTurn.begin(seat, request.history)
+  stepMemory.begun(seat, request.history)
   let turn = leadTurn ?? end.open(true)
-  let status = answered(target, request, session, allowed, ended, turn)
+  let status = seat == "" && agyModel.isAgyModel(request.model) ? agyTurn.answered(target, request, session, allowed, turn) : answered(target, request, session, allowed, ended, turn)
   earlyStarts.closeRound(seat)
+  if (seat == "") {
+    waitRefresh.over(seat)
+    chatLine.rests(seat)
+  } else {
+    waitRefresh.rests(seat)
+    chatLine.left(seat)
+  }
   skillTurn.end(seat)
   requestGauge.released(seat)
-  if (seat == "" && status == 0) {
-    forkedAgent.saveCompletedTurn(processState.getSessionId(), request.history)
+  stepMemory.released(seat)
+  if (seat == "") {
+    forkedAgent.turnEnded(processState.getSessionId(), status == 0, session.fold.record, request.history)
   }
   const aborted = status == 130
   if (aborted && seat == "" && crew.haltReason(seat) != null) {
     status = 1
   }
-  const unanswered = seat == "" && status == 0 && processState.getSessionKind() != "oculus" ? toolExecution.unansweredAsksOfTurn() : []
+  const unanswered = seat == "" && status == 0 && runtimePosture.sessionKindOf() != "oculus" ? toolExecution.unansweredAsksOfTurn() : []
   if (unanswered.length > 0 && !toolExecution.recoveredFromUnansweredAsk()) {
     const blocker = unansweredAsk.unansweredAsksBlocker(unanswered)
     budgetGuard.reach("blocked", blocker.message, blocker.detail)
@@ -52,8 +63,16 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
     }
     nativeDriver.finishTurn()
     desktopClaim.releaseDesktopClaim()
+    companionHost.cancelPreparation()
   }
   return status
+}
+
+function seatHeld(mut request: dialog.Request, session: chat.Session, mut ended: Ended, over: budgetGuard.Closing): int uses files, shell, screen, clock, random {
+  request.history.push({ role: "assistant", parts: [dialog.text(budgetGuard.seatHeld(over.sentence))], at: clock.now(), model: factories.SYNTHETIC_MODEL })
+  crew.spoken(session.crew, request.history)
+  ended.reason = over.status
+  return 0
 }
 
 function answered(given: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, mut ended: Ended, mut turn: end.Turn): int uses files, shell, screen, network, clock, random, secrets {
@@ -66,8 +85,12 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
   if (session.crew.name == crew.LEAD) {
     budgetGuard.begin(budgetGuard.overdue(clock.awake()))
   }
-  const spent = session.crew.name == crew.LEAD ? budgetGuard.spent(processState.getBudgetSpendUSD()) : null
+  told(request, session)
+  const spent = budgetGuard.spent(processState.getBudgetSpendUSD())
   if (spent != null) {
+    if (session.crew.name != crew.LEAD) {
+      return seatHeld(request, session, ended, spent)
+    }
     noToolReply.noted(request, session, "warning", spent.sentence)
     ended.reason = spent.status
     budgetGuard.reach(spent.status, spent.sentence)
@@ -79,6 +102,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       target = skillTurn.apply(target, request)
       crew.parked(session.crew, "")
       boarded(request, session)
+      nativeDriver.roundBegins(request.seat ?? null, rounds == 0)
       const rung = session.fold.pending
       const pruning = rung != null && rung.rung == "prune"
       const step = makeRequest.makeRequest(target, request, session)
@@ -91,9 +115,12 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (step == "halt") {
         return cut(request, session)
       }
-      makeRequest.flush(request, session, request.history.length)
-      const unpaid = session.crew.name == crew.LEAD ? budgetGuard.unpaid(processState.getBudgetSpendUSD(), leastInputUSD(request)) : null
+      makeRequest.flush(request, session, request.history.length, true)
+      const unpaid = budgetGuard.unpaid(processState.getBudgetSpendUSD(), leastInputUSD(request))
       if (unpaid != null) {
+        if (session.crew.name != crew.LEAD) {
+          return seatHeld(request, session, ended, unpaid)
+        }
         noToolReply.noted(request, session, "warning", unpaid.sentence)
         ended.reason = unpaid.status
         budgetGuard.reach(unpaid.status, unpaid.sentence)
@@ -137,7 +164,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const sent = closing ? { ...asking, toolChoiceNone: true } : ask == "forced" ? { ...asking, toolChoice: structuredResult.TOOL } : asking
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, structuredOutputCall.asked(sent), state.sends) : withRetry.received(target, sent, false, state.sends)
       thinkingRound.settled(target, request, received)
-      modelSeat.giveBack(permit)
+      governor.releaseModelPermitByCall(permit)
       if (prepared.receipt != null && !requestImages.leftOutMarked(request.history)) {
         request.history.push({ role: "user", parts: [prepared.receipt], at: clock.now() })
         if (processState.getIsNonInteractiveSession() && runnerRows.sessionId() == "" && session.crew.name == crew.LEAD) {
@@ -146,6 +173,12 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       const fault = received.fault
       if (fault != null) {
+        if (received.parts.length == 0 && !state.assistantLastAsked && apiErrorRows.refusesAssistantLast(fault) && !crew.halted(request.seat ?? "")) {
+          debugLog.logForDebugging("the provider refused a conversation that ended with the model's own reply; the request goes out once more, ended by a user message", "warn")
+          state.assistantLastAsked = true
+          noToolReply.pushed(request, session, [noToolReply.recovery(providerResultWords.ASSISTANT_LAST_RECOVERY_NUDGE)])
+          continue
+        }
         const recovery = received.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"
         if (recovery == "again") {
           state.stopHookActive = false
@@ -161,7 +194,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
           }
         }
         if (partial.length > 0) {
-          request.history.push({ role: "assistant", parts: partial, at: clock.now(), stop: received.stop })
+          const { saidAt } = runnerRows.begunAt(request.seat ?? "")
+          request.history.push({ role: "assistant", parts: partial, at: clock.now(), saidAt, id: runnerRows.nameOf(request.seat ?? "", received.id), stop: received.stop, effort: request.effort })
           if (session.crew.name == crew.LEAD) {
             runnerRows.continuing(partial, clock.now())
           }
@@ -176,18 +210,16 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
           }
           continue
         }
-        let comesBack = false
-        if (session.crew.name != crew.LEAD) {
-          const pause = crewmatePause.pauseOf(fault, request.model, clock.now())
-          crewmateLifecycle.remember(session.crew.name, pause)
-          comesBack = crewmateLifecycle.comesBack(session.crew.name, pause, clock.now())
-        }
+        const cause = recoveryBudget.causeOf(state.sends, fault)
+        const pause = crewmatePause.pauseOf(cause, request.model, clock.now(), state.sends.over) ?? crewmateLifecycle.signInPause(cause, target)
+        crewmateLifecycle.remember(session.crew.name, pause)
+        const comesBack = crewmateLifecycle.comesBack(session.crew.name, pause, clock.now(), request.history)
         const errorClass = turnSettle.assistantError(target, fault)
-        turn.error = turnSettle.modelFailure(target, fault, errorClass)
+        turn.error = turnSettle.modelFailure(target, fault, errorClass, clock.now(), session.crew.name == crew.LEAD)
         turnSettle.reportFailure(session.crew, fault.message, turn.error)
         if (!comesBack) {
           let errorText = fault.error != null || apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault.message : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}`
-          if (errorText == apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE && credentialWall.LOGINS_FAMILY_WORDS.includes(target.family)) {
+          if (errorText == apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE && modelRegistry.SIGN_IN_FAMILIES.includes(target.family)) {
             errorText = `${errorText} ${target.family}`
           }
           request.history.push({ role: "assistant", parts: [dialog.text(errorText)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: errorClass, mediaRefusal: fault.mediaRefusal, imageSidePx: fault.imageSidePx ?? requestImages.statedManyImageLimit(fault.said ?? fault.message) })
@@ -203,7 +235,11 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (refused.length > 0 && !crew.halted(request.seat ?? "") && modelReply.cutToolCallRecovered(target, request, session, state, received, refused)) {
         continue
       }
-      const incoming = refused.length == 0 ? received.parts : modelReply.withRefusalNotes(received.parts, refused, target.family)
+      const whole = !anthropic.CUT_CALL_STOPS.includes(received.stop)
+      const paired = refused.filter(refusal => whole && toolCallGate.refusalAnswersAsToolResult(refusal))
+      const unpaired = refused.filter(refusal => !whole || !toolCallGate.refusalAnswersAsToolResult(refusal))
+      const cutCall = toolCallGate.cutCallOf(received.stop, received.usage.output, unpaired)
+      const incoming = refused.length == 0 ? received.parts : modelReply.withRefusalsSettled(received.parts, paired, unpaired, target.family, cutCall)
       const reply = { ...received, parts: apiView.normalizeContentFromAPI(incoming, request.seat ?? "") }
       const summaries = session.crew.name == crew.LEAD ? thinkingDisplay.takeThinkingSummaryNotice() : null
       if (summaries != null) {
@@ -214,9 +250,10 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const inReplyTo: json.Value = awaitingReply.length > 0 && attachmentDrain.isReplyText(said) ? { kind: "list", list: awaitingReply } : null
       awaitingReply = []
       const prefixRow = boundPrefixRow(request)
-      const replay = target.wire == "responses" ? (noted.length == 0 ? incoming : [...noted, ...incoming]) : said
+      const replay = (received.wire ?? target.wire) == "responses" ? (noted.length == 0 ? incoming : [...noted, ...incoming]) : said
       const chant = reply.parts.some(part => part.kind == "call") ? null : chantGuard.streamChantOf(request.seat ?? "") ?? chantGuard.detectChant(noToolReply.replyTextOf(reply.parts))
-      request.history.push({ role: "assistant", parts: chant == null ? replay : chantGuard.trimChantedReplyParts(replay, chant), at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix, sentOn: reply.sentOn, recoveryLine: reply.recoveryLine, recoveryDetail: reply.recoveryDetail })
+      const { thoughtAt, saidAt } = runnerRows.begunAt(request.seat ?? "")
+      request.history.push({ role: "assistant", parts: chant == null ? replay : chantGuard.trimChantedReplyParts(replay, chant), at: clock.now(), thoughtAt, saidAt, usage: reply.usage, id: runnerRows.nameOf(request.seat ?? "", reply.id), model: retainedModel.forHistory(request.model, reply.served), stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply, request.history, request.seat ?? ""), inReplyTo, thinkingPrefix: reply.thinkingPrefix, sentOn: reply.sentOn, effort: request.effort, recoveryLine: reply.recoveryLine, recoveryDetail: reply.recoveryDetail })
       if (prefixRow != null) {
         request.history.push({ role: "user", parts: [prefixRow], at: clock.now() })
       }
@@ -226,6 +263,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, chant == null ? said : chantGuard.trimChantedReplyParts(said, chant), reply.usage, reply.stop, clock.now())
       crew.charged(session.crew.name, reply, request.model, true)
       crew.spoken(session.crew, request.history, reply.parts)
+      told(request, session)
       const halted = crew.halted(request.seat ?? "")
       const over = halted ? null : budgetGuard.closing(session.crew.name == crew.LEAD, crew.configOf(request.seat ?? "")?.maxTurns, turnCount, clock.awake(), processState.getBudgetSpendUSD())
       if (over != null) {
@@ -251,54 +289,52 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       const seat = request.seat ?? ""
       rounds += 1
-      let results = runToolCalls.runToolCalls(reply, request, session, allowed, target, halted, turnId, roundID)
+      let results = runToolCalls.runToolCalls(reply, request, session, allowed, target, halted, turnId, roundID, paired)
       if (turn.watched) end.returned(turn, results)
-      if (seat == "") idleRefresh.cancel(true)
       results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
-      const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled())
+      const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled(), clock.awake())
       const hookEnds = toolHooks.stopsTurn(results)
       if (results.length == 0) {
-        if (halted) {
+        if (!halted && reply.stop == "end_turn" && unpaired.length == 0 && commandWait.goesOn(request, session, awaitingReply)) {
+          state = turnState.afterTools(state)
+          turnCount += 1
+          continue
+        }
+        if (halted || crew.halted(seat)) {
           return cut(request, session)
         }
-        const settled = noToolReply.noToolReply(request, session, state, reply, turnId, refused, target.wire)
-        if (settled.kind == "end") {
-          const failure = settled.failure
-          if (failure != null) {
-            turn.error = project.outcomeError(failure, "model", settled.detail ?? [])
-            turnSettle.reportFailure(session.crew, failure, turn.error)
-            request.history.push({ role: "assistant", parts: [dialog.text(failure)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: "unknown" })
-            crew.spoken(session.crew, request.history)
-            ended.reason = "model_error"
-            return 1
-          }
-          if (settled.status == 0 && reply.stop == "max_tokens" && session.crew.name == crew.LEAD) {
-            turn.error = project.outcomeError(apiErrorRows.outputCeilingErrorLine(noToolReply.sentOutputCap(request, target.wire), target.wire == "anthropic"), "output_limit")
-            runnerPorts.recordFailure(turn.error)
-            return 1
-          }
-          return settled.status
+        const next = afterAnswer(request, session, state, ended, turn, noToolReply.noToolReply(request, session, state, reply, turnId, unpaired, target.wire), reply, target.wire)
+        if (next.kind == "ends") {
+          return next.status
         }
-        if (state.stopHookActive && session.crew.name == crew.LEAD && schemaGivenUp(reply.parts)) {
-          return 1
-        }
-        if (settled.countsAsTurn) {
+        if (next.counts) {
           turnCount += 1
         }
         continue
       }
-      const board = boardSeam.boundaryParts(seat, boardSeam.seenIds([...request.history, { role: "user", parts: results }]))
-      if (seat != "" && board.length == 0 && structuredResult.settles(request.history, reply.parts, results, crew.contractOf(seat), crew.agentNamed(seat)?.bare == true)) {
-        request.history.push({ role: "user", parts: results, at: clock.now() })
-        crew.spoken(session.crew, request.history)
-        return 0
+      if (unpaired.length > 0) {
+        results = results.concat(modelReply.refusalsToldWithResults(request, session, unpaired, cutCall))
       }
+      const receipts = boardSeam.receipts(request.history, results)
+      if (seat != "" && structuredResult.settles(request.history, reply.parts, results, crew.contractOf(seat), crew.agentNamed(seat)?.bare == true) && !boardStore.owes(boardSeam.agentOf(seat), receipts())) {
+        const faults = lspActor.owesFaults(seat) ? diagnostics.lastFaults(request.tools, seat) : []
+        results = results.concat(faults)
+        if (faults.length == 0) {
+          request.history.push({ role: "user", parts: results, at: clock.now() })
+          crew.spoken(session.crew, request.history)
+          return 0
+        }
+      }
+      const board = boardSeam.boundaryParts(seat, receipts)
       const rewound = checkpointRewind.buildRewindRecordIfSettled(request.history, reply.parts, results, null)
       if (rewound != null) {
         results.push(rewound)
-      }
-      for (const notice of shellTask.taken(request.seat ?? "")) {
-        results.push(dialog.text(notice))
+        const live = runnerPorts.state()
+        const checkpoint = seat == "" ? checkpointRewind.findActiveCheckpoint(request.history)?.id ?? "" : ""
+        const gone = checkpoint == "" ? "" : chatMoves.backTo(chatPlace.onRow(live.record, line => line.includes(`"callId":"${checkpoint}"`), _folder => true), live.sessionId)
+        if (gone != "") {
+          runnerRows.noticed("warning", gone, "", clock.now())
+        }
       }
       results = results.concat(toolHooks.taken(request.seat ?? ""))
       const cut = halted || crew.halted(request.seat ?? "")
@@ -306,7 +342,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (cut || hookEnds) {
         results = results.concat(posts)
       } else {
-        results = results.concat(attachmentDrain.atToolBoundary(seat, reply.parts.some(part => part.kind == "call" && part.name == "Sleep"), awaitingReply))
+        results = results.concat(attachmentDrain.atToolBoundary(seat, reply.parts.some(part => part.kind == "call" && part.name == "Sleep"), request.model, awaitingReply))
       }
       if (seat == "") {
         request.tools = refreshedTools(request)
@@ -344,7 +380,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (!cut && !hookEnds && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(seat)?.maxTurns)) {
         results.push({ kind: "text", id: "", text: budgetGuard.MAX_TURNS_CLOSING_TEXT, meta: true })
       }
-      request.history.push({ role: "user", parts: results, at: clock.now() })
+      const word = cut || hookEnds || guarded.endTurn ? null : lastWordOf(reply.parts, results)
+      request.history.push({ role: "user", parts: apiPlan.attachmentsFirst(results), at: clock.now() })
       makeRequest.flush(request, session, request.history.length)
       crew.spoken(session.crew, request.history)
       if (seat == "") {
@@ -373,15 +410,114 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         budgetGuard.reach(late.status, late.sentence)
         return 1
       }
+      const corrections = paired.length > 0 && !reply.parts.some(part => part.kind == "call" && modelReply.refusalFor(paired, part) == null) ? state.toolCallRefusalRecoveryCount + 1 : 0
+      const cutReplies = cutCall == null ? 0 : state.cutReplies + 1
+      if (corrections > judgements.TOOL_CALL_REFUSAL_RECOVERY_LIMIT || cutReplies > judgements.CUT_REPLY_LIMIT) {
+        const failure = cutCall == null ? noToolReply.refusalFailure(paired, state.toolCallRefusalRecoveryCount) : noToolReply.cutFailure(cutCall, state.cutReplies)
+        const lost = toolCallGate.memoryWriteRefusals(cutCall == null ? paired : unpaired)
+        if (lost.length > 0) {
+          noToolReply.noted(request, session, "warning", toolCallGate.memoryWriteLostNotice(lost))
+        }
+        turn.error = project.outcomeError(failure, "model")
+        turnSettle.reportFailure(session.crew, failure, turn.error)
+        request.history.push({ role: "assistant", parts: [dialog.text(failure)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: "unknown" })
+        crew.spoken(session.crew, request.history)
+        ended.reason = "model_error"
+        return 1
+      }
       state = turnState.afterTools(state)
+      state.toolCallRefusalRecoveryCount = corrections
+      state.cutReplies = cutReplies
       turnCount += 1
       makeRequest.afterTools(session)
+      if (word != null) {
+        const last = spoken(request, session, turn, word, reply.served ?? request.model)
+        const next = afterAnswer(request, session, state, ended, turn, noToolReply.noToolReply(request, session, state, last, turnId, [], target.wire), last, target.wire)
+        if (next.kind == "ends") {
+          return next.status
+        }
+        if (next.counts) {
+          turnCount += 1
+        }
+      }
     } catch (e: Interrupted) {
       modelSeat.dropped(request)
       chat.note(`${e.door}.${e.call} was interrupted. Its outcome is unknown; the request was not repeated.`)
       return 1
     }
   }
+}
+
+type Next = { kind: "ends", status: int } | { kind: "goesOn", counts: bool }
+
+function afterAnswer(mut request: dialog.Request, mut session: chat.Session, state: turnState.TurnState, mut ended: Ended, mut turn: end.Turn, settled: noToolReply.Settled, reply: dialog.Reply, wire: string): Next uses files, shell, screen, network, clock, random, secrets {
+  if (settled.kind == "again") {
+    if (state.stopHookActive && session.crew.name == crew.LEAD && schemaGivenUp(reply.parts)) {
+      return { kind: "ends", status: 1 }
+    }
+    return { kind: "goesOn", counts: settled.countsAsTurn }
+  }
+  const failure = settled.failure
+  if (failure != null) {
+    turn.error = project.outcomeError(failure, "model", settled.detail ?? [])
+    turnSettle.reportFailure(session.crew, failure, turn.error)
+    request.history.push({ role: "assistant", parts: [dialog.text(failure)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: "unknown" })
+    crew.spoken(session.crew, request.history)
+    ended.reason = "model_error"
+    return { kind: "ends", status: 1 }
+  }
+  if (settled.status == 0 && dialog.ranOut(reply.stop) && session.crew.name == crew.LEAD) {
+    turn.error = project.outcomeError(apiErrorRows.outputCeilingErrorLine(reply.stop == "max_tokens" ? noToolReply.sentOutputCap(request, wire) : null, wire == "anthropic"), "output_limit")
+    runnerPorts.recordFailure(turn.error)
+    return { kind: "ends", status: 1 }
+  }
+  if (settled.status == 0 && boardOwed(request, session, request.seat ?? "")) {
+    return { kind: "goesOn", counts: true }
+  }
+  return { kind: "ends", status: settled.status }
+}
+
+function lastWordOf(reply: dialog.Part[], results: dialog.Part[]): string | null {
+  let last = ""
+  for (const part of reply) {
+    if (part.kind == "call") {
+      last = part.id
+    }
+  }
+  let word: string | null = null
+  for (const part of results) {
+    if (part.kind != "result" || part.failed) {
+      return null
+    }
+    if (part.id == last) {
+      word = part.lastWord ?? null
+    }
+  }
+  return word
+}
+
+function spoken(mut request: dialog.Request, mut session: chat.Session, mut turn: end.Turn, words: string, model: string): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  const reply: dialog.Reply = { parts: [{ kind: "text", id: "", text: words, virtual: true }], stop: "end_turn", usage: wirecore.unknown(), fault: null }
+  request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage, id: runnerRows.messageId(), model, stop: reply.stop })
+  makeRequest.flush(request, session, request.history.length)
+  if (turn.watched) end.replied(turn, reply.parts, reply.stop, reply.usage)
+  runnerRows.replied(crew.parentCall(request.seat ?? ""), "", model, reply.parts, reply.usage, reply.stop, clock.now())
+  crew.spoken(session.crew, request.history, reply.parts)
+  told(request, session)
+  return reply
+}
+
+function boardOwed(mut request: dialog.Request, session: chat.Session, seat: string): bool uses files, shell, screen, network, clock, random, secrets {
+  if (seat == "") {
+    return false
+  }
+  const seen = boardSeam.seenIds(request.history)
+  if (!boardStore.owes(boardSeam.agentOf(seat), seen)) {
+    return false
+  }
+  request.history.push({ role: "user", parts: attachmentDrain.noticeParts(boardSeam.boundaryParts(seat, () => seen), clock.now()), at: clock.now() })
+  crew.spoken(session.crew, request.history)
+  return true
 }
 
 function schemaGivenUp(parts: dialog.Part[]): bool uses shell {
@@ -395,8 +531,16 @@ function schemaGivenUp(parts: dialog.Part[]): bool uses shell {
 
 type RoundRequest = { asking: dialog.Request, receipt: dialog.Part | null, notice: string }
 
+function told(mut request: dialog.Request, session: chat.Session) uses files, shell, clock, screen, random {
+  const line = session.crew.name == crew.LEAD ? budgetGuard.crossed(processState.getBudgetSpendUSD()) : null
+  if (line == null) {
+    return
+  }
+  noToolReply.noted(request, session, "warning", line)
+}
+
 function leastInputUSD(request: dialog.Request): float | null uses files, shell, screen, clock, random, secrets {
-  if (budgetGuard.runLimits().maxBudgetUsd == null || messageContextFill.messageContextFillFor(request.history, request.model).source != "usage") {
+  if (!budgetGuard.limited() || messageContextFill.messageContextFillFor(request.history, request.model).source != "usage") {
     return null
   }
   for (let index = request.history.length - 1; index >= 0; index -= 1) {
@@ -414,7 +558,7 @@ function leastInputUSD(request: dialog.Request): float | null uses files, shell,
   return null
 }
 
-function cut(mut request: dialog.Request, session: chat.Session): int uses files, clock {
+function cut(mut request: dialog.Request, session: chat.Session): int uses files, clock, shell, screen, random {
   request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
   crew.spoken(session.crew, request.history)
   return 130
@@ -447,14 +591,13 @@ function continuationWaitMs(fault: dialog.Fault, headers: Map<string, string> | 
   return recoveryBudget.providerAskedWaitMs(fault, nowMs) ?? retryAfter.askedRetryMs(headers, nowMs) ?? retryAfter.namedWaitMs(fault.said ?? fault.message, nowMs) ?? streamFaultPolicy.cutRungMs(streamFaultPolicy.openAfterHeadersCutLadder(), attempt)
 }
 
-function streamFaultStopped(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], fault: dialog.Fault, headers: Map<string, string> | null): string uses files, shell, screen, network, clock {
+function streamFaultStopped(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], fault: dialog.Fault, headers: Map<string, string> | null): string uses files, shell, screen, network, clock, random {
   const faultText = fault.message
   const said = noToolReply.replyTextOf(partial)
   const began = state.recoveryBegan ?? clock.awake()
   state.recoveryBegan = began
-  const noProgressStreak = state.streamFaultRecoveryCount == 0 ? 0 : noToolReply.continuationAdded(state.lastStreamFaultReply, said) ? 0 : state.streamFaultNoProgressCount + 1
   const waitMs = continuationWaitMs(fault, headers, state.streamFaultRecoveryCount + 1, clock.now())
-  const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, clock.awake() - began + waitMs, recoveryBudget.recoveryBudgetMs())
+  const decision = judgements.decideStreamFaultRecovery(state.streamFaultRecoveryCount, clock.awake() - began + waitMs, recoveryBudget.recoveryBudgetMs())
   if (decision.kind == "continue") {
     const cut = request.history.length - 1
     request.history[cut] = { ...request.history[cut], stop: "stream_cut", recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"}${itemGap.GAP}context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
@@ -464,8 +607,6 @@ function streamFaultStopped(mut request: dialog.Request, session: chat.Session, 
     }
     noToolReply.pushed(request, session, parts)
     state.streamFaultRecoveryCount += 1
-    state.streamFaultNoProgressCount = noProgressStreak
-    state.lastStreamFaultReply = said
     state.stopHookActive = false
     if (waitMs > 0) {
       withRetry.notice(fault, waitMs, decision.attempt, judgements.STREAM_FAULT_CONTINUATION_LIMIT, session.crew.name == crew.LEAD, request)
@@ -474,14 +615,18 @@ function streamFaultStopped(mut request: dialog.Request, session: chat.Session, 
     return ""
   }
   const count = state.streamFaultRecoveryCount
-  const why = decision.why == "budget" ? waitMs > 0 ? ` (a wait of ${recoveryBudget.providerWaitWords(waitMs)} before the next request does not fit in the patience budget)` : " (patience budget spent)" : decision.why == "limit" ? " (the most for one reply)" : ""
+  const why = decision.why == "budget" ? waitMs > 0 ? ` (a wait of ${responses.waitWords(waitMs)} before the next request does not fit in the patience budget)` : " (patience budget spent)" : " (the most for one reply)"
   return apiErrorRows.streamFaultNoticeLine(faultText, `stopped after ${count} continuation${count == 1 ? "" : "s"}${why}; the reply so far stands`)
 }
 
-function boundPrefixRow(request: dialog.Request): dialog.Part | null uses files, shell, random {
+function boundPrefixRow(request: dialog.Request): dialog.Part | null uses files, shell, random, secrets, clock {
   const seat = request.seat ?? ""
   const cwd = filesCwd.getCwd(seat)
-  const options: boundPrefixRecord.RecordOptions = seat == "" ? { rosterOnly: false } : { rosterOnly: true, context: { userContext: boundPrefixRecord.contextMap(requestContext.knownUser(cwd) ?? []), systemContext: boundPrefixRecord.contextMap(requestContext.knownSystem(cwd) ?? []) } }
+  const words = behaviourContract.toldBy(request.systemPrompt, seat != "")
+  const told = { shared: storedKeys.withoutKeys(words.shared), session: storedKeys.withoutKeys(words.session) }
+  const key = cacheDomain.sentFor(seat)
+  const strict = request.strictTool == null ? null : strictTools.decided(request.strictTool, seat)
+  const options: boundPrefixRecord.RecordOptions = seat == "" ? { rosterOnly: false, told, key } : { rosterOnly: true, context: { userContext: boundPrefixRecord.contextMap(requestContext.knownUser(cwd) ?? []), systemContext: boundPrefixRecord.contextMap(requestContext.knownSystem(cwd) ?? []) }, told, key, strict: strict == null ? null : { name: request.strictTool ?? "", strict } }
   const row = boundPrefixRecord.boundPrefixRecordToEmit(resolveOwner.processOwnerForLane(seat), request.history, request.model, options)
   return row == null ? null : { kind: "text", id: "", text: "", meta: true, attachment: row.type, fields: row.fields }
 }
@@ -490,24 +635,20 @@ function boundGauge(target: route.Target, request: dialog.Request): requestGauge
   const key = contextCalibration.calibrationKeyFor(contextCalibration.calibrationRoute(target.family), request.model)
   const seat = request.seat ?? ""
   const epoch = contextEpochs.getContextEpoch(resolveOwner.processOwnerForLane(seat == "" ? null : seat)).epoch
-  let fixed: string[] = [...request.systemPrompt]
-  for (const tool of toolEconomy.toolsOnTheWire(toolEconomy.planToolPayloadUnseeded(request, request.model))) {
-    fixed.push(`${tool.name}\n${tool.description}\n${tool.schema}`)
-  }
-  return requestGauge.bindRequestGauge(seat, request.history, key, epoch, requestGauge.requestGaugeFixed(fixed.join("\n")), false)
+  return requestGauge.bindRequestGauge(seat, request.history, key, epoch, fixedPrefix.gaugeOf(request.systemPrompt, toolEconomy.toolsInContext(toolEconomy.planToolPayloadUnseeded(request, request.model), request.history)), false)
 }
 
-function boarded(mut request: dialog.Request, mut session: chat.Session) uses files, shell, network, clock {
+function boarded(mut request: dialog.Request, mut session: chat.Session) uses files, shell, network, clock, random {
   const last = request.history.length - 1
   if (last < 0 || request.history[last].role != "user") {
     return
   }
-  const packets = boardSeam.boundaryParts(request.seat ?? "", boardSeam.seenIds(request.history))
+  const packets = boardSeam.boundaryParts(request.seat ?? "", boardSeam.receipts(request.history))
   if (packets.length == 0) {
     return
   }
-  const posts = attachmentDrain.noticeParts(packets, clock.now())
-  if (last < session.fold.recorded) {
+  const posts = transcriptMessages.withRows({ role: "user", parts: attachmentDrain.noticeParts(packets, clock.now()) }).parts
+  if (last < (session.crew.name == crew.LEAD ? session.fold.recorded : crew.inkedThrough(session.crew.name))) {
     request.history.push({ role: "user", parts: posts, at: clock.now() })
     return
   }
@@ -516,7 +657,7 @@ function boarded(mut request: dialog.Request, mut session: chat.Session) uses fi
   if (submitted == null || last != session.fold.openerAt) {
     return
   }
-  session.fold.submitted = { id: submitted.id, extra: aheadOfNotice(submitted.extra, posts) }
+  session.fold.submitted = { ...submitted, extra: aheadOfNotice(submitted.extra, posts) }
 }
 
 function aheadOfNotice(parts: dialog.Part[], posts: dialog.Part[]): dialog.Part[] {

@@ -1,7 +1,3 @@
-function plural(n: int, word: string, many: string): string {
-  return n == 1 ? word : many
-}
-
 function TurnReceiptRow(tok: mercuryTokens.Tokens, c: turnReceipt.TurnReceiptCounts, contextDelta: int | null): string {
   let parts: string[] = []
   let delta = ""
@@ -12,25 +8,25 @@ function TurnReceiptRow(tok: mercuryTokens.Tokens, c: turnReceipt.TurnReceiptCou
     delta += color.paint(` \u{2212}${c.dels}`, tok.failure)
   }
   if (c.scratchpadEdits > 0) {
-    parts.push(`${c.scratchpadEdits} scratchpad ${plural(c.scratchpadEdits, "edit", "edits")}${c.fileEdits == 0 ? delta : ""}`)
+    parts.push(`${c.scratchpadEdits} scratchpad ${strings.plural(c.scratchpadEdits, "edit", "edits")}${c.fileEdits == 0 ? delta : ""}`)
   }
   if (c.fileEdits > 0) {
-    parts.push(`${c.fileEdits} file ${plural(c.fileEdits, "edit", "edits")}${delta}`)
+    parts.push(`${c.fileEdits} file ${strings.plural(c.fileEdits, "edit", "edits")}${delta}`)
   }
   if (c.reads > 0) {
-    parts.push(`${c.reads} ${plural(c.reads, "read", "reads")}`)
+    parts.push(`${c.reads} ${strings.plural(c.reads, "read", "reads")}`)
   }
   if (c.searches > 0) {
-    parts.push(`${c.searches} ${plural(c.searches, "search", "searches")}`)
+    parts.push(`${c.searches} ${strings.plural(c.searches, "search", "searches")}`)
   }
   if (c.fetches > 0) {
-    parts.push(`${c.fetches} ${plural(c.fetches, "fetch", "fetches")}`)
+    parts.push(`${c.fetches} ${strings.plural(c.fetches, "fetch", "fetches")}`)
   }
   if (c.commands > 0) {
-    parts.push(`${c.commands} shell ${plural(c.commands, "command", "commands")}`)
+    parts.push(`${c.commands} shell ${strings.plural(c.commands, "command", "commands")}`)
   }
   if (c.browser > 0) {
-    parts.push(`${c.browser} browser ${plural(c.browser, "action", "actions")}`)
+    parts.push(`${c.browser} browser ${strings.plural(c.browser, "action", "actions")}`)
   }
   const others = turnReceipt.otherToolsLine(c)
   if (others != "") {
@@ -40,7 +36,7 @@ function TurnReceiptRow(tok: mercuryTokens.Tokens, c: turnReceipt.TurnReceiptCou
   if (delegated != "") {
     parts.push(delegated)
   }
-  if (parts.length == 0) {
+  if (parts.length == 0 && contextDelta == null) {
     parts.push(turnReceipt.NO_TOOLS_RAN_WORDS)
   }
   if (contextDelta != null) {

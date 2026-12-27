@@ -1,0 +1,211 @@
+type Chat = { path: string, title: string }
+
+type Sought = { raw: string, word: letterFold.Words }
+
+type Hunt = { words: Sought[], zone: localtime.Zone }
+
+type Piece = { chat: int, path: string, start: int, end: int, first: int, last: int }
+
+type Said = { q: string, paths: string[], lines: string[], over: bool }
+
+type Search = { token: int, q: string, needle: string, paths: string[], lines: string[], over: bool }
+
+const IDLE: Search = { token: 0, q: "", needle: "", paths: [], lines: [], over: true }
+
+const PIECE = 262144
+const TOGETHER = 16
+const LEAST = 3
+const QUIET_MS = 60
+const HEAD = 1024
+const PAYLOAD = "\"payload\":{\"kind\":\""
+const UNSAID = ["isMeta", "hiddenFromTranscript", "isVirtual", "isVisibleInTranscriptOnly"]
+
+let said: Said = { q: "", paths: [], lines: [], over: true }
+
+door function soFar(): Said {
+  return said
+}
+
+door function heard(q: string, paths: string[], lines: string[], over: bool): bool {
+  if (said.q != q) return false
+  said = { q, paths, lines, over }
+  return true
+}
+
+door function begun(q: string, chats: Chat[]): int uses files, shell, clock {
+  said = { q, paths: [], lines: [], over: false }
+  return jobs.kept(spawn hunted(q, chats))
+}
+
+door function left(token: int) {
+  said = { q: "", paths: [], lines: [], over: true }
+  jobs.cancel(token)
+  const job: Job<bool> | null = jobs.taken(token)
+  if (job == null) return
+  jobs.kept(job)
+}
+
+function ended(mut s: Search) {
+  if (s.token != 0) left(s.token)
+  s.token = 0
+  s.q = ""
+}
+
+function wants(s: Search, typed: string): bool {
+  return s.token != 0 || typed.trim() != s.q
+}
+
+function holds(s: Search, needle: string): bool {
+  return s.needle != "" && needle.startsWith(s.needle)
+}
+
+function seek(mut s: Search, typed: string, chats: () => Chat[] uses files, shell, clock): bool uses files, shell, clock {
+  const q = typed.trim()
+  if (q == s.q) return false
+  ended(s)
+  const hunts = q.length >= LEAST
+  const narrower = hunts && holds(s, letterFold.fold(q))
+  s = { token: hunts ? begun(q, chats()) : 0, q, needle: narrower ? s.needle : "", paths: narrower ? s.paths : [], lines: narrower ? s.lines : [], over: !hunts }
+  return true
+}
+
+function hears(mut s: Search): bool {
+  const now = soFar()
+  if (s.token == 0 || now.q != s.q) return false
+  const needle = letterFold.fold(s.q)
+  if (!now.over && now.paths.length == (s.needle == needle ? s.paths.length : 0)) return false
+  s = { token: now.over ? 0 : s.token, q: s.q, needle, paths: now.paths, lines: now.lines, over: now.over }
+  return true
+}
+
+function listingsOf(here: transcriptEntries.SessionListing[], paths: string[], known: transcriptEntries.SessionListing[], now: int): transcriptEntries.SessionListing[] uses files, shell, clock {
+  let heard: Map<string, bool> = new Map(paths.map(path => [path, true]))
+  let held: transcriptEntries.SessionListing[] = []
+  for (const log of known) {
+    if (heard.has(log.fullPath)) held.push(log)
+    heard.delete(log.fullPath)
+  }
+  const fresh = here.filter(log => heard.has(log.fullPath))
+  return transcriptEntries.sortSessionListings(held.concat(sessionListings.enrichSessionListings(fresh, 0, fresh.length, now).logs))
+}
+
+function written(text: string): string {
+  const quoted = json.stringify(text)
+  return quoted.slice(1, quoted.length - 1)
+}
+
+function piecesOf(chat: int, path: string): Piece[] uses files {
+  const extents = historyParts.wholeExtents(path) catch {
+    return []
+  }
+  let out: Piece[] = []
+  for (const extent of extents) {
+    for (let start = extent.start; start < extent.end; start += PIECE) {
+      out.push({ chat, path: extent.path, start, end: min(extent.end, start + PIECE), first: extent.start, last: extent.end })
+    }
+  }
+  return out
+}
+
+function linesOf(piece: Piece): string uses files {
+  const before = piece.start > piece.first ? 1 : 0
+  let text = files.part(piece.path, piece.start - before, piece.end - piece.start + before) catch {
+    return ""
+  }
+  if (before == 1) {
+    const nl = text.indexOf("\n")
+    if (nl < 0 || nl == text.length - 1) return ""
+    text = text.slice(nl + 1)
+  }
+  let at = piece.end
+  while (at < piece.last && !text.endsWith("\n")) {
+    const more = files.part(piece.path, at, min(PIECE, piece.last - at)) catch {
+      return text
+    }
+    const nl = more.indexOf("\n")
+    text += nl < 0 ? more : more.slice(0, nl + 1)
+    if (nl >= 0 || more == "") return text
+    at += more.length
+  }
+  return text
+}
+
+function placeOf(one: Sought, text: string, lower: string, from: int): int {
+  if (one.raw != "") return lower.indexOf(one.raw, from)
+  const place = regex.find(one.word.letters, text, from)
+  return place == null ? -1 : place.start
+}
+
+function spoken(line: string): bool {
+  const head = line.slice(0, HEAD)
+  const at = head.indexOf(PAYLOAD)
+  if (at < 0) return !line.includes("\"tool_result\"") || line.includes("{\"type\":\"text\"")
+  const kind = head.slice(at + PAYLOAD.length)
+  if (kind.startsWith("attachment")) return line.includes("queued_command")
+  if (!kind.startsWith("input") && !kind.startsWith("output")) return false
+  return !head.includes("[{\"kind\":\"tool-result\"") || line.includes("{\"kind\":\"text\"")
+}
+
+function says(line: string, word: letterFold.Words, zone: localtime.Zone): string {
+  if (!spoken(line)) return ""
+  const entry = transcriptAdapter.entryOfLine(line)
+  if (entry == null || UNSAID.some(flag => jsonvalue.isTrue(entry.get(flag)))) return ""
+  const row = transcriptAdapter.rowsOf(entry, zone).find(row => (row.who == "user" || row.who == "assistant") && letterFold.holds(row.text, word))
+  return row == null ? "" : transcriptAdapter.around(row.text, [word])
+}
+
+function saidIn(hunt: Hunt, piece: Piece): string[] uses files {
+  const text = linesOf(piece)
+  const lower = text.toLowerCase()
+  let found: string[] = []
+  for (const one of hunt.words) {
+    let held = ""
+    let at = placeOf(one, text, lower, 0)
+    while (at >= 0 && held == "") {
+      const nl = text.indexOf("\n", at)
+      const end = nl < 0 ? text.length : nl + 1
+      held = says(text.slice(text.lastIndexOf("\n", at) + 1, end), one.word, hunt.zone)
+      at = held != "" ? -1 : placeOf(one, text, lower, end)
+    }
+    found.push(held)
+  }
+  return found
+}
+
+function hunted(q: string, chats: Chat[]): bool uses files, shell, clock {
+  pace.beat(QUIET_MS, "he types on")
+  const words = transcriptAdapter.wordsOf(q).map(word => ({ raw: written(word.ascii), word }))
+  const hunt: Hunt = { words, zone: localtime.load() }
+  let open = chats.map(chat => words.map(one => !letterFold.holds(chat.title, one.word)))
+  let paths = chats.filter((_, i) => !open[i].includes(true)).map(chat => chat.path)
+  let lines = paths.map(_ => "")
+  let shown = chats.map(_ => "")
+  let next = 0
+  let pieces: Piece[] = []
+  while (next < chats.length || pieces.length > 0) {
+    while (next < chats.length && pieces.length < TOGETHER) {
+      if (open[next].includes(true)) pieces.push(...piecesOf(next, chats[next].path))
+      next += 1
+    }
+    const wave = pieces.slice(0, TOGETHER)
+    let heardIn: string[][] = []
+    for (const piece of wave) {
+      heardIn.push(arena saidIn(hunt, piece))
+    }
+    let more = false
+    for (let i = 0; i < wave.length; i += 1) {
+      const chat = wave[i].chat
+      if (!open[chat].includes(true)) continue
+      open[chat] = open[chat].map((still, k) => still && heardIn[i][k] == "")
+      if (shown[chat] == "") shown[chat] = heardIn[i].find(line => line != "") ?? ""
+      if (open[chat].includes(true)) continue
+      paths.push(chats[chat].path)
+      lines.push(shown[chat])
+      more = true
+    }
+    pieces = pieces.slice(TOGETHER).filter(piece => open[piece.chat].includes(true))
+    if (more && !heard(q, paths, lines, false)) return false
+    clock.sleep(0)
+  }
+  return heard(q, paths, lines, true)
+}

@@ -1,4 +1,5 @@
 const BODY = "$body"
+const HOLD = "rt_job.hold"
 
 function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
   let doors: Map<string, int> = new Map()
@@ -19,7 +20,9 @@ function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
     }
     const body = symbol + BODY
     functions[i].name = body
-    functions.push(wrap(t, b, decl, symbol, body))
+    let entry = wrap(t, b, decl, symbol, body)
+    entry.library = functions[i].library
+    functions.push(entry)
   }
 }
 
@@ -120,6 +123,16 @@ function wrap(t: schema.Tree, b: schema.Table, decl: int, symbol: string, body: 
 function hold(mut p: schema.Piece, delta: int) {
   ilist.heap(p)
   ilist.number(p, delta)
-  ilist.call(p, "rt_job.hold", 2)
+  ilist.number(p, 0)
+  ilist.call(p, HOLD, 3)
   ilist.drop(p)
+}
+
+function crosses(mut functions: schema.Piece[], piece: int, at: int, changes: bool) {
+  for (let k = 0; k < functions[piece].ops.length; k += 1) {
+    const word = functions[piece].ops[k]
+    if ((word & 127) == opcode.CALL && ilist.text(functions[piece], word) == HOLD && (changes || functions[piece].ops[k - 2] >> 32 > 0)) {
+      functions[piece].ops[k - 1] = opcode.CONST | at << 32
+    }
+  }
 }

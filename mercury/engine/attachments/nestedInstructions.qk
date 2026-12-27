@@ -1,5 +1,5 @@
 let triggers: Map<string, string[]> = new Map()
-let ledger: Map<string, string[]> = new Map()
+let walked: Map<string, Set<string>> = new Map()
 
 door function trigger(seat: string, path: string) {
   const waiting = triggers.get(seat) ?? []
@@ -14,34 +14,24 @@ door function taken(seat: string): string[] {
   return waiting
 }
 
-door function loadedBefore(seat: string, path: string): bool {
-  const loaded = ledger.get(seat) ?? []
-  if (loaded.includes(path)) {
-    return true
+door function walkedBefore(seat: string, path: string): bool {
+  return walked.get(seat)?.has(path) ?? false
+}
+
+door function keepWalked(seat: string, paths: string[]) {
+  let seen = walked.get(seat) ?? new Set()
+  for (const path of paths) {
+    seen.add(path)
   }
-  ledger.set(seat, [...loaded, path])
-  return false
+  walked.set(seat, seen)
 }
 
-door function loaded(seat: string): string[] {
-  return ledger.get(seat) ?? []
-}
-
-door function reload(seat: string, paths: string[]) {
-  ledger.set(seat, paths)
-}
-
-door function forgetLoaded(seat: string) {
-  ledger.delete(seat)
-}
-
-door function forget(seat: string) {
-  triggers.delete(seat)
-  ledger.delete(seat)
+door function forgetWalked(seat: string) {
+  walked.delete(seat)
 }
 
 function ancestors(directory: string, stop: string | null): string[] uses files {
-  const system = fsOperations.style()
+  const system = filesPath.style()
   let out: string[] = []
   let next = directory
   while (next != stop && paths.dirname(system, next) != next) {
@@ -69,39 +59,50 @@ function clipNestedGuide(entry: instructionContracts.InstructionSourceEntry, cap
 }
 
 function batches(file: string): instructionContracts.InstructionSourceEntry[] uses files, shell {
-  const system = fsOperations.style()
-  const root = processState.getOriginalCwd()
+  const system = filesPath.style()
+  const root = filesCwd.getOriginalCwd()
   let seen: Map<string, bool> = new Map()
-  let found = instructionFiles.getManagedAndUserConditionalInstructionRules(file, seen)
+  const rules = instructionFiles.rulesForFile(file, root)
+  let found = instructionFiles.getManagedAndUserConditionalInstructionRules(rules, seen)
   const nestedDirs = outward(ancestors(paths.dirname(system, paths.normalize(system, file)), root).filter(dir => dir.startsWith(root)))
   for (const directory of nestedDirs) {
-    found = found.concat(instructionFiles.getInstructionFilesForNestedDirectory(directory, file, seen))
+    found = found.concat(instructionFiles.getInstructionFilesForNestedDirectory(directory, rules, seen))
   }
   for (const directory of outward(ancestors(root, null))) {
-    found = found.concat(instructionFiles.getConditionalInstructionRulesForCwdLevelDirectory(directory, file, seen))
+    found = found.concat(instructionFiles.getConditionalInstructionRulesForCwdLevelDirectory(directory, rules, seen))
   }
   return found
 }
 
-function getNestedInstructionAttachments(seat: string, model: string): contextCapsule.Raw[] uses files, shell, clock {
+function stands(history: dialog.Turn[], words: string): bool {
+  return history.some(turn => turn.role == "user" && turn.parts.some(part => part.kind == "text" && part.meta == true && part.text.includes(words)))
+}
+
+function getNestedInstructionAttachments(seat: string, model: string, history: dialog.Turn[]): contextCapsule.Raw[] uses files, shell, clock {
   const cap = instructionFiles.getMaxInstructionFileCharacterCount(model)
   const cwd = filesCwd.getCwd(seat)
   let out: contextCapsule.Raw[] = []
-  const touched = taken(seat).filter(path => filesystem.pathInAllowedWorkingPath(path, null))
+  const touched = taken(seat).filter(path => !walkedBefore(seat, path)).filter(path => filesystem.pathInAllowedWorkingPath(path, null))
   if (touched.length > 0) {
     loadSkillsDir.discoverSkillsForPaths(touched, cwd)
+    keepWalked(seat, touched)
   }
   adaptersIndex.openBatch()
   for (const filePath of touched) {
     for (const entry of batches(filePath)) {
-      if (fileStateCache.shown(seat, entry.path) != null || loadedBefore(seat, entry.path)) {
+      if (fileStateCache.shown(seat, entry.path) != null) {
         continue
       }
       const shown = clipNestedGuide(entry, cap)
+      const words = attachedText.attachedInstructionText(shown)
       const differs = entry.contentDiffersFromDisk == true
-      fileStateCache.set(seat, entry.path, { ...fileStateCache.held(differs ? entry.rawContent ?? entry.content : entry.content, clock.now(), null, null, shown.content != entry.content || differs, false), stampedAtRead: true })
-      const displayPath = paths.relative(fsOperations.style(), cwd, entry.path) ?? entry.path
-      out.push({ type: "nested_memory", text: attachmentText.reminder(attachedText.attachedInstructionText(shown)), fields: wirecore.parse(json.stringify({ path: entry.path, content: shown, displayPath })) })
+      fileStateCache.set(seat, entry.path, { ...fileStateCache.held(differs ? entry.rawContent ?? entry.content : entry.content, clock.now(), null, null, shown.content != entry.content || differs, null), stampedAtRead: true })
+      attachedText.noted(shown)
+      if (stands(history, words)) {
+        continue
+      }
+      const displayPath = paths.relative(filesPath.style(), cwd, entry.path) ?? entry.path
+      out.push({ type: "nested_memory", text: attachmentText.reminder(words), fields: wirecore.parse(json.stringify({ path: entry.path, content: shown, displayPath })) })
     }
   }
   adaptersIndex.closeBatch()

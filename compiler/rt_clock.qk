@@ -29,8 +29,11 @@ function disarm(h: block, state: block, task: block): int {
   const ticket = load(task + rt_job.TICKET)
   if (ticket != 0) {
     rt_map.erase(h, load(state + rt_job.SIGNALS), ticket < 0 ? 0 - ticket : ticket)
+    rt_job.unheeded(h, state, ticket < 0 ? 0 - ticket : ticket)
   }
   store(task + rt_job.TICKET, 0)
+  rt_job.unheard(h, state, task)
+  rt_job.hearing(state, task, 0)
   return ticket
 }
 
@@ -58,6 +61,8 @@ function adopt(h: block, state: block, ticket: text) {
   if (record != 0 && load(record + rt_job.KIND) != 0 && (load(record + rt_job.CALL) & layout.OPERATION) == 104) { return }
   store(task + rt_job.TICKET, load(owner + rt_job.TICKET))
   store(owner + rt_job.TICKET, 0)
+  rt_job.hearing(state, task, load(owner + rt_job.ASKING))
+  rt_job.hearing(state, owner, 0)
   rt_map.set(h, signals, ticket, task)
 }
 
@@ -72,10 +77,24 @@ function wake(h: block, ticket: text): int {
     return 0
   }
   store(task + rt_job.TICKET, 0 - ticket)
+  rt_job.hearing(state, task, 0)
   const record = load(task + rt_job.PARK)
-  if (record != 0 && load(record + rt_job.KIND) == rt_job.TIMER && (load(record + rt_job.CALL) & layout.OPERATION) == 104 && load(record + rt_job.FIRST) == ticket) {
+  if (record != 0 && load(record + rt_job.KIND) != 0 && (load(record + rt_job.CALL) & layout.OPERATION) == 104 && load(record + rt_job.FIRST) == ticket) {
     store(record + rt_job.END, 0)
     rt_job.stir(state)
+  }
+  return 1
+}
+
+function heed(h: block, ticket: text): int {
+  const state = load(h + rt_job.STATE)
+  const task = state == 0 || ticket <= 0 ? 0 : rt_lookup.get(h, load(state + rt_job.SIGNALS), ticket, 0)
+  if (task == 0 || load(task + rt_job.TICKET) != ticket || rt_os.asking(h) < 0) {
+    return 0
+  }
+  rt_job.hearing(state, task, 1)
+  if (rt_screen.keeps(h)) {
+    wake(h, ticket)
   }
   return 1
 }

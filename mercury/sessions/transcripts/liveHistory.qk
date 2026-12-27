@@ -1,6 +1,5 @@
 type Cursor = {
   record: string,
-  at: string,
   tip: string,
   lastId: string,
   turn: int,
@@ -9,13 +8,13 @@ type Cursor = {
   past: transcriptReader.Past
 }
 
-const WHOLE = ["progress", "clear", "prune"]
+const WHOLE = ["progress", "clear"]
 
 type Projection = { past: transcriptReader.Past, cursor: Cursor | null }
 
-function project(record: string, at: string, entries: Map<string, json.Value>[]): Projection uses clock fails json.BadJson | json.Mismatch {
+function project(record: string, at: string, entries: Map<string, json.Value>[]): Projection uses clock {
   let state = transcriptsFold.freshFold()
-  for (const entry of entries) {
+  for (const entry of entries.filter(each => rowGraph.typeOf(each) != "prune")) {
     transcriptsFold.step(state, entry)
   }
   return projected(record, at, state, transcriptsFold.finished(state))
@@ -24,12 +23,12 @@ function project(record: string, at: string, entries: Map<string, json.Value>[])
 function projected(record: string, at: string, state: transcriptsFold.FoldState, seen: transcriptsFold.Folded): Projection {
   let cursor: Cursor | null = null
   if (at != "" && (seen.own || state.order.length == 0)) {
-    cursor = { record, at, tip: seen.tip ?? "", lastId: seen.lastId ?? "", turn: state.turns, open: state.turnOpen, asking: state.asking, past: seen.past }
+    cursor = { record, tip: seen.tip ?? "", lastId: seen.lastId ?? "", turn: state.turns, open: state.turnOpen, asking: state.asking, past: seen.past }
   }
   return { past: seen.past, cursor }
 }
 
-function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[]): Cursor | null uses clock fails json.BadJson | json.Mismatch {
+function extended(prior: Cursor, entries: Map<string, json.Value>[]): Cursor | null uses clock {
   let state = transcriptsFold.freshFold()
   state.past = prior.past
   state.turns = prior.turn
@@ -52,7 +51,7 @@ function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[])
     } else if (WHOLE.includes(kind)) {
       return null
     } else if (kind == "file-history-snapshot") {
-      transcriptsFold.snapshotTaken(state.past.fileHistorySnapshots, entry)
+      transcriptsFold.snapshotTaken(state.past, entry)
       continue
     }
     transcriptsFold.step(state, entry)
@@ -61,7 +60,8 @@ function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[])
     return null
   }
   if (chain.length > 0) {
+    attachedText.notedRows(chain)
     state.past.history = transcriptMessages.appendRows(state.past.history, prior.lastId, chain)
   }
-  return { record: prior.record, at, tip, lastId, turn: state.turns, open: state.turnOpen, asking: state.asking, past: state.past }
+  return { record: prior.record, tip, lastId, turn: state.turns, open: state.turnOpen, asking: state.asking, past: state.past }
 }

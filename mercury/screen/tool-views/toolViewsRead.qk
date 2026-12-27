@@ -17,10 +17,6 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string {
   return FilePathLink.FilePathLink(path, shown) + (trailers.length > 0 ? `${itemGap.GAP}${trailers.join(itemGap.GAP)}` : "")
 }
 
-function lines(n: int, word: string, words: string): string {
-  return n == 1 ? word : words
-}
-
 function ReadResultSummary(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value): string {
   const file = wirecore.at(output, "file")
   switch (wirecore.text(output, "type")) {
@@ -28,19 +24,19 @@ function ReadResultSummary(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, o
       return color.paint("image", theme.text) + SearchResultSummary.ToolCardMeta(theme, textFormat.formatFileSize(max(0, wirecore.number(file, "originalSize"))))
     case "notebook": {
       const count = wirecore.list(file, "cells").length
-      return count == 0 ? color.paint("Notebook has no cells", tok.warning) : `Read ${style.paint(`${count}`, { ...style.plain(), bold: true })} ${lines(count, "cell", "cells")}`
+      return count == 0 ? color.paint("Notebook has no cells", tok.warning) : `Read ${style.paint(`${count}`, { ...style.plain(), bold: true })} ${strings.plural(count, "cell", "cells")}`
     }
     case "pdf":
       return `PDF ${color.paint(`(${textFormat.formatFileSize(max(0, wirecore.number(file, "originalSize")))})`, tok.textMuted)}`
     case "parts": {
       const count = max(0, wirecore.number(file, "count"))
-      return `Read ${style.paint(`${count}`, { ...style.plain(), bold: true })} ${lines(count, "page", "pages")} ${color.paint(`(${textFormat.formatFileSize(max(0, wirecore.number(file, "originalSize")))})`, tok.textMuted)}`
+      return `Read ${style.paint(`${count}`, { ...style.plain(), bold: true })} ${strings.plural(count, "page", "pages")} ${color.paint(`(${textFormat.formatFileSize(max(0, wirecore.number(file, "originalSize")))})`, tok.textMuted)}`
     }
     case "file_unchanged":
       return color.paint("unchanged since last read", tok.textMuted)
     case "text": {
       const n = max(0, wirecore.number(file, "numLines"))
-      return `Read ${style.paint(`${n}`, { ...style.plain(), bold: true })} ${lines(n, "line", "lines")}`
+      return `Read ${style.paint(`${n}`, { ...style.plain(), bold: true })} ${strings.plural(n, "line", "lines")}`
     }
   }
   return ""

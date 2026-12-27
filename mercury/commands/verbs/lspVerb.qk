@@ -13,10 +13,6 @@ type InstallCommand = { argv: string[], words: string }
 const INSTALL_TOOLS = ["rustup", "go", "brew", "dotnet", "gem", "npm", "ghcup", "opam", "cs", "nix", "winget", "scoop"]
 const TRAILING_NOTE = regex.compile("\\s+\\((?:[^()]|\\([^()]*\\))*\\)\\s*$", "")
 
-function blank(c: string): bool {
-  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\u{0b}"
-}
-
 function quotedWords(text: string): string[] | null {
   let words: string[] = []
   let word = ""
@@ -33,7 +29,7 @@ function quotedWords(text: string): string[] | null {
     } else if (c == "\"" || c == "'") {
       quote = c
       begun = true
-    } else if (blank(c)) {
+    } else if (strings.space(c)) {
       if (begun) {
         words.push(word)
       }

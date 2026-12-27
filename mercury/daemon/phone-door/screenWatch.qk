@@ -1,0 +1,328 @@
+const PATH = "/phone/pictures/screen"
+
+const LEASE_MS = 20000
+
+const MARK_WITHIN_MS = 4000
+
+const VIEW_WITHIN_MS = 8000
+
+const TURN_MS = 20
+
+const READ_MS = 250
+
+const GLANCED_EVERY_MS = 250
+
+const LEAVES_WITHIN_MS = 300
+
+const PROGRAM_FOLDER = "screen"
+
+type Watch = { id: string, phone: string, view: int, mark: int, asked: clock.Awake, busy: bool, marked: bool, said: string }
+
+type Gone = { id: string, why: string }
+
+type Seen = { head: screenView.ViewHead, body: string }
+
+type Turn = { is: "yours", view: int } | { is: "wait" } | { is: "gone" }
+
+let watch: Watch | null = null
+
+ring(16) let gone: Gone[] = []
+
+let beginning = false
+
+door function begins(): bool {
+  if (beginning) {
+    return false
+  }
+  beginning = true
+  return true
+}
+
+door function begun(next: Watch | null) {
+  watch = next
+  beginning = false
+  doorClock.within(GLANCED_EVERY_MS)
+}
+
+door function taken(why: string, phone: string | null, id: string | null): Watch | null {
+  const held = watch
+  if (held == null || (phone != null && held.phone != phone) || (id != null && held.id != id)) {
+    return null
+  }
+  watch = null
+  gone.push({ id: held.id, why })
+  return held
+}
+
+door function whyGone(id: string): string {
+  return gone.find(one => one.id == id)?.why ?? "over"
+}
+
+door function glanced(): string uses shell, clock {
+  const held = watch
+  if (held == null) {
+    return ""
+  }
+  let said = held.said
+  let ended = false
+  try {
+    const seen = shell.read(held.mark, 0)
+    said += seen.stdout
+    ended = seen.code != -1
+  } catch (e: shell.TimedOut) {
+  } catch (e: shell.Closed) {
+    ended = true
+  }
+  const lines = said.split("\n")
+  let marked = held.marked
+  for (const line of lines.slice(0, lines.length - 1)) {
+    if (line == "stopped") {
+      return "stopped"
+    }
+    marked = line == "shown"
+  }
+  if (ended) {
+    return "no_bar"
+  }
+  watch = { ...held, marked, said: lines[lines.length - 1] }
+  doorClock.within(GLANCED_EVERY_MS)
+  return clock.awake() - held.asked > LEASE_MS ? "over" : ""
+}
+
+door function turn(id: string, phone: string): Turn uses clock {
+  const held = watch
+  if (held == null || held.id != id || held.phone != phone) {
+    return { is: "gone" }
+  }
+  if (held.busy || !held.marked) {
+    return { is: "wait" }
+  }
+  watch = { ...held, busy: true, asked: clock.awake() }
+  return { is: "yours", view: held.view }
+}
+
+door function given(id: string): bool uses clock {
+  const held = watch
+  if (held == null || held.id != id) {
+    return false
+  }
+  watch = { ...held, busy: false, asked: clock.awake() }
+  return held.marked
+}
+
+function names(path: string): bool {
+  return path == PATH || path.startsWith(`${PATH}/`)
+}
+
+function programFolder(): string uses files, shell {
+  return paths.join(filesPath.style(), daemonHome.daemonDir(), PROGRAM_FOLDER)
+}
+
+function programOfItsOwn(): string uses files, shell fails NotFound | Denied {
+  const program = shell.program()
+  if (files.system() != "macos") {
+    return program
+  }
+  const folder = programFolder()
+  folders.remove(folder)
+  folders.make(folder)
+  const own = paths.join(filesPath.style(), folder, "mercury")
+  const cloned = macDesktop.cloned(program, own) catch { false }
+  if (!cloned) {
+    files.copy(program, own)
+  }
+  return own
+}
+
+function closed(old: Watch | null) uses files, shell {
+  if (old == null) {
+    return
+  }
+  shell.stop(old.view)
+  shell.wait(old.mark, LEAVES_WITHIN_MS) catch {
+    shell.stop(old.mark)
+  }
+  folders.remove(programFolder()) catch {}
+}
+
+function end(why: string, phone: string | null) uses files, shell {
+  closed(taken(why, phone, null))
+}
+
+function beat() uses files, shell, clock {
+  const why = glanced()
+  if (why == "") {
+    return
+  }
+  end(why, null)
+}
+
+function exchanged(view: int, ask: screenView.ViewAsk): Seen | null uses shell, clock {
+  try {
+    shell.write(view, `${json.stringify(ask)}\n`)
+    const until = clock.awake() + VIEW_WITHIN_MS
+    let head: screenView.ViewHead | null = null
+    let held = ""
+    while (clock.awake() < until) {
+      const piece = shell.read(view, READ_MS) catch (e: shell.TimedOut) {
+        continue
+      }
+      if (piece.code != -1) {
+        return null
+      }
+      held += piece.stdout
+      if (head == null) {
+        const at = held.indexOf("\n")
+        if (at < 0) {
+          continue
+        }
+        head = json.parse<screenView.ViewHead>(held.slice(0, at)) catch { return null }
+        held = held.slice(at + 1)
+      }
+      if (held.length >= head.bytes) {
+        return { head, body: held }
+      }
+    }
+  } catch (e: shell.Closed) {
+    return null
+  }
+  return null
+}
+
+function shown(mark: int): bool uses shell, clock {
+  const until = clock.awake() + MARK_WITHIN_MS
+  let said = ""
+  while (clock.awake() < until) {
+    const piece = shell.read(mark, READ_MS) catch {
+      shell.TimedOut => continue
+      _ => return false
+    }
+    said += piece.stdout
+    if (said.includes("shown\n")) {
+      return true
+    }
+    if (piece.code != -1) {
+      return false
+    }
+  }
+  return false
+}
+
+function markEdge(): string uses files, shell {
+  const id = companionData.computerCompanionId()
+  const rest = id == null ? companionWire.COMPANION_REST_DEFAULT : companionData.companionRest(id)
+  return rest.edge == "top" ? "bottom" : "top"
+}
+
+function refused(status: int, why: string): listener.Answer {
+  return requests.sent(status, jsonvalue.map({ why: jsonvalue.text(why) }), [])
+}
+
+function opened(phone: string): listener.Answer uses files, shell, clock, random {
+  const program = programOfItsOwn() catch {
+    return refused(409, "failed")
+  }
+  const view = shell.start([program, "desktop-host", "view"], { env: shell.environ() }) catch {
+    return refused(409, "failed")
+  }
+  const may = exchanged(view, { after: -1, width: 0, height: 0 })
+  if (may == null || may.head.is == "none") {
+    shell.stop(view)
+    return refused(409, may == null ? "failed" : may.head.why)
+  }
+  const mark = shell.start([shell.program(), "desktop-host", "mark", markEdge()], { env: shell.environ() }) catch {
+    shell.stop(view)
+    return refused(409, "no_bar")
+  }
+  if (!shown(mark)) {
+    shell.stop(view)
+    shell.stop(mark)
+    return refused(409, "no_bar")
+  }
+  const id = uuid.randomUUID().replaceAll("-", "")
+  begun({ id, phone, view, mark, asked: clock.awake(), busy: false, marked: true, said: "" })
+  return requests.sent(200, jsonvalue.map({ id: jsonvalue.text(id) }), [])
+}
+
+function start(phone: string): listener.Answer uses files, shell, clock, random {
+  while (!begins()) {
+    pace.beat(TURN_MS, "a phone's look at the screen waits while another one opens")
+  }
+  end("taken", null)
+  let answer = refused(409, "failed")
+  try {
+    answer = opened(phone)
+  } finally {
+    if (answer.status != 200) {
+      begun(null)
+    }
+  }
+  return answer
+}
+
+function next(id: string, phone: string, ask: screenView.ViewAsk): listener.Answer uses files, shell, clock {
+  let mine = turn(id, phone)
+  const until = clock.awake() + VIEW_WITHIN_MS
+  while (mine.is == "wait" && clock.awake() < until) {
+    pace.beat(TURN_MS, "a picture of the screen waits for the one before it")
+    mine = turn(id, phone)
+  }
+  if (mine.is == "wait") {
+    return requests.bare(204)
+  }
+  if (mine.is == "gone") {
+    return refused(410, whyGone(id))
+  }
+  const seen = exchanged(mine.view, ask)
+  beat()
+  if (seen == null) {
+    closed(taken("failed", null, id))
+    return refused(410, whyGone(id))
+  }
+  if (!given(id)) {
+    return refused(410, whyGone(id))
+  }
+  if (seen.head.is == "none") {
+    return refused(409, seen.head.why)
+  }
+  if (seen.head.is == "same") {
+    return requests.bare(204)
+  }
+  const { n, width, height, parts } = seen.head
+  const body = `${json.stringify({ n, width, height, parts })}\n${seen.body}`
+  return { status: 200, headers: requests.withHeaders(requests.everyAnswer(), [["Cache-Control", "no-store"], ["Content-Type", "application/octet-stream"], ["Content-Length", String(body.length)]]), body, close: false }
+}
+
+function askIn(parts: string[]): screenView.ViewAsk | null {
+  let said: int[] = []
+  for (const part of parts) {
+    const value = int(part)
+    if (value == null || value < 0) {
+      return null
+    }
+    said.push(value)
+  }
+  if (said.length != 3 && said.length != 7) {
+    return null
+  }
+  const see: screenView.Area | null = said.length == 3 ? null : { x: said[3], y: said[4], width: said[5], height: said[6] }
+  return { after: said[0], width: said[1], height: said[2], see }
+}
+
+function route(asked: requests.Asked): listener.Answer uses files, shell, clock, random, network {
+  const found = pairing.authenticated(asked)
+  if (found.kind == "answer") {
+    return found.answer
+  }
+  const phone = found.phone.device
+  const parts = asked.path == PATH ? [] : asked.path.slice(PATH.length + 1).split("/")
+  if (asked.method == "POST" && parts.length == 0) {
+    return start(phone)
+  }
+  if (asked.method == "DELETE" && parts.length == 1) {
+    closed(taken("over", phone, parts[0]))
+    return requests.bare(204)
+  }
+  const ask = asked.method == "GET" ? askIn(parts.slice(1)) : null
+  return ask == null ? requests.bare(404) : next(parts[0], phone, ask)
+}

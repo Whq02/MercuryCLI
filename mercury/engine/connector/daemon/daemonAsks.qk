@@ -33,7 +33,7 @@ function readAsks(mut s: State, projection: seatProjections.SessionAsksV1 | null
   }
   let next: connectorTypes.SessionAskV1[] = []
   for (const row of rows) {
-    next.push({ id: row.requestId, ask: row, toolName: row.toolName, agentId: row.agentId, askedAt: row.askedAt, limitMs: row.limitMs })
+    next.push({ id: row.requestId, ask: row, toolName: row.toolName, agentId: row.agentId })
   }
   s.entries = next
   return true
@@ -79,7 +79,7 @@ function answerFields(askId: string, answer: connectorTypes.AskAnswerV1): Map<st
     }
     { kind: "abort" } => body.set("interrupt", true)
   }
-  fields.set("answer", entryCodec.value(body))
+  fields.set("answer", jsonvalue.map(body))
   return fields
 }
 

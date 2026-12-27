@@ -42,7 +42,7 @@ function mediaLastRequestAt(id: string): int | null uses files, shell fails Idle
   if (!regex.test(MEDIA_ID, id)) {
     return null
   }
-  const path = hostStore.joined(hostStore.joined(hostStore.joined(hostStore.hostDirectory(), "media"), id), "activity.json")
+  const path = filesPath.join(filesPath.join(filesPath.join(hostStore.hostDirectory(), "media"), id), "activity.json")
   const text = files.read(path) catch {
     NotFound => return null
     e => fail IdleUnread { message: `EACCES: permission denied, open '${path}'` }

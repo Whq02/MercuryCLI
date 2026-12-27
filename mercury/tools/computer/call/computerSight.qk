@@ -1,0 +1,294 @@
+type Facts = { focus: string | null, url: string | null, dialog: string | null }
+
+type Sight = { told: Map<string, desktopSession.Told>, visible: Set<string>, at: string }
+
+type Settle = { changed: bool | null, quiet: bool | null, ms: int }
+
+const TOLD_KEPT = 64
+const SETTLE_GRACE_MS = 120
+const CHANGE_GAP_MS = 20
+const PAGE_WAIT_MS = 6000
+const SILENT_MS = 15000
+const STATES_WAIT_MS = 3000
+const BOX_ROLE = regex.compile("^AX(?:CheckBox|RadioButton)(?:$| \\((?!AXTabButton\\)))", "")
+const DIALOG_OR_SHEET = regex.compile("\\b(?:AXApplicationDialog|AXSheet)\\b", "")
+const DIALOG_TEXT = regex.compile("^AX(?:StaticText|Heading)\\b", "")
+const DIALOG_BUTTON = regex.compile("^AXButton\\b", "")
+
+function sightOf(owner: string, history: dialog.Turn[], sameMessage: string[], at: string): Sight {
+  let visible: Set<string> = new Set()
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "result" && !pruneDigest.isClearedOrDigested(part.text)) {
+        visible.add(part.id)
+      }
+    }
+  }
+  for (const id of sameMessage) {
+    visible.add(id)
+  }
+  visible.add(at)
+  return { told: desktopSession.toldOf(owner), visible, at }
+}
+
+function news(mut sight: Sight, key: string, value: string): bool {
+  const held = sight.told.get(key)
+  if (held != null && held.value == value && sight.visible.has(held.at)) {
+    return false
+  }
+  if (held == null && sight.told.size >= TOLD_KEPT) {
+    sight.told.delete(sight.told.keys()[0])
+  }
+  sight.told.set(key, { value, at: sight.at })
+  return true
+}
+
+function sameWindow(a: desktopDriver.DesktopApplication, b: desktopDriver.DesktopApplication): bool {
+  return a.identity == b.identity && a.pid == b.pid && a.windowId == b.windowId
+}
+
+function sameTab(a: desktopDriver.DesktopApplication, b: desktopDriver.DesktopApplication): bool {
+  return sameWindow(a, b) && (a.tab == b.tab || a.tab == null || b.tab == null)
+}
+
+function samePage(a: desktopDriver.DesktopApplication, b: desktopDriver.DesktopApplication): bool {
+  return sameTab(a, b) && (a.title == b.title || !(titleOnly(a) || titleOnly(b)))
+}
+
+function titleOnly(app: desktopDriver.DesktopApplication): bool {
+  return app.tab == null && fastRoad.isBrowserApplication(app)
+}
+
+function owned(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication): desktopDriver.DesktopApplication uses files, shell, clock, screen {
+  const key = driver.window({ ...app, windowId: null, tab: null })
+  return key.state == "ok" && (key.value.opened == true || (key.value.owner != null && key.value.owner == app.windowId)) ? key.value : app
+}
+
+function inFront(driver: desktopDriver.DesktopDriver, base: desktopDriver.DesktopApplication | null): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen, network {
+  const front = driver.front()
+  if (base == null || (front.state == "ok" && (front.value.windowId == base.windowId || (front.value.pid != null && front.value.pid == base.pid)))) {
+    return front
+  }
+  const stands = driver.window(base)
+  if (stands.state == "ok") {
+    return front.state == "ok" ? front : stands
+  }
+  const next = driver.window({ ...base, windowId: null, tab: null })
+  return next.state == "ok" ? next : front
+}
+
+function sourceOf(owner: string, driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput): desktopDriver.DesktopApplication | null uses files, shell, clock, screen {
+  const from = computerSchema.aimsByPixels(input) ? desktopSession.pictureOf(owner)?.from : input.ref != null ? screenMap.refsFrom(owner) : null
+  const stands = from == null ? null : driver.window(from)
+  return stands != null && stands.state == "ok" ? stands.value : null
+}
+
+function targetOf(owner: string, driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput): desktopDriver.DesktopApplication | null uses files, shell, clock, screen, network {
+  const held = desktopSession.targetOf(owner)
+  if (!desktopSession.frontOf(owner)) {
+    return held
+  }
+  const source = sourceOf(owner, driver, input)
+  if (source != null) {
+    return source
+  }
+  const seen = inFront(driver, held)
+  return seen.state == "ok" ? seen.value : held
+}
+
+function titleWords(app: desktopDriver.DesktopApplication): string {
+  const title = app.title
+  return title != null && title != "" ? json.stringify(title) : "untitled"
+}
+
+function standsWords(app: desktopDriver.DesktopApplication): string {
+  const title = app.title
+  return `${app.name}${title != null && title != "" ? ` ${json.stringify(title)}` : ""}`
+}
+
+function dialogWords(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication): string uses files, shell, clock, screen {
+  const tree = driver.accessibilityTree(app, { depth: 8, count: 60, scope: "window" })
+  if (tree.state != "ok") {
+    return ""
+  }
+  let texts: string[] = []
+  let buttons: string[] = []
+  for (const element of tree.value.elements) {
+    const said = (element.title ?? element.value ?? "").trim()
+    if (said == "" || said == app.title) {
+      continue
+    }
+    if (regex.test(DIALOG_BUTTON, element.role)) {
+      buttons.push(said)
+    } else if (regex.test(DIALOG_TEXT, element.role) && texts.length < 3) {
+      texts.push(json.stringify(said.slice(0, 160)))
+    }
+  }
+  return `${texts.length > 0 ? ` ${texts.join(" ")}` : ""}${buttons.length > 0 ? ` \u{b7} buttons: ${buttons.slice(0, 6).join(", ")}` : ""}`
+}
+
+function nowWords(read: desktopDriver.DesktopApplication, now: desktopDriver.DesktopApplication | null): resultText.Pair {
+  if (now == null) {
+    return computerResultWords.NOW_GONE
+  }
+  if (sameWindow(read, now)) {
+    return resultText.format(now.tab == null ? computerResultWords.NOW_PAGE : computerResultWords.NOW_TAB, [["title", titleWords(now)]])
+  }
+  return computerResult.join([computerResultWords.NOW_GONE, " ", resultText.format(computerResultWords.NOW_TARGET, [["app", standsWords(now)]])])
+}
+
+function moved(template: resultText.Pair, action: string, read: desktopDriver.DesktopApplication, now: desktopDriver.DesktopApplication | null, ref: int | null = null): resultText.Pair {
+  const stands = nowWords(read, now)
+  const slots: resultText.Slots = [["action", action], ["read", standsWords(read)], ["ref", ref == null ? "" : `${ref}`]]
+  return { today: resultText.fill(template.today, [...slots, ["now", stands.today]]), text: resultText.fill(template.text, [...slots, ["now", stands.text]]) }
+}
+
+function focusWords(role: string, title: string | null): string {
+  return `${role}${title != null && title != "" ? ` ${json.stringify(title)}` : ""}`
+}
+
+function factsOf(app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree | null): Facts {
+  const given = app.focus
+  const focus = given == null ? null : focusWords(given.role, given.title)
+  if (tree == null) {
+    return { focus, url: null, dialog: null }
+  }
+  let dialog = ""
+  for (const element of tree.elements) {
+    if (regex.test(DIALOG_OR_SHEET, element.role) && fastRoad.usableFrame(element.frame)) {
+      const named = element.title
+      dialog = named != null && named != "" ? json.stringify(named) : "without a title"
+      break
+    }
+  }
+  const focused = fastRoad.focusedElement(tree)
+  return { focus: focused == null ? focus ?? "none" : focusWords(focused.role, focused.title), url: fastRoad.browserAddress(app, tree), dialog }
+}
+
+function targetNews(mut sight: Sight, app: desktopDriver.DesktopApplication): string[] {
+  const appNew = news(sight, "app", `${app.identity}\n${app.name}`)
+  const windowNew = news(sight, "window", json.stringify([app.windowId ?? "", app.tab ?? "", app.title ?? ""]))
+  if (appNew) {
+    return [`target ${standsWords(app)}`]
+  }
+  return windowNew ? [`window ${titleWords(app)}`] : []
+}
+
+function factNews(mut sight: Sight, facts: Facts): string[] {
+  let parts: string[] = []
+  const dialog = facts.dialog
+  if (dialog != null) {
+    const had = sight.told.get("dialog")
+    const shown = had != null && had.value != ""
+    if (news(sight, "dialog", dialog) && (dialog != "" || shown)) {
+      parts.push(dialog == "" ? "dialog gone" : `dialog ${dialog}`)
+    }
+  }
+  const focus = facts.focus
+  const focused = sight.told.has("focus")
+  if (focus != null && news(sight, "focus", focus) && (focus != "none" || focused)) {
+    parts.push(`focus ${focus}`)
+  }
+  const url = facts.url
+  if (url != null && news(sight, "url", url)) {
+    parts.push(`url ${url}`)
+  }
+  return parts
+}
+
+function pageNews(mut sight: Sight, note: string, app: desktopDriver.DesktopApplication): bool {
+  return news(sight, json.stringify([note, app.identity, app.windowId ?? "", app.tab ?? "", app.title ?? ""]), "")
+}
+
+function patientTree(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, limits: desktopDriver.DesktopTreeLimits): desktopDriver.DesktopAnswer<desktopDriver.DesktopTree> uses files, shell, clock, screen {
+  const started = clock.awake()
+  let read = driver.accessibilityTree(app, limits)
+  while (nativeHost.onMac() && read.state != "ok" && read.error.note == nativeHost.NOT_ANSWERED && clock.awake() - started < SILENT_MS && driver.window(app).state == "ok" && driver.pause(computerSchema.POLL_GAP_MS)) {
+    read = driver.accessibilityTree(app, limits)
+  }
+  return read
+}
+
+function pageTree(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, limits: desktopDriver.DesktopTreeLimits): desktopDriver.DesktopAnswer<desktopDriver.DesktopTree> uses files, shell, clock, screen {
+  let read = patientTree(driver, app, limits)
+  const started = clock.awake()
+  while (read.state == "ok" && read.value.webContent == "pending" && clock.awake() - started < PAGE_WAIT_MS && driver.pause(computerSchema.POLL_GAP_MS)) {
+    read = driver.accessibilityTree(app, limits)
+  }
+  return read
+}
+
+function stateless(tree: desktopDriver.DesktopTree): bool {
+  return tree.elements.some(element => (element.value ?? "") == "" && regex.test(BOX_ROLE, element.role))
+}
+
+function statedTree(mut sight: Sight, driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, limits: desktopDriver.DesktopTreeLimits): desktopDriver.DesktopAnswer<desktopDriver.DesktopTree> uses files, shell, clock, screen {
+  const started = clock.awake()
+  let read = pageTree(driver, app, limits)
+  if (app.webEngine != true || read.state != "ok" || !stateless(read.value) || !news(sight, "states", `${app.pid ?? 0}`)) {
+    return read
+  }
+  while (read.state == "ok" && stateless(read.value) && clock.awake() - started < STATES_WAIT_MS && driver.pause(computerSchema.POLL_GAP_MS)) {
+    read = pageTree(driver, app, limits)
+  }
+  return read
+}
+
+function allRows(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, limits: desktopDriver.DesktopTreeLimits, tree: desktopDriver.DesktopTree, wanted: (fastRoad.ElementTarget | null)[]): desktopDriver.DesktopTree uses files, shell, clock, screen {
+  if (!(tree.cells == true || tree.elements.some(element => element.rows != null)) || !wanted.some(target => target != null && fastRoad.targetMatchIndices(tree, target).length == 0)) {
+    return tree
+  }
+  const names = wanted.map(target => target?.name ?? target?.text ?? "").filter(name => name != "")
+  const whole = driver.accessibilityTree(app, { ...limits, rows: "all", names })
+  return whole.state == "ok" ? whole.value : tree
+}
+
+function settle(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, budget: int): Settle uses files, shell, clock, screen {
+  const started = clock.awake()
+  if (budget <= 0) {
+    return { changed: null, quiet: true, ms: 0 }
+  }
+  const first = driver.settled(app, min(budget, SETTLE_GRACE_MS), true)
+  if (first.state != "ok") {
+    driver.pause(max(0, budget - (clock.awake() - started)))
+    return { changed: null, quiet: true, ms: clock.awake() - started }
+  }
+  const left = budget - (clock.awake() - started)
+  if (!first.value.changed || first.value.quiet || left <= 0) {
+    return { changed: first.value.changed, quiet: !first.value.changed || first.value.quiet, ms: clock.awake() - started }
+  }
+  const rest = driver.settled(app, left, false)
+  return { changed: true, quiet: rest.state != "ok" || rest.value.quiet, ms: clock.awake() - started }
+}
+
+function firstChange(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication): Settle uses files, shell, clock, screen {
+  const started = clock.awake()
+  while (clock.awake() - started < SETTLE_GRACE_MS && driver.pause(CHANGE_GAP_MS)) {
+    const seen = driver.settled(app, 0, false)
+    if (seen.state != "ok" || seen.value.changed) {
+      return { changed: seen.state == "ok" ? true : null, quiet: null, ms: clock.awake() - started }
+    }
+  }
+  return { changed: false, quiet: true, ms: clock.awake() - started }
+}
+
+function changeWithin(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, limit: int): bool | null uses files, shell, clock, screen {
+  if (chat.stopped()) {
+    return null
+  }
+  if (limit <= 0) {
+    return false
+  }
+  const seen = driver.settled(app, limit, true)
+  if (seen.state != "ok") {
+    return driver.pause(min(limit, 250)) ? true : null
+  }
+  return chat.stopped() ? null : seen.value.changed
+}
+
+function awaitChange(driver: desktopDriver.DesktopDriver, app: desktopDriver.DesktopApplication, limit: int): bool uses files, shell, clock, screen {
+  return changeWithin(driver, app, limit) != null
+}

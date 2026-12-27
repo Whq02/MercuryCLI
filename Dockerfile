@@ -2,7 +2,7 @@
 FROM --platform=linux/amd64 debian:bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash ca-certificates git openssh-client procps ripgrep imagemagick ffmpeg \
-    poppler-utils tesseract-ocr xvfb xauth chromium clang libopenblas-dev libstdc++6 libicu72 libgomp1 zlib1g libatomic1 \
+    poppler-utils tesseract-ocr xvfb xauth chromium clang libopenblas-dev libstdc++6 libicu72 libgomp1 zlib1g libatomic1 tini \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --shell /bin/bash mercury \
     && install -d -o mercury -g mercury /work
@@ -29,7 +29,7 @@ COPY --from=builder /src/.mercury/bin/quickls /usr/local/lib/mercury/quickls
 COPY --from=builder /src/.mercury/bin/vendor/ /usr/local/lib/mercury/vendor/
 RUN chmod -R a+rX,a-w /usr/local/lib/mercury/vendor \
     && ln -s /usr/local/lib/mercury/quickls /usr/local/bin/quickls \
-    && printf '%s\n' '#!/bin/sh' 'exec xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24 -nolisten tcp" /usr/local/lib/mercury/mercury "$@"' > /usr/local/bin/mercury \
+    && printf '%s\n' '#!/bin/sh' 'exec tini -sg -- xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24 -nolisten tcp" /usr/local/lib/mercury/mercury "$@"' > /usr/local/bin/mercury \
     && chmod 0755 /usr/local/bin/mercury
 USER mercury
 ENTRYPOINT ["mercury"]

@@ -1,4 +1,6 @@
-const STICKY = ["summary", "custom-title", "ai-title", "last-prompt", "tag", "agent-name", "agent-color", "agent-setting", "session-brief", "session-brief-add", "mode", "advisor-switch", "code-mode", "model", "worktree-state", "pr-link"]
+const RULES = "rules"
+const STICKY = [...leanRow.SETTLED, RULES, "summary", "custom-title", "ai-title", "last-prompt", "tag", "agent-name", "agent-color", "agent-setting", "model", "pr-link"]
+const PRIVATE: durablePublish.DurablePublishOptions = { mode: 0o600 }
 
 type Range = { at: int, len: int }
 
@@ -6,92 +8,141 @@ function isFoldBoundary(line: string): Map<string, json.Value> | null {
   if (!line.includes("\"boundaryKind\":\"compact\"")) {
     return null
   }
-  const record = entryCodec.object(wirecore.parse(line))
+  const record = jsonvalue.fieldsOf(wirecore.parse(line))
   if (record == null) {
     return null
   }
-  const payload = entryCodec.object(record.get("payload")) ?? new Map()
+  const payload = jsonvalue.fieldsOf(record.get("payload")) ?? new Map()
   return entryCodec.str(payload.get("kind")) == "boundary" && entryCodec.str(payload.get("boundaryKind")) == "compact" ? record : null
 }
 
-type Prepared = { text: string, end: int, index: string, carry: Range[], carrySize: int }
+type Prepared = { identity: string, size: int, digest: string, before: int, start: int, firstResult: int, index: string[], metadata: Map<string, Range>, turnStart: Range | null, turnEnd: Range | null }
 
-function prepare(file: string): Prepared | null uses files from foldBound {
-  const text = files.notes(file) catch { return null }
-  return text == null ? null : layoutOf(file, text, null)
+type Chosen = { selected: Set<string>, choosing: bool, preserved: Map<string, Range>, snapshots: Map<string, Range[]> }
+
+function unwalked(file: string, head: historyParts.HistoryExtent): Prepared uses files fails files.NotFound | files.Denied {
+  return { identity: resumeSnapshot.identityOf(file), size: 0, digest: "", before: head.before, start: head.start, firstResult: 0, index: [], metadata: new Map(), turnStart: null, turnEnd: null }
 }
 
-function layoutOf(file: string, text: string, ids: string[] | null): Prepared | null uses files {
-  const head = historyParts.historyHead(file)
-  if (head.end == 0 || head.end != text.length) {
-    return null
-  }
-  const selected = new Set<string>(ids ?? [])
-  let preserved: Map<string, Range> = new Map()
-  let snapshots: Map<string, Range[]> = new Map()
-  const end = head.before + head.end - head.start
-  let index: string[] = [`${json.stringify([head.before, head.start, head.end])}\n`]
-  let metadata: Map<string, Range> = new Map()
-  let turnStart: Range | null = null
-  let turnEnd: Range | null = null
-  let at = 0
-  while (at < text.length) {
-    const nl = text.indexOf("\n", at)
-    const stop = nl < 0 ? text.length : nl + 1
-    const bytes = text.slice(at, stop)
-    const range: Range = { at, len: stop - at }
-    at = stop
-    const parsed = wirecore.parse(bytes)
+function choosing(ids: string[] | null): Chosen {
+  return { selected: new Set<string>(ids ?? []), choosing: ids != null, preserved: new Map(), snapshots: new Map() }
+}
+
+function walk(file: string, mut layout: Prepared, mut chosen: Chosen, end: int, calls?: Set<string>) uses files, clock fails files.NotFound | files.Denied {
+  let cursor = layout.size
+  let index: string[] = []
+  let indexed = 0
+  for (const line of recordLines.over(file, layout.size, end)) {
+    cursor = line.end
+    if (calls != null && layout.firstResult == end && transcriptsWriter.resulted(line.text, calls)) {
+      layout.firstResult = line.at
+    }
+    if (indexed >= recordLines.SLICE_BYTES) {
+      layout.index.push(index.join(""))
+      index = []
+      indexed = 0
+    }
+    const range: Range = { at: line.at, len: line.end - line.at }
+    const parsed = wirecore.parse(line.text)
     if (parsed == null) {
-      if (range.at >= head.start && bytes.trim() != "") {
-        index.push(`${json.stringify(["", null, range.at, range.len, null])}\n`)
+      if (range.at >= layout.start && line.text.trim() != "") {
+        const row = `${json.stringify(["", null, range.at, range.len, null])}\n`
+        index.push(row)
+        indexed += row.length
       }
       continue
     }
-    const record = entryCodec.object(parsed)
-    const payload = record == null ? null : entryCodec.object(record.get("payload"))
-    const id = record == null ? null : entryCodec.string(record.get("recordId"))
+    const record = jsonvalue.fieldsOf(parsed)
+    const payload = record == null ? null : jsonvalue.fieldsOf(record.get("payload"))
+    const id = record == null ? null : jsonvalue.textOf(record.get("recordId"))
     if (record == null || payload == null || id == null) {
       continue
     }
-    if (range.at >= head.start) {
-      const annotations = entryCodec.object(record.get("annotations"))
-      const uid = annotations == null ? null : entryCodec.string(annotations.get("uuid"))
+    if (range.at >= layout.start) {
+      const annotations = jsonvalue.fieldsOf(record.get("annotations"))
+      const uid = annotations == null ? null : jsonvalue.textOf(annotations.get("uuid"))
       const shown = mirrorRecord.foldWorkerRecord(parsed, id)
-      const mirror = shown == null ? null : entryCodec.string(shown.get("uuid"))
-      index.push(`[${json.stringify(id)},${uid == null ? "null" : json.stringify(uid)},${range.at},${range.len},${mirror == null ? "null" : json.stringify(mirror)}]\n`)
+      const mirror = shown == null ? null : jsonvalue.textOf(shown.get("uuid"))
+      const row = `[${json.stringify(id)},${uid == null ? "null" : json.stringify(uid)},${range.at},${range.len},${mirror == null ? "null" : json.stringify(mirror)}]\n`
+      index.push(row)
+      indexed += row.length
     }
-    if (ids != null) {
+    if (chosen.choosing) {
       const uuid = rowGraph.uuidOf(entryCodec.recordToEntry(record))
-      if (selected.has(uuid)) {
-        preserved.set(uuid, range)
+      if (chosen.selected.has(uuid)) {
+        chosen.preserved.set(uuid, range)
       }
     }
     if (entryCodec.str(payload.get("kind")) == "session-meta") {
       const metaKind = entryCodec.str(payload.get("metaKind"))
-      const fields = entryCodec.object(payload.get("fields")) ?? new Map()
+      const fields = jsonvalue.fieldsOf(payload.get("fields")) ?? new Map()
       if (STICKY.includes(metaKind)) {
         const owner = metaKind == "summary" ? entryCodec.str(fields.get("leafUuid")) : entryCodec.str(record.get("sessionId"))
-        metadata.set(json.stringify([metaKind, owner]), range)
-      } else if (ids != null && metaKind == "file-history-snapshot") {
+        layout.metadata.set(json.stringify([metaKind, owner]), range)
+      } else if (metaKind == "clear") {
+        layout.metadata.delete(json.stringify([RULES, entryCodec.str(record.get("sessionId"))]))
+      } else if (chosen.choosing && metaKind == "file-history-snapshot") {
         const messageId = wirecore.text(fields.get("snapshot"), "messageId")
-        if (selected.has(messageId)) {
-          snapshots.set(messageId, entryCodec.yes(fields.get(transcriptsFold.ONLY_ADDED)) ? (snapshots.get(messageId) ?? []).concat([range]) : [range])
+        if (chosen.selected.has(messageId)) {
+          chosen.snapshots.set(messageId, jsonvalue.isTrue(fields.get(transcriptsFold.ONLY_ADDED)) ? (chosen.snapshots.get(messageId) ?? []).concat([range]) : [range])
         }
       } else if (metaKind == "turn-start" && fields.has("quicksilver")) {
-        turnStart = range
+        layout.turnStart = range
       } else if (metaKind == "turn-end" && fields.has("quicksilver")) {
-        turnEnd = range
+        layout.turnEnd = range
       }
     }
   }
-  if (preserved.size != selected.size) {
+  if (cursor != end) {
+    fail files.Denied { path: file, code: "EIO" }
+  }
+  if (index.length > 0) {
+    layout.index.push(index.join(""))
+  }
+  layout.size = end
+  layout.digest = resumeSnapshot.prefixDigest(file, end)
+}
+
+function prepare(file: string, calls?: Set<string>): Prepared | null uses files, clock from foldBound, transcriptsWriter {
+  try {
+    const end = recordLines.finished(file)
+    if (end == 0) {
+      return null
+    }
+    let layout = unwalked(file, historyParts.historyHead(file))
+    let chosen = choosing(null)
+    if (calls != null) layout.firstResult = end
+    walk(file, layout, chosen, end, calls)
+    return layout
+  } catch (e: files.NotFound | files.Denied) {
     return null
   }
-  let carry = [...metadata.values(), ...preserved.values(), ...snapshots.values().flat()]
+}
+
+function continues(file: string, head: historyParts.HistoryExtent, ready: Prepared, end: int): bool uses files fails files.NotFound | files.Denied {
+  return ready.identity == resumeSnapshot.identityOf(file) && ready.before == head.before && ready.start == head.start && ready.size <= end && ready.digest != "" && ready.digest == resumeSnapshot.prefixDigest(file, ready.size)
+}
+
+type Layout = { size: int, end: int, header: string, index: string[], carry: Range[], carrySize: int }
+
+function layoutOf(file: string, ids: string[] | null, ready: Prepared | null): Layout | null uses files, clock fails files.NotFound | files.Denied {
+  const head = historyParts.historyHead(file)
+  const size = recordLines.finished(file)
+  if (head.end == 0 || head.end != size) {
+    return null
+  }
+  let layout = ready != null && ids == null && continues(file, head, ready, size) ? ready : unwalked(file, head)
+  let chosen = choosing(ids)
+  walk(file, layout, chosen, size)
+  if (chosen.preserved.size != chosen.selected.size) {
+    return null
+  }
+  let carry = [...layout.metadata.values(), ...chosen.preserved.values(), ...chosen.snapshots.values().flat()]
+  const turnStart = layout.turnStart
   if (turnStart != null) {
     carry.push(turnStart)
   }
+  const turnEnd = layout.turnEnd
   if (turnEnd != null) {
     carry.push(turnEnd)
   }
@@ -100,17 +151,61 @@ function layoutOf(file: string, text: string, ids: string[] | null): Prepared | 
   for (const row of carry) {
     carrySize += row.len
   }
-  return { text, end, index: index.join(""), carry, carrySize }
+  return { size, end: head.before + head.end - head.start, header: `${json.stringify([head.before, head.start, head.end])}\n`, index: layout.index, carry, carrySize }
 }
 
-function sealHistoryPart(file: string, text: string, line: string, after: string[], boundary: Map<string, json.Value>, ready?: Prepared): string | null uses files, shell, clock, random fails durablePublish.DurablePublishError {
+type Sink = { stage: durablePublish.Staged, waiting: string[], bytes: int }
+
+function sinkFor(path: string): Sink uses files, shell, clock, random {
+  return { stage: durablePublish.staged(path, PRIVATE), waiting: [], bytes: 0 }
+}
+
+function put(mut sink: Sink, piece: string) uses files, clock fails durablePublish.DurablePublishError {
+  sink.waiting.push(piece)
+  sink.bytes += piece.length
+  if (sink.bytes >= recordLines.SLICE_BYTES) {
+    flush(sink)
+  }
+}
+
+function flush(mut sink: Sink) uses files, clock fails durablePublish.DurablePublishError {
+  durablePublish.add(sink.stage, sink.waiting.length == 1 ? sink.waiting[0] : sink.waiting.join(""))
+  sink.waiting = []
+  sink.bytes = 0
+}
+
+function putRange(mut sink: Sink, file: string, at: int, count: int) uses files, clock fails durablePublish.DurablePublishError | files.NotFound | files.Denied {
+  const piece = recordLines.reach(file, recordLines.heldText(file), at, count) catch (e) {
+    durablePublish.removeTemp(sink.stage.tmp)
+    fail e
+  }
+  put(sink, piece)
+}
+
+function settle(mut sink: Sink) uses files, shell, clock fails durablePublish.DurablePublishError {
+  if (sink.waiting.length > 0 || !sink.stage.filled) {
+    flush(sink)
+  }
+  durablePublish.settledSync(sink.stage)
+}
+
+function copied(file: string, size: int, to: string) uses files, shell, clock, random fails durablePublish.DurablePublishError | files.NotFound | files.Denied {
+  let sink = sinkFor(to)
+  for (let at = 0; at < size; at += recordLines.SLICE_BYTES) {
+    if (at > 0) clock.sleep(0)
+    putRange(sink, file, at, min(recordLines.SLICE_BYTES, size - at))
+  }
+  settle(sink)
+}
+
+function sealHistoryPart(file: string, line: string, after: string[], boundary: Map<string, json.Value>, ready?: Prepared): bool uses files, shell, clock, random fails durablePublish.DurablePublishError | files.NotFound | files.Denied {
   const segment = rowGraph.segmentOf(entryCodec.recordToEntry(boundary))
   const ids = segment?.keptUuids
   if (segment != null && ids == null) {
-    return null
+    return false
   }
-  const layout = ready != null && segment == null && ready.text == text ? ready : layoutOf(file, text, ids ?? null)
-  if (layout == null) return null
+  const layout = layoutOf(file, ids ?? null, ready ?? null)
+  if (layout == null) return false
   const end = layout.end
   const part = historyParts.sealedFile(file, end)
   ledger.ensured(historyParts.historyPartDir(file))
@@ -120,80 +215,97 @@ function sealHistoryPart(file: string, text: string, line: string, after: string
   header.set("type", "mercury-transcript-header")
   header.set("fileVersion", 1)
   header.set("format", "mercury-records")
-  const ctx: entryCodec.EncodeContext = { sessionId: entryCodec.str(boundary.get("sessionId")), ordinal: entryCodec.str(boundary.get("creationOrdinal")), observedAt: entryCodec.str(boundary.get("occurredAt")), source: boundary.get("source") ?? entryCodec.value(source), recordId: transcriptMessages.mint() }
+  const ctx: entryCodec.EncodeContext = { sessionId: entryCodec.str(boundary.get("sessionId")), ordinal: entryCodec.str(boundary.get("creationOrdinal")), observedAt: entryCodec.str(boundary.get("occurredAt")), source: boundary.get("source") ?? jsonvalue.map(source), recordId: transcriptMessages.mint() }
   let annotations: Map<string, json.Value> = new Map()
   annotations.set("historyPart", 1)
   annotations.set("before", end)
   annotations.set("carry", layout.carrySize)
   annotations.set("boundary", entryCodec.str(boundary.get("recordId")))
   let marker: Map<string, json.Value> = new Map()
-  marker.set("annotations", entryCodec.value(annotations))
+  marker.set("annotations", jsonvalue.map(annotations))
   for (const [k, v] of entryCodec.entryToRecord(header, ctx)) {
     marker.set(k, v)
   }
-  fileStore.publishAtomicSync(part, text, { mode: 0o600 })
-  fileStore.publishAtomicSync(`${part}.index`, layout.index, { mode: 0o600 })
-  let contents: string[] = [`${json.stringify(entryCodec.value(marker))}\n`]
-  for (const row of layout.carry) {
-    contents.push(text.slice(row.at, row.at + row.len))
+  copied(file, layout.size, part)
+  let index = sinkFor(`${part}.index`)
+  put(index, layout.header)
+  for (const rows of layout.index) {
+    put(index, rows)
   }
-  contents.push(`${line}\n`)
+  settle(index)
+  let live = sinkFor(file)
+  put(live, `${json.stringify(jsonvalue.map(marker))}\n`)
+  let next = 0
+  while (next < layout.carry.length) {
+    const at = layout.carry[next].at
+    let len = layout.carry[next].len
+    next += 1
+    while (next < layout.carry.length && layout.carry[next].at == at + len && len < recordLines.SLICE_BYTES) {
+      len += layout.carry[next].len
+      next += 1
+    }
+    putRange(live, file, at, len)
+  }
+  put(live, `${line}\n`)
   for (const row of after) {
-    contents.push(`${row}\n`)
+    put(live, `${row}\n`)
   }
-  const sealed = contents.join("")
-  fileStore.publishAtomicSync(file, sealed, { mode: 0o600 })
-  return sealed
+  settle(live)
+  return true
 }
 
-function endsAtBoundary(file: string, text: string): bool uses files {
+function endsAtBoundary(file: string): bool uses files, clock {
   const head = historyParts.historyHead(file)
-  if (head.boundary == null || head.start >= text.length || text.indexOf("\n", head.start) != text.length - 1) {
+  if (head.boundary == null) {
     return false
   }
-  return isFoldBoundary(text.slice(head.start, text.length - 1)) != null
+  const end = recordLines.finished(file) catch {
+    return false
+  }
+  let after = recordLines.over(file, head.start, end)
+  const only = recordLines.next(after) catch {
+    return false
+  }
+  return only != null && only.end == end && isFoldBoundary(only.text) != null
 }
 
-function unfolded(file: string, text: string): string | null uses files, shell, clock, random {
-  if (!endsAtBoundary(file, text)) {
-    return null
+function unfolded(file: string): bool uses files, shell, clock, random {
+  if (!endsAtBoundary(file)) {
+    return false
   }
   const settles = historyParts.CUT_FOLD_QUIET_MS - historyParts.quietFor(file, clock.now())
   if (settles > 0) {
     clock.sleep(settles)
   }
-  let whole: string | null = null
+  let back = false
   sessionWriter.tryRecoveryWriter(file, () => {
-    whole = putBack(file)
-    return whole != null
+    back = putBack(file)
+    return back
   }) catch {
-    return null
+    return false
   }
-  return whole
+  return back
 }
 
-function putBack(file: string): string | null uses files, shell, clock, random {
-  const standing = files.notes(file) catch {
-    return null
-  }
-  if (standing == null || !endsAtBoundary(file, standing)) {
-    return null
+function putBack(file: string): bool uses files, shell, clock, random {
+  if (!endsAtBoundary(file)) {
+    return false
   }
   const parts = historyParts.sealedExtents(historyParts.historyHead(file))
   if (parts.length == 0) {
-    return null
+    return false
   }
   const part = parts[parts.length - 1]
-  const whole = files.read(part.path) catch {
-    return null
+  const size = files.stat(part.path).size catch {
+    return false
   }
-  if (whole.length != part.end) {
-    return null
+  if (size != part.end) {
+    return false
   }
-  fileStore.publishAtomicSync(file, whole, { mode: 0o600 }) catch {
-    return null
+  copied(part.path, size, file) catch {
+    return false
   }
-  files.remove(`${part.path}.index`) catch {}
+  historyParts.forgetIndexes(part.path)
   files.remove(part.path) catch {}
-  return whole
+  return true
 }

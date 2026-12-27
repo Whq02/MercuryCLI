@@ -35,13 +35,13 @@ const RECENTLY_OBSERVED_REASON = "recently observed this session"
 const SKIPPED_FOLDERS = ["node_modules", "dist", "build", "out", "vendor", "venv", "__pycache__", "coverage"]
 
 const TEST_PATH_RE = regex.compile("(^|\\/)((tests?|__tests__|spec)\\/|test_[^/]+\\.py\$)|\\.(test|spec)\\.[a-z]+\$", "")
+const TASK_END = 32768
 const PATHISH_RE = regex.compile("[A-Za-z0-9_@./-]+", "")
 const WINDOWS_ABSOLUTE_RE = regex.compile("(?<![A-Za-z0-9_])[A-Za-z]:[\\\\/][A-Za-z0-9_@.~\\\\/-]*", "")
 const CODE_FILE = regex.compile("\\.(ts|tsx|js|jsx|mjs|cjs|py)\$", "")
 const SCRIPT_FILE = regex.compile("\\.[cm]?[jt]sx?\$", "")
 const SHORT_EXTENSION = regex.compile("\\.[a-z]{1,4}\$", "i")
 const SYMBOL = regex.compile("^[A-Za-z_][A-Za-z0-9_]*\$", "")
-const WORD = regex.compile("[A-Za-z_][A-Za-z0-9_]*", "")
 const DECLARED = regex.compile("^(?:export\\s+)?(?:default\\s+)?(?:declare\\s+)?(?:abstract\\s+)?(?:async\\s+)?(?:function\\*?|class|interface|type|enum|namespace|module|const|let|var)\\s+([A-Za-z_][A-Za-z0-9_]*)", "")
 const IMPORTED = regex.compile("from\\s+['\"]([^'\"]+)['\"]|require\\(\\s*['\"]([^'\"]+)['\"]\\s*\\)", "")
 const PY_IMPORTED = regex.compile("^from\\s+(\\.+)([A-Za-z_][A-Za-z0-9_.]*)?\\s+import\\s+([A-Za-z_][A-Za-z0-9_]*)", "m")
@@ -56,10 +56,6 @@ function isTestPath(path: string): bool {
   return regex.test(TEST_PATH_RE, path)
 }
 
-function toPosixSeparators(path: string): string uses files {
-  return files.system() == "windows" ? path.split("\\").join("/") : path
-}
-
 function standsInside(folder: string, path: string): bool uses files {
   const style = filesPath.style()
   const climb = paths.relative(style, folder, path)
@@ -67,7 +63,7 @@ function standsInside(folder: string, path: string): bool uses files {
 }
 
 function relativeTo(workspace: string, path: string): string uses files {
-  return toPosixSeparators(paths.relative(filesPath.style(), workspace, path) ?? path)
+  return filesPath.posixSeparators(paths.relative(filesPath.style(), workspace, path) ?? path)
 }
 
 function existsFile(workspace: string, rel: string): bool uses files {
@@ -99,15 +95,6 @@ function joined(dir: string, tail: string): string {
   }
   const body = out.join("/")
   return absolute ? `/${body}` : body == "" ? "." : body
-}
-
-function folderOf(rel: string): string {
-  const cut = rel.lastIndexOf("/")
-  return cut < 0 ? "." : cut == 0 ? "/" : rel.slice(0, cut)
-}
-
-function nameOf(rel: string): string {
-  return rel.slice(rel.lastIndexOf("/") + 1)
 }
 
 function collectCodeFiles(workspace: string): CodeScan uses files {
@@ -188,7 +175,7 @@ function aliasBases(workspace: string, spec: string, from: string, mut bases: st
 }
 
 function resolveSpecifier(workspace: string, spec: string, from: string): string | null uses files {
-  let bases: string[] = spec.startsWith(".") ? [joined(folderOf(from), spec)] : from != "" && !spec.startsWith("/") ? [] : [spec]
+  let bases: string[] = spec.startsWith(".") ? [joined(filesPath.posixDirname(from), spec)] : from != "" && !spec.startsWith("/") ? [] : [spec]
   if (!spec.startsWith(".") && !spec.startsWith("/")) {
     aliasBases(workspace, spec, from, bases)
   }
@@ -306,7 +293,7 @@ function pathTokens(task: string, workspace: string): string[] uses files, shell
     const scan = collectCodeFiles(workspace)
     if (!scan.capped) {
       for (const name of basenames) {
-        const matches = scan.files.filter(file => nameOf(file) == name)
+        const matches = scan.files.filter(file => filesPath.afterSlash(file) == name)
         if (matches.length == 1) {
           add(matches[0])
         }
@@ -327,7 +314,7 @@ function importNeighbours(workspace: string, rel: string): string[] uses files {
     return []
   }
   let out: string[] = []
-  const dir = folderOf(rel)
+  const dir = filesPath.posixDirname(rel)
   function addIfExists(candidate: string): bool uses files {
     if (candidate.startsWith("..") || !existsFile(workspace, candidate)) {
       return false
@@ -348,7 +335,7 @@ function importNeighbours(workspace: string, rel: string): string[] uses files {
     const dots = (regex.group(m, head, 1) ?? "").length
     let baseDir = dir
     for (let i = 1; i < dots; i += 1) {
-      baseDir = folderOf(baseDir)
+      baseDir = filesPath.posixDirname(baseDir)
     }
     const modulePath = regex.group(m, head, 2) ?? ""
     if (modulePath != "") {
@@ -368,6 +355,10 @@ function importNeighbours(workspace: string, rel: string): string[] uses files {
 
 function withoutLeadingDot(path: string): string {
   return path.startsWith("./") ? path.slice(2) : path
+}
+
+function endsOf(task: string): string {
+  return task.length <= 2 * TASK_END ? task : `${task.slice(0, utf8.start(task, TASK_END))}\n${task.slice(utf8.ahead(task, task.length - TASK_END))}`
 }
 
 function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses files, shell, clock, random, screen {
@@ -401,7 +392,8 @@ function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses
     taken.push(path)
     candidates.push({ ref: fileRef(path), path, role, reason, tier, freshness: genStamp, bodyPresent: false })
   }
-  const exact = pathTokens(input.task, input.workspace)
+  const task = endsOf(input.task)
+  const exact = pathTokens(task, input.workspace)
   for (const p of exact) {
     add(p, isTestPath(p) ? "test" : "primary edit", 1, "named exactly in the task")
   }
@@ -448,11 +440,11 @@ function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses
   if (existsFile(input.workspace, "docs/ARCHITECTURE.md")) {
     add("docs/ARCHITECTURE.md", "instruction", 5, "architecture overview")
   }
-  const taskTokens = mnemeLookup.lookupTokens(input.task)
+  const taskTokens = mnemeLookup.lookupTokens(task)
   const surface = snapshot.surface
   if (surface != null) {
     for (const doc of surface.docs) {
-      const nameWords = regex.split(NOT_WORD, regex.replace(DOC_EXTENSION, nameOf(doc).toLowerCase(), ""))
+      const nameWords = regex.split(NOT_WORD, regex.replace(DOC_EXTENSION, filesPath.afterSlash(doc).toLowerCase(), ""))
       if (taskTokens.some(t => nameWords.includes(t)) && existsFile(input.workspace, doc)) {
         add(doc, "knowledge", 6, "doc name matches the task")
       }
@@ -480,7 +472,7 @@ function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses
     schema: 1,
     workspace: input.workspace,
     generation: snapshot.generation,
-    task: input.task.slice(0, 400),
+    task: utf8.slice(input.task, 0, 400),
     goal: input.goal,
     items,
     caps: { maxItems, maxBytes, omitted: { count: candidates.length - items.length + droppedHits, reasons: omittedReasons } },

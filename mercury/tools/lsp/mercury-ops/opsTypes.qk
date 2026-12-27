@@ -1,4 +1,4 @@
-type OpEnv = { input: lspSchemas.Input, operation: string, filePath: string, line: int, character: int, absolutePath: string, cwd: string, seat: string, allowed: bool }
+type OpEnv = { input: lspSchemas.Input, operation: string, filePath: string, line: int, character: int, absolutePath: string, cwd: string, seat: string }
 
 type OpOutput = {
   result: string,

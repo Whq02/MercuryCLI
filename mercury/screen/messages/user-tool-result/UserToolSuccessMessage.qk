@@ -18,12 +18,16 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
   if (call.kind != "call" || part.kind != "result") {
     return []
   }
-  const input = toolViewsRegistry.parsed(call.text)
+  const input = wirecore.parse(call.text)
   let output: json.Value = part.toolUseResult ?? null
   if (output == null && call.name == "TaskStop") {
-    output = toolViewsRegistry.parsed(part.text)
+    output = wirecore.parse(part.text)
   }
   const mcp = toolViewsMcp.mcpNameOf(call.name)
+  const shown = mcp == null ? [] : wirecore.list(output, "shown")
+  if (shown.length > 0) {
+    return toolViewsMcp.renderShown(shown, verbose || isTranscriptMode, width)
+  }
   if (mcp != null && (mcp.tool == "authenticate" || (focusedConnector.hasFocusedSession() && output?.kind != "string"))) {
     return []
   }
@@ -34,7 +38,7 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
     return toolViewsCrewmate.renderToolResultMessage(theme, input, output, verbose, isTranscriptMode, width)
   }
   if (call.name == "ResumeCrewmate") {
-    return toolViewsResumeCrewmate.renderToolResultMessage(output ?? toolViewsRegistry.parsed(part.text), part.text, width)
+    return toolViewsResumeCrewmate.renderToolResultMessage(output ?? wirecore.parse(part.text), part.text, width)
   }
   if (output == null) {
     return call.name != "Bash" || part.text.trim() == "" ? [] : OutputLine.OutputLine(part.text, verbose || isTranscriptMode, -1, width)

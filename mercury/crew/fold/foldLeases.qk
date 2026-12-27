@@ -76,8 +76,8 @@ function giveBack(ports: foldContracts.FoldPorts, root: string, covering: string
 }
 
 function settle(ports: foldContracts.FoldPorts, root: string) uses files, shell, clock, random, screen {
-  const agentId = ports.agentId
-  if (ports.leases != "lane" || agentId == null) {
+  const agentId = ports.leases == "lane" ? ports.agentId : leaseStore.finishedIn(leaseRoutes.checkoutOf(root)?.top ?? root)
+  if (agentId == null) {
     return
   }
   leaseStore.settleLaneLeases(root, agentId)

@@ -5,13 +5,6 @@ const GGUF_FILE = regex.compile("\\.gguf$", "i")
 const FIRST_SHARD = regex.compile("-00001-of-\\d{5}\\.gguf$", "i")
 const TRAILING_MARKS = regex.compile("[-_.]+$", "")
 
-function sizeOf(path: string): int | null uses files {
-  const stat = files.lstat(path) catch {
-    return null
-  }
-  return stat.kind == "file" ? stat.size : null
-}
-
 function walk(directory: string, dir: string, left: int, mut out: hfRecipes.HfFile[]) uses files, shell {
   const entries = files.list(dir) catch {
     return
@@ -24,7 +17,7 @@ function walk(directory: string, dir: string, left: int, mut out: hfRecipes.HfFi
     if (entry.kind == "folder" && left > 0) {
       walk(directory, path, left - 1, out)
     } else if (entry.kind == "file" && regex.test(GGUF_FILE, entry.name)) {
-      const size = sizeOf(path)
+      const size = quietly.fileSize(path)
       if (size != null) {
         out.push({ path: relativePosix(directory, path), size })
       }
@@ -34,7 +27,7 @@ function walk(directory: string, dir: string, left: int, mut out: hfRecipes.HfFi
 
 function relativePosix(directory: string, path: string): string uses files, shell {
   const style = filesPath.style()
-  return paths.relative(style, directory, path).split(style == "windows" ? "\\" : "/").join("/")
+  return (paths.relative(style, directory, path) ?? path).split(style == "windows" ? "\\" : "/").join("/")
 }
 
 function filesUnder(directory: string, depth: int): hfRecipes.HfFile[] uses files, shell {
@@ -83,11 +76,13 @@ function foundGgufs(folder: string): FoundGguf[] uses files, shell {
     known.push(`${hostBank.bankModelPath(folder, recipe)}\n${weight}`)
   }
   let found: FoundGguf[] = []
-  for (const directory of childFolders(folder)) {
-    const listed = filesUnder(directory, 2)
+  for (const directory of [folder, ...childFolders(folder)]) {
+    const listed = filesUnder(directory, directory == folder ? 0 : 2)
+    const groups = hfRecipes.ggufQuantGroups(listed, true)
     const projectors = listed.filter(file => regex.test(ggufModels.GGUF_PROJECTOR, file.path))
-    for (const group of hfRecipes.ggufQuantGroups(listed, true)) {
-      const recipe = foundRecipe(directory, group.quant, group.files, projectors.length == 1 ? projectors[0] : null)
+    const projector = projectors.length == 1 && (directory != folder || groups.length == 1) ? projectors[0] : null
+    for (const group of groups) {
+      const recipe = foundRecipe(directory, group.quant, group.files, projector)
       if (known.includes(`${directory}\n${recipe.weightFile ?? ""}`) || copyeditTable.isCopyeditModel(recipe.model.replace("--", "/"))) {
         continue
       }
@@ -97,22 +92,19 @@ function foundGgufs(folder: string): FoundGguf[] uses files, shell {
   return found
 }
 
-function nativePath(path: string): string uses files {
-  return files.system() == "windows" ? path.split("/").join("\\") : path
-}
-
 function ggufOnDisk(recipe: recipes.HostRecipe, folder: string): string | null uses files, shell {
   const listed = recipe.weightManifest?.files ?? []
   if (listed.length == 0) {
     return null
   }
-  return childFolders(folder).find(directory => listed.every(file => sizeOf(paths.join(filesPath.style(), directory, nativePath(file.path))) == file.size))
+  return childFolders(folder).find(directory => listed.every(file => quietly.fileSize(paths.join(filesPath.style(), directory, filesPath.native(file.path))) == file.size))
 }
 
 function adoptGgufOnDisk(recipe: recipes.HostRecipe, folder: string, directory: string, progress: hostBank.BankProgress, stopped: () => bool): hostBank.BankReceipt uses files, shell, clock, random fails hostStore.HostFailed {
-  const registry = hostBank.readBankRegistry()
-  let models = registry.models
-  models.set(hostVolumes.volumeModel(recipe), { path: directory, bytes: 0, recipeRow: json.parse(json.stringify(recipe)) })
-  hostBank.writeBankRegistry({ ...registry, models })
+  hostBank.changeBankRegistry(held => {
+    let registry = held
+    registry.models.set(hostVolumes.volumeModel(recipe), { path: directory, bytes: 0, recipeRow: wirecore.parse(json.stringify(recipe)) })
+    return registry
+  })
   return hostBank.sealBank(recipe, folder, progress, stopped)
 }

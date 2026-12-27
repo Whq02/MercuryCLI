@@ -52,7 +52,7 @@ function compatEngineRefusalText(dialect: string | null, message: string, status
   }
   const said = message.trim() != "" ? message.trim() : "the server returned no error detail"
   const detail = parameter != null && parameter != "" && !said.includes(parameter) ? `${said} (${parameter})` : said
-  const rule = REFUSALS.find(each => (each.dialects == null || (each.dialects ?? []).includes(dialect ?? "")) && matches(each.match, detail))
+  const rule = REFUSALS.find(each => (each.dialects == null || each.dialects.includes(dialect ?? "")) && matches(each.match, detail))
   return `${name} refused the request: ${detail} \u{2014} ${rule?.remedy ?? "check this server\u{2019}s model and request settings, then retry; /llmhost checks the connection"}`
 }
 

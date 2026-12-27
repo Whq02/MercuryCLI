@@ -451,8 +451,8 @@ function rgba(luma: Plane, u: Plane, v: Plane, width: int, height: int, alpha: s
 
 function decode(data: string, alpha: string): png.Image fails webp.BadImage {
   if (data.length < 10 || data.slice(3, 6) != "\x9d\x01\x2a" || (data.charCodeAt(0) & 1) != 0) fail webp.BadImage { message: "Invalid WebP key frame" }
-  const width = webp.u16le(data, 6) & 16383
-  const height = webp.u16le(data, 8) & 16383
+  const width = byteWords.u16(data, 6) & 16383
+  const height = byteWords.u16(data, 8) & 16383
   const end = 10 + (u24(data, 0) >> 5)
   if (width < 1 || height < 1 || end > data.length || (alpha != "" && alpha.length != width * height)) fail webp.BadImage { message: "Invalid WebP frame dimensions" }
   let first = decoder(data.slice(10, end))

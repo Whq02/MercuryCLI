@@ -59,6 +59,7 @@ function focusedSwitchSentence(receipt: connectorTypes.ModelSwitchReceiptV1, lab
 function seated(session: string, direct: Direct, effort: string): string uses files, shell, screen, network, clock, secrets, random {
   const before = focusedConnector.modelFacts()
   const messagesBefore = focusedConnector.records()
+  const bookBefore = focusedConnector.book()
   const opened = direct.opened
   const target = opened.selector
   const label = renderModelLabel(opened)
@@ -74,7 +75,7 @@ function seated(session: string, direct: Direct, effort: string): string uses fi
     return base
   }
   const cross = modelTransition.crossProviderNote(before.effective, target)
-  const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messagesBefore, before.effective, target, now))
+  const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.buildTransitionPlan(chatBook.conversation(bookBefore, messagesBefore), before.effective, target, now))
   return `${base}${cross}${lossNote}${effortParenthetical(opened, effort)}`
 }
 
@@ -120,10 +121,10 @@ function applyChoice(choice: Direct, mut chatting: chat.Chatting): processSlashC
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
   const trimmed = args.trim()
   const lowered = trimmed.toLowerCase()
-  mercuryModel.facts()
   if (trimmed == "" && mercuryModel.call(chatting, null)) {
     return "done"
   }
+  mercuryModel.facts()
   const session = focusedConnector.focusedSessionId()
   if (session != "" && COMMON_INFO_ARGS.includes(lowered)) {
     return processSlashCommand.closed("model", args, seatReadout(), "user", false, chatting)
@@ -153,7 +154,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
       refusal = `Model ${trimmed} not found.`
     } else if (!modelAllowlist.isModelAllowed(asked)) {
       refusal = `${trimmed} isn't available: your organization restricts model selection.`
-    } else if ((lowered.includes("opus") && lowered.includes("[1m]") && !check1mAccess.checkOpus1mAccess()) || ((lowered.includes("sonnet[1m]") || lowered.includes("sonnet-4-6[1m]")) && !check1mAccess.checkSonnet1mAccess())) {
+    } else if ((lowered.includes("opus") && lowered.includes("[1m]") && !check1mAccess.familyHas1mAccess()) || ((lowered.includes("sonnet[1m]") || lowered.includes("sonnet-4-6[1m]")) && !check1mAccess.familyHas1mAccess())) {
       refusal = `The 1M-context ${engineModel.renderModelName(asked)} model isn't available for this account. Run /model to pick a different model.`
     } else if (!modelAliases.isModelAlias(asked.toLowerCase())) {
       const verdict = validateModel.validateModel(asked)

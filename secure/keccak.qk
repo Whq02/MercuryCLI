@@ -15,10 +15,6 @@ function sha512(data: int[]): int[] {
   return sponge(data, 72, 6, 64)
 }
 
-function shake128(data: int[], size: int): int[] {
-  return sponge(data, 168, 31, size)
-}
-
 function shake256(data: int[], size: int): int[] {
   return sponge(data, 136, 31, size)
 }

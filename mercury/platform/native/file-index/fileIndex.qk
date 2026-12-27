@@ -14,10 +14,6 @@ function yieldIfDue(position: int, started: int): int uses clock {
   return clock.ticks()
 }
 
-function normalizeSeparators(value: string): string {
-  return value.includes("\\") ? value.split("\\").join("/") : value
-}
-
 function asciiLetterBitmap(value: string): int {
   let mask = 0
   for (let i = 0; i < value.length; i += 1) {
@@ -29,10 +25,6 @@ function asciiLetterBitmap(value: string): int {
     }
   }
   return mask
-}
-
-function boundary(code: int): bool {
-  return code == 47 || code == 92 || code == 45 || code == 95 || code == 46 || code == 32
 }
 
 function topLevelOf(unique: string[], start: int): string[] uses clock {
@@ -65,10 +57,10 @@ function loadFromFileList(list: string[]): FileIndex uses clock {
   let bitmaps: int[] = []
   let started = clock.ticks()
   for (let i = 0; i < list.length; i += 1) {
-    const entry = list[i]
+    const entry = unicodeNormalize.normalize(list[i], "NFC")
     if (entry != "" && !seen.has(entry)) {
       seen.set(entry, true)
-      const lower = normalizeSeparators(entry.toLowerCase())
+      const lower = filesPath.slashed(unicodeLower.lower(entry))
       paths.push(entry)
       lowerPaths.push(lower)
       bitmaps.push(asciiLetterBitmap(lower))
@@ -78,7 +70,8 @@ function loadFromFileList(list: string[]): FileIndex uses clock {
   return { paths, lowerPaths, bitmaps, topLevel: topLevelOf(paths, started) }
 }
 
-function scoreOf(original: string, haystack: string, needle: string): int | null {
+function scoreOf(path: string, haystack: string, needle: string): int | null {
+  const original = path.length == haystack.length ? path : haystack
   let score = 0
   let searchFrom = 0
   let qi = 0
@@ -94,7 +87,7 @@ function scoreOf(original: string, haystack: string, needle: string): int | null
     }
     if (pos == 0) {
       score += qi == 0 ? 16 : 8
-    } else if (boundary(original.charCodeAt(pos - 1))) {
+    } else if (fuzzyMatch.isSegmentEdge(original.charCodeAt(pos - 1))) {
       score += 8
     } else {
       const prevCode = original.charCodeAt(pos - 1)
@@ -116,7 +109,7 @@ function search(index: FileIndex, query: string, limit: int): SearchResult[] {
   if (query == "") {
     return index.topLevel.slice(0, limit).map(path => ({ path, score: 0.0 }))
   }
-  const prefix = query.length > MAX_QUERY_LENGTH ? query.slice(0, MAX_QUERY_LENGTH) : query
+  const prefix = utf8.slice(unicodeNormalize.normalize(query, "NFC"), 0, MAX_QUERY_LENGTH)
   let caseSensitive = false
   let queryMask = 0
   for (let i = 0; i < prefix.length; i += 1) {
@@ -128,15 +121,15 @@ function search(index: FileIndex, query: string, limit: int): SearchResult[] {
       queryMask |= 1 << (code - 97)
     }
   }
-  const normalizedQuery = normalizeSeparators(prefix)
-  const needle = caseSensitive ? normalizedQuery : normalizedQuery.toLowerCase()
+  const normalizedQuery = filesPath.slashed(prefix)
+  const needle = caseSensitive ? normalizedQuery : unicodeLower.lower(normalizedQuery)
   let candidates: Scored[] = []
   for (let i = 0; i < index.paths.length; i += 1) {
     if ((index.bitmaps[i] & queryMask) != queryMask) {
       continue
     }
     const original = index.paths[i]
-    const score = scoreOf(original, caseSensitive ? normalizeSeparators(original) : index.lowerPaths[i], needle)
+    const score = scoreOf(original, caseSensitive ? filesPath.slashed(original) : index.lowerPaths[i], needle)
     if (score == null || (candidates.length == limit && score <= candidates[limit - 1].score)) {
       continue
     }

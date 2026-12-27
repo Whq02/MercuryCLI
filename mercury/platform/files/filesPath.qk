@@ -2,6 +2,8 @@ function style(): paths.Style uses files {
   return files.system() == "windows" ? "windows" : "posix"
 }
 
+const UNSAFE_SESSION = regex.compile("[^A-Za-z0-9_.:-]+", "")
+
 function styleOf(path: string): paths.Style {
   return paths.isAbsolute("windows", path) ? "windows" : "posix"
 }
@@ -40,6 +42,11 @@ function controlCharacterPathRefusal(path: string | null): string | null {
   return hasControlCharacter(path) ? prompts.CONTROL_PATH_MESSAGE : null
 }
 
+function lostItsRoot(text: string, baseDir: string): bool uses files {
+  const parts = baseDir.split("/")
+  return style() == "posix" && parts.length > 2 && `/${text}/`.startsWith(`${baseDir}/`) && !folders.exists(paths.join("posix", baseDir, parts[1]))
+}
+
 function expandPath(path: string, baseDir: string): string uses files, shell {
   const text = path.trim()
   if (text == "") {
@@ -51,7 +58,8 @@ function expandPath(path: string, baseDir: string): string uses files, shell {
   if (text.startsWith("~/")) {
     return paths.join(style(), homedir(), text.slice(2))
   }
-  return paths.join(style(), baseDir, hostPaths.msysDrivePathToNative(text, false))
+  const whole = paths.join(style(), baseDir, lostItsRoot(text, baseDir) ? `/${text}` : hostPaths.msysDrivePathToNative(text, false))
+  return style() == "windows" ? hostPaths.withDrive(whole) : whole
 }
 
 function toRelativePath(absolutePath: string, baseDir: string): string uses files {
@@ -86,29 +94,71 @@ function tmpdir(): string uses files, shell {
   return named.length > 1 && named.endsWith("/") ? named.slice(0, named.length - 1) : named
 }
 
-function getDirectoryForPath(path: string, baseDir: string): string uses files, shell {
-  const expanded = expandPath(path, baseDir)
-  const style = style()
-  if (uncPath.uncPathRisk(path, { command: false, powershell: false, quotedScripts: [] }).risky || expanded.startsWith("\\\\") || expanded.startsWith("//")) {
-    return paths.dirname(style, expanded)
-  }
-  try {
-    if (files.stat(expanded).kind == "folder") {
-      return expanded
-    }
-  } catch {
-  }
-  return paths.dirname(style, expanded)
-}
-
 function containsPathTraversal(path: string): bool {
   return path.split("\\").join("/").split("/").includes("..")
 }
 
-function normalizePathForConfigKey(path: string): string uses files {
-  const normalized = paths.normalize(style(), path).split("\\").join("/")
-  if (normalized.length >= 3 && normalized[1] == ":" && normalized[2] == "/" && normalized[0] >= "a" && normalized[0] <= "z") {
-    return normalized[0].toUpperCase() + normalized.slice(1)
-  }
-  return normalized
+function join(base: string, part: string): string uses files {
+  return paths.join(style(), base, part)
+}
+
+function slashed(path: string): string {
+  return path.replaceAll("\\", "/")
+}
+
+function posixSeparators(path: string): string uses files {
+  return files.system() == "windows" ? slashed(path) : path
+}
+
+function lastName(path: string): string {
+  return path.slice(max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1)
+}
+
+function afterSlash(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1)
+}
+
+function posixDirname(path: string): string {
+  const at = path.lastIndexOf("/")
+  return at < 0 ? "." : at == 0 ? "/" : path.slice(0, at)
+}
+
+function programName(word: string): string {
+  const name = lastName(word).toLowerCase()
+  return name.endsWith(".exe") ? name.slice(0, name.length - 4) : name
+}
+
+function insideTree(path: string, root: string): bool {
+  return path == root || path.startsWith(`${root}/`)
+}
+
+function extension(path: string): string {
+  const name = path.slice(max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1)
+  const dot = name.lastIndexOf(".")
+  return dot == -1 ? "" : name.slice(dot + 1).toLowerCase()
+}
+
+function extname(path: string): string uses files {
+  return paths.extname(style(), path).toLowerCase()
+}
+
+function caseKey(path: string): string uses files {
+  return files.system() == "linux" ? path : path.toLowerCase()
+}
+
+function sessionFolder(sessionId: string): string {
+  const cleaned = regex.replace(UNSAFE_SESSION, sessionId, "-")
+  return cleaned == "" ? "session" : cleaned
+}
+
+function tilde(path: string, home: string): string {
+  return home != "" && path.startsWith(home) ? `~${path.slice(home.length)}` : path
+}
+
+function posixRelative(root: string, path: string): string uses files {
+  return slashed(paths.relative(style(), root, path) ?? path)
+}
+
+function native(path: string): string uses files {
+  return files.system() == "windows" ? path.split("/").join("\\") : path
 }

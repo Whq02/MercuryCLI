@@ -3,21 +3,24 @@ const MAX_CERT = 65_536
 const MAX_ROOTS = 2048
 const KEYCHAIN = "/System/Library/Keychains/SystemRootCertificates.keychain"
 const CERTIFICATES = 0x80001000
+const LINUX = [
+  "/etc/ssl/certs/ca-certificates.crt",
+  "/etc/pki/tls/certs/ca-bundle.crt",
+  "/etc/ssl/ca-bundle.pem",
+  "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+  "/etc/ssl/cert.pem"
+]
+const NAMED = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]
 
 type Bundle = { text: string, roots: int[][] }
 
 let pending: Bundle | null = null
-let added: Bundle | null = null
+cache(2) let added: Map<string, Bundle> = new Map()
+let lent: int[][] = []
 let synced = false
 
-function linux(): string uses network {
-  for (const path of [
-    "/etc/ssl/certs/ca-certificates.crt",
-    "/etc/pki/tls/certs/ca-bundle.crt",
-    "/etc/ssl/ca-bundle.pem",
-    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
-    "/etc/ssl/cert.pem"
-  ]) {
+function linux(): string | null uses network {
+  for (const path of LINUX) {
     try {
       return network.anchors(path)
     } catch (e: files.NotFound) {
@@ -26,7 +29,19 @@ function linux(): string uses network {
       return ""
     }
   }
-  return ""
+  return null
+}
+
+door function absent(): bool uses network {
+  return network.system() == "linux" && linux() == null
+}
+
+door function lend(text: string) {
+  lent = bundle(text)
+}
+
+door function borrowed(): bool uses network {
+  return lent.length > 0 && absent()
 }
 
 door function prepare() uses network {
@@ -37,7 +52,7 @@ door function prepare() uses network {
     }
     return
   }
-  const text = linux()
+  const text = linux() ?? ""
   pending = { text, roots: bundle(text) }
 }
 
@@ -48,6 +63,9 @@ door function release() uses network {
 door function current(): int[][] uses network {
   const seen = pending
   const text = linux()
+  if (text == null) {
+    return lent
+  }
   return seen != null && seen.text == text ? seen.roots : bundle(text)
 }
 
@@ -105,13 +123,14 @@ function candidates(mut chain: int[][]): int[][] uses network {
 }
 
 door function extra(): int[][] uses network {
-  const text = network.extra()
-  const seen = added
-  if (seen != null && seen.text == text) {
-    return seen.roots
+  let roots: int[][] = []
+  for (const name of NAMED) {
+    const text = network.extra(name)
+    if (added.get(name)?.text != text) {
+      added.set(name, { text, roots: bundle(text) })
+    }
+    roots.push(...(added.get(name)?.roots ?? []))
   }
-  const roots = bundle(text)
-  added = { text, roots }
   return roots
 }
 

@@ -1,15 +1,8 @@
 const PROVENANCE_NOTICE_MARKER_PREFIX = "provenance-noted-"
 
-function realpathSafe(path: string): string uses files {
-  const real = files.realpath(path) catch {
-    return path
-  }
-  return real
-}
-
 function provenanceNoticeMarkerPath(payloadDir: string): string | null uses files {
   const style = filesPath.style()
-  const dir = realpathSafe(payloadDir)
+  const dir = quietly.real(payloadDir)
   const parent = paths.dirname(style, dir)
   if (!folders.exists(paths.join(style, parent, "current.txt"))) {
     return null

@@ -1,34 +1,54 @@
 type PlannedRequest = {
   messagesForAPI: dialog.Turn[],
-  fingerprint: string,
+  tools: dialog.Tool[],
   prefixKey: string,
   turnOwning: bool,
-  attributionLine: string,
   system: dialog.TextBlockParam[]
 }
 
-function wireRequestOf(request: dialog.Request, model: string, road: anthropicClient.Road, rosterOwnerKey: string, offered: dialog.Request, disabled: bool): PlannedRequest uses shell, clock, files {
+function sharesProject(request: dialog.Request, steps: dialog.ToolStep[], system: dialog.TextBlockParam[]): bool {
+  if (steps.length == 0 || request.history.length == 0 || request.history[0].role != "user") return false
+  const addition = (request.seat ?? "") == "" ? crewmate.CREWMATE_TOOL_NAME : StructuredOutputTool.TOOL.name
+  if (steps[0].beforeReply != 0 || !steps[0].additions.some(tool => tool.name == addition)) return false
+  const role = system.find(block => block.cacheControl != null)
+  if (role == null || !system.some(block => block.session == true) || system.some(block => block != role && block.session != true && !block.text.startsWith(attributionHeader.ATTRIBUTION_HEADER_NAME))) return false
+  if (request.head?.opening.groups == headFirst.PROJECT_FIRST.groups) return true
+  if (request.history.some(turn => turn.role == "assistant")) return false
+  let shared = 0
+  let separate = role.text.length
+  for (const turn of request.history) {
+    for (const part of turn.parts) {
+      if (part.kind != "text") continue
+      if (part.attachment == userContext.ATTACHMENT) shared += part.text.length
+      if (headFirst.constant(part)) separate += part.text.length
+    }
+  }
+  return shared > separate
+}
+
+function wireRequestOf(request: dialog.Request, model: string, road: anthropicClient.Road, rosterOwnerKey: string, offered: dialog.Request, disabled: bool, rides: bool): PlannedRequest uses shell, clock, files {
   const print = fingerprint.computeFingerprintFromMessages(request.history)
   const rosterKey = request.toolRosterKey ?? toolEconomy.conversationRosterKey(rosterOwnerKey, request.history, model)
   const prefixKey = codeMode.codeModeInPrompt(request.systemPrompt) ? `${rosterKey}|code-mode` : rosterKey
   const turnOwning = modelEffort.isTurnOwningQuerySource(request.querySource ?? null)
   const attributionLine = road.kind == "claude" ? attributionHeader.getAttributionHeader(print, road.entrypoint, road.contract) : ""
   const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
-  const crewSession = enablePromptCaching && (request.seat ?? "") != "" ? processState.sessionIdSoFar() : null
-  const laid = headFirst.lay(cacheAndUsage.buildTurnSystemBlocks(attributionLine, request.systemPrompt, enablePromptCaching, crewSession), request.history)
-  const system = laid.system
-  const rides = thinkingPolicy.thinkingCarryRides()
-  const digest = thinkingBinding.thinkingPrefixDigest(system, offered)
+  const blocks = cacheAndUsage.buildTurnSystemBlocks(attributionLine, request.systemPrompt, enablePromptCaching, (request.seat ?? "") != "")
+  const share = rides && turnOwning && offered.deferral == "block" && sharesProject(request, offered.toolSteps ?? [], blocks)
+  const previous = request.head?.opening ?? headFirst.OPENING
+  const opening = share ? { ...headFirst.PROJECT_FIRST, sessionKernels: previous.sessionKernels } : previous
+  if (share && request.head?.opening != opening) toolEconomy.keepOpening(rosterKey, opening)
+  const laid = headFirst.lay(blocks, request.history, opening, offered.tools)
+  const system = share ? laid.system.map(block => block.cacheControl == null ? block : { ...block, afterOpening: true }) : laid.system
+  const digest = thinkingBinding.thinkingPrefixDigest(system, { ...offered, tools: laid.tools })
   const current = rides ? digest : null
-  const own = disabled ? thinkingBinding.stripThinkingFromIndex(laid.history, 0) : rides ? laid.history : thinkingBinding.stripThinkingBoundElsewhere(laid.history, digest)
+  const own = disabled ? thinkingBinding.stripThinkingFromIndex(laid.history, 0) : rides ? laid.history : thinkingBinding.stripThinkingBoundElsewhere(laid.history, digest, thinkingBinding.droppedThinkingMarks())
   const carried = thinkingBinding.stripThinkingFromOtherModels(own, model, current, new Map())
-  const retired = screenshotRetention.retireOlderScreenshots(carried.filter(turn => turn.parts.length > 0), rosterOwnerKey, null)
   return {
-    messagesForAPI: retired.firstEdited == -1 ? retired.turns : thinkingBinding.stripThinkingFromIndex(retired.turns, retired.firstEdited),
-    fingerprint: print,
+    messagesForAPI: carried.filter(turn => turn.parts.length > 0),
+    tools: laid.tools,
     prefixKey,
     turnOwning,
-    attributionLine,
     system
   }
 }

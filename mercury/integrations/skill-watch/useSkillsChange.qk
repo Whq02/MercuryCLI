@@ -11,9 +11,10 @@ function watch(cwd: string, mine: int): int uses files, shell, clock, screen, se
       break
     }
     chat.repaint(clock.now())
-    while (chat.stays(mine)) {
+    while (true) {
       const ticket = skillChangeDetector.listen(detector)
-      if (ticket != 0) clock.wait(ticket, skillChangeDetector.waitFor(detector))
+      if (!chat.stays(mine, ticket)) break
+      if (dynamic == loadSkillsDir.getDynamicSkills(ticket)) clock.wait(ticket, skillChangeDetector.waitFor(detector))
       if (skillChangeDetector.changed(detector) || dynamic != loadSkillsDir.getDynamicSkills()) {
         dynamic = loadSkillsDir.getDynamicSkills()
         commandList = commands.menuCommands(cwd)

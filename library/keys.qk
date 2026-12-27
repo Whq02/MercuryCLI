@@ -11,7 +11,7 @@ type Action = "press" | "release" | "move" | "wheelup" | "wheeldown" | "wheellef
 
 type Button = "left" | "middle" | "right" | "back" | "forward" | "none"
 
-type Reader = { pending: string, flushedHead?: string, pasting: bool, pasted: string[], size: int, limit: int, cursor: bool, extended: bool, held: bool }
+type Reader = { pending: string, alone: bool, full: bool, flushedHead?: string, pasting: bool, pasted: string[], size: int, limit: int, cursor: bool, extended: bool, held: bool }
 
 const PASTE_OPEN = "\x1b[200~"
 const PASTED = "\x1b[201~"
@@ -25,6 +25,11 @@ const FOCUSING = "\x1b[?1004h"
 const UNFOCUSING = "\x1b[?1004l"
 const SCROLLING = "\x1b[?1007h"
 const UNSCROLLING = "\x1b[?1007l"
+const PASTE_HELD = 500
+const SEQUENCE_HELD = 150
+const TORN_HELD = 30
+const ALONE_HELD = 8
+const FULL_READ = 1000
 
 let linuxConsole = false
 
@@ -47,7 +52,7 @@ door function readsWindowsConsole(): bool {
 }
 
 function start(limit: int): Reader {
-  return { pending: "", pasting: false, pasted: [], size: 0, limit: limit, cursor: false, extended: false, held: false }
+  return { pending: "", alone: false, full: false, pasting: false, pasted: [], size: 0, limit: limit, cursor: false, extended: false, held: false }
 }
 
 function asking(mut r: Reader, on: bool) {
@@ -95,6 +100,8 @@ function scrollOff(): string {
 }
 
 function feed(mut r: Reader, bytes: string): Key[] {
+  r.alone = bytes == "\x1b"
+  r.full = bytes.length >= FULL_READ
   const head = r.flushedHead
   if (head != null && bytes != "") {
     r.flushedHead = null
@@ -106,10 +113,20 @@ function feed(mut r: Reader, bytes: string): Key[] {
   return run(r, r.pending == "" ? bytes : r.pending + bytes, false)
 }
 
+function hold(r: Reader): int {
+  if (r.pasting) {
+    return PASTE_HELD
+  }
+  if (r.pending.startsWith("\x1b[") || (r.full && r.pending == "\x1b")) {
+    return SEQUENCE_HELD
+  }
+  return r.pending == "\x1b" && r.alone && !readsWindowsConsole() ? ALONE_HELD : TORN_HELD
+}
+
 function flush(mut r: Reader): Key[] {
-  if (!r.pasting && r.pending != "" && PASTE_OPEN.startsWith(r.pending)) {
+  if (!r.pasting && r.pending != "" && (PASTE_OPEN.startsWith(r.pending) || r.pending.startsWith("\x1b[<"))) {
     r.flushedHead = r.pending
-    if (r.pending != "\x1b") {
+    if (r.pending != "\x1b" || r.full) {
       r.pending = ""
       return []
     }
@@ -285,12 +302,16 @@ function span(s: string, at: int): int
       return 0
     }
     const d = s.charCodeAt(at + 2)
-    if (d != 91 && d != 79) {
+    if ((d != 91 && d != 79) || reported(s, at + 1)) {
       return 1
     }
   }
   const inner = span(s, at + 1)
   return inner == 0 ? 0 : inner + 1
+}
+
+function reported(s: string, at: int): bool {
+  return s.startsWith("\x1b[<", at) || s.startsWith("\x1b[I", at) || s.startsWith("\x1b[O", at)
 }
 
 function bracket(s: string, at: int): int {
@@ -390,7 +411,8 @@ function decode(s: string, at: int, size: int, extended: bool): Key | null
   if (b < 128) {
     return key("text", s.slice(at, at + 1), false, false, false)
   }
-  return key("text", utf8.point(s, at) == 0xfffd ? "\ufffd" : s.slice(at, at + size), false, false, false)
+  const text = s.slice(at, at + size)
+  return key("text", utf8.valid(text) ? text : "\ufffd", false, false, false)
 }
 
 function escaped(s: string, at: int, size: int, extended: bool): Key | null {
@@ -525,13 +547,16 @@ function sgr(s: string, at: int, size: int): Key {
     }
   }
   const p = parameters(s, at + 3, end)
-  if (p.length != 3 || p[0] < 0 || p[1] < 1 || p[2] < 1 || (last != 77 && last != 109)) {
+  if (p.length != 3 || p[0] < 0 || (last != 77 && last != 109)) {
     return unknown(s, at, size)
   }
   return report(s, at, size, p[0], last == 109, p[2] - 1, p[1] - 1)
 }
 
 function report(s: string, at: int, size: int, code: int, up: bool, row: int, column: int): Key {
+  if (row < 0 || column < 0) {
+    return unknown(s, at, size)
+  }
   const low = code & 3
   const kind = code & 192
   let action: Action = up ? "release" : (code & 32) != 0 ? "move" : "press"

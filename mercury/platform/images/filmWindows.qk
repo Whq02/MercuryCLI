@@ -1,0 +1,208 @@
+const PLATFORM = "mfplat.dll"
+const READER = "mfreadwrite.dll"
+const OLE = "ole32.dll"
+const VERSION = 0x00020070
+const NO_SOCKET = 1
+const EVERY_STREAM = 0xfffffffe
+const PICTURES = 0xfffffffc
+const SOUND = 0xfffffffd
+const SOURCE = 0xffffffff
+const STREAM_ENDS = 2
+const TICKS = 10000
+const SIGNED_TIME = 20
+const SEEK_STEP_MS = 2000
+const CONVERTS = "fb394f3d-ccf1-42ee-bbb3-f9b845d5681d"
+const MAJOR_TYPE = "48eba18e-f8c9-4687-bf11-0a74c9f96a8f"
+const SUBTYPE = "f7e34c9a-42e8-4714-b74b-cb29d72c35e5"
+const VIDEO = "73646976-0000-0010-8000-00aa00389b71"
+const RGB32 = "00000016-0000-0010-8000-00aa00389b71"
+const FRAME_SIZE = "1652c33d-d6b2-4012-b834-72030849a37d"
+const STRIDE = "644b4e48-1e02-4516-b0eb-c01ca9d49ac6"
+const ROTATION = "c380465d-2271-428c-9b83-ecea3b4a85c1"
+const DURATION = "6c990d33-bb8e-477a-8598-0d5d96fcd88a"
+const ANY_TIME = "00000000-0000-0000-0000-000000000000"
+const GET_UINT32 = 7
+const GET_UINT64 = 8
+const SET_UINT32 = 21
+const SET_GUID = 24
+const SELECT_STREAM = 4
+const NATIVE_TYPE = 5
+const CURRENT_TYPE = 6
+const SET_TYPE = 7
+const SET_POSITION = 8
+const READ_SAMPLE = 9
+const PRESENTATION = 12
+const CONTIGUOUS = 41
+const LOCK = 3
+const UNLOCK = 4
+
+type Film = { lasts: int, sound: bool, reader: int, width: int, height: int, stride: int, turn: int }
+
+type Sample = { sample: int, at: int }
+
+door function asked(object: int, slot: int, id: string, args: int[]): bool uses shell {
+  const named = winDesktop.guid(id)
+  const answer = nativeImage.result(object, slot, [named, ...args])
+  system.release(named)
+  return answer
+}
+
+door function numberOf(object: int, slot: int, id: string): int uses shell {
+  const place = system.memory(8)
+  const value = asked(object, slot, id, [place]) ? system.word(place, 8) : 0
+  system.release(place)
+  return value
+}
+
+door function typed(reader: int): bool uses shell fails system.Missing {
+  const place = system.memory(8)
+  const made = system.call(winDesktop.fn(PLATFORM, "MFCreateMediaType"), "p>i", [place]) >= 0
+  const kind = system.word(place, 8)
+  system.release(place)
+  if (!made) {
+    return false
+  }
+  const video = winDesktop.guid(VIDEO)
+  const pixels = winDesktop.guid(RGB32)
+  const answer = asked(kind, SET_GUID, MAJOR_TYPE, [video]) && asked(kind, SET_GUID, SUBTYPE, [pixels]) && nativeImage.result(reader, SET_TYPE, [PICTURES, 0, kind])
+  system.release(video)
+  system.release(pixels)
+  winDesktop.comRelease(kind)
+  return answer
+}
+
+door function next(reader: int, from: int): Sample | null uses shell {
+  const place = system.memory(32)
+  let held: Sample | null = null
+  while (held == null || held.at < from) {
+    system.setWord(place + 24, 8, 0)
+    if (!nativeImage.result(reader, READ_SAMPLE, [PICTURES, 0, place, place + 8, place + 16, place + 24]) || (system.word(place + 8, 4) & STREAM_ENDS) != 0) {
+      break
+    }
+    const sample = system.word(place + 24, 8)
+    if (sample != 0) {
+      winDesktop.comRelease(held?.sample ?? 0)
+      held = { sample, at: system.word(place + 16, 8) / TICKS }
+    }
+  }
+  system.release(place)
+  return held
+}
+
+door function opened(path: string): Film | null uses shell fails system.Missing {
+  system.call(winDesktop.fn(OLE, "CoInitializeEx"), "pp>i", [0, 0])
+  if (system.call(winDesktop.fn(PLATFORM, "MFStartup"), "pp>i", [VERSION, NO_SOCKET]) < 0) {
+    return null
+  }
+  const place = system.memory(24)
+  const name = winDesktop.wide(path)
+  let reader = 0
+  if (system.call(winDesktop.fn(PLATFORM, "MFCreateAttributes"), "pp>i", [place, 1]) >= 0) {
+    const attributes = system.word(place, 8)
+    asked(attributes, SET_UINT32, CONVERTS, [1])
+    system.setWord(place, 8, 0)
+    reader = system.call(winDesktop.fn(READER, "MFCreateSourceReaderFromURL"), "ppp>i", [name, attributes, place]) < 0 ? 0 : system.word(place, 8)
+    winDesktop.comRelease(attributes)
+  }
+  system.release(name)
+  if (reader == 0) {
+    system.release(place)
+    return null
+  }
+  const native = winDesktop.outPointer(reader, NATIVE_TYPE, [PICTURES, 0])
+  const heard = winDesktop.outPointer(reader, NATIVE_TYPE, [SOUND, 0])
+  const turn = native == 0 ? 0 : numberOf(native, GET_UINT32, ROTATION)
+  winDesktop.comRelease(native)
+  winDesktop.comRelease(heard)
+  nativeImage.result(reader, SELECT_STREAM, [EVERY_STREAM, 0])
+  nativeImage.result(reader, SELECT_STREAM, [PICTURES, 1])
+  const lasting = winDesktop.guid(DURATION)
+  const lasts = nativeImage.result(reader, PRESENTATION, [SOURCE, lasting, place]) ? system.word(place + 8, 8) / TICKS : 0
+  system.release(lasting)
+  system.release(place)
+  const first = native != 0 && lasts > 0 && typed(reader) ? next(reader, 0) : null
+  winDesktop.comRelease(first?.sample ?? 0)
+  const current = first == null ? 0 : winDesktop.outPointer(reader, CURRENT_TYPE, [PICTURES])
+  if (current == 0) {
+    winDesktop.comRelease(reader)
+    return null
+  }
+  const size = numberOf(current, GET_UINT64, FRAME_SIZE)
+  const stride = numberOf(current, GET_UINT32, STRIDE)
+  winDesktop.comRelease(current)
+  const width = size >> 32
+  return { lasts, sound: heard != 0, reader, width, height: size & 0xffffffff, stride: stride == 0 ? width * 4 : stride >= 0x80000000 ? stride - 0x100000000 : stride, turn }
+}
+
+door function moved(film: Film, ms: int) uses shell {
+  const time = system.memory(24)
+  system.setWord(time, 2, SIGNED_TIME)
+  system.setWord(time + 8, 8, ms * TICKS)
+  const any = winDesktop.guid(ANY_TIME)
+  nativeImage.result(film.reader, SET_POSITION, [any, time])
+  system.release(any)
+  system.release(time)
+}
+
+door function pixelsOf(film: Film, sample: int, rows: int[]): string uses shell {
+  const buffer = winDesktop.outPointer(sample, CONTIGUOUS, [])
+  winDesktop.comRelease(sample)
+  if (buffer == 0) {
+    return ""
+  }
+  const place = system.memory(24)
+  let pixels: string[] = []
+  if (nativeImage.result(buffer, LOCK, [place, place + 8, place + 16])) {
+    const first = system.word(place, 8) + (film.stride < 0 ? (film.height - 1) * (0 - film.stride) : 0)
+    for (const row of rows) {
+      pixels.push(system.read(first + row * film.stride, film.width * 4))
+    }
+    nativeImage.result(buffer, UNLOCK, [])
+  }
+  system.release(place)
+  winDesktop.comRelease(buffer)
+  return pixels.join("")
+}
+
+function small(film: Film, pixels: string): string {
+  let out: string[] = []
+  for (let y = 0; y < filmFrames.HIGH; y += 1) {
+    for (let x = 0; x < filmFrames.WIDE; x += 1) {
+      const at = (y * film.width + (x * 2 + 1) * film.width / (filmFrames.WIDE * 2)) * 4
+      out.push(pixels.slice(at, at + 4))
+    }
+  }
+  return out.join("")
+}
+
+door function looks(film: Film, from: int, to: int, step: int): filmFrames.Look[] uses shell {
+  let rows: int[] = []
+  for (let y = 0; y < filmFrames.HIGH; y += 1) {
+    rows.push((y * 2 + 1) * film.height / (filmFrames.HIGH * 2))
+  }
+  let seen: filmFrames.Look[] = []
+  moved(film, from)
+  for (let at = from; at <= to; at += max(1, step)) {
+    const far = step >= SEEK_STEP_MS && at > from
+    if (far) {
+      moved(film, at)
+    }
+    const found = next(film.reader, far ? at - step / 2 : at)
+    if (found == null) {
+      break
+    }
+    const pixels = pixelsOf(film, found.sample, rows)
+    if (pixels != "") {
+      seen.push({ at: found.at, cells: filmFrames.cellsOf(small(film, pixels), 0, 4) })
+    }
+  }
+  return seen
+}
+
+door function picture(film: Film, ms: int): string | null uses shell fails system.Missing {
+  moved(film, ms)
+  const found = next(film.reader, ms)
+  const pixels = found == null ? "" : pixelsOf(film, found.sample, [...range(film.height)])
+  const plain = pixels == "" ? null : nativeImage.wic(pixels, film.width, film.height, true, film.width * 4)
+  return plain == null ? null : jpegTurn.turned(plain, film.turn == 90 ? 6 : film.turn == 180 ? 3 : film.turn == 270 ? 8 : jpegTurn.UPRIGHT)
+}

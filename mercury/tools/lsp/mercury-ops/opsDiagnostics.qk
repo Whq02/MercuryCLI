@@ -14,7 +14,7 @@ function opDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsT
     }
   }
   if (got.kind == "no-claimant") {
-    const extension = lspServerManager.extensionOf(env.absolutePath)
+    const extension = filesPath.extname(env.absolutePath)
     return opsTypes.paired(ideLspText.lspNotCheckedUnclaimed(display, extension, opsPull.remedyForUnclaimedExtension(extension, env.cwd)), 0, 0, "failed", `no language server claims '${extension}'`)
   }
   if (got.kind == "unavailable") {

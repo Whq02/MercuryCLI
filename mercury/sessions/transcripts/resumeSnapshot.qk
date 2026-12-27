@@ -1,17 +1,19 @@
-const SNAPSHOT_SCHEMA = 12
 const DIGEST_TAIL_BYTES = 4096
-const SNAPSHOT_MIN_BYTES = 256 * 1024
-const RECORD_ID_SCAN_CHUNK = 1024 * 1024
-const FOLD_SLICE = 64 * 1024
+const WIRE_BUDGET_BYTES = 64 * 1024 * 1024
+const ROUND_SPANS = 8
+const TURNS_HELD_MS = 5m
 
-type Snapshot = { schemaVersion: int, historyPart: string | null, byteCursor: int, prefixDigest: string, fold: transcriptsFold.FoldState }
-type View = { identity: string, modified: int, changed: int, snap: Snapshot, result: transcriptReader.Past, cursor: liveHistory.Cursor | null, rows: daemonTranscript.FactsState | null }
+type Facts = { any: bool, prompts: int, model: string }
 
-function current(view: View, stat: files.Stat): bool {
-  return view.identity == `${stat.device}:${stat.inode}` && view.modified == stat.modified && view.changed == stat.changed && view.snap.byteCursor == stat.size
-}
+type Built = { open: transcriptMessages.Appending, ids: string[], settled: int }
+
+type View = { identity: string, end: int, part: string | null, digest: string, fold: transcriptsFold.FoldState | null, cut: bool, result: transcriptReader.Past, whole: bool, bytes: int, facts: Facts, damage: transcriptDecode.Damage, marks: leanRow.Marks, returns: bool, built: Built | null, made: int }
+
+type Proof = { identity: string, end: int, digest: string }
 
 cache(2) let views: Map<string, View> = new Map()
+cache(8) let proofs: Map<string, Proof> = new Map()
+cache(8) let damages: Map<string, transcriptDecode.Damage> = new Map()
 let lean = false
 
 door function leaning(): bool {
@@ -44,185 +46,590 @@ door function released(path: string) {
   views.delete(path)
 }
 
+function holdsTurns(view: View): bool {
+  return view.bytes <= WIRE_BUDGET_BYTES && view.whole && view.fold != null
+}
+
+function turnsDue(view: View, quietFrom: int): int {
+  return max(view.made, quietFrom) + TURNS_HELD_MS
+}
+
+door function rested(now: int, quietFrom: int): bool {
+  let gone = false
+  for (const [path, view] of views) {
+    if (view.bytes > WIRE_BUDGET_BYTES && (view.whole || view.fold != null)) {
+      views.set(path, { ...view, fold: null, result: { ...view.result, history: [] }, whole: false, built: null })
+      gone = true
+    } else if (holdsTurns(view) && now >= turnsDue(view, quietFrom)) {
+      views.set(path, { ...view, result: { ...view.result, history: [] }, whole: false, built: null })
+      gone = true
+    }
+  }
+  return gone
+}
+
+door function restsIn(now: int, quietFrom: int, ticket: int): int {
+  jobs.heeds(ticket)
+  let least = clock.NO_DEADLINE
+  for (const view of views.values()) {
+    if (holdsTurns(view)) {
+      least = min(least, max(1, turnsDue(view, quietFrom) - now))
+    }
+  }
+  return least
+}
+
+let key = false
+
+door function typed() {
+  key = true
+}
+
+door function keyWaits(ticket: int): bool {
+  jobs.heeds(ticket)
+  return key
+}
+
+door function onFirstKey(path: string): bool {
+  key = false
+  const view = views.get(path)
+  return view != null && view.bytes <= WIRE_BUDGET_BYTES && view.fold != null
+}
+
+door function proofOf(path: string): Proof | null {
+  return proofs.get(path)
+}
+
+door function proved(path: string, proof: Proof) {
+  proofs.delete(path)
+  proofs.set(path, proof)
+}
+
+door function damageOf(path: string): transcriptDecode.Damage | null {
+  return damages.get(path)
+}
+
+door function damaged(path: string, damage: transcriptDecode.Damage) {
+  damages.set(path, damage)
+}
+
 function snapshotPathFor(path: string): string {
   return `${path}.resume-snapshot.json`
 }
 
+function identityOf(path: string): string uses files fails files.NotFound | files.Denied {
+  const held = heldRecords.heldOf(path)
+  if (held != null) {
+    return `held:${held.generation}`
+  }
+  const stat = files.stat(path)
+  return `${stat.device}:${stat.inode}`
+}
+
 function prefixDigest(path: string, cursor: int): string uses files {
   const size = min(cursor, DIGEST_TAIL_BYTES)
-  const bytes = files.part(path, cursor - size, size) catch {
+  const bytes = recordLines.range(path, cursor - size, cursor) catch {
     return ""
   }
   return bytes.length == size ? hash.sha256Hex(bytes) : ""
 }
 
-function covers(path: string, snap: Snapshot, head: historyParts.HistoryExtent): bool uses files {
-  return snap.schemaVersion == SNAPSHOT_SCHEMA && snap.byteCursor > 0 && snap.byteCursor <= head.end && snap.historyPart == head.boundary && snap.prefixDigest != "" && snap.prefixDigest == prefixDigest(path, snap.byteCursor)
-}
-
-function readSaved(path: string): Snapshot | null uses files {
-  const text = files.read(snapshotPathFor(path)) catch { return null }
-  return json.parse<Snapshot>(text) catch {
-    const raw = json.parse(text) catch { return null }
-    if (raw == null || raw.kind != "map") return null
-    const fold = entryCodec.object(raw.map.get("fold"))
-    if (fold == null) return null
-    const past = entryCodec.object(fold.get("past"))
-    if (past == null) return null
-    const history = past.get("history")
-    if (history == null || history.kind != "list") return null
-    let restored = past
-    restored.set("history", entryCodec.list(history.list.map(transcriptUsage.turnValue)))
-    let state = fold
-    state.set("past", entryCodec.value(restored))
-    let updated = raw.map
-    updated.set("fold", entryCodec.value(state))
-    const converted = entryCodec.value(updated)
-    return converted is Snapshot ? converted : null
+function unplaced(fold: transcriptsFold.FoldState, row: leanRow.Row): bool {
+  if (!transcriptsFold.ROWS.includes(row.type) || row.uuid == "") {
+    return false
   }
+  const parent = row.parent != "" && fold.bridge.has(row.parent) ? fold.bridge.get(row.parent) ?? "" : row.parent
+  if (parent != "" && !fold.rows.has(parent)) {
+    return true
+  }
+  const segment = leanRow.segmentOf(row)
+  if (segment == null) {
+    return false
+  }
+  return [segment.headUuid, segment.anchorUuid, segment.tailUuid, ...(segment.keptUuids ?? [])].some(id => id != "" && !fold.rows.has(id))
 }
 
-function extend(path: string, start: int, end: int, mut fold: transcriptsFold.FoldState, mut rows: daemonTranscript.FactsState | null): int uses files, clock fails json.BadJson | json.Mismatch {
-  let at = start
-  let line: string[] = []
-  let held = 0
-  while (at < end) {
-    if (at > start) clock.sleep(0)
-    const bytes = files.part(path, at, min(FOLD_SLICE, end - at))
-    if (bytes.length == 0) return -1
-    at += bytes.length
-    const next = bytes.lastIndexOf("\n") + 1
-    if (next == 0) {
-      line.push(bytes)
-      held += bytes.length
-      continue
-    }
-    line.push(bytes.slice(0, next))
-    const chunk = transcriptDecode.decodeTranscriptBuffer(line.join(""))
-    line = [bytes.slice(next)]
-    held = bytes.length - next
-    if (chunk.refusal != "" || chunk.invalid.length > 0 || chunk.malformed.length > 0) rows = null
-    for (const entry of chunk.entries) {
-      transcriptsFold.step(fold, entry)
-      if (rows == null) {
-        continue
+function round(asked: leanRow.Asked, spans: recordLines.Span[], mut open: recordLines.Piece): leanRow.Round uses files fails files.NotFound | files.Denied {
+  let reads: leanRow.Read[] = []
+  for (const span of spans) {
+    reads.push(arena leanRow.leaned(asked, span))
+  }
+  if (reads.some(read => read.ends.failed)) {
+    fail files.Denied { path: asked.path, code: "EIO" }
+  }
+  const seams = recordLines.seams(reads.map(read => read.ends), open)
+  let crossing: leanRow.Batch[] = []
+  for (const seam of seams) {
+    crossing.push(arena leanRow.crossed(asked, seam))
+  }
+  let batches: leanRow.Batch[] = []
+  for (const read of reads.filter(each => each.ends.head != null)) {
+    batches.push(crossing[batches.length / 2], read.batch)
+  }
+  return { batches, queue: strings.filledLines(batches.map(each => each.queue)), spent: strings.filledLines(batches.map(each => each.spent)) }
+}
+
+function gathered(mut marks: leanRow.Marks, read: leanRow.Round) {
+  if (read.queue != "") {
+    marks.queue.push(read.queue)
+  }
+  if (read.spent == "") {
+    return
+  }
+  marks.spent.push(read.spent)
+}
+
+function stepped(path: string, start: int, end: int, mut fold: transcriptsFold.FoldState, proven: int, mut damage: transcriptDecode.Damage, mut marks: leanRow.Marks, returns: bool, cut: bool, cutting: bool, turns: leanRow.Settling | null, mut pieces: Map<string, leanRow.Piece>): int uses files, clock fails files.NotFound | files.Denied {
+  const asked: leanRow.Asked = { path, held: heldRecords.heldOf(path)?.text, proven, rows: true, returns, turns }
+  let cursor = start
+  let shed = cut
+  let open: recordLines.Piece = { at: start, text: "" }
+  for (const spans of recordLines.rounds(start, end, ROUND_SPANS)) {
+    if (cursor > start) clock.sleep(0)
+    const read = round(asked, spans, open)
+    gathered(marks, read)
+    for (const batch of read.batches) {
+      leanRow.joined(marks, batch.marks)
+      for (const line of batch.rows) {
+        cursor = line.end
+        if (line.fault == "blank") {
+          continue
+        }
+        damage.lines += 1
+        if (line.fault == "malformed") {
+          damage.malformed += 1
+          continue
+        }
+        const read = line.row
+        if (read == null) {
+          damage.invalid += 1
+          continue
+        }
+        const row = leanRow.attached(read, path, line.at, line.end)
+        if (shed && unplaced(fold, row)) {
+          return -1
+        }
+        marks.again = marks.again || fold.rows.has(row.uuid)
+        transcriptsFold.take(fold, row)
+        const piece = line.piece
+        if (piece != null) {
+          pieces.set(row.uuid, piece)
+        }
+        if (cutting && leanRow.fence(row)) {
+          const behind = behindFence(fold, fold.order.length - 2)
+          if (behind != null) {
+            fold = behind
+            shed = true
+          }
+        }
       }
-      daemonTranscript.factsStep(rows, entry)
     }
   }
-  return at - held
+  return shed && !cut ? -2 - cursor : cursor
 }
 
-type Followable = { past: transcriptReader.Past, cursor: liveHistory.Cursor | null, rows: daemonTranscript.FactsState, end: int }
-
-function followable(path: string, identity: string, end: int): Followable | null uses files, clock {
-  let fold = transcriptsFold.freshFold()
-  let rows: daemonTranscript.FactsState | null = daemonTranscript.freshFacts()
-  const at = extend(path, 0, end, fold, rows) catch { return null }
-  if (at <= 0 || rows == null) return null
-  const seen = transcriptsFold.finished(fold) catch { return null }
-  const ready = liveHistory.projected(path, identity, fold, seen)
-  return { past: ready.past, cursor: ready.cursor, rows, end: at }
+function fenceBefore(fold: transcriptsFold.FoldState, from: int): int {
+  let fence = from
+  while (fence > 0 && !fenced(fold, fence)) {
+    fence -= 1
+  }
+  return fence
 }
 
-function read(path: string, restore: bool): View | null uses files, clock {
-  const stat = files.stat(path) catch { return null }
-  if (stat.size == 0) return null
-  const identity = `${stat.device}:${stat.inode}`
+function fenced(fold: transcriptsFold.FoldState, at: int): bool {
+  const row = fold.rows.get(fold.order[at])
+  return row != null && leanRow.fence(row)
+}
+
+function behindFence(fold: transcriptsFold.FoldState, from: int): transcriptsFold.FoldState | null {
+  const fence = fenceBefore(fold, from)
+  if (fence <= 0 || fold.rows.size != fold.order.length) {
+    return null
+  }
+  let kept: Map<string, leanRow.Row> = new Map()
+  let turns = false
+  for (let i = fence; i < fold.order.length; i += 1) {
+    const row = fold.rows.get(fold.order[i])
+    if (row == null) {
+      return null
+    }
+    kept.set(fold.order[i], row)
+    turns = turns || (i <= from && conversationEnd.roleOf(row) == "turn" && !leanRow.sidechain(row))
+  }
+  if (!turns) {
+    return null
+  }
+  for (const row of fold.rows.values()) {
+    if (leanRow.segmentOf(row) != null || leanRow.snipped(row).length > 0) {
+      return null
+    }
+  }
+  for (const row of kept.values()) {
+    if (row.parent != "" && fold.rows.has(row.parent) && !kept.has(row.parent)) {
+      return null
+    }
+  }
+  let bridge: Map<string, string> = new Map()
+  for (const [from, to] of fold.bridge) {
+    if (to == "" || kept.has(to)) {
+      bridge.set(from, to)
+    }
+  }
+  let snapshots: Map<string, Map<string, json.Value>> = new Map()
+  for (const [id, taken] of fold.snapshots) {
+    if (kept.has(id)) {
+      snapshots.set(id, taken)
+    }
+  }
+  return { ...fold, rows: kept, order: fold.order.slice(fence), bridge, snapshots, elected: null }
+}
+
+function extended(chain: leanRow.Row[], how: leanRow.Settling, before: Built | null, pieces: Map<string, leanRow.Piece>): Built uses files, clock fails leanRow.Moved | files.NotFound | files.Denied {
+  let built: Built = { open: transcriptMessages.appending([], ""), ids: [], settled: 0 }
+  if (before != null && before.ids.length <= chain.length && before.ids.every((id, i) => chain[i].uuid == id)) {
+    built = before
+  }
+  const windows = leanRow.windows(chain, built.ids.length, pieces)
+  for (let at = 0; at < windows.length; at += ROUND_SPANS) {
+    if (at > 0) clock.sleep(0)
+    const asked = windows.slice(at, at + ROUND_SPANS)
+    const unread = asked.filter(window => window.start >= 0)
+    let fromRecord: leanRow.Decoded[] = []
+    for (const window of unread) {
+      fromRecord.push(arena leanRow.decoded(how, window))
+    }
+    let read: leanRow.Decoded[] = []
+    let taken = 0
+    for (const window of asked) {
+      if (window.start >= 0) {
+        read.push(fromRecord[taken])
+        taken += 1
+      } else {
+        read.push(leanRow.decoded(how, window))
+      }
+    }
+    for (let i = 0; i < asked.length; i += 1) {
+      if (read[i].fault == "unread") {
+        recordLines.range(asked[i].path, asked[i].start, asked[i].end)
+      }
+      if (read[i].fault != "") {
+        fail leanRow.Moved { path: asked[i].path }
+      }
+      attachedText.notedEntries(read[i].rules)
+      transcriptMessages.appendMore(built.open, read[i].rows)
+      built.ids.push(...asked[i].rows.map(row => row.uuid))
+    }
+    if (how.settling && built.open.turns.length - 1 > built.settled) {
+      makeRequest.settled(built.open.turns, built.settled, built.open.turns.length - 1)
+      built.settled = built.open.turns.length - 1
+    }
+  }
+  return built
+}
+
+function settlingNow(): leanRow.Settling {
+  return { settling: leaning(), drawn: chat.screened() }
+}
+
+function turnsOf(built: Built, settling: bool): dialog.Turn[] uses clock {
+  let turns = transcriptMessages.appended(built.open)
+  if (settling) {
+    makeRequest.settled(turns, built.settled, turns.length)
+  }
+  return turns
+}
+
+function factsOf(history: dialog.Turn[]): Facts {
+  return { any: history.length > 0, prompts: claimSession.priorTurnCount(history), model: claimSession.recordedModelOf(history) }
+}
+
+function openingBefore(path: string, last: string, folded: Set<string>): leanRow.Row[] uses files, clock {
+  const part = historyParts.sealedExtents(historyParts.historyHead(path)).at(-1)
+  if (part == null) {
+    return []
+  }
+  let opening: leanRow.Row[] = []
+  let ends = false
+  let begins = false
+  transcriptBytes.transcriptLinesInReverse(part.path, part.start, part.end, -1, line => {
+    const row: Map<string, json.Value> = transcriptDecode.entry(line) ?? new Map()
+    const kind = rowGraph.typeOf(row)
+    begins = kind == "turn-start"
+    if (begins || folded.has(rowGraph.uuidOf(row))) {
+      return true
+    }
+    ends = ends || rowGraph.uuidOf(row) == last
+    if (kind == "user" || kind == "attachment") {
+      opening.push(leanRow.kept(row))
+    }
+    return false
+  }) catch { return [] }
+  return begins && ends ? opening.reverse() : []
+}
+
+function leftBehind(path: string, fold: transcriptsFold.FoldState): leanRow.Row[] uses files, clock {
+  const boundary = fold.rows.get(fold.order.at(fenceBefore(fold, fold.order.length - 1)) ?? "")?.entry
+  const metadata = boundary?.get("compactMetadata") ?? null
+  const last = entryCodec.str(boundary?.get("logicalParentUuid"))
+  const sources = wirecore.at(wirecore.at(metadata, "ledger"), "sourceRecordIds")
+  if (last == "" || fold.rows.has(last) || wirecore.text(metadata, "trigger") == "manual" || sources == null || sources.kind != "list" || sources.list.some(id => entryCodec.str(id) == last)) {
+    return []
+  }
+  const opening = openingBefore(path, last, new Set(sources.list.map(id => entryCodec.str(id))))
+  return opening.some(row => fold.rows.has(row.uuid)) ? [] : opening
+}
+
+function viewed(path: string, identity: string, end: int, digest: string, part: string | null, fold: transcriptsFold.FoldState, cut: bool, history: bool, damage: transcriptDecode.Damage, marks: leanRow.Marks, returns: bool, before: Built | null, how: leanRow.Settling, pieces: Map<string, leanRow.Piece>): View uses files, clock fails leanRow.Moved | files.NotFound | files.Denied {
+  const picked = transcriptsFold.chosen(fold, leftBehind(path, fold))
+  const bytes = leanRow.bytes(picked.chain)
+  const last = fenceBefore(fold, fold.order.length - 1)
+  const behind = last > 0 && picked.chain.length > 0 && picked.chain[0].uuid == fold.order[last] ? behindFence(fold, fold.order.length - 1) : null
+  const standing = behind ?? fold
+  if (bytes > WIRE_BUDGET_BYTES && !history) {
+    let past = transcriptsFold.closed(picked, transcriptMessages.turnsOfRows(picked.chain.map(leanRow.mapOf))).past
+    const facts: Facts = { any: true, prompts: claimSession.priorTurnCount(past.history), model: claimSession.recordedModelOf(past.history) }
+    past.history = []
+    return { identity, end, part, digest, fold: standing, cut: cut || behind != null, result: past, whole: false, bytes, facts, damage, marks, returns, built: null, made: clock.now() }
+  }
+  const built = extended(picked.chain, how, before, pieces)
+  const past = transcriptsFold.closed(picked, turnsOf(built, leaning())).past
+  return { identity, end, part, digest, fold: standing, cut: cut || behind != null, result: past, whole: true, bytes, facts: factsOf(past.history), damage, marks, returns, built, made: clock.now() }
+}
+
+type SealedMarks = { stamp: string, start: int, end: int, queue: recordLines.Span[], spent: string[] }
+
+function savedMarks(extent: historyParts.HistoryExtent, stamp: string): leanRow.Marks | null uses files {
+  const file = historyParts.recoveryFile(extent.path)
+  const saved: SealedMarks = json.parse(zlib.gunzip(files.part(file, 0, files.stat(file).size))) catch { return null }
+  if (saved.stamp != stamp || saved.start != extent.start || saved.end != extent.end) return null
+  let queue: string[] = []
+  let next = extent.start
+  for (const span of saved.queue) {
+    if (span.at < next || span.to <= span.at || span.to > extent.end) return null
+    const line = files.part(extent.path, span.at, span.to - span.at) catch { return null }
+    const row = leanRow.queuedOn(line, extent.path, span.at, span.to)
+    if (row == null) return null
+    queue.push(json.stringify(row))
+    next = span.to
+  }
+  return { ...leanRow.unmarked(), queue, spent: saved.spent }
+}
+
+function partMarks(extent: historyParts.HistoryExtent, mut indexing: bool): leanRow.Marks uses files, clock fails files.NotFound | files.Denied {
+  const stamp = fileStamp.of(files.stat(extent.path))
+  const prior = arena savedMarks(extent, stamp)
+  if (prior != null) return prior
+  const found = marked(extent.path, extent.start, extent.end, true)
+  if (indexing && !found.torn && fileStamp.at(extent.path) == stamp) {
+    const saved: SealedMarks = { stamp, start: extent.start, end: extent.end, queue: leanRow.queueIn(found.queue).map(row => ({ at: row.at, to: row.end })), spent: found.spent }
+    files.bufferedWrite(historyParts.recoveryFile(extent.path), zlib.gzip(json.stringify(saved), "fast")) catch {
+      indexing = false
+    }
+  }
+  return { ...leanRow.unmarked(), queue: found.queue, spent: found.spent }
+}
+
+function sealed(path: string): leanRow.Marks uses files, clock fails files.NotFound | files.Denied {
+  let found = leanRow.unmarked()
+  let indexing = !processState.isSessionPersistenceDisabled()
+  for (const extent of historyParts.sealedExtents(historyParts.historyHead(path))) {
+    leanRow.joined(found, partMarks(extent, indexing))
+  }
+  return found
+}
+
+function folded(path: string, end: int, history: bool, returning: bool = false): View uses files, clock fails leanRow.Moved | files.NotFound | files.Denied {
+  const identity = identityOf(path)
+  const part = historyParts.historyHead(path).boundary
   const hit = cached(path)
-  if (hit != null && current(hit, stat)) return hit
-  const head = historyParts.historyHead(path)
-  if (head.end != stat.size) return null
-  let prior: Snapshot | null = null
-  if (hit != null && hit.identity == identity && hit.snap.byteCursor < head.end) {
-    prior = hit.snap
-  } else if (restore && stat.size >= SNAPSHOT_MIN_BYTES) {
-    prior = readSaved(path)
-  }
-  let fold = transcriptsFold.freshFold()
-  let rows: daemonTranscript.FactsState | null = restore || runtimePosture.marked().kind == "host" || runtimePosture.isUnattendedRun() ? null : daemonTranscript.freshFacts()
-  let cursor = 0
-  if (prior != null && covers(path, prior, head)) {
-    cursor = prior.byteCursor
-    fold = prior.fold
-    rows = hit != null && hit.identity == identity && hit.snap.byteCursor == cursor ? hit.rows : null
-  }
-  const next = extend(path, cursor, head.end, fold, rows) catch { return null }
-  if (next <= 0) return null
-  const seen = transcriptsFold.finished(fold) catch { return null }
-  const ready = liveHistory.projected(path, identity, fold, seen)
-  const digest = prefixDigest(path, next)
-  const after = files.stat(path) catch { return null }
-  if (digest == "" || after.size != stat.size || after.modified != stat.modified || after.changed != stat.changed || after.inode != stat.inode || after.device != stat.device) return null
-  let view: View = { identity, modified: after.modified, changed: after.changed, snap: { schemaVersion: SNAPSHOT_SCHEMA, historyPart: head.boundary, byteCursor: next, prefixDigest: digest, fold }, result: ready.past, cursor: ready.cursor, rows }
-  if (leaning()) {
-    settledRows(view.snap.fold)
-    makeRequest.settled(view.result.history, 0, view.result.history.length)
-    const cursor = view.cursor
-    if (cursor != null) {
-      view.cursor = { ...cursor, past: view.result }
+  if (hit != null && hit.identity == identity && hit.end == end && hit.digest == prefixDigest(path, end)) {
+    if (hit.whole || !history) {
+      return hit
+    }
+    const held = hit.fold
+    if (held != null) {
+      const view = viewed(path, identity, end, hit.digest, part, held, hit.cut, true, hit.damage, hit.marks, hit.returns, hit.built, settlingNow(), new Map())
+      kept(path, view)
+      return view
     }
   }
-  keep(path, view)
+  const proof = proofOf(path)
+  const proven = proof != null && proof.identity == identity && proof.end <= end && proof.digest == prefixDigest(path, proof.end) ? proof.end : 0
+  const checked = proven > 0 && proof != null && hit != null && hit.end == proven && hit.digest == proof.digest
+  let fold = transcriptsFold.freshFold()
+  let damage: transcriptDecode.Damage = { malformed: 0, invalid: 0, lines: 0, refused: false }
+  const behind = returning ? sealed(path) : leanRow.unmarked()
+  let marks = behind
+  let returns = returning
+  let start = 0
+  let cut = false
+  let built: Built | null = null
+  const before = hit?.fold
+  if (hit != null && before != null && hit.identity == identity && hit.part == part && hit.end < end && (checked || hit.digest == prefixDigest(path, hit.end))) {
+    fold = before
+    start = hit.end
+    cut = hit.cut
+    marks = { ...hit.marks, again: false }
+    returns = hit.returns
+    built = hit.built
+  }
+  const how = settlingNow()
+  let pieces: Map<string, leanRow.Piece> = new Map()
+  let cursor = stepped(path, start, end, fold, proven, damage, marks, returns, cut, true, built != null && end - start <= WIRE_BUDGET_BYTES ? how : null, pieces)
+  if (cursor == -1) {
+    fold = transcriptsFold.freshFold()
+    damage = { malformed: 0, invalid: 0, lines: 0, refused: false }
+    marks = behind
+    returns = returning
+    cut = false
+    built = null
+    pieces = new Map()
+    cursor = stepped(path, 0, end, fold, proven, damage, marks, returns, false, false, null, pieces)
+  }
+  if (cursor < -1) {
+    cut = true
+    cursor = -2 - cursor
+  }
+  if (damage.malformed > 0) {
+    damaged(path, damage)
+  }
+  const digest = prefixDigest(path, cursor)
+  if (digest != "") {
+    proved(path, { identity, end: cursor, digest })
+  }
+  transcriptsWriter.keepAskLook(path, { identity, end: cursor, seen: marks.asks })
+  transcriptsFold.elect(fold)
+  const view = viewed(path, identity, cursor, digest, part, fold, cut, history, damage, marks, returns, marks.again ? null : built, how, pieces)
+  kept(path, view)
   return view
 }
 
-function blocks(row: Map<string, json.Value>): json.Value[] {
-  const content = rowGraph.messageOf(row).get("content")
-  return content == null || content.kind != "list" ? [] : content.list
+function kept(path: string, view: View) {
+  keep(path, view.bytes > WIRE_BUDGET_BYTES && !leaning() ? { ...view, fold: null, result: { ...view.result, history: [] }, whole: false, built: null } : view)
 }
 
-function settledRows(mut fold: transcriptsFold.FoldState) {
-  let names: Map<string, string> = new Map()
-  for (const row of fold.rows.values()) {
-    for (const block of blocks(row)) {
-      if (wirecore.text(block, "type") == "tool_use") {
-        names.set(wirecore.text(block, "id"), wirecore.text(block, "name"))
-      }
-    }
+function blank(end: int): View {
+  return { identity: "", end, part: null, digest: "", fold: null, cut: false, result: transcriptReader.empty(), whole: true, bytes: 0, facts: { any: false, prompts: 0, model: "" }, damage: { malformed: 0, invalid: 0, lines: 0, refused: false }, marks: leanRow.unmarked(), returns: false, built: null, made: 0 }
+}
+
+function upTo(path: string, end: int, history: bool, returning: bool = false): View uses files, clock fails files.NotFound | files.Denied {
+  try {
+    return folded(path, end, history, returning)
+  } catch (e: leanRow.Moved) {
+    released(path)
   }
-  for (const uuid of fold.order) {
-    const found = fold.rows.get(uuid)
-    if (found == null) {
-      continue
-    }
-    const shaped = found.get("toolUseResult") ?? null
-    if (!makeRequest.heavy(shaped)) {
-      continue
-    }
-    const settles = blocks(found).some(block => wirecore.text(block, "type") == "tool_result" && makeRequest.SETTLED_TOOLS.includes(names.get(wirecore.text(block, "tool_use_id")) ?? ""))
-    if (!settles) {
-      continue
-    }
-    let row = found
-    row.set("toolUseResult", makeRequest.settledValue(shaped))
-    fold.rows.set(uuid, row)
+  return folded(path, end, history, returning) catch (e: leanRow.Moved) {
+    return blank(end)
   }
 }
 
-function prime(path: string) uses files, shell, clock, random {
-  const size = files.stat(path).size catch { return }
-  if (size < SNAPSHOT_MIN_BYTES) return
-  const view = read(path, true)
-  if (view == null) return
-  const stored = readSaved(path)
-  if (stored != null && stored.byteCursor == view.snap.byteCursor && stored.historyPart == view.snap.historyPart && stored.prefixDigest == view.snap.prefixDigest) return
-  durablePublish.durableAtomicPublishSync(snapshotPathFor(path), json.stringify(view.snap), { mode: 0o600, parent: "must-stand" }) catch { return }
+function read(path: string): View uses files, clock fails files.NotFound | files.Denied {
+  return upTo(path, recordLines.size(path), true)
 }
 
-function beforeTurn(path: string, end: int): transcriptReader.Past uses files, clock fails json.BadJson | json.Mismatch {
-  const hit = cached(path)
-  if (hit != null && hit.snap.byteCursor <= end && !transcriptReader.held(path) && hit.snap.prefixDigest == prefixDigest(path, hit.snap.byteCursor)) {
-    const cut = hit.snap.byteCursor
-    if (cut == end) return hit.result
-    const after = files.notesFrom(path, cut) catch { return recalled(path, end) }
-    if (after.from == cut && after.end >= end) {
-      let fold = hit.snap.fold
-      transcriptsFold.stepAll(fold, after.text.slice(0, end - cut))
-      return settledPast(transcriptsFold.finished(fold).past)
+function outline(path: string): View uses files, clock fails files.NotFound | files.Denied {
+  return upTo(path, recordLines.size(path), false)
+}
+
+function returning(path: string): View uses files, clock fails files.NotFound | files.Denied {
+  return upTo(path, recordLines.size(path), false, true)
+}
+
+function returned(path: string) {
+  const view = cached(path)
+  if (view == null) {
+    return
+  }
+  keep(path, { ...view, returns: false, marks: { ...view.marks, queue: [], spent: [] } })
+}
+
+function queue(path: string): leanRow.Queued[] uses files, clock fails files.NotFound | files.Denied {
+  const view = holds(path) ? outline(path) : null
+  if (view != null && view.returns) {
+    return leanRow.queueIn(view.marks.queue)
+  }
+  return leanRow.queueIn([...sealed(path).queue, ...marked(path, 0, recordLines.size(path), true).queue])
+}
+
+function marks(path: string): leanRow.Marks uses files, clock fails files.NotFound | files.Denied {
+  return holds(path) ? outline(path).marks : marked(path, 0, recordLines.size(path))
+}
+
+type Turns = { marks: leanRow.Marks, end: int }
+
+function turns(path: string): Turns uses files, clock fails files.NotFound | files.Denied {
+  if (holds(path)) {
+    const view = outline(path)
+    if (view.identity != "") {
+      return { marks: view.marks, end: view.end }
     }
   }
-  return recalled(path, end)
+  const end = recordLines.finished(path)
+  return { marks: marked(path, 0, end), end }
+}
+
+function lastStart(path: string, before: int | null = null): int uses files, clock {
+  const seen = turns(path).marks.turns catch { return -1 }
+  for (let i = seen.length - 3; i >= 0; i -= 3) {
+    if ((before == null || seen[i] < before) && (seen[i + 2] == transcriptReader.START || seen[i + 2] == transcriptReader.LOOSE_START)) {
+      return seen[i]
+    }
+  }
+  return -1
+}
+
+function marked(path: string, start: int, end: int, returns: bool = false): leanRow.Marks uses files, clock fails files.NotFound | files.Denied {
+  const asked: leanRow.Asked = { path, held: heldRecords.heldOf(path)?.text, proven: 0, rows: false, returns, turns: null }
+  let found = leanRow.unmarked()
+  let open: recordLines.Piece = { at: start, text: "" }
+  for (const spans of recordLines.rounds(start, end, ROUND_SPANS)) {
+    if (spans[0].at > start) clock.sleep(0)
+    const read = round(asked, spans, open)
+    gathered(found, read)
+    for (const batch of read.batches) {
+      leanRow.joined(found, batch.marks)
+    }
+  }
+  return found
+}
+
+cache(1) let begins: Map<string, View> = new Map()
+
+door function heldFor(path: string, view: View) {
+  begins.set(path, view)
+}
+
+door function takenFor(path: string, end: int): View | null {
+  const view = begins.get(path)
+  begins.delete(path)
+  return view?.end == end ? view : null
+}
+
+function turnBegins(path: string, end: int) uses files, clock {
+  heldFor(path, folded(path, end, true)) catch {
+    return
+  }
+}
+
+function beforeTurn(path: string, end: int): transcriptReader.Past uses files, clock fails json.Mismatch {
+  const held = takenFor(path, end)
+  if (held != null) {
+    return settledPast(held.result)
+  }
+  try {
+    return settledPast(folded(path, end, true).result)
+  } catch (e: leanRow.Moved) {
+    released(path)
+  } catch (e: files.NotFound | files.Denied) {
+    return transcriptReader.empty()
+  }
+  try {
+    return settledPast(folded(path, end, true).result)
+  } catch (e: leanRow.Moved) {
+    fail json.Mismatch { why: "the record changed while it was read" }
+  } catch (e: files.NotFound | files.Denied) {
+    return transcriptReader.empty()
+  }
 }
 
 function settledPast(past: transcriptReader.Past): transcriptReader.Past {
@@ -231,7 +638,43 @@ function settledPast(past: transcriptReader.Past): transcriptReader.Past {
   return out
 }
 
-function recalled(path: string, end: int): transcriptReader.Past uses files, clock fails json.BadJson | json.Mismatch {
-  const before = transcriptReader.upTo(path, end) catch { return transcriptReader.empty() }
-  return settledPast(transcriptsFold.recall(before))
+function retired(path: string) uses files, shell, clock, random, screen {
+  files.remove(snapshotPathFor(path)) catch {
+    files.NotFound => return
+    e => debugLog.logForDebugging(`[runner] the resume snapshot of an older build stays beside ${path}: ${e.code}`, "debug")
+  }
+}
+
+function recovery(path: string): dialog.Turn[] uses files, clock fails leanRow.Moved | files.NotFound | files.Denied {
+  const view = folded(path, recordLines.size(path), false)
+  const held = view.fold
+  if (held != null) {
+    return transcriptsFold.recovery(held)
+  }
+  let fold = transcriptsFold.freshFold()
+  let damage: transcriptDecode.Damage = { malformed: 0, invalid: 0, lines: 0, refused: false }
+  let marks = leanRow.unmarked()
+  let unused: Map<string, leanRow.Piece> = new Map()
+  stepped(path, 0, view.end, fold, view.end, damage, marks, false, false, false, null, unused)
+  return transcriptsFold.recovery(fold)
+}
+
+function until(path: string, id: string | null, history: bool): transcriptsFold.Folded uses files, clock fails json.Mismatch {
+  try {
+    const view = folded(path, recordLines.size(path), history)
+    const held = view.fold
+      if (held != null && !view.cut) {
+      const picked = transcriptsFold.chosen(held)
+      return transcriptsFold.closed(picked, history ? turnsOf(extended(picked.chain, { settling: false, drawn: false }, null, new Map()), false) : [], id ?? null)
+    }
+    let fold = transcriptsFold.freshFold()
+    let damage: transcriptDecode.Damage = { malformed: 0, invalid: 0, lines: 0, refused: false }
+    let marks = leanRow.unmarked()
+    let unused: Map<string, leanRow.Piece> = new Map()
+    stepped(path, 0, view.end, fold, view.end, damage, marks, false, false, false, null, unused)
+    const picked = transcriptsFold.chosen(fold)
+    return transcriptsFold.closed(picked, history ? turnsOf(extended(picked.chain, { settling: false, drawn: false }, null, new Map()), false) : [], id ?? null)
+  } catch (e: leanRow.Moved | files.NotFound | files.Denied) {
+    fail json.Mismatch { why: "the record changed while it was read, or its file cannot be read" }
+  }
 }

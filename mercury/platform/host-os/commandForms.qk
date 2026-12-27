@@ -5,10 +5,6 @@ function isCmdDriveSwitchCd(operands: string[]): bool uses files {
   return files.system() == "windows" && operands.length == 2 && regex.test(DRIVE_SWITCH, operands[0])
 }
 
-function readWorldUsesWindowsForms(): bool uses files {
-  return files.system() == "windows"
-}
-
 function shellFolderComparisonKey(path: string): string uses files {
   if (files.system() != "windows") {
     return path

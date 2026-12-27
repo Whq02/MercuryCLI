@@ -1,9 +1,5 @@
-function userFacingName(): string {
-  return namesAskAdvisor.ASK_ADVISOR_TOOL_NAME
-}
-
 function getActivityDescription(question: string | null): string {
-  return question != null && question != "" ? `Asking the advisor: ${question.slice(0, 80)}` : "Asking the advisor"
+  return question != null && question != "" ? `Asking the advisor: ${utf8.slice(question, 0, 80)}` : "Asking the advisor"
 }
 
 function isReadOnly(): bool {

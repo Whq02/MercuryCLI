@@ -4,8 +4,6 @@ const TAKEN: resultText.Pair = { today: "  {path}: destination no longer free �
 
 const READ: resultText.Pair = { today: "  {path}: changed since the plan — read the lines its edits touch again", text: "  {path}: changed since the plan. Read the lines to change again." }
 
-const REFRESH: resultText.Pair = { today: "  {path}: changed since the plan — re-read {file} (full file) to refresh the anchor", text: "  {path}: changed since the plan. Read all of {file} again for a new anchor." }
-
 const AGAIN: resultText.Pair = { today: "Re-read the drifted files, then re-plan with op:\"preview\" (plans are immutable).", text: "Read the changed files again. Use `op:\"preview\"` for a new plan. Plans cannot change." }
 
 const PREVIEW: resultText.Pair = { today: "Prepared plan {id} (digest {digest}) — {count} file(s) to change, {hunks} hunk(s).", text: "Created plan {id} (digest {digest}). Files to change: {count}. Hunks: {hunks}." }
@@ -42,7 +40,7 @@ const DENIED: resultText.Pair = { today: "Apply refused ({count} file(s) not wri
 
 const SYNC: resultText.Pair = { today: "Applied plan {id} — {count} file(s) written and verified by reread, but editor/language-server sync did not complete:\n{rows}\nThe files ARE written; the servers' view is unconfirmed. Verify with a real check.{noChange}{parse}", text: "Applied plan {id}: {count} file(s) written and verified by read-back. Editor and language server sync incomplete:\n{rows}\n\nFiles written. Server view not confirmed. Run a check.{noChange}{parse}" }
 
-const COMMITTED: resultText.Pair = { today: "Applied plan {id} — {count} file(s), {hunks} hunk(s), verified by reread:\n{paths}{notes}{noChange}{parse}", text: "Applied plan {id}: {count} file(s), {hunks} hunk(s). Verified by read-back:\n{paths}{notes}{noChange}{parse}" }
+const COMMITTED: resultText.Pair = { today: "Applied plan {id} — {count} file(s), {hunks} hunk(s), verified by reread:\n{paths}{noChange}{parse}", text: "Applied plan {id}: {count} file(s), {hunks} hunk(s). Verified by read-back:\n{paths}{noChange}{parse}" }
 
 const OLD: resultText.Pair = { today: "Plan {id} expired from the bounded plan ring ({max} retained).", text: "Plan {id} expired. The plan ring keeps {max} plans." }
 
@@ -70,7 +68,7 @@ const REJECTED: resultText.Pair = { today: "Plan {id} is '{state}'{note}. Re-rea
 
 const INDETERMINATE: resultText.Pair = { today: "Apply INDETERMINATE — {reason}.\nFinal state differs from both plan and original at: {paths}.\n", text: "Apply INDETERMINATE. {reason}.\nThe final state is different from the plan and the original at: {paths}.\n" }
 
-const LANDED: resultText.Pair = { today: "Landed as planned: {paths}.\n", text: "Applied per plan: {paths}.\n" }
+const RESTORED: resultText.Pair = { today: "Put back to the original: {paths}.\n", text: "Restored to the original: {paths}.\n" }
 
 const RECOVERY: resultText.Pair = { today: "Re-read the named files before relying on their content; the recovery bundle is retained.", text: "Read the specified files again before you use their content. Mercury kept the recovery bundle." }
 

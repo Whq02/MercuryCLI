@@ -1,0 +1,568 @@
+const SIGN_IN_NOTICE = "agy is opening Google's sign-in in your browser; the prompt goes on once you finish there."
+const NO_MODEL_ASKED = "Google's agy runs this session as its own agent, so no model is asked for it and nothing was sent."
+const LOOK_MS = 60000
+const STEP_DIFF_LINES = 400
+const STEP_KIND = regex.compile("^[a-z_]+$", "")
+const CHANGING_STEPS = ["edit", "delete", "move"]
+
+type Plan = { chat: string, cwd: string, model: string, effort: string, saved: string, blocks: json.Value[], lent: toolLending.LentTurn }
+
+type Link = { chat: string, cwd: string, client: agyClient.AgyClient, lending: toolLending.Lending, session: agyClient.AgySessionOpened | null }
+
+type Item = { kind: "session", id: string } | { kind: "notice", words: string } | { kind: "update", update: json.Value } | { kind: "done", end: agyClient.AgyTurnEnd } | { kind: "failed", words: string }
+
+type Running = { number: int, plan: Plan, session: string, lend: int, items: Item[] }
+
+type Piece = { kind: "text" | "thinking", words: string[] }
+
+type Live = { id: string, session: string, pieces: Piece[], steps: Map<string, json.Value>, kinds: Map<string, string> }
+
+type Stepped = { files: json.Value[], left: int }
+
+let link: Link | null = null
+let running: Running | null = null
+let made = 0
+
+door function begun(plan: Plan): int {
+  made += 1
+  running = { number: made, plan, session: "", lend: 0, items: [] }
+  return made
+}
+
+door function turnOn(): Running | null {
+  return running
+}
+
+door function over(number: int): bool {
+  return running?.number != number
+}
+
+door function ended() {
+  running = null
+}
+
+door function told(number: int, item: Item) {
+  const turn = running
+  if (turn == null || turn.number != number) {
+    return
+  }
+  running = { ...turn, session: item.kind == "session" ? item.id : turn.session, items: [...turn.items, item] }
+}
+
+door function heard(sessionId: string, update: json.Value) {
+  const turn = running
+  if (turn == null || turn.session == "" || turn.session != sessionId) {
+    return
+  }
+  running = { ...turn, items: [...turn.items, { kind: "update", update }] }
+}
+
+door function lentAs(number: int, lend: int): bool {
+  const turn = running
+  if (turn == null || turn.number != number) {
+    return false
+  }
+  running = { ...turn, lend }
+  return true
+}
+
+door function due(ticket: int): bool {
+  jobs.heeds(ticket)
+  return (running?.items.length ?? 0) > 0
+}
+
+door function taken(): Item[] {
+  const turn = running
+  if (turn == null) {
+    return []
+  }
+  running = { ...turn, items: [] }
+  return turn.items
+}
+
+door function linkHeld(): Link | null {
+  return link
+}
+
+door function linkKept(next: Link) {
+  link = next
+}
+
+door function sessionKept(server: int, session: agyClient.AgySessionOpened) {
+  const held = link
+  if (held == null || held.lending.id != server) {
+    return
+  }
+  link = { ...held, session }
+}
+
+door function linkTaken(server: int | null): Link | null {
+  const held = link
+  if (held == null || (server != null && held.lending.id != server)) {
+    return null
+  }
+  link = null
+  return held
+}
+
+function gone(lending: toolLending.Lending) uses network {
+  linkTaken(lending.id)
+  toolLending.close(lending)
+}
+
+function closed() uses files, shell, network, clock, random, screen {
+  const held = linkTaken(null)
+  if (held == null) {
+    return
+  }
+  toolLending.close(held.lending)
+  agyClient.close(held.client) catch (e: agyClient.AgyError) {
+    debugLog.logForDebugging(`[agy] ${e.message}`, "debug")
+  }
+}
+
+function linked(number: int, plan: Plan): Link uses files, shell, screen, network, clock, random, secrets fails agyClient.AgyError | agyFailures.AgyFailureError | toolLending.LendingFailed {
+  const held = linkHeld()
+  if (held != null && held.chat == plan.chat && held.cwd == plan.cwd) {
+    return held
+  }
+  closed()
+  const found = agyBinary.findAgy()
+  if (found == null) {
+    fail agyClient.AgyError { message: agyBinary.notInstalled() }
+  }
+  const lending = toolLending.open()
+  const client = agyClient.startAgy({ stopped: () => over(number), path: found.path, cwd: plan.cwd, mcpServers: [lending.entry], onUpdate: heard, onPermission: asked, onExit: (_code, _reason) => gone(lending) }) catch (e: agyClient.AgyError | agyFailures.AgyFailureError) {
+    toolLending.close(lending)
+    fail e
+  }
+  const next: Link = { chat: plan.chat, cwd: plan.cwd, client, lending, session: null }
+  linkKept(next)
+  return next
+}
+
+function reopened(client: agyClient.AgyClient, saved: string): agyClient.AgySessionOpened | null uses files, shell, screen, network, clock, random, secrets fails agyFailures.AgyFailureError {
+  if (saved == "" || (!client.canResume && !client.canLoad)) {
+    return null
+  }
+  try {
+    return client.canResume ? agyClient.resumeSession(client, saved) : agyClient.loadSession(client, saved)
+  } catch (e: agyFailures.AgyFailureError) {
+    if (e.failure.kind != "agy-error") {
+      fail e
+    }
+    return null
+  } catch (e: agyClient.AgyError) {
+    return null
+  }
+}
+
+function sessionOn(client: agyClient.AgyClient, saved: string): agyClient.AgySessionOpened uses files, shell, screen, network, clock, random, secrets fails agyClient.AgyError | agyFailures.AgyFailureError {
+  const opened = reopened(client, saved) ?? agyClient.newSession(client)
+  agyModel.writeAgyOffer({ version: client.agent.version, models: opened.config.models }) catch (e: durablePublish.DurablePublishError) {
+    debugLog.logForDebugging(`[agy] the models it offers were not kept: ${e.kind}`, "debug")
+  }
+  return opened
+}
+
+function signedInto(number: int, client: agyClient.AgyClient, saved: string): agyClient.AgySessionOpened uses files, shell, screen, network, clock, random, secrets fails agyClient.AgyError | agyFailures.AgyFailureError {
+  return sessionOn(client, saved) catch (e: agyFailures.AgyFailureError) {
+    if (e.failure.kind != "not-signed-in") {
+      fail e
+    }
+    told(number, { kind: "notice", words: SIGN_IN_NOTICE })
+    agyClient.authenticate(client, () => over(number))
+    return sessionOn(client, saved)
+  }
+}
+
+function levelOf(effort: string, levels: agyClient.AgyChoice[]): string | null {
+  const names = effort == "xhigh" ? ["xhigh", "extra"] : [effort]
+  return levels.find(level => names.includes(level.value.toLowerCase()))?.value
+}
+
+function configured(client: agyClient.AgyClient, opened: agyClient.AgySessionOpened, plan: Plan): agyClient.AgySessionOpened uses files, shell, screen, network, clock, random, secrets fails agyClient.AgyError | agyFailures.AgyFailureError {
+  let config = opened.config
+  const model = agyModel.agyModelValueOf(plan.model)
+  if (model != null && model != config.model) {
+    config = agyClient.setConfig(client, opened.sessionId, "model", model)
+  }
+  const level = levelOf(plan.effort, config.thoughtLevels)
+  if (level != null && level != config.thoughtLevel) {
+    config = agyClient.setConfig(client, opened.sessionId, "thought_level", level)
+  }
+  return { sessionId: opened.sessionId, config }
+}
+
+function prompted(number: int, plan: Plan) uses files, shell, screen, network, clock, random, secrets fails agyClient.AgyError | agyFailures.AgyFailureError | toolLending.LendingFailed {
+  const link = linked(number, plan)
+  const session = configured(link.client, link.session ?? signedInto(number, link.client, plan.saved), plan)
+  sessionKept(link.lending.id, session)
+  told(number, { kind: "session", id: session.sessionId })
+  const lend = toolLending.lend(link.lending, plan.lent)
+  if (!lentAs(number, lend)) {
+    toolLending.unlend(link.lending, lend)
+    return
+  }
+  const end = agyClient.prompt(link.client, session.sessionId, plan.blocks)
+  toolLending.unlend(link.lending, lend)
+  told(number, { kind: "done", end })
+}
+
+function driven(number: int, plan: Plan): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    prompted(number, plan)
+    return 0
+  } catch (e: agyClient.AgyError) {
+    failedWith(number, e.message)
+  } catch (e: agyFailures.AgyFailureError) {
+    failedWith(number, agyFailures.agyFailureLine(e.failure))
+  } catch (e: toolLending.LendingFailed) {
+    failedWith(number, e.message)
+  }
+  return 1
+}
+
+function failedWith(number: int, words: string) uses files, shell, network, clock, random, screen {
+  if (!over(number)) {
+    closed()
+  }
+  told(number, { kind: "failed", words })
+}
+
+door function driving(number: int, plan: Plan) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn driven(number, plan))
+}
+
+function runsInAgy(_given: json.Value, _use: tool.Use): dialog.Part fails tools.Refused {
+  fail tools.Refused { why: NO_MODEL_ASKED }
+}
+
+function step(title: string): tool.Tool {
+  return { name: agyModel.AGY_MODEL, description: title, schema: "{\"type\":\"object\"}", call: runsInAgy, checkPermissions: tool.allows }
+}
+
+function askInput(ask: agyPermission.AgyPermissionAsk): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("title", ask.title)
+  if (ask.targets.length > 0) {
+    fields.set("targets", { kind: "list", list: ask.targets.map(jsonvalue.text) })
+  }
+  if (ask.detail != null) {
+    fields.set("detail", ask.detail)
+  }
+  return fields
+}
+
+function allowed(ask: agyPermission.AgyPermissionAsk, plan: Plan): bool uses files, shell, screen, network, clock, random, secrets {
+  const context = permissionDoor.toolPermissionContext()
+  if (context.mode == "sovereign" || rules.toolAlwaysAllowedRule(context, agyModel.AGY_MODEL, null) != null) {
+    return true
+  }
+  const use: tool.Use = { id: ask.toolCallId, seat: "", allowed: plan.lent.allowed, target: plan.lent.target, model: plan.model, offered: [], history: [] }
+  const decided = toolExecution.canUseToolDecided(step(ask.title), askInput(ask), use, { behavior: "ask", message: ask.title }) catch {
+    return false
+  }
+  return decided.behavior == "allow"
+}
+
+function asked(req: json.Value, stopped: () => bool): json.Value uses files, shell, screen, network, clock, random, secrets {
+  const turn = turnOn()
+  if (turn == null) {
+    return agyPermission.agyAskCancelled()
+  }
+  const verdict = agyPermission.agyPermissionVerdict(req, turn.plan.cwd, permissionDoor.toolPermissionContext)
+  const answer = verdict.answer
+  if (answer != null) {
+    return answer
+  }
+  const ask = verdict.ask
+  if (ask == null) {
+    return agyPermission.agyAskCancelled()
+  }
+  const kinds = allowed(ask, turn.plan) ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"]
+  const chosen = ask.options.find(option => option.kind == kinds[0]) ?? ask.options.find(option => option.kind == kinds[1])
+  return stopped() || chosen == null ? agyPermission.agyAskCancelled() : agyPermission.agyChoose(ask, chosen.optionId)
+}
+
+function savedSession(history: dialog.Turn[]): string {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const turn = history[i]
+    const saved = turn.requestId
+    if (saved == null || turn.apiError == true || !agyModel.isAgyModel(turn.model ?? "")) {
+      continue
+    }
+    return saved
+  }
+  return ""
+}
+
+function promptOf(history: dialog.Turn[]): json.Value[] uses files, shell {
+  let since: dialog.Turn[] = []
+  for (let i = history.length - 1; i >= 0 && history[i].role != "assistant"; i -= 1) {
+    since.unshift(history[i])
+  }
+  const said = since.filter(operatorTurns.isOperatorTurn)
+  let blocks: json.Value[] = []
+  for (const turn of imageStore.readStoredImageRefsForRequest(said.length == 0 ? since : said)) {
+    for (const part of turn.parts) {
+      let block: Map<string, json.Value> = new Map()
+      if (part.kind == "text" && (said.length == 0 || (part.meta != true && part.attachment == null)) && operatorTurns.isSaid(part.text)) {
+        block.set("type", "text")
+        block.set("text", part.text)
+      } else if (part.kind == "image" && part.data != "") {
+        block.set("type", "image")
+        block.set("data", part.data)
+        block.set("mimeType", part.media)
+      } else {
+        continue
+      }
+      blocks.push(block)
+    }
+  }
+  return blocks
+}
+
+function stepName(kind: string): string {
+  return `${agyModel.AGY_MODEL}_${regex.test(STEP_KIND, kind) ? kind : "other"}`
+}
+
+function stepInput(update: json.Value): string {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("title", wirecore.at(update, "title"))
+  const raw = wirecore.at(update, "rawInput")
+  if (raw != null && raw.kind == "map") {
+    for (const [name, value] of raw.map) {
+      fields.set(name, value)
+    }
+  }
+  return json.stringify(fields)
+}
+
+function stepText(content: json.Value): string uses files, shell {
+  let said: string[] = []
+  for (const item of content != null && content.kind == "list" ? content.list : []) {
+    const kind = wirecore.text(item, "type")
+    if (kind == "diff") {
+      said.push(astRewriteParts.unifiedDiff(filesPath.toRelativePath(wirecore.text(item, "path"), filesCwd.getCwd("")), wirecore.text(item, "oldText"), wirecore.text(item, "newText"), STEP_DIFF_LINES).text)
+    } else if (kind == "content" && wirecore.text(wirecore.at(item, "content"), "type") == "text") {
+      said.push(wirecore.text(wirecore.at(item, "content"), "text"))
+    }
+  }
+  return said.join("\n")
+}
+
+function kept(mut request: dialog.Request, mut session: chat.Session, turn: dialog.Turn) uses files, shell, screen, clock, random {
+  request.history.push(turn)
+  makeRequest.flush(request, session, request.history.length)
+  crew.spoken(session.crew, request.history)
+}
+
+function streamed(mut live: Live, kind: "text" | "thinking", words: string) uses files, shell, screen, clock, random {
+  if (words == "") {
+    return
+  }
+  if (live.id == "") {
+    live.id = `${agyModel.AGY_MODEL}-${uuid.randomUUID()}`
+    readStream.shown({ kind: "message-id", index: 0, id: live.id, name: "", text: "", usage: null, fault: null })
+  }
+  if (live.pieces.length == 0 || live.pieces[live.pieces.length - 1].kind != kind) {
+    live.pieces.push({ kind, words: [] })
+  }
+  const last = live.pieces.length - 1
+  live.pieces[last].words.push(words)
+  readStream.shown({ kind, index: last, id: "", name: "", text: words, usage: null, fault: null })
+}
+
+function thoughtOrText(kind: "text" | "thinking", words: string): dialog.Part {
+  return kind == "text" ? dialog.text(words) : { kind: "thinking", id: "", binding: agyModel.AGY_MODEL, text: words }
+}
+
+function settled(mut live: Live, calls: dialog.Part[], mut request: dialog.Request, mut session: chat.Session, mut turn: end.Turn) uses files, shell, screen, clock, random {
+  const parts = live.pieces.map(piece => thoughtOrText(piece.kind, piece.words.join(""))).concat(calls)
+  const id = live.id == "" ? `${agyModel.AGY_MODEL}-${uuid.randomUUID()}` : live.id
+  live.id = ""
+  live.pieces = []
+  if (parts.length == 0) {
+    return
+  }
+  const stop = calls.length == 0 ? "end_turn" : "tool_use"
+  const usage = wirecore.unknown()
+  const { thoughtAt, saidAt } = runnerRows.begunAt("")
+  kept(request, session, { role: "assistant", parts, at: clock.now(), thoughtAt, saidAt, id, model: request.model, stop, requestId: live.session })
+  if (turn.watched) end.replied(turn, parts, stop, usage)
+  runnerRows.replied("", id, request.model, parts, usage, stop, clock.now())
+}
+
+function stepped(kind: string, content: json.Value | null): Stepped uses files, shell, clock, random {
+  let rows: json.Value[] = []
+  let diffs = 0
+  for (const item of content != null && content.kind == "list" ? content.list : []) {
+    const old = wirecore.at(item, "oldText")
+    const was = old != null && old.kind == "string" ? old.string : null
+    const now = wirecore.text(item, "newText")
+    if (wirecore.text(item, "type") != "diff" || was == now) {
+      continue
+    }
+    diffs += 1
+    const path = filesPath.expandPath(wirecore.text(item, "path"), filesCwd.getCwd(""))
+    const modified = fileHistory.modifiedAt(path)
+    const holds = files.read(path) catch {
+      continue
+    }
+    if (holds != now) {
+      continue
+    }
+    const leaving = fileHistory.before([{ path, was, now }])
+    fileHistory.left(leaving[0], modified)
+    const lines = diff.hunksBetween(path, was ?? "", now, 0).flatMap(hunk => hunk.lines)
+    let row: Map<string, json.Value> = new Map()
+    row.set("file", { kind: "string", string: path })
+    row.set("added", { kind: "int", int: lines.filter(line => line.startsWith("+")).length })
+    row.set("removed", { kind: "int", int: lines.filter(line => line.startsWith("-")).length })
+    rows.push({ kind: "map", map: row })
+  }
+  return { files: rows, left: diffs > 0 ? diffs - rows.length : CHANGING_STEPS.includes(kind) ? 1 : 0 }
+}
+
+function stepFacts(kind: string, content: json.Value | null): json.Value | null uses files, shell, clock, random {
+  const made = stepped(kind, content)
+  if (made.files.length == 0 && made.left == 0) {
+    return null
+  }
+  let step: Map<string, json.Value> = new Map()
+  step.set("files", { kind: "list", list: made.files })
+  step.set("left", { kind: "int", int: made.left })
+  let facts: Map<string, json.Value> = new Map()
+  facts.set("agyStep", { kind: "map", map: step })
+  return { kind: "map", map: facts }
+}
+
+function stepSettled(mut live: Live, id: string, failed: bool, mut request: dialog.Request, mut session: chat.Session, mut turn: end.Turn) uses files, shell, screen, clock, random {
+  if (!live.steps.has(id)) {
+    return
+  }
+  const content = live.steps.get(id) ?? null
+  const facts = failed ? null : stepFacts(live.kinds.get(id) ?? "", content)
+  const said = dialog.result(id, stepText(content), failed)
+  const result = facts == null ? said : { ...said, toolUseResult: facts }
+  live.steps.delete(id)
+  live.kinds.delete(id)
+  kept(request, session, { role: "user", parts: [result], at: clock.now() })
+  if (turn.watched) end.returned(turn, [result])
+  runnerRows.finished("", result, clock.now())
+}
+
+function followed(mut live: Live, update: json.Value, mut request: dialog.Request, mut session: chat.Session, mut turn: end.Turn) uses files, shell, screen, clock, random {
+  const kind = wirecore.text(update, "sessionUpdate")
+  const content = wirecore.at(update, "content")
+  if (kind == "agent_message_chunk" || kind == "agent_thought_chunk") {
+    if (wirecore.text(content, "type") == "text") {
+      streamed(live, kind == "agent_message_chunk" ? "text" : "thinking", wirecore.text(content, "text"))
+    }
+    return
+  }
+  const id = wirecore.text(update, "toolCallId")
+  if (id == "" || (kind != "tool_call" && (kind != "tool_call_update" || !live.steps.has(id)))) {
+    return
+  }
+  if (kind == "tool_call") {
+    settled(live, [dialog.call(id, stepName(wirecore.text(update, "kind")), stepInput(update))], request, session, turn)
+    runnerRows.running("", id, clock.now(), false)
+  }
+  if (kind == "tool_call") {
+    live.kinds.set(id, wirecore.text(update, "kind"))
+  }
+  if (kind == "tool_call" || content != null) {
+    live.steps.set(id, content)
+  }
+  const status = wirecore.text(update, "status")
+  if (status == "completed" || status == "failed") {
+    stepSettled(live, id, status == "failed", request, session, turn)
+  }
+}
+
+function broken(words: string, mut request: dialog.Request, mut session: chat.Session, mut turn: end.Turn): int uses files, shell, screen, clock, random {
+  turn.error = project.outcomeError(words, "model")
+  turnSettle.reportFailure(session.crew, words, turn.error)
+  kept(request, session, { role: "assistant", parts: [dialog.text(words)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: "unknown" })
+  return 1
+}
+
+function cancelled() uses files, shell, screen, network, clock, random, secrets {
+  const link = linkHeld()
+  const turn = turnOn()
+  if (link == null || turn == null) {
+    return
+  }
+  const session = link.session
+  if (session == null || turn.lend == 0) {
+    closed()
+    return
+  }
+  toolLending.unlend(link.lending, turn.lend)
+  agyClient.cancel(link.client, session.sessionId) catch (e: agyClient.AgyError) {
+    closed()
+  }
+}
+
+function answered(target: route.Target, mut request: dialog.Request, mut session: chat.Session, may: bool, mut turn: end.Turn): int uses files, shell, screen, network, clock, random, secrets {
+  const lent: toolLending.LentTurn = { offered: request.tools.filter(offered => toolLending.LENT_TOOLS.includes(offered.name)), allowed: may, target, model: request.model, seat: "", history: request.history, stopped: () => crew.halted("") }
+  const plan: Plan = { chat: processState.getSessionId(), cwd: filesCwd.getCwd(""), model: request.model, effort: request.effort, saved: savedSession(request.history), blocks: promptOf(request.history), lent }
+  const number = begun(plan)
+  driving(number, plan)
+  let live: Live = { id: "", session: "", pieces: [], steps: new Map(), kinds: new Map() }
+  let cutAt: clock.Awake | null = null
+  while (true) {
+    const ticket = readStream.readTicket()
+    const halted = crew.halted("", ticket)
+    if (halted && cutAt == null) {
+      cutAt = clock.awake()
+      cancelled()
+      continue
+    }
+    if (!due(ticket)) {
+      const left = cutAt == null ? LOOK_MS : agyClient.AGY_CANCEL_GRACE_MS - (clock.awake() - cutAt)
+      if (left > 0 && (cutAt == null || linkHeld() != null)) {
+        pace.within(ticket, left, "agy's next step, the end of its turn, or esc")
+        continue
+      }
+      ended()
+      closed()
+      return interrupted(live, request, session, turn)
+    }
+    for (const item of taken()) {
+      switch (item.kind) {
+        case "session":
+          live.session = item.id
+        case "notice":
+          noToolReply.noted(request, session, "warning", item.words)
+        case "update":
+          followed(live, item.update, request, session, turn)
+        case "failed":
+          ended()
+          if (halted) return interrupted(live, request, session, turn)
+          for (const id of live.steps.keys()) stepSettled(live, id, true, request, session, turn)
+          settled(live, [], request, session, turn)
+          return broken(item.words, request, session, turn)
+        case "done":
+          ended()
+          if (halted || item.end.stopReason == "cancelled") return interrupted(live, request, session, turn)
+          for (const id of live.steps.keys()) stepSettled(live, id, true, request, session, turn)
+          const failure = item.end.failure
+          if (failure != null) {
+            runnerRows.continuing([], clock.now())
+            return broken(agyFailures.agyFailureLine(failure), request, session, turn)
+          }
+          settled(live, [], request, session, turn)
+          return 0
+      }
+    }
+  }
+}
+
+function interrupted(mut live: Live, mut request: dialog.Request, mut session: chat.Session, mut turn: end.Turn): int uses files, shell, screen, clock, random {
+  for (const id of live.steps.keys()) stepSettled(live, id, true, request, session, turn)
+  settled(live, [], request, session, turn)
+  return agentLoop.cut(request, session)
+}

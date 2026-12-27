@@ -9,9 +9,7 @@ function buildOrcarouterExtras(args: compatWire.LaneExtrasArgs): Map<string, jso
   if (output != null) {
     extras.set("max_completion_tokens", output)
   }
-  if (args.conversationKey != "") {
-    extras.set("prompt_cache_key", cacheDomain.mintConversationCacheKey(args.conversationKey))
-  }
+  extras.set("prompt_cache_key", args.headKey)
   return extras
 }
 

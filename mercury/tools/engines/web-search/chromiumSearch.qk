@@ -1,5 +1,7 @@
 const SEARCH_RATE: searchPacing.SearchRatePolicy = { intervalMs: 3000, why: "Space searches apart and move on during a cooldown." }
 const OWNER_PREFIX = "web-search:"
+const EXPECTED = "expected"
+const TAB = "search"
 const GOOGLE_READY = "#search a[href] h3, #rso a[href] h3, #captcha-form, #topstuff .card-section, form[action*=sorry]"
 const DUCKDUCKGO_READY = "article[data-testid=result] a[data-testid=result-title-a][href], .anomaly-modal__modal, #challenge-form"
 const BRAVE_READY = "div.snippet[data-type=web] a[href], #captcha, form[action*=captcha]"
@@ -60,7 +62,7 @@ const RESULTS = `function results(engine, query, ready) {
     }
     hits.push({title: h.innerText || h.textContent, url: url.href, snippet});
   }
-  return {hits};
+  return google && headings.length > 0 && hits.length === 0 ? {refused:true} : {hits};
 }`
 
 function ownerFor(owner: string): string {
@@ -84,7 +86,7 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
   const google = engine == "google"
   const base = google ? "https://www.google.com/search" : engine == "brave" ? "https://search.brave.com/search" : "https://duckduckgo.com/"
   const query = searchContract.operatorSearchQuery(request)
-  const url = `${base}?q=${searchContract.encodeComponent(query)}${google ? "&hl=en" : engine == "brave" ? "&source=web" : "&ia=web"}`
+  const url = `${base}?q=${percent.component(query)}${google ? "&hl=en" : engine == "brave" ? "&source=web" : "&ia=web"}`
   const until = clock.awake() + duckduckgo.REQUEST_TIMEOUT_MS
   const response = sessionNavigation.firstNavigation(w, tab, url, "domcontentloaded", duckduckgo.REQUEST_TIMEOUT_MS)
   if (response != null && response.status >= 400) {
@@ -101,7 +103,7 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
     return refused(engine)
   }
   const selector = google ? GOOGLE_READY : engine == "brave" ? BRAVE_READY : DUCKDUCKGO_READY
-  const args = [cdpPage.value(cdp.quote(engine)), cdpPage.value(cdp.quote(query)), cdpPage.value(cdp.quote(selector))]
+  const args = [cdpPage.value(wirecore.quote(engine)), cdpPage.value(wirecore.quote(query)), cdpPage.value(wirecore.quote(selector))]
   let data: json.Value = null
   while (clock.awake() < until) {
     const live = page.where(w, tab)
@@ -110,24 +112,24 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
     }
     const frame = cdpPage.mainFrame(w, live.h, live.p)
     const got = cdpPage.evaluate(w, live.h, live.target, frame, "utility", RESULTS, args, true, until)
-    data = cdp.field(got, "value")
-    if (!cdp.flag(data, "waiting")) {
+    data = wirecore.at(got, "value")
+    if (!wirecore.isTrue(data, "waiting")) {
       break
     }
     cdp.pump(w, live.h, math.min(until, clock.awake() + 16))
   }
-  if (cdp.flag(data, "refused")) {
+  if (wirecore.isTrue(data, "refused")) {
     return refused(engine)
   }
   let hits: searchContract.SearchHit[] = []
   for (const row of cdp.list(data, "hits")) {
-    const link = cdp.text(row, "url")
+    const link = wirecore.text(row, "url")
     const parsed = fetchContent.parseValidUrl(link)
     if (parsed == null || privateHost.isPrivateReaderHost(parsed.hostname)) {
       continue
     }
-    const snippet = extractHtml.extractBody(cdp.text(row, "snippet"), true)
-    hits.push({ title: jsSpace.collapse(cdp.text(row, "title")), url: link, snippet: htmlText.htmlToText(snippet.html), source_type: engine })
+    const snippet = extractHtml.extractBody(wirecore.text(row, "snippet"), true)
+    hits.push({ title: jsSpace.collapse(wirecore.text(row, "title")), url: link, snippet: htmlText.htmlToText(snippet.html), source_type: engine })
   }
   if (hits.length == 0) {
     return searchContract.searchFailure("parse-failed", engine, webSearchResultWords.NO_RESULTS)
@@ -137,13 +139,30 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
   return searchContract.searchSuccess(engine, "chromium", searchContract.normaliseHits(filtered, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
 }
 
+function expect(seat: string) uses files, network, shell, clock, random, secrets {
+  browserActor.tell(ownerFor(resolveOwner.processOwnerForLane(seat)), tool.ownerOf(seat), EXPECTED)
+}
+
+function opened(mut w: sessionShapes.World): sessionShapes.Ensured uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  return sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: TAB, births: true, downloads: null, comesBack: false })
+}
+
+function ready(mut w: sessionShapes.World) uses files, network, shell, clock, random, secrets {
+  if (!available()) {
+    return
+  }
+  opened(w) catch (e: cdp.Protocol | cdp.Halted) {
+    return
+  }
+}
+
 function attempt(mut w: sessionShapes.World, engine: Engine, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets {
   const left = searchPacing.searchTurn(paceKey(engine), SEARCH_RATE)
   if (left > 0) {
     return searchContract.searchFailure("rate-limited", engine, resultText.format(webSearchResultWords.COOLING, [["time", searchPacing.secondsLeftLabel(left)]]))
   }
   try {
-    const session = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: engine, births: true, downloads: null })
+    const session = opened(w)
     if (session.tab < 0) {
       return searchContract.searchFailure("no-backend", engine, webResultText.raw(session.state))
     }
@@ -180,7 +199,7 @@ function serve(mut w: sessionShapes.World, body: string): string uses files, net
 
 function search(request: searchContract.SearchRequest, use: tool.Use): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets {
   const owner = resolveOwner.processOwnerForLane(use.seat)
-  const reply = browserActor.ask(ownerFor(owner), BrowserTool.lane(use.seat), json.stringify(request), use.seat) catch (e: rpcMail.Fell) {
+  const reply = browserActor.ask(ownerFor(owner), tool.ownerOf(use.seat), json.stringify(request), use.seat) catch (e: rpcMail.Fell) {
     const reason = `${e.what} at ${e.at}`
     return searchContract.searchFailure("network", "google", webResultText.raw(reason))
   }

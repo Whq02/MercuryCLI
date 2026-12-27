@@ -6,12 +6,18 @@ let notes: BootNote[] = []
 
 door function addBootNote(kind: "info" | "warn", text: string) {
   if (notes.length < MAX_NOTES) {
-    notes.push({ kind, text: text.slice(0, 200) })
+    notes.push({ kind, text: utf8.slice(text, 0, 200) })
   }
 }
 
 door function bootNotes(): BootNote[] {
   return notes
+}
+
+door function warnings(): string[] {
+  const told = notes.filter(note => note.kind == "warn").map(note => note.text)
+  notes = notes.filter(note => note.kind != "warn")
+  return told
 }
 
 function collectLauncherNotes() uses files, shell {

@@ -1,1 +1,5 @@
-const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput: boardImplementation.validated, name: "CrewBoard", description: crewBoardWords.DESCRIPTION.today, modelDescription: prompts.CREW_BOARD_PROMPT, schema: prompts.CREW_BOARD_SCHEMA, payloadRecords: true, call: boardImplementation.toolCall, deferred: true, loadInFullOnCloud: true, searchHint: deferredWords.CREW_BOARD, searchKeywords: ["swarm", "agents", "seats", "team", "launch", "wave", "board", "posts", "messages"] }
+function manual(): string {
+  return prompts.BOARD_RULES
+}
+
+const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput: boardImplementation.validated, name: "CrewBoard", description: crewBoardWords.DESCRIPTION.today, modelDescription: prompts.CREW_BOARD_PROMPT, manual, schema: prompts.CREW_BOARD_SCHEMA, payloadRecords: true, call: boardImplementation.toolCall, deferred: true, searchHint: deferredWords.CREW_BOARD, searchKeywords: ["swarm", "agents", "seats", "team", "launch", "wave", "board", "posts", "messages"] }

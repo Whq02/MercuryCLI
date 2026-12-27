@@ -1,10 +1,11 @@
-type Card = { cursor: int, open: string, offset: int }
+type Card = { cursor: int, open: string }
 
-function cardLines(view: healthCommand.Panel, card: Card, columns: int, rows: int): string[] {
+function cardLines(view: healthCommand.Panel, card: Card, columns: int, rows: int): string[] uses shell {
   const t = useMercuryTokens.tokens()
   const width = max(40, min(columns, modelPickerGroups.MODEL_PICKER_PANEL_CAP))
   const inner = width - 4
   const checks = view.checks
+  const fix = healthCommand.mendRows(inner)
   const all = healthCommand.lines(view.sections, card.cursor, card.open, inner, t)
   let first = 0
   let last = 0
@@ -16,17 +17,17 @@ function cardLines(view: healthCommand.Panel, card: Card, columns: int, rows: in
       last = i
     }
   }
-  const budget = max(1, rows - 8)
+  const budget = max(1, rows - 8 - fix.length)
   const from = max(0, min(max(0, first - 2), all.length - budget))
   const shown = all.slice(from, from + budget).map(line => line.text)
-  let content = healthCommand.heading(view, false, false, t)
+  let content = healthCommand.heading(view, false, false, t).concat(fix)
   for (let i = 0; i < shown.length; i += 1) {
     const more = i == shown.length - 1 && from + budget < all.length
     const row = shown[i]
     content.push(more ? `${row}${" ".repeat(max(0, inner - 1 - wrap.width(row)))}${color.paint("\u{2193}", t.textMuted)}` : row)
   }
   content.push("")
-  content.push(color.paint(healthCommand.footer(checks.length, card.cursor, inner), t.textMuted))
+  content.push(color.paint(healthCommand.footer(checks.length, card.cursor, inner, checks.length > 0 && healthCommand.fixable(checks[max(0, min(card.cursor, checks.length - 1))])), t.textMuted))
   let framed = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, t.borderSubtle)]
   for (const line of content) {
     const fitted = wrap.width(line) > inner ? wrap.clip(line, inner, "\u{2026}") : line
@@ -52,7 +53,7 @@ function moved(card: Card, total: int, key: keys.Key, page: int): Card {
 
 function showCard(depth: string): int uses files, clock, shell, screen, random, secrets, network {
   healthCommand.began(depth)
-  let card: Card = { cursor: 0, open: "", offset: 0 }
+  let card: Card = { cursor: 0, open: "" }
   let reader = keys.start(1048576)
   let previous = compositor.start()
   const depth = colorize.paintDepth(colorize.depth())
@@ -81,7 +82,21 @@ function showCard(depth: string): int uses files, clock, shell, screen, random, 
     }
     const checks = view.checks
     for (const key of found) {
-      if (key.name == "escape" || (key.name == "text" && ((key.ctrl && key.text == "c") || key.text == "q"))) {
+      if (key.name == "text" && key.ctrl && key.text == "c") {
+        return 0
+      }
+      const mendKey = healthCommand.mendPress(key, checks.length > 0 ? checks[max(0, min(card.cursor, checks.length - 1))] : null)
+      if (mendKey == "apply") {
+        diagnosticReadOnly.endReadOnlyDiagnostic()
+        healthCommand.mendBegan()
+      } else if (mendKey == "rerun") {
+        healthCommand.began(view.depth)
+        card = { cursor: 0, open: "" }
+      }
+      if (mendKey != "none") {
+        continue
+      }
+      if (key.name == "escape" || (key.name == "text" && key.text == "q")) {
         return 0
       }
       if ((key.name == "enter" || key.name == "right" || key.name == "left") && checks.length > 0) {
@@ -89,7 +104,7 @@ function showCard(depth: string): int uses files, clock, shell, screen, random, 
         card = { ...card, open: card.open == id ? "" : id }
       } else if (key.name == "text" && (key.text == "r" || key.text == "d")) {
         healthCommand.began(key.text == "d" ? "deep" : "fast")
-        card = { cursor: 0, open: "", offset: 0 }
+        card = { cursor: 0, open: "" }
       } else {
         card = moved(card, checks.length, key, max(4, screen.rows() - 12))
       }
@@ -227,7 +242,7 @@ function mintRound(warned: bool, mut drawn: Drawn, mut reader: keys.Reader): Min
       } else if (key.name == "text" || key.name == "paste") {
         m = { ...m, typed: m.typed + key.text.trim() }
       } else if (key.name == "backspace") {
-        m = { ...m, typed: m.typed.slice(0, max(0, m.typed.length - 1)) }
+        m = { ...m, typed: m.typed.slice(0, grapheme.previous(m.typed, m.typed.length)) }
       } else if (key.name == "enter" && m.typed != "") {
         caught = authCodeListener.parseManualAuthCode(m.typed)
         if (caught == null || (caught.state != "" && caught.state != state)) {
@@ -257,9 +272,6 @@ function mintRound(warned: bool, mut drawn: Drawn, mut reader: keys.Reader): Min
       caught = { fd, code: answer.code, state, manual: false }
     }
     const got = caught
-    if (got == null) {
-      continue
-    }
     const done = mintExchange(got.code, got.state, verifier, listener.port, got.manual) catch (e: oauthClient.ExchangeFailed) {
       signInResultSlot.complete(slot, listener.fd, got.fd, signInResultSlot.failureOf(e.why, false))
       return { ...m, phase: "error", error: anthropicLoginModel.exchangeFailureMessage(e.why) }

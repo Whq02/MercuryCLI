@@ -98,7 +98,7 @@ function idsWords(ids: string[]): string {
 }
 
 function pruneTranscriptFor4xxResume(messages: dialog.Turn[], fault: dialog.Fault, conversation4xxKey: string, now: int): Trimmed | null uses shell {
-  const micro = pruneToolResults.projectTimeBasedPrune(messages, true, { pressure: true, supersededOnly: false, minimumTokensSaved: null }, timeBasedPruneConfig.getTimeBasedPruneConfig(), now)
+  const micro = pruneToolResults.projectTimeBasedPrune(messages, { pressure: true, supersededOnly: false, minimumTokensSaved: null }, timeBasedPruneConfig.getTimeBasedPruneConfig(), now)
   const base = micro == null ? messages : micro.messages
   let clearedIds: string[] = micro == null ? [] : [...micro.clearedIds]
   let tokensSaved = micro == null ? 0 : micro.tokensSaved
@@ -125,7 +125,7 @@ function pruneTranscriptFor4xxResume(messages: dialog.Turn[], fault: dialog.Faul
       if (part.kind != "result" || clearedIds.includes(part.id) || pruneDigest.isClearedOrDigested(part.text) || part.text.trim() == "") {
         continue
       }
-      candidates.push({ id: part.id, chars: pruneDigest.units(part.text), tokens: roughTokenEstimation.estimatePartTokens(part), named: faultText.includes(part.id) })
+      candidates.push({ id: part.id, chars: utf8.count(part.text), tokens: roughTokenEstimation.estimatePartTokens(part), named: faultText.includes(part.id) })
     }
   }
   let targetIds: string[] = candidates.filter(c => c.named).map(c => c.id)
@@ -144,7 +144,7 @@ function pruneTranscriptFor4xxResume(messages: dialog.Turn[], fault: dialog.Faul
         touched = true
         const digest = pruneDigest.digestOf(part.text)
         tokensSaved += max(1, roughTokenEstimation.estimatePartTokens(part) - roughTokenEstimation.estimateContentTokens(digest))
-        charsSaved += max(0, pruneDigest.units(part.text) - pruneDigest.units(digest))
+        charsSaved += max(0, utf8.count(part.text) - utf8.count(digest))
         clearedIds.push(part.id)
         stored.set(part.id, digest)
         parts.push(dialog.result(part.id, digest, part.failed))
@@ -162,7 +162,7 @@ function pruneTranscriptFor4xxResume(messages: dialog.Turn[], fault: dialog.Faul
     return null
   }
   const history = firstEdited == -1 ? rebuilt : thinkingBinding.stripThinkingFromIndex(rebuilt, firstEdited)
-  const whatTrimmed = `compacted ${clearedIds.length} tool result(s) (${idsWords(clearedIds)}; ~${prompts.grouped(max(1, tokensSaved))} tokens${charsSaved > 0 ? `, ${prompts.grouped(charsSaved)} chars` : ""})`
+  const whatTrimmed = `compacted ${clearedIds.length} tool result(s) (${idsWords(clearedIds)}; ~${numerals.grouped(max(1, tokensSaved))} tokens${charsSaved > 0 ? `, ${numerals.grouped(charsSaved)} chars` : ""})`
   return { history, note: `[openai] resumed turn hit ${fault.code ?? `http-${fault.status ?? 0}`} on the replayed transcript \u{2014} ${whatTrimmed} and retrying once.` }
 }
 

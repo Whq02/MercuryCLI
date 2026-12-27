@@ -1,4 +1,6 @@
-type ActiveCheckpoint = { id: string, goal: string, boundaryIndex: int, messageCountAtCreation: int }
+const OUTSIDE_NEWS = ["queued_command", "edited_text_file", "changed_files"]
+
+type ActiveCheckpoint = { id: string, goal: string, boundaryIndex: int }
 
 function textOf(turn: dialog.Turn): string {
   let texts: string[] = []
@@ -21,17 +23,21 @@ function attributeOf(textIn: string, name: string): string {
   return end < 0 ? "" : textIn.slice(start, end)
 }
 
+function rewindRecordIn(turn: dialog.Turn): string {
+  for (const part of turn.role == "user" ? turn.parts : []) {
+    if (part.kind == "text" && part.meta == true && part.text.startsWith(`<${prompts.REWIND_RECORD_TAG}`)) {
+      return part.text
+    }
+  }
+  return ""
+}
+
 function rewindRecordIndexes(history: dialog.Turn[], name: string): Map<string, int> {
   let out: Map<string, int> = new Map()
   for (let i = 0; i < history.length; i += 1) {
-    if (history[i].role == "user") {
-      const textIn = textOf(history[i])
-      if (textIn.startsWith(`<${prompts.REWIND_RECORD_TAG}`)) {
-        const value = attributeOf(textIn, name)
-        if (value != "") {
-          out.set(value, i)
-        }
-      }
+    const value = attributeOf(rewindRecordIn(history[i]), name)
+    if (value != "") {
+      out.set(value, i)
     }
   }
   return out
@@ -67,7 +73,7 @@ function findActiveCheckpoint(history: dialog.Turn[]): ActiveCheckpoint | null {
                 if (result.failed) {
                   break
                 }
-                return { id: part.id, goal: goalOf(part.text), boundaryIndex: j, messageCountAtCreation: j + 1 }
+                return { id: part.id, goal: goalOf(part.text), boundaryIndex: j }
               }
             }
           }
@@ -78,7 +84,16 @@ function findActiveCheckpoint(history: dialog.Turn[]): ActiveCheckpoint | null {
   return null
 }
 
-function operatorRewindExclusions(history: dialog.Turn[], mut excluded: int[]) {
+function cameFromOutside(part: dialog.Part): bool {
+  return part.kind == "image" || part.kind == "document" || part.kind == "text" && (part.attachment == null ? part.meta != true : OUTSIDE_NEWS.includes(part.attachment))
+}
+
+function whatOthersSaid(turn: dialog.Turn): dialog.Part[] {
+  const said = turn.role == "user" ? turn.parts.filter(cameFromOutside) : []
+  return said.length > 0 && !turn.parts.some(part => part.kind == "result") ? turn.parts : said
+}
+
+function operatorRewindExclusions(history: dialog.Turn[], mut excluded: Set<int>) {
   for (const [turnId, recordIndex] of rewindRecordIndexes(history, "turn")) {
     let turnIndex = recordIndex
     for (let i = 0; i < recordIndex; i += 1) {
@@ -88,12 +103,12 @@ function operatorRewindExclusions(history: dialog.Turn[], mut excluded: int[]) {
       }
     }
     for (let i = turnIndex; i <= recordIndex; i += 1) {
-      excluded.push(i)
+      excluded.add(i)
     }
   }
 }
 
-function agentRewindExclusions(history: dialog.Turn[], mut excluded: int[]) {
+function agentRewindExclusions(history: dialog.Turn[], mut explored: Set<int>) {
   const records = rewindRecordIndexes(history, "checkpoint")
   if (records.size == 0) {
     return
@@ -118,40 +133,42 @@ function agentRewindExclusions(history: dialog.Turn[], mut excluded: int[]) {
     const boundary = boundaries.get(checkpointId)
     if (boundary != null && boundary < recordIndex) {
       for (let i = boundary + 1; i < recordIndex; i += 1) {
-        excluded.push(i)
+        explored.add(i)
       }
-    } else if (textOf(history[recordIndex]).includes("fallback=\"root\"")) {
+    } else if (rewindRecordIn(history[recordIndex]).includes("fallback=\"root\"")) {
       for (let i = 0; i < recordIndex; i += 1) {
-        excluded.push(i)
+        explored.add(i)
       }
     }
   }
 }
 
-function keep(history: dialog.Turn[], excluded: int[]): dialog.Turn[] {
-  if (excluded.length == 0) {
+function keep(history: dialog.Turn[], excluded: Set<int>, explored: Set<int>): dialog.Turn[] {
+  if (excluded.size + explored.size == 0) {
     return history
   }
   let out: dialog.Turn[] = []
   for (let i = 0; i < history.length; i += 1) {
-    if (!excluded.includes(i)) {
-      out.push(history[i])
+    if (excluded.has(i)) {
+      continue
+    }
+    const parts = explored.has(i) ? whatOthersSaid(history[i]) : history[i].parts
+    if (parts.length > 0 || !explored.has(i)) {
+      out.push({ ...history[i], parts })
     }
   }
   return out
 }
 
-function projectOperatorRewinds(history: dialog.Turn[]): dialog.Turn[] {
-  let excluded: int[] = []
-  operatorRewindExclusions(history, excluded)
-  return keep(history, excluded)
-}
-
 function projectRewoundWindows(history: dialog.Turn[]): dialog.Turn[] {
-  let excluded: int[] = []
-  agentRewindExclusions(history, excluded)
+  if (!stepMemory.any("rewind record", history, turn => rewindRecordIn(turn) != "")) {
+    return history
+  }
+  let explored: Set<int> = new Set()
+  let excluded: Set<int> = new Set()
+  agentRewindExclusions(history, explored)
   operatorRewindExclusions(history, excluded)
-  return keep(history, excluded)
+  return keep(history, excluded, explored)
 }
 
 function buildRewindRecordIfSettled(history: dialog.Turn[], calls: dialog.Part[], results: dialog.Part[], shellDirectory: string | null): dialog.Part | null {
@@ -174,7 +191,7 @@ function buildRewindRecordIfSettled(history: dialog.Turn[], calls: dialog.Part[]
   if (active == null) {
     return null
   }
-  const abandoned = max(0, round.length - (active.boundaryIndex + 1))
+  const abandoned = round.slice(active.boundaryIndex + 1).filter(turn => whatOthersSaid(turn).length == 0).length
   return { kind: "text", id: "", text: prompts.rewindRecord(active.id, active.goal, report != null && report.kind == "string" ? report.string.trim() : "", abandoned, false, shellDirectory), meta: true }
 }
 

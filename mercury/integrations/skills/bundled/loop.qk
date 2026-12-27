@@ -67,7 +67,7 @@ function cadenceForInterval(input: string): LoopCadence | null {
 
 function defaultPromptBody(dynamic: bool, cadence: LoopCadence): string uses files, shell {
   const loopFile = loopFire.readLoopFileFrom(filesCwd.getOriginalCwd())
-  let heading = skillLoopWords.LOOP_AUTONOMOUS_HEADING.text
+  let heading = skillLoopWords.LOOP_AUTONOMOUS_HEADING
   let body = ""
   let sentinel = ""
   if (loopFile != null) {

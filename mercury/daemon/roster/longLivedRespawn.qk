@@ -1,22 +1,20 @@
 type LongLivedRespawnConfig = { maxRespawns: int, backoffBaseMs: int, backoffCapMs: int, healthyResetMs?: int, maxLifetimeCrashes?: int }
 
 type RespawnDecision =
-  | { action: "respawn", delayMs: int, respawns: int }
-  | { action: "degrade", reason: string, respawns: int }
+  | { action: "respawn", delayMs: int }
+  | { action: "degrade", reason: string }
 
 type RowUsage = { input_tokens: int, cache_creation_input_tokens: int, cache_read_input_tokens: int, output_tokens: int }
 
 type WireSpecView = { model: string, effort: string, pendingModel?: string, pendingEffort?: string }
 
-type WorkerBusyDecision = { busy: bool, basis: "turn" | "turn-capped" | "delivery-clock" }
+type WorkerBusyDecision = { busy: bool }
 
 const DEFAULT_HEALTHY_RESET_MS = 300000
 
 const DEFAULT_MAX_LIFETIME_CRASHES = 20
 
 const DEFAULT_LONG_LIVED_CONFIG: LongLivedRespawnConfig = { maxRespawns: 5, backoffBaseMs: 1000, backoffCapMs: 60000, healthyResetMs: DEFAULT_HEALTHY_RESET_MS, maxLifetimeCrashes: DEFAULT_MAX_LIFETIME_CRASHES }
-
-const DEFAULT_RECONFIGURE_IDLE_MS = 15000
 
 const DEFAULT_MAX_TURN_MS = 1200000
 
@@ -43,30 +41,16 @@ function longLivedBackoffMs(respawns: int, cfg: LongLivedRespawnConfig): int {
 function decideRespawn(respawns: int, cfg: LongLivedRespawnConfig, lifetimeCrashes: int | null): RespawnDecision {
   const lifetimeCap = cfg.maxLifetimeCrashes ?? DEFAULT_MAX_LIFETIME_CRASHES
   if (lifetimeCrashes != null && lifetimeCrashes > lifetimeCap) {
-    return { action: "degrade", reason: `long-lived worker exceeded ${lifetimeCap} lifetime crashes (slow crash-loop)`, respawns }
+    return { action: "degrade", reason: `long-lived worker exceeded ${lifetimeCap} lifetime crashes (slow crash-loop)` }
   }
   if (respawns > cfg.maxRespawns) {
-    return { action: "degrade", reason: `long-lived worker exceeded ${cfg.maxRespawns} respawns`, respawns }
+    return { action: "degrade", reason: `long-lived worker exceeded ${cfg.maxRespawns} respawns` }
   }
-  return { action: "respawn", delayMs: longLivedBackoffMs(respawns, cfg), respawns }
+  return { action: "respawn", delayMs: longLivedBackoffMs(respawns, cfg) }
 }
 
 function workerIsIdle(lastDeliveredAt: int | null, now: int, idleMs: int): bool {
   return lastDeliveredAt == null || now - lastDeliveredAt > idleMs
-}
-
-function count(v: json.Value): int {
-  if (v == null) {
-    return 0
-  }
-  if (v.kind == "int") {
-    return v.int
-  }
-  if (v.kind == "decimal") {
-    const n = parseFloat(v.literal)
-    return isNaN(n) ? 0 : Math.floor(n)
-  }
-  return 0
 }
 
 function occupancyOfRow(row: json.Value): RowUsage | null {
@@ -77,13 +61,13 @@ function occupancyOfRow(row: json.Value): RowUsage | null {
   if (usage == null || usage.kind != "map") {
     return null
   }
-  const cached = count(wirecore.at(usage, "cached_input_tokens"))
-  const written = count(wirecore.at(usage, "cache_write_input_tokens"))
+  const cached = catalogueBody.whole(wirecore.at(usage, "cached_input_tokens")) ?? 0
+  const written = catalogueBody.whole(wirecore.at(usage, "cache_write_input_tokens")) ?? 0
   return {
-    input_tokens: max(0, count(wirecore.at(usage, "input_tokens")) - cached - written),
+    input_tokens: max(0, (catalogueBody.whole(wirecore.at(usage, "input_tokens")) ?? 0) - cached - written),
     cache_creation_input_tokens: written,
     cache_read_input_tokens: cached,
-    output_tokens: count(wirecore.at(usage, "output_tokens"))
+    output_tokens: catalogueBody.whole(wirecore.at(usage, "output_tokens")) ?? 0
   }
 }
 
@@ -111,14 +95,6 @@ function getMaxTurnMs(env: string | null): int {
   return n != null && n > 0 ? n : DEFAULT_MAX_TURN_MS
 }
 
-function isOutcomeRow(row: json.Value): bool {
-  return read.isOutcome(row)
-}
-
-function isTurnOpenRow(row: json.Value): bool {
-  return read.turnOpened(row)
-}
-
 function errorTextOfOutcome(row: json.Value): string | null {
   if (!read.isOutcome(row) || !read.outcomeFailed(row)) {
     return null
@@ -144,7 +120,7 @@ function errorTextOfOutcome(row: json.Value): string | null {
 
 function keepStderrTail(tail: string, chunk: string): string {
   const joined = tail + chunk
-  return joined.length > STDERR_TAIL_BYTES ? joined.slice(joined.length - STDERR_TAIL_BYTES) : joined
+  return joined.length > STDERR_TAIL_BYTES ? joined.slice(utf8.start(joined, joined.length - STDERR_TAIL_BYTES)) : joined
 }
 
 function lastStderrLine(tail: string): string | null {
@@ -156,7 +132,7 @@ function lastStderrLine(tail: string): string | null {
   while (i >= 0) {
     const line = lines[i].trim()
     if (line != "") {
-      return line.slice(0, ERROR_TEXT_CAP)
+      return utf8.slice(line, 0, ERROR_TEXT_CAP)
     }
     i -= 1
   }
@@ -166,12 +142,12 @@ function lastStderrLine(tail: string): string | null {
 function decideWorkerBusy(turnActive: bool | null, turnStartedAt: int | null, now: int, lastDeliveredAt: int | null, idleMs: int, maxTurnMs: int): WorkerBusyDecision {
   if (turnActive == true) {
     if (turnStartedAt != null && now - turnStartedAt > maxTurnMs) {
-      return { busy: false, basis: "turn-capped" }
+      return { busy: false }
     }
-    return { busy: true, basis: "turn" }
+    return { busy: true }
   }
   if (turnActive == false) {
-    return { busy: false, basis: "turn" }
+    return { busy: false }
   }
-  return { busy: !workerIsIdle(lastDeliveredAt, now, idleMs), basis: "delivery-clock" }
+  return { busy: !workerIsIdle(lastDeliveredAt, now, idleMs) }
 }

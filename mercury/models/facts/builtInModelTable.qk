@@ -8,8 +8,6 @@ type Found = { start: int, end: int, word: string, generation: string }
 
 const ALL_MODEL_CONFIGS: ModelConfig[] = routePins.ALL_MODEL_CONFIGS.value
 
-const FAMILIES: ModelFamily[] = ["fable", "opus", "sonnet", "haiku"]
-
 const FAMILY_GENERATIONS: Map<string, string[]> = routePins.FAMILY_GENERATIONS.value
 
 const FAMILY_HEADS: Map<string, string> = routePins.FAMILY_HEADS.value
@@ -34,10 +32,6 @@ function newerGenerationKeys(family: ModelFamily): string[] {
 function previousGenerationKeys(family: ModelFamily): string[] {
   const keys = FAMILY_GENERATIONS[family]
   return keys.slice(keys.indexOf(headGenerationKey(family)) + 1)
-}
-
-function canonicalModelIds(): string[] {
-  return ALL_MODEL_CONFIGS.map(config => config.firstParty)
 }
 
 function canonicalIdToKey(id: string): string | null {
@@ -67,19 +61,27 @@ function isFamily(word: string): word is ModelFamily {
   return word == "fable" || word == "opus" || word == "sonnet" || word == "haiku"
 }
 
-function mirrorFamilyOf(word: string): ModelFamily | null {
+function mirrorFamilies(): Map<string, ModelFamily> {
+  let mirrors: Map<string, ModelFamily> = new Map()
   for (const config of ALL_MODEL_CONFIGS) {
     const canonical = config.canonical
-    if (canonical == null || familyWordOf(config.firstParty) != word) {
+    const word = familyWordOf(config.firstParty)
+    if (canonical == null || word == null || mirrors.has(word)) {
       continue
     }
     const target = familyWordOf(canonical)
     if (target == null || target == word || !isFamily(target)) {
       continue
     }
-    return target
+    mirrors.set(word, target)
   }
-  return null
+  return mirrors
+}
+
+const MIRROR_FAMILIES: Map<string, ModelFamily> = mirrorFamilies()
+
+function mirrorFamilyOf(word: string): ModelFamily | null {
+  return MIRROR_FAMILIES.get(word)
 }
 
 function isMirrorFamilyWord(word: string): bool {
@@ -100,21 +102,6 @@ function mirrorTwinOf(id: string): string | null {
   return word != null && mirrorFamilyOf(word) != null ? canonical : null
 }
 
-function declaredMirrorsNewestFirst(): string[] {
-  let out: string[] = []
-  for (const family of FAMILIES) {
-    for (const key of FAMILY_GENERATIONS[family]) {
-      const twin = firstPartyOf(key)
-      for (const id of canonicalModelIds()) {
-        if (mirrorTwinOf(id) == twin) {
-          out.push(id)
-        }
-      }
-    }
-  }
-  return out
-}
-
 function firstPartyFamilyWords(): string[] {
   let words: string[] = ["fable", "opus", "sonnet", "haiku"]
   for (const config of ALL_MODEL_CONFIGS) {
@@ -126,6 +113,8 @@ function firstPartyFamilyWords(): string[] {
   }
   return words
 }
+
+const FIRST_PARTY_FAMILY_WORDS: string[] = firstPartyFamilyWords()
 
 function declaredStem(id: string): string | null {
   for (const config of ALL_MODEL_CONFIGS) {
@@ -195,7 +184,6 @@ function tail(text: string, at: int): int {
 }
 
 function findGeneration(lowered: string): Found | null {
-  const words = firstPartyFamilyWords()
   for (let lead = 0; lead <= lowered.length; lead += 1) {
     if (lead > 0 && (letterAt(lowered, lead - 1) || digitAt(lowered, lead - 1))) {
       continue
@@ -205,7 +193,7 @@ function findGeneration(lowered: string): Found | null {
         continue
       }
       const from = lead + prefix.length
-      for (const word of words) {
+      for (const word of FIRST_PARTY_FAMILY_WORDS) {
         if (!lowered.startsWith(`${word}-`, from)) {
           continue
         }
@@ -276,4 +264,8 @@ function familyDefaultsModel(id: string): string {
     spelled += id[i] == "." && i > 0 && digitAt(id, i - 1) && digitAt(id, i + 1) ? "-" : id[i]
   }
   return id.slice(0, match.start) + spelled + id.slice(match.end)
+}
+
+function bareId(id: string): string {
+  return stripContextAnnotations(id.trim().toLowerCase())
 }

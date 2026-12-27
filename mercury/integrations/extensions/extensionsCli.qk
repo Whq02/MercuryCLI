@@ -160,7 +160,7 @@ function noteFor(entry: extensionRoster.RosterEntry): string {
   }
   const record = entry.record
   const previous = entry.previous
-  if (record != null && extensionRecords.flag(record, "pendingFirstLoad") && previous != null) {
+  if (record != null && jsonvalue.isTrue(record.get("pendingFirstLoad")) && previous != null) {
     notes.push(`previous ${previous.version} kept`)
   }
   const updated = entry.bundledUpdatedWith
@@ -179,13 +179,6 @@ function healthOf(set: activeExtensions.ActiveSet, id: string): extensionHealth.
   return null
 }
 
-function text(value: string | null): json.Value {
-  if (value == null) {
-    return null
-  }
-  return { kind: "string", string: value }
-}
-
 function rowJson(set: activeExtensions.ActiveSet, entry: extensionRoster.RosterEntry): json.Value {
   const health = healthOf(set, entry.id)
   let row: Map<string, json.Value> = new Map()
@@ -199,8 +192,8 @@ function rowJson(set: activeExtensions.ActiveSet, entry: extensionRoster.RosterE
   if (health != null) {
     let shape: Map<string, json.Value> = new Map()
     shape.set("outcome", health.outcome)
-    shape.set("reasons", { kind: "list", list: health.reasons.map(text) })
-    shape.set("notes", { kind: "list", list: health.notes.map(text) })
+    shape.set("reasons", { kind: "list", list: health.reasons.map(jsonvalue.textOrNull) })
+    shape.set("notes", { kind: "list", list: health.notes.map(jsonvalue.textOrNull) })
     row.set("health", { kind: "map", map: shape })
   } else {
     row.set("health", null)
@@ -208,11 +201,11 @@ function rowJson(set: activeExtensions.ActiveSet, entry: extensionRoster.RosterE
   row.set("note", noteFor(entry))
   row.set("approved", entry.approved)
   row.set("switch", extensionRoster.switchNow(entry))
-  row.set("blocked", text(entry.blockedBy))
-  row.set("shadowedBy", text(entry.shadowedBy))
-  row.set("pending", text(entry.pending))
-  row.set("availableVersion", text(entry.availableVersion))
-  row.set("path", text(entry.root))
+  row.set("blocked", jsonvalue.textOrNull(entry.blockedBy))
+  row.set("shadowedBy", jsonvalue.textOrNull(entry.shadowedBy))
+  row.set("pending", jsonvalue.textOrNull(entry.pending))
+  row.set("availableVersion", jsonvalue.textOrNull(entry.availableVersion))
+  row.set("path", jsonvalue.textOrNull(entry.root))
   return { kind: "map", map: row }
 }
 
@@ -221,7 +214,7 @@ function listVerb(json: bool) : int uses files, shell, screen, clock, random, se
   if (json) {
     let whole: Map<string, json.Value> = new Map()
     whole.set("extensions", { kind: "list", list: set.roster.entries.map(entry => rowJson(set, entry)) })
-    whole.set("problems", { kind: "list", list: set.roster.problems.map(text) })
+    whole.set("problems", { kind: "list", list: set.roster.problems.map(jsonvalue.textOrNull) })
     screen.print(slowOperations.jsonStringify({ kind: "map", map: whole }, 2))
     return 0
   }
@@ -251,7 +244,7 @@ function enableVerb(id: string, project: bool, on: bool): int uses files, shell,
   screen.print(`${id} ${on ? "on" : "off"} (${project ? "this project" : "everywhere"}) \u{2014} ${IN_A_CHAT}`)
   if (on) {
     const found = extensionRoster.findEntry(extensionRoster.computeRoster(filesCwd.getOriginalCwd(), processState.getSessionExtensions()).entries, id)
-    const about = found != null && found.manifest != null ? extensionManifest.textOf(found.manifest, "description") : ""
+    const about = found != null && found.manifest != null ? wirecore.text(found.manifest, "description") : ""
     if (about != "") {
       screen.print(`about     ${about}`)
     }
@@ -275,11 +268,11 @@ function sourceRowJson(row: extensionSources.SourceRow): json.Value uses files, 
   out.set("label", row.label)
   out.set("kind", extensionRecords.textOr(row.record, "kind"))
   out.set("where", extensionRecords.textOr(row.record, "where"))
-  out.set("ref", text(extensionRecords.text(row.record, "ref")))
+  out.set("ref", jsonvalue.textOrNull(jsonvalue.textOf(row.record.get("ref"))))
   out.set("state", row.state)
-  out.set("reason", text(row.reason))
-  out.set("checkedAt", text(extensionRecords.text(row.record, "checkedAt")))
-  out.set("commit", text(extensionRecords.text(row.record, "commit")))
+  out.set("reason", jsonvalue.textOrNull(row.reason))
+  out.set("checkedAt", jsonvalue.textOrNull(jsonvalue.textOf(row.record.get("checkedAt"))))
+  out.set("commit", jsonvalue.textOrNull(jsonvalue.textOf(row.record.get("commit"))))
   out.set("offered", row.offered)
   out.set("installed", row.installed)
   out.set("updates", row.updates)
@@ -291,7 +284,7 @@ function sourceRowJson(row: extensionSources.SourceRow): json.Value uses files, 
     shape.set("name", entry.name)
     shape.set("version", entry.version)
     shape.set("description", entry.description)
-    shape.set("installed", record != null ? text(extensionRecords.textOr(record, "version")) : null)
+    shape.set("installed", record != null ? jsonvalue.textOrNull(extensionRecords.textOr(record, "version")) : null)
     shape.set("state", offeredState(record, entry.version))
     entries.push({ kind: "map", map: shape })
   }
@@ -424,7 +417,7 @@ function checkVerb(label: string | null, json: bool): int uses files, shell, scr
       continue
     }
     shape.set("updates", { kind: "list", list: outcome.updates.map(u => { let m: Map<string, json.Value> = new Map(); m.set("id", u.id); m.set("from", u.from); m.set("to", u.to); const v: json.Value = { kind: "map", map: m }; return v }) })
-    shape.set("delisted", { kind: "list", list: outcome.delisted.map(d => text(d)) })
+    shape.set("delisted", { kind: "list", list: outcome.delisted.map(d => jsonvalue.textOrNull(d)) })
     results.push({ kind: "map", map: shape })
     if (!json) {
       const count = outcome.updates.length
@@ -456,13 +449,7 @@ function consent(card: string[], yes: bool): bool uses screen {
     screen.error("no terminal to ask on \u{2014} re-run with --yes to approve from a script")
     return false
   }
-  return ask("approve?")
-}
-
-function ask(question: string): bool uses screen {
-  screen.write(`${question} [y/N] `)
-  const answer = (screen.readLine() ?? "").trim().toLowerCase()
-  return answer == "y" || answer == "yes"
+  return subcommands.askYes("approve?")
 }
 
 function installVerb(target: string, yes: bool, project: bool): int uses files, shell, screen, network, clock, random, secrets {
@@ -487,7 +474,7 @@ function installVerb(target: string, yes: bool, project: bool): int uses files, 
     return 1
   }
   const source = extensionRecords.sourcesOrEmpty().get(label)
-  const card = extensionCard.approvalCardLines(installed.manifest, installed.root, "install", label, source != null ? extensionRecords.text(source, "where") : null, null, null)
+  const card = extensionCard.approvalCardLines(installed.manifest, installed.root, "install", label, source != null ? jsonvalue.textOf(source.get("where")) : null, null, null)
   const version = extensionRecords.textOr(installed.record, "version")
   if (!consent(card, yes)) {
     screen.print(`${installed.id} ${version} installed, off \u{2014} mercury extensions trust ${installed.id} --yes approves`)
@@ -528,7 +515,7 @@ function approveVerb(target: string, yes: bool, project: bool): int uses files, 
     const next = extensionManifest.readManifest(pendingPath, false)
     if (next.status == "ok") {
       const pendingVersion = extensionRecords.textOr(pending, "version")
-      const updateCard = extensionCard.approvalCardLines(next.manifest, pendingPath, "update", entry.label, source != null ? extensionRecords.text(source, "where") : null, extensionRecords.text(pending, "commit"), { manifest, root, version: entry.version })
+      const updateCard = extensionCard.approvalCardLines(next.manifest, pendingPath, "update", entry.label, source != null ? jsonvalue.textOf(source.get("where")) : null, jsonvalue.textOf(pending.get("commit")), { manifest, root, version: entry.version })
       if (!consent(updateCard, yes)) {
         extensionInstall.discardUpdate(entry.id)
         screen.print(`${entry.id} stays at ${entry.version}; the fetched ${pendingVersion} was removed`)
@@ -543,7 +530,7 @@ function approveVerb(target: string, yes: bool, project: bool): int uses files, 
       return 0
     }
   }
-  const card = extensionCard.approvalCardLines(manifest, root, entry.home == "project" ? "project folder" : "install", entry.label, source != null ? extensionRecords.text(source, "where") : root, null, null)
+  const card = extensionCard.approvalCardLines(manifest, root, entry.home == "project" ? "project folder" : "install", entry.label, source != null ? jsonvalue.textOf(source.get("where")) : root, null, null)
   if (!consent(card, yes)) {
     return 1
   }
@@ -598,7 +585,7 @@ function updateVerb(target: string | null, all: bool, yes: bool, previous: bool)
     const source = extensionRecords.sourcesOrEmpty().get(label)
     const oldManifest = outcome.oldManifest
     const recordPath = extensionRecords.textOr(outcome.record, "path")
-    const card = extensionCard.approvalCardLines(outcome.newManifest, extensionRecords.textOr(pending, "path"), "update", label, source != null ? extensionRecords.text(source, "where") : null, extensionRecords.text(pending, "commit"), oldManifest != null && recordPath != "" ? { manifest: oldManifest, root: recordPath, version: outcome.from } : null)
+    const card = extensionCard.approvalCardLines(outcome.newManifest, extensionRecords.textOr(pending, "path"), "update", label, source != null ? jsonvalue.textOf(source.get("where")) : null, jsonvalue.textOf(pending.get("commit")), oldManifest != null && recordPath != "" ? { manifest: oldManifest, root: recordPath, version: outcome.from } : null)
     if (all && !yes && !screen.canAsk()) {
       screen.print(`${id}: ${outcome.from} \u{2192} ${outcome.to} needs approval \u{2014} mercury extensions trust ${id} --yes`)
       continue
@@ -627,7 +614,7 @@ function uninstallVerb(id: string, keepData: bool, yes: bool): int uses files, s
     return 1
   }
   screen.print(`uninstall ${id} ${preview.version} (${preview.label})${preview.dataBytes > 0 ? `${itemGap.GAP}data ${extensionTree.formatBytes(preview.dataBytes)} ${keepData ? "kept" : "deleted"}` : ""}`)
-  if (!yes && screen.canAsk() && !ask("uninstall?")) {
+  if (!yes && screen.canAsk() && !subcommands.askYes("uninstall?")) {
     return 1
   }
   const outcome = extensionInstall.uninstall(id, keepData)
@@ -699,7 +686,7 @@ function initVerb(name: string, asSource: bool, dir: string | null): int uses fi
   const style = filesPath.style()
   const base = paths.join(style, filesCwd.getCwd(""), dir ?? ".")
   const root = paths.join(style, base, name)
-  if (extensionRoster.exists(root)) {
+  if (folders.exists(root)) {
     screen.error(`${root} already exists`)
     return 1
   }

@@ -60,7 +60,7 @@ You can also ask Mercury. Type your question in a chat, for example `how do I us
 
 ## Report a problem
 
-First run `mercury health`. It names each fault of the installation and how to repair it.
+First run `mercury health`. It names each fault that it finds and how to repair it.
 
 If `mercury health` finds nothing, type `/bug` in a chat. Mercury asks what you did and writes the report. It shows you the text before it sends it. [Health](HEALTH-CERTIFICATE.md#report-a-defect) tells the steps.
 

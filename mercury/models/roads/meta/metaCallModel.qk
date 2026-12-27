@@ -3,7 +3,7 @@ function buildMetaExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Valu
   const asked = args.effortValue
   let extras: Map<string, json.Value> = new Map()
   extras.set("stream_options", compatWire.includeUsage())
-  if (args.cacheDomainKey != "") extras.set("prompt_cache_key", args.cacheDomainKey)
+  extras.set("prompt_cache_key", args.headKey)
   if (vocabulary.length > 0 && asked != null) {
     const effort = gptPins.nearestSupportedWireEffort(asked, vocabulary)
     if (effort != null) {

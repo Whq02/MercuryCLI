@@ -50,7 +50,7 @@ function inheritSkills(home: string): Inherited uses files, shell, clock {
     return failed(incoming, `${config} was not written`)
   }
   const answer = publish(incoming, to, config, skills)
-  files.unlock(lock) catch {}
+  files.unlock(lock)
   return answer
 }
 

@@ -11,7 +11,7 @@ function captureIndexOf(facts: foldGit.WorktreeFacts, seq: int): string {
 }
 
 function dropStaleCaptures(facts: foldGit.WorktreeFacts, waiting: int[]) uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const folder = paths.dirname(style, facts.indexPath)
   const mark = `${paths.basename(style, facts.indexPath)}${CAPTURE_MARK}`
   const entries = files.list(folder) catch {

@@ -66,7 +66,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
         spec = { ...spec, cleanup }
       }
       const root = filesCwd.getCwd(use.seat)
-      const record = journeyRunner.runJourney(spec, owner, root, null)
+      const record = journeyRunner.runJourney(spec, use, owner, root, null)
       if (record.state != "cancelled") {
         let verdict: Map<string, json.Value> = new Map()
         verdict.set("verdict", record.state == "succeeded" ? "passed" : "failed")
@@ -87,7 +87,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     case "list": {
       let rows: string[] = []
       for (const j of journeyRunner.listJourneys(owner)) {
-        rows.push(`${j.id} [${j.state}] ${j.objective.slice(0, 70)}`)
+        rows.push(`${j.id} [${j.state}] ${utf8.slice(j.objective, 0, 70)}`)
       }
       output = { op: "list", result: rows.length > 0 ? rows.join("\n") : "no recorded journeys", outcome: "no-change" }
     }

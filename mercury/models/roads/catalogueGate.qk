@@ -29,7 +29,7 @@ function connectToBrowseReason(family: string): string {
   return `connect ${FAMILY_NAMES.get(family) ?? family} to browse its models`
 }
 
-type CatalogueGateVerdict = { allowed: bool, exempt?: "local-endpoint", why?: "no-credential" | "traffic-off", reason?: string }
+type CatalogueGateVerdict = { allowed: bool, why?: "no-credential" | "traffic-off", reason?: string }
 
 function credentialed(family: string): bool uses files, shell, secrets {
   if (family == "openai-compat") {
@@ -46,7 +46,7 @@ function credentialed(family: string): bool uses files, shell, secrets {
 
 function catalogueTrafficVerdict(family: string): CatalogueGateVerdict uses files, shell, secrets {
   if (family == "local") {
-    return { allowed: true, exempt: "local-endpoint" }
+    return { allowed: true }
   }
   if (!credentialed(family)) {
     return { allowed: false, why: "no-credential", reason: "/logins connects" }

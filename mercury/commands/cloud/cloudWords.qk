@@ -1,11 +1,11 @@
-const DESCRIPTION = "Run this project\u{2019}s CI or an agent on a machine you rent or own"
 const OPENING = "Cloud runners"
 const HINT = `\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} continue${itemGap.GAP}esc or click outside closes`
 const READING = "Reading machines and runners\u{2026}"
 const SEARCH = "type to search a row, a machine or a runner"
 const SEARCHING = "search a row, a machine or a runner"
 const REFRESH = "read the runners again"
-const KEY_GOES = "Checked with a request that rents nothing, then kept on this computer in a file only you can read. It never enters the conversation. Linking it rents nothing and grants no session anything: what may use it is decided under MODE and by a grant you give under CI."
+const KEY_STORED = "Checked with a request that rents nothing, then kept on this computer in a file only you can read. It never enters the conversation."
+const KEY_GOES = KEY_STORED + " Linking it rents nothing and grants no session anything: what may use it is decided under MODE and by a grant you give under CI."
 const KEY_REPLACES = "Checked with a request that rents nothing before it replaces the saved one. It never enters the conversation. Linking it rents nothing and grants no session anything: what may use it is decided under MODE and by a grant you give under CI."
 const KEY_UNSAVED = `${itemGap.GAP}nothing was saved`
 const KEY_KEPT = `${itemGap.GAP}the saved key was kept`
@@ -14,8 +14,8 @@ const CI_CHOICE = "Let the agent handle it"
 const CI_MANUAL = "Manual setup"
 const CI_PROVIDER = "Which provider?"
 const CI_SENDS = "The agent chooses commands and starts rentals without asking again. The machine gets your commit and tracked changes. Your key stays here."
-const CI_VAST = "Mercury reserves the time and network limits and sets a timer on the machine to destroy it. Vast.ai has no hard stop. Delayed charges or a failed stop can take you over budget."
-const CI_MODAL = "Mercury reserves compute for the time limit. Modal enforces the lifetime even if this computer is off. Volumes and network cost extra."
+const CI_VAST = "Mercury reserves time and network. Limits you omit fit the balance. A timer deletes the machine. Vast.ai has no hard stop. Late charges or a failed stop can exceed your budget."
+const CI_MODAL = "Mercury reserves compute. An omitted time limit fits the balance. Modal enforces it even if this computer is off. Volumes and network cost extra."
 const CI_WITHDRAW = "Taking it back stops new starts and ends this budget\u{2019}s running CI."
 const CI_RESERVE = "Unconfirmed charges and stops stay reserved."
 const BUDGET_USAGE = "Use mercury cloud ci status or mercury cloud ci run --target vast|modal [CI options] [-- COMMAND]."
@@ -57,8 +57,21 @@ function noBudget(name: string | null): string {
   return `This chat has no ${name != null && name != "" ? `${name} ` : ""}CI budget. The operator can give it one under CI in /cloud. Nothing was rented.`
 }
 
-function budgetStarted(runner: string, target: string, status: string): string {
-  return `CI started on ${target}${itemGap.GAP}runner ${runner}${itemGap.GAP}${status}`
+function budgetStarted(runner: string, target: string, status: string): string uses files, shell {
+  const record: runnerLease.RunnerRecord | null = runnerLease.readRunnerRecord(runner) catch { null }
+  const seconds = record?.providerSeconds
+  const network = record?.maxNetworkUsd
+  let parts = [`CI started on ${target}`, `runner ${runner}`]
+  if (seconds != null) {
+    parts.push(`${seconds} s`)
+  }
+  if (record?.networkFree == true) {
+    parts.push("network free")
+  } else if (network != null) {
+    parts.push(`network ${presentation.exactMoney(network)}`)
+  }
+  parts.push(status)
+  return parts.join(itemGap.GAP)
 }
 
 function budgetNote(name: string, left: string, target: string): string {

@@ -6,10 +6,6 @@ failure PageRange { message: resultText.Pair }
 
 type At = { byte: int, split: bool }
 
-function unitsTo(text: string, byte: int): int {
-  return extractHtml.units(text.slice(0, byte))
-}
-
 function byteAt(text: string, unit: int): At {
   let units = 0
   let i = 0
@@ -37,7 +33,7 @@ function headEnd(text: string, maxBytes: int): int {
   if (limit >= text.length) {
     return text.length
   }
-  const limitUnits = unitsTo(text, limit)
+  const limitUnits = strings.unitsTo(text, limit)
   const paraFloor = byteAt(text, limitUnits * 7 / 10).byte
   const paraIdx = text.lastIndexOf("\n\n", limit - 2 > 0 ? limit - 2 : 0)
   if (paraIdx >= paraFloor && paraIdx != -1) {
@@ -52,7 +48,7 @@ function headEnd(text: string, maxBytes: int): int {
 }
 
 function pageSlice(markdown: string, from: int, maxBytes: int): Slice fails PageRange {
-  const total = extractHtml.units(markdown)
+  const total = utf8.count(markdown)
   if (from < 0 || from > total) {
     fail PageRange { message: fetchResultText.webFetchFromRange(total) }
   }
@@ -71,7 +67,7 @@ function pageSlice(markdown: string, from: int, maxBytes: int): Slice fails Page
     }
   }
   const text = remainder.slice(0, endByte)
-  const shown = extractHtml.units(text)
+  const shown = utf8.count(text)
   const end = from + shown
   const estimate = (shown + 3) / 4
   const continuation = end < total ? fetchResultText.webFetchPageContinues(end, total) : webFetchResultWords.END_OF_PAGE

@@ -2,7 +2,6 @@ const STABILITY_MS = 1000
 
 const POLL_MS = 500
 
-const INTERNAL_WRITE_WINDOW_MS = 5000
 
 const MDM_POLL_MS = 1800000
 
@@ -13,7 +12,7 @@ const WATCH_REST_MS = 60000
 
 type Watched = { path: string, source: settingSources.SettingSource }
 
-type Held = { path: string, seen: string, since: clock.Awake }
+type Held = { seen: string, since: clock.Awake }
 
 type Change = { generation: int, source: settingSources.SettingSource }
 
@@ -23,10 +22,11 @@ let initialized = false
 let disposed = false
 let loop = 0
 let generation = 0
+let stirred = 0
 ring(64) let changes: Change[] = []
 let watched: Watched[] = []
 let dropInDir: string | null = null
-let committed: Map<string, string> = new Map()
+cache(1024) let committed: Map<string, string> = new Map()
 let held: Map<string, Held> = new Map()
 let listeners: Map<int, Listener> = new Map()
 let nextListener = 0
@@ -81,7 +81,10 @@ door function begin(targets: Watched[], dir: string | null, stamps: Map<string, 
   loop += 1
   watched = targets
   dropInDir = dir
-  committed = stamps
+  committed = new Map()
+  for (const [path, seen] of stamps) {
+    committed.set(path, seen)
+  }
   held = new Map()
   mdmSnapshot = mdm
   mdmPolledAt = clock.awake()
@@ -114,7 +117,7 @@ door function hold(path: string, seen: string, now: clock.Awake): Held {
   if (had != null && had.seen == seen) {
     return had
   }
-  const fresh: Held = { path, seen, since: now }
+  const fresh: Held = { seen, since: now }
   held.set(path, fresh)
   return fresh
 }
@@ -153,13 +156,6 @@ function fanOut(source: settingSources.SettingSource) uses files, shell {
   }
 }
 
-function handleChange(path: string, source: settingSources.SettingSource) uses files, shell, clock {
-  if (internalWrites.consumeInternalWrite(path, INTERNAL_WRITE_WINDOW_MS)) {
-    return
-  }
-  fanOut(source)
-}
-
 function mdmReading(): string uses files, shell {
   const tiers = mdmSettings.refreshMdmSettings()
   return json.stringify({ mdm: tiers.mdm.settings, hkcu: tiers.hkcu.settings })
@@ -194,7 +190,7 @@ function sweep() uses files, shell, clock {
       }
     } else if (now - waiting.since >= STABILITY_MS) {
       commit(path, seen)
-      handleChange(path, source)
+      fanOut(source)
     }
   }
   if (mdmDue(now) && mdmMoved(mdmReading())) {
@@ -212,6 +208,15 @@ door function sweepDue() {
     jobs.wake(sweepTicket)
     sweepTicket = 0
   }
+}
+
+door function stirs() {
+  stirred += 1
+}
+
+door function foldersStirred(ticket: int): int {
+  jobs.heeds(ticket)
+  return stirred
 }
 
 door function anyHeld(): bool {
@@ -280,10 +285,11 @@ function folderMoves(id: int, folder: string): int uses files, clock {
       break
     }
     if (changed.length > 0) {
+      stirs()
       sweepDue()
     }
   }
-  files.unwatch(watch) catch {}
+  files.unwatch(watch)
   return 0
 }
 
@@ -375,11 +381,8 @@ door function unsubscribe(token: int) {
   listeners.delete(token)
 }
 
-function subscribe(listener: Listener): int {
-  return addListener(listener)
-}
-
-door function currentGeneration(): int {
+door function currentGeneration(ticket: int = 0): int {
+  jobs.heeds(ticket)
   return generation
 }
 
@@ -391,44 +394,4 @@ door function changedSince(seen: int): settingSources.SettingSource[] {
     }
   }
   return out
-}
-
-function notifyChange(source: settingSources.SettingSource) uses files, shell {
-  fanOut(source)
-}
-
-door function stopAll() {
-  disposed = true
-  loop += 1
-  committed = new Map()
-  watched = []
-  dropInDir = null
-  held = new Map()
-  mdmSnapshot = ""
-  listeners = new Map()
-}
-
-function dispose() {
-  stopAll()
-  internalWrites.clearInternalWrites()
-}
-
-door function stopForReground(): bool {
-  if (!initialized || disposed) {
-    return false
-  }
-  loop += 1
-  initialized = false
-  committed = new Map()
-  watched = []
-  dropInDir = null
-  held = new Map()
-  mdmSnapshot = ""
-  return true
-}
-
-function reground() uses files, shell, clock {
-  if (stopForReground()) {
-    initialize()
-  }
 }

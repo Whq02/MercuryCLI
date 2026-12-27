@@ -1,8 +1,10 @@
 type SearchOrReadClassification = { isSearch: bool, isRead: bool, isList: bool }
 
-type ProgramCall = { parent: string, raw?: bool }
+type ProgramCall = { raw?: bool }
 
-type Use = { program?: ProgramCall, id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[] }
+type RecordedCall = { id: string, tool: string }
+
+type Use = { program?: ProgramCall, recorded?: RecordedCall, granted?: string[], id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], leftOut?: string[] }
 
 type Validation = string | { today: string, text: string, schemaIssue?: bool }
 
@@ -14,16 +16,24 @@ function schemaIssue(message: resultText.Pair): Validation {
   return { today: message.today, text: message.text, schemaIssue: true }
 }
 
+type Completed = { input: json.Value, refusal: Validation, waits: bool }
+
+type LeftOut = { input: json.Value, line: string, names: string[] }
+
 type Tool = {
   name: string,
   aliases?: string[],
   description: string,
   modelDescription?: string,
   schema: string,
-  call: ((given: json.Value, use: Use) => dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError),
+  call: ((given: json.Value, use: toolHooks.Heard) => dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError),
   validateInput?: ((given: json.Value, use: Use) => Validation uses files, shell, screen, network, clock, random, secrets fails FileError | ShellError | NetError),
+  completes?: ((given: json.Value, use: Use, granted: bool) => Completed uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted),
+  leavesOut?: ((given: json.Value, use: Use) => LeftOut | null uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied),
   prompt?: (() => string uses files, shell fails FileError | ShellError),
+  settling?: ((cwd: string) => bool uses files, shell),
   manual?: (() => string uses files, shell fails FileError | ShellError),
+  manualPage?: (() => string uses files, shell fails FileError | ShellError),
   promptFor?: ((model: string) => string uses files, shell, clock fails FileError | ShellError),
   inputSchema?: (() => string uses files, shell fails FileError | ShellError),
   parseSchema?: string,
@@ -32,8 +42,8 @@ type Tool = {
   enabledFor?: ((model: string) => bool uses files, shell, clock fails FileError | ShellError),
   deferred?: bool,
   alwaysLoad?: bool,
-  loadInFullOnCloud?: bool,
   searchHint?: deferredWords.Hint,
+  shortLine?: string,
   searchKeywords?: string[],
   capability?: capabilityContract.ToolCapability,
   isReadOnly?: ((given: json.Value, seat: string) => bool uses files, shell, clock, random, screen fails shell.NotStarted),
@@ -45,6 +55,7 @@ type Tool = {
   checkPermissions: ((given: json.Value, context: permissions.ToolPermissionContext, seat: string) => permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets fails shell.NotStarted | files.Denied),
   mcpInfo?: permissions.McpInfo,
   requiresUserInteraction?: ((given: json.Value) => bool uses files, shell),
+  loaded?: ((use: Use) => void uses files, shell, screen, network, clock, random, secrets),
 }
 
 function allows(given: json.Value, _context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {
@@ -60,7 +71,7 @@ function failed(use: Use, text: string): dialog.Part {
 }
 
 function effect(outcome: dialog.ToolEffectOutcome, operation: string, changedPaths: string[], result: string, startedAt: int): dialog.ToolEffect uses clock {
-  return { outcome, operation, changedPaths, evidence: result.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() }
+  return { outcome, operation, changedPaths, evidence: utf8.slice(result.split("\n")[0], 0, 160), startedAt, completedAt: clock.now() }
 }
 
 function describe(t: Tool, model: string): string uses files, shell, clock fails FileError | ShellError {
@@ -72,13 +83,17 @@ function describe(t: Tool, model: string): string uses files, shell, clock fails
   return prompt == null ? t.modelDescription ?? t.description : prompt()
 }
 
-function shape(t: Tool): string uses files, shell fails FileError | ShellError {
+function declared(t: Tool): string uses files, shell fails FileError | ShellError {
   const made = t.inputSchema
   return made == null ? t.schema : made()
 }
 
+function shape(t: Tool): string uses files, shell fails FileError | ShellError {
+  return t.mcpInfo != null ? declared(t) : toldSchema.lean(declared(t))
+}
+
 function parsing(t: Tool): string uses files, shell fails FileError | ShellError {
-  const read = t.parseSchema ?? shape(t)
+  const read = t.parseSchema ?? declared(t)
   return t.payloadRecords == true ? payloadSchema.widened(read) : read
 }
 
@@ -235,14 +250,13 @@ function offeredToolNamesClause(offered: string[]): string {
 
 function permissionView(t: Tool, model: string, seat: string): permissions.PermissionTool uses files, clock, shell, screen, random, secrets {
   const check = t.checkPermissions
-  let made: permissions.PermissionTool = { name: t.name, aliases: t.aliases ?? [], capability: toolSearchCall.capabilityToolOf(t, model), checkPermissions: (given, context) => check(given, context, seat) }
+  let made: permissions.PermissionTool = { name: t.name, capability: toolSearchCall.capabilityToolOf(t, model), checkPermissions: (given, context) => toolHooks.withFiles(t.name, check(given, context, seat), given, context, seat) }
   const info = t.mcpInfo
   if (info != null) {
     made.mcpInfo = info
   }
-  const shellOf = t.shellCommandOf
-  if (shellOf != null) {
-    made.shellCommandOf = shellOf
+  if (!["nothing", "resolved"].includes(toolList.startsOf(t.name).kind)) {
+    made.shellCommandOf = given => startedCommands.textOf(t.name, given, seat)
   }
   const interaction = t.requiresUserInteraction
   if (interaction != null) {
@@ -257,4 +271,12 @@ function permissionView(t: Tool, model: string, seat: string): permissions.Permi
     made.isReadOnly = given => readOnly(given, seat)
   }
   return made
+}
+
+function ownerOf(seat: string): string {
+  return seat == "" ? "main" : seat
+}
+
+function approvalNeeded(message: string): permissions.PermissionResult {
+  return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
 }

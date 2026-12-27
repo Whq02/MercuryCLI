@@ -5,8 +5,12 @@ function sendable(name: string): string {
   return name == "" || regex.test(SENDABLE, name) ? name : normalization.normalizeNameForMCP(name).slice(0, LONGEST)
 }
 
+function rewritten(history: dialog.Turn[]): bool {
+  return stepMemory.any("sent names", history, turn => turn.parts.some(part => part.kind == "call" && sendable(part.name) != part.name))
+}
+
 function named(history: dialog.Turn[]): dialog.Turn[] {
-  if (!history.some(turn => turn.parts.some(part => part.kind == "call" && sendable(part.name) != part.name))) {
+  if (!rewritten(history)) {
     return history
   }
   return history.map(turn => ({ ...turn, parts: turn.parts.map(part => part.kind == "call" ? { ...part, name: sendable(part.name) } : part) }))

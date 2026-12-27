@@ -43,7 +43,23 @@ function absent(value: int, real: int): bool {
 
 function number(h: block, text: text): int {
   const found = read(h, text, -1)
-  return found == 0 ? rt_fail.stop(11) : unboxed(h, found)
+  return found == 0 ? unordered(numeric(h, text)) ? rt_fail.unread(text) : rt_fail.fraction(text) : unboxed(h, found)
+}
+
+function numeral(h: block, text: text): block {
+  const found = read(h, text, -1)
+  if (found == 0 && !unordered(numeric(h, text))) {
+    return rt_fail.fraction(text)
+  }
+  return found
+}
+
+function numeric(h: block, text: text): int {
+  const bare = rt_text.trim(h, text, 3)
+  const real = rt_real.whole(h, bare)
+  rt_share.lose(h, bare)
+  const found = real == 0 ? read(h, text, -1) : real
+  return found == 0 ? rt_real.NAN : real == 0 ? widen(unboxed(h, found)) : unboxed(h, found)
 }
 
 function checked(h: block, text: text): int fails NotANumber {
@@ -56,7 +72,7 @@ function checked(h: block, text: text): int fails NotANumber {
 
 function unboxed(h: block, found: int): int {
   const value = load(found + layout.FIELDS)
-  rt_heap.free(h, found)
+  rt_share.lose(h, found)
   return value
 }
 
@@ -208,25 +224,70 @@ function power(base: number, exponent: int): int {
 function widen(value: int): int {
   if (value == 0) { return 0 }
   if (value == -9223372036854775808) { return 0xc3e0000000000000 }
-  let n = value < 0 ? -value : value
-  let e = 1075
-  while (n >= 0x20000000000000) {
-    if ((n & 1) != 0) { return rt_fail.stop(11) }
-    n = n >> 1
+  const n = value < 0 ? -value : value
+  let drop = 0
+  while (n >> drop >= 0x20000000000000) { drop += 1 }
+  let m = n >> drop
+  if (drop > 0) {
+    const rest = n - (m << drop)
+    const half = 1 << (drop - 1)
+    if (rest > half || rest == half && (m & 1) == 1) { m += 1 }
+  }
+  let e = 1075 + drop
+  if (m == 0x20000000000000) {
+    m = 0x10000000000000
     e += 1
   }
-  while (n < 0x10000000000000) {
-    n = n << 1
+  while (m < 0x10000000000000) {
+    m = m << 1
     e -= 1
   }
-  return (value < 0 ? 0x8000000000000000 : 0) | (e << 52) | (n & 0xfffffffffffff)
+  return (value < 0 ? 0x8000000000000000 : 0) | (e << 52) | (m & 0xfffffffffffff)
+}
+
+function quotient(left: number, right: number, mode: number): number {
+  const q = divide(left, right)
+  const rest = left - q * right
+  if (rest == 0) { return q }
+  const below = (rest < 0) != (right < 0)
+  if (mode != 2) { return below ? (mode == 1 ? q - 1 : q) : mode == 1 ? q : q + 1 }
+  const part = rest < 0 ? rest : 0 - rest
+  const other = (right < 0 ? right : 0 - right) - part
+  return below ? (part < other ? q - 1 : q) : part <= other ? q + 1 : q
+}
+
+function modulo(left: number, right: number): number {
+  const top = 0x7ff0000000000000
+  const x = left & 0x7fffffffffffffff
+  const y = right & 0x7fffffffffffffff
+  if (y == 0 || x >= top || y > top) { return 0x7ff8000000000000 }
+  if (x < y) { return left }
+  let ex = x >> 52
+  let ey = y >> 52
+  let mx = ex == 0 ? x : x & 0xfffffffffffff | 0x10000000000000
+  const my = ey == 0 ? y : y & 0xfffffffffffff | 0x10000000000000
+  if (ex == 0) { ex = 1 }
+  if (ey == 0) { ey = 1 }
+  mx = mx % my
+  while (ex > ey && mx != 0) {
+    const step = ex - ey > 10 ? 10 : ex - ey
+    mx = (mx << step) % my
+    ex -= step
+  }
+  if (mx == 0) { return left & 0x8000000000000000 }
+  ex = ey
+  while (mx < 0x10000000000000 && ex > 1) {
+    mx = mx << 1
+    ex -= 1
+  }
+  const kept = mx < 0x10000000000000 ? mx : ex << 52 | mx & 0xfffffffffffff
+  return left & 0x8000000000000000 | kept
 }
 
 function whole(bits: number, mode: number): int {
   const magnitude = bits & 0x7fffffffffffffff
   const e = (magnitude >> 52) - 1023
-  if (bits == 0xc3e0000000000000) { return -9223372036854775808 }
-  if (e >= 63) { return rt_fail.stop(11) }
+  if (e >= 63) { return unordered(bits) ? rt_fail.stop(11) : bits < 0 ? -9223372036854775808 : 9223372036854775807 }
   if (e < 0) {
     if (mode == 1 && bits < 0 && magnitude != 0) { return -1 }
     if (mode == 3 && bits > 0) { return 1 }

@@ -17,7 +17,7 @@ function readLogTail(logPath: string): string uses files {
     const start = lines.length > TAIL_LINES ? lines.length - TAIL_LINES : 0
     return prompts.debugLogTail(textFormat.formatFileSize(size), lines.slice(start).join("\n"))
   } catch (e: files.NotFound) {
-    return skillDebugWords.DEBUG_LOG_MISSING.text
+    return skillDebugWords.DEBUG_LOG_MISSING
   } catch (e: files.Denied) {
     return prompts.debugLogUnreadable(`EACCES: permission denied, open '${e.path}'`)
   }

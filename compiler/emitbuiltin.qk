@@ -1,3 +1,5 @@
+const ARM_CIPHERS = 0x18
+
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = t.nodes[id].target
   const row = doortable.called(t.doors, target)
@@ -93,9 +95,18 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.ROUND:
     case builtin.TRUNC:
     case builtin.CEIL:
-      operands(t, b, p, id)
-      ilist.number(p, target == builtin.ROUND ? 2 : target == builtin.FLOOR ? 1 : target == builtin.CEIL ? 3 : 0)
-      runtime(p, "rt_num", "whole", 2)
+      const part = ast.tail(t, id, 1)[0]
+      const quotient = t.nodes[part].ty == typekey.INT && (t.nodes[part].m & 15) == 0
+      if (quotient && target != builtin.TRUNC) {
+        emitexpr.value(t, b, p, t.nodes[part].kids[0])
+        emitexpr.value(t, b, p, t.nodes[part].kids[1])
+      } else {
+        operands(t, b, p, id)
+      }
+      if (!quotient || target != builtin.TRUNC) {
+        ilist.number(p, target == builtin.ROUND ? 2 : target == builtin.FLOOR ? 1 : target == builtin.CEIL ? 3 : 0)
+        runtime(p, "rt_num", quotient ? "quotient" : "whole", quotient ? 3 : 2)
+      }
     case builtin.NAN:
       operands(t, b, p, id)
       if (typekey.real(t.nodes[ast.tail(t, id, 1)[0]].ty)) {
@@ -111,6 +122,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       operands(t, b, p, id)
       runtime(p, "rt_text", "jsonToken", 2)
+    case builtin.JSON_PLAIN:
+      operands(t, b, p, id)
+      runtime(p, "rt_text", "jsonPlain", 2)
     case builtin.CIPHER:
       ilist.heap(p)
       operands(t, b, p, id)
@@ -119,7 +133,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.CIPHERS:
       if (t.target.name == "linux-arm64") {
         ilist.heap(p)
-        runtime(p, "rt_os", "armCiphers", 1)
+        ilist.number(p, ARM_CIPHERS)
+        runtime(p, "rt_os", "armFacts", 2)
       } else if (t.target.name.endsWith("-arm64")) {
         ilist.number(p, t.target.name == "macos-arm64" ? 1 : 0)
       } else {
@@ -127,6 +142,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.gcmWin" : "rt_vector.gcm")
         runtime(p, "rt_native", "ciphers", 2)
       }
+    case builtin.DIGEST:
+      ilist.heap(p)
+      operands(t, b, p, id)
+      ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.digestWin" : "rt_vector.digest")
+      ilist.number(p, t.target.chip == "arm64" ? 1 : 0)
+      runtime(p, "rt_native", "digested", 7)
     case builtin.CHAR:
     case builtin.FROM_POINT:
       ilist.heap(p)
@@ -138,9 +159,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       span(t, b, p, target == builtin.BYTES ? receiver(t, id) : t.nodes[ast.tail(t, id, 1)[0]].kids[0])
       runtime(p, "rt_text", target == builtin.BYTES ? "bytes" : "codes", 4)
     case builtin.NUMBER:
+    case builtin.NUMERAL:
+    case builtin.NUMERIC:
       ilist.heap(p)
       operands(t, b, p, id)
-      runtime(p, "rt_num", "number", 2)
+      runtime(p, "rt_num", target == builtin.NUMBER ? "number" : target == builtin.NUMERAL ? "numeral" : "numeric", 2)
     case builtin.TO_NUMBER:
       ilist.heap(p)
       subject(t, b, p, id)
@@ -180,6 +203,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       subject(t, b, p, id)
       operands(t, b, p, id)
       runtime(p, "rt_utf8", "point", 2)
+    case builtin.TIMES:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_text", "times", 3)
     case builtin.LOWER:
       edit(t, b, p, id, "cased", 65)
     case builtin.UPPER:
@@ -206,6 +234,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       sort(t, b, p, id)
     case builtin.POSITION:
       seek(t, b, p, id)
+    case builtin.SAME_UNTIL:
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_share", "until", 2)
     case builtin.MAP:
     case builtin.FLATMAP:
     case builtin.FILTER:
@@ -266,12 +298,14 @@ function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
   const held = p.slots
   if (taken >= 0) {
     p.slots += args.length
-    for (let i = 0; i < args.length; i += 1) {
-      emitexpr.value(t, b, p, args[i])
-      if (verb == "set") {
-        holds.keep(t, p, args[i])
-      }
-      ilist.save(p, held + i)
+    for (const arg of args) {
+      emitexpr.value(t, b, p, arg)
+      if (verb == "set") { holds.hold(t, p, arg) }
+    }
+    if (verb == "set") {
+      holds.save(t, p, args, held)
+    } else {
+      ilist.save(p, held)
     }
   }
   ilist.heap(p)
@@ -286,10 +320,8 @@ function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
       }
     }
   }
-  const limit = verb == "set" ? retention.bound(t, receiver(t, id)) : 0
-  if (limit > 0) {
-    ilist.number(p, limit)
-    runtime(p, "rt_map", "cached", args.length + 3)
+  if (verb == "set") {
+    emitwrite.entry(t, p, receiver(t, id))
   } else {
     runtime(p, "rt_map", verb, args.length + 2)
   }
@@ -307,10 +339,18 @@ function pop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, boxe
   runtime(p, "rt_list", "pop", 3)
 }
 
+function changed(t: schema.Tree, b: schema.Table, id: int, root: int): bool {
+  if (emitcall.writes(t, b, id, root)) { return true }
+  for (const arg of ast.tail(t, id, 1)) {
+    if (emitcall.overtaken(t, b, arg, root)) { return true }
+  }
+  return false
+}
+
 function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const r = receiver(t, id)
   const root = emitcall.root(t, b, r)
-  if (root >= 0 && emitcall.writes(t, b, id, root)) {
+  if (root >= 0 && changed(t, b, id, root)) {
     const taken = emitwrite.first(t, b, p, r)
     let saved: int[] = []
     for (const arg of ast.tail(t, id, 1)) {
@@ -492,14 +532,15 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
   }
   if (row.ask != "") {
     ilist.heap(p)
-    emitexpr.value(t, b, p, args[1])
+    for (let i = 1; i < args.length; i += 1) {
+      emitexpr.value(t, b, p, args[i])
+    }
     if (args.length > 2) {
-      emitexpr.value(t, b, p, args[2])
       hold(p, last)
     } else {
       ilist.number(p, 0x7fffffffffffffff)
     }
-    ilist.call(p, row.ask, 3)
+    ilist.call(p, row.ask, args.length > 3 ? args.length : 3)
   }
   const handler = p.handler
   if (row.call == "") {
@@ -531,7 +572,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     ilist.number(p, row.call == "rt_vector.gemm64" ? 8 : 4)
     ilist.func(p, row.call)
     ilist.call(p, "rt_native.matrix", args.length + 3)
-  } else if (row.name.startsWith("jobs.") && row.call.startsWith("rt_handles.")) {
+  } else if (row.name.startsWith("jobs.") && row.call.startsWith("rt_handles.") && row.name != "jobs.release") {
     ilist.number(p, jobemit.mix(0, jobtypes.result(t.types[typekey.base(t, t.plains[row.gives == "job" ? t.nodes[id].ty : t.nodes[args[0]].ty])])))
     ilist.call(p, row.call, 3)
   } else {

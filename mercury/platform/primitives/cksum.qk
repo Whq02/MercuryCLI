@@ -1,0 +1,63 @@
+const WORD = 0xffffffff
+const TABLE = table()
+
+function table(): int[] {
+  let out: int[] = []
+  for (let index = 0; index < 256; index += 1) {
+    let value = index << 24
+    for (let bit = 0; bit < 8; bit += 1) {
+      value = (value & 0x80000000) != 0 ? ((value << 1) ^ 0x04c11db7) & WORD : (value << 1) & WORD
+    }
+    out.push(value)
+  }
+  for (let at = 256; at < 2048; at += 1) {
+    out.push(((out[at - 256] << 8) & WORD) ^ out[out[at - 256] >> 24])
+  }
+  return out
+}
+
+function over(start: int, bytes: string): int {
+  const t = TABLE
+  let sum = start
+  let i = 0
+  const whole = bytes.length - bytes.length % 8
+  while (i < whole) {
+    const x = sum ^ (bytes.charCodeAt(i) << 24 | bytes.charCodeAt(i + 1) << 16 | bytes.charCodeAt(i + 2) << 8 | bytes.charCodeAt(i + 3))
+    const front = t[1792 + (x >> 24 & 255)] ^ t[1536 + (x >> 16 & 255)] ^ (t[1280 + (x >> 8 & 255)] ^ t[1024 + (x & 255)])
+    sum = front ^ (t[768 + bytes.charCodeAt(i + 4)] ^ t[512 + bytes.charCodeAt(i + 5)] ^ (t[256 + bytes.charCodeAt(i + 6)] ^ t[bytes.charCodeAt(i + 7)]))
+    i += 8
+  }
+  while (i < bytes.length) {
+    sum = after(sum, bytes.charCodeAt(i))
+    i += 1
+  }
+  return sum
+}
+
+function after(sum: int, byte: int): int {
+  return ((sum << 8) & WORD) ^ TABLE[(sum >> 24) ^ byte]
+}
+
+function closed(sum: int, size: int): int {
+  let out = sum
+  for (let left = size; left > 0; left = left >> 8) {
+    out = after(out, left & 255)
+  }
+  return out ^ WORD
+}
+
+function opened(printed: int, size: int): int {
+  let bytes: int[] = []
+  for (let left = size; left > 0; left = left >> 8) {
+    bytes.push(left & 255)
+  }
+  let sum = printed ^ WORD
+  for (let i = bytes.length - 1; i >= 0; i -= 1) {
+    let index = 0
+    while ((TABLE[index] & 255) != (sum & 255)) {
+      index += 1
+    }
+    sum = ((sum ^ TABLE[index]) >> 8) | ((index ^ bytes[i]) << 24)
+  }
+  return sum
+}

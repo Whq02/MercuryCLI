@@ -1,0 +1,84 @@
+const PICTURES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"]
+const PATHS = ["text/uri-list"]
+const WORDS = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"]
+
+type Offer = { wayland: bool, kinds: string[] }
+
+function onWayland(): bool uses shell {
+  return (shell.env("WAYLAND_DISPLAY") ?? "") != ""
+}
+
+function offered(): Offer uses files, shell, network, clock {
+  if (onWayland()) {
+    const own: string[] | null = waylandClipboard.kinds() catch { null }
+    if (own != null) {
+      return { wayland: true, kinds: own }
+    }
+  }
+  const kinds = x11Clipboard.kinds() catch {
+    return { wayland: false, kinds: [] }
+  }
+  return { wayland: false, kinds }
+}
+
+function given(wanted: string[], whole: bool): int uses files, shell, screen, network, clock {
+  const offer = offered()
+  const kind = wanted.find(each => offer.kinds.includes(each))
+  if (kind == null) {
+    return 1
+  }
+  if (!whole) {
+    return 0
+  }
+  const bytes = offer.wayland ? waylandBytes(kind) : x11Bytes(kind)
+  screen.write(bytes)
+  return bytes == "" ? 1 : 0
+}
+
+function waylandBytes(kind: string): string uses shell {
+  return waylandClipboard.read(kind) catch {
+    return ""
+  }
+}
+
+function x11Bytes(kind: string): string uses files, shell, network, clock {
+  const bytes: string | null = x11Clipboard.read(kind) catch { null }
+  return bytes ?? ""
+}
+
+function hold(path: string): int uses files, shell, screen, network, clock {
+  const text = files.read(path) catch {
+    return 1
+  }
+  const held = () => {
+    files.remove(path) catch (e: FileError) {
+      screen.error(`${e}`)
+    }
+  }
+  if (onWayland()) {
+    const stood = waylandClipboard.hold(text, held) catch { false }
+    if (stood) {
+      return 0
+    }
+  }
+  x11Clipboard.hold(text, held) catch {
+    return 1
+  }
+  return 0
+}
+
+function clipboardMain(rest: string[]): int uses files, shell, screen, network, clock {
+  switch (rest.at(0) ?? "") {
+    case "picture":
+      return given(PICTURES, true)
+    case "pictured":
+      return given(PICTURES, false)
+    case "paths":
+      return given(PATHS, true)
+    case "words":
+      return given(WORDS, true)
+    case "hold":
+      return hold(rest.at(1) ?? "")
+  }
+  return 2
+}

@@ -1,4 +1,6 @@
-const GLANCE = 100
+door function readTicket(): int {
+  return jobs.signal()
+}
 
 function markLocalDebug(mut stream: driver.Stream) uses shell {
   if (stream.target.wire == "ollamachat" && debugLog.isDebugMode()) {
@@ -10,7 +12,7 @@ function markLocalDebug(mut stream: driver.Stream) uses shell {
   }
 }
 
-function closeStream(mut stream: driver.Stream) uses files, shell, clock, network, random, screen {
+function closeStream(mut stream: driver.Stream) uses files, shell, clock, network, random, screen, secrets {
   driver.close(stream)
   if (stream.target.wire != "ollamachat" || !stream.ollamachat.shape.capture) { return }
   const fault = stream.fault ?? stream.ollamachat.fault
@@ -37,21 +39,33 @@ function attempt(target: route.Target, request: dialog.Request, show: bool, acco
   if (stop != "") {
     return withRetry.problem("bad_request", stop)
   }
-  const reply = read(target, request, show, account, typed, road, tries, sends)
+  const reply = messageThreads.settled(request, read(target, request, show, account, typed, road, tries, sends), clock.now())
   const fault = reply.fault
   if (fault != null && reply.parts.length == 0 && (reply.headers?.size ?? 0) == 0 && reconnectLadder.outageCauseOf(fault) != null) {
     sends.count -= 1
     return reply
   }
+  if (fault != null && reply.parts.length == 0 && busyRetry.turnedAway(fault)) {
+    sends.count -= 1
+  }
   recoveryBudget.settledSend(sends, reply.fault == null && reply.stop == "pause_turn" && reply.parts.length > 0)
+  sends.refused = reply.fault
   return reply
+}
+
+function shown(event: dialog.Event): bool uses files, shell, screen, clock {
+  if (runnerRows.relay(event, clock.now()) || chat.relay(event) || event.kind != "text" || event.text == "") {
+    return false
+  }
+  screen.write(caretEscape.caretEscape(event.text))
+  return true
 }
 
 function read(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int, mut sends: recoveryBudget.ReplySends): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const hosted = show && runnerRows.isArmed()
   let signals = sourceRows.start(request.model, tries)
   if (hosted) {
-    const promptTokens = streamIdleBudget.estimateRequestTokens(request)
+    const promptTokens = streamIdleBudget.estimateRequestTokens(request, "stream")
     const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
     signals.cold = cold
     signals.tokens = promptTokens
@@ -61,26 +75,32 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
   const probeUntil = request.querySource == "overload_probe" ? clock.now() + crewmateOverload.OVERLOAD_PROBE_REQUEST_MS : 0
   const crewmate = show || probeUntil > 0 ? "" : request.seat ?? ""
   if (crewmate != "") {
-    const promptTokens = streamIdleBudget.estimateRequestTokens(request)
+    const promptTokens = streamIdleBudget.estimateRequestTokens(request, "stream")
     const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
     chat.crewed(crew.asking(crewmate, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), clock.now()))
   }
   let headed = crewmate == ""
   const dumpDir = dumpPrompts.wireDumpDir()
-  const credentialEpoch = hosted && target.family == "anthropic" ? signInLedger.signInLedgerEpoch() : -1
+  const seat = request.seat ?? ""
+  const owning = modelEffort.isTurnOwningQuerySource(request.querySource ?? null)
+  const signIns = signInLedger.ledgerStamp()
+  if (owning) waitRefresh.over(seat)
   if (typed == null) {
     signin.runKeyCommand(target.family)
   }
+  let sentAt = clock.now()
   const first = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
     if (hosted) runnerRows.waited(clock.now())
     messageStarts.release(crewmate)
     return credentialRefusal(target, e)
   }
   let openingSettled = false
+  let warm = !owning
   let stream = first.stream
   markLocalDebug(stream)
   let sentOn = first.sentOn
   crewmateWatch.opened(crewmate, false)
+  if (hosted && request.tools.some(tool => tool.name == bash.BASH_TOOL_NAME)) shellExec.standsAhead()
   let usage: dialog.Usage | null = null
   let newline = false
   const bounded = request.querySource == "compact"
@@ -88,8 +108,11 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
   let watch = chantGuard.streamChantWatch()
   let chanted = false
   chantGuard.dropStreamChant(request.seat ?? "")
-  while (!stream.done && !chanted && !crew.halted(request.seat ?? "") && !relayServer.dropped(request.relayCall ?? 0) && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
-    if (crewmateWatch.resendOwed(crewmate)) {
+  let quietIn = clock.NO_DEADLINE
+  while (!stream.done && !chanted) {
+    const ticket = readTicket()
+    if (crew.halted(request.seat ?? "", ticket) || relayServer.dropped(request.relayCall ?? 0, ticket) || bounded && foldBound.expired(request.seat ?? "", clock.now())) break
+    if (crewmateWatch.resendOwed(crewmate, ticket)) {
       debugLog.logForDebugging(`runAgent: ${crew.agentOf(crewmate)} stalled request \u{2014} retrying the same request once on ${request.model}`, "warn")
       closeStream(stream)
       recoveryBudget.settledSend(sends)
@@ -100,6 +123,7 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
         return withRetry.problem("bad_request", stop)
       }
       crewmateWatch.opened(crewmate, true)
+      sentAt = clock.now()
       const reopened = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
         if (hosted) runnerRows.waited(clock.now())
         crewmateWatch.closed(crewmate)
@@ -109,6 +133,7 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
       stream = reopened.stream
       markLocalDebug(stream)
       sentOn = reopened.sentOn
+      warm = !owning
       continue
     }
     if (probeUntil > 0 && clock.now() >= probeUntil) {
@@ -124,10 +149,17 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
       }
       driver.dispatchPending(stream)
     }
-    const batch = driver.within(stream, GLANCE)
+    let look = quietIn
+    if (probeUntil > 0) look = min(look, max(1, probeUntil - clock.now()))
+    if (bounded) look = min(look, foldBound.expiresIn(request.seat ?? "", clock.now()))
+    const batch = driver.within(stream, look, ticket)
     if (crewmate != "" && !openingSettled && (stream.anthropic.started || stream.done || stream.fault != null)) {
       openingSettled = true
       messageStarts.release(crewmate)
+    }
+    if (!warm && stream.anthropic.started) {
+      warm = true
+      waitRefresh.kept(seat, request.model, stream.cachePost, stream.anthropic.usage, sentOn, signIns)
     }
     if (probeUntil > 0 && stream.heard && stream.fault == null) {
       closeStream(stream)
@@ -140,7 +172,7 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
     if (batch.length > 0) {
       crewmateWatch.produced(crewmate)
     }
-    if (hosted) sourceRows.observe(signals, stream, batch.length)
+    if (hosted) quietIn = sourceRows.observe(signals, stream, batch.length)
     if (stream.head || stream.done) {
       if (!headed) {
         headed = true
@@ -159,6 +191,10 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
       if (event.usage != null) {
         usage = event.usage
       }
+      if (event.kind == "call_start" && owning && !privacyLevel.isEssentialTrafficOnly()) {
+        driver.expectNext(stream)
+      }
+      callsAhead.heard(request.seat ?? "", event)
       earlyStarts.offerCall(request.seat ?? "", event, usage)
     }
     if (!show) {
@@ -166,26 +202,39 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
       continue
     }
     for (const event of batch) {
-      if (runnerRows.relay(event, clock.now())) {
-        continue
-      }
-      if (!chat.relay(event) && event.kind == "text" && event.text != "") {
-        screen.write(caretEscape.caretEscape(event.text))
+      if (event.kind == "message-id" && request.history.some(turn => turn.id == event.id)) continue
+      if (shown(event)) {
         newline = !event.text.endsWith("\n")
       }
     }
   }
   if (hosted) {
     if (stream.fault == null) runnerRows.waited(clock.now())
-    hostAskLiveness.promised(0)
+    hostAskLiveness.promised(0, seat)
   }
   crewmateWatch.closed(crewmate)
-  providerUsage.recordRateHeaders(road.kind, stream.headers, stream.fault == null, clock.now())
+  if (signInLedger.ledgerStamp() == signIns) {
+    providerUsage.recordRateHeaders(road.kind, stream.headers, stream.fault == null, clock.now())
+    providerUsageSlots.heard(target.endpoint ?? "", stream.headers, clock.now())
+  }
   const settled = driver.finish(stream)
   const reply: dialog.Reply = chanted ? { ...settled, sentOn: sentOn ?? settled.sentOn, stop: "end_turn", fault: null } : { ...settled, sentOn: sentOn ?? settled.sentOn }
   const post = stream.cachePost
-  if (hosted && post != null && !chanted && modelEffort.isTurnOwningQuerySource(request.querySource ?? null)) {
-    idleRefresh.offered(post, request.model, reply, credentialEpoch)
+  if (reply.fault == null && modelEffort.isTurnOwningQuerySource(request.querySource ?? null)) {
+    headLife.used(seat, request.model, post?.startedAt ?? clock.now())
+  }
+  if (owning && reply.fault == null) {
+    cacheLife.heard(seat, request.model, post?.startedAt ?? sentAt, reply.usage, reply.stop != "end_turn")
+    if (post == null) {
+      cacheLife.left(seat, sentAt)
+    } else if (!warm && reply.stop != "end_turn") {
+      waitRefresh.kept(seat, request.model, post, reply.usage, sentOn, signIns)
+    }
+  }
+  if (owning && (chanted || reply.fault != null)) {
+    waitRefresh.over(seat)
+  } else if (owning && hosted && post != null && reply.stop == "end_turn") {
+    idleRefresh.offered(post, request.model, reply, signIns, waitRefresh.over(seat))
   }
   closeStream(stream)
   const tapped = stream.dump

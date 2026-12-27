@@ -2,7 +2,6 @@ type ValidationError = {
   file?: string,
   path: string,
   message: string,
-  expected?: string,
   invalidValue?: json.Value,
   suggestion?: string,
   docLink?: string,
@@ -41,63 +40,20 @@ function issue(code: string, path: string[], message: string): Issue {
   return { code, path, message, expected: "", received: "", values: [], keys: [], bound: "", branches: [] }
 }
 
-function field(node: json.Value, name: string): json.Value {
-  return node != null && node.kind == "map" ? node.map.get(name) : null
-}
-
-function word(node: json.Value, name: string): string {
-  const value = field(node, name)
-  return value != null && value.kind == "string" ? value.string : ""
-}
-
-function typeName(value: json.Value): string {
-  if (value == null) {
-    return "null"
-  }
-  return match (value.kind) {
-    "map" => "object",
-    "list" => "array",
-    "int" => "number",
-    "decimal" => "number",
-    "string" => "string",
-    "bool" => "boolean"
-  }
-}
-
-function numberText(value: json.Value): string {
-  if (value == null) {
-    return ""
-  }
-  if (value.kind == "int") {
-    return `${value.int}`
-  }
-  return value.kind == "decimal" ? value.literal : ""
-}
-
-function numberOf(value: json.Value): float | null {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "int") {
-    return float(`${value.int}`)
-  }
-  return value.kind == "decimal" ? float(value.literal) : null
-}
-
 function expectedType(node: json.Value): string {
-  const declared = word(node, "type")
+  const declared = wirecore.text(node, "type")
   if (declared == "object") {
-    return field(node, "propertyNames") != null ? "record" : "object"
+    return wirecore.at(node, "propertyNames") != null ? "record" : "object"
   }
   return declared == "integer" ? "number" : declared
 }
 
 function fits(node: json.Value, value: json.Value): bool {
-  const declared = word(node, "type")
+  const declared = wirecore.text(node, "type")
   if (declared == "") {
     return true
   }
-  const got = typeName(value)
+  const got = jsonvalue.kindName(value)
   if (declared == "integer") {
     return got == "number"
   }
@@ -113,48 +69,45 @@ function check(node: json.Value, value: json.Value, path: string[], mut issues: 
   if (value != null && value.kind == "string" && value.string == REMOVED) {
     return
   }
-  const anyOf = field(node, "anyOf")
+  const anyOf = wirecore.at(node, "anyOf")
   if (anyOf != null && anyOf.kind == "list") {
-    let branches: Issue[] = []
-    let continuing: Issue[][] = []
+    let branches: Issue[][] = []
     for (const branch of anyOf.list) {
       let found: Issue[] = []
       check(branch, value, path, found)
       if (found.length == 0) {
         return
       }
-      branches.push(found[0])
-      if (found.every(one => CONTINUING.includes(one.code))) {
-        continuing.push(found)
-      }
+      branches.push(found)
     }
-    if (continuing.length == 1) {
-      for (const one of continuing[0]) {
+    const nearest = nearestOf(branches, value, path.length)
+    if (nearest != null) {
+      for (const one of nearest) {
         issues.push(one)
       }
       return
     }
     let union = issue("invalid_union", path, "Invalid input")
-    union.branches = branches
+    union.branches = branches.map(found => found[0])
     issues.push(union)
     return
   }
   if (!fits(node, value)) {
     let wrong = issue("invalid_type", path, "")
     wrong.expected = expectedType(node)
-    wrong.received = value == null ? "null" : typeName(value)
+    wrong.received = value == null ? "null" : jsonvalue.kindName(value)
     wrong.message = `Invalid input: expected ${wrong.expected}, received ${wrong.received}`
     issues.push(wrong)
     return
   }
-  const allowed = field(node, "enum")
+  const allowed = wirecore.at(node, "enum")
   if (allowed != null && allowed.kind == "list" && !allowed.list.some(item => item == value)) {
     let bad = issue("invalid_value", path, "")
     bad.values = allowed.list
     issues.push(bad)
     return
   }
-  const fixed = field(node, "const")
+  const fixed = wirecore.at(node, "const")
   if (fixed != null && fixed != value) {
     let bad = issue("invalid_value", path, "")
     bad.values = [fixed]
@@ -177,36 +130,52 @@ function check(node: json.Value, value: json.Value, path: string[], mut issues: 
   }
 }
 
+function distance(found: Issue[]): int {
+  return found.reduce((sum: int, one) => sum + max(1, one.keys.length), 0)
+}
+
+function nearestOf(branches: Issue[][], value: json.Value, depth: int): Issue[] | null {
+  const alike = branches.filter(found => found.every(one => one.code == "unrecognized_keys" || standing(value, one.path.slice(depth)).length > 0))
+  const least = alike.reduce((few: int, found) => min(few, distance(found)), 1 << 30)
+  const nearest = alike.filter(found => distance(found) == least)
+  const inside = nearest.length == 1 ? nearest : nearest.filter(found => found.every(one => one.path.length > depth))
+  if (inside.length == 1) {
+    return inside[0]
+  }
+  const continuing = branches.filter(found => found.every(one => CONTINUING.includes(one.code)))
+  return continuing.length == 1 ? continuing[0] : null
+}
+
 function checkText(node: json.Value, text: string, path: string[], mut issues: Issue[]) {
-  const least = field(node, "minLength")
+  const least = wirecore.at(node, "minLength")
   if (least != null && least.kind == "int" && text.length < least.int) {
     let small = issue("too_small", path, `Too small: expected string to have >=${least.int} characters`)
     small.bound = `${least.int}`
     issues.push(small)
     return
   }
-  const most = field(node, "maxLength")
+  const most = wirecore.at(node, "maxLength")
   if (most != null && most.kind == "int" && text.length > most.int) {
     let big = issue("too_big", path, `Too big: expected string to have <=${most.int} characters`)
     big.bound = `${most.int}`
     issues.push(big)
     return
   }
-  const pattern = word(node, "pattern")
+  const pattern = wirecore.text(node, "pattern")
   if (pattern != "") {
     const compiled = regex.compile(pattern, "u") catch {
       return
     }
     if (!regex.test(compiled, text)) {
-      const said = word(node, "x-message")
+      const said = wirecore.text(node, "x-message")
       issues.push(issue("invalid_format", path, said != "" ? said : `Invalid string: must match pattern /${pattern}/`))
     }
   }
 }
 
 function checkNumber(node: json.Value, value: json.Value, path: string[], mut issues: Issue[]) {
-  const number = numberOf(value) ?? 0.0
-  if (word(node, "type") == "integer" && (value == null || value.kind != "int")) {
+  const number = jsonvalue.floatOf(value) ?? 0.0
+  if (wirecore.text(node, "type") == "integer" && (value == null || value.kind != "int")) {
     let wrong = issue("invalid_type", path, "Invalid input: expected int, received number")
     wrong.expected = "int"
     wrong.received = "number"
@@ -214,39 +183,39 @@ function checkNumber(node: json.Value, value: json.Value, path: string[], mut is
     return
   }
   for (const [name, inclusive] of [["minimum", true], ["exclusiveMinimum", false]]) {
-    const bound = field(node, name)
-    const limit = numberOf(bound)
+    const bound = wirecore.at(node, name)
+    const limit = jsonvalue.floatOf(bound)
     if (limit == null || !(inclusive ? number < limit : number <= limit)) {
       continue
     }
-    let small = issue("too_small", path, `Too small: expected number to be ${inclusive ? ">=" : ">"}${numberText(bound)}`)
-    small.bound = numberText(bound)
+    let small = issue("too_small", path, `Too small: expected number to be ${inclusive ? ">=" : ">"}${jsonvalue.numberText(bound)}`)
+    small.bound = jsonvalue.numberText(bound)
     issues.push(small)
     return
   }
   for (const [name, inclusive] of [["maximum", true], ["exclusiveMaximum", false]]) {
-    const bound = field(node, name)
-    const limit = numberOf(bound)
+    const bound = wirecore.at(node, name)
+    const limit = jsonvalue.floatOf(bound)
     if (limit == null || !(inclusive ? number > limit : number >= limit)) {
       continue
     }
-    const said = word(node, "x-message")
-    let big = issue("too_big", path, said != "" ? said : `Too big: expected number to be ${inclusive ? "<=" : "<"}${numberText(bound)}`)
-    big.bound = numberText(bound)
+    const said = wirecore.text(node, "x-message")
+    let big = issue("too_big", path, said != "" ? said : `Too big: expected number to be ${inclusive ? "<=" : "<"}${jsonvalue.numberText(bound)}`)
+    big.bound = jsonvalue.numberText(bound)
     issues.push(big)
     return
   }
 }
 
 function checkList(node: json.Value, items: json.Value[], path: string[], mut issues: Issue[]) {
-  const least = field(node, "minItems")
+  const least = wirecore.at(node, "minItems")
   if (least != null && least.kind == "int" && items.length < least.int) {
     let small = issue("too_small", path, `Too small: expected array to have >=${least.int} items`)
     small.bound = `${least.int}`
     issues.push(small)
     return
   }
-  const each = field(node, "items")
+  const each = wirecore.at(node, "items")
   if (each == null) {
     return
   }
@@ -256,12 +225,12 @@ function checkList(node: json.Value, items: json.Value[], path: string[], mut is
 }
 
 function checkObject(node: json.Value, entries: Map<string, json.Value>, path: string[], mut issues: Issue[]) {
-  const properties = field(node, "properties")
+  const properties = wirecore.at(node, "properties")
   let declared: Map<string, json.Value> = new Map()
   if (properties != null && properties.kind == "map") {
     declared = properties.map
   }
-  const required = field(node, "required")
+  const required = wirecore.at(node, "required")
   for (const [name, child] of declared) {
     if (entries.has(name)) {
       check(child, entries.get(name), path.concat([name]), issues)
@@ -273,8 +242,8 @@ function checkObject(node: json.Value, entries: Map<string, json.Value>, path: s
       issues.push(missing)
     }
   }
-  const keyShape = field(node, "propertyNames")
-  const extra = field(node, "additionalProperties")
+  const keyShape = wirecore.at(node, "propertyNames")
+  const extra = wirecore.at(node, "additionalProperties")
   let unknown: string[] = []
   for (const [name, item] of entries) {
     if (declared.has(name)) {
@@ -294,7 +263,7 @@ function checkObject(node: json.Value, entries: Map<string, json.Value>, path: s
       unknown.push(name)
     }
   }
-  const strict = field(node, "x-strict")
+  const strict = wirecore.at(node, "x-strict")
   if (!(unknown.length > 0) || strict == null || strict.kind != "bool" || !strict.bool) {
     return
   }
@@ -311,7 +280,7 @@ function wordingOf(found: Issue, path: string): ValidationError {
   switch (found.code) {
     case "invalid_value": {
       const list = inQuotes(path == "guardrails.mode" ? found.values.filter(value => value == null || value.kind != "string" || !permissionMode.isRemovedMode(value.string)) : found.values)
-      return { path, message: `Invalid value; accepted values are: ${list}`, expected: list }
+      return { path, message: `Invalid value; accepted values are: ${list}` }
     }
     case "invalid_type": {
       if (found.expected == "object" && path == "" && found.received == "null") {
@@ -325,7 +294,7 @@ function wordingOf(found: Issue, path: string): ValidationError {
       }
       return { path, message: `Unrecognized ${found.keys.length == 1 ? "field" : "fields"}: ${found.keys.join(", ")}`, unknownKeys: found.keys }
     case "too_small":
-      return { path, message: `Value must be at least ${found.bound == "" ? "0" : found.bound}`, expected: found.bound == "" ? "0" : found.bound }
+      return { path, message: `Value must be at least ${found.bound == "" ? "0" : found.bound}` }
     case "too_big": {
       return { path, message: found.message }
     }
@@ -348,7 +317,7 @@ function wordingOf(found: Issue, path: string): ValidationError {
       const listed = inQuotes(values)
       const kinds = shapes.map(shape => `an ${shape}`).join(" or ")
       const message = listed == "" ? `Invalid value; expected ${kinds}` : `Invalid value; accepted values are: ${listed}${kinds == "" ? "" : `, or ${kinds}`}`
-      return { path, message, expected: [listed, kinds].filter(part => part != "").join(" | ") }
+      return { path, message }
     }
   }
   return { path, message: found.message }
@@ -407,17 +376,17 @@ function formatIssues(found: Issue[], filePath: string, severity: string): Valid
 }
 
 function modelFactsRefinement(value: json.Value, mut found: Issue[]) {
-  const models = field(value, "models")
+  const models = wirecore.at(value, "models")
   if (models == null || models.kind != "map") {
     return
   }
-  const node = field(field(schema(), "properties"), "models")
+  const node = wirecore.at(wirecore.at(schema(), "properties"), "models")
   let base: Issue[] = []
   check(node, models, ["models"], base)
   if (base.length > 0) {
     return
   }
-  const branches = field(field(node, "additionalProperties"), "anyOf")
+  const branches = wirecore.at(wirecore.at(node, "additionalProperties"), "anyOf")
   if (branches == null || branches.kind != "list" || branches.list.length < 2) {
     return
   }
@@ -433,61 +402,52 @@ function issuesOf(value: json.Value): Issue[] {
   return found
 }
 
-function pruned(value: json.Value, path: string[]): json.Value {
-  if (path.length == 0 || value == null) {
-    return value
+function within(value: json.Value, step: string): json.Value {
+  if (value != null && value.kind == "list") {
+    return value.list.at(int(step) ?? -1)
   }
-  if (value.kind == "map") {
-    if (!value.map.has(path[0])) {
-      return value
-    }
-    let entries = value.map
-    if (path.length == 1) {
-      entries.delete(path[0])
-    } else {
-      const inner = entries.get(path[0])
-      const deeper = inner != null && (inner.kind == "map" || inner.kind == "list") && path.length > 1
-      if (deeper && reaches(inner, path.slice(1))) {
-        entries.set(path[0], pruned(inner, path.slice(1)))
-      } else {
-        entries.delete(path[0])
-      }
-    }
-    return { kind: "map", map: entries }
-  }
-  if (value.kind == "list") {
-    const at = int(path[0])
-    if (at == null || at < 0 || at >= value.list.length) {
-      return value
-    }
-    let items = value.list
-    if (path.length == 1) {
-      items[at] = REMOVED
-    } else {
-      const inner = items[at]
-      if (inner != null && (inner.kind == "map" || inner.kind == "list") && reaches(inner, path.slice(1))) {
-        items[at] = pruned(inner, path.slice(1))
-      } else {
-        items[at] = REMOVED
-      }
-    }
-    return { kind: "list", list: items }
-  }
-  return value
+  return wirecore.at(value, step)
 }
 
-function reaches(value: json.Value, path: string[]): bool {
-  if (path.length == 0 || value == null) {
-    return false
-  }
-  if (value.kind == "map") {
-    return value.map.has(path[0])
-  }
-  if (value.kind == "list") {
-    const at = int(path[0])
+function has(value: json.Value, step: string): bool {
+  if (value != null && value.kind == "list") {
+    const at = int(step)
     return at != null && at >= 0 && at < value.list.length
   }
-  return false
+  return value != null && value.kind == "map" && value.map.has(step)
+}
+
+function standing(value: json.Value, path: string[]): string[] {
+  let at = value
+  for (let i = 0; i < path.length; i += 1) {
+    if (!has(at, path[i])) {
+      return path.slice(0, i)
+    }
+    at = within(at, path[i])
+  }
+  return path
+}
+
+function pruned(value: json.Value, path: string[]): json.Value {
+  if (value == null || path.length == 0 || !has(value, path[0])) {
+    return value
+  }
+  const inner = path.length == 1 ? null : pruned(within(value, path[0]), path.slice(1))
+  if (value.kind == "list") {
+    let items = value.list
+    items[int(path[0]) ?? 0] = path.length == 1 ? REMOVED : inner
+    return { kind: "list", list: items }
+  }
+  if (value.kind != "map") {
+    return value
+  }
+  let entries = value.map
+  if (path.length == 1) {
+    entries.delete(path[0])
+  } else {
+    entries.set(path[0], inner)
+  }
+  return { kind: "map", map: entries }
 }
 
 function swept(value: json.Value): json.Value {
@@ -517,7 +477,7 @@ function swept(value: json.Value): json.Value {
 function unknownKeyWarnings(data: json.Value, filePath: string): ValidationError[] {
   const tree = schema()
   let found: Issue[] = []
-  const top = field(tree, "properties")
+  const top = wirecore.at(tree, "properties")
   if (data == null || data.kind != "map" || top == null || top.kind != "map") {
     return []
   }
@@ -534,7 +494,7 @@ function unknownKeyWarnings(data: json.Value, filePath: string): ValidationError
   }
   for (const group of EDIT_STRICT_GROUPS) {
     const value = data.map.get(group)
-    const declared = field(field(top, group), "properties")
+    const declared = wirecore.at(wirecore.at(top, group), "properties")
     if (value == null || value.kind != "map" || declared == null || declared.kind != "map") {
       continue
     }
@@ -575,8 +535,9 @@ function checkSettings(parsed: json.Value, filePath: string): Checked uses files
     if (found.some(one => one.path.length == 0)) {
       break
     }
-    for (const one of found) {
-      working = pruned(working, one.path)
+    const before = working
+    for (const path of found.map(one => standing(before, one.path))) {
+      working = pruned(working, path)
     }
     found = issuesOf(working)
     if (found.length == 0) {

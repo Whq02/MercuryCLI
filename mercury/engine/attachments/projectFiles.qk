@@ -1,0 +1,90 @@
+const READ_AGAIN = 2050
+const LEAST_KEPT = 4096
+const MARGIN_PERCENT = 107
+const README_LIMIT = 100000
+const DEFINITION = "^(export (default )?|pub(\\([a-z]+\\))? |public |private |internal |static |abstract |final |async )*(def|class|function|func|fn|interface|struct|type|enum|impl|trait|module) +[A-Za-z_(]"
+const CODE_ONLY = [":!*.md", ":!*.rst", ":!*.txt", ":(exclude,icase,glob)**/*test*/**", ":(exclude,icase,glob)**/*test*", ":(exclude,icase,glob)**/bench*/**"]
+const SHOWN_DEPTH = [":(glob)*", ":(glob)*/*", ":(glob)*/*/*", ":(glob)*/*/*/*"]
+
+function missingTokens(history: dialog.Turn[]): int {
+  const at = history.findLastIndex(turn => turn.role == "assistant")
+  const usage = at < 0 ? null : history[at].usage
+  if (usage == null) {
+    return 0
+  }
+  const before = tokenUsage.getContextInputFromUsage(usage)
+  if (before < LEAST_KEPT || before >= LEAST_KEPT + READ_AGAIN) {
+    return 0
+  }
+  return max(0, READ_AGAIN - usage.output - roughTokenEstimation.roughTokenCountEstimationForMessages(history.slice(at + 1)))
+}
+
+function told(history: dialog.Turn[]): bool {
+  return stepMemory.attached(history).some(turn => turn.parts.some(part => part.kind == "text" && part.attachment == "critical_system_reminder" && wirecore.text(part.fields ?? null, "content").startsWith(prompts.PROJECT_FILES_HEADING)))
+}
+
+function shownPaths(tracked: string[], room: int): string[] {
+  let shown: string[] = []
+  let used = 0
+  for (const path of tracked.sorted((a, b) => a.split("/").length - b.split("/").length)) {
+    if (used >= room) {
+      break
+    }
+    shown.push(path)
+    used += path.length + 1
+  }
+  return shown.sorted()
+}
+
+function readme(cwd: string, tracked: string[]): string[] uses files, shell {
+  const name = tracked.find(path => path.toLowerCase().startsWith("readme"))
+  if (name == null) {
+    return []
+  }
+  const path = paths.join(filesPath.style(), cwd, name)
+  try {
+    return files.stat(path).size > README_LIMIT ? [] : [name, files.read(path)]
+  } catch {
+    return []
+  }
+}
+
+function wholeLines(text: string, room: int): string {
+  if (text.length <= room) {
+    return text
+  }
+  const end = text.lastIndexOf("\n", max(0, room))
+  return end < 0 ? "" : text.slice(0, end)
+}
+
+function getProjectFilesAttachment(request: dialog.Request, seat: string): contextCapsule.Raw[] uses files, shell {
+  if (routeLaw.declaredRouteOf(request.model) != "gemini" || !familyPins.geminiFourOrLater(request.model)) {
+    return []
+  }
+  const tokens = missingTokens(request.history)
+  if (tokens == 0 || told(request.history)) {
+    return []
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const listed = requestContext.gitOutcome(cwd, ["ls-files", "--", ...SHOWN_DEPTH]).stdout
+  const tracked = listed == "" ? [] : listed.split("\n")
+  const room = tokens * MARGIN_PERCENT / 100 * roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN
+  const about = readme(cwd, tracked)
+  const half = about.length == 0 ? 0 : min(about[1].length, room / 2)
+  const shown = shownPaths(tracked, room - half)
+  const list = prompts.projectFiles(shown, tracked.length)
+  const start = about.length == 0 ? "" : wholeLines(about[1], max(half, room - list.length))
+  let content = start == "" ? list : `${list}\n\n${prompts.projectReadme(about[0])}\n${start}`
+  if (content.length < room) {
+    const names = requestContext.gitOutcome(cwd, ["grep", "-n", "-I", "-E", DEFINITION, "--", ...CODE_ONLY]).stdout
+    const heading = `\n\n${prompts.PROJECT_NAMES_HEADING}\n`
+    const fitting = wholeLines(names, room - content.length - heading.length)
+    content += fitting == "" ? "" : heading + fitting
+  }
+  if (content.length < room * 97 / 100) {
+    return []
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("content", { kind: "string", string: content })
+  return [{ type: "critical_system_reminder", text: attachmentText.reminder(content), fields: { kind: "map", map: fields } }]
+}

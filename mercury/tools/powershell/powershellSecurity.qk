@@ -6,7 +6,6 @@ const PASS: Verdict = { behavior: "passthrough", message: "" }
 
 const LEADING_SLASH_DASH = regex.compile("^[/\u{2013}\u{2014}\u{2015}]", "")
 const PARAM_TOKEN = regex.compile("^[-/\u{2013}\u{2014}\u{2015}]", "")
-const PATH_CUT = regex.compile("[\\\\/]", "")
 const EXE_SUFFIX = regex.compile("\\.(?:exe|cmd|bat|com)$", "i")
 const ENV_PROVIDER = regex.compile("^env:", "i")
 
@@ -38,25 +37,13 @@ function normArg(arg: string): string {
   return regex.replace(LEADING_SLASH_DASH, arg, "-")
 }
 
-function leafOf(name: string): string {
-  const parts = regex.split(PATH_CUT, name.toLowerCase())
-  return parts[parts.length - 1]
-}
-
 function isPsExecutable(name: string): bool {
   const lower = name.toLowerCase()
-  return PS_EXES.includes(lower) || PS_EXES.includes(leafOf(name))
+  return PS_EXES.includes(lower) || PS_EXES.includes(filesPath.lastName(name).toLowerCase())
 }
 
 function baseExeName(name: string): string {
-  return regex.replace(EXE_SUFFIX, leafOf(name), "")
-}
-
-function stripQuotes(value: string): string {
-  if (value.length >= 2 && ((value.startsWith("'") && value.endsWith("'")) || (value.startsWith("\"") && value.endsWith("\"")))) {
-    return value.slice(1, value.length - 1)
-  }
-  return value
+  return regex.replace(EXE_SUFFIX, filesPath.lastName(name).toLowerCase(), "")
 }
 
 function isParamToken(element: powershellParser.ParsedCommandElement, index: int): bool {
@@ -105,14 +92,14 @@ function checkNewObject(cmd: powershellParser.ParsedCommandElement): Verdict | n
       if (name.startsWith("-t") && "-typename".startsWith(name)) {
         checkedType = true
         if (inlineValue != null) {
-          const val = stripQuotes(inlineValue)
+          const val = strings.unwrapQuotes(inlineValue)
           if (val == "" || !constrainedLanguageTypes.isConstrainedLanguageAllowedType(val)) {
             return outsideAllowlist(val)
           }
         } else if (i + 1 < cmd.args.length) {
           i += 1
           const kind = powershellParser.argumentTypeAt(cmd, i)
-          const val = stripQuotes(cmd.args[i])
+          const val = strings.unwrapQuotes(cmd.args[i])
           if ((kind != null && kind != "StringConstant") || !constrainedLanguageTypes.isConstrainedLanguageAllowedType(val)) {
             return outsideAllowlist(val)
           }
@@ -125,7 +112,7 @@ function checkNewObject(cmd: powershellParser.ParsedCommandElement): Verdict | n
     } else if (!checkedType) {
       checkedType = true
       const kind = powershellParser.argumentTypeAt(cmd, i)
-      const val = stripQuotes(raw)
+      const val = strings.unwrapQuotes(raw)
       if ((kind != null && kind != "StringConstant") || !constrainedLanguageTypes.isConstrainedLanguageAllowedType(val)) {
         return outsideAllowlist(val)
       }
@@ -169,10 +156,10 @@ function checkStartProcess(cmd: powershellParser.ParsedCommandElement): Verdict 
       if (name == "-verb") {
         let val = ""
         if (inlineValue != null) {
-          val = stripQuotes(inlineValue)
+          val = strings.unwrapQuotes(inlineValue)
         } else if (i + 1 < cmd.args.length) {
           i += 1
-          val = stripQuotes(cmd.args[i])
+          val = strings.unwrapQuotes(cmd.args[i])
         }
         if (val.toLowerCase() == "runas") {
           return ask("The command requests elevated privileges (runas).")
@@ -181,10 +168,10 @@ function checkStartProcess(cmd: powershellParser.ParsedCommandElement): Verdict 
         seenFilePath = true
         let val = ""
         if (inlineValue != null) {
-          val = stripQuotes(inlineValue)
+          val = strings.unwrapQuotes(inlineValue)
         } else if (i + 1 < cmd.args.length) {
           i += 1
-          val = stripQuotes(cmd.args[i])
+          val = strings.unwrapQuotes(cmd.args[i])
         }
         if (isPsExecutable(val)) {
           return ask("The command launches an unvalidatable nested PowerShell.")
@@ -199,7 +186,7 @@ function checkStartProcess(cmd: powershellParser.ParsedCommandElement): Verdict 
       }
     } else if (!seenFilePath) {
       seenFilePath = true
-      if (isPsExecutable(stripQuotes(raw))) {
+      if (isPsExecutable(strings.unwrapQuotes(raw))) {
         return ask("The command launches an unvalidatable nested PowerShell.")
       }
     }
@@ -361,7 +348,7 @@ function powershellCommandIsSafe(parsed: powershellParser.ParsedPowerShellComman
     return ask("The command modifies environment variables.")
   }
   for (let i = 0; i < commands.length; i += 1) {
-    if (ENV_WRITING_CMDLETS.includes(canonicals[i]) && commands[i].args.some(a => regex.test(ENV_PROVIDER, stripQuotes(a)))) {
+    if (ENV_WRITING_CMDLETS.includes(canonicals[i]) && commands[i].args.some(a => regex.test(ENV_PROVIDER, strings.unwrapQuotes(a)))) {
       return ask("The command modifies environment variables.")
     }
   }

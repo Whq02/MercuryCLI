@@ -1,17 +1,12 @@
 type Block = { kind: string, id: string, providerId?: string, name: string, pieces: string[] }
 
 const OLLAMA_WIRE_DUMP_CHARS = 2000
+const SERVER_ERROR = 500
 
 type Shape = { rows: int, thinking: int, content: int, reply: int, reason: string, total: int, head: string, capture: bool }
 
 function emptyShape(): Shape {
   return { rows: 0, thinking: 0, content: 0, reply: 0, reason: "none", total: 0, head: "", capture: false }
-}
-
-function units(text: string): int {
-  let n = 0
-  for (const piece of text) { n += piece.length == 4 ? 2 : 1 }
-  return n
 }
 
 function countChunk(mut shape: Shape, bytes: int[]) {
@@ -38,7 +33,7 @@ function reasoningOnly(s: Stream): bool {
 function dumpLine(model: string, s: Stream, ended: string): string {
   const shape = s.shape
   const kept = shape.head.replaceAll("\r\n", "\u{21b5}").replaceAll("\n", "\u{21b5}")
-  return `[compat:local] /api/chat stream from ${model}: ${shape.rows} rows, thinking ${shape.thinking} chars, content ${shape.content} chars, tool calls ${s.calls}, done_reason ${shape.reason}, ${reasoningOnly(s) ? "reasoning-only" : "reply"}, ended ${ended}, head (first ${units(kept)} of ${shape.total} chars): ${kept}`
+  return `[compat:local] /api/chat stream from ${model}: ${shape.rows} rows, thinking ${shape.thinking} chars, content ${shape.content} chars, tool calls ${s.calls}, done_reason ${shape.reason}, ${reasoningOnly(s) ? "reasoning-only" : "reply"}, ended ${ended}, head (first ${utf8.count(kept)} of ${shape.total} chars): ${kept}`
 }
 
 type Stream = { shape: Shape, ids: wirecore.CallIds, blocks: Block[], served: string, calls: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
@@ -68,13 +63,15 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   }
   const line = wirecore.parse(e.data)
   if (line == null || line.kind != "map") {
-    return [failed(state, "protocol", "The provider sent a line that could not be read.")]
+    return [faulted(state, wirecore.unreadable("The provider sent a line that could not be read."))]
   }
   let counts = state.shape
   counts.rows += 1
   state.shape = counts
-  if (wirecore.at(line, "error") != null) {
-    return [failed(state, "overloaded", "The provider failed during the reply.")]
+  const error = wirecore.at(line, "error")
+  if (error != null) {
+    const told = completions.reportedFault(wirecore.fault("overloaded", "The provider failed during the reply."), error)
+    return [faulted(state, { ...told, retryable: temporaryStreamError.isTemporaryStreamError([], told.said ?? "", SERVER_ERROR) })]
   }
   const message = wirecore.at(line, "message")
   let out: dialog.Event[] = []
@@ -86,9 +83,9 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   const thinking = wirecore.text(message, "thinking")
   const content = wirecore.text(message, "content")
   let shape = state.shape
-  shape.thinking += units(thinking)
-  shape.content += units(content)
-  shape.reply += units(content.trim())
+  shape.thinking += utf8.count(thinking)
+  shape.content += utf8.count(content)
+  shape.reply += utf8.count(content.trim())
   state.shape = shape
   grow(state, out, "thinking", thinking)
   grow(state, out, "text", content)
@@ -145,7 +142,10 @@ function grow(mut state: Stream, mut out: dialog.Event[], kind: string, piece: s
 }
 
 function failed(mut state: Stream, kind: string, message: string): dialog.Event {
-  const fault = wirecore.fault(kind, message)
+  return faulted(state, wirecore.fault(kind, message))
+}
+
+function faulted(mut state: Stream, fault: dialog.Fault): dialog.Event {
   state.fault = fault
   return { ...wirecore.event("error", -1, "", "", ""), fault: fault }
 }

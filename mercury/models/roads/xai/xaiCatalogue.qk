@@ -1,19 +1,5 @@
 const PROXY_CHAT_BACKENDS = ["responses", "chat", "language"]
 
-function strings(value: json.Value): string[] | null {
-  if (value == null || value.kind != "list") {
-    return null
-  }
-  let out: string[] = []
-  for (const item of value.list) {
-    if (item == null || item.kind != "string") {
-      continue
-    }
-    out.push(item.string)
-  }
-  return out
-}
-
 function proxyEfforts(value: json.Value): string[] | null {
   if (value == null || value.kind != "list") {
     return null
@@ -29,12 +15,36 @@ function proxyEfforts(value: json.Value): string[] | null {
   return out
 }
 
+function perMillion(raw: json.Value, key: string): float | null {
+  const centsPerHundredMillion = catalogueBody.price(wirecore.at(raw, key))
+  return centsPerHundredMillion == null ? null : centsPerHundredMillion / 10000.0
+}
+
+function longPrice(raw: json.Value, key: string): float | null {
+  const price = perMillion(raw, `${key}_long_context`)
+  return price != null && price > 0.0 ? price : null
+}
+
+function xaiPrices(raw: json.Value): compatRoadCatalogue.Pricing | null {
+  const input = perMillion(raw, "prompt_text_token_price")
+  const output = perMillion(raw, "completion_text_token_price")
+  if (input == null || output == null) {
+    return null
+  }
+  const threshold = catalogueBody.positive(raw, "long_context_threshold")
+  let tiers: compatRoadCatalogue.PriceTier[] = []
+  if (threshold != null) {
+    tiers.push({ minPromptTokens: threshold, input: longPrice(raw, "prompt_text_token_price"), output: longPrice(raw, "completion_text_token_price"), cacheRead: longPrice(raw, "cached_prompt_text_token_price") })
+  }
+  return { input, output, cacheRead: perMillion(raw, "cached_prompt_text_token_price"), currency: "USD", tiers }
+}
+
 function decodeXaiModel(raw: json.Value): compatRoadCatalogue.Live | null {
   const id = catalogueBody.str(wirecore.at(raw, "id"))
   if (id == null || !xaiPins.isXaiChatModelId(id)) {
     return null
   }
-  const modalities = strings(wirecore.at(raw, "output_modalities"))
+  const modalities = jsonvalue.stringsOrNull(wirecore.at(raw, "output_modalities"))
   if ((modalities != null && !modalities.includes("text")) || wirecore.at(raw, "image_price") != null) {
     return null
   }
@@ -43,7 +53,7 @@ function decodeXaiModel(raw: json.Value): compatRoadCatalogue.Live | null {
     return null
   }
   const caps = wirecore.at(raw, "capabilities")
-  const efforts = strings(wirecore.at(caps, "reasoning_effort")) ?? proxyEfforts(wirecore.at(raw, "reasoning_efforts"))
+  const efforts = jsonvalue.stringsOrNull(wirecore.at(caps, "reasoning_effort")) ?? proxyEfforts(wirecore.at(raw, "reasoning_efforts"))
   const defaultEffort = catalogueBody.str(wirecore.at(caps, "default_reasoning_effort")) ?? (efforts != null ? catalogueBody.str(wirecore.at(raw, "reasoning_effort")) : null)
   return {
     id,
@@ -51,7 +61,9 @@ function decodeXaiModel(raw: json.Value): compatRoadCatalogue.Live | null {
     ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")),
     displayName: catalogueBody.str(wirecore.at(raw, "display_name")) ?? catalogueBody.str(wirecore.at(raw, "name")),
     contextWindow: catalogueBody.positive(raw, "context_length") ?? catalogueBody.positive(raw, "context_window"),
-    aliases: strings(wirecore.at(raw, "aliases")),
+    aliases: jsonvalue.stringsOrNull(wirecore.at(raw, "aliases")),
+    pricing: xaiPrices(raw),
+    inputModalities: jsonvalue.stringsOrNull(wirecore.at(raw, "input_modalities")),
     efforts,
     defaultEffort
   }
@@ -59,7 +71,7 @@ function decodeXaiModel(raw: json.Value): compatRoadCatalogue.Live | null {
 
 function xaiRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = xaiPins.xaiDisplayPin(model.id)
-  return { id: model.id, displayName: model.displayName ?? xaiPins.xaiDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
+  return { id: model.id, displayName: model.displayName ?? xaiPins.xaiDisplayName(model.id), observedAt: pin?.observedAt ?? instants.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
 function xaiPin(id: string): compatRoadCatalogue.Pin | null {
@@ -69,6 +81,10 @@ function xaiPin(id: string): compatRoadCatalogue.Pin | null {
 
 function xaiWireId(id: string): string {
   return id.trim()
+}
+
+function listed(id: string): compatRoadCatalogue.Live | null {
+  return compatRoadCatalogue.listedModel("xai", compatRoadCatalogue.held("xai"), builtInModelTable.stripContextAnnotations(id))
 }
 
 function xaiModelFacts(id: string): xaiPins.XaiDisplayPin | null {
@@ -81,9 +97,13 @@ function xaiModelFacts(id: string): xaiPins.XaiDisplayPin | null {
   let facts: xaiPins.XaiDisplayPin = xaiPins.xaiDisplayPin(model.id) ?? { id: model.id, displayName: "", observedAt: "" }
   facts.id = model.id
   facts.displayName = model.displayName ?? xaiPins.xaiDisplayName(model.id)
-  facts.observedAt = compatRoadCatalogue.day(snapshot.fetchedAtMs)
+  facts.observedAt = instants.day(snapshot.fetchedAtMs)
   if (model.contextWindow != null) {
     facts.contextWindow = model.contextWindow
+  }
+  const inputs = model.inputModalities
+  if (inputs != null && inputs.length > 0) {
+    facts.images = inputs.includes("image")
   }
   if (model.efforts != null) {
     facts.efforts = model.efforts
@@ -95,13 +115,13 @@ function xaiModelFacts(id: string): xaiPins.XaiDisplayPin | null {
 }
 
 function xaiEfforts(id: string): string[] {
-  return xaiModelFacts(id)?.efforts ?? []
+  return xaiModelFacts(id)?.efforts ?? (xaiPins.xaiDisplayPin(id) == null ? xaiPins.XAI_DISPLAY_PINS[0].efforts ?? [] : [])
 }
 
 function xaiImages(id: string): bool {
-  return xaiModelFacts(id)?.images ?? false
+  return xaiModelFacts(id)?.images ?? true
 }
 
 function xaiLiveContextWindow(id: string): int | null {
-  return compatRoadCatalogue.held("xai")?.models.find(row => row.id.toLowerCase() == id)?.contextWindow
+  return listed(id)?.contextWindow
 }

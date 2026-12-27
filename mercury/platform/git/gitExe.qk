@@ -1,22 +1,47 @@
-function gitExe(): string uses files, shell {
+const LAUNCHER = regex.compile("^(.+)\\\\(?:cmd|bin)\\\\git\\.exe$", "i")
+const OWN_FOLDERS = ["clangarm64", "ucrt64", "mingw64", "mingw32"]
+const PACKAGE = regex.compile("^mingw-w64-\\S*git (\\d+)\\.(\\d+)\\.", "m")
+
+cache(8) let behindLaunchers: Map<string, string> = new Map()
+
+door function behindLauncher(launcher: string): string uses files {
+  const known = behindLaunchers.get(launcher)
+  if (known != null) {
+    return known
+  }
+  const own = gitItself(launcher) ?? launcher
+  behindLaunchers.set(launcher, own)
+  return own
+}
+
+function gitItself(launcher: string): string | null uses files {
+  const placed = regex.find(LAUNCHER, launcher, 0)
+  const root = placed == null ? null : regex.group(placed, launcher, 1)
+  if (root == null) {
+    return null
+  }
+  const packages = files.read(`${root}\\etc\\package-versions.txt`) catch {
+    return null
+  }
+  const named = regex.find(PACKAGE, packages, 0)
+  if (named == null || !setsItsRoom(int(regex.group(named, packages, 1) ?? ""), int(regex.group(named, packages, 2) ?? ""))) {
+    return null
+  }
+  for (const folder of OWN_FOLDERS) {
+    const own = `${root}\\${folder}\\bin\\git.exe`
+    if (folders.exists(own)) {
+      return own
+    }
+  }
+  return null
+}
+
+function setsItsRoom(major: int | null, minor: int | null): bool {
+  return major != null && minor != null && (major > 2 || major == 2 && minor >= 26)
+}
+
+function gitExe(): string uses files, shell from spawnArgs, unknownFolders, extensionSources {
   const executable = which.whichSync("git", "own") ?? "git"
-  if (files.system() != "macos" || executable != "/usr/bin/git") {
-    return executable
-  }
-  const developer = (shell.env("DEVELOPER_DIR") ?? "").trim()
-  const directories = developer != "" ? [developer] : ["/Library/Developer/CommandLineTools", "/Applications/Xcode.app/Contents/Developer"]
-  for (const directory of directories) {
-    if (!directory.startsWith("/")) {
-      continue
-    }
-    const base = directory.endsWith(".app") ? `${directory}/Contents/Developer` : directory
-    const candidate = `${base}/usr/bin/git`
-    try {
-      if (files.stat(candidate).kind == "file") {
-        return candidate
-      }
-    } catch {
-    }
-  }
-  return executable
+  const system = files.system()
+  return system == "windows" ? behindLauncher(executable) : system == "macos" && executable == "/usr/bin/git" ? appleTools.behindStandIn("git") : executable
 }

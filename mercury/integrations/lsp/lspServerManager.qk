@@ -2,7 +2,9 @@ const REVALIDATE_MAX_BYTES = 10000000
 
 type LspError = { message: string, server: string, attempts: int, cause: string, start: bool, code: int, aborted: bool, timedOut: bool }
 
-type Tracking = { openGeneration: int, version: int, mtime: int, size: int, disk: bool, quiet: bool }
+type Tracking = { openGeneration: int, version: int, mtime: int, size: int, disk: bool, quiet: bool, end: workspaceEditApply.Position }
+
+type WarmFile = { uri: string, mtime: int, size: int }
 
 type ImplicitRoot = { generation: int, at: clock.Awake }
 
@@ -13,6 +15,10 @@ type Server = {
   config: lspTypes.ServerConfig,
   state: string,
   channel: rpcChild.Channel,
+  shared: bool,
+  pid: int,
+  ending: string,
+  replacing: bool,
   capabilities: json.Value,
   initialized: bool,
   startFailed: bool,
@@ -24,44 +30,64 @@ type Server = {
   restartCount: int,
   crashRecoveries: int,
   generation: int,
-  stops: int,
   initFailures: int,
   missingComponentCall: int,
   lastActivityAt: clock.Awake | null,
+  warm: { until: clock.Awake, file: WarmFile | null } | null,
   heardAt: clock.Awake | null,
+  began: clock.Awake | null,
+  greeting: int,
+  startedAt: clock.Awake | null,
+  opening: int,
+  slowest: int,
+  variables: hostEnv.Stand,
+  measuredAt: clock.Awake | null,
+  held: int,
+  copies: Map<string, clock.Awake>,
+  note: string,
   pulse: serverPulse.Pulse | null,
   hangs: int,
   nextId: int,
   replies: Map<string, json.Value>,
   publications: Map<string, clock.Awake>,
   pullsInFlight: Map<int, publishedDiagnostics.Pull>,
+  asks: Map<int, brokenElsewhere.Ask>,
   pullRegistrations: string[],
   stderrTail: string[],
   rust: bool,
   quiescent: bool,
+  indexing: string[],
+  indexHeardAt: clock.Awake | null,
+  indexBegan: int,
+  check: projectCheck.Check,
+  changedNames: string[],
+  silent: int,
+  pushed: bool,
   confined: bool,
   capturing: bool,
   captures: int,
   captured: json.Value
 }
 
-type Revalidation = { checked: int, resynced: string[], closed: string[], failed: string[] }
+type Revalidation = { resynced: string[] }
 
 type Answer = { claimed: bool, value: json.Value }
 
 type World = {
   compiler: tsNative.Session | null,
+  compilerAt: clock.Awake | null,
   servers: Server[],
   extensionToServers: Map<string, string[]>,
   documents: Map<string, Map<string, Tracking>>,
+  cold: coldWrites.Cold[],
+  patient: bool,
   initState: string,
-  lastFailure: string,
   cwd: string,
   call: int,
   owner: string,
   seat: string,
   reports: Map<string, Report>,
-  baselines: Map<string, lspDiagnosticRegistry.Baseline[]>,
+  baselines: Map<string, lspDiagnosticRegistry.Before>,
   pending: lspDiagnosticRegistry.Pending[],
   awaiting: Map<string, lspDiagnosticRegistry.Awaiting>,
   delivered: Map<string, string[]>,
@@ -69,18 +95,25 @@ type World = {
   pulls: Map<string, lspDiagnosticRegistry.PullBaseline>,
   cutoff: clock.Awake | null,
   callerWaits: clock.Awake | null,
+  restsSince: clock.Awake | null,
   evidence: impactEvidence.Store,
-  implicitRoots: Map<string, ImplicitRoot>
+  implicitRoots: Map<string, ImplicitRoot>,
+  sought: Map<string, int>,
+  changes: brokenElsewhere.Change[],
+  looks: brokenElsewhere.Look[],
+  swept: Map<string, string[]>
 }
 
 function world(cwd: string): World {
   return {
     compiler: null,
+    compilerAt: null,
     servers: [],
     extensionToServers: new Map(),
     documents: new Map(),
+    cold: [],
+    patient: false,
     initState: "not-started",
-    lastFailure: "",
     cwd,
     call: 0,
     owner: "",
@@ -94,8 +127,13 @@ function world(cwd: string): World {
     pulls: new Map(),
     cutoff: null,
     callerWaits: null,
+    restsSince: null,
     evidence: impactEvidence.store(),
-    implicitRoots: new Map()
+    implicitRoots: new Map(),
+    sought: new Map(),
+    changes: [],
+    looks: [],
+    swept: new Map()
   }
 }
 
@@ -119,6 +157,10 @@ function fresh(name: string, config: lspTypes.ServerConfig): Server {
     config,
     state: "stopped",
     channel: rpcChild.closed("length"),
+    shared: false,
+    pid: 0,
+    ending: "",
+    replacing: false,
     capabilities: null,
     initialized: false,
     startFailed: false,
@@ -130,21 +172,39 @@ function fresh(name: string, config: lspTypes.ServerConfig): Server {
     restartCount: 0,
     crashRecoveries: 0,
     generation: 0,
-    stops: 0,
     initFailures: 0,
     missingComponentCall: 0,
     lastActivityAt: null,
+    warm: null,
     heardAt: null,
+    began: null,
+    greeting: -1,
+    startedAt: null,
+    opening: 0,
+    slowest: 0,
+    variables: { turn: 0, written: 0, steering: "" },
+    measuredAt: null,
+    held: 0,
+    copies: new Map(),
+    note: "",
     pulse: null,
     hangs: 0,
     nextId: 0,
     replies: new Map(),
     publications: new Map(),
     pullsInFlight: new Map(),
+    asks: new Map(),
     pullRegistrations: [],
     stderrTail: [],
-    rust: name == "catalogue:rust-analyzer",
+    rust: lspTypes.kindOf(name, config) == "catalogue:rust-analyzer",
     quiescent: false,
+    indexing: [],
+    indexHeardAt: null,
+    indexBegan: 0,
+    check: projectCheck.blank(),
+    changedNames: [],
+    silent: 0,
+    pushed: false,
     confined: false,
     capturing: false,
     captures: 0,
@@ -195,27 +255,57 @@ function refresh(mut w: World) uses files, shell {
   }
 }
 
-function extensionOf(filePath: string): string uses files {
-  return paths.extname(filesPath.style(), filePath).toLowerCase()
+function realPath(w: World, filePath: string): string uses files {
+  const style = filesPath.style()
+  if (!paths.isAbsolute(style, filePath) || paths.within(style, w.cwd, filePath)) {
+    return filePath
+  }
+  return files.realpath(filePath) catch {
+    return filePath
+  }
 }
 
-function getServersForFile(w: World, filePath: string): int[] uses files {
-  const ext = extensionOf(filePath)
+function joinProjects(mut w: World, filePath: string, ext: string) uses files, shell {
+  const names = w.extensionToServers.get(ext) ?? []
+  const given = w.servers.some(s => names.includes(s.name) && !["mercury-builtin", "mercury-catalogue"].includes(s.config.source))
+  if (given || !paths.isAbsolute(filesPath.style(), filePath)) {
+    return
+  }
+  const seek = names.length == 0 && w.sought.get(ext) != w.call
+  w.sought.set(ext, w.call)
+  for (const row of [...serverCatalogue.projectServers(filePath, ext, w.cwd, names, seek), ...pyrightLane.projectServers(filePath, ext, w.cwd, names)]) {
+    w.servers.push(fresh(row.name, row.config))
+    claim(w, row.name, row.config)
+  }
+}
+
+function getServersForFile(mut w: World, filePath: string): int[] uses files, shell {
+  const ext = filesPath.extname(filePath)
   if (ext == "") {
     return []
   }
-  const names = w.extensionToServers.get(ext) ?? []
+  const own = realPath(w, filePath)
+  joinProjects(w, own, ext)
+  let kinds: string[] = []
   let out: int[] = []
-  for (const name of names) {
+  for (const name of w.extensionToServers.get(ext) ?? []) {
     const i = find(w, name)
-    if (i >= 0) {
+    if (i < 0 || !nearestProject.serves(w.servers[i].config, own)) {
+      continue
+    }
+    const kind = lspTypes.kindOf(name, w.servers[i].config)
+    const at = kinds.indexOf(kind)
+    if (at < 0) {
+      kinds.push(kind)
       out.push(i)
+    } else if (nearestProject.closer(w.servers[i].config, w.servers[out[at]].config)) {
+      out[at] = i
     }
   }
   return out
 }
 
-function getServerForFile(w: World, filePath: string): int uses files {
+function getServerForFile(mut w: World, filePath: string): int uses files, shell {
   const claimants = getServersForFile(w, filePath)
   if (claimants.length == 0) {
     return -1
@@ -228,14 +318,19 @@ function getServerForFile(w: World, filePath: string): int uses files {
   return claimants[0]
 }
 
-function readyFor(mut w: World, i: int) uses files, shell, network, clock fails LspError {
-  if (w.servers[i].state == "running") {
+function readyFor(mut w: World, i: int, waits: bool = true) uses files, shell, network, clock fails LspError {
+  const name = w.servers[i].name
+  if (lspServerInstance.left(w.servers[i]) || lspServerInstance.behindVariables(w, i)) {
+    lspServerInstance.moved(w, i)
+  }
+  const k = find(w, name)
+  if (w.servers[k].state == "running") {
     return
   }
-  if (w.servers[i].state == "stopping") {
-    lspServerInstance.stop(w, i)
+  if (w.servers[k].state == "stopping") {
+    lspServerInstance.stop(w, k)
   }
-  lspServerInstance.start(w, i)
+  lspServerInstance.start(w, find(w, name), waits)
 }
 
 function ensureServerStarted(mut w: World, filePath: string): int uses files, shell, network, clock fails LspError {
@@ -283,13 +378,49 @@ function deleteTracking(mut w: World, uri: string, serverName: string) {
   }
 }
 
+function projectFile(w: World, s: Server): WarmFile | null {
+  if (!s.config.packs.includes("typescript") && !s.config.packs.includes("pyright")) return null
+  let file: WarmFile | null = null
+  for (const [uri, docs] of w.documents) {
+    const entry = docs.get(s.name)
+    if (entry == null || entry.openGeneration != s.generation || !entry.disk || entry.quiet) continue
+    if (entry.size <= REVALIDATE_MAX_BYTES && (file == null || entry.size < file.size)) {
+      file = { uri, mtime: entry.mtime, size: entry.size }
+    }
+  }
+  return file
+}
+
+function warmProject(mut w: World, i: int, file: WarmFile) uses files, shell, network, clock {
+  if (coldWrites.holds(w, w.servers[i].name, file.uri)) return
+  const path = hostPaths.fileURLToPath(file.uri)
+  if (path == null) return
+  const hint = diskHint(path)
+  if (!hint.disk || hint.mtime != file.mtime || hint.size != file.size) return
+  try {
+    const text = files.part(path, 0, file.size)
+    if (text.length != file.size) return
+    openQuietly(w, i, path, text)
+    if (w.servers[i].config.packs.includes("pyright")) {
+      const doc = tracking(w, file.uri, w.servers[i].name)
+      if (doc != null) publishedDiagnostics.request(w, i, file.uri, doc, clock.awake())
+    }
+  } catch (e: LspError | FileError) {}
+}
+
+function forgotten(mut w: World, serverName: string) {
+  for (const uri of w.documents.keys()) {
+    deleteTracking(w, uri, serverName)
+  }
+}
+
 function isTrackedCurrent(w: World, uri: string, i: int): bool {
   const entry = tracking(w, uri, w.servers[i].name)
   return w.servers[i].state == "running" && entry != null && entry.openGeneration == w.servers[i].generation
 }
 
 function languageIdFor(s: Server, filePath: string): string uses files {
-  const ext = extensionOf(filePath)
+  const ext = filesPath.extname(filePath)
   for (const [key, language] of s.config.extensionToLanguage) {
     if (key.toLowerCase() == ext) {
       return language
@@ -301,10 +432,32 @@ function languageIdFor(s: Server, filePath: string): string uses files {
 function diskHint(filePath: string): Tracking uses files, shell {
   try {
     const stat = files.stat(hostPaths.documentPath(filePath))
-    return { openGeneration: 0, version: 0, mtime: stat.modified, size: stat.size, disk: true, quiet: false }
+    return { openGeneration: 0, version: 0, mtime: stat.modified, size: stat.size, disk: true, quiet: false, end: { line: 0, character: 0 } }
   } catch (e: NotFound | Denied) {
-    return { openGeneration: 0, version: 0, mtime: 0, size: 0, disk: false, quiet: false }
+    return { openGeneration: 0, version: 0, mtime: 0, size: 0, disk: false, quiet: false, end: { line: 0, character: 0 } }
   }
+}
+
+function endOf(text: string): workspaceEditApply.Position {
+  let line = 0
+  let from = 0
+  while (true) {
+    const at = text.indexOf("\n", from)
+    if (at < 0) {
+      break
+    }
+    line += 1
+    from = at + 1
+  }
+  return { line, character: workspaceEditApply.bytesToUnits(text, from, text.length) }
+}
+
+function changeOf(capabilities: json.Value, uri: string, version: int, held: workspaceEditApply.Position, text: string): string {
+  const sync = wirecore.at(capabilities, "textDocumentSync")
+  const kind = sync != null && sync.kind == "map" ? wirecore.at(sync, "change") : sync
+  const ranged = kind != null && kind.kind == "int" && kind == 2
+  const range = ranged ? `"range":{"start":{"line":0,"character":0},"end":{"line":${held.line},"character":${held.character}}},` : ""
+  return `{"textDocument":{"uri":${json.stringify(uri)},"version":${version}},"contentChanges":[{${range}"text":${json.stringify(text)}}]}`
 }
 
 function forEachClaimant(mut w: World, operation: string, filePath: string, action: string, text: string) uses files, shell, network, clock fails LspError {
@@ -344,18 +497,24 @@ function forEachClaimant(mut w: World, operation: string, filePath: string, acti
 }
 
 function act(mut w: World, i: int, filePath: string, action: string, text: string) uses files, shell, network, clock fails LspError {
+  if (coldWrites.keeps(w, i, filePath, action, text)) {
+    return
+  }
   const uri = hostPaths.documentUri(filePath)
   if (action == "open") {
     openOnServer(w, i, filePath, text)
+    asked(w, i, filePath)
   } else if (action == "change") {
+    asked(w, i, filePath)
     if (!isTrackedCurrent(w, uri, i)) {
       openOnServer(w, i, filePath, text)
       return
     }
     const existing = tracking(w, uri, w.servers[i].name)
     const nextVersion = (existing == null ? 1 : existing.version) + 1
-    lspServerInstance.sendNotification(w, i, "textDocument/didChange", `{"textDocument":{"uri":${json.stringify(uri)},"version":${nextVersion}},"contentChanges":[{"text":${json.stringify(text)}}]}`)
+    lspServerInstance.sendNotification(w, i, "textDocument/didChange", changeOf(w.servers[i].capabilities, uri, nextVersion, existing?.end ?? { line: 0, character: 0 }, text))
     let entry = diskHint(filePath)
+    entry.end = endOf(text)
     entry.openGeneration = w.servers[i].generation
     entry.version = nextVersion
     setTracking(w, uri, w.servers[i].name, entry)
@@ -382,6 +541,14 @@ function act(mut w: World, i: int, filePath: string, action: string, text: strin
   }
 }
 
+function asked(mut w: World, i: int, filePath: string) uses files, clock {
+  if (w.servers[i].config.copies == 0) {
+    return
+  }
+  const folder = paths.dirname(filesPath.style(), filePath)
+  w.servers[i].copies.set(gitRoot.findGitRoot(folder) ?? (tsImplicitProject.within(w.cwd, folder) ? w.cwd : folder), clock.awake())
+}
+
 function openOnServer(mut w: World, i: int, filePath: string, text: string) uses files, shell, network, clock fails LspError {
   const name = w.servers[i].name
   readyFor(w, find(w, name))
@@ -399,6 +566,7 @@ function openOnServer(mut w: World, i: int, filePath: string, text: string) uses
   lspDiagnosticRegistry.noteDocumentLifecycle(w, name, filePath)
   lspServerInstance.sendNotification(w, k, "textDocument/didOpen", `{"textDocument":{"uri":${json.stringify(uri)},"languageId":${json.stringify(languageId)},"version":1,"text":${json.stringify(text)}}}`)
   let entry = diskHint(filePath)
+  entry.end = endOf(text)
   entry.openGeneration = w.servers[k].generation
   entry.version = 1
   setTracking(w, uri, name, entry)
@@ -412,6 +580,7 @@ function openQuietly(mut w: World, i: int, filePath: string, text: string) uses 
   const uri = hostPaths.documentUri(filePath)
   lspServerInstance.sendNotification(w, i, "textDocument/didOpen", `{"textDocument":{"uri":${json.stringify(uri)},"languageId":${json.stringify(languageIdFor(w.servers[i], filePath))},"version":1,"text":${json.stringify(text)}}}`)
   let entry = diskHint(filePath)
+  entry.end = endOf(text)
   entry.openGeneration = w.servers[i].generation
   entry.version = 1
   entry.quiet = true
@@ -425,13 +594,25 @@ function quietChange(mut w: World, filePath: string, text: string) uses files, s
     if (i < 0 || w.servers[i].state != "running" || held.openGeneration != w.servers[i].generation) {
       continue
     }
-    lspServerInstance.sendNotification(w, i, "textDocument/didChange", `{"textDocument":{"uri":${json.stringify(uri)},"version":${held.version + 1}},"contentChanges":[{"text":${json.stringify(text)}}]}`)
+    lspServerInstance.sendNotification(w, i, "textDocument/didChange", changeOf(w.servers[i].capabilities, uri, held.version + 1, held.end, text))
     let entry = diskHint(filePath)
+    entry.end = endOf(text)
     entry.openGeneration = held.openGeneration
     entry.version = held.version + 1
     entry.quiet = true
     setTracking(w, uri, serverName, entry)
   }
+}
+
+function changeText(mut w: World, i: int, filePath: string, text: string) uses files, shell, network, clock fails LspError {
+  const uri = hostPaths.documentUri(filePath)
+  const name = w.servers[i].name
+  const held = tracking(w, uri, name)
+  if (held == null || !isTrackedCurrent(w, uri, i)) {
+    return
+  }
+  lspServerInstance.sendNotification(w, i, "textDocument/didChange", changeOf(w.servers[i].capabilities, uri, held.version + 1, held.end, text))
+  setTracking(w, uri, name, { ...held, version: held.version + 1, end: endOf(text) })
 }
 
 function openFile(mut w: World, filePath: string, text: string) uses files, shell, network, clock fails LspError {
@@ -455,7 +636,7 @@ function changeAndSaveFile(mut w: World, filePath: string, text: string) uses fi
   saveFile(w, filePath)
 }
 
-function getDocumentVersion(w: World, filePath: string): int uses files, shell {
+function getDocumentVersion(mut w: World, filePath: string): int uses files, shell {
   const i = getServerForFile(w, filePath)
   if (i < 0) {
     return -1
@@ -464,59 +645,25 @@ function getDocumentVersion(w: World, filePath: string): int uses files, shell {
   return isTrackedCurrent(w, uri, i) ? tracking(w, uri, w.servers[i].name)?.version ?? -1 : -1
 }
 
-function isFileOpen(w: World, filePath: string): bool uses files, shell {
+function isFileOpen(mut w: World, filePath: string): bool uses files, shell {
   const i = getServerForFile(w, filePath)
   if (i < 0) {
     return false
   }
   const uri = hostPaths.documentUri(filePath)
-  return isTrackedCurrent(w, uri, i) && tracking(w, uri, w.servers[i].name)?.quiet != true
-}
-
-function closeAllFiles(mut w: World): int uses files, shell, network, clock {
-  let pairs: string[][] = []
-  for (const [uri, perDoc] of w.documents) {
-    for (const serverName of perDoc.keys()) {
-      pairs.push([uri, serverName])
-    }
-  }
-  let closed = 0
-  for (const pair of pairs) {
-    const uri = pair[0]
-    const serverName = pair[1]
-    const entry = tracking(w, uri, serverName)
-    const i = find(w, serverName)
-    if (i >= 0 && entry != null && w.servers[i].state == "running" && entry.openGeneration == w.servers[i].generation) {
-      try {
-        lspServerInstance.sendNotification(w, i, "textDocument/didClose", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
-        closed += 1
-      } catch (e: LspError) {
-      }
-    }
-    const path = hostPaths.fileURLToPath(uri)
-    if (path != null) {
-      lspDiagnosticRegistry.noteDocumentLifecycle(w, serverName, path)
-    }
-    deleteTracking(w, uri, serverName)
-  }
-  return closed
+  return isTrackedCurrent(w, uri, i) && tracking(w, uri, w.servers[i].name)?.quiet != true && !coldWrites.holds(w, w.servers[i].name, uri)
 }
 
 function revalidateOpenDocuments(mut w: World): Revalidation uses files, shell, network, clock {
-  let report: Revalidation = { checked: 0, resynced: [], closed: [], failed: [] }
+  let report: Revalidation = { resynced: [] }
   for (const uri of w.documents.keys()) {
     const path = hostPaths.fileURLToPath(uri)
-    if (path == null) {
+    if (path == null || w.cold.some(each => each.uri == uri)) {
       continue
     }
-    report.checked += 1
     const state = revalidate(w, uri, path)
     if (state == "resynced") {
       report.resynced.push(path)
-    } else if (state == "closed") {
-      report.closed.push(path)
-    } else if (state == "failed") {
-      report.failed.push(path)
     }
   }
   return report
@@ -563,7 +710,7 @@ function revalidate(mut w: World, uri: string, path: string): "unchanged" | "res
       return "resynced"
     }
     changeFile(w, path, text)
-    lspDiagnosticRegistry.noteOutOfBandWrite(w, path, versions)
+    lspDiagnosticRegistry.noteOutOfBandWrite(w, path, text, versions)
     return "resynced"
   } catch (e: LspError | FileError) {
     return "failed"
@@ -583,6 +730,7 @@ function shutdown(mut w: World): ServerStop[] uses files, shell, network, clock 
   w.servers = []
   w.extensionToServers = new Map()
   w.documents = new Map()
+  w.cold = []
   w.implicitRoots = new Map()
   return stopped
 }

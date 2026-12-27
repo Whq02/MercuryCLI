@@ -1,7 +1,5 @@
-const DEVICE_FAMILIES = ["openai", "xai", "moonshot", "nous", "huggingface", "meta", "orcarouter"]
-
 function offers(id: string): bool {
-  return DEVICE_FAMILIES.includes(id)
+  return (loginFamilyRows.cardOf(id)?.signs ?? []).some(sign => sign.ends == "device")
 }
 
 function run(id: string, plan: string): int uses files, screen, shell, network, random, clock, secrets {

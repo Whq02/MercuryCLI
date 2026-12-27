@@ -221,20 +221,6 @@ function goSelection(action: json.Value, intent: string): bool {
   return false
 }
 
-function identifier(name: string): bool {
-  if (name == "") {
-    return false
-  }
-  for (let i = 0; i < name.length; i += 1) {
-    const c = name.charCodeAt(i)
-    const letter = c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
-    if (!(letter || i > 0 && c >= 48 && c <= 57)) {
-      return false
-    }
-  }
-  return true
-}
-
 function refreshedActionEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: opsPrepare.EditRequest): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
   const fresh = fetchCodeActions(w, env, req.params, "")
   let matches: json.Value[] = []
@@ -262,7 +248,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   const input = env.input
   const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
   const intent = target != "" ? "moveSymbol" : input.refactor ?? ""
-  const extension = lspServerManager.extensionOf(env.absolutePath)
+  const extension = filesPath.extname(env.absolutePath)
   const primary = lspServerManager.getServerForFile(w, env.absolutePath)
   let language = ""
   if (primary >= 0) {
@@ -307,7 +293,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
     if (language == "go" && intent == "addParameter") {
       return refuse(ideLspWords.LSP_REFACTOR_GO_ADD_PARAMETER)
     }
-    if (input.newName != null && !identifier(newName)) {
+    if (input.newName != null && !strings.identifier(newName)) {
       return refuse(ideLspWords.LSP_REFACTOR_IDENTIFIER)
     }
   }
@@ -372,6 +358,10 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   }
   if (native && !nativeRefactor) {
     actions = nativeActions.composed(w, env.absolutePath, source, range, kind, actions, contextDiagnostics, fileDiagnostics)
+  }
+  if (language == "python" && (kind == "source.addMissingImports" || kind == "source")) {
+    const added = pythonImports.missingImports(w, env.absolutePath, source, fileDiagnostics)
+    actions = added == null ? actions : [...actions, added]
   }
   let choices: tsRefactors.Choices | null = null
   if (nativeRefactor || native && kind == "") {

@@ -1,8 +1,11 @@
+const SECOND_LOOK_QUIET_MS = 2000
+const SECOND_LOOK_MOST_MS = 8000
+
 type Report = { items: json.Value[], incomplete: bool }
 
-type Summary = { state: string, errors: int, warnings: int, lead: string, text: string }
+type Summary = { errors: int, lead: string, text: string }
 
-function pushOnlyNames(w: lspServerManager.World, path: string): string[] uses files {
+function pushOnlyNames(mut w: lspServerManager.World, path: string): string[] uses files, shell {
   let names: string[] = []
   for (const i of lspServerManager.getServersForFile(w, path)) {
     if (!publishedDiagnostics.pullable(w.servers[i])) {
@@ -40,6 +43,32 @@ function settledPublications(mut w: lspServerManager.World, given: string[], dea
       if (w.servers[i].state == "running") {
         lspClient.pump(w, i, 10)
       }
+    }
+  }
+}
+
+function newestOf(w: lspServerManager.World, given: string[]): int uses files, shell {
+  let newest = 0
+  for (const path of given) {
+    newest = math.max(newest, lspDiagnosticRegistry.newestReportOf(w, hostPaths.documentPath(path)))
+  }
+  return newest
+}
+
+function quieted(mut w: lspServerManager.World, given: string[]) uses files, shell, network, clock {
+  const deadline = clock.awake() + SECOND_LOOK_MOST_MS
+  let seen = newestOf(w, given)
+  let quietUntil = clock.awake() + SECOND_LOOK_QUIET_MS
+  while (clock.awake() < deadline && clock.awake() < quietUntil) {
+    for (let i = 0; i < w.servers.length; i += 1) {
+      if (w.servers[i].state == "running") {
+        lspClient.pump(w, i, 10)
+      }
+    }
+    const newest = newestOf(w, given)
+    if (newest != seen) {
+      seen = newest
+      quietUntil = clock.awake() + SECOND_LOOK_QUIET_MS
     }
   }
 }
@@ -104,5 +133,5 @@ function feedbackSummary(cwd: string, before: Map<string, Report>, after: Map<st
   }
   const lead = errors == 0 ? "" : added > 0 || unsure ? prompts.lspAppliedWithErrors(added, errors) : prompts.lspNoNewErrors(errors)
   const text = [prompts.lspPostApplyDiagnosticsAcross(errors, warnings, after.size), ...details].join("\n")
-  return { state: incomplete.length > 0 ? "incomplete" : "fresh", errors, warnings, lead, text }
+  return { errors, lead, text }
 }

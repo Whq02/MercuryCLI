@@ -93,7 +93,14 @@ door function keys(code: int, message: int, event: int): int uses shell, clock {
   return dispatch(code, message, event, true)
 }
 
-door function attach(): Watch | null uses shell, clock fails system.Missing {
+function attach(): bool uses shell, clock fails system.Missing {
+  const watch = listen()
+  if (watch == null) { return false }
+  detach(watch)
+  return true
+}
+
+door function listen(): Watch | null uses shell, clock fails system.Missing {
   const instance = system.call(kernel("GetModuleHandleW"), "p>p", [0])
   const hook = windowWin.user("SetWindowsHookExW")
   const keyboard = system.call(hook, "pppp>p", [13, system.callback(keys), instance, 0])

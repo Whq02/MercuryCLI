@@ -1,0 +1,116 @@
+const SEAT = "mercury/seat"
+const OPTIONS = "mercury/options"
+const UNREAD = "mercury/unread"
+const SIGN_INS = "mercury/signIns"
+const SIGN_IN_ANSWERS = "mercury/signInAnswers"
+const FILES = "mercury/files"
+const RESULT_CHARS = "mercury/resultChars"
+
+type Reads = { at: string[], bytes: int, most: int }
+
+type Handed = { input: json.Value, meta: Map<string, json.Value>, requests: Map<string, signInRefusal.Observation> }
+
+function readsOf(meta: json.Value): Reads | null {
+  const declared = wirecore.at(meta, FILES)
+  const at = jsonvalue.strings(wirecore.at(declared, "at"))
+  return at.length == 0 ? null : { at, bytes: wirecore.number(declared, "bytes"), most: wirecore.number(declared, "most") }
+}
+
+function named(at: string, given: json.Value): string[] {
+  let found = [given]
+  for (const part of at.split(".")) {
+    let next: json.Value[] = []
+    for (const each of found) {
+      if (part.endsWith("[]")) {
+        next.push(...wirecore.list(each, part.slice(0, part.length - 2)))
+      } else {
+        next.push(wirecore.at(each, part))
+      }
+    }
+    found = next
+  }
+  return jsonvalue.strings({ kind: "list", list: found })
+}
+
+function pathsOf(reads: Reads, given: json.Value): string[] {
+  let paths: string[] = []
+  for (const at of reads.at) {
+    paths.push(...named(at, given))
+  }
+  return paths
+}
+
+function permission(reads: Reads, wire: string, given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, random {
+  for (const path of pathsOf(reads, given)) {
+    const decision = filesystem.checkReadPermissionForTool({ name: wire, path, seat }, given, context)
+    if (decision.behavior != "allow") {
+      return decision
+    }
+  }
+  return tool.allows(given, context, seat)
+}
+
+function fileOf(path: string, most: int): json.Value uses files, secrets {
+  let file: Map<string, json.Value> = new Map()
+  file.set("path", path)
+  let step = "stat"
+  try {
+    const stat = files.stat(path)
+    file.set("kind", stat.kind)
+    file.set("bytes", stat.size)
+    if (stat.kind == "file" && stat.size <= most) {
+      step = "open"
+      file.set("text", storedKeys.withoutKeys(files.read(path)))
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    file.set("kind", e.kind == "NotFound" && step == "stat" ? "missing" : "unread")
+    file.set("why", `EACCES: permission denied, ${step} '${path}'`)
+  }
+  return { kind: "map", map: file }
+}
+
+function filesOf(reads: Reads, given: json.Value, seat: string): json.Value uses files, shell, secrets {
+  let out: Map<string, json.Value> = new Map()
+  for (const path of pathsOf(reads, given).slice(0, reads.most)) {
+    if (!filesPath.hasControlCharacter(path) && !out.has(path)) {
+      out.set(path, fileOf(filesPath.expandPath(path, filesCwd.getCwd(seat)), reads.bytes))
+    }
+  }
+  return { kind: "map", map: out }
+}
+
+function handed(extension: string, reads: Reads | null, given: json.Value, seat: string): Handed uses files, shell, secrets {
+  let meta: Map<string, json.Value> = new Map()
+  let requests: Map<string, signInRefusal.Observation> = new Map()
+  if (seat != "") {
+    meta.set(SEAT, seat)
+  }
+  const needs = extensionNeeds.needsOf(extension)
+  let keys: Map<string, json.Value> = new Map()
+  for (const each of needs.signIns) {
+    keys.set(each.id, each.key)
+    const request = signInRefusal.captureSignInRequest(each.id, each.key)
+    if (request == null) {
+      continue
+    }
+    requests.set(each.id, request)
+  }
+  meta.set(OPTIONS, { kind: "map", map: needs.values })
+  meta.set(SIGN_INS, { kind: "map", map: keys })
+  meta.set(UNREAD, { kind: "bool", bool: needs.unread })
+  if (reads != null) {
+    meta.set(FILES, filesOf(reads, given, seat))
+  }
+  return { input: storedKeys.valueWithoutKeys(given), meta, requests }
+}
+
+function heard(handed: Handed, meta: json.Value) uses files, shell, clock, random, screen, secrets {
+  const answers = wirecore.at(meta, SIGN_IN_ANSWERS)
+  for (const [id, request] of handed.requests) {
+    const answer = wirecore.at(answers, id)
+    if (answer == null) {
+      continue
+    }
+    signInRefusal.observeSignInResponse(request, wirecore.number(answer, "status"), wirecore.text(answer, "message"))
+  }
+}

@@ -14,7 +14,7 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string {
     const first = (code.split("\n").find(line => line.trim() != "") ?? "").trim()
     parts.push(utf8.slice(first, 0, 60))
   }
-  if (truthy(input, "reset")) {
+  if (wirecore.isTrue(input, "reset")) {
     parts.push("(reset)")
   }
   const heading = parts.join(itemGap.GAP)
@@ -56,11 +56,6 @@ function progress(id: string, now: int, width: int): string[] {
   return MessageResponse.MessageResponse(lines.map(line => ThemedText.dimColor(glyphs.truncateToWidth(line, max(1, width - 4)))).join("\n"), width, 0)
 }
 
-function truthy(value: json.Value, key: string): bool {
-  const found = wirecore.at(value, key)
-  return found != null && found.kind == "bool" && found.bool
-}
-
 function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, verbose: bool, width: int): string[] {
   const status = wirecore.text(output, "status")
   const stdout = wirecore.at(output, "stdout")
@@ -69,7 +64,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, 
   if (status == "cancelled" || status == "error") {
     chips.push(status)
   }
-  if (truthy(stdout, "truncated") || truthy(stderr, "truncated")) {
+  if (wirecore.isTrue(stdout, "truncated") || wirecore.isTrue(stderr, "truncated")) {
     chips.push("truncated")
   }
   if (wirecore.text(output, "spillPath") != "") {
@@ -117,5 +112,5 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, 
 }
 
 function isResultTruncated(output: json.Value): bool {
-  return truthy(wirecore.at(output, "stdout"), "truncated") || truthy(wirecore.at(output, "stderr"), "truncated")
+  return wirecore.isTrue(wirecore.at(output, "stdout"), "truncated") || wirecore.isTrue(wirecore.at(output, "stderr"), "truncated")
 }

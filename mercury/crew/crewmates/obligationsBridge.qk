@@ -34,7 +34,7 @@ function obligationFacts(open: obligations.ObligationV1[], principal: string, no
   let facts: attentionContracts.AttentionItem[] = []
   let current: Map<string, Reported> = new Map()
   for (const o of open) {
-    const principals = o.principals ?? []
+    const principals = o.principals
     if (principals.length > 0 && !principals.includes(principal)) {
       continue
     }

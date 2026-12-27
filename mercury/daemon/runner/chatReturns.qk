@@ -1,0 +1,164 @@
+type Outline = { facts: resumeSnapshot.Facts, snapshots: json.Value[], undo: json.Value, spent: string[] | null }
+
+function outlineOf(record: string): Outline uses files, shell, screen, clock {
+  const unread: Outline = { facts: { any: false, prompts: 0, model: "" }, snapshots: [], undo: null, spent: null }
+  let waiting = false
+  let missing = false
+  while (true) {
+    try {
+      const outline = transcriptReader.returning(record)
+      if (waiting) screen.error(`[runner] file access to ${record} returned`)
+      return { facts: outline.facts, snapshots: outline.result.fileHistorySnapshots, undo: outline.result.fileHistoryUndo, spent: outline.returns ? outline.marks.spent : null }
+    } catch (e: files.NotFound) {
+      if (missing) return unread
+      missing = true
+    } catch (e: files.Denied) {
+      missing = false
+    }
+    if (!waiting) screen.error(`[runner] the session record ${record} could not be read; waiting for file access to return`)
+    waiting = true
+    if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return unread
+    pace.beat(250, "another runner holds the session")
+  }
+  return unread
+}
+
+function comesBack(chat: string, record: string): resumeSnapshot.Facts uses files, shell, screen, clock, random, secrets {
+  const outline = outlineOf(record)
+  chatMoves.placed(record, chat)
+  resumeSnapshot.retired(record)
+  fileHistory.fileHistoryRestoreStateFromSnapshots(outline.snapshots, outline.undo)
+  sessionCost.restoreCostStateForSession(chat, record, outline.spent)
+  runnerPorts.resumed(chat)
+  runnerRows.resumedAt(outline.facts.prompts)
+  return outline.facts
+}
+
+function leftOut(record: string, e: Fault) uses files, shell, screen, clock, random {
+  screen.error(`[runner] ${e.what} at ${e.at}`)
+  chatNews.tellPerson(record, apiErrorRows.ownFault(e.what, e.at))
+}
+
+function goesOn(live: runnerPorts.Live) uses files, shell, clock, random, screen, network, secrets {
+  if (live.awaitingClaim || live.resumeOf == "" || !crew.firstTurnOf(live.record)) {
+    return
+  }
+  const hosted = watchBuildBehind.concourseWorker()
+  const alone = !runnerPorts.state().settling
+  if (alone) {
+    runnerPorts.settlingAs(true)
+  }
+  boardSeam.crewReturns(true)
+  crew.attach(live.record)
+  crew.leads(live.selector, live.target == null ? "" : modelEffort.resolveEffortTruth(live.target, live.effort).wire)
+  sessionRestore.restoreMissionContinuity(live.sessionId, live.selector)
+  const rows = queueRow.rowsOf(live.record)
+  const waiting = queueRow.waiting(rows, resumeSnapshot.lastStart(live.record))
+  if (!hosted) {
+    runnerPorts.took(live.record, queueRow.takenIds(rows))
+  }
+  resumeSnapshot.returned(live.record)
+  const held = hosted ? restartCarry.crewEnds(waiting) : new Map()
+  if (hosted) {
+    const kept = transcriptsWriter.sessionFacts(live.record)
+    advisorSettings.advisorSwitchLoaded(kept.advisor)
+    chatMode.heard(live.record, kept.mode)
+    runnerGrants.comeBack(kept.grants)
+    runnerTabs.comeBack(kept.tabs)
+  }
+  runnerPorts.recovered(restartCarry.waitsOn(waiting, hosted, clock.now()))
+  for (const line of chatNews.takeUntold()) {
+    chatNews.tellPerson(live.record, line)
+  }
+  const history = transcriptReader.past(live.record).history
+  skillReturns.broughtByFiles("", history)
+  if (hosted) {
+    skillReturns.comeBack("", skillReturns.inRecord(live.record))
+  }
+  const moved = hosted ? movedChat.of(live.record) : null
+  const leases = moved?.leases ?? []
+  leaseStore.endedBefore(live.record, leases)
+  if (leases.length > 0) {
+    leaseStore.cameAlong(filesCwd.getOriginalCwd(), leases)
+  }
+  boardSeam.kept(history)
+  if (hosted) {
+    await spawn restartCarry.recover(live, rows, held, moved, history, clock.now()) catch (e: Fault) {
+      leftOut(live.record, e)
+    }
+    if (moved != null) {
+      restartCarry.heldByAnOlderVersion(live.record, moved, rows, clock.now())
+    }
+  }
+  await spawn commandsComeBack(live.record, history, moved) catch (e: Fault) {
+    leftOut(live.record, e)
+  }
+  await spawn restartCarry.restoreCrew(live, held, clock.now()) catch (e: Fault) {
+    leftOut(live.record, e)
+  }
+  movedChat.forget(live.record)
+  await spawn foldAtStart.recoverFoldsAtStart(filesCwd.getOriginalCwd()) catch (e: Fault) {
+    leftOut(live.record, e)
+  }
+  boardSeam.crewReturns(false)
+  if (alone) {
+    runnerPorts.settlingAs(false)
+  }
+  boardSeam.dispatchWakes()
+}
+
+function awaited() uses files, shell, clock, random, screen, network, secrets {
+  while (runnerPorts.state().settling) {
+    pace.beat(5, "the runner's settling ends on its own time")
+  }
+  goesOn(runnerPorts.state())
+}
+
+function serversCalled(history: dialog.Turn[]): string[] {
+  let names: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      const server = turn.role == "assistant" && part.kind == "call" ? mcpToolNames.mcpInfoFromString(part.name)?.serverName : null
+      if (server == null || server == mercuryServerConfig.MERCURY_SERVER_NAME || names.includes(server)) {
+        continue
+      }
+      names.push(server)
+    }
+  }
+  return names.map(name => `MCP server \u{ab}${name}\u{bb} (it starts again at its next call, without what it held)`)
+}
+
+function commandsComeBack(record: string, history: dialog.Turn[], moved: movedChat.Moved | null) uses files, shell, clock, random, screen, secrets {
+  if (crew.attached() != "") {
+    launchReceipts.reconcileBackgroundLaunchesOnResume(crew.attached())
+  }
+  taskLaunchLedger.heard(commandQueue.noticesOf(commandQueue.all().filter(kept => kept.thing.seat == null)))
+  const liveIds = shellTaskState.all().map(task => task.id).concat(commandQueue.endsWaiting())
+  const launches = taskLaunchLedger.reconcileTaskLaunchesOnResume(processState.getSessionId(), liveIds)
+  if (launches.endedPids.length > 0) {
+    debugLog.logForDebugging(`[session-runner] resume: ${launches.endedPids.length} background process(es) had outlived the runner and were ended \u{2014} pids ${launches.endedPids.map(pid => String(pid)).join(", ")}`, "debug")
+  }
+  const closed = transcriptsWriter.closeAsksLeftStanding(record)
+  if (closed > 0) {
+    debugLog.logForDebugging(`[session-runner] resume: ${closed} ask(s) the session's log showed standing died with their runner and are written as withdrawn`, "debug")
+  }
+  const reason = launchReceipts.coerceRestartReason(moved != null ? "update" : flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON"))
+  const dead = watchReceipts.tellOnResume(history, liveIds, reason, launches.unheard)
+  const deadWatches = dead.filter(each => each.kind == "monitor")
+  const deadShells = dead.filter(each => each.kind == "shell")
+  const deadServices = dead.filter(each => each.kind == "service")
+  const others = (moved?.ended ?? []).concat(serversCalled(history))
+  const lostNothingAtRest = moved != null && !moved.turn && moved.agents.length == 0 && dead.length == 0 && others.length == 0
+  if ((reason == "update" || reason == "ended") && !lostNothingAtRest) {
+    const build = artifactIdentity.runningBuildTree() ?? `v${product.MERCURY_VERSION}`
+    const line = watchReceipts.composeRestartLine(reason == "update" ? "update" : "ended", build, deadWatches, deadShells, deadServices, others)
+    const now = clock.now()
+    const home = paths.dirname(filesPath.style(), record)
+    sessionReceipts.appendSessionReceipt(home, processState.getSessionId(), { at: dates.iso(now), by: "runner", kind: "runner-restart", summary: line, details: wirecore.parse(json.stringify({ reason, build, watches: deadWatches.length, shells: deadShells.length, services: deadServices.length })) })
+    commandQueue.takes({ value: systemNotice.reminder(text.wrapInSystemReminder(line)), ride: commandQueue.rideOf(line), priority: "next", about: commandQueue.UPDATE_NOTE }, now)
+    runnerRows.noticed("warning", line, "", now)
+  }
+  if (dead.length > 0) {
+    debugLog.logForDebugging(`[session-runner] resume: ${deadWatches.length} watch(es), ${deadShells.length} background shell(s) and ${deadServices.length} service(s) without a live process \u{2014} dead notices written`, "debug")
+  }
+}

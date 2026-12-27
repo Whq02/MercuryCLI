@@ -1,15 +1,10 @@
-type SessionKitPinReceipt = { outcome: "none" | "pinned" | "refused", kit: sessionKit.SessionKitV1 | null, reason: string }
+type SessionKitPinReceipt = { outcome: "none" | "pinned" | "refused", kit: sessionKit.SessionKitV1 | null }
 
 type KitSet = { ok: bool, kit: sessionKit.SessionKitV1 | null, reason: string }
 
-type KitEditOutcome = { outcome: "applied" | "noop" | "refused", kit: sessionKit.SessionKitV1 | null, detail: string }
+type KitEditOutcome = { outcome: "applied" | "noop" | "refused" }
 
 let latched: SessionKitPinReceipt | null = null
-let refusalNoted = false
-
-function emptySessionKit(): sessionKit.SessionKitV1 {
-  return { schema: 1, mcp: [], skills: [], invocable: [] }
-}
 
 door function latch(receipt: SessionKitPinReceipt) {
   latched = receipt
@@ -19,17 +14,9 @@ door function latchedReceipt(): SessionKitPinReceipt | null {
   return latched
 }
 
-door function noteRefusal(): bool {
-  if (refusalNoted) {
-    return false
-  }
-  refusalNoted = true
-  return true
-}
-
 function refuse(reason: string): SessionKitPinReceipt uses screen {
   screen.error(`kit refused \u{2014} ${reason}; this session loads no extensions`)
-  return { outcome: "refused", kit: emptySessionKit(), reason }
+  return { outcome: "refused", kit: sessionKit.emptyKit() }
 }
 
 function consumeSessionKitPin(): SessionKitPinReceipt uses shell, screen {
@@ -40,7 +27,7 @@ function consumeSessionKitPin(): SessionKitPinReceipt uses shell, screen {
     return held
   }
   if (raw == null || raw.trim() == "") {
-    const unpinned: SessionKitPinReceipt = { outcome: "none", kit: null, reason: "" }
+    const unpinned: SessionKitPinReceipt = { outcome: "none", kit: null }
     latch(unpinned)
     return unpinned
   }
@@ -51,7 +38,7 @@ function consumeSessionKitPin(): SessionKitPinReceipt uses shell, screen {
     return refused
   }
   const validated = sessionKit.validateSessionKit(parsed)
-  const receipt: SessionKitPinReceipt = validated.ok ? { outcome: "pinned", kit: validated.kit, reason: "" } : refuse(validated.reason)
+  const receipt: SessionKitPinReceipt = validated.ok ? { outcome: "pinned", kit: validated.kit } : refuse(validated.reason)
   latch(receipt)
   return receipt
 }
@@ -71,7 +58,7 @@ function completeProcessSessionKit(resolved: sessionKit.SessionKitV1): bool {
   if (!validated.ok || validated.kit.resolved == false) {
     return false
   }
-  latch({ outcome: "pinned", kit: validated.kit, reason: "" })
+  latch({ outcome: "pinned", kit: validated.kit })
   return true
 }
 
@@ -80,7 +67,7 @@ function setProcessSessionKit(kit: sessionKit.SessionKitV1): KitSet {
   if (!validated.ok) {
     return { ok: false, kit: null, reason: validated.reason }
   }
-  latch({ outcome: "pinned", kit: validated.kit, reason: "" })
+  latch({ outcome: "pinned", kit: validated.kit })
   return { ok: true, kit: validated.kit, reason: "" }
 }
 
@@ -89,13 +76,13 @@ function applyProcessSessionKitEdit(edit: sessionKit.SessionKitEditV1, standingO
   const base = standing ?? sessionKit.materializedWholeConfigKit(standingOffNames)
   const next = sessionKit.applyKitEdit(base, edit)
   if (json.stringify(next) == json.stringify(base) && standing != null) {
-    return { outcome: "noop", kit: null, detail: "the kit already reads so" }
+    return { outcome: "noop" }
   }
   const set = setProcessSessionKit(next)
   if (!set.ok) {
-    return { outcome: "refused", kit: null, detail: `kit refused \u{2014} ${set.reason}` }
+    return { outcome: "refused" }
   }
-  return { outcome: "applied", kit: set.kit, detail: "" }
+  return { outcome: "applied" }
 }
 
 function processKitExtensionOn(name: string): bool {
@@ -120,19 +107,4 @@ function kitExtensionTurnedOn(kit: sessionKit.SessionKitV1 | null, name: string)
     return (kit.deltas?.extensionsOn ?? []).includes(name)
   }
   return kit.extensions?.get(name) == "on"
-}
-
-function noteRefusedKitOnSessionReceipt(home: string, sessionId: string): bool uses files, clock {
-  const held = latchedReceipt()
-  if (held == null || held.outcome != "refused" || !noteRefusal()) {
-    return false
-  }
-  let details: Map<string, json.Value> = new Map()
-  details.set("reason", held.reason)
-  try {
-    sessionReceipts.appendSessionReceipt(home, sessionId, { at: dates.format(clock.now()) ?? "", by: "runner", kind: "kit-refused", summary: `kit refused \u{2014} ${held.reason}; this session loads no extensions`, details: { kind: "map", map: details } })
-    return true
-  } catch {
-    return false
-  }
 }

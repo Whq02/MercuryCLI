@@ -2,13 +2,11 @@ type ResultEntry = { tool_use_id: string, content: searchContract.SearchHit[] }
 
 type Output = { query: string, results: json.Value[], durationSeconds: float, via?: metaWebSearch.SearchBackendId, tier?: metaWebSearch.SearchTier, notes?: string[], cached?: bool }
 
-type Mapped = { text: string, output: json.Value }
-
 function resultsOf(sequence: searchContract.SequenceEntry[]): json.Value[] {
   let results: json.Value[] = []
   for (const entry of sequence) {
     const shaped: ResultEntry = { tool_use_id: entry.toolUseId, content: entry.hits }
-    results.push(reparsed(json.stringify(shaped)))
+    results.push(wirecore.parse(json.stringify(shaped)))
   }
   return results
 }
@@ -19,7 +17,7 @@ function mapSearchResult(run: searchDoor.WebSearchRun): resultText.Pair {
     reserved.push(webSearchResultWords.NO_SOURCE)
   }
   reserved.push(webSearchResultWords.CITE)
-  return searchPayload.searchPayload(run.hits, run.notes, reserved)
+  return { today: searchPayload.searchPayload(run.hits, run.notes, reserved), text: searchPayload.listed(run.hits, run.queries.join(" "), run.cached ? searchPacing.cachedAnswerNote(metaWebSearch.searchBackendLabel(run.via)).text : "") }
 }
 
 function outputOf(query: string, run: searchDoor.WebSearchRun, durationSeconds: float): json.Value {
@@ -30,12 +28,5 @@ function outputOf(query: string, run: searchDoor.WebSearchRun, durationSeconds: 
   if (run.cached) {
     output = { ...output, cached: true }
   }
-  return reparsed(json.stringify(output))
-}
-
-function reparsed(text: string): json.Value {
-  const value = json.parse(text) catch {
-    return null
-  }
-  return value
+  return wirecore.parse(json.stringify(output))
 }

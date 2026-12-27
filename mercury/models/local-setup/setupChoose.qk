@@ -26,13 +26,10 @@ function markRows(rows: setupTypes.SetupModelRow[], currentTag: string | null): 
   return rows.map(row => currentTag != null && row.tag == currentTag ? { ...row, words: `${row.words}${itemGap.GAP}${setupTypes.SETUP_CURRENT_WORDS}`, current: true } : row)
 }
 
-function choiceOf(rows: setupTypes.SetupModelRow[], current: string | null, currentTag: string | null, words: string): setupTypes.SetupModelChoice {
-  let choice: setupTypes.SetupModelChoice = { rows, nothingLocal: currentTag == null, words }
+function choiceOf(rows: setupTypes.SetupModelRow[], current: string | null, words: string): setupTypes.SetupModelChoice {
+  let choice: setupTypes.SetupModelChoice = { rows, words }
   if (current != null) {
     choice.current = current
-  }
-  if (currentTag != null) {
-    choice.currentTag = currentTag
   }
   return choice
 }
@@ -43,7 +40,7 @@ function otherServerChoice(server: setupTypes.DetectedServer, current: string | 
   const currentTag = currentWireTag(current)
   const rows = markRows(serverRows, currentTag)
   const session = current == null ? "no local model is set up yet" : currentTag == null ? `no local model is set up yet (the session is on ${current})` : rows.some(r => r.current == true) ? `the session is on ${current}` : `the session is on ${current}, not on this server`
-  return choiceOf(rows, current, currentTag, `${server.label} at ${server.root} lists ${server.models.length} models (the loaded one first)${itemGap.GAP}${session}${itemGap.GAP}nothing is pre-chosen${itemGap.GAP}the window is sized by the product when the model loads`)
+  return choiceOf(rows, current, `${server.label} at ${server.root} lists ${server.models.length} models (the loaded one first)${itemGap.GAP}${session}${itemGap.GAP}nothing is pre-chosen${itemGap.GAP}the window is sized by the product when the model loads`)
 }
 
 function serverRowWords(sizeBytes: int | null, trainedMax: int | null): string {
@@ -65,7 +62,7 @@ function pullCandidateRows(truth: localServerTruth.LocalServerTruth, listed: str
     }
     const fit = localWindow.cappedLocalWindowFit(localWindowFit.fitLocalWindowOn(truth, { name: candidate.tag, weightsBytes: candidate.sizeBytes, geometry: candidate.geometry, trainedMax: candidate.trainedMax }, slots, null))
     const summary: setupTypes.SetupRowFit = { window: fit.window, fits: fit.fits }
-    rows.push({ tag: candidate.tag, on: "pull", words: pullRowWords(candidate, summary), sizeBytes: candidate.sizeBytes, trainedMax: candidate.trainedMax, fit: summary })
+    rows.push({ tag: candidate.tag, on: "pull", words: pullRowWords(candidate, summary) })
   }
   return rows
 }
@@ -97,24 +94,18 @@ function readModelChoice(root: string, label: string, now: int): setupTypes.Setu
   for (const model of listed.slice(0, setupTypes.SETUP_SHOW_BOUND)) {
     let trainedMax = model.trainedContext
     if (trainedMax == null) {
-      const info = setupIo.rec(wirecore.at(setupIo.rec(setupIo.readJson(`${root}/api/show`, { model: model.name })), "model_info"))
-      const arch = info != null ? setupIo.str(wirecore.at(info, "general.architecture")) : null
+      const info = jsonvalue.recordOf(wirecore.at(jsonvalue.recordOf(setupIo.readJson(`${root}/api/show`, { model: model.name })), "model_info"))
+      const arch = info != null ? wirecore.stated(wirecore.at(info, "general.architecture")) : null
       trainedMax = info != null && arch != null ? setupIo.num(wirecore.at(info, `${arch}.context_length`)) : null
     }
     let row: setupTypes.SetupModelRow = { tag: model.name, on: "server", words: serverRowWords(model.sizeBytes, trainedMax) }
-    if (model.sizeBytes != null) {
-      row.sizeBytes = model.sizeBytes
-    }
-    if (trainedMax != null) {
-      row.trainedMax = trainedMax
-    }
     serverRows.push(row)
   }
   const names = listed.map(m => m.name)
   const current = setupIo.currentSessionModel()
   const currentTag = currentWireTag(current)
   const rows = markRows([...serverRows, ...pullCandidateRows(truth, names, setupIo.parallelSlotsSetting())], currentTag)
-  return choiceOf(rows, current, currentTag, choiceWords(label, root, rows, truth, current, currentTag))
+  return choiceOf(rows, current, choiceWords(label, root, rows, truth, current, currentTag))
 }
 
 function setupModelIdOf(tag: string, server: compatWire.LocalServerKind | null): string {
@@ -144,7 +135,7 @@ function pickLocalModel(tag: string, root: string, server: compatWire.LocalServe
   if (detail != null && detail != "") {
     parts.push(detail)
   }
-  let selection: setupTypes.LocalSelection = { model, wireId: tag, server, settled: switched.settled, settledBy: switched.settledBy, saved: switched.saved, ok, words: ok ? parts.join(itemGap.GAP) : detail ?? model }
+  let selection: setupTypes.LocalSelection = { model, settled: switched.settled, saved: switched.saved, ok, words: ok ? parts.join(itemGap.GAP) : detail ?? model }
   if (detail != null) {
     selection.settledDetail = detail
   }

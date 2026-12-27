@@ -5,6 +5,13 @@ type Cached = { content: string, modified: int, changed: int, size: int, device:
 let entries: Map<string, Cached> = new Map()
 let bytes = 0
 
+door function forgotten() {
+  if (entries.size > 0) {
+    entries = new Map()
+    bytes = 0
+  }
+}
+
 door function readFile(path: string): string uses files fails syncFileRead.NotARegularFile {
   const seen = files.stat(path)
   const cached = entries.get(path)

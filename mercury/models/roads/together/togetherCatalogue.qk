@@ -6,14 +6,9 @@ function decodeTogetherModel(raw: json.Value): compatRoadCatalogue.Live | null {
   const stated = wirecore.at(raw, "type")
   const kind = stated != null && stated.kind == "string" ? stated.string.trim().toLowerCase() : togetherPins.togetherDisplayPin(id) != null ? "chat" : ""
   const rates = wirecore.at(raw, "pricing")
-  const input = rate(wirecore.at(rates, "input"))
-  const output = rate(wirecore.at(rates, "output"))
+  const input = catalogueBody.rate(wirecore.at(rates, "input"))
+  const output = catalogueBody.rate(wirecore.at(rates, "output"))
   return { id, created: 0, displayName: catalogueBody.str(wirecore.at(raw, "display_name")), contextWindow: catalogueBody.positive(raw, "context_length"), free: input != null && output != null && input == 0.0 && output == 0.0, other: kind != "chat" }
-}
-
-function rate(value: json.Value): float | null {
-  const read = catalogueBody.amount(value)
-  return read != null && read >= 0.0 ? read : null
 }
 
 function togetherRank(model: compatRoadCatalogue.Live): int {
@@ -28,7 +23,7 @@ function togetherRank(model: compatRoadCatalogue.Live): int {
 
 function togetherRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = togetherPins.togetherDisplayPin(model.id)
-  return { id: togetherPins.togetherQualifiedId(model.id), displayName: pin?.displayName ?? model.displayName ?? model.id, observedAt: pin != null ? togetherPins.TOGETHER_OBSERVED_AT : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, free: (pin?.free ?? false) || (model.free ?? false), listedLive: true }
+  return { id: togetherPins.togetherQualifiedId(model.id), displayName: pin?.displayName ?? model.displayName ?? model.id, observedAt: pin != null ? togetherPins.TOGETHER_OBSERVED_AT : instants.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, free: (pin?.free ?? false) || (model.free ?? false), listedLive: true }
 }
 
 function togetherPin(id: string): compatRoadCatalogue.Pin | null {

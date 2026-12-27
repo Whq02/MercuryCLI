@@ -24,7 +24,6 @@ const GROUP: subcommands.Group = {
   ],
 }
 
-const TERMINAL_AUTH_FAMILIES = ["anthropic", "openrouter", "huggingface", "zai", "openai", "moonshot", "deepseek", "xai", "meta", "gemini", "mistral", "nous", "together", "minimax", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock", "zen"]
 
 function configured(): compatEndpoints.CompatEndpoint[] uses files, shell {
   return compatEndpoints.configuredCompatEndpoints() catch {
@@ -33,7 +32,7 @@ function configured(): compatEndpoints.CompatEndpoint[] uses files, shell {
 }
 
 function validTerminalAuthFamilies(): string[] uses files, shell {
-  let all = TERMINAL_AUTH_FAMILIES.concat(["openai-compat", "compat"])
+  let all = modelRegistry.SIGN_IN_FAMILIES.concat(["openai-compat", "compat"])
   for (const endpoint of configured()) {
     if (endpoint.named) {
       all.push(`compat/${endpoint.name}`)
@@ -73,7 +72,7 @@ function normalizeTerminalAuthFamily(raw: string): string | null uses files, she
     const known = configured().some(endpoint => endpoint.name == name)
     return keyHost.keyHostById(name) != null || known || signInList.signInOf(name) != null ? `compat/${name}` : null
   }
-  if (TERMINAL_AUTH_FAMILIES.includes(lowered)) {
+  if (modelRegistry.SIGN_IN_FAMILIES.includes(lowered)) {
     return lowered
   }
   return loginFamilyRows.offeredSignIn(lowered)?.into
@@ -184,7 +183,11 @@ function loginAction(operands: string[], given: Map<string, string[]>): int uses
   if (commandLine.on(given, "device")) {
     return browser.signIn(name, true)
   }
-  return raw.trim() == "" ? browser.signIn(name, false) : signin.choose(name)
+  if (raw.trim() == "") {
+    return browser.signIn(name, false)
+  }
+  const piped = screen.canAsk() ? null : screen.readLine()
+  return piped == null || piped.trim() == "" ? signin.choose(name) : keyLogin(raw, family, piped.trim(), commandLine.on(given, "coding"))
 }
 
 function signedInRows(): accountSlots.AccountSlot[] {
@@ -412,33 +415,24 @@ function logoutAction(operands: string[], _given: Map<string, string[]>): int us
   if (removable.length == 0) {
     signInLedger.recordSignOutAndAnnounce(endpoint == null ? target : credentialEnvSpellings.endpointSignOutName(endpoint))
     const envSlot = familySlots.find(slot => slot.envPinned)
-    const variable = envSlot == null ? null : modelaccess.variable(route.login(target) ?? target)
+    const variable = envSlot == null ? null : route.variable(route.login(target) ?? target)
     screen.print(variable != null ? `${variable} is set in the environment \u{2014} unset it in your shell; no stored ${normalized} credential to remove.` : `No stored ${normalized} credential to sign out.`)
     return 0
   }
   let notes: string[] = []
   let refused = false
   for (const slot of removable) {
-    const signIn = accountSlotsCompat.signInOfSlot(slot.id)
-    const removal = slot.removal
-    const store = removal.kind == "compat-stored-key" ? removal.store : slot.kind == "api-key" ? route.login(target) ?? target : target
-    let outcome = signIn == null ? signin.forgot(store, slot.kind) : { note: "", mutated: false }
-    if (signIn != null) {
-      const forgot = accountSlotsCompat.forgetSlotSignIn(signIn)
-      outcome = { note: forgot.note, mutated: forgot.mutated }
+    const outcome = accountSlotsRemoval.executeSlotRemoval(slot)
+    const note = outcome.terminal ?? outcome.note
+    if (outcome.mutated || !notes.includes(note)) {
+      notes.push(note)
     }
-    if (outcome.mutated || !notes.includes(outcome.note)) {
-      notes.push(outcome.note)
-    }
-    if (!outcome.mutated) {
-      refused = true
-    }
+    refused = refused || !outcome.mutated
   }
   if (refused) {
     screen.error(notes.join(" "))
     return 1
   }
-  signInLedger.recordSignOutAndAnnounce(endpoint == null ? target : credentialEnvSpellings.endpointSignOutName(endpoint))
   screen.print(notes.join(" "))
   return 0
 }

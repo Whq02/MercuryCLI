@@ -5,9 +5,9 @@ const ONE_GIB = 1073741824
 
 type WarmRunnerEntry = { short: string, workspaceId: string, pid: int | null, spawned: clock.Mark, lastKept: clock.Mark, snapshotId: string, kit: sessionKit.SessionKitV1, bypassConsent: bool, startInstant: string | null }
 
-type WarmEnsureOutcome = { state: "warmed" | "kept" | "refused", detail: string, short: string | null }
+type WarmEnsureOutcome = { state: "warmed" | "kept" | "refused", detail: string }
 
-type WarmEnsureRequest = { workspaceDir: string, retiring: string | null, bootCarriesRunnerOptions: bool, kit: sessionKit.SessionKitV1 | null, bypassConsent: bool, spareDefault: string | null }
+type WarmEnsureRequest = { workspaceDir: string, retiring: string | null, bootCarriesRunnerOptions: bool, kit: sessionKit.SessionKitV1 | null, bypassConsent: bool }
 
 type WarmClaimRequest = { workspaceId: string, sessionId: string, modelKey: string, modelSignOuts: int | null, effort: string, permissionMode: string, permissionModeTyped: bool, bypassConsent: bool, kit: sessionKit.SessionKitV1, title: string | null }
 
@@ -67,7 +67,7 @@ function claimAnswerDeadlineMs(bootedMs: int): int {
 }
 
 function refusedWarm(detail: string): WarmEnsureOutcome {
-  return { state: "refused", detail, short: null }
+  return { state: "refused", detail }
 }
 
 function entryAlive(entry: WarmRunnerEntry): bool uses shell {
@@ -91,17 +91,6 @@ function livePoolEntries(): WarmRunnerEntry[] uses shell {
 function liveSeatCount(): int uses files, shell, clock {
   const liveShorts = roster.list().filter(j => j.outcome == null).map(j => j.short)
   return concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null && r.parkedAt == null && (liveShorts.includes(r.runnerId) || r.attachedAt != null)).length
-}
-
-function mintWarmShort(): string | null uses files, shell {
-  const used = concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null).map(r => r.runnerId)
-  for (let n = 1; n <= used.length + 4096; n += 1) {
-    const candidate = `${concourseAdmission.CONCOURSE_SHORT_PREFIX}${n}`
-    if (!used.includes(candidate) && !roster.has(candidate).present) {
-      return candidate
-    }
-  }
-  return null
 }
 
 function textOrState(path: string): string uses files {
@@ -131,7 +120,7 @@ function settingsFilesDigest(workspaceId: string): string uses files, shell {
   for (const path of settingsFilesOf(workspaceId)) {
     text += `${path}\u{0}${textOrState(path)}\u{0}`
   }
-  const digest = hash.sha256Digest(text)
+  const digest = shash256.digestText(text)
   const hex = "0123456789abcdef"
   let out = ""
   for (let i = 0; i < 8; i += 1) {
@@ -139,10 +128,6 @@ function settingsFilesDigest(workspaceId: string): string uses files, shell {
     out += hex[digest[i] & 15]
   }
   return out
-}
-
-function currentSnapshotId(workspaceId: string): string uses files, shell, clock {
-  return settingsFilesDigest(workspaceId)
 }
 
 function sameKit(a: sessionKit.SessionKitV1, b: sessionKit.SessionKitV1): bool {
@@ -207,19 +192,19 @@ function ensureWarmRunner(req: WarmEnsureRequest): WarmEnsureOutcome uses files,
   while (!takeFlight(workspaceId)) {
     pace.beat(20, "a warm runner's flight is taken by another job")
   }
-  const outcome = ensureWarmRunnerFlight(workspaceId, req.kit, req.bypassConsent, req.spareDefault)
+  const outcome = ensureWarmRunnerFlight(workspaceId, req.kit, req.bypassConsent)
   endFlight(workspaceId)
   return outcome
 }
 
-function ensureWarmRunnerFlight(workspaceId: string, carriedKit: sessionKit.SessionKitV1 | null, bypassConsent: bool, spareDefault: string | null): WarmEnsureOutcome uses files, shell, screen, network, clock, random, secrets {
+function ensureWarmRunnerFlight(workspaceId: string, carriedKit: sessionKit.SessionKitV1 | null, bypassConsent: bool): WarmEnsureOutcome uses files, shell, screen, network, clock, random, secrets {
   const kit = carriedKit ?? sessionKit.deriveSessionKitForWorkspace(workspaceId)
   const existing = entryOf(workspaceId)
   if (existing != null) {
     if (entryAlive(existing)) {
       if (sameKit(existing.kit, kit) && existing.bypassConsent == bypassConsent) {
         keptNow(workspaceId)
-        return { state: "kept", detail: existing.short, short: existing.short }
+        return { state: "kept", detail: existing.short }
       }
       retireWarmRunner(workspaceId, sameKit(existing.kit, kit) ? "consent drift \u{2014} the launch consent changed since the warm boot" : "kit drift \u{2014} the menu moved since the warm boot")
     } else {
@@ -232,35 +217,36 @@ function ensureWarmRunnerFlight(workspaceId: string, carriedKit: sessionKit.Sess
   if (facts.kind != "folder") {
     return refusedWarm(`workspace is not a directory: ${workspaceId}`)
   }
-  const ceiling = concourseAdmission.effectiveSeatCeiling()
+  const ceiling = capacityCheck.resolveSeatCeiling()
   const liveSeats = liveSeatCount()
   const seatsHeld = liveSeats + livePoolEntries().length
   if (seatsHeld + 1 > ceiling) {
     return refusedWarm(`seat reading: ${seatsHeld} held of ${ceiling} \u{2014} no headroom for a warm runner`)
   }
-  if (liveSeats > 0 && availableMemory.readAvailableRamBytes() < ONE_GIB) {
+  if (liveSeats > 0 && shell.machine().free < ONE_GIB) {
     return refusedWarm("under 1 GiB available \u{2014} the next session starts on demand")
   }
-  let modelKey = spareDefault ?? ""
-  if (modelKey == "") {
-    const validated = workerModels.validateWorkerModelChoice(null, "session", "agent")
-    const entry = validated.entry
-    if (!validated.ok || entry == null) {
-      return refusedWarm(`registry default unavailable (${validated.reason ?? ""}) \u{2014} the next dispatch spawns cold`)
-    }
-    if (validated.keyless == true) {
-      return refusedWarm("keyless home \u{2014} nothing to warm; the next birth spawns cold on no model")
-    }
-    modelKey = entry.modelId
+  const validated = workerModels.validateWorkerModelChoice(null, "session", "agent")
+  const entry = validated.entry
+  if (!validated.ok || entry == null) {
+    return refusedWarm(`registry default unavailable (${validated.reason ?? ""}) \u{2014} the next dispatch spawns cold`)
   }
+  if (validated.keyless == true) {
+    return refusedWarm("keyless home \u{2014} nothing to warm; the next birth spawns cold on no model")
+  }
+  const modelKey = entry.modelId
   if (settingsUnread(workspaceId)) {
     return refusedWarm("a settings file cannot be read \u{2014} the next session starts on demand")
   }
-  const short = mintWarmShort()
+  const records = concourseStore.readSessionWorkersSnapshot()
+  if (records.state != "known") {
+    return refusedWarm("the session records cannot be read \u{2014} the next session starts on demand")
+  }
+  const short = admit.coldRunnerIdOf(records.workers)
   if (short == null) {
     return refusedWarm("no free worker slot")
   }
-  const snapshotId = currentSnapshotId(workspaceId)
+  const snapshotId = settingsFilesDigest(workspaceId)
   const built = spec.buildConcourseWorkerSpec({
     runnerId: short, sessionId: "", workspaceId, modelKey, modelSignOuts: null, keyless: false, effort: modelEffort.BIRTH_EFFORT, title: null, resume: false, cwd: null, permissionMode: null,
     permissionModeTyped: false, bypassConsent, runnerArgv: [], warm: true, kit, restartReason: null, kind: "oculus"
@@ -271,7 +257,7 @@ function ensureWarmRunnerFlight(workspaceId: string, carriedKit: sessionKit.Sess
   }
   const now = clock.mark()
   putEntry({ short, workspaceId, pid: reg.pid, spawned: now, lastKept: now, snapshotId, kit, bypassConsent, startInstant: reg.startInstant })
-  return { state: "warmed", detail: short, short }
+  return { state: "warmed", detail: short }
 }
 
 function declined(reason: string): WarmClaimOutcome {
@@ -302,7 +288,7 @@ function claimWarmRunner(req: WarmClaimRequest): WarmClaimOutcome uses files, sh
     dropEntry(req.workspaceId)
     return declined("the warm runner died")
   }
-  if (currentSnapshotId(req.workspaceId) != entry.snapshotId) {
+  if (settingsFilesDigest(req.workspaceId) != entry.snapshotId) {
     retireWarmRunner(req.workspaceId, "settings-drift")
     return declined("effective settings changed since the warm boot")
   }
@@ -331,6 +317,10 @@ function claimWarmRunner(req: WarmClaimRequest): WarmClaimOutcome uses files, sh
   if (catalogue != null) {
     params.set("openai_catalogue", catalogue)
   }
+  const window = windowEnvironments.heldFor(req.sessionId)
+  if (window != null) {
+    params.set("environment", windowEnvironments.sent(window))
+  }
   const deadlineMs = claimAnswerDeadlineMs(clock.mark() - entry.spawned)
   try {
     runnerConnection.request(entry.short, sessionVerbs.runnerName("claim"), { kind: "map", map: params }, deadlineMs)
@@ -350,8 +340,7 @@ function claimWarmRunner(req: WarmClaimRequest): WarmClaimOutcome uses files, sh
     return declined(words)
   }
   dropEntry(req.workspaceId)
-  windowEnvironments.handOn(entry.short, req.sessionId)
-  const patched = roster.patchSeatClaim(entry.short, { sessionId: req.sessionId, model: req.modelKey, modelSignOuts: req.modelSignOuts, effort: req.effort, respawnExtraArgv: ["--resume", req.sessionId], permissionMode: req.permissionMode, permissionModeTyped: req.permissionModeTyped })
+  const patched = retarget.patchSeatClaim(entry.short, { sessionId: req.sessionId, model: req.modelKey, modelSignOuts: req.modelSignOuts, effort: req.effort, respawnExtraArgv: ["--resume", req.sessionId], permissionMode: req.permissionMode, permissionModeTyped: req.permissionModeTyped })
   if (patched == null) {
     roster.kill(entry.short, "SIGTERM")
     return declined("the claimed seat vanished before the spec patch")

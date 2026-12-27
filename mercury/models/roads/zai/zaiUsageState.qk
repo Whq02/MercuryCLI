@@ -1,6 +1,4 @@
-type ZaiQuotaDetail = { code: string, used: float }
-
-type ZaiQuotaWindow = { kind: "credit" | "tool-calls", windowMinutes?: int, usedPct: float, used?: float, limit?: float, remaining?: float, resetsAtMs?: int, details?: ZaiQuotaDetail[] }
+type ZaiQuotaWindow = { kind: "credit" | "tool-calls", windowMinutes?: int, usedPct: float, used?: float, limit?: float, resetsAtMs?: int }
 
 type ZaiObservedQuota = { observedAtMs: int, level?: string, windows: ZaiQuotaWindow[] }
 
@@ -12,41 +10,21 @@ type ZaiHeld = { quota: ZaiObservedQuota | null, failure: ZaiQuotaFailure | null
 
 type Asked = { state: "confirmed", quota: ZaiObservedQuota } | { state: "refused", status: int, code?: int, message?: string, auth: bool } | { state: "unreachable", message: string }
 
-type StatedWindow = { resetsAtMs: int, identity: string }
-
 const QUOTA_PATH = "/api/monitor/usage/quota/limit"
 const PROBE_TIMEOUT_MS = 10000
 const MESSAGE_LIMIT = 80
 const ZAI_AUTH_CODES = [401, 1000, 1001, 1002, 1003, 1005]
-const PLAN_EXPIRED_CODE = 1309
 
 let observed: ZaiObservedQuota | null = null
 let lastFailure: ZaiQuotaFailure | null = null
 let authForm = "raw"
 let stateIdentity = "none"
-let statedWindow: StatedWindow | null = null
 
 function zaiQuotaLimitUrl(): string uses shell {
   const base = zaiCatalogue.zaiApiBase("coding")
   const scheme = base.indexOf("://")
   const slash = scheme < 0 ? -1 : base.indexOf("/", scheme + 3)
   return (slash < 0 ? base : base.slice(0, slash)) + QUOTA_PATH
-}
-
-function wireNumber(value: json.Value): float | null {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "string") {
-    const text = value.string.trim()
-    if (text == "") {
-      return null
-    }
-    const read = parseNumber(text)
-    return read == null || Number.isNaN(read) || read - read != 0.0 ? null : read
-  }
-  const read = catalogueBody.amount(value)
-  return read == null || Number.isNaN(read) || read - read != 0.0 ? null : read
 }
 
 function wireText(value: json.Value): string | null {
@@ -66,14 +44,14 @@ function wireText(value: json.Value): string | null {
   if (text == "") {
     return null
   }
-  return text.length > MESSAGE_LIMIT ? text.slice(0, MESSAGE_LIMIT - 1) + "\u{2026}" : text
+  return utf8.clip(text, MESSAGE_LIMIT)
 }
 
 function zaiQuotaVerdict(body: json.Value): ZaiQuotaVerdict {
   if (body == null || body.kind != "map") {
     return { ok: false }
   }
-  const read = wireNumber(wirecore.at(body, "code"))
+  const read = jsonvalue.statedNumber(wirecore.at(body, "code"))
   const code = read == null ? null : Math.trunc(read)
   const okCode = code == null || code == 0 || code == 200
   const success = wirecore.at(body, "success")
@@ -88,7 +66,7 @@ function isZaiAuthCode(code: int | null): bool {
 }
 
 function isZaiNoPlanFailure(failure: ZaiQuotaFailure): bool {
-  return failure.kind == "refused" && !isZaiAuthCode(failure.code) && failure.code != PLAN_EXPIRED_CODE && (failure.message ?? "").toLowerCase().includes("coding plan")
+  return failure.kind == "refused" && !isZaiAuthCode(failure.code) && failure.code != zaiClient.PLAN_ENDED && (failure.message ?? "").toLowerCase().includes("coding plan")
 }
 
 function zaiQuotaFailureWords(failure: ZaiQuotaFailure): string {
@@ -128,38 +106,34 @@ function decodeRow(raw: json.Value): ZaiQuotaWindow | null {
   } else if (type != "CREDIT_LIMIT" && type != "TOKENS_LIMIT") {
     return null
   }
-  const percentage = wireNumber(wirecore.at(raw, "percentage"))
+  const percentage = jsonvalue.statedNumber(wirecore.at(raw, "percentage"))
   if (percentage == null) {
     return null
   }
-  const unit = wireNumber(wirecore.at(raw, "unit"))
-  const count = wireNumber(wirecore.at(raw, "number"))
+  const unit = jsonvalue.statedNumber(wirecore.at(raw, "unit"))
+  const count = jsonvalue.statedNumber(wirecore.at(raw, "number"))
   const minutes = unit == null || unit - Math.trunc(unit) != 0.0 ? null : unitMinutes(Math.trunc(unit))
   let windowMinutes: int | null = null
   if (minutes != null && count != null && count > 0.0) {
     windowMinutes = Math.round(count * minutes)
   }
-  let details: ZaiQuotaDetail[] = []
   const rows = wirecore.at(raw, "usageDetails")
   if (rows != null && rows.kind == "list") {
     for (const entry of rows.list) {
       const code = wirecore.text(entry, "modelCode").trim()
-      const used = wireNumber(wirecore.at(entry, "usage"))
+      const used = jsonvalue.statedNumber(wirecore.at(entry, "usage"))
       if (code == "" || used == null) {
         continue
       }
-      details.push({ code, used })
     }
   }
   return {
     kind,
     windowMinutes,
     usedPct: Math.min(100.0, Math.max(0.0, percentage)),
-    used: wireNumber(wirecore.at(raw, "currentValue")),
-    limit: wireNumber(wirecore.at(raw, "usage")),
-    remaining: wireNumber(wirecore.at(raw, "remaining")),
-    resetsAtMs: moonshotUsageState.wireInstant(wirecore.at(raw, "nextResetTime")),
-    details: details.length > 0 ? details : null
+    used: jsonvalue.statedNumber(wirecore.at(raw, "currentValue")),
+    limit: jsonvalue.statedNumber(wirecore.at(raw, "usage")),
+    resetsAtMs: moonshotUsageState.wireInstant(wirecore.at(raw, "nextResetTime"))
   }
 }
 
@@ -224,17 +198,7 @@ door function failed(failure: ZaiQuotaFailure) {
   lastFailure = failure
 }
 
-door function recordZaiStatedWindow(resetsAtMs: int, identity: string) {
-  statedWindow = { resetsAtMs, identity }
-}
-
-door function statedReset(identity: string, nowMs: int): int | null {
-  const window = statedWindow
-  return window != null && window.resetsAtMs > nowMs && window.identity == identity ? window.resetsAtMs : null
-}
-
-function zaiStatedWindowResetMs(nowMs: int): int | null uses shell, secrets, files {
-  return statedReset(activeKeyIdentity(), nowMs)
+door function recordZaiStatedWindow(_identity: string) {
 }
 
 function zaiObservedQuota(): ZaiObservedQuota | null uses shell, secrets, files {

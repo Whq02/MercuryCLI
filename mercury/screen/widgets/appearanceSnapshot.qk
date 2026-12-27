@@ -1,6 +1,6 @@
 type TerminalColorMode = "truecolor" | "256" | "16" | "mono"
 
-type MercuryAppearanceSnapshot = { requestedTheme: string, concreteTheme: string, colorMode: TerminalColorMode, accent: string, motion: "full" | "reduced", changedAt: int }
+type MercuryAppearanceSnapshot = { requestedTheme: string, concreteTheme: string, colorMode: TerminalColorMode, accent: string, motion: "full" | "reduced" }
 
 function colorModeFromDepth(depth: style.Depth): TerminalColorMode {
   switch (depth) {
@@ -15,15 +15,14 @@ function colorModeFromDepth(depth: style.Depth): TerminalColorMode {
   }
 }
 
-function getMercuryAppearanceSnapshot(changedAt: int = 0): MercuryAppearanceSnapshot uses files, shell {
+function getMercuryAppearanceSnapshot(): MercuryAppearanceSnapshot uses files, shell {
   const stored = globalConfig.getGlobalConfig().theme
   const requestedTheme = stored == "" ? storedThemeSetting.DEFAULT_THEME_SETTING : stored
   return {
     requestedTheme,
     concreteTheme: systemTheme.resolveThemeSetting(requestedTheme),
     colorMode: colorModeFromDepth(colorize.depth()),
-    accent: oasisBg.hexSpec(sessionAccentState.getSessionAccent().accent).toUpperCase(),
-    motion: motionSetting.isReduced(motionSetting.readMotionSetting()) ? "reduced" : "full",
-    changedAt
+    accent: color.hexOf(sessionAccentState.getSessionAccent().accent).toUpperCase(),
+    motion: motionSetting.isReduced(motionSetting.readMotionSetting()) ? "reduced" : "full"
   }
 }

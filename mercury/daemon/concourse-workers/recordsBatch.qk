@@ -1,0 +1,74 @@
+const GONE_MS = 10000
+
+type Batch = { held: storeLock.Held, fresh: concourseStore.Workers, next: concourseStore.Published | null, forgets: string[], since: clock.Awake }
+
+type InHand = { batch: Batch, at: clock.Awake }
+
+type Taken = { state: "none" } | { state: "busy" } | { state: "held", hand: InHand }
+
+type Open = { batch: Batch, tickets: int[], inHandSince: clock.Awake | null }
+
+let open: Map<string, Open> = new Map()
+cache(1024) let outcomes: Map<int, string> = new Map()
+
+door function begun(path: string, batch: Batch) {
+  open.set(path, { batch, tickets: [], inHandSince: batch.since })
+}
+
+door function taken(path: string, now: clock.Awake): Taken {
+  const standing = open.get(path)
+  if (standing == null) {
+    return { state: "none" }
+  }
+  const since = standing.inHandSince
+  if (since != null && now - since < GONE_MS) {
+    return { state: "busy" }
+  }
+  open.set(path, { ...standing, inHandSince: now })
+  return { state: "held", hand: { batch: standing.batch, at: now } }
+}
+
+door function holds(path: string, at: clock.Awake): bool {
+  return open.get(path)?.inHandSince == at
+}
+
+door function handedOn(path: string, hand: InHand, waits: bool): int {
+  const standing = open.get(path)
+  if (standing == null || standing.inHandSince != hand.at) {
+    return -1
+  }
+  const ticket = waits ? jobs.signal() : 0
+  open.set(path, { batch: hand.batch, tickets: waits ? [...standing.tickets, ticket] : standing.tickets, inHandSince: null })
+  return ticket
+}
+
+door function asksAgain(path: string, ticket: int): int {
+  const standing = open.get(path)
+  if (standing == null || !standing.tickets.includes(ticket)) {
+    return 0
+  }
+  const next = jobs.signal()
+  open.set(path, { ...standing, tickets: [...standing.tickets.filter(one => one != ticket), next] })
+  return next
+}
+
+door function closed(path: string, why: string | null) {
+  const tickets = open.get(path)?.tickets ?? []
+  open.delete(path)
+  for (const ticket of tickets) {
+    if (!jobs.wake(ticket) || why == null) {
+      continue
+    }
+    outcomes.set(ticket, why)
+  }
+}
+
+door function outcomeOf(ticket: int): string | null {
+  const why = outcomes.get(ticket)
+  outcomes.delete(ticket)
+  return why
+}
+
+door function waitsIn(path: string, ticket: int): bool {
+  return open.get(path)?.tickets.includes(ticket) ?? false
+}

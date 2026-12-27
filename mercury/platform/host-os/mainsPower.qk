@@ -1,0 +1,51 @@
+const POWER = "/System/Library/Frameworks/IOKit.framework/IOKit"
+const WITHOUT_LIMIT = -2.0
+const SUPPLIES = "/sys/class/power_supply"
+const ONLINE = 1
+const NO_BATTERY = 128
+
+door function onMac(): bool uses shell {
+  return system.reals(system.find(system.open(POWER), "IOPSGetTimeRemainingEstimate"), ">d", [], [])[0] == WITHOUT_LIMIT
+}
+
+door function onWindows(): bool uses shell {
+  const status = system.memory(12)
+  const read = system.call(system.find(system.open("kernel32.dll"), "GetSystemPowerStatus"), "p>i", [status]) != 0
+  const line = system.word(status, 1)
+  const battery = system.word(status + 1, 1)
+  system.release(status)
+  return read && (line == ONLINE || battery == NO_BATTERY)
+}
+
+function said(supply: string, fact: string): string uses files {
+  const text = files.read(`${SUPPLIES}/${supply}/${fact}`) catch {
+    return ""
+  }
+  return text.trim()
+}
+
+function onLinux(): bool uses files {
+  const supplies = files.list(SUPPLIES) catch {
+    return true
+  }
+  for (const supply of supplies) {
+    if (said(supply.name, "type") == "Battery" && said(supply.name, "scope") != "Device" && said(supply.name, "status") == "Discharging") {
+      return false
+    }
+  }
+  return true
+}
+
+function onMains(): bool uses files, shell {
+  try {
+    switch (files.system()) {
+      case "windows":
+        return onWindows()
+      case "linux":
+        return onLinux()
+    }
+    return onMac()
+  } catch (e: system.Missing) {
+    return false
+  }
+}

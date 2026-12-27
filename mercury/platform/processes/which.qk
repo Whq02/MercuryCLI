@@ -2,10 +2,6 @@ type LookupWorld = { platform: string, path: string }
 
 cache(256) let foundExecutables: Map<string, string> = new Map()
 
-function spawnableSpellings(command: string): string[] uses files {
-  return programs.spawnableCommandSpellings(command, files.system())
-}
-
 function lookupWorld(whose: hostEnv.Whose): LookupWorld uses files, shell {
   return { platform: files.system(), path: (whose == "window" ? hostEnv.windowVar("PATH") : shell.env("PATH")) ?? "" }
 }

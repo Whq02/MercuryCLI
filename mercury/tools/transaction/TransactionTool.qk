@@ -179,5 +179,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   out.set("op", jsonvalue.text(output.op))
   out.set("result", jsonvalue.text(output.result.today))
   out.set("outcome", jsonvalue.text(output.outcome))
-  return { kind: "result", id: use.id, text: output.result.today, modelText: resultText.changed(output.result.today, output.result.text), failed: output.outcome == "failed", toolUseResult: { kind: "map", map: out }, effect: { outcome: output.outcome, operation: `transaction.${op}`, changedPaths: [], evidence: output.result.today.split("\n")[0].slice(0, 200), startedAt, completedAt: clock.now() } }
+  return { kind: "result", id: use.id, text: output.result.today, modelText: resultText.changed(output.result.today, output.result.text), failed: output.outcome == "failed", toolUseResult: { kind: "map", map: out }, effect: { outcome: output.outcome, operation: `transaction.${op}`, changedPaths: [], evidence: utf8.slice(output.result.today.split("\n")[0], 0, 200), startedAt, completedAt: clock.now() } }
 }

@@ -2,7 +2,7 @@ type ElementClass = "ExpandableString" | "MemberInvocation" | "Other" | "Paramet
 
 type ParsedRedirection = { operator: string, target: string, isMerging: bool }
 
-type CommandElementChild = { type: ElementClass, text: string }
+type CommandElementChild = { type: ElementClass }
 
 type ParsedCommandElement = {
   name: string,
@@ -23,7 +23,6 @@ type SecurityPatterns = { hasMemberAccess: bool, hasSubExpression: bool, hasExpa
 
 type ParsedStatement = {
   statementType: string,
-  text: string,
   commands: ParsedCommandElement[],
   nestedCommands: ParsedCommandElement[],
   redirections: ParsedRedirection[],
@@ -36,7 +35,6 @@ type ParsedPowerShellCommand = {
   variables: ParsedVariable[],
   errors: ParseError[],
   hasStopParsing: bool,
-  originalCommand: string,
   typeLiterals: string[],
   hasUsingStatements: bool,
   hasScriptRequirements: bool,
@@ -53,8 +51,6 @@ type SecurityFlags = {
 }
 
 type NamedCommand = { name: string, classification: "cmdlet" | "application" | "unknown" }
-
-type Attempt = { kind: "ran", code: int, stdout: string, stderr: string } | { kind: "timedOut" } | { kind: "notStarted", message: string }
 
 const COMMON_ALIASES: Map<string, string> = {
   ls: "Get-ChildItem",
@@ -146,21 +142,7 @@ const COMMON_ALIASES: Map<string, string> = {
 
 const PS_TOKENIZER_DASH_CHARS = ["-", "\u{2013}", "\u{2014}", "\u{2015}"]
 
-const ASSIGNMENT_OVERHEAD = 21
-
-const WINDOWS_ARGV_CAP = 32767
-
-const ARGV_OVERHEAD = 200
-
-const BASE64_SAFETY_MARGIN = 100
-
-const NON_WINDOWS_BUDGET = 4500
-
-const PARSE_TIMEOUT_MS = 5000
-
 const PARSE_CACHE_ENTRIES = 256
-
-const PROGRAM_VARIABLE = "QUICKSILVER_POWERSHELL_ANALYSIS"
 
 const CMDLET_RE = regex.compile("^[A-Za-z]+-[A-Za-z][A-Za-z0-9_]*$", "")
 
@@ -186,11 +168,9 @@ const ELEMENT_CLASS_BY_AST: Map<string, ElementClass> = {
 
 const STREAMS: Map<string, string> = { All: "*", Output: "1", Error: "2", Warning: "3", Verbose: "4", Debug: "5", Information: "6" }
 
-const TRANSIENT_ERROR_IDS = ["PwshSpawnError", "PwshError", "PwshTimeout", "EmptyOutput", "InvalidJson"]
+const TRANSIENT_ERROR_IDS = ["PwshError", "InvalidJson"]
 
 const PARSE_SCRIPT_BODY = buildAnalysisProgramBody()
-
-const WINDOWS_MAX_COMMAND_LENGTH = computeWindowsBudget()
 
 let parsedCache: Map<string, ParsedPowerShellCommand> = new Map()
 
@@ -212,10 +192,6 @@ function buildAnalysisProgramBody(): string {
     "$sp=$ast.Extent.Text -match '--%'",
     "ConvertTo-Json @{valid=($e.Count -eq 0);statements=$stmts;variables=$vars;errors=@($e|%{@{message=$_.Message;errorId=$_.ErrorId}});hasStopParsing=$sp;command=$src} -Compress -Depth 10",
   ].join(";")
-}
-
-function computeWindowsBudget(): int {
-  return max(0, (292599 - 24 * PARSE_SCRIPT_BODY.length) / 32 - BASE64_SAFETY_MARGIN)
 }
 
 function firstCharacter(text: string): string {
@@ -274,16 +250,6 @@ function asArray(value: json.Value): json.Value[] {
   return value.kind == "list" ? value.list : [value]
 }
 
-function stringField(value: json.Value, key: string): string | null {
-  const found = wirecore.at(value, key)
-  return found != null && found.kind == "string" ? found.string : null
-}
-
-function isTrue(value: json.Value, key: string): bool {
-  const found = wirecore.at(value, key)
-  return found != null && found.kind == "bool" && found.bool
-}
-
 function streamOf(name: string, fallback: string): string {
   return STREAMS.get(name) ?? fallback
 }
@@ -293,7 +259,7 @@ function transformRedirection(raw: json.Value): ParsedRedirection {
     return { operator: `${streamOf(wirecore.text(raw, "stream"), "2")}>&${streamOf(wirecore.text(raw, "toStream"), "1")}`, target: "", isMerging: true }
   }
   const stream = streamOf(wirecore.text(raw, "stream"), "1")
-  return { operator: `${stream == "1" ? "" : stream}${isTrue(raw, "append") ? ">>" : ">"}`, target: wirecore.text(raw, "target"), isMerging: false }
+  return { operator: `${stream == "1" ? "" : stream}${wirecore.isTrue(raw, "append") ? ">>" : ">"}`, target: wirecore.text(raw, "target"), isMerging: false }
 }
 
 function isQuote(ch: string): bool {
@@ -309,7 +275,7 @@ function extractCommandName(elements: json.Value[]): NamedCommand {
     return { name: "", classification: "unknown" }
   }
   const first = elements[0]
-  const value = stringField(first, "value")
+  const value = wirecore.textOrNull(first, "value")
   let raw = isStringLiteralType(wirecore.text(first, "type")) && value != null ? value : wirecore.text(first, "text")
   if (raw.length >= 2 && isQuote(raw[0]) && isQuote(raw[raw.length - 1])) {
     raw = raw.slice(1, raw.length - 1)
@@ -327,16 +293,16 @@ function transformCommandAst(raw: json.Value, elementType: string): ParsedComman
   for (let index = 0; index < elements.length; index += 1) {
     const element = elements[index]
     const typeName = wirecore.text(element, "type")
-    elementTypes.push(mapElementType(typeName, stringField(element, "wrappedType")))
+    elementTypes.push(mapElementType(typeName, wirecore.textOrNull(element, "wrappedType")))
     if (index == 0) {
       continue
     }
-    const value = stringField(element, "value")
+    const value = wirecore.textOrNull(element, "value")
     args.push(isStringLiteralType(typeName) && value != null ? value : wirecore.text(element, "text"))
     const child = wirecore.at(element, "child")
     if (child != null && child.kind == "map") {
       anyChild = true
-      children.push([{ type: mapElementType(wirecore.text(child, "type"), null), text: wirecore.text(child, "text") }])
+      children.push([{ type: mapElementType(wirecore.text(child, "type"), null) }])
     } else {
       children.push([])
     }
@@ -361,7 +327,7 @@ function transformExpressionElement(raw: json.Value): ParsedCommandElement {
     nameType: "unknown",
     text,
     args: [],
-    elementTypes: [mapElementType(paren ? "ParenExpressionAst" : "", stringField(raw, "wrappedType"))],
+    elementTypes: [mapElementType(paren ? "ParenExpressionAst" : "", wirecore.textOrNull(raw, "wrappedType"))],
     children: null,
     redirections: [],
     elementType: paren ? "ParenExpressionAst" : "CommandExpressionAst",
@@ -386,7 +352,7 @@ function readSecurityPatterns(value: json.Value): SecurityPatterns | null {
   if (value == null || value.kind != "map") {
     return null
   }
-  return { hasMemberAccess: isTrue(value, "hasMemberAccess"), hasSubExpression: isTrue(value, "hasSubExpression"), hasExpandableString: isTrue(value, "hasExpandableString"), hasScriptBlock: isTrue(value, "hasScriptBlock") }
+  return { hasMemberAccess: wirecore.isTrue(value, "hasMemberAccess"), hasSubExpression: wirecore.isTrue(value, "hasSubExpression"), hasExpandableString: wirecore.isTrue(value, "hasExpandableString"), hasScriptBlock: wirecore.isTrue(value, "hasScriptBlock") }
 }
 
 function transformStatement(raw: json.Value): ParsedStatement {
@@ -410,10 +376,10 @@ function transformStatement(raw: json.Value): ParsedStatement {
       }
     }
     allRedirections = allRedirections.concat(asArray(wirecore.at(raw, "redirections")).map(transformRedirection))
-    return { statementType, text, commands, nestedCommands, redirections: dedupeRedirections(allRedirections), securityPatterns }
+    return { statementType, commands, nestedCommands, redirections: dedupeRedirections(allRedirections), securityPatterns }
   }
   const whole: ParsedCommandElement = { name: text, nameType: "unknown", text, args: [], elementTypes: null, children: null, redirections: [], elementType: "CommandExpressionAst" }
-  return { statementType, text, commands: [whole], nestedCommands, redirections: asArray(wirecore.at(raw, "redirections")).map(transformRedirection), securityPatterns }
+  return { statementType, commands: [whole], nestedCommands, redirections: asArray(wirecore.at(raw, "redirections")).map(transformRedirection), securityPatterns }
 }
 
 function normaliseResult(raw: json.Value): ParsedPowerShellCommand {
@@ -425,87 +391,31 @@ function normaliseResult(raw: json.Value): ParsedPowerShellCommand {
     typeLiterals.push(literal.string)
   }
   return {
-    valid: isTrue(raw, "valid"),
+    valid: wirecore.isTrue(raw, "valid"),
     statements: asArray(wirecore.at(raw, "statements")).map(transformStatement),
-    variables: asArray(wirecore.at(raw, "variables")).map(v => ({ path: wirecore.text(v, "path"), splatted: isTrue(v, "splatted") })),
+    variables: asArray(wirecore.at(raw, "variables")).map(v => ({ path: wirecore.text(v, "path"), splatted: wirecore.isTrue(v, "splatted") })),
     errors: asArray(wirecore.at(raw, "errors")).map(e => ({ message: wirecore.text(e, "message"), errorId: wirecore.text(e, "errorId") })),
-    hasStopParsing: isTrue(raw, "hasStopParsing"),
-    originalCommand: wirecore.text(raw, "command"),
+    hasStopParsing: wirecore.isTrue(raw, "hasStopParsing"),
     typeLiterals,
-    hasUsingStatements: isTrue(raw, "hasUsingStatements"),
-    hasScriptRequirements: isTrue(raw, "hasRequirements"),
+    hasUsingStatements: wirecore.isTrue(raw, "hasUsingStatements"),
+    hasScriptRequirements: wirecore.isTrue(raw, "hasRequirements"),
   }
 }
 
-function invalidResult(command: string, errorId: string, message: string): ParsedPowerShellCommand {
-  return { valid: false, statements: [], variables: [], errors: [{ message, errorId }], hasStopParsing: false, originalCommand: command, typeLiterals: [], hasUsingStatements: false, hasScriptRequirements: false }
-}
-
-function analysisCommandLine(pwshPath: string): string uses files {
-  if (files.system() == "windows") {
-    return `"${pwshPath}" -NoProfile -NonInteractive -NoLogo -Command "Invoke-Expression $env:${PROGRAM_VARIABLE}"`
-  }
-  return `${shellRecord.quoted(pwshPath)} -NoProfile -NonInteractive -NoLogo -Command 'Invoke-Expression $env:${PROGRAM_VARIABLE}'`
-}
-
-function attempt(line: string, env: Map<string, string>): Attempt uses shell {
-  try {
-    const out = shell.run(line, { timeout: PARSE_TIMEOUT_MS, env })
-    return { kind: "ran", code: out.code, stdout: out.stdout, stderr: out.stderr }
-  } catch (e: shell.TimedOut) {
-    return { kind: "timedOut" }
-  } catch (e: shell.NotStarted) {
-    return { kind: "notStarted", message: `${e.command} could not start (code ${e.code})` }
-  }
-}
-
-function runAnalysis(pwshPath: string, command: string): ParsedPowerShellCommand uses files, shell, clock, random, screen {
-  let env = subprocessEnv.subprocessEnv("own", false)
-  env.set(PROGRAM_VARIABLE, `$c = '${wirebase64.encode(command.bytes())}'\n${PARSE_SCRIPT_BODY}`)
-  const line = analysisCommandLine(pwshPath)
-  let result = attempt(line, env)
-  if (result.kind == "timedOut") {
-    debugLog.logForDebugging("PowerShell parse timed out; retrying once", "debug")
-    result = attempt(line, env)
-    if (result.kind == "timedOut") {
-      return invalidResult(command, "PwshTimeout", "PowerShell parse timed out after two attempts.")
-    }
-  }
-  if (result.kind == "notStarted") {
-    return invalidResult(command, "PwshSpawnError", `PowerShell could not be started: ${result.message}`)
-  }
-  if (result.kind != "ran") {
-    return invalidResult(command, "PwshTimeout", "PowerShell parse timed out after two attempts.")
-  }
-  if (result.code != 0) {
-    return invalidResult(command, "PwshError", `PowerShell exited with code ${result.code}: ${result.stderr}`)
-  }
-  const trimmed = result.stdout.trim()
-  if (trimmed == "") {
-    return invalidResult(command, "EmptyOutput", "PowerShell produced no output.")
-  }
-  const parsed = json.parse(trimmed) catch {
-    debugLog.logForDebugging(`PowerShell analysis produced invalid JSON: ${trimmed.slice(0, 200)}`, "debug")
-    return invalidResult(command, "InvalidJson", "PowerShell analysis output was not valid JSON.")
-  }
-  return normaliseResult(parsed)
-}
-
-function commandByteBudget(windowsLimit: int, posixLimit: int): int uses files {
-  return files.system() == "windows" ? windowsLimit : posixLimit
+function invalidResult(errorId: string, message: string): ParsedPowerShellCommand {
+  return { valid: false, statements: [], variables: [], errors: [{ message, errorId }], hasStopParsing: false, typeLiterals: [], hasUsingStatements: false, hasScriptRequirements: false }
 }
 
 function parseImpl(command: string): ParsedPowerShellCommand uses files, shell, clock, random, screen {
-  const maxCommandLength = commandByteBudget(WINDOWS_MAX_COMMAND_LENGTH, NON_WINDOWS_BUDGET)
-  if (command.length > maxCommandLength) {
-    debugLog.logForDebugging(`PowerShell command too long: ${command.length} bytes > ${maxCommandLength}`, "debug")
-    return invalidResult(command, "CommandTooLong", `Command is ${command.length} bytes; the maximum is ${maxCommandLength} bytes.`)
+  const said = shellExec.powerShellAsked(`$c='${wirebase64.encode(command.bytes())}';${PARSE_SCRIPT_BODY}`)
+  if (said == null) {
+    return invalidResult("PwshError", "PowerShell gave no analysis.")
   }
-  const pwshPath = powershellDetection.powerShellPath()
-  if (pwshPath == null) {
-    return invalidResult(command, "NoPowerShell", "No PowerShell executable could be found.")
+  const parsed = json.parse(said) catch {
+    debugLog.logForDebugging(`PowerShell analysis produced invalid JSON: ${utf8.slice(said, 0, 200)}`, "debug")
+    return invalidResult("InvalidJson", "PowerShell analysis output was not valid JSON.")
   }
-  return runAnalysis(pwshPath, command)
+  return normaliseResult(parsed)
 }
 
 door function cachedParse(command: string): ParsedPowerShellCommand | null {
@@ -517,8 +427,12 @@ door function cachedParse(command: string): ParsedPowerShellCommand | null {
   return held
 }
 
+function runsNothing(parsed: ParsedPowerShellCommand): bool {
+  return !parsed.valid && parsed.errors.length > 0 && !TRANSIENT_ERROR_IDS.includes(parsed.errors[0].errorId)
+}
+
 door function keepParse(command: string, parsed: ParsedPowerShellCommand) {
-  if (!parsed.valid && parsed.errors.length > 0 && TRANSIENT_ERROR_IDS.includes(parsed.errors[0].errorId)) {
+  if (!parsed.valid && !runsNothing(parsed)) {
     return
   }
   if (!parsedCache.has(command)) {
@@ -547,10 +461,6 @@ function getAllCommands(parsed: ParsedPowerShellCommand): ParsedCommandElement[]
     out = out.concat(statement.commands, statement.nestedCommands)
   }
   return out
-}
-
-function getAllCommandNames(parsed: ParsedPowerShellCommand): string[] {
-  return getAllCommands(parsed).map(cmd => cmd.name.toLowerCase())
 }
 
 function getAllRedirections(parsed: ParsedPowerShellCommand): ParsedRedirection[] {
@@ -623,6 +533,7 @@ function deriveSecurityFlags(parsed: ParsedPowerShellCommand): SecurityFlags {
           flags.hasExpandableStrings = true
         } else if (kind == "MemberInvocation") {
           flags.hasMemberInvocations = true
+        } else if (kind == "Other" || kind == "Parameter" || kind == "StringConstant" || kind == "Variable") {
         }
       }
     }

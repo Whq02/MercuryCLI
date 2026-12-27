@@ -54,10 +54,6 @@ function above(t: schema.Tree, up: int[], id: int): int {
   return k < 0 ? -1 : up[k]
 }
 
-function changing(name: string): bool {
-  return name == "push" || name == "pop" || name == "set" || name == "delete" || name == "sort" || name == "reverse" || name == "splice" || name == "shift" || name == "unshift"
-}
-
 function writes(t: schema.Tree, up: int[], id: int): bool {
   const path = top(t, up, id)
   const parent = above(t, up, id)
@@ -72,7 +68,7 @@ function writes(t: schema.Tree, up: int[], id: int): bool {
     return false
   }
   if (kids[0] == path) {
-    return path != id && t.nodes[path].tag == tag.MEMBER && changing(t.nodes[path].text)
+    return path != id && t.nodes[path].tag == tag.MEMBER && t.nodes[path].ref < 0 && builtin.changing(t.nodes[path].text)
   }
   const callee = t.nodes[parent].ref
   if (callee < 0 || t.nodes[callee].tag != tag.FN) {

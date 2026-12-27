@@ -19,8 +19,8 @@ function fix(h: block, value: int): int {
   while (load(pending + layout.LENGTH) > 0) {
     const at = rt_list.pop(h, pending, 0)
     const shape = at == 0 ? 0 : load(at + layout.SHAPE)
-    if (shape != 0 && load(at + layout.SHARED) != layout.STATIC) {
-      store(at + layout.SHARED, layout.STATIC)
+    if (shape != 0 && load(at + layout.SHARED) >= 0) {
+      store(at + layout.SHARED, layout.PINNED)
       const kind = load(shape)
       if (kind > 0) {
         for (let i = 0; i < kind; i += 1) {

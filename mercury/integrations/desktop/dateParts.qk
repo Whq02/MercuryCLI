@@ -1,0 +1,145 @@
+const YEAR = 0
+const MONTH = 1
+const WEEK = 2
+const DAY = 3
+const HOUR = 4
+const MINUTE = 5
+const SECOND = 6
+const HALF = 8
+const NO_PART = -1
+const HAS_NUMBER = regex.compile("[0-9]", "")
+const LEAST_YEARS = 2031
+const HALF_MOST = 2
+const DAY_MOST = 31
+const YEAR_MOST = 9999
+const WHOLE_MOST = 1e15
+const HOUR_MOSTS = [11, 12, 23, 24]
+const DIGITS = regex.compile("[0-9]+", "g")
+const LETTERS = regex.compile("[^0-9\\s,./:;()'-]+", "g")
+const PIECE = regex.compile("[0-9]+|[^0-9\\s,./:;()'-]+", "g")
+const PLAIN_DAY = regex.compile("^(\\d{4})-(\\d{1,2})(?:-(\\d{1,2}))?(?:[ T]|$)", "")
+const PLAIN_WEEK = regex.compile("^(\\d{4})-?W(\\d{1,2})$", "i")
+const PLAIN_TIME = regex.compile("(?:^|[ T])(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$", "")
+
+function wholeOf(number: float): int {
+  return Number.isFinite(number) ? Math.round(Math.max(-WHOLE_MOST, Math.min(WHOLE_MOST, number))) : 0
+}
+
+function piecesOf(text: string): string[] {
+  return regex.all(PIECE, text).map(found => regex.group(found, text, 0) ?? "")
+}
+
+function formOf(text: string): string {
+  return regex.replace(LETTERS, regex.replace(DIGITS, text, "0"), "a")
+}
+
+function monthOf(word: string, months: string[]): int | null {
+  const at = [months, processSweep.MONTHS].map(names => names.findIndex(start => start != "" && word.startsWith(start))).find(found => found >= 0)
+  return at == null ? null : at + 1
+}
+
+function clocked(numbers: Map<int, int>, parts: int[]): Map<int, int> {
+  let wanted = numbers
+  const hour = wanted.get(HOUR)
+  if (hour != null && parts.includes(HALF)) {
+    wanted.set(HALF, (hour >= 12 ? "p" : "a").charCodeAt(0))
+    wanted.set(HOUR, (hour + 11) % 12 + 1)
+  }
+  return wanted
+}
+
+function sameForm(pieces: string[], parts: int[], months: string[]): Map<int, int> | null {
+  let wanted: Map<int, int> = new Map()
+  for (let at = 0; at < parts.length; at += 1) {
+    if (parts[at] == NO_PART) {
+      continue
+    }
+    const word = pieces[at].toLowerCase()
+    const number = parts[at] == HALF ? word.charCodeAt(0) : parseInt(word) ?? monthOf(word, months)
+    if (number == null) {
+      return null
+    }
+    wanted.set(parts[at], number)
+  }
+  return wanted
+}
+
+function plainForm(text: string, months: string[]): Map<int, int> {
+  let wanted: Map<int, int> = new Map()
+  for (const plain of [{ pattern: PLAIN_DAY, parts: [YEAR, MONTH, DAY] }, { pattern: PLAIN_WEEK, parts: [YEAR, WEEK] }, { pattern: PLAIN_TIME, parts: [HOUR, MINUTE, SECOND] }]) {
+    const found = regex.find(plain.pattern, text, 0)
+    if (found == null) {
+      continue
+    }
+    for (let at = 0; at < plain.parts.length; at += 1) {
+      const number = parseInt(regex.group(found, text, at + 1) ?? "") ?? (plain.parts[at] == SECOND ? 0 : null)
+      if (number == null) {
+        continue
+      }
+      wanted.set(plain.parts[at], number)
+    }
+  }
+  if (wanted.has(YEAR)) {
+    return wanted
+  }
+  for (const piece of piecesOf(regex.replace(PLAIN_TIME, text, ""))) {
+    const number = parseInt(piece)
+    const month = number == null ? monthOf(piece.toLowerCase(), months) : null
+    if (month != null) {
+      wanted.set(MONTH, month)
+    } else if (number != null) {
+      wanted.set(piece.length > 2 ? YEAR : DAY, number)
+    }
+  }
+  return wanted
+}
+
+function hasNumber(text: string): bool {
+  return regex.test(HAS_NUMBER, text)
+}
+
+function shownNote(shown: string): string {
+  return `this field shows ${json.stringify(shown)} \u{2014} give all its parts in the same order, or as 2026-12-31, as 14:30 or as 2026-12-31 14:30`
+}
+
+function isPlain(text: string): bool {
+  return regex.test(PLAIN_DAY, text) || regex.test(PLAIN_WEEK, text)
+}
+
+function isoOf(parts: int[], numbers: int[]): string {
+  const two = (part: int): string => `${numbers[parts.indexOf(part)]}`.padStart(2, "0")
+  const day = !parts.includes(YEAR) ? "" : `${numbers[parts.indexOf(YEAR)]}`.padStart(4, "0") + (parts.includes(WEEK) ? `-W${two(WEEK)}` : `-${two(MONTH)}`) + (parts.includes(DAY) ? `-${two(DAY)}` : "")
+  const time = !parts.includes(HOUR) ? "" : `${two(HOUR)}:${two(MINUTE)}${parts.includes(SECOND) ? `:${two(SECOND)}` : ""}`
+  return day == "" || time == "" ? day + time : `${day}T${time}`
+}
+
+function wantedOf(text: string, now: string, parts: int[], months: string[]): Map<int, int> | null {
+  const pieces = piecesOf(text)
+  const same = formOf(text) == formOf(now) && pieces.length == parts.length ? sameForm(pieces, parts, months) : null
+  const wanted = same ?? clocked(plainForm(text, months), parts)
+  return wanted.size > 0 && parts.every(part => part == NO_PART || wanted.has(part)) ? wanted : null
+}
+
+function partsBy(mosts: int[]): int[] {
+  const dated = mosts.some(most => most == 31 || most > LEAST_YEARS)
+  let parts: int[] = []
+  for (const most of mosts) {
+    const month = most == 12 && dated && !parts.includes(MONTH)
+    parts.push(most > LEAST_YEARS ? YEAR : most == 31 ? DAY : most == 53 ? WEEK : month ? MONTH : most == 59 ? (parts.includes(MINUTE) ? SECOND : MINUTE) : HOUR_MOSTS.includes(most) ? HOUR : most == 1 || most == 2 ? HALF : NO_PART)
+  }
+  return parts
+}
+
+function isYear(before: string[]): bool {
+  return before.length == 2 && before.includes(`${DAY_MOST}`) && !before.includes("")
+}
+
+function mostsBy(lasts: string[]): int[] {
+  const dated = lasts.includes(`${DAY_MOST}`)
+  const year = dated ? lasts.indexOf("") : -1
+  return lasts.map((last, at) => at == year ? YEAR_MOST : last == "" ? HALF_MOST : parseInt(last) ?? 0)
+}
+
+function partText(part: int, number: int): string {
+  return part == HALF ? String.fromCharCode(number) : `${number}`.padStart(part == YEAR ? 4 : 2, "0")
+}

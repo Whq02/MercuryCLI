@@ -1,10 +1,13 @@
 const ZAI_MAX_OUTPUT_TOKENS = cataloguePins.ZAI_MAX_OUTPUT_TOKENS.value
 
+const BALANCE = "the balance of your Z.AI account"
+
 function buildZaiExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
   const vocabulary = glmPins.glmEffortsFor(args.wireModel)
   const asked = args.effortValue
   let extras: Map<string, json.Value> = new Map()
-  extras.set("max_tokens", Math.min(args.maxOutputTokensOverride ?? ZAI_MAX_OUTPUT_TOKENS, ZAI_MAX_OUTPUT_TOKENS))
+  const most = glmPins.glmDisplayPin(args.wireModel)?.outputMax ?? ZAI_MAX_OUTPUT_TOKENS
+  extras.set("max_tokens", Math.min(args.maxOutputTokensOverride ?? most, most))
   if (asked != null && vocabulary != null) {
     const effort = glmPins.glmAcceptsEffort(args.wireModel, asked) ? asked : gptPins.nearestSupportedWireEffort(asked, vocabulary)
     if (effort != null) {
@@ -30,7 +33,8 @@ function zaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
 }
 
 function zaiElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null uses shell, secrets, files {
-  if (fault.kind != "auth" && fault.kind != "billing") {
+  const ended = compatFaults.numberIn(compatFaults.ZAI_CODE, fault.code ?? "") == zaiClient.PLAN_ENDED
+  if (ended || (fault.kind != "auth" && fault.kind != "billing")) {
     return null
   }
   const dispatch = zaiCatalogue.zaiPlan()
@@ -41,6 +45,9 @@ function zaiElsewhere(target: route.Target, fault: dialog.Fault): route.Target |
   return { ...target, path: zaiCatalogue.zaiPath(other) }
 }
 
-function zaiSettled(target: route.Target) {
-  zaiCatalogue.remember(target.path.startsWith("/api/coding/") ? "coding" : "general")
+function zaiSettled(target: route.Target): string uses shell, secrets, files {
+  const plan: zaiCatalogue.ZaiApiPlan = target.path.startsWith("/api/coding/") ? "coding" : "general"
+  const leavesPlan = plan == "general" && zaiCatalogue.zaiPlan().plan == "coding" && zaiCatalogue.planned() != "general"
+  zaiCatalogue.remember(plan)
+  return leavesPlan ? BALANCE : ""
 }

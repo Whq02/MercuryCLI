@@ -56,7 +56,3 @@ function written(value: json.Value, step: string, indent: string, mut out: strin
   }
   out.push(json.stringify(value))
 }
-
-function jsonParse(text: string): json.Value fails json.BadJson {
-  return json.parse(text)
-}

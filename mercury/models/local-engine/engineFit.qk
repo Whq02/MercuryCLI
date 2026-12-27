@@ -1,4 +1,4 @@
-type EngineMachine = { platform: string, ramBytes: int, usableBytes: int, chip: string, gpu?: localEngineModels.EngineGpu, llamaBuild?: int, verdicts?: localEngineServe.EngineVerdicts, freeBytes?: int }
+type EngineMachine = { usableBytes: int, gpu?: localEngineModels.EngineGpu, llamaBuild?: int, verdicts?: localEngineServe.EngineVerdicts, freeBytes?: int }
 
 type EngineLineAsked = { point: localEngineModels.EngineCheckpoint, window: int, name?: string }
 
@@ -8,7 +8,7 @@ function readEngineMachine(gpu: localEngineModels.EngineGpu | null, llamaBuild: 
     input.given = { backend: gpu.backend, name: gpu.name, totalBytes: gpu.totalBytes, usableBytes: gpu.usableBytes, freeBytes: gpu.freeBytes, estimated: gpu.estimated, contextAllowanceBytes: gpu.contextAllowanceBytes }
   }
   const base = localFitMachine.localMachineFrom(input)
-  let machine: EngineMachine = { platform: base.platform, ramBytes: base.ramBytes, usableBytes: base.ramUsableBytes, chip: base.chip }
+  let machine: EngineMachine = { usableBytes: base.ramUsableBytes }
   const seen = base.gpu
   if (gpu != null) {
     machine.gpu = gpu
@@ -118,6 +118,14 @@ function chosenEngineWindow(ladder: localEngineContracts.EngineLadderRung[]): in
   return first != null ? first.window : localEngineModels.ENGINE_AGENT_FLOOR
 }
 
+const CPU_AGENT_ROOM_GIB = 2.0
+
 function reachesAgentFloor(ladder: localEngineContracts.EngineLadderRung[]): bool {
-  return ladder.some(rung => rung.window >= localEngineModels.ENGINE_AGENT_FLOOR && rung.fit.verdict == "fits")
+  return ladder.some(rung => {
+    const fit = rung.fit
+    if (rung.window < localEngineModels.ENGINE_AGENT_FLOOR || fit.verdict != "fits") {
+      return false
+    }
+    return fit.placement != "cpu" || fit.parts.weightsGib + fit.parts.cacheGib + CPU_AGENT_ROOM_GIB <= fit.availableGib
+  })
 }

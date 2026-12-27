@@ -4,28 +4,33 @@ function start(): State {
   return { buf: [], need: 12 }
 }
 
-function feed(mut s: State, chunk: int[]): events.Event[] | null {
+function feed(mut s: State, chunk: int[]): events.Event[] {
   let out: events.Event[] = []
   for (const b of chunk) {
     if (s.need < 0 || b >> 8 != 0) {
       s.need = -1
-      return null
+      break
     }
     s.buf.push(b)
-    if (s.buf.length == s.need && s.need == 12) {
-      s.need = prelude(s.buf)
-    } else if (s.buf.length == s.need) {
-      const e = message(s.buf)
-      if (e == null) {
-        s.need = -1
-        return null
-      }
-      out.push(e)
-      s.buf = []
-      s.need = 12
+    if (s.buf.length < s.need) {
+      continue
     }
+    if (s.need == 12) {
+      s.need = prelude(s.buf)
+      continue
+    }
+    const e = message(s.buf)
+    if (e != null) {
+      out.push(e)
+    }
+    s.buf = []
+    s.need = e == null ? -1 : 12
   }
-  return s.need < 0 ? null : out
+  return out
+}
+
+function failed(s: State): bool {
+  return s.need < 0
 }
 
 function finish(s: State): bool {

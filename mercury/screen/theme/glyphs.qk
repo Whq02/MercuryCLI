@@ -1,11 +1,6 @@
 type Glyphs = {
-  sep: string,
-  branch: string,
   mission: string,
-  lease: string,
-  leaseHeld: string,
   prompt: string,
-  caretBlock: string,
   turns: string,
   conflict: string,
   failed: string,
@@ -18,8 +13,6 @@ type Glyphs = {
   spark: string,
   star: string,
   sparkBright: string,
-  sparkFaint: string,
-  cloud: string,
   cursor: string,
   tokens: string,
   pending: string,
@@ -29,16 +22,11 @@ type Glyphs = {
   busy: string,
   drifting: string,
   check: string,
-  typing: string,
   crew: string,
-  diamond: string,
   squareOpen: string,
-  killed: string,
   uptri: string,
   barFull: string,
   barEmpty: string,
-  ownSubstrate: string,
-  ownHybrid: string,
   chevronDown: string,
   foldOpen: string,
   chevronRight: string,
@@ -46,7 +34,6 @@ type Glyphs = {
   modeFlow: string,
   modeDontAsk: string,
   modeSovereign: string,
-  modeScribe: string,
   thinking: string,
   compacted: string,
   recording: string,
@@ -56,13 +43,8 @@ type Glyphs = {
 }
 
 const GLYPH: Glyphs = {
-  sep: "\u{2502}",
-  branch: "\u{2325}",
   mission: "\u{25c6}",
-  lease: "\u{2301}",
-  leaseHeld: "\u{229f}",
   prompt: "\u{276f}",
-  caretBlock: "\u{258c}",
   turns: "\u{2933}",
   conflict: "\u{2a2f}",
   failed: "\u{2715}",
@@ -75,8 +57,6 @@ const GLYPH: Glyphs = {
   spark: "\u{25c6}",
   star: "\u{25a3}",
   sparkBright: "\u{25c6}",
-  sparkFaint: "\u{25c7}",
-  cloud: "\u{229b}",
   cursor: "\u{25b8}",
   tokens: "\u{25c8}",
   pending: "\u{2824}",
@@ -86,16 +66,11 @@ const GLYPH: Glyphs = {
   busy: "\u{280b}",
   drifting: "\u{282a}",
   check: "\u{2713}",
-  typing: "\u{270e}",
   crew: "\u{283f}",
-  diamond: "\u{25c7}",
   squareOpen: "\u{25a1}",
-  killed: "\u{2809}",
   uptri: "\u{25b2}",
   barFull: "\u{2501}",
   barEmpty: "\u{2501}",
-  ownSubstrate: "\u{25c6}",
-  ownHybrid: "\u{229e}",
   chevronDown: "\u{25b8}",
   foldOpen: "\u{25be}",
   chevronRight: "\u{203a}",
@@ -103,7 +78,6 @@ const GLYPH: Glyphs = {
   modeFlow: "\u{226b}",
   modeDontAsk: "\u{ac}",
   modeSovereign: "\u{2200}",
-  modeScribe: "\u{270e}",
   thinking: "\u{2234}",
   compacted: "\u{2261}",
   recording: "\u{223f}",
@@ -351,10 +325,6 @@ function charWidth(ch: string): int {
   return cells.width(ch, wrap.joinerCells())
 }
 
-function displayWidth(s: string): int {
-  return wrap.width(s)
-}
-
 function truncateToWidth(s: string, most: int): string {
   if (most <= 0) {
     return ""
@@ -376,14 +346,14 @@ function truncateMiddleToWidth(text: string, width: int): string {
 }
 
 function padTo(s: string, w: int): string {
-  const cut = displayWidth(s) > w ? truncateToWidth(s, w) : s
-  const width = displayWidth(cut)
+  const cut = wrap.width(s) > w ? truncateToWidth(s, w) : s
+  const width = wrap.width(cut)
   return width >= w ? cut : cut + repeat(" ", w - width).join("")
 }
 
 function padStartTo(s: string, w: int): string {
-  const cut = displayWidth(s) > w ? truncateToWidth(s, w) : s
-  const width = displayWidth(cut)
+  const cut = wrap.width(s) > w ? truncateToWidth(s, w) : s
+  const width = wrap.width(cut)
   return width >= w ? cut : repeat(" ", w - width).join("") + cut
 }
 

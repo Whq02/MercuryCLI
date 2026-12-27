@@ -1,7 +1,7 @@
 const KEY_COMMAND_TIMEOUT_MS = 10_000
 const KEY_COMMAND_BACKOFF_MS = 30_000
 
-type Failure = { message: string, at: int }
+type Failure = { message: string }
 
 type CacheEntry = { command: string, key: string | null, failure: Failure | null, fetchedAtMs: int }
 
@@ -9,10 +9,13 @@ type Outcome = { key: string | null, failure: Failure | null }
 
 let cache: Map<string, CacheEntry> = new Map()
 let seenEpoch = -1
+let seenTurn = 0
 
 door function kept(family: string, epoch: int): CacheEntry | null {
-  if (seenEpoch != epoch) {
+  const turn = hostEnv.variablesTurn()
+  if (seenEpoch != epoch || seenTurn != turn) {
     seenEpoch = epoch
+    seenTurn = turn
     cache = new Map()
   }
   return cache.get(family)
@@ -60,29 +63,14 @@ function commandFromSettings(settings: json.Value, family: string): string | nul
   return worded(wirecore.text(commands, family))
 }
 
-function checkoutCommand(family: string): bool uses files, shell {
-  return commandFromSettings(settings.getSettingsForSource("projectSettings"), family) != null || commandFromSettings(settings.getSettingsForSource("localSettings"), family) != null
-}
-
 function allowedSources(family: string): settingSources.SettingSource[] uses files, shell {
   if (family.startsWith("compat:")) {
     return ["userSettings", "flagSettings", "policySettings"]
   }
-  if (loadSkillsDir.isBareMode()) {
+  if (envUtils.bareMode()) {
     return ["flagSettings"]
   }
-  const enabled = settingSources.getEnabledSettingSources()
-  if (checkoutCommand(family) && !trust.checkHasTrustDialogAccepted()) {
-    return enabled.filter(source => settings.OUTSIDE_CHECKOUT_SOURCES.includes(source))
-  }
-  return enabled
-}
-
-function blockedByInteractiveTrust(family: string, configured: string): bool uses files, shell {
-  if (family.startsWith("compat:") || processState.getIsNonInteractiveSession() || trust.checkHasTrustDialogAccepted()) {
-    return false
-  }
-  return configured == commandFromSettings(settings.getSettingsForSource("projectSettings"), family) || configured == commandFromSettings(settings.getSettingsForSource("localSettings"), family)
+  return settingSources.getEnabledSettingSources()
 }
 
 function configuredProviderKeyCommand(family: string): string | null uses files, shell {
@@ -108,28 +96,27 @@ function settingLabelOf(family: string): string uses files, shell {
   return `credentials.keyCommands.${family}`
 }
 
-function failed(message: string, at: int): Outcome uses files, shell, clock, random, screen {
+function failed(message: string): Outcome uses files, shell, clock, random, screen {
   debugLog.logForDebugging(message, "error")
-  return { key: null, failure: { message, at } }
+  return { key: null, failure: { message } }
 }
 
 function runCommandSync(command: string, label: string, timedOut: string): Outcome uses files, shell, clock, random, screen {
-  const now = clock.now()
   try {
-    const result = shell.run({ command, timeout: KEY_COMMAND_TIMEOUT_MS, env: subprocessEnv.subprocessEnv("own", false) })
+    const result = shell.run({ command, timeout: KEY_COMMAND_TIMEOUT_MS, env: subprocessEnv.subprocessEnv("person", false), secrets: subprocessEnv.handedOnSecrets("person", false) })
     if (result.code != 0) {
       const stderr = result.stderr.trim()
-      return failed(`${label} exited with code ${result.code}${stderr == "" ? "" : `: ${stderr}`}`, now)
+      return failed(`${label} exited with code ${result.code}${stderr == "" ? "" : `: ${stderr}`}`)
     }
     const value = result.stdout.trim()
     if (value == "") {
-      return failed(`${label} returned no value`, now)
+      return failed(`${label} returned no value`)
     }
     return { key: value, failure: null }
   } catch (e: shell.TimedOut) {
-    return failed(`${label} ${timedOut}`, now)
+    return failed(`${label} ${timedOut}`)
   } catch (e: shell.NotStarted) {
-    return failed(`${label} exited with code 1`, now)
+    return failed(`${label} exited with code 1`)
   }
 }
 
@@ -144,9 +131,6 @@ function resolveProviderKeyCommand(family: string): string | null uses files, sh
   const command = configuredProviderKeyCommand(family)
   if (command == null) {
     keep(family, null)
-    return null
-  }
-  if (blockedByInteractiveTrust(family, command)) {
     return null
   }
   const now = clock.now()

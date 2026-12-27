@@ -1,13 +1,13 @@
 const HOOK_CONTEXT_CAP_CHARS = 24000
 const HEAD_SHARE = 70
 
-type BoundedHookContext = { text: string, truncated: bool, omittedChars: int, spilledTo: string }
+type BoundedHookContext = { text: string }
 
 type Spill = { path: string, error: string }
 
 function shapeBoundedContext(text: string, cap: int, spill: Spill): BoundedHookContext {
   if (utf8.count(text) <= cap) {
-    return { text, truncated: false, omittedChars: 0, spilledTo: "" }
+    return { text }
   }
   let o = cutOutput.options(cap, HEAD_SHARE)
   o.noun = "hook output"
@@ -17,7 +17,7 @@ function shapeBoundedContext(text: string, cap: int, spill: Spill): BoundedHookC
     o.note = `could not be saved: ${spill.error}`
   }
   const shaped = cutOutput.cut(text, o)
-  return { text: shaped.text, truncated: shaped.cut, omittedChars: shaped.omittedChars, spilledTo: spill.path }
+  return { text: shaped.text }
 }
 
 function safeLabelOf(label: string): string {
@@ -33,7 +33,7 @@ function safeLabelOf(label: string): string {
       gap = true
     }
   }
-  const cut = out.slice(0, 40)
+  const cut = utf8.slice(out, 0, 40)
   return cut != "" ? cut : "seam"
 }
 
@@ -44,8 +44,8 @@ function spillSeamContext(text: string, fileLabel: string): Spill uses files, sh
   }
   try {
     ledger.ensured(dir)
-    const digest = loadSkillsDir.hex(hash.sha256Digest(text)).slice(0, 12)
-    const path = paths.join(gitRoot.style(), dir, `${safeLabelOf(fileLabel)}-${digest}.txt`)
+    const digest = numerals.hex(shash256.digestText(text)).slice(0, 12)
+    const path = paths.join(filesPath.style(), dir, `${safeLabelOf(fileLabel)}-${digest}.txt`)
     files.write(path, text)
     return { path, error: "" }
   } catch (e: files.NotFound) {
@@ -57,7 +57,7 @@ function spillSeamContext(text: string, fileLabel: string): Spill uses files, sh
 
 function boundSeamContext(text: string, fileLabel: string, cap: int): BoundedHookContext uses files, shell, random {
   if (utf8.count(text) <= cap) {
-    return { text, truncated: false, omittedChars: 0, spilledTo: "" }
+    return { text }
   }
   return shapeBoundedContext(text, cap, spillSeamContext(text, fileLabel))
 }

@@ -1,6 +1,11 @@
+function sleeps() uses shell {
+  const group = shell.process(shell.self())?.group ?? 0
+  shell.signal(group > 1 ? 0 - group : shell.self(), "TSTP")
+}
+
 function stopForSuspend(leave: string, enter: string): bool uses screen, shell {
   screen.cooked()
-  shell.signal(shell.self(), "TSTP")
+  sleeps()
   return oasisBg.continueTerminal(leave, enter)
 }
 
@@ -24,7 +29,7 @@ function stopChatForSuspend() uses files, shell, screen, clock {
   if (!fullscreen.isFullscreenEnvEnabled()) {
     screen.write(ChatKeys.SUSPEND_NOTICE)
   }
-  shell.signal(shell.self(), "TSTP")
+  sleeps()
   chat.resume()
   chat.repaint(clock.now())
 }

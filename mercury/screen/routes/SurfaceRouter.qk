@@ -2,6 +2,7 @@ type RouteLanding = { kind: "chat" | "open" | "new" | "quit", record: string, di
 
 function SurfaceRouter(start: surfaceRoute.StripStop): RouteLanding uses files, shell, screen, network, clock, random, secrets {
   screen.write(keys.mouseOn() + paste.on())
+  ensureDaemon.prepareNextSession()
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   let ready: BootSplashScreen.Home | null = null
   let at = start
@@ -46,7 +47,7 @@ function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files,
   const opened = transcriptsPaths.sessionIdOf(record)
   if (opened != null) {
     if (kind == "switch" && bornSession.firstBirthPending()) {
-      finishFirstBirth()
+      finishFirstBirth(sessionSend.holdsLines() || chat.readAppState(state => state.composer.input.text != "") == true)
       if (!chat.alive() || !focusedConnector.hasFocusedSession()) return
     }
     if (focusedConnector.hasFocusedSession() && focusedConnector.focusedSessionId() != opened) {
@@ -67,21 +68,24 @@ function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files,
 }
 
 function leaveDraft() uses files, clock {
+  if (chat.awaitsModel()) {
+    Chat.heldBack(null)
+  }
   const draft = chat.draftDue(clock.now(), true)
   if (draft != null) {
-    promptDraft.saveDraft(promptDraft.owner(), draft)
+    promptDraft.writePage(promptDraft.owner(), draft)
   }
   promptDraft.released()
 }
 
-function seatWaitTick() uses files, shell, screen, network, clock, random, secrets {
+function seatWaitTick(binds: bool = true) uses files, shell, screen, network, clock, random, secrets {
   const flips = bornSession.firstBirthPending()
   const born = bornSession.seatWaitLanded()
   if (born == null) {
     return
   }
   if (born.ok) {
-    if (flips && focusedConnector.focusedSessionId() != born.sessionId) return
+    if (!binds || flips && focusedConnector.focusedSessionId() != born.sessionId) return
     hopInto(daemonConnector.recordPathOf(born.sessionId), flips ? "bind" : "switch")
   } else if (flips) {
     couldNotStart(born.reason)
@@ -107,9 +111,9 @@ function readThroughBirth(root: chat.RootWindow) uses files, shell, screen, netw
   finishFirstBirth()
 }
 
-function finishFirstBirth() uses files, shell, screen, network, clock, random, secrets {
+function finishFirstBirth(binds: bool = true) uses files, shell, screen, network, clock, random, secrets {
   while (chat.alive() && bornSession.firstBirthPending()) {
-    seatWaitTick()
+    seatWaitTick(binds)
     if (bornSession.firstBirthPending()) {
       pace.beat(ChatKeys.TICK, "the first session's birth draws frame by frame")
     }
@@ -144,7 +148,7 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
   chat.regained()
   match (landing.kind) {
     "open" => {
-      if (landing.dir != "" && landing.dir != processState.getOriginalCwd()) {
+      if (landing.dir != "" && landing.dir != filesCwd.getOriginalCwd()) {
         harnessGround.applyHarnessGround(landing.dir)
       }
       const started = starting && !bornSession.firstBirthPending() && landing.record == daemonConnector.recordPathOf(focusedConnector.focusedSessionId())

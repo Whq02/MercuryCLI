@@ -117,18 +117,18 @@ function prologue(t: tsNative.Source): int[] {
 
 function slot(t: tsNative.Source, last: int): Slot {
   if (last != 0) {
-    const at = tsEdits.lineEnd(t.text, t.nodes[last].end)
+    const at = patch.lineEnd(t.text, t.nodes[last].end)
     return { at, lead: t.text.endsWith("\n") || at < t.text.length ? "" : "\n", tail: "" }
   }
   const directives = prologue(t)
   let at = 0
-  if (directives.length > 0) at = tsEdits.lineEnd(t.text, t.nodes[directives[directives.length - 1]].end)
+  if (directives.length > 0) at = patch.lineEnd(t.text, t.nodes[directives[directives.length - 1]].end)
   else if (t.nodes[1].children.length > 0) {
     const head = t.text.slice(0, t.nodes[t.nodes[1].children[0]].start)
     const close = head.indexOf("*/")
-    const next = close < 0 ? 0 : tsEdits.lineEnd(t.text, close)
+    const next = close < 0 ? 0 : patch.lineEnd(t.text, close)
     if (head.startsWith("/*") && tsEdits.blank(t.text, next) > 0) at = next
-    else if (t.text.startsWith("#!")) at = tsEdits.lineEnd(t.text, 0)
+    else if (t.text.startsWith("#!")) at = patch.lineEnd(t.text, 0)
   }
   return { at, lead: at > 0 ? "\n" : "", tail: at < t.text.length && tsEdits.blank(t.text, at) == 0 ? "\n" : "" }
 }
@@ -144,11 +144,11 @@ function quotes(t: tsNative.Source): string {
 function commentStart(t: tsNative.Source, i: int): int {
   const n = t.nodes[i]
   let first = n.start
-  let at = n.pos == 0 ? 0 : math.min(tsEdits.lineEnd(t.text, n.pos), n.start)
+  let at = n.pos == 0 ? 0 : math.min(patch.lineEnd(t.text, n.pos), n.start)
   while (at < n.start) {
     if (t.text.startsWith("/", at) || t.text.startsWith("#", at)) {
       first = math.min(first, at)
-      at = t.text.startsWith("/*", at) ? t.text.indexOf("*/", at) + 2 : tsEdits.lineEnd(t.text, at) - 1
+      at = t.text.startsWith("/*", at) ? t.text.indexOf("*/", at) + 2 : patch.lineEnd(t.text, at) - 1
     }
     const from = at
     while (at < n.start && t.text[at] != "/" && t.text[at] != "#") at += 1
@@ -159,7 +159,7 @@ function commentStart(t: tsNative.Source, i: int): int {
 
 function statementEnd(t: tsNative.Source, i: int): int {
   const after = t.nodes[i].after
-  const end = tsEdits.lineEnd(t.text, t.nodes[i].end)
+  const end = patch.lineEnd(t.text, t.nodes[i].end)
   return after < t.nodes.length && t.nodes[after].field == "statements" ? math.min(end, t.nodes[after].start) : end
 }
 
@@ -636,6 +636,6 @@ function prepare(mut w: lspServerManager.World, env: opsTypes.OpEnv, text: strin
     if (e.aborted) fail e
     return opsPrepare.refusedPrepare(e.message)
   }
-  w.compiler = session
+  tsNative.keep(w, session)
   return result
 }

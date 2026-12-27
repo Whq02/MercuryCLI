@@ -1,0 +1,62 @@
+const USAGE = "Usage: /btw <question>"
+const REVIVE_WAIT_MS = 30000
+const REVIVE_POLL_MS = 500
+
+function hosted(session: string, question: string): aside.Answer uses files, shell, network, clock {
+  let asked = daemonVerbs.sideQuestion(session, question)
+  if (asked.lost == "") {
+    return asked.answer
+  }
+  daemonConnector.reviveRunner(session)
+  const until = clock.awake() + REVIVE_WAIT_MS
+  asked = daemonVerbs.sideQuestion(session, question)
+  while (asked.lost == "closed" && clock.awake() < until) {
+    clock.sleep(REVIVE_POLL_MS)
+    asked = daemonVerbs.sideQuestion(session, question)
+  }
+  return asked.answer
+}
+
+function found(session: string, target: route.Target, selector: string, effort: string, record: string, question: string): aside.Answer uses files, shell, screen, network, clock, random, secrets {
+  return session == "" ? aside.answer(target, selector, effort, record, question) : hosted(session, question)
+}
+
+function answering(ticket: int, session: string, target: route.Target, selector: string, effort: string, record: string, question: string): int uses files, shell, screen, network, clock, random, secrets {
+  const job = spawn found(session, target, selector, effort, record, question)
+  let answer: aside.Answer = { ok: false, text: "" }
+  try {
+    answer = await job
+  } catch (e: Fault) {
+    answer = { ok: false, text: `${e.what} at ${e.at}` }
+  }
+  BtwPopup.answered(ticket, answer.text, !answer.ok)
+  chat.repaint(clock.now())
+  return 0
+}
+
+door function answerLater(ticket: int, session: string, target: route.Target, selector: string, effort: string, record: string, question: string) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn answering(ticket, session, target, selector, effort, record, question))
+}
+
+function obey(): processSlashCommand.Answer uses screen {
+  commandPopup.releaseCommandPopup(BtwPopup.lower())
+  chat.commandPopped(false)
+  return "done"
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const question = args.trim()
+  if (question == "" && !BtwPopup.known()) {
+    chat.note(USAGE)
+    return "done"
+  }
+  const session = focusedConnector.hasFocusedSession() ? focusedConnector.focusedSessionId() : ""
+  const token = commandPopup.claimCommandPopup(BtwPopup.btwPopupShape())
+  if (question == "") {
+    BtwPopup.reopen(chat.addressed(), token, clock.now())
+  } else {
+    answerLater(BtwPopup.raise(question, chat.addressed(), token, clock.now()), session, chatting.target, chatting.selector, chatting.effort, chatting.kept.record, question)
+  }
+  chat.commandPopped(true)
+  return "done"
+}

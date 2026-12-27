@@ -12,7 +12,7 @@ type Fetched = { status: int, headers: Map<string, string>, body: string }
 
 type Fetcher = { origin: string, configured: Map<string, string> }
 
-type Tokens = { access_token: string, token_type: string, expires_in: int | null, scope: string | null, refresh_token: string | null, issuer: string | null }
+type Tokens = { access_token: string, expires_in: int | null, scope: string | null, refresh_token: string | null, issuer: string | null }
 
 type ClientInformation = { client_id: string, client_secret: string | null, issuer: string | null, token_endpoint_auth_method: string | null }
 
@@ -90,7 +90,7 @@ function once(fetcher: Fetcher, method: string, url: string, headers: Map<string
     }
   }
   try {
-    const reply = body == null ? network.request({ method, url, headers: sent, timeoutMs: AUTH_FETCH_TIMEOUT_MS }) : network.request({ method, url, headers: sent, body, timeoutMs: AUTH_FETCH_TIMEOUT_MS })
+    const reply = body == null ? network.request({ method, url, headers: sent, wholeMs: AUTH_FETCH_TIMEOUT_MS }) : network.request({ method, url, headers: sent, body, wholeMs: AUTH_FETCH_TIMEOUT_MS })
     const found: Fetched = { status: reply.status, headers: reply.headers, body: reply.body }
     return method == "POST" ? normalizeOAuthErrorBody(found) : found
   } catch (e: network.TimedOut) {
@@ -124,23 +124,8 @@ function fetched(fetcher: Fetcher, method: string, url: string, headers: Map<str
   fail AuthFailed { message: "fetch failed" }
 }
 
-function strings(v: json.Value, key: string): string[] {
-  let out: string[] = []
-  for (const item of wirecore.list(v, key)) {
-    if (typeof item == "string") {
-      out.push(item)
-    }
-  }
-  return out
-}
-
-function flag(v: json.Value, key: string): bool {
-  const held = wirecore.at(v, key)
-  return typeof held == "boolean" && held
-}
-
 function isIssParameterSupported(metadata: json.Value): bool {
-  return flag(metadata, "authorization_response_iss_parameter_supported")
+  return wirecore.isTrue(metadata, "authorization_response_iss_parameter_supported")
 }
 
 function validateAuthorizationResponseIssuer(iss: string | null, expectedIssuer: string, issParameterSupported: bool) fails AuthFailed {
@@ -190,7 +175,7 @@ function isLoopbackHost(hostname: string): bool {
 function formEncoded(params: Map<string, string>): string {
   let pairs: string[] = []
   for (const [key, value] of params) {
-    pairs.push(`${webUrl.encodeURIComponent(key).split("%20").join("+")}=${webUrl.encodeURIComponent(value).split("%20").join("+")}`)
+    pairs.push(`${percent.component(key).split("%20").join("+")}=${percent.component(value).split("%20").join("+")}`)
   }
   return pairs.join("&")
 }
@@ -308,7 +293,7 @@ function discoverOAuthServerInfo(fetcher: Fetcher, serverUrl: string, resourceMe
   let authorizationServerUrl = ""
   try {
     resourceMetadata = discoverOAuthProtectedResourceMetadata(fetcher, serverUrl, resourceMetadataUrl)
-    const servers = strings(resourceMetadata, "authorization_servers")
+    const servers = wirecore.texts(resourceMetadata, "authorization_servers")
     if (servers.length > 0) {
       authorizationServerUrl = servers[0]
     }
@@ -352,9 +337,9 @@ function selectResourceURL(serverUrl: string, resourceMetadata: json.Value): str
 }
 
 function determineScope(requestedScope: string | null, resourceMetadata: json.Value, metadata: json.Value, clientScope: string | null, refreshGranted: bool): string | null {
-  const fromResource = strings(resourceMetadata, "scopes_supported").join(" ")
+  const fromResource = wirecore.texts(resourceMetadata, "scopes_supported").join(" ")
   let effective = requestedScope != null && requestedScope != "" ? requestedScope : fromResource != "" ? fromResource : clientScope
-  if (effective != null && effective != "" && strings(metadata, "scopes_supported").includes("offline_access") && !effective.split(" ").includes("offline_access") && refreshGranted) {
+  if (effective != null && effective != "" && wirecore.texts(metadata, "scopes_supported").includes("offline_access") && !effective.split(" ").includes("offline_access") && refreshGranted) {
     effective = `${effective} offline_access`
   }
   return effective
@@ -364,10 +349,10 @@ function startAuthorization(authorizationServerUrl: string, metadata: json.Value
   let authorizationUrl = `${originOf(authorizationServerUrl) ?? authorizationServerUrl}/authorize`
   if (metadata != null) {
     authorizationUrl = wirecore.text(metadata, "authorization_endpoint")
-    if (!strings(metadata, "response_types_supported").includes(RESPONSE_TYPE)) {
+    if (!wirecore.texts(metadata, "response_types_supported").includes(RESPONSE_TYPE)) {
       fail AuthFailed { message: `Incompatible auth server: does not support response type ${RESPONSE_TYPE}` }
     }
-    const methods = strings(metadata, "code_challenge_methods_supported")
+    const methods = wirecore.texts(metadata, "code_challenge_methods_supported")
     if (wirecore.at(metadata, "code_challenge_methods_supported") != null && !methods.includes(CHALLENGE_METHOD)) {
       fail AuthFailed { message: `Incompatible auth server: does not support code challenge method ${CHALLENGE_METHOD}` }
     }
@@ -404,7 +389,7 @@ function tokensOf(parsed: json.Value): Tokens | null {
   }
   const scope = wirecore.text(parsed, "scope")
   const refresh = wirecore.text(parsed, "refresh_token")
-  return { access_token: access, token_type: kind, expires_in: expiresIn, scope: scope == "" ? null : scope, refresh_token: refresh == "" ? null : refresh, issuer: null }
+  return { access_token: access, expires_in: expiresIn, scope: scope == "" ? null : scope, refresh_token: refresh == "" ? null : refresh, issuer: null }
 }
 
 function executeTokenRequest(fetcher: Fetcher, authorizationServerUrl: string, metadata: json.Value, mut params: Map<string, string>, client: ClientInformation | null, resource: string | null): Tokens uses network fails AuthFailed | OAuthError {
@@ -418,7 +403,7 @@ function executeTokenRequest(fetcher: Fetcher, authorizationServerUrl: string, m
     params.set("resource", resource)
   }
   if (client != null) {
-    const method = selectClientAuthMethod(client, strings(metadata, "token_endpoint_auth_methods_supported"))
+    const method = selectClientAuthMethod(client, wirecore.texts(metadata, "token_endpoint_auth_methods_supported"))
     const secret = client.client_secret
     if (method == "client_secret_basic") {
       if (secret == null || secret == "") {

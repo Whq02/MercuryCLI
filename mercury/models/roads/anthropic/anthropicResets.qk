@@ -1,0 +1,132 @@
+const SAVED = "cedar_ember"
+const EACH_WEEK = "juniper_tide"
+const SPENT_WITHIN_MS = 25000
+const ORGANIZATION = regex.compile("^[A-Za-z0-9_-]{1,128}$", "")
+
+let readAtMs = -1
+
+door function admitted(again: bool, now: int): bool {
+  if (!again && stampOrder.fresh(readAtMs, usageFreshness.USAGE_POLL_TTL_MS, now)) {
+    return false
+  }
+  readAtMs = now
+  return true
+}
+
+door function forget() {
+  readAtMs = -1
+  planResets.noted("anthropic", [])
+}
+
+function timeOf(value: json.Value, key: string): int | null {
+  const text = wirecore.text(value, key)
+  if (text == "") {
+    return null
+  }
+  return dates.parse(text) catch {
+    return null
+  }
+}
+
+function kindOf(clears: string[]): planResets.ResetKind {
+  if (clears.includes("seven_day")) {
+    return clears.includes("five_hour") ? "full" : "week"
+  }
+  if (clears.includes("seven_day_overage_included")) {
+    return "fable"
+  }
+  return clears.length == 1 && clears[0] == "five_hour" ? "session" : "part"
+}
+
+function savedResets(body: json.Value, now: int): planResets.PlanReset[] {
+  const program = wirecore.at(body, SAVED)
+  let resets: planResets.PlanReset[] = []
+  if (!jsonvalue.isTrue(wirecore.at(program, "eligible"))) {
+    return resets
+  }
+  const first = wirecore.text(program, "next_grant_id")
+  const rests = (timeOf(program, "cooldown_until") ?? 0) > now
+  for (const grant of wirecore.list(program, "grants")) {
+    const id = wirecore.text(grant, "id")
+    const left = wirecore.number(grant, "resets_left")
+    if (id == "" || left <= 0) {
+      continue
+    }
+    const clears = wirecore.list(grant, "clears").map(name => jsonvalue.textOf(name) ?? "")
+    const usable = id == first && !rests && jsonvalue.isTrue(wirecore.at(grant, "usable_now")) && !jsonvalue.isTrue(wirecore.at(grant, "paused"))
+    const kind = kindOf(clears)
+    const eases = [...clears.map(claim => anthropicLimits.rateLimitTypeOfClaim(claim)), ...(kind == "full" ? anthropicLimits.WEEKLY_POOL_CLAIMS : [])]
+    resets.push({ id, kind, eases, left, usable, untilMs: timeOf(grant, "ends_at") })
+  }
+  return resets
+}
+
+function weeklyReset(body: json.Value): planResets.PlanReset[] {
+  const program = wirecore.at(body, EACH_WEEK)
+  const offered = jsonvalue.isTrue(wirecore.at(program, "eligible")) && wirecore.text(program, "arm") == "reset" && jsonvalue.isTrue(wirecore.at(program, "available"))
+  return offered ? [{ id: EACH_WEEK, kind: "session", eases: ["five_hour"], left: 1, usable: true }] : []
+}
+
+function asked(program: string, now: int): json.Value uses network, secrets, files, shell, clock, random, screen {
+  const answered = anthropicUsageFetch.signed(`/api/oauth/usage?${program}=1&skip_spend=1`, now, "", planResets.READ_WITHIN_MS)
+  return answered.kind == "ok" ? wirecore.parse(answered.body) : null
+}
+
+function refresh(again: bool, now: int): bool uses network, secrets, files, shell, clock, random, screen {
+  if (!oauthLifecycle.subscribed() || !admitted(again, now)) {
+    return false
+  }
+  const body = asked(SAVED, now)
+  if (body == null) {
+    return false
+  }
+  const saved = savedResets(body, now)
+  const limits = anthropicLimits.getCurrentLimits()
+  const atSession = limits.rateLimitType == "five_hour" && anthropicLimits.anthropicWindowClosed(limits, now)
+  planResets.noted("anthropic", atSession && planResets.next(saved, now) == null ? [...saved, ...weeklyReset(asked("at_wall", now))] : saved)
+  return true
+}
+
+function organization(now: int): string uses network, secrets, files, shell, clock, random, screen {
+  const kept = wirecore.text(globalConfig.getGlobalConfig().oauthAccount, "organizationUuid")
+  if (regex.test(ORGANIZATION, kept)) {
+    return kept
+  }
+  const read = anthropicUsageFetch.fetchProfile(now)
+  const stated = wirecore.text(wirecore.at(wirecore.parse(read.body), "organization"), "uuid")
+  return regex.test(ORGANIZATION, stated) ? stated : ""
+}
+
+function notUsed(why: string): planResets.Outcome {
+  return planResets.outcome("anthropic", "kept", 0, why)
+}
+
+function outcomeOf(body: string, tries: int): planResets.Outcome {
+  switch (wirecore.text(wirecore.parse(body), "result")) {
+    case "reset":
+      return planResets.outcome("anthropic", "used", tries, "")
+    case "already_used":
+      return planResets.outcome("anthropic", "already", tries, "")
+    case "not_limited":
+      return notUsed("no limit is reached")
+    case "cooldown":
+      return notUsed("Anthropic asks for a wait between two resets")
+  }
+  return planResets.heard("anthropic", 200, body)
+}
+
+function spend(due: planResets.Question, now: int): planResets.Outcome uses network, secrets, files, shell, clock, random, screen {
+  const owner = organization(now)
+  if (owner == "") {
+    return notUsed(`Anthropic did not name the account${itemGap.GAP}${providerPages.CLAUDE_USAGE}`)
+  }
+  const body = due.reset.id == EACH_WEEK ? json.stringify({ program: EACH_WEEK }) : json.stringify({ program: SAVED, grant_id: due.reset.id, request_id: due.requestId })
+  const answered = anthropicUsageFetch.signed(`/api/organizations/${owner}/reset_rate_limits`, now, body, SPENT_WITHIN_MS)
+  if (answered.kind == "ok") {
+    return outcomeOf(answered.body, due.tries)
+  }
+  if (answered.kind == "token") {
+    return notUsed(answered.detail)
+  }
+  return answered.kind == "http" ? planResets.heard("anthropic", answered.status, answered.body) : planResets.unsure("anthropic")
+}

@@ -15,7 +15,7 @@ type AdmissionDecision =
   | { kind: "refuse", reason: string, code: "runtime-ceiling" | "workspace-collision", moves?: ConcourseMoveV1[] }
 
 type DefaultedAdmissionResolution =
-  | { kind: "decision", decision: AdmissionDecision, effectiveIsolation: WorkspaceIsolation, gitOfferRefused?: projectBoundary.GitInitRefusal, gitCheckError?: string }
+  | { kind: "decision", decision: AdmissionDecision, effectiveIsolation: WorkspaceIsolation, gitOfferRefused?: projectBoundary.GitInitRefusal }
   | { kind: "git-offer", code: "no-repository", error: string, moves: ConcourseMoveV1[] }
 
 const QUEUE_MOVE: ConcourseMoveV1 = { verb: "queue", label: "it queues and starts when a seat frees" }
@@ -25,31 +25,15 @@ const SEAT_FREEING_MOVES: ConcourseMoveV1[] = [
   { verb: "retry", label: "or raise the ceiling: /seats N in a chat, or the Seats row of /config" }
 ]
 
-function slice16(text: string, units: int): string {
-  let n = 0
-  let at = 0
-  for (const piece of text) {
-    const width = piece.length == 4 ? 2 : 1
-    if (n + width > units) {
-      return text.slice(0, at)
-    }
-    n += width
-    at += piece.length
-  }
-  return text
-}
-
 function seatHoldersWords(live: WorkspaceClaim[], ceiling: int): string {
   let named: string[] = []
-  let titled = 0
   for (const claim of live) {
     const title = (claim.title ?? "").trim()
     if (title == "") {
       continue
     }
-    titled += 1
     if (named.length < 3) {
-      named.push(`“${secretRefusal.units(title) > 32 ? `${slice16(title, 31)}…` : title}”`)
+      named.push(`“${utf8.count(title) > 32 ? `${utf8.slice(title, 0, 31)}…` : title}”`)
     }
   }
   const rest = live.length - named.length
@@ -91,14 +75,10 @@ function evaluateConcourseAdmission(live: WorkspaceClaim[], req: WorkspaceClaim,
   return { kind: "admit" }
 }
 
-function effectiveSeatCeiling(): int uses files, shell, clock {
-  return capacityCheck.resolveSeatCeiling()
-}
-
 function resolveDefaultedAdmission(live: WorkspaceClaim[], claim: WorkspaceClaim, seatCeiling: int): DefaultedAdmissionResolution uses files, shell, clock {
   const requested: WorkspaceIsolation = claim.isolation ?? "exclusive"
   let decision = evaluateConcourseAdmission(live, { workspaceId: claim.workspaceId, isolation: requested }, seatCeiling)
-  let effectiveIsolation = requested
+  let effectiveIsolation = claim.isolation ?? "shared"
   if (decision.kind == "refuse" && decision.code == "workspace-collision" && claim.isolation == null) {
     const inspected = concourseWorktrees.inspectWorkspaceKind(claim.workspaceId)
     if (inspected.kind == "git") {
@@ -110,7 +90,7 @@ function resolveDefaultedAdmission(live: WorkspaceClaim[], claim: WorkspaceClaim
     } else {
       const checkError = inspected.gitCheckError
       if (checkError != null) {
-        return { kind: "decision", decision: { ...decision, reason: `${decision.reason} \u{2014} ${concourseWorktrees.workspaceGitCheckNote(claim.workspaceId, checkError)}` }, effectiveIsolation, gitCheckError: checkError }
+        return { kind: "decision", decision: { ...decision, reason: `${decision.reason} \u{2014} ${concourseWorktrees.workspaceGitCheckNote(claim.workspaceId, checkError)}` }, effectiveIsolation }
       }
       const refusal = projectBoundary.gitInitRefusal(claim.workspaceId)
       if (refusal != null) {
@@ -125,4 +105,8 @@ function resolveDefaultedAdmission(live: WorkspaceClaim[], claim: WorkspaceClaim
     }
   }
   return { kind: "decision", decision, effectiveIsolation }
+}
+
+function isConcourse(short: string): bool {
+  return short.startsWith(CONCOURSE_SHORT_PREFIX)
 }

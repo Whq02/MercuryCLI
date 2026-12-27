@@ -1,5 +1,7 @@
+const WORDS = decode(WORD)
+
 function word(): int[] {
-  return decode(WORD)
+  return WORDS
 }
 
 function digit(): int[] {

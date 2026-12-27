@@ -1,0 +1,94 @@
+const CORPUS_TTL_MS = 5000
+const CORPUS_CAP = 50
+const PROMPT_LEAST = 3
+const CHANGED_FILES = "files changed"
+const LAST_TIMES = 5
+const FOLLOWS_MAX = 200
+
+type HistoryMatch = { fullCommand: string, suffix: string }
+
+type Sent = { line: string, follows: string }
+
+let commandsRun: Sent[] = []
+let promptsSent: Sent[] = []
+let cachedAt = -1
+let turn: { key: string, kind: string } = { key: "", kind: "" }
+
+function typedBefore(shell: bool): Sent[] {
+  let found: Sent[] = []
+  for (const entry of promptHistory.getHistory()) {
+    if (entry.display.startsWith("!") != shell || !shell && (entry.display.startsWith("/") || entry.pastedContents.size > 0)) {
+      continue
+    }
+    const line = (shell ? entry.display.slice(1) : entry.display).trim()
+    if (line == "" || line.includes("\n")) {
+      continue
+    }
+    found.push({ line, follows: entry.follows ?? "" })
+    if (found.length >= CORPUS_CAP) {
+      break
+    }
+  }
+  return found
+}
+
+door function getCorpus(shell: bool, now: int): Sent[] {
+  if (cachedAt < 0 || now - cachedAt >= CORPUS_TTL_MS) {
+    commandsRun = typedBefore(true)
+    promptsSent = typedBefore(false)
+    cachedAt = now
+  }
+  return shell ? commandsRun : promptsSent
+}
+
+function getHistoryCompletion(input: string, shell: bool, now: int): HistoryMatch | null {
+  if (input.length < (shell ? 2 : PROMPT_LEAST) || input.trim() == "") {
+    return null
+  }
+  for (const sent of getCorpus(shell, now)) {
+    if (sent.line.startsWith(input) && sent.line != input) {
+      return { fullCommand: sent.line, suffix: sent.line.slice(input.length) }
+    }
+  }
+  return null
+}
+
+function kindOf(history: dialog.Turn[]): string {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role != "user") {
+      continue
+    }
+    if (history[i].parts.some(part => part.kind == "result" && useTurnDiffs.extractFileEdit(part.toolUseResult ?? null) != null)) {
+      return CHANGED_FILES
+    }
+    if (history[i].parts.some(part => part.kind == "text" && part.meta != true)) {
+      return utf8.clip(rewindPreview.messageText(history[i]).trim(), FOLLOWS_MAX)
+    }
+  }
+  return ""
+}
+
+door function turnBefore(history: dialog.Turn[]): string {
+  const key = history.length == 0 ? "" : `${history.length} ${history[history.length - 1].id ?? ""}`
+  if (turn.key != key) {
+    turn = { key, kind: kindOf(history) }
+  }
+  return turn.kind
+}
+
+function usualPrompt(follows: string, now: int): string {
+  if (follows == "") {
+    return ""
+  }
+  const sent = getCorpus(false, now).filter(each => each.follows == follows).slice(0, LAST_TIMES).map(each => each.line)
+  let usual = ""
+  let most = 1
+  for (const line of sent) {
+    const times = sent.filter(each => each == line).length
+    if (times > most) {
+      usual = line
+      most = times
+    }
+  }
+  return most * 2 >= sent.length ? usual : ""
+}

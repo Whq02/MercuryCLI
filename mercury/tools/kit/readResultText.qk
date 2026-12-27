@@ -18,9 +18,7 @@ function cropScaleNote(scale: string, model?: bool): string { return resultText.
 
 function cropSizeUnknown(path: string, box: string, model?: bool): string { return resultText.render(readResultWords.CROP_SIZE_UNKNOWN, [["path", path], ["box", box]], model) }
 
-function cutMarkContinues(span: string, total: int, outlined: bool, offset: int, limit: int, model?: bool): string { return resultText.render(readResultWords.CUT_MARK_CONTINUES, [["span", span], ["total", `${total}`], ["outline", outlined ? "outline: true, " : ""], ["offset", `${offset}`], ["limit", `${limit}`]], model) }
-
-function cutMarkEnd(span: string, total: int, model?: bool): string { return resultText.render(readResultWords.CUT_MARK_END, [["span", span], ["total", `${total}`]], model) }
+function cutMark(span: string, total: int, next: string, model?: bool): string { return resultText.render(readResultWords.CUT_MARK, [["span", span], ["total", `${total}`], ["next", next]], model) }
 
 function deviceRefusal(path: string, model?: bool): string { return resultText.render(readResultWords.DEVICE_REFUSAL, [["path", path]], model) }
 
@@ -39,6 +37,8 @@ function losslessOverBudget(maxTokens: int, model?: bool): string { return resul
 function maxTokensExceeded(tokens: int, maxTokens: int, words: string, model?: bool): string { return resultText.render(readResultWords.MAX_TOKENS_EXCEEDED, [["tokens", `${tokens}`], ["maxTokens", `${maxTokens}`], ["words", words]], model) }
 
 function noLinesReturned(total: int, next: string, single: bool, model?: bool): string { return resultText.render(readResultWords.NO_LINES_RETURNED, [["total", `${total}`], ["unit", prompts.plural(total, "line", "lines")]], model) + next + (single ? resultText.select(readResultWords.SINGLE_LINE, model) : "") }
+
+function notAnImage(path: string, start: string, model?: bool): string { return resultText.render(readResultWords.NOT_AN_IMAGE, [["path", path], ["start", start]], model) }
 
 function notRegularFileAt(path: string, model?: bool): string { return resultText.render(readResultWords.NOT_REGULAR_FILE_AT, [["path", path]], model) }
 
@@ -65,8 +65,6 @@ function overCapWords(outlined: bool, tokens: int, room: bool, maxTokens: int, s
 function pagesIgnored(kind: string, model?: bool): string { return resultText.render(readResultWords.PAGES_IGNORED, [["kind", kind]], model) }
 
 function pagesTooWide(most: int, model?: bool): string { return resultText.render(readResultWords.PAGES_TOO_WIDE, [["most", `${most}`]], model) }
-
-function readNotFound(cwd: string, suggestion: string, model?: bool): string { return resultText.render(readResultWords.READ_NOT_FOUND, [["cwd", cwd]], model) + (suggestion == "" ? "" : resultText.render(grepResultWords.SUGGESTION, [["suggestion", suggestion]], model)) }
 
 function resolvedNearMiss(name: string, model?: bool): string { return resultText.render(readResultWords.RESOLVED_NEAR_MISS, [["name", name]], model) }
 

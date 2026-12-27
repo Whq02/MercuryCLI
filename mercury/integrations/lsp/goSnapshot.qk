@@ -52,12 +52,6 @@ function goWorkspace(source: string, gowork: string): Workspace uses files fails
   return { real: module, work: "" }
 }
 
-function unquoted(raw: string): string {
-  return json.parse<string>(raw) catch {
-    return raw
-  }
-}
-
 function localPaths(text: string): LocalPath[] uses files {
   let found: LocalPath[] = []
   let block: string | null = null
@@ -69,7 +63,7 @@ function localPaths(text: string): LocalPath[] uses files {
       if (raw.startsWith("//")) {
         continue
       }
-      const value = raw.startsWith("\"") ? unquoted(raw) : raw
+      const value = raw.startsWith("\"") ? wirecore.unquoted(raw) : raw
       tokens.push({ start: offset + m.start, end: offset + m.end, text: value })
     }
     offset += line.length + 1
@@ -221,7 +215,7 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
   if (denied != "") {
     fail SnapshotFailed { message: prompts.goNeedsRead(real, denied) }
   }
-  let base = paths.join(filesPath.style(), filesPath.tmpdir(), `go-move-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
+  let base = paths.join(filesPath.style(), filesPath.tmpdir(), `go-move-${uuid.formatted(random.bytes(16)).slice(0, 6)}`)
   try {
     files.mkdir(base)
     base = files.realpath(base)

@@ -50,7 +50,7 @@ function getHarnessMapDelta(history: dialog.Turn[]): string[][] | null uses shel
     return null
   }
   let announced = first.slice()
-  for (const turn of history) {
+  for (const turn of stepMemory.attached(history)) {
     for (const part of turn.parts) {
       if (part.kind != "text" || part.attachment != "harness_map_delta" || part.fields == null) {
         continue

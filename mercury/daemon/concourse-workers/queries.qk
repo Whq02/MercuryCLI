@@ -13,16 +13,21 @@ function sessionOwnedByLiveWorker(sessionId: string): string | null uses files, 
 function boardHomedSessionIds(): string[] uses files, shell {
   let out: string[] = []
   for (const rec of concourseStore.readSessionWorkers().values()) {
-    if (rec.endedAt == null && rec.parkedAt == null && !out.includes(rec.sessionId)) {
+    if (rec.endedAt == null && (rec.parkedAt == null || concourseRecord.atRest(rec)) && !out.includes(rec.sessionId)) {
       out.push(rec.sessionId)
     }
   }
   return out
 }
 
+function runningSessionIds(): string[] uses files, shell {
+  const stopped = concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null && rec.stoppedAt != null && !workerIdentity.workerPidAlive(rec)).map(rec => rec.sessionId)
+  return boardHomedSessionIds().filter(id => !stopped.includes(id))
+}
+
 function standsOpen(stamp: string): bool uses shell {
   const window = concourseRecord.stampedTerminalPid(stamp)
-  return window == null || ownerWatch.isProcessAlive(window)
+  return window == null || pidAlive.pidAlive(window)
 }
 
 function sessionsHeldByWindows(): string[] uses files, shell {

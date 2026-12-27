@@ -1,0 +1,71 @@
+const FILE = "mercury-desktop.turn"
+const OPEN_FOR_ALL_ACTS = 0x80042
+const ALONE = 6
+const LONGEST_MS = 8000
+const POLL_MS = 4
+const PID_BYTES = 8
+
+let held = -1
+let other = false
+
+door function opened(): int uses shell {
+  const path = windowNative.bytes(`${shell.env("XDG_RUNTIME_DIR") ?? "/tmp"}/${FILE}`)
+  const file = waylandWire.c("open", "ppp>i", [path, OPEN_FOR_ALL_ACTS, 0o600]) catch { -1 }
+  system.release(path)
+  return file
+}
+
+door function refused(file: int): bool uses shell {
+  const said = waylandWire.c("flock", "pp>i", [file, ALONE]) catch { 0 }
+  return said != 0
+}
+
+door function take(): bool uses shell, clock {
+  if (held >= 0) {
+    return true
+  }
+  const file = opened()
+  if (file < 0) {
+    other = true
+    return true
+  }
+  const end = clock.awake() + LONGEST_MS
+  let waits = refused(file)
+  while (waits && clock.awake() < end) {
+    clock.sleep(POLL_MS)
+    waits = refused(file)
+  }
+  if (waits) {
+    closed(file)
+    return false
+  }
+  held = file
+  other = afterOther(file)
+  return true
+}
+
+door function afterOther(file: int): bool uses shell {
+  const cell = system.memory(PID_BYTES)
+  const read = waylandWire.c("pread", "pppp>i", [file, cell, PID_BYTES, 0]) catch { 0 }
+  const last = read == PID_BYTES ? system.word(cell, PID_BYTES) : 0
+  system.setWord(cell, PID_BYTES, shell.self())
+  const wrote = waylandWire.c("pwrite", "pppp>i", [file, cell, PID_BYTES, 0]) catch { 0 }
+  system.release(cell)
+  return wrote != PID_BYTES || last != shell.self()
+}
+
+door function foreign(): bool {
+  return other
+}
+
+door function closed(file: int): bool uses shell {
+  const said = waylandWire.c("close", "p>i", [file]) catch { -1 }
+  return said == 0
+}
+
+door function drop(): bool uses shell {
+  if (held >= 0 && closed(held)) {
+    held = -1
+  }
+  return held < 0
+}

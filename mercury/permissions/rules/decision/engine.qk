@@ -91,7 +91,7 @@ function runDecisionChain(entry: permissions.DecisionEntry, tool: permissions.Pe
   }
   recordPass(chain, "toolVerdictDeny", null)
 
-  if (verdict.behavior == "ask" && permissionResult.uncheckedReason(verdict) != null) {
+  if (verdict.behavior == "ask" && permissionResult.uncheckedReason(verdict) != null && !permissionMode.modeBypassesPermissions(initialMode)) {
     return decideAt(chain, "uncheckedAsk", verdict, null)
   }
   recordPass(chain, "uncheckedAsk", null)

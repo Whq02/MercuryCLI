@@ -1,5 +1,6 @@
 const SAVED_OUTPUT = regex.compile("^Full output saved to: [^\\r\\n]+", "m")
 const MOST_PERSISTED_BYTES = 8388608
+const OWN_TIMEOUT_MS = 300000
 
 type CheckResult = { code: int | null, output: string, incomplete?: string }
 
@@ -15,7 +16,7 @@ function checkCommand(command: string, cwd: string, use: tool.Use): CheckResult 
   let input: Map<string, json.Value> = new Map()
   input.set("command", command)
   input.set("cwd", cwd)
-  const id = `project-check-${oauthLifecycle.uuid(random.bytes(16))}`
+  const id = `project-check-${uuid.formatted(random.bytes(16))}`
   const part = tools.invokeWith(dialog.call(id, "Bash", json.stringify(input)), use.seat, use.allowed, use.target, use.model, use.offered, use.history, given => sameCheck(given, command, cwd), prompts.CHECK_COMMAND_CHANGED)
   let refusal = prompts.CHECK_NO_RESULT
   if (part.kind != "result") {
@@ -47,4 +48,18 @@ function checkCommand(command: string, cwd: string, use: tool.Use): CheckResult 
   }
   const saved = regex.find(SAVED_OUTPUT, output, 0)
   return { code: code.int, output, incomplete: saved != null ? output.slice(saved.start, saved.end) : null }
+}
+
+function ownCheck(plan: checkPlans.ProjectCheck, seat: string): CheckResult uses files, shell, network, clock {
+  let env = subprocessEnv.languageServerEnv("window")
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    env.set("LD_LIBRARY_PATH", libraries)
+  }
+  helperMemory.allocator(env)
+  const run = childSettle.settleChildRun({ program: commandRoad.own(plan.argv), cwd: plan.cwd, env, timeoutMs: OWN_TIMEOUT_MS, headCap: 0, tailCap: 0, apart: true, seat })
+  if (run.timedOut || run.aborted || run.code == null) {
+    return { code: null, output: "", incomplete: run.spawnError ?? prompts.CHECK_NO_RESULT }
+  }
+  return { code: run.code, output: run.stdout.trim() == "" ? run.stderr : run.stdout, incomplete: null }
 }

@@ -31,7 +31,7 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   if (target.slots > 0) { lazy(a, target) }
   x64call.direct(a, "rt_heap.begin")
   out(a, 0x1c78949)
-  if (callbackAbi.present(program) || target.system == "windows") { callbackAbi.xBind(a, target) }
+  if (callbackAbi.rooted(program) || target.system == "windows") { callbackAbi.xBind(a, target) }
   move(a, 0x189, RSP, HEAP, layout.FLOOR)
   out(a, 0x15741)
   rel(a, 0x1058d48, assembly.named(a, "rt_fault.caught"))
@@ -153,6 +153,65 @@ function through(mut a: schema.Code, slot: int, missing: int, test: int) {
   rel(a, 0x1840f, missing)
 }
 
+function checkedFrame(mut a: schema.Code, name: string, need: int): bool {
+  if (!stackUse.frame(a, name, need)) { return false }
+  move(a, 0x18d, R11, RSP, 0 - need)
+  move(a, 0x13b, R11, HEAP, layout.STACK_LOW)
+  rel(a, 0x1820f, assembly.named(a, "rt_fault.overflow"))
+  return true
+}
+
+function dispatch(mut a: schema.Code, entries: string[]) {
+  if (!checkedFrame(a, jobs.STEP, 16)) { return }
+  const done = assembly.fresh(a, 1)
+  move(a, 0x18b, RAX, RSP, 8)
+  move(a, 0x18b, RCX, RAX, 0)
+  out(a, 0x150)
+  routes(a, entries, done, 0, entries.length)
+  assembly.place(a, done)
+  out(a, 0x1d231)
+  out(a, 0x1c031)
+  out(a, 0x10008c2)
+}
+
+function routes(mut a: schema.Code, entries: string[], done: int, low: int, end: int) {
+  if (end == low + 1) {
+    x64call.direct(a, entries[low])
+    if (end < entries.length) { rel(a, 0x1e9, done) }
+    return
+  }
+  const middle = (low + end) >> 1
+  const right = assembly.fresh(a, 1)
+  out(a, middle < 128 ? 0x1f98348 : 0x1f98148)
+  imm(a, middle, middle < 128 ? 1 : 4)
+  rel(a, 0x18d0f, right)
+  routes(a, entries, done, low, middle)
+  assembly.place(a, right)
+  routes(a, entries, done, middle, end)
+}
+
+function buffer(mut a: schema.Code, zero: bool) {
+  if (zero) {
+    for (const step of [
+      0x11024448b48, 0x108244c8b48, 0x1d231, 0x101e98348, 0x15b7e, 0x1c08949, 0x108c1f6,
+      0x10774, 0x1108949, 0x108c08349, 0x1c0ef0f66, 0x110c1f6, 0x10974, 0x1007f0f41f3,
+      0x110c08349, 0x120c1f6, 0x10f74, 0x1007f0f41f3, 0x110407f0f41f3, 0x120c08349, 0x106e9c148,
+      0x12074, 0x1007f0f41f3, 0x110407f0f41f3, 0x120407f0f41f3, 0x130407f0f41f3, 0x140c08349, 0x1c9ff48,
+      0x1e075, 0x10010c2
+    ]) { out(a, step) }
+  } else {
+    for (const step of [
+      0x11824448b48, 0x11024548b48, 0x108244c8b48, 0x1c08949, 0x108f98348, 0x1627c, 0x108e98348,
+      0x10a1c8b4c, 0x120f98348, 0x1327c, 0x1d02949, 0x120f88349, 0x1c08949, 0x12672,
+      0x1026f0ff3, 0x1104a6f0ff3, 0x1007f0f41f3, 0x110487f0f41f3, 0x120c28348, 0x120c08349, 0x120e98348,
+      0x120f98348, 0x1da73, 0x1c98548, 0x11774, 0x1027e0ff3, 0x100d60f4166, 0x108c28348,
+      0x108c08349, 0x108e98348, 0x1e97f, 0x1081c894d, 0x117eb, 0x1c98548, 0x1127e,
+      0x11ab60f44, 0x1188845, 0x1c2ff48, 0x1c0ff49, 0x1c9ff48, 0x1ee75, 0x1d231,
+      0x10018c2
+    ]) { out(a, step) }
+  }
+}
+
 function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut specs: string[]) {
   if (f.name.startsWith("rt_vector.") && vector.arity(f.name) > 0) {
     assembly.enter(a, f.name, 0)
@@ -202,6 +261,9 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
   if (f.name == "rt_fault.able" && f.argc == 0) {
     constant(a, RAX, 1)
     out(a, 0x1c3d231)
+  } else if (f.name == "rt_fault.shared" && f.argc == 0 && a.names.has(callbackAbi.ROOT)) {
+    rel(a, 0x1058d48, assembly.named(a, callbackAbi.ROOT))
+    out(a, 0x1c3d231)
   } else if (f.name == "rt_fault.sp" && f.argc == 0) {
     out(a, 0x1c3d231e08948)
   } else if (f.name == "rt_fault.here" && f.argc == 1) {
@@ -210,6 +272,9 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     move(a, 0x189, RCX, RAX, 0)
     move(a, 0x18d, RCX, RSP, 8)
     move(a, 0x189, RCX, RAX, 8)
+    out(a, 0x10008c2d231c031)
+  } else if (f.name == "rt_fault.anchor" && f.argc == 1) {
+    move(a, 0x18b, HEAP, RSP, 8)
     out(a, 0x10008c2d231c031)
   } else if (f.name == "rt_fault.arm" && f.argc == 1) {
     move(a, 0x18b, RAX, RSP, 8)
@@ -259,7 +324,7 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     x64call.direct(a, "rt_fault.signalled")
     out(a, 0x10b0f)
   } else if (f.name == "rt_fault.caught" && f.argc == 0 && target.system == "windows") {
-    const away = assembly.fresh(a, 1)
+    const away = assembly.fresh(a, 2)
     move(a, 0x18b, RDX, RCX, 8)
     move(a, 0x18b, RAX, RDX, 0xf8)
     rel(a, 0x1058d4c, assembly.named(a, places.key()))
@@ -284,6 +349,13 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     x64call.direct(a, "rt_fault.signalled")
     out(a, 0x10b0f)
     assembly.place(a, away)
+    move(a, 0x18b, RAX, RCX, 0)
+    out(a, 0x1c00003743881)
+    rel(a, 0x1850f, away + 1)
+    out(a, 0x1006a)
+    x64call.direct(a, "rt_os.strayed")
+    out(a, 0x10b0f)
+    assembly.place(a, away + 1)
     out(a, 0x1c3c031)
   } else if (f.name == "rt_os.unwound" && f.argc == 0 && target.system == "windows") {
     move(a, 0x18b, RAX, 9, 40)
@@ -379,18 +451,25 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     out(a, 0x1c3d231)
     return s
   }
-  if (f.name == "rt_native.call" && f.argc == 2 && target.system != "windows") {
+  if (f.name == "rt_native.enter" && f.argc == 2 && target.system != "windows") {
     x64call.sysv(a)
     return s
   }
-  if (f.name == "rt_native.call" && f.argc == 2) {
-    for (const each of [0x55, 0x48, 0x89, 0xe5, 0x53, 0x56, 0x57, 0x48, 0x8b, 0x5d, 0x10, 0x48, 0x8b, 0x8b, 0x88, 0x00, 0x00, 0x00, 0x48, 0x8b, 0xb3, 0x90, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x04, 0xcd, 0x2f, 0x00, 0x00, 0x00, 0x48, 0x83, 0xe0, 0xf0, 0x48, 0x29, 0xc4, 0x48, 0x83, 0xe4, 0xf0, 0x48, 0x8d, 0x7c, 0x24, 0x20, 0xfc, 0xf3, 0x48, 0xa5, 0xf2, 0x0f, 0x10, 0x43, 0x48, 0xf2, 0x0f, 0x10, 0x4b, 0x50, 0xf2, 0x0f, 0x10, 0x53, 0x58, 0xf2, 0x0f, 0x10, 0x5b, 0x60, 0x48, 0x8b, 0x0b, 0x48, 0x8b, 0x53, 0x08, 0x4c, 0x8b, 0x43, 0x10, 0x4c, 0x8b, 0x4b, 0x18, 0x48, 0x8b, 0x45, 0x18, 0xff, 0xd0, 0x48, 0x89, 0x83, 0x98, 0x00, 0x00, 0x00, 0xf2, 0x0f, 0x11, 0x83, 0xa8, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x65, 0xe8, 0x5f, 0x5e, 0x5b, 0x5d, 0x31, 0xd2, 0xc2, 0x10, 0x00]) { a.stage.push(each) }
+  if (f.name == "rt_native.enter" && f.argc == 2) {
+    for (const each of [0x55, 0x48, 0x89, 0xe5, 0x53, 0x56, 0x57, 0x48, 0x8b, 0x5d, 0x10]) { a.stage.push(each) }
+    move(a, 0x18b, RCX, HEAP, layout.NATIVE)
+    move(a, 0x189, RCX, 3, 200)
+    move(a, 0x189, RBP, HEAP, layout.NATIVE)
+    for (const each of [0x48, 0x8b, 0x8b, 0x88, 0x00, 0x00, 0x00, 0x48, 0x8b, 0xb3, 0x90, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x04, 0xcd, 0x2f, 0x00, 0x00, 0x00, 0x48, 0x83, 0xe0, 0xf0, 0x48, 0x29, 0xc4, 0x48, 0x83, 0xe4, 0xf0, 0x48, 0x8d, 0x7c, 0x24, 0x20, 0xfc, 0xf3, 0x48, 0xa5, 0xf2, 0x0f, 0x10, 0x43, 0x48, 0xf2, 0x0f, 0x10, 0x4b, 0x50, 0xf2, 0x0f, 0x10, 0x53, 0x58, 0xf2, 0x0f, 0x10, 0x5b, 0x60, 0x48, 0x8b, 0x0b, 0x48, 0x8b, 0x53, 0x08, 0x4c, 0x8b, 0x43, 0x10, 0x4c, 0x8b, 0x4b, 0x18, 0x48, 0x8b, 0x45, 0x18, 0xff, 0xd0, 0x48, 0x89, 0x83, 0x98, 0x00, 0x00, 0x00]) { a.stage.push(each) }
+    move(a, 0x18b, RCX, 3, 200)
+    move(a, 0x189, RCX, HEAP, layout.NATIVE)
+    for (const each of [0xf2, 0x0f, 0x11, 0x83, 0xa8, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x65, 0xe8, 0x5f, 0x5e, 0x5b, 0x5d, 0x31, 0xd2, 0xc2, 0x10, 0x00]) { a.stage.push(each) }
     return s
   }
   if (f.name == "rt_native.positional" && f.argc == 0 && target.system == "windows") {
     for (const each of [0xb8, 0x01, 0x00, 0x00, 0x00, 0x31, 0xd2, 0xc3]) { a.stage.push(each) }
   }
-  if (!f.name.startsWith("rt_") && f.name != parallel.START) {
+  if (!f.name.startsWith("rt_") && f.name != parallel.START && !landing.armed(f)) {
     pin(s, f, a.debug)
   }
   if (f.name != parallel.START && clobbered(f)) {
@@ -402,10 +481,7 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   a.frame = dwarf.lines(f) ? -1 : 8 * (f.slots - f.argc + (a.debug ? 1 : 0)) + a.saved
   if (!f.name.startsWith("rt_")) {
     const need = 8 * (f.slots - f.argc + jobs.peak(f) + (a.debug ? 2 : 1)) + a.saved
-    if (!stackUse.frame(a, f.name, need)) { return s }
-    move(a, 0x18d, R11, RSP, 0 - need)
-    move(a, 0x13b, R11, HEAP, layout.STACK_LOW)
-    rel(a, 0x1820f, assembly.named(a, "rt_fault.overflow"))
+    if (!checkedFrame(a, f.name, need)) { return s }
   } else {
     a.frameBytes.set(f.name, 8 * (f.slots - f.argc + (a.debug ? 2 : 1)) + a.saved)
   }
@@ -544,14 +620,11 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       branch(a, s, -1, assembly.local(a, s.to[n]))
       s.live = false
     case opcode.ZERO:
-      if (!a.trace.active && i + 2 < f.ops.length && (f.ops[i + 1] & 127) == opcode.JUMP && (f.ops[i + 2] & 127) == opcode.LABEL && f.ops[i + 2] >> 32 == n) {
+      if (i + 2 < f.ops.length && (f.ops[i + 1] & 127) == opcode.JUMP && (f.ops[i + 2] & 127) == opcode.LABEL && f.ops[i + 2] >> 32 == n) {
         skip(a, s, n, f.ops[i + 1] >> 32)
         return 2
       }
-      const patch = a.patches.length
-      const start = a.size + a.stage.length
       zero(a, s, n)
-      if (a.trace.active && i > 0) { relink.guard(a, f.ops[i - 1], patch, i > 1 ? f.ops[i - 2] : 0, start + 2) }
     case opcode.CALL:
       if (!x64call.inline(a, s, n, text)) {
         settled(a, s)
@@ -881,6 +954,9 @@ function dead(f: schema.Piece): int[] {
   let taken: bool[] = []
   for (let k = 0; k < f.slots; k += 1) {
     taken.push(false)
+  }
+  if (landing.armed(f)) {
+    return gone
   }
   for (const op of f.ops) {
     if ((op & 127) == opcode.ADDR) {

@@ -20,30 +20,13 @@ function graphemeBoundaries(text: string): int[] {
   return out
 }
 
-function clampCaret(text: string, caret: int): int {
-  if (caret <= 0) {
-    return 0
-  }
-  if (caret >= text.length) {
-    return text.length
-  }
-  let best = 0
-  for (const b of graphemeBoundaries(text)) {
-    if (b > caret) {
-      break
-    }
-    best = b
-  }
-  return best
-}
-
 function insertAt(d: LineDraft, payload: string): LineDraft {
-  const caret = clampCaret(d.text, d.caret)
+  const caret = cutOutput.headEdge(d.text, d.caret)
   return { text: d.text.slice(0, caret) + payload + d.text.slice(caret), caret: caret + payload.length }
 }
 
 function backspaceAt(d: LineDraft): LineDraft {
-  const caret = clampCaret(d.text, d.caret)
+  const caret = cutOutput.headEdge(d.text, d.caret)
   if (caret == 0) {
     return { text: d.text, caret }
   }
@@ -52,7 +35,7 @@ function backspaceAt(d: LineDraft): LineDraft {
 }
 
 function deleteAt(d: LineDraft): LineDraft {
-  const caret = clampCaret(d.text, d.caret)
+  const caret = cutOutput.headEdge(d.text, d.caret)
   if (caret >= d.text.length) {
     return { text: d.text, caret }
   }
@@ -60,12 +43,12 @@ function deleteAt(d: LineDraft): LineDraft {
 }
 
 function caretLeft(d: LineDraft): LineDraft {
-  const caret = clampCaret(d.text, d.caret)
+  const caret = cutOutput.headEdge(d.text, d.caret)
   return { text: d.text, caret: caret == 0 ? 0 : grapheme.previous(d.text, caret) }
 }
 
 function caretRight(d: LineDraft): LineDraft {
-  const caret = clampCaret(d.text, d.caret)
+  const caret = cutOutput.headEdge(d.text, d.caret)
   return { text: d.text, caret: caret >= d.text.length ? caret : grapheme.next(d.text, caret) }
 }
 
@@ -114,7 +97,7 @@ function editorText(s: string): string {
 }
 
 function draftLines(d: LineDraft): DraftLines {
-  const caret = clampCaret(d.text, d.caret)
+  const caret = cutOutput.headEdge(d.text, d.caret)
   const lines = d.text.split("\n")
   let offset = 0
   for (let i = 0; i < lines.length; i += 1) {
@@ -143,22 +126,6 @@ function draftWindow(d: LineDraft, bandBudget: int): DraftWindow {
   return { windowStart: 0, windowRows: 1, hiddenAbove: 0, hiddenBelow: 0, bandRows: 1 }
 }
 
-function caretVertical(d: LineDraft, up: bool): LineDraft | null {
-  const l = draftLines(d)
-  if (l.lines.length <= 1) {
-    return null
-  }
-  const t = up ? l.caretLine - 1 : l.caretLine + 1
-  if (t < 0 || t >= l.lines.length) {
-    return null
-  }
-  let offset = 0
-  for (let i = 0; i < t; i += 1) {
-    offset += l.lines[i].length + 1
-  }
-  return { text: d.text, caret: offset + clampCaret(l.lines[t], l.caretCol) }
-}
-
 function newDraftUndo(): DraftUndo {
   return { stack: [], lastKind: "" }
 }
@@ -180,7 +147,7 @@ function undoDraft(u: DraftUndo): LineDraft | null {
 }
 
 function caretLens(d: LineDraft, width: int): CaretLens {
-  const caret = clampCaret(d.text, d.caret)
+  const caret = cutOutput.headEdge(d.text, d.caret)
   const bounds = graphemeBoundaries(d.text)
   const at = bounds.indexOf(caret)
   const atEnd = caret >= d.text.length

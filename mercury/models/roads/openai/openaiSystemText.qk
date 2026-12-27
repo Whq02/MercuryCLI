@@ -1,6 +1,5 @@
-function openaiSystemText(contract: behaviourContract.BehaviourContract, model: string, subscription: bool, native: bool, breakpointRefused: bool, promptCacheTtl: string): headFirst.Told {
+function openaiSystemText(contract: behaviourContract.BehaviourContract, model: string, subscription: bool, native: bool, breakpointRefused: bool, span: headLife.Span): headFirst.Told {
   const split = behaviourContract.renderOpenaiSystemText(contract)
-  const identity = gptPins.parseGptModelId(model)
   if (split.shared == "") {
     if (native && subscription) {
       return { system: { instructions: "", developer: behaviourContract.renderOpenaiInstructions(contract), developerCacheBreakpoint: false }, session: "" }
@@ -10,7 +9,7 @@ function openaiSystemText(contract: behaviourContract.BehaviourContract, model: 
     }
     return { system: { instructions: behaviourContract.renderOpenaiInstructions(contract), developer: "", developerCacheBreakpoint: false }, session: "" }
   }
-  const marksSharedPrefix = !subscription && native && identity != null && (identity.major > 5 || (identity.major == 5 && identity.minor >= 6))
+  const marksSharedPrefix = !subscription && native && gptPins.gptChargesCacheWrites(model)
   const turnInInstructions = marksSharedPrefix && gptPins.gptAppendsInstructionsAfterInput(model)
   const session = [split.session, turnInInstructions ? "" : split.turn].filter(part => part != "").join("\n\n")
   if (native && subscription) {
@@ -19,5 +18,5 @@ function openaiSystemText(contract: behaviourContract.BehaviourContract, model: 
   if (!marksSharedPrefix) {
     return { system: { instructions: split.shared, developer: "", developerCacheBreakpoint: false }, session }
   }
-  return { system: { instructions: turnInInstructions ? split.turn : "", developer: split.shared, developerCacheBreakpoint: !breakpointRefused, developerCacheTtl: promptCacheTtl == "30m" ? null : "12h" }, session }
+  return { system: { instructions: turnInInstructions ? split.turn : "", developer: split.shared, developerCacheBreakpoint: !breakpointRefused, developerCacheTtl: span.fixed ? "12h" : null, projectCacheTtl: span.project ? "12h" : null }, session }
 }

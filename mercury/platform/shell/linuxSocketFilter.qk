@@ -1,0 +1,62 @@
+const NO_NEW_PRIVS = 38
+const SET_MODE_FILTER = 1
+const SYNC_THREADS = 1
+
+function supported(target: string): bool {
+  return target == "linux-x86-64" || target == "linux-arm64"
+}
+
+function le16(n: int): int[] {
+  return [n % 256, n / 256 % 256]
+}
+
+function le32(n: int): int[] {
+  return [n % 256, n / 256 % 256, n / 65536 % 256, n / 16777216 % 256]
+}
+
+function bytes(target: string): string {
+  const x64 = target == "linux-x86-64"
+  const auditArch = x64 ? 0xc000003e : 0xc00000b7
+  const socket = x64 ? 41 : 198
+  const connect = x64 ? 42 : 203
+  const ioUringSetup = 425
+  let instructions: int[][] = [[0x20, 0, 0, 4], [0x15, 1, 0, auditArch], [6, 0, 0, 0], [0x20, 0, 0, 0], [0x35, 0, 1, 0x40000000], [6, 0, 0, 0]]
+  for (const n of [socket, connect, ioUringSetup]) {
+    instructions.push([0x15, 0, 1, n])
+    instructions.push([6, 0, 0, 0x50001])
+  }
+  instructions.push([6, 0, 0, 0x7fff0000])
+  let out: int[] = []
+  for (const row of instructions) {
+    for (const b of le16(row[0])) {
+      out.push(b)
+    }
+    out.push(row[1])
+    out.push(row[2])
+    for (const b of le32(row[3])) {
+      out.push(b)
+    }
+  }
+  return fromCharCode(...out)
+}
+
+door function install(): bool uses files, shell fails system.Missing {
+  const target = files.target()
+  if (!supported(target)) {
+    return false
+  }
+  const prctl = windowNative.symbol("libc.so.6", "prctl")
+  const syscall = windowNative.symbol("libc.so.6", "syscall")
+  if (system.call(prctl, "ppppp>i", [NO_NEW_PRIVS, 1, 0, 0, 0]) != 0) {
+    return false
+  }
+  const filter = bytes(target)
+  const program = system.memory(16 + filter.length)
+  system.setWord(program, 2, filter.length / 8)
+  system.setWord(program + 8, 8, program + 16)
+  system.write(program + 16, filter)
+  const seccomp = target == "linux-x86-64" ? 317 : 277
+  const result = system.call(syscall, "pppp>p", [seccomp, SET_MODE_FILTER, SYNC_THREADS, program])
+  system.release(program)
+  return result == 0
+}

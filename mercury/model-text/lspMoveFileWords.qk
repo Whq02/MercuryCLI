@@ -1,9 +1,9 @@
-const DESCRIPTION = { today: "Moves or renames a file or a directory and updates every import of it that a language server knows about; a file type no server covers moves without import updates, and the preview says so. Without apply it returns the import edits and, when there are any, a plan token, and moves nothing; with apply: true and that plan it writes the edits and moves the path.", text: "Move or rename a file or directory with all known language server import updates. Unsupported types move without import updates. Preview reports this. Without apply, nothing moves. Preview gives import changes with a plan token for any changes. `apply:true` with that plan writes the changes and moves the path." }
+const DESCRIPTION = { today: "Moves or renames a file or a directory and updates every import of it that a language server knows about; a file type no server covers moves without import updates, and the answer says so. apply: true writes the import edits and moves the path; without it nothing moves and the call returns the edits and a plan.", text: "Move or rename a file or directory with all known language server import updates. Unsupported types move without import updates. The answer reports this. `apply:true` writes the import updates and moves the path. Without it, nothing moves: you get a preview and a plan." }
 
-const FIELD_FILE_PATH = { today: "Absolute path of file or directory", text: "Absolute file or directory path." }
+const FIELD_FILE_PATH = "File or directory path."
 
-const FIELD_NEW_PATH = { today: "Destination path (must not exist)", text: "New path (must not exist)." }
+const FIELD_NEW_PATH = "New path (must not exist)."
 
-const FIELD_APPLY = { today: "Move and write import edits (default false previews)", text: "Move with import updates. Default false: preview." }
+const FIELD_APPLY = "Move with import updates. Default false: preview."
 
-const FIELD_PLAN = { today: "Preview token; refuses if touched files changed", text: "Preview token. Changes to affected files invalidate it." }
+const FIELD_PLAN = "Preview token (`lsp-…`) to write that exact preview. A change to an affected file invalidates it."

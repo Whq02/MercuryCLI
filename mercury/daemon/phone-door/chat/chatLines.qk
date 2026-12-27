@@ -1,17 +1,19 @@
+const NAMES_ANOTHER_MODEL = regex.compile("(^|[\\s(`])/model($|[\\s)`.,;])", "")
+
 type ReadTo = { chat: string, readTo: int }
 
 type Sent = { device: string, proved: ReadTo | null }
 
 type Switch = { chat: string, model: string, at: string }
 
-let sent: Map<string, Sent> = new Map()
+growing with chatOperations let sent: Map<string, Sent> = new Map()
 growing with chatOperations let switches: Map<string, Switch> = new Map()
 let whole = false
 let asOldAsItsDoor = false
 let file = ""
 
 function linesFileIn(folder: string): string uses files {
-  return record.joined(record.joined(folder, "chat"), "lines.jsonl")
+  return filesPath.join(filesPath.join(folder, "chat"), "lines.jsonl")
 }
 
 function readToOf(row: json.Value): ReadTo | null {
@@ -148,8 +150,54 @@ door function switchedBefore(op: string, chat: string, model: string): string | 
   return before != null && before.chat == chat && before.model == model ? before.at : null
 }
 
-function dressed(entry: json.Value): json.Value {
+function failure(entry: json.Value, asksIn: string): json.Value uses files, shell {
+  const row = wirecore.at(entry, "row")
+  const error = wirecore.at(row, "error")
+  if (entry == null || entry.kind != "map" || row == null || row.kind != "map" || wirecore.text(row, "type") != "outcome" || error == null || error.kind != "map") {
+    return entry
+  }
+  const said = wirecore.text(error, "message")
+  let told = error.map
+  told.set("message", jsonvalue.text(servedModel.withoutKey(said)))
+  if (servedModel.blocks(said) || regex.test(NAMES_ANOTHER_MODEL, said)) told.set("way", jsonvalue.text("model"))
+  if (asksIn != "" && wirecore.text(error, "class") == phoneSignIn.REFUSED_CLASS && phoneSignIn.offeredIn(asksIn)) {
+    told.set("way", jsonvalue.text(phoneSignIn.WAY))
+    told.set("message", jsonvalue.text(phoneSignIn.withoutLogins(servedModel.withoutKey(said))))
+  }
+  let outcome = row.map
+  outcome.set("error", { kind: "map", map: told })
+  return withRow(entry, outcome)
+}
+
+function withRow(entry: json.Value, row: Map<string, json.Value>): json.Value {
+  if (entry == null || entry.kind != "map") {
+    return entry
+  }
+  let m = entry.map
+  m.set("row", { kind: "map", map: row })
+  return { kind: "map", map: m }
+}
+
+function pause(entry: json.Value, asksIn: string): json.Value {
+  const row = wirecore.at(entry, "row")
+  if (row == null || row.kind != "map" || wirecore.text(row, "type") != "told" || wirecore.text(row, "way") == "") {
+    return entry
+  }
+  let told = row.map
+  if (asksIn == "") {
+    told.delete("mate")
+    told.delete("way")
+  } else {
+    told.set("text", jsonvalue.text(phoneSignIn.withoutLogins(wirecore.text(row, "text"))))
+  }
+  return withRow(entry, told)
+}
+
+function dressed(entry: json.Value, asksIn: string): json.Value uses files, shell {
   const is = wirecore.text(entry, "is")
+  if (is == "row") {
+    return pause(failure(entry, asksIn), asksIn)
+  }
   if ((is != "queued" && is != "prompt") || entry == null || entry.kind != "map") {
     return entry
   }

@@ -13,3 +13,22 @@ function bold(text: string, rgb: int): string {
 function ground(text: string, rgb: int): string {
   return style.paint(text, { ...style.plain(), bg: { kind: "rgb", value: rgb } })
 }
+
+function mixed(a: int, b: int, t: float): int {
+  return (channelMixed((a >> 16) & 255, (b >> 16) & 255, t) << 16) | (channelMixed((a >> 8) & 255, (b >> 8) & 255, t) << 8) | channelMixed(a & 255, b & 255, t)
+}
+
+function channelMixed(a: int, b: int, t: float): int {
+  const from: float = a
+  const to: float = b
+  return Math.round(from + (to - from) * t)
+}
+
+function hexOf(rgb: int): string {
+  const digits = "0123456789ABCDEF"
+  let out = "#"
+  for (let shift = 20; shift >= 0; shift -= 4) {
+    out += digits[(rgb >> shift) & 15]
+  }
+  return out
+}

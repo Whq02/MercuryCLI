@@ -26,7 +26,7 @@ function geminiPlanUsageFigures(plan: geminiAccounts.GeminiPlanFacts): providerU
     if (left == null) {
       continue
     }
-    let figure: providerUsage.UsageFigureView = { key: `plan-quota:${model.id}`, label: `${model.displayName ?? model.id} quota left`, value: `${Math.round(left * 100)}%`, observedAtMs: roster.fetchedAtMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() }
+    let figure: providerUsage.UsageFigureView = { key: `plan-quota:${model.id}`, label: `${model.displayName ?? model.id} quota left`, value: `${100 - usagePercent.whole(usagePercent.ofShare(1.0 - left))}%`, observedAtMs: roster.fetchedAtMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() }
     const at = resetAtMs(model.quota?.resetTime ?? "")
     if (at >= 0) {
       figure.resetsAtMs = at

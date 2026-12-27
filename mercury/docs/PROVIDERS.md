@@ -4,7 +4,7 @@
 
 A provider runs the model. You sign in with a subscription or with an API key. You can use many providers at the same time. Each model runs on its own provider, and Mercury does not replace the provider by itself.
 
-The page `PROVIDER-LIST.md`, which Mercury writes itself, has the tables: each provider and key host, its word, its variable, its key page and the start of its model ids.
+The page `PROVIDER-LIST.md`, which Mercury writes itself, has the tables: each provider and key host, its word, its variable, its key page and the first part of its model identifiers.
 
 ## What it costs
 
@@ -27,14 +27,16 @@ Mercury then shows the result, for example `Signed in as you@example.com.` Press
 
 A chat that you opened before your first sign-in gets a model after the sign-in. If its last row still says `no model chosen`, type `/model` and select one.
 
-The first start of Mercury shows 24 providers in the step `Sign in`. To sign in later, press `s`. That step does not show GitHub Copilot and the other accounts. Use `/logins` for them.
+The first start of Mercury shows 24 providers in the step `Sign in`. Select a provider. Then press Enter. Mercury opens the sign-in of that provider. To go back to the step, press `esc`.
+
+To sign in later, press `s`. That step does not show GitHub Copilot and the other accounts. Use `/logins` for them.
 
 ## Sign in with a subscription
 
 | Subscription | Command | What you do |
 | --- | --- | --- |
 | Claude (Pro, Max, Team or Enterprise) | `/logins claude` | Select `Claude subscription — browser sign-in`. If the page shows a code, paste it in the card. |
-| ChatGPT | `/logins chatgpt` | Select `ChatGPT subscription — browser sign-in`. |
+| ChatGPT | `/logins chatgpt` | Select `ChatGPT subscription — browser sign-in`. To limit the usage of Mercury in ChatGPT, select `Sign in with ChatGPT`. |
 | Google AI Pro, Google AI Ultra, or a Google account without a subscription | `/logins gemini` | Select `Sign in with Google`. After the line about the terms, press Enter two more times. |
 | GitHub Copilot | `/logins`, then `copilot` | Keep the Enterprise host empty for github.com. Then enter the code on the GitHub page. |
 | SuperGrok or X Premium | `/logins grok` | Select `Sign in with your Grok account`. Then enter the code on the xAI page. |
@@ -47,6 +49,10 @@ The first start of Mercury shows 24 providers in the step `Sign in`. To sign in 
 If a GitHub Copilot model needs your consent, the sign-in gives that consent in your GitHub account.
 
 The same list has Cursor, Kiro, GitLab Duo, Factory Droid, Azure OpenAI, Google Vertex AI and other accounts. Find them by name.
+
+For Claude in Microsoft Foundry, type `foundry` in the list. Then give the name of the resource, its key and the names of the deployments. If the name of a deployment does not contain its Claude model, type the two names with `=` between them, for example `claude-opus-5-6=production`.
+
+For Claude in Google Vertex AI, sign in with the credentials of `gcloud` and a project. New Claude models need the location `global`, `us` or `eu`.
 
 ## Sign in with an API key
 
@@ -62,7 +68,7 @@ export GROQ_API_KEY=your-key
 
 In PowerShell, write `$env:GROQ_API_KEY = "your-key"`. The page `PROVIDER-LIST.md` has the name of each variable. Examples are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` and `XAI_API_KEY`.
 
-When a window finds `ANTHROPIC_API_KEY` for the first time, it asks `Use this key? Anthropic then charges you for each request.` The answer `No, ignore it` is selected. With that answer, Mercury does not use the key.
+When a window finds `ANTHROPIC_API_KEY` for the first time, it asks `Use this key? Anthropic then charges you for each request.` The answer `No, ignore it` is selected. With that answer, Mercury does not use the key. If you give that answer at the first start and Mercury has no other sign-in or key, it then shows the step `Sign in`.
 
 To change the answer later, open `/config` and type `custom api`. Press Enter to select the row `Use custom API key`. Press `→` for `on`. Then press Enter to save. Before you answer the question, `mercury run` uses the key.
 
@@ -70,31 +76,33 @@ Each chat uses the variables of the terminal in which you opened it. A chat that
 
 Start `mercury` in the same terminal. Then open the chat again. A key that you store with `/logins` works in all windows.
 
-Mercury can also get a key from a command, for example from a password manager. Write the command in `settings.json`: `{"credentials": {"keyCommands": {"deepseek": "pass show deepseek"}}}`. The name is the word of the provider.
+Mercury can also get a key from a command, for example from a password manager. Write the command in your own `settings.json`: `{"credentials": {"keyCommands": {"deepseek": "pass show deepseek"}}}`. The name is the word of the provider. Mercury ignores a key, a key command or an address in the settings of a project.
 
 ## Sign in from the command line
 
 | Command | Result |
 | --- | --- |
 | `mercury auth login` | signs in to a Claude subscription in the browser |
-| `mercury auth login openai` | asks for the browser, an API key or a code |
+| `mercury auth login openai` | asks for the type of sign-in: the browser, an API key or a code |
 | `mercury auth login groq` | asks for the key and hides it |
 | `mercury auth login groq --key KEY` | stores the key without a question, for a script |
+| `mercury auth login groq < key.txt` | reads the key from the input, and stores it |
 | `mercury auth login zai --key KEY --coding` | stores a key of the GLM Coding Plan |
 | `mercury auth login openai --device` | shows a code for a browser on a different computer |
 | `mercury auth list` | shows each provider and its account |
 | `mercury auth status openai` | shows the accounts of one provider. If you are not signed in, the exit code is 1 |
 
-Your shell can keep a command with `--key` in its history. These commands accept each word of the page `PROVIDER-LIST.md`, for example `mercury auth login compat/github-copilot`.
+Your shell can keep a command with `--key` in its history. To prevent this, give the key through the input. These commands accept each word of the page `PROVIDER-LIST.md`, for example `mercury auth login compat/github-copilot`.
 
 ## Sign in on a computer without a browser
 
 - Claude: the card shows an address. Press `c` to copy it. Open it on a different computer. Then paste the code from that page.
 - ChatGPT: press `d` in the card to get a code, or use `mercury auth login openai --device`. ChatGPT must permit device codes in its security settings.
+- `Sign in with ChatGPT`: sign in on the other computer. The last page does not open there. Copy its address. Then paste it in the card.
 - Grok, Kimi, Muse Code, Hugging Face, Nous Portal and OrcaRouter show an address and a code. In a terminal, use `--device`.
 - OpenRouter and Devin: select the row that starts with `Headless`.
-- Google: sign in on the other computer. The last page does not open there. Copy its address and paste it in the card.
-- CI: `mercury auth mint` makes a Claude token that is valid for one year. Set it as `MERCURY_OAUTH_TOKEN`.
+- Google: sign in on the other computer. The last page does not open there. Copy its address. Then paste it in the card.
+- CI: `mercury auth mint` makes a Claude token that is valid for 12 months. Set it as `MERCURY_OAUTH_TOKEN`.
 
 ## Which account Mercury uses
 
@@ -117,11 +125,11 @@ If you have two subscriptions with one provider, make a second profile. Select `
 
 ## Sign out
 
-- One account: open `/accounts`. Select the row. Then press Backspace two times. In a terminal, use `mercury auth logout openai`.
+- One account: open `/accounts`. Select the row. Then press `Backspace` two times. In a terminal, use `mercury auth logout openai`.
 - All accounts: type `/logout`, or use `mercury auth logout` in a terminal. `/logout` also closes Mercury. The next start shows the first steps again. Your sessions and settings stay.
 - A key in a variable: Mercury cannot remove it. Remove the variable from your shell.
 
-This removes the sign-in from your computer. `/logout` also ends the Claude sign-in at Anthropic. For a different provider, remove Mercury in the account settings of that provider.
+This removes the sign-in from your computer. It also ends a Claude sign-in at Anthropic and a ChatGPT sign-in at OpenAI. For a different provider, remove Mercury in the account settings of that provider.
 
 ## Where keys and sign-ins are
 
@@ -143,45 +151,50 @@ To hide a provider in `/model`, add its word to `engine.disabledProviders` in yo
 
 The usage card at the side of a chat shows the provider in use, the account and each window. `5h ━━━━ 41% 1h 59m` means: you used 41% of the five-hour window, and it starts again in 1 hour 59 minutes.
 
-`/usage` shows all providers. Providers with a sign-in are first. `mercury usage` prints one line, and `mercury usage --json` prints all figures. Mercury reads the figures from the provider at most one time each minute.
+`/usage` shows all providers. Providers with a sign-in are first. `mercury usage` prints one line, and `mercury usage --json` prints all numbers. Mercury reads the numbers from the provider at most one time each minute.
 
 The provider decides what you can see:
 
-- Claude, ChatGPT, Kimi, Muse Code and the GLM Coding Plan: each window and its reset.
+- Claude, ChatGPT, Kimi, Muse Code, GitHub Copilot, Kiro, Cursor and the GLM Coding Plan: each window and the time until it starts again.
+- `Sign in with ChatGPT`: only the tokens of this session. The page `chatgpt.com/settings/usage` shows the rest.
 - Google sign-in: the quota that is left for each model.
 - OpenRouter, DeepSeek and Moonshot keys: the credit or the account balance.
 - xAI and Mistral keys: the usage of the team, after you add a second key. For xAI, `/logins xai` asks for it. For Mistral, set `MISTRAL_ADMIN_API_KEY`.
 - Other keys: only the tokens of this session. The page of the provider shows the rest.
 
-`mercury usage --history --days 7` adds the sessions on this computer by day, model and project. Its dollar figures are estimates.
+`mercury usage --history --days 7` adds the sessions on this computer by day, model and project. Its dollar costs are estimates.
 
 At 80% and at 90% of a window, a line below the composer tells you, for example `Anthropic: 82% of the session limit used`.
 
 ## A limit is reached
 
-Mercury stops the turn and names the provider that refused it. It does not use a different provider. Mercury puts your prompt in the composer again.
+Mercury stops the turn and names the provider that refused it. It does not use a different provider. If the agent did not start the work, Mercury puts your prompt in the composer again. If the agent did a part of the work, Mercury continues the turn by itself when the limit ends, and the chat shows the time. If the provider ends the limit before that time, Mercury sees it in approximately two minutes and continues then. Mercury also asks the provider again every 10 minutes. Thus the chat continues by itself after you buy more usage, or if the provider does not tell when the limit ends.
 
-To continue now, type `/model` and select a model of a different provider. Mercury then sends the prompt again. If you wait for the reset, send the prompt yourself.
+To continue now, type `/model` and select a model of a different provider. Mercury then sends the prompt again. If you wait until the window starts again, send the prompt yourself.
+
+If your Claude or ChatGPT plan still has limit resets, the chat shows how many, and the last day of the first one. To use one, open `/usage` and press `u`, then `y`. Mercury then sends the prompt again. Mercury never uses a reset without your `y`. If a reset does not clear the limit that stops you, `/usage` tells you, and you keep the reset.
+
+Mercury can also continue with your API key of the same provider. With the GLM Coding Plan or OpenCode Go, it can continue with the balance of that account. Set `credentials.allowKey` to `true` in `~/.quicksilver/settings.json`. Each request then costs money. A line in the chat tells you, and after the limit the chat uses the subscription again. For `mercury run`, see [A run reaches a limit of your account](AUTOMATION.md#a-run-reaches-a-limit-of-your-account).
 
 | Limit | Message |
 | --- | --- |
 | Claude subscription | `Anthropic says this account's session limit is reached on Haiku 5.5   resets 12:05am` |
-| Claude, with the time until the reset | `Anthropic is rate limited (2 h 0 min wait)` |
-| ChatGPT subscription | `the ChatGPT plus subscription request was refused (openai-usage_limit_reached)` |
-| GLM Coding Plan | `Z.AI is rate-limiting this account` |
-| API key without credit | `reports the account out of credit`. Add credit with the provider. Then write the prompt again |
+| Claude, with the time to wait | `Anthropic is rate limited (2 h 0 min wait)` |
+| Each other plan | `OpenAI says this account's 5-hour limit is reached on GPT-6.3 Astra   resets 7:32am` |
+| API key without credit | `reports the account out of credit`. Add credit with the provider. If the agent did a part of the work, Mercury then continues by itself. If not, send the prompt again |
 
 ## A sign-in or a key is refused
 
-Mercury puts your prompt in the composer again. After a new sign-in, Mercury sends it.
+Mercury puts your prompt in the composer again. After a new sign-in, Mercury sends it. If the agent did a part of the work, Mercury continues the turn by itself after the new sign-in. If you are not at the computer, [sign in or give a new key from your phone](PHONE.md#use-mercury-on-the-phone). This works for each provider.
 
 | Message | What to do |
 | --- | --- |
 | `Not logged in   Run /logins` | Type `/logins` and sign in. If the key is in a variable, read [Sign in with an API key](#sign-in-with-an-api-key). |
-| `choose a model   /model` | Type `/model` and select a model. If the list has no model, sign in first. |
+| `choose a model   /model` | Type `/model` and select a model. If it shows no model, sign in first. |
 | `no model to run` in `mercury run` | Use `mercury auth login`, or name a model with `--model`. |
 | `cannot run: no anthropic sign-in is saved` | Sign in to that provider, or name a model of a different provider with `--model`. |
-| `Anthropic sign-in expired` | Type `/logins claude` and sign in again. |
+| `Anthropic sign-in expired` | Type `/logins claude` and sign in again. If you paste an API key there, Mercury uses the key, and Anthropic charges you for each request. |
+| `OpenAI refused the account in use. The chat goes on with the saved OpenAI API key.` | Each request now costs money. To use the subscription again, type `/logins chatgpt` and sign in. |
 | `Invalid API key   Fix ANTHROPIC_API_KEY` | Correct the variable in your shell, or remove it. |
 | `OpenAI rejected the ChatGPT plus subscription credential` | Type `/logins chatgpt` and sign in again. |
 | `DeepSeek rejected the credential`, or a different provider | Make a new key on the page that the line names. Store it with `/logins`. If you use a variable, correct the variable. |
@@ -195,21 +208,13 @@ Mercury puts your prompt in the composer again. After a new sign-in, Mercury sen
 | `loopback listener unavailable (port 1455 is taken)` | Close the other sign-in on this computer, or paste the address of the last page. |
 | `The token exchange failed — try again.` | Press Enter to sign in again. |
 | `Kimi sign-in expired before the code was entered` | Start the sign-in again. |
-| `Unknown provider family` | Use a word from the list in the message. |
+| `Unknown provider family` | Use one of the words that the message gives. |
 
 ## Notes for some providers
 
 - GLM: Mercury finds the plan of a key in `ZAI_API_KEY` itself. To set the plan yourself, set `ZAI_KEY_PLAN` to `coding` or `general`.
 - Amazon Bedrock: requests use the Region `us-west-2`. To use a different Region, set `MERCURY_BEDROCK_REGION`. Mercury uses `AWS_BEARER_TOKEN_BEDROCK` only after you select a Bedrock model or type `/defaultprovider bedrock`, because other AWS tools also read that variable.
-- OpenRouter: Mercury asks for hosts with `data_collection` set to `deny` that support all parameters of the request. If OpenRouter finds no host for a model, use the row `OpenRouter routing policy` in `/config`.
+- OpenRouter: Mercury asks for hosts with `data_collection` set to `deny` that support all parameters that Mercury sends. If OpenRouter finds no host for a model, use the row `OpenRouter routing policy` in `/config`.
+- Google's agy: if this program is on your computer, type `/model agy`, or select its row in `/logins gemini`. The program does the work of the chat on your Google plan. Its questions show as cards of Mercury, and `esc` stops it. It can also read the memory of the project and ask the language server of Mercury.
 - GitLab Duo Agent: the card asks to turn on three settings for the full GitLab group. Only the owner of the group can do that. `No, change nothing in GitLab` keeps your group as it is.
 - Your own server: [Models](MODELS.md) tells how to add its address.
-
-## JEV: a second opinion for the model
-
-JEV is an optional service of TypeSafe. With JEV, your model can ask a second model a closed question about facts. The answer is a number. Each question has a cost, and TypeSafe gets the facts. JEV is off until you turn it on.
-
-1. Type `/jev on`. To use OpenRouter for it, type `/jev or on`.
-2. For TypeSafe, type `/jev` and select the row `Key`. Press Enter. Paste the key. Then press Enter again. You can also set `TYPESAFE_API_KEY`. With OpenRouter, JEV uses your OpenRouter key.
-
-From the next prompt, the model has the tool `JevEval`. `/jev` shows the state, the number of requests and the cost of this chat. JEV can use $20.00 for each chat. To set a different value, select the row `Allowance`. `/jev off` turns JEV off.

@@ -56,19 +56,14 @@ function blank(id: string, name: string, label: string, home: "installed" | "pro
   }
 }
 
-function exists(path: string): bool uses files {
-  const found = catch files.stat(path)
-  return found.ok
-}
-
 function readFolder(mut entry: RosterEntry, root: string) uses files {
   const read = extensionManifest.readManifest(root, false)
   entry.root = root
   if (read.status == "ok") {
     entry.manifest = read.manifest
     entry.manifestWarnings = read.warnings
-    entry.version = extensionManifest.textOf(read.manifest, "version")
-    entry.description = extensionManifest.textOf(read.manifest, "description")
+    entry.version = wirecore.text(read.manifest, "version")
+    entry.description = wirecore.text(read.manifest, "description")
     entry.contributionsHash = extensionManifest.contributionsHash(read.manifest, root)
   } else if (read.status == "invalid") {
     entry.manifestErrors = read.errors
@@ -130,7 +125,7 @@ function applySwitch(mut entry: RosterEntry, defaultOn: bool | null) uses files,
 
 function applyBlock(mut entry: RosterEntry, source: Map<string, json.Value> | null) uses files, shell {
   const proposal = entry.proposal
-  const found = extensionBlocklist.matchBlock([entry.id, entry.label, source != null ? extensionRecords.text(source, "where") : null, proposal != null ? proposal.source : null])
+  const found = extensionBlocklist.matchBlock([entry.id, entry.label, source != null ? jsonvalue.textOf(source.get("where")) : null, proposal != null ? proposal.source : null])
   entry.blockedBy = found != null ? found.by : null
 }
 
@@ -227,7 +222,7 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
     entry.version = extensionRecords.textOr(record, "version")
     entry.source = source
     const path = extensionRecords.textOr(record, "path")
-    if (exists(path)) {
+    if (folders.exists(path)) {
       readFolder(entry, path)
     } else {
       entry.root = null
@@ -258,7 +253,7 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
         if (extensionRecords.textOr(source, "kind") == "folder" && update == null && !entry.noLongerOffered) {
           const listed = catalogue.extensions.find(e => e.name == entry.name)
           const dir = listed != null ? extensionCatalogue.entryDirectory(read.root, listed) : null
-          if (dir != null && exists(dir) && extensionTree.hashTree(dir) != extensionRecords.textOr(record, "contentHash")) {
+          if (dir != null && folders.exists(dir) && extensionTree.hashTree(dir) != extensionRecords.textOr(record, "contentHash")) {
             entry.changedOnDisk = true
           }
         }
@@ -271,7 +266,7 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
     entries.push(entry)
   }
 
-  if (exists(projectDir)) {
+  if (folders.exists(projectDir)) {
     let names: string[] = []
     try {
       for (const listed of files.list(projectDir)) {
@@ -296,7 +291,7 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
       const id = extensionManifest.extensionId(name, "project")
       let entry = blank(id, name, "project", "project")
       readFolder(entry, root)
-      const declaredName = extensionManifest.textOf(entry.manifest, "name")
+      const declaredName = wirecore.text(entry.manifest, "name")
       if (entry.manifest != null && declaredName != name) {
         entry.manifestErrors = [`folder ${name} holds an extension named ${declaredName} \u{2014} the folder must be named after the extension`]
         entry.manifest = null
@@ -316,7 +311,7 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
     let entry = blank(extensionManifest.extensionId(name, "session"), name, "session", "session")
     readFolder(entry, root)
     if (entry.manifest != null) {
-      entry.name = extensionManifest.textOf(entry.manifest, "name")
+      entry.name = wirecore.text(entry.manifest, "name")
       entry.id = extensionManifest.extensionId(entry.name, "session")
     }
     entry.approved = entry.manifest != null
@@ -332,8 +327,8 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
       if (raw == null || raw.kind != "map") {
         continue
       }
-      const name = extensionRecords.text(raw.map, "name")
-      const where = extensionRecords.text(raw.map, "source")
+      const name = jsonvalue.textOf(raw.map.get("name"))
+      const where = jsonvalue.textOf(raw.map.get("source"))
       if (name == null || where == null) {
         continue
       }
@@ -344,7 +339,7 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
       let fromSource = false
       for (const [_, record] of installed) {
         const recordSource = sources.get(extensionRecords.textOr(record, "label"))
-        if (extensionRecords.textOr(record, "name") != name || extensionRecords.textOr(record, "label") == "project" || recordSource == null || extensionRecords.text(recordSource, "where") != where) {
+        if (extensionRecords.textOr(record, "name") != name || extensionRecords.textOr(record, "label") == "project" || recordSource == null || jsonvalue.textOf(recordSource.get("where")) != where) {
           continue
         }
         fromSource = true
@@ -365,8 +360,8 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
     let entry = blank(id, def.name, "mercury", "bundled")
     entry.root = def.root
     entry.manifest = bundledExtensions.declaredManifest(def.metadata)
-    entry.version = extensionManifest.textOf(entry.manifest, "version")
-    entry.description = extensionManifest.textOf(entry.manifest, "description")
+    entry.version = wirecore.text(entry.manifest, "version")
+    entry.description = wirecore.text(entry.manifest, "description")
     entry.contributionsHash = def.metadata.contributionsHash
     const record = installed.get(id)
     applyApproval(entry, record)
@@ -378,7 +373,7 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
         problems.push(problem)
       }
     }
-    entry.bundledUpdatedWith = record != null ? extensionRecords.text(record, "bundledNote") : null
+    entry.bundledUpdatedWith = record != null ? jsonvalue.textOf(record.get("bundledNote")) : null
     entries.push(entry)
   }
 
@@ -430,13 +425,13 @@ function findEntry(entries: RosterEntry[], idOrName: string): RosterEntry | null
 
 function sourceWhere(entry: RosterEntry): string | null {
   const source = entry.source
-  return source == null ? null : extensionRecords.text(source, "where")
+  return source == null ? null : jsonvalue.textOf(source.get("where"))
 }
 
-type RosterSummary = { total: int, on: int, partial: int, broken: int, off: int, pending: int, found: int, blocked: int, updates: int, sources: int }
+type RosterSummary = { total: int, on: int, partial: int, broken: int, pending: int, updates: int, sources: int }
 
 function rosterSummary(entries: RosterEntry[], healthOutcomes: Map<string, string>, sources: int): RosterSummary {
-  let summary: RosterSummary = { total: entries.length, on: 0, partial: 0, broken: 0, off: 0, pending: 0, found: 0, blocked: 0, updates: 0, sources }
+  let summary: RosterSummary = { total: entries.length, on: 0, partial: 0, broken: 0, pending: 0, updates: 0, sources }
   for (const entry of entries) {
     const state = trustStateOf(entry)
     if (entry.availableVersion != null) {
@@ -453,12 +448,6 @@ function rosterSummary(entries: RosterEntry[], healthOutcomes: Map<string, strin
       }
     } else if (state == "pending") {
       summary.pending += 1
-    } else if (state == "off") {
-      summary.off += 1
-    } else if (state == "found") {
-      summary.found += 1
-    } else if (state == "blocked") {
-      summary.blocked += 1
     }
   }
   return summary

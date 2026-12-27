@@ -11,7 +11,7 @@ function connectHomeWords(route: string): string {
 
 function mainLoopIdentity(input: MainLoopIdentityInput): MainLoopIdentity {
   const route = routeLaw.declaredRouteOf(input.model) ?? "unrecognised"
-  const family = accountSlotsSignin.familyDisplayName(route)
+  const family = routeLaw.providerDisplayName(route)
   const presence = input.presences.find(candidate => candidate.id == route)
   const notSignedIn: MainLoopIdentity = { route, family, text: `not signed in \u{2014} ${connectHomeWords(route)}`, basis: "not-signed-in" }
   if (presence == null || !presence.credentialed) {

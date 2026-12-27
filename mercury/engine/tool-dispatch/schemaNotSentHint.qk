@@ -4,7 +4,7 @@ function schemaHintSilence(t: tool.Tool, history: dialog.Turn[], offered: string
   if (!offered.includes(namesToolSearch.TOOL_SEARCH_TOOL_NAME)) {
     return "tool-search-not-callable"
   }
-  const form = deferralWire.deferralWireFormFor(model).form
+  const form = deferralWire.deferralWireFormFor(model, history).form
   if (!toolSearchPrompt.deferredAtStart(t, model, form)) {
     return "schema-sent"
   }
@@ -23,8 +23,6 @@ function buildSchemaNotSentHint(t: tool.Tool, history: dialog.Turn[], offered: s
 
 function refusal(id: string, t: tool.Tool, history: dialog.Turn[], offered: string[], model: string, responses: bool, problem: resultText.Pair): dialog.Part uses files, shell, clock {
   const hint = buildSchemaNotSentHint(t, history, offered, model)
-  const original = tools.cut(prompts.toolUseError(problem.today + (hint?.today ?? "")))
-  const retry = responses ? problem.text + resultText.fill(providerResultWords.REFUSAL_RESULT_SCHEMA.text, [["name", toolNameDisplay.displayToolName(t.name)]]) : problem.text + (hint?.text ?? "")
-  const text = tools.cut(prompts.toolUseError(retry))
-  return dialog.result(id, original, true, resultText.changed(original, text))
+  const retry = responses ? problem.text + resultText.fill(providerResultWords.REFUSAL_RESULT_SCHEMA, [["name", toolNameDisplay.displayToolName(t.name)]]) : problem.text + (hint?.text ?? "")
+  return tools.refusedWith(id, problem.today + (hint?.today ?? ""), retry)
 }

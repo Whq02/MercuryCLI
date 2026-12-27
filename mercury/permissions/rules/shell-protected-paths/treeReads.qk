@@ -1,0 +1,208 @@
+const FIND_RUNS = ["-exec", "-execdir", "-ok", "-okdir"]
+const FIND_OR = ["-o", "-or", ","]
+const FIND_PLAIN = ["-print", "-print0", "-delete", "-depth", "-d", "-xdev", "-mount", "-x", "-daystart", "-follow", "-true", "-ls", "-noleaf", "-quit", "-warn", "-nowarn", "-ignore_readdir_race", "-noignore_readdir_race"]
+const FIND_OPEN = ["-empty", "-executable", "-readable", "-writable", "-nouser", "-nogroup"]
+const FIND_GLOBAL = regex.compile("^-(?:[HLPEXdsx]+|O\\d?|D)\$", "")
+const FOLDER_ENDS = regex.compile("^(?:\\.?/|\\*\\*/)+|(?:/|/\\*{1,2})\$", "g")
+
+type Turn = "yes" | "no" | "maybe"
+
+type Entry = { path: string, kind: "f" | "d" }
+
+type Sieve = { only: string[], without: string[], hidden: bool }
+
+type Walk = { words: string[], at: int, path: string, name: string, kind: "f" | "d", depth: int, pruned: bool }
+
+function entriesOf(homes: string[], files: string[]): Entry[] uses files, shell {
+  let entries: Entry[] = files.map(path => ({ path, kind: "f" }))
+  for (const home of homes) {
+    for (const name of storeHomes.secretsHeld(home)) {
+      const path = `${home}/${name}`
+      if (!files.includes(path)) {
+        entries.push({ path, kind: name == "secrets" ? "d" : "f" })
+      }
+    }
+  }
+  return entries
+}
+
+function fits(pattern: string, text: string): Turn {
+  const made = regex.built(`^${storeHomes.wildcardSource(pattern.toLowerCase())}\$`, "")
+  if (!layers.wordKnown(pattern) || made.kind != "made") {
+    return "maybe"
+  }
+  return regex.test(made.regex, text) ? "yes" : "no"
+}
+
+function counted(value: string, holds: (n: int) => bool): Turn {
+  const n = parseInt(value, 10)
+  return n == null ? "maybe" : (holds(n) ? "yes" : "no")
+}
+
+function anyOf(mut w: Walk, live: bool): Turn {
+  let turn = allOf(w, live)
+  while (w.at < w.words.length && FIND_OR.includes(w.words[w.at])) {
+    const comma = w.words[w.at] == ","
+    w.at += 1
+    const next = allOf(w, live && (comma || turn == "no"))
+    if (comma || turn == "no") {
+      turn = next
+    } else if (turn == "maybe" && next == "yes") {
+      turn = "yes"
+    }
+  }
+  return turn
+}
+
+function allOf(mut w: Walk, live: bool): Turn {
+  let turn: Turn = "yes"
+  while (w.at < w.words.length && w.words[w.at] != ")" && !FIND_OR.includes(w.words[w.at])) {
+    if (w.words[w.at] == "-a" || w.words[w.at] == "-and") {
+      w.at += 1
+      continue
+    }
+    const next = one(w, live && turn == "yes")
+    if (turn == "yes" || next == "no") {
+      turn = next
+    }
+  }
+  return turn
+}
+
+function one(mut w: Walk, live: bool): Turn {
+  const word = w.words[w.at]
+  w.at += 1
+  if (word == "!" || word == "-not") {
+    const next = w.at < w.words.length ? one(w, live) : "maybe"
+    return next == "maybe" ? "maybe" : (next == "yes" ? "no" : "yes")
+  }
+  if (word == "(") {
+    const inner = anyOf(w, live)
+    w.at += 1
+    return inner
+  }
+  if (word == "-prune") {
+    w.pruned = w.pruned || live
+    return "yes"
+  }
+  if (word == "-false") {
+    return "no"
+  }
+  if (FIND_RUNS.includes(word)) {
+    while (w.at < w.words.length && w.words[w.at] != ";" && w.words[w.at] != "+") {
+      w.at += 1
+    }
+    w.at += 1
+    return "maybe"
+  }
+  if (FIND_PLAIN.includes(word)) {
+    return "yes"
+  }
+  if (FIND_OPEN.includes(word) || !word.startsWith("-")) {
+    return "maybe"
+  }
+  const value = w.words.at(w.at) ?? ""
+  const depth = w.depth
+  w.at += 1
+  switch (word) {
+    case "-name", "-iname":
+      return fits(value, w.name)
+    case "-path", "-ipath", "-wholename", "-iwholename":
+      return fits(value.split("*").join("**"), w.path)
+    case "-type":
+      return !layers.wordKnown(value) ? "maybe" : (value.split(",").includes(w.kind) ? "yes" : "no")
+    case "-mindepth":
+      return counted(value, n => depth >= n)
+    case "-maxdepth":
+      return counted(value, n => depth <= n)
+  }
+  return "maybe"
+}
+
+function finds(argv: string[], root: string, rel: string, kind: "f" | "d"): bool {
+  let start = 1
+  while (start < argv.length && (regex.test(FIND_GLOBAL, argv[start]) || !(argv[start].startsWith("-") || argv[start] == "(" || argv[start] == "!"))) {
+    start += 1
+  }
+  const words = argv.slice(start)
+  const parts = rel.split("/")
+  const deepest = words.lastIndexOf("-maxdepth")
+  if (deepest >= 0 && counted(words.at(deepest + 1) ?? "", n => parts.length <= n) == "no") {
+    return false
+  }
+  for (let depth = 0; depth <= parts.length; depth += 1) {
+    const path = [root].concat(parts.slice(0, depth)).join("/")
+    let walk: Walk = { words, at: 0, path, name: paths.basename("posix", path), kind: depth == parts.length ? kind : "d", depth, pruned: false }
+    const turn = anyOf(walk, true)
+    if (depth == parts.length) {
+      return turn != "no"
+    }
+    if (walk.pruned) {
+      return false
+    }
+  }
+  return true
+}
+
+function sieveOf(layer: reading.Layer, hidden: bool): Sieve {
+  let sieve: Sieve = { only: [], without: [], hidden }
+  const searches = listings.TREE_SEARCHERS.includes(layer.program)
+  const words = layer.argv.slice(1)
+  const given = searches ? listings.searched(layer).given : words.map((word, index) => word == "--exclude" ? { name: "exclude", value: words.at(index + 1) ?? "" } : { name: word.startsWith("--exclude=") ? "exclude" : "", value: word.slice("--exclude=".length) })
+  for (const option of given) {
+    switch (option.name) {
+      case "include":
+        sieve.only.push(option.value)
+      case "exclude", "exclude-dir", "ignore", "ignore-dir":
+        sieve.without.push(option.value)
+      case "type":
+        sieve.only.push("*.*")
+      case "glob", "iglob": {
+        if (option.value.startsWith("!")) {
+          sieve.without.push(option.value.slice(1))
+        } else {
+          sieve.only.push(option.value)
+        }
+      }
+      default:
+    }
+  }
+  return sieve
+}
+
+function takes(sieve: Sieve, rel: string): bool {
+  const parts = rel.split("/")
+  const name = parts[parts.length - 1]
+  const bare = (pattern: string): string => regex.replace(FOLDER_ENDS, pattern, "")
+  if (!sieve.hidden && parts.some(part => part.startsWith("."))) {
+    return false
+  }
+  if (sieve.only.length > 0 && sieve.only.every(pattern => fits(bare(pattern), name) == "no" && fits(bare(pattern), rel) == "no")) {
+    return false
+  }
+  return !sieve.without.some(pattern => fits(bare(pattern), rel) == "yes" || parts.some(part => fits(bare(pattern), part) == "yes"))
+}
+
+function beneath(form: string, entry: string): string | null {
+  if (form == entry) {
+    return ""
+  }
+  const lead = form == "/" ? "/" : `${form}/`
+  return entry.startsWith(lead) ? entry.slice(lead.length) : null
+}
+
+function reaches(root: string, cwd: string, entries: Entry[], finder: reading.Layer | null, sieve: Sieve): bool uses files, shell {
+  const spelled = root.startsWith("~") || root == "" ? null : root.toLowerCase()
+  for (const form of shellWordPaths.protectedPathForms(root, cwd)) {
+    for (const entry of entries) {
+      const rel = beneath(form, entry.path)
+      if (rel == null) {
+        continue
+      }
+      if (rel == "" || (finder == null ? takes(sieve, rel) : finds(finder.argv, spelled ?? form, rel, entry.kind))) {
+        return true
+      }
+    }
+  }
+  return false
+}

@@ -34,11 +34,6 @@ function focusedValue(s: State, options: optionMap.SelectOption[]): string {
   return option == null ? "" : option.value
 }
 
-function isInInput(s: State, options: optionMap.SelectOption[]): bool {
-  const option = focusedOption(s, options)
-  return option != null && option.kind == "input"
-}
-
 function textOf(s: State, value: string): string {
   const held = s.inputs.get(value)
   return held == null ? "" : held.text

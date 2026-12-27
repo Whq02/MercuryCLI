@@ -51,7 +51,7 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
   if (control != null) {
     fail tools.Refused { why: control, modelWhy: filesPath.hasNulByte(input.path) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
   }
-  const kind = globPattern.kindOf(filesPath.expandPath(input.path, cwd))
+  const kind = quietly.kind(filesPath.expandPath(input.path, cwd))
   if (kind == "") {
     const suggestion = filesFile.suggestPathUnderCwd(input.path, cwd)
     fail tools.Refused { why: searchResultText.directoryDoesNotExist(input.path, cwd, suggestion), modelWhy: searchResultText.directoryDoesNotExist(input.path, cwd, suggestion, true) }

@@ -3,10 +3,10 @@ type FollowerKind = "agent" | "ci" | "attach"
 type StreamOffsets = { out: int, err: int }
 
 type FollowMode =
-  | { kind: "lines", file: string, offset: () => int, onLines: ((lines: string[], bytes: int) => void uses files, shell, screen, clock, random) }
+  | { kind: "lines", file: string, worktree: string, offset: () => int, onLines: ((lines: string[], bytes: int) => void uses files, shell, screen, clock, random), onHead: ((commit: string) => void uses files, shell, screen, clock, random) }
   | { kind: "streams", outFile: string, errFile: string, leaderPidFile: string, offsets: () => StreamOffsets, onData: ((stream: string, text: string, bytes: int) => void uses files, shell, screen, clock, random) }
 
-type FollowAttempt = { sshArgs: string[], close: (() => void uses shell, network) | null, ended: (() => string | null) | null }
+type FollowAttempt = { sshArgs: string[], close: (() => void uses files, shell, network) | null, ended: (() => string | null) | null }
 
 type FollowSpec = {
   id: string,
@@ -23,12 +23,13 @@ type FollowSpec = {
 type FollowHooks = {
   waiting: ((words: string, waitMs: int) => void uses files, shell, screen, clock, random),
   connected: (() => void uses files, shell, screen, clock, random) | null,
-  active: (() => bool uses files, shell) | null
+  active: (() => bool uses files, shell) | null,
+  goesOn?: ((silentMs: int) => bool uses files, shell, screen, clock, random)
 }
 
 type Emitted = { stream: string, text: string, bytes: int }
 
-type Parser = { header: string, ready: bool, readied: bool, exit: int, stream: string, remaining: int, outTail: string, errTail: string }
+type Parser = { header: string, ready: bool, exit: int, stream: string, remaining: int, outTail: string, errTail: string }
 
 failure RunnerLost { message: string }
 
@@ -44,9 +45,15 @@ const STEP_LOST = "runner-step-lost"
 
 const STREAM_READY = "mercury-follow-1"
 
+const HEAD_MARK = "mercury-head-1 "
+
+const HEAD_AGAIN_TURNS = 30
+
 const STREAM_LINE_MAX = 65536
 
 const GLANCE_MS = 200
+
+const OWN_LINE_MS = 3000
 
 const FRAME = regex.compile("^([OEX]) (\\d{1,15})$", "")
 
@@ -83,6 +90,9 @@ function acquireRunnerFollower(id: string, kind: FollowerKind): string uses file
       fail computeTransport.ComputeFailed { message: `The terminal that started runner ${id} is still following it${pid}, and a runner has one follower, so this one did not attach. Its lines so far: mercury cloud logs ${id}. Stop it: mercury cloud down ${id}. Ctrl+C in that terminal ends the ${holderKind == "ci" ? "run" : "agent"}.` }
     }
     fail computeTransport.ComputeFailed { message: `Another mercury cloud attach is following runner ${id}${pid}, and a runner has one follower, so this one did not attach. Its lines so far: mercury cloud logs ${id}. To follow here, press Ctrl+C there first; the runner goes on.` }
+  }
+  if (kind == "attach") {
+    machineKeeper.leaveRunning(id)
   }
   return owner
 }
@@ -151,7 +161,7 @@ function completeUtf8PrefixLength(buf: string): int {
 }
 
 function parser(): Parser {
-  return { header: "", ready: false, readied: false, exit: -1, stream: "", remaining: 0, outTail: "", errTail: "" }
+  return { header: "", ready: false, exit: -1, stream: "", remaining: 0, outTail: "", errTail: "" }
 }
 
 function payload(mut p: Parser, kind: string, slice: string, mut out: Emitted[]) {
@@ -186,12 +196,11 @@ function pushed(mut p: Parser, chunk: string): Emitted[] fails FollowBroken {
       p.header = ""
       if (!p.ready) {
         p.ready = line.endsWith(STREAM_READY)
-        p.readied = p.readied || p.ready
         continue
       }
       const frame = regex.find(FRAME, line, 0)
       if (frame == null) {
-        fail FollowBroken { message: `The machine sent a line Mercury\u{2019}s follower does not know (${computeTransport.stripTerminalControls(line.slice(0, 80))}); the run was not followed further.` }
+        fail FollowBroken { message: `The machine sent a line Mercury\u{2019}s follower does not know (${computeTransport.stripTerminalControls(utf8.slice(line, 0, 80))}); the run was not followed further.` }
       }
       const size = int(regex.group(frame, line, 2) ?? "0") ?? 0
       const tag = regex.group(frame, line, 1) ?? ""
@@ -234,7 +243,7 @@ function flushed(mut p: Parser): Emitted[] {
 }
 
 function buildFollowScript(spec: FollowSpec): string {
-  const q = boxExecution.shQuote
+  const q = shellQuoting.posixSingleQuote
   const ensure = spec.ensureStarted
   const start = ensure != null ? `trap '' HUP\n${ensure}\ntrap - HUP\n` : ""
   const pid = runnerWorkspace.publishRunnerPid(spec.workdir, spec.pidFile)
@@ -246,9 +255,18 @@ function buildFollowScript(spec: FollowSpec): string {
     const pf = q(spec.pidFile)
     inner = `set -eu; cd ${q(spec.workdir)} 2>/dev/null || { echo ${FOLDER_GONE} >&2; exit 3; }
 ${start}${pid}
+echo ${STREAM_READY}
 off=${mode.offset()}
 emit() { size=$(wc -c < ${f}); if [ "$size" -gt "$off" ]; then tail -c +$((off + 1)) ${f} | head -c $((size - off)); off=$size; fi; }
-while [ -f ${f} ] && [ ! -f ${ef} ] && [ "$(cat ${pf} 2>/dev/null)" = "$$" ]; do emit; sleep 1; done
+head=; turns=0
+look() {
+  turns=$((turns + 1))
+  now=$(git -C ${q(mode.worktree)} rev-parse -q --verify HEAD 2>/dev/null) || return 0
+  if [ "$now" = "$head" ] && [ $((turns % ${HEAD_AGAIN_TURNS})) -ne 0 ]; then return 0; fi
+  if [ "$off" -gt 0 ] && [ -n "$(tail -c +"$off" ${f} | head -c 1)" ]; then return 0; fi
+  head=$now; echo "${HEAD_MARK}$head"
+}
+while [ -f ${f} ] && [ ! -f ${ef} ] && [ "$(cat ${pf} 2>/dev/null)" = "$$" ]; do emit; look; sleep 1; done
 [ -f ${f} ] || { echo ${FOLDER_GONE} >&2; exit 3; }
 if [ ! -f ${ef} ] && [ "$(cat ${pf} 2>/dev/null)" != "$$" ]; then echo ${SUPERSEDED} >&2; exit 4; fi
 emit
@@ -282,7 +300,7 @@ if [ ! -f "$ef" ] && [ "$(cat ${pf} 2>/dev/null)" != "$$" ]; then echo ${SUPERSE
 emit
 printf 'X %s\\n' "$(cat "$ef")"`
   }
-  return `MERCURY_RUNNER_ID=${spec.id} sh -ec ${q(`(setsid sh -ec ${q(inner)})`)}`
+  return `MERCURY_RUNNER_ID=${spec.id} sh -ec ${q(`(${runnerWorkspace.apart(spec.target)} sh -ec ${q(inner)})`)}`
 }
 
 function lastLine(text: string): string {
@@ -298,10 +316,24 @@ function linesBytes(lines: string[]): int {
   return bytes
 }
 
+function ownLineStands(): bool uses network {
+  const at = driver.reachedBy("")
+  if (at == null) {
+    return true
+  }
+  try {
+    network.close(tunnel.open(at.host, at.port, OWN_LINE_MS))
+    return true
+  } catch (e: network.Unreachable | network.TimedOut) {
+    return false
+  }
+}
+
 function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, stopped: () => bool): int uses files, shell, screen, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | RunnerLost | FollowBroken {
   const strictTarget: hostSsh.SshTarget = { ...spec.target, strictHostKey: true }
   const down: reconnectLadder.OutageCause = { code: "SSH_DOWN", words: "the runner cannot be reached over SSH" }
   let ladder: reconnectLadder.ReconnectLadder | null = null
+  let offlineAt: clock.Awake | null = null
   let waited = false
   const active = hooks.active
   while (true) {
@@ -311,16 +343,18 @@ function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, stopped: () => bo
     if (active != null && !active()) {
       fail computeTransport.ComputeFailed { message: `Runner ${spec.id} was taken down.` }
     }
-    const started = clock.now()
+    let readyAt: clock.Awake | null = null
     let partial = ""
     let notes = ""
     let exit = -1
     let said = ""
     let p = parser()
+    const losses = machineLine.losses(strictTarget)
+    const stood = machineLine.standingTurn(strictTarget)
     try {
       const prepare = spec.prepare
-      const attempt: FollowAttempt = prepare != null ? prepare(strictTarget) : { sshArgs: computeTransport.runnerSshArgs(strictTarget), close: null, ended: null }
-      let r = computeTransport.begin("ssh", [...attempt.sshArgs, buildFollowScript(spec)], { cwd: null, inputFile: null, outputFile: null })
+      const attempt: FollowAttempt = prepare != null ? prepare(strictTarget) : { sshArgs: computeTransport.runnerSshArgs(strictTarget, false), close: null, ended: null }
+      let r = computeTransport.begin("ssh", [...attempt.sshArgs, computeTransport.onMachine(strictTarget, buildFollowScript(spec))], { cwd: null, inputFile: null, outputFile: null })
       let cut = ""
       try {
         while (r.code == -1) {
@@ -337,19 +371,32 @@ function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, stopped: () => bo
             if (mode.kind == "lines") {
               let lines = (partial + piece.text).split("\n")
               partial = lines.pop() ?? ""
-              if (lines.length > 0) {
-                mode.onLines(lines, linesBytes(lines))
+              if (!p.ready) {
+                const marker = lines.findIndex(line => line.endsWith(STREAM_READY))
+                if (marker < 0) {
+                  continue
+                }
+                p.ready = true
+                lines = lines.slice(marker + 1)
+              }
+              const rows = lines.filter(line => !line.startsWith(HEAD_MARK))
+              if (rows.length > 0) {
+                mode.onLines(rows, linesBytes(rows))
+              }
+              const head = lines.findLast(line => line.startsWith(HEAD_MARK))
+              if (head != null) {
+                mode.onHead(head.slice(HEAD_MARK.length))
               }
             } else {
               for (const emitted of pushed(p, piece.text)) {
                 mode.onData(emitted.stream, emitted.text, emitted.bytes)
               }
-              if (p.readied && waited) {
+            }
+            if (p.ready && readyAt == null) {
+              readyAt = clock.awake()
+              if (waited) {
                 waited = false
-                const connected = hooks.connected
-                if (connected != null) {
-                  connected()
-                }
+                hooks.connected?.()
               }
             }
           }
@@ -358,7 +405,7 @@ function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, stopped: () => bo
             fail computeTransport.ComputeStopped { reason: "stopped" }
           }
           const ended = attempt.ended
-          const why = ended != null ? ended() : null
+          const why = machineLine.losses(strictTarget) != losses ? hostSsh.SSH_SAID_NOTHING : ended != null ? ended() : null
           if (r.code != -1 || why == null) {
             continue
           }
@@ -405,23 +452,33 @@ function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, stopped: () => bo
     if (heard.includes(STEP_LOST)) {
       fail computeTransport.ComputeFailed { message: "The command on the machine ended without leaving its exit status: the machine restarted, or something there killed Mercury\u{2019}s own process around it. It has no verdict." }
     }
-    if (clock.now() - started > STEADY_MS) {
+    if (readyAt != null && clock.awake() - readyAt > STEADY_MS) {
       ladder = null
+      offlineAt = null
     }
-    let climbing = ladder ?? reconnectLadder.openReconnectLadder(down, reconnectLadder.reconnectBudgetMs())
-    const wait = reconnectLadder.nextReconnect(climbing, down)
+    let climbing = ladder ?? reconnectLadder.openReconnectLadder(down, recoveryBudget.recoveryBudgetMs())
+    if (offlineAt != null) {
+      climbing.began += clock.awake() - offlineAt
+    }
+    const lookedAt = clock.awake()
+    const offline = !ownLineStands()
+    offlineAt = offline ? lookedAt : null
+    let waitMs = offline ? reconnectLadder.RECONNECT_FIRST_WAIT_MS : reconnectLadder.nextReconnect(climbing, down).waitMs
     ladder = climbing
-    if (wait.waitMs <= 0) {
-      fail RunnerLost { message: `${reconnectLadder.outageCauseWords(down)} after ${climbing.reconnects} reconnects (${said != "" ? lastLine(said) : "no words from ssh"})` }
+    if (waitMs <= 0 && hooks.goesOn?.(climbing.capMs) == true) {
+      waitMs = reconnectLadder.RECONNECT_WAIT_CEILING_MS
+    }
+    if (waitMs <= 0) {
+      fail RunnerLost { message: `${reconnectLadder.outageCauseWords(down)} after ${climbing.reconnects} reconnect${climbing.reconnects == 1 ? "" : "s"} (${said != "" ? lastLine(said) : "no words from ssh"})` }
     }
     waited = true
-    hooks.waiting(lastLine(said), wait.waitMs)
-    const until = clock.now() + wait.waitMs
-    while (clock.now() < until) {
+    hooks.waiting(lastLine(said), waitMs)
+    const until = clock.mark() + waitMs
+    while (clock.mark() < until && !machineLine.standsAnew(strictTarget, stood)) {
       if (stopped()) {
         fail computeTransport.ComputeStopped { reason: "stopped" }
       }
-      clock.sleep(Math.min(GLANCE_MS, until - clock.now()))
+      clock.sleep(Math.min(GLANCE_MS, max(0, until - clock.mark())))
     }
   }
   fail computeTransport.ComputeStopped { reason: "stopped" }

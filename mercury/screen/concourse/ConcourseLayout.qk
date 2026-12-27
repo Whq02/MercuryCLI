@@ -6,8 +6,6 @@ const MANAGER_MIN_COLS = 43
 
 const MANAGER_SHARE_PCT = 36
 
-const REDUCED_NOTICE_ROWS = 5
-
 const MANAGER_FLOOR_ROWS = 8
 
 const LIVE_FLOOR_ROWS = 6
@@ -35,7 +33,6 @@ type Geometry = {
   mainBand: Band,
   mainRows: int,
   liveComposerRows: int,
-  liveComposerBand: Band,
   statusTop: int,
   helpTop: int,
   liveCols: Band,
@@ -202,7 +199,6 @@ function switchboardGeometry(cols: int, rows: int, needsYouCount: int, sessionRo
       mainBand: all,
       mainRows,
       liveComposerRows,
-      liveComposerBand: liveComposerRows > 0 ? band(mainRows - liveComposerRows + 1, mainRows) : empty,
       statusTop: total + 1,
       helpTop: helpRows > 0 ? total : total + 1,
       liveCols: span,
@@ -234,7 +230,6 @@ function switchboardGeometry(cols: int, rows: int, needsYouCount: int, sessionRo
       mainBand: band(mainTop, mainEnd),
       mainRows,
       liveComposerRows: composerRows,
-      liveComposerBand: composerRows > 0 ? band(mainEnd - composerRows, mainEnd - 1) : empty,
       statusTop,
       helpTop: statusTop + 1,
       liveCols: band(3, 2 + liveW),
@@ -262,7 +257,6 @@ function switchboardGeometry(cols: int, rows: int, needsYouCount: int, sessionRo
     mainBand: band(mainTop, mainEnd),
     mainRows,
     liveComposerRows: composerRows,
-    liveComposerBand: composerRows > 0 ? band(liveEnd - composerRows, liveEnd - 1) : empty,
     statusTop,
     helpTop: statusTop + 1,
     liveCols: band(3, 2 + interior),
@@ -304,7 +298,7 @@ function boardHelpLegend(v: View): string {
     } else if (v.armed) {
       composerEnter = [{ keys: "\u{21b5}", label: "enters (armed)" }, { keys: "\u{2192}", label: "enter" }]
     } else {
-      const enterKey: controlManifest.Key = selectionClass == "parked" ? { keys: "\u{21b5}", label: "brings it back" } : selectionClass == "door" ? { keys: "\u{21b5}", label: "open" } : { keys: "\u{21b5}\u{21b5}", label: "enter session" }
+      const enterKey: controlManifest.Key = selectionClass == "parked" ? { keys: "\u{21b5}", label: "brings it back" } : selectionClass == "door" ? { keys: "\u{21b5}", label: "open" } : { keys: "\u{21b5}", label: "enter session" }
       composerEnter = [enterKey, { keys: "\u{2192}", label: v.rowPeekOpen ? "close peek" : "peek" }]
     }
   }
@@ -350,16 +344,12 @@ function boardHelpLegend(v: View): string {
   return geometry.shedToFit(parts, v.geo.interior, itemGap.GAP).map(p => p.text).join(itemGap.GAP)
 }
 
-function lineOf(text: string, width: int): string {
-  return glyphs.padTo(text, width)
-}
-
 function blank(width: int): string {
   return repeat(" ", max(0, width)).join("")
 }
 
 function padded(text: string, width: int): string {
-  return " " + lineOf(text, max(0, width - 2)) + " "
+  return " " + glyphs.padTo(text, max(0, width - 2)) + " "
 }
 
 function sectionNoticeRows(notices: string[], width: int, t: mercuryTokens.Tokens): string[] {
@@ -375,9 +365,9 @@ function sectionNoticeRows(notices: string[], width: int, t: mercuryTokens.Token
 function columnHeaderRow(width: int, colProject: int, colAge: int, nowWidth: int, t: mercuryTokens.Tokens): string {
   const inner = width - 2
   const titleW = inner - colProject - nowWidth - colAge
-  let text = lineOf(color.paint("status & title", t.textInstruction), titleW) + lineOf(color.paint("project", t.textInstruction), colProject)
+  let text = glyphs.padTo(color.paint("status & title", t.textInstruction), titleW) + glyphs.padTo(color.paint("project", t.textInstruction), colProject)
   if (nowWidth > 0) {
-    text += lineOf(color.paint("now", t.textInstruction), nowWidth)
+    text += glyphs.padTo(color.paint("now", t.textInstruction), nowWidth)
   }
   text += glyphs.padStartTo(color.paint("last used", t.textInstruction), colAge)
   return padded(text, width)
@@ -419,7 +409,7 @@ function emptyBoardRows(v: View, width: int, t: mercuryTokens.Tokens): string[] 
     const door = v.snapshot.newSession.door
     const words = color.paint("\u{25b8} ", tone) + color.paint(newSessionDoorWords(v.region, v.filtering), tone) + (door != null && v.region == "list" && v.filter.text.trim() == "" ? color.paint(newSessionDoorTail(door), tone) : "")
     for (const line of wrapped ? inkWrap(words, inner) : [glyphs.truncateToWidth(words, inner)]) {
-      out.push(" " + click.zone(lineOf(line, inner), "new") + " ")
+      out.push(" " + click.zone(glyphs.padTo(line, inner), "new") + " ")
     }
   }
   return [...out, ...sectionNoticeRows(v.snapshot.sectionNotices, width, t)]
@@ -466,14 +456,14 @@ function sessionRowLine(v: View, r: contracts.ConcourseRowV1, width: int, colPro
   const operatorCell = nowWidth == 0 && rowNeedsOperator(r, ask)
   const tailW = operatorCell ? colProject + colAge : colProject + nowWidth + colAge
   const titleW = inner - tailW
-  let text = lineOf(glyphs.truncateToWidth(lead, max(0, titleW - 1)), titleW)
+  let text = glyphs.padTo(glyphs.truncateToWidth(lead, max(0, titleW - 1)), titleW)
   if (operatorCell) {
-    text += lineOf(LiveNowCell.LiveNowCell(r, ask, true, colProject + colAge, now, t), colProject + colAge)
+    text += glyphs.padTo(LiveNowCell.LiveNowCell(r, ask, true, colProject + colAge, now, t), colProject + colAge)
   } else {
     const branch = r.worktreeBranch != null ? color.paint(glyphs.branchChip(""), t.info) : ""
-    text += lineOf(glyphs.truncateToWidth(branch + color.paint(r.projectLabel, t.textSecondary), colProject - 1), colProject)
+    text += glyphs.padTo(glyphs.truncateToWidth(branch + color.paint(r.projectLabel, t.textSecondary), colProject - 1), colProject)
     if (nowWidth > 0) {
-      text += lineOf(LiveNowCell.LiveNowCell(r, ask, false, nowWidth - 1, now, t), nowWidth)
+      text += glyphs.padTo(LiveNowCell.LiveNowCell(r, ask, false, nowWidth - 1, now, t), nowWidth)
     }
     const age = r.state == "queued" ? "waits" : r.ageLabel ?? "\u{2014}"
     text += glyphs.padStartTo(color.paint(glyphs.padStartTo(age, 5), t.textInstruction), colAge)
@@ -559,7 +549,7 @@ function boardRowsOf(v: View, width: int, now: int, t: mercuryTokens.Tokens): st
       out.push(sessionRowLine(v, r, width, columns.colProject, columns.colAge, columns.nowWidth, asks.get(r.sessionId), now, t))
       if (r.sessionId == v.boardSel && v.geo.peekRows > 0) {
         for (let i = 0; i < v.geo.peekRows; i += 1) {
-          out.push("   " + lineOf(i < v.peek.length ? v.peek[i] : "", width - 4) + " ")
+          out.push("   " + glyphs.padTo(i < v.peek.length ? v.peek[i] : "", width - 4) + " ")
         }
       }
     }
@@ -599,7 +589,7 @@ function listHeaderRow(v: View, width: int, t: mercuryTokens.Tokens): string {
   const rightW = right == "" ? 0 : min(wrap.width(right) + 1, max(0, inner - 8))
   const leftW = inner - rightW
   const left = glyphs.truncateToWidth(title + filterPart, leftW)
-  return padded(lineOf(left, leftW) + (rightW > 0 ? " " + glyphs.truncateToWidth(right, rightW - 1) : ""), width)
+  return padded(glyphs.padTo(left, leftW) + (rightW > 0 ? " " + glyphs.truncateToWidth(right, rightW - 1) : ""), width)
 }
 
 function boxed(rows: string[], width: int, height: int, edge: int): string[] {
@@ -609,7 +599,7 @@ function boxed(rows: string[], width: int, height: int, edge: int): string[] {
   const inner = width - 2
   let out = [color.paint(`\u{256d}${repeat("\u{2500}", inner).join("")}\u{256e}`, edge)]
   for (let i = 0; i < height - 2; i += 1) {
-    out.push(color.paint("\u{2502}", edge) + lineOf(i < rows.length ? rows[i] : "", inner) + color.paint("\u{2502}", edge))
+    out.push(color.paint("\u{2502}", edge) + glyphs.padTo(i < rows.length ? rows[i] : "", inner) + color.paint("\u{2502}", edge))
   }
   out.push(color.paint(`\u{2570}${repeat("\u{2500}", inner).join("")}\u{256f}`, edge))
   return out
@@ -662,7 +652,7 @@ function constrainedRows(v: View, rows: int, t: mercuryTokens.Tokens): string[] 
   let out: string[] = []
   if (geo.railRows > 0) {
     const question = v.railIndex < v.snapshot.needsYou.length ? v.snapshot.needsYou[v.railIndex].question : "nothing needs you"
-    out.push(lineOf(v.region == "rail" ? color.paint(question, t.warning) : "", width))
+    out.push(glyphs.padTo(v.region == "rail" ? color.paint(question, t.warning) : "", width))
     for (let i = 1; i < geo.railRows; i += 1) {
       out.push(blank(width))
     }
@@ -672,10 +662,10 @@ function constrainedRows(v: View, rows: int, t: mercuryTokens.Tokens): string[] 
     let list: string[] = []
     if (v.filtering) {
       const lens = lineDraft.caretLens(v.filter, width)
-      list.push(lineOf(`${lens.before}${lens.at == "" ? " " : lens.at}${lens.after}`, width))
+      list.push(glyphs.padTo(`${lens.before}${lens.at == "" ? " " : lens.at}${lens.after}`, width))
     }
     if (v.sessionRows.length == 0) {
-      list.push(lineOf(`no sessions${itemGap.GAP}n starts one`, width))
+      list.push(glyphs.padTo(`no sessions${itemGap.GAP}n starts one`, width))
     } else {
       let selectedIdx = 0
       for (let i = 0; i < v.sessionRows.length; i += 1) {
@@ -695,15 +685,15 @@ function constrainedRows(v: View, rows: int, t: mercuryTokens.Tokens): string[] 
       list.push(line)
     }
     for (let i = 0; i < listRows; i += 1) {
-      out.push(lineOf(i < list.length ? list[i] : "", width))
+      out.push(glyphs.padTo(i < list.length ? list[i] : "", width))
     }
   }
   const mirrorRows = bandRows(geo.mirrorBand)
   for (let i = 0; i < mirrorRows; i += 1) {
-    out.push(lineOf(i < v.mirror.length ? v.mirror[i] : "", width))
+    out.push(glyphs.padTo(i < v.mirror.length ? v.mirror[i] : "", width))
   }
   for (let i = 0; i < geo.liveComposerRows; i += 1) {
-    out.push(lineOf(i < v.composer.length ? v.composer[i] : "", width))
+    out.push(glyphs.padTo(i < v.composer.length ? v.composer[i] : "", width))
   }
   let screenRows: string[] = []
   for (let i = 0; i < rows; i += 1) {
@@ -718,10 +708,10 @@ function constrainedRows(v: View, rows: int, t: mercuryTokens.Tokens): string[] 
 function helpRow(v: View, t: mercuryTokens.Tokens): string {
   const width = v.geo.interior
   if (v.degraded) {
-    return lineOf(click.bare(glyphs.truncateToWidth(style.paint(keyHintLabel.keyHintLabel(`live updates stalled \u{2014} showing the last good view${itemGap.GAP}\u{2303}r retry`, v.system), { ...color.ink(t.warning), bold: v.hover == "retry" }), width), "retry"), width)
+    return glyphs.padTo(click.bare(glyphs.truncateToWidth(style.paint(keyHintLabel.keyHintLabel(`live updates stalled \u{2014} showing the last good view${itemGap.GAP}\u{2303}r retry`, v.system), { ...color.ink(t.warning), bold: v.hover == "retry" }), width), "retry"), width)
   }
   const words = v.filtering ? `type to filter${itemGap.GAP}\u{21b5} apply${itemGap.GAP}esc clear` : boardHelpLegend(v)
-  return lineOf(glyphs.truncateToWidth(color.paint(words, t.textInstruction), width), width)
+  return glyphs.padTo(glyphs.truncateToWidth(color.paint(words, t.textInstruction), width), width)
 }
 
 function seatDemandOf(snapshot: contracts.ConcourseSnapshotV1): int {
@@ -746,7 +736,7 @@ function statusRail(v: View, t: mercuryTokens.Tokens): string {
   const project = v.groundPickerOpen ? style.paint(label, { ...color.ink(t.textInverse), bold: true, bg: { kind: "rgb", value: t.accentSoft } }) : color.paint(label, hover ? t.info : t.textSecondary)
   const seatsW = wrap.width(seats)
   const leftW = max(0, width - seatsW - 1)
-  return lineOf(click.bare(glyphs.truncateToWidth(project, leftW), "ground"), leftW) + " " + seats
+  return glyphs.padTo(click.bare(glyphs.truncateToWidth(project, leftW), "ground"), leftW) + " " + seats
 }
 
 function ConcourseLayout(v: View, cols: int, rows: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell {
@@ -761,18 +751,18 @@ function ConcourseLayout(v: View, cols: int, rows: int, now: int, t: mercuryToke
   if (geo.profile == "wide") {
     const rightW = rightWidthOf(geo)
     for (let i = 0; i < geo.mainRows; i += 1) {
-      const right = i < list.length ? list[i] : i - list.length < third.length ? lineOf(third[i - list.length], rightW) : blank(rightW)
+      const right = i < list.length ? list[i] : i - list.length < third.length ? glyphs.padTo(third[i - list.length], rightW) : blank(rightW)
       main.push((i < live.length ? live[i] : blank(liveWidthOf(geo))) + " " + right)
     }
   } else {
     for (const line of [...live, ...list, ...third]) {
-      main.push(lineOf(line, geo.interior))
+      main.push(glyphs.padTo(line, geo.interior))
     }
   }
   let out: string[] = []
   for (let i = 0; i < rows; i += 1) {
     if (i < geo.mainRows) {
-      out.push("  " + lineOf(i < main.length ? main[i] : "", geo.interior) + "  ")
+      out.push("  " + glyphs.padTo(i < main.length ? main[i] : "", geo.interior) + "  ")
     } else if (i == geo.statusTop - 1) {
       out.push("  " + statusRail(v, t) + "  ")
     } else if (i == geo.helpTop - 1) {

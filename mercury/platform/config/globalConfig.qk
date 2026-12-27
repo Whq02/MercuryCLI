@@ -1,4 +1,4 @@
-type ConfigField = { key: string, shape: string, fallback?: string, listed?: bool }
+type ConfigField = { key: string, shape: string, fallback?: string }
 
 type Drop = { field: string, expected: string, found: string }
 
@@ -10,14 +10,11 @@ type Saved = { said: string, locked: bool }
 
 const DEFAULT_ORDER = ["numStartups", "theme", "toolOutput", "editorMode", "autoCompactEnabled", "showTurnDuration", "hasSeenTasksHint", "hasUsedStash", "expandedView", "customApiKeyResponses", "tipsHistory", "showExpandedTasks", "fileCheckpointingEnabled", "terminalProgressBarEnabled"]
 
-const AUTH_KEYS = ["oauthAccount", "hasCompletedOnboarding"]
-
 const EXIT_FLUSH_HELD_LINE = "Could not save the settings changed in this session, so those changes are lost \u{2014} close what holds the settings file, then make them again."
 
 let held: Held | null = null
 let heldAt = 0
 let drops: Drop[] = []
-let writes = 0
 let lockless = 0
 let pending: Updater[] = []
 let flushArmed = false
@@ -29,21 +26,6 @@ function fieldOf(key: string): ConfigField | null {
     }
   }
   return null
-}
-
-function globalConfigKeys(): string[] {
-  let out: string[] = []
-  for (const one of configFields.GLOBAL_CONFIG_FIELDS) {
-    if (one.listed == true) {
-      out.push(one.key)
-    }
-  }
-  return out
-}
-
-function isGlobalConfigKey(key: string): bool {
-  const one = fieldOf(key)
-  return one != null && one.listed == true
 }
 
 function fallbackOf(one: ConfigField): json.Value {
@@ -174,7 +156,6 @@ door function getGlobalConfigFieldDrops(): Drop[] {
 }
 
 door function noteWritten() {
-  writes += 1
   pending = []
 }
 
@@ -195,10 +176,6 @@ door function deferUpdater(updater: Updater): bool {
 
 door function pendingUpdaters(): Updater[] {
   return pending
-}
-
-door function globalConfigWriteCount(): int {
-  return writes
 }
 
 function withDefaults(fields: Map<string, json.Value>): Map<string, json.Value> {
@@ -245,12 +222,17 @@ function getConfig(file: string): Map<string, json.Value> uses files {
     return createDefaultGlobalConfig()
   }
   const parsed = json.parse(utf8.unmarked(text)) catch {
-    return createDefaultGlobalConfig()
+    return lastRead(file)
   }
   if (parsed == null || parsed.kind != "map") {
-    return createDefaultGlobalConfig()
+    return lastRead(file)
   }
   return withDefaults(decodeGlobalConfigFields(parsed.map))
+}
+
+function lastRead(file: string): Map<string, json.Value> {
+  const had = heldEver()
+  return had != null && had.file == file ? had.raw : createDefaultGlobalConfig()
 }
 
 function keepUnreadable(file: string) uses files, shell, clock {
@@ -334,8 +316,9 @@ function getGlobalConfigRaw(): Map<string, json.Value> uses files, shell {
 
 function readGlobalConfigAgain() uses files, shell {
   const file = getGlobalMercuryFile()
+  const seen = stampOf(file)
   const raw = getConfig(file)
-  keepHeld({ file, seen: stampOf(file), raw, typed: typedOf(raw) })
+  keepHeld({ file, seen, raw, typed: typedOf(raw) })
 }
 
 type ConfigParseFailure = { filePath: string, message: string }
@@ -361,22 +344,42 @@ function findMostRecentBackup(file: string): string | null uses files, shell, cl
   const prefix = `${paths.basename(style, file)}.backup.`
   const now = clock.now()
   const home = getConfigBackupDir()
-  const inHome = stampedCopies(home, prefix, now).at(0)
-  if (inHome != null) {
-    return paths.join(style, home, inHome)
-  }
-  const dir = paths.dirname(style, file)
-  const beside = stampedCopies(dir, prefix, now).at(0)
-  if (beside != null) {
-    return paths.join(style, dir, beside)
+  for (const directory of [home, paths.dirname(style, file)]) {
+    const copy = stampedCopies(directory, prefix, now).map(name => paths.join(style, directory, name)).find(readable)
+    if (copy == null) {
+      continue
+    }
+    return copy
   }
   const bare = `${file}.backup`
-  try {
-    files.stat(bare)
-  } catch {
-    return null
+  return readable(bare) ? bare : null
+}
+
+function readable(file: string): bool uses files {
+  const text = files.read(file) catch {
+    return false
   }
-  return bare
+  return jsonfault.message(utf8.unmarked(text)) == null
+}
+
+function recovered(failure: ConfigParseFailure): string uses files, shell, clock {
+  const file = failure.filePath
+  const text = files.read(file) catch { return "" }
+  if (text.replaceAll("\0", "").trim() != "") {
+    return ""
+  }
+  const copy = findMostRecentBackup(file)
+  try {
+    if (copy == null) {
+      files.remove(file)
+    } else {
+      restoreConfigFromBackup(file, copy)
+    }
+    readGlobalConfigAgain()
+    return copy == null ? "The configuration file had no data. Mercury started a new one." : "The configuration file had no data. Mercury restored its last valid copy."
+  } catch (e: files.NotFound | files.Denied) {
+    return ""
+  }
 }
 
 function restoreConfigFromBackup(file: string, backupPath: string): string | null uses files, shell, clock fails files.NotFound | files.Denied {
@@ -522,7 +525,7 @@ function saveUnderLock(updater: Updater): Saved uses files, shell, clock {
   }
   const said = writeHeld(file, updater)
   if (lock >= 0) {
-    files.unlock(lock) catch {}
+    files.unlock(lock)
   }
   return { said, locked: false }
 }

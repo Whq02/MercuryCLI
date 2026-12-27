@@ -66,8 +66,9 @@ function admit(mut shelf: RankShelf, path: string, score: int) {
   shelf.floor = shelf.entries[0].score
 }
 
-function scoreOf(candidate: string, needle: string[], exactCase: bool): int | null {
-  const text = exactCase ? candidate : candidate.toLowerCase()
+function scoreOf(shown: string, needle: string[], exactCase: bool): int | null {
+  const text = exactCase ? shown : letterFold.fold(shown)
+  const candidate = text.length == shown.length ? shown : text
   let runs = 0
   let gaps = 0
   let cursor = text.indexOf(needle[0])
@@ -98,10 +99,11 @@ function fuzzySearch(list: string[], query: string, limit: int): FuzzyResult[] {
   if (limit <= 0 || query == "") {
     return []
   }
-  const foldedQuery = query.toLowerCase()
-  const exactCase = query != foldedQuery
+  const typed = unicodeNormalize.normalize(query, "NFC")
+  const foldedQuery = letterFold.fold(typed)
+  const exactCase = typed != foldedQuery
   let needle: string[] = []
-  for (const char of exactCase ? query : foldedQuery) {
+  for (const char of exactCase ? typed : foldedQuery) {
     if (needle.length < QUERY_CAP) {
       needle.push(char)
     }

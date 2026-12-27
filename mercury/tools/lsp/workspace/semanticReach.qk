@@ -110,12 +110,8 @@ function positionJson(at: Position): string {
   return `{"line":${at.line},"character":${at.character}}`
 }
 
-function timedOut(w: lspServerManager.World): bool uses clock {
-  return lspServerManager.cutOff(w)
-}
-
 function detail(w: lspServerManager.World, e: lspServerManager.LspError): string uses clock {
-  return timedOut(w) ? prompts.IMPACT_TIME_LIMIT : e.message
+  return lspServerManager.cutOff(w) ? prompts.IMPACT_TIME_LIMIT : e.message
 }
 
 function keyNow(w: lspServerManager.World, serverName: string, inputs: impactEvidence.Inputs[]): impactEvidence.Inputs | null {
@@ -131,7 +127,7 @@ function prepare(mut w: lspServerManager.World, mut st: Reach, mut prep: Prep, f
   try {
     opsShared.syncFileFromDisk(w, file, w.seat)
   } catch (e: lspServerManager.LspError) {
-    prep.state = timedOut(w) ? 2 : 3
+    prep.state = lspServerManager.cutOff(w) ? 2 : 3
     prep.fault = e.message
     return
   }
@@ -140,7 +136,7 @@ function prepare(mut w: lspServerManager.World, mut st: Reach, mut prep: Prep, f
     try {
       lspServerInstance.waitForIndex(w, i, "textDocument/references")
     } catch (e: lspServerManager.LspError) {
-      if (!timedOut(w)) {
+      if (!lspServerManager.cutOff(w)) {
         prep.state = 3
         prep.fault = e.message
         return
@@ -174,7 +170,7 @@ function collect(root: string, mut scope: workspaceScope.ReadScope, mut found: F
 
 function readOutline(mut w: lspServerManager.World, file: string): Read uses files, shell, network, clock {
   const answer = lspServerManager.sendRequest(w, file, "textDocument/documentSymbol", `{"textDocument":${textDocument(hostPaths.documentUri(file))}}`) catch (e: lspServerManager.LspError) {
-    return { value: "", complete: false, cited: [], withheld: false, cut: timedOut(w), fault: e.message }
+    return { value: "", complete: false, cited: [], withheld: false, cut: lspServerManager.cutOff(w), fault: e.message }
   }
   const rows = answer.value
   const listed = rows != null && rows.kind == "list" ? rows.list : null
@@ -212,7 +208,7 @@ function readRefs(mut w: lspServerManager.World, mut st: Reach, mut scope: works
       }
     }
   } catch (e: lspServerManager.LspError) {
-    if (timedOut(w)) {
+    if (lspServerManager.cutOff(w)) {
       return { value: "", complete: false, cited: [], withheld: false, cut: true, fault: "" }
     }
     complete = false
@@ -240,7 +236,7 @@ function readRefs(mut w: lspServerManager.World, mut st: Reach, mut scope: works
         }
       }
     } catch (e: lspServerManager.LspError) {
-      if (timedOut(w)) {
+      if (lspServerManager.cutOff(w)) {
         return { value: "", complete: false, cited: [], withheld: false, cut: true, fault: "" }
       }
       complete = false
@@ -274,7 +270,7 @@ function take(mut w: lspServerManager.World, mut st: Reach, mut measure: impactE
     return { miss: "earlier", value: "", fault: "" }
   }
   const affordable = at == null || st.symbolsLeft > 0
-  if (!timedOut(w) && affordable) {
+  if (!lspServerManager.cutOff(w) && affordable) {
     prepare(w, st, prep, file, name, serverName)
     if (prep.state == 3) {
       return { miss: "", value: "", fault: prep.fault }

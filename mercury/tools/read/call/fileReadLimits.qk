@@ -1,6 +1,6 @@
 const DEFAULT_MAX_OUTPUT_TOKENS = 25000
 
-type FileReadingLimits = { maxSizeBytes: int, maxTokens: int, room: bool, own: route.Target | null }
+type FileReadingLimits = { maxSizeBytes: int, maxTokens: int, room: bool, own: route.Target | null, pictures?: imageResizer.ImageRole }
 
 function getDefaultFileReadingLimits(): FileReadingLimits {
   return { maxTokens: DEFAULT_MAX_OUTPUT_TOKENS, maxSizeBytes: filesFile.MAX_OUTPUT_SIZE, room: false, own: null }

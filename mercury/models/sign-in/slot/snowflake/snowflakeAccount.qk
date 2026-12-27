@@ -8,19 +8,6 @@ function refused(words: string): SnowflakeAccount {
   return { host: "", refused: words }
 }
 
-function isDnsLabel(label: string): bool {
-  if (label == "" || label.length > 63 || label.startsWith("-") || label.endsWith("-")) {
-    return false
-  }
-  for (let i = 0; i < label.length; i += 1) {
-    const c = label[i]
-    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "-")) {
-      return false
-    }
-  }
-  return true
-}
-
 function legacyRegion(org: string): bool {
   const parts = org.split("-")
   if (parts.length < 3 || parts.length > 4 || parts[0].length != 2) {
@@ -100,7 +87,7 @@ function hostOf(value: string): SnowflakeAccount {
   const segments = path.startsWith("/") ? path.slice(1).split("/") : []
   const org = segments.length > 0 ? segments[0].toLowerCase().split("_").join("-") : ""
   const account = segments.length > 1 ? segments[1].toLowerCase().split("_").join("-") : ""
-  if (!isDnsLabel(org) || !isDnsLabel(account)) {
+  if (!asciiKinds.dnsLabel(org) || !asciiKinds.dnsLabel(account)) {
     return refused(UNREAD)
   }
   if (legacyRegion(org)) {
@@ -122,5 +109,5 @@ function snowflakeAccount(typed: string): SnowflakeAccount {
   if (host.endsWith(CHINA_SUFFIX)) {
     return refused("Snowflake's Cortex REST API is not served to China-region accounts (.snowflakecomputing.cn); sign in with an account outside China.")
   }
-  return host.endsWith(SUFFIX) && host.length > SUFFIX.length && host.split(".").every(isDnsLabel) ? found : refused(UNREAD)
+  return host.endsWith(SUFFIX) && host.length > SUFFIX.length && host.split(".").every(asciiKinds.dnsLabel) ? found : refused(UNREAD)
 }

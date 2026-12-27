@@ -1,6 +1,6 @@
 type PolarityPair = { name: string, left: string[], right: string[] }
 
-type Side = { name: string, left: bool, right: bool }
+type Side = { left: bool, right: bool }
 
 const POLARITY_PAIRS: PolarityPair[] = [
   { name: "always/never", left: ["always"], right: ["never"] },
@@ -21,7 +21,7 @@ function polarityWords(): string[] {
 }
 
 function polaritySides(words: string[]): Side[] {
-  return POLARITY_PAIRS.map(pair => ({ name: pair.name, left: words.some(word => pair.left.includes(word)), right: words.some(word => pair.right.includes(word)) }))
+  return POLARITY_PAIRS.map(pair => ({ left: words.some(word => pair.left.includes(word)), right: words.some(word => pair.right.includes(word)) }))
 }
 
 function flippedPolarity(a: Side[], b: Side[]): string | null {

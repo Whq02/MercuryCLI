@@ -7,6 +7,8 @@ const WARNING_NOTIFICATION_TIMEOUT_MS = 60000
 
 const WATCH_REST_MS = 5000
 
+type Moved = () => void uses files, shell, screen, clock
+
 type Chords = { pending: keysTypes.ParsedKeystroke[], until: int }
 
 type Intercepted = { chords: Chords, kind: "pass" | "consumed" | "action", action: string }
@@ -17,7 +19,6 @@ function idle(): Chords {
 
 let parsed: keysTypes.ParsedBinding[] = []
 let parsedFor = ""
-let warned: keysValidate.KeybindingWarning[] = []
 let noticed = ""
 
 door function bindings(system: string): keysTypes.ParsedBinding[] {
@@ -31,14 +32,9 @@ door function bindings(system: string): keysTypes.ParsedBinding[] {
 door function installed(result: loadUserBindings.KeybindingsLoadResult, system: string): string {
   parsed = result.bindings
   parsedFor = system
-  warned = result.warnings
   const before = noticed
   noticed = warningNotice(result.warnings)
   return before
-}
-
-door function warnings(): keysValidate.KeybindingWarning[] {
-  return warned
 }
 
 function warningNotice(warnings: keysValidate.KeybindingWarning[]): string {
@@ -73,51 +69,60 @@ function KeybindingSetup() uses files, shell, screen, clock {
   load()
   const user = loadUserBindings.getKeybindingsPath()
   if (user != null) {
-    watch(user)
+    watch(user, load)
   }
-  watch(loadUserBindings.getProjectKeybindingsPath())
+  watch(loadUserBindings.getProjectKeybindingsPath(), load)
 }
 
-door function watch(path: string): int uses files, shell, screen, clock {
-  return jobs.kept(spawn watching(path, chat.visit()))
+door function watch(path: string, moved: Moved): int uses files, shell, screen, clock {
+  return jobs.kept(spawn watching(path, moved, chat.visit()))
 }
 
-function armed(folder: string): int | null uses files {
-  const watch = catch files.watch(folder, false)
-  return watch.ok ? watch.value : null
+type Armed = { watch: int, at: string }
+
+function armed(folder: string): Armed | null uses files {
+  const style = filesPath.style()
+  let at = folder
+  while (true) {
+    const watch = catch (at == folder ? files.watch(at, false) : files.watchFolder(at))
+    if (watch.ok) {
+      return { watch: watch.value, at }
+    }
+    const above = paths.dirname(style, at)
+    if (above == at) {
+      return null
+    }
+    at = above
+  }
 }
 
-function watching(path: string, mine: int): int uses files, shell, screen, clock {
+function watching(path: string, reload: Moved, mine: int): int uses files, shell, screen, clock {
   const style = filesPath.style()
   const folder = paths.dirname(style, path)
   const name = paths.basename(style, path)
   let last = loadUserBindings.modifiedOf(path)
-  let watch = armed(folder)
   while (chat.stays(mine)) {
-    const held = watch
-    if (held != null) {
-      const moved = catch files.changes(held, WATCH_REST_MS)
-      if (!moved.ok) {
-        files.unwatch(held) catch {}
-        clock.sleep(WATCH_REST_MS)
-        watch = armed(folder)
-      } else if (!moved.value.some(change => change.name == name)) {
-        continue
-      }
-    } else {
+    const held = armed(folder)
+    if (held == null) {
       clock.sleep(WATCH_REST_MS)
-      watch = armed(folder)
+      continue
     }
-    const now = loadUserBindings.modifiedOf(path)
-    if (now != last) {
-      last = now
-      load()
-      chat.repaint(clock.now())
+    let stands = held.at == folder || !folders.exists(folder)
+    while (stands && chat.stays(mine)) {
+      const now = loadUserBindings.modifiedOf(path)
+      if (now != last) {
+        last = now
+        reload()
+        chat.repaint(clock.now())
+      }
+      let named = false
+      while (stands && !named && chat.stays(mine)) {
+        const moved = catch chat.folderChanges(mine, held.watch)
+        stands = moved.ok && held.at == folder
+        named = moved.ok && moved.value.some(change => change.name == name || change.name == "")
+      }
     }
-  }
-  const left = watch
-  if (left != null) {
-    files.unwatch(left) catch {}
+    files.unwatch(held.watch)
   }
   return 0
 }
@@ -131,7 +136,6 @@ function ChordInterceptor(held: Chords, key: keys.Key, contexts: string[], bound
     return { chords: held, kind: "pass", action: "" }
   }
   const result = keysResolver.resolveKeyWithChordState(key, contexts, bound, pending)
-  frameTrace.traceKeyResolved(result.type == "match" ? result.action : null, contexts, now)
   const inChord = pending.length > 0
   switch (result.type) {
     case "chord_started":

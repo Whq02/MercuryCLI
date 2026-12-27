@@ -2,10 +2,6 @@ const ADAPTER: resourceContracts.ResourceAdapter = { kind: "workbench", describe
 
 const DISABLED = "the workbench is disabled (MERCURY_WORKBENCH=0)"
 
-function valueOf(text: string): json.Value {
-  return wirecore.parse(text)
-}
-
 function snapshotSummaryLines(snap: workbenchContracts.WorkbenchSnapshot): string[] {
   let lines: string[] = []
   const g = snap.generation
@@ -49,9 +45,9 @@ function currentResource(snap: workbenchContracts.WorkbenchSnapshot, ref: resour
     children.push({ ref: `mercury://workbench/thread/${t.id}`, title: t.title, summary: `${t.kind} \u{b7} ${t.phase}` })
   }
   for (const l of snap.lanes) {
-    children.push({ ref: `mercury://workbench/lane/${webUrl.encodeURIComponent(l.laneId)}`, title: l.laneId, summary: `${l.source} \u{b7} ${l.status}` })
+    children.push({ ref: `mercury://workbench/lane/${percent.component(l.laneId)}`, title: l.laneId, summary: `${l.source} \u{b7} ${l.status}` })
   }
-  return { ref: "mercury://workbench/current", kind: "workbench", title: "workbench", summary: `${snap.threads.length} threads \u{b7} ${snap.lanes.length} lanes \u{b7} ${snap.missions.length} missions`, version: `${snap.version}`, mutable: true, text: view.text, page: view.page, structured: valueOf(json.stringify(snap)), children }
+  return { ref: "mercury://workbench/current", kind: "workbench", title: "workbench", summary: `${snap.threads.length} threads \u{b7} ${snap.lanes.length} lanes \u{b7} ${snap.missions.length} missions`, version: `${snap.version}`, mutable: true, text: view.text, page: view.page, structured: wirecore.parse(json.stringify(snap)), children }
 }
 
 function workResource(ref: resourceContracts.ParsedRef) : resourceContracts.ResourceResult uses files, shell, clock, random, screen, secrets {
@@ -69,7 +65,7 @@ function workResource(ref: resourceContracts.ParsedRef) : resourceContracts.Reso
     `recovery: ${work.recovery.state}`,
   ]
   const view = resourceContracts.boundedTextView(lines.join("\n"), ref.selectors, 200, false)
-  return resourceContracts.found({ ref: "mercury://workbench/work", kind: "workbench", title: "current work", summary: `${work.scale} \u{b7} ${work.completedCount}/${work.planItems.length}`, version: `${work.generatedAt}`, mutable: true, text: view.text, page: view.page, structured: valueOf(json.stringify(work)), children: [] })
+  return resourceContracts.found({ ref: "mercury://workbench/work", kind: "workbench", title: "current work", summary: `${work.scale} \u{b7} ${work.completedCount}/${work.planItems.length}`, version: `${work.generatedAt}`, mutable: true, text: view.text, page: view.page, structured: wirecore.parse(json.stringify(work)), children: [] })
 }
 
 function threadResource(snap: workbenchContracts.WorkbenchSnapshot, id: string, ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult {
@@ -99,7 +95,7 @@ function threadResource(snap: workbenchContracts.WorkbenchSnapshot, id: string, 
     lines.push(`BLOCKED: ${blocker}`)
   }
   const view = resourceContracts.boundedTextView(lines.join("\n"), ref.selectors, 200, false)
-  return resourceContracts.found({ ref: `mercury://workbench/thread/${id}`, kind: "workbench", title: row.title, summary: `${row.kind} \u{b7} ${row.phase}`, version: `${snap.version}`, mutable: true, text: view.text, page: view.page, structured: valueOf(json.stringify(row)), sourceRefs: row.refs })
+  return resourceContracts.found({ ref: `mercury://workbench/thread/${id}`, kind: "workbench", title: row.title, summary: `${row.kind} \u{b7} ${row.phase}`, version: `${snap.version}`, mutable: true, text: view.text, page: view.page, structured: wirecore.parse(json.stringify(row)), sourceRefs: row.refs })
 }
 
 function laneResource(snap: workbenchContracts.WorkbenchSnapshot, id: string, ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult {
@@ -113,7 +109,7 @@ function laneResource(snap: workbenchContracts.WorkbenchSnapshot, id: string, re
     lines.push(`worktree ${worktree}`)
   }
   const view = resourceContracts.boundedTextView(lines.join("\n"), ref.selectors, 200, false)
-  return resourceContracts.found({ ref: `mercury://workbench/lane/${webUrl.encodeURIComponent(id)}`, kind: "workbench", title: lane.laneId, summary: `${lane.source} \u{b7} ${lane.status}`, version: `${snap.version}`, mutable: true, text: view.text, page: view.page, structured: valueOf(json.stringify(lane)), sourceRefs: lane.refs })
+  return resourceContracts.found({ ref: `mercury://workbench/lane/${percent.component(id)}`, kind: "workbench", title: lane.laneId, summary: `${lane.source} \u{b7} ${lane.status}`, version: `${snap.version}`, mutable: true, text: view.text, page: view.page, structured: wirecore.parse(json.stringify(lane)), sourceRefs: lane.refs })
 }
 
 function resolve(ref: resourceContracts.ParsedRef, _ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen, secrets {

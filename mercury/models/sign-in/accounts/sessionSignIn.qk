@@ -17,7 +17,7 @@ function sessionSignInGate(mainModel: string): wallet.NotLoggedInGate uses files
   if (gate.state == "ok" || (!unchosen && family != "anthropic")) {
     return gate
   }
-  return { ...gate, keyRefused: credentialsAuth.environmentApiKeyRefused() && !macOsKeychainStorage.keychainRefused() }
+  return { ...gate, keyRefused: credentialsAuth.environmentApiKeyRefused() && macOsKeychainStorage.troubleNow() == "" }
 }
 
 function keyRefusedLine(gate: wallet.NotLoggedInGate): string | null {

@@ -1,0 +1,159 @@
+const SHOWN_WITHIN_MS = 1500
+const SHOWN_LOOK_MS = 25
+const BACK_WITHIN_MS = 12000
+const BACK_LOOK_MS = 200
+
+const NOT_CONFIRMED = "Mercury did not say whether this was done. The chat shows it as soon as it is."
+const CLOSING = "The session closes its last step now. Try again in a moment."
+const GONE = "This chat is no longer on the computer."
+
+const SCHEDULE_ACTS: Map<string, string> = { paused: "pause", running: "resume", removed: "remove" }
+
+function done(): json.Value {
+  return { kind: "map", map: { to: jsonvalue.text("done") } }
+}
+
+function notDone(words: string): json.Value {
+  return { kind: "map", map: { to: jsonvalue.text("not_done"), words: jsonvalue.text(words == "" ? NOT_CONFIRMED : words) } }
+}
+
+function refusalIn(reply: chatActs.Reply): string | null {
+  if (!reply.ok) {
+    return reply.error == "" ? NOT_CONFIRMED : reply.error
+  }
+  if (chatActs.text(reply, "outcome") != "refused") {
+    return null
+  }
+  const detail = chatActs.text(reply, "detail")
+  if (detail.startsWith("unknown-session")) {
+    return GONE
+  }
+  return detail == "" ? NOT_CONFIRMED : detail.startsWith(seatDoor.NO_DOOR_DETAIL) ? CLOSING : detail
+}
+
+function shown(chat: string, session: string, holds: (facts: seatProjections.SessionFactsV1) => bool): bool uses files, shell, clock {
+  const place = directory.place(chat)
+  const until = clock.awake() + SHOWN_WITHIN_MS
+  while (place != null) {
+    const facts = seatProjections.readSessionFacts(session, place.daemonDir)
+    if (facts != null && holds(facts)) {
+      return true
+    }
+    if (clock.awake() >= until) {
+      return false
+    }
+    pace.beat(SHOWN_LOOK_MS, "the session\u{2019}s facts are written by its runner")
+  }
+  return false
+}
+
+function setModeAct(from: machine.Conn, op: string, chat: string, mode: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = chatActs.reached(chat)
+  if (name == null) {
+    chatActs.receipt(from, op, chatActs.refused("no_such_chat"))
+    return
+  }
+  const reply = chatActs.control(from, name.profile, sessionVerbs.daemonAction("setPermissionMode"), name.session, { mode: jsonvalue.text(mode), clientOpId: jsonvalue.text(chatActs.once(from, op)) })
+  const refusal = refusalIn(reply)
+  if (refusal != null) {
+    chatActs.receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_switched"), words: jsonvalue.text(refusal) } })
+    return
+  }
+  shown(chat, name.session, facts => facts.permissionMode == mode)
+  chatActs.receipt(from, op, { kind: "map", map: { to: jsonvalue.text("set_mode"), mode: jsonvalue.text(mode) } })
+  directory.chatChanged()
+}
+
+function setTitleAct(from: machine.Conn, op: string, chat: string, title: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = chatActs.reached(chat)
+  if (name == null) {
+    chatActs.receipt(from, op, chatActs.refused("no_such_chat"))
+    return
+  }
+  const refusal = refusalIn(chatActs.control(from, name.profile, sessionVerbs.daemonAction("setTitle"), name.session, { title: jsonvalue.text(title), titleSource: jsonvalue.text("operator") }))
+  chatActs.receipt(from, op, refusal == null ? done() : notDone(refusal))
+  directory.chatChanged()
+}
+
+function sendNowAct(from: machine.Conn, op: string, chat: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = chatActs.reached(chat)
+  if (name == null) {
+    chatActs.receipt(from, op, chatActs.refused("no_such_chat"))
+    return
+  }
+  const refusal = refusalIn(chatActs.control(from, name.profile, sessionVerbs.daemonAction("sendNow"), name.session, new Map()))
+  chatActs.receipt(from, op, refusal == null ? done() : notDone(refusal))
+  directory.chatChanged()
+}
+
+function rests(facts: seatProjections.SessionFactsV1, id: string): bool {
+  if (id == missionCard.GOAL_WORK_ID) {
+    const card = facts.missionCard
+    return card == null || !missionCard.missionCardStands(card.state)
+  }
+  return !(facts.work ?? []).some(row => row.status == "running" && (id == "" ? row.kind == "agent" : row.id == id))
+}
+
+function stopWorkAct(from: machine.Conn, op: string, chat: string, id: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = chatActs.reached(chat)
+  const place = directory.place(chat)
+  if (name == null || place == null) {
+    chatActs.receipt(from, op, chatActs.refused("no_such_chat"))
+    return
+  }
+  const service = executionProjection.serviceNamed(id)
+  if (service != "") {
+    const stopped = serviceManager.stopService(place.runsIn, service, "operator")
+    chatActs.receipt(from, op, stopped.error == "" ? done() : notDone(stopped.error))
+    directory.chatChanged()
+    return
+  }
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("agentId", jsonvalue.text(id == "" ? "*" : id))
+  asked.set("clientOpId", jsonvalue.text(chatActs.once(from, op)))
+  if (id == "") asked.set("note", jsonvalue.text(operatorStop.CREWMATE_KILL_ALL))
+  const refusal = refusalIn(chatActs.control(from, name.profile, sessionVerbs.daemonAction("stopAgent"), name.session, asked))
+  chatActs.receipt(from, op, shown(chat, name.session, facts => rests(facts, id)) || refusal == null ? done() : notDone(refusal))
+  directory.chatChanged()
+}
+
+function resumed(from: machine.Conn, name: chatWatch.ChatName, mate: string): string | null uses files, shell, screen, network, clock, random, secrets {
+  return refusalIn(chatActs.control(from, name.profile, sessionVerbs.daemonAction("resumeAgent"), name.session, { agentId: jsonvalue.text(mate) }))
+}
+
+function resumeMateAct(from: machine.Conn, op: string, chat: string, mate: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = chatActs.reached(chat)
+  if (name == null) {
+    chatActs.receipt(from, op, chatActs.refused("no_such_chat"))
+    return
+  }
+  const line = directory.profileOf(name.profile)?.own == true && handover.runnerOfSession(name.session) == null ? hold.line(name.session) : hold.noLine(name.session)
+  const until = clock.awake() + BACK_WITHIN_MS
+  let refusal = resumed(from, name, mate)
+  while (refusal == CLOSING && clock.awake() < until) {
+    chatActs.control(from, name.profile, sessionVerbs.daemonAction("resume"), name.session, new Map())
+    pace.beat(BACK_LOOK_MS, "a session that comes back has no door until its runner is up")
+    refusal = resumed(from, name, mate)
+  }
+  if (refusal == null) {
+    hold.taken(line)
+    shown(chat, name.session, facts => !rests(facts, mate))
+  } else {
+    hold.dropped(line)
+  }
+  chatActs.receipt(from, op, refusal == null ? done() : notDone(refusal))
+  directory.chatChanged()
+}
+
+function setScheduleAct(from: machine.Conn, op: string, chat: string, schedule: string, to: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = chatActs.reached(chat)
+  const act = SCHEDULE_ACTS.get(to)
+  if (name == null || act == null) {
+    chatActs.receipt(from, op, chatActs.refused("no_such_chat"))
+    return
+  }
+  const edit: json.Value = { kind: "map", map: { op: jsonvalue.text(act), scheduleId: jsonvalue.text(schedule) } }
+  const refusal = refusalIn(chatActs.control(from, name.profile, sessionVerbs.daemonAction("setSchedule"), name.session, { scheduleEdit: edit, clientOpId: jsonvalue.text(chatActs.once(from, op)) }))
+  chatActs.receipt(from, op, refusal == null ? done() : notDone(refusal))
+  directory.chatChanged()
+}

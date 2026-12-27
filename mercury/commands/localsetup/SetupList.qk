@@ -148,18 +148,21 @@ door function dueSearch(epoch: int, now: int): string | null {
 function loading(epoch: int, query: string) uses files, shell, network, clock, random, screen, secrets {
   currentRead(epoch, setupIo.currentSessionModel(), setupList.bankMoveWords(hostBank.bankFolder()))
   const running = spawn readRunning(epoch)
-  const addresses = spawn readAddresses(epoch)
   const machine = setupList.readSetupMachine()
   machineRead(epoch, machine)
   chat.repaint(clock.now())
+  const search = spawn searching(epoch, machine)
   const bank = spawn readBank(epoch, machine)
   const hub = spawn readHub(epoch, machine, query)
-  const ollama = spawn readOllama(epoch, machine)
   await running
-  await addresses
+  readAddresses(epoch)
+  readOllama(epoch, machine)
   await bank
   await hub
-  await ollama
+  await search
+}
+
+function searching(epoch: int, machine: setupList.SetupMachine) uses files, shell, network, clock, random, screen, secrets {
   while (live(epoch) && chat.popupOpen("localsetup")) {
     const asked = dueSearch(epoch, clock.now())
     if (asked != null) {
@@ -187,7 +190,7 @@ function readBank(epoch: int, machine: setupList.SetupMachine) uses files, shell
   chat.repaint(clock.now())
 }
 
-function readHub(epoch: int, machine: setupList.SetupMachine, query: string) uses files, shell, network, clock, screen, secrets {
+function readHub(epoch: int, machine: setupList.SetupMachine, query: string) uses files, shell, network, clock, screen, secrets, random {
   putHub(epoch, "", query != "" ? setupList.searchSetupHub(query, machine) : setupList.readSetupHub(machine))
   chat.repaint(clock.now())
 }
@@ -199,7 +202,7 @@ function readOllama(epoch: int, machine: setupList.SetupMachine) uses files, she
 
 function filtered(mut l: ListState, text: string, immediate: bool, now: int) {
   const asked = text.trim()
-  if (l.machine == null || (asked == l.search && (!immediate || l.searchDue == 0))) {
+  if (asked == l.search && !immediate) {
     return
   }
   l.search = asked
@@ -229,40 +232,27 @@ function propsOf(state: ListState, geometry: settingsPopup.SettingsPopupGeometry
   return { models: rows.map(row => setupChoiceOf(row)), current: "", ctxPct: null, efforts: [], effort: "", selects: true, notice: null, pendingNext: null, headings, topGroup: null, expand: null, initialFilter: state.opened.search, engine: null, recentAt: null, hint: null, frame, gpt: new Map(), no1m: false }
 }
 
-function slotOf(geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPicker.Slot {
-  return { rows: max(1, geometry.rowBudget), columns: max(1, geometry.inner), width: max(1, geometry.inner) }
-}
-
 function told(mut l: ListState, props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot) uses files, shell {
   const frame = props.frame
   if (frame == null) {
     return
   }
-  try {
-    const v = MercuryModelPicker.derive(props, state, slot)
-    const said = modelPickerFrame.useFramePublish(frame, MercuryModelPicker.lineAt(v.lines, v.i), v.headings, state.filterFocus, v.filtering, state.filter)
-    l.legend = said.legend
-    l.line = said.line
-  } catch {
-  }
+  const v = MercuryModelPicker.derive(props, state, slot)
+  const said = modelPickerFrame.useFramePublish(frame, MercuryModelPicker.lineAt(v.lines, v.i), v.headings, state.filterFocus, v.filtering)
+  l.legend = said.legend
+  l.line = said.line
 }
 
 door function held(geometry: settingsPopup.SettingsPopupGeometry): bool uses files, shell {
   const props = propsOf(list, geometry)
-  const slot = slotOf(geometry)
+  const slot = MercuryModelPicker.slotIn(geometry)
   const picker = list.picker
   const before = list.props
-  try {
-    list.picker = picker != null && before != null && list.pickerTurn == list.opened.turn ? MercuryModelPicker.refreshed(picker, before, props, slot) : MercuryModelPicker.open(props, slot)
-  } catch {
-    return false
-  }
+  list.picker = picker != null && before != null && list.pickerTurn == list.opened.turn ? MercuryModelPicker.refreshed(picker, before, props, slot) : MercuryModelPicker.open(props, slot)
   list.props = props
   list.pickerTurn = list.opened.turn
   const shown = list.picker
-  if (shown != null) {
-    told(list, props, shown, slot)
-  }
+  told(list, props, shown, slot)
   return true
 }
 
@@ -272,11 +262,7 @@ door function drawn(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercu
   if (props == null || state == null) {
     return []
   }
-  try {
-    return MercuryModelPicker.draw(props, state, slotOf(geometry), tokens).rows
-  } catch {
-    return []
-  }
+  return MercuryModelPicker.draw(props, state, MercuryModelPicker.slotIn(geometry), tokens).rows
 }
 
 function selected(mut l: ListState, value: string, now: int) {
@@ -292,6 +278,7 @@ function selected(mut l: ListState, value: string, now: int) {
     if (act.kind == "search") {
       const picker = l.picker
       if (picker != null) {
+        filtered(l, picker.filter, true, now)
         l.picker = { ...picker, filterFocus: true }
       }
       return
@@ -312,24 +299,21 @@ door function pressed(geometry: settingsPopup.SettingsPopupGeometry, key: keys.K
   if (props == null || state == null) {
     return
   }
-  const slot = slotOf(geometry)
-  try {
-    const out = MercuryModelPicker.press(props, state, key, outside, slot, tokens)
-    const was = state.filter
-    list.picker = out.state
-    if (out.state.filter != was) {
-      filtered(list, out.state.filter, false, now)
-    }
-    for (const event of out.events) {
-      if (event.kind == "select") {
-        selected(list, event.id, now)
-      } else if (event.kind == "close") {
-        list.closing = true
-      }
-    }
-    told(list, props, out.state, slot)
-  } catch {
+  const slot = MercuryModelPicker.slotIn(geometry)
+  const out = MercuryModelPicker.press(props, state, key, outside, slot, tokens)
+  const was = state.filter
+  list.picker = out.state
+  if (out.state.filter != was) {
+    filtered(list, out.state.filter, false, now)
   }
+  for (const event of out.events) {
+    if (event.kind == "select") {
+      selected(list, event.id, now)
+    } else if (event.kind == "close") {
+      list.closing = true
+    }
+  }
+  told(list, props, out.state, slot)
 }
 
 door function taken(): Taken {

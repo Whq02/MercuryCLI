@@ -1,3 +1,5 @@
+const IMAGE_ENDINGS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif", ".avif", ".tif", ".tiff"]
+
 function windowsPathStart(text: string): bool {
   const code = text.length >= 3 ? text.charCodeAt(0) | 32 : 0
   return text.startsWith("\\\\") || (code >= 97 && code <= 122 && text[1] == ":" && (text[2] == "\\" || text[2] == "/"))
@@ -44,10 +46,10 @@ function isImageFilePath(text: string, windows: bool): bool {
 function asImageFilePath(text: string, windows: bool): string | null {
   const path = cleanPath(text, windows)
   const lower = path.toLowerCase()
-  for (const ending of [".png", ".jpg", ".jpeg", ".gif", ".webp"]) {
-    if (lower.endsWith(ending)) {
-      return path
-    }
-  }
-  return null
+  return IMAGE_ENDINGS.some(ending => lower.endsWith(ending)) ? path : null
+}
+
+function namesImage(text: string): bool {
+  const lower = text.toLowerCase()
+  return IMAGE_ENDINGS.some(ending => lower.includes(ending))
 }

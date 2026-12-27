@@ -1,0 +1,17 @@
+type Turn = { x: int, y: int }
+
+const GAP_MS = 6
+const MOST_TURNS = 100
+
+function turnsOf(deltaX: int, deltaY: int): Turn[] {
+  const most = max(Math.abs(deltaX), Math.abs(deltaY))
+  const turns = min(MOST_TURNS, most)
+  let made: Turn[] = []
+  let gone: Turn = { x: 0, y: 0 }
+  for (let turn = 1; turn <= turns; turn += 1) {
+    const now: Turn = { x: Math.trunc((0.0 + deltaX * turn) / turns), y: Math.trunc((0.0 + deltaY * turn) / turns) }
+    made.push({ x: now.x - gone.x, y: now.y - gone.y })
+    gone = now
+  }
+  return made
+}

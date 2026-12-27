@@ -51,7 +51,7 @@ function finishLine(mut s: Scan) {
   s.spanning = false
 }
 
-function jsonQuerySourceLines(path: string, origins: string[], shown: int, array: bool, query: string): (int | null)[] uses files {
+function jsonQuerySourceLines(file: judgedFile.File, origins: string[], shown: int, array: bool, query: string): (int | null)[] uses files {
   if (shown == 0) {
     return []
   }
@@ -94,7 +94,7 @@ function jsonQuerySourceLines(path: string, origins: string[], shown: int, array
   while (s.line <= last) {
     let block = ""
     try {
-      block = files.part(path, position, BLOCK)
+      block = judgedFile.part(file, position, BLOCK)
     } catch (e: files.NotFound | files.Denied) {
       block = ""
     }

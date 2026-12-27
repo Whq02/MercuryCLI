@@ -323,10 +323,6 @@ function placeholdersIn(text: string): string {
   return found.join(" ")
 }
 
-function bracesIn(text: string, brace: string): int {
-  return text.split(brace).length - 1
-}
-
 function addFault(mut faults: CopyeditFault[], fault: CopyeditFault) {
   if (!faults.includes(fault)) {
     faults.push(fault)
@@ -390,31 +386,23 @@ function copyeditFaults(draft: string, answer: string, more: FaultsAsked): Copye
   if (placeholders != null && placeholdersIn(placeholders.sent) != placeholdersIn(placeholders.answer)) {
     addFault(faults, "placeholder")
   }
-  if (bracesIn(answer, "{") > bracesIn(draft, "{") || bracesIn(answer, "}") > bracesIn(draft, "}")) {
+  if (strings.occurrences(answer, "{") > strings.occurrences(draft, "{") || strings.occurrences(answer, "}") > strings.occurrences(draft, "}")) {
     addFault(faults, "brace")
   }
   return faults
 }
 
-function tally(items: string[]): Map<string, int> {
-  let counts: Map<string, int> = new Map()
-  for (const item of items) {
-    counts.set(item, (counts.get(item) ?? 0) + 1)
-  }
-  return counts
-}
-
 function copyeditChecks(draft: string, result: string): string[] {
   let checks: string[] = []
   const plain = regex.replace(BLANKS, result.replaceAll("\u{2019}", "'"), " ")
-  const kept = tally(numbersOf(result))
+  const kept = strings.tally(numbersOf(result))
   for (const link of linksOf(draft)) {
     const line = `the link ${link}`
     if (!result.includes(link) && !checks.includes(line)) {
       checks.push(line)
     }
   }
-  for (const [number, times] of tally(numbersOf(draft))) {
+  for (const [number, times] of strings.tally(numbersOf(draft))) {
     const line = `the number ${number}`
     if ((kept.get(number) ?? 0) < times && !checks.includes(line)) {
       checks.push(line)

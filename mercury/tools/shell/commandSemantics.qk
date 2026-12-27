@@ -1,3 +1,5 @@
+const READER_LEFT_FIRST = 141
+
 type Interpretation = { isError: bool, message: string, note?: resultText.Pair }
 
 function explained(word: string, exitCode: int): Interpretation {
@@ -18,20 +20,6 @@ function semantic(word: string, exitCode: int): Interpretation {
   return { isError: true, message: prompts.failedWithExitCode(exitCode) }
 }
 
-function assignmentWord(word: string): bool {
-  const equals = word.indexOf("=")
-  if (equals <= 0) {
-    return false
-  }
-  for (let i = 0; i < equals; i += 1) {
-    const c = word.charCodeAt(i)
-    if (!(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (i > 0 && c >= 48 && c <= 57))) {
-      return false
-    }
-  }
-  return true
-}
-
 function wordsOf(stage: string): string[] {
   let words: string[] = []
   for (const word of stage.split("\n").join(" ").split("\t").join(" ").split("\r").join(" ").split(" ")) {
@@ -45,12 +33,12 @@ function wordsOf(stage: string): string[] {
 function commandWord(stage: string): string {
   const words = wordsOf(stage)
   let i = 0
-  while (i < words.length && assignmentWord(words[i])) {
+  while (i < words.length && spawnArgs.assignment(words[i])) {
     i += 1
   }
   if (i < words.length && words[i] == "env") {
     i += 1
-    while (i < words.length && (assignmentWord(words[i]) || words[i].startsWith("-"))) {
+    while (i < words.length && (spawnArgs.assignment(words[i]) || words[i].startsWith("-"))) {
       i += 1
     }
   }
@@ -60,18 +48,12 @@ function commandWord(stage: string): string {
   return i < words.length ? words[i] : ""
 }
 
-function lastStage(command: string, windows: bool): string {
-  if (windows) {
-    return command
-  }
+function lastStage(command: string): string {
   const stages = shellread.commands(command)
   return stages.length == 0 ? command : stages[stages.length - 1]
 }
 
-function firstStage(command: string, windows: bool): string {
-  if (windows) {
-    return command
-  }
+function firstStage(command: string): string {
   const reading = shellread.read(command)
   if (reading.fault != "" || reading.commands.length == 0 || reading.commands[0].words.length == 0) {
     return command
@@ -95,7 +77,7 @@ function shortFlags(arg: string): bool {
 function whichOperandCount(stage: string): int {
   const argv = wordsOf(stage)
   let i = 0
-  while (i < argv.length && assignmentWord(argv[i])) {
+  while (i < argv.length && spawnArgs.assignment(argv[i])) {
     i += 1
   }
   if (i < argv.length && argv[i] == "env") {
@@ -103,7 +85,7 @@ function whichOperandCount(stage: string): int {
     while (i < argv.length) {
       if (argv[i] == "-u") {
         i += 2
-      } else if (assignmentWord(argv[i]) || argv[i].startsWith("-")) {
+      } else if (spawnArgs.assignment(argv[i]) || argv[i].startsWith("-")) {
         i += 1
       } else {
         break
@@ -130,11 +112,46 @@ function whichOperandCount(stage: string): int {
   return operands
 }
 
-function interpretCommandResult(command: string, exitCode: int, windows: bool): Interpretation {
+function rootOf(command: string): bashParser.TsNode | null {
+  return parser.preparedCommandRoot(command) ?? sequence.parseValidCommandRoot(command)
+}
+
+function closingToMark(command: string): commandSpans.ClosingStatement | null {
+  const root = rootOf(command)
+  const closing = commandSpans.closingStatement(command, root)
+  if (closing == null || command.slice(0, closing.at).trim() == "" || prompts.exitOneMessage(commandWord(closing.stages[closing.stages.length - 1])) == "") {
+    return null
+  }
+  return commandSpans.watchesItsShell(command, closing, root) ? null : closing
+}
+
+function failedBeforeThePipe(command: string, pipelineStatus: int[], seat: string): resultText.Pair[] uses files, shell, clock, random, screen {
+  if (pipelineStatus.slice(0, -1).every(code => code == 0 || code == READER_LEFT_FIRST)) {
+    return []
+  }
+  const stages = commandSpans.closingStatement(command, rootOf(command))?.stages ?? []
+  const failed = stages.length == pipelineStatus.length && stages.slice(0, -1).some((stage, i) => pipelineStatus[i] != 0 && pipelineStatus[i] != READER_LEFT_FIRST && readOnlyValidation.describeBashNotReadOnly(stage, seat) != null)
+  return failed ? [resultText.format(shellResultWords.PIPE_CODES, [["codes", pipelineStatus.join(", ")]])] : []
+}
+
+function endedElsewhere(command: string, after: shellExec.After, marked: bool): bool {
+  const stages = commandSpans.closingStatement(command, rootOf(command))?.stages ?? []
+  if (marked && !after.closingReached || stages.length > 0 && stages[0].startsWith("!")) {
+    return true
+  }
+  const statuses = after.pipelineStatus
+  return statuses.length == 0 ? stages.length > 1 : statuses[statuses.length - 1] != after.code
+}
+
+function interpretCommandResult(command: string, after: shellExec.After, marked: bool): Interpretation {
+  const exitCode = after.code
   if (exitCode == 0) {
     return { isError: false, message: "" }
   }
-  const stage = lastStage(command, windows)
+  if (endedElsewhere(command, after, marked)) {
+    return { isError: true, message: prompts.failedWithExitCode(exitCode) }
+  }
+  const stage = lastStage(command)
   const base = commandWord(stage)
   if (base == "which" && exitCode > 1 && exitCode < 126 && exitCode <= whichOperandCount(stage)) {
     return explained("which", exitCode)

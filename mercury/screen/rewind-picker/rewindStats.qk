@@ -1,8 +1,9 @@
-type CodeStats = { filesChanged: string[], insertions: int, deletions: int }
+type CodeStats = { filesChanged: string[], insertions: int, deletions: int, filesKept?: string[] }
 
 type Between = { files: string[], insertions: int, deletions: int, shellCommands: int }
 
 const SHELL_TOOL_NAMES = ["Bash", "PowerShell"]
+const AGY_COMMAND = `${agyModel.AGY_MODEL}_execute`
 
 function indexOfId(history: dialog.Turn[], id: string): int {
   for (let i = 0; i < history.length; i += 1) {
@@ -16,11 +17,11 @@ function indexOfId(history: dialog.Turn[], id: string): int {
 function findMutatingShellToolUseIds(history: dialog.Turn[]): string[] uses files, clock, shell, screen, random {
   let mutating: string[] = []
   for (const turn of history) {
-    if (turn.role != "assistant") {
-      continue
-    }
     for (const part of turn.parts) {
-      if (part.kind != "call" || !SHELL_TOOL_NAMES.includes(part.name)) {
+      if (turn.role == "user" && part.kind == "result" && (jsonvalue.intOf(wirecore.at(wirecore.at(part.toolUseResult ?? null, "agyStep"), "left")) ?? 0) > 0) {
+        mutating.push(part.id)
+      }
+      if (turn.role != "assistant" || part.kind != "call" || !(SHELL_TOOL_NAMES.includes(part.name) || part.name == AGY_COMMAND)) {
         continue
       }
       const input = json.parse(part.text) catch {
@@ -28,9 +29,10 @@ function findMutatingShellToolUseIds(history: dialog.Turn[]): string[] uses file
       }
       const command = wirecore.at(input, "command")
       if (command == null || command.kind != "string") {
+        if (part.name == AGY_COMMAND) mutating.push(part.id)
         continue
       }
-      if (part.name == "Bash" && tool.readsOnly(BashTool.TOOL, input, "")) {
+      if (part.name != "PowerShell" && tool.readsOnly(BashTool.TOOL, input, "")) {
         continue
       }
       mutating.push(part.id)
@@ -65,13 +67,6 @@ function mutatingShellCountAfter(history: dialog.Turn[], fromId: string, mutatin
   return countMutatingShellInRange(history, start + 1, history.length, mutating)
 }
 
-function createdLineCount(content: string): int {
-  if (content == "") {
-    return 0
-  }
-  return content.split("\n").length - (content.endsWith("\n") ? 1 : 0)
-}
-
 function resultsOf(turn: dialog.Turn): json.Value[] {
   let out: json.Value[] = []
   for (const part of turn.parts) {
@@ -100,17 +95,18 @@ function statsBetween(history: dialog.Turn[], fromId: string, toId: string | nul
       if (result == null || result.kind != "map") {
         continue
       }
-      const view = wirecore.at(result, "changeView")
+      const stepped = wirecore.at(result, "agyStep")
+      const view = stepped ?? wirecore.at(result, "changeView")
       const changed = wirecore.at(view, "files")
       if (view != null && changed != null && changed.kind == "list") {
-        if (wirecore.text(view, "state") == "applied" && wirecore.text(result, "outcome") == "succeeded") {
+        if (stepped != null || wirecore.text(view, "state") == "applied" && wirecore.text(result, "outcome") == "succeeded") {
           for (const row of changed.list) {
             const file = wirecore.text(row, "file")
             if (!files.includes(file)) {
               files.push(file)
             }
-            insertions += transcriptMessages.number(wirecore.at(row, "added"))
-            deletions += transcriptMessages.number(wirecore.at(row, "removed"))
+            insertions += jsonvalue.intOf(wirecore.at(row, "added")) ?? 0
+            deletions += jsonvalue.intOf(wirecore.at(row, "removed")) ?? 0
           }
         }
         continue
@@ -125,7 +121,7 @@ function statsBetween(history: dialog.Turn[], fromId: string, toId: string | nul
         if (!files.includes(filePath)) {
           files.push(filePath)
         }
-        insertions += createdLineCount(content)
+        insertions += cutOutput.lineCountOf(content)
         continue
       }
       const patch = wirecore.at(result, "structuredPatch")
@@ -182,15 +178,42 @@ function base(path: string): string {
   return paths.basename(path.includes("\\") ? "windows" : "posix", path)
 }
 
-function describeFiles(files: string[]): string {
+const UNKNOWN = "also changed while a command ran, by the command or by you"
+
+function staysLine(names: string, count: int): string {
+  return `${names} ${UNKNOWN}: ${count == 1 ? "it stays as it is" : "they stay as they are"}`
+}
+
+function restLine(names: string, count: int): string {
+  return `${names} ${UNKNOWN}: ${count == 1 ? "that change stays" : "those changes stay"}`
+}
+
+function yoursLine(names: string, count: int): string {
+  return `${names} changed outside this session since its last edit: ${count == 1 ? "it stays as it is" : "they stay as they are"}`
+}
+
+function describeFiles(files: string[], given: int | null = null): string {
+  const count = given ?? files.length
   if (files.length == 0) {
     return ""
   }
-  if (files.length == 1) {
+  if (count == 1) {
     return base(files[0])
   }
-  if (files.length == 2) {
+  if (count == 2 && files.length > 1) {
     return `${base(files[0])} and ${base(files[1])}`
   }
-  return `${base(files[0])} and ${files.length - 1} others`
+  return `${base(files[0])} and ${count - 1} others`
+}
+
+function commandsAt(checkpoints: connectorTypes.CheckpointFactsV1, id: string): fileHistory.CommandFacts | null {
+  return (checkpoints.commands ?? []).find(each => each.id == id)
+}
+
+function commandsPutBackAfter(checkpoints: connectorTypes.CheckpointFactsV1, id: string): int {
+  let count = 0
+  for (const each of checkpoints.restorable.slice(max(0, checkpoints.restorable.indexOf(id)))) {
+    count += commandsAt(checkpoints, each)?.covered ?? 0
+  }
+  return count
 }

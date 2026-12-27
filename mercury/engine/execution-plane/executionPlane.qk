@@ -3,9 +3,9 @@ const OWNER_CAP = 64
 
 type OwnerExecutions = { records: Map<string, execution.ExecutionRecord>, generations: Map<string, int>, eventSeq: int }
 
-type OrderedExecutionEvent = { owner: string, seq: int, event: execution.ExecutionEvent }
+type OrderedExecutionEvent = { owner: string, event: execution.ExecutionEvent }
 
-type RegisterExecutionInput = { owner: string, id: string, kind: execution.ExecutionKind, label: string, lifecycle: execution.ExecutionLifecycle, cwd?: string, startedBy?: string, metadata?: json.Value, externalIdentity?: execution.ExecutionExternalIdentity, outputRef?: string, initialState?: execution.ExecutionState }
+type RegisterExecutionInput = { owner: string, id: string, kind: execution.ExecutionKind, label: string, lifecycle: execution.ExecutionLifecycle, cwd?: string, metadata?: json.Value, externalIdentity?: execution.ExecutionExternalIdentity, outputRef?: string, initialState?: execution.ExecutionState }
 
 type TransitionOptions = { generation?: int, outcome?: execution.ExecutionOutcome, externalIdentity?: execution.ExecutionExternalIdentity, outputRef?: string, evidenceRefs?: string[] }
 
@@ -17,10 +17,6 @@ failure ExecutionGenerationError { message: string }
 
 let owners: Map<string, OwnerExecutions> = new Map()
 let stopRequests: Map<string, bool> = new Map()
-
-door function ownerKeys(): string[] {
-  return owners.keys()
-}
 
 door function peek(owner: string): OwnerExecutions | null {
   return owners.get(owner)
@@ -56,8 +52,8 @@ door function clearStop(kind: execution.ExecutionKind, id: string) {
 }
 
 function emit(owner: string, event: execution.ExecutionEvent) uses clock, random {
-  const seq = bumpSeq(owner)
-  evidencePlane.noteExecutionEvent({ owner, seq, event })
+  bumpSeq(owner)
+  evidencePlane.noteExecutionEvent({ owner, event })
 }
 
 function pruneSettled(mut owned: OwnerExecutions) {
@@ -84,14 +80,10 @@ function registerExecution(input: RegisterExecutionInput): execution.ExecutionRe
   owned.generations.set(input.id, generation)
   const now = clock.now()
   const state = input.initialState ?? "queued"
-  let spec: execution.ExecutionSpec = { version: execution.EXECUTION_CONTRACT_VERSION, id: input.id, owner: input.owner, kind: input.kind, label: input.label, lifecycle: input.lifecycle }
+  let spec: execution.ExecutionSpec = { id: input.id, owner: input.owner, kind: input.kind, label: input.label, lifecycle: input.lifecycle }
   const cwd = input.cwd
   if (cwd != null) {
     spec = { ...spec, cwd }
-  }
-  const startedBy = input.startedBy
-  if (startedBy != null) {
-    spec = { ...spec, startedBy }
   }
   const metadata = input.metadata
   if (metadata != null) {
@@ -112,7 +104,7 @@ function registerExecution(input: RegisterExecutionInput): execution.ExecutionRe
   owned.records.set(input.id, record)
   pruneSettled(owned)
   put(input.owner, owned)
-  emit(input.owner, { type: "registered", record, from: null, to: null })
+  emit(input.owner, { type: "registered", record, to: null })
   return record
 }
 
@@ -166,7 +158,7 @@ function transitionExecution(owner: string, id: string, to: execution.ExecutionS
     pruneSettled(owned)
   }
   put(owner, owned)
-  emit(owner, { type: "transition", record: next, from, to })
+  emit(owner, { type: "transition", record: next, to })
   return next
 }
 

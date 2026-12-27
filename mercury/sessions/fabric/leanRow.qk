@@ -1,0 +1,724 @@
+const WHOLE_LINE = 2048
+const KEPT_TEXT = 256
+const HEAD_TEXT = 32
+const BOUND_MARK = "\"bound_prefix\""
+const SKILLS_MARK = "\"invoked_skills\""
+const SKILL_USES = ["\"content\":\"<command-message>", "\"toolUseResult\":{\"success\":true,\"commandName\":"]
+const SKILL_USE_BYTES = 2048
+const ASK_MARK = "\"metaKind\":\"ask\""
+const TREE_MARK = "worktrees"
+const QUEUE_MARK = "queue-operation"
+const STAMP_BYTES = 1024
+const SETTLED = ["session-brief", "session-brief-add", "code-mode", "advisor-switch", "mode", "grants", "tabs"]
+const SETTLED_MARKS = marksOf(SETTLED)
+const HEADED_FROM = 1024
+const WINDOW_BYTES = 131072
+const WINDOW_ROWS = 1024
+const CALLS_BEFORE = 32
+
+const HAS_UUID = 1
+const HAS_PARENT = 1 << 1
+const HAS_SIDECHAIN = 1 << 2
+const SIDECHAIN = 1 << 3
+const HAS_META = 1 << 4
+const META = 1 << 5
+const HAS_VIRTUAL = 1 << 6
+const VIRTUAL = 1 << 7
+const HAS_SUMMARY = 1 << 8
+const SUMMARY = 1 << 9
+const HAS_FAILED = 1 << 10
+const FAILED = 1 << 11
+const STAMPED = 1 << 12
+const SNIPS = 1 << 13
+const HAS_SHAPED = 1 << 14
+const HAS_MESSAGE = 1 << 15
+const HAS_ROLE = 1 << 16
+const HAS_ID = 1 << 17
+const HAS_MODEL = 1 << 18
+const HAS_STOP = 1 << 19
+const HAS_CONTENT = 1 << 20
+const ANSWERS = 1 << 21
+const CARRIES = 1 << 22
+const FENCE = 1 << 23
+const SMALL_FENCE = 1 << 24
+const ZEROED = 1 << 25
+const ATTACHED = 1 << 26
+const SHOWN = 1 << 27
+
+const BARE = 1
+const HAS_TYPE = 1 << 1
+const HAS_CALL_ID = 1 << 2
+const HAS_NAME = 1 << 3
+const HAS_CALL = 1 << 4
+const HAS_ERROR = 1 << 5
+const STATED = 1 << 6
+const ERROR = 1 << 7
+
+failure Moved { path: string }
+
+type Block = { type: string | null, id: string | null, name: string | null, call: string | null, text: string | null, content: string | null, bits: int }
+
+type Rare = { content: json.Value, attachment: json.Value, snip: json.Value }
+
+type Row = { type: string, uuid: string, parent: string, bits: int, stamp: int, id: string | null, model: string | null, stop: string | null, blocks: Block[] | null, rare: Rare | null, entry: Map<string, json.Value> | null, path: string, at: int, end: int }
+
+type Piece = { at: int, laid: transcriptMessages.Laid, rule: instructionContracts.InstructionSourceEntry | null, usage: json.Value }
+
+type Window = { path: string, held: string | null, start: int, end: int, before: Row[], rows: Row[], pieces: (Piece | null)[] }
+
+type Settling = { settling: bool, drawn: bool }
+
+type Decoded = { rows: transcriptMessages.Laid[], rules: instructionContracts.InstructionSourceEntry[], fault: "" | "moved" | "unread" }
+
+function headed(value: json.Value): json.Value {
+  if (value != null && value.kind == "string") {
+    return value.string.length > HEADED_FROM ? utf8.slice(value.string, 0, KEPT_TEXT) : value
+  }
+  if (value != null && value.kind == "list") {
+    return jsonvalue.list(value.list.map(item => headed(item)))
+  }
+  if (value == null || value.kind != "map") {
+    return value
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, member] of value.map) {
+    out.set(key, headed(member))
+  }
+  return jsonvalue.map(out)
+}
+
+function has(fields: Map<string, json.Value>, key: string, bit: int): int {
+  return fields.get(key) != null || fields.has(key) ? bit : 0
+}
+
+function flag(value: json.Value, known: int, yes: int): int {
+  return value == null ? 0 : jsonvalue.isTrue(value) ? known | yes : known
+}
+
+function block(value: json.Value): Block {
+  const fields = jsonvalue.fieldsOf(value)
+  if (fields == null) {
+    return { type: null, id: null, name: null, call: null, text: null, content: null, bits: BARE }
+  }
+  const failed = fields.get("is_error")
+  const text = fields.get("text")
+  const content = fields.get("content")
+  return {
+    type: jsonvalue.textOf(fields.get("type")),
+    id: jsonvalue.textOf(fields.get("id")),
+    name: jsonvalue.textOf(fields.get("name")),
+    call: jsonvalue.textOf(fields.get("tool_use_id")),
+    text: text == null || text.kind != "string" ? null : text.string.length <= KEPT_TEXT ? text.string : text.string.trim() == "" ? "" : utf8.slice(text.string.trimStart(), 0, HEAD_TEXT),
+    content: content == null || content.kind != "string" ? null : content.string.length <= KEPT_TEXT ? content.string : utf8.slice(content.string, 0, HEAD_TEXT),
+    bits: has(fields, "type", HAS_TYPE) | has(fields, "id", HAS_CALL_ID) | has(fields, "name", HAS_NAME) | has(fields, "tool_use_id", HAS_CALL) | has(fields, "is_error", HAS_ERROR) | (failed != null && failed.kind == "bool" ? STATED : 0) | (jsonvalue.isTrue(failed) ? ERROR : 0)
+  }
+}
+
+function blockMap(block: Block): json.Value {
+  if ((block.bits & BARE) != 0) {
+    return null
+  }
+  let out: Map<string, json.Value> = new Map()
+  if ((block.bits & HAS_TYPE) != 0) out.set("type", block.type)
+  if ((block.bits & HAS_CALL_ID) != 0) out.set("id", block.id)
+  if ((block.bits & HAS_NAME) != 0) out.set("name", block.name)
+  if ((block.bits & HAS_CALL) != 0) out.set("tool_use_id", block.call)
+  if ((block.bits & HAS_ERROR) != 0) out.set("is_error", (block.bits & STATED) != 0 ? (block.bits & ERROR) != 0 : null)
+  const text = block.text
+  if (text != null) out.set("text", text)
+  const content = block.content
+  if (content != null) out.set("content", content)
+  return jsonvalue.map(out)
+}
+
+function erred(block: Block): bool {
+  return (block.bits & ERROR) != 0
+}
+
+function unpictured(block: json.Value): json.Value {
+  const fields = jsonvalue.fieldsOf(block)
+  const type = fields == null ? "" : entryCodec.str(fields.get("type"))
+  if (fields == null || (type != "image" && type != "document")) {
+    return block
+  }
+  let out = fields
+  out.delete("source")
+  return jsonvalue.map(out)
+}
+
+function on(row: Row, bit: int): bool {
+  return (row.bits & bit) != 0
+}
+
+function kept(entry: Map<string, json.Value>): Row {
+  const type = entryCodec.str(entry.get("type"))
+  const stamp = transcriptMessages.stamp(entry)
+  let bits = has(entry, "uuid", HAS_UUID) | has(entry, "parentUuid", HAS_PARENT) | flag(entry.get("isSidechain"), HAS_SIDECHAIN, SIDECHAIN) | flag(entry.get("isMeta"), HAS_META, META) | flag(entry.get("isVirtual"), HAS_VIRTUAL, VIRTUAL) | flag(entry.get("isCompactSummary"), HAS_SUMMARY, SUMMARY) | flag(entry.get("isApiErrorMessage"), HAS_FAILED, FAILED) | (stamp == null ? 0 : STAMPED) | (entry.get("snipMetadata") == null ? 0 : SNIPS) | (entry.has("toolUseResult") ? HAS_SHAPED : 0)
+  if (type == "system") {
+    const subtype = entryCodec.str(entry.get("subtype"))
+    bits |= subtype == "compact_boundary" ? FENCE : subtype == "microcompact_boundary" ? SMALL_FENCE : 0
+  }
+  const message = jsonvalue.fieldsOf(entry.get("message"))
+  let id: string | null = null
+  let model: string | null = null
+  let stop: string | null = null
+  if (message != null) {
+    id = jsonvalue.textOf(message.get("id"))
+    model = jsonvalue.textOf(message.get("model"))
+    stop = jsonvalue.textOf(message.get("stop_reason"))
+    const content = message.get("content")
+    bits |= HAS_MESSAGE | (entryCodec.str(message.get("role")) == (type == "assistant" ? "assistant" : "user") ? HAS_ROLE : 0) | has(message, "id", HAS_ID) | has(message, "model", HAS_MODEL) | has(message, "stop_reason", HAS_STOP) | has(message, "content", HAS_CONTENT)
+    if (content != null && content.kind == "list") {
+      for (let i = 0; i < content.list.length; i += 1) {
+        if (wirecore.text(content.list[i], "type") == "tool_result") {
+          bits |= i == 0 ? ANSWERS | CARRIES : CARRIES
+        }
+      }
+    }
+  }
+  if (type != "user") {
+    bits &= ~ANSWERS
+  } else if ((bits & HAS_SHAPED) != 0) {
+    bits |= ANSWERS
+  }
+  return { type, uuid: entryCodec.str(entry.get("uuid")), parent: entryCodec.str(entry.get("parentUuid")), bits, stamp: stamp ?? 0, id, model, stop, blocks: null, rare: null, entry, path: "", at: 0, end: 0 }
+}
+
+function rare(row: Row, content: json.Value, attachment: json.Value): Rare | null {
+  const snip = on(row, SNIPS) ? (row.entry ?? new Map()).get("snipMetadata") ?? null : null
+  return content == null && attachment == null && snip == null ? null : { content, attachment, snip }
+}
+
+function lean(entry: Map<string, json.Value>, path: string, at: int, end: int): Row {
+  const row = kept(entry)
+  if (row.type != "user" && row.type != "assistant") {
+    return row
+  }
+  const content = (jsonvalue.fieldsOf(entry.get("message")) ?? new Map()).get("content") ?? null
+  if (row.type == "assistant" || on(row, ANSWERS)) {
+    if (content != null && content.kind == "list") {
+      return { ...row, blocks: content.list.map(block), rare: rare(row, null, null), entry: null, path, at, end }
+    }
+    return { ...row, rare: rare(row, content != null && content.kind == "string" && content.string.length > KEPT_TEXT ? "" : content, null), entry: null, path, at, end }
+  }
+  if (on(row, META)) {
+    return { ...row, rare: rare(row, headed(content), null), entry: null, path, at, end }
+  }
+  if (end - at <= WHOLE_LINE) {
+    return row
+  }
+  if (content == null || content.kind != "list") {
+    return { ...row, path, at, end }
+  }
+  let message = jsonvalue.fieldsOf(entry.get("message")) ?? new Map()
+  message.set("content", jsonvalue.list(content.list.map(each => unpictured(each))))
+  let whole = entry
+  whole.set("message", jsonvalue.map(message))
+  return { ...row, entry: whole, path, at, end }
+}
+
+function attached(row: Row, path: string, at: int, end: int): Row {
+  const entry = row.entry
+  if (row.type != "attachment" || entry == null) {
+    return row
+  }
+  return { ...row, bits: row.bits | ATTACHED | (transcriptMessages.attachmentText(entry) != null ? SHOWN : 0), rare: rare(row, null, (jsonvalue.fieldsOf(entry.get("attachment")) ?? new Map()).get("type") ?? null), entry: null, path, at, end }
+}
+
+function mapOf(row: Row): Map<string, json.Value> {
+  const entry = row.entry
+  if (entry != null) {
+    return entry
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("type", row.type)
+  if (on(row, HAS_UUID)) out.set("uuid", row.uuid == "" ? null : row.uuid)
+  if (on(row, HAS_PARENT)) out.set("parentUuid", row.parent == "" ? null : row.parent)
+  if (on(row, HAS_SIDECHAIN)) out.set("isSidechain", on(row, SIDECHAIN))
+  if (on(row, HAS_META)) out.set("isMeta", on(row, META))
+  if (on(row, HAS_VIRTUAL)) out.set("isVirtual", on(row, VIRTUAL))
+  if (on(row, HAS_SUMMARY)) out.set("isCompactSummary", on(row, SUMMARY))
+  if (on(row, HAS_FAILED)) out.set("isApiErrorMessage", on(row, FAILED))
+  if (on(row, STAMPED)) out.set("timestamp", dates.format(row.stamp))
+  if (on(row, SNIPS)) out.set("snipMetadata", row.rare?.snip ?? null)
+  if (on(row, HAS_SHAPED)) out.set("toolUseResult", null)
+  if (on(row, HAS_MESSAGE)) {
+    let message: Map<string, json.Value> = new Map()
+    if (on(row, HAS_ROLE)) message.set("role", row.type == "assistant" ? "assistant" : "user")
+    if (on(row, HAS_ID)) message.set("id", row.id)
+    if (on(row, HAS_MODEL)) message.set("model", row.model)
+    if (on(row, HAS_STOP)) message.set("stop_reason", row.stop)
+    if (on(row, HAS_CONTENT)) {
+      const blocks = row.blocks
+      message.set("content", blocks == null ? row.rare?.content ?? null : jsonvalue.list(blocks.map(blockMap)))
+    }
+    out.set("message", jsonvalue.map(message))
+  }
+  if (on(row, ATTACHED)) {
+    let named: Map<string, json.Value> = new Map()
+    named.set("type", row.rare?.attachment ?? null)
+    out.set("attachment", jsonvalue.map(named))
+  }
+  return out
+}
+
+function lent(row: Row): bool {
+  return row.end > 0
+}
+
+function sidechain(row: Row): bool {
+  return on(row, SIDECHAIN)
+}
+
+function meta(row: Row): bool {
+  return on(row, META)
+}
+
+function virtual(row: Row): bool {
+  return on(row, VIRTUAL)
+}
+
+function summary(row: Row): bool {
+  return on(row, SUMMARY)
+}
+
+function failed(row: Row): bool {
+  return on(row, FAILED)
+}
+
+function answers(row: Row): bool {
+  return on(row, ANSWERS)
+}
+
+function carries(row: Row): bool {
+  return on(row, CARRIES)
+}
+
+function fence(row: Row): bool {
+  return on(row, FENCE)
+}
+
+function quiet(row: Row): bool {
+  return row.type == "attachment" || (row.type == "system" && !on(row, FENCE | SMALL_FENCE))
+}
+
+function stopped(row: Row): bool {
+  return on(row, HAS_STOP)
+}
+
+function shows(row: Row): bool {
+  const entry = row.entry
+  return entry == null ? on(row, SHOWN) : transcriptMessages.attachmentText(entry) != null
+}
+
+function stampOf(row: Row): int | null {
+  return on(row, STAMPED) ? row.stamp : null
+}
+
+function reply(row: Row): string {
+  return row.type == "assistant" ? row.id ?? "" : ""
+}
+
+function segmentOf(row: Row): rowGraph.Segment | null {
+  const entry = row.entry
+  return entry == null || !on(row, FENCE) ? null : rowGraph.segmentOf(entry)
+}
+
+function snipped(row: Row): string[] {
+  if (!on(row, SNIPS)) {
+    return []
+  }
+  const entry = row.entry
+  return rowGraph.removed(entry == null ? row.rare?.snip ?? null : entry.get("snipMetadata") ?? null)
+}
+
+function attachment(row: Row): string {
+  const entry = row.entry
+  return entry == null ? entryCodec.str(row.rare?.attachment ?? null) : wirecore.text(entry.get("attachment") ?? null, "type")
+}
+
+function content(row: Row): json.Value {
+  const entry = row.entry
+  return entry == null ? row.rare?.content ?? null : (jsonvalue.fieldsOf(entry.get("message")) ?? new Map()).get("content") ?? null
+}
+
+function said(row: Row): string {
+  return entryCodec.str(content(row))
+}
+
+function blocks(row: Row): Block[] {
+  const typed = row.blocks
+  if (typed != null) {
+    return typed
+  }
+  const listed = content(row)
+  return listed != null && listed.kind == "list" ? listed.list.map(block) : []
+}
+
+function withParent(row: Row, parent: string): Row {
+  const entry = row.entry
+  return { ...row, parent, bits: row.bits | HAS_PARENT, entry: entry == null ? null : rowGraph.withParent(entry, parent) }
+}
+
+function zeroed(row: Row): Row {
+  const entry = row.entry
+  return { ...row, bits: row.bits | ZEROED, entry: entry == null ? null : rowGraph.zeroUsage(entry) }
+}
+
+function recorded(row: Row): Row {
+  const entry = row.entry
+  return entry == null ? row : { ...row, entry: transcriptMessages.recordedRow(entry) }
+}
+
+function shared(mut texts: Map<string, string>, text: string | null): string | null {
+  if (text == null) {
+    return null
+  }
+  const had = texts.get(text)
+  if (had != null) {
+    return had
+  }
+  texts.set(text, text)
+  return text
+}
+
+function sharing(row: Row, above: Row | null, mut texts: Map<string, string>): Row {
+  if (row.entry != null) {
+    return row
+  }
+  let out = row
+  if (above != null) {
+    out.parent = above.uuid
+    if (above.id != null && above.id == out.id) {
+      out.id = above.id
+    }
+  }
+  out.model = shared(texts, out.model)
+  out.stop = shared(texts, out.stop)
+  let listed = out.blocks
+  if (listed != null && listed.some(each => each.name != null)) {
+    for (let i = 0; i < listed.length; i += 1) {
+      listed[i].name = shared(texts, listed[i].name)
+    }
+    out.blocks = listed
+  }
+  return out
+}
+
+function restored(row: Row, line: string): Map<string, json.Value> fails Moved {
+  const read = transcriptDecode.accepted(line)
+  if (read == null || entryCodec.str(read.get("uuid")) != row.uuid) {
+    fail Moved { path: row.path }
+  }
+  let out = transcriptMessages.recordedRow(read)
+  out.set("parentUuid", row.parent == "" ? null : row.parent)
+  return on(row, ZEROED) ? rowGraph.zeroUsage(out) : out
+}
+
+function usageIn(row: Map<string, json.Value>): json.Value {
+  return (jsonvalue.fieldsOf(row.get("message")) ?? new Map()).get("usage") ?? null
+}
+
+function made(row: Row, pieces: Map<string, Piece>): Piece | null {
+  const piece = pieces.get(row.uuid)
+  return piece != null && piece.at == row.at && (!on(row, ZEROED) || rowGraph.zeroedUsage(piece.usage) == piece.usage) ? piece : null
+}
+
+function windows(chain: Row[], from: int, pieces: Map<string, Piece>): Window[] {
+  let out: Window[] = []
+  let at = from
+  while (at < chain.length) {
+    let path = ""
+    let start = -1
+    let end = -1
+    let to = at
+    let ready: (Piece | null)[] = []
+    while (to < chain.length && to - at < WINDOW_ROWS) {
+      const row = chain[to]
+      const piece = lent(row) ? made(row, pieces) : null
+      if (piece != null && start >= 0 || lent(row) && piece == null && start < 0 && ready.some(each => each != null)) {
+        break
+      }
+      if (lent(row) && piece == null) {
+        if (start < 0) {
+          path = row.path
+          start = row.at
+        } else if (row.path != path || row.at < end || row.end - start > WINDOW_BYTES) {
+          break
+        }
+        end = row.end
+      }
+      ready.push(piece)
+      to += 1
+    }
+    out.push({ path, held: heldRecords.heldOf(path)?.text, start, end, before: chain.slice(max(0, at - CALLS_BEFORE), at), rows: chain.slice(at, to), pieces: ready })
+    at = to
+  }
+  return out
+}
+
+function calledIn(row: Row, mut names: Map<string, string>) {
+  for (const each of blocks(row)) {
+    if (each.type == "tool_use") {
+      names.set(each.id ?? "", each.name ?? "")
+    }
+  }
+}
+
+function decoded(how: Settling, window: Window): Decoded uses files {
+  let out: Decoded = { rows: [], rules: [], fault: "" }
+  const count = window.end - window.start
+  let bytes = window.held?.slice(window.start, window.end) ?? ""
+  if (window.held == null && window.start >= 0) {
+    bytes = files.part(window.path, window.start, count) catch { return { ...out, fault: "unread" } }
+  }
+  if (window.start >= 0 && bytes.length != count) {
+    return { ...out, fault: "moved" }
+  }
+  let names: Map<string, string> = new Map()
+  for (const row of window.before) {
+    calledIn(row, names)
+  }
+  for (let i = 0; i < window.rows.length; i += 1) {
+    const row = window.rows[i]
+    const piece = window.pieces[i]
+    if (how.settling) {
+      calledIn(row, names)
+    }
+    if (piece != null) {
+      if (piece.rule != null) {
+        out.rules.push(piece.rule)
+      }
+      out.rows.push(piece.laid)
+      continue
+    }
+    let whole = mapOf(row)
+    if (lent(row)) {
+      whole = restored(row, bytes.slice(row.at - window.start, row.end - 1 - window.start)) catch { return { ...out, fault: "moved" } }
+    }
+    const rule = attachedText.entryIn(whole)
+    if (rule != null) {
+      out.rules.push(rule)
+    }
+    out.rows.push(how.settling ? settledRow(transcriptMessages.laid(whole), names, how.drawn) : transcriptMessages.laid(whole))
+  }
+  return out
+}
+
+function settledRow(one: transcriptMessages.Laid, names: Map<string, string>, drawn: bool): transcriptMessages.Laid {
+  const turn = one.turn
+  if (turn == null || turn.role != "user") {
+    return one
+  }
+  return { ...one, turn: { ...turn, parts: turn.parts.map(part => part.kind == "result" ? makeRequest.settledPart(part, names.get(part.id) ?? "", drawn) : part) } }
+}
+
+function pieceOf(entry: Map<string, json.Value>, row: Row, at: int, how: Settling, mut names: Map<string, string>): Piece | null {
+  if (how.settling) {
+    calledIn(row, names)
+  }
+  if (sidechain(row) || (!lent(row) && row.type != "attachment")) {
+    return null
+  }
+  const whole = transcriptMessages.recordedRow(entry)
+  const one = transcriptMessages.laid(whole)
+  const turn = one.turn
+  if (how.settling && turn != null && turn.role == "user" && turn.parts.some(part => part.kind == "result" && !names.has(part.id))) {
+    return null
+  }
+  return { at, laid: how.settling ? settledRow(one, names, how.drawn) : one, rule: attachedText.entryIn(whole), usage: usageIn(whole) }
+}
+
+function bytes(rows: Row[]): int {
+  let sum = 0
+  for (const row of rows) {
+    sum += row.end - row.at
+  }
+  return sum
+}
+
+type Asked = { path: string, held: string | null, proven: int, rows: bool, returns: bool, turns: Settling | null }
+
+type Leaned = { at: int, end: int, fault: transcriptDecode.Fault, row: Row | null, piece: Piece | null }
+
+type Queued = { path: string, at: int, end: int, operation: string, id: string, mode: string }
+
+type Marks = { bound: bool, asks: bool, trees: bool, skills: int[], briefs: int[], again: bool, turns: int[], torn: bool, queue: string[], spent: string[] }
+
+type Batch = { rows: Leaned[], marks: Marks, queue: string, spent: string }
+
+type Round = { batches: Batch[], queue: string, spent: string }
+
+type Read = { batch: Batch, ends: recordLines.Ends }
+
+function unmarked(): Marks {
+  return { bound: false, asks: false, trees: false, skills: [], briefs: [], again: false, turns: [], torn: false, queue: [], spent: [] }
+}
+
+function marksOf(kinds: string[]): string[] {
+  return kinds.map(kind => `"metaKind":"${kind}"`)
+}
+
+function settles(named: string): bool {
+  return SETTLED.includes(named)
+}
+
+function queuedOn(raw: string, path: string, at: int, end: int): Queued | null {
+  if (!raw.includes(QUEUE_MARK)) {
+    return null
+  }
+  const fields = queueFields(wirecore.parse(raw))
+  const operation = wirecore.text(fields, "operation")
+  return operation == "" ? null : { path, at, end, operation, id: wirecore.text(fields, "commandUuid"), mode: wirecore.text(fields, "mode") }
+}
+
+function queueFields(row: json.Value): json.Value {
+  const payload = wirecore.at(row, "payload")
+  return wirecore.text(payload, "kind") == "session-meta" && wirecore.text(payload, "metaKind") == QUEUE_MARK ? wirecore.at(payload, "fields") : wirecore.text(row, "type") == QUEUE_MARK ? row : null
+}
+
+function marked(mut marks: Marks, raw: string, at: int, end: int, loose: bool): bool {
+  const told = transcriptDecode.head(raw)
+  marks.trees = marks.trees || told.kind == "output" && raw.slice(max(0, raw.length - STAMP_BYTES)).includes(TREE_MARK)
+  if (told.kind == "" || told.kind == "unknown-retained" || (told.named == "" && (told.kind == "attachment" || told.kind == "session-meta"))) {
+    marks.bound = marks.bound || raw.includes(BOUND_MARK)
+    marks.asks = marks.asks || raw.includes(ASK_MARK)
+    if (raw.includes(SKILLS_MARK)) {
+      marks.skills.push(at, end)
+    }
+    if (SETTLED_MARKS.some(mark => raw.includes(mark))) {
+      marks.briefs.push(at, end)
+    }
+  } else if (told.kind == "attachment") {
+    marks.bound = marks.bound || told.named == "bound_prefix"
+    if (told.named == "invoked_skills") {
+      marks.skills.push(at, end)
+    }
+  } else if (told.kind == "input") {
+    const opening = raw.slice(0, SKILL_USE_BYTES)
+    if (SKILL_USES.some(mark => opening.includes(mark))) {
+      marks.skills.push(at, end)
+    }
+  } else if (told.kind == "session-meta") {
+    marks.asks = marks.asks || told.named == "ask"
+    if (settles(told.named)) {
+      marks.briefs.push(at, end)
+    }
+  }
+  if (raw == "") {
+    return loose
+  }
+  if (transcriptReader.passed(raw, told, false)) {
+    if (loose && told.kind == "input") {
+      marks.turns.push(at, end, transcriptReader.ASKED)
+    }
+    return loose
+  }
+  const value = json.parse(raw) catch {
+    marks.torn = true
+    return loose
+  }
+  if (!transcriptDecode.sealed(raw, value)) {
+    marks.torn = true
+    return loose
+  }
+  let alone = transcriptReader.unwalked()
+  const tag = transcriptReader.turned(alone, value)
+  if (tag != transcriptReader.OTHER) {
+    marks.turns.push(at, end, tag)
+  }
+  return tag == transcriptReader.START ? false : tag == transcriptReader.LOOSE_START ? true : loose
+}
+
+function standing(turns: int[]): int[] {
+  let ended = false
+  for (let i = turns.length - 3; i >= 0; i -= 3) {
+    const tag = turns[i + 2]
+    if (tag == transcriptReader.END || tag == transcriptReader.LOOSE_END) {
+      ended = true
+    } else if (tag == transcriptReader.START && ended) {
+      return i == 0 ? turns : turns.slice(i)
+    }
+  }
+  return turns
+}
+
+function queueIn(blocks: string[]): Queued[] {
+  let rows: Queued[] = []
+  for (const block of blocks) {
+    for (const line of block.split("\n")) {
+      const row: Queued = json.parse(line) catch { continue }
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function joined(mut marks: Marks, more: Marks) {
+  marks.bound = marks.bound || more.bound
+  marks.asks = marks.asks || more.asks
+  marks.trees = marks.trees || more.trees
+  for (const place of more.skills) {
+    marks.skills.push(place)
+  }
+  for (const place of more.briefs) {
+    marks.briefs.push(place)
+  }
+  marks.torn = marks.torn || more.torn
+  marks.queue.push(...more.queue)
+  marks.spent.push(...more.spent)
+  let begun = false
+  for (let i = 0; i + 2 < more.turns.length; i += 3) {
+    marks.turns.push(more.turns[i], more.turns[i + 1], more.turns[i + 2])
+    begun = begun || more.turns[i + 2] == transcriptReader.START
+  }
+  if (begun) {
+    marks.turns = standing(marks.turns)
+  }
+}
+
+function leaned(asked: Asked, span: recordLines.Span): Read uses files {
+  const cut = recordLines.cut(asked.path, asked.held, span)
+  return { batch: batched(asked, cut.at, cut.lines), ends: cut.ends }
+}
+
+function crossed(asked: Asked, seam: recordLines.Piece): Batch {
+  return batched(asked, seam.at, [seam.text])
+}
+
+function batched(asked: Asked, start: int, lines: string[]): Batch {
+  let rows: Leaned[] = []
+  let marks = unmarked()
+  let queue: string[] = []
+  let bills: string[] = []
+  let at = start
+  let loose = true
+  let names: Map<string, string> = new Map()
+  const how = asked.turns
+  for (const raw of lines) {
+    const end = at + raw.length + 1
+    loose = marked(marks, raw, at, end, loose)
+    let spent: usageRollup.Told | null = null
+    if (asked.returns) {
+      const queued = queuedOn(raw, asked.path, at, end)
+      if (queued != null) {
+        queue.push(json.stringify(queued))
+      }
+      spent = asked.rows ? null : usageRollup.toldIn(raw)
+    }
+    if (asked.rows) {
+      const told = transcriptDecode.weighed(raw, end <= asked.proven)
+      const entry = told.entry
+      if (asked.returns && entry != null && usageRollup.billed(entry)) {
+        spent = usageRollup.toldOf(entry)
+      }
+      const row = entry == null ? null : lean(entry, asked.path, at, end)
+      rows.push({ at, end, fault: told.fault, row, piece: entry == null || row == null || how == null ? null : pieceOf(entry, row, at, how, names) })
+    }
+    if (spent != null) {
+      bills.push(json.stringify(spent))
+    }
+    at = end
+  }
+  return { rows, marks, queue: queue.join("\n"), spent: bills.join("\n") }
+}

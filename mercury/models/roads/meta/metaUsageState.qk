@@ -1,6 +1,6 @@
 const META_USAGE_ABSENCE = "account credit balance and remaining plan allowance are not reported by the Meta Model API; API keys are billed pay-as-you-go"
 
-type MetaMuseCodeUsageFailure = { kind: "refused" | "inactive" | "unreachable", status?: int, actionUrl?: string, message?: string, atMs: int }
+type MetaMuseCodeUsageFailure = { kind: "refused" | "inactive" | "unreachable", status?: int, actionUrl?: string }
 
 type Observed = { usage: metaAccounts.MetaMuseCodeFacts | null, failure: MetaMuseCodeUsageFailure | null }
 
@@ -88,7 +88,9 @@ function metaMuseCodeFailureWords(failure: MetaMuseCodeUsageFailure): string {
 
 function refreshMetaMuseCodeUsage(force: bool): bool uses files, shell, network, clock, secrets {
   const now = clock.now()
-  const facts = metaAccounts.metaMuseCodeFacts()
+  const facts = metaAccounts.heldMuseCodeFacts() catch {
+    return false
+  }
   const token = metaAccounts.museAccessToken()
   if (!metaAccounts.wins() || facts == null || token == null) {
     return false
@@ -101,17 +103,17 @@ function refreshMetaMuseCodeUsage(force: bool): bool uses files, shell, network,
   const res = metaAccounts.requestMuseCodeKey(token, false, now)
   switch (res.state) {
     case "refused":
-      settled({ kind: "refused", status: res.status, message: res.message != "" ? res.message : null, atMs: now }, identity, now)
+      settled({ kind: "refused", status: res.status }, identity, now)
     case "unreachable":
-      settled({ kind: "unreachable", message: res.message, atMs: now }, identity, now)
+      settled({ kind: "unreachable" }, identity, now)
     case "ok":
       const key = res.key
       if (key.requirePayment || key.isSubsActive == false) {
-        settled({ kind: "inactive", actionUrl: key.actionUrl, message: key.message, atMs: now }, identity, now)
+        settled({ kind: "inactive", actionUrl: key.actionUrl }, identity, now)
         return true
       }
       settled(null, identity, now)
-      metaAccounts.writeMetaMuseCodeGrant(null, key.apiKey, { userId: key.userId ?? facts.userId, email: key.email ?? facts.email, tierId: key.tierId ?? facts.tierId, tierName: key.tierName ?? facts.tierName, usage: key.usage, observedAtMs: now })
+      metaAccounts.landedKey(token, key)
   }
   return true
 }

@@ -1,4 +1,3 @@
-const DECLARED_CHECKS = 8
 const AREAS = 64
 const PATTERNS = 32
 const CANDIDATES = 400
@@ -15,18 +14,18 @@ type Notes = { refused: string[], long: bool }
 
 type Named = { pattern: string, wide: bool, reason: string, files: string[], hidden: int, packaged: int }
 
-type DeclaredTests = { map: string, files: Map<string, string[]>, sources: string[], faults: string[], named: Named[], plain: string[] }
+type DeclaredTests = { map: string, files: Map<string, string[]>, faults: string[], named: Named[], plain: string[] }
 
 function testMapPath(folder: string): string {
   return `${folder}/test-map.json`
 }
 
 function undeclared(): DeclaredTests {
-  return { map: testMapPath(projectConfig.MERCURY_PROJECT_DIR), files: new Map(), sources: [], faults: [], named: [], plain: [] }
+  return { map: testMapPath(projectConfig.MERCURY_PROJECT_DIR), files: new Map(), faults: [], named: [], plain: [] }
 }
 
 function only(map: string, words: string): DeclaredTests {
-  return { map, files: new Map(), sources: [], faults: [], named: [], plain: [words] }
+  return { map, files: new Map(), faults: [], named: [], plain: [words] }
 }
 
 function matches(row: Pattern, path: string): bool {
@@ -44,7 +43,7 @@ function patterns(value: json.Value, mut notes: Notes): Pattern[] {
     const raw = item != null && item.kind == "string" ? item.string : null
     const pattern = raw != null && raw.length <= 256 && !regex.test(UNSAFE_PATTERN, raw) ? regex.replace(TRAILING_SLASHES, regex.replace(LEADING_HERE, raw, ""), "") : ""
     if (pattern == "" || pattern == "." || regex.test(OUTSIDE, pattern) || pattern.split("/").includes("..")) {
-      notes.refused.push(raw != null ? json.stringify(raw.slice(0, 60)) : prompts.TEST_MAP_NON_STRING)
+      notes.refused.push(raw != null ? json.stringify(utf8.slice(raw, 0, 60)) : prompts.TEST_MAP_NON_STRING)
       continue
     }
     let known = false
@@ -61,7 +60,7 @@ function patterns(value: json.Value, mut notes: Notes): Pattern[] {
     if (wide) {
       const made = globRegex.compile(pattern, { dot: true, noext: true, strict: true })
       if (made.error != "") {
-        notes.refused.push(json.stringify(pattern.slice(0, 60)))
+        notes.refused.push(json.stringify(utf8.slice(pattern, 0, 60)))
         continue
       }
       glob = made
@@ -79,7 +78,7 @@ function testMapHonoured(root: string): bool uses files, shell {
   if (!settingSources.getLaunchSettingSources().includes("projectSettings")) {
     return false
   }
-  return trust.isPathTrusted(root) || workspaceFiles.inside(processState.getOriginalCwd(), root) && trust.checkHasTrustDialogAccepted()
+  return trust.isPathTrusted(root) || workspaceFiles.inside(filesCwd.getOriginalCwd(), root) && trust.checkHasTrustDialogAccepted()
 }
 
 function kindOf(path: string): string uses files {
@@ -181,7 +180,7 @@ function declaredTests(root: string, changed: string[], mut scope: workspaceScop
         walked = listed
       }
       let hits: string[] = []
-      for (const pair of walked ?? []) {
+      for (const pair of walked) {
         if (matches(test, pair[1])) {
           hits.push(pair[0])
         }
@@ -218,7 +217,7 @@ function declaredTests(root: string, changed: string[], mut scope: workspaceScop
   if (cut) {
     faults.push(prompts.testMapTooMany(CANDIDATES))
   }
-  return { map, files: found, sources, faults, named, plain: [] }
+  return { map, files: found, faults, named, plain: [] }
 }
 
 function limits(map: DeclaredTests, selected: string[]): string[] {

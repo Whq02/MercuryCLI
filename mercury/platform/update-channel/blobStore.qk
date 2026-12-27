@@ -1,7 +1,7 @@
 const BLOB_MIN_BYTES = 64 * 1024
 const SHARD = regex.compile("^[0-9a-f]{2}$", "")
 const DIGEST = regex.compile("^[0-9a-f]{64}$", "")
-const CUT = regex.compile("^(?:\\.download-\\d+|\\.staging-.+-\\d+-\\d+|\\.displaced-(.+)-\\d+-\\d+|(?:current|previous)\\.txt\\.tmp\\.\\d+)$", "")
+const CUT = regex.compile("^(?:\\.download-\\d+|\\.(?:staging|removed)-.+-\\d+-\\d+|\\.displaced-(.+)-\\d+-\\d+|(?:current|previous)\\.txt\\.tmp\\.\\d+)$", "")
 const CUT_COMMAND = regex.compile("^(?:(mercury\\.exe)\\.replaced-\\d+-\\d+|mercury\\.exe\\.trial-\\d+-\\d+\\.exe)$", "")
 const CUT_BLOB = ".new-"
 const CUT_BLOB_AGE_MS = 3600000

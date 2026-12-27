@@ -1,4 +1,5 @@
-const ZEN_KEY_RECEIPT_TAIL = "Requests use opencode.ai/zen at the vendor's pay-as-you-go prices; the balance and auto-reload live in the console."
+const ZEN_BALANCE_RECEIPT_TAIL = "Your OpenCode balance pays for the requests at the vendor's prices; the balance and auto-reload live in the console."
+const ZEN_GO_RECEIPT_TAIL = "OpenCode Go pays for its own models. Your OpenCode balance pays for the others."
 
 function storeZenApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
   const key = typed.trim()
@@ -28,5 +29,5 @@ function storeZenApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, 
     return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
   }
   const shadow = signin.shadowOf([zenAccounts.ZEN_ENV_KEY]) != "" ? ` NOTE: ${zenAccounts.ZEN_ENV_KEY} is set and wins over this stored key.` : ""
-  return { ok: true, stored: true, receipt: `OpenCode Zen API key stored (auth-scoped, mode 600)${itemGap.GAP}${note}. ${ZEN_KEY_RECEIPT_TAIL}${shadow}` }
+  return { ok: true, stored: true, receipt: `OpenCode Zen API key stored (auth-scoped, mode 600)${itemGap.GAP}${note}. ${probe.state == "confirmed" ? ZEN_GO_RECEIPT_TAIL : ZEN_BALANCE_RECEIPT_TAIL}${shadow}` }
 }

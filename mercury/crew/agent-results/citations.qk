@@ -50,23 +50,16 @@ function ownRead(file: string, seat: string): string | null uses files, shell, r
   return verdict.behavior == "deny" ? "the citing agent's own Read is refused there, by the session's rules or by Mercury" : "the citing agent's own Read would have asked first: the path, or what it links to, is outside what that agent reads unasked"
 }
 
-function present(file: string): bool uses files {
-  const facts = files.stat(file) catch {
-    return false
-  }
-  return facts.kind == "file"
-}
-
 function unresolved(path: string, lineRange: [int, int], why: string): TakenCitation {
   return { fact: { path, lineRange, sha256: "", lines: [], omittedLines: 0, changedSince: false, unresolved: why }, file: null }
 }
 
 function resolved(cited: Cited, root: string, seat: string, known: string[]): TakenCitation uses files, shell, random {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   const lineRange: [int, int] = [cited.first, cited.last]
   const literal = paths.normalize(style, paths.join(style, root, cited.spelled))
   let namesakes: string[] = []
-  if (!regex.test(SEPARATOR, cited.spelled) && !present(literal)) {
+  if (!regex.test(SEPARATOR, cited.spelled) && !quietly.isFile(literal)) {
     for (const file of known) {
       if (paths.basename(style, file) == cited.spelled && !namesakes.includes(file)) {
         namesakes.push(file)
@@ -122,7 +115,7 @@ function citedSourceOf(text: string, root: string, seat: string, changed: string
   if (cited.length == 0) {
     return []
   }
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let known = changed.slice()
   for (const citation of cited) {
     if (regex.test(SEPARATOR, citation.spelled)) {

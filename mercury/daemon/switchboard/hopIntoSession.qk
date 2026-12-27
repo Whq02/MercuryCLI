@@ -1,6 +1,6 @@
 type HopOutcome = { ok: bool, title: string, reason: string }
 
-type ResumeOptions = { title: string | null, permissionMode: string | null, model: string | null, effort: string | null, restart: bool, retried?: bool }
+type ResumeOptions = { title: string | null, permissionMode: string | null, model: string | null, effort: string | null, restart: bool, retried?: bool, recapped?: bool }
 
 const TRANSCRIPT_CWD = regex.compile("\"cwd\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", "")
 
@@ -10,13 +10,95 @@ const RECAP_RECORDS_WAIT_MS = 3000
 
 type RecapFacts = { branch: string | null, gitDelta: awaySummary.GitDelta | null, certVerdict: string | null, certAgeMs: int | null }
 
-type PendingRecap = { until: int, shown: bool, toolFailures: int, endedOnError: bool, askedAt: int, facts: RecapFacts | null }
+type PendingRecap = { until: int, shown: awaySummary.AwayRecap | null, facts: RecapFacts, cwd: string }
+
+type Changes = { gitDelta: awaySummary.GitDelta | null, at: int, reading: bool }
+
+const CHANGES_STAND_NS = 5000000000
+const CHANGES_READ_MS = 30000
 
 let recaps: Map<string, PendingRecap> = new Map()
+cache(8) let foreseen: Map<string, daemonShared.DisplayRowV1 | null> = new Map()
+cache(8) let changes: Map<string, Changes> = new Map()
 
-function basename(path: string): string {
-  const at = path.lastIndexOf("/")
-  return at < 0 ? path : path.slice(at + 1)
+door function changesIn(cwd: string, ticket: int = 0): Changes | null {
+  jobs.heeds(ticket)
+  return changes.get(cwd) ?? null
+}
+
+door function changesDue(cwd: string): bool {
+  const held = changes.get(cwd)
+  if (held != null && clock.ticks() - held.at < (held.reading ? CHANGES_READ_MS * 1000000 : CHANGES_STAND_NS)) {
+    return false
+  }
+  changes.set(cwd, { gitDelta: held?.gitDelta ?? null, at: clock.ticks(), reading: true })
+  return true
+}
+
+door function changesRead(cwd: string, gitDelta: awaySummary.GitDelta | null) {
+  changes.set(cwd, { gitDelta, at: clock.ticks(), reading: false })
+  for (const [sessionId, pending] of recaps) {
+    if (pending.cwd == cwd) {
+      recaps.set(sessionId, { ...pending, facts: { ...pending.facts, gitDelta } })
+    }
+  }
+}
+
+function changesNow(cwd: string): int uses files, shell, clock {
+  if (changesDue(cwd)) {
+    const stat = gitDiff.runGit(cwd, ["diff", "--shortstat", "HEAD"])
+    const parsed = stat.status == 0 ? gitDiff.parseShortstat(stat.stdout) : null
+    changesRead(cwd, parsed == null ? null : { files: parsed.filesCount, added: parsed.linesAdded, removed: parsed.linesRemoved })
+    chat.mirrorDue()
+  }
+  changesSoon(cwd, CHANGES_READ_MS)
+  return 0
+}
+
+function changesSoon(cwd: string, ms: int) uses clock {
+  const until = clock.awake() + ms
+  while (clock.awake() < until) {
+    const ticket = jobs.signal()
+    if (changesIn(cwd, ticket)?.reading != true) {
+      return
+    }
+    pace.within(ticket, until - clock.awake(), "the changes of this folder are read once for all that show them")
+  }
+}
+
+door function changesAhead(cwd: string) uses files, shell, clock {
+  jobs.kept(spawn changesNow(cwd))
+}
+
+door function foreseenRecap(sessionId: string): daemonShared.DisplayRowV1 | null {
+  return foreseen.get(sessionId) ?? null
+}
+
+door function recapForeseen(sessionId: string): bool | null {
+  return foreseen.has(sessionId) ? foreseen.get(sessionId) != null : null
+}
+
+door function foresaw(sessionId: string, row: daemonShared.DisplayRowV1 | null) {
+  foreseen.set(sessionId, row)
+}
+
+door function recapComes(sessionId: string): bool {
+  return recaps.has(sessionId)
+}
+
+function comesBack(sessionId: string): bool uses files, shell {
+  const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  return queries.sessionOwnedByLiveWorker(sessionId) == null && (standing == null || !concourseRecord.atRest(standing))
+}
+
+function foresee(sessionId: string, cwd: string, did: awaySummary.Worked) uses files, shell, clock {
+  if (!awaySummary.isAwaySummaryEnabled() || windowStep.wentOn(sessionId) || !comesBack(sessionId)) {
+    foresaw(sessionId, null)
+    return
+  }
+  const facts = recapFacts(cwd)
+  const recap = awaySummary.buildAwayRecap(did, clock.now(), facts.gitDelta)
+  foresaw(sessionId, recap == null ? null : recapRow(recap, facts, clock.now()))
 }
 
 function focusedOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files, shell, network, clock, random, screen {
@@ -29,7 +111,7 @@ function focusedOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1): string u
     sessionId,
     runnerId: rec.runnerId,
     title,
-    projectLabel: basename(rec.workspaceId) == "" ? rec.workspaceId : basename(rec.workspaceId),
+    projectLabel: filesPath.afterSlash(rec.workspaceId) == "" ? rec.workspaceId : filesPath.afterSlash(rec.workspaceId),
     workspaceId: rec.workspaceId,
     home: sessionStoragePortable.getProjectDir(rec.workspaceId) ?? "",
     isolation: rec.isolation,
@@ -91,8 +173,8 @@ function unquoted(quoted: string): string | null {
 
 function workspaceOfTranscript(transcriptPath: string | null): string uses files, shell {
   if (transcriptPath != null) {
-    if (paths.dirname(gitRoot.style(), transcriptPath) == transcriptsPaths.activeProjectDir()) {
-      return processState.getOriginalCwd()
+    if (paths.dirname(filesPath.style(), transcriptPath) == transcriptsPaths.activeProjectDir()) {
+      return filesCwd.getOriginalCwd()
     }
     const extent = historyParts.historyHead(transcriptPath)
     const size = extent.before + extent.end - extent.start
@@ -105,14 +187,13 @@ function workspaceOfTranscript(transcriptPath: string | null): string uses files
       }
     }
   }
-  return processState.getOriginalCwd()
+  return filesCwd.getOriginalCwd()
 }
 
 function resumeAdmitFields(sessionId: string, workspaceDir: string, opts: ResumeOptions): Map<string, json.Value> uses files, shell {
   const facts = bootBirthFacts.bootBirthFacts()
   let asked = controlSocket.request("sessionAdmit")
-  asked.set("environment", windowEnvironments.sent(windowEnvironments.ofThisWindow()))
-  lastGoodSettings.tell(asked)
+  windowEnvironments.tell(asked)
   asked.set("workspaceDir", { kind: "string", string: workspaceDir })
   asked.set("resumeSessionId", { kind: "string", string: sessionId })
   asked.set("isolation", { kind: "string", string: "shared" })
@@ -174,7 +255,7 @@ function applyLaunch(id: string, path: string | null, opts: ResumeOptions, model
     if (!lost) dialReceipt(id, "--effort " + effort, facts.effort ?? (change.state == "refused" ? "its own effort" : "own effort"), change)
   }
   if (lost && opts.retried != true && focusedConnector.focusedSessionId() == id) {
-    resumeIsDue({ sessionId: id, transcriptPath: path, opts: { ...opts, retried: true } })
+    resumeIsDue(id, path, { ...opts, retried: true })
   }
   return 0
 }
@@ -227,14 +308,14 @@ function admitResumedSession(sessionId: string, transcriptPath: string | null, o
   const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   const workspaceDir = standing?.workspaceId ?? workspaceOfTranscript(transcriptPath)
   const title = opts.title ?? standing?.title ?? olderChats.headBriefLabel(sessionId, workspaceDir, 48, false) ?? sessionId.slice(0, 8)
-  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
+  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome("person")
   if (!ensured.ok) {
     return { ok: false, title: "", reason: ensured.reason }
   }
   const asked = resumeAdmitFields(sessionId, workspaceDir, opts)
-  let reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 60000 })
+  let reply = ensureDaemon.askDaemon(asked, 60000)
   const until = clock.awake() + park.RETIREMENT_EXIT_WAIT_MS
-  while (reply.ok && protocol.flag(reply.fields, "liveHop") && parkedStill(sessionId) && clock.awake() < until) {
+  while (reply.ok && jsonvalue.isTrue(reply.fields.get("liveHop")) && parkedStill(sessionId) && clock.awake() < until) {
     clock.sleep(100)
     if (queries.sessionOwnedByLiveWorker(sessionId) == null) {
       reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 60000 })
@@ -243,17 +324,19 @@ function admitResumedSession(sessionId: string, transcriptPath: string | null, o
   if (!reply.ok) {
     return { ok: false, title: "", reason: reply.error == "" ? "the daemon refused the resume" : reply.error }
   }
-  const liveHop = protocol.flag(reply.fields, "liveHop")
+  const liveHop = jsonvalue.isTrue(reply.fields.get("liveHop"))
   if (liveHop) {
     seatReceipts.mintImmediateReceipt(composeHeldLine(title), "info", null)
   }
   const hop = hopIntoBoardSession(sessionId)
-  const note = protocol.text(reply.fields, "note")
+  const note = jsonvalue.textAt(reply.fields, "note")
   if (hop.ok && note != "") {
     daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${note}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
   }
   if (hop.ok) {
-    armResumeRecap(sessionId, clock.now())
+    if (opts.recapped == null && (standing == null || !concourseRecord.atRest(standing))) {
+      armResumeRecap(sessionId, clock.now())
+    }
     if (liveHop) launchAfterHop(sessionId, transcriptPath, opts)
     const schedules = standing?.schedules ?? []
     if (schedules.length > 0) checkSchedules(sessionId, schedules)
@@ -261,32 +344,24 @@ function admitResumedSession(sessionId: string, transcriptPath: string | null, o
   return hop
 }
 
-door function armResumeRecap(sessionId: string, now: int) uses shell {
-  if (awaySummary.isAwaySummaryEnabled()) {
-    recaps.set(sessionId, { until: now + RECAP_RECORDS_WAIT_MS, shown: false, toolFailures: 0, endedOnError: false, askedAt: 0, facts: null })
-  }
-}
-
-function recapFactsIn(cwd: string): RecapFacts uses files, shell, clock {
-  const stat = gitDiff.runGit(cwd, ["diff", "--shortstat", "HEAD"])
-  const parsed = stat.status == 0 ? gitDiff.parseShortstat(stat.stdout) : null
-  const gitDelta: awaySummary.GitDelta | null = parsed == null ? null : { files: parsed.filesCount, added: parsed.linesAdded, removed: parsed.linesRemoved }
-  const cert = healthCertSnapshot.readHealthCertSnapshot()
-  const off = cert.state == "off"
-  return { branch: branchHeadSync.readBranchHeadSync(cwd), gitDelta, certVerdict: off ? null : verdictWord(cert.data.verdict), certAgeMs: off ? null : cert.data.ageMs }
-}
-
-function readRecapFacts(sessionId: string, cwd: string): int uses files, shell, clock {
-  recapFactsRead(sessionId, recapFactsIn(cwd))
-  return 0
-}
-
-door function recapFactsRead(sessionId: string, facts: RecapFacts) {
-  const pending = recaps.get(sessionId)
-  if (pending == null) {
+door function armResumeRecap(sessionId: string, now: int) uses files, shell, clock {
+  if (!awaySummary.isAwaySummaryEnabled() || windowStep.wentOn(sessionId)) {
     return
   }
-  recaps.set(sessionId, { ...pending, facts })
+  const cwd = daemonConnector.workspace(sessionId).cwd
+  recaps.set(sessionId, { until: now + RECAP_RECORDS_WAIT_MS, shown: null, facts: recapFacts(cwd), cwd })
+  changesAhead(cwd)
+}
+
+door function forgetRecap(sessionId: string) {
+  recaps.delete(sessionId)
+  daemonConnector.dropRecap(sessionId)
+}
+
+function recapFacts(cwd: string): RecapFacts uses files, shell, clock {
+  const cert = healthCertSnapshot.readHealthCertSnapshot()
+  const off = cert.state == "off"
+  return { branch: branchHeadSync.readBranchHeadSync(cwd), gitDelta: changesIn(cwd)?.gitDelta ?? null, certVerdict: off ? null : verdictWord(cert.data.verdict), certAgeMs: off ? null : cert.data.ageMs }
 }
 
 function verdictWord(verdict: healthCertCore.CertVerdict | null): string {
@@ -297,7 +372,7 @@ function verdictWord(verdict: healthCertCore.CertVerdict | null): string {
 }
 
 function recapMetadata(recap: awaySummary.AwayRecap, facts: RecapFacts): ResumeRecapCard.AwayRecapMetadata {
-  let m: ResumeRecapCard.AwayRecapMetadata = { endedOnError: recap.endedOnError, turns: recap.turns, filesTouched: recap.filesTouched, topTools: recap.topTools }
+  let m: ResumeRecapCard.AwayRecapMetadata = { endedOnError: recap.endedOnError, damage: recap.damage, incomplete: recap.incomplete, turns: recap.turns, filesTouched: recap.filesTouched, topTools: recap.topTools }
   if (recap.toolFailures > 0) {
     m.toolFailures = recap.toolFailures
     m.failedTools = recap.failedTools
@@ -337,44 +412,33 @@ door function resumeRecapTick(sessionId: string) uses files, shell, clock {
   if (pending == null) {
     return
   }
-  const records = daemonConnector.records(sessionId)
+  const { shown, facts } = pending
+  const stands = daemonConnector.standing(sessionId)
   const card = daemonConnector.shownRows(sessionId).find(s => s.kind == "display" && s.row.kind == "away_summary")
-  if (pending.shown && (card == null || records.length > card.at)) {
+  if (shown != null && (card == null || stands > card.at)) {
     recaps.delete(sessionId)
     return
   }
-  if (!pending.shown && records.length == 0) {
+  if (stands == 0) {
     if (clock.now() > pending.until) {
       recaps.delete(sessionId)
     }
     return
   }
-  if (pending.askedAt == 0) {
-    recaps.set(sessionId, { ...pending, askedAt: records.length })
-    jobs.kept(spawn readRecapFacts(sessionId, daemonConnector.workspace(sessionId).cwd))
-    return
-  }
-  if (!pending.shown && records.length > pending.askedAt) {
+  const recap = awaySummary.buildAwayRecap(daemonConnector.didSoFar(sessionId), clock.now(), facts.gitDelta)
+  if (recap == null) {
     recaps.delete(sessionId)
     return
   }
-  const facts = pending.facts
-  if (facts == null) {
+  if (shown != null && { ...recap, line: shown.line, lastActiveGapMs: shown.lastActiveGapMs } == shown) {
     return
   }
-  const before = pending.shown && card != null ? records.slice(0, card.at) : records
-  const recap = awaySummary.buildAwayRecap(before, null, clock.now(), facts.gitDelta)
-  if (recap == null) {
-    if (!pending.shown) {
-      recaps.delete(sessionId)
-    }
-    return
-  }
-  if (pending.shown && recap.toolFailures == pending.toolFailures && recap.endedOnError == pending.endedOnError) {
-    return
-  }
-  daemonConnector.addDisplayRow(sessionId, { kind: "away_summary", content: recap.line, level: "info", previous: "", applied: "", atMs: clock.now(), recap: recapMetadata(recap, facts) })
-  recaps.set(sessionId, { ...pending, shown: true, toolFailures: recap.toolFailures, endedOnError: recap.endedOnError })
+  daemonConnector.addDisplayRow(sessionId, recapRow(recap, facts, clock.now()))
+  recaps.set(sessionId, { ...pending, shown: recap })
+}
+
+function recapRow(recap: awaySummary.AwayRecap, facts: RecapFacts, now: int): daemonShared.DisplayRowV1 {
+  return { kind: "away_summary", content: recap.line, level: "info", previous: "", applied: "", atMs: now, recap: recapMetadata(recap, facts) }
 }
 
 function resumedLanding(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
@@ -388,18 +452,19 @@ function focusResumedSession(sessionId: string, transcriptPath: string | null, o
   if (uuid.validateUuid(sessionId) == null) {
     return { ok: false, title: "", reason: "no live session record owns this id" }
   }
+  concourseStore.bringBack(sessionId)
   if (heldLiveUnderDaemon(sessionId)) {
     return liveResume(sessionId, transcriptPath, opts)
   }
   return resumedLanding(sessionId, transcriptPath, opts)
 }
 
-type DueResume = { sessionId: string, transcriptPath: string | null, opts: ResumeOptions }
+type DueResume = { sessionId: string, landing: int }
 
 let dueResume: DueResume | null = null
 
-door function resumeIsDue(due: DueResume) {
-  dueResume = due
+door function resumeIsDue(sessionId: string, transcriptPath: string | null, opts: ResumeOptions) uses files, shell, network, clock, random, screen, secrets {
+  dueResume = { sessionId, landing: jobs.kept(spawn resumedLanding(sessionId, transcriptPath, opts)) }
 }
 
 door function takeDueResume(): DueResume | null {
@@ -412,31 +477,62 @@ function openResumedSession(sessionId: string, transcriptPath: string | null, op
   if (uuid.validateUuid(sessionId) == null) {
     return { ok: false, title: "", reason: "no live session record owns this id" }
   }
+  concourseStore.bringBack(sessionId)
   if (heldLiveUnderDaemon(sessionId)) {
     return liveResume(sessionId, transcriptPath, opts)
   }
-  const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
-  if (standing == null) {
-    return resumedLanding(sessionId, transcriptPath, opts)
-  }
+  const recapped = recapForeseen(sessionId) ?? comesBack(sessionId)
   focusedConnector.landingBegan()
-  const title = focusedOnRecord(standing)
+  const title = focusedOnRecord(lastKnown(sessionId, transcriptPath, opts))
   focusedConnector.landingEnded()
-  resumeIsDue({ sessionId, transcriptPath, opts })
+  if (recapped) {
+    armResumeRecap(sessionId, clock.now())
+  }
+  resumeIsDue(sessionId, transcriptPath, { ...opts, recapped })
   return { ok: true, title, reason: "" }
+}
+
+type ComingBack = { model: string, effort: string, mode: string | null }
+
+function comingBack(sessionId: string, record: string): ComingBack uses files, shell, clock {
+  const workers = concourseStore.readSessionWorkers()
+  const ran = workers.values().filter(r => r.sessionId == sessionId).sorted((a, b) => b.spawnedAt - a.spawnedAt).at(0) ?? concourseStore.older(sessionId)
+  const told = ran?.effort != null && ran?.permissionMode != null ? null : admitModel.keptIn(record)
+  return { model: ran?.modelKey ?? "", effort: ran?.effort ?? told?.effort ?? modelEffort.BIRTH_EFFORT, mode: admitModel.resumeModeOf(sessionId, record, workers, told?.mode)?.mode }
+}
+
+function lastKnown(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): concourseRecord.ConcourseWorkerRecordV1 uses files, shell, secrets, clock {
+  const ran = concourseStore.readSessionWorkers().values().filter(r => r.sessionId == sessionId).sorted((a, b) => b.spawnedAt - a.spawnedAt)
+  const standing = ran.find(r => r.endedAt == null)
+  if (standing != null) {
+    return standing
+  }
+  if (ran.length > 0) {
+    return { ...ran[0], runnerId: "" }
+  }
+  const workspaceDir = workspaceOfTranscript(transcriptPath)
+  const modelKey = bootBirthFacts.resumeModelOf(opts.model, opts.restart) ?? admitModel.resumeModelKeyOf(sessionId, workspaceDir) ?? engineModel.getEngineModel()
+  const back = comingBack(sessionId, transcriptPath ?? "")
+  return { schema: 1, runnerId: "", sessionId, workspaceId: concourseAdmission.canonicalWorkspaceId(workspaceDir), isolation: "shared", modelKey, effort: back.effort, permissionMode: back.mode, spawnedAt: 0, lastLiveAt: 0 }
 }
 
 function resumeFailedLine(sessionId: string, reason: string): string {
   return `Failed to resume session ${sessionId}: ${reason}`
 }
 
+door function landed(token: int): HopOutcome | null uses files, shell, network, clock, random, screen, secrets {
+  const landing: Job<HopOutcome> | null = jobs.taken(token)
+  return landing == null ? null : await landing
+}
+
 function resumeDueLanded(): string uses files, shell, network, clock, random, screen, secrets {
   const due = takeDueResume()
-  if (due == null || focusedConnector.focusedSessionId() != due.sessionId) {
+  const outcome = due == null ? null : landed(due.landing)
+  if (due == null || outcome == null || focusedConnector.focusedSessionId() != due.sessionId) {
     return ""
   }
-  const outcome = resumedLanding(due.sessionId, due.transcriptPath, due.opts)
   if (!outcome.ok) {
+    forgetRecap(due.sessionId)
     return resumeFailedLine(due.sessionId, outcome.reason)
   }
   daemonConnector.announce(due.sessionId)
@@ -482,10 +578,10 @@ function parkSessionById(sessionId: string): string | null uses files, shell, ne
   ask.set("sessionId", { kind: "string", string: sessionId })
   ask.set("by", { kind: "string", string: `operator:${shell.self()}` })
   const reply = controlSocket.daemonControlRpc(ask, { timeoutMs: 15000 })
-  if (reply.ok && protocol.text(reply.fields, "outcome") != "refused") {
+  if (reply.ok && jsonvalue.textAt(reply.fields, "outcome") != "refused") {
     return null
   }
-  const refusal = reply.ok ? protocol.text(reply.fields, "detail") == "" ? "refused" : protocol.text(reply.fields, "detail") : reply.error
+  const refusal = reply.ok ? jsonvalue.textAt(reply.fields, "detail") == "" ? "refused" : jsonvalue.textAt(reply.fields, "detail") : reply.error
   const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   return standing != null && standing.parkedAt == null && workerIdentity.workerPidAlive(standing) ? refusal : null
 }

@@ -1,0 +1,24 @@
+const LONGEST_MS = 10000
+
+let due: clock.Mark | null = null
+let waiting = 0
+
+door function begins() {
+  due = null
+}
+
+door function within(ms: int) {
+  const at = clock.mark() + ms
+  const stands = due
+  if (stands != null && stands <= at) {
+    return
+  }
+  due = at
+  jobs.wake(waiting)
+}
+
+door function rests(ticket: int): int {
+  waiting = ticket
+  const at = due
+  return at == null ? LONGEST_MS : max(0, min(LONGEST_MS, at - clock.mark()))
+}

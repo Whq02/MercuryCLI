@@ -52,17 +52,28 @@ function commandSeat(command: Command): CommandSeat {
   return command.type == "local" && (command.uiRouteAlias != null || command.seat == "screen" || (command.userPrivate ?? false)) ? "screen" : "session"
 }
 
+function screenTakes(line: string): bool {
+  const parsed = slashCommandParsing.parseSlashCommand(line)
+  const command = parsed == null ? null : findCommand(parsed.commandName, builtinCommands())
+  return command != null && commandSeat(command) == "screen"
+}
+
 function runsPromptWithArgs(command: Command | null, args: string): bool {
   return command != null && command.type == "local-jsx" && (command.promptWithArgs ?? false) && args.trim() != ""
 }
 
-function lineSendsModelRequest(text: string): bool {
+type RequestKind = "local" | "direct" | "agent"
+
+function requestKind(text: string): RequestKind {
   const parsed = slashCommandParsing.parseSlashCommand(text)
-  if (parsed == null) {
-    return true
-  }
+  if (parsed == null) return "agent"
   const command = findCommand(parsed.commandName, builtinCommands())
-  return command == null || command.type == "prompt" || runsPromptWithArgs(command, parsed.args) || (command.sendsPrompt ?? false)
+  if (command == null || command.type == "prompt" || runsPromptWithArgs(command, parsed.args)) return "agent"
+  return command.sendsPrompt == true ? "direct" : "local"
+}
+
+function lineSendsModelRequest(text: string): bool {
+  return requestKind(text) != "local"
 }
 
 function getCommandName(command: Command): string {
@@ -84,10 +95,6 @@ function builtInCommandNames(): string[] {
 
 function hasCommand(name: string): bool {
   return findCommand(name.startsWith("/") ? name.slice(1) : name, builtinCommands()) != null
-}
-
-function isBuilt(name: string): bool {
-  return hasCommand(name)
 }
 
 function formatDescriptionWithSource(command: Command): string {
@@ -162,7 +169,12 @@ function offIn(kit: sessionKit.SessionKitV1, command: Command): bool {
 }
 
 function chatCommands(cwd: string): Command[] uses files, shell, secrets {
-  const kit = daemonConnector.stampedKit(focusedConnector.focusedSessionId())
+  const session = focusedConnector.focusedSessionId()
+  const own = kitCommands(cwd, daemonConnector.stampedKit(session))
+  return own.concat(mcpPromptCommands.inChat(session).filter(command => findCommand(command.name, own) == null))
+}
+
+function kitCommands(cwd: string, kit: sessionKit.SessionKitV1 | null): Command[] uses files, shell, secrets {
   if (kit == null) {
     return getCommands(cwd)
   }

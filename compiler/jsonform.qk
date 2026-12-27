@@ -1,7 +1,11 @@
 const VALUE = "json.Value|null"
 const HEX = "0123456789abcdef"
+const BETWEEN = "\x1f"
+const ARMS = "\x1e"
+const HOLDS = "\x1d"
+const ENTRIES = "\x1b"
 
-type Make = { base: int, way: string, holders: Map<string, string>, names: Map<string, string>, pending: string[], lines: string[] }
+type Make = { base: int, way: string, holders: Map<string, string>, names: Map<string, string>, pending: string[], lines: string[], shapes: string[], others: string[] }
 
 function raw(ty: string): bool {
   return ty == VALUE || ty == "json.Value"
@@ -57,10 +61,27 @@ function make(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
   return form(t, b, ty, "take")
 }
 
+function spreads(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.RECORD_LIT && t.nodes[id].text == "" && records.spread(t, t.nodes[id].kids) >= 0
+}
+
+function own(mut t: schema.Tree, id: int) {
+  for (const entry of t.nodes[id].kids) {
+    const value = t.nodes[entry].kids[0]
+    const kind = t.nodes[value].tag
+    if ((t.nodes[entry].tok & 7) != tokenkind.PUNCT && (kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.TERNARY || kind == tag.NONE_LIT)) {
+      t.nodes[entry].target = VALUE
+      prepare(t, value)
+    }
+  }
+}
+
 function prepare(mut t: schema.Tree, id: int) {
   const kind = t.nodes[id].tag
   const kids = t.nodes[id].kids
-  if (kind == tag.LIST_LIT || kind == tag.RECORD_LIT && t.nodes[id].text == "") {
+  const mixed = spreads(t, id)
+  if (mixed) { own(t, id) }
+  if (kind == tag.LIST_LIT || kind == tag.RECORD_LIT && t.nodes[id].text == "" && !mixed) {
     for (const kid of kids) {
       if (kind == tag.RECORD_LIT) {
         prepare(t, t.nodes[kid].kids[0])
@@ -87,7 +108,9 @@ function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   const value = kids[kids.length - 1]
   const kind = t.nodes[value].tag
-  if (!item && (kind == tag.LIST_LIT || kind == tag.RECORD_LIT && t.nodes[value].text == "" || kind == tag.TERNARY || kind == tag.MAP_LIT)) {
+  if (!item && spreads(t, value)) {
+    own(t, value)
+  } else if (!item && (kind == tag.LIST_LIT || kind == tag.RECORD_LIT && t.nodes[value].text == "" || kind == tag.TERNARY || kind == tag.MAP_LIT)) {
     prepare(t, value)
     return ""
   }
@@ -158,7 +181,7 @@ function typed(mut t: schema.Tree, mut b: schema.Table, id: int, actual: string,
     return false
   }
   const made = typekey.id(t, b, expected)
-  wrap(t, b, id, bindings.found(b, "json.take<" + expected + ">"), t.plains[made])
+  wrap(t, b, id, bindings.found(b, "json.took<" + expected + ">"), t.plains[made])
   return true
 }
 
@@ -272,19 +295,44 @@ function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string):
   if (bindings.found(b, key) >= 0) {
     return bindings.found(b, key)
   }
-  let m: Make = { base: t.files.length, way: way, holders: new Map(), names: new Map(), pending: [], lines: [] }
+  let m: Make = { base: t.files.length, way: way, holders: new Map(), names: new Map(), pending: [], lines: [], shapes: [], others: [] }
   const top = spot(m, ty)
+  const worded = way == "take" && !raw(ty)
+  const whole = worded ? take(t, b, m, ty, "v") : ""
   if (way == "render") {
     const body = renderValue(t, b, m, ty, "x")
     m.lines.push("function r" + String(m.base) + "(x: " + top + "): string {\nlet out: string[] = []\n" + body + "\nreturn out.join(\"\")\n}")
   } else {
-    m.lines.push("function r" + String(m.base) + (way == "take" ? "(text: string): " + top + " fails BadJson | Mismatch {\nreturn " + take(t, b, m, ty, "parse(text)") : "(x: " + top + "): string {\nreturn stringify(" + take(t, b, m, ty, "x") + ")") + "\n}")
+    m.lines.push("function r" + String(m.base) + (way == "take" ? "(text: string): " + top + " fails BadJson | Mismatch {\nreturn " + (worded ? "u" + String(m.base) + "(parse(text))" : "parse(text)") : "(x: " + top + "): string {\nreturn stringify(" + take(t, b, m, ty, "x") + ")") + "\n}")
   }
   for (let i = 0; i < m.pending.length; i += 1) {
     const name = "t" + String(m.base) + "x" + String(i)
     if (!(way == "take" ? body(t, b, m, m.pending[i], name) : way == "render" ? render(t, b, m, m.pending[i], name) : out(t, b, m, m.pending[i], name))) {
       return -1
     }
+  }
+  if (worded) {
+    const ref = refer(t, b, m, ty)
+    let piece = ""
+    for (let i = 0; i < m.pending.length; i += 1) {
+      if (plain(m.pending[i]) == "") {
+        piece = piece + ENTRIES + "t" + String(m.base) + "x" + String(i) + HOLDS + m.shapes[i]
+      }
+    }
+    let gather = "fail Mismatch { why: misfit(v, " + literal(ref) + ", []) }"
+    if (piece != "" || m.others.length > 0) {
+      let lines = ["function z" + String(m.base) + "(mut pieces: string[]) {"]
+      if (piece != "") {
+        lines.push("const mine = " + literal(piece) + "\nif (pieces.indexOf(mine) >= 0) {\nreturn\n}\npieces.push(mine)")
+      }
+      for (const other of m.others) {
+        lines.push("z" + other + "(pieces)")
+      }
+      lines.push("}")
+      m.lines.push(lines.join("\n"))
+      gather = "let pieces: string[] = []\nz" + String(m.base) + "(pieces)\nfail Mismatch { why: misfit(v, " + literal(ref) + ", pieces) }"
+    }
+    m.lines.push("function u" + String(m.base) + "(v: Value): " + top + " fails Mismatch {\nreturn " + whole + " catch (e: Misfit) {\n" + gather + "\n}\n}")
   }
   const roots = t.roots.length
   const first = t.nodes.length
@@ -304,6 +352,9 @@ function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string):
   bindings.declare(t, b, key, t.roots[roots])
   for (let i = 0; i < m.pending.length; i += 1) {
     bindings.declare(t, b, "json." + way + "<" + m.pending[i] + ">", t.roots[roots + 1 + i])
+  }
+  if (worded) {
+    bindings.declare(t, b, "json.took<" + ty + ">", t.roots[t.roots.length - 1])
   }
   typekey.settle(t, b)
   return t.roots[roots]
@@ -361,6 +412,43 @@ function take(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, v: strin
   return raw(ty) || m.way == "give" && bare(b, ty) ? v : named(t, b, m, ty) + "(" + v + ")"
 }
 
+function refer(t: schema.Tree, b: schema.Table, mut m: Make, ty: string): string {
+  const short = plain(ty)
+  if (raw(ty) || short != "") {
+    return raw(ty) ? "v" : short
+  }
+  const name = named(t, b, m, ty)
+  const base = name.slice(1, name.indexOf("x"))
+  if (base != String(m.base) && m.others.indexOf(base) < 0) {
+    m.others.push(base)
+  }
+  return "@" + name
+}
+
+function plain(ty: string): string {
+  let marks = ""
+  let inner = ty
+  for (let depth = 0; depth < 6; depth += 1) {
+    const form = syntax.form(inner)
+    if (inner == syntax.STRING || inner == syntax.INT || inner == syntax.BOOL || inner == syntax.FLOAT) {
+      return marks + (inner == syntax.STRING ? "s" : inner == syntax.INT ? "i" : inner == syntax.BOOL ? "b" : "f")
+    }
+    if (form == syntax.OPTIONAL) {
+      marks = marks + "?"
+      inner = syntax.base(inner)
+    } else if (form == syntax.LIST) {
+      marks = marks + "["
+      inner = syntax.element(inner)
+    } else if (form == syntax.MAP && syntax.key(inner) == syntax.STRING) {
+      marks = marks + "{"
+      inner = syntax.value(inner)
+    } else {
+      return ""
+    }
+  }
+  return ""
+}
+
 function bare(b: schema.Table, ty: string): bool {
   return raw(ty) || ty == syntax.STRING || ty == syntax.INT || ty == syntax.BOOL || syntax.quoted(ty) || b.labels.has(ty)
 }
@@ -368,42 +456,52 @@ function bare(b: schema.Table, ty: string): bool {
 function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
   const kind = spot(m, ty)
   const shape = syntax.form(ty)
-  let lines = ["function " + name + "(v: Value): " + kind + " fails Mismatch {"]
+  let lines = ["function " + name + "(v: Value): " + kind + " fails Misfit {"]
   let word = "map"
   let inner: string[] = []
   if (shape == syntax.OPTIONAL) {
     m.lines.push(lines[0] + "\nreturn v == null ? null : " + take(t, b, m, syntax.base(ty), "v") + "\n}")
+    m.shapes.push("?" + refer(t, b, m, syntax.base(ty)))
     return true
   }
+  let said = ""
   if (shape == syntax.LIST) {
     word = "list"
     inner.push("let items: " + kind + " = []\nfor (const each of v) {\nitems.push(" + take(t, b, m, syntax.element(ty), "each") + ")\n}\nreturn items")
+    said = "[" + refer(t, b, m, syntax.element(ty))
   } else if (shape == syntax.MAP) {
     if (syntax.key(ty) != syntax.STRING) {
       return false
     }
     inner.push("let items: " + kind + " = new Map()\nfor (const [key, each] of v) {\nitems.set(key, " + take(t, b, m, syntax.value(ty), "each") + ")\n}\nreturn items")
+    said = "{" + refer(t, b, m, syntax.value(ty))
   } else if (ty == syntax.STRING || ty == syntax.INT || ty == syntax.BOOL) {
     word = ty
     inner.push("return v")
+    said = ty == syntax.STRING ? "s" : ty == syntax.INT ? "i" : "b"
   } else if (ty == syntax.FLOAT) {
     lines.push("if (v != null && v.kind == \"int\") {\nreturn v\n}")
     word = "decimal"
     inner.push("return parseFloat(v.literal)")
+    said = "f"
   } else if (syntax.quoted(ty) || b.labels.has(ty)) {
     word = syntax.STRING
     for (const label of typekey.spelled(t, b, ty)) {
       inner.push("if (v == " + literal(label) + ") {\nreturn " + literal(label) + "\n}")
     }
+    said = "\"" + typekey.spelled(t, b, ty).join(BETWEEN)
   } else if (wholes(t, b, ty).length > 0) {
     let tries: string[] = []
+    let parts: string[] = []
     for (const arm of wholes(t, b, ty)) {
       if (raw(arm)) {
         return false
       }
-      tries.push("try {\nreturn " + take(t, b, m, arm, "v") + "\n} catch (e: Mismatch) {\n}")
+      tries.push("try {\nreturn " + take(t, b, m, arm, "v") + "\n} catch (e: Misfit) {\n}")
+      parts.push(refer(t, b, m, arm))
     }
-    m.lines.push(lines[0] + "\n" + tries.join("\n") + "\nfail Mismatch\n}")
+    m.lines.push(lines[0] + "\n" + tries.join("\n") + "\nfail Misfit\n}")
+    m.shapes.push("|" + parts.join(BETWEEN))
     return true
   } else {
     const arms = cases(t, b, ty)
@@ -411,15 +509,18 @@ function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: st
       return false
     }
     const field = records.discriminant(t, arms[0])
+    let forms: string[] = []
     for (const arm of arms) {
       const variant = tagged.variant(t, arm)
       if (variant != 0) {
-        lines.push("try {\nreturn " + take(t, b, m, t.types[variant], "v") + "\n} catch (e: Mismatch) {\n}")
+        lines.push("try {\nreturn " + take(t, b, m, t.types[variant], "v") + "\n} catch (e: Misfit) {\n}")
+        forms.push("^" + refer(t, b, m, t.types[variant]))
         continue
       }
       let chosen = ""
       let tests: string[] = []
       let entries: string[] = []
+      let parts: string[] = []
       for (const each of t.nodes[arm].kids) {
         const got = "v.get(" + literal(t.nodes[each].text) + ")"
         const kid = t.nodes[each].kids[0]
@@ -433,13 +534,17 @@ function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: st
           }
         }
         entries.push(t.nodes[each].text + ": " + (quoted != "" ? quoted : take(t, b, m, t.types[t.nodes[each].ty], got)))
+        parts.push(quoted != "" ? (t.nodes[each].text == field ? "=" : "~") + t.nodes[each].text + HOLDS + t.nodes[kid].text : ":" + t.nodes[each].text + HOLDS + refer(t, b, m, t.types[t.nodes[each].ty]))
       }
-      const made = (tests.length > 0 ? "if (!(" + tests.join(" && ") + ")) {\nfail Mismatch\n}\n" : "") + "return { " + entries.join(", ") + " }"
+      const made = (tests.length > 0 ? "if (!(" + tests.join(" && ") + ")) {\nfail Misfit\n}\n" : "") + "return { " + entries.join(", ") + " }"
       inner.push(chosen != "" ? "if (" + chosen + ") {\n" + made + "\n}" : made)
+      forms.push(parts.join(BETWEEN))
     }
+    said = "(" + forms.join(ARMS)
   }
-  lines.push("if (v != null && v.kind == \"" + word + "\") {\n" + inner.join("\n") + "\n}\nfail Mismatch\n}")
+  lines.push("if (v != null && v.kind == \"" + word + "\") {\n" + inner.join("\n") + "\n}\nfail Misfit\n}")
   m.lines.push(lines.join("\n"))
+  m.shapes.push(said)
   return true
 }
 

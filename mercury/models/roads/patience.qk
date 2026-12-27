@@ -47,6 +47,15 @@ function currentPatience(): Patience uses files, shell {
   return patienceOf(wirecore.at(settings.getInitialSettings(), "patience"))
 }
 
+function chosenRecoveryBudgetMinutes(): int | null uses files, shell {
+  const setting = wirecore.at(settings.getInitialSettings(), "patience")
+  if (setting == null || setting.kind != "map") {
+    return null
+  }
+  const budget = wirecore.at(setting, "recoveryBudgetMinutes")
+  return budget != null && budget.kind == "int" && budget >= 0 ? budget : null
+}
+
 function customPatienceSetting(numbers: PatienceNumbers): json.Value {
   let setting: Map<string, json.Value> = new Map()
   setting.set("streamIdleSeconds", (numbers.streamIdleMs + 500) / 1000)

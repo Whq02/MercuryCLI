@@ -1,14 +1,11 @@
-function concourse(short: string): bool {
-  return short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)
-}
-
 function degraded(reason: string, short: string | null) uses files, shell, screen, network, clock, random, secrets {
   daemonLogStamp.say(`[daemon] \u{25b2} DAEMON DEGRADED \u{2014} ${reason}`)
-  if (short == null || !concourse(short)) {
+  if (short == null || !concourseAdmission.isConcourse(short)) {
     return
   }
   const rec = concourseStore.readSessionWorkers().get(short)
   if (rec != null && !concourseRecord.isNewbornRecord(rec)) {
+    settle.endWhatADeathCut(short)
     return
   }
   try {
@@ -19,7 +16,7 @@ function degraded(reason: string, short: string | null) uses files, shell, scree
 }
 
 function idle(short: string) uses files, shell, screen, network, clock, random, secrets {
-  if (!concourse(short)) {
+  if (!concourseAdmission.isConcourse(short)) {
     return
   }
   try {
@@ -41,7 +38,7 @@ function idle(short: string) uses files, shell, screen, network, clock, random, 
 }
 
 function applied(short: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
-  if (!concourse(short)) {
+  if (!concourseAdmission.isConcourse(short)) {
     return
   }
   try {
@@ -67,7 +64,7 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
       idle(short)
     },
     onRow: (short, row) => {
-      if (!concourse(short)) {
+      if (!concourseAdmission.isConcourse(short)) {
         return
       }
       try {
@@ -76,8 +73,13 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
         daemonLogStamp.say(`[daemon] ${short}: a row was not taken: ${e}`)
       }
     },
-    onFactsMoved: short => {
-      if (concourse(short)) {
+    onFactsMoved: (short, numbers) => {
+      if (!concourseAdmission.isConcourse(short)) {
+        return
+      }
+      if (numbers) {
+        seatFacts.requestNumbers(short)
+      } else {
         seatFacts.requestSessionFacts(short, false)
       }
     },
@@ -89,7 +91,7 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
       }
     },
     onChildRelaunched: (short, pid) => {
-      if (!concourse(short)) {
+      if (!concourseAdmission.isConcourse(short)) {
         return
       }
       try {
@@ -99,7 +101,7 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
       }
     },
     onChildReady: short => {
-      if (!concourse(short)) {
+      if (!concourseAdmission.isConcourse(short)) {
         return
       }
       try {
@@ -111,26 +113,22 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
       }
     },
     onChildCrashed: short => {
-      if (!concourse(short)) {
+      if (!concourseAdmission.isConcourse(short)) {
         return
       }
-      try {
-        seatFacts.publishSeatFacts(short)
-      } catch (e: shell.NotStarted | FileError | JsonError) {
-        daemonLogStamp.say(`[daemon] ${short}: its facts were not published: ${e}`)
-      }
+      seatFacts.publishSeatFacts(short)
     },
     onAsk: (short, params, requestId) => {
       try {
         return permissionAsks.holdWorkerAsk(short, params, requestId)
       } catch (e: shell.NotStarted | FileError | JsonError) {
         daemonLogStamp.say(`[daemon] ${short}: its permission ask was not held: ${e}`)
-        return permissionAsks.denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+        return permissionAsks.denial(prompts.unansweredAskRejectMessage(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
       }
     },
     onScheduleEdit: (short, params) => {
-      if (!concourse(short)) {
-        return seatFacts.jsonOf("{\"outcome\":\"refused\",\"detail\":\"unknown-session: no live worker record owns this session\"}")
+      if (!concourseAdmission.isConcourse(short)) {
+        return wirecore.parse("{\"outcome\":\"refused\",\"detail\":\"unknown-session: no live worker record owns this session\"}")
       }
       try {
         return seatFacts.answerSeatScheduleEdit(short, params)
@@ -140,12 +138,7 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
       }
     },
     onCloudSeatAsk: (short, params, requestId) => {
-      try {
-        return permissionAsks.holdCloudSeatAsk(short, params, requestId)
-      } catch (e: shell.NotStarted | FileError | JsonError) {
-        daemonLogStamp.say(`[daemon] ${short}: its cloud crewmate ask was not held: ${e}`)
-        return permissionAsks.cloudSeatAnswer("no-screen", seatAsk.CLOUD_SEAT_NO_SCREEN_REFUSAL)
-      }
+      return permissionAsks.holdCloudSeatAsk(short, params, requestId)
     }
   })
 }

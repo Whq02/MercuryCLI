@@ -1,8 +1,10 @@
 const ARCHIVE_REASON = "archived"
 
+const REST = "daemon:rest"
+
 type TerminalApplication = { identity: string, name: string, windowId?: string | null, tty?: string | null }
 
-type Activity = { state: "working" | "waiting" | "idle", subagents: int, description: string, lastTurnAt: int | null }
+type Activity = { state: "working" | "waiting" | "idle", subagents: int, description: string, lastTurnAt: int | null, waits?: crewmateLifecycle.Awaited }
 
 type Retired = { reason: "idle-empty", idleMs: int, thresholdMs: int, at: int }
 
@@ -75,6 +77,9 @@ type ConcourseWorkerRecordV1 = {
   focusedAt?: int,
   focusedBy?: string,
   focusedAlso?: FocusStamp[],
+  leftAt?: int,
+  promisedAt?: int,
+  promisedOnAccount?: bool,
   phoneHold?: PhoneHold,
   phoneFace?: string,
   terminalApplication?: TerminalApplication | null,
@@ -140,17 +145,13 @@ function turnCutStanding(rec: ConcourseWorkerRecordV1): bool {
 
 function stampStopped(rec: ConcourseWorkerRecordV1, by: string, retired: Retired | null, now: int): ConcourseWorkerRecordV1 {
   return {
-    ...rec,
-    parkIntent: null,
+    ...clearParkedFields(rec),
     stoppedAt: now,
     stoppedBy: by,
     retired: retired ?? rec.retired,
     stopRequestedAt: null,
     stopRequestedBy: null,
     stopRequestedRetired: null,
-    parkRequestedAt: null,
-    parkRequestedBy: null,
-    parkRequestedReason: null,
     pausedAt: null,
     pausedBy: null,
     crash: null
@@ -184,9 +185,11 @@ function stampParked(rec: ConcourseWorkerRecordV1, by: string, reason: string | 
     crash: null,
     focusedAt: null,
     focusedBy: null,
-    focusedAlso: null
+    focusedAlso: null,
+    promisedAt: null,
+    promisedOnAccount: null
   }
-  const home = sessionStoragePortable.getProjectDir(rec.workspaceId)
+  const home = by == REST ? null : sessionStoragePortable.getProjectDir(rec.workspaceId)
   if (home != null) {
     try {
       sessionReceipts.writeSessionCloseReceipts(home, rec.sessionId, "park", rec.agentName)
@@ -195,6 +198,10 @@ function stampParked(rec: ConcourseWorkerRecordV1, by: string, reason: string | 
     }
   }
   return parked
+}
+
+function atRest(rec: ConcourseWorkerRecordV1): bool {
+  return rec.parkedAt != null && rec.parkedBy == REST && rec.parkReason == null
 }
 
 function clearParkedFields(rec: ConcourseWorkerRecordV1): ConcourseWorkerRecordV1 {
@@ -206,8 +213,14 @@ function clearParkedFields(rec: ConcourseWorkerRecordV1): ConcourseWorkerRecordV
     parkReason: null,
     parkRequestedAt: null,
     parkRequestedBy: null,
-    parkRequestedReason: null
+    parkRequestedReason: null,
+    promisedAt: null,
+    promisedOnAccount: null
   }
+}
+
+function promised(rec: ConcourseWorkerRecordV1, at: int | null, onAccount: bool): ConcourseWorkerRecordV1 {
+  return { ...rec, promisedAt: at, promisedOnAccount: onAccount ? true : null }
 }
 
 function withdrawTerminalParkRequest(rec: ConcourseWorkerRecordV1): ConcourseWorkerRecordV1 | null {

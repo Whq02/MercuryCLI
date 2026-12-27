@@ -10,7 +10,7 @@ type BankFile = { path: string, size?: int, sha256?: string, git?: string }
 
 type BankFiles = { files: BankFile[], pinned: bool, sealedByBank: bool }
 
-type BankState = { folder?: string, path?: string, banked: bool, sealed: bool, pinned: bool, files: int, missing: int, bytes: int, verifiedAt?: string, check?: "manifest" | "download", error?: string, failedAt?: string }
+type BankState = { folder?: string, path?: string, banked: bool, sealed: bool, pinned: bool, files: int, missing: int, bytes: int, verifiedAt?: string, error?: string }
 
 type UnservedBankEntry = { key: string, name: string, path: string, bytes: int }
 
@@ -35,65 +35,43 @@ function shippedManifests(): recipes.HostWeightManifest[] {
   return read.ok ? read.value : []
 }
 
-function join(base: string, part: string): string uses files {
-  return paths.join(filesPath.style(), base, part)
-}
-
-function homeDirectory(): string uses files, shell {
-  return filesPath.homedir()
-}
-
 function registryPath(): string uses files, shell {
-  return join(hostStore.hostDirectory(), "bank.json")
+  return filesPath.join(hostStore.hostDirectory(), "bank.json")
+}
+
+function registryIn(text: string | null): BankRegistry {
+  const read = catch json.parse<BankRegistry>(text ?? "")
+  return read.ok ? read.value : { models: new Map() }
 }
 
 function readBankRegistry(): BankRegistry uses files, shell {
   const text = files.read(registryPath()) catch {
     return { models: new Map() }
   }
-  const read = catch json.parse<BankRegistry>(text)
-  return read.ok ? read.value : { models: new Map() }
+  return registryIn(text)
 }
 
-function writeBankRegistry(registry: BankRegistry) uses files, shell, clock, random fails hostStore.HostFailed {
-  try {
-    fileStore.publishAtomicSync(registryPath(), `${json.stringify(registry)}\n`, { mode: 384 })
-  } catch {
+function changeBankRegistry(change: (held: BankRegistry) => BankRegistry) uses files, shell, clock fails hostStore.HostFailed {
+  durablePublish.changed(registryPath(), text => `${json.stringify(change(registryIn(text)))}\n`, { mode: 0o600 }) catch {
     fail hostStore.HostFailed { message: "The bank\u{2019}s list could not be written." }
   }
 }
 
-function patchBankedModel(recipe: recipes.HostRecipe, entry: BankedModel | null) uses files, shell, clock, random fails hostStore.HostFailed {
-  let registry = readBankRegistry()
+function patchBankedModel(recipe: recipes.HostRecipe, entry: BankedModel | null) uses files, shell, clock fails hostStore.HostFailed {
   const key = hostVolumes.volumeModel(recipe)
-  if (entry != null) {
-    registry.models.set(key, { ...entry, recipeRow: wirecore.parse(json.stringify(recipe)) })
-  } else {
-    registry.models.delete(key)
-  }
-  writeBankRegistry(registry)
-}
-
-function isDirectory(path: string): bool uses files {
-  const stat = files.stat(path) catch {
-    return false
-  }
-  return stat.kind == "folder"
-}
-
-function fileSize(path: string): int | null uses files {
-  const stat = files.lstat(path) catch {
-    return null
-  }
-  return stat.kind == "file" ? stat.size : null
-}
-
-function resolved(path: string): string uses files, shell {
-  return hostPaths.resolved(path)
+  changeBankRegistry(held => {
+    let registry = held
+    if (entry != null) {
+      registry.models.set(key, { ...entry, recipeRow: wirecore.parse(json.stringify(recipe)) })
+    } else {
+      registry.models.delete(key)
+    }
+    return registry
+  })
 }
 
 function parentOf(path: string): string uses files, shell {
-  return paths.dirname(filesPath.style(), resolved(path))
+  return paths.dirname(filesPath.style(), hostPaths.resolved(path))
 }
 
 function recipeOf(row: json.Value): recipes.HostRecipe | null {
@@ -107,7 +85,7 @@ function bankedHostRecipes(folder: string | null): recipes.HostRecipe[] uses fil
   let rows: recipes.HostRecipe[] = []
   for (const [model, entry] of readBankRegistry().models) {
     const recipe = entry.recipeRow == null ? null : recipeOf(entry.recipeRow)
-    if (recipe == null || model != hostVolumes.volumeModel(recipe) || parentOf(entry.path) != resolved(folder) || !isDirectory(entry.path)) {
+    if (recipe == null || model != hostVolumes.volumeModel(recipe) || parentOf(entry.path) != hostPaths.resolved(folder) || !folders.folder(entry.path)) {
       continue
     }
     rows.push(recipe)
@@ -121,7 +99,7 @@ function unservedBankEntries(folder: string | null): UnservedBankEntry[] uses fi
   }
   let rows: UnservedBankEntry[] = []
   for (const [key, entry] of readBankRegistry().models) {
-    if (entry.recipeRow == null || recipeOf(entry.recipeRow) != null || parentOf(entry.path) != resolved(folder) || !isDirectory(entry.path)) {
+    if (entry.recipeRow == null || recipeOf(entry.recipeRow) != null || parentOf(entry.path) != hostPaths.resolved(folder) || !folders.folder(entry.path)) {
       continue
     }
     rows.push({ key, name: paths.basename(filesPath.style(), entry.path), path: entry.path, bytes: entry.bytes })
@@ -129,10 +107,12 @@ function unservedBankEntries(folder: string | null): UnservedBankEntry[] uses fi
   return rows
 }
 
-function forgetBankEntry(key: string) uses files, shell, clock, random fails hostStore.HostFailed {
-  let registry = readBankRegistry()
-  registry.models.delete(key)
-  writeBankRegistry(registry)
+function forgetBankEntry(key: string) uses files, shell, clock fails hostStore.HostFailed {
+  changeBankRegistry(held => {
+    let registry = held
+    registry.models.delete(key)
+    return registry
+  })
 }
 
 function mountedVolumeRoots(): string[] uses files {
@@ -140,14 +120,14 @@ function mountedVolumeRoots(): string[] uses files {
 }
 
 function bankCandidates(): string[] uses files, shell {
-  const home = homeDirectory()
-  let rows = [join(home, "mercury-model-bank"), join(home, "models")]
+  const home = filesPath.homedir()
+  let rows = [filesPath.join(home, "mercury-model-bank"), filesPath.join(home, "models")]
   for (const root of mountedVolumeRoots()) {
     const names = files.list(root) catch {
       continue
     }
     for (const entry of names) {
-      rows.push(join(join(root, entry.name), "mercury-model-bank"))
+      rows.push(filesPath.join(filesPath.join(root, entry.name), "mercury-model-bank"))
     }
   }
   return rows
@@ -155,35 +135,35 @@ function bankCandidates(): string[] uses files, shell {
 
 function bankFolder(): string | null uses files, shell {
   const remembered = readBankRegistry().folder
-  if (remembered != null && isDirectory(remembered)) {
+  if (remembered != null && folders.folder(remembered)) {
     return remembered
   }
-  return bankCandidates().find(isDirectory)
+  return bankCandidates().find(folders.folder)
 }
 
 function rememberBankFolder(path: string): string uses files, shell, clock, random fails hostStore.HostFailed {
   const named = path.trim()
-  const folder = named.startsWith("~/") || named.startsWith("~\\") ? join(homeDirectory(), named.slice(2)) : resolved(named)
+  const folder = named.startsWith("~/") || named.startsWith("~\\") ? filesPath.join(filesPath.homedir(), named.slice(2)) : hostPaths.resolved(named)
   if (named == "" || !paths.isAbsolute(filesPath.style(), folder) || folder.includes("\u{0}") || folder.includes("\r") || folder.includes("\n")) {
     fail hostStore.HostFailed { message: "Give an absolute folder path on this computer." }
   }
   folders.make(folder) catch {
   }
-  if (!isDirectory(folder)) {
+  if (!folders.folder(folder)) {
     fail hostStore.HostFailed { message: "That path is not a folder." }
   }
-  writeBankRegistry({ ...readBankRegistry(), folder })
+  changeBankRegistry(held => ({ ...held, folder }))
   return folder
 }
 
 function shortFolder(folder: string): string uses files, shell {
-  const home = homeDirectory()
+  const home = filesPath.homedir()
   const sep = filesPath.style() == "windows" ? "\\" : "/"
   return home != "" && (folder == home || folder.startsWith(`${home}${sep}`)) ? `~${folder.slice(home.length)}` : folder
 }
 
 function bankModelFolder(folder: string, recipe: recipes.HostRecipe): string uses files {
-  return join(folder, recipe.model.replaceAll("/", "--"))
+  return filesPath.join(folder, recipe.model.replaceAll("/", "--"))
 }
 
 function folderMatches(path: string, recipe: recipes.HostRecipe) : bool uses files, shell {
@@ -193,26 +173,26 @@ function folderMatches(path: string, recipe: recipes.HostRecipe) : bool uses fil
   if (stat.kind != "folder") {
     return false
   }
-  const sumsText = files.read(join(path, "SHA256SUMS")) catch {
+  const sumsText = files.read(filesPath.join(path, "SHA256SUMS")) catch {
     return false
   }
   const sums = boxBank.parseBankSums(sumsText) catch {
     return false
   }
   const listed = bankFiles(recipe, path)
-  if (listed.files.length == 0 || listed.files.some(file => (!sums.has(file.path) && file.git == null) || fileSize(join(path, file.path)) == null || (file.size != null && fileSize(join(path, file.path)) != file.size))) {
+  if (listed.files.length == 0 || listed.files.some(file => (!sums.has(file.path) && file.git == null) || quietly.fileSize(filesPath.join(path, file.path)) == null || (file.size != null && quietly.fileSize(filesPath.join(path, file.path)) != file.size))) {
     return false
   }
   if (listed.pinned && listed.files.some(file => file.sha256 != null)) {
     return listed.files.every(file => file.sha256 == null || sums.get(file.path) == file.sha256)
   }
   for (const name of ["manifest.json", "config.json"]) {
-    const text = files.read(join(path, name)) catch {
+    const text = files.read(filesPath.join(path, name)) catch {
       continue
     }
     const manifest = wirecore.parse(text)
     for (const key of ["model", "repo_id", "_name_or_path"]) {
-      if (hostHttp.str(manifest, key) == recipe.model) {
+      if (wirecore.textOrNull(manifest, key) == recipe.model) {
         return true
       }
     }
@@ -223,11 +203,11 @@ function folderMatches(path: string, recipe: recipes.HostRecipe) : bool uses fil
 
 function bankModelPath(folder: string, recipe: recipes.HostRecipe): string uses files, shell {
   const canonical = bankModelFolder(folder, recipe)
-  if (isDirectory(canonical)) {
+  if (folders.folder(canonical)) {
     return canonical
   }
   const entry = readBankRegistry().models.get(hostVolumes.volumeModel(recipe))
-  if (entry != null && parentOf(entry.path) == resolved(folder) && isDirectory(entry.path)) {
+  if (entry != null && parentOf(entry.path) == hostPaths.resolved(folder) && folders.folder(entry.path)) {
     return entry.path
   }
   const children = files.list(folder) catch {
@@ -235,7 +215,7 @@ function bankModelPath(folder: string, recipe: recipes.HostRecipe): string uses 
   }
   let matching: string[] = []
   for (const child of children) {
-    const path = join(folder, child.name)
+    const path = filesPath.join(folder, child.name)
     if (folderMatches(path, recipe)) {
       matching.push(path)
     }
@@ -248,7 +228,7 @@ function weightManifests(): recipes.HostWeightManifest[] uses files, shell {
   if (local == "") {
     return SHIPPED_MANIFESTS
   }
-  const text = files.read(resolved(local)) catch {
+  const text = files.read(hostPaths.resolved(local)) catch {
     return []
   }
   const read = catch json.parse<recipes.HostWeightManifest[]>(text)
@@ -326,7 +306,7 @@ function bankFiles(recipe: recipes.HostRecipe, path: string): BankFiles uses fil
     return { files: [{ path: weightFile }], pinned: false, sealedByBank: false }
   }
   const named = ["config.json", "model.safetensors.index.json"]
-  const indexText = files.read(join(path, "model.safetensors.index.json")) catch {
+  const indexText = files.read(filesPath.join(path, "model.safetensors.index.json")) catch {
     return { files: named.map(file => ({ path: file })), pinned: false, sealedByBank: false }
   }
   let shards: string[] = []
@@ -377,23 +357,23 @@ function bankState(recipe: recipes.HostRecipe, folder: string | null): BankState
   let bytes = 0
   let missing = 0
   for (const file of listed.files) {
-    const size = fileSize(join(path, file.path))
+    const size = quietly.fileSize(filesPath.join(path, file.path))
     if (size == null || (file.size != null && size != file.size)) {
       missing += 1
     } else {
       bytes += size
     }
   }
-  const sums = fileSize(join(path, "SHA256SUMS")) == null ? null : sumsHash(join(path, "SHA256SUMS"))
+  const sums = quietly.fileSize(filesPath.join(path, "SHA256SUMS")) == null ? null : sumsHash(filesPath.join(path, "SHA256SUMS"))
   const banked = listed.files.length > 0 && missing == 0 && sums != null
   const entry = readBankRegistry().models.get(hostVolumes.volumeModel(recipe))
   const current = entry != null && entry.path == path && entry.sha256 == sums
   let state: BankState = { folder, path, banked, sealed: sums != null, pinned: listed.pinned, files: listed.files.length, missing, bytes }
   if (banked && current && entry?.verifiedAt != null) {
-    state = { ...state, verifiedAt: entry?.verifiedAt, check: entry?.check }
+    state = { ...state, verifiedAt: entry?.verifiedAt }
   }
   if (entry?.error != null) {
-    state = { ...state, error: entry?.error, failedAt: entry?.failedAt }
+    state = { ...state, error: entry?.error }
   }
   return state
 }
@@ -404,51 +384,19 @@ function bankFree(folder: string): int | null uses files {
   }
 }
 
-function short(value: float, places: int): string {
-  let text = spendSpelling.fixed(value, places)
-  if (text.includes(".")) {
-    while (text.endsWith("0")) {
-      text = text.slice(0, text.length - 1)
-    }
-    if (text.endsWith(".")) {
-      text = text.slice(0, text.length - 1)
-    }
-  }
-  return text
-}
-
 function sizeWords(gb: float): string {
   if (gb >= 1000.0) {
     return `${spendSpelling.fixed(gb / 1000.0, 1)} TB`
   }
   if (gb >= 1.0) {
-    return `${gb >= 10.0 ? `${Math.round(gb)}` : short(gb, 1)} GB`
+    return `${gb >= 10.0 ? `${Math.round(gb)}` : hostCosts.trimmed(gb, 1)} GB`
   }
-  return gb >= 0.001 ? `${short(gb * 1000.0, 1)} MB` : `${short(gb * 1000000.0, 1)} KB`
+  return gb >= 0.001 ? `${hostCosts.trimmed(gb * 1000.0, 1)} MB` : `${hostCosts.trimmed(gb * 1000000.0, 1)} KB`
 }
 
 function bytesWords(bytes: int): string {
   const held: float = bytes
   return sizeWords(held / 1000000000.0)
-}
-
-function folderBytes(path: string): int uses files {
-  let total = 0
-  const names = files.list(path) catch {
-    return 0
-  }
-  for (const entry of names) {
-    const file = join(path, entry.name)
-    const stat = files.lstat(file) catch {
-      continue
-    }
-    if (stat.kind == "folder") {
-      total += folderBytes(file)
-    } else if (stat.kind == "file") {
-      total += stat.size
-    }
-  }
-  return total
 }
 
 function bootMinutes(recipe: recipes.HostRecipe, volume: hostVolumes.KeptVolume | null): string {
@@ -566,8 +514,8 @@ function verifyBank<D>(recipe: recipes.HostRecipe, folder: string, progress: (te
   if (listed.files.length == 0) {
     fail hostStore.HostFailed { message: "This recipe names no weight files to verify." }
   }
-  const sumsPath = join(path, "SHA256SUMS")
-  if (fileSize(sumsPath) == null) {
+  const sumsPath = filesPath.join(path, "SHA256SUMS")
+  if (quietly.fileSize(sumsPath) == null) {
     fail hostStore.HostFailed { message: `No SHA256SUMS in ${path}${itemGap.GAP}b banks the weights and seals one.` }
   }
   const sumsText = files.read(sumsPath) catch {
@@ -587,8 +535,8 @@ function verifyBank<D>(recipe: recipes.HostRecipe, folder: string, progress: (te
     }
     const file = listed.files[index]
     progress(`verifying ${index + 1}/${listed.files.length}${itemGap.GAP}${paths.basename("posix", file.path)}`)
-    const target = join(path, file.path)
-    if (fileSize(target) == null) {
+    const target = filesPath.join(path, file.path)
+    if (quietly.fileSize(target) == null) {
       fail hostStore.HostFailed { message: `Missing from the bank: ${file.path}` }
     }
     const hashed = hashFile(target, (file.git ?? "") != "")
@@ -607,28 +555,23 @@ function verifyBank<D>(recipe: recipes.HostRecipe, folder: string, progress: (te
   return receipt
 }
 
+function withSums(existing: string | null, sums: Map<string, string>): string {
+  let rows: Map<string, string> = boxBank.parseBankSums(existing ?? "") catch {
+    new Map()
+  }
+  for (const [file, sum] of sums) {
+    rows.set(file, sum)
+  }
+  return `${rows.keys().map(file => `${rows.get(file) ?? ""}  ${file}`).join("\n")}\n`
+}
+
 function sealBank(recipe: recipes.HostRecipe, folder: string, progress: BankProgress, stopped: () => bool): BankReceipt uses files, shell, clock, random fails hostStore.HostFailed {
   const path = bankModelPath(folder, recipe)
   const listed = bankFiles(recipe, path)
   if (listed.files.length == 0) {
     fail hostStore.HostFailed { message: "This recipe names no weight files to seal." }
   }
-  let names: string[] = []
-  let rows: Map<string, string> = new Map()
-  const existing: string | null = files.read(join(path, "SHA256SUMS")) catch {
-    null
-  }
-  if (existing != null) {
-    const parsed: Map<string, string> | null = boxBank.parseBankSums(existing) catch {
-      null
-    }
-    if (parsed != null) {
-      for (const file of parsed.keys()) {
-        names.push(file)
-        rows.set(file, parsed.get(file) ?? "")
-      }
-    }
-  }
+  let sums: Map<string, string> = new Map()
   let bytes = 0
   for (let index = 0; index < listed.files.length; index += 1) {
     if (stopped()) {
@@ -636,8 +579,8 @@ function sealBank(recipe: recipes.HostRecipe, folder: string, progress: BankProg
     }
     const file = listed.files[index]
     progress(`hashing ${index + 1}/${listed.files.length}${itemGap.GAP}${paths.basename("posix", file.path)}`)
-    const target = join(path, file.path)
-    if (fileSize(target) == null) {
+    const target = filesPath.join(path, file.path)
+    if (quietly.fileSize(target) == null) {
       fail hostStore.HostFailed { message: `Missing after the download: ${file.path}` }
     }
     const hashed = hashFile(target, (file.git ?? "") != "")
@@ -645,14 +588,14 @@ function sealBank(recipe: recipes.HostRecipe, folder: string, progress: BankProg
     if (mismatch != null) {
       fail hostStore.HostFailed { message: `${file.path}${itemGap.GAP}${mismatch}`, wrong: target }
     }
-    if (!rows.has(file.path)) {
-      names.push(file.path)
-    }
-    rows.set(file.path, hashed.sha256)
+    sums.set(file.path, hashed.sha256)
     bytes += hashed.size
   }
-  const sumsText = `${names.map(file => `${rows.get(file) ?? ""}  ${file}`).join("\n")}\n`
-  fileStore.publishAtomicSync(join(path, "SHA256SUMS"), sumsText, { mode: 420 }) catch {
+  let sumsText = ""
+  durablePublish.changed(filesPath.join(path, "SHA256SUMS"), text => {
+    sumsText = withSums(text, sums)
+    return sumsText
+  }, { mode: 0o644 }) catch {
     fail hostStore.HostFailed { message: `SHA256SUMS could not be written in ${path}` }
   }
   const receipt: BankReceipt = { sha256: hash.sha256Hex(sumsText), bytes, files: listed.files.length, check: listed.pinned && !listed.sealedByBank ? "manifest" : "download", at: dates.iso(clock.now()) }
@@ -661,6 +604,6 @@ function sealBank(recipe: recipes.HostRecipe, folder: string, progress: BankProg
 }
 
 function hfVenvSteps(own: string, venv: string): string[] {
-  const sh = boxExecution.shQuote
+  const sh = shellQuoting.posixSingleQuote
   return ["mkdir -p " + sh(own), "cd " + sh(own), "made=; tried=; failed=", "if " + sh(`${venv}/bin/python`) + " -I -m pip --version >/dev/null 2>&1; then made=kept; fi", "dirs=$IFS; IFS=:; for dir in $PATH; do IFS=$dirs; [ -z \"$made\" ] || break; py=$(\"$dir/python3\" -I -c " + sh("import os, sys; print(os.path.realpath(sys.executable) + \"|\" + sys.executable)") + " 2>/dev/null | tail -n 1); real=${py%%|*}; py=${py#*|}; [ -f \"$py\" ] && [ -x \"$py\" ] || continue; case \"$tried\" in *\"|$real|\"*) continue;; esac; tried=\"$tried|$real|\"; if said=$(\"$py\" -I -m venv --clear " + sh(venv) + " 2>&1); then made=$py; else failed=\"$failed $py\"; printf " + sh("%s\n%s\n") + " \"$py -I -m venv failed:\" \"$said\" >&2; fi; done; IFS=$dirs", "[ -n \"$made\" ] || { if [ -n \"$failed\" ]; then echo \"The Hugging Face downloader needs a Python that can make a virtual environment, and -m venv failed with every python3 on PATH:$failed\" >&2; else echo \"The Hugging Face downloader needs python3 to make its environment, and none was found on PATH\" >&2; fi; exit 1; }"]
 }

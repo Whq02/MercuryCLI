@@ -54,18 +54,6 @@ function configBlock(): json.Value uses files, shell {
   return block
 }
 
-function trimSlashes(text: string): string {
-  let end = text.length
-  while (end > 0 && text[end - 1] == "/") {
-    end -= 1
-  }
-  return text.slice(0, end)
-}
-
-function flagText(name: flagNames.Flag): string uses shell {
-  return (flagRegistry.flagEnv(name) ?? "").trim()
-}
-
 function configuredCompatEndpoints(): CompatEndpoint[] uses files, shell fails CompatSettingsError {
   const block = configBlock()
   const issue = compatProvider.compatProviderIssue(block)
@@ -80,7 +68,7 @@ function configuredCompatEndpoints(): CompatEndpoint[] uses files, shell fails C
       names.push(name)
       entries.push(compatProvider.endpointSettings(block.map.get(name) ?? null))
     }
-    if (!block.map.has("default") && flagText("MERCURY_COMPAT_BASE_URL") != "") {
+    if (!block.map.has("default") && flagRegistry.flagText("MERCURY_COMPAT_BASE_URL") != "") {
       names = ["default", ...names]
       entries = [{}, ...entries]
     }
@@ -92,17 +80,17 @@ function configuredCompatEndpoints(): CompatEndpoint[] uses files, shell fails C
   for (let i = 0; i < names.length; i += 1) {
     const name = names[i]
     const entry = entries[i]
-    const fromEnv = name == "default" ? flagText("MERCURY_COMPAT_BASE_URL") : ""
-    const baseUrl = trimSlashes(fromEnv != "" ? fromEnv : (entry.baseUrl ?? "").trim())
+    const fromEnv = name == "default" ? flagRegistry.flagText("MERCURY_COMPAT_BASE_URL") : ""
+    const baseUrl = strings.trimTrailing(fromEnv != "" ? fromEnv : (entry.baseUrl ?? "").trim(), "/")
     if (baseUrl == "") {
       continue
     }
     if (!compatProvider.baseUrlFits(baseUrl)) {
       fail CompatSettingsError { message: `compatProvider.${name}.baseUrl: must be an http(s) URL without credentials, query or fragment` }
     }
-    const envLabel = name == "default" ? flagText("MERCURY_COMPAT_LABEL") : ""
+    const envLabel = name == "default" ? flagRegistry.flagText("MERCURY_COMPAT_LABEL") : ""
     const label = envLabel != "" ? envLabel : (entry.label ?? "").trim() != "" ? (entry.label ?? "").trim() : named ? name : "Custom endpoint"
-    const envModels = name == "default" ? flagText("MERCURY_COMPAT_MODELS") : ""
+    const envModels = name == "default" ? flagRegistry.flagText("MERCURY_COMPAT_MODELS") : ""
     const models = (envModels != "" ? envModels.split(",") : entry.models ?? []).map(id => id.trim()).filter(id => id != "")
     let endpoint: CompatEndpoint = { name, named, baseUrl, label, models }
     const keyCommand = entry.keyCommand

@@ -5,73 +5,63 @@ type Input = {
   frameIndex: int, frameText: string | null, force: bool | null, x: float | null, y: float | null, text: string | null, secretRef: string | null, clear: bool | null,
   enter: bool | null, dy: float | null, timeoutMs: float | null, state: string | null, mode: string | null, values: string[] | null, key: string | null,
   modifiers: string[] | null, buildId: string | null, width: float | null, height: float | null, deviceScaleFactor: float | null, emulation: json.Value,
-  emulationGiven: bool, offset: float | null, limit: float | null, fullPage: bool | null, downloadId: string | null, files: string[] | null, label: string | null
+  emulationGiven: bool, offset: float | null, limit: float | null, fullPage: bool | null, downloadId: string | null, files: string[] | null, label: string | null,
+  dialog: string | null, dialogText: string | null, script: string | null,
+  button: string | null, doubleClick: bool | null, to: string | null
 }
 
 type Output = { op: string, result: resultText.Pair, outcome: string, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string }
 
-const OPS = ["status", "open", "attach", "click", "type", "scroll", "waitFor", "back", "reload", "select", "press", "hover", "viewport", "devices", "provision", "extract", "console", "info", "screenshot", "upload", "download", "close"]
+const OPS = ["status", "open", "attach", "click", "type", "scroll", "waitFor", "back", "reload", "select", "press", "hover", "drag", "viewport", "devices", "provision", "extract", "script", "console", "info", "screenshot", "upload", "download", "close"]
 
-const ACT_OPS = ["open", "click", "type", "scroll", "back", "reload", "select", "press", "hover", "upload"]
+const ACT_OPS = ["open", "click", "drag", "type", "scroll", "back", "reload", "select", "press", "hover", "upload", "script"]
 
-const FRONT_OPS = ["click", "type", "scroll", "back", "reload", "select", "press", "hover", "screenshot", "upload"]
+const FRONT_OPS = ["click", "drag", "type", "scroll", "back", "reload", "select", "press", "hover", "screenshot", "upload", "script"]
 
 const TABLESS_OPS = ["status", "devices", "provision", "download", "attach"]
 
+const PAGELESS_OPS = [...TABLESS_OPS, "console", "close"]
+
 const ATTACHED_ASK_OPS = ["waitFor", "viewport", "extract", "console", "screenshot"]
 
-const TOUCH_OPS = ["click", "type", "select", "press", "upload"]
+const AGAIN_OPS = ["click", "drag", "type", "scroll", "select", "hover", "waitFor", "extract", "screenshot", "info", "script"]
 
-const PRESS_KEYS = ["Enter", "Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown"]
+const PAGE_OPS = ["open", "reload", "back"]
 
-const TEXT_INPUT_TYPES = ["", "text", "search", "url", "tel", "email", "number", "password", "date", "datetime-local", "month", "week", "time"]
+const READ_AFTER_OPS = [...PAGE_OPS, "click", "drag", "type", "press", "select", "scroll", "hover", "waitFor", "script"]
+
+const TOUCH_OPS = ["click", "drag", "type", "select", "press", "upload", "script"]
+
+const TEXT_INPUT_TYPES = ["", "text", "search", "url", "tel", "email", "number", "password"]
+
+const SET_INPUT_FORMS: Map<string, string> = {
+  date: "2026-12-31",
+  time: "14:30",
+  "datetime-local": "2026-12-31T14:30",
+  month: "2026-12",
+  week: "2026-W53",
+  color: "#1a2b3c",
+  range: "a number",
+}
 
 const EXTRACT_CAP = 15000
 const WAIT_DEFAULT_MS = 10000
 const WAIT_CAP_MS = 30000
 
-const FIELD_NAMES = ["op", "tab", "url", "endpoint", "persist", "waitUntil", "selector", "frame", "force", "x", "y", "text", "secretRef", "clear", "enter", "dy", "timeoutMs", "state", "mode", "values", "key", "modifiers", "buildId", "width", "height", "deviceScaleFactor", "emulation", "offset", "limit", "fullPage", "downloadId", "files", "label"]
-
-function kindOf(v: json.Value): string {
-  if (v == null) {
-    return "null"
-  }
-  switch (v.kind) {
-    case "bool":
-      return "boolean"
-    case "int", "decimal":
-      return "number"
-    case "string":
-      return "string"
-    case "list":
-      return "array"
-  }
-  return "object"
-}
+const FIELD_NAMES = ["op", "tab", "url", "endpoint", "persist", "waitUntil", "selector", "frame", "force", "x", "y", "text", "secretRef", "clear", "enter", "dy", "timeoutMs", "state", "mode", "values", "key", "modifiers", "buildId", "width", "height", "deviceScaleFactor", "emulation", "offset", "limit", "fullPage", "downloadId", "files", "label", "dialog", "dialogText", "script", "button", "doubleClick", "to"]
 
 function blank(op: string): Input {
   return {
     op, tab: null, url: null, endpoint: null, persist: null, waitUntil: null, selector: null, frameIndex: -1, frameText: null, force: null, x: null, y: null,
     text: null, secretRef: null, clear: null, enter: null, dy: null, timeoutMs: null, state: null, mode: null, values: null, key: null, modifiers: null,
     buildId: null, width: null, height: null, deviceScaleFactor: null, emulation: null, emulationGiven: false, offset: null, limit: null, fullPage: null,
-    downloadId: null, files: null, label: null
+    downloadId: null, files: null, label: null, dialog: null, dialogText: null, script: null, button: null, doubleClick: null, to: null
   }
-}
-
-function number(v: json.Value): float | null {
-  if (v != null && v.kind == "int") {
-    return 0.0 + v.int
-  }
-  if (v != null && v.kind == "decimal") {
-    const read = parseNumber(v.literal)
-    return read
-  }
-  return null
 }
 
 function read(given: json.Value): Input fails Invalid {
   if (given == null || given.kind != "map") {
-    fail Invalid { lines: [browserValidationText.expectsType("", "object", kindOf(given))] }
+    fail Invalid { lines: [browserValidationText.expectsType("", "object", jsonvalue.kindName(given))] }
   }
   const args = given.map
   let lines: resultText.Pair[] = []
@@ -85,10 +75,14 @@ function read(given: json.Value): Input fails Invalid {
       continue
     }
     switch (key) {
-      case "op", "waitUntil", "state", "mode": {
-        const allowed = key == "op" ? OPS : key == "waitUntil" ? ["domcontentloaded", "load", "networkidle2"] : key == "state" ? ["visible", "attached", "hidden"] : ["text", "tree"]
+      case "op", "waitUntil", "state", "mode", "dialog", "button": {
+        const allowed = key == "op" ? OPS : key == "waitUntil" ? ["domcontentloaded", "load", "networkidle2"] : key == "state" ? ["visible", "attached", "hidden"] : key == "dialog" ? ["accept"] : key == "button" ? ["left", "right", "middle"] : ["text", "tree"]
         if (v == null || v.kind != "string" || !allowed.includes(v.string)) {
           lines.push(browserValidationText.oneOf(key, allowed))
+        } else if (key == "dialog") {
+          input.dialog = v.string
+        } else if (key == "button") {
+          input.button = v.string
         } else if (key == "op") {
           input.op = v.string
         } else if (key == "waitUntil") {
@@ -99,9 +93,9 @@ function read(given: json.Value): Input fails Invalid {
           input.mode = v.string
         }
       }
-      case "tab", "url", "endpoint", "selector", "text", "secretRef", "key", "buildId", "downloadId", "label": {
+      case "tab", "url", "endpoint", "selector", "text", "secretRef", "key", "buildId", "downloadId", "label", "dialogText", "script", "to": {
         if (v == null || v.kind != "string") {
-          lines.push(browserValidationText.expectsType(key, "string", kindOf(v)))
+          lines.push(browserValidationText.expectsType(key, "string", jsonvalue.kindName(v)))
         } else {
           switch (key) {
             case "tab":
@@ -124,12 +118,18 @@ function read(given: json.Value): Input fails Invalid {
               input.downloadId = v.string
             case "label":
               input.label = v.string
+            case "dialogText":
+              input.dialogText = v.string
+            case "script":
+              input.script = v.string
+            case "to":
+              input.to = v.string
           }
         }
       }
-      case "persist", "force", "clear", "enter", "fullPage": {
+      case "persist", "force", "clear", "enter", "fullPage", "doubleClick": {
         if (v == null || v.kind != "bool") {
-          lines.push(browserValidationText.expectsType(key, "boolean", kindOf(v)))
+          lines.push(browserValidationText.expectsType(key, "boolean", jsonvalue.kindName(v)))
         } else {
           switch (key) {
             case "persist":
@@ -142,13 +142,15 @@ function read(given: json.Value): Input fails Invalid {
               input.enter = v.bool
             case "fullPage":
               input.fullPage = v.bool
+            case "doubleClick":
+              input.doubleClick = v.bool
           }
         }
       }
       case "x", "y", "dy", "timeoutMs", "width", "height", "deviceScaleFactor", "offset", "limit": {
-        const n = number(v)
+        const n = jsonvalue.floatOf(v)
         if (n == null) {
-          lines.push(browserValidationText.expectsType(key, "number", kindOf(v)))
+          lines.push(browserValidationText.expectsType(key, "number", jsonvalue.kindName(v)))
         } else {
           switch (key) {
             case "x":
@@ -183,7 +185,7 @@ function read(given: json.Value): Input fails Invalid {
       }
       case "values", "files", "modifiers": {
         if (v == null || v.kind != "list") {
-          lines.push(browserValidationText.expectsType(key, "array", kindOf(v)))
+          lines.push(browserValidationText.expectsType(key, "array", jsonvalue.kindName(v)))
         } else {
           let items: string[] = []
           let i = 0
@@ -191,7 +193,7 @@ function read(given: json.Value): Input fails Invalid {
             if (key == "modifiers" && (item == null || item.kind != "string" || !["Shift", "Control", "Alt", "Meta"].includes(item.string))) {
               lines.push(browserValidationText.oneOf(`modifiers.${i}`, ["Shift", "Control", "Alt", "Meta"]))
             } else if (item == null || item.kind != "string") {
-              lines.push(browserValidationText.expectsType(`${key}.${i}`, "string", kindOf(item)))
+              lines.push(browserValidationText.expectsType(`${key}.${i}`, "string", jsonvalue.kindName(item)))
             } else {
               items.push(item.string)
             }
@@ -208,7 +210,7 @@ function read(given: json.Value): Input fails Invalid {
       }
       case "emulation": {
         if (v == null || v.kind != "map") {
-          lines.push(browserValidationText.expectsType(key, "object", kindOf(v)))
+          lines.push(browserValidationText.expectsType(key, "object", jsonvalue.kindName(v)))
         } else {
           input.emulation = v
           input.emulationGiven = true
@@ -234,7 +236,7 @@ function frameGiven(input: Input): bool {
 function frameJson(input: Input): string {
   const text = input.frameText
   if (text != null) {
-    return cdp.quote(text)
+    return wirecore.quote(text)
   }
   return input.frameIndex >= 0 ? `${input.frameIndex}` : "null"
 }

@@ -5,7 +5,7 @@ let started = 0
 let progress = 0
 let touched = 0
 let parked = 0
-let promiseUntil = 0
+let promises: Map<string, int> = new Map()
 
 door function arm() uses shell {
   limitMs = deadline.minutesKnobToMs(flagRegistry.flagEnv("MERCURY_HEADLESS_IDLE_MINUTES"), DEFAULT_HEADLESS_IDLE_MINUTES)
@@ -17,7 +17,7 @@ door function begin() {
   touched = started
   parked = 0
   progress = 0
-  promiseUntil = 0
+  promises = new Map()
 }
 
 door function noteParked() {
@@ -36,15 +36,27 @@ door function noteSettled() {
   progress += 1
 }
 
-door function promised(ms: int) {
+door function promised(ms: int, seat: string) {
   structuredIO.wakeWriter()
-  promiseUntil = ms <= 0 ? 0 : clock.ticks() / 1000000 + ms
+  if (ms <= 0) {
+    promises.delete(seat)
+  } else {
+    promises.set(seat, clock.ticks() / 1000000 + ms)
+  }
+}
+
+door function promiseUntil(): int {
+  let until = 0
+  for (const each of promises.values()) {
+    until = max(until, each)
+  }
+  return until
 }
 
 door function stop() {
   started = 0
   parked = 0
-  promiseUntil = 0
+  promises = new Map()
 }
 
 function progressInterval(limit: int): int {
@@ -54,14 +66,14 @@ function progressInterval(limit: int): int {
 door function remainingMs(): int {
   if (started == 0 || limitMs <= 0) return clock.NO_DEADLINE
   const now = clock.ticks() / 1000000
-  const until = parked > 0 ? touched + progressInterval(limitMs) : now < promiseUntil ? min(promiseUntil, touched + progressInterval(limitMs)) : touched + limitMs
+  const until = parked > 0 ? touched + progressInterval(limitMs) : now < promiseUntil() ? min(promiseUntil(), touched + progressInterval(limitMs)) : touched + limitMs
   return max(1, until - now)
 }
 
 door function tick(advanced: bool): string | null {
   if (started == 0 || limitMs <= 0) return null
   const now = clock.ticks() / 1000000
-  if (advanced || parked > 0 || now < promiseUntil) {
+  if (advanced || parked > 0 || now < promiseUntil()) {
     if (advanced || now - touched >= progressInterval(limitMs)) {
       touched = now
       progress += 1

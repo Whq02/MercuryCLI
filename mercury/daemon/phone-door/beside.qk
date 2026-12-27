@@ -1,0 +1,109 @@
+const WORDS_CHARS = 240
+const ENDED_SHOWN = 8
+
+type Work = { runs: bool, at: int, row: json.Value }
+
+function clipped(text: string): string {
+  const one = text.split("\n").map(line => line.trim()).filter(line => line != "").join(" ")
+  return one.length > WORDS_CHARS ? `${textSegments.sliceHeadAtGrapheme(one, WORDS_CHARS)}\u{2026}` : one
+}
+
+function closed(own: bool, flag: () => bool uses files, shell): bool uses files, shell {
+  if (!own) {
+    return false
+  }
+  return flag()
+}
+
+function modesOf(rec: concourseRecord.ConcourseWorkerRecordV1, own: bool): json.Value uses files, shell {
+  let modes: string[] = []
+  if (!closed(own, () => !permissionSetup.isFlowGateEnabled())) modes.push("flow")
+  if (rec.bypassConsent == true && !closed(own, () => permissionSetup.isSovereignDisabled())) modes.push("sovereign")
+  modes.push("default")
+  return { kind: "list", list: modes.map(mode => jsonvalue.text(mode)) }
+}
+
+function rowOf(id: string, kind: string, name: string, command: string, status: string, since: int, ended: int | null): Work {
+  let m: Map<string, json.Value> = new Map()
+  m.set("id", jsonvalue.text(id))
+  m.set("kind", jsonvalue.text(kind))
+  m.set("name", jsonvalue.text(clipped(name)))
+  if (command != "") m.set("command", jsonvalue.text(clipped(command)))
+  m.set("status", jsonvalue.text(status))
+  m.set("since", jsonvalue.text(dates.iso(since)))
+  if (ended != null) m.set("ended", jsonvalue.text(dates.iso(ended)))
+  return { runs: status == "running", at: ended ?? since, row: { kind: "map", map: m } }
+}
+
+function statusOf(status: string): string {
+  return status == "running" || status == "completed" || status == "failed" ? status : "stopped"
+}
+
+function taskOf(row: connectorTypes.WorkRowV1): Work {
+  const said = row.description ?? ""
+  const command = row.command ?? ""
+  return rowOf(row.id, row.kind == "shell" || row.kind == "service" ? "command" : row.kind, said == "" ? row.name : said, command == said ? "" : command, statusOf(row.status), row.startTime, row.endTime ?? null)
+}
+
+function goalOf(card: connectorTypes.MissionCardFactV1 | null): json.Value[] {
+  const since = card == null ? null : instants.read(card.setAt)
+  if (card == null || since == null) {
+    return []
+  }
+  const outcome = card.outcome
+  if (card.state == "met") {
+    return outcome == null ? [] : [rowOf(missionCard.GOAL_WORK_ID, "workflow", card.goal, "/goal", "completed", since, instants.read(outcome.metAt)).row]
+  }
+  if (!missionCard.missionCardStands(card.state)) {
+    return []
+  }
+  const paused = card.state == "paused"
+  const row = rowOf(missionCard.GOAL_WORK_ID, "workflow", card.goal, "/goal", paused ? "stopped" : "running", since, null).row
+  if (!paused || row == null || row.kind != "map") {
+    return [row]
+  }
+  let m = row.map
+  m.set("paused", { kind: "bool", bool: true })
+  return [{ kind: "map", map: m }]
+}
+
+function workOf(facts: seatProjections.SessionFactsV1 | null, services: connectorTypes.WorkRowV1[]): json.Value {
+  const rows = (facts?.work ?? []).filter(row => row.kind != "agent" && row.foreground != true).concat(services).map(row => taskOf(row))
+  const ended = rows.filter(one => !one.runs).sorted((a, b) => b.at - a.at)
+  return { kind: "list", list: goalOf(facts?.missionCard).concat(rows.filter(one => one.runs).concat(ended.slice(0, ENDED_SHOWN)).map(one => one.row)) }
+}
+
+function wordsOf(schedule: saturn.SaturnScheduleV1 | null): string {
+  if (schedule == null) {
+    return ""
+  }
+  const action = schedule.action
+  return action.kind == "fire" ? noticeRows.withoutWakeReason(action.prompt) : action.birth.title ?? action.birth.opening ?? ""
+}
+
+function scheduleRow(row: saturn.SaturnFactsRowV1, schedule: saturn.SaturnScheduleV1 | null): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("id", jsonvalue.text(row.id))
+  m.set("name", jsonvalue.text(clipped(row.title ?? wordsOf(schedule))))
+  m.set("when", jsonvalue.text(noticeRows.wakeDelayOfSpelling(row.when) == null ? row.when : noticeRows.SELF_PACED))
+  const next = row.nextFireMs
+  m.set("next", next == null ? null : jsonvalue.text(dates.iso(next)))
+  m.set("paused", { kind: "bool", bool: row.paused == true })
+  return { kind: "map", map: m }
+}
+
+function schedulesOf(rec: concourseRecord.ConcourseWorkerRecordV1): json.Value uses files, shell {
+  const standing = rec.schedules ?? []
+  return { kind: "list", list: (saturn.saturnFactsOf(rec).schedules ?? []).map(row => scheduleRow(row, standing.find(one => one.id == row.id))) }
+}
+
+function ownSchedules(daemonDir: string): json.Value[] uses files, shell, screen {
+  const box = saturnBoxSchedules.readBoxSchedules(daemonDir)
+  return box.schedules.map(schedule => scheduleRow(saturnBoxSchedules.factsRow(schedule, box.heldFires), schedule))
+}
+
+function put(mut chat: Map<string, json.Value>, rec: concourseRecord.ConcourseWorkerRecordV1, facts: seatProjections.SessionFactsV1 | null, services: connectorTypes.WorkRowV1[], own: bool) uses files, shell {
+  chat.set("modes", modesOf(rec, own))
+  chat.set("work", workOf(facts, services))
+  chat.set("schedules", schedulesOf(rec))
+}

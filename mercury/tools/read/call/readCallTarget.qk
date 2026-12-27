@@ -1,12 +1,14 @@
 const BLOCKED_DEVICE_PATHS = ["/dev/zero", "/dev/random", "/dev/urandom", "/dev/full", "/dev/stdin", "/dev/tty", "/dev/console", "/dev/stdout", "/dev/stderr", "/dev/fd/0", "/dev/fd/1", "/dev/fd/2"]
 
-const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp"]
+const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff"]
 
 type ParsedLineRange = { kind: "tail" | "span", count: int, start: int, limit: int }
 
 type ParsedRanges = { ranges: ParsedLineRange[], invalid: string, tooMany: bool }
 
-type SplitTarget = { rawPath: string, expandedPath: string, ranges: string[] }
+type SplitTarget = { rawPath: string, expandedPath: string, ranges: string[], moment?: filmMoment.Moment }
+
+const LETTERS_PER_SLIP = 6
 
 function remoteRangeSelector(rawPath: string): string | null {
   const colon = rawPath.lastIndexOf(":")
@@ -39,50 +41,30 @@ function isBlockingDevicePath(path: string): bool {
   return (tail == "/fd/0" || tail == "/fd/1" || tail == "/fd/2") && path.length > 6 + 5
 }
 
-function hasImageSignature(path: string): bool uses files {
-  try {
-    if (files.stat(path).kind != "file") {
-      return false
-    }
-    return imageMedia(files.part(path, 0, 12)) != ""
-  } catch (e: NotFound | Denied) {
-    return false
-  }
+function imageHeader(header: string): bool {
+  return tools.media(header.slice(0, 12)) != ""
 }
 
-function imageMedia(header: string): string {
-  if (header.length >= 8 && header.charCodeAt(0) == 137 && header.slice(1, 8) == "PNG\r\n\x1a\n") {
-    return "image/png"
-  }
-  if (header.length >= 3 && header.charCodeAt(0) == 255 && header.charCodeAt(1) == 216 && header.charCodeAt(2) == 255) {
-    return "image/jpeg"
-  }
-  if (header.length >= 6 && (header.startsWith("GIF87a") || header.startsWith("GIF89a"))) {
-    return "image/gif"
-  }
-  return header.length >= 12 && header.startsWith("RIFF") && header.slice(8, 12) == "WEBP" ? "image/webp" : ""
-}
-
-function extensionOf(rawPath: string): string {
-  const slash = math.max(rawPath.lastIndexOf("/"), rawPath.lastIndexOf("\\"))
-  const base = rawPath.slice(slash + 1)
-  const dot = base.lastIndexOf(".")
-  return dot == -1 ? "" : base.slice(dot + 1).toLowerCase()
-}
-
-function canonicalFilename(name: string): string {
-  return name.split("\u{a0}").join(" ").split("\u{202f}").join(" ").split("\u{2018}").join("'").split("\u{2019}").join("'").split("\u{2bc}").join("'")
+function spelledOneWay(name: string): bool {
+  return unicodeNormalize.ascii(name) && !name.includes(" ") && !name.includes("'")
 }
 
 function resolveCanonicalNearMissPath(filePath: string): string uses files {
   const system = filesPath.style()
-  const dir = paths.dirname(system, filePath)
+  const above = paths.dirname(system, filePath)
   const wantedName = paths.basename(system, filePath)
-  const wantedCanonical = canonicalFilename(wantedName)
+  const dir = above == filePath || folders.exists(above) ? above : resolveCanonicalNearMissPath(above)
+  if (dir != "" && dir != above && folders.exists(paths.join(system, dir, wantedName))) {
+    return paths.join(system, dir, wantedName)
+  }
+  if (dir == "" || spelledOneWay(wantedName)) {
+    return ""
+  }
+  const wantedCanonical = normaliseForMatch.fileName(wantedName)
   let matched = ""
   try {
     for (const entry of files.list(dir)) {
-      if (entry.name == wantedName || canonicalFilename(entry.name) != wantedCanonical) {
+      if (entry.name == wantedName || normaliseForMatch.fileName(entry.name) != wantedCanonical) {
         continue
       }
       if (matched != "") {
@@ -108,28 +90,51 @@ function alternateScreenshotPath(path: string): string {
   return ""
 }
 
-function friendlyNotFoundError(expandedPath: string, cwd: string): string uses files, shell {
-  return missingFile(expandedPath, cwd).today
+function nearPath(path: string): string uses files {
+  const near = resolveCanonicalNearMissPath(path)
+  const alternate = near != "" ? near : alternateScreenshotPath(path)
+  return alternate != "" && folders.exists(alternate) ? alternate : path
 }
 
-function missingFile(expandedPath: string, cwd: string): resultText.Pair uses files, shell {
+function openedPath(filePath: string, cwd: string): string uses files, shell {
+  const split = splitPathRangeSelector(filePath, filesPath.expandPath(filePath, cwd), cwd)
+  const rich = sqliteTargetPreview.parseRichFormatTarget(split.rawPath)
+  const path = rich == null ? split.expandedPath : filesPath.expandPath(rich.containerPath, cwd)
+  return personFile.onNetwork(path) || folders.exists(path) ? path : nearPath(path)
+}
+
+function missingFile(given: string, expandedPath: string, cwd: string): resultText.Pair uses files, shell {
   let suggestion = filesFile.suggestPathUnderCwd(expandedPath, cwd)
   if (suggestion == "") {
     suggestion = filesFile.findSimilarFile(expandedPath)
   }
-  return { today: readResultText.readNotFound(cwd, suggestion), text: readResultText.readNotFound(cwd, suggestion, true) }
+  return { today: prompts.noFileAt(cwd, suggestion), text: missingWords(given != expandedPath, cwd, suggestion == "" ? nearName(expandedPath) : suggestion) }
 }
 
-function digits(s: string): bool {
-  if (s == "") {
-    return false
+function missingWords(relative: bool, cwd: string, near: string): string {
+  if (near != "") {
+    return resultText.fill(readResultWords.NO_FILE_NEAR, [["name", near]])
   }
-  for (let i = 0; i < s.length; i += 1) {
-    if (s.charCodeAt(i) < 48 || s.charCodeAt(i) > 57) {
-      return false
+  return relative ? resultText.fill(readResultWords.NO_FILE_IN, [["cwd", cwd]]) : readResultWords.NO_FILE
+}
+
+function nearName(path: string): string uses files, shell {
+  const system = filesPath.style()
+  const name = paths.basename(system, path).toLowerCase()
+  let best = ""
+  let least = name.length / LETTERS_PER_SLIP + 2
+  try {
+    for (const entry of files.list(paths.dirname(system, path))) {
+      const slips = tool.editDistanceWithin(name, entry.name.toLowerCase(), least)
+      if (slips < least) {
+        best = entry.name
+        least = slips
+      }
     }
+  } catch {
+    return ""
   }
-  return true
+  return best
 }
 
 function number(s: string): int {
@@ -148,24 +153,24 @@ function parseSingleRangeSelector(raw: string): ParsedLineRange | null {
   if (s == "") {
     return null
   }
-  if (s.startsWith("-") && digits(s.slice(1))) {
+  if (s.startsWith("-") && strings.digits(s.slice(1))) {
     const count = number(s.slice(1))
     return count > 0 ? { kind: "tail", count, start: 0, limit: -1 } : null
   }
   const plus = s.indexOf("+")
-  if (plus > 0 && digits(s.slice(0, plus)) && digits(s.slice(plus + 1))) {
+  if (plus > 0 && strings.digits(s.slice(0, plus)) && strings.digits(s.slice(plus + 1))) {
     const start = number(s.slice(0, plus))
     const count = number(s.slice(plus + 1))
     return start >= 1 && count > 0 ? span(start, count) : null
   }
-  if (s.endsWith("-") && digits(s.slice(0, s.length - 1))) {
+  if (s.endsWith("-") && strings.digits(s.slice(0, s.length - 1))) {
     const start = number(s.slice(0, s.length - 1))
     return start >= 1 ? span(start, -1) : null
   }
   const dash = s.indexOf("-")
   const head = dash == -1 ? s : s.slice(0, dash)
   const tail = dash == -1 ? s : s.slice(dash + 1)
-  if (digits(head) && digits(tail)) {
+  if (strings.digits(head) && strings.digits(tail)) {
     const start = number(head)
     const end = number(tail)
     if (start < 1 || end < start) {
@@ -237,6 +242,10 @@ function splitPathRangeSelector(rawPath: string, expandedPath: string, cwd: stri
   }
   if (schemed(rawPath)) {
     return whole
+  }
+  const recording = filmMoment.target(rawPath)
+  if (recording != null && !folders.exists(expandedPath)) {
+    return { rawPath: recording.path, expandedPath: filesPath.expandPath(recording.path, cwd), ranges: noRanges, moment: recording.moment }
   }
   const suffix = rawPath.slice(colon + 1)
   if (!selectorSuffix(suffix) || folders.exists(expandedPath)) {

@@ -4,9 +4,11 @@ type LineRange = { start: int, end: int }
 
 type ReadThroughBound = { maxLines: int, maxTokens: int, maxRenderedChars: int }
 
-type CarriedWindow = { start: int, end: int, content: string, anchor: string }
+type CarriedWindow = { start: int, end: int, content: string }
 
-type ReadThroughPlan = { windows: CarriedWindow[], lineCount: int, cut: bool }
+type Taken = { ranges: LineRange[], lineCount: int }
+
+type ReadThroughPlan = { windows: CarriedWindow[], lineCount: int }
 
 function readWindowBound(): ReadThroughBound {
   return { maxLines: namesRead.MAX_LINES_TO_READ, maxTokens: fileReadLimits.getDefaultFileReadingLimits().maxTokens, maxRenderedChars: -1 }
@@ -33,12 +35,12 @@ function coalesceLineRanges(ranges: LineRange[]): LineRange[] {
   return out
 }
 
-function spellLineRanges(ranges: LineRange[]): string {
+function spellLineRanges(ranges: LineRange[], between: string = ", "): string {
   let out: string[] = []
   for (const range of ranges) {
     out.push(range.start == range.end ? `${range.start}` : `${range.start}-${range.end}`)
   }
-  return out.join(", ")
+  return out.join(between)
 }
 
 function linesOutside(touched: LineRange[], read: LineRange[]): LineRange[] {
@@ -78,22 +80,30 @@ function widenLineRanges(ranges: LineRange[], margin: int, lastLine: int): LineR
   return coalesceLineRanges(out)
 }
 
-function extensionOf(path: string): string {
-  const slash = math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
-  const base = path.slice(slash + 1)
-  const dot = base.lastIndexOf(".")
-  return dot == -1 ? "" : base.slice(dot + 1).toLowerCase()
-}
-
-function planReadThrough(content: string, ranges: LineRange[], path: string, bound: ReadThroughBound, firstLine: int): ReadThroughPlan {
+function linesWithin(content: string): string[] {
   let lines = utf8.unmarked(content).split("\n")
   if (lines.length > 1 && lines[lines.length - 1] == "") {
     lines.pop()
   }
+  return lines
+}
+
+function planReadThrough(content: string, ranges: LineRange[], path: string, bound: ReadThroughBound): ReadThroughPlan {
+  const lines = linesWithin(content)
+  const taken = linesTaken(lines, ranges, path, bound, 1)
+  return { windows: taken.ranges.map(range => windowOf(lines, range)), lineCount: taken.lineCount }
+}
+
+function windowOf(lines: string[], range: LineRange): CarriedWindow {
+  const { start, end } = range
+  return { start, end, content: lines.slice(start - 1, end).join("\n") }
+}
+
+function linesTaken(lines: string[], ranges: LineRange[], path: string, bound: ReadThroughBound, firstLine: int): Taken {
   const lastLine = firstLine + lines.length - 1
-  const bytesPerToken = roughTokenEstimation.bytesPerTokenForFileType(extensionOf(path))
+  const bytesPerToken = roughTokenEstimation.bytesPerTokenForFileType(filesPath.extension(path))
   const per: float = bytesPerToken
-  let windows: CarriedWindow[] = []
+  let out: LineRange[] = []
   let lineCount = 0
   let rawTokens: float = 0.0
   let renderedChars = 0
@@ -122,17 +132,12 @@ function planReadThrough(content: string, ranges: LineRange[], path: string, bou
       taken += 1
     }
     if (taken > 0) {
-      const text = lines.slice(start - firstLine, start - firstLine + taken).join("\n")
-      windows.push({ start, end: start + taken - 1, content: text, anchor: snapshotAnchor.mintRangeAnchor(text, start, taken) })
+      out.push({ start, end: start + taken - 1 })
     }
   }
-  return { windows, lineCount, cut }
+  return { ranges: out, lineCount }
 }
 
 function renderCarriedWindows(windows: CarriedWindow[]): string {
-  let out: string[] = []
-  for (const window of windows) {
-    out.push(`${filesFile.addLineNumbers(window.content, window.start)}\n(anchor: ${window.anchor})`)
-  }
-  return out.join("\n\n")
+  return windows.map(window => filesFile.addLineNumbers(window.content, window.start)).join("\n\n")
 }

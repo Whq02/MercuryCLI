@@ -6,7 +6,7 @@ function grouped(n: int): string {
   const digits = `${n}`
   let out = ""
   for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
+    if (i > (n < 0 ? 1 : 0) && (digits.length - i) % 3 == 0) {
       out += ","
     }
     out += digits[i]
@@ -26,4 +26,95 @@ function hex(bytes: int[]): string {
 
 function plural(n: int, word: string): string {
   return `${n} ${word}${n == 1 ? "" : "s"}`
+}
+
+function inHex(n: int): string {
+  if (n == 0) {
+    return "0"
+  }
+  const digits = "0123456789abcdef"
+  let out = ""
+  let rest = n
+  while (rest > 0) {
+    out = digits[rest % 16] + out
+    rest = rest / 16
+  }
+  return out
+}
+
+function toBase36(n: int): string {
+  if (n == 0) {
+    return "0"
+  }
+  const digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+  let out = ""
+  let rest = n
+  while (rest > 0) {
+    out = digits[rest % 36] + out
+    rest = rest / 36
+  }
+  return out
+}
+
+function isDecimal(text: string): bool {
+  let at = text.startsWith("-") || text.startsWith("+") ? 1 : 0
+  let digits = 0
+  while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+    at += 1
+    digits += 1
+  }
+  if (at < text.length && text[at] == ".") {
+    at += 1
+    while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+      at += 1
+      digits += 1
+    }
+  }
+  if (digits == 0) {
+    return false
+  }
+  if (at < text.length && (text[at] == "e" || text[at] == "E")) {
+    at += 1
+    if (at < text.length && (text[at] == "-" || text[at] == "+")) {
+      at += 1
+    }
+    const start = at
+    while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+      at += 1
+    }
+    if (at == start) {
+      return false
+    }
+  }
+  return at == text.length
+}
+
+function noun(n: int, word: string): string {
+  return n == 1 ? word : `${word}s`
+}
+
+function whole(text: string): int | null {
+  if (text == "") {
+    return null
+  }
+  let value = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const digit = text.charCodeAt(i) - 48
+    if (digit < 0 || digit > 9) {
+      return null
+    }
+    if (value < 100000000000000) {
+      value = value * 10 + digit
+    }
+  }
+  return value
+}
+
+function fromBase36(text: string): int {
+  let n = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    n = n * 36 + (c <= 57 ? c - 48 : c - 87)
+  }
+  return n
 }

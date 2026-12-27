@@ -31,7 +31,7 @@ type SaturnBirthSpecV1 = {
 }
 
 type SaturnActionV1 =
-  | { kind: "fire", prompt: string, onParked?: "wake" | "queue" }
+  | { kind: "fire", prompt: string, onParked?: "wake" | "queue", watch?: string }
   | { kind: "birth", birth: SaturnBirthSpecV1 }
 
 type SaturnScheduleV1 = {
@@ -58,6 +58,7 @@ type SaturnFireEnvelopeV1 = {
   after?: int,
   prompt?: string,
   onParked?: "wake" | "queue",
+  watch?: string,
   birth?: SaturnBirthSpecV1
 }
 
@@ -98,7 +99,7 @@ type ActionCheck =
   | { kind: "ok", action: SaturnActionV1 }
   | { kind: "no", reason: string }
 
-type ScheduleOp = "add" | "remove" | "pause" | "resume"
+type ScheduleOp = "add" | "remove" | "pause" | "resume" | "rearm"
 
 type ScheduleOpRequestV1 = { op: ScheduleOp, schedule?: json.Value, scheduleId?: string }
 
@@ -118,18 +119,19 @@ type ScheduleOpOutcome = {
   scheduleId?: string,
   nextFireMs?: int | null,
   family?: string,
-  preflight?: ScheduleAccountVerdictV1
+  preflight?: ScheduleAccountVerdictV1,
+  watched?: bool
 }
 
 type ScheduleTarget =
   | { kind: "ok", schedule: SaturnScheduleV1 }
   | { kind: "no", reason: string }
 
-type SaturnFactsRowV1 = { id: string, when: string, nextFireMs: int | null, kind: "fire" | "birth", paused?: bool, title?: string }
+type SaturnFactsRowV1 = { id: string, when: string, nextFireMs: int | null, kind: "fire" | "birth", paused?: bool, title?: string, watch?: string }
 
 type SaturnFactsV1 = { schedules?: SaturnFactsRowV1[], heldFireCount?: int }
 
-type SaturnStandingV1 = { nextFireMs: int | null, held: int, paused: bool, refused?: string }
+type SaturnStandingV1 = { nextFireMs: int | null, held: int, paused: bool, refused?: string, why?: HeldReason }
 
 type SaturnWakeGlanceV1 = { count: int, held: int, nextFireMs: int | null }
 
@@ -147,42 +149,28 @@ const SATURN_SPELLING_CAP = 200
 const SATURN_NOTE_CAP = 500
 const SATURN_MODEL_CAP = 200
 const SATURN_PATH_CAP = 4096
+const SATURN_WATCH_CAP = 2000
 const SATURN_HELD_CAP = 200
 const SATURN_EDIT_BURST_CAP = 20
 
 const EVERY_SPELLING = regex.compile("^every\\s+\\d", "iu")
 const CRLF = regex.compile("\\r\\n", "")
 
-function member(raw: json.Value, key: string): json.Value {
-  if (raw == null || raw.kind != "map") {
-    return null
-  }
-  return raw.map.get(key)
-}
-
-function present(raw: json.Value, key: string): bool {
-  return raw != null && raw.kind == "map" && raw.map.has(key)
-}
-
-function isRecord(raw: json.Value): bool {
-  return raw != null && raw.kind == "map"
-}
-
 function validateWhen(raw: json.Value): WhenCheck {
-  if (!isRecord(raw)) {
+  if (!jsonvalue.isMap(raw)) {
     return { kind: "no", reason: "when must be an object" }
   }
-  const spelling = present(raw, "spelling") ? secretRefusal.cleanSaturnString(member(raw, "spelling"), SATURN_SPELLING_CAP) : null
-  const kind = jsonvalue.textOf(member(raw, "kind"))
+  const spelling = wirecore.has(raw, "spelling") ? secretRefusal.cleanSaturnString(wirecore.at(raw, "spelling"), SATURN_SPELLING_CAP) : null
+  const kind = jsonvalue.textOf(wirecore.at(raw, "kind"))
   if (kind == "at") {
-    const atMs = member(raw, "atMs")
+    const atMs = wirecore.at(raw, "atMs")
     if (atMs == null || atMs.kind != "int" || atMs.int <= 0) {
       return { kind: "no", reason: "when.atMs must be a positive epoch-ms integer" }
     }
     return { kind: "ok", when: { kind: "at", atMs: atMs.int, spelling } }
   }
   if (kind == "every") {
-    const cronText = (jsonvalue.textOf(member(raw, "cron")) ?? "").trim()
+    const cronText = (jsonvalue.textOf(wirecore.at(raw, "cron")) ?? "").trim()
     const fields = cron.parseCronExpression(cronText)
     if (fields == null) {
       return { kind: "no", reason: "when.cron is not a valid 5-field cron expression" }
@@ -190,7 +178,7 @@ function validateWhen(raw: json.Value): WhenCheck {
     if (!cron.cronHasCalendarDate(fields)) {
       return { kind: "no", reason: "when.cron matches no calendar date; check the day and month" }
     }
-    return { kind: "ok", when: { kind: "every", cron: cronText, zone: jsonvalue.textOf(member(raw, "zone")), spelling } }
+    return { kind: "ok", when: { kind: "every", cron: cronText, zone: jsonvalue.textOf(wirecore.at(raw, "zone")), spelling } }
   }
   return { kind: "no", reason: "when.kind must be 'at' or 'every'" }
 }
@@ -201,7 +189,7 @@ function cleanOpening(v: json.Value): string | null {
     return null
   }
   const s = regex.replace(CRLF, given, "\n").trim()
-  const length = secretRefusal.units(s)
+  const length = utf8.count(s)
   if (length == 0 || length > secretRefusal.SATURN_PROMPT_CAP) {
     return null
   }
@@ -209,32 +197,32 @@ function cleanOpening(v: json.Value): string | null {
 }
 
 function validateBirth(raw: json.Value): BirthCheck {
-  if (!isRecord(raw)) {
+  if (!jsonvalue.isMap(raw)) {
     return { kind: "no", reason: "birth must be an object" }
   }
-  const workspaceDir = secretRefusal.cleanSaturnString(member(raw, "workspaceDir"), SATURN_PATH_CAP)
+  const workspaceDir = secretRefusal.cleanSaturnString(wirecore.at(raw, "workspaceDir"), SATURN_PATH_CAP)
   if (workspaceDir == null) {
     return { kind: "no", reason: "birth.workspaceDir must be a non-empty path" }
   }
-  const modelKey = secretRefusal.cleanSaturnString(member(raw, "modelKey"), SATURN_MODEL_CAP)
+  const modelKey = secretRefusal.cleanSaturnString(wirecore.at(raw, "modelKey"), SATURN_MODEL_CAP)
   if (modelKey == null) {
     return { kind: "no", reason: "birth.modelKey must be a non-empty model id" }
   }
-  const presenceText = jsonvalue.textOf(member(raw, "presence"))
+  const presenceText = jsonvalue.textOf(wirecore.at(raw, "presence"))
   if (presenceText != "headless" && presenceText != "screen-present") {
     return { kind: "no", reason: "birth.presence must be 'headless' or 'screen-present'" }
   }
   const presence: "headless" | "screen-present" = presenceText == "headless" ? "headless" : "screen-present"
   let birth: SaturnBirthSpecV1 = { workspaceDir, modelKey, presence }
-  if (present(raw, "effort")) {
-    const effort = secretRefusal.cleanSaturnString(member(raw, "effort"), 40)
+  if (wirecore.has(raw, "effort")) {
+    const effort = secretRefusal.cleanSaturnString(wirecore.at(raw, "effort"), 40)
     if (effort == null) {
       return { kind: "no", reason: "birth.effort is malformed" }
     }
     birth.effort = effort
   }
-  if (present(raw, "opening")) {
-    const opening = cleanOpening(member(raw, "opening"))
+  if (wirecore.has(raw, "opening")) {
+    const opening = cleanOpening(wirecore.at(raw, "opening"))
     if (opening == null) {
       return { kind: "no", reason: "birth.opening must be non-empty prose under the prompt cap" }
     }
@@ -244,8 +232,8 @@ function validateBirth(raw: json.Value): BirthCheck {
     }
     birth.opening = opening
   }
-  if (present(raw, "title")) {
-    const title = secretRefusal.cleanSaturnString(member(raw, "title"), secretRefusal.SATURN_TITLE_CAP)
+  if (wirecore.has(raw, "title")) {
+    const title = secretRefusal.cleanSaturnString(wirecore.at(raw, "title"), secretRefusal.SATURN_TITLE_CAP)
     if (title == null) {
       return { kind: "no", reason: "birth.title is malformed" }
     }
@@ -255,12 +243,12 @@ function validateBirth(raw: json.Value): BirthCheck {
 }
 
 function validateAction(raw: json.Value): ActionCheck {
-  if (!isRecord(raw)) {
+  if (!jsonvalue.isMap(raw)) {
     return { kind: "no", reason: "action must be an object" }
   }
-  const kind = jsonvalue.textOf(member(raw, "kind"))
+  const kind = jsonvalue.textOf(wirecore.at(raw, "kind"))
   if (kind == "fire") {
-    const prompt = cleanOpening(member(raw, "prompt"))
+    const prompt = cleanOpening(wirecore.at(raw, "prompt"))
     if (prompt == null) {
       return { kind: "no", reason: "action.prompt must be non-empty prose under the prompt cap" }
     }
@@ -268,20 +256,28 @@ function validateAction(raw: json.Value): ActionCheck {
     if (secretReason != null) {
       return { kind: "no", reason: secretReason }
     }
-    if (!present(raw, "onParked")) {
-      return { kind: "ok", action: { kind: "fire", prompt } }
+    const watch = wirecore.has(raw, "watch") ? secretRefusal.cleanSaturnString(wirecore.at(raw, "watch"), SATURN_WATCH_CAP) : null
+    if (wirecore.has(raw, "watch") && watch == null) {
+      return { kind: "no", reason: `action.watch must be a command of at most ${SATURN_WATCH_CAP} characters` }
     }
-    const onParked = jsonvalue.textOf(member(raw, "onParked"))
+    const watchSecret = watch == null ? null : secretRefusal.saturnSecretProseRefusal("watch", watch)
+    if (watchSecret != null) {
+      return { kind: "no", reason: watchSecret }
+    }
+    if (!wirecore.has(raw, "onParked")) {
+      return { kind: "ok", action: { kind: "fire", prompt, watch } }
+    }
+    const onParked = jsonvalue.textOf(wirecore.at(raw, "onParked"))
     if (onParked == "wake") {
-      return { kind: "ok", action: { kind: "fire", prompt, onParked: "wake" } }
+      return { kind: "ok", action: { kind: "fire", prompt, onParked: "wake", watch } }
     }
     if (onParked == "queue") {
-      return { kind: "ok", action: { kind: "fire", prompt, onParked: "queue" } }
+      return { kind: "ok", action: { kind: "fire", prompt, onParked: "queue", watch } }
     }
     return { kind: "no", reason: "action.onParked must be 'wake' or 'queue'" }
   }
   if (kind == "birth") {
-    const birth = validateBirth(member(raw, "birth"))
+    const birth = validateBirth(wirecore.at(raw, "birth"))
     if (birth.kind == "no") {
       return { kind: "no", reason: birth.reason }
     }
@@ -291,45 +287,45 @@ function validateAction(raw: json.Value): ActionCheck {
 }
 
 function validateSaturnSubmission(raw: json.Value): SaturnValidation {
-  if (!isRecord(raw)) {
+  if (!jsonvalue.isMap(raw)) {
     return { kind: "no", reason: "a schedule submission must be an object" }
   }
-  const when = validateWhen(member(raw, "when"))
+  const when = validateWhen(wirecore.at(raw, "when"))
   if (when.kind == "no") {
     return { kind: "no", reason: when.reason }
   }
-  const action = validateAction(member(raw, "action"))
+  const action = validateAction(wirecore.at(raw, "action"))
   if (action.kind == "no") {
     return { kind: "no", reason: action.reason }
   }
   let submission: SaturnScheduleSubmissionV1 = { when: when.when, action: action.action }
-  if (present(raw, "modelKey")) {
-    const modelKey = secretRefusal.cleanSaturnString(member(raw, "modelKey"), SATURN_MODEL_CAP)
+  if (wirecore.has(raw, "modelKey")) {
+    const modelKey = secretRefusal.cleanSaturnString(wirecore.at(raw, "modelKey"), SATURN_MODEL_CAP)
     if (modelKey == null) {
       return { kind: "no", reason: "modelKey is malformed" }
     }
     submission.modelKey = modelKey
   }
-  if (present(raw, "effort")) {
-    const effort = secretRefusal.cleanSaturnString(member(raw, "effort"), 40)
+  if (wirecore.has(raw, "effort")) {
+    const effort = secretRefusal.cleanSaturnString(wirecore.at(raw, "effort"), 40)
     if (effort == null) {
       return { kind: "no", reason: "effort is malformed" }
     }
     submission.effort = effort
   }
-  if (present(raw, "note")) {
-    const note = secretRefusal.cleanSaturnString(member(raw, "note"), SATURN_NOTE_CAP)
+  if (wirecore.has(raw, "note")) {
+    const note = secretRefusal.cleanSaturnString(wirecore.at(raw, "note"), SATURN_NOTE_CAP)
     if (note == null) {
       return { kind: "no", reason: "note is malformed" }
     }
     submission.note = note
   }
-  if (present(raw, "title")) {
-    const titleReason = secretRefusal.saturnTitleRefusal(member(raw, "title"))
+  if (wirecore.has(raw, "title")) {
+    const titleReason = secretRefusal.saturnTitleRefusal(wirecore.at(raw, "title"))
     if (titleReason != null) {
       return { kind: "no", reason: titleReason }
     }
-    submission.title = secretRefusal.cleanSaturnTitle(member(raw, "title"))
+    submission.title = secretRefusal.cleanSaturnTitle(wirecore.at(raw, "title"))
   }
   return { kind: "ok", submission }
 }
@@ -447,10 +443,6 @@ function rowReceipt(where: ReceiptHome, by: string, kind: string, summary: strin
   }
 }
 
-function num(value: int): json.Value {
-  return { kind: "int", int: value }
-}
-
 function targetOf(schedules: SaturnScheduleV1[] | null, scheduleId: string | null): ScheduleTarget {
   if (scheduleId == null || !secretRefusal.saturnIdValid(scheduleId)) {
     return { kind: "no", reason: "schedule refused — scheduleId must be eight hex characters" }
@@ -544,7 +536,7 @@ function applyConcourseScheduleOp(sessionId: string, req: ScheduleOpRequestV1, b
         details.set("preflight", jsonvalue.text(verdict.state))
       }
       rowScheduleReceipt(rec, by, `schedule '${id}' set — ${describeWhen(sub.when)} (${action.kind}) on ${derived.account.family}/${derived.account.source}`, details)
-      out = { outcome: "applied", detail: `scheduled — ${describeWhen(sub.when)}`, scheduleId: id, nextFireMs: sub.when.kind == "at" ? sub.when.atMs : nextFire, family: derived.account.family, preflight: verdict }
+      out = { outcome: "applied", detail: `scheduled — ${describeWhen(sub.when)}`, scheduleId: id, nextFireMs: sub.when.kind == "at" ? sub.when.atMs : nextFire, family: derived.account.family, preflight: verdict, watched: action.kind == "fire" && action.watch != null ? true : null }
       return next
     }
     const target = targetOf(rec.schedules, req.scheduleId)
@@ -564,10 +556,27 @@ function applyConcourseScheduleOp(sessionId: string, req: ScheduleOpRequestV1, b
       details.set("op", jsonvalue.text("remove"))
       details.set("id", jsonvalue.text(schedule.id))
       if (droppedHolds > 0) {
-        details.set("droppedHolds", num(droppedHolds))
+        details.set("droppedHolds", jsonvalue.number(droppedHolds))
       }
       rowScheduleReceipt(rec, by, `schedule '${schedule.id}' removed${droppedHolds > 0 ? ` (${droppedHolds} held fire${droppedHolds == 1 ? "" : "s"} dropped with it)` : ""}`, details)
       out = { outcome: "applied", detail: "schedule removed", scheduleId: schedule.id }
+      return next
+    }
+    if (req.op == "rearm") {
+      const modelKey = schedule.action.kind == "birth" ? schedule.modelKey : rec.modelKey
+      const derived = deps.deriveAccount(modelKey)
+      if (derived.kind == "no") {
+        out = { outcome: "refused", detail: `schedule refused — ${derived.reason}` }
+        return next
+      }
+      next.set(key, withSchedules(rec, replaced(standing, { ...schedule, account: derived.account, modelKey })))
+      let details: Map<string, json.Value> = new Map()
+      details.set("op", jsonvalue.text("rearm"))
+      details.set("id", jsonvalue.text(schedule.id))
+      details.set("family", jsonvalue.text(derived.account.family))
+      details.set("source", jsonvalue.text(derived.account.source))
+      rowScheduleReceipt(rec, by, `schedule '${schedule.id}' takes the account in use — ${derived.account.family}/${derived.account.source}`, details)
+      out = { outcome: "applied", detail: "on the current account", scheduleId: schedule.id, family: derived.account.family }
       return next
     }
     const pausing = req.op == "pause"
@@ -741,7 +750,7 @@ function dropSaturnSelfWakes(sessionId: string, by: string, why: SaturnSelfWakeD
       details.set("selfWake", { kind: "bool", bool: true })
       details.set("why", jsonvalue.text(why))
       if (droppedHolds > 0) {
-        details.set("droppedHolds", num(droppedHolds))
+        details.set("droppedHolds", jsonvalue.number(droppedHolds))
       }
       rowScheduleReceipt(rec, by, `schedule '${s.id}' removed — ${selfWakeDropClause(why)}; its self-paced wake (${describeWhen(s.when)}) paced a turn that is over${droppedHolds > 0 ? ` (${droppedHolds} held fire${droppedHolds == 1 ? "" : "s"} dropped with it)` : ""}`, details)
     }
@@ -757,14 +766,16 @@ function saturnFactsOf(rec: concourseRecord.ConcourseWorkerRecordV1): SaturnFact
     let rows: SaturnFactsRowV1[] = []
     for (const s of schedules) {
       const title = s.title
+      const action = s.action
       const nextFireMs = saturnStandingOf(s, rec.heldFires).nextFireMs
       rows.push({
         id: s.id,
         when: whenHere(s.when, nextFireMs ?? s.createdAt),
         nextFireMs,
-        kind: s.action.kind,
+        kind: action.kind,
         paused: s.paused == true ? true : null,
-        title: title != null && title != "" ? title : null
+        title: title != null && title != "" ? title : null,
+        watch: action.kind == "fire" ? action.watch : null
       })
     }
     out.schedules = rows
@@ -776,15 +787,15 @@ function saturnFactsOf(rec: concourseRecord.ConcourseWorkerRecordV1): SaturnFact
   return out
 }
 
+function sooner(one: int | null, other: int | null): int | null {
+  return one == null || (other != null && other < one) ? other : one
+}
+
 function saturnSoonestFireMs(rec: concourseRecord.ConcourseWorkerRecordV1): int | null uses files, shell {
   let soonest: int | null = null
   for (const row of saturnFactsOf(rec).schedules ?? []) {
-    const due = row.nextFireMs
-    if (row.paused == true || due == null) {
-      continue
-    }
-    if (soonest == null || due < soonest) {
-      soonest = due
+    if (row.paused != true) {
+      soonest = sooner(soonest, row.nextFireMs)
     }
   }
   return soonest
@@ -801,11 +812,12 @@ function saturnStandingOf(schedule: SaturnScheduleV1, heldFires: HeldFireV1[] | 
     }
     refused = `${h.envelope.kind == "birth" ? "refused" : "not delivered"}${itemGap.GAP}${detail}`
   }
+  const why = held > 0 ? own[0].reason : null
   if (schedule.paused == true) {
-    return { nextFireMs: null, held, paused: true }
+    return { nextFireMs: null, held, paused: true, why }
   }
   if (held > 0) {
-    return { nextFireMs: null, held, paused: false, refused }
+    return { nextFireMs: null, held, paused: false, refused, why }
   }
   if (schedule.when.kind == "at") {
     return { nextFireMs: schedule.lastFiredAt == null ? schedule.when.atMs : null, held, paused: false }
@@ -847,7 +859,20 @@ function saturnStandingWords(standing: SaturnStandingV1, nowMs: int): string {
     return standing.held > 1 ? `${refused}${itemGap.GAP}${standing.held} held` : refused
   }
   const fire = saturnStandingFireWords(standing, nowMs)
-  return standing.held > 0 ? `${fire}${itemGap.GAP}${standing.held} held` : fire
+  const why = standing.why
+  return standing.held > 0 ? `${fire}${itemGap.GAP}${standing.held} held${why == null ? "" : `: ${heldWhyWords(why)}`}` : fire
+}
+
+function heldWhyWords(why: HeldReason): string {
+  return match (why) {
+    "account-mismatch" => "another account",
+    "sign-in-expired" => "sign-in expired",
+    "signed-out" => "signed out",
+    "unreachable" => "no local server",
+    "rate-limited" => "rate-limited",
+    "parked-queued" => "next wake",
+    "admission-refused" => "admission refused"
+  }
 }
 
 function saturnWakeGlanceOf(records: concourseRecord.ConcourseWorkerRecordV1[]): SaturnWakeGlanceV1 uses files, shell {

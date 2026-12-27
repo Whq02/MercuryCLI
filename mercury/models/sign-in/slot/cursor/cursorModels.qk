@@ -49,25 +49,10 @@ function usableOf(details: string): UsableModel | null fails cursorProto.ProtoEr
   return { id, name: names.length > 0 ? names[0] : id, maxMode, model: { id, contextWindow: wide ? WIDE_WINDOW : WINDOW, maxOutputTokens: REPLY, images: kind != "" } }
 }
 
-function uuid(): string uses random {
-  const digits = "0123456789abcdef"
-  const bytes = random.bytes(16)
-  let out = ""
-  for (let i = 0; i < 16; i += 1) {
-    const b = i == 6 ? (bytes[i] & 15) | 64 : i == 8 ? (bytes[i] & 63) | 128 : bytes[i]
-    if (i == 4 || i == 6 || i == 8 || i == 10) {
-      out += "-"
-    }
-    out += digits[b >> 4]
-    out += digits[b & 15]
-  }
-  return out
-}
-
 function usableModels(run: slotSignIn.Run, token: string, release: string): UsableModel[] uses network, random fails slotSignIn.Failed | slotSignIn.Stopped {
   cursorIdentity.presentClientVersion(release)
   let headers = cursorIdentity.clientHeaders(token, "application/proto")
-  headers.set("x-request-id", uuid())
+  headers.set("x-request-id", uuid.randomUUID())
   const answer = slotIo.fetch(run, "POST", `${cursorIdentity.API}${MODELS_ROUTE}`, headers, "")
   if (answer.status < 200 || answer.status > 299) {
     fail slotSignIn.Failed { message: cursorFrames.httpFault(answer.status, answer.text).message }

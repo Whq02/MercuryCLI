@@ -19,15 +19,6 @@ function awaitsStamp(note: contracts.ControlNote): bool {
   return note.state == "applied" && !(note.reason ?? "").startsWith(STOPPED)
 }
 
-function field(reply: protocol.DaemonReply, key: string): string | null {
-  const v = reply.fields.get(key)
-  return v != null && v.kind == "string" ? v.string : null
-}
-
-function liveRecordOf(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
-  return concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
-}
-
 function clearedMarkWritten(sessionId: string, now: int): bool uses files, shell, clock {
   const written = catch concourseSnapshot.markParkedCleared(sessionId, now)
   return written.ok
@@ -56,9 +47,9 @@ type Stopped = { note: contracts.ControlNote, unsent: int }
 
 function stopSession(sessionId: string, system: string): Stopped uses files, shell, network, clock, random, screen, secrets {
   if (!ensureDaemon.ensureOwnedDaemon()) {
-    const rec = liveRecordOf(sessionId)
+    const rec = concourseStore.liveRecordOf(sessionId)
     const pid = rec?.pid
-    const runnerAlive = pid != null && ownerWatch.isProcessAlive(pid)
+    const runnerAlive = pid != null && pidAlive.pidAlive(pid)
     if (rec != null && !runnerAlive) {
       const out = catch stop.stopConcourseSession(sessionId, "operator", null)
       if (!out.ok) {
@@ -74,12 +65,12 @@ function stopSession(sessionId: string, system: string): Stopped uses files, she
     return { note: { state: "failed", reason: "the daemon that hosts sessions is not reachable and the runner is alive", next: `${chord(system)} retries once the daemon is back` }, unsent: 0 }
   }
   const reply = rowControls.requestControl("stop", sessionId, { op: "concourseControl", action: "stop", sessionId, by: "operator" })
-  const outcome = field(reply, "outcome") ?? "applied"
-  const detail = field(reply, "detail")
+  const outcome = jsonvalue.textOf(reply.fields.get("outcome")) ?? "applied"
+  const detail = jsonvalue.textOf(reply.fields.get("detail"))
   if (!reply.ok || outcome == "refused") {
     return { note: { state: "refused", reason: reply.ok ? detail ?? "stop refused" : reply.error != "" ? reply.error : `stop refused (${reply.code})` }, unsent: 0 }
   }
-  const unsent = protocol.number(reply.fields, "unsent") ?? 0
+  const unsent = jsonvalue.intOf(reply.fields.get("unsent")) ?? 0
   const acknowledged = outcome == "applied" && detail != null && detail.startsWith("stopped ")
   return { note: acknowledged || outcome == "noop" || detail == null ? stoppedNote(system, unsent) : { state: "applied", reason: detail }, unsent }
 }
@@ -89,13 +80,13 @@ function archiveSession(sessionId: string, rows: contracts.ConcourseRowV1[], sys
     return { state: "failed", reason: "the daemon that hosts sessions is not reachable", next: `${chord(system)} retries once the daemon is back` }
   }
   const reply = rowControls.requestControl("park", sessionId, { op: "sessionControl", action: "park", sessionId, by: "operator", reason: "archived" })
-  const parkApplied = reply.ok && field(reply, "outcome") != "refused"
+  const parkApplied = reply.ok && jsonvalue.textOf(reply.fields.get("outcome")) != "refused"
   if (!parkApplied) {
-    return { state: "refused", reason: (reply.ok ? field(reply, "detail") : reply.error != "" ? reply.error : null) ?? `archive refused${reply.ok ? "" : ` (${reply.code})`}` }
+    return { state: "refused", reason: (reply.ok ? jsonvalue.textOf(reply.fields.get("detail")) : reply.error != "" ? reply.error : null) ?? `archive refused${reply.ok ? "" : ` (${reply.code})`}` }
   }
-  const released = liveRecordOf(sessionId) == null
+  const released = concourseStore.liveRecordOf(sessionId) == null
   if (!released) {
-    return { state: "applied", reason: `archived \u{2014} ${unsentWords(protocol.number(reply.fields, "unsent") ?? 0)}${chord(system)} again in 5 s deletes it` }
+    return { state: "applied", reason: `archived \u{2014} ${unsentWords(jsonvalue.intOf(reply.fields.get("unsent")) ?? 0)}${chord(system)} again in 5 s deletes it` }
   }
   const markWritten = clearedMarkWritten(sessionId, now)
   restFocusedSlotAfterRelease(sessionId, rows)
@@ -122,12 +113,12 @@ function removeSession(sessionId: string, rows: contracts.ConcourseRowV1[], syst
   const parkedRow = rows.find(r => r.sessionId == sessionId)
   if (parkedRow != null && parkedRow.state == "parked") {
     concourseSnapshot.markParkedCleared(sessionId, now)
-    if (liveRecordOf(sessionId) == null) {
+    if (concourseStore.liveRecordOf(sessionId) == null) {
       return { state: "applied", reason: "cleared from the board \u{2014} the chat stands among the older chats" }
     }
   }
   const daemonUp = ensureDaemon.ensureOwnedDaemon()
-  const rec = liveRecordOf(sessionId)
+  const rec = concourseStore.liveRecordOf(sessionId)
   if (rec == null) {
     return { state: "applied", reason: "already off the board" }
   }
@@ -142,7 +133,7 @@ function removeSession(sessionId: string, rows: contracts.ConcourseRowV1[], syst
     error = reply.ok ? "" : reply.error != "" ? reply.error : `release refused (${reply.code})`
   } else {
     const pid = rec.pid
-    if (pid != null && ownerWatch.isProcessAlive(pid)) {
+    if (pid != null && pidAlive.pidAlive(pid)) {
       error = `the daemon that hosts sessions is not reachable and the runner is alive \u{2014} ${chord(system)} retries once the daemon is back`
     } else {
       const done = catch settle.settleConcourseWorker(rec.runnerId)
@@ -163,5 +154,5 @@ function renameSession(sessionId: string, title: string): contracts.ControlNote 
   if (!reply.ok) {
     return { state: "failed", reason: "the daemon was unreachable", next: "r retries" }
   }
-  return field(reply, "outcome") == "applied" ? { state: "applied", reason: `renamed to "${title.trim().slice(0, workspaceEditApply.unitsToBytes(title.trim(), 0, title.trim().length, 40))}"` } : { state: "refused", reason: field(reply, "detail") ?? "the title was not set" }
+  return jsonvalue.textOf(reply.fields.get("outcome")) == "applied" ? { state: "applied", reason: `renamed to "${title.trim().slice(0, workspaceEditApply.unitsToBytes(title.trim(), 0, title.trim().length, 40))}"` } : { state: "refused", reason: jsonvalue.textOf(reply.fields.get("detail")) ?? "the title was not set" }
 }

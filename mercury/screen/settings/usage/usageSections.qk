@@ -1,7 +1,7 @@
 function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: usageLines.Look): string[] {
   const usage = family.usage
   const sub = family.subscriptionLabel
-  let rows = [style.paint("OpenAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Subscription", look.tok)]
+  let rows = [style.paint("OpenAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), ...usageLines.LimitRows(usage, look), "", usageLines.SlotHeading("Subscription", look.tok)]
   if (sub == null) {
     for (const row of usageLines.dim(usageLines.absentSlotLine("/logins openai adds a ChatGPT account"), look)) {
       rows.push(row)
@@ -31,12 +31,6 @@ function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: 
         rows.push(row)
       }
     }
-    const full = usageLines.fullWindowLine(usage, look)
-    if (full != null) {
-      for (const row of usageLines.dim(full, look)) {
-        rows.push(row)
-      }
-    }
     for (const row of usageLines.SlotSpend(usage.sourceKind == "subscription-oauth", family.id, usage.spend, false, look)) {
       rows.push(row)
     }
@@ -54,7 +48,7 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
   const family = section.family
   const usage = family.usage
   const subscription = usage.sourceKind == "subscription-oauth"
-  let rows = [style.paint("xAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Grok subscription", look.tok)]
+  let rows = [style.paint("xAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), ...usageLines.LimitRows(usage, look), "", usageLines.SlotHeading("Grok subscription", look.tok)]
   if (subscription) {
     for (const row of usageLines.dim(family.subscriptionLabel ?? usage.label, look)) {
       rows.push(row)
@@ -81,12 +75,6 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
       }
     } else {
       for (const row of usageLines.dim(note ?? "Included pool: not yet observed \u{2014} the Grok pool endpoint is asked.", look)) {
-        rows.push(row)
-      }
-    }
-    const full = usageLines.fullWindowLine(usage, look)
-    if (full != null) {
-      for (const row of usageLines.dim(full, look)) {
         rows.push(row)
       }
     }
@@ -121,7 +109,7 @@ function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look
   const usage = family.usage
   const subscription = usage.sourceKind == "subscription-oauth"
   const plan = family.plan
-  let rows = [style.paint("Meta usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Muse Code subscription", look.tok)]
+  let rows = [style.paint("Meta usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), ...usageLines.LimitRows(plan ?? usage, look), "", usageLines.SlotHeading("Muse Code subscription", look.tok)]
   if (plan != null) {
     const readAt = family.planReadAtMs ?? 0
     const tier = family.planTier ?? "Muse Code"
@@ -157,12 +145,6 @@ function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look
         }
       }
     }
-    const full = usageLines.fullWindowLine(plan, look)
-    if (full != null) {
-      for (const row of usageLines.dim(full, look)) {
-        rows.push(row)
-      }
-    }
   } else {
     for (const row of usageLines.dim(usageLines.absentSlotLine("/logins meta signs in with a device code"), look)) {
       rows.push(row)
@@ -190,7 +172,7 @@ function put(mut rows: string[], lines: string[]) {
 }
 
 function windowTitle(w: providerUsage.UsageWindowView, week: bool): string {
-  return week && w.label == "7d" ? "Current week (7d)" : w.label == "wk" ? "Current week" : `Window (${w.label})`
+  return week && w.label == "7d" ? "Current week (7d)" : w.label.startsWith("wk") ? `Current week${w.label.slice(2)}` : w.label.startsWith("month") ? `Current ${w.label}` : `Window (${w.label})`
 }
 
 function planWindows(mut rows: string[], windows: providerUsage.UsageWindowView[], week: bool, stated: bool, look: usageLines.Look) {
@@ -204,7 +186,7 @@ function planWindows(mut rows: string[], windows: providerUsage.UsageWindowView[
 }
 
 function heading(title: string, usage: providerUsage.ActiveSourceUsage, line: providerIdentityLine.ProviderIdentityLine | null, slot: string, look: usageLines.Look): string[] {
-  return [style.paint(title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, line, look), "", usageLines.SlotHeading(slot, look.tok)]
+  return [style.paint(title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, line, look), ...usageLines.LimitRows(usage, look), "", usageLines.SlotHeading(slot, look.tok)]
 }
 
 function closing(section: usagePlan.UsageSection, words: string, look: usageLines.Look): string[] {
@@ -223,10 +205,6 @@ function MoonshotUsageSection(section: usagePlan.UsageSection, look: usageLines.
       planWindows(rows, usage.windows, true, true, look)
     } else {
       put(rows, usageLines.dim(usage.absence ?? "Plan windows: not yet observed \u{2014} the usage endpoint is asked.", look))
-    }
-    const full = usageLines.fullWindowLine(usage, look)
-    if (full != null) {
-      put(rows, usageLines.dim(full, look))
     }
   } else {
     put(rows, usageLines.dim(`none \u{2014} /logins moonshot signs in with a device code${itemGap.GAP}n/a`, look))
@@ -272,10 +250,6 @@ function ZaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
     }
     if (usage.windows.length > 0 && note != null) {
       put(rows, usageLines.dim(note, look))
-    }
-    const full = usageLines.fullWindowLine(usage, look)
-    if (full != null) {
-      put(rows, usageLines.dim(full, look))
     }
     const figures = usageLines.figuresLine(usage, look.now)
     if (figures != null) {
@@ -479,9 +453,22 @@ function RentalUsageSection(rental: hostCosts.HostRentalUsage, section: usagePla
   return rows
 }
 
+function SignInUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const usage = section.family.usage
+  let rows = heading(section.title, usage, section.family.identityLine, "Subscription", look)
+  put(rows, usageLines.dim(`${usage.label.slice(0, usage.label.length - 6)} ${usage.tier ?? "plan"}`, look))
+  if (usage.windows.length > 0) {
+    planWindows(rows, usage.windows, false, false, look)
+  } else {
+    put(rows, usageLines.dim("Plan windows: not yet observed \u{2014} the usage endpoint is asked.", look))
+  }
+  put(rows, usageLines.SlotSpend(true, section.family.id, usage.spend, false, look))
+  return rows
+}
+
 function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
   const usage = section.family.usage
-  let rows = [style.paint(section.title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, section.family.identityLine, look)]
+  let rows = [style.paint(section.title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, section.family.identityLine, look), ...usageLines.LimitRows(usage, look)]
   if (!usagePlan.credentialed(section)) {
     for (const row of usageLines.dim(`not connected \u{2014} ${section.connect}.`, look)) {
       rows.push(row)
@@ -504,6 +491,9 @@ function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Lo
   const rental = section.family.rental
   if (rental != null) {
     return RentalUsageSection(rental, section, look)
+  }
+  if (section.id == "openai-compat" && usage.sourceKind == "subscription-oauth") {
+    return SignInUsageSection(section, look)
   }
   rows.push("")
   rows.push(usageLines.SlotHeading("Subscription", look.tok))

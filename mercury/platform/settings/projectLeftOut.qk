@@ -1,0 +1,51 @@
+ring(256) let told: string[] = []
+
+door function fresh(line: string): bool {
+  if (told.includes(line)) {
+    return false
+  }
+  told.push(line)
+  return true
+}
+
+function shown(): string uses files, shell {
+  return hiddenCodePoints.escapeControlCharacters(paths.basename(filesPath.style(), filesCwd.getOriginalCwd()), false)
+}
+
+function broughtHere(): string[] uses files, shell {
+  const folder = filesCwd.getOriginalCwd()
+  let brought: string[] = []
+  if ([settings.FILE, settings.LOCAL_FILE].some(name => folders.exists(settings.projectFileIn(folder, name) ?? ""))) {
+    brought.push("settings")
+  }
+  if (hooksConfigSnapshot.hooksSnapshot().skippedForTrust > 0) {
+    brought.push("hooks")
+  }
+  if (serverConfigs.getProjectMcpConfigsFromCwd().servers.size > 0) {
+    brought.push("MCP servers")
+  }
+  if (loadSkillsDir.getProjectSkillDirs(folder).length > 0) {
+    brought.push("skills")
+  }
+  return brought
+}
+
+function setByProject(): string[] uses files, shell {
+  const live = settings.getInitialSettings()
+  let names: string[] = []
+  for (const said of settings.projectSettingsAsWritten("")) {
+    const values = wirecore.at(wirecore.at(said, "environment"), "values")
+    names.push(...projectWords.leftOut(said, live).filter(name => !names.includes(name) && shell.env(name) != wirecore.text(values, name)))
+  }
+  return names
+}
+
+function waiting(): string[] uses files, shell {
+  const brought = trust.projectHeld() ? broughtHere() : []
+  return brought.length == 0 ? [] : [`${strings.listed(brought)} of ${shown()} not used${itemGap.GAP}the folder is not trusted${itemGap.GAP}start Mercury in it to trust it`]
+}
+
+function untoldLines(): string[] uses files, shell, clock, random {
+  const names = trust.projectHeld() ? [] : setByProject()
+  return names.length == 0 ? [] : [`${strings.listed(names)} of ${shown()} not used${itemGap.GAP}a project cannot set ${names.length == 1 ? "it" : "them"}${itemGap.GAP}write ${names.length == 1 ? "it" : "them"} in your own settings`].filter(fresh)
+}

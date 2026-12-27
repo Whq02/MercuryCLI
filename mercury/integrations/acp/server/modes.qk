@@ -1,7 +1,5 @@
 const SAVED_MODE_VERSION = 1
 
-const UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
-
 type ModeOffer = { id: permissionMode.PermissionMode, name: string, description: string }
 
 
@@ -32,23 +30,9 @@ function offeredIds(): string[] uses files, shell {
   return out
 }
 
-function encodeURIComponent(value: string): string {
-  const hex = "0123456789ABCDEF"
-  let out = ""
-  for (const b of value.bytes()) {
-    const c = String.fromCharCode(b)
-    if (b < 128 && UNRESERVED.includes(c)) {
-      out += c
-    } else {
-      out += `%${hex[b >> 4]}${hex[b & 15]}`
-    }
-  }
-  return out
-}
-
 function savedModePath(cwd: string, sessionId: string): string uses files, shell {
   const dir = sessionStoragePortable.getProjectDir(cwd) ?? ""
-  return paths.join(filesPath.style(), dir, `${encodeURIComponent(sessionId)}.acp.json`)
+  return paths.join(filesPath.style(), dir, `${percent.component(sessionId)}.acp.json`)
 }
 
 function readSavedMode(cwd: string, sessionId: string): string | null uses files, shell, screen {

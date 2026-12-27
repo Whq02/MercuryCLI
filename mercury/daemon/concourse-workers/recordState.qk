@@ -11,7 +11,7 @@ function concourseRecordState(rec: concourseRecord.ConcourseWorkerRecordV1, live
     return "attached"
   }
   if (rec.parkedAt != null) {
-    return "parked"
+    return concourseRecord.atRest(rec) ? "ready-to-review" : "parked"
   }
   if (rec.stoppedAt != null) {
     return "stopped"

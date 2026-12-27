@@ -3,8 +3,22 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 30000
 const DEFAULT_STARTUP_TIMEOUT_MS = 30000
 const CONTENT_MODIFIED_CODE = -32801
 const TRANSIENT_RETRIES = 3
+const MEASURE_MS = 1000
+const MEASURE_AT_REST_MS = 30000
+const SETTLED_MS = 5000
+const COPY_REST_MS = 120000
+const LEAST_REST_MS = 20000
+const REST_FOR_A_START = 60
+const QUICK_START_MS = 500
+const QUICK_REST_MS = 2500
+const QUICK_REST_FOR_A_START = 8
 const TRANSIENT_BASE_DELAY_MS = 500
 const RUST_INDEX_WAIT_MS = 30000
+const INDEX_NEEDED = ["textDocument/rename", "textDocument/references", "textDocument/implementation", "textDocument/prepareCallHierarchy", "workspace/symbol"]
+const INDEX_HELPS = ["textDocument/definition", "textDocument/typeDefinition"]
+const INDEX_SILENT_MS = 60000
+const RESTORE_SILENT_MS = 30000
+const WITHOUT_PROJECT = ["textDocument/documentSymbol", "textDocument/foldingRange", "textDocument/formatting", "textDocument/rangeFormatting"]
 const RUST_INDEXED = ["textDocument/codeAction", "textDocument/rename", "textDocument/definition", "textDocument/references", "textDocument/implementation", "textDocument/typeDefinition", "textDocument/hover", "textDocument/prepareCallHierarchy", "workspace/symbol"]
 
 function startFailure(server: string, attempts: int, message: string): lspServerManager.LspError {
@@ -69,8 +83,12 @@ door function laidBehind(pack: string) {
   rpcMail.nudge("lsp")
 }
 
-door function layingOut(): bool {
+door function packsLaying(): bool {
   return packsBehind.length > 0
+}
+
+function layingOut(): bool {
+  return packsLaying() || dotnetServer.busy()
 }
 
 function laidOut(packs: string[]): int uses files, shell, network, clock {
@@ -85,91 +103,145 @@ function missingPacks(config: lspTypes.ServerConfig): string[] uses files, shell
   return config.packs.filter(pack => optionalAdapters.installedOptionalAdapter(pack) == null)
 }
 
-function start(mut w: lspServerManager.World, i: int) uses files, shell, network, clock fails lspServerManager.LspError {
-  if (w.servers[i].state == "running") {
-    return
-  }
-  assertStartAllowed(w, i)
-  const name = w.servers[i].name
-  const config = w.servers[i].config
+function folderOf(config: lspTypes.ServerConfig, cwd: string): string {
+  return config.workspaceFolder != "" ? config.workspaceFolder : cwd
+}
+
+function waitsFor(name: string, config: lspTypes.ServerConfig, cwd: string): string uses files, shell, network, clock {
   const missing = missingPacks(config)
   if (missing.length > 0) {
     layOutBehind(missing)
-    fail { ...lspServerManager.failure(prompts.lspPacksLayingOut(name, missing)), server: name, aborted: true }
+    return prompts.lspPacksLayingOut(name, missing)
   }
-  w.servers[i].state = "starting"
-  let spawned = false
-  try {
-    const folder = config.workspaceFolder != "" ? config.workspaceFolder : w.cwd
-    lspClient.startClient(w, i, config.command, config.args, serverEnv(config), folder, [])
-    spawned = true
-    initialize(w, lspServerManager.find(w, name), initializeParams.buildInitializeParams(folder, config.initializationOptions, w.servers[i].rust, config.dynamicPull), config.startupTimeout)
-  } catch (e: lspServerManager.LspError) {
-    const k = lspServerManager.find(w, name)
-    if (spawned && k >= 0) {
-      lspClient.stopClient(w, k, 0)
-    }
-    if (e.aborted) {
-      w.servers[k].state = "stopped"
-      fail e
-    }
-    w.servers[k].initFailures += 1
-    const wrapped = startFailure(name, w.servers[k].initFailures, e.message)
-    if (failureWords.missingRustAnalyzerComponent(wrapped.cause)) {
-      w.servers[k].missingComponentCall = w.call
-      w.servers[k].crashRecoveries = 0
-    }
-    w.servers[k].lastError = wrapped.message
-    w.servers[k].lastFailure = wrapped
-    w.servers[k].state = "error"
-    fail wrapped
-  }
-  const k = lspServerManager.find(w, name)
-  w.servers[k].lastActivityAt = clock.awake()
-  w.servers[k].initFailures = 0
-  w.servers[k].crashRecoveries = 0
-  w.servers[k].missingComponentCall = 0
-  w.servers[k].generation += 1
-  w.servers[k].state = "running"
+  return dotnetServer.loads(config) && dotnetServer.restoring(folderOf(config, cwd)) ? prompts.lspRestoring(name) : ""
 }
 
-function initialize(mut w: lspServerManager.World, i: int, params: string, startupTimeout: int) uses files, shell, network, clock fails lspServerManager.LspError {
-  lspClient.requireConnection(w, i)
-  const name = w.servers[i].name
-  const id = lspClient.post(w, i, "initialize", params)
-  const budget = startupTimeout > 0 ? startupTimeout : DEFAULT_STARTUP_TIMEOUT_MS
-  const deadline = clock.awake() + budget
+function awaitGreeting(mut w: lspServerManager.World, name: string) uses files, shell, network, clock fails lspServerManager.LspError {
   while (true) {
     const k = lspServerManager.find(w, name)
-    const reply = lspClient.taken(w, k, id)
-    if (reply != null) {
-      const error = wirecore.at(reply, "error")
-      if (error != null) {
-        const fault3 = lspServerManager.failure(wirecore.text(error, "message"))
-        fail fault3
-      }
-      w.servers[k].capabilities = wirecore.at(wirecore.at(reply, "result"), "capabilities")
-      w.servers[k].pullRegistrations = []
-      lspClient.notify(w, k, "initialized", "{}")
-      w.servers[k].initialized = true
-      return
-    }
-    if (w.servers[k].channel.ended) {
-      lspClient.exited(w, k)
-      const fault4 = lspServerManager.failure(w.servers[k].startError)
-      fail fault4
-    }
-    if (clock.awake() >= deadline) {
-      const fault5 = lspServerManager.failure(prompts.lspDidNotInitialize(name, budget))
-      fail fault5
+    greeted(w, k)
+    if (w.servers[k].greeting < 0) {
+      break
     }
     if (halted(w)) {
+      lspClient.stopClient(w, k, 1)
+      w.servers[k].state = "stopped"
       let cut = lspServerManager.failure(prompts.lspStoppedWhileStarting(name))
       cut.aborted = true
       fail cut
     }
     lspClient.pump(w, k, lspClient.STEP_MS)
   }
+  const s = w.servers[lspServerManager.find(w, name)]
+  if (s.state != "running") {
+    const refused = s.lastFailure ?? lspServerManager.failure(s.lastError)
+    fail refused
+  }
+  if (w.patient) {
+    coldWrites.settled(w)
+  }
+}
+
+function start(mut w: lspServerManager.World, i: int, waits: bool = true) uses files, shell, network, clock fails lspServerManager.LspError {
+  const { name, state, config } = w.servers[i]
+  if (state == "running") {
+    return
+  }
+  if (state != "starting") {
+    w.servers[i].warm = null
+    assertStartAllowed(w, i)
+    const awaited = waitsFor(name, config, w.cwd)
+    if (awaited != "") {
+      let laying = lspServerManager.failure(awaited)
+      laying.server = name
+      laying.aborted = true
+      fail laying
+    }
+    w.servers[i].state = "starting"
+    w.servers[i].began = clock.awake()
+    w.servers[i].greeting = -1
+    try {
+      const folder = folderOf(config, w.cwd)
+      lspClient.startClient(w, i, config.command, config.args, serverEnv(config), folder, [])
+      lspClient.requireConnection(w, i)
+      w.servers[i].greeting = lspClient.post(w, i, "initialize", initializeParams.buildInitializeParams(folder, config.initializationOptions, w.servers[i].rust, config.dynamicPull))
+    } catch (e: lspServerManager.LspError) {
+      const refused = notStarted(w, i, e.message)
+      fail refused
+    }
+  }
+  if (waits) {
+    awaitGreeting(w, name)
+  }
+}
+
+function notStarted(mut w: lspServerManager.World, k: int, message: string): lspServerManager.LspError uses files, shell, network, clock {
+  if (w.servers[k].greeting >= 0) {
+    lspClient.stopClient(w, k, 1)
+  }
+  w.servers[k].initFailures += 1
+  const wrapped = startFailure(w.servers[k].name, w.servers[k].initFailures, message)
+  if (failureWords.missingRustAnalyzerComponent(wrapped.cause)) {
+    w.servers[k].missingComponentCall = w.call
+    w.servers[k].crashRecoveries = 0
+  }
+  w.servers[k].lastError = wrapped.message
+  w.servers[k].lastFailure = wrapped
+  w.servers[k].state = "error"
+  return wrapped
+}
+
+function startupBudget(s: lspServerManager.Server): int {
+  return s.config.startupTimeout > 0 ? s.config.startupTimeout : DEFAULT_STARTUP_TIMEOUT_MS
+}
+
+function untilGreeted(s: lspServerManager.Server, now: clock.Awake): int {
+  return (s.began ?? now) + startupBudget(s) - now
+}
+
+function greeted(mut w: lspServerManager.World, k: int) uses files, shell, network, clock {
+  const began = w.servers[k].began ?? clock.awake()
+  const reply = lspClient.taken(w, k, w.servers[k].greeting)
+  if (reply == null) {
+    if (w.servers[k].channel.ended) {
+      lspClient.exited(w, k)
+      notStarted(w, k, w.servers[k].startError)
+    } else if (untilGreeted(w.servers[k], clock.awake()) <= 0) {
+      notStarted(w, k, prompts.lspDidNotInitialize(w.servers[k].name, startupBudget(w.servers[k])))
+    }
+    return
+  }
+  const error = wirecore.at(reply, "error")
+  if (error != null) {
+    notStarted(w, k, wirecore.text(error, "message"))
+    return
+  }
+  w.servers[k].capabilities = wirecore.at(wirecore.at(reply, "result"), "capabilities")
+  w.servers[k].pullRegistrations = []
+  lspClient.notify(w, k, "initialized", "{}") catch (e: lspServerManager.LspError) {
+    notStarted(w, k, e.message)
+    return
+  }
+  w.servers[k].greeting = -1
+  w.servers[k].initialized = true
+  w.servers[k].lastActivityAt = clock.awake()
+  w.servers[k].initFailures = 0
+  w.servers[k].crashRecoveries = 0
+  w.servers[k].missingComponentCall = 0
+  w.servers[k].generation += 1
+  w.servers[k].startedAt = clock.awake()
+  w.servers[k].opening = clock.awake() - began
+  w.servers[k].slowest = 0
+  w.servers[k].variables = hostEnv.stand()
+  w.servers[k].measuredAt = null
+  w.servers[k].held = 0
+  w.servers[k].copies = new Map()
+  w.servers[k].note = ""
+  w.servers[k].state = "running"
+  const warm = w.servers[k].warm
+  const file = warm?.file
+  if (file != null) lspServerManager.warmProject(w, k, file)
+  w.servers[k].warm = warm
 }
 
 function stop(mut w: lspServerManager.World, i: int): lspClient.StopResult | null uses files, shell, network, clock {
@@ -177,14 +249,14 @@ function stop(mut w: lspServerManager.World, i: int): lspClient.StopResult | nul
   if (w.servers[i].state == "stopped") {
     return null
   }
-  w.servers[i].stops += 1
   w.servers[i].state = "stopping"
   const name = w.servers[i].name
-  const stopped = lspClient.stopClient(w, i, w.servers[i].config.shutdownTimeout)
+  const stopped = lspClient.stopClient(w, i, w.servers[i].initialized ? w.servers[i].config.shutdownTimeout : 1)
   const k = lspServerManager.find(w, name)
   if (k >= 0) {
     w.servers[k].state = "stopped"
   }
+  lspServerManager.forgotten(w, name)
   return stopped
 }
 
@@ -192,6 +264,7 @@ function restart(mut w: lspServerManager.World, i: int): lspClient.StopResult | 
   const name = w.servers[i].name
   w.servers[i].initFailures = 0
   w.servers[i].missingComponentCall = 0
+  w.servers[i].replacing = true
   const stopped = stop(w, i)
   const k = lspServerManager.find(w, name)
   w.servers[k].restartCount += 1
@@ -232,6 +305,40 @@ function aborted(method: string, server: string): lspServerManager.LspError {
   return e
 }
 
+function indexing(s: lspServerManager.Server): bool uses clock {
+  const heard = s.indexHeardAt
+  const most = dotnetServer.loads(s.config) && !s.indexing.includes(dotnetServer.LOADED) ? RESTORE_SILENT_MS : INDEX_SILENT_MS
+  return s.indexing.length > 0 && heard != null && clock.awake() - heard < most
+}
+
+function loading(s: lspServerManager.Server): bool uses clock {
+  return dotnetServer.loads(s.config) && indexing(s)
+}
+
+function waitForOwnIndex(mut w: lspServerManager.World, i: int, method: string) uses files, shell, network, clock fails lspServerManager.LspError {
+  const name = w.servers[i].name
+  const budget = w.servers[i].config.startupTimeout > 0 ? w.servers[i].config.startupTimeout : RUST_INDEX_WAIT_MS
+  const deadline = clock.awake() + budget
+  while (true) {
+    const k = lspServerManager.find(w, name)
+    if (!indexing(w.servers[k]) || w.servers[k].channel.ended) {
+      return
+    }
+    if (halted(w) || lspServerManager.callerGone(w)) {
+      const stopped = aborted(method, name)
+      fail stopped
+    }
+    if (clock.awake() >= deadline) {
+      if (!dotnetServer.loads(w.servers[k].config) && (INDEX_HELPS.includes(method) || w.servers[k].config.listsFiles)) {
+        return
+      }
+      const late = lspServerManager.failure(prompts.lspStillIndexing(name, tenths(budget)))
+      fail late
+    }
+    lspClient.pump(w, k, lspClient.STEP_MS)
+  }
+}
+
 function waitForIndex(mut w: lspServerManager.World, i: int, method: string) uses files, shell, network, clock fails lspServerManager.LspError {
   const name = w.servers[i].name
   const budget = w.servers[i].config.startupTimeout > 0 ? w.servers[i].config.startupTimeout : RUST_INDEX_WAIT_MS
@@ -253,28 +360,29 @@ function waitForIndex(mut w: lspServerManager.World, i: int, method: string) use
   }
 }
 
-function sourced(source: string, report: json.Value): json.Value {
-  if (source == "" || report == null || report.kind != "map") {
+function sourced(config: lspTypes.ServerConfig, report: json.Value): json.Value {
+  const source = config.diagnosticSource
+  const least = source != "" ? 3 : dotnetServer.loads(config) ? 2 : 0
+  if (least == 0 || report == null || report.kind != "map") {
     return report
   }
   const items = report.map.get("items") ?? null
   if (items == null || items.kind != "list") {
     return report
   }
-  const builtin = source == builtinServers.MERCURY_TS_SERVER_NAME
   let rows: json.Value[] = []
   for (const item of items.list) {
-    if (builtin && rows.length == publishedDiagnostics.DIAGNOSTIC_CAP_PER_FILE) {
+    if (rows.length == publishedDiagnostics.DIAGNOSTIC_CAP_PER_FILE) {
       break
     }
     if (item != null && item.kind == "map") {
       const severity = item.map.get("severity") ?? null
-      if (builtin && severity != null && severity.kind == "int" && severity == 4) {
+      if (severity != null && severity.kind == "int" && severity > least) {
         continue
       }
       let row: Map<string, json.Value> = new Map()
       for (const [key, value] of item.map) {
-        row.set(key, key == "source" ? source : value)
+        row.set(key, key == "source" && source != "" ? source : value)
       }
       rows.push(row)
     } else {
@@ -288,10 +396,14 @@ function sourced(source: string, report: json.Value): json.Value {
   return out
 }
 
-function sendRequest(mut w: lspServerManager.World, i: int, method: string, params: string, within: int = 0): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
+function sendRequest(mut w: lspServerManager.World, i: int, method: string, params: string, within: int = 0, again: bool = true): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
   const name = w.servers[i].name
   if (w.servers[i].rust && !w.servers[i].quiescent && RUST_INDEXED.includes(method)) {
     waitForIndex(w, i, method)
+  }
+  const needsIndex = dotnetServer.loads(w.servers[i].config) ? !WITHOUT_PROJECT.includes(method) : INDEX_NEEDED.includes(method) || INDEX_HELPS.includes(method)
+  if (needsIndex && indexing(w.servers[lspServerManager.find(w, name)])) {
+    waitForOwnIndex(w, lspServerManager.find(w, name), method)
   }
   const k = lspServerManager.find(w, name)
   const s = w.servers[k]
@@ -299,7 +411,9 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
     const fault8 = lspServerManager.failure(prompts.lspNotHealthy(name, s.state, s.lastError))
     fail fault8
   }
+  w.servers[k].warm = null
   w.servers[k].lastActivityAt = clock.awake()
+  const began = s.indexBegan
   const budget = within > 0 ? within : s.config.requestTimeout > 0 ? s.config.requestTimeout : DEFAULT_REQUEST_TIMEOUT_MS
   const deadline = clock.awake() + budget
   if (halted(w)) {
@@ -330,6 +444,7 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
       const reply = lspClient.taken(w, k2, id)
       if (reply != null) {
         w.servers[k2].hangs = 0
+        w.servers[k2].slowest = math.max(w.servers[k2].slowest, clock.awake() - posted)
         const error = wirecore.at(reply, "error")
         if (error == null) {
           result = wirecore.at(reply, "result")
@@ -337,6 +452,12 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
           code = wirecore.number(error, "code")
           message = wirecore.text(error, "message")
         }
+        answered = true
+      } else if (left(w.servers[k2])) {
+        moved(w, k2)
+        serverPulse.resumed(w, name, [wirecore.text(wirecore.at(wirecore.parse(params), "textDocument"), "uri")])
+        code = CONTENT_MODIFIED_CODE
+        message = prompts.LSP_PENDING_REJECTED
         answered = true
       } else if (w.servers[k2].channel.ended) {
         lspClient.exited(w, k2)
@@ -365,11 +486,15 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
       }
     }
     if (message == "" && code == 0) {
+      if (again && INDEX_NEEDED.includes(method) && w.servers[lspServerManager.find(w, name)].indexBegan != began) {
+        waitForOwnIndex(w, lspServerManager.find(w, name), method)
+        return sendRequest(w, lspServerManager.find(w, name), method, params, within, false)
+      }
       const config = w.servers[lspServerManager.find(w, name)].config
       if (config.pullIsPush && method == "textDocument/codeAction") {
         return nativeActions.list(result)
       }
-      return method == "textDocument/diagnostic" ? sourced(config.diagnosticSource, result) : result
+      return method == "textDocument/diagnostic" ? sourced(config, result) : result
     }
     lastFailure = message
     if (code == CONTENT_MODIFIED_CODE && attempt < TRANSIENT_RETRIES) {
@@ -395,6 +520,7 @@ function sendNotification(mut w: lspServerManager.World, i: int, method: string,
     const fault14 = lspServerManager.failure(prompts.lspNotificationUnhealthy(method, s.name))
     fail fault14
   }
+  w.servers[i].warm = null
   w.servers[i].lastActivityAt = clock.awake()
   try {
     lspClient.notify(w, i, method, params)
@@ -404,12 +530,145 @@ function sendNotification(mut w: lspServerManager.World, i: int, method: string,
   }
 }
 
-function idle(mut w: lspServerManager.World) uses files, shell, network, clock {
+function left(s: lspServerManager.Server): bool {
+  return s.shared && s.state == "running" && s.channel.ended && s.ending != "gone"
+}
+
+function behindVariables(mut w: lspServerManager.World, i: int): bool uses files, shell {
+  const s = w.servers[i]
+  if (s.state != "running" || s.variables.turn == hostEnv.variablesTurn()) {
+    return false
+  }
+  if (hostEnv.steersAnew(s.variables)) {
+    return true
+  }
+  w.servers[i].variables = hostEnv.stand()
+  return false
+}
+
+function moved(mut w: lspServerManager.World, i: int) uses files, shell, network, clock {
+  const s = w.servers[i]
+  if (s.ending == "over") {
+    serverPulse.released(w, i, prompts.lspOverBudget(textFormat.formatFileSize(s.held), textFormat.formatFileSize(s.config.memoryBudget)))
+    return
+  }
+  const open = w.documents.keys().filter(uri => lspServerManager.isTrackedCurrent(w, uri, i))
+  serverPulse.released(w, i, "")
+  serverPulse.resumed(w, s.name, open.filter(uri => !lspServerManager.isTrackedCurrent(w, uri, lspServerManager.find(w, s.name))))
+}
+
+function measured(mut w: lspServerManager.World, i: int, every: int): int uses shell, clock {
+  if (w.servers[i].shared) {
+    return w.servers[i].held
+  }
+  const now = clock.awake()
+  if (now - (w.servers[i].measuredAt ?? now - every) >= every) {
+    w.servers[i].measuredAt = now
+    w.servers[i].held = shell.footprint(w.servers[i].channel.child)
+  }
+  return w.servers[i].held
+}
+
+function over(s: lspServerManager.Server, now: clock.Awake): bool uses shell {
+  const rested = now - (s.startedAt ?? now) >= SETTLED_MS && now - (s.lastActivityAt ?? now) >= SETTLED_MS
+  return rested && s.held > s.config.memoryBudget && (s.config.ownBudget || helperMemory.crowded())
+}
+
+function measureEvery(s: lspServerManager.Server): int {
+  const measuredAt = s.measuredAt
+  const lastActivityAt = s.lastActivityAt
+  return measuredAt == null || lastActivityAt != null && lastActivityAt > measuredAt ? MEASURE_MS : MEASURE_AT_REST_MS
+}
+
+function resumeRecent(mut w: lspServerManager.World) uses files, shell, network, clock {
+  for (let i = 0; i < w.servers.length; i += 1) {
+    const warm = w.servers[i].warm
+    if (warm == null || w.servers[i].state != "stopped") continue
+    w.servers[i].warm = null
+    if (clock.awake() < warm.until && missingPacks(w.servers[i].config).length == 0) {
+      start(w, i, false) catch (e: lspServerManager.LspError) { continue }
+      w.servers[i].warm = warm
+    }
+  }
+}
+
+function changedLanguage(w: lspServerManager.World, s: lspServerManager.Server): bool {
+  const last = s.lastActivityAt
+  if (last == null || !s.config.packs.includes("pyright")) return false
+  return w.servers.some(other => other.slowest > 0 && (other.state == "stopped" || other.warm == null) && (other.lastActivityAt ?? last) > last && !other.config.packs.includes("pyright"))
+}
+
+function finished(w: lspServerManager.World, s: lspServerManager.Server): bool {
+  if (s.pulse != null || s.asks.size > 0 || s.publications.size > 0 || s.pullsInFlight.size > 0) return false
+  if (w.cold.length > 0 || w.awaiting.size > 0 || w.looks.length > 0 || w.changes.length > 0) return false
+  if (w.pending.some(entry => entry.serverName == s.name)) return false
+  for (const [_, docs] of w.documents) {
+    if (docs.get(s.name)?.disk == false) return false
+  }
+  return true
+}
+
+function idleMost(w: lspServerManager.World, s: lspServerManager.Server, early: bool = true): int {
+  const most = s.config.idleTimeoutMs
+  const timed = s.config.source == "mercury-builtin" && most == lspTypes.IDLE_STOP_MS || s.config.packs.includes(dotnetServer.PACK) && most == lspTypes.INDEXER_IDLE_STOP_MS
+  if (!timed) return most
+  if (s.warm != null) {
+    const used = w.restsSince == null || s.began != null && w.restsSince >= s.began
+    return used && finished(w, s) ? QUICK_REST_MS : most
+  }
+  if (w.restsSince == null) return most
+  const cost = s.opening + s.slowest
+  if (early && s.slowest > 0 && cost <= QUICK_REST_MS) {
+    if (changedLanguage(w, s) && finished(w, s)) return QUICK_REST_MS
+    const quick = s.config.packs.includes("typescript") || s.config.packs.includes("pyright") || s.config.packs.includes("languageservices")
+    if (cost <= QUICK_START_MS && quick && finished(w, s)) return math.max(QUICK_REST_MS, cost * QUICK_REST_FOR_A_START)
+  }
+  return math.min(most, math.max(LEAST_REST_MS, cost * REST_FOR_A_START))
+}
+
+function idleFor(s: lspServerManager.Server, now: clock.Awake): int {
+  return now - (s.lastActivityAt ?? now)
+}
+
+function due(w: lspServerManager.World, s: lspServerManager.Server, now: clock.Awake): int {
+  const rest = idleMost(w, s) - idleFor(s, now)
+  if (s.shared) {
+    return math.max(1, rest)
+  }
+  const measure = (s.measuredAt ?? now - MEASURE_MS) + measureEvery(s) - now
+  return math.max(1, math.min(rest, measure))
+}
+
+function kept(mut w: lspServerManager.World) uses files, shell, network, clock {
   const now = clock.awake()
   for (let i = 0; i < w.servers.length; i += 1) {
     const s = w.servers[i]
-    if (s.state == "running" && s.config.idleTimeoutMs > 0 && now - (s.lastActivityAt ?? now) >= s.config.idleTimeoutMs) {
+    if (s.state != "running" || s.confined) {
+      continue
+    }
+    if (left(s)) {
+      moved(w, i)
+      continue
+    }
+    measured(w, i, measureEvery(s))
+    const idle = idleFor(s, now)
+    const after = idleMost(w, s)
+    if (idle >= after) {
+      const remaining = idleMost(w, s, false) - idle
+      if (s.warm != null) {
+        w.servers[i].warm = null
+      } else if (remaining > 0) {
+        w.servers[i].warm = { until: now + remaining, file: lspServerManager.projectFile(w, s) }
+        lspActor.slept()
+      }
       stop(w, i)
+      w.servers[i].note = prompts.lspRested(textFormat.formatTimeLimit(after))
+    } else if (!s.shared && over(w.servers[i], now)) {
+      serverPulse.released(w, i, prompts.lspOverBudget(textFormat.formatFileSize(w.servers[i].held), textFormat.formatFileSize(s.config.memoryBudget)))
+    } else if (s.copies.size > s.config.copies && s.copies.values().some(at => now - at >= COPY_REST_MS)) {
+      w.servers[i].replacing = true
+      serverPulse.released(w, i, prompts.lspHeldCopies(s.copies.size))
     }
   }
+  tsNative.rested(w)
 }

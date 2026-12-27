@@ -1,0 +1,304 @@
+type Look = { calls: callers.Calls, given: Map<int, int>, owners: int[], found: string[] }
+
+const MOST = 12
+
+const DEEP = 8
+
+const NONE = 0
+
+const WRITTEN = 1
+
+const SORTED = 2
+
+const FROM = ["map", "filter", "concat", "slice"]
+
+const ADDS = ["push", "unshift", "splice"]
+
+const ASKS = ["some", "every", "find", "findIndex"]
+
+const HAS = ["includes", "indexOf"]
+
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
+  let look: Look = { calls: graph, given: new Map(), owners: [], found: [] }
+  for (const fn of b.functions) {
+    if (t.nodes[fn].kids[3] >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_") && holds(t, fn, t.nodes[fn].kids[3])) {
+      look.owners.push(fn)
+    }
+  }
+  for (let i = 0; i < look.owners.length; i += 1) {
+    const fn = look.owners[i]
+    walk(t, look, fn, t.nodes[fn].kids[3])
+    const part = look.given.has(fn) ? -1 : returned(t, look, fn, t.nodes[fn].kids[3])
+    if (part < 0) {
+      continue
+    }
+    look.given.set(fn, part)
+    let at = callers.first(graph, fn)
+    while (at >= 0) {
+      look.owners.push(graph.links[at + 1])
+      at = graph.links[at + 2]
+    }
+  }
+  if (look.found.length > 0 && b.error == "") {
+    b.error = look.found.slice(0, MOST).join("\n")
+  }
+}
+
+function holds(t: schema.Tree, fn: int, id: int): bool {
+  if (id < 0) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.CALL && cut(t, fn, id)) {
+    return true
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (holds(t, fn, kid)) {
+      return true
+    }
+  }
+  return false
+}
+
+function cut(t: schema.Tree, fn: int, id: int): bool {
+  const callee = t.nodes[id].kids[0]
+  if (callee < 0 || t.nodes[callee].tag != tag.MEMBER || t.nodes[callee].text != "slice" || t.nodes[id].ref >= 0) {
+    return false
+  }
+  const args = ast.tail(t, id, 1)
+  const from = t.nodes[callee].kids[0]
+  if (args.length != 2 || t.nodes[args[0]].text != "0" || !limit(t, args[1]) || t.forms[typekey.base(t, t.nodes[from].ty)] != typekey.LIST) {
+    return false
+  }
+  let known: Map<int, int> = new Map()
+  return choice(t, fn, from, known, 0) == NONE && !asked(t, t.nodes[fn].kids[3], atoms.spelled(t, from))
+}
+
+function limit(t: schema.Tree, id: int): bool {
+  const ref = t.nodes[id].ref
+  if (t.nodes[id].tag == tag.INTEGER) {
+    const first = t.nodes[id].text.charCodeAt(0)
+    return first > 51 || t.nodes[id].text.length > 1 && first != 45
+  }
+  return ref >= 0 && t.nodes[ref].tag == tag.GLOBAL
+}
+
+function choice(t: schema.Tree, fn: int, id: int, mut known: Map<int, int>, depth: int): int {
+  if (id < 0 || depth > DEEP) {
+    return NONE
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.NAME) {
+    return t.nodes[id].ref < 0 ? NONE : named(t, fn, t.nodes[id].ref, known, depth)
+  }
+  if (t.nodes[id].tag == tag.LIST_LIT) {
+    let least = WRITTEN
+    for (const kid of kids) {
+      least = t.nodes[kid].tag == tag.ENTRY && choice(t, fn, t.nodes[kid].kids[0], known, depth + 1) == NONE ? NONE : least
+    }
+    return least
+  }
+  if (t.nodes[id].tag != tag.CALL || t.nodes[kids[0]].tag != tag.MEMBER) {
+    return NONE
+  }
+  const name = t.nodes[kids[0]].text
+  if (name == "sort" || name == "split") {
+    return SORTED
+  }
+  let least = FROM.indexOf(name) < 0 ? NONE : choice(t, fn, t.nodes[kids[0]].kids[0], known, depth + 1)
+  for (const arg of name == "concat" ? ast.tail(t, id, 1) : []) {
+    const other = choice(t, fn, arg, known, depth + 1)
+    least = other < least ? other : least
+  }
+  return least
+}
+
+function named(t: schema.Tree, fn: int, decl: int, mut known: Map<int, int>, depth: int): int {
+  const before = known.get(decl)
+  if (before != null) {
+    return before
+  }
+  known.set(decl, NONE)
+  const body = t.nodes[fn].kids[3]
+  const kind = t.nodes[decl].tag
+  let out = sorts(t, fn, body, decl, known, depth) ? SORTED : NONE
+  if (out == NONE && (kind == tag.CONST_DECL || kind == tag.LET_DECL)) {
+    const first = choice(t, fn, t.nodes[decl].kids[1], known, depth + 1)
+    out = first == WRITTEN && kind == tag.LET_DECL && adds(t, body, decl) ? NONE : first
+  }
+  known.set(decl, out)
+  return out
+}
+
+function sorts(t: schema.Tree, fn: int, id: int, decl: int, mut known: Map<int, int>, depth: int): bool {
+  if (id < 0) {
+    return false
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.ASSIGN && of(t, kids[0], decl) && choice(t, fn, kids[1], known, depth + 1) == SORTED) {
+    return true
+  }
+  if (t.nodes[id].tag == tag.MEMBER && t.nodes[id].text == "sort" && of(t, kids[0], decl)) {
+    return true
+  }
+  for (const kid of kids) {
+    if (sorts(t, fn, kid, decl, known, depth)) {
+      return true
+    }
+  }
+  return false
+}
+
+function adds(t: schema.Tree, id: int, decl: int): bool {
+  if (id < 0) {
+    return false
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.ASSIGN && of(t, kids[0], decl) || t.nodes[id].tag == tag.MEMBER && ADDS.indexOf(t.nodes[id].text) >= 0 && of(t, kids[0], decl)) {
+    return true
+  }
+  for (const kid of kids) {
+    if (adds(t, kid, decl)) {
+      return true
+    }
+  }
+  return false
+}
+
+function of(t: schema.Tree, id: int, decl: int): bool {
+  return t.nodes[id].tag == tag.NAME && t.nodes[id].ref == decl
+}
+
+function asked(t: schema.Tree, id: int, shape: string): bool {
+  if (id < 0 || shape == "") {
+    return false
+  }
+  const kids = t.nodes[id].kids
+  const reads = t.nodes[id].tag == tag.MEMBER && t.nodes[id].text == "length" || t.nodes[id].tag == tag.INDEX && t.nodes[kids[1]].tag == tag.INTEGER
+  if (reads && atoms.spelled(t, kids[0]) == shape) {
+    return true
+  }
+  for (const kid of kids) {
+    if (asked(t, kid, shape)) {
+      return true
+    }
+  }
+  return false
+}
+
+function partOf(t: schema.Tree, look: Look, fn: int, id: int, depth: int): int {
+  if (id < 0 || depth > DEEP) {
+    return -1
+  }
+  const kids = t.nodes[id].kids
+  const ref = t.nodes[id].ref
+  if (t.nodes[id].tag == tag.NAME) {
+    return ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL ? partOf(t, look, fn, t.nodes[ref].kids[1], depth + 1) : -1
+  }
+  if (t.nodes[id].tag == tag.TERNARY) {
+    const first = partOf(t, look, fn, kids[1], depth + 1)
+    return first >= 0 ? first : partOf(t, look, fn, kids[2], depth + 1)
+  }
+  if (t.nodes[id].tag != tag.CALL || kids[0] < 0) {
+    return -1
+  }
+  if (cut(t, fn, id)) {
+    return id
+  }
+  if (ref >= 0) {
+    const given = look.given.get(ref)
+    return given == null ? -1 : given
+  }
+  return t.nodes[kids[0]].tag == tag.MEMBER && FROM.indexOf(t.nodes[kids[0]].text) >= 0 ? partOf(t, look, fn, t.nodes[kids[0]].kids[0], depth + 1) : -1
+}
+
+function returned(t: schema.Tree, look: Look, fn: int, id: int): int {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return -1
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.RETURN_STMT) {
+    return kids.length > 0 ? partOf(t, look, fn, kids[0], 0) : -1
+  }
+  for (const kid of kids) {
+    const part = returned(t, look, fn, kid)
+    if (part >= 0) {
+      return part
+    }
+  }
+  return -1
+}
+
+function walk(t: schema.Tree, mut look: Look, fn: int, id: int) {
+  if (id < 0) {
+    return
+  }
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.FOR_OF) {
+    const part = partOf(t, look, fn, kids[0], 0)
+    const miss = part < 0 ? -1 : nothing(t, fn)
+    if (miss >= 0 && hits(t, kids[1], miss)) {
+      tell(t, look, id, part, `return ${absent(t, t.nodes[miss].kids[0])} at ${diag.where(t, t.nodes[miss].tok)}`)
+    }
+  }
+  if (t.nodes[id].tag == tag.CALL && kids[0] >= 0 && t.nodes[kids[0]].tag == tag.MEMBER && (ASKS.indexOf(t.nodes[kids[0]].text) >= 0 || HAS.indexOf(t.nodes[kids[0]].text) >= 0)) {
+    const from = t.nodes[kids[0]].kids[0]
+    const part = HAS.indexOf(t.nodes[kids[0]].text) >= 0 && t.nodes[from].tag != tag.CALL ? -1 : partOf(t, look, fn, from, 0)
+    if (part >= 0) {
+      tell(t, look, id, part, `the answer of ${t.nodes[kids[0]].text}`)
+    }
+  }
+  for (const kid of kids) {
+    walk(t, look, fn, kid)
+  }
+}
+
+function nothing(t: schema.Tree, fn: int): int {
+  const body = t.nodes[t.nodes[fn].kids[3]].kids
+  const last = body.length == 0 ? -1 : body[body.length - 1]
+  if (last < 0 || t.nodes[last].tag != tag.RETURN_STMT || t.nodes[last].kids.length == 0) {
+    return -1
+  }
+  const value = t.nodes[last].kids[0]
+  if (value < 0) {
+    return -1
+  }
+  return absent(t, value) == "" ? -1 : last
+}
+
+function absent(t: schema.Tree, value: int): string {
+  const kind = t.nodes[value].tag
+  if (kind == tag.STRING_LIT && t.nodes[value].text == "") {
+    return "\"\""
+  }
+  if (kind == tag.UNARY && t.nodes[value].text == "-" && t.nodes[t.nodes[value].kids[0]].text == "1" || kind == tag.INTEGER && t.nodes[value].text == "-1") {
+    return "-1"
+  }
+  return kind == tag.NONE_LIT ? "null" : kind == tag.BOOL_LIT ? t.nodes[value].text : ""
+}
+
+function hits(t: schema.Tree, id: int, miss: int): bool {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.RETURN_STMT && t.nodes[id].kids.length > 0 && t.nodes[id].kids[0] >= 0) {
+    const value = t.nodes[id].kids[0]
+    const other = t.nodes[miss].kids[0]
+    return t.nodes[value].tag != t.nodes[other].tag || t.nodes[value].text != t.nodes[other].text
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (hits(t, kid, miss)) {
+      return true
+    }
+  }
+  return false
+}
+
+function tell(t: schema.Tree, mut look: Look, id: int, part: int, answer: string) {
+  const name = atoms.spelled(t, t.nodes[t.nodes[part].kids[0]].kids[0])
+  const most = measures.spelled(t, ast.tail(t, part, 1)[1], 0)
+  const other = name == "" ? "" : `. If you cannot read all of them, compare ${name}.length with ${most}. Then give a different answer when there are more`
+  const said = diag.at(t, t.nodes[id].tok, `read all the items${name == "" ? "" : ` of ${name}`}: ${diag.where(t, t.nodes[part].tok)} takes only the first ${most}, but ${answer} is for all of them${other}`)
+  if (look.found.indexOf(said) < 0) {
+    look.found.push(said)
+  }
+}

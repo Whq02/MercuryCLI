@@ -7,9 +7,11 @@ function idle(): HomeFacts {
 }
 
 const READ_KEPT_NS = 10000000000
+const GIT_WORD_WAIT_MS = 50
 
 cache(16) let held: Map<string, HomeFacts> = new Map()
 cache(16) let projects: Map<string, HomeFacts> = new Map()
+cache(16) let words: Map<string, string> = new Map()
 
 cache(16) let asked: Map<string, int> = new Map()
 
@@ -39,11 +41,40 @@ door function claimRead(model: string, cwd: string): bool {
 door function holdRead(model: string, cwd: string, facts: HomeFacts) {
   const key = `${model}\n${cwd}`
   const before = held.get(key)
+  words.set(key, facts.git)
   held.set(key, facts)
   projects.set(cwd, facts)
   if (before == null || !same(before, facts)) {
     landed.set(key, true)
   }
+}
+
+door function holdRest(model: string, cwd: string, rest: HomeFacts) {
+  const key = `${model}\n${cwd}`
+  const before = held.get(key)
+  const facts: HomeFacts = { ...rest, git: words.get(key) ?? rest.git }
+  held.set(key, facts)
+  projects.set(cwd, facts)
+  if (before == null || !same(before, facts)) {
+    landed.set(key, true)
+  }
+}
+
+door function holdWord(model: string, cwd: string, word: string, ticket: int) {
+  const key = `${model}\n${cwd}`
+  const before = held.get(key)
+  words.set(key, word)
+  if (before != null && before.git != word) {
+    const facts: HomeFacts = { ...before, git: word }
+    held.set(key, facts)
+    projects.set(cwd, facts)
+    landed.set(key, true)
+  }
+  jobs.wake(ticket)
+}
+
+door function knowsWord(model: string, cwd: string): bool {
+  return words.get(`${model}\n${cwd}`) != null
 }
 
 let shownModel = ""
@@ -61,7 +92,11 @@ door function takeLanded(model: string): HomeFacts | null uses files, shell, sec
   landed = new Map()
   shownModel = model
   shownEpoch = epoch
-  return { ...home, signIn: sessionSignIn.sessionSignInGate(model) }
+  return offer({ ...home, signIn: sessionSignIn.sessionSignInGate(model) })
+}
+
+function offer(facts: HomeFacts): HomeFacts {
+  return { ...facts, onboarding: projectOnboarding.offered(facts.onboarding, facts.signIn.state == "ok") }
 }
 
 function readAndHold(model: string, cwd: string): int uses files, shell, secrets, clock, random, screen {
@@ -73,10 +108,25 @@ door function keepRead(model: string, cwd: string): int uses files, shell, secre
   return jobs.kept(spawn readAndHold(model, cwd))
 }
 
+function readWord(model: string, cwd: string, ticket: int): int uses files, shell, clock, random, screen {
+  holdWord(model, cwd, gitWord(git.workingTree(cwd, "normal")), ticket)
+  return 0
+}
+
+door function keepWord(model: string, cwd: string): int uses files, shell, clock, random, screen {
+  const ticket = jobs.signal()
+  jobs.kept(spawn readWord(model, cwd, ticket))
+  return ticket
+}
+
 function firstFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
-  const prepared = read(model, cwd)
-  holdRead(model, cwd, prepared)
-  return heldFor(model, cwd) ?? prepared
+  const ticket = claimRead(model, cwd) ? keepWord(model, cwd) : 0
+  const rest = restOf(model, cwd)
+  if (ticket != 0 && !knowsWord(model, cwd)) {
+    pace.within(ticket, GIT_WORD_WAIT_MS, "the first frame of a chat waits this long for git status")
+  }
+  holdRest(model, cwd, rest)
+  return offer(heldFor(model, cwd) ?? rest)
 }
 
 function homeFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
@@ -85,18 +135,21 @@ function homeFacts(model: string, cwd: string): HomeFacts uses files, shell, sec
   }
   const current = heldFor(model, cwd)
   if (current != null) {
-    return current
+    return offer(current)
   }
   const project = projectFacts(cwd)
-  return project == null ? idle() : { ...project, signIn: sessionSignIn.sessionSignInGate(model) }
+  return project == null ? idle() : offer({ ...project, signIn: sessionSignIn.sessionSignInGate(model) })
 }
 
 function same(a: HomeFacts, b: HomeFacts): bool {
   return a.git == b.git && a.memory == b.memory && a.signpost == b.signpost && a.onboarding?.text == b.onboarding?.text && json.stringify(a.signIn) == json.stringify(b.signIn)
 }
 
-function read(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
-  const tree = spawn git.workingTree(cwd, "normal")
+function gitWord(tree: git.WorkingTree | null): string {
+  return tree == null ? "no git" : tree.isClean ? "clean" : "uncommitted"
+}
+
+function restOf(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
   let memory: string | null = MEMORY_OFF
   if (mnemePaths.isMnemeEnabled()) {
     entryKnapsack.composeMemoryAtStart("", processState.getSessionId(), filesCwd.getOriginalCwd(), clock.now(), false)
@@ -106,8 +159,14 @@ function read(model: string, cwd: string): HomeFacts uses files, shell, secrets,
   const signpost = gitRoot.findGitRoot(cwd) != null && !instructionFiles.getInstructionFiles().some(file => file.type == "Project" || file.type == "Local")
   const signIn = sessionSignIn.sessionSignInGate(model)
   const onboarding = projectOnboarding.projectOnboardingHint(cwd)
+  return { git: idle().git, signIn, memory, signpost, onboarding }
+}
+
+function read(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
+  const tree = spawn git.workingTree(cwd, "normal")
+  const rest = restOf(model, cwd)
   const snapshot = await tree
-  return { git: snapshot == null ? "no git" : snapshot.isClean ? "clean" : "uncommitted", signIn, memory, signpost, onboarding }
+  return { ...rest, git: gitWord(snapshot) }
 }
 
 function homeRow(text: string, width: int, command: string, tok: mercuryTokens.Tokens): string {
@@ -116,35 +175,53 @@ function homeRow(text: string, width: int, command: string, tok: mercuryTokens.T
   return " " + InteractiveRow.InteractiveRow([text], inner, spec, `run ${command}`, tok)[0]
 }
 
+type HomePicture = { facts: HomeFacts, width: int, glyph: string | null, model: string, folder: string, branch: string, tokens: mercuryTokens.Tokens, joiner: int }
+
+let paintedHome: { picture: HomePicture, rows: string[] } | null = null
+
 function MercuryHome(state: AppStateStore.AppState, width: int, columns: int, rows: int): string[] {
-  const tok = useMercuryTokens.tokens()
+  const tokens = useMercuryTokens.tokens()
+  let glyph: string | null = null
+  if (assets.wordmarkForm(columns, rows) != "banner") {
+    const g: LiveGlyphs.Glyphs = { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused), reducedMotion: state.motion.reducedMotionSetting, typing: typingActivity.isTypingActive(state.composer.typedAt, state.now), now: state.now }
+    glyph = LiveGlyphs.TwinkleSpark(tokens.accent, true, g)
+  }
+  return homePicture({ facts: state.homeFacts, width, glyph, model: useDisplayedSessionModel.modelChip(state.model), folder: pathLabel.pathTailLabel(state.folder), branch: state.branch, tokens, joiner: wrap.joinerCells() })
+}
+
+door function homePicture(picture: HomePicture): string[] {
+  if (paintedHome != null && paintedHome.picture == picture) {
+    return paintedHome.rows
+  }
+  const tok = picture.tokens
+  const width = picture.width
   let out: string[] = []
-  if (assets.wordmarkForm(columns, rows) == "banner") {
+  if (picture.glyph == null) {
     for (const row of assets.BigWordmark()) {
       out.push(" " + row)
     }
   } else {
-    const g: LiveGlyphs.Glyphs = { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused), reducedMotion: state.motion.reducedMotionSetting, typing: typingActivity.isTypingActive(state.composer.typedAt, state.now), now: state.now }
-    out.push(" " + LiveGlyphs.TwinkleSpark(tok.accent, true, g) + " " + assets.Wordmark(""))
+    out.push(" " + picture.glyph + " " + assets.Wordmark(""))
   }
-  const gate = state.homeFacts.signIn
+  const gate = picture.facts.signIn
   if (gate.state != "ok") {
     const missing = gate.state == "provider-missing" ? `no ${gate.missingProvider} account` : sessionSignIn.NOT_SIGNED_IN_WORDS
     out.push(homeRow(color.paint(`\u{2824} ${missing}`, tok.warning) + color.paint(itemGap.GAP, tok.textMuted) + color.paint(sessionSignIn.SIGN_IN_COMMAND, tok.info) + color.paint(" connects, or ", tok.textMuted) + color.paint("/", tok.info) + color.paint(" for commands", tok.textMuted), width, sessionSignIn.SIGN_IN_COMMAND, tok))
   }
   out.push("")
-  out.push(homeRow(color.paint("  model   ", tok.textMuted) + color.paint(useDisplayedSessionModel.modelChip(state.model), tok.textPrimary) + color.paint("   /model", tok.textMuted), width, "/model", tok))
-  const branch = state.branch == "" ? "" : color.paint(`   ${glyphs.branchChip("")}`, tok.textMuted) + color.paint(state.branch, tok.textPrimary)
-  out.push(" " + wrap.clip(color.paint("  dir     ", tok.textMuted) + color.paint(pathLabel.pathTailLabel(state.folder), tok.textPrimary) + branch + color.paint(`${itemGap.GAP}${state.homeFacts.git}`, tok.textMuted), max(1, width - 2), "\u{2026}"))
-  const memory = state.homeFacts.memory
+  out.push(homeRow(color.paint("  model   ", tok.textMuted) + color.paint(picture.model, tok.textPrimary) + color.paint("   /model", tok.textMuted), width, "/model", tok))
+  const branch = picture.branch == "" ? "" : color.paint(`   ${glyphs.branchChip("")}`, tok.textMuted) + color.paint(picture.branch, tok.textPrimary)
+  out.push(" " + wrap.clip(color.paint("  dir     ", tok.textMuted) + color.paint(picture.folder, tok.textPrimary) + branch + color.paint(`${itemGap.GAP}${picture.facts.git}`, tok.textMuted), max(1, width - 2), "\u{2026}"))
+  const memory = picture.facts.memory
   if (memory != null) {
     out.push(homeRow(color.paint("  memory  ", tok.textMuted) + color.paint(memory, tok.textSecondary), width, "/memory", tok))
   }
-  if (state.homeFacts.signpost) {
+  if (picture.facts.signpost) {
     out.push(homeRow(color.paint(`  no MERCURY.md${itemGap.GAP}`, tok.textMuted) + color.paint("/orient", tok.info) + color.paint(" studies the repo and writes it", tok.textMuted), width, "/orient", tok))
   }
   out.push("")
   out.push(" " + wrap.clip(color.paint(`  ${crewmateWords.CREW_VIEW_DOOR}  /schedule  /health`, tok.textMuted), max(1, width - 2), "\u{2026}"))
+  paintedHome = { picture, rows: out }
   return out
 }
 

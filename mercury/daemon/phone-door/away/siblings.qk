@@ -6,7 +6,18 @@ const TAIL = regex.compile("^[a-z0-9-]+\\.([a-z0-9-]+\\.ts\\.net)\\.?$", "")
 
 type SiblingDoor = { id: string, origin: string, online: bool }
 
+type Told = { login: string, port: int, doors: SiblingDoor[] }
+
 let missedUntil: Map<string, clock.Mark> = new Map()
+let told: Told = { login: "", port: 0, doors: [] }
+
+door function tell(next: Told) {
+  told = next
+}
+
+door function lastTold(port: int, login: string | null): SiblingDoor[] {
+  return told.port == port && (login == null || login == told.login) ? told.doors : []
+}
 
 door function patienceFor(owner: string, peer: SiblingDoor, known: bool): int {
   if (known) {
@@ -52,9 +63,12 @@ function untagged(node: json.Value): bool {
   return tags == null || tags.kind != "list" || tags.list.length == 0
 }
 
-function siblingDoors(port: int, login: string | null): SiblingDoor[] uses files, shell {
-  const read = reach.tailscaleStatus() catch {
-    return []
+function siblingDoors(port: int, login: string | null): SiblingDoor[] uses files, shell, clock {
+  let read: json.Value = null
+  try {
+    read = reach.statusOf([], null)
+  } catch (e: reach.Lacking) {
+    return e.lacks == "answer" ? lastTold(port, login) : []
   }
   if (wirecore.text(read, "BackendState") != "Running") {
     return []
@@ -69,7 +83,7 @@ function siblingDoors(port: int, login: string | null): SiblingDoor[] uses files
   if (ownerName == "" || tail == null || !untagged(me)) {
     return []
   }
-  const digest = reach.loginDigest(ownerName)
+  const digest = hash.sha256Hex(ownerName)
   if (login != null && digest != login) {
     return []
   }
@@ -97,5 +111,6 @@ function siblingDoors(port: int, login: string | null): SiblingDoor[] uses files
     siblings.push({ id, origin: `https://${host}${port == 443 ? "" : `:${port}`}`, online: online.bool })
   }
   heard(current)
+  tell({ login: digest, port, doors: siblings })
   return siblings
 }

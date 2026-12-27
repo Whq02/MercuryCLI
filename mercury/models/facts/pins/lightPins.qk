@@ -1,0 +1,5 @@
+const LIGHT_MODELS: fallbackPins.Observation<Map<string, string>> = {
+  source: "https://platform.claude.com/docs/en/about-claude/pricing https://developers.openai.com/api/docs/pricing https://aistudio.google.com/docs/pricing",
+  observedAt: "2026-12-24",
+  value: { anthropic: "claude-haiku-5-5", openai: "gpt-6-luna", gemini: "gemini-3.1-flash-lite" }
+}

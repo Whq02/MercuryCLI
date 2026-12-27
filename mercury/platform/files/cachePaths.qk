@@ -24,23 +24,15 @@ function sanitizeDirName(name: string): string {
   if (sanitized.length <= MAX_DIR_NAME_LENGTH) {
     return sanitized
   }
-  return `${sanitized.slice(0, MAX_DIR_NAME_LENGTH)}-${sessionStoragePortable.base36(Math.abs(hash.djb2Hash(name)))}`
+  return `${sanitized.slice(0, MAX_DIR_NAME_LENGTH)}-${numerals.toBase36(Math.abs(hash.djb2Hash(name)))}`
 }
 
 function projectCacheBase(): string uses files, shell {
   return paths.join(filesPath.style(), cacheRoot(), sanitizeDirName(filesCwd.getCwd("")))
 }
 
-function baseLogs(): string uses files, shell {
-  return projectCacheBase()
-}
-
 function errors(): string uses files, shell {
   return paths.join(filesPath.style(), projectCacheBase(), "errors")
-}
-
-function messages(): string uses files, shell {
-  return paths.join(filesPath.style(), projectCacheBase(), "messages")
 }
 
 function mcpLogs(serverName: string): string uses files, shell {

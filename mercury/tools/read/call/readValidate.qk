@@ -106,7 +106,18 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   if (readTarget.readTargetsEnabled() && readTarget.classifyReadTarget(filePath) == "resource") {
     return referencePaths.referenceReadDecision(namesRead.READ_TOOL_NAME, filePath.trim(), given, context, filesCwd.getCwd(seat)) ?? { behavior: "allow", message: "", updatedInput: given }
   }
-  return filesystem.checkReadPermissionForTool({ name: namesRead.READ_TOOL_NAME, path: filesystem.seatPath(filePath, seat) }, given, context)
+  return judgedReads.judged({ name: namesRead.READ_TOOL_NAME, path: readCallTarget.openedPath(filePath, filesCwd.getCwd(seat)), seat }, given, context)
+}
+
+function opened(use: tool.Use | null, path: string, additional: bool): judgedFile.File uses files, shell, random fails textLane.Failed {
+  if (use == null) {
+    fail files.NotFound { path }
+  }
+  try {
+    return judgedReads.opened(use, path, additional)
+  } catch (e: tools.Refused) {
+    fail textLane.Failed { message: e.why, modelMessage: e.modelWhy }
+  }
 }
 
 function observableInput(input: json.Value, cwd: string): json.Value uses files, shell {

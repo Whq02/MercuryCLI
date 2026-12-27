@@ -41,7 +41,9 @@ function record(def: mcpClient.ToolDef): tool.Tool {
   const name = def.name
   const schema = def.schema
   const hint = def.searchHint
-  return { name: def.wire, maxResultSizeChars: 100000, description: def.description, schema: json.stringify(schema), call: (given, use) => call(server, name, schema, given, use), validateInput: (_given, _use) => mcpClient.offWordsOf(server), checkPermissions: (given, _context, seat) => mcpPermission(server, name, def.wire, given, seat), alwaysLoad: def.alwaysLoad, searchHint: hint == null ? null : { today: hint, text: hint }, mcpInfo: { serverName: server, toolName: name, effectiveMaxPermission: def.ceiling } }
+  const extension = def.extension
+  const reads = def.reads
+  return { name: def.wire, maxResultSizeChars: def.resultChars, description: def.description, schema: json.stringify(schema), call: (given, use) => call(server, name, schema, given, use), loaded: _use => mcpClient.expect(def.wire), validateInput: (_given, _use) => mcpClient.offWordsOf(server), enabled: extension == "" ? null : () => extensionNeeds.met(extension), isReadOnly: reads == null ? null : (_given, _seat) => true, isConcurrencySafe: reads == null ? null : (_given, _seat) => true, checkPermissions: (given, context, seat) => reads == null ? mcpPermission(server, name, def.wire, given, seat) : shippedServer.permission(reads, def.wire, given, context, seat), alwaysLoad: def.alwaysLoad, searchHint: hint == null ? null : { today: hint, text: hint }, shortLine: def.shortLine, mcpInfo: { serverName: server, toolName: name, effectiveMaxPermission: def.ceiling } }
 }
 
 function call(server: string, toolName: string, schema: json.Value, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -57,12 +59,29 @@ function call(server: string, toolName: string, schema: json.Value, given: json.
       fail tools.Refused { why: leased.message }
     }
   }
+  const handed = def == null || def.extension == "" ? null : shippedServer.handed(def.extension, def.reads, restored, use.seat)
   try {
-    const result = mcpClient.callTool(transport, toolName, restored, use.id, schema, use.seat, use.target)
-    return answered(use, result)
+    const result = mcpClient.callTool(transport, toolName, handed?.input ?? restored, schema, { ...use, history: [] }, null, handed?.meta)
+    if (handed != null) {
+      shippedServer.heard(handed, result.meta ?? null)
+    }
+    return answered(use, withNote(result, alone(server, use.id)))
   } catch (e: mcpClient.Failed) {
-    fail tools.Refused { why: e.message }
+    fail tools.Refused { why: [e.message, alone(server, use.id)].filter(line => line != "").join("\n\n") }
   }
+}
+
+function alone(server: string, id: string): string {
+  const ms = mcpProgress.waitedAlone(id)
+  return ms == null ? "" : prompts.mcpNobodyAnswered(server, ms < 1000 ? "" : deadline.formatLimit(ms))
+}
+
+function withNote(result: mcpContentSize.McpResult, note: string): mcpContentSize.McpResult {
+  const text = result.text
+  if (note == "") {
+    return result
+  }
+  return text == null ? { ...result, blocks: [...result.blocks, { kind: "text", text: note }] } : { ...result, text: text == "" ? note : `${text}\n\n${note}` }
 }
 
 function defOf(server: string, toolName: string): mcpClient.ToolDef | null {
@@ -87,7 +106,8 @@ function answered(use: tool.Use, result: mcpContentSize.McpResult): dialog.Part 
       { kind: "image", media, data } => images.push({ media, data })
     }
   }
-  return { kind: "result", id: use.id, text: texts.join("\n"), failed: false, images, blocks: result.blocks }
+  const shown = result.shown ?? []
+  return { kind: "result", id: use.id, text: texts.join("\n"), failed: false, images, blocks: result.blocks, toolUseResult: shown.length == 0 ? null : toolViewsMcp.shownResult(shown) }
 }
 
 function mcpPermission(server: string, toolName: string, wire: string, given: json.Value, seat: string): permissions.PermissionResult uses files, shell, clock, random {

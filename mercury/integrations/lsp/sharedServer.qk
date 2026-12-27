@@ -1,0 +1,840 @@
+const GREETING = "$/mercury/greeting"
+const ENDED = "$/mercury/ended"
+const REPLACE = "$/mercury/replace"
+const ERRORS = "$/mercury/errors"
+const SIZE = "$/mercury/size"
+const GREETING_MS = 5000
+const SEND_MS = 10000
+const READ_BYTES = 65536
+const READ_REST_MS = 3600000
+const FIRST_PARTY_MS = 10000
+const FAREWELL_MS = 2000
+const SILENT_MS = 800
+const MEASURE_MS = 1000
+const MEASURE_AT_REST_MS = 30000
+const SETTLED_MS = 5000
+const SERVER = 0
+const ERRORS_KEPT = 4096
+const DOORS = "cache/doors"
+const DOOR_KEPT_MS = 604800000
+const REFRESHES = ["workspace/diagnostic/refresh", "workspace/semanticTokens/refresh", "workspace/inlayHint/refresh", "workspace/codeLens/refresh", "workspace/inlineValue/refresh", "workspace/foldingRange/refresh"]
+
+type Heard = { life: int, from: int, body: string, gone: bool }
+
+type Seat = { life: int, id: int, fd: int }
+
+const ANYONE = 0
+
+type Route = { party: int, id: json.Value, method: string }
+
+type Holder = { version: int, current: bool }
+
+type Doc = { text: string, end: workspaceEditApply.Position, version: int, serial: int, holders: Map<int, Holder>, report: json.Value }
+
+type Owed = { party: int, uri: string, serial: int, at: clock.Awake }
+
+type Share = {
+  life: int,
+  child: int,
+  budget: int,
+  ownBudget: bool,
+  startedAt: clock.Awake,
+  heardAt: clock.Awake,
+  measuredAt: clock.Awake,
+  serials: int,
+  routes: Map<int, Route>,
+  asks: Map<string, Route>,
+  docs: Map<string, Doc>,
+  owed: Owed[],
+  answer: json.Value,
+  opening: Route[],
+  begun: bool,
+  registrations: json.Value[],
+  standing: Map<string, string>,
+  errors: string,
+  size: int,
+  end: string,
+  grace: int
+}
+
+let letters: Heard[] = []
+let seats: Seat[] = []
+let tickets: Map<int, int> = new Map()
+let lives: int[] = []
+let open: int[] = []
+let serials = 0
+
+door function put(letter: Heard) {
+  if (!lives.includes(letter.life)) {
+    return
+  }
+  letters.push(letter)
+  const ticket = tickets.get(letter.life)
+  if (ticket == null) {
+    return
+  }
+  tickets.delete(letter.life)
+  jobs.wake(ticket)
+}
+
+door function take(life: int): Heard | null {
+  for (let i = 0; i < letters.length; i += 1) {
+    if (letters[i].life != life) {
+      continue
+    }
+    const found = letters[i]
+    letters.splice(i, 1)
+    return found
+  }
+  return null
+}
+
+door function watch(life: int): int {
+  if (letters.some(letter => letter.life == life)) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  tickets.set(life, ticket)
+  return ticket
+}
+
+door function opened(): int {
+  serials += 1
+  lives.push(serials)
+  open.push(serials)
+  return serials
+}
+
+door function seated(life: int, fd: int): int {
+  if (!open.includes(life)) {
+    return 0
+  }
+  serials += 1
+  seats.push({ life, id: serials, fd })
+  return serials
+}
+
+door function unseated(id: int): int | null {
+  const seat = seats.find(one => one.id == id)
+  seats = seats.filter(one => one.id != id)
+  return seat?.fd
+}
+
+door function fdOf(id: int): int | null {
+  return seats.find(one => one.id == id)?.fd
+}
+
+door function partiesOf(life: int): int[] {
+  return seats.filter(one => one.life == life).map(one => one.id)
+}
+
+door function shut(life: int, whenEmpty: bool): bool {
+  if (whenEmpty && seats.some(one => one.life == life)) {
+    return false
+  }
+  open = open.filter(one => one != life)
+  return true
+}
+
+door function over(life: int) {
+  lives = lives.filter(one => one != life)
+  letters = letters.filter(letter => letter.life != life)
+  tickets.delete(life)
+}
+
+door function serves(listener: int, child: int, config: lspTypes.ServerConfig) uses files, shell, network, clock {
+  const life = opened()
+  jobs.kept(spawn admitting(life, listener, child))
+  jobs.kept(spawn reading(life, child))
+  jobs.kept(spawn serving(life, listener, child, config.memoryBudget, config.ownBudget))
+}
+
+door function hears(life: int, id: int, fd: int) uses network {
+  jobs.kept(spawn listening(life, id, fd))
+}
+
+function admitting(life: int, listener: int, child: int): int uses shell, network {
+  while (true) {
+    const fd = network.accept(listener, READ_REST_MS) catch {
+      network.TimedOut => continue
+      network.Closed => return 0
+    }
+    const id = seated(life, fd)
+    if (id == 0) {
+      hungUp(fd)
+      continue
+    }
+    said(fd, note(GREETING, jsonvalue.map({ pid: { kind: "int", int: shell.pid(child) } })))
+    hears(life, id, fd)
+  }
+  return 0
+}
+
+function listening(life: int, id: int, fd: int): int uses network {
+  let c = rpcChild.closed("length")
+  c.ended = false
+  while (true) {
+    const got = network.receiveText(fd, READ_BYTES, READ_REST_MS) catch {
+      network.TimedOut => continue
+      network.Closed => ""
+    }
+    if (got == "") {
+      put({ life, from: id, body: "", gone: true })
+      return 0
+    }
+    rpcChild.feed(c, got)
+    for (const frame of rpcChild.frames(c)) {
+      put({ life, from: id, body: frame, gone: false })
+    }
+  }
+  return 0
+}
+
+function reading(life: int, child: int): int uses shell {
+  let c = rpcChild.closed("length")
+  c.ended = false
+  while (true) {
+    try {
+      const got = shell.read(child, READ_REST_MS)
+      if (got.code >= 0) {
+        put({ life, from: SERVER, body: String(got.code), gone: true })
+        return 0
+      }
+      rpcChild.feed(c, got.stdout)
+      for (const frame of rpcChild.frames(c)) {
+        put({ life, from: SERVER, body: frame, gone: false })
+      }
+      if (got.stderr != "") {
+        put({ life, from: SERVER, body: note(ERRORS, jsonvalue.text(got.stderr)), gone: false })
+      }
+    } catch (e: shell.TimedOut) {
+      continue
+    } catch (e: shell.Closed) {
+      put({ life, from: SERVER, body: "-1", gone: true })
+      return 0
+    }
+  }
+  return 0
+}
+
+function framed(body: string): string {
+  return `Content-Length: ${body.length}\r\n\r\n${body}`
+}
+
+function note(method: string, params: json.Value): string {
+  return json.stringify(jsonvalue.map({ jsonrpc: jsonvalue.text("2.0"), method: jsonvalue.text(method), params }))
+}
+
+function reply(id: json.Value, result: json.Value): string {
+  return json.stringify(jsonvalue.map({ jsonrpc: jsonvalue.text("2.0"), id, result }))
+}
+
+function hungUp(fd: int): bool uses network {
+  network.close(fd)
+  return true
+}
+
+function said(fd: int, body: string): bool uses network {
+  network.sendText(fd, framed(body), SEND_MS) catch {
+    hungUp(fd)
+    return false
+  }
+  return true
+}
+
+function leaves(id: int) uses network {
+  const fd = unseated(id)
+  if (fd == null) {
+    return
+  }
+  hungUp(fd)
+}
+
+function toParty(id: int, body: string) uses network {
+  const fd = fdOf(id)
+  if (fd == null) {
+    return
+  }
+  said(fd, body)
+}
+
+function toAll(s: Share, body: string) uses network {
+  for (const id of partiesOf(s.life)) {
+    toParty(id, body)
+  }
+}
+
+function toServer(s: Share, body: string): bool uses shell {
+  shell.write(s.child, framed(body)) catch {
+    return false
+  }
+  return true
+}
+
+function withId(m: Map<string, json.Value>, id: json.Value): string {
+  let out = m
+  out.set("id", id)
+  return json.stringify({ kind: "map", map: out })
+}
+
+function serving(life: int, listener: int, child: int, budget: int, ownBudget: bool): int uses files, shell, network, clock {
+  const now = clock.awake()
+  let s: Share = { life, child, budget, ownBudget, startedAt: now, heardAt: now, measuredAt: now, serials: 0, routes: new Map(), asks: new Map(), docs: new Map(), owed: [], answer: null, opening: [], begun: false, registrations: [], standing: new Map(), errors: "", size: 0, end: "", grace: 0 }
+  let met = false
+  while (true) {
+    const letter = take(life)
+    if (letter != null) {
+      s.heardAt = clock.awake()
+      met = met || letter.from != SERVER
+      if (letter.from != SERVER) {
+        letter.gone ? parted(s, letter.from) : fromParty(s, letter.from, letter.body)
+      } else if (letter.gone) {
+        return ended(s, listener, "gone", int(letter.body) ?? -1)
+      } else {
+        fromServer(s, letter.body)
+      }
+      if (s.end != "") {
+        return ended(s, listener, s.end, -1)
+      }
+      continue
+    }
+    if ((met || clock.awake() - s.startedAt >= FIRST_PARTY_MS) && shut(life, true)) {
+      return farewell(s, listener)
+    }
+    const ticket = watch(life)
+    if (ticket != 0) clock.wait(ticket, untilDue(s))
+    repeated(s)
+    if (tooLarge(s)) {
+      return ended(s, listener, "over", -1)
+    }
+  }
+  return 0
+}
+
+function fromParty(mut s: Share, id: int, body: string) uses files, shell, network, clock {
+  const m = wirecore.parse(body)
+  if (m == null || m.kind != "map") {
+    return
+  }
+  const method = wirecore.text(m, "method")
+  const ref = wirecore.at(m, "id")
+  switch (method) {
+    case "":
+      answeredBy(s, id, ref, m.map)
+      return
+    case "initialize":
+      if (s.answer != null) {
+        toParty(id, reply(ref, s.answer))
+        return
+      }
+      s.opening.push({ party: id, id: ref, method })
+      if (s.opening.length == 1) {
+        asked(s, id, ref, method, owned(m.map))
+      }
+      return
+    case "initialized":
+      if (!s.begun) {
+        s.begun = true
+        toServer(s, body)
+        return
+      }
+      caughtUp(s, id)
+      return
+    case "shutdown":
+      toParty(id, reply(ref, null))
+      return
+    case "exit":
+      return
+    case REPLACE:
+      s.end = "replaced"
+      s.grace = wirecore.number(wirecore.at(m, "params"), "within")
+      return
+    case "$/cancelRequest":
+      withdrawn(s, id, wirecore.at(wirecore.at(m, "params"), "id"))
+      return
+    case "textDocument/didOpen":
+      documentOpened(s, id, body, wirecore.at(wirecore.at(m, "params"), "textDocument"))
+      return
+    case "textDocument/didChange":
+      documentChanged(s, id, body, wirecore.at(m, "params"))
+      return
+    case "textDocument/didClose":
+      documentClosed(s, id, wirecore.text(wirecore.at(wirecore.at(m, "params"), "textDocument"), "uri"))
+      return
+  }
+  if (ref == null) {
+    toServer(s, body)
+    return
+  }
+  asked(s, id, ref, method, m.map)
+}
+
+function asked(mut s: Share, id: int, ref: json.Value, method: string, m: Map<string, json.Value>) uses shell {
+  s.serials += 1
+  s.routes.set(s.serials, { party: id, id: ref, method })
+  toServer(s, withId(m, jsonvalue.number(s.serials)))
+}
+
+function owned(m: Map<string, json.Value>): Map<string, json.Value> uses shell {
+  const params = m.get("params") ?? null
+  if (params == null || params.kind != "map" || wirecore.at(params, "processId") == null) {
+    return m
+  }
+  let mine = params.map
+  mine.set("processId", jsonvalue.number(shell.self()))
+  let out = m
+  out.set("params", { kind: "map", map: mine })
+  return out
+}
+
+function withdrawn(mut s: Share, id: int, ref: json.Value) uses shell {
+  const key = json.stringify(ref)
+  for (const [serial, route] of s.routes) {
+    if (route.party == id && json.stringify(route.id) == key) {
+      toServer(s, note("$/cancelRequest", jsonvalue.map({ id: jsonvalue.number(serial) })))
+    }
+  }
+}
+
+function answeredBy(mut s: Share, id: int, ref: json.Value, m: Map<string, json.Value>) uses shell {
+  const key = ref != null && ref.kind == "string" ? ref.string : ""
+  const ask = s.asks.get(key)
+  if (ask == null || ask.party != ANYONE && ask.party != id) {
+    return
+  }
+  s.asks.delete(key)
+  toServer(s, withId(m, ask.id))
+}
+
+function changed(s: Share, uri: string, version: int, held: workspaceEditApply.Position, text: string): bool uses shell {
+  const params = lspServerManager.changeOf(wirecore.at(s.answer, "capabilities"), uri, version, held, text)
+  return toServer(s, `{"jsonrpc":"2.0","method":"textDocument/didChange","params":${params}}`)
+}
+
+function documentOpened(mut s: Share, id: int, body: string, document: json.Value) uses files, shell, clock {
+  const uri = wirecore.text(document, "uri")
+  const words = wirecore.text(document, "text")
+  const text = hash.sha256Hex(words)
+  const version = wirecore.number(document, "version")
+  s.serials += 1
+  const doc = s.docs.get(uri)
+  if (doc == null) {
+    let holders: Map<int, Holder> = new Map()
+    holders.set(id, { version, current: true })
+    s.docs.set(uri, { text, end: lspServerManager.endOf(words), version, serial: s.serials, holders, report: null })
+    toServer(s, body)
+    return
+  }
+  if (behind(doc, id, uri, text)) {
+    let kept = doc
+    kept.holders.set(id, { version, current: false })
+    s.docs.set(uri, kept)
+    return
+  }
+  let next = turned(doc, text, words)
+  next.version = doc.version + 1
+  next.serial = s.serials
+  next.holders.set(id, { version, current: true })
+  s.docs.set(uri, next)
+  s.owed.push({ party: id, uri, serial: s.serials, at: clock.awake() + SILENT_MS })
+  changed(s, uri, next.version, doc.end, words)
+}
+
+function behind(doc: Doc, id: int, uri: string, text: string): bool uses files {
+  if (doc.text == text || !doc.holders.keys().some(holder => holder != id)) {
+    return false
+  }
+  const path = hostPaths.fileURLToPath(uri)
+  const standing = path == null ? "" : files.read(path) catch {
+    return false
+  }
+  return hash.sha256Hex(standing) == doc.text
+}
+
+function turned(doc: Doc, text: string, words: string): Doc {
+  let next = doc
+  if (doc.text != text) {
+    next.report = null
+    for (const [id, holder] of doc.holders) {
+      next.holders.set(id, { ...holder, current: false })
+    }
+  }
+  next.text = text
+  next.end = lspServerManager.endOf(words)
+  return next
+}
+
+function documentChanged(mut s: Share, id: int, body: string, params: json.Value) uses files, shell {
+  const document = wirecore.at(params, "textDocument")
+  const uri = wirecore.text(document, "uri")
+  const version = wirecore.number(document, "version")
+  const doc = s.docs.get(uri)
+  if (doc == null) {
+    toServer(s, body)
+    return
+  }
+  const changes = wirecore.list(params, "contentChanges")
+  const words = changes.length == 0 ? "" : wirecore.text(changes[changes.length - 1], "text")
+  const text = hash.sha256Hex(words)
+  if (behind(doc, id, uri, text)) {
+    let kept = doc
+    kept.holders.set(id, { version, current: false })
+    s.docs.set(uri, kept)
+    return
+  }
+  s.serials += 1
+  let next = turned(doc, text, words)
+  next.version = max(doc.version + 1, doc.holders.size == 1 ? version : 0)
+  next.serial = s.serials
+  next.holders.set(id, { version, current: true })
+  s.docs.set(uri, next)
+  changed(s, uri, next.version, doc.end, words)
+}
+
+function documentClosed(mut s: Share, id: int, uri: string) uses shell {
+  const doc = s.docs.get(uri)
+  if (doc == null || !doc.holders.has(id)) {
+    return
+  }
+  let next = doc
+  next.holders.delete(id)
+  if (next.holders.size > 0) {
+    s.docs.set(uri, next)
+    return
+  }
+  s.docs.delete(uri)
+  toServer(s, note("textDocument/didClose", jsonvalue.map({ textDocument: jsonvalue.map({ uri: jsonvalue.text(uri) }) })))
+}
+
+function caughtUp(s: Share, id: int) uses network {
+  if (s.registrations.length > 0) {
+    toParty(id, ask(`joined-${id}`, "client/registerCapability", jsonvalue.map({ registrations: { kind: "list", list: s.registrations } })))
+  }
+  for (const body of s.standing.values()) {
+    toParty(id, body)
+  }
+}
+
+function parted(mut s: Share, id: int) uses shell, network {
+  leaves(id)
+  for (const [serial, route] of s.routes) {
+    if (route.party == id && route.method != "initialize") {
+      toServer(s, note("$/cancelRequest", jsonvalue.map({ id: jsonvalue.number(serial) })))
+      s.routes.delete(serial)
+    }
+  }
+  for (const [key, route] of s.asks) {
+    if (route.party == id || partiesOf(s.life).length == 0) {
+      s.asks.delete(key)
+      toServer(s, reply(route.id, null))
+    }
+  }
+  s.owed = s.owed.filter(one => one.party != id)
+  for (const uri of s.docs.keys()) {
+    documentClosed(s, id, uri)
+  }
+}
+
+function ask(id: string, method: string, params: json.Value): string {
+  return json.stringify(jsonvalue.map({ jsonrpc: jsonvalue.text("2.0"), id: jsonvalue.text(id), method: jsonvalue.text(method), params }))
+}
+
+function fromServer(mut s: Share, body: string) uses shell, network {
+  const m = wirecore.parse(body)
+  if (m == null || m.kind != "map") {
+    return
+  }
+  const method = wirecore.text(m, "method")
+  const ref = wirecore.at(m, "id")
+  const params = wirecore.at(m, "params")
+  if (method == "") {
+    routed(s, ref, m.map)
+    return
+  }
+  if (ref != null) {
+    requested(s, ref, method, params)
+    return
+  }
+  switch (method) {
+    case ERRORS:
+      const words = jsonvalue.textOf(params) ?? ""
+      s.errors = (s.errors + words).slice(-ERRORS_KEPT)
+      return
+    case "textDocument/publishDiagnostics":
+      published(s, body, params)
+      return
+    case "$/progress":
+      const token = `progress ${json.stringify(wirecore.at(params, "token"))}`
+      const kind = wirecore.text(wirecore.at(params, "value"), "kind")
+      if (kind == "begin") {
+        s.standing.set(token, body)
+      } else if (kind == "end") {
+        s.standing.delete(token)
+      }
+      break
+    case "experimental/serverStatus", dotnetServer.LOADED:
+      s.standing.set(method, body)
+      break
+    case "window/logMessage":
+      if (pyrightLane.saysFilesListed(params)) {
+        s.standing.set(method, body)
+      }
+      const open = s.standing.keys().filter(dotnetServer.restorable)
+      const now = dotnetServer.readingAfter(open, wirecore.text(params, "message"))
+      for (const read of open.filter(each => !now.includes(each))) {
+        s.standing.delete(read)
+      }
+      for (const fresh of now.filter(each => !open.includes(each))) {
+        s.standing.set(fresh, body)
+      }
+      break
+  }
+  toAll(s, body)
+}
+
+function routed(mut s: Share, ref: json.Value, m: Map<string, json.Value>) uses network {
+  const serial = ref != null && ref.kind == "int" ? ref.int : -1
+  const route = s.routes.get(serial)
+  if (route == null) {
+    return
+  }
+  s.routes.delete(serial)
+  if (route.method != "initialize") {
+    toParty(route.party, withId(m, route.id))
+    return
+  }
+  s.answer = m.get("result") ?? null
+  for (const waiting of s.opening) {
+    toParty(waiting.party, withId(m, waiting.id))
+  }
+  s.opening = []
+}
+
+function requested(mut s: Share, ref: json.Value, method: string, params: json.Value) uses shell, network {
+  s.serials += 1
+  const key = `server-${s.serials}`
+  if (method == "client/registerCapability" || method == "client/unregisterCapability") {
+    registered(s, method, params)
+    toServer(s, reply(ref, null))
+    toAll(s, ask(key, method, params))
+    return
+  }
+  if (REFRESHES.includes(method)) {
+    toServer(s, reply(ref, null))
+    toAll(s, ask(key, method, params))
+    return
+  }
+  const commands = s.routes.values().filter(route => route.method == "workspace/executeCommand")
+  if (method == "workspace/applyEdit" && commands.length > 0) {
+    const party = commands[commands.length - 1].party
+    s.asks.set(key, { party, id: ref, method })
+    toParty(party, ask(key, method, params))
+    return
+  }
+  if (partiesOf(s.life).length == 0) {
+    toServer(s, reply(ref, null))
+    return
+  }
+  s.asks.set(key, { party: ANYONE, id: ref, method })
+  toAll(s, ask(key, method, params))
+}
+
+function registered(mut s: Share, method: string, params: json.Value) {
+  if (method == "client/registerCapability") {
+    s.registrations = [...s.registrations, ...wirecore.list(params, "registrations")]
+    return
+  }
+  const gone = wirecore.list(params, "unregisterations").map(one => wirecore.text(one, "id"))
+  s.registrations = s.registrations.filter(one => !gone.includes(wirecore.text(one, "id")))
+}
+
+function published(mut s: Share, body: string, params: json.Value) uses network {
+  const uri = wirecore.text(params, "uri")
+  const doc = s.docs.get(uri)
+  if (doc == null || params == null || params.kind != "map") {
+    toAll(s, body)
+    return
+  }
+  let next = doc
+  next.report = params
+  s.docs.set(uri, next)
+  s.owed = s.owed.filter(one => one.uri != uri)
+  for (const [id, holder] of doc.holders) {
+    told(id, holder, doc, params.map)
+  }
+}
+
+function told(id: int, holder: Holder, doc: Doc, params: Map<string, json.Value>) uses network {
+  const version = params.get("version") ?? null
+  if (version == null || version.kind != "int") {
+    if (holder.current) {
+      toParty(id, note("textDocument/publishDiagnostics", { kind: "map", map: params }))
+    }
+    return
+  }
+  if (version == doc.version ? !holder.current : holder.version != doc.version) {
+    return
+  }
+  let mine = params
+  mine.set("version", jsonvalue.number(version == doc.version ? holder.version : version))
+  toParty(id, note("textDocument/publishDiagnostics", { kind: "map", map: mine }))
+}
+
+function repeated(mut s: Share) uses network, clock {
+  const now = clock.awake()
+  const due = s.owed.filter(one => now >= one.at)
+  if (due.length == 0) {
+    return
+  }
+  s.owed = s.owed.filter(one => now < one.at)
+  for (const one of due) {
+    const doc = s.docs.get(one.uri)
+    const holder = doc?.holders.get(one.party)
+    const report = doc?.report
+    if (doc == null || holder == null || doc.serial != one.serial || report == null || report.kind != "map") {
+      continue
+    }
+    let params = report.map
+    params.set("version", jsonvalue.number(doc.version))
+    told(one.party, holder, doc, params)
+  }
+}
+
+function untilDue(s: Share): int uses clock {
+  const now = clock.awake()
+  let soonest = s.measuredAt + (s.heardAt > s.measuredAt ? MEASURE_MS : MEASURE_AT_REST_MS) - now
+  for (const one of s.owed) {
+    soonest = min(soonest, one.at - now)
+  }
+  return max(1, soonest)
+}
+
+function tooLarge(mut s: Share): bool uses shell, network, clock {
+  const now = clock.awake()
+  if (now - s.measuredAt < (s.heardAt > s.measuredAt ? MEASURE_MS : MEASURE_AT_REST_MS)) {
+    return false
+  }
+  s.measuredAt = now
+  s.size = shell.footprint(s.child)
+  const rested = s.routes.size == 0 && now - s.startedAt >= SETTLED_MS && now - s.heardAt >= SETTLED_MS
+  if (rested && s.size > s.budget && (s.ownBudget || helperMemory.crowded())) {
+    return true
+  }
+  toAll(s, note(SIZE, jsonvalue.map({ size: jsonvalue.number(s.size) })))
+  return false
+}
+
+function ended(mut s: Share, listener: int, why: string, code: int): int uses shell, network, clock {
+  shut(s.life, false)
+  hungUp(listener)
+  const last = why == "replaced" ? closed(s, s.grace) : code
+  over(s.life)
+  const words = note(ENDED, jsonvalue.map({ why: jsonvalue.text(why), code: jsonvalue.number(last), size: jsonvalue.number(s.size), errors: jsonvalue.text(s.errors) }))
+  for (const id of partiesOf(s.life)) {
+    toParty(id, words)
+    leaves(id)
+  }
+  shell.stop(s.child)
+  return 0
+}
+
+function closed(mut s: Share, within: int): int uses shell, clock {
+  s.serials += 1
+  const last = s.serials
+  toServer(s, withId({ jsonrpc: jsonvalue.text("2.0"), method: jsonvalue.text("shutdown") }, jsonvalue.number(last)))
+  const until = clock.awake() + within
+  while (true) {
+    const letter = take(s.life)
+    if (letter != null && letter.from == SERVER && letter.gone) {
+      return int(letter.body) ?? -1
+    }
+    const m = letter != null && letter.from == SERVER ? wirecore.parse(letter.body) : null
+    if (wirecore.text(m, "method") == "" && wirecore.number(m, "id") == last) {
+      toServer(s, note("exit", null))
+      shell.endInput(s.child)
+    }
+    if (clock.awake() >= until) {
+      shell.stop(s.child)
+      return -1
+    }
+    const ticket = letter == null ? watch(s.life) : 0
+    if (ticket != 0) clock.wait(ticket, max(1, until - clock.awake()))
+  }
+  return -1
+}
+
+function farewell(mut s: Share, listener: int): int uses shell, network, clock {
+  hungUp(listener)
+  closed(s, FAREWELL_MS)
+  over(s.life)
+  return 0
+}
+
+function keyOf(config: lspTypes.ServerConfig, folder: string, argv: string[], given: Map<string, string>, rust: bool): string uses files {
+  const env = hostEnv.ofWork(given)
+  const names = env.keys().filter(name => name != "SSH_AUTH_SOCK")
+  const parts = [...argv, folder, json.stringify(config.initializationOptions), String(config.dynamicPull), String(rust), String(config.memoryBudget), ...names.map(name => `${name}=${env.get(name) ?? ""}`)]
+  return hash.sha256Hex(parts.join("\0"))
+}
+
+type Joined = { channel: rpcChild.Channel, pid: int }
+
+function dialled(at: string): Joined | null uses shell, network, clock {
+  let channel = rpcChild.closed("length")
+  channel.fd = network.connect(at, GREETING_MS) catch {
+    return null
+  }
+  channel.ended = false
+  const until = clock.awake() + GREETING_MS
+  while (!channel.ended && clock.awake() < until) {
+    const got = rpcChild.glance(channel, GREETING_MS)
+    if (got.frames.length > 0) {
+      return { channel, pid: wirecore.number(wirecore.at(wirecore.parse(got.frames[0]), "params"), "pid") }
+    }
+  }
+  rpcChild.close(channel)
+  return null
+}
+
+function swept(doors: string) uses files, clock {
+  const listed: files.Entry[] = files.list(doors) catch {
+    return
+  }
+  for (const entry of listed) {
+    const at = `${doors}/${entry.name}`
+    const facts = files.lstat(at) catch {
+      continue
+    }
+    if (clock.now() - facts.modified / 1000000 > DOOR_KEPT_MS) {
+      files.remove(at) catch (e: files.NotFound) {}
+    }
+  }
+}
+
+function joined(config: lspTypes.ServerConfig, folder: string, argv: string[], env: Map<string, string>, rust: bool): Joined | null uses files, shell, network, clock fails shell.NotStarted {
+  const home = settings.home()
+  if (home == null) {
+    return null
+  }
+  const doors = `${home}/${DOORS}`
+  folders.make(doors) catch {
+    return null
+  }
+  const at = localDoor.at(doors, `language server ${keyOf(config, folder, argv, env, rust)} ${files.build()}`) catch {
+    return null
+  }
+  const standing = dialled(at)
+  if (standing != null) {
+    return standing
+  }
+  const listener = network.listen(at) catch {
+    return dialled(at)
+  }
+  const child = shell.start(argv, { cwd: folder, env }) catch (e: shell.NotStarted) {
+    hungUp(listener)
+    fail e
+  }
+  serves(listener, child, config)
+  swept(doors)
+  return dialled(at)
+}

@@ -23,7 +23,7 @@ type MercuryDaemonStatus = {
 }
 
 function readDaemonRecordError(): string uses files, shell {
-  const path = controlSocket.daemonStatePath()
+  const path = daemonHome.daemonStatePath()
   const text = files.read(path) catch {
     NotFound => return ""
     Denied => return `the daemon record at ${path} could not be read (EACCES)`
@@ -46,7 +46,7 @@ function sockPathOrPlaceholder(): string uses files, shell {
 }
 
 function getMercuryDaemonStatus(): MercuryDaemonStatus uses files, shell, network, clock, random, screen {
-  const record = controlSocket.readDaemonState()
+  const record = daemonHome.readDaemonState()
   const ping = controlSocket.daemonControlRpc(controlSocket.request("ping"), { timeoutMs: 1000 })
   let daemon: Daemon | null = null
   if (record != null) {
@@ -80,30 +80,30 @@ function getMercuryDaemonStatus(): MercuryDaemonStatus uses files, shell, networ
   const stated = controlSocket.daemonControlRpc(controlSocket.request("status"), { timeoutMs: 1000 })
   const s = stated.fields.get("status")
   if (stated.ok && s != null && s.kind == "map") {
-    snapshot.workersLive = protocol.number(s.map, "workersLive")
-    snapshot.workersTotal = protocol.number(s.map, "workersTotal")
-    snapshot.maxInflight = protocol.number(s.map, "maxInflight")
-    snapshot.leaseCount = protocol.number(s.map, "leaseCount")
-    snapshot.proto = protocol.number(s.map, "proto")
-    snapshot.degraded = protocol.flag(s.map, "degraded")
-    snapshot.degradedReason = protocol.text(s.map, "degradedReason")
-    snapshot.warmRunners = protocol.number(s.map, "warmRunners")
+    snapshot.workersLive = jsonvalue.intOf(s.map.get("workersLive"))
+    snapshot.workersTotal = jsonvalue.intOf(s.map.get("workersTotal"))
+    snapshot.maxInflight = jsonvalue.intOf(s.map.get("maxInflight"))
+    snapshot.leaseCount = jsonvalue.intOf(s.map.get("leaseCount"))
+    snapshot.proto = jsonvalue.intOf(s.map.get("proto"))
+    snapshot.degraded = jsonvalue.isTrue(s.map.get("degraded"))
+    snapshot.degradedReason = jsonvalue.textAt(s.map, "degradedReason")
+    snapshot.warmRunners = jsonvalue.intOf(s.map.get("warmRunners"))
   } else if (listed.ok) {
-    snapshot.workersLive = snapshot.workers.filter(row => protocol.text(row, "outcome") == "").length
+    snapshot.workersLive = snapshot.workers.filter(row => jsonvalue.textAt(row, "outcome") == "").length
     snapshot.workersTotal = snapshot.workers.length
   }
   return snapshot
 }
 
 function workerRowWords(row: Map<string, json.Value>): string {
-  const pid = protocol.number(row, "pid")
-  const session = protocol.text(row, "sessionId")
-  const model = protocol.text(row, "model") == "" ? "" : `${itemGap.GAP}${protocol.text(row, "model")}${protocol.text(row, "effort") == "" ? "" : `@${protocol.text(row, "effort")}`}`
+  const pid = jsonvalue.intOf(row.get("pid"))
+  const session = jsonvalue.textAt(row, "sessionId")
+  const model = jsonvalue.textAt(row, "model") == "" ? "" : `${itemGap.GAP}${jsonvalue.textAt(row, "model")}${jsonvalue.textAt(row, "effort") == "" ? "" : `@${jsonvalue.textAt(row, "effort")}`}`
   const at = pid == null ? "pid not yet recorded" : `pid ${pid}`
-  return protocol.flag(row, "warm") ? `${protocol.text(row, "short")}: ${at}${itemGap.GAP}warm runner${itemGap.GAP}pre-booted, unclaimed${model}` : `${protocol.text(row, "short")}: ${at}${itemGap.GAP}session ${session.length > 8 ? session.slice(0, 8) : session}${itemGap.GAP}${protocol.text(row, "state")}${model}`
+  return jsonvalue.isTrue(row.get("warm")) ? `${jsonvalue.textAt(row, "short")}: ${at}${itemGap.GAP}warm runner${itemGap.GAP}pre-booted, unclaimed${model}` : `${jsonvalue.textAt(row, "short")}: ${at}${itemGap.GAP}session ${session.length > 8 ? session.slice(0, 8) : session}${itemGap.GAP}${jsonvalue.textAt(row, "state")}${model}`
 }
 
-function formatMercuryDaemonStatus(status: MercuryDaemonStatus, cwd: string): string {
+function formatMercuryDaemonStatus(status: MercuryDaemonStatus, cwd: string): string uses files, shell, clock, screen {
   let lines = ["", `${product.binaryName()} daemon:`]
   const s = status.daemon
   if (s != null) {
@@ -124,7 +124,7 @@ function formatMercuryDaemonStatus(status: MercuryDaemonStatus, cwd: string): st
     const most = status.maxInflight
     lines.push(`  workers:      ${live} live / ${total == null ? "?" : `${total}`} rostered${most == null ? "" : ` (max ${most} in-flight)`}`)
     for (const row of status.workers) {
-      if (protocol.text(row, "outcome") == "") {
+      if (jsonvalue.textAt(row, "outcome") == "") {
         lines.push(`    ${workerRowWords(row)}`)
       }
     }
@@ -145,6 +145,14 @@ function formatMercuryDaemonStatus(status: MercuryDaemonStatus, cwd: string): st
   for (const helper of status.helpers) {
     const count = helper.live
     lines.push(`    pid ${helper.pid}: ${count == null ? "unknown" : `${count}`} live workers`)
+  }
+  const due = s == null ? null : owner.owesARun()
+  if (due != null) {
+    lines.push(`  next run:     ${saturn.fireDeltaWords(due, clock.now())}`)
+  }
+  const bringing = bringChats.bringingIn(settings.home() ?? "")
+  for (const line of bringing != null && shell.alive(bringing.pid) ? bringChats.followsWords(bringing.rows) : []) {
+    lines.push(`  ${line}`)
   }
   const warm = status.warmRunners
   if (warm != null && warm > 0) {
@@ -173,30 +181,19 @@ function formatMercuryDaemonStatus(status: MercuryDaemonStatus, cwd: string): st
 }
 
 function helperPidSocketsOnDisk(): int[] uses files, shell {
-  if (controlSocket.planeShared()) {
+  if (files.system() == "windows") {
     return []
   }
   const plane = controlSocket.controlSockPath() catch {
     return []
   }
-  const names = files.list(paths.dirname(filesPath.style(), plane)) catch {
-    return []
-  }
-  let pids: int[] = []
-  for (const entry of names) {
-    const pid = controlSocket.predecessorSockPidOf(entry.name, plane)
-    if (pid == null) {
-      continue
-    }
-    pids.push(pid)
-  }
-  return pids
+  return controlSocket.predecessorSockets(plane).map(entry => entry.pid)
 }
 
 function helperPidsOfHome(): int[] uses files, shell, network, clock, random, screen {
   let known: HelperRow[] = []
-  const daemon = controlSocket.readDaemonState()
-  if (daemon != null && ownerWatch.isProcessAlive(daemon.pid)) {
+  const daemon = daemonHome.readDaemonState()
+  if (daemon != null && pidAlive.pidAlive(daemon.pid)) {
     known.push({ pid: daemon.pid, live: null })
   }
   const plane = handshake.handshakeDaemon(1000)
@@ -214,7 +211,7 @@ function helperCensus(known: HelperRow[], predecessors: int[]): HelperRow[] uses
   let seen = known.map(helper => helper.pid)
   let pending: Pending[] = predecessors.map(pid => ({ pid, vouched: true }))
   for (const pid of helperPidSocketsOnDisk()) {
-    if (ownerWatch.isProcessAlive(pid)) {
+    if (pidAlive.pidAlive(pid)) {
       pending.push({ pid, vouched: false })
     }
   }
@@ -231,17 +228,17 @@ function helperCensus(known: HelperRow[], predecessors: int[]): HelperRow[] uses
     let hello: Map<string, json.Value> = new Map()
     hello.set("op", { kind: "string", string: "hello" })
     const reply = handover.forwardFrame(path, json.stringify({ kind: "map", map: hello }), 1000)
-    if (reply.ok && protocol.text(reply.fields, "op") == "hello" && protocol.number(reply.fields, "pid") == next.pid) {
-      helpers.push({ pid: next.pid, live: protocol.flag(reply.fields, "ready") ? protocol.number(reply.fields, "live") : null })
+    if (reply.ok && jsonvalue.textAt(reply.fields, "op") == "hello" && jsonvalue.intOf(reply.fields.get("pid")) == next.pid) {
+      helpers.push({ pid: next.pid, live: jsonvalue.isTrue(reply.fields.get("ready")) ? jsonvalue.intOf(reply.fields.get("live")) : null })
       let earlier = protocol.numbers(reply.fields, "predecessorPids")
-      const one = protocol.number(reply.fields, "predecessorPid")
+      const one = jsonvalue.intOf(reply.fields.get("predecessorPid"))
       if (earlier.length == 0 && one != null && one > 0) {
         earlier = [one]
       }
       for (const each of earlier) {
         pending.push({ pid: each, vouched: true })
       }
-    } else if (next.vouched && ownerWatch.isProcessAlive(next.pid)) {
+    } else if (next.vouched && pidAlive.pidAlive(next.pid)) {
       helpers.push({ pid: next.pid, live: null })
     }
   }

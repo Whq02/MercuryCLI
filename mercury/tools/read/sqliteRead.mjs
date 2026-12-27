@@ -1,4 +1,4 @@
-import { closeSync, constants, copyFileSync, existsSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -13,47 +13,14 @@ function formatFileSize(bytes) {
         'GB'
     ][carry ? power : power - 1]}`;
 }
-function notAFileKind(st) {
-    if (st.isFile() || st.isDirectory()) return null;
-    return st.isFIFO() ? 'a named pipe' : st.isSocket() ? 'a socket' : 'a device';
-}
-function notAFileRefusal(displayPath, kind) {
-    return `Reading ${displayPath} is not allowed: it is ${kind}, not a file or a folder, and reading it could hang or never end; use a shell command with a timeout or a byte limit instead.`;
-}
-class NotARegularFileError extends Error {
-    constructor(path, kind){
-        super(notAFileRefusal(path, kind));
-        this.name = 'NotARegularFileError';
-    }
-}
-const READ_WITHOUT_BLOCKING = constants.O_RDONLY | constants.O_NONBLOCK;
-function refuseWhatIsNotAFile(path, st) {
-    const kind = notAFileKind(st);
-    if (kind !== null) throw new NotARegularFileError(path, kind);
-}
-function openRegularFileSync(path, early = statSync(path)) {
-    refuseWhatIsNotAFile(path, early);
-    const fd = openSync(path, READ_WITHOUT_BLOCKING);
-    try {
-        const stats = fstatSync(fd);
-        refuseWhatIsNotAFile(path, stats);
-        return {
-            fd,
-            stats
-        };
-    } catch (error) {
-        closeSync(fd);
-        throw error;
-    }
-}
 const RICH_CONTAINER_MAX_BYTES = 16 * 1024 * 1024;
-function statBoundedContainer(filePath, maximum = RICH_CONTAINER_MAX_BYTES) {
+function statBoundedContainer(filePath, sourcePath, maximum = RICH_CONTAINER_MAX_BYTES) {
     const st = statSync(filePath);
     if (!st.isFile()) {
-        throw new Error(`Not a regular file: ${filePath}`);
+        throw new Error(`Not a regular file: ${sourcePath}`);
     }
     if (st.size > maximum) {
-        throw new Error(`Container file (${formatFileSize(st.size)}) exceeds the maximum allowed container size (${formatFileSize(maximum)}): ${filePath}`);
+        throw new Error(`Container file (${formatFileSize(st.size)}) exceeds the maximum allowed container size (${formatFileSize(maximum)}): ${sourcePath}`);
     }
     return st.size;
 }
@@ -117,6 +84,7 @@ function parseSqliteSubtarget(subtarget) {
     };
 }
 const SQLITE_SAMPLE_ROWS = 20;
+const SQLITE_TABLE_ROWS = 100;
 function formatCellValue(v) {
     if (v === null || v === undefined) return 'NULL';
     if (v instanceof Uint8Array || Buffer.isBuffer(v)) return `<BLOB ${v.byteLength}B>`;
@@ -141,13 +109,13 @@ function queryBoundedSqliteRows(db, tableName, limit) {
         rows
     };
 }
-function sqliteRowNotFoundMessage(table, matchColumn, value, dbPath) {
-    return `No row of table "${table}" has ${matchColumn} = ${value} in ${dbPath}.`;
+function sqliteRowNotFoundMessage(table, matchColumn, value, sourcePath) {
+    return `No row of table "${table}" has ${matchColumn} = ${value} in ${sourcePath}.`;
 }
-function renderSqliteRowTarget(db, dbPath, table, selector) {
+function renderSqliteRowTarget(db, sourcePath, table, selector) {
     const shape = sqliteTableShape(db, table);
     const { matchColumn, rows } = selectSqliteRows(db, table, shape, selector);
-    if (rows.length === 0) throw new Error(sqliteRowNotFoundMessage(table, matchColumn, selector.value, dbPath));
+    if (rows.length === 0) throw new Error(sqliteRowNotFoundMessage(table, matchColumn, selector.value, sourcePath));
     if (rows.length > 1) throw new Error(sqliteRowAmbiguousMessage(table, matchColumn, selector.value));
     return {
         text: renderSqliteRow(rows[0]),
@@ -155,29 +123,22 @@ function renderSqliteRowTarget(db, dbPath, table, selector) {
         sqliteRowIdentity: sqliteRowIdentity(rows[0], shape)
     };
 }
-async function renderSqliteTarget(dbPath, subtarget, sourcePath = dbPath) {
+async function renderSqliteTarget(dbPath, subtarget, sourcePath, held) {
+    const { DatabaseSync } = await import('node:sqlite');
+    const openReadOnly = file => new DatabaseSync(file, { open: true, readOnly: true });
     const addressed = subtarget?.includes('/') === true;
-    statBoundedContainer(dbPath, addressed ? Infinity : RICH_CONTAINER_MAX_BYTES);
-    const openReadOnly = async (file, judged)=>{
-        const { DatabaseSync } = await import('node:sqlite');
-        closeSync(openRegularFileSync(judged).fd);
-        return new DatabaseSync(file, {
-            open: true,
-            readOnly: true
-        });
-    };
+    statBoundedContainer(dbPath, sourcePath, addressed ? Infinity : RICH_CONTAINER_MAX_BYTES);
     let scratch = null;
     let db;
     const hasLog = existsSync(`${dbPath}-wal`) && statSync(`${dbPath}-wal`).size > 32;
     const leftoverLog = hasLog && !existsSync(`${dbPath}-shm`);
-    const openPrivateCopy = async ()=>{
+    const openPrivateCopy = ()=>{
         scratch = mkdtempSync(join(tmpdir(), 'mercury-sqlite-read-'));
         const copy = join(scratch, basename(dbPath));
         try {
-            closeSync(openRegularFileSync(dbPath).fd);
-            copyFileSync(dbPath, copy);
-            if (leftoverLog) copyFileSync(`${dbPath}-wal`, `${copy}-wal`);
-            return await openReadOnly(copy, copy);
+            copyHeld(held, dbPath, copy);
+            if (leftoverLog) copyHeld(held, `${dbPath}-wal`, `${copy}-wal`);
+            return openReadOnly(copy);
         } catch (error) {
             rmSync(scratch, {
                 recursive: true,
@@ -186,33 +147,35 @@ async function renderSqliteTarget(dbPath, subtarget, sourcePath = dbPath) {
             throw error;
         }
     };
-    if (leftoverLog) db = await openPrivateCopy();
+    if (leftoverLog) db = openPrivateCopy();
     else {
         try {
-            db = await openReadOnly(hasLog || existsSync(`${dbPath}-journal`) ? dbPath : `${pathToFileURL(dbPath).href}?immutable=1`, dbPath);
-        } catch  {
-            db = await openPrivateCopy();
+            const file = hasLog || existsSync(`${dbPath}-journal`) ? dbPath : `${pathToFileURL(dbPath).href}?immutable=1`;
+            db = openHeld(held, ()=>openReadOnly(file));
+        } catch (error) {
+            if (error.message === held.elsewhere) throw error;
+            db = openPrivateCopy();
         }
     }
     try {
         const objects = db.prepare(`SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table', 'view') ORDER BY type, name`).all();
         if (subtarget !== undefined && subtarget !== '') {
             const findObject = (name)=>objects.find((o)=>o.name === name || o.name.toLowerCase() === name.toLowerCase());
-            const notFound = (name)=>new Error(`SQLite table or view "${name}" not found in ${dbPath}. Available: ${objects.map((o)=>o.name).join(', ') || '(none)'}`);
+            const notFound = (name)=>new Error(`SQLite table or view "${name}" not found in ${sourcePath}. Available: ${objects.map((o)=>o.name).join(', ') || '(none)'}`);
             let targetObj = findObject(subtarget);
-            if (targetObj && addressed) statBoundedContainer(dbPath);
+            if (targetObj && addressed) statBoundedContainer(dbPath, sourcePath);
             if (!targetObj && subtarget.includes('/')) {
                 const parsed = parseSqliteSubtarget(subtarget);
                 if (!parsed.ok) throw new Error(parsed.reason);
                 targetObj = findObject(parsed.table);
                 if (!targetObj) throw notFound(parsed.table);
                 if (targetObj.type === 'view') {
-                    throw new Error(`"${targetObj.name}" is a view: a view has no addressable rows; read ${dbPath}:${targetObj.name} for its rows.`);
+                    throw new Error(`"${targetObj.name}" is a view: a view has no addressable rows; read ${sourcePath}:${targetObj.name} for its rows.`);
                 }
                 if (/^\s*CREATE\s+VIRTUAL\s+TABLE\b/i.test(targetObj.sql ?? '')) {
-                    throw new Error(`"${targetObj.name}" is a virtual table: a virtual table has no addressable rows; read ${dbPath}:${targetObj.name} for its rows.`);
+                    throw new Error(`"${targetObj.name}" is a virtual table: a virtual table has no addressable rows; read ${sourcePath}:${targetObj.name} for its rows.`);
                 }
-                return renderSqliteRowTarget(db, dbPath, targetObj.name, parsed.selector);
+                return renderSqliteRowTarget(db, sourcePath, targetObj.name, parsed.selector);
             }
             if (!targetObj) throw notFound(subtarget);
             const qName = quoteIdent(targetObj.name);
@@ -222,7 +185,9 @@ async function renderSqliteTarget(dbPath, subtarget, sourcePath = dbPath) {
                 const countRow = db.prepare(`SELECT COUNT(*) AS c FROM ${qName}`).all()[0];
                 rowLabel = `rows: ${Number(countRow?.c ?? 0)}`;
             }
-            const { cols, rows } = queryBoundedSqliteRows(db, targetObj.name, 100);
+            const { cols, rows } = queryBoundedSqliteRows(db, targetObj.name, SQLITE_TABLE_ROWS + 1);
+            const more = rows.length > SQLITE_TABLE_ROWS;
+            if (more) rows.pop();
             const lines = [
                 `(database: sqlite · ${isView ? 'view' : 'table'}: ${targetObj.name} · ${rowLabel})`
             ];
@@ -233,6 +198,7 @@ async function renderSqliteTarget(dbPath, subtarget, sourcePath = dbPath) {
                     lines.push(cols.map((c)=>formatCellValue(row[c])).join('\t'));
                 }
             }
+            if (more) lines.push(`[The first ${SQLITE_TABLE_ROWS} rows. For more, Read(file_path: ${JSON.stringify(`${sourcePath}#read?sql=SELECT * FROM ${qName} LIMIT ${SQLITE_TABLE_ROWS} OFFSET ${SQLITE_TABLE_ROWS}`)}).]`);
             return {
                 text: lines.join('\n'),
                 ownBytes: false
@@ -286,9 +252,9 @@ async function renderSqliteTarget(dbPath, subtarget, sourcePath = dbPath) {
         });
     }
 }
-const { path, target, source } = JSON.parse(readFileSync(0, 'utf8'));
+const { path, target, source, held } = JSON.parse(readFileSync(0, 'utf8'));
 try {
-    const answer = await renderSqliteTarget(path, target, source);
+    const answer = await renderSqliteTarget(path, target, source, held);
     process.stdout.write(JSON.stringify(answer));
 } catch (error) {
     process.stderr.write(error instanceof Error ? error.message : String(error));

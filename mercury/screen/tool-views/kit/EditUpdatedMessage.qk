@@ -1,8 +1,3 @@
-function basename(path: string): string {
-  const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
-  return cut < 0 ? path : path.slice(cut + 1)
-}
-
 function summary(theme: themeTheme.Theme, added: int, removed: int): string {
   let out = ""
   if (added > 0) {
@@ -47,7 +42,7 @@ function EditUpdatedMessage(theme: themeTheme.Theme, filePath: string, hunks: di
   }
   if (hasChanges) {
     const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner, filePath)
-    for (const row of railed ? boxed(theme, ` diff${itemGap.GAP}${basename(filePath)} `, diff, inner) : diff) {
+    for (const row of railed ? boxed(theme, ` diff${itemGap.GAP}${filesPath.lastName(filePath)} `, diff, inner) : diff) {
       body.push(row)
     }
   }

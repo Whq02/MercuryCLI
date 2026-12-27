@@ -1,5 +1,7 @@
 type BodyMode = "text/event-stream" | "events-or-json" | "application/x-ndjson" | "application/connect+proto" | "application/vnd.amazon.eventstream"
 
+type Message = { head: string, body: string }
+
 type Response = {
   status: string,
   error: string,
@@ -26,6 +28,7 @@ type Response = {
   closing: bool,
   encodings: string[],
   packed: string[],
+  packedBytes: int,
   bare: bool
 }
 
@@ -63,7 +66,7 @@ function objection(authority: string, method: string, path: string, headers: Map
       return `the header ${key} is given twice`
     }
     const value = headers.get(key) ?? ""
-    const encoded = folded == "content-encoding" && (value == "aes128gcm" || value == "gzip")
+    const encoded = folded == "content-encoding" && (value == "aes128gcm" || value == "gzip" || value == "zstd")
     if (!encoded && !wired(folded, value, authority) && (CONTROLLED.indexOf(" " + folded + " ") >= 0 || folded.startsWith("proxy-"))) {
       return `the wire sets ${key} itself; leave it out`
     }
@@ -76,7 +79,7 @@ function wired(folded: string, value: string, authority: string): bool {
   return folded == "connection" || folded == "keep-alive" || folded == "content-length" || folded == "accept-encoding" || folded == "host" && value == authority
 }
 
-function compose(authority: string, method: string, path: string, headers: Map<string, string>, body: string, close: bool): string | null {
+function compose(authority: string, method: string, path: string, headers: Map<string, string>, body: string, close: bool): Message | null {
   if (objection(authority, method, path, headers) != "") {
     return null
   }
@@ -107,23 +110,23 @@ function compose(authority: string, method: string, path: string, headers: Map<s
   }
   out.push(13)
   out.push(10)
-  return String.fromCharCode(...out) + body
+  return { head: String.fromCharCode(...out), body }
 }
 
-function wide(host: string): bool {
-  let colons = 0
-  for (let i = 0; i < host.length; i += 1) {
-    const c = host.charCodeAt(i)
-    const lower = c | 32
-    colons += c == 58 ? 1 : 0
-    if (c != 58 && c != 46 && (c < 48 || c > 57) && (lower < 97 || lower > 102)) {
-      return false
-    }
-  }
-  return colons >= 2
+function raw(text: string): Message {
+  return { head: text, body: "" }
 }
 
-function kept(authority: string, method: string, path: string, headers: Map<string, string>, body: string): string | null {
+function size(message: Message): int {
+  return message.head.length + message.body.length
+}
+
+function part(message: Message, at: int, count: int): string {
+  const from = at - message.head.length
+  return from >= 0 ? message.body.slice(from, from + count) : message.head.slice(at, at + count) + message.body.slice(0, max(0, from + count))
+}
+
+function kept(authority: string, method: string, path: string, headers: Map<string, string>, body: string): Message | null {
   return compose(authority, method, path, headers, body, false)
 }
 
@@ -141,7 +144,8 @@ function address(authority: string): int {
   if (authority.startsWith("[")) {
     const close = authority.indexOf("]")
     const rest = close < 0 ? "]" : authority.slice(close + 1, authority.length)
-    return close > 1 && wide(authority.slice(1, close)) && (rest == "" || rest.startsWith(":") && decimal(rest.slice(1, rest.length), 1, 65535)) ? 1 : -1
+    const host = authority.slice(1, max(1, close))
+    return host.includes(":") && certnames.address(host) != null && (rest == "" || rest.startsWith(":") && decimal(rest.slice(1, rest.length), 1, 65535)) ? 1 : -1
   }
   const colon = authority.indexOf(":")
   const host = colon < 0 ? authority : authority.slice(0, colon)
@@ -152,18 +156,7 @@ function address(authority: string): int {
   if (canonical != null && canonical == host) {
     return 0
   }
-  let at = 0
-  for (let part = 0; part < 4; part += 1) {
-    let end = at
-    while (end < host.length && host[end] != ".") {
-      end += 1
-    }
-    if (!decimal(host.slice(at, end), 0, 255) || (part < 3) != (end < host.length)) {
-      return label(host) ? 0 : -1
-    }
-    at = end + 1
-  }
-  return 1
+  return certnames.address(host) != null ? 1 : label(host) ? 0 : -1
 }
 
 function label(host: string): bool {
@@ -243,7 +236,7 @@ function wanted(headers: Map<string, string>): string {
 }
 
 function start(): Response {
-  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", wanted: "", left: 0, closing: false, encodings: [], packed: [], bare: false }
+  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", wanted: "", left: 0, closing: false, encodings: [], packed: [], packedBytes: 0, bare: false }
 }
 
 function feed(mut r: Response, data: int[]): int[] {
@@ -277,7 +270,8 @@ function feed(mut r: Response, data: int[]): int[] {
         r.stage = BREAK
       }
     } else if (r.stage == END) {
-      r.error = "the server sent bytes after the end of the response"
+      r.closing = true
+      i = data.length
     } else {
       step(r, data[i])
       i += 1
@@ -285,7 +279,7 @@ function feed(mut r: Response, data: int[]): int[] {
   }
   if (r.error != "") {
     r.done = false
-    return []
+    return r.encodings.length == 0 ? bodyForm(r, out) : []
   }
   return decoded(r, out)
 }
@@ -317,6 +311,13 @@ function decoded(mut r: Response, data: int[]): int[] {
   }
   if (data.length != 0) {
     r.packed.push(String.fromCharCode(...data))
+    r.packedBytes += data.length
+  }
+  if (r.packedBytes > contentCoding.MOST_BYTES) {
+    r.packed = []
+    r.error = "the packed response body is too large"
+    r.done = false
+    return []
   }
   if (!r.done || r.packed.length == 0) {
     return []
@@ -353,8 +354,12 @@ function streaming(r: Response): bool {
   return successful(r.code) && (r.media == "text/event-stream" || r.media == "application/x-ndjson" || r.media == "application/connect+proto" || r.media == "application/vnd.amazon.eventstream")
 }
 
+function reusableWhenDone(r: Response): bool {
+  return r.error == "" && !r.closing && r.minor == 1 && (r.chunked == 1 || r.declared >= 0 || r.bare || r.code == 204 || r.code == 304)
+}
+
 function reusable(r: Response): bool {
-  return r.done && r.error == "" && !r.closing && r.minor == 1 && (r.chunked == 1 || r.declared >= 0 || r.bare || r.code == 204 || r.code == 304)
+  return r.done && reusableWhenDone(r)
 }
 
 function step(mut r: Response, b: int) {

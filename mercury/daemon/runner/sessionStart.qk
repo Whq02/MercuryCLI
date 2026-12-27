@@ -1,5 +1,3 @@
-const SESSION_END_HOOK_BUDGET_MS = 1500
-
 let firstPrompt: systemNotice.Notice | null = null
 let startParts: dialog.Part[] = []
 
@@ -45,14 +43,19 @@ function runSessionStartHooks(reason: "new" | "resumed", sessionId: string, mode
   fileChangedWatcher.updateWatchPaths(watch)
 }
 
-function runSessionEndHooks(reason: string, sessionId: string) uses files, shell, clock, random, screen, network, secrets {
+function runSessionEndHooks(reason: string, sessionId: string, host: int = 0) uses files, shell, clock, random, screen, network, secrets {
   let fields: Map<string, json.Value> = new Map()
   fields.set("reason", contract.SESSION_END_REASONS.includes(reason) ? reason : "quit")
-  const fired = hookFire.fireHooks("session.end", fields, { scope: { sessionId, crewmateId: "", cwd: "" }, budgetMs: SESSION_END_HOOK_BUDGET_MS, permissionMode: "" })
+  const fired = hookFire.fireHooks("session.end", fields, { scope: { sessionId, crewmateId: "", cwd: "" }, budgetMs: host != 0 || ownSignals.signalled() == 0 ? 0 : contract.HOOK_CUT_BUDGET_MS, permissionMode: "", handsOn: host != 0 })
   for (const outcome of fired.outcomes) {
     if (outcome.state.kind == "failed") {
       screen.error(outcome.state.text)
     }
+  }
+  const handed = commandRunner.takeHandedOn()
+  if (handed.length > 0) {
+    peer.notify(host, "session/end_hooks", wirecore.parse(json.stringify({ hooks: handed })))
+    structuredIO.flush(host)
   }
   background.endBackgroundHooks()
 }

@@ -8,25 +8,6 @@ type Band = { stated: bool, valid: bool, window: OpenaiObservedWindow | null }
 
 let observedUsage: OpenaiObservedUsage = {}
 
-function finite(f: float): bool {
-  return !Number.isNaN(f) && !Number.isNaN(f - f)
-}
-
-function finiteNumber(value: json.Value): float | null {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "int") {
-    const whole: float = value.int
-    return whole
-  }
-  if (value.kind == "decimal") {
-    const read = parseFloat(value.literal)
-    return finite(read) ? read : null
-  }
-  return null
-}
-
 function figure(text: string): bool {
   let digits = 0
   let dots = 0
@@ -56,20 +37,16 @@ function decodeOpenaiCredits(hasCredits: bool | null, unlimited: bool | null, ba
   return { hasCredits, unlimited, balance: figured, observedAtMs, source }
 }
 
-function flag(value: json.Value): bool | null {
-  return value != null && value.kind == "bool" ? value.bool : null
-}
-
 function endpointBand(raw: json.Value, observedAtMs: int): Band {
   if (raw == null) {
     return { stated: false, valid: true, window: null }
   }
-  const used = finiteNumber(wirecore.at(raw, "used_percent"))
+  const used = jsonvalue.finiteOf(wirecore.at(raw, "used_percent"))
   if (raw.kind != "map" || used == null || used < 0.0 || used > 100.0) {
     return { stated: true, valid: false, window: null }
   }
-  const seconds = finiteNumber(wirecore.at(raw, "limit_window_seconds"))
-  const reset = finiteNumber(wirecore.at(raw, "reset_at"))
+  const seconds = jsonvalue.finiteOf(wirecore.at(raw, "limit_window_seconds"))
+  const reset = jsonvalue.finiteOf(wirecore.at(raw, "reset_at"))
   const windowMinutes: float | null = seconds != null && seconds > 0.0 && seconds <= anthropicLimits.MOST_SECONDS ? seconds / 60.0 : null
   const resetsAtMs: int | null = reset != null && reset > 0.0 && reset <= anthropicLimits.MOST_SECONDS ? Math.round(reset * 1000.0) : null
   return { stated: true, valid: true, window: { usedPct: used, windowMinutes, resetsAtMs, observedAtMs, source: "endpoint" } }
@@ -85,11 +62,11 @@ function adoptedBand(held: OpenaiObservedWindow | null, incoming: OpenaiObserved
     return { stated: false, valid: true, window: held }
   }
   const used = incoming.usedPct
-  if (used != null && (!finite(used) || used < 0.0 || used > 100.0)) {
+  if (used != null && (!Number.isFinite(used) || used < 0.0 || used > 100.0)) {
     return { stated: false, valid: false, window: held }
   }
   const stated = incoming.windowMinutes
-  const minutes: float | null = stated != null && finite(stated) && stated > 0.0 ? stated : null
+  const minutes: float | null = stated != null && Number.isFinite(stated) && stated > 0.0 ? stated : null
   const reset = incoming.resetsAtMs
   if (used == null || (used == 0.0 && minutes == null && (reset == null || reset <= at))) {
     const bare: OpenaiObservedWindow | null = stamp != null && at <= stamp ? null : { observedAtMs: at, source: "headers" }
@@ -128,7 +105,7 @@ function recordOpenaiUsageResponse(text: string, observedAtMs: int): bool {
   }
   const stated = body.map.has("rate_limit")
   const raw = wirecore.at(body, "credits")
-  const credits = decodeOpenaiCredits(flag(wirecore.at(raw, "has_credits")), flag(wirecore.at(raw, "unlimited")), jsonvalue.textOf(wirecore.at(raw, "balance")), observedAtMs, "endpoint")
+  const credits = decodeOpenaiCredits(jsonvalue.boolOf(wirecore.at(raw, "has_credits")), jsonvalue.boolOf(wirecore.at(raw, "unlimited")), jsonvalue.textOf(wirecore.at(raw, "balance")), observedAtMs, "endpoint")
   const limits = wirecore.at(body, "rate_limit")
   if ((!stated && credits == null) || (limits != null && limits.kind != "map")) {
     return false
@@ -140,7 +117,24 @@ function recordOpenaiUsageResponse(text: string, observedAtMs: int): bool {
   }
   const windowsAtMs: int | null = stated ? observedAtMs : null
   adoptOpenaiObservedUsage({ windowsAtMs, primary: primary.window, secondary: secondary.window, credits }, observedAtMs)
+  if (opened(body, openaiObservedWall("chatgpt-subscription")?.limit)) {
+    clearOpenaiUsageLimit("chatgpt-subscription", observedAtMs)
+  }
   return true
+}
+
+function opened(body: json.Value, limit: string | null): bool {
+  let bands = wirecore.at(body, "rate_limit")
+  if (limit != null && limit != WORKSPACE_LIMIT) {
+    bands = null
+    for (const apart of wirecore.list(body, "additional_rate_limits")) {
+      if (limit == `${wirecore.text(apart, "limit_name")} limit`) {
+        bands = wirecore.at(apart, "rate_limit")
+      }
+    }
+  }
+  const stopped = limit == WORKSPACE_LIMIT && wirecore.at(body, "rate_limit_reached_type") != null
+  return !stopped && jsonvalue.boolOf(wirecore.at(bands, "allowed")) == true && jsonvalue.boolOf(wirecore.at(bands, "limit_reached")) == false
 }
 
 function headerNumber(headers: Map<string, string>, name: string): float | null {
@@ -149,7 +143,7 @@ function headerNumber(headers: Map<string, string>, name: string): float | null 
     return null
   }
   const value = parseFloat(raw.trim())
-  return finite(value) ? value : null
+  return Number.isFinite(value) ? value : null
 }
 
 function headerFlag(headers: Map<string, string>, name: string): bool | null {
@@ -181,7 +175,7 @@ function headerBand(headers: Map<string, string>, band: string, observedAtMs: in
   } else if (after != null && after >= 0.0 && after <= anthropicLimits.MOST_SECONDS) {
     resetsAtMs = observedAtMs + Math.round(after * 1000.0)
   }
-  const windowMinutes: float | null = minutes != null && minutes > 0.0 && minutes <= anthropicLimits.MOST_SECONDS ? minutes : null
+  const windowMinutes: float | null = minutes != null && minutes > 0.0 && minutes * 60 <= anthropicLimits.MOST_SECONDS ? minutes : null
   return { stated: true, valid: true, window: { usedPct: used, windowMinutes, resetsAtMs, observedAtMs, source: "headers" } }
 }
 
@@ -202,28 +196,43 @@ door function openaiObservedUsage(): OpenaiObservedUsage {
 
 door function forgetOpenaiSubscription() {
   observedUsage = {}
+  wallBySource.delete("chatgpt-subscription")
 }
 
 function openaiWindowsRead(usage: OpenaiObservedUsage): bool {
   return usage.windowsAtMs != null || usage.primary != null || usage.secondary != null
 }
 
-type OpenaiLimitWindow = { state: "limited", resetsAtMs: int, observedAtMs: int } | { state: "clear" }
+type OpenaiLimitWindow = { state: "limited", resetsAtMs: int, observedAtMs: int, limit?: string } | { state: "clear" }
 
-type ObservedWall = { resetsAtMs: int, observedAtMs: int, stated: bool }
+type ObservedWall = { resetsAtMs: int, observedAtMs: int, limit?: string }
 
-let wallBySource: Map<string, ObservedWall> = new Map()
-cache(32) let identityBySource: Map<string, string> = new Map()
+cache(32) let wallBySource: Map<string, ObservedWall> = new Map()
 
-door function recordOpenaiUsageLimit(resetsAtMs: int | null, source: string, nowMs: int, stated: bool) {
+const WORKSPACE_LIMIT = "workspace limit"
+
+function limitApart(headers: Map<string, string> | null): string | null {
+  const said = (name: string) => (retryAfter.headerValue(headers, name) ?? "").trim()
+  if (said("x-codex-rate-limit-reached-type").startsWith("workspace_")) {
+    return WORKSPACE_LIMIT
+  }
+  const id = said("x-codex-active-limit").toLowerCase().replaceAll("_", "-")
+  if (id == "" || id == "codex") {
+    return null
+  }
+  const name = said(`x-${id}-limit-name`)
+  return `${name == "" ? id : name} limit`
+}
+
+door function recordOpenaiUsageLimit(resetsAtMs: int | null, source: string, nowMs: int, limit: string | null) {
   if (resetsAtMs == null) {
     return
   }
-  wallBySource.set(source, { resetsAtMs, observedAtMs: nowMs, stated })
+  wallBySource.set(source, { resetsAtMs, observedAtMs: nowMs, limit })
 }
 
 door function clearOpenaiUsageLimit(source: string, nowMs: int) {
-  wallBySource.set(source, { resetsAtMs: 0, observedAtMs: nowMs, stated: false })
+  wallBySource.set(source, { resetsAtMs: 0, observedAtMs: nowMs })
 }
 
 door function openaiLimitWindow(source: string, nowMs: int): OpenaiLimitWindow {
@@ -231,24 +240,11 @@ door function openaiLimitWindow(source: string, nowMs: int): OpenaiLimitWindow {
   if (observed == null || observed.resetsAtMs <= nowMs) {
     return { state: "clear" }
   }
-  return { state: "limited", resetsAtMs: observed.resetsAtMs, observedAtMs: observed.observedAtMs }
+  return { state: "limited", resetsAtMs: observed.resetsAtMs, observedAtMs: observed.observedAtMs, limit: observed.limit }
 }
 
 door function openaiObservedWall(source: string): ObservedWall | null {
   return wallBySource.get(source)
-}
-
-door function noteOpenaiSourceIdentity(source: string, identity: string): bool {
-  const held = identityBySource.get(source)
-  identityBySource.set(source, identity)
-  if (held == null || held == identity) {
-    return false
-  }
-  wallBySource.delete(source)
-  if (source == "chatgpt-subscription") {
-    observedUsage = {}
-  }
-  return true
 }
 
 door function adoptOpenaiWindowFact(record: connectorTypes.OpenaiWindowFactV1 | null, now: int): bool {
@@ -258,7 +254,7 @@ door function adoptOpenaiWindowFact(record: connectorTypes.OpenaiWindowFactV1 | 
   if (!stampOrder.newer(record.observedAtMs, wallBySource.get(record.source)?.observedAtMs ?? -1, now)) {
     return false
   }
-  wallBySource.set(record.source, { resetsAtMs: record.state == "clear" ? 0 : record.resetsAtMs, observedAtMs: record.observedAtMs, stated: record.state != "clear" })
+  wallBySource.set(record.source, { resetsAtMs: record.state == "clear" ? 0 : record.resetsAtMs, observedAtMs: record.observedAtMs, limit: record.limit })
   return true
 }
 

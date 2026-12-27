@@ -63,6 +63,7 @@ function begin(maker: block): int {
   const h = rt_heap.started(rt_heap.ROOMED)
   rt_heap.room(maker)
   store(h + layout.CAP, load(maker + layout.CAP))
+  store(h + rt_heap.FRESH, rt_os.fresh(maker))
   open(h)
   rt_ospath.lend(maker, h)
   return h
@@ -92,6 +93,7 @@ function close(h: block, value: int, refs: block): int {
   const r = load(h + layout.ARENA)
   const chain = load(r + NEWEST)
   const origin = load(h + layout.ROOM)
+  parted(h, origin)
   high(h, chain)
   store(h + layout.ARENA, load(r + PARENT))
   jump(h, load(r + SAVED_NEXT), load(r + SAVED_NEXT))
@@ -107,8 +109,16 @@ function close(h: block, value: int, refs: block): int {
   return kept
 }
 
-function unwind(h: block) {
-  while (load(h + layout.ARENA) != 0) {
+function parted(h: block, origin: block) {
+  const kept = load(h + layout.WORKSPACE)
+  if (kept != 0 && (load(kept - 8) & -rt_heap.WIDE) == origin) {
+    rt_ospath.releaseIdle(h)
+    store(h + layout.WORKSPACE, 0)
+  }
+}
+
+function unwind(h: block, level: block) {
+  while (load(h + layout.ARENA) != level) {
     close(h, 0, 0)
   }
 }
@@ -124,6 +134,7 @@ function take(h: block, need: number): int {
   const chunk = load(h + rt_heap.EMPTY_REGIONS)
   if (chunk != 0 && load(chunk + rt_heap.REGION_SIZE) <= rt_heap.REGION && load(chunk + rt_heap.REGION_SIZE) - HEAD >= need) {
     store(h + rt_heap.EMPTY_REGIONS, load(chunk + LINK))
+    rt_heap.lowered(h)
     clear(chunk + HEAD, load(chunk + rt_heap.REGION_HIGH))
     store(chunk + rt_heap.REGION_HIGH, chunk + HEAD)
     store(chunk + LINK, 0)
@@ -278,19 +289,8 @@ function copied(h: block, s: list, v: int, shape: block, kind: number): int {
     store(q + layout.DATA, q + layout.DATA + 8)
     rt_bytes.copy(q + layout.DATA + 8, load(v + layout.DATA), length * 8)
   } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
-    q = rt_heap.alloc(h, layout.HOLES + 8)
-    rt_bytes.copy(q, v, layout.HOLES + 8)
-    if (load(v + layout.DATA) != 0) {
-      const capacity = load(v + layout.CAPACITY)
-      const length = load(v + layout.LENGTH) + load(v + layout.HOLES)
-      const block = rt_heap.alloc(h, capacity * 32)
-      rt_bytes.copy(block, load(v + layout.DATA), length * 8)
-      rt_bytes.copy(block + capacity * 8, load(v + layout.VALUES), length * 8)
-      rt_bytes.copy(block + capacity * 16, load(v + layout.BUCKETS), capacity * 16)
-      store(q + layout.DATA, block)
-      store(q + layout.VALUES, block + capacity * 8)
-      store(q + layout.BUCKETS, block + capacity * 16)
-    }
+    q = rt_map.clone(h, v)
+    store(q + layout.SHARED, load(v + layout.SHARED))
   } else {
     rt_fail.say(0x75203a616e657261, 0x6b206e776f6e6b6e, 0xa646e69, 20)
     return rt_segment.exit(70)
@@ -382,6 +382,8 @@ const OWNER = 160
 const EACH = 168
 const WHAT = 176
 const WHERE = 184
+const RESTED = 192
+const CHECKED = 200
 const LEFT = 256
 const PAST = 384
 const MEMBERS = 512
@@ -413,7 +415,7 @@ function place(cell: slot, value: int): int {
 
 function run(data: block): int {
   const h = heap()
-  const room = load(data + LOW) != 0 ? 0 : rt_os.guarded()
+  const room = load(data + LOW) != 0 ? 0 : rt_os.guarded(h)
   store(h + layout.FLOOR, rt_fault.sp())
   rt_fault.stack(h, 0x80000)
   if (load(data + LOW) > load(h + layout.STACK_LOW)) {
@@ -467,6 +469,7 @@ function took(h: block, crew: block, data: block): number {
     const copy = data + SLOT
     if (load(copy + SERVED) != load(crew + ROUND)) {
       store(copy, load(copy) == 0 ? child(load(crew + OWNER)) : renewed(load(crew + OWNER), load(copy)))
+      store(load(copy) + layout.ROOM, PRIVATE)
       store(copy + SERVED, load(crew + ROUND))
     }
     sent(h, crew, copy, from, -1)
@@ -540,6 +543,7 @@ function fitted(crew: block, data: block) {
 }
 
 function renewed(maker: block, h: block): int {
+  rt_ospath.releaseIdle(h)
   emptied(h, AMPLE)
   const end = load(h + layout.NEXT)
   if (end < h || end > h + rt_heap.ROOMED) {
@@ -557,7 +561,7 @@ function renewed(maker: block, h: block): int {
 }
 
 function emptied(h: block, keep: number) {
-  unwind(h)
+  unwind(h, 0)
   let chunk = load(h + rt_heap.EMPTY_REGIONS)
   while (chunk != 0 && load(chunk + rt_heap.REGION_PARKED) > keep) {
     const next = load(chunk + LINK)
@@ -567,6 +571,7 @@ function emptied(h: block, keep: number) {
     chunk = next
   }
   store(h + rt_heap.EMPTY_REGIONS, chunk)
+  rt_heap.lowered(h)
 }
 
 function child(h: block): int {
@@ -582,7 +587,7 @@ function crewed(h: block, entry: block): block {
   }
   const group = stackBytes(24)
   const cores = rt_os.matrixCores(h, group)
-  const crew = manned(rt_heap.fresh(h, (MEMBERS + cores * MEMBER + 0xffff) & -0x10000), entry, cores)
+  const crew = manned(rt_heap.fresh(h, (MEMBERS + cores * MEMBER + rt_heap.UNIT - 1) & -rt_heap.UNIT), entry, cores)
   rt_bytes.copy(crew + GROUP, group, 24)
   store(h + rt_heap.CREW, crew)
   return crew
@@ -636,6 +641,28 @@ function shut(crew: block) {
     rt_os.close(load(crew + TELL))
     rt_os.close(load(crew + HEAR))
   }
+}
+
+function rested(h: block, crew: block) {
+  store(crew + CHECKED, rt_segment.tick())
+  store(crew + RESTED, rt_os.steady(h) / 1000000)
+  store(crew + BUSY, 0)
+}
+
+function cool(h: block, now: number) {
+  const crew = load(h + rt_heap.CREW)
+  if (crew == 0 || load(crew + LIVE) == 0 || load(crew + BUSY) != 0) return
+  const due = load(crew + RESTED) + rt_heap.PERIOD
+  let at = now
+  if (at == 0) {
+    const state = load(h + rt_job.STATE)
+    const tick = rt_segment.tick()
+    const elapsed = tick - load(crew + CHECKED)
+    if (state != 0 && elapsed >= 0 && elapsed < load(state + rt_job.QUANTUM)) return
+    at = rt_os.steady(h) / 1000000
+    if (at + 1 < due) store(crew + CHECKED, tick)
+  }
+  if (at >= due) dismiss(h)
 }
 
 function dismiss(h: block) {
@@ -713,7 +740,7 @@ function divided(h: block, crew: block, parts: int, width: number) {
   if (got == 0) {
     heard(crew)
   }
-  store(crew + BUSY, 0)
+  rested(h, crew)
 }
 
 function dispose(chain: int): int {
@@ -727,6 +754,7 @@ function dispose(chain: int): int {
 }
 
 function discard(h: block): int {
+  rt_ospath.releaseIdle(h)
   rt_heap.drained(h, 0)
   let at = load(h + layout.ARENA)
   while (at != 0) {
@@ -784,7 +812,7 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
     base += span
     wave = widened(crew, span, widest)
   }
-  store(crew + BUSY, 0)
+  rested(h, crew)
   thaw(h, frozen)
   rt_heap.free(h, cells)
   const what = load(crew + WHAT)
@@ -861,7 +889,7 @@ function freeze(h: block, frozen: list, root: int): int {
     if (v != 0 && load(v + layout.SHARED) >= 0) {
       rt_list.push(h, frozen, v)
       rt_list.push(h, frozen, load(v + layout.SHARED))
-      store(v + layout.SHARED, layout.STATIC)
+      store(v + layout.SHARED, layout.PINNED)
       const shape = load(v + layout.SHAPE)
       const kind = shape == 0 ? layout.STRING_TAG : load(shape)
       if (kind > 0) {

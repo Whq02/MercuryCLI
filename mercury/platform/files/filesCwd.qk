@@ -48,18 +48,6 @@ function shellSpelling(): string uses files, shell {
   return named == folder ? logical : ""
 }
 
-function inside(path: string): string | null uses files, shell {
-  const system: paths.Style = files.system() == "windows" ? "windows" : "posix"
-  for (const folder of [getOriginalCwd(), shellSpelling()]) {
-    const rel = folder == "" ? null : paths.relative(system, folder, path)
-    if (rel == null || rel == ".." || rel.startsWith("../") || rel.startsWith("..\\") || paths.isAbsolute(system, rel)) {
-      continue
-    }
-    return rel == "." ? "" : rel.split("\\").join("/")
-  }
-  return null
-}
-
 door function seatIn(seat: string, folder: string) {
   seated.set(seat, folder)
 }

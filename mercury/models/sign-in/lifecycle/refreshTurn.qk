@@ -1,62 +1,281 @@
-const MAX_LOCK_RETRIES = 5
+const DEADLINE_MS = 45000
+const ENDING_WAITS_MS = 15000
+const LOCK_PATIENCE_MS = 60000
+const LOCK_POLL_MS = 100
+const FLIGHT_POLL_MS = 20
 const RENEWED_MS = 30000
+const LEAD_PART = 3
+const TRIES_AGAIN_MS = [1000, 2000]
+const TRIES_AGAIN_WITHIN_MS = 10000
+const NOTHING_DUE = -1
+const HELD_AT_MOST_MS = 10000
+const PAYS_AGAIN_MS = 2000
 
-cache(8) let renewed: Map<string, { fingerprint: string, at: int }> = new Map()
+type Renewal = { state: "renewed" | "held" | "ended" | "later", words: string, status?: int }
 
-door function justRenewed(key: string, fingerprint: string, now: int): bool {
-  const last = renewed.get(key)
-  return last != null && last.fingerprint == fingerprint && now - last.at < RENEWED_MS && last.at - now < RENEWED_MS
+type Road = {
+  name: string,
+  door: string,
+  lock: string,
+  held: (() => string uses secrets, files, shell),
+  expires: (() => int | null uses secrets, files, shell),
+  margin: (() => int uses secrets, files, shell),
+  exchange: ((now: int) => Renewal uses files, shell, clock, network, random, screen, secrets fails secrets.Exposed | secrets.Denied | files.Denied),
 }
 
-door function noteRenewed(key: string, fingerprint: string, now: int) {
-  renewed.set(key, { fingerprint, at: now })
+type Flight = { id: int, landed: Renewal | null }
+
+const RENEWED: Renewal = { state: "renewed", words: "" }
+const HELD: Renewal = { state: "held", words: "" }
+
+cache(64) let flights: Map<string, Flight> = new Map()
+let lastFlight = 0
+let watched = false
+let holds = 0
+let holding = false
+let paying = false
+
+cache(64) let renewed: Map<string, { fingerprint: string, at: clock.Mark, lastsMs: int }> = new Map()
+
+function ended(words: string): Renewal {
+  return { state: "ended", words }
 }
 
-function taken(lockName: string, key: string, still: string, now: int, exchange: ((now: int) => string uses files, shell, clock, network, secrets)): string uses files, shell, clock, network, secrets {
+function later(words: string): Renewal {
+  return { state: "later", words }
+}
+
+function answered(status: int, words: string): Renewal {
+  return { state: status < 400 || status == 408 || status == 429 || status >= 500 ? "later" : "ended", words, status: status > 0 ? status : null }
+}
+
+function good(renewal: Renewal): bool {
+  return renewal.state == "renewed" || renewal.state == "held"
+}
+
+function still(road: Road): string {
+  return `The ${road.name} sign-in is still refreshing in another session.`
+}
+
+function notRenewed(road: Road, renewal: Renewal): string {
+  return `${road.name} could not renew its sign-in (${renewal.words}) and its token has run out: try again, or ${road.door} signs in again.`
+}
+
+door function stands(key: string, token: string): bool uses secrets, files, shell {
+  macOsKeychainStorage.lookAgain()
+  const held = secureStorage.get(key) catch {
+    return true
+  }
+  return held == token
+}
+
+function landing(key: string, token: string, changes: secureStorage.Changes): Renewal uses secrets, files, shell, clock {
+  return secureStorage.replace(key, held => held == token, _held => changes) ? RENEWED : HELD
+}
+
+function dropped(key: string, token: string): Renewal uses secrets, files, shell, clock {
+  let gone: secureStorage.Changes = new Map()
+  gone.set(key, null)
+  return landing(key, token, gone)
+}
+
+function exchanged(road: Road): Renewal uses files, shell, clock, network, random, screen, secrets {
+  try {
+    return road.exchange(clock.now())
+  } catch (e: secrets.Exposed) {
+    return later(prompts.STORE_EXPOSED)
+  } catch (e: secrets.Denied) {
+    return later(prompts.STORE_UNREADABLE)
+  } catch (e: files.Denied) {
+    return later(`${e.path} could not be read`)
+  }
+}
+
+function payBehind(): int uses secrets, files, shell, clock {
+  while (!secureStorage.pay()) {
+    clock.sleep(PAYS_AGAIN_MS)
+  }
+  paid()
+  return 0
+}
+
+door function paid() {
+  paying = false
+}
+
+door function pay() uses secrets, files, shell, clock {
+  if (!paying && secureStorage.owing().length > 0) {
+    paying = true
+    jobs.kept(spawn payBehind())
+  }
+}
+
+door function justRenewed(name: string, fingerprint: string): bool {
+  const last = renewed.get(name)
+  return last != null && last.fingerprint == fingerprint && clock.mark() - last.at < RENEWED_MS
+}
+
+door function noteRenewed(name: string, fingerprint: string, lastsMs: int) {
+  renewed.set(name, { fingerprint, at: clock.mark(), lastsMs })
+}
+
+door function lead(name: string, margin: int): int {
+  const lastsMs = renewed.get(name)?.lastsMs ?? 0
+  return lastsMs > 0 ? min(margin, lastsMs / LEAD_PART) : margin
+}
+
+function due(road: Road, now: int): bool uses secrets, files, shell {
+  const expires = road.expires()
+  return expires != null && expires - now <= lead(road.name, road.margin())
+}
+
+function moved(road: Road, refused: string, now: int): bool uses secrets, files, shell {
+  const held = refused == "" ? "" : road.held()
+  return refused == "" ? !due(road, now) : held != "" && held != refused
+}
+
+function underLock(road: Road, refused: string): Renewal uses files, shell, clock, network, random, screen, secrets {
+  macOsKeychainStorage.lookAgain()
+  const gone = refused != "" && road.held() == ""
+  if (moved(road, refused, clock.now()) || justRenewed(road.name, credentialIdentity.credentialFingerprint(refused))) {
+    return HELD
+  }
+  const began = clock.awake()
+  let outcome = exchanged(road)
+  for (const pause of TRIES_AGAIN_MS) {
+    if (outcome.state != "later" || clock.awake() - began > TRIES_AGAIN_WITHIN_MS) {
+      break
+    }
+    clock.sleep(pause)
+    outcome = exchanged(road)
+  }
+  pay()
+  if (outcome.state == "renewed") {
+    noteRenewed(road.name, credentialIdentity.credentialFingerprint(road.held()), (road.expires() ?? 0) - clock.now())
+  }
+  return gone && outcome.state == "ended" ? HELD : outcome
+}
+
+function locked(road: Road, refused: string): Renewal uses files, shell, clock, network, random, screen, secrets {
   const home = envUtils.getAuthConfigHomeDir()
   if (home == "") {
-    return "Cannot update the sign-in store."
+    return ended("Cannot update the sign-in store.")
   }
-  const path = paths.join(filesPath.style(), home, lockName)
-  try {
-    const token = secureStorage.get(key)
-    if (token == null) {
-      return exchange(now)
-    }
-    let attempt = 0
-    while (true) {
+  const path = paths.join(filesPath.style(), home, road.lock)
+  const until = clock.awake() + LOCK_PATIENCE_MS
+  while (true) {
+    try {
+      const lock = files.lock(path)
       try {
-        const held = files.lock(path)
-        try {
-          if (secureStorage.get(key) != token || justRenewed(key, credentialIdentity.credentialFingerprint(token), now)) {
-            return ""
-          }
-          const trouble = exchange(attempt == 0 ? now : clock.now())
-          if (trouble == "") {
-            noteRenewed(key, credentialIdentity.credentialFingerprint(secureStorage.get(key)), clock.now())
-          }
-          return trouble
-        } finally {
-          files.unlock(held)
-        }
-      } catch (e: files.Locked) {
-        if (attempt >= MAX_LOCK_RETRIES) {
-          return still
-        }
-        attempt += 1
-        clock.sleep(1000 + (clock.now() + shell.self()) % 1000)
-        if (secureStorage.get(key) != token) {
-          return ""
-        }
+        return underLock(road, refused)
+      } finally {
+        files.unlock(lock)
       }
+    } catch (e: files.Locked) {
+      if (clock.awake() >= until) {
+        return later(still(road))
+      }
+      clock.sleep(LOCK_POLL_MS)
+      if (moved(road, refused, clock.now())) {
+        return HELD
+      }
+    } catch (e: files.NotFound | files.Denied) {
+      return later(`${path} could not be opened`)
     }
-  } catch (e: secrets.Exposed) {
-    return "The sign-in store is not private."
-  } catch (e: secrets.Denied) {
-    return "Cannot update the sign-in store."
-  } catch (e: files.NotFound) {
-    return "Cannot update the sign-in store."
-  } catch (e: files.Denied) {
-    return "Cannot update the sign-in store."
   }
+}
+
+function fly(road: Road, id: int, refused: string): int uses files, shell, clock, network, random, screen, secrets {
+  let outcome = later(still(road))
+  try {
+    outcome = locked(road, refused)
+  } finally {
+    land(road.name, id, outcome)
+  }
+  return 0
+}
+
+door function boarded(road: Road, refused: string): int uses files, shell, clock, network, random, screen, secrets {
+  const flying = flights.get(road.name)
+  if (flying != null && flying.landed == null) {
+    return flying.id
+  }
+  if (!watched) {
+    watched = true
+    cleanupRegistry.registerCleanup(() => settle())
+  }
+  if (!holding && shell.hold()) {
+    holding = true
+    holds += 1
+    jobs.kept(spawn letGo(holds))
+  }
+  lastFlight += 1
+  flights.set(road.name, { id: lastFlight, landed: null })
+  jobs.kept(spawn fly(road, lastFlight, refused))
+  return lastFlight
+}
+
+door function land(name: string, id: int, outcome: Renewal) uses shell {
+  flights.set(name, { id, landed: outcome })
+  if (holding && !flights.values().some(flight => flight.landed == null)) {
+    holding = false
+    shell.release()
+  }
+}
+
+door function heldToTheEnd(hold: int) uses shell {
+  if (holding && holds == hold) {
+    holding = false
+    shell.release()
+  }
+}
+
+function letGo(hold: int) uses shell, clock {
+  clock.sleep(HELD_AT_MOST_MS)
+  heldToTheEnd(hold)
+}
+
+door function landed(name: string, id: int): Renewal | null {
+  const flight = flights.get(name)
+  return flight == null || flight.id != id ? HELD : flight.landed
+}
+
+door function flying(): bool {
+  return flights.values().some(flight => flight.landed == null)
+}
+
+function settle() uses clock, secrets, files, shell {
+  const until = clock.awake() + ENDING_WAITS_MS
+  while (flying() && clock.awake() < until) {
+    clock.sleep(FLIGHT_POLL_MS)
+  }
+  secureStorage.pay()
+}
+
+function awaited(road: Road, id: int): Renewal uses clock {
+  while (true) {
+    const outcome = landed(road.name, id)
+    if (outcome != null) {
+      return outcome
+    }
+    clock.sleep(FLIGHT_POLL_MS)
+  }
+}
+
+function taken(road: Road, refused: string): Renewal uses files, shell, clock, network, random, screen, secrets {
+  return awaited(road, boarded(road, refused))
+}
+
+function ahead(road: Road): int uses files, shell, clock, network, random, screen, secrets {
+  const now = clock.now()
+  if (!due(road, now)) {
+    return NOTHING_DUE
+  }
+  const flight = boarded(road, "")
+  return (road.expires() ?? 0) > now ? NOTHING_DUE : flight
+}
+
+function fresh(road: Road): Renewal uses files, shell, clock, network, random, screen, secrets {
+  const flight = ahead(road)
+  return flight == NOTHING_DUE ? HELD : awaited(road, flight)
 }

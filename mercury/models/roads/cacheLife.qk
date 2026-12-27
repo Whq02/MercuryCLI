@@ -1,0 +1,609 @@
+type Pace = { first: int, later: int, lasts: int }
+
+type Way = { ttl: string, write: int, renewals: int }
+
+type Terms = { key: string, read: int, ways: Way[], learned?: bool, past?: int }
+
+type Rest = { gap: int, renewed: int, returned: bool, renewalsPaid: bool, midTurn: bool }
+
+type Kept = { ttl: string, base: int, closed: int, tokens: int, lighter?: int }
+
+type Seen = { back: int[], away: int[] }
+
+type Facts = { paid: Map<string, int[]>, chats: Map<string, Kept>, rests?: Seen, waits?: Seen, seats?: Map<string, Kept> }
+
+type Chat = { fold: string, ttl: string, terms: Terms, base: int, awake: clock.Awake, touched: int, renewed: int, renewalsPaid: bool, midTurn: bool, tokens: int, lighter: int, lightened: bool, waits: bool }
+
+const SHORT: Pace = { first: 4m, later: 270s, lasts: 5m }
+const HALF: Pace = { first: 28m, later: 28m, lasts: 30m }
+const LONG: Pace = { first: 55m, later: 55m, lasts: 60m }
+const PAST = 1m
+const OWN_DOOR_PAST = PAST / 6
+const NO_END = 9007199254740991
+const HEAD_TOKENS = 10000
+const RETURN_REQUESTS = 4
+const CHATS_KEPT = 64
+const SEATS_KEPT = 256
+const GEMINI_WRITES_PAID = 1799712000000
+const AGED = 95
+const SLOTS = 26
+const ONE_REST = 100
+const FINE = 100
+const NEW_HOME = 2
+const SHARE = 10000
+
+cache(512) let chats: Map<string, Chat> = new Map()
+cache(512) let came: Map<string, int[]> = new Map()
+cache(64) let aged: Set<string> = new Set()
+growing with prices let paid: Map<string, int[]> = new Map()
+growing with prices let owed: Map<string, int[]> = new Map()
+let held: Map<string, Kept> | null = null
+let heldSeats: Map<string, Kept> | null = null
+let seen: Seen | null = null
+let met: Seen | null = null
+let seenWaits: Seen | null = null
+let metWaits: Seen | null = null
+
+function paceOf(ttl: string): Pace {
+  return ttl == "1h" ? LONG : ttl == "30m" ? HALF : SHORT
+}
+
+function thousandths(part: float, whole: float): int {
+  return Math.trunc(part * 1000.0 / whole + 0.5)
+}
+
+function waysOf(ttl: string, write: int, renewals: int[]): Way[] {
+  return renewals.map(count => ({ ttl, write, renewals: count }))
+}
+
+function termsFor(seat: string, read: int, ways: Way[]): Terms {
+  const lives = [...new Set(ways.map(way => `${way.ttl} ${way.write}`))].join(" ")
+  const still = ways.every(way => way.renewals == 0) ? " still" : ""
+  return { key: `${seat == "" ? "chat" : "crew"} ${lives} ${read}${still}`, read, ways }
+}
+
+function claudeTerms(seat: string, model: string, tokens: int, hour: bool): Terms | null uses files, shell {
+  const costs = modelCost.firstPartyCosts(modelNames.getCanonicalName(model), tokens)
+  if (costs == null || costs.inputTokens <= 0.0 || costs.promptCacheReadTokens <= 0.0) {
+    return null
+  }
+  const read = thousandths(costs.promptCacheReadTokens, costs.inputTokens)
+  const short = thousandths(costs.promptCacheWriteTokens, costs.inputTokens)
+  const most = max(0, short / read - 1)
+  const brief = waysOf("5m", short, [most, min(6, most), 0])
+  return termsFor(seat, read, hour ? [...brief, ...waysOf("1h", thousandths(costs.longWritePerInput ?? 2.0, 1.0), [15, 3, 0])] : brief)
+}
+
+function ownDoor(terms: Terms | null): Terms | null {
+  return terms == null ? null : { ...terms, past: OWN_DOOR_PAST }
+}
+
+function readShare(input: float | null, cached: float | null): int {
+  return thousandths(cached ?? 0.1, cached == null ? 1.0 : input ?? 1.0)
+}
+
+function kimiTerms(seat: string, target: route.Target): Terms | null {
+  if (!kimiPins.kimiCacheWrites(target.model) || !moonshotAccounts.KEY_HOSTS.includes(target.host)) {
+    return null
+  }
+  const pin = kimiPins.kimiDisplayPin(target.model)
+  const read = readShare(pin?.costInPerMtok, pin?.cachedInPerMtok)
+  return termsFor(seat, read, [...waysOf("5m", 1000, [0, 1000 / read - 1]), ...waysOf("1h", 2000, [0, 3, 15])])
+}
+
+function qwenDurations(seat: string, read: int, write: int, hour: int): Terms {
+  const most = max(0, write / read - 1)
+  const terms = termsFor(seat, read, [...waysOf("5m", write, [0, min(6, most), most]), ...waysOf("1h", hour, [0, 3, 15])])
+  return { ...terms, key: `${terms.key} qwen` }
+}
+
+function qwenTerms(seat: string, target: route.Target, tokens: int): Terms | null {
+  const region = target.cacheRegion
+  if (region == null) return null
+  const price = qwenRegionPins.qwenRegionalPrice(target.model, tokens, region, null)
+  const input = price?.costInPerMtok ?? 0.0
+  const cached = price?.cachedInPerMtok
+  const short = price?.cacheWritePerMtok
+  const hour = price?.cacheWrite1hPerMtok
+  if (input <= 0.0 || cached == null || short == null || hour == null) {
+    const rates = qwenRegionPins.relativeCache(target.model)
+    if (rates == null) return termsFor(seat, 100, waysOf("5m", 1250, [0, 6, 11]))
+    return qwenDurations(seat, thousandths(rates.read, 1.0), thousandths(rates.short, 1.0), thousandths(rates.hour, 1.0))
+  }
+  const read = thousandths(cached, input)
+  return read == 0 ? null : qwenDurations(seat, read, thousandths(short, input), thousandths(hour, input))
+}
+
+function gptTerms(seat: string, model: string): Terms | null {
+  const pin = gptPins.gptDisplayPin(model)
+  return gptPins.gptChargesCacheWrites(model) ? termsFor(seat, readShare(pin?.costInPerMtok, pin?.cachedInPerMtok), waysOf("30m", 1250, [0, 2, 5])) : null
+}
+
+function geminiTerms(seat: string, now: int): Terms {
+  const write = now < GEMINI_WRITES_PAID ? 1000 : 1250
+  const terms = termsFor(seat, 50, [...waysOf("1h", write, [0]), ...waysOf("5m", write, [0])])
+  return { ...terms, key: `${terms.key} ${(dates.format(now) ?? "").slice(0, 7)}`, learned: true }
+}
+
+function termsOf(target: route.Target, seat: string, model: string, tokens: int, now: int): Terms | null uses files, shell {
+  switch (target.family) {
+    case "anthropic":
+      return ownDoor(claudeTerms(seat, model, tokens, true))
+    case "moonshot":
+      return kimiTerms(seat, target)
+    case "openai":
+      return gptTerms(seat, target.model)
+    case "openai-compat", "zen":
+      return messagesDoor.of(target) == "cloud" ? claudeTerms(seat, target.model, tokens, target.family != "zen") : null
+    case "openrouter":
+      return target.model.startsWith("anthropic/") ? termsFor(seat, 100, [...waysOf("5m", 1250, [0]), ...waysOf("1h", 2000, [0])]) : null
+    case "qwen":
+      return qwenTerms(seat, target, tokens)
+    case "gemini":
+      return target.wire == "interactions" && familyPins.geminiFourOrLater(target.model) ? geminiTerms(seat, now) : null
+  }
+  return null
+}
+
+function mostRenewals(terms: Terms, ttl: string): int {
+  return Math.max(0, ...terms.ways.filter(way => way.ttl == ttl).map(way => way.renewals))
+}
+
+function letGo(way: Way, terms: Terms, tokens: int, lighter: int): int {
+  return max(0, max(0, lighter - HEAD_TOKENS) * (way.write - terms.read) - RETURN_REQUESTS * (tokens - lighter) * terms.read)
+}
+
+function worth(way: Way, terms: Terms, tokens: int, lighter: int): int {
+  return lighter >= tokens ? NO_END : letGo(way, terms, tokens, lighter) / (tokens * terms.read)
+}
+
+function covers(pace: Pace, count: int): int {
+  return count < 1 ? pace.lasts : pace.first + (count - 1) * pace.later + pace.lasts
+}
+
+function needed(pace: Pace, gap: int, most: int): int {
+  let count = 0
+  while (count <= most && covers(pace, count) < gap) {
+    count += 1
+  }
+  return count
+}
+
+function noRests(): Seen {
+  return { back: repeat(0, SLOTS), away: repeat(0, SLOTS) }
+}
+
+function sized(list: int[]): int[] {
+  return list.length == SLOTS ? list : repeat(0, SLOTS)
+}
+
+function both(one: Seen | null, other: Seen | null): Seen {
+  const first = one ?? noRests()
+  const second = other ?? noRests()
+  const back = sized(second.back)
+  const away = sized(second.away)
+  return { back: sized(first.back).map((sum, i) => sum + back[i]), away: sized(first.away).map((sum, i) => sum + away[i]) }
+}
+
+function assumed(slot: int): int {
+  return NEW_HOME * ONE_REST * FINE / (slot == SLOTS - 1 ? slot : slot * (slot + 1))
+}
+
+function counted(way: Way, terms: Terms, tokens: int, lighter: int, seat: string): int uses files, shell {
+  const most = mostRenewals(terms, way.ttl)
+  recorded()
+  const rests = restsSeen(seat != "")
+  const own = ownWaits(seat)
+  const renewal = tokens * terms.read / 1000
+  const cold = letGo(way, terms, tokens, lighter) / 1000
+  let all = repeat(0, SLOTS)
+  let back = repeat(0, SLOTS)
+  for (let i = 1; i < SLOTS; i += 1) {
+    all[i] = assumed(i) + (rests.back[i] + rests.away[i]) * FINE
+    back[i] = assumed(i) + rests.back[i] * FINE
+  }
+  if (own != null) {
+    const whole = all.reduce((sum, weight) => sum + weight, 0)
+    all = all.map((weight, i) => weight * NEW_HOME * SHARE / whole + own[i] * SHARE / ONE_REST)
+    back = back.map((weight, i) => weight * NEW_HOME * SHARE / whole + own[i] * SHARE / ONE_REST)
+  }
+  let best = 0
+  let least = NO_END
+  for (let count = 0; count <= most; count += 1) {
+    let sum = 0
+    for (let i = 1; i < SLOTS; i += 1) {
+      const need = i == SLOTS - 1 ? NO_END : i
+      sum += all[i] * min(count, need) * renewal + (need > count ? back[i] * cold : 0)
+    }
+    if (sum < least) {
+      least = sum
+      best = count
+    }
+  }
+  return best
+}
+
+function spent(way: Way, terms: Terms, rest: Rest, tokens: int, lighter: int): int {
+  const pace = paceOf(way.ttl)
+  const most = min(rest.midTurn ? mostRenewals(terms, way.ttl) : way.renewals, worth(way, terms, tokens, lighter))
+  let at = 0
+  let count = 0
+  while (count < most) {
+    const next = at + (count == 0 ? pace.first : pace.later)
+    if (next > min(rest.gap, rest.renewed)) {
+      break
+    }
+    at = next
+    count += 1
+  }
+  const again = rest.returned && rest.gap > at + pace.lasts ? letGo(way, terms, tokens, lighter) / 1000 : 0
+  return (rest.renewalsPaid ? 0 : count * tokens * terms.read / 1000) + again
+}
+
+function billed(way: Way, terms: Terms, rest: Rest, last: Chat, read: int): int {
+  const guess = spent(way, terms, rest, last.tokens, last.lighter)
+  if (terms.learned != true || rest.gap <= SHORT.lasts || last.tokens < 2 * HEAD_TOKENS) {
+    return guess
+  }
+  if (rest.gap > paceOf(last.ttl).lasts + (terms.past ?? PAST)) {
+    return spent(terms.ways.find(each => each.ttl == last.ttl) ?? way, terms, rest, last.tokens, last.lighter)
+  }
+  return read * 2 < last.tokens && paceOf(way.ttl).lasts >= rest.gap ? (last.tokens - HEAD_TOKENS) * (way.write - terms.read) / 1000 : guess
+}
+
+function told(sums: Map<string, int[]>, terms: Terms): int[] {
+  const own = sums.get(terms.key) ?? []
+  return own.length == terms.ways.length ? own : repeat(0, terms.ways.length)
+}
+
+function cheapest(terms: Terms, sums: int[], ttl: string): Way {
+  let best = -1
+  for (let i = 0; i < terms.ways.length; i += 1) {
+    if ((ttl == "" || terms.ways[i].ttl == ttl) && (best < 0 || sums[i] < sums[best])) {
+      best = i
+    }
+  }
+  return terms.ways[max(0, best)]
+}
+
+function storePath(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? "", ".cache-costs.json")
+}
+
+function nothing(): Facts {
+  return { paid: new Map(), chats: new Map() }
+}
+
+door function remember(facts: Facts) {
+  paid = facts.paid
+  held = facts.chats
+  heldSeats = facts.seats ?? null
+  seen = facts.rests ?? null
+  seenWaits = facts.waits ?? null
+}
+
+door function restsSeen(crew: bool): Seen {
+  return crew ? both(seenWaits, metWaits) : both(seen, met)
+}
+
+door function rested(crew: bool, slot: int, returned: bool) {
+  const now = (crew ? metWaits : met) ?? noRests()
+  const next: Seen = returned ? { back: now.back.map((sum, i) => i == slot ? sum + ONE_REST : sum), away: now.away } : { back: now.back, away: now.away.map((sum, i) => i == slot ? sum + ONE_REST : sum) }
+  if (crew) {
+    metWaits = next
+  } else {
+    met = next
+  }
+}
+
+door function restsOwed(crew: bool): Seen | null {
+  const all = crew ? metWaits : met
+  if (crew) {
+    metWaits = null
+  } else {
+    met = null
+  }
+  return all
+}
+
+door function ownWaits(seat: string): int[] | null {
+  return seat == "" ? null : came.get(seat)
+}
+
+door function cameBack(seat: string, slot: int) {
+  const before = came.get(seat) ?? repeat(0, SLOTS)
+  came.set(seat, before.map((sum, i) => i == slot ? sum + ONE_REST : sum))
+}
+
+function recorded() uses files, shell {
+  if (keptChats() != null) {
+    return
+  }
+  const facts: Facts = json.parse(files.read(storePath())) catch {
+    remember(nothing())
+    return
+  }
+  remember(facts)
+}
+
+door function keptChats(): Map<string, Kept> | null {
+  return held
+}
+
+door function keptOf(seat: string, model: string): Kept | null uses random {
+  const name = `${processState.getSessionId()} ${seat == "" ? "" : `${seat}|`}${model}`
+  return (seat == "" ? held : heldSeats)?.get(name)
+}
+
+door function chatAt(key: string): Chat | null {
+  return chats.get(key)
+}
+
+door function chose(key: string, fold: string, before: Chat | null, ttl: string, terms: Terms) uses clock {
+  const chat = chats.get(key)
+  const last = chat != null && chat.fold == fold ? chat : before
+  chats.set(key, last == null ? { fold, ttl, terms, base: 0, awake: clock.awake(), touched: 0, renewed: 0, renewalsPaid: false, midTurn: false, tokens: 0, lighter: 0, lightened: false, waits: false } : { ...last, ttl, terms })
+}
+
+door function replied(key: string, at: int, awake: clock.Awake, midTurn: bool, tokens: int): Chat | null {
+  const last = chats.get(key)
+  if (last == null) {
+    return null
+  }
+  chats.set(key, { ...last, base: at, awake, touched: at, renewed: NO_END, renewalsPaid: false, midTurn, tokens, lighter: tokens, lightened: false, waits: false })
+  return last
+}
+
+door function ended(key: string, now: int, awake: clock.Awake): Rest | null {
+  const chat = chats.get(key)
+  if (chat == null || chat.base == 0 || chat.renewalsPaid) {
+    return null
+  }
+  const renewed = min(chat.renewed, awake - chat.awake)
+  chats.set(key, { ...chat, renewed, renewalsPaid: true })
+  return { gap: now - chat.base, renewed, returned: false, renewalsPaid: false, midTurn: chat.midTurn }
+}
+
+door function sumsOf(terms: Terms): int[] {
+  const before = told(paid, terms)
+  const since = told(owed, terms)
+  return before.map((sum, i) => sum + since[i])
+}
+
+door function add(terms: Terms, more: int[]) {
+  const since = told(owed, terms)
+  owed.set(terms.key, since.map((sum, i) => sum + more[i]))
+}
+
+function wayFor(terms: Terms, ttl: string): Way uses files, shell {
+  recorded()
+  return cheapest(terms, sumsOf(terms), ttl)
+}
+
+function warm(seat: string, model: string, now: int): bool {
+  const chat = chatAt(`${seat}|${model}`)
+  return chat != null && now < chat.touched + paceOf(chat.ttl).lasts
+}
+
+function over(seat: string, model: string, now: int, answered: int | null = null): bool | null uses files, shell, random {
+  const chat = chatAt(`${seat}|${model}`)
+  if (chat != null && chat.touched > 0) {
+    return chat.lightened || now > chat.touched + paceOf(chat.terms.learned == true ? wayFor(chat.terms, "").ttl : chat.ttl).lasts + (chat.terms.past ?? PAST)
+  }
+  recorded()
+  const last = keptOf(seat, model)
+  if (last != null) {
+    return now > max(last.base, last.closed) + paceOf(last.ttl).lasts + PAST
+  }
+  const born = startupProfiler.currentLaunch().entered
+  const target = answered == null || born == 0 ? null : route.pick(model)
+  const terms = target == null ? null : termsOf(target, seat, model, 0, now)
+  if (target == null || terms == null || answered == null) {
+    return null
+  }
+  const pace = target.family == "anthropic" && messagesDoor.of(target) == "gateway" ? SHORT : paceOf(wayFor(terms, "").ttl)
+  return now > max(answered, born) + pace.lasts + PAST ? true : null
+}
+
+function resumed(seat: string, model: string, fold: string, terms: Terms): Chat | null uses files, shell, clock, random {
+  recorded()
+  const last = keptOf(seat, model)
+  return last == null ? null : { fold, ttl: last.ttl, terms, base: last.base, awake: clock.awake() - max(0, clock.now() - last.base), touched: max(last.base, last.closed), renewed: max(0, last.closed - last.base), renewalsPaid: true, midTurn: false, tokens: last.tokens, lighter: last.lighter ?? last.tokens, lightened: false, waits: false }
+}
+
+function chosen(target: route.Target, request: dialog.Request, history: dialog.Turn[]): string uses files, shell, clock, random {
+  const seat = request.seat ?? ""
+  const key = `${seat}|${request.model}`
+  const chat = chatAt(key)
+  if (!modelEffort.isTurnOwningQuerySource(request.querySource ?? null)) {
+    return chat != null && warm(seat, request.model, clock.now()) ? chat.ttl : ""
+  }
+  const terms = termsOf(target, seat, request.model, chat?.tokens ?? 0, clock.now())
+  if (terms == null) {
+    return ""
+  }
+  const fold = systemMessages.foldGeneration(history)
+  const hosted = runnerPorts.state().wire
+  const before = hosted && chat == null ? resumed(seat, request.model, fold, terms) : null
+  const kept = chat ?? before
+  const last = kept != null && kept.fold == fold ? kept : null
+  const ttl = last != null && terms.learned != true ? last.ttl : hosted ? wayFor(terms, "").ttl : terms.ways[0].ttl
+  chose(key, fold, before, ttl, terms)
+  return ttl
+}
+
+function renewals(seat: string, model: string, midTurn: bool): int uses files, shell {
+  const chat = chatAt(`${seat}|${model}`)
+  if (chat == null) {
+    return 0
+  }
+  const way = wayFor(chat.terms, chat.ttl)
+  if (!midTurn && paceOf(chat.ttl) == SHORT && chat.terms.ways[0].renewals > 0) {
+    return counted(way, chat.terms, chat.tokens, chat.lighter, seat)
+  }
+  return min(midTurn ? mostRenewals(chat.terms, chat.ttl) : way.renewals, worth(way, chat.terms, chat.tokens, chat.lighter))
+}
+
+door function lightens(seat: string, model: string, part: int, whole: int) {
+  const chat = chats.get(`${seat}|${model}`)
+  if (chat == null || whole <= 0) {
+    return
+  }
+  const said = max(0, chat.tokens - HEAD_TOKENS)
+  chats.set(`${seat}|${model}`, { ...chat, lighter: chat.tokens - said + said * min(part, whole) / whole })
+}
+
+function weighs(seat: string, model: string, now: int): bool {
+  const chat = chatAt(`${seat}|${model}`)
+  return chat != null && chat.terms.learned == true && chat.touched > 0 && now > chat.touched + SHORT.lasts
+}
+
+door function waits(seat: string, model: string) {
+  const chat = chats.get(`${seat}|${model}`)
+  if (chat == null) {
+    return
+  }
+  chats.set(`${seat}|${model}`, { ...chat, waits: true, midTurn: false })
+}
+
+door function lightened(model: string) {
+  const chat = chats.get(`|${model}`)
+  if (chat == null) {
+    return
+  }
+  chats.set(`|${model}`, { ...chat, lightened: true })
+}
+
+function pace(seat: string, model: string): Pace {
+  return paceOf(chatAt(`${seat}|${model}`)?.ttl ?? "")
+}
+
+door function touched(seat: string, model: string, at: int) {
+  const chat = chats.get(`${seat}|${model}`)
+  if (chat == null) {
+    return
+  }
+  chats.set(`${seat}|${model}`, { ...chat, touched: at })
+}
+
+door function left(seat: string, now: int) {
+  for (const [key, chat] of chats) {
+    if (key.startsWith(`${seat}|`) && chat.base > 0) {
+      chats.set(key, { ...chat, renewed: min(chat.renewed, now - chat.base) })
+    }
+  }
+}
+
+function heard(seat: string, model: string, startedAt: int, usage: dialog.Usage, midTurn: bool) uses files, shell, clock, random {
+  const tokens = dialog.inputTokens(usage)
+  const awake = clock.awake() - (clock.now() - startedAt)
+  const last = tokens <= 0 ? null : replied(`${seat}|${model}`, startedAt, awake, midTurn, tokens)
+  if (last == null || !runnerPorts.state().wire) {
+    return
+  }
+  const terms = last.terms
+  const rest: Rest = { gap: startedAt - last.base, renewed: min(last.renewed, awake - last.awake), returned: true, renewalsPaid: last.renewalsPaid, midTurn: last.midTurn }
+  if (last.base > 0 && !last.midTurn && !last.renewalsPaid && (seat == "" || last.waits)) {
+    const slot = needed(SHORT, rest.gap, SLOTS - 2)
+    rested(seat != "", slot, true)
+    if (seat != "") {
+      cameBack(seat, slot)
+    }
+  }
+  const fresh = max(0, tokens - (last.base == 0 ? HEAD_TOKENS : last.tokens))
+  add(terms, terms.ways.map(way => (last.base == 0 ? 0 : billed(way, terms, rest, last, max(0, usage.cached))) + fresh * way.write / 1000))
+  if (!midTurn || last.base > 0 && rest.gap > SHORT.lasts) {
+    write()
+  }
+}
+
+door function openChats(): Map<string, Chat> {
+  return chats
+}
+
+function closed() uses files, shell, clock, random {
+  if (!runnerPorts.state().wire) {
+    return
+  }
+  for (const [key, chat] of openChats()) {
+    const rest = ended(key, clock.now(), clock.awake())
+    if (rest == null) {
+      continue
+    }
+    const terms = chat.terms
+    add(terms, terms.ways.map(way => spent(way, terms, rest, chat.tokens, chat.lighter)))
+    if (!rest.midTurn && (key.startsWith("|") || chat.waits)) {
+      rested(!key.startsWith("|"), needed(SHORT, min(rest.gap, rest.renewed), SLOTS - 2), false)
+    }
+  }
+  write()
+}
+
+door function owing(): Map<string, int[]> {
+  const all = owed
+  owed = new Map()
+  held = null
+  return all
+}
+
+door function firstTime(key: string): bool {
+  if (aged.has(key)) {
+    return false
+  }
+  aged.add(key)
+  return true
+}
+
+function write() uses files, shell, random {
+  const more = owing()
+  const rests = restsOwed(false)
+  const waited = restsOwed(true)
+  if (more.size == 0 && rests == null && waited == null || settings.home() == null) {
+    return
+  }
+  const session = processState.getSessionId()
+  const ages = [...more.keys()].filter(firstTime)
+  let own: Map<string, Kept> = new Map()
+  let seats: Map<string, Kept> = new Map()
+  for (const [key, chat] of openChats()) {
+    if (chat.base > 0) {
+      const kept: Kept = { ttl: chat.ttl, base: chat.base, closed: chat.renewalsPaid ? chat.base + chat.renewed : 0, tokens: chat.tokens, lighter: chat.lighter }
+      if (key.startsWith("|")) {
+        own.set(`${session} ${key.slice(1)}`, kept)
+      } else {
+        seats.set(`${session} ${key}`, kept)
+      }
+    }
+  }
+  const old = firstTime("rests")
+  signInLedger.changeFacts(storePath(), nothing(), facts => merged(facts, more, ages, own, seats, rests, waited, old))
+}
+
+function older(before: Seen | null, more: Seen | null, old: bool): Seen {
+  const had = before ?? noRests()
+  const kept: Seen = { back: sized(had.back).map(sum => old ? sum * AGED / 100 : sum), away: sized(had.away).map(sum => old ? sum * AGED / 100 : sum) }
+  return both(kept, more)
+}
+
+function newest(before: Map<string, Kept>, more: Map<string, Kept>, most: int): Map<string, Kept> {
+  let all = before
+  for (const [name, chat] of more) {
+    all.delete(name)
+    all.set(name, chat)
+  }
+  for (const name of [...all.keys()].slice(0, max(0, all.size - most))) {
+    all.delete(name)
+  }
+  return all
+}
+
+function merged(facts: Facts, more: Map<string, int[]>, ages: string[], own: Map<string, Kept>, seats: Map<string, Kept>, rests: Seen | null, waited: Seen | null, old: bool): Facts {
+  let sums = facts.paid
+  for (const [key, added] of more) {
+    const kept = sums.get(key) ?? []
+    const before = kept.length == added.length ? kept : repeat(0, added.length)
+    const least = Math.min(...before)
+    sums.set(key, before.map((sum, i) => (sum - least) * (ages.includes(key) ? AGED : 100) / 100 + added[i]))
+  }
+  return { paid: sums, chats: newest(facts.chats, own, CHATS_KEPT), rests: older(facts.rests ?? null, rests, old), waits: older(facts.waits ?? null, waited, old), seats: newest(facts.seats ?? new Map(), seats, SEATS_KEPT) }
+}

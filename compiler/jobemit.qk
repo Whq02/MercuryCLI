@@ -1,4 +1,4 @@
-const DOOR_FAILURES = ["faults.NotFound", "faults.Denied", "faults.Locked", "faults.Exists", "faults.Missing", "faults.Unreachable", "faults.TimedOut", "faults.Closed", "faults.Untrusted", "faults.Taken", "faults.Status", "shell.NotStarted", "json.BadJson", "json.Mismatch", "rt_secrets.Exposed", "rt_secrets.Denied"]
+const DOOR_FAILURES = ["faults.NotFound", "faults.Denied", "faults.Locked", "faults.Exists", "faults.Changed", "faults.Missing", "faults.Unreachable", "faults.TimedOut", "faults.Closed", "faults.Untrusted", "faults.Taken", "faults.Status", "shell.NotStarted", "json.BadJson", "json.Mismatch", "rt_secrets.Exposed", "rt_secrets.Denied"]
 
 function origin(mut p: schema.Piece) {
   if (p.name.startsWith("rt_")) { return }
@@ -75,9 +75,15 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.call(p, "rt_codec.start", 2)
     ilist.save(p, key)
   }
+  let quiet = true
+  for (let i = 1; i < actuals.length; i += 1) { quiet = quiet && emitwrite.quiet(t, actuals[i]) }
   for (let i = 0; i < actuals.length; i += 1) {
     emitexpr.value(t, b, p, actuals[i])
-    holds.keep(t, p, actuals[i])
+    if (quiet) {
+      holds.keep(t, p, actuals[i])
+    } else {
+      holds.hold(t, p, actuals[i])
+    }
     if (key >= 0) {
       ilist.dup(p)
       ilist.heap(p)
@@ -88,6 +94,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.call(p, "rt_codec.put", 4)
       ilist.drop(p)
     }
+  }
+  if (!quiet) {
+    const given = p.slots
+    p.slots += actuals.length
+    holds.save(t, p, actuals, given)
+    for (let i = 0; i < actuals.length; i += 1) { ilist.load(p, given + i) }
   }
   if (key >= 0) {
     emitexpr.value(t, b, p, kids[1])

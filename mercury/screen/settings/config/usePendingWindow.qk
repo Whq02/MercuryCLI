@@ -32,13 +32,6 @@ function step(mut s: Config.ConfigState, value: int | null, saved: int | null, n
   s.windowSince = now
 }
 
-function heldValue(value: int | null): json.Value {
-  if (value == null) {
-    return null
-  }
-  return value
-}
-
 function apply(mut s: Config.ConfigState) {
   if (!s.windowHeld) {
     return
@@ -46,7 +39,7 @@ function apply(mut s: Config.ConfigState) {
   const rested = s.windowValue
   s.windowHeld = false
   s.windowValue = null
-  useConfigWrites.writeGlobal(s, "autoCompactWindow", heldValue(rested))
+  useConfigWrites.writeGlobal(s, "autoCompactWindow", jsonvalue.numberOrNull(rested))
   useConfigWrites.recordSet(s, "autoCompactWindow", `set the auto-compact window to ${windowWords(rested)}`)
 }
 

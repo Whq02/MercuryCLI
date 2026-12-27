@@ -56,10 +56,6 @@ function obj(pairs: [string, json.Value][]): json.Value {
   return { kind: "map", map }
 }
 
-function note(words: string) uses files, shell, clock, random, screen {
-  debugLog.logForDebugging(words, "debug")
-}
-
 door function opened(state: ClientState): int {
   made += 1
   clients.set(made, state)
@@ -225,7 +221,7 @@ function refuseWhenSuspended() uses files, shell fails agyFailures.AgyFailureErr
 
 function noted(failure: agyFailures.AgyFailure) uses files, shell, clock, random, screen {
   agyFailures.noteAgyFailure(failure) catch (e: pidLock.PidLockBusyError | durablePublish.DurablePublishError) {
-    note(`[agy] the suspension was not recorded: ${e.kind}`)
+    debugLog.logForDebugging(`[agy] the suspension was not recorded: ${e.kind}`, "debug")
   }
 }
 
@@ -266,7 +262,7 @@ function heardUpdate(aid: int, params: json.Value) uses files, shell, screen, ne
   const text = state.turnText.get(sessionId)
   if (text != null && wirecore.text(update, "sessionUpdate") == "agent_message_chunk" && wirecore.text(content, "type") == "text") {
     const grown = text + wirecore.text(content, "text")
-    turnTextSet(aid, sessionId, grown.length > TURN_TEXT_TAIL_CHARS ? grown.slice(grown.length - TURN_TEXT_TAIL_CHARS) : grown)
+    turnTextSet(aid, sessionId, grown.length > TURN_TEXT_TAIL_CHARS ? grown.slice(utf8.start(grown, grown.length - TURN_TEXT_TAIL_CHARS)) : grown)
   }
   state.onUpdate(sessionId, update)
 }

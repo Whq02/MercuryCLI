@@ -22,7 +22,7 @@ function zaiCodeClass(code: int): string | null {
   if (code >= 1000 && code <= 1005) {
     return "authentication_failed"
   }
-  if (code == 1113) {
+  if (code == 1113 || code == zaiClient.PLAN_ENDED) {
     return "billing_error"
   }
   if (code == 1302 || code == 1305 || zaiClient.planLimit(code) != null) {
@@ -99,11 +99,13 @@ function compatFaultToTypedError(fault: dialog.Fault): string {
   if (fault.code == "ai-gateway-2036" || fault.code == "ai-gateway-2042" || fault.code == "ai-gateway-2049") return "invalid_request"
   if (fault.code == "ai-gateway-2002" || fault.code == "ai-gateway-2005") return "server_error"
   if (fault.kind == "auth") return "authentication_failed"
+  if (fault.status == 403 && fault.kind == "bad_request") return "invalid_request"
   if (fault.kind == "rate_limit" && (fault.status == null || fault.code == "openrouter_in_flight_budget")) return "rate_limit"
+  if (fault.status == 402) return "billing_error"
   const code = fault.code ?? ""
   const word = vendorWordClass(code)
   if (word == "authentication_failed" || word == "billing_error" || word == "rate_limit") {
-    return word ?? "server_error"
+    return word
   }
   if (fault.kind == "billing") {
     return "billing_error"
@@ -112,9 +114,6 @@ function compatFaultToTypedError(fault: dialog.Fault): string {
   if (status > 0) {
     if (status == 401 || status == 403) {
       return "authentication_failed"
-    }
-    if (status == 402) {
-      return "billing_error"
     }
     if (status == 429) {
       return "rate_limit"
@@ -127,7 +126,7 @@ function compatFaultToTypedError(fault: dialog.Fault): string {
     }
   }
   if (word != null) {
-    return word ?? "server_error"
+    return word
   }
   if (code == "http-429") {
     return "rate_limit"
@@ -169,6 +168,9 @@ function compatTerminalFaultText(labels: TerminalLabels, fault: dialog.Fault, ty
     return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} rejected the credential (${detail}) \u{2014} ${labels.authRemedy}${recovery}`
   }
   if (typed == "billing_error") {
+    if (numberIn(ZAI_CODE, code) == zaiClient.PLAN_ENDED) {
+      return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} says that your GLM Coding Plan has ended (${detail}) \u{2014} renew it, then retry; /model picks another model meanwhile.`
+    }
     return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} reports the account out of credit (${detail}) \u{2014} ${labels.billingRemedy ?? DEFAULT_BILLING_REMEDY}`
   }
   if (typed == "rate_limit") {
@@ -177,7 +179,7 @@ function compatTerminalFaultText(labels: TerminalLabels, fault: dialog.Fault, ty
       return `${head} \u{2014} /model picks another model meanwhile.`
     }
     if (fault.retryMs >= 0) {
-      const wait = recoveryBudget.providerWaitWords(fault.retryMs)
+      const wait = responses.waitWords(fault.retryMs)
       if (recoveryBudget.providerWaitIsWindow(fault.retryMs, recoveryBudget.recoveryBudgetMs())) {
         return `${head} \u{2014} the provider asks for a wait of ${wait}, longer than Mercury waits by itself. Send the message again after it, or /model picks another model meanwhile; a crewmate pauses until then.`
       }

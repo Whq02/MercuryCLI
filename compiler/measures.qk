@@ -1,0 +1,407 @@
+type Look = { names: Map<string, int>, spoken: Map<int, bool>, limits: Map<int, int>, seats: Map<int, int>, givers: Map<int, int>, links: int[], claims: int[], found: string[] }
+
+const MOST = 12
+
+const DEPTH = 8
+
+const WORDS = ["", "ns nanos nanoseconds", "micros microseconds", "ms millis milliseconds", "sec secs seconds", "mins minutes", "hours", "days", "bytes", "kb kib", "mb mib", "gb gib", "rows", "cols columns"]
+
+const SAID = ["", "nanoseconds", "microseconds", "milliseconds", "seconds", "minutes", "hours", "days", "bytes", "kilobytes", "megabytes", "gigabytes", "rows", "columns"]
+
+const TIMES = [0, 1, 1000, 1000000, 1000000000, 60000000000, 3600000000000, 86400000000000]
+
+const NANOSECONDS = 1
+
+const MILLISECONDS = 3
+
+const DAYS = 7
+
+const BYTES = 8
+
+const GIGABYTES = 11
+
+const ENDS = ["of", "for", "from", "in", "by", "at"]
+
+const SILENT = ["silence", "silent", "idle", "quiet"]
+
+const WHOLE = ["whole", "total", "overall", "deadline"]
+
+const SUMS = ["+", "-", "<", ">", "<=", ">=", "==", "!="]
+
+const CHOICES = ["min", "max", "floor", "ceil", "round", "trunc", "abs"]
+
+const LIMIT = 16
+
+const STAT = "rt_fileops.Stat"
+
+const RENAME = "If a name is not correct, use a different name"
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  let look: Look = { names: new Map(), spoken: new Map(), limits: new Map(), seats: new Map(), givers: new Map(), links: [], claims: [], found: [] }
+  for (const fn of b.functions) {
+    const body = t.nodes[fn].kids[3]
+    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
+      walk(t, look, fn, body)
+    }
+  }
+  follow(t, look)
+  if (look.found.length > 0 && b.error == "") {
+    b.error = look.found.slice(0, MOST).join("\n")
+  }
+}
+
+function walk(t: schema.Tree, mut look: Look, fn: int, id: int) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.CALL && t.nodes[id].ref >= 0 && t.nodes[t.nodes[id].ref].tag == tag.FN) {
+    given(t, look, id)
+  } else if (kind == tag.RECORD_LIT) {
+    limited(t, look, id)
+  } else if (kind == tag.ENTRY && kids.length == 1) {
+    agrees(t, look, t.nodes[id].text, 0, kids[0])
+  } else if (kind == tag.CONST_DECL || kind == tag.LET_DECL) {
+    agrees(t, look, t.nodes[id].text, t.nodes[id].ty, kids[1])
+  } else if (kind == tag.ASSIGN && (t.nodes[kids[0]].tag == tag.NAME || t.nodes[kids[0]].tag == tag.MEMBER)) {
+    agrees(t, look, t.nodes[kids[0]].text, t.nodes[kids[0]].ty, kids[1])
+  } else if (kind == tag.RETURN_STMT && kids.length > 0 && t.nodes[fn].tag == tag.FN) {
+    agrees(t, look, t.nodes[fn].text, t.nodes[fn].ty, kids[0])
+  } else if (kind == tag.BINARY && SUMS.indexOf(t.nodes[id].text) >= 0) {
+    meets(t, look, id, kids[0], kids[1])
+  }
+  for (const kid of kids) {
+    walk(t, look, fn, kid)
+  }
+}
+
+function given(t: schema.Tree, mut look: Look, id: int) {
+  const fn = t.nodes[id].ref
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  const args = t.nodes[id].kids
+  const speaks = measuring(t, look, fn, params)
+  for (let i = 0; i < params.length && i + 1 < args.length; i += 1) {
+    const arg = args[i + 1]
+    if (speaks) {
+      agrees(t, look, t.nodes[params[i]].text, t.nodes[params[i]].ty, arg)
+    }
+    if (t.nodes[arg].tag != tag.NAME && t.nodes[arg].tag != tag.MEMBER || !number(t.nodes[arg].ty, t)) {
+      continue
+    }
+    if (bound(look, t.nodes[arg].text) != 0) {
+      look.claims.push(arg)
+      look.claims.push(params[i])
+    } else if (t.nodes[arg].tag == tag.NAME && t.nodes[arg].ref >= 0 && t.nodes[t.nodes[arg].ref].tag == tag.PARAM) {
+      const last = look.givers.get(params[i])
+      look.givers.set(params[i], look.links.length)
+      look.links.push(t.nodes[arg].ref)
+      look.links.push(last == null ? -1 : last)
+    }
+  }
+}
+
+function measuring(t: schema.Tree, mut look: Look, fn: int, params: int[]): bool {
+  const known = look.spoken.get(fn)
+  if (known != null) {
+    return known
+  }
+  let speaks = false
+  for (const param of params) {
+    speaks = speaks || unit(look, t.nodes[param].text) > 0
+  }
+  look.spoken.set(fn, speaks)
+  return speaks
+}
+
+function limited(t: schema.Tree, mut look: Look, id: int) {
+  const made = t.types[typekey.base(t, t.nodes[id].ty)]
+  if (made != "network.Request" && made != "network.Init") {
+    return
+  }
+  for (const entry of t.nodes[id].kids) {
+    const name = t.nodes[entry].text
+    if (name != "wholeMs" && name != "silenceMs") {
+      continue
+    }
+    const value = t.nodes[entry].kids[0]
+    const limit = bound(look, name)
+    if (t.nodes[value].tag == tag.NAME || t.nodes[value].tag == tag.MEMBER) {
+      const says = bound(look, t.nodes[value].text)
+      if (says != 0 && says != limit) {
+        look.found.push(diag.at(t, t.nodes[value].tok, mistaken(t, value, says, "")))
+      } else if (says == 0 && t.nodes[value].tag == tag.NAME && t.nodes[value].ref >= 0) {
+        look.limits.set(t.nodes[value].ref, limit)
+        look.seats.set(t.nodes[value].ref, entry)
+      }
+    }
+  }
+}
+
+function follow(t: schema.Tree, mut look: Look) {
+  let queue = look.limits.keys()
+  for (let i = 0; i < queue.length; i += 1) {
+    const limit = held(look.limits, queue[i], 0)
+    const seat = held(look.seats, queue[i], 0)
+    let at = held(look.givers, queue[i], -1)
+    while (at >= 0) {
+      const giver = look.links[at]
+      if (!look.limits.has(giver)) {
+        look.limits.set(giver, limit)
+        look.seats.set(giver, seat)
+        queue.push(giver)
+      }
+      at = look.links[at + 1]
+    }
+  }
+  for (let i = 0; i < look.claims.length; i += 2) {
+    const value = look.claims[i]
+    const says = bound(look, t.nodes[value].text)
+    const limit = held(look.limits, look.claims[i + 1], says)
+    if (limit == says) {
+      continue
+    }
+    const seat = held(look.seats, look.claims[i + 1], value)
+    look.found.push(diag.at(t, t.nodes[value].tok, mistaken(t, value, says, ` at ${diag.where(t, t.nodes[seat].tok)}`)))
+  }
+}
+
+function held(from: Map<int, int>, key: int, other: int): int {
+  const known = from.get(key)
+  return known == null ? other : known
+}
+
+function mistaken(t: schema.Tree, value: int, says: int, place: string): string {
+  const right = says == 1 ? "silenceMs" : "wholeMs"
+  const wrong = says == 1 ? "wholeMs" : "silenceMs"
+  return `write ${right} in place of ${wrong}${place}: the name ${spelled(t, value, 0)} says ${says == 1 ? "the longest time with no byte" : "the longest time of the whole answer"}, and ${wrong} is ${says == 1 ? "the longest time of the whole answer" : "the longest time with no byte"}`
+}
+
+function bound(mut look: Look, name: string): int {
+  return heard(look, name) / LIMIT
+}
+
+function unit(mut look: Look, name: string): int {
+  return heard(look, name) % LIMIT
+}
+
+function agrees(t: schema.Tree, mut look: Look, name: string, ty: int, value: int) {
+  const wants = unit(look, name)
+  if (wants == 0 || value < 0 || !number(t.nodes[value].ty, t)) {
+    return
+  }
+  const has = measured(t, look, value, 0)
+  if (has == 0 || has == wants) {
+    return
+  }
+  look.found.push(diag.at(t, t.nodes[value].tok, `${turned(t, value, has, wants, ty)}: ${sides(t, value, has, name, wants)}`))
+}
+
+function meets(t: schema.Tree, mut look: Look, id: int, left: int, right: int) {
+  if (!number(t.nodes[left].ty, t) || !number(t.nodes[right].ty, t)) {
+    return
+  }
+  const one = measured(t, look, left, 0)
+  const other = one == 0 ? 0 : measured(t, look, right, 0)
+  if (other == 0 || one == other || kindOf(one) != kindOf(other)) {
+    return
+  }
+  const fix = one > other ? turned(t, left, one, other, 0) : turned(t, right, other, one, 0)
+  look.found.push(diag.at(t, t.nodes[id].tok, `${fix}: ${spelled(t, left, 0)} is in ${SAID[one]}, and ${spelled(t, right, 0)} is in ${SAID[other]}. ${RENAME}`))
+}
+
+function sides(t: schema.Tree, value: int, has: int, name: string, wants: int): string {
+  return `${spelled(t, value, 0)} is in ${SAID[has]}, and the name ${name} says ${SAID[wants]}. ${RENAME}`
+}
+
+function turned(t: schema.Tree, value: int, has: int, wants: int, ty: int): string {
+  const whole = spelled(t, value, 0)
+  const text = t.nodes[value].tag == tag.BINARY ? "(" + whole + ")" : whole
+  if (kindOf(has) != kindOf(wants)) {
+    return `write a value in ${SAID[wants]} here`
+  }
+  if (kindOf(has) != 1) {
+    return `change ${whole} to ${SAID[wants]} here`
+  }
+  if (has > wants) {
+    return `write ${text} * ${TIMES[has] / TIMES[wants]}`
+  }
+  const cut = typekey.base(t, ty) == typekey.FLOAT && t.nodes[value].ty == typekey.INT ? "(0.0 + " + whole + ")" : text
+  return `write ${cut} / ${TIMES[wants] / TIMES[has]}`
+}
+
+function spelled(t: schema.Tree, id: int, depth: int): string {
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (depth > 3) {
+    return "…"
+  }
+  if (kind == tag.NAME || kind == tag.INTEGER || kind == tag.FLOAT_LIT) {
+    return t.nodes[id].text
+  }
+  if (kind == tag.STRING_LIT) {
+    return `"${t.nodes[id].text}"`
+  }
+  if (kind == tag.MEMBER) {
+    return `${spelled(t, kids[0], depth + 1)}.${t.nodes[id].text}`
+  }
+  if (kind == tag.INDEX) {
+    return `${spelled(t, kids[0], depth + 1)}[${spelled(t, kids[1], depth + 1)}]`
+  }
+  if (kind == tag.BINARY) {
+    return `${spelled(t, kids[0], depth + 1)} ${t.nodes[id].text} ${spelled(t, kids[1], depth + 1)}`
+  }
+  if (kind != tag.CALL || kids[0] < 0) {
+    return "…"
+  }
+  let args: string[] = []
+  for (const arg of ast.tail(t, id, 1)) {
+    args.push(spelled(t, arg, depth + 1))
+  }
+  return `${spelled(t, kids[0], depth + 1)}(${args.join(", ")})`
+}
+
+function kindOf(code: int): int {
+  return code <= DAYS ? 1 : code <= GIGABYTES ? 2 : code
+}
+
+function number(ty: int, t: schema.Tree): bool {
+  const plain = typekey.base(t, ty)
+  return plain == typekey.INT || plain == typekey.FLOAT
+}
+
+function measured(t: schema.Tree, mut look: Look, id: int, depth: int): int {
+  if (id < 0 || depth > DEPTH) {
+    return 0
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.NAME) {
+    return unit(look, t.nodes[id].text)
+  }
+  if (kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER) {
+    const name = t.nodes[id].text
+    return (name == "modified" || name == "changed") && t.types[typekey.base(t, t.nodes[kids[0]].ty)] == STAT ? NANOSECONDS : unit(look, name)
+  }
+  if (kind == tag.CALL) {
+    return called(t, look, id, depth)
+  }
+  if (kind == tag.UNARY) {
+    return measured(t, look, kids[0], depth + 1)
+  }
+  if (kind == tag.TERNARY) {
+    const one = measured(t, look, kids[1], depth + 1)
+    return one != 0 ? one : measured(t, look, kids[2], depth + 1)
+  }
+  if (kind != tag.BINARY) {
+    return 0
+  }
+  const op = t.nodes[id].text
+  if (op == "*" || op == "/") {
+    const by = factor(t, kids[1])
+    return by > 0 ? scaled(measured(t, look, kids[0], depth + 1), op, by) : op == "*" && factor(t, kids[0]) > 0 ? scaled(measured(t, look, kids[1], depth + 1), op, factor(t, kids[0])) : 0
+  }
+  if (op != "+" && op != "-" && op != "??") {
+    return 0
+  }
+  const left = measured(t, look, kids[0], depth + 1)
+  return left != 0 ? left : measured(t, look, kids[1], depth + 1)
+}
+
+function called(t: schema.Tree, mut look: Look, id: int, depth: int): int {
+  const callee = t.nodes[id].kids[0]
+  const name = callee < 0 ? "" : t.nodes[callee].text
+  if (CHOICES.indexOf(name) >= 0) {
+    for (const arg of ast.tail(t, id, 1)) {
+      const one = measured(t, look, arg, depth + 1)
+      if (one != 0) {
+        return one
+      }
+    }
+    return 0
+  }
+  return t.nodes[id].ref < 0 && doortable.called(t.doors, t.nodes[id].target).name == "clock.now" ? MILLISECONDS : unit(look, name)
+}
+
+function factor(t: schema.Tree, id: int): int {
+  const text = t.nodes[id].tag == tag.INTEGER || t.nodes[id].tag == tag.FLOAT_LIT ? t.nodes[id].text : ""
+  const by = parseInt(text.endsWith(".0") ? text.slice(0, text.length - 2) : text)
+  return by == null ? 0 : by
+}
+
+function scaled(code: int, op: string, by: int): int {
+  if (code == 0) {
+    return 0
+  }
+  if (code <= DAYS) {
+    const size = TIMES[code]
+    const made = op == "/" ? size * by : size % by == 0 ? size / by : 0
+    const found = made == 0 ? 0 : TIMES.indexOf(made)
+    return found < 0 ? 0 : found
+  }
+  const steps = by == 1024 || by == 1000 ? 1 : by == 1048576 || by == 1000000 ? 2 : by == 1073741824 || by == 1000000000 ? 3 : 0
+  const made = op == "/" ? code + steps : code - steps
+  return steps == 0 || kindOf(code) != 2 || made < BYTES || made > GIGABYTES ? 0 : made
+}
+
+function heard(mut look: Look, name: string): int {
+  const known = look.names.get(name)
+  if (known != null) {
+    return known
+  }
+  const all = words(name)
+  let last = all.length
+  for (let i = 1; i < all.length && last == all.length; i += 1) {
+    if (ENDS.indexOf(all[i]) >= 0) {
+      last = i
+    }
+  }
+  const limit = shares(all, SILENT) ? 1 : shares(all, WHOLE) ? 2 : 0
+  const code = last == 0 || all.indexOf("per") >= 0 || all.indexOf("one") >= 0 ? 0 : listed(all[last - 1])
+  look.names.set(name, limit * LIMIT + code)
+  return limit * LIMIT + code
+}
+
+function shares(all: string[], some: string[]): bool {
+  for (const each of all) {
+    if (some.indexOf(each) >= 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function listed(word: string): int {
+  for (let i = 1; i < WORDS.length; i += 1) {
+    if (WORDS[i].split(" ").indexOf(word) >= 0) {
+      return i
+    }
+  }
+  return 0
+}
+
+function words(name: string): string[] {
+  let out: string[] = []
+  let word = ""
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    const next = i + 1 < name.length ? name.charCodeAt(i + 1) : 95
+    if (c == 95 || capital(c) && word != "" && (!capital(name.charCodeAt(i - 1)) || next >= 97)) {
+      if (word != "") {
+        out.push(word)
+      }
+      word = ""
+    }
+    if (c != 95) {
+      word += String.fromCharCode(capital(c) ? c + 32 : c)
+    }
+  }
+  if (word != "") {
+    out.push(word)
+  }
+  return out
+}
+
+function capital(c: int): bool {
+  return c >= 65 && c <= 90
+}

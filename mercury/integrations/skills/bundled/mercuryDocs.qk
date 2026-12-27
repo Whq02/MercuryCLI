@@ -22,12 +22,8 @@ function skill(): loadSkillsDir.Skill {
   return made
 }
 
-function occurrences(text: string, mark: string): int {
-  return text.split(mark).length - 1
-}
-
 function balanced(text: string): bool {
-  return occurrences(text, "`") % 2 == 0 && occurrences(text, "(") <= occurrences(text, ")")
+  return strings.occurrences(text, "`") % 2 == 0 && strings.occurrences(text, "(") <= strings.occurrences(text, ")")
 }
 
 function clip(text: string): string {
@@ -37,7 +33,7 @@ function clip(text: string): string {
   const space = text.lastIndexOf(" ", SUMMARY_CHARS)
   let cut = text.slice(0, space > 0 ? space : SUMMARY_CHARS)
   while (!balanced(cut)) {
-    cut = cut.slice(0, occurrences(cut, "`") % 2 == 1 ? cut.lastIndexOf("`") : cut.lastIndexOf("("))
+    cut = cut.slice(0, strings.occurrences(cut, "`") % 2 == 1 ? cut.lastIndexOf("`") : cut.lastIndexOf("("))
   }
   return `${regex.replace(TRAILING_JUNK, cut, "")}\u{2026}`
 }
@@ -128,7 +124,7 @@ function pageOrder(a: string, b: string): int {
 }
 
 function pages(): [string, string][] uses files, shell {
-  return mercuryDocsPages.MERCURY_DOC_PAGES.concat(mercuryDocsTables.pages(processState.getOriginalCwd()))
+  return mercuryDocsPages.MERCURY_DOC_PAGES.concat(mercuryDocsTables.pages(filesCwd.getOriginalCwd()))
 }
 
 function mercuryDocsMap(all: [string, string][]): string {

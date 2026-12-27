@@ -42,7 +42,6 @@ const ORDER = [
   "Copyedit",
   "Paraphrase",
   "ParaphraseStatus",
-  "JevEval",
   "AskAdvisor",
   "EnterWorktree",
   "ExitWorktree",

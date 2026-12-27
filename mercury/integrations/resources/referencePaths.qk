@@ -4,7 +4,7 @@ function fileReferenceCandidates(id: string, cwd: string): string[] uses files, 
     return [id]
   }
   let out = [paths.join(style, cwd, id)]
-  const fromOriginal = paths.join(style, processState.getOriginalCwd(), id)
+  const fromOriginal = paths.join(style, filesCwd.getOriginalCwd(), id)
   if (!out.includes(fromOriginal)) {
     out.push(fromOriginal)
   }

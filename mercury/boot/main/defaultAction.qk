@@ -69,7 +69,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       named = null
     } else {
       if (start.said != "") {
-        note("info", `--model ${start.said}`)
+        bootNotes.addBootNote("info", `--model ${start.said}`)
       }
       named = start.model
     }
@@ -98,7 +98,10 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   const rowsIn = runMode && commandLine.text(opts, "format") == "rows" && commandLine.text(opts, "input") == "rows"
   if (headless && !screen.canAsk() && !rowsIn) {
-    const collected = runPrompt.readStdinWithPeek(!runMode ? 3000 : prompt == null ? -1 : 1000)
+    const collected = runPrompt.readStdinWithPeek(!runMode ? 3000 : prompt == null ? -1 : 1000) catch (e: runPrompt.InputTooLarge) {
+      sessionDoors.refuse(runMode ? opts : new Map(), `${e.message} A model cannot read that much. Save the text in a file, and tell Mercury the path of the file.`, "load")
+      return 1
+    }
     if (collected == null && prompt == null) {
       if (runMode) {
         sessionDoors.refuse(opts, `${product.binaryName()} run could not read its prompt from stdin`, "load")
@@ -115,8 +118,21 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     sessionDoors.refuse(runMode ? opts : new Map(), resumed.refusal, "load")
     return resumed.status
   }
+  if (!headless) {
+    sessionSetup.recoverTerminalBackup()
+    if (worktreeAsk.enabled) {
+      sessionSetup.standInRepository(filesCwd.getOriginalCwd())
+    }
+    const first = setupScreens.firstScreens()
+    if (first != "done") {
+      return main.ended(first == "exit" ? 0 : 1)
+    }
+  }
   const chooser = resumed.chooser
   if (chooser != null) {
+    if (!permissionsSettled(opts, runMode)) {
+      return 1
+    }
     const picked = ResumeSession.ResumeSession(chooser, opts.has("pr") ? ResumeSession.prAsked(commandLine.text(opts, "pr") ?? "") : null)
     if (picked == null) {
       return 1
@@ -124,17 +140,22 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     resumed = { ...resumed, record: picked }
   }
   const resumeOf = resumed.record == "" ? null : transcriptsPaths.sessionIdOf(resumed.record)
+  const own = resumeOf == null || !runMode ? null : admitModel.resumeModeOf(resumeOf, resumed.record, concourseStore.readSessionWorkers())
   if (commandLine.on(opts, "fork") && !processState.isSessionPersistenceDisabled() && resumed.record != "") {
-    const forked = transcriptsWriter.forkRecord(resumed.record, commandLine.text(opts, "sessionId") ?? oauthLifecycle.uuid(random.bytes(16)))
+    const forked = transcriptsWriter.forkRecord(resumed.record, commandLine.text(opts, "sessionId") ?? uuid.formatted(random.bytes(16)))
     if (forked == null) {
       sessionDoors.refuse(runMode ? opts : new Map(), `cannot fork the record ${resumed.record}`, "load")
       return 1
     }
+    if (own != null) {
+      transcriptsWriter.kept(forked, chatMode.note({ mode: permissionMode.permissionModeFromString(own.mode), chosen: own.chosen }))
+    }
     resumed = { ...resumed, record: forked }
   }
-  const refused = sessionChoices.resolvePermissions(opts, runMode)
-  if (refused != "") {
-    sessionDoors.refuse(runMode ? opts : new Map(), refused, "option")
+  if (resumeOf != null && runMode && (own == null || (!own.lost && own.mode != "sovereign"))) {
+    chatMode.cameBack(resumed.record, own == null ? null : { mode: own.mode, chosen: own.chosen })
+  }
+  if (chooser == null && !permissionsSettled(opts, runMode)) {
     return 1
   }
   const bootMode = permissionDoor.toolPermissionContext().mode
@@ -146,7 +167,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   const said = prompt != null && prompt.trim() != "" ? prompt : null
   if (headless && (rowsIn || said != null || (commandLine.text(opts, "restoreFiles") != null && (opts.has("resume") || opts.has("continue"))))) {
     if (worktreeAsk.enabled) {
-      const entered = sessionSetup.enterSessionWorktree(filesCwd.getOriginalCwd(), worktreeAsk, true)
+      const entered = sessionSetup.enterSessionWorktree(filesCwd.getOriginalCwd(), worktreeAsk, true, resumed.record == "")
       if (entered.refusal != "") {
         sessionDoors.refuse(runMode ? opts : new Map(), entered.refusal, "load")
         return 1
@@ -199,17 +220,32 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   return runMode ? 2 : 1
 }
 
-function session(prompt: string | null, named: bool, resumed: string, opts: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
-  if (screen.isTerminal()) {
-    sessionSetup.recoverTerminalBackup()
+function permissionsSettled(opts: Map<string, string[]>, runMode: bool): bool uses files, shell, clock, random, screen {
+  const refused = sessionChoices.resolvePermissions(opts, runMode)
+  if (refused != "") {
+    sessionDoors.refuse(runMode ? opts : new Map(), refused, "option")
   }
+  return refused == ""
+}
+
+function endedWith(words: string, status: int): int uses screen {
+  screen.cooked()
+  screen.error(words)
+  return status
+}
+
+function session(prompt: string | null, named: bool, resumed: string, opts: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
   bootFlags.armSession(opts)
+  const drawn = resumed != "" && screen.isTerminal()
+  if (drawn) {
+    Chat.warmOpening(resumed, "", named ? processState.getEngineModelOverride() ?? "" : "", "")
+  }
   const preview = commandLine.list(opts, "providerPreview")
   if (preview.length > 0) {
     processState.setSdkBetas(betas.filterAllowedSdkBetas(preview))
   }
   startupProfiler.profileCheckpoint("before_workspace_setup")
-  const setup = setupScreens.showSetupScreens(commandLine.on(opts, "allowSovereign"))
+  const setup = setupScreens.projectScreens(commandLine.on(opts, "allowSovereign"))
   if (setup != "done") {
     return setup == "exit" ? 0 : 1
   }
@@ -229,6 +265,10 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
     screen.error(`cannot open the session: ${refused}`)
     return 1
   }
+  terminalExperience.arm(terminalExperience.resolveTerminalExperience())
+  if (drawn && refused == "") {
+    Chat.showOpening(resumed)
+  }
   if (chosen == "" && prompt == null || refused != "") {
     startupProfiler.profileCheckpoint("before_home_opens")
     const landing = BootSplashScreen.BootSplashScreen(refused)
@@ -244,28 +284,22 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
     opened = callModelRouter.resolve(engineModel.getEngineModel(), "")
   } catch (e: callModelRouter.Refused) {
     if (named && prompt != null) {
-      screen.error(callModelRouter.words(e))
-      return 1
+      return endedWith(callModelRouter.words(e), 1)
     }
     opened = callModelRouter.resolve(engineModel.getDefaultEngineModel(), "") catch (e: callModelRouter.Refused) {
-      screen.error(callModelRouter.words(e))
-      return 2
+      return endedWith(callModelRouter.words(e), 2)
     }
-  }
-  if (opened == null) {
-    return 2
   }
   let record: string | null = chosen
   const sessionId = commandLine.text(opts, "sessionId") ?? ""
   if (chosen == "") {
     record = sessionId != "" ? transcriptsPaths.getTranscriptPathForSession(sessionId) : transcriptsPaths.begin()
     if (record != null && sessionId != "") {
-      ledger.ensured(paths.dirname(gitRoot.style(), record))
+      ledger.ensured(paths.dirname(filesPath.style(), record))
     }
   }
   if (record == null) {
-    screen.error("Cannot keep this session: no home folder is set.")
-    return 1
+    return endedWith("Cannot keep this session: no home folder is set.", 1)
   }
   if (!main.enroll()) {
     return 1
@@ -275,8 +309,7 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
     if (resumedId != null) {
       const back = hopIntoSession.openResumedSession(resumedId, chosen, { title: title == "" ? null : title, permissionMode: null, model: null, effort: null, restart: false })
       if (!back.ok) {
-        screen.error(hopIntoSession.resumeFailedLine(resumedId, back.reason))
-        return 1
+        return endedWith(hopIntoSession.resumeFailedLine(resumedId, back.reason), 1)
       }
     } else {
       bornSession.startBirth(bornSession.newHere(), true)
@@ -299,10 +332,6 @@ function bare(word: string): bool {
     }
   }
   return word != ""
-}
-
-function note(kind: "info" | "warn", text: string) {
-  bootNotes.addBootNote(kind, text)
 }
 
 type Resumed = { record: string, refusal: string, status: int, chooser: string | null }
@@ -342,7 +371,7 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
       }
     }
     const record = file != null ? file : sessionListings.findSessionRecord(parsed.sessionId)
-    if (record == null || (file == null && !stores.includes(paths.dirname(gitRoot.style(), record)))) {
+    if (record == null || (file == null && !stores.includes(paths.dirname(filesPath.style(), record)))) {
       return { record: "", refusal: file != null ? `No conversation could be loaded from: ${given}` : resumeMiss.resumeMissMessage(parsed.sessionId, null), status: 1 }
     }
     return { record, refusal: "", status: 0 }
@@ -356,7 +385,7 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
     return { record: "", refusal: "", status: 0, chooser: given }
   }
   const record = sessionListings.findSessionRecord(direct)
-  if (record == null || !stores.includes(paths.dirname(gitRoot.style(), record))) {
+  if (record == null || !stores.includes(paths.dirname(filesPath.style(), record))) {
     return { record: "", refusal: resumeMiss.resumeMissMessage(direct, null), status: 1, chooser: null }
   }
   return { record, refusal: "", status: 0 }

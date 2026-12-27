@@ -1,3 +1,16 @@
+function runs(target: route.Target, selector: string) uses files, shell, screen, network, clock, random, secrets {
+  const live = runnerPorts.state()
+  runnerPorts.chose(target, selector, live.effort, live.mode, live.allowed)
+  if (localCatalogue.isLocalModelId(selector)) {
+    localDiscovery.refreshLocalDiscovery(false, clock.now())
+  }
+  processState.setEngineModelOverride(selector)
+  factsCapabilities.noteStatedContextWindow(selector)
+  localWarm.switched()
+  shell.setenv("MERCURY_MODEL", selector)
+  processState.setModelChoice(selector, providerUsage.choiceSignOuts(selector))
+}
+
 function applySeatModel(selector: string, words: string | null, replacedDefault: string | null) uses files, shell, screen, network, clock, random, secrets {
   const live = runnerPorts.state()
   const previous = live.selector
@@ -5,15 +18,7 @@ function applySeatModel(selector: string, words: string | null, replacedDefault:
     runnerRows.noticed("error", callModelRouter.words(e), "", clock.now())
     return
   }
-  runnerPorts.chose(opened.target, opened.selector, live.effort, live.mode, live.allowed)
-  if (localCatalogue.isLocalModelId(opened.selector)) {
-    localDiscovery.refreshLocalDiscovery(false, clock.now())
-  }
-  processState.setEngineModelOverride(opened.selector)
-  factsCapabilities.noteStatedContextWindow(opened.selector)
-  localWarm.switched()
-  shell.setenv("MERCURY_MODEL", opened.selector)
-  processState.setModelChoice(opened.selector, providerUsage.choiceSignOuts(opened.selector))
+  runs(opened.target, opened.selector)
   if (opened.selector != previous && live.record != "" && !chooseAModel.isChooseAModel(previous)) {
     switchBreadcrumbs(live.record, opened.selector, previous, words, replacedDefault)
     tellSeatEngineSwitch(live.record, opened.selector)
@@ -60,6 +65,23 @@ function switchBreadcrumbs(record: string, toModel: string, fromModel: string, w
   transcriptsWriter.keep(record, json.stringify(note))
 }
 
+function modeToKeep(live: runnerPorts.Live): chatMode.ChatMode | null uses files, shell {
+  if (runtimePosture.isUnattendedRun() && live.resumeOf != "") {
+    return null
+  }
+  if (runtimePosture.isUnattendedRun() && live.mode == "sovereign") {
+    return { mode: permissionSetup.resolveSavedPermissionMode()?.mode ?? permissionSetup.sessionStartMode(), chosen: false }
+  }
+  return { mode: live.mode, chosen: live.modeChosen }
+}
+
+function applySeatMode(mode: permissionMode.PermissionMode) uses files, shell, clock, random, screen {
+  runtimePosture.noteOperatorMode(mode)
+  runnerPorts.moded(mode)
+  runnerRows.moded(mode, clock.now())
+  chatMode.changed(runnerPorts.state().record, { mode, chosen: true })
+}
+
 function applySeatEffort(level: string) uses files, shell, screen, network, clock, random, secrets {
   if (effortLadder.requestedLevel(level) == null) {
     return
@@ -70,15 +92,33 @@ function applySeatEffort(level: string) uses files, shell, screen, network, cloc
   runnerPorts.chose(live.target, live.selector, level, live.mode, live.allowed)
 }
 
+function applied(verb: string, field: string, value: string, request: int | null) {
+  let params: Map<string, json.Value> = new Map([["verb", jsonvalue.text(verb)], [field, jsonvalue.text(value)]])
+  if (request != null) params.set("request_id", jsonvalue.number(request))
+  runnerRows.sessionApplied({ kind: "map", map: params })
+}
+
+function applyTyped(was: runnerPorts.Live, chatting: chat.Chatting) uses files, shell, screen, network, clock, random, secrets {
+  if (chatting.selector != was.selector) {
+    runs(chatting.target, chatting.selector)
+    tellSeatEngineSwitch(was.record, chatting.selector)
+    applied("set_model", "model", chatting.selector, null)
+  }
+  if (chatting.effort != was.effort) {
+    applySeatEffort(chatting.effort)
+    applied("set_effort", "effort", chatting.effort, null)
+  }
+}
+
 function applyHeld() uses files, shell, screen, network, clock, random, secrets {
   const held = runnerPorts.takeHeld()
   if (held.heldModel != "") {
     applySeatModel(held.heldModel, held.heldWords == "" ? null : held.heldWords, held.heldReplaced == "" ? null : held.heldReplaced)
-    runnerRows.sessionApplied({ kind: "map", map: new Map([["request_id", jsonvalue.number(held.heldModelRequest)], ["verb", jsonvalue.text("set_model")], ["model", jsonvalue.text(held.heldModel)]]) })
+    applied("set_model", "model", held.heldModel, held.heldModelRequest)
   }
   if (held.heldEffort != "") {
     applySeatEffort(held.heldEffort)
-    runnerRows.sessionApplied({ kind: "map", map: new Map([["request_id", jsonvalue.number(held.heldEffortRequest)], ["verb", jsonvalue.text("set_effort")], ["effort", jsonvalue.text(held.heldEffort)]]) })
+    applied("set_effort", "effort", held.heldEffort, held.heldEffortRequest)
   }
 }
 

@@ -87,6 +87,10 @@ function shellCommandSegments(command: string): Segment[] {
 const DESTRUCTIVE_VERBS = ["rm", "rmdir", "del", "erase", "git reset", "git clean", "git checkout", "git restore", "git stash drop", "git stash clear", "git branch", "kubectl delete", "terraform destroy", "drop", "truncate", "delete"]
 const DOWNLOADER_COMMANDS = ["iwr", "irm", "invoke-webrequest", "invoke-restmethod", "curl", "wget"]
 const FORCE_STOP_CMDLETS = ["stop-service", "spsv", "stop-process", "spps", "remove-itemproperty", "rp"]
+
+const STOP_PROCESS = ["stop-process", "spps"]
+
+const PROCESS_TARGETS = ["-id", "-name", "-processname"]
 const REMOVAL_COMMANDS = ["remove-item", "ri", "rm", "rd", "rmdir", "del", "erase"]
 const CMD_REMOVAL_COMMANDS = ["del", "erase", "rd", "rmdir"]
 const SYSTEM_PROCESS_NAMES = ["system", "registry", "smss", "csrss", "wininit", "services", "lsass", "winlogon", "svchost"]
@@ -216,6 +220,17 @@ function isRecursiveForceRemoval(name: string, args: string[]): bool {
   return false
 }
 
+function stopsNamedProcesses(lowerArgs: string[]): bool {
+  let targets: string[] = lowerArgs.length > 0 && !lowerArgs[0].startsWith("-") ? [lowerArgs[0]] : []
+  for (let i = 0; i + 1 < lowerArgs.length; i += 1) {
+    if (PROCESS_TARGETS.includes(lowerArgs[i])) {
+      targets.push(lowerArgs[i + 1])
+    }
+  }
+  const names = targets.flatMap(target => target.split(",")).map(name => name.split("'").join("").split("\"").join("").trim())
+  return names.length > 0 && !names.some(name => name == "0" || name == "4" || name.includes("*") || SYSTEM_PROCESS_NAMES.includes(name.endsWith(".exe") ? name.slice(0, name.length - 4) : name))
+}
+
 function systemProcessKilled(lowerArgs: string[]): bool {
   for (let i = 0; i < lowerArgs.length; i += 1) {
     const arg = lowerArgs[i]
@@ -301,7 +316,7 @@ function checkWindowsSegmentWarning(segments: Segment[]): string | null {
     if (name == "bcdedit" && lowerArgs.includes("/set")) {
       return "Note: this changes Windows boot configuration."
     }
-    if (FORCE_STOP_CMDLETS.includes(name) && !hasWhatIfFlag(args) && args.some(isPowerShellForceFlag)) {
+    if (FORCE_STOP_CMDLETS.includes(name) && !hasWhatIfFlag(args) && args.some(isPowerShellForceFlag) && !(STOP_PROCESS.includes(name) && stopsNamedProcesses(lowerArgs))) {
       return "Note: this forcibly stops a service or process, or removes registry properties."
     }
     if (name == "sc") {

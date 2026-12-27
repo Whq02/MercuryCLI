@@ -1,10 +1,19 @@
 const TOOL: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesCron.CRON_LIST_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: deferredPrompts.CRON_LIST_DESCRIPTION, modelDescription: cronListWords.DESCRIPTION.text, schema: prompts.CRON_LIST_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: deferredWords.CRON_LIST }
 
-function rowLine(row: saturn.SaturnFactsRowV1, now: int, model: bool): string {
+function watchWords(row: saturn.SaturnFactsRowV1, model: bool): string uses files, shell, random {
+  const watch = row.watch
+  if (watch == null) {
+    return ""
+  }
+  const fault = watchLook.seenOf(processState.getSessionId(), row.id)?.fault ?? ""
+  return resultText.render(cronResultWords.WATCH_ROW, [["command", watch]], model) + (fault == "" ? "" : resultText.render(cronResultWords.WATCH_ROW_FAULT, [["fault", fault]], model))
+}
+
+function rowLine(row: saturn.SaturnFactsRowV1, now: int, model: bool): string uses files, shell, random {
   const due = row.nextFireMs
   const next = due == null ? (row.paused == true ? "paused" : resultText.select(cronResultWords.NO_NEXT, model)) : `${due <= now ? "due" : "next"} ${dates.format(due) ?? ""}`
   const title = row.title ?? ""
-  return resultText.render(cronResultWords.ROW, [["id", row.id], ["title", title == "" ? "" : ` · ${title}`], ["when", row.when], ["kind", row.kind], ["next", next]], model)
+  return resultText.render(cronResultWords.ROW, [["id", row.id], ["title", title == "" ? "" : ` · ${title}`], ["when", row.when], ["kind", row.kind], ["next", next]], model) + watchWords(row, model)
 }
 
 function shaped(listed: listCall.ListOutput): json.Value {
@@ -24,6 +33,10 @@ function shaped(listed: listCall.ListOutput): json.Value {
     if (title != null) {
       r.set("title", { kind: "string", string: title })
     }
+    const watch = row.watch
+    if (watch != null) {
+      r.set("watch", { kind: "string", string: watch })
+    }
     rows.push({ kind: "map", map: r })
   }
   out.set("schedules", { kind: "list", list: rows })
@@ -38,7 +51,7 @@ function shaped(listed: listCall.ListOutput): json.Value {
   return { kind: "map", map: out }
 }
 
-function text(listed: listCall.ListOutput, now: int, model: bool): string {
+function text(listed: listCall.ListOutput, now: int, model: bool): string uses files, shell, random {
   if (!listed.rosterKnown) {
     return resultText.select(cronResultWords.NO_ROSTER, model)
   }
@@ -56,7 +69,7 @@ function text(listed: listCall.ListOutput, now: int, model: bool): string {
   return `${lines.join("\n")}${footer}`
 }
 
-function call(_: json.Value, use: tool.Use): dialog.Part uses clock {
+function call(_: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random {
   const now = clock.now()
   const listed = listCall.cronListCall(use.history, now)
   const original = text(listed, now, false)

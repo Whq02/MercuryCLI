@@ -75,7 +75,7 @@ async function scanWorkbookXml(source, entry, accept) {
             if (!token) break;
             cursor = tags.lastIndex;
             const tag = token[0];
-            const m = /^<(\/?)(?:[\w.-]+:)?(si|c|row|sheet|Relationship|mergeCell)(?=[\s/>])/.exec(tag);
+            const m = /^<(\/?)(?:[\w.-]+:)?(si|c|row|sheet|Relationship|mergeCell|workbookPr|numFmts|cellXfs|dimension|col|author|comment|threadedComment|person)(?=[\s/>])/.exec(tag);
             if (!m) continue;
             if (part) {
                 if (m[1] && m[2] === part) {
@@ -86,7 +86,7 @@ async function scanWorkbookXml(source, entry, accept) {
                 accept(m[1] ? '/row' : 'row', tag);
                 if (tag.endsWith('/>')) accept('/row', tag);
             } else if (!m[1]) {
-                if ((m[2] === 'si' || m[2] === 'c') && !tag.endsWith('/>')) {
+                if (['si', 'c', 'numFmts', 'cellXfs', 'author', 'comment', 'threadedComment'].includes(m[2]) && !tag.endsWith('/>')) {
                     part = m[2];
                     start = token.index;
                 } else accept(m[2], tag);
@@ -186,6 +186,8 @@ class SheetWindow {
     }
 }
 
+const HEADED_COLUMNS = 256;
+
 // Forward windows only hold the selected lines. A tail needs a seek after the final non-empty row.
 class WorkbookRows {
     constructor(open, job) {
@@ -214,6 +216,42 @@ class WorkbookRows {
     }
 }
 
+// Threads with their replies, then the older notes. A thread also stands among the notes, under the author `tc=` and its id.
+async function sheetComments(scan, links, people) {
+    const threads = new Map(), authors = [], notes = [], lines = [];
+    let size = 0;
+    const held = words => {
+        size += words.length;
+        if (size > RICH_CONTAINER_MAX_BYTES) throw new Error('Oversized spreadsheet comments.');
+        return words;
+    };
+    const add = (kind, ref, name, words) => {
+        const [, column, row] = /^([A-Z]+)(\d+)/.exec(ref) ?? [];
+        if (row) lines.push({ row: Number(row), column: columnNumber(column), line: `[${[`${kind} ${ref}`, name].filter(Boolean).join(', ')}] ${cell(words)}` });
+    };
+    for (const { path } of links.filter(link => link.type === 'threadedComment')) await scan(path, (part, fragment) => {
+        if (part !== 'threadedComment') return;
+        const node = first(parse(fragment), part), { id, ref, parentId, personId, done } = node.attrs;
+        const said = { ref, name: people.get(personId), words: held(text(child(node, 'text') ?? { children: [] })) };
+        if (threads.has(parentId)) threads.get(parentId).push(said);
+        else threads.set(id, [{ ...said, name: [said.name, done === '1' ? 'resolved' : ''].filter(Boolean).join(', ') }]);
+    });
+    for (const [comment, ...replies] of threads.values()) {
+        add('comment', comment.ref, comment.name, comment.words);
+        for (const reply of replies) add('reply', comment.ref, reply.name, reply.words);
+    }
+    for (const { path } of links.filter(link => link.type === 'comments')) await scan(path, (part, fragment) => {
+        const node = first(parse(fragment), part);
+        if (part === 'author') authors.push(text(node));
+        if (part === 'comment') notes.push({ ...node.attrs, words: held(wordsOf(node)) });
+    });
+    for (const { ref, authorId, words } of notes) {
+        const name = authors[Number(authorId)] ?? '';
+        if (!threads.has(name.replace(/^tc=/, ''))) add('comment', ref, name, words.startsWith(`${name}:`) ? words.slice(name.length + 1) : words);
+    }
+    return lines.sort((a, b) => a.row - b.row || a.column - b.column);
+}
+
 async function renderWorkbook(file, data, job) {
     const opened = [];
     const local = name => {
@@ -224,7 +262,7 @@ async function renderWorkbook(file, data, job) {
     try {
         let source = data;
         if (job.ranges.length) {
-            const fd = openSync(file, 'r');
+            const fd = openSync(workbookPath(job.workspace, 'source'), 'r');
             opened.push(fd);
             source = new WorkbookSource(fd);
             if (!source.stat.isFile()) throw new Error(`${file}: not a regular file.`);
@@ -234,35 +272,79 @@ async function renderWorkbook(file, data, job) {
         const byName = new Map(entries.map(entry => [entry.name, entry]));
         const shared = byName.has('xl/sharedStrings.xml') ? new WorkbookTable(local, 'strings') : new Map();
         const rows = new WorkbookRows(local, job);
-        const sheets = [], rels = new Map();
+        const sheets = [], people = new Map();
         const scan = (key, fn) => scanWorkbookXml(source, byName.get(key), fn);
+        const linksOf = async key => {
+            const links = [];
+            await scan(`${posix.dirname(key)}/_rels/${posix.basename(key)}.rels`, (part, fragment) => {
+                if (part !== 'Relationship') return;
+                const { Id, Type = '', Target = '' } = first(parse(fragment), part).attrs;
+                const type = posix.basename(Type);
+                if (type !== 'hyperlink') links.push({ id: Id, type, path: officeTarget(posix.dirname(key), Target) });
+            });
+            return links;
+        };
+        let since1904 = false, formats = '', styles = '';
         await scan('xl/workbook.xml', (part, fragment) => {
             if (part === 'sheet') sheets.push(...officeSheetNames(fragment));
+            if (part === 'workbookPr') since1904 = /date1904="(?:1|true)"/.test(fragment);
         });
-        await scan('xl/_rels/workbook.xml.rels', (part, fragment) => {
-            if (part === 'Relationship') for (const [id, target] of officeRelationships(fragment)) rels.set(id, target);
+        await scan('xl/styles.xml', (part, fragment) => {
+            if (part === 'numFmts') formats = fragment;
+            if (part === 'cellXfs') styles = fragment;
+        });
+        const kinds = numberKinds(formats + styles);
+        const links = await linksOf('xl/workbook.xml');
+        for (const { path } of links.filter(link => link.type === 'person')) await scan(path, (part, fragment) => {
+            if (part !== 'person') return;
+            const { id, displayName } = first(parse(fragment), part).attrs;
+            people.set(id, displayName);
         });
         await scan('xl/sharedStrings.xml', (part, fragment) => {
-            if (part === 'si') shared.push(all(parse(fragment), 't').map(text).join(''));
+            if (part === 'si') shared.push(wordsOf(parse(fragment)));
         });
         const keys = [...byName.keys()].filter(key => /^xl\/worksheets\/[^/]+\.xml$/.test(key)).sort((a, b) => a.localeCompare(b, 'en', {numeric:true}));
         if (!sheets.length) keys.forEach((key, i) => sheets.push({name:`Sheet${i+1}`}));
         rows.push('(document: xlsx)');
         for (const [i, sheet] of sheets.entries()) {
-            const key = rels.has(sheet.id) ? officeTarget('xl', rels.get(sheet.id)) : keys[i];
+            const key = links.find(link => link.id === sheet.id)?.path ?? keys[i];
             if (!byName.has(key)) continue;
             if (rows.count > 1) rows.push('');
-            rows.push(`## ${sheet.name}`);
-            let cells = null, width = 0, mergeSize = 0;
-            const merges = [];
+            rows.push(`## ${sheet.name}${sheet.hidden ? ' (hidden sheet)' : ''}`);
+            let cells = null, width = 0, mergeSize = 0, number = 0, mark = '', columns = 0, headed = false;
+            const merges = [], hidden = [], book = { shared, kinds, since1904, formulas: new Map() };
+            const comments = await sheetComments(scan, await linksOf(key), people);
+            let told = 0;
+            const tell = last => {
+                for (; told < comments.length && comments[told].row <= last; ++told) rows.push(comments[told].line);
+            };
+            const head = wide => {
+                if (headed) return;
+                headed = true;
+                if (hidden.length) rows.push(`[Hidden columns: ${hidden.join(', ')}]`);
+                rows.push(['row', ...Array.from({length: Math.min(HEADED_COLUMNS, Math.max(columns, wide))}, (_, n) => columnLetters(n + 1))].join('\t'));
+            };
             await scan(key, (part, fragment) => {
-                if (part === 'row') { cells = []; width = 0; }
-                else if (part === '/row' && cells) {
-                    for (const line of cells.join('\t').split('\n')) rows.push(line);
+                if (part === 'dimension') columns = columnNumber(/ref="(?:[A-Z]+\d+:)?([A-Z]+)\d+"/.exec(fragment)?.[1] ?? '');
+                else if (part === 'col') {
+                    const col = first(parse(fragment), 'col').attrs;
+                    if (col.hidden === '1' || col.hidden === 'true') hidden.push(col.min === col.max ? columnLetters(Number(col.min)) : `${columnLetters(Number(col.min))}:${columnLetters(Number(col.max))}`);
+                } else if (part === 'row') {
+                    cells = [];
+                    width = 0;
+                    number = Number(/\sr="(\d+)"/.exec(fragment)?.[1]) || number + 1;
+                    mark = `${number}${/\shidden="(?:1|true)"/.test(fragment) ? ' (hidden)' : ''}`;
+                } else if (part === '/row' && cells) {
+                    if (cells.some(Boolean)) {
+                        head(cells.length);
+                        tell(number - 1);
+                        for (const line of `${mark}\t${cells.join('\t')}`.split('\n')) rows.push(line);
+                        tell(number);
+                    }
                     cells = null;
                 } else if (part === 'c' && cells) {
                     const node = first(parse(fragment), 'c');
-                    if (node) width += workbookCell(node, cells, shared);
+                    if (node) width += workbookCell(node, cells, number, book);
                     if (width > RICH_CONTAINER_MAX_BYTES) throw new Error(`Oversized row in ${key}.`);
                 } else if (part === 'mergeCell') {
                     const ref = first(parse(fragment), 'mergeCell')?.attrs.ref;
@@ -273,16 +355,13 @@ async function renderWorkbook(file, data, job) {
                     }
                 }
             });
+            tell(Infinity);
             if (merges.length) rows.push(`[Merged cells: ${merges.join(', ')}]`);
         }
         const images = officeImages(entries);
         if (images.length) {
             rows.push('');
             for (const image of images) rows.push(image);
-        }
-        if (source instanceof WorkbookSource) {
-            const after = fstatSync(source.fd);
-            if (after.size !== source.stat.size || after.mtimeMs !== source.stat.mtimeMs) throw new Error(`${file}: the file changed while it was read.`);
         }
         return rows.result();
     } finally {

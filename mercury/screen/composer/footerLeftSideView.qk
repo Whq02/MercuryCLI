@@ -1,8 +1,4 @@
-type FooterCluster = { columns: int, noticeText: string, noticeDetail: string, noticeWayOut: string, noticeBlock: string[], blockRows: int, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string, vimInsert: bool, tasksPill: string, prBadge: string }
-
-function dim(text: string): string {
-  return ThemedText.dimColor(text)
-}
+type FooterCluster = { columns: int, room: int, notice: notificationQueue.Notification | null, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string, vimInsert: bool, tasksPill: string, prBadge: string }
 
 function muted(text: string, tokens: mercuryTokens.Tokens): string {
   return color.paint(text, tokens.textMuted)
@@ -22,23 +18,21 @@ function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): 
   if (cluster.hintsShow) {
     let joined: string[] = []
     for (let i = 0; i < cluster.parts.length; i += 1) {
-      joined.push((i > 0 ? muted(itemGap.GAP, tokens) : "") + dim(cluster.parts[i]))
+      joined.push((i > 0 ? muted(itemGap.GAP, tokens) : "") + ThemedText.dimColor(cluster.parts[i]))
     }
     row += joined.join("")
   }
   if (cluster.idleHintShows && !cluster.vimInsert) {
-    row += click.bare(dim("? shortcuts"), "run /keys")
-  }
-  if (cluster.noticeStands && cluster.noticeText != "") {
-    row += Notifications.NoticeWords(cluster.rowHasContent, cluster.noticeText, cluster.noticeWayOut, cluster.noticeDetail, max(0, cluster.columns - wrap.width(row)), tokens.textMuted)
+    row += click.bare(ThemedText.dimColor("? shortcuts"), "run /keys")
   }
   let rows = [row]
-  if (cluster.noticeStands && cluster.noticeBlock.length > 0) {
+  if (cluster.noticeStands) {
     const lead = row + (cluster.rowHasContent ? muted(itemGap.GAP, tokens) : "")
     const indent = compositor.spaces(wrap.width(lead))
-    rows = cluster.noticeBlock.slice(0, cluster.blockRows).map(line => line)
-    for (let i = 0; i < rows.length; i += 1) {
-      rows[i] = (i == 0 ? lead : indent) + rows[i]
+    const noticed = Notifications.noticeRows(cluster.notice, max(0, cluster.room - wrap.width(lead)), tokens.textMuted)
+    rows = []
+    for (let i = 0; i < noticed.length; i += 1) {
+      rows.push((i == 0 ? lead : indent) + noticed[i])
     }
   }
   return rows.map(line => line == "" ? " " : wrap.clip(line, cluster.columns, "\u{2026}"))

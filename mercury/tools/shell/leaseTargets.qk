@@ -38,10 +38,9 @@ const GIT_QUERY_MS = 5000
 const LIST_QUERY_MS = 3000
 const LIST_BYTES = 4194304
 const LIST_CAP = 2000
-const BRACE_CAP = 64
 const SCRIPT_BYTES = 262144
 const SCRIPT_DEPTH = 2
-const GLOB_CAP = 512
+const GLOB_CAP = 10000
 const CARRY_CAP = 2000
 const PULL_PROBE = "refs/mercury/lease-probe"
 const GIT_MERGE_VALUED = ["-s", "--strategy", "-X", "--strategy-option", "-m", "-F", "--file", "--into-name", "--cleanup"]
@@ -56,7 +55,6 @@ const GIT_PATCHERS = ["apply", "am"]
 const TAR_RENAMES = regex.compile("^(?:--strip-components|--strip|--transform|--xform|-s|--show-transformed-names)(?:=|\$)", "")
 const GIT_CHECKOUT_WRITERS = ["add", "commit", "checkout", "restore", "reset", "clean", "stash", "merge", "rebase", "pull", "apply", "am", "cherry-pick", "revert", "rm", "mv", "switch", "read-tree", "checkout-index", "update-index", "bisect", "submodule", "sparse-checkout"]
 const GIT_ASKED_EXACTLY = ["log", "diff", "show", "blame", "annotate", "status", "ls-files", "ls-tree", "ls-remote", "grep", "rev-parse", "rev-list", "cat-file", "branch", "tag", "describe", "shortlog", "reflog", "remote", "fetch", "push", "for-each-ref", "merge-base", "name-rev", "show-ref", "symbolic-ref", "var", "version", "help", "count-objects", "fsck", "diff-tree", "diff-index", "diff-files", "whatchanged", "check-ignore", "check-attr", "hash-object", "update-ref", "notes", "gc", "prune", "repack", "pack-refs", "verify-commit", "verify-tag", "show-branch", "cherry", "range-diff", "commit-tree", "write-tree", "merge-tree", "init", "worktree", "clone", "archive", "bundle", "merge-file"]
-const GIT_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"]
 const GIT_PLACES = ["GIT_DIR", "GIT_WORK_TREE"]
 const GIT_NEW_BRANCH = ["-b", "-B", "-c", "-C", "--orphan"]
 const GIT_RESUMERS = ["--continue", "--abort", "--skip", "--quit"]
@@ -135,6 +133,8 @@ const CLEAN_ASIDES = regex.compile("[iq]", "g")
 const ALL_LETTER = regex.compile("^-[a-zA-Z]*a", "")
 const FORCE_LETTER = regex.compile("^-[a-zA-Z]*f", "")
 const SED_IN_PLACE = regex.compile("^-(?:[a-zA-Z]*i|-in-place)", "")
+const SED_IN_PLACE_ALONE = regex.compile("^-[a-zA-Z]*i$", "")
+const SED_BACKUP_ENDING = regex.compile("^\\.[\\w~-]+$", "")
 const SED_SCRIPT_FLAG = regex.compile("^(?:-e|-f|--expression|--file)\$", "")
 const SED_SCRIPT_JOINED = regex.compile("^-[ef].|^--(?:expression|file)=", "")
 const SED = regex.compile("^g?sed\$", "")
@@ -149,33 +149,12 @@ const XARGS_NULL = regex.compile("^-[^-nLPsERS]*0", "")
 const SHELL_FILE = regex.compile("\\.(?:sh|bash)\$", "")
 const NONE: string[] = []
 
-function add(mut list: string[], item: string) {
-  if (!list.includes(item)) {
-    list.push(item)
-  }
-}
-
 function wordAt(argv: string[], at: int): string | null {
   return at >= 0 && at < argv.length ? argv[at] : null
 }
 
-function isFolder(path: string): bool uses files {
-  const entry = files.stat(path) catch {
-    return false
-  }
-  return entry.kind == "folder"
-}
-
-function resolve(base: string, tail: string): string uses files {
-  return paths.join(gitRoot.style(), base, tail)
-}
-
 function asFolder(path: string): string uses files {
-  return `${path}${gitRoot.style() == "windows" ? "\\" : "/"}`
-}
-
-function slashed(text: string): string {
-  return text.split("\\").join("/")
+  return `${path}${filesPath.style() == "windows" ? "\\" : "/"}`
 }
 
 function gitValued(subcommand: string): string[] {
@@ -219,7 +198,7 @@ function gitValued(subcommand: string): string[] {
     return ["-o", "--format", "--prefix", "--remote", "--exec", "--add-file", "--add-virtual-file", "--mtime"]
   }
   if (subcommand == "clone") {
-    return ["-b", "--branch", "-o", "--origin", "-c", "--config", "--depth", "--reference", "--reference-if-able", "--separate-git-dir", "-j", "--jobs", "--template", "-u", "--upload-pack", "--filter", "--shallow-since", "--shallow-exclude", "--server-option", "--bundle-uri"]
+    return flowLaw.CLONE_VALUED
   }
   if (subcommand == "worktree") {
     return ["-b", "-B", "--reason", "--expire"]
@@ -367,9 +346,9 @@ function tarForm(argv: string[]): ReadForm | null {
   return { writes: archive == null || archive == "-" ? [] : [archive], inside: [] }
 }
 
-function ran(program: string, args: string[], here: string, anyStatus: bool): string | null uses files, shell {
+function ran(words: string[], here: string, anyStatus: bool): string | null uses files, shell {
   try {
-    const out = shell.run({ command: `cd ${shellQuote.quoteOne(here)} && ${shellQuote.quote([program].concat(args))} </dev/null 2>/dev/null`, timeout: LIST_QUERY_MS, env: subprocessEnv.subprocessEnv("own", false) })
+    const out = shell.run({ command: `cd ${shellQuote.quoteOne(here)} && ${shellQuote.quote(words)} </dev/null 2>/dev/null`, timeout: LIST_QUERY_MS, env: subprocessEnv.subprocessEnv("own", false) })
     return (!anyStatus && out.code != 0) || out.stdout.length > LIST_BYTES ? null : out.stdout
   } catch (e: shell.TimedOut) {
     return null
@@ -386,7 +365,7 @@ function listed(program: string, args: string[], here: string): string[] | null 
   if (files.system() == "windows" || !layers.wordKnown(program) || !args.every(word => layers.wordKnown(word))) {
     return null
   }
-  const out = ran(program, args, here, false)
+  const out = ran([program, ...args], here, false)
   if (out == null) {
     return null
   }
@@ -445,7 +424,7 @@ function unzipWords(argv: string[]): UnzipWords {
 }
 
 function archiveMembers(layer: reading.Layer, here: string): string[] | null uses files, shell {
-  const argv = layer.argv.map(word => unquoted(word))
+  const argv = layer.argv.map(word => strings.unwrapQuotes(word))
   if (layer.program == "unzip") {
     const words = unzipWords(argv)
     const archive = words.archive
@@ -457,8 +436,8 @@ function archiveMembers(layer: reading.Layer, here: string): string[] | null use
       return null
     }
     const placed = words.letters.includes("j") ? members.map(member => paths.basename("posix", member)) : members
-    const into = resolve(here, words.folder ?? ".")
-    return words.letters.includes("n") ? placed.filter(member => !folders.exists(resolve(into, member))) : placed
+    const into = filesPath.join(here, words.folder ?? ".")
+    return words.letters.includes("n") ? placed.filter(member => !folders.exists(filesPath.join(into, member))) : placed
   }
   const words = tarWords(argv)
   const archive = words.archive
@@ -534,7 +513,7 @@ function foundBy(read: FindRead, here: string): string[] | null uses files, shel
     i += 1
   }
   const rows = listed(read.program, read.head.concat(parts), here)
-  return rows == null ? null : rows.map(entry => resolve(here, entry))
+  return rows == null ? null : rows.map(entry => filesPath.join(here, entry))
 }
 
 function removable(entry: string): bool uses files {
@@ -594,7 +573,7 @@ function zipForm(argv: string[]): ReadForm | null {
   if (archive == null || archive == "-") {
     return { writes: logs, inside: [] }
   }
-  return { writes: [archive].concat(paths.basename("posix", slashed(archive)).includes(".") ? NONE : [`${archive}.zip`]).concat(logs), inside: [] }
+  return { writes: [archive].concat(paths.basename("posix", filesPath.slashed(archive)).includes(".") ? NONE : [`${archive}.zip`]).concat(logs), inside: [] }
 }
 
 function unzipForm(argv: string[]): ReadForm | null {
@@ -716,19 +695,11 @@ function ranOperand(layer: reading.Layer): int {
   return -1
 }
 
-function unquoted(word: string): string {
-  if (word.length < 2) {
-    return word
-  }
-  const first = word[0]
-  return (first == "\"" || first == "'") && word.endsWith(first) ? word.slice(1, word.length - 1) : word
-}
-
 function homeExpanded(word: string): string uses files, shell {
   if (word == "~") {
     return filesPath.homedir()
   }
-  return word.startsWith("~/") ? resolve(filesPath.homedir(), word.slice(2)) : word
+  return word.startsWith("~/") ? filesPath.join(filesPath.homedir(), word.slice(2)) : word
 }
 
 function braceForms(word: string): string[] {
@@ -742,7 +713,7 @@ function braceForms(word: string): string[] {
   for (const part of body.split(",")) {
     forms = forms.concat(braceForms(word.slice(0, open) + part + word.slice(close + 1)))
   }
-  return forms.length > BRACE_CAP ? forms.slice(0, BRACE_CAP) : forms
+  return forms.length > reading.VALUES_READ ? [`${word.slice(0, open)}*`] : forms
 }
 
 function segmentMatcher(segment: string): regex.Regex | null {
@@ -754,7 +725,7 @@ function segmentMatcher(segment: string): regex.Regex | null {
 }
 
 function globbed(resolved: string): string[] uses files {
-  const sep = gitRoot.style() == "windows" ? "\\" : "/"
+  const sep = filesPath.style() == "windows" ? "\\" : "/"
   const parts = regex.split(SEPARATOR, resolved)
   let found = [parts[0] == "" ? sep : `${parts[0]}${sep}`]
   for (let at = 1; at < parts.length; at += 1) {
@@ -767,7 +738,7 @@ function globbed(resolved: string): string[] uses files {
     }
     const matcher = regex.test(GLOB, part) ? segmentMatcher(part) : null
     if (matcher == null) {
-      found = found.map(entry => resolve(entry, part))
+      found = found.map(entry => filesPath.join(entry, part))
       continue
     }
     let next: string[] = []
@@ -777,23 +748,23 @@ function globbed(resolved: string): string[] uses files {
       }
       for (const entry of names) {
         if ((part.startsWith(".") || !entry.name.startsWith(".")) && regex.test(matcher, entry.name)) {
-          next.push(resolve(directory, entry.name))
+          next.push(filesPath.join(directory, entry.name))
         }
       }
       if (next.length > GLOB_CAP) {
-        break
+        return found
       }
     }
     if (next.length == 0) {
       return [resolved]
     }
-    found = next.slice(0, GLOB_CAP)
+    found = next
   }
   return found
 }
 
 function shellOperandPaths(raw: string, cwd: string): string[] uses files, shell {
-  const operand = homeExpanded(unquoted(raw))
+  const operand = homeExpanded(strings.unwrapQuotes(raw))
   if (operand == "" || !layers.wordKnown(operand)) {
     return []
   }
@@ -806,7 +777,7 @@ function shellOperandPaths(raw: string, cwd: string): string[] uses files, shell
 }
 
 function gitText(workTree: string, args: string[]): string | null uses files, shell {
-  const result = git.execGit(workTree, [gitExe.gitExe()].concat(spawnArgs.gitArgs(["-C", workTree].concat(args), workTree)), subprocessEnv.subprocessEnv("own", false), GIT_QUERY_MS)
+  const result = git.execGit(workTree, spawnArgs.hardGit(["-C", workTree].concat(args), workTree), subprocessEnv.subprocessEnv("own", false), GIT_QUERY_MS)
   return result.fault != null || result.status != 0 ? null : result.stdout
 }
 
@@ -827,19 +798,19 @@ function topOf(workTree: string): string | null uses files, shell {
 function changedUnder(workTree: string, against: string[], pathspecs: string[]): string[] uses files, shell {
   const top = topOf(workTree)
   const named = top == null ? null : gitLines(workTree, ["diff", "--name-only", "-z"].concat(against).concat(["--"]).concat(pathspecs))
-  return top == null || named == null ? [asFolder(workTree)] : named.map(file => resolve(top, file))
+  return top == null || named == null ? [asFolder(workTree)] : named.map(file => filesPath.join(top, file))
 }
 
 function untrackedUnder(workTree: string, pathspecs: string[]): string[] uses files, shell {
   const top = topOf(workTree)
   const named = top == null ? null : gitLines(workTree, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--"].concat(pathspecs))
-  return top == null || named == null ? [asFolder(workTree)] : named.map(file => resolve(top, file))
+  return top == null || named == null ? [asFolder(workTree)] : named.map(file => filesPath.join(top, file))
 }
 
 function namedBy(workTree: string, query: string[]): string[] uses files, shell {
   const top = topOf(workTree)
   const named = top == null ? null : gitLines(workTree, query)
-  return top == null || named == null ? [] : named.map(file => resolve(top, file.trim())).filter(file => file != top)
+  return top == null || named == null ? [] : named.map(file => filesPath.join(top, file.trim())).filter(file => file != top)
 }
 
 function patchNames(text: string | null): string[] | null {
@@ -864,8 +835,8 @@ function patchedInto(mut patched: string[], workTree: string, cwd: string, text:
   }
   const top = topOf(workTree) ?? workTree
   for (const file of named) {
-    patched.push(resolve(top, file))
-    patched.push(resolve(cwd, file))
+    patched.push(filesPath.join(top, file))
+    patched.push(filesPath.join(cwd, file))
   }
   return true
 }
@@ -941,8 +912,8 @@ function fileText(file: string): string | null uses files {
 }
 
 function checkoutOfGitDir(gitDir: string): string uses files {
-  const style = gitRoot.style()
-  const linked = fileText(resolve(gitDir, "gitdir"))
+  const style = filesPath.style()
+  const linked = fileText(filesPath.join(gitDir, "gitdir"))
   if (linked != null && paths.basename(style, linked.trim()) == ".git") {
     return paths.dirname(style, linked.trim())
   }
@@ -967,22 +938,22 @@ function gitCallOf(argv: string[], env: reading.EnvVar[], cwd: string): GitCall 
     const joined = word.includes("=") ? word.slice(word.indexOf("=") + 1) : null
     const value = joined ?? wordAt(args, at + 1) ?? ""
     if (word == "-C") {
-      workTree = resolve(workTree, unquoted(value))
+      workTree = filesPath.join(workTree, strings.unwrapQuotes(value))
       named.push(workTree)
     } else if (word == "--work-tree" || word.startsWith("--work-tree=")) {
-      override = unquoted(value)
+      override = strings.unwrapQuotes(value)
     } else if (word == "--git-dir" || word.startsWith("--git-dir=")) {
-      named.push(checkoutOfGitDir(resolve(workTree, unquoted(value))))
+      named.push(checkoutOfGitDir(filesPath.join(workTree, strings.unwrapQuotes(value))))
     }
-    at += joined == null && GIT_VALUE_OPTIONS.includes(word) ? 2 : 1
+    at += joined == null && spawnArgs.VALUE_GLOBALS.includes(word) ? 2 : 1
   }
   if (envGitDir != null) {
-    named.push(checkoutOfGitDir(resolve(workTree, unquoted(envGitDir))))
+    named.push(checkoutOfGitDir(filesPath.join(workTree, strings.unwrapQuotes(envGitDir))))
   }
   const ranIn = workTree
-  const picked = override ?? (envWorkTree == null ? null : unquoted(envWorkTree))
+  const picked = override ?? (envWorkTree == null ? null : strings.unwrapQuotes(envWorkTree))
   if (picked != null) {
-    workTree = resolve(workTree, picked)
+    workTree = filesPath.join(workTree, picked)
     named.push(workTree)
   }
   const sub = spawnArgs.gitSubcommandIndex(args)
@@ -1004,7 +975,7 @@ function gitWordsOf(subcommand: string, rest: string[]): GitWords {
       at += 1
       continue
     }
-    add(flags, word)
+    strings.addOnce(flags, word)
     const joined = word.startsWith("--") ? word.indexOf("=") : -1
     if (joined != -1) {
       values.set(word.slice(0, joined), word.slice(joined + 1))
@@ -1051,7 +1022,7 @@ function incomingBetween(workTree: string, base: string, theirs: string): Incomi
 function blendedInto(workTree: string, changes: Incoming[]): string[] | null uses files, shell {
   let changed: string[] = []
   for (const change of changes) {
-    add(changed, change.path)
+    strings.addOnce(changed, change.path)
   }
   if (changed.length == 0) {
     return []
@@ -1072,10 +1043,10 @@ function blendedInto(workTree: string, changes: Incoming[]): string[] | null use
     if (have == change.from || have == change.to) {
       held.set(change.path, change.to)
     } else {
-      add(mixed, change.path)
+      strings.addOnce(mixed, change.path)
     }
   }
-  return mixed.map(file => resolve(top, file))
+  return mixed.map(file => filesPath.join(top, file))
 }
 
 function carried(workTree: string, moves: Move[]): string[] | null uses files, shell {
@@ -1111,7 +1082,7 @@ function broughtIn(call: GitCall, moves: Move[], fetched: bool): string[] uses f
     if (top == null || named == null) {
       return fetched ? [asFolder(workTree)] : changed
     }
-    changed = changed.concat(named.map(file => resolve(top, file)))
+    changed = changed.concat(named.map(file => filesPath.join(top, file)))
   }
   return changed
 }
@@ -1133,10 +1104,10 @@ function pulledFrom(workTree: string, known: string[], probe: string): string | 
   if (source == ".") {
     return branch ?? "HEAD"
   }
-  if (!regex.test(LOCAL_SOURCE, source) || !folders.exists(resolve(workTree, source))) {
+  if (!regex.test(LOCAL_SOURCE, source) || !folders.exists(filesPath.join(workTree, source))) {
     return branch == null ? "@{upstream}" : `${source}/${branch}`
   }
-  return gitLines(workTree, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", resolve(workTree, source), `+${branch ?? "HEAD"}:${probe}`]) == null ? null : probe
+  return gitLines(workTree, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", filesPath.join(workTree, source), `+${branch ?? "HEAD"}:${probe}`]) == null ? null : probe
 }
 
 function submoduleWrites(call: GitCall, before: string[]): string[] uses files, shell {
@@ -1146,7 +1117,7 @@ function submoduleWrites(call: GitCall, before: string[]): string[] uses files, 
   const everything = [asFolder(workTree)]
   if (verb == "add") {
     const placed = wordAt(asked, 1) ?? paths.basename("posix", regex.replace(GIT_SUFFIX, wordAt(asked, 0) ?? "", ""))
-    return [resolve(topOf(workTree) ?? workTree, ".gitmodules")].concat(placed.split("\u{0}").filter(dir => dir != "").map(dir => asFolder(resolve(workTree, dir))))
+    return [filesPath.join(topOf(workTree) ?? workTree, ".gitmodules")].concat(placed.split("\u{0}").filter(dir => dir != "").map(dir => asFolder(filesPath.join(workTree, dir))))
   }
   if (verb == "foreach" || verb == "absorbgitdirs") {
     return everything
@@ -1158,14 +1129,14 @@ function submoduleWrites(call: GitCall, before: string[]): string[] uses files, 
   if (status == null) {
     return everything
   }
-  const wanted = asked.map(dir => resolve(workTree, dir))
+  const wanted = asked.map(dir => filesPath.join(workTree, dir))
   let out: string[] = []
   for (const row of status.split("\n")) {
     const found = regex.find(SUBMODULE_ROW, row, 0)
     if (found == null) {
       continue
     }
-    const dir = resolve(workTree, regex.group(found, row, 2) ?? "")
+    const dir = filesPath.join(workTree, regex.group(found, row, 2) ?? "")
     if ((verb == "deinit" || regex.group(found, row, 1) != " ") && (asked.length == 0 || wanted.includes(dir))) {
       out.push(asFolder(dir))
     }
@@ -1177,7 +1148,7 @@ function placedAt(call: GitCall, spec: string | null, whole: bool): string[] use
   if (spec == null || spec == "" || !layers.wordKnown(spec)) {
     return []
   }
-  const at = resolve(call.cwd, homeExpanded(unquoted(spec)))
+  const at = filesPath.join(call.cwd, homeExpanded(strings.unwrapQuotes(spec)))
   return [whole ? asFolder(at) : at]
 }
 
@@ -1285,7 +1256,7 @@ function gitWorkTreeWrites(call: GitCall): string[] uses files, shell, random {
     if (given.length > 1 && namesTree(workTree, given[0])) {
       return changedUnder(workTree, [given[0]], given.slice(1))
     }
-    const named = given.filter(spec => folders.exists(resolve(workTree, spec)))
+    const named = given.filter(spec => folders.exists(filesPath.join(workTree, spec)))
     const fromIndex = named.length == 0 ? NONE : changedUnder(workTree, [], named)
     if (named.length > 0 && !(given.length == 1 && namesTree(workTree, given[0]))) {
       return fromIndex
@@ -1352,7 +1323,7 @@ function gitWorkTreeWrites(call: GitCall): string[] uses files, shell, random {
       return patchedInto(patched, workTree, call.cwd, call.fed) ? patched : everything
     }
     for (const file of given) {
-      if (!patchedInto(patched, workTree, call.cwd, layers.wordKnown(file) ? fileText(resolve(call.cwd, file)) : null)) {
+      if (!patchedInto(patched, workTree, call.cwd, layers.wordKnown(file) ? fileText(filesPath.join(call.cwd, file)) : null)) {
         return everything
       }
     }
@@ -1403,14 +1374,14 @@ function gitWorkTreeWrites(call: GitCall): string[] uses files, shell, random {
       if (!row.startsWith("Would remove ") || row.startsWith("\"", 13)) {
         return everything
       }
-      removed.push(resolve(workTree, row.slice(13)))
+      removed.push(filesPath.join(workTree, row.slice(13)))
     }
     return removed
   }
   if (subcommand == "checkout-index") {
     const prefix = values.get("--prefix")
     if (prefix != null) {
-      return [asFolder(resolve(call.cwd, prefix)), asFolder(resolve(topOf(workTree) ?? workTree, prefix))]
+      return [asFolder(filesPath.join(call.cwd, prefix)), asFolder(filesPath.join(topOf(workTree) ?? workTree, prefix))]
     }
     if (has(["--stdin"])) {
       return everything
@@ -1464,7 +1435,7 @@ function standsAsDirectory(operand: string, here: string): bool uses files, shel
     return true
   }
   const resolved = shellOperandPaths(operand, here)
-  return resolved.length > 0 && isFolder(resolved[0])
+  return resolved.length > 0 && folders.folder(resolved[0])
 }
 
 function sedFiles(argv: string[]): string[] | null {
@@ -1472,17 +1443,15 @@ function sedFiles(argv: string[]): string[] | null {
   if (!args.some(word => regex.test(SED_IN_PLACE, word))) {
     return null
   }
-  let scripted = false
+  const scripted = args.some(word => regex.test(SED_SCRIPT_FLAG, word) || regex.test(SED_SCRIPT_JOINED, word))
   let named: string[] = []
   let at = 0
   while (at < args.length) {
     const word = args[at]
+    const ending = word == "" || (!scripted && at > 0 && regex.test(SED_IN_PLACE_ALONE, args[at - 1]) && regex.test(SED_BACKUP_ENDING, word))
     if (regex.test(SED_SCRIPT_FLAG, word)) {
-      scripted = true
       at += 1
-    } else if (regex.test(SED_SCRIPT_JOINED, word)) {
-      scripted = true
-    } else if (!word.startsWith("-")) {
+    } else if (!ending && !word.startsWith("-")) {
       named.push(word)
     }
     at += 1
@@ -1492,7 +1461,7 @@ function sedFiles(argv: string[]): string[] | null {
 
 function shownTargets(layer: reading.Layer, powershell: bool, here: string): string[] uses files, shell {
   if (MAKERS.includes(layer.program)) {
-    return madeOperands(layer).filter(operand => layer.program != "mkdir" || !shellOperandPaths(operand, here).every(made => isFolder(made)))
+    return madeOperands(layer).filter(operand => layer.program != "mkdir" || !shellOperandPaths(operand, here).every(made => folders.folder(made)))
   }
   const edited = regex.test(SED, layer.program) ? sedFiles(layer.argv) : null
   if (edited != null) {
@@ -1511,7 +1480,7 @@ function shownTargets(layer: reading.Layer, powershell: bool, here: string): str
     return named
   }
   const sources = plain.slice(0, plain.length - 1)
-  const placed = sources.map(source => paths.join("posix", slashed(destination), paths.basename("posix", regex.replace(TRAILING_SLASHES, slashed(source), ""))))
+  const placed = sources.map(source => paths.join("posix", filesPath.slashed(destination), paths.basename("posix", regex.replace(TRAILING_SLASHES, filesPath.slashed(source), ""))))
   return MOVERS.includes(layer.program) ? sources.concat(placed) : placed
 }
 
@@ -1533,7 +1502,7 @@ function pathsNamedBy(layer: reading.Layer, here: string, acting: leaseHolders.A
   if (PRINTERS.includes(layer.program) || (layer.program.endsWith("awk") && !layer.argv.slice(1).some(word => regex.test(AWK_ACTS, word)))) {
     return []
   }
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let named = scriptWrites(layer, here)
   const scripted = regex.test(SCRIPTED, layer.program)
   const ranAt = ranOperand(layer)
@@ -1550,7 +1519,7 @@ function pathsNamedBy(layer: reading.Layer, here: string, acting: leaseHolders.A
       continue
     }
     for (const candidate of shellOperandPaths(value, here)) {
-      if (folders.exists(candidate) || (regex.test(SEPARATOR, value) && folders.exists(paths.dirname(style, candidate)))) {
+      if (fsOperations.target(candidate) != null || (regex.test(SEPARATOR, value) && fsOperations.target(paths.dirname(style, candidate)) != null)) {
         named.push(candidate)
       }
     }
@@ -1563,7 +1532,7 @@ function linkTargets(layer: reading.Layer, here: string): string[] uses files, s
   if (plain.length < 2) {
     return []
   }
-  const beside = paths.dirname("posix", slashed(plain[plain.length - 1]))
+  const beside = paths.dirname("posix", filesPath.slashed(plain[plain.length - 1]))
   let out: string[] = []
   for (const source of plain.slice(0, plain.length - 1)) {
     out = out.concat(shellOperandPaths(source, here)).concat(shellOperandPaths(paths.join("posix", beside, source), here))
@@ -1682,7 +1651,7 @@ function binds(mut stage: Stage): bool uses files, shell, clock {
 function shows(mut stage: Stage, operands: string[]) uses files, shell {
   for (const operand of operands) {
     for (const target of shellOperandPaths(operand, stage.here)) {
-      add(stage.shown.written, target)
+      strings.addOnce(stage.shown.written, target)
     }
   }
 }
@@ -1703,7 +1672,7 @@ function readsOnly(command: reading.ReadCommand, argv: string[], seat: string): 
 function filesText(named: string[], here: string): string | null uses files {
   let texts: string[] = []
   for (const file of named) {
-    const text = layers.wordKnown(file) ? fileText(resolve(here, unquoted(file))) : null
+    const text = layers.wordKnown(file) ? fileText(filesPath.join(here, strings.unwrapQuotes(file))) : null
     if (text == null) {
       return null
     }
@@ -1748,7 +1717,7 @@ function feedOf(stage: Stage): string | null uses files, shell, clock, random, s
   if ((!viaGit && files.system() == "windows") || !spelledExactly(stage.read, feeder.argv) || !readsOnly(feeder, layer.argv, stage.acting.holder.seat ?? "")) {
     return null
   }
-  return viaGit ? ran(gitExe.gitExe(), spawnArgs.gitArgs(["-C", here].concat(layer.argv.slice(1)), here), here, true) : ran(layer.argv[0], layer.argv.slice(1), here, true)
+  return ran(viaGit ? spawnArgs.hardGit(["-C", here].concat(layer.argv.slice(1)), here) : layer.argv, here, true)
 }
 
 function fedBy(mut stage: Stage): string | null uses files, shell, clock, random, screen {
@@ -1801,7 +1770,7 @@ function findShown(mut stage: Stage, layer: reading.Layer): Finder uses files, s
   if (shape.deletes && (binds(stage) || roots.some(root => leaseGate.leasesMayBind(root, acting)))) {
     const matched = matchesOf(stage.here, finder)
     for (const target of matched == null ? roots : matched.filter(entry => removable(entry))) {
-      add(stage.shown.written, target)
+      strings.addOnce(stage.shown.written, target)
     }
   }
   return finder
@@ -1809,16 +1778,16 @@ function findShown(mut stage: Stage, layer: reading.Layer): Finder uses files, s
 
 function patchShown(mut stage: Stage, layer: reading.Layer) uses files, shell, clock, random, screen {
   const here = stage.here
-  const words = patchWords(layer.argv.map(word => unquoted(word)))
+  const words = patchWords(layer.argv.map(word => strings.unwrapQuotes(word)))
   if (words.dry) {
     return
   }
   const placed = words.folder
-  const base = placed == null ? here : resolve(here, homeExpanded(placed))
+  const base = placed == null ? here : filesPath.join(here, homeExpanded(placed))
   const rejects = words.rejects
   if (rejects != null && rejects != "-") {
     for (const target of shellOperandPaths(rejects, base)) {
-      add(stage.shown.written, target)
+      strings.addOnce(stage.shown.written, target)
     }
   }
   if (words.output == "-") {
@@ -1827,19 +1796,19 @@ function patchShown(mut stage: Stage, layer: reading.Layer) uses files, shell, c
   const named = words.output ?? wordAt(words.plain, 0)
   if (named != null) {
     for (const target of shellOperandPaths(named, base)) {
-      add(stage.shown.written, target)
+      strings.addOnce(stage.shown.written, target)
     }
     return
   }
   const exact = words.strip == "1" && placed == null && binds(stage)
   const input = words.input
-  const patched = exact ? patchNames(input == null ? fedBy(stage) : fileText(resolve(here, input))) : null
+  const patched = exact ? patchNames(input == null ? fedBy(stage) : fileText(filesPath.join(here, input))) : null
   if (patched == null) {
-    add(stage.shown.written, asFolder(base))
+    strings.addOnce(stage.shown.written, asFolder(base))
     return
   }
   for (const file of patched) {
-    add(stage.shown.written, resolve(here, file))
+    strings.addOnce(stage.shown.written, filesPath.join(here, file))
   }
 }
 
@@ -1862,7 +1831,7 @@ function layerShown(mut stage: Stage, layer: reading.Layer) uses files, shell, c
     let call = gitCallOf(layer.argv, gitEnvOf(read, simple, layer), here)
     if (GIT_CHECKOUT_WRITERS.includes(call.subcommand)) {
       for (const directory of call.named) {
-        add(stage.shown.checkouts, asFolder(directory))
+        strings.addOnce(stage.shown.checkouts, asFolder(directory))
       }
       if (!leaseGate.leasesMayBind(call.workTree, acting)) {
         return
@@ -1873,7 +1842,7 @@ function layerShown(mut stage: Stage, layer: reading.Layer) uses files, shell, c
         call.fed = fedBy(stage)
       }
       for (const target of gitWorkTreeWrites(call)) {
-        add(stage.shown.written, target)
+        strings.addOnce(stage.shown.written, target)
       }
       for (const text of gitRuns(call)) {
         stage.shown.scripts.push({ text, here: call.workTree, typed: true })
@@ -1882,7 +1851,7 @@ function layerShown(mut stage: Stage, layer: reading.Layer) uses files, shell, c
     }
     if (GIT_ASKED_EXACTLY.includes(call.subcommand)) {
       for (const target of gitNamedWrites(call)) {
-        add(stage.shown.written, target)
+        strings.addOnce(stage.shown.written, target)
       }
       let named: string[] = []
       for (const text of gitTypedText(layer.argv, layer.env.concat(simple.env))) {
@@ -1913,8 +1882,8 @@ function layerShown(mut stage: Stage, layer: reading.Layer) uses files, shell, c
   if (form != null) {
     shows(stage, form.writes)
     for (const inside of form.inside) {
-      const members = binds(stage) || leaseGate.leasesMayBind(resolve(here, unquoted(inside)), acting) ? archiveMembers(tool, here) : null
-      shows(stage, members == null ? [inside] : members.map(member => paths.join("posix", slashed(inside), member)))
+      const members = binds(stage) || leaseGate.leasesMayBind(filesPath.join(here, strings.unwrapQuotes(inside)), acting) ? archiveMembers(tool, here) : null
+      shows(stage, members == null ? [inside] : members.map(member => paths.join("posix", filesPath.slashed(inside), member)))
     }
     return
   }
@@ -1930,7 +1899,7 @@ function layerShown(mut stage: Stage, layer: reading.Layer) uses files, shell, c
   if (viaShell && input != null) {
     stage.shown.scripts.push({ text: input, here, typed: true })
   } else if (ranFile != null) {
-    const text = binds(stage) ? fileText(resolve(here, ranFile)) : null
+    const text = binds(stage) ? fileText(filesPath.join(here, ranFile)) : null
     if (text != null) {
       stage.shown.scripts.push({ text, here, typed: false })
     }
@@ -1996,7 +1965,7 @@ function stageShown(mut stage: Stage) uses files, shell, clock, random, screen {
     const fed: string[] = items
     const here = stage.here
     if (regex.test(SHELLS, layer.program)) {
-      unless(stage, fed.map(item => resolve(here, item)), layer.argv, "written")
+      unless(stage, fed.map(item => filesPath.join(here, item)), layer.argv, "written")
     }
     if (token == null) {
       let filled = layer

@@ -1,5 +1,4 @@
 const WORDS_CAP = 4000
-const DECISIONS = ["build", "build-ask-first", "more-questions"]
 
 type Built = { ok: bool, answer: json.Value, words: string }
 
@@ -13,10 +12,6 @@ function fine(fields: Map<string, json.Value>): Built {
 
 function wordsIn(value: json.Value): bool {
   return value != null && value.kind == "string" && utf8.count(value.string) <= WORDS_CAP
-}
-
-function fieldsOf(value: json.Value): Map<string, json.Value> | null {
-  return value != null && value.kind == "map" ? value.map : null
 }
 
 function strangerIn(given: Map<string, json.Value>, shown: Map<string, json.Value>, taken: string[]): string | null {
@@ -41,28 +36,28 @@ function questionAnswer(shown: Map<string, json.Value>, given: Map<string, json.
     return refused(`an answer to a question carries answers, annotations and outcome, and it carries ${stranger}`)
   }
   let keys: string[] = []
-  for (const asked of wireSession.blocksOf(shown.get("questions") ?? null)) {
+  for (const asked of jsonvalue.listOf(shown.get("questions") ?? null)) {
     const id = wirecore.at(asked, "id")
     keys.push(id != null && id.kind == "string" ? id.string : wirecore.text(asked, "question"))
   }
-  const answers = given.has("answers") ? fieldsOf(given.get("answers") ?? null) : new Map()
+  const answers = given.has("answers") ? jsonvalue.fieldsOf(given.get("answers") ?? null) : new Map()
   if (answers == null) {
     return refused("the answers to a question are a map from each question to its answer")
   }
   for (const [key, value] of answers) {
-    if (!keys.includes(key)) return refused(`an answer names a question that was not asked: ${key.slice(0, 80)}`)
-    if (!wordsIn(value) || (value != null && value.kind == "string" && value.string == "")) return refused(`the answer to ${key.slice(0, 80)} is a string of 1 to ${WORDS_CAP} characters`)
+    if (!keys.includes(key)) return refused(`an answer names a question that was not asked: ${utf8.slice(key, 0, 80)}`)
+    if (!wordsIn(value) || (value != null && value.kind == "string" && value.string == "")) return refused(`the answer to ${utf8.slice(key, 0, 80)} is a string of 1 to ${WORDS_CAP} characters`)
   }
-  const annotations = given.has("annotations") ? fieldsOf(given.get("annotations") ?? null) : new Map()
+  const annotations = given.has("annotations") ? jsonvalue.fieldsOf(given.get("annotations") ?? null) : new Map()
   if (annotations == null) {
     return refused("the annotations of a question are a map from a question to its notes")
   }
   for (const [key, value] of annotations) {
-    const note = fieldsOf(value)
-    if (!keys.includes(key)) return refused(`an annotation names a question that was not asked: ${key.slice(0, 80)}`)
-    if (note == null || note.keys().some(part => (part != "notes" && part != "preview") || !wordsIn(note.get(part) ?? null))) return refused(`the annotation of ${key.slice(0, 80)} is notes and preview, each a string of at most ${WORDS_CAP} characters`)
+    const note = jsonvalue.fieldsOf(value)
+    if (!keys.includes(key)) return refused(`an annotation names a question that was not asked: ${utf8.slice(key, 0, 80)}`)
+    if (note == null || note.keys().some(part => (part != "notes" && part != "preview") || !wordsIn(note.get(part) ?? null))) return refused(`the annotation of ${utf8.slice(key, 0, 80)} is notes and preview, each a string of at most ${WORDS_CAP} characters`)
   }
-  const outcome = given.has("outcome") ? fieldsOf(given.get("outcome") ?? null) : { kind: { kind: "string", string: "answers-submitted" } }
+  const outcome = given.has("outcome") ? jsonvalue.fieldsOf(given.get("outcome") ?? null) : { kind: { kind: "string", string: "answers-submitted" } }
   let more: Map<string, json.Value> = new Map()
   more.set("answers", { kind: "map", map: answers })
   if (annotations.size > 0) more.set("annotations", { kind: "map", map: annotations })
@@ -78,7 +73,7 @@ function questionAnswer(shown: Map<string, json.Value>, given: Map<string, json.
   }
   const unanswered = keys.find(key => !answers.has(key))
   if (unanswered != null) {
-    return refused(`a question was left without an answer: ${unanswered.slice(0, 80)}`)
+    return refused(`a question was left without an answer: ${utf8.slice(unanswered, 0, 80)}`)
   }
   more.set("outcome", { kind: "map", map: { kind: { kind: "string", string: "answers-submitted" } } })
   return fine({ updatedInput: merged(shown, more) })
@@ -98,8 +93,8 @@ function answerFor(toolName: string, input: json.Value, suggestions: permissions
   if (rules.some(rule => !offered.includes(json.stringify(rule)))) {
     return refused("an answer may carry only the rules the ask itself suggested")
   }
-  const shown = fieldsOf(input) ?? new Map()
-  const given = fieldsOf(wirecore.at(answer, "input"))
+  const shown = jsonvalue.fieldsOf(input) ?? new Map()
+  const given = jsonvalue.fieldsOf(wirecore.at(answer, "input"))
   let built = refused("")
   if (toolName == namesAskUserQuestion.ASK_USER_QUESTION_TOOL_NAME) {
     built = questionAnswer(shown, given ?? new Map())
@@ -109,7 +104,7 @@ function answerFor(toolName: string, input: json.Value, suggestions: permissions
     built = refused(`an allow for ${toolName} carries no input: the tool runs with what the ask showed`)
   }
   if (built.ok && rules.length > 0) {
-    let fields = fieldsOf(built.answer) ?? new Map()
+    let fields = jsonvalue.fieldsOf(built.answer) ?? new Map()
     fields.set("permissionUpdates", { kind: "list", list: rules })
     return fine(fields)
   }

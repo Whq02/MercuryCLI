@@ -212,9 +212,12 @@ function seal(mut keys: Keys, kind: int, data: int[]): int[] | null {
   return sealBytes(keys, kind, data)
 }
 
+function sealable(keys: Keys, kind: int, size: int): bool {
+  return active(keys) && keys.seq != -1 && (keys.suite != 0x1302 || keys.seq >= 0 && keys.seq < 0x1000000) && size <= LIMIT && misfit(kind, size) < 0
+}
+
 function sealBytes(mut keys: Keys, kind: int, data: int[]): int[] | null {
-  if (!active(keys) || keys.seq == -1 || keys.suite == 0x1302 && (keys.seq < 0 || keys.seq >= 0x1000000) ||
-    data.length > LIMIT || misfit(kind, data.length) >= 0) {
+  if (!sealable(keys, kind, data.length)) {
     return null
   }
   if (legacy(keys)) {
@@ -229,6 +232,24 @@ function sealBytes(mut keys: Keys, kind: int, data: int[]): int[] | null {
   }
   keys.seq += 1
   return [...header, ...body]
+}
+
+function sealText(mut keys: Keys, kind: int, data: string): string | null {
+  if (!keys.swift || legacy(keys)) {
+    const wire = sealBytes(keys, kind, data.bytes())
+    return wire == null ? null : String.fromCharCode(...wire)
+  }
+  if (!sealable(keys, kind, data.length)) {
+    return null
+  }
+  const n = data.length + 1 + TAG
+  const header = [23, 3, 3, n >> 8, n & 255]
+  const body = aesgcm.sealedText(keys.key, nonce(keys), header, `${data}${String.fromCharCode(kind)}`)
+  if (body == null) {
+    return null
+  }
+  keys.seq += 1
+  return `${String.fromCharCode(...header)}${body}`
 }
 
 function open(mut keys: Keys, wire: int[]): Content | null {

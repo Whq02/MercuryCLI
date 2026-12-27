@@ -2,7 +2,7 @@ const SESSIONLESS_EXIT_GRACE_MS = 30000
 
 const SESSIONLESS_EXIT_BEAT_MS = 5000
 
-type SessionlessFactsV1 = { live: int, birthsInFlight: int, superseded: bool, persist: bool, foreground: bool, scheduled: bool, now: int }
+type SessionlessFactsV1 = { live: int, birthsInFlight: int, endHooks: int, superseded: bool, persist: bool, foreground: bool, scheduled: bool, now: int }
 
 type SessionlessStateV1 = { hosted: bool, emptySince: int | null }
 
@@ -13,6 +13,9 @@ function decideSessionlessExit(state: SessionlessStateV1, facts: SessionlessFact
   const held: SessionlessStateV1 = { hosted, emptySince: null }
   if (facts.live > 0 || facts.birthsInFlight > 0) {
     return { exit: false, state: held, words: facts.live > 0 ? `${facts.live} live worker(s)` : `${facts.birthsInFlight} birth(s) in flight` }
+  }
+  if (facts.endHooks > 0) {
+    return { exit: false, state: held, words: `${facts.endHooks} hook(s) of an ended chat` }
   }
   if (facts.foreground) {
     return { exit: false, state: held, words: "runs on a terminal" }

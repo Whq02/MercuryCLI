@@ -1,0 +1,23 @@
+let untold: string[] = []
+
+door function tellWhenShown(line: string) {
+  untold.push(line)
+}
+
+door function takeUntold(): string[] from chatReturns {
+  const lines = untold
+  untold = []
+  return lines
+}
+
+function tellPerson(record: string, line: string) uses files, shell, screen, clock, random {
+  transcriptsWriter.recovered(record, [{ role: "user", parts: [{ kind: "text", id: "", text: line, meta: true, virtual: true, level: "warning" }], at: clock.now() }])
+}
+
+function tellModel(told: string, news: queueRow.News, id: string = "") uses files, shell, clock, random, screen {
+  commandQueue.takes({ value: systemNotice.reminder(text.wrapInSystemReminder(told)), ride: "rides", priority: "next", id: id == "" ? null : id, hidden: true, news }, clock.now())
+}
+
+function takenBack(id: string): bool uses files, shell, clock, random, screen {
+  return commandQueue.drop([id], clock.now())
+}

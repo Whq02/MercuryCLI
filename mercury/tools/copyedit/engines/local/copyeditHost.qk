@@ -214,7 +214,7 @@ function hostStart(row: copyeditEngine.CopyeditEngineRow, stopped: () => bool): 
   }
   const cwd = filesCwd.getCwd("")
   stopOrphanedCopyeditEngines(cwd)
-  const freeBytes = availableMemory.readAvailableRamBytes()
+  const freeBytes = shell.machine().free
   if (localFitEvaluate.localStartShort(copyeditFit.copyeditStartNeed(fit.neededBytes), freeBytes)) {
     return refusedStart(`${row.label} ${copyeditFit.copyeditShortWords(fit.neededBytes, freeBytes)} \u{2014} close other apps and run Copyedit again, or use /paraphrase, which sends the text to Scribbr's site.`)
   }
@@ -234,7 +234,7 @@ function hostStart(row: copyeditEngine.CopyeditEngineRow, stopped: () => bool): 
   const spec: serviceContracts.ServiceSpec = {
     name: `${SERVICE_PREFIX}${processState.getSessionId().slice(0, 8).toLowerCase()}`,
     command: shell.program(),
-    args: [copyeditKeeper.KEEPER_MARK, `${shell.self()}`, command ?? "", "-m", file, "-c", `${copyeditFit.COPYEDIT_WINDOW}`, "-np", "1", ...offloadArgs, "--cache-ram", `${fit.promptCacheMib}`, "--host", "127.0.0.1", "--port", `${port}`],
+    args: [copyeditKeeper.KEEPER_MARK, `${shell.self()}`, command, "-m", file, "-c", `${copyeditFit.COPYEDIT_WINDOW}`, "-np", "1", ...offloadArgs, "--cache-ram", `${fit.promptCacheMib}`, "--host", "127.0.0.1", "--port", `${port}`],
     cwd,
     lifecycle: "session",
     readiness: [{ kind: "tcp", port: port ?? 0 }],
@@ -244,7 +244,7 @@ function hostStart(row: copyeditEngine.CopyeditEngineRow, stopped: () => bool): 
   if (serviceManager.readRecord(spec.cwd, spec.name) != null) {
     serviceManager.stopService(spec.cwd, spec.name)
   }
-  const started = serviceManager.startService(spec, processState.getSessionId(), null)
+  const started = serviceManager.startService(spec, processState.getSessionId(), null, commandRoad.own([spec.command, ...spec.args]))
   const record = started.record
   if (started.error != "" || record == null) {
     return refusedStart(`llama-server did not start (${regex.replace(TRAILING, started.error, "")}): run Copyedit again.`)
@@ -271,7 +271,7 @@ function hostStart(row: copyeditEngine.CopyeditEngineRow, stopped: () => bool): 
     const log = record.logFile
     hostStop()
     const needs = row.needsBuild
-    const found = gone && needs != null ? buildOf(command ?? "") : null
+    const found = gone && needs != null ? buildOf(command) : null
     if (found != null && needs != null && found.build >= UPSTREAM_BUILD_FLOOR && found.build < (needs ?? 0)) {
       return refusedStart(`This llama.cpp is ${found.version} (build ${found.build}) and ${row.label} needs build ${needs ?? 0} or newer: update this llama.cpp, or type /model and press Enter on the row install llama.cpp, then run Copyedit again.`)
     }

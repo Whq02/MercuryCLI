@@ -430,6 +430,13 @@ function lets(t: schema.Tree, s: Shape, id: int): bool {
   return opens(t, id)
 }
 
+function charted(t: schema.Tree, waits: Map<int, int>, body: int): Body {
+  const s: Shape = { heads: new Map(), tails: new Map(), calls: [], waits: waits, store: new Map(), hands: new Map(), late: new Map(), puts: new Map(), behind: new Map(), found: [] }
+  let within: Body = { parent: new Map(), sites: [], sets: new Map(), gives: [], hands: [] }
+  chart(t, s, body, -1, within)
+  return within
+}
+
 function chart(t: schema.Tree, s: Shape, id: int, up: int, mut within: Body) {
   if (id < 0) {
     return

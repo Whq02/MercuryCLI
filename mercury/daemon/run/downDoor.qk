@@ -1,0 +1,85 @@
+const FLAG = "--mercury-phone-door-while-down"
+const BESIDE_FILE = "while-down.json"
+const STANDS_IN_AFTER_MS = 3000
+const LEAVES_WITHIN_MS = 3000
+
+function stands(pid: int): bool uses shell {
+  return pid > 0 && (shell.arguments(pid) ?? []).includes(FLAG)
+}
+
+function leaves(folder: string) uses files, shell, clock {
+  const pid = wirecore.number(phoneState.readAway(folder, BESIDE_FILE), "pid") catch (e: phoneState.Unreadable) {
+    return
+  }
+  if (!stands(pid)) {
+    return
+  }
+  shell.signal(pid, "TERM")
+  const until = clock.awake() + LEAVES_WITHIN_MS
+  while (shell.alive(pid) && clock.awake() < until) {
+    clock.sleep(20)
+  }
+}
+
+function standsBeside(folder: string) uses files, shell, screen, clock, secrets {
+  const home = daemonHome.daemonDir()
+  let pid = 0
+  try {
+    pid = shell.detach(headlessRun.selfStart().concat([FLAG, `${shell.self()}`]), { cwd: home, append: `${home}/daemon.log`, env: hostEnv.hostEnv("own"), secrets: true })
+    phoneState.writeAway(folder, BESIDE_FILE, { kind: "map", map: { pid: { kind: "int", int: pid } } })
+  } catch (e: shell.NotStarted) {
+    daemonLogStamp.say("[daemon] the process that answers the phone when this daemon is gone did not start")
+  } catch (e: phoneState.Unwritten) {
+    shell.signal(pid, "TERM")
+    daemonLogStamp.say("[daemon] the process that answers the phone when this daemon is gone could not be written down, so it does not stay")
+  }
+}
+
+function standsInFor(daemon: int): record.DoorRecord | null uses files, shell {
+  const at = record.familyDoorFolder()
+  const rec = record.readDoorRecord(at) catch {
+    return null
+  }
+  if (rec == null || !rec.on || rec.agreedAt == null || pairing.pairedPhonesIn(at).length == 0) {
+    return null
+  }
+  const host = rec.host
+  const now = daemonHome.readDaemonState()
+  if ((host != null && host.pid != daemon && shell.alive(host.pid)) || (now != null && now.pid != daemon && shell.alive(now.pid))) {
+    return null
+  }
+  return rec
+}
+
+function run(args: string[]): int uses files, shell, network, clock, random, secrets, screen {
+  const daemon = int(args.at(0) ?? "") ?? 0
+  if (daemon <= 0) {
+    return 2
+  }
+  daemonLogStamp.installStampedDaemonLog()
+  ownerWatch.awaitEnd(daemon)
+  const last = daemonHome.readDaemonState()
+  const died = last != null && last.pid == daemon && last.state != "stopping" ? last : null
+  clock.sleep(STANDS_IN_AFTER_MS)
+  while (true) {
+    const rec = standsInFor(daemon)
+    if (rec == null) {
+      return 0
+    }
+    const at = record.familyDoorFolder()
+    const opened = door.openedDown(at, rec.id, doorPlace.doorPortOf(rec), rec.app != null || rec.appTakenAt != null ? record.servedAppIn(at) : null)
+    if (opened.kind != "opened") {
+      return 0
+    }
+    daemonLogStamp.say(`[daemon] pid ${daemon} is gone and the phone\u{2019}s door is on \u{2014} a paired phone hears that Mercury is not running here, and nothing starts until it asks`)
+    if (!door.downUntilRoused(() => standsInFor(daemon) != null)) {
+      return 0
+    }
+    daemonLogStamp.say("[daemon] a paired phone asked to start Mercury")
+    const outcome = ensureDaemon.ensureOwnedDaemonInner(died == null ? bringChats.birthIn(daemonHome.daemonDir()) : bringChats.birthAfter(died), ensureDaemon.DAEMON_START_LIMIT_MS)
+    if (outcome.ok) {
+      return 0
+    }
+    daemonLogStamp.say(`[daemon] ${outcome.reason}`)
+  }
+}

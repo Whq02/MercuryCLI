@@ -1,13 +1,15 @@
-const DESCRIPTION = { today: "Moves a declaration with its uses: TS/JS, Python (Rope), Rust to an existing or new child module in its crate, Go to another file in the package, or across packages with gopls v0.25+, C++ bodies between source and header. Preview returns edits and a plan. apply: true with the plan or current read coverage writes atomically and reports diagnostics.", text: "Move a declaration and its uses in TS/JS or Python (Rope). Rust: new or current child module in the crate. Go: another package file or across packages with gopls v0.25+. \n\nC++: bodies between source and header. \n\nPreview gives edits and a plan. `apply:true` with the plan or current read coverage writes atomically and reports diagnostics." }
+const DESCRIPTION = { today: "Moves a declaration with its uses: TS/JS, Python (Rope), Rust to an existing or new child module in its crate, Go to another file in the package, or across packages with gopls v0.25+, C++ bodies between source and header. apply: true writes all files atomically and reports diagnostics; without it the call returns a preview and a plan.", text: "Move a declaration and its uses in TS/JS or Python (Rope). Rust: new or current child module in the crate. Go: another package file or across packages with gopls v0.25+. \n\nC++: bodies between source and header. \n\n`apply:true` writes all files atomically and reports diagnostics. Without it, you get a preview and a plan." }
 
-const FIELD_FILE_PATH = { today: "Absolute source file path", text: "Absolute source file path." }
+const FIELD_FILE_PATH = "Source file path. Not necessary with symbol."
 
-const FIELD_LINE = { today: "1-based declaration line", text: "Declaration line from 1." }
+const FIELD_LINE = "Declaration line from 1."
 
-const FIELD_CHARACTER = { today: "1-based declaration character", text: "Declaration character from 1." }
+const FIELD_CHARACTER = "Declaration character from 1. Not necessary with symbol."
 
-const FIELD_TARGET_PATH = { today: "Destination file (created or appended)", text: "Destination file to create or append to." }
+const FIELD_TARGET_PATH = "Destination file to create or append to."
 
-const FIELD_APPLY = { today: "Write edits (default false previews)", text: "Write edits. Default false: preview." }
+const FIELD_APPLY = "Write edits. Default false: preview."
 
-const FIELD_PLAN = { today: "Preview token (lsp-…); refuses if touched files changed. Omitted, apply requires current read coverage of touched lines", text: "Preview token (`lsp-…`). Changes to affected files invalidate it. Without it, apply requires current read coverage of affected lines." }
+const FIELD_PLAN = "Preview token (`lsp-…`) to write that exact preview. A change to an affected file invalidates it."
+
+const FIELD_SYMBOL = "Name of the symbol, for example `Cart.total`. Without filePath, the tool finds its declaration in the project. With filePath and line, it is the name on that line."

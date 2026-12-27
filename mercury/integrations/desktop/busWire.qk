@@ -1,0 +1,422 @@
+type Datum = { int: int, real: float, text: string, items: Datum[] }
+
+type Arg =
+  | { kind: "text", text: string }
+  | { kind: "path", text: string }
+  | { kind: "uint", int: int }
+  | { kind: "int", int: int }
+  | { kind: "bool", bool: bool }
+  | { kind: "real", real: float }
+  | { kind: "options", options: Option[] }
+  | { kind: "variant", held: Arg }
+
+type Option = { name: string, value: Arg }
+
+type Ask = { place: string, path: string, face: string, member: string, args: Arg[] }
+
+type Message = { kind: int, serial: int, from: string, reply: int, path: string, member: string, error: string, body: Datum[] }
+
+type Bus = { fd: int, serial: int, pending: int[], heard: Message[], late: string[] }
+
+type Cursor = { at: int }
+
+failure BusFault { note: string, name: string }
+
+const CALL = 1
+const RETURN = 2
+const ERROR = 3
+const SIGNAL = 4
+const PATH = 1
+const FACE = 2
+const MEMBER = 3
+const ERROR_NAME = 4
+const REPLY = 5
+const PLACE = 6
+const FROM = 7
+const SIGNATURE = 8
+const DAEMON = "org.freedesktop.DBus"
+const DAEMON_PATH = "/org/freedesktop/DBus"
+const PROPERTIES = "org.freedesktop.DBus.Properties"
+const CONNECT_MS = 3000
+const ANSWER_MS = 8000
+const PACKET = 65536
+const HEARD = 64
+
+function refused(note: string): BusFault {
+  return BusFault { note, name: "" }
+}
+
+function pathOf(address: string): string | null {
+  const path = address.split(";").map(one => one.startsWith("unix:") ? one.slice(5).split(",").find(pair => pair.startsWith("path=")) ?? "" : "").find(each => each != "")
+  return path?.slice(5) ?? null
+}
+
+function connect(): Bus uses shell, network fails BusFault {
+  return dial(pathOf(shell.env("DBUS_SESSION_BUS_ADDRESS") ?? "") ?? `${shell.env("XDG_RUNTIME_DIR") ?? ""}/bus`)
+}
+
+function dial(path: string): Bus uses shell, network fails BusFault {
+  const fd = network.connect(path, CONNECT_MS) catch {
+    fail refused(`no session bus answers at ${path}`)
+  }
+  let bus: Bus = { fd, serial: 0, pending: [], heard: [], late: [] }
+  try {
+    greeted(bus)
+  } catch (e: BusFault) {
+    network.close(fd)
+    fail e
+  }
+  return bus
+}
+
+function greeted(mut bus: Bus) uses shell, network fails BusFault {
+  const user = `${shell.process(shell.self())?.user ?? 0}`
+  const hex = user.bytes().map(byte => byte.toString(16)).join("")
+  sent(bus, [0, ..."AUTH EXTERNAL ".bytes(), ...hex.bytes(), 13, 10])
+  while (!bus.pending.includes(10)) {
+    more(bus, CONNECT_MS)
+  }
+  if (!String.fromCharCode(...bus.pending).startsWith("OK ")) {
+    fail refused("the session bus did not accept this user")
+  }
+  bus.pending = []
+  sent(bus, "BEGIN\r\n".bytes())
+  call(bus, DAEMON, DAEMON_PATH, DAEMON, "Hello", [])
+}
+
+function sent(bus: Bus, bytes: int[]) uses network fails BusFault {
+  network.send(bus.fd, bytes, ANSWER_MS) catch {
+    fail refused("the session bus closed the connection")
+  }
+}
+
+function more(mut bus: Bus, limitMs: int): bool uses network fails BusFault {
+  try {
+    const chunk = network.receive(bus.fd, PACKET, limitMs)
+    if (chunk.length == 0) {
+      fail refused("the session bus closed the connection")
+    }
+    bus.pending.push(...chunk)
+    return true
+  } catch (e: network.TimedOut) {
+    return false
+  } catch (e: network.Closed) {
+    fail refused("the session bus closed the connection")
+  }
+}
+
+function aligned(mut out: int[], size: int) {
+  while (out.length % size != 0) {
+    out.push(0)
+  }
+}
+
+function signatureOf(arg: Arg): string {
+  switch (arg.kind) {
+    case "text": return "s"
+    case "path": return "o"
+    case "uint": return "u"
+    case "int": return "i"
+    case "bool": return "b"
+    case "real": return "d"
+    case "options": return "a{sv}"
+    case "variant": return "v"
+  }
+}
+
+function putText(mut out: int[], value: string) {
+  aligned(out, 4)
+  x11Desktop.put32(out, value.length)
+  out.push(...value.bytes(), 0)
+}
+
+function putSignature(mut out: int[], value: string) {
+  out.push(value.length, ...value.bytes(), 0)
+}
+
+function put(mut out: int[], arg: Arg) uses shell {
+  switch (arg.kind) {
+    case "text", "path":
+      putText(out, arg.text)
+    case "uint", "int":
+      aligned(out, 4)
+      x11Desktop.put32(out, arg.int)
+    case "bool":
+      aligned(out, 4)
+      x11Desktop.put32(out, arg.bool ? 1 : 0)
+    case "real":
+      aligned(out, 8)
+      out.push(...realBytes(arg.real))
+    case "variant":
+      putSignature(out, signatureOf(arg.held))
+      put(out, arg.held)
+    case "options":
+      aligned(out, 4)
+      const place = out.length
+      x11Desktop.put32(out, 0)
+      aligned(out, 8)
+      const start = out.length
+      for (const option of arg.options) {
+        aligned(out, 8)
+        putText(out, option.name)
+        put(out, { kind: "variant", held: option.value })
+      }
+      const size = x11Desktop.words([out.length - start])
+      for (let i = 0; i < 4; i += 1) {
+        out[place + i] = size[i]
+      }
+  }
+}
+
+door function realBytes(value: float): int[] uses shell {
+  const block = system.memory(8)
+  system.setReal(block, 8, value)
+  const bytes = system.read(block, 8).bytes()
+  system.release(block)
+  return bytes
+}
+
+door function realAt(bytes: int[], at: int): float uses shell {
+  const block = system.memory(8)
+  for (let i = 0; i < 8; i += 1) {
+    system.setWord(block + i, 1, bytes[at + i])
+  }
+  const value = system.real(block, 8)
+  system.release(block)
+  return value
+}
+
+function field(mut out: int[], code: int, signature: string, value: string) {
+  aligned(out, 8)
+  out.push(code)
+  putSignature(out, signature)
+  if (signature == "g") {
+    putSignature(out, value)
+  } else {
+    putText(out, value)
+  }
+}
+
+function posted(mut bus: Bus, place: string, path: string, face: string, member: string, args: Arg[]): int uses shell, network fails BusFault {
+  let body: int[] = []
+  for (const arg of args) {
+    put(body, arg)
+  }
+  bus.serial += 1
+  let fields: int[] = []
+  field(fields, PATH, "o", path)
+  field(fields, FACE, "s", face)
+  field(fields, MEMBER, "s", member)
+  field(fields, PLACE, "s", place)
+  if (args.length > 0) {
+    field(fields, SIGNATURE, "g", args.map(signatureOf).join(""))
+  }
+  let out = [0x6c, CALL, 0, 1, ...x11Desktop.words([body.length, bus.serial, fields.length]), ...fields]
+  aligned(out, 8)
+  sent(bus, out.concat(body))
+  return bus.serial
+}
+
+function call(mut bus: Bus, place: string, path: string, face: string, member: string, args: Arg[], limitMs: int = 8000): Datum[] uses shell, network fails BusFault {
+  const serial = posted(bus, place, path, face, member, args)
+  while (true) {
+    const got = next(bus, limitMs) ?? fail refused(`${place} did not answer ${member}`)
+    if (got.reply == serial && got.kind == ERROR) {
+      fail BusFault { note: got.body.length == 0 || got.body[0].text == "" ? got.error : got.body[0].text, name: got.error }
+    }
+    if (got.reply == serial && got.kind == RETURN) {
+      return got.body
+    }
+    if (got.kind == SIGNAL) {
+      bus.heard = [...bus.heard.slice(max(0, bus.heard.length + 1 - HEARD)), got]
+    }
+  }
+  return []
+}
+
+function gathered(mut bus: Bus, asks: Ask[], limitMs: int): Datum[][] uses shell, network, clock fails BusFault {
+  let answers: Datum[][] = asks.map(_ => [])
+  let places: Map<int, int> = new Map()
+  for (let i = 0; i < asks.length; i += 1) {
+    const ask = asks[i]
+    if (bus.late.includes(ask.place)) {
+      continue
+    }
+    places.set(posted(bus, ask.place, ask.path, ask.face, ask.member, ask.args), i)
+  }
+  const end = clock.awake() + limitMs
+  while (places.size > 0) {
+    const got = next(bus, max(0, end - clock.awake()))
+    if (got == null) {
+      for (const at of places.values()) {
+        if (!bus.late.includes(asks[at].place)) {
+          bus.late.push(asks[at].place)
+        }
+      }
+      return answers
+    }
+    const at = places.get(got.reply)
+    if (at == null) {
+      continue
+    }
+    places.delete(got.reply)
+    answers[at] = got.kind == RETURN ? got.body : []
+  }
+  return answers
+}
+
+function reading(place: string, path: string, face: string, name: string): Ask {
+  return { place, path, face: PROPERTIES, member: "Get", args: [{ kind: "text", text: face }, { kind: "text", text: name }] }
+}
+
+function answered(mut bus: Bus, to: Message) uses shell, network fails BusFault {
+  bus.serial += 1
+  let fields: int[] = [REPLY]
+  putSignature(fields, "u")
+  x11Desktop.put32(fields, to.serial)
+  field(fields, PLACE, "s", to.from)
+  let out = [0x6c, RETURN, 1, 1, ...x11Desktop.words([0, bus.serial, fields.length]), ...fields]
+  aligned(out, 8)
+  sent(bus, out)
+}
+
+function property(mut bus: Bus, place: string, path: string, face: string, name: string): Datum uses shell, network fails BusFault {
+  return call(bus, place, path, PROPERTIES, "Get", [{ kind: "text", text: face }, { kind: "text", text: name }])[0]
+}
+
+function listen(mut bus: Bus, rule: string) uses shell, network fails BusFault {
+  call(bus, DAEMON, DAEMON_PATH, DAEMON, "AddMatch", [{ kind: "text", text: `type='signal',${rule}` }])
+}
+
+function heard(mut bus: Bus, member: string, path: string, limitMs: int): Message | null uses network, shell fails BusFault {
+  const at = bus.heard.findIndex(each => each.member == member && each.path == path)
+  if (at >= 0) {
+    const found = bus.heard[at]
+    bus.heard = bus.heard.filter((_, i) => i != at)
+    return found
+  }
+  while (true) {
+    const got = next(bus, limitMs)
+    if (got == null || (got.kind == SIGNAL && got.member == member && got.path == path)) {
+      return got
+    }
+    if (got.kind == SIGNAL) {
+      bus.heard.push(got)
+    }
+  }
+  return null
+}
+
+function next(mut bus: Bus, limitMs: int): Message | null uses shell, network fails BusFault {
+  while (bus.pending.length < 16 || bus.pending.length < sizeOf(bus.pending)) {
+    if (!more(bus, limitMs)) {
+      return null
+    }
+  }
+  const size = sizeOf(bus.pending)
+  const bytes = bus.pending.slice(0, size)
+  bus.pending = bus.pending.slice(size)
+  let out: Message = { kind: bytes[1], serial: x11Desktop.u32(bytes, 8), from: "", reply: 0, path: "", member: "", error: "", body: [] }
+  let signature = ""
+  let cursor: Cursor = { at: 16 }
+  const end = 16 + x11Desktop.u32(bytes, 12)
+  while (cursor.at < end) {
+    const row = alone(bytes, cursor, "(yv)")
+    const held = row.items[1]
+    switch (row.items[0].int) {
+      case PATH: out.path = held.text
+      case FACE:
+      case MEMBER: out.member = held.text
+      case ERROR_NAME: out.error = held.text
+      case REPLY: out.reply = held.int
+      case FROM: out.from = held.text
+      case SIGNATURE: signature = held.text
+    }
+  }
+  cursor.at = (end + 7) / 8 * 8
+  let spot: Cursor = { at: 0 }
+  while (spot.at < signature.length) {
+    out.body.push(value(bytes, cursor, signature, spot))
+  }
+  return out
+}
+
+function sizeOf(bytes: int[]): int {
+  return (16 + x11Desktop.u32(bytes, 12) + 7) / 8 * 8 + x11Desktop.u32(bytes, 4)
+}
+
+function whole(int: int): Datum {
+  return { int, real: 0.0, text: "", items: [] }
+}
+
+function alone(bytes: int[], mut cursor: Cursor, signature: string): Datum uses shell {
+  let spot: Cursor = { at: 0 }
+  return value(bytes, cursor, signature, spot)
+}
+
+function value(bytes: int[], mut cursor: Cursor, signature: string, mut spot: Cursor): Datum uses shell {
+  const kind = signature[spot.at]
+  spot.at += 1
+  const size = kind == "y" || kind == "g" || kind == "v" ? 1 : kind == "n" || kind == "q" ? 2 : kind == "x" || kind == "t" || kind == "d" || kind == "(" || kind == "{" ? 8 : 4
+  cursor.at = (cursor.at + size - 1) / size * size
+  const at = cursor.at
+  switch (kind) {
+    case "s", "o":
+      const long = x11Desktop.u32(bytes, at)
+      cursor.at = at + 5 + long
+      return { ...whole(0), text: String.fromCharCode(...bytes.slice(at + 4, at + 4 + long)) }
+    case "g":
+      cursor.at = at + 2 + bytes[at]
+      return { ...whole(0), text: String.fromCharCode(...bytes.slice(at + 1, at + 1 + bytes[at])) }
+    case "v":
+      const inner = String.fromCharCode(...bytes.slice(at + 1, at + 1 + bytes[at]))
+      cursor.at = at + 2 + bytes[at]
+      return alone(bytes, cursor, inner)
+    case "d":
+      cursor.at = at + 8
+      return { ...whole(0), real: realAt(bytes, at) }
+    case "(", "{":
+      let parts: Datum[] = []
+      while (signature[spot.at] != ")" && signature[spot.at] != "}") {
+        parts.push(value(bytes, cursor, signature, spot))
+      }
+      spot.at += 1
+      return { ...whole(0), items: parts }
+    case "a":
+      const start = spot.at
+      const wide = "xtd({".includes(signature[start]) ? 8 : 4
+      const from = (at + 4 + wide - 1) / wide * wide
+      const end = from + x11Desktop.u32(bytes, at)
+      let items: Datum[] = []
+      cursor.at = from
+      while (cursor.at < end) {
+        spot.at = start
+        items.push(value(bytes, cursor, signature, spot))
+      }
+      spot.at = after(signature, start)
+      return { ...whole(0), items }
+  }
+  cursor.at = at + size
+  let number = 0
+  for (let i = size - 1; i >= 0; i -= 1) {
+    number = (number << 8) | bytes[at + i]
+  }
+  return whole(kind == "i" && number >= 0x80000000 ? number - 0x100000000 : number)
+}
+
+function after(signature: string, at: int): int {
+  if (signature[at] == "a") {
+    return after(signature, at + 1)
+  }
+  if (signature[at] != "(" && signature[at] != "{") {
+    return at + 1
+  }
+  let depth = 0
+  for (let i = at; i < signature.length; i += 1) {
+    depth += "({".includes(signature[i]) ? 1 : ")}".includes(signature[i]) ? -1 : 0
+    if (depth == 0) {
+      return i + 1
+    }
+  }
+  return signature.length
+}

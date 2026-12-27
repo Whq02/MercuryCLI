@@ -15,25 +15,23 @@ function buildMistralExtras(args: compatWire.LaneExtrasArgs): Map<string, json.V
   return extras
 }
 
-function mistralToolRefusal(model: string): string {
-  return mistralCatalogue.mistralModelFacts(model).tools == false ? `Mistral model '${model}' does not support tool calls.` : ""
-}
-
 function mistralAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
-  const model = asked.trim().toLowerCase() == "mistral" ? compatRoadCatalogue.newest("mistral") : compatRoadCatalogue.listedModel("mistral", snapshot, asked)?.id ?? asked
+  const selected = asked.trim().toLowerCase() == "mistral" ? compatRoadCatalogue.newest("mistral") : asked
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
   const kind = refused ? "auth" : "bad_request"
   if (refused) {
     return { refusal: `${lastError} \u{2014} /logins mistral replaces the key.`, kind, model: asked }
   }
-  if (model == null) {
+  if (selected == null) {
     return { refusal: "Mistral cannot resolve 'mistral' until the account's live list serves a chat model; /model refreshes the list.", kind, model: asked }
   }
-  if (!mistralPins.isMistralChatModelId(model)) {
+  const listed = compatRoadCatalogue.listedModel("mistral", snapshot, selected)
+  const model = listed?.id ?? mistralCatalogue.mistralWireId(selected)
+  if (listed == null && !mistralPins.isMistralChatModelId(model)) {
     return { refusal: `Mistral model '${model}' is not on the chat-completions road; embedding, OCR, moderation and audio endpoints are not supported here.`, kind, model }
   }
-  if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("mistral", snapshot, model) == null) {
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && listed == null) {
     return compatChatCallModel.unlisted(model)
   }
   let notes = compatChatCallModel.namedNote("Mistral", model, snapshot, true, "provider") ?? []

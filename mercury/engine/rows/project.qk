@@ -4,7 +4,7 @@ type ToolUpdateFacts = { callId: string, tick: int, source: "shell" | "powershel
 
 type SessionFacts = { version: string, build: string, resumeOf: string, cwd: string, model: string, mode: string, tools: string[], mcpServers: json.Value[], commands: string[], skills: string[], extensions: json.Value[], toolsWithheld?: json.Value[] }
 
-type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, structured?: json.Value, error: json.Value, steps: int, wallMs: int, apiMs: int, costUsd: float | null, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[], recoveries?: json.Value[] }
+type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, structured?: json.Value, error: json.Value, steps: int, wallMs: int, apiMs: int, costUsd: float | null, usage: dialog.Usage, models: json.Value, denials: json.Value[], wards?: json.Value[], notices: json.Value[], recoveries?: json.Value[] }
 
 let seq = 0
 
@@ -20,14 +20,6 @@ door function stamp(draft: json.Value, now: int): json.Value {
   out.set("seq", jsonvalue.number(seq))
   out.set("timestamp", jsonvalue.text(dates.format(now) ?? ""))
   return { kind: "map", map: out }
-}
-
-door function stamped(): int {
-  return seq
-}
-
-function texts(items: string[]): json.Value {
-  return { kind: "list", list: items.map(item => jsonvalue.text(item)) }
 }
 
 function scoped(scope: RowScope, fields: Map<string, json.Value>): json.Value {
@@ -59,21 +51,21 @@ function sessionRow(scope: RowScope, facts: SessionFacts): json.Value {
   fields.set("cwd", jsonvalue.text(facts.cwd))
   fields.set("model", jsonvalue.text(facts.model))
   fields.set("mode", jsonvalue.text(facts.mode))
-  fields.set("tools", texts(facts.tools))
+  fields.set("tools", jsonvalue.texts(facts.tools))
   const withheld = facts.toolsWithheld
   if (withheld != null && withheld.length > 0) {
     fields.set("tools_withheld", { kind: "list", list: withheld })
   }
   fields.set("mcp_servers", { kind: "list", list: facts.mcpServers })
-  fields.set("commands", texts(facts.commands))
-  fields.set("agents", texts([crewmate.MERCURY_CREW_AGENT_TYPE]))
-  fields.set("skills", texts(facts.skills))
+  fields.set("commands", jsonvalue.texts(facts.commands))
+  fields.set("agents", jsonvalue.texts([crewmate.MERCURY_CREW_AGENT_TYPE]))
+  fields.set("skills", jsonvalue.texts(facts.skills))
   fields.set("extensions", { kind: "list", list: facts.extensions })
   return scoped({ session_id: scope.session_id, turn: 0, parent_call_id: "" }, fields)
 }
 
 function turnStartedRow(scope: RowScope, turnId: string, messageIds: string[], model: string): json.Value {
-  return scoped(scope, { type: jsonvalue.text("turn"), state: jsonvalue.text("started"), turn_id: jsonvalue.text(turnId), message_ids: texts(messageIds), model: jsonvalue.text(model) })
+  return scoped(scope, { type: jsonvalue.text("turn"), state: jsonvalue.text("started"), turn_id: jsonvalue.text(turnId), message_ids: jsonvalue.texts(messageIds), model: jsonvalue.text(model) })
 }
 
 function turnWaitingRow(scope: RowScope, turnId: string, agents: int): json.Value {
@@ -121,7 +113,7 @@ function toolUpdateRow(scope: RowScope, facts: ToolUpdateFacts): json.Value {
   fields.set("source", jsonvalue.text(facts.source))
   const hook = facts.hook
   if (hook != null) {
-    fields.set("hook_wait", { kind: "map", map: { event: jsonvalue.text(hook.event), names: texts(hook.names), sinceMs: jsonvalue.number(hook.sinceMs), timeoutS: jsonvalue.number(hook.timeoutS) } })
+    fields.set("hook_wait", { kind: "map", map: { event: jsonvalue.text(hook.event), names: jsonvalue.texts(hook.names), sinceMs: jsonvalue.number(hook.sinceMs), timeoutS: jsonvalue.number(hook.timeoutS) } })
   }
   const line = facts.line
   if (line != null) {
@@ -187,15 +179,16 @@ function modelUsageRows(start: ledgerMark.LedgerMark, reasoning: int): TurnUsage
     fields.set("cache_write_input_tokens", jsonvalue.number(written))
     fields.set("output_tokens", jsonvalue.number(row.outputTokens))
     const signed = current.signIn.get(name)
-    const subscriber = signed != null && routeLaw.declaredRouteOf(name) == "anthropic" && ledgerMark.usageSince(signed, start.signIn.get(name)) != null
-    if ((current.unpriced.get(name) ?? 0) > (start.unpriced.get(name) ?? 0) || subscriber) {
+    const covered = signed == null || routeLaw.declaredRouteOf(name) != "anthropic" ? null : ledgerMark.usageSince(signed, start.signIn.get(name))
+    const paid = Math.max(0.0, row.costUSD - (covered?.costUSD ?? 0.0))
+    if ((current.unpriced.get(name) ?? 0) > (start.unpriced.get(name) ?? 0) || (covered != null && paid == 0.0)) {
       unknown = true
     } else {
       priced = true
-      fields.set("cost_usd", sessionCost.amount(row.costUSD))
+      fields.set("cost_usd", sessionCost.amount(paid))
     }
     fields.set("web_searches", jsonvalue.number(row.webSearchRequests))
-    if (!subscriber) cost += row.costUSD
+    cost += paid
     models.set(name, { kind: "map", map: fields })
   }
   return { models: { kind: "map", map: models }, usage, costUsd: !unknown || priced || cost > 0.0 ? cost : null }
@@ -233,6 +226,10 @@ function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
   fields.set("usage", vocabulary.usageOf(facts.usage))
   fields.set("models", facts.models)
   fields.set("denials", { kind: "list", list: facts.denials })
+  const wards = facts.wards ?? []
+  if (wards.length > 0) {
+    fields.set("wards", { kind: "list", list: wards })
+  }
   if (facts.notices.length > 0) {
     fields.set("notices", { kind: "list", list: facts.notices })
   }
@@ -247,12 +244,15 @@ function contextOverflow(detail: string): json.Value {
   return outcomeError(overflowRecovery.FAILED_TO_FIT, "context_overflow", [detail])
 }
 
-function outcomeError(message: string, errorClass: vocabulary.ErrorClass, detail: string[] = []): json.Value {
+function outcomeError(message: string, errorClass: vocabulary.ErrorClass, detail: string[] = [], resetsAt: int | null = null): json.Value {
   let fields: Map<string, json.Value> = { message: jsonvalue.text(message), class: jsonvalue.text(errorClass) }
-  if (detail.length > 0) {
-    fields.set("detail", entryCodec.list(detail.map(line => jsonvalue.text(line))))
+  if (resetsAt != null) {
+    fields.set("resets_at", jsonvalue.number(resetsAt))
   }
-  return entryCodec.value(fields)
+  if (detail.length > 0) {
+    fields.set("detail", jsonvalue.list(detail.map(line => jsonvalue.text(line))))
+  }
+  return jsonvalue.map(fields)
 }
 
 function waitDoneRow(scope: RowScope): json.Value {
@@ -277,7 +277,7 @@ function compactionRow(scope: RowScope, fold: foldStatus.FoldStatus): json.Value
   fields.set("type", jsonvalue.text("compaction"))
   fields.set("state", jsonvalue.text(fold.exit != null ? "ended" : fold.stage == null ? "started" : "progress"))
   fields.set("trigger", jsonvalue.text(fold.trigger))
-  fields.set("stages", texts(fold.stages))
+  fields.set("stages", jsonvalue.texts(fold.stages))
   const stage = fold.stage
   fields.set("stage", stage == null ? null : jsonvalue.text(stage))
   const fill = fold.fill

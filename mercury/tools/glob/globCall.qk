@@ -5,7 +5,7 @@ const MAGIC = regex.compile("[*?[\\]{}\\\\]", "")
 type Split = { within: string, remainder: string }
 
 function splitRemotePrefix(pattern: string): Split uses files {
-  const parts = globPattern.normalizeGlobPattern(pattern).split("/")
+  const parts = filesPath.posixSeparators(pattern).split("/")
   let count = 0
   while (count < parts.length - 1) {
     const part = parts[count]
@@ -21,7 +21,7 @@ function output(start: int, filenames: string[], found: globSearch.Globbed): jso
   let out: Map<string, json.Value> = new Map()
   out.set("durationMs", clock.now() - start)
   out.set("numFiles", filenames.length)
-  out.set("filenames", entryCodec.list(filenames.map(name => { const v: json.Value = name; return v })))
+  out.set("filenames", jsonvalue.list(filenames.map(name => { const v: json.Value = name; return v })))
   out.set("truncated", found.truncated)
   if (found.ignored > 0) {
     out.set("ignored", found.ignored)
@@ -33,9 +33,25 @@ function output(start: int, filenames: string[], found: globSearch.Globbed): jso
 }
 
 function content(filenames: string[], found: globSearch.Globbed, model?: bool): string {
-  let text = filenames.length == 0 ? grepResultWords.NO_FILES_FOUND.today : filenames.join("\n") + (found.truncated ? `\n${resultText.select(globResultWords.GLOB_TRUNCATED, model)}` : "")
+  let text = filenames.length == 0 ? grepResultWords.NO_FILES_FOUND.today : (model == true ? pathList.grouped(filenames) : filenames.join("\n")) + (found.truncated ? `\n${resultText.select(globResultWords.GLOB_TRUNCATED, model)}` : "")
   if (found.ignored > 0) {
     text += `\n${searchResultText.ignoredPathsLine(found.ignored, model)}`
+  }
+  if (found.links.length > 0) {
+    text += `\n${searchResultText.linksShown(found.links.map(link => searchResultText.linkTo(link.path, link.to, model)), model)}`
+  }
+  let parts: string[] = []
+  if (found.outside > 0) {
+    parts.push(searchResultText.leftLinks(found.outside, found.outsides.map(link => searchResultText.linkTo(link.path, link.to, model)), model))
+  }
+  if (found.inners.length > 0) {
+    parts.push(searchResultText.leftInner(found.inners.length, found.inners.slice(0, searchResultText.LINKS_NAMED).map(link => searchResultText.linkTo(link.path, link.to, model)), model))
+  }
+  if (found.sames.length > 0) {
+    parts.push(searchResultText.leftSame(found.sames.length, found.sames.slice(0, searchResultText.LINKS_NAMED).map(link => searchResultText.linkTo(link.path, link.to, model)), model))
+  }
+  if (parts.length > 0) {
+    text += `\n${searchResultText.notListed(parts, model)}`
   }
   if (found.incomplete != "") {
     text += `\n${searchResultText.incompleteSearch(model == true ? found.modelIncomplete ?? found.incomplete : found.incomplete, model)}`
@@ -45,7 +61,7 @@ function content(filenames: string[], found: globSearch.Globbed, model?: bool): 
 
 function answer(id: string, filenames: string[], found: globSearch.Globbed, data: json.Value): dialog.Part {
   const text = tools.cut(content(filenames, found))
-  const modelText = found.truncated || found.ignored > 0 || found.incomplete != "" ? resultText.changed(text, tools.cut(content(filenames, found, true))) : null
+  const modelText = resultText.changed(text, tools.cut(content(filenames, found, true)))
   return { kind: "result", id, text, modelText, failed: false, toolUseResult: data }
 }
 
@@ -65,11 +81,8 @@ function remoteCall(start: int, pattern: string, root: string, use: tool.Use): d
   } catch (e: bridge.RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
     fail tools.Refused { why: e.message }
   }
-  if (mirror == null) {
-    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
-  }
   try {
-    const found = globSearch.glob(mirror.deeper ? split.remainder : pattern, mirror.dir, DEFAULT_RESULT_LIMIT, 0, use.seat, mirror.rules)
+    const found = { ...globSearch.glob(mirror.deeper ? split.remainder : pattern, mirror.dir, DEFAULT_RESULT_LIMIT, 0, use.seat, mirror.rules), links: [], outside: 0, outsides: [], inners: [], sames: [] }
     const shown = bridge.mirrorRename(mirror, output(start, found.files, found))
     let filenames: string[] = []
     const listed = shown != null && shown.kind == "map" ? shown.map.get("filenames") : null
@@ -98,10 +111,22 @@ function globCall(given: json.Value, use: tool.Use): dialog.Part uses files, she
   }
   const cwd = filesCwd.getCwd(use.seat)
   const root = GlobTool.searchRootFor(input, cwd)
-  const found = globSearch.glob(input.pattern, root, DEFAULT_RESULT_LIMIT, 0, use.seat)
+  let found = globSearch.glob(input.pattern, root, DEFAULT_RESULT_LIMIT, 0, use.seat)
   let filenames: string[] = []
   for (const file of found.files) {
     filenames.push(filesPath.toRelativePath(file, cwd))
+  }
+  for (let i = 0; i < found.links.length; i += 1) {
+    found.links[i].path = filesPath.toRelativePath(found.links[i].path, cwd)
+  }
+  for (let i = 0; i < found.outsides.length; i += 1) {
+    found.outsides[i].path = filesPath.toRelativePath(found.outsides[i].path, cwd)
+  }
+  for (let i = 0; i < found.inners.length; i += 1) {
+    found.inners[i].path = filesPath.toRelativePath(found.inners[i].path, cwd)
+  }
+  for (let i = 0; i < found.sames.length; i += 1) {
+    found.sames[i].path = filesPath.toRelativePath(found.sames[i].path, cwd)
   }
   return answer(use.id, filenames, found, output(start, filenames, found))
 }

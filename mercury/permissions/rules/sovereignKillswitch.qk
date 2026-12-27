@@ -1,9 +1,5 @@
 let sovereignCheckRan = false
 
-door function resetSovereignCheck() {
-  sovereignCheckRan = false
-}
-
 door function sovereignCheckDue(): bool {
   return !sovereignCheckRan
 }

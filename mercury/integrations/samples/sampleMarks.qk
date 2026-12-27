@@ -6,20 +6,6 @@ const MAX_TEXT_CHARS = 2000
 
 const MAX_NOTE_CHARS = 4000
 
-function numberOf(v: json.Value): float | null {
-  if (v != null && v.kind == "int") {
-    return float(`${v.int}`)
-  }
-  if (v != null && v.kind == "decimal") {
-    return float(v.literal)
-  }
-  return null
-}
-
-function clamp01(n: float): float {
-  return n < 0.0 ? 0.0 : n > 1.0 ? 1.0 : n
-}
-
 function parseMarksBody(raw: json.Value, latestVersion: int): sampleContracts.SampleMarksV1 | null {
   if (raw == null || raw.kind != "map") {
     return null
@@ -37,20 +23,20 @@ function parseMarksBody(raw: json.Value, latestVersion: int): sampleContracts.Sa
     if (entry == null || entry.kind != "map") {
       return null
     }
-    const x = numberOf(wirecore.at(entry, "x"))
-    const y = numberOf(wirecore.at(entry, "y"))
+    const x = jsonvalue.floatOf(wirecore.at(entry, "x"))
+    const y = jsonvalue.floatOf(wirecore.at(entry, "y"))
     const text = wirecore.at(entry, "text")
     if (x == null || y == null || isNaN(x) || isNaN(y) || text == null || text.kind != "string") {
       return null
     }
     const target = strings.collapseAndSlice(wirecore.text(entry, "target"), MAX_TARGET_CHARS)
-    pins.push({ x: clamp01(x), y: clamp01(y), target: target != "" ? target : "the page", text: strings.collapseAndSlice(text.string, MAX_TEXT_CHARS) })
+    pins.push({ x: canvas.clamp(x), y: canvas.clamp(y), target: target != "" ? target : "the page", text: strings.collapseAndSlice(text.string, MAX_TEXT_CHARS) })
   }
   const noted = wirecore.at(raw, "note")
   if (noted != null && noted.kind != "string") {
     return null
   }
-  const note = noted != null && noted.kind == "string" ? noted.string.trim().slice(0, MAX_NOTE_CHARS) : ""
+  const note = noted != null && noted.kind == "string" ? utf8.slice(noted.string.trim(), 0, MAX_NOTE_CHARS) : ""
   const said = wirecore.at(raw, "verdict")
   let verdict: sampleContracts.SampleVerdict = null
   if (said != null) {

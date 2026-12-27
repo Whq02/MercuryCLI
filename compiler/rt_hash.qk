@@ -1,7 +1,18 @@
-function find(ptr: int, key: text, claim: int): int {
-  if (load(ptr + layout.CAPACITY) == 0) {
-    return ptr + layout.LENGTH
+function index(ptr: int, key: text): int {
+  if (load(ptr + layout.CAPACITY) > layout.LINEAR_KEYS) {
+    return (load(find(ptr, key, 0)) & 4294967295) - 1
   }
+  const keys = load(ptr + layout.DATA)
+  const count = load(ptr + layout.LENGTH)
+  const text = load(ptr + layout.STRING_KEYS)
+  for (let i = 0; i < count; i += 1) {
+    const stored = load(keys + i * 8)
+    if (stored == key || text != 0 && rt_text.alike(stored, key) != 0) return i
+  }
+  return -1
+}
+
+function find(ptr: int, key: text, claim: int): int {
   const k = 6364136223846793005
   const text = load(ptr + layout.STRING_KEYS)
   let value = key
@@ -41,16 +52,18 @@ function find(ptr: int, key: text, claim: int): int {
   return buckets + slot * 8
 }
 
-function place(ptr: map, key: text, index: number): int {
+function place(ptr: map, key: text, pos: number): int {
+  if (load(ptr + layout.CAPACITY) <= layout.LINEAR_KEYS) return index(ptr, key)
   const bucket = find(ptr, key, 1)
   const entry = load(bucket)
   if ((entry & 4294967295) == 0) {
-    store(bucket, entry + index + 1)
+    store(bucket, entry + pos + 1)
   }
   return (entry & 4294967295) - 1
 }
 
 function drop(ptr: map, key: text): int {
+  if (load(ptr + layout.CAPACITY) <= layout.LINEAR_KEYS) return index(ptr, key)
   const bucket = find(ptr, key, 0)
   const found = (load(bucket) & 4294967295) - 1
   if (found < 0) {
@@ -76,6 +89,13 @@ function drop(ptr: map, key: text): int {
 function grow(ptr: int, old: int, oldCapacity: number): int {
   const mask = load(ptr + layout.CAPACITY) * 2 - 1
   const buckets = load(ptr + layout.BUCKETS)
+  if (oldCapacity <= layout.LINEAR_KEYS) {
+    const keys = load(ptr + layout.DATA)
+    for (let i = 0; i < load(ptr + layout.LENGTH); i += 1) {
+      place(ptr, load(keys + i * 8), i)
+    }
+    return 0
+  }
   let slot = old
   const end = old + oldCapacity * 16
   while (slot < end) {

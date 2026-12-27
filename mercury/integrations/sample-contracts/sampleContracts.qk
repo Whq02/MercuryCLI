@@ -14,8 +14,6 @@ type SampleMarksV1 = { version: int, pins: SamplePinV1[], note: string, verdict:
 
 type SampleShellInput = { record: SampleRecordV1, versions: SampleVersionV1[], token: string | null, inline: bool, versionHtml: Map<int, string> }
 
-type SampleHtmlSource = "product" | "doc"
-
 const SAMPLE_PART_KINDS = ["verdict", "section", "cards", "table", "diff", "terminal", "figure", "checklist", "question"]
 
 const SAMPLE_VERDICT_STATUSES = ["approved", "changes-needed", "warning", "info", "halted"]

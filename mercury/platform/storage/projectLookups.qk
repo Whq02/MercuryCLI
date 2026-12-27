@@ -1,0 +1,36 @@
+const GROUPS = 16
+
+type Group = { file: string, names: string[] }
+
+function groups(projects: string, kind: "address" | "memory"): Group[] uses files {
+  const entries = files.list(projects) catch { return [] }
+  let buckets: Map<int, string[]> = new Map()
+  for (const entry of entries) {
+    if (entry.kind != "folder" && !(kind == "address" && entry.kind == "link")) continue
+    const group = hash.djb2Hash(entry.name) & (GROUPS - 1)
+    if (!buckets.has(group)) buckets.set(group, [])
+    buckets[group].push(entry.name)
+  }
+  const style = filesPath.style()
+  const index = paths.join(style, paths.dirname(style, projects), "project-lookups")
+  let out: Group[] = []
+  for (const [group, names] of buckets) {
+    out.push({ file: paths.join(style, index, `${kind}-${group}.json`), names })
+  }
+  return out
+}
+
+function read<T>(group: Group, mut rows: Map<string, T>) uses files {
+  rows = json.parse(files.read(group.file)) catch { return }
+}
+
+function save<T>(group: Group, known: Map<string, T>, next: Map<string, T>): bool uses files {
+  if (next == known || processState.isSessionPersistenceDisabled()) return true
+  try {
+    folders.make(paths.dirname(filesPath.style(), group.file))
+    files.bufferedWrite(group.file, json.stringify(next))
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}

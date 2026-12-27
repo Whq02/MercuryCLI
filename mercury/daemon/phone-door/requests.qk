@@ -8,6 +8,8 @@ const WRONG_PAGE = "Open the phone app from one of your Mercury computers."
 const UNNAMED = "The computer\u{2019}s Tailscale did not tell Mercury which device is calling. Tailscale before 1.106 cannot: update Tailscale on the computer, then open this address again."
 const NOT_THE_OWNERS = "This address is for the computer owner\u{2019}s devices. Sign this device in to the same Tailscale account as the computer, then open the address again."
 const RETRY_PAGE = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Mercury</title><style>html{color-scheme:light dark;font:1.1rem system-ui}body{margin:12vh 8vw}button{font:inherit;padding:.6em 1.2em}</style><p>Mercury didn't answer in time.</p><button onclick=\"location.reload()\">Try again</button>"
+const NAMED_BY_CONTENT = "/assets/"
+const KEPT_FOR_GOOD = "public, max-age=31536000, immutable"
 const RANGE = regex.compile("^bytes=(\\d*)-(\\d*)$", "")
 
 const FILE_TYPES: Map<string, string> = {
@@ -56,18 +58,24 @@ type Upgrade = { kind: "admitted", paired: string | null, helloDevice: string | 
 
 type Part = { kind: "whole" } | { kind: "unmet" } | { kind: "span", start: int, end: int }
 
-type Found = { path: string, size: int, tag: string, bytes: string }
+type Found = { path: string, size: int, tag: string, bytes: string, packed: bool }
 
 let origins: Map<string, Origin> = new Map()
 let localOrigin = ""
 let localHost = ""
 let appDir: string | null = null
+let onlyFiles = false
 
-door function serving(origin: string, app: string | null) {
+door function serving(origin: string, app: string | null, down: bool) {
   localOrigin = origin
   localHost = reach.hostOfUrl(origin)
   appDir = app
+  onlyFiles = down
   origins = new Map()
+}
+
+door function servesOnlyFiles(): bool {
+  return onlyFiles
 }
 
 door function appFolder(): string | null {
@@ -211,7 +219,7 @@ function refusedRoad(peer: reach.Forwarder, host: string | null): string {
   return `The phone\u{2019}s door answers only at ${local().origin}.`
 }
 
-function roadOf(r: listener.Request, admitted: Admitted): Road uses files, shell, clock, random, network {
+function roadOf(r: listener.Request, admitted: Admitted): Road uses files, shell, clock, network {
   const host = listener.one(r, "host")
   const peer = admitted.forwarder
   if (host == null || peer.kind == "self") {
@@ -256,41 +264,26 @@ function partOf(range: string | null, size: int): Part {
   return start >= size || start > end ? { kind: "unmet" } : { kind: "span", start, end }
 }
 
-function decodedPath(path: string): string | null {
-  let out: int[] = []
-  let i = 0
-  while (i < path.length) {
-    const c = path.charCodeAt(i)
-    if (c == 37) {
-      const value = i + 2 < path.length ? int(path.slice(i + 1, i + 3), 16) : null
-      if (value == null) {
-        return null
-      }
-      out.push(value)
-      i += 3
-    } else {
-      out.push(c)
-      i += 1
-    }
-  }
-  const text = String.fromCharCode(...out)
-  return utf8.valid(text) ? text : null
+function takesBrotli(r: listener.Request): bool {
+  return listener.all(r, "accept-encoding").some(value => value.toLowerCase().split(",").some(item => {
+    const parts = item.split(";").map(part => part.trim())
+    return parts[0] == "br" && !["q=0", "q=0.0", "q=0.00", "q=0.000"].includes(parts.length > 1 ? parts[1] : "")
+  }))
 }
 
-function builtFile(path: string): Found | null uses files {
-  const wanted = decodedPath(path)
+function builtFile(r: listener.Request | null, path: string, packed: bool): Found | null uses files {
+  const wanted = webUrl.decodeURIComponent(path)
   if (wanted == null || wanted.includes("\0")) {
     return null
   }
   const name = wanted.endsWith("/") ? `${wanted}${record.APP_PAGE}` : wanted
   const dir = appFolder()
   if (dir == null) {
-    const file = phoneApp.bundledPhoneFile(name)
-    return file == null ? null : { path: file.path, size: file.size, tag: file.tag, bytes: file.bytes }
+    return phoneApp.bundledPhoneFile(name, packed, r)
   }
   try {
     const root = files.realpath(dir)
-    const found = files.realpath(paths.join(gitRoot.style(), root, name.slice(1)))
+    const found = files.realpath(paths.join(filesPath.style(), root, name.slice(1)))
     if (!found.startsWith(`${root}/`)) {
       return null
     }
@@ -299,7 +292,7 @@ function builtFile(path: string): Found | null uses files {
       return null
     }
     const mtime = (read.modified + 500000) / 1000000
-    return { path: found, size: read.size, tag: `W/"${read.size.toString(16)}-${mtime.toString(16)}"`, bytes: files.read(found) }
+    return { path: found, size: read.size, tag: `W/"${read.size.toString(16)}-${mtime.toString(16)}"`, bytes: files.read(found), packed: false }
   } catch (e: NotFound | Denied) {
     return null
   }
@@ -315,11 +308,15 @@ function fileAnswer(r: listener.Request, path: string): listener.Answer uses fil
   if (path == DOOR_PATH || path.startsWith(DOORS_OWN_PATHS)) {
     return words(404, "The phone\u{2019}s door has nothing at this path.", [])
   }
-  const found = builtFile(path) ?? (isNavigation(r) ? builtFile("/") : null)
+  const packed = !listener.present(r, "range") && takesBrotli(r)
+  const found = builtFile(r, path, packed) ?? (isNavigation(r) ? builtFile(r, "/", packed) : null)
   if (found == null) {
     return words(404, "This file is not in the phone app. Reload the app to get the current files.", [])
   }
-  const headers = withHeaders(everyAnswer(), [["Content-Type", FILE_TYPES.get(extensionOf(found.path)) ?? "application/octet-stream"], ["Cache-Control", "no-cache"], ["Accept-Ranges", "bytes"], ["ETag", found.tag]])
+  let headers = withHeaders(everyAnswer(), [["Content-Type", FILE_TYPES.get(extensionOf(found.path)) ?? "application/octet-stream"], ["Cache-Control", found.path.startsWith(NAMED_BY_CONTENT) ? KEPT_FOR_GOOD : "no-cache"], ["Vary", "Accept-Encoding"], ["Accept-Ranges", "bytes"], ["ETag", found.tag]])
+  if (found.packed) {
+    headers = withHeaders(headers, [["Content-Encoding", "br"]])
+  }
   if (listener.one(r, "if-none-match") == found.tag) {
     return { status: 304, headers, body: "", close: false }
   }
@@ -356,12 +353,14 @@ function routed(asked: Asked, body: string): listener.Answer | null uses files, 
   if (key == `GET ${wireReach.REACH_PATH}`) return pairing.reachRoute(asked)
   if (asked.path == notices.PATH && (asked.method == "GET" || asked.method == "POST" || asked.method == "DELETE")) return notices.pushRoute(asked, body)
   if (key == `GET ${siblings.MACHINE_PATH}`) return machineRoute(asked)
+  if (screenWatch.names(asked.path)) return screenWatch.route(asked)
+  if (asked.method == "GET" && pictures.names(asked.path)) return pictures.route(asked)
   return null
 }
 
 function routes(asked: Asked): bool {
   const key = `${asked.method} ${asked.path}`
-  return key == "POST /phone/setup" || key == `POST ${wirePairing.PAIRING_PATH}` || key == `POST ${VOUCH_PATH}` || key == `POST ${UNPAIR_PATH}` || key == `GET ${wireReach.REACH_PATH}` || (asked.path == notices.PATH && (asked.method == "GET" || asked.method == "POST" || asked.method == "DELETE")) || key == `GET ${siblings.MACHINE_PATH}`
+  return key == "POST /phone/setup" || key == `POST ${wirePairing.PAIRING_PATH}` || key == `POST ${VOUCH_PATH}` || key == `POST ${UNPAIR_PATH}` || key == `GET ${wireReach.REACH_PATH}` || (asked.path == notices.PATH && (asked.method == "GET" || asked.method == "POST" || asked.method == "DELETE")) || key == `GET ${siblings.MACHINE_PATH}` || screenWatch.names(asked.path) || (asked.method == "GET" && pictures.names(asked.path))
 }
 
 function machineRoute(asked: Asked): listener.Answer uses files, shell {
@@ -390,6 +389,9 @@ function answer(r: listener.Request, admitted: Admitted): listener.Answer uses f
     return words(403, WRONG_PAGE, [])
   }
   if (routes(asked)) {
+    if (servesOnlyFiles()) {
+      return tryAgain(r)
+    }
     if (r.oversize) {
       return words(413, `The phone\u{2019}s door takes at most ${BODY_CAP_BYTES / 1024} KB in a request.`, [["Connection", "close"]])
     }
@@ -419,9 +421,13 @@ function refusalBytes(status: int, said: string): string {
   return listener.headOf(status, withHeaders(withHeaders(everyAnswer(), [["Cache-Control", "no-store"], ["Connection", "close"]]), [["Content-Type", "text/plain; charset=utf-8"], ["Content-Length", String(body.length)]])) + body
 }
 
-function admitUpgrade(r: listener.Request, admitted: Admitted): Upgrade uses files, shell, screen, network, clock, random, secrets {
+function noSocketNow(): string {
+  return listener.headOf(503, withHeaders(withHeaders(everyAnswer(), [["Cache-Control", "no-store"], ["Connection", "close"]]), [["Retry-After", "1"], ["Connection", "close"], ["Cache-Control", "no-store"], ["Content-Length", "0"]]))
+}
+
+function admitUpgrade(r: listener.Request, admitted: Admitted): Upgrade uses files, shell, network, clock, random {
   if (admitted.forwarder.kind == "retry") {
-    return { kind: "refused", bytes: listener.headOf(503, withHeaders(withHeaders(everyAnswer(), [["Cache-Control", "no-store"], ["Connection", "close"]]), [["Retry-After", "1"], ["Connection", "close"], ["Cache-Control", "no-store"], ["Content-Length", "0"]])) }
+    return { kind: "refused", bytes: noSocketNow() }
   }
   const road = roadOf(r, admitted)
   if (road.kind == "refused") {

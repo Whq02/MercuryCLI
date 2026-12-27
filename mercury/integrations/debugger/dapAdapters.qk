@@ -3,7 +3,29 @@ const PROBE_TIMEOUT_MS = 8000
 const CACHE_TTL_MS = 30000
 const PYCACHE_KEYS_KEPT = 4
 const PYCACHE_USED = ".used"
+const DOTNET_SOURCES = [".cs", ".fs", ".csproj", ".fsproj"]
 const DOTNET_CONFIG = ".runtimeconfig.json"
+const ELIXIR_START_MS = 180000
+const KOTLIN_ROOTS = ["build.gradle.kts", "build.gradle", "settings.gradle.kts", "settings.gradle", "pom.xml"]
+const KOTLIN_PACKAGE = regex.compile("^\\s*package\\s+([\\w.]+)", "m")
+const KOTLIN_FILE_NAME = regex.compile("@file\\s*:\\s*JvmName\\s*\\(\\s*\"([^\"]+)\"", "")
+const KOTLIN_NAME_PART = regex.compile("[^A-Za-z0-9_$]", "")
+const SPACED = regex.compile("\\s", "")
+
+const PROCESSES: Map<string, string[]> = {
+  python: ["debugpy"],
+  lldb: ["codelldb", "lldb-dap"],
+  bash: ["bashDebug.js"],
+  php: ["phpDebug.js"],
+  go: ["dlv"],
+  js: ["dapDebugServer.js"],
+  dotnet: ["netcoredbg"],
+  ruby: ["rdbg"],
+  dart: ["debug_adapter"],
+  flutter: ["debug-adapter"],
+  kotlin: ["kotlin-debug-adapter"],
+  elixir: ["elixir-ls-debugger", "debug_adapter"]
+}
 
 type Adapter = {
   command: string,
@@ -16,16 +38,27 @@ type Adapter = {
   launchDefaults: Map<string, json.Value>,
   attachDefaults: Map<string, json.Value>,
   attachShape: string,
+  attachPid: string,
   startRequest: string,
   envShape: string,
-  haltsAtEntry: bool
+  haltsAtEntry: bool,
+  launchShape: string,
+  passes: string[],
+  noEntryStop: bool,
+  singleThread: bool,
+  startMs: int,
+  launchNote: string
 }
+
+type Shaped = { fields: Map<string, json.Value>, error: string }
 
 type Table = { rows: Map<string, Adapter>, errors: string[] }
 
 type ProbeMemo = { key: string, verdict: string }
 
-type Python = { ok: bool, command: string, args: string[], debuggee: string, hint: string, reason: string, remedy: string }
+type Python = { ok: bool, command: string, args: string[], debuggee: string, hint: string, reason: string, remedy: string, aside: string }
+
+type PythonChoices = { commands: string[], own: string[] }
 
 type PycacheKey = { full: string, usedAt: int }
 
@@ -35,9 +68,14 @@ let pythonAt = 0
 let pycacheRoot: string | null = null
 let pycacheRead = false
 let bashVersionMemo: ProbeMemo | null = null
+let nodeAloneMemo: ProbeMemo | null = null
 
 function row(command: string, args: string[]): Adapter {
-  return { command, args, installHint: "", preflightError: "", connect: "stdio", fileTypes: [], rootMarkers: [], launchDefaults: new Map(), attachDefaults: new Map(), attachShape: "", startRequest: "", envShape: "", haltsAtEntry: false }
+  return { command, args, installHint: "", preflightError: "", connect: "stdio", fileTypes: [], rootMarkers: [], launchDefaults: new Map(), attachDefaults: new Map(), attachShape: "", attachPid: "pid", startRequest: "", envShape: "", haltsAtEntry: false, launchShape: "", passes: [], noEntryStop: false, singleThread: false, startMs: dapClient.REQUEST_TIMEOUT_MS, launchNote: "" }
+}
+
+function debugs(words: string[]): bool {
+  return BUILTIN_KEYS.some(key => (PROCESSES.get(key) ?? []).some(name => words.some(word => word.includes(name))))
 }
 
 function find(name: string): string uses files, shell {
@@ -46,10 +84,10 @@ function find(name: string): string uses files, shell {
 
 type BuiltImage = { image: string, error: string }
 
-function dotnetProgram(program: string): bool uses files {
+function dotnetProgram(program: string): bool uses files, shell {
   const ext = paths.extname(filesPath.style(), program).toLowerCase()
   const stem = ext == ".dll" || ext == ".exe" ? program.slice(0, program.length - ext.length) : program
-  return folders.exists(`${stem}${DOTNET_CONFIG}`)
+  return !otherComputer.closed(stem) && folders.exists(`${stem}${DOTNET_CONFIG}`)
 }
 
 function named(folder: string): string[] uses files {
@@ -59,12 +97,20 @@ function named(folder: string): string[] uses files {
   return entries.map(entry => paths.join(filesPath.style(), folder, entry.name))
 }
 
+function dotnetProjectKind(source: string): string {
+  return source.endsWith(".fs") || source.endsWith(".fsproj") ? ".fsproj" : ".csproj"
+}
+
 function dotnetProject(source: string): string uses files {
   const style = filesPath.style()
+  const kind = dotnetProjectKind(source)
+  if (source.endsWith(kind)) {
+    return source
+  }
   let folder = paths.dirname(style, source)
   for (;;) {
     for (const path of named(folder)) {
-      if (path.endsWith(".csproj")) {
+      if (path.endsWith(kind)) {
         return path
       }
     }
@@ -76,15 +122,32 @@ function dotnetProject(source: string): string uses files {
   }
 }
 
-function dotnetImage(source: string): BuiltImage uses files {
+function dotnetSource(program: string): bool {
+  return DOTNET_SOURCES.some(ending => program.endsWith(ending))
+}
+
+function dotnetBuild(source: string): string[] uses files, shell {
+  const project = dotnetProject(source)
+  const host = dotnetServer.host()
+  return project == "" || host == "" ? [] : [which.whichSync("dotnet", "window") != null ? "dotnet" : host, "build", project, "-c", "Debug", "--nologo", "-v", "q"]
+}
+
+function dotnetOutputs(project: string): string[] uses files {
   const style = filesPath.style()
+  const name = paths.basename(style, project)
+  const artifacts = above(paths.dirname(style, project), ["artifacts"])
+  const shared = artifacts == "" ? [] : named(paths.join(style, artifacts, `artifacts/bin/${name.slice(0, name.lastIndexOf("."))}`)).filter(folder => paths.basename(style, folder).startsWith("debug"))
+  return [...named(paths.join(style, paths.dirname(style, project), "bin/Debug")), ...shared]
+}
+
+function dotnetImage(source: string): BuiltImage uses files {
   const project = dotnetProject(source)
   if (project == "") {
-    return { image: "", error: prompts.dapDotnetNoProject(source) }
+    return { image: "", error: prompts.dapDotnetNoProject(dotnetProjectKind(source), source) }
   }
   let image = ""
   let newest = 0
-  for (const framework of named(paths.join(style, paths.dirname(style, project), "bin/Debug"))) {
+  for (const framework of dotnetOutputs(project)) {
     for (const path of named(framework)) {
       if (!path.endsWith(DOTNET_CONFIG)) {
         continue
@@ -132,30 +195,19 @@ function codelldb(): string uses files, shell {
   return onPath != "" ? onPath : optionalAdapters.carriedPack("codelldb")?.entry ?? ""
 }
 
-function pythonCandidates(cwd: string): string[] uses files, shell {
-  const pin = flagRegistry.flagEnv("MERCURY_PYTHON")
-  if (pin != null && pin != "") {
-    return [pin]
+function pythonChoices(cwd: string, launching: bool): PythonChoices uses files, shell {
+  const pin = flagRegistry.flagEnv("MERCURY_PYTHON") ?? ""
+  if (pin != "") {
+    return { commands: [pin], own: [pin] }
   }
-  let out: string[] = []
-  for (const prefix of [hostEnv.windowVar("VIRTUAL_ENV") ?? "", hostEnv.windowVar("CONDA_PREFIX") ?? "", `${cwd}/.venv`, `${cwd}/venv`]) {
-    if (prefix != "") {
-      const python = files.system() == "windows" ? `${prefix}\\Scripts\\python.exe` : `${prefix}/bin/python`
-      try {
-        files.stat(python)
-        if (!out.includes(python)) {
-          out.push(python)
-        }
-      } catch {
-      }
+  let own: string[] = []
+  for (const c of pythonProject.pythonEnvironmentInterpreters(pythonProject.findPythonProjectRoot(cwd).root)) {
+    if (folders.exists(c.command) && !own.includes(c.command) && (launching || c.unstarted != true)) {
+      own.push(c.command)
     }
   }
-  for (const name of files.system() == "windows" ? ["python3", "python", "py"] : files.system() == "macos" ? ["python3", "python", "/usr/bin/python3"] : ["python3", "python"]) {
-    if (!out.includes(name)) {
-      out.push(name)
-    }
-  }
-  return out
+  const named = files.system() == "windows" ? ["python3", "python", "py"] : files.system() == "macos" ? ["python3", "python", "/usr/bin/python3"] : ["python3", "python"]
+  return { commands: [...own, ...named.filter(name => !own.includes(name))], own }
 }
 
 door function heldPycache(): string | null {
@@ -217,9 +269,10 @@ function pythonSpawnEnv(): Map<string, string> uses files, shell {
   return env
 }
 
-function debugpyProbe(interpreter: string, vendor: string, timeoutMs: int): string uses files, shell {
+function debugpyProbe(interpreter: string, vendor: string, timeoutMs: int, own: bool): string uses files, shell {
   const insert = vendor == "" ? "" : `sys.path.insert(0, ${json.stringify(vendor)})\n`
-  const script = `import sys\nassert sys.version_info >= (3, 10), "python %d.%d < 3.10" % sys.version_info[:2]\n${insert}import debugpy\nimport debugpy._vendored.force_pydevd\nprint("%d.%d.%d" % sys.version_info[:3], debugpy.__version__)\n`
+  const floor = own ? "" : `assert sys.version_info >= (3, 10), "python %d.%d < 3.10" % sys.version_info[:2]\n`
+  const script = `import sys\n${floor}${insert}import debugpy\nimport debugpy._vendored.force_pydevd\nprint("%d.%d.%d" % sys.version_info[:3], debugpy.__version__)\n`
   try {
     const out = shell.run([interpreter, "-c", script], { timeout: timeoutMs, env: pythonSpawnEnv() })
     if (out.code == 0) {
@@ -227,7 +280,7 @@ function debugpyProbe(interpreter: string, vendor: string, timeoutMs: int): stri
     }
     const lines = out.stderr.trim().split("\n")
     const tail = lines.slice(lines.length > 2 ? lines.length - 2 : 0).join(itemGap.GAP)
-    return `${interpreter}: ${tail != "" ? tail.slice(0, 220) : `probe exited ${out.code}`}`
+    return `${interpreter}: ${tail != "" ? utf8.slice(tail, 0, 220) : `probe exited ${out.code}`}`
   } catch (e: shell.NotStarted) {
     return `${interpreter}: spawnSync ${interpreter} ENOENT`
   } catch (e: shell.TimedOut) {
@@ -248,8 +301,8 @@ function debugpyVendorRoot(): string | null uses files, shell {
   }
 }
 
-function python(cwd: string): Python uses files, shell {
-  return probedPython(cwd, false)
+function python(cwd: string, launching: bool = false): Python uses files, shell {
+  return probedPython(cwd, false, launching)
 }
 
 door function knownPython(key: string, memoed: bool): Python | null {
@@ -263,10 +316,11 @@ door function keepPython(key: string, value: Python): Python {
   return value
 }
 
-function probedPython(cwd: string, memoed: bool): Python uses files, shell {
+function probedPython(cwd: string, memoed: bool, launching: bool = false): Python uses files, shell {
   const pin = flagRegistry.flagEnv("MERCURY_PYTHON") ?? ""
   const vendorPin = flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? ""
-  const candidates = pythonCandidates(cwd)
+  const choices = pythonChoices(cwd, launching)
+  const candidates = choices.commands
   const vendor = debugpyVendorRoot() ?? ""
   const bundled = vendor == "" ? null : optionalAdapters.installedOptionalAdapter("python")
   const key = `${pin}\t${vendorPin}\t${vendor}\t${bundled}\t${candidates.join(",")}`
@@ -275,19 +329,23 @@ function probedPython(cwd: string, memoed: bool): Python uses files, shell {
     return memo
   }
   let failures: string[] = []
+  let unfit = ""
   let result: Python | null = null
   if (bundled != null) {
-    const failure = debugpyProbe(bundled, vendor, dapClient.START_TIMEOUT_MS)
+    const failure = debugpyProbe(bundled, vendor, dapClient.START_TIMEOUT_MS, false)
     if (failure == "") {
       let target = pin == "" ? bundled : ""
       for (const interpreter of candidates) {
-        if (debugpyProbe(interpreter, vendor, PROBE_TIMEOUT_MS) == "") {
+        const own = choices.own.includes(interpreter)
+        const failed = debugpyProbe(interpreter, vendor, PROBE_TIMEOUT_MS, own)
+        if (failed == "") {
           target = interpreter
           break
         }
+        unfit = own && unfit == "" ? failed : unfit
       }
       if (target != "") {
-        result = { ok: true, command: bundled, args: [paths.join(filesPath.style(), vendor, "debugpy/adapter")], debuggee: target, hint: prompts.dapBundledDebugpy(bundled), reason: "", remedy: "" }
+        result = { ok: true, command: bundled, args: [paths.join(filesPath.style(), vendor, "debugpy/adapter")], debuggee: target, hint: prompts.dapBundledDebugpy(bundled), reason: "", remedy: "", aside: "" }
       }
     } else {
       failures.push(failure)
@@ -297,39 +355,46 @@ function probedPython(cwd: string, memoed: bool): Python uses files, shell {
     if (result != null) {
       break
     }
+    const own = choices.own.includes(interpreter)
     if (result == null && vendor != "") {
-      const failed = debugpyProbe(interpreter, vendor, PROBE_TIMEOUT_MS)
+      const failed = debugpyProbe(interpreter, vendor, PROBE_TIMEOUT_MS, own)
       if (failed == "") {
-        result = { ok: true, command: interpreter, args: [`${vendor}/debugpy/adapter`], debuggee: interpreter, hint: prompts.dapBundledDebugpy(interpreter), reason: "", remedy: "" }
+        result = { ok: true, command: interpreter, args: [`${vendor}/debugpy/adapter`], debuggee: interpreter, hint: prompts.dapBundledDebugpy(interpreter), reason: "", remedy: "", aside: "" }
       } else {
         failures.push(failed)
+        unfit = own && unfit == "" ? failed : unfit
       }
     }
     if (result == null) {
-      const failed = debugpyProbe(interpreter, "", PROBE_TIMEOUT_MS)
+      const failed = debugpyProbe(interpreter, "", PROBE_TIMEOUT_MS, own)
       if (failed == "") {
-        result = { ok: true, command: interpreter, args: ["-m", "debugpy.adapter"], debuggee: interpreter, hint: prompts.DAP_PIP_DEBUGPY, reason: "", remedy: "" }
+        result = { ok: true, command: interpreter, args: ["-m", "debugpy.adapter"], debuggee: interpreter, hint: prompts.DAP_PIP_DEBUGPY, reason: "", remedy: "", aside: "" }
       } else if (vendor == "") {
         failures.push(failed)
+        unfit = own && unfit == "" ? failed : unfit
       }
     }
   }
   if (result == null) {
     const reason = failures.length > 0 ? prompts.dapNoPythonDebugger(pin != "" ? pin : "", failures.slice(0, 3).join(" | ")) : prompts.dapNoPython(candidates.join(", "))
     const remedy = vendorPin != "" && vendor == "" ? prompts.dapDebugpyPinBroken(vendorPin) : prompts.DAP_DEBUGPY_REMEDY
-    result = { ok: false, command: "python3", args: ["-m", "debugpy.adapter"], debuggee: "python3", hint: remedy, reason, remedy }
+    result = { ok: false, command: "python3", args: ["-m", "debugpy.adapter"], debuggee: "python3", hint: remedy, reason, remedy, aside: "" }
+  } else if (!choices.own.includes(result.debuggee)) {
+    result.aside = unfit != "" ? prompts.dapPythonUnfit(result.debuggee, unfit) : ""
   }
   return keepPython(key, result)
 }
 
-function builtin(key: string, cwd: string): Adapter | null uses files, shell {
+function builtin(key: string, cwd: string, launching: bool = false): Adapter | null uses files, shell {
   switch (key) {
     case "python": {
-      const p = python(cwd)
+      const p = python(cwd, launching)
       let a = row(p.command, p.args)
       a.attachShape = "connect"
+      a.attachPid = "processId"
       a.fileTypes = [".py"]
       a.installHint = p.hint
+      a.launchNote = p.aside
       if (p.debuggee != p.command) {
         a.launchDefaults.set("python", [p.debuggee])
       }
@@ -341,7 +406,7 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
     case "lldb": {
       const found = codelldb()
       let a = row(found != "" ? found : "codelldb", [])
-      a.installHint = prompts.DAP_CODELLDB_HINT
+      a.installHint = found != "" ? "" : prompts.DAP_CODELLDB_HINT
       const languages: json.Value[] = find("rustc") == "" ? ["cpp"] : ["cpp", "rust"]
       a.attachDefaults = { "_adapterSettings": { kind: "map", map: { "consoleMode": "evaluate" } }, "expressions": "native", "sourceLanguages": { kind: "list", list: languages } }
       a.launchDefaults = a.attachDefaults
@@ -380,7 +445,7 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       env.set("XDEBUG_CONFIG", "client_host=127.0.0.1 client_port=${port}")
       a.launchDefaults.set("hostname", "127.0.0.1")
       a.launchDefaults.set("port", 0)
-      a.launchDefaults.set("runtimeArgs", { kind: "list", list: ["-dxdebug.start_with_request=yes"] })
+      a.launchDefaults.set("runtimeArgs", { kind: "list", list: ["-dxdebug.start_with_request=yes", "-dxdebug.control_socket=time"] })
       a.launchDefaults.set("env", { kind: "map", map: env })
       return a
     }
@@ -409,8 +474,15 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       a.launchDefaults.set("type", "pwa-node")
       if (find("node") == "") {
         a.launchDefaults.set("runtimeExecutable", node)
+        if (optionalAdapters.nodeLibraryPath() != null && !startsAlone(node)) {
+          a.launchShape = "node-port"
+          a.haltsAtEntry = true
+        }
       }
       a.attachDefaults.set("type", "pwa-node")
+      a.attachDefaults.set("request", "attach")
+      a.attachShape = "address"
+      a.attachPid = "processId"
       a.installHint = prompts.dapJsDebugVia(jsDebugResolver.jsDebugSourceLabel(server.source), server.path)
       return a
     }
@@ -424,17 +496,21 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       if (onPath == "" && files.system() == "linux") {
         a.launchDefaults.set("env", { kind: "map", map: { "LD_LIBRARY_PATH": hostEnv.windowVar("LD_LIBRARY_PATH") ?? "" } })
       }
-      a.fileTypes = [".cs"]
-      a.rootMarkers = ["*.csproj", "*.sln"]
+      a.fileTypes = DOTNET_SOURCES
+      a.rootMarkers = ["*.csproj", "*.fsproj", "*.sln"]
+      a.launchShape = "dotnet"
+      a.attachPid = "processId"
       return a
     }
     case "ruby": {
       if (find("rdbg") == "") {
         return null
       }
-      let a = row("rdbg", ["--open", "--port", "${port}", "--stop-at-load", "--", "${program}"])
+      let a = row("rdbg", ["--open", "--port", "${port}", "--", "${program}", "${args}"])
       a.connect = "tcp"
       a.startRequest = "attach"
+      a.launchShape = "ruby"
+      a.attachDefaults.set("localfs", true)
       a.fileTypes = [".rb"]
       a.rootMarkers = ["Gemfile"]
       a.installHint = prompts.DAP_RUBY_HINT
@@ -448,6 +524,8 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       a.fileTypes = [".dart"]
       a.rootMarkers = ["pubspec.yaml"]
       a.installHint = prompts.DAP_DART_SHIPS
+      a.passes = ["entry", "exit"]
+      a.noEntryStop = true
       return a
     }
     case "flutter": {
@@ -458,6 +536,8 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       a.fileTypes = [".dart"]
       a.rootMarkers = ["pubspec.yaml"]
       a.installHint = prompts.DAP_FLUTTER_SHIPS
+      a.passes = ["entry", "exit"]
+      a.noEntryStop = true
       return a
     }
     case "kotlin": {
@@ -468,6 +548,8 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       a.fileTypes = [".kt"]
       a.rootMarkers = ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
       a.installHint = prompts.DAP_KOTLIN_HINT
+      a.launchShape = "kotlin"
+      a.noEntryStop = true
       return a
     }
     case "elixir": {
@@ -477,6 +559,10 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
           a.fileTypes = [".ex", ".exs"]
           a.rootMarkers = ["mix.exs"]
           a.installHint = elixirDebugAdapterHint()
+          a.launchShape = "elixir"
+          a.noEntryStop = true
+          a.singleThread = true
+          a.startMs = ELIXIR_START_MS
           return a
         }
       }
@@ -484,6 +570,78 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
     }
   }
   return null
+}
+
+function above(start: string, names: string[]): string uses files {
+  const style = filesPath.style()
+  let folder = start
+  for (;;) {
+    for (const name of names) {
+      if (folders.exists(paths.join(style, folder, name))) {
+        return folder
+      }
+    }
+    const up = paths.dirname(style, folder)
+    if (up == folder) {
+      return ""
+    }
+    folder = up
+  }
+}
+
+function kotlinMainClass(program: string): string uses files {
+  const text = files.read(program) catch {
+    ""
+  }
+  const base = paths.basename(filesPath.style(), program)
+  const stem = regex.replace(KOTLIN_NAME_PART, base.slice(0, base.length - 3), "_")
+  const named = regex.find(KOTLIN_FILE_NAME, text, 0)
+  const facade = named != null ? regex.group(named, text, 1) ?? "" : `${stem.slice(0, 1).toUpperCase()}${stem.slice(1)}Kt`
+  const pack = regex.find(KOTLIN_PACKAGE, text, 0)
+  return pack != null ? `${regex.group(pack, text, 1) ?? ""}.${facade}` : facade
+}
+
+function launchFields(shape: string, program: string, args: string[], cwd: string, stopOnEntry: bool): Shaped uses files {
+  const style = filesPath.style()
+  let fields: Map<string, json.Value> = new Map()
+  switch (shape) {
+    case "dotnet":
+      fields.set("stopAtEntry", stopOnEntry)
+    case "ruby":
+      fields.set("nonstop", !stopOnEntry)
+    case "kotlin": {
+      if (!program.endsWith(".kt")) {
+        return { fields, error: prompts.DAP_KOTLIN_NEEDS_SOURCE }
+      }
+      const root = above(paths.dirname(style, program), KOTLIN_ROOTS)
+      let words = [kotlinMainClass(program)]
+      for (const arg of args) {
+        words.push(arg == "" || regex.test(SPACED, arg) ? json.stringify(arg) : arg)
+      }
+      fields.set("projectRoot", root != "" ? root : cwd)
+      fields.set("mainClass", words.join(" "))
+    }
+    case "elixir": {
+      if (!program.endsWith(".exs")) {
+        return { fields, error: prompts.DAP_ELIXIR_NEEDS_SCRIPT }
+      }
+      const folder = paths.dirname(style, program)
+      const root = above(folder, ["mix.exs"])
+      const project = root != "" ? root : folder
+      let taskArgs: json.Value[] = root != "" ? [] : ["--no-mix-exs"]
+      taskArgs.push(paths.relative(style, project, program) ?? program)
+      for (const arg of args) {
+        taskArgs.push(arg)
+      }
+      fields.set("type", "mix_task")
+      fields.set("request", "launch")
+      fields.set("task", "run")
+      fields.set("taskArgs", { kind: "list", list: taskArgs })
+      fields.set("projectDir", project)
+    }
+    default:
+  }
+  return { fields, error: "" }
 }
 
 const JS_FILE_TYPES = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]
@@ -612,7 +770,7 @@ function envAdapterTableError(): string uses files, shell {
   return parts.join("; ")
 }
 
-function resolveAdapter(key: string, cwd: string): Adapter | null uses files, shell {
+function resolveAdapter(key: string, cwd: string, launching: bool): Adapter | null uses files, shell {
   const fromEnv = envTable().rows.get(key)
   if (fromEnv != null) {
     return fromEnv
@@ -621,7 +779,7 @@ function resolveAdapter(key: string, cwd: string): Adapter | null uses files, sh
   if (fromFile != null) {
     return fromFile
   }
-  return builtin(key, cwd)
+  return builtin(key, cwd, launching)
 }
 
 function knownAdapterKeys(cwd: string): string[] uses files, shell {
@@ -667,38 +825,39 @@ function reachableDapAdapterKeys(cwd: string): string[] uses files, shell {
   return reachable.sort()
 }
 
+function dormantHint(key: string): string uses files {
+  switch (key) {
+    case "js":
+      return prompts.DAP_JS_DORMANT
+    case "bash":
+      return prompts.DAP_BASH_HINT
+    case "php":
+      return prompts.DAP_PHP_HINT
+    case "go":
+      return prompts.DAP_GO_HINT
+    case "dotnet":
+      return netcoredbgInstallHint()
+    case "ruby":
+      return prompts.DAP_RUBY_HINT
+    case "dart":
+      return prompts.DAP_DART_HINT
+    case "flutter":
+      return prompts.DAP_FLUTTER_HINT
+    case "kotlin":
+      return prompts.DAP_KOTLIN_HINT
+    case "elixir":
+      return elixirDebugAdapterHint()
+  }
+  return ""
+}
+
 function dormantBuiltinAdapterHints(cwd: string): string[] uses files, shell {
   const keys = builtinKeys(cwd)
   let out: string[] = []
-  if (!keys.includes("js")) {
-    out.push(`js — ${prompts.DAP_JS_DORMANT}`)
-  }
-  if (!keys.includes("bash")) {
-    out.push(`bash — ${prompts.DAP_BASH_HINT}`)
-  }
-  if (!keys.includes("php")) {
-    out.push(`php — ${prompts.DAP_PHP_HINT}`)
-  }
-  if (!keys.includes("go")) {
-    out.push(`go — ${prompts.DAP_GO_HINT}`)
-  }
-  if (!keys.includes("dotnet")) {
-    out.push(`dotnet — ${netcoredbgInstallHint()}`)
-  }
-  if (!keys.includes("ruby")) {
-    out.push(`ruby — ${prompts.DAP_RUBY_HINT}`)
-  }
-  if (!keys.includes("dart")) {
-    out.push(`dart — ${prompts.DAP_DART_HINT}`)
-  }
-  if (!keys.includes("flutter")) {
-    out.push(`flutter — ${prompts.DAP_FLUTTER_HINT}`)
-  }
-  if (!keys.includes("kotlin")) {
-    out.push(`kotlin — ${prompts.DAP_KOTLIN_HINT}`)
-  }
-  if (!keys.includes("elixir")) {
-    out.push(`elixir — ${elixirDebugAdapterHint()}`)
+  for (const key of ["js", "bash", "php", "go", "dotnet", "ruby", "dart", "flutter", "kotlin", "elixir"]) {
+    if (!keys.includes(key)) {
+      out.push(`${key} — ${dormantHint(key)}`)
+    }
   }
   return out
 }
@@ -735,7 +894,7 @@ door function discovered(key: string, available: bool) {
 }
 
 function discoverAdapters(cwd: string, key: string): int uses files, shell {
-  const available = reachableDapAdapterKeys(cwd).length > 0 catch { false }
+  const available = reachableDapAdapterKeys(cwd).length > 0
   discovered(key, available)
   return 0
 }
@@ -812,6 +971,24 @@ function adapterKeyForExtension(ext: string, program: string, cwd: string): stri
     }
     return key
   }
+  return dormantLane(ext)
+}
+
+function dormantLane(ext: string): string {
+  switch (ext) {
+    case ".go":
+      return "go"
+    case ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts":
+      return "js"
+    case ".cs", ".fs", ".csproj", ".fsproj":
+      return "dotnet"
+    case ".rb":
+      return "ruby"
+    case ".kt":
+      return "kotlin"
+    case ".ex", ".exs":
+      return "elixir"
+  }
   return ""
 }
 
@@ -880,6 +1057,26 @@ function phpDebugPreflight(): string uses files, shell {
   return probe.ok && probe.value.code == 0 && regex.test(XDEBUG_MODULE, probe.value.stdout) ? "" : prompts.DAP_PHP_NEEDS_XDEBUG
 }
 
+door function knownAlone(key: string): bool | null {
+  const memo = nodeAloneMemo
+  return memo != null && memo.key == key ? memo.verdict == "yes" : null
+}
+
+door function keepAlone(key: string, alone: bool): bool {
+  nodeAloneMemo = { key, verdict: alone ? "yes" : "no" }
+  return alone
+}
+
+function startsAlone(node: string): bool uses files, shell {
+  const key = `${node}|${programStamp(node)}`
+  const memo = knownAlone(key)
+  if (memo != null) {
+    return memo
+  }
+  const probe = catch shell.run([node, "-e", "0"], { timeout: 5000, env: { "PATH": hostEnv.windowVar("PATH") ?? "" } })
+  return keepAlone(key, probe.ok && probe.value.code == 0)
+}
+
 door function knownBash(key: string): bool | null {
   const memo = bashVersionMemo
   return memo != null && memo.key == key ? memo.verdict == "yes" : null
@@ -940,8 +1137,12 @@ function present(key: string, cwd: string): bool uses files, shell {
   return builtin(key, cwd) != null
 }
 
+function declared(key: string): bool uses files, shell {
+  return envTable().rows.has(key) || fileTable().rows.has(key)
+}
+
 function carriedPacks(key: string): string[] uses files, shell {
-  if (envTable().rows.has(key) || fileTable().rows.has(key)) {
+  if (declared(key)) {
     return []
   }
   switch (key) {

@@ -158,44 +158,22 @@ const SECOND_READINGS: Map<string, SecondReading> = {
   odin: { type: "variable_declaration", context: "package mercury_ctx\nmercury_ctx :: proc() {\n<P>\n}" },
 }
 
-function nodeText(tree: treesitter.Tree, i: int): string {
-  return tree.text.slice(tree.nodes[i].start, tree.nodes[i].end)
-}
-
 function passedOver(n: treesitter.Node): bool {
   return n.extra || COMMENT_TYPES.includes(n.type)
-}
-
-function namedChildren(tree: treesitter.Tree, i: int): int[] {
-  let out: int[] = []
-  for (const child of tree.nodes[i].children) {
-    if (tree.nodes[child].named) {
-      out.push(child)
-    }
-  }
-  return out
-}
-
-function charAt(text: string, at: int): string {
-  return at < 0 || at >= text.length ? "" : text.slice(at, at + 1)
-}
-
-function group(m: regex.Match, text: string, k: int): string | null {
-  return regex.group(m, text, k)
 }
 
 function encodePattern(pattern: string): string {
   let multi = ""
   let at = 0
   for (const m of regex.all(MULTI_SIGIL, pattern)) {
-    multi += pattern.slice(at, m.start) + "__MVM_" + (group(m, pattern, 1) ?? "ANON") + "__"
+    multi += pattern.slice(at, m.start) + "__MVM_" + (regex.group(m, pattern, 1) ?? "ANON") + "__"
     at = m.end
   }
   multi += pattern.slice(at)
   let out = ""
   at = 0
   for (const m of regex.all(SINGLE_SIGIL, multi)) {
-    const name = group(m, multi, 1) ?? ""
+    const name = regex.group(m, multi, 1) ?? ""
     out += multi.slice(at, m.start) + "__MV_" + (name == "_" ? "ANON" : name) + "__"
     at = m.end
   }
@@ -214,7 +192,7 @@ function decodeTagMetavar(text: string): string {
   if (m == null) {
     return text
   }
-  const hex = group(m, text, 1) ?? ""
+  const hex = regex.group(m, text, 1) ?? ""
   let out = ""
   for (let i = 0; i + 1 < hex.length; i += 2) {
     out += String.fromCharCode((hexValue(hex.charCodeAt(i)) * 16 + hexValue(hex.charCodeAt(i + 1))) & 127)
@@ -222,18 +200,8 @@ function decodeTagMetavar(text: string): string {
   return out
 }
 
-function hexOf(text: string): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    out += digits.slice(c >> 4, (c >> 4) + 1) + digits.slice(c & 15, (c & 15) + 1)
-  }
-  return out
-}
-
 function metavarOf(tree: treesitter.Tree, i: int, tagMetavars: bool, standIn: regex.Regex | null): MetavarInfo | null {
-  let text = nodeText(tree, i).trim()
+  let text = grammarParser.nodeText(tree, i).trim()
   if (tagMetavars && tree.nodes[i].type == "tag_name") {
     text = decodeTagMetavar(text)
   }
@@ -251,18 +219,18 @@ function metavarOf(tree: treesitter.Tree, i: int, tagMetavars: bool, standIn: re
   }
   const quoted = regex.find(MV_QUOTED, text, 0)
   if (quoted != null) {
-    text = group(quoted, text, 2) ?? text
+    text = regex.group(quoted, text, 2) ?? text
   }
   const sigil = regex.find(MV_SIGIL, text, 0)
-  if (sigil != null) text = group(sigil, text, 1) ?? text
+  if (sigil != null) text = regex.group(sigil, text, 1) ?? text
   const single = regex.find(MV_SINGLE, text, 0)
   if (single != null) {
-    const name = group(single, text, 1) ?? ""
+    const name = regex.group(single, text, 1) ?? ""
     return { kind: "single", name: name == "ANON" ? "" : name }
   }
   const multi = regex.find(MV_MULTI, text, 0)
   if (multi != null) {
-    const name = group(multi, text, 1) ?? ""
+    const name = regex.group(multi, text, 1) ?? ""
     return { kind: "multi", name: name == "ANON" ? "" : name }
   }
   return null
@@ -300,9 +268,9 @@ function metavarOutsideNodes(tree: treesitter.Tree, root: int, text: string, sta
     if (marker == null) {
       continue
     }
-    const raw = group(marker, decoded, 2) ?? ""
+    const raw = regex.group(marker, decoded, 2) ?? ""
     const name = raw == "ANON" ? "" : raw
-    return (group(marker, decoded, 1) ?? "") == "M" ? "$$$" + name : "$" + (name == "" ? "_" : name)
+    return (regex.group(marker, decoded, 1) ?? "") == "M" ? "$$$" + name : "$" + (name == "" ? "_" : name)
   }
   return null
 }
@@ -414,7 +382,7 @@ function standInCandidates(langName: string, candidate: PatternCandidate): Patte
   for (const found of regex.all(MARKERS, piece)) {
     const at = from + found.start
     const text = piece.slice(found.start, found.end)
-    if (!regex.test(WORDISH_BEFORE, charAt(candidate.text, at - 1)) && !regex.test(WORDISH_AFTER, charAt(candidate.text, at + text.length))) {
+    if (!regex.test(WORDISH_BEFORE, candidate.text.charAt(at - 1)) && !regex.test(WORDISH_AFTER, candidate.text.charAt(at + text.length))) {
       marks.push({ at, text })
     }
   }
@@ -481,17 +449,17 @@ function namedByAClauseWord(tree: treesitter.Tree, pattern: int): bool {
   while (tree.nodes[leaf].children.length > 0) {
     leaf = tree.nodes[leaf].children[0]
   }
-  const text = nodeText(tree, leaf)
+  const text = grammarParser.nodeText(tree, leaf)
   return tree.nodes[leaf].named && tree.nodes[leaf].type != text && regex.test(CLAUSE_WORDS, text)
 }
 
 function captureKeyOf(mark: string): string {
   const multi = regex.find(MV_MULTI, mark, 0)
   if (multi != null) {
-    return "$$$" + (group(multi, mark, 1) ?? "")
+    return "$$$" + (regex.group(multi, mark, 1) ?? "")
   }
   const single = regex.find(MV_SINGLE, mark, 0)
-  return "$" + (single == null ? "" : group(single, mark, 1) ?? "")
+  return "$" + (single == null ? "" : regex.group(single, mark, 1) ?? "")
 }
 
 function splitDeclaration(langName: string, tree: treesitter.Tree, node: int): Split | null {
@@ -500,7 +468,7 @@ function splitDeclaration(langName: string, tree: treesitter.Tree, node: int): S
   }
   if (!["lambda_expression", "local_function_declaration"].includes(tree.nodes[node].type)) {
     let holdsPart = false
-    for (const child of namedChildren(tree, node)) {
+    for (const child of grammarParser.namedKids(tree, node)) {
       if (tree.nodes[child].type == "function_body") {
         holdsPart = true
       }
@@ -509,7 +477,7 @@ function splitDeclaration(langName: string, tree: treesitter.Tree, node: int): S
       return null
     }
   }
-  return { says: regex.test(DART_STATEMENT, nodeText(tree, node).trimStart()) ? null : "a function is two nodes there, its signature and its body: write the signature alone, or a statement of the body" }
+  return { says: regex.test(DART_STATEMENT, grammarParser.nodeText(tree, node).trimStart()) ? null : "a function is two nodes there, its signature and its body: write the signature alone, or a statement of the body" }
 }
 
 function wrapped(marks: regex.Regex, text: string, wrap: (mark: string, before: string, after: string) => string): string {
@@ -544,7 +512,7 @@ function spelledFirst(langName: string, text: string): string {
 function caught(text: string): PatternCandidate[] {
   const found = regex.find(CAUGHT, text, 0)
   if (found == null) return []
-  const standIn = regex.compile(`^case (${group(found, text, 2) ?? ""}) => 0$`, "") catch {
+  const standIn = regex.compile(`^case (${regex.group(found, text, 2) ?? ""}) => 0$`, "") catch {
     return []
   }
   return candidatesFor("scala", regex.replace(CAUGHT, text, "$1case $2 => 0")).map(candidate => ({ ...candidate, standIn }))
@@ -557,8 +525,8 @@ function patternCandidates(langName: string, encoded: string): PatternCandidate[
     let out = ""
     let at = 0
     for (const m of regex.all(TAG_OPENING, original)) {
-      const marker = group(m, original, 2) ?? ""
-      out += original.slice(at, m.start) + (group(m, original, 1) ?? "") + "mercurymv" + hexOf(marker)
+      const marker = regex.group(m, original, 2) ?? ""
+      out += original.slice(at, m.start) + (regex.group(m, original, 1) ?? "") + "mercurymv" + numerals.hex(marker.bytes())
       at = m.end
     }
     trimmed = out + original.slice(at)
@@ -645,7 +613,7 @@ function collectCaptureNames(tree: treesitter.Tree, node: int, mut into: string[
     }
     return
   }
-  for (const child of namedChildren(tree, node)) {
+  for (const child of grammarParser.namedKids(tree, node)) {
     collectCaptureNames(tree, child, into, tagMetavars, standIn)
   }
 }
@@ -694,7 +662,7 @@ function writtenTokens(tree: treesitter.Tree, node: int): Map<int, string[]> | n
       gap += 1
       continue
     }
-    const text = nodeText(tree, child)
+    const text = grammarParser.nodeText(tree, child)
     const written = regex.replace(PASSED_OVER, text, "").toLowerCase()
     if (written == "" || (written == "\\" && text.length > 1)) {
       continue
@@ -736,7 +704,7 @@ function spanText(ct: treesitter.Tree, codes: int[], start: int, count: int): st
   }
   let texts: string[] = []
   for (const node of codes.slice(start, start + count)) {
-    texts.push(nodeText(ct, node))
+    texts.push(grammarParser.nodeText(ct, node))
   }
   return texts.join(texts.length > 1 ? ", " : "")
 }
@@ -826,7 +794,7 @@ function matchNodePair(pt: treesitter.Tree, pat: int, ct: treesitter.Tree, code:
     if (mv.name == "") {
       return true
     }
-    return bindCapture(state, (mv.kind == "multi" ? "$$$" : "$") + mv.name, ct.nodes[code].start, ct.nodes[code].end, nodeText(ct, code))
+    return bindCapture(state, (mv.kind == "multi" ? "$$$" : "$") + mv.name, ct.nodes[code].start, ct.nodes[code].end, grammarParser.nodeText(ct, code))
   }
   if (pt.nodes[pat].type != ct.nodes[code].type) {
     return false
@@ -835,16 +803,12 @@ function matchNodePair(pt: treesitter.Tree, pat: int, ct: treesitter.Tree, code:
   const codeKids = significantChildren(ct, code)
   if (patKids.length == 0 && codeKids.length == 0) {
     if (pt.nodes[pat].children.length == 0 && ct.nodes[code].children.length == 0) {
-      return nodeText(pt, pat).trim() == nodeText(ct, code).trim()
+      return grammarParser.nodeText(pt, pat).trim() == grammarParser.nodeText(ct, code).trim()
     }
-    return regex.replace(WHITESPACE, nodeText(pt, pat), "") == regex.replace(WHITESPACE, nodeText(ct, code), "")
+    return regex.replace(WHITESPACE, grammarParser.nodeText(pt, pat), "") == regex.replace(WHITESPACE, grammarParser.nodeText(ct, code), "")
   }
   const written = state.terms[pat].tokens
   return matchSequence(pt, patKids, ct, codeKids, state, written, written == null ? null : writtenTokens(ct, code))
-}
-
-function isSpace(c: string): bool {
-  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\u{b}" || c == "\u{c}"
 }
 
 function candidateTypes(pattern: CompiledPattern): string[] {
@@ -872,10 +836,10 @@ function bound(pattern: CompiledPattern, captures: Map<string, CaptureSpan>, sou
     const closer = pattern.detached.get(c.key)
     if (closer != null) {
       let next = endIndex
-      while (isSpace(charAt(sourceText, next))) next += 1
-      if (charAt(sourceText, next) == closer) endIndex = next + 1
+      while (strings.space(sourceText.charAt(next))) next += 1
+      if (sourceText.charAt(next) == closer) endIndex = next + 1
     }
-    while (startIndex + 1 < endIndex && [" ", "\t"].includes(charAt(sourceText, startIndex))) startIndex += 1
+    while (startIndex + 1 < endIndex && [" ", "\t"].includes(sourceText.charAt(startIndex))) startIndex += 1
     spans.push({ ...c, startIndex, endIndex, text: sourceText.slice(startIndex, endIndex) })
   }
   return spans
@@ -926,7 +890,7 @@ function matchesOf(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: st
       count += 1
       if (countOnly) continue
       const end = ct.nodes[node].end
-      matches.push({ node, last: node, end: pattern.leavesTerminator && charAt(sourceText, end) == ";" ? end + 1 : end, captures: bound(pattern, state.captures, sourceText) })
+      matches.push({ node, last: node, end: pattern.leavesTerminator && sourceText.charAt(end) == ";" ? end + 1 : end, captures: bound(pattern, state.captures, sourceText) })
     } else if (chain.length > 0) {
       const chains = chainsIn(pattern, chain, ct, node, terms, sourceText, strict)
       count += chains.length
@@ -960,8 +924,8 @@ function substituteRewrite(out: string, captures: CaptureSpan[], captureNames: s
   let at = 0
   for (const m of regex.all(REWRITE_SIGILS, out)) {
     const whole = out.slice(m.start, m.end)
-    const multi = group(m, out, 1)
-    const single = group(m, out, 2)
+    const multi = regex.group(m, out, 1)
+    const single = regex.group(m, out, 2)
     text += out.slice(at, m.start)
     at = m.end
     if (single == "_") {
@@ -977,8 +941,8 @@ function substituteRewrite(out: string, captures: CaptureSpan[], captureNames: s
       continue
     }
     const given = byKey.get(key) ?? ""
-    const quote = charAt(out, m.start - 1)
-    const quoted = "\"'`".includes(quote) && quote != "" && charAt(out, m.end) == quote && given.length > 1 && given[0] == given[given.length - 1] && "\"'`".includes(given[0])
+    const quote = out.charAt(m.start - 1)
+    const quoted = "\"'`".includes(quote) && quote != "" && out.charAt(m.end) == quote && given.length > 1 && given[0] == given[given.length - 1] && "\"'`".includes(given[0])
     text += quoted ? given.slice(1, given.length - 1) : given
   }
   return { text: text + out.slice(at), refuse: refusal }

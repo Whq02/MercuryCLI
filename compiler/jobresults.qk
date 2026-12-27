@@ -1,0 +1,229 @@
+type Owner = { calls: callers.Calls, fn: int, passing: bool, delegated: bool }
+type Place = { root: int, field: string }
+
+function check(t: schema.Tree, mut b: schema.Table, calls: callers.Calls) {
+  let errors: string[] = []
+  for (let i = 0; i < calls.cancelled.length; i += 2) {
+    const fn = calls.cancelled[i]
+    const site = calls.cancelled[i + 1]
+    const arg = t.nodes[site].kids[1]
+    const token = place(t, arg)
+    if (pending(t, b, calls, fn, site, token, [])) { continue }
+    const name = token.root < 0 ? "token" : expressions.said(t, arg, "token")
+    const bind = token.root < 0 ? `Write const token = ${expressions.said(t, arg, "value")} before jobs.cancel(token). ` : ""
+    errors.push(diag.at(t, t.nodes[site].tok, `${bind}This job still has a result. Write jobs.taken(${name}) to use it or jobs.release(${name}) to discard it.`))
+  }
+  if (errors.length > 0) { b.error = errors.join("\n") }
+}
+
+function stable(t: schema.Tree, token: Place): bool {
+  if (token.root < 0) { return false }
+  const kind = t.nodes[token.root].tag
+  return kind == tag.CONST_DECL || kind == tag.PARAM || kind == tag.FOR_OF
+}
+
+function place(t: schema.Tree, id: int): Place {
+  const missing: Place = { root: -1, field: "" }
+  if (id < 0) { return missing }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  const ref = t.nodes[id].ref
+  if (kind == tag.NAME) {
+    if (ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL) {
+      const alias = place(t, ast.initializer(t, ref, -1))
+      if (stable(t, alias)) { return alias }
+    }
+    return { root: ref, field: "" }
+  }
+  if (kind == tag.CALL && ref >= 0 && t.nodes[ref].tag == tag.FN) {
+    const result = readings.only(t, ref)
+    if (result >= 0 && t.nodes[result].tag == tag.NAME) {
+      const param = callers.paramsOf(t, ref).indexOf(t.nodes[result].ref)
+      if (param >= 0 && param + 1 < kids.length) { return place(t, kids[param + 1]) }
+    }
+  }
+  if (kind != tag.MEMBER && kind != tag.INDEX) { return missing }
+  let holder = place(t, kids[0])
+  const base = holder.root
+  if (base >= 0 && holder.field == "" && t.nodes[base].tag == tag.CONST_DECL) {
+    const value = ast.initializer(t, base, -1)
+    let source = -1
+    if (value >= 0 && kind == tag.MEMBER && t.nodes[value].tag == tag.RECORD_LIT) {
+      source = callers.entryOf(t, value, t.nodes[id].text)
+    } else if (value >= 0 && kind == tag.INDEX && t.nodes[value].tag == tag.LIST_LIT && t.nodes[kids[1]].tag == tag.INTEGER) {
+      const index = parseInt(t.nodes[kids[1]].text)
+      if (index != null && index >= 0 && index < t.nodes[value].kids.length) { source = t.nodes[value].kids[index] }
+    }
+    const alias = place(t, source)
+    if (stable(t, alias)) { return alias }
+  }
+  if (kind == tag.MEMBER) {
+    holder.field += "." + t.nodes[id].text
+  } else {
+    const key = kids[1]
+    if (t.nodes[key].tag == tag.INTEGER) { holder.field += `[${t.nodes[key].text}]` }
+    else if (t.nodes[key].tag == tag.NAME && t.nodes[key].ref >= 0) { holder.field += `[#${t.nodes[key].ref}]` }
+    else { return missing }
+  }
+  return holder
+}
+
+function same(t: schema.Tree, h: loophandles.Resource, id: int): bool {
+  const here = place(t, id)
+  return here.root == h.root && here.field == h.field
+}
+
+function overwritten(t: schema.Tree, h: loophandles.Resource, id: int): bool {
+  const left = place(t, id)
+  if (left.root < 0) { return false }
+  return left.root == h.root && (left.field == h.field || h.field.startsWith(left.field + ".") || h.field.startsWith(left.field + "[")) || left.field == "" && h.field.indexOf(`[#${left.root}]`) >= 0
+}
+
+function inside(t: schema.Tree, h: loophandles.Resource, id: int): string | null {
+  if (id < 0) { return null }
+  const here = place(t, id)
+  if (here.root == h.root && (h.field == here.field || h.field.startsWith(here.field + ".") || h.field.startsWith(here.field + "["))) { return h.field.slice(here.field.length, h.field.length) }
+  if (t.nodes[h.root].tag == tag.FOR_OF) {
+    const from = place(t, t.nodes[h.root].kids[0])
+    if (from.root >= 0 && from.root == here.root && from.field == here.field) { return "[]" + h.field }
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME && here.root >= 0 && here.field == "" && t.nodes[here.root].tag == tag.CONST_DECL) {
+    const given = ast.initializer(t, here.root, -1)
+    if (given >= 0 && (t.nodes[given].tag == tag.RECORD_LIT || t.nodes[given].tag == tag.LIST_LIT)) { return inside(t, h, given) }
+  }
+  if (kind == tag.RECORD_LIT || kind == tag.LIST_LIT) {
+    const kids = t.nodes[id].kids
+    for (let i = 0; i < kids.length; i += 1) {
+      const kid = kids[i]
+      if (kid < 0) { continue }
+      if (kind == tag.LIST_LIT) {
+        const field = inside(t, h, kid)
+        if (field != null) { return `[${i}]` + field }
+      } else if (t.nodes[kid].tag == tag.ENTRY) {
+        const field = inside(t, h, t.nodes[kid].kids[0])
+        if (field != null) { return "." + t.nodes[kid].text + field }
+      }
+    }
+  }
+  return null
+}
+
+function pending(t: schema.Tree, b: schema.Table, calls: callers.Calls, fn: int, site: int, token: Place, stack: int[]): bool {
+  if (token.root < 0 || stack.indexOf(fn) >= 0) { return false }
+  let parents: int[] = []
+  if (!loophandles.locate(t, t.nodes[fn].kids[3], site, parents)) { return false }
+  parents.push(site)
+  let trail = stack
+  trail.push(fn)
+  let h: loophandles.Resource = { open: -1, root: token.root, field: token.field, release: "jobs.release", stack: trail, job: { calls: calls, fn: fn, passing: false, delegated: false } }
+  const leak = loophandles.suffix(t, b, parents, 0, parents.length - 1, h, fn, loophandles.EXIT)
+  if (leak == loophandles.CLOSED) { return true }
+  const param = callers.paramsOf(t, fn).indexOf(token.root)
+  if (param < 0 || !offered(t, b, calls, fn, param, token.field, trail)) { return false }
+  h.job = { calls: calls, fn: fn, passing: true, delegated: false }
+  return loophandles.suffix(t, b, parents, 0, parents.length - 1, h, loophandles.CLOSED, loophandles.EXIT) == loophandles.CLOSED
+}
+
+function returned(t: schema.Tree, b: schema.Table, h: loophandles.Resource, id: int): bool {
+  const job = h.job
+  if (job == null || job.delegated) { return false }
+  if (job.passing) { return true }
+  const field = inside(t, h, id)
+  return field != null && offered(t, b, job.calls, job.fn, -1, field, h.stack)
+}
+
+function offered(t: schema.Tree, b: schema.Table, calls: callers.Calls, fn: int, param: int, field: string, stack: int[]): bool {
+  const first = callers.first(calls, fn)
+  if (first < 0) { return false }
+  for (let i = first; i >= 0; i = calls.links[i + 2]) {
+    const site = calls.links[i]
+    const caller = calls.links[i + 1]
+    if (stack.indexOf(caller) >= 0) { return false }
+    if (param >= 0) {
+      if (param + 1 >= t.nodes[site].kids.length) { return false }
+      let token = place(t, t.nodes[site].kids[param + 1])
+      token.field += field
+      if (!pending(t, b, calls, caller, site, token, stack)) { return false }
+    } else if (!received(t, b, calls, caller, site, field, stack)) {
+      return false
+    }
+  }
+  return true
+}
+
+function received(t: schema.Tree, b: schema.Table, calls: callers.Calls, fn: int, site: int, path: string, stack: int[]): bool {
+  let field = path
+  let at = site
+  while (true) {
+    const id = callers.above(calls, at)
+    if (id < 0) { return false }
+    const kind = t.nodes[id].tag
+    const kids = t.nodes[id].kids
+    if (kind == tag.CONST_DECL || kind == tag.LET_DECL) {
+      return pending(t, b, calls, fn, id, { root: id, field: field }, stack)
+    }
+    if (kind == tag.ASSIGN && at == kids[1]) {
+      let token = place(t, kids[0])
+      token.field += field
+      return pending(t, b, calls, fn, id, token, stack)
+    }
+    if (kind == tag.RETURN_STMT) {
+      let trail = stack
+      trail.push(fn)
+      return offered(t, b, calls, fn, -1, field, trail)
+    }
+    if (kind == tag.FOR_OF && at == kids[0] && field.startsWith("[")) {
+      const next = field.slice(field.indexOf("]") + 1, field.length)
+      return consumed(t, b, calls, fn, id, next, kids[1], stack)
+    }
+    if (kind == tag.CALL) {
+      const target = t.nodes[id].target
+      if ((target == "#jobs.release" || target == "#jobs.taken") && field == "" && kids[1] == at) { return true }
+      return helper(t, b, calls, id, kids.indexOf(at) - 1, field, stack)
+    }
+    if (kind == tag.MEMBER && field.startsWith("." + t.nodes[id].text)) {
+      field = field.slice(t.nodes[id].text.length + 1, field.length)
+    } else if (kind == tag.INDEX && at == kids[0] && t.nodes[kids[1]].tag == tag.INTEGER) {
+      const index = `[${t.nodes[kids[1]].text}]`
+      if (!field.startsWith(index)) { return false }
+      field = field.slice(index.length, field.length)
+    } else if (kind == tag.ENTRY) {
+      field = "." + t.nodes[id].text + field
+    } else if (kind != tag.RECORD_LIT) {
+      return false
+    }
+    at = id
+  }
+  return false
+}
+
+function consumed(t: schema.Tree, b: schema.Table, calls: callers.Calls, fn: int, root: int, field: string, body: int, stack: int[]): bool {
+  let trail = stack
+  trail.push(fn)
+  const inner: loophandles.Resource = { open: -1, root: root, field: field, release: "jobs.release", stack: trail, job: { calls: calls, fn: fn, passing: false, delegated: true } }
+  const path: loophandles.Path = { stop: loophandles.EXIT, again: loophandles.EXIT, faults: new Map() }
+  return loophandles.through(t, b, inner, path, body, fn) == loophandles.CLOSED
+}
+
+function helper(t: schema.Tree, b: schema.Table, calls: callers.Calls, site: int, index: int, field: string, stack: int[]): bool {
+  const fn = t.nodes[site].ref
+  if (fn < 0 || t.nodes[fn].tag != tag.FN || stack.indexOf(fn) >= 0 || freshcheck.retained(t, fn)) { return false }
+  const params = callers.paramsOf(t, fn)
+  return index >= 0 && index < params.length && consumed(t, b, calls, fn, params[index], field, t.nodes[fn].kids[3], stack)
+}
+
+function takes(t: schema.Tree, b: schema.Table, h: loophandles.Resource, id: int): bool {
+  const job = h.job
+  if (job == null) { return false }
+  const target = t.nodes[id].target
+  const kids = t.nodes[id].kids
+  if (target == "#jobs.taken" || target == "#jobs.release") { return same(t, h, kids[1]) }
+  if (t.nodes[id].ref < 0) { return false }
+  for (let i = 1; i < kids.length; i += 1) {
+    const field = inside(t, h, kids[i])
+    if (field == null || !helper(t, b, job.calls, id, i - 1, field, h.stack)) { continue }
+    return true
+  }
+  return false
+}

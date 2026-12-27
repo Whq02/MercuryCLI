@@ -1,3 +1,9 @@
+const HOST_PATH = regex.compile("^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(:\\d+)?/(.*/)?(mcp|sse)/?$", "i")
+const LOOPBACK = regex.compile("^(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d+)?(/|$)", "i")
+const REMOTE = ["sse", "http", "ws"]
+
+const UNUSED: commandLine.Option[] = unusedOptions()
+
 const ADD: subcommands.Sub = {
   name: "add",
   args: "[name] [commandOrUrl] [args...]",
@@ -5,20 +11,43 @@ const ADD: subcommands.Sub = {
   arguments: [["name", "The name of the server"], ["commandOrUrl", "The command that starts the server, or its address"], ["args", "The arguments of that command"]],
   options: [
     { flags: "-s, --scope <scope>", words: "Where Mercury saves the server: local, user or project", initial: "\"local\"" },
-    { flags: "-t, --transport <transport>", words: "The transport of the server: `stdio`, `sse` or `http`" },
-    { flags: "-e, --env <env...>", words: "Environment variables for a stdio server, as KEY=VALUE", initial: "[]", repeats: true },
-    { flags: "-H, --header <header...>", words: "HTTP headers for an SSE or HTTP server", initial: "[]", repeats: true },
-    { flags: "--client-id <clientId>", words: "OAuth client id" },
+    { flags: "-t, --transport <transport>", also: ["--type"], words: "The transport of the server: `stdio`, `sse` or `http`" },
+    { flags: "-e, --env <env...>", words: "Environment variables for a stdio server, as KEY=VALUE", initial: "[]", repeats: true, more: assigns },
+    { flags: "-H, --header <header...>", words: "HTTP headers for an SSE or HTTP server", initial: "[]", repeats: true, more: namesHeader },
+    { flags: "--client-id <clientId>", also: ["--oauth-client-id"], words: "OAuth client id" },
     { flags: "--client-secret", words: "Ask for the OAuth client secret, or read it from MERCURY_MCP_CLIENT_SECRET" },
     { flags: "--callback-port <port>", words: "The port for the OAuth callback" },
+    { flags: "--url <url>", words: "", hidden: true },
+    { flags: "--web", words: "", hidden: true },
+    { flags: "--bearer-token-env-var <name>", words: "", hidden: true },
+    { flags: "--oauth-client-secret <secret>", words: "", hidden: true },
+    ...UNUSED,
   ],
   after: examples,
+  passesOn: namesProgram,
   run: addMcpServer,
+}
+
+function unusedOptions(): commandLine.Option[] {
+  return ["--timeout <ms>", "--trust", "--description <text>", "--include-tools <tools>", "--exclude-tools <tools>", "--no-oauth", "--oauth-redirect-uri <uri>", "--oauth-authorization-url <url>", "--oauth-token-url <url>", "--oauth-scopes <scopes>"].map(flags => ({ flags, words: "", hidden: true }))
 }
 
 function examples(): string {
   const cmd = product.binaryName()
-  return `\nExamples:\n  ${cmd} mcp add docs https://docs.example.com/mcp --transport http\n  ${cmd} mcp add gateway https://gw.example.com/mcp --transport http --header "Authorization: Bearer TOKEN"\n  ${cmd} mcp add tools -e API_KEY=secret -- npx run-tools\n  ${cmd} mcp add runner -- my-server --flag value\n`
+  return `\nExamples:\n  ${cmd} mcp add docs https://docs.example.com/mcp\n  ${cmd} mcp add gateway https://gw.example.com/mcp --header "Authorization: Bearer TOKEN"\n  ${cmd} mcp add tools -e API_KEY=secret -- npx run-tools\n  ${cmd} mcp add runner -- my-server --flag value\n`
+}
+
+function namesProgram(operands: string[]): bool {
+  return operands.length > 1 && !operands[1].includes("://")
+}
+
+function assigns(word: string): bool {
+  return word.indexOf("=") > 0
+}
+
+function namesHeader(word: string): bool {
+  const colon = word.indexOf(":")
+  return colon >= 0 && !word.slice(colon + 1).startsWith("//")
 }
 
 function parseEnvAssignments(pairs: string[]): Map<string, json.Value> fails mcpClient.Failed {
@@ -33,14 +62,12 @@ function parseEnvAssignments(pairs: string[]): Map<string, json.Value> fails mcp
   return env
 }
 
-function resemblesUrl(value: string): bool {
+function addressOf(value: string): string uses files {
   const lower = value.toLowerCase()
-  let cut = 0
-  while (cut < lower.length && lower[cut] != "?" && lower[cut] != "#") {
-    cut += 1
+  if (["http://", "https://", "ws://", "wss://"].some(start => lower.startsWith(start))) {
+    return value
   }
-  const pathPart = lower.slice(0, cut)
-  return lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("localhost") || pathPart.endsWith("/sse") || pathPart.endsWith("/mcp")
+  return regex.test(LOOPBACK, value) ? `http://${value}` : regex.test(HOST_PATH, value) && !folders.exists(value) ? `https://${value}` : ""
 }
 
 function describeMcpConfigFilePath(scope: string): string uses files, shell {
@@ -63,7 +90,7 @@ function stringsJson(m: Map<string, string>): json.Value {
 function addMcpServer(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
   const cmd = product.binaryName()
   const name = operands.at(0) ?? ""
-  const commandOrUrl = operands.at(1) ?? ""
+  const commandOrUrl = operands.at(1) ?? commandLine.text(given, "url") ?? ""
   const args = operands.slice(2)
   let summary = ""
   try {
@@ -74,22 +101,22 @@ function addMcpServer(operands: string[], given: Map<string, string[]>): int use
       fail mcpClient.Failed { message: "A command (or URL) is required when a server name is given." }
     }
     const scope = mcpUtils.ensureConfigScope(commandLine.text(given, "scope") ?? "")
-    const transportGiven = commandLine.text(given, "transport")
-    const transport = mcpUtils.ensureTransport(transportGiven ?? "")
-    if (transportGiven == null && resemblesUrl(commandOrUrl)) {
-      const redacted = redactHeaders.describeUrlRedacted(commandOrUrl)
-      const remoteExamples = ["http", "sse"].map(remote => `  ${cmd} mcp add ${name} ${redacted} --transport ${remote}`).join("\n")
-      screen.error(`Warning: "${redacted}" looks like a URL but no transport was specified, so it is being registered as a stdio COMMAND.\nFor a remote server use:\n${remoteExamples}`)
+    const address = addressOf(commandOrUrl)
+    const transport = mcpUtils.ensureTransport(mcpServerRecords.kindOf(commandLine.text(given, "transport") ?? "", address))
+    const unused = UNUSED.map(option => option.flags.split(" ")[0]).filter(flag => given.has(commandLine.shape({ flags: flag, words: "" }).key))
+    if (unused.length > 0) {
+      screen.error(`Warning: Mercury does not use ${unused.join(", ")}.`)
     }
     const clientId = commandLine.text(given, "clientId")
     const callbackText = commandLine.text(given, "callbackPort")
     let raw: Map<string, json.Value> = { type: transport }
     let headers: Map<string, string> | null = null
     let shouldReadSecret = false
-    if (transport == "sse" || transport == "http") {
-      const headerList = commandLine.list(given, "header")
+    if (REMOTE.includes(transport)) {
+      const token = commandLine.text(given, "bearerTokenEnvVar")
+      const headerList = commandLine.list(given, "header").concat(token == null ? [] : [`Authorization: Bearer \${${token}}`])
       headers = headerList.length > 0 ? mcpUtils.parseHeaders(headerList) : null
-      raw.set("url", commandOrUrl)
+      raw.set("url", address == "" ? commandOrUrl : address)
       if (headers != null) {
         raw.set("headers", stringsJson(headers))
       }
@@ -138,7 +165,7 @@ function addMcpServer(operands: string[], given: Map<string, string[]>): int use
     if (config == null) {
       fail mcpClient.Failed { message: `Invalid MCP server configuration: ${serverConfigs.configProblem(raw)}` }
     }
-    const clientSecret = shouldReadSecret ? mcp.readClientSecret() : null
+    const clientSecret = commandLine.text(given, "oauthClientSecret") ?? (shouldReadSecret ? mcp.readClientSecret() : null)
     try {
       serverConfigs.addMcpConfig(name, raw, scope)
     } catch (e: serverConfigs.ConfigFault) {
@@ -147,7 +174,7 @@ function addMcpServer(operands: string[], given: Map<string, string[]>): int use
     if (clientSecret != null) {
       mcpOAuth.saveMcpClientSecret(name, config, clientSecret)
     }
-    if (transport == "sse" || transport == "http") {
+    if (REMOTE.includes(transport)) {
       let lines = [`Added ${transport.toUpperCase()} MCP server ${name} at ${redactHeaders.describeUrlRedacted(commandOrUrl)} (${scope} scope)`]
       if (headers != null && headers.size > 0) {
         lines.push(`headers: ${redactHeaders.describeHeadersRedacted(headers)}`)

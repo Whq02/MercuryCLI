@@ -1,21 +1,15 @@
-type Price = { costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float, cacheWritePerMtok?: float }
-
-type Tier = { aboveInputTokens: int, costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float, cacheWritePerMtok?: float }
-
-function qwenRegionalPrice(model: string, promptTokens: int | null, region: string | null): Price | null {
-  return qwenRegionPins.qwenRegionalPrice(model, promptTokens, region)
-}
-
-function qwenResolvedPricing(model: string, promptTokens: int | null, region: string | null): modelCost.ResolvedModelPricing | null {
-  const price = qwenRegionalPrice(model, promptTokens, region)
-  if (price == null) {
+function qwenResolvedPricing(model: string, promptTokens: int | null, region: string | null, startedAtMs: int | null): modelCost.ResolvedModelPricing | null {
+  const price = qwenRegionPins.qwenRegionalPrice(model, promptTokens, region, startedAtMs)
+  if (price == null || (price.currency ?? "USD") != "USD") {
     return null
   }
+  const hourly = price.cacheWrite1hPerMtok
   const read = price.cachedInPerMtok == null
   const write = price.cacheWritePerMtok == null
-  const costs: modelCost.ModelCosts = { inputTokens: price.costInPerMtok, outputTokens: price.costOutPerMtok, promptCacheReadTokens: price.cachedInPerMtok ?? 0.0, promptCacheWriteTokens: price.cacheWritePerMtok ?? 0.0, webSearchRequests: 0.0 }
+  const costs: modelCost.ModelCosts = { inputTokens: price.costInPerMtok, outputTokens: price.costOutPerMtok, promptCacheReadTokens: price.cachedInPerMtok ?? 0.0, promptCacheWriteTokens: price.cacheWritePerMtok ?? 0.0, longWritePerInput: hourly == null || price.costInPerMtok == 0.0 ? null : hourly / price.costInPerMtok, webSearchRequests: 0.0 }
+  const estimate = region != null && qwenRegionPins.scopeMatters(model, region)
   if (read || write) {
-    return { costs, basis: "unpriced", missingCache: { read, write } }
+    return { costs, basis: estimate ? "family-estimate" : "unpriced", missingCache: { read, write } }
   }
-  return { costs, basis: "recorded" }
+  return { costs, basis: estimate ? "family-estimate" : "recorded" }
 }

@@ -65,11 +65,6 @@ function encodePrintfFormat(bytes: int[]): string {
   return out.join("")
 }
 
-function posixDirname(path: string): string {
-  const at = path.lastIndexOf("/")
-  return at < 0 ? "." : at == 0 ? "/" : path.slice(0, at)
-}
-
 function walkBank(dir: string, prefix: string, mut results: string[]) uses files fails hostStore.HostFailed {
   const names = files.list(dir) catch {
     fail hostStore.HostFailed { message: `The bank folder could not be read: ${dir}` }
@@ -96,8 +91,8 @@ function collectLocalBankFiles(localRoot: string): string[] uses files fails hos
 
 function sendSecretOverSsh(target: hostSsh.SshTarget, remotePath: string, secret: string) uses files, shell fails hostStore.HostFailed {
   const cleanRemote = validateRemotePath(remotePath)
-  const dir = posixDirname(cleanRemote)
-  const script = `umask 077 && mkdir -p -- ${boxExecution.shQuote(dir)} && chmod 700 -- ${boxExecution.shQuote(dir)} && rm -f -- ${boxExecution.shQuote(cleanRemote)} && cat > ${boxExecution.shQuote(cleanRemote)}`
+  const dir = filesPath.posixDirname(cleanRemote)
+  const script = `umask 077 && mkdir -p -- ${shellQuoting.posixSingleQuote(dir)} && chmod 700 -- ${shellQuoting.posixSingleQuote(dir)} && rm -f -- ${shellQuoting.posixSingleQuote(cleanRemote)} && cat > ${shellQuoting.posixSingleQuote(cleanRemote)}`
   hostSsh.hostRunInput("ssh", ["-T", ...hostSsh.sshArguments(target), script], secret, 30000, 12000)
 }
 
@@ -140,7 +135,7 @@ function remaining(deadline: int): int uses clock fails hostStore.HostFailed {
 }
 
 function probeRemoteSizes(args: string[], remoteRoot: string, entries: LocalEntry[], timeoutMs: int): Map<string, int> uses files, shell fails hostStore.HostFailed {
-  const script = ["set -eu", `root=${boxExecution.shQuote(remoteRoot)}`, "mkdir -p -- \"$root\"", "while IFS= read -r rel; do", "  p=\"$root/$rel\"", "  if [ -f \"$p\" ] && [ ! -L \"$p\" ]; then", "    sz=$(wc -c < \"$p\")", "    printf '%s\\t%s\\n' \"$((sz + 0))\" \"$rel\"", "  fi", "done"].join("\n")
+  const script = ["set -eu", `root=${shellQuoting.posixSingleQuote(remoteRoot)}`, "mkdir -p -- \"$root\"", "while IFS= read -r rel; do", "  p=\"$root/$rel\"", "  if [ -f \"$p\" ] && [ ! -L \"$p\" ]; then", "    sz=$(wc -c < \"$p\")", "    printf '%s\\t%s\\n' \"$((sz + 0))\" \"$rel\"", "  fi", "done"].join("\n")
   const payload = `${entries.map(entry => entry.rel).join("\n")}${entries.length > 0 ? "\n" : ""}`
   const output = hostSsh.hostRunInput("ssh", ["-T", ...args, script], payload, timeoutMs, max(16384, payload.length + entries.length * 32))
   let sizes: Map<string, int> = new Map()
@@ -160,7 +155,7 @@ function probeRemoteSizes(args: string[], remoteRoot: string, entries: LocalEntr
 }
 
 function verifyRemoteChecksums(args: string[], remoteRoot: string, checksums: SshSendChecksums, timeoutMs: int): Checked uses files, shell fails hostStore.HostFailed {
-  const script = ["set -eu", `mkdir -p -- ${boxExecution.shQuote(remoteRoot)}`, `cat > ${boxExecution.shQuote(`${remoteRoot}/SHA256SUMS`)}`, `cd -- ${boxExecution.shQuote(remoteRoot)}`, "rc=0", "LC_ALL=C sha256sum -c SHA256SUMS || rc=$?", "printf 'MERCURY_SHA256_EXIT %s\\n' \"$rc\""].join("\n")
+  const script = ["set -eu", `mkdir -p -- ${shellQuoting.posixSingleQuote(remoteRoot)}`, `cat > ${shellQuoting.posixSingleQuote(`${remoteRoot}/SHA256SUMS`)}`, `cd -- ${shellQuoting.posixSingleQuote(remoteRoot)}`, "rc=0", "LC_ALL=C sha256sum -c SHA256SUMS || rc=$?", "printf 'MERCURY_SHA256_EXIT %s\\n' \"$rc\""].join("\n")
   const output = hostSsh.hostRunInput("ssh", ["-T", ...args, script], checksums.text, timeoutMs, max(65536, checksums.text.length * 2 + 8192))
   let rc = 1
   let failed: string[] = []
@@ -184,7 +179,7 @@ function verifyRemoteChecksums(args: string[], remoteRoot: string, checksums: Ss
 function sendSmall(args: string[], remoteRoot: string, small: LocalEntry[], deadline: int, counts: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock, random fails hostStore.HostFailed {
   let dirs: string[] = [remoteRoot]
   for (const entry of small) {
-    const dir = posixDirname(`${remoteRoot}/${entry.rel}`)
+    const dir = filesPath.posixDirname(`${remoteRoot}/${entry.rel}`)
     if (!dirs.includes(dir)) {
       dirs.push(dir)
     }
@@ -195,7 +190,7 @@ function sendSmall(args: string[], remoteRoot: string, small: LocalEntry[], dead
   const child = hostSsh.hostStart("ssh", ["-T", ...args, "sh -eu"], null)
   let open = true
   for (let i = 0; open && i < dirs.length; i += MKDIR_BATCH_SIZE) {
-    open = hostSsh.hostWrite(child, `mkdir -p -- ${dirs.slice(i, i + MKDIR_BATCH_SIZE).map(boxExecution.shQuote).join(" ")}\n`)
+    open = hostSsh.hostWrite(child, `mkdir -p -- ${dirs.slice(i, i + MKDIR_BATCH_SIZE).map(shellQuoting.posixSingleQuote).join(" ")}\n`)
   }
   for (const entry of small) {
     if (!open) {
@@ -205,7 +200,7 @@ function sendSmall(args: string[], remoteRoot: string, small: LocalEntry[], dead
       shell.stop(child)
       fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
-    const quoted = boxExecution.shQuote(`${remoteRoot}/${entry.rel}`)
+    const quoted = shellQuoting.posixSingleQuote(`${remoteRoot}/${entry.rel}`)
     if (entry.size == 0) {
       open = hostSsh.hostWrite(child, `{ [ ! -L ${quoted} ] || rm -f -- ${quoted}; } && : > ${quoted}\n`)
       continue
@@ -229,8 +224,8 @@ function sendSmall(args: string[], remoteRoot: string, small: LocalEntry[], dead
 
 function sendLarge(args: string[], remoteRoot: string, item: LargeEntry, deadline: int, counts: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock, random fails hostStore.HostFailed {
   const remotePath = `${remoteRoot}/${item.entry.rel}`
-  const parentDir = boxExecution.shQuote(posixDirname(remotePath))
-  const cmd = item.offset > 0 ? `mkdir -p -- ${parentDir} && cat >> ${boxExecution.shQuote(remotePath)}` : `mkdir -p -- ${parentDir} && rm -f -- ${boxExecution.shQuote(remotePath)} && cat > ${boxExecution.shQuote(remotePath)}`
+  const parentDir = shellQuoting.posixSingleQuote(filesPath.posixDirname(remotePath))
+  const cmd = item.offset > 0 ? `mkdir -p -- ${parentDir} && cat >> ${shellQuoting.posixSingleQuote(remotePath)}` : `mkdir -p -- ${parentDir} && rm -f -- ${shellQuoting.posixSingleQuote(remotePath)} && cat > ${shellQuoting.posixSingleQuote(remotePath)}`
   let sent = counts.sent
   let transferred = counts.transferred
   const child = hostSsh.hostStart("ssh", ["-T", ...args, cmd], null)
@@ -307,32 +302,28 @@ function sendFilesOverSsh(target: hostSsh.SshTarget, localRoot: string, givenRoo
   }
   const args = hostSsh.sshArguments(target)
   const deadline = clock.now() + timeoutMs
-  const t0 = clock.now()
+  const t0 = clock.awake()
   let counts = transferPass(args, remoteRoot, entries, [], true, checksums, deadline, { sent: 0, transferred: 0 }, totalBytes, progress, stopped)
-  let transferMs = max(1, clock.now() - t0)
+  let transferMs = max(1, clock.awake() - t0)
   if (checksums != null) {
     verify()
     const firstCheck = verifyRemoteChecksums(args, remoteRoot, checksums, remaining(deadline))
     if (!firstCheck.ok) {
       if (firstCheck.failed.length == 0) {
-        fail hostStore.HostFailed { message: `The files in ${remoteRoot} on the machine could not be checked against SHA256SUMS: ${tailOf(firstCheck.output.trim(), 500)}` }
+        fail hostStore.HostFailed { message: `The files in ${remoteRoot} on the machine could not be checked against SHA256SUMS: ${strings.tail(firstCheck.output.trim(), 500)}` }
       }
       retry(firstCheck.failed)
-      const tRetry = clock.now()
+      const tRetry = clock.awake()
       counts = transferPass(args, remoteRoot, entries.filter(entry => firstCheck.failed.includes(entry.rel)), firstCheck.failed, false, checksums, deadline, counts, totalBytes, progress, stopped)
-      transferMs += max(1, clock.now() - tRetry)
+      transferMs += max(1, clock.awake() - tRetry)
       verify()
       const secondCheck = verifyRemoteChecksums(args, remoteRoot, checksums, remaining(deadline))
       if (!secondCheck.ok) {
-        fail hostStore.HostFailed { message: `Sent again and still not the bytes SHA256SUMS names: ${secondCheck.failed.length > 0 ? secondCheck.failed.join(", ") : tailOf(secondCheck.output.trim(), 500)}${itemGap.GAP}check the bank on this computer (v in Bank)` }
+        fail hostStore.HostFailed { message: `Sent again and still not the bytes SHA256SUMS names: ${secondCheck.failed.length > 0 ? secondCheck.failed.join(", ") : strings.tail(secondCheck.output.trim(), 500)}${itemGap.GAP}check the bank on this computer (v in Bank)` }
       }
     }
   }
   const sent: float = counts.sent
   const ms: float = transferMs
   return { sentBytes: counts.sent, bytesPerSecond: sent * 1000.0 / ms }
-}
-
-function tailOf(text: string, chars: int): string {
-  return text.length > chars ? text.slice(text.length - chars) : text
 }

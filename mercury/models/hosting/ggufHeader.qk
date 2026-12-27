@@ -1,16 +1,16 @@
 const SHIPPED_ENGINE_TABLE = carried("vendor/host/llamacpp-engine.json")
 
-type GgufHeader = { version: int, tensorCount: int, architecture?: string, kv: Map<string, json.Value>, tensors: string[], types: int[], offsets: int[], dims: int[][], headerBytes: int }
+type GgufHeader = { architecture?: string, kv: Map<string, json.Value>, tensors: string[], types: int[], headerBytes: int }
 
 type EngineBuilds = { floor: int, through: int, architectures: Map<string, int>, preTokenizers: Map<string, int> }
 
 type EngineTable = { llamacpp: string, build: int, architectures: string[], preTokenizers: string[], bpeTokenizers: string[], tensors: string[], types: Map<string, int>, typeCount: int, builds: EngineBuilds }
 
-type GgufEngineVerdict = { state: "known" | "unknown" | "unchecked", words: string, firstBuild?: int }
+type GgufEngineVerdict = { state: "known" | "unknown" | "unchecked", words: string }
 
 type GgufParse = { state: "ok" | "more" | "bad", header?: GgufHeader, reason: string }
 
-type GgufHeaderRead = { ok: bool, header?: GgufHeader, bytes: int, raw: string, status?: int, words: string, bad: bool }
+type GgufHeaderRead = { ok: bool, header?: GgufHeader, raw: string, status?: int, words: string, bad: bool }
 
 type GgufEngineCheck = { state: "known" | "unknown" | "unread", words: string }
 
@@ -18,7 +18,7 @@ type Cursor = { bytes: string, pos: int }
 
 type EngineName = { kind: string, name: string, known: string[], first: int | null }
 
-type PinFault = { fault: string, firstBuild: int | null }
+type PinFault = { fault: string }
 
 type Ranged = { status: int, bytes: string, location: string | null }
 
@@ -32,7 +32,6 @@ const FIRST_CHUNK = 262144
 const NEXT_CHUNK_MOST = 8388608
 const READ_TIMEOUT_MS = 20000
 const SCALAR_ARRAY_KEEP = 1024
-const MAX_SAFE = 9007199254740991
 const SHARD_NAME = regex.compile("-00001-of-(\\d{5})\\.gguf$", "i")
 const DIGITS = regex.compile("^\\d+$", "")
 const TENSOR_END = regex.compile("\\.(?:weight|bias)$", "")
@@ -90,20 +89,6 @@ function signed(value: int, bits: int): int {
   return value >= top ? value - (top << 1) : value
 }
 
-function float32Of(bits: int): float {
-  const sign = (bits >> 31) & 1
-  const exponent = (bits >> 23) & 255
-  const mantissa = bits & 8388607
-  if (exponent == 0) {
-    const tiny = (mantissa * 1.0) * Math.pow(2.0, -149.0)
-    return sign == 1 ? -tiny : tiny
-  }
-  if (exponent == 255) {
-    return float.of((sign << 63) | (2047 << 52) | (mantissa << 29))
-  }
-  return float.of((sign << 63) | ((exponent - 127 + 1023) << 52) | (mantissa << 29))
-}
-
 function u32(mut c: Cursor): int fails NeedMore {
   need(c, 4)
   const value = littleEndian(c, c.pos, 4)
@@ -122,10 +107,6 @@ function u64(mut c: Cursor): int fails NeedMore | BadGguf {
   return value
 }
 
-function decimalOf(x: float): json.Value {
-  return { kind: "decimal", literal: `${x}` }
-}
-
 function scalar(mut c: Cursor, type: int): json.Value fails NeedMore | BadGguf {
   const size = scalarSize(type)
   if (size == 0) {
@@ -142,11 +123,11 @@ function scalar(mut c: Cursor, type: int): json.Value fails NeedMore | BadGguf {
     3 => signed(raw, 16),
     4 => raw,
     5 => signed(raw, 32),
-    6 => decimalOf(float32Of(raw)),
+    6 => jsonvalue.decimal(wasm.double(raw)),
     7 => raw != 0,
     10 => raw,
     11 => raw,
-    _ => decimalOf(float.of(raw))
+    _ => jsonvalue.decimal(float.of(raw))
   }
 }
 
@@ -231,7 +212,6 @@ function parseGgufHeader(bytes: string): GgufParse {
     let tensors: string[] = []
     let types: int[] = []
     let offsets: int[] = []
-    let shapes: int[][] = []
     for (let i = 0; i < tensorCount; i += 1) {
       const name = text(c)
       const dims = u32(c)
@@ -242,7 +222,6 @@ function parseGgufHeader(bytes: string): GgufParse {
       for (let d = 0; d < dims; d += 1) {
         shape.push(u64(c))
       }
-      shapes.push(shape)
       const type = u32(c)
       offsets.push(u64(c))
       tensors.push(name)
@@ -250,7 +229,7 @@ function parseGgufHeader(bytes: string): GgufParse {
     }
     const named = kv.get("general.architecture")
     const architecture = named != null && named.kind == "string" ? named.string : null
-    return { state: "ok", header: { version, tensorCount, architecture, kv, tensors, types, offsets, dims: shapes, headerBytes: c.pos }, reason: "" }
+    return { state: "ok", header: { architecture, kv, tensors, types, headerBytes: c.pos }, reason: "" }
   } catch (e: NeedMore) {
     return { state: "more", reason: "" }
   } catch (e: BadGguf) {
@@ -310,7 +289,7 @@ function engineWords(table: EngineTable, ownEngine: bool): string {
 function pinFault(header: GgufHeader | null, table: EngineTable, ownEngine: bool): PinFault | null {
   const architecture = header?.architecture
   if (header == null || architecture == null || architecture == "") {
-    return { fault: "its header names no architecture", firstBuild: null }
+    return { fault: "its header names no architecture" }
   }
   const names = engineNames(header, architecture, table)
   const missing = names.find(name => !name.known.includes(name.name))
@@ -318,7 +297,7 @@ function pinFault(header: GgufHeader | null, table: EngineTable, ownEngine: bool
     return null
   }
   const unknown = `its ${missing.kind} "${missing.name}" is not known to ${engineWords(table, ownEngine)}`
-  return { fault: unknown + (ownEngine ? `${itemGap.GAP}a newer llama.cpp is needed` : `, the engine Mercury runs${itemGap.GAP}choose another model; its other quantisations carry the same ${missing.kind}`), firstBuild: firstBuildOf(names) }
+  return { fault: unknown + (ownEngine ? `${itemGap.GAP}a newer llama.cpp is needed` : `, the engine Mercury runs${itemGap.GAP}choose another model; its other quantisations carry the same ${missing.kind}`) }
 }
 
 function buildVerdict(header: GgufHeader | null, build: int, table: EngineTable): GgufEngineVerdict {
@@ -342,12 +321,12 @@ function buildVerdict(header: GgufHeader | null, build: int, table: EngineTable)
   const firstBuild = firstBuildOf(names) ?? 0
   const late = names.find(name => (name.first ?? 0) > max(build, floor))
   if (late != null) {
-    return { state: "unknown", words: `engine cannot load this file: its ${late.kind} "${late.name}" is not known to ${at}${itemGap.GAP}llama.cpp b${firstBuild} or newer knows it`, firstBuild }
+    return { state: "unknown", words: `engine cannot load this file: its ${late.kind} "${late.name}" is not known to ${at}${itemGap.GAP}llama.cpp b${firstBuild} or newer knows it` }
   }
   if (build < floor) {
     return { state: "unchecked", words: `not checked: ${at} is older than b${floor}, the oldest build Mercury has read` }
   }
-  return { state: "known", words: `header read${itemGap.GAP}${names.map(name => `${name.kind} ${name.name}`).join(itemGap.GAP)}${itemGap.GAP}known to ${at}`, firstBuild }
+  return { state: "known", words: `header read${itemGap.GAP}${names.map(name => `${name.kind} ${name.name}`).join(itemGap.GAP)}${itemGap.GAP}known to ${at}` }
 }
 
 function tensorTypeFault(headers: GgufHeader[], table: EngineTable, ownEngine: bool): string | null {
@@ -421,10 +400,9 @@ function compareGgufWithEngine(headers: GgufHeader[], build: int | null): GgufEn
   const engine = engineWords(table, ownEngine)
   const pin = pinFault(first, table, ownEngine)
   if (pin != null) {
-    return { state: "unknown", words: `engine cannot load this file: ${pin.fault}`, firstBuild: pin.firstBuild }
+    return { state: "unknown", words: `engine cannot load this file: ${pin.fault}` }
   }
   const head = headers[0]
-  const firstBuild = firstBuildOf(engineNames(head, head.architecture ?? "", table))
   let names: string[] = []
   for (const header of headers) {
     names.push(...header.tensors)
@@ -459,7 +437,7 @@ function compareGgufWithEngine(headers: GgufHeader[], build: int | null): GgufEn
     const unreadWords = count - headers.length == 1 ? `shard ${count} of ${count} was` : `shards ${headers.length + 1} to ${count} of ${count} were`
     return { state: "unchecked", words: `not checked: ${unreadWords} not read` }
   }
-  return { state: "known", words: `header read${itemGap.GAP}architecture ${head.architecture ?? ""}${itemGap.GAP}${names.length} tensors in ${families.length} families, all known to ${engine}`, firstBuild }
+  return { state: "known", words: `header read${itemGap.GAP}architecture ${head.architecture ?? ""}${itemGap.GAP}${names.length} tensors in ${families.length} families, all known to ${engine}` }
 }
 
 function readRange(url: string, start: int, end: int, token: string | null): Ranged uses network {
@@ -515,7 +493,7 @@ function rangedOf(status: int, location: string | null, body: string, want: int)
 }
 
 function unreadHeader(words: string, status: int | null, bad: bool): GgufHeaderRead {
-  return { ok: false, bytes: 0, raw: "", status, words, bad }
+  return { ok: false, raw: "", status, words, bad }
 }
 
 function readGgufHeader(url: string, token: string | null): GgufHeaderRead uses network {
@@ -564,7 +542,7 @@ function readGgufHeader(url: string, token: string | null): GgufHeaderRead uses 
     const parsed = parseGgufHeader(have)
     const header = parsed.header
     if (parsed.state == "ok" && header != null) {
-      return { ok: true, header, bytes: have.length, raw: have.slice(0, header.headerBytes), words: "", bad: false }
+      return { ok: true, header, raw: have.slice(0, header.headerBytes), words: "", bad: false }
     }
     if (parsed.state == "bad") {
       return unreadHeader(parsed.reason, null, true)
@@ -574,7 +552,7 @@ function readGgufHeader(url: string, token: string | null): GgufHeaderRead uses 
     }
     step = min(step * 4, NEXT_CHUNK_MOST)
   }
-  return unreadHeader(`the file header is larger than ${Math.round(cap / 1024 / 1024)} MB`, null, false)
+  return unreadHeader(`the file header is larger than ${Math.round(cap / 1024.0 / 1024.0)} MB`, null, false)
 }
 
 function hubFileUrl(base: string, repo: string, revision: string, path: string): string {
@@ -582,7 +560,7 @@ function hubFileUrl(base: string, repo: string, revision: string, path: string):
   while (root.endsWith("/")) {
     root = root.slice(0, root.length - 1)
   }
-  return `${root}/${repo.split("/").map(part => webUrl.encodeURIComponent(part)).join("/")}/resolve/${webUrl.encodeURIComponent(revision)}/${path.split("/").map(part => webUrl.encodeURIComponent(part)).join("/")}`
+  return `${root}/${repo.split("/").map(part => percent.component(part)).join("/")}/resolve/${percent.component(revision)}/${path.split("/").map(part => percent.component(part)).join("/")}`
 }
 
 function shardPath(first: string, index: int): string {

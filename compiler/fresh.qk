@@ -41,6 +41,8 @@ function made(t: schema.Tree, id: int): bool {
       return true
     case tag.TERNARY:
       return owned(t, t.nodes[id].kids[1]) || owned(t, t.nodes[id].kids[2])
+    case tag.UNARY:
+      return !casts.stands(t, id) || owned(t, t.nodes[id].kids[0])
     case tag.LIFT:
       return t.nodes[id].target != builtin.SURE && typekey.scalar(t.nodes[t.nodes[id].kids[1]].ty) || owned(t, t.nodes[id].kids[1])
     case tag.HOLE:

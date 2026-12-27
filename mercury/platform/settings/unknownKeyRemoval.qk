@@ -1,6 +1,6 @@
 const EDITABLE_SOURCES: settingSources.EditableSettingSource[] = ["userSettings", "projectSettings", "localSettings"]
 
-type UnknownKeyRemoval = { source: settingSources.EditableSettingSource, file: string, keys: string[] }
+type UnknownKeyRemoval = { source: settingSources.EditableSettingSource, keys: string[] }
 
 function isObjectPath(path: string): bool {
   return path == "" || path.split(".").every(segment => segment != "" && int(segment) == null)
@@ -34,7 +34,7 @@ function removableUnknownKeys(errors: validation.ValidationError[]): UnknownKeyR
       }
     }
     if (keys.length > 0) {
-      removals.push({ source, file, keys })
+      removals.push({ source, keys })
     }
   }
   return removals

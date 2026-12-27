@@ -50,7 +50,7 @@ function listed(ctx: resourceContracts.ResourceContext): resourceContracts.Resou
       children.push({ ref: resourceContracts.formatRef("execution", record.spec.id), title: record.spec.label, summary: describeRecord(record) })
     }
   }
-  return children.slice(0, 100)
+  return children
 }
 
 function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, random {

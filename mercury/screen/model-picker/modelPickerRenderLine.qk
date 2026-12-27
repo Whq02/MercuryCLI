@@ -31,7 +31,7 @@ function cell(text: string, width: int): string {
 }
 
 function idAndState(id: string, state: string, columns: modelPickerGroups.PickerColumns, spare: int, listed: string[]): IdState {
-  const widths = modelPickerGroups.pickerIdSpan(columns, glyphs.displayWidth(id), glyphs.displayWidth(state), spare)
+  const widths = modelPickerGroups.pickerIdSpan(columns, wrap.width(id), wrap.width(state), spare)
   return { id: cell(modelPickerGroups.pickerIdText(id, widths.id - 2, listed), widths.id), state: state == "" ? repeat(" ", widths.state).join("") : cell(state, widths.state) }
 }
 

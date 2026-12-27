@@ -1,11 +1,11 @@
 const RECEIPTS_MAX = 60
 const CHECKS_MAX = 40
 
-type WalkthroughReceiptFact = { id: string, toolName: string, changedPaths: string[] }
+type WalkthroughReceiptFact = { id: string, changedPaths: string[] }
 
 type WalkthroughCheckFact = { id: string, claim: string, origin: string, state: string, refs: string[] }
 
-type WalkthroughJourneyStep = { id: string, title: string, state: string }
+type WalkthroughJourneyStep = { state: string }
 
 type WalkthroughJourneyFact = { id: string, title: string, state: string, steps: WalkthroughJourneyStep[] }
 
@@ -161,7 +161,7 @@ function gatherWalkthroughInputs(owner: string, title: string): WalkthroughInput
   let observed: WalkthroughReceiptFact[] = []
   const ring = receipts.receiptsFor(owner)
   for (const r of ring.slice(max(0, ring.length - RECEIPTS_MAX))) {
-    observed.push({ id: r.id, toolName: r.toolName, changedPaths: r.effect.changedPaths })
+    observed.push({ id: r.id, changedPaths: r.effect.changedPaths })
   }
   let checks: WalkthroughCheckFact[] = []
   const evidence = evidencePlane.evidenceFor(owner).filter(e => e.kind == "check" || e.kind == "diagnostic")
@@ -169,11 +169,11 @@ function gatherWalkthroughInputs(owner: string, title: string): WalkthroughInput
     checks.push({ id: e.id, claim: e.claim, origin: `${e.origin}`, state: `${e.state}`, refs: e.refs })
   }
   const summary = verificationState.verificationSummary(cwd, false, owner)
-  const read = observe.gitStatus(cwd)
+  const read = observe.gitChanges(cwd)
   const status = read.status
   let journeys: WalkthroughJourneyFact[] = []
   for (const j of journeyRunner.listJourneys(owner)) {
-    journeys.push({ id: j.id, title: j.objective != "" ? j.objective : j.id, state: `${j.state}`, steps: j.steps.map(s => ({ id: `${s.index}`, title: s.label, state: `${s.state}` })) })
+    journeys.push({ id: j.id, title: j.objective != "" ? j.objective : j.id, state: `${j.state}`, steps: j.steps.map(s => ({ state: `${s.state}` })) })
   }
   return {
     title,

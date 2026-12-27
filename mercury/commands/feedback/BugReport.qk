@@ -80,30 +80,13 @@ function osType(): string uses files {
   }
 }
 
-function osRelease(): string uses files, shell {
-  if (files.system() == "windows") {
-    const said = shell.run(["cmd", "/c", "ver"], { env: shell.environ() }) catch {
-      return "unknown"
-    }
-    const at = said.stdout.indexOf("Version ")
-    if (at == -1) {
-      return "unknown"
-    }
-    const parts = said.stdout.slice(at + 8).split("]")[0].trim().split(".")
-    return parts.slice(0, 3).join(".")
-  }
-  const said = shell.run(["uname", "-r"], { env: shell.environ() }) catch {
-    return "unknown"
-  }
-  return said.stdout.trim()
-}
 
 function arch(): string uses files {
   return files.target().endsWith("x86-64") ? "x64" : "arm64"
 }
 
 function platformLine(): string uses files, shell, screen {
-  return `${words.platformDisplayName()}, ${osType()} ${osRelease()}, ${arch()}, ${environmentEnv.terminalName() ?? "unknown terminal"}`
+  return `${words.platformDisplayName()}, ${osType()} ${files.release()}, ${arch()}, ${environmentEnv.terminalName() ?? "unknown terminal"}`
 }
 
 function installLine(): string uses files, shell {
@@ -113,6 +96,7 @@ function installLine(): string uses files, shell {
     "managed" => `A release (${product.binaryName()} install)`,
     "standalone" => "A release run in place, not installed",
     "nix" => "Nix",
+    "mise" => "mise",
     _ => "Unrecognized install shape"
   }
   return `${option} \u{2014} ${installProvenance.provenanceLine(p)}`
@@ -161,7 +145,8 @@ function crewmateTranscripts(record: string): Map<string, json.Value> uses files
   return found
 }
 
-function gatherReport(description: string, turns: dialog.Turn[]): Gathered uses files, shell, screen, clock, random, secrets {
+function gatherReport(description: string, book: chatBook.Book, held: dialog.Turn[]): Gathered uses files, shell, screen, clock, random, secrets {
+  const turns = chatBook.whole(book, held)
   let errors: issueForms.RecentError[] = []
   for (const entry of errorLog.getInMemoryErrors()) {
     errors.push({ error: redactSensitiveInfo(entry.error), timestamp: entry.timestamp })
@@ -171,15 +156,10 @@ function gatherReport(description: string, turns: dialog.Turn[]): Gathered uses 
   let rawTranscript: string | null = null
   const transcriptPath = transcriptsPaths.getTranscriptPathForSession(sessionId)
   if (transcriptPath != null) {
-    try {
-      const head = historyParts.historyHead(transcriptPath)
-      const totalSize = head.before + (head.end - head.start)
-      if (totalSize > 0 && totalSize <= sessionReceipts.MAX_TRANSCRIPT_READ_BYTES) {
-        rawTranscript = redactSensitiveInfo(historyParts.historyRange(head, 0, totalSize))
-      }
-    } catch (e: files.NotFound) {
-    } catch (e: files.Denied) {
-      errors.push({ error: redactSensitiveInfo(`session transcript could not be read from disk: permission denied, open '${transcriptPath}'`), timestamp: dates.iso(clock.now()) })
+    const head = historyParts.historyHead(transcriptPath)
+    const totalSize = head.before + (head.end - head.start)
+    if (totalSize > 0 && totalSize <= sessionReceipts.MAX_TRANSCRIPT_READ_BYTES) {
+      rawTranscript = redactSensitiveInfo(historyParts.historyRange(head, 0, sessionReceipts.MAX_TRANSCRIPT_READ_BYTES))
     }
   }
   const [family, model] = modelFacts()
@@ -223,7 +203,7 @@ function gatherReport(description: string, turns: dialog.Turn[]): Gathered uses 
 }
 
 function draftPaths(kind: issueForms.IssueKind): feedbackView.Paths | null uses files, shell, clock {
-  const home = envUtils.getMercuryHome()
+  const home = settings.home()
   if (home == null) {
     return null
   }
@@ -397,13 +377,13 @@ function healthTextFor(active: issueForms.IssueForm): string | null uses files, 
   return active.fields.some(f => f.source == "health") ? healthSection.gatherHealthSection() : null
 }
 
-function prepare(at: int, active: issueForms.IssueForm, finalAnswers: Map<string, string>, turns: dialog.Turn[]) uses files, shell, screen, network, clock, random, secrets {
+function prepare(at: int, active: issueForms.IssueForm, finalAnswers: Map<string, string>, book: chatBook.Book, held: dialog.Turn[]) uses files, shell, screen, network, clock, random, secrets {
   const description = descriptionOf(active, finalAnswers)
   const slug = ghIssue.issueRepoSlug()
   const titled = spawn feedbackTitle.titleOf(active, description)
   const health = spawn healthTextFor(active)
   const access = spawn accessTo(slug)
-  const gathered = gatherReport(description, turns)
+  const gathered = gatherReport(description, book, held)
   const draftedTitle = await titled
   const healthText = await health
   const accessResult = await access
@@ -439,8 +419,8 @@ function prepare(at: int, active: issueForms.IssueForm, finalAnswers: Map<string
   ready(at, { title: finalTitle, body: finalBody, paths: outPaths, access: accessResult, formUrl: prefilledUrl, record: draftRecord }, message)
 }
 
-function preparing(at: int, active: issueForms.IssueForm, finalAnswers: Map<string, string>, turns: dialog.Turn[]) uses files, shell, screen, network, clock, random, secrets {
-  const job = spawn prepare(at, active, finalAnswers, turns)
+function preparing(at: int, active: issueForms.IssueForm, finalAnswers: Map<string, string>, book: chatBook.Book, held: dialog.Turn[]) uses files, shell, screen, network, clock, random, secrets {
+  const job = spawn prepare(at, active, finalAnswers, book, held)
   try {
     await job
   } catch (e: Fault) {
@@ -448,12 +428,13 @@ function preparing(at: int, active: issueForms.IssueForm, finalAnswers: Map<stri
   }
 }
 
-door function prepareStarted(at: int, active: issueForms.IssueForm, finalAnswers: Map<string, string>, turns: dialog.Turn[]): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn preparing(at, active, finalAnswers, turns))
+door function prepareStarted(at: int, active: issueForms.IssueForm, finalAnswers: Map<string, string>, book: chatBook.Book, held: dialog.Turn[]): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn preparing(at, active, finalAnswers, book, held))
 }
 
 door function prepareDropped(token: int) {
   jobs.cancel(token)
+  jobs.release(token)
 }
 
 function fileIt(at: int, active: issueForms.IssueForm, filedTitle: string, drafted: feedbackView.Paths, kept: Map<string, json.Value> | null): string uses files, shell, clock, random, screen {
@@ -571,7 +552,7 @@ function working() uses files, shell, screen, network, clock, random, secrets {
       continue
     }
     if (action == "prepare") {
-      prepared = prepareStarted(at, active, answersNow(), chat.history())
+      prepared = prepareStarted(at, active, answersNow(), chat.book(), chat.history())
       continue
     }
     const drafted = v.paths

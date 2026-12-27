@@ -1,29 +1,29 @@
-cache(256) let broken: Map<string, string> = new Map()
+cache(64) let told: Map<string, bool> = new Map()
+let untold: Fault[] = []
+let reports = ""
 
-door function broke(key: string, summary: string) {
-  broken.set(key, summary)
+door function reportedIn(dir: string) {
+  reports = dir
 }
 
-door function brokenSummary(key: string): string | null {
-  return broken.get(key) ?? null
-}
-
-function RowErrorBoundary(key: string, drawn: Job<string[]>, origin: crashReport.CrashOrigin = "message-boundary"): string[] uses files, shell, clock, random, screen {
-  const failure = brokenSummary(key)
-  if (failure != null) {
-    return [fallen(failure)]
+door function RowErrorBoundary(fault: Fault, width: int): string[] {
+  const key = `${fault.what} at ${fault.at}`
+  if (!told.has(key)) {
+    told.set(key, true)
+    untold.push(fault)
   }
-  try {
-    return await drawn
-  } catch (e: Fault) {
-    const summary = ErrorOverview.summarize(e.what)
-    broke(key, summary)
-    errorLog.logError(`${e.what} at ${e.at}`)
-    crashReport.persistCrashReport(e.what, e.at, origin)
-    return [fallen(summary)]
-  }
+  return wrap.lines(`${glyphs.GLYPH.warn} a part of this view could not be rendered: ${ErrorOverview.summarize(fault.what)}${itemGap.GAP}crash report: ${reports}`, width).map(line => color.paint(line, mercuryPalette.FAINT))
 }
 
-function fallen(summary: string): string uses files, shell {
-  return color.paint(`${glyphs.GLYPH.warn} a part of this view could not be rendered: ${summary}${itemGap.GAP}crash report: ${crashReport.crashReportDirDisplay()}`, mercuryPalette.FAINT)
+door function taken(): Fault[] {
+  const due = untold
+  untold = []
+  return due
+}
+
+function report() uses files, shell, clock, random, screen {
+  for (const fault of taken()) {
+    errorLog.logError(`${fault.what} at ${fault.at}`)
+    crashReport.persistCrashReport(fault.what, fault.at, "message-boundary")
+  }
 }

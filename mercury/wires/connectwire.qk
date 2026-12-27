@@ -30,7 +30,8 @@ function client(system: string, key: string, draw: int[], version: string): Clie
   return { metadata: protobuf.message(1, metadata), requestId: protobuf.message(22, digits.join("")) }
 }
 
-function body(r: dialog.Request): string fails dialog.Fault {
+function body(r: dialog.Request, variant: string): string fails dialog.Fault {
+  const pictured = !completions.has(variant, "noimage")
   const chat = r.chatSystem
   let prompts: Prompt[] = []
   for (const turn of r.history) {
@@ -58,15 +59,25 @@ function body(r: dialog.Request): string fails dialog.Fault {
           if (speaker) {
             fail wirecore.fault("bad_request", `Devin: tool result in an assistant message`)
           }
-          add(prompts, { source: 4, texts: part.text == "" ? [] : [part.text], calls: [], images: [], reply: named(part.id) })
-        case "image":
-          if (speaker || part.data == "" || !pictured(part.media)) {
-            fail wirecore.fault("bad_request", `Devin takes an image as inline base64 data; this one is an address`)
+          const attached = part.images ?? []
+          let answer = part.text == "" && attached.length > 0 ? attachmentWords.ATTACHED : part.text
+          for (const image of attached) {
+            if (pictured) {
+              picture(image.media, image.data, images)
+            } else {
+              answer += "[image]"
+            }
           }
-          let picture: string[] = []
-          field(picture, 1, part.data)
-          field(picture, 2, part.media)
-          wrap(images, 10, picture)
+          add(prompts, { source: 4, texts: answer == "" ? [] : [answer], calls: [], images: [], reply: named(part.id) })
+        case "image":
+          if (speaker) {
+            fail wirecore.fault("bad_request", `Devin: image in an assistant message`)
+          }
+          if (pictured) {
+            picture(part.media, part.data, images)
+          } else {
+            words.push("[image]")
+          }
         case "thinking":
           fail wirecore.fault("bad_request", `Devin: invalid reasoning replay`)
       }
@@ -118,8 +129,14 @@ function frame(body: string, sender: Client): string {
   return String.fromCharCode(0) + String.fromCharCode((n >> 24) & 255) + String.fromCharCode((n >> 16) & 255) + String.fromCharCode((n >> 8) & 255) + String.fromCharCode(n & 255) + payload
 }
 
-function pictured(media: string): bool {
-  return media == "image/png" || media == "image/jpeg" || media == "image/gif" || media == "image/webp"
+function picture(media: string, data: string, mut images: string[]) fails dialog.Fault {
+  if (data == "" || !["image/png", "image/jpeg", "image/gif", "image/webp"].includes(media)) {
+    fail wirecore.fault("bad_request", `Devin takes an image as inline base64 data; this one is an address`)
+  }
+  let encoded: string[] = []
+  field(encoded, 1, data)
+  field(encoded, 2, media)
+  wrap(images, 10, encoded)
 }
 
 function field(mut out: string[], number: int, data: string) {
@@ -164,25 +181,13 @@ function named(id: string): string {
     const c = id.charCodeAt(i)
     plain = plain && (c == 45 || c == 95 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122))
   }
-  return plain ? id : `call_${hexed(id).slice(0, 32)}`
+  return plain ? id : `call_${hash.sha256Hex(id).slice(0, 32)}`
 }
 
 function uuid(seed: string): string {
-  const hex = hexed(seed)
+  const hex = hash.sha256Hex(seed)
   const variant = HEX[(HEX.indexOf(hex[16]) & 3) | 8]
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
-}
-
-function hexed(seed: string): string {
-  let data: int[] = []
-  for (let i = 0; i < seed.length; i += 1) {
-    data.push(seed.charCodeAt(i))
-  }
-  let out: string[] = []
-  for (const b of shash256.digest(data)) {
-    out.push(HEX[b >> 4] + HEX[b & 15])
-  }
-  return out.join("")
 }
 
 function start(): Stream {

@@ -11,7 +11,6 @@ const MODEL_PICKER_SEARCH_PLACEHOLDER = "search by name or id"
 const MODEL_PICKER_CONTEXT_CHORD_KEY = "w"
 const MODEL_PICKER_CONTEXT_CHORD = "ctrl+w"
 const MODEL_PICKER_EFFORT_CHORD_KEY = "e"
-const MODEL_PICKER_EFFORT_CHORD = "ctrl+e"
 const MODEL_PICKER_CONTEXT_WORDS = "ctrl+w context"
 const MODEL_PICKER_EFFORT_WORDS = "ctrl+e changes"
 const MODEL_PICKER_NO_ALIAS = `new${itemGap.GAP}no alias`

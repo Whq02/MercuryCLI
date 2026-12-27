@@ -2,6 +2,8 @@ type OAuthConfig = { clientId: string | null, callbackPort: int | null, authServ
 
 type Unexpanded = { command: string | null, args: string[] | null, url: string | null, env: Map<string, string> | null }
 
+type Offer = { digest: string, words: string[] }
+
 type ServerConfig = {
   type: string,
   command: string,
@@ -17,6 +19,10 @@ type ServerConfig = {
   extensionSource: string | null,
   unexpanded: Unexpanded | null,
   bundledBootstrap?: string,
+  shipped?: bool,
+  named?: string[],
+  offer?: Offer,
+  cwd?: string,
 }
 
 function transportOf(config: ServerConfig): string {
@@ -33,24 +39,10 @@ function strings(v: json.Value): Map<string, string> | null {
   }
   let out: Map<string, string> = new Map()
   for (const [key, item] of v.map) {
-    if (item == null || item.kind != "string") {
+    if (item == null || item.kind == "map" || item.kind == "list") {
       return null
     }
-    out.set(key, item.string)
-  }
-  return out
-}
-
-function stringList(v: json.Value): string[] | null {
-  if (v == null || v.kind != "list") {
-    return null
-  }
-  let out: string[] = []
-  for (const item of v.list) {
-    if (item == null || item.kind != "string") {
-      return null
-    }
-    out.push(item.string)
+    out.set(key, item.kind == "string" ? item.string : json.stringify(item))
   }
   return out
 }
@@ -100,8 +92,7 @@ function optionalString(v: json.Value, name: string, mut ok: bool): string | nul
   return found.string
 }
 
-function optionalStrings(v: json.Value, name: string, mut ok: bool): Map<string, string> | null {
-  const found = wirecore.at(v, name)
+function optionalStrings(found: json.Value, mut ok: bool): Map<string, string> | null {
   if (found == null) {
     return null
   }
@@ -112,61 +103,86 @@ function optionalStrings(v: json.Value, name: string, mut ok: bool): Map<string,
   return read
 }
 
+function firstOf(v: json.Value, names: string[]): json.Value {
+  return names.map(name => wirecore.at(v, name)).find(found => found != null)
+}
+
+function remoteKind(address: string): string {
+  let end = 0
+  while (end < address.length && address[end] != "?" && address[end] != "#") {
+    end += 1
+  }
+  const path = address.slice(0, end).toLowerCase()
+  return path.startsWith("ws://") || path.startsWith("wss://") ? "ws" : path.endsWith("/sse") || path.endsWith("/sse/") ? "sse" : "http"
+}
+
+function kindOf(word: string, address: string): string {
+  switch (word.toLowerCase().split("-").join("").split("_").join("")) {
+    case "streamablehttp": return "http"
+    case "local": return "stdio"
+    case "", "remote": return address == "" ? "" : remoteKind(address)
+  }
+  return word
+}
+
 function parseServerConfig(v: json.Value, scope: string): ServerConfig | null {
   if (v == null || v.kind != "map") {
     return null
   }
-  const typed = v.map.get("type")
-  const written = typed == null ? "" : typed.kind == "string" ? typed.string : "?"
+  const typed = firstOf(v, ["type", "transport"])
+  const command = wirecore.at(v, "command")
+  const url = firstOf(v, ["url", "httpUrl", "serverUrl"])
+  const address = url != null && url.kind == "string" ? url.string : ""
+  const written = typed == null ? kindOf("", command == null ? address : "") : typed.kind == "string" ? kindOf(typed.string, address) : "?"
   let ok = true
   let c = blank(scope)
   if (written == "" || written == "stdio") {
-    const command = wirecore.at(v, "command")
-    if (command == null || command.kind != "string" || command.string.length < 1) {
+    const inside = command != null && command.kind == "map" ? command : v
+    const program = command != null && command.kind == "map" ? wirecore.at(command, "path") : command
+    const words = program == null ? null : program.kind == "string" ? [program.string] : jsonvalue.onlyStrings(program)
+    const args = wirecore.at(inside, "args")
+    const more = args == null ? [] : jsonvalue.onlyStrings(args)
+    if (words == null || more == null || words.length == 0 || words[0] == "") {
       return null
     }
     c.type = written
-    c.command = command.string
-    const args = wirecore.at(v, "args")
-    if (args != null) {
-      const read = stringList(args)
-      if (read == null) {
-        return null
-      }
-      c.args = read
+    c.command = words[0]
+    c.args = [...words.slice(1), ...more]
+    c.env = optionalStrings(firstOf(inside, ["env", "environment"]), ok)
+    const cwd = optionalString(v, "cwd", ok)
+    if (cwd != null && cwd != "") {
+      c.cwd = cwd
     }
-    c.env = optionalStrings(v, "env", ok)
     return ok ? c : null
   }
   if (written != "sse" && written != "http" && written != "ws" && written != "claudeai-proxy") {
     return null
   }
-  const url = wirecore.at(v, "url")
   if (url == null || url.kind != "string") {
     return null
   }
   c.type = written
-  c.url = url.string
+  c.url = address
   if (written == "claudeai-proxy") {
     const id = wirecore.at(v, "id")
     if (id == null || id.kind != "string") {
       return null
     }
     c.id = id.string
-    c.toolPermissions = optionalStrings(v, "toolPermissions", ok)
+    c.toolPermissions = optionalStrings(wirecore.at(v, "toolPermissions"), ok)
     return ok ? c : null
   }
-  c.headers = optionalStrings(v, "headers", ok)
+  c.headers = optionalStrings(wirecore.at(v, "headers"), ok)
   c.headersHelper = optionalString(v, "headersHelper", ok)
   if (written != "ws") {
     const oauth = wirecore.at(v, "oauth")
-    if (oauth != null) {
+    if (oauth != null && oauth.kind != "bool") {
       c.oauth = oauthOf(oauth)
       if (c.oauth == null) {
         return null
       }
     }
-    c.toolPermissions = optionalStrings(v, "toolPermissions", ok)
+    c.toolPermissions = optionalStrings(wirecore.at(v, "toolPermissions"), ok)
   }
   return ok ? c : null
 }
@@ -194,6 +210,9 @@ function configJson(c: ServerConfig): json.Value {
     const env = c.env
     if (env != null) {
       out.set("env", stringsJson(env))
+    }
+    if (c.cwd != null) {
+      out.set("cwd", jsonvalue.text(c.cwd))
     }
     return { kind: "map", map: out }
   }

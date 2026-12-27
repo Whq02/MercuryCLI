@@ -17,17 +17,9 @@ function textOf(value: json.Value): string | null {
   return null
 }
 
-function rowsOf(value: json.Value): json.Value[] {
-  return value != null && value.kind == "list" ? value.list : []
-}
-
-function digits(text: string): bool {
-  return text != "" && text.bytes().every(b => b >= 48 && b <= 57)
-}
-
 function restId(id: string): string {
   for (const prefix of ["gid://gitlab/Group/", "gid://gitlab/Namespace/"]) {
-    if (id.startsWith(prefix) && digits(id.slice(prefix.length))) {
+    if (id.startsWith(prefix) && strings.digits(id.slice(prefix.length))) {
       return id.slice(prefix.length)
     }
   }
@@ -35,45 +27,33 @@ function restId(id: string): string {
 }
 
 function graphId(id: string): string {
-  return digits(id) ? `gid://gitlab/Group/${id}` : id
+  return strings.digits(id) ? `gid://gitlab/Group/${id}` : id
 }
 
 function rest(run: slotSignIn.Run, token: string, path: string): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
   return slotIo.fetch(run, "GET", `${GITLAB}${path}`, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${token}` }, "")
 }
 
-function refusal(answer: slotSignIn.Answer, what: string): string {
-  const raw = answer.text.trim()
-  const body = wirecore.parse(raw)
-  const detail = textOf(wirecore.at(body, "message")) ?? textOf(wirecore.at(body, "error_description")) ?? textOf(wirecore.at(wirecore.at(body, "error"), "message")) ?? textOf(wirecore.at(body, "error")) ?? (raw == "" ? null : raw.slice(0, 300))
-  return `GitLab did not ${what} (HTTP ${answer.status}${detail != null ? `: ${detail}` : ""}).`
-}
-
 function graphql(run: slotSignIn.Run, token: string, query: string, variables: Map<string, json.Value>, what: string): json.Value uses network fails slotSignIn.Failed | slotSignIn.Stopped {
   let sent: Map<string, json.Value> = { query, variables: { kind: "map", map: variables } }
   const answer = slotIo.fetch(run, "POST", `${GITLAB}/api/graphql`, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${token}` }, json.stringify({ kind: "map", map: sent }))
   if (answer.status < 200 || answer.status > 299) {
-    fail slotSignIn.Failed { message: refusal(answer, what) }
+    fail slotSignIn.Failed { message: duowire.refusal(answer.status, answer.text, what), status: answer.status, retryAfter: answer.headers.get("retry-after") }
   }
   return wirecore.at(wirecore.parse(answer.text), "data")
-}
-
-function enabled(group: json.Value, key: string): bool {
-  const value = wirecore.at(group, key)
-  return value != null && value.kind == "bool" && value.bool
 }
 
 function groupOf(run: slotSignIn.Run, token: string): string uses network fails slotSignIn.Failed | slotSignIn.Stopped {
   let first: string | null = null
   let page: string | null = "1"
   for (let count = 0; count < MOST_GROUP_PAGES && page != null; count += 1) {
-    const answer = rest(run, token, `/api/v4/groups?top_level_only=true&per_page=100&order_by=name&sort=asc&page=${percent.encode(page ?? "")}`)
+    const answer = rest(run, token, `/api/v4/groups?top_level_only=true&per_page=100&order_by=name&sort=asc&page=${percent.encode(page)}`)
     if (answer.status < 200 || answer.status > 299) {
-      fail slotSignIn.Failed { message: refusal(answer, "list your groups") }
+      fail slotSignIn.Failed { message: duowire.refusal(answer.status, answer.text, "list your groups"), status: answer.status, retryAfter: answer.headers.get("retry-after") }
     }
-    for (const group of rowsOf(wirecore.parse(answer.text))) {
+    for (const group of jsonvalue.listOf(wirecore.parse(answer.text))) {
       const id = textOf(wirecore.at(group, "id"))
-      if (id != null && (enabled(group, "duo_features_enabled") || enabled(group, "duo_core_features_enabled"))) {
+      if (id != null && (wirecore.isTrue(group, "duo_features_enabled") || wirecore.isTrue(group, "duo_core_features_enabled"))) {
         return id
       }
       first ??= id
@@ -84,13 +64,13 @@ function groupOf(run: slotSignIn.Run, token: string): string uses network fails 
   if (first == null) {
     fail slotSignIn.Failed { message: "GitLab names no top-level group for this account, and GitLab Duo Agent runs in one. Set GITLAB_DUO_NAMESPACE_ID to a group with GitLab Duo, then try again." }
   }
-  return first ?? ""
+  return first
 }
 
 function projectOf(run: slotSignIn.Run, token: string, named: string): Project uses network fails slotSignIn.Failed | slotSignIn.Stopped {
   const answer = rest(run, token, `/api/v4/projects/${percent.encode(named)}`)
   const project = answer.status >= 200 && answer.status <= 299 ? wirecore.parse(answer.text) : null
-  const id = textOf(wirecore.at(project, "id")) ?? (digits(named) ? named : null)
+  const id = textOf(wirecore.at(project, "id")) ?? (strings.digits(named) ? named : null)
   const path = textOf(wirecore.at(project, "path_with_namespace")) ?? (named.includes("/") ? named : null)
   let namespace: json.Value = null
   if (path != null) {
@@ -125,7 +105,7 @@ function duoModels(run: slotSignIn.Run, token: string): slotSignIn.SignInModel[]
   const models = wirecore.at(graphql(run, token, MODELS_QUERY, { rootNamespaceId: graphId(root) }, "list the models of GitLab Duo Agent"), "aiChatAvailableModels")
   const pinned = textOf(wirecore.at(wirecore.at(models, "pinnedModel"), "ref"))
   let selectable: string[] = []
-  for (const model of rowsOf(wirecore.at(models, "selectableModels"))) {
+  for (const model of jsonvalue.listOf(wirecore.at(models, "selectableModels"))) {
     const ref = textOf(wirecore.at(model, "ref"))
     if (ref == null) {
       continue
@@ -146,7 +126,7 @@ const SETTINGS = '{"experiment_features_enabled":true,"ai_settings_attributes":{
 const WORKFLOWS = "/api/v4/ai/duo_workflows"
 
 type Link = { at: route.Origin, headers: Map<string, string> }
-type Workflow = { id: string, root: string, projectId: string, model: string, link: Link, group: string }
+type Workflow = { id: string, root: string, projectId: string, model: string, link: Link }
 
 cache(32) let groupState: Map<string, string> = new Map()
 
@@ -162,7 +142,7 @@ function placeOf(run: slotSignIn.Run, token: string): Rooted uses network, shell
   for (const path of [`/api/v4/groups/${percent.encode(place.root)}/projects?include_subgroups=true&${PROJECTS}`, `/api/v4/projects?membership=true&${PROJECTS}`]) {
     const got = rest(run, token, path)
     if (got.status >= 200 && got.status < 300) {
-      const rows = rowsOf(wirecore.parse(got.text))
+      const rows = jsonvalue.listOf(wirecore.parse(got.text))
       if (rows.length == 0) {
         continue
       }
@@ -205,12 +185,10 @@ function projectJson(place: Rooted): string {
   return p == null ? "" : `,"project_id":${wirecore.quote(p.ref)}`
 }
 
-failure WorkflowRefused { message: string, status: int }
-
-function opened(run: slotSignIn.Run, token: string, place: Rooted, group: string, version: string): Link uses network fails slotSignIn.Failed | slotSignIn.Stopped | WorkflowRefused {
+function opened(run: slotSignIn.Run, token: string, place: Rooted, group: string, version: string): Link uses network fails slotSignIn.Failed | slotSignIn.Stopped {
   const answer = change(run, token, "POST", WORKFLOWS + "/direct_access", `{"workflow_definition":"ambient","root_namespace_id":${wirecore.quote(graphId(place.root))}${projectJson(place)}}`)
   if (answer.status < 200 || answer.status >= 300) {
-    fail WorkflowRefused { status: answer.status, message: withGroup(refusal(answer, "open GitLab Duo Agent"), group, answer.status) }
+    fail slotSignIn.Failed { message: withGroup(duowire.refusal(answer.status, answer.text, "open GitLab Duo Agent"), group, answer.status), status: answer.status, retryAfter: answer.headers.get("retry-after") }
   }
   const data = wirecore.parse(answer.text)
   const service = wirecore.at(data, "duo_workflow_service")
@@ -266,10 +244,11 @@ function opened(run: slotSignIn.Run, token: string, place: Rooted, group: string
 }
 
 const GROUP_SWITCHES = "\"Turn on GitLab Duo Agentic Chat, agents, and flows\", \"Turn on experiment and beta GitLab Duo features\" and \"Allow external MCP tools\""
+const CREDITS = regex.compile("credits|USAGE_", "i")
 const GROUP_PLACE = "in GitLab, at your top-level group's Settings > GitLab Duo > Change configuration"
 
 function withGroup(words: string, group: string, status: int): string {
-  if (status != 403) {
+  if (status != 403 || regex.test(CREDITS, words)) {
     return words
   }
   if (group == "unsent") {
@@ -281,7 +260,7 @@ function withGroup(words: string, group: string, status: int): string {
   return words
 }
 
-function begin(run: slotSignIn.Run, login: slotSignIn.Login, asked: string): Workflow uses shell, network fails slotSignIn.Failed | slotSignIn.Stopped | WorkflowRefused {
+function begin(run: slotSignIn.Run, login: slotSignIn.Login, asked: string): Workflow uses shell, network fails slotSignIn.Failed | slotSignIn.Stopped {
   const token = login.accessToken
   const place = placeOf(run, token)
   const group = settle(run, token, place.root, login.fields?.get("groupSettings") == "yes")
@@ -289,7 +268,7 @@ function begin(run: slotSignIn.Run, login: slotSignIn.Login, asked: string): Wor
   const where = place.project == null ? `,"namespace_id":${wirecore.quote(place.root)}` : projectJson(place)
   const answer = change(run, token, "POST", WORKFLOWS + "/workflows", `{"workflow_definition":"ambient","environment":"ide","allow_agent_to_request_user":false,"agent_privileges":[6],"pre_approved_agent_privileges":[6],"requires_duo_cli_enabled":false${where},"goal":""}`)
   if (answer.status < 200 || answer.status >= 300) {
-    fail WorkflowRefused { status: answer.status, message: withGroup(refusal(answer, "start a GitLab Duo Agent workflow"), group, answer.status) }
+    fail slotSignIn.Failed { message: withGroup(duowire.refusal(answer.status, answer.text, "start a GitLab Duo Agent workflow"), group, answer.status), status: answer.status, retryAfter: answer.headers.get("retry-after") }
   }
   const data = wirecore.parse(answer.text)
   const id = textOf(wirecore.at(data, "id")) ?? textOf(wirecore.at(data, "workflow_id")) ?? textOf(wirecore.at(data, "workflowId"))
@@ -297,20 +276,27 @@ function begin(run: slotSignIn.Run, login: slotSignIn.Login, asked: string): Wor
     fail slotSignIn.Failed { message: "GitLab started a GitLab Duo Agent workflow and named no id; try again." }
   }
   const catalog = graphql(run, token, MODELS_QUERY, { rootNamespaceId: graphId(place.root) }, "list the models of GitLab Duo Agent") catch {
-    return workflow(id, place, asked, link, group)
+    return workflow(id, place, asked, link)
   }
   const pinned = wirecore.at(wirecore.at(catalog, "aiChatAvailableModels"), "pinnedModel")
-  return workflow(id, place, textOf(wirecore.at(pinned, "ref")) ?? asked, link, group)
+  return workflow(id, place, textOf(wirecore.at(pinned, "ref")) ?? asked, link)
 }
 
-function workflow(id: string, place: Rooted, model: string, link: Link, group: string): Workflow {
+function workflow(id: string, place: Rooted, model: string, link: Link): Workflow {
   const path = link.at.path + "&" + percent.query([["user_selected_model_identifier", model], ["workflow_definition", "ambient"]])
-  return { id, root: place.root, projectId: place.project?.id ?? "", model, link: { at: { ...link.at, path }, headers: link.headers }, group }
+  return { id, root: place.root, projectId: place.project?.id ?? "", model, link: { at: { ...link.at, path }, headers: link.headers } }
 }
 
 function stop(run: slotSignIn.Run, token: string, id: string): bool uses network {
   stopWorkflow(run, token, id)
   return true
+}
+
+function unopened(message: string, status: int | null, code: string | null, waitMs: int): dialog.Fault {
+  if (status == null) {
+    return wirecore.fault("bad_request", message)
+  }
+  return status == 0 ? { ...wirefault.transport(message), code } : duowire.refused(status, message, waitMs)
 }
 
 door function turn(shape: slotRoad.Shape, target: route.Target, request: dialog.Request, wait: driver.Windows): driver.Stream uses files, shell, network, clock, random, secrets {
@@ -342,20 +328,17 @@ door function turn(shape: slotRoad.Shape, target: route.Target, request: dialog.
     return stream
   }
   const run: slotSignIn.Run = { id: shape.id, label: "GitLab Duo Agent", card: false, fields: login.fields ?? new Map() }
+  driver.reaches(request.seat ?? "", { plain: false, host: "gitlab.com", port: 443, path: WORKFLOWS })
   const flow = begin(run, login, target.model) catch (e) {
-    if (e.kind == "WorkflowRefused") {
-      const fault = wirecore.fault("bad_request", e.message)
-      stream.fault = { ...fault, status: e.status, code: `http-${e.status}`, said: e.message }
-    } else {
-      stream.fault = wirecore.fault("bad_request", e.kind == "Failed" ? e.message : "cancelled before response")
-    }
+    stream.fault = e.kind == "Failed" ? unopened(e.message, e.status, e.code, wirefault.delay(e.retryAfter ?? "", clock.now())) : wirecore.fault("bad_request", "cancelled before response")
     stream.done = true
     return stream
   }
   const spec: duowire.Model = { id: flow.id, projectId: flow.projectId, model: flow.model, root: flow.root }
   const start = duowire.startRequest(request, spec, prompt)
   const id = flow.id
-  const live: duowire.Live = { key, start, at: flow.link.at, headers: flow.link.headers, timeout: wait.idleMs > 0 ? wait.idleMs : 90000, approvals: 0, goalBytes: bytes, discard: () => stop(run, token, id) }
+  const live: duowire.Live = { key, start, at: flow.link.at, headers: flow.link.headers, timeout: wait.idleMs > 0 ? wait.idleMs : 90000, approvals: 0, discard: () => stop(run, token, id) }
+  driver.reaches(request.seat ?? "", live.at)
   stream.socket = driver.dialWorkflow(live, start)
   stream.duoLive = live
   return stream

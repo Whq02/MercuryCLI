@@ -107,68 +107,58 @@ function finishMemorySignal(answer: string) uses files, shell, clock, random {
     if (own == null || draft.dir != own || (draft.queries.length == 0 && draft.opened.length == 0)) {
       continue
     }
-    const path = paths.join(gitRoot.style(), draft.dir, "signals.json")
-    let turns: json.Value[] = []
-    turns = turnsIn(path)
     let queries: json.Value[] = []
     for (const query of draft.queries) {
       let row: Map<string, json.Value> = new Map()
       row.set("query", query.query)
-      row.set("offered", entryCodec.list(query.offered.map(id => idValue(id))))
-      row.set("features", entryCodec.value(featuresValue(query.features)))
-      queries.push(entryCodec.value(row))
+      row.set("offered", jsonvalue.list(query.offered.map(id => idValue(id))))
+      row.set("features", jsonvalue.map(featuresValue(query.features)))
+      queries.push(jsonvalue.map(row))
     }
     let turn: Map<string, json.Value> = new Map()
-    turn.set("queries", entryCodec.list(queries))
-    turn.set("opened", entryCodec.list(draft.opened.map(id => idValue(id))))
-    turn.set("cited", entryCodec.list(draft.opened.filter(id => citations.includes(id)).map(id => idValue(id))))
-    turns.push(entryCodec.value(turn))
-    let file: Map<string, json.Value> = new Map()
-    file.set("version", 1)
-    file.set("turns", entryCodec.list(turns.slice(turns.length > SIGNAL_TURN_LIMIT ? turns.length - SIGNAL_TURN_LIMIT : 0)))
-    mnemeLibrary.publishLibraryFile(path, json.stringify(entryCodec.value(file)))
+    turn.set("queries", jsonvalue.list(queries))
+    turn.set("opened", jsonvalue.list(draft.opened.map(id => idValue(id))))
+    turn.set("cited", jsonvalue.list(draft.opened.filter(id => citations.includes(id)).map(id => idValue(id))))
+    mnemeStore.noted(signalsPath(draft.dir), text => {
+      const before = text == null ? [] : turnsOf(text)
+      if (before == null) {
+        return null
+      }
+      const turns = [...before, jsonvalue.map(turn)]
+      let file: Map<string, json.Value> = new Map()
+      file.set("version", 1)
+      file.set("turns", jsonvalue.list(turns.slice(turns.length > SIGNAL_TURN_LIMIT ? turns.length - SIGNAL_TURN_LIMIT : 0)))
+      return json.stringify(jsonvalue.map(file))
+    })
   }
+}
+
+function signalsPath(dir: string): string uses files {
+  return paths.join(filesPath.style(), dir, "signals.json")
 }
 
 function idValue(id: string): json.Value {
   return id
 }
 
-function turnsIn(path: string): json.Value[] uses files {
-  const raw = files.read(path) catch {
-    return []
-  }
+function turnsOf(raw: string): json.Value[] | null {
   const parsed = json.parse(raw) catch {
-    return []
+    return null
   }
-  return wirecore.number(parsed, "version") == 1 ? wirecore.list(parsed, "turns") : []
-}
-
-function decimal(x: float): json.Value {
-  return { kind: "decimal", literal: `${x}` }
+  return wirecore.number(parsed, "version") == 1 ? wirecore.list(parsed, "turns") : null
 }
 
 function featuresValue(features: Map<string, SignalFeatures>): Map<string, json.Value> {
   let out: Map<string, json.Value> = new Map()
   for (const [id, f] of features) {
     let row: Map<string, json.Value> = new Map()
-    row.set("bm25", decimal(f.bm25))
-    row.set("recency", decimal(f.recency))
+    row.set("bm25", jsonvalue.decimal(f.bm25))
+    row.set("recency", jsonvalue.decimal(f.recency))
     row.set("pinned", f.pinned)
     row.set("kind", f.kind)
-    out.set(id, entryCodec.value(row))
+    out.set(id, jsonvalue.map(row))
   }
   return out
-}
-
-function numberOf(v: json.Value): float | null {
-  if (v != null && v.kind == "int") {
-    return float(`${v.int}`)
-  }
-  if (v != null && v.kind == "decimal") {
-    return float(v.literal)
-  }
-  return null
 }
 
 function idsOf(v: json.Value): string[] {
@@ -190,8 +180,8 @@ function featuresOf(v: json.Value): Map<string, SignalFeatures> {
     return out
   }
   for (const [id, f] of v.map) {
-    const bm25 = numberOf(wirecore.at(f, "bm25"))
-    const recency = numberOf(wirecore.at(f, "recency"))
+    const bm25 = jsonvalue.floatOf(wirecore.at(f, "bm25"))
+    const recency = jsonvalue.floatOf(wirecore.at(f, "recency"))
     const pinned = wirecore.at(f, "pinned")
     const kind = wirecore.text(f, "kind")
     if (!regex.test(VALID_ID, id) || bm25 == null || recency == null || pinned == null || pinned.kind != "bool" || !SIGNAL_KINDS.includes(kind)) {
@@ -203,7 +193,7 @@ function featuresOf(v: json.Value): Map<string, SignalFeatures> {
 }
 
 function readSignalLog(dir: string): SignalTurn[] uses files {
-  const rows = turnsIn(paths.join(gitRoot.style(), dir, "signals.json"))
+  const rows = turnsOf(mnemeLibrary.readKept(signalsPath(dir)) ?? "") ?? []
   let turns: SignalTurn[] = []
   for (const row of rows.slice(rows.length > SIGNAL_TURN_LIMIT ? rows.length - SIGNAL_TURN_LIMIT : 0)) {
     const raw = wirecore.at(row, "queries")

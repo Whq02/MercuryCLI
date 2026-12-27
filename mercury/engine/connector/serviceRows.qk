@@ -1,0 +1,52 @@
+type Board = { folder: string, chat: string, stamp: string, records: serviceContracts.ServiceRecord[], rows: connectorTypes.WorkRowV1[] }
+
+let board: Board = { folder: "", chat: "", stamp: "", records: [], rows: [] }
+
+door function held(): Board {
+  return board
+}
+
+door function keep(next: Board) {
+  board = next
+}
+
+door function shown(): connectorTypes.WorkRowV1[] {
+  return board.rows
+}
+
+function rowOf(record: serviceContracts.ServiceRecord): connectorTypes.WorkRowV1 {
+  const runs = record.pid != null
+  const code = record.lastExitCode
+  let row: connectorTypes.WorkRowV1 = {
+    id: executionProjection.serviceExecutionId(record.spec.name), kind: "service", name: record.spec.name, status: runs ? "running" : record.state == "stopped" && code != 0 ? "killed" : code == 0 ? "completed" : "failed",
+    startTime: record.startedAt ?? record.updatedAt, command: [record.spec.command, ...record.spec.args].join(" "), outputFile: record.logFile, cwd: record.spec.cwd, endsWithChat: record.spec.lifecycle == "session"
+  }
+  if (!runs) {
+    row.endTime = record.stoppedAt
+    row.exitCode = code
+  }
+  return row
+}
+
+function mine(record: serviceContracts.ServiceRecord, chat: string): bool {
+  return record.ownerSessionId == chat || record.pid != null && record.spec.lifecycle == "project"
+}
+
+function read(folder: string): serviceContracts.ServiceRecord[] uses files, shell, clock {
+  return serviceManager.listRecords(folder).map(record => serviceManager.seen(folder, record))
+}
+
+function endsWith(folder: string, chat: string): bool uses files, shell, clock {
+  return read(folder).some(record => record.pid != null && record.spec.lifecycle == "session" && record.ownerSessionId == chat)
+}
+
+function tick(folder: string, chat: string) uses files, shell, clock {
+  const prior = held()
+  const stamp = folder == "" ? "" : serviceManager.stampOf(folder)
+  const same = prior.folder == folder && prior.stamp == stamp
+  if (same && prior.chat == chat && prior.records.every(record => record.pid == null || shell.alive(record.pid))) {
+    return
+  }
+  const records = stamp == "" ? [] : read(folder)
+  keep({ folder, chat, stamp, records, rows: records.filter(record => mine(record, chat)).map(record => rowOf(record)) })
+}

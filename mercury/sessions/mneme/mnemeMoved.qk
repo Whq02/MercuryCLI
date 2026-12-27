@@ -1,0 +1,144 @@
+type Counted = { rules: int, facts: int, newest: string }
+
+let toldIn = ""
+let told: string[] = []
+
+function atHome(): bool uses files, shell {
+  return mnemePaths.isMnemeEnabled() && mnemePaths.validateMemoryPathOverride(mnemePaths.readMnemeDirectoryOverride()) == null
+}
+
+door function settled(): projectFolder.Choice | null uses files, shell, clock, random {
+  const choice = mnemePaths.ownChoice()
+  if (choice == null || choice.number == "") {
+    return null
+  }
+  const now = projectFolder.hold(broughtIn(projectFolder.settle(choice)))
+  if (now.writes == "nothing") {
+    jobs.kept(spawn projectFolder.signed(now))
+  }
+  return now
+}
+
+function broughtIn(choice: projectFolder.Choice): projectFolder.Choice uses files, shell, clock, random {
+  const due = choice.bring.length == 0 || !atHome() ? [] : projectFolder.markOf(choice.projects, choice.store)?.bring ?? []
+  if (due.length == 0) {
+    return choice
+  }
+  const own = projectFolder.libraryOf(choice.projects, choice.store)
+  const bring = due.filter(source => !landedFrom(projectFolder.libraryOf(choice.projects, source.store), own, source.since, source.ofPath ? chatsIn(filesPath.join(choice.projects, source.store)) : null))
+  projectFolder.marked(choice.projects, choice.store, choice.dir, mark => ({ ...mark, bring }))
+  return { ...choice, bring }
+}
+
+function chatsIn(store: string): string[] uses files {
+  const entries = files.list(store) catch {
+    return []
+  }
+  return entries.filter(entry => entry.name.endsWith(".jsonl")).map(entry => entry.name.slice(0, 8))
+}
+
+function landedFrom(from: string, to: string, since: int, chats: string[] | null): bool uses files, shell, clock, random {
+  if (!folders.folder(from)) {
+    return true
+  }
+  const now = clock.now()
+  const opened = mnemeStore.open(from, now)
+  if (opened.unread != "") {
+    return false
+  }
+  let rows = opened.library.waiting.map(each => each.row)
+  let summaries: Map<string, string> = new Map()
+  for (const [slug, doc] of opened.library.topics) {
+    summaries.set(slug, doc.summary)
+  }
+  for (const place of mnemeStore.places(opened.library).filter(each => each.live)) {
+    const pin = opened.library.pins.list.find(one => one.seq == place.entry.seq)
+    let row: mnemeBuffer.MnemeObservation = { ts: place.entry.time, source: place.entry.source, text: place.entry.text, topicHint: place.slug, pin: pin != null, asked: pin?.asked ?? false }
+    const applies = pin?.applicability
+    if (applies != null) {
+      row.applicability = applies
+    }
+    rows.push(row)
+  }
+  const coming: mnemeStore.Waiting[] = rows.filter(row => mnemeUsage.msOf(row.ts) >= since && (chats == null || chats.some(chat => row.source.includes(`s:${chat}`)))).sorted((a, b) => a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0).map(row => ({ path: "", line: "", row: mnemeStore.ruleRow(row) }))
+  if (coming.length == 0) {
+    return true
+  }
+  return mnemeStore.changed(to, now, true, library => {
+    const landing = mnemeConsolidate.landed({ ...library, waiting: library.waiting.concat(coming) }, null, summaries, now)
+    return { library: landing.library, unpinned: [], struck: [] }
+  }).ok
+}
+
+function counted(choice: projectFolder.Choice, stores: string[]): Counted uses files, clock {
+  let sum: Counted = { rules: 0, facts: 0, newest: "" }
+  for (const store of stores) {
+    const one = countedIn(choice, store)
+    sum = { rules: sum.rules + one.rules, facts: sum.facts + one.facts, newest: one.newest > sum.newest ? one.newest : sum.newest }
+  }
+  return sum
+}
+
+function countedIn(choice: projectFolder.Choice, store: string): Counted uses files, clock {
+  const dir = projectFolder.libraryOf(choice.projects, store)
+  const library = folders.folder(dir) ? mnemeStore.open(dir, clock.now()).library : mnemeStore.nothing()
+  const live = mnemeStore.places(library).filter(place => place.live)
+  const rules = live.filter(place => library.pins.list.some(pin => pin.seq == place.entry.seq)).length + library.waiting.filter(each => each.row.pin ?? false).length
+  let newest = ""
+  for (const at of [...live.map(place => place.entry.time), ...library.waiting.map(each => each.row.ts)]) {
+    newest = at > newest ? at : newest
+  }
+  return { rules, facts: live.length + library.waiting.length - rules, newest }
+}
+
+function countedWords(count: Counted): string {
+  return [...(count.rules > 0 ? [numerals.plural(count.rules, "rule")] : []), ...(count.facts > 0 ? [numerals.plural(count.facts, "fact")] : [])].join(", ")
+}
+
+function left(choice: projectFolder.Choice): string[] uses files, shell {
+  const before = projectFolder.markOf(choice.projects, choice.store)?.before ?? []
+  return before.filter(store => {
+    const mark = projectFolder.markOf(choice.projects, store)
+    return mark != null && !projectFolder.isAway(mark, choice.dir)
+  })
+}
+
+function earlier(): Counted | null uses files, shell, clock {
+  const choice = atHome() ? mnemePaths.ownChoice() : null
+  if (choice == null) {
+    return null
+  }
+  const count = counted(choice, left(choice))
+  return count.rules + count.facts == 0 ? null : count
+}
+
+function takenOver(): bool uses files, shell, clock, random {
+  const choice = mnemePaths.ownChoice()
+  if (choice == null) {
+    return false
+  }
+  const taken: projectFolder.Bring[] = left(choice).map(store => ({ store, since: 0, ofPath: false }))
+  projectFolder.marked(choice.projects, choice.store, choice.dir, was => ({ ...was, before: [], bring: was.bring.concat(taken) }))
+  return projectFolder.hold(broughtIn({ ...choice, bring: taken })).bring.length == 0
+}
+
+door function untoldMoveLines(): string[] uses files, shell, clock, random {
+  const session = processState.getSessionId()
+  if (toldIn != "") {
+    return toldIn == session ? told : []
+  }
+  toldIn = session
+  const choice = atHome() && flagRegistry.flagEnv("MERCURY_ENTRYPOINT") != "headless" ? settled() : null
+  const mark = choice == null ? null : projectFolder.markOf(choice.projects, choice.store)
+  if (choice == null || mark == null || !mark.untold) {
+    return told
+  }
+  const own = countedWords(counted(choice, [choice.store]))
+  const count = earlier()
+  told = [
+    ...(mark.from == "" || own == "" ? [] : [`This folder was ${filesPath.toTildePath(mark.from)}. Its memory came along: ${own}.`]),
+    ...(count == null ? [] : [`Mercury does not use the memory of an earlier project in this folder (${countedWords(count)}). /memory takes it over.`])
+  ]
+  projectFolder.marked(choice.projects, choice.store, choice.dir, was => ({ ...was, from: "", untold: false }))
+  return told
+}

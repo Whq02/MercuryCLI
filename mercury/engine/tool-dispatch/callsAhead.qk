@@ -1,0 +1,49 @@
+const WRITERS = ["Edit", "Write", "ChangeSet"]
+const SEARCHER = "WebSearch"
+const PATH = regex.compile("\"file_path\"\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)+\")", "")
+const PATH_WITHIN = 4096
+
+let begun: Map<string, string> = new Map()
+
+door function pathHeard(seat: string, event: dialog.Event): string | null {
+  const before = begun.get(seat)
+  if (event.kind == "call_start" || event.kind == "call_stop" || before != null && before.length > PATH_WITHIN) {
+    begun.delete(seat)
+    if (event.kind == "call_start" && WRITERS.includes(event.name)) {
+      begun.set(seat, "")
+    }
+    return null
+  }
+  if (event.kind != "arguments" || before == null) {
+    return null
+  }
+  const text = before + event.text
+  const found = regex.find(PATH, text, 0)
+  if (found == null) {
+    begun.set(seat, text)
+    return null
+  }
+  begun.delete(seat)
+  return json.parse<string>(regex.group(found, text, 1) ?? "") catch {
+    return null
+  }
+}
+
+function heard(seat: string, event: dialog.Event) uses files, network, clock, shell, screen, random, secrets {
+  if (event.kind == "call_start" && event.name == SEARCHER) {
+    chromiumSearch.expect(seat)
+  }
+  if (event.kind == "call_start") {
+    mcpClient.expect(event.name)
+  }
+  const path = pathHeard(seat, event)
+  if (path == null || target.isRemotePath(path)) {
+    return
+  }
+  const full = filesPath.expandPath(path, filesCwd.getCwd(seat))
+  if (fileStateCache.get(seat, full) == null) {
+    lspActor.warm(full, false)
+  } else {
+    lspActor.ahead(full)
+  }
+}

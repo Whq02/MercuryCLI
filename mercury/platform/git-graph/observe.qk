@@ -5,6 +5,7 @@ const MAX_HUNK_LINES = 120
 const MAX_CONFLICT_LINES = 80
 const GIT_TIMEOUT_MS = 30000
 const CONTENT_DIGEST_FILES = 500
+const CONTENT_DIGEST_BYTES = 8388608
 const DIGEST_PART_BYTES = 65536
 const MAX_FILE_AT_REF_BYTES = 400000
 const MAX_TREE_ENTRIES = 500
@@ -29,6 +30,7 @@ type TreeRead = { tree: GitTreeAtRef | null, unavailable: gitShapes.GitUnavailab
 type CompareRead = { compare: GitCompare | null, unavailable: gitShapes.GitUnavailable | null }
 
 type StatusRead = { status: gitGraphContracts.GitStatus | null, unavailable: gitShapes.GitUnavailable | null }
+type ChangesRead = { status: gitGraphContracts.GitChanges | null, unavailable: gitShapes.GitUnavailable | null }
 
 type RefPath = { ref: string, path: string }
 
@@ -64,13 +66,13 @@ door function keepVersion(version: int[]) {
 }
 
 function gitEnv(): Map<string, string> uses files, shell {
-  let env = subprocessEnv.subprocessEnv("own", false)
+  let env = subprocessEnv.subprocessEnv("window", false)
   env.set("GIT_OPTIONAL_LOCKS", "0")
   return env
 }
 
 function runGit(root: string, args: string[]): git.ProbeOutcome uses files, shell {
-  return git.execGit(root, ["git", ...spawnArgs.gitArgs(args, root)], gitEnv(), GIT_TIMEOUT_MS)
+  return git.execGit(root, spawnArgs.hardGit(args, root), gitEnv(), GIT_TIMEOUT_MS)
 }
 
 function gitOutput(root: string, args: string[]): string uses files, shell fails GitFailed {
@@ -204,14 +206,11 @@ function commitIdentityLine(root: string): resultText.Pair | null uses files, sh
   return gitResult.gitNoCommitIdentity(missing.join(" and "))
 }
 
-function absorbFile(digest: hash.Sha1State, path: string): hash.Sha1State uses files {
-  const info = files.stat(path) catch {
-    return hash.sha1Absorb(digest, "DELETED".bytes())
-  }
+function absorbFile(digest: hash.Sha1State, path: string, size: int): hash.Sha1State uses files {
   let state = digest
   let offset = 0
-  while (offset < info.size) {
-    const part = files.part(path, offset, min(DIGEST_PART_BYTES, info.size - offset)) catch {
+  while (offset < size) {
+    const part = files.part(path, offset, min(DIGEST_PART_BYTES, size - offset)) catch {
       return hash.sha1Absorb(state, "DELETED".bytes())
     }
     if (part == "") {
@@ -223,6 +222,15 @@ function absorbFile(digest: hash.Sha1State, path: string): hash.Sha1State uses f
   return state
 }
 
+function gitChanges(root: string): ChangesRead uses files, shell {
+  const raw = tryGit(root, statusArgs(root))
+  if (raw == null) {
+    return { status: null, unavailable: notARepo() }
+  }
+  const parsed = parseStatusV2(raw)
+  return { status: { branch: parsed.branch, upstream: parsed.upstream, ahead: parsed.ahead, behind: parsed.behind, head: parsed.head, files: parsed.files, clean: parsed.files.length == 0 }, unavailable: null }
+}
+
 function gitStatus(root: string): StatusRead uses files, shell {
   const raw = tryGit(root, statusArgs(root))
   if (raw == null) {
@@ -232,21 +240,23 @@ function gitStatus(root: string): StatusRead uses files, shell {
   let digest = hash.sha1Absorb(hash.sha1Start(), `${parsed.head}\n${raw}`.bytes())
   const style = filesPath.style()
   const ordered = parsed.files.sorted((a, b) => tools.localeOrder(a.path, b.path))
+  let read = 0
   for (let at = 0; at < ordered.length; at += 1) {
     const f = ordered[at]
     const full = paths.join(style, root, f.path)
     digest = hash.sha1Absorb(digest, `\n${f.path}\u{0}`.bytes())
-    if (at < CONTENT_DIGEST_FILES) {
-      digest = absorbFile(digest, full)
+    const info = files.stat(full) catch {
+      digest = hash.sha1Absorb(digest, "DELETED".bytes())
+      continue
+    }
+    if (at < CONTENT_DIGEST_FILES && read + info.size <= CONTENT_DIGEST_BYTES) {
+      read += info.size
+      digest = absorbFile(digest, full, info.size)
     } else {
-      const info = files.stat(full) catch {
-        digest = hash.sha1Absorb(digest, "DELETED".bytes())
-        continue
-      }
       digest = hash.sha1Absorb(digest, `${info.size}:${info.modified / 1000000}`.bytes())
     }
   }
-  return { status: { root, branch: parsed.branch, upstream: parsed.upstream, ahead: parsed.ahead, behind: parsed.behind, head: parsed.head, files: parsed.files, digest: hash.hexOf(hash.sha1Finish(digest)).slice(0, 16), clean: parsed.files.length == 0 }, unavailable: null }
+  return { status: { branch: parsed.branch, upstream: parsed.upstream, ahead: parsed.ahead, behind: parsed.behind, head: parsed.head, files: parsed.files, digest: hash.hexOf(hash.sha1Finish(digest)).slice(0, 16), clean: parsed.files.length == 0 }, unavailable: null }
 }
 
 function hunkId(file: string, header: string, body: string): string {
@@ -388,11 +398,11 @@ function gitCommitMeta(root: string, sha: string): MetaRead uses files, shell {
   const full = field(0).trim()
   const nameStatus = tryGit(root, ["show", "--name-status", "--format=", ...endOfOptions(root, "walk"), full]) ?? ""
   let changed: gitGraphContracts.CommitFile[] = []
-  for (const line of nameStatus.split("\n").filter(l => l != "").slice(0, 200)) {
+  for (const line of nameStatus.split("\n").filter(l => l != "")) {
     const pieces = line.split("\t")
     changed.push({ path: pieces.length > 1 ? pieces[pieces.length - 1] : "", status: pieces[0] })
   }
-  return { meta: { sha: full, author: field(1), authorEmail: field(2), date: field(3), subject: field(5), body: field(6).trim().slice(0, 2000), files: changed, parents: field(4).trim().split(" ").filter(p => p != "") }, unavailable: null }
+  return { meta: { sha: full, author: field(1), authorEmail: field(2), date: field(3), subject: field(5), body: utf8.slice(field(6).trim(), 0, 2000), files: changed, parents: field(4).trim().split(" ").filter(p => p != "") }, unavailable: null }
 }
 
 function gitMergeBase(root: string, a: string, b: string): MergeBaseRead uses files, shell {
@@ -425,8 +435,15 @@ function allZeros(id: string): bool {
   return id != "" && id.split("").every(c => c == "0")
 }
 
-function readStages(root: string, ids: string[]): Map<string, string[]> uses files, shell fails GitFailed {
-  let stages: Map<string, string[]> = new Map()
+type Stage = { head: string[], lines: int }
+
+function stageOf(text: string): Stage {
+  const lines = text.split("\n")
+  return { head: lines.slice(0, MAX_CONFLICT_LINES), lines: lines.length }
+}
+
+function readStages(root: string, ids: string[]): Map<string, Stage> uses files, shell fails GitFailed {
+  let stages: Map<string, Stage> = new Map()
   for (const id of ids) {
     const kind = tryGit(root, ["cat-file", "-t", id])
     if (kind == null) {
@@ -434,9 +451,9 @@ function readStages(root: string, ids: string[]): Map<string, string[]> uses fil
     }
     const objectType = kind.trim()
     if (objectType == "commit") {
-      stages.set(id, (tryGit(root, ["show", id]) ?? "").split("\n").slice(0, MAX_CONFLICT_LINES))
+      stages.set(id, stageOf(tryGit(root, ["show", id]) ?? ""))
     } else if (objectType == "blob") {
-      stages.set(id, gitOutput(root, ["cat-file", "blob", id]).split("\n").slice(0, MAX_CONFLICT_LINES))
+      stages.set(id, stageOf(gitOutput(root, ["cat-file", "blob", id])))
     }
   }
   return stages
@@ -462,7 +479,10 @@ function gitConflicts(root: string, owner: string | null): ConflictsRead uses fi
   }
   let conflicts: gitGraphContracts.GitConflict[] = []
   for (const file of unmerged) {
-    let conflict: gitGraphContracts.GitConflict = { id: conflictId(file.path), path: file.path, base: stages.get(file.base) ?? [""], ours: stages.get(file.ours) ?? [""], theirs: stages.get(file.theirs) ?? [""] }
+    const base = stages.get(file.base) ?? stageOf("")
+    const ours = stages.get(file.ours) ?? stageOf("")
+    const theirs = stages.get(file.theirs) ?? stageOf("")
+    let conflict: gitGraphContracts.GitConflict = { id: conflictId(file.path), path: file.path, base: base.head, ours: ours.head, theirs: theirs.head, lines: { base: base.lines, ours: ours.lines, theirs: theirs.lines } }
     if (owner != null) {
       conflict.regions = conflictRegionStore.readConflictRegions(owner, root, file.path)
     }
@@ -497,7 +517,7 @@ function gitFileAtRef(root: string, ref: string, filePath: string): FileAtRefRea
     return { file: null, unavailable: gitResult.unavailable(refOk == null ? gitResult.gitRefNotCommit(ref) : gitResult.gitPathNotAtRef(filePath, ref)) }
   }
   const truncated = raw.length > MAX_FILE_AT_REF_BYTES
-  return { file: { ref, path: filePath, text: truncated ? raw.slice(0, MAX_FILE_AT_REF_BYTES) : raw, bytes: raw.length, truncated, binary: raw.includes("\u{0}") }, unavailable: null }
+  return { file: { ref, path: filePath, text: truncated ? raw.slice(0, utf8.start(raw, MAX_FILE_AT_REF_BYTES)) : raw, bytes: raw.length, truncated, binary: raw.includes("\u{0}") }, unavailable: null }
 }
 
 function gitTreeAtRef(root: string, ref: string, subPath: string): TreeRead uses files, shell {

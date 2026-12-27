@@ -1,23 +1,49 @@
 const FLAG = "--fit-chat-image"
 
-type Finished = { image?: imagePaste.ImageWithDimensions, error?: string }
+type Finished = { image?: imagePaste.ImageWithDimensions, error?: string, denied?: string }
 
-function ready(path: string, ext: string, model: string): imagePaste.ImageWithDimensions | null uses files, shell fails imageResizer.ImageResizeError {
-  const info = files.stat(path) catch { return null }
-  const caps = imageResizer.resolveCaps({ model, role: "input", imagesInRequest: 0 })
-  if (info.kind != "file" || info.size <= 0 || info.size > caps.rawBytes) return null
-  const raw = files.read(path) catch { return null }
-  if (raw.length == 0 || raw.length > caps.rawBytes || raw.startsWith("BM")) return null
-  const size = imageResizer.readDimensions(raw)
-  if (size != null && imageResizer.fitDimensions(size.width, size.height, caps) != null) return null
-  return imagePaste.fitted(raw, ext, model)
+failure Unread { message: string }
+
+function sized(path: string): int uses files fails Unread {
+  try {
+    const info = files.stat(path)
+    if (info.kind != "file") return -1
+    if (info.size == 0) {
+      fail Unread { message: readResultText.emptyImageFile(path) }
+    }
+    return info.size
+  } catch (e: files.NotFound) {
+    return -1
+  } catch (e: files.Denied) {
+    fail Unread { message: readCall.deniedWords(e) }
+  }
 }
 
-function fit(path: string, ext: string, model: string): imagePaste.ImageWithDimensions | null uses files, shell fails imageResizer.ImageResizeError {
-  const original = ready(path, ext, model)
+function bytes(path: string): string uses files fails Unread {
+  try {
+    return files.read(path)
+  } catch (e: files.NotFound) {
+    return ""
+  } catch (e: files.Denied) {
+    fail Unread { message: readCall.deniedWords(e) }
+  }
+}
+
+function ready(path: string, model: string, size: int): imagePaste.ImageWithDimensions | null uses files, shell fails imageResizer.ImageResizeError | Unread {
+  const caps = imageResizer.resolveCaps({ model, role: "input", imagesInRequest: 0 })
+  if (size > caps.rawBytes) return null
+  const raw = bytes(path)
+  if (raw.length == 0 || raw.length > caps.rawBytes || pictureFit.needsCoding(raw, caps)) return null
+  return imagePaste.fitted(raw, model)
+}
+
+function fit(path: string, model: string): imagePaste.ImageWithDimensions | null uses files, shell fails imageResizer.ImageResizeError | Unread {
+  const size = sized(path)
+  if (size < 0) return null
+  const original = ready(path, model, size)
   if (original != null) return original
-  const reply = shell.run([shell.program(), FLAG, path, ext, model], { env: shell.environ() }) catch {
-    return null
+  const reply = shell.run([shell.program(), FLAG, path, model], { env: shell.environ() }) catch {
+    return settled(path, finished(path, model))
   }
   if (reply.code != 0) {
     fail imageResizer.ImageResizeError { message: reply.stderr.trim() }
@@ -25,30 +51,34 @@ function fit(path: string, ext: string, model: string): imagePaste.ImageWithDime
   const result: Finished = json.parse(reply.stdout) catch {
     return null
   }
+  return settled(path, result)
+}
+
+function settled(path: string, result: Finished): imagePaste.ImageWithDimensions | null uses files fails imageResizer.ImageResizeError | Unread {
   if (result.error != null) {
     fail imageResizer.ImageResizeError { message: result.error }
+  }
+  if (result.denied != null) {
+    fail Unread { message: readCall.deniedWords({ path, code: result.denied }) }
   }
   return result.image
 }
 
-function mainOfWorker(args: string[]): int uses files, shell, screen {
-  if (args.length != 3) return 1
-  const raw = files.read(args[0]) catch {
-    screen.write("{}")
-    return 0
-  }
-  if (raw.length == 0) {
-    screen.write("{}")
-    return 0
-  }
-  let result: Finished = {}
+function finished(path: string, model: string): Finished uses files, shell {
   try {
-    result.image = imagePaste.fitted(imagePaste.normalizeBmp(raw), args[1], args[2])
+    const raw = pictureFit.readable(files.read(path))
+    return raw.length == 0 || pictureFit.systemKind(raw) != "" ? {} : { image: imagePaste.fitted(raw, model) }
+  } catch (e: files.NotFound) {
+    return {}
+  } catch (e: files.Denied) {
+    return { denied: e.code }
   } catch (e: imageResizer.ImageResizeError) {
-    result.error = e.message
-  } catch (e: imageProcessor.ProcessorFault) {
-    result.error = e.message
+    return { error: e.message }
   }
-  screen.write(json.stringify(result))
+}
+
+function mainOfWorker(args: string[]): int uses files, shell, screen {
+  if (args.length != 2) return 1
+  screen.write(json.stringify(finished(args[0], args[1])))
   return 0
 }

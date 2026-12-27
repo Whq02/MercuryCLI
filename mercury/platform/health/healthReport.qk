@@ -19,7 +19,7 @@ type CheckSpec = {
   run: () => CheckResult uses files, shell, clock, secrets, random, screen, network fails Waits | ShellError | FileError | Error | JsonError
 }
 
-type HealthContext = { cwd: string, version: string, repo: git.GitRepoState | null, head: healthCertCore.CertHead }
+type HealthContext = { version: string, head: healthCertCore.CertHead }
 
 type HealthSectionRows = { id: string, title: string, checks: () => CheckSpec[] uses files, shell, clock, random, screen, secrets, network }
 
@@ -61,7 +61,7 @@ function flagAsSet(env: flagNames.Flag): string uses shell {
 }
 
 function gitOut(dir: string, args: string[]): string[] | null uses files, shell {
-  const run = git.execGit(dir, [gitExe.gitExe(), ...args], subprocessEnv.subprocessEnv("own", false), git.PROBE_TIMEOUT_MS)
+  const run = git.execGit(dir, spawnArgs.ownGit(args, dir), subprocessEnv.subprocessEnv("own", false), git.PROBE_TIMEOUT_MS)
   return run.fault != null || run.status != 0 ? null : run.stdout.split("\n").filter(line => line != "")
 }
 
@@ -69,9 +69,9 @@ function healthContext(): HealthContext uses files, shell, clock, random, screen
   const cwd = filesCwd.getCwd("")
   const repo = git.getGitState(cwd, { fresh: true })
   if (repo == null) {
-    return { cwd, version: product.MERCURY_VERSION, repo, head: { sha: null, branch: null, dirty: null } }
+    return { version: product.MERCURY_VERSION, head: { sha: null, branch: null, dirty: null } }
   }
-  return { cwd, version: product.MERCURY_VERSION, repo, head: { sha: repo.commitHash, branch: repo.branchName, dirty: !repo.isClean } }
+  return { version: product.MERCURY_VERSION, head: { sha: repo.commitHash, branch: repo.branchName, dirty: !repo.isClean } }
 }
 
 function probe(spec: CheckSpec): CheckResult uses files, clock, shell, screen, random, secrets, network {
@@ -81,7 +81,7 @@ function probe(spec: CheckSpec): CheckResult uses files, clock, shell, screen, r
   } catch (e: Waits) {
     result = { status: "unknown", evidence: e.file }
   } catch (e: Error) {
-    result = { status: "unknown", evidence: `probe threw: ${e.message != "" ? e.message.slice(0, 140) : "error"} \u{2014} no evidence either way` }
+    result = { status: "unknown", evidence: `probe threw: ${e.message != "" ? utf8.slice(e.message, 0, 140) : "error"} \u{2014} no evidence either way` }
   } catch {
     result = { status: "unknown", evidence: "probe threw: error \u{2014} no evidence either way" }
   }
@@ -98,6 +98,7 @@ door function probeReady(token: int): bool {
 
 door function expireProbe(token: int) {
   jobs.cancel(token)
+  jobs.release(token)
 }
 
 door function finishedProbe(token: int): CheckResult uses files, clock, shell, screen, random, secrets, network {
@@ -312,15 +313,11 @@ function runAndRecordHealthReport(depth: string, report: bool, turn: int = 0): h
   body.set("_v", 1)
   folders.make(paths.dirname(filesPath.style(), path)) catch {}
   try {
-    files.write(path, slowOperations.jsonStringify({ kind: "map", map: body }, 2))
+    files.bufferedWrite(path, slowOperations.jsonStringify({ kind: "map", map: body }, 2))
   } catch {
   }
   healthCertSnapshot.refreshHealthCertSnapshot()
   return cert
-}
-
-function homeDirectory(): string uses files, shell {
-  return filesPath.homedir()
 }
 
 function isDirectory(path: string): bool uses files {
@@ -332,7 +329,7 @@ function isDirectory(path: string): bool uses files {
 }
 
 function homeRepositoryCheck(): CheckResult uses files, shell {
-  const home = homeDirectory()
+  const home = filesPath.homedir()
   const root = gitRoot.findGitRoot(healthStateRoot())
   const kind = root == null ? null : projectBoundary.nonProjectRootKindOf(root)
   let repositories: string[] = []

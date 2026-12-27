@@ -17,7 +17,11 @@ const HEADINGS = ["H1", "H2", "H3", "H4", "H5", "H6"]
 const FORMATTING = ["A", "B", "BIG", "CODE", "EM", "FONT", "I", "NOBR", "S", "SMALL", "STRIKE", "STRONG", "TT", "U"]
 const SPECIAL = ["ADDRESS", "APPLET", "AREA", "ARTICLE", "ASIDE", "BASE", "BASEFONT", "BGSOUND", "BLOCKQUOTE", "BUTTON", "CAPTION", "CENTER", "COL", "COLGROUP", "DD", "DETAILS", "DIR", "DIV", "DL", "DT", "EMBED", "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "FRAME", "FRAMESET", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HGROUP", "HR", "IFRAME", "IMG", "INPUT", "KEYGEN", "LI", "LINK", "LISTING", "MAIN", "MARQUEE", "MENU", "META", "NAV", "NOEMBED", "NOFRAMES", "NOSCRIPT", "OBJECT", "OL", "P", "PARAM", "PLAINTEXT", "PRE", "SCRIPT", "SEARCH", "SECTION", "SELECT", "SOURCE", "STYLE", "SUMMARY", "TABLE", "TBODY", "TD", "TEMPLATE", "TEXTAREA", "TFOOT", "TH", "THEAD", "TITLE", "TR", "TRACK", "UL", "WBR", "XMP"]
 const TABLE_SECTIONS = ["TBODY", "THEAD", "TFOOT"]
+const TABLE_PARTS = ["TBODY", "THEAD", "TFOOT", "TR", "TD", "TH", "CAPTION", "COLGROUP"]
+const HOLDS_ROWS = ["TABLE", "TBODY", "THEAD", "TFOOT", "TR", "COLGROUP"]
+const SCOPE = ["TABLE", "TD", "TH", "CAPTION", "HTML", "TEMPLATE", "APPLET", "MARQUEE", "OBJECT"]
 const IGNORED = ["HTML", "HEAD", "BODY"]
+const DEEPEST = 512
 
 const ENTITIES = [
   ["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", "\""], ["apos", "'"], ["nbsp", "\u{a0}"],
@@ -107,7 +111,7 @@ function parse(html: string, rootName: string): Dom {
       i = end == -1 ? n : end + 1
       continue
     }
-    if (next == 47 && i + 2 < n && letter(html.charCodeAt(i + 2))) {
+    if (next == 47 && i + 2 < n && asciiKinds.letter(html.charCodeAt(i + 2))) {
       let j = i + 2
       while (j < n && !space(html.charCodeAt(j)) && html[j] != "/" && html[j] != ">") {
         j += 1
@@ -118,7 +122,7 @@ function parse(html: string, rootName: string): Dom {
       closing(p, name)
       continue
     }
-    if (!letter(next)) {
+    if (!asciiKinds.letter(next)) {
       text(p, "<", false)
       i += 1
       continue
@@ -210,16 +214,30 @@ function hasAttr(attrs: string[][], name: string): bool {
   return false
 }
 
-function letter(c: int): bool {
-  return c >= 65 && c <= 90 || c >= 97 && c <= 122
-}
-
 function space(c: int): bool {
   return c == 32 || c == 9 || c == 10 || c == 12 || c == 13
 }
 
 function current(p: Parser): int {
   return p.stack[p.stack.length - 1]
+}
+
+function place(p: Parser, name: string): int {
+  const deep = p.stack.length > DEEPEST
+  let at = deep ? p.dom.nodes[current(p)].parent : current(p)
+  while (HOLDS_ROWS.includes(nameOf(p, at)) && (deep || !TABLE_PARTS.includes(name))) {
+    at = p.dom.nodes[at].parent
+  }
+  return at
+}
+
+function placeOfText(p: Parser, data: string): int {
+  const at = current(p)
+  if (HOLDS_ROWS.includes(nameOf(p, at)) && jsSpace.blank(data)) {
+    return at
+  }
+  const holder = place(p, "")
+  return p.stack.length > DEEPEST && p.dom.nodes[holder].children.at(-1) == at ? at : holder
 }
 
 function nameOf(p: Parser, at: int): string {
@@ -235,7 +253,7 @@ function append(mut p: Parser, node: Node): int {
 
 function text(mut p: Parser, raw: string, entities: bool) {
   let data = entities ? decode(raw, false) : raw
-  const parent = current(p)
+  const parent = placeOfText(p, data)
   if (p.freshPre == parent) {
     p.freshPre = -1
     if (data.startsWith("\n")) {
@@ -257,7 +275,7 @@ function text(mut p: Parser, raw: string, entities: bool) {
 }
 
 function inStack(p: Parser, name: string, stops: string[]): int {
-  for (let k = p.stack.length - 1; k > 0; k -= 1) {
+  for (let k = p.stack.length - 1; k > 0 && p.stack.length - k <= DEEPEST; k -= 1) {
     const here = nameOf(p, p.stack[k])
     if (here == name) {
       return k
@@ -332,7 +350,7 @@ function opening(mut p: Parser, name: string, attrs: string[][], selfClosing: bo
         const section = table + 1 < p.stack.length && TABLE_SECTIONS.includes(nameOf(p, p.stack[table + 1]))
         popTo(p, section ? table + 2 : table + 1)
         if (!section) {
-          p.stack.push(append(p, element("TBODY", [], current(p))))
+          p.stack.push(append(p, element("TBODY", [], place(p, "TBODY"))))
         }
       }
     }
@@ -346,14 +364,14 @@ function opening(mut p: Parser, name: string, attrs: string[][], selfClosing: bo
           const section = table + 1 < p.stack.length && TABLE_SECTIONS.includes(nameOf(p, p.stack[table + 1]))
           popTo(p, section ? table + 2 : table + 1)
           if (!section) {
-            p.stack.push(append(p, element("TBODY", [], current(p))))
+            p.stack.push(append(p, element("TBODY", [], place(p, "TBODY"))))
           }
-          p.stack.push(append(p, element("TR", [], current(p))))
+          p.stack.push(append(p, element("TR", [], place(p, "TR"))))
         }
       }
     }
   }
-  const at = append(p, element(name, attrs, current(p)))
+  const at = append(p, element(name, attrs, place(p, name)))
   if (VOID.includes(name) || p.svg > 0 && selfClosing) {
     return
   }
@@ -376,11 +394,18 @@ function closing(mut p: Parser, name: string) {
     return
   }
   if (name == "P" && inStack(p, "P", ["BUTTON", "TABLE", "TD", "TH", "CAPTION", "HTML", "TEMPLATE", "APPLET", "MARQUEE", "OBJECT"]) <= 0) {
-    append(p, element("P", [], current(p)))
+    append(p, element("P", [], place(p, "P")))
     return
   }
   if (FORMATTING.includes(name)) {
     const at = inStack(p, name, [])
+    if (at > 0) {
+      popTo(p, at)
+    }
+    return
+  }
+  if (p.svg == 0 && SPECIAL.includes(name)) {
+    const at = inStack(p, name, name == "TABLE" ? [] : TABLE_PARTS.includes(name) ? ["TABLE"] : name == "LI" ? [...SCOPE, "UL", "OL"] : name == "DD" || name == "DT" ? [...SCOPE, "DL"] : SCOPE)
     if (at > 0) {
       popTo(p, at)
     }
@@ -451,7 +476,7 @@ function decode(raw: string, attribute: bool): string {
       continue
     }
     let j = i
-    while (j < raw.length && j - i < 32 && (letter(raw.charCodeAt(j)) || raw.charCodeAt(j) >= 48 && raw.charCodeAt(j) <= 57)) {
+    while (j < raw.length && j - i < 32 && (asciiKinds.letter(raw.charCodeAt(j)) || raw.charCodeAt(j) >= 48 && raw.charCodeAt(j) <= 57)) {
       j += 1
     }
     const word = raw.slice(i, j)
@@ -468,7 +493,7 @@ function decode(raw: string, attribute: bool): string {
       }
     }
     const after = i + legacy.length < raw.length ? raw.charCodeAt(i + legacy.length) : 0
-    if (legacy != "" && !(attribute && (letter(after) || after >= 48 && after <= 57 || after == 61))) {
+    if (legacy != "" && !(attribute && (asciiKinds.letter(after) || after >= 48 && after <= 57 || after == 61))) {
       out += named(legacy) ?? ""
       i += legacy.length
       continue
@@ -522,11 +547,6 @@ function previousSibling(dom: Dom, at: int): int {
   const kids = dom.nodes[parent].children
   const k = kids.indexOf(at)
   return k > 0 ? kids[k - 1] : -1
-}
-
-function firstChild(dom: Dom, at: int): int {
-  const kids = dom.nodes[at].children
-  return kids.length > 0 ? kids[0] : -1
 }
 
 function elementChildren(dom: Dom, at: int): int[] {

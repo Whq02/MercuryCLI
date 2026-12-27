@@ -5,7 +5,7 @@ type ReadTargetKind = "file" | "directory" | "resource" | "url"
 type RenderedTarget = { content: string, modelContent?: string, numLines: int }
 
 function readTargetsEnabled(): bool uses shell {
-  return !envUtils.isEnvDefinedFalsy(shell.env("MERCURY_READ_TARGETS"))
+  return !flagOff.flagReadsOff(shell.env("MERCURY_READ_TARGETS"))
 }
 
 function classifyReadTarget(raw: string): ReadTargetKind {
@@ -20,16 +20,8 @@ function classifyReadTarget(raw: string): ReadTargetKind {
   return "file"
 }
 
-function isDirectoryTarget(fullPath: string): bool uses files {
-  try {
-    return files.stat(fullPath).kind == "folder"
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function refused(denial: filesystem.ReadDenial, entry: string, link: bool): bool uses files, shell {
-  if (protectedPaths.mercurySecretPath(entry, denial.cwd) != null) {
+  if (denial.hidesStore && protectedPaths.mercurySecretPath(entry, denial.cwd) != null) {
     return true
   }
   if (!link) {
@@ -43,11 +35,12 @@ function refused(denial: filesystem.ReadDenial, entry: string, link: bool): bool
   return false
 }
 
-function renderDirectoryTarget(fullPath: string): RenderedTarget uses files, shell {
+function renderDirectoryTarget(folder: judgedFile.File): RenderedTarget uses files, shell {
+  const fullPath = folder.path
   const denial = filesystem.readDenial(permissionDoor.toolPermissionContext(), fullPath)
   let names: string[] = []
   try {
-    for (const entry of files.list(fullPath)) {
+    for (const entry of files.list(folder.place)) {
       if (refused(denial, paths.join(filesPath.style(), fullPath, entry.name), entry.kind == "link")) {
         continue
       }
@@ -68,14 +61,12 @@ function renderDirectoryUnavailable(name: string, msg: string): RenderedTarget {
 function renderDirectoryNames(fullPath: string, names: string[]): RenderedTarget {
   const shown = names.slice(0, DIRECTORY_ENTRY_CAP)
   const omitted = names.length - shown.length
-  let lines = [readResultText.directoryHead(shown.length, names.length)].concat(shown)
+  const lines = [readResultText.directoryHead(shown.length, names.length)].concat(shown)
+  const model = names.length > 0 && omitted == 0 ? pathList.names(shown) : `${readResultText.directoryHead(shown.length, names.length, true)}: ${pathList.names(shown)}`
   if (omitted > 0) {
-    const note = readResultText.directoryOmitted(omitted, fullPath)
-    const modelNote = readResultText.directoryOmitted(omitted, fullPath, true)
-    const files = lines.join("\n") + "\n"
-    return { content: files + note, modelContent: files + modelNote, numLines: lines.length + 1 }
+    return { content: `${lines.join("\n")}\n${readResultText.directoryOmitted(omitted, fullPath)}`, modelContent: `${model}\n${readResultText.directoryOmitted(omitted, fullPath, true)}`, numLines: lines.length + 1 }
   }
-  return { content: lines.join("\n"), numLines: lines.length }
+  return { content: lines.join("\n"), modelContent: model, numLines: lines.length }
 }
 
 function renderUrlDelegation(url: string): RenderedTarget {

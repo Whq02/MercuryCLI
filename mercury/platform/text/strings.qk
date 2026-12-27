@@ -1,8 +1,3 @@
-const MAX_CONTENT_SIZE = 33554432
-const TRUNCATION_MARK = "…[content truncated]"
-
-type EndTruncatingAccumulator = { content: string, hasTruncated: bool, totalReceived: int }
-
 function escapeRegExp(str: string): string {
   let out = ""
   for (let i = 0; i < str.length; i += 1) {
@@ -28,61 +23,37 @@ function plural(n: int, word: string, pluralWord: string | null): string {
   return consonantY ? `${word.slice(0, word.length - 1)}ies` : `${word}s`
 }
 
-function firstLineOf(s: string): string {
-  const end = s.indexOf("\n")
-  return end < 0 ? s : s.slice(0, end)
-}
-
 function space(c: string): bool {
   return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\x0b" || c == "\x0c"
 }
 
 function collapseWhitespace(text: string): string {
-  let out = ""
-  let gap = false
-  for (let i = 0; i < text.length; i += 1) {
-    if (space(text[i])) {
-      gap = true
-      continue
-    }
-    if (gap && out != "") {
-      out += " "
-    }
-    gap = false
-    out += text[i]
-  }
-  return out.trim()
+  return collapsed(text, text.length)
 }
 
-function clipWithEllipsis(text: string, max: int): string {
-  return text.length <= max ? text : text.slice(0, max - 1) + "…"
+function collapsed(text: string, enough: int): string {
+  const inner = text.trim()
+  let out = ""
+  let at = 0
+  while (at < inner.length && out.length <= enough) {
+    let end = at
+    while (end < inner.length && !space(inner[end])) {
+      end += 1
+    }
+    if (end > at) {
+      out += out == "" ? inner.slice(at, end) : ` ${inner.slice(at, end)}`
+    }
+    at = end + 1
+  }
+  return out
 }
 
 function collapseAndClip(text: string, max: int): string {
-  return clipWithEllipsis(collapseWhitespace(text), max)
+  return utf8.clip(collapsed(text, max * 4), max)
 }
 
 function collapseAndSlice(text: string, max: int): string {
-  return collapseWhitespace(text).slice(0, max)
-}
-
-function wordCount(text: string): int {
-  const collapsed = collapseWhitespace(text)
-  return collapsed == "" ? 0 : collapsed.split(" ").length
-}
-
-function countCharInString(haystack: string, char: string): int {
-  let count = 0
-  let index = haystack.indexOf(char, 0)
-  while (index >= 0) {
-    count += 1
-    const next = haystack.indexOf(char, index + 1)
-    if (next <= index) {
-      break
-    }
-    index = next
-  }
-  return count
+  return utf8.slice(collapsed(text, max * 4), 0, max)
 }
 
 function precedingBackslashCount(text: string, i: int): int {
@@ -93,63 +64,6 @@ function precedingBackslashCount(text: string, i: int): int {
     j -= 1
   }
   return count
-}
-
-function normalizeFullWidthDigits(input: string): string {
-  let out = input
-  for (let d = 0; d < 10; d += 1) {
-    out = out.split(string.fromCode(0xff10 + d)).join(`${d}`)
-  }
-  return out
-}
-
-function normalizeFullWidthSpace(input: string): string {
-  return input.split("\u{3000}").join(" ")
-}
-
-function safeJoinLines(lines: string[], delimiter: string): string {
-  let content = ""
-  for (const line of lines) {
-    const joiner = content != "" ? delimiter : ""
-    const length = content.length + joiner.length
-    if (length + line.length > MAX_CONTENT_SIZE) {
-      const room = MAX_CONTENT_SIZE - length - TRUNCATION_MARK.length
-      return content + (room > 0 ? joiner + line.slice(0, room) : "") + TRUNCATION_MARK
-    }
-    content += joiner + line
-  }
-  return content
-}
-
-function newEndTruncatingAccumulator(): EndTruncatingAccumulator {
-  return { content: "", hasTruncated: false, totalReceived: 0 }
-}
-
-function accumulate(mut acc: EndTruncatingAccumulator, text: string) {
-  acc.totalReceived += text.length
-  if (acc.hasTruncated) {
-    return
-  }
-  const room = MAX_CONTENT_SIZE - acc.content.length
-  if (text.length <= room) {
-    acc.content += text
-  } else {
-    acc.content += text.slice(0, room > 0 ? room : 0)
-    acc.hasTruncated = true
-  }
-}
-
-function accumulated(acc: EndTruncatingAccumulator): string {
-  if (!acc.hasTruncated) {
-    return acc.content
-  }
-  const kb = (acc.totalReceived - MAX_CONTENT_SIZE + 512) / 1024
-  return `${acc.content}\n[${kb}KB truncated from the end of the output]`
-}
-
-function truncateToLines(text: string, maxLines: int): string {
-  const lines = text.split("\n")
-  return lines.length <= maxLines ? text : lines.slice(0, maxLines).join("\n") + "…"
 }
 
 function stripTerminalControls(text: string): string {
@@ -170,4 +84,317 @@ function stripTerminalControls(text: string): string {
     i += 1
   }
   return out
+}
+
+function digits(text: string): bool {
+  return text != "" && digitsEnd(text, 0) == text.length
+}
+
+function digitsEnd(text: string, from: int): int {
+  let at = from
+  while (at < text.length && asciiKinds.digit(text.charCodeAt(at))) {
+    at += 1
+  }
+  return at
+}
+
+function idShaped(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (!asciiKinds.word(c) && c != 45) {
+      return false
+    }
+  }
+  return text != ""
+}
+
+function slug(text: string, longest: int): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (!((c >= 97 && c <= 122) || asciiKinds.digit(c) || c == 45)) {
+      return false
+    }
+  }
+  return text != "" && text.length <= longest
+}
+
+function characters(text: string): int {
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    if ((text.charCodeAt(i) & 192) != 128) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function indent(line: string): int {
+  return line.length - line.trimStart().length
+}
+
+function words(text: string): string[] {
+  let out: string[] = []
+  let start = -1
+  for (let i = 0; i <= text.length; i += 1) {
+    const blank = i == text.length || asciiKinds.blank(text.charCodeAt(i))
+    if (blank && start >= 0) {
+      out.push(text.slice(start, i))
+      start = -1
+    } else if (!blank && start < 0) {
+      start = i
+    }
+  }
+  return out
+}
+
+function trimTrailing(text: string, mark: string): string {
+  let end = text.length
+  while (end > 0 && text[end - 1] == mark) {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function unixLines(text: string): string {
+  return text.includes("\r") ? text.replaceAll("\r\n", "\n").replaceAll("\r", "\n") : text
+}
+
+function unquoted(value: string): string {
+  const from = value.startsWith("'") || value.startsWith("\"") ? 1 : 0
+  const rest = value.slice(from)
+  return rest.endsWith("'") || rest.endsWith("\"") ? rest.slice(0, rest.length - 1) : rest
+}
+
+function tail(text: string, most: int): string {
+  return text.length > most ? text.slice(utf8.start(text, text.length - most)) : text
+}
+
+function order(a: string, b: string): int {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function captured(text: string, found: regex.Match, n: int): string {
+  return regex.group(found, text, n) ?? ""
+}
+
+function firstGroup(pattern: regex.Regex, text: string): string | null {
+  const found = regex.find(pattern, text, 0)
+  return found == null ? null : regex.group(found, text, 1)
+}
+
+function replaceEach(text: string, pattern: regex.Regex, each: (m: regex.Match) => string): string {
+  let out = ""
+  let at = 0
+  for (const m of regex.all(pattern, text)) {
+    out += text.slice(at, m.start) + each(m)
+    at = m.end
+  }
+  return out + text.slice(at)
+}
+
+function counted(n: int, one: string, many: string): string {
+  return `${n} ${n == 1 ? one : many}`
+}
+
+function listed(words: string[]): string {
+  return words.length < 2 ? words.join("") : `${words.slice(0, words.length - 1).join(", ")} and ${words[words.length - 1]}`
+}
+
+function tally(items: string[]): Map<string, int> {
+  let counts: Map<string, int> = new Map()
+  for (const item of items) {
+    counts.set(item, (counts.get(item) ?? 0) + 1)
+  }
+  return counts
+}
+
+function addOnce(mut list: string[], item: string) {
+  if (!list.includes(item)) {
+    list.push(item)
+  }
+}
+
+function between(text: string, open: string, close: string): string | null {
+  const start = text.indexOf(open)
+  if (start < 0) {
+    return null
+  }
+  const end = text.indexOf(close, start + open.length)
+  return end < 0 ? null : text.slice(start + open.length, end)
+}
+
+function endsSentence(text: string): bool {
+  return text.endsWith(".") || text.endsWith("!") || text.endsWith("?")
+}
+
+function filledLines(parts: string[]): string {
+  return parts.filter(part => part != "").join("\n")
+}
+
+function integer(text: string): bool {
+  const digits = text.startsWith("-") ? text.slice(1) : text
+  return digits != "" && digits.split("").every(c => c >= "0" && c <= "9")
+}
+
+function lineAt(starts: int[], offset: int): int {
+  let low = 0
+  let high = starts.length - 1
+  while (low < high) {
+    const mid = (low + high + 1) >> 1
+    if (starts[mid] <= offset) {
+      low = mid
+    } else {
+      high = mid - 1
+    }
+  }
+  return low + 1
+}
+
+function union(held: string[], more: string[]): string[] {
+  let all = held.slice()
+  for (const each of more) {
+    if (!all.includes(each)) {
+      all.push(each)
+    }
+  }
+  return all
+}
+
+function nulParts(text: string): string[] {
+  return text.split("\u{0}").filter(part => part != "")
+}
+
+function redacted(text: string, secret: string | null): string {
+  return secret == null || secret == "" ? text : text.split(secret).join("[redacted]")
+}
+
+function oneLine(text: string): string {
+  let out: string[] = []
+  for (const part of text.split("\n").join(" ").split("\t").join(" ").split("\r").join(" ").split(" ")) {
+    if (part != "") {
+      out.push(part)
+    }
+  }
+  return out.join(" ")
+}
+
+function editDistance(a: string, b: string): int {
+  let above: int[] = []
+  for (let j = 0; j <= b.length; j += 1) {
+    above.push(j)
+  }
+  for (let i = 1; i <= a.length; i += 1) {
+    let row = [i]
+    for (let j = 1; j <= b.length; j += 1) {
+      row.push(min(above[j] + 1, min(row[j - 1] + 1, above[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))))
+    }
+    above = row
+  }
+  return above[b.length]
+}
+
+function head(text: string, most: int): string {
+  return text.length > most ? text.slice(0, utf8.start(text, most)) : text
+}
+
+function oneSpaced(text: string): string {
+  let out: string[] = []
+  let start = 0
+  let i = 0
+  while (i < text.length) {
+    if (!asciiKinds.blank(text.charCodeAt(i))) {
+      i += 1
+      continue
+    }
+    out.push(text.slice(start, i))
+    while (i < text.length && asciiKinds.blank(text.charCodeAt(i))) {
+      i += 1
+    }
+    start = i
+  }
+  out.push(text.slice(start))
+  return out.join(" ")
+}
+
+const BLOCK = 4096
+
+function sharedStart(a: string, b: string): int {
+  const most = min(a.length, b.length)
+  let at = 0
+  while (at + BLOCK <= most && a.slice(at, at + BLOCK) == b.slice(at, at + BLOCK)) {
+    at += BLOCK
+  }
+  while (at < most && a.charCodeAt(at) == b.charCodeAt(at)) {
+    at += 1
+  }
+  return at
+}
+
+function identifier(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (!asciiKinds.word(c) || i == 0 && asciiKinds.digit(c)) {
+      return false
+    }
+  }
+  return text != ""
+}
+
+function unique(items: string[]): string[] {
+  let seen: Set<string> = new Set()
+  let out: string[] = []
+  for (const item of items) {
+    if (!seen.has(item)) {
+      seen.add(item)
+      out.push(item)
+    }
+  }
+  return out
+}
+
+function lettersAndDigits(text: string): string {
+  let out: string[] = []
+  for (const c of text.toLowerCase()) {
+    if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9")) {
+      out.push(c)
+    }
+  }
+  return out.join("")
+}
+
+function unwrapQuotes(text: string): string {
+  const edge = text.length < 2 ? "" : text[0]
+  return (edge == "\"" || edge == "'") && text.endsWith(edge) ? text.slice(1, text.length - 1) : text
+}
+
+function leadingSpace(text: string): string {
+  return text.slice(0, text.length - text.trimStart().length)
+}
+
+function dotted(path: string, key: string): string {
+  return path == "" ? key : `${path}.${key}`
+}
+
+function occurrences(text: string, mark: string): int {
+  return text.split(mark).length - 1
+}
+
+function codeAt(text: string, at: int): int {
+  return at < text.length ? text.charCodeAt(at) : -1
+}
+
+function digitAt(text: string, at: int): bool {
+  return at < text.length && text.charCodeAt(at) >= 48 && text.charCodeAt(at) <= 57
+}
+
+function bump(mut counts: Map<string, int>, name: string) {
+  counts.set(name, (counts.get(name) ?? 0) + 1)
+}
+
+function unitsTo(text: string, end: int): int {
+  return utf8.count(text.slice(0, end))
+}
+
+function firstThree(names: string[]): string {
+  return `${names.slice(0, 3).join(", ")}${names.length > 3 ? ", \u{2026}" : ""}`
 }

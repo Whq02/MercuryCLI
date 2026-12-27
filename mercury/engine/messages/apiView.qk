@@ -9,8 +9,8 @@ function normalizeContentFromAPI(parts: dialog.Part[], seat: string): dialog.Par
     if (parsed == null && part.text.length > 0) {
       debugLog.logForDebugging(`normalizeContentFromAPI: streamed tool_use input for ${part.name} failed to parse (${part.text.length} chars); using empty input`, "error")
     }
-    const input = parsed == null ? entryCodec.value(new Map()) : parsed
-    const fields = entryCodec.object(input)
+    const input = parsed == null ? jsonvalue.map(new Map()) : parsed
+    const fields = jsonvalue.fieldsOf(input)
     const found = fields == null ? null : tool.findToolByName(tools.all(), part.name)
     out.push({ ...part, text: json.stringify(fields == null || found == null ? input : normalizeToolInput(found, fields, seat)) })
   }
@@ -39,20 +39,20 @@ function carried(mut into: Map<string, json.Value>, from: Map<string, json.Value
 
 function normalizeToolInput(t: tool.Tool, input: Map<string, json.Value>, seat: string): json.Value uses files, shell {
   if (t.name != "Bash" && t.name != "Edit" && t.name != "Write") {
-    return entryCodec.value(input)
+    return jsonvalue.map(input)
   }
   const schema = tool.parsing(t) catch {
-    return entryCodec.value(input)
+    return jsonvalue.map(input)
   }
-  const checked = toolErrors.checked(t.name, schema, entryCodec.value(input))
-  const parsed = entryCodec.object(checked.value)
+  const checked = toolErrors.checked(t.name, schema, jsonvalue.map(input))
+  const parsed = jsonvalue.fieldsOf(checked.value)
   if (checked.problem != "" || parsed == null) {
-    return entryCodec.value(input)
+    return jsonvalue.map(input)
   }
   let rebuilt: Map<string, json.Value> = new Map()
   switch (t.name) {
     case "Bash":
-      const cwd = entryCodec.string(parsed.get("cwd"))
+      const cwd = jsonvalue.textOf(parsed.get("cwd"))
       rebuilt.set("command", stripCwdChangePrefix(entryCodec.str(parsed.get("command")), shellExec.resolveShellCwd(cwd, seat)).split("\\\\;").join("\\;"))
       carried(rebuilt, parsed, "description")
       carried(rebuilt, parsed, "cwd")
@@ -62,13 +62,14 @@ function normalizeToolInput(t: tool.Tool, input: Map<string, json.Value>, seat: 
       carried(rebuilt, parsed, "max_output_chars")
     case "Edit":
       const path = entryCodec.str(parsed.get("file_path"))
-      const old = entryCodec.string(parsed.get("old_string"))
-      const fresh = entryCodec.string(parsed.get("new_string"))
+      const old = jsonvalue.textOf(parsed.get("old_string"))
+      const fresh = jsonvalue.textOf(parsed.get("new_string"))
+      const full = filesPath.expandPath(path, filesCwd.getCwd(seat))
       let edit: editMatching.FileEdit | null = null
-      if (old != null && fresh != null) {
+      if (old != null && fresh != null && !otherComputer.closed(full)) {
         try {
-          const content = fileReadCache.readFile(filesPath.expandPath(path, filesCwd.getCwd(seat)))
-          edit = editMatching.normalizeFileEdit(content, { old_string: old, new_string: fresh, replace_all: entryCodec.yes(parsed.get("replace_all")) })
+          const content = fileReadCache.readFile(full)
+          edit = editMatching.normalizeFileEdit(content, { old_string: old, new_string: fresh, replace_all: jsonvalue.isTrue(parsed.get("replace_all")) })
         } catch (e: files.NotFound | files.Denied | syncFileRead.NotARegularFile) {
           edit = null
         }
@@ -92,5 +93,5 @@ function normalizeToolInput(t: tool.Tool, input: Map<string, json.Value>, seat: 
       carried(rebuilt, parsed, "file_path")
       carried(rebuilt, parsed, "content")
   }
-  return entryCodec.value(rebuilt)
+  return jsonvalue.map(rebuilt)
 }

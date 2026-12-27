@@ -1,10 +1,14 @@
-const LSP_READ: tool.Tool = { name: "LspRead", maxResultSizeChars: 100000, description: deferredPrompts.LSP_READ_DESCRIPTION, modelDescription: lspReadWords.DESCRIPTION.text, schema: deferredPrompts.LSP_READ_SCHEMA, call: callRead, enabled, deferred: true, searchHint: deferredWords.LSP_READ, isReadOnly: (given, _seat) => readsOnly("LspRead", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRead", given), validateInput: (given, use) => validated("LspRead", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspRead", given, context, seat) }
-const LSP_RENAME: tool.Tool = { name: "LspRename", maxResultSizeChars: 100000, description: deferredPrompts.LSP_RENAME_DESCRIPTION, modelDescription: lspRenameWords.DESCRIPTION.text, schema: deferredPrompts.LSP_RENAME_SCHEMA, call: callRename, enabled, deferred: true, searchHint: deferredWords.LSP_RENAME, isReadOnly: (given, _seat) => readsOnly("LspRename", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRename", given), validateInput: (given, use) => validated("LspRename", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspRename", given, context, seat) }
-const LSP_MOVE_SYMBOL: tool.Tool = { name: "LspMoveSymbol", maxResultSizeChars: 100000, description: deferredPrompts.LSP_MOVE_SYMBOL_DESCRIPTION, modelDescription: lspMoveSymbolWords.DESCRIPTION.text, schema: deferredPrompts.LSP_MOVE_SYMBOL_SCHEMA, call: callMoveSymbol, enabled, deferred: true, searchHint: deferredWords.LSP_MOVE_SYMBOL, isReadOnly: (given, _seat) => readsOnly("LspMoveSymbol", given), isConcurrencySafe: (given, _seat) => readsOnly("LspMoveSymbol", given), validateInput: (given, use) => validated("LspMoveSymbol", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspMoveSymbol", given, context, seat) }
-const LSP_MOVE_FILE: tool.Tool = { name: "LspMoveFile", maxResultSizeChars: 100000, description: deferredPrompts.LSP_MOVE_FILE_DESCRIPTION, modelDescription: lspMoveFileWords.DESCRIPTION.text, schema: deferredPrompts.LSP_MOVE_FILE_SCHEMA, call: callMoveFile, enabled, deferred: true, searchHint: deferredWords.LSP_MOVE_FILE, isReadOnly: (given, _seat) => readsOnly("LspMoveFile", given), isConcurrencySafe: (given, _seat) => readsOnly("LspMoveFile", given), validateInput: (given, use) => validated("LspMoveFile", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspMoveFile", given, context, seat) }
-const LSP_CODE_ACTION: tool.Tool = { name: "LspCodeAction", maxResultSizeChars: 100000, description: deferredPrompts.LSP_CODE_ACTION_DESCRIPTION, modelDescription: lspCodeActionWords.DESCRIPTION.text, schema: deferredPrompts.LSP_CODE_ACTION_SCHEMA, call: callCodeAction, enabled, deferred: true, searchHint: deferredWords.LSP_CODE_ACTION, isReadOnly: (given, _seat) => readsOnly("LspCodeAction", given), isConcurrencySafe: (given, _seat) => readsOnly("LspCodeAction", given), validateInput: (given, use) => validated("LspCodeAction", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspCodeAction", given, context, seat) }
-const LSP_FORMAT: tool.Tool = { name: "LspFormat", maxResultSizeChars: 100000, description: deferredPrompts.LSP_FORMAT_DESCRIPTION, modelDescription: lspFormatWords.DESCRIPTION.text, schema: deferredPrompts.LSP_FORMAT_SCHEMA, call: callFormat, enabled, deferred: true, searchHint: deferredWords.LSP_FORMAT, isReadOnly: (given, _seat) => readsOnly("LspFormat", given), isConcurrencySafe: (given, _seat) => readsOnly("LspFormat", given), validateInput: (given, use) => validated("LspFormat", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspFormat", given, context, seat) }
-const LSP_REQUEST: tool.Tool = { name: "LspRequest", maxResultSizeChars: 100000, description: deferredPrompts.LSP_REQUEST_DESCRIPTION, modelDescription: lspRequestWords.DESCRIPTION.text, schema: deferredPrompts.LSP_REQUEST_SCHEMA, call: callRequest, enabled, deferred: true, searchHint: deferredWords.LSP_REQUEST, isReadOnly: (given, _seat) => readsOnly("LspRequest", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRequest", given), validateInput: (given, use) => validated("LspRequest", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspRequest", given, context, seat) }
+const LSP_READ: tool.Tool = { name: "LspRead", maxResultSizeChars: 100000, description: deferredPrompts.LSP_READ_DESCRIPTION, modelDescription: lspReadWords.DESCRIPTION.text, schema: deferredPrompts.LSP_READ_SCHEMA, call: callRead, enabled: lspFacts.isLspToolMounted, deferred: true, searchHint: deferredWords.LSP_READ, isReadOnly: (given, _seat) => readsOnly("LspRead", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRead", given), validateInput: (given, use) => validated("LspRead", given, use), completes: (given, use, granted) => completed("LspRead", given, use, granted), checkPermissions: (given, context, seat) => checkPermissions("LspRead", given, context, seat) }
+const LSP_RENAME: tool.Tool = { name: "LspRename", maxResultSizeChars: 100000, description: deferredPrompts.LSP_RENAME_DESCRIPTION, modelDescription: lspRenameWords.DESCRIPTION.text, schema: deferredPrompts.LSP_RENAME_SCHEMA, call: callRename, enabled: lspFacts.isLspToolMounted, deferred: true, searchHint: deferredWords.LSP_RENAME, isReadOnly: (given, _seat) => readsOnly("LspRename", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRename", given), validateInput: (given, use) => validated("LspRename", given, use), completes: (given, use, granted) => completed("LspRename", given, use, granted), checkPermissions: (given, context, seat) => checkPermissions("LspRename", given, context, seat) }
+const LSP_MOVE_SYMBOL: tool.Tool = { name: "LspMoveSymbol", maxResultSizeChars: 100000, description: deferredPrompts.LSP_MOVE_SYMBOL_DESCRIPTION, modelDescription: lspMoveSymbolWords.DESCRIPTION.text, schema: deferredPrompts.LSP_MOVE_SYMBOL_SCHEMA, call: callMoveSymbol, enabled: lspFacts.isLspToolMounted, deferred: true, searchHint: deferredWords.LSP_MOVE_SYMBOL, isReadOnly: (given, _seat) => readsOnly("LspMoveSymbol", given), isConcurrencySafe: (given, _seat) => readsOnly("LspMoveSymbol", given), validateInput: (given, use) => validated("LspMoveSymbol", given, use), completes: (given, use, granted) => completed("LspMoveSymbol", given, use, granted), checkPermissions: (given, context, seat) => checkPermissions("LspMoveSymbol", given, context, seat) }
+const LSP_MOVE_FILE: tool.Tool = { name: "LspMoveFile", maxResultSizeChars: 100000, description: deferredPrompts.LSP_MOVE_FILE_DESCRIPTION, modelDescription: lspMoveFileWords.DESCRIPTION.text, schema: deferredPrompts.LSP_MOVE_FILE_SCHEMA, call: callMoveFile, enabled: lspFacts.isLspToolMounted, deferred: true, searchHint: deferredWords.LSP_MOVE_FILE, isReadOnly: (given, _seat) => readsOnly("LspMoveFile", given), isConcurrencySafe: (given, _seat) => readsOnly("LspMoveFile", given), validateInput: (given, use) => validated("LspMoveFile", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspMoveFile", given, context, seat) }
+const LSP_CODE_ACTION: tool.Tool = { name: "LspCodeAction", maxResultSizeChars: 100000, description: deferredPrompts.LSP_CODE_ACTION_DESCRIPTION, modelDescription: lspCodeActionWords.DESCRIPTION.text, schema: deferredPrompts.LSP_CODE_ACTION_SCHEMA, call: callCodeAction, enabled: lspFacts.isLspToolMounted, deferred: true, searchHint: deferredWords.LSP_CODE_ACTION, isReadOnly: (given, _seat) => readsOnly("LspCodeAction", given), isConcurrencySafe: (given, _seat) => readsOnly("LspCodeAction", given), validateInput: (given, use) => validated("LspCodeAction", given, use), completes: (given, use, granted) => completed("LspCodeAction", given, use, granted), checkPermissions: (given, context, seat) => checkPermissions("LspCodeAction", given, context, seat) }
+const LSP_FORMAT: tool.Tool = { name: "LspFormat", maxResultSizeChars: 100000, description: deferredPrompts.LSP_FORMAT_DESCRIPTION, modelDescription: lspFormatWords.DESCRIPTION.text, schema: deferredPrompts.LSP_FORMAT_SCHEMA, call: callFormat, enabled: lspFacts.isLspToolMounted, deferred: true, searchHint: deferredWords.LSP_FORMAT, isReadOnly: (given, _seat) => readsOnly("LspFormat", given), isConcurrencySafe: (given, _seat) => readsOnly("LspFormat", given), validateInput: (given, use) => validated("LspFormat", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspFormat", given, context, seat) }
+const LSP_REQUEST: tool.Tool = { name: "LspRequest", maxResultSizeChars: 100000, description: deferredPrompts.LSP_REQUEST_DESCRIPTION, modelDescription: lspRequestWords.DESCRIPTION.text, schema: deferredPrompts.LSP_REQUEST_SCHEMA, call: callRequest, enabled: lspFacts.isLspToolMounted, deferred: true, searchHint: deferredWords.LSP_REQUEST, isReadOnly: (given, _seat) => readsOnly("LspRequest", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRequest", given), validateInput: (given, use) => validated("LspRequest", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspRequest", given, context, seat) }
+
+const RESTORE_WAIT_MS = 60000
+const RESTORE_STEP_MS = 50
+const PLACED = ["goToDefinition", "goToImplementation", "findReferences", "typeDefinition"]
 
 function readsOnly(name: string, given: json.Value): bool {
   const input = lspSchemas.read(given)
@@ -13,6 +17,71 @@ function readsOnly(name: string, given: json.Value): bool {
 
 function validated(name: string, given: json.Value, use: tool.Use): tool.Validation uses files, shell {
   return lspSchemas.validateInput(name, lspSchemas.read(given), filesCwd.getCwd(use.seat))
+}
+
+function placed(ask: symbolPlace.Ask, cwd: string, use: tool.Use): symbolPlace.Row[] uses files, network, clock, shell, screen, random, secrets {
+  let input = lspSchemas.empty()
+  input.paths = ask.paths
+  if (provisioned("", input, cwd) != "") {
+    return []
+  }
+  const letter: lspCall.Letter = { tool: lspCall.PLACE, input: wirecore.parse(json.stringify(ask)), seat: use.seat, cwd, id: use.id }
+  const reply = lspActor.ask(use.seat == "" ? "main" : use.seat, json.stringify(letter), use.seat, lspActor.TOOL_WAIT_MS) catch {
+    return []
+  }
+  return json.parse<symbolPlace.Row[]>(reply) catch {
+    return []
+  }
+}
+
+function mayRead(name: string, path: string, context: permissions.ToolPermissionContext, seat: string): bool uses files, shell, random {
+  let named: Map<string, json.Value> = new Map()
+  named.set("filePath", { kind: "string", string: path })
+  const check = filesystem.checkReadPermissionForTool({ name, path, seat }, { kind: "map", map: named }, context) catch (e: files.Denied) {
+    return false
+  }
+  return check.behavior == "allow"
+}
+
+function mayLook(name: string, given: json.Value, writes: bool, file: string, cwd: string, context: permissions.ToolPermissionContext, use: tool.Use): bool uses files, shell, screen, network, clock, random, secrets {
+  if (!mayRead(name, file == "" ? cwd : file, context, use.seat)) {
+    return false
+  }
+  const t = toolList.all().find(one => one.name == name)
+  if (writes || t == null) {
+    return writes
+  }
+  const decided = toolExecution.permissionWithoutPrompt(t, given, use) catch (e: files.Denied) {
+    return false
+  }
+  return decided.behavior == "allow"
+}
+
+function completed(name: string, given: json.Value, use: tool.Use, granted: bool): tool.Completed uses files, shell, screen, network, clock, random, secrets {
+  const input = lspSchemas.scoped(name, lspSchemas.read(given))
+  const symbol = (input.symbol ?? "").trim()
+  if (symbol == "" || given == null || given.kind != "map") {
+    return { input: given, refusal: "", waits: false }
+  }
+  const cwd = filesCwd.getCwd(use.seat)
+  const filePath = input.filePath ?? ""
+  const file = filePath == "" ? "" : hostPaths.foldDriveCase(filesPath.expandPath(filePath, cwd))
+  const context = permissionDoor.toolPermissionContext()
+  const writes = metaLsp.lspWrites(name, input.apply)
+  if (!granted && !mayLook(name, given, writes, file, cwd, context, use)) {
+    return { input: given, refusal: "", waits: true }
+  }
+  const resolved = symbolPlace.resolve(symbol, file, input.line, input.character, writes, cwd, use.seat, path => mayRead(name, path, context, use.seat), ask => placed(ask, cwd, use))
+  const place = resolved.place
+  const refusal = resolved.refusal
+  if (place == null) {
+    return { input: given, refusal: refusal == null ? "" : ideResult.report(refusal), waits: false }
+  }
+  let filled = given.map
+  filled.set("filePath", place.path)
+  filled.set("line", place.line)
+  filled.set("character", place.character)
+  return { input: { kind: "map", map: filled }, refusal: "", waits: false }
 }
 
 function callTargets(input: lspSchemas.Input, seat: string): string[] uses files, shell {
@@ -31,7 +100,21 @@ function checkPermissions(name: string, given: json.Value, context: permissions.
   const cwd = filesCwd.getCwd(seat)
   const filePath = input.filePath ?? ""
   if (metaLsp.lspWrites(name, input.apply)) {
-    return filesystem.leaseDenialForWrite(callTargets(input, seat), seat) ?? filesystem.checkWritePermissionForTool({ name, path: filePath == "" ? cwd : filesystem.seatPath(filePath, seat), seat }, given, context, null)
+    const targets = callTargets(input, seat)
+    const held = filesystem.leaseDenialForWrite(targets, seat)
+    if (held != null) {
+      return held
+    }
+    const own = filePath == "" ? cwd : filesystem.seatPath(filePath, seat)
+    for (const path of targets.filter(path => path != own && otherComputer.nameIn(path) != "")) {
+      toolHooks.seenAt(context.judgement ?? "", path, path)
+      const ruled = filesystem.checkUncPathPermission(path, context, "edit")
+      if (ruled == null || ruled.behavior == "allow" || ruled.decisionReason?.type != "rule") {
+        continue
+      }
+      return ruled
+    }
+    return toolHooks.judgedWrite({ name, path: own, seat }, given, context)
   }
   let paths: string[] = []
   for (const path of name == "LspRead" ? [filePath].concat(input.paths ?? []) : [filePath == "" ? cwd : filePath]) {
@@ -58,10 +141,6 @@ function checkPermissions(name: string, given: json.Value, context: permissions.
     return { ...asks[0], message: asks.map(check => check.message).join("\n") }
   }
   return { behavior: "allow", message: "", updatedInput: given }
-}
-
-function enabled(): bool uses files, shell {
-  return lspFacts.isLspToolMounted()
 }
 
 door function callRead(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random, secrets fails tools.Refused {
@@ -96,7 +175,7 @@ type Asked = { answer: lspCall.Answer | null, fault: dialog.Part }
 
 function answered(owner: string, letter: lspCall.Letter, use: tool.Use): Asked uses files, network, clock, shell, screen, random, secrets {
   const reply = lspActor.ask(owner, json.stringify(letter), use.seat, lspActor.TOOL_WAIT_MS) catch (e: rpcMail.Fell) {
-    return { answer: null, fault: tool.failed(use, prompts.toolUseError(`${e.what} at ${e.at}`)) }
+    return { answer: null, fault: tools.refusedWith(use.id, `${e.what} at ${e.at}`) }
   }
   const answer = catch json.parse<lspCall.Answer>(reply)
   return { answer: answer.ok ? answer.value : null, fault: tool.answer(use, reply) }
@@ -128,14 +207,16 @@ function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part use
   if (answer.details != null) {
     effect = { ...effect, details: answer.details }
   }
+  if (answer.outcome == "succeeded" && PLACED.includes(input.operation ?? "")) {
+    lspRows.holdShown(answer.modelText ?? answer.result, cwd, use)
+  }
   return { kind: "result", id: use.id, text: answer.result, modelText: answer.modelText, failed: answer.outcome == "failed", toolUseResult: answer.output, effect }
 }
-
 
 function projectChecked(input: lspSchemas.Input, cwd: string, use: tool.Use, startedAt: int): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const checked = workspaceCheck.projectCheck(callTargets(input, use.seat), cwd, use)
   const checkedCall = lspCall.settled("check", checked.result, "", checked.outcome, checked.resultCount, checked.fileCount)
-  const effect: dialog.ToolEffect = { outcome: checked.outcome == "failed" ? "failed" : checked.outcome == "indeterminate" ? "indeterminate" : "succeeded", operation: "lsp.check", changedPaths: [], evidence: checked.result.today.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() }
+  const effect: dialog.ToolEffect = { outcome: checked.outcome == "failed" ? "failed" : checked.outcome == "indeterminate" ? "indeterminate" : "succeeded", operation: "lsp.check", changedPaths: [], evidence: utf8.slice(checked.result.today.split("\n")[0], 0, 160), startedAt, completedAt: clock.now() }
   return { kind: "result", id: use.id, text: checked.result.today, modelText: checkedCall.modelText, failed: checked.outcome == "failed", toolUseResult: checkedCall.output, effect }
 }
 
@@ -151,33 +232,41 @@ function touchesPython(input: lspSchemas.Input): bool {
   return false
 }
 
-function needed(name: string, input: lspSchemas.Input, cwd: string): string[] uses files, shell {
-  let packs: string[] = []
-  const style = filesPath.style()
-  for (const path of [input.filePath ?? "", ...(input.paths ?? [])]) {
-    const extension = paths.extname(style, path).toLowerCase()
-    if (extension == "") {
+function serving(input: lspSchemas.Input, cwd: string): lspTypes.ServerConfig[] uses files, shell {
+  const rows = lspConfig.getAllLspServers(cwd)
+  if (input.operation == "workspaceSymbol" && input.filePath == null) {
+    return rows.map(row => row.config).filter(config => dotnetServer.loads(config))
+  }
+  let out: lspTypes.ServerConfig[] = []
+  for (const given of [input.filePath ?? "", ...(input.paths ?? [])]) {
+    const extension = paths.extname(filesPath.style(), given).toLowerCase()
+    if (extension == "" || out.some(config => config.extensionToLanguage.has(extension))) {
       continue
     }
-    for (const row of lspConfig.getAllLspServers(cwd)) {
-      if (row.config.extensionToLanguage.has(extension)) {
-        for (const pack of row.config.packs) {
-          if (!packs.includes(pack)) {
-            packs.push(pack)
-          }
-        }
-        break
-      }
+    const row: lspConfig.Row | null = rows.find(row => row.config.extensionToLanguage.has(extension)) ?? serverCatalogue.projectServers(filesPath.expandPath(given, cwd), extension, cwd, [], false).at(0)
+    if (row == null) {
+      continue
     }
+    out.push(row.config)
   }
-  if ((name == "LspCodeAction" && input.refactor != null || name == "LspMoveSymbol") && touchesPython(input)) {
-    packs.push("python", "rope")
-  }
-  return packs
+  return out
 }
 
 function provisioned(name: string, input: lspSchemas.Input, cwd: string): string uses files, shell, network, clock, screen {
-  return provisionPacks(needed(name, input, cwd))
+  const configs = serving(input, cwd)
+  const rope = (name == "LspCodeAction" && input.refactor != null || name == "LspMoveSymbol") && touchesPython(input) ? ["python", "rope"] : []
+  const packs = [...configs.flatMap(config => config.packs), ...rope]
+  const fault = provisionPacks(packs.filter((pack, i) => packs.indexOf(pack) == i))
+  if (fault != "") {
+    return fault
+  }
+  const until = clock.awake() + RESTORE_WAIT_MS
+  for (const config of configs.filter(dotnetServer.loads)) {
+    while (dotnetServer.restoring(lspServerInstance.folderOf(config, cwd)) && clock.awake() < until) {
+      clock.sleep(RESTORE_STEP_MS)
+    }
+  }
+  return ""
 }
 
 function provisionPacks(packs: string[]): string uses files, shell, network, clock, screen {

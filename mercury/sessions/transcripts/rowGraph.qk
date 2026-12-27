@@ -1,5 +1,5 @@
 type Graph = {
-  rows: Map<string, Map<string, json.Value>>,
+  rows: Map<string, leanRow.Row>,
   positions: Map<string, int>,
   children: Map<string, string[]>,
   assistants: Map<string, string[]>,
@@ -7,36 +7,32 @@ type Graph = {
 
 type Segment = { headUuid: string, anchorUuid: string, tailUuid: string, keptUuids: string[] | null }
 
-function str(v: json.Value): string {
-  return v != null && v.kind == "string" ? v : ""
-}
-
 function uuidOf(row: Map<string, json.Value>): string {
-  return str(row.get("uuid"))
+  return entryCodec.str(row.get("uuid"))
 }
 
 function parentOf(row: Map<string, json.Value>): string {
-  return str(row.get("parentUuid"))
+  return entryCodec.str(row.get("parentUuid"))
 }
 
 function typeOf(row: Map<string, json.Value>): string {
-  return str(row.get("type"))
+  return entryCodec.str(row.get("type"))
 }
 
 function subtypeOf(row: Map<string, json.Value>): string {
-  return str(row.get("subtype"))
+  return entryCodec.str(row.get("subtype"))
 }
 
 function messageOf(row: Map<string, json.Value>): Map<string, json.Value> {
-  return entryCodec.object(row.get("message")) ?? new Map()
+  return jsonvalue.fieldsOf(row.get("message")) ?? new Map()
 }
 
 function messageIdOf(row: Map<string, json.Value>): string {
-  return typeOf(row) == "assistant" ? str(messageOf(row).get("id")) : ""
+  return typeOf(row) == "assistant" ? entryCodec.str(messageOf(row).get("id")) : ""
 }
 
 function stampOf(row: Map<string, json.Value>): string {
-  return str(row.get("timestamp"))
+  return entryCodec.str(row.get("timestamp"))
 }
 
 function isFoldBoundary(row: Map<string, json.Value>): bool {
@@ -47,11 +43,11 @@ function segmentOf(row: Map<string, json.Value>): Segment | null {
   if (!isFoldBoundary(row)) {
     return null
   }
-  const meta = entryCodec.object(row.get("compactMetadata"))
+  const meta = jsonvalue.fieldsOf(row.get("compactMetadata"))
   if (meta == null) {
     return null
   }
-  const segment = entryCodec.object(meta.get("preservedSegment"))
+  const segment = jsonvalue.fieldsOf(meta.get("preservedSegment"))
   if (segment == null) {
     return null
   }
@@ -60,21 +56,22 @@ function segmentOf(row: Map<string, json.Value>): Segment | null {
   if (listed != null && listed.kind == "list") {
     let ids: string[] = []
     for (const id of listed.list) {
-      ids.push(str(id))
+      ids.push(entryCodec.str(id))
     }
     kept = ids
   }
-  return { headUuid: str(segment.get("headUuid")), anchorUuid: str(segment.get("anchorUuid")), tailUuid: str(segment.get("tailUuid")), keptUuids: kept }
+  return { headUuid: entryCodec.str(segment.get("headUuid")), anchorUuid: entryCodec.str(segment.get("anchorUuid")), tailUuid: entryCodec.str(segment.get("tailUuid")), keptUuids: kept }
 }
 
-function snipped(row: Map<string, json.Value>): string[] {
-  const meta = entryCodec.object(row.get("snipMetadata"))
-  const removed: json.Value = meta == null ? null : meta.get("removedUuids")
+function keepsHead(row: Map<string, json.Value>): bool {
+  return segmentOf(row)?.anchorUuid == uuidOf(row)
+}
+
+function removed(snip: json.Value): string[] {
+  const listed = wirecore.list(snip, "removedUuids")
   let out: string[] = []
-  if (removed != null && removed.kind == "list") {
-    for (const id of removed.list) {
-      out.push(str(id))
-    }
+  for (const id of listed) {
+    out.push(entryCodec.str(id))
   }
   return out
 }
@@ -87,7 +84,7 @@ function group(mut index: Map<string, string[]>, key: string, id: string) {
   index.set(key, members)
 }
 
-function build(rows: Map<string, Map<string, json.Value>>, order: string[]): Graph {
+function build(rows: Map<string, leanRow.Row>, order: string[]): Graph {
   let positions: Map<string, int> = new Map()
   for (const id of order) {
     if (!positions.has(id)) {
@@ -108,11 +105,10 @@ function reindex(mut g: Graph) {
   let children: Map<string, string[]> = new Map()
   let assistants: Map<string, string[]> = new Map()
   for (const [id, row] of g.rows) {
-    const parent = parentOf(row)
-    if (parent != "") {
-      group(children, parent, id)
+    if (row.parent != "") {
+      group(children, row.parent, id)
     }
-    const messageId = messageIdOf(row)
+    const messageId = leanRow.reply(row)
     if (messageId != "") {
       group(assistants, messageId, id)
     }
@@ -125,12 +121,16 @@ function positionOf(g: Graph, id: string): int {
   return g.positions.get(id) ?? -1
 }
 
-function ordered(g: Graph, ids: string[]): Map<string, json.Value>[] {
+function ordered(g: Graph, ids: string[]): leanRow.Row[] {
   let present = ids.filter(id => g.rows.has(id))
   present.sort((a, b) => positionOf(g, a) - positionOf(g, b))
-  let out: Map<string, json.Value>[] = []
+  let out: leanRow.Row[] = []
   for (const id of present) {
-    out.push(g.rows.get(id) ?? new Map())
+    const row = g.rows.get(id)
+    if (row == null) {
+      continue
+    }
+    out.push(row)
   }
   return out
 }
@@ -150,10 +150,10 @@ function withParent(row: Map<string, json.Value>, parent: string): Map<string, j
   return out
 }
 
-function boundariesOldestFirst(g: Graph): Map<string, json.Value>[] {
+function boundariesOldestFirst(g: Graph): leanRow.Row[] {
   let ids: string[] = []
   for (const [id, row] of g.rows) {
-    if (isFoldBoundary(row)) {
+    if (leanRow.fence(row)) {
       ids.push(id)
     }
   }
@@ -168,41 +168,49 @@ function keptBySegment(g: Graph, segment: Segment): string[] | null {
     }
     return listed
   }
-  let kept: string[] = []
+  let kept: Set<string> = new Set()
   let cursor = segment.tailUuid
-  while (cursor != "" && g.rows.has(cursor) && !kept.includes(cursor)) {
-    kept.push(cursor)
+  while (cursor != "" && g.rows.has(cursor) && !kept.has(cursor)) {
+    kept.add(cursor)
     if (cursor == segment.headUuid) {
-      return kept.reverse()
+      return [...kept].reverse()
     }
-    cursor = parentOf(g.rows.get(cursor) ?? new Map())
+    cursor = g.rows.get(cursor)?.parent ?? ""
   }
   return null
 }
 
-function zeroUsage(row: Map<string, json.Value>): Map<string, json.Value> {
-  const message = messageOf(row)
-  const usage = entryCodec.object(message.get("usage"))
-  if (usage == null) {
-    return row
+function zeroedUsage(usage: json.Value): json.Value {
+  const counts = jsonvalue.fieldsOf(usage)
+  if (counts == null) {
+    return usage
   }
   let changed: Map<string, json.Value> = new Map()
-  for (const [k, v] of usage) {
+  for (const [k, v] of counts) {
     changed.set(k, v)
   }
   for (const key of ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]) {
     changed.set(key, 0)
   }
+  return jsonvalue.map(changed)
+}
+
+function zeroUsage(row: Map<string, json.Value>): Map<string, json.Value> {
+  const message = messageOf(row)
+  const usage = message.get("usage")
+  if (usage == null || usage.kind != "map") {
+    return row
+  }
   let carried: Map<string, json.Value> = new Map()
   for (const [k, v] of message) {
     carried.set(k, v)
   }
-  carried.set("usage", entryCodec.value(changed))
+  carried.set("usage", zeroedUsage(usage))
   let out: Map<string, json.Value> = new Map()
   for (const [k, v] of row) {
     out.set(k, v)
   }
-  out.set("message", entryCodec.value(carried))
+  out.set("message", jsonvalue.map(carried))
   return out
 }
 
@@ -210,53 +218,56 @@ function relinkSegment(mut g: Graph, segment: Segment, kept: string[]) {
   let parent = segment.anchorUuid
   const chain = segment.keptUuids == null ? [segment.headUuid] : kept
   for (const id of chain) {
-    const row = g.rows.get(id) ?? new Map()
-    if (parentOf(row) != parent) {
-      g.rows.set(id, withParent(row, parent))
+    const row = g.rows.get(id)
+    if (row != null && row.parent != parent) {
+      g.rows.set(id, leanRow.withParent(row, parent))
     }
     parent = id
   }
   for (const id of g.children.get(segment.anchorUuid) ?? []) {
-    if (id != segment.headUuid && !chain.includes(id)) {
-      g.rows.set(id, withParent(g.rows.get(id) ?? new Map(), segment.tailUuid))
+    const row = g.rows.get(id)
+    if (row == null || id == segment.headUuid || chain.includes(id)) {
+      continue
     }
+    g.rows.set(id, leanRow.withParent(row, segment.tailUuid))
   }
   for (const id of kept) {
-    const row = g.rows.get(id) ?? new Map()
-    if (typeOf(row) == "assistant") {
-      g.rows.set(id, zeroUsage(row))
+    const row = g.rows.get(id)
+    if (row == null || row.type != "assistant") {
+      continue
     }
+    g.rows.set(id, leanRow.zeroed(row))
   }
   reindex(g)
 }
 
 function relinkPreserved(mut g: Graph) {
   const folds = boundariesOldestFirst(g)
-  if (folds.length == 0 || !folds.some(row => segmentOf(row) != null)) {
+  if (folds.length == 0 || !folds.some(row => leanRow.segmentOf(row) != null)) {
     return
   }
-  const last = uuidOf(folds[folds.length - 1])
-  let preserved: string[] = []
+  const last = folds[folds.length - 1].uuid
+  let preserved: Set<string> = new Set()
   for (const row of folds) {
-    const segment = segmentOf(row)
+    const segment = leanRow.segmentOf(row)
     if (segment == null) {
       continue
     }
     const kept = keptBySegment(g, segment)
     if (kept == null) {
-      if (uuidOf(row) == last) {
+      if (row.uuid == last) {
         return
       }
       continue
     }
     relinkSegment(g, segment, kept)
-    if (uuidOf(row) == last) {
-      preserved = kept
+    if (row.uuid == last) {
+      preserved = new Set(kept)
     }
   }
   const end = positionOf(g, last)
   for (const id of g.rows.keys()) {
-    if (positionOf(g, id) < end && !preserved.includes(id)) {
+    if (positionOf(g, id) < end && !preserved.has(id)) {
       g.rows.delete(id)
     }
   }
@@ -264,15 +275,13 @@ function relinkPreserved(mut g: Graph) {
 }
 
 function removeSnipped(mut g: Graph) {
-  let removed: string[] = []
+  let removed: Set<string> = new Set()
   for (const row of g.rows.values()) {
-    for (const id of snipped(row)) {
-      if (!removed.includes(id)) {
-        removed.push(id)
-      }
+    for (const id of leanRow.snipped(row)) {
+      removed.add(id)
     }
   }
-  if (removed.length == 0) {
+  if (removed.size == 0) {
     return
   }
   let parents: Map<string, string> = new Map()
@@ -281,23 +290,23 @@ function removeSnipped(mut g: Graph) {
     if (row == null) {
       continue
     }
-    parents.set(id, parentOf(row))
+    parents.set(id, row.parent)
   }
   for (const id of removed) {
     g.rows.delete(id)
   }
   for (const id of g.rows.keys()) {
-    const row = g.rows.get(id) ?? new Map()
-    let parent = parentOf(row)
-    if (parent == "" || !removed.includes(parent)) {
+    const row = g.rows.get(id)
+    if (row == null || row.parent == "" || !removed.has(row.parent)) {
       continue
     }
-    let seen: string[] = []
-    while (parent != "" && removed.includes(parent) && !seen.includes(parent)) {
-      seen.push(parent)
+    let parent = row.parent
+    let seen: Set<string> = new Set()
+    while (parent != "" && removed.has(parent) && !seen.has(parent)) {
+      seen.add(parent)
       parent = parents.get(parent) ?? ""
     }
-    g.rows.set(id, withParent(row, removed.includes(parent) ? "" : parent))
+    g.rows.set(id, leanRow.withParent(row, removed.has(parent) ? "" : parent))
   }
   reindex(g)
 }
@@ -307,89 +316,73 @@ function finish(mut g: Graph) {
   removeSnipped(g)
 }
 
-function ancestry(g: Graph, leaf: string, mut seen: Map<string, bool>, relinks: Map<string, string>): Map<string, json.Value>[] {
-  let path: Map<string, json.Value>[] = []
+function ancestry(g: Graph, leaf: string, mut seen: Map<string, bool>, relinks: Map<string, string>): leanRow.Row[] {
+  let path: leanRow.Row[] = []
   let cursor = leaf
-  while (cursor != "" && g.rows.has(cursor)) {
-    if (seen.has(cursor)) {
+  while (cursor != "" && !seen.has(cursor)) {
+    const row = g.rows.get(cursor)
+    if (row == null) {
       break
     }
     seen.set(cursor, true)
-    const row = g.rows.get(cursor) ?? new Map()
     path.push(row)
-    cursor = relinks.get(cursor) ?? parentOf(row)
+    cursor = relinks.get(cursor) ?? row.parent
   }
   return path.reverse()
 }
 
-function hasToolResult(row: Map<string, json.Value>): bool {
-  const content = messageOf(row).get("content")
-  if (content == null || content.kind != "list") {
-    return false
+function decorate(g: Graph, spine: leanRow.Row[], mut seen: Map<string, bool>, relinks: Map<string, string>): leanRow.Row[] {
+  let hung: Map<string, string[]> = new Map()
+  for (const [id, parent] of relinks) {
+    group(hung, parent, id)
   }
-  for (const block of content.list) {
-    const b = entryCodec.object(block)
-    if (b == null || str(b.get("type")) != "tool_result") {
-      continue
-    }
-    return true
-  }
-  return false
-}
-
-function decorate(g: Graph, spine: Map<string, json.Value>[], mut seen: Map<string, bool>): Map<string, json.Value>[] {
+  const below = (id: string): string[] => (g.children.get(id) ?? []).concat(hung.get(id) ?? [])
   let anchors: Map<string, string> = new Map()
   for (const row of spine) {
-    const id = messageIdOf(row)
+    const id = leanRow.reply(row)
     if (id != "") {
-      anchors.set(id, uuidOf(row))
+      anchors.set(id, row.uuid)
     }
   }
-  let inserts: Map<string, Map<string, json.Value>[]> = new Map()
+  let inserts: Map<string, leanRow.Row[]> = new Map()
   for (const [messageId, anchor] of anchors) {
     const members = ordered(g, g.assistants.get(messageId) ?? [])
-    const siblings = members.filter(row => !seen.has(uuidOf(row)))
-    let results: Map<string, json.Value>[] = []
+    const siblings = members.filter(row => !seen.has(row.uuid))
+    let results: leanRow.Row[] = []
     for (const member of members) {
-      let pending = (g.children.get(uuidOf(member)) ?? []).slice()
+      let pending = below(member.uuid)
       for (let i = 0; i < pending.length; i += 1) {
         const child = g.rows.get(pending[i])
         if (child == null) {
           continue
         }
-        const kind = typeOf(child)
-        if (kind == "attachment" || (kind == "system" && subtypeOf(child) != "compact_boundary" && subtypeOf(child) != "microcompact_boundary")) {
-          for (const id of g.children.get(uuidOf(child)) ?? []) {
+        if (leanRow.quiet(child)) {
+          for (const id of below(child.uuid)) {
             pending.push(id)
           }
-        } else if (kind == "user" && !seen.has(uuidOf(child)) && hasToolResult(child) && !results.some(r => uuidOf(r) == uuidOf(child))) {
+        } else if (child.type == "user" && !seen.has(child.uuid) && leanRow.carries(child) && !results.some(r => r.uuid == child.uuid)) {
           results.push(child)
-          for (const id of g.children.get(uuidOf(child)) ?? []) {
+          for (const id of below(child.uuid)) {
             pending.push(id)
           }
         }
       }
     }
-    results.sort((a, b) => positionOf(g, uuidOf(a)) - positionOf(g, uuidOf(b)))
+    results.sort((a, b) => positionOf(g, a.uuid) - positionOf(g, b.uuid))
     const restored = siblings.concat(results)
     if (restored.length > 0) {
       inserts.set(anchor, restored)
       for (const row of restored) {
-        seen.set(uuidOf(row), true)
+        seen.set(row.uuid, true)
       }
     }
   }
-  let conversation: Map<string, json.Value>[] = []
+  let conversation: leanRow.Row[] = []
   for (const row of spine) {
     conversation.push(row)
-    for (const extra of inserts.get(uuidOf(row)) ?? []) {
+    for (const extra of inserts.get(row.uuid) ?? []) {
       conversation.push(extra)
     }
   }
   return conversation
-}
-
-function chain(g: Graph, leaf: string): Map<string, json.Value>[] {
-  let seen: Map<string, bool> = new Map()
-  return decorate(g, ancestry(g, leaf, seen, new Map()), seen)
 }

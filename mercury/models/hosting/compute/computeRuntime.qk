@@ -1,9 +1,5 @@
 type Runtime = "bare-ssh" | "dockerfile" | "devcontainer" | "image"
 
-function q(value: string): string {
-  return boxExecution.shQuote(value)
-}
-
 function forcedRuntimeForVendor(vendor: string): string | null {
   return vendor == "box" ? null : "bare-ssh"
 }
@@ -12,7 +8,7 @@ function detectRuntime(path: string, image: string): string {
   if (image != "") {
     return "command -v docker >/dev/null || { echo 'Install Docker on the runner for --image' >&2; exit 1; }; echo image"
   }
-  return `set -eu; cd ${q(path)}
+  return `set -eu; cd ${shellQuoting.posixSingleQuote(path)}
 if [ -f .devcontainer/devcontainer.json ] || [ -f .devcontainer.json ]; then
   command -v devcontainer >/dev/null || { echo 'Install devcontainer CLI on the runner for this repo' >&2; exit 1; }; echo devcontainer
 elif command -v docker >/dev/null; then
@@ -27,7 +23,7 @@ function runnerBuilder(id: string): string {
 }
 
 function buildImage(worktree: string, id: string, image: string): string {
-  return `cd ${q(worktree)} && docker buildx create --name ${runnerBuilder(id)} --driver docker-container >/dev/null && docker buildx build --builder ${runnerBuilder(id)} --load --label mercury.runner=${id} -t ${q(image)} .`
+  return `cd ${shellQuoting.posixSingleQuote(worktree)} && docker buildx create --name ${runnerBuilder(id)} --driver docker-container >/dev/null && docker buildx build --builder ${runnerBuilder(id)} --load --label mercury.runner=${id} -t ${shellQuoting.posixSingleQuote(image)} .`
 }
 
 function cacheEnvVars(mode: Runtime): string[] {
@@ -37,7 +33,7 @@ function cacheEnvVars(mode: Runtime): string[] {
 
 function launchSetup(mode: Runtime, id: string, selected: string, setup: string): string {
   const env = cacheEnvVars(mode)
-  const argv = ["sh", "-ec", setup].map(a => q(a)).join(" ")
+  const argv = ["sh", "-ec", setup].map(a => shellQuoting.posixSingleQuote(a)).join(" ")
   if (mode == "bare-ssh") {
     return `export ${env.join(" ")}; exec ${argv}`
   }
@@ -46,12 +42,12 @@ function launchSetup(mode: Runtime, id: string, selected: string, setup: string)
     const workspace = `--workspace-folder "$PWD" --id-label ${label} --id-label mercury.shard=setup`
     return `devcontainer up ${workspace} --mount "type=bind,source=$cache,target=/mercury-cache"; exec devcontainer exec ${workspace} ${env.map(v => `--remote-env ${v}`).join(" ")} ${argv}`
   }
-  return `exec docker run --rm --name mercury-${id}-setup --label ${label} --user "$(id -u):$(id -g)" -v "$PWD:/work" -v "$cache:/mercury-cache" -v "$home:/mercury-home" -e HOME=/mercury-home -w /work ${env.map(v => `-e ${v}`).join(" ")} --entrypoint sh ${q(selected)} -ec ${q(setup)}`
+  return `exec docker run --rm --name mercury-${id}-setup --label ${label} --user "$(id -u):$(id -g)" -v "$PWD:/work" -v "$cache:/mercury-cache" -v "$home:/mercury-home" -e HOME=/mercury-home -w /work ${env.map(v => `-e ${v}`).join(" ")} --entrypoint sh ${shellQuoting.posixSingleQuote(selected)} -ec ${shellQuoting.posixSingleQuote(setup)}`
 }
 
 function launchCommand(mode: Runtime, id: string, shard: int, shards: int, selected: string, command: string[]): string {
   const env = [`CI_SHARD_INDEX=${shard}`, `CI_SHARD_TOTAL=${shards}`].concat(cacheEnvVars(mode))
-  const argv = command.map(a => q(a)).join(" ")
+  const argv = command.map(a => shellQuoting.posixSingleQuote(a)).join(" ")
   if (mode == "bare-ssh") {
     return `export ${env.join(" ")}; exec ${argv}`
   }
@@ -60,5 +56,5 @@ function launchCommand(mode: Runtime, id: string, shard: int, shards: int, selec
     const workspace = `--workspace-folder "$PWD" --id-label ${label} --id-label mercury.shard=${shard}`
     return `devcontainer up ${workspace} --mount "type=bind,source=$cache,target=/mercury-cache"; exec devcontainer exec ${workspace} ${env.map(v => `--remote-env ${v}`).join(" ")} ${argv}`
   }
-  return `exec docker run --rm --name mercury-${id}-${shard} --label ${label} --user "$(id -u):$(id -g)" -v "$PWD:/work" -v "$cache:/mercury-cache" -v "$home:/mercury-home" -e HOME=/mercury-home -w /work ${env.map(v => `-e ${v}`).join(" ")} --entrypoint ${q(command[0])} ${q(selected)} ${command.slice(1).map(a => q(a)).join(" ")}`
+  return `exec docker run --rm --name mercury-${id}-${shard} --label ${label} --user "$(id -u):$(id -g)" -v "$PWD:/work" -v "$cache:/mercury-cache" -v "$home:/mercury-home" -e HOME=/mercury-home -w /work ${env.map(v => `-e ${v}`).join(" ")} --entrypoint ${shellQuoting.posixSingleQuote(command[0])} ${shellQuoting.posixSingleQuote(selected)} ${command.slice(1).map(a => shellQuoting.posixSingleQuote(a)).join(" ")}`
 }

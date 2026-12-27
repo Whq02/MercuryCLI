@@ -1,7 +1,7 @@
 let foldStartedAt: Map<string, int> = new Map()
 
 function keepMode(short: string, mode: string) uses files, shell, screen, network, clock, random, secrets {
-  roster.patchSeatMode(short, mode)
+  retarget.patchSeatMode(short, mode)
   try {
     concourseStore.updateConcourseWorkers(held => {
       let workers = held
@@ -25,13 +25,13 @@ function seatWaitOf(row: json.Value): json.Value {
   let wait: Map<string, json.Value> = new Map()
   if (state == "first_byte" || state == "loading") {
     wait.set("kind", jsonvalue.text("first-byte"))
-    wait.set("cold", { kind: "bool", bool: seatStream.flag(row, "cold") })
+    wait.set("cold", { kind: "bool", bool: wirecore.isTrue(row, "cold") })
     wait.set("promptTokens", jsonvalue.number(seatStream.number(row, "prompt_tokens_estimate") ?? 0))
     wait.set("model", jsonvalue.text(seatStream.text(row, "model") ?? ""))
     wait.set("budgetMs", jsonvalue.number(seatStream.number(row, "budget_ms") ?? 0))
     wait.set("sinceMs", jsonvalue.number(seatStream.number(row, "since_ms") ?? 0))
     wait.set("attempt", jsonvalue.number(seatStream.number(row, "attempt") ?? 1))
-    if (seatStream.flag(row, "promise")) {
+    if (wirecore.isTrue(row, "promise")) {
       wait.set("promise", yes())
     }
     if (state == "loading") {
@@ -50,7 +50,7 @@ function seatWaitOf(row: json.Value): json.Value {
   if (state == "retry") {
     wait.set("kind", jsonvalue.text("retry"))
     wait.set("attempt", jsonvalue.number(seatStream.number(row, "attempt") ?? 1))
-    wait.set("of", jsonvalue.number(seatStream.number(row, "of") ?? 1))
+    wait.set("of", jsonvalue.number(seatStream.number(row, "of") ?? 0))
     wait.set("reason", jsonvalue.text(seatStream.text(row, "reason") ?? ""))
     wait.set("delayMs", jsonvalue.number(seatStream.number(row, "delay_ms") ?? 0))
     wait.set("sinceMs", jsonvalue.number(seatStream.number(row, "since_ms") ?? 0))
@@ -61,7 +61,7 @@ function seatWaitOf(row: json.Value): json.Value {
     wait.set("model", jsonvalue.text(seatStream.text(row, "model") ?? ""))
     wait.set("silentMs", jsonvalue.number(seatStream.number(row, "silent_ms") ?? 0))
     wait.set("sinceMs", jsonvalue.number(seatStream.number(row, "since_ms") ?? 0))
-    wait.set("answered", { kind: "bool", bool: seatStream.flag(row, "answered") })
+    wait.set("answered", { kind: "bool", bool: wirecore.isTrue(row, "answered") })
     const askAtMs = seatStream.number(row, "ask_at_ms")
     if (askAtMs != null) {
       wait.set("askAtMs", jsonvalue.number(askAtMs))
@@ -113,7 +113,7 @@ door function foldEnded(short: string) {
   foldStartedAt.delete(short)
 }
 
-type After = { wrote: bool, facts: "none" | "soon" | "now", activity: "none" | "moved" | "said" | "ended", mode?: string }
+type After = { facts: "none" | "numbers" | "soon" | "now" | "held", activity: "none" | "moved" | "said" | "ended", mode?: string }
 
 function onSeatRow(short: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
   rowTaken(short, row)
@@ -131,14 +131,20 @@ function rowTaken(short: string, row: json.Value) uses files, shell, screen, net
   } else if (after.activity == "said") {
     seatState.publishActivity(short, now)
   } else if (after.activity == "ended") {
-    concourseMarks.markConcourseWorkerActivity(short, false, seatState.workOf(seatState.seatOf(short).lastAnswer), 0, now)
+    const seat = seatState.seatOf(short)
+    concourseMarks.markConcourseWorkerActivity(short, false, seat.running, seat.waits, 0, now)
   }
   const mode = after.mode
   if (mode != null) {
     keepMode(short, mode)
   }
-  if (after.facts != "none") {
-    seatFacts.requestSessionFacts(short, after.facts == "now")
+  if (after.facts == "held") {
+    seatFacts.publishSeatFacts(short)
+  }
+  if (after.facts == "numbers") {
+    seatFacts.requestNumbers(short)
+  } else if (after.facts != "none") {
+    seatFacts.requestSessionFacts(short, after.facts != "soon")
   }
 }
 
@@ -154,25 +160,26 @@ function applied(mut seat: seatState.SeatState, row: json.Value, now: int): Afte
     case "tool_input_delta":
     case "retracted":
       seatStream.onSeatPartialRow(seat, row, now)
-      return { wrote: true, facts: "none", activity: "none" }
+      return { facts: "none", activity: "none" }
     case "tool_start":
       seatStream.onSeatToolStart(seat, row, now)
-      return { wrote: true, facts: "none", activity: "none" }
+      return { facts: "none", activity: "none" }
     case "tool_result":
       seatStream.onSeatToolResult(seat, row, now)
-      return { wrote: true, facts: "none", activity: "none" }
+      return { facts: "none", activity: "none" }
     case "tool_update":
       seatStream.onSeatToolUpdate(seat, row, now)
-      return { wrote: true, facts: "none", activity: "none" }
+      return { facts: "none", activity: "none" }
     case "task":
+      return { facts: state == "progress" ? "numbers" : "soon", activity: "none" }
     case "mission_updated":
     case "samples_updated":
     case "notice":
-      return { wrote: false, facts: "soon", activity: "none" }
+      return { facts: "soon", activity: "none" }
     case "session":
-      return { wrote: false, facts: "now", activity: "none" }
+      return { facts: "now", activity: "none" }
     case "mode":
-      return { wrote: false, facts: "now", activity: "none", mode: seatStream.text(row, "mode") }
+      return { facts: "now", activity: "none", mode: seatStream.text(row, "mode") }
     case "wait": {
       const next = seatWaitOf(row)
       seatStream.noteSeatEvent(seat, now)
@@ -181,21 +188,22 @@ function applied(mut seat: seatState.SeatState, row: json.Value, now: int): Afte
         seat.wait = next
         seatStream.publishTailNow(seat, now)
       }
-      return { wrote: true, facts: "none", activity: "none" }
+      return { facts: "none", activity: "none" }
     }
     case "heartbeat":
     case "command_output":
     case "rate_limit":
       seatStream.noteSeatEvent(seat, now)
-      return { wrote: true, facts: "none", activity: "none" }
+      return { facts: "none", activity: "none" }
     case "turn":
     case "compaction": {
       if (kind == "turn" && state != "waiting") {
         seatStream.noteSeatEvent(seat, now)
         if (state == "started") {
           seatStream.scheduleProgressPublish(seat, now)
+          return { facts: seat.lastBusy ? "now" : "held", activity: "none" }
         }
-        return { wrote: true, facts: "none", activity: "none" }
+        return { facts: "none", activity: "none" }
       }
       let fold = seat.fold
       let foldLive = seat.stateWord == "compacting"
@@ -219,7 +227,7 @@ function applied(mut seat: seatState.SeatState, row: json.Value, now: int): Afte
         seat.fold = fold
         seatStream.publishTailNow(seat, now)
       }
-      return { wrote: true, facts: kind == "compaction" && state == "ended" ? "soon" : "none", activity: moved ? "moved" : "none" }
+      return { facts: kind == "compaction" && state == "ended" ? "soon" : "none", activity: moved ? "moved" : "none" }
     }
     case "step":
       if (tagged) {
@@ -227,7 +235,7 @@ function applied(mut seat: seatState.SeatState, row: json.Value, now: int): Afte
       } else {
         seatStream.onSeatStepRow(seat, row, now)
       }
-      return { wrote: true, facts: "soon", activity: "none" }
+      return { facts: tagged ? "numbers" : "soon", activity: "none" }
     case "text":
     case "reasoning":
     case "tool_call":
@@ -238,7 +246,7 @@ function applied(mut seat: seatState.SeatState, row: json.Value, now: int): Afte
       if (!tagged && kind == "tool_call") {
         seatStream.onSeatToolCall(seat, row)
       }
-      return { wrote: true, facts: "soon", activity: tagged ? "none" : "said" }
+      return { facts: tagged ? "numbers" : "soon", activity: tagged ? "none" : "said" }
     case "outcome":
       seat.streamedThisTurn = false
       seat.turnChars = 0
@@ -261,13 +269,13 @@ function applied(mut seat: seatState.SeatState, row: json.Value, now: int): Afte
       seat.blockSinceMs = null
       seatStream.setSeatTail(seat, null, now)
       seatStream.clearSeatProgress(seat, now)
-      return { wrote: true, facts: "none", activity: "ended" }
+      return { facts: "none", activity: "ended" }
   }
-  return { wrote: false, facts: "none", activity: "none" }
+  return { facts: "none", activity: "none" }
 }
 
 function respawned(mut seat: seatState.SeatState, sessionId: string | null, generation: int, now: int) uses files, shell, clock, random, screen {
-  seat.lastAnswer = null
+  seatState.answered(seat, null)
   seat.generation = generation
   seat.heldModel = null
   seat.heldEffort = null

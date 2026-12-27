@@ -2,73 +2,42 @@ const PLAIN_RENDER_PRELUDE = "if ($null -ne (Get-Variable -Name PSStyle -ErrorAc
 
 const UTF8_OUTPUT_PRELUDE = "try { $PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'; $PSDefaultParameterValues['Set-Content:Encoding'] = 'utf8'; $PSDefaultParameterValues['Add-Content:Encoding'] = 'utf8'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}\n"
 
-const CLEAR_LOCATION_HISTORY_PRELUDE = "try { & { for ($i = 0; $i -lt 25; $i++) { Set-Location -LiteralPath . } } } catch {}\n"
+const CLEAR_LOCATION_HISTORY = "try { & { for ($i = 0; $i -lt 25; $i++) { Set-Location -LiteralPath . } } } catch {}"
 
-const LOCATION_WORD = regex.compile("(?:^|[^\\w-])(?:cd|chdir|sl|set-location|push-location|pushd|pop-location|popd)(?![\\w-])", "i")
+const LEAVES_UNLESS_IT_CAN_READ = "if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { exit }\n"
 
-const HIDING_WORD = regex.compile("(?:^|[^\\w-])(?:invoke-expression|iex|invoke-command|icm|scriptblock|executioncontext)(?![\\w-])", "i")
+const POLICY_KEY = "SOFTWARE\\Microsoft\\PowerShell\\1\\ShellIds\\Microsoft.PowerShell"
 
-const ENCODED_COMMAND = regex.compile("(?:^|[^\\w-])-(?:ec|enc(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)(?![\\w-])", "i")
+const RUNS_LOCAL_SCRIPTS = `if (-not $env:PSExecutionPolicyPreference -and -not ('HKEY_LOCAL_MACHINE', 'HKEY_CURRENT_USER' | Where-Object { [Microsoft.Win32.Registry]::GetValue($_ + '\\${POLICY_KEY}', 'ExecutionPolicy', $null) })) { $env:PSExecutionPolicyPreference = 'RemoteSigned' }\n`
 
-const CALL_OPERATOR = regex.compile("(?<![>&])&(?!&)[ \\t]*[$'\"({]|(?:^|[\\r\\n;|({=]|&&|\\|\\|)[ \\t]*&(?!&)[ \\t]*\\S", "")
+const WARMS_UP = "Get-ChildItem . | Where-Object { $_.Name } | Sort-Object Length | Select-Object -First 1 | ForEach-Object { $_ } | Out-String | Out-Null\nGet-Item . | Select-Object Name, Length | Format-Table | Out-String | Out-Null\n$null = Test-Path .\n$null = Get-Content \"$env:SystemRoot\\win.ini\" -TotalCount 1 -ErrorAction SilentlyContinue\n$null = & \"$env:SystemRoot\\System32\\cmd.exe\" /d /c exit\n$global:LASTEXITCODE = $null\n$Error.Clear()\n"
 
-const DOT_SOURCE = regex.compile("(?:^|[\\r\\n;|({=&])[ \\t]*\\.[ \\t]+\\S", "")
+const READS_ITS_COMMAND = "$__mercury = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new($false))\nwhile (($__mercury_line = $__mercury.ReadLine()) -and $__mercury_line[0] -eq '?') { [Console]::Out.WriteLine((& ([ScriptBlock]::Create($__mercury_line.Substring(1))))); $Error.Clear() }\nif (-not $__mercury_line) { exit }\n. ([ScriptBlock]::Create($__mercury_line))\ntry { $__mercury = $__mercury.ReadToEnd(); $null = [ScriptBlock]::Create($__mercury); $__mercury = [ScriptBlock]::Create($__mercury + \"`n; __mercury_ends `$?\") } catch { [Console]::Error.WriteLine($_.Exception.InnerException.Message); exit 1 }"
 
-const SCRIPT_INVOCATION = regex.compile("(?:^|[\\r\\n;|({=&])[ \\t]*[^\\s;|({=&]+\\.ps1(?![\\w-])", "i")
+const RUNS_ITS_COMMAND = "[ScriptBlock]::Create('. $__mercury')"
 
-type BuiltPowerShell = { commandString: string, cwdFilePath: string }
+const PLACE = "(Get-Location -PSProvider FileSystem).ProviderPath"
+
+type BuiltPowerShell = { text: string, plain: string, cwdFilePath: string }
 
 function buildPowerShellArgs(command: string): string[] {
   return ["-NoProfile", "-NonInteractive", "-Command", command]
 }
 
-function matchesLocationOrHiding(text: string): bool {
-  return regex.test(LOCATION_WORD, text) || regex.test(HIDING_WORD, text) || regex.test(ENCODED_COMMAND, text) || regex.test(CALL_OPERATOR, text) || regex.test(DOT_SOURCE, text) || regex.test(SCRIPT_INVOCATION, text)
+function startFor(program: string, given: Map<string, string>, ahead: bool): readyShell.Start {
+  const reads = `${LEAVES_UNLESS_IT_CAN_READ}${PLAIN_RENDER_PRELUDE}${UTF8_OUTPUT_PRELUDE}${RUNS_LOCAL_SCRIPTS}${ahead ? WARMS_UP : ""}${READS_ITS_COMMAND}`
+  const linesOfReads = reads.split("\n").map(_ => "\n").join("")
+  let env = new Map([...given])
+  env.set(readyShell.OWN, `Remove-Item env:${readyShell.OWN}\n${reads}\n${RUNS_ITS_COMMAND}`)
+  return { argv: [program, ...buildPowerShellArgs(`${linesOfReads}. (iex $env:${readyShell.OWN})`)], env }
 }
 
-function withoutBackticks(text: string): string {
-  let out = ""
-  let i = 0
-  while (i < text.length) {
-    if (text[i] == "`") {
-      i += 1
-      if (text.startsWith("\r\n", i)) {
-        i += 2
-      } else if (text.at(i) == "\n") {
-        i += 1
-      }
-      continue
-    }
-    out += text[i]
-    i += 1
-  }
-  return out
-}
-
-function needsLocationHistoryClear(command: string): bool {
-  if (command.includes("\x00")) {
-    return true
-  }
-  const normalized = command.split("\u{2013}").join("-").split("\u{2014}").join("-").split("\u{2015}").join("-")
-  if (matchesLocationOrHiding(normalized)) {
-    return true
-  }
-  return normalized.includes("`") && matchesLocationOrHiding(withoutBackticks(normalized))
-}
-
-function cwdFileName(id: string): string {
-  return `mercury-cwd-${id}`
-}
-
-function buildTrailer(cwdFileInShell: string): string {
-  const literal = cwdFileInShell.split("'").join("''")
-  return ["", "; $mc = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }", `; [IO.File]::WriteAllText('${literal}', (Get-Location).Path, [Text.UTF8Encoding]::new($false))`, "; $host.SetShouldExit($mc)"].join("\n")
-}
-
-function buildExecCommand(command: string, id: string): BuiltPowerShell uses files, shell {
-  const cwdFilePath = `${filesPath.tmpdir().split("\\").join("/")}/${cwdFileName(id)}`
-  const clearPrelude = needsLocationHistoryClear(command) ? CLEAR_LOCATION_HISTORY_PRELUDE : ""
-  return { commandString: `${PLAIN_RENDER_PRELUDE}${UTF8_OUTPUT_PRELUDE}${clearPrelude}${command}${buildTrailer(cwdFilePath)}`, cwdFilePath }
+function buildExecCommand(command: string, id: string, folder: string): BuiltPowerShell uses files, shell {
+  const cwdFilePath = `${filesPath.tmpdir().split("\\").join("/")}/${bashProvider.cwdFileName(id)}`
+  const ends = `function __mercury_ends($good) { [IO.File]::WriteAllText(${hostSpawn.psQuote(cwdFilePath)}, ${PLACE}, [Text.UTF8Encoding]::new($false)); $host.SetShouldExit($(if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($good) { 0 } else { 1 })) }`
+  const frame = `[IO.File]::WriteAllText(${hostSpawn.psQuote(cwdFilePath)}, ''); Set-Location -LiteralPath ${hostSpawn.psQuote(folder)} -ErrorAction Stop; [Environment]::CurrentDirectory = ${hostSpawn.psQuote(folder)}; ${CLEAR_LOCATION_HISTORY}; ${ends}`
+  const plainEnds = `; $mc = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; Set-Content -LiteralPath ${hostSpawn.psQuote(cwdFilePath)} -Value ${PLACE} -Encoding UTF8; exit $mc`
+  return { text: `${frame}\n${command}`, plain: `${PLAIN_RENDER_PRELUDE}${UTF8_OUTPUT_PRELUDE}${CLEAR_LOCATION_HISTORY}\n${command}\n${plainEnds}`, cwdFilePath }
 }
 
 function environmentOverrides(): Map<string, string> uses files, shell {

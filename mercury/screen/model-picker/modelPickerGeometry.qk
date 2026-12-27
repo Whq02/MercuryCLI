@@ -43,7 +43,6 @@ type Geometry = {
   noticeLines: string[],
   shedPageHint: bool,
   shedEffort: bool,
-  paintBudget: int,
   markersOn: bool,
   pinnedHeading: int,
   slack: int,
@@ -171,5 +170,5 @@ function pickerGeometry(a: GeometryArgs): Geometry {
     win = paneWindow.fitMeasuredWindow(total, paintBudget, placed, w => windowPaint(m, w))
   }
   const slack = win.above > 0 || win.below > 0 ? max(0, paintBudget - windowPaint(m, win)) : 0
-  return { cardWidth, tagWidth, reasonLines, pendingLine, localWindowLine, noticeInk, noticeLines, shedPageHint, shedEffort, paintBudget, markersOn: m.markersOn, pinnedHeading: headingAbove(m, win), slack, win }
+  return { cardWidth, tagWidth, reasonLines, pendingLine, localWindowLine, noticeInk, noticeLines, shedPageHint, shedEffort, markersOn: m.markersOn, pinnedHeading: headingAbove(m, win), slack, win }
 }

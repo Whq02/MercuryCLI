@@ -1,0 +1,202 @@
+const FOLDER = "mcp-lists"
+const TURN_PATIENCE_MS = 35000
+const TURN_LOOK_MS = 200
+const READ_AT_ONCE = 4
+const MOST_LOOKED_AT = 1000
+const WRITTEN_BY_PROGRAMS = [".log", ".pid", ".lock", ".tmp", ".pyc", ".db", ".sqlite", ".sqlite3", "-wal", "-shm", "-journal", ".DS_Store"]
+
+type Kept = { at: int, rests: bool, moves: bool, failed?: bool, era: string, version: string, said: json.Value, tools: json.Value[], prompts: json.Value[], resources: json.Value[] }
+
+function inFolder(name: string): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(filesPath.style(), paths.join(filesPath.style(), home, FOLDER), name)
+}
+
+function pathOf(key: string): string | null uses files, shell {
+  return inFolder(`${hash.sha256Hex(key)}.json`)
+}
+
+function of(key: string): Kept | null uses files, shell {
+  const path = pathOf(key)
+  if (path == null) {
+    return null
+  }
+  try {
+    return json.parse<Kept>(files.read(path))
+  } catch {
+    return null
+  }
+}
+
+function write(key: string, kept: Kept) uses files, shell, clock, random, screen {
+  const path = pathOf(key)
+  if (path == null) {
+    return
+  }
+  try {
+    folders.make(paths.dirname(filesPath.style(), path))
+    files.bufferedWrite(path, json.stringify(kept))
+  } catch (e: files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`the tools of an MCP server were not kept: ${e}`, "debug")
+  }
+}
+
+function same(a: Kept, b: Kept): bool {
+  return a.era == b.era && a.version == b.version && a.said == b.said && a.tools == b.tools && a.prompts == b.prompts && a.resources == b.resources
+}
+
+function keep(key: string, now: Kept): bool uses files, shell, clock, random, screen {
+  const before = of(key)
+  if (before?.moves == true) {
+    return false
+  }
+  const stands = before != null && same(before, now)
+  const rests = stands && before?.rests == true
+  write(key, { ...now, rests })
+  return rests
+}
+
+function judged(key: string, rests: bool) uses files, shell, clock, random, screen {
+  const kept = of(key)
+  if (kept == null || kept.moves || kept.rests == rests) {
+    return
+  }
+  write(key, { ...kept, rests })
+}
+
+function empty(moves: bool, failed: bool): Kept {
+  return { at: 0, rests: false, moves, failed, era: "", version: "", said: null, tools: [], prompts: [], resources: [] }
+}
+
+function moves(key: string) uses files, shell, clock, random, screen {
+  if (of(key)?.moves != true) {
+    write(key, empty(true, false))
+  }
+}
+
+function startEnded(key: string, state: string) uses files, shell, clock, random, screen {
+  const kept = of(key)
+  const failed = state == "failed"
+  if ((kept?.failed ?? false) != failed || state == "needs-auth" && (kept?.at ?? 0) != 0) {
+    write(key, empty(kept?.moves ?? false, failed))
+  }
+}
+
+function failedLast(key: string): bool uses files, shell {
+  return of(key)?.failed == true
+}
+
+function codeFolders(config: mcpServerRecords.ServerConfig): string[] uses files, shell {
+  const style = filesPath.style()
+  const bases = [config.cwd ?? processState.getProjectRoot(), ...config.args.filter(word => paths.isAbsolute(style, word) && folders.folder(word))]
+  let out: string[] = []
+  for (const word of config.args) {
+    if (word == "." || word.startsWith("-")) {
+      continue
+    }
+    const absolute = paths.isAbsolute(style, word)
+    for (const path of absolute ? [word] : bases.map(base => paths.join(style, base, word))) {
+      const isFolder = folders.folder(path)
+      const folder = isFolder ? path : paths.dirname(style, path)
+      if (isFolder && absolute || !folders.exists(path) || out.includes(folder)) {
+        continue
+      }
+      out.push(folder)
+    }
+  }
+  return out
+}
+
+function changedSince(config: mcpServerRecords.ServerConfig, at: int): bool uses files, shell {
+  const style = filesPath.style()
+  let open = codeFolders(config)
+  if (open.some(folder => projectBoundary.nonProjectRootKindOf(folder) != null)) {
+    return true
+  }
+  let looks = 0
+  for (let i = 0; i < open.length; i += 1) {
+    const entries = files.listUnsorted(open[i]) catch {
+      return true
+    }
+    looks += entries.length
+    if (looks > MOST_LOOKED_AT) {
+      return true
+    }
+    for (const entry of entries) {
+      const path = paths.join(style, open[i], entry.name)
+      if (entry.kind == "folder") {
+        if (!impactEvidence.UNWALKED.includes(entry.name)) {
+          open.push(path)
+        }
+      } else if (!WRITTEN_BY_PROGRAMS.some(end => entry.name.endsWith(end)) && newer(path, at)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function newer(path: string, at: int): bool uses files {
+  const stat = files.stat(path) catch {
+    return false
+  }
+  return max(stat.modified, stat.changed) / 1000000 > at
+}
+
+function writtenSince(key: string, since: int): Kept | null uses files, shell {
+  const kept = of(key)
+  return kept != null && kept.at >= since ? kept : null
+}
+
+function fewAtOnce(read: () => void uses files, network, shell, clock, random, secrets, screen) uses files, network, shell, clock, random, secrets, screen {
+  const until = clock.awake() + TURN_PATIENCE_MS
+  for (let place = 0; clock.awake() < until; place = (place + 1) % READ_AT_ONCE) {
+    const path = inFolder(`place-${place}.lock`)
+    if (path == null) {
+      break
+    }
+    try {
+      const lock = files.lock(path)
+      try {
+        read()
+        return
+      } finally {
+        files.unlock(lock)
+      }
+    } catch (e: files.Locked) {
+      clock.sleep(TURN_LOOK_MS / READ_AT_ONCE)
+    } catch (e: files.NotFound | files.Denied) {
+      break
+    }
+  }
+  read()
+}
+
+function readSince(key: string, since: int, read: () => void uses files, network, shell, clock, random, secrets, screen): Kept | null uses files, network, shell, clock, random, secrets, screen {
+  const path = pathOf(key)
+  const until = clock.awake() + TURN_PATIENCE_MS
+  while (path != null && clock.awake() < until) {
+    try {
+      const lock = files.lock(`${path}.lock`)
+      try {
+        const kept = writtenSince(key, since)
+        if (kept == null) {
+          fewAtOnce(read)
+        }
+        return kept
+      } finally {
+        files.unlock(lock)
+      }
+    } catch (e: files.Locked) {
+      clock.sleep(TURN_LOOK_MS)
+      const kept = writtenSince(key, since)
+      if (kept != null) {
+        return kept
+      }
+    } catch (e: files.NotFound | files.Denied) {
+      break
+    }
+  }
+  read()
+  return null
+}

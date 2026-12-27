@@ -32,7 +32,3 @@ function pipeSegments(parsed: ParsedCommand): string[] {
 function withoutOutputRedirections(parsed: ParsedCommand): string {
   return parsed.redirections.commandWithoutRedirections
 }
-
-function outputRedirections(parsed: ParsedCommand): bashCommands.OutputRedirectionCapture[] {
-  return parsed.redirections.redirections
-}

@@ -1,6 +1,6 @@
-type Note = { text: string, session: int, at: string }
+type Note = { text: string }
 
-type ProjectState = { branch: string | null, files: string[], note: Note | null, at: int }
+type ProjectState = { branch: string | null, files: string[], note: Note | null }
 
 const STATE_FILES_CAP = 60
 const STATE_CHUNK_STEMS = 16
@@ -19,7 +19,7 @@ function branchWords(branch: string): string[] {
 }
 
 function fileWords(path: string, root: string | null): string[] uses files {
-  const style = gitRoot.style()
+  const style = filesPath.style()
   let out = [path]
   if (root != null && paths.isAbsolute(style, path) && path.startsWith(`${root}/`)) {
     out.push(path.slice(root.length + 1))
@@ -82,7 +82,7 @@ function lastNoteOf(previous: ledger.Entry[]): Note | null {
     if (handoff == null) {
       continue
     }
-    return { text: handoff.text, session: previous[i].ordinal, at: handoff.at }
+    return { text: handoff.text }
   }
   return null
 }
@@ -121,7 +121,7 @@ function parseStatusPaths(porcelain: string): string[] {
 }
 
 function readModifiedFiles(root: string): string[] uses files, shell {
-  const result = git.execGit(root, [gitExe.gitExe(), "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"].concat(projectBoundary.projectScopePathspec(root)), subprocessEnv.subprocessEnv("own", false), STATUS_TIMEOUT_MS)
+  const result = git.execGit(root, spawnArgs.ownGit(["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal", ...projectBoundary.projectScopePathspec(root)], root), subprocessEnv.subprocessEnv("own", false), STATUS_TIMEOUT_MS)
   if (result.fault != null || result.status != 0) {
     return []
   }
@@ -137,6 +137,6 @@ function ledgerFilesOf(previous: ledger.Entry[]): string[] {
   return out
 }
 
-function readProjectState(previous: ledger.Entry[], root: string, now: int): ProjectState uses files, shell {
-  return { branch: readBranch(root), files: [...new Set(readModifiedFiles(root).concat(ledgerFilesOf(previous)).filter(path => path != ""))].slice(0, STATE_FILES_CAP), note: lastNoteOf(previous), at: now }
+function readProjectState(previous: ledger.Entry[], root: string): ProjectState uses files, shell {
+  return { branch: readBranch(root), files: [...new Set(readModifiedFiles(root).concat(ledgerFilesOf(previous)).filter(path => path != ""))].slice(0, STATE_FILES_CAP), note: lastNoteOf(previous) }
 }

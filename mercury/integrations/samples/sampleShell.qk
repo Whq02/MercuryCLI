@@ -10,13 +10,13 @@ function renderSampleShell(input: sampleContracts.SampleShellInput): string {
     versions.push(record.latestVersion)
   }
   const latest = record.latestVersion
-  const id = renderDoc.escapeHtml(record.id)
-  const title = renderDoc.escapeHtml(record.title)
-  const tokenQuery = token == null ? "" : `?t=${renderDoc.escapeHtml(token)}`
+  const id = xml.escapeHtml(record.id)
+  const title = xml.escapeHtml(record.title)
+  const tokenQuery = token == null ? "" : `?t=${xml.escapeHtml(token)}`
   const page: ShellPage = { id: record.id, slug: record.slug, title: record.title, state: record.state, latestVersion: latest, versions, base: `/s/${record.id}`, token: inline ? null : token, inline, pollMs: sampleContracts.SAMPLE_VERSIONS_POLL_MS }
   const pills = versions.map(n => `<button type="button" class="pill${n == latest ? " on" : ""}" data-version="${n}" aria-label="version ${n}" aria-pressed="${n == latest ? "true" : "false"}">v${n}</button>`).join("")
   const firstFrame = inline ? `<iframe class="frame" id="frame-a" title="${title} v${latest}" sandbox="allow-scripts allow-same-origin"></iframe>` : `<iframe class="frame" id="frame-a" title="${title} v${latest}" sandbox="allow-scripts allow-same-origin" src="/s/${id}/v/${latest}.html${tokenQuery}"></iframe>`
-  const sources = inline ? versions.map(n => `<template data-version="${n}">${renderDoc.escapeHtml(input.versionHtml.get(n) ?? "")}</template>`).join("\n") : ""
+  const sources = inline ? versions.map(n => `<template data-version="${n}">${xml.escapeHtml(input.versionHtml.get(n) ?? "")}</template>`).join("\n") : ""
   return [
     "<!doctype html>",
     "<html lang=\"en\" style=\"background:#000\">",
@@ -31,9 +31,9 @@ function renderSampleShell(input: sampleContracts.SampleShellInput): string {
     "</head>",
     "<body>",
     "<header class=\"bar\">",
-    `<span class="eyebrow">${renderDoc.escapeHtml(record.glyph)} Sample</span>`,
+    `<span class="eyebrow">${xml.escapeHtml(record.glyph)} Sample</span>`,
     `<h1 class="title">${title}</h1>`,
-    `<span class="chip${chipTone(record.state)}" id="state">${renderDoc.escapeHtml(sampleContracts.sampleStateWord(record.state))}</span>`,
+    `<span class="chip${chipTone(record.state)}" id="state">${xml.escapeHtml(sampleContracts.sampleStateWord(record.state))}</span>`,
     `<nav class="versions" id="versions" aria-label="versions">${pills}</nav>`,
     "<div class=\"btns\">",
     "<button type=\"button\" class=\"btn\" id=\"code\" aria-pressed=\"false\" title=\"c\">Code</button>",

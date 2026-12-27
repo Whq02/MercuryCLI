@@ -1,0 +1,83 @@
+const UNFINISHED_KEPT_MS = 600000
+
+const WHOLE_KEPT_MS = 30000
+
+const HELD_OF_A_PHONE = 33554432
+
+const A_BODY_WEIGHS = 1024
+
+const LEAST_PART = 1024
+
+type Body = { device: string, of: int, texts: string[], has: int, at: clock.Mark }
+
+type Taken = { has: int, whole: string | null }
+
+let bodies: Map<string, Body> = new Map()
+
+function named(device: string, id: string): string {
+  return `${device}\n${id}`
+}
+
+function sound(from: int, of: int, text: string): bool {
+  const to = from + text.length
+  return text != "" && (to == of || (to < of && text.length >= LEAST_PART))
+}
+
+door function taken(device: string, id: string, from: int, of: int, text: string): Taken uses clock {
+  const key = named(device, id)
+  const known = bodies.get(key)
+  let body: Body = known == null || known.of != of ? { device, of, texts: [], has: 0, at: clock.mark() } : { ...known, at: clock.mark() }
+  bodies.delete(key)
+  if (from == body.has) {
+    body.texts.push(text)
+    body.has += text.length
+  }
+  let weighs = body.has + A_BODY_WEIGHS
+  for (const one of bodies.values()) {
+    if (one.device == device) weighs += one.has + A_BODY_WEIGHS
+  }
+  while (weighs > HELD_OF_A_PHONE) {
+    let oldest: string | null = null
+    let since = body.at
+    for (const other of bodies.keys()) {
+      const one = bodies.get(other)
+      if (one == null || one.device != device || one.at > since) {
+        continue
+      }
+      oldest = other
+      since = one.at
+    }
+    if (oldest == null) {
+      break
+    }
+    weighs -= (bodies.get(oldest)?.has ?? 0) + A_BODY_WEIGHS
+    bodies.delete(oldest)
+  }
+  bodies.set(key, body)
+  return { has: body.has, whole: body.has == of ? body.texts.join("") : null }
+}
+
+door function dropped(device: string, id: string) {
+  bodies.delete(named(device, id))
+}
+
+door function letGo() uses clock {
+  const now = clock.mark()
+  for (const key of bodies.keys()) {
+    const body = bodies.get(key)
+    if (body == null || now - body.at <= (body.has == body.of ? WHOLE_KEPT_MS : UNFINISHED_KEPT_MS)) {
+      continue
+    }
+    bodies.delete(key)
+  }
+}
+
+door function forget(device: string) {
+  for (const key of bodies.keys()) {
+    if (bodies.get(key)?.device == device) bodies.delete(key)
+  }
+}
+
+door function end() {
+  bodies = new Map()
+}

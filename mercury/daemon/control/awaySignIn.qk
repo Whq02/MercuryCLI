@@ -1,0 +1,136 @@
+const REFUSED = "ESIGNIN"
+const LOOK_MS = 50
+const CLOSED_WITHIN_MS = 8000
+const OVER = "This sign-in is over. Press Sign in for a new one."
+const NO_ROAD = "Mercury has no sign-in for this model."
+const NOT_STARTED = "The computer cannot start the sign-in. Try again."
+const NOT_CLOSED = "The previous sign-in is not closed. Try again."
+const LOGINS = "/logins"
+
+type Away = { id: string, by: string, login: string, road: signInRoads.Road, over: bool, good: bool, words: string }
+
+let away: Away | null = null
+
+door function current(): Away | null {
+  return away
+}
+
+door function starts(next: Away, again: bool) uses files, shell, screen, network, random, clock, secrets {
+  away = next
+  jobs.kept(spawn ride(next, again))
+}
+
+door function lands(id: string, good: bool, words: string) {
+  if (away == null || away.id != id) {
+    return
+  }
+  away = { ...away, over: true, good, words }
+}
+
+function plain(said: string): string {
+  const at = said.indexOf(" \u{2014} ")
+  return at > 0 && said.includes(LOGINS) ? `${said.slice(0, at)}.` : said
+}
+
+function ride(held: Away, again: bool): int uses files, shell, screen, network, random, clock, secrets {
+  let ended: signInRoads.Ended = { good: false, stopped: false, words: "" }
+  try {
+    ended = signInRoads.runElsewhere(held.login, held.road, again)
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`[daemon] the sign-in to ${held.login} failed: ${e.what} at ${e.at}`, "warn")
+  }
+  SignInFlow.ended(ended.good ? 0 : 1, new Map())
+  if (ended.good) controlOps.signInsMoved(false)
+  lands(held.id, ended.good, ended.good ? "" : ended.stopped ? OVER : ended.words == "" ? NOT_STARTED : plain(ended.words))
+  return ended.good ? 0 : 1
+}
+
+function closed(): bool uses clock {
+  signInRoads.stops()
+  const until = clock.awake() + CLOSED_WITHIN_MS
+  while (SignInFlow.inScreen()) {
+    if (clock.awake() >= until) {
+      return false
+    }
+    pace.beat(LOOK_MS, "the previous sign-in closes")
+  }
+  return true
+}
+
+function fieldOf(field: slotCard.Asking): json.Value {
+  let out: Map<string, json.Value> = { label: field.label }
+  if (field.hint != "") out.set("words", jsonvalue.text(field.hint))
+  if (field.masked) out.set("secret", { kind: "bool", bool: true })
+  if (field.optional) out.set("optional", { kind: "bool", bool: true })
+  if ((field.had ?? "") != "") out.set("had", jsonvalue.text(field.had ?? ""))
+  if (field.choices.length > 0) out.set("choices", { kind: "list", list: field.choices.map(choice => { const one: Map<string, json.Value> = { id: choice[0], label: choice[1] }; return jsonvalue.map(one) }) })
+  return jsonvalue.map(out)
+}
+
+function signOf(held: Away, shown: signInRoads.Shown): json.Value {
+  let out: Map<string, json.Value> = { id: held.id }
+  if (shown.url != "") out.set("url", jsonvalue.text(shown.url))
+  if (shown.code != "") out.set("code", jsonvalue.text(shown.code))
+  const field = shown.field
+  if (field != null) out.set("field", fieldOf(field))
+  if (held.road.other != "") out.set("other", jsonvalue.text(held.road.other))
+  return jsonvalue.map(out)
+}
+
+function told(op: string, held: Away): string {
+  let fields: Map<string, json.Value> = { ok: true, op, id: held.id, over: held.over, good: held.good, words: held.words }
+  if (!held.over) {
+    const shown = signInRoads.shown(held.road)
+    fields.set("ready", { kind: "bool", bool: shown.ready })
+    fields.set("step", jsonvalue.number(shown.step))
+    fields.set("refused", jsonvalue.text(shown.field?.refused ?? ""))
+    fields.set("sign", signOf(held, shown))
+  }
+  return json.stringify({ kind: "map", map: fields })
+}
+
+function begun(op: string, login: string, by: string, way: string, since: int): string uses files, shell, screen, network, random, clock, secrets {
+  const road = signInRoads.roadTo(login, way)
+  if (road == null) {
+    return protocol.refusal(REFUSED, NO_ROAD)
+  }
+  const signed: Away = { id: "", by, login, road, over: true, good: true, words: "" }
+  if (signInRoads.signedAt(login) > since) {
+    return told(op, signed)
+  }
+  const outside = road.by == "key" ? signInRoads.heldOutside(login) : ""
+  if (outside != "") {
+    return protocol.refusal(REFUSED, `${outside} on the computer gives this key. Change it there.`)
+  }
+  const stands = current()
+  if (stands != null && !stands.over && stands.by == by && stands.login == login && stands.road.by == road.by) {
+    return told(op, stands)
+  }
+  if (!closed()) {
+    return protocol.refusal(REFUSED, NOT_CLOSED)
+  }
+  const next: Away = { ...signed, id: uuid.randomUUID(), over: false, good: false }
+  SignInFlow.hostRun(login, login, road.way, true)
+  starts(next, stands != null && stands.over && !stands.good && stands.login == login)
+  return told(op, next)
+}
+
+function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, random, clock, secrets {
+  const step = jsonvalue.textAt(raw, "step")
+  const by = jsonvalue.textAt(raw, "by")
+  if (by == "" || (step != "begin" && step != "look" && step != "code")) {
+    return protocol.refusal("EUNKNOWN", `${op} requires { by, step: begin|look|code }`)
+  }
+  if (step == "begin") {
+    return begun(op, jsonvalue.textAt(raw, "login"), by, jsonvalue.textAt(raw, "way"), jsonvalue.intOf(raw.get("since")) ?? 0)
+  }
+  const held = current()
+  if (held == null || held.id != jsonvalue.textAt(raw, "id") || held.by != by) {
+    return protocol.refusal(REFUSED, OVER)
+  }
+  const before = told(op, held)
+  if (step == "code" && !held.over) {
+    signInRoads.gives(jsonvalue.textAt(raw, "code"))
+  }
+  return before
+}

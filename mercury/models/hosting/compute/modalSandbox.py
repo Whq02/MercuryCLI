@@ -27,7 +27,22 @@ elif op == 'end':
     if box.poll() is None: raise RuntimeError('Modal did not confirm sandbox termination')
 elif op == 'ensure-image':
     app=modal.App.lookup('mercury-cloud-runners',create_if_missing=True)
-    image=modal.Image.debian_slim(python_version='3.12').apt_install('git','openssh-server','ca-certificates','procps','libatomic1','curl')
+    if args:
+        registry,=args
+        image=modal.Image.from_registry(registry,setup_dockerfile_commands=['USER root','ENTRYPOINT []']).run_commands('''set -eu
+if command -v apt-get >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends git openssh-server ca-certificates procps libatomic1 curl coreutils util-linux findutils sed grep tar
+elif command -v apk >/dev/null; then
+    apk add --no-cache git openssh-server ca-certificates procps libatomic curl coreutils util-linux findutils sed grep tar
+elif command -v dnf >/dev/null; then
+    dnf install -y git openssh-server ca-certificates procps-ng libatomic coreutils util-linux findutils sed grep tar
+fi
+test -x /usr/sbin/sshd
+command -v git >/dev/null''')
+    else:
+        image=modal.Image.debian_slim(python_version='3.12').apt_install('git','openssh-server','ca-certificates','procps','libatomic1','curl')
     built=image.build(app)
     image_id=getattr(built,'object_id',None) or getattr(image,'object_id',None)
     if not image_id: raise RuntimeError('Modal did not return an image id')

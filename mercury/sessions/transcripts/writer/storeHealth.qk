@@ -4,22 +4,22 @@ failure StoreUnwritable { words: string }
 
 let storeHealth: TranscriptStoreHealth = { failing: false, sentence: null }
 
-let healthWatchers: int[] = []
+let healthTicket = 0
 
 door function setStoreHealth(next: TranscriptStoreHealth) {
   const moved = next.failing != storeHealth.failing || next.sentence != storeHealth.sentence
   storeHealth = next
   if (moved) {
-    for (const ticket of healthWatchers) {
-      jobs.wake(ticket)
+    if (healthTicket != 0) {
+      jobs.wake(healthTicket)
+      healthTicket = 0
     }
-    healthWatchers = []
     runnerRows.factsMoved()
   }
 }
 
 door function wakeOnHealth(ticket: int) {
-  healthWatchers.push(ticket)
+  healthTicket = ticket
 }
 
 door function transcriptStoreHealth(): TranscriptStoreHealth {

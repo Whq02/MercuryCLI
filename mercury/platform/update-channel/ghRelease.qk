@@ -8,7 +8,7 @@ type GhResult = { state: "ok", stdout: string } | { state: "error", enoent: bool
 
 type GhSpawnOptions = { timeoutMs?: int, cwd?: string, maxBuffer?: int, answers?: int[] }
 
-type GhSignIn = { state: "ok" | "gh-missing" | "not-signed-in", note: string, remedy: string }
+type GhSignIn = { state: "ok" | "gh-missing" | "not-signed-in", note: string }
 
 type GhRepoAccess = { state: "ok" | "no-repo-access", note: string, remedy: string }
 
@@ -37,12 +37,12 @@ function gh(args: string[], opts: GhSpawnOptions): GhResult uses files, shell {
 function ghSignIn(): GhSignIn uses files, shell {
   const auth = gh(["auth", "status"], {})
   if (auth.state == "ok") {
-    return { state: "ok", note: "", remedy: "" }
+    return { state: "ok", note: "" }
   }
   if (auth.enoent) {
-    return { state: "gh-missing", note: "the GitHub CLI (gh) is not installed or not on PATH", remedy: "install it from https://cli.github.com and run `gh auth login`" }
+    return { state: "gh-missing", note: "the GitHub CLI (gh) is not installed or not on PATH" }
   }
-  return { state: "not-signed-in", note: "gh is installed but not signed in", remedy: "run `gh auth login`" }
+  return { state: "not-signed-in", note: "gh is installed but not signed in" }
 }
 
 function ghRepoAccess(slug: string): GhRepoAccess uses files, shell {
@@ -60,7 +60,7 @@ type DownloadResult = { state: "ok" } | { state: "failed", note: string, remedy:
 function listReleases(slug: string): ReleaseListResult uses files, shell {
   const res = gh(["api", `repos/${slug}/releases?per_page=50`], {})
   if (res.state == "error") {
-    return { state: "unavailable", note: `could not list releases for ${slug}: ${res.stderr.slice(0, 200)}`, remedy: "check `gh auth status` and your access to the repository" }
+    return { state: "unavailable", note: `could not list releases for ${slug}: ${utf8.slice(res.stderr, 0, 200)}`, remedy: "check `gh auth status` and your access to the repository" }
   }
   const raw = json.parse(res.stdout) catch {
     return { state: "unavailable", note: "gh returned unparseable release data", remedy: "upgrade gh or retry" }
@@ -80,7 +80,7 @@ function downloadReleaseAssets(slug: string, tag: string, assetNames: string[], 
   }
   const res = gh(args, { timeoutMs: DOWNLOAD_TIMEOUT_MS })
   if (res.state == "error") {
-    return { state: "failed", note: `download of ${assetNames.join(" + ")} from ${tag} failed: ${res.stderr.slice(0, 200)}`, remedy: `check your network and \`gh auth status\`, then rerun \`${product.binaryName()} update\` \u{2014} nothing was activated` }
+    return { state: "failed", note: `download of ${assetNames.join(" + ")} from ${tag} failed: ${utf8.slice(res.stderr, 0, 200)}`, remedy: `check your network and \`gh auth status\`, then rerun \`${product.binaryName()} update\` \u{2014} nothing was activated` }
   }
   return { state: "ok" }
 }

@@ -7,5 +7,9 @@ function buildCerebrasExtras(args: compatWire.LaneExtrasArgs): Map<string, json.
   if (effort != null) {
     extras.set("reasoning_effort", effort)
   }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_completion_tokens", output)
+  }
   return extras
 }

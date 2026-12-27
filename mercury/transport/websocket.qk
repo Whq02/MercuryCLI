@@ -1,4 +1,4 @@
-type Socket = { tls: secureio.Connection | null, fd: int, wait: int, maxPayloadMiB: int, host: string, done: bool, error: string, status: int, headers: Map<string, string>, input: int[], message: int[], opcode: int, deflate: bool, compressed: bool, takeover: bool, history: string, receiveWindow: int, sendWindow: int, pongs: int[][], sent: bool, fault: int, code: int }
+type Socket = { tls: secureio.Connection | null, fd: int, wait: int, maxPayloadMiB: int, host: string, done: bool, error: string, status: int, headers: Map<string, string>, input: string, message: string[], opcode: int, deflate: bool, compressed: bool, takeover: bool, recalls: bool, told: string, history: string, receiveWindow: int, sendWindow: int, pongs: string[], ponged: bool, heard: clock.Mark, sent: bool, fault: int, code: int, said?: string }
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 const SIGN_IN_MAX_MIB = 16
@@ -9,13 +9,13 @@ const STEP = 16384
 
 function open(host: string, port: int, path: string, headers: Map<string, string>, limitMs: int, local: bool, compression?: bool): Socket uses clock, network, secrets {
   const began = clock.mark()
-  const name = certnames.host(host)
-  let s: Socket = { tls: null, fd: -1, maxPayloadMiB: SIGN_IN_MAX_MIB, wait: limitMs == 0 ? 300000 : limitMs, host: local ? LOOPBACK : name == null ? "" : name, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, deflate: compression ?? false, compressed: false, takeover: true, history: "", receiveWindow: 32768, sendWindow: 32768, pongs: [], sent: false, fault: 0, code: 1006 }
+  const name = certnames.peer(host)
+  let s: Socket = { tls: null, fd: -1, maxPayloadMiB: SIGN_IN_MAX_MIB, wait: limitMs == 0 ? 300000 : limitMs, host: local ? LOOPBACK : name == null ? "" : name, done: false, error: "", status: 0, headers: new Map(), input: "", message: [], opcode: 0, deflate: compression ?? false, compressed: false, takeover: true, recalls: true, told: "", history: "", receiveWindow: 32768, sendWindow: 32768, pongs: [], ponged: false, heard: began, sent: false, fault: 0, code: 1006 }
   const budget = s.wait < CAP ? s.wait : CAP
   const fit = httpwire.target(path) && fields(headers) && (local ? host == LOOPBACK && path == "/" && port > 0 && port < 65536 && headers.size == 0 && limitMs >= 0 : name != null)
   const key = fit ? wirebase64.encode(nonce()) : ""
   if (!local) {
-    keep(s, secureio.connectBytes(host, port, name == null || !fit ? [] : upgrade(port == 443 ? name : `${name}:${port}`, path, headers, key, "", s.deflate), limitMs))
+    keep(s, secureio.connectBytes(host, port, name == null || !fit ? [] : upgrade(secureio.authority(name, port), path, headers, key, "", s.deflate), limitMs))
   } else if (!fit) {
     halt(s, "invalid local WebSocket target")
   } else {
@@ -34,19 +34,19 @@ function open(host: string, port: int, path: string, headers: Map<string, string
 
 function dial(secure: bool, host: string, port: int, path: string, headers: Map<string, string>, protocol: string, limitMs: int, maxPayloadMiB?: int, compression?: bool): Socket uses clock, network, secrets {
   const began = clock.mark()
-  const name = certnames.host(host)
-  let s: Socket = { tls: null, fd: -1, maxPayloadMiB: maxPayloadMiB ?? SIGN_IN_MAX_MIB, wait: limitMs == 0 ? 300000 : limitMs, host: secure && name != null ? name : host, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, deflate: compression ?? false, compressed: false, takeover: true, history: "", receiveWindow: 32768, sendWindow: 32768, pongs: [], sent: false, fault: 0, code: 1006 }
+  const name = certnames.peer(host)
+  let s: Socket = { tls: null, fd: -1, maxPayloadMiB: maxPayloadMiB ?? SIGN_IN_MAX_MIB, wait: limitMs == 0 ? 300000 : limitMs, host: secure && name != null ? name : host, done: false, error: "", status: 0, headers: new Map(), input: "", message: [], opcode: 0, deflate: compression ?? false, compressed: false, takeover: true, recalls: true, told: "", history: "", receiveWindow: 32768, sendWindow: 32768, pongs: [], ponged: false, heard: began, sent: false, fault: 0, code: 1006 }
   const budget = s.wait < CAP ? s.wait : CAP
   const fit = httpwire.target(path) && fields(headers) && port > 0 && port < 65536 && limitMs >= 0 && (!secure || name != null) && (protocol == "" || httpwire.token(httpwire.bytes(protocol), 0) == protocol.length)
   const key = fit ? wirebase64.encode(nonce()) : ""
-  const authority = port == (secure ? 443 : 80) ? s.host : `${s.host}:${port}`
+  const authority = secure ? secureio.authority(s.host, port) : port == 80 ? host : `${host}:${port}`
   if (!fit) {
     halt(s, "invalid WebSocket target")
   } else if (secure) {
     keep(s, secureio.connectBytes(host, port, upgrade(authority, path, headers, key, protocol, s.deflate), limitMs))
   } else {
     try {
-      s.fd = tunnel.open(host, port, budget)
+      s.fd = tunnel.open(tunnel.unbracketed(host), port, budget)
     } catch (e: network.TimedOut) {
       halt(s, `connecting to ${host}:${port} timed out`)
     } catch (e: network.Unreachable) {
@@ -59,19 +59,29 @@ function dial(secure: bool, host: string, port: int, path: string, headers: Map<
 }
 
 function settle(mut s: Socket, began: clock.Mark, key: string, protocol: string) uses clock, network {
-  let head = ""
-  while (!s.done && head.indexOf("\r\n\r\n") < 0 && s.input.length <= httpwire.LIMIT) {
-    for (const b of pull(s, began + s.wait)) s.input.push(b)
-    head = httpwire.spell(s.input, 0, s.input.length, false)
+  while (!s.done && s.input.indexOf("\r\n\r\n") < 0 && s.input.length <= httpwire.LIMIT) {
+    s.input += pull(s, began + s.wait, 0, 0) ?? ""
   }
+  const head = s.input
   const end = head.indexOf("\r\n\r\n")
   if (!s.done && (end < 0 || end > httpwire.LIMIT)) {
     halt(s, `${s.host} sent a WebSocket opening answer over ${httpwire.LIMIT} bytes`)
   } else if (!s.done) {
-    s.input = s.input.slice(end + 4, s.input.length)
+    s.input = head.slice(end + 4)
     const problem = answer(s, head.slice(0, end), wirebase64.encode(shaone.digest(httpwire.bytes(key + GUID))), protocol)
-    if (problem != "") halt(s, `${s.host} ${problem}`)
+    if (problem != "") {
+      s.said = refusal(s, began + s.wait)
+      halt(s, `${s.host} ${problem}`)
+    }
   }
+}
+
+function refusal(mut s: Socket, until: clock.Mark): string uses clock, network {
+  const size = min(parseInt(s.headers.get("content-length") ?? "") ?? 0, httpwire.LIMIT)
+  while (!s.done && s.input.length < size) {
+    s.input += pull(s, until, 0, 0) ?? ""
+  }
+  return s.input.slice(0, size)
 }
 
 door function nonce(): int[] uses secrets {
@@ -85,7 +95,7 @@ function upgrade(authority: string, path: string, headers: Map<string, string>, 
   httpwire.header(out, "Connection", "Upgrade")
   httpwire.header(out, "Sec-WebSocket-Key", key)
   httpwire.header(out, "Sec-WebSocket-Version", "13")
-  if (compression) httpwire.header(out, "Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits")
+  if (compression) httpwire.header(out, "Sec-WebSocket-Extensions", "permessage-deflate")
   if (protocol != "") httpwire.header(out, "Sec-WebSocket-Protocol", protocol)
   for (const field of headers.keys()) {
     const value = headers.get(field)
@@ -131,7 +141,11 @@ function negotiate(mut s: Socket, extensions: string | null): bool {
     used.push(name)
     if (name == "server_no_context_takeover" || name == "client_no_context_takeover") {
       if (field.length != 1) return false
-      if (name == "server_no_context_takeover") s.takeover = false
+      if (name == "server_no_context_takeover") {
+        s.takeover = false
+      } else {
+        s.recalls = false
+      }
     } else {
       if (field.length != 2) return false
       const window = windowSize(field[1].trim())
@@ -187,40 +201,35 @@ function listed(value: string, word: string): bool {
   return found
 }
 
-function pull(mut s: Socket, until: clock.Mark): int[] uses clock, network {
+function pull(mut s: Socket, until: clock.Mark, glance: int, ticket: int): string | null uses clock, network {
   const t = s.tls
   const wait = until - clock.mark()
   if (t == null && wait <= 0) {
     halt(s, `${s.host} timed out before the WebSocket closed`)
-    return []
+    return ""
   }
-  if (t == null) {
-    try {
-      const got = network.receive(s.fd, 65536, wait)
-      if (got.length == 0) halt(s, `${s.host} closed the connection before the WebSocket closed`)
-      return got
-    } catch (e: network.TimedOut) {
-      halt(s, `${s.host} timed out before the WebSocket closed`)
-    } catch (e: network.Closed) {
-      halt(s, `${s.host} reset the connection before the WebSocket closed`)
-    }
-    return []
+  if (t != null) {
+    let c = t
+    const got = secureio.words(c, until, glance, ticket)
+    const cut = c.done && c.error != ""
+    keep(s, c)
+    if (cut) s.error = `${c.error} before the WebSocket closed`
+    if (got != null && got != "") s.heard = clock.mark()
+    return got
   }
-  let c = t
-  let data: int[] = []
-  const wire = secureio.take(c)
-  if (wire.length == 0) {
-    secureio.fill(c, wait)
-  } else {
-    const content = secureio.unwrap(c, wire)
-    if (content != null && content.kind == 21) {
-      secureio.stop(c, 0, "closed", `${c.host} closed TLS before the WebSocket closed`)
-    } else if (content != null) {
-      data = content.data
-    }
+  const patient = glance > 0 && glance < wait
+  try {
+    const got = network.receiveText(s.fd, 65536, tunnel.patience(s.fd, patient ? glance : wait, ticket))
+    if (got == "") halt(s, `${s.host} closed the connection before the WebSocket closed`)
+    s.heard = clock.mark()
+    return got
+  } catch (e: network.TimedOut) {
+    if (patient || ticket != 0 && clock.mark() < until) return null
+    halt(s, `${s.host} timed out before the WebSocket closed`)
+  } catch (e: network.Closed) {
+    halt(s, `${s.host} reset the connection before the WebSocket closed`)
   }
-  keep(s, c)
-  return data
+  return ""
 }
 
 function due(s: Socket): clock.Mark uses clock {
@@ -285,16 +294,18 @@ function next(mut s: Socket): string[] uses clock, network, random {
   while (!s.done && found.length == 0) {
     found = step(s)
     if (found.length == 0 && !s.done) {
-      for (const b of pull(s, clock.mark() + s.wait)) s.input.push(b)
+      s.input += pull(s, clock.mark() + s.wait, 0, 0) ?? ""
     }
   }
   return found
 }
 
-function poll(mut s: Socket, glance: int): string[] uses clock, network, random {
+function poll(mut s: Socket, glance: int, ticket: int = 0): string[] uses clock, network, random {
   let found: string[] = s.done ? [] : step(s)
-  if (found.length == 0 && !s.done) {
-    for (const b of glimpse(s, glance)) s.input.push(b)
+  while (found.length == 0 && !s.done) {
+    const got = pull(s, clock.mark() + s.wait, glance, ticket)
+    if (got == null) break
+    s.input += got
     found = step(s)
   }
   return found
@@ -312,52 +323,33 @@ function step(mut s: Socket): string[] uses clock, network, random {
     const pongs = s.pongs
     const until = due(s)
     s.pongs = []
-    for (const p of pongs) write(s, until, frame(10, p, random.bytes(4)))
+    for (const p of pongs) write(s, until, frame(10, p.bytes(), random.bytes(4)))
   }
   return found
-}
-
-function glimpse(mut s: Socket, glance: int): int[] uses clock, network {
-  const t = s.tls
-  if (t == null) {
-    try {
-      const got = network.receive(s.fd, 65536, glance)
-      if (got.length == 0) halt(s, `${s.host} closed the connection before the WebSocket closed`)
-      return got
-    } catch (e: network.TimedOut) {
-      return []
-    } catch (e: network.Closed) {
-      halt(s, `${s.host} reset the connection before the WebSocket closed`)
-    }
-    return []
-  }
-  let c = t
-  let data: int[] = []
-  const wire = secureio.take(c)
-  if (wire.length == 0) {
-    secureio.pull(c, clock.mark() + s.wait, glance)
-  } else {
-    const content = secureio.unwrap(c, wire)
-    if (content != null && content.kind == 21) {
-      secureio.stop(c, 0, "closed", `${c.host} closed TLS before the WebSocket closed`)
-    } else if (content != null) {
-      data = content.data
-    }
-  }
-  keep(s, c)
-  return data
 }
 
 function send(mut s: Socket, text: string) uses clock, network, random {
   const until = due(s)
   if (s.done) return
-  const data = s.deflate ? zlib.deflateMessage(text, s.sendWindow) : text
+  const data = s.deflate ? zlib.deflateMessage(text, s.told, s.sendWindow) : text
+  if (s.deflate && s.recalls) s.told = zlib.messageHistory(s.told, text, s.sendWindow)
   const parts = masked(data, random.bytes(4), until, s.deflate)
   if (parts == null) {
     expire(s)
   } else {
     for (const part of parts) write(s, until, part)
   }
+}
+
+function ping(mut s: Socket) uses clock, network, random {
+  s.ponged = false
+  write(s, due(s), frame(9, [], random.bytes(4)))
+}
+
+function leave(mut s: Socket) uses clock, network, random {
+  if (!s.sent) write(s, due(s), frame(8, [3, 232], random.bytes(4)))
+  s.sent = true
+  halt(s, "")
 }
 
 function close(mut s: Socket) uses clock, network, random {
@@ -396,80 +388,100 @@ function head(op: int, n: int, mask: int[]): int[] {
   return out
 }
 
-function uncompress(mut s: Socket) {
-  const data = httpwire.spell(s.message, 0, s.message.length, false)
+function uncompress(mut s: Socket, data: string): string {
   const expanded = zlib.inflateMessage(data, s.history, s.receiveWindow, s.maxPayloadMiB * 1024 * 1024) catch {
     s.fault = 1007
-    return
+    return ""
   }
   if (expanded == null) {
     s.fault = 1009
-    return
+    return ""
   }
-  if (s.takeover) {
-    const joined = expanded.length < s.receiveWindow ? s.history + expanded : expanded
-    s.history = joined.slice(max(0, joined.length - s.receiveWindow))
-  }
-  s.message = httpwire.bytes(expanded)
+  if (s.takeover) s.history = zlib.messageHistory(s.history, expanded, s.receiveWindow)
+  return expanded
 }
 
 function decode(mut s: Socket): string[] {
   let found: string[] = []
   let at = 0
   while (s.fault == 0 && s.code == 1006 && s.input.length - at >= 2) {
-    const first = s.input[at]
-    const wide = s.input[at + 1] & 127
+    const first = s.input.charCodeAt(at)
+    const second = s.input.charCodeAt(at + 1)
+    const wide = second & 127
     const head = wide == 126 ? 4 : wide == 127 ? 10 : 2
     if (s.input.length - at < head) break
     let size = head > 2 ? 0 : wide
-    for (let i = at + 2; i < at + head; i += 1) size = size << 8 | s.input[i]
-    s.fault = rule(s, first, s.input[at + 1], wide, size)
+    for (let i = at + 2; i < at + head; i += 1) size = size << 8 | s.input.charCodeAt(i)
+    s.fault = rule(s, first, second, wide, size)
     if (s.fault != 0 || s.input.length - at - head < size) break
     const payload = s.input.slice(at + head, at + head + size)
     const op = first & 15
     at += head + size
     if (op == 8) {
-      closing(s, payload)
+      closing(s, payload.bytes())
     } else if (op == 9 && !s.sent) {
       s.pongs.push(payload)
+    } else if (op == 10) {
+      s.ponged = true
     } else if (op < 3) {
       if (op > 0) {
         s.opcode = op
         s.compressed = (first & 64) != 0
-        s.message = payload
-      } else {
-        for (const b of payload) s.message.push(b)
-      }
-      if (first > 127 && s.compressed) {
-        uncompress(s)
-        if (s.fault != 0) break
-      }
-      if (first > 127 && s.opcode == 1 && !utf8(s.message, 0)) {
-        s.fault = 1007
-      } else if (first > 127) {
-        found.push(httpwire.spell(s.message, 0, s.message.length, false))
-        s.opcode = 0
         s.message = []
       }
+      s.message.push(payload)
+      if (first < 128) {
+        continue
+      }
+      const whole = s.compressed ? uncompress(s, s.message.join("")) : s.message.join("")
+      if (s.fault != 0) break
+      if (s.opcode == 1 && !utf8Text(whole)) {
+        s.fault = 1007
+        break
+      }
+      found.push(whole)
+      s.opcode = 0
+      s.message = []
     }
   }
-  if (at > 0) s.input = s.input.slice(at, s.input.length)
+  if (at > 0) s.input = s.input.slice(at)
   return found
+}
+
+function held(s: Socket): int {
+  let n = 0
+  for (const piece of s.message) n += piece.length
+  return n
 }
 
 function rule(s: Socket, first: int, second: int, wide: int, size: int): int {
   const op = first & 15
   if ((first & 48) != 0 || (first & 64) != 0 && (!s.deflate || op != 1 && op != 2) || second > 127 || op > 10 || op > 2 && op < 8 || op > 7 && (first < 128 || size > 125) || op < 3 && (op == 0) == (s.opcode == 0) || wide == 126 && size < 126 || wide == 127 && size < 65536) return 1002
-  return op < 8 && size > s.maxPayloadMiB * 1024 * 1024 - s.message.length ? 1009 : 0
+  return op < 8 && size > s.maxPayloadMiB * 1024 * 1024 - held(s) ? 1009 : 0
 }
 
 function closing(mut s: Socket, payload: int[]) {
   const code = payload.length > 1 ? payload[0] << 8 | payload[1] : 1005
   s.fault = payload.length == 1 || payload.length > 1 && (code < 1000 || code > 4999 || code > 1014 && code < 3000 || code > 1003 && code < 1007) ? 1002 : utf8(payload, 2) ? 0 : 1007
   s.code = s.fault == 0 ? code : 1006
+  s.said = s.fault == 0 ? String.fromCharCode(...payload.slice(2)) : ""
 }
 
-function utf8(data: int[], from: int): bool {
+function utf8Text(data: string): bool {
+  let i = 0
+  while (i < data.length) {
+    if (data.charCodeAt(i) < 128) {
+      i += 1
+      continue
+    }
+    if (!utf8(data.slice(i, i + 4).bytes(), 0, true)) return false
+    const c = data.charCodeAt(i)
+    i += c < 224 ? 2 : c < 240 ? 3 : 4
+  }
+  return true
+}
+
+function utf8(data: int[], from: int, one: bool = false): bool {
   let i = from
   while (i < data.length) {
     const c = data[i]
@@ -480,6 +492,7 @@ function utf8(data: int[], from: int): bool {
       const high = k > 1 ? 191 : c == 237 ? 159 : c == 244 ? 143 : 191
       if (data[i + k] < low || data[i + k] > high) return false
     }
+    if (one) return true
     i += n + 1
   }
   return true

@@ -1,0 +1,438 @@
+const SETTING = "filterOutput"
+const LEAST_REPEATED = 5
+const LEAST_REDRAWN = 4
+const LEAST_NOISE = 3
+const LEAST_LISTED = 4
+const LEAST_BYTES_SHARED = 120
+const LONG_SHARED_START = 30
+const LEAST_LINES_OF_SHORT_START = 8
+const LEAST_SHARED_START = 6
+const LEAST_PATHS = 4
+const LINE_CAP = 400
+const LONE_LINE_CAP = 600
+const MARK_BYTES = 60
+const MOST_FAULTS = 8
+const MOST_FAULT_ROWS = 6
+const MOST_FAULT_BYTES = 1600
+
+const REDRAWN = regex.compile("\\b\\d{1,3}(?:\\.\\d+)?%|\\[[=#>\\-. ]{4,}\\]|[\u{2501}\u{2588}\u{2593}\u{2592}\u{2591}]{4,}|\\bETA\\b|[\u{280b}\u{2819}\u{2839}\u{2838}\u{283c}\u{2834}\u{2826}\u{2827}\u{2807}\u{280f}]", "u")
+const MOVES = regex.compile("[\\d.%=#>\\-\\s/|\\\\\u{2501}\u{2588}\u{2593}\u{2592}\u{2591}\u{280b}\u{2819}\u{2839}\u{2838}\u{283c}\u{2834}\u{2826}\u{2827}\u{2807}\u{280f}]+", "u")
+const KEPT = regex.compile("\\b(?:ERR!|ERROR|error|Error|fatal|FATAL|Traceback|failed|FAILED|exception|Exception|panic)\\b", "")
+const FAULT = regex.compile("\\b(?:errors?|fatal|panic(?:ked)?|exception|traceback|failed|failures?|undefined|unresolved|denied|cannot|not found|no such)\\b", "i")
+const NO_FAULT = regex.compile("\\b0 (?:errors?|failed|failures?)\\b|\\b(?:errors?|failed|failures?)[:=] ?0\\b", "i")
+const HIT = regex.compile("^((?:[A-Za-z]:)?[^\\s:]*[./\\\\][^\\s:]*):(\\d+)[:-]", "")
+const ENTRY = regex.compile("^((?:FAILED|ERROR) \\S+?::)", "")
+const PLACED = regex.compile("^(?:\\.{0,2}/|[A-Za-z]:\\\\|[\\w.@+-]+/)", "")
+const PATH = regex.compile("^(?:/|\\.{1,2}/)?[\\w.@+-]+(?:/[\\w.@+-]+)+/?$", "")
+const SHARED_END = regex.compile("^.*[\\s/:.,=\\\\]", "s")
+const LISTED = regex.compile("^([-dlbcps][-rwxsStT]{9}[@+.]?)\\s+\\d+\\s+(\\S+\\s+\\S+)\\s+([\\d.,]+[KMGTB]?)\\s+(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d|\\S+\\s+\\S+\\s+\\d[\\d:]{3,4})\\s(.+)$", "")
+const COUNTED_LINE = regex.compile("^ +\\d+(?: \\S+)?$", "")
+const NOISE = [
+  regex.compile("^npm (?:WARN|warn|notice)\\b", ""),
+  regex.compile("^found 0 vulnerabilities", ""),
+  regex.compile("^\\d+ packages? (?:are|is) looking for funding", ""),
+  regex.compile("^\\s+run `npm fund` for details", ""),
+  regex.compile("^(?:warning|info) .*\\b(?:deprecated|peer dependenc|incorrect peer)", ""),
+  regex.compile("^Progress: resolved \\d+", ""),
+  regex.compile("^(?:Collecting|Requirement already satisfied|Installing collected packages|Attempting uninstall|Successfully uninstalled|Preparing metadata|Building wheels? for|Created wheel for|Stored in directory|Running setup\\.py)\\b", ""),
+  regex.compile("^\\s*(?:Downloading|Using cached) \\S+\\.(?:whl|tar\\.gz|zip|egg)\\b", ""),
+  regex.compile("^\\s+(?:Downloading|Using cached|Preparing metadata) ", ""),
+  regex.compile("^\\[notice\\] ", ""),
+  regex.compile("^\\s*(?:Compiling|Downloaded|Downloading|Updating|Fresh|Checking|Documenting|Blocking|Locking|Adding|Removing) \\S+ (?:v\\d|crates|packages|index|\\d+ packages)", ""),
+  regex.compile("^(?:Get|Hit|Ign):\\d+ ", ""),
+  regex.compile("^(?:Reading package lists|Building dependency tree|Reading state information|Fetched \\d|Selecting previously unselected|Preparing to unpack|Unpacking |Setting up |Processing triggers for )", ""),
+  regex.compile("^[0-9a-f]{12}: (?:Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Extracting|Pull complete|Already exists)", ""),
+  regex.compile("^(?:Digest: sha256:|Status: Downloaded newer image|Status: Image is up to date)", ""),
+  regex.compile("^remote: (?:Counting|Compressing|Enumerating|Total) ", ""),
+  regex.compile("^(?:Receiving|Resolving) (?:objects|deltas):", ""),
+  regex.compile("^(?:Unpacking objects|Updating files|Filtering content):", ""),
+  regex.compile("^==> (?:Downloading|Fetching|Pouring|Already downloaded)", ""),
+  regex.compile("^#+ +\\d+(?:\\.\\d+)?%$", ""),
+  regex.compile("^go: (?:downloading|finding|extracting) ", ""),
+  regex.compile("^Download(?:ing|ed) from \\S+: ", ""),
+  regex.compile("^\\[INFO\\] Download(?:ing|ed) from ", ""),
+]
+
+type Row = { text: string, at: int }
+
+type Piece = { text: string, from: int }
+
+function isOn(): bool uses files, shell {
+  const on = settings.getInitialSettings().shell[SETTING]
+  return on == null || on.kind != "bool" || on.bool
+}
+
+function lastDrawn(line: string): string {
+  const parts = line.split("\r").filter(part => part.trim() != "")
+  return parts.length == 0 ? "" : parts[parts.length - 1]
+}
+
+function linesOf(out: string): string[] {
+  return out.split("\n").map(line => line.includes("\r") ? lastDrawn(line) : line)
+}
+
+function isNoise(line: string): bool {
+  return line != "" && NOISE.some(pattern => regex.test(pattern, line)) && !regex.test(KEPT, line)
+}
+
+function local(line: string, folders: string[]): string {
+  let text = line
+  for (const folder of folders) {
+    if (!text.includes(folder)) {
+      continue
+    }
+    const bare = text.trimStart()
+    const place = `${folder}/`
+    if (bare.startsWith("File \"") || bare.startsWith("at ") || bare.startsWith("--> ") || bare.startsWith("location: '") || bare.includes(`(file://${place}`) || bare.startsWith(place) && regex.test(HIT, bare)) {
+      text = text.split(`file://${place}`).join("").split(place).join("")
+    }
+  }
+  return text
+}
+
+function lean(out: string, folders: string[], kinds: Set<printedKinds.Kind>): Row[] {
+  const work = kinds.has("tests") || kinds.has("build")
+  const fetched = kinds.has("install") || kinds.has("build") && !kinds.has("tests")
+  const lines = work || fetched ? linesOf(out) : out.split("\n")
+  const facts = work ? leanTests.factsOf(lines) : null
+  const noisy = work || fetched ? noisyLines(lines) : new Set()
+  let state = leanTests.start()
+  let rows: Row[] = []
+  let at = 0
+  while (at < lines.length) {
+    const took = leanGit.taken(lines, at, kinds) ?? (kinds.has("entries") ? listed(lines, at) : null) ?? (facts == null ? null : leanTests.taken(lines, at, facts, state))
+    if (took != null) {
+      for (const text of took.rows) {
+        rows.push({ text, at })
+      }
+      at = took.to
+      continue
+    }
+    if (!noisy.has(at)) {
+      rows.push({ text: work ? local(lines[at], folders) : lines[at], at })
+    }
+    at += 1
+  }
+  const told = shared(fetched ? repeated(redrawn(rows)) : rows, kinds)
+  return trimmed(told.some(row => row.text.trim() != "" && !(row.text.startsWith("[") && row.text.endsWith("]"))) ? told : raw(out), kinds.has("count"))
+}
+
+function raw(out: string): Row[] {
+  return out.split("\n").map((text, at) => ({ text, at }))
+}
+
+function trimmed(rows: Row[], counted: bool): Row[] {
+  if (counted && rows.length == 1 && regex.test(COUNTED_LINE, rows[0].text)) {
+    return [{ text: rows[0].text.trimStart(), at: rows[0].at }]
+  }
+  let from = 0
+  let to = rows.length
+  while (from < to && rows[from].text.trim() == "") {
+    from += 1
+  }
+  while (to > from && rows[to - 1].text.trim() == "") {
+    to -= 1
+  }
+  return rows.slice(from, to)
+}
+
+function noisyLines(lines: string[]): Set<int> {
+  let found: Set<int> = new Set()
+  for (let at = 0; at < lines.length; at += 1) {
+    if (isNoise(lines[at])) {
+      found.add(at)
+    }
+  }
+  return found.size < LEAST_NOISE ? new Set() : found
+}
+
+function redrawn(rows: Row[]): Row[] {
+  let out: Row[] = []
+  let at = 0
+  while (at < rows.length) {
+    let to = at + 1
+    if (regex.test(REDRAWN, rows[at].text) && !regex.test(KEPT, rows[at].text)) {
+      const still = regex.replace(MOVES, rows[at].text, " ")
+      while (to < rows.length && regex.test(REDRAWN, rows[to].text) && regex.replace(MOVES, rows[to].text, " ") == still) {
+        to += 1
+      }
+    }
+    if (to - at < LEAST_REDRAWN) {
+      to = at + 1
+    }
+    out.push(rows[to - 1])
+    at = to
+  }
+  return out
+}
+
+function repeated(rows: Row[]): Row[] {
+  let out: Row[] = []
+  let at = 0
+  while (at < rows.length) {
+    let to = at + 1
+    while (to < rows.length && rows[to].text == rows[at].text) {
+      to += 1
+    }
+    if (to - at >= LEAST_REPEATED && rows[at].text.trim() != "") {
+      out.push({ text: `${rows[at].text}  [${to - at} times]`, at: rows[at].at })
+    } else {
+      for (let i = at; i < to; i += 1) {
+        out.push(rows[i])
+      }
+    }
+    at = to
+  }
+  return out
+}
+
+function listed(lines: string[], at: int): leanTests.Taken | null {
+  const first = lines[at].charAt(0)
+  const total = first == "t" && lines[at].startsWith("total ") && at + 1 < lines.length
+  if (!total && first != "-" && first != "d" && first != "l") {
+    return null
+  }
+  const from = total ? at + 1 : at
+  let to = from
+  while (to < lines.length && regex.test(LISTED, lines[to])) {
+    to += 1
+  }
+  if (to - from < LEAST_LISTED) {
+    return null
+  }
+  const file = commonest(lines, from, to, "-")
+  const folder = commonest(lines, from, to, "d")
+  let rows = [`[${[file == "" ? "" : `files ${file}`, folder == "" ? "" : `folders ${folder}`].filter(part => part != "").join(", ")}]`]
+  for (let i = from; i < to; i += 1) {
+    const row = regex.find(LISTED, lines[i], 0)
+    if (row == null) {
+      continue
+    }
+    const name = regex.group(row, lines[i], 5) ?? ""
+    if (name == "." || name == "..") {
+      continue
+    }
+    const kind = lines[i].charAt(0)
+    const mode = modeOf(lines[i])
+    const common = kind == "-" && mode == file || kind == "d" && mode == folder
+    rows.push(common ? `${regex.group(row, lines[i], 3) ?? ""} ${regex.group(row, lines[i], 4) ?? ""} ${name}${kind == "d" ? "/" : ""}` : lines[i])
+  }
+  return { to, rows }
+}
+
+function modeOf(line: string): string {
+  const row = regex.find(LISTED, line, 0)
+  return row == null ? "" : `${regex.group(row, line, 1) ?? ""} ${(regex.group(row, line, 2) ?? "").split(" ").filter(part => part != "").join(" ")}`
+}
+
+function commonest(lines: string[], from: int, to: int, kind: string): string {
+  let counts: Map<string, int> = new Map()
+  let best = ""
+  for (let i = from; i < to; i += 1) {
+    if (lines[i].charAt(0) != kind) {
+      continue
+    }
+    const mode = modeOf(lines[i])
+    const count = (counts.get(mode) ?? 0) + 1
+    counts.set(mode, count)
+    if (count > (counts.get(best) ?? 0)) {
+      best = mode
+    }
+  }
+  return best
+}
+
+function shared(rows: Row[], kinds: Set<printedKinds.Kind>): Row[] {
+  const lists = kinds.has("paths")
+  const tests = kinds.has("tests")
+  const places = kinds.has("hits") || kinds.has("build") || tests
+  let out: Row[] = []
+  let at = 0
+  while (at < rows.length) {
+    const listing = lists ? pathsEnd(rows, at) : at
+    const group = listing > at ? null : (places ? hits(rows, at) : null) ?? (tests ? entries(rows, at) : null) ?? (lists ? alike(rows, at) : null)
+    if (listing > at) {
+      out.push({ text: pathList.grouped(rows.slice(at, listing).map(row => row.text)), at: rows[at].at })
+      at = listing
+    } else if (group == null) {
+      out.push(rows[at])
+      at += 1
+    } else {
+      for (const row of group) {
+        out.push(row)
+      }
+      at += group.length - 1
+    }
+  }
+  return out
+}
+
+function pathsEnd(rows: Row[], at: int): int {
+  let to = at
+  while (to < rows.length && regex.test(PATH, rows[to].text)) {
+    to += 1
+  }
+  return to - at < LEAST_PATHS ? at : to
+}
+
+function under(rows: Row[], at: int, to: int, heading: string, start: int, lead: string): Row[] {
+  let out: Row[] = [{ text: heading, at: rows[at].at }]
+  for (let i = at; i < to; i += 1) {
+    out.push({ text: `${lead}${rows[i].text.slice(start)}`, at: rows[i].at })
+  }
+  return out
+}
+
+function hits(rows: Row[], at: int): Row[] | null {
+  const path = strings.firstGroup(HIT, rows[at].text)
+  if (path == null) {
+    return null
+  }
+  let to = at + 1
+  while (to < rows.length && (rows[to].text.startsWith(`${path}:`) || rows[to].text.startsWith(`${path}-`)) && numbered(rows[to].text, path.length + 1)) {
+    to += 1
+  }
+  return to - at < 2 ? null : under(rows, at, to, `${path}:`, path.length + 1, "")
+}
+
+function numbered(text: string, from: int): bool {
+  let at = from
+  while (at < text.length && text.charCodeAt(at) >= 48 && text.charCodeAt(at) <= 57) {
+    at += 1
+  }
+  return at > from && at < text.length && (text.charAt(at) == ":" || text.charAt(at) == "-")
+}
+
+function entries(rows: Row[], at: int): Row[] | null {
+  const start = rows[at].text.startsWith("FAILED ") || rows[at].text.startsWith("ERROR ") ? strings.firstGroup(ENTRY, rows[at].text) : null
+  if (start == null) {
+    return null
+  }
+  let to = at + 1
+  while (to < rows.length && rows[to].text.startsWith(start)) {
+    to += 1
+  }
+  return to - at < 2 ? null : under(rows, at, to, start, start.length, " ")
+}
+
+function alike(rows: Row[], at: int): Row[] | null {
+  const first = rows[at].text
+  if (!regex.test(PLACED, first)) {
+    return null
+  }
+  let same = first.length
+  let to = at + 1
+  let best = at + 1
+  let start = 0
+  let saved = 0
+  while (to < rows.length) {
+    same = min(same, strings.sharedStart(first, rows[to].text))
+    const end = regex.find(SHARED_END, first.slice(0, same), 0)?.end ?? 0
+    if (end < LEAST_SHARED_START) {
+      break
+    }
+    if ((to - at) * end > saved) {
+      saved = (to - at) * end
+      best = to + 1
+      start = end
+    }
+    to += 1
+  }
+  if (saved < LEAST_BYTES_SHARED || best - at < (start < LONG_SHARED_START ? LEAST_LINES_OF_SHORT_START : LEAST_LISTED)) {
+    return null
+  }
+  return under(rows, at, best, resultText.fill(shellResultWords.SHARED, [["count", String(best - at)], ["start", first.slice(0, start)]]), start, "")
+}
+
+function textOf(rows: Row[]): string {
+  return rows.map(row => row.text).join("\n")
+}
+
+function clipped(text: string, cap: int): string {
+  if (cutOutput.within(text, cap)) {
+    return text
+  }
+  const kept = utf8.clip(text, cap)
+  return `${kept}${resultText.fill(shellResultWords.LINE_LEFT, [["count", numerals.grouped(utf8.count(text) - utf8.count(kept))]])}`
+}
+
+function told(pieces: Piece[], command: string, folder: string, most: int, asked: int | null, path: string): string uses files, shell, random {
+  const kinds = isOn() ? printedKinds.of(command) : new Set()
+  let rows: Row[] = []
+  let lines = 0
+  for (const piece of pieces) {
+    const part = kinds.size > 0 ? lean(piece.text, [folder], kinds) : trimmed(raw(piece.text), false)
+    if (piece.from == 0 && rows.length == 0) {
+      rows = part
+    } else {
+      for (const row of part) {
+        rows.push({ text: row.text, at: row.at + piece.from })
+      }
+    }
+    lines = piece.from + cutOutput.lineCountOf(piece.text)
+  }
+  if (pieces.length == 1) {
+    let size = max(0, rows.length - 1)
+    for (const row of rows) {
+      size += row.text.length
+      if ((size + 2) / 3 > most) return cut(rows, lines, asked, path)
+    }
+    const whole = textOf(rows)
+    if (cutOutput.within(whole, most)) return whole
+  }
+  return cut(rows, lines, asked, path)
+}
+
+function cut(rows: Row[], lines: int, asked: int | null, path: string): string {
+  const where = path == "" ? "" : resultText.fill(shellResultWords.IN_FILE, [["path", path]])
+  const room = asked == null ? cutOutput.PERSISTED_PREVIEW_CHARS : max(0, asked - where.length - MARK_BYTES)
+  const cap = rows.length < 3 ? min(LONE_LINE_CAP, room) : min(LINE_CAP, room / 4)
+  const texts = rows.map(row => clipped(row.text, cap))
+  let from = 0
+  let size = 0
+  while (from < rows.length && size + texts[from].length + 1 <= room * cutOutput.PERSISTED_PREVIEW_HEAD_SHARE / 100) {
+    size += texts[from].length + 1
+    from += 1
+  }
+  let to = rows.length
+  while (to > from && size + texts[to - 1].length + 1 <= room) {
+    size += texts[to - 1].length + 1
+    to -= 1
+  }
+  if (from >= to) {
+    return `${texts.join("\n")}${where == "" ? "" : `\n[${where.trim()}]`}`
+  }
+  const last = to < rows.length ? rows[to].at : lines
+  const faults = asked == null ? arena faultsIn(rows, texts, from, to) : []
+  const mark = `[${resultText.fill(shellResultWords.LINES_LEFT_OUT, [["first", numerals.grouped(rows[from].at + 1)], ["last", numerals.grouped(last)], ["total", numerals.grouped(lines)]])}${where}${faults.length == 0 ? "" : shellResultWords.FAULTS}]`
+  return [...texts.slice(0, from), mark, ...faults, ...texts.slice(to)].join("\n")
+}
+
+function faultsIn(rows: Row[], texts: string[], from: int, to: int): string[] {
+  let out: string[] = []
+  let told = 0
+  let more = 0
+  let size = 0
+  let at = from
+  let faults = regexscan.start(FAULT)
+  while (at < to) {
+    if (!regexscan.test(faults, texts[at]) || regex.test(NO_FAULT, texts[at])) {
+      at += 1
+      continue
+    }
+    if (told == MOST_FAULTS || size > MOST_FAULT_BYTES) {
+      more += 1
+      at += 1
+      continue
+    }
+    told += 1
+    const start = at
+    while (at < to && at < start + MOST_FAULT_ROWS && (at == start || texts[at].trim() != "")) {
+      const row = `${rows[at].at + 1}: ${texts[at]}`
+      out.push(row)
+      size += row.length + 1
+      at += 1
+    }
+  }
+  return more == 0 ? out : [...out, resultText.fill(shellResultWords.MORE_FAULTS, [["count", numerals.grouped(more)]])]
+}

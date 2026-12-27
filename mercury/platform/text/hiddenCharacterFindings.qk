@@ -3,7 +3,6 @@ type HiddenCharacterSource = "instruction" | "skill" | "settings" | "mcp"
 type HiddenCharacterRecord = {
   source: HiddenCharacterSource,
   path: string,
-  group: string | null,
   findings: hiddenCodePoints.HiddenCodePoint[],
   removed: bool,
 }
@@ -40,7 +39,7 @@ door function kept(source: HiddenCharacterSource, path: string, group: string | 
   if (findings.length == 0) {
     records.delete(key)
   } else {
-    records.set(key, { source, path, group, findings, removed })
+    records.set(key, { source, path, findings, removed })
   }
 }
 

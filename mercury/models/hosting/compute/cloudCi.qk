@@ -1,14 +1,14 @@
-type CiConsent = { target: string, shards: int, command: string[], vendor: "box" | "modal" | "vast", capUsd?: float, buildsDefaultImage?: bool, defaultImageBuildEstimateSeconds?: int, defaultImageCountsAgainstLimit?: bool, cachedImageId?: string, vast?: rental.VastRentalCardFacts, ratePerHourUsd?: float, limitSeconds?: int, estimatedComputeUsd?: float, inetUpCostPerGb?: float, inetDownCostPerGb?: float, maxNetworkUsd?: float, unconfirmedNotices?: string[] }
+type CiConsent = { target: string, image?: string, shards: int, command: string[], vendor: "box" | "modal" | "vast", capUsd?: float, buildsDefaultImage?: bool, defaultImageBuildEstimateSeconds?: int, vast?: rental.VastRentalCardFacts, ratePerHourUsd?: float, limitSeconds?: int, estimatedComputeUsd?: float, inetUpCostPerGb?: float, inetDownCostPerGb?: float }
 
 type CiWrite = (line: string) => void uses files, shell, screen, clock
 
 type CiConfirm = (plan: CiConsent) => bool uses files, shell, screen, clock, random, network, secrets
 
-type CiIo = { budget?: int, cwd: string, stopped: () => bool, write: CiWrite, confirm?: CiConfirm, onProgress?: rental.OnProgress }
+type CiIo = { link: vendorKeys.LinkRunner | null, budget: int | null, cwd: string, stopped: () => bool, write: CiWrite, confirm?: CiConfirm, onProgress?: rental.OnProgress }
 
-type ParsedCi = { target: string, command: string[], setup: string | null, shards: int, parallel: int, requested: string | null, image: string | null, spec: computeAdmission.RunnerSpec }
+type ParsedCi = { timeGiven: bool, networkGiven: bool, target: string, command: string[], setup: string | null, shards: int, parallel: int, requested: string | null, image: string | null, spec: computeAdmission.RunnerSpec }
 
-type OpenedCi = { lease: runnerLease.RunnerLease, parsed: ParsedCi, cwd: string, key: string, token: int }
+type OpenedCi = { lease: runnerLease.RunnerLease, parsed: ParsedCi, upload: runnerSync.Upload, key: string, token: int }
 
 type StepState = { started?: bool, startedAtMs?: int, outOffset: int, errOffset: int, code?: int }
 
@@ -25,8 +25,6 @@ type Fields = Map<string, json.Value>
 const OPTIONS = ["--target", "--cap-usd", "--max-network-usd", "--shards", "--image", "--idle-seconds", "--max-seconds", "--cache-volume", "--runtime", "--parallel", "--setup"]
 
 const IMAGE_NAME = regex.compile("^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$", "")
-
-const VAST_TARGET = regex.compile("^vast(?::|$)", "")
 
 const RUNNER_ID = regex.compile("^run-[0-9a-f-]{36}$", "")
 
@@ -155,21 +153,6 @@ door function stopClosed(token: int) { stops.delete(token) }
 
 function failed(message: string): computeTransport.ComputeFailed { return { message } }
 
-function present(path: string): bool uses files {
-  try {
-    files.stat(path)
-  } catch {
-    return false
-  }
-  return true
-}
-
-function q(value: string): string { return boxExecution.shQuote(value) }
-
-function jsonText(text: string): json.Value { return { kind: "string", string: text } }
-
-function jsonInt(n: int): json.Value { return { kind: "int", int: n } }
-
 function jsonFloat(n: float): json.Value { return Number.isFinite(n) ? { kind: "decimal", literal: `${n}` } : null }
 
 function seconds(text: string): float {
@@ -205,27 +188,25 @@ function parse(args: string[]): ParsedCi fails computeTransport.ComputeFailed {
   const image = flags.get("--image")
   if (requested != null && image != null) fail failed("Choose an image or bare SSH, not both.")
   if (image != null && !regex.test(IMAGE_NAME, image)) fail failed("Give a container image name, not Docker arguments.")
-  if (image != null && regex.test(VAST_TARGET, target)) fail failed("A Vast.ai machine is itself a container and runs no Docker, so --image cannot be used with --target vast: the command runs on the machine itself. Leave --image off. Nothing was rented.")
-  if (image != null && (target == "modal" || target.startsWith("modal:"))) fail failed("A Modal sandbox is itself a container and runs no Docker, so --image cannot be used with --target modal: the command runs in the sandbox itself. Leave --image off, or name an image of your Modal account: --target modal:im-ID. Nothing was rented.")
   const network = flags.get("--max-network-usd")
   const idle = flags.get("--idle-seconds")
   const most = flags.get("--max-seconds")
-  const options: computeAdmission.RunnerOptions = { capUsd: cap != null ? seconds(cap) : null, maxNetworkUsd: network != null ? seconds(network) : null, idleMs: idle != null ? wholeMs(idle) : null, maxMs: most != null ? wholeMs(most) : null, cacheVolume: flags.get("--cache-volume") }
+  const options: computeAdmission.RunnerOptions = { image, capUsd: cap != null ? seconds(cap) : null, maxNetworkUsd: network != null ? seconds(network) : null, idleMs: idle != null ? wholeMs(idle) : null, maxMs: most != null ? wholeMs(most) : null, cacheVolume: flags.get("--cache-volume") }
   const spec = computeAdmission.runnerSpec(target, options) catch (e: computeAdmission.Refused) {
     fail failed(e.message)
   }
-  return { target, command, setup: flags.get("--setup"), shards, parallel, requested, image, spec }
+  return { timeGiven: most != null, networkGiven: network != null, target, command, setup: flags.get("--setup"), shards, parallel, requested, image, spec }
 }
 
 function repositoryCacheId(commonDir: string): string uses files, shell, random fails computeTransport.ComputeFailed {
-  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "ci-caches"))
+  const dir = hostStore.ensureDirectory(filesPath.join(hostStore.hostDirectory(), "ci-caches"))
   files.chmod(dir, 0o700) catch {
   }
   const real = files.realpath(commonDir) catch {
     fail failed(`ENOENT: no such file or directory, realpath '${commonDir}'`)
   }
-  const held = hostStore.joined(dir, hash.sha256Hex(real))
-  if (!present(held)) {
+  const held = filesPath.join(dir, hash.sha256Hex(real))
+  if (!folders.exists(held)) {
     const fresh = `${held}.${shell.self()}.${hash.hexOf(random.bytes(6))}.part`
     try {
       files.writeNew(fresh, hash.hexOf(random.bytes(12)), 0o600)
@@ -246,22 +227,40 @@ function repositoryCacheId(commonDir: string): string uses files, shell, random 
   return id
 }
 
-function vastSpec(spec: computeAdmission.RunnerSpec): rental.VastRentSpec { return { vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image } }
+function vastSpec(spec: computeAdmission.RunnerSpec): rental.VastRentSpec { return { askId: spec.askId, maxMs: spec.maxMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image } }
 
 function consent(parsed: ParsedCi, prepared: rental.Prepared | null): CiConsent uses files, shell, secrets {
   const spec = parsed.spec
-  const plan: CiConsent = { target: parsed.target, shards: parsed.shards, command: parsed.command, vendor: spec.vendor }
+  const plan: CiConsent = { target: parsed.target, image: parsed.image, shards: parsed.shards, command: parsed.command, vendor: spec.vendor }
   if (spec.vendor == "modal") {
-    const image = spec.image
-    if (image != null) return { ...plan, capUsd: spec.capUsd }
+    if (spec.image != null || spec.registryImage != null) return { ...plan, capUsd: spec.capUsd }
     const facts = rental.modalDefaultImageFacts(null)
-    return { ...plan, capUsd: spec.capUsd, buildsDefaultImage: facts.buildsDefaultImage, defaultImageBuildEstimateSeconds: facts.defaultImageBuildEstimateSeconds, defaultImageCountsAgainstLimit: facts.defaultImageCountsAgainstLimit, cachedImageId: facts.cachedImageId }
+    return { ...plan, capUsd: spec.capUsd, buildsDefaultImage: facts.buildsDefaultImage, defaultImageBuildEstimateSeconds: facts.defaultImageBuildEstimateSeconds }
   }
   if (spec.vendor == "vast" && prepared != null) {
     const facts = prepared.facts
-    return { ...plan, vast: facts, ratePerHourUsd: facts.ratePerHourUsd, limitSeconds: facts.limitSeconds, estimatedComputeUsd: facts.estimatedComputeUsd, inetUpCostPerGb: facts.inetUpCostPerGb, inetDownCostPerGb: facts.inetDownCostPerGb, maxNetworkUsd: facts.maxNetworkUsd, unconfirmedNotices: facts.unconfirmedNotices }
+    return { ...plan, vast: facts, ratePerHourUsd: facts.ratePerHourUsd, limitSeconds: facts.limitSeconds, estimatedComputeUsd: facts.estimatedComputeUsd, inetUpCostPerGb: facts.inetUpCostPerGb, inetDownCostPerGb: facts.inetDownCostPerGb }
   }
   return plan
+}
+
+type CiStart = { parsed: ParsedCi, prepared: rental.Prepared | null }
+
+function fitBudget(budget: int, parsed: ParsedCi, prepared: rental.Prepared | null): CiStart uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  ciBudget.refresh(budget)
+  const spec = parsed.spec
+  const modalRate = hostCosts.modalComputeRate()
+  const quote: ciBudget.CiQuote = prepared == null ? { vendor: "modal", pricePerHour: modalRate, seconds: rental.secondsFor(spec.capUsd ?? 0.0, modalRate, spec.maxMs), networkUsd: 0.0 } : { vendor: "vast", pricePerHour: prepared.offer.dphTotal, seconds: prepared.facts.limitSeconds, networkUsd: prepared.offer.networkFree ? 0.0 : prepared.facts.maxNetworkUsd }
+  const fit = ciBudget.fit(budget, quote, parsed.timeGiven, parsed.networkGiven) catch (e) {
+    fail failed(e.message)
+  }
+  const maxMs = fit.seconds == quote.seconds ? spec.maxMs : fit.seconds * 1000
+  if (prepared == null) {
+    return { parsed: { ...parsed, spec: { ...spec, maxMs } }, prepared: null }
+  }
+  const maxNetworkUsd = prepared.offer.networkFree ? prepared.facts.maxNetworkUsd : fit.networkUsd
+  const facts = { ...prepared.facts, limitSeconds: fit.seconds, estimatedComputeUsd: fit.pricePerHour * fit.seconds / 3600.0, maxNetworkUsd }
+  return { parsed: { ...parsed, spec: { ...spec, maxMs, maxNetworkUsd } }, prepared: { ...prepared, facts } }
 }
 
 function openCi(args: string[], io: CiIo): OpenedCi | null uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError {
@@ -270,34 +269,41 @@ function openCi(args: string[], io: CiIo): OpenedCi | null uses files, shell, ne
   const spec = parsed.spec
   const budget = io.budget
   if (budget != null && ciBudget.vendorOf(budget) != spec.vendor) fail failed(`This budget is only for ${ciBudget.nameOf(budget)}. Nothing was rented.`)
-  const folders = computeTransport.checked("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd: io.cwd, inputFile: null, outputFile: null }, io.stopped).split("\n")
-  if (folders.length < 2) fail failed("Git did not name this repository\u{2019}s folders. Nothing was started.")
+  const root = runnerSync.committedRepo(io.cwd, io.stopped)
+  const shared = root == "" ? "" : computeTransport.checked("git", ["rev-parse", "--git-common-dir"], { cwd: root, inputFile: null, outputFile: null }, io.stopped)
+  if (shared == "") fail failed("Git did not name this repository\u{2019}s folders. Nothing was started.")
   if (spec.vendor == "box") runnerLease.savedRunnerBox(spec.name)
+  if (io.link?.(spec.vendor) == false) return null
   const prepared = spec.vendor == "vast" ? rental.prepareVastRental(vastSpec(spec), io.stopped) : null
+  const start: CiStart = budget == null ? { parsed, prepared } : fitBudget(budget, parsed, prepared)
   const confirm = io.confirm
-  if (confirm != null && !confirm(consent(parsed, prepared))) return null
-  const key = repositoryCacheId(folders[1])
-  projectConsent.sealProjectSettings(folders[0])
+  if (confirm != null && !confirm(consent(start.parsed, start.prepared))) return null
+  const key = repositoryCacheId(paths.isAbsolute(filesPath.style(), shared) ? shared : paths.join("posix", root, shared))
+  projectConsent.sealProjectSettings(root)
+  const upload = runnerSync.prepare(root, true, io.stopped)
   const token = warningsOpened()
   const write = io.write
   const progress: rental.OnProgress = io.onProgress ?? (event => write(`${json.stringify(event)}\n`))
-  const lease = runnerLease.openRunnerLease(spec, io.stopped, { budget, onProgress: progress, onWarning: words => warned(token, words), prepared, targetLabel: parsed.target, kind: "ci" })
-  return { lease, parsed, cwd: folders[0], key, token }
+  const lease = runnerLease.openRunnerLease(start.parsed.spec, io.stopped, { budget, onProgress: progress, onWarning: words => warned(token, words), prepared: start.prepared, targetLabel: parsed.target, kind: "ci" }) catch (e) {
+    upload.close()
+    warningsClosed(token)
+    fail e
+  }
+  return { lease, parsed: start.parsed, upload, key, token }
 }
 
-function ciRecordPath(id: string): string uses files, shell { return hostStore.joined(runnerLease.directory(), `${id}.ci`) }
+function ciRecordPath(id: string): string uses files, shell { return filesPath.join(runnerLease.directory(), `${id}.ci`) }
 
-function saveCi(id: string) uses files, shell, clock, random fails computeTransport.ComputeFailed {
-  const record = heldCi(id)
-  if (record == null) {
-    return
-  }
-  fileStore.publishAtomicSync(ciRecordPath(id), `${json.stringify(record)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+function saveCi(id: string) uses files, shell, clock fails computeTransport.ComputeFailed {
+  durablePublish.changed(ciRecordPath(id), _text => {
+    const record = heldCi(id)
+    return record == null ? null : `${json.stringify(record)}\n`
+  }, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
     fail failed(e.message)
   }
 }
 
-function hasCloudCiRecord(id: string): bool uses files, shell { return regex.test(RUNNER_ID, id) && present(ciRecordPath(id)) }
+function hasCloudCiRecord(id: string): bool uses files, shell { return regex.test(RUNNER_ID, id) && folders.exists(ciRecordPath(id)) }
 
 function forgetCloudCi(id: string) uses files, shell {
   if (regex.test(RUNNER_ID, id)) {
@@ -338,13 +344,13 @@ function finishedRow(reason: string, elapsedMs: int, vendor: string, pricePerHou
 
 function stepEnsureStarted(runner: CiRunner, stepName: string, inner: string, envSetup: EnvSetup | null): string {
   const stepDir = `${runner.workdir}/step-${stepName}`
-  const out = q(`${stepDir}/out`)
-  const err = q(`${stepDir}/err`)
-  const settle = `printf '%s\\n' "$code" > ${q(`${stepDir}/.exit.part`)} && mv -f ${q(`${stepDir}/.exit.part`)} ${q(`${stepDir}/exit`)}`
-  const run = `${runnerWorkspace.publishRunnerGroup(runner.workdir, `group-${stepName}-run`)}; ${inner}`
-  const leader = `code=1; if (${runnerWorkspace.publishRunnerPid(runner.workdir, `group-${stepName}`)}); then code=0; timeout -k 2 ${runnerWorkspace.secondsLeft(runner.workdir, 0)} sh -ec ${q(run)} >> ${out} 2>> ${err} || code=$?; fi; ${settle}`
-  const folders = envSetup == null ? "" : ` && cache=${envSetup.cachedir} && home=${q(`${runner.workdir}/${envSetup.homeSubdir}`)} && mkdir -p "$cache" "$home" 2>> ${err} && export cache home`
-  return `if mkdir -m 700 ${q(stepDir)} 2>/dev/null; then login=$(umask); umask 077; if : > ${out} && : > ${err}${folders}; then export MERCURY_RUNNER_ID=${runner.id}; umask "$login"; nohup setsid sh -ec ${q(leader)} </dev/null >/dev/null 2>&1 & else umask "$login"; code=1; ${settle}; fi; fi`
+  const out = shellQuoting.posixSingleQuote(`${stepDir}/out`)
+  const err = shellQuoting.posixSingleQuote(`${stepDir}/err`)
+  const settle = `printf '%s\\n' "$code" > ${shellQuoting.posixSingleQuote(`${stepDir}/.exit.part`)} && mv -f ${shellQuoting.posixSingleQuote(`${stepDir}/.exit.part`)} ${shellQuoting.posixSingleQuote(`${stepDir}/exit`)}`
+  const run = `${runnerWorkspace.publishRunnerGroup(runner.target, runner.workdir, `group-${stepName}-run`)}; ${inner}`
+  const leader = `code=1; if (${runnerWorkspace.publishRunnerPid(runner.workdir, `group-${stepName}`)}); then code=0; ${runnerWorkspace.within(runner.target, runnerWorkspace.secondsLeft(runner.target, runner.workdir, 0), 2)} sh -ec ${shellQuoting.posixSingleQuote(run)} >> ${out} 2>> ${err} || code=$?; fi; ${settle}`
+  const folders = envSetup == null ? "" : ` && cache=${envSetup.cachedir} && home=${shellQuoting.posixSingleQuote(`${runner.workdir}/${envSetup.homeSubdir}`)} && mkdir -p "$cache" "$home" 2>> ${err} && export cache home`
+  return `if mkdir -m 700 ${shellQuoting.posixSingleQuote(stepDir)} 2>/dev/null; then login=$(umask); umask 077; if : > ${out} && : > ${err}${folders}; then export MERCURY_RUNNER_ID=${runner.id}; umask "$login"; nohup ${runnerWorkspace.apart(runner.target)} sh -ec ${shellQuoting.posixSingleQuote(leader)} </dev/null >/dev/null 2>&1 & else umask "$login"; code=1; ${settle}; fi; fi`
 }
 
 function stillRunning(id: string): bool uses files, shell {
@@ -442,7 +448,7 @@ function runShard(runner: CiRunner, sink: Sink, record: CiRecord, shard: int, st
   }
   const dir = `${runner.workdir}/shard-${shard}`
   const launch = computeRuntime.launchCommand(record.mode, id, shard, record.shards, record.selected, record.command)
-  const ensure = stepEnsureStarted(runner, name, `cp -a ${q(record.worktree)} ${q(dir)}; cd ${q(dir)}; unset MERCURY_RUNNER_ID; ${launch}`, { cachedir: record.cachedir, homeSubdir: `home-${shard}` })
+  const ensure = stepEnsureStarted(runner, name, `cp -a ${shellQuoting.posixSingleQuote(record.worktree)} ${shellQuoting.posixSingleQuote(dir)}; cd ${shellQuoting.posixSingleQuote(dir)}; unset MERCURY_RUNNER_ID; ${launch}`, { cachedir: record.cachedir, homeSubdir: `home-${shard}` })
   const code = followStep(runner, sink, name, ensure, `"shard":${shard}`, (stream, text) => emit(sink, json.stringify({ type: "log", shard, stream, text })), stopped)
   settledStep(id, name, code)
   operatorStopped(id)
@@ -480,7 +486,7 @@ function runCiSteps(runner: CiRunner, sink: Sink, record: CiRecord, outer: () =>
       emit(sink, json.stringify({ type: "setup-start" }))
     }
     const launch = computeRuntime.launchSetup(record.mode, id, record.selected, setup)
-    const ensure = stepEnsureStarted(runner, "setup", `cd ${q(record.worktree)}; unset MERCURY_RUNNER_ID; ${launch}`, { cachedir: record.cachedir, homeSubdir: "home-setup" })
+    const ensure = stepEnsureStarted(runner, "setup", `cd ${shellQuoting.posixSingleQuote(record.worktree)}; unset MERCURY_RUNNER_ID; ${launch}`, { cachedir: record.cachedir, homeSubdir: "home-setup" })
     const code = followStep(runner, sink, "setup", ensure, `"step":"setup"`, (stream, text) => emit(sink, json.stringify({ type: "setup", stream, text })), stopped)
     settledStep(id, "setup", code)
     operatorStopped(id)
@@ -518,19 +524,19 @@ function runCiSteps(runner: CiRunner, sink: Sink, record: CiRecord, outer: () =>
 
 function runtimeRow(mode: computeRuntime.Runtime, image: string, commit: string, parsed: ParsedCi): string {
   let fields: Fields = new Map()
-  fields.set("type", jsonText("runtime"))
-  fields.set("mode", jsonText(mode))
-  if (mode == "image") fields.set("image", jsonText(image))
-  fields.set("commit", jsonText(commit))
-  fields.set("shards", jsonInt(parsed.shards))
-  fields.set("parallel", jsonInt(parsed.parallel))
+  fields.set("type", jsonvalue.text("runtime"))
+  fields.set("mode", jsonvalue.text(mode))
+  if (mode == "image" || parsed.image != null) fields.set("image", jsonvalue.text(image))
+  fields.set("commit", jsonvalue.text(commit))
+  fields.set("shards", jsonvalue.number(parsed.shards))
+  fields.set("parallel", jsonvalue.number(parsed.parallel))
   return json.stringify(fields)
 }
 
 function leaseRow(lease: runnerLease.RunnerLease): string {
   let fields: Fields = new Map()
-  fields.set("type", jsonText("lease"))
-  fields.set("vendor", jsonText(lease.vendor))
+  fields.set("type", jsonvalue.text("lease"))
+  fields.set("vendor", jsonvalue.text(lease.vendor))
   const price = lease.pricePerHour
   if (lease.vendor != "box" && price != null) fields.set("pricePerHour", jsonFloat(price))
   if (lease.vendor == "vast") {
@@ -543,13 +549,13 @@ function leaseRow(lease: runnerLease.RunnerLease): string {
     if (free != null) fields.set("networkFree", { kind: "bool", bool: free })
     if (most != null) fields.set("maxNetworkUsd", jsonFloat(most))
   }
-  fields.set("expiresAt", jsonText(lease.expiresAt))
+  fields.set("expiresAt", jsonvalue.text(lease.expiresAt))
   const saved = lease.hostKeySaved
   if (saved != null) {
     let key: Fields = new Map()
-    key.set("host", jsonText(saved.host))
-    key.set("port", jsonInt(saved.port))
-    key.set("key", jsonText(saved.key))
+    key.set("host", jsonvalue.text(saved.host))
+    key.set("port", jsonvalue.number(saved.port))
+    key.set("key", jsonvalue.text(saved.key))
     fields.set("hostKeySaved", { kind: "map", map: key })
   }
   return json.stringify({ kind: "map", map: fields })
@@ -562,7 +568,7 @@ function leaseRun(opened: OpenedCi, sink: Sink): int uses files, shell, screen, 
   const stopped = () => runnerLease.stopped(id)
   runnerEvents.runnerEventWriter(id)
   emit(sink, leaseRow(lease))
-  const synced = runnerSync.syncCommit(lease.target, lease.workdir, { repo: opened.cwd, commit: "HEAD", trackedPatch: true }, stopped)
+  const synced = runnerSync.syncCommit(lease.target, lease.workdir, opened.upload, stopped)
   operatorStopped(id)
   const said = parsed.requested ?? computeRuntime.forcedRuntimeForVendor(lease.vendor) ?? computeTransport.remote(lease.target, computeRuntime.detectRuntime(synced.worktree, parsed.image ?? ""), { cwd: null, inputFile: null, outputFile: null }, stopped)
   if (!(said is computeRuntime.Runtime)) fail failed(`Unknown runner runtime: ${said}`)
@@ -571,11 +577,11 @@ function leaseRun(opened: OpenedCi, sink: Sink): int uses files, shell, screen, 
   emit(sink, runtimeRow(mode, selected, synced.commit, parsed))
   if (mode != "bare-ssh") {
     operatorStopped(id)
-    computeTransport.remote(lease.target, `touch ${q(`${lease.workdir}/docker`)}`, { cwd: null, inputFile: null, outputFile: null }, stopped)
+    computeTransport.remote(lease.target, `touch ${shellQuoting.posixSingleQuote(`${lease.workdir}/docker`)}`, { cwd: null, inputFile: null, outputFile: null }, stopped)
   }
   if (mode == "dockerfile") selected = `mercury-ci:${id}`
   const volume = parsed.spec.cacheVolume
-  const cachedir = parsed.spec.vendor == "modal" && volume != null && volume != "" ? q(`/mercury-cache/${opened.key}`) : `"$HOME"/.cache/mercury-ci/${opened.key}`
+  const cachedir = parsed.spec.vendor == "modal" && volume != null && volume != "" ? shellQuoting.posixSingleQuote(`/mercury-cache/${opened.key}`) : `"$HOME"/.cache/mercury-ci/${opened.key}`
   const record: CiRecord = { worktree: synced.worktree, commit: synced.commit, mode, selected, cachedir, command: parsed.command, setup: parsed.setup, shards: parsed.shards, parallel: parsed.parallel, shardSteps: new Map() }
   holdCi(id, record)
   saveCi(id)
@@ -635,6 +641,7 @@ function runCloudCi(args: string[], io: CiIo): int uses files, shell, network, c
       failure = e.message
     }
   }
+  opened.upload.close()
   if (failure != null) {
     code = 1
     const limit = runnerLease.networkLimit(id)
@@ -693,7 +700,7 @@ function attachedRow(record: CiRecord): string {
 function attachCloudCi(id: string, stopped: () => bool, write: CiWrite): int uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.FollowBroken {
   const preLease = runnerLease.readRunnerRecord(id)
   if (preLease.status != "running" || preLease.target == null) fail failed(`Runner ${id} is ${preLease.status}; mercury cloud ls lists the runners that still run.`)
-  if (!present(ciRecordPath(id))) fail failed(`Runner ${id} has no command state saved from this computer to follow; mercury cloud logs ${id} shows its log.`)
+  if (!folders.exists(ciRecordPath(id))) fail failed(`Runner ${id} has no command state saved from this computer to follow; mercury cloud logs ${id} shows its log.`)
   const owner = runnerFollow.acquireRunnerFollower(id, "attach")
   const asked = stopOpened()
   const halted = () => stopped() || stopAsked(asked)

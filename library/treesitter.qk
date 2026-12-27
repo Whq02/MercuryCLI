@@ -4,177 +4,445 @@ type Tree = { text: string, nodes: Node[] }
 
 type Language = { address: int, name: string, types: string[], named: bool[], fields: string[] }
 
-type Engine = { m: wasm.Machine, calls: Map<string, int>, hosts: string[], takes: int[], gives: int[], buffer: int, pointer: int, parser: int, input: int, units: int[] }
+type Engine = { m: wasm.Machine, buffer: int, parser: int, input: int, entries: int, text: string, units: int[], steps: int }
+
+type Wide = { units: int[], offsets: int[], lines: int[] }
+
+type Walk = { nodes: Node[], broken: bool, more: bool, at: int, depth: int, top: int }
+
+type Wanted = { kinds: bool[], places: int[], length: int }
+
+const POINTER = 8
+const CELLS = [16, 144]
+const TABLES = [272, 276]
+const ENTRIES = 512
+const MEMORY = 1024
+const HEAP = 78240
+const CHUNK = 5119
+const SLICE_STEPS = 64
+const SLICE_NODES = 4096
+const LIMIT_MS = 10000
+const LIMIT_SLICES = 4096
+const ALIGN = 16
+const LARGEST = 67108864
 
 function start(runtime: string): Engine fails wasm.BadModule | wasm.Trap {
-  let e: Engine = { m: wasm.machine(4, 32768, 400000), calls: new Map(), hosts: [], takes: [], gives: [], buffer: 0, pointer: -1, parser: 0, input: 0, units: [] }
+  let e: Engine = { m: wasm.machine(4, 32768, 0), buffer: 0, parser: 0, input: 0, entries: 1, text: "", units: [], steps: 0 }
+  const tables = tsRuntime.tables(0)
+  wasm.put(e.m, HEAP, tables)
+  wasm.write(e.m, POINTER, 4, HEAP)
   const mod = wasm.parse(runtime)
-  let binds: int[] = []
-  for (const each of mod.imports) {
-    binds.push(bound(e, mod, each, 1024, 1))
+  const values = attached(e, mod, 0, MEMORY, HEAP + (tables.length + 15 & -16), HEAP)
+  let c: wasm.Cursor = { data: runtime, at: mod.segments }
+  for (let left = wasm.unsigned(c); left > 0; left -= 1) {
+    wasm.unsigned(c)
+    const to = wasm.constant(c, values)
+    const size = wasm.unsigned(c)
+    wasm.put(e.m, to, runtime.slice(c.at, c.at + size))
+    c.at += size
   }
-  const made = wasm.link(e.m, mod, binds)
-  e.calls = made.functions
-  boot(e, made)
-  e.buffer = call(e, named(e, "ts_init"), [])
-  call(e, named(e, "ts_parser_new_wasm"), [])
-  e.parser = wasm.read(e.m.mem, e.buffer, 4)
-  e.input = wasm.read(e.m.mem, e.buffer + 4, 4)
+  let mem = e.m.mem
+  e.m.mem = []
+  tsRuntime.begin(mem, e)
+  tsRuntime.__wasm_apply_data_relocs(mem, e)
+  tsRuntime.__wasm_call_ctors(mem, e)
+  e.buffer = tsRuntime.ts_init(mem, e)
+  tsRuntime.ts_parser_new_wasm(mem, e)
+  e.parser = wasm.read(mem, e.buffer, 4)
+  e.input = wasm.read(mem, e.buffer + 4, 4)
+  e.m.mem = mem
   return e
 }
 
-function bound(mut e: Engine, mod: wasm.Module, each: wasm.Import, memory: int, table: int): int {
-  if (each.kind == 0) {
-    const known = e.calls.get(each.name)
-    if (known != null) {
-      return known
+function attached(mut e: Engine, mod: wasm.Module, number: int, memory: int, heap: int, tables: int): int[] fails wasm.BadModule {
+  const side = number == 0 ? 0 : 1
+  const entry = e.entries
+  let values: int[] = []
+  for (const each of mod.imports) {
+    if (each.kind == 3) {
+      values.push(each.name == "__memory_base" ? memory : each.name == "__table_base" ? entry : each.name == "__heap_base" ? heap : each.name == "__stack_pointer" ? HEAP : 0)
     }
-    e.hosts.push(each.name)
-    e.takes.push(mod.params[each.sig])
-    e.gives.push(mod.results[each.sig])
-    return wasm.host(e.m, e.hosts.length - 1, mod.params[each.sig], mod.results[each.sig], mod.keys[each.sig])
   }
-  if (each.kind != 3) {
-    return -1
+  let c: wasm.Cursor = { data: mod.data, at: 0 }
+  for (const at of mod.globals) {
+    c.at = at
+    values.push(wasm.constant(c, values))
   }
-  if (each.name == "__stack_pointer") {
-    if (e.pointer < 0) {
-      e.pointer = wasm.slot(e.m, 78240)
+  if (mod.elements >= 0) {
+    c.at = mod.elements
+    for (let left = wasm.unsigned(c); left > 0; left -= 1) {
+      wasm.unsigned(c)
+      const to = wasm.constant(c, values)
+      const size = wasm.unsigned(c)
+      for (let i = 0; i < size; i += 1) {
+        wasm.write(e.m, ENTRIES + 4 * (to + i), 4, number << 12 | wasm.unsigned(c))
+      }
+      e.entries = max(e.entries, to + size)
     }
-    return e.pointer
   }
-  return wasm.slot(e.m, each.name == "__memory_base" ? memory : each.name == "__table_base" ? table : each.name == "__heap_base" ? 78240 : 0)
-}
-
-function boot(mut e: Engine, made: wasm.Instance) fails wasm.Trap {
-  if (made.start >= 0) {
-    call(e, made.start, [])
-  }
-  for (const name of ["__wasm_apply_data_relocs", "__wasm_call_ctors"]) {
-    const found = made.functions.get(name)
-    if (found == null) {
+  let cell = 0
+  for (const each of mod.imports) {
+    if (each.kind != 3) {
       continue
     }
-    call(e, found, [])
-  }
-}
-
-function named(e: Engine, name: string): int fails wasm.Trap {
-  const found = e.calls.get(name)
-  if (found == null) {
-    fail wasm.Trap { reason: `the parser has no ${name}` }
-  }
-  return found
-}
-
-function call(mut e: Engine, callee: int, given: int[]): int fails wasm.Trap {
-  wasm.enter(e.m, callee, given)
-  let status = wasm.run(e.m)
-  while (status != 0) {
-    serve(e, status - 1)
-    status = wasm.run(e.m)
-  }
-  return e.m.results[callee] > 0 ? wasm.taken(e.m) : 0
-}
-
-function serve(mut e: Engine, id: int) fails wasm.Trap {
-  const name = e.hosts[id]
-  let result = 0
-  if (name == "tree_sitter_parse_callback") {
-    const to = wasm.given(e.m, 5)
-    const from = wasm.given(e.m, 4)
-    const left = e.units.length - from
-    const count = left < 0 ? 0 : left > 5119 ? 5119 : left
-    for (let k = 0; k < count; k += 1) {
-      wasm.write(e.m, to + 2 * k, 2, e.units[from + k])
-    }
-    wasm.write(e.m, wasm.given(e.m, 1), 4, count)
-  } else if (name == "_emscripten_memcpy_js") {
-    wasm.copy(e.m, wasm.given(e.m, 3), wasm.given(e.m, 2), wasm.given(e.m, 1))
-  } else if (name == "emscripten_resize_heap") {
-    const needed = (wasm.given(e.m, 1) + 65535) / 65536 - e.m.pages
-    const fifth = e.m.pages / 5
-    result = needed <= 0 || wasm.grow(e.m, needed > fifth ? needed : fifth) != 0xffffffff || wasm.grow(e.m, needed) != 0xffffffff ? 1 : 0
-  } else if (name == "_emscripten_get_now_is_monotonic") {
-    result = 1
-  } else if (name == "fd_write") {
-    wasm.write(e.m, wasm.given(e.m, 1), 4, 0)
-  } else if (name == "_abort_js" || name == "abort" || name == "__assert_fail") {
-    fail wasm.Trap { reason: `the parser stopped itself in ${name}` }
-  }
-  wasm.answer(e.m, e.takes[id], e.gives[id] > 0 ? [result] : [])
-}
-
-function language(mut e: Engine, packed: string): Language fails wasm.BadModule | wasm.Trap | zstd.BadData {
-  const mod = wasm.parse(packed.startsWith("\x28\xb5\x2f\xfd") ? zstd.decompress(packed) : packed)
-  const align = 1 << mod.memoryAlign
-  const room = call(e, named(e, "malloc"), [mod.memorySize + align])
-  wasm.fill(e.m, room, 0, mod.memorySize + align)
-  const memory = (room + align - 1) & (0 - align)
-  const table = e.m.table.length
-  for (let k = 0; k < mod.tableSize; k += 1) {
-    e.m.table.push(-1)
-  }
-  let binds: int[] = []
-  let owed: int[] = []
-  for (let k = 0; k < mod.imports.length; k += 1) {
-    binds.push(bound(e, mod, mod.imports[k], memory, table))
-    if (mod.imports[k].from.startsWith("GOT.")) {
-      owed.push(k)
-    }
-  }
-  const made = wasm.link(e.m, mod, binds)
-  for (const k of owed) {
-    const wanted = mod.imports[k].name
-    if (mod.imports[k].from == "GOT.func") {
-      const found = made.functions.get(wanted) ?? e.calls.get(wanted)
-      if (found == null) {
-        fail wasm.BadModule { at: 0, reason: `no function ${wanted}` }
+    if (each.from.startsWith("GOT.") && each.name != "__heap_base") {
+      for (const given of mod.exports) {
+        if (given.name == each.name && given.kind == 0) {
+          values[cell] = e.entries
+          wasm.write(e.m, ENTRIES + 4 * e.entries, 4, number << 12 | given.index)
+          e.entries += 1
+        } else if (given.name == each.name) {
+          values[cell] = values[given.index] + memory
+        }
       }
-      e.m.globals[binds[k]] = e.m.table.length
-      e.m.table.push(found)
+    }
+    cell += 1
+  }
+  if (values.length > 32 || e.entries > 128) {
+    fail wasm.BadModule { at: 0, reason: "more globals or functions than there is room for" }
+  }
+  for (let k = 0; k < values.length; k += 1) {
+    wasm.write(e.m, CELLS[side] + 4 * k, 4, values[k])
+  }
+  wasm.write(e.m, TABLES[side], 4, tables)
+  return values
+}
+
+type Parts = { front: string, segments: int }
+
+function opened(mem: int[], from: int, end: int): Parts {
+  let at = from + 8
+  let front = end
+  let segments = -1
+  while (at < end) {
+    let c: wasm.Cursor = { data: zstd.text(mem, at, 8), at: 1 }
+    const id = c.data.charCodeAt(0)
+    const length = wasm.unsigned(c)
+    if (id == 10 || id == 11) {
+      front = min(front, at)
+    }
+    if (id == 11) {
+      segments = at + c.at
+    }
+    at += c.at + length
+  }
+  return { front: zstd.text(mem, from, front - from), segments }
+}
+
+function settled(mut m: wasm.Machine, segments: int, end: int, values: int[], memory: int, size: int) fails wasm.BadModule {
+  let c: wasm.Cursor = { data: zstd.text(m.mem, segments, 8), at: 0 }
+  let left = wasm.unsigned(c)
+  let at = segments + c.at
+  let done = memory
+  while (left > 0) {
+    c = { data: zstd.text(m.mem, at, 16), at: 0 }
+    wasm.unsigned(c)
+    const to = wasm.constant(c, values)
+    const count = wasm.unsigned(c)
+    at += c.at
+    if (to < done || to > at || at + count > end || to + count > memory + size) {
+      fail wasm.BadModule { at: at - segments, reason: "its data does not fit over its code" }
+    }
+    wasm.fill(m, done, 0, to - done)
+    wasm.copy(m, to, at, count)
+    done = to + count
+    at += count
+    left -= 1
+  }
+  wasm.fill(m, done, 0, memory + size - done)
+}
+
+function native(mut e: Engine, id: int, a: int[]): int fails wasm.Trap {
+  if (id == 1) {
+    const plain = e.units.length == 0
+    const left = (plain ? e.text.length : e.units.length) - a[1]
+    const count = max(0, min(left, CHUNK))
+    let mem = e.m.mem
+    e.m.mem = []
+    if (plain) {
+      copied(mem, a[0], e.text, a[1], count)
     } else {
-      const found = made.globals.get(wanted)
-      if (found == null) {
-        fail wasm.BadModule { at: 0, reason: `no data ${wanted}` }
+      for (let k = 0; k < count; k += 1) {
+        wasm.poke(mem, a[0] + 2 * k, 2, e.units[a[1] + k])
       }
-      e.m.globals[binds[k]] = e.m.globals[found] + memory
     }
+    wasm.poke(mem, a[4], 4, count)
+    e.m.mem = mem
+    return 0
   }
-  boot(e, made)
-  let address = 0
-  for (const [name, found] of made.functions) {
-    if (name.startsWith("tree_sitter_") && !name.includes("external_scanner_")) {
-      address = call(e, found, [])
-    }
+  if (id == 2) {
+    e.steps += 1
+    return e.steps % SLICE_STEPS == 0 ? 1 : 0
   }
-  if (address == 0) {
-    fail wasm.BadModule { at: 0, reason: "no language in it" }
+  if (id == 6) {
+    fail wasm.Trap { reason: "the parser stopped itself" }
   }
-  const title = call(e, named(e, "ts_language_name"), [address])
-  let known: Language = { address, name: title == 0 ? "" : wasm.line(e.m, title), types: [], named: [], fields: [] }
-  const symbols = call(e, named(e, "ts_language_symbol_count"), [address])
-  const kindOf = named(e, "ts_language_symbol_type")
-  const nameOf = named(e, "ts_language_symbol_name")
-  const isNamed = named(e, "ts_language_type_is_named_wasm")
+  if (id == 7) {
+    wasm.copy(e.m, a[0], a[1], a[2])
+    return 0
+  }
+  if (id == 10) {
+    const needed = (a[0] + 65535) / 65536 - e.m.pages
+    const fifth = e.m.pages / 5
+    return needed <= 0 || wasm.grow(e.m, max(needed, fifth)) != 0xffffffff || wasm.grow(e.m, needed) != 0xffffffff ? 1 : 0
+  }
+  return id == 8 ? 1 : 0
+}
+
+function copied(mut mem: int[], to: int, text: string, from: int, count: int) {
+  let k = 0
+  while (k + 4 <= count) {
+    const at = from + k
+    wasm.poke(mem, to + 2 * k, 8, text.charCodeAt(at) | text.charCodeAt(at + 1) << 16 | text.charCodeAt(at + 2) << 32 | text.charCodeAt(at + 3) << 48)
+    k += 4
+  }
+  while (k < count) {
+    wasm.poke(mem, to + 2 * k, 2, text.charCodeAt(from + k))
+    k += 1
+  }
+}
+
+function language(mut e: Engine, name: string, packed: string): Language fails wasm.BadModule | wasm.Trap | zstd.BadData {
+  const number = tsRuntime.number(name)
+  if (number < 0) {
+    fail wasm.BadModule { at: 0, reason: `this program was built without a parser for ${name}` }
+  }
+  const size = zstd.sizeOf(packed)
+  if (size < 8 || size > LARGEST) {
+    fail zstd.BadData { at: 4 }
+  }
+  const tables = tsRuntime.tables(number)
+  let mem = e.m.mem
+  e.m.mem = []
+  const room = tsRuntime.malloc(mem, e, size + tables.length + 2 * ALIGN)
+  if (room == 0 || zstd.unpackInto(mem, room, packed) != size) {
+    fail zstd.BadData { at: 4 }
+  }
+  e.m.mem = mem
+  mem = []
+  const parts = opened(e.m.mem, room, room + size)
+  const mod = wasm.parse(parts.front)
+  if (parts.segments < 0 || mod.memorySize > size || 1 << mod.memoryAlign > ALIGN) {
+    fail wasm.BadModule { at: 0, reason: "its data does not fit over its code" }
+  }
+  const memory = room + ALIGN - 1 & 0 - ALIGN
+  const beside = memory + mod.memorySize + 7 & -8
+  const values = attached(e, mod, number, memory, 0, beside)
+  settled(e.m, parts.segments, room + size, values, memory, mod.memorySize)
+  wasm.put(e.m, beside, tables)
+  mem = e.m.mem
+  e.m.mem = []
+  tsRuntime.realloc(mem, e, room, beside + tables.length - room)
+  const address = tsRuntime.open(mem, e, number)
+  const title = tsRuntime.ts_language_name(mem, e, address)
+  let known: Language = { address, name: title == 0 ? "" : named(mem, title), types: [], named: [], fields: [] }
+  const symbols = tsRuntime.ts_language_symbol_count(mem, e, address)
   for (let k = 0; k < symbols; k += 1) {
-    known.types.push(call(e, kindOf, [address, k]) < 2 ? wasm.line(e.m, call(e, nameOf, [address, k])) : "")
-    known.named.push(call(e, isNamed, [address, k]) == 1)
+    known.types.push(tsRuntime.ts_language_symbol_type(mem, e, address, k) < 2 ? named(mem, tsRuntime.ts_language_symbol_name(mem, e, address, k)) : "")
+    known.named.push(tsRuntime.ts_language_type_is_named_wasm(mem, e, address, k) == 1)
   }
-  const fields = call(e, named(e, "ts_language_field_count"), [address])
-  const fieldOf = named(e, "ts_language_field_name_for_id")
+  const fields = tsRuntime.ts_language_field_count(mem, e, address)
   for (let k = 0; k <= fields; k += 1) {
-    const at = call(e, fieldOf, [address, k])
-    known.fields.push(at == 0 ? "" : wasm.line(e.m, at))
+    const at = tsRuntime.ts_language_field_name_for_id(mem, e, address, k)
+    known.fields.push(at == 0 ? "" : named(mem, at))
   }
+  tsRuntime.ts_parser_set_language(mem, e, e.parser, address)
+  e.m.mem = mem
   return known
 }
 
-function parse(mut e: Engine, lang: Language, text: string): Tree fails wasm.Trap {
-  let units: int[] = []
-  let offsets: int[] = []
+function named(mem: int[], from: int): string {
+  let codes: int[] = []
+  let at = from
+  while (wasm.read(mem, at, 1) != 0) {
+    codes.push(wasm.read(mem, at, 1))
+    at += 1
+  }
+  return String.fromCharCode(...codes)
+}
+
+function parse(mut e: Engine, lang: Language, text: string): Tree uses clock fails wasm.Trap {
+  const wide = begun(e, text)
+  const until = clock.awake() + LIMIT_MS
+  let tree = advanced(e)
+  while (tree == 0) {
+    if (clock.awake() > until) {
+      fail wasm.Trap { reason: `the parser gave no tree within ${LIMIT_MS / 1000} s` }
+    }
+    clock.sleep(0)
+    tree = advanced(e)
+  }
+  let walk = rooted(e, tree)
+  grown(e, lang, wide, tree, walk, null, SLICE_NODES)
+  while (walk.more) {
+    clock.sleep(0)
+    grown(e, lang, wide, tree, walk, null, SLICE_NODES)
+  }
+  ended(e, tree)
+  return { text, nodes: walk.nodes }
+}
+
+function parseWhere(mut e: Engine, lang: Language, text: string, kinds: string[], word: string): Tree fails wasm.Trap {
+  const wide = begun(e, text)
+  let tree = advanced(e)
+  for (let slice = 1; tree == 0; slice += 1) {
+    if (slice == LIMIT_SLICES) {
+      fail wasm.Trap { reason: `the parser gave no tree in ${LIMIT_SLICES} parts` }
+    }
+    tree = advanced(e)
+  }
+  let walk = rooted(e, tree)
+  const whole = kinds.length == 0 || walk.broken
+  const wanted: Wanted | null = whole ? null : { kinds: lang.types.map((type, i) => lang.named[i] && kinds.includes(type)), places: places(text, word), length: word.length }
+  grown(e, lang, wide, tree, walk, wanted, whole || wanted?.kinds.includes(true) == true ? LARGEST : 1)
+  ended(e, tree)
+  return { text, nodes: walk.nodes }
+}
+
+function places(text: string, word: string): int[] {
+  let out: int[] = []
+  let at = word == "" ? -1 : text.indexOf(word)
+  while (at >= 0) {
+    out.push(at)
+    at = text.indexOf(word, at + word.length)
+  }
+  return out
+}
+
+function begun(mut e: Engine, text: string): Wide {
+  const wide = spread(text)
+  e.text = text
+  e.units = wide.units
+  e.steps = 0
+  return wide
+}
+
+function advanced(mut e: Engine): int fails wasm.Trap {
+  let mem = e.m.mem
+  e.m.mem = []
+  const steps = e.steps
+  const tree = tsRuntime.ts_parser_parse_wasm(mem, e, e.parser, e.input, 0, 0, 0)
+  e.m.mem = mem
+  if (tree == 0 && e.steps == steps) {
+    fail wasm.Trap { reason: "the parser gave no tree" }
+  }
+  return tree
+}
+
+function rooted(mut e: Engine, tree: int): Walk fails wasm.Trap {
+  let mem = e.m.mem
+  e.m.mem = []
+  e.text = ""
+  e.units = []
+  tsRuntime.ts_tree_root_node_wasm(mem, e, tree)
+  const broken = tsRuntime.ts_node_has_error_wasm(mem, e, tree) == 1
+  tsRuntime.ts_tree_cursor_new_wasm(mem, e, tree)
+  e.m.mem = mem
+  return { nodes: [], broken, more: true, at: -1, depth: 0, top: 0 }
+}
+
+function ended(mut e: Engine, tree: int) fails wasm.Trap {
+  let mem = e.m.mem
+  e.m.mem = []
+  tsRuntime.ts_tree_cursor_delete_wasm(mem, e, tree)
+  tsRuntime.ts_tree_delete(mem, e, tree)
+  e.m.mem = mem
+}
+
+function grown(mut e: Engine, lang: Language, wide: Wide, tree: int, mut walk: Walk, wanted: Wanted | null, most: int) fails wasm.Trap {
+  let mem = e.m.mem
+  e.m.mem = []
+  let nodes = walk.nodes
+  walk.nodes = []
+  const buffer = e.buffer
+  const until = nodes.length + most
+  let more = true
+  while (more && nodes.length < until) {
+    const low = wasm.read(mem, buffer, 8)
+    const high = wasm.read(mem, buffer + 8, 8)
+    const field = tsRuntime.ts_tree_cursor_current_field_id_wasm(mem, e, tree)
+    tsRuntime.ts_tree_cursor_current_node_wasm(mem, e, tree)
+    const from = wasm.read(mem, buffer + 4, 4)
+    const first = wasm.read(mem, buffer + 8, 4)
+    const column = wasm.read(mem, buffer + 12, 4)
+    const symbol = tsRuntime.ts_node_symbol_wasm(mem, e, tree)
+    const to = tsRuntime.ts_node_end_index_wasm(mem, e, tree)
+    const start = wide.offsets.length == 0 ? from : wide.offsets[from]
+    const end = wide.offsets.length == 0 ? to : wide.offsets[to]
+    const outside = wanted != null && walk.depth > 0 && walk.top == 0
+    const holds = wanted == null || !outside || held(wanted, start, end)
+    const taken = wanted == null || !outside || holds && symbol < wanted.kinds.length && wanted.kinds[symbol]
+    let index = walk.at
+    if (taken) {
+      const extra = tsRuntime.ts_node_is_extra_wasm(mem, e, tree) == 1
+      const missing = to == from && tsRuntime.ts_node_is_missing_wasm(mem, e, tree) == 1
+      const error = walk.broken && tsRuntime.ts_node_has_error_wasm(mem, e, tree) == 1
+      const known = symbol < lang.types.length
+      const last = row(wide.lines, first, to)
+      index = nodes.length
+      nodes.push({ type: known && lang.types[symbol] != "" ? lang.types[symbol] : "ERROR", named: !known || lang.named[symbol], missing, extra, error, start, end, startRow: first, startColumn: column, endRow: last, endColumn: to - wide.lines[last], parent: walk.at, children: [], field: !outside && field < lang.fields.length ? lang.fields[field] : "" })
+      if (walk.at >= 0) {
+        nodes[walk.at].children.push(index)
+      }
+      if (outside) {
+        walk.top = walk.depth
+      }
+    }
+    wasm.poke(mem, buffer, 8, low)
+    wasm.poke(mem, buffer + 8, 8, high)
+    if (holds && tsRuntime.ts_tree_cursor_goto_first_child_wasm(mem, e, tree) == 1) {
+      walk.at = index
+      walk.depth += 1
+      continue
+    }
+    while (more && tsRuntime.ts_tree_cursor_goto_next_sibling_wasm(mem, e, tree) == 0) {
+      more = tsRuntime.ts_tree_cursor_goto_parent_wasm(mem, e, tree) == 1
+      walk.depth -= 1
+      walk.at = walk.at < 0 || wanted != null && walk.top == 0 ? walk.at : nodes[walk.at].parent
+      walk.top = walk.depth <= walk.top ? 0 : walk.top
+    }
+    walk.top = walk.depth <= walk.top ? 0 : walk.top
+  }
+  walk.nodes = nodes
+  walk.more = more
+  e.m.mem = mem
+}
+
+function held(wanted: Wanted, from: int, to: int): bool {
+  if (wanted.length == 0) {
+    return true
+  }
+  let low = 0
+  let high = wanted.places.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (wanted.places[middle] < from) {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  return low < wanted.places.length && wanted.places[low] + wanted.length <= to
+}
+
+function spread(text: string): Wide {
   let lines = [0]
   let i = 0
+  while (i < text.length && text.charCodeAt(i) < 0x80) {
+    if (text.charCodeAt(i) == 10) {
+      lines.push(i + 1)
+    }
+    i += 1
+  }
+  if (i == text.length) {
+    return { units: [], offsets: [], lines }
+  }
+  let units: int[] = []
+  let offsets: int[] = []
+  for (let k = 0; k < i; k += 1) {
+    units.push(text.charCodeAt(k))
+    offsets.push(k)
+  }
   while (i < text.length) {
     const c = text.charCodeAt(i)
     let size = 1
@@ -204,84 +472,17 @@ function parse(mut e: Engine, lang: Language, text: string): Tree fails wasm.Tra
     }
   }
   offsets.push(text.length)
-  e.units = units
-  call(e, named(e, "ts_parser_set_language"), [e.parser, lang.address])
-  call(e, named(e, "ts_parser_enable_logger_wasm"), [e.parser, 0])
-  const tree = call(e, named(e, "ts_parser_parse_wasm"), [e.parser, e.input, 0, 0, 0])
-  e.units = []
-  if (tree == 0) {
-    fail wasm.Trap { reason: "the parser gave no tree" }
-  }
-  const fieldId = named(e, "ts_tree_cursor_current_field_id_wasm")
-  const current = named(e, "ts_tree_cursor_current_node_wasm")
-  const symbolOf = named(e, "ts_node_symbol_wasm")
-  const isExtra = named(e, "ts_node_is_extra_wasm")
-  const isMissing = named(e, "ts_node_is_missing_wasm")
-  const hasError = named(e, "ts_node_has_error_wasm")
-  const endOf = named(e, "ts_node_end_index_wasm")
-  const down = named(e, "ts_tree_cursor_goto_first_child_wasm")
-  const along = named(e, "ts_tree_cursor_goto_next_sibling_wasm")
-  const up = named(e, "ts_tree_cursor_goto_parent_wasm")
-  call(e, named(e, "ts_tree_root_node_wasm"), [tree])
-  call(e, named(e, "ts_tree_cursor_new_wasm"), [tree])
-  let cursor = held(e)
-  let nodes: Node[] = []
-  let at = -1
-  let more = true
-  while (more) {
-    aimed(e, cursor)
-    const field = call(e, fieldId, [tree])
-    call(e, current, [tree])
-    const from = wasm.read(e.m.mem, e.buffer + 4, 4)
-    const symbol = call(e, symbolOf, [tree])
-    const extra = call(e, isExtra, [tree]) == 1
-    const to = call(e, endOf, [tree])
-    const missing = to == from && call(e, isMissing, [tree]) == 1
-    const error = call(e, hasError, [tree]) == 1
-    const sort = symbol < lang.types.length && lang.types[symbol] != "" ? lang.types[symbol] : "ERROR"
-    const first = row(lines, from)
-    const last = row(lines, to)
-    nodes.push({ type: sort, named: symbol >= lang.named.length || lang.named[symbol], missing, extra, error, start: offsets[from], end: offsets[to], startRow: first, startColumn: from - lines[first], endRow: last, endColumn: to - lines[last], parent: at, children: [], field: field < lang.fields.length ? lang.fields[field] : "" })
-    const index = nodes.length - 1
-    if (at >= 0) {
-      nodes[at].children.push(index)
-    }
-    aimed(e, cursor)
-    let moved = call(e, down, [tree]) == 1
-    if (moved) {
-      at = index
-    }
-    while (!moved && more) {
-      aimed(e, cursor)
-      moved = call(e, along, [tree]) == 1
-      if (!moved) {
-        aimed(e, cursor)
-        more = call(e, up, [tree]) == 1
-        cursor = held(e)
-        at = at < 0 ? -1 : nodes[at].parent
-      }
-    }
-    cursor = held(e)
-  }
-  aimed(e, cursor)
-  call(e, named(e, "ts_tree_cursor_delete_wasm"), [tree])
-  call(e, named(e, "ts_tree_delete"), [tree])
-  return { text, nodes }
+  return { units, offsets, lines }
 }
 
-function held(e: Engine): int[] {
-  return [wasm.read(e.m.mem, e.buffer, 4), wasm.read(e.m.mem, e.buffer + 4, 4), wasm.read(e.m.mem, e.buffer + 8, 4), wasm.read(e.m.mem, e.buffer + 12, 4)]
-}
-
-function aimed(mut e: Engine, cursor: int[]) {
-  for (let k = 0; k < 4; k += 1) {
-    wasm.write(e.m, e.buffer + 4 * k, 4, cursor[k])
+function row(lines: int[], from: int, index: int): int {
+  let low = from
+  let step = 1
+  while (low + step < lines.length && lines[low + step] <= index) {
+    low += step
+    step *= 2
   }
-}
-
-function row(lines: int[], index: int): int {
-  let low = 0
-  let high = lines.length - 1
+  let high = min(low + step, lines.length) - 1
   while (low < high) {
     const middle = (low + high + 1) >> 1
     if (lines[middle] <= index) {

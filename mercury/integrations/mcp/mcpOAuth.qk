@@ -37,14 +37,13 @@ door function keepSignIn(name: string, token: int) {
 }
 
 const REFRESH_LEAD_S = 300
-const REFRESH_ATTEMPTS = 3
-const LOCK_ATTEMPTS = 5
 const EXPIRING_SOON_MS = 1800000
 const CALLBACK_PATH = "/callback"
 const INDEX = "mcp-oauth-index"
 const MCP_CLIENT_METADATA_URL = "https://claude.ai/oauth/claude-code-client-metadata"
 const UNFILLED_PLACEHOLDER = regex.compile("^\\$\\{[^}]+\\}$", "")
-const RETRYABLE = regex.compile("timeout|timed out|ETIMEDOUT|ECONNRESET", "i")
+const RETRYABLE = regex.compile("timeout|timed out|ETIMEDOUT|ECONNRESET|fetch failed", "i")
+const RETRYABLE_CODES = ["server_error", "temporarily_unavailable", "too_many_requests"]
 const INSUFFICIENT_SCOPE = regex.compile("scope=(?:\"([^\"]+)\"|([^\\s,]+))", "")
 const NOT_ALNUM = regex.compile("[^a-zA-Z0-9]", "")
 
@@ -101,46 +100,56 @@ door function indexed(): string[] uses secrets, files, shell {
   }
 }
 
-door function readEntry(serverKey: string): StoredOAuthEntry | null uses secrets, files, shell {
-  const text = secureStorage.get(secretName("mcp-oauth", serverKey)) catch {
-    return null
-  }
-  if (text == null) {
-    return null
-  }
-  return json.parse<StoredOAuthEntry>(text) catch {
+function entryOf(text: string | null): StoredOAuthEntry | null {
+  return text == null ? null : json.parse<StoredOAuthEntry>(text) catch {
     return null
   }
 }
 
-door function writeEntry(serverKey: string, entry: StoredOAuthEntry | null): bool uses secrets, files, shell {
-  const name = secretName("mcp-oauth", serverKey)
-  let listed = indexed()
+door function readEntry(serverKey: string): StoredOAuthEntry | null uses secrets, files, shell {
+  const text = secureStorage.get(secretName("mcp-oauth", serverKey)) catch {
+    return null
+  }
+  return entryOf(text)
+}
+
+door function unread(serverKey: string): bool uses secrets, files, shell {
   try {
-    if (entry == null) {
-      if (!listed.includes(name)) {
-        return true
-      }
-      secureStorage.remove(name)
-      listed = listed.filter(n => n != name)
-    } else {
-      secureStorage.set(name, json.stringify(entry))
-      if (!listed.includes(name)) {
-        listed.push(name)
-      }
-    }
-    if (listed.length == 0) {
-      secureStorage.remove(INDEX)
-    } else {
-      secureStorage.set(INDEX, json.stringify(listed))
-    }
+    secureStorage.get(secretName("mcp-oauth", serverKey))
+    return false
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    return true
+  }
+}
+
+function indexWith(held: string | null, name: string, there: bool): string | null {
+  const listed = held == null ? [] : json.parse<string[]>(held) catch {
+    return there ? json.stringify([name]) : null
+  }
+  if (listed.includes(name) == there) {
+    return held
+  }
+  const next = there ? [...listed, name] : listed.filter(each => each != name)
+  return next.length == 0 ? null : json.stringify(next)
+}
+
+function changeEntry(serverKey: string, change: (held: StoredOAuthEntry | null) => StoredOAuthEntry | null): bool uses secrets, files, shell, clock {
+  const name = secretName("mcp-oauth", serverKey)
+  let there = false
+  try {
+    secureStorage.rewrite(name, held => {
+      const next = change(entryOf(held))
+      there = next != null
+      return next == null ? null : json.stringify(next)
+    })
+    secureStorage.rewrite(INDEX, held => indexWith(held, name, there))
     return true
   } catch (e: secrets.Exposed | secrets.Denied) {
     return false
   }
 }
 
-door function takenOver(store: Map<string, json.Value>) uses files, shell, secrets {
+door function takenOver(store: Map<string, json.Value>) uses files, shell, secrets, clock {
   const grants = store.get("mcpOAuth")
   if (grants != null && grants.kind == "map") {
     for (const [key, raw] of grants.map) {
@@ -156,7 +165,7 @@ door function takenOver(store: Map<string, json.Value>) uses files, shell, secre
       if (exists) {
         continue
       }
-      writeEntry(key, entry)
+      changeEntry(key, _held => entry)
     }
   }
   const clients = store.get("mcpOAuthClientConfig")
@@ -185,11 +194,11 @@ door function getMcpClientConfig(serverName: string, config: mcpServerRecords.Se
   return text == null ? null : { clientSecret: text }
 }
 
-door function saveMcpClientSecret(serverName: string, config: mcpServerRecords.ServerConfig, clientSecret: string): bool uses secrets, files, shell {
+door function saveMcpClientSecret(serverName: string, config: mcpServerRecords.ServerConfig, clientSecret: string): bool uses secrets, files, shell, clock {
   return keepMcpClientSecret(getServerKey(serverName, config), clientSecret)
 }
 
-door function keepMcpClientSecret(serverKey: string, clientSecret: string): bool uses secrets, files, shell {
+door function keepMcpClientSecret(serverKey: string, clientSecret: string): bool uses secrets, files, shell, clock {
   try {
     secureStorage.set(secretName("mcp-oauth-client", serverKey), clientSecret)
     return true
@@ -198,7 +207,7 @@ door function keepMcpClientSecret(serverKey: string, clientSecret: string): bool
   }
 }
 
-door function clearMcpClientConfig(serverName: string, config: mcpServerRecords.ServerConfig) uses secrets, files, shell fails mcpOAuthSdk.AuthFailed {
+door function clearMcpClientConfig(serverName: string, config: mcpServerRecords.ServerConfig) uses secrets, files, shell, clock fails mcpOAuthSdk.AuthFailed {
   const name = secretName("mcp-oauth-client", getServerKey(serverName, config))
   try {
     if (secureStorage.marked(name)) {
@@ -235,7 +244,7 @@ function scopeFromMetadata(metadata: json.Value): string | null {
   if (fallback != "") {
     return fallback
   }
-  const supported = mcpOAuthSdk.strings(metadata, "scopes_supported")
+  const supported = wirecore.texts(metadata, "scopes_supported")
   return wirecore.at(metadata, "scopes_supported") == null ? null : supported.join(" ")
 }
 
@@ -264,28 +273,36 @@ function clientInformation(p: Provider): mcpOAuthSdk.ClientInformation | null us
   return null
 }
 
-function saveClientInformation(p: Provider, info: mcpOAuthSdk.ClientInformation) uses secrets, files, shell {
-  let entry = readEntry(p.serverKey) ?? newEntry(p.serverName, p.config.url)
-  entry.clientId = info.client_id
-  const secret = info.client_secret
-  if (secret != null && secret != "") {
-    entry.clientSecret = secret
-  }
-  entry.clientIssuer = info.issuer
-  writeEntry(p.serverKey, entry)
+function saveClientInformation(p: Provider, info: mcpOAuthSdk.ClientInformation) uses secrets, files, shell, clock {
+  changeEntry(p.serverKey, held => {
+    let entry = held ?? newEntry(p.serverName, p.config.url)
+    entry.clientId = info.client_id
+    const secret = info.client_secret
+    if (secret != null && secret != "") {
+      entry.clientSecret = secret
+    }
+    entry.clientIssuer = info.issuer
+    return entry
+  })
 }
 
-function saveTokens(p: Provider, tokens: mcpOAuthSdk.Tokens, now: int): bool uses secrets, files, shell {
-  let entry = readEntry(p.serverKey) ?? newEntry(p.serverName, p.config.url)
-  entry.stepUpScope = null
-  entry.accessToken = tokens.access_token
-  entry.refreshToken = tokens.refresh_token
+function withTokens(held: StoredOAuthEntry, tokens: mcpOAuthSdk.Tokens, now: int): StoredOAuthEntry {
   const stated = tokens.expires_in
-  entry.expiresAt = stated == null ? 0 : now + stated * 1000
-  entry.lifetimeS = stated
-  entry.scope = tokens.scope
-  entry.tokenIssuer = tokens.issuer
-  return writeEntry(p.serverKey, entry)
+  return { ...held, stepUpScope: null, accessToken: tokens.access_token, refreshToken: tokens.refresh_token, expiresAt: stated == null ? 0 : now + stated * 1000, lifetimeS: stated, scope: tokens.scope, tokenIssuer: tokens.issuer }
+}
+
+function saveTokens(p: Provider, tokens: mcpOAuthSdk.Tokens, now: int): bool uses secrets, files, shell, clock {
+  return changeEntry(p.serverKey, held => withTokens(held ?? newEntry(p.serverName, p.config.url), tokens, now))
+}
+
+function landed(p: Provider, refreshToken: string, tokens: mcpOAuthSdk.Tokens, now: int): refreshTurn.Renewal uses secrets, files, shell, clock {
+  const name = secretName("mcp-oauth", p.serverKey)
+  const next = (held: string | null): secureStorage.Changes => {
+    let changes: secureStorage.Changes = new Map()
+    changes.set(name, json.stringify(withTokens(entryOf(held) ?? newEntry(p.serverName, p.config.url), tokens, now)))
+    return changes
+  }
+  return secureStorage.replace(name, held => entryOf(held)?.refreshToken == refreshToken, next) ? refreshTurn.RENEWED : refreshTurn.HELD
 }
 
 function stepUpPending(entry: StoredOAuthEntry): bool {
@@ -302,43 +319,27 @@ function stepUpPending(entry: StoredOAuthEntry): bool {
   return false
 }
 
-function invalidateCredentials(p: Provider, scope: "all" | "client" | "tokens" | "discovery") uses secrets, files, shell {
-  if (scope == "all") {
-    writeEntry(p.serverKey, null)
-    return
-  }
-  let entry = readEntry(p.serverKey)
-  if (entry == null) {
-    return
-  }
-  if (scope == "client") {
-    entry.clientId = null
-    entry.clientSecret = null
-    entry.clientIssuer = null
-  } else if (scope == "tokens") {
-    entry.accessToken = ""
-    entry.refreshToken = null
-    entry.tokenIssuer = null
-    entry.expiresAt = 0
-    entry.lifetimeS = null
-  } else {
-    entry.discoveryState = null
-    entry.stepUpScope = null
-  }
-  writeEntry(p.serverKey, entry)
+function invalidateCredentials(p: Provider, scope: "all" | "client" | "tokens" | "discovery") uses secrets, files, shell, clock {
+  changeEntry(p.serverKey, held => {
+    if (held == null || scope == "all") {
+      return null
+    }
+    if (scope == "client") {
+      return { ...held, clientId: null, clientSecret: null, clientIssuer: null }
+    }
+    return scope == "tokens" ? { ...held, accessToken: "", refreshToken: null, tokenIssuer: null, expiresAt: 0, lifetimeS: null } : { ...held, discoveryState: null, stepUpScope: null }
+  })
 }
 
-function saveDiscoveryState(p: Provider, authorizationServerUrl: string, resourceMetadataUrl: string | null) uses secrets, files, shell {
-  let entry = readEntry(p.serverKey) ?? newEntry(p.serverName, p.config.url)
+function saveDiscoveryState(p: Provider, authorizationServerUrl: string, resourceMetadataUrl: string | null) uses secrets, files, shell, clock {
   let state: StoredDiscoveryState = { authorizationServerUrl }
   if (resourceMetadataUrl != null) {
     state.resourceMetadataUrl = resourceMetadataUrl
   }
-  entry.discoveryState = state
-  writeEntry(p.serverKey, entry)
+  changeEntry(p.serverKey, held => ({ ...held ?? newEntry(p.serverName, p.config.url), discoveryState: state }))
 }
 
-door function markStepUpPending(serverName: string, config: mcpServerRecords.ServerConfig, wwwAuthenticate: string) uses secrets, files, shell {
+door function markStepUpPending(serverName: string, config: mcpServerRecords.ServerConfig, wwwAuthenticate: string) uses secrets, files, shell, clock {
   if (!wwwAuthenticate.includes("insufficient_scope")) {
     return
   }
@@ -350,10 +351,7 @@ door function markStepUpPending(serverName: string, config: mcpServerRecords.Ser
   if (scope == null || scope == "") {
     return
   }
-  const key = getServerKey(serverName, config)
-  let entry = readEntry(key) ?? newEntry(serverName, config.url)
-  entry.stepUpScope = scope
-  writeEntry(key, entry)
+  changeEntry(getServerKey(serverName, config), held => ({ ...held ?? newEntry(serverName, config.url), stepUpScope: scope }))
 }
 
 function fetchConfiguredMetadata(metadataUrl: string, fetcher: mcpOAuthSdk.Fetcher): json.Value uses network fails mcpOAuthSdk.AuthFailed {
@@ -393,136 +391,115 @@ function discoverMetadata(serverUrl: string, config: mcpServerRecords.ServerConf
   return null
 }
 
-function due(entry: StoredOAuthEntry, now: int): bool {
-  const life = entry.lifetimeS
-  const lead = life == null ? REFRESH_LEAD_S : min(REFRESH_LEAD_S, life / 4)
-  return entry.expiresAt != 0 && entry.expiresAt - now < lead * 1000
+function lead(entry: StoredOAuthEntry | null): int {
+  const life = entry?.lifetimeS
+  return (life == null ? REFRESH_LEAD_S : min(REFRESH_LEAD_S, life / 4)) * 1000
 }
 
-function freshStoredToken(p: Provider, now: int, refused: string): string | null uses secrets, files, shell {
-  const entry = readEntry(p.serverKey)
-  if (entry != null && entry.accessToken != "" && entry.accessToken != refused && !due(entry, now)) {
-    return entry.accessToken
-  }
-  return null
+function roadOf(p: Provider): refreshTurn.Road {
+  const key = p.serverKey
+  return { name: p.serverName, door: "/mcp", lock: `mcp-refresh-${regex.replace(NOT_ALNUM, key, "_")}.lock`, held: () => readEntry(key)?.accessToken ?? "", expires: () => endsAt(key), margin: () => lead(readEntry(key)), exchange: _now => renewal(p) }
 }
 
-function refreshUnderLock(p: Provider, refreshToken: string, refused: string): string | null uses files, shell, network, clock, random, secrets {
-  const fresh = freshStoredToken(p, clock.now(), refused)
-  if (fresh != null) {
-    return fresh
-  }
-  const stored = readEntry(p.serverKey)
-  const tokenToUse = stored?.refreshToken ?? refreshToken
-  let metadata: json.Value = null
-  try {
-    const authServerUrl = stored?.discoveryState?.authorizationServerUrl
-    if (authServerUrl != null && authServerUrl != "") {
-      try {
-        metadata = mcpOAuthSdk.discoverAuthorizationServerMetadata(p.fetcher, authServerUrl)
-      } catch (e: mcpOAuthSdk.AuthFailed) {
+function endsAt(serverKey: string): int | null uses secrets, files, shell {
+  const at = readEntry(serverKey)?.expiresAt ?? 0
+  return at == 0 ? null : at
+}
+
+function stillHolds(p: Provider, refreshToken: string): bool uses secrets, files, shell {
+  macOsKeychainStorage.lookAgain()
+  return readEntry(p.serverKey)?.refreshToken == refreshToken
+}
+
+function serverMetadata(p: Provider, stored: StoredOAuthEntry): json.Value uses network {
+  const authServerUrl = stored.discoveryState?.authorizationServerUrl
+  if (authServerUrl != null && authServerUrl != "") {
+    try {
+      const metadata = mcpOAuthSdk.discoverAuthorizationServerMetadata(p.fetcher, authServerUrl)
+      if (metadata != null) {
+        return metadata
       }
+    } catch (e: mcpOAuthSdk.AuthFailed) {
     }
-    if (metadata == null) {
-      metadata = discoverMetadata(p.config.url, p.config, p.fetcher)
-    }
-  } catch (e: mcpOAuthSdk.AuthFailed) {
   }
-  const client = clientInformation(p)
-  if (metadata == null || client == null) {
+  try {
+    return discoverMetadata(p.config.url, p.config, p.fetcher)
+  } catch (e: mcpOAuthSdk.AuthFailed) {
     return null
   }
-  for (let attempt = 1; attempt <= REFRESH_ATTEMPTS; attempt += 1) {
-    let retryable = false
-    try {
-      const tokens = mcpOAuthSdk.refreshAuthorization(p.fetcher, p.config.url, metadata, client, tokenToUse, p.config.url)
-      saveTokens(p, { ...tokens, issuer: stored?.tokenIssuer ?? null }, clock.now())
-      return tokens.access_token
-    } catch (e: mcpOAuthSdk.OAuthError) {
-      if (e.code == "invalid_grant") {
-        const winner = freshStoredToken(p, clock.now(), refused)
-        if (winner == null) {
-          invalidateCredentials(p, "tokens")
-        }
-        return winner
-      }
-      retryable = regex.test(RETRYABLE, e.message) || e.code == "server_error" || e.code == "temporarily_unavailable" || e.code == "too_many_requests"
-    } catch (e: mcpOAuthSdk.AuthFailed) {
-      retryable = regex.test(RETRYABLE, e.message)
-    }
-    if (!retryable || attempt == REFRESH_ATTEMPTS) {
-      return null
-    }
-    clock.sleep(1000 * 2 ** (attempt - 1))
-  }
-  return null
 }
 
-function refreshAuthorization(p: Provider, refreshToken: string, refused: string): string | null uses files, shell, network, clock, random, secrets {
-  const home = envUtils.getMercuryHome()
-  if (home == null) {
-    return refreshUnderLock(p, refreshToken, refused)
+function renewal(p: Provider): refreshTurn.Renewal uses files, shell, network, clock, secrets {
+  if (unread(p.serverKey)) {
+    return refreshTurn.later(prompts.STORE_UNREADABLE)
   }
-  const lockPath = paths.join(filesPath.style(), home, `mcp-refresh-${regex.replace(NOT_ALNUM, p.serverKey, "_")}.lock`)
-  let held = false
-  for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt += 1) {
-    try {
-      const lock = files.lock(lockPath)
-      const refreshed = refreshUnderLock(p, refreshToken, refused)
-      files.unlock(lock)
-      return refreshed
-    } catch (e: files.Locked) {
-      held = true
-      clock.sleep(1000 + (random.bytes(2)[0] * 256 + random.bytes(2)[1]) % 1000)
-    } catch (e: NotFound | Denied) {
-      return refreshUnderLock(p, refreshToken, refused)
+  const stored = readEntry(p.serverKey)
+  const refreshToken = stored?.refreshToken ?? ""
+  const client = clientInformation(p)
+  if (stored == null || refreshToken == "" || client == null) {
+    return refreshTurn.ended("no refresh token is saved")
+  }
+  const metadata = serverMetadata(p, stored)
+  if (metadata == null) {
+    return refreshTurn.later("its authorization server did not answer")
+  }
+  try {
+    const tokens = mcpOAuthSdk.refreshAuthorization(p.fetcher, p.config.url, metadata, client, refreshToken, p.config.url)
+    return landed(p, refreshToken, { ...tokens, issuer: stored.tokenIssuer ?? null }, clock.now())
+  } catch (e: mcpOAuthSdk.OAuthError) {
+    if (e.code == "invalid_grant") {
+      if (!stillHolds(p, refreshToken)) {
+        return refreshTurn.HELD
+      }
+      invalidateCredentials(p, "tokens")
     }
+    return RETRYABLE_CODES.includes(e.code) || regex.test(RETRYABLE, e.message) ? refreshTurn.later(e.message) : refreshTurn.ended(e.message)
+  } catch (e: mcpOAuthSdk.AuthFailed) {
+    return regex.test(RETRYABLE, e.message) ? refreshTurn.later(e.message) : refreshTurn.ended(e.message)
   }
-  return held ? freshStoredToken(p, clock.now(), refused) : null
 }
 
 door function stored(serverName: string, config: mcpServerRecords.ServerConfig): bool uses secrets, files, shell {
-  const entry = readEntry(getServerKey(serverName, config))
-  return entry != null && (entry.accessToken != "" || (entry.refreshToken ?? "") != "")
-}
-
-door function authorization(serverName: string, config: mcpServerRecords.ServerConfig): string uses files, shell, network, clock, random, secrets {
   const key = getServerKey(serverName, config)
   const entry = readEntry(key)
-  if (entry == null) {
-    return ""
-  }
-  const refreshToken = entry.refreshToken
-  if (due(entry, clock.now()) && refreshToken != null && refreshToken != "" && !stepUpPending(entry)) {
-    const refreshed = refreshAuthorization({ serverName, config, serverKey: key, redirectUri: "", state: "", fetcher: fetcherFor(serverName, config) }, refreshToken, "")
-    if (refreshed != null) {
-      return `Bearer ${refreshed}`
-    }
-  }
-  return entry.accessToken == "" ? "" : `Bearer ${entry.accessToken}`
+  return entry == null ? unread(key) : entry.accessToken != "" || (entry.refreshToken ?? "") != ""
 }
 
-door function renewed(serverName: string, config: mcpServerRecords.ServerConfig, sent: string): string uses files, shell, network, clock, random, secrets {
+function renewing(serverName: string, config: mcpServerRecords.ServerConfig): refreshTurn.Road | null uses files, shell, secrets {
   const key = getServerKey(serverName, config)
   const entry = readEntry(key)
-  if (entry == null) {
-    return ""
+  if (entry == null || (entry.refreshToken ?? "") == "" || stepUpPending(entry)) {
+    return null
   }
-  const refused = sent.startsWith("Bearer ") ? sent.slice(7) : sent
-  const p: Provider = { serverName, config, serverKey: key, redirectUri: "", state: "", fetcher: fetcherFor(serverName, config) }
-  const other = freshStoredToken(p, clock.now(), refused)
-  if (other != null) {
-    return `Bearer ${other}`
-  }
-  const refreshToken = entry.refreshToken
-  if (refreshToken == null || refreshToken == "" || stepUpPending(entry)) {
-    return ""
-  }
-  const refreshed = refreshAuthorization(p, refreshToken, refused)
-  return refreshed == null ? "" : `Bearer ${refreshed}`
+  return roadOf({ serverName, config, serverKey: key, redirectUri: "", state: "", fetcher: fetcherFor(serverName, config) })
 }
 
-function prepared(p: Provider, stepUpScope: string | null, resourceMetadataUrl: string | null): Pending uses network, random, secrets, shell, files fails mcpOAuthSdk.AuthFailed | mcpOAuthSdk.OAuthError {
+function bearerOf(serverName: string, config: mcpServerRecords.ServerConfig): string uses files, shell, secrets {
+  const token = readEntry(getServerKey(serverName, config))?.accessToken ?? ""
+  return token == "" ? "" : `Bearer ${token}`
+}
+
+function authorization(serverName: string, config: mcpServerRecords.ServerConfig): string uses files, shell, network, clock, random, screen, secrets {
+  const road = renewing(serverName, config)
+  if (road != null && refreshTurn.fresh(road).state == "ended") {
+    return ""
+  }
+  return bearerOf(serverName, config)
+}
+
+type Renewed = { bearer: string, trouble: string }
+
+function renewed(serverName: string, config: mcpServerRecords.ServerConfig, sent: string): Renewed uses files, shell, network, clock, random, screen, secrets {
+  const road = renewing(serverName, config)
+  if (road == null) {
+    const other = bearerOf(serverName, config)
+    return { bearer: other == sent ? "" : other, trouble: unread(getServerKey(serverName, config)) ? `${serverName}: ${prompts.STORE_UNREADABLE}` : "" }
+  }
+  const outcome = refreshTurn.taken(road, sent.startsWith("Bearer ") ? sent.slice(7) : sent)
+  return { bearer: refreshTurn.good(outcome) ? bearerOf(serverName, config) : "", trouble: outcome.state == "later" ? refreshTurn.notRenewed(road, outcome) : "" }
+}
+
+function prepared(p: Provider, stepUpScope: string | null, resourceMetadataUrl: string | null): Pending uses network, random, secrets, shell, files, clock fails mcpOAuthSdk.AuthFailed | mcpOAuthSdk.OAuthError {
   let hinted: json.Value = null
   try {
     hinted = discoverMetadata(p.config.url, p.config, p.fetcher)
@@ -569,7 +546,7 @@ function prepared(p: Provider, stepUpScope: string | null, resourceMetadataUrl: 
     if (!mcpOAuthSdk.isHttpsUrl(clientMetadataUrl)) {
       fail mcpOAuthSdk.OAuthError { code: "invalid_client_metadata", message: `clientMetadataUrl must be a valid HTTPS URL with a non-root pathname, got: ${clientMetadataUrl}` }
     }
-    if (mcpOAuthSdk.flag(metadata, "client_id_metadata_document_supported")) {
+    if (wirecore.isTrue(metadata, "client_id_metadata_document_supported")) {
       client = { client_id: clientMetadataUrl, client_secret: null, issuer, token_endpoint_auth_method: null }
     } else {
       client = { ...mcpOAuthSdk.registerClient(p.fetcher, authorizationServerUrl, metadata, clientMetadata(p, hinted), scope), issuer }
@@ -646,9 +623,8 @@ function awaited(pending: Pending, listener: authCodeListener.Listener): int use
       log(p.serverName, e.message)
       return 1
     }
-    mcpClient.clearServerCache(p.serverName)
-    mcpClient.connectToServer(p.serverName, p.config)
-    mcpClient.discover(p.serverName)
+    mcpClient.bringUp(p.serverName, null, "disconnected")
+    mcpClient.awaitStart(p.serverName, null)
     log(p.serverName, "re-authenticated and reconnected")
     return 0
   }
@@ -659,7 +635,7 @@ door function performMCPOAuthFlow(serverName: string, config: mcpServerRecords.S
   if (signingIn(serverName)) return { url: "", error: "sign-in is already in progress" }
   const serverKey = getServerKey(serverName, config)
   const previous = readEntry(serverKey)
-  if (!writeEntry(serverKey, null)) {
+  if (!changeEntry(serverKey, _held => null)) {
     return { url: "", error: "The credential store could not be written" }
   }
   try {
@@ -696,9 +672,9 @@ door function performMCPOAuthFlow(serverName: string, config: mcpServerRecords.S
   }
 }
 
-door function clearServerTokensFromLocalStorage(serverName: string, config: mcpServerRecords.ServerConfig) uses secrets, files, shell fails mcpOAuthSdk.AuthFailed {
+door function clearServerTokensFromLocalStorage(serverName: string, config: mcpServerRecords.ServerConfig) uses secrets, files, shell, clock fails mcpOAuthSdk.AuthFailed {
   const serverKey = getServerKey(serverName, config)
-  if (readEntry(serverKey) == null || writeEntry(serverKey, null)) {
+  if (changeEntry(serverKey, _held => null)) {
     return
   }
   fail mcpOAuthSdk.AuthFailed { message: `The credential store could not be written; the tokens of ${serverName} are still stored here. Close what holds the file, then run the command again.` }
@@ -725,7 +701,7 @@ function revokeOne(fetcher: mcpOAuthSdk.Fetcher, endpoint: string, token: string
   }
 }
 
-door function revokeServerTokens(serverName: string, config: mcpServerRecords.ServerConfig) uses files, shell, network, secrets {
+door function revokeServerTokens(serverName: string, config: mcpServerRecords.ServerConfig) uses files, shell, network, secrets, clock {
   const serverKey = getServerKey(serverName, config)
   const entry = readEntry(serverKey)
   const refreshToken = entry?.refreshToken
@@ -735,7 +711,7 @@ door function revokeServerTokens(serverName: string, config: mcpServerRecords.Se
       const metadata = mcpOAuthSdk.discoverAuthorizationServerMetadata(fetcher, entry.discoveryState?.authorizationServerUrl ?? config.url)
       const endpoint = wirecore.text(metadata, "revocation_endpoint")
       if (endpoint != "") {
-        const supported = wirecore.at(metadata, "revocation_endpoint_auth_methods_supported") != null ? mcpOAuthSdk.strings(metadata, "revocation_endpoint_auth_methods_supported") : mcpOAuthSdk.strings(metadata, "token_endpoint_auth_methods_supported")
+        const supported = wirecore.at(metadata, "revocation_endpoint_auth_methods_supported") != null ? wirecore.texts(metadata, "revocation_endpoint_auth_methods_supported") : wirecore.texts(metadata, "token_endpoint_auth_methods_supported")
         const method = !supported.includes("client_secret_basic") && supported.includes("client_secret_post") ? "client_secret_post" : "client_secret_basic"
         if (refreshToken != null && refreshToken != "") {
           try {
@@ -750,7 +726,7 @@ door function revokeServerTokens(serverName: string, config: mcpServerRecords.Se
     } catch (e: mcpOAuthSdk.AuthFailed) {
     }
   }
-  writeEntry(serverKey, null)
+  changeEntry(serverKey, _held => null)
 }
 
 door function summarizeMcpAuthCurrency(): Currency | null uses clock, secrets, files, shell {

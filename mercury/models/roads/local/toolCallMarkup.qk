@@ -15,7 +15,7 @@ const BACKTICKS = regex.compile("`+", "")
 
 type MarkupToolCall = { name: string, argumentsRaw: string }
 
-type Extraction = { shape: string, calls: MarkupToolCall[], text: string }
+type Extraction = { calls: MarkupToolCall[], text: string }
 
 type MarkupToolFacts = { name: string, inputSchema: json.Value }
 
@@ -61,10 +61,6 @@ function stripOneNewline(text: string): string {
   return out
 }
 
-function isSpace(c: string): bool {
-  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\v"
-}
-
 function balancedJsonEnd(text: string, start: int): int {
   const open = text[start] ?? ""
   if (open != "{" && open != "[") {
@@ -100,16 +96,12 @@ function argumentsRawOf(args: json.Value): string {
   return json.stringify(args)
 }
 
-function recordOf(value: json.Value): json.Value {
-  return value != null && value.kind == "map" ? value : null
-}
-
 function argsOf(raw: json.Value): json.Value {
-  const own = recordOf(raw)
+  const own = jsonvalue.recordOf(raw)
   if (own != null) {
     return own
   }
-  return raw != null && raw.kind == "string" ? recordOf(schemaTyping.parseJson(raw.string)) : null
+  return raw != null && raw.kind == "string" ? jsonvalue.recordOf(wirecore.parse(raw.string)) : null
 }
 
 function removedFirst(text: string, piece: string): string {
@@ -119,7 +111,7 @@ function removedFirst(text: string, piece: string): string {
 
 function readQwenXml(body: string, tools: Tools): OneCall | null {
   let at = 0
-  while (at < body.length && isSpace(body[at])) {
+  while (at < body.length && strings.space(body[at])) {
     at += 1
   }
   if (!body.startsWith("<function=", at)) {
@@ -127,7 +119,7 @@ function readQwenXml(body: string, tools: Tools): OneCall | null {
   }
   const nameStart = at + 10
   let nameEnd = nameStart
-  while (nameEnd < body.length && body[nameEnd] != ">" && !isSpace(body[nameEnd])) {
+  while (nameEnd < body.length && body[nameEnd] != ">" && !strings.space(body[nameEnd])) {
     nameEnd += 1
   }
   if (nameEnd == nameStart || body[nameEnd] != ">") {
@@ -161,7 +153,7 @@ function readJsonInXml(body: string, tools: Tools): OneCall | null {
   if (!trimmed.startsWith("{")) {
     return null
   }
-  const parsed = recordOf(schemaTyping.parseJson(trimmed))
+  const parsed = jsonvalue.recordOf(wirecore.parse(trimmed))
   const named = wirecore.at(parsed, "name")
   if (parsed == null || named == null || named.kind != "string" || toolOf(tools, named.string) == null) {
     return null
@@ -177,11 +169,11 @@ function readJsonInXml(body: string, tools: Tools): OneCall | null {
 
 function readGlmXml(body: string, tools: Tools): OneCall | null {
   let at = 0
-  while (at < body.length && isSpace(body[at])) {
+  while (at < body.length && strings.space(body[at])) {
     at += 1
   }
   let end = at
-  while (end < body.length && body[end] != "<" && !isSpace(body[end])) {
+  while (end < body.length && body[end] != "<" && !strings.space(body[end])) {
     end += 1
   }
   if (end == at) {
@@ -246,7 +238,7 @@ function readToolCallEnvelope(text: string, tools: Tools): Read | null {
 }
 
 function gemmaSkipSpace(mut g: Gemma) {
-  while (g.at < g.text.length && isSpace(g.text[g.at])) {
+  while (g.at < g.text.length && strings.space(g.text[g.at])) {
     g.at += 1
   }
 }
@@ -367,7 +359,7 @@ function gemmaValue(mut g: Gemma): GemmaValue | null {
   if (word == "null") {
     return { value: null }
   }
-  return { value: schemaTyping.parseJson(word) }
+  return { value: wirecore.parse(word) }
 }
 
 function readGemma(text: string, tools: Tools): Span[] | null {
@@ -434,7 +426,7 @@ function readMistral(text: string, tools: Tools): Span[] | null {
     if (end < 0) {
       return null
     }
-    const args = recordOf(schemaTyping.parseJson(text.slice(m.end, end + 1)))
+    const args = jsonvalue.recordOf(wirecore.parse(text.slice(m.end, end + 1)))
     if (args == null) {
       return null
     }
@@ -458,11 +450,11 @@ function firstString(values: json.Value[]): string | null {
 }
 
 function jsonCallOf(value: json.Value, tools: Tools, mut undeclared: bool[]): MarkupToolCall | null {
-  const object = recordOf(value)
+  const object = jsonvalue.recordOf(value)
   if (object == null) {
     return null
   }
-  const inner = recordOf(wirecore.at(object, "function"))
+  const inner = jsonvalue.recordOf(wirecore.at(object, "function"))
   const callNamed = firstString([wirecore.at(object, "tool_name"), wirecore.at(object, "tool"), wirecore.at(object, "function"), wirecore.at(inner, "name")])
   const name = callNamed ?? firstString([wirecore.at(object, "name")])
   if (name == null || !regex.test(NAME, name)) {
@@ -525,7 +517,7 @@ function readJson(text: string, regions: Region[], tools: Tools): Span[] | null 
       continue
     }
     let undeclared: bool[] = []
-    const read = jsonCallsOf(schemaTyping.parseJson(text.slice(at, close + 1)), tools, undeclared)
+    const read = jsonCallsOf(wirecore.parse(text.slice(at, close + 1)), tools, undeclared)
     if (undeclared.length > 0) {
       return null
     }
@@ -685,7 +677,7 @@ function extract(text: string, tools: Tools): Extraction | null {
     if (spans == null || text.slice(spans[spans.length - 1].end).trim() != "") {
       return null
     }
-    return { shape: "json", calls: spans.map(span => span.call), text: withoutSpans(text, spans) }
+    return { calls: spans.map(span => span.call), text: withoutSpans(text, spans) }
   }
   if (read.spans.length == 0) {
     return null
@@ -707,7 +699,7 @@ function extract(text: string, tools: Tools): Extraction | null {
     }
     calls.push(again.spans[0].call)
   }
-  return { shape: read.shape, calls, text: withoutSpans(text, spans) }
+  return { calls, text: withoutSpans(text, spans) }
 }
 
 function extractToolCallMarkup(text: string, tools: MarkupToolFacts[]): Extraction | null {
@@ -719,21 +711,4 @@ function extractToolCallMarkup(text: string, tools: MarkupToolFacts[]): Extracti
     byName.set(tool.name, tool)
   }
   return extract(text, { byName, anyName: false })
-}
-
-function toolCallShapedAnswer(text: string): Read | null {
-  if (text.trim() == "") {
-    return null
-  }
-  const read = extract(text, { byName: new Map(), anyName: true })
-  if (read == null) {
-    return null
-  }
-  let names: string[] = []
-  for (const call of read.calls) {
-    if (!names.includes(call.name)) {
-      names.push(call.name)
-    }
-  }
-  return { shape: read.shape, spans: names.map(name => ({ start: 0, end: 0, call: { name, argumentsRaw: "" } })) }
 }

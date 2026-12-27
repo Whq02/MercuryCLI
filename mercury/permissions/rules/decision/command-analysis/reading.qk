@@ -1,14 +1,20 @@
 const UNREAD_PART = "\u{fffc}"
 
+const VALUES_READ = 1024
+
+function bounded(values: string[]): string[] {
+  return values.length <= VALUES_READ ? values : [...values.slice(0, VALUES_READ), UNREAD_PART]
+}
+
 type ShellDialect = "posix" | "powershell"
 
 type EnvVar = { name: string, value: string }
 
-type Redirect = { op: string, target: string, fd?: int }
+type Redirect = { op: string, target: string }
 
 type SimpleCommand = { argv: string[], envVars: EnvVar[], redirects: Redirect[], text: string, globOperand?: bool }
 
-type ParseForSecurityResult = { kind: "simple", commands: SimpleCommand[] } | { kind: "too-complex", reason: string, nodeType: string } | { kind: "parse-unavailable" }
+type ParseForSecurityResult = { kind: "simple", commands: SimpleCommand[] } | { kind: "too-complex", reason: string } | { kind: "parse-unavailable" }
 
 type Stage = { pipeline: int, stage: int }
 
@@ -41,7 +47,9 @@ type Layer = { argv: string[], program: string, wrappers: string[], env: EnvVar[
 
 type Unread = { why: string, text: string }
 
-type ShellRead = { commands: ReadCommand[], pipelineSizes: int[], exported: Map<string, string[]>, homes: string[], unread: Unread | null }
+type LooseWord = { word: string, cwd: string | null }
+
+type ShellRead = { commands: ReadCommand[], layered: Layer[][], moves: (layers.Move | null)[], pipelineSizes: int[], exported: Map<string, string[]>, homes: string[], unread: Unread | null, loose: LooseWord[] }
 
 type ReadWorld = {
   cwd: string | null,

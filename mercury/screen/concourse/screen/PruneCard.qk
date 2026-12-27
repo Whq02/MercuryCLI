@@ -6,6 +6,8 @@ type Stage =
 type Pressed = { stage: Stage | null, commit: bool }
 
 const WIDTH = 92
+const PAD = 2
+const COPIES_NAMED = 4
 
 function pressed(stage: Stage, key: keys.Key): Pressed {
   if (stage.stage == "deleting") return { stage, commit: false }
@@ -25,12 +27,17 @@ function pressed(stage: Stage, key: keys.Key): Pressed {
   return { stage, commit: false }
 }
 
-function body(prune: Stage, now: int, reducedMotion: bool): string[] {
+function body(prune: Stage, width: int, now: int, reducedMotion: bool): string[] {
   if (prune.stage == "deleting") return ["", Spinner.Spinner(now, reducedMotion) + color.paint(" Deleting the named set\u{2026}", mercuryPalette.SECOND)]
   if (prune.stage == "receipt") {
     const r = prune.receipt
     let result = ["", color.bold("pruned", mercuryPalette.IVORY) + color.paint(`${itemGap.GAP}the operator's own act`, mercuryPalette.FAINT), "", color.paint(`deleted ${r.deleted} transcript${r.deleted == 1 ? "" : "s"}${itemGap.GAP}freed ${textFormat.formatFileSize(r.bytesFreed)}${itemGap.GAP}${textFormat.formatRelativeTimeAgo(r.at, now, "short")}${itemGap.GAP}by the operator`, mercuryPalette.SECOND)]
     if (r.failed > 0) result.push(color.paint(`${r.failed} could not be deleted \u{2014} still listed`, mercuryPalette.AMBER))
+    const told = transcriptPruneDoor.copiesTold(r, true)
+    for (const words of told.slice(0, COPIES_NAMED)) {
+      result.push("", ...wrap.lines(words, width).map(row => color.paint(row, mercuryPalette.IVORY)))
+    }
+    if (told.length > COPIES_NAMED) result.push("", color.paint(`and ${told.length - COPIES_NAMED} more: look at git worktree list, git branch and .mercury/worktrees in the project`, mercuryPalette.SECOND))
     return result
   }
   const offer = prune.offer
@@ -61,8 +68,9 @@ function footer(prune: Stage): string {
 }
 
 function PruneCard(prune: Stage, cols: int, now: int, reducedMotion: bool, t: mercuryTokens.Tokens): string[] {
-  let rows = body(prune, now, reducedMotion)
+  const width = PopupGutter.popupWidth(WIDTH, cols)
+  let rows = body(prune, max(1, width - 2 - 2 * PAD), now, reducedMotion)
   rows.push("")
   rows.push(color.paint(footer(prune), t.textInstruction))
-  return GroundPicker.roundBox(rows, PopupGutter.popupWidth(WIDTH, cols), 2, t.warning)
+  return GroundPicker.roundBox(rows, width, PAD, t.warning)
 }

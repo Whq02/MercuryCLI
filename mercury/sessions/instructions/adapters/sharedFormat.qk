@@ -61,16 +61,6 @@ function describedBy(frontmatter: Map<string, json.Value>): string {
   return description != null && description.kind == "string" ? description.string.trim() : ""
 }
 
-function spelledOf(value: json.Value): string {
-  if (value == null) {
-    return "null"
-  }
-  if (value.kind == "string") {
-    return value.string
-  }
-  return json.stringify(value)
-}
-
 function threeFields(frontmatter: Map<string, json.Value>): instructionContracts.InstructionRuleReading | null {
   const always = frontmatter.get("alwaysApply")
   if (always != null && always.kind == "bool" && always.bool) {
@@ -92,7 +82,7 @@ function triggered(frontmatter: Map<string, json.Value>): instructionContracts.I
   if (trigger == null) {
     return null
   }
-  const word = spelledOf(trigger)
+  const word = wirecore.shown(trigger)
   if (trigger.kind == "string" && word == "always_on") {
     return { kind: "always" }
   }
@@ -104,16 +94,16 @@ function triggered(frontmatter: Map<string, json.Value>): instructionContracts.I
     if (patterns.length > 0) {
       return scopeOf(patterns)
     }
-    return { kind: "unsupported", detail: "trigger: glob with no globs: the rule is not loaded" }
+    return { kind: "unsupported" }
   }
   if (trigger.kind == "string" && (word == "model_decision" || word == "agent")) {
     const description = describedBy(frontmatter)
     if (description == "") {
-      return { kind: "unsupported", detail: `trigger: ${word} with no description: the rule is not loaded` }
+      return { kind: "unsupported" }
     }
     return { kind: "offered", description }
   }
-  return { kind: "unsupported", detail: `trigger: ${word} is not a word Mercury reads: the rule is not loaded`, row: `its trigger "${word}" is not one Mercury reads` }
+  return { kind: "unsupported", row: `its trigger "${word}" is not one Mercury reads` }
 }
 
 function acceptsMd(name: string): bool {
@@ -152,7 +142,7 @@ function pathsRead(frontmatter: Map<string, json.Value>, emptyIsOff: bool): inst
   if (patterns.length > 0) {
     return scopeOf(patterns)
   }
-  return { kind: "unsupported", detail: "paths holds no pattern: the rule is not loaded" }
+  return { kind: "unsupported" }
 }
 
 function claudeRead(frontmatter: Map<string, json.Value>, _alone: bool): instructionContracts.InstructionRuleReading | null {
@@ -170,7 +160,7 @@ function copilotRead(frontmatter: Map<string, json.Value>, _alone: bool): instru
     return scopeOf(patterns)
   }
   if (applyTo != null) {
-    return { kind: "unsupported", detail: "applyTo holds no pattern: the rule is not loaded" }
+    return { kind: "unsupported" }
   }
   const description = describedBy(frontmatter)
   if (description == "") {

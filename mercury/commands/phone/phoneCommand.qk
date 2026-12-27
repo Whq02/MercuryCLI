@@ -17,7 +17,6 @@ function beforeTheFamilyWords(): string { return `This profile\u{2019}s Mercury 
 const OFF_FIRST = "The phone\u{2019}s door is off: type /phone on first."
 const VIEW = "phone"
 const ORDER = "phone:"
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 type Said = { words: string, askFirst: bool }
 
@@ -47,10 +46,6 @@ function said(words: string): Said {
   return { words, askFirst: false }
 }
 
-function folder(): string uses files, shell {
-  return record.familyDoorFolder()
-}
-
 function asking(what: Map<string, json.Value>): protocol.DaemonReply uses files, shell, network, clock {
   return keeper.ask(what, ANSWER_WITHIN_MS)
 }
@@ -69,24 +64,6 @@ function doorOf(reply: protocol.DaemonReply): json.Value {
 
 function refusedSaying(reply: protocol.DaemonReply): string {
   return reply.code == "EUNKNOWN" ? olderDaemon() : reply.error
-}
-
-function flag(value: json.Value, key: string): bool {
-  const found = wirecore.at(value, key)
-  return found != null && found.kind == "bool" && found.bool
-}
-
-function texts(value: json.Value): string[] {
-  let out: string[] = []
-  if (value != null && value.kind == "list") {
-    for (const one of value.list) {
-      if (one == null || one.kind != "string") {
-        continue
-      }
-      out.push(one.string)
-    }
-  }
-  return out
 }
 
 function quoted(titles: string[]): string {
@@ -108,13 +85,13 @@ function keptWords(held: keeper.PortKeeper, port: int): string | null uses files
 }
 
 function unansweredWords(): string | null uses files, shell, network, clock fails record.Unreadable {
-  const port = doorPlace.doorPortOf(record.readDoorRecord(folder()))
+  const port = doorPlace.doorPortOf(record.readDoorRecord(record.familyDoorFolder()))
   const held = keeper.whoKeepsThePort(port)
   return held.by == "a daemon of the family" ? keptWords(held, port) : null
 }
 
 function keptElsewhereWords(): string | null uses files, shell, network, clock fails record.Unreadable {
-  const rec = record.readDoorRecord(folder())
+  const rec = record.readDoorRecord(record.familyDoorFolder())
   const host = rec?.host ?? null
   if (rec == null || !rec.on || rec.agreedAt == null || (host != null && shell.alive(host.pid))) {
     return null
@@ -124,8 +101,8 @@ function keptElsewhereWords(): string | null uses files, shell, network, clock f
 }
 
 function closedWords(door: json.Value): string {
-  const stopped = texts(wirecore.at(door, "stopped"))
-  const unanswered = texts(wirecore.at(door, "unanswered"))
+  const stopped = jsonvalue.strings(wirecore.at(door, "stopped"))
+  const unanswered = jsonvalue.strings(wirecore.at(door, "unanswered"))
   const named = quoted(stopped)
   const unknown = quoted(unanswered)
   let lines = [CLOSED]
@@ -138,7 +115,7 @@ function closedWords(door: json.Value): string {
     const n = elsewhere.int
     lines.push(`An earlier Mercury daemon of this home holds ${n == 1 ? "one more chat" : `${n} more chats`} for the phone and lets ${n == 1 ? "it" : "them"} go within moments: one with work running is stopped, unless a window is open on its project.`)
   }
-  return lines.concat(texts(wirecore.at(door, "leftBehind"))).join("\n")
+  return lines.concat(jsonvalue.strings(wirecore.at(door, "leftBehind"))).join("\n")
 }
 
 function lackWords(lack: json.Value, shown: bool): string {
@@ -149,6 +126,8 @@ function lackWords(lack: json.Value, shown: bool): string {
       return `Your phone reaches Mercury through Tailscale, a free app that links your phone and this computer privately, and it is not on this computer. Get it at ${GET_TAILSCALE} for this computer and for your phone, sign in on both, ${AGAIN}`
     case "running":
       return `${ABOUT_TAILSCALE} is not running on this computer. Open it and connect, ${AGAIN}`
+    case "answer":
+      return `${ABOUT_TAILSCALE} did not answer. Wait a moment, ${AGAIN}`
     case "sign-in":
       return `${ABOUT_TAILSCALE} is not signed in on this computer. Open it and sign in, ${AGAIN}`
     case "approval":
@@ -178,7 +157,7 @@ function fragmentOf(address: string): Map<string, string> {
 function codeWords(setUp: string, now: int): string {
   const opening = fragmentOf(setUp)
   const code = opening.get("pair") ?? ""
-  const expires = siblingPairing.instantMs(opening.get("expires") ?? "")
+  const expires = instants.read(opening.get("expires") ?? "")
   if (code == "" || expires == null) {
     return ""
   }
@@ -206,19 +185,19 @@ function britishTime(): bool uses shell {
 }
 
 function when(at: string): string uses files, shell {
-  const ms = siblingPairing.instantMs(at)
+  const ms = instants.read(at)
   const c = ms == null ? null : localtime.civil(localtime.load(), ms)
   if (c == null) {
     return "Invalid Date"
   }
   if (britishTime()) {
-    return `${c.day} ${MONTHS[c.month - 1]} ${c.year}, ${numerals.two(c.hour)}:${numerals.two(c.minute)}`
+    return `${c.day} ${textFormat.MONTHS[c.month - 1]} ${c.year}, ${numerals.two(c.hour)}:${numerals.two(c.minute)}`
   }
-  return `${MONTHS[c.month - 1]} ${c.day}, ${c.year}, ${c.hour % 12 == 0 ? 12 : c.hour % 12}:${numerals.two(c.minute)} ${c.hour < 12 ? "AM" : "PM"}`
+  return `${textFormat.MONTHS[c.month - 1]} ${c.day}, ${c.year}, ${c.hour % 12 == 0 ? 12 : c.hour % 12}:${numerals.two(c.minute)} ${c.hour < 12 ? "AM" : "PM"}`
 }
 
 function timeOfDay(at: string): string uses files, shell {
-  const ms = siblingPairing.instantMs(at)
+  const ms = instants.read(at)
   const c = ms == null ? null : localtime.civil(localtime.load(), ms)
   if (c == null) {
     return "Invalid Date"
@@ -246,7 +225,7 @@ function unremovedWords(at: string): string[] uses files {
 }
 
 function standing(): string uses files, shell, network, clock, random, secrets fails record.Unreadable {
-  const at = folder()
+  const at = record.familyDoorFolder()
   const on = record.agreedOn(at)
   const port = doorPlace.doorPortOf(record.readDoorRecord(at))
   const held = keeper.whoKeepsThePort(port)
@@ -262,8 +241,8 @@ function standing(): string uses files, shell, network, clock, random, secrets f
   ask.set("look", { kind: "bool", bool: true })
   const reply = asking(ask)
   const known = doorOf(reply)
-  const older = reply.ok ? !flag(known, "oneSwitch") : reply.code == "EUNKNOWN"
-  const beforeTheFamily = reply.ok && !older && !flag(known, "family")
+  const older = reply.ok ? !wirecore.isTrue(known, "oneSwitch") : reply.code == "EUNKNOWN"
+  const beforeTheFamily = reply.ok && !older && !wirecore.isTrue(known, "family")
   const door: json.Value = reply.ok && !older ? known : null
   const state = wirecore.text(door, "state")
   const reached = wirecore.at(door, "reach")
@@ -294,7 +273,7 @@ function standing(): string uses files, shell, network, clock, random, secrets f
 }
 
 function turnedOn(agreed: bool): Said uses files, shell, network, clock, random, secrets, screen fails record.Unreadable {
-  if (!agreed && record.readDoorRecord(folder())?.agreedAt == null) {
+  if (!agreed && record.readDoorRecord(record.familyDoorFolder())?.agreedAt == null) {
     return { words: "", askFirst: true }
   }
   const unanswered = unansweredWords()
@@ -304,10 +283,10 @@ function turnedOn(agreed: bool): Said uses files, shell, network, clock, random,
     return said(refusedSaying(known))
   }
   const stands = doorOf(known)
-  if (!flag(stands, "oneSwitch")) {
+  if (!wirecore.isTrue(stands, "oneSwitch")) {
     return said(olderDaemon())
   }
-  if (!flag(stands, "family")) {
+  if (!wirecore.isTrue(stands, "family")) {
     return said(wirecore.text(stands, "state") == "open" ? KEPT_BY_THE_VERSION_BEFORE : beforeTheFamilyWords())
   }
   const settings = doorPlace.phoneSettings()
@@ -326,7 +305,7 @@ function turnedOn(agreed: bool): Said uses files, shell, network, clock, random,
   const consent = lack != null && wirecore.text(lack, "lacks") == "consent"
   const lacking = lack == null ? "" : lackWords(lack, consent && hostBrowser.openBrowser(wirecore.text(lack, "link")))
   if (wirecore.text(door, "state") == "closed") {
-    return said(lack == null ? closedWords(door) : [lacking, NOTHING_TURNED_ON].concat(texts(wirecore.at(door, "leftBehind"))).join("\n"))
+    return said(lack == null ? closedWords(door) : [lacking, NOTHING_TURNED_ON].concat(jsonvalue.strings(wirecore.at(door, "leftBehind"))).join("\n"))
   }
   const taken = wirecore.at(door, "appTakenAt")
   let appTaken: string[] = []
@@ -377,7 +356,7 @@ function reachLeftFor(at: string): string uses files {
 }
 
 function offWithoutTheDaemon(why: string): string uses files, shell, network, clock, random, secrets, screen {
-  const at = folder()
+  const at = record.familyDoorFolder()
   let turned: TurnedOff | null = null
   try {
     turned = turnedOffInTheRecord(at)
@@ -416,7 +395,7 @@ function offBesideItsKeeper(at: string, held: keeper.PortKeeper, port: int): str
 }
 
 function turnedOff(): string uses files, shell, network, clock, random, secrets, screen fails record.Unreadable {
-  const at = folder()
+  const at = record.familyDoorFolder()
   const port = doorPlace.doorPortOf(record.readDoorRecord(at))
   const held = keeper.whoKeepsThePort(port)
   if (held.by == "a daemon of the family") return offBesideItsKeeper(at, held, port)
@@ -432,7 +411,7 @@ function turnedOff(): string uses files, shell, network, clock, random, secrets,
 }
 
 function paired(): string uses files, shell, network, clock, random, secrets, screen fails record.Unreadable {
-  if (!record.agreedOn(folder())) {
+  if (!record.agreedOn(record.familyDoorFolder())) {
     return OFF_FIRST
   }
   const unanswered = unansweredWords()
@@ -451,7 +430,7 @@ function paired(): string uses files, shell, network, clock, random, secrets, sc
 }
 
 function unpaired(device: string): string uses files, shell, network, clock, random, secrets, screen fails record.Unreadable {
-  const phones = pairing.pairedPhonesIn(folder())
+  const phones = pairing.pairedPhonesIn(record.familyDoorFolder())
   if (device == "") {
     return phones.length == 0 ? "No phone is paired." : `${phonesWords(phones)}\nType /phone unpair and a phone\u{2019}s name to remove it, as in /phone unpair ${phones[0].name}.`
   }
@@ -468,11 +447,11 @@ function unpaired(device: string): string uses files, shell, network, clock, ran
     return refusedSaying(reply)
   }
   const result = reply.fields.get("result") ?? null
-  if (!flag(result, "removed")) {
-    return `No phone named \u{201c}${device}\u{201d} is paired. ${phonesWords(pairing.pairedPhonesIn(folder()))}`
+  if (!wirecore.isTrue(result, "removed")) {
+    return `No phone named \u{201c}${device}\u{201d} is paired. ${phonesWords(pairing.pairedPhonesIn(record.familyDoorFolder()))}`
   }
-  const told = texts(wirecore.at(result, "told"))
-  const missed = texts(wirecore.at(result, "missed"))
+  const told = jsonvalue.strings(wirecore.at(result, "told"))
+  const missed = jsonvalue.strings(wirecore.at(result, "missed"))
   let lines = [wirecore.text(doorOf(reply), "state") == "open" ? `Unpaired ${device}: it can no longer reach Mercury, and a connection it had open is closed now.` : `Unpaired ${device}: it can no longer reach Mercury.`]
   if (told.length > 0) lines.push(`Also unpaired on ${told.join(", ")}.`)
   if (missed.length > 0) lines.push(`Not reached: ${missed.join(", ")}. A computer that was not reached drops the phone when the phone next connects to it while one that unpaired it is on. Type /phone unpair there to be sure.`)
@@ -509,7 +488,7 @@ function phoneAnswer(rawArg: string, agreed: bool): Said uses files, shell, netw
 function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const t = useMercuryTokens.tokens()
   let rows = [`${assets.SessionMark()} ${color.bold("Let your phone reach Mercury?", t.textPrimary)}`]
-  for (const line of wrap.lines("This turns on a private https address for this computer in your Tailscale network and points it at Mercury, so a phone you pair can reach your sessions from anywhere. Only devices signed in to your Tailscale can open it.", geometry.inner)) {
+  for (const line of wrap.lines("This turns on a private https address for this computer in your Tailscale network and points it at Mercury, so a phone you pair can reach your sessions and see this computer\u{2019}s screen from anywhere. Only devices signed in to your Tailscale can open it.", geometry.inner)) {
     rows.push(color.paint(line, t.textSecondary))
   }
   for (const line of wrap.lines("The address\u{2019}s name, this computer\u{2019}s name in Tailscale ending in .ts.net, will be listed in public certificate records, as the name of every https address is.", geometry.inner)) {

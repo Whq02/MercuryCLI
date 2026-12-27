@@ -38,7 +38,7 @@ function capsuleContinuationLine(ownerKey: string, maxRefs: int): string | null 
 const DIGEST_MARK = "\n\ncapsule-digest:"
 
 function sha12(textIn: string): string {
-  const digest = hash.sha256Digest(textIn)
+  const digest = shash256.digestText(textIn)
   const hex = "0123456789abcdef"
   let out = ""
   for (let i = 0; i < 6; i += 1) {
@@ -50,7 +50,7 @@ function sha12(textIn: string): string {
 
 function visibleCapsule(history: dialog.Turn[]): Prior | null {
   for (let at = history.length - 1; at >= 0; at -= 1) {
-    if (systemMessages.isFoldBoundaryMessage(history[at])) {
+    if (ladder.isFoldCapsule(history[at])) {
       return null
     }
     const parts = history[at].parts
@@ -62,7 +62,7 @@ function visibleCapsule(history: dialog.Turn[]): Prior | null {
         if (at2 < 0 && kept == "") {
           return null
         }
-        const rest = at2 < 0 ? kept : part.text.slice(at2 + DIGEST_MARK.length)
+        const rest = kept != "" ? kept : part.text.slice(at2 + DIGEST_MARK.length)
         const end = rest.indexOf("\n")
         const base = wirecore.at(part.fields, "baseDigest")
         const sem = wirecore.text(part.fields, "semDigest")
@@ -86,22 +86,18 @@ function capsuleBody(textIn: string): string {
   return textIn.startsWith(open) && textIn.endsWith(close) ? textIn.slice(open.length, textIn.length - close.length) : textIn
 }
 
-function quoted(value: string): string {
-  return json.stringify(value)
-}
-
 function sectionsJson(sections: attachmentText.Section[]): string {
   let out: string[] = []
   for (const section of sections) {
     let kinds: string[] = []
     for (const kind of section.kinds) {
-      kinds.push(quoted(kind))
+      kinds.push(json.stringify(kind))
     }
     let content: string[] = []
     for (const body of section.content) {
-      content.push(body.kind == "text" ? `{"type":"text","text":${quoted(body.text)}}` : `{"type":"image","source":{"type":"base64","media_type":${quoted(body.media)},"data":${quoted(body.data)}}}`)
+      content.push(body.kind == "text" ? `{"type":"text","text":${json.stringify(body.text)}}` : `{"type":"image","source":{"type":"base64","media_type":${json.stringify(body.media)},"data":${json.stringify(body.data)}}}`)
     }
-    out.push(`{"name":${quoted(section.name)},"kinds":[${kinds.join(",")}],"content":[${content.join(",")}]}`)
+    out.push(`{"name":${json.stringify(section.name)},"kinds":[${kinds.join(",")}],"content":[${content.join(",")}]}`)
   }
   return `[${out.join(",")}]`
 }
@@ -124,7 +120,7 @@ function workingRefOf(raw: Raw): attachmentText.WorkingRef | null uses files, sh
 function workingSetJson(workingSet: attachmentText.WorkingRef[]): string {
   let out: string[] = []
   for (const item of workingSet) {
-    out.push(`{"ref":${quoted(item.ref)},"path":${quoted(item.path)},"reason":${quoted(item.reason)}}`)
+    out.push(`{"ref":${json.stringify(item.ref)},"path":${json.stringify(item.path)},"reason":${json.stringify(item.reason)}}`)
   }
   return `[${out.join(",")}]`
 }
@@ -177,12 +173,12 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[], 
     return attachments
   }
   const generation = capsuleState.capsuleGeneration(history)
-  const event = hasEvent ? `,"event":[${quoted(lastTurnId(history))},${input == null ? "null" : quoted(input)}]` : ""
-  const sectionDigest = sha12(`{"generation":${quoted(generation)},"sections":${sectionsJson(sections)},"workingSet":${workingSetJson(workingSet)}${event}}`)
+  const event = hasEvent ? `,"event":[${json.stringify(lastTurnId(history))},${input == null ? "null" : json.stringify(input)}]` : ""
+  const sectionDigest = sha12(`{"generation":${json.stringify(generation)},"sections":${sectionsJson(sections)},"workingSet":${workingSetJson(workingSet)}${event}}`)
   const prior = visibleCapsule(history)
   const base = baseAt < 0 ? null : attachments[baseAt].fields
   const baseDigest = base != null ? wirecore.text(base, "digest") : prior == null ? "" : prior.baseDigest ?? (prior.sectioned ? "" : prior.digest)
-  const digest = sha12(`{"baseDigest":${quoted(baseDigest)},"sectionDigest":${quoted(sectionDigest)}}`)
+  const digest = sha12(`{"baseDigest":${json.stringify(baseDigest)},"sectionDigest":${json.stringify(sectionDigest)}}`)
   let kept: Raw[] = []
   let first = -1
   for (let index = 0; index < attachments.length; index += 1) {
@@ -208,16 +204,17 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[], 
   }
   let refsJson: string[] = []
   for (const ref of refs) {
-    refsJson.push(quoted(ref))
+    refsJson.push(json.stringify(ref))
   }
-  const fields = wirecore.parse(`{"markdown":${quoted(markdown)},"digest":${quoted(digest)},"baseDigest":${quoted(baseDigest)},"sectionDigest":${quoted(sectionDigest)}${semDigest == "" ? "" : `,"semDigest":${quoted(semDigest)}`},"refs":[${refsJson.join(",")}],"delta":${delta == "" ? "null" : quoted(delta)},"sections":${sectionsJson(sections)},"workingSet":${workingSetJson(workingSet)}}`)
-  const made: Raw = { type: "context_capsule", text: attachmentText.capsule(markdown, digest, delta, workingSet, sections), fields }
+  const fields = wirecore.parse(`{"markdown":${json.stringify(markdown)},"digest":${json.stringify(digest)},"baseDigest":${json.stringify(baseDigest)},"sectionDigest":${json.stringify(sectionDigest)}${semDigest == "" ? "" : `,"semDigest":${json.stringify(semDigest)}`},"refs":[${refsJson.join(",")}],"delta":${delta == "" ? "null" : json.stringify(delta)},"sections":${sectionsJson(sections)},"workingSet":${workingSetJson(workingSet)}}`)
+  const light = input == null && markdown == "" && delta == "" && !sections.some(section => section.content.some(body => body.kind == "image"))
+  const made: Raw = { type: "context_capsule", text: light ? attachmentText.besideAnswer(workingSet, sections) : attachmentText.capsule(markdown, digest, delta, workingSet, sections), fields }
   return [...kept.slice(0, first), made, ...kept.slice(first)]
 }
 
 function withReceipt(fields: json.Value, digest: string): json.Value {
   if (fields == null || fields.kind != "map") {
-    return wirecore.parse(`{"capsuleReceipt":${quoted(digest)}}`)
+    return wirecore.parse(`{"capsuleReceipt":${json.stringify(digest)}}`)
   }
   let out: Map<string, json.Value> = new Map()
   for (const [key, value] of fields.map) {
@@ -279,7 +276,7 @@ function deltaLine(prior: Prior, refs: string[]): string | null {
 }
 
 function quotedList(items: string[]): string {
-  return `[${items.map(item => quoted(item)).join(",")}]`
+  return `[${items.map(item => json.stringify(item)).join(",")}]`
 }
 
 function readOpeningProject(workspace: string) uses files, shell, clock, random, screen {
@@ -288,7 +285,7 @@ function readOpeningProject(workspace: string) uses files, shell, clock, random,
 
 door function prepareOpeningProject() uses files, shell, clock, random, screen {
   if (projectIntelContracts.projectIntelEnabled()) {
-    jobs.kept(spawn readOpeningProject(processState.getOriginalCwd()))
+    jobs.kept(spawn readOpeningProject(filesCwd.getOriginalCwd()))
   }
 }
 
@@ -301,24 +298,23 @@ function getContextCapsuleAttachment(input: string | null, history: dialog.Turn[
     return []
   }
   const system = filesPath.style()
-  const workspace = processState.getOriginalCwd()
+  const workspace = filesCwd.getOriginalCwd()
   const keys = fileStateCache.keys(seat)
   let recentFiles: string[] = []
   for (const path of keys.slice(keys.length > 10 ? keys.length - 10 : 0)) {
     if (capsule.standsInside(workspace, path)) {
-      recentFiles.push(capsule.toPosixSeparators(paths.relative(system, workspace, path) ?? path))
+      recentFiles.push(filesPath.posixSeparators(paths.relative(system, workspace, path) ?? path))
     }
   }
   const active = seat == "" ? mission.getActiveMission(processState.getSessionId()) : null
   const goal = active == null ? null : active.condition
   const owner = resolveOwner.processOwnerForLane(seat == "" ? null : seat)
-  const marks = pins.getContextMarks(resolveOwner.processMainOwner())
-  const semDigest = sha12(`{"task":${quoted(task)},"goal":${goal == null ? "null" : quoted(goal)},"pins":${quotedList(marks.pins)},"drops":${quotedList(marks.drops)}}`)
+  const semDigest = sha12(`{"task":${json.stringify(task)},"goal":${goal == null ? "null" : json.stringify(goal)},"pins":[],"drops":[]}`)
   const seen = visibleCapsule(history)
   const prior: Prior | null = seen == null ? null : { ...seen, digest: seen.baseDigest ?? seen.digest }
   const unchanged = prior != null && prior.semDigest != null && prior.semDigest == semDigest
   const snapshotRead = projectSnapshot.getProjectSnapshot(workspace, unchanged ? projectSnapshot.FOREVER : SNAPSHOT_FRESH_MS)
-  const assembled = capsule.assembleContextCapsule({ workspace, task, goal, activeTaskSubjects: [], zonePaths: [], recentFiles, pins: marks.pins, drops: marks.drops, maxItems: null, maxBytes: null, snapshotMaxStaleMs: null, snapshotRead, snapshotGiven: true })
+  const assembled = capsule.assembleContextCapsule({ workspace, task, goal, activeTaskSubjects: [], zonePaths: [], recentFiles, pins: [], drops: [], maxItems: null, maxBytes: null, snapshotMaxStaleMs: null, snapshotRead, snapshotGiven: true })
   if (assembled == null || !assembled.items.some(item => item.tier >= 2 && item.tier <= 4)) {
     return []
   }
@@ -328,6 +324,6 @@ function getContextCapsuleAttachment(input: string | null, history: dialog.Turn[
   }
   const delta = prior == null ? null : deltaLine(prior, refs)
   rememberAttached(owner, assembled.digest, refs)
-  const fields = wirecore.parse(`{"markdown":${quoted(capsule.renderCapsule(assembled))},"digest":${quoted(assembled.digest)},"semDigest":${quoted(semDigest)},"refs":${quotedList(refs)},"delta":${delta == null ? "null" : quoted(delta)}}`)
+  const fields = wirecore.parse(`{"markdown":${json.stringify(capsule.renderCapsule(assembled))},"digest":${json.stringify(assembled.digest)},"semDigest":${json.stringify(semDigest)},"refs":${quotedList(refs)},"delta":${delta == null ? "null" : json.stringify(delta)}}`)
   return [{ type: "context_capsule", text: attachmentText.attachmentPart("context_capsule", fields) ?? "", fields }]
 }

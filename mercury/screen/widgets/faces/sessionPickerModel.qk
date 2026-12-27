@@ -1,10 +1,10 @@
 type SessionScope = "project" | "all"
 
-type SessionPickerRow = { project: string, label: string, seen: string, log: transcriptEntries.SessionListing, cleared: bool | null }
+type SessionPickerRow = { project: string, label: string, log: transcriptEntries.SessionListing, cleared: bool | null }
 
-type SessionPickerFlatRow = { project: string, head: bool, row: SessionPickerRow }
+type SessionPickerFlatRow = { row: SessionPickerRow }
 
-type Projected = { flat: SessionPickerFlatRow[], elsewhereCount: int }
+type Projected = { flat: SessionPickerFlatRow[] }
 
 const ENRICH_BATCH = 50
 
@@ -48,29 +48,25 @@ function projectSessionPickerRows(logs: transcriptEntries.SessionListing[], scop
   const titles = workerTitlesBySession()
   const operatorLogs = logs.filter(l => !boardHomed.includes(sessionListings.sessionIdOfListing(l) ?? ""))
   let inProject = operatorLogs
-  let elsewhereCount = 0
   if (scope == "project") {
     let open: transcriptEntries.SessionListing[] = []
     for (const l of operatorLogs) {
-      if (!clearedSessions.isSessionCleared(sessionListings.sessionIdOfListing(l) ?? "")) {
+      if (!clearedSessions.isListingCleared(l)) {
         open.push(l)
       }
     }
     const parted = sessionFilter.partitionByProject(open, projectDir, nowMs)
     inProject = parted[0]
-    elsewhereCount = parted[1].length
   }
   const viewed = filterDir != null ? sessionFilter.partitionByProject(inProject, filterDir, nowMs)[0] : inProject
   let flat: SessionPickerFlatRow[] = []
   for (const log of viewed) {
     const id = sessionListings.sessionIdOfListing(log) ?? ""
     const project = rowProject(log, projectDir)
-    const cleared: bool | null = scope == "all" ? clearedSessions.isSessionCleared(id) : null
+    const cleared: bool | null = scope == "all" ? clearedSessions.isListingCleared(log) : null
     flat.push({
-      project,
-      head: flat.length == 0 || flat[flat.length - 1].project != project,
-      row: { project, label: rowLabel(log, titles.get(id) ?? "", projectDir), seen: textFormat.formatRelativeTimeAgo(log.lastUsedAt ?? log.modified, nowMs, "short"), log, cleared }
+      row: { project, label: rowLabel(log, titles.get(id) ?? "", projectDir), log, cleared }
     })
   }
-  return { flat, elsewhereCount }
+  return { flat }
 }

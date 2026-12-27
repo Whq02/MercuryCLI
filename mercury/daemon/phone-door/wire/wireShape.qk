@@ -120,7 +120,7 @@ function foundOf(value: json.Value, there: bool): string {
     return "a list"
   }
   if (value.kind == "string") {
-    return json.stringify({ kind: "string", string: value.string.length > 40 ? `${value.string.slice(0, 40)}\u{2026}` : value.string })
+    return json.stringify({ kind: "string", string: utf8.clip(value.string, 40) })
   }
   if (value.kind == "map") {
     return "an object"
@@ -135,6 +135,8 @@ function faulted(at: string, expected: string, value: json.Value, there: bool): 
 function fine(value: json.Value): Read {
   return { ok: true, value, fault: null }
 }
+
+const PARTIAL_TYPES = ["block_start", "text_delta", "reasoning_delta", "tool_input_delta", "retracted"]
 
 function holds(test: string, m: Map<string, json.Value>): bool {
   const type = m.get("type") ?? null
@@ -156,9 +158,9 @@ function holds(test: string, m: Map<string, json.Value>): bool {
       return kind != null && kind.kind == "string" && kind.string == "tool" && callId != null && callId.kind == "string" && name != null && name.kind == "string" && input != null && input.kind == "map"
     }
     case "wholeRow":
-      return enveloped(m) && !wireSession.PARTIAL_TYPES.includes(typed)
+      return enveloped(m) && !PARTIAL_TYPES.includes(typed)
     case "partialRow":
-      return enveloped(m) && wireSession.PARTIAL_TYPES.includes(typed)
+      return enveloped(m) && PARTIAL_TYPES.includes(typed)
   }
   return false
 }

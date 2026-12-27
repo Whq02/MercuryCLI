@@ -69,7 +69,7 @@ function addedBox(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset
   const added = hostBoxes.discoverBox({ name: name.trim(), kind: "ssh", target }, os, false, clock.now())
   const saved = added.hostKeySaved
   if (saved != null) {
-    emit({ title: added.box.name, words: firstContact.hostKeySavedWords(saved) })
+    emit({ words: firstContact.hostKeySavedWords(saved) })
   }
   return added.box
 }
@@ -101,7 +101,7 @@ function chosenRecipe(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut pr
     if (boxRecipes.fitsBox(recipe, box)) {
       return recipe
     }
-    emit({ title: recipe.label, words: boxRecipes.boxFitWords(recipe, box) })
+    emit({ words: boxRecipes.boxFitWords(recipe, box) })
   }
   return null
 }
@@ -123,7 +123,7 @@ function boxSteps(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset
     return STOPPED
   }
   const box = picked
-  emit({ title: box.name, words: hostBoxes.boxHardwareWords(box) })
+  emit({ words: hostBoxes.boxHardwareWords(box) })
   while (true) {
     const status = boxEngine.boxEngineStatus(box)
     const record = status.record
@@ -191,10 +191,10 @@ function boxSteps(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset
     if (confirm != "start") {
       continue
     }
-    emit({ title: `Preparing ${box.name}`, words: `Installing engine, checking weights and starting service${itemGap.GAP}closing stops waiting, not an installed service.` })
-    boxEngine.startBoxEngine(box, recipe, { destination, bank, confirmed: true, port: boxService.readBoxService(box.name)?.port }, words => emit({ title: `Preparing ${box.name}`, words }))
+    emit({ words: `Installing engine, checking weights and starting service${itemGap.GAP}closing stops waiting, not an installed service.` })
+    boxEngine.startBoxEngine(box, recipe, { destination, bank, confirmed: true, port: boxService.readBoxService(box.name)?.port }, words => emit({ words }))
     const model = boxRegistration.registerBoxServer(box)
-    emit({ title: "Model ready", words: `${model}${itemGap.GAP}available in /model in every session` })
+    emit({ words: `${model}${itemGap.GAP}available in /model in every session` })
   }
   return STOPPED
 }

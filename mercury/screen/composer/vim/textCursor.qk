@@ -32,28 +32,14 @@ function isVimWhitespace(ch: string): bool {
   return ch != "" && regex.test(WHITESPACE, ch)
 }
 
-function nextOffset(text: string, offset: int): int {
-  if (offset >= text.length) {
-    return text.length
-  }
-  return min(text.length, grapheme.next(text, max(0, offset)))
-}
-
-function prevOffset(text: string, offset: int): int {
-  if (offset <= 0) {
-    return 0
-  }
-  return max(0, grapheme.previous(text, min(offset, text.length)))
-}
-
 function snapToGraphemeBoundary(text: string, offset: int, edge: "start" | "end"): int {
   const at = max(0, min(offset, text.length))
   if (at == 0 || at == text.length) {
     return at
   }
-  const before = prevOffset(text, at + 1)
+  const before = grapheme.previous(text, at + 1)
   if (edge == "end" && before != at) {
-    return nextOffset(text, at)
+    return grapheme.next(text, at)
   }
   return before
 }
@@ -110,7 +96,7 @@ function left(c: Cursor): Cursor {
     return c
   }
   const chip = chipEndingAt(c.text, c.offset)
-  return moved(c, chip != null ? chip.start : prevOffset(c.text, c.offset))
+  return moved(c, chip != null ? chip.start : grapheme.previous(c.text, c.offset))
 }
 
 function right(c: Cursor): Cursor {
@@ -118,7 +104,7 @@ function right(c: Cursor): Cursor {
     return c
   }
   const chip = chipStartingAt(c.text, c.offset)
-  return moved(c, chip != null ? chip.end : nextOffset(c.text, c.offset))
+  return moved(c, chip != null ? chip.end : grapheme.next(c.text, c.offset))
 }
 
 function wrappedLines(c: Cursor): WrappedLine[] {
@@ -207,7 +193,7 @@ function onVisualLine(c: Cursor, line: int, column: int): Cursor {
   const offset = getOffsetFromPosition(c, { line, column })
   const lines = wrappedLines(c)
   const next = line + 1 < lines.length ? lines[line + 1].startOffset : -1
-  return moved(c, offset == next ? prevOffset(c.text, offset) : offset)
+  return moved(c, offset == next ? grapheme.previous(c.text, offset) : offset)
 }
 
 function down(c: Cursor): Cursor {
@@ -311,7 +297,7 @@ function goToLine(c: Cursor, lineNumber: int): Cursor {
 }
 
 function charAt(c: Cursor, offset: int): string {
-  return offset >= c.text.length ? "" : c.text.slice(offset, nextOffset(c.text, offset))
+  return offset >= c.text.length ? "" : c.text.slice(offset, grapheme.next(c.text, offset))
 }
 
 function classOf(ch: string): "word" | "space" | "punct" | "none" {
@@ -331,29 +317,29 @@ function nextVimWord(c: Cursor): Cursor {
   const cls = classOf(charAt(c, pos))
   if (cls == "word" || cls == "punct") {
     while (pos < c.text.length && classOf(charAt(c, pos)) == cls) {
-      pos = nextOffset(c.text, pos)
+      pos = grapheme.next(c.text, pos)
     }
   }
   while (pos < c.text.length && classOf(charAt(c, pos)) == "space") {
     if (pos > c.offset && isEmptyLine(c, pos)) {
       break
     }
-    pos = nextOffset(c.text, pos)
+    pos = grapheme.next(c.text, pos)
   }
   return moved(c, pos)
 }
 
 function endOfVimWord(c: Cursor): Cursor {
-  let pos = nextOffset(c.text, c.offset)
+  let pos = grapheme.next(c.text, c.offset)
   while (pos < c.text.length && classOf(charAt(c, pos)) == "space") {
-    pos = nextOffset(c.text, pos)
+    pos = grapheme.next(c.text, pos)
   }
   if (pos >= c.text.length) {
     return moved(c, c.text.length)
   }
   const cls = classOf(charAt(c, pos))
   while (pos < c.text.length) {
-    const next = nextOffset(c.text, pos)
+    const next = grapheme.next(c.text, pos)
     if (next >= c.text.length || classOf(charAt(c, next)) != cls) {
       break
     }
@@ -366,19 +352,19 @@ function prevVimWord(c: Cursor): Cursor {
   if (c.offset == 0) {
     return c
   }
-  let pos = prevOffset(c.text, c.offset)
+  let pos = grapheme.previous(c.text, c.offset)
   while (pos > 0 && classOf(charAt(c, pos)) == "space") {
     if (isEmptyLine(c, pos)) {
       return moved(c, pos)
     }
-    pos = prevOffset(c.text, pos)
+    pos = grapheme.previous(c.text, pos)
   }
   if (pos == 0 && classOf(charAt(c, pos)) == "space") {
     return moved(c, 0)
   }
   const cls = classOf(charAt(c, pos))
   while (pos > 0) {
-    const prev = prevOffset(c.text, pos)
+    const prev = grapheme.previous(c.text, pos)
     if (classOf(charAt(c, prev)) != cls) {
       break
     }
@@ -447,7 +433,7 @@ function prevWORD(c: Cursor): Cursor {
     return c
   }
   let at = c
-  const leftChar = c.text.slice(prevOffset(c.text, c.offset), c.offset)
+  const leftChar = c.text.slice(grapheme.previous(c.text, c.offset), c.offset)
   if (leftChar != "" && isVimWhitespace(leftChar)) {
     at = left(at)
   }
@@ -461,7 +447,7 @@ function prevWORD(c: Cursor): Cursor {
     }
     at = l
   }
-  while (at.offset > 0 && !isVimWhitespace(c.text.slice(prevOffset(c.text, at.offset), at.offset))) {
+  while (at.offset > 0 && !isVimWhitespace(c.text.slice(grapheme.previous(c.text, at.offset), at.offset))) {
     const l = left(at)
     if (l.offset == at.offset) {
       break
@@ -477,30 +463,30 @@ function findCharacter(c: Cursor, char: string, kind: string, count: int): int {
   }
   let remaining = max(1, count)
   if (kind == "f" || kind == "t") {
-    let pos = nextOffset(c.text, c.offset)
+    let pos = grapheme.next(c.text, c.offset)
     while (pos < c.text.length) {
       if (charAt(c, pos) == char) {
         remaining -= 1
         if (remaining == 0) {
-          return kind == "f" ? pos : max(c.offset, prevOffset(c.text, pos))
+          return kind == "f" ? pos : max(c.offset, grapheme.previous(c.text, pos))
         }
       }
-      pos = nextOffset(c.text, pos)
+      pos = grapheme.next(c.text, pos)
     }
     return -1
   }
-  let pos = c.offset > 0 ? prevOffset(c.text, c.offset) : -1
+  let pos = c.offset > 0 ? grapheme.previous(c.text, c.offset) : -1
   while (pos >= 0) {
     if (charAt(c, pos) == char) {
       remaining -= 1
       if (remaining == 0) {
-        return kind == "F" ? pos : min(c.offset, nextOffset(c.text, pos))
+        return kind == "F" ? pos : min(c.offset, grapheme.next(c.text, pos))
       }
     }
     if (pos == 0) {
       break
     }
-    pos = prevOffset(c.text, pos)
+    pos = grapheme.previous(c.text, pos)
   }
   return -1
 }
@@ -549,26 +535,6 @@ function prevWord(c: Cursor): Cursor {
     candidate = w.start
   }
   return moved(c, candidate)
-}
-
-function endOfWord(c: Cursor): Cursor {
-  if (isAtEnd(c)) {
-    return c
-  }
-  const words = wordLikeBoundaries(c)
-  for (let i = 0; i < words.length; i += 1) {
-    const last = prevOffset(c.text, words[i].end)
-    if (c.offset >= words[i].start && c.offset < words[i].end) {
-      if (c.offset < last) {
-        return moved(c, last)
-      }
-      return i + 1 < words.length ? moved(c, prevOffset(c.text, words[i + 1].end)) : c
-    }
-    if (words[i].start > c.offset) {
-      return moved(c, last)
-    }
-  }
-  return c
 }
 
 function modifyText(c: Cursor, end: Cursor, insertString: string): Cursor {
@@ -640,7 +606,7 @@ function deleteTokenBefore(c: Cursor): Cursor | null {
     return null
   }
   const preceding = c.text.slice(0, chip.start)
-  if (preceding != "" && !isVimWhitespace(preceding.slice(prevOffset(preceding, preceding.length)))) {
+  if (preceding != "" && !isVimWhitespace(preceding.slice(grapheme.previous(preceding, preceding.length)))) {
     return null
   }
   return modifyText(moved(c, chip.start), c, "")

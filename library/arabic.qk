@@ -129,18 +129,9 @@ function listed(table: string): Map<int, int[]> {
     const cut = entry.indexOf(":")
     let values: int[] = []
     for (const piece of entry.slice(cut + 1, entry.length).split(",")) {
-      values.push(base36(piece))
+      values.push(numerals.fromBase36(piece))
     }
-    out.set(base36(entry.slice(0, cut)), values)
+    out.set(numerals.fromBase36(entry.slice(0, cut)), values)
   }
   return out
-}
-
-function base36(text: string): int {
-  let n = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    n = n * 36 + (c <= 57 ? c - 48 : c - 87)
-  }
-  return n
 }

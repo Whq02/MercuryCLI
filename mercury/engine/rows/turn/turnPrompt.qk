@@ -1,3 +1,5 @@
+const BRIEFS = "briefs"
+
 type Given = { brief: string | null, defaultBrief: bool, briefAdd: string | null, host: string | null, codeMode: bool, advise: bool }
 
 type Briefs = { custom: string | null, append: string | null }
@@ -68,9 +70,9 @@ function readBriefFlags(opts: Map<string, string[]>): string uses files, shell {
   return ""
 }
 
-function settleSessionBriefs(record: string, history: dialog.Turn[], folded: bool): string uses files, shell, clock, random {
+function settleSessionBriefs(record: string, seen: int[] | null, history: dialog.Turn[], folded: bool): string uses files, shell, clock, random {
   const flags = asked()
-  const kept = transcriptsWriter.sessionFacts(record)
+  const kept = transcriptsWriter.sessionFacts(record, seen)
   const brief = flags.brief
   if (record != "" && brief != null && brief != kept.brief) {
     transcriptsWriter.saveSessionBrief(record, "brief", brief)
@@ -105,6 +107,7 @@ function settleSessionBriefs(record: string, history: dialog.Turn[], folded: boo
 function sections(model: string, defaultSystemPrompt: string[]): string[] uses files, shell {
   const kept = briefs()
   const custom = kept.custom
+  processState.setSystemPromptSectionCacheEntry(BRIEFS, hash.sha256Hex(json.stringify({ ...kept, codeMode: codeMode.codeModeOfSession() })), null)
   let out = custom != null ? [promptTier.mainSeatLaw(model, mercuryContract.MERCURY_CONSTITUTION), custom] : defaultSystemPrompt
   const append = codeMode.withCodeModeWords(kept.append)
   if (append != null && append != "") {

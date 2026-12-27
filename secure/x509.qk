@@ -72,10 +72,16 @@ function parse(bytes: int[]): Certificate | null {
     case "301006072a8648ce3d020106052b81040022":
       key = "p384"
       size = 97
+    case "301006072a8648ce3d020106052b81040023":
+      key = "p521"
+      size = 133
+    case "300506032b6570":
+      key = "ed25519"
+      size = 32
   }
   if (size > 0) {
     point = bytes.slice(bits.start + 1, bits.end)
-    if (point.length != size || point[0] != 4) {
+    if (point.length != size || (size > 32 && point[0] != 4)) {
       return null
     }
   }
@@ -210,14 +216,22 @@ function algorithm(spelled: string): string {
       return "rsa-sha256"
     case "300d06092a864886f70d01010c0500":
       return "rsa-sha384"
+    case "300d06092a864886f70d01010d0500":
+      return "rsa-sha512"
     case "300a06082a8648ce3d040302":
       return "ecdsa-sha256"
     case "300a06082a8648ce3d040303":
       return "ecdsa-sha384"
+    case "300a06082a8648ce3d040304":
+      return "ecdsa-sha512"
+    case "300506032b6570":
+      return "ed25519"
     case "304106092a864886f70d01010a3034a00f300d06096086480165030402010500a11c301a06092a864886f70d010108300d06096086480165030402010500a203020120":
       return "pss-sha256"
     case "304106092a864886f70d01010a3034a00f300d06096086480165030402020500a11c301a06092a864886f70d010108300d06096086480165030402020500a203020130":
       return "pss-sha384"
+    case "304106092a864886f70d01010a3034a00f300d06096086480165030402030500a11c301a06092a864886f70d010108300d06096086480165030402030500a203020140":
+      return "pss-sha512"
   }
   return ""
 }

@@ -1,0 +1,716 @@
+type Spot = { window: waylandWindows.Window, x: x11Desktop.X11Window | null }
+
+type Clients = { windows: x11Desktop.X11Window[], active: string }
+
+type Stood = { all: Spot[], spot: Spot }
+
+type Host = {
+  asks: bool,
+  unsure?: ((pid: int, window: int) => bool),
+  displays: (() => desktopDriver.DesktopDisplay[] uses files, shell, network, clock fails desktopPlatform.Fault),
+  holding: ((at: desktopDriver.DesktopPoint) => desktopDriver.DesktopDisplay | null uses files, shell, network, clock fails desktopPlatform.Fault),
+  paintedAt: ((at: desktopDriver.DesktopPoint) => clock.Awake | null uses files, shell, network, clock fails desktopPlatform.Fault),
+  outdated: (() => void uses files, shell, network, clock),
+  capture: ((display: desktopDriver.DesktopDisplay, region: desktopDriver.DesktopBounds | null) => png.Pixels32 uses files, shell, network, clock fails desktopPlatform.Fault),
+  cursor: (() => desktopDriver.DesktopPoint uses files, shell, network, clock fails desktopPlatform.Fault),
+  move: ((at: desktopDriver.DesktopPoint) => void uses files, shell, network, clock fails desktopPlatform.Fault),
+  drag: ((at: desktopDriver.DesktopPoint) => void uses files, shell, network, clock fails desktopPlatform.Fault),
+  button: ((button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint) => void uses files, shell, network, clock fails desktopPlatform.Fault),
+  click: ((at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) => void uses files, shell, network, clock fails desktopPlatform.Fault),
+  scroll: ((at: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) => void uses files, shell, network, clock fails desktopPlatform.Fault),
+  key: ((name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) => void uses files, shell, network, clock fails desktopPlatform.Fault),
+  strike: ((keysyms: int[]) => void uses files, shell, network, clock fails desktopPlatform.Fault),
+  layout: (() => string uses files, shell, network, clock),
+  stands: (() => bool uses files, shell, network, clock),
+  dozes: ((asked: bool) => bool uses files, shell, network, clock),
+  windows: (() => waylandWindows.Window[] uses files, shell, network, clock fails desktopPlatform.Fault),
+  modals: ((pid: int) => waylandWindows.Top[] uses files, shell, network, clock fails desktopPlatform.Fault),
+  clear: (() => bool uses files, shell, network, clock fails desktopPlatform.Fault),
+  front: ((wanted: Spot) => bool uses files, shell, network, clock fails desktopPlatform.Fault),
+  rest: (() => void uses files, shell, network, clock),
+}
+
+const UNNAMED = "a window that gives no name"
+const NOT_FOUND = "no window is in front"
+const RAISE_MS = 2500
+const FLICKER_MS = 60
+const LOST_MS = 400
+const STEP_MS = 400
+const SWITCHER_MS = [40, 40, 150]
+const SETTLE_MS = 120
+const RAISE_POLL_MS = 15
+const SETTLED_POLLS = 2
+const CARET_MS = 400
+const CARET_POLL_MS = 8
+
+function gnome(): Host {
+  return {
+    asks: false,
+    unsure: (pid, window) => waylandWindows.unsure(pid, window),
+    displays: () => gnomeDesktop.screens().map(screen => screen.display),
+    holding: at => gnomeDesktop.holding(at)?.display ?? null,
+    paintedAt: at => gnomeDesktop.paintedAt(at),
+    outdated: () => gnomeDesktop.outdated(),
+    capture: (display, region) => gnomeDesktop.capture(display, region),
+    cursor: () => gnomeDesktop.cursor(),
+    move: at => gnomeDesktop.reach(at),
+    drag: at => gnomeDesktop.move(at),
+    button: (button, down, at) => gnomeDesktop.button(button, down, at),
+    click: (at, button, count) => gnomeDesktop.click(at, button, count),
+    scroll: (at, deltaX, deltaY) => gnomeDesktop.scroll(at, deltaX, deltaY),
+    key: (name, down, shifted, active) => gnomeDesktop.key(name, down, shifted, active),
+    strike: keysyms => gnomeDesktop.strike(keysyms),
+    layout: () => gnomeDesktop.layout(),
+    stands: () => gnomeDesktop.standing(),
+    dozes: asked => gnomeDesktop.dozes(asked),
+    windows: () => bussed(() => waylandWindows.look(gnomeDesktop.stretch(), () => clientsBeside().windows)),
+    modals: _pid => [],
+    clear: () => !gnomeDesktop.overview(),
+    front: wanted => SWITCHER_MS.some(ms => stepped(wanted, ms)) || previewed(wanted),
+    rest: () => {
+      gnomeDesktop.rest()
+      waylandWindows.forget()
+    },
+  }
+}
+
+function kde(): Host {
+  return {
+    asks: true,
+    displays: () => portalDesktop.screens().map(screen => screen.display),
+    holding: at => portalDesktop.holding(at)?.display ?? null,
+    paintedAt: at => portalDesktop.paintedAt(at),
+    outdated: () => portalDesktop.outdated(),
+    capture: (display, region) => portalDesktop.capture(display, region),
+    cursor: () => portalDesktop.cursor(),
+    move: at => portalDesktop.move(at),
+    drag: at => portalDesktop.move(at),
+    button: (button, down, at) => portalDesktop.button(button, down, at),
+    click: (at, button, count) => portalDesktop.click(at, button, count),
+    scroll: (at, deltaX, deltaY) => portalDesktop.scroll(at, deltaX, deltaY),
+    key: (name, down, shifted, active) => portalDesktop.key(name, down, shifted, active),
+    strike: keysyms => portalDesktop.strike(keysyms),
+    layout: () => portalDesktop.layout(),
+    stands: () => portalDesktop.standing(),
+    dozes: asked => portalDesktop.dozes(asked),
+    windows: () => bussed(() => kwinWindows.look().windows),
+    modals: pid => bussed(() => kwinWindows.tops([pid])).filter(top => top.modal),
+    clear: () => true,
+    front: wanted => bussed(() => kwinWindows.front(wanted.window.id)) && cameFront(wanted, RAISE_MS, RAISE_MS),
+    rest: () => {
+      portalDesktop.rest()
+      kwinWindows.forget()
+      waylandWindows.forget()
+    },
+  }
+}
+
+function host(): Host uses shell {
+  return (shell.env("XDG_CURRENT_DESKTOP") ?? "").split(":").includes("KDE") ? kde() : gnome()
+}
+
+function bussed<T>(run: () => T uses files, shell, network, clock fails busWire.BusFault): T uses files, shell, network, clock fails desktopPlatform.Fault {
+  try {
+    return run()
+  } catch (e: busWire.BusFault) {
+    fail desktopPlatform.Fault { note: e.note }
+  }
+}
+
+function spots(): Spot[] uses files, shell, network, clock fails desktopPlatform.Fault {
+  const windows = host().windows()
+  const clients: Clients = windows.some(window => window.x11) ? clientsBeside() : { windows: [], active: "" }
+  return windows.map(window => {
+    const x = window.x11 ? clients.windows.find(client => within(client.bounds, window.bounds)) ?? null : null
+    return x == null ? { window, x } : { window: { ...window, active: x.windowId == clients.active }, x }
+  }).filter(spot => spot.x != null || !spot.window.x11)
+}
+
+function clientsBeside(): Clients uses files, shell, network {
+  try {
+    let x = x11Desktop.connect()
+    const windows = x11Desktop.clientWindows(x)
+    const active = `${x11Desktop.activeWindow(x)}`
+    x11Desktop.parked(x)
+    return { windows, active }
+  } catch (e: x11Desktop.X11Fault) {
+    return { windows: [], active: "" }
+  }
+}
+
+function within(inner: desktopDriver.DesktopBounds | null, outer: desktopDriver.DesktopBounds): bool {
+  return inner != null && inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height
+}
+
+function hostApp(spot: Spot): nativeHost.HostApp uses files, shell {
+  if (spot.x != null) {
+    return x11Desktop.hostApp(spot.x)
+  }
+  const window = spot.window
+  const entry = window.pid == null ? null : desktopEntries.of(window.app, window.pid)
+  const identity = entry?.id ?? (window.app == "" ? UNNAMED : window.app)
+  return { identity, name: entry?.name ?? identity, pid: window.pid, title: window.title, bounds: window.bounds, windowId: `${window.id}`, tty: null, bundlePath: x11Desktop.folderOf(window.pid), owner: window.owner == null ? null : `${window.owner}` }
+}
+
+function idOf(spot: Spot): int {
+  return spot.x == null ? spot.window.id : parseInt(spot.x.windowId) ?? 0
+}
+
+function pidOf(spot: Spot): int | null {
+  return spot.x == null ? spot.window.pid : spot.x.pid
+}
+
+function standing(pid: int, window: int): Stood uses files, shell, network, clock fails desktopPlatform.Fault {
+  const unsure = host().unsure
+  const end = clock.awake() + LOST_MS
+  while (true) {
+    const all = spots()
+    const spot = all.find(each => window > 0 ? idOf(each) == window : pidOf(each) == pid)
+    if (spot != null) {
+      return { all, spot }
+    }
+    if (unsure == null || !unsure(pid, window) || clock.awake() >= end) {
+      break
+    }
+    clock.sleep(RAISE_POLL_MS)
+  }
+  fail desktopPlatform.Fault { note: nativeHost.WINDOW_GONE }
+}
+
+function spotOf(window: int): Spot uses files, shell, network, clock fails desktopPlatform.Fault {
+  return standing(0, window).spot
+}
+
+function boundsOf(spot: Spot): desktopDriver.DesktopBounds {
+  return spot.x?.bounds ?? spot.window.bounds
+}
+
+function placeOf(spot: Spot): atspiDesktop.Place {
+  const bounds = boundsOf(spot)
+  return { title: spot.x == null ? spot.window.title : spot.x.title, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, relative: spot.x == null, lists: spot.window.lists, frame: spot.window.frame }
+}
+
+function front(): Spot uses files, shell, network, clock fails desktopPlatform.Fault {
+  const all = spots()
+  return all.find(spot => spot.window.active) ?? all.at(0) ?? fail desktopPlatform.Fault { note: NOT_FOUND }
+}
+
+function focusIn(spot: Spot): nativeHost.HostApp uses files, shell, network, clock {
+  const app = hostApp(spot)
+  const pid = pidOf(spot)
+  if (pid == null) {
+    return app
+  }
+  const sight = atspiDesktop.sightOf(pid, placeOf(spot), geckoKeys.runs(pid)) catch {
+    return app
+  }
+  return { ...app, focus: sight.focus, tab: sight.tab }
+}
+
+function windowApp(pid: int, window: int): nativeHost.HostApp uses files, shell, network, clock fails desktopPlatform.Fault {
+  const spot = standing(pid, window).spot
+  return { ...focusIn(spot), opened: window <= 0 && x11Background.cameUp(pid, idOf(spot)) }
+}
+
+function owner(window: int): desktopPlatform.Owned uses files, shell, network, clock fails desktopPlatform.Fault {
+  const found = spots().find(spot => idOf(spot) == window)
+  if (found == null) {
+    return { pid: 0, bounds: null }
+  }
+  return { pid: pidOf(found) ?? 0, bounds: boundsOf(found), title: placeOf(found).title }
+}
+
+function keysHeld(pid: int, window: int): desktopPlatform.KeysHeld | null uses files, shell, network, clock fails desktopPlatform.Fault {
+  const all = spots()
+  if (all.find(spot => idOf(spot) == window)?.x != null) {
+    return x11Background.keysHeld(pid, window) catch (e: x11Desktop.X11Fault) {
+      fail desktopPlatform.Fault { note: e.note }
+    }
+  }
+  const known = all.find(spot => spot.window.modal == true && pidOf(spot) == pid && idOf(spot) != window)?.window
+  if (known != null) {
+    return { dialog: true, name: known.title }
+  }
+  const own = all.filter(spot => spot.x == null && pidOf(spot) == pid).map(spot => spot.window)
+  const other = host().modals(pid).find(top => windowOf(own, top)?.id != window)
+  return other == null ? null : { dialog: true, name: other.title }
+}
+
+function windowOf(own: waylandWindows.Window[], top: waylandWindows.Top): waylandWindows.Window | null {
+  const named = own.filter(window => window.title == top.title)
+  const near = (named.length > 0 ? named : own.filter(window => window.owner != null)).sort((a, b) => apart(a, top) - apart(b, top))
+  return near.at(0) ?? null
+}
+
+function apart(window: waylandWindows.Window, top: waylandWindows.Top): float {
+  return Math.abs(window.bounds.width - top.size.width) + Math.abs(window.bounds.height - top.size.height)
+}
+
+function under(at: desktopDriver.DesktopPoint): nativeHost.HostApp | null uses files, shell, network, clock fails desktopPlatform.Fault {
+  const found = spots().find(spot => spot.window.pid != null || spot.x != null ? holds(boundsOf(spot), at) : false)
+  return found == null ? null : hostApp(found)
+}
+
+function holds(bounds: desktopDriver.DesktopBounds, at: desktopDriver.DesktopPoint): bool {
+  return at.x >= bounds.x && at.x < bounds.x + bounds.width && at.y >= bounds.y && at.y < bounds.y + bounds.height
+}
+
+function ownTerminal(window: int | null): nativeHost.HostApp uses files, shell, network, clock fails desktopPlatform.Fault {
+  const all = spots()
+  if (window != null && window > 0) {
+    return hostApp(all.find(spot => idOf(spot) == window) ?? fail desktopPlatform.Fault { note: nativeHost.NO_TERMINAL_IDENTITY })
+  }
+  let pid = shell.self()
+  while (pid > 1) {
+    const own = all.filter(spot => pidOf(spot) == pid)
+    if (own.length > 0) {
+      const found = hostApp(own[0])
+      return own.length == 1 ? found : { ...found, title: null, bounds: null, windowId: null }
+    }
+    pid = shell.process(pid)?.parent ?? 0
+  }
+  fail desktopPlatform.Fault { note: nativeHost.NO_TERMINAL_IDENTITY }
+}
+
+function overlaps(a: desktopDriver.DesktopBounds, b: desktopDriver.DesktopBounds): bool {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+function uncovered(window: int) uses files, shell, network, clock {
+  try {
+    const all = spots()
+    const at = all.findIndex(spot => idOf(spot) == window)
+    const pid = at < 0 ? null : pidOf(all[at])
+    if (pid != null && !all[at].window.active && all.slice(0, at).some(spot => overlaps(boundsOf(spot), boundsOf(all[at])))) {
+      raise(pid, window)
+    }
+  } catch (e: desktopPlatform.Fault) {
+    return
+  }
+}
+
+type Watched = { window: int, bounds: desktopDriver.DesktopBounds, bytes: string, seen: clock.Awake, at: clock.Awake, last: clock.Awake | null }
+
+let watched: Watched | null = null
+
+door function watchedNow(): Watched | null {
+  return watched
+}
+
+door function keepWatched(next: Watched | null) {
+  watched = next
+}
+
+door function noted(window: int, bytes: string | null, seen: clock.Awake, painted: bool): desktopPlatform.Stir uses clock {
+  if (watched == null || watched.window != window) {
+    return { painted: false, last: null, stillMs: 0 }
+  }
+  watched.bytes = bytes ?? watched.bytes
+  watched.seen = seen
+  if (painted) {
+    watched.last = clock.awake()
+  }
+  return { painted, last: watched.last, stillMs: clock.awake() - (watched.last ?? watched.at) }
+}
+
+function stirred(window: int): desktopPlatform.Stir uses files, shell, network, clock fails desktopPlatform.Fault {
+  return stirOf(window) catch (e: desktopPlatform.Fault) {
+    keepWatched(null)
+    fail e
+  }
+}
+
+function stirOf(window: int): desktopPlatform.Stir uses files, shell, network, clock fails desktopPlatform.Fault {
+  const held = watchedNow()
+  const bounds = held?.window == window ? held.bounds : boundsOf(spotOf(window))
+  const middle = nativeHost.centreOf(bounds)
+  const at = host()
+  const seen = at.paintedAt(middle) ?? fail desktopPlatform.Fault { note: nativeHost.NO_PICTURE }
+  if (held != null && held.window == window && held.seen == seen) {
+    return noted(window, null, seen, false)
+  }
+  const display = at.holding(middle)
+  const part = display == null ? null : desktopPlatform.region(display, bounds)
+  if (display == null || part == null) {
+    fail desktopPlatform.Fault { note: nativeHost.NO_PICTURE }
+  }
+  const { width, height, bytes } = at.capture(display, part)
+  if (held == null || held.window != window) {
+    keepWatched({ window, bounds, bytes, seen, at: clock.awake(), last: null })
+    return { painted: false, last: null, stillMs: 0 }
+  }
+  return noted(window, bytes, seen, nativeHost.changedRows({ width, height, bytes: held.bytes }, { width, height, bytes }) != null)
+}
+
+function isOf(spot: Spot, wanted: Spot): bool {
+  return spot.window.id == wanted.window.id || spot.window.owner == wanted.window.id
+}
+
+function alone(all: Spot[], wanted: Spot): bool {
+  const active = all.filter(spot => spot.window.active)
+  return active.length == 1 && isOf(active[0], wanted)
+}
+
+function onTop(all: Spot[], wanted: Spot): bool {
+  const at = all.findIndex(spot => isOf(spot, wanted))
+  const pid = at < 0 ? null : pidOf(all[at])
+  return pid != null && all.slice(0, at).every(spot => pidOf(spot) == pid || !overlaps(boundsOf(spot), boundsOf(all[at])))
+}
+
+function inFront(all: Spot[], wanted: Spot): bool {
+  return alone(all, wanted) && onTop(all, wanted)
+}
+
+function stayed(wanted: Spot): bool uses files, shell, network, clock fails desktopPlatform.Fault {
+  clock.sleep(SETTLE_MS)
+  return inFront(spots(), wanted)
+}
+
+function raise(pid: int, window: int): bool uses files, shell, network, clock fails desktopPlatform.Fault {
+  const { all, spot: wanted } = standing(pid, window)
+  x11Background.stoodWith(pid, idOf(wanted), x11Background.stoodOf(pid) ?? all.filter(spot => pidOf(spot) == pid).map(idOf))
+  const at = host()
+  const between = all.every(spot => !spot.window.active)
+  if (at.clear() && (between ? cameFront(wanted, FLICKER_MS, FLICKER_MS) : inFront(all, wanted)) && (!desktopTurn.foreign() || stayed(wanted))) {
+    return true
+  }
+  const came = at.front(wanted)
+  at.outdated()
+  return came
+}
+
+function stepped(wanted: Spot, switcherMs: int): bool uses files, shell, network, clock fails desktopPlatform.Fault {
+  if (gnomeDesktop.overview()) {
+    gnomeDesktop.leaveOverview()
+  }
+  const all = spots()
+  if (inFront(all, wanted)) {
+    return true
+  }
+  const order = [...new Set(all.filter(spot => pidOf(spot) != null).map(spot => spot.window.owner ?? spot.window.id))]
+  const at = order.indexOf(wanted.window.owner ?? wanted.window.id)
+  if (at < 0) {
+    return false
+  }
+  gnomeDesktop.step(at == 0 ? order.length : at, switcherMs)
+  return cameFront(wanted, STEP_MS, RAISE_MS)
+}
+
+function previewed(wanted: Spot): bool uses files, shell, network, clock fails desktopPlatform.Fault {
+  const title = placeOf(wanted).title ?? ""
+  gnomeDesktop.showOverview(true)
+  const end = clock.awake() + RAISE_MS
+  let last: desktopDriver.DesktopBounds | null = null
+  let still = 0
+  while (clock.awake() < end) {
+    const seen = bussed(() => waylandWindows.preview(title))
+    still = seen != null && seen == last ? still + 1 : 0
+    last = seen
+    if (seen != null && still >= SETTLED_POLLS) {
+      if (gnomeDesktop.pick(nativeHost.centreOf(seen))) {
+        return cameFront(wanted, end - clock.awake(), end - clock.awake())
+      }
+      gnomeDesktop.showOverview(true)
+      last = null
+    }
+    clock.sleep(RAISE_POLL_MS)
+  }
+  gnomeDesktop.leaveOverview()
+  return false
+}
+
+function cameFront(wanted: Spot, ms: int, nearMs: int): bool uses files, shell, network, clock fails desktopPlatform.Fault {
+  const began = clock.awake()
+  while (true) {
+    const all = spots()
+    if (inFront(all, wanted)) {
+      return true
+    }
+    if (clock.awake() - began >= (alone(all, wanted) || onTop(all, wanted) ? nearMs : ms)) {
+      return false
+    }
+    clock.sleep(RAISE_POLL_MS)
+  }
+  return false
+}
+
+function findApplication(wanted: string): nativeHost.HostApp uses files, shell, network, clock fails desktopPlatform.Fault {
+  let known: desktopNames.Known[] = []
+  for (const spot of spots()) {
+    const pid = pidOf(spot)
+    if (pid == null) {
+      continue
+    }
+    const app = hostApp(spot)
+    known.push({ app, names: [app.identity, app.name ?? "", spot.window.app, spot.x?.instance ?? "", shell.process(pid)?.name ?? ""], title: app.title ?? "" })
+  }
+  return desktopNames.chosen(known, wanted)
+}
+
+function spoken<T>(run: () => T uses files, shell, network, clock fails desktopPlatform.Fault | atspiDesktop.SpiFault | system.Missing): T uses files, shell, network, clock fails desktopPlatform.Fault {
+  try {
+    return run()
+  } catch (e: atspiDesktop.SpiFault) {
+    fail desktopPlatform.Fault { note: e.note }
+  } catch (e: system.Missing) {
+    fail desktopPlatform.Fault { note: nativeHost.NO_TREE_READER }
+  }
+}
+
+function placed(window: int): atspiDesktop.Place uses files, shell, network, clock fails desktopPlatform.Fault {
+  const spot = spotOf(window)
+  const place = placeOf(spot)
+  const pid = pidOf(spot)
+  const office = spot.x == null && x11Desktop.isOffice(spot.window.app)
+  return office && pid != null ? atspiDesktop.withStrayPane(pid, place) : place
+}
+
+function seated(pid: int, window: int) uses files, shell, network, clock fails desktopPlatform.Fault | system.Missing {
+  const spot = standing(pid, window).spot
+  if (x11Desktop.isOffice(spot.window.app)) {
+    atspiDesktop.seated(pid, placeOf(spot))
+  }
+}
+
+function escaped() uses files, shell, network, clock fails desktopPlatform.Fault {
+  const at = host()
+  at.key("escape", true, false, [])
+  at.key("escape", false, false, [])
+}
+
+function typed(words: string) uses files, shell, network, clock fails desktopPlatform.Fault {
+  const at = host()
+  const letters = waylandKeys.on(at.layout())
+  const pieces = waylandKeys.pieces(words, letters)
+  const spot = pieces.every(piece => piece.plain) ? null : front()
+  let end: int | null = null
+  for (const piece of pieces) {
+    if (piece.plain || spot == null) {
+      const from = spot == null ? null : caretIn(spot)?.at
+      struck(nativeHost.characters(piece.text), run => at.strike(run.map(letter => waylandKeys.keysymOf(letter, letters))))
+      end = from == null ? null : from + nativeHost.characters(piece.text).length
+    } else if (spot.x != null || !put(spot, piece.text, end)) {
+      lettered(spot, piece.text, letters)
+      end = null
+    }
+  }
+}
+
+function struck(letters: string[], strike: (run: string[]) => void uses files, shell, network, clock fails desktopPlatform.Fault) uses files, shell, network, clock fails desktopPlatform.Fault {
+  const sheet = atspiDesktop.sheetFor(letters.join(""))
+  if (sheet == null) {
+    strike(letters)
+    return
+  }
+  let run: string[] = []
+  for (const letter of letters) {
+    if (!sheetKeys.waits(letter)) {
+      sheetKeys.before(sheet, letter)
+      run.push(letter)
+      continue
+    }
+    strike(run)
+    run = []
+    const from = sheetKeys.before(sheet, letter)
+    strike([letter])
+    if (from == null) {
+      continue
+    }
+    sheetKeys.after(sheet, from, letter)
+  }
+  strike(run)
+}
+
+function landed() uses files, shell, network, clock {
+  const sheet = atspiDesktop.sheetNow()
+  if (sheet == null) {
+    return
+  }
+  sheetKeys.landed(sheet)
+}
+
+function caretIn(spot: Spot): atspiDesktop.Caret | null uses files, shell, clock {
+  const pid = pidOf(spot)
+  if (pid == null) {
+    return null
+  }
+  atspiDesktop.sightOf(pid, placeOf(spot), true) catch { return null }
+  const field = atspiDesktop.fieldNow()
+  return field == null ? null : atspiDesktop.caretOf(field) catch { return null }
+}
+
+function put(spot: Spot, text: string, end: int | null): bool uses files, shell, network, clock {
+  const last = clock.awake() + CARET_MS
+  let caret = caretIn(spot)
+  while (end != null && caret?.at != null && caret.at < end && clock.awake() < last) {
+    clock.sleep(CARET_POLL_MS)
+    caret = caretIn(spot)
+  }
+  if (caret?.at == null) {
+    return false
+  }
+  return waylandWindows.insert(caret.ref, caret.at, text) catch { return false }
+}
+
+function lettered(spot: Spot, text: string, letters: Map<int, int>) uses files, shell, network, clock fails desktopPlatform.Fault {
+  const at = host()
+  for (const letter of nativeHost.characters(text)) {
+    const code = letter.codePointAt(0)
+    if (letters.has(code)) {
+      at.strike([waylandKeys.keysymOf(letter, letters)])
+    } else if (spot.x != null) {
+      x11Desktop.typePiece([letter], 0) catch (e: x11Desktop.X11Fault) {
+        fail desktopPlatform.Fault { note: e.note }
+      }
+    } else {
+      at.key("control", true, false, [])
+      at.key("shift", true, false, ["control"])
+      at.key("u", true, false, ["control", "shift"])
+      at.key("u", false, false, ["control", "shift"])
+      at.key("shift", false, false, ["control", "shift"])
+      at.key("control", false, false, ["control"])
+      at.strike(nativeHost.characters(`${code.toString(16)} `).map(digit => waylandKeys.keysymOf(digit, letters)))
+    }
+  }
+}
+
+function outOfMenus(pid: int, window: int, bar: atspiItems.Ref) uses files, shell, network, clock fails desktopPlatform.Fault | system.Missing {
+  const end = clock.awake() + x11Background.MENU_WAIT_MS
+  let sure = 0
+  while (clock.awake() < end && sure < x11Background.MENU_SURE && idOf(front()) == window) {
+    const asked = clock.awake()
+    sure = atspiDesktop.inMenus(pid, bar) && clock.awake() - asked < x11Background.MENU_BUSY_MS ? sure + 1 : 0
+    clock.sleep(x11Background.MENU_POLL_MS)
+  }
+  if (sure == x11Background.MENU_SURE) {
+    escaped()
+  }
+}
+
+function shut(window: int) uses files, shell, network, clock fails desktopPlatform.Fault {
+  if (spotOf(window).window.lists.length == 0) {
+    return
+  }
+  escaped()
+  const end = clock.awake() + x11Background.SHUT_WAIT_MS
+  while (clock.awake() < end && spotOf(window).window.lists.length > 0) {
+    clock.sleep(x11Background.SHUT_POLL_MS)
+  }
+}
+
+function pressed(pid: int, window: int, element: desktopDriver.DesktopTreeElement): desktopDriver.DesktopPoint | null uses files, shell, network, clock fails desktopPlatform.Fault | atspiDesktop.SpiFault | system.Missing {
+  const press = atspiDesktop.press(pid, placed(window), element, () => {})
+  const bar = press.bar
+  if (bar != null) {
+    outOfMenus(pid, window, bar)
+  }
+  if (press.item == 0) {
+    return press.at
+  }
+  shut(window) catch (e: desktopPlatform.Fault) {
+    atspiDesktop.unref(press.item)
+    fail e
+  }
+  return atspiDesktop.choose(press.item) ? null : press.at ?? fail atspiDesktop.SpiFault { note: atspiDesktop.NO_PRESS }
+}
+
+function treeRead(ask: nativeHost.HostAsk): nativeHost.HostTree uses files, shell, network, clock {
+  try {
+    const window = ask.window ?? 0
+    return atspiDesktop.tree(ask, window > 0 ? placed(window) : null)
+  } catch (e: desktopPlatform.Fault) {
+    return nativeHost.refusedTree(e.note)
+  } catch (e: system.Missing) {
+    return nativeHost.refusedTree(nativeHost.NO_TREE_READER)
+  }
+}
+
+function permissions(): desktopDriver.DesktopPermissions uses files, shell, network, clock {
+  const at = host()
+  at.displays() catch (e: desktopPlatform.Fault) {
+    if (portalDesktop.answered(e.note)) {
+      return { session: "desktop", screenCapture: "denied", input: "denied", reason: e.note }
+    }
+    return { session: "wayland", screenCapture: "not-required", input: "not-required", reason: e.note }
+  }
+  const grant: desktopDriver.DesktopGrant = at.asks ? "granted" : "not-required"
+  return { session: "desktop", screenCapture: grant, input: grant, reason: at.asks && portalDesktop.asksAgain() ? portalDesktop.NOT_KEPT : null }
+}
+
+function rest() uses files, shell, network, clock {
+  keepWatched(null)
+  host().rest()
+}
+
+function tapped(key: string) uses files, shell, network, clock fails desktopPlatform.Fault {
+  const at = host()
+  at.key(key, true, false, [])
+  at.key(key, false, false, [])
+}
+
+function wrote(pid: int, window: int, write: () => void uses files, shell, network, clock fails desktopPlatform.Fault) uses files, shell, network, clock fails atspiDesktop.SpiFault {
+  try {
+    if (!raise(pid, window)) {
+      fail atspiDesktop.SpiFault { note: nativeHost.NOT_RAISED }
+    }
+    write()
+  } catch (e: desktopPlatform.Fault) {
+    fail atspiDesktop.SpiFault { note: e.note }
+  }
+}
+
+function wheeled(pid: int, window: int, at: desktopDriver.DesktopPoint, notches: int): bool uses files, shell, network, clock fails atspiDesktop.SpiFault {
+  wrote(pid, window, () => host().scroll(at, 0, notches))
+  return true
+}
+
+function platform(): desktopPlatform.Platform {
+  return {
+    proven: true,
+    permissions: _request => permissions(),
+    gateReady: _gate => host().stands(),
+    displays: () => host().displays(),
+    capture: (display, region, _width, _height) => host().capture(display, region),
+    frontmost: () => focusIn(front()),
+    window: windowApp,
+    owner,
+    ownTerminal: (_identity, _tty, window) => ownTerminal(window),
+    tree: treeRead,
+    cursor: () => host().cursor(),
+    move: at => host().move(at),
+    button: (button, down, at, _count) => host().button(button, down, at),
+    click: (at, button, count) => host().click(at, button, count),
+    drag: (_button, at) => host().drag(at),
+    scroll: (at, deltaX, deltaY) => host().scroll(at, deltaX, deltaY),
+    key: (name, down, shifted, active) => host().key(name, down, shifted, active),
+    typeChar: typed,
+    typeWords: typed,
+    seat: (pid, window) => {
+      seated(pid, window) catch { return }
+    },
+    focuses: geckoKeys.focuses,
+    editor: (pid, window, _spot, climb) => spoken(() => {
+      windowApp(pid, window)
+      return atspiDesktop.editorAt(pid, climb)
+    }),
+    landed,
+    under,
+    keysBrought: keysHeld,
+    aim: (_ask, _bounds, _held, _at) => false,
+    unaim: () => {},
+    turn: on => on ? desktopTurn.take() : desktopTurn.drop(),
+    raise,
+    forward: raise,
+    rest: () => rest(),
+    press: (pid, window, element) => spoken(() => pressed(pid, window, element)),
+    point: (pid, window, element) => spoken(() => atspiDesktop.point(pid, placed(window), element, (at, notches) => wheeled(pid, window, at, notches))),
+    scrollToVisible: (pid, window, element, _wheel) => spoken(() => atspiDesktop.scrollToVisible(pid, placed(window), element)),
+    reach: element => spoken(() => atspiDesktop.reach(element.role)),
+    setValue: (pid, window, element, text) => spoken(() => atspiDesktop.setValue(pid, placed(window), element, text, { type: words => wrote(pid, window, () => typed(words)), press: key => wrote(pid, window, () => tapped(key)), front: () => wrote(pid, window, () => {}) })),
+    readElement: (pid, window, element) => spoken(() => atspiDesktop.readElement(pid, placed(window), element)),
+    findApplication,
+    drawn: uncovered,
+    stirred,
+    watch: asked => host().dozes(asked),
+  }
+}

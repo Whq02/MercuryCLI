@@ -4,10 +4,6 @@ function channelUsage(channel: string): string {
   return channel == "general" ? "usage: /general <text>" : channel == "team" ? "usage: /team <name> <text>" : "usage: /whisper <name> <text>"
 }
 
-function blank(c: string): bool {
-  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\u{b}"
-}
-
 function parseChannelArgs(channel: string, args: string): Parsed | null {
   if (channel == "general") {
     return args.trim() == "" ? null : { target: "", text: args }
@@ -27,16 +23,16 @@ function parseChannelArgs(channel: string, args: string): Parsed | null {
     target = rest.slice(1, close)
     at = close + 1
   } else {
-    while (at < rest.length && !blank(rest[at])) {
+    while (at < rest.length && !strings.space(rest[at])) {
       at += 1
     }
     target = rest.slice(0, at)
   }
-  if (at < rest.length && !blank(rest[at])) {
+  if (at < rest.length && !strings.space(rest[at])) {
     return null
   }
   let from = at
-  while (from < rest.length && blank(rest[from])) {
+  while (from < rest.length && strings.space(rest[from])) {
     from += 1
   }
   const text = from > at ? rest.slice(from) : ""
@@ -61,7 +57,7 @@ function postOwnerChannel(post: boardStore.OwnerPost): connectorTypes.BoardPostR
   if (!receipt.ok) {
     return { ok: false, reason: receipt.reason, candidates: receipt.candidates }
   }
-  return { ok: true, eventId: receipt.eventId, seq: receipt.seq, replay: receipt.replay, address: receipt.channel.kind == "general" ? "all" : receipt.channel.target, recipients: receipt.recipients }
+  return { ok: true }
 }
 
 function channelRefusal(receipt: connectorTypes.BoardPostReceiptV1): string {
@@ -75,7 +71,7 @@ function runChannelCommand(channel: string, args: string, mut chatting: chat.Cha
   if (parsed == null) {
     return processSlashCommand.said(channel, args, channelUsage(channel), false, chatting)
   }
-  const receipt = postOwnerChannel({ clientOpId: `owner:${boardSeam.uuid()}`, text: parsed.text, channel, target: parsed.target })
+  const receipt = postOwnerChannel({ clientOpId: `owner:${uuid.randomUUID()}`, text: parsed.text, channel, target: parsed.target })
   if (receipt.ok) {
     return "done"
   }

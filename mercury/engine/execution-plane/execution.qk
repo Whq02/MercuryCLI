@@ -1,12 +1,10 @@
-const EXECUTION_CONTRACT_VERSION = 1
-
 type ExecutionState = "queued" | "starting" | "ready" | "running" | "waiting" | "stopping" | "stopped" | "succeeded" | "failed" | "cancelled" | "unavailable" | "indeterminate"
 
 type ExecutionKind = "process" | "service" | "agent" | "debug-adapter" | "language-server" | "background-job" | "model-turn" | "journey" | "host-run-watch"
 
 type ExecutionLifecycle = "owner" | "session" | "project"
 
-type ExecutionSpec = { version: int, id: string, owner: string, kind: ExecutionKind, label: string, lifecycle: ExecutionLifecycle, cwd?: string, startedBy?: string, metadata?: json.Value }
+type ExecutionSpec = { id: string, owner: string, kind: ExecutionKind, label: string, lifecycle: ExecutionLifecycle, cwd?: string, metadata?: json.Value }
 
 type ExecutionExternalIdentity = { pid?: int, startToken?: string, workerId?: string, adapterId?: string }
 
@@ -14,7 +12,7 @@ type ExecutionOutcome = { code?: int, signal?: string, reason?: string }
 
 type ExecutionRecord = { spec: ExecutionSpec, generation: int, state: ExecutionState, startedAt?: int, updatedAt: int, settledAt?: int, externalIdentity?: ExecutionExternalIdentity, outcome?: ExecutionOutcome, outputRef?: string, evidenceRefs: string[] }
 
-type ExecutionEvent = { type: "registered" | "transition" | "disposed", record: ExecutionRecord, from: ExecutionState | null, to: ExecutionState | null }
+type ExecutionEvent = { type: "registered" | "transition" | "disposed", record: ExecutionRecord, to: ExecutionState | null }
 
 failure ExecutionTransitionError { executionId: string, from: ExecutionState, to: ExecutionState, message: string }
 

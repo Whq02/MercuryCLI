@@ -16,8 +16,6 @@ type MissingHostRecipe = { id: string, label: string, gpu: string, count: int }
 
 const LLAMACPP_ENGINE_SHA = recipePins.LLAMACPP_ENGINE_SHA
 
-const pythonInstall = recipePins.pythonInstall
-
 const MISSING_HOST_RECIPES = recipePins.MISSING_HOST_RECIPES
 
 const HOST_RECIPES = recipePins.HOST_RECIPES
@@ -31,10 +29,6 @@ function prebuiltEngineImage(engine: string | null, image: string): bool {
 
 function hostRecipeVerificationWord(recipe: HostRecipe): HostRecipeVerificationKind {
   return recipe.verified.by
-}
-
-function formatHostOfferLabel(recipe: HostRecipe, detail: string): string {
-  return `${recipe.label}${itemGap.GAP}${detail}`
 }
 
 function standsAlone(hardware: string, at: int, length: int): bool {

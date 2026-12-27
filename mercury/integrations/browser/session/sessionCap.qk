@@ -20,5 +20,5 @@ function parent(owner: string): string {
   const identity = ownerKey.parseOwnerKey(key) catch {
     return owner
   }
-  return ownerKey.makeOwnerKey({ workspace: identity.workspace, sessionId: identity.sessionId, lane: ownerKey.MAIN_LANE })
+  return ownerKey.makeOwnerKey({ ...identity, lane: ownerKey.MAIN_LANE, querySource: null })
 }

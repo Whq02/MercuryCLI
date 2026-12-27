@@ -24,23 +24,13 @@ function detect() uses files, shell {
   settle(off != null && off.kind == "bool" && off.bool, colorize.depth() == "none")
 }
 
-function detabbed(code: string): string {
-  return code.split("\n").map(line => {
-    let tabs = 0
-    while (tabs < line.length && line[tabs] == "\t") {
-      tabs += 1
-    }
-    return repeat("  ", tabs).join("") + line.slice(tabs)
-  }).join("\n")
-}
-
-door function highlightText(language: string, prepared: string): string {
+door function highlightText(language: string, prepared: string, grows: bool): string {
   if (syntaxOff || stripped || prepared == "" || language == "" || colorize.monochromeThemeActive()) {
     return prepared
   }
   const name = useMercuryTokens.themeName()
   const dark = name == "true-black" || name == "dark"
-  return grammarInk.highlight(language, prepared, dark)
+  return grows ? grammarInk.grow(language, prepared, dark) : grammarInk.highlight(language, prepared, dark)
 }
 
 function dimmed(text: string, dim: bool): string {
@@ -48,12 +38,12 @@ function dimmed(text: string, dim: bool): string {
 }
 
 function CliHighlightedCode(code: string, filePath: string, dim: bool = false, skipColoring: bool = false): string {
-  const prepared = detabbed(code)
+  const prepared = filesFile.convertLeadingTabsToSpaces(code)
   const painted = skipColoring ? prepared : highlightFile(filePath, prepared)
   return dimmed(hyperlink.linkifyCodeUrls(painted), dim)
 }
 
 function highlightFile(filePath: string, code: string): string {
   const entry = grammarFacility.patternLanguageForFile(filePath)
-  return highlightText(entry == null ? filePath : entry.name, code)
+  return highlightText(entry == null ? filePath : entry.name, code, false)
 }

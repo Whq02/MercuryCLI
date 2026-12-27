@@ -1,6 +1,6 @@
 const PATH_IS_DIRECTORY: resultText.Pair = { today: "The path is a directory, not a file: {path}", text: "Directory, not a file: {path}" }
 
-const WRITE_NO_CHANGE: resultText.Pair = { today: "No changes were made to {path}: the file content already matches what was provided, so nothing was written.", text: "The content of {path} already matches the input. No change. Nothing written." }
+const SAME_CONTENT = "The file has this content already."
 
 const ZIP_NO_CENTRAL_DIRECTORY: resultText.Pair = { today: "{path} has no zip central directory, so it cannot be rewritten safely.", text: "No zip central directory in {path}. No archive rewrite without risk." }
 
@@ -82,13 +82,25 @@ const UTF8: resultText.Pair = { today: "The result cannot be encoded as UTF-8. S
 
 const CHANGED: resultText.Pair = { today: "The file changed on disk after your last read — the change may be another session's work. Read it again before editing it.", text: "The file changed on disk after your last read. Another session possibly changed it. Read it again before you edit it." }
 
-const APPLIED: resultText.Pair = { today: "The change is applied and its lines count as read (a failed call would have errored); no Read is needed before the next edit.", text: "Change applied. The lines count as read. A failed tool call gives an error. No Read necessary before the next edit." }
+const CHANGED_NEAR = "The file changed on disk after your last read. `old_string` is not in it now."
 
-const CREATED: resultText.Pair = { today: "File created successfully at: {path}\n", text: "Created file: {path}\n" }
+const CHANGED_SINCE: resultText.Pair = { today: "\nThe lines that changed after your last read, as they stand now:\n{rows}\n", text: "\nThe lines that changed after your last read, as they are now:\n{rows}\n" }
 
-const UPDATED: resultText.Pair = { today: "The file {path} has been updated successfully. ", text: "Updated file: {path}. " }
+const LINES_READ: resultText.Pair = { today: "These lines count as read.", text: "These lines count as read." }
 
-const UNREAD: resultText.Pair = { today: "Read the file before overwriting it — it exists and was not read in this session, so it may be another session's work; a prior read of the current content is required.", text: "The file exists. This session did not read it. It can contain changes from another session. Read the current content before you replace the file." }
+const CHANGED_DURING: resultText.Pair = { today: "The file changed on disk while this call was at work, so nothing was written. The lines that changed, as they stand now:\n{rows}\n", text: "The file changed on disk during this call. Nothing written. The changed lines, as they are now:\n{rows}\n" }
+
+const GONE_DURING: resultText.Pair = { today: "The file was deleted while this call was at work, so nothing was written.", text: "The file was deleted during this call. Nothing written." }
+
+const ROWS_READ: resultText.Pair = { today: "These lines count as read. Make the change again on the file as it stands now.", text: "These lines count as read. Make the change again on the current file." }
+
+const READ_AGAIN: resultText.Pair = { today: "Read the file again before editing it.", text: "Read the file again before you edit it." }
+
+const WROTE: resultText.Pair = { today: "", text: "created" }
+
+const REPLACED: resultText.Pair = { today: "", text: "replaced" }
+
+const UNREAD: resultText.Pair = { today: "Read the file before overwriting it — it exists and was not read in this session, so it may be another session's work; a prior read of the current content is required.", text: "The file exists. Read it first." }
 
 const LINE: resultText.Pair = { today: "Line {ranges} was not read; Read(file_path: {quoted}, offset: {start}, limit: {limit}) shows it before replacement.", text: "Line {ranges} not read. Before replacement, use `Read(file_path: {quoted}, offset: {start}, limit: {limit})` to see it." }
 

@@ -8,15 +8,20 @@ type SessionWorkersSnapshot =
 
 type RecordsUnread = { path: string, why: string, words: string }
 
+type Known = { stamp: string, workers: Workers }
+
+type Published = { stamp: string, workers: Workers, rows: Map<string, string> }
+
 type Reading =
   | { kind: "known", workers: Map<string, concourseRecord.ConcourseWorkerRecordV1> }
   | { kind: "absent" }
   | { kind: "unavailable", why: string }
   | { kind: "unusable", why: string }
 
-const SESSION_RECORDS = "the session records"
+const TOGETHER_MS = 100
 
-cache(64) let lastPublished: Map<string, string> = new Map()
+cache(64) let lastKnown: Map<string, Known> = new Map()
+cache(64) let lastPublished: Map<string, Published> = new Map()
 let unread: Map<string, int> = new Map()
 let unstampedRunnerPids: Map<string, Map<string, concourseMarks.PidFields>> = new Map()
 
@@ -39,6 +44,11 @@ function workersStamp(): string uses files, shell {
 }
 
 function readFromDisk(path: string): Reading uses files {
+  const stamp = fileStamp.at(path)
+  const known = knownBefore(path)
+  if (known != null && known.stamp == stamp && stamp != "") {
+    return { kind: "known", workers: known.workers }
+  }
   const text = files.read(path) catch {
     NotFound => return { kind: "absent" }
     Denied => return { kind: "unavailable", why: "EACCES" }
@@ -50,7 +60,12 @@ function readFromDisk(path: string): Reading uses files {
   if (raw.version != 1) {
     return { kind: "unusable", why: "it is not a version 1 session file" }
   }
-  return { kind: "known", workers: raw.workers }
+  let workers = raw.workers
+  for (const [runnerId, rec] of raw.workers) {
+    workers.set(runnerId, scheduleAcross.taken(rec))
+  }
+  rememberKnown(path, { stamp, workers })
+  return { kind: "known", workers }
 }
 
 function readSessionWorkersSnapshot(): SessionWorkersSnapshot uses files, shell {
@@ -77,7 +92,75 @@ function readSessionWorkers(): Map<string, concourseRecord.ConcourseWorkerRecord
   return snapshot.state == "known" ? snapshot.workers : new Map()
 }
 
-function sessionTitles(): Map<string, string> uses files, shell {
+function older(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
+  const dir = daemonHome()
+  if (dir == null) {
+    return null
+  }
+  const held = olderRecords.read(dir, sessionId)
+  return held.state == "held" ? held.record : null
+}
+
+function olderWorkers(): concourseRecord.ConcourseWorkerRecordV1[] uses files, shell {
+  const dir = daemonHome()
+  return dir == null ? [] : olderRecords.all(dir)
+}
+
+function olderSessions(): string[] uses files, shell {
+  const dir = daemonHome()
+  return dir == null ? [] : olderRecords.sessions(dir)
+}
+
+function bringBack(sessionId: string) uses files, shell, clock, screen {
+  const dir = daemonHome()
+  const held: olderRecords.Older = dir == null ? { state: "none" } : olderRecords.read(dir, sessionId)
+  if (dir == null || held.state == "none") {
+    return
+  }
+  if (held.state == "unread") {
+    screen.error(`[daemon] ${held.path} could not be read, so its chat opens without its name`)
+    return
+  }
+  const record = held.record
+  try {
+    updateConcourseWorkers(standing => {
+      let workers = standing
+      if (!workers.values().some(rec => rec.sessionId == sessionId && rec.endedAt == null)) {
+        const runnerId = olderRecords.runnerIdOf(sessionId, workers)
+        workers.set(runnerId, { ...record, runnerId, lastLiveAt: clock.now() })
+      }
+      return workers
+    }, [sessionId])
+  } catch (e: storeLock.LockBusy | RecordsUnread) {
+    screen.error(`[daemon] the record of the older chat ${sessionId} was not brought back: ${e.words}`)
+  }
+}
+
+function bringAllBack(dir: string): int uses files, shell, clock, screen fails storeLock.LockBusy | RecordsUnread {
+  const held = olderRecords.all(dir)
+  if (held.length > 0) {
+    updateConcourseWorkers(standing => {
+      let workers = standing
+      const open = new Set(workers.values().filter(rec => rec.endedAt == null).map(rec => rec.sessionId))
+      for (const record of held) {
+        if (!open.has(record.sessionId)) {
+          const runnerId = olderRecords.runnerIdOf(record.sessionId, workers)
+          workers.set(runnerId, { ...record, runnerId })
+        }
+      }
+      return workers
+    }, held.map(record => record.sessionId), dir)
+  }
+  return olderRecords.sessions(dir).length
+}
+
+type SessionTitles = { held: Map<string, string>, older: Map<string, string> }
+
+function titleOf(titles: SessionTitles, sessionId: string): string | null {
+  return titles.held.get(sessionId) ?? titles.older.get(sessionId)
+}
+
+function sessionTitles(): SessionTitles uses files, shell {
   let titles: Map<string, string> = new Map()
   for (const rec of readSessionWorkers().values()) {
     const title = (rec.title ?? "").trim()
@@ -85,12 +168,29 @@ function sessionTitles(): Map<string, string> uses files, shell {
       titles.set(rec.sessionId, title)
     }
   }
-  return titles
+  const dir = daemonHome()
+  return { held: titles, older: dir == null ? new Map() : olderRecords.titles(dir) }
 }
 
-function publishedText(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string {
-  const file: ConcourseWorkerFileV1 = { version: 1, workers }
-  return `${json.stringify(file)}\n`
+function settled(changed: Workers, before: Published | null): Published {
+  let workers: Workers = new Map()
+  let rows: Map<string, string> = new Map()
+  for (const [runnerId, rec] of changed) {
+    const row = before?.rows.get(runnerId)
+    if (row != null && before?.workers.get(runnerId) == rec) {
+      workers.set(runnerId, rec)
+      rows.set(runnerId, row)
+      continue
+    }
+    const next = settledActivity(rec)
+    workers.set(runnerId, next)
+    rows.set(runnerId, `${json.stringify(runnerId)}:${json.stringify(scheduleAcross.laid(next))}`)
+  }
+  return { stamp: "", workers, rows }
+}
+
+function stands(path: string, next: Published, before: Published | null): bool uses files {
+  return before != null && before.stamp != "" && before.stamp == fileStamp.at(path) && next.rows == before.rows
 }
 
 function settledActivity(rec: concourseRecord.ConcourseWorkerRecordV1): concourseRecord.ConcourseWorkerRecordV1 {
@@ -104,16 +204,25 @@ function settledActivity(rec: concourseRecord.ConcourseWorkerRecordV1): concours
 
 let writes = 0
 
-door function writeCount(): int {
+door function writeCount(ticket: int = 0): int {
+  jobs.heeds(ticket)
   return writes
 }
 
-door function rememberPublished(path: string, text: string) {
-  writes += 1
-  lastPublished.set(path, text)
+door function rememberKnown(path: string, known: Known) {
+  lastKnown.set(path, known)
 }
 
-door function publishedBefore(path: string): string | null {
+door function knownBefore(path: string): Known | null {
+  return lastKnown.get(path)
+}
+
+door function rememberPublished(path: string, published: Published) {
+  writes += 1
+  lastPublished.set(path, published)
+}
+
+door function publishedBefore(path: string): Published | null {
   return lastPublished.get(path)
 }
 
@@ -141,7 +250,7 @@ function stampRememberedRunnerPids(path: string, held: Map<string, concourseReco
   for (const [runnerId, fields] of rememberedRunnerPids(path)) {
     const rec = workers.get(runnerId)
     const pid = fields.pid
-    if (rec == null || rec.endedAt != null || pid == null || !ownerWatch.isProcessAlive(pid)) {
+    if (rec == null || rec.endedAt != null || pid == null || !pidAlive.pidAlive(pid)) {
       continue
     }
     workers.set(runnerId, { ...rec, pid, procStart: fields.procStart, procBirth: fields.procBirth, lastLiveAt: clock.now() })
@@ -170,14 +279,7 @@ function sessionRecordsRefusal(path: string, why: string): RecordsUnread uses sc
 
 function liveRecordsPublishedBefore(path: string): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses files, shell {
   let live: Map<string, concourseRecord.ConcourseWorkerRecordV1> = new Map()
-  const text = publishedBefore(path)
-  if (text == null) {
-    return live
-  }
-  const held = json.parse<ConcourseWorkerFileV1>(text) catch {
-    return live
-  }
-  for (const [runnerId, rec] of held.workers) {
+  for (const [runnerId, rec] of publishedBefore(path)?.workers ?? new Map()) {
     if (rec.endedAt == null && (rec.attachedAt != null || workerIdentity.workerPidAlive(rec))) {
       live.set(runnerId, rec)
     }
@@ -229,20 +331,129 @@ function freshWorkers(path: string): Map<string, concourseRecord.ConcourseWorker
   return new Map()
 }
 
-function updateConcourseWorkers<D, F>(mutate: (workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>) => Map<string, concourseRecord.ConcourseWorkerRecordV1> uses D fails F): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses files, shell, clock, screen, D fails F | storeLock.LockBusy | RecordsUnread {
-  const dir = daemonHome() ?? fail RecordsUnread { path: "daemon", why: "no home folder is set", words: "the session records were not updated: no home folder is set; nothing was written" }
+function batchNow(path: string, began: clock.Awake): recordsBatch.InHand uses files, shell, clock, screen fails storeLock.LockBusy | RecordsUnread {
+  while (true) {
+    const taken = recordsBatch.taken(path, clock.awake())
+    if (taken.state == "none") {
+      break
+    }
+    if (taken.state == "held") {
+      return taken.hand
+    }
+    if (clock.awake() - began >= storeLock.SESSION_RECORDS_LOCK_WAIT_MS) {
+      fail storeLock.busy(path)
+    }
+    pace.beat(50, "a job that ended with the records in its hand wakes nobody")
+  }
+  const held = storeLock.made(path, storeLock.lockDirOf(path), storeLock.SESSION_RECORDS, began)
+  const fresh = catch freshWorkers(path)
+  if (!fresh.ok) {
+    storeLock.unmade(held)
+    fail fresh.failure
+  }
+  const batch: recordsBatch.Batch = { held, fresh: fresh.value, next: null, forgets: [], since: clock.awake() }
+  recordsBatch.begun(path, batch)
+  return { batch, at: batch.since }
+}
+
+function written(dir: string, path: string, batch: recordsBatch.Batch): string uses files, shell, clock, screen {
+  const changed = batch.next
+  if (changed == null) {
+    return ""
+  }
+  let next = changed
+  const leaving = olderRecords.leaving(next.workers, clock.now())
+  if (leaving.length > 0 && olderRecords.readByActiveVersion()) {
+    for (const rec of olderRecords.keep(dir, leaving)) {
+      next.workers.delete(rec.runnerId)
+      next.rows.delete(rec.runnerId)
+    }
+  }
+  if (!stands(path, next, publishedBefore(path))) {
+    files.write(path, `{"version":1,"workers":{${next.rows.values().join(",")}}}\n`) catch (e: files.NotFound | files.Denied) {
+      return `the session records at ${path} were not updated: the file could not be written (${e.path}); nothing was written`
+    }
+    next.stamp = fileStamp.at(path)
+    rememberKnown(path, { stamp: next.stamp, workers: next.workers })
+    rememberPublished(path, next)
+  }
+  forgetRememberedRunnerPids(path)
+  if (batch.forgets.length > 0) {
+    olderRecords.forget(dir, batch.forgets)
+  }
+  return ""
+}
+
+function finished(dir: string, path: string, hand: recordsBatch.InHand): string uses files, shell, clock, screen fails storeLock.LockBusy {
+  if (!recordsBatch.holds(path, hand.at)) {
+    fail storeLock.busy(path)
+  }
+  const why = storeLock.stillHeld(hand.batch.held) ? written(dir, path, hand.batch) : null
+  recordsBatch.closed(path, why)
+  storeLock.unmade(hand.batch.held)
+  storeLock.left(storeLock.lockDirOf(path))
+  return why ?? fail storeLock.busy(path)
+}
+
+function whenWritten(dir: string, path: string, first: int): string uses files, shell, clock, screen fails storeLock.LockBusy {
+  let ticket = first
+  while (true) {
+    clock.wait(ticket, recordsBatch.GONE_MS)
+    const why = recordsBatch.outcomeOf(ticket)
+    if (why != null) {
+      return why
+    }
+    if (!recordsBatch.waitsIn(path, ticket)) {
+      fail storeLock.busy(path)
+    }
+    const taken = recordsBatch.taken(path, clock.awake())
+    if (taken.state == "held") {
+      return finished(dir, path, taken.hand)
+    }
+    ticket = recordsBatch.asksAgain(path, ticket)
+  }
+}
+
+function updateConcourseWorkers<D, F>(mutate: (workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>) => Map<string, concourseRecord.ConcourseWorkerRecordV1> uses D fails F, forgets: string[] = [], at: string | null = null): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses files, shell, clock, screen, D fails F | storeLock.LockBusy | RecordsUnread {
+  const dir = at ?? daemonHome() ?? fail RecordsUnread { path: "daemon", why: "no home folder is set", words: "the session records were not updated: no home folder is set; nothing was written" }
   ensureDaemonHome(dir)
   const path = concourseWorkersPath(dir)
-  return storeLock.withDaemonStoreLock(SESSION_RECORDS, path, () => {
-    const changed = mutate(stampRememberedRunnerPids(path, freshWorkers(path)))
-    let next: Map<string, concourseRecord.ConcourseWorkerRecordV1> = new Map()
-    for (const [runnerId, rec] of changed) {
-      next.set(runnerId, settledActivity(rec))
+  const lockDir = storeLock.lockDirOf(path)
+  const began = clock.awake()
+  storeLock.entered(lockDir)
+  const opened = catch batchNow(path, began)
+  if (!opened.ok) {
+    storeLock.left(lockDir)
+    fail opened.failure
+  }
+  let hand = opened.value
+  const outcome = catch mutate(stampRememberedRunnerPids(path, hand.batch.next?.workers ?? hand.batch.fresh))
+  if (outcome.ok) {
+    hand.batch.next = settled(outcome.value, hand.batch.next ?? publishedBefore(path))
+    hand.batch.forgets.push(...forgets)
+  }
+  let ticket = -1
+  if (storeLock.awaited(lockDir) && clock.awake() - hand.batch.since < TOGETHER_MS) {
+    ticket = recordsBatch.handedOn(path, hand, outcome.ok)
+    if (ticket >= 0 && !storeLock.left(lockDir, true)) {
+      const back = recordsBatch.taken(path, clock.awake())
+      if (back.state == "held") {
+        hand = back.hand
+        ticket = -1
+      }
     }
-    const text = publishedText(next)
-    files.write(path, text)
-    rememberPublished(path, text)
-    forgetRememberedRunnerPids(path)
-    return next
-  })
+  }
+  const mine = ticket < 0 ? finished(dir, path, hand) : null
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  const why = mine ?? whenWritten(dir, path, ticket)
+  if (why != "") {
+    fail RecordsUnread { path, why: "EACCES", words: why }
+  }
+  return publishedBefore(path)?.workers ?? new Map()
+}
+
+function liveRecordOf(session: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
+  return readSessionWorkers().values().find(rec => rec.sessionId == session && rec.endedAt == null)
 }

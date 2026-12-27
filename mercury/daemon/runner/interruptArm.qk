@@ -1,4 +1,5 @@
 const INTERRUPT_DEDUPE_CAP = 200
+const CREW_LAST_WORDS_MS = 1500
 
 let outcomes: Map<string, bool> = new Map()
 let outcomeOrder: string[] = []
@@ -6,10 +7,19 @@ let outcomeOrder: string[] = []
 door function haltHostedCrew(left: string | null = null) uses files {
   if (left != null) {
     crew.holderLeft(left)
-    for (const name of crew.names()) crew.writeSeatMeta(name, true, "running")
+    for (const name of crew.names()) crew.writeSeatMeta(name)
     return
   }
   for (const name of crew.names()) crew.halt(name)
+}
+
+function haltedCrewEnds() uses clock {
+  const until = clock.awake() + CREW_LAST_WORDS_MS
+  for (const name of crew.names()) {
+    const ticket = crew.halting(name) ? crew.freeTicket(name) : 0
+    const left = until - clock.awake()
+    if (ticket != 0 && left > 0) clock.wait(ticket, left)
+  }
 }
 
 door function interruptArm(params: json.Value): bool uses files, shell, random {
@@ -44,17 +54,9 @@ door function interruptArm(params: json.Value): bool uses files, shell, random {
     if (closing) haltHostedCrew(leaving)
     for (const task of shellTaskState.all()) {
       if (task.seat == "" && (closing || task.kind == "bash") && task.backgrounded && (task.status == "running" || task.status == "starting")) {
-        shellTaskState.stopping(task.id, "operator")
+        shellTaskState.stopping(task.id, closing ? "closing" : "operator")
       }
     }
   }
   return interrupted
-}
-
-function cut(): bool {
-  return runnerPorts.interrupted()
-}
-
-function cutWords(): string | null {
-  return runnerPorts.cutWords()
 }

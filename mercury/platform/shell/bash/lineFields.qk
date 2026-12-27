@@ -1,0 +1,70 @@
+const AWK_FIELD = regex.compile("^\\{\\s*print\\s+\\$(\\d+|NF)\\s*;?\\s*\\}\$", "")
+const CUT_FIELD = regex.compile("^-f(\\d+)\$", "")
+const CUT_REST = regex.compile("^-c(\\d+)-\$", "")
+const SEPARATOR = regex.compile("^[^\\w\\s\\\\]\$", "")
+const BLANKS = regex.compile("[ \\t]+", "")
+
+type Field = { separator: string, nth: int, from: int, read: string[] }
+
+function joined(words: string[], options: string[]): string[] {
+  let out: string[] = []
+  for (let i = 0; i < words.length; i += 1) {
+    const valued = options.includes(words[i]) && i + 1 < words.length
+    out.push(valued ? words[i] + words[i + 1] : words[i])
+    i += valued ? 1 : 0
+  }
+  return out
+}
+
+function numberIn(pattern: regex.Regex, word: string): int | null {
+  const found = regex.find(pattern, word, 0)
+  if (found == null) {
+    return null
+  }
+  const named = word.slice(found.groups[2], found.groups[3])
+  return named == "NF" ? -1 : parseInt(named)
+}
+
+function awkField(words: string[]): Field | null {
+  const all = joined(words, ["-F"])
+  const given = all.length > 0 && all[0].startsWith("-F") ? all[0].slice(2) : ""
+  const rest = given == "" ? all : all.slice(1)
+  const nth = rest.length > 0 ? numberIn(AWK_FIELD, rest[0]) : null
+  if (nth == null || rest.slice(1).some(word => word.startsWith("-") || word.includes("=")) || (given != "" && given != "\\t" && !regex.test(SEPARATOR, given))) {
+    return null
+  }
+  return { separator: given == "\\t" ? "\t" : given, nth, from: 0, read: rest.slice(1) }
+}
+
+function cutField(words: string[]): Field | null {
+  const all = joined(words, ["-d", "-f", "-c"])
+  const options = all.filter(word => word.startsWith("-"))
+  const read = all.filter(word => !word.startsWith("-"))
+  const rest = options.length == 1 ? numberIn(CUT_REST, options[0]) : null
+  if (rest != null) {
+    return { separator: "", nth: 0, from: rest - 1, read }
+  }
+  const field = options.find(option => option.startsWith("-f"))
+  const nth = field == null ? null : numberIn(CUT_FIELD, field)
+  const separator = options.find(option => option.startsWith("-d"))?.slice(2) ?? "\t"
+  return nth == null || nth < 1 || separator.length != 1 || options.length > 2 ? null : { separator, nth, from: 0, read }
+}
+
+function fieldAsked(stage: string[]): Field | null {
+  switch (stage[0]) {
+    case "awk":
+      return awkField(stage.slice(1))
+    case "cut":
+      return cutField(stage.slice(1))
+  }
+  return null
+}
+
+function fieldOf(line: string, field: Field): string {
+  if (field.nth == 0) {
+    return line.slice(field.from)
+  }
+  const parts = field.separator == "" ? regex.split(BLANKS, line).filter(part => part != "") : line.split(field.separator)
+  const at = field.nth < 0 ? parts.length : field.nth
+  return at >= 1 && at <= parts.length ? parts[at - 1] : (field.separator == "" ? "" : line)
+}

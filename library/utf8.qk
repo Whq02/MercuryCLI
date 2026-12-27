@@ -75,6 +75,14 @@ function start(text: string, at: int): int {
   return at > 0 ? unit(text, at) : 0
 }
 
+function ahead(text: string, at: int): int {
+  let from = at < 0 ? 0 : at < text.length ? at : text.length
+  while (from < text.length && (text.charCodeAt(from) & 0xc0) == 0x80) {
+    from += 1
+  }
+  return from
+}
+
 function next(text: string, at: int): int {
   const from = at > 0 ? at : 0
   if (from >= text.length) {
@@ -117,6 +125,26 @@ function slice(text: string, from: int, to: int): string {
     at = end
   }
   return start < 0 ? "" : text.slice(start, text.length)
+}
+
+function clip(text: string, most: int): string {
+  if (most < 1) {
+    return ""
+  }
+  if (text.length <= most || slice(text, 0, most).length == text.length) {
+    return text
+  }
+  return slice(text, 0, most - 1) + "…"
+}
+
+function ending(text: string, most: int): string {
+  if (most < 1) {
+    return ""
+  }
+  if (text.length <= most || count(text) <= most) {
+    return text
+  }
+  return most == 1 ? "…" : "…" + slice(text, 1 - most, count(text))
 }
 
 function previous(text: string, at: int): int {
@@ -215,4 +243,12 @@ function decodeAt(text: string, at: int): int
 
 function unmarked(text: string): string {
   return text.startsWith(MARK) ? text.slice(MARK.length) : text
+}
+
+function joined(bytes: int[]): string {
+  let parts: string[] = []
+  for (let at = 0; at < bytes.length; at += 4096) {
+    parts.push(String.fromCharCode(...bytes.slice(at, at + 4096 < bytes.length ? at + 4096 : bytes.length)))
+  }
+  return parts.join("")
 }

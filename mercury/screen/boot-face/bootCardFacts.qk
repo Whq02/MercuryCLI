@@ -12,20 +12,16 @@ type BootProjectFact = {
   base: string,
   ageMs: int,
   sessionId: string | null,
-  transcriptPath: string | null,
-  firstChatAt: int | null,
-  firstSessionId: string | null
+  transcriptPath: string | null
 }
 
-type BootCardFacts = { cwdProject: BootProjectFact | null, recentLast: BootProjectFact | null, pickerProjects: BootProjectFact[] }
-
-type NewestChat = { sessionId: string, transcriptPath: string, ageMs: int }
+type BootCardFacts = { cwdProject: BootProjectFact | null, recentLast: BootProjectFact | null }
 
 type GroundAnswer = { at: int, answer: bool }
 
-type ProjectIdentity = { dir: string, name: string, key: string, catalogued: bool, firstChatAt: int | null, newestChat: NewestChat | null }
+type ProjectIdentity = { dir: string, name: string }
 
-type ProjectCard = { schema: int, dir: string, firstChatAt: int, firstSessionId: string }
+type ProjectCard = { dir: string, firstChatAt: int }
 
 type Newest = { file: string, mtime: int, lastUsedMs: int | null }
 
@@ -52,13 +48,9 @@ function readHead(file: string, n: int): string uses files fails files.NotFound 
   return files.part(file, 0, n)
 }
 
-function normPath(p: string): string {
-  return p.split("\\").join("/")
-}
-
 function isTmpPath(p: string, tmp: string): bool {
-  const n = normPath(p)
-  let tmpN = tmp == "" ? "" : normPath(tmp)
+  const n = filesPath.slashed(p)
+  let tmpN = tmp == "" ? "" : filesPath.slashed(tmp)
   while (tmpN.endsWith("/")) {
     tmpN = tmpN.slice(0, tmpN.length - 1)
   }
@@ -118,7 +110,7 @@ function readProjectCard(store: string): ProjectCard | null uses files {
   if (wirecore.number(raw, "schema") != 1 || wirecore.text(raw, "dir") == "" || time == null) {
     return null
   }
-  return { schema: 1, dir: wirecore.text(raw, "dir"), firstChatAt: time, firstSessionId: wirecore.text(raw, "firstSessionId") }
+  return { dir: wirecore.text(raw, "dir"), firstChatAt: time }
 }
 
 function recencyOf(r: Ranked): sessionIndex.Recency {
@@ -229,13 +221,6 @@ function transcriptCwd(file: string): string | null uses files {
   return sessionStoragePortable.extractJsonStringField(head, "cwd")
 }
 
-function isDirectory(path: string): bool uses files {
-  const st = files.stat(path) catch {
-    return false
-  }
-  return st.kind == "folder"
-}
-
 function firstChatOf(card: ProjectCard | null): int | null {
   if (card == null) {
     return null
@@ -253,9 +238,7 @@ function factOf(dir: string, facts: StoreDirFacts, newest: Newest, nowMs: int): 
     base: projectDisplayName(dir),
     ageMs: max(0, nowMs - (lastUsedMs ?? mtime)),
     sessionId: sessionIdOf(newest.file),
-    transcriptPath: newest.file,
-    firstChatAt: firstChatOf(card),
-    firstSessionId: card != null && card.firstSessionId.length > 0 ? card.firstSessionId : null
+    transcriptPath: newest.file
   }
 }
 
@@ -280,7 +263,7 @@ function capDirsByRecency(root: string, names: string[]): string[] uses files {
 }
 
 function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): BootCardFacts uses files, shell, clock {
-  const empty: BootCardFacts = { cwdProject: null, recentLast: null, pickerProjects: [] }
+  const empty: BootCardFacts = { cwdProject: null, recentLast: null }
   const skip = excludeSessionId == "" ? "" : `${excludeSessionId}.jsonl`
   const held = queries.sessionsHeldByWindows()
   const ownStore = sessionStoragePortable.getProjectDir(cwd)
@@ -290,7 +273,7 @@ function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): B
   }
   if (ownStore != null && own != null && own.newest != null) {
     const cwdProject = factOf(cwd, own, lastHeld(cwd, ownStore, own.newest, [...held, excludeSessionId], nowMs), nowMs)
-    return { cwdProject, recentLast: cwdProject, pickerProjects: [] }
+    return { cwdProject, recentLast: cwdProject }
   }
   const root = transcriptsPaths.getProjectsDir()
   if (root == null) {
@@ -326,7 +309,7 @@ function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): B
     if (!homeIsTmp && isTmpPath(sessionCwd, tmp)) {
       continue
     }
-    if (!isDirectory(sessionCwd)) {
+    if (!folders.folder(sessionCwd)) {
       continue
     }
     const fact = factOf(sessionCwd, facts, newest, nowMs)
@@ -339,7 +322,7 @@ function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): B
     bestMtime = mtime
     bestLastUsedMs = lastUsedMs
   }
-  return { cwdProject: null, recentLast: best, pickerProjects: [] }
+  return { cwdProject: null, recentLast: best }
 }
 
 function workedInProjects(excludeSessionId: string, nowMs: int): BootProjectFact[] uses files, shell, clock {
@@ -372,7 +355,7 @@ function workedInProjects(excludeSessionId: string, nowMs: int): BootProjectFact
     const e = perDir[i]
     const newest = e.newest
     const sessionCwd: string | null = e.card != null ? e.card.dir : newest != null ? transcriptCwd(newest.file) : null
-    if (sessionCwd == null || sessionCwd == "" || (!homeIsTmp && isTmpPath(sessionCwd, tmp)) || !isDirectory(sessionCwd) || seen.some(s => s.dir == sessionCwd)) {
+    if (sessionCwd == null || sessionCwd == "" || (!homeIsTmp && isTmpPath(sessionCwd, tmp)) || !folders.folder(sessionCwd) || seen.some(s => s.dir == sessionCwd)) {
       continue
     }
     const recency = dirRecency(e)
@@ -381,9 +364,7 @@ function workedInProjects(excludeSessionId: string, nowMs: int): BootProjectFact
       base: projectDisplayName(sessionCwd),
       ageMs: max(0, nowMs - (recency.lastUsedMs ?? recency.mtimeMs)),
       sessionId: newest != null ? sessionIdOf(newest.file) : null,
-      transcriptPath: newest != null ? newest.file : null,
-      firstChatAt: firstChatOf(e.card),
-      firstSessionId: e.card != null && e.card.firstSessionId.length > 0 ? e.card.firstSessionId : null
+      transcriptPath: newest != null ? newest.file : null
     })
     if (seen.length >= 10) {
       break
@@ -457,18 +438,12 @@ function parkedSessionsOf(projectDir: string, excludeSessionId: string, cap: int
 
 function projectIdentity(dir: string, nowMs: int): ProjectIdentity uses files, shell, clock {
   const key = sessionStoragePortable.getProjectDir(dir) ?? ""
-  let facts: StoreDirFacts | null = null
   if (key != "") {
-    facts = readStoreDirFacts(key, "", true, null, false, [], nowMs)
+    readStoreDirFacts(key, "", true, null, false, [], nowMs)
   }
-  const newest: Newest | null = facts != null ? facts.newest : null
   return {
     dir,
-    name: projectDisplayName(dir),
-    key,
-    catalogued: facts != null,
-    firstChatAt: facts != null && facts.card != null ? facts.card.firstChatAt : null,
-    newestChat: newest != null ? { sessionId: sessionIdOf(newest.file), transcriptPath: newest.file, ageMs: max(0, nowMs - (newest.lastUsedMs ?? newest.mtime)) } : null
+    name: projectDisplayName(dir)
   }
 }
 
@@ -507,7 +482,7 @@ function currentProject(nowMs: int): ProjectIdentity uses files, shell, clock {
 }
 
 function catalogFirstChat(dir: string, sessionId: string, nowMs: int) uses files, shell, clock, random, screen {
-  projectLocalPaths.initializeProjectLocalEstate(dir)
+  projectLocalPaths.hideStandingFiles(dir)
   const store = sessionStoragePortable.getProjectDir(dir)
   if (store != null && !folders.exists(paths.join(filesPath.style(), store, PROJECT_CARD_FILE))) {
     ledger.ensured(store)

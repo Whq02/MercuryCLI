@@ -3,7 +3,6 @@ const TS_SETTINGS = `{"format":{"tabSize":2,"indentSize":2,"convertTabsToSpaces"
 const MERCURY_WEB_SERVER_NAME = "mercury-web"
 const MERCURY_QK_SERVER_NAME = "quickls"
 
-const IDLE_STOP_MS = 600000
 const TS_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".ts": "typescript", ".tsx": "typescriptreact", ".mts": "typescript", ".cts": "typescript", ".js": "javascript", ".jsx": "javascriptreact", ".mjs": "javascript", ".cjs": "javascript" }
 const WEB_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".html": "html", ".htm": "html", ".css": "css", ".scss": "scss", ".less": "less", ".json": "json", ".jsonc": "jsonc", ".yaml": "yaml", ".yml": "yaml" }
 const QK_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".qk": "quicksilver" }
@@ -57,7 +56,7 @@ function probeBuiltinTsServer(cwd: string): TsProbe uses files, shell {
   let dir = paths.normalize(system, cwd)
   for (let i = 0; i < 40 && probe.projectVersion == ""; i += 1) {
     const home = paths.join(system, dir, "node_modules/typescript")
-    probe.projectVersion = nativeVersionAt(home)
+    probe.projectVersion = folders.exists(home) && trust.hasYes(dir) ? nativeVersionAt(home) : ""
     if (probe.projectVersion != "") {
       probe.typescriptPath = nativeExecutable(home)
     }
@@ -95,10 +94,11 @@ function builtinTsServer(cwd: string): Named[] uses files, shell {
     return []
   }
   let config = lspTypes.blank(probe.typescriptPath, ["--lsp", "-stdio"], TS_EXTENSION_TO_LANGUAGE, "mercury-builtin")
+  helperMemory.typescript(config.env)
   config.workspaceFolder = cwd
   config.startupTimeout = 30000
   config.maxRestarts = 2
-  config.idleTimeoutMs = IDLE_STOP_MS
+  config.copies = 4
   config.pullIsPush = true
   config.diagnosticSource = MERCURY_TS_SERVER_NAME
   config.packs = probe.typescriptSource == "packaged" ? ["typescript"] : []
@@ -115,9 +115,10 @@ function builtinWebServer(cwd: string): Named[] uses files, shell {
   if (entry.script == "") {
     return []
   }
-  let config = lspTypes.blank(node.entry, [entry.script, "--lsp-web-sidecar"], WEB_EXTENSION_TO_LANGUAGE, "mercury-builtin")
+  let config = lspTypes.blank(node.entry, [helperMemory.YOUNG_4_MB, entry.script, "--lsp-web-sidecar"], WEB_EXTENSION_TO_LANGUAGE, "mercury-builtin")
   config.env.set("MERCURY_LSP_MODULES", modules.root)
   compileCachePath.apply(config.env)
+  helperMemory.allocator(config.env)
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) {
     config.env.set("LD_LIBRARY_PATH", libraries)
@@ -125,7 +126,6 @@ function builtinWebServer(cwd: string): Named[] uses files, shell {
   config.workspaceFolder = cwd
   config.startupTimeout = 30000
   config.maxRestarts = 2
-  config.idleTimeoutMs = IDLE_STOP_MS
   config.packs = ["node", "languageservices"]
   return [{ name: MERCURY_WEB_SERVER_NAME, config }]
 }

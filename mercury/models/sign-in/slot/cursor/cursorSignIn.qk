@@ -12,12 +12,12 @@ function hosts(_fields: Map<string, string>): string[] {
 }
 
 function expiryOf(token: string, now: int): int {
-  const exp = claims(token).exp
-  return exp > 0 ? exp * 1000 - EXPIRY_MARGIN_MS : now + UNSTATED_LIFETIME_MS
+  const ends = openaiAccounts.jwtEndsAt(token, now)
+  return ends == null ? now + UNSTATED_LIFETIME_MS : ends - EXPIRY_MARGIN_MS
 }
 
 function emailOf(run: slotSignIn.Run, token: string): string | null uses network {
-  const subject = claims(token).sub
+  const subject = subjectOf(token)
   if (subject == "") {
     return null
   }
@@ -89,9 +89,9 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
   if (standing == null) {
     fail slotSignIn.Ended { message: "Cursor gave this sign-in no refresh token" }
   }
-  const answer = slotIo.fetch(run, "POST", `${cursorIdentity.API}${cursorIdentity.TOKEN_ROUTE}`, { "content-type": "application/json" }, `{"grant_type":"refresh_token","client_id":"${cursorIdentity.RENEWAL_CLIENT}","refresh_token":${wirecore.quote(standing ?? "")}}`)
+  const answer = slotIo.fetchWithin(run, "POST", `${cursorIdentity.API}${cursorIdentity.TOKEN_ROUTE}`, { "content-type": "application/json" }, `{"grant_type":"refresh_token","client_id":"${cursorIdentity.RENEWAL_CLIENT}","refresh_token":${wirecore.quote(standing)}}`, refreshTurn.DEADLINE_MS)
   if (answer.status < 200 || answer.status > 299) {
-    fail slotSignIn.Failed { message: `Cursor did not renew the sign-in (HTTP ${answer.status})` }
+    fail slotSignIn.Failed { message: `Cursor did not renew the sign-in (HTTP ${answer.status})`, status: answer.status }
   }
   const body = wirecore.parse(answer.text)
   const logout = wirecore.at(body, "shouldLogout")
@@ -104,7 +104,7 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
   }
   slotIo.secret(accessToken)
   const given = wirecore.text(body, "refresh_token")
-  const refreshToken = given != "" ? given : standing ?? ""
+  const refreshToken = given != "" ? given : standing
   slotIo.secret(refreshToken)
   const renewed: slotSignIn.Login = { ...login, accessToken, refreshToken, expiresAtMs: expiryOf(accessToken, slotIo.now()) }
   if (login.who != null) {
@@ -122,13 +122,6 @@ function route(_login: slotSignIn.Login, _model: string): slotSignIn.Route | nul
   return { dialect: "cursor" }
 }
 
-type Claims = { exp: int, sub: string }
-
-function claims(token: string): Claims {
-  if (token.split(".").length != 3) {
-    return { exp: 0, sub: "" }
-  }
-  const payload = openaiAccounts.decodeJwtPayload(token)
-  const exp = wirecore.at(payload, "exp")
-  return { exp: exp != null && exp.kind == "int" ? exp.int : 0, sub: wirecore.text(payload, "sub").trim() }
+function subjectOf(token: string): string {
+  return token.split(".").length == 3 ? wirecore.text(crypto.jwtClaims(token), "sub").trim() : ""
 }

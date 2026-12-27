@@ -1,10 +1,6 @@
-function afterFoldBoundary(history: dialog.Turn[]): dialog.Turn[] {
-  return systemMessages.getMessagesAfterFoldBoundary(history)
-}
-
 function deliveredHeads(history: dialog.Turn[]): string[] {
   let heads: string[] = []
-  for (const turn of history) {
+  for (const turn of stepMemory.attached(history)) {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == "critical_system_reminder") {
         heads.push(wirecore.text(part.fields ?? null, "content").split("\n")[0])
@@ -14,9 +10,9 @@ function deliveredHeads(history: dialog.Turn[]): string[] {
   return heads
 }
 
-function getToolManualAttachments(request: dialog.Request): contextCapsule.Raw[] uses files, shell {
-  const messages = afterFoldBoundary(request.history)
-  let names = toolSearch.extractDiscoveredToolNames(messages)
+function getToolManualAttachments(request: dialog.Request, requested: string[]): contextCapsule.Raw[] uses files, shell {
+  const messages = request.history
+  let names = toolSearch.extractDiscoveredToolNames(messages).concat(requested)
   for (const turn of messages) {
     if (turn.role == "assistant") {
       for (const part of turn.parts) {

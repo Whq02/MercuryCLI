@@ -1,5 +1,3 @@
-const SHARED_INSTRUCTION_FILE = "AGENTS.md"
-
 const WINDSURF_LEGACY_GLOBAL = ".windsurf/global_rules.md"
 
 const WINDSURF_PREFERRED_GLOBAL = ".devin/global_rules.md"

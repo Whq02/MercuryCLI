@@ -1,0 +1,144 @@
+sealed type Ticket = { post: driver.CachePost, model: string, credential: string, signIns: string, left: int, pace: cacheLife.Pace, at: int, due: int, resting: bool }
+
+const RENEWED_SOON = 1000
+
+let tickets: Map<string, Ticket> = new Map()
+let watching = false
+
+function kept(seat: string, model: string, post: driver.CachePost | null, usage: dialog.Usage, sentOn: string | null, signIns: string) uses clock, network, files, shell, screen, random, secrets {
+  if (post == null) {
+    return
+  }
+  cacheLife.touched(seat, model, post.startedAt)
+  const left = idleRefresh.kept(usage) ? cacheLife.renewals(seat, model, true) : 0
+  if (sentOn == null || left < 1) {
+    return
+  }
+  began(seat, post, model, sentOn, signIns, left)
+}
+
+door function began(seat: string, post: driver.CachePost, model: string, credential: string, signIns: string, left: int) uses clock, network, files, shell, screen, random, secrets {
+  const pace = cacheLife.pace(seat, model)
+  tickets.set(seat, { post, model, credential, signIns, left, pace, at: post.startedAt, due: post.startedAt + pace.first, resting: false })
+  if (!watching) {
+    watching = true
+    jobs.kept(spawn watch())
+  }
+}
+
+door function over(seat: string): Ticket | null {
+  const had = tickets.get(seat)
+  tickets.delete(seat)
+  return had
+}
+
+door function rests(seat: string) uses clock, files, shell, random {
+  const ticket = tickets.get(seat)
+  if (ticket == null) {
+    cacheLife.left(seat, clock.now())
+    return
+  }
+  const awaits = boardStore.awaits(crew.agentOf(seat))
+  if (awaits) {
+    const turns = ticket.post.turns
+    const lighter = pruneToolResults.afterRest(turns, seat, clock.now())
+    if (lighter != null) cacheLife.lightens(seat, ticket.model, roughTokenEstimation.roughTokenCountEstimationForMessages(lighter.messages), roughTokenEstimation.roughTokenCountEstimationForMessages(turns))
+    cacheLife.waits(seat, ticket.model)
+  }
+  const left = awaits ? cacheLife.renewals(seat, ticket.model, false) : 0
+  if (!awaits) {
+    cacheLife.left(seat, clock.now())
+  }
+  if (left < 1) {
+    tickets.delete(seat)
+    return
+  }
+  const pack = ticket.post.packed
+  tickets.set(seat, { ...ticket, left, resting: true, post: pack == null ? ticket.post : pack(ticket.post.turns) })
+}
+
+door function nextDue(now: int): int {
+  if (tickets.size == 0) {
+    watching = false
+    return -1
+  }
+  let next = -1
+  for (const ticket of tickets.values()) {
+    if (ticket.due >= 0 && (next < 0 || ticket.due < next)) {
+      next = ticket.due
+    }
+  }
+  return next < 0 ? now + RENEWED_SOON : next
+}
+
+door function renewDue(now: int) uses clock, network, files, shell, screen, random, secrets {
+  for (const seat of [...tickets.keys()]) {
+    const ticket = tickets.get(seat)
+    if (ticket == null || ticket.due < 0 || ticket.due > now) {
+      continue
+    }
+    tickets.set(seat, { ...ticket, due: -1 })
+    jobs.kept(spawn renew(seat, ticket))
+  }
+}
+
+door function settled(seat: string, at: int, started: int, usage: dialog.Usage | null) {
+  const ticket = tickets.get(seat)
+  if (ticket == null || ticket.at != at) {
+    return
+  }
+  if (usage == null || usage.cached <= 0 || usage.written > 0 || ticket.left < 2) {
+    tickets.delete(seat)
+    return
+  }
+  tickets.set(seat, { ...ticket, left: ticket.left - 1, at: started, due: started + ticket.pace.later })
+}
+
+door function waits(seat: string, at: int): bool {
+  return tickets.get(seat)?.at == at
+}
+
+function stands(seat: string, ticket: Ticket, now: int): bool uses files, shell {
+  return now < ticket.at + ticket.pace.lasts && (ticket.resting ? boardStore.awaits(crew.agentOf(seat)) : !crew.halted(seat)) && ticket.signIns == signInLedger.ledgerStamp() && !(ticket.credential == "sign-in" && anthropicLimits.anthropicWindowClosed(anthropicLimits.getCurrentLimits(), now))
+}
+
+function renew(seat: string, ticket: Ticket) uses clock, network, files, shell, screen, random, secrets {
+  let started = clock.now()
+  let usage: dialog.Usage | null = null
+  try {
+    if (stands(seat, ticket, started)) {
+      if (idleRefresh.paid(seat, ticket.model, ticket.credential)) {
+        const ends = ticket.at + ticket.pace.lasts
+        let got = idleRefresh.renewed(seat, ticket.post, ends - started, ticket.model, ticket.credential, started)
+        if (got.again > 0) {
+          clock.sleep(got.again)
+          const now = clock.now()
+          if (waits(seat, ticket.at) && stands(seat, ticket, now)) {
+            started = now
+            got = idleRefresh.renewed(seat, ticket.post, ends - started, ticket.model, ticket.credential, started)
+          }
+        }
+        usage = got.usage
+      } else {
+        cacheLife.left(seat, started)
+      }
+    }
+  } finally {
+    settled(seat, ticket.at, started, usage)
+  }
+}
+
+function watch() uses clock, network, files, shell, screen, random, secrets {
+  while (true) {
+    const now = clock.now()
+    const next = nextDue(now)
+    if (next < 0) {
+      return
+    }
+    if (next > now) {
+      clock.sleep(next - now)
+    } else {
+      renewDue(now)
+    }
+  }
+}

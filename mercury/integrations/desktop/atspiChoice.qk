@@ -1,0 +1,102 @@
+const LIST = "list"
+const LINE = "text"
+const OPEN_MS = 1000
+const MOVE_MS = 400
+const POLL_MS = 8
+const ROUNDS = 5
+const NAMED_MOST = 12
+const NAME_BYTES = 40
+
+function heldBy(items: atspiItems.Items, holder: atspiItems.Ref): atspiItems.Ref[] uses shell, clock fails system.Missing {
+  return atspiItems.answers(items, [atspiItems.call(holder, "Accessible", "GetChildren")])[0]?.refs ?? []
+}
+
+function rolesOf(items: atspiItems.Items, held: atspiItems.Ref[]): string[] uses shell, clock fails system.Missing {
+  return atspiItems.answers(items, held.map(ref => atspiItems.call(ref, "Accessible", "GetRole"))).map(role => atspiItems.roleName(role?.numbers[0] ?? 0))
+}
+
+function wrote(items: atspiItems.Items, line: atspiItems.Ref, text: string): bool uses shell, clock fails system.Missing {
+  atspiItems.answers(items, [{ to: line, face: `${atspiItems.FACE}EditableText`, member: "SetTextContents", unsigned: false, numbers: [], words: [text] }])
+  return comes(MOVE_MS, () => atspiItems.answers(items, [atspiItems.call(line, "Text", "GetText", [0, -1])])[0]?.words[0] == text)
+}
+
+function open(items: atspiItems.Items, list: atspiItems.Ref): bool uses shell, clock fails system.Missing {
+  return atspiItems.placedOnScreen(items, [list])[0]
+}
+
+function currentOf(items: atspiItems.Items, rows: atspiItems.Ref[]): int uses shell, clock fails system.Missing {
+  return atspiItems.answers(items, rows.map(row => atspiItems.call(row, "Accessible", "GetState"))).findIndex(each => each != null && ((each.numbers[0] >> atspiDesktop.STATE_FOCUSED) & 1) == 1)
+}
+
+function comes(ms: int, test: () => bool uses shell, clock fails system.Missing): bool uses shell, clock fails system.Missing {
+  const end = clock.awake() + ms
+  while (!test()) {
+    if (clock.awake() >= end) {
+      return false
+    }
+    clock.sleep(POLL_MS)
+  }
+  return true
+}
+
+function told(names: string[]): string {
+  const some = names.slice(0, NAMED_MOST).map(name => json.stringify(utf8.clip(name, NAME_BYTES))).join(", ")
+  return names.length > NAMED_MOST ? `${some} and ${names.length - NAMED_MOST} more` : some
+}
+
+function moved(items: atspiItems.Items, rows: atspiItems.Ref[], at: int, hands: atspiDates.Hands): bool uses files, shell, network, clock fails system.Missing | atspiDesktop.SpiFault {
+  const press = hands.press
+  for (let round = 0; round < ROUNDS; round += 1) {
+    const now = currentOf(items, rows)
+    if (now == at) {
+      return true
+    }
+    for (let left = Math.abs(at - now); left > 0; left -= 1) {
+      press(at > now ? "down" : "up")
+    }
+    comes(MOVE_MS, () => currentOf(items, rows) == at)
+  }
+  return false
+}
+
+function put(app: int, ref: int, text: string, hands: atspiDates.Hands): bool uses files, shell, network, clock fails system.Missing | atspiDesktop.SpiFault {
+  const items = atspiItems.empty(app)
+  const box = atspiItems.refOf(ref)
+  const held = items.qt ? heldBy(items, box) : []
+  const roles = rolesOf(items, held)
+  const line = held.at(roles.indexOf(LINE))
+  if (roles.includes(LINE) && line != null) {
+    return wrote(items, line, text)
+  }
+  const list = held.at(roles.indexOf(LIST))
+  if (!roles.includes(LIST) || list == null) {
+    return false
+  }
+  const states = atspiItems.answers(items, [atspiItems.call(box, "Accessible", "GetState")])[0]?.numbers[0] ?? 0
+  if (((states >> atspiDesktop.STATE_SENSITIVE) & 1) == 0) {
+    fail atspiDesktop.SpiFault { note: nativeHost.ELEMENT_OFF }
+  }
+  const rows = heldBy(items, list)
+  const names = atspiItems.answers(items, [box, ...rows].map(each => atspiItems.property(each, "Accessible", "Name"))).map(each => each?.words[0] ?? "")
+  const wanted = fastRoad.normalized(text)
+  if (fastRoad.normalized(names[0]) == wanted) {
+    return true
+  }
+  const at = names.slice(1).findIndex(name => fastRoad.normalized(name) == wanted)
+  if (at < 0) {
+    fail atspiDesktop.SpiFault { note: `this list has no item ${json.stringify(text)}. It has ${told(names.slice(1))}` }
+  }
+  const press = hands.press
+  if (!open(items, list) && (!atspiDesktop.acted(ref) || !comes(OPEN_MS, () => open(items, list)))) {
+    return false
+  }
+  if (!moved(items, rows, at, hands)) {
+    press("escape")
+    fail atspiDesktop.SpiFault { note: `the item ${json.stringify(names[at + 1])} could not be reached in this list` }
+  }
+  press("enter")
+  if (!comes(OPEN_MS, () => !open(items, list))) {
+    fail atspiDesktop.SpiFault { note: "the list stays open after the choice" }
+  }
+  return true
+}

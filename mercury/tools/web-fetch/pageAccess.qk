@@ -1,3 +1,5 @@
+const BOX_ALONE = 400
+
 function pageAccessNotice(html: string): resultText.Pair | null {
   if (paywalled(html)) {
     return webFetchResultWords.PAYWALL_MESSAGE
@@ -18,15 +20,15 @@ function paywalled(html: string): bool {
     let at = lower.indexOf(tag)
     while (at != -1 && !gated) {
       const after = at + tag.length
-      if (after < lower.length && (lower[after] == ">" || jsSpace.ascii(lower.charCodeAt(after)))) {
+      if (after < lower.length && (lower[after] == ">" || asciiKinds.blank(lower.charCodeAt(after)))) {
         const end = lower.indexOf(">", after)
         const attributes = html.slice(after, end == -1 ? html.length : end)
         const names = `${htmlText.readAttribute(attributes, "id") ?? ""} ${htmlText.readAttribute(attributes, "class") ?? ""}`.toLowerCase()
         let k = names.indexOf("paywall")
         while (k != -1) {
-          const before = k == 0 || jsSpace.ascii(names.charCodeAt(k - 1)) || names[k - 1] == "_" || names[k - 1] == "-"
+          const before = k == 0 || asciiKinds.blank(names.charCodeAt(k - 1)) || names[k - 1] == "_" || names[k - 1] == "-"
           const e = k + 7
-          const behind = e == names.length || jsSpace.ascii(names.charCodeAt(e)) || names[e] == "_" || names[e] == "-"
+          const behind = e == names.length || asciiKinds.blank(names.charCodeAt(e)) || names[e] == "_" || names[e] == "-"
           if (before && behind) {
             gated = true
             break
@@ -115,17 +117,18 @@ function gatedNode(root: json.Value): bool {
 
 function challenged(html: string): bool {
   const lower = html.toLowerCase()
+  let box = false
   for (const attr of ["id", "class"]) {
     let at = lower.indexOf(attr)
     while (at != -1) {
-      if (at == 0 || !extractHtml.wordByte(lower.charCodeAt(at - 1))) {
+      if (at == 0 || !asciiKinds.word(lower.charCodeAt(at - 1))) {
         let j = at + attr.length
-        while (j < lower.length && jsSpace.ascii(lower.charCodeAt(j))) {
+        while (j < lower.length && asciiKinds.blank(lower.charCodeAt(j))) {
           j += 1
         }
         if (j < lower.length && lower[j] == "=") {
           j += 1
-          while (j < lower.length && jsSpace.ascii(lower.charCodeAt(j))) {
+          while (j < lower.length && asciiKinds.blank(lower.charCodeAt(j))) {
             j += 1
           }
           if (j < lower.length && (lower[j] == "\"" || lower[j] == "'")) {
@@ -134,10 +137,13 @@ function challenged(html: string): bool {
               end += 1
             }
             const value = lower.slice(j + 1, end)
-            for (const mark of ["cf-chl", "cf-challenge", "g-recaptcha", "h-captcha"]) {
+            for (const mark of ["cf-chl", "cf-challenge"]) {
               if (value.includes(mark)) {
                 return true
               }
+            }
+            for (const mark of ["g-recaptcha", "h-captcha"]) {
+              box = box || value.includes(mark)
             }
           }
         }
@@ -145,5 +151,5 @@ function challenged(html: string): bool {
       at = lower.indexOf(attr, at + 1)
     }
   }
-  return false
+  return box && utf8.count(jsSpace.collapse(htmlText.htmlToText(extractHtml.cleaned(html)))) < BOX_ALONE
 }

@@ -24,8 +24,8 @@ function projectSession(id: string, parameter: string): string uses files, shell
   if (id == "" || !uuidShaped(id)) {
     fail badParameter("A session_id UUID is required", [parameter])
   }
-  const dir = sessionStoragePortable.getProjectDir(processState.getOriginalCwd()) ?? ""
-  const file = paths.join(gitRoot.style(), dir, `${id}.jsonl`)
+  const dir = sessionStoragePortable.getProjectDir(filesCwd.getOriginalCwd()) ?? ""
+  const file = paths.join(filesPath.style(), dir, `${id}.jsonl`)
   const there = catch files.stat(file)
   if (dir == "" || !there.ok) {
     fail wireErrors.refused(`No saved session ${id} in this project`, "project", new Map())
@@ -33,24 +33,18 @@ function projectSession(id: string, parameter: string): string uses files, shell
   return file
 }
 
-function resolvedPath(path: string): string uses files {
-  return files.realpath(path) catch {
-    return path
-  }
-}
-
 function sessions(cwd: string): json.Value uses files, shell {
   const dir = sessionStoragePortable.getProjectDir(cwd)
   let workers: concourseRecord.ConcourseWorkerRecordV1[] = []
   for (const row of concourseStore.readSessionWorkers().values()) {
-    if (resolvedPath(row.workspaceId) == resolvedPath(cwd)) {
+    if (quietly.real(row.workspaceId) == quietly.real(cwd)) {
       workers.push(row)
     }
   }
   let out: json.Value[] = []
   const listings: transcriptEntries.SessionListing[] = dir == null ? [] : sessionListings.sessionFilesLite(dir, cwd)
   for (const listing of listings) {
-    const id = listing.sessionId ?? paths.basename(gitRoot.style(), listing.fullPath).replace(".jsonl", "")
+    const id = listing.sessionId ?? paths.basename(filesPath.style(), listing.fullPath).replace(".jsonl", "")
     let row: Map<string, json.Value> = new Map()
     row.set("session_id", jsonvalue.text(id))
     row.set("modified", jsonvalue.text(dates.iso(listing.modified)))
@@ -59,13 +53,14 @@ function sessions(cwd: string): json.Value uses files, shell {
     let mode: string | null = null
     for (const worker of workers) {
       if (worker.sessionId == id) {
-        live = live || queries.sessionOwnedByLiveWorker(id) != null
+        live = live || (worker.endedAt == null && concourseRecord.atRest(worker)) || queries.sessionOwnedByLiveWorker(id) != null
         if (mode == null) {
           mode = worker.permissionMode
         }
       }
     }
     row.set("live", { kind: "bool", bool: live })
+    mode ??= concourseStore.older(id)?.permissionMode
     if (mode != null) {
       row.set("mode", jsonvalue.text(mode))
     }
@@ -98,10 +93,10 @@ function sent(cwd: string, params: json.Value): json.Value uses files, shell, ne
       record = row
     }
   }
-  if (owner == null || record == null) {
+  if (record == null || (owner == null && !concourseRecord.atRest(record))) {
     fail wireErrors.refused(`Session ${id} is not live`, "project", new Map())
   }
-  if (resolvedPath(record.workspaceId) != resolvedPath(cwd)) {
+  if (quietly.real(record.workspaceId) != quietly.real(cwd)) {
     fail wireErrors.refused("The session belongs to another project", "project", new Map())
   }
   let origin: Map<string, json.Value> = new Map()
@@ -112,7 +107,7 @@ function sent(cwd: string, params: json.Value): json.Value uses files, shell, ne
   asked.set("op", jsonvalue.text(sessionVerbs.daemonOp("sendWords")))
   asked.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
   const given = wirecore.text(params, "message_id")
-  asked.set("clientMessageId", jsonvalue.text(given != "" ? given : boardSeam.uuid()))
+  asked.set("clientMessageId", jsonvalue.text(given != "" ? given : uuid.randomUUID()))
   asked.set("targetSessionId", jsonvalue.text(id))
   asked.set("workspaceDir", jsonvalue.text(cwd))
   const report = systemNotice.report(message)
@@ -168,8 +163,8 @@ function resources(): json.Value {
 }
 
 function outside(root: string, target: string): bool uses files {
-  const local = paths.relative(gitRoot.style(), root, target)
-  return local == null || local == ".." || local.startsWith("../") || local.startsWith("..\\") || paths.isAbsolute(gitRoot.style(), local)
+  const local = paths.relative(filesPath.style(), root, target)
+  return local == null || local == ".." || local.startsWith("../") || local.startsWith("..\\") || paths.isAbsolute(filesPath.style(), local)
 }
 
 function resource(cwd: string, params: json.Value, context: permissions.ToolPermissionContext): json.Value uses files, shell, clock, random, screen, network, secrets fails wireErrors.RpcError {
@@ -179,14 +174,14 @@ function resource(cwd: string, params: json.Value, context: permissions.ToolPerm
     fail badParameter("A mercury:// reference is required", ["ref"])
   }
   if (parsed.kind == "file" && parsed.id != "") {
-    const target = paths.isAbsolute(gitRoot.style(), parsed.id) ? paths.normalize(gitRoot.style(), parsed.id) : paths.join(gitRoot.style(), cwd, parsed.id)
+    const target = paths.isAbsolute(filesPath.style(), parsed.id) ? paths.normalize(filesPath.style(), parsed.id) : paths.join(filesPath.style(), cwd, parsed.id)
     let input: Map<string, json.Value> = new Map()
     input.set("ref", jsonvalue.text(raw))
     const decision = filesystem.checkReadPermissionForTool({ name: "Inspect", path: target }, { kind: "map", map: input }, context)
     if (decision.behavior != "allow") {
       fail wireErrors.refused(decision.message, "project", new Map())
     }
-    if (outside(resolvedPath(cwd), resolvedPath(target))) {
+    if (outside(quietly.real(cwd), quietly.real(target))) {
       fail wireErrors.refused("File resources must stay inside this project", "project", new Map())
     }
   }
@@ -212,7 +207,7 @@ function resource(cwd: string, params: json.Value, context: permissions.ToolPerm
 }
 
 function projectQuery(params: json.Value, context: permissions.ToolPermissionContext): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
-  const cwd = processState.getOriginalCwd()
+  const cwd = filesCwd.getOriginalCwd()
   if (!trust.isPathTrusted(cwd)) {
     fail wireErrors.refused("Trust this folder in Mercury before serving its project", "trust", new Map())
   }

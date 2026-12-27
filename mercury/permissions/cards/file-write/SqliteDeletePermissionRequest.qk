@@ -36,5 +36,5 @@ function facts(path: string, preview: Preview): FilePermissionDialog.FileFacts u
   const body: FilePermissionDialog.FileBody = preview.exists
     ? { kind: "write", path: preview.path, hunks: diff.getPatchForDisplay(preview.path, preview.content, [{ old_string: preview.content, new_string: "", replace_all: false }]), text: "", lines }
     : { kind: "text", path: preview.path, hunks: [], lines: [], text: "Row not found; nothing will be deleted." }
-  return FilePermissionDialog.facts(sqliteTargetPreview.hostPartOfWriteTarget(path), "write", "Delete SQLite row", FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question("Delete this row?"), body)
+  return FilePermissionDialog.facts(sqliteTargetPreview.hostPartOfWriteTarget(path), "write", "Delete SQLite row", FilePermissionDialog.relativeSubtitle(path), style.bold("Delete this row?"), body)
 }

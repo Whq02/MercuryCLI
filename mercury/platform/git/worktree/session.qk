@@ -8,6 +8,7 @@ type WorktreeSession = {
   originalHeadCommit?: string,
   tmuxSessionName?: string,
   prepareFailure?: string,
+  takenUp?: string,
   creationDurationMs?: int,
   usedSparsePaths?: bool,
 }

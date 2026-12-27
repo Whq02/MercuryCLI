@@ -1,0 +1,222 @@
+const SHELL32 = "shell32.dll"
+const VERSION = "version.dll"
+const APPS_FOLDER = "1e87508d-89c2-42f0-8a7e-645a0f50ca58"
+const IID_SHELL_ITEM = "43826d1e-e718-42ee-bc55-a1e261c37bfe"
+const IID_PROPERTY_STORE = "886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"
+const MODEL_KEY = "9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"
+const MODEL_KEY_ID = 5
+const MODEL_CHARS = 512
+const STORE_VALUE = 5
+const ITEM_NAME = 5
+const VALUE_BYTES = 24
+const VALUE_TEXT = 31
+const FRAME_CLASS = "applicationframewindow"
+const CORE_CLASS = "windows.ui.core.corewindow"
+const EXPLORER = "explorer.exe"
+const EXPLORER_MODEL = "Microsoft.Windows.Explorer"
+const DESKTOP_CLASSES = ["progman", "workerw"]
+const RUNNING_NAMES = 12
+const NAMES_KEPT = 64
+
+type Known = { app: nativeHost.HostApp, names: string[], title: string, folded: bool }
+
+let shown: Map<string, string> = new Map()
+
+door function heldName(key: string): string | null {
+  return shown.get(key) ?? null
+}
+
+door function keepName(key: string, name: string): string {
+  if (shown.size >= NAMES_KEPT) {
+    shown = new Map()
+  }
+  shown.set(key, name)
+  return name
+}
+
+door function framed(window: int): int uses shell fails system.Missing {
+  let child = system.call(winBackground.user("GetWindow"), "pp>p", [window, winBackground.GW_CHILD])
+  while (child != 0 && winBackground.className(child) != CORE_CLASS) {
+    child = system.call(winBackground.user("GetWindow"), "pp>p", [child, winBackground.GW_HWNDNEXT])
+  }
+  return child
+}
+
+door function coreOf(window: int): int uses shell fails system.Missing {
+  if (winBackground.className(window) != FRAME_CLASS) {
+    return 0
+  }
+  const child = framed(window)
+  if (child != 0) {
+    return child
+  }
+  const title = winDesktop.windowTitle(window)
+  const name = winDesktop.wide(CORE_CLASS)
+  let apart = system.call(winBackground.user("FindWindowExW"), "pppp>p", [0, 0, name, 0])
+  while (apart != 0 && winDesktop.windowTitle(apart) != title) {
+    apart = system.call(winBackground.user("FindWindowExW"), "pppp>p", [0, apart, name, 0])
+  }
+  system.release(name)
+  return apart
+}
+
+door function coreless(window: int): bool uses shell fails system.Missing {
+  return winBackground.className(window) == FRAME_CLASS && framed(window) == 0
+}
+
+door function empty(window: int): bool uses shell fails system.Missing {
+  return winBackground.className(window) == FRAME_CLASS && coreOf(window) == 0
+}
+
+door function windowModel(window: int): string | null uses shell fails system.Missing {
+  winDesktop.enterAutomation()
+  const iid = winDesktop.guid(IID_PROPERTY_STORE)
+  const out = system.memory(8)
+  const status = system.call(winDesktop.fn(SHELL32, "SHGetPropertyStoreForWindow"), "ppp>i", [window, iid, out])
+  const store = system.word(out, 8)
+  system.release(out)
+  system.release(iid)
+  if (status < 0 || store == 0) {
+    return null
+  }
+  const id = winDesktop.guid(MODEL_KEY)
+  const key = system.memory(20)
+  system.write(key, system.read(id, 16))
+  system.setWord(key + 16, 4, MODEL_KEY_ID)
+  const value = system.memory(VALUE_BYTES)
+  const read = system.call(winDesktop.method(store, STORE_VALUE), "ppp>i", [store, key, value])
+  const model = read >= 0 && system.word(value, 2) == VALUE_TEXT ? winDesktop.readWide(system.word(value + 8, 8), MODEL_CHARS) : null
+  system.call(winDesktop.fn(winDesktop.OLE32, "PropVariantClear"), "p>i", [value])
+  winDesktop.comRelease(store)
+  system.release(value)
+  system.release(key)
+  system.release(id)
+  return model == "" ? null : model
+}
+
+door function processModel(pid: int): string | null uses shell fails system.Missing {
+  const process = system.call(winDesktop.fn(winDesktop.KERNEL32, "OpenProcess"), "ppp>p", [winDesktop.PROCESS_QUERY_LIMITED_INFORMATION, 0, pid])
+  if (process == 0) {
+    return null
+  }
+  const length = system.memory(4)
+  const text = system.memory(MODEL_CHARS * 2)
+  system.setWord(length, 4, MODEL_CHARS)
+  const status = system.call(winDesktop.fn(winDesktop.KERNEL32, "GetApplicationUserModelId"), "ppp>i", [process, length, text])
+  const model = status == 0 ? winDesktop.readWide(text, MODEL_CHARS) : null
+  system.call(winDesktop.fn(winDesktop.KERNEL32, "CloseHandle"), "p>i", [process])
+  system.release(length)
+  system.release(text)
+  return model
+}
+
+door function modelName(model: string): string uses shell fails system.Missing {
+  const held = heldName(model)
+  if (held != null) {
+    return held
+  }
+  winDesktop.enterAutomation()
+  const folder = winDesktop.guid(APPS_FOLDER)
+  const iid = winDesktop.guid(IID_SHELL_ITEM)
+  const words = winDesktop.wide(model)
+  const out = system.memory(8)
+  const status = system.call(winDesktop.fn(SHELL32, "SHCreateItemInKnownFolder"), "ppppp>i", [folder, 0, words, iid, out])
+  const item = status < 0 ? 0 : system.word(out, 8)
+  let name = ""
+  if (item != 0) {
+    system.setWord(out, 8, 0)
+    if (system.call(winDesktop.method(item, ITEM_NAME), "ppp>i", [item, 0, out]) >= 0) {
+      const text = system.word(out, 8)
+      name = winDesktop.readWide(text, MODEL_CHARS)
+      system.call(winDesktop.fn(winDesktop.OLE32, "CoTaskMemFree"), "p>v", [text])
+    }
+    winDesktop.comRelease(item)
+  }
+  system.release(out)
+  system.release(words)
+  system.release(iid)
+  system.release(folder)
+  return keepName(model, name)
+}
+
+door function versionText(room: int, path: string): int uses shell fails system.Missing {
+  const words = winDesktop.wide(path)
+  const at = system.memory(8)
+  const length = system.memory(4)
+  const found = system.call(winDesktop.fn(VERSION, "VerQueryValueW"), "pppp>i", [room, words, at, length]) != 0 && system.word(length, 4) != 0 ? system.word(at, 8) : 0
+  system.release(words)
+  system.release(at)
+  system.release(length)
+  return found
+}
+
+function hex4(value: int): string {
+  return value.toString(16).padStart(4, "0")
+}
+
+door function described(image: string): string uses shell fails system.Missing {
+  const held = heldName(image)
+  if (held != null) {
+    return held
+  }
+  const path = winDesktop.wide(image)
+  const size = system.call(winDesktop.fn(VERSION, "GetFileVersionInfoSizeW"), "pp>u", [path, 0])
+  let name = ""
+  if (size > 0) {
+    const room = system.memory(size)
+    if (system.call(winDesktop.fn(VERSION, "GetFileVersionInfoW"), "pppp>i", [path, 0, size, room]) != 0) {
+      const tongue = versionText(room, "\\VarFileInfo\\Translation")
+      const text = tongue == 0 ? 0 : versionText(room, `\\StringFileInfo\\${hex4(system.word(tongue, 2))}${hex4(system.word(tongue + 2, 2))}\\FileDescription`)
+      name = text == 0 ? "" : winDesktop.readWide(text, MODEL_CHARS).trim()
+    }
+    system.release(room)
+  }
+  system.release(path)
+  return keepName(image, name)
+}
+
+door function nameOf(window: int, pid: int, image: string): string uses shell fails system.Missing {
+  const base = winDesktop.nameOf(image)
+  const model = coreOf(window) != 0 ? windowModel(window) : filesPath.lastName(image).toLowerCase() == EXPLORER ? EXPLORER_MODEL : processModel(pid)
+  const packaged = model == null ? "" : modelName(model)
+  if (packaged != "") {
+    return packaged
+  }
+  const words = described(image)
+  return words == "" ? base : words
+}
+
+door function findApplication(wanted: string): nativeHost.HostApp uses shell fails system.Missing | winDesktop.WinFault {
+  winDesktop.enterDpi()
+  const lowered = wanted.toLowerCase()
+  let known: Known[] = []
+  let next = system.call(winBackground.user("GetTopWindow"), "p>p", [0])
+  for (let walked = 0; next != 0 && walked < winBackground.WINDOWS_WALKED; walked += 1) {
+    const window = next
+    next = system.call(winBackground.user("GetWindow"), "pp>p", [window, winBackground.GW_HWNDNEXT])
+    const pid = winDesktop.ownerOf(window)
+    const title = winDesktop.windowTitle(window)
+    if (pid == 0 || title == null || system.call(winBackground.user("IsWindowVisible"), "p>i", [window]) == 0 || winBackground.isTool(window) || winBackground.className(window) == CORE_CLASS || empty(window)) {
+      continue
+    }
+    const app = winDesktop.applicationOf(window) catch (e: winDesktop.WinFault) {
+      continue
+    }
+    const image = winDesktop.processImage(pid) ?? ""
+    const names = DESKTOP_CLASSES.includes(winBackground.className(window)) ? [] : [app.identity, winDesktop.nameOf(image), described(image), app.name ?? ""]
+    known.push({ app, names: names.map(name => name.toLowerCase()), title: title.toLowerCase(), folded: winBackground.folded(window) })
+  }
+  const named = known.filter(held => held.names.includes(lowered))
+  const titled = known.filter(held => held.title == lowered)
+  const found = named.length > 0 ? named : titled.length > 0 ? titled : known.filter(held => held.title.includes(lowered))
+  if (found.length > 0 && found.every(held => held.app.identity == found[0].app.identity)) {
+    const taken = found.find(held => !held.folded) ?? found[0]
+    return { ...taken.app, title: null, bounds: null, windowId: named.length > 0 ? null : taken.app.windowId }
+  }
+  if (found.length > 1) {
+    fail winDesktop.WinFault { note: `${new Set(found.map(held => held.app.identity)).size} running applications named ${wanted} \u{2014} use a unique application name` }
+  }
+  const running = [...new Set(known.map(held => held.app.name ?? held.app.identity))]
+  const near = running.filter(name => name.toLowerCase().includes(lowered) || lowered.includes(name.toLowerCase()))
+  fail winDesktop.WinFault { note: `${nativeHost.NONE_RUNNING} ${wanted} \u{2014} running: ${(near.length > 0 ? near : running.slice(0, RUNNING_NAMES)).join(", ")}` }
+}

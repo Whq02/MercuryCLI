@@ -1,5 +1,11 @@
+const SERVICE = "service:"
+
 function serviceExecutionId(name: string): string {
-  return `service:${name}`
+  return `${SERVICE}${name}`
+}
+
+function serviceNamed(id: string): string {
+  return id.startsWith(SERVICE) ? id.slice(SERVICE.length) : ""
 }
 
 function serviceExecutionOwner(cwd: string): string uses files {
@@ -44,11 +50,7 @@ function projectOnce(cwd: string, record: serviceContracts.ServiceRecord) uses f
     let metadata: Map<string, json.Value> = new Map()
     metadata.set("name", { kind: "string", string: record.spec.name })
     metadata.set("command", { kind: "string", string: record.spec.command })
-    let input: executionPlane.RegisterExecutionInput = { owner, id, kind: "service", label: record.spec.name, lifecycle: record.spec.lifecycle == "project" ? "project" : "session", cwd, metadata: { kind: "map", map: metadata }, externalIdentity: identity, initialState: registerable(target) ? target : "running" }
-    const by = record.ownerSessionId
-    if (by != null) {
-      input = { ...input, startedBy: by }
-    }
+    const input: executionPlane.RegisterExecutionInput = { owner, id, kind: "service", label: record.spec.name, lifecycle: record.spec.lifecycle == "project" ? "project" : "session", cwd, metadata: { kind: "map", map: metadata }, externalIdentity: identity, initialState: registerable(target) ? target : "running" }
     const registered = executionPlane.registerExecution(input)
     if (target != registered.state) {
       executionPlane.transitionExecution(owner, id, target, {})

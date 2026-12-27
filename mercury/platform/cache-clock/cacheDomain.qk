@@ -4,7 +4,7 @@ const HEX = "0123456789abcdef"
 type CacheDomainInputs = { providerScope: string, servedModel: string, behaviorContractDigest: string, toolSchemaDigest: string, profileId: string }
 
 function digest(text: string, digits: int): string {
-  const bytes = hash.sha256Digest(text)
+  const bytes = shash256.digestText(text)
   let hex = ""
   for (let i = 0; i * 2 < digits; i += 1) {
     hex += HEX[bytes[i] >> 4]
@@ -17,6 +17,51 @@ function mintCacheDomainKey(i: CacheDomainInputs): string {
   return `mercury-domain:${digest([`v${CACHE_DOMAIN_FORMAT_VERSION}`, i.providerScope, i.servedModel, i.behaviorContractDigest, i.toolSchemaDigest, i.profileId].join("\0"), 24)}`
 }
 
+cache(256) let headKeys: Map<string, string> = new Map()
+
+door function headKey(conversation: string, head: string): string {
+  const held = headKeys.get(conversation)
+  if (held != null) {
+    return held
+  }
+  const key = `mercury-head:${digest(`v${CACHE_DOMAIN_FORMAT_VERSION}\0${head}`, 24)}`
+  headKeys.set(conversation, key)
+  return key
+}
+
 function mintConversationCacheKey(conversation: string): string {
   return `mercury-conversation:${digest(`v${CACHE_DOMAIN_FORMAT_VERSION}\0${conversation}`, 24)}`
+}
+
+cache(256) let sentKeys: Map<string, string> = new Map()
+
+door function sent(seat: string, key: string) {
+  sentKeys.set(seat, key)
+}
+
+door function sentFor(seat: string): string {
+  return sentKeys.get(seat) ?? ""
+}
+
+function keyed(r: dialog.Request): dialog.Request {
+  const head = r.head
+  const extra = wirecore.parse(r.extra ?? "")
+  const own = r.cacheKey ?? wirecore.text(extra, "prompt_cache_key")
+  if (head == null || own == "") {
+    return r
+  }
+  const key = head.key == "" ? own : head.key
+  sent(r.seat ?? "", key)
+  if (key == own) {
+    return r
+  }
+  if (r.cacheKey != null) {
+    return { ...r, cacheKey: key }
+  }
+  let fields: Map<string, json.Value> = new Map()
+  if (extra != null && extra.kind == "map") {
+    for (const [name, value] of extra.map) fields.set(name, value)
+  }
+  fields.set("prompt_cache_key", key)
+  return { ...r, extra: json.stringify(fields) }
 }

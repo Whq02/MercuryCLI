@@ -256,7 +256,7 @@ function decideChantRecovery(recoveryCount: int): ChantRecovery {
 
 function preview(detection: ChantDetection): string {
   const flat = regex.replace(SPACES, detection.chunk, " ").trim()
-  return flat.length > CHANT_PREVIEW_CHARS ? `${flat.slice(0, CHANT_PREVIEW_CHARS)}...` : flat
+  return utf8.count(flat) > CHANT_PREVIEW_CHARS ? `${utf8.slice(flat, 0, CHANT_PREVIEW_CHARS)}...` : flat
 }
 
 function chantNudgeText(detection: ChantDetection): resultText.Pair {

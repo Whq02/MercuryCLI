@@ -92,17 +92,16 @@ function slotEscape(slot: extensionBoardShapes.Slot, filterText: string): SlotPr
   if (slot.kind == "filter" && slot.text != "") {
     return { slot: { kind: "filter", text: "" }, filterText: "", order: "" }
   }
+  if (slot.kind == "option") {
+    return { slot, filterText, order: "option-pass" }
+  }
   return { slot: null, filterText, order: "" }
 }
 
 function optionValue(declared: json.Value, text: string): json.Value {
   const type = declared == null || declared.kind != "map" ? "" : extensionRecords.textOr(declared.map, "type")
   if (type == "number") {
-    const trimmed = text.trim()
-    if (trimmed == "") {
-      return 0
-    }
-    const n = float(trimmed)
+    const n = float(text.trim())
     if (n == null) {
       return null
     }
@@ -195,11 +194,11 @@ function slotFace(slot: extensionBoardShapes.Slot | null, note: string | null, c
         const keyName = slot.keys[slot.index]
         const declared = slot.schema.get(keyName)
         const fields = declared != null && declared.kind == "map" ? declared.map : new Map()
-        const sensitive = extensionRecords.flag(fields, "sensitive")
+        const sensitive = jsonvalue.isTrue(fields.get("sensitive"))
         const description = extensionRecords.textOr(fields, "description")
         const masked = sensitive ? "\u{2022}".repeat(slot.text.length) : slot.text
         let hints = [`option ${slot.index + 1}/${slot.keys.length}`, `${keyName}${sensitive ? " (sensitive)" : ""}`]
-        if (extensionRecords.flag(fields, "required")) {
+        if (jsonvalue.isTrue(fields.get("required"))) {
           hints.push("required")
         }
         if (description != "") {

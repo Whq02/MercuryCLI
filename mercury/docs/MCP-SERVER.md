@@ -50,12 +50,12 @@ The client starts the server and stops it. After a change of the clients file, s
 
 | Field | Effect |
 | --- | --- |
-| `name` | Identifies the reports and the sessions of the client. |
+| `name` | Identifies each report and each session of the client. |
 | `token` | Secret that a client on HTTP must send. Each client has its own. |
 | `run` | With `true`, the client can start sessions. They use your sign-in and your quota. If absent, `false`. |
-| `send` | Session ids that the client can send reports to. If absent, none. |
+| `send` | Session identifiers that the client can send reports to. If absent, none. |
 
-`"lead"` in `send` means the session that you name with `--lead`. `mercury sessions list` prints the ids. If you do not need reports to a chat, leave out `send` and `--lead`.
+`"lead"` in `send` means the session that you name with `--lead`. `mercury sessions list` prints the identifiers. If you do not need reports to a chat, leave out `send` and `--lead`.
 
 A server without `--token-file` still answers, but its client can start no session and send no report.
 
@@ -82,7 +82,7 @@ These are the first messages of a client and the answers of the server:
 | `mercury_sessions` | none | Lists the saved sessions that the client can reach. |
 | `mercury_recall` | `query`, `limit` | Searches the [project memory](MNEME.md). |
 
-A report starts no turn. The model reads it together with your next prompt. In the chat, it is a `notice` row. Press `ctrl+o` to read it.
+A report starts no turn. The model reads it together with your next prompt. In the chat, it is a `notice` row. Press `ctrl+o` to read it. If the chat is at rest, the report wakes it.
 
 A session that a client made has the name of the client in `mercury sessions list`, for example `review-bot: Build report`.
 
@@ -123,11 +123,11 @@ ChatGPT cannot send a token of its own, so it signs in with OAuth. Give that cli
 ```
 
 1. Start the HTTP server with `--origin` and `--lead`.
-2. In the client, add an MCP server with the address `https://your-tunnel.example/mcp`. Select OAuth. Then enter the client id and the secret.
+2. In the client, add an MCP server with the address `https://your-tunnel.example/mcp`. Select OAuth. Then enter the client identifier and the secret.
 3. If the client shows a different redirect address, write that one in `redirect_uris`. Then start the server again.
 4. The sign-in page asks for a code. The terminal of the server prints it: `Approve chatgpt with code 284897 within 10 minutes`. Write that code on the page. After three incorrect codes, connect again from the client.
 
-The client stays connected when you start the server again. To disconnect it, remove its `oauth` entry and start the server again. Mercury keeps no token as text, only a checksum, in `mcp-server/oauth-grants.json` in its home folder.
+The client stays connected when you start the server again. To end its connection, remove its `oauth` entry and start the server again. Mercury keeps no token as text, only a checksum, in `mcp-server/oauth-grants.json` in its home folder.
 
 ## When it does not work
 
@@ -137,7 +137,7 @@ The client stays connected when you start the server again. To disconnect it, re
 | `--token-file must be a private file (chmod 600)` | Run `chmod 600` on the file. |
 | `Keep --token-file outside the project served by MCP` | Move the file out of the project. |
 | `Choose a client from --token-file with --client` | Add `--client` with a name from the file. |
-| `The lead session must be named at server startup` | Add `--lead` with a session id, or remove `"lead"` from the file. |
+| `The lead session must be named at server startup` | Add `--lead` with a session identifier, or remove `"lead"` from the file. |
 | `Session ... is not live` | Open that chat. A report cannot go to a closed chat. |
 | `The session is not live.` | `mercury_session_rows` reads only sessions that this server runs. Read the transcript resource. |
 | `Permission denied: this client may not run sessions` | Set `"run": true` for that client. |

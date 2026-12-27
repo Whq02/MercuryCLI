@@ -1,10 +1,12 @@
 const SUCCESSOR_LOCK_WAIT_MS = 10000
 const MAX_INFLIGHT = 4
 const ACCEPT_BEAT_MS = 100
-const REST_BEAT_MS = 1000
 const HOME_BEAT_MS = 1000
+const SIGNAL_LOOK_MS = 1000
 const ANSWERS_OUT_MS = 250
 const STOP_WAIT_MS = 12000
+const LAST_WITHOUT_THE_MOVER = "2.0.1"
+const OWN_LINE = ["daemon", "run"]
 
 type LiveWorkers = { live: int, liveSessions: int }
 
@@ -64,6 +66,11 @@ function daemonStopCmd(): int uses files, shell, screen, network, clock, random 
     screen.error(hostedCaller.hostedCallerRefusalLine("stop"))
     return 1
   }
+  const held = daemonHome.readDaemonState()
+  if (held != null && stopDaemons.endSilent(held.pid, STOP_WAIT_MS, true) == "ended") {
+    screen.error(`[daemon] the daemon (pid ${held.pid}) did not answer, so it was ended \u{2014} the next session starts a new one`)
+    return 0
+  }
   const stopped = stopDaemons.stopEveryDaemon(STOP_WAIT_MS)
   const reply = stopped.reply
   let code = 0
@@ -72,20 +79,20 @@ function daemonStopCmd(): int uses files, shell, screen, network, clock, random 
     code = 1
   }
   if (reply.ok) {
-    screen.error(`[daemon] shutdown acknowledged \u{2014} reaped ${protocol.number(reply.fields, "reaped") ?? 0} worker(s)`)
+    screen.error(`[daemon] shutdown acknowledged \u{2014} reaped ${jsonvalue.intOf(reply.fields.get("reaped")) ?? 0} worker(s)`)
     return code
   }
   if (reply.code != "ENOCONN") {
     screen.error(`[daemon] stop failed: ${reply.code} ${reply.error}`)
     return code
   }
-  let stale = controlSocket.readDaemonState()
+  let stale = daemonHome.readDaemonState()
   if (stale != null && stale.state == "stopping") {
     const until = clock.mark() + STOP_WAIT_MS
     while (shell.alive(stale.pid) && clock.mark() < until) {
       clock.sleep(50)
     }
-    stale = controlSocket.readDaemonState()
+    stale = daemonHome.readDaemonState()
   }
   if (stale != null && !shell.alive(stale.pid)) {
     controlSocket.clearDeadDaemonRecords()
@@ -108,7 +115,10 @@ function daemonStopCmd(): int uses files, shell, screen, network, clock, random 
     screen.error("[daemon] no running daemon to stop (control socket unreachable)")
     return code
   }
-  const holder = planeRecords.lockHeldByLivePidSync()
+  const holder = planeRecords.lockHolder() catch (e: files.Denied) {
+    screen.error(`[daemon] no running daemon to stop \u{2014} but ${lockPath} cannot be read (${e.code}); if no Mercury daemon runs, remove it by hand`)
+    return 1
+  }
   if (holder == null) {
     controlSocket.clearDeadDaemonRecords()
     screen.error("[daemon] no running daemon to stop \u{2014} swept a lock-only leftover (daemon.lock with no record, its holder gone or not the recorded process)")
@@ -126,6 +136,11 @@ function daemonRestartCmd(): int uses files, shell, screen, network, clock, secr
     return 1
   }
   const receipt = handshake.restartDaemon(`${product.binaryName()} daemon restart`, true, null)
+  const before = first.daemon?.pid
+  const successorBrings = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DAEMON_FAMILY_MOVE")) && before != null && shell.alive(before)
+  if (!hosting.hosted && !successorBrings) {
+    bringChats.starts(settings.home() ?? "")
+  }
   screen.error(`[daemon] ${receipt.line}${hosting.hosted && receipt.state == "armed" ? " \u{2014} this hosted session is one of them; your turn goes on" : ""}`)
   return receipt.state == "refused" ? 1 : 0
 }
@@ -135,11 +150,11 @@ function planeAnswer(): planeBoot.Standing | null uses files, shell, network, cl
   hello.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
   hello.set("clientVersion", { kind: "string", string: controlSocket.currentVersion() })
   const reply = controlSocket.daemonControlRpc(hello, { timeoutMs: 1500, protoRetry: false })
-  const pid = protocol.number(reply.fields, "pid")
+  const pid = jsonvalue.intOf(reply.fields.get("pid"))
   if (!reply.ok || pid == null) {
     return null
   }
-  const tree = protocol.text(reply.fields, "buildTree")
+  const tree = jsonvalue.textAt(reply.fields, "buildTree")
   let standing: planeBoot.Standing = { pid, buildTree: null }
   if (tree != "") {
     standing.buildTree = tree
@@ -194,7 +209,17 @@ function publishAtBoot(home: string): bool uses files, shell, screen, clock {
   return true
 }
 
+function olderHandsOver(): bool uses files, shell {
+  const from = handoverPid("MERCURY_DAEMON_HANDOVER_FROM")
+  const before = daemonHome.readDaemonState()
+  return from != null && before != null && before.pid == from && semver.gte(LAST_WITHOUT_THE_MOVER, before.version) && !envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DAEMON_HANDOVER_KNOWS_MOVER"))
+}
+
 function daemonRun(args: string[]): int uses files, shell, screen, network, clock, random, secrets {
+  const itsChatsFollow = olderHandsOver()
+  if (!itsChatsFollow) {
+    ownLine.shows(OWN_LINE)
+  }
   const named = args.find(each => !each.startsWith("-"))
   let dir = shell.env("PWD") ?? "."
   if (named != null) {
@@ -212,13 +237,14 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   }
   const bootBuildTree = artifactIdentity.runningBuildTree()
   daemonLogStamp.say(`[daemon] build ${bootBuildTree ?? "unstamped"} at ${daemonBuild.selfScriptPath() == "" ? "?" : daemonBuild.selfScriptPath()}${daemonBuild.manifestBeside() ? "" : " (no manifest beside the bundle)"}`)
-  const home = controlSocket.daemonDir()
+  const home = daemonHome.daemonDir()
   const stays = daemonHome.standInDaemonHome(home)
+  hostEnv.projectTaken(new Map())
   if (stays != null) {
     daemonLogStamp.say(`[daemon] this daemon stays in ${shell.env("PWD") ?? "."}, the folder it was started in, and holds it for as long as it runs: ${stays}`)
   }
   headlessRun.scrubDaemonRoleEnv()
-  const afterDeath = sweep.witnessedDeath()
+  const before = sweep.before()
   for (const err of recoveryOrchestrator.runBootRecovery("daemon").errors) {
     debugLog.logForDebugging(`[daemon] boot recovery: ${err}`, "debug")
   }
@@ -276,6 +302,9 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   if (lock != null) {
     daemonRunState.lockTaken(lock)
   }
+  if (handoverPredecessor == null) {
+    ownLine.shows(OWN_LINE)
+  }
   const unadopted = adoptOrphans.adoptOrphans()
   if (unadopted != null) {
     daemonLogStamp.say(`[daemon] processes its sessions leave behind are not adopted, so on leaving its tree they can no longer be told apart from the operator's: ${unadopted}`)
@@ -296,7 +325,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   if (handoverPredecessor != null) {
     daemonRunState.atBootStep("the handover take")
     handover.adopt(handoverPredecessor, handover.readHandoverHosts(handoverPredecessor, daemonRunState.key()))
-    if (!publishAtBoot(home)) return 1
+    if (!handover.takesThePathInOneStep() && !publishAtBoot(home)) return 1
     const moved = handover.renameSocketForPredecessor(handoverPredecessor)
     handover.notePlaneMoved(clock.now())
     const held = handover.heldRunners(handoverPredecessor).length
@@ -338,40 +367,47 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   if (!publishAtBoot(home)) return 1
   heal.armPlaneHeal()
   handoverBeats.armHandoverBeats(handoverPredecessor != null && lock == null)
-  sweep.bootReconcile(afterDeath)
+  sweep.bootReconcile(before)
   daemonRunState.atBootStep("the host job sweep")
   hostJobs.startHostJobSweep()
+  machineKeeper.standAgain()
   daemonRunState.markDaemonReady()
   daemonLogStamp.say("[daemon] control socket up \u{2014} RPC: list/has/status/dispatch/reply/kill/shutdown")
+  installLayout.sweepCopies(installLayout.resolveLayoutRoots())
+  if (itsChatsFollow && handoverPredecessor != null && !macOsKeychainStorage.lockedHere()) {
+    daemonLogStamp.say(`[daemon] handover from pid ${handoverPredecessor}: a Mercury older than v${controlSocket.currentVersion()} handed the plane over and brings no chat along \u{2014} its open chats follow, each between two of its steps`)
+    bringChats.familyFollows(settings.home() ?? "")
+  }
   phoneDoor.follow()
   if (ownerWatch.parseOwnerPid() != null && flagRegistry.flagEnv("MERCURY_DAEMON_NO_SELF_WARM") != "1") {
-    const selfWarm = warmRunner.ensureWarmRunner({ workspaceDir: dir, retiring: null, bootCarriesRunnerOptions: false, kit: null, bypassConsent: flagRegistry.flagEnv("MERCURY_DAEMON_SELF_WARM_CONSENT") == "1", spareDefault: null })
+    const selfWarm = warmRunner.ensureWarmRunner({ workspaceDir: dir, retiring: null, bootCarriesRunnerOptions: false, kit: null, bypassConsent: flagRegistry.flagEnv("MERCURY_DAEMON_SELF_WARM_CONSENT") == "1" })
     if (selfWarm.state == "refused") {
       daemonLogStamp.say(`[daemon] boot self-warm refused \u{2014} ${selfWarm.detail == "" ? "unspecified" : selfWarm.detail} (the first dispatch spawns cold)`)
     }
   }
   shell.asked()
-  let watch: ownerWatch.OwnerWatch | null = null
   clientPresence.tableOpened(startedAt)
   const opened = clock.mark()
   let nextSessionless = opened + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
-  let nextOwner = opened + ownerWatch.OWNER_WATCH_INTERVAL_MS
-  let nextWindows = opened + owner.DEAD_WINDOW_BEAT_MS
   let nextArmed = opened + restart.ARMED_RESTART_BEAT_MS
   let observedWrites = concourseStore.writeCount()
   let nextReconcile = opened + sweep.RECONCILE_TICK_MS
   let nextHome = opened
-  let nextBeats = opened
   let denied: clock.Mark | null = null
   let previous: daemonHome.HomeObservation = "present"
+  owner.followWindows()
+  keepDoor()
   while (true) {
+    const ticket = beatTicket()
+    const hearsSignals = shell.wakes(ticket)
     const signal = shell.asked()
     if (signal != null) {
       daemonRunState.askToLeave(`SIG${signal}`, shell.here())
     }
     const checkAt = clock.mark()
     const refused = daemonHome.takeRefusal()
-    if (checkAt >= nextHome || (refused != "" && previous == "present")) {
+    const moved = heal.dueIn(ticket) == 0
+    if (checkAt >= nextHome || (previous == "present" && (moved || refused != ""))) {
       const checked = daemonHome.beat(home)
       if (checked == "absent") {
         daemonRunState.askToLeave(`home-gone: the daemon directory ${home} is gone, noticed at the daemon's beat; the world ended and nothing more is written`, shell.here())
@@ -388,7 +424,8 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
         daemonLogStamp.say(`[daemon] file access refused at ${refused}; the daemon directory is present`)
       }
       previous = checked
-      nextHome = checkAt + HOME_BEAT_MS
+      homeSeen(checked == "present")
+      nextHome = checkAt + (checked == "present" ? heal.PLANE_HEAL_FLOOR_MS : HOME_BEAT_MS)
     }
     const leaving = daemonRunState.asked()
     if (leaving != "") {
@@ -401,27 +438,31 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     }
     if (previous != "present") {
       pace.beat(ACCEPT_BEAT_MS, "the control socket's accept beat")
-      controlServer.reap()
       continue
     }
-    const lively = seatState.anyTurnOpen() || phoneDoor.standingBy() != 0 || handover.active()
-    controlServer.serveOne(lively ? ACCEPT_BEAT_MS : watch != null ? Math.max(1, Math.min(REST_BEAT_MS, nextOwner - clock.mark())) : REST_BEAT_MS)
+    controlServer.servedSoFar(ticket)
     const now = clock.now()
     const mark = clock.mark()
     if (concourseStore.writeCount() != observedWrites) {
       observedWrites = concourseStore.writeCount()
       sessionStateHooks.observeSessionStates(concourseStore.readSessionWorkers())
     }
-    if (lively || mark >= nextBeats) {
-      seatStream.flush(now)
+    seatStream.flush(now)
+    if (saturnTicker.dueIn(ticket, now) == 0) {
       armSaturn.armSaturn(now)
+    }
+    if (moved) {
       heal.beat()
-      handoverBeats.beat()
+      owner.followWindows()
+    }
+    handoverBeats.beat()
+    if (moved || phoneDoor.dueIn(ticket) == 0) {
       phoneDoor.beat(now)
-      nextBeats = mark + REST_BEAT_MS
     }
     if (mark >= nextReconcile) {
       sweep.reconcileTick()
+      concourseRest.beat()
+      phoneDoor.keepAwake()
       nextReconcile = mark + sweep.RECONCILE_TICK_MS
     }
     if (mark >= nextArmed) {
@@ -429,24 +470,70 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       nextArmed = mark + restart.ARMED_RESTART_BEAT_MS
     }
     if (mark >= nextSessionless) {
+      owner.settleAfterTheLastRun()
       owner.sessionlessBeat(now)
       nextSessionless = mark + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
     }
-    const owned = daemonRunState.ownerPid()
-    if (owned != null && !daemonRunState.facts().persist && (watch == null || watch.ownerPid != owned)) {
-      watch = ownerWatch.startOwnerWatch(owned, ownerWatch.getProcessStartToken(owned))
+    owner.settleEnded(ticket)
+    if (daemonRunState.asked(ticket) != "" || daemonHome.refusalStands(ticket) || concourseStore.writeCount(ticket) != observedWrites) {
+      continue
     }
-    if (watch != null && mark >= nextOwner) {
-      const why = ownerWatch.beat(watch)
-      if (why != "") {
-        owner.settleAfterAWindow(watch.ownerPid, why, `daemon:${why}`, "", turnCut.WINDOW_CLOSED)
+    const after = clock.mark()
+    let rest = min(nextReconcile - after, min(seatStream.flushDueIn(ticket), saturnTicker.dueIn(ticket, clock.now())))
+    rest = min(rest, min(heal.dueIn(ticket), min(phoneDoor.dueIn(ticket), handoverBeats.dueIn(handover.active()))))
+    if (daemonRunState.isRestartArmed(ticket)) {
+      rest = min(rest, nextArmed - after)
+    }
+    if (roster.dispatches(ticket) == 0 && roster.liveCount() <= warmRunner.warmRunnerCount()) {
+      rest = min(rest, nextSessionless - after)
+    }
+    if (foreground && !hearsSignals) {
+      rest = min(rest, SIGNAL_LOOK_MS)
+    }
+    if (rest > 0) {
+      clock.wait(ticket, rest)
+    }
+  }
+  return 0
+}
+
+door function beatTicket(): int {
+  return jobs.signal()
+}
+
+let homeStands = true
+
+door function homeSeen(present: bool) {
+  homeStands = present
+}
+
+door function homeStandsNow(ticket: int): bool {
+  jobs.heeds(ticket)
+  return homeStands
+}
+
+door function keepDoor() uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn doorkeeper())
+}
+
+function doorkeeper(): int uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    const ticket = beatTicket()
+    if (daemonRunState.asked(ticket) != "") {
+      return 0
+    }
+    try {
+      if (homeStandsNow(ticket)) {
+        controlServer.serveOne(ticket)
+      } else {
+        controlServer.reap(ticket)
       }
-      nextOwner = mark + ownerWatch.OWNER_WATCH_INTERVAL_MS
+    } catch (e: Fault) {
+      daemonLogStamp.say(`[daemon] the control socket goes on after a fault: ${e.what} at ${e.at}`)
+      pace.beat(ACCEPT_BEAT_MS, "a fault that comes again leaves the processor to the others")
+      continue
     }
-    if (mark >= nextWindows) {
-      owner.settleDeadWindows()
-      nextWindows = mark + owner.DEAD_WINDOW_BEAT_MS
-    }
+    clock.wait(ticket, clock.NO_DEADLINE)
   }
   return 0
 }

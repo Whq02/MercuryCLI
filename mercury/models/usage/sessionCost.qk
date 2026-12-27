@@ -1,9 +1,4 @@
-const VALUE_COLUMN = 23
-const MODEL_NAME_COLUMN = 21
-
 type LedgerBasis = "wire-stated" | "same-attempt" | "recorded" | "floor" | "family-estimate" | "unpriced"
-
-type Grouped = { inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, webSearchRequests: int, costUSD: float, unpricedTurns: int }
 
 function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: string, basis: LedgerBasis | null, credential: string | null, workload: string | null, given: modelOverrides.Snapshot | null = null): float uses files, shell, screen, clock, random, secrets fails modelCost.NotYet {
   const current = given ?? modelOverrides.snapshot()
@@ -46,12 +41,21 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
   return recordedCost
 }
 
+function priceRecorded(model: string, current: modelOverrides.Snapshot | null): bool uses files, shell, screen, clock, random, secrets {
+  const basis = catch modelCost.modelPricingBasis(model, current)
+  return basis.ok && basis.value == "recorded"
+}
+
 function pricingModel(requested: string, served: string | null, current: modelOverrides.Snapshot | null): string uses files, shell, screen, clock, random, secrets {
-  if (served == null || served == "" || served == requested || modelNames.getCanonicalName(served, current?.pins) == modelNames.getCanonicalName(requested, current?.pins)) {
+  if (served == null || served == "" || served == requested) {
     return requested
   }
-  const basis = catch modelCost.modelPricingBasis(served, current)
-  return basis.ok && basis.value == "recorded" ? served : requested
+  const answered = modelNames.getCanonicalName(served, current?.pins)
+  const own = modelNames.getCanonicalName(requested.slice(requested.lastIndexOf("/") + 1), current?.pins)
+  if (answered == modelNames.getCanonicalName(requested, current?.pins) || (answered == own && priceRecorded(requested, current))) {
+    return requested
+  }
+  return priceRecorded(served, current) ? served : requested
 }
 
 function statedCostUSD(stated: string): float | null {
@@ -59,8 +63,8 @@ function statedCostUSD(stated: string): float | null {
     return null
   }
   const held = wirecore.parse(stated)
-  const ticks = catalogueBody.amount(wirecore.at(held, "ticks"))
-  return catalogueBody.amount(wirecore.at(held, "usd")) ?? (ticks == null ? null : ticks / 10000000000.0)
+  const ticks = jsonvalue.floatOf(wirecore.at(held, "ticks"))
+  return jsonvalue.floatOf(wirecore.at(held, "usd")) ?? (ticks == null ? null : ticks / 10000000000.0)
 }
 
 function replyUsage(told: dialog.Usage, startedAtMs: int): modelCost.UsageLike {
@@ -90,6 +94,19 @@ function billedPrice(credential: string | null, model: string, usage: modelCost.
 type ReplyCharge = { sentOn: string | null, price: dialog.ReplyPrice | null }
 
 function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null): ReplyCharge uses files, shell, screen, clock, random, secrets {
+  const answered = recordAttempt(requested, reply, startedAtMs, workload)
+  let whole = answered.price
+  for (const attempt of (reply.declined ?? []).filter(refusalFallback.billed)) {
+    const declined = recordAttempt(attempt.model, { ...reply, served: attempt.model, usage: attempt.usage }, startedAtMs, workload).price
+    if (whole == null || declined == null) {
+      continue
+    }
+    whole = { costUSD: whole.costUSD + declined.costUSD, unpriced: whole.unpriced || declined.unpriced }
+  }
+  return { ...answered, price: whole }
+}
+
+function recordAttempt(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null): ReplyCharge uses files, shell, screen, clock, random, secrets {
   const told = reply.usage
   const usage = replyUsage(told, startedAtMs)
   if (!replyCounted(usage)) {
@@ -158,10 +175,6 @@ function saveCurrentSessionCosts() uses files, shell, clock, random {
   configProjectConfig.saveCurrentProjectConfig(current => merged(current, fields))
 }
 
-function read(value: json.Value): int {
-  return catalogueBody.whole(value) ?? 0
-}
-
 function withDerivedLimits(usage: Map<string, processState.ModelUsage>): Map<string, processState.ModelUsage> uses files, shell {
   let out: Map<string, processState.ModelUsage> = new Map()
   for (const model of usage.keys()) {
@@ -175,7 +188,7 @@ function withDerivedLimits(usage: Map<string, processState.ModelUsage>): Map<str
   return out
 }
 
-function restoreCostStateForSession(sessionId: string, transcriptPath: string | null): bool uses files, shell, screen, clock, random, secrets {
+function restoreCostStateForSession(sessionId: string, transcriptPath: string | null, spent: string[] | null = null): bool uses files, shell, screen, clock, random, secrets {
   const config = configProjectConfig.getCurrentProjectConfig()
   const stored = entryCodec.str(config.get("lastSessionId")) == sessionId
   let path = transcriptPath
@@ -184,7 +197,7 @@ function restoreCostStateForSession(sessionId: string, transcriptPath: string | 
   }
   let rebuilt: usageRollup.TranscriptUsageRollup | null = null
   if (path != null) {
-    const rollup = usageRollup.rollupSessionUsage(path, sessionId)
+    const rollup = usageRollup.rollupSessionUsage(usageRollup.sources(path, sessionId), spent)
     if (rollup.responses > 0) {
       rebuilt = rollup
     }
@@ -194,11 +207,11 @@ function restoreCostStateForSession(sessionId: string, transcriptPath: string | 
   }
   let restore: processState.CostStateRestore = { totalCostUSD: 0.0, totalAPIDuration: 0, totalAPIDurationWithoutRetries: 0, totalToolDuration: 0, totalLinesAdded: 0, totalLinesRemoved: 0, credentialUsage: new Map(), credentialUnpricedTurns: new Map() }
   if (stored) {
-    restore.totalAPIDuration = read(config.get("lastAPIDuration"))
-    restore.totalAPIDurationWithoutRetries = read(config.get("lastAPIDurationWithoutRetries"))
-    restore.totalToolDuration = read(config.get("lastToolDuration"))
-    restore.totalLinesAdded = read(config.get("lastLinesAdded"))
-    restore.totalLinesRemoved = read(config.get("lastLinesRemoved"))
+    restore.totalAPIDuration = catalogueBody.whole(config.get("lastAPIDuration")) ?? 0
+    restore.totalAPIDurationWithoutRetries = catalogueBody.whole(config.get("lastAPIDurationWithoutRetries")) ?? 0
+    restore.totalToolDuration = catalogueBody.whole(config.get("lastToolDuration")) ?? 0
+    restore.totalLinesAdded = catalogueBody.whole(config.get("lastLinesAdded")) ?? 0
+    restore.totalLinesRemoved = catalogueBody.whole(config.get("lastLinesRemoved")) ?? 0
     restore.lastDuration = catalogueBody.whole(config.get("lastDuration"))
   }
   if (rebuilt != null) {
@@ -219,72 +232,4 @@ function restoreCostStateForSession(sessionId: string, transcriptPath: string | 
   }
   processState.setCostStateForRestore(restore)
   return true
-}
-
-function labelled(label: string, value: string): string {
-  return `${label}${repeat(" ", max(VALUE_COLUMN - label.length, 0)).join("")}${value}`
-}
-
-function pluralizeLines(count: int): string {
-  return `${count} ${count == 1 ? "line" : "lines"}`
-}
-
-function usageRowName(model: string): string uses files, shell {
-  const canonical = modelNames.getCanonicalName(model)
-  const parsed = builtInModelTable.parseFirstPartyGeneration(model)
-  return parsed != null && parsed.stem == canonical ? parsed.spelled : canonical
-}
-
-function formatTotalCost(): string uses clock, files, shell {
-  const unknownNote = processState.hasUnknownModelCost() ? " (costs may be inaccurate due to usage of unknown models)" : ""
-  let lines: string[] = [
-    labelled("Total cost:", `${spendSpelling.formatSessionCost(processState.getTotalCostUSD(), processState.getTotalUnpricedTurns())}${unknownNote}`),
-    labelled("Total duration (API):", textFormat.formatDuration(processState.getTotalAPIDuration(), false)),
-    labelled("Total duration (wall):", textFormat.formatDuration(processState.getTotalDuration(), false)),
-    labelled("Total code changes:", `${pluralizeLines(processState.getTotalLinesAdded())} added, ${pluralizeLines(processState.getTotalLinesRemoved())} removed`)
-  ]
-  const modelUsage = processState.getModelUsage()
-  if (modelUsage.size == 0) {
-    lines.push(labelled("Tokens spent:", "0 input, 0 output, 0 cache read, 0 cache write"))
-    return ThemedText.dimColor(lines.join("\n"))
-  }
-  const unpricedTurns = processState.getUnpricedTurns()
-  let grouped: Map<string, Grouped> = new Map()
-  for (const model of modelUsage.keys()) {
-    const usage = modelUsage.get(model)
-    if (usage == null) {
-      continue
-    }
-    const name = usageRowName(model)
-    const current = grouped.get(name) ?? { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0.0, unpricedTurns: 0 }
-    grouped.set(name, {
-      inputTokens: current.inputTokens + usage.inputTokens,
-      outputTokens: current.outputTokens + usage.outputTokens,
-      cacheReadInputTokens: current.cacheReadInputTokens + usage.cacheReadInputTokens,
-      cacheCreationInputTokens: current.cacheCreationInputTokens + usage.cacheCreationInputTokens,
-      webSearchRequests: current.webSearchRequests + usage.webSearchRequests,
-      costUSD: current.costUSD + usage.costUSD,
-      unpricedTurns: current.unpricedTurns + (unpricedTurns.get(model) ?? 0)
-    })
-  }
-  lines.push("Tokens spent by model:")
-  for (const name of grouped.keys()) {
-    const group = grouped.get(name)
-    if (group == null) {
-      continue
-    }
-    const label = `${name}:`
-    const nameColumn = `${repeat(" ", max(MODEL_NAME_COLUMN - label.length, 0)).join("")}${label}`
-    let counts = [
-      `${textFormat.formatNumber(group.inputTokens)} input`,
-      `${textFormat.formatNumber(group.outputTokens)} output`,
-      `${textFormat.formatNumber(group.cacheReadInputTokens)} cache read`,
-      `${textFormat.formatNumber(group.cacheCreationInputTokens)} cache write`
-    ]
-    if (group.webSearchRequests > 0) {
-      counts.push(`${textFormat.formatNumber(group.webSearchRequests)} web search`)
-    }
-    lines.push(`${nameColumn}  ${counts.join(", ")} (${spendSpelling.formatSessionCost(group.costUSD, group.unpricedTurns)})`)
-  }
-  return ThemedText.dimColor(lines.join("\n"))
 }

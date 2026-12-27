@@ -4,6 +4,8 @@ type Node = { tag: int, text: string, m: int, tok: int, kids: int[], ty: int, ta
 
 type Spelling = { id: int }
 
+type Gate = { owner: int, doors: string[], within: string, except: int }
+
 type Tree = {
   files: Source[],
   stamp: int,
@@ -37,7 +39,7 @@ type Tree = {
   spawning: bool,
   recording: bool,
   sharing: bool,
-  orderedTests: Map<int, int>,
+  editable: Map<int, int>,
   vowCalls: Map<int, bool>,
   vowing: Map<int, bool>,
   heeding: bool,
@@ -45,7 +47,11 @@ type Tree = {
   stirs: Map<int, int>,
   remembering: bool,
   growing: Map<int, string[]>,
+  recordPaths: Map<int, int>,
   retention: Map<int, retention.Policy>,
+  seals: int[],
+  gates: Gate[],
+  placed: Map<int, string>,
   changing: Map<int, bool>,
   shared: Map<int, bool>,
   changed: Map<int, bool>,
@@ -67,7 +73,7 @@ type Tree = {
   priorUses: string[],
   verified: Map<int, int>,
   currentFiles: Map<int, bool>,
-  retainedLinks: string[],
+  retainedLinks: int[][],
   skimming: bool,
   giving: int,
   lexed: int,
@@ -109,12 +115,17 @@ type Table = {
   functions: int[],
   initializers: int[],
   mains: int[],
+  named: Map<int, bool>,
+  unnamed: Map<int, bool>,
+  private: Map<int, bool>,
+  recheck: Map<int, bool>,
   globals: Map<int, int>,
   fields: Map<string, int>,
   reads: Map<int, Read>,
   labels: Map<string, int>,
   spots: int[],
   wrote: int,
+  ran: int,
   locals: int[],
   idle: Map<int, int>,
   divided: int,
@@ -141,11 +152,13 @@ type Table = {
   wanted: int,
   open: int,
   wide: int,
+  signs: Map<int, bool>,
   floating: Map<int, int>,
   kept: int[],
   spans: int[],
   closing: bool,
   rescued: Map<int, string>,
+  unmet: Map<int, bool>,
   lacks: string,
   claims: bool,
   error: string
@@ -171,6 +184,7 @@ type Exit = { slot: int, stop: int, handler: int }
 
 type Piece = {
   name: string,
+  library: bool,
   argc: int,
   slots: int,
   ops: int[],
@@ -191,10 +205,12 @@ type Piece = {
   caught: string[],
   blind: int,
   jobBytes: int,
-  jobCalls: string[]
+  jobCalls: string[],
+  holding: int[],
+  anchors: Map<int, int>
 }
 
-type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool, views: dwarfvalues.Table, checkedRecursion?: bool }
+type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool, views: dwarfvalues.Table, checkedRecursion?: bool, boundary?: stackUse.Boundary, counting?: bool }
 
 type Code = {
   frameBytes: Map<string, int>,
@@ -235,7 +251,7 @@ type Image = { words: int[], size: int, error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int, slots: int, debug: bool, limit: int, own: bool, proved: bool, alone: bool }
 
 function empty(files: Source[], target: Target): Tree {
-  let t: Tree = { files: files, stamp: 0, catalog: "", carried: new Map(), index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), shadows: new Map(), first: [], slots: [], words: [""], tokens: [], starts: [], nodes: [], spill: [], emptyKids: [], roots: [], memories: new Map(), generic: false, arrows: [], called: new Map(), cells: new Map(), anchors: new Map(), orders: [], arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, sharing: false, orderedTests: new Map(), vowCalls: new Map(), vowing: new Map(), heeding: false, beat: 0, stirs: new Map(), remembering: false, growing: new Map(), retention: new Map(), changing: new Map(), shared: new Map(), changed: new Map(), written: new Map(), writes: 0, caught: new Map(), waits: new Map(), floated: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, reviewing: false, signatures: new Map(), priorUses: [], verified: new Map(), currentFiles: new Map(), retainedLinks: [], skimming: false, giving: 0, lexed: 0, whole: false, file: 0, kept: [], mended: [], slips: [], readWords: [], readSlots: [], readHomes: [], bodies: [], groups: [], group: 0, depth: 0, chain: [], heads: [], homes: [-1], types: [], typeIds: new Map(), forms: [], inner: [], outer: [], plains: [], lists: [], nulls: [], unions: [], sigs: [], lines: [], error: "" }
+  let t: Tree = { files: files, stamp: 0, catalog: "", carried: new Map(), index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), shadows: new Map(), first: [], slots: [], words: [""], tokens: [], starts: [], nodes: [], spill: [], emptyKids: [], roots: [], memories: new Map(), generic: false, arrows: [], called: new Map(), cells: new Map(), anchors: new Map(), orders: [], arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, sharing: false, editable: new Map(), vowCalls: new Map(), vowing: new Map(), heeding: false, beat: 0, stirs: new Map(), remembering: false, growing: new Map(), recordPaths: new Map(), retention: new Map(), seals: [], gates: [], placed: new Map(), changing: new Map(), shared: new Map(), changed: new Map(), written: new Map(), writes: 0, caught: new Map(), waits: new Map(), floated: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, reviewing: false, signatures: new Map(), priorUses: [], verified: new Map(), currentFiles: new Map(), retainedLinks: [], skimming: false, giving: 0, lexed: 0, whole: false, file: 0, kept: [], mended: [], slips: [], readWords: [], readSlots: [], readHomes: [], bodies: [], groups: [], group: 0, depth: 0, chain: [], heads: [], homes: [-1], types: [], typeIds: new Map(), forms: [], inner: [], outer: [], plains: [], lists: [], nulls: [], unions: [], sigs: [], lines: [], error: "" }
   typekey.open(t)
   return t
 }

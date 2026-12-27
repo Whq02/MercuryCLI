@@ -1,28 +1,80 @@
 const PLAN_SEEN_BY_ITS_WINDOWS = ["minimax", "zen"]
 const FEEDS = ["endpoint", "headers"]
-const HISTORY_HELD_MS = 30000
+const SAME_NUMBER_SAID_AGAIN_MS = 1m
+const LANES = ["gemini", "openrouter", "huggingface"]
 const WINDOW = "window:"
 const POOL = "pool:"
 const SPAN = regex.compile("^([1-9][0-9]*)([mhd])$", "")
 const SEVEN_DAY_POOL = regex.compile("^seven_day_([a-z]+)$", "")
 
-type Seen = { group: "window" | "pool", key: string, usedPct: float | null, resetsAtMs: int | null, observedAtMs: int, source: string | null }
+type Seen = { group: "window" | "pool", key: string, label?: string, usedPct: float | null, resetsAtMs: int | null, observedAtMs: int, source: string | null }
 
-type Readings = { meters: json.Value[], limitedUntil: string | null }
+type Numbers = { billing: string | null, limitedUntil: string | null, meters: json.Value[] }
 
-type Asked = { family: string, by: string, source: providerUsage.ActiveSourceUsage | null, accounts: accounts.KeptAccounts, account: string | null, since: int | null }
+type Asked = { family: string, by: string, accounts: accounts.KeptAccounts, account: string | null, since: int | null }
 
-let history: usageHistory.UsageObservation[] = []
-let historyAt = -1
+type Read = { stamp: string, rows: usageHistory.UsageObservation[] }
+
+let history: Read = { stamp: "", rows: [] }
 let facts: Map<string, connectorTypes.UsageFactsV1> = new Map()
 let factsDir = ""
+let sources: Map<string, providerUsage.ActiveSourceUsage> = new Map()
+let numbers: Map<string, Numbers> = new Map()
+let said: Map<string, json.Value[]> = new Map()
+let readerRecord = ""
 
 function iso(ms: int | null): string | null {
   return ms == null ? null : dates.format(ms)
 }
 
-function sourceOf(family: string): providerUsage.ActiveSourceUsage | null uses files, screen, shell, clock, random, secrets {
-  return providerUsage.usageForProvider(family, "")
+door function sourceHeld(family: string): providerUsage.ActiveSourceUsage | null {
+  return sources.get(family)
+}
+
+door function sourceRead(family: string, source: providerUsage.ActiveSourceUsage): providerUsage.ActiveSourceUsage {
+  sources.set(family, source)
+  numbers.delete(family)
+  return source
+}
+
+function sourceOf(family: string): providerUsage.ActiveSourceUsage uses files, screen, shell, clock, random, secrets {
+  return sourceHeld(family) ?? sourceRead(family, providerUsage.usageForProvider(family, ""))
+}
+
+door function numbersHeld(family: string): Numbers | null {
+  return numbers.get(family)
+}
+
+function sameNumber(one: json.Value, other: json.Value): bool {
+  const was = instants.read(wirecore.text(one, "as_of"))
+  const is = instants.read(wirecore.text(other, "as_of"))
+  return was != null && is != null && is >= was && is - was < SAME_NUMBER_SAID_AGAIN_MS && ["key", "label", "value", "resets"].every(field => wirecore.at(one, field) == wirecore.at(other, field))
+}
+
+door function numbersKept(family: string, now: Numbers): Numbers {
+  const before = said.get(family) ?? []
+  const meters = now.meters.map(meter => before.find(one => sameNumber(one, meter)) ?? meter)
+  said.set(family, meters)
+  numbers.set(family, { ...now, meters })
+  return { ...now, meters }
+}
+
+door function familiesWith(one: (meter: json.Value, now: int) => bool, now: int): string[] {
+  let families: string[] = []
+  for (const [family, held] of numbers) {
+    if (held.meters.some(meter => one(meter, now))) families.push(family)
+  }
+  return families
+}
+
+door function unsettled(): bool {
+  return sources.keys().some(family => !numbers.has(family))
+}
+
+door function sourcesForgotten() {
+  sources = new Map()
+  numbers = new Map()
+  said = new Map()
 }
 
 function billingOf(source: providerUsage.ActiveSourceUsage, planWindowsSeen: bool): string | null {
@@ -32,15 +84,39 @@ function billingOf(source: providerUsage.ActiveSourceUsage, planWindowsSeen: boo
   return planWindowsSeen ? "plan" : null
 }
 
-door function noted(dir: string, sessionId: string, usage: connectorTypes.UsageFactsV1) {
-  if (factsDir == dir) {
-    facts.set(sessionId, usage)
+door function noted(dir: string, sessionId: string, usage: connectorTypes.UsageFactsV1): bool {
+  if (factsDir != dir) {
+    return false
   }
+  const was = facts.get(sessionId)
+  facts.set(sessionId, usage)
+  let moved: string[] = []
+  if (was?.anthropicObserved != usage.anthropicObserved || was?.anthropicWindow != usage.anthropicWindow) moved.push("anthropic")
+  if (was?.openaiObserved != usage.openaiObserved || was?.openaiWindow != usage.openaiWindow) moved.push("openai")
+  for (const family of LANES) {
+    if (was == null || laneWindow(was, family) != laneWindow(usage, family)) moved.push(family)
+  }
+  for (const family of moved) numbers.delete(family)
+  return moved.length > 0
+}
+
+function laneWindow(usage: connectorTypes.UsageFactsV1, family: string): connectorTypes.LaneWindowFactV1 | null {
+  switch (family) {
+    case "gemini":
+      return usage.geminiWindow
+    case "openrouter":
+      return usage.openrouterWindow
+    case "huggingface":
+      return usage.huggingfaceWindow
+  }
+  return null
 }
 
 door function forget() {
   factsDir = ""
   facts = new Map()
+  sources = new Map()
+  numbers = new Map()
 }
 
 door function known(dir: string): Map<string, connectorTypes.UsageFactsV1> {
@@ -65,10 +141,11 @@ door function unknownOf(dir: string, names: string[]): string[] {
 door function learned(dir: string, session: string, usage: connectorTypes.UsageFactsV1) {
   if (factsDir == dir) {
     facts.set(session, usage)
+    numbers = new Map()
   }
 }
 
-function factsOfThisHome(daemonDir: string): connectorTypes.UsageFactsV1[] uses files, shell {
+function learn(daemonDir: string) uses files, shell {
   let names: string[] = []
   for (const entry of record.listed(seatProjections.sessionFactsDir(daemonDir))) {
     if (entry.name.endsWith(".json")) names.push(entry.name.slice(0, entry.name.length - 5))
@@ -80,36 +157,41 @@ function factsOfThisHome(daemonDir: string): connectorTypes.UsageFactsV1[] uses 
     }
     learned(daemonDir, session, read.usage)
   }
-  return known(daemonDir).values()
 }
 
-door function historyKept(now: int, rows: usageHistory.UsageObservation[] | null): usageHistory.UsageObservation[] {
-  if (rows != null) {
-    history = rows
-    historyAt = now
-  }
+door function historyHeld(): Read {
   return history
 }
 
-door function historyFresh(now: int): bool {
-  return historyAt >= 0 && now - historyAt < HISTORY_HELD_MS && now >= historyAt
+door function historyRead(read: Read) {
+  history = read
+  numbers = new Map()
 }
 
-function observationsKept(now: int): usageHistory.UsageObservation[] uses files, shell {
-  if (historyFresh(now)) {
-    return historyKept(now, null)
+door function readerMoved(stamp: string): bool {
+  const same = stamp == readerRecord
+  readerRecord = stamp
+  if (!same) {
+    sources.delete("anthropic")
+    numbers.delete("anthropic")
   }
-  return historyKept(now, usageHistory.usageObservationsKept())
+  return !same
 }
 
-function seenInHistory(asked: Asked, now: int): Seen[] uses files, shell {
-  const source = asked.source
-  if (source == null) {
-    return []
+function follow(): bool uses files, shell {
+  const moved = readerMoved(anthropicUsageState.recordStamp())
+  const stamp = usageHistory.usageHistoryStamp()
+  if (stamp == historyHeld().stamp) {
+    return moved
   }
+  historyRead({ stamp, rows: usageHistory.usageObservationsKept() })
+  return true
+}
+
+function seenInHistory(asked: Asked, source: providerUsage.ActiveSourceUsage): Seen[] uses files, shell {
   const account = usageHistory.usageObservationAccountOf(asked.family, providerUsage.usageObservationAccount(asked.family, source))
   let seen: Seen[] = []
-  for (const row of observationsKept(now)) {
+  for (const row of historyHeld().rows) {
     if (row.provider != asked.family || row.account != account) continue
     const used = row.usedPct ?? -1.0
     const resets = row.resetsAtMs ?? -1
@@ -119,11 +201,54 @@ function seenInHistory(asked: Asked, now: int): Seen[] uses files, shell {
   return seen
 }
 
+function seenAs(group: "window" | "pool", windows: providerUsage.UsageWindowView[]): Seen[] {
+  let seen: Seen[] = []
+  for (const w of windows) {
+    if (w.state != "live" || w.observedAtMs == null) {
+      continue
+    }
+    seen.push({ group, key: w.key, label: isPlanQuota(w.key) ? w.label : null, usedPct: w.usedPct, resetsAtMs: w.resetsAtMs, observedAtMs: w.observedAtMs, source: w.source })
+  }
+  return seen
+}
+
+function isPlanQuota(key: string): bool {
+  return key.startsWith(geminiPlanQuota.PLAN_QUOTA_PREFIX)
+}
+
+function planQuotas(figures: providerUsage.UsageFigureView[]): providerUsage.UsageWindowView[] {
+  let windows: providerUsage.UsageWindowView[] = []
+  for (const figure of figures) {
+    const meter = isPlanQuota(figure.key) ? geminiPlanQuota.geminiPlanQuotaMeter(figure) : null
+    if (meter == null) {
+      continue
+    }
+    windows.push(meter.window)
+  }
+  return windows
+}
+
+function planQuotasIn(login: json.Value, model: string | null, usedModels: string[]): geminiPlanQuota.GeminiPlanQuotaView {
+  const keys = wirecore.list(login, "meters").map(meter => wirecore.text(meter, "key").slice(WINDOW.length)).filter(isPlanQuota)
+  return geminiPlanQuota.geminiPlanQuotaView(keys.map((key: string): providerUsage.UsageFigureView => ({ key, label: "", value: "" })), { model, usedModels })
+}
+
+function usedBy(login: json.Value, models: string[]): json.Value {
+  const meters = wirecore.list(login, "meters")
+  if (login == null || login.kind != "map" || !meters.some(meter => isPlanQuota(wirecore.text(meter, "key").slice(WINDOW.length)))) {
+    return login
+  }
+  const used = planQuotasIn(login, null, models).used.map(figure => `${WINDOW}${figure.key}`)
+  let m = login.map
+  m.set("meters", { kind: "list", list: meters.filter(meter => used.includes(wirecore.text(meter, "key")) || !isPlanQuota(wirecore.text(meter, "key").slice(WINDOW.length))) })
+  return { kind: "map", map: m }
+}
+
 function anthropicSeen(window: connectorTypes.AnthropicObservedWindowV1 | null, group: "window" | "pool", key: string, since: int | null): Seen[] {
   if (window == null || window.utilization < 0.0 || window.resetsAt < 0 || window.observedAtMs < 0 || (since != null && window.observedAtMs < since)) {
     return []
   }
-  return [{ group, key, usedPct: window.utilization * 100.0, resetsAtMs: window.resetsAt * 1000, observedAtMs: window.observedAtMs, source: window.source ?? null }]
+  return [{ group, key, usedPct: usagePercent.ofShare(window.utilization), resetsAtMs: window.resetsAt > 0 ? window.resetsAt * 1000 : null, observedAtMs: window.observedAtMs, source: window.source ?? null }]
 }
 
 function seenByAnthropic(usage: connectorTypes.UsageFactsV1, owner: string, since: int | null): Seen[] {
@@ -207,7 +332,7 @@ function freshUntil(family: string, at: int, source: string | null, resetsAtMs: 
 function meterOf(family: string, seen: Seen): json.Value {
   let m: Map<string, json.Value> = new Map()
   m.set("key", jsonvalue.text(`${seen.group == "pool" ? POOL : WINDOW}${seen.key}`))
-  m.set("label", jsonvalue.text(labelOf(seen.key)))
+  m.set("label", jsonvalue.text(seen.label ?? labelOf(seen.key)))
   const used = seen.usedPct
   m.set("value", used == null ? { kind: "map", map: { kind: jsonvalue.text("unknown") } } : { kind: "map", map: { kind: jsonvalue.text("percent"), used_pct: sessionCost.amount(used) } })
   const resets = iso(seen.resetsAtMs)
@@ -219,29 +344,29 @@ function meterOf(family: string, seen: Seen): json.Value {
   return { kind: "map", map: m }
 }
 
-function creditsOf(counting: connectorTypes.UsageFactsV1[]): json.Value[] {
-  let stated: connectorTypes.OpenaiCreditsV1 | null = null
+function openaiCredits(counting: connectorTypes.UsageFactsV1[]): providerUsage.UsageCreditsView | null {
+  let held = openaiLimitState.openaiObservedUsage().credits
   for (const usage of counting) {
-    const credits = usage.openaiObserved?.credits ?? null
-    if (credits == null || !(stated == null || credits.observedAtMs > (stated?.observedAtMs ?? 0))) {
+    const said = usage.openaiObserved?.credits
+    if (said == null || said.observedAtMs <= (held?.observedAtMs ?? -1)) {
       continue
     }
-    stated = credits
+    held = { hasCredits: said.hasCredits, unlimited: said.unlimited, balance: said.balance, observedAtMs: said.observedAtMs, source: said.source }
   }
-  if (stated == null) {
-    return []
-  }
-  const credits = providerUsage.openaiSubscriptionCredits({ hasCredits: stated.hasCredits, unlimited: stated.unlimited, balance: stated.balance, observedAtMs: stated.observedAtMs })
-  const display = credits.display
-  const observed = credits.observedAtMs
-  if (credits.state != "reported" || display == null || observed == null) {
+  return held == null || !(held.hasCredits || held.unlimited) ? null : { ...providerUsage.openaiSubscriptionCredits(held), compact: null }
+}
+
+function creditsOf(credits: providerUsage.UsageCreditsView | null): json.Value[] {
+  const display = credits?.compact ?? credits?.display
+  const observed = credits?.observedAtMs
+  if (credits?.state != "reported" || display == null || observed == null) {
     return []
   }
   let m: Map<string, json.Value> = new Map()
   m.set("key", jsonvalue.text("credits"))
   m.set("label", jsonvalue.text("Credits"))
   m.set("value", { kind: "map", map: { kind: jsonvalue.text("figure"), display: jsonvalue.text(display) } })
-  const freshFor = credits.freshForMs
+  const freshFor = credits?.freshForMs
   const until = freshFor == null ? null : iso(observed + freshFor)
   if (until != null) m.set("fresh_until", jsonvalue.text(until))
   const asOf = iso(observed)
@@ -266,6 +391,17 @@ function limitedUntil(asked: Asked, counting: connectorTypes.UsageFactsV1[], own
     const claim = fact.claim
     return claim != null && anthropicLimits.WEEKLY_POOL_CLAIMS.includes(anthropicLimits.rateLimitTypeOfClaim(claim)) ? null : iso(anthropicLimits.anthropicWindowClosedUntil({ status: fact.status, observedAtMs: fact.observedAtMs, resetsAtMs: fact.resetsAtMs, onExtraUsage: fact.onExtraUsage }, now))
   }
+  if (LANES.includes(asked.family)) {
+    let fact: connectorTypes.LaneWindowFactV1 | null = null
+    for (const usage of counting) {
+      const window = laneWindow(usage, asked.family)
+      if (window == null || !(fact == null || window.observedAtMs > fact.observedAtMs)) {
+        continue
+      }
+      fact = window
+    }
+    return fact == null || fact.resetsAtMs <= now ? null : iso(fact.resetsAtMs)
+  }
   if (asked.family != "openai" || asked.by != "oauth") {
     return null
   }
@@ -280,35 +416,59 @@ function limitedUntil(asked: Asked, counting: connectorTypes.UsageFactsV1[], own
   return fact == null || fact.state == "clear" || fact.resetsAtMs <= now ? null : iso(fact.resetsAtMs)
 }
 
-function readingsOfThisHome(asked: Asked, all: connectorTypes.UsageFactsV1[], now: int): Readings uses files, shell, secrets {
+function lastWhole(seen: Seen[]): int {
+  let at = -1
+  for (const each of seen) {
+    if (each.source == "endpoint") at = max(at, each.observedAtMs)
+  }
+  return at
+}
+
+function readingsOf(asked: Asked, source: providerUsage.ActiveSourceUsage, all: connectorTypes.UsageFactsV1[], now: int): Numbers uses files, shell, secrets {
   const owner = asked.family == "anthropic" ? anthropicLimits.anthropicUsageOwner() : ""
   const counting = asked.family == "anthropic" ? all : asked.account == null ? [] : all.filter(each => accounts.accountThatSent(asked.accounts, each.modelSpend ?? [], asked.family) == asked.account)
-  let seen = seenInHistory(asked, now)
+  let seen = seenInHistory(asked, source).concat(seenAs("window", source.windows.concat(planQuotas(source.figures ?? []))), seenAs("pool", source.pools))
   for (const each of counting) {
     seen = seen.concat(asked.family == "anthropic" ? seenByAnthropic(each, owner, asked.since) : asked.family == "openai" ? seenByOpenai(each) : [])
   }
+  const whole = lastWhole(seen)
   let newest: Map<string, Seen> = new Map()
   for (const each of seen) {
     const at = `${each.group}:${each.key}`
     const held = newest.get(at)
-    if (held == null || held.observedAtMs < each.observedAtMs) newest.set(at, each)
+    if (each.observedAtMs >= whole && (held == null || held.observedAtMs < each.observedAtMs)) newest.set(at, each)
   }
   let ordered = newest.values()
   ordered.sort((one, other) => one.group == other.group ? 0 : one.group == "window" ? -1 : 1)
-  let meters = ordered.map(each => meterOf(asked.family, each))
-  if (asked.family == "openai") {
-    meters = meters.concat(creditsOf(counting))
-  }
-  return { meters, limitedUntil: limitedUntil(asked, counting, owner, now) }
+  const billing = billingOf(source, ordered.some(each => each.usedPct != null))
+  const meters = ordered.map(each => meterOf(asked.family, each)).concat(creditsOf(asked.family == "openai" ? openaiCredits(counting) : source.credits))
+  return { billing, limitedUntil: limitedUntil(asked, counting, owner, now), meters }
 }
 
-function percents(login: json.Value, prefix: string): providerUsage.UsageWindowView[] {
+function numbersOf(asked: Asked, daemonDir: string, now: int): Numbers uses files, screen, shell, clock, random, secrets {
+  return numbersHeld(asked.family) ?? numbersKept(asked.family, readingsOf(asked, sourceOf(asked.family), known(daemonDir).values(), now))
+}
+
+function withNumbers(login: json.Value, now: Numbers): json.Value {
+  if (login == null || login.kind != "map") {
+    return login
+  }
+  let m = login.map
+  const billing = now.billing
+  const limited = now.limitedUntil
+  if (billing != null) m.set("billing", jsonvalue.text(billing))
+  if (limited != null) m.set("limited_until", jsonvalue.text(limited))
+  if (now.meters.length > 0) m.set("meters", { kind: "list", list: now.meters })
+  return { kind: "map", map: m }
+}
+
+function percents(login: json.Value, prefix: string, now: int): providerUsage.UsageWindowView[] {
   let out: providerUsage.UsageWindowView[] = []
   for (const meter of wirecore.list(login, "meters")) {
     const key = wirecore.text(meter, "key")
     const value = wirecore.at(meter, "value")
     const used = wirecore.at(value, "used_pct")
-    if (!key.startsWith(prefix) || wirecore.text(value, "kind") != "percent" || used == null) {
+    if (!key.startsWith(prefix) || over(meter, now) || wirecore.text(value, "kind") != "percent" || used == null) {
       continue
     }
     out.push({ key: key.slice(prefix.length), label: wirecore.text(meter, "label"), state: "live", usedPct: used.kind == "int" ? float(String(used.int)) : parseFloat(json.stringify(used)) })
@@ -316,9 +476,13 @@ function percents(login: json.Value, prefix: string): providerUsage.UsageWindowV
   return out
 }
 
-function bindingOf(login: json.Value, model: string): string | null uses files, shell, secrets {
-  const windows = percents(login, WINDOW)
-  const pools = percents(login, POOL)
+function bindingOf(login: json.Value, model: string, now: int): string | null uses files, shell, secrets {
+  const own = planQuotasIn(login, model, []).active
+  if (own != null) {
+    return `${WINDOW}${own.key}`
+  }
+  const windows = percents(login, WINDOW, now)
+  const pools = percents(login, POOL, now)
   const shape: providerUsage.ActiveUsageShape = wirecore.text(login, "billing") == "plan" ? "subscription-windows" : "api-spend"
   const view: providerUsage.ActiveSourceUsage = { provider: wirecore.text(login, "id"), sourceKind: "none", label: "", identity: "", shape, windows, pools, spend: { inputTokens: 0, outputTokens: 0, costUSD: 0.0, models: 0 } }
   const bound = providerUsage.bindingWindowOf(view, model)?.window ?? null
@@ -328,43 +492,42 @@ function bindingOf(login: json.Value, model: string): string | null uses files, 
   return `${pools.some(pool => pool.key == bound.key) ? POOL : WINDOW}${bound.key}`
 }
 
-function msOf(text: string): int {
-  return siblingPairing.instantMs(text) ?? 0
+function over(meter: json.Value, now: int): bool {
+  const resets = wirecore.at(meter, "resets")
+  return resets != null && resets.kind == "string" && (instants.read(resets.string) ?? 0) <= now
+}
+
+function isStale(meter: json.Value, now: int): bool {
+  const fresh = wirecore.at(meter, "fresh_until")
+  return fresh != null && fresh.kind == "string" && (instants.read(fresh.string) ?? 0) < now
 }
 
 function meterNow(meter: json.Value, now: int): json.Value {
-  const resets = wirecore.at(meter, "resets")
-  const fresh = wirecore.at(meter, "fresh_until")
-  const asOf = wirecore.at(meter, "as_of")
-  const over = resets != null && resets.kind == "string" && msOf(resets.string) <= now
-  const stale = fresh != null && fresh.kind == "string" && msOf(fresh.string) < now
-  let m: Map<string, json.Value> = new Map()
-  m.set("key", wirecore.at(meter, "key"))
-  m.set("label", wirecore.at(meter, "label"))
-  m.set("value", over ? { kind: "map", map: { kind: jsonvalue.text("unknown") } } : wirecore.at(meter, "value"))
-  if (!over && resets != null) m.set("resets", resets)
-  if (fresh != null) m.set("fresh_until", fresh)
-  if (stale) m.set("stale", { kind: "bool", bool: true })
-  if (asOf != null) m.set("as_of", asOf)
+  if (meter == null || meter.kind != "map" || !isStale(meter, now)) {
+    return meter
+  }
+  let m = meter.map
+  m.set("stale", { kind: "bool", bool: true })
   return { kind: "map", map: m }
 }
 
-function windowsOf(meters: json.Value[]): json.Value[] {
+function windowsOf(meters: json.Value[], now: int): json.Value[] {
   let out: json.Value[] = []
   for (const meter of meters) {
     const key = wirecore.text(meter, "key")
     const minutes = key.startsWith(WINDOW) ? minutesOf(key.slice(WINDOW.length)) : null
     const value = wirecore.at(meter, "value")
     const stale = wirecore.at(meter, "stale")
-    if (minutes == null || wirecore.text(value, "kind") != "percent" || (stale != null && stale.kind == "bool" && stale.bool)) continue
+    if (minutes == null || over(meter, now) || wirecore.text(value, "kind") != "percent" || (stale != null && stale.kind == "bool" && stale.bool)) continue
     out.push({ kind: "map", map: { minutes: { kind: "int", int: minutes }, used_pct: wirecore.at(value, "used_pct"), resets: wirecore.at(meter, "resets") } })
   }
   return out
 }
 
-function loginsNow(logins: json.Value[], now: int): json.Value[] {
+function loginsNow(logins: json.Value[], models: string[], now: int): json.Value[] {
   let out: json.Value[] = []
-  for (const login of logins) {
+  for (const held of logins) {
+    const login = usedBy(held, models)
     const limited = wirecore.at(login, "limited_until")
     const kept = wirecore.at(login, "meters")
     if ((kept == null && limited == null) || login == null || login.kind != "map") {
@@ -375,11 +538,11 @@ function loginsNow(logins: json.Value[], now: int): json.Value[] {
     for (const [key, value] of login.map) {
       if (key != "limited_until" && key != "meters") m.set(key, value)
     }
-    if (limited != null && limited.kind == "string" && msOf(limited.string) > now) m.set("limited_until", limited)
+    if (limited != null && limited.kind == "string" && (instants.read(limited.string) ?? 0) > now) m.set("limited_until", limited)
     if (kept != null && kept.kind == "list") {
       const meters = kept.list.map(meter => meterNow(meter, now))
       m.set("meters", { kind: "list", list: meters })
-      m.set("windows", { kind: "list", list: windowsOf(meters) })
+      m.set("windows", { kind: "list", list: windowsOf(meters, now) })
     }
     out.push({ kind: "map", map: m })
   }

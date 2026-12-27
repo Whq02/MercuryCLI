@@ -1,7 +1,7 @@
 const NAME = regex.compile("\\A[A-Za-z0-9_-]+\\z", "")
 const FIELDS = ["kind", "baseUrl", "model"]
 
-type Selection = { name: string, config: videoShapes.VideoProviderConfig, baseUrl: string, model: string }
+type Selection = { name: string, baseUrl: string, model: string }
 
 failure Unreadable { message: string }
 
@@ -33,7 +33,7 @@ function configuredVideoProviders(): Map<string, videoShapes.VideoProviderConfig
     if (wirecore.text(value, "kind") != "minimax") {
       fail Unreadable { message: prompts.videoProviderShape(`videoProvider.${name}.kind`, "expected \"minimax\"") }
     }
-    let config: videoShapes.VideoProviderConfig = { kind: "minimax" }
+    let config: videoShapes.VideoProviderConfig = {}
     if (value.map.has("baseUrl")) {
       const baseUrl = wirecore.at(value, "baseUrl")
       if (baseUrl == null || baseUrl.kind != "string" || webUrl.parse(baseUrl.string) == null) {
@@ -86,5 +86,5 @@ function videoProviderSelection(name: string | null): Selection uses files, shel
   if (config == null) {
     fail minimaxVideo.Failed { message: prompts.videoProviderUnknown(selected, names), refusal: false }
   }
-  return { name: selected, config, baseUrl: minimaxVideo.videoBaseUrl(config.baseUrl ?? minimaxVideo.MINIMAX_VIDEO_BASE), model: config.model ?? minimaxVideo.MINIMAX_VIDEO_MODEL }
+  return { name: selected, baseUrl: minimaxVideo.videoBaseUrl(config.baseUrl ?? minimaxVideo.MINIMAX_VIDEO_BASE), model: config.model ?? minimaxVideo.MINIMAX_VIDEO_MODEL }
 }

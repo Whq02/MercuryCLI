@@ -2,9 +2,9 @@ const SNIFF_BYTES = 4096
 
 type LineEndingType = "CRLF" | "LF"
 
-type Encoding = "utf8" | "utf16le"
+type FileWithMetadata = { bytes: string | null, content: string, rawContent: string, encoding: string, lineEndings: LineEndingType, losslessDecode: bool }
 
-type FileWithMetadata = { content: string, rawContent: string, encoding: Encoding, lineEndings: LineEndingType, losslessDecode: bool }
+const NO_FILE: FileWithMetadata = { bytes: null, content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
 
 type NotARegularFile = { path: string, kind: string }
 
@@ -18,8 +18,12 @@ function detectLineEndingsForString(content: string): LineEndingType {
   return balance > 0 ? "CRLF" : "LF"
 }
 
-function detectEncodingOf(bytes: string): Encoding {
-  return bytes.length >= 2 && bytes.charCodeAt(0) == 255 && bytes.charCodeAt(1) == 254 ? "utf16le" : "utf8"
+function inLineEndsOf(like: string, text: string): string {
+  if (!like.includes("\n")) {
+    return text
+  }
+  const plain = text.split("\r\n").join("\n")
+  return detectLineEndingsForString(like.slice(0, 4096)) == "CRLF" ? plain.split("\n").join("\r\n") : like.includes("\r\n") ? text : plain
 }
 
 function readFileSyncWithMetadata(filePath: string): FileWithMetadata uses files fails NotARegularFile {
@@ -28,12 +32,6 @@ function readFileSyncWithMetadata(filePath: string): FileWithMetadata uses files
     fail NotARegularFile { path: filePath, kind: regularFile.notAFileKind(stats) }
   }
   const bytes = files.read(filePath)
-  const encoding = detectEncodingOf(bytes)
-  const rawContent = encoding == "utf16le" ? readFileInRange.decodeUtf16le(bytes) : utf8.repair(bytes)
-  const lossless = encoding == "utf16le" ? filesFile.encodeUtf16le(rawContent) == bytes : rawContent == bytes
-  return { content: rawContent.split("\r\n").join("\n"), rawContent, encoding, lineEndings: detectLineEndingsForString(rawContent.slice(0, SNIFF_BYTES)), losslessDecode: lossless }
-}
-
-function readFileSync(filePath: string): string uses files fails NotARegularFile {
-  return readFileSyncWithMetadata(filePath).content
+  const { text, encoding, lossless } = codePage.decoded(bytes)
+  return { bytes, content: text.split("\r\n").join("\n"), rawContent: text, encoding, lineEndings: detectLineEndingsForString(text.slice(0, SNIFF_BYTES)), losslessDecode: lossless }
 }

@@ -1,5 +1,3 @@
-type Drawn = { rows: string[], visibleCount: int }
-
 function visibleCountOf(maxHeight: int): int {
   return max(1, (maxHeight - 13) / 2)
 }

@@ -70,5 +70,5 @@ type WorkbenchSnapshot = {
 }
 
 function workbenchEnabled(): bool uses shell {
-  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_WORKBENCH"))
+  return !flagOff.flagReadsOff(flagRegistry.flagEnv("MERCURY_WORKBENCH"))
 }

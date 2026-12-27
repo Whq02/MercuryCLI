@@ -107,16 +107,28 @@ function recovery(words: resultText.Pair): dialog.Part {
   return { kind: "text", id: "", text: words.today, modelText: words.text, meta: true }
 }
 
-function noted(mut request: dialog.Request, session: chat.Session, level: "info" | "warning" | "suggestion" | "recovery", words: string) uses files, clock {
-  pushed(request, session, [{ kind: "text", id: "", text: words, meta: true, virtual: true, level }])
+function noted(mut request: dialog.Request, session: chat.Session, level: "info" | "warning" | "suggestion" | "recovery", words: string, leftOut?: string[]) uses files, clock, shell, screen, random {
+  pushed(request, session, [{ kind: "text", id: "", text: words, meta: true, virtual: true, level, fields: refusedPictures.receipt(leftOut == null ? null : wirecore.parse(json.stringify(leftOut))) }])
   if (level == "warning") {
     runnerRows.noticed("warning", words, "", clock.now())
   }
 }
 
-function pushed(mut request: dialog.Request, session: chat.Session, parts: dialog.Part[]) uses files, clock {
+function pushed(mut request: dialog.Request, session: chat.Session, parts: dialog.Part[]) uses files, clock, shell, screen, random {
   request.history.push({ role: "user", parts, at: clock.now() })
   crew.spoken(session.crew, request.history)
+}
+
+function refusedNames(refused: toolCallGate.RefusedToolCall[]): string {
+  return toolCallGate.distinctNames(refused.map(refusal => ({ ...refusal, name: refusal.name == "" ? "unnamed" : refusal.name }))).join(", ")
+}
+
+function refusalFailure(refused: toolCallGate.RefusedToolCall[], corrections: int): string {
+  return `Tool call refused before execution (${refusedNames(refused)}) \u{2014} the model was asked to correct it ${corrections} times and could not; the turn ends without an answer.`
+}
+
+function cutFailure(cut: toolCallGate.CutCall, asked: int): string {
+  return `The reply ${cut.filledWindow ? "filled the context window" : "was cut at its output limit"} inside a tool call (${cut.name}) \u{2014} the model was asked to send that call again ${asked} times and each reply was cut again; the turn ends without an answer.`
 }
 
 function lastIsEmptyReplyNudge(history: dialog.Turn[]): bool {
@@ -139,7 +151,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
   const seat = request.seat ?? ""
   const said = replyTextOf(reply.parts)
   const chant = chantGuard.takeStreamChant(seat) ?? chantGuard.detectChant(said)
-  const valueGiven = seat == "" && refused.length == 0 && reply.stop != "max_tokens" && wordless(said) && structuredOutputCall.turnResult() != null
+  const valueGiven = seat == "" && refused.length == 0 && !dialog.ranOut(reply.stop) && wordless(said) && structuredOutputCall.turnResult() != null
   const reasoningOnly = chant == null && refused.length == 0 && !valueGiven ? reasoningOnlyTurnOf(reply) : null
   const silentAlone = chant == null && reasoningOnly == null && !valueGiven && endedWithoutWords(reply) && runLeftAlone(seat)
 
@@ -162,7 +174,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     const limitWords = sentCap == null ? null : outputLimitWords(sentCap)
     if (decision.kind == "continue") {
       const fewerWords = capped && decision.attempt == judgements.REASONING_CUT_RECOVERY_LIMIT
-      const action = !capped ? "asked it once to say its reply or call the tool it meant" : fewerWords ? "continuing, asking for fewer words" : "continuing"
+      const action = !capped ? `asked it ${recoveryCount == 0 ? "once" : "again"} to say its reply or call the tool it meant` : fewerWords ? "continuing, asking for fewer words" : "continuing"
       noted(request, session, "recovery", apiErrorRows.reasoningOnlyNoticeLine(capped, limitWords, decision.attempt > 1, action))
       pushed(request, session, [recovery(apiErrorRows.reasoningOnlyRecoveryNudge(fewerWords))])
       state.reasoningOnlyRecoveryCount = recoveryCount + 1
@@ -172,7 +184,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     noted(request, session, "warning", apiErrorRows.reasoningOnlyNoticeLine(capped, limitWords, true, capped ? `the turn ends here after ${recoveryCount} continuations; the next step is yours` : "the turn ends here"))
   }
 
-  if (reply.stop == "max_tokens" && chant == null && reasoningOnly == null && refused.length == 0) {
+  if (dialog.ranOut(reply.stop) && chant == null && reasoningOnly == null && refused.length == 0) {
     const began = state.recoveryBegan ?? clock.awake()
     const last = seam.lastWords(said)
     if (seat == "") {
@@ -200,7 +212,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     const empty = judgements.decideEmptyReplyRecovery(state.emptyReplyRecoveryCount)
     if (empty.kind == "continue") {
       request.history = request.history.slice(0, request.history.length - 1)
-      noted(request, session, "warning", emptyReply.emptyReplyNoticeLine(`asked the model for its answer (retry ${empty.attempt} of ${judgements.EMPTY_REPLY_RECOVERY_LIMIT})`))
+      noted(request, session, "recovery", emptyReply.emptyReplyNoticeLine(`asked the model for its answer (retry ${empty.attempt} of ${judgements.EMPTY_REPLY_RECOVERY_LIMIT})`))
       runnerRows.recovered("empty_reply")
       if (lastIsEmptyReplyNudge(request.history)) {
         crew.spoken(session.crew, request.history)
@@ -223,16 +235,20 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
   }
 
   if (refused.length > 0) {
-    const names = toolCallGate.distinctNames(refused.map(refusal => ({ ...refusal, name: refusal.name == "" ? "unnamed" : refusal.name }))).join(", ")
+    const names = refusedNames(refused)
+    const cut = toolCallGate.cutCallOf(reply.stop, reply.usage.output, refused)
     const decision = judgements.decideToolCallRefusalRecovery(refused.length, state.toolCallRefusalRecoveryCount)
-    if (decision.kind == "continue") {
-      noted(request, session, "warning", `Tool call refused before execution (${names}) \u{2014} asking the model to correct it (${decision.attempt}/${judgements.TOOL_CALL_REFUSAL_RECOVERY_LIMIT}).`)
-      pushed(request, session, [recovery(toolCallGate.toolCallRefusalCorrection(refused))])
+    const cutAgain = cut == null ? 0 : state.cutReplies
+    if (decision.kind == "continue" && cutAgain < judgements.CUT_REPLY_LIMIT) {
+      const asked = `(${decision.attempt}/${judgements.TOOL_CALL_REFUSAL_RECOVERY_LIMIT})`
+      noted(request, session, "recovery", cut == null ? `Tool call refused before execution (${names}) \u{2014} asking the model to correct it ${asked}.` : `${toolCallGate.cutWords(cut)} inside a tool call (${cut.name}); that call did not run \u{2014} asking the model to send it again ${asked}.`)
+      pushed(request, session, toolCallGate.refusalsTold(refused, cut).map(words => recovery(words)))
       state.toolCallRefusalRecoveryCount += 1
+      state.cutReplies = cut == null ? 0 : cutAgain + 1
       state.stopHookActive = false
       return AGAIN
     }
-    const failure = `Tool call refused before execution (${names}) \u{2014} the model was asked to correct it ${state.toolCallRefusalRecoveryCount} times and could not; the turn ends without an answer.`
+    const failure = cut == null ? refusalFailure(refused, state.toolCallRefusalRecoveryCount) : cutFailure(cut, cutAgain)
     const lost = toolCallGate.memoryWriteRefusals(refused)
     if (lost.length > 0) {
       noted(request, session, "warning", toolCallGate.memoryWriteLostNotice(lost))
@@ -243,7 +259,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
   if (chant != null) {
     const chanted = chantGuard.decideChantRecovery(state.chantRecoveryCount)
     if (chanted.kind == "continue") {
-      noted(request, session, "warning", chantGuard.chantNoticeLine(chant, `asked the model to continue past it (continuation ${chanted.attempt} of ${chantGuard.CHANT_RECOVERY_LIMIT})`))
+      noted(request, session, "recovery", chantGuard.chantNoticeLine(chant, `asked the model to continue past it (continuation ${chanted.attempt} of ${chantGuard.CHANT_RECOVERY_LIMIT})`))
       pushed(request, session, [recovery(chantGuard.chantNudgeText(chant))])
       if (seat == "") {
         runnerRows.answerGoesOn("\n\n")
@@ -276,7 +292,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
   if (chant == null && reasoningOnly == null && reply.stop == "end_turn" && runLeftAlone(seat) && completionEvaluator.announcesNextStep(said)) {
     if (state.announcedStepNudges < ANNOUNCED_STEP_NUDGE_LIMIT) {
       state.announcedStepNudges += 1
-      noted(request, session, "warning", ANNOUNCED_STEP_NOTICE)
+      noted(request, session, "recovery", ANNOUNCED_STEP_NOTICE)
       runnerRows.recovered("announced_step")
       pushed(request, session, [recovery(providerResultWords.ANNOUNCED_STEP_NUDGE)])
       if (seat == "") {

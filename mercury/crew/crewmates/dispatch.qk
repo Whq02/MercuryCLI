@@ -61,12 +61,8 @@ door function pendingLeft(clientMessageId: string) {
   pendingDispatches = pendingDispatches.filter(id => id != clientMessageId)
 }
 
-door function pending(clientMessageId: string): bool {
-  return pendingDispatches.includes(clientMessageId)
-}
-
 function storePath(): string uses files, shell {
-  return paths.join("posix", crewIdentity.crewStoreRoot(), `receipts-${obligations.projectKey()}.json`)
+  return paths.join("posix", obligations.crewStoreRoot(), `receipts-${obligations.projectKey()}.json`)
 }
 
 function isDeliveryReceipt(v: json.Value): bool {
@@ -80,9 +76,16 @@ function isDeliveryReceipt(v: json.Value): bool {
 }
 
 function readStore(): ReceiptFile uses files, shell, clock, random, screen {
+  return heldStore() catch {
+    return { receipts: [], settledIds: [] }
+  }
+}
+
+function heldStore(): ReceiptFile uses files, shell, clock, random, screen fails obligations.StoreUnread {
   let out: ReceiptFile = { receipts: [], settledIds: [] }
   const path = storePath()
-  const text = files.read(path) catch {
+  const text = obligations.storeText("the crew dispatch receipts", path)
+  if (text == null) {
     return out
   }
   const raw = wirecore.parse(text)
@@ -126,13 +129,15 @@ function readStore(): ReceiptFile uses files, shell, clock, random, screen {
 }
 
 function writeStore(file: ReceiptFile) uses files, shell {
-  ledger.ensured(crewIdentity.crewStoreRoot())
+  ledger.ensured(obligations.crewStoreRoot())
   files.write(storePath(), json.stringify({ receipts: file.receipts, settledIds: file.settledIds, _v: 1 }))
 }
 
-function underLock<T>(run: () => T uses files, shell, clock, random, screen): T uses files, shell, clock, random, screen fails storeLock.LockBusy {
-  ledger.ensured(crewIdentity.crewStoreRoot())
-  return storeLock.withDaemonStoreLock("the crew dispatch receipts", storePath(), run)
+function underLock<T>(run: () => T uses files, shell, clock, random, screen fails obligations.StoreUnread): T uses files, shell, clock, random, screen fails storeLock.LockBusy {
+  ledger.ensured(obligations.crewStoreRoot())
+  return storeLock.withDaemonStoreLock("the crew dispatch receipts", storePath(), run) catch (e: obligations.StoreUnread) {
+    fail storeLock.LockBusy { path: e.path, words: e.words }
+  }
 }
 
 function boundReceiptFile(file: ReceiptFile): ReceiptFile {
@@ -152,8 +157,8 @@ function listDeliveryReceipts(): DeliveryReceiptV1[] uses files, shell, clock, r
   return readStore().receipts
 }
 
-function persisted(receipt: DeliveryReceiptV1): bool uses files, shell, clock, random, screen {
-  const current = readStore()
+function persisted(receipt: DeliveryReceiptV1): bool uses files, shell, clock, random, screen fails obligations.StoreUnread {
+  const current = heldStore()
   writeStore(boundReceiptFile({ receipts: current.receipts.filter(r => r.clientMessageId != receipt.clientMessageId).concat([receipt]), settledIds: current.settledIds }))
   return true
 }
@@ -179,8 +184,8 @@ function baseOf(draft: DispatchDraftV1, now: int, state: DeliveryState, instruct
   return receipt
 }
 
-function reserved(draft: DispatchDraftV1, placeholder: DeliveryReceiptV1): Reservation uses files, shell, clock, random, screen {
-  const current = readStore()
+function reserved(draft: DispatchDraftV1, placeholder: DeliveryReceiptV1): Reservation uses files, shell, clock, random, screen fails obligations.StoreUnread {
+  const current = heldStore()
   for (const found of current.receipts) {
     if (found.clientMessageId == draft.clientMessageId) {
       return { kind: "existing", receipt: found }
@@ -267,7 +272,7 @@ function performDispatch(draft: DispatchDraftV1, now: int, retryingUnknown: Deli
     if (draft.requestedDisposition != "hold-next" && draft.requestedDisposition != "start-turn") {
       return persistReceipt({ ...baseOf(draft, now, "not-delivered", "rejected", outcomes(draft, "rejected", ""), "the local queue holds next and starts turns; a Mercury-local queue is never advertised as current-turn steering \u{2014} use the composer's own steer grammar"), resolvedAgentId: agent.agentId, route: "local:command-queue" })
     }
-    const receipt = attentionActions.submitDispatch({ intentId: attentionActions.mintIntentId(), kind: "board-dispatch", value: operatorInput.gesture(draft.instruction), pastedContents: null }, clock.now())
+    const receipt = attentionActions.submitDispatch({ value: operatorInput.gesture(draft.instruction), pastedContents: null }, clock.now())
     if (receipt.kind == "dispatch-accepted") {
       return persistReceipt({ ...baseOf(draft, now, "delivered", "accepted", outcomes(draft, "rejected", "the session-delivery route carries no attachments \u{2014} include the content inline"), ""), resolvedAgentId: agent.agentId, disposition: "delivered-next-moment", adapterOutcome: "session-delivery-accepted", route: "local:session-delivery" })
     }
@@ -285,7 +290,7 @@ function mirrored(draft: DispatchDraftV1, receipt: DeliveryReceiptV1, source: st
       conversations.appendConversationEvent(source, { kind: "delivery", ref, label: disposition == null ? `delivered${itemGap.GAP}accepted` : `delivered${itemGap.GAP}${disposition}` })
       conversations.resolveEventByRef(source, "failure", ref)
     } else {
-      conversations.upsertUnresolvedEvent(source, { kind: "failure", ref, label: `${receipt.state}${why == "" ? "" : ` \u{2014} ${why.slice(0, 80)}`}` })
+      conversations.upsertUnresolvedEvent(source, { kind: "failure", ref, label: `${receipt.state}${why == "" ? "" : ` \u{2014} ${utf8.slice(why, 0, 80)}`}` })
     }
   } catch (e: storeLock.LockBusy) {
     debugLog.logForDebugging(`[crew/dispatch] conversation mirror failed for ${ref}: the crew directory is busy`, "debug")
@@ -294,7 +299,7 @@ function mirrored(draft: DispatchDraftV1, receipt: DeliveryReceiptV1, source: st
     if (receipt.state == "delivered") {
       obligations.resolveObligationByRef(ref, { kind: "resolved", answerRef: ref, scope: "switchboard" })
     } else {
-      obligations.upsertObligation({ ref, sessionId: processState.getSessionId(), conversationId: source, sourceEventRef: ref, question: `dispatch to ${draft.requestedAddress.agentId} was ${receipt.state}${why == "" ? "" : ` \u{2014} ${why.slice(0, 80)}`}; retry or withdraw?`, owner: "operator", scope: "switchboard" })
+      obligations.upsertObligation({ ref, sessionId: processState.getSessionId(), conversationId: source, sourceEventRef: ref, question: `dispatch to ${draft.requestedAddress.agentId} was ${receipt.state}${why == "" ? "" : ` \u{2014} ${utf8.slice(why, 0, 80)}`}; retry or withdraw?`, owner: "operator", scope: "switchboard" })
     }
   } catch (e: storeLock.LockBusy) {
     debugLog.logForDebugging(`[crew/dispatch] obligation mirror failed for ${ref}: the crew directory is busy`, "debug")

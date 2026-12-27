@@ -2,91 +2,172 @@ const OWN_GROUND_SCRATCHPAD = "the session's scratchpad"
 const OWN_GROUND_CREATED = "a path this session created"
 const OWN_GROUND_WORKING_FILES = "Mercury's own working files"
 const LEDGER_FILE = "created-paths.txt"
+const MOST_LOOKED_AT = 1000
+const NANOSECONDS = 1000000
 
-growing(ledgers, ledgers[]) with projectFiles let ledgers: Map<string, string[]> = new Map()
+type Span = { began: int, ended: int }
 
-door function ledgerKept(path: string): string[] | null {
-  return ledgers.get(path)
+growing(ledgers, ledgers[]) with projectFiles let ledgers: Map<string, Map<string, string>> = new Map()
+
+door function ledgerRead(ledger: string): bool {
+  return ledgers.has(ledger)
 }
 
-door function keepLedger(path: string, paths: string[]) {
-  ledgers.set(path, paths)
-}
-
-door function ledgerGrew(path: string, resolved: string[]): string[] {
-  let kept = ledgers.get(path) ?? []
-  let added: string[] = []
-  for (const each of resolved) {
-    if (each == "/" || kept.includes(each)) {
-      continue
-    }
-    kept.push(each)
-    added.push(each)
+door function putLedger(ledger: string, made: Map<string, string>) {
+  if (!ledgers.has(ledger)) {
+    ledgers.set(ledger, made)
   }
-  ledgers.set(path, kept)
-  return added
+}
+
+door function putMade(ledger: string, path: string, mark: string) {
+  let made = ledgers.get(ledger) ?? new Map()
+  made.set(path, mark)
+  ledgers.set(ledger, made)
+}
+
+door function markOf(ledger: string, path: string): string | null {
+  return ledgers.get(ledger)?.get(path) ?? null
+}
+
+door function ledgerEmpty(ledger: string): bool {
+  return (ledgers.get(ledger)?.size ?? 0) == 0
 }
 
 function canonical(path: string, cwd: string): string uses files, shell {
-  const system = filesPath.style()
-  const absolute = paths.isAbsolute(system, path) ? path : paths.join(system, cwd, path)
-  return fsOperations.safeResolvePath(absolute).resolvedPath
+  return fsOperations.resolvedForCheck(filesPath.expandPath(path, cwd)).resolvedPath
 }
 
-function ledgerPath(): string uses files, shell, random {
-  return paths.join(filesPath.style(), paths.join(filesPath.style(), filesystem.getProjectTempDir(), processState.getSessionId()), LEDGER_FILE)
-}
-
-function ledger(): string[] uses files, shell, random {
-  const path = ledgerPath()
-  const cached = ledgerKept(path)
-  if (cached != null) {
-    return cached
+function ledger(): string uses files, shell, random {
+  const path = `${fileHistory.backupDirectory(processState.getSessionId())}/${LEDGER_FILE}`
+  if (ledgerRead(path)) {
+    return path
   }
-  let loaded: string[] = []
+  let made: Map<string, string> = new Map()
   try {
-    for (const line of files.read(path).split("\n")) {
-      if (line != "" && !loaded.includes(line)) {
-        loaded.push(line)
+    for (const line of files.lines(path)) {
+      const cut = line.indexOf(" ")
+      made.set(line.slice(cut + 1), line.slice(0, max(cut, 0)))
+    }
+  } catch (e: NotFound | Denied) {
+  }
+  putLedger(path, made)
+  return path
+}
+
+function markNow(path: string): string | null uses files {
+  const seen = files.lstat(path) catch {
+    return null
+  }
+  return markFor(seen)
+}
+
+function markFor(seen: files.Stat): string | null {
+  return seen.kind == "file" ? `${seen.modified}:${seen.size}` : seen.kind == "folder" ? `${seen.inode}.${seen.created}` : null
+}
+
+function stands(kept: string, path: string): bool uses files {
+  const mark = markOf(kept, path)
+  return mark != null && identity(mark) == markNow(path)
+}
+
+function identity(mark: string): string {
+  return mark.split("@")[0]
+}
+
+function spanOf(mark: string): Span | null {
+  const parts = mark.split("@")
+  if (parts.length < 2) {
+    return null
+  }
+  const ends = parts[1].split("-")
+  const began = parseInt(ends[0])
+  const ended = parseInt(ends.at(-1) ?? "")
+  return began == null || ended == null ? null : { began, ended }
+}
+
+function bornIn(seen: files.Stat, span: Span): bool {
+  return seen.created >= span.began && seen.created <= span.ended && (seen.kind == "folder" || (seen.modified >= span.began && seen.modified <= span.ended))
+}
+
+function asLeft(changed: string[]): string[] uses files, shell, random {
+  const kept = ledger()
+  if (ledgerEmpty(kept)) {
+    return []
+  }
+  return changed.map(path => canonical(path, filesCwd.getOriginalCwd())).filter(path => stands(kept, path))
+}
+
+function keepMade(made: string[], span: Span | null = null) uses files, shell, random {
+  const kept = ledger()
+  let lines = ""
+  for (const path of made) {
+    const seen = files.lstat(path) catch {
+      continue
+    }
+    const now = markFor(seen)
+    if (now == null || path.includes("\n") || (span != null && !bornIn(seen, span)) || identity(markOf(kept, path) ?? "") == now) {
+      continue
+    }
+    const mark = span != null && seen.kind == "folder" ? `${now}@${span.began}-${span.ended}` : now
+    putMade(kept, path, mark)
+    lines += `${mark} ${path}\n`
+  }
+  if (lines == "") {
+    return
+  }
+  tools.parents(paths.dirname(filesPath.style(), kept))
+  files.append(kept, lines) catch {}
+}
+
+function standsAsLeft(kept: string, path: string, spans: Span[], most: int): int uses files {
+  const system = filesPath.style()
+  try {
+    const seen = files.lstat(path)
+    if (seen.kind == "file") {
+      return markOf(kept, path) == markFor(seen) || spans.some(span => bornIn(seen, span)) ? most - 1 : -1
+    }
+    if (seen.kind != "folder") {
+      return -1
+    }
+    let left = most - 1
+    for (const entry of files.list(path)) {
+      if (left < 0) {
+        return -1
+      }
+      left = standsAsLeft(kept, paths.join(system, path, entry.name), spans, left)
+    }
+    return left
+  } catch (e: NotFound) {
+    return most
+  } catch (e: Denied) {
+    return -1
+  }
+}
+
+function createdByThisRun(resolved: string): bool uses files, shell, random {
+  const kept = ledger()
+  if (ledgerEmpty(kept)) {
+    return false
+  }
+  const system = filesPath.style()
+  let own = false
+  let spans: Span[] = []
+  let at = resolved
+  while (true) {
+    const mark = markOf(kept, at)
+    if (mark != null && stands(kept, at)) {
+      own = true
+      const span = spanOf(mark)
+      if (span != null) {
+        spans.push(span)
       }
     }
-  } catch (e: NotFound | Denied) {
-    loaded = []
-  }
-  keepLedger(path, loaded)
-  return loaded
-}
-
-function recordCreatedPaths(created: string[], cwd: string) uses files, shell, random {
-  if (created.length == 0) {
-    return
-  }
-  ledger()
-  let resolved: string[] = []
-  for (const path of created) {
-    resolved.push(canonical(path, cwd))
-  }
-  const file = ledgerPath()
-  const added = ledgerGrew(file, resolved)
-  if (added.length == 0) {
-    return
-  }
-  folders.make(paths.dirname(filesPath.style(), file)) catch {}
-  try {
-    files.append(file, added.map(path => `${path}\n`).join(""))
-  } catch (e: NotFound | Denied) {
-    return
-  }
-}
-
-function createdByThisRun(path: string, cwd: string): bool uses files, shell, random {
-  const resolved = canonical(path, cwd)
-  for (const created of ledger()) {
-    if (filesystem.pathInWorkingPath(resolved, created)) {
-      return true
+    const above = paths.dirname(system, at)
+    if (above == at) {
+      return own && standsAsLeft(kept, resolved, spans, MOST_LOOKED_AT) >= 0
     }
+    at = above
   }
-  return false
 }
 
 function ownGroundCategory(path: string): string | null uses files, shell, random {
@@ -95,7 +176,7 @@ function ownGroundCategory(path: string): string | null uses files, shell, rando
   if (filesystem.pathInWorkingPath(resolved, filesystem.getScratchpadDir(null))) {
     return OWN_GROUND_SCRATCHPAD
   }
-  if (createdByThisRun(resolved, cwd) && !filesystem.isGuardedWritePath(resolved)) {
+  if (createdByThisRun(resolved) && !filesystem.isGuardedWritePath(resolved) && !filesystem.isInstructionEstatePath(resolved, false)) {
     return OWN_GROUND_CREATED
   }
   const estate = paths.join(filesPath.style(), cwd, projectConfig.MERCURY_PROJECT_DIR)
@@ -137,28 +218,26 @@ function topmostMissing(path: string): string | null uses files {
   return topmost
 }
 
-function beginCreation(filePath: string): string | null uses files {
-  return topmostMissing(filePath)
-}
-
-function settleCreation(created: string | null) uses files, shell, random {
-  if (created == null || !folders.exists(created)) {
-    return
+function beforeWrite(place: string, isNew: bool): string[] uses files, shell, random {
+  if (!isNew) {
+    return asLeft([place])
   }
-  recordCreatedPaths([created], filesCwd.getOriginalCwd())
+  const missing = topmostMissing(place)
+  return missing == null ? [] : [missing, place]
 }
 
 const OWN_GROUND_VERBS = ["mkdir", "rmdir", "touch", "rm", "mv", "cp"]
+const VERSION_CONTROL = ["git", "hg", "svn", "jj", "sl", "fossil", "bzr", "cvs", "darcs"]
 const DIGITS = regex.compile("^\\d+\$", "")
 
-type CreationSnapshot = { cwd: string, targets: string[] }
+type CreationSnapshot = { began: int, missing: string[], own: string[] }
 
 function isOwnGround(path: string, cwd: string): bool uses files, shell, random {
   return ownGroundCategory(canonical(path, cwd)) != null
 }
 
 function ownGroundCommand(command: reading.SimpleCommand, cwd: string): bool uses files, shell, random {
-  if (command.argv.length == 0 || !OWN_GROUND_VERBS.includes(command.argv[0])) {
+  if (command.argv.length == 0 || command.globOperand == true || command.argv.some(word => word.includes("$")) || !OWN_GROUND_VERBS.includes(command.argv[0])) {
     return false
   }
   const operands = pathOperands(command.argv.slice(1))
@@ -171,40 +250,58 @@ function ownGroundCommand(command: reading.SimpleCommand, cwd: string): bool use
   return operands.every(operand => isOwnGround(operand, cwd))
 }
 
-function snapshotCreations(command: string, cwd: string): CreationSnapshot uses files, random {
-  let snapshot: CreationSnapshot = { cwd, targets: [] }
-  const parsed = bashAst.preparedSecurityParse(command)
-  if (parsed.kind != "simple") {
+function namedBy(argv: (string | null)[]): string[] {
+  const words = argv.map(word => word ?? "")
+  const operands = pathOperands(words.slice(1))
+  if (!words.some(word => VERSION_CONTROL.includes(paths.basename("posix", word)))) {
+    return operands
+  }
+  if (words.includes("clone")) {
+    const last = paths.basename("posix", operands.at(-1) ?? "")
+    return [...operands, last.endsWith(".git") ? last.slice(0, last.length - 4) : last]
+  }
+  return words.includes("init") ? operands : []
+}
+
+function writtenBy(op: string, target: string | null): string[] {
+  return target == null || !op.startsWith(">") || regex.test(DIGITS, target) ? [] : [target]
+}
+
+function snapshotCreations(command: string, cwd: string): CreationSnapshot uses files, shell, clock, random {
+  let snapshot: CreationSnapshot = { began: clock.now() * NANOSECONDS, missing: [], own: [] }
+  const read = parser.parseCommandRaw(command)
+  if (read.kind != "tree") {
     return snapshot
   }
-  const system = filesPath.style()
-  let current: string | null = cwd
-  for (const simple of parsed.commands) {
-    const name = simple.argv.length > 0 ? simple.argv[0] : ""
-    const operands = pathOperands(simple.argv.slice(1))
-    if (name == "cd" || name == "pushd" || name == "popd") {
-      const here = current
-      current = name == "cd" && operands.length == 1 && here != null && !operands[0].startsWith("~") && !operands[0].includes("\$") ? paths.join(system, here, operands[0]) : null
-      continue
-    }
-    const here = current
-    if (name != "mkdir" || here == null) {
-      continue
-    }
-    for (const operand of operands) {
-      const created = topmostMissing(paths.join(system, here, operand))
-      if (created == null) {
-        continue
+  const known = knownWords.knownWords(read.root, command, cwd, _node => null, null, false)
+  const walked = commandViews.commandViews(read.root, cwd, known, (_name, _words) => commandViews.UNKNOWN, (folder, target) => denyRuleReach.resolvedIn(folder, target))
+  let named: Set<string> = new Set()
+  const add = (words: string[], folders: string[]) => {
+    for (const word of words.filter(word => word != "")) {
+      for (const folder of folders) {
+        named.add(filesPath.expandPath(word, folder))
       }
-      snapshot.targets.push(created)
+    }
+  }
+  for (const view of walked.views) {
+    add([...namedBy(view.argv), ...view.redirects.flatMap(redirect => writtenBy(redirect.op, redirect.target))], view.cwds)
+  }
+  for (const one of walked.loose) {
+    add(writtenBy(one.op, one.target), one.cwds)
+  }
+  for (const path of [...named.keys()].slice(0, MOST_LOOKED_AT)) {
+    const resolved = canonical(path, cwd)
+    const missing = topmostMissing(resolved)
+    if (missing != null) {
+      snapshot.missing.push(missing, resolved)
+    } else if (createdByThisRun(resolved)) {
+      snapshot.own.push(resolved)
     }
   }
   return snapshot
 }
 
-function settleCreations(snapshot: CreationSnapshot, exitCode: int | null) uses files, shell, random {
-  if (exitCode != 0 || snapshot.targets.length == 0) {
-    return
-  }
-  recordCreatedPaths(snapshot.targets.filter(target => folders.exists(target)), snapshot.cwd)
+function settleCreations(snapshot: CreationSnapshot) uses files, shell, clock, random {
+  keepMade(snapshot.own)
+  keepMade(snapshot.missing, { began: snapshot.began, ended: (clock.now() + 1) * NANOSECONDS })
 }

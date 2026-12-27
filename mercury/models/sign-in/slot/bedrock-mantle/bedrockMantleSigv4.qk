@@ -2,10 +2,6 @@ const ALGORITHM = "AWS4-HMAC-SHA256"
 
 type AwsKeys = { accessKeyId: string, secretAccessKey: string, sessionToken?: string }
 
-function sha256Hex(text: string): string {
-  return hash.hexOf(shash256.digest(text.bytes()))
-}
-
 function hmac(key: int[], text: string): int[] {
   return shmac.mac(256, key, text.bytes())
 }
@@ -36,14 +32,14 @@ function signedHeaders(url: string, method: string, body: string | null, content
   const stamp = stampOf(nowMs)
   const day = stamp.slice(0, 8)
   const credentialScope = `${day}/${region}/${service}/aws4_request`
-  const payload = sha256Hex(body ?? "")
+  const payload = hash.sha256Hex(body ?? "")
   let signed: Map<string, string> = { host, "x-amz-content-sha256": payload, "x-amz-date": stamp }
   if (body != null) {
     signed.set("content-type", contentType != "" ? contentType : "application/json")
   }
   const token = keys.sessionToken
   if (token != null) {
-    signed.set("x-amz-security-token", token ?? "")
+    signed.set("x-amz-security-token", token)
   }
   let names: string[] = []
   for (const name of signed.keys()) {
@@ -55,7 +51,7 @@ function signedHeaders(url: string, method: string, body: string | null, content
   for (const part of [day, region, service, "aws4_request"]) {
     key = hmac(key, part)
   }
-  const signature = hash.hexOf(hmac(key, [ALGORITHM, stamp, credentialScope, sha256Hex(canonical)].join("\n")))
+  const signature = hash.hexOf(hmac(key, [ALGORITHM, stamp, credentialScope, hash.sha256Hex(canonical)].join("\n")))
   let sent: Map<string, string> = new Map()
   for (const name of signed.keys()) {
     if (name != "host") {

@@ -113,8 +113,6 @@ const lspPreviewFailed: resultText.Pair = { today: "{operation} failed: {reason}
 
 const lspStalePlan: resultText.Pair = { today: "Apply refused: plan {plan} no longer matches the edit set — a file changed since that dry run (the set is now {fileCount} file(s)); re-run the dry run, read it, and apply the plan it prints. Nothing was written.", text: "Apply refused: a file changed since the dry run. Plan {plan} no longer matches. Files now: {fileCount}.\n\nRepeat the dry run. Read it. Apply the new plan.\n\nNothing written." }
 
-const lspReadBeforeEdit: resultText.Pair = { today: "Apply refused — the read-before-edit law: {count} touched file(s) were not read in this session as they stand now:\n{unread}\nRead them (a Read covering the lines each edit touches), or attest the exact edit set: run the dry run (apply omitted), read it, and re-run with apply: true and the plan it prints. Nothing was written.", text: "Apply refused. No current read in this session for {count} affected files:\n{unread}\nUse Read on all affected lines. Or confirm the exact changes with a dry run: omit apply.\n\nRead the preview. Repeat with apply: true and its plan. Nothing written." }
-
 const lspDiskDrift: resultText.Pair = { today: "Apply aborted: disk drift detected at {display} — the file changed after the edit was computed; nothing was written. Re-run the operation against the current contents.", text: "Apply stopped: {display} changed on disk after the edit calculation. Nothing written. Repeat the operation on the current contents." }
 
 const lspAbortedBeforeCommit: resultText.Pair = { today: "Apply aborted before commit ({kind}); nothing was written.", text: "Apply stopped before commit ({kind}). Nothing written." }
@@ -167,7 +165,7 @@ const lspNoDiagnosticsPartly: resultText.Pair = { today: "No diagnostics from th
 
 const lspClean: resultText.Pair = { today: "No diagnostics — {display} is clean. {provenance}", text: "No diagnostics. {display} is clean. {provenance}" }
 
-const lspApplyIndeterminate: resultText.Pair = { today: "Apply INDETERMINATE: {reason}. Diverged: {diverged}; landed: {landed}. Re-read these files before relying on their contents.", text: "Apply status unknown: {reason}. Different from the plan: {diverged}. Applied: {landed}.\n\nRead these files again before use." }
+const lspApplyIndeterminate: resultText.Pair = { today: "Apply INDETERMINATE: {reason}. Diverged: {diverged}; put back to the original: {restored}. Re-read these files before relying on their contents.", text: "Apply status unknown: {reason}. Different from the plan: {diverged}. Restored to the original: {restored}.\n\nRead these files again before use." }
 
 const lspStartFailed: resultText.Pair = { today: "The {operation} operation was not run: {title} did not start — {cause}.{help}", text: "{operation} did not run. {title} failed to start: {cause}.{help}" }
 
@@ -186,8 +184,6 @@ const RAW_REFUSED: resultText.Pair = { today: "LspRequest refused: '{method}' is
 const RAW_END: resultText.Pair = { today: ". Nothing was sent.", text: ". Nothing sent." }
 
 const REFACTOR: resultText.Pair = { today: "Refactor refused: {reason}. Nothing was written.", text: "Refactor refused: {reason}. Nothing written." }
-
-const APPLY_NEEDS: resultText.Pair = { today: "Apply needs a plan or current read coverage for:", text: "Apply needs a plan or current read coverage for:" }
 
 const MOVE_ONLY: resultText.Pair = { today: "Preview only — nothing moved, nothing written.", text: "Preview only. Nothing moved or written." }
 

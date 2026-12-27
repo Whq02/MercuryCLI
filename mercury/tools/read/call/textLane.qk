@@ -2,85 +2,73 @@ type Failed = { message: string, modelMessage?: string, oversize?: bool }
 
 const LOSSLESS_WIDTH = 9007199254740991
 
-function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
-  return readTextLaneWithin(resolvedPath, keyPath, input, ext, seat, declared, input.outline && input.limit == null && input.offset == null ? outline.outlineReach(resolvedPath) : null)
+function readTextLane(path: string, file: judgedFile.File | null, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  return readTextLaneWithin(path, file, input, ext, seat, declared, (input.outline || input.chat != null) && input.limit == null && input.offset == null && !input.line_anchors && !input.lossless ? outline.reachOf(path) : null)
 }
 
-function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, reach: outline.Reach | null): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readTextLaneWithin(path: string, source: judgedFile.File | null, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, reach: outline.Reach | null): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const rawOffset = input.offset
   let lineOffset = rawOffset != null && rawOffset > 0 ? rawOffset - 1 : 0
   let maxLines = input.limit ?? (reach == null ? namesRead.MAX_LINES_TO_READ : reach.lines)
   const maxBytes = input.limit == null ? (reach == null ? declared.maxSizeBytes : reach.bytes) : -1
-  const remote = target.isRemotePath(resolvedPath)
-  if (!remote && readSource.utf16be(resolvedPath)) {
+  if (source != null && readSource.utf16be(source)) {
     fail Failed { message: readResultWords.UTF16_BE_REFUSAL.today, modelMessage: readResultWords.UTF16_BE_REFUSAL.text }
   }
-  let range: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, readBytes: 0, mtimeMs: 0, endsWithNewline: false }
+  let range: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, mtimeMs: 0, endsWithNewline: false, above: 0 }
   try {
-    if (remote) {
+    if (source == null) {
       if (rawOffset != null && rawOffset < 0) {
         const tailCount = 0 - rawOffset
-        const counted = remoteRead.range(resolvedPath, 0, 0, -1)
-        lineOffset = max(0, readSource.realLineTotal(counted) - tailCount)
+        const counted = remoteRead.range(path, 0, 0, -1)
+        lineOffset = max(0, readFileInRange.realLineTotal(counted) - tailCount)
         maxLines = min(input.limit ?? tailCount, tailCount)
       }
-      range = remoteRead.range(resolvedPath, lineOffset, maxLines, rawOffset != null && rawOffset < 0 ? -1 : maxBytes)
+      range = remoteRead.range(path, lineOffset, maxLines, rawOffset != null && rawOffset < 0 ? -1 : maxBytes)
     } else if (ideToolBridge.ideReadTextAvailable()) {
       try {
         if (rawOffset != null && rawOffset < 0) {
           const tailCount = 0 - rawOffset
-          const counted = ideToolBridge.readRangeViaIde(resolvedPath, 0, 0, -1)
+          const counted = ideToolBridge.readRangeViaIde(path, 0, 0, -1)
           if (counted != null) {
-            lineOffset = math.max(0, readSource.realLineTotal(counted) - tailCount)
+            lineOffset = math.max(0, readFileInRange.realLineTotal(counted) - tailCount)
             maxLines = input.limit != null ? math.min(input.limit ?? 0, tailCount) : tailCount
           }
-          range = ideToolBridge.readRangeViaIde(resolvedPath, lineOffset, maxLines, -1) ?? range
+          range = ideToolBridge.readRangeViaIde(path, lineOffset, maxLines, -1, input.line_anchors) ?? range
         } else {
-          range = ideToolBridge.readRangeViaIde(resolvedPath, lineOffset, maxLines, maxBytes) ?? range
+          range = ideToolBridge.readRangeViaIde(path, lineOffset, maxLines, maxBytes, input.line_anchors) ?? range
         }
       } catch (e: ideToolBridge.IdeFailed) {
         fail Failed { message: e.message }
       }
     } else if (rawOffset != null && rawOffset < 0) {
-      const tailCount = 0 - rawOffset
-      const stats = files.stat(resolvedPath)
-      const head = files.part(resolvedPath, 0, 2)
-      const wide = head.length == 2 && head.charCodeAt(0) == 255 && head.charCodeAt(1) == 254
-      if (stats.size > 2097152 && !wide) {
-        range = readSource.readTailLinesReverse(resolvedPath, tailCount, input.limit ?? -1)
-        lineOffset = math.max(0, readSource.realLineTotal(range) - tailCount)
-      } else {
-        const counted = readFileInRange.readFileInRange(resolvedPath, 0, 0, -1)
-        lineOffset = math.max(0, readSource.realLineTotal(counted) - tailCount)
-        maxLines = input.limit != null ? math.min(input.limit ?? 0, tailCount) : tailCount
-        range = readFileInRange.readFileInRange(resolvedPath, lineOffset, maxLines, -1)
-      }
+      const tail = readFileInRange.readTail(source, 0 - rawOffset, input.limit ?? -1, input.line_anchors)
+      lineOffset = tail.offset
+      range = tail.range
     } else {
-      range = readFileInRange.readFileInRange(resolvedPath, lineOffset, maxLines, maxBytes)
+      range = readFileInRange.readFileInRange(source, lineOffset, maxLines, maxBytes, input.line_anchors)
     }
   } catch (e: readFileInRange.FileTooLarge) {
-    if (input.limit != null) {
-      fail Failed { message: readFileInRange.formatFileTooLargeMessage(e), oversize: true }
-    }
-    fail Failed { message: readFileInRange.formatFileTooLargeMessage(readSource.countedSizeRefusal(e, resolvedPath)), oversize: true }
+    fail Failed { message: readFileInRange.formatFileTooLargeMessage(source == null || input.limit != null ? e : readSource.countedSizeRefusal(e, source)), oversize: true }
   }
   const limits = declared
   let overCap: readSchema.OverCapNote | null = null
-  const totalLines = readSource.realLineTotal(range)
+  const totalLines = readFileInRange.realLineTotal(range)
   let shown = readSource.shownWindow(range, lineOffset)
-  const anchored = input.line_anchors
-  const elided = input.outline ? outline.buildOutlineNumberedWindow(resolvedPath, shown.content, lineOffset + 1, shown.count, totalLines, anchored) : null
+  const above = input.line_anchors ? range.above : null
+  const view = input.outline ? outline.folded(path, shown.content, lineOffset + 1, shown.count, above, null) : reach == null ? null : foldedWhole(path, shown, totalLines, input, seat, range.mtimeMs)
+  const elided = view == null || readWindow.tokensOverCap(view.body, ext, limits) >= 0 ? null : view
   if (reach != null && elided == null) {
-    return readTextLaneWithin(resolvedPath, keyPath, input, ext, seat, declared, null)
+    return readTextLaneWithin(path, source, { ...input, outline: false }, ext, seat, declared, null)
   }
-  let outlineBody: string | null = elided == null ? null : elided.body
-  const rendered = outlineBody ?? windowText.numberedReadContent(shown.content, lineOffset + 1, anchored, input.lossless, resolvedPath)
+  const outlineBody = elided?.body
+  const folded = elided != null && !input.outline
+  const rendered = outlineBody ?? windowText.numberedReadContent(shown.content, lineOffset + 1, above, input.lossless, path)
   const tokens = readWindow.tokensOverCap(rendered, ext, limits)
   if (tokens >= 0) {
     if (input.lossless) {
       fail Failed { message: readResultText.losslessOverBudget(limits.maxTokens), modelMessage: readResultText.losslessOverBudget(limits.maxTokens, true) }
     }
-    const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, resolvedPath, ext, limits, tokens, elided)
+    const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, path, ext, limits, tokens)
     if (window == null) {
       const next = readResultText.overCapNextWords(false, lineOffset + 1, 1)
       fail Failed { message: readResultText.maxTokensExceeded(tokens, limits.maxTokens, readResultText.noLinesReturned(totalLines, next, true)), modelMessage: readResultText.maxTokensExceeded(tokens, limits.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, lineOffset + 1, 1, true), true, true), true), oversize: true }
@@ -88,9 +76,6 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
     range = window.shown
     shown = { content: range.content, count: range.lineCount }
     overCap = window.note
-    if (elided != null) {
-      outlineBody = outline.outlineThrough(elided, lineOffset + shown.count)
-    }
   }
   const widest = input.lossless ? -1 : windowText.MAX_DISPLAY_LINE_CHARS
   const rows = shown.content.split("\n").slice(0, shown.count)
@@ -100,39 +85,55 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
       narrow = false
     }
   }
-  const coveredWholeFile = outlineBody == null && overCap == null && lineOffset == 0 && shown.count >= totalLines && narrow
+  const coveredWholeFile = (outlineBody == null || folded) && overCap == null && lineOffset == 0 && shown.count >= totalLines && narrow
   const readContent = coveredWholeFile && range.endsWithNewline ? `${shown.content}\n` : shown.content
-  const existing = fileStateCache.get(seat, keyPath)
-  const keepFullRead = outlineBody != null && existing != null && !existing.isPartialView && existing.timestamp == range.mtimeMs
-  if (!keepFullRead) {
-    fileStateCache.put(seat, keyPath, fileStateCache.held(readContent, range.mtimeMs, coveredWholeFile ? 0 : lineOffset + 1, coveredWholeFile ? null : shown.count, outlineBody != null, anchored), input.calledByProgram == true)
+  const existing = fileStateCache.get(seat, path)
+  const keepFullRead = outlineBody != null && !folded && existing != null && !existing.isPartialView && existing.timestamp == range.mtimeMs
+  const rowsShown = elided == null ? windowText.numbersShown(shown.content, lineOffset + 1, shown.count, above != null) : numbersInFold(elided, rows, lineOffset + 1, above != null)
+  if (keepFullRead) {
+    readPieces.printed(seat, path, rowsShown)
+  } else {
+    const known = readPieces.read(fileStateCache.shown(seat, path), range, rowsShown, fileStateCache.roundOf(seat))
+    readCall.keepRead(seat, path, { ...fileStateCache.held(readContent, range.mtimeMs, coveredWholeFile ? 0 : lineOffset + 1, coveredWholeFile ? null : shown.count, outlineBody != null && !folded, above), place: source?.place, pieces: source == null || coveredWholeFile ? null : known.pieces, numbers: known.numbers, folded }, input)
   }
-  if (!target.isRemotePath(keyPath)) {
-    nestedInstructions.trigger(seat, keyPath)
-    lspActor.warm(resolvedPath)
-    const grammar = grammarFacility.languageForFile(resolvedPath)
-    if (grammar != null) {
-      grammarHost.warm(grammar)
-    }
-  }
-  let anchor = ""
-  if (outlineBody == null && (coveredWholeFile || (range.content.length > 0 && shown.count > 0))) {
-    anchor = coveredWholeFile ? snapshotAnchor.mintFileAnchor(readContent) : snapshotAnchor.mintRangeAnchor(readContent, lineOffset + 1, shown.count)
+  if (source != null) {
+    nestedInstructions.trigger(seat, path)
+    lspActor.warm(path, true)
   }
   let view = readSchema.plain()
   if (outlineBody == null && (shown.count > 0 || coveredWholeFile)) {
-    const generation = seenLines.fileGeneration(resolvedPath)
+    const generation = seenLines.fileGeneration(path)
     if (generation != null) {
-      const ranges = shown.count > 0 ? seenLines.recordDisplayedLines(seat, resolvedPath, generation, lineOffset + 1, shown.content, input.lossless ? LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS) : []
+      const ranges = shown.count > 0 ? seenLines.recordDisplayedLines(seat, path, generation, lineOffset + 1, shown.content, input.lossless ? LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS) : []
       view.readBack = { ranges, totalLines }
     }
-    if (anchor != "") {
-      snapshotRing.rememberAnchoredSnapshot(seat, anchor, readContent, resolvedPath, clock.now())
+  } else if (elided != null && folded) {
+    const generation = seenLines.fileGeneration(path) ?? ""
+    for (const part of elided.shown) {
+      seenLines.recordDisplayedLines(seat, path, generation, part.start, rows.slice(part.start - 1, part.end).join("\n"), windowText.MAX_DISPLAY_LINE_CHARS)
     }
   }
-  let file = readSchema.textFile(resolvedPath, range.content, shown.count, lineOffset + 1, totalLines)
-  file.anchor = anchor
+  if (above != null && shown.count > 0) {
+    snapshotRing.rememberPart(seat, path, { content: readContent, whole: coveredWholeFile, first: lineOffset + 1, above, stands: [] })
+  }
+  let file = readSchema.textFile(path, range.content, shown.count, lineOffset + 1, totalLines)
+  file.above = range.above
   file.lossless = input.lossless
   file.overCap = overCap
-  return { type: "text", file, shown: { ...view, lineAnchors: anchored && shown.count > 0, outlineBody } }
+  return { type: "text", file, shown: { ...view, lineAnchors: above != null && shown.count > 0, outlineBody } }
+}
+
+function foldedWhole(path: string, shown: readSource.Window, totalLines: int, input: readSchema.Input, seat: string, modified: int): outline.Outline | null uses files, shell {
+  const chat = input.chat
+  const had = fileStateCache.shown(seat, path)
+  const again = had != null && had.offset != null && had.leftChat != true && had.timestamp == modified
+  return chat == null || again || shown.count < totalLines ? null : outline.whole(path, shown.content, shown.count, chat, "")
+}
+
+function numbersInFold(view: outline.Outline, rows: string[], first: int, anchored: bool): readPieces.Shown[] {
+  let shown = readPieces.numbered([{ start: first, end: first + rows.length - 1 }], 0).concat(readPieces.numbered(view.bounds.map(line => ({ start: line, end: line })), 1))
+  for (const part of view.shown) {
+    shown = shown.concat(windowText.numbersShown(rows.slice(part.start - first, part.end - first + 1).join("\n"), part.start, part.end - part.start + 1, anchored))
+  }
+  return shown
 }

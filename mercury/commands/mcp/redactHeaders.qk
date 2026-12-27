@@ -23,12 +23,8 @@ function describeEnvRedacted(env: Map<string, string> | null): string[] {
   return lines
 }
 
-function schemeLetter(c: string): bool {
-  return c >= "a" && c <= "z" || c >= "A" && c <= "Z"
-}
-
 function schemeTail(c: string): bool {
-  return schemeLetter(c) || c >= "0" && c <= "9" || c == "+" || c == "." || c == "-"
+  return asciiKinds.letterText(c) || c >= "0" && c <= "9" || c == "+" || c == "." || c == "-"
 }
 
 function authorityStart(url: string): int {
@@ -37,7 +33,7 @@ function authorityStart(url: string): int {
     i += 1
   }
   const blank = i
-  if (i < url.length && schemeLetter(url[i])) {
+  if (i < url.length && asciiKinds.letterText(url[i])) {
     let j = i + 1
     while (j < url.length && schemeTail(url[j])) {
       j += 1

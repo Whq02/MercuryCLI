@@ -18,6 +18,11 @@ type Roots = { roots: string[], temps: string[] }
 
 const PRIVILEGE_COMMANDS = ["sudo", "sudoedit", "sudo-rs", "doas", "pkexec", "su", "run0", "please", "runas", "gsudo", "pfexec", "dzdo", "pbrun"]
 
+const WISH = "wish on"
+const UPDATE = "update"
+const OWN_NAME = regex.compile("^(?:mercury|quicksilver)[\\w.-]*$", "i")
+const WISH_SAID = regex.compile("\\bwish\\s+on\\b", "")
+
 const FORGE_FORMS: ForgeForm[] = [
   { commands: ["gh"], form: "pr merge", why: "it merges on GitHub" },
   { commands: ["gh"], form: "release create", why: "it publishes a release" },
@@ -188,7 +193,6 @@ const TRAILING_DESCRIPTOR = regex.compile("\\s(\\d+)$", "")
 const TAIL_LEAD = regex.compile("^[;)}\\s]+", "")
 const TAIL_REDIRECT = regex.compile("^(?:\\d*(?:>>?|>\\||<<-?|<<<|<&?|>&)|&>>?)", "")
 const TILDE_PLUS = regex.compile("^~\\+(?=/|$)", "")
-const WINDOWS_HOME = regex.compile("^[A-Za-z]:/", "")
 const LEADING_SEPARATOR = regex.compile("^[\\\\/]", "")
 const DEBUGGER_SHELL = regex.compile("^\\s*`?\\s*(?:(?:-exec\\s+)?(?:platform\\s+shell|shell)\\s+|-exec\\s+!\\s*)(?=\\S)([\\s\\S]+)$", "")
 
@@ -266,23 +270,9 @@ function entryMatches(entry: PublishEntry, args: string[]): bool {
   }
 }
 
-function headUnits(text: string, most: int): string {
-  let out = ""
-  let units = 0
-  for (const piece of text) {
-    const wide = (piece.codePointAt(0) ?? 0) > 65535 ? 2 : 1
-    if (units + wide > most) {
-      break
-    }
-    out += piece
-    units += wide
-  }
-  return out
-}
-
 function cut(text: string, max: int): string {
   const flat = regex.replace(SPACES, text, " ").trim()
-  return splashCore.jsLength(flat) <= max ? flat : `${headUnits(flat, max - 1)}\u{2026}`
+  return utf8.count(flat) <= max ? flat : `${utf8.slice(flat, 0, max - 1)}\u{2026}`
 }
 
 function resolved(base: string, tail: string): string uses files {
@@ -309,7 +299,7 @@ function realForm(path: string): string uses files, shell {
 
 function projectRoots(): string[] uses files, shell {
   let roots: string[] = []
-  for (const start of [processState.getOriginalCwd(), filesystem.getStartingCwd()]) {
+  for (const start of [filesCwd.getOriginalCwd(), filesCwd.getOriginalCwd()]) {
     if (start == "") {
       continue
     }
@@ -353,35 +343,33 @@ function sameFolder(a: string, b: string): bool uses files {
 }
 
 function underScratchpad(candidate: string, seat: string): bool uses files, shell, random {
-  const scratchpad = filesystem.getScratchpadDir(seat == "" ? null : seat) catch {
-    return false
-  }
+  const scratchpad = filesystem.getScratchpadDir(seat == "" ? null : seat)
   return filesystem.pathInWorkingPath(candidate, scratchpad)
 }
 
-function onOwnGround(candidate: string): bool uses files, shell, random {
+function onOwnGround(candidate: string, rules: permissions.ToolPermissionContext | null): bool uses files, shell, random {
   const category = ownGround.ownGroundCategory(candidate) catch {
     return false
   }
-  return category != null
+  return category != null && !(category == ownGround.OWN_GROUND_CREATED && rules != null && filesystem.anAskRuleReaches(candidate, rules))
 }
 
-function groundOf(candidate: string, own: Roots, seat: string): bool uses files, shell, random {
+function groundOf(candidate: string, own: Roots, seat: string, rules: permissions.ToolPermissionContext | null, inFolder: bool): bool uses files, shell, random {
   if (own.roots.some(root => filesystem.pathInWorkingPath(candidate, root))) {
     return true
   }
   if (own.temps.some(temp => filesystem.pathInWorkingPath(candidate, temp) && !sameFolder(candidate, temp))) {
     return true
   }
-  return underScratchpad(candidate, seat) || onOwnGround(candidate)
+  return underScratchpad(candidate, seat) || onOwnGround(inFolder ? paths.dirname(filesPath.style(), candidate) : candidate, rules)
 }
 
-function isOwnGround(path: string, cwd: string, seat: string): bool uses files, shell, random {
+function isOwnGround(path: string, cwd: string, seat: string, rules: permissions.ToolPermissionContext | null, inFolder: bool = false): bool uses files, shell, random {
   const absolute = rooted(path) ? path : resolved(cwd, path)
   const forms = fsOperations.getPathsForPermissionCheck(absolute, cwd)
   const candidates = forms.length <= 1 ? [forms.length == 0 ? absolute : forms[0]] : forms.slice(1)
   const own = ownRoots()
-  return candidates.every(candidate => groundOf(candidate, own, seat))
+  return candidates.every(candidate => groundOf(candidate, own, seat, rules, inFolder))
 }
 
 function expandKnown(text: string, cwd: string | null): string | null uses files, shell {
@@ -420,9 +408,7 @@ function grantedByRule(path: string, rules: permissions.ToolPermissionContext | 
   if (rules == null) {
     return false
   }
-  const rule = filesystem.matchingRuleForInput(path, lateAllowRules.allowRulesThatPreAuthorise(rules), "edit", "allow") catch {
-    return false
-  }
+  const rule = filesystem.matchingRuleForInput(path, lateAllowRules.allowRulesThatPreAuthorise(rules), "edit", "allow")
   return rule != null
 }
 
@@ -430,11 +416,11 @@ function tildePath(path: string): string uses files, shell {
   const home = filesPath.homedir()
   const prefix = path.slice(0, home.length)
   const tail = path.slice(home.length)
-  const same = prefix == home || (commandForms.readWorldUsesWindowsForms() && prefix.split("\\").join("/") == home.split("\\").join("/"))
+  const same = prefix == home || (files.system() == "windows" && prefix.split("\\").join("/") == home.split("\\").join("/"))
   return same && (tail == "" || regex.test(LEADING_SEPARATOR, tail)) ? `~${tail}` : path
 }
 
-function placed(path: string, scan: Scan): string uses files {
+function placed(path: string, scan: Scan): string uses files, shell {
   return scan.bash ? hostPaths.msysDrivePathToNative(path, true) : path
 }
 
@@ -459,7 +445,7 @@ function outsidePath(operand: string, scan: Scan): string | null uses files, she
   }
   const absolute = fromRoot ? target : resolved(cwd ?? "/", target)
   const probe = prefix.folder ? resolved(absolute, "x") : absolute
-  if (isOwnGround(probe, cwd ?? filesystem.getStartingCwd(), scan.seat) || grantedByRule(probe, scan.rules)) {
+  if (isOwnGround(probe, cwd ?? filesCwd.getOriginalCwd(), scan.seat, scan.rules, prefix.folder) || grantedByRule(probe, scan.rules)) {
     return null
   }
   return tildePath(absolute)
@@ -641,7 +627,17 @@ function gitAsk(args: string[], mut scan: Scan, shown: string[], text: string): 
   return outsideAsk("it overwrites files under", folders, scan, shown)
 }
 
-function forgeAsk(name: string, args: string[]): flowAsk.FlowAsk | null {
+function isOwn(name: string): bool {
+  return regex.test(OWN_NAME, name) || name == product.binaryName()
+}
+
+function forgeAsk(name: string, args: string[]): flowAsk.FlowAsk | null uses files, shell {
+  if (isOwn(name) && formMatches(WISH, args)) {
+    return { item: 2, subject: `${name} ${WISH}`, why: "it changes Mercury itself" }
+  }
+  if (isOwn(name) && formMatches(UPDATE, args) && selfUpdate.asks(args)) {
+    return { item: 2, subject: `${name} ${UPDATE}`, why: "each open chat goes on in the new version after its current step" }
+  }
   for (const entry of FORGE_FORMS) {
     if (entry.commands.includes(name) && formMatches(entry.form, args)) {
       return { item: 2, subject: `${name} ${entry.form}`, why: entry.why }
@@ -905,7 +901,7 @@ function note(mut scan: Scan, text: string, ask: flowAsk.FlowAsk) uses files, sh
 
 function inside(mut scan: Scan, script: string) uses files, shell, random {
   let nested: Scan = { ...scan, depth: scan.depth + 1 }
-  scanReading(script, scan.cwd, nested, true, false)
+  scanReading(script, scan.cwd, nested, true)
   scan.asks = nested.asks
   scan.cwd = nested.cwd
   if (scan.aliases == null) {
@@ -1322,10 +1318,10 @@ function deletedWords(commands: reading.ReadCommand[], simple: reading.ReadComma
   return words.filter(word => word != "" && !word.startsWith("-") && !word.includes(reading.UNREAD_PART))
 }
 
-function scanReading(command: string, cwd: string | null, mut scan: Scan, nested: bool, windows: bool) uses files, shell, random {
+function scanReading(command: string, cwd: string | null, mut scan: Scan, nested: bool) uses files, shell, random {
   const home = filesPath.homedir().split("\\").join("/")
   const above = home.slice(0, Math.max(0, home.lastIndexOf("/")))
-  const taken = commandAnalysis.readCommand(command, "posix", { cwd: cwd == null ? null : cwd.split("\\").join("/"), home, homesRoot: above == "" ? "/" : above, ownNames: [], user: null, uid: null, windows, folderOf: null, returnsTo: null })
+  const taken = commandAnalysis.readCommand(command, "posix", { cwd: cwd == null ? null : cwd.split("\\").join("/"), home, homesRoot: above == "" ? "/" : above, ownNames: [], user: null, uid: null, windows: files.system() == "windows", folderOf: null, returnsTo: null })
   const read = taken.read
   const unread = read.unread
   if (unread != null && unread.text == command) {
@@ -1346,7 +1342,7 @@ function scanReading(command: string, cwd: string | null, mut scan: Scan, nested
       }
       addPlace(gathered, one.cwd)
     }
-    places = gathered.slice(0, 8)
+    places = gathered
   }
   for (const index of commandOrder(read.commands)) {
     if (scan.asks.length > 0) {
@@ -1412,27 +1408,12 @@ function scanReading(command: string, cwd: string | null, mut scan: Scan, nested
           }
         }
         if (flag >= 0 && scan.asks.length == 0) {
-          const ask = outsideAsk("it deletes or overwrites", shellProtectedPaths.inlineScriptWriteTargets(layer.argv.slice(flag + 1).join(" ")), here, [cut(around, 60)])
+          const ask = outsideAsk("it deletes or overwrites", inlineScripts.inlineScriptWrites(layer.argv.slice(flag + 1).join(" ")), here, [cut(around, 60)])
           if (ask != null) {
             note(scan, around, ask)
           }
         }
       }
-    }
-  }
-  if (!windows && scan.asks.length == 0 && commandForms.readWorldUsesWindowsForms() && regex.test(WINDOWS_HOME, home)) {
-    let entersHome = false
-    for (const one of read.commands) {
-      const move = layers.moveOf(one.argv, one.dialect)
-      if (move == null || !move.operands.some(word => word == "~" || word.startsWith("~/") || word == home || word.startsWith(`${home}/`))) {
-        continue
-      }
-      entersHome = true
-    }
-    if (entersHome) {
-      let again: Scan = { ...scan, cwd }
-      scanReading(command, cwd, again, false, true)
-      scan.asks = again.asks
     }
   }
 }
@@ -1442,14 +1423,14 @@ function flowShellAsk(command: string, cwd: string, powershell: bool, rules: per
   if (powershell) {
     scanTokens(command, scan)
   } else {
-    scanReading(command, cwd, scan, false, false)
+    scanReading(command, cwd, scan, false)
   }
   return scan.asks.length == 0 ? null : scan.asks[0]
 }
 
 function flowPathAsk(path: string, rules: permissions.ToolPermissionContext | null, verb: string, seat: string): flowAsk.FlowAsk | null uses files, shell, random {
   const remote = target.isRemotePath(path)
-  if ((!remote && isOwnGround(path, filesystem.getStartingCwd(), seat)) || grantedByRule(path, rules)) {
+  if ((!remote && isOwnGround(path, filesCwd.getOriginalCwd(), seat, rules)) || grantedByRule(path, rules)) {
     return null
   }
   return { item: 4, subject: `${verb} ${tildePath(path)}`, why: remote ? "it is on another machine" : "it is outside the project" }
@@ -1463,15 +1444,10 @@ function debuggerShellCommand(text: string | null): string | null {
   return taken == null ? null : regex.group(taken, text, 1)
 }
 
-function textOf(input: json.Value, key: string): string | null {
-  const held = wirecore.at(input, key)
-  return held != null && held.kind == "string" ? held.string : null
-}
-
 function startedCommandOf(tool: permissions.PermissionTool, input: json.Value): string | null uses files, shell {
   if (tool.name == namesDebug.DEBUG_TOOL_NAME) {
-    if (textOf(input, "op") != "launch") {
-      return debuggerShellCommand(textOf(input, "expression"))
+    if (wirecore.textOrNull(input, "op") != "launch") {
+      return debuggerShellCommand(wirecore.textOrNull(input, "expression"))
     }
     let args: string[] = []
     for (const arg of wirecore.list(input, "args")) {
@@ -1480,23 +1456,27 @@ function startedCommandOf(tool: permissions.PermissionTool, input: json.Value): 
       }
       args.push(arg.string)
     }
-    return bashAst.startedCommandText(textOf(input, "program"), args)
+    return bashAst.startedCommandText(wirecore.textOrNull(input, "program"), args)
   }
-  if (tool.name == namesService.SERVICE_TOOL_NAME && textOf(input, "op") == "input") {
-    const text = textOf(input, "text")
+  if (tool.name == namesService.SERVICE_TOOL_NAME && wirecore.textOrNull(input, "op") == "input") {
+    const text = wirecore.textOrNull(input, "text")
     if (text == null || text.trim() == "") {
       return null
     }
-    const name = textOf(input, "name")
-    return name == null ? text : serviceInputHistory.serviceInputAsSent(serviceInputHistory.serviceInputKey(processState.getOriginalCwd(), name), text)
+    const name = wirecore.textOrNull(input, "name")
+    return name == null ? text : serviceInputHistory.serviceInputAsSent(serviceInputHistory.serviceInputKey(filesCwd.getOriginalCwd(), name), text)
   }
   const shellOf = tool.shellCommandOf
   return shellOf == null ? null : shellOf(input)
 }
 
+function saysWish(input: json.Value): bool {
+  return regex.test(WISH_SAID, wirecore.textOrNull(input, "command") ?? "")
+}
+
 function flowAskFor(tool: permissions.PermissionTool, input: json.Value, rules: permissions.ToolPermissionContext | null, seat: string): flowAsk.FlowAsk | null uses files, shell, clock, random, screen {
-  const cwd = textOf(input, "cwd")
-  const command = textOf(input, "command")
+  const cwd = wirecore.textOrNull(input, "cwd")
+  const command = wirecore.textOrNull(input, "command")
   if ((tool.name == bash.BASH_TOOL_NAME || tool.name == permissionSetup.POWERSHELL_TOOL_NAME || tool.name == MonitorTool.MONITOR_TOOL_NAME) && command != null) {
     return flowShellAsk(command, shellExec.resolveShellCwd(cwd, seat), tool.name == permissionSetup.POWERSHELL_TOOL_NAME, rules, seat)
   }
@@ -1504,14 +1484,11 @@ function flowAskFor(tool: permissions.PermissionTool, input: json.Value, rules: 
   if (started != null) {
     return flowShellAsk(started, shellExec.resolveShellCwd(cwd, seat), false, rules, seat)
   }
-  const pathOf = tool.getPath
-  if (pathOf == null) {
-    return null
-  }
   const readOnly = tool.isReadOnly
   if (readOnly != null && readOnly(input)) {
     return null
   }
-  const path = pathOf(input)
-  return path != null && path != "" ? flowPathAsk(path, rules, "writing", seat) : null
+  const pathOf = tool.getPath
+  const path = pathOf == null ? "" : pathOf(input) ?? ""
+  return path == "" ? null : flowPathAsk(path, rules, "writing", seat)
 }

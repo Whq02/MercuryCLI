@@ -1,12 +1,16 @@
 type BadData = { at: int }
 
-type Reader = { data: string, at: int, bits: int, count: int, bad: bool, window: int[], made: int, reach: int, ceiling: int, oversize: bool, parts: string[], receive: ((piece: string) => void) | null, checksum: int }
+type Reader = { data: string, at: int, bits: int, count: int, bad: bool, window: int[], before: string, made: int, reach: int, ceiling: int, oversize: bool, parts: string[], more: bool, last: bool, phase: "head" | "stored" | "codes" | "end", left: int, literal: Table, distance: Table }
+
+type Unpacking = { r: Reader, kind: "gzip" | "raw", inside: bool, checksum: int, path: string, base: int, at: int, end: int, size: int }
 
 type Table = { fast: int[], counts: int[], symbols: int[] }
 
 type Writer = { out: int[], used: int, parts: string[], bits: int, count: int }
 
 type Code = { lengths: int[], codes: int[] }
+
+type Chains = { head: int[], prev: int[] }
 
 type Level = "normal" | "fast"
 
@@ -18,11 +22,24 @@ const ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 const CRC = crcTable()
 const FIXED = fixedCode()
 const SHORT_DISTANCE = fixedDistance()
+const FIXED_LITERAL = fixedLiteral()
+const FIXED_DISTANCE = fixedFar()
 const WINDOW = 32768
+const OPENING = 1024
+const LIKELY_RATIO = 32
 const CHAIN = 128
+const LEAST_ROOM = 4096
+const NEAR = 4096
+const AGAIN = 1024
 const ZERO_RUN = "\x00".repeat(259)
 const BLOCK = 32768
 const ROOM = 65536
+const PART = 4096
+const PIECE = 1048576
+const HEAD_BYTES = 1024
+const CODE_BYTES = 16
+const BUFFERED_BYTES = 8
+const NO_CODES: Table = { fast: [], counts: [], symbols: [] }
 
 function crcTable(): int[] {
   let table: int[] = []
@@ -99,11 +116,17 @@ function adler32(data: string): int {
 }
 
 function inflate(data: string): string fails BadData {
+  return inflateWithin(data, -1) ?? ""
+}
+
+function inflateWithin(data: string, limit: int): string | null fails BadData {
   if (data.length < 6 || (data.charCodeAt(0) & 15) != 8 || (data.charCodeAt(0) * 256 + data.charCodeAt(1)) % 31 != 0 || (data.charCodeAt(1) & 32) != 0) {
     fail BadData { at: 0 }
   }
   let r = reader(data, 2)
+  r.ceiling = limit
   const out = expand(r)
+  if (r.oversize) return null
   const end = r.at - (r.count >> 3)
   if (r.bad || end + 4 > data.length) {
     fail BadData { at: end }
@@ -123,16 +146,6 @@ function inflateRaw(data: string): string fails BadData {
   return out
 }
 
-function inflateRawPieces(data: string, size: int): string[] fails BadData {
-  let r = reader(data, 0)
-  r.ceiling = size
-  expandParts(r)
-  if (r.bad || r.oversize || r.made != size) {
-    fail BadData { at: r.at }
-  }
-  return r.parts
-}
-
 function inflateRawWithin(data: string, limit: int): string | null fails BadData {
   let r = reader(data, 0)
   r.ceiling = limit
@@ -144,19 +157,54 @@ function inflateRawWithin(data: string, limit: int): string | null fails BadData
 
 function inflateMessage(data: string, history: string, window: int, limit: int): string | null fails BadData {
   let r = reader(data + String.fromCharCode(...[0, 0, 255, 255, 1, 0, 0, 255, 255]), 0)
+  r.before = history
   r.reach = window
-  r.ceiling = history.length + limit
-  for (let i = 0; i < history.length; i += 1) give(r, history.charCodeAt(i))
+  r.ceiling = limit
   const plain = expand(r)
   if (r.oversize) return null
   if (r.bad) fail BadData { at: r.at }
-  return plain.slice(history.length)
+  return plain
 }
 
-function deflateMessage(data: string, window: int): string {
-  let w = writer()
-  squeeze(w, data, window)
+function deflateMessage(data: string, history: string, window: int): string {
+  const again = repeated(data, history)
+  if (again < AGAIN || data.length > min(window, history.length)) return deflateMessages([data], history, window)[0]
+  const size = history.length + data.length - again
+  const near = max(0, min(NEAR, min(window, history.length) - data.length))
+  const from = history.length - again
+  let past = chains(near + data.length - again)
+  for (let i = from - near; i < from && i + 2 < history.length; i += 1) chain(past, history, i)
+  let w = writer(min(PART, data.length + 64))
+  squeeze(w, history + data, history.length, size, past, window, again)
   return text(w)
+}
+
+function repeated(data: string, history: string): int {
+  const most = min(data.length, history.length)
+  let same = 0
+  while (same + AGAIN <= most && data.startsWith(history.slice(history.length - same - AGAIN, history.length - same), data.length - same - AGAIN)) same += AGAIN
+  while (same < most && data.charCodeAt(data.length - same - 1) == history.charCodeAt(history.length - same - 1)) same += 1
+  return same
+}
+
+function deflateMessages(messages: string[], history: string, window: int): string[] {
+  const data = history + messages.join("")
+  let past = chains(data.length)
+  for (let i = max(0, history.length - window); i < history.length && i + 2 < data.length; i += 1) chain(past, data, i)
+  let packed: string[] = []
+  let at = history.length
+  for (const message of messages) {
+    let w = writer(min(PART, message.length + 64))
+    squeeze(w, data, at, at + message.length, past, window, 0)
+    packed.push(text(w))
+    at += message.length
+  }
+  return packed
+}
+
+function messageHistory(history: string, message: string, window: int): string {
+  const joined = message.length < window ? history + message : message
+  return joined.slice(max(0, joined.length - window))
 }
 
 function gunzip(data: string): string fails BadData {
@@ -165,55 +213,162 @@ function gunzip(data: string): string fails BadData {
   return pieces.join("")
 }
 
-function gunzipTo(data: string, receive: (piece: string) => void) fails BadData {
-  let at = 0
-  while (at < data.length) {
-    if (at + 18 > data.length || data.charCodeAt(at) != 31 || data.charCodeAt(at + 1) != 139 || data.charCodeAt(at + 2) != 8) {
-      fail BadData { at }
+function gunzipWithin(data: string, limit: int): string | null fails BadData {
+  let pieces: string[] = []
+  let size = 0
+  let u = unpackingText(data)
+  while (step(u)) {
+    for (const piece of u.r.parts) {
+      size += piece.length
+      pieces.push(piece)
     }
-    const flags = data.charCodeAt(at + 3)
-    at += 10
-    if ((flags & 4) != 0) {
-      at += 2 + data.charCodeAt(at) + data.charCodeAt(at + 1) * 256
-    }
-    if ((flags & 8) != 0) {
-      at = data.indexOf("\0", at) + 1
-    }
-    if ((flags & 16) != 0 && at > 0) {
-      at = data.indexOf("\0", at) + 1
-    }
-    if ((flags & 2) != 0) {
-      at += 2
-    }
-    if (at <= 0 || at > data.length) {
-      fail BadData { at: data.length }
-    }
-    let r = reader(data, at)
-    r.receive = receive
-    expand(r)
-    const end = r.at - (r.count >> 3)
-    if (r.bad || end + 8 > data.length) {
-      fail BadData { at: end }
-    }
-    if (word(data, end, false) != r.checksum || word(data, end + 4, false) != (r.made & 0xffffffff)) {
-      fail BadData { at: end }
-    }
-    at = end + 8
+    u.r.parts = []
+    if (size > limit) return null
   }
+  return pieces.join("")
+}
+
+function gunzipTo(data: string, receive: (piece: string) => void) fails BadData {
+  let u = unpackingText(data)
+  while (step(u)) {
+    for (const piece of u.r.parts) {
+      receive(piece)
+    }
+    u.r.parts = []
+  }
+}
+
+function unpackingText(data: string): Unpacking {
+  return { r: reader(data, 0), kind: "gzip", inside: false, checksum: 0, path: "", base: 0, at: data.length, end: data.length, size: 0 }
+}
+
+function unpacking(path: string): Unpacking uses files fails NotFound | Denied {
+  let u = unpackingText("")
+  u.path = path
+  u.at = 0
+  u.end = files.stat(path).size
+  u.r.more = true
+  return u
+}
+
+function unpackingPart(path: string, at: int, packed: int, size: int): Unpacking {
+  let u = unpackingText("")
+  u.kind = "raw"
+  u.path = path
+  u.base = at
+  u.at = at
+  u.end = at + packed
+  u.size = size
+  u.r.more = true
+  return u
+}
+
+function next(mut u: Unpacking): string uses files fails BadData, NotFound, Denied {
+  u.r.parts = []
+  while (u.r.parts.length == 0) {
+    if (u.r.more && u.r.data.length - u.r.at < ROOM * 2) {
+      const piece = files.part(u.path, u.at, min(PIECE, u.end - u.at))
+      const past = max(0, u.r.at - BUFFERED_BYTES)
+      u.base += past
+      u.at += piece.length
+      u.r.data = u.r.data.slice(past) + piece
+      u.r.at -= past
+      u.r.more = piece != "" && u.at < u.end
+    }
+    if (!step(u)) {
+      return ""
+    }
+  }
+  return u.r.parts.join("")
+}
+
+function step(mut u: Unpacking): bool fails BadData {
+  if (u.kind == "raw") {
+    if (u.r.phase == "end") {
+      return false
+    }
+    u.r.ceiling = u.size
+    advance(u.r)
+    if (u.r.bad || u.r.phase == "end" && u.r.made != u.size) {
+      fail BadData { at: u.base + u.r.at }
+    }
+    return true
+  }
+  if (!u.inside) {
+    if (u.r.at >= u.r.data.length) {
+      return false
+    }
+    const more = u.r.more
+    u.r = reader(u.r.data, memberAt(u))
+    u.r.more = more
+    u.checksum = 0
+    u.inside = true
+    return true
+  }
+  advance(u.r)
+  for (const piece of u.r.parts) {
+    u.checksum = crc32After(u.checksum, piece)
+  }
+  if (u.r.phase != "end" && !u.r.bad) {
+    return true
+  }
+  const end = u.r.at - (u.r.count >> 3)
+  if (u.r.bad || end + 8 > u.r.data.length) {
+    fail BadData { at: u.base + end }
+  }
+  if (word(u.r.data, end, false) != u.checksum || word(u.r.data, end + 4, false) != (u.r.made & 0xffffffff)) {
+    fail BadData { at: u.base + end }
+  }
+  u.r.at = end + 8
+  u.inside = false
+  return true
+}
+
+function memberAt(u: Unpacking): int fails BadData {
+  const data = u.r.data
+  let at = u.r.at
+  if (at + 18 > data.length || data.charCodeAt(at) != 31 || data.charCodeAt(at + 1) != 139 || data.charCodeAt(at + 2) != 8) {
+    fail BadData { at: u.base + at }
+  }
+  const flags = data.charCodeAt(at + 3)
+  at += 10
+  if ((flags & 4) != 0) {
+    at += 2 + data.charCodeAt(at) + data.charCodeAt(at + 1) * 256
+  }
+  if ((flags & 8) != 0) {
+    at = data.indexOf("\0", at) + 1
+  }
+  if ((flags & 16) != 0 && at > 0) {
+    at = data.indexOf("\0", at) + 1
+  }
+  if ((flags & 2) != 0) {
+    at += 2
+  }
+  if (at <= 0 || at > data.length) {
+    fail BadData { at: u.base + data.length }
+  }
+  return at
 }
 
 function reader(data: string, at: int): Reader {
-  return { data, at, bits: 0, count: 0, bad: false, window: repeat(0, WINDOW), made: 0, reach: WINDOW, ceiling: -1, oversize: false, parts: [], receive: null, checksum: 0 }
+  return { data, at, bits: 0, count: 0, bad: false, window: repeat(0, opening(data.length - at)), before: "", made: 0, reach: WINDOW, ceiling: -1, oversize: false, parts: [], more: false, last: false, phase: "head", left: 0, literal: NO_CODES, distance: NO_CODES }
 }
 
-function output(mut r: Reader, piece: string) {
-  const receive = r.receive
-  if (receive == null) {
-    r.parts.push(piece)
-  } else {
-    r.checksum = crc32After(r.checksum, piece)
-    receive(piece)
+function opening(packed: int): int {
+  let size = OPENING
+  while (size < WINDOW && size < packed * LIKELY_RATIO) {
+    size = size * 2
   }
+  return size
+}
+
+function turned(mut r: Reader): bool {
+  if (r.window.length < WINDOW) {
+    r.window = r.window.concat(repeat(0, r.window.length))
+    return false
+  }
+  r.parts.push(String.fromCharCode(...r.window))
+  return true
 }
 
 function give(mut r: Reader, value: int) {
@@ -222,10 +377,11 @@ function give(mut r: Reader, value: int) {
     r.bad = true
     return
   }
-  r.window[r.made & (WINDOW - 1)] = value
+  const at = r.made & (WINDOW - 1)
+  r.window[at] = value
   r.made += 1
-  if ((r.made & (WINDOW - 1)) == 0) {
-    output(r, String.fromCharCode(...r.window))
+  if (at == r.window.length - 1) {
+    turned(r)
   }
 }
 
@@ -341,84 +497,125 @@ function symbol(mut r: Reader, t: Table): int {
   return 0
 }
 
+function fixedLiteral(): Table {
+  let lengths: int[] = []
+  for (let i = 0; i < 288; i += 1) {
+    lengths.push(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)
+  }
+  return table(lengths, 0, 288)
+}
+
+function fixedFar(): Table {
+  return table(repeat(5, 30), 0, 30)
+}
+
 function expand(mut r: Reader): string {
-  expandParts(r)
+  while (r.phase != "end" && !r.bad) {
+    advance(r)
+  }
   return r.parts.join("")
 }
 
-function expandParts(mut r: Reader) {
-  let fixedLengths: int[] = []
-  for (let i = 0; i < 288; i += 1) {
-    fixedLengths.push(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)
-  }
-  for (let i = 0; i < 30; i += 1) {
-    fixedLengths.push(5)
-  }
-  let last = false
-  while (!last && !r.bad) {
-    last = take(r, 1) == 1
-    const kind = take(r, 2)
-    if (kind == 0) {
-      take(r, r.count & 7)
-      const size = take(r, 16)
-      const check = take(r, 16)
-      r.at -= r.count >> 3
-      r.bits = 0
-      r.count = 0
-      if (r.bad || (size ^ check) != 0xffff || r.at + size > r.data.length) {
-        r.bad = true
-      } else {
-        for (let i = 0; i < size; i += 1) {
-          give(r, r.data.charCodeAt(r.at + i))
-        }
-        r.at += size
+function advance(mut r: Reader) {
+  const held = r.parts.length
+  while (r.parts.length == held && r.phase != "end" && !r.bad) {
+    if (r.phase == "codes") {
+      codes(r)
+      if (r.phase == "codes" && r.parts.length == held) {
+        return
       }
-    } else if (kind == 1) {
-      codes(r, table(fixedLengths, 0, 288), table(fixedLengths, 288, 30))
-    } else if (kind == 2) {
-      const literals = take(r, 5) + 257
-      const distances = take(r, 5) + 1
-      const count = take(r, 4) + 4
-      let small = repeat(0, 19)
-      for (let i = 0; i < count; i += 1) {
-        small[ORDER[i]] = take(r, 3)
+    } else if (r.phase == "stored") {
+      const size = min(r.left, r.data.length - r.at)
+      for (let i = 0; i < size; i += 1) {
+        give(r, r.data.charCodeAt(r.at + i))
       }
-      const lengthCode = table(small, 0, 19)
-      let lengths: int[] = []
-      while (lengths.length < literals + distances && !r.bad) {
-        const s = symbol(r, lengthCode)
-        if (s < 16) {
-          lengths.push(s)
-        } else {
-          const before = s == 16 && lengths.length > 0 ? lengths[lengths.length - 1] : 0
-          const times = s == 16 ? 3 + take(r, 2) : s == 17 ? 3 + take(r, 3) : 11 + take(r, 7)
-          if (s == 16 && lengths.length == 0) {
-            r.bad = true
-          }
-          for (let k = 0; k < times; k += 1) {
-            lengths.push(before)
-          }
-        }
+      r.at += size
+      r.left -= size
+      if (r.left > 0) {
+        r.bad = !r.more
+        return
       }
-      if (lengths.length != literals + distances || literals > 286 || distances > 30) {
-        r.bad = true
+      r.phase = "head"
+    } else if (!r.last) {
+      if (r.more && r.data.length - r.at < HEAD_BYTES) {
+        return
       }
-      if (!r.bad) {
-        codes(r, table(lengths, 0, literals), table(lengths, literals, distances))
-      }
+      head(r)
     } else {
-      r.bad = true
+      r.phase = "end"
+      const rest = r.made & (WINDOW - 1)
+      if (rest != 0) {
+        r.parts.push(String.fromCharCode(...r.window.slice(0, rest)))
+      }
     }
-  }
-  const rest = r.made & (WINDOW - 1)
-  if (rest != 0) {
-    output(r, String.fromCharCode(...r.window.slice(0, rest)))
   }
 }
 
-function codes(mut r: Reader, literal: Table, distance: Table) {
+function head(mut r: Reader) {
+  r.last = take(r, 1) == 1
+  const kind = take(r, 2)
+  if (kind == 0) {
+    take(r, r.count & 7)
+    const size = take(r, 16)
+    const check = take(r, 16)
+    r.at -= r.count >> 3
+    r.bits = 0
+    r.count = 0
+    if ((size ^ check) != 0xffff) {
+      r.bad = true
+    }
+    r.left = size
+    r.phase = "stored"
+  } else if (kind == 1) {
+    r.literal = FIXED_LITERAL
+    r.distance = FIXED_DISTANCE
+    r.phase = "codes"
+  } else if (kind == 2) {
+    const literals = take(r, 5) + 257
+    const distances = take(r, 5) + 1
+    const count = take(r, 4) + 4
+    let small = repeat(0, 19)
+    for (let i = 0; i < count; i += 1) {
+      small[ORDER[i]] = take(r, 3)
+    }
+    const lengthCode = table(small, 0, 19)
+    let lengths: int[] = []
+    while (lengths.length < literals + distances && !r.bad) {
+      const s = symbol(r, lengthCode)
+      if (s < 16) {
+        lengths.push(s)
+      } else {
+        const before = s == 16 && lengths.length > 0 ? lengths[lengths.length - 1] : 0
+        const times = s == 16 ? 3 + take(r, 2) : s == 17 ? 3 + take(r, 3) : 11 + take(r, 7)
+        if (s == 16 && lengths.length == 0) {
+          r.bad = true
+        }
+        for (let k = 0; k < times; k += 1) {
+          lengths.push(before)
+        }
+      }
+    }
+    if (lengths.length != literals + distances || literals > 286 || distances > 30) {
+      r.bad = true
+    }
+    if (!r.bad) {
+      r.literal = table(lengths, 0, literals)
+      r.distance = table(lengths, literals, distances)
+      r.phase = "codes"
+    }
+  } else {
+    r.bad = true
+  }
+}
+
+function codes(mut r: Reader) {
+  const literal = r.literal
+  const distance = r.distance
   const ceiling = r.ceiling < 0 ? -1 : r.ceiling
-  while (!r.bad) {
+  const enough = r.more ? r.data.length - CODE_BYTES : r.data.length
+  let going = true
+  let top = r.window.length - 1
+  while (going && !r.bad && r.at <= enough) {
     if (r.count < 15) {
       fill(r)
     }
@@ -441,10 +638,12 @@ function codes(mut r: Reader, literal: Table, distance: Table) {
       const at = r.made & (WINDOW - 1)
       r.window[at] = s
       r.made += 1
-      if (at == WINDOW - 1) {
-        output(r, String.fromCharCode(...r.window))
+      if (at == top) {
+        going = !turned(r)
+        top = r.window.length - 1
       }
     } else if (s == 256) {
+      r.phase = "head"
       return
     } else if (s > 285) {
       r.bad = true
@@ -456,7 +655,7 @@ function codes(mut r: Reader, literal: Table, distance: Table) {
         return
       }
       const back = DISTANCE_BASE[d] + take(r, DISTANCE_EXTRA[d])
-      if (back > r.made || back > r.reach) {
+      if (back > r.made + r.before.length || back > r.reach) {
         r.bad = true
         return
       }
@@ -465,12 +664,14 @@ function codes(mut r: Reader, literal: Table, distance: Table) {
         r.bad = true
         return
       }
+      const past = r.before.length - back
       for (let k = 0; k < length; k += 1) {
         const at = r.made & (WINDOW - 1)
-        r.window[at] = r.window[(at - back) & (WINDOW - 1)]
+        r.window[at] = r.made < back ? r.before.charCodeAt(past + r.made) : r.window[(at - back) & (WINDOW - 1)]
         r.made += 1
-        if (at == WINDOW - 1) {
-          output(r, String.fromCharCode(...r.window))
+        if (at == top) {
+          going = !turned(r) && going
+          top = r.window.length - 1
         }
       }
     }
@@ -503,20 +704,56 @@ function gzip(data: string, level: Level = "normal"): string {
   return text(w)
 }
 
+type Begun = { text: string, packed: string, check: int }
+
+function gzipBegun(text: string): Begun {
+  const packed = String.fromCharCode(...[31, 139, 8, 0, 0, 0, 0, 0, 0, 255]) + deflateMessage(text, "", WINDOW) + String.fromCharCode(...[0, 0, 255, 255])
+  return { text, packed, check: crc32(text) }
+}
+
+function gzipOn(begun: Begun, rest: string): string {
+  let ending: int[] = []
+  four(ending, crc32After(begun.check, rest), false)
+  four(ending, begun.text.length + rest.length, false)
+  return begun.packed + deflateRaw(rest) + String.fromCharCode(...ending)
+}
+
+type Packing = { check: int, size: int, history: string }
+
+function packing(): Packing {
+  return { check: 0, size: 0, history: "" }
+}
+
+function packed(mut p: Packing, piece: string): string {
+  const start = p.size == 0 ? String.fromCharCode(...[31, 139, 8, 0, 0, 0, 0, 0, 0, 255]) : ""
+  const message = piece == "" ? "" : deflateMessage(piece, p.history, WINDOW) + String.fromCharCode(...[0, 0, 255, 255])
+  p.check = crc32After(p.check, piece)
+  p.size += piece.length
+  p.history = messageHistory(p.history, piece, WINDOW)
+  return start + message
+}
+
+function packedEnd(p: Packing): string {
+  let ending: int[] = []
+  four(ending, p.check, false)
+  four(ending, p.size, false)
+  return deflateRaw("") + String.fromCharCode(...ending)
+}
+
 function four(mut out: int[], value: int, big: bool) {
   for (let k = 0; k < 4; k += 1) {
     out.push((value >> (big ? 24 - 8 * k : 8 * k)) & 255)
   }
 }
 
-function writer(): Writer {
-  return { out: repeat(0, ROOM), used: 0, parts: [], bits: 0, count: 0 }
+function writer(room: int = 65536): Writer {
+  return { out: repeat(0, room), used: 0, parts: [], bits: 0, count: 0 }
 }
 
 function store(mut w: Writer, value: int) {
   w.out[w.used] = value
   w.used += 1
-  if (w.used == ROOM) {
+  if (w.used == w.out.length) {
     w.parts.push(String.fromCharCode(...w.out))
     w.used = 0
   }
@@ -638,54 +875,72 @@ function compress(mut w: Writer, data: string, level: Level) {
   if (level == "fast") {
     fastBlock(w, data)
   } else {
-    squeeze(w, data)
+    let past = chains(data.length)
+    squeeze(w, data, 0, data.length, past, null, 0)
   }
 }
 
-function squeeze(mut w: Writer, data: string, window?: int) {
+function chains(span: int): Chains {
+  let room = LEAST_ROOM
+  while (room < span && room < WINDOW) room *= 2
+  return { head: repeat(-1, room), prev: repeat(-1, room) }
+}
+
+function chain(mut past: Chains, data: string, at: int) {
+  const ring = past.head.length - 1
+  const key = ((data.charCodeAt(at) << 10) ^ (data.charCodeAt(at + 1) << 5) ^ data.charCodeAt(at + 2)) & ring
+  past.prev[at & ring] = past.head[key]
+  past.head[key] = at
+}
+
+function squeeze(mut w: Writer, data: string, from: int, size: int, mut past: Chains, window: int | null, again: int) {
   const reach = min(WINDOW - 262, window ?? WINDOW)
-  const size = data.length
-  let head = repeat(-1, 32768)
-  let prev = repeat(-1, WINDOW)
-  let tokens = repeat(0, BLOCK + 300)
+  let head = past.head
+  let prev = past.prev
+  const ring = head.length - 1
+  past = { head: [], prev: [] }
+  let tokens = repeat(0, min(window == null ? BLOCK : PART, size - from) + again / 258 + 300)
   let n = 0
-  let start = 0
-  let at = 0
+  let start = from
+  let at = from
   let held = -1
   let heldAt = 0
   while (at < size) {
+    if (n + 2 > tokens.length) {
+      tokens = tokens.concat(repeat(0, tokens.length))
+    }
     let best = 0
     let where = 0
     if (at + 3 <= size) {
-      const key = ((data.charCodeAt(at) << 10) ^ (data.charCodeAt(at + 1) << 5) ^ data.charCodeAt(at + 2)) & 32767
-      let from = head[key]
+      const key = ((data.charCodeAt(at) << 10) ^ (data.charCodeAt(at + 1) << 5) ^ data.charCodeAt(at + 2)) & ring
+      let near = head[key]
       const most = size - at < 258 ? size - at : 258
       let tries = held >= 0 && (held & 511) >= 32 ? CHAIN >> 2 : CHAIN
       if (held >= 0 && (held & 511) >= most) {
         tries = 0
-      } else if (key == 0 && from >= 0 && from == at - 1 && reach > 0 && data.startsWith(ZERO_RUN, from)) {
+      } else if (key == 0 && near >= 0 && near == at - 1 && reach > 0 && most == 258 && data.startsWith(ZERO_RUN, near)) {
         best = 258
         where = 1
         tries = 0
       }
-      while (from >= 0 && at - from <= reach && tries > 0) {
-        if (data.charCodeAt(from + best) == data.charCodeAt(at + best)) {
+      while (near >= 0 && at - near <= reach && tries > 0) {
+        if (data.charCodeAt(near + best) == data.charCodeAt(at + best)) {
           let same = 0
-          while (same < most && data.charCodeAt(from + same) == data.charCodeAt(at + same)) {
+          while (same < most && data.charCodeAt(near + same) == data.charCodeAt(at + same)) {
             same += 1
           }
           if (same > best) {
             best = same
-            where = at - from
+            where = at - near
             if (same >= most) {
               tries = 1
             }
           }
         }
-        from = prev[from & (WINDOW - 1)]
+        near = prev[near & ring]
         tries -= 1
       }
-      prev[at & (WINDOW - 1)] = head[key]
+      prev[at & ring] = head[key]
       head[key] = at
     }
     if (best == 3 && where > 4096) {
@@ -706,17 +961,17 @@ function squeeze(mut w: Writer, data: string, window?: int) {
         at += 1
         if ((held >> 9) == 1 && at + 2 < end) {
           const byte = data.charCodeAt(at)
-          const key = ((byte << 10) ^ (byte << 5) ^ byte) & 32767
+          const key = ((byte << 10) ^ (byte << 5) ^ byte) & ring
           while (at + 2 < end) {
-            prev[at & (WINDOW - 1)] = at - 1
+            prev[at & ring] = at - 1
             at += 1
           }
           head[key] = at - 1
         }
         while (at < end) {
           if (at + 3 <= size) {
-            const key = ((data.charCodeAt(at) << 10) ^ (data.charCodeAt(at + 1) << 5) ^ data.charCodeAt(at + 2)) & 32767
-            prev[at & (WINDOW - 1)] = head[key]
+            const key = ((data.charCodeAt(at) << 10) ^ (data.charCodeAt(at + 1) << 5) ^ data.charCodeAt(at + 2)) & ring
+            prev[at & ring] = head[key]
             head[key] = at
           }
           at += 1
@@ -742,7 +997,17 @@ function squeeze(mut w: Writer, data: string, window?: int) {
     tokens[n] = held | 1 << 30
     n += 1
   }
-  block(w, data, start, size, tokens, n, window == null)
+  past = { head, prev }
+  const far = size - from + again
+  let left = again
+  while (left > 0) {
+    if (n == tokens.length) tokens = tokens.concat(repeat(0, tokens.length))
+    const length = left == 259 || left == 260 ? 256 : min(left, 258)
+    tokens[n] = length < 3 ? data.charCodeAt(size + again - left) : length | far << 9 | 1 << 30
+    n += 1
+    left -= length < 3 ? 1 : length
+  }
+  block(w, data, start, size + again, tokens, n, window == null)
   if (window != null) put(w, 0, 3)
   if (w.count > 0) {
     put(w, 0, 8 - w.count)

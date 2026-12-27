@@ -3,6 +3,7 @@ type Reason = "open" | "operator" | "sign-in"
 let nextReadAtMs = 0
 let readerNote = ""
 let inFlight = false
+let readFor: string | null = null
 
 door function openaiUsageReaderNote(): string | null {
   return readerNote == "" ? null : readerNote
@@ -10,8 +11,16 @@ door function openaiUsageReaderNote(): string | null {
 
 door function forgetOpenaiUsageRead() {
   openaiLimitState.forgetOpenaiSubscription()
+  planResets.noted("openai", [])
   nextReadAtMs = 0
   readerNote = ""
+}
+
+door function followAccount(account: string) {
+  if (readFor != null && readFor != account) {
+    forgetOpenaiUsageRead()
+  }
+  readFor = account
 }
 
 door function admitted(reason: Reason, at: int): bool {
@@ -20,6 +29,10 @@ door function admitted(reason: Reason, at: int): bool {
   }
   inFlight = true
   return true
+}
+
+door function dropped() {
+  inFlight = false
 }
 
 door function settled(read: openaiUsageFetch.Fetched, now: int) {
@@ -38,13 +51,20 @@ door function settled(read: openaiUsageFetch.Fetched, now: int) {
   }
 }
 
-function refreshOpenaiUsage(reason: Reason): bool uses files, shell, network, secrets, clock {
+function refreshOpenaiUsage(reason: Reason): bool uses files, shell, network, secrets, clock, random, screen {
   if (reason == "sign-in") {
     forgetOpenaiUsageRead()
   }
-  if (!openaiAccounts.subscribed() || !admitted(reason, clock.now())) {
+  if (!openaiAccounts.subscribed() || openaiAccounts.direct() || !admitted(reason, clock.now())) {
     return false
   }
-  settled(openaiUsageFetch.fetchUsage(clock.now()), clock.now())
+  const signIns = signInLedger.ledgerStamp()
+  const read = openaiUsageFetch.fetchUsage(clock.now())
+  if (signInLedger.ledgerStamp() != signIns) {
+    dropped()
+    return refreshOpenaiUsage("sign-in")
+  }
+  settled(read, clock.now())
+  openaiResets.follow(read, clock.now())
   return true
 }

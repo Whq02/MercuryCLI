@@ -1,5 +1,7 @@
 failure NotYet { asked: string }
 
+const MODE_LOST = `${admitModel.MODE_LOST} (shift+tab cycles)`
+
 type ConcourseAdmitRequest = {
   workspaceDir: string,
   isolation: concourseAdmission.WorkspaceIsolation | null,
@@ -20,7 +22,7 @@ type ConcourseAdmitRequest = {
   kit: sessionKit.SessionKitV1 | null,
   bypassConsent: bool,
   by: string | null,
-  environment: Map<string, string> | null,
+  environment: windowEnvironments.Held | null,
   lastGood?: json.Value,
 }
 
@@ -67,15 +69,8 @@ function modelRefusalWords(refusal: workerModels.WorkerModelValidation): string 
   return dashJoined(clauses)
 }
 
-function coldRunnerIdOf(records: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string | null {
-  const used = records.values().filter(r => r.endedAt == null).map(r => r.runnerId)
-  for (let n = 1; n <= used.length + 4096; n += 1) {
-    const candidate = `${concourseAdmission.CONCOURSE_SHORT_PREFIX}${n}`
-    if (!used.includes(candidate) && !roster.has(candidate).present) {
-      return candidate
-    }
-  }
-  return null
+function coldRunnerIdOf(records: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string | null uses clock {
+  return roster.freeName(records.values().filter(r => r.endedAt == null).map(r => r.runnerId))
 }
 
 function mintWorktreeBranchName(seed: string, records: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string uses clock {
@@ -131,6 +126,14 @@ function carryBuildNotices(records: Map<string, concourseRecord.ConcourseWorkerR
 }
 
 function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  let r = admitNow(req)
+  while (!r.ok && r.code == "runtime-ceiling" && concourseRest.restOne()) {
+    r = admitNow(req)
+  }
+  return r
+}
+
+function admitNow(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, shell, screen, network, clock, random, secrets fails NotYet {
   const resumeSessionId = req.resumeSessionId
   if (resumeSessionId != null && uuid.validateUuid(resumeSessionId) == null) {
     return refused("invalid-request", "no live session record owns this id")
@@ -145,8 +148,9 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   }
   const retained = req.modelKey == null && resumeSessionId != null ? admitModel.resumeModelChoiceOf(resumeSessionId, req.workspaceDir) : null
   const retainedModelKey = retained?.modelKey
-  const environment = req.environment
-  const otherAccounts = environment != null && windowEnvironments.hasOtherAccounts(environment)
+  const told = req.environment
+  const environment = told == null || resumeSessionId == null ? told : windowEnvironments.ofChat(resumeSessionId, told, req.workspaceDir)
+  const otherAccounts = environment != null && windowEnvironments.hasOtherAccounts(environment.env)
   const admission = workerModels.validateWorkerModelChoice(req.modelKey ?? retainedModelKey, "session", otherAccounts ? "other-accounts" : !sessionKind.isOperatorAsker(req.by) ? "agent" : req.modelKey == null ? "kept" : "person")
   const entry = admission.entry
   if (!admission.ok || entry == null) {
@@ -185,6 +189,11 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   if (given != null && (records.values().some(r => r.sessionId == given) || sessionListings.findSessionRecord(given) != null)) {
     return refused("invalid-request", `Session id already exists: ${given}`)
   }
+  const record = resumeSessionId == null ? "" : `${sessionStoragePortable.getProjectDir(workspaceId) ?? ""}/${resumeSessionId}.jsonl`
+  const barred = record == "" ? "" : takeSessionWriter.barred(record)
+  if (barred != "") {
+    return refused("record", barred)
+  }
   lastGoodSettings.keep(resumeSessionId ?? "", req.lastGood)
   const standing = resumeSessionId == null ? null : records.values().find(r => r.sessionId == resumeSessionId && r.endedAt == null)
   if (standing != null) {
@@ -205,7 +214,10 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       options.push("--code-mode")
     }
   }
-  const resolution = concourseAdmission.resolveDefaultedAdmission(liveWorkers.filter(r => vacating == null || r.sessionId != vacating).map(claimOf), { workspaceId, isolation: req.isolation }, concourseAdmission.effectiveSeatCeiling())
+  const priors = records.values().filter(r => resumeSessionId != null && r.sessionId == resumeSessionId).sorted((a, b) => b.spawnedAt - a.spawnedAt)
+  const ownTree = priors.at(0)?.worktreePath
+  const tree = ownTree != null && folders.folder(ownTree) ? ownTree : null
+  const resolution = concourseAdmission.resolveDefaultedAdmission(liveWorkers.filter(r => vacating == null || r.sessionId != vacating).map(claimOf), { workspaceId, isolation: tree == null ? req.isolation : "worktree-isolated" }, capacityCheck.resolveSeatCeiling())
   if (resolution.kind == "git-offer") {
     return { ok: false, code: resolution.code, error: resolution.error, moves: resolution.moves }
   }
@@ -228,16 +240,20 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       retainedNote = retainedNote == "" ? gitNote : `${retainedNote} \u{2014} ${gitNote}`
     }
   }
-  if (kind == "oculus" && !keyless && !otherAccounts && resumeSessionId == null && (effectiveIsolation == "exclusive" || effectiveIsolation == "shared") && options.length == 0) {
-    const claimSessionId = given ?? oauthLifecycle.uuid(random.bytes(16))
+  const ownProcess = environment != null && windowEnvironments.needsOwnProcess(environment.env)
+  if (kind == "oculus" && !keyless && !ownProcess && resumeSessionId == null && (effectiveIsolation == "exclusive" || effectiveIsolation == "shared") && options.length == 0) {
+    const claimSessionId = given ?? uuid.formatted(random.bytes(16))
     carryBuildNotices(records, workspaceId, vacating, claimSessionId)
     const claimEffort = effort ?? modelEffort.BIRTH_EFFORT
     const claimPosture = spec.seatInitialPermissionMode(req.permissionMode)
-    const claimStartedAt = clock.now()
+    const claimStartedAt = clock.awake()
     const claimTitle = req.title
-    const claimed = warmRunner.claimWarmRunner({ workspaceId, sessionId: claimSessionId, modelKey, modelSignOuts, effort: claimEffort, permissionMode: claimPosture, permissionModeTyped: req.permissionModeTyped, bypassConsent: req.bypassConsent, kit, title: claimTitle == null || claimTitle == "" ? null : claimTitle.slice(0, 120) })
+    if (environment != null) {
+      windowEnvironments.keep(claimSessionId, environment)
+    }
+    const claimed = warmRunner.claimWarmRunner({ workspaceId, sessionId: claimSessionId, modelKey, modelSignOuts, effort: claimEffort, permissionMode: claimPosture, permissionModeTyped: req.permissionModeTyped, bypassConsent: req.bypassConsent, kit, title: claimTitle == null || claimTitle == "" ? null : utf8.slice(claimTitle, 0, 120) })
     if (claimed.claimed) {
-      daemonLogStamp.say(`[daemon] warm claim acked in ${clock.now() - claimStartedAt}ms: ${claimed.short} takes session ${claimSessionId}`)
+      daemonLogStamp.say(`[daemon] warm claim acked in ${clock.awake() - claimStartedAt}ms: ${claimed.short} takes session ${claimSessionId}`)
       const now = clock.now()
       const pidFields = concourseMarks.pidFieldsOf(claimed.pid, claimed.startInstant)
       const agentName = (req.agentName ?? "").trim()
@@ -246,7 +262,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
         buildTree: concourseMarks.buildTreeFields().get("buildTree"), workspaceKind: inspected.kind, title: req.title, birthKey, kit: sessionKit.kitStampOf(kit)
       }
       if (agentName != "") {
-        rec.agentName = agentName.slice(0, 24)
+        rec.agentName = utf8.slice(agentName, 0, 24)
       }
       const seatsMax = req.seatsMax
       if (seatsMax == 1 || seatsMax == 2) {
@@ -274,25 +290,23 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       }
       daemonRunState.markHosted()
       seatRows.onSeatSpawned(claimed.short)
-      admitWarm.rewarmAfterFirstLine(claimed.short, workspaceId, kit, req.bypassConsent, admission.spareDefault)
       return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: claimed.short, sessionId: claimSessionId, workspaceId, modelId: modelKey, modelDisplayName: entry.displayName, effort: claimEffort, kitSource, pid: claimed.pid }
     }
     if (claimed.recordRefused) {
       return refused("record", claimed.reason)
     }
     debugLog.logForDebugging(`[daemon] warm claim declined (${claimed.reason}) \u{2014} spawning cold`, "debug")
-    admitWarm.rewarmAfterFirstLine("", workspaceId, kit, req.bypassConsent, admission.spareDefault)
   }
-  const runnerId = coldRunnerIdOf(records)
+  const runnerId = coldRunnerIdOf(concourseStore.readSessionWorkers())
   if (runnerId == null) {
-    return refused("runtime-ceiling", `at the live-session limit \u{2014} ${capacityCheck.describeSeatReading(concourseAdmission.effectiveSeatCeiling())}`)
+    return refused("runtime-ceiling", `at the live-session limit \u{2014} ${capacityCheck.describeSeatReading(capacityCheck.resolveSeatCeiling())}`)
   }
-  const sessionId = resumeSessionId ?? given ?? oauthLifecycle.uuid(random.bytes(16))
+  const sessionId = resumeSessionId ?? given ?? uuid.formatted(random.bytes(16))
   const title = req.title
-  let workerCwd = workspaceId
-  let worktreePath: string | null = null
-  let worktreeBranch: string | null = null
-  if (effectiveIsolation == "worktree-isolated") {
+  let workerCwd = tree ?? workspaceId
+  let worktreePath = tree
+  let worktreeBranch = tree == null ? null : priors.at(0)?.branchName
+  if (tree == null && effectiveIsolation == "worktree-isolated") {
     const wt = concourseWorktrees.ensureWorkerWorktree(workspaceId, runnerId, mintWorktreeBranchName(title ?? sessionId.slice(0, 8), records))
     if (wt.kind == "no") {
       if (wt.code == "no-repository" || wt.code == "unborn-head") {
@@ -307,25 +321,31 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     worktreePath = wt.path
     worktreeBranch = wt.branchName
   }
-  const priors = records.values().filter(r => resumeSessionId != null && r.sessionId == resumeSessionId).sorted((a, b) => b.spawnedAt - a.spawnedAt)
-  const spoken = effort ?? priors.find(r => r.effort != null)?.effort ?? (resumeSessionId == null ? null : admitModel.resumeEffortOf(resumeSessionId, workspaceId)) ?? modelEffort.BIRTH_EFFORT
+  const ran = effort ?? priors.find(r => r.effort != null)?.effort
+  const told = ran == null && resumeSessionId != null ? admitModel.keptIn(record) : null
+  const spoken = ran ?? told?.effort ?? modelEffort.BIRTH_EFFORT
   const argv = options.length > 0 ? options : priors.find(r => r.runnerArgv != null)?.runnerArgv ?? []
-  const kept = req.permissionMode == null ? priors.find(r => r.permissionMode != null) : null
+  const kept = resumeSessionId == null || req.permissionMode != null ? null : admitModel.resumeModeOf(resumeSessionId, record, records, told?.mode)
+  if (kept?.lost == true) {
+    retainedNote = retainedNote == "" ? MODE_LOST : `${MODE_LOST} \u{2014} ${retainedNote}`
+  }
   if (resumeSessionId != null && worktreePath != null) {
     revive.migrateTranscriptHomeToLaw({ schema: 1, runnerId, sessionId, workspaceId, isolation: effectiveIsolation, modelKey, spawnedAt: 0, lastLiveAt: 0, worktreePath })
   }
   const built = spec.buildConcourseWorkerSpec({
-    runnerId, sessionId, workspaceId, modelKey, modelSignOuts, keyless, effort: spoken, title, resume: resumeSessionId != null, cwd: workerCwd, permissionMode: kept == null ? req.permissionMode : kept.permissionMode,
-    permissionModeTyped: kept == null ? req.permissionModeTyped : kept.permissionModeTyped == true, bypassConsent: req.bypassConsent, runnerArgv: argv, warm: false, kit, restartReason: null, kind
+    runnerId, sessionId, workspaceId, modelKey, modelSignOuts, keyless, effort: spoken, title, resume: resumeSessionId != null, cwd: workerCwd, permissionMode: kept == null ? req.permissionMode : kept.mode,
+    permissionModeTyped: kept == null ? req.permissionModeTyped : kept.chosen, bypassConsent: req.bypassConsent, runnerArgv: argv, warm: false, kit, restartReason: null, kind
   })
   carryBuildNotices(records, workspaceId, vacating, sessionId)
   if (environment != null) {
-    windowEnvironments.keep(sessionId, req.by ?? "", environment)
+    windowEnvironments.keep(sessionId, environment)
   }
   lastGoodSettings.keep(sessionId, req.lastGood)
   const reg = rosterSpawn.registerLongLived(runnerId, built)
   if (!reg.ok) {
-    return refused("spawn-failed", reg.error ?? "registerLongLived refused")
+    const error = reg.error ?? "registerLongLived refused"
+    daemonLogStamp.say(`[daemon] admission refused: ${runnerId} for session ${sessionId}: ${error}`)
+    return refused("spawn-failed", error)
   }
   const now = clock.now()
   const pidFields = concourseMarks.pidFieldsOf(reg.pid, reg.startInstant)
@@ -340,7 +360,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     rec.keyless = true
   }
   if (agentName != "") {
-    rec.agentName = agentName.slice(0, 24)
+    rec.agentName = utf8.slice(agentName, 0, 24)
   }
   if (seatsMax == 1 || seatsMax == 2) {
     rec.seatsMax = seatsMax

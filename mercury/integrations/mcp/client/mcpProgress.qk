@@ -20,24 +20,46 @@ function progressHeard(params: json.Value) {
   heard(token.kind == "string" ? token.string : json.stringify(token))
 }
 
-door function progressOf(token: string): Progress | null {
-  return latest.get(token)
-}
-
 door function forget(token: string) {
   latest.delete(token)
 }
 
-type CallWatch = { server: string, token: string, idleMs: int, last: clock.Awake }
+type Question = { id: string, params: json.Value, gone: bool }
+
+type CallWatch = { server: string, token: string, idleMs: int, last: clock.Awake, until: clock.Awake, person: tool.Use | null, questions: Question[], askedAt: clock.Awake }
+
+type Asked = { key: string, person: tool.Use, first: bool }
 
 let watches: Map<string, CallWatch> = new Map()
+let alone: Map<string, int> = new Map()
 
-door function watchCall(key: string, server: string, token: string, idleMs: int) {
-  watches.set(key, { server, token, idleMs, last: clock.awake() })
+door function nobodyAnswered(token: string, ms: int) {
+  alone.set(token, alone.get(token) ?? ms)
 }
 
-door function unwatchCall(key: string) {
+door function leftAlone(token: string): bool {
+  return alone.has(token)
+}
+
+door function waitedAlone(token: string): int | null {
+  const ms = alone.get(token)
+  alone.delete(token)
+  return ms
+}
+
+door function watchCall(key: string, server: string, token: string, idleMs: int, limitMs: int, person: tool.Use | null) {
+  const now = clock.awake()
+  watches.set(key, { server, token, idleMs, last: now, until: now + limitMs, person, questions: [], askedAt: now })
+}
+
+door function unwatchCall(key: string): bool {
+  const asks = (watches.get(key)?.questions.length ?? 0) > 0
   watches.delete(key)
+  return asks
+}
+
+door function calling(server: string): bool {
+  return watches.values().some(watch => watch.server == server)
 }
 
 door function heard(token: string) {
@@ -50,14 +72,61 @@ door function heard(token: string) {
   }
 }
 
-door function watchOf(key: string): CallWatch | null {
+door function asked(server: string, call: string, question: Question, attended: bool): Asked | null {
+  const key = watches.has(call) ? call : watches.keys().filter(key => watches.get(key)?.server == server && watches.get(key)?.person != null).at(-1) ?? ""
+  const watch = watches.get(key)
+  const person = watch?.person
+  if (watch == null || person == null) {
+    return null
+  }
+  if (!attended) {
+    alone.set(person.id, 0)
+  }
+  if (alone.has(person.id)) {
+    return null
+  }
+  const first = watch.questions.length == 0
+  watches.set(key, { ...watch, questions: watch.questions.concat([question]), askedAt: first ? clock.awake() : watch.askedAt })
+  return { key, person, first }
+}
+
+door function answered(key: string, id: string): { stood: bool, next: Question | null } {
+  const watch = watches.get(key)
+  if (watch == null) {
+    return { stood: false, next: null }
+  }
+  const stood = watch.questions.some(question => question.id == id && !question.gone)
+  const questions = watch.questions.filter(question => question.id != id && !question.gone)
+  const now = clock.awake()
+  watches.set(key, questions.length > 0 ? { ...watch, questions } : { ...watch, questions, last: now, until: watch.until + (now - watch.askedAt) })
+  return { stood, next: questions[0] ?? null }
+}
+
+door function takenBack(server: string, id: string): string {
+  for (const [key, watch] of watches) {
+    if (watch.server != server || !watch.questions.some(question => question.id == id)) {
+      continue
+    }
+    watches.set(key, { ...watch, questions: watch.questions.map(question => question.id == id ? { ...question, gone: true } : question) })
+    return watch.questions[0].id == id ? watch.token : ""
+  }
+  return ""
+}
+
+door function watchOf(key: string, ticket: int): CallWatch | null {
+  if (ticket != 0) {
+    jobs.heeds(ticket)
+  }
   return watches.get(key)
 }
 
-function idleOver(key: string): bool uses clock {
-  const watch = watchOf(key)
-  if (watch == null || watch.idleMs <= 0) {
-    return false
+function rest(key: string, deadline: clock.Awake, ticket: int = 0): { ms: int, over: "" | "idle" | "timeout" } uses clock {
+  const watch = watchOf(key, ticket)
+  if (watch != null && watch.questions.length > 0) {
+    return { ms: clock.NO_DEADLINE, over: "" }
   }
-  return clock.awake() - watch.last >= watch.idleMs
+  const now = clock.awake()
+  const whole = (watch == null ? deadline : watch.until) - now
+  const quiet = watch == null || watch.idleMs <= 0 ? clock.NO_DEADLINE : watch.last + watch.idleMs - now
+  return { ms: min(whole, quiet), over: quiet <= 0 ? "idle" : whole <= 0 ? "timeout" : "" }
 }
